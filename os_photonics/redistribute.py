@@ -47,3 +47,34 @@ def redistribute(layers, slopes, quantum_nm, max_ticks, moves):
         raise ValueError("Unresolved thickness rounding")
     return dict(layers=trial,delta_ticks=delta,
                 predicted_change=sum(d*s*quantum_nm for d,s in zip(delta,slopes)))
+
+
+def minimax(layers, scenarios, quantum_nm, max_ticks, moves, mixtures):
+    """Bound the minimum worst linearized cost. All scenarios use the same units."""
+    if not scenarios or not mixtures or any(
+            len(s["slopes"])!=len(layers) or not isfinite(s["baseline"])
+            or not all(map(isfinite,s["slopes"])) for s in scenarios):
+        raise ValueError("Supply baseline and slopes for each scenario")
+    initial = [s["baseline"] for s in scenarios]
+    best = dict(layers=layers,delta_ticks=[0]*len(layers),costs=initial,upper=max(initial))
+    lower = -float("inf")
+    for mix in mixtures:
+        if (len(mix)!=len(scenarios) or not all(isfinite(w) and w>=0 for w in mix)
+                or not 0<sum(mix)<float("inf")):
+            raise ValueError("Need nonnegative weights with positive finite sum")
+        weights = [w/sum(mix) for w in mix]
+        gradient = [sum(w*v for w,v in zip(weights,column))
+                    for column in zip(*(s["slopes"] for s in scenarios))]
+        result = redistribute(layers,gradient,quantum_nm,max_ticks,moves)
+        ticks = result["delta_ticks"]
+        costs = [s["baseline"]+sum(v*t*quantum_nm for v,t in zip(s["slopes"],ticks))
+                 for s in scenarios]
+        if not all(map(isfinite,costs)):
+            raise ValueError("Unresolved cost scale")
+        # Each mixture minimum is a lower bound, each allocation an upper.
+        value = sum(w*v for w,v in zip(weights,costs))
+        if value>lower:
+            lower,witness = value,weights
+        if max(costs)<best["upper"]:
+            best = dict(layers=result["layers"],delta_ticks=ticks,costs=costs,upper=max(costs))
+    return dict(**best,lower=lower,lower_weights=witness)

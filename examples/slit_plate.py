@@ -3,9 +3,49 @@ import json
 import sys
 
 from os_photonics import solve
-from os_photonics.redistribute import redistribute
+from os_photonics.redistribute import redistribute, minimax
 from os_photonics.slit_identify import identify
 from os_photonics.slit_margin import worst_gap, alignment_budget, angular_envelope
+
+
+def assess_linear_model(cases,coeff,layers):
+    # Both former holdouts now participate in design.
+    points = [(45,687.25),(46,687.25),(45,581.375)]
+
+    def evaluate(recipe,gradient):
+        requests = []
+        for incidence,wavelength in points:
+            for i,c in enumerate(cases):
+                stack = dict(c["stack"],layers=recipe,angle_deg=incidence,
+                             wavelength_nm=532 if i<2 else wavelength)
+                request = dict(c,stack=stack,slit_sensitivity=gradient)
+                request.pop("slit_shift_nm")
+                requests.append(request)
+        fields = [v["result"] for v in solve(requests)]
+        assert all(v["status"]=="sampled" for v in fields)
+        rows = []
+        for i in range(0,len(fields),4):
+            angular = [f["angular"] for f in fields[i:i+4]]
+            cost = sum(c*v["slit_T"] for c,v in zip(coeff,angular))
+            row = dict(baseline=cost)
+            if gradient:
+                assert max(v["sensitivity_change_per_nm"] for v in angular)<1e-8
+                row["slopes"] = [sum(c*v for c,v in zip(coeff,column))
+                                 for column in zip(*(v["slit_T_per_nm"][:-1] for v in angular))]
+            rows.append(row)
+        return rows
+
+    rows = evaluate(layers,True)
+    weights = [[0,i,100-i] for i in range(101)]
+    small = minimax(layers,rows,.25,8,24,weights)
+    large = minimax(layers,rows,.25,15,120,weights)
+    assert 9e-9<small["lower"]<=small["upper"]<10e-9
+    assert large["lower"]<=large["upper"]<0
+    actual = [v["baseline"] for v in evaluate(large["layers"],False)]
+    assert min(actual)>20e-9
+    print(json.dumps(dict(points=points,small_bounds_W=[small["lower"],small["upper"]],
+                          expanded_delta_ticks=large["delta_ticks"],predicted_W=large["costs"],
+                          recomputed_W=actual)))
 
 
 def compare(table, angle_deg=45):
@@ -100,6 +140,7 @@ def compare(table, angle_deg=45):
             assert -4.2e-9<gaps[0]<-4e-9 and min(gaps[1:])>15e-9
             print(json.dumps(dict(delta_ticks=trial["delta_ticks"],exact_gaps_W=gaps,
                                   linear_gap_W=gap[32]+trial["predicted_change"])))
+            assess_linear_model(cases[offset:],coeff,device['layers'])
         reports.append(dict(slit_nm=cases[offset]["slit_nm"], rows=rows, signal_W=signal_W,
                             shared_gap_W=[min(gap)-error,max(gap)+error],
                             independent_gap_W=independent,shift_nm=[-50000,50000],
@@ -117,6 +158,12 @@ if __name__ == "__main__":
                if sum(ds)==0 and sum(map(abs,ds))<=6
                and all(1<=v+d<=5 for v,d in zip([4,2,3,3],ds)))
     assert abs(check["predicted_change"]-.1*best)<1e-12
+    scenarios = [dict(baseline=1.,slopes=costs),dict(baseline=.8,slopes=costs[::-1])]
+    bound = minimax(sample,scenarios,.1,2,3,[[i,10-i] for i in range(11)])
+    actual = min(max(s["baseline"]+.1*sum(a*b for a,b in zip(s["slopes"],ds)) for s in scenarios)
+                 for ds in product(range(-2,3),repeat=4) if sum(ds)==0 and sum(map(abs,ds))<=6
+                 and all(1<=v+d<=5 for v,d in zip([4,2,3,3],ds)))
+    assert bound["lower"]-1e-12<=actual<=bound["upper"]+1e-12
     with open(sys.argv[1], encoding="utf8") as stream:
         table = json.load(stream)
     misplaced, aligned, model = compare(table)
