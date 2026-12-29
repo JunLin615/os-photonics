@@ -102,3 +102,71 @@ averages under feedback. Neither establishes the optical grid accuracy.
 仍然正确。采用相同电磁求解和解析热学回传，得到 300.7640 K 与
 301.5407 K。每层从一格加密到八格，耦合温度最大误差从 0.214 K
 降至 0.00334 K。此项检验没有独立验证光学离散或真实热学本构。
+
+## Sphere receiver overlap / 部分体积球的接收网格
+
+```python
+from os_photonics import solve
+optical = dict(source="synthetic", irradiance_W_m2=1e6,
+               origin_m=[0,0,0], axes_bench=[[1,0,0],[0,1,0],[0,0,1]],
+               device=dict(task="voxeliter", wavelength_nm=532,
+                           sphere=dict(radius_nm=50, n=[1.5,0.01], diameter_cells=3)))
+grid = dict(frame="bench", origin_m=[-5e-8]*3, shape=[2]*3, spacing_m=[5e-8]*3)
+out = solve(dict(task="volumegrid", optical=optical, grid=grid, weights=True))["result"]
+assert out["status"] == "mapped"
+print(out["total_W"], out["receiver_material_volume_m3"], out["shift_m"])
+print(out["grid"]["generation_W_m3"])
+```
+
+The [voxelheat](voxelheat.md) spherical parts require signed permutations of
+the bench axes for receiver transfer. For each occupied optical cube C and
+receiver B, use |sphere ∩ C ∩ B| / |sphere ∩ C|. This accounts for empty
+portions even when both grid cells have the same pitch. The denominator
+comes from the same geometric operation as the numerator. Retain optical
+site wattages without renormalizing uncovered parts. Divide receiver watts
+by the **full receiver volume** for generation_W_m3. The material volume
+vector has the same x-fastest order. Thermal material properties and
+boundary conditions must be specified separately.
+
+The geometric calculation scales to a unit ball and uses signed inclusion
+and exclusion of boxes with one corner at its center. For each positive
+octant box, integrate the divergence of the position vector. Three times
+the volume equals the sum of face distances times clipped planar areas
+plus the spherical patch area. Subtract the three excluded caps from the
+octant and add their pairwise overlaps. A corner inside the sphere needs
+only the box volume. This calculation is independent of the optical slice
+quadrature. geometry_l1_error_m3 sums the absolute per-site volume
+differences. Check source_volume_m3 against optical_volume_m3 and compare
+mapped_volume_m3 + unmapped_volume_m3 to the former. The computed power
+balance is independent of those geometry diagnostics.
+
+Run `node tests/sphere_heat.cjs`. The synthetic example delivers about
+108.816 pW. All eight octants contain πR³/6 ≈ 6.54498e−23 m³ of material.
+The lower four receiver densities are 1.07293e11 W/m³ and the upper four
+1.10339e11 W/m³. Source centroid z is 0.40333 nm. The receiver-center
+shift along z is −0.05343 nm at 2³ bins, +0.06320 nm at 3³ and −0.00301 nm
+at 8³. Convergence need not be monotone. Quadrature-site weighting instead
+of material-centroid weighting would displace the source by +0.03339 nm.
+The test checks every transfer fraction using reflection symmetry, and a
+plane at x=R/2 that leaves 5/32 of the volume unmapped. Incomplete coverage
+returns a null thermal grid even at zero absorption. These are transfer
+checks only, without a thermal solve or independently resolved local fields.
+
+[voxelheat](voxelheat.md) 球体部分体积传递要求光学轴为 bench 轴的带符号排列。
+每个源格 C 对接收格 B 的权重为球与 C、B 三者交集体积除以球与 C 的交集体积。
+分子分母均用同一几何算法。保留光学逐格瓦数，不把未覆盖功率重新分配。热源密度
+generation_W_m3 按完整接收格体积计算。receiver_material_volume_m3 按同样顺序
+展平，x 最快。热学材料参数与边界条件需另行指定。
+
+在单位球中用容斥法组合以球心为角点的长方体。对第一卦限长方体，按散度定理，
+体积的三倍等于三处平面截面积乘面距之和再加球面片面积。球面片从八分之一球面
+扣去三个球冠，加回两两交叠；角点在球内时直接用长方体体积。该计算独立于光学切片求积。
+geometry_l1_error_m3 是逐格体积绝对差之和。分别核对 source_volume_m3 与
+optical_volume_m3、已映射与未映射体积之和，以及功率平衡。
+
+示例总功率约 108.816 pW。八个分区的材料体积均为 πR³/6。下四格和上四格的热源密度
+分别约 1.07293e11 和 1.10339e11 W/m³。源质心 z 为 0.40333 nm。2³、3³ 和 8³
+接收格分别产生 −0.05343、+0.06320 和 −0.00301 nm 的 z 向偏移，变化不单调。
+若误用光学积分点，源质心将偏移 +0.03339 nm。测试按镜面对称性核验全部传递权重，
+并用 x=R/2 的平面核对缺失球冠体积占比 5/32。覆盖不全时即使吸收为零也不返回
+热网格。这里仅验证功率映射，未进行热求解或独立验证局域场。

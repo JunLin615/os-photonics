@@ -191,8 +191,8 @@ discrete radiation balance. Rapid spatial variation remains unresolved.
 Each moment records ijk, optical center_nm, material_centroid_nm,
 fill_fraction and material_volume_nm3. Use the material centroid when
 collapsing the occupied part to one thermal point. Neither point specifies
-a fully filled cube. The existing cubic voxelheat transfer requires explicit
-cells and does not import this geometry. The local approximation uses
+a fully filled cube. [voxelheat](voxelheat.md) preserves spherical parts with a dedicated
+volume contract. Use [volumegrid](volumegrid.md) for receiver overlaps. The local approximation uses
 
 ```text
 material_field = 3 exciting / [ε+2 − i k³ Vᵢ (ε−1)/(2π)]
@@ -251,8 +251,8 @@ resolved internal field or equal-cost improvement.
 密度的实部相互作用精确。保持虚部不变以保留离散辐射平衡。
 
 每个 moment 给出网格编号 ijk、光学积分点 center_nm、材料质心 material_centroid_nm、
-填充率和实际材料体积。若将热源压缩为点，应用材料质心。现有 voxelheat 限完整立方格，
-不能直接接收该球体几何。按上式计算材料内场及单位体积吸收截面。密度乘实际材料体积
+填充率和实际材料体积。若将热源压缩为点，应用材料质心。[voxelheat](voxelheat.md) 单独保留球体部分体积，
+[volumegrid](volumegrid.md) 可计算接收格交叠。按上式计算材料内场及单位体积吸收截面。密度乘实际材料体积
 得到 nm²，乘入射辐照度（W/m²）和 10⁹ 得材料内 W/m³。cell_l1_error_nm2 为逐格换算
 绝对误差之和。该检查共用激励场，还须另查入射做功与辐射得到的 balance_error_nm2。
 

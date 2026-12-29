@@ -42,7 +42,14 @@ module.exports = function voxelheat({
   check(vec3(origin_m),'Provide bench location of local optical origin')
   checkAxes(axes_bench)
   check(sheet_z_m===undefined || Number.isFinite(sheet_z_m),'Invalid local sheet coordinate')
-  check(device && Array.isArray(device.cells),'Expected a voxel device')
+  const sphere=device?.sphere!==undefined
+  if (sphere) {
+    check(device.task==='voxeliter'&&device.cells===undefined&&sheet_z_m===undefined,
+      'Partial spheres require voxeliter without explicit cells or sheet projection')
+  } else {
+    check(Array.isArray(device?.cells)&&device.cells.every(c=>c&&c.fill_fraction===undefined&&
+      c.material_volume_nm3===undefined&&c.fill===undefined),'Expected complete cubic cells')
+  }
   const solver = device.task===undefined ? 'voxel' : device.task
   check(['voxel','voxeliter'].includes(solver),'Expected voxel or voxeliter')
   const result = solver==='voxeliter'
@@ -58,7 +65,7 @@ module.exports = function voxelheat({
   const extinction_W = extinction_nm2*scale
   const scattering_W = scattering_nm2*scale
   const balance_error_W = extinction_W-scattering_W-total_W
-  const pitch = device.pitch_nm*1e-9
+  const pitch = (sphere?result.sphere.pitch_nm:device.pitch_nm)*1e-9
   const cell_volume_m3 = pitch**3
   check([total_W,extinction_W,scattering_W,balance_error_W,cell_volume_m3].every(Number.isFinite)
     && cell_volume_m3>0,'Unresolved volume or power scale')
@@ -71,19 +78,32 @@ module.exports = function voxelheat({
     check(vec3(p),'Unresolved bench coordinate')
     return p
   }
-  const local = moments.map(m => m.center_nm.map(v => v*1e-9))
+  const local = moments.map(m => (sphere?m.material_centroid_nm:m.center_nm).map(v => v*1e-9))
   const points_m = local.map(bench)
   const power_W = moments.map(m => m.absorption_nm2*scale)
-  const density_W_m3 = power_W.map(w => w/cell_volume_m3)
+  const volumes = moments.map(m=>sphere?m.material_volume_nm3*1e-27:cell_volume_m3)
+  check(volumes.every(v=>Number.isFinite(v)&&v>0),'Unresolved occupied volumes')
+  const density_W_m3 = power_W.map((w,i) => w/volumes[i])
   check(density_W_m3.every(v => Number.isFinite(v) && v>=0),'Nonphysical density')
-  const volume = {frame,source,points_m,power_W,total_W,cell_volume_m3,density_W_m3,
-    ijk:moments.map(m => m.ijk),edges_m:edges,
-    centroid_m:centroid(points_m,power_W,total_W,origin_m)}
+  const volume = {frame,source,points_m,power_W,total_W,density_W_m3,
+    ijk:moments.map(m => m.ijk),centroid_m:centroid(points_m,power_W,total_W,origin_m)}
+  if (sphere) {
+    const radius_m=device.sphere.radius_nm*1e-9
+    const center_m=bench(result.sphere.center_nm.map(v=>v*1e-9))
+    const optical_points_m=moments.map(m=>bench(m.center_nm.map(v=>v*1e-9)))
+    const occupied_m3=volumes.reduce((a,b)=>a+b,0)
+    const optical_centroid_m=centroid(optical_points_m,power_W,total_W,origin_m)
+    Object.assign(volume,{geometry:'sphere_parts',center_m,radius_m,axes_bench,
+      diameter_cells:result.sphere.diameter_cells,material_volume_m3:volumes,
+      occupied_m3,volume_error_m3:occupied_m3-4*Math.PI*radius_m**3/3,
+      optical_points_m,optical_centroid_m,
+      optical_shift_m:optical_centroid_m?.map((x,i)=>x-volume.centroid_m[i])??null})
+  } else Object.assign(volume,{cell_volume_m3,edges_m:edges})
   const output = {optical,volume,heat:null,projection:null,extinction_W,scattering_W,balance_error_W,
     mapping_error_W:audit(power_W,total_W),
-    density_error_W:audit(density_W_m3.map(q => q*cell_volume_m3),total_W),
+    density_error_W:audit(density_W_m3.map((q,i) => q*volumes[i]),total_W),
     diagnostics:{...result.diagnostics,balance_error_nm2,balance_rtol,
-      cell_radius_m:Math.sqrt(3)*pitch/2},
+      cell_radius_m:Math.sqrt(3)*pitch*(sphere?1:.5)},
     status:resolved ? 'volume_only' : 'optical_balance_unresolved'}
   if (!resolved || sheet_z_m===undefined) return output
 
