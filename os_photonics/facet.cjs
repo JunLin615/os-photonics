@@ -152,6 +152,66 @@ function estimate(left,right,w,order) {
     R,T,unassigned:1-R-T};
 }
 
+// Independent continuum-in-x cutoff condition at beta=0 in the same
+// Dirichlet box. At the right core edge let f=Ey and g=Ey'/k0.
+// The outer solution vanishes at the wall iff g sin(v) + s f cos(v)=0,
+// v = pi*s*(W-d)/w. Consecutive same-parity cutoffs are w/s apart.
+function cutoffs(slab,w,odd,lo,hi) {
+  const {n_core:c,n_clad:s,thickness_nm:d} = slab;
+  const u = Math.PI*c*d/w;
+  const f = odd ? Math.sin(u) : Math.cos(u);
+  const g = c*(odd ? Math.cos(u) : -Math.sin(u));
+  const period = w/s;
+  const offset = d+period*Math.atan2(-s*f,g)/Math.PI;
+  const first = Math.ceil((lo-offset)/period);
+  const last = Math.floor((hi-offset)/period);
+  return array(Math.max(0,last-first+1),j => offset+(first+j)*period);
+}
+
+function sweep(widths,left,right,w,width,n,order) {
+  if (!Array.isArray(widths) || widths.length<3 || !widths.every((W,j) =>
+      positive(W) && W>Math.max(left.thickness_nm,right.thickness_nm) && (!j || W>widths[j-1]))) {
+    throw new RangeError('supply at least three increasing window widths exceeding both slab thicknesses');
+  }
+  const odd = order%2===1;
+  const metrics = ['R','T','guided_R','guided_T','box_power'];
+  const rows = widths.map(W => {
+    // Preserve the maximum transverse spatial frequency to integer rounding.
+    const shift = odd ? 0 : 1;
+    const N = Math.max(2,Math.ceil(((2*n-shift)*(W/width)+shift)/2));
+    const extra = Math.ceil(1.25*N);
+    if (extra>64 || order>=2*N) throw new RangeError('window sweep exceeds available basis sizes');
+    function point(terms) {
+      try {
+        const m = match(left,right,w,W,terms,order);
+        const {R,T,guided_R,guided_T,box_power,residual_relative,balance_error,nearest_cutoff_q} = m;
+        const count = rows => rows.filter(x => x.kind==='box').length;
+        return {terms,status:'solved',R,T,guided_R,guided_T,box_power,
+          residual_relative,balance_error,nearest_cutoff_q,
+          left_box_count:count(m.reflected),right_box_count:count(m.transmitted)};
+      } catch (e) {
+        if (!(e instanceof RangeError)) throw e;
+        return {terms,status:'unresolved',reason:e.message};
+      }
+    }
+    return {width_nm:W,primary:point(N),refined:point(extra)};
+  });
+  const complete = rows.every(r => r.primary.status==='solved' && r.refined.status==='solved');
+  const summary = {};
+  if (complete) {
+    for (const key of metrics) {
+      const values = rows.map(r => r.primary[key]);
+      const min = Math.min(...values), max = Math.max(...values);
+      summary[key] = {min,max,span:max-min,
+        min_width_nm:widths[values.indexOf(min)],max_width_nm:widths[values.indexOf(max)],
+        max_basis_delta:Math.max(...rows.map(r => Math.abs(r.primary[key]-r.refined[key])))};
+    }
+  }
+  const crossings = slab => cutoffs(slab,w,odd,widths[0],widths.at(-1));
+  return {rows,complete,summary:complete ? summary : null,
+    left_cutoffs_nm:crossings(left),right_cutoffs_nm:crossings(right)};
+}
+
 module.exports = function facet(input) {
   const {wavelength_nm:w,width_nm:width,terms:n,left,right,order=0,refine=false,polarization='TE'} = input;
   if (!positive(w) || !positive(width) || !Number.isInteger(n) || n<2 || n>(refine ? 32 : 64) ||
@@ -173,6 +233,9 @@ module.exports = function facet(input) {
       return {width_nm:W,terms:N,R,T,guided_R,guided_T,box_power,residual_relative,balance_error,
         delta_R:Math.abs(R-result.R),delta_guided_T:Math.abs(guided_T-result.guided_T)};
     });
+  }
+  if (input.window_widths_nm!==undefined) {
+    result.window_sweep = sweep(input.window_widths_nm,left,right,w,width,n,order);
   }
   return result;
 };
