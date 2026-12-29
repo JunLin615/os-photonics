@@ -97,3 +97,60 @@ tests loss of rank.
 对称和 4×4 高斯积分独立核对四个系数，偏差均小于 3×10⁻⁷。两者共用
 H=2 的 conical 求解器。枚举误差盒全部 64 个顶点复得两线最大功率误差
 约 0.01894 与 0.01878 mW，并另用匹配介质解析极限检验秩亏。
+
+## Pointing and wavelength offsets / 指向与波长标定偏差
+
+Add up to three entries to the example input, e.g.
+
+```js
+offsets: [
+  {pointing_y_deg:0.12},
+  {pointing_y_deg:[0.12,-0.12]},
+  {wavelength_nm:0.6}
+]
+```
+
+Each case starts at the nominal pair. A scalar applies equally to both
+settings (pointing) or both lines (wavelength). A pair specifies separate
+signed offsets. Both fields can appear together. The right-handed active
+rotation about laboratory +y maps (x,z) to (cx+sz,cz−sx) for cosine c
+and sine s of the offset. Keep |angle| below 90° and retain the output
+side. The numerical aperture stays fixed. wavelength_nm gives **actual
+minus nominal** wavelength in nm for each line across both exposures.
+The perturbed wavelengths must stay positive, ordered and within material
+tables. Reevaluate dispersion and diffraction with the same incident
+powers, angular distribution and polarization. Identical settings with
+the same two wavelengths reuse a solve within a request.
+
+示例输入可加一至三个 offsets 情景，各自从名义设置出发。标量表示
+共同偏移，二元数组按两次接收设置或两条谱线分别指定有符号偏移量，
+两字段可同时使用。按右手规则绕实验室 +y 轴主动旋转，朝向 +z 的轴
+正转时偏向 +x。保持 NA 与出射侧不变，转角绝对值小于 90°。波长
+偏差为实际波长减名义波长，单位 nm，同一谱线在两次观测中保持一致。
+偏移后波长须为正、递增且在材料表内。按新波长重新计算色散与衍射，
+入射功率、角分布和偏振不变。同一请求内复用相同波长对及孔径设置。
+
+| Case / 情景 | Leakage 1 / 串扰 1 | Leakage 2 / 串扰 2 | Bias 1 / 偏差 mW | Bias 2 / 偏差 mW |
+|---|---:|---:|---:|---:|
+| +0.12°, +0.12° | 17.60% | 26.64% | +0.11014 | −0.15855 |
+| +0.12°, −0.12° | 17.60% | 47.02% | +0.02422 | +0.13478 |
+| Both wavelengths +0.6 nm / 两线均偏长 | 8.21% | 46.94% | −0.10860 | +0.16909 |
+
+For a shifted matrix B and actual powers p, signal_change_mW is (B−A)p
+and bias_mW is A⁻¹(B−A)p. This models retaining the old calibration and
+ignores noise. Bias is null for nominal rank loss. Leakage changes are
+absolute fractions and are null when either reading vanishes. Compare
+matrix_change with sampled_change, the sum of nominal and shifted
+sampling diagnostics. Each case checks optical_status for both runs.
+The three examples require seven unique settings and 1225 field solves
+including the nominal pair. These discrete scenarios do not bound
+arbitrary drift. Similar readings alone cannot identify its cause.
+
+令偏移后矩阵为 B，实际功率为 p。读数变化为 (B−A)p。若继续使用名义
+标定，忽略噪声，功率偏差为 A⁻¹(B−A)p。名义矩阵秩亏时返回 null。
+串扰占比变化为两次比例之差，任一读数为零时返回 null。可将矩阵
+变化与 sampled_change 比较，后者为名义与偏移后采样诊断之和。
+各情景的 optical_status 同时检查两组计算。上述三例连同名义计算共
+七种设置、1225 次场求解。离散情景无法界定任意漂移，也不能仅凭相近
+读数确定偏移来源。测试另用近法向色散均匀膜的艾里公式核对波长变化，
+并用匹配介质下完全分离的孔径核对漏收。
