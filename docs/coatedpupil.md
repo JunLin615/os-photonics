@@ -108,3 +108,24 @@ W/m²。
 仅适用于横向缓变的局域平面近似和标量近轴聚焦。未考虑台阶散射、
 遮挡、横移、偏振耦合、有限角锥和矢量聚焦。双点示例仅检验干涉公式。
 请分别加密瞳面及焦平面采样，并保存输入、来源和诊断。本例无实测数据。
+
+## Pixel displacement / 像元位移
+
+Run `python examples/wedge_pixels.py` with the installed package. A uniform
+1 mm square at 600 nm reflects from index 1.5 through a linearly varying
+air thickness (0 to 300 nm). With the common entrance plane fixed, the
+round trip adds one cycle across x. For 100 mm focal length the peak
+moves +60 µm, one pixel. Compare [detector](detector.md) integrals with
+the continuous square's separable sinc² pattern, evaluated by midpoint
+quadrature with 4096 points per pixel per axis.
+
+At 32×32 pupil points and 16 focal steps per pixel, central pixel power
+changes from 23.889 to 2.453 mW. The right pixel receives 23.889 mW.
+Total reflected power stays 40 mW. Both grids are refined together, so
+the observed error trend does not separate the two quadrature effects.
+
+安装后运行上述脚本。1 mm 方瞳在 600 nm 下透过厚度从 0 增至 300 nm
+的空气楔，照向折射率 1.5 的反射界面。往返相位沿 x 增加一周，100 mm
+焦距对应焦斑向右移动 60 µm。总反射功率仍为 40 mW，中心像元功率
+从 23.889 降至 2.453 mW。连续方瞳的 sinc² 解析图样按每轴每像元
+4096 点独立积分。此处同时加密瞳面与焦面，未分离两者的积分误差。

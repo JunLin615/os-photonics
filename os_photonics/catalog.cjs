@@ -136,6 +136,11 @@ module.exports = {
     "description": "Pixel integration and field coverage / 像元积分与视场覆盖",
     "guide": "docs/detector.md"
   },
+  "coatedpupil": {
+    "group": "Free-space fields / 自由空间场",
+    "description": "Spatial coating phase and reflected focus / 膜系空间相位与反射焦斑",
+    "guide": "docs/coatedpupil.md"
+  },
   "grating": {
     "group": "Scattering / 散射",
     "description": "periodic TE / TE 光栅",
@@ -195,6 +200,11 @@ module.exports = {
     "group": "Scattering / 散射",
     "description": "Voxel sphere against Mie scattering / 体素球与米氏散射对照",
     "guide": "docs/spherecheck.md"
+  },
+  "voxeliter": {
+    "group": "Scattering / 散射",
+    "description": "Matrix-free iterative dipoles / 无矩阵迭代偶极子求解",
+    "guide": "docs/voxeliter.md"
   },
   "modes": {
     "group": "Modes and ports / 模式与端口",
@@ -285,6 +295,11 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "Scattering matrix fit and validation / 散射矩阵拟合与留出验证",
     "guide": "docs/portfit.md"
+  },
+  "portdelay": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Wigner–Smith delay eigenchannels / 维格纳–史密斯延迟本征通道",
+    "guide": "docs/portdelay.md"
   },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",

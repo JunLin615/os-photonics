@@ -122,6 +122,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Free-space fields / 自由空间场
 
+- [coatedpupil](docs/coatedpupil.md) · Spatial coating phase and reflected focus / 膜系空间相位与反射焦斑
 - [detector](docs/detector.md) · Pixel integration and field coverage / 像元积分与视场覆盖
 - [otf](docs/otf.md) · Optical transfer from pupil or PSF / 瞳面或点扩散函数的光学传递函数
 - [psf](docs/psf.md) · Point spread and Strehl from sampled OPD / 采样光程差的点扩散函数及斯特列尔比
@@ -135,6 +136,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Scattering / 散射
 
+- [voxeliter](docs/voxeliter.md) · Matrix-free iterative dipoles / 无矩阵迭代偶极子求解
 - [spherecheck](docs/spherecheck.md) · Voxel sphere against Mie scattering / 体素球与米氏散射对照
 - [stackcheck](docs/stackcheck.md) · Uniform grating limit against coherent films / 均匀光栅极限与相干膜系对照
 - [collect](docs/collect.md) · diffraction-order collection / 衍射级次收集
@@ -150,6 +152,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [portdelay](docs/portdelay.md) · Wigner–Smith delay eigenchannels / 维格纳–史密斯延迟本征通道
 - [portfit](docs/portfit.md) · Scattering matrix fit and validation / 散射矩阵拟合与留出验证
 - [spectralports](docs/spectralports.md) · Complex film response tables / 膜系复散射矩阵查表
 - [portdata](docs/portdata.md) · Port reference planes and de-embedding / 端口参考面与去嵌入
