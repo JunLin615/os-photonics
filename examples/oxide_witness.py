@@ -25,7 +25,7 @@ def simulate(w, key, scale=1.25):
 
 def channel(w, split, key="T", slit=True):
     waves = [w-2,w,w+2] if slit else [w]
-    row = dict(id=key+str(w), stage=1, specimen="witness", split=split, quantity=key,
+    row = dict(id=key+str(w)+('-slit' if slit else '-line'), stage=1, specimen="witness", split=split, quantity=key,
                samples=[dict(weight=1, wavelength_nm=x, angle_deg=0, polarization="s") for x in waves],
                abs_error=.005 if slit else .001)
     if split != "probe":
@@ -40,7 +40,7 @@ trial = dict(base,extinction=dict(stage=1,mode="scale",range=[.25,3],resolution=
 fit = [channel(600,"fit",key,False) for key in "RT"]
 options = [channel(w,"probe") for w in (500,550,600,700)]
 plan = solve(dict(trial,observations=fit+options,plan=dict(stage=1,count=1)))["result"]["design"]
-assert plan["selected"] == ["T700"] and len(plan["groups"]) == 3
+assert plan["selected"] == ["T700-slit"] and len(plan["groups"]) == 3
 rows = fit + [channel(700,"fit"),channel(530,"holdout")]
 fixed,variable = [s["result"] for s in solve([dict(q,observations=rows) for q in (base,trial)])]
 assert fixed["status"] == "excluded"
