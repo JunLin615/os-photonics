@@ -31,3 +31,30 @@ origins to avoid precision loss.
 C 为 J₀(π√(2/3)) 约 −0.0802061，正端仅 0.459897。
 只保留可见度绝对值会把正负端互换。运行
 `node tests/piston.cjs` 对照独立级数、移位快门和运动反号。
+
+## Signed surface replay / 固定双仓复算
+
+Use [the pinned workflow](../.github/workflows/piston.yml) or install
+Photonics 3aac7b3ffec384a7bef7b9305e15917bb015d257 and Physics
+45e0f5c45d98f3532a4e210b25d0e8211c7d7a11 in one Python environment
+with Node 18+. Run the current
+`python benchmarks/piston.py /path/to/physics-pin` offline. The JSON
+includes both expected counts. Synthetic sine refinement uses SciPy J₀.
+
+Use the signed Q1 nodes in Physics studies/area_history.json, times
+[0,1,3] ms from the synthetic trigger, metres converted to nm, positive
+away by our explicit mapping. At each surface point integrate over
+time first, then sum complementary intensities over detector area.
+This assumes local interference with a matched uniform reference, no
+diffraction or coherent collection into a single mode. The sensor
+weights integrate to one. Use the full grid on x=0–20 mm and y=0–10 mm.
+The y direction is constant. For u=x/(20 mm), z=u v(t), v=[0,6,−6] nm.
+Compare 4 and 12 Gauss points with the independent moments of u and v
+through order 14 (|φ|<0.12 rad). Compare mean displacement separately
+to the Physics sensor. Do not use the sensor mean as an optical field.
+
+两窗取 θ=π/2。均匀权重 [1,3] ms，C 约 0.9992121，互补期望各
+1000 电子。以 2u 加权的 [0.5,2] ms，平均位移 7/3 nm，C 约
+0.99852284+0.04628517i，互补期望约 715.286 和 784.714 电子。
+两窗的参考平面固定。只检验声明的线性运动和面积积分，不能恢复
+未采样运动。没有从均值或 RMS 反演时序。
