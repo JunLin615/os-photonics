@@ -103,3 +103,27 @@ p 偏振磁场反射与透射系数分别乘 −q、+q。仅列传播级，掠�
 粗细网格、频域两级截断及四分之一周期横移。上表两个合成算例在
 0.01 容差下均未解决。s 偏振延长时窗后末段振幅变化仍达 0.01360。
 不能从吸收接近或守恒残差小推断复振幅收敛。
+
+
+## Same-stencil control / 同网格对照
+
+Set `harmonic_check=true` to solve the outgoing block tridiagonal
+problem at a single frequency. The vacuum boundary multiplier per
+transverse order is exp(i kz h), with the decaying root for evanescent
+waves. The discrete time derivative replaces ω by 2 sin(ωΔt/2)/Δt
+and the centred conduction term multiplies σ by cos(ωΔt/2).
+The zero-step limit retains all spatial staggering. The block solver
+shares pivoting code with the Fourier solvers. Limits are 96 cells per
+period and (depth cells + 2) × period cells³ ≤ 8 million.
+
+`harmonic` 中 lattice 为细网格同时间步出射解，continuous_time 为
+保留空间交错的连续时间极限，spatial_coarse 为粗网格同一极限。分别
+比较细网格脉冲与 lattice、lattice 与 continuous_time、两级连续时间解。
+max_change 取传播级复振幅差的模、各级功率和总 R/T/A 绝对差的最大值。
+这些差值可定位误差来源，不可相加作为误差界。时窗项包含有限记录的
+参考谱归一化。能量残差另按离散通量计算。
+
+| polarization | finite_window | time_step | space |
+|---|---:|---:|---:|
+| s | 0.009958 | 0.001519 | 0.015006 |
+| p | 0.000202 | 0.001491 | 0.017474 |

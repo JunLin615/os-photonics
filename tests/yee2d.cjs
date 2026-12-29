@@ -6,8 +6,11 @@ const request={wavelength_nm:480,period_nm:320,thickness_nm:80,spacing_nm:40,
 function check(ok) { if (!ok) throw Error('unexpected Yee strip result') }
 function diff(a,b) { return Math.hypot(a[0]-b[0],a[1]-b[1]) }
 for (const polarization of ['s','p']) {
-  const input={...request,polarization}
-  const {fine,coarse,equivalent_device}=yee(input)
+  const input={...request,polarization,harmonic_check:true}
+  const {harmonic,fine,coarse,equivalent_device}=yee(input)
+  check(harmonic.finite_window.max_change<1e-8)
+  for (const g of [harmonic.lattice,harmonic.continuous_time,harmonic.spatial_coarse])
+    check(Math.abs(g.discrete_balance_error)<1e-11 && g.A>0)
   const f=film({polarization,wavelength_nm:480,substrate_n:1,
     layers:[{n:equivalent_device.ridge_n,thickness_nm:80}]})
   for (const key of ['r','t']) {
@@ -17,6 +20,9 @@ for (const polarization of ['s','p']) {
   check(Math.abs(fine.A-f.A)<0.001 && Math.abs(fine.discrete_balance_error)<1e-10)
   check(fine.earliest_boundary_step>fine.steps)
   const air=yee({...input,fill:0})
+  const latticePhase=8*Math.asin(Math.PI*20/480)
+  check(diff(air.harmonic.continuous_time.orders[0].t,
+    [Math.cos(latticePhase),Math.sin(latticePhase)])<1e-12)
   const expected=2*Math.PI*80/480
   check(diff(air.fine.orders[0].t,[Math.cos(expected),Math.sin(expected)])<0.003)
   check(air.fine.R<1e-20 && air.fine.A===0)
