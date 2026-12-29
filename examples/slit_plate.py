@@ -22,6 +22,7 @@ def compare(table, angle_deg=45):
                              polarization=pol)
                 cases.append(dict(task="walkoff", stack=stack, source=source,
                                   waist_nm=300000, slit_nm=slit, angular_samples=128,
+                                  slit_sensitivity=angle_deg==45 and slit[0]>0,
                                   slit_shift_nm=[-100000,100000]))
     answers = solve(cases)
     reports = []
@@ -63,6 +64,24 @@ def compare(table, angle_deg=45):
                              signal_W=[.5e-6*(s+p) for s,p in zip(*scans[2:])],
                              pump_error_W=coeff[0]*errors[0]+coeff[1]*errors[1],
                              signal_error_W=.5e-6*sum(errors[2:]))
+        if angle_deg==45 and offset:
+            angles = [v["result"]["angular"] for v in answers[offset:offset+4]]
+            assert max(v["sensitivity_change_per_nm"] for v in angles)<1e-8
+            slopes = [sum(c*f for c,f in zip(coeff,column))
+                      for column in zip(*(v["slit_T_per_nm"] for v in angles))]
+            dominant = max(range(len(device["layers"])),key=lambda j:abs(slopes[j]))
+            scale_slope = sum(d["thickness_nm"]*v for d,v in zip(device["layers"],slopes))
+            assert dominant==26 and -2.67e-9<slopes[dominant]<-2.66e-9
+            assert -4.10e-6<scale_slope<-4.08e-6
+            # Full recalculation at the same physical slit and incidence.
+            layers = [dict(v,thickness_nm=.9995*v["thickness_nm"]) for v in device["layers"]]
+            shifted = solve([dict(v,stack=dict(v["stack"],layers=layers),
+                                  slit_sensitivity=False,slit_shift_nm=[0,0]) for v in cases[offset:]])
+            assert all(v["result"]["status"]=="sampled" for v in shifted)
+            direct = sum(c*v["result"]["angular"]["slit_T"] for c,v in zip(coeff,shifted))
+            assert .74e-9<direct<.75e-9
+            print(json.dumps(dict(gap_per_nm_W=slopes,scale_slope_W=scale_slope,
+                                  predicted_W=gap[32]-.0005*scale_slope,thin_W=direct)))
         reports.append(dict(slit_nm=cases[offset]["slit_nm"], rows=rows, signal_W=signal_W,
                             shared_gap_W=[min(gap)-error,max(gap)+error],
                             independent_gap_W=independent,shift_nm=[-50000,50000],
