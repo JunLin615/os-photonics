@@ -72,3 +72,57 @@ for (const bad of [{height_nm:R},{angle_deg:5},{substrate_n:.9},{order:15}]) {
   try { calc(bad) } catch { rejected=true }
   check(rejected);
 }
+
+
+// Aperture in observation cosine vs the original host contour.
+const full=calc({collection:{na:1.5}}),upper=calc({collection:{side:"upper",na:1}});
+near(full.collection.ordinary_nm2,r.ordinary_nm2);
+near(full.collection.supercritical_nm2,r.supercritical_nm2);
+near(upper.collection.collected_nm2,r.upper_nm2);
+near(full.collection.fraction+upper.collection.fraction,1);
+
+// In equal media the electric dipole is a transverse radiator with
+// S=1 and P=cos(theta) in the transported frame. The crossed circular
+// analyzer takes a fraction (1-c)^3/16 of all radiated power.
+for (const side of ["upper","substrate"]) {
+  const c=.6;
+  const dip=calc({substrate_n:1,order:8,collection:{
+    side,na:.8,stokes:[1,0,0,1],analyzer:[0,0,-1]}}).electric_dipole;
+  near(dip.collection.fraction,(4-3*c-c**3)/8);
+  near(dip.collection.selected_nm2/dip.scattering_nm2,(1-c)**3/16);
+}
+
+const pupil={"inner_na":1.1,"na":1.4,"stokes":[1,1,0,0],"analyzer":[-1,0,0]};
+const low=calc({collection:pupil}),high=calc({height_nm:140,collection:pupil});
+for (const sample of [low,high]) {
+  const a=sample.collection;
+  check(a.status==="computed");
+  near(a.collected_nm2,a.p_nm2+a.s_nm2);
+  near(a.collected_nm2,a.supercritical_nm2);
+  near(a.selected_nm2,(a.stokes_nm2[0]-a.stokes_nm2[1])/2);
+}
+check(high.scattering_nm2>low.scattering_nm2);
+check(high.collection.collected_nm2<low.collection.collected_nm2);
+near(low.collection.selected_nm2,14.61359474);
+
+// Divide the annular power by all ordinary transmission to cancel
+// dipole dressing. The remaining ratio is a positive weighted mean of
+// exp(-2k Δh sqrt(q²-1)) and lies between the two edge values.
+const ratio=row=>row.electric_dipole.collection.collected_nm2/row.electric_dipole.ordinary_nm2;
+const attenuation=ratio(high)/ratio(low);
+const decay=q=>Math.exp(-2*k*50*Math.sqrt(q*q-1));
+check(attenuation>decay(pupil.na)&&attenuation<decay(pupil.inner_na));
+
+// Independent interfaceimage transport samples polarization in azimuth.
+// An orthogonal y input with x analyzer is equivalent by symmetry.
+const image=require("../os_photonics/interfaceimage.cjs")({
+  body:sphere,source:"synthetic",na:1.4,inner_na:1.1,analyzer:[[1,0],[0,0]],
+  magnification:20,x_m:[0,1e-7],y_m:[0,1e-7],irradiance_W_m2:1});
+const dyn=low.electric_dipole.collection;
+near(image.selected_nm2/image.collected_nm2,dyn.selected_nm2/dyn.collected_nm2);
+for (const collection of [{na:1.6},{na:.5,inner_na:.5},{na:.5,stokes:[1,0,0,2]},
+  {na:.6,analyzer:[1,1,0]},{na:1.1,side:"upper"}]) {
+  let bad=false;
+  try {calc({collection})} catch {bad=true}
+  check(bad);
+}
