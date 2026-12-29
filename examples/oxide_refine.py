@@ -1,0 +1,70 @@
+"""Local search and separate audit of a hypothetical front coating."""
+import json
+from os_photonics import session
+from oxide_transfer import TABLE, TICKS, detector_curves, interpolate
+
+FROZEN = [203,328,257,403,290,380,246,367,261,386,278,380,233,342,204,364]
+SOURCE = "hypothetical F16, published constants " + TABLE["publication"]
+
+
+def coating(ticks):
+    layers = []
+    for i, tick in enumerate(ticks):
+        m = TABLE["media"][i % 2]
+        law = dict(source=m["source"], samples=[[1000*w,n,k] for w,n,k in m["rows_um"]])
+        layers.append(dict(n=law,material_id=m["name"],bounds_nm=[50,110],thickness_nm=.25*tick))
+    return dict(substrate_n=1.52,layers=layers)
+
+
+def targets(angles, step):
+    curves = detector_curves()
+    pump, signal = [], []
+    for a in angles:
+        rows = []
+        for pol in ("s","p"):
+            pump.append(dict(angle_deg=a,polarization=pol,wavelength_nm=532,weight=1))
+            for j in range(round(350/step)):
+                w = 550+(j+.5)*step
+                weight = w*interpolate(curves["power_W_nm"],w)*interpolate(curves["quantum_efficiency"],w)
+                rows.append(dict(angle_deg=a,polarization=pol,wavelength_nm=w,weight=weight))
+        signal.append(dict(id=f"signal{a}", quantity="T", direction="max", weight=1,
+                           limit=.7, reduction="mean", samples=rows))
+    return [dict(id="reflect",quantity="R",direction="max",weight=1,limit=.8,
+                 reduction="worst",samples=pump), *signal]
+
+
+def settings(delta):
+    return dict(source=SOURCE,allowed_materials=["Ta2O5","SiO2"],
+                scenarios=[dict(id="thin",relative=-delta),dict(id="thick",relative=delta)])
+
+
+def audit(run, ticks, angles, step, delta):
+    case = dict(task="design",**settings(delta),targets=targets(angles,step),
+                candidates=[dict(id="audit",stack=coating(ticks))])
+    result = run(case)["result"]["evaluated"][0]
+    assert result["process_compatible"]
+    return {row["condition"]:[m["worst"] if m["id"]=="reflect" else m["mean"]
+                              for m in row["metrics"]] for row in result["cases"]}
+
+
+if __name__ == "__main__":
+    with session() as run:
+        fit = run(dict(task="refine", **settings(.01), stack=coating([244,368]*8),
+                       targets=targets([40,50],14), memory=6, max_evaluations=65,
+                       quantum_nm=.25))["result"]
+        candidate = fit["quantized"]
+        assert candidate["training"]["binding"]["score"] > fit["initial"]["binding"]["score"]
+        # Live search may follow a different path on other platforms.
+        blind = audit(run,candidate["ticks"],[42,45,48],2.5,.005)
+        print(json.dumps(dict(status=fit["status"],initial=fit["initial"]["binding"],
+                              trained=candidate["training"]["binding"],ticks=candidate["ticks"],
+                              blind_angles=[42,45,48],blind=blind)))
+        angles = [40,42,45,48,50]
+        old = audit(run,TICKS,angles,2.5,.01)
+        revised = audit(run,FROZEN,angles,2.5,.01)
+        coarse = audit(run,FROZEN,angles,5,.01)
+        change = max(abs(x-y) for key in revised for x,y in zip(revised[key],coarse[key]))
+        assert change < .003
+        assert .316 < old["thin"][0] < .317 and .674 < revised["thin"][0] < .676
+        assert revised["nominal"][-1] > .70 and revised["thick"][1] < .58
+        print(json.dumps(dict(angles=angles,original=old,frozen=revised,step_change=change)))
