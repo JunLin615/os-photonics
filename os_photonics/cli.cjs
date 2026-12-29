@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  piston: () => require("./piston.cjs"),
   fiberbeat: () => require("./fiberbeat.cjs"),
   fiberband: () => require("./fiberband.cjs"),
   jonesfit: () => require("./jonesfit.cjs"),
