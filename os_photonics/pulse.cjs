@@ -75,6 +75,10 @@ module.exports = function pulse({stack, omega0_rad_fs, domega_rad_fs, amplitudes
     if(typeof source!=="string"||!source.trim()||!Array.isArray(gd)||gd.length!==n||
        !gd.every(Number.isFinite)||!Number.isFinite(amplitude_floor)||amplitude_floor<0)
       throw Error("supply source and incident spectral phase derivative in fs for every bin");
+    const envelopeSlope=spectral_moment.incident_log_amplitude_slope_fs;
+    if(envelopeSlope!==undefined&&(!Array.isArray(envelopeSlope)||envelopeSlope.length!==n||
+       !envelopeSlope.every(Number.isFinite)))
+      throw Error("supply one incident log-amplitude slope per frequency in fs");
     const delay=require("./delay.cjs");
     const slopes=bins.map(({wavelength_nm})=>delay({...stack,wavelength_nm,method:"local",amplitude_floor}));
     const input_fs=sum(amplitudes.map((a,i)=>(abs2(a)/incident.energy_J_m)*gd[i]));
@@ -93,7 +97,20 @@ module.exports = function pulse({stack, omega0_rad_fs, domega_rad_fs, amplitudes
       const shift_fs=centroid_fs-input_fs;
       if(![input_fs,propagation_fs,filtered_input_fs,centroid_fs,shift_fs].every(Number.isFinite))
         throw Error("unresolved spectral time moment");
-      return {status:"quadrature",centroid_fs,propagation_fs,filtered_input_fs,
+      let duration;
+      if(envelopeSlope!==undefined){
+        if(weights.some((w,i)=>!w||!Number.isFinite(slopes[i][key].power_log_amplitude_slope_fs))){
+          duration={status:"unresolved"};
+        }else{
+          const amplitude_fs2=mean(i=>(envelopeSlope[i]+slopes[i][key].power_log_amplitude_slope_fs)**2);
+          const phase_fs2=mean(i=>(gd[i]+slopes[i][key].gd_fs-centroid_fs)**2);
+          const rms_fs=Math.sqrt(amplitude_fs2+phase_fs2);
+          const margin=period_fs/2-Math.abs(centroid_fs);
+          duration=Number.isFinite(rms_fs)?{status:"quadrature",amplitude_fs2,phase_fs2,rms_fs,
+            tail_estimate_cap:margin>0?Math.min(1,(rms_fs/margin)**2):1}:{status:"unresolved"};
+        }
+      }
+      return {...(duration?{duration}:{}),status:"quadrature",centroid_fs,propagation_fs,filtered_input_fs,
         reshaping_fs:filtered_input_fs-input_fs,shift_fs,
         outside_period:Math.abs(centroid_fs)>=period_fs/2};
     }

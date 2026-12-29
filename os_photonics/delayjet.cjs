@@ -66,6 +66,7 @@ module.exports=function local(input,center,omega,floor){
   const q=eps.map(x=>root(minus(x,sx2)))
   const Y=polarization==="s"?q:eps.map((x,i)=>ratio(x,q[i]))
   let r=real(0),transmitted=[0,0]
+  let logSlope=0
   for(let i=layers.length;i>=0;i--){
     const bottom=plus(Y[i],Y[i+1])
     const f=ratio(minus(Y[i],Y[i+1]),bottom)
@@ -75,7 +76,9 @@ module.exports=function local(input,center,omega,floor){
     const den=plus(one,product(f,back))
     // Sum log derivatives of local factors. An arbitrarily long
     // matched spacer contributes its unwrapped propagation directly.
-    const step=phase(ratio(plus(Y[i],Y[i]),product(bottom,den)))
+    const factor=ratio(plus(Y[i],Y[i]),product(bottom,den))
+    const step=phase(factor)
+    logSlope+=div(factor[1],factor[0])[0]-travel[1][1]
     transmitted=add(transmitted,add(step,[travel[1][0],2*travel[2][0]]))
     r=ratio(plus(f,back),den)
   }
@@ -85,5 +88,15 @@ module.exports=function local(input,center,omega,floor){
     return [gd_fs,gdd_fs2].every(Number.isFinite)?
       {status:"local",gd_fs,gdd_fs2}:empty("numerical_failure")
   }
-  return {r:answer(center.r,phase(r)),t:answer(center.t,transmitted)}
+  const out={r:answer(center.r,phase(r)),t:answer(center.t,transmitted)}
+  function attach(row,slope){
+    if(row.status==="local"&&Number.isFinite(slope/omega))
+      row.power_log_amplitude_slope_fs=slope/omega
+  }
+  attach(out.r,div(r[1],r[0])[0])
+  // Power-normalized transmission has an additional sqrt(Yout/Yin).
+  const exit=Y.at(-1)
+  if(center.indices.at(-1)[1]===0&&exit[0][0]>0&&exit[0][1]===0)
+    attach(out.t,logSlope+.5*(exit[1][0]/exit[0][0]-Y[0][1][0]/Y[0][0][0]))
+  return out
 }

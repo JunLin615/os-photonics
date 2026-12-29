@@ -109,3 +109,12 @@ interval guarantee or finite-pulse arrival prediction.
 复振幅及其前两阶导数，透射端直接累加传播相位导数。
 线性表节点、解析材料有效域端点、温度模型和相位零点不给出
 导数。导数是给定材料模型的局部结果，未计入实测色散不确定度。
+
+For a resolved local derivative and propagating transparent exterior
+ports, power_log_amplitude_slope_fs is d ln|S|/dω of the complex
+**power-normalized amplitude**. Transmission includes half the log
+derivative of the exit to entrance admittance ratio. This differs
+from the tangential electric amplitude derivative in dispersive media.
+
+功率归一复振幅的对数模导数用于[脉冲二阶矩](pulse.md)。
+透射时包含出入端导纳比的平方根项，不能直接用切向电场模导数替代。

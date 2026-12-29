@@ -129,3 +129,28 @@ C x。空气中 350 nm 厚、折射率 3.5 的无损层在正入射下给出
 32 点时周期包络直接积分给出 −15.233 fs，即使质心位于时间窗内，
 尾部仍可能回绕。512 点时直接积分与频域质心相差小于 10⁻⁶ fs。
 没有把合成相位或光谱当作测量结果。
+
+### RMS duration / 均方根脉宽
+
+Additionally supply spectral_moment.incident_log_amplitude_slope_fs,
+one d ln|a|/dω in fs per incident bin. For the Gaussian above use
+−x/(2×0.075²). These are amplitude slopes, half the corresponding
+log-intensity slopes. Require finite-energy smooth spectra with finite
+second moment in time and negligible edge terms. A hard spectral cutoff
+can invalidate the second moment. At a sampled zero the derivative of
+the field can contribute even though the bin has no energy. In that
+case duration is unresolved. A dark channel has no duration.
+
+The squared RMS width about the centroid is the output-energy-weighted
+mean of squared log-amplitude slope plus the variance of total phase
+slope, by Parseval applied to the first spectral derivative. In the
+output duration these are amplitude_fs2 and phase_fs2. The quantity
+tail_estimate_cap applies Chebyshev's inequality using the distance
+from the centroid to the nearer centered period edge. It is a bound
+only for exact moments. The returned quadrature estimate does not
+account for bandwidth truncation or sampling errors.
+
+正啁啾示例的均方根脉宽约 164.82 fs，超过 32 点时的半周期。
+512 点时，时域功率积分与频域二阶矩的宽度相差小于 10⁻⁶ fs。
+对高斯入射、匹配真空间隔，另以解析方差
+1/(4σ²)+C²σ² 核对，σ 是光谱强度的角频率标准差。
