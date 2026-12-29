@@ -1,6 +1,9 @@
 "use strict";
 
 const kernels = {
+  crystalfocus: () => require("./crystalfocus.cjs"),
+  vectorlaunch: () => require("./vectorlaunch.cjs"),
+  scatterimage: () => require("./scatterimage.cjs"),
   refine: () => require("./refine.cjs"),
   polarpulse: () => require("./polarpulse.cjs"),
   vectorchannel: () => require("./vectorchannel.cjs"),

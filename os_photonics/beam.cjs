@@ -95,6 +95,8 @@ function beam({stack, spectrum, rays, source, summary=false}) {
       check(rows.length===1 && (R!==null || T!==null)
         && [R,T].every(v=>v===null || (Number.isFinite(v) && v>=0 && v<=1))
         && (R??0)+(T??0)<=1+1e-12, "ambiguous or inconsistent power data");
+      if (computed && spectrum.adaptive?.enclose && rows[0].interpolated)
+        sum.interpolation_error_W=(sum.interpolation_error_W??0)+P*rows[0].sampling.enclosure.error_bound;
       if (!computed) {
         if (!rowWeights.has(sum)) rowWeights.set(sum,new Map());
         const weights = rowWeights.get(sum);
@@ -119,6 +121,14 @@ function beam({stack, spectrum, rays, source, summary=false}) {
       const weights = rowWeights.get(s) ?? new Map();
       s.uncertainty = {R:uncertainty(weights,"R",s.unknown_R_W),
         T:uncertainty(weights,"T",s.unknown_T_W)};
+    }
+    if (spectrum?.kind==="calculated" && spectrum.adaptive?.enclose) {
+      const e=s.interpolation_error_W??0;
+      s.interpolation_error_W=e;
+      const range=(known,missing)=>[Math.max(0,(known-e)/s.incident_W),
+        Math.min(1,(known+missing+e)/s.incident_W)];
+      s.enclosed_T=range(s.transmitted_W,s.max_missing_T_W);
+      s.enclosed_R=range(s.reflected_W,s.max_missing_R_W);
     }
     s.transmission_bounds = [s.transmitted_W/s.incident_W,
       (s.transmitted_W+s.max_missing_T_W)/s.incident_W];

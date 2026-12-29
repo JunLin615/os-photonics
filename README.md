@@ -132,6 +132,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Free-space fields / 自由空间场
 
+- [crystalfocus](docs/crystalfocus.md) · Crystal in a convergent beam / 会聚光中的晶体焦场
 - [polarchain](docs/polarchain.md) · Power-normalized polarization cascade / 通量归一的偏振级联
 - [polychromatic](docs/polychromatic.md) · Incoherent spectral PSF and OTF / 非相干多色点扩散与传递函数
 - [polarpsf](docs/polarpsf.md) · Polarized focal Stokes maps / 偏振焦面斯托克斯分布
@@ -150,6 +151,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Scattering / 散射
 
+- [scatterimage](docs/scatterimage.md) · Coherent scattering to pixels / 相干散射像元成像
 - [vectororders](docs/vectororders.md) · Conical diffraction matrices / 锥形入射各级偏振矩阵
 - [twobeam](docs/twobeam.md) · Coherent and partial two-beam heating / 双束部分相干吸收
 - [open2d](docs/open2d.md) · Open-boundary 2D TE frequency-domain scattering / 二维开放边界 TE 频域散射
@@ -174,6 +176,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [vectorlaunch](docs/vectorlaunch.md) · Vector mode launch / 全矢量模激励
 - [vectorchannel](docs/vectorchannel.md) · Full-vector rectangular box modes / 矩形盒全矢量模式
 - [polefit](docs/polefit.md) · Validated single-pole two-port response / 双端口单极点响应校验
 - [guidebox](docs/guidebox.md) · [cascade benchmark / 串联验证](docs/guide_pair.md) · All propagating box channels / 全传播盒模与近场截断
