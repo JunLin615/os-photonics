@@ -67,6 +67,7 @@ const kernels = {
 
 function solve(input) {
   if (Array.isArray(input)) return input.map(solve);
+  if (input?.task==="select") return require("./compact.cjs")(input,kernels);
   if (input?.task==="capabilities") return Object.keys(kernels);
   if (input?.task==="catalog") return require("./catalog.cjs");
   if (input?.task==="examples") return require("./examples.cjs");
