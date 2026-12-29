@@ -1,6 +1,8 @@
 "use strict";
 
 const kernels = {
+  nearfield: () => require("./nearfield.cjs"),
+  taper: () => require("./taper.cjs"),
   network: () => require("./network.cjs"),
   voxel: () => require("./voxel.cjs"),
   pupilheat: () => require("./pupilheat.cjs"),

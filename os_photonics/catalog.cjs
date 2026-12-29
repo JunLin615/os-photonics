@@ -126,6 +126,11 @@ module.exports = {
     "description": "3D cubic dipoles / 三维立方偶极单元",
     "guide": "docs/voxel.md"
   },
+  "nearfield": {
+    "group": "Scattering / 散射",
+    "description": "external vector fields / 体素外部矢量场",
+    "guide": "docs/nearfield.md"
+  },
   "modes": {
     "group": "Modes and ports / 模式与端口",
     "description": "TE and TM slab modes / 平板模式",
@@ -165,6 +170,11 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "interpolate complex two-ports / 复双端口插值",
     "guide": "docs/network.md"
+  },
+  "taper": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "forward slice propagation / 正向分段模式传播",
+    "guide": "docs/taper.md"
   },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",
