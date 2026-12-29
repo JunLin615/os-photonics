@@ -279,3 +279,9 @@ request = dict(task="calibrate", delta_chi2=1,
 result = solve(request)["result"]
 assert result["retained"] == [0]
 assert result["scores"][0]["holdout_chi2"] < 1e-10
+
+assert abs(by_name["otf"]["samples"][1]["mtf"] - 0.5) < 1e-12
+assert abs(by_name["portdata"]["S"][0][1][0] + 1) < 1e-12
+assert by_name["spherecheck"]["grids"][3]["status"] == "over_budget"
+assert abs(by_name["spherecheck"]["grids"][2]["errors"]["scattering_nm2"]["relative"]
+           + 0.08458976) < 1e-7

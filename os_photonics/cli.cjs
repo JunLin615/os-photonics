@@ -1,6 +1,9 @@
 "use strict";
 
 const kernels = {
+  otf: () => require("./otf.cjs"),
+  spherecheck: () => require("./spherecheck.cjs"),
+  portdata: () => require("./portdata.cjs"),
   aslab: () => require("./aslab.cjs"),
   psf: () => require("./psf.cjs"),
   stackcheck: () => require("./stackcheck.cjs"),

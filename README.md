@@ -98,6 +98,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Free-space fields / 自由空间场
 
+- [otf](docs/otf.md) · Optical transfer from pupil or PSF / 瞳面或点扩散函数的光学传递函数
 - [psf](docs/psf.md) · Point spread and Strehl from sampled OPD / 采样光程差的点扩散函数及斯特列尔比
 - [zernike](docs/zernike.md) · Weighted Zernike fit on irregular pupils / 不规则瞳面加权泽尼克拟合
 - [retrieval](docs/retrieval.md) · multi-plane phase retrieval / 多平面相位恢复
@@ -109,6 +110,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Scattering / 散射
 
+- [spherecheck](docs/spherecheck.md) · Voxel sphere against Mie scattering / 体素球与米氏散射对照
 - [stackcheck](docs/stackcheck.md) · Uniform grating limit against coherent films / 均匀光栅极限与相干膜系对照
 - [collect](docs/collect.md) · diffraction-order collection / 衍射级次收集
 - [lattice](docs/lattice.md) · vector square lattice / 方形晶格矢量衍射
@@ -123,6 +125,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [portdata](docs/portdata.md) · Port reference planes and de-embedding / 端口参考面与去嵌入
 - [aslab](docs/aslab.md) · Asymmetric slab modes and cutoff / 非对称平板导模与截止
 - [launch](docs/launch.md) · Gaussian beam coupling to slab modes / 高斯束与平板导模耦合
 - [ring](docs/ring.md) · single and add-drop resonators / 微环谐振器
