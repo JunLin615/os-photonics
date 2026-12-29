@@ -289,9 +289,12 @@ function diskGeometry(disk,h) {
   return {cell,fraction,indices:array(nz,()=>array(nx,()=>n))};
 }
 
-module.exports=function open2d({wavelength_nm,pitch_nm:h,disk,indices,background_n:nb=1,
+module.exports=input=>open2d(input);
+// Internal source readout for a normal-incidence lattice comparison.
+module.exports.normalLattice=(input,readout)=>open2d(input,readout);
+function open2d({wavelength_nm,pitch_nm:h,disk,indices,background_n:nb=1,
     angle_deg=0,polarization="TE",directions=128,padding_cells:pad=6,pml_cells:pml=12,
-    absorption,pml_strength=3,rtol=1e-8,max_iterations=500}) {
+    absorption,pml_strength=3,rtol=1e-8,max_iterations=500},readout) {
   if (absorption!==undefined && (typeof absorption?.source!=="string" ||
       !absorption.source.trim() || !positive(absorption.incident_W_m2) ||
       !positive(absorption.length_y_m) || !Array.isArray(absorption.center_m) ||
@@ -382,7 +385,7 @@ module.exports=function open2d({wavelength_nm,pitch_nm:h,disk,indices,background
     return phase(c.x*Math.sin(a)+c.z*Math.cos(a));
   }
   for (const c of list) {
-    c.incident=incident(c,angle_deg);
+    c.incident=readout ? phase(c.z*2*Math.asin(step/2)/step) : incident(c,angle_deg);
     if (!tm) put(rhs,c.i,mul(c.V,c.incident));
   }
   for (const {a,b,contrast} of edges) {
@@ -423,6 +426,7 @@ module.exports=function open2d({wavelength_nm,pitch_nm:h,disk,indices,background
     b.loss+=weight*wb;
   }
   for (const c of list) absorption_nm+=c.loss;
+  if (readout) return readout({diagnostics,list,absorption_nm,cells});
   function far(deg) {
     let re=0,im=0;
     for (const c of list) {

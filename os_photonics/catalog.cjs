@@ -361,6 +361,16 @@ module.exports = {
     "description": "Concentric coated sphere / 同心核壳球",
     "guide": "docs/coatedsphere.md"
   },
+  "strips": {
+    "group": "Scattering / 散射",
+    "description": "Finite grating edge response / 有限光栅边缘效应",
+    "guide": "docs/strips.md"
+  },
+  "shellgrid": {
+    "group": "Scattering / 散射",
+    "description": "Coated sphere voxel mixtures / 核壳球体素混合",
+    "guide": "docs/shellgrid.md"
+  },
   "modes": {
     "group": "Modes and ports / 模式与端口",
     "description": "TE and TM slab modes / 平板模式",
@@ -535,6 +545,11 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "Fiber alignment tolerances / 光纤对准容差",
     "guide": "docs/fibertol.md"
+  },
+  "guidegdd": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Guided channel delay and dispersion / 导波通道延迟与色散",
+    "guide": "docs/guidegdd.md"
   },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",

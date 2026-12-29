@@ -2,6 +2,9 @@
 
 // Public synthetic requests. Keep each independent of local files and network.
 module.exports = {
+  shellgrid: {"task":"shellgrid","wavelength_nm":532,"radius_nm":60,"core_radius_nm":32,"core_n":[1.7,0.03],"shell_n":[1.3,0.01],"diameter_cells":4},
+  strips: {"task":"strips","wavelength_nm":452.5483399593904,"pitch_nm":40,"period_cells":16,"ridge_cells":8,"depth_cells":2,"periods":2,"polarization":"TE","ridge_n":[1.25,0.02]},
+  guidegdd: {"task":"guidegdd","wavelengths_nm":[1000],"polarization":"TE","spacing_nm":100,"dz_nm":50,"index_grid":[[1,1,1,2,2,1,1,1],[1,1,1,2,2,1,1,1],[1,1,1,2,2,1,1,1],[1,1,1,2,2,1,1,1]],"from":"left_TE0","to":"right_TE0"},
   oscfit: {"task":"oscfit","source":"synthetic spectrometer","material_id":"test","kind":"synthetic","epsilon_inf":1.9,"lines":[{"resonance_nm":340,"gamma_over_omega0":0.06},{"resonance_nm":650,"gamma_over_omega0":0.1}],"max_fit_z":2,"max_holdout_z":2,"observations":[{"wavelength_nm":460,"n":1.853236,"k":0.042962,"sigma_n":0.001,"sigma_k":0.0001,"split":"fit"},{"wavelength_nm":490,"n":1.797123,"k":0.033301,"sigma_n":0.001,"sigma_k":0.0001,"split":"holdout"},{"wavelength_nm":520,"n":1.756376,"k":0.028707,"sigma_n":0.001,"sigma_k":0.0001,"split":"fit"},{"wavelength_nm":570,"n":1.702591,"k":0.031154,"sigma_n":0.001,"sigma_k":0.0001,"split":"fit"},{"wavelength_nm":600,"n":1.671605,"k":0.046799,"sigma_n":0.001,"sigma_k":0.0001,"split":"holdout"},{"wavelength_nm":630,"n":1.658045,"k":0.098028,"sigma_n":0.001,"sigma_k":0.0001,"split":"fit"},{"wavelength_nm":710,"n":1.738333,"k":0.040461,"sigma_n":0.001,"sigma_k":0.0001,"split":"fit"}]},
   coatedsphere: {"task":"coatedsphere","wavelength_nm":532,"radius_nm":60,"core_radius_nm":32,"core_n":[1.7,0.03],"shell_n":[1.3,0.01],"angles_deg":[0,90,180]},
   fibertol: {"task":"fibertol","wavelength_nm":1550,"n_core":1.45,"n_clad":1.444,"radius_nm":4100,"waist_nm":5000,"offset_nm":[500,0],"tilt_xy":[0.01,0],"defocus_nm":10000,"relative_loss":0.01},
