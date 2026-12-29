@@ -138,6 +138,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Scattering / 散射
 
+- [orderbeam](docs/orderbeam.md) · Polarized diffraction orders and collection / 偏振衍射级与收集锥
 - [solidangle](docs/solidangle.md) · Finite numerical aperture scattering / 有限数值孔径散射采集
 - [voxeliter](docs/voxeliter.md) · Matrix-free iterative dipoles / 无矩阵迭代偶极子求解
 - [spherecheck](docs/spherecheck.md) · Voxel sphere against Mie scattering / 体素球与米氏散射对照
@@ -196,6 +197,16 @@ With both packages installed, `python examples/reflected_probe.py` transfers abs
 [Deposition files / 沉积材料与厚度图](docs/deposition.md) link material samples and site thicknesses to process checks. 按实测或合成来源保留批次、原始数据摘要、材料和测点坐标。
 
 See [CSV import and missing channels](docs/spectra.md). 本地 CSV 导入支持仅有反射或透射的记录，保留原始文件摘要和不确定度。示例均为合成数据。
+
+Use the [instrument band example](examples/instrument_band.py) for boxcar
+averages in vacuum wavelength or wavenumber. The [ellipsometry reader](docs/ellipsometry_csv.md)
+keeps the phase convention and missing channels. The [port measurement reader](docs/port_measurements.md)
+maps complex incident and outgoing waves at declared reference planes.
+For coating maps, [project deposition sites](docs/deposition.md) using
+their illuminated areas and separate optical path differences.
+
+光谱拟合可用仪器带宽平均。椭偏与复端口输入分别保留相位约定和参考面。
+膜厚图投影到瞳面时需单独提供照明面积与外部光程差。
 
 ## Validation under new illumination / 新工况校验
 
@@ -262,6 +273,14 @@ Convergence uses the maximum unrelaxed temperature difference. A small relaxatio
 两仓联合安装后，可用上述脚本测试温度影响吸收、吸收反过来改变温度的稳态问题。线性热网络只含热导与恒温节点，所有光学损耗假设在膜面就地转热，基底和几何保持不变。膜层采用给定有效温区内的一阶折射率、消光系数及热膨胀系数。检查迭代状态、未松弛残差与功率平衡。超过步数返回 unresolved，越出材料范围直接报错。未证明解的唯一性与动态稳定性。
 
 For finite source areas run `python examples/area_heat.py`. The optional `footprints` output in [pupilheat](docs/pupilheat.md) lets Physics integrate the uniform power over each pixel rather than sample its center. 开启有限面积输出后，接收端按像素面积积分热源，仍需检验像素内部的功率密度近似。
+
+For a volumetric loop, run `python examples/volume_feedback.py` with
+both packages installed. [Temperature return](docs/volumegrid.md)
+uses overlap fractions between the two grids. The example changes
+only the extinction coefficient with temperature.
+
+体热源反馈按交叠比例从热网格回读光学体素温度。示例中仅消光系数随温度
+变化，保持几何不变，超过材料适用温度会报错。
 
 ## Development
 
