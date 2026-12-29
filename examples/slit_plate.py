@@ -3,6 +3,7 @@ import json
 import sys
 
 from os_photonics import solve
+from os_photonics.slit_margin import worst_gap
 
 
 def compare(table):
@@ -20,7 +21,7 @@ def compare(table):
                              polarization=pol)
                 cases.append(dict(task="walkoff", stack=stack, source=source,
                                   waist_nm=300000, slit_nm=slit, angular_samples=128,
-                                  slit_shift_nm=[-50000,50000]))
+                                  slit_shift_nm=[-100000,100000]))
     answers = solve(cases)
     reports = []
     for offset in (0, 4):
@@ -34,7 +35,8 @@ def compare(table):
             scans.append(angular['slit_T_shift_samples'])
             errors.append(angular['slit_T_shift_error'])
             rows.append(dict(wavelength_nm=stack["wavelength_nm"], polarization=stack["polarization"],
-                             shift_band=angular["slit_T_shift_band"],
+                             shift_band=[min(scans[-1][32:97])-errors[-1],
+                                         max(scans[-1][32:97])+errors[-1]],
                              collected=angular["slit_T"], whole=angular["T"],
                              grid_change=angular["change"], minus_rigid=angular["minus_rigid"]["slit_T"]))
         # Independent lines and orthogonal polarizations add in power.
@@ -44,20 +46,32 @@ def compare(table):
         ratios = [1e-3*((1-x)*s+x*p)/signal_W for x in (.02, .03)]
         # Constraint pump - 0.1 signal, evaluated at one physical position.
         coeff = [.973e-3,.027e-3,-.05e-6,-.05e-6]
-        gap = [sum(c*v for c,v in zip(coeff,point)) for point in zip(*scans)]
+        gap = [sum(c*v for c,v in zip(coeff,point)) for point in zip(*scans)][32:97]
         error = sum(abs(c)*e for c,e in zip(coeff,errors))
         independent = [sum(c*r["shift_band"][j if c>0 else 1-j]
                            for c,r in zip(coeff,rows)) for j in (0,1)]
+        if offset:
+            grid = [(i-64)*1562.5 for i in range(129)]
+            alignment = dict(source=source, prescription=dict(device,coherence=1),
+                             scope="45 deg, 300 um Gaussian radius, discrete angular grid 256",
+                             slit_nm=cases[offset]["slit_nm"], limit=.1,
+                             pump_shift_nm=grid[32:97], signal_shift_nm=grid,
+                             pump_nm=532, signal_nm=687.25,
+                             input_pump_sp_W=coeff[:2], input_signal_sp_W=[.5e-6,.5e-6],
+                             pump_W=[coeff[0]*s+coeff[1]*p for s,p in zip(*scans[:2])][32:97],
+                             signal_W=[.5e-6*(s+p) for s,p in zip(*scans[2:])],
+                             pump_error_W=coeff[0]*errors[0]+coeff[1]*errors[1],
+                             signal_error_W=.5e-6*sum(errors[2:]))
         reports.append(dict(slit_nm=cases[offset]["slit_nm"], rows=rows, signal_W=signal_W,
                             shared_gap_W=[min(gap)-error,max(gap)+error],
                             independent_gap_W=independent,shift_nm=[-50000,50000],
                             pump_p_fraction_at_10pct=limit, ratios_at_2_and_3pct=ratios))
-    return reports
+    return (*reports,alignment)
 
 
 if __name__ == "__main__":
     with open(sys.argv[1], encoding="utf8") as stream:
-        misplaced, aligned = compare(json.load(stream))
+        misplaced, aligned, model = compare(json.load(stream))
     assert misplaced["signal_W"] < 5e-9
     assert .54e-6 < aligned["signal_W"] < .56e-6
     assert .027 < aligned["pump_p_fraction_at_10pct"] < .028
@@ -65,4 +79,10 @@ if __name__ == "__main__":
     assert low < .1 < high
     assert aligned["shared_gap_W"][1] < -1.2e-9
     assert aligned["independent_gap_W"][0] < 0 < aligned["independent_gap_W"][1]
-    print(json.dumps(dict(misplaced=misplaced, aligned=aligned), allow_nan=False))
+    bounds = [worst_gap(model,r) for r in (0,12000,15000,50001)]
+    assert [b["status"] for b in bounds] == ["within","within","exceeds_somewhere","unresolved"]
+    assert abs(bounds[0]["maximum_gap_W"][1]-aligned["shared_gap_W"][1])<1e-18
+    if len(sys.argv)>2:
+        with open(sys.argv[2],"x",encoding="utf8") as stream:
+            json.dump(model,stream,allow_nan=False)
+    print(json.dumps(dict(misplaced=misplaced, aligned=aligned,bounds=bounds),allow_nan=False))
