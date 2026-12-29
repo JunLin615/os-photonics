@@ -24,3 +24,19 @@ for (const bad of [{range_nm:[499,550]},{max_intervals:1},
   try { solve({...input,...bad}) } catch (e) { failed=e instanceof RangeError }
   check(failed)
 }
+
+// Power rises linearly while detector yield falls. The product times
+// wavelength is cubic, with mean lambda-weighted density 550/3.
+const receiver={power_W_nm:{source:'synthetic',rows:[[500,0],[550,1],[600,2]]},
+  quantum_efficiency:{source:'synthetic',rows:[[500,1],[600,0]]}}
+const flat=solve({...input,receiver,angle_deg:0,stack:{substrate_n:1.5}})
+const expected=100*550e-9/(3*6.62607015e-34*299792458)
+check(Math.abs(flat.incident_W-100)<1e-11)
+check(Math.abs(flat.unfiltered_e_s/expected-1)<1e-12)
+check(flat.transmitted_e_s.every(x=>Math.abs(x/expected-0.96)<1e-10))
+for (const rows of [[[500,1.1],[600,0]],[[501,1],[600,0]],[[500,0],[600,0]]]) {
+  let failed=false
+  try { solve({...input,receiver:{...receiver,quantum_efficiency:{source:'s',rows}}}) }
+  catch(e) { failed=e instanceof RangeError }
+  check(failed)
+}
