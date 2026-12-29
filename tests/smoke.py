@@ -1272,3 +1272,35 @@ wide = solve(q)["result"]
 lo,hi = wide["regions_nm"][0]
 assert 26.8 < lo < 27 and 33 < hi < 33.2
 print("Ramp uncertainty",wide["regions_nm"],wide["offsets_s"])
+
+# A lossy witness with independent Airy amplitudes, held-out absorption
+# and transfer to a different substrate.
+import cmath
+
+def witness_power(w):
+    n = complex(2,.03)
+    p = cmath.exp(2j*math.pi*110*n/w)
+    r = (1-n)/(1+n)
+    R = abs(r*(1-p*p)/(1-r*r*p*p))**2
+    T = abs((1-r*r)*p/(1-r*r*p*p))**2
+    return dict(R=R,T=T,A=1-R-T)
+
+
+trial = dict(task="growthcover",method="taylor",layers=[dict(n=[2,.03],range_nm=[20,190])],
+             source="synthetic",kind="synthetic",instrument="ideal",witness=dict(substrate_n=1),
+             product=dict(substrate_n=1.52,scale_range=[.99,1.01]),resolution_nm=.125,max_boxes=512)
+obs = []
+for i,key in enumerate("TRAA"):
+    w = 530 if i==2 else 600
+    row = dict(id=str(i),stage=1,specimen="product" if i==3 else "witness",quantity=key,
+               samples=[dict(weight=1,angle_deg=0,polarization="s",wavelength_nm=w)],
+               split=["fit","fit","holdout","probe"][i])
+    if i!=3:
+        row.update(value=witness_power(w)[key],abs_error=.001)
+    obs.append(row)
+single,dual = [r["result"] for r in solve([dict(trial,observations=rows)
+                                            for rows in ([obs[0],*obs[2:]],obs)])]
+assert not dual["predictions"][0]["excluded"]
+assert single["predictions"][1]["range"][1]>.10
+assert .058 < dual["predictions"][1]["range"][1]<.059
+print("Product absorption",single["predictions"],dual["predictions"])

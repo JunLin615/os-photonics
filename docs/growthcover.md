@@ -43,3 +43,29 @@ and holdouts never affect the cover.
 532 nm 成品透射包络约 [0.90956, 0.96933]，加入第二层结束时的
 500 nm 读数后约 [0.95191, 0.96886]。450 nm 见证片留出反射包络
 约 [0.09141, 0.09693]。这些合成范围不代表实测合格率。
+
+## Lossy endpoints / 有损沉积终点
+
+Select method="taylor" for R, T or total A with known passive complex
+indices and transparent propagating exterior ports. Each discrete ray
+evaluates the supplied material laws at its own vacuum wavelength.
+Allow internal evanescence. The default reflection method above remains
+limited to transparent stacks. Do not infer A from 1−T.
+
+Use [Taylor enclosures](bandbound.md) at a point wavelength and angle.
+Their two unused coordinates now describe the widest two reference
+thickness ranges at this stage. Keep a third coordinate for the common
+specimen scale. Include products of scale and reference errors in the
+remainder. Other thicknesses vary independently within their radii.
+Sum signed coefficients across rays before applying absolute values.
+Different observation rows can still admit incompatible scales. The
+cover does not infer a single batch scale or continuous growth rates.
+
+安装检查 `python tests/smoke.py` 用独立单层 Airy 公式生成合成数据。
+从空气入射，见证片基底 n=1，单层 n=2+0.03i，厚度 110 nm，
+搜索 20–190 nm。600 nm 正入射透射率约 0.719957，仅凭该读数
+保留约 42.8、110 和 182.8 nm 附近的解。加入同波长反射率
+0.224311 后只剩中间一组。两次均用 ±0.001 绝对误差，530 nm
+见证片吸收作为留出。成品基底 n=1.52，厚度倍率 0.99–1.01，
+600 nm 成品吸收外界从约 [0.0260,0.1059] 收紧至 [0.0543,0.0589]。
+无背面返回，材料无额外不确定度。
