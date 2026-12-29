@@ -6,8 +6,8 @@ const named=s=>typeof s==='string'&&s.trim()
 const positive=x=>Number.isFinite(x)&&x>0
 const pair=x=>Array.isArray(x)&&x.length===2&&x.every(Number.isFinite)&&x[0]<=x[1]
 const midpoint=([a,b])=>a+(b-a)/2
-const axes=['n','thickness_nm','witness_scale']
-const record=v=>Object.fromEntries(axes.map((k,i)=>[k,v[i]]))
+const parameters=['n','thickness_nm','witness_scale']
+
 function sine2(a,b) {
   if(b-a>=Math.PI||b>1e7) return [0,1]
   const p=Math.sin(a)**2,q=Math.sin(b)**2
@@ -26,9 +26,10 @@ function sample(spec,{wavelength_nm:w,angle_deg:a,polarization:p,weight},quantit
   const g=v=>(v+B/v)**2
   const T=(v,f)=>4*B/(A*(1-f)+v*f)
   return box=>{
-    const [[l,h],[d,e],scale]=box
+    const [[l,h],[d,e],scale,[a,b]=[0,0]]=box
     const [u,v]=witness?scale:[1,1]
-    const [f0,f1]=sine2(2*Math.PI*q(l)*d*u/w,2*Math.PI*q(h)*e*v/w)
+    check(w+a>0,'Nonpositive calibrated wavelength')
+    const [f0,f1]=sine2(2*Math.PI*q(l)*d*u/(w+b),2*Math.PI*q(h)*e*v/(w+a))
     // p admittance has a minimum at sqrt(2)*x. g has its own
     // stationary point at the geometric mean of the port admittances.
     const critical=Math.SQRT2*x
@@ -40,9 +41,11 @@ function sample(spec,{wavelength_nm:w,angle_deg:a,polarization:p,weight},quantit
     return quantity==='T'?[low,high]:[1-high,1-low]
   }
 }
-module.exports=function feasible({source,specimens,observations,bounds,resolution,max_boxes=4096}) {
+module.exports=function feasible({source,specimens,observations,bounds,resolution,max_boxes=4096,plan}) {
+  const axes=bounds.offset_nm===undefined?parameters:[...parameters,'offset_nm']
+  const record=v=>Object.fromEntries(axes.map((k,i)=>[k,v[i]]))
   const initial=axes.map(k=>bounds[k]),steps=axes.map(k=>resolution[k])
-  check(named(source)&&initial.every(b=>pair(b)&&b[0]>0)&&steps.every(positive)&&
+  check(named(source)&&initial.every((b,i)=>pair(b)&&(i===3||b[0]>0))&&steps.every(positive)&&
     Number.isInteger(max_boxes)&&max_boxes>=1&&max_boxes<=32768,'Invalid search box or budget')
   const specs=new Map()
   for(const s of specimens) {
@@ -73,7 +76,7 @@ module.exports=function feasible({source,specimens,observations,bounds,resolutio
       })
       return [Math.max(0,lo-1e-10),Math.min(1,hi+1e-10)]
     }
-    return {id,split,range,min:value-abs_error,max:value+abs_error}
+    return {id,split,range,abs_error,min:value-abs_error,max:value+abs_error}
   })
   const fit=rows.filter(r=>r.split==='fit')
   check(fit.length&&count*max_boxes<=2e6,'Require fit data within search budget')
@@ -114,6 +117,57 @@ module.exports=function feasible({source,specimens,observations,bounds,resolutio
     return {id:row.id,split:row.split,bands,
       ...(row.split==='holdout'?{overlap:bands.some(([a,b])=>a<=row.max&&b>=row.min)}:{})}
   })
-  return {source,status:!kept.length?'excluded':coarse?'budget':inside?'covered':'possible',
+  const design=plan===undefined?{}:{design:choose(plan,kept,rows.filter(r=>r.split==='probe'),axes)}
+  return {...design,source,status:!kept.length?'excluded':coarse?'budget':inside?'covered':'possible',
     visited:queue.length,rejected,inside,coarse,boxes:kept,predictions}
+}
+
+// Each disjoint thickness component has a conservative predicted range
+// at each candidate setting. The larger per-setting gap separates a
+// pair, and the worst component pair limits a set of observations.
+function choose({count},kept,probes,axes) {
+  check(probes.length>0&&probes.every(r=>Number.isFinite(r.abs_error)&&r.abs_error>=0)&&
+    Number.isInteger(count)&&count>=1&&count<=probes.length&&count<=8,'Specify probe errors and count')
+  const groups=[]
+  const sorted=kept.slice().sort((a,b)=>a.bounds.thickness_nm[0]-b.bounds.thickness_nm[0])
+  for(const item of sorted) {
+    const [lo,hi]=item.bounds.thickness_nm
+    if(!groups.length||lo>groups.at(-1).thickness_nm[1])
+      groups.push({thickness_nm:[lo,hi],inside:0,rows:probes.map(()=>[Infinity,-Infinity])})
+    const g=groups.at(-1)
+    if(item.classification==='inside')g.inside++
+    g.thickness_nm[1]=Math.max(hi,g.thickness_nm[1])
+    const box=axes.map(k=>item.bounds[k])
+    probes.forEach((p,i)=>{
+      const [a,b]=p.range(box)
+      g.rows[i][0]=Math.min(g.rows[i][0],a-p.abs_error)
+      g.rows[i][1]=Math.max(g.rows[i][1],b+p.abs_error)
+    })
+  }
+  const probe_ids=probes.map(p=>p.id)
+  if(groups.length<2)return {groups,probe_ids,status:'no_separated_components'}
+  let sets=1
+  for(let i=1;i<=count;i++)sets*=((probes.length+1-i)/i)
+  if(sets*count*groups.length**2>2e6)return {groups,probe_ids,status:'budget'}
+  let best=null
+  function visit(chosen,start) {
+    if(chosen.length<count) {
+      for(let i=start;i<=probes.length-count+chosen.length;i++)visit([...chosen,i],i+1)
+      return
+    }
+    let margin=Infinity,limiting
+    for(let a=0;a<groups.length;a++)for(let b=0;b<a;b++) {
+      let gap=-Infinity
+      for(const i of chosen) {
+        const x=groups[a].rows[i],y=groups[b].rows[i]
+        gap=Math.max(gap,x[0]-y[1],y[0]-x[1])
+      }
+      if(gap<margin){margin=gap;limiting=[b,a]}
+    }
+    if(!best||margin>best.margin)best={margin,limiting,selected:chosen.map(i=>probe_ids[i])}
+  }
+  visit([],0)
+  const separated=best.margin>1e-10
+  return {groups,probe_ids,...best,selected:separated?best.selected:null,
+    sets:Math.round(sets),status:separated?'separated':'inconclusive'}
 }

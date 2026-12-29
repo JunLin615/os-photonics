@@ -51,3 +51,27 @@ Overlap alone does not establish a common explanation of several holdouts.
 外包络约为 [0,0.01231] 与 [0.34931,0.36764]。把留出值从 0.36 改为
 0.10 后不再重叠，但保留的参数盒完全相同。合成误差限不是置信区间。
 实测时须另行论证色散、样品映射、仪器响应和绝对误差限。
+
+## Follow-up observations / 补充测量规划
+
+Run [probe_plan.py](../examples/probe_plan.py). Optional bounds.offset_nm
+and resolution.offset_nm add a signed wavelength zero offset common to
+**all** samples and instruments, including holdouts and probe channels.
+Use only if this common calibration model is justified. Actual wavelength
+is nominal plus offset. Discrete line weights are unchanged.
+
+With plan.count from 1 to 8 supply abs_error for each probe. Project all
+retained boxes onto thickness and join touching intervals. For each
+component compute a hull of the predicted reported readings including
+probe error. design.groups[].rows follow probe_ids. Score a subset by
+the smallest pairwise gap between components, using the best separating
+probe for each pair. A positive margin above the roundoff cushion yields
+a selection. Failure to separate relaxed boxes is inconclusive. A coarse
+cover can merge distinct orders. An inside count of zero for a group
+means its existence is unconfirmed. A combinatorial budget stops large
+searches without proposing a selection.
+
+厚度初始范围 100–500 nm，见证片倍率 0.995–1.005，折射率 1.98–2.02，
+共享波长偏移 ±1 nm。合成探针在中心和 ±2 nm 等权采样，读数误差限
+为 0.01。400 与 900 nm 联合使用，最弱一对的读数间隔仍有约 0.253。
+520 nm 成品读数仅用于留出检验。该结论只区分三组膜厚区间，不保证组内参数唯一。

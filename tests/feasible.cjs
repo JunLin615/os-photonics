@@ -27,3 +27,15 @@ for(const polarization of ['s','p']) for(const angle_deg of [0,48,57]) {
   check(result.boxes.some(({bounds:r})=>Object.entries({n:1.15,thickness_nm:73,witness_scale:.97})
     .every(([k,x])=>r[k][0]<=x&&x<=r[k][1])))
 }
+
+const probeCase={"source":"synthetic deposition","bounds":{"n":[1.98,2.02],"thickness_nm":[100,500],"witness_scale":[0.995,1.005],"offset_nm":[-1,1]},"resolution":{"n":0.006,"thickness_nm":0.6,"witness_scale":0.003,"offset_nm":0.55},"specimens":[{"id":"w","source":"air witness","witness":true,"substrate_n":1},{"id":"p","source":"product","witness":false,"substrate_n":1}],"observations":[{"id":"r0","split":"fit","kind":"synthetic","source":"Airy","instrument":"ideal","specimen":"w","quantity":"R","samples":[{"weight":1,"angle_deg":0,"polarization":"s","wavelength_nm":600}],"value":0,"abs_error":0.001},{"id":"r1","split":"holdout","kind":"synthetic","source":"Airy","instrument":"ideal","specimen":"p","quantity":"R","samples":[{"weight":1,"angle_deg":0,"polarization":"s","wavelength_nm":400}],"value":0.36,"abs_error":0.001},{"id":"p400","split":"probe","kind":"synthetic","source":"Airy","instrument":"ideal","specimen":"p","quantity":"R","samples":[{"weight":1,"angle_deg":0,"polarization":"s","wavelength_nm":398},{"weight":1,"angle_deg":0,"polarization":"s","wavelength_nm":400},{"weight":1,"angle_deg":0,"polarization":"s","wavelength_nm":402}],"abs_error":0.01},{"id":"p900","split":"probe","kind":"synthetic","source":"Airy","instrument":"ideal","specimen":"p","quantity":"R","samples":[{"weight":1,"angle_deg":0,"polarization":"s","wavelength_nm":898},{"weight":1,"angle_deg":0,"polarization":"s","wavelength_nm":900},{"weight":1,"angle_deg":0,"polarization":"s","wavelength_nm":902}],"abs_error":0.01},{"id":"p600","split":"probe","kind":"synthetic","source":"Airy","instrument":"ideal","specimen":"p","quantity":"R","samples":[{"weight":1,"angle_deg":0,"polarization":"s","wavelength_nm":598},{"weight":1,"angle_deg":0,"polarization":"s","wavelength_nm":600},{"weight":1,"angle_deg":0,"polarization":"s","wavelength_nm":602}],"abs_error":0.01}],"plan":{"count":2},"max_boxes":16384}
+const plan=solve(probeCase).design
+check(plan.status==='separated'&&plan.groups.length===3&&plan.groups.every(g=>g.inside))
+check(plan.selected.join(',')==='p400,p900'&&plan.margin>.25)
+probeCase.plan.count=1
+check(solve(probeCase).design.selected===null)
+probeCase.plan.count=2
+probeCase.observations[1].value=.14
+check(JSON.stringify(plan)===JSON.stringify(solve(probeCase).design))
+probeCase.max_boxes=5
+check(solve(probeCase).design.status==='no_separated_components')
