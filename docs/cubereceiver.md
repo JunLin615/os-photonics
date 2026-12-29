@@ -244,3 +244,17 @@ provenance. Require a fresh build for changed conditions.
 生成模型需要已安装的求解包和 Node。带上 JSON 与单个读取脚本即可用标准库
 离线复算三类查询。批量输入按原顺序返回。读入前核对模型来源和适用工况，
 波长、器件、参考光和检偏器等条件改变时重新生成。
+
+## Locally refined incident carrier / 入射载波局部细分
+
+Use the oblique [cubewave](cubewave.md) example with basis "incident"
+and refine_ijk as device in the initial receiver example. Each child uses
+its own phase_coefficient_nm3 and pitch in the momentum-transfer factor.
+The synthetic mixed case gives beat_W = −2.118159 × 10⁻¹³ W. Splitting
+both parents and supplying a direct 40 nm grid both give −2.119509 × 10⁻¹³ W.
+The regression test also compares both complex mode components for a
+heterogeneous refined cube. Run mode_goal on the unsplit input separately.
+
+将 cubewave 文末的斜入射算例作为本文首例器件。逐子格使用载波极化系数、
+格心和实际格距。混格与全分的差分功率见上。异质格测试另核对复振幅实部和虚部。
+mode_goal 应使用未细分的输入单独求解。
