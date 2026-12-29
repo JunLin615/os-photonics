@@ -51,3 +51,24 @@ read-only synthetic Physics model. Execution needs no online service.
 Physics 已求出的带符号节点位移，正法向指向光源，光程差为 −2u_z。
 保留相对初始镜面的活塞项。网格留出检验针对二次自由热弯曲，无法
 外推到一般支撑、非均匀加热或未覆盖口径。未使用实测数据。
+
+## Relaying the sampled phase / 采样相位的端口对照
+
+As a separate prescription, map the square to the fiber plane without
+rotation, with x′=(x−5 mm)·2050 nm/(4 mm), likewise y. Transfer the
+signed phase without changing it. Set peak Eₓ at center to 1 V/m for
+the flat case, use the same air impedance and set fields outside the
+square to zero. Absolute powers do not transfer through this arbitrary
+rescaling. Compare with a flat wavefront on **the same square**.
+
+Integrate eight angular sectors to the exact square boundary, with
+separate radial intervals inside and outside the core. Six then ten
+Gauss points per coordinate give 0.907452095 for the relative forward
+power. The modal window contains about 0.97150 W of a 1 W basis. Do
+not renormalize away that clipping. The input power ratio to an
+unclipped Gaussian agrees with the independent error-function integral.
+
+本组用同一份带符号热位移，理想缩放至光纤端面，保留 x、y 方向和相位。
+方孔外规定场为零。与同孔平相位相比，规定场 HE11 正向投影功率比约
+0.90745，与匹配截断高斯的 0.90070 有差异。只比较相对功率，绝对振幅
+在端面重新规定。未计算中继成像衍射、像差或真实端面边界。
