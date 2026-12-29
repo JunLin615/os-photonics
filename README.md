@@ -237,6 +237,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [substrate2d](docs/substrate2d.md) · 2D scatterers above a substrate / 基底上方二维散射
 - [dimer](docs/dimer.md) · Coupled sphere multipoles / 双球耦合多极散射
 - [spheroid](docs/spheroid.md) · Axial spheroid multipoles / 旋转椭球轴向多极散射
+- [crossedlines](docs/crossedlines.md) · Spectral leakage in a finite receiver / 二维光栅谱线接收
 - [crossed](docs/crossed.md) · Doubly periodic rectangular patterns / 双周期矩形图案
 - [interfaceimage](docs/interfaceimage.md) · Substrate collection microscopy / 基底侧散射成像
 - [conical](docs/conical.md) · Conical multilayer grating / 锥形入射多层条纹光栅
@@ -311,6 +312,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [channelcheck](docs/channelcheck.md) · Channel mode mesh and window checks / 波导模式网格与窗口检验
 - [bend](docs/bend.md) · Scalar beam propagation along changing channels / 纵向变化波导的标量光束传播
 - [fiberlaunch](docs/fiberlaunch.md) · Focal field coupling to LP₀₁ / 焦面复场与光纤基模耦合
+- [fiberspectrum](docs/fiberspectrum.md) · Finite-band fiber interference / 有限谱宽光纤干涉
 - [fiberbeat](docs/fiberbeat.md) · Coherent fiber modes at a finite receiver / 有限接收面的光纤模式拍频
 - [fiberport](docs/fiberport.md) · Vector focus to fiber port projection / 矢量焦场与光纤端口投影
 - [fiberband](docs/fiberband.md) · Temperature and fabrication cutoff bands / 温度与制造公差下的截止波段

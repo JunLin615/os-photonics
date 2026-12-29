@@ -2,6 +2,8 @@
 
 // Public synthetic requests. Keep each independent of local files and network.
 module.exports = {
+  fiberspectrum: {"task":"fiberspectrum","wavelength_nm":1550,"radius_nm":500,"n_core":1.8,"n_clad":1,"source":"synthetic","forward":{"HE11_x":[1,0],"TM01":[1,0]},"lengths_nm":[0,1000000,10000000],"sigma_THz":0.1,"sector":{"radius_nm":500,"center_rad":0,"span_rad":3.141592653589793}},
+  crossedlines: {"task":"crossedlines","source":"synthetic","device":{"period_nm":875,"period_y_nm":903.2258064516129,"thickness_nm":80,"indices":[[1.5,1],[1,1]]},"lines":[[540,0.001],[560,0.001],[580,0.001],[640,0.001]],"receiver":{"axis":[0.64,0.62,0.4538722287164087],"na":0.05}},
   piston: {"task":"piston","source":"synthetic triangle","clock":"trigger s","frame":"fixed normal incidence mirror at z=0","positive":"away","history_s_nm":[[0,-158.25],[0.5,158.25],[1,-158.25]],"interpolation":"linear","wavelength_nm":633,"window_s":[0,1],"theta_rad":0,"rate_e_s":1000000},
   fiberbeat: {"task":"fiberbeat","wavelength_nm":1550,"radius_nm":500,"n_core":1.8,"n_clad":1,"source":"synthetic","forward":{"HE11_x":[1,0],"TM01":[1,0]},"lengths_nm":[0,1000],"sector":{"radius_nm":500,"center_rad":0,"span_rad":3.141592653589793}},
   fiberband: {"task":"fiberband","source":"synthetic","wavelength_nm":[1500,1600],"temperature_K":[280,320],"valid_nm":[1400,1700],"valid_K":[270,330],"reference_K":300,"n_core":1.8,"n_clad":1,"dn_core_dK":0.0001,"dn_clad_dK":0,"expansion_per_K":0.00001,"radius_nm":396.38},

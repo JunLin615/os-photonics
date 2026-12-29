@@ -1003,3 +1003,16 @@ for plane, watts in zip(beat["samples"], [.94240936, .58640486]):
 exposure = by_name["piston"]
 assert exposure["expected_e"] == [500000, 500000]
 assert abs(exposure["rms_nm"]-91.365680099) < 1e-8
+
+small_na = by_name["crossedlines"]
+assert abs(small_na["collected_W"]*1e6-2.648) < .001
+wide_case = solve({"task":"examples"})["crossedlines"]
+wide_case["receiver"]["na"] = .10
+wide_na = solve(wide_case)["result"]
+assert abs(wide_na["collected_W"]*1e6-8.028) < .001
+assert abs(small_na["by_line"][1]["detected_W"]-wide_na["by_line"][1]["detected_W"]) < 1e-12
+
+planes = by_name["fiberspectrum"]["samples"]
+assert abs(planes[1]["sector_net_W"]-.82489922) < 1e-6
+assert abs(planes[1]["monochromatic_W"]-.89183254) < 1e-6
+assert planes[2]["status"] == "unresolved" and planes[2]["sector_net_W"] is None
