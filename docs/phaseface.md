@@ -160,3 +160,32 @@ Shared mechanical trajectory errors and spatial mesh changes remain separate.
 三角形。光从上向下入射，参考随基座运动。端面弦读数只用来检查自由度
 排列，无法还原顶面的瞬态形变。分开报告时间插值、固定历史的光学积分
 和空间网格差异。不是实际支承材料或仪器的预测。
+
+#### Mechanical interpolation / 力学时间插值
+
+The replay also diagonalizes the same free mechanical system in the
+mass metric. Each piecewise linear generalized force is a sum of ramps
+starting at changes of slope. For a mode of angular frequency ω the
+second derivative of its unit ramp response is its impulse response h.
+The initial unit modal velocity gives energy 1/2. With nonnegative
+damping this implies |h| ≤ 1/ω. Sum absolute slope jumps up to each
+segment, scaled by 1/ω and absolute vertical mode shapes, to bound
+each node's acceleration M.
+
+A linear chord between exact samples l,r then has displacement error
+at time t bounded by M(t−l)(r−t)/2. Integrate only the exposed portion,
+average the vertex allowances with the actual P1 area weights and
+multiply by 4π/λ. amplitude_allowance bounds the magnitude of the mean
+complex difference. Twice that bounds the error in average mode power.
+The budget assumes exact discrete matrices, ramp times and samples.
+modal_opd_gap_nm compares two sampled histories and is a diagnostic.
+
+On sixteen triangles the maximum discrepancy against independent dense
+integration fell from 0.00183124 to 0.00002860 for 8 to 64 steps per
+ramp. The mean mode power on four and sixteen triangles differed by
+0.01360. These temporal checks cannot establish spatial convergence.
+
+另用质量归一模态和各段斜率改变量核对端点光程。脉冲响应的能量界给出
+每个节点的加速度上界。对快门与各时间段的交集积分线性插值余项，再按面元
+权重平均。振幅界针对给定离散力学系统的精确样本，功率误差最多为其两倍。
+原机械积分器、特征分解和网格误差仍须单独评估。
