@@ -3,6 +3,7 @@ import json
 import sys
 
 from os_photonics import solve
+from os_photonics.redistribute import redistribute
 from os_photonics.slit_identify import identify
 from os_photonics.slit_margin import worst_gap, alignment_budget, angular_envelope
 
@@ -82,6 +83,23 @@ def compare(table, angle_deg=45):
             assert .74e-9<direct<.75e-9
             print(json.dumps(dict(gap_per_nm_W=slopes,scale_slope_W=scale_slope,
                                   predicted_W=gap[32]-.0005*scale_slope,thin_W=direct)))
+            trial = redistribute(device["layers"],slopes[:-1],.25,2,4)
+            assert all(sum(v for d,v in zip(device["layers"],trial["delta_ticks"])
+                           if d["material_id"]==key)==0 for key in ("H","L"))
+            # Exact runs at the training point and two held-out conditions.
+            recheck = []
+            for incidence,signal_nm in [(45,687.25),(46,687.25),(45,581.375)]:
+                for i,v in enumerate(cases[offset:]):
+                    stack = dict(v["stack"],layers=trial["layers"],angle_deg=incidence,
+                                 wavelength_nm=532 if i<2 else signal_nm)
+                    recheck.append(dict(v,stack=stack,slit_sensitivity=False,slit_shift_nm=[0,0]))
+            rows_checked = [v["result"] for v in solve(recheck)]
+            assert all(v["status"]=="sampled" for v in rows_checked)
+            gaps = [sum(c*v["angular"]["slit_T"] for c,v in zip(coeff,rows_checked[i:i+4]))
+                    for i in (0,4,8)]
+            assert -4.2e-9<gaps[0]<-4e-9 and min(gaps[1:])>15e-9
+            print(json.dumps(dict(delta_ticks=trial["delta_ticks"],exact_gaps_W=gaps,
+                                  linear_gap_W=gap[32]+trial["predicted_change"])))
         reports.append(dict(slit_nm=cases[offset]["slit_nm"], rows=rows, signal_W=signal_W,
                             shared_gap_W=[min(gap)-error,max(gap)+error],
                             independent_gap_W=independent,shift_nm=[-50000,50000],
@@ -90,6 +108,15 @@ def compare(table, angle_deg=45):
 
 
 if __name__ == "__main__":
+    # Exact discrete optimum including a saturated receiving layer.
+    from itertools import product
+    sample = [dict(material_id="A",thickness_nm=d,bounds_nm=[.1,.5]) for d in [.4,.2,.3,.3]]
+    costs = [-3,2,1,0]
+    check = redistribute(sample,costs,.1,2,3)
+    best = min(sum(a*b for a,b in zip(costs,ds)) for ds in product(range(-2,3),repeat=4)
+               if sum(ds)==0 and sum(map(abs,ds))<=6
+               and all(1<=v+d<=5 for v,d in zip([4,2,3,3],ds)))
+    assert abs(check["predicted_change"]-.1*best)<1e-12
     with open(sys.argv[1], encoding="utf8") as stream:
         table = json.load(stream)
     misplaced, aligned, model = compare(table)

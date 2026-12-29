@@ -446,3 +446,27 @@ a millimetre substrate and a rear coating.
 −4.090 µW/单位比例。减薄 0.05% 后，一阶预测约 +0.704 nW，
 完整重算约 +0.746 nW。对照见 examples/slit_plate.py。未根据
 单层导数推断批次公差或成品良率。
+
+### Move thickness between layers / 保持每种材料总厚度
+
+Use os_photonics.redistribute.redistribute(layers, slopes, quantum_nm,
+max_ticks, moves). Each layer supplies material_id, thickness_nm and
+bounds_nm. Use common units of objective per nm for slopes. The initial
+thickness must be on the specified grid. The bounds may lie between
+ticks. Decimal tick capacities are rounded inward. For each material
+transfer at most moves ticks in total, at most max_ticks per layer.
+Within the same material ID remove a tick at the largest available
+slope and give it to the smallest. Stop when no exchange improves the
+linear objective. Marginal gains cannot increase since both queues
+advance toward smaller gains. This solves the discrete linearized
+problem only. Check that a common ID really denotes the same material.
+
+The synthetic example keeps separate H and L totals, allows two
+0.25 nm ticks per layer and transfers up to four ticks per material.
+It checks the linear allocator separately against complete enumeration
+on a four-layer decimal grid.
+
+完整角谱重算时，标称 45°、687.25 nm 信号下漏光差从 −1.341 nW
+降至 −4.119 nW。但 46° 留出点约 +21.84 nW，改信号波长为
+581.375 nm 的 45° 留出点约 +15.39 nW。两者均超限。此候选只在
+训练点评价时有所改善，不可据此接受全波段设计。
