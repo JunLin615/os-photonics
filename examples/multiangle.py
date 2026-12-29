@@ -1,6 +1,6 @@
 """A frozen 36-layer transfer check and a new local search from D490."""
 import json
-from math import sin, sqrt, radians
+from math import sin, sqrt, radians, erfc, log
 from os_photonics import solve
 from detector_redesign import make_request, detector_curves
 
@@ -65,14 +65,24 @@ s = sin(radians(50))
 product = 1.52**2/sqrt(1.52**2-s**2)/sqrt(1-s**2)
 n = sqrt((product+sqrt(product**2-4*product*s*s))/2)
 matched = [dict(n=n, thickness_nm=532/(4*sqrt(n*n-s*s)))]
+# Truncate only the bound, not the assumed spectrum. Pessimistically
+# transmit every photon outside the enclosed wavelength interval.
+left, right = 531.99, 532.01
+frequency = 299792.458/532
+sigma = 0.005/sqrt(8*log(2))
+tail = (erfc((frequency-299792.458/right)/(sqrt(2)*sigma)) +
+        erfc((299792.458/left-frequency)/(sqrt(2)*sigma)))/2
+assert 0 < tail < 1e-6
 for p in ("s", "p"):
     model = dict(task="anglebound", stack=dict(layers=layers, substrate_n=1.52,
                  substrate_thickness_nm=1e6, back_layers=matched, coherence=1),
                  polarization=p, range_deg=[40, 50], scale_range=[0.99, 1.01],
-                 wavelength_nm=532, limit=0.15, max_depth=24, max_intervals=4096)
+                 wavelength_nm=532, wavelength_range_nm=[left, right], limit=0.148, max_depth=24, max_intervals=4096)
     r = solve(model)["result"]
     assert r["status"] == "bounded"
-    print(json.dumps(dict(matched=matched, polarization=p, pump_upper=max(i["max"] for i in r["intervals"]))))
+    upper = max(i["max"] for i in r["intervals"])*(1-tail)+tail
+    assert upper < 0.15
+    print(json.dumps(dict(matched=matched, polarization=p, tail=tail, gaussian_upper=upper)))
 
 # This separate signal check uses the thick front, nominal matched
 # back and the same incoherent return assumption as the initial study.

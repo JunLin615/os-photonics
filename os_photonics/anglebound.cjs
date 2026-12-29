@@ -22,8 +22,42 @@ function bound(bounds,n,d,w,pol,a,b,f,g) {
   return bounds(interfaces,phases)
 }
 
+// A finite wavelength interval uses the full ranges, including any
+// buried table knots. No extremum is inferred from a few film solves.
+function spectralPanel(media,pair) {
+  const [left,right]=pair
+  const limits=media.map(m=>{
+    check(!m?.model,'Use constants or linear index tables for wavelength intervals')
+    const values=[indexAt(m,left),indexAt(m,right)]
+    for (const [w,v,k] of m?.samples??[]) if (left<w && w<right) values.push([v,k])
+    let min=Infinity,max=0
+    for (const [v,k] of values) {
+      check(k===0 && v>=0.001 && v<=1000,'Expected transparent index across pump band')
+      min=Math.min(min,v)
+      max=Math.max(max,v)
+    }
+    return [min,max]
+  })
+  return (bounds,d,pol,a,b,f,g)=>{
+    const s0=limits[0][0]*Math.sin(a*pi/180)
+    const s1=limits[0][1]*Math.sin(b*pi/180)
+    const yl=[],yh=[],phases=[]
+    for (let i=0;i<limits.length;i++) {
+      const [lo,hi]=limits[i]
+      const q0=Math.sqrt((lo-s1)*(lo+s1)), q1=Math.sqrt((hi-s0)*(hi+s0))
+      if (!(q0>1e-5*hi)) return [0,1]
+      yl.push(Math.log(pol==='s'?q0:lo*lo/q1))
+      yh.push(Math.log(pol==='s'?q1:hi*hi/q0))
+      if (i>0 && i<=d.length)
+        phases.push([4*pi*d[i-1]*f*q0/right,4*pi*d[i-1]*g*q1/left])
+    }
+    const interfaces=yl.slice(1).map((_,i)=>[(yl[i]-yh[i+1])/2,(yh[i]-yl[i+1])/2])
+    return bounds(interfaces,phases)
+  }
+}
+
 module.exports=function anglebound({stack,wavelength_nm:w,polarization,range_deg,
-  scale_range=[1,1],quantity='T',limit,max_depth=12,max_intervals=2048}) {
+  wavelength_range_nm=[w,w],scale_range=[1,1],quantity='T',limit,max_depth=12,max_intervals=2048}) {
   check(['R','T'].includes(quantity) && ['s','p'].includes(polarization) &&
     Number.isFinite(limit) && limit>=0 && limit<=1,'Expected R or T and a power ceiling')
   check(Array.isArray(range_deg) && range_deg.length===2 && range_deg.every(Number.isFinite)
@@ -34,6 +68,12 @@ module.exports=function anglebound({stack,wavelength_nm:w,polarization,range_deg
   check(Number.isFinite(w) && w>0,'Invalid wavelength')
   const {layers=[],back_layers=[]}=stack
   const {media,thickness:d,solve,bounds}=configure(stack)
+  check(Array.isArray(wavelength_range_nm) && wavelength_range_nm.length===2 &&
+    wavelength_range_nm.every(Number.isFinite) && wavelength_range_nm[0]>0 &&
+    wavelength_range_nm[0]<=w && wavelength_range_nm[1]>=w,
+    'Expected a positive wavelength interval containing the sample wavelength')
+  const panel=wavelength_range_nm[0]===wavelength_range_nm[1] ? null :
+    spectralPanel(media,wavelength_range_nm)
   const n=media.map(spec=>{
     const [v,k]=indexAt(spec,w)
     check(k===0 && v>=1e-3 && v<=1e3,'Require lossless indices in [0.001,1000]')
@@ -63,7 +103,7 @@ module.exports=function anglebound({stack,wavelength_nm:w,polarization,range_deg
     const mid=(a+b)/2, centre=f+(g-f)/2
     const values=[sample(a,f),sample(mid,centre),sample(b,g)]
     if (f!==g) values.push(sample(a,g),sample(b,f))
-    const [lo,hi]=bound(bounds,n,d,w,polarization,a,b,f,g)
+    const [lo,hi]=panel ? panel(bounds,d,polarization,a,b,f,g) : bound(bounds,n,d,w,polarization,a,b,f,g)
     const [min,max]=quantity==='R'?[lo,hi]:[1-hi,1-lo]
     check(values.every(v=>v>=min-1e-9 && v<=max+1e-9),'Inconsistent interval and samples')
     const observed=Math.max(...values)
@@ -83,7 +123,7 @@ module.exports=function anglebound({stack,wavelength_nm:w,polarization,range_deg
   }
   visit(...range_deg,...scale_range,0)
   const unresolved=intervals.filter(i=>i.status==='unresolved').length
-  return {quantity,limit,scale_range,range_deg,wavelength_nm:w,polarization,peak,unresolved,
+  return {quantity,limit,wavelength_range_nm,scale_range,range_deg,wavelength_nm:w,polarization,peak,unresolved,
     status:peak.value>limit?'violation':unresolved?'unresolved':'bounded',
     evaluations:cache.size,intervals}
 }

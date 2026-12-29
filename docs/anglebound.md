@@ -65,3 +65,21 @@ max_depth=18 时 s、p 各用 8、175 个矩形，透射率上估约 0.11806、
 信号波段。
 
 For finite substrates see [finite plate / 有限基底](bandbound.md#finite-plate--有限基底).
+
+## Narrow pump bands / 有限泵浦谱宽
+
+Set wavelength_range_nm=[lo,hi] around wavelength_nm to enclose all
+wavelengths in addition to angle and shared thickness. Only constants
+and piecewise linear transparent tables are supported in this mode.
+Index ranges include all interior knots. Bound transverse momentum,
+longitudinal wavenumbers, admittances and phase intervals independently.
+Direct probes still evaluate wavelength_nm alone. A resolved violation
+requires an actual witness. The subdivision axes remain angle and
+thickness. Split a broad wavelength range manually if it stays unresolved.
+
+多角度脚本的匹配后膜采用合成折射率约 1.37329、厚度约 116.69 nm。
+输入为 532 nm 中心、5 GHz 半高全宽的高斯频率功率谱。角度 40°–50°，
+前后膜层共同倍率 0.99–1.01，在 531.99–532.01 nm 内按全部往返相位
+包络。用频率端点分别积分高斯两尾，区间外按被动器件全部透射计入上界。
+这里不包含独立层差、折射率标定误差、角度漂移或未建模的谱线。界限使用
+普通双精度，未做形式化舍入证明。
