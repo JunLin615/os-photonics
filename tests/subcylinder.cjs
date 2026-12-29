@@ -105,3 +105,66 @@ for (const collection of [{na:1.6},{na:.5,inner_na:.6},{na:1,stokes:[1,1,1,0]},
   try { calc({collection}) } catch { rejected=true }
   check(rejected);
 }
+
+
+// Finite line source. For a homogeneous cylinder centered at the focus,
+// integrate the retained signed harmonics exactly. Flat incident angular
+// density multiplies mode l by sinc(l*half). Only the overlap of the
+// receiving and illumination sectors contributes to the cross term.
+const fan={"task":"subcylinder","wavelength_nm":532,"radius_nm":60,"gap_nm":20,"n":[1.5,0.02],"substrate_n":1.5,"polarization":"TM","beam":{"illumination_na":0.6,"na":1,"incident_W_per_m":0.001}};
+const beam=fan.beam;
+const sinc=x=>x===0?1:Math.sin(x)/x;
+const half=Math.asin(beam.illumination_na),span=2*half;
+for (const polarization of ["TE","TM"]) {
+  const uniform={...fan,polarization,substrate_n:1};
+  const {orders}=cylinder({...uniform,max_order:12});
+  const start=Math.asin(.2),end=Math.asin(.85);
+  const exact=run({...uniform,beam:{...beam,inner_na:.2,na:.85,focus_z_nm:-80}});
+  const sector=(l,b)=>2*(b*sinc(l*b)-start*sinc(l*start));
+  let cross=0,scattered=0;
+  for (let l=-12;l<=12;l++) {
+    const [x,y]=orders[Math.abs(l)].a;
+    cross+=2*x*sinc(l*half)*sector(l,half)/Math.PI;
+    for (let j=-12;j<=12;j++) {
+      const [a,b]=orders[Math.abs(j)].a;
+      scattered+=span*(x*a+y*b)*sinc(l*half)*sinc(j*half)*sector(l-j,end)/Math.PI**2;
+    }
+  }
+  near(exact.accepted.background,1-start/half);
+  near(exact.accepted.interference,cross);
+  near(exact.accepted.scattered,scattered);
+}
+const bright=run(fan);
+check(bright.status==="computed");
+near(bright.accepted_W_per_m.net*1e6,7.66885881,1e-7);
+near(bright.accepted.total-bright.accepted.background,bright.accepted.net);
+near(bright.upper.total+bright.substrate.total+bright.absorbed,1);
+near(bright.upper.interference+bright.substrate.interference,-bright.extinct);
+near(bright.upper.scattered+bright.substrate.scattered,
+  bright.accepted.scattered+bright.missed_scattering);
+const dark=run({...fan,beam:{...beam,inner_na:1,na:1.4}});
+near(dark.accepted.background,0,0);
+near(dark.accepted.total,dark.accepted.scattered,0);
+near(dark.accepted_W_per_m.net*1e6,2.57279041,1e-7);
+const reflected=run({...fan,polarization:"TE",
+  beam:{...beam,side:"upper",focus_z_nm:-70,focus_x_nm:55}});
+check(reflected.status==="computed"&&reflected.accepted.net<0);
+near(reflected.diagnostics.errors.interference,0);
+
+// Direct midpoint Fresnel power for an empty half-space.
+let emptyPower=0;
+for(let i=0;i<2000;i++) {
+  const t=(i+.5)*half/2000,w=Math.cos(t),v=Math.sqrt(2.25-Math.sin(t)**2);
+  emptyPower+=((2.25*w-v)/(2.25*w+v))**2/2000;
+}
+const empty=run({...fan,n:1});
+near(empty.upper.total,emptyPower,2e-9);
+near(empty.accepted.net,0);
+check(run({...fan,order:5}).status==="unresolved");
+check(run({...fan,panels:1,beam:{...beam,focus_x_nm:1500}}).status==="unresolved");
+for (const change of [{collection:{}},{diameter_cells:4},{angle_deg:10},
+    {beam:{...beam,illumination_na:1}},{beam:{...beam,incident_W_per_m:0}}]) {
+  let rejected=false;
+  try { run({...fan,...change}) } catch { rejected=true }
+  check(rejected);
+}

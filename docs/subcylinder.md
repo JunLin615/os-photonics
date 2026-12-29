@@ -168,6 +168,91 @@ line-dipole limit at 60° for both absolute intensity and relative phase.
 同时要求两个偏振解均通过。弱分量和未采样方向的相对误差可能较大。
 测试含两侧均匀背景解析扇区积分、全角功率和 60° 贴面弱线偶极的绝对强度与相对相位。
 
+## Coherent line illumination / 相干线束照明
+
+```js
+const solve = require("./os_photonics/subcylinder.cjs")
+const fan = {"task":"subcylinder","wavelength_nm":532,"radius_nm":60,"gap_nm":20,"n":[1.5,0.02],"substrate_n":1.5,"polarization":"TM","beam":{"illumination_na":0.6,"na":1,"incident_W_per_m":0.001}}
+console.log(solve(fan).accepted_W_per_m)
+console.log(solve({...fan,beam:{...fan.beam,inner_na:1,na:1.4}}).accepted_W_per_m)
+```
+
+The optional beam object selects an open, finite-power angular spectrum
+instead of a plane wave. Use pure TM or TE and the normal axis, omit grid
+and collection. For unanalysed diagonal polarization average the two
+powers at equal incident power. The two output polarizations are orthogonal.
+The incident field has constant angular density on [−a,a] in the host
+where a=asin(illumination_na/background_n), and zero outside. Use a ratio
+from 10⁻⁶ to 0.999. The phase at the interface origin is
+−k(focus_x_nm sin θ + focus_z_nm cos θ). Both offsets default to zero
+and the focus distance from the origin times host k must not exceed 24.
+This is the incident focus extrapolated in the host. The cylinder center
+is at z=−radius_nm−gap_nm. Provide positive incident_W_per_m, total
+incident power per meter of invariant y length across the whole beam.
+
+指定 beam 时使用开放的有限功率角谱，限正轴纯 TM 或 TE，不与网格或 collection 同用。
+无检偏器时，等入射功率两偏振输出取平均可表示对角线偏振。角度区间 [−a,a] 内等幅，
+区间外为零。照明 NA 与上方折射率之比取 10⁻⁶ 至 0.999。焦点是按上方介质外推的
+坐标，默认位于界面原点，至原点的距离乘上方波数不超过 24。incident_W_per_m 是整个
+入射束沿 y 单位长度的功率（W/m）。
+
+The cylindrical drive averages complex plane waves over that interval
+before the multiple-reflection solve. With angular span B=2a, this drive
+has incident width 2π/(kB) by Parseval. Normalize outgoing amplitudes per
+square root of observation radian to unit incident power. For a scattered
+amplitude F from the same drive and interface phase origin, the outgoing
+Hankel asymptote gives i√B F/(4π). The background is the incident phase
+factor divided by √B, times Fresnel r above or the transmitted angular
+factor below (2v/(w+v) for TE, 2mv/(m²w+v) for TM). The latter includes
+the change of angular variable v/w. Background exists only at transverse
+NA ≤ illumination_na. Compute the squared modulus of the sum directly.
+
+先对含相位的激励取角度平均，再解多次反射。角宽 B=2a 时，入射等效宽度为 2π/(kB)。
+远场以界面为相位原点，按单位入射功率和观测角弧度归一化。出射柱波和背景复振幅
+如上式，下方透射包含角度变换 v/w。背景仅在横向 NA 不超过照明 NA 时存在。
+总功率直接对复振幅之和取模平方积分。
+
+Use beam.side ("substrate" by default or "upper"), beam.na and optional
+beam.inner_na (default zero) as for collection. accepted, upper and
+substrate report fractions of incident power in the pupil and full sides.
+accepted_W_per_m gives pupil powers in W/m. background is the blank
+reference. scattered is the field-only scattered power. interference is
+the signed cross term. Subtracting the blank from total gives net, the
+sum of scattered and interference. A negative net is physical.
+missed_scattering is the fraction of **incident** power scattered outside
+the pupil including the opposite side. absorbed and extinct are fractions
+of incident power. Summed interference equals minus extinction.
+This model assumes a perfect hard stop, no source tails or leakage, no
+finite-y ends and no additional optics.
+
+孔径参数放在 beam 内，沿用 collection 的 side、na、inner_na 约定。accepted、upper、
+substrate 表示孔径内及两侧全角功率占入射功率之比，accepted_W_per_m 给出孔径内 W/m。
+background 为无圆柱空白，scattered 为纯散射，interference 为有符号交叉项。
+总功率减空白得到 net，包含干涉，可为负。missed_scattering 为孔径外（含另一侧）
+散射占入射功率之比。两侧干涉之和等于消光的负值。假定理想硬光阑、无照明角谱拖尾
+及漏光，忽略有限长度端部和附加光学元件。
+
+In the synthetic example, below NA 1 the scattered power is 21.410035 µW/m
+and interference −13.741176 µW/m, leaving 7.668859 µW/m after blank
+subtraction. NA 1–1.4 accepts 2.572790 µW/m with zero background. The
+plane-wave inversion below uses different illumination. Do not substitute
+its readings here.
+
+Numerical errors are absolute fractions of incident power. diagnostics
+compares order, joint drive and feedback panels, and aperture quadrature
+separately, splitting at the illumination and critical edges. The metric
+also checks blank flux, scattering, interference and power balance.
+rtol thus controls errors relative to incident power only. Inspect weak
+signals separately. Tests use exact homogeneous Fourier sectors with
+sinc-weighted modes, empty-interface Fresnel integration, dark-field
+exclusion, negative blank subtraction and deliberate under-resolution.
+
+合成样例中 NA 1 以内纯散射 21.410035 µW/m，干涉 −13.741176 µW/m，扣空白后
+7.668859 µW/m。NA 1 至 1.4 接收 2.572790 µW/m，背景为零。下节的平面波反演照明不同。
+数值误差与物理截光量分别给出。按照明边界及临界角分段，分别检查阶数、联合激励与
+反馈求积、孔径求积及功率闭合。rtol 相对于入射功率，弱信号须另行加密。测试包括
+均匀介质解析 sinc 谐波积分、空白菲涅耳积分、暗场遮挡、扣空白负值及欠采样。
+
 ## Radius, gap and unknown brightness / 半径、间隙与未知照度
 
 Run `python examples/cylinder_channels.py`. The example tests 25 pairs

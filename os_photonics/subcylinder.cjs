@@ -54,7 +54,7 @@ function harmonics(w,q,L) {
 }
 
 function evaluate({wavelength_nm,radius_nm:R,n,background_n:host=1,
-    substrate_n,polarization="TM",gap_nm,angle_deg=0},L,N) {
+    substrate_n,polarization="TM",gap_nm,angle_deg=0},L,N,illumination) {
   const k=2*pi*host/wavelength_nm,x=k*R,d=k*(R+gap_nm),tm=polarization==="TM";
   const m=substrate_n/host,M=m*m,U=Math.sqrt((m-1)*(m+1));
   if (!(x>=.005&&x<=3&&d<=10)) throw Error("require .005 ≤ kR ≤ 3 and k center depth ≤ 10");
@@ -90,10 +90,13 @@ function evaluate({wavelength_nm,radius_nm:R,n,background_n:host=1,
       ray(q,[0,u],[0,v],[0,-W*v/q],0,0);
     });
   }
-  const theta=angle_deg*pi/180,c=Math.cos(theta),s=Math.sin(theta);
-  const reflection=reflect([c,0],[Math.hypot(U,c),0]);
-  const plane=harmonics([c,0],-s,L),back=harmonics([-c,0],-s,L);
-  const drive=plane.map((a,i)=>add(mul(a,phase(-d*c)),mul(back[i],mul(reflection,phase(d*c)))));
+  function excitation(theta) {
+    const c=Math.cos(theta),s=Math.sin(theta);
+    const reflection=reflect([c,0],[Math.hypot(U,c),0]);
+    const plane=harmonics([c,0],-s,L),back=harmonics([-c,0],-s,L);
+    return plane.map((a,i)=>add(mul(a,phase(-d*c)),mul(back[i],mul(reflection,phase(d*c)))));
+  }
+  const drive=illumination?illumination(excitation,dim):excitation(angle_deg*pi/180);
   // Regular cylindrical amplitudes scale by (kR/2)^|l| / |l|!.
   const factors=[1];
   for (let j=1;j<=L;j++) factors.push(factors[j-1]*x/(2*j));
@@ -174,6 +177,7 @@ module.exports=function subcylinder(input) {
       !Number.isFinite(g)||g<0||!Number.isFinite(angle_deg)||Math.abs(angle_deg)>=90||
       !Number.isInteger(L)||L<5||L>20||!Number.isInteger(N)||N<1||N>32)
     throw Error("invalid substrate, incidence, gap or numerical controls");
+  if (input.beam!==undefined) return lineBeam(input,L,N,rtol);
   const rays=[];
   const result=reference(input,L,N,rtol,rays);
   if (input.collection!==undefined) {
@@ -290,4 +294,99 @@ function collect({wavelength_nm,background_n:host=1,substrate_n:glass,collection
     ...(watts?{irradiance_W_m2,length_y_m,power_W:width_nm*unit}:{}),
     diagnostics:{tm:p.status,te:s.status,order_error_nm,panel_error_nm,
       aperture_error_nm,metric,rtol}};
+}
+
+
+// Open, hard-edged angular fan. Integrate the complex incident drive
+// before solving for the induced currents, including their feedback.
+function lineBeam(input,L,N,rtol) {
+  const {beam,wavelength_nm,background_n:h=1,substrate_n:g,
+    polarization="TM",angle_deg=0,collection,diameter_cells}=input;
+  if (!beam||angle_deg!==0||collection!==undefined||diameter_cells!==undefined)
+    throw Error("beam requires normal axis without collection or grid");
+  const {illumination_na:b,side="substrate",inner_na:lo=0,na:hi,
+    focus_x_nm:X=0,focus_z_nm:Z=0,incident_W_per_m:power}=beam;
+  const top=side==="upper",m=g/h,tm=polarization==="TM",k=2*pi*h/wavelength_nm;
+  if (!(positive(b)&&b/h>=1e-6&&b/h<=.999&&positive(hi)&&hi<=(top?h:g)&&Number.isFinite(lo)&&
+      lo>=0&&lo<hi&&(top||side==="substrate")&&[X,Z].every(Number.isFinite)&&
+      k*Math.hypot(X,Z)<=24&&positive(power))) throw Error("invalid beam or aperture");
+  const half=Math.asin(b/h),span=2*half;
+  const pump=a=>phase(-k*(X*Math.sin(a)+Z*Math.cos(a)));
+  function solveBeam(order,panels) {
+    return evaluate(input,order,panels,(excite,dim)=>{
+      const sum=array(dim,zero);
+      integrate(span,panels,(t,w)=>{
+        const a=t-half,weight=scale(pump(a),w/span);
+        excite(a).forEach((x,i)=>{sum[i]=add(sum[i],mul(x,weight))});
+      });
+      return sum;
+    });
+  }
+  // Unit incident power. The outgoing Hankel field contributes iF/(4π)
+  // in angular density before normalization. Transmitted background
+  // includes the incident-to-observation angle Jacobian v/w.
+  function integrateBeam(solution,panels) {
+    const packed=()=>({background:0,scattered:0,interference:0,total:0});
+    const accepted=packed(),upper=packed(),substrate=packed();
+    for (const face of ["upper","substrate"]) {
+      const up=face==="upper",index=up?h:g;
+      const edges=[...new Set([0,b,h,index,...(face===side?[lo,hi]:[])])].sort((x,y)=>x-y);
+      for (let i=1;i<edges.length;i++) {
+        const left=edges[i-1],right=edges[i];
+        const start=Math.asin(left/index),width=Math.asin(right/index)-start;
+        const bins=[up?upper:substrate];
+        if (face===side&&left>=lo&&right<=hi) bins.push(accepted);
+        integrate(pi/2,panels,(t,W)=>{
+          const da=width*Math.sin(2*t)*W;
+          for (const sign of [-1,1]) {
+            const a=sign*(start+width*Math.sin(t)**2);
+            const scattered=mul([0,Math.sqrt(span)/(4*pi)],solution.amplitude(face,a));
+            let base=zero();
+            if (right<=b) {
+              const q=index*Math.sin(a)/h,w=Math.sqrt(1-q*q),v=Math.sqrt(m*m-q*q);
+              const c=tm?m*m*w:w;
+              const factor=up?(c-v)/(c+v):2*v*(tm?m:1)/(v+c);
+              base=scale(pump(Math.asin(q)),factor/Math.sqrt(span));
+            }
+            for (const bin of bins) {
+              bin.background+=da*abs2(base);
+              bin.scattered+=da*abs2(scattered);
+              bin.interference+=2*da*mul(conj(base),scattered)[0];
+              bin.total+=da*abs2(add(base,scattered));
+            }
+          }
+        });
+      }
+    }
+    const norm=k*span/(2*pi);
+    const absorbed=solution.absorption_nm*norm,extinct=solution.extinction_nm*norm;
+    const errors={empty:upper.background+substrate.background-1,
+      scattering:upper.scattered+substrate.scattered-solution.scattering_nm*norm,
+      interference:upper.interference+substrate.interference+extinct,
+      balance:upper.total+substrate.total+absorbed-1};
+    return {accepted,upper,substrate,absorbed,extinct,errors};
+  }
+  const full=solveBeam(L,2*N),fine=integrateBeam(full,2*N);
+  const {accepted,upper,substrate,absorbed,extinct,errors}=fine;
+  function change(alt) {
+    const deltas=[alt.absorbed-absorbed,alt.extinct-extinct];
+    for (const name of ["accepted","upper","substrate"])
+      for (const key of Object.keys(accepted)) deltas.push(alt[name][key]-fine[name][key]);
+    return Math.max(...deltas.map(Math.abs));
+  }
+  const order_error=change(integrateBeam(solveBeam(L-3,2*N),2*N));
+  const excitation_and_feedback_error=change(integrateBeam(solveBeam(L,N),2*N));
+  const aperture_error=change(integrateBeam(full,N));
+  const metric=Math.max(magnitude(errors),order_error,excitation_and_feedback_error,
+    aperture_error,-absorbed,Math.abs(full.balance_error_nm*k*span/(2*pi)));
+  const net=accepted.scattered+accepted.interference;
+  const missed_scattering=upper.scattered+substrate.scattered-accepted.scattered;
+  const accepted_W_per_m=Object.fromEntries(Object.entries({...accepted,net})
+    .map(([key,value])=>[key,power*value]));
+  if (![metric,...Object.values(accepted_W_per_m)].every(Number.isFinite))
+    throw Error("unresolved beam calculation");
+  return {status:metric<=rtol?"computed":"unresolved",polarization,beam,
+    accepted:{...accepted,net},accepted_W_per_m,upper,substrate,
+    absorbed,extinct,missed_scattering,diagnostics:{order:L,panels:2*N,rtol,
+      metric,errors,order_error,excitation_and_feedback_error,aperture_error}};
 }
