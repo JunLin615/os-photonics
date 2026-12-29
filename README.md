@@ -165,6 +165,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [modalport](docs/modalport.md) · Adjacent-plane modal flux / 相邻截面离散模通量
 - [fdfdmode](docs/fdfdmode.md) · High-contrast stratified port modes / 高折射率反差分层端口导模
 - [circuit](docs/circuit.md) · Connected multiport networks / 多端口连接求解
 - [channelcheck](docs/channelcheck.md) · Channel mode mesh and window checks / 波导模式网格与窗口检验

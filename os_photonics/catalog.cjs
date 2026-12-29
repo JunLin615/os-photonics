@@ -396,6 +396,11 @@ module.exports = {
     "description": "High-contrast stratified port modes / 高折射率反差分层端口导模",
     "guide": "docs/fdfdmode.md"
   },
+  "modalport": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Adjacent-plane modal flux / 相邻截面离散模通量",
+    "guide": "docs/modalport.md"
+  },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",
     "description": "2D finite device absorption / 有限结构吸收",
