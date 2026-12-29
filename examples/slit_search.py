@@ -66,11 +66,48 @@ def search(run, device):
                 previous_nominal=final[2],held_out=final[3:])
 
 
+def exchange(run, previous):
+    """Recycle the old failure as training. Reserve new conditions before proposing."""
+    device = previous["device"]
+    training = previous["search_points"]+[previous["previous_nominal"],previous["held_out"][0]]
+    points = [(r["angle_deg"],r["signal_nm"]) for r in training]
+    unseen = [(45.5,581.375),(46,581.5),(46,580.5),(44.5,623.5)]
+    blends = [[i,j,k,4-i-j-k] for i in range(5) for j in range(5-i) for k in range(5-i-j)]
+    best = max(r["baseline"] for r in training)
+    history = []
+    for step in range(8):
+        model = costs(run,device,points,32,True)
+        proposals = [minimax(device["layers"],model,.25,h,4*h,blends) for h in (1,2,3)]
+        chosen = min(proposals,key=lambda a:a["upper"])
+        if not any(chosen["delta_ticks"]):
+            break
+        trial = dict(device,layers=chosen["layers"])
+        actual = costs(run,trial,points,128,False)
+        maximum = max(r["baseline"] for r in actual)
+        accepted = all(r["sampled"] for r in actual) and maximum<best
+        history.append(dict(predicted_W=chosen["upper"],worst_W=maximum,accepted=accepted,
+                            proposal_sampled=all(r["sampled"] for r in model),
+                            delta_ticks=chosen["delta_ticks"]))
+        if not accepted:
+            break
+        best,device,training = maximum,trial,actual
+        if best<=0:
+            break
+    for key in ("H","L"):
+        def total(stack):
+            return sum(v["thickness_nm"] for v in stack["layers"] if v["material_id"]==key)
+        assert total(previous["device"])==total(device)
+    return dict(history=history,device=device,training=training,
+                held_out=costs(run,device,unseen,128,False))
+
+
 if __name__ == "__main__":
     with open(sys.argv[1],encoding="utf8") as stream:
         plate = json.load(stream)["device"]
     with session() as run:
         report = search(run,plate)
+        report['exchange'] = exchange(run,report)
+        print(json.dumps(dict(exchange={k:v for k,v in report['exchange'].items() if k!='device'})))
     assert all(r["sampled"] and r["baseline"]<0 for r in report["search_points"])
     assert report["previous_nominal"]["baseline"]<0
     assert all(r["sampled"] for r in report["held_out"])
