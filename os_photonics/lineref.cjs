@@ -95,18 +95,7 @@ module.exports=function lineref({source,lines_nm:w,only_two_lines,flat_sample,
       // The minimum possible response cannot exceed the upper reading.
       // The maximum possible response must reach the lower reading.
       const dist=([a,b])=>sign*((u-sign*eu)*a+(v-sign*ev)*b-bound)
-      const next=[]
-      for(let i=0;i<vertices.length;i++){
-        const from=vertices[i],to=vertices[(i+1)%vertices.length]
-        const l=dist(from),r=dist(to)
-        if(!Number.isFinite(l-r))return fail("numeric_range")
-        if(l<=0)next.push(from)
-        if((l<0&&r>0)||(l>0&&r<0)){
-          const f=l/(l-r)
-          next.push(from.map((z,j)=>(1-f)*z+f*to[j]))
-        }
-      }
-      vertices=next
+      vertices=require("./clip.cjs")(vertices,dist)
     }
   }
   if(!vertices.length)return fail("empty_or_degenerate_region")
