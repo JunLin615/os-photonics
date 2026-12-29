@@ -28,6 +28,38 @@ for item in solve([dict(case, polarization=p) for p in ("s","p")]):
     print(item["result"]["A"])  # synthetic example, about 0.31145 and 0.40930
 ```
 
+## From coating design to a system model / 从膜系到整机
+
+After installing, run from the source checkout. Use a new output filename.
+The last command uses only the Python standard library and the generated
+table. No solver is needed on the receiving side.
+
+```sh
+python examples/recipe_challenge.py
+python examples/detector_redesign.py --export plate.json
+echo '[{"angle_deg":45,"polarization":"p","wavelength_nm":581.375,"power_W":1e-6}]' | python -I examples/read_plate.py plate.json
+```
+
+1. [Challenge the design](docs/bandbound.md) with a synthetic source spectrum
+   and detector efficiency. Passing a uniform wavelength average can still
+   leave less than 66% of the reference photocurrent.
+2. [Refine and quantize](docs/refine.md) a 32-layer alternative. Check the
+   rounded layers against pump and signal conditions. This local search
+   stops at its evaluation budget. No measured production yield is implied.
+3. [Export a power table](docs/response.md) for the nominal design on a
+   1 mm substrate with incoherent returns and a bare back. This model covers
+   s and p at exactly 45° from 532 to 900 nm. Input rays need watts,
+   polarization, angle_deg and wavelength_nm. Use power_W for watts.
+   Uncovered rays contribute between zero and their full incident power.
+   Save the commit with the JSON. The model contains the synthetic recipe.
+
+先检查输入光谱与量子效率变化，再优化并量化膜厚，最后用独立接收程序
+读取。表中包含完整合成配方、搜索条件、光谱范围与区间误差。只覆盖标称
+膜厚、裸背面、非相干返回的 45° 通道。返回的瓦数范围包含未覆盖光线和
+插值误差，未计入材料和测量偏差。相位、吸收位置及其他角度均不能由此表
+推断。校准与独立验证另见 [联合反演](docs/jointfit.md) 和
+[工艺样品](docs/calibrate.md)。
+
 ## Discover and rerun tasks / 离线发现和复算
 
 ```python

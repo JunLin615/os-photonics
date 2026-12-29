@@ -48,4 +48,5 @@ jobs:
           python "$GITHUB_WORKSPACE/benchmarks/guide_pair.py"
           python "$GITHUB_WORKSPACE/examples/calibrated_dichroic.py"
           python "$GITHUB_WORKSPACE/benchmarks/cavity_pole.py"
-          python "$GITHUB_WORKSPACE/examples/detector_redesign.py"
+          python "$GITHUB_WORKSPACE/examples/detector_redesign.py" --export plate.json
+          echo '[{"angle_deg":45,"polarization":"p","wavelength_nm":581.375,"power_W":1e-6}]' | python -I "$GITHUB_WORKSPACE/examples/read_plate.py" plate.json

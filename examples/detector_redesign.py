@@ -1,5 +1,7 @@
 """Receiver-weighted redesign. All coatings, targets and spectra are synthetic."""
+import argparse
 import json
+from read_plate import instrument
 from os_photonics import solve
 from recipe_challenge import detector_curves
 from robust_dichroic import candidate
@@ -13,6 +15,9 @@ def interpolate(curve, w):
     raise ValueError(w)
 
 
+parser = argparse.ArgumentParser()
+parser.add_argument("--export", metavar="PLATE_JSON", help="write a new nominal plate model")
+args = parser.parse_args()
 receiver = detector_curves()
 pump, signal = [], []
 for p in ("s", "p"):
@@ -80,3 +85,36 @@ for rear in ([], [dict(n=1.25, thickness_nm=145)]):
                             max_depth=20, max_intervals=4096))["result"]
         assert result["status"] == "bounded"
         print(json.dumps(dict(rear=rear, polarization=p, plate_peak=result["peak"])))
+
+if args.export:
+    table_request = dict(task="response", source="synthetic doubled D490, nominal ticks, bare back",
+                         device=dict(stack, task="backside", substrate_thickness_nm=1e6, coherence=0),
+                         channels=[dict(angle_deg=45, polarization=p) for p in ("s", "p")],
+                         wavelengths_nm=[532, 550, 600, 700, 800, 900],
+                         adaptive=dict(enclose=True, max_depth=9, atol=0.03, max_step_nm=10))
+    table = solve(table_request)["result"]
+    assert table["unresolved_intervals"] == 0
+    # Retain optimization settings, process evidence and inputs alongside the power rows.
+    table["design_record"] = dict(request=request, ticks=design["ticks"], search_status=fit["status"],
+                                  evaluation_count=fit["evaluations"], training=design["training"],
+                                  receiver=receiver)
+    with open(args.export, "x", encoding="utf-8") as stream:
+        json.dump(table, stream, allow_nan=False)
+    with open(args.export, encoding="utf-8") as stream:
+        table = json.load(stream)
+    rays = [dict(wavelength_nm=w, angle_deg=a, polarization=p, power_W=1e-6, band="test")
+            for w, a, p in [(532, 45, "p"), (581.375, 45, "s"), (687.25, 45, "p"),
+                             (901, 45, "s"), (550, 44, "p")]]
+    readout = instrument(table, rays)
+    engine = solve(dict(task="beam", source="synthetic integration", spectrum=table,
+                        rays=rays))["result"]["bands"]["test"]
+    assert abs(readout["uncovered_W"]-2e-6) < 1e-15
+    for fraction, watts in zip(engine["enclosed_T"], readout["transmitted_range_W"]):
+        assert abs(fraction*engine["incident_W"]-watts) < 1e-15
+    independent = instrument(table, rays[:3])
+    full = solve([dict(table["device"], **ray) for ray in rays[:3]])
+    total = sum(r["power_W"]*v["result"]["T"] for r, v in zip(rays, full))
+    lo, hi = independent["transmitted_range_W"]
+    assert lo <= total <= hi
+    print(json.dumps(dict(knots=len(table["rows"]), external_reader=readout,
+                          direct_W=total, covered_range_W=[lo, hi])))
