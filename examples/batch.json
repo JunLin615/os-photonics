@@ -1,0 +1,40 @@
+{
+  "source": "synthetic",
+  "batch": "A",
+  "instrument": "ideal",
+  "kind": "synthetic",
+  "layers": [
+    {
+      "material_id": "H",
+      "thickness_nm": 150,
+      "bounds_nm": [
+        100,
+        180
+      ]
+    },
+    {
+      "material_id": "L",
+      "thickness_nm": 200,
+      "bounds_nm": [
+        180,
+        220
+      ]
+    }
+  ],
+  "conditions": {
+    "wavelength_nm": 600,
+    "angle_deg": 0,
+    "polarization": "s",
+    "substrate_n": 1,
+    "limits": {
+      "R": [
+        0,
+        0.1
+      ]
+    },
+    "allowed_materials": [
+      "H",
+      "L"
+    ]
+  }
+}

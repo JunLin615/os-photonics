@@ -211,3 +211,25 @@ assert abs(by_name["lattice"]["balance_error"]) < 1e-10
 
 assert abs(by_name["cone"]["bands"]["pump"]["balance_error_W"]) < 1e-12
 assert abs(by_name["facet"]["guided_T"] - 0.989337) < 1e-6
+
+from os_photonics.deposition import import_batch
+from tempfile import TemporaryDirectory
+
+folder = csv_path.parent
+raw = (folder / "batch.json").read_text()
+command = [sys.executable, "-m", "os_photonics.deposition",
+           str(folder / "constants.csv"), str(folder / "thickness.csv")]
+imported = json.loads(subprocess.check_output(command, text=True, input=raw))
+batch_result = solve(imported)["result"]["scenarios"][0]
+assert abs(batch_result["mean"]["R"] - 0.09) < 1e-12
+assert batch_result["pass_fraction"] == 0.75
+assert len(imported["provenance"]["constants_sha256"]) == 64
+with TemporaryDirectory() as tmp:
+    partial = Path(tmp) / "partial.csv"
+    partial.write_text("\n".join((folder / "thickness.csv").read_text().splitlines()[:-1]))
+    try:
+        import_batch(json.loads(raw), folder / "constants.csv", partial)
+    except ValueError as error:
+        assert "incomplete" in str(error)
+    else:
+        raise AssertionError("partial layer accepted")
