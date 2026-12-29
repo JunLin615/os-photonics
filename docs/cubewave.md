@@ -135,3 +135,78 @@ material_field 为格心系数，moment_nm3 包含格内相位积分。远场须
 phase_coefficient_nm3 和出射方向减入射方向的形状因子。每格吸收密度仍为常数。
 示例相对一阶弱损耗极限的吸收比从 0.843428 改善为 0.99999956。强反差和共振时
 场未必沿入射方向传播，仍需分别改变基函数和格距，不应据此判定空间收敛。
+
+## Optional spatial residual / 可选空间残差
+
+```json
+{"task":"cubewave","wavelength_nm":532,"pitch_nm":120,"cells":[{"ijk":[0,0,0],"n":[3,0.1]}],"spatial_check":true}
+```
+
+Set spatial_check to true to test the computed field on eight half-pitch
+children per original cube, without solving for new unknowns. Both bases
+are nested. For incident phase, lift each parent coefficient to child center
+with exp(i k s·ΔR) and apply its conjugate when averaging residuals back.
+diagnostics.spatial reports the RMS over all child tests (projected_rms),
+its RMS after restriction to parents (parent_rms, ideally zero by Galerkin
+orthogonality), change under doubled quadrature (quadrature_change), and
+each parent region's residual_rms. The incident field amplitude is one.
+The largest residual identifies a region to examine, not a local error bound.
+
+For A = I − Kχ, exact field E and approximate field H, the L² norm of the
+orthogonal projection of b − AH onto any child test space cannot exceed
+‖A‖ ‖E−H‖. The static part of K is a negative longitudinal projection
+in full space (Fourier symbol −ξξᵀ/|ξ|²), restricted after zero extension,
+so its norm is at most one. For r > 0 put g = (exp(i k r)−1)/r.
+The regular remainder has radial and tangential eigenvalues before
+division by 4π given by
+
+    k² exp(i k r)/r + g'' = −2 g'/r
+    k² exp(i k r)/r + g'/r .
+
+Since g = i k ∫₀¹ exp(i k r u) du, |g'| ≤ k²/2. The spectral norm
+of this remainder is bounded by 3 k²/(8πr). Its integral over a region
+of given volume is bounded by integrating the majorant over the equal-volume
+ball of radius R about the evaluation point. The Schur test on source and
+receiver then gives
+
+    operator_bound = 1 + max |χ| (1 + 3(kR)²/4)
+    estimated_relative_floor = projected_rms / (operator_bound × coarse_field_rms).
+
+This estimates a **lower** bound on ‖E−H‖/‖H‖ over the supplied cubes.
+Only exact integration gives the mathematical bound. The diagnostic uses
+numerical quadrature, with no rigorous enclosure of quadrature or roundoff.
+It does not bound errors in cross sections or temperatures. A small value
+is inconclusive even for exact integration.
+
+The default spatial_rtol is 0.05. A larger floor yields exceeds_tolerance.
+If quadrature_change or parent_rms exceeds rtol the screen reports
+quadrature_unresolved first. More than 64 children or 128 child blocks
+gives over_budget for this check. All three cases set the overall status to
+unresolved and retain the original coarse solution. An inconclusive screen
+leaves the usual numerical status unchanged. grid_refinement_verified
+remains false. A receiver will suppress detection for an unresolved source.
+
+Synthetic 120 nm cube at 532 nm with index 3+0.1i, same volume throughout.
+
+| basis | cells | absorption nm² | projected RMS | estimated relative floor |
+|---|---:|---:|---:|---:|
+| constant | 1 |1321.00|0.43340|9.66%|
+| incident | 1 |1734.52|0.36162|7.04%|
+| constant | 8 |2040.57|0.49248|8.83%|
+
+The two single-cell power balance errors are below 10⁻¹⁴ relative.
+The residual still flags both fields and the eight-cell result. For a
+matched host at normal incidence, the constant basis gives exactly
+projected_rms² = sinc²(kd/4) − sinc²(kd/2) in exact arithmetic, while
+the incident basis gives zero. This tests the estimator independently.
+
+启用 spatial_check 后，把粗格场代回八个半格的测试空间，不另解新场。
+沿用入射相位基时对子格系数补偿格心相位。projected_rms 为子格投影残差，
+parent_rms 为回到父格的残差，后者应接近零。静态纵向投影与动态核的范数
+给出上式。estimated_relative_floor 估计连续场误差相对粗场 L² 范数的**下限**。
+求积加倍差值不保证严密包围数值误差。小值不能证明收敛，也不能把该指标当成
+吸收、散射、温升或单格误差界。此处残差定位仅供选择进一步检查的区域。
+
+超过默认 5% 空间阈值、求积未解析或子格预算超限时，总状态为 unresolved，
+保留原解。最多测试 64 个子格和 128 种子格位移块。上表合成强反差算例即使
+功率平衡通过，三组场仍都触发警示。无反差平面波极限另有独立解析核对。
