@@ -79,7 +79,74 @@ function green(m,H,r,N) {
   return [L,T,Z,C];
 }
 
-function operator(sites,m,k,N,sphere,moments) {
+// Principal-value free-space operator on a ball with a linear source.
+// Solve for the correction to voxeliter's exact constant-source rows.
+function affine(blocks,sites,k,sphere,moments) {
+  const R=sphere.radius_nm,K=k*R,V=4*pi/3;
+  const X=sites.map(site=>site.map((v,a)=>(v-sphere.center_nm[a])/R));
+  const weights=moments.map(c=>c.material_volume_nm3/(R**3*V));
+  const P=Math.cos(K)+K*Math.sin(K),Q=P-K*K*Math.cos(K)/3;
+  const transpose=l=>l%3*3+Math.floor(l/3);
+  // j_l(q)/q^l by power series.
+  function radial(l,q) {
+    let v=1;
+    for(let j=1;j<=l;j++) v/=2*j+1;
+    let sum=v;
+    for(let j=1;j<=20;j++) {
+      v*=-q*q/(2*j*(2*l+2*j+1));
+      sum+=v;
+    }
+    return sum;
+  }
+  // D is the real dyadic response missing for source coordinate d.
+  // Subtract X_i[d] times the constant-source row: this cancels the
+  // singular term, leaving an ordinary sum in X_j[d]-X_i[d].
+  const D=X.map((x,i)=>{
+    const q=K*Math.hypot(...x);
+    const j0=radial(0,q),j1=radial(1,q),j2=radial(2,q),j3=radial(3,q);
+    const u=Q*(3*j1-3*j2)-P*(j0-j1);
+    const v=K*K*(Q*3*j3-P*j2);
+    const diff=array(9,l=>array(3,d=>{
+      const a=Math.floor(l/3),b=l%3;
+      return 4*pi*(x[d]*((a===b?u:0)+v*x[a]*x[b])
+        -3*Q*j2*((a===d?x[b]:0)+(b===d?x[a]:0)));
+    }));
+    X.forEach((y,j)=>{
+      if (i===j) return;
+      const z=y.map((t,a)=>t-x[a]),r=Math.hypot(...z),t=K*r;
+      const A=(t*t-1)*Math.cos(t)-t*Math.sin(t);
+      const B=(3-t*t)*Math.cos(t)+3*t*Math.sin(t);
+      for(let a=0;a<3;a++) for(let b=0;b<3;b++) {
+        const G=weights[j]*V/r**3*((a===b?A:0)+B*z[a]*z[b]/(r*r));
+        for(let d=0;d<3;d++) diff[3*a+b][d]-=G*z[d];
+      }
+    });
+    return diff;
+  });
+  // The sphere sites have zero first moment and second moment I/5.
+  // Use a reciprocal completion and remove the doubly counted projection.
+  const mean=array(9,l=>array(3,d=>array(3,e=>D.reduce((s,row,i)=>
+    s+weights[i]*(X[i][d]*row[l][e]+X[i][e]*row[transpose(l)][d])/2,0))));
+  let before=0,after=0;
+  blocks.forEach((row,i)=>{
+    const left=D[i].map(t=>t.slice());
+    row.forEach((G,j)=>G.forEach((z,l)=>{
+      let value=0;
+      for(let d=0;d<3;d++) {
+        value+=5*(D[i][l][d]*X[j][d]+X[i][d]*D[j][transpose(l)][d]);
+        for(let e=0;e<3;e++) value-=25*X[i][d]*mean[l][d][e]*X[j][e];
+      }
+      z[0]+=value/(K**3*V);
+      for(let d=0;d<3;d++) left[l][d]-=weights[j]*value*X[j][d];
+    }));
+    before=Math.max(before,Math.hypot(...D[i].flat()));
+    after=Math.max(after,Math.hypot(...left.flat()));
+  });
+  if(!Number.isFinite(before+after)) throw Error("unresolved linear-source interaction");
+  return {before,after};
+}
+
+function operator(sites,m,k,N,sphere,moments,uniform,linear) {
   const cache=new Map();
   let error=0;
   function block(a,b) {
@@ -100,7 +167,7 @@ function operator(sites,m,k,N,sphere,moments) {
   }
   const blocks=sites.map(a=>sites.map(b=>block(a,b)));
   let consistency;
-  if(sphere) {
+  if(uniform) {
     // The reflected dyadic solves the homogeneous Helmholtz equation
     // in the source ball. Its uniform volume average is known exactly.
     const x=k*sphere.radius_nm;
@@ -123,6 +190,7 @@ function operator(sites,m,k,N,sphere,moments) {
     if(!Number.isFinite(before+after)) throw Error("unresolved sphere reflection average");
     consistency={before,after,form_factor:F};
   }
+  const gradient=linear?affine(blocks,sites,k,sphere,moments):undefined;
   function apply(moments) {
     return blocks.map(row=>{
       const E=array(3,zero);
@@ -133,7 +201,7 @@ function operator(sites,m,k,N,sphere,moments) {
       return E.map(z=>scale(z,k**3));
     });
   }
-  return {apply,green_change:error,distinct_pairs:cache.size,consistency};
+  return {apply,green_change:error,distinct_pairs:cache.size,consistency,gradient};
 }
 
 // Far powers directly from angular radiation, independent of the pair
@@ -192,10 +260,12 @@ function jonesVector(p) {
 
 function solve(input,cache) {
   const {wavelength_nm,substrate_n:g,background_n:host=1,panels:N=3,
-    azimuth_nodes:M=12,feedback_steps:limit=12,feedback_rtol:tol=1e-7,
+    azimuth_nodes:M=12,sphere_gradient=false,feedback_steps:limit=sphere_gradient?24:12,feedback_rtol:tol=1e-7,
     quadrature_rtol=1e-5,sphere,cells,pitch_nm,origin_nm,polarization="x",sphere_feedback="point"}=input;
   const k=2*pi*host/wavelength_nm,m=g/host,R=(1-m)/(1+m);
   const jones=jonesVector(polarization);
+  if(typeof sphere_gradient!=="boolean"||(sphere_gradient&&(!sphere||!(k*sphere.radius_nm<=2))))
+    throw Error("sphere_gradient requires a sphere with kR at most two");
   if(sphere_feedback!=="point"&&!(sphere_feedback==="uniform"&&sphere))
     throw Error("sphere_feedback must be point or uniform for a sphere");
   if (![wavelength_nm,host,g,tol,quadrature_rtol].every(positive)||m<1||m>4||
@@ -224,7 +294,8 @@ function solve(input,cache) {
   }
   if (result.status!=="converged") return failure();
   const sites=result.moments.map(x=>x.center_nm);
-  const active=cache.active??=operator(sites,m,k,N,sphere_feedback==="uniform"?sphere:null,result.moments);
+  const active=cache.active??=operator(sites,m,k,N,sphere,result.moments,
+    sphere_feedback==="uniform",sphere_gradient);
   const external=sites.map(drive);
   const lookup=new Map(sites.map((v,i)=>[v.join(','),i]));
   if(lookup.size!==sites.length) throw Error('unresolved site coordinates');
@@ -259,10 +330,11 @@ function solve(input,cache) {
   if (![work_nm2,balance,green_change,angular_change].every(Number.isFinite))
     throw Error("nonfinite interface solution");
   const status=history.at(-1).step>tol?"feedback_unresolved":
+    (active.gradient?.after??0)>quadrature_rtol?"gradient_unresolved":
     Math.max(green_change,angular_change,active.consistency?.after??0)>quadrature_rtol?"quadrature_unresolved":
       balance>quadrature_rtol?"power_unresolved":"computed";
   return {status,jones,history,work_nm2,absorption_nm2,...fine,balance_error_nm2,
-    diagnostics:{...result.diagnostics,sphere_feedback,consistency:active.consistency,
+    diagnostics:{...result.diagnostics,sphere_feedback,consistency:active.consistency,gradient:active.gradient,
       grid_refinement_verified:false,green_change,distinct_pairs,angular_change,balance,
       feedback_rtol:tol,quadrature_rtol,panels:2*N,azimuth_nodes:2*M},
     ...(sphere?{sphere:result.sphere}:{}),moments,
@@ -490,7 +562,19 @@ function localHeat(input,actual) {
   });
   const power_W=actual.absorption_nm2*scaleW;
   if(![integrated_W,power_W].every(Number.isFinite)) throw Error("nonfinite heat");
-  return {status:"computed",source,irradiance_W_m2,cells,power_W,
+  // Thermal deposition uses material centroids. The comparison at field
+  // quadrature sites measures sensitivity only, never a replacement map.
+  function centroid(point) {
+    if(!power_W) return null;
+    return array(3,j=>{
+      const base=point(0)[j];
+      return base+cells.reduce((s,c,i)=>s+(point(i)[j]-base)*(c.power_W/power_W),0);
+    });
+  }
+  const centroid_m=centroid(i=>cells[i].center_m);
+  const field_site_centroid_m=input.sphere?
+    centroid(i=>actual.moments[i].center_nm.map(v=>v*1e-9)):undefined;
+  return {status:"computed",source,irradiance_W_m2,cells,power_W,centroid_m,field_site_centroid_m,
     integrated_W,integration_error_W:integrated_W-power_W};
 }
 
