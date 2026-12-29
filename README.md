@@ -188,6 +188,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Scattering / 散射
 
+- [miefocus](docs/miefocus.md) · Focused sphere multipoles / 聚焦球多极展开
 - [voxfocus](docs/voxfocus.md) · Vector focus on finite 3D objects / 三维物体矢量聚焦照明
 - [ellipsoid](docs/ellipsoid.md) · Triaxial low-frequency check / 三轴椭球低频对照
 - [shellphase](docs/shellphase.md) · Phase-stepped sphere inversion / 相移反演核壳球

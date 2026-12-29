@@ -2,6 +2,7 @@
 
 // Public synthetic requests. Keep each independent of local files and network.
 module.exports = {
+  miefocus: {"task":"miefocus","wavelength_nm":532,"radius_nm":60,"n":[1.5,0.01],"basis":"radial","na":0.8,"source":"synthetic","power_W":0.001},
   voxfocus: {"task":"voxfocus","device":{"wavelength_nm":532,"pitch_nm":30,"cells":[{"ijk":[0,0,0],"n":[1.5,0.02]}]},"source":"synthetic","power_W":0.001,"na":0.8},
   slabcircuit: {"task":"slabcircuit","wavelength_nm":1000,"n_core":1.6,"n_clad":1,"n_defect":1.8,"thickness_nm":300,"length_nm":200,"core_cells":3,"length_cells":3,"gap_cells":2,"padding_cells":[]},
   ellipsoid: {"task":"ellipsoid","semiaxes_nm":[40,20,20],"n":[1.5,0.01],"wavelength_nm":10000,"diameter_cells":6},
