@@ -167,3 +167,55 @@ for (const bad of [[-250,0,0,250],[0,400]]) {
   catch (e) { rejected=e instanceof RangeError }
   check(rejected,'overlap or incomplete period')
 }
+
+// Interface control. For a fine-period binary stripe, normal D continuity
+// gives harmonic epsilon in x, while tangential E gives arithmetic in y.
+const smallPeriod=crossed({wavelength_nm:600,period_nm:8,thickness_nm:90,
+  indices:[[1,3,3,1]],staggered_grid:[4,1]})
+const limiting=[1.8,5].map(e=>film({wavelength_nm:600,polarization:'s',substrate_n:1,
+  layers:[{n:Math.sqrt(e),thickness_nm:90}]}).R)
+for (const model of [smallPeriod,smallPeriod.staggered]) near(model.R,limiting,0.0012)
+check(Math.abs(smallPeriod.staggered.R[0]-limiting[1])>0.29,'TM wall rule')
+
+// Independent block solve on a fully discrete Yee grid. Here only the
+// axial discretization differs, since the transverse stencils coincide.
+const harmonic=require('../os_photonics/harmonic.cjs')
+function gap(h) {
+  const scalar=harmonic({period_nm:360,wavelength_nm:600,thickness_nm:90,spacing_nm:h,
+    polarization:'p',fill:0.5,groove:{n:1},ridge:{n:2.4,sigma_S_m:13000}})
+  const material=scalar.equivalent_device.ridge_n
+  const staggered=crossed({period_nm:360,wavelength_nm:600,thickness_nm:90,
+    indices:[[1,material,material,1]],staggered_grid:[360/h,1]}).staggered
+  const r=find(staggered,0,0,'R').jones[0][0]
+  // harmonic reports fixed tangential Ex, whose reflected p sign flips.
+  return [Math.hypot(...scalar.orders[0].r.map((v,i)=>v+r[i])),Math.abs(scalar.A-staggered.A[0])]
+}
+const largeGap=gap(30), smallGap=gap(15)
+check(smallGap[0]<0.005 && smallGap[1]<0.002 &&
+  smallGap.every((v,i)=>v<largeGap[i]/3),'axial grid error in TM stripe')
+
+// A coarse independent transverse grid can expose unresolved structure,
+// even with the same number of retained Fourier and grid unknowns.
+const coarseL=crossed({...patterned,staggered_grid:[3,3]})
+check(coarseL.staggered.max_direction_change>0.2 &&
+  Math.abs(coarseL.staggered.A[1]-coarseL.A[1])>0.08,'coarse L mismatch')
+const turned=crossed({...patterned,period_nm:435,period_y_nm:500,azimuth_deg:121,
+  indices:[[1,1,1],[1,index,index],[1,index,1]],staggered_grid:[3,3]})
+near(turned.staggered.A,coarseL.staggered.A)
+for (const o of coarseL.staggered.orders)
+  near(o.jones,find(turned.staggered,-o.n,o.m,o.side).jones)
+
+// Homogeneous plate at the lattice's effective incident angle.
+const slab=crossed({...pattern,indices:[[index]],staggered_grid:[3,3]})
+const effective=Math.acos(slab.staggered.incident.direction[2])*180/Math.PI
+for (const [j,polarization] of ['p','s'].entries()) {
+  const r=film({angle_deg:effective,wavelength_nm:600,substrate_n:1,polarization,
+    layers:[{thickness_nm:80,n:index}]})
+  near(slab.staggered.A[j],r.A)
+  near(slab.staggered.R[j],r.R)
+}
+for (const staggered_grid of [[4,3],[9,9],[0,3],null]) {
+  let rejected=false
+  try { crossed({...pattern,staggered_grid}) } catch (e) { rejected=e instanceof RangeError }
+  check(rejected,'misaligned or invalid transverse mesh')
+}

@@ -310,3 +310,78 @@ independently integrate the exported SI grid.
 （8.6531×10⁻¹³ W），中点热源裁切差 +8.58×10⁻⁵，深度变化 −1.53×10⁻⁶。
 二阶 A 为 0.00603233。该区域仍未收敛。测试以真空入射的几何覆盖面积
 检验弱消光极限的斜率，另独立积分导出的 SI 体网格。
+
+## Transverse finite-difference check / 横向差分对照
+
+Use the previous lossy L device. Keep the original harmonics for the
+Fourier solution. staggered_grid adds a second transverse model with
+independent x,y cell counts. It shares the axial Padé propagation,
+termination algebra and port power deficit. It does not produce a second
+thermal grid. 以下沿用有损 L 形器件。原谐波求解保留，另用独立网格离散
+横向算子。两者共享轴向 Padé 传播、边界匹配和端口功率缺额。差分对照
+不再另行导出热网格。
+
+```js
+for (const [harmonics,N] of [[1,3],[2,6]]) {
+  const r = solve({...device,harmonics,staggered_grid:[N,N]})
+  console.log(r.A,r.staggered.A,r.staggered.power_delta,
+    r.staggered.max_direction_change,r.staggered.max_jones_change)
+}
+```
+
+Specify positive integers [Nx,Ny], multiples of the corresponding pixel
+counts, with Nx Ny ≤ 36. The grid translates with the material. The
+staggered electric components Ex, Ey and Ez occupy (center,edge),
+(edge,center) and (edge,edge) respectively. Average permittivity at each
+site over its adjacent half cells before inversion. Transform this
+finite-difference system to its complete discrete Bloch basis. The
+dimensionless curl symbol for each transverse component u = k/k₀ at
+spacing h is λ sin(π h u/λ)/(π h). Both the layer and exterior use this
+symbol. Thus directions are discrete modal directions.
+
+Nx、Ny 为正整数，分别是横向像素数的整数倍，乘积不超过 36。网格跟随
+材料平移。Ex、Ey、Ez 依次位于（格心，边）、（边，格心）、（边，边）。
+对相邻半格的介电常数先平均再求逆。把差分系统变换到完整离散 Bloch
+基。横向无量纲波矢分量 u 按上式取差分符号，h 为网距。内外均用同一
+差分符号，返回的传播方向为离散模态方向。
+
+The two calculations must cover the same propagating orders. Incidence
+outside grid Nyquist limits, missed orders and cutoff are rejected.
+power_delta is staggered minus Fourier. direction_change is the Euclidean
+distance between outgoing unit vectors. jones_change is the Frobenius
+difference in local coordinates after aligning the simultaneous p,s sign
+using comparison_sign. The returned Jones matrix itself uses its own axes.
+This discrepancy includes modal direction, basis and material errors.
+Inspect both sets of directions before comparing polarization. No automatic
+grid-convergence threshold is implied.
+
+两解须覆盖相同传播级。入射超出网格奈奎斯特范围、漏级、截止均拒绝。
+power_delta 为交错网格减傅里叶解。direction_change 为出射单位向量的
+欧氏距离。jones_change 用 comparison_sign 同时对齐 p,s 符号后计算局域
+矩阵的 Frobenius 差。返回矩阵本身仍用各自基底。差异包含模态方向、
+偏振基底及材料离散影响。比较偏振前须检查两解方向，无自动收敛判定。
+
+| H | Grid / 网格 | Fourier A(p,s) | Staggered A(p,s) | max direction change |
+|---|---|---|---|---|
+| 1 | 3 × 3 | 0.10076, 0.05368 | 0.11294, 0.14344 | 0.21117 |
+| 2 | 6 × 6 | 0.14012, 0.07084 | 0.30177, 0.12324 | 0.06360 |
+
+The high-index L remains unresolved. The smaller directional error does
+not establish absorption accuracy. The tests use a more discriminating
+interface limit. For equal-width stripes of indices 1 and 3
+at 8 nm period and 600 nm wavelength, normal D continuity gives effective
+εx = 1.8 and tangential E continuity gives εy = 5. At 90 nm thickness the
+independent film limit predicts R = 0.07476 and 0.37142. A 4 × 1 grid
+gives 0.07588 and 0.37145, distinguishing the two interface treatments.
+A separate conducting TM stripe compares to the fully discrete
+[harmonic](harmonic.md) block solver. Halving spacing from 30 to 15 nm
+reduces the reflected complex amplitude discrepancy from 0.02193 to
+0.00479, including the opposite reflected p sign of tangential Ex.
+
+高折射率 L 形结构尚未收敛。方向误差变小不能证明吸收准确。测试另用
+更敏感的界面极限。折射率 1、3 各占一半的条纹周期为 8 nm，波长
+600 nm。法向 D 连续给出有效 εx=1.8，切向 E 连续给出 εy=5。厚度
+90 nm 时独立膜系极限反射率为 0.07476 和 0.37142，4 × 1 格得到
+0.07588 和 0.37145，能区分两种界面处理。另与全离散 harmonic 分块
+求解器比较有电导的 TM 条纹，按切向 Ex 反射 p 反号转换后，网距从
+30 减到 15 nm，反射复振幅差由 0.02193 降至 0.00479。
