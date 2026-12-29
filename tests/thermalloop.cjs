@@ -61,3 +61,16 @@ check(Math.abs(cooling.temperature_K-300-10*Math.exp(-5))<1e-10)
 let rejected=false
 try{run({...q,power_W:1,hold})}catch(e){rejected=/leaves valid_K/.test(e.message)}
 check(rejected)
+
+// At the off-grid knot F=0 and F stays positive on both sides.
+// A centered slope would suggest stability despite escape on the right.
+const corner={"task":"thermalloop","source":"synthetic opaque absorber","stack":{"wavelength_nm":532,"polarization":"s","substrate_n":1,"layers":[{"thermal_index":{"kind":"synthetic","source":"corner","planes":[{"temperature_K":300,"material":[1,2]},{"temperature_K":310,"material":[1,2]},{"temperature_K":314,"material":[1,0.6]}]},"thickness_nm":1000000,"expansion_per_K":0}]},"reference_K":300,"valid_K":[300,314],"bath_K":300,"conductance_W_K":0.001,"capacity_J_K":0.001,"power_W":0.02,"intervals":32,"margin_W_K":1e-7}
+for(const intervals of [31,32,128]){
+  const trial=run({...corner,intervals})
+  const [e]=trial.equilibria
+  check(trial.status==="unresolved"&&trial.equilibria.length===1&&e.stability==="one_sided")
+  check(e.temperature_K===310&&e.linear_time_s===null)
+  const [left,right]=e.side_slopes_W_K
+  check(Math.abs(left+.001)<1e-12&&Math.abs(right-.00075)<.00001)
+  check(!trial.scan.some(x=>x.temperature_K===310))
+}
