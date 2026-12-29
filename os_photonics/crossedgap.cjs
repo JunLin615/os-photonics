@@ -114,13 +114,14 @@ module.exports=function crossedgap({source,device,gap_nm:d,gap_n:g=1,atol,incide
 // Compare projected operators against the uncut stack at fixed Fourier
 // support. No monotonicity assumption: evaluate each prefix in order.
 function choose(spec,closed,full,filtered,w,H) {
+  const pairMode=spec?.metric==='pair_power'
   check(spec && typeof spec==='object' && !Array.isArray(spec) &&
-    Object.keys(spec).every(k=>['metric','tolerance','max_trials','outputs'].includes(k)),
+    Object.keys(spec).every(k=>['metric','tolerance','max_trials','outputs'].includes(k) || (pairMode && k==='pair')),
     'Unknown selection parameter')
   const {metric='amplitude',tolerance,max_trials=4,outputs}=spec??{}
-  check(['amplitude','power'].includes(metric) && positive(tolerance) &&
+  check(['amplitude','power','pair_power'].includes(metric) && positive(tolerance) &&
     Number.isInteger(max_trials) && max_trials>=1 && max_trials<=8,
-    'Use amplitude or power, positive tolerance and 1..8 trials')
+    'Use amplitude, power or pair_power, positive tolerance and 1..8 trials')
   const channels=full.ports.map((p,i)=>String(i)),N=channels.length
   check(outputs===undefined || Array.isArray(outputs) && outputs.length>0 &&
     outputs.every(o=>o && Number.isInteger(o.m) && Number.isInteger(o.n)),
@@ -128,6 +129,7 @@ function choose(spec,closed,full,filtered,w,H) {
   const rows=outputs===undefined?channels.map((_,i)=>i):outputs.map(o=>
     full.ports.findIndex(p=>p.side===o.side && p.m===o.m && p.n===o.n && p.polarization===o.polarization))
   check(!rows.includes(-1) && new Set(rows).size===rows.length,'Unknown or duplicate output')
+  const pair=pairMode?pairResponse(spec.pair,full,rows):null
   const levels=[1]
   const sorted=closed.slice().sort((a,b)=>b.amplitude-a.amplitude)
   for (const {amplitude} of sorted) {
@@ -138,6 +140,7 @@ function choose(spec,closed,full,filtered,w,H) {
   const trials=[]
   const result={metric,tolerance,max_trials,output_indices:rows,trials,levels:levels.length,
     status:'unresolved',chosen:null}
+  if (pair) result.pair=pair.info
   const budget=full.evaluations*3*(2*H+1)**6
   for (const threshold of levels) {
     if (trials.length>=max_trials || (trials.length+1)*budget>220000) {
@@ -145,32 +148,10 @@ function choose(spec,closed,full,filtered,w,H) {
       break
     }
     const test=filtered(threshold)
-    const delta=test.S.map((row,i)=>row.map((z,j)=>rows.includes(i)?difference(z,full.S[i][j]):[0,0]))
-    const operator=metric==='amplitude'?delta:powerDifference(test.S,full.S,rows)
-    const size=norm(operator.flat())
-    let worst=0,witness=channels.map((_,i)=>[Number(i===0),0])
-    if (size>0) {
-      const fit=multiport({source:'normalized output difference',wavelength_nm:w,channels,
-        trials:channels.map((_,j)=>({incident:channels.map((_,i)=>[Number(i===j),0]),
-          outgoing:operator.map(row=>scale(row[j],1/size))}))})
-      worst=size*Math.sqrt(fit.max_power_gain)
-      witness=fit.worst_incident
-      if (metric==='power') {
-        // Degenerate opposite eigenvalues can mix in an SVD. Resolve
-        // one sign by projecting onto v +/- H v / sigma.
-        const y=apply(operator,witness)
-        const sign=y.reduce((s,z,i)=>s+dot(z,witness[i]),0)>=0?1:-1
-        const v=witness.map((z,i)=>difference(z,scale(y[i],-sign/worst)))
-        const length=norm(v)
-        witness=v.map(z=>scale(z,1/length))
-      }
-    }
-    const y=apply(operator,witness)
-    const achieved=metric==='amplitude'?norm(y):Math.abs(y.reduce((s,z,i)=>s+dot(z,witness[i]),0))
-    check(Math.abs(worst-achieved)<=1e-9*Math.max(size,Number.MIN_VALUE),'Unresolved witness norm')
-    const accepted=worst<=tolerance && full.passive_at_1e_8 && test.passive
+    const score=pair?pair.compare(test.S):worstCase(test,full,rows,channels,metric,w)
+    const accepted=score.worst<=tolerance && full.passive_at_1e_8 && test.passive
     trials.push({evanescent_min:threshold,retained_count:test.retained.length,
-      worst,witness,achieved,error_frobenius:test.error_frobenius,accepted})
+      ...score,error_frobenius:test.error_frobenius,accepted})
     if (accepted) {
       result.status='within_tolerance'
       result.chosen=test
@@ -188,4 +169,77 @@ function powerDifference(A,B,rows) {
   const gram=(M,k,i,j)=>product([M[k][i][0],-M[k][i][1]],M[k][j])
   return A.map((row,i)=>row.map((_,j)=>rows.reduce((s,k)=>
     sum(s,difference(gram(A,k,i,j),gram(B,k,i,j))),[0,0])))
+}
+
+function worstCase(test,full,rows,channels,metric,w) {
+  const delta=test.S.map((row,i)=>row.map((z,j)=>rows.includes(i)?difference(z,full.S[i][j]):[0,0]))
+  const operator=metric==='amplitude'?delta:powerDifference(test.S,full.S,rows)
+  const size=norm(operator.flat())
+  let worst=0,witness=channels.map((_,i)=>[Number(i===0),0])
+  if (size>0) {
+    const fit=multiport({source:'normalized output difference',wavelength_nm:w,channels,
+      trials:channels.map((_,j)=>({incident:channels.map((_,i)=>[Number(i===j),0]),
+        outgoing:operator.map(row=>scale(row[j],1/size))}))})
+    worst=size*Math.sqrt(fit.max_power_gain)
+    witness=fit.worst_incident
+    if (metric==='power') {
+      // Degenerate opposite eigenvalues can mix in an SVD. Resolve
+      // one sign by projecting onto v +/- H v / sigma.
+      const y=apply(operator,witness)
+      const sign=y.reduce((s,z,i)=>s+dot(z,witness[i]),0)>=0?1:-1
+      const v=witness.map((z,i)=>difference(z,scale(y[i],-sign/worst)))
+      const length=norm(v)
+      witness=v.map(z=>scale(z,1/length))
+    }
+  }
+  const y=apply(operator,witness)
+  const achieved=metric==='amplitude'?norm(y):Math.abs(y.reduce((s,z,i)=>s+dot(z,witness[i]),0))
+  check(Math.abs(worst-achieved)<=1e-9*Math.max(size,Number.MIN_VALUE),'Unresolved witness norm')
+  return {worst,witness,achieved}
+}
+
+// Pair statistics at the exterior reference planes. The same uncertain
+// correlation drives both matrices, so subtract their fringe coefficients
+// before maximizing over the allowed coherence disk.
+function pairResponse(pair,full,rows) {
+  const {inputs,coherence,radius=0}=pair??{}
+  check(pair && Object.keys(pair).every(k=>['inputs','coherence','radius'].includes(k)) &&
+    Array.isArray(inputs) && inputs.length===2 && inputs.every(p=>positive(p?.power_W)) &&
+    Array.isArray(coherence) && coherence.length===2 && coherence.every(Number.isFinite) &&
+    Number.isFinite(radius) && radius>=0 && Math.hypot(...coherence)+radius<=1,
+    'Supply two positive input powers and a coherence disk inside the unit circle')
+  const [a,b]=inputs.map(q=>full.ports.findIndex(p=>p.side===q.side && p.m===q.m &&
+    p.n===q.n && p.polarization===q.polarization))
+  const total=inputs[0].power_W+inputs[1].power_W
+  check(a>=0 && b>=0 && a!==b && Number.isFinite(total),'Use distinct open channels and finite total power')
+  const [p,q]=inputs.map(i=>i.power_W/total)
+  // P / total = base + Re(coherence * fringe), coherence = <a* b>/sqrt(Pa Pb).
+  function receive(S) {
+    let base=0,fringe=[0,0]
+    for (const i of rows) {
+      const x=S[i][a],y=S[i][b]
+      base+=p*dot(x,x)+q*dot(y,y)
+      fringe=sum(fringe,scale(product([x[0],-x[1]],y),2*Math.sqrt(p)*Math.sqrt(q)))
+    }
+    const nominal_W=total*(base+product(coherence,fringe)[0])
+    const span=total*radius*Math.hypot(...fringe)
+    check(Number.isFinite(nominal_W+span),'Unresolved received power')
+    return {base,fringe,nominal_W,range_W:[nominal_W-span,nominal_W+span]}
+  }
+  const reference=receive(full.S)
+  return {
+    info:{input_indices:[a,b],incident_W:total,coherence,radius,reference},
+    compare(S) {
+      const candidate=receive(S)
+      const delta=difference(candidate.fringe,reference.fringe)
+      const bias=candidate.base-reference.base
+      const center=bias+product(coherence,delta)[0],length=Math.hypot(...delta)
+      const worst=Math.abs(center)+radius*length
+      const sign=center<0?-1:1
+      const worst_coherence=length?sum(coherence,[sign*radius*delta[0]/length,-sign*radius*delta[1]/length]):coherence
+      const achieved=Math.abs(bias+product(worst_coherence,delta)[0])
+      check(Number.isFinite(worst*total) && Math.abs(achieved-worst)<1e-12,'Unresolved coherence extremum')
+      return {candidate,worst,achieved,worst_coherence,worst_W:worst*total,nominal_error_W:center*total}
+    }
+  }
 }
