@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  profile: () => require("./profile.cjs"),
   mie: () => require("./mie.cjs"),
   pupil: () => require("./pupil.cjs"),
   coupler: () => require("./coupler.cjs"),

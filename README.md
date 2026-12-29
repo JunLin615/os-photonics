@@ -80,6 +80,7 @@ Run `python examples/dichroic.py` after installation. Each JSON pair is [532 nm 
 
 ## Coating and device workflows / 膜系与器件流程
 
+- [profile](docs/profile.md) · competing thickness minima / 膜厚多解
 - [materials](docs/materials.md) · sourced optical dispersion / 材料色散
 - [mie](docs/mie.md) · spherical scattering / 单球散射
 - [pupil](docs/pupil.md) · vector beams on films / 矢量光束过膜
