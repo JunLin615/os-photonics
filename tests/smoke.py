@@ -65,3 +65,22 @@ assert abs(delay["t"]["gd_fs"] - 300/299.792458) < 1e-9
 assert abs(back["R"] - 1/13) < 1e-12
 assert abs(tol["nominal"]["R"] - 0.20337791175) < 1e-10
 assert abs(table["rows"][0]["T"] - 0.96) < 1e-12
+
+from pathlib import Path
+
+surface = json.loads((Path(__file__).parent.parent / "examples/thermo.json").read_text())
+far, dispersion, cells, patches = [item["result"] for item in solve([
+    dict(task="farfield", wavelength_nm=500, dx_nm=250, dy_nm=250,
+         field=[[[1, 0], [1, 0]]], directions=[[0, 0]]),
+    dict(task="dispersion", wavelengths_nm=[950, 1000, 1050], thickness_nm=500,
+         n_core=2, n_clad=1.45, polarization="TE", order=0),
+    dict(task="cellheat", source="synthetic", device=dict(wavelength_nm=532,
+         pitch_nm=20, indices=[[1.5, [1.5, 0.04]], [1, 1.5]]),
+         irradiance_W_m2=1e6, width_m=0.001, origin_m=[0, 0, 0],
+         axes_bench=[[1, 0, 0], [0, 1, 0], [0, 0, 1]]),
+    surface,
+])]
+assert abs(far["samples"][0]["relative_intensity"] - 1) < 1e-12
+assert abs(dispersion["samples"][1]["n_group"] - 2.040735) < 1e-6
+assert abs(cells["heat"]["total_W"] - 6.3520909726e-7) < 1e-15
+assert abs(patches["samples"][0]["reference_r"][0] - 0.2) < 1e-12

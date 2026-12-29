@@ -1,6 +1,10 @@
 "use strict";
 
 const kernels = {
+  cellheat: () => require("./cellheat.cjs"),
+  farfield: () => require("./farfield.cjs"),
+  dispersion: () => require("./dispersion.cjs"),
+  thermo: () => require("./thermo.cjs"),
   delay: () => require("./delay.cjs"),
   backside: () => require("./backside.cjs"),
   tolerance: () => require("./tolerance.cjs"),

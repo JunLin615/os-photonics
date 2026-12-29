@@ -70,3 +70,8 @@ Run `python examples/dichroic.py` after installation. Each JSON pair is [532 nm 
 - [backside](docs/backside.md) · partial coherence and rear coatings / 部分相干和背面镀膜
 - [tolerance](docs/tolerance.md) · fabrication sensitivity / 工艺灵敏度
 - [response](docs/response.md) · portable power tables / 可交换功率表
+
+- [farfield](docs/farfield.md) · pupil diffraction / 瞳面衍射
+- [dispersion](docs/dispersion.md) · slab group index / 平板波导群折射率
+- [cellheat](docs/cellheat.md) · finite device absorption map / 有限结构吸收分布
+- [thermo](docs/thermo.md) · temperature and motion feedback / 温度与位移回传
