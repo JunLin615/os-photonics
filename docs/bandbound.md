@@ -247,3 +247,24 @@ requires p to be constant within a window.
 乘子按电子率权重相加，再取最强下界，最后求各波段之和。打印的
 dyadic_lower 是假设取得这些证据后的下界，不能由全带读数推出。
 权重为零的细窗不参与，仪器带宽和测量串扰仍需独立校验。
+
+### Unequal measurement windows / 非等宽测量方案
+
+After the preceding export run `python examples/window_plan.py envelope.json`
+with the Python standard library. At 49.5–50° the exporter retains 64
+equal-width cells. The planner checks contiguous, full-coverage partitions.
+For each band it sums the dual lines across its cells before maximizing.
+For each band count and right endpoint, try all permitted last cuts,
+adding the new contribution to the best preceding partition. Compare
+against exhaustive enumeration with direct allocation on eight toy cells.
+
+The example permits up to eight analyzer bands. Each must be at least
+10 nm wide and cover at least 1% of the unfiltered reference electron
+rate. The result maximizes the conditional bound on that grid for the
+specified local fraction limits. It does not optimize a physical
+spectrometer, simulate filter roll-off or establish the assumed precision.
+
+以合成二向色镜的 49.5–50° 角区间为例，用动态规划选择连续分段。
+每段至少 10 nm 且占参考电子率至少 1%。表中 conditional_floor 以各段
+分别取得指定精度为条件。若实测比例不落在假设范围，不能沿用该值。
+程序验证 8 格小例的所有切分与直接排序积分，并拒绝缺测或不连续的网格。
