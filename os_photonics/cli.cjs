@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  subfocus: () => require("./subfocus.cjs"),
   rectbound: () => require("./rectbound.cjs"),
   substrate2d: () => require("./substrate2d.cjs"),
   rayleighband: () => require("./rayleighband.cjs"),

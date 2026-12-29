@@ -25,7 +25,7 @@ function integrate(end,N,visit) {
 
 // Interface at z=0, finite cells in z<0. w,v are longitudinal
 // wave numbers in units of host k, Im >= 0 on both sides.
-function interfaceKernel(input,m,gap,panels) {
+function interfaceKernel(input,m,gap,panels,beam) {
   return finite.background(input,({cells,k,step,nx,nz,tm,dim,angle_deg})=>{
     const U=Math.sqrt((m-1)*(m+1)),M=m*m;
     const height=k*gap+nz*step/2;
@@ -34,9 +34,19 @@ function interfaceKernel(input,m,gap,panels) {
     const reflect=(w,v)=>div(sub(scale(w,tm?M:1),v),add(scale(w,tm?M:1),v));
     const s=Math.sin(angle_deg*pi/180),c=Math.cos(angle_deg*pi/180);
     const r=reflect([c,0],[Math.hypot(U,c),0]);
+    const illumination=beam?beam(k,panels):[{s,c,r,A:one,W:1}]
+    for(const node of illumination){
+      node.v=Math.hypot(U,node.c)
+      node.r=reflect([node.c,0],[node.v,0])
+    }
     const drive=cells.flatMap((a,i)=>{
-      const inc=phase(s*a.x-c*depth[i]),back=mul(r,phase(s*a.x+c*depth[i]));
-      return tm?[scale(sub(inc,back),c),scale(add(inc,back),-s)]:[add(inc,back)];
+      const field=Array.from({length:dim},zero)
+      for(const {s,c,r,A,W} of illumination){
+        const inc=phase(s*a.x-c*depth[i]),back=mul(r,phase(s*a.x+c*depth[i]));
+        const wave=tm?[scale(sub(inc,back),c),scale(add(inc,back),-s)]:[add(inc,back)];
+        wave.forEach((v,j)=>field[j]=add(field[j],scale(mul(A,v),W)))
+      }
+      return field
     });
     // The Sommerfeld factor i dq/(4π w) becomes i dθ/(4π) on
     // the propagating branch and du/(4π q) for w = i u.
@@ -87,8 +97,7 @@ function interfaceKernel(input,m,gap,panels) {
     function finish({field,sources,loss}) {
       const spectrum=[];
       let upper_nm=0,ordinary_nm=0,supercritical_nm=0;
-      for (const {p,w,v,reflection,propagating,upperWeight,lowerWeight} of modes) {
-        if (!lowerWeight) continue;
+      function radiation(p,w,v,reflection,propagating){
         let down=zero(),up=zero();
         cells.forEach((a,i)=>{
           const A=sources[i*dim],B=sources[i*dim+1];
@@ -103,6 +112,11 @@ function interfaceKernel(input,m,gap,panels) {
         // Saddle-point Jacobian v/w times forward transmission.
         const transfer=div(scale(v,tm?2*m:2),add(v,scale(w,tm?M:1)));
         const lower=mul(transfer,down),upper=propagating?add(up,mul(reflection,down)):null;
+        return {upper,lower,transfer}
+      }
+      for (const {p,w,v,reflection,propagating,upperWeight,lowerWeight} of modes) {
+        if (!lowerWeight) continue;
+        const {upper,lower}=radiation(p,w,v,reflection,propagating)
         const L=norm(lower)*lowerWeight/(8*pi*k);
         if (propagating) ordinary_nm+=L;
         else supercritical_nm+=L;
@@ -116,6 +130,24 @@ function interfaceKernel(input,m,gap,panels) {
       const grid=a=>Array.from({length:nz},(_,j)=>a.slice(j*nx,(j+1)*nx));
       const components=tm?{Ex:grid(field.filter((v,i)=>!(i%2))),Ez:grid(field.filter((v,i)=>i%2))}:
         {Ey:grid(field)};
+      if(beam){
+        const factor=k/(2*pi)
+        const upper={background:0,scattered:upper_nm*factor,interference:0}
+        const lower={background:0,scattered:lower_nm*factor,interference:0}
+        for(const {s,c,r,v,A,W} of illumination){
+          const out=radiation(s,[c,0],[v,0],r,true)
+          for(const [side,F,D,weight] of [[upper,out.upper,r,W],[lower,out.lower,out.transfer,W*c/v]]){
+            const direct=mul(A,D)
+            side.background+=weight*norm(direct)
+            side.interference-=weight*mul(conj(direct),F)[1]/(2*pi)
+          }
+        }
+        for(const side of [upper,lower])side.total=side.background+side.scattered+side.interference
+        const absorbed=absorption_nm*factor
+        return {field,upper,lower,absorbed,extinction:extinction_nm*factor,
+          supercritical:supercritical_nm*factor,center_z_nm:-height/k,
+          cells:grid(loss.map(v=>v*factor)),balance:1-upper.total-lower.total-absorbed}
+      }
       return {field,...components,spectrum,upper_nm,ordinary_nm,supercritical_nm,lower_nm,scattering_nm,
         extinction_nm,absorption_nm,cell_absorption_nm:grid(loss),
         balance_error_nm:extinction_nm-absorption_nm-scattering_nm,
@@ -148,3 +180,11 @@ module.exports=function substrate2d(input) {
   return {...fine,status:metric<=rtol?"computed":"unresolved",
     diagnostics:{panels:2*panels,change,power_relative,field_change,metric,rtol}};
 };
+
+module.exports.focus=(input,panels,beam)=>{
+  const m=input.substrate_n/(input.background_n??1),gap=input.gap_nm
+  if(!(m>=1&&m<=4&&positive(input.substrate_n)&&Number.isFinite(gap)&&gap>=0))
+    throw Error("Require substrate ratio 1..4 and nonnegative gap")
+  return interfaceKernel(input,m,gap,panels,beam)
+}
+module.exports.integrate=integrate

@@ -2,6 +2,7 @@
 
 // Public synthetic requests. Keep each independent of local files and network.
 module.exports = {
+  subfocus: {"task":"subfocus","source":"synthetic line pupil","device":{"wavelength_nm":532,"pitch_nm":20,"indices":[[1.3,[1.45,0.02],1.3]],"substrate_n":1.5,"gap_nm":30,"polarization":"TM"},"power_W":0.001,"length_y_m":0.00001,"pupil":[{"amplitude":[1,0],"range_deg":[-45,45]}],"focus_nm":[0,-40]},
   rectbound: {"task":"rectbound","wavelength_nm":1550,"n_core":3.48,"n_clad":1.44,"core_nm":[500,220],"box_nm":[1100,820],"polarization":"Ex"},
   substrate2d: {"task":"substrate2d","wavelength_nm":532,"pitch_nm":20,"indices":[[1.3,[1.45,0.02],1.3]],"substrate_n":1.5,"gap_nm":30,"polarization":"TM","angle_deg":25},
   rayleighband: {"task":"rayleighband","source":"synthetic","device":{"period_nm":600,"thickness_nm":80,"fill":0.5,"ridge_n":1.5,"groove_n":1},"spectrum":[[570,1],[630,1]],"harmonics":[1,2],"atol":0.01,"panels":2},

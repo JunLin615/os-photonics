@@ -491,6 +491,11 @@ module.exports = {
     "description": "Spectral integration at diffraction cutoffs / 衍射截止处的光谱积分",
     "guide": "docs/rayleighband.md"
   },
+  "subfocus": {
+    "group": "Scattering / 散射",
+    "description": "Coherent focus above a substrate / 基底上方相干线聚焦",
+    "guide": "docs/subfocus.md"
+  },
   "modes": {
     "group": "Modes and ports / 模式与端口",
     "description": "TE and TM slab modes / 平板模式",
