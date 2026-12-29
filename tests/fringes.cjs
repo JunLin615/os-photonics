@@ -31,3 +31,26 @@ for(const z of [-1000,-499.9,0,159.8,450,999.9]){
   })}))
   check(solve({...q,channels}).regions_nm.some(([a,b])=>a<=z&&z<=b))
 }
+
+// A repeated motion with negative mean phasor mimics a λ/4 shift.
+// Use the continuous sinusoid integral and the error of interpolation.
+const A=600/Math.sqrt(24),n=128
+const motion={source:"synthetic",repeated:true,frame:q.frame,positive:"away",clock:"trigger",
+  window_s:[0,1],history_s_nm:Array.from({length:n+1},(_,i)=>[i/n,A*Math.sin(2*Math.PI*i/n)]),
+  interpolation:"bounded_acceleration",motion_bound:{source:"analytic",
+    acceleration_nm_s2:A*(2*Math.PI)**2,sample_error_nm:0}}
+const line={...red,frames:red.frames.map(f=>({...f,error_W:1e-13,
+  balanced_W:-.0802061*2e-9*Math.cos(4*Math.PI*30/600-f.phase_rad)}))}
+const trial=c=>solve({...q,range_nm:[-140,140],channels:[c]})
+const covers=(r,z)=>r.regions_nm.some(([a,b])=>a<=z&&z<=b)
+check(covers(trial(line),-120)&&!covers(trial(line),30))
+const fixed=trial({...line,motion})
+check(covers(fixed,30)&&!covers(fixed,-120))
+motion.motion_bound.sample_error_nm=5
+check(trial({...line,motion}).status==="unresolved")
+motion.interpolation="linear"
+delete motion.motion_bound
+motion.history_s_nm=[[0,-150],[1,150]]
+check(trial({...line,motion}).reports[0].reason==="motion_phase_unresolved")
+motion.window_s=[0,1.1]
+check(trial({...line,motion}).reports[0].reason==="coverage")
