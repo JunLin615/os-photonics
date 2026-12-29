@@ -1,0 +1,62 @@
+'use strict'
+
+const mie = require('../os_photonics/mie.cjs')
+const dipoles = require('../os_photonics/dipoles.cjs')
+const run = changes => mie({wavelength_nm:532,radius_nm:150,n:1.5,...changes})
+const pi = Math.PI
+
+function near(got,want,tol) {
+  if (!(Math.abs(got-want)<=tol)) throw new Error('Got '+got+', expected '+want+' +/- '+tol)
+}
+
+// At x=pi, m=2, psi_1(x)=1 and D_1(2*pi)=-1/(2*pi).
+// The outgoing solution gives a_1 = w/(w-i B) and b_1 = 0.
+const {a,b} = run({wavelength_nm:2,radius_nm:1,n:2}).terms[0]
+const w = 3/(4*pi), B = 1-w/pi
+near(a[0],w*w/(w*w+B*B),1e-13)
+near(a[1],w*B/(w*w+B*B),1e-13)
+near(Math.hypot(...b),0,1e-13)
+
+// Rayleigh limit with an absorbing index. Im[(epsilon-1)/(epsilon+2)]
+// is 3 Im(epsilon)/|epsilon+2|². Test scattering and absorption separately.
+const tiny = run({wavelength_nm:2*pi,radius_nm:0.001,n:[1.5,0.1]})
+const eps = 1.5**2-0.1**2, loss = 0.3
+const denom = (eps+2)**2+loss**2
+near(tiny.Qabs/(4*0.001*3*loss/denom),1,1e-6)
+near(tiny.Qsca/(8/3*1e-12*((eps-1)**2+loss**2)/denom),1,1e-6)
+near(run({background_n:1.5}).Qext,0,0)
+
+const exact = run({})
+function dipoleRatio(radius_nm) {
+  const d = dipoles({wavelength_nm:532,spheres:[{center_nm:[0,0,0],radius_nm,n:1.5}]})
+  return d.scattering_nm2/run({radius_nm}).scattering_nm2
+}
+near(dipoleRatio(1),1,1e-5)
+if (!(dipoleRatio(150)<0.85)) throw new Error('Expected breakdown of static sphere model')
+
+// Forward optical theorem, backward symmetry and independent angular integration.
+const absorbing = run({n:[1.5,0.05]})
+const [front,,back] = absorbing.angular
+near(4*front.S1[0]/absorbing.size_parameter**2,absorbing.Qext,1e-13)
+for (let j=0; j<2; j++) {
+  near(front.S1[j],front.S2[j],1e-13)
+  near(back.S1[j],-back.S2[j],1e-13)
+}
+near(absorbing.balance_error_nm2/absorbing.extinction_nm2,0,1e-12)
+near(absorbing.angular_error_nm2/absorbing.scattering_nm2,0,1e-12)
+if (!(Math.abs(run({polar_nodes:2}).angular_error_nm2)>1)) {
+  throw new Error('Coarse polar quadrature should miss angular structure')
+}
+const finer = run({max_order:13})
+near(exact.Qsca,finer.Qsca,1e-12)
+near(exact.angular[2].S1[1],finer.angular[2].S1[1],1e-11)
+if (!(Math.abs(run({max_order:3}).angular[2].S1[1]-finer.angular[2].S1[1])>0.002)) {
+  throw new Error('Truncation should affect complex backscatter')
+}
+
+for (const bad of [{radius_nm:0},{n:[1,-0.1]},{max_order:0},{angles_deg:[181]},
+  {polar_nodes:1},{wavelength_nm:1}]) {
+  let rejected = false
+  try { run(bad) } catch (err) { rejected = err instanceof RangeError }
+  if (!rejected) throw new Error('Expected invalid input rejection')
+}
