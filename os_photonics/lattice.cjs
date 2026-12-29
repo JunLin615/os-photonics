@@ -100,7 +100,7 @@ function sinc(m,n) {
 }
 
 // Integrate each piecewise-constant pixel exactly over the centered cell.
-function convolution(pixels,orders) {
+function convolution(pixels,orders,dx,dy) {
   const ny = pixels.length, nx = pixels[0].length
   const cache = new Map()
   function coefficient(m,n) {
@@ -108,7 +108,7 @@ function convolution(pixels,orders) {
     if (cache.has(key)) return cache.get(key)
     let a=0, b=0
     pixels.forEach((row,j) => row.forEach(([x,y],i) => {
-      const phase = -2*pi*(m*((i+0.5)/nx-0.5)+n*((j+0.5)/ny-0.5))
+      const phase = -2*pi*(m*((i+0.5)/nx-0.5+dx)+n*((j+0.5)/ny-0.5+dy))
       const c = Math.cos(phase), s = Math.sin(phase)
       a += x*c-y*s
       b += x*s+y*c
@@ -172,35 +172,10 @@ function converted([x,y],[a,b]) {
     a[0]*y[1]+a[1]*y[0]-b[0]*x[1]-b[1]*x[0]])
 }
 
-function run({
-  wavelength_nm,period_nm,period_y_nm=period_nm,thickness_nm,indices,incident_n=1,substrate_n=1,
-  polarization:input=[1,0],angle_deg=0,azimuth_deg=0,harmonics=1,slices=32
-}) {
-  check([wavelength_nm,period_nm,period_y_nm,thickness_nm,incident_n,substrate_n]
-    .every(v => Number.isFinite(v) && v>0),'Expected positive lengths and real exterior indices')
-  check(Number.isFinite(angle_deg) && Math.abs(angle_deg)<90 && Number.isFinite(azimuth_deg),
-    'Require |angle_deg| < 90 and finite azimuth_deg')
-  check(Number.isInteger(harmonics) && harmonics>=0 && harmonics<=3,
-    'Require 0 to 3 harmonics per transverse axis')
-  check(Number.isInteger(slices) && slices>=1 && slices<=128,'Require 1 to 128 slices')
-  check(Array.isArray(indices) && Array.isArray(indices[0]) && indices[0].length>0 &&
-    indices.every(row => Array.isArray(row) && row.length===indices[0].length),
-    'Expected rectangular indices[y][x]')
-  const pol = polarization(input)
-  const side = 2*harmonics+1, N = side*side, central = (N-1)/2
-  const dx = wavelength_nm/period_nm, dy = wavelength_nm/period_y_nm
-  check([dx,dy].every(v => Number.isFinite(v) && v>0),'Unresolved reciprocal lattice')
-  const phi = (azimuth_deg%360)*pi/180
-  const cp = Math.cos(phi), sp = Math.sin(phi)
-  const kparallel = incident_n*Math.sin(angle_deg*pi/180)
-  const sx = kparallel*cp, sy = kparallel*sp
-  const orders = array(N,i => {
-    const m = i%side-harmonics, n = Math.floor(i/side)-harmonics
-    return {m,n,K:[sx+m*dx,sy+n*dy]}
-  })
-  const front = exterior(incident_n,orders), back = exterior(substrate_n,orders)
+function medium(indices,orders,dx,dy) {
+  const N = orders.length
   const pixels = indices.map(row => row.map(permittivity))
-  const eps = convolution(pixels,orders)
+  const eps = convolution(pixels,orders,dx,dy)
   // Exact one-dimensional limits admit an unambiguous normal axis.
   // Only for that component use the inverse Fourier rule for epsilon E.
   const same = (a,b) => a[0]===b[0] && a[1]===b[1]
@@ -212,7 +187,7 @@ function run({
       const d = x*x+y*y
       return [x/d,-y/d]
     }))
-    electric[invariantY ? 0 : 1] = solve(convolution(inverse,orders),eye(N))
+    electric[invariantY ? 0 : 1] = solve(convolution(inverse,orders,dx,dy),eye(N))
   }
   const I = eye(2*N)
   const div = matrix(N,2*N), grad = matrix(2*N,N)
@@ -229,18 +204,88 @@ function run({
   const longitudinal = solve(eps,div)
   const A = combine(I,product(grad,longitudinal),-1)
 
+  return {A,B,eps,electric,longitudinal,patterned:!invariantX && !invariantY}
+}
+
+function run({
+  wavelength_nm,period_nm,period_y_nm=period_nm,thickness_nm,indices,shift_x_nm,shift_y_nm,layers,
+  incident_n=1,substrate_n=1,
+  polarization:input=[1,0],angle_deg=0,azimuth_deg=0,harmonics=1,slices=32
+}) {
+  check([wavelength_nm,period_nm,period_y_nm,incident_n,substrate_n]
+    .every(v => Number.isFinite(v) && v>0),'Expected positive lengths and real exterior indices')
+  check(Number.isFinite(angle_deg) && Math.abs(angle_deg)<90 && Number.isFinite(azimuth_deg),
+    'Require |angle_deg| < 90 and finite azimuth_deg')
+  check(Number.isInteger(harmonics) && harmonics>=0 && harmonics<=3,
+    'Require 0 to 3 harmonics per transverse axis')
+  check(Number.isInteger(slices) && slices>=1 && slices<=128,'Require 1 to 128 slices')
+  if (layers!==undefined) {
+    check([indices,thickness_nm,shift_x_nm,shift_y_nm].every(v => v===undefined),
+      'Choose one profile or layers')
+  }
+  const profiles = layers===undefined ? [{indices,thickness_nm,shift_x_nm,shift_y_nm}] : layers
+  check(Array.isArray(profiles) && profiles.length>0 && profiles.length<=slices,
+    'Require at least one slice per layer')
+  for (const l of profiles) {
+    check(l && Number.isFinite(l.thickness_nm) && l.thickness_nm>0 &&
+      [l.shift_x_nm,l.shift_y_nm].every(v => v===undefined || Number.isFinite(v)),
+      'Require positive thickness_nm and finite profile shifts')
+    check([l.slices,l.period_nm,l.period_y_nm].every(v => v===undefined),
+      'Set common periods and total slices at top level')
+    const a = l.indices
+    check(Array.isArray(a) && Array.isArray(a[0]) && a[0].length>0 &&
+      a.every(row => Array.isArray(row) && row.length===a[0].length),
+      'Expected rectangular indices[y][x]')
+  }
+  const pol = polarization(input)
+  const side = 2*harmonics+1, N = side*side, central = (N-1)/2
+  const dx = wavelength_nm/period_nm, dy = wavelength_nm/period_y_nm
+  check([dx,dy].every(v => Number.isFinite(v) && v>0),'Unresolved reciprocal lattice')
+  const phi = (azimuth_deg%360)*pi/180
+  const cp = Math.cos(phi), sp = Math.sin(phi)
+  const kparallel = incident_n*Math.sin(angle_deg*pi/180)
+  const sx = kparallel*cp, sy = kparallel*sp
+  const orders = array(N,i => {
+    const m = i%side-harmonics, n = Math.floor(i/side)-harmonics
+    return {m,n,K:[sx+m*dx,sy+n*dy]}
+  })
+  const front = exterior(incident_n,orders), back = exterior(substrate_n,orders)
+  const depth = profiles.reduce((sum,l) => sum+l.thickness_nm,0)
+  check(Number.isFinite(depth),'Nonfinite stack thickness')
+  let used = 0, z = 0
+  const layer_slices = [], layer_absorption = profiles.map(() => 0)
+  const z_nm = [0]
+  const media = profiles.map((layer,index) => {
+    const end = z+layer.thickness_nm
+    const limit = slices-(profiles.length-1-index)
+    const count = Math.max(1,Math.min(limit,Math.round(slices*(end/depth)))-used)
+    check(end>z,'Unresolved layer depth')
+    const h = 2*pi*layer.thickness_nm/(wavelength_nm*count)
+    check(Number.isFinite(h) && h>0,'Unresolved slice thickness')
+    const dx = ((layer.shift_x_nm??0)%period_nm)/period_nm
+    const dy = ((layer.shift_y_nm??0)%period_y_nm)/period_y_nm
+    for (let j=1; j<=count; j++) z_nm.push(z+layer.thickness_nm*(j/count))
+    z = end
+    used += count
+    layer_slices.push(count)
+    return {...medium(layer.indices,orders,dx,dy),h,index,count}
+  })
+
   // In k0-scaled z, E' = i A g and g' = i B E. Implicit midpoint
   // over one slice, terminated by g_right = Y E_right. Eliminate
   // g_left to solve E_right = P E_left, then update the input load.
-  const h = 2*pi*thickness_nm/(wavelength_nm*slices), c = h/2
-  const AB = product(A,B)
-  const left = combine(I,AB,-c*c), right = combine(I,AB,c*c)
+  const I = eye(2*N)
   const steps = []
   let Y = back.Y
-  for (let j=slices-1; j>=0; j--) {
-    const P = solve(combine(left,product(A,Y),0,-h),right)
-    steps[j] = P
-    Y = combine(product(combine(Y,B,0,-c),P),B,0,-c)
+  for (let l=media.length-1; l>=0; l--) {
+    const {A,B,h,count} = media[l], c = h/2
+    const AB = product(A,B)
+    const left = combine(I,AB,-c*c), right = combine(I,AB,c*c)
+    for (let j=0; j<count; j++) {
+      const P = solve(combine(left,product(A,Y),0,-h),right)
+      steps.push({P,layer:media[l]})
+      Y = combine(product(combine(Y,B,0,-c),P),B,0,-c)
+    }
   }
   const incident = matrix(2*N,1)
   pol.forEach((v,i) => incident[central+i*N].set(v))
@@ -252,7 +297,8 @@ function run({
   const reflectedG = product(front.Y,reflected)
   let g = product(Y,E)
   const absorption = []
-  for (const P of steps) {
+  for (const {P,layer} of steps.reverse()) {
+    const {B,eps,electric,longitudinal,h,index} = layer, c = h/2
     const nextE = product(P,E)
     const sumE = combine(E,nextE)
     const nextG = combine(g,product(B,sumE),0,c)
@@ -260,7 +306,9 @@ function run({
     const sumZ = product(longitudinal,combine(g,nextG))
     const loss = dissipation(electric[0],sumE.slice(0,N))+dissipation(electric[1],sumE.slice(N))
       +dissipation(eps,sumZ)
-    absorption.push(h*loss/(4*flux))
+    const fraction = h*loss/(4*flux)
+    absorption.push(fraction)
+    layer_absorption[index] += fraction
     E = nextE
     g = nextG
   }
@@ -298,11 +346,11 @@ function run({
   else if (orders.some(({m,n,K}) => Math.max(Math.abs(m),Math.abs(n))===harmonics &&
     Math.hypot(...K)<=radius)) warnings.push('no_evanescent_margin')
   if (harmonics===0) warnings.push('transverse_average_only')
-  if (!invariantX && !invariantY) warnings.push('direct_transverse_factorization')
+  if (media.some(l => l.patterned)) warnings.push('direct_transverse_factorization')
   return {method:'vector Fourier Maxwell / implicit midpoint',harmonics,slices,
     R,T,A:loss,cross_R,cross_T,balance_error,boundary_residual,warnings,
     period_nm,period_y_nm,nearest_omitted_kxy_norm:omitted,
-    orders:spectrum,absorption}
+    orders:spectrum,absorption,layer_absorption,layer_slices,z_nm}
 }
 
 function compare(a,b) {
@@ -321,8 +369,9 @@ function compare(a,b) {
   }
   const changes = {}
   for (const key of ['R','T','A','cross_R','cross_T']) changes[key] = Math.abs(b[key]-a[key])
-  return {orders,changes,
-    max_power_change:Math.max(...Object.values(changes),...orders.map(o => o.power_change)),
+  const layer_changes = a.layer_absorption.map((v,i) => Math.abs(v-b.layer_absorption[i]))
+  return {orders,changes,layer_changes,
+    max_power_change:Math.max(...layer_changes,...Object.values(changes),...orders.map(o => o.power_change)),
     max_amplitude_change:Math.max(...orders.map(o => o.amplitude_change))}
 }
 
