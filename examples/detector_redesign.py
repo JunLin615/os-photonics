@@ -72,3 +72,11 @@ for rear in ([], [dict(n=1.25, thickness_nm=145)]):
     else:
         assert bounds[0] > bare_upper
     print(json.dumps(dict(thick_plate_rear=rear, detected_fraction=bounds)))
+
+    for p in ("s", "p"):
+        pump_case = dict(stack, substrate_thickness_nm=1e6, coherence=0, back_layers=rear)
+        result = solve(dict(task="anglebound", stack=pump_case, wavelength_nm=532, polarization=p,
+                            range_deg=[40, 50], scale_range=[0.99, 1.01], limit=0.15,
+                            max_depth=20, max_intervals=4096))["result"]
+        assert result["status"] == "bounded"
+        print(json.dumps(dict(rear=rear, polarization=p, plate_peak=result["peak"])))
