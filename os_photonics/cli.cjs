@@ -53,10 +53,30 @@ function run(json) {
 
 module.exports = run;
 if (require.main===module) {
-  try {
-    console.log(run(require("node:fs").readFileSync(0,"utf8")));
-  } catch (e) {
-    console.error(e.message);
-    process.exitCode = 1;
+  if (process.argv[2]==="--jsonl") {
+    const lines = require("node:readline").createInterface({input:process.stdin,crlfDelay:Infinity});
+    async function stream() {
+      let line = 0;
+      for await (const json of lines) {
+        line++;
+        let record;
+        try {
+          record = '{"line":'+line+',"ok":true,"data":'+run(json)+'}';
+        } catch (error) {
+          record = JSON.stringify({line,ok:false,error:error.message});
+          process.exitCode = 1;
+        }
+        if (!process.stdout.write(record+"\n"))
+          await require("node:events").once(process.stdout,"drain");
+      }
+    }
+    stream().catch(error=>{console.error(error.message); process.exitCode=1;});
+  } else {
+    try {
+      console.log(run(require("node:fs").readFileSync(0,"utf8")));
+    } catch (e) {
+      console.error(e.message);
+      process.exitCode = 1;
+    }
   }
 }

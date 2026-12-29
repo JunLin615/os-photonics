@@ -155,3 +155,18 @@ assert abs(by_name["materials"]["samples"][0]["index"][0] - 1.5) < 1e-12
 assert abs(by_name["pupil"]["R"] - 0.04) < 1e-12
 assert abs(by_name["mie"]["Qsca"] - 1.27986735861) < 1e-9
 assert abs(by_name["coupler"]["samples"][0]["cross_power"] - 0.123622785) < 1e-7
+
+from os_photonics import solve_iter
+
+stream_cases = [examples["film"], {"task": "unknown"}, examples["focus"]]
+streamed = list(solve_iter(iter(stream_cases)))
+assert [row["ok"] for row in streamed] == [True, False, True]
+assert streamed[0]["data"]["result"] == by_name["film"]
+assert streamed[2]["data"]["result"] == by_name["focus"]
+mixed = json.dumps(examples["film"]) + "\n{bad json}\n" + json.dumps(examples["waves"])
+process = subprocess.run([sys.executable, "-m", "os_photonics", "--jsonl"],
+                         text=True, capture_output=True, input=mixed, timeout=15)
+assert process.returncode == 1
+outcomes = [json.loads(line) for line in process.stdout.splitlines()]
+assert [(r["line"], r["ok"]) for r in outcomes] == [(1, True), (2, False), (3, True)]
+assert outcomes[-1]["data"]["result"] == by_name["waves"]
