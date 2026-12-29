@@ -46,7 +46,7 @@ def measurements(side, gauge, dose):
 
 
 def reconstruct(gauge, dose=None):
-    q = dict(task="jonesfit", source="synthetic oblique recursion", specimen="tilted plate",
+    q = dict(task="jonesfit", probe_stokes_W=[2., .3, -.5, 1.4], source="synthetic oblique recursion", specimen="tilted plate",
              kind="synthetic", instrument="balanced", frame="entrance xy reflection",
              wavelength_nm=600, common_reference=True, stationary=True,
              observations=measurements("r", 0, dose),
@@ -95,3 +95,12 @@ for photons, status in [(1000, "passivity_unresolved"), (10**7, "passive_cover")
     assert lo <= power <= hi and fit["status"] == status
     print(json.dumps(dict(incident_photons_per_frame=photons, peak_bounds=[lo, hi],
                           family_alpha=fit["family_alpha"], status=status)))
+
+# Compare both measured port bounds to the independent forward solver.
+direct = solve(dict(plate, task="stokes", stokes_W=[2., .3, -.5, 1.4]))["result"]
+for port, key in [("first", "reflected_W"), ("second", "transmitted_W")]:
+    p = direct[key][0]
+    assert abs(result[port]["probe"]["nominal_W"]-p) < 1e-11
+    low, high = fit[port]["probe"]["bounds_W"]
+    assert low <= p <= high
+    print(json.dumps(dict(port=port, direct_W=p, inferred_W=[low, high])))

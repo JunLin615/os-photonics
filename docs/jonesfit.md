@@ -126,3 +126,24 @@ for detector drift, non-Poisson read noise or adaptive stopping.
 用理想分光器两臂的期望光电子数取整做合成输入。每帧入射 1000 光子
 不能确认被动性，增至一千万可覆盖被动范围。两档分别预设 1% 风险。
 此例检验区间宽度和真值覆盖，未模拟重复实验的频率。
+
+### Receiver power / 接收功率
+
+Optional probe_stokes_W is one known incident [I,Q,U,V] in W in the
+same power basis, with xy entry (U+iV)/2 as in [stokes](stokes.md).
+For a resolved matrix, probe contains the predicted total port power.
+Read first.probe and second.probe separately in a paired fit.
+Inspect the fit status before use. Inconsistent calibrations or failed
+checks invalidate the model even when numbers are returned.
+
+Write P(J) = tr(J C J†) for unit-trace incident coherency C. On the
+original calibrated box take the largest corner power. For a lower
+bound minimize the tangent P(J) − P(J−center) at those same corners.
+Adjust the square roots for the calibration disk budget times the
+square root of the largest eigenvalue of C and restore incident power.
+This uses one common matrix across polarization components.
+
+固定入射态只用于预测，不改变拟合。上述示例用 [2,0.3,−0.5,1.4] W
+与斜入射晶体直接求解对照。在内置合成例中，[2,0,±2,0] W
+分别给出 1.28 W 和 0.32 W，非偏振 2 W 给出 0.80 W。
+只适用于原测量方向、波长与端口，不外推光谱或空间分布。
