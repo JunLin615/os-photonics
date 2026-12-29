@@ -35,3 +35,36 @@ pump and signal apply to one specimen but use different coherence assumptions.
 和探测器下，相对电子响应包络约 0.723–0.814。扩大到 ±1% 共同厚度偏差时，
 激发仍在有效域，信号全部标作未覆盖。42° 位于信号角度空档，即使相邻角度有数据也不插值。
 表中仅有合成计算，不能用来推断实际批次合格率。更换光谱、探测器或相干条件需重新计算。
+
+## Can a common exposure work? / 共同曝光时间
+
+Run `python examples/receiver_noise.py envelope.json` after generating
+the envelope above. The same optional exposure dictionary works through
+the standalone reader. See [request()](../examples/receiver_noise.py) for
+all fields. This is a separate, synthetic detector assumption. Each pump
+row requires qe_e_per_photon at its wavelength. Never extrapolate the
+550–900 nm signal quantum efficiency to 532 nm. Convert pump watts to
+electron rate with QE λ/(hc). signal.detected_e_s already includes QE.
+Use wavelength-independent delivery fractions between the plate and one
+sensing element, separately for each band. Impose the same pump_delivery
+on all pump rays. No conversion gain or excess noise.
+
+Subtract the average of N independent equal-duration blank frames from
+one signal frame. Assume stationary pump leakage, Poisson electrons and
+independent read noise σ per frame. For signal rate S and background rate
+B including dark current, SNR = S t / √(S t + (1+1/N)(B t+σ²)).
+The worst SNR uses the lowest S and largest B. The mean charge ceiling
+uses the largest S and B. Intersect both exposure limits with time_range_s.
+common_time_s is null if the box cannot certify an exposure.
+largest_robust_pump_delivery brackets the largest admissible residual
+pump fraction by bisection, holding signal delivery fixed. Null means
+even zero residual pump cannot certify the target. Uncovered rays retain
+passive bounds. A failed sufficient condition does not establish a failed
+physical specimen. The mean limit gives no probabilistic clipping guarantee.
+
+合成例为 1 mW 激发、1 nW 信号、四帧空白均值相减，目标信噪比 20，
+平均电荷上限 20000 电子。激发透射上界约 14.75%，信号电子通量下界约
+72.29%，但不再抑制激发光时无法保证共同曝光。若信号全部到达同一感光单元，
+激发残余传递比例降至 10⁻⁶，曝光约 0.3051–11.2373 μs 可满足这组假设。
+可保证的最大残余比例约 6.677×10⁻⁵。实际滤光会同时影响信号，必须重新给出
+传递比例及不确定度。扩大共用厚度到 ±1% 时信号未覆盖，不能沿用该结论。

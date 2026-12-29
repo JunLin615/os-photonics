@@ -4,6 +4,62 @@ import math
 import sys
 
 
+def exposure(signal, pump, options):
+    """One sensing element, one signal frame and independent matched blanks."""
+    n = options["blanks"]
+    dark, read = options["dark_e_s"], options["read_rms_e"]
+    goal, cap = options["target_snr"], options["mean_limit_e"]
+    lo, hi = options["time_range_s"]
+    if (not isinstance(options["source"], str) or not options["source"].strip()
+            or type(n) is not int or n < 1 or not 0 < lo <= hi
+            or not all(math.isfinite(v) and v >= 0 for v in [dark, read, goal, cap, lo, hi])
+            or min(goal, cap) <= 0):
+        raise ValueError("invalid exposure inputs")
+    delivery = options["signal_delivery"]
+    residual = options["pump_delivery"]
+    if not all(math.isfinite(v) and 0 <= v <= 1 for v in (delivery, residual)):
+        raise ValueError("invalid delivery fractions")
+    s0, s1 = [x*delivery for x in signal]
+    b = 1+1/n
+
+    def bounds(x):
+        # Lowest SNR at minimum signal and maximum background.
+        # Highest charge at maximum signal and maximum background.
+        rate = dark+x*pump[1]
+        upper = min(hi, cap/(s1+rate)) if s1+rate else hi
+        if not s0:
+            return None, upper
+        u = goal/s0
+        v = u*(s0+b*rate)
+        lower = max(lo, .5*u*(v+math.hypot(v, 2*math.sqrt(b)*read)))
+        if not all(math.isfinite(k) for k in (lower, upper)):
+            raise ValueError("unresolved count rate")
+        return lower, upper
+
+    def ok(x):
+        lower, upper = bounds(x)
+        return lower is not None and lower <= upper
+
+    left, right = 0., 1.
+    envelope = None
+    if ok(0.):
+        if ok(1.):
+            left = 1.
+        else:
+            for _ in range(80):
+                mid = (left+right)/2
+                if ok(mid):
+                    left = mid
+                else:
+                    right = mid
+        envelope = [left, right]
+    lower, upper = bounds(residual)
+    return dict(source=options["source"], signal_e_s=[s0, s1],
+                pump_e_s=[residual*r for r in pump], snr_min_time_s=lower,
+                charge_max_time_s=upper, common_time_s=[lower, upper] if ok(residual) else None,
+                largest_robust_pump_delivery=envelope)
+
+
 def instrument(model, request):
     if model["schema"] != "os-photonics/receiver-envelope/1":
         raise ValueError("unknown envelope")
@@ -40,6 +96,8 @@ def instrument(model, request):
         return min(r[0] for r in options), max(r[1] for r in options)
 
     report = {}
+    options = request.get('exposure')
+    pump = [0., 0.]
     for kind in ("pump", "signal"):
         low = high = total = missing = 0.
         for r in request[kind]:
@@ -50,6 +108,13 @@ def instrument(model, request):
             if interval is None:
                 missing += power
                 interval = (0, 1)
+            if options is not None and kind == "pump":
+                qe, w = r["qe_e_per_photon"], r["wavelength_nm"]
+                if not (0 <= qe <= 1 and 0 < w < math.inf):
+                    raise ValueError("supply calibrated pump yield and wavelength")
+                rate = power*qe*w*1e-9/(6.62607015e-34*299792458)
+                for j in (0, 1):
+                    pump[j] += rate*interval[j]
             total += power
             low += interval[0]*power
             high += interval[1]*power
@@ -60,6 +125,11 @@ def instrument(model, request):
             report[kind]["leak_W"] = [low, high]
         else:
             report[kind]["detected_e_s"] = [x*model["unfiltered_e_s_per_W"] for x in (low, high)]
+    if options is not None:
+        signal = report["signal"]["detected_e_s"]
+        if not all(math.isfinite(x) and x >= 0 for x in signal+pump):
+            raise ValueError("invalid electron rate")
+        report["exposure"] = exposure(signal, pump, options)
     return report
 
 
