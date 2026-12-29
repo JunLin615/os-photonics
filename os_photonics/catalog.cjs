@@ -381,6 +381,21 @@ module.exports = {
     "description": "Focused line scattering and heat / 线聚焦散射与吸收",
     "guide": "docs/linefocus.md"
   },
+  "ordertable": {
+    "group": "Scattering / 散射",
+    "description": "Portable polarized diffraction orders / 可移植偏振衍射级表",
+    "guide": "docs/ordertable.md"
+  },
+  "harmonic": {
+    "group": "Scattering / 散射",
+    "description": "Oblique Bloch grid / 斜入射 Bloch 网格",
+    "guide": "docs/harmonic.md"
+  },
+  "shellphase": {
+    "group": "Scattering / 散射",
+    "description": "Phase-stepped sphere inversion / 相移反演核壳球",
+    "guide": "docs/shellphase.md"
+  },
   "modes": {
     "group": "Modes and ports / 模式与端口",
     "description": "TE and TM slab modes / 平板模式",
@@ -565,6 +580,11 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "Open transverse guide radiation / 开放横向导波辐射",
     "guide": "docs/guideopen.md"
+  },
+  "slabopen": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Fixed-width guide discontinuity / 定厚平板突变辐射",
+    "guide": "docs/slabopen.md"
   },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",
