@@ -195,3 +195,24 @@ the grid is withheld. No rescaling to match external flux.
 mapping_error_W 是体网格与原积分总功率之差，flux_l1_W 是逐层积分与
 层间能流差异的绝对值之和。两者均不能代替谐波阶数和局部网格收敛检查。
 示例用相反圆偏振检测偏振耦合，并平移半个周期复核温度场。
+
+## Depth moment from flux / 能流一阶矩
+
+planes[j].net is the period-averaged normal Poynting flux divided by
+incident normal irradiance. The orthogonal Fourier components give
+this directly from virtual forward and backward waves. Let P be net,
+D the whole stack depth and z the distance from the front. The integral
+of (D−z)(−dP/dz) within each layer is [(z−D)P] at its boundaries
+minus the integral of P. moment.flux_moment_nm uses this identity.
+volume_moment_nm instead integrates the reconstructed Joule dissipation.
+difference_nm is volume minus flux. Both changes are fine minus
+half-resolution in depth. Moments retain the absorption fraction.
+For a homogeneous slab with periodic sides and isothermal rear,
+multiply their sum over layers by 1e−9 times normal irradiance divided
+by conductivity for the mean rise at the insulated front.
+
+[联算](../examples/conical_heat.py) 在 600 nm、25°、方位角 55°，
+以正负相对四分之一周期相位的等权 p,s 作差。预期正面均温差随
+H=2,4,6,8 由能流矩得到约 −1138、21、125、150 μK。
+两种矩的温差在各阶相差不到 1.2 μK，但最后两阶仍相差 25 μK。
+深度和材料积分一致无法判定横向谐波截断误差，尤其不能用低阶预测温差符号。

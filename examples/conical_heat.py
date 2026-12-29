@@ -1,6 +1,6 @@
 """Polarization-sensitive periodic volume heating with independent moment audit."""
 import json
-from math import sqrt
+from math import cos, radians, sqrt
 from os_photonics import solve
 from os_photonics.subcell import periodic_strip
 from os_physics import solve as thermal
@@ -23,6 +23,9 @@ def run(sign, z, shift):
     assert abs(sum(response["environment_W"])/power-1) < 1e-6
     mean = sum(rise[:nx])/nx
     reference = (70e-9-heat["centroid_z_m"])*power/(900e-9*1e-5)
+    optics = optical["nearfield"]["layers"][0]
+    flux_mean = optics["moment"]["flux_moment_nm"]*1e-9*heat["incident_W"]/(900e-9*1e-5)
+    assert abs(reference-flux_mean) < 2e-5
     bias = -heat["shift_z_m"]*power/(900e-9*1e-5)
     assert abs(mean-reference-bias) < 1e-8
     print(json.dumps(dict(circular=sign, z=z, shift_nm=shift, total_W=power,
@@ -40,3 +43,26 @@ for sign in (1, -1):
         plus = power
     else:
         assert .007 < plus/power-1 < .01
+
+
+# Compare differential temperature without receiver aliasing. Mean rise
+# is incident normal irradiance times the rear-referenced moment over k.
+factor = 1e8*cos(radians(25))*1e-9*1e6
+for h in (2, 4, 6, 8):
+    inputs = []
+    for sign in (1, -1):
+        field = dict(source="synthetic stripe", incident_W_m2=1e8, probes=[dict(x_nm=10)],
+                     jones=[sqrt(.5), [0, sign*sqrt(.5)]], z_intervals=32, x_intervals=64)
+        inputs.append(dict(task="conical", wavelength_nm=600, period_nm=900, angle_deg=25,
+                           azimuth_deg=55, thickness_nm=140, fill=.5, ridge_n=[1.5, .03],
+                           groove_n=1, harmonics=h, nearfield=field))
+    left, right = [r["result"]["nearfield"]["layers"][0]["moment"] for r in solve(inputs)]
+    delta = {k: (left[k]-right[k])*factor for k in left}
+    flux = delta["flux_moment_nm"]
+    assert abs(delta["difference_nm"]) < 1.2
+    assert abs(delta["flux_change_nm"]) < .04
+    assert (flux < 0) == (h == 2)
+    if h == 8:
+        assert 140 < flux < 160 and abs(flux-last) > 20
+    last = flux
+    print(json.dumps(dict(harmonics=h, differential_uK={k[:-3]: v for k, v in delta.items()})))

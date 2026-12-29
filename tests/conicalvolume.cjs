@@ -16,3 +16,16 @@ const {thickness_nm,fill,ridge_n,groove_n,...device}=q
 const profile={ridge_n,groove_n,fill:.31,thickness_nm:51}
 const multi=solve({...device,layers:[profile,{...profile,shift_nm:-632,thickness_nm:74}]}).nearfield.volume
 check(multi.layer_W.length===2&&multi.grid.generation_W_m3.length===77&&Math.abs(multi.mapping_error_W)<1e-16)
+
+// Uniform lossy stratum: direct flux works independently of lateral
+// material sampling and can be compared to normalized Joule deposition.
+const one={...q,fill:1,nearfield:{...q.nearfield,z_intervals:32}}
+const u=solve(one).nearfield
+const row=u.layers[0]
+const m=row.moment
+check(Math.abs(row.planes[0].net-row.planes.at(-1).net-row.flux_A)<1e-10)
+check(Math.abs(m.flux_moment_nm-m.volume_moment_nm)<1e-4)
+check(Math.abs(m.volume_moment_nm-(70-u.volume.centroid_z_m*1e9)*row.volume_A)<1e-10)
+const value=multi.total_W/multi.incident_W*(62.5-multi.centroid_z_m*1e9)
+const moments=solve({...device,layers:[profile,{...profile,shift_nm:-632,thickness_nm:74}]}).nearfield.layers
+check(Math.abs(value-moments.reduce((s,r)=>s+r.moment.volume_moment_nm,0))<1e-10)

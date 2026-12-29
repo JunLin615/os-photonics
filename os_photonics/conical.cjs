@@ -232,6 +232,7 @@ function sample(spec,{media,starts,rho,profiles,K,P,w,n,cos,layer_loss,I}) {
       'Use finite transverse probe coordinates and optional x_side - or +')
   const incident_E_V_m=Math.sqrt(2*Z0*irr/n), k0=2*pi/w
   const drive=v.map(z=>[z])
+  const bottom=profiles.reduce((s,l)=>s+l.thickness_nm,0)
   const volume=spec.volume===undefined?null:require('./conicalvolume.cjs')(spec.volume,
     {P,profiles,incident:irr*cos,source,nz})
   let top=0
@@ -303,8 +304,10 @@ function sample(spec,{media,starts,rho,profiles,K,P,w,n,cos,layer_loss,I}) {
         }
         return total
       }
-      rows.push([lateral(nx),lateral(nx/2)])
-      return {z_nm:top+d*j/nz,points:resolved.map(({x,y,r})=>point(x,y,r,true))}
+      const net=f.reduce((s,[z],i)=>s+abs2(z)-abs2(b[i][0]),0)/(n*cos)
+      const fine=lateral(nx)
+      rows.push([fine,lateral(nx/2),net*n*cos/k0,fine*(bottom-top-d*j/nz)])
+      return {z_nm:top+d*j/nz,net,points:resolved.map(({x,y,r})=>point(x,y,r,true))}
     }
     const planes=array(nz+1,j=>{
       if (j) f=product(through[j-1],f)
@@ -320,9 +323,19 @@ function sample(spec,{media,starts,rho,profiles,K,P,w,n,cos,layer_loss,I}) {
     }
     const volume_A=integrate(0,1), horizontal=integrate(1,1), axial=integrate(0,2)
     const flux_A=gramProjection(layer_loss[l],v)
+    // Rear-referenced absorption moment by integration by parts:
+    // ∫(D-z)(-P') dz = [(z-D)P] - ∫P dz, layer by layer.
+    const boundary=(bottom-top+d)*planes[0].net-(bottom-top)*planes[nz].net
+    const flux_moment_nm=boundary-integrate(2,1)
+    const volume_moment_nm=integrate(3,1)
+    const moment={flux_moment_nm,volume_moment_nm,
+      difference_nm:volume_moment_nm-flux_moment_nm,
+      flux_change_nm:integrate(2,2)-integrate(2,1),
+      volume_change_nm:volume_moment_nm-integrate(3,2)}
+    check(Object.values(moment).every(Number.isFinite),'Unresolved first moment')
     const load_error=norm(sum(load[0],rho[l],-1))
     check([volume_A,horizontal,axial,flux_A,load_error].every(Number.isFinite),'Unresolved volume audit')
-    return {planes,volume_A,flux_A,volume_error:volume_A-flux_A,
+    return {planes,moment,volume_A,flux_A,volume_error:volume_A-flux_A,
       x_change:volume_A-horizontal,z_change:volume_A-axial,load_error}
   })
   // Horizontal tangential matching applies to retained Fourier coefficients.
