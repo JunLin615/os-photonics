@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - "examples/joint.py"
+      - "examples/thermal_curvature.py"
       - "examples/area_heat.py"
       - "examples/reflected_probe.py"
       - "os_photonics/wavefront.cjs"
@@ -38,3 +39,4 @@ jobs:
           python "$GITHUB_WORKSPACE/examples/spatial_heat.py"
           python "$GITHUB_WORKSPACE/examples/reflected_probe.py"
           python "$GITHUB_WORKSPACE/examples/area_heat.py"
+          python "$GITHUB_WORKSPACE/examples/thermal_curvature.py"
