@@ -84,3 +84,55 @@ def depth_bounds(thickness_m, power_W, total_W, scale_range=(1., 1.), *, spans=(
 
     a, b = extreme(False), extreme(True)
     return dict(moment_W_m=[a["moment_W_m"], b["moment_W_m"]], lower=a, upper=b)
+
+
+def plate_interfaces(result, *, power_W, area_m2, k_W_mK, rear_K, source,
+                     contacts_m2K_W=None, front_K=None, front_m2K_W=0., rear_m2K_W=0.):
+    """Steady temperatures at both faces of each homogeneous 1D element."""
+    layers = result["depth"]["elements"]
+    n = len(layers)
+    contacts = [0.]*(n-1) if contacts_m2K_W is None else list(contacts_m2K_W)
+    if (not isinstance(source, str) or not source.strip() or len(k_W_mK) != n
+            or len(contacts) != n-1 or not n):
+        raise ValueError("supply provenance, one conductivity per layer and internal contact resistances")
+    if (not all(isfinite(x) and x>0 for x in [area_m2,rear_K,*k_W_mK])
+            or not all(isfinite(x) and x>=0 for x in [power_W,front_m2K_W,rear_m2K_W,*contacts])
+            or (front_K is not None and not (isfinite(front_K) and front_K>0))
+            or (front_K is None and front_m2K_W)):
+        raise ValueError("invalid dimensions, properties or boundaries")
+    if any(not isfinite(v) or abs(v)>1e-9 for v in
+           [result["balance_error"],result["depth"]["closure"],*result["layer_closure"]]):
+        raise ValueError("unresolved optical power")
+    resistance, drops, prefix = [], [], []
+    accumulated = 0.
+    for layer, k, contact in zip(layers,k_W_mK,contacts+[0.]):
+        left, right = layer["nodal"]
+        length = layer["thickness_nm"]
+        if (not isfinite(length) or length<=0 or min(left,right)<0 or
+                not all(map(isfinite,(left,right,layer["fraction"]))) or
+                abs(left+right-layer["fraction"])>1e-12):
+            raise ValueError("invalid optical element or negative nodal heating")
+        r = length*1e-9/(k*area_m2)
+        resistance.append(r)
+        drops.append((accumulated+left*power_W)*r)
+        accumulated += (left+right)*power_W
+        prefix.append(accumulated)
+        drops.append(accumulated*contact/area_m2)
+    if abs(accumulated-result["A"]*power_W)>1e-9*power_W:
+        raise ValueError("absorption mismatch")
+    total_R = fsum(resistance)+(fsum(contacts)+front_m2K_W+rear_m2K_W)/area_m2
+    front = 0. if front_K is None else (
+        fsum(drops)+(rear_K-front_K)+accumulated*rear_m2K_W/area_m2)/total_R
+    rear = accumulated-front
+    T = rear_K + rear*rear_m2K_W/area_m2
+    faces = []
+    for i in reversed(range(n)):
+        if i<n-1:
+            T += (prefix[i]-front)*contacts[i]/area_m2
+        entry = T+drops[2*i]-front*resistance[i]
+        if not (0 < entry < float("inf") and 0 < T < float("inf")):
+            raise ArithmeticError("unresolved interface temperatures")
+        faces.append([entry,T])
+        T = entry
+    return dict(source=source,faces_K=faces[::-1],front_out_W=front,rear_out_W=rear,
+                front_residual_K=None if front_K is None else T-front_K-front*front_m2K_W/area_m2)

@@ -157,3 +157,38 @@ subdividing the optical films to approximate their first moment.
 入射 1 µW、面积 10⁻⁸ m²、热导率 1 W/(m K) 时，格中心近似高估前端
 温升约 79.34 µK。此处深度坐标从冷端向前取正，与分格列表顺序相反。
 比较前先核对功率及界面方向。很弱损耗时注意能流相减的舍入误差。
+
+### Interfaces and thermal contacts / 界面温度与接触热阻
+
+```python
+from os_photonics import solve
+from os_photonics.depth import plate_interfaces
+plate = {"task":"backside","wavelength_nm":532,"polarization":"p","angle_deg":45,"substrate_n":2.2,"substrate_thickness_nm":1000000,"coherence":0.4,"layers":[{"n":[2,0.03],"thickness_nm":80},{"n":1.45,"thickness_nm":93}],"layer_absorption":True,"back_layers":[{"n":[1.8,0.03],"thickness_nm":81},{"n":[2.3,0.1],"thickness_nm":49}],"alpha_power_m_inv":200,"depth_cells":32}
+result = solve(plate)["result"]
+temperatures = plate_interfaces(result, power_W=1e-6, area_m2=1e-8,
+    k_W_mK=[1]*5, rear_K=300, contacts_m2K_W=[0,1e-4,0,0],
+    source="synthetic thermal properties")
+print(temperatures["faces_K"])
+```
+
+depth.elements follows the front stack, spacer, then rear stack.
+Its nodal entries integrate each layer's dissipation against the two
+linear endpoint functions, normalized to incident power. They sum to
+fraction. Count the layer once. For length L, area S and constant
+conductivity k, the exact drop across that element is L/(k S) times
+the sum of incoming heat current and incident watts times the first
+nodal entry. Current increases by the layer loss before crossing the
+next contact.
+
+Specify internal and optional front_m2K_W and rear_m2K_W area-specific
+resistances. rear_K sets the rear reservoir. An omitted front_K
+insulates the entrance. Otherwise use two reservoirs. faces_K gives
+[entrance,exit] per layer. Currents are positive outward. Require positive
+layer lengths, passive resolved nodal loads and steady one-dimensional
+conduction. No solution for lateral spreading, interior extrema, or
+temperature-dependent optical properties is implied here.
+
+示例在前膜和基底间加入 10⁻⁴ m² K/W 的接触热阻，温度跳变约 0.538 mK。
+单元按入射方向排列，每项依次给入面、出面温度。通量向外为正。两个节点
+载荷之和等于该层的吸收，不能再与层总量相加。固定热导率的一维稳态解
+只求界面，层内峰温需另算。脚本另核对等温双端分流及无光照下串联热阻。

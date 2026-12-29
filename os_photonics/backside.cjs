@@ -101,7 +101,12 @@ function backside(input,moments=false) {
       if(!Number.isInteger(count)||count<1||count>4096)throw new RangeError("require 1 to 4096 depth cells");
       const total_nm=[...layers,...back_layers].reduce((v,l)=>v+l.thickness_nm,d);
       const dx=total_nm/count, fractions=Array(count).fill(0);
+      const elements=[];
       let start=0,moment_nm=0;
+      function record(length,power,near){
+        elements.push({thickness_nm:length,fraction:power,nodal:[near,power-near]});
+        moment_nm+=(total_nm-start-length)*power+length*near;
+      }
       function deposit(length,loss){
         const end=start+length;
         if(!Number.isFinite(end)||(length>0&&end===start))throw Error("unresolved depth coordinate");
@@ -114,7 +119,7 @@ function backside(input,moments=false) {
       function face(stack,films,entry,reverseStack){
         stack.fields.forEach((f,i)=>{
           const length=films[i].thickness_nm,q=f.q,n=stack.indices[i+1];
-          if(!n[1])return deposit(length,()=>0);
+          if(!n[1]||length===0){record(length,0,0);return deposit(length,()=>0);}
           const y=polarization==='s'?q:scale(mul(mul(n,n),[q[0],-q[1]]),1/norm(q));
           const b=reverseStack?.fields[films.length-1-i];
           const phase=x=>{
@@ -140,7 +145,7 @@ function backside(input,moments=false) {
             return decay*direct+crossWeight*(work(u,v)-direct);
           });
           const initial=flux(0);
-          moment_nm+=(total_nm-start-length)*(initial-flux(length))+length*(initial-mean);
+          record(length,initial-flux(length),initial-mean);
           deposit(length,(l,r)=>flux(l)-flux(r));
         });
       }
@@ -149,14 +154,14 @@ function backside(input,moments=false) {
       const mean=tau?-Math.expm1(-tau)/tau:1;
       const outward=tau<1e-4?tau*(.5+tau*(-1/6+tau/24)):1-mean;
       const inward=tau<1e-4?tau*(.5+tau*(-1/3+tau/8)):mean-P;
-      moment_nm+=(total_nm-start-d)*substrate_A+d*forwardPower*(outward+back.R*P*inward);
+      record(d,substrate_A,forwardPower*(outward+back.R*P*inward));
       deposit(d,(l,r)=>forwardPower*(-Math.expm1(exponent*((r-l)/d)))*
         (Math.exp(exponent*(l/d))+back.R*P*Math.exp(exponent*((d-r)/d))));
       face(back,back_layers,forwardPower*P);
       const error=sum(fractions)-A;
       const midpoint_nm=fractions.reduce((s,v,i)=>s+v*(count-i-.5)*dx,0);
       if(![error,moment_nm,midpoint_nm].every(Number.isFinite))throw Error("nonfinite plate depth loss");
-      extra.depth={total_nm,spacing_nm:dx,fractions,closure:error,moment_nm,midpoint_nm};
+      extra.depth={elements,total_nm,spacing_nm:dx,fractions,closure:error,moment_nm,midpoint_nm};
     }
   }
   return {...extra,
