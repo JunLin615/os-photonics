@@ -1,6 +1,8 @@
 "use strict";
 
 const kernels = {
+  lattice: () => require("./lattice.cjs"),
+  collect: () => require("./collect.cjs"),
   bragg: () => require("./bragg.cjs"),
   retrieval: () => require("./retrieval.cjs"),
   nearfield: () => require("./nearfield.cjs"),

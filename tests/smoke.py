@@ -205,3 +205,6 @@ assert abs(by_name["bragg"]["R"] - 0.58002565838597) < 1e-10
 retrieved = by_name["retrieval"]
 assert retrieved["predictions"][-1]["role"] == "holdout"
 assert retrieved["predictions"][-1]["relative_l2"] < 1e-12
+
+assert abs(by_name["collect"]["collected_W"] - 0.86421706226) < 1e-9
+assert abs(by_name["lattice"]["balance_error"]) < 1e-10
