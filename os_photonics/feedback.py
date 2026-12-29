@@ -1,11 +1,16 @@
 """Steady thermo-optical iteration with the optional OS Physics package."""
 import math
 
-from . import solve
+from . import session
 
 
 def steady(case, *, thermal_solve=None):
     """Couple local isotropic, absorbing stacks to a linear thermal network."""
+    with session() as solve:
+        return _steady(case, thermal_solve, solve)
+
+
+def _steady(case, thermal_solve, solve):
     if thermal_solve is None:
         from os_physics import solve as thermal_solve
     mesh, rays = case["mesh"], case["rays"]

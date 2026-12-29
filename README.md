@@ -124,6 +124,27 @@ The kernel still computes its full response and checks finite numbers.
 可用非空字符串 id 关联并指定 echo=false 省略输入。此操作减少传输量，
 仍执行完整计算并检查非有限数。
 
+## Adaptive calculations / 自适应计算
+
+```python
+from os_photonics import session
+with session() as run:
+    case = run({"task":"guide", "model":"film"})["example"]
+    first = run(case)
+    if first["result"]["A"] < 0.5:
+        print(run(dict(case, angle_deg=30))["result"]["A"])
+```
+
+Reuse one local Node process for sequential requests chosen from earlier
+results. Pass a single request or ordered batch. A failed calculation
+raises ValueError. Catch it inside the block to continue. Keep the
+session in one thread and finish all calls before leaving the block.
+The coupled thermal network uses this interface for repeated optical solves.
+
+当上一步结果决定下一步输入时，可用 session 复用一个本地计算进程。
+每次提交一个请求或一批请求。计算失败可在块内捕获 ValueError 后继续。
+只在当前线程顺序调用，离开块后不可继续使用。
+
 ## Long sweeps / 按行批处理
 
 ```python
