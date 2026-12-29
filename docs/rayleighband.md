@@ -141,15 +141,15 @@ with uniform **incident power per solid angle**, already intercepted by
 the device. No extra projected-area weighting is applied. The same Stokes
 vector is defined in the rotating local incident p,s basis of each ray.
 This is an incoherent ray ensemble. Set device angle and azimuth to zero
-or omit them. Require a positive half angle below 90° and a coaxial
-collection cone along +z or −z. A tilted chief ray, fixed laboratory
+or omit them. Require a positive half angle below 90°. The receiver
+axis can tilt on either side. A tilted source chief ray, fixed laboratory
 polarization and continuous spectral density with divergence are outside
 this mode.
 
 输入 1 至 16 个 [真空波长 nm, 相对功率] 对，权重按总和归一。每条谱线
 在 +z 轴圆锥内按器件已截获的单位立体角功率均匀分布，不另乘投影因子。
 每条光线各自旋转的局域 p,s 基内采用相同 Stokes 向量，各光线非相干。
-器件角度和方位为零或省略，半角大于 0°、小于 90°，收集锥沿 ±z 同轴。
+器件角度和方位为零或省略，半角大于 0°、小于 90°，接收轴可在两侧偏转。
 不覆盖倾斜主光线、实验室固定偏振和连续谱同时发散。
 
 For each azimuth φ and line λ solve the following equation for positive
@@ -157,7 +157,7 @@ For each azimuth φ and line λ solve the following equation for positive
 
     (ρ cos φ + m λ/P)² + (ρ sin φ)² = r²
 
-Use each exterior index and the collection NA for r. Split at those
+Use each exterior index for r. For coaxial collection also use NA. Split at those
 angles and integrate in 1−cos θ, using the same cubic map as above.
 segments_deg records the fine ray cuts for each line. The calculation
 uses two radial panel counts, two azimuth midpoint grids (azimuths must
@@ -168,7 +168,7 @@ uses rotational invariance and the uncoupled zero harmonic. Combined
 work is limited to 65000 layer-weighted (2H+1)³ evaluations.
 
 对每个方位角和波长，按上式求发散锥内 ρ 的正根，r 分别取两端折射率
-和收集 NA。按角度分段后对 1−cos θ 作上述三次换元积分。segments_deg
+，同轴收集时还取 NA。按角度分段后对 1−cos θ 作上述三次换元积分。segments_deg
 记录各谱线的细网格分段。分别检查径向面板、方位角中点数（azimuths
 为 2 至 32 的偶数，默认 4）和谐波截断。仅零级传播时允许低阶取 0。
 若所有占空比均为 0 或 1 且仅零级传播，homogeneous_reduction 利用
@@ -181,7 +181,7 @@ region. All fractions use incident power as denominator. by_line reports
 each conditional line result before weighting. open_weight and
 accepted_weight are angular power fractions of the incident rays for
 which an order propagates and reaches the aperture, independent of its
-diffraction efficiency. geometry integrates allowed azimuth length
+diffraction efficiency. For coaxial collection, geometry integrates allowed azimuth length
 analytically first, then uses a separate radial quadrature. This checks
 for sectors missed on both azimuth grids. status requires every line's
 radial, azimuthal, harmonic, geometric and balance checks to meet atol.
@@ -191,7 +191,7 @@ missed 是选定侧落在接收锥外的功率。above_critical_R、above_critic
 仅积分透射零级已关闭的入射方向，此时其他光栅级仍可能透射。各比例
 以入射功率归一，by_line 给出各谱线加权前的结果。open_weight 与
 accepted_weight 表示该级能够传播和进入孔径的入射方向权重，与实际
-衍射效率分开。geometry 先解析积分允许的方位角长度，再独立作径向
+衍射效率分开。同轴时 geometry 先解析积分允许的方位角长度，再独立作径向
 积分，可检出两组方位角网格均漏采的区域。各线的径向、方位、谐波、
 几何与闭合差均须满足 atol。仍无法排除开放区域内的窄共振漏采。
 
@@ -208,3 +208,73 @@ case is flagged unresolved.
 部分占 0.287136，全部反射。另一测试在 630 nm 下用首例二元光栅和
 10° 发散锥，+1 级几何开放比例为 0.30403，四个方位角中点得 0.41321，
 故标为未解析。
+
+## Fixed off-axis receiver / 实验室固定偏轴接收
+
+Use a unit cone.axis with nonzero z. The sign of z selects the output
+side even if the receiver extends beyond that hemisphere. In lines mode
+the aperture stays fixed as the source azimuth changes. collected and
+missed divide by total incident power. receiver_fraction divides collected
+by power leaving the selected side and is null at zero side power. Check
+absolute powers and their errors when the side is weak.
+
+cone.axis 是实验室单位向量。非零 z 分量的符号选择接收侧，锥口越过
+半球边界时仍只收该侧。lines 模式下改变光源方位时接收轴保持固定。
+collected 和 missed 均按总入射功率归一。receiver_fraction 是收集功率
+占该出射侧功率的比例，该侧无功率时为 null。弱出射时应检查绝对功率
+及其误差。
+
+```js
+const rad = Math.PI/180
+const receiver = solve({task:'rayleighband',source:'synthetic',
+  device:{period_nm:180,thickness_nm:80,fill:1,ridge_n:1,groove_n:1},
+  lines:[[500,1]],divergence:{half_angle_deg:30},panels:8,
+  cone:{axis:[Math.sin(20*rad),0,Math.cos(20*rad)],na:Math.sin(18*rad)}})
+console.log(receiver.collected,receiver.missed,receiver.by_line[0].geometry)
+```
+
+Let a be the fixed receiver axis, β its half angle, N the receiver
+medium index, and (x,y)=(ρ cos φ + m λ/P, ρ sin φ). At fixed φ the
+edge satisfies
+
+    aₓ x + aᵧ y + |a_z| √(N² − x² − y²) = N cos β.
+
+Solve the quadratic in ρ, retaining only roots consistent with the
+positive square root. Evaluate the actual direction against a at each
+quadrature node. In the homogeneous reduction the admitted azimuth
+fraction is analytic on each outgoing ring. The recorded angular splits
+in that case are tangencies between rings and the receiver.
+
+令 a 为固定接收轴、β 为半锥角、N 为接收介质折射率，x、y 如上。
+固定方位角后，解关于 ρ 的二次方程并舍去平方产生的伪根。每个积分
+节点均用实际出射方向检查孔径。均匀层简化时解析计算各出射圆环的
+接收方位比例，记录的角度分割点对应圆环与接收锥相切。
+
+Independently, geometry clips strips at fixed x against the source disk,
+outgoing propagation disk and receiver. With u=x−m λ/P, integrate
+dy / [n_in √(n_in²−u²−y²)] analytically, then integrate in x.
+receiver_change compares 64 and 128 panels. geometry_error includes
+both this change and the discrepancy with the optical quadrature.
+These are checks of angular weights. They do not bound diffraction
+efficiency errors within a narrow lobe.
+
+geometry 独立按固定 x 的条带裁切光源区域、传播区域和接收锥。取
+u=x−m λ/P，沿 y 解析积分上式的立体角权重，再沿 x 求积。
+receiver_change 比较 64、128 段，geometry_error 同时检查该变化与
+光学求积给出的接收权重偏差。几何检查无法界定窄瓣内的衍射效率误差。
+
+In the matched example, the analytic overlap of two spherical caps
+gives 0.2879117132 of incident power. Compute it by subtracting two
+spherical triangle excesses from the two sectors. The optical result
+is 0.2879117185. Tests also rotate the receiver by 57° in azimuth,
+check containment and disjoint caps, and check full reflected-side
+coverage. The 630 nm grating test with receiver tilt 60° and half angle
+20° collects only the +1 transmitted order. Its four-azimuth accepted
+weight 0.34441 disagrees with the independent 0.24667, so it remains
+unresolved.
+
+折射率匹配例中，由两个球面扇区面积减去两个球面三角形超额，得到
+重叠立体角占比 0.2879117132，光学计算为 0.2879117185。测试还检查
+接收轴方位旋转 57°、完全包含、完全分离与反射侧全收集。630 nm 光栅
+测试中，接收轴偏 60°，半锥角 20°，只收到透射 +1 级。四个方位样点的
+接收权重为 0.34441，独立积分为 0.24667，因此仍未解析。

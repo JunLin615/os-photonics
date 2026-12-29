@@ -105,15 +105,49 @@ near(dispersive.R+dispersive.T+dispersive.A,1)
 
 // Above 600 nm the first order is closed at normal incidence but opens
 // for part of a 10 degree cone. A sparse azimuth grid misses that sector.
-const line=band({source:'synthetic',device,lines:[[630,1]],divergence:{half_angle_deg:10,azimuths:2}})
+const line=band({source:'synthetic',device,lines:[[630,1]],divergence:{half_angle_deg:10,azimuths:2},
+  cone:{axis:[Math.sqrt(3)/2,0,0.5],na:Math.sin(Math.PI/9)}})
+check(line.collected>0 && line.orders.every(o=>o.side==='T' && o.m===1 || o.collected===0),
+  'receiver selects positive order only')
+near(line.collected+line.missed,line.T)
 const first=line.orders.find(o=>o.m===1 && o.side==='T')
 check(first.power>0 && first.open_weight>0 && first.open_weight<1,'open angular sector')
 check(line.status==='unresolved' && line.by_line[0].geometry_error>0.1,'geometry alias')
 const geometry=line.by_line[0].geometry.find(o=>o.m===1 && o.side==='T')
 near(geometry.open,0.30402645,1e-6)
 for (const invalid of [{lines:[[500,0]]},{spectrum:input.spectrum},{divergence:{half_angle_deg:91}},
-  {device:{...cap.device,angle_deg:5}},{cone:{axis:[0.6,0,0.8],na:0.1}}]) {
+  {device:{...cap.device,angle_deg:5}},{cone:{axis:[1,0,0],na:0.1}}]) {
   let rejected=false
   try { band({...cap,...invalid}) } catch (e) { rejected=e instanceof RangeError }
   check(rejected,'unsupported cone or lines')
 }
+
+// For a matched medium each ray transmits exactly. Obtain the lens area
+// from two sectors minus two spherical triangle excesses, independently
+// of either numerical method used to integrate receiver coverage.
+const rad=Math.PI/180
+function receiver(tilt,az,beta,sign=1) {
+  return {axis:[Math.sin(tilt*rad)*Math.cos(az*rad),Math.sin(tilt*rad)*Math.sin(az*rad),
+    sign*Math.cos(tilt*rad)],na:Math.sin(beta*rad)}
+}
+const vacuum={source:'synthetic',device:{period_nm:180,thickness_nm:80,fill:1,ridge_n:1,groove_n:1},
+  lines:[[500,1]],divergence:{half_angle_deg:30},panels:8}
+const [alpha,beta,tilt]=[30,18,20].map(v=>v*rad)
+const angle=(a,b,c)=>Math.acos((Math.cos(a)-Math.cos(b)*Math.cos(c))/(Math.sin(b)*Math.sin(c)))
+const X=angle(beta,alpha,tilt), Y=angle(alpha,beta,tilt), Z=angle(tilt,alpha,beta)
+const fraction=(X*(1-Math.cos(alpha))+Y*(1-Math.cos(beta))-(X+Y+Z-Math.PI))/
+  (Math.PI*(1-Math.cos(alpha)))
+for (const az of [0,57]) {
+  const r=band({...vacuum,cone:receiver(20,az,18)})
+  near(r.collected,fraction,1e-7)
+  near(r.receiver_fraction,fraction,1e-7)
+  near(r.by_line[0].geometry.find(o=>o.side==='T').accepted,fraction,2e-7)
+}
+near(band({...vacuum,cone:receiver(5,17,12)}).collected,(1-Math.cos(12*rad))/(1-Math.cos(alpha)),1e-7)
+near(band({...vacuum,cone:receiver(50,17,10)}).collected,0)
+near(band({...vacuum,cone:receiver(15,51,50)}).collected,1)
+// On the reflected side, this tilted cone contains all incident directions.
+const back=band({...cap,cone:{...receiver(10,64,65,-1),na:1.5*Math.sin(65*rad)}})
+near(back.collected,back.R)
+near(back.missed,0)
+near(back.receiver_fraction,1)
