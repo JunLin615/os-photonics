@@ -1,5 +1,6 @@
 "use strict";
 
+const dotPair=([a,b])=>a*a+b*b;
 const tau = 2*Math.PI;
 const positive = x => Number.isFinite(x) && x>0;
 const array = (n,f) => Array.from({length:n},(_,i)=>f(i));
@@ -197,6 +198,12 @@ function absorptionMap(spec,tm,cells,box,nb,k0,h,absorption,extinction,flux,scat
     // tangential electric component from the two half-cell fluxes.
     function face(a,b,sign) {
       const gradient=sub(b.field,a.field);
+      if (a.faces||b.faces) {
+        const key=sign>0?"x_plus":"z_plus", other=sign>0?"x_minus":"z_minus";
+        const g=a.faces?.[key]?.coefficient??b.faces?.[other]?.coefficient??[1,0];
+        const [u,v]=mul(gradient,g);
+        return scaled([-v,u],sign*Z0*H0/(nb*nb*k0*h));
+      }
       const sum=[a.eps[0]+b.eps[0],a.eps[1]+b.eps[1]];
       const [u,v]=div(gradient,sum);
       return scaled([-v,u],sign*2*Z0*H0/(k0*h));
@@ -219,7 +226,8 @@ function absorptionMap(spec,tm,cells,box,nb,k0,h,absorption,extinction,flux,scat
                    z_minus:field.Ex_V_m[j][i],z_plus:field.Ex_V_m[j+1][i]};
       q=0;
       for (const [face,E] of Object.entries(parts)) {
-        const density=sigma*intensity(E)/4;
+        const local=cell.faces?k0*1e9/Z0*(cell.faces[face]?.weight??0):sigma;
+        const density=local*intensity(E)/4;
         half_cell_W[face].push(density*volume);
         q+=density;
       }
@@ -240,12 +248,48 @@ function absorptionMap(spec,tm,cells,box,nb,k0,h,absorption,extinction,flux,scat
         far_field_error_W].every(Number.isFinite)||!positive(factor))
     throw Error("unresolved absolute power");
   return {source,incident_W_m2:I,length_y_m:L,center_m:center,grid,field,
-    incident_E_V_m:E0,incident_H_A_m:H0,effective_conductivity_S_m,cell_volume_m3:volume,
+    incident_E_V_m:E0,incident_H_A_m:H0,
+    effective_conductivity_S_m:tm&&cells[0][0].faces?null:effective_conductivity_S_m,
+    cell_volume_m3:volume,
     half_cell_W,power_W,total_W,cross_section_W,cross_section_error_W,cell_l1_error_W,
     flux_error_W,far_field_error_W};
 }
 
-module.exports=function open2d({wavelength_nm,pitch_nm:h,indices,background_n:nb=1,
+
+// Area of a disk clipped to a rectangle, via signed quadrant primitives.
+function diskGeometry(disk,h) {
+  if (!disk||typeof disk!=="object") throw Error("invalid disk");
+  const {shape_zx,radius_nm:r,n,center_xz_nm:center=[0,0]}=disk;
+  if (!Array.isArray(shape_zx)||shape_zx.length!==2||
+      !shape_zx.every(q=>Number.isSafeInteger(q)&&q>0)||shape_zx[0]*shape_zx[1]>65536||
+      !Array.isArray(center)||center.length!==2||!center.every(Number.isFinite)||!positive(r))
+    throw Error("invalid disk shape, center or radius");
+  const [nz,nx]=shape_zx, [cx,cz]=center;
+  if (Math.abs(cx)+r>nx*h/2||Math.abs(cz)+r>nz*h/2)
+    throw Error("disk must fit inside the physical grid");
+  function primitive(u) {
+    return (u*Math.sqrt(Math.max(0,1-u*u))+Math.asin(u))/2;
+  }
+  function quadrant(x,z) {
+    const a=Math.min(1,Math.abs(x)/r), b=Math.min(1,Math.abs(z)/r);
+    const t=Math.sqrt(1-b*b);
+    return Math.sign(x*z)*(a<=t?a*b:t*b+primitive(a)-primitive(t));
+  }
+  function fraction(x,z,w,d) {
+    const l=x-w/2, u=x+w/2, b=z-d/2, t=z+d/2;
+    if (Math.hypot(Math.max(0,Math.abs(x)-w/2),Math.max(0,Math.abs(z)-d/2))>=r) return 0;
+    if (Math.hypot(Math.abs(x)+w/2,Math.abs(z)+d/2)<=r) return 1;
+    const area=quadrant(u,t)-quadrant(l,t)-quadrant(u,b)+quadrant(l,b);
+    return Math.min(1,Math.max(0,area*r*r/(w*d)));
+  }
+  function cell(i,j) {
+    const x=(i-(nx-1)/2)*h-cx, z=(j-(nz-1)/2)*h-cz;
+    return {x,z,f:fraction(x,z,h,h)};
+  }
+  return {cell,fraction,indices:array(nz,()=>array(nx,()=>n))};
+}
+
+module.exports=function open2d({wavelength_nm,pitch_nm:h,disk,indices,background_n:nb=1,
     angle_deg=0,polarization="TE",directions=128,padding_cells:pad=6,pml_cells:pml=12,
     absorption,pml_strength=3,rtol=1e-8,max_iterations=500}) {
   if (absorption!==undefined && (typeof absorption?.source!=="string" ||
@@ -260,6 +304,9 @@ module.exports=function open2d({wavelength_nm,pitch_nm:h,indices,background_n:nb
       ![directions,pad,pml,max_iterations].every(Number.isSafeInteger)||
       pad<2||pml<2||directions<4||directions>4096||max_iterations<1||max_iterations>10000)
     throw Error("invalid optical, angular, PML or solver settings");
+  if (disk!==undefined&&indices!==undefined) throw Error("choose disk or indices");
+  const geometry=disk===undefined?null:diskGeometry(disk,h);
+  if (geometry) indices=geometry.indices;
   const width=indices?.[0]?.length, height=indices?.length, margin=pad+pml;
   const nx=width+2*margin, nz=height+2*margin;
   if (!Array.isArray(indices)||!width||!indices.every(r=>Array.isArray(r)&&r.length===width)||
@@ -272,9 +319,13 @@ module.exports=function open2d({wavelength_nm,pitch_nm:h,indices,background_n:nb
     if (!Array.isArray(pair)||pair.length!==2||!positive(pair[0])||
         !Number.isFinite(pair[1])||pair[1]<0) throw Error("expected passive n or [n,k]");
     maxIndex=Math.max(maxIndex,Math.hypot(...pair));
-    const eps=mul(pair,pair);
+    const material=mul(pair,pair), patch=geometry?.cell(x,z);
+    if (geometry&&!positive(material[0])) throw Error("disk requires positive real permittivity");
+    const f=patch?.f??1;
+    const eps=geometry?[nb*nb+f*(material[0]-nb*nb),f*material[1]]:material;
     const V=[(eps[0]-nb*nb)*(k0*h)**2,eps[1]*(k0*h)**2];
-    return {V,eps,x:(x-(width-1)/2)*step,z:(z-(height-1)/2)*step,
+    const faces=tm&&geometry?{}:null;
+    return {V,eps,patch,material,faces,x:(x-(width-1)/2)*step,z:(z-(height-1)/2)*step,
       i:2*((z+margin)*nx+x+margin)};
   }));
   const background=[step*step,0];
@@ -288,9 +339,34 @@ module.exports=function open2d({wavelength_nm,pitch_nm:h,indices,background_n:nb
   function connect(a,b) {
     if (!b) return;
     if (a.eps[0]===nb*nb && b.eps[0]===nb*nb && !a.eps[1] && !b.eps[1]) return;
-    const coefficient=div([2*nb*nb,0],[a.eps[0]+b.eps[0],a.eps[1]+b.eps[1]]);
+    let coefficient=div([2*nb*nb,0],[a.eps[0]+b.eps[0],a.eps[1]+b.eps[1]]);
+    let wa=a.eps[1], wb=b.eps[1];
+    if (geometry) {
+      // Average a locally planar interface over the two half-cell patches.
+      // Project the normal and tangential coefficients onto this bond.
+      // The five-point stencil neglects the off-diagonal tensor terms.
+      const axis=b.i-a.i===2?0:1;
+      const dx=axis===0?h/2:0, dz=axis===1?h/2:0;
+      const p=a.patch??b.patch;
+      const x=p.x+(a.patch?dx:-dx), z=p.z+(a.patch?dz:-dz);
+      const left=a.patch?geometry.fraction(x-dx/2,z-dz/2,h-dx,h-dz):0;
+      const right=b.patch?geometry.fraction(x+dx/2,z+dz/2,h-dx,h-dz):0;
+      const f=(left+right)/2;
+      if (!f) return;
+      const eps=a.material??b.material;
+      const harmonic=div([nb*nb,0],[nb*nb+f*(eps[0]-nb*nb),f*eps[1]]);
+      const pure=div([nb*nb,0],eps);
+      const q=x*x+z*z ? (axis===0?x*x:z*z)/(x*x+z*z) : 0.5;
+      coefficient=[q*harmonic[0]+(1-q)*(1-f+f*pure[0]),
+                   q*harmonic[1]+(1-q)*f*pure[1]];
+      const loss=eps[1]*(q*dotPair(harmonic)+(1-q)*dotPair(pure))/dotPair(coefficient);
+      wa=loss*left; wb=loss*right;
+      const plus=axis===0?"x_plus":"z_plus", minus=axis===0?"x_minus":"z_minus";
+      if (a.faces) a.faces[plus]={coefficient,weight:wa};
+      if (b.faces) b.faces[minus]={coefficient,weight:wb};
+    }
     if (!coefficient.every(Number.isFinite)) throw Error("unresolved inverse permittivity");
-    edges.push({a,b,coefficient,contrast:sub([1,0],coefficient)});
+    edges.push({a,b,wa,wb,coefficient,contrast:sub([1,0],coefficient)});
   }
   if (tm) box.forEach((row,j)=>row.forEach((a,i)=>{
     connect(a,row[i+1]);
@@ -320,6 +396,11 @@ module.exports=function open2d({wavelength_nm,pitch_nm:h,indices,background_n:nb
   const diagnostics={polarization,...iteration,rtol,max_iterations,grid_zx:[nz,nx],padding_cells:pad,
     pml_cells:pml,pml_strength,pml_width_wavelengths:pml*step/tau,
     padding_wavelengths:pad*step/tau,min_cells_per_wavelength:wavelength_nm/(maxIndex*h)};
+  if (geometry) {
+    const fill_fraction=cells.map(row=>row.map(c=>c.patch.f));
+    const area_nm2=fill_fraction.flat().reduce((s,f)=>s+f,0)*h*h;
+    diagnostics.disk={fill_fraction,area_nm2,area_error_nm2:area_nm2-Math.PI*disk.radius_nm**2};
+  }
   if (!x) return diagnostics;
   let absorption_nm=0;
   for (const c of list) {
@@ -329,7 +410,7 @@ module.exports=function open2d({wavelength_nm,pitch_nm:h,indices,background_n:nb
   }
   // Equivalent dipoles from the total Hy gradient. Split the bond loss
   // into two half-cell losses using the shared normal flux.
-  for (const {a,b,contrast,coefficient} of edges) {
+  for (const {a,b,contrast,coefficient,wa,wb} of edges) {
     const delta=sub(a.field,b.field);
     const value=mul(contrast,delta);
     for (let j=0;j<2;j++) {
@@ -338,8 +419,8 @@ module.exports=function open2d({wavelength_nm,pitch_nm:h,indices,background_n:nb
     }
     const [u,v]=mul(coefficient,delta);
     const weight=(u*u+v*v)/(2*k*nb*nb);
-    a.loss+=weight*a.eps[1];
-    b.loss+=weight*b.eps[1];
+    a.loss+=weight*wa;
+    b.loss+=weight*wb;
   }
   for (const c of list) absorption_nm+=c.loss;
   function far(deg) {
