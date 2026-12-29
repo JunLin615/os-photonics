@@ -751,6 +751,11 @@ module.exports = {
     "description": "Prescribed aperture and matched pupil / 给定端面场与匹配入瞳",
     "guide": "docs/rectpupil.md"
   },
+  "phasefit": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Balanced phase-step inversion / 平衡相移反演",
+    "guide": "docs/phasefit.md"
+  },
   "rectscan": {
     "group": "Modes and ports / 模式与端口",
     "description": "Balanced aperture interferometer / 开口平衡干涉仪",

@@ -258,6 +258,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [rectphase](docs/rectphase.md) · Rectangular waveguide phase and delay / 矩形波导相位与延迟
 - [rectbound](docs/rectbound.md) · Open-guide variational bounds / 开放波导变分界
 - [crystalports](docs/crystalports.md) · Reverse incidence and biased returns / 晶体双向端口与偏置往返
+- [phasefit](docs/phasefit.md) · Balanced phase-step inversion / 平衡相移反演
 - [rectscan](docs/rectscan.md) · Balanced aperture interferometer / 开口平衡干涉仪
 - [rectopen](docs/rectopen.md) · Flanged guide radiation and reception / 法兰波导收发
 - [rectpupil](docs/rectpupil.md) · Prescribed aperture and matched pupil / 给定端面场与匹配入瞳
