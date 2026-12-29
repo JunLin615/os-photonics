@@ -29,7 +29,7 @@ function axpy(y,[a,b],x) {
 
 // Complex symmetric five-point stencil, stored as diagonal and two upper bands.
 // The same off-diagonals form the incomplete LDL^T preconditioner with zero fill.
-function stencil(nx,nz,margin,pml,strength,k2) {
+function stencil(nx,nz,margin,pml,strength,k2,edges) {
   const stride=2*nx, n=stride*nz;
   const vector=()=>new Float64Array(n);
   const diag=vector(), right=vector(), down=vector();
@@ -48,6 +48,15 @@ function stencil(nx,nz,margin,pml,strength,k2) {
     put(diag,i,value.map((v,j)=>faces.reduce((a,f)=>a+f[j],-v)));
     if (x<nx-1) put(right,i,[-r[0],-r[1]]);
     if (z<nz-1) put(down,i,[-d[0],-d[1]]);
+  }
+  // Material bonds are strictly inside the unstretched region. Replace
+  // [1,-1;-1,1] by its multiple using the harmonic face coefficient.
+  for (const {a,b,contrast} of edges) {
+    const band=b.i-a.i===2 ? right : down;
+    put(diag,a.i,sub(at(diag,a.i),contrast));
+    put(diag,b.i,sub(at(diag,b.i),contrast));
+    band[a.i]+=contrast[0];
+    band[a.i+1]+=contrast[1];
   }
   // Complex products in the inner loops use interleaved Float64Array storage.
   function apply(x,y) {
@@ -166,8 +175,10 @@ function solve({apply,precondition,vector},rhs,rtol,limit) {
 }
 
 module.exports=function open2d({wavelength_nm,pitch_nm:h,indices,background_n:nb=1,
-    angle_deg=0,directions=128,padding_cells:pad=6,pml_cells:pml=12,
+    angle_deg=0,polarization="TE",directions=128,padding_cells:pad=6,pml_cells:pml=12,
     pml_strength=3,rtol=1e-8,max_iterations=500}) {
+  const tm=polarization==="TM";
+  if (!tm && polarization!=="TE") throw Error("expected TE (Ey) or TM (Hy)");
   if (![wavelength_nm,h,nb,pml_strength,rtol].every(positive)||rtol>=1||
       !Number.isFinite(angle_deg)||Math.abs(angle_deg)>360||
       ![directions,pad,pml,max_iterations].every(Number.isSafeInteger)||
@@ -187,35 +198,74 @@ module.exports=function open2d({wavelength_nm,pitch_nm:h,indices,background_n:nb
     maxIndex=Math.max(maxIndex,Math.hypot(...pair));
     const eps=mul(pair,pair);
     const V=[(eps[0]-nb*nb)*(k0*h)**2,eps[1]*(k0*h)**2];
-    return {V,x:(x-(width-1)/2)*step,z:(z-(height-1)/2)*step,
+    return {V,eps,x:(x-(width-1)/2)*step,z:(z-(height-1)/2)*step,
       i:2*((z+margin)*nx+x+margin)};
   }));
   const background=[step*step,0];
+  // Include a one-cell background halo in TM: the contrast gradient
+  // excites both endpoints of every material interface, including outside.
+  const box=tm ? array(height+2,j=>array(width+2,i=>cells[j-1]?.[i-1]??{
+    eps:[nb*nb,0],x:(i-(width+1)/2)*step,z:(j-(height+1)/2)*step,
+    i:2*((j-1+margin)*nx+i-1+margin)
+  })) : cells;
+  const edges=[];
+  function connect(a,b) {
+    if (!b) return;
+    if (a.eps[0]===nb*nb && b.eps[0]===nb*nb && !a.eps[1] && !b.eps[1]) return;
+    const coefficient=div([2*nb*nb,0],[a.eps[0]+b.eps[0],a.eps[1]+b.eps[1]]);
+    if (!coefficient.every(Number.isFinite)) throw Error("unresolved inverse permittivity");
+    edges.push({a,b,coefficient,contrast:sub([1,0],coefficient)});
+  }
+  if (tm) box.forEach((row,j)=>row.forEach((a,i)=>{
+    connect(a,row[i+1]);
+    connect(a,box[j+1]?.[i]);
+  }));
   const system=stencil(nx,nz,margin,pml,pml_strength,(x,z)=>{
     const cell=cells[z]?.[x];
-    return cell?[background[0]+cell.V[0],cell.V[1]]:background;
-  });
-  const rhs=system.vector(), list=cells.flat();
+    return !tm&&cell?[background[0]+cell.V[0],cell.V[1]]:background;
+  },edges);
+  const rhs=system.vector(), list=box.flat();
   function incident(c,deg) {
     const a=deg*tau/360;
     return phase(c.x*Math.sin(a)+c.z*Math.cos(a));
   }
   for (const c of list) {
     c.incident=incident(c,angle_deg);
-    put(rhs,c.i,mul(c.V,c.incident));
+    if (!tm) put(rhs,c.i,mul(c.V,c.incident));
+  }
+  for (const {a,b,contrast} of edges) {
+    const value=mul(contrast,sub(a.incident,b.incident));
+    for (let j=0;j<2;j++) {
+      rhs[a.i+j]+=value[j];
+      rhs[b.i+j]-=value[j];
+    }
   }
   const {x,...iteration}=solve(system,rhs,rtol,max_iterations);
-  const diagnostics={...iteration,rtol,max_iterations,grid_zx:[nz,nx],padding_cells:pad,
+  const diagnostics={polarization,...iteration,rtol,max_iterations,grid_zx:[nz,nx],padding_cells:pad,
     pml_cells:pml,pml_strength,pml_width_wavelengths:pml*step/tau,
     padding_wavelengths:pad*step/tau,min_cells_per_wavelength:wavelength_nm/(maxIndex*h)};
   if (!x) return diagnostics;
   let absorption_nm=0;
   for (const c of list) {
-    c.E=[x[c.i]+c.incident[0],x[c.i+1]+c.incident[1]];
-    c.source=mul(c.V,c.E);
-    c.loss=c.V[1]*(c.E[0]**2+c.E[1]**2)/k;
-    absorption_nm+=c.loss;
+    c.field=[x[c.i]+c.incident[0],x[c.i+1]+c.incident[1]];
+    c.source=tm ? [0,0] : mul(c.V,c.field);
+    c.loss=tm ? 0 : c.V[1]*(c.field[0]**2+c.field[1]**2)/k;
   }
+  // Equivalent dipoles from the total Hy gradient. Split the bond loss
+  // into two half-cell losses using the shared normal flux.
+  for (const {a,b,contrast,coefficient} of edges) {
+    const delta=sub(a.field,b.field);
+    const value=mul(contrast,delta);
+    for (let j=0;j<2;j++) {
+      a.source[j]+=value[j];
+      b.source[j]-=value[j];
+    }
+    const [u,v]=mul(coefficient,delta);
+    const weight=(u*u+v*v)/(2*k*nb*nb);
+    a.loss+=weight*a.eps[1];
+    b.loss+=weight*b.eps[1];
+  }
+  for (const c of list) absorption_nm+=c.loss;
   function far(deg) {
     let re=0,im=0;
     for (const c of list) {
@@ -228,21 +278,21 @@ module.exports=function open2d({wavelength_nm,pitch_nm:h,indices,background_n:nb
   const scattering_nm=far_field.reduce((s,f)=>s+f.differential_nm_per_rad,0)*tau/directions;
   const extinction_nm=far(angle_deg).F[1]/k;
 
-  // Independent net scattered flux through all bonds leaving the object box.
+  // Independent net scattered flux through all bonds leaving the source box.
   let flux=0;
   function bond(i,j) { flux+=x[i]*x[j+1]-x[i+1]*x[j]; }
-  for (const row of cells) {
+  for (const row of box) {
     bond(row[0].i,row[0].i-2);
     bond(row.at(-1).i,row.at(-1).i+2);
   }
-  for (const c of cells[0]) bond(c.i,c.i-system.stride);
-  for (const c of cells.at(-1)) bond(c.i,c.i+system.stride);
+  for (const c of box[0]) bond(c.i,c.i-system.stride);
+  for (const c of box.at(-1)) bond(c.i,c.i+system.stride);
   const flux_scattering_nm=flux/k;
   const balance_error_nm=extinction_nm-scattering_nm-absorption_nm;
   const flux_balance_error_nm=extinction_nm-flux_scattering_nm-absorption_nm;
   if (![flux_balance_error_nm,balance_error_nm].every(Number.isFinite))
     throw Error("unresolved flux");
-  return {...diagnostics,Ey:cells.map(row=>row.map(c=>c.E)),
+  return {...diagnostics,[tm?"Hy":"Ey"]:cells.map(row=>row.map(c=>c.field)),
     cell_absorption_nm:cells.map(row=>row.map(c=>c.loss)),absorption_nm,far_field,
     scattering_nm,extinction_nm,flux_scattering_nm,balance_error_nm,flux_balance_error_nm};
 };

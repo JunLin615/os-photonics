@@ -63,3 +63,44 @@ for (const bad of [{pitch_nm:0},{indices:[[[1,-1]]]},{padding_cells:0},
   try { run({...input,...bad}); } catch { rejected=true; }
   check(rejected);
 }
+
+// TM with a non-vacuum host. First-order scattering along the transverse
+// direction vanishes. A single cell has two z bonds of half contrast each.
+const background_n=1.2;
+const small={polarization:"TM",wavelength_nm:532,pitch_nm:26,background_n,
+  indices:[[background_n*Math.sqrt(1+delta)]],directions:16};
+const tm=converged(small);
+check(tm.Hy.length===1 && !("Ey" in tm));
+const leading=delta*4*Math.sin(k*background_n*26/2)**2;
+near(tm.far_field[0].F[0]/leading,1,2e-6);
+near(Math.hypot(...tm.far_field[4].F)/leading,0,2e-6);
+near(tm.absorption_nm,0,0);
+const blank=converged({...small,indices:[[background_n]]});
+near(blank.Hy[0][0][0],1,0);
+near(blank.scattering_nm,0,0);
+
+// Compare complex Hy amplitudes with the analytic circular cylinder.
+// Equal-area 4x4 raster, 12 occupied cells. Geometry is still stair-stepped.
+const cylinder=require("../os_photonics/cylinder.cjs");
+const disk={polarization:"TM",wavelength_nm:532,angle_deg:30,
+  directions:128,n:[1.5,.04],radius_nm:50};
+const analytic=cylinder(disk);
+const axis=[-3,-1,1,3];
+const raster={...disk,pitch_nm:50*Math.sqrt(Math.PI/12),pml_cells:12,padding_cells:5,
+  indices:axis.map(z=>axis.map(x=>x*x+z*z<=16 ? disk.n : 1))};
+const approx=converged(raster);
+near(approx.scattering_nm,analytic.scattering_nm,.68);
+near(approx.absorption_nm,analytic.absorption_nm,.69);
+near(approx.flux_balance_error_nm,0,1e-6);
+for (const [i,{F}] of approx.far_field.entries()) {
+  const [a,b]=analytic.far_field[i].F;
+  near(Math.hypot(F[0]-a,F[1]-b),0,.055);
+}
+const losses=approx.cell_absorption_nm.flat();
+near(losses.reduce((a,b)=>a+b,0),approx.absorption_nm,1e-12);
+losses.forEach((v,i)=>check(raster.indices.flat()[i]===1 ? v===0 : v>0));
+const tight=converged({...raster,rtol:1e-10});
+const thicker=converged({...raster,pml_cells:18});
+near(tight.scattering_nm,approx.scattering_nm,1e-6);
+near(thicker.scattering_nm,approx.scattering_nm,.001);
+check(run({...raster,max_iterations:1}).status==="iteration_limit");
