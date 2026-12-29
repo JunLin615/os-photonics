@@ -1582,3 +1582,27 @@ except ValueError:
     pass
 else:
     raise AssertionError("indefinite coherency")
+
+from os_photonics.cubepolar import aperture_bounds
+
+# Synthetic normalized response. C = 2 + Q, S = (1 + V)/2.
+control = dict(packet, collected_W=[3,1,[0,0]], selected_W=[.5,.5,[0,.5]],
+               mode_row_sqrt_W=[[.5,0],[0,.5]])
+cap = aperture_bounds(control,[2.6,2.8],"synthetic polarimeter")
+for got, expected in zip(cap["selected"]["range_W"],(.1,.9)):
+    assert abs(got-expected)<1e-13
+for got, expected in zip(cap["mode"]["range_W"],(.05,.45)):
+    assert abs(got-expected)<1e-13
+assert aperture_bounds(control,[3.1,4],"synthetic")["status"]=="inconsistent"
+flat = aperture_bounds(dict(control,collected_W=[1,1,[0,0]]),[1,1],"synthetic")
+assert flat["selected"]["range_W"] == [0.,1.]
+limit = aperture_bounds(packet,[1.45e-16,1.46e-16],"synthetic 40 nm cube")
+assert limit["status"]=="computed"
+for key in ("selected","mode"):
+    for value,witness in zip(limit[key]["range_W"],limit[key]["witnesses"]):
+        q,u,v = witness["quv"]
+        assert q*q+u*u+v*v<=1+1e-12
+        observed = coherency_bounds(packet,(1+q)/2,complex(u,v)/2)
+        assert abs(observed[key+"_W"]-value)<1e-27
+        assert 1.449999e-16<observed["collected_W"]<1.460001e-16
+print("Aperture strip",limit)

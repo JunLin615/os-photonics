@@ -159,3 +159,60 @@ def coherency_bounds(packet, xx, xy):
                 selected_W=result["selected_W"], collected_W=result["collected_W"],
                 mode_W=result["mode_W"],
                 upper_states=[[p, _pair(x), _pair(y)] for p,x,y in states])
+
+
+def _stokes_form(H):
+    a, b, (re, im) = H
+    return (a+b)/2, [(a-b)/2, re, im]
+
+
+def _support(row, normal, low, high):
+    # Maximize row dot s in the unit ball, low <= normal dot s <= high.
+    length = hypot(*row)
+    if normal is None:
+        return [v/length for v in row] if length else [0.]*3
+    axial = _dot(normal, row)
+    t = min(high, max(low, axial/length if length else 0.))
+    lateral = [v-axial*w for v,w in zip(row, normal)]
+    # Remove residual along the constraint axis after cancellation.
+    correction = _dot(lateral, normal)
+    lateral = [v-correction*w for v,w in zip(lateral, normal)]
+    radius = sqrt(max(0., 1-t*t))
+    size = hypot(*lateral)
+    return [t*w + (radius*(v/size) if size > 1e-14*length else 0.)
+            for v,w in zip(lateral, normal)]
+
+
+def aperture_bounds(packet, collected_range_W, source):
+    """Constrain a fixed-irradiance Stokes ball by a total aperture reading."""
+    if packet.get("status") != "computed" or not isinstance(source, str) or not source.strip():
+        raise ValueError("computed response and reading provenance required")
+    _audit(packet)
+    lo, hi = collected_range_W
+    if not all(map(isfinite, (lo, hi))) or not 0 <= lo <= hi:
+        raise ValueError("expected an ordered nonnegative interval in W")
+    center, c = _stokes_form(packet["collected_W"])
+    length = hypot(*c)
+    result = dict(source=source, collected_range_W=[lo, hi],
+                  attainable_W=[center-length, center+length])
+    if hi < center-length or lo > center+length:
+        return dict(result, status="inconsistent")
+    normal = [v/length for v in c] if length else None
+    low, high = (-1., 1.)
+    if normal:
+        low, high = [min(1., max(-1., (v-center)/length)) for v in (lo, hi)]
+
+    def extrema(H):
+        offset, row = _stokes_form(H)
+        values, witnesses = [], []
+        for sign in (-1, 1):
+            s = _support([sign*v for v in row], normal, low, high)
+            reading = center+_dot(c, s)
+            values.append(offset+_dot(row, s))
+            witnesses.append(dict(quv=s, collected_W=reading))
+        return dict(range_W=values, witnesses=witnesses)
+
+    a, b = (complex(*z) for z in packet["mode_row_sqrt_W"])
+    mode = [abs(a)**2, abs(b)**2, _pair(a.conjugate()*b)]
+    return dict(result, status="computed", selected=extrema(packet["selected_W"]),
+                mode=extrema(mode))

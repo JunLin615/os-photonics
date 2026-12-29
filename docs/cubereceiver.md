@@ -196,3 +196,30 @@ no extra restrictions on which polarizations share a phase.
 示例中单位迹的非偏振输入给出拍频区间约 [−15.302,15.302] fW。上界样本
 见 upper_states，整体反号即可达到下界。若光源另有相位约束，此范围可能
 过宽。未知相位不能直接设为统计独立。
+
+#### Conditioning on total collected power / 总接收功率约束
+
+```python
+from os_photonics.cubepolar import aperture_bounds
+print(aperture_bounds(copy, [1.45e-16,1.46e-16], "synthetic 40 nm cube"))
+```
+
+Use the total collected signal before the analyzer, in watts, with
+background and reference removed. The incident irradiance must already
+be known. For normalized Stokes s=(Q,U,V), use Jxy=(U+iV)/2 and
+Jxx=(1+Q)/2. A Hermitian form gives (Hxx+Hyy)/2 plus the dot product of
+s with ((Hxx−Hyy)/2, Re Hxy, Im Hxy). Thus the allowed ball is clipped
+by two parallel planes. For each objective sign clamp the unconstrained
+axial optimum to the allowed interval, then maximize the transverse
+component on the remaining disk. A polarization-independent monitor only
+checks consistency. Disjoint intervals give inconsistent.
+
+Ranges are separate extrema. Each endpoint has a normalized Stokes witness.
+Check roundoff near tangency and near zero eigenvalues. In a synthetic
+arithmetic check C = 2+Q W, S = (1+V)/2 W, mode power S/2 and
+C in [2.6,2.8] W imply |V| ≤ 0.8. Both signs occur at Q=0.6.
+
+需先标定入射辐照度，并从总接收功率中扣除背景及参考光。检偏前的读数
+仅限制偏振球的一部分。检偏功率和模式功率的上下限分别给出归一化 Q,U,V
+样本，极值未必由同一输入同时取得。区间只反映输入读数及未知偏振带来的
+不确定性，模型和离散误差需另计。
