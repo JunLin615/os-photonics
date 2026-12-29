@@ -160,19 +160,26 @@ function power(E,g,i,N,flux) {
   return [i,i+N].reduce((s,j) => s+E[j][0]*g[j][0]+E[j][1]*g[j][1],0)/flux
 }
 
-// Orthogonal Jones analyzer (-conj(Ey),conj(Ex)) at normal incidence.
+// Rotate tangential fields into full transverse p,s amplitudes, retaining
+// the same positive tangential p direction for incident and reflected waves.
+function transverse([x,y],cosine,c,s) {
+  return [x.map((v,j) => (c*v+s*y[j])/cosine),x.map((v,j) => c*y[j]-s*v)]
+}
+
+// Analyzer (-conj(s),conj(p)) for a unit transverse incident Jones vector.
 function converted([x,y],[a,b]) {
   return abs2([a[0]*y[0]-a[1]*y[1]-b[0]*x[0]+b[1]*x[1],
     a[0]*y[1]+a[1]*y[0]-b[0]*x[1]-b[1]*x[0]])
 }
 
-module.exports = function lattice({
+function run({
   wavelength_nm,period_nm,thickness_nm,indices,incident_n=1,substrate_n=1,
-  polarization:input=[1,0],angle_deg=0,harmonics=1,slices=32
+  polarization:input=[1,0],angle_deg=0,azimuth_deg=0,harmonics=1,slices=32
 }) {
   check([wavelength_nm,period_nm,thickness_nm,incident_n,substrate_n]
     .every(v => Number.isFinite(v) && v>0),'Expected positive lengths and real exterior indices')
-  check(angle_deg===0,'Only normal incidence supported')
+  check(Number.isFinite(angle_deg) && Math.abs(angle_deg)<90 && Number.isFinite(azimuth_deg),
+    'Require |angle_deg| < 90 and finite azimuth_deg')
   check(Number.isInteger(harmonics) && harmonics>=0 && harmonics<=3,
     'Require 0 to 3 harmonics per transverse axis')
   check(Number.isInteger(slices) && slices>=1 && slices<=128,'Require 1 to 128 slices')
@@ -182,9 +189,13 @@ module.exports = function lattice({
   const pol = polarization(input)
   const side = 2*harmonics+1, N = side*side, central = (N-1)/2
   const step = wavelength_nm/period_nm
+  const phi = (azimuth_deg%360)*pi/180
+  const cp = Math.cos(phi), sp = Math.sin(phi)
+  const kparallel = incident_n*Math.sin(angle_deg*pi/180)
+  const sx = kparallel*cp, sy = kparallel*sp
   const orders = array(N,i => {
     const m = i%side-harmonics, n = Math.floor(i/side)-harmonics
-    return {m,n,K:[m*step,n*step]}
+    return {m,n,K:[sx+m*step,sy+n*step]}
   })
   const front = exterior(incident_n,orders), back = exterior(substrate_n,orders)
   const pixels = indices.map(row => row.map(permittivity))
@@ -233,6 +244,8 @@ module.exports = function lattice({
   const incident = matrix(2*N,1)
   pol.forEach((v,i) => incident[central+i*N].set(v))
   const drive = product(front.Y,incident)
+  const flux = power(incident,drive,central,N,1)
+  check(flux>0 && Number.isFinite(flux),'Unresolved incident flux')
   let E = solve(combine(front.Y,Y),combine(drive,drive))
   const reflected = combine(E,incident,-1)
   const reflectedG = product(front.Y,reflected)
@@ -246,7 +259,7 @@ module.exports = function lattice({
     const sumZ = product(longitudinal,combine(g,nextG))
     const loss = dissipation(electric[0],sumE.slice(0,N))+dissipation(electric[1],sumE.slice(N))
       +dissipation(eps,sumZ)
-    absorption.push(h*loss/(4*incident_n))
+    absorption.push(h*loss/(4*flux))
     E = nextE
     g = nextG
   }
@@ -254,25 +267,78 @@ module.exports = function lattice({
   const spectrum = orders.map(({m,n,K},i) => ({
     m,n,kxy_over_k0:K,q_front:front.q[i],q_back:back.q[i],
     r_xy:[get(reflected,i),get(reflected,i+N)], t_xy:[get(E,i),get(E,i+N)],
-    R:front.q[i][0] ? power(reflected,reflectedG,i,N,incident_n) : 0,
-    T:back.q[i][0] ? power(E,transmittedG,i,N,incident_n) : 0
+    R:front.q[i][0] ? power(reflected,reflectedG,i,N,flux) : 0,
+    T:back.q[i][0] ? power(E,transmittedG,i,N,flux) : 0
   }))
   const R = spectrum.reduce((s,o) => s+o.R,0)
   const T = spectrum.reduce((s,o) => s+o.T,0)
   const loss = absorption.reduce((s,x) => s+x,0)
   const balance_error = 1-R-T-loss
-  const cross_R = converted(spectrum[central].r_xy,pol)
-  const cross_T = converted(spectrum[central].t_xy,pol)*substrate_n/incident_n
+  const q0 = front.q[central][0], qt = back.q[central][0]
+  const analyzer = polarization(transverse(pol,q0/incident_n,cp,sp))
+  const reflectedPS = transverse(spectrum[central].r_xy,q0/incident_n,cp,sp)
+  const cross_R = converted(reflectedPS,analyzer)*q0/flux
+  const cross_T = qt===0 ? 0 :
+    converted(transverse(spectrum[central].t_xy,qt/substrate_n,cp,sp),analyzer)*qt/flux
   const boundary_residual = Math.hypot(...combine(g,transmittedG,-1).map(row => Math.hypot(...row)))
   check([balance_error,cross_R,cross_T,boundary_residual].every(Number.isFinite),
     'Nonfinite solution, change grid or materials')
-  const outer = Math.max(incident_n,substrate_n)/step
+  // Distance from the shifted origin to the closest lattice point
+  // beyond the retained square, allowing either sign of incidence.
+  const nearest = x => Math.abs(x-step*Math.round(x/step))
+  const outside = x => Math.abs(x)>=(harmonics+1)*step ? nearest(x) :
+    (harmonics+1)*step-Math.abs(x)
+  const omitted = Math.min(Math.hypot(outside(sx),nearest(sy)),
+    Math.hypot(nearest(sx),outside(sy)))
+  const radius = Math.max(incident_n,substrate_n)
   const warnings = ['refinement_required']
-  if (harmonics+1<=outer) warnings.push('incomplete_order_coverage')
-  else if (harmonics<=outer) warnings.push('no_evanescent_margin')
+  if (omitted<=radius+1e-12) warnings.push('incomplete_order_coverage')
+  else if (orders.some(({m,n,K}) => Math.max(Math.abs(m),Math.abs(n))===harmonics &&
+    Math.hypot(...K)<=radius)) warnings.push('no_evanescent_margin')
   if (harmonics===0) warnings.push('transverse_average_only')
   if (!invariantX && !invariantY) warnings.push('direct_transverse_factorization')
   return {method:'vector Fourier Maxwell / implicit midpoint',harmonics,slices,
     R,T,A:loss,cross_R,cross_T,balance_error,boundary_residual,warnings,
     orders:spectrum,absorption}
+}
+
+function compare(a,b) {
+  const match = new Map(b.orders.map(o => [o.m+','+o.n,o]))
+  const orders = []
+  for (const left of a.orders) {
+    const right = match.get(left.m+','+left.n)
+    for (const [side,q,amp,power] of [
+      ['front','q_front','r_xy','R'],['back','q_back','t_xy','T']
+    ]) {
+      if (left[q][0]===0) continue
+      const delta = right[amp].map((z,i) => z.map((v,j) => v-left[amp][i][j]))
+      orders.push({m:left.m,n:left.n,side,delta_xy:delta,
+        amplitude_change:Math.hypot(...delta.flat()),power_change:Math.abs(right[power]-left[power])})
+    }
+  }
+  const changes = {}
+  for (const key of ['R','T','A','cross_R','cross_T']) changes[key] = Math.abs(b[key]-a[key])
+  return {orders,changes,
+    max_power_change:Math.max(...Object.values(changes),...orders.map(o => o.power_change)),
+    max_amplitude_change:Math.max(...orders.map(o => o.amplitude_change))}
+}
+
+module.exports = function lattice(input) {
+  const base = run(input)
+  if (input.refinement===undefined) return base
+  check(input.refinement && typeof input.refinement==='object','Expected refinement settings')
+  const {harmonics,slices} = input.refinement
+  check(harmonics>base.harmonics && slices>base.slices,'Increase both harmonics and slices')
+  const higherM = run({...input,harmonics})
+  const higherZ = run({...input,slices})
+  const fine = run({...input,harmonics,slices})
+  const grids = [base,higherM,higherZ,fine].map(g => ({
+    harmonics:g.harmonics,slices:g.slices,R:g.R,T:g.T,A:g.A,cross_R:g.cross_R,
+    cross_T:g.cross_T,balance_error:g.balance_error,boundary_residual:g.boundary_residual,
+    warnings:g.warnings
+  }))
+  base.refinement = {grids,
+    fourier:compare(higherZ,fine),axial:compare(higherM,fine),
+    all_propagating_orders:grids.every(g => !g.warnings.includes('incomplete_order_coverage'))}
+  return base
 }
