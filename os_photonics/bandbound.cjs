@@ -70,8 +70,19 @@ function spectralSplit(input){
   const mean_T=[Math.max(0,lo.value-pad),Math.min(1,hi.value+pad)]
   const constant_split_T=[Math.min(...limits.map(x=>(1-x)*s.mean_T[0]+x*p.mean_T[0])),
                           Math.max(...limits.map(x=>(1-x)*s.mean_T[1]+x*p.mean_T[1]))]
+  // A compact dual certificate for later split intervals. At fixed
+  // multiplier m, bound T - m*f by the per-bin min or max.
+  const split_support=Array.from({length:33},(_,i)=>{
+    const m=i/16-1
+    let lower=-pad,upper=pad
+    for(const z of bins){
+      lower+=z.w/mass*Math.min(z.s.min,z.p.min-m)
+      upper+=z.w/mass*Math.max(z.s.max,z.p.max-m)
+    }
+    return [m,lower,upper]
+  })
   const rate=s.unfiltered_e_s
-  return {method:s.method,measure:s.measure,p_measure_fraction:limits,mean_T,constant_split_T,
+  return {method:s.method,measure:s.measure,p_measure_fraction:limits,mean_T,constant_split_T,split_support,
     extremal_fractions:[lo.fraction,hi.fraction],bins:bins.length,polarized:{s,p},
     ...(rate===undefined?{}:{incident_W:s.incident_W,unfiltered_e_s:rate,transmitted_e_s:mean_T.map(x=>rate*x)}),
     status:mean_T[1]-mean_T[0]<=(input.tolerance??.02)?'bounded':'unresolved'}

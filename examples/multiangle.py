@@ -230,14 +230,15 @@ if __name__ == "__main__":
     if output:
         from read_envelope import instrument
 
-        channels = []
+        channels, support = [], []
         for lo, hi in ((40, 40.01), (44.5, 45), (45, 45.5), (49.5, 50)):
-            cases = [dict(box, angle_range_deg=[lo, hi], angle_deg=(lo+hi)/2,
-                          polarization=p, method="affine", max_intervals=480) for p in ("s", "p")]
-            for case, reply in zip(cases, solve(cases)):
-                r = reply["result"]
+            case = dict(box, angle_range_deg=[lo, hi], angle_deg=(lo+hi)/2,
+                        method="affine", max_intervals=480, p_measure_fraction=[.5, .5])
+            response = solve(case)["result"]
+            support.append(dict(angles=[lo, hi], bounds=response["split_support"]))
+            for pol, r in response["polarized"].items():
                 rate = r["unfiltered_e_s"]/r["incident_W"]
-                channels.append(dict(angles=[lo, hi], polarization=case["polarization"],
+                channels.append(dict(angles=[lo, hi], polarization=pol,
                                      T=r["mean_T"], midpoint=r["midpoint_T"],
                                      layer_coefficients=r["layer_coefficients"],
                                      shared_gain=r["shared_gain"], panels=len(r["intervals"]),
@@ -245,7 +246,7 @@ if __name__ == "__main__":
         envelope = {"schema": "os-photonics/receiver-envelope/1", "source": "synthetic revised plate",
                     "signal_profile": "synthetic-counts-550-900", "receiver": curves,
                     "signal_nm": box["range_nm"], "signal_scale": box["scale_range"],
-                    "signal": channels, "unfiltered_e_s_per_W": rate,
+                    "signal": channels, "signal_split": support, "unfiltered_e_s_per_W": rate,
                     "pump": pump_rows, "pump_nm": audit["wavelength_range_nm"],
                     "pump_scale": audit["scale_range"], "layer_radius_nm": audit["layer_radius_nm"],
                     "stack": box["stack"], "pump_coherence": "all round-trip phases",
@@ -254,6 +255,12 @@ if __name__ == "__main__":
         example = dict(signal_profile=envelope["signal_profile"], scale_range=[1.0099, 1.01],
                        pump=[dict(wavelength_nm=532, angle_deg=46, polarization="unknown", power_W=.001)],
                        signal=[dict(angle_deg=44.91, polarization=p, power_W=5e-10) for p in ("p", "s")])
+        check = dict(example, signal=[dict(power_W=1e-9, angle_deg=49.8, p_measure_fraction=[.5,.5])])
+        bounded = instrument(envelope, check)["signal"]["fraction"]
+        exact = response["mean_T"]
+        assert -1e-12 <= exact[0]-bounded[0] < .03126
+        assert -1e-12 <= bounded[1]-exact[1] < .03126
+        print(json.dumps(dict(fixed=response["constant_split_T"], allocated=exact, compact=bounded)))
         result = instrument(envelope, example)
         assert result["pump"]["fraction"][1] < .15
         assert result["signal"]["fraction"][0] > .7

@@ -107,3 +107,11 @@ const mix=solve({...varying,stack:{substrate_n:1.5},p_measure_fraction:[.2,.7]})
 check(Math.abs(mix.extremal_fractions[0]-.2)<1e-10&&Math.abs(mix.extremal_fractions[1]-.7)<1e-10)
 const weighted=solve({...varying,receiver,range_nm:[500,600],max_intervals:53})
 check(weighted.transmitted_e_s.every((x,i)=>x===weighted.mean_T[i]*weighted.unfiltered_e_s))
+
+for(const limits of [[.5,.5],[0,1],[.13,.27],[.9,1]]){
+  const r=solve({...varying,p_measure_fraction:limits})
+  const lo=Math.max(...r.split_support.map(([m,l])=>l+Math.min(m*limits[0],m*limits[1])))
+  const hi=Math.min(...r.split_support.map(([m,l,h])=>h+Math.max(m*limits[0],m*limits[1])))
+  check(lo<=r.mean_T[0]+1e-12&&r.mean_T[0]-lo<=1/32+1e-12)
+  check(hi>=r.mean_T[1]-1e-12&&hi-r.mean_T[1]<=1/32+1e-12)
+}
