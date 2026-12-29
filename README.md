@@ -6,9 +6,9 @@
 
 Will a dichroic mirror that meets its specification at 45° still separate the two bands in a converging beam? A useful answer needs the coating, the range of incidence angles, the polarization of the light and the uncertainty in the measurements.
 
-OS Photonics computes optical responses offline. Select a model by physical scope below and inspect its conventions and numerical limits before comparing results. Public examples are synthetic. Real instrument data can remain local.
+OS Photonics computes optical responses offline. Select a model by physical scope below and inspect its conventions and numerical limits before comparing results. Examples are synthetic unless a source is specified. Real instrument data can remain local.
 
-本仓提供离线 Python 和 JSON 命令行入口。各模型的物理假设、单位与精度限制见下方索引，公开算例使用合成输入。独立计算需要 Node.js 18+，可选热学联算另需 OS Physics。
+本仓提供离线 Python 和 JSON 命令行入口。各模型的物理假设、单位与精度限制见下方索引，除标明数据来源的案例外，公开算例使用合成输入。独立计算需要 Node.js 18+，可选热学联算另需 OS Physics。
 
 ## Local use
 
@@ -29,6 +29,9 @@ for item in solve([dict(case, polarization=p) for p in ("s","p")]):
 ```
 
 ## From coating design to a system model / 从膜系到整机
+
+[Test published oxide-film constants](docs/oxide_transfer.md) on a hypothetical stack.
+公开材料数据代入示例区分低透射、反射和吸收。
 
 For the revised 36-layer design, [export pump leakage and detector limits](docs/envelope.md)
 with explicit angular gaps, coherence assumptions and process ranges.
