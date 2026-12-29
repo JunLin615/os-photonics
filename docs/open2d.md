@@ -1,4 +1,4 @@
-# Open 2D TE scattering / 开放边界二维 TE 散射
+# Open 2D TE and TM scattering / 开放边界二维 TE 与 TM 散射
 
 ```python
 from os_photonics import solve
@@ -17,7 +17,11 @@ for args in ({}, {"pml_cells": 8}, {"rtol": 1e-4}, {"n": 8}):
 print(stripe(8, task="finite")["scattering_nm"])
 ```
 
-## Physical contract
+Use polarization TE (default, Ey) or TM (Hy). The TE description below also sets the shared grid and radiation conventions. See the TM section for the magnetic-field operator.
+
+polarization 默认 TE（Ey），也可选 TM（Hy）。下述 TE 说明给出共用的网格与辐射方向约定。磁场算子见 TM 一节。
+
+## Physical contract for TE
 
 Use [finite](finite.md) units and conventions. A nonmagnetic body is finite in
 x,z and invariant in y, surrounded by a homogeneous lossless medium of index
@@ -88,7 +92,7 @@ need additional refinement and can cause iteration failure. Run
 `node tests/open2d.cjs` for lightweight checks including an analytic displaced
 weak strip and a forced iteration limit.
 
-## 物理与数值约定
+## TE 物理与数值约定
 
 沿用 [finite](finite.md) 的单位和方向。非磁结构在 xz 平面有限、沿 y 不变，外部为均匀无损
 介质，默认折射率 1，无基底和周期副本。indices[z][x] 为居中方格，按 +z、+x 递增。
@@ -156,3 +160,84 @@ convergence for other geometries.
 离散通量残差约 10⁻⁹ nm，远场功率残差仍约 0.118 nm。加密时边界层和
 缓冲区物理厚度近似不变，离散形状与边界格式仍会变化。不能将全部误差
 归因于形状，也未证明其他结构收敛。
+
+## TM magnetic field / TM 磁场
+
+```python
+from math import pi, sqrt
+from os_photonics import solve
+
+case = dict(wavelength_nm=532, angle_deg=30, polarization="TM", directions=128)
+material = [1.5, 0.04]
+exact = solve(dict(case, task="cylinder", n=material, radius_nm=50))["result"]
+for n in (4, 8):
+    axis = [2*i+1-n for i in range(n)]
+    grid = [[material if x*x+z*z <= n*n else 1 for x in axis] for z in axis]
+    count = sum(v != 1 for row in grid for v in row)
+    model = dict(case, task="open2d", indices=grid, pitch_nm=50*sqrt(pi/count),
+                 padding_cells=5*n//4, pml_cells=3*n)
+    out = solve(model)["result"]
+    if out["status"] == "converged":
+        pairs = zip(out["far_field"], exact["far_field"])
+        error = max(abs(complex(*a["F"])-complex(*b["F"])) for a, b in pairs)
+        print(n, out["scattering_nm"], out["absorption_nm"], error)
+```
+
+Set polarization to TM for total Hy at cell centers with unit incident Hy at
+the origin. Use the same incident intensity scaling for widths. Define εb=nb²,
+γ=εb/ε. In the unstretched region Hy solves −div(γ grad Hy)−K² Hy=0.
+Both Hy and γ times its normal derivative are continuous. The two PML derivative
+terms use the same stretches as TE in the homogeneous background. The normalized
+mass term K² is constant before stretching.
+
+On each neighbor bond a,b the harmonic mean g=2εb/(εa+εb) follows by enforcing
+one flux through two half cells. In units scaled by h², the scattered-field
+operator uses g(Ha−Hb) on each bond. The drive at a is (1−g)(Hinc,a−Hinc,b)
+and at b its negative. The physical far-field amplitude uses the same contrast
+with **total** Hy and the observation phase difference. For unit direction d,
+
+```text
+F = Σ_bonds (1−g)(Ha−Hb)[exp(−iK d·ra)−exp(−iK d·rb)]
+loss_a = Im(εa) |g(Ha−Hb)|² / (2 K εb)
+```
+
+Each bond contributes loss_a to cell a and the corresponding loss_b to b.
+Their sum equals −Im(g)|Ha−Hb|²/K. This gives absorption directly from the
+field gradients, independent of optical subtraction. A one-cell background
+halo includes the exterior source endpoints. The scattered flux contour now
+surrounds that halo. Only the original grid is returned in Hy and cell_absorption_nm.
+
+TM 以原点入射 Hy 为 1，输出格心总场 Hy。设 εb 为背景介电率，γ=εb/ε，
+非拉伸区满足 −div(γ grad Hy)−K² Hy=0。界面上 Hy 和 γ 乘法向导数连续。
+均匀背景的 PML 沿用 TE 的坐标拉伸，拉伸前质量项固定为 K²。
+
+每条相邻格心连线两端共用一个通量，取 γ 的调和平均 g=2εb/(εa+εb)。按 h² 缩放后，
+算子在 a 端取 g(Ha−Hb)，驱动取 (1−g)(Hinc,a−Hinc,b)，b 端反号。
+上式远场对总磁场差和观测相位差求和。吸收由各半格的场梯度独立求得，两端合计为
+−Im(g)|Ha−Hb|²/K。为覆盖跨边界的等效源，散射通量积分框外扩一个背景格。
+Hy 与 cell_absorption_nm 仍按原始网格返回。
+
+### Synthetic TM cylinder / 合成 TM 圆柱
+
+The table compares the example with [cylinder](cylinder.md). Widths are in nm.
+表中对照上述例子和圆柱解析解，截面单位为 nm。复振幅误差取全部 128 个方向的最大值。
+
+| Method / 方法 | Scattering / 散射 | Absorption / 吸收 | max abs ΔF | Far-field balance / 远场平衡差 |
+|---|---:|---:|---:|---:|
+| Cylinder | 7.050191 | 4.962758 | 0 | ≈0 |
+| 4 × 4 | 7.709804 | 5.629090 | 0.053616 | 0.129452 |
+| 8 × 8 | 7.392769 | 5.256387 | 0.024084 | 0.025631 |
+
+On 4 × 4 the scattering change from 12 to 18 PML cells was −0.000430 nm.
+Changing only padding from 5 to 8 cells gave −0.000414 nm. Tightening only
+rtol from 1e−8 to 1e−10 changed scattering by less than 1e−9 nm.
+On 8 × 8 the discrete flux imbalance was below 1e−9 nm, yet scattering and
+absorption were still high by about 4.9% and 5.9%. Equal-area rasterization
+leaves interface shape and gradient errors. These checks do not establish
+a general convergence rate.
+
+4 × 4 网格下，仅将 PML 从 12 格增到 18 格，散射变化 −0.000430 nm；
+仅将缓冲从 5 格增到 8 格，变化 −0.000414 nm；仅将迭代容差从 1e−8
+收紧到 1e−10，变化小于 1e−9 nm。8 × 8 网格的离散通量不平衡低于
+1e−9 nm，散射和吸收却仍分别偏高约 4.9% 和 5.9%。等面积阶梯化留下界面
+形状和场梯度误差，不能由这两组网格推断一般收敛阶。
