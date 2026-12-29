@@ -93,7 +93,7 @@ def solve(*,source,configuration_a,configuration_b,budget_source,kind,rows,
         for g,m in hull:
             yield g,best[m]+m*g
         m = hull[-1][1]
-        yield g1,best[m]+m*g
+        yield g1,best[m]+m*g1
 
     low = list(vertices(lower,max))
     high = list(vertices(upper,min))
