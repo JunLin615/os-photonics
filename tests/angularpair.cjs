@@ -7,7 +7,14 @@ const rad=Math.PI/180, lines_nm=[520,526]
 const input={source:'synthetic',device:{period_nm:600,thickness_nm:80,fill:0.5,ridge_n:1.5,groove_n:1},
   lines_nm,powers_mW:[1,0.5],noise_mW:[0.0001,0.0001],divergence:{half_angle_deg:0.55,azimuths:2},
   receivers:lines_nm.map(w=>({axis:[w/600,0,Math.sqrt(1-(w/600)**2)],na:Math.sin(.45*rad)}))}
-const r=pair(input)
+const r=pair({...input,offsets:[{pointing_y_deg:[0,0.12]}]})
+const drift=r.offsets[0]
+check(r.unique_settings===3 && drift.optical_status==='sampled','reused nominal receiver')
+near(drift.signal_change_mW[0],0)
+near(drift.receivers[1].axis[0],Math.sin(Math.asin(526/600)+.12*rad))
+near(drift.leakage_fraction[1],0.26640,1e-5)
+check(drift.matrix_change[1][0]<-100*drift.sampled_change[1][0],'resolved leakage change')
+r.matrix.forEach(([a,b],i)=>near(a*drift.bias_mW[0]+b*drift.bias_mW[1],drift.signal_change_mW[i]))
 check(r.optical_status==='sampled' && r.nominal_rank_two,'two sampled responses')
 check(r.sensitivity.rank_stable_in_scenario && r.sensitivity.above_error.every(Boolean),'power margin')
 near(r.sensitivity.condition_inf,1.921,1e-4)
@@ -76,4 +83,30 @@ for (const invalid of [{powers_mW:[1,-1]},{lines_nm:[520,520]},{noise_mW:[0]},{r
   let rejected=false
   try { pair({...input,...invalid}) } catch(e) { rejected=e instanceof RangeError }
   check(rejected,'invalid observation')
+}
+
+// Independent near-normal Airy limit. Shift the actual wavelength in
+// both propagation phase and a linear synthetic material table.
+const slab={...matched,divergence:{half_angle_deg:0.001},
+  device:{...matched.device,thickness_nm:175,ridge_n:{source:'synthetic',
+    samples:[[510,1.4,0],[530,1.6,0]]}},
+  receivers:[{axis:[0,0,1],na:1},{axis:[0,0,-1],na:1}],
+  offsets:[{wavelength_nm:0.6},{wavelength_nm:[-0.2,0.6]}]}
+for (const run of pair(slab).offsets) {
+  run.lines_nm.forEach((w,j)=>{
+    const n=1.4+(w-510)/100
+    const T=1/(1+(((n*n-1)/(2*n))*Math.sin(2*Math.PI*n*175/w))**2)
+    near(run.matrix[0][j],T,1e-8)
+    near(run.matrix[1][j],1-T,1e-8)
+  })
+}
+const shifted=pair({...matched,receivers:[{axis:[0,0,1],na:Math.sin(.8*rad)},
+  {axis:[0,0,1],na:Math.sin(.8*rad)}],offsets:[{pointing_y_deg:[2,0]}]}).offsets[0]
+near(shifted.signal_mW[0],0)
+near(shifted.signal_mW[1],1.5)
+check(shifted.bias_mW===null && shifted.leakage_change[0]===null,'rank and dark aperture')
+for (const offset of [{wavelength_nm:[8,0]},{pointing_y_deg:90},{pitch:0.5},{pointing_y_deg:[1]}]) {
+  let rejected=false
+  try { pair({...matched,offsets:[offset]}) } catch(e) { rejected=e instanceof RangeError }
+  check(rejected,'offset validation')
 }
