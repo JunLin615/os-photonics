@@ -48,3 +48,47 @@ near(higher.midpoint_Ex[0],result.midpoint_Ex[0],1e-5);
 let rejected=false;
 try { calc({gap_nm:0}) } catch { rejected=true }
 check(rejected);
+
+const heat={irradiance_W_m2:1e6,nodes:6};
+const thermal=calc({heat});
+check(thermal.heat.status==="computed");
+near(thermal.heat.total_W/1e-12,result.absorption_nm2,1e-8);
+thermal.heat.spheres.forEach((sphere,i)=>{
+  near(sphere.volume_nm3,4*Math.PI*sample.radius_nm**3/3,1e-7);
+  near(sphere.absorption_nm2,result.sphere_absorption_nm2[i],1e-8);
+  near((sphere.facing_W+sphere.outer_W)/sphere.power_W,1);
+  let total=0,first=0,facing=0;
+  for (const ring of sphere.rings) {
+    const flux=(ring.xz_W_m3+ring.yz_W_m3)*.5e-27*ring.volume_nm3;
+    near(flux/ring.power_W,1);
+    first+=ring.z_nm*flux;
+    total+=flux;
+    if ((ring.z_nm-sphere.center_z_nm)*sphere.center_z_nm<0) facing+=flux;
+  }
+  near(total/sphere.power_W,1);
+  near(first/total,sphere.centroid_nm[2]);
+  near(facing/sphere.facing_W,1);
+});
+near(thermal.heat.spheres[1].centroid_nm[2],62.99903261,1e-6);
+const coarse=calc({heat:{...heat,nodes:2}});
+check(coarse.status==="computed"&&coarse.heat.status==="unresolved");
+check(calc({heat,gap_nm:1}).heat.status==="unresolved");
+
+// Perturb a matched host by an infinitesimal kappa. Both meridians
+// at every ring approach the same plane-wave loss density.
+const weak=calc({heat,indices:[[1,1e-8],1]});
+const uniform=heat.irradiance_W_m2*1e9*2*Math.PI/532*2e-8;
+for (const q of weak.heat.spheres[0].rings) {
+  near(q.xz_W_m3/uniform,1,1e-7);
+  near(q.yz_W_m3/uniform,1,1e-7);
+}
+check(weak.heat.spheres[1].power_W===0&&weak.heat.spheres[1].centroid_nm===null);
+
+// Isolated lossy sphere, compare all meridians with static internal
+// field 3/(epsilon+2), independent of the modal loss factors.
+const isolated=calc({heat,wavelength_nm:10000,indices:[[1.5,.03],1]});
+const density=heat.irradiance_W_m2*1e9*2*Math.PI/10000*.09*9/((1.5**2-.03**2+2)**2+.09**2);
+for (const q of isolated.heat.spheres[0].rings) {
+  near(q.xz_W_m3/density,1,.0015);
+  near(q.yz_W_m3/density,1,.0015);
+}
