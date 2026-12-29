@@ -24,3 +24,9 @@ check(a.quantized.ticks[0]===b.quantized.ticks[0])
 const lower={...input.stack.layers[0],bounds_nm:[79.2,100]}
 const c=refine({...input,stack:{...input.stack,layers:[lower]},scenarios:[{id:'thin',relative:-0.01}]})
 check(c.quantized.stack.layers[0].thickness_nm===80)
+
+for (const memory of [1,8]) {
+  const output=refine({...input,memory})
+  check(output.quantized.ticks[0]===266)
+  check(output.training.binding.score>=output.initial.binding.score)
+}
