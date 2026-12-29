@@ -143,23 +143,48 @@ function block(offset,t,nodes,q) {
   return G.map((v,l)=>!q&&l%4&&(!offset[Math.floor(l/3)]||!offset[l%3])?zero():scale(v,1/(4*pi)));
 }
 
+const octants=array(8,i=>[i>>2,(i>>1)&1,i&1]);
+
+// A mixed interaction tiles only the larger cube. Source contributions
+// add, while a receiver test averages over equal child volumes.
+function pairs(receiver,source,visit) {
+  const delta=receiver.ijk.map((v,l)=>v-source.ijk[l]);
+  if(!receiver.child&&!source.child) return visit(delta,1,1);
+  const difference=(r,s)=>delta.map((v,l)=>2*v+r[l]-s[l]);
+  if(receiver.child&&source.child) return visit(difference(receiver.child,source.child),.5,1);
+  for(const bit of octants) visit(difference(receiver.child||bit,source.child||bit),.5,
+    receiver.child?1:1/8);
+}
+
+function parents(leaves,sites) {
+  let start=0;
+  return sites.map(({ijk,center_nm,split})=>{
+    if(!split) return leaves[start++];
+    const children=leaves.slice(start,start+8);
+    start+=8;
+    const sum=key=>array(3,i=>children.reduce((s,m)=>add(s,m[key][i]),zero()));
+    const material_field=sum('material_field').map(v=>scale(v,1/8));
+    return {ijk,center_nm,material_field,moment_nm3:sum('moment_nm3'),
+      absorption_nm2:children.reduce((s,m)=>s+m.absorption_nm2,0),children};
+  });
+}
+
 function assemble(sites,t,count,rhs,q,trial) {
   const cache=new Map();
   const nodes=quadrature(count).map(({mu,weight})=>[(mu+1)/2,weight/2]);
   const matrix=array(rhs.length,()=>array(rhs.length,zero));
-  sites.forEach(({ijk},i)=>sites.forEach((site,j)=>{
-    const offset=ijk.map((v,l)=>v-site.ijk[l]);
+  sites.forEach((receiver,i)=>sites.forEach((site,j)=>pairs(receiver,site,(offset,size,weight)=>{
     const order=q?[0,1,2]:[0,1,2].sort((a,b)=>Math.abs(offset[b])-Math.abs(offset[a]));
     const sorted=q?offset:order.map(a=>Math.abs(offset[a]));
-    const key=sorted.join();
-    if(!cache.has(key)) cache.set(key,block(sorted,t,nodes,q));
+    const key=size+':'+sorted.join();
+    if(!cache.has(key)) cache.set(key,block(sorted,t*size,nodes,q));
     const G=cache.get(key);
     order.forEach((a,u)=>order.forEach((b,v)=>{
       const sign=q||a===b?1:Math.sign(offset[a]*offset[b]);
-      matrix[3*i+a][3*j+b]=sub([+(i===j&&a===b),0],
-        scale(mul(G[3*u+v],site.contrast),sign));
+      const entry=i===j&&a===b?one:matrix[3*i+a][3*j+b];
+      matrix[3*i+a][3*j+b]=sub(entry,scale(mul(G[3*u+v],site.contrast),sign*weight));
     }));
-  }));
+  })));
   if(trial) return matrix.map((row,i)=>row.reduce((s,v,j)=>sub(s,mul(v,trial[j])),rhs[i]));
   const {field,min_pivot}=solve(matrix.map(row=>row.slice()),rhs.slice());
   const error=matrix.map((row,i)=>row.reduce((s,v,j)=>sub(s,mul(v,field[j])),rhs[i]));
@@ -227,7 +252,7 @@ function spatial(sites,t,nodes,rhs,q,field,direction,spatial_rtol,rtol) {
 
 module.exports=function cubewave({
   wavelength_nm,pitch_nm:d,cells,sphere,origin_nm=[0,0,0],background_n:host=1,
-  spatial_check=false,spatial_rtol=.05,basis='constant',direction=[0,0,1],polarization=[1,0,0],nodes=5,polar_nodes=8,rtol=1e-5
+  refine_ijk=[],spatial_check=false,spatial_rtol=.05,basis='constant',direction=[0,0,1],polarization=[1,0,0],nodes=5,polar_nodes=8,rtol=1e-5
 }) {
   check([wavelength_nm,d,host,rtol].every(v=>Number.isFinite(v)&&v>0)&&rtol<1&&vector(origin_nm),
     "require positive lengths, host index and tolerance with valid origin");
@@ -241,7 +266,12 @@ module.exports=function cubewave({
   check(typeof spatial_check==='boolean'&&Number.isFinite(spatial_rtol)&&spatial_rtol>0&&spatial_rtol<1,
     'expected boolean spatial_check and relative spatial tolerance in (0,1)');
   const q=basis==='incident'?direction.map(v=>t*v):null;
-  const used=new Set(),rhs=[];
+  check(Array.isArray(refine_ijk)&&refine_ijk.length<=cells.length&&
+    refine_ijk.every(x=>vector(x)&&x.every(Number.isSafeInteger)),'expected integer triples in refine_ijk');
+  const targets=new Set(refine_ijk.map(x=>x.join()));
+  check(targets.size===refine_ijk.length,'duplicate refinement target');
+  check(!targets.size||(!q&&!spatial_check),'local refinement requires constant basis and spatial_check off');
+  const used=new Set(),rhs=[],leaves=[];
   let max_internal_kd=0;
   const sites=cells.map(({ijk,n,fill=1,fill_fraction=1,point})=>{
     check(fill===1&&fill_fraction===1&&point===undefined,"only unshifted full cubes supported");
@@ -250,30 +280,42 @@ module.exports=function cubewave({
     const center_nm=ijk.map((u,a)=>origin_nm[a]+u*d);
     check(center_nm.every(v=>Math.abs(k*v)<1e8),"origin too distant for phase accuracy");
     const eps=scale(epsilon(n),1/host**2);
-    max_internal_kd=Math.max(max_internal_kd,t*Math.sqrt(Math.hypot(...eps)));
-    const drive=scale(phasor(k*dot(center_nm,direction)),q?1:form(t,direction));
-    E.forEach(v=>rhs.push(mul(v,drive)));
-    return {ijk,center_nm,contrast:sub(eps,one)};
+    const split=targets.delete(ijk.join()),contrast=sub(eps,one);
+    max_internal_kd=Math.max(max_internal_kd,t*(split ? .5 : 1)*Math.sqrt(Math.hypot(...eps)));
+    for(const child of split?octants:[null]) {
+      const local=child?center_nm.map((v,a)=>v+(child[a]-.5)*d/2):center_nm;
+      const size=child ? .5 : 1;
+      const drive=scale(phasor(k*dot(local,direction)),q?1:form(t*size,direction));
+      E.forEach(v=>rhs.push(mul(v,drive)));
+      leaves.push({ijk,center_nm:local,contrast,child,size});
+    }
+    return {ijk,center_nm,contrast,split};
   });
+  check(!targets.size,'refine_ijk must identify occupied cubes');
+  if(leaves.length>64) return {status:"over_budget",leaf_cells:leaves.length};
   const offsets=new Set();
-  for(const {ijk} of sites) for(const b of sites) {
-    const deltas=ijk.map((v,i)=>Math.abs(v-b.ijk[i]));
-    check(Math.max(...deltas)<=256,"unsupported cube span");
-    offsets.add(q?ijk.map((v,i)=>v-b.ijk[i]).join():deltas.sort((x,y)=>x-y).join());
+  for(const a of sites) for(const b of sites) {
+    check(a.ijk.every((v,j)=>Math.abs(v-b.ijk[j])<=256),"unsupported cube span");
   }
+  for(const a of leaves) for(const b of leaves) pairs(a,b,(delta,size)=>{
+    const deltas=delta.map(Math.abs);
+    offsets.add(size+':'+(q?delta.join():deltas.sort((x,y)=>x-y).join()));
+  });
   if(offsets.size>128) return {status:"over_budget",blocks:offsets.size};
-  const fine=assemble(sites,t,2*nodes,rhs,q),coarse=assemble(sites,t,nodes,rhs,q);
-  const field_change=Math.sqrt(norm2(fine.field.map((z,i)=>sub(z,coarse.field[i])))/
-    Math.max(norm2(fine.field),Number.MIN_VALUE));
+  const fine=assemble(leaves,t,2*nodes,rhs,q),coarse=assemble(leaves,t,nodes,rhs,q);
+  const weightedNorm=v=>v.reduce((s,z,i)=>s+abs2(z)*leaves[Math.floor(i/3)].size**3,0);
+  const field_change=Math.sqrt(weightedNorm(fine.field.map((z,i)=>sub(z,coarse.field[i])))/
+    Math.max(weightedNorm(fine.field),Number.MIN_VALUE));
   let absorption_nm2=0,extinction_nm2=0;
-  const moments=sites.map(({ijk,center_nm,contrast},i)=>{
+  const resolved=leaves.map(({ijk,center_nm,contrast,child,size},i)=>{
+    const volume=(size*d)**3;
     const material_field=fine.field.slice(3*i,3*i+3);
-    const coefficient=material_field.map(v=>scale(mul(v,contrast),d**3/(4*pi)));
-    const loss=k*d**3*contrast[1]*norm2(material_field);
+    const coefficient=material_field.map(v=>scale(mul(v,contrast),volume/(4*pi)));
+    const loss=k*volume*contrast[1]*norm2(material_field);
     absorption_nm2+=loss;
     coefficient.forEach((p,l)=>{extinction_nm2+=4*pi*k*mul(conj(rhs[3*i+l]),p)[1]});
     const moment_nm3=q?coefficient.map(v=>scale(v,form(t,direction))):coefficient;
-    return {ijk,center_nm,material_field,moment_nm3,absorption_nm2:loss,
+    return {...(child?{octant:child}:{ijk}),center_nm,material_field,moment_nm3,absorption_nm2:loss,
       ...(q?{phase_coefficient_nm3:coefficient}:{})};
   });
   function far(N) {
@@ -282,13 +324,15 @@ module.exports=function cubewave({
       const a=pi*(j+.5)/N,s=Math.sqrt(1-mu*mu);
       const u=[s*Math.cos(a),s*Math.sin(a),mu];
       const F=array(3,zero);
-      moments.forEach(({center_nm:r,moment_nm3,phase_coefficient_nm3})=>{
+      const delta=q?u.map((v,i)=>v-direction[i]):u;
+      const full=form(t,delta),half=refine_ijk.length?form(t/2,delta):0;
+      resolved.forEach(({center_nm:r,moment_nm3,phase_coefficient_nm3,octant})=>{
         const p=phase_coefficient_nm3??moment_nm3;
-        const f=phasor(-k*dot(r,u));
+        const f=scale(phasor(-k*dot(r,u)),octant?half:full);
         p.forEach((z,l)=>{F[l]=add(F[l],mul(z,f))});
       });
       const axial=projection(u,F);
-      total+=weight*pi/N*k**4*form(t,q?u.map((v,i)=>v-direction[i]):u)**2*norm2(F.map((z,l)=>sub(z,scale(axial,u[l]))));
+      total+=weight*pi/N*k**4*norm2(F.map((z,l)=>sub(z,scale(axial,u[l]))));
     }
     return total;
   }
@@ -298,10 +342,11 @@ module.exports=function cubewave({
   const balance=Math.abs(balance_error_nm2)/Math.max(Number.MIN_VALUE,scattering_nm2+absorption_nm2);
   const metric=Math.max(field_change,angular_change,balance,fine.residual);
   check([metric,max_internal_kd,extinction_nm2].every(Number.isFinite),"unresolved cube system");
-  const screen=spatial_check?spatial(sites,t,nodes,rhs,q,fine.field,direction,spatial_rtol,rtol):null;
+  const moments=refine_ijk.length?parents(resolved,sites):resolved;
+  const screen=spatial_check?spatial(leaves,t,nodes,rhs,q,fine.field,direction,spatial_rtol,rtol):null;
   const ok=metric<=rtol&&(!screen||screen.status==='inconclusive');
   return {status:ok?"computed":"unresolved",moments,extinction_nm2,scattering_nm2,
-    absorption_nm2,balance_error_nm2,diagnostics:{...(screen?{spatial:screen}:{}),basis,host_kd:t,max_internal_kd,
+    absorption_nm2,balance_error_nm2,diagnostics:{leaf_cells:leaves.length,...(screen?{spatial:screen}:{}),basis,host_kd:t,max_internal_kd,
       nodes:2*nodes,polar_nodes:2*polar_nodes,blocks:fine.blocks,min_pivot:fine.min_pivot,
       residual:fine.residual,field_change,angular_change,balance,metric,rtol,grid_refinement_verified:false}};
 };
