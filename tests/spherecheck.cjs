@@ -58,3 +58,35 @@ for (const bad of [{diameters:[3,2]}, {max_cells:65}, {atol_nm2:undefined}]) {
   try { spherecheck({...input,...bad}) } catch (e) { rejected = e instanceof RangeError }
   check(rejected)
 }
+
+// Isolate iteration sensitivity at fixed geometry before comparing grids.
+const larger = {...input,solver:'iterative',diameters:[4,5,6],max_cells:81,match_volume:true}
+const expanded = spherecheck(larger)
+check(cut.solver==='direct' && expanded.solver==='iterative')
+const [overlap,fine,skipped] = expanded.grids
+check(skipped.status==='over_budget' && skipped.cells===136)
+check(fine.status==='within_limits' && fine.iteration.status==='converged')
+check(fine.iteration.residual<=1e-10 && fine.iteration.budget.max_cells===81)
+check(fine.refinement.from_diameter_cells===4)
+near(fine.errors.scattering_nm2.relative,0.00815426,1e-8)
+near(fine.refinement.changes_nm2.scattering_nm2,1.08462064,1e-7)
+const tight = spherecheck({...larger,diameters:[5],iteration_rtol:1e-12}).grids[0]
+check(tight.iteration.residual<=1e-12)
+for (const key of channels) {
+  near(overlap[key],matched.grids[2][key],1e-6)
+  near(fine[key],tight[key],1e-6)
+  near(expanded.reference.order_changes[key],0,1e-9)
+}
+const short = spherecheck({...larger,max_iterations:11})
+check(short.grids[0].status==='within_limits')
+check(short.grids[1].status==='unresolved' && short.grids[1].reasons[0]==='iteration_limit')
+check(!('errors' in short.grids[1]))
+const sparse = spherecheck({...larger,diameters:[5],polar_nodes:2,azimuth_nodes:3}).grids[0]
+check(sparse.status==='unresolved' && sparse.iteration.status==='power_unresolved')
+check(Math.abs(sparse.balance_error_nm2)>1e-4 && !('refinement' in sparse))
+for (const bad of [{solver:'automatic'}, {restart:1}, {solver:'iterative',iteration_rtol:0},
+  {solver:'iterative',max_cells:1025}]) {
+  let rejected = false
+  try { spherecheck({...input,...bad}) } catch (e) { rejected = e instanceof RangeError }
+  check(rejected)
+}
