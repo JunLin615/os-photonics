@@ -403,6 +403,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [crystalheat](docs/crystalheat.md) · Coherent anisotropic deposition / 各向异性膜内相干热源
 - [volumegrid](docs/volumegrid.md) · Conservative volumetric heat transfer / 三维体热源守恒映射
 - [voxelheat](docs/voxelheat.md) · Voxel absorption and surface projection / 体素吸收与表面投影
+- [phaseface](docs/phaseface.md) · Triangular phase screen and Fourier receivers / 三角相位面与傅里叶接收
 - [wavefront](docs/wavefront.md) · reflected phase screen / 反射波前
 - [cellheat](docs/cellheat.md) · 2D finite device absorption / 有限结构吸收
 - [pupilheat](docs/pupilheat.md) · coherent layer absorption map / 相干膜系吸收分布

@@ -906,6 +906,11 @@ module.exports = {
     "description": "surface temperature and motion / 表面温度与位移",
     "guide": "docs/thermo.md"
   },
+  "phaseface": {
+    "group": "Thermal interfaces / 热学接口",
+    "description": "Triangular phase screen and Fourier receivers / 三角相位面与傅里叶接收",
+    "guide": "docs/phaseface.md"
+  },
   "wavefront": {
     "group": "Thermal interfaces / 热学接口",
     "description": "reflected phase screen / 反射波前",

@@ -104,3 +104,14 @@ for key,delta in zip(("lower","nominal","upper"),(-.05,0,.05)):
 assert .0004337<hot["nominal"]["power_W"]<.0004339
 assert hot["lower"]["power_W"]<hot["nominal"]["power_W"]<hot["upper"]["power_W"]
 print(json.dumps(dict(thermal_cut=hot,total_W=sum(power))))
+
+
+# Prescribed OPD on a separate normalized probe pupil, uniform illumination.
+probe = solve(dict(task="phaseface",receiver_uv=mesh_uv,source="synthetic 200 nm/K",
+                   wavelength_nm=633,opd_nm=[200*t for t in rise],
+                   orders=[[0,0],[1,0],[-1,0],[0,1],[0,-1]]))["result"]
+a = 2*math.pi*200*rise[4]/633
+re,im = probe["modes"][0]["amplitude"]
+assert abs(re-2*(1-math.cos(a))/a**2)<1e-12
+assert abs(im-2*(a-math.sin(a))/a**2)<1e-12
+print(json.dumps(dict(probe_zero=probe["modes"][0],remaining=probe["unselected_power"])))
