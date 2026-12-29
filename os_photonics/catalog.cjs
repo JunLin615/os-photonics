@@ -431,6 +431,16 @@ module.exports = {
     "description": "Substrate collection microscopy / 基底侧散射成像",
     "guide": "docs/interfaceimage.md"
   },
+  "crossed": {
+    "group": "Scattering / 散射",
+    "description": "Doubly periodic rectangular patterns / 双周期矩形图案",
+    "guide": "docs/crossed.md"
+  },
+  "spheroid": {
+    "group": "Scattering / 散射",
+    "description": "Axial spheroid multipoles / 旋转椭球轴向多极散射",
+    "guide": "docs/spheroid.md"
+  },
   "modes": {
     "group": "Modes and ports / 模式与端口",
     "description": "TE and TM slab modes / 平板模式",
@@ -635,6 +645,11 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "Vector rectangular guide facets / 矩形波导矢量端面",
     "guide": "docs/rectfacet.md"
+  },
+  "rectpupil": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Prescribed aperture and matched pupil / 给定端面场与匹配入瞳",
+    "guide": "docs/rectpupil.md"
   },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",

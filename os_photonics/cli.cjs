@@ -1,6 +1,9 @@
 "use strict";
 
 const kernels = {
+  rectpupil: () => require("./rectpupil.cjs"),
+  crossed: () => require("./crossed.cjs"),
+  spheroid: () => require("./spheroid.cjs"),
   feasible: () => require("./feasible.cjs"),
   interfaceimage: () => require("./interfaceimage.cjs"),
   rectfacet: () => require("./rectfacet.cjs"),
