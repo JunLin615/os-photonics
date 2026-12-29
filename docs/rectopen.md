@@ -291,3 +291,76 @@ receive.uncertainty 指定每个像元共同相位和实偏振旋转的绝对误
 0.105483，辐射 0.894517 W。接收效率 0.615998，扰动区间
 [0.540846,0.657453]，相位误差上限约 0.06303 rad。谐波加阶使接收
 振幅虚部变化约 0.00944 √W。入瞳使用角功率幅度，不能直接代入 V/m。
+
+## Instrument return / 仪器接口往返
+
+```js
+const rectopen=require('./os_photonics/rectopen.cjs');
+const grid=x=>Array.from({length:3},()=>Array(12).fill([x*1e-6,0]));
+const input={wavelength_nm:1000,box_nm:[750,400],n_exterior:1,polarization:'Ey',
+  instrument:{length_nm:180,guide:{core_nm:[360,180],n_core:2.25,n_clad:1.35}},
+  guide:{core_nm:[450,200],n_core:1.8,n_clad:1.2},
+  receive:{na:0.9,uncertainty:{phase_rad:0.05,rotation_rad:0.1},ex:grid(0),ey:grid(1)}};
+const r=rectopen(input);
+const q=r.roundtrip;
+console.log(q.full.guided_W,q.direct.guided_W,q.single.guided_W,
+  q.reciprocity_error_normalized,q.basis_delta_eta);
+```
+
+Supply guide and receive as above. Optional instrument connects the
+uniform guide section behind the aperture to a different semi-infinite
+instrument guide in the same PEC box. Both cores are centered. The
+junction is at z = −instrument.length_nm. The original receive_mode
+and fine still describe the bare guide extended to infinity. Use
+roundtrip for the connected port. Its leading mode has the same
+positive electric harmonic convention at the junction. Use
+port.rectfacet_sign when joining to the rectfacet gauge at equal order.
+
+The transverse electric propagation operator is exp(i k₀ D L), where
+D is P Z⁻¹ in the [rectfacet](rectfacet.md) notation rotated to the
+aperture basis. Scaling and squaring propagates only the outward branch,
+including evanescent decay. For that operator E, aperture reflection A
+and guide junction reflection J seen from inside the finite section,
+the backward wave at the aperture obeys (I − A E J E) b = b₀.
+The direct drive b₀ projects the reciprocal incident pupil onto aperture
+test functions before matching. For the reverse solve launch 1 W in
+the instrument lead and close the feedback at the junction. Contract
+its transmitted aperture trace against the same pupil. The two routes
+use 8 and 6 Gauss points per pixel axis and share the material operators.
+reciprocity_error_normalized divides their complex amplitude difference
+magnitude by the square root of incident pupil watts.
+
+| roundtrip result | section channels | multiple reflections |
+| --- | --- | --- |
+| full | all retained | included |
+| direct | all retained | omitted |
+| single | leading only | included |
+| single_direct | leading only | omitted |
+
+Each has amplitude_sqrt_W and guided_W in the selected instrument mode.
+The three reduced calculations diagnose omitted paths. Their changes
+include coherent interference and need not be positive. R and
+higher_return_W refer to reverse 1 W excitation. basis_delta_eta compares
+the fine and lower harmonic limits. sensitivity uses the reciprocal trace
+and covers pixel errors alone. This model assumes lossless media, no
+reflections farther inside the instrument and no absolute detector noise
+or sensitivity model.
+
+The synthetic 180 nm section gives 2.276 pW in full, 2.172 pW in direct
+and 2.275 pW in single. The efficiency changes by 0.00351 with harmonic
+limit. In the wider 1000 × 950 nm test over 0.02 W of the reverse drive
+returns outside the selected port. Tests compare the one-mode result
+to a scalar geometric series, a flush junction to the bare instrument
+guide and matched leads to simple one-way and round-trip phases.
+
+给定 guide 和 receive 后，instrument 可在开口后方接入另一半无限介质芯波导。
+芯层同轴且共用金属侧壁，接口位于 z = −instrument.length_nm。
+原有 fine 与 receive_mode 仍指未连接的开口，连接后的结果在 roundtrip。
+直接照明先投影到开口试函数，反向检验从仪器端激励 1 W 后与入瞳相干积分。
+两条路径共用材料算子，像元每轴分别采用 8 点与 6 点积分。
+
+full 包含全部保留通道及往返，direct 关闭往返，single 仅让首模传播并保留往返，
+single_direct 仅保留首模单程。它们的功率差含相干交叉项，不能当作独立损耗。
+示例完整解为 2.276 pW，关闭往返为 2.172 pW，首模往返为 2.275 pW。
+反向所得 R 含全部传播模，higher_return_W 为首模之外的反射功率。
+数值误差与像元误差须分别核验。本模型没有加入探测器噪声或仪器深处的反射。

@@ -202,3 +202,56 @@ for(const bad of [{n_guide:1.2},{guide:{...guide,core_nm:[750,300]}},
   check(failed);
 }
 }
+
+// Instrument interface at z=-L. Direct pupil excitation and the
+// transposed one-watt transmission solve use distinct angular rules.
+{
+const rectfacet=require('../os_photonics/rectfacet.cjs');
+const grid=x=>Array.from({length:3},()=>Array(12).fill([x*1e-6,0]));
+const input={wavelength_nm:1000,box_nm:[750,400],n_exterior:1,polarization:'Ey',
+  instrument:{length_nm:180,guide:{core_nm:[360,180],n_core:2.25,n_clad:1.35}},
+  guide:{core_nm:[450,200],n_core:1.8,n_clad:1.2},
+  receive:{na:0.9,uncertainty:{phase_rad:0.05,rotation_rad:0.1},ex:grid(0),ey:grid(1)}};
+const r=rectopen(input);
+const q=r.roundtrip;
+check(q.reciprocity_error_normalized<1e-10 && q.full.guided_W>1.04*q.direct.guided_W);
+near(q.radiated_W+q.R,1);
+const compare=(a,b)=>a.forEach((x,i)=>near(x*1e6,b[i]*1e6));
+const mul=([a,b],[c,d])=>[a*c-b*d,a*d+b*c];
+const phase=x=>[Math.cos(x),Math.sin(x)];
+const prop=phase(2*Math.PI*r.fine.lead.n_eff*input.instrument.length_nm/input.wavelength_nm);
+
+// Reconstruct a scalar round trip independently from the public facet
+// and standalone aperture responses, retaining physical sign conventions.
+const step=rectfacet({...input,left:input.guide,right:input.instrument.guide,
+  harmonics:2});
+const at4=rectopen({...input,harmonics:4});
+const z=phase(2*Math.PI*at4.fine.lead.n_eff*input.instrument.length_nm/input.wavelength_nm);
+const direct=mul(mul(at4.receive_mode.amplitude_sqrt_W,z),step.fine.S[1][0]);
+const [x,y]=mul(mul(z,z),mul(at4.fine.r,step.fine.S[0][0]));
+const d=(1-x)**2+y*y;
+compare(direct,at4.roundtrip.single_direct.amplitude_sqrt_W);
+compare(mul(direct,[(1-x)/d,y/d]),at4.roundtrip.single.amplitude_sqrt_W);
+
+// Equal guides add only propagation. Zero separation removes the
+// intermediate material entirely, even when both interfaces reflect.
+const same=rectopen({...input,instrument:{...input.instrument,guide:input.guide}});
+compare(same.roundtrip.full.amplitude_sqrt_W,mul(prop,r.receive_mode.amplitude_sqrt_W));
+mul(mul(prop,prop),r.fine.r).forEach((v,i)=>near(v,same.roundtrip.r[i]));
+const flush=rectopen({...input,instrument:{...input.instrument,length_nm:0}});
+const bare=rectopen({...input,instrument:undefined,guide:input.instrument.guide});
+compare(flush.roundtrip.full.amplitude_sqrt_W,bare.receive_mode.amplitude_sqrt_W);
+near(flush.roundtrip.R,bare.fine.R);
+
+// Propagating higher modes at the instrument plane.
+const wide=rectopen({...input,box_nm:[1000,950],guide:{...input.guide,n_core:1.75,n_clad:1.5},
+  instrument:{...input.instrument,guide:{...input.instrument.guide,n_core:1.7,n_clad:1.6}}}).roundtrip;
+check(wide.higher_return_W>0.02 && wide.reciprocity_error_normalized<1e-10);
+check(Math.abs(wide.full.guided_W-wide.single.guided_W)>3e-14);
+near(wide.R+wide.radiated_W,1);
+for (const bad of [{instrument:{...input.instrument,length_nm:-1}},{receive:undefined}]) {
+  let failed=false;
+  try {rectopen({...input,...bad});} catch {failed=true;}
+  check(failed);
+}
+}
