@@ -167,3 +167,61 @@ No amplitude threshold alone guarantees accuracy or harmonic convergence.
 全部保留后的微小差异反映解析传播与轴向帕德倍增的差别。测试还在阈值
 一时复现独立传播级电路，斜入射有损例只保留两个倏逝级检查互易。
 振幅阈值本身无法保证精度或谐波收敛。
+
+## Select by received error / 依据接收误差选级
+
+```js
+const x = {...input,device:{...input.device,period_nm:595},gap_nm:50}
+const outputs = [{side:'rear',m:0,n:0,polarization:'s'}]
+const result = gap({...x,select:{metric:'power',tolerance:0.005,outputs}})
+console.log(result.selection.status,result.selection.trials)
+```
+
+Choose either select or evanescent_min. Omit outputs to include every
+external channel. Let C be the candidate matrix, F the unfiltered
+reference_S and P the row selector. The worst absolute errors over
+unit-power coherent drives from either or both sides are
+
+- amplitude (default), ‖P(C−F)‖₂, in √W per incident √W
+- power, ‖C†P†PC−F†P†PF‖₂, in W per incident W summed over selected outputs.
+
+These are spectral norms. For power, the Hermitian operator gives the
+largest absolute Rayleigh quotient. A singular vector mixing eigenvalues
+of opposite signs is projected onto one sign. Each trial returns the
+unit drive witness in ports order as [real, imaginary] pairs, its
+achieved error and the computed worst. The supplied incident controls
+outgoing values only. Power errors can cancel between outputs.
+
+select 与 evanescent_min 二选一。省略 outputs 时计入所有外部通道。
+C、F 分别为待测与完整散射矩阵，P 选取接收行。上式为任意两侧相干
+单位功率输入下的最大绝对误差。默认 amplitude 衡量复振幅向量误差，
+power 衡量所选端口功率之和的误差，占入射功率的比例。不同输出误差
+可相消。功率算子为厄米矩阵，若奇异向量混合正负等模特征值，则投影到
+其中一种符号。各次试验返回依 ports 排序的单位复输入 witness、
+实得误差 achieved 和最大误差 worst。incident 仅决定具体激励的响应。
+
+| Observable / 接收量 | 0 orders / 级 | 4 orders / 级 | First passing / 首次通过 |
+|---|---:|---:|---:|
+| All power / 总出射功率 | 6.2×10⁻¹³ | — | 0 |
+| Rear s power / 后侧零级 s 功率 | 0.47476 | 0.004118 | 4 |
+| Rear s amplitude / 后侧零级 s 复振幅 | 0.80891 | 0.005598 | 8 |
+
+In this synthetic lossless case total power misses strong redistribution.
+Trials start without evanescent coupling, then add groups of decreasing
+one-way amplitude (relative ties within 10⁻¹²), stopping at the first
+passive pair meeting tolerance. No monotonicity or optimality over arbitrary
+subsets is assumed. max_trials defaults to 4 (1–8), with a separate
+work cap of 220000 in units of 3 × reference evaluations × (2H+1)⁶ per
+trial. An unresolved selection has chosen=null and a reason. Read
+selection.status for the chosen metric. Top-level status and chosen.status
+still apply atol to the full Frobenius error of the propagating circuit
+and selected model respectively. Selection requires the full reference at
+the same H and gives no bound on missing harmonics or material errors.
+
+此无损合成例中，总功率几乎不变却有明显级间功率转移。从不保留倏逝级
+开始，按单程振幅递减成组加入（相对差 10⁻¹² 内合组），首次满足容差
+且两矩阵均通过无源检查即停。无需假定误差单调，也不保证任意子集最优。
+max_trials 默认 4，可选 1 至 8，另有上式工作量限制。未通过时 chosen
+为空并返回原因。按所选指标判定请读 selection.status。顶层 status 和
+chosen.status 仍分别用 atol 判断纯传播电路和所选模型的全矩阵 Frobenius
+误差。须先计算同一谐波截断的完整参照，无法据此约束缺失谐波或材料误差。
