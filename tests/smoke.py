@@ -1628,3 +1628,15 @@ finite_steps = {"task":"walkoff","source":"synthetic","stack":{"wavelength_nm":5
 changed = solve(finite_steps)["result"]["angular"]
 assert changed["slit_T_per_nm"][1] < 0 and changed["slit_step_T"][2] > changed["slit_T"]
 print("Finite layer slit",changed["slit_T"],changed["slit_step_T"])
+
+refined_request = dict(request, select=dict(request["select"],compare_harmonics=2,tolerance=.004))
+noisy_strip = dict(strip,coverage=dict(strip["coverage"],
+    measurement_error=dict(norm_limit_W=.001,source="synthetic sample error")))
+refined_case, noisy_case = solve([refined_request,noisy_strip])
+higher = refined_case["result"]["selection"]["refinement"]
+assert .9e-6 < higher["harmonic"]["worst_W"] < 1e-6
+assert 4.4e-6 < higher["combined"]["worst_W"] < 4.5e-6
+noisy = noisy_case["result"]["coverage"]
+assert .01891 < noisy["measurement_error"]["per_mode_radius_sqrt_W"][0] < .01892
+assert .00020 < noisy["forward_W"][0] < .00021 and .0321 < noisy["forward_W"][1] < .0322
+print("Grid and port diagnostics",higher["combined"]["worst_W"],noisy["forward_W"])
