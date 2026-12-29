@@ -75,3 +75,32 @@ model with the source before interpreting predictions.
 g 含前膜反向反射、背膜反射、传播相位和衰减。两侧照明的干涉项计入前膜吸收。
 相位扰动中固定膜系响应和衰减，不含楔角引起的光束偏移和光谱响应变化。
 实际宽带源应逐波长求解再加权。谐振附近应检查厚度敏感性和相干模型适用性。
+
+### Layer absorption / 分层吸收
+
+```json
+{"task":"backside","wavelength_nm":532,"polarization":"p","angle_deg":45,"substrate_n":2.2,"substrate_thickness_nm":1000000,"coherence":0.4,"layers":[{"n":[2,0.03],"thickness_nm":80},{"n":1.45,"thickness_nm":93}],"layer_absorption":true,"back_layers":[{"n":[1.8,0.03],"thickness_nm":81},{"n":[2.3,0.1],"thickness_nm":49}],"alpha_power_m_inv":200}
+```
+
+Set layer_absorption to true. front_layers_A and back_layers_A give
+fractions of external incident power in input layer order. substrate_A
+remains separate. layer_closure gives the two layer sums minus their
+respective face totals. Keep small signed roundoff residuals visible.
+
+The front coating sees its incident illumination plus the mean returning
+wave. Reverse the field order and interchange traveling directions before
+adding the returning field. Subtract the mean-field normal Poynting fluxes
+on each layer's boundaries. Add the layer's reverse absorptance times the
+incoherent remainder of the returning power, using the incident-to-substrate
+admittance conversion. The back coating sees one-sided illumination with
+the expected single-pass transmitted power. A separate test averages full
+coherent film solutions over 64 phases for a substrate without attenuation.
+
+The synthetic example gives 0.0537885 and zero on the front, 0.1642582
+in the matched attenuator, and 0.0363957 and 0.0684493 at the back.
+These are depth-integrated fractions under plane-wave illumination.
+
+前膜叠加反向返回波的平均复场，按界面法向能流差计算各层耗散，再加入
+返回功率中的非相干余项。后膜按到达后表面的平均功率缩放。前后列表均按
+输入顺序，基底单独列出，全部以外部入射功率归一化。此结果未给层内或横向
+热源分布，基底仍采用阻抗匹配衰减模型。

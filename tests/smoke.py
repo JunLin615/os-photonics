@@ -1683,7 +1683,7 @@ for curve, row in zip(shared["curves"], observations):
 conflict = [observations[0],dict(observations[0],reading=[.59,.60])]
 assert angle_intervals(scan,conflict,**calibration)["status"]=="inconsistent"
 print("Shared calibration", shared["possible"], shared["sufficient"])
-
+ 
 predicted = shared["reading_ranges"]
 probe = .5556436117166782
 assert contains(predicted,probe)
@@ -1697,3 +1697,8 @@ def chord(a,b):
     return dict(range=[0,1],samples=[a,b],interpolation_error=0)
 _, bounds = _project([chord(1,0),chord(0,1)],[(0,1),(0,1)],(1,1),(-1,1),1,chord(0,0))
 assert bounds == [[-.5,.5]]
+
+faces = solve({"task":"backside","wavelength_nm":532,"polarization":"p","angle_deg":45,"substrate_n":2.2,"substrate_thickness_nm":1000000,"coherence":0.4,"layers":[{"n":[2,0.03],"thickness_nm":80},{"n":1.45,"thickness_nm":93}],"layer_absorption":True,"back_layers":[{"n":[1.8,0.03],"thickness_nm":81},{"n":[2.3,0.1],"thickness_nm":49}],"alpha_power_m_inv":200})["result"]
+assert max(map(abs, faces["layer_closure"])) < 1e-12
+assert abs(faces["back_layers_A"][1]-.068449252865)<1e-10
+print("Mixed plate layers",faces["front_layers_A"],faces["substrate_A"],faces["back_layers_A"])
