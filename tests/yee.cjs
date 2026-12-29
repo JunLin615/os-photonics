@@ -48,3 +48,35 @@ for (const bad of [{angle_deg:10},{courant:1.1},{spacing_nm:1},
   try { yee({...base,...bad}) } catch (e) { rejected = e instanceof RangeError }
   check(rejected)
 }
+
+// Independent single-frequency comparison. The film power loss is a
+// difference of boundary fluxes, while Yee integrates cell Joule heating.
+const conductor = {...base,substrate_n:1.3,layers:[
+  {...layer,sigma_S_m:5000},{n:2,thickness_nm:60,sigma_S_m:2200}]}
+const ohmic = yee(conductor)
+const optical = film({...conductor,polarization:'p',layers:ohmic.equivalent_layers})
+check(ohmic.status==='within_limits')
+for (const [i,l] of conductor.layers.entries()) {
+  const [a,b] = ohmic.equivalent_layers[i].n
+  near(a*a-b*b,l.n*l.n,1e-12)
+  near(2*a*b,l.sigma_S_m*base.wavelength_nm*1e-9*376.73031/(2*Math.PI),1e-8)
+  const target = optical.fields[i].A
+  near(ohmic.layer_absorption[i],target,0.0006)
+  near(ohmic.window_change.layer_absorption[i],0,1e-8)
+  check(ohmic.grid_change.layer_absorption[i]>0.0001)
+  check(Math.abs(ohmic.layer_absorption[i]-target) <
+    Math.abs(ohmic.coarse.layer_absorption[i]-target)/3)
+}
+for (const key of ['r','t']) {
+  for (let j=0; j<2; j++) near(ohmic[key][j],optical[key][j],0.003)
+}
+for (const key of ['R','T','A']) near(ohmic[key],optical[key],0.001)
+near(ohmic.discrete_balance_error,0,1e-9)
+near(ohmic.A,ohmic.layer_absorption.reduce((s,v) => s+v,0),1e-14)
+near(quarter.A,0,0)
+near(yee({...base,layers:[{...layer,sigma_S_m:0}]}).R,quarter.R,0)
+for (const sigma_S_m of [-1,Infinity,null]) {
+  let rejected = false
+  try { yee({...base,layers:[{...layer,sigma_S_m}]}) } catch (e) { rejected = e instanceof RangeError }
+  check(rejected)
+}
