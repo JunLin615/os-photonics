@@ -292,3 +292,62 @@ intensities at two opposite phases and sample 512 boundary points.
 本例中固定 μ=0 时即便省略倏逝级也得到 500 µW。若 μ 可取整个单位圆盘，
 保留四级使最坏误差从 474.0 µW 降到 3.50 µW，满足 5 µW 预算。测试用两组
 相反相位的强度加权复算偏心圆盘的功率，并沿边界采样 512 点复核极值。
+
+## Harmonic sensitivity / 谐波截断敏感性
+
+Extend the Python request above. This option adds a single unfiltered
+H=2 stack to the H=1 calculation. It uses the same exterior channel
+ordering, directions, polarization bases and reference planes. It is
+available for all three selection metrics at normal incidence with
+only the zero order propagating in both exteriors, within the existing
+crossedports evaluation limit.
+
+在前述 Python 样例基础上增加一次未经倏逝级筛选的 H=2 全栈求解。
+检查两次计算的外部通道顺序、方向、偏振基和参考面一致。三种选级指标
+均可使用。受 crossedports 工作量限制，仅支持从 H=1 起算，正入射且
+两外侧均只有零级传播的情形。
+
+```python
+request["select"].update(compare_harmonics=2, tolerance=0.004)
+s = solve(request)["result"]["selection"]
+r = s["refinement"]
+print(s["status"], r["status"])
+if s["chosen"] is not None:
+    print(s["trials"][-1]["worst_W"], r["harmonic"]["worst_W"],
+          r["combined"]["worst_W"])
+```
+
+- selection still tests gap omission at H=1. refinement.harmonic compares
+  unfiltered H=1 against unfiltered H=2. refinement.combined compares
+  the chosen H=1 model directly against unfiltered H=2. The latter is
+  null when no prefix passes. Each comparison has its own worst drive
+  or coherence. Pair nominal errors subtract the H=2 reference.
+- refinement.status requires three passing comparisons at the same
+  tolerance and passive matrices. triangle_bound adds the two separate
+  worst errors in normalized units. The direct combined value can be
+  smaller. No higher-support selection is performed.
+- These are two finite model predictions. Agreement does not establish
+  continuum convergence. Disagreement can reflect both transverse support
+  and axial numerical changes. The check cannot isolate material errors.
+
+selection 仍只检验 H=1 时省略倏逝级的误差。refinement.harmonic 比较
+未筛选的 H=1 和 H=2，refinement.combined 直接比较选定的 H=1 模型
+与未筛选的 H=2。若未选出模型，后者为空。每个比较分别寻找最坏输入或
+相干度。两路输入的中心误差以 H=2 为减数。refinement.status 要求三个
+比较均通过相同容差且矩阵无源。triangle_bound 是前两项最坏误差的归一化
+和，实际联合差异可更小。不重新为 H=2 选级。两种有限截断吻合不能证明
+连续解收敛。差异也可能包括轴向数值变化，无法单独识别材料误差。
+
+At 1 mW, the example gives 3.500 µW omission and 0.932 µW harmonic
+difference. Both pass 4 µW separately, yet the combined 4.432 µW fails.
+Change the first pixel index to 2.6, front/rear powers to 0.3/0.7 mW
+and tolerance to 0.005. Even retaining all eight H=1 closed orders leaves
+5.621 µW harmonic difference. Tests check both against direct phase
+scans and verify a uniform half-wave stack has zero reflection and −1
+transmission amplitude.
+
+此例入射 1 mW，省略误差 3.500 µW，谐波差异 0.932 µW，分别满足
+4 µW 预算，联合差异 4.432 µW 超限。若首层首像素改为 2.6，两侧功率
+改为 0.3 和 0.7 mW，容差改为 0.005，保留 H=1 全部八个倏逝级后仍有
+5.621 µW 谐波差异。测试用相位扫描复核两例，并验证均匀半波厚度结构
+反射为零且透射振幅为 −1。
