@@ -91,3 +91,46 @@ for (const bad of [{harmonics:0},{harmonics:13},{ridge_n:[1,-0.01]},
   try { conical({...input,...bad}) } catch (e) { rejected=e instanceof RangeError }
   check(rejected,'invalid or unresolved geometry')
 }
+
+// SI near fields in vacuum with nonzero ky. A pure p wave has H along s.
+const nearfield={source:'synthetic',incident_W_m2:1000,probes:[{x_nm:40,y_nm:110}]}
+const empty=conical({...input,ridge_n:1,nearfield})
+const vacuum=empty.nearfield.layers[0].planes[3], Z0=376.730313668
+const e0=Math.sqrt(2000*Z0), ph=k*dot(empty.incident.direction,[40,110,vacuum.z_nm])
+const phaseScale=x=>[x*Math.cos(ph),x*Math.sin(ph)]
+near(vacuum.points[0].E_V_m,empty.incident.p_axis.map(v=>phaseScale(e0*v)),1e-8)
+near(vacuum.points[0].H_A_m,empty.incident.s_axis.map(v=>phaseScale(e0*v/Z0)))
+near(vacuum.points[0].generation_W_m3,0)
+
+// Opposite sides of a vertical wall share Dx, Ey, Ez and H. At fixed z,
+// shifting by one period retains the incoming Bloch phase.
+const walls={...nearfield,probes:[{x_nm:225,x_side:'-'},{x_nm:225,x_side:'+'},
+  {x_nm:1125,x_side:'-'}]}
+const wall=conical({...input,nearfield:walls})
+near(wall.layer_loss,result.layer_loss)
+const [left,right,repeat]=wall.nearfield.layers[0].planes[4].points
+const times=([a,b],[c,d])=>[a*c-b*d,a*d+b*c]
+near(times(times(input.ridge_n,input.ridge_n),left.E_V_m[0]),right.E_V_m[0],1e-9)
+near(left.E_V_m.slice(1),right.E_V_m.slice(1))
+near(left.H_A_m,right.H_A_m)
+check(left.generation_W_m3>1e8 && right.generation_W_m3===0,'one-sided heating')
+const bloch=k*input.period_nm*wall.incident.direction[0]
+near(repeat.E_V_m,left.E_V_m.map(z=>times(z,[Math.cos(bloch),Math.sin(bloch)])),1e-9)
+let rejected=false
+try { conical({...input,nearfield:{...nearfield,probes:[{x_nm:225}]}}) }
+catch (e) { rejected=e instanceof RangeError }
+check(rejected,'ambiguous vertical wall')
+
+// Physical volume integration versus the coherent layer loss matrices.
+const layered={...common,layers:[{thickness_nm,fill,ridge_n,groove_n},
+  {thickness_nm:80,fill:1,ridge_n:[1.4,0.05],groove_n}],
+  nearfield:{...nearfield,jones:[Math.SQRT1_2,[0,Math.SQRT1_2]]}}
+const mapped=conical(layered).nearfield
+const finer=conical({...layered,nearfield:{...layered.nearfield,x_intervals:64,z_intervals:16}}).nearfield
+for (const [i,l] of mapped.layers.entries()) {
+  check(l.flux_A>0 && Math.abs(l.volume_error)<3e-6 && l.load_error<1e-10,'layer audit')
+  check(Math.abs(finer.layers[i].z_change)<Math.abs(l.z_change)/8,'Simpson refinement')
+}
+const mismatch=mapped.interfaces[0].points[0]
+check(mismatch.series_jump<1e-10 && mismatch.reconstructed_jump>0.001,
+  'separate wall correction from Fourier boundary matching')
