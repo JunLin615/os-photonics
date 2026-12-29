@@ -15,7 +15,7 @@ const unit=a=>Array.isArray(a)&&a.length===3&&a.every(Number.isFinite)&&Math.abs
 
 module.exports=function cubereceiver({
   device,axis,x_axis:X,distance_m:D,size_m,irradiance_W_m2:I,reference_W=0,
-  analyzer=[[1,0],[0,0]],reference_phase_rad=0,wavefront='spherical',nodes=10,rtol=1e-5
+  mode_goal=false,analyzer=[[1,0],[0,0]],reference_phase_rad=0,wavefront='spherical',nodes=10,rtol=1e-5
 }) {
   check(device?.task==='cubewave','require a cubewave device')
   check(unit(axis)&&unit(X)&&Math.abs(dot(axis,X))<1e-12,'require orthonormal receiver axes')
@@ -27,7 +27,10 @@ module.exports=function cubereceiver({
     v.length===2&&v.every(Number.isFinite))&&Math.abs(norm(analyzer[0])+norm(analyzer[1])-1)<1e-12,
     'require complex unit Jones analyzer')
   check(Number.isInteger(nodes)&&nodes>=3&&nodes<=32&&positive(rtol)&&rtol<1,'invalid nodes or tolerance')
-  const source=cube(device)
+  check(typeof mode_goal==='boolean'&&(!mode_goal||device.spatial_check===true),
+    'mode_goal requires spatial_check on the device')
+  let apply
+  const source=cube(device,mode_goal?fn=>{apply=fn}:undefined)
   if(source.status!=='computed') return {status:'source_unresolved',source}
   const Y=axis.map((_,i)=>axis[(i+1)%3]*X[(i+2)%3]-axis[(i+2)%3]*X[(i+1)%3])
   const [W,H]=size_m,area=W*H,d=device.pitch_nm
@@ -39,7 +42,8 @@ module.exports=function cubereceiver({
   const far_zone_terms=[radius/distance_nm,1/(k*distance_nm),k*radius**2/(2*distance_nm)]
   check(distance_nm>radius&&k*distance_nm<1e10&&positive(area),'invalid far-zone geometry or phase range')
 
-  function integrate(N) {
+  function integrate(N,children) {
+    const row=children?.flatMap(()=>[[0,0],[0,0],[0,0]])
     const rule=quadrature(N)
     let collected=0,selected=0,omega=0,mode=[0,0]
     for(const a of rule) for(const b of rule) {
@@ -70,8 +74,19 @@ module.exports=function cubereceiver({
       // The reference phase is specified on the plane axis. Use a stable
       // path difference away from the axis, even for very small apertures.
       const excess=wavefront==='plane'?(x*x+y*y)/(r+D):0
-      mode=add(mode,scale(mul(F,phase(k*excess*1e9)),weight*amplitude/Math.sqrt(area)))
+      const localPhase=scale(phase(k*excess*1e9),weight*amplitude/Math.sqrt(area))
+      mode=add(mode,mul(F,localPhase))
+      if(row) {
+        const projection=ex.map((e,j)=>add(project(analyzer[0],[e,0]),project(analyzer[1],[ey[j],0])))
+        const factor=scale(localPhase,form(d/2)*(d/2)**3/(4*Math.PI))
+        children.forEach(({center,bits,contrast},i)=>{
+          const r=center.map((v,j)=>v+(bits[j]-.5)*d/2)
+          const p=mul(mul(phase(-k*dot(u,r)),factor),contrast)
+          projection.forEach((e,j)=>{row[3*i+j]=add(row[3*i+j],mul(p,e))})
+        })
+      }
     }
+    if(row) return row.map(v=>mul(v,phase(k*distance_nm)))
     return {collected,selected,omega,mode:mul(mode,phase(k*distance_nm))}
   }
   const a=integrate(nodes),b=integrate(2*nodes)
@@ -88,11 +103,27 @@ module.exports=function cubereceiver({
   const angular_span_rad=2*k*radius*Math.min(1,Math.hypot(W,H)/(2*D))
   const undersampled=phase_span_rad+angular_span_rad>nodes*Math.PI/2
   check([mean,beat_W,metric,cross_section_nm2,phase_span_rad,...b.mode].every(Number.isFinite),'nonfinite receiver output')
-  const valid=metric<=rtol&&!undersampled&&Math.max(...far_zone_terms)<=.01
+  let goal
+  if(apply) {
+    const low=apply(children=>integrate(nodes,children))
+    const high=apply(children=>integrate(2*nodes,children))
+    const {dual_residual,change,cells,lifted}=high
+    const error=(x,y)=>Math.hypot(...add(x,scale(y,-1)))
+    const lift_error_sqrt_W=error(lifted,b.mode)
+    const quadrature_change_sqrt_W=cells.reduce((s,c,i)=>
+      s+error(c.work_sqrt_W,low.cells[i].work_sqrt_W),0)
+    const scale_sqrt_W=Math.max(Number.MIN_VALUE,Math.sqrt(b.collected),Math.hypot(...change))
+    const resolved=Math.max(dual_residual,low.dual_residual,lift_error_sqrt_W/scale_sqrt_W,
+      quadrature_change_sqrt_W/scale_sqrt_W)<=rtol
+    goal={cells,dual_residual,lift_error_sqrt_W,quadrature_change_sqrt_W,resolved,
+      change_sqrt_W:change,mode_change_W:norm(add(b.mode,change))-norm(b.mode),
+      beat_change_W:2*Math.sqrt(reference_W)*mul(change,phase(-reference_phase_rad))[0]}
+  }
+  const valid=(!goal||goal.resolved)&&metric<=rtol&&!undersampled&&Math.max(...far_zone_terms)<=.01
   return {status:valid?'computed':'unresolved',solid_angle_sr:b.omega,cross_section_nm2,
     collected_W:b.collected,selected_W:b.selected,mode_sqrt_W:b.mode,mode_W:norm(b.mode),
     reference_W,beat_W,plus_W:(mean+beat_W)/2,minus_W:(mean-beat_W)/2,
-    diagnostics:{source:source.diagnostics,scattering_nm2:source.scattering_nm2,
+    ...(goal?{mode_goal:goal}:{}),diagnostics:{source:source.diagnostics,scattering_nm2:source.scattering_nm2,
       far_zone_terms,phase_span_rad,angular_span_rad,undersampled,nodes:2*nodes,metric,rtol,delta_collected_W,
       delta_selected_W,delta_mode_sqrt_W:delta_mode,beat_change_bound_W:2*Math.sqrt(reference_W)*delta_mode}}
 }

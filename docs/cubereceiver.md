@@ -102,3 +102,32 @@ the two projected cube amplitudes.
 
 若器件指定 refine_ijk，细化区域在各子格格心计算传播相位，形状因子使用半格距。
 未细化区域保持原格距。父格汇总偶极矩不再重复进入接收面积分。
+
+### Complex mode on a nested mesh / 嵌套网格复振幅
+
+```json
+{"task":"cubereceiver","mode_goal":true,"device":{"task":"cubewave","wavelength_nm":532,"pitch_nm":80,"cells":[{"ijk":[0,0,0],"n":[3,0.1]},{"ijk":[1,0,0],"n":[1.3,0.02]}],"spatial_check":true,"absorption_goal":false},"axis":[0,0.6,0.8],"x_axis":[1,0,0],"distance_m":0.001,"size_m":[0.0006,0.0004],"irradiance_W_m2":1000,"reference_W":1e-12,"analyzer":[[0.6,0],[0,0.8]],"nodes":6,"reference_phase_rad":0.7}
+```
+
+Request mode_goal and enable spatial_check on the source. Its original
+limits, warnings and rejection rules apply. The ordinary output retains
+the parent mesh. For the additional mode_goal result, the analyzer,
+finite aperture and reference wavefront give a complex row h acting on
+child field coefficients, including index contrast, volume and form
+factor. With child operator A and lifted field residual r, solve
+Aᵀz = hᵀ. The change in mode amplitude equals zᵀr. The Jones projection
+has already conjugated the analyzer. Sum cells[].work_sqrt_W as complex
+numbers before calculating the power change. Individual terms can cancel.
+
+lift_error_sqrt_W compares the lifted field projection to the original
+receiver. quadrature_change_sqrt_W sums the magnitudes of the changes
+in parent work at doubled aperture order. Both are screened relative to
+the larger of the collected amplitude scale and the mode change. A
+resolved flag covers that screen and the two linear residuals only.
+Recheck spatial and volume quadrature errors separately. A nearly dark
+port can require a tighter absolute amplitude check.
+
+合成例中，倾斜接收面配合椭圆检偏，网格全分后的复振幅变化约
+(−1.815 − 18.359i) × 10⁻⁹ √W。模式功率增加 6.977 fW，参考相位
+0.7 rad 的差分拍频读数却减少 26.431 fW。测试用独立全分正向求解
+核对两者。此处只比较两级离散，不能据此保证连续解精度或实测性能。
