@@ -56,3 +56,52 @@ for (const polarization of ["TE","TM"]) {
   const weak=calc({polarization,n:[1,1e-7]});
   near(weak.absorption_nm/(2e-7*k*area),1,1e-6);
 }
+
+// Compare all Stokes components against the exact Fourier sector
+// integral for homogeneous space, both outward normals.
+const cylinder=require("../os_photonics/cylinder.cjs");
+const stokes=[1,.2,.3,-.7];
+for (const side of ["upper","substrate"]) {
+  const request={...sample,angle_deg:17,substrate_n:1,diameter_cells:undefined};
+  const test=run({...request,collection:{side,na:.5,stokes}}).collection;
+  const exact=cylinder({...request,max_order:12,collection:{stokes,
+    axis_deg:side==="upper"?180:0,half_angle_deg:30}}).collection;
+  check(test.status==="computed");
+  test.stokes_nm.forEach((x,i)=>near(x,exact.stokes_nm[i]));
+}
+
+// Compare integration in observation angle with the existing spectral
+// variable integrals on both sides of the critical point.
+const top=calc({collection:{side:"upper",na:1,stokes:[1,1,0,0]}}).collection;
+const bottom=calc({collection:{na:1.5,stokes:[1,1,0,0]}}).collection;
+near(top.width_nm,fine.upper_nm);
+near(bottom.ordinary_nm,fine.ordinary_nm);
+near(bottom.supercritical_nm,fine.supercritical_nm);
+near(top.fraction+bottom.fraction,1);
+
+const experiment={"task":"subcylinder","wavelength_nm":532,"radius_nm":60,"gap_nm":0,"n":[1.5,0.02],"substrate_n":1.5,"polarization":"TM","collection":{"na":1.4,"inner_na":1,"angles_deg":[0,30,55],"stokes":[1,0,1,0],"irradiance_W_m2":1000,"length_y_m":0.001}};
+const pupil=run(experiment).collection;
+check(pupil.status==="computed");
+near(pupil.ordinary_nm,0);
+near(pupil.power_W*1e9,6.9361925,1e-7);
+near(pupil.rays[2].power_W_per_rad*1e9,6.05513986,1e-7);
+check(run({...experiment,order:5}).collection.status==="unresolved");
+
+// Supercritical radiation of a weak small disk at contact. Its x and y
+// electric line dipoles have equal excitation. With w=i u, the substrate
+// projection and Fresnel factors give Ep/Es=m*w*(v+w)/(v+m²*w).
+const m=1.5,u=Math.sqrt(.75*m*m-1),v=m/2,D=v*v+(m*m*u)**2;
+const weak=calc({wavelength_nm:2*Math.PI*R/x,n:1.0001,
+  collection:{na:m,angles_deg:[60],stokes:[1,0,1,0]}});
+const [I,Q,U,V]=weak.collection.rays[0].stokes_nm_per_rad;
+near(U/(I-Q),m*u*u*v*(m*m-1)/D,1e-4);
+near(-V/(I-Q),m*u*(v*v+m*m*u*u)/D,1e-4);
+const lineY=(Math.PI*x*x*(1.0001**2-1)*.8)**2*4*v*v/(v*v+u*u)*
+  Math.exp(-2*x*u)/(8*Math.PI*x/R);
+near((I-Q)/lineY,1,1e-4);
+for (const collection of [{na:1.6},{na:.5,inner_na:.6},{na:1,stokes:[1,1,1,0]},
+    {na:1,angles_deg:[90]},{na:1,length_y_m:1}]) {
+  let rejected=false;
+  try { calc({collection}) } catch { rejected=true }
+  check(rejected);
+}
