@@ -239,6 +239,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [crossed](docs/crossed.md) · Doubly periodic rectangular patterns / 双周期矩形图案
 - [interfaceimage](docs/interfaceimage.md) · Substrate collection microscopy / 基底侧散射成像
 - [conical](docs/conical.md) · Conical multilayer grating / 锥形入射多层条纹光栅
+- [submie](docs/submie.md) · Sphere above a dielectric plane / 透明基底上方球体多极散射
 - [interfacebody](docs/interfacebody.md) · Dipole feedback near a substrate / 基底附近的偶极反馈
 - [miefocus](docs/miefocus.md) · Focused sphere multipoles / 聚焦球多极展开
 - [voxfocus](docs/voxfocus.md) · Vector focus on finite 3D objects / 三维物体矢量聚焦照明
@@ -306,6 +307,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [channelcheck](docs/channelcheck.md) · Channel mode mesh and window checks / 波导模式网格与窗口检验
 - [bend](docs/bend.md) · Scalar beam propagation along changing channels / 纵向变化波导的标量光束传播
 - [fiberlaunch](docs/fiberlaunch.md) · Focal field coupling to LP₀₁ / 焦面复场与光纤基模耦合
+- [fiberhe](docs/fiberhe.md) · Vector HE11 fiber mode / 光纤 HE11 矢量模
 - [fiber](docs/fiber.md) · Step-index fiber fundamental mode / 阶跃光纤基模
 - [portdelay](docs/portdelay.md) · Wigner–Smith delay eigenchannels / 维格纳–史密斯延迟本征通道
 - [portfit](docs/portfit.md) · Scattering matrix fit and validation / 散射矩阵拟合与留出验证
