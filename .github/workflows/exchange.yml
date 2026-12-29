@@ -2,6 +2,9 @@ name: Synthetic exchange
 on:
   pull_request:
     paths:
+      - "os_photonics/pulse_feedback.py"
+      - "os_photonics/pulse.cjs"
+      - "examples/pulse_drift.py"
       - "examples/guide_exchange.py"
       - "os_photonics/guideheat.cjs"
       - "examples/sphere_heat.py"
@@ -40,7 +43,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: JunLin615/os-physics
-          ref: bc789470e3305e43513e86fc8b3b9399725fafab
+          ref: c02eef56d1c519d8b876d8063dbd834e85165fa2
           path: physics
           persist-credentials: false
       - run: |
@@ -61,3 +64,4 @@ jobs:
           python "$GITHUB_WORKSPACE/examples/finite_heat.py"
           python "$GITHUB_WORKSPACE/examples/sphere_heat.py"
           python "$GITHUB_WORKSPACE/examples/guide_exchange.py"
+          python "$GITHUB_WORKSPACE/examples/pulse_drift.py"
