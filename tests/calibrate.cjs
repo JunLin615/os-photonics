@@ -65,3 +65,22 @@ for (const specimens of [[part],[witness,part,part],...[
   try { solve({...transfer,specimens}); } catch(e) { rejected=e instanceof RangeError; }
   if (!rejected) throw Error("accepted invalid witness mapping");
 }
+
+// Three thicknesses all have R=0 at 600 nm. At 400 nm candidates
+// 150 and 450 coincide. At 900 nm 150 and 300 coincide.
+const options = [600,400,900].map(wavelength_nm=>({
+  quantity:"R",sigma:0.01,samples:[{...sample,wavelength_nm}]}));
+const threeFilms = {task:"calibrate",observations:[row],delta_chi2:1e-8,
+  candidates:[150,300,450].map(thickness_nm=>({substrate_n:1,layers:[{n:2,thickness_nm}]})),
+  probes:options};
+const plan = (count,max_sets)=>solve({...threeFilms,probe_plan:{count,max_sets}}).probe_plan;
+near(plan(1,3).min_separation,0);
+const pair = plan(2,3);
+near(pair.min_separation,100*27/91);
+near(pair.evaluated,3);
+if (pair.selected.join()!=="1,2") throw Error("failed to separate films");
+if (plan(2,2).status!=="over_budget") throw Error("exceeded study budget");
+const challenged=solve({...threeFilms,probe_plan:{count:2,max_sets:3},
+  observations:[row,{...row,...probe,id:"held",split:"holdout",value:0.36}]});
+near(challenged.probe_plan.min_separation,pair.min_separation);
+near(challenged.retained.length,3);

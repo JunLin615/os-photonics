@@ -43,9 +43,54 @@ function scoring(rows,spec) {
   };
 }
 
+// Choose a finite set of independent follow-up observations by their
+// weakest pairwise separation in units of stated instrument uncertainty.
+function planProbes(plan,retained,probes,predicted) {
+  const {count,max_sets} = plan
+  check(Number.isSafeInteger(count) && count>0 && count<=probes.length &&
+    Number.isSafeInteger(max_sets) && max_sets>0, "specify probe count and positive set budget")
+  check(probes.every(p=>Number.isFinite(p.sigma) && p.sigma>0),
+    "every probe requires a positive standard uncertainty")
+  if (retained.length<2) return {status:"one_candidate",evaluated:0,selected:null}
+  let sets=1
+  for (let i=1;i<=Math.min(count,probes.length-count);i++) {
+    sets=Math.round(sets*(probes.length-i+1)/i)
+    if (!Number.isSafeInteger(sets) || sets>max_sets)
+      return {status:"over_budget",evaluated:0,selected:null}
+  }
+  let selected=null, weakest_pair=null, min_separation=-1
+  const indices=Array.from({length:count},(_,i)=>i)
+  for (let step=0;step<sets;step++) {
+    let separation=Infinity, pair=null
+    for (let i=0;i<retained.length;i++) for (let j=0;j<i;j++) {
+      let distance=0
+      for (const k of indices) distance=Math.hypot(distance,
+        (predicted[k][i]-predicted[k][j])/probes[k].sigma)
+      check(Number.isFinite(distance),"unresolved probe separation")
+      if (distance<separation) {
+        separation=distance
+        pair=[retained[j],retained[i]]
+      }
+    }
+    if (separation>min_separation) {
+      selected=indices.slice()
+      weakest_pair=pair
+      min_separation=separation
+    }
+    let k=count-1
+    while (k>=0 && indices[k]===probes.length-count+k) k--
+    if (k>=0) {
+      indices[k]++
+      for (let j=k+1;j<count;j++) indices[j]=indices[j-1]+1
+    }
+  }
+  return {status:"enumerated",evaluated:sets,selected,weakest_pair,min_separation,
+    predictions:selected.map(k=>predicted[k])}
+}
+
 // Enumerate a user-supplied finite design set. No priors or confidence
 // levels are attached to the caller's chi-square tolerance.
-module.exports = function calibrate({candidates, observations, probes=[],
+module.exports = function calibrate({candidates, observations, probes=[],probe_plan,
                                     delta_chi2, process=[], correlations={}, specimens}) {
   check(Number.isFinite(delta_chi2) && delta_chi2>=0, "invalid delta_chi2");
   check(Array.isArray(observations) && observations.length &&
@@ -148,11 +193,14 @@ module.exports = function calibrate({candidates, observations, probes=[],
     const min = Math.min(...values), max = Math.max(...values);
     return {min,max,span:max-min};
   }
-  const predictions = probes.map(row=>range(retained.map(i=>predict(candidates[i],row))));
+  const predicted = probes.map(row=>retained.map(i=>predict(candidates[i],row)));
+  const predictions = predicted.map(range);
+  const followup = probe_plan===undefined ? {} :
+    {probe_plan:planProbes(probe_plan,retained,probes,predicted)};
   const first = candidates[retained[0]].layers;
   const thickness_nm = retained.every(i=>candidates[i].layers.length===first.length)
     ? first.map((_,j)=>range(retained.map(i=>candidates[i].layers[j].thickness_nm))) : null;
-  return {scores,rejected,retained,thickness_nm,predictions,
+  return {...followup,scores,rejected,retained,thickness_nm,predictions,
     ...(mappings.size ? {specimens,observation_specimens:observations.map(({id,specimen})=>
       ({id,specimen})),probe_specimens:probes.map(p=>p.specimen)} : {})};
 };

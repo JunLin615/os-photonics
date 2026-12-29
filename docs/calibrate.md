@@ -103,3 +103,46 @@ changes do not establish a broadband guarantee or production yield.
 变化均小于 0.0003 W。仅标称厚度同时达到示例要求，即泄漏至多 0.042 W、
 信号至少 0.700 W。单层见证片不足以判定成品合格。离散波长结果不能保证
 连续波段表现或批次良率。
+
+## Selecting follow-up observations / 选择追加观测
+
+```python
+from os_photonics import solve
+def point(w):
+    return dict(quantity="R", sigma=0.01,
+                samples=[dict(wavelength_nm=w, angle_deg=0, polarization="s", weight=1)])
+case = dict(task="calibrate", delta_chi2=1e-8,
+            candidates=[dict(substrate_n=1, layers=[dict(n=2, thickness_nm=d)])
+                        for d in [150,300,450]],
+            observations=[dict(point(600), id="fit", kind="synthetic", split="fit",
+                               source="Airy", specimen="A", instrument="ideal", value=0)],
+            probes=[point(w) for w in [600,400,900]],
+            probe_plan=dict(count=2, max_sets=3))
+plan = solve(case)["result"]["probe_plan"]
+assert plan["selected"] == [1,2]
+```
+
+For each subset of count distinct probe indices, compare every pair
+of retained candidates. Divide each predicted power difference by the
+probe's positive standard uncertainty sigma. Maximize the smallest
+Euclidean distance across pairs. This assumes independent errors for
+future observations. It does not include correlated drift or unknown
+model discrepancy. Historical holdouts never enter the objective.
+Ties in floating-point scores keep the first subset in index order.
+selected indexes probes from zero. Each selected prediction vector
+follows retained order. weakest_pair indexes the original candidates.
+The calculation reports over_budget without ranking if the subset count
+exceeds max_sets. Cost per subset scales quadratically in retained count.
+
+All three synthetic films have R = 0 at 600 nm. At 400 nm the 150 and
+450 nm films coincide. At 900 nm the 150 and 300 nm films coincide.
+Combining both distinguishes every pair with minimum separation
+(27/91)/0.01 ≈ 29.67. This applies only to the three stated candidates.
+
+追加观测须给出正标准不确定度 sigma。穷举指定数量的探针组合，对每对
+保留候选按标准不确定度归一化功率差，取欧氏距离，再选择最小距离最大
+的组合。假设追加观测的误差独立，不包括相关漂移与模型误差，留出数据
+不参与选点。组合数超出 max_sets 时不排序。每组成本随候选数平方增长。
+selected 为从零开始的探针序号，预测值按 retained 排列，weakest_pair
+指向原始候选。示例三种膜厚在 600 nm 均无反射，单测 400 或 900 nm
+仍有重合，合用后最小标准化距离约 29.67。只对给定候选集合有效。
