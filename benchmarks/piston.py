@@ -113,4 +113,55 @@ for j in range(2):
                         fixed_port_e=matched["expected_e"], window_s=data["sensors"][j]["window_s"],
                         mean_nm=float(mean), coherence=[float(c.real),float(c.imag)],
                         expected_e=counts.tolist(), gap=float(abs(c-exact))))
+
+    if j == 0:
+        uniform = matched
+
+
+def triangular(n, reverse, extra_twist):
+    # u=x/20 mm, v=y/10 mm. Keep the actual signed affine control.
+    # The second control deliberately multiplies it by v in Photonics.
+    points = [[i/n,j/n] for j in range(n+1) for i in range(n+1)]
+    faces = []
+    for j in range(n):
+        for i in range(n):
+            a = j*(n+1)+i
+            b,c,d = a+1,a+n+2,a+n+1
+            faces.extend([[a,b,d],[b,c,d]] if reverse else [[a,b,c],[a,c,d]])
+    rows = []
+    for z in field:
+        def path_nm(u,v):
+            value = (1-v)*((1-u)*z[0,0]+u*z[0,1])+v*((1-u)*z[1,0]+u*z[1,1])
+            return float(2*value*(v if extra_twist else 1))
+        rows.append([path_nm(*p) for p in points])
+    shutter = [0,.001] if extra_twist else data["sensors"][0]["window_s"]
+    return dict(task="phaseface",wavelength_nm=W,receiver_uv=dict(vertices=points,triangles=faces),
+                orders=[[0,0]],opd_nm=rows,
+                source="synthetic uv twist" if extra_twist else "os-physics 45e0f5c signed Q1",
+                exposure=dict(times_s=data["times_s"],clock="area_history s",window_s=shutter,
+                              theta_rad=math.pi/2,rate_e_s=q["rate_e_s"],interpolation="linear"))
+
+
+# Synthetic additional control z = 6 nm * u * v * (t/1 ms).
+# Moment E[(u v t')^k] = (k+1)^(-3). For power use two pupil
+# samples with a shared t', giving E[((uv-u'v')t')^k].
+def delta(k):
+    return sum((-1)**i*math.comb(k,i)/((1+i)*(1+k-i))**2 for i in range(k+1))
+
+
+reference = sum((6j*K)**k/((1+k)**3*math.factorial(k)) for k in range(15))
+power = sum((-1)**(k//2)*(6*K)**k*delta(k)/math.factorial(k+1) for k in range(0,15,2))
+for reverse in (False,True):
+    cases = [triangular(1,reverse,False)]+[triangular(n,reverse,True) for n in (1,2,4,8)]
+    modes = [r["result"]["modes"][0] for r in solve(cases)]
+    np.testing.assert_allclose(modes[0]["expected_e"],uniform["expected_e"],rtol=0,atol=1e-8)
+    assert abs(modes[0]["mean_power"]-uniform["coupled"])<1e-12
+    records.append(dict(affine=True,reverse=reverse,**modes[0]))
+    for n,m in zip((1,2,4,8),modes[1:]):
+        bias = m["mean_amplitude"][1]-reference.imag
+        gap = m["mean_power"]-power
+        assert .00495 < bias*n*n*(-1 if reverse else 1) < .00498
+        assert abs(gap)<.000034/n**4
+        records.append(dict(synthetic_twist=True,n=n,reverse=reverse,
+                            imag_bias=bias,power_bias=gap,**m))
 print(json.dumps(records))
