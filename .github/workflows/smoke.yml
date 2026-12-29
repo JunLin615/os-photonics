@@ -32,6 +32,7 @@ jobs:
           python "$GITHUB_WORKSPACE/tests/smoke.py"
           python "$GITHUB_WORKSPACE/examples/dichroic.py"
           python "$GITHUB_WORKSPACE/examples/robust_dichroic.py"
+          python "$GITHUB_WORKSPACE/examples/witness_system.py"
           python "$GITHUB_WORKSPACE/benchmarks/references.py"
           python "$GITHUB_WORKSPACE/examples/spectral_validation.py"
           python "$GITHUB_WORKSPACE/benchmarks/grating_comparison.py"

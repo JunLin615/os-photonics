@@ -67,3 +67,41 @@ on the witness, with R = ((4−1.5)/(4+1.5))². The 300 nm alternative gives
 a half wave with R = 0.04. The full-rate product is checked separately.
 见证片按半速沉积，两个候选分别得到四分之一波与半波厚度。全速成品
 的 400 nm 留出反射率只用于检验。以上均为合成条件。
+
+## From a single witness to two bands / 单层见证片与双波段判断
+
+Run `python examples/witness_system.py` after installation. The synthetic
+D500 design from [robust_dichroic.py](../examples/robust_dichroic.py)
+has eight H/L pairs. Compare independent common H and L thickness scales
+of 0.99, 1 and 1.01. A characteristic matrix generates the observations
+independently of the film recursion. The H witness has a 0.95 deposition
+factor on index 1.46. Use its 800 nm normal-incidence R with a synthetic
+standard uncertainty 0.0005 and Δχ² = 1. All three L scales survive at
+H scale 1. The held-out 532 nm p observation at 50° on the finished
+part separates them (χ² > 300 for both perturbed designs).
+
+| L scale / L 膜厚比例 | Pump leakage W / 激发泄漏 | Signal W / 信号通过 |
+| ---: | ---: | ---: |
+| 0.99 | 0.044079 | 0.707926 |
+| 1 | 0.039790 | 0.701261 |
+| 1.01 | 0.036247 | 0.696953 |
+
+The [cone](cone.md) uses 45° tilt, 5° half-angle and 0.25 relative edge
+irradiance. At 532 nm the Stokes vector is [1,1,0,0] W. The signal
+is 1 W unpolarized split equally at 50 nm intervals from 550 to 900 nm.
+Going from 2×8 to 4×16 rays changes the powers by less than 0.0003 W.
+Only the nominal candidate meets both illustrative limits, leakage
+≤ 0.042 W and signal ≥ 0.700 W. These discrete lines and quadrature
+changes do not establish a broadband guarantee or production yield.
+
+安装后运行上述脚本。用独立特征矩阵生成模拟观测。D500 八对膜层的高低
+折射率材料各有三种厚度比例，分别为 0.99、1 和 1.01。高折射率单层
+见证片基底折射率 1.46，沉积比例 0.95。以 800 nm 正入射反射率拟合，
+设标准不确定度 0.0005、Δχ² 为 1。高折射率层比例锁定为 1，低折射率层
+三种比例仍全部保留。成品在 50°、532 nm 的 p 偏振留出数据能区分三者。
+
+倾角 45°、半角 5°、边缘相对辐照度 0.25。激发为上列 Stokes 矢量，信号为
+550 到 900 nm 每隔 50 nm 等功率采样的 1 W 非偏振光。角度加密后两项功率
+变化均小于 0.0003 W。仅标称厚度同时达到示例要求，即泄漏至多 0.042 W、
+信号至少 0.700 W。单层见证片不足以判定成品合格。离散波长结果不能保证
+连续波段表现或批次良率。
