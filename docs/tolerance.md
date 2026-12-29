@@ -1,0 +1,103 @@
+# Coating process sensitivity / 镀膜工艺灵敏度
+
+Run `node tests/tolerance.cjs` from the repository root using Node 18+.
+Use one [coherent film](../README.md) input per wavelength, angle and
+polarization. Keep inputs, material sources and process assumptions with
+the calculation. The example is synthetic.
+
+使用 Node 18+ 在仓库根目录运行 `node tests/tolerance.cjs`。每个波长、
+角度和偏振使用一组[相干膜系](../README.md)输入。复算时保留输入、材料
+来源和工艺假设。下例为合成算例。
+
+```js
+const tolerance = require('./os_photonics/tolerance.cjs')
+const input = {
+  wavelength_nm:532, polarization:'s', substrate_n:1.5,
+  layers:[{n:2, thickness_nm:60, material_id:'H', bounds_nm:[58,62]}],
+  allowed_materials:['H'], limits:{R:[0.2,1]},
+  scenarios:[{id:'batchA', relative:0.01, delta_nm:[1], points:[
+    {x_mm:-5, y_mm:0, weight:3, relative:-0.01},
+    {x_mm: 5, y_mm:0, weight:1, relative: 0.01}
+  ]}]
+}
+const result = tolerance(input)
+console.log(result.nominal, result.sensitivities, result.scenarios[0])
+```
+
+At normal incidence the nominal R is 0.203378. The two thicknesses are
+61 and 62.2 nm, giving weighted mean R ≈ 0.204519. Both meet the optical
+limit. Only the first meets the process bounds, so pass_fraction is 0.75.
+
+正入射时标称反射率为 0.203378。两处膜厚分别为 61 和 62.2 nm，加权
+平均反射率约 0.204519。两处都满足光学指标，仅第一处满足工艺限制，
+所以 pass_fraction 为 0.75。
+
+## Local derivatives / 局部导数
+
+Use at least one layer in incident-to-substrate order. R, T and A are
+power fractions referenced to incident normal flux. A covers finite
+layers only. The film convention is exp(−iωt), +z into the coating,
+angle_deg in the xz plane, s along y and p in the incidence plane.
+Layer indices start at 0. For each layer the kernel varies only that
+thickness, keeping optical constants fixed. It evaluates slopes at
+step_nm (default 0.1 nm) and half that step. Results use the smaller
+step. slope_change_per_nm is the absolute change between slopes,
+a refinement diagnostic without a guaranteed error bound.
+The scheme switches from central to second-order forward slopes if the
+larger step would reach negative thickness. The forward second difference
+estimates curvature with first-order accuracy. Check curvature near a
+stationary point and vary step_nm before ranking layers. Derivative
+probes can cross manufacturing limits. Scenarios use new film solves.
+
+至少给出一层，按入射侧到基底顺序排列，下标从 0 开始。R、T、A 以入射
+法向功率归一化，A 仅含有限膜层。时间约定 exp(−iωt)，+z 指向膜内，
+angle_deg 位于 xz 面内，s 沿 y，p 在入射面内。每次仅改变一层厚度，
+保持光学常数不变。在 step_nm（默认 0.1 nm）及其一半计算斜率，返回
+较小步长的结果。slope_change_per_nm 是两次斜率的绝对差，仅用于
+判断步长敏感性。若较大步长会导致负膜厚，则改用二阶前向斜率，此时
+曲率为一阶精度。驻点附近检查曲率，比较各层前需改变步长复核。
+导数探针允许跨出制造约束。各场景直接重算膜系。
+
+## Batch and spatial offsets / 批次和空间偏差
+
+Each scenario has a unique id. A common relative error describes
+correlated deposition drift, while delta_nm supplies a signed vector
+with one offset per layer. Point offsets use the same convention.
+Both default to zero and add relative to the nominal thickness d.
+
+每个场景有唯一 id。relative 是全层共用的相对漂移，delta_nm 是按层
+排列的有符号偏移向量。点位使用相同约定。偏移默认均为零，相对标称
+厚度 d 叠加。
+
+```text
+d_actual[i] = d[i] × (1 + batch.relative + point.relative)
+              + batch.delta_nm[i] + point.delta_nm[i]
+```
+
+Each point supplies x_mm and y_mm on the coating plane in a common
+user-defined local frame. The default point is the origin. Weights
+are positive (default 1), normalized within the scenario, and represent
+sampled area or incident power. Mean powers assume independent local
+plane stacks and incoherent addition. The solver performs no interpolation
+or lateral diffraction. Minimum and maximum cover sampled points only.
+
+各点提供膜面统一局部坐标系下的 x_mm、y_mm，原点由调用者指定。省略
+点位列表时取原点。正权重（默认 1）在场景内归一化，可表示面积或
+入射功率。平均功率假定各点为独立平面膜系，按非相干方式求和。
+未做空间插值或横向衍射。最值只覆盖给出的点。
+
+Optional allowed_materials compares each layer's material_id by exact
+string equality. The caller supplies the mapping to optical constants.
+Layer bounds_nm and R,T,A limits are inclusive. Only power comparisons
+use absolute slack power_atol (default 1e−12, set 0 for strict comparison).
+A negative realized thickness is invalid. Other violations retain
+predictions and reasons. pass requires all sampled points to pass,
+and pass_fraction sums their passing weights. It describes these samples
+only. Inferring production yield requires representative process data.
+
+可选的 allowed_materials 按字符串精确比较各层 material_id。材料标识
+到光学常数的映射由调用者提供。膜厚 bounds_nm 和 R、T、A 限值均含
+端点。仅功率比较使用绝对容差 power_atol（默认 1e−12，严格比较可设为 0）。
+负膜厚输入无效。其他超限情况保留预测和原因。pass 要求全部采样点
+合格，pass_fraction 是合格点的归一化权重之和。推断生产良率仍需
+有代表性的工艺数据。
