@@ -1,6 +1,8 @@
 "use strict";
 
 const kernels = {
+  channelcheck: () => require("./channelcheck.cjs"),
+  mueller: () => require("./mueller.cjs"),
   recipe: () => require("./recipe.cjs"),
   polarimetry: () => require("./polarimetry.cjs"),
   yee: () => require("./yee.cjs"),

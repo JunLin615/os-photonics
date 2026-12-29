@@ -51,6 +51,11 @@ module.exports = {
     "description": "Analyzer readings to Stokes with held-out checks / 检偏器读数拟合斯托克斯矢量",
     "guide": "docs/polarimetry.md"
   },
+  "mueller": {
+    "group": "Coatings / 膜系",
+    "description": "Mueller matrix estimation and physical checks / 穆勒矩阵反演与物理性检查",
+    "guide": "docs/mueller.md"
+  },
   "design": {
     "group": "Design and data / 设计和数据",
     "description": "compare constrained candidates / 约束下比较方案",
@@ -355,6 +360,11 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "Scalar beam propagation along changing channels / 纵向变化波导的标量光束传播",
     "guide": "docs/bend.md"
+  },
+  "channelcheck": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Channel mode mesh and window checks / 波导模式网格与窗口检验",
+    "guide": "docs/channelcheck.md"
   },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",
