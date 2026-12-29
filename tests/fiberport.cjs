@@ -2,7 +2,7 @@
 const fiberport=require('../os_photonics/fiberport.cjs');
 const fiberhe=require('../os_photonics/fiberhe.cjs');
 const focus=require('../os_photonics/focus.cjs');
-function check(ok) { if (!ok) throw Error('unexpected HE11 projection'); }
+function check(ok) { if (!ok) throw Error('unexpected fiber projection'); }
 function near(x,y,t=1e-8) { if (!(Math.abs(x-y)<t)) throw Error(x+' vs '+y); }
 const grid=x=>Array.from({length:8},()=>Array(12).fill([x,0]));
 const input={wavelength_nm:1550,n_core:1.8,n_clad:1,radius_nm:350,
@@ -13,17 +13,21 @@ check(r.forward_to_pupil>0.77 && r.backward_to_pupil>0.02);
 near(r.fine.forward[1][1],0,1e-18);
 
 // Disk quadrature independent of the Bessel transform, split at the core.
-const points_nm=[],weights=[];
-for (let panel=0;panel<14;panel++) for (const [x,w] of [
-  [0.8611363115940526,0.34785484513745385],[0.3399810435848563,0.6521451548625461]
-]) for (const sign of [-1,1]) {
-  const r=350*(panel+(1+sign*x)/2);
-  for (let j=0;j<32;j++) {
-    const phi=2*Math.PI*j/32;
-    points_nm.push([r*Math.cos(phi),r*Math.sin(phi)]);
-    weights.push(175*w*r*2*Math.PI/32);
+function diskGrid(step,panels,angles,shift=0) {
+  const points=[],areas=[];
+  for (let panel=0;panel<panels;panel++) for (const [x,w] of [
+    [0.8611363115940526,0.34785484513745385],[0.3399810435848563,0.6521451548625461]
+  ]) for (const sign of [-1,1]) {
+    const r=step*(panel+(1+sign*x)/2);
+    for (let j=0;j<angles;j++) {
+      const phi=2*Math.PI*(j+shift)/angles;
+      points.push([r*Math.cos(phi),r*Math.sin(phi)]);
+      areas.push(step*w*r*Math.PI/angles);
+    }
   }
+  return [points,areas];
 }
+const [points_nm,weights]=diskGrid(350,14,32);
 const mx=fiberhe({...input,points_nm}),my=fiberhe({...input,points_nm,polarization_rad:Math.PI/2});
 const source='synthetic mixed-direction trace';
 const samples=mx.fields.map((f,i)=>{
@@ -109,3 +113,66 @@ for (const [tilt_xy,base] of [[[0.25,0],along],[[0,0.25],across]]) {
 const odd=grid(1).map(row=>row.map((_,i)=>[Math.cos(i*Math.PI/6),0]));
 const dark=fiberport({...input,focus:{...input.focus,ex:odd},center_nm,max_relative_drop:0.05});
 check(dark.alignment.status==='unresolved' && dark.alignment.relative_drop===null);
+
+// Mixed bidirectional HE11, TE01 and TM01 in a guide above cutoff.
+const fiberhigher=require('../os_photonics/fiberhigher.cjs');
+const guide={wavelength_nm:1550,n_core:1.8,n_clad:1,radius_nm:500};
+const [coords,areas]=diskGrid(250,28,16,0.5);
+const basis=[0,Math.PI/2].map(polarization_rad=>
+  fiberhe({...guide,polarization_rad,points_nm:coords}));
+basis.push(...fiberhigher({...guide,points_nm:coords}).modes);
+const forward=[[0.5,0],[0,0.2],[0.3,0.4],[-0.5,0.1]];
+const backward=[[0,0.2],[-0.1,0],[0.2,-0.1],[0,0.3]];
+const mixed=coords.map((point_nm,i)=>{
+  function combine(key,sign) {
+    return [0,1].map(j=>[0,1].map(k=>basis.reduce((a,m,b)=>
+      a+(forward[b][k]+sign*backward[b][k])*m.fields[i][key][j][0],0)));
+  }
+  return {point_nm,weight_nm2:areas[i],
+    E_V_m:combine('E_V_m',1),H_A_m:combine('H_A_m',-1)};
+});
+const request={...guide,samples:mixed,source:'known four-mode superposition',include_higher:true};
+const all=fiberport(request);
+check(all.mode_names.join(',')==='HE11_x,HE11_y,TE01,TM01' && !all.single_mode);
+for (const [name,expected] of [['forward',forward],['backward',backward]]) {
+  for (let j=0;j<4;j++) for (let k=0;k<2;k++) near(all[name][j][k],expected[j][k],1e-5);
+}
+near(all.forward_W,0.80,1e-5);
+near(all.backward_W,0.19,1e-5);
+near(all.input_net_W,0.61,1e-5);
+near(all.unassigned_net_W,0,1e-5);
+check(all.window_response.max_forward_error<1e-5);
+const basic=fiberport({...request,include_higher:false});
+near(basic.unassigned_net_W,0.37,1e-5);
+check(basic.forward.length===2);
+
+// Remove a quadrant. Predict the signed leakage for a pure forward
+// TE01 field without fitting the sampled data.
+const partial=mixed.map((s,i)=>({...s,...basis[2].fields[i]}))
+  .filter(({point_nm:[x,y]})=>x<0||y<0);
+const crop=fiberport({...request,samples:partial});
+check(crop.window_response.max_forward_error>0.2);
+check(crop.window_response.max_backward_leakage>1e-3);
+for (const name of ['forward','backward']) for (let i=0;i<4;i++)
+  near(crop[name][i][0],crop.window_response[name][i][2],1e-12);
+
+// An imposed third azimuthal harmonic lies outside this basis.
+// No assumption that this prescribed trace solves a propagation problem.
+const other=mixed.map((s,i)=>{
+  const f=basis[2].fields[i],factor=Math.SQRT2*Math.cos(3*Math.atan2(s.point_nm[1],s.point_nm[0]));
+  const scale=v=>v.map(z=>z.map(x=>factor*x));
+  return {...s,E_V_m:scale(f.E_V_m),H_A_m:scale(f.H_A_m)};
+});
+const omitted=fiberport({...request,samples:other});
+near(omitted.forward_W+omitted.backward_W,0,1e-22);
+near(omitted.unassigned_net_W,1,1e-5);
+const below=fiberport({...input,source,focus:undefined,samples,include_higher:true});
+check(below.higher_status==='below_cutoff'&&below.single_mode&&below.forward.length===2);
+near(below.forward_W,p.forward_W);
+const edge=fiberport({...request,radius_nm:guide.radius_nm*all.cutoff_V/all.V,samples:mixed.slice(0,8)});
+check(edge.higher_status==='cutoff_band'&&edge.single_mode===null&&edge.forward.length===2);
+for (const bad of [{...input,include_higher:true},{...request,include_higher:'yes'}]) {
+  let failed=false;
+  try {fiberport(bad);} catch {failed=true;}
+  check(failed);
+}
