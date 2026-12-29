@@ -37,7 +37,7 @@ function wave([[x,y],d,s,j,e]){
   return [c,derivative(d),derivative(s),derivative(j),e+.5*(abs(d)+abs(s)+abs(j)+e)**2+1e-13*(1+Math.abs(x))]
 }
 
-module.exports=function configure(media,thickness,angle,pol,[lo,hi]=[1,1],radii=[],quantity='T',window,angles=[angle,angle],errors=[],pointRadii){
+module.exports=function configure(media,thickness,angle,pol,[lo,hi]=[1,1],radii=[],quantity='T',window,angles=[angle,angle],errors=[],pointRadii,loss){
   const indexDisk=[0,...errors.map(pair=>Math.hypot(...pair)),0]
   const path=thickness.map((d,i)=>[[Math.PI*d*(lo+hi),0],zero,
     [Math.PI*d*(hi-lo),0],zero,2*Math.PI*(radii[i]??0)])
@@ -49,7 +49,7 @@ module.exports=function configure(media,thickness,angle,pol,[lo,hi]=[1,1],radii=
     thickness.forEach((d,i)=>{
       const h=pointRadii[i]
       path[i]=product(multiplier,[[d,0],[order[0]===i?h:0,0],zero,
-        [order[1]===i?h:0,0],order[0]===i||order[1]===i?0:h])
+        [!loss&&order[1]===i?h:0,0],order[0]===i||(!loss&&order[1]===i)?0:h])
     })
   }
   if(![media[0],media.at(-1)].every(m=>typeof m==="number"||Array.isArray(m)&&m[1]===0)||
@@ -65,6 +65,7 @@ module.exports=function configure(media,thickness,angle,pol,[lo,hi]=[1,1],radii=
       const layers=media.map((m,i)=>{
         const x=indexAt(m,a),y=indexAt(m,b)
         const n=[times(add(x,y),.5),times(add(y,times(x,-1)),.5),zero,zero,indexDisk[i]??0]
+        if(loss&&i===loss.index)n[3]=[0,loss.radius]
         const eps=product(n,n),q=root(plus(eps,transverse))
         return {q,Y:pol==="s"?q:ratio(eps,q)}
       })

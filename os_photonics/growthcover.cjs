@@ -7,7 +7,7 @@ const named=x=>typeof x==="string"&&x.trim()
 // Independent thickness coordinates in growth order. At the end of
 // stage j only the first j layers exist, with the newest on top.
 module.exports=function growthcover({source,instrument,kind,layers,observations,
-    witness,product,resolution_nm,max_boxes=4096,method='reflection'}){
+    witness,product,resolution_nm,max_boxes=4096,method='reflection',extinction}){
   const direct=method==='taylor'
   check(direct||method==='reflection','Unknown growth method')
   check(named(source)&&named(instrument)&&["synthetic","measured"].includes(kind)
@@ -16,6 +16,13 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
     &&max_boxes>=1&&max_boxes<=32768&&Array.isArray(observations)&&observations.some(o=>o.split==="fit"),
     "Check metadata, growth ranges, fit and limits")
   check(observations.reduce((s,o)=>s+o.samples.length,0)*layers.length*max_boxes<=2e6,"Reduce search")
+  // One unknown constant extinction coefficient, shared across observations.
+  const variable=extinction!==undefined
+  const k=variable?extinction.stage-1:-1
+  if(variable)check(direct&&Number.isInteger(k)&&k>=0&&k<layers.length
+    &&Number.isFinite(layers[k].n)&&layers[k].n>0&&pair(extinction.range)
+    &&extinction.range[0]>=0&&Number.isFinite(extinction.resolution)&&extinction.resolution>0,
+    "Require Taylor, stage with real scalar n and nonnegative extinction range")
   const ids=new Set()
   function prepare(o){
     const {id,stage:j,specimen,split,value,abs_error:e,samples,quantity}=o
@@ -37,8 +44,18 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
       if(!direct)return compile(stack,s)
       const at=require("./materials.cjs").indexAt
       const media=[incident_n,...stack.layers.map(l=>l.n),substrate_n].map(m=>at(m,s.wavelength_nm))
-      return (center,radius)=>require("./taylordisk.cjs")(media,center,s.angle_deg,
-        s.polarization,scale_range,[],quantity,undefined,undefined,[],radius)(s.wavelength_nm,s.wavelength_nm)
+      return (center,radius,kRange)=>{
+        const active=variable&&k<j
+        const m=media.slice()
+        let loss
+        if(active){
+          const [a,b]=kRange
+          loss={index:j-k,radius:(b-a)/2}
+          m[j-k]=[layers[k].n,a+loss.radius]
+        }
+        return require("./taylordisk.cjs")(m,center,s.angle_deg,
+          s.polarization,scale_range,[],quantity,undefined,undefined,[],radius,loss)(s.wavelength_nm,s.wavelength_nm)
+      }
     })
     const total=samples.reduce((a,b)=>a+b.weight,0)
     check(Number.isFinite(total),"Weight overflow")
@@ -49,7 +66,7 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
         const keys=["center","slope","drift","angular","radius"]
         const terms=keys.map(()=>0)
         rays.forEach((run,i)=>{
-          const result=run(center,radius)
+          const result=run(center,radius,box[layers.length])
           keys.forEach((key,k)=>{terms[k]+=samples[i].weight/total*result[key]})
         })
         const error=terms.slice(1).reduce((s,v)=>s+Math.abs(v),1e-12)
@@ -68,6 +85,7 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
   }
   const rows=observations.map(prepare),fit=rows.filter(o=>o.split==="fit")
   const queue=[layers.map(l=>l.range_nm)],boxes=[]
+  if(variable)queue[0].push(extinction.range)
   let visited=0,budget=false
   for(let i=0;i<queue.length;i++){
     const box=queue[i]
@@ -79,9 +97,9 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
       if(a<u||b>v)inside=false
     }
     if(reject)continue
-    const widths=box.map(([a,b])=>b-a)
+    const widths=box.map(([a,b],i)=>(b-a)/(i===layers.length?extinction.resolution:resolution_nm))
     const j=widths.indexOf(Math.max(...widths))
-    if(!inside&&widths[j]>resolution_nm){
+    if(!inside&&widths[j]>1){
       const [a,b]=box[j],m=a+(b-a)/2
       if(queue.length+2<=max_boxes&&m>a&&m<b){
         for(const sub of [[a,m],[m,b]])queue.push(box.map((x,k)=>k===j?sub:x))
@@ -89,13 +107,13 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
       }
       budget=true
     }
-    boxes.push({range_nm:box,inside})
+    boxes.push({range_nm:box.slice(0,layers.length),inside,...(variable?{k_range:box.at(-1)}:{})})
   }
   if(!boxes.length)return {method,status:"excluded",visited,boxes}
   const predictions=rows.filter(o=>o.split!=="fit").map(o=>{
     let lo=1,hi=0,overlap=false
     for(const b of boxes){
-      const [l,h]=o.range(b.range_nm)
+      const [l,h]=o.range(variable?[...b.range_nm,b.k_range]:b.range_nm)
       lo=Math.min(lo,l);hi=Math.max(hi,h)
       if(o.accept&&l<=o.accept[1]&&h>=o.accept[0])overlap=true
     }
