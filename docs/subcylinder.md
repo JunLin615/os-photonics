@@ -192,3 +192,28 @@ background subtraction, multiple particles or model discrepancy.
 检偏可在候选表中选出 (60,20) nm。仅允许 1% 的 s 功率串入就重新出现
 (55,30) nm。假定各通道照明不变、效率已校准、镜面背景已扣除。输入是
 合成散射功率。数值加密检查与人为设定的读数误差分开，不作连续反演保证。
+
+## Prospective analyzer selection / 留出测量前选择检偏方向
+
+The same script uses only the first two sectors to choose a third
+measurement. For each candidate let I and z=(Q,U,V) denote integrated
+high-sector Stokes powers at nominal illumination. A unit analyzer
+Stokes vector a passes (I+a·z)/2. Its rejected power (I−a·z)/2 can
+leak through with fraction in [0,L]. For a pointing error cap of 0.5°
+on the Poincaré sphere, bound the dot product by moving a towards
+and away from z through the allowed angle. This cap is in Stokes space,
+not the mechanical rotation of an optic. Apply the surviving illumination
+intervals. If a possible physical power lies in [l,h] and the reading y
+has absolute error ≤0.02 y + f, possible readings lie between
+max(0,(l−f)/1.02) and (h+f)/0.98.
+
+Search Stokes azimuth and elevation in 3° increments for the largest
+minimum gap between adjacent predicted reading intervals. Positive gap
+guarantees pairwise separation for these four candidates in this model.
+It does not guarantee adequate counts, hardware feasibility or exclusion
+of other sizes. The grid comparison does not optimize continuous angles.
+
+在 L=0.0005、f=0 时，检偏 Stokes 方位 354°、仰角 24° 可把四组预测
+区间分开，最小间隔约 0.00199 nW。线检偏网格未得到正间隔。若将串漏
+上限增加至 0.001，或加上 0.002 nW 绝对误差，则扫描的椭圆检偏网格
+也不能保证分开。此处没有使用第三路观测挑选方向，仍待独立数据检验。
