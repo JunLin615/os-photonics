@@ -66,12 +66,12 @@ unresolved。近接触和共振时需特别检查加密结果，变化量不能�
 非接触、轴向照明。
 
 Optional diameter_cells (2–10) requests a [voxeliter](voxeliter.md) whole-cube
-center mask. The z=0 plane of grid centers remains empty, so voxel.gap_nm can
+center mask by default. For that unshifted mask the z=0 plane of grid centers remains empty, so voxel.gap_nm can
 exceed a narrow physical gap. Check actual centers, volume and solver status.
 Only converged comparisons give voxel.difference (voxel minus multipole).
 The returned voxel.device permits reuse. Omit diameter_cells to skip this solve.
 
-可选 diameter_cells（2 至 10）启用整格体素对照，z=0 的格心平面为空，实际空隙可能被放大。
+可选 diameter_cells（2 至 10）默认启用未偏移的整格体素对照，此时 z=0 的格心平面为空，实际空隙可能被放大。
 检查体素间隙、质心、体积与求解状态。两者通过才给出体素减多极解差值。
 voxel.device 可重用。省略该参数可只算多极解。
 
@@ -172,3 +172,77 @@ also check both meridians against weak-loss host and static sphere limits.
 合成例两球分别吸收 101.003 和 233.747 pW，后球面对间隙和背向间隙分别为 114.762、
 118.985 pW，质心 z=62.999 nm。heat.nodes=2 时光学解通过但热源加密检查失败。
 测试还比较了弱损耗背景与静电球极限下两条子午面的局部密度。
+
+## Partial filling and grid alignment / 部分填充与网格对齐
+
+```js
+const run = require("./os_photonics/dimer.cjs")
+const sample = {"task":"dimer","radius_nm":50,"gap_nm":25,"indices":[[1.6,0.01],[1.45,0.02]],"wavelength_nm":532,"diameter_cells":4,"voxel_fill":"partial","voxel_shift_cells":[0.25,0,0]}
+for (const voxel_fill of ["center","partial"]) {
+  for (const voxel_shift_cells of [[0,0,0],[.25,0,0],[0,0,.25]]) {
+    const v = run({...sample,voxel_fill,voxel_shift_cells}).voxel
+    console.log(v.status,v.probe_status,v.gap_nm,v.difference)
+  }
+}
+```
+
+A shift moves the cubic grid in xyz by the specified fractions of one pitch
+(each from −0.5 to 0.5). Physical sphere centers, wave phase and the field
+probe at the origin stay fixed. The default center rule includes a complete
+cube if its center lies in a sphere. The partial rule uses analytic ball–box
+volumes as in [shellgrid](shellgrid.md), rounding fractions within 10⁻¹² of
+zero or one and checking each total volume to 10⁻⁹ relative. For material
+permittivity ε relative to the host, choose the numerical cube index so
+
+```
+(ε_eff − 1)/(ε_eff + 2) = f (ε − 1)/(ε + 2)
+```
+
+with f the material fraction. This matches static polarizability before
+voxeliter applies radiation reaction. Partial cells require Re ε > 0.
+The dipoles remain at grid centers. No separate boundary self-interaction
+correction or optical point relocation is applied. Each cube belongs to
+one sphere. A cell containing both materials gives shared_cell and no voxel solve,
+even for identical materials, to avoid ambiguous per-sphere loss attribution.
+
+voxel_shift_cells 是网格沿 xyz 的偏移，按格距计，每轴限于 ±0.5。真实球心、入射相位和
+原点探针固定。center 默认按格心判定整格，partial 用球与立方格交叠体积计算填充分数 f，
+在 0 与 1 附近 10⁻¹² 范围取整，逐球体积相对误差限 10⁻⁹。ε 为材料相对背景的介电率，
+部分格要求其实部为正，按上式匹配静态极化率后再作辐射修正。偶极仍在格心，没有另作边界
+自相互作用修正或移动积分点。两球共用一个格时即使材料相同也返回 shared_cell，避免混分吸收。
+
+* voxel.fractions and owners follow device.cells order. Owners 0,1 correspond
+  to −z,+z. weighted_centers_nm uses fraction-weighted **grid centers**.
+  gap_nm in voxel measures the axial separation of the numerical cube
+  envelopes. Neither quantity describes the exact clipped material boundaries.
+  The numerical device is for optical replay. The multipole heat rings used
+  by pairtemp remain unchanged.
+* midpoint_E contains the three complex total fields (x,y,z). difference.field_error
+  remains the x error. cross_field measures the spurious y,z norm, zero in the
+  continuous symmetric system. vector_error combines both. All are normalized
+  by incident amplitude. If clearance_nm is at most 10⁻¹² pitch, probe_status
+  is covered_by_cube. Suppress midpoint fields and errors (null) while retaining
+  valid power comparisons. Do not infer field accuracy from power closure.
+
+fractions、owners 与 device.cells 同序，0、1 分别表示负、正 z 球。weighted_centers_nm
+是按填充分数加权的格心。voxel.gap_nm 为数值格包络的轴向间距。等效整格仅用于光学复算，
+pairtemp 所用多极热源环保持不变。midpoint_E 是三分量复总场。field_error 仍为 x 误差，
+cross_field 为本应消失的 y、z 分量的范数，vector_error 合并两项，均以入射振幅为单位。
+原点距等效格不超过 10⁻¹² 格距时标记 covered_by_cube，保留功率比较，中点场及误差返回 null。
+
+Synthetic example, diameter 4 pitches and 25 nm physical gap. Δ losses are
+voxel minus multipole absorption cross sections. The same pitch costs more
+dipoles for partial filling. Smaller absorption errors can coexist with larger
+near-field errors. No equal-cost advantage or monotone refinement follows.
+
+合成示例直径跨 4 格，真实间隙 25 nm。表中吸收差为体素减多极结果。相同格距下部分填充
+需要更多偶极，逐球吸收改善并不保证近场改善，尚不能据此判断等计算量优势或单调收敛。
+
+| fill | shift | cells | Δ loss −z nm² | Δ loss +z nm² | cross field | vector error |
+|---|---|---|---|---|---|---|
+| center | 0 | 64 | −5.546 | −13.336 | 0 | 0.02512 |
+| partial | 0 | 128 | −1.498 | −3.149 | 0 | 0.05733 |
+| center | x +0.25 | 64 | −5.546 | −13.336 | 0.04311 | 0.04438 |
+| partial | x +0.25 | 136 | −1.271 | −2.855 | 0.00368 | 0.03699 |
+| center | z +0.25 | 64 | −5.546 | −13.336 | 0 | 0.03824 |
+| partial | z +0.25 | 136 | −1.229 | −2.837 | null | null |
