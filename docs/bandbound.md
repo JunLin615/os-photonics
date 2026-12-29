@@ -458,3 +458,22 @@ times half a cell width. Check 4 and 16 cells separately.
 把前四层和其余十二层的功率范围与全膜总吸收同时使用。
 核对散到环境的总功率和深度一阶矩，报告网格映射温升偏差。
 这里的均质热柱没有界面热阻、横向散热、材料热反馈或真实样品参数。
+
+When additional optical bounds cover overlapping groups, supply
+`spans=[(i,j,[low_W,high_W]), ...]` with half-open indices on the
+**thermal segment list**, which can be coarser than optical layers.
+Use the same specimen, illumination, units and normalization throughout.
+For cumulative power P from the illuminated side, each bound is
+low ≤ P[j]−P[i] ≤ high. The upper and reversed lower inequalities
+are directed difference constraints. Shortest paths from P[0]=0 give
+the simultaneous largest feasible prefixes. Reversing all arcs gives
+the corresponding bounds for −P. A negative cycle rejects inconsistent
+inputs. Path arithmetic uses exact ratios of supplied binary floats,
+without correcting input or optical roundoff. The moment is monotone
+in every prefix because distances to the backing decrease along the list.
+Thus these extremal prefixes suffice even with overlapping spans.
+
+分两段时，连续深度给出的表面温升外界约 7.13–15.92 mK。将下界的
+极端载荷投到网格单元中心，4 格时偏高 2.061 mK，16 格时偏高
+0.459 mK，总功率均守恒。回放另比较八段划分和附加重叠测段。
+各测段作为约束使用，不把重叠功率再次加到热源中。
