@@ -382,3 +382,34 @@ structure and reversing V, plus global phase, partial volume and failures.
 η=10⁻⁵、格距 20 nm 时，交叉项相对差小于 5×10⁻⁶。上方三格合成样例总吸收
 24.587093 pW，局部干涉项约 −1.539、+0.361、+0.907 fW。测试通过结构镜像与反转
 V 核对符号，另查整体相位、部分体积及未收敛状态。
+
+## Equal heat, opposite thermal contrast / 同功率相反温差
+
+With both packages installed run `python examples/odd_heat.py`.
+Use [Physics c02eef5](https://github.com/JunLin615/os-physics/tree/c02eef56d1c519d8b876d8063dbd834e85165fa2).
+Synthetic 20 nm cubes, normal incidence from +z toward the substrate,
+532 nm, Jones (1,±1)/√2. Two outer cubes at z=50 nm exchange their
+absorptions, while the center cube at z=30 nm stays unchanged. Each
+case generates 2.39373 nW. The outer power difference is ±60.98 pW.
+Do not add the interference term to the already combined density.
+
+Use a homogeneous conductor with k=1 W/(m K), minimum corner
+(−30,−10,0) nm and dimensions (60,40,60) nm. The z=0 face is at
+300 K. The other faces are insulated. Transfer watts by integrating
+constant densities over aligned subcells. Test both total heat removal
+and top mean rise, ΣPᵢ zᵢ/(k area).
+
+For x measured from the left edge and a=π/(60 nm), project the top
+rise onto −cos(ax) using area **average**. In depth, the first lateral
+mode has Green factor sinh(az)/(k a cosh(aH)) at the top. Averaging
+over each outer source cube multiplies its depth factor by ±sin(ad)/(ad)
+for cube side d. The center has zero lateral moment. This independent
+continuum solution gives ±0.246947 mK. Refinement tests the heat
+transfer and conduction of the assumed volume sources. It does not
+validate the optical voxel model or continuum conduction at nanoscales.
+
+同一合成结构的两种线偏振产生相同总热量和顶面平均温升，但左右两格
+热源互换，顶面的第一横向余弦矩反号。横坐标从左边界起算，取负余弦，
+正值表示右侧较热。每个光学立方体按 1、2、4 倍分辨率保守传给热学网格。
+用深度一阶矩和独立格林函数同时核对，另查边界排热。只验证给定分片热源
+和均匀热导的合成数值模型，不能据此推断纳米尺度实际导热或光学收敛。
