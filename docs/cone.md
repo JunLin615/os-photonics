@@ -113,3 +113,81 @@ Stokes 为空。summary:true 可省略逐光线结果。
 各项为 [实部,虚部]，单位 W。零位移的迹为相应功率。未按光束面积
 归一化，不推断绝对辐照度、方向间干涉或谱线间相位。请保留输入、
 来源和采样加密结果。
+
+## Comparing a sampled pupil · 与采样入瞳对照
+
+Set the optional empirical input to compare against supplied directions
+without changing the nominal result. This synthetic Brewster example uses
+one p-polarized nominal line and two pupil samples at the same direction,
+1 W p and 3 W s. The third row has no matching wavelength.
+
+```js
+const solve = require('./os_photonics/cone.cjs');
+const line = {band:'pump', wavelength_nm:532, stokes_W:[1,1,0,0]};
+const result = solve({
+  source:'synthetic nominal', stack:{substrate_n:1.5},
+  tilt_deg:Math.atan(1.5)*180/Math.PI, half_angle_deg:0, lines:[line],
+  empirical:{
+    kind:'synthetic', source:'analytic fixture', edges_deg:[0,45,60,90],
+    samples:[
+      {...line,k:[0,0,1]},
+      {...line,k:[0,0,1],stokes_W:[3,-3,0,0]},
+      {...line,k:[0,0,1],wavelength_nm:700}
+    ]
+  }
+});
+console.log(result.comparison.bands.pump);
+```
+
+Coverage is 1 for nominal incident power and 4/5 for supplied power.
+The matched empirical histogram is [0,4,0] W. The reflection fraction
+increases by 0.75 × (1.25/3.25)² ≈ 0.110947.
+
+- Supply kind measured or synthetic and a source label. For each row,
+  k is a laboratory unit propagation vector (length tolerance 10⁻¹⁰),
+  and stokes_W already includes spectral and angular bin weights. Apply
+  detector calibration and area or solid-angle weighting before input.
+  Use the same shortest-rotation lab polarization basis as above. Samples
+  are mutually incoherent. Repeated rows add incident power.
+- Compare by exact band and vacuum wavelength in nm. Only forward samples
+  with positive k_z and k·normal > 10⁻¹⁴ contribute. See uncovered for
+  excluded sample indices, reasons and watts, and missing_nominal_indices
+  for nominal lines lacking eligible samples. Indices are zero based.
+  Coverage fractions are matched/all incident power on each side, null
+  for zero denominator. These do not quantify unobserved angular regions.
+- Each matched band aggregates only common spectral lines, preserving
+  the two original power distributions. Missing overlap gives matched:null.
+  Transmission and reflection shifts subtract the nominal fraction from
+  the empirical fraction, normalizing each side to its own matched input.
+  A shift can include spectral weighting, angular and polarization effects.
+  Both responses use the same simulated stack. Even with measured input,
+  this does not validate the filter against measured output.
+- Histograms contain incident watts by incidence angle relative to the
+  filter normal. Optional edges_deg run strictly from 0 to 90° (default
+  every 15°). Bin edges belong to the upper bin within 10⁻¹² degrees.
+  Means and population standard deviations use incident-power weights.
+  outside_cone_W tracks directions beyond the nominal half-angle from +z.
+  These still enter the calculation. comparison.lines groups matched samples
+  by nominal spectral key and preserves original sample indices unless
+  summary is true. Retain raw inputs and any calibration uncertainties.
+
+可选 empirical 参数保留原有光锥计算，另给采样入瞳对照。上述合成布儒斯特
+角示例中，标称入射为 p 偏振，匹配样本含 1 W 的 p 和 3 W 的 s 偏振，
+另有 1 W 波长不匹配。两侧功率覆盖率分别为 1 和 4/5。匹配样本角度
+直方图为 [0,4,0] W，归一化反射率增加约 0.110947。
+
+每行给出实验室单位传播方向 k 和已计入光谱及角度权重的 stokes_W。
+偏振采用上述最小旋转搬运基底。请预先完成探测器定标及面积或立体角
+积分。各样本互不相干，重复样本的瓦数会累加。kind 标注 measured 或
+synthetic，并保留 source 及原始数据与定标误差。
+
+波段及真空波长须精确相同。只计 k_z>0 且 k·normal>10⁻¹⁴ 的样本。
+uncovered 列出排除的样本序号、原因及功率，missing_nominal_indices 列出
+无有效样本的标称谱线序号，均从零起算。覆盖率为各侧匹配功率占比，
+不能代表角空间完整性。无交集时 matched 为空。
+
+对共同谱线分别按各自入射功率归一化，差值为采样侧减标称侧，可能同时
+受光谱权重、角分布和偏振影响。按相对膜面法线的入射角统计瓦数直方图、
+功率加权均值和总体标准差。超出标称光锥半角的方向仍参与计算，另计
+outside_cone_W。两侧都用同一膜系仿真，即使入射样本来自测量，也不能
+据此声称已验证滤光片实测输出。
