@@ -1,5 +1,6 @@
 """Synthetic two-sector cylinder experiment. All net readings in nW."""
 import json
+from math import acos, cos, pi, radians, sin, sqrt
 from itertools import product
 
 from os_photonics import solve
@@ -19,15 +20,15 @@ def predict(candidates):
     for geom, low, high in zip(candidates, rows[::2], rows[1::2]):
         if low["status"] != "computed" or high["status"] != "computed":
             raise ValueError(f"unresolved channel at {geom}")
-        intensity, q, _, _ = high["stokes_nm"]
+        intensity, q, u, v = high["stokes_nm"]
         assert abs(high["power_W"]*1e9 - intensity) < 1e-10
-        yield geom, (low["power_W"]*1e9, intensity, (intensity+q)/2, (intensity-q)/2)
+        yield geom, (low["power_W"]*1e9, intensity, (intensity+q)/2, (intensity-q)/2, q, u, v)
 
 
 def compatible(models, observed, relative, leakage):
     """Eliminate a single common irradiance scale and bounded s leakage."""
     out = []
-    for (radius, gap), (low, high, p, s) in models:
+    for (radius, gap), (low, high, p, s, *_) in models:
         lower, upper = .4, 2.5
         for value, minimum, maximum in zip(observed, (low, high, p),
                                           (low, high, p+leakage*s)):
@@ -38,6 +39,44 @@ def compatible(models, observed, relative, leakage):
             out.append(dict(radius_nm=radius, gap_nm=gap,
                             irradiance_W_m2=[1000*lower, 1000*upper]))
     return out
+
+
+def design(models, surviving, leakage, cap_deg, relative, floor_nW=0.):
+    """Maximize minimum separation of possible readings on a 3 degree grid."""
+    feasible = []
+    for item in surviving:
+        key = (item["radius_nm"], item["gap_nm"])
+        _, intensity, _, _, q, u, v = dict(models)[key]
+        norm = sqrt(q*q + u*u + v*v)
+        feasible.append((key, item["irradiance_W_m2"], intensity, (q, u, v), norm))
+
+    def project(axis):
+        bounds = []
+        for key, (lo, hi), intensity, vector, norm in feasible:
+            cosine = sum(x*y for x, y in zip(axis, vector))/norm if norm else 0
+            d = acos(max(-1., min(1., cosine)))
+            low = norm*cos(min(pi, d+radians(cap_deg)))
+            high = norm*cos(max(0., d-radians(cap_deg)))
+            # Leakage multiplies the orthogonal analyzer power.
+            pmin = lo/2000*(intensity+low)
+            pmax = hi/2000*((1+leakage)*intensity+(1-leakage)*high)
+            bounds.append((max(0., (pmin-floor_nW)/(1+relative)),
+                           (pmax+floor_nW)/(1-relative), key))
+        bounds.sort()
+        gap = min(b[0]-a[1] for a, b in zip(bounds, bounds[1:]))
+        return gap, bounds
+
+    best = linear = None
+    for az in range(0, 360, 3):
+        for el in range(-90, 91, 3):
+            a, e = radians(az), radians(el)
+            axis = cos(a)*cos(e), sin(a)*cos(e), sin(e)
+            gap, bounds = project(axis)
+            if best is None or gap > best["gap_nW"]:
+                best = dict(gap_nW=gap, angles_deg=[az, el], predicted_nW=bounds)
+            if el == 0 and (linear is None or gap > linear):
+                linear = gap
+    return dict(best, linear_gap_nW=linear)
 
 
 if __name__ == "__main__":
@@ -53,3 +92,10 @@ if __name__ == "__main__":
                    for row in out)
         print(json.dumps(dict(channels=channels, leakage=leak, count=count,
                               candidates=out if channels > 1 else None)))
+
+    survivors = compatible(models, observed[:2], .02, 0)
+    for leak, floor in [(.0005, 0), (.001, 0), (.0005, .002)]:
+        plan = design(models, survivors, leak, .5, .02, floor)
+        assert plan["linear_gap_nW"] < 0
+        assert (plan["gap_nW"] > 0) == (leak == .0005 and floor == 0)
+        print(json.dumps(dict(analyzer=plan, leakage=leak, floor_nW=floor)))
