@@ -123,3 +123,32 @@ of R,T,A at μ=0,0.4,1 in a lossy two-sided stack.
 合成算例两面分别收敛到四分之一波厚度附近。梯度计算区分往返振幅均值
 和强度均值，并对前膜双方向及后膜求导。基板厚度、吸收和入射条件固定。
 目标样本不能保证区间内的最差表现，需额外核对谱宽、角度和制造偏差。
+
+## Independent layer error exchange / 独立层厚偏差
+
+Run [error_exchange.py](../examples/error_exchange.py). Optional exchange
+accepts layer_radius_nm in front then rear order, rounds (1–10, default 3)
+and corner_audit (default false). Each named scenario and the nominal
+condition gets independent additive offsets after the scale and bias.
+Both all-positive and all-negative extremes enter the search from the
+start so layer thicknesses stay feasible throughout the box.
+
+After each local search and optional tick rounding, differentiate each
+weighted mean or each worst-case sample. Propose offsets in the direction
+reducing the margin and re-evaluate the full objectives. Append the worst
+new pattern if it reduces the active score, then restart from this design.
+History distinguishes local termination from exchange stopping. Stopping
+does not prove there is no worse corner. The optional budgeted audit adds
+all sign patterns after training. It cannot exclude interior extrema.
+
+In exchange mode, stack is the selected design (quantized when requested).
+scores[0] is the starting recipe. Later indices identify successive designs
+evaluated on the same final scenarios. Only those designs enter selection.
+search_scenarios excludes extra audit cases. Holdout data is scored only
+after selecting the design. Synthetic four-layer corner scores increase from
+0.14765 to 0.15270 even though the first adverse proposal misses the worst
+corner. Check continuous parameter ranges independently.
+
+示例对 ±4 nm 偏差检查全部 16 个角点。第一轮从灵敏度找到 [+4,−4,−4,−4] nm，
+追加后再次优化并按 0.25 nm 取整。全部角点复核仍不能排除内部极值。
+分数是最小加权余量，不能解读成透射率或批次良率。
