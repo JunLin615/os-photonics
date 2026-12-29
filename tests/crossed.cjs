@@ -559,3 +559,44 @@ for(const k of ['R','T','A']){
     check(rejected,'static domain')
   }
 }
+
+// Enforce inversion symmetry on transverse Fourier operators, without
+// fitting to the static reference. Probe the high-contrast dynamic limit.
+{
+  const dual=input=>crossed({...input,factorization:'dual_mean'})
+  const coarse=dual({...checker,period_nm:16}), small=dual(checker)
+  for (let i=0;i<2;i++) {
+    const delta=Math.abs(small.R[i]-ref.R)
+    check(delta<.00005 && delta<Math.abs(coarse.R[i]-ref.R)/2 &&
+      delta<Math.abs(first.R[i]-ref.R)/500,'self-dual limit')
+  }
+  const graded=dual({...checker,harmonics:2})
+  near(graded.R,[ref.R,ref.R],6e-5)
+  near(graded.A,[0,0],1e-7)
+  // One-dimensional post array agrees with the separate conical solver.
+  const linear=dual({...stripe,indices:[[1,3,3,1]],period_y_nm:250,shift_x_nm:70})
+  const line=conical({...stripe,fill:.5,ridge_n:3,groove_n:1,shift_nm:70})
+  for (const o of line.orders) near(find(linear,o.m,0,o.side).jones,o.jones)
+  // Finite-period asymmetric mixed-order problem. Rotate the material
+  // and the illumination together, then inspect the full power form.
+  const asymmetric=dual({...both,indices:[[1,3,1],[1,1.7,3]]})
+  const turned=dual({...both,period_nm:700,period_y_nm:740,azimuth_deg:121,
+    shift_x_nm:50,shift_y_nm:73,indices:[[1,1],[1.7,3],[3,1]]})
+  for (const o of asymmetric.orders) near(o.jones,find(turned,-o.n,o.m,o.side).jones)
+  near(asymmetric.loss.flat(2),Array(8).fill(0))
+  const front=dual(pattern), reverse=dual({...pattern,angle_deg:-19})
+  for (const side of ['R','T']) {
+    const a=find(front,0,0,side).jones, b=find(reverse,0,0,side).jones
+    for (let i=0;i<2;i++) for (let j=0;j<2;j++)
+      near(a[i][j],b[j][i].map(v=>side==='R' && i!==j?-v:v))
+  }
+  // Counterexample to assuming a universal benefit at fixed H.
+  const post={...checker,indices:[[1,3],[1,1]],static_cell:{subdivisions:8}}
+  const gap=r=>Math.abs(r.static_cell.graded.crossed_minus_slab_R[0])
+  check(gap(dual(post))>gap(crossed(post)),'retain single-post caveat')
+  for (const input of [patterned,{...checker,nearfield}]) {
+    let rejected=false
+    try { dual(input) } catch(e) { rejected=e instanceof RangeError }
+    check(rejected,'unsupported dual mode')
+  }
+}
