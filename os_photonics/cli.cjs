@@ -1,6 +1,9 @@
 "use strict";
 
 const kernels = {
+  shellgrid: () => require("./shellgrid.cjs"),
+  strips: () => require("./strips.cjs"),
+  guidegdd: () => require("./guidegdd.cjs"),
   oscfit: () => require("./oscfit.cjs"),
   coatedsphere: () => require("./coatedsphere.cjs"),
   fibertol: () => require("./fibertol.cjs"),

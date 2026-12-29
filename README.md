@@ -188,6 +188,8 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Scattering / 散射
 
+- [shellgrid](docs/shellgrid.md) · Coated sphere voxel mixtures / 核壳球体素混合
+- [strips](docs/strips.md) · Finite grating edge response / 有限光栅边缘效应
 - [coatedsphere](docs/coatedsphere.md) · Concentric coated sphere / 同心核壳球
 - [interferogram](docs/interferogram.md) · Finite-pixel coherent reference measurement / 有限像元相干参考光
 - [scatterimage](docs/scatterimage.md) · Coherent scattering to pixels / 相干散射像元成像
@@ -215,6 +217,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [guidegdd](docs/guidegdd.md) · Guided channel delay and dispersion / 导波通道延迟与色散
 - [fibertol](docs/fibertol.md) · Fiber alignment tolerances / 光纤对准容差
 - [guideheat](docs/guideheat.md) · Dissipative guide sections / 有损波导段焦耳热
 - [vectortrack](docs/vectortrack.md) · Vector mode subspaces and group index / 矢量模子空间与群折射率
