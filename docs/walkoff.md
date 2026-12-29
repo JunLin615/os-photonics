@@ -566,7 +566,9 @@ pair.status inconsistent. Check angular.status for numerical resolution.
 
 ### Reusing a failed condition / 失效工况回流
 
-The same slit_search.py command also writes exchange in the report.
+Run `python examples/detector_redesign.py --export plate.json` and
+`python examples/slit_search.py plate.json search.json` to write the
+original search plus exchange.
 The original results remain available. The 46° / 581.375 nm failure now
 belongs to training along with the former nominal and two search points.
 The new proposed steps use 35 nonnegative mixtures of four gradients
@@ -580,3 +582,30 @@ are (45.5°,581.375), (46°,581.5), (46°,580.5) and (44.5°,623.5) in nm.
 在 search.json 中原结果保留，exchange 单独记录四点再设计、每次候选的
 预测和复算、独立工况。只按加密复算接受候选。原先失败的点已参与优化，
 不能再作独立证据。新留出点覆盖邻近波长和中间角度，仍不足以覆盖全带。
+
+### Finite single-layer changes / 单层有限改动
+
+```json
+{"task":"walkoff","source":"synthetic","stack":{"wavelength_nm":532,"polarization":"p","angle_deg":45,"substrate_n":1.5,"substrate_thickness_nm":1000000,"coherence":1,"layers":[{"n":[2,0.03],"thickness_nm":80},{"n":1.45,"thickness_nm":93}]},"waist_nm":300000,"slit_nm":[420000,750000],"angular_samples":64,"slit_layer_steps":[{"layer":0,"delta_nm":-80},{"layer":0,"delta_nm":30},{"layer":1,"delta_nm":12}]}
+```
+
+Each slit_layer_steps entry changes one zero-based front layer relative
+to the original stack. angular.slit_step_T gives separate transmissions
+in input order at the same fixed slit. Other fields refer to the original
+stack. At each transverse wavenumber the inverse transmission is a sum
+of two exponentials in that layer thickness. Put β = k₀q, g = ∂ log t/∂d.
+For a change h this gives t(d+h)/t(d) = 1/[cos(βh)−g sin(βh)/β].
+Integrate the changed complex amplitudes with the original flux kernel.
+Both grids include the step results in the sampling screen. As with the
+nominal grid, abrupt angular structure can evade two-grid checks.
+
+Use at most 256 alternatives with 4 × angular_samples² × count ≤ 8 million.
+Keep |βh| ≤ 40. Underflow and near cancellation can invalidate this update.
+Recompute the full stack when ill-conditioned. The changes cannot be
+combined by summing their effects. Use a single beam and fixed substrate
+and slit position.
+
+合成例中第二层增加 12 nm，导数为 −1.164×10⁻⁵ /nm，但透射比例由
+0.58796835 增至 0.58810098。前层含损耗，完全去掉该层得到 0.69275302。
+测试按各次改动分别重建完整膜系，核对 s 和 p 两种偏振。每项只相对原膜系
+单独改变一层，不能累加推断多层改动。其他输出仍为原膜系结果。
