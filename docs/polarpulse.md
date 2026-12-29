@@ -1,0 +1,134 @@
+# Polarized pulse propagation / 双偏振脉冲传播
+
+Run `node tests/polarpulse.cjs` with Node 18+ from the checkout.
+在仓库根目录用 Node 18+ 运行上述测试。下例为合成数据。
+The example is synthetic.
+
+```js
+const solve = require('./os_photonics/polarpulse.cjs')
+const input = {
+  task:'polarpulse',solver:'anisotropic',
+  stack:{substrate_n:1,layers:[{axis_deg:0,n_u:1,n_v:1.5,thickness_nm:600}]},
+  omega0_rad_fs:2*Math.PI*299.792458/600,domega_rad_fs:0.001,
+  amplitudes:Array.from({length:81},(_,j) => {
+    const a = 1e-8*Math.exp(-((j-40)**2)/72)
+    return [[a,0],[a,0]]
+  })
+}
+const r = solve(input)
+console.log(r.transmitted.centroid_fs,r.warnings)
+console.log(r.time_fs[40],r.transmitted.stokes_W_m[40])
+console.log(r.layer_J_m,r.balance_error_J_m)
+```
+
+## Inputs and units / 输入与单位
+
+Choose the [anisotropic](anisotropic.md) normal-incidence kernel or
+[oblique](oblique.md) tilted uniaxial kernel. stack contains up to 16
+layers, fixed angle_deg and positive real constant incident_n and
+substrate_n (default 1). Both exterior waves must propagate. Layer
+principal indices accept [materials](materials.md) specifications.
+Keep source and validity data with the spectral and geometry inputs.
+
+选择 [anisotropic](anisotropic.md) 正入射或 [oblique](oblique.md)
+倾斜单轴求解器。stack 含至多 16 层，固定入射角 angle_deg，外介质
+incident_n、substrate_n 为正实常数（默认 1）。两侧均需为传播波。
+层内主折射率可用 [materials](materials.md) 材料模型。应保存来源与
+适用波段，配套记录频谱和几何输入。
+
+Follow [pulse](pulse.md) with two coherent components per frequency.
+For N = 3…1024, m = floor(N/2), each amplitudes[k] is
+[[Re x,Im x],[Re y,Im y]] in √(J/m) per invariant width. Use
+ωₖ = omega0_rad_fs + (k−m) domega_rad_fs > 0. For a spectral energy
+density per rad/fs, multiply by bin spacing before taking the square
+root. Both spectral phase and relative polarization phase are required.
+
+沿用 [pulse](pulse.md) 的频谱归一化，每频点有两个相干分量。
+N = 3…1024，m = floor(N/2)，amplitudes[k] 为
+[[Re x,Im x],[Re y,Im y]]，单位为每单位不变宽度的 √(J/m)。
+要求 ωₖ = omega0_rad_fs + (k−m) domega_rad_fs > 0。若给定每 rad/fs
+的谱能量密度，先乘频点间隔再开方。需同时给出频谱相位和偏振相对相位。
+
+Both output matrices use fixed tangential x,y power waves, including
+reflection. Convert electric entries by √(Y_out/Y_in), using
+Y = [n/cos θ,n cos θ] at each exterior. No reflected p sign flip
+is applied. Compare plane waves at x=0, z=0 for incident and reflected
+fields, and at x=0 on the final face for transmission. The delay at
+oblique incidence follows the longitudinal phase at that reference.
+There is no spatial pulse front or aperture model.
+
+反射和透射矩阵都使用固定切向 x,y 功率波。电场矩阵元素乘
+√(Y_out/Y_in)，外介质导纳取 Y = [n/cos θ,n cos θ]。反射 p 不翻转。
+入射与反射参考 x=0、z=0，透射参考末界面 x=0。斜入射延迟按该参考点
+的纵向相位计算。未建模空间脉冲前沿或有限孔径。
+
+## Temporal response / 时域响应
+
+Take T = 2π/Δω in fs and tⱼ = (j−m)T/N. For each spectrum a,
+envelope is Σ aₖ exp(−i(ωₖ−ω₀)tⱼ) / √(T × 1e−15) in √(W/m).
+With envelope components X,Y the instantaneous carrier-averaged
+stokes_W_m uses I = |X|² + |Y|², Q = |X|² − |Y|² and
+U+iV = 2 X conj(Y), as in [stokes](stokes.md). In particular
+(1,−i) has positive V. centroid_fs gives intensity-weighted x and y
+time centroids, null for an exactly dark component.
+
+T = 2π/Δω（fs），tⱼ = (j−m)T/N。各路 envelope 为
+Σ aₖ exp(−i(ωₖ−ω₀)tⱼ) / √(T × 1e−15)，单位 √(W/m)。
+记包络两分量为 X,Y，每个时刻的载波平均 stokes_W_m 取
+I = |X|² + |Y|²、Q = |X|² − |Y|²、U+iV = 2 X conj(Y)，与
+[stokes](stokes.md) 一致。(1,−i) 对应正 V。centroid_fs 分别给出
+x 和 y 强度加权时间质心，严格暗通道返回 null。
+
+The example gives centroids 2.001385 and 3.252158 fs. Their separation
+1.250774 fs agrees to 0.0001 fs with the [pmd](pmd.md) local DGD of
+1.250865 fs for the resonant lossless plate. Broadband pulse peaks and
+first arrivals generally differ from phase derivatives. A separate flat
+spectrum regression uses dt = 1 fs and a plate of thickness 8c₀ fs.
+Its x impulse arrives after 8 fs. The y impulse arrives after 12 fs
+with amplitude factor 0.96 and its next echo after 36 fs with factor
+0.96 × 0.04. A flat discrete spectrum intentionally triggers an edge
+warning. These times test the discrete transform.
+
+例中两质心为 2.001385 和 3.252158 fs，间隔 1.250774 fs，与该无损谐振片
+[pmd](pmd.md) 局部差分群延迟 1.250865 fs 相差小于 0.0001 fs。宽带峰值
+和首次到达时刻一般不同于相位导数。另以 1 fs 采样间隔和平坦频谱测试
+厚度为光在真空 8 fs 内行程的晶片。x 脉冲在 8 fs 到达，y 脉冲在 12 fs
+到达，振幅系数 0.96，下一回波在 36 fs 到达，系数 0.96 × 0.04。
+平坦离散频谱会触发边缘警告，这些时刻用于检验离散变换。
+
+## Energy and limits / 能量与限制
+
+Parseval compares time-integrated power against summed bin energies.
+For each layer boundary insert a zero-length reference port with the
+incident medium and recover its forward wave by inverting the remaining
+stack transmission into the known final field. The remaining reflection
+then gives the backward wave. Net normal flux differences give layer_J_m
+including coherent cross terms. recovery_error checks reconstructed
+entrance amplitudes. Singular or strongly attenuating channels can make
+this inversion unreliable and are rejected. Flux sums telescope, so a
+small balance_error_J_m does not independently verify local absorption.
+The tests compare both scalar polarizations with pulse on a dispersive
+lossy stack. No time-resolved thermal response is inferred.
+
+Parseval 检查时域功率积分与各频点能量之和。每层边界引入零长度入射
+介质参考端口，通过末端场和剩余层组透射矩阵反解前向波，再由剩余层组
+反射矩阵确定后向波。净法向通量差给出包含相干交叉项的 layer_J_m。
+recovery_error 检查重建入口振幅。奇异或衰减极强的通道可能导致反解
+不可靠，此时拒绝求解。通量差求和时内界面项相消，balance_error_J_m
+小不能独立证明逐层吸收准确。测试用色散有损膜系逐偏振对照 pulse。
+未推断热响应随时间的变化。
+
+Each time_edge and frequency_edge is the combined energy fraction in
+the first and last ceil(0.05N) bins. The default edge_fraction_limit
+is 1e−4. An extra central offset Δω/√2 flags matrix changes above 0.7
+in Frobenius norm. These probes can miss delayed replicas or resonances.
+Increase bandwidth and reduce Δω separately to resolve time structure
+and expand the periodic window. Recheck after any warning. Direct temporal
+synthesis scales quadratically with N and suffix work quadratically with
+layer count per bin.
+
+time_edge 和 frequency_edge 分别为首尾各 ceil(0.05N) 个样点合计能量
+占比。edge_fraction_limit 默认 1e−4。在中心频率加 Δω/√2 处额外检查
+矩阵变化，Frobenius 范数超过 0.7 时警告。仍可能遗漏迟到副本或共振。
+应分别扩展带宽并减小 Δω，改善时间分辨率和扩大周期窗口。警告需复查。
+直接时域合成耗时随 N 平方增长，每个频点剩余层求解耗时随层数平方增长。
