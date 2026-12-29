@@ -78,3 +78,15 @@ beat_W。示例收集 0.225534 sr，固定角宽移动半个介质波长可反�
 求积阶数加倍，报告功率和复振幅变化。相位跨度过大、远区条件不足或求积
 差异超限均标记 unresolved。阈值仅用于筛查，不保证误差上界。源场不通过时
 返回 source_unresolved。仍需核查格距、距离及孔径积分收敛。
+
+## Incident-phase cells / 保留入射传播相位的格子
+
+For a cubewave device with basis = "incident", replace P in F by
+phase_coefficient_nm3 and use ∏ sinc(k d (uᵢ−sᵢ)/2) for incident direction s.
+For a weak cube the backward to forward differential cross section ratio
+then approaches sinc²(kd) at normal incidence. The narrow-aperture test
+checks both absolute directional cross sections against the first Born limit.
+
+器件选择 incident 时，使用格心极化系数和出射减入射方向的形状因子。
+正入射弱反差立方体的后向与前向微分截面之比趋于 sinc²(kd)。
+窄孔径合成检验同时核对两个方向的绝对截面。
