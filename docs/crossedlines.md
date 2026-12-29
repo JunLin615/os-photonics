@@ -38,7 +38,7 @@ linear analyzer after lossless minimal rotation of each collected ray
 into the axis. For analyzer e, axis a and ray k, project its Jones rows
 onto e − (e·k)(a+k)/(1+a·k). detected_W is the transmitted portion and
 blocked_W the remainder. Powers add across lines and distinct directions.
-There is no field recombination, finite line shape, beam divergence or
+There is no field recombination, beam divergence or
 detector calibration.
 
 实验室单位接收轴 z 分量符号决定透射或反射侧。接收半角为
@@ -46,7 +46,7 @@ asin(na / 出射介质折射率)。missed_W 只计该侧锥外功率，collected
 为检偏前的锥内功率。可选 analyzer 为垂直接收轴的单位向量。假设各
 光线按最小旋转无损转到接收轴后理想线检偏，等价于将分析轴按上式
 反向转至各光线后作投影。detected_W 和 blocked_W 分别为通过及被挡
-功率。不同级与谱线按功率求和，未模拟相干合束、线形、发散或探测器标定。
+功率。不同级与谱线按功率求和，未模拟相干合束、发散或探测器标定。
 
 ## Geometric thresholds / 几何阈值
 
@@ -84,3 +84,78 @@ powers under oblique circular illumination.
 528.67–585.72 nm，总计 8.028 µW，新增功率来自 540 和 580 nm 邻线。
 640 nm 仍截止。测试独立核对子午面解析角、弱反差四分之一单元的
 玻恩 s 投影和斜入射圆偏振下两个互补分析器的功率和。
+
+## Finite spectral width / 有限线宽
+
+```js
+const solve = require('./os_photonics/crossedlines.cjs')
+const rho = Math.hypot(0.64,0.62), tilt = 86*Math.PI/180
+const band = {source:'synthetic',
+  device:{period_nm:875,period_y_nm:560/0.62,thickness_nm:80,indices:[[1.5,1],[1,1]]},
+  receiver:{axis:[0.64*Math.sin(tilt)/rho,0.62*Math.sin(tilt)/rho,Math.cos(tilt)],
+    na:Math.sin(4.5*Math.PI/180)},
+  spectrum_W_nm:[[620,0.00005],[640,0.00005]],atol_W:1e-9,panels:2}
+const r = solve(band)
+console.log(r.bounds_nm,r.detected_W,r.changes,r.detector_status,r.quadrature_status)
+```
+
+Choose either discrete lines or spectrum_W_nm, 2 to 64 increasing pairs
+of vacuum wavelength in nm and absolute incident density in W/nm.
+Interpolate density linearly with zero outside the supplied interval.
+Require positive integrated power, material coverage across the entire
+interval and positive absolute quadrature tolerance atol_W. The two
+ports use constant real exterior indices. The conservative order check
+uses the shortest wavelength separately on x and y. Exactly grazing
+discrete inputs remain unsupported.
+
+选择离散 lines 或 spectrum_W_nm，后者为 2 至 64 个递增真空波长 nm 与
+绝对入射谱功率密度 W/nm 的数对。区间内线性插值，区间外为零。总功率
+须为正，材料数据须覆盖全区间，atol_W 是正的积分绝对容差。两端折射率
+为常实数。按最短波长逐轴保守检查级次覆盖。离散线仍不可恰在掠射点。
+
+bounds_nm includes both ports' cutoff events, selected-side aperture
+events and all density and tabulated-index knots. In each segment
+map u in [0,1] to the fractional wavelength u²(3−2u). Integrate this
+coordinate using panels (1 through 8, default 1) embedded 3/7 Gauss–
+Kronrod panels, with no endpoints. The map softens square-root onsets.
+Both rules integrate a linear spectrum exactly under this substitution.
+The work budget counts seven optical solves per panel and segment.
+Very closely spaced events can fail floating-point resolution checks.
+
+bounds_nm 包含两端口截止、接收侧孔径边缘、谱密度与材料表节点。每段
+用 u²(3−2u) 映射到归一波长，缓和平方根开启行为。采用不取端点的
+嵌套 3/7 点高斯–克朗罗德求积，每段 panels 个面板（默认 1，至多 8）。
+两种规则都能精确积分变换后的线性谱密度，预算按每面板七次光学求解
+计算。过于接近的阈值可能低于浮点分辨率。
+
+orders reports integrated power per selected-side order. open_incident_W
+and accepted_incident_W are the exact linear-density integrals over
+segments where that order propagates or reaches the pupil. They measure
+spectral coverage without diffraction weighting. changes adds absolute
+embedded differences per segment. detector_error_W also checks their
+sum over individual detected orders before cancellation. error_W takes
+the maximum including missed and blocked power. detector_status and
+quadrature_status separately compare those indicators with atol_W.
+These checks cannot bound missed resonances or harmonic truncation.
+
+orders 中每级 open_incident_W 与 accepted_incident_W 为该级传播及进入
+孔径的区段上入射密度积分，不含衍射效率。changes 逐段累加嵌套规则
+绝对差。detector_error_W 还按探测级分别取绝对差后求和以避免抵消。
+error_W 取包含漏收和检偏阻挡在内的最大变化。detector_status 与
+quadrature_status 分别按 atol_W 检查，无法界定漏采窄共振或谐波误差。
+
+The 1 mW synthetic flat band has its center at 630 nm where (+1,+1)
+is closed. The receiving interval is 621.5571 to 628.4602 nm, covering
+345.155 µW of incident power. At H=1 the predicted signal is 1.433788 µW.
+One to two panels reduces the detected embedded change from 21.99 nW to
+0.143 nW. The two-panel missed-power change is still 4.26 µW. For an
+independent angular quadrature, substitute λ = λcut cos t and integrate
+λcut sin t times density and order efficiency from 0 to 8.5°. Four
+panels of four Gauss nodes agree within 0.5 pW using the same field solver.
+
+合成平顶谱总功率 1 mW，中心 630 nm 的 (+1,+1) 已关闭。实际接收区间
+621.5571 至 628.4602 nm 对应 345.155 µW 入射谱权重。H=1 探测功率
+约 1.433788 µW。每段一面板增至两面板，探测功率嵌套差从 21.99 nW
+降至 0.143 nW，但漏收功率差仍为 4.26 µW。独立角积分令 λ = λcut cos t，
+在 0 至 8.5° 积分，计入雅可比 λcut sin t。四面板四点高斯对照偏差
+小于 0.5 pW，两种方法共用同一电磁求解器。
