@@ -37,7 +37,8 @@ function wave([[x,y],d,s,j,e]){
   return [c,derivative(d),derivative(s),derivative(j),e+.5*(abs(d)+abs(s)+abs(j)+e)**2+1e-13*(1+Math.abs(x))]
 }
 
-module.exports=function configure(media,thickness,angle,pol,[lo,hi]=[1,1],radii=[],quantity='T',window,angles=[angle,angle]){
+module.exports=function configure(media,thickness,angle,pol,[lo,hi]=[1,1],radii=[],quantity='T',window,angles=[angle,angle],errors=[]){
+  const indexDisk=[0,...errors.map(pair=>Math.hypot(...pair)),0]
   const path=thickness.map((d,i)=>[[Math.PI*d*(lo+hi),0],zero,
     [Math.PI*d*(hi-lo),0],zero,2*Math.PI*(radii[i]??0)])
   if(![media[0],media.at(-1)].every(m=>typeof m==="number"||Array.isArray(m)&&m[1]===0)||
@@ -49,9 +50,9 @@ module.exports=function configure(media,thickness,angle,pol,[lo,hi]=[1,1],radii=
   return (a,b)=>{
     try{
       const lambda=[[(a+b)/2,0],[(b-a)/2,0],zero,zero,0]
-      const layers=media.map(m=>{
+      const layers=media.map((m,i)=>{
         const x=indexAt(m,a),y=indexAt(m,b)
-        const n=[times(add(x,y),.5),times(add(y,times(x,-1)),.5),zero,zero,0]
+        const n=[times(add(x,y),.5),times(add(y,times(x,-1)),.5),zero,zero,indexDisk[i]??0]
         const eps=product(n,n),q=root(plus(eps,transverse))
         return {q,Y:pol==="s"?q:ratio(eps,q)}
       })

@@ -151,3 +151,27 @@ for(const quantity of ["R","A","T"]){
     check(panel.min<=value&&value<=panel.max)
   }
 }
+
+// Independent pointwise n,k perturbations. Clip extinction at zero.
+const index_error={source:"synthetic",radii_nk:[[.001,.002],[.003,.005]]}
+const driftStack={...slab.stack,layers:[slab.stack.layers[0],{n:1.25,thickness_nm:72}]}
+for(const polarization of ["s","p"])for(const quantity of ["T","R","A"]){
+  const q={...slab,stack:driftStack,quantity,polarization,index_error,max_intervals:4}
+  const r=solve(q)
+  for(let j=0;j<16;j++){
+    const layers=driftStack.layers.map((l,i)=>{
+      const [n,k]=i?[1.25,0]:[2,.13]
+      const [dn,dk]=index_error.radii_nk[i]
+      return {...l,n:[n+(j&(1<<2*i)?dn:-dn),Math.max(0,k+(j&(2<<2*i)?dk:-dk))]}
+    })
+    for(const panel of r.intervals){
+      const power=film({layers,substrate_n:1,angle_deg:51,polarization,wavelength_nm:panel.range_nm[0]})
+      check(panel.min<=power[quantity]&&power[quantity]<=panel.max)
+    }
+  }
+}
+for(const radii_nk of [[[2,0],[0,0]],[[0,-1],[0,0]],[[0,0]]]){
+  let rejected=false
+  try{solve({...slab,index_error:{source:"synthetic",radii_nk}})}catch{rejected=true}
+  check(rejected)
+}

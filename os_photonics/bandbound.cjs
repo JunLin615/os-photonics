@@ -211,7 +211,7 @@ function integrateBeam(input) {
     status:upper-lower<=(input.tolerance??.02)?'bounded':'unresolved'}
 }
 
-function single({stack,quantity="T",layer_span,range_nm,angle_deg=0,polarization,
+function single({stack,quantity="T",layer_span,index_error,range_nm,angle_deg=0,polarization,
   angle_range_deg,scale_range,layer_radius_nm,receiver,response_weight,method="reflection",tolerance=0.02,max_intervals=1024},combined=false,edges=[]) {
   check(Array.isArray(range_nm) && range_nm.length===2 && range_nm.every(Number.isFinite)
     && range_nm[0]>0 && range_nm[0]<range_nm[1],'Expected increasing wavelength range')
@@ -244,7 +244,15 @@ function single({stack,quantity="T",layer_span,range_nm,angle_deg=0,polarization
     'Expected additive radii for front and rear layers')
   const radius=radii.slice()
   if(stack.substrate_thickness_nm!==undefined) radius.splice(stack.layers?.length??0,0,0)
-  const enclose=direct && (taylor?require('./taylordisk.cjs'):require('./transdisk.cjs'))(media,thickness,angle_deg,polarization,factors,radius,quantity,layer_span,angles)
+  if(index_error!==undefined){
+    check(taylor&&typeof index_error?.source==="string"&&index_error.source.trim()&&
+      Object.keys(index_error).every(k=>["source","radii_nk"].includes(k))&&
+      Array.isArray(index_error.radii_nk)&&index_error.radii_nk.length===thickness.length&&
+      index_error.radii_nk.every(row=>Array.isArray(row)&&row.length===2&&
+        row.every(v=>Number.isFinite(v)&&v>=0)),
+      'Taylor index_error needs source and a nonnegative [dn,dk] per film')
+  }
+  const enclose=direct && (taylor?require('./taylordisk.cjs'):require('./transdisk.cjs'))(media,thickness,angle_deg,polarization,factors,radius,quantity,layer_span,angles,index_error?.radii_nk)
   check((thickness.length+1)*max_intervals<=1e6,'Band budget exceeded')
   const [start,end]=range_nm, span=end-start
   const knots=new Set([...range_nm,...edges])
@@ -299,8 +307,10 @@ function single({stack,quantity="T",layer_span,range_nm,angle_deg=0,polarization
   const cache=new Map()
   function at(w) {
     if (cache.has(w)) return cache.get(w)
-    const n=media.map(m=>{
+    const n=media.map((m,i)=>{
       const [v,k]=indexAt(m,w)
+      if(index_error&&i>0&&i<media.length-1)
+        check(v>index_error.radii_nk[i-1][0],'Index uncertainty reaches zero real index')
       check(direct || (k===0 && v>=0.001 && v<=1000),'Expected transparent indices')
       return v
     })
@@ -419,7 +429,7 @@ function single({stack,quantity="T",layer_span,range_nm,angle_deg=0,polarization
   for(const row of leaves) delete row.shared
   const response=active ? {receiver,incident_W,unfiltered_e_s,
     transmitted_e_s:[lower*unfiltered_e_s,upper*unfiltered_e_s]} : {}
-  return {...response,...(combined?{signed,jet}:{}),...(method==="affine"?{shared_gain,layer_coefficients:signed}:{}),...(varied?{angle_range_deg:angles,scale_range:factors,layer_radius_nm:radii,sample_scale:scale}:{}),method,measure:active?'photoelectrons':weighted?'effective_response':'uniform_nm',
+  return {...response,...(index_error?{index_error}:{}),...(combined?{signed,jet}:{}),...(method==="affine"?{shared_gain,layer_coefficients:signed}:{}),...(varied?{angle_range_deg:angles,scale_range:factors,layer_radius_nm:radii,sample_scale:scale}:{}),method,measure:active?'photoelectrons':weighted?'effective_response':'uniform_nm',
     ...(weighted?{response_weight}:{}),
     angle_deg,polarization,range_nm,tolerance,mean_T:[lower,upper],
     midpoint_T:midpoint,evaluations:cache.size,intervals:leaves,
