@@ -29,3 +29,22 @@ not a bound on spectral ripple. No directed floating-point rounding.
 标称厚度、45° 和 550–900 nm 下，s 平均透射约为 0.642–0.661，
 p 约为 0.866–0.883。等功率非偏振平均可超过 0.70，单独 s 不能满足
 同一目标。这一比较固定角度与膜厚，不覆盖整个工艺包络。
+
+## Receiver weighting / 光电子计数
+
+Optional receiver.power_W_nm and receiver.quantum_efficiency each
+require a source and rows of [vacuum nm, value]. Give W per nm in
+this polarization and electrons per photon (0–1) respectively. Both
+curves must cover the band. The union of their knots splits the grid.
+Integrate Pλ QE λ/(hc) in each panel with a two-point Gauss rule,
+exact for the resulting cubic with linear input tables. Multiply
+by transmission extrema to bracket transmitted_e_s. mean_T now
+uses this electron weight. An identically dark baseline is rejected.
+For different polarizations or directions sum the rates before
+dividing by the sum of the unfiltered rates. No noise or saturation.
+
+可选光源谱密度按当前偏振给定，单位 W/nm。量子效率为每个入射光子
+产生的平均电子数，限 0–1。两者均需来源和完整波段，不外推。分段
+线性插值后，按光电子数积分。脚本中的合成短波偏重光源每偏振
+325 pW，两偏振合计约 8.42–8.68 亿电子每秒。相对无膜系的探测率
+约 63.4%–65.4%，低于等波长平均所得的 70% 目标。未含噪声与饱和。

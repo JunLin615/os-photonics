@@ -75,3 +75,18 @@ if __name__ == "__main__":
     assert signal[0]["mean_T"][1] < 0.70
     assert sum(s["mean_T"][0] for s in signal)/2 > 0.70
     print(json.dumps(dict(uniform_nm_signal=[s["mean_T"] for s in signal])))
+
+    # The PSD is per polarization. Both use the same detector.
+    receiver = dict(power_W_nm=dict(source="synthetic band",
+                                    rows=[[550, 1e-12], [570, 5e-12], [610, 1e-12], [900, 0]]),
+                    quantum_efficiency=dict(source="synthetic detector",
+                                            rows=[[550, 0.3], [600, 0.8], [810, 0.65], [900, 0.1]]))
+    detected_band = [r["result"] for r in solve([
+        dict(task="bandbound", stack=wide["stack"], angle_deg=45, polarization=pol,
+             range_nm=[550, 900], tolerance=0.02, receiver=receiver) for pol in ("s", "p")])]
+    assert all(s["status"] == "bounded" for s in detected_band)
+    counts = [sum(s["transmitted_e_s"][j] for s in detected_band) for j in (0, 1)]
+    baseline = sum(s["unfiltered_e_s"] for s in detected_band)
+    assert counts[1]/baseline < 0.70
+    print(json.dumps(dict(synthetic_e_s=counts, baseline_e_s=baseline,
+                          relative=[v/baseline for v in counts])))
