@@ -107,3 +107,63 @@ by 0.000000604 nm. Vary diameter_cells to reproduce the table.
 | 4 | −1.03700 | −1.52578 | −0.23896 |
 | 5 | +2.50988 | +2.49691 | +0.32424 |
 | 6 | +4.57677 | +4.87637 | +0.65624 |
+
+
+## Angular polarimetry and power / 角分辨偏振与功率
+
+```js
+const beam = {"task":"subcylinder","wavelength_nm":532,"radius_nm":60,"gap_nm":0,"n":[1.5,0.02],"substrate_n":1.5,"polarization":"TM","collection":{"na":1.4,"inner_na":1,"angles_deg":[0,30,55],"stokes":[1,0,1,0],"irradiance_W_m2":1000,"length_y_m":0.001}}
+console.log(require("./os_photonics/subcylinder.cjs")(beam).collection)
+```
+
+Optional collection solves **both** incident channels. Top-level polarization
+still controls the original single-channel reference and grid. Supply normalized
+incident stokes [1,Q,U,V] (default unpolarized). Use p,s with s=+y and
+p=s×k̂ on each ray, Q=|Ep|²−|Es|² and U+iV=2 Ep* Es (star means conjugate).
+Time dependence is exp(−iωt). In particular p flips its x component for
+upper-side detection. The diagonal far amplitudes Fp,Fs multiply this
+coherency matrix with common power factor 1/(8πk), k in host nm⁻¹.
+For substrate rays they include exp(idw) and the angular flux factors
+2mv/(v+m²w), 2v/(v+w), respectively. Each ray's axes are mapped to the
+same analyzer basis before adding Stokes values incoherently.
+
+指定 collection 时同时解两个入射偏振。顶层 polarization 仍用于单通道结果和网格对照。
+输入归一化 stokes 默认非偏振。按各方向的局部 p,s 基，s 沿 +y，p=s×传播单位矢量。
+上方出射 p 的 x 分量反向，圆偏振符号按上式。远场幅度按通量归一化。
+假定理想物镜逐方向将局部基转至共同分析器基，方向间非相干相加。
+
+Use side "substrate" (default, normal +z) or "upper" (normal −z). Angle α
+runs from that normal toward +x on either side. The 2D pupil accepts
+inner_na ≤ n_side |sin α| ≤ na ≤ n_side with default inner_na=0.
+Set inner_na to the host index to isolate supercritical power below.
+angles_deg (≤512, strictly inside ±90°) samples the whole side independently
+of the pupil. rays report Stokes widths per radian. stokes_nm integrates
+over the pupil. width_nm is its first component and fraction divides this
+by the polarized total scattering width on both sides (null for zero total).
+ordinary_nm includes all accepted rays propagating in the host.
+Optional positive irradiance_W_m2 and length_y_m together give power_W
+and power_W_per_rad using the incident flux perpendicular to propagation.
+The example gives 6.936193 nW, 16.3023% of scattered power. No finite-y
+end effects, background beams, coherent imaging or optical losses are included.
+
+side 可选下方 substrate（默认）或上方 upper，角度分别从 +z 或 −z 朝 +x 计。
+二维孔径收集满足上式的两段角域，下限默认零。下方把下限设为上方介质折射率，
+可单独收集超临界散射。angles_deg 最多 512 项，严格位于 ±90° 内，独立于孔径遮挡。
+rays 按弧度给角分布，stokes_nm 为孔径积分，fraction 为所收功率占两侧总散射的比例，
+总散射为零时返回 null。同时指定垂直于光束的辐照度和沿 y 长度，另得 W 和 W/rad。
+样例收集 6.936193 nW，占总散射 16.3023%。忽略有限长度端部、镜面光、相干成像及光路损耗。
+
+Inspect collection.status separately. Split the angle integral at the
+critical angle and use a sin² endpoint map. Compare order reduction,
+feedback-panel reduction and aperture-panel reduction separately.
+Normalize the largest component change per sector by accepted width
+and sampled changes by peak sampled intensity. Both channel solves and
+the metric must pass. Weak components or unsampled angular structure
+can have larger relative errors. Tests include exact homogeneous Fourier
+sectors on both sides, full-side powers and an independent weak contact
+line-dipole limit at 60° for both absolute intensity and relative phase.
+
+请单独检查 collection.status。在临界角处分段并用正弦平方变换处理端点。
+分别检查降阶、界面求积与孔径求积变化。按收集总宽度及采样峰值分别归一，
+同时要求两个偏振解均通过。弱分量和未采样方向的相对误差可能较大。
+测试含两侧均匀背景解析扇区积分、全角功率和 60° 贴面弱线偶极的绝对强度与相对相位。
