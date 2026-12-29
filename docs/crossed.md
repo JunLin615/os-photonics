@@ -889,3 +889,81 @@ three phases. These checks do not bound high-contrast truncation error.
 横向两个半周期积分给出 −1/π²，纵向积分给出上式的 sinc 和相位。
 δ=10⁻⁶ 时三相位下通量解与解析式的相对差均小于 3×10⁻⁶，不能由此
 界定高反差结构的截断误差。
+
+## Static dielectric tensor bounds / 静态介电张量上下界
+
+```js
+const crossed = require('./os_photonics/crossed.cjs')
+const cell = {wavelength_nm:600,period_nm:4,thickness_nm:90,
+  indices:[[1,3,1],[1,3,3],[1,1,1]],static_cell:{subdivisions:8}}
+for (const harmonics of [1,2]) {
+  const r = crossed({...cell,harmonics})
+  console.log(r.R,r.static_cell.uniform,r.static_cell.graded)
+}
+```
+
+This independent periodic electrostatic solve accepts a single real
+dielectric layer, air on both sides, normal incidence, azimuth zero.
+Only compare a sufficiently subwavelength cell with its homogeneous
+slab limit. Inspect max_index_period_over_wavelength. Static bounds
+apply to the infinite material's in-plane tensor. They give no error
+bound for dynamic diffraction, end effects, reflection or local fields.
+
+独立静电解限单层、正实折射率、两侧空气、正入射和零方位角。只在
+深亚波长时将器件与均匀层极限比较，须检查最大折射率乘周期与波长
+之比。静态上下界适用于无限材料面内张量，不能界定动态衍射、端面
+效应、反射率或局域场的误差。
+
+Subdivide each material pixel into k×k continuous bilinear elements,
+2 ≤ k ≤ 32, at most 4096 periodic nodes. Compare uniform edges j/k to
+graded edges (1−cos(πj/k))/2. The latter concentrates cells near walls
+and corners. Fix one potential value and minimize the mean energy
+⟨ε |e−∇φ|²⟩ for each Cartesian drive e by diagonally preconditioned
+conjugate gradients. Integrate the resulting bilinear trials exactly,
+including the variance of the mixed term. Any such conforming trial
+gives an upper bound U as a quadratic form. Repeat for 1/ε to obtain D.
+Exchanging curl-free field and divergence-free displacement after a
+quarter turn gives the complementary lower bound B = D/det(D).
+
+每个像素用 k×k 双线性连续单元，2 至 32 等分，周期节点总数不超过
+4096。uniform 使用等距节点，graded 用余弦分布向边界和角点加密。
+固定一点电势，以对角预条件共轭梯度分别求两种笛卡尔驱动的能量极小。
+对试函数能量精确积分，保留混合项的方差。连续周期试函数给出二次型
+上界 U。对倒介电常数重复计算得 D。将无旋电场和无散电位移旋转
+90° 后交换，得到互补下界 B = D/det(D)。
+
+width is the largest eigenvalue of U−B. midpoint is (U+B)/2. For
+C = (U−B)/2 the entrywise radius is √(Cᵢᵢ Cⱼⱼ), including off-diagonal
+entries. Bounds assume exact arithmetic, without directed rounding.
+solves lists iterations and residual norms divided by max(1, initial
+norm), capped at 400 iterations. Early termination can loosen the bounds.
+estimate is the positive matrix geometric mean of B and U. Calculate
+slab_R by rotating the two principal-axis Airy amplitudes back to x,y.
+cross_R is its reflected x-to-y power fraction and crossed_cross_R the
+corresponding specular Fourier result. Compare total power separately.
+These optical estimates are nonlinear functions of the static tensor.
+
+width 为 U−B 的最大特征值，midpoint 为两界算术平均。令 C 为半差，
+各分量误差半径为 √(Cᵢᵢ Cⱼⱼ)。界限假设精确算术，未作定向舍入。solves
+给出迭代步数和残差范数除以初始范数与 1 中较大者，最多迭代 400 次，
+提前结束可能使界限变宽。estimate 为正定矩阵几何平均。将两主轴的
+艾里振幅旋回实验室基得到 slab_R。cross_R 是 x 到 y 的反射功率比例，
+crossed_cross_R 是傅里叶解对应的镜面分量。光学量对张量的依赖是非线性的。
+
+| Synthetic case / 合成例 | Uniform width | Graded width |
+|---|---:|---:|
+| Checkerboard / 棋盘 16×16 | 0.43421 | 0.21279 |
+| L shape / L 形 24×24 | 0.01004 | 0.00597 |
+
+At k=8, the L cell gives εxx = 1.84965 ± 0.00285 and εxy = 0.09282
+± 0.00285. Relative uncertainty is about 0.15% versus 3.1%. The static
+slab estimate gives total x-input R = 0.082472 and cross_R = 0.0006967.
+H=1 gives 0.079797 and 0.0011097. H=2 gives 0.081532 and 0.0006423.
+The relative gaps at H=2 are 1.1% and 7.8%. Tests also recover the
+exact harmonic/arithmetic stripe limits and self-dual checkerboard,
+and reverse the sign of the mixed term under mirroring.
+
+L 形例 k=8 时，对角项与混合项静态相对半径分别约 0.15% 和 3.1%。
+H=2 与静态板估计的总反射和交叉反射相对差分别约 1.1% 和 7.8%。
+差异含有限周期和截断贡献。测试另核验条纹调和及算术极限、棋盘自对偶
+关系和镜像后混合项变号。
