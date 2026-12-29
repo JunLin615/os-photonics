@@ -24,7 +24,7 @@ function probability(a,b){
   return h*sum/Math.sqrt(2*Math.PI)
 }
 module.exports=function walkoff({source,stack,waist_nm:w,reflection_x_nm:xr=0,
-  transmission_x_nm:xt,slit_nm,slit_shift_nm:shiftRange,thickness_radius_nm:radius,angular_samples,returns:n=24,atol=1e-8}){
+  transmission_x_nm:xt,slit_nm,slit_sensitivity=false,slit_shift_nm:shiftRange,thickness_radius_nm:radius,angular_samples,returns:n=24,atol=1e-8}){
   if(typeof source!=="string"||!source.trim()||!(Number.isFinite(w)&&w>0)||
     !Number.isInteger(n)||n<1||n>512||!(Number.isFinite(atol)&&atol>0))
     throw Error("Invalid Gaussian footprint or return budget")
@@ -33,6 +33,8 @@ module.exports=function walkoff({source,stack,waist_nm:w,reflection_x_nm:xr=0,
   if(shiftRange!==undefined&&(!slit_nm||angular_samples===undefined||!Array.isArray(shiftRange)||
     shiftRange.length!==2||!shiftRange.every(Number.isFinite)||shiftRange[0]>shiftRange[1]||
     !Number.isFinite(shiftRange[1]-shiftRange[0])))throw Error("Specify angular slit shift range")
+  if(typeof slit_sensitivity!=="boolean"||slit_sensitivity&&(!slit_nm||angular_samples===undefined))
+    throw Error("Slit sensitivity requires angular samples and a finite interval")
   const plane=plate(stack),{coefficient,g,coherence:mu}=plate.reflection(stack)
   const front=film(stack)
   const theta=plane.substrate_angle_deg*Math.PI/180
@@ -122,7 +124,7 @@ module.exports=function walkoff({source,stack,waist_nm:w,reflection_x_nm:xr=0,
     transmission.bounds=enclose(T,.5,xt,transmission.truncation)
   }
   const residual=1-reflection.total-transmission.total
-  const angular=angular_samples===undefined?undefined:spectrum(stack,w,xr,xt,angular_samples,atol,radius,n,slit_nm,shiftRange)
+  const angular=angular_samples===undefined?undefined:spectrum(stack,w,xr,xt,angular_samples,atol,radius,n,slit_nm,shiftRange,slit_sensitivity)
   if(angular)angular.minus_rigid={R:angular.R-reflection.total,T:angular.T-transmission.total,
     ...(slit_nm?{slit_R:angular.slit_R-reflection.slit.passed,
       slit_T:angular.slit_T-transmission.slit.passed}:{}),
@@ -132,7 +134,7 @@ module.exports=function walkoff({source,stack,waist_nm:w,reflection_x_nm:xr=0,
 }
 
 // Coherent 1D flux-normalized spectrum. Resolve both faces in one film.
-function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit,shiftRange){
+function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit,shiftRange,sensitivity){
   const {wavelength_nm:lambda,angle_deg=0,polarization,incident_n=1,exit_n=1,
     layers=[],back_layers=[],substrate_n,substrate_thickness_nm:d}=stack
   const index=require("./materials.cjs").indexAt
@@ -150,22 +152,29 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit,shiftRange){
   const all=[...layers,{n:substrate_n,thickness_nm:d},...back_layers]
   // Integrate Re(E H*) on a finite interval. Off-diagonal terms
   // use the symmetric admittance factor for power-normalized waves.
-  function flux(rows,norm){
+  function flux(rows,norm,slopes){
     const n=rows.length,width=slit[1]-slit[0],center=slit[0]/2+slit[1]/2
     const dk=16/n/w
+    const adj=slopes?rows.map(()=>[0,0]):null
     let sum=0,curvature=0
     const samples=shiftRange?Array(129).fill(0):null
     const step=shiftRange?(shiftRange[1]-shiftRange[0])/128:0
     for(let d=0;d<n;d++){
       const phase=d*dk*center,z=d*dk*width/2
+      const scale=(z?Math.sin(z)/z:1)/norm*dk*width/(2*Math.PI)
+      const co=scale*Math.cos(phase),si=scale*Math.sin(phase)
       let x=0,y=0
       for(let i=d;i<n;i++){
         const [a,b,p]=rows[i],[c,e,q]=rows[i-d]
         const factor=d?p/q+q/p:1
-        x+=factor*(a*c+b*e)
-        y+=factor*(b*c-a*e)
+        const re=factor*(a*c+b*e),im=factor*(b*c-a*e)
+        x+=re;y+=im
+        if(adj){
+          const u=re*co-im*si,v=im*co+re*si
+          adj[i][0]+=u;adj[i][1]+=v
+          adj[i-d][0]+=u;adj[i-d][1]-=v
+        }
       }
-      const scale=(z?Math.sin(z)/z:1)/norm*dk*width/(2*Math.PI)
       sum+=scale*(x*Math.cos(phase)-y*Math.sin(phase))
       if(samples){
         curvature+=Math.abs(scale)*Math.hypot(x,y)*(d*dk*step)**2/8
@@ -176,10 +185,14 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit,shiftRange){
       }
     }
     const band=samples?[Math.min(...samples)-curvature,Math.max(...samples)+curvature]:null
-    return {sum,band,samples,curvature}
+    const gradient=adj&&all.map((_,j)=>adj.reduce((s,[a,b],i)=>{
+      const [u,v]=slopes[i][j]
+      return s+a*u-b*v
+    },0))
+    return {sum,band,samples,curvature,gradient}
   }
   function integrate(n){
-    const left=[],right=[]
+    const left=[],right=[],slopes=sensitivity?[]:null
     const paths=Array.from({length:returns+1},()=>({value:[0,0],slope:[0,0],rest:0}))
     let tail=0
     const reflected=[0,0],transmitted=[0,0]
@@ -190,11 +203,12 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit,shiftRange){
     }
     for(let i=0;i<n;i++){
       const u=16*((i+.5)/n-.5),delta=u/w,s=s0+delta/k0
-      const p=Math.exp(-.5*u*u),r=film({layers:all,polarization,wavelength_nm:lambda,
+      const p=Math.exp(-.5*u*u),r=film({layers:all,transmission_sensitivity:sensitivity,polarization,wavelength_nm:lambda,
         incident_n,substrate_n:exit_n,angle_deg:180/Math.PI*Math.asin(s/ni)})
       const adm=m=>polarization==="s"?Math.sqrt(m*m-s*s):m*m/Math.sqrt(m*m-s*s)
       if(slit){
         const a=Math.sqrt(adm(ni)),b=Math.sqrt(adm(ne)),h=Math.sqrt(p)
+        if(slopes)slopes.push(r.dlogt_per_nm)
         left.push([h*r.r[0],h*r.r[1],a])
         right.push([h*b/a*r.t[0],h*b/a*r.t[1],b])
       }
@@ -237,7 +251,8 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit,shiftRange){
     }
     const masked={}
     if(slit)for(const [key,rows] of [["slit_R",left],["slit_T",right]]){
-      const f=flux(rows,norm)
+      const f=flux(rows,norm,key==='slit_T'?slopes:null)
+      if(f.gradient)masked.slit_T_per_nm=f.gradient
       masked[key]=f.sum
       if(f.band){
         masked[key+"_shift_band"]=f.band
@@ -249,8 +264,12 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit,shiftRange){
       matched_T:(mag(transmitted)/norm)**2}
   }
   const coarse=integrate(samples),fine=integrate(2*samples)
-  const change=Math.max(...Object.keys(fine).map(k=>Array.isArray(fine[k])?
+  const change=Math.max(...Object.keys(fine).filter(k=>k!=='slit_T_per_nm').map(k=>Array.isArray(fine[k])?
     Math.max(...fine[k].map((v,i)=>Math.abs(v-coarse[k][i]))):Math.abs(fine[k]-coarse[k])))
+  if(sensitivity){
+    fine.sensitivity_change_per_nm=Math.max(...fine.slit_T_per_nm.map((v,i)=>Math.abs(v-coarse.slit_T_per_nm[i])))
+    if(!Number.isFinite(fine.sensitivity_change_per_nm))throw Error('Unresolved thickness derivative')
+  }
   const phase_step=8/(w*samples)*(2*(d+(radius??0))*edge/Math.sqrt(ns*ns-edge*edge)+Math.max(Math.abs(xr),Math.abs(xt),...(slit??[]).flatMap(x=>[0,...(shiftRange??[])].map(v=>Math.abs(x+v)))))
   if(!Number.isFinite(change+phase_step))throw Error("Angular overflow")
   return {...fine,change,phase_step,status:change<=atol&&phase_step<=Math.PI/2?"sampled":"unresolved"}

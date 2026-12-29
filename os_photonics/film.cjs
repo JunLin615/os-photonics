@@ -17,10 +17,11 @@ function check(ok, message) {
 const material = require("./materials.cjs").indexAt;
 
 function film({wavelength_nm:w, angle_deg:angle=0, polarization:pol,
-               incident_n:n0=1, substrate_n:ns, layers=[]}) {
+               incident_n:n0=1, substrate_n:ns, layers=[], transmission_sensitivity=false}) {
   check(Number.isFinite(w) && w>0 && Number.isFinite(angle) && Math.abs(angle)<90,
     "invalid wavelength or angle");
   check(pol==="s" || pol==="p", "polarization must be s or p");
+  check(typeof transmission_sensitivity==="boolean","Expected a boolean sensitivity flag");
   const incident = material(n0,w);
   check(incident[1]===0, "incident medium must be lossless");
   const sx = incident[0]*Math.sin(angle*Math.PI/180);
@@ -43,12 +44,14 @@ function film({wavelength_nm:w, angle_deg:angle=0, polarization:pol,
   // rho[i] looks into interface i from its left. The only propagation
   // factors used are forward traversals or decaying round trips.
   const count = layers.length;
+  const fresnel = transmission_sensitivity?[]:null;
   const rho = [], enter = [], returns = [];
   for (let i=count;i>=0;--i) {
     const a = modes[i].y, b = modes[i+1].y;
     const r = div(sub(a,b),add(a,b));
     const back = i===count ? [0,0] : mul(mul(p[i],p[i]),rho[i+1]);
     const denom = add(one,mul(r,back));
+    if(fresnel)fresnel[i]={r,denom};
     rho[i] = div(add(r,back),denom);
     enter[i] = div(scale(a,2),mul(add(a,b),denom));
     returns[i] = back;
@@ -69,7 +72,22 @@ function film({wavelength_nm:w, angle_deg:angle=0, polarization:pol,
   const R = norm(r), T = norm(t)*modes.at(-1).y[0]/modes[0].y[0];
   const A = fields.reduce((sum,l)=>sum+l.A,0);
   check([R,T,A].every(Number.isFinite), "ill-conditioned stack");
-  return {r,t,R,T,A,r_phase_rad:phase(r),t_phase_rad:phase(t),
+  const extra={};
+  if(fresnel){
+    // Adjoint of log transmission with respect to the local return.
+    // All complex derivatives are analytic before taking real power.
+    let upstream=[0,0];
+    extra.dlogt_per_nm=returns.slice(0,count).map((back,i)=>{
+      const {r,denom}=fresnel[i];
+      const local=div(sub(mul(upstream,sub(one,mul(r,r))),mul(r,denom)),mul(denom,denom));
+      upstream=mul(local,mul(p[i],p[i]));
+      const beta=scale(modes[i+1].q,2*Math.PI/w);
+      const slope=mul([-beta[1],beta[0]],add(one,scale(mul(local,back),2)));
+      check(slope.every(Number.isFinite),"unresolved transmission sensitivity");
+      return slope;
+    });
+  }
+  return {...extra,r,t,R,T,A,r_phase_rad:phase(r),t_phase_rad:phase(t),
     balance_error:1-R-T-A, fields, indices:media};
 }
 

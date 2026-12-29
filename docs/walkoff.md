@@ -422,22 +422,27 @@ sets since the number of triples grows cubically.
 给定模型及角谱网格，余量很小。实际应用需另计角度标定、光功率、
 光谱、相干性、工艺偏差与数值误差。
 
-### Independent offset errors / 狭缝逐次定位误差
+### Layer sensitivity at the slit / 狭缝读数对膜厚的灵敏度
 
-For slit_identify add a nonnegative offset_error_nm to each reading and
-predict_error_nm to the request. Both default to zero. The common unknown
-base position is still shift_nm. These new bounds allow separate additive
-position errors for every dither and the prediction. If any part of the
-required domain leaves the response grid, the result remains unresolved.
+Set slit_sensitivity=true with slit_nm and angular_samples. Read
+angular.slit_T_per_nm in front stack, substrate, back stack order.
+Each component differentiates nominal transmitted normal flux fraction
+per nm at **fixed surface coordinates**. Hold incidence, material and
+wavelength fixed. Inspect sensitivity_change_per_nm separately from
+the dimensionless power convergence test. No thickness interval is
+implied. Gradients are evaluated at zero shift even when scanning.
 
-On each interval between translated knot events, candidate extrema of
-the moving footprint are its two affine endpoint values and the constant
-extrema of any interior knots. Split where these lines cross before
-forming the background bounds. Retain the pieces for disconnected sets.
-For example, a response |x| on [−2,2], base x in [−1,1], position error
-at most one and reading 1.5 with unit throughput excludes |x|<0.5.
+Use the film transmission log derivative for each angular component.
+In a beat term cᵢⱼ proportional to Aᵢ conj(Aⱼ), accumulate cᵢⱼ on the
+first component and its conjugate on the second. Include both on the
+diagonal. Take the real part of their contraction with the complex log
+derivatives. Work grows as samples² + samples × layers. Tests compare
+both polarizations to centered perturbations of a lossy front layer,
+a millimetre substrate and a rear coating.
 
-在 40±0.2 nW 背景约束下，规定基准偏移在 ±40 µm 内，每次附加
-定位误差至多 2 µm。上述合成三读数允许的基准偏移扩至约
-22.38 至 28.05 µm。独立误差允许各次取不同方向。若位置误差
-实际共享同一零点，应把该项放入共同偏移参数，避免重复计入。
+沿用 2.7% 泵浦 p 分量、标称狭缝中心及 45° 入射。按泵浦功率减
+信号功率的 10% 计算，32 层中第 27 层的导数绝对值最大，约
+−2.666 nW/nm。只把前表面各层厚度共同乘以比例因子，导数为
+−4.090 µW/单位比例。减薄 0.05% 后，一阶预测约 +0.704 nW，
+完整重算约 +0.746 nW。对照见 examples/slit_plate.py。未根据
+单层导数推断批次公差或成品良率。

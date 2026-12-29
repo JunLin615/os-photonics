@@ -175,3 +175,27 @@ near(slitNormal.transmission.slit.passed/slitNormal.transmission.total,.68268949
   const grid=scan.slit_T_shift_samples
   check(Math.max(...grid)>Math.max(grid[0],grid[128])+.01)
 }
+
+{
+  const film=require("../os_photonics/film.cjs")
+  const test={"task":"walkoff","source":"synthetic plate","stack":{"wavelength_nm":532,"polarization":"s","angle_deg":45,"substrate_n":1.5,"substrate_thickness_nm":1000000,"coherence":1,"layers":[{"n":[2,0.1],"thickness_nm":90}],"back_layers":[{"n":1.27,"thickness_nm":110}]},"waist_nm":300000,"slit_nm":[200000,600000],"angular_samples":64,"slit_sensitivity":true}
+  const clear=film({wavelength_nm:600,polarization:"s",substrate_n:1,
+    layers:[{n:1,thickness_nm:1e7}],transmission_sensitivity:true})
+  near(clear.dlogt_per_nm[0][0],0)
+  near(clear.dlogt_per_nm[0][1],Math.PI/300)
+  for(const pol of ["s","p"]){
+    test.stack.polarization=pol
+    const a=run(test).angular
+    check(a.sensitivity_change_per_nm<1e-8)
+    a.slit_T_per_nm.forEach((v,i)=>{
+      function at(h){
+        const u=JSON.parse(JSON.stringify(test))
+        u.slit_sensitivity=false
+        if(i===1)u.stack.substrate_thickness_nm+=h
+        else u.stack[i===2?"back_layers":"layers"][0].thickness_nm+=h
+        return run(u).angular.slit_T
+      }
+      near(v,(at(.01)-at(-.01))/.02,1e-10)
+    })
+  }
+}
