@@ -7,7 +7,7 @@ const named=x=>typeof x==="string"&&x.trim()
 // Independent thickness coordinates in growth order. At the end of
 // stage j only the first j layers exist, with the newest on top.
 module.exports=function growthcover({source,instrument,kind,layers,observations,
-    witness,product,resolution_nm,max_boxes=4096,method='reflection',extinction}){
+    witness,product,resolution_nm,max_boxes=4096,method='reflection',extinction,plan}){
   const direct=method==='taylor'
   check(direct||method==='reflection','Unknown growth method')
   check(named(source)&&named(instrument)&&["synthetic","measured"].includes(kind)
@@ -23,6 +23,8 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
     &&Number.isFinite(layers[k].n)&&layers[k].n>0&&pair(extinction.range)
     &&extinction.range[0]>=0&&Number.isFinite(extinction.resolution)&&extinction.resolution>0,
     "Require Taylor, stage with real scalar n and nonnegative extinction range")
+  if(plan!==undefined)check(Number.isInteger(plan?.stage)&&plan.stage>=1&&plan.stage<=layers.length,
+    "Specify growth stage for thickness discrimination")
   const ids=new Set()
   function prepare(o){
     const {id,stage:j,specimen,split,value,abs_error:e,samples,quantity}=o
@@ -81,7 +83,7 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
       check(lo<=hi&&Number.isFinite(hi),"Unresolved interval")
       return quantity==="R"?[lo,hi]:[1-hi,1-lo]
     }
-    return {id,split,range,accept:split==="probe"?null:[value-e,value+e]}
+    return {id,split,range,abs_error:e,accept:split==="probe"?null:[value-e,value+e]}
   }
   const rows=observations.map(prepare),fit=rows.filter(o=>o.split==="fit")
   const queue=[layers.map(l=>l.range_nm)],boxes=[]
@@ -119,5 +121,8 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
     }
     return {id:o.id,range:[lo,hi],...(o.accept?{excluded:!overlap}:{})}
   })
-  return {method,status:budget?"budget":boxes.some(b=>b.inside)?"covered":"possible",visited,boxes,predictions}
+  const design=plan===undefined?{}:{design:require("./probechoice.cjs")(plan,
+    boxes.map(b=>({thickness_nm:b.range_nm[plan.stage-1],inside:b.inside,
+      box:variable?[...b.range_nm,b.k_range]:b.range_nm})),rows.filter(o=>o.split==="probe"))}
+  return {method,...design,status:budget?"budget":boxes.some(b=>b.inside)?"covered":"possible",visited,boxes,predictions}
 }

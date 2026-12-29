@@ -97,3 +97,24 @@ feasible set, particularly at budget exhaustion.
 [109.814,110.230] nm。见证片 A530 仅作留出，未参与剪枝。
 若 A 由相同的透射读数推导，则不能当作独立验证。该判断依赖
 两个波长共享 n 和 k 的合成假设，未验证真实材料色散。
+
+## Choosing the next reading / 追加测量
+
+Run `python examples/growth_probe.py`. Optionally supply
+`plan={"stage":1,"count":1}` and absolute errors on all probe rows.
+Project retained boxes onto reference thickness of the indicated layer.
+Use the same worst-pair criterion as [feasible](feasible.md) for the
+disjoint connected components of that projection. Touching intervals
+are merged. All possible boxes count even when no box is fully inside
+a component's fit constraints. Groups report the number of fully
+inside boxes and the predicted readout intervals including probe
+error in probe_ids order. The regular predictions exclude readout
+error. A positive margin separates groups within the model, without
+resolving ambiguity within a group. Coarse boxes can merge groups
+or hide separation. No design is returned for an excluded fit.
+
+在上例的两个 600 nm 拟合读数之后，仅用候选设置做选择。每个候选
+由中心及其左右各 2 nm 的三个离散分量等权组成，误差 ±0.005。
+八选一时，700 nm 的最小间隔约 0.10081。再生成该通道合成透射，
+回代后用 530 nm 透射留出检查。若误差为 ±0.06，当前外界无法
+保证任一候选单独区分。这里没有连续狭缝、杂散光或未知色散。
