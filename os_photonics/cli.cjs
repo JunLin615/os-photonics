@@ -1,6 +1,9 @@
 "use strict";
 
 const kernels = {
+  voxelheat: () => require("./voxelheat.cjs"),
+  portfit: () => require("./portfit.cjs"),
+  detector: () => require("./detector.cjs"),
   spectralports: () => require("./spectralports.cjs"),
   otf: () => require("./otf.cjs"),
   spherecheck: () => require("./spherecheck.cjs"),

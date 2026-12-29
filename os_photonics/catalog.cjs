@@ -131,6 +131,11 @@ module.exports = {
     "description": "Optical transfer from pupil or PSF / 瞳面或点扩散函数的光学传递函数",
     "guide": "docs/otf.md"
   },
+  "detector": {
+    "group": "Free-space fields / 自由空间场",
+    "description": "Pixel integration and field coverage / 像元积分与视场覆盖",
+    "guide": "docs/detector.md"
+  },
   "grating": {
     "group": "Scattering / 散射",
     "description": "periodic TE / TE 光栅",
@@ -276,6 +281,11 @@ module.exports = {
     "description": "Complex film response tables / 膜系复散射矩阵查表",
     "guide": "docs/spectralports.md"
   },
+  "portfit": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Scattering matrix fit and validation / 散射矩阵拟合与留出验证",
+    "guide": "docs/portfit.md"
+  },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",
     "description": "2D finite device absorption / 有限结构吸收",
@@ -295,5 +305,10 @@ module.exports = {
     "group": "Thermal interfaces / 热学接口",
     "description": "reflected phase screen / 反射波前",
     "guide": "docs/wavefront.md"
+  },
+  "voxelheat": {
+    "group": "Thermal interfaces / 热学接口",
+    "description": "Voxel absorption and surface projection / 体素吸收与表面投影",
+    "guide": "docs/voxelheat.md"
   }
 };
