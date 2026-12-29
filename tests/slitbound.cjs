@@ -23,3 +23,25 @@ for(const rows of [[[530,0],[531,0]],[[530,-1],[532,1]],[[533,1],[532,1]]]){
   try{solve({...q,target:{source:"test",rows}})}catch{failed=true}
   check(failed)
 }
+
+const calibration={source:"synthetic response budget",offset_radius_nm:.004,unknown_fraction:.1}
+function calibrated(c){
+  return solve({...q,readings:[{...tri,response:{...tri.response,calibration:c}}]})
+}
+const actual=calibrated(calibration)
+check(Math.abs(actual.calibration.readings[0].shift-.002)<1e-12)
+check(Math.abs(actual.mean_T[1]-Math.sqrt(8*(.01/.9+.002))/.4)<1e-8)
+// Shift the triangle right. The unknown tail sees no transmission.
+// A passive step ending at .004 + sqrt(8*.01/.9) fits the observation.
+const attainable=(.004+Math.sqrt(8*.01/.9))/.4
+check(U<attainable&&attainable<=actual.mean_T[1])
+check(calibrated({...calibration,unknown_fraction:1}).mean_T[1]===1)
+const blur=solve({...q,target:{...q.target,calibration:{source:"synthetic",offset_radius_nm:.04}}})
+check(Math.abs(blur.mean_T[1]-U-.1)<1e-10)
+const zero=calibrated({source:"synthetic",tv:0})
+check(Math.abs(zero.mean_T[1]-U)<1e-10)
+for(const bad of [{tv:.02},{...calibration,unknown_fraction:1.1},{...calibration,offset_radius_nm:-1}]){
+  let failed=false
+  try{calibrated(bad)}catch{failed=true}
+  check(failed)
+}
