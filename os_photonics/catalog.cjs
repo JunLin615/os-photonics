@@ -511,6 +511,11 @@ module.exports = {
     "description": "Substrate collection microscopy / 基底侧散射成像",
     "guide": "docs/interfaceimage.md"
   },
+  "crossedlines": {
+    "group": "Scattering / 散射",
+    "description": "Spectral leakage in a finite receiver / 二维光栅谱线接收",
+    "guide": "docs/crossedlines.md"
+  },
   "crossed": {
     "group": "Scattering / 散射",
     "description": "Doubly periodic rectangular patterns / 双周期矩形图案",
@@ -650,6 +655,11 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "Wigner–Smith delay eigenchannels / 维格纳–史密斯延迟本征通道",
     "guide": "docs/portdelay.md"
+  },
+  "fiberspectrum": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Finite-band fiber interference / 有限谱宽光纤干涉",
+    "guide": "docs/fiberspectrum.md"
   },
   "fiberbeat": {
     "group": "Modes and ports / 模式与端口",
