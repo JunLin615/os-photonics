@@ -147,3 +147,40 @@ This uses one common matrix across polarization components.
 与斜入射晶体直接求解对照。在内置合成例中，[2,0,±2,0] W
 分别给出 1.28 W 和 0.32 W，非偏振 2 W 给出 0.80 W。
 只适用于原测量方向、波长与端口，不外推光谱或空间分布。
+
+## Single-port exchange / 单端口离线交换
+
+```sh
+python examples/jones_pair.py probe.json
+python -I os_photonics/jonesmodel.py < probe.json
+```
+
+The exporter needs the installed package. The receiver script uses only
+the standard library. Supply a new filename. For your own jonesfit result,
+call os_photonics.jonesmodel.compact(result, evidence=..., port="second").
+Omit port for a single fit. Retain a local record linking evidence to the
+original request, calibration and implementation revision. The compact
+file contains the fitted matrix and provenance labels. Inspect those
+labels before sharing. It omits the raw frames.
+
+Schema os-photonics/jones-estimate/1 carries one 2×2 center with an
+absolute Frobenius radius. Require passive_cover for export. It need not
+have independent holdouts, so check holdout_count. Match wavelength_nm
+and the complete frame string including angle, aperture, orientation,
+power axes and reference planes. Uncovered input returns [0,I]. No
+interpolation, phase between different ports or coherent concatenation.
+family_alpha applies to the original family of count frames, not to
+a collection of separately fitted models. Null means deterministic inputs.
+
+With unit analyzer a, power is a† J C J† a. Omit analyzer to take
+the trace. The predicted square-root power shifts by at most the matrix
+radius times sqrt((I+sqrt(Q²+U²+V²))/2). This follows from the triangle
+inequality applied to J times the square root of the coherency matrix.
+Intersect with [0,I]. Compression may widen bounds. Analyzer settings
+and incident Stokes vectors are assumed exact.
+
+上例输出透射端口的合成估计和已知入射态。保留拟合来源、测量基、
+联合计数风险与误差半径。不要将不同相位原点的端口相干相加。
+接收端可在 probe 中加单位复检偏向量 analyzer。圆检偏器 (1,±i)/√2
+对应 (I∓V)/2，示例以晶体正向 Stokes 解独立核验。模型只对原几何
+和原波长有效，标签必须准确，程序无法检验实际仪器是否已对准。
