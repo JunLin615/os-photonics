@@ -67,3 +67,19 @@ const unity={...monitor,layers:[{n:1,range_nm:[1,1]}],gain_range:[1.02,1.03]}
 const read=solve({...unity,observations:[{...pair[0],value:1.025,abs_error:.01},
   {...pair[1],split:"probe"}]})
 check(read.predictions[0].range[0]>1.019)
+
+// A film matched to the incident medium leaves the substrate signal invariant.
+// Include refraction angle and a non-unit incident index in this cancellation.
+for(const pol of ["s","p"])for(const d of [0,125,1000]){
+  const medium={incident_n:1.25,substrate_n:1.65}
+  const sample={weight:1,wavelength_nm:600,angle_deg:43,polarization:pol}
+  const [r,i]=film({...sample,...medium,layers:[]}).r
+  const frames=[0,Math.PI/2,Math.PI].map(phase_rad=>({...q.observations[0],samples:[sample],
+    id:"f"+phase_rad,quantity:"fringe",phase_rad,reference_plane:"substrate",
+    value:((r+Math.cos(phase_rad))**2+(i+Math.sin(phase_rad))**2)/4,abs_error:1e-7}))
+  const test={...q,layers:[{n:1.25,range_nm:[d,d]}],witness:medium,observations:frames}
+  check(solve(test).status==="covered")
+  let threw=false
+  try{solve({...test,observations:[{...frames[0],reference_plane:"moving"}]})}catch{threw=true}
+  check(threw)
+}

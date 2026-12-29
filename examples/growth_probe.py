@@ -50,3 +50,32 @@ assert not result["predictions"][0]["excluded"]
 print(json.dumps(dict(probe_nm=chosen["id"],margin=plan["margin"],observed=new["value"],
                       thickness_nm=[min(a for a,b in ranges),max(b for a,b in ranges)],
                       holdout=result["predictions"])))
+
+
+# Same wavelength, compare ideal coherent ports at a fixed substrate plane.
+def port(i, fixed=True):
+    n = 2+.03j
+    p = cmath.exp(2j*math.pi*110*n/600)
+    r = (1-n)/(1+n)
+    reflected = r*(1-p*p)/(1-r*r*p*p)
+    if fixed:
+        reflected *= cmath.exp(-4j*math.pi*110/600)
+    return abs(reflected+1j**i)**2/4
+
+
+steps = [dict(row("phase"+str(i),[600],"fringe"),reference_plane="substrate",phase_rad=i*math.pi/2)
+         for i in range(4)]
+assert choose(steps)["status"] == "inconclusive"
+two = solve(dict(case,observations=fit+steps,plan=dict(stage=1,count=2)))["result"]["design"]
+assert two["selected"] == ["phase1","phase2"] and two["margin"] > .053
+for fixed in (True,False):
+    frames = [dict(steps[i],split="fit",value=port(i,fixed)) for i in (1,2)]
+    result = solve(dict(case,observations=fit+frames+[check]))["result"]
+    if fixed:
+        assert result["boxes"] and all(109<b["range_nm"][0][0]<=b["range_nm"][0][1]<111
+                                       for b in result["boxes"])
+        assert not result["predictions"][0]["excluded"]
+    else:
+        assert result["status"] == "excluded"
+    print(json.dumps(dict(substrate_reference=fixed,ports=[f["value"] for f in frames],
+                          status=result["status"],margin=two["margin"])))

@@ -37,10 +37,13 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
     check(o.apply_gain===undefined||(calibrated&&typeof o.apply_gain==="boolean"),"Unknown gain")
     const base=specimen==="witness"?witness:specimen==="product"?product:null
     check(named(id)&&!ids.has(id)&&base&&["fit","holdout","probe"].includes(split)
-      &&Number.isInteger(j)&&j>=1&&j<=layers.length&&(direct?["R","T","A"]:["R","T"]).includes(quantity)
+      &&Number.isInteger(j)&&j>=1&&j<=layers.length&&(direct?["R","T","A","fringe"]:["R","T"]).includes(quantity)
       &&Array.isArray(samples)&&samples.length&&
       (split==="probe"||(Number.isFinite(value)&&Number.isFinite(e)&&e>=0)),
       "Check id, specimen, stage, uncertainty and quantity")
+    const fringe=quantity==="fringe"
+    check(fringe?o.reference_plane==="substrate"&&Number.isFinite(o.phase_rad)&&Math.abs(o.phase_rad)<=2*Math.PI:
+      o.phase_rad===undefined&&o.reference_plane===undefined,"Require substrate fringe reference and phase within one turn")
     ids.add(id)
     const {incident_n=1,substrate_n,scale_range=[1,1],scale_parts=1}=base
     check(Number.isInteger(scale_parts)&&scale_parts>=1&&scale_parts<=64,"Require 1 to 64 scale parts")
@@ -67,7 +70,7 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
           m[j-k]=[n,factor*(a+(b-a)/2)]
         }
         return require("./taylordisk.cjs")(m,center,s.angle_deg,
-          s.polarization,scale,[],quantity,undefined,undefined,[],radius,loss)(s.wavelength_nm,s.wavelength_nm)
+          s.polarization,scale,[],quantity,undefined,undefined,[],radius,loss,o.phase_rad)(s.wavelength_nm,s.wavelength_nm)
       }
     })
     const total=samples.reduce((a,b)=>a+b.weight,0)

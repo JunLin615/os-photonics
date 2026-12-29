@@ -198,3 +198,31 @@ R、T 两个单色读数（各 ±0.001，共用增益），仍留出 530 nm。
 有具体可行解，且细分后整个外界下限高于假设的 30 µW。
 这是当前合成模型内的超限判断，约 0.3 µW 的间隔没有包含
 折射率实部误差、杂散光或材料模型误差。不能据此判定实物。
+
+## Reflection against a phase reference / 反射相移监测
+
+With method="taylor", a row may specify quantity="fringe",
+reference_plane="substrate" and phase_rad in [−2π,2π]. Equal coherent
+input powers, ideal 50:50 output combiner, unit reference amplitude.
+At each ray use the tangential electric reflection amplitude r at
+the top of the film, external normal wave number
+kz = 2π n_in cos(angle)/λ and total physical film thickness D.
+Normalize one port to the total two-arm power **before reflection**.
+
+    F(θ) = |r exp(−2i kz D) + exp(iθ)|² / 4
+    F(θ) + F(θ+π) = (1+R)/2
+
+The substrate entrance plane stays fixed as the stack grows towards
+the source. Removing incident medium subtracts phase in both passes.
+A spacer matched to that medium must leave F unchanged for any thickness.
+Average mutually incoherent rays after forming each interference signal.
+Assume calibrated phase common across rays relative to that plane,
+perfect mode overlap and no additional polarization rotation.
+Unknown phase, substrate motion or partial coherence require other models.
+
+运行 python examples/growth_probe.py。仍用 600 nm 双功率读数，
+四个候选参考相位 0、π/2、π、3π/2，每个读数误差 ±0.005。
+任取单个均无法保证区分，选择 π/2 与 π 后最小间隔约 0.05354。
+由独立 Airy 公式生成 0.541359、0.279233 两个读数，只余 110 nm
+附近，另用 530 nm 留出。若生成时忽略两程参考面修正，误给
+0.168594、0.498889，将导致错误排除所有解。
