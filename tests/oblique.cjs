@@ -57,9 +57,53 @@ if (!(Math.hypot(...mixed.t[0][1])>0.01)) throw Error('missing polarization conv
 
 for (const [invalid,reason] of [
   [{layers:[{...layer,axis:[0,0,0]}]},'axis'],
-  [{layers:[{...layer,n_o:[1.5,0.4],thickness_nm:10000}]},'ill-conditioned'],
+  [{layers:[{...layer,n_o:[1.5,0.4],thickness_nm:1e15}]},'phase scale'],
   [{substrate_n:[1.5,0.2]},'ports']]) {
   let message='';
   try { solve({...base,...invalid}); } catch(e) { message=e.message; }
   if (!message.includes(reason)) throw Error('expected '+reason+', got '+message);
+}
+
+// Strongly absorbing, isotropic second layer. Independent scalar recursion.
+const opaque={...base,substrate_n:1.2,layers:[
+  {n:[1.7,0.025],thickness_nm:80},{n:[1.6,0.2],thickness_nm:1e6}]};
+const scalar=['p','s'].map(polarization=>film({...opaque,polarization}));
+const thick=solve({...opaque,layers:opaque.layers.map(l=>({...layer,n_e:l.n,n_o:l.n,
+  thickness_nm:l.thickness_nm}))});
+for (const key of ['r','t']) near(thick[key],[[scalar[0][key],zero],[zero,scalar[1][key]]]);
+for (const key of ['R','T','A']) near(thick[key],scalar.map(p=>p[key]));
+near(thick.layer_A,opaque.layers.map((_,i)=>scalar.map(p=>p.fields[i].A)));
+
+// One eigenpolarization survives. Compare all complex coefficients against
+// an independent normal-incidence principal-axis recursion.
+const polarizer={...flat,layers:[flat.layers[0],
+  {n_u:1.7,n_v:[1.5,0.4],axis_deg:39,thickness_nm:10000},flat.layers[1]]};
+const reference=normal(polarizer);
+const converted=solve({...polarizer,layers:polarizer.layers.map(l=>({
+  n_e:l.n_u,n_o:l.n_v,axis:[...cis(l.axis_deg*Math.PI/180),0],thickness_nm:l.thickness_nm}))});
+if (!(Math.hypot(...converted.t[0][1])>0.2)) throw Error('lost transparent mode');
+for (const key of ['r','t','R','T','layer_A']) near(converted[key],reference[key]);
+
+// Tilted axis, oblique incidence. Compare against unequal physical slices,
+// and check port-weighted reciprocity under transverse wavevector reversal.
+const lossy={...layer,n_o:[1.5,0.4],thickness_nm:10000};
+const sample=solve({...base,layers:[lossy]});
+const split=solve({...base,layers:[2713,7287].map(thickness_nm=>({...lossy,thickness_nm}))});
+for (const key of ['r','t','R','T','A']) near(sample[key],split[key]);
+near(sample.balance_error,zero);
+const reversed=solve({...base,layers:[lossy],angle_deg:-35});
+near(sample.r[0][1],reversed.r[1][0].map(v=>v*Math.cos(theta)**2));
+if (!(Math.hypot(...sample.r[0][1])>0.05 && sample.T.every(x=>x<1e-28)))
+  throw Error('unexpected reflection conversion or attenuation');
+if (!(sample.diagnostics.layer_doublings[0]>0 && sample.diagnostics.max_transfer_condition<3))
+  throw Error('unsafe short-step transfer');
+
+// Evanescent tunnelling is tiny but resolvable for a thick lossless gap.
+const gap={...base,angle_deg:55,layers:[{n:1,thickness_nm:5000}]};
+const tunnelling=solve({...gap,layers:[{...layer,n_o:1,n_e:1,thickness_nm:5000}]});
+near(tunnelling.A,zero);
+for (const [j,polarization] of ['p','s'].entries()) {
+  const exact=film({...gap,polarization});
+  near(tunnelling.T[j]/exact.T,1);
+  near(tunnelling.t[j][j].map(v=>v/Math.sqrt(exact.T)),exact.t.map(v=>v/Math.sqrt(exact.T)));
 }
