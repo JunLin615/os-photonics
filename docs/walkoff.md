@@ -283,3 +283,25 @@ every pair does.
 约 −0.173 nW。放宽到 15 µm 时，约 +0.152 nW，候选位置为泵浦
 +50 µm、信号 +65 µm。只检查网格点会漏掉位于相对位移边界的
 候选。指向角变化、未知相干性、测量和网格误差未包括在内。
+
+### Alignment budget with minimum signal / 最低信号与位移容差
+
+```sh
+python -I os_photonics/slit_margin.py shifts.json --floor-W 5e-7
+python -I os_photonics/slit_margin.py shifts.json --floor-W 5.2e-7
+```
+
+For an integer radius in nm, require **both** the leakage criterion and
+a minimum signal for every allowed displacement pair. Compute the largest
+shortfall from the minimum using the same strip with a constant numerator
+and a unit multiplier. Enlarging the strip cannot lower either maximum.
+Separate monotone searches find the last radius guaranteed within both
+limits and the first with a demonstrated failure somewhere. Between them
+the interpolation error prevents a decision. A null endpoint indicates
+that the corresponding determination was unavailable within coverage.
+Inspect candidate_shift_nm separately for each constraint.
+
+本合成表要求信号至少 500 nW 时，半径 13603 nm 以内满足两项约束，
+13623 nm 已有漏光超限位置。改为至少 520 nW 时，6202 nm 以内满足，
+6214 nm 已有信号不足的位置。中间的整数半径留作未决。单位 nm 仅为
+搜索步长，未证明实际装调精度。适用范围沿用上面的固定配方与离散角谱。

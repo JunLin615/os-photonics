@@ -52,7 +52,60 @@ def worst_gap(table, relative_nm):
                 candidate_shift_nm=[x,y],source=table["source"])
 
 
+def alignment_budget(table, minimum_signal_W):
+    """Bracket the largest usable integer-nm relative shift within coverage."""
+    if (type(minimum_signal_W) not in (float,int) or
+            not math.isfinite(minimum_signal_W) or minimum_signal_W < 0):
+        raise ValueError("Need nonnegative signal requirement")
+    # A constant competing curve makes the same strip maximizer find
+    # minimum signal over every reachable coordinate, including endpoints.
+    floor = dict(table,pump_W=[minimum_signal_W]*len(table["pump_W"]),
+                 pump_error_W=0.,limit=1.)
+
+    def inspect(radius):
+        leak = worst_gap(table,radius)
+        light = worst_gap(floor,radius)
+        states = [leak["status"], light["status"]]
+        if "exceeds_somewhere" in states:
+            state = "fails_somewhere"
+        elif states == ["within","within"]:
+            state = "within"
+        else:
+            state = "unresolved"
+        return dict(status=state,relative_nm=radius,leak_excess=leak,signal_shortfall=light)
+
+    origin = inspect(0)
+    if "reason" in origin["leak_excess"]:
+        return dict(status="unresolved",reason="signal_coverage")
+    x,y = table["pump_shift_nm"], table["signal_shift_nm"]
+    coverage = math.floor(min(x[0]-y[0],y[-1]-x[-1]))
+    if coverage>2**52:
+        raise ValueError("Rebase shift coordinates")
+    # Increasing the radius only expands the set of admissible shift pairs.
+    # Search the two predicates separately so an uncertainty band survives.
+    def first(predicate):
+        lo,hi = -1,coverage+1
+        while hi-lo>1:
+            mid = (lo+hi)//2
+            if predicate(inspect(mid)["status"]):
+                hi = mid
+            else:
+                lo = mid
+        return hi
+
+    last = first(lambda s:s!="within")-1
+    failure = first(lambda s:s=="fails_somewhere")
+    return dict(minimum_signal_W=minimum_signal_W,coverage_nm=coverage,
+                last_within=inspect(last) if last>=0 else None,
+                first_failure=inspect(failure) if failure<=coverage else None,
+                unresolved_integer_nm=[last+1,failure-1] if failure>last+1 else None)
+
+
 if __name__ == "__main__":
     with open(sys.argv[1], encoding="utf8") as stream:
         table = json.load(stream)
-    print(json.dumps(worst_gap(table,float(sys.argv[2])),allow_nan=False))
+    if sys.argv[2]=="--floor-W":
+        result = alignment_budget(table,float(sys.argv[3]))
+    else:
+        result = worst_gap(table,float(sys.argv[2]))
+    print(json.dumps(result,allow_nan=False))
