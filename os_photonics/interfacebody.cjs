@@ -72,7 +72,7 @@ function spectrum(m,beta,N) {
 }
 
 module.exports=function interfacebody({semiaxes_nm:axes,n,wavelength_nm,background_n:host=1,
-    substrate_n,height_nm:h,angle_deg=0,polarization="s",panels=16,quadrature_rtol=1e-6}) {
+    substrate_n,height_nm:h,angle_deg=0,polarization="s",panels=16,quadrature_rtol=1e-6,sphere_order}) {
   const {target,size}=ellipsoid({semiaxes_nm:axes,n,wavelength_nm,background_n:host});
   const k=2*pi*host/wavelength_nm,beta=2*k*h,m=substrate_n/host;
   if (!positive(quadrature_rtol)||!positive(h)||h<=axes[2]||!positive(substrate_n)||m<1||m>8||
@@ -134,5 +134,92 @@ module.exports=function interfacebody({semiaxes_nm:axes,n,wavelength_nm,backgrou
   if (![...Object.values(change),max_axis_over_height,rate_change,power_change,
         fine.balance_error_nm2,...fine.rates.map(a=>a.rate_error)].every(Number.isFinite))
     throw Error("unresolved interface response");
+  if (sphere_order!==undefined)
+    out.sphere_static=sphereStatic(axes,n,host,h,k,rho,drive,sphere_order);
   return out;
 };
+
+
+// Electrostatic image multipoles for a separated sphere. Both regular
+// and outgoing coefficients include (-1)^(l-1), putting the near pole
+// at positive series weights. Epsilon is relative to the host.
+function sphereStatic(axes,n,host,h,k,rho,drive,L) {
+  const R=axes[0],D=2*h/R;
+  const [u,v]=typeof n==="number"?[n/host,0]:n.map(x=>x/host);
+  const eps=[(u-v)*(u+v),2*u*v];
+  if (!axes.every(a=>a===R)||!Number.isInteger(L)||L<4||L>128||!(eps[0]>0))
+    throw Error("sphere_order needs equal axes, positive real permittivity and order 4 to 128");
+  const array=(length,f)=>Array.from({length},(_,i)=>f(i+1));
+  const contrast=sub(eps,[1,0]);
+  const response=array(L,l=>div(contrast,add(eps,[1+1/l,0])));
+  const magnitude=z=>Math.hypot(...z);
+  function channel(m,N) {
+    // rho C(l+j,j-m) / D^(l+j+1), generated along each row.
+    const matrix=array(N,l=>{
+      let t=rho*(m?1:l+1)/D**(l+2);
+      return array(N,j=>{
+        const value=t;
+        t*=(l+j+1)/((j+1-m)*D);
+        return value;
+      });
+    });
+    let b=array(N,()=>[0,0]),a,residual;
+    let iterations=0;
+    do {
+      a=matrix.map((row,i)=>{
+        let x=+(i===0),y=0;
+        for (let j=0;j<N;j++) {
+          x+=row[j]*b[j][0];
+          y+=row[j]*b[j][1];
+        }
+        return [x,y];
+      });
+      const next=a.map((z,i)=>mul(z,response[i]));
+      residual=Math.max(...next.map((z,i)=>magnitude(sub(z,b[i]))));
+      b=next;
+      iterations++;
+    } while (residual>1e-14&&iterations<512);
+    let inside=[0,0],outside=[1,0],loss=0;
+    const absorption_by_order_nm2=b.map((z,i)=>{
+      const l=i+1,C=m?l*(l+1)/2:1;
+      const internal=sub(a[i],z);
+      inside=add(inside,scale(internal,m?C:l));
+      // Directly sum the exterior potential gradient at the lower pole.
+      const image=rho/(D-1)**(l+2);
+      outside=add(outside,scale(z,m?C*(image-1):(l+1)*(1+image)));
+      const term=4*pi*k*R**3*eps[1]*l*C*norm(internal)/(2*l+1);
+      loss+=term;
+      return term;
+    });
+    const alpha_nm3=scale(b[0],R**3);
+    const closure=4*pi*k*alpha_nm3[1]-loss;
+    const boundary=magnitude(sub(outside,m?inside:mul(eps,inside)));
+    return {alpha_nm3,absorption_nm2:loss,absorption_by_order_nm2,
+      inside_pole:inside,outside_pole:outside,pole_residual:boundary,
+      work_error_nm2:closure,iterations,last_step:residual};
+  }
+  function compare(m) {
+    const fine=channel(m,L),low=channel(m,Math.floor(L/2)),dipole=channel(m,1);
+    const relative=(x,y)=>magnitude(sub(x,y))/Math.max(Number.MIN_VALUE,magnitude(x));
+    const order_change={moment:relative(fine.alpha_nm3,low.alpha_nm3),
+      pole:relative(fine.inside_pole,low.inside_pole),
+      absorption:Math.abs(fine.absorption_nm2-low.absorption_nm2)/
+        Math.max(Number.MIN_VALUE,fine.absorption_nm2)};
+    const iteration_failed=[fine,low,dipole].some(a=>a.last_step>1e-14);
+    const metric=Math.max(+iteration_failed,...Object.values(order_change),fine.pole_residual,
+      fine.last_step,Math.abs(fine.work_error_nm2)/Math.max(Number.MIN_VALUE,fine.absorption_nm2));
+    if (![metric,...fine.alpha_nm3,...fine.inside_pole,...fine.outside_pole].every(Number.isFinite))
+      throw Error("unresolved sphere multipoles");
+    return {...fine,dipole:{alpha_nm3:dipole.alpha_nm3,absorption_nm2:dipole.absorption_nm2,
+        inside_pole:dipole.inside_pole},iteration_failed,order_change,metric};
+  }
+  const tangent=compare(1),normal=compare(0),channels=[tangent,tangent,normal];
+  const moment_nm3=channels.map((v,i)=>mul(v.alpha_nm3,drive[i]));
+  const absorption_nm2=channels.reduce((s,x,i)=>s+x.absorption_nm2*norm(drive[i]),0);
+  const dipole_absorption_nm2=channels.reduce((s,x,i)=>s+x.dipole.absorption_nm2*norm(drive[i]),0);
+  const metric=Math.max(tangent.metric,normal.metric);
+  if (![absorption_nm2,dipole_absorption_nm2,...moment_nm3.flat()].every(Number.isFinite))
+    throw Error("nonfinite static powers");
+  return {order:L,status:metric<=1e-6?"computed":"unresolved",metric,tangent,normal,
+    moment_nm3,absorption_nm2,dipole_absorption_nm2};
+}
