@@ -249,7 +249,24 @@ for (const wavelength_nm of [27000,5320]) {
   const e={...closeSphere,wavelength_nm};
   const grid=solve({...e,sphere_feedback:"point"}),updated=solve(e);
   const target=exact({wavelength_nm,substrate_n:e.substrate_n,radius_nm:100,
-    height_nm:102,n:e.sphere.n,order:14,panels:5});
+    height_nm:102,n:e.sphere.n,order:14,panels:5,heat:e.heat});
+  const linearized=solve({...e,sphere_gradient:true});
+  check(target.heat.status==="computed"&&linearized.status==="computed");
+  const z=linearized.heat.centroid_m[2]*1e9,uniform=updated.heat.centroid_m[2]*1e9;
+  const truth=target.heat.centroid_z_nm;
+  check(linearized.diagnostics.gradient.before>1&&linearized.diagnostics.gradient.after<1e-12);
+  check(linearized.diagnostics.balance<1e-7);
+  if(wavelength_nm===5320) {
+    check(uniform<102&&truth>102&&z>102);
+    near(z,102.245989,2e-6);
+    check(Math.abs(z-truth)<.08&&Math.abs(uniform-truth)>.6);
+    check(Math.abs(linearized.absorption_nm2-target.absorption_nm2)<
+      Math.abs(updated.absorption_nm2-target.absorption_nm2));
+  } else {
+    // Preserve a counterexample: no monotone improvement.
+    near(z,100.698252,2e-6);
+    check(Math.abs(z-truth)>Math.abs(uniform-truth));
+  }
   check([grid,updated,target].every(r=>r.status==="computed"));
   const c=updated.diagnostics.consistency;
   check(c.before>.1&&c.after<1e-12);
@@ -270,3 +287,28 @@ for (const wavelength_nm of [27000,5320]) {
 let unsupported=false;
 try {solve({...single,sphere_feedback:"uniform"})} catch {unsupported=true}
 check(unsupported);
+
+
+// Independent small-size test of the odd part of the internal field.
+// A trace-free linear gradient splits into a screened symmetric tensor
+// (electric quadrupole) and unscreened antisymmetric tensor (curl).
+const slowBall={...closeSphere,sphere_gradient:true,sphere_feedback:"point",
+  sphere:{...closeSphere.sphere,center_nm:[0,0,1000]},
+  substrate_n:1,wavelength_nm:500000,feedback_rtol:1e-11};
+const slow=solve(slowBall);
+check(slow.status==="computed");
+const wave=2*Math.PI/slowBall.wavelength_nm;
+const er=2*(2.5**2-.12**2)+3,ei=4*2.5*.12,den=er**2+ei**2;
+for(const [axis,coord,sign] of [[0,2,1],[2,0,-1]]) {
+  let re=0,im=0;
+  for(const m of slow.moments) {
+    const d=(m.center_nm[coord]-slowBall.sphere.center_nm[coord])/100;
+    const weight=5*d*m.material_volume_nm3/slow.sphere.occupied_nm3;
+    re+=weight*m.material_field[axis][0];
+    im+=weight*m.material_field[axis][1];
+  }
+  const c=Math.cos(wave*1000)/(wave*100),s=Math.sin(wave*1000)/(wave*100);
+  near(-im*c-re*s,sign/2+2.5*er/den,1e-6);
+  near(re*c-im*s,-2.5*ei/den,1e-6);
+}
+check(solve({...slowBall,feedback_steps:0}).status==="feedback_unresolved");
