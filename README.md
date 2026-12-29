@@ -143,6 +143,8 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Scattering / 散射
 
+- [vectororders](docs/vectororders.md) · Conical diffraction matrices / 锥形入射各级偏振矩阵
+- [twobeam](docs/twobeam.md) · Coherent and partial two-beam heating / 双束部分相干吸收
 - [open2d](docs/open2d.md) · Open-boundary 2D TE frequency-domain scattering / 二维开放边界 TE 频域散射
 - [cylinder](docs/cylinder.md) · Cylinder scattering by cylindrical harmonics / 介质圆柱柱谐波散射
 - [yee2d](docs/yee2d.md) · Periodic 2D time-domain Maxwell fields / 二维周期时域麦克斯韦求解

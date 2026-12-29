@@ -2,6 +2,8 @@
 
 // Public synthetic requests. Keep each independent of local files and network.
 module.exports = {
+  twobeam: {"task":"twobeam","device":{"wavelength_nm":532,"pitch_nm":30,"polarization":"TM","indices":[[1.2,[1.2,0.04]],[[1.5,0.06],1.2]]},"beams":[{"angle_deg":15,"incident_W_m2":1000},{"angle_deg":165,"incident_W_m2":1000}],"source":"synthetic","length_y_m":0.001,"center_m":[0,0,0],"coherence":0.8,"phase_rad":0.4},
+  vectororders: {"task":"vectororders","wavelength_nm":532,"period_nm":700,"thickness_nm":100,"indices":[[1.5,1,1],[1,1.5,1],[1,1,1]],"angle_deg":22,"azimuth_deg":31,"stokes":[1,0,1,0],"slices":16},
   guide2d: {"task":"guide2d","wavelength_nm":1000,"polarization":"TE","spacing_nm":100,"dz_nm":50,"index_grid":[[1,1,1,2,2,1,1,1],[1,1,1,2,2,2.3,1,1],[1,1,1,2,2,1,1,1],[1,1,1,2,2,1,1,1]]},
   modalport: {"task":"modalport","wavelength_nm":1000,"polarization":"TE","spacing_nm":100,"index_profile":[1,1,2,2,1,1],"z_nm":0,"dz_nm":50,"planes":[[[1,0],[1,0],[1,0],[1,0],[1,0],[1,0]],[[0,1],[0,1],[0,1],[0,1],[0,1],[0,1]]]},
   open2d: {"task":"open2d","wavelength_nm":532,"pitch_nm":30,"indices":[[1.2,[1.2,0.04]],[1,1.2]],"angle_deg":15,"directions":32},
