@@ -1,0 +1,63 @@
+'use strict';
+
+const backside = require('../os_photonics/backside.cjs');
+const film = require('../os_photonics/film.cjs');
+function near(x,y,tol=2e-12) {
+  if (!(Math.abs(x-y) <= tol)) throw new Error(x+' differs from '+y);
+}
+
+const slab = {wavelength_nm:600, polarization:'s', substrate_n:1.5,
+              substrate_thickness_nm:1e6, coherence:0};
+near(backside(slab).R,1/13);
+near(backside(slab).T,12/13);
+near(backside({...slab,coherence:1}).R,0);
+const P = 0.8;
+const lossy = backside({...slab,alpha_power_m_inv:-Math.log(P)*1000});
+near(lossy.T,0.96**2 * P / (1 - 0.04**2 * P**2));
+near(lossy.substrate_A,0.96*(1-P)/(1-0.04*P));
+near(lossy.balance_error,0);
+
+// Integrate coherent full-stack results over substrate thickness offsets.
+// Here attenuation vanishes in the spacer so this changes only phase.
+function ensemble(input, count) {
+  const {substrate_n:n, substrate_thickness_nm:d, angle_deg, wavelength_nm,
+    layers, back_layers, incident_n, coherence:mu, exit_n} = input;
+  const q = Math.sqrt(n*n - (incident_n*Math.sin(angle_deg*Math.PI/180))**2);
+  const sum = {R:0,T:0,front_A:0,back_A:0};
+  for (let j=0;j<count;j++) {
+    const theta = 2*Math.PI*j/count;
+    const weight = mu === 1 ? 1 : (1-mu*mu)/(1+mu*mu-2*mu*Math.cos(theta))/count;
+    const thickness_nm = d + wavelength_nm*j/(2*q*count);
+    const f = film({...input, substrate_n:exit_n,
+      layers:[...layers,{n,thickness_nm},...back_layers]});
+    sum.R += weight*f.R;
+    sum.T += weight*f.T;
+    f.fields.forEach(({A},i) => {
+      if (i < layers.length) sum.front_A += weight*A;
+      if (i > layers.length) sum.back_A += weight*A;
+    });
+  }
+  return sum;
+}
+
+for (const polarization of ['s','p']) {
+  for (const coherence of [0,0.65,1]) {
+    const input = {...slab, polarization, coherence, incident_n:1.2, exit_n:1.1,
+      substrate_thickness_nm:12030, angle_deg:-49,
+      layers:[{n:[1.9,0.12],thickness_nm:88},{n:1.38,thickness_nm:61}],
+      back_layers:[{n:[2.2,0.09],thickness_nm:62},{n:1.65,thickness_nm:110}]};
+    const direct = backside(input);
+    const reference = ensemble(input, coherence === 1 ? 1 : 128);
+    for (const key of Object.keys(reference)) near(direct[key],reference[key]);
+    near(direct.balance_error,0);
+    near(backside({...input,alpha_power_m_inv:2e4}).balance_error,0);
+  }
+}
+const matched = backside({...slab,incident_n:1.5,exit_n:1.5,angle_deg:60,alpha_power_m_inv:1000});
+near(matched.T,Math.exp(-2));
+for (const options of [{substrate_n:[1.5,0.01]}, {substrate_n:0.6,angle_deg:60},
+                        {coherence:1.1}, {alpha_power_m_inv:-1}, {substrate_thickness_nm:0}]) {
+  let failed = false;
+  try { backside({...slab,...options}); } catch(e) { failed = e instanceof RangeError; }
+  if (!failed) throw Error('invalid configuration accepted');
+}
