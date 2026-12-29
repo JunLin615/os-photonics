@@ -93,3 +93,37 @@ not whether a particular threshold has been passed.
 每层另有独立 ±0.05 nm 偏差、完全非相干基底、等权 s/p 条件下，
 45–45.01° 的探测器加权透射下界高于 0.70。40–40.01° 的区间跨越
 0.70，不能判定。两个小区间均不能代表完整光锥或全工艺范围。
+
+## Shared physical layer offsets / 同一片膜的厚度误差
+
+Use method `affine` for a single plate or front stack with the transparent
+reflection assumptions. The returned lower mean includes shared_gain.
+The default reflection method lets each wavelength choose every offset
+afresh. Here the same signed additive errors act across the spectrum.
+
+For phase 4π(d f+r u) q/λ, with common scale f, offset variable |u|≤1
+and radius r, extract two terms whose coefficients are certain:
+
+* 4π r q_min u/λ_max, shared over the band through u.
+* 4π (d−r/f_min) q_min f/λ, shared across layers at one wavelength.
+
+The remaining phase increases with u, f, q and inverse wavelength, so
+subtract the two extracted half widths from the total half width. Propagate
+first variations of the complex reflection and a disk for nonlinear terms.
+For a rotation perturbation h use |exp(ih)−1−ih|≤h²/2. For an interface
+F(z)=(z+t)/(1+tz) use the exact increment F′(z)e/(1+t e/(1+t z)).
+Uncertain log admittance adds a bounded real hyperbolic shift. Accumulate
+power sensitivities backwards, combining the common f/λ coefficient before
+taking its absolute value. Fall back to the ordinary disk near a pole.
+
+If the affine upper reflectance survives clipping, the lower transmission
+can be improved by Σ(|c_i|−c_i u_i). For an incoherent substrate use
+−∂T/∂F ≥ (1−B_max)² and exchange F,B for the rear. For coherent returns
+omit that correction. Integrate the signed coefficients first, then minimize
+over u. Independent s,p solves still permit separate worst offsets.
+Roundoff cushions use floating point, not directed interval arithmetic.
+
+合成示例在 40–40.001°、1.00999–1.01 倍、37 层各自 ±0.05 nm
+时检查下限；不代表全角域和全部工艺范围。shared_gain 是保留各层跨波长关联
+后下限的提高量，不能把它再次加到 mean_T。若各波长来自不同片或不同沉积区域，
+这种关联假设可能不成立，应使用默认方法。

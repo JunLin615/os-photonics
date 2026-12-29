@@ -203,3 +203,15 @@ for a in (40, 45):
     assert interval[1] > .70
     assert (interval[0] > .70) == (a == 45)
     print(json.dumps(dict(angle_box=box["angle_range_deg"], process_signal=interval)))
+
+# On one physical specimen the signed offsets cannot switch between
+# wavelengths. Retain that constraint and narrow the outer box.
+for extent in (.01, .001):
+    joint = dict(box, method="affine", angle_deg=40, angle_range_deg=[40, 40+extent],
+                 scale_range=[1.01-extent/100, 1.01], max_intervals=3600)
+    rows = [v["result"] for v in solve([dict(joint, polarization=p) for p in ("s", "p")])]
+    lower = sum(v["mean_T"][0] for v in rows)/2
+    gain = sum(v["shared_gain"] for v in rows)/2
+    assert lower-gain < .70 and gain > 0
+    assert (lower > .70) == (extent == .001)
+    print(json.dumps(dict(affine_extent=extent, lower=lower, shared_gain=gain)))
