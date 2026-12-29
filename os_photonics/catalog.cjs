@@ -781,6 +781,11 @@ module.exports = {
     "description": "Prescribed aperture and matched pupil / 给定端面场与匹配入瞳",
     "guide": "docs/rectpupil.md"
   },
+  "jonesfit": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Phase-stepped Jones estimation / 相移法恢复复 Jones 矩阵",
+    "guide": "docs/jonesfit.md"
+  },
   "phasefit": {
     "group": "Modes and ports / 模式与端口",
     "description": "Balanced phase-step inversion / 平衡相移反演",

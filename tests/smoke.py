@@ -944,3 +944,10 @@ response = slit["readings"][0]["response"]
 response["calibration"] = dict(source="synthetic", offset_radius_nm=.004, unknown_fraction=.1)
 wide = solve(slit)["result"]
 assert .80966 < wide["mean_T"][1] < .80967
+
+retarder = by_name["jonesfit"]
+assert retarder["status"] == "passive_cover"
+assert retarder["singular_range"][0] < .8 < retarder["singular_range"][1]
+wrong_gauge = examples["jonesfit"]
+wrong_gauge["observations"][1]["scale_W"] = [-2e-12, 0]
+assert solve(wrong_gauge)["result"]["status"] == "holdout_mismatch"
