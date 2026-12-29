@@ -39,3 +39,30 @@ claimed to realize either mathematical witness.
 
 带宽、波长轴、偏振、角度或线形误差需另行处理。对无穷窄谱线，
 有限宽平均值本身不能限制单点泄漏。未覆盖波段仍保留无源范围。
+
+## Common wavelength offset / 公共波长轴偏移
+
+Set offset_radius_nm to a nonnegative half-width. The offset is shared
+by every reading. A positive offset moves measurement windows to longer
+physical wavelengths, leaving the requested band fixed. mean_T retains
+the nominal calculation. registration.mean_T includes all offsets, with
+low_offset_nm and high_offset_nm giving separate extremizers. Reconstruct
+a witness by adding the indicated offset to each measured window and
+running the nominal calculation. Limit 132 distinct nominal knots for
+this option. Independent offsets and changes of linewidth are excluded.
+
+Keep the measurement graph fixed and shift target endpoints s,t by −x.
+For the upper integral bound, the shortest path either stays on the
+passive baseline or enters the fixed graph at i and exits at j. Its cost
+is max(0,i−s+x) + dist(i,j) + max(0,t−x−j) with i,j in nm. Reverse
+s,t to bound the negative integral. Between endpoint crossings these
+costs are affine with slopes −1, 0 and +1. Keep the smallest intercept
+of each slope. The minimum of these three lines attains its maximum
+at an endpoint or where the rising and falling lines meet. This covers
+the entire offset range without selecting a calibration grid.
+
+上述例子加上 ±0.001 nm 共用波长误差，中心窗口上限从 3.01% 增至
+8.01%。±0.005 nm 时上限为 28.01%。这是已知窗宽和精确矩形线形
+下的结果。只看两个偏移端点可能漏掉极端值。测试中相邻两窗
+500–501、501–502 nm 的精确均值为 0.75、0.25，目标 500.5–501.5 nm。
+偏移允许 ±0.4 nm 时，极值 1 与 0 分别出现在 +0.25 和 −0.25 nm。

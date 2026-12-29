@@ -2,7 +2,7 @@
 const span=r=>Array.isArray(r)&&r.length===2&&r.every(Number.isFinite)&&r[0]>0&&r[0]<r[1]
 const label=s=>typeof s==="string"&&s.trim()
 module.exports=function bandwindows({source,kind,specimen,instrument,angle_deg,polarization,
-  target_nm:target,readings}){
+  target_nm:target,readings,offset_radius_nm:radius}){
   if(![source,specimen,instrument].every(label)||!["measured","synthetic","calculated"].includes(kind)||
     !Number.isFinite(angle_deg)||Math.abs(angle_deg)>=90||!["p","s","unpolarized"].includes(polarization)||
     !span(target)||!Array.isArray(readings)||!readings.length||readings.length>512)
@@ -31,7 +31,7 @@ module.exports=function bandwindows({source,kind,specimen,instrument,angle_deg,p
     edges.push([l,r,Math.min(1,T+e)*(b-a)+guard_nm,id],
       [r,l,-Math.max(0,T-e)*(b-a)+guard_nm,id])
   }
-  function optimize(start,end){
+  function optimize(start,end,all=false){
     const d=Array(n).fill(Infinity)
     d[start]=0
     for(let pass=0;pass<n;pass++){
@@ -46,6 +46,7 @@ module.exports=function bandwindows({source,kind,specimen,instrument,angle_deg,p
       if(!changed)break
       if(pass===n-1)throw Error("Inconsistent passive intervals or numerical precision")
     }
+    if(all)return d
     const active=new Set()
     for(const [i,j,c,id] of edges)if(id&&Math.abs(d[j]-d[i]-c)<=2*guard_nm)active.add(id)
     const segment_T=d.slice(1).map((v,i)=>(v-d[i])/(knots_nm[i+1]-knots_nm[i]))
@@ -54,6 +55,43 @@ module.exports=function bandwindows({source,kind,specimen,instrument,angle_deg,p
   const [l,r]=target.map(w=>ix.get(w)),width=target[1]-target[0]
   const high=optimize(l,r),low=optimize(r,l)
   low.integral_nm=-low.integral_nm
+  // A common positive offset moves measured windows towards longer
+  // wavelengths. Keep the graph fixed and shift the target by -offset.
+  function registration(radius){
+    if(!Number.isFinite(radius)||radius<0||radius>=Math.min(target[0],knots_nm[0])||n>132)
+      throw Error("Invalid common wavelength offset or too many calibration knots")
+    const dist=knots_nm.map((_,i)=>optimize(i,i,true))
+    const breaks=new Set([-radius,0,radius])
+    for(const w of knots_nm)for(const t of target)
+      if(Math.abs(t-w)<radius)breaks.add(t-w)
+    const cut=[...breaks].sort((a,b)=>a-b)
+    function extreme(s,t){
+      let best=-Infinity,offset_nm=0
+      if(!radius)return {offset_nm,value:dist[ix.get(s)][ix.get(t)]}
+      for(let j=1;j<cut.length;j++){
+        const left=cut[j-1],right=cut[j],mid=(left+right)/2
+        // Minimum of affine paths. Slopes can only be -1, 0 or +1.
+        const cost=[Infinity,Math.max(0,t-s),Infinity]
+        for(let i=0;i<n;i++)for(let k=0;k<n;k++){
+          const up=knots_nm[i]-s,down=t-knots_nm[k]
+          const p=up+mid>0,q=down-mid>0
+          const h=1+Number(p)-Number(q)
+          cost[h]=Math.min(cost[h],dist[i][k]+(p?up:0)+(q?down:0))
+        }
+        const [fall,flat,rise]=cost
+        for(const x of [left,right,(fall-rise)/2]){
+          if(!(x>=left&&x<=right))continue
+          const value=Math.min(flat,fall-x,rise+x)
+          if(value>best){best=value;offset_nm=x}
+        }
+      }
+      return {offset_nm,value:best}
+    }
+    const hi=extreme(...target),lo=extreme(target[1],target[0])
+    return {mean_T:[Math.max(0,-lo.value/width),Math.min(1,hi.value/width)],
+      low_offset_nm:lo.offset_nm,high_offset_nm:hi.offset_nm}
+  }
   return {source,knots_nm,guard_nm,low,high,
+    ...(radius===undefined?{}:{registration:registration(radius)}),
     mean_T:[Math.max(0,low.integral_nm/width),Math.min(1,high.integral_nm/width)]}
 }

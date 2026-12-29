@@ -711,3 +711,6 @@ windows = examples["bandwindows"]
 assert abs(by_name["bandwindows"]["mean_T"][1] - .0301) < 1e-10
 single = solve(dict(windows, readings=windows["readings"][:1]))["result"]
 assert single["mean_T"] == [0, 1]
+
+registered = solve(dict(windows, offset_radius_nm=.001))["result"]["registration"]
+assert abs(registered["mean_T"][1] - .0801) < 1e-10
