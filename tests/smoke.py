@@ -792,3 +792,28 @@ with TemporaryDirectory() as tmp:
         except ValueError:
             continue
         raise AssertionError("invalid window imported")
+
+# A common unitless absolute tolerance can hide a reversed pW signal.
+from os_photonics.study import record, replay
+phase_record = record(dict(task="select", request=examples["rectscan"],
+                           paths=[["scan", 1, "balanced_W"]]), source="synthetic 75 fs")
+assert replay(phase_record, atol=0, rtol=1e-12)["matches"]
+phase_record["result"]["selected"][0]["value"] *= -1
+assert replay(phase_record, atol=2e-12, rtol=1e-10)["matches"]
+power_rule = dict(path=["selected", 0, "value"], atol=1e-18, rtol=1e-10)
+with TemporaryDirectory() as tmp:
+    rules = Path(tmp) / "rules.json"
+    rules.write_text(json.dumps([power_rule]))
+    trial = subprocess.run(study_cmd + ["replay", "--atol", "2e-12", "--rtol", "1e-10",
+                                        "--tolerances", str(rules)],
+                           input=json.dumps(phase_record), text=True, capture_output=True)
+    assert trial.returncode == 1
+    difference = json.loads(trial.stdout)["first_differences"][0]
+    assert difference["path"] == power_rule["path"] and difference["atol"] == 1e-18
+for rules in [[power_rule]*2, [dict(power_rule, path=["selected", 0, "missing"])],
+              [dict(power_rule, path=["selected", 0, "path"])]]:
+    try:
+        replay(phase_record, atol=0, rtol=0, tolerances=rules)
+    except ValueError:
+        continue
+    raise AssertionError("ignored invalid path")
