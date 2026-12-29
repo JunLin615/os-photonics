@@ -1,6 +1,9 @@
 "use strict";
 
 const kernels = {
+  rectbound: () => require("./rectbound.cjs"),
+  substrate2d: () => require("./substrate2d.cjs"),
+  rayleighband: () => require("./rayleighband.cjs"),
   pupilmix: () => require("./pupilmix.cjs"),
   physicalfit: () => require("./physicalfit.cjs"),
   crystalports: () => require("./crystalports.cjs"),

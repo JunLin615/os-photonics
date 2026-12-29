@@ -199,6 +199,8 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Scattering / 散射
 
+- [rayleighband](docs/rayleighband.md) · Spectral integration at diffraction cutoffs / 衍射截止处的光谱积分
+- [substrate2d](docs/substrate2d.md) · 2D scatterers above a substrate / 基底上方二维散射
 - [dimer](docs/dimer.md) · Coupled sphere multipoles / 双球耦合多极散射
 - [spheroid](docs/spheroid.md) · Axial spheroid multipoles / 旋转椭球轴向多极散射
 - [crossed](docs/crossed.md) · Doubly periodic rectangular patterns / 双周期矩形图案
@@ -242,6 +244,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [rectbound](docs/rectbound.md) · Open-guide variational bounds / 开放波导变分界
 - [crystalports](docs/crystalports.md) · Reverse incidence and biased returns / 晶体双向端口与偏置往返
 - [rectopen](docs/rectopen.md) · Flanged guide radiation and reception / 法兰波导收发
 - [rectpupil](docs/rectpupil.md) · Prescribed aperture and matched pupil / 给定端面场与匹配入瞳
