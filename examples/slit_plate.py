@@ -4,10 +4,10 @@ import sys
 
 from os_photonics import solve
 from os_photonics.slit_identify import identify
-from os_photonics.slit_margin import worst_gap, alignment_budget
+from os_photonics.slit_margin import worst_gap, alignment_budget, angular_envelope
 
 
-def compare(table):
+def compare(table, angle_deg=45):
     device = table["device"]
     if (device["coherence"] != 0 or len(device["layers"]) != 32
             or device["substrate_thickness_nm"] != 1e6):
@@ -15,17 +15,17 @@ def compare(table):
     # Reuse the prescription only. Power rows have no phase information.
     source = "synthetic coherent lines on nominal doubled D490"
     cases = []
-    for slit in ([-150000, 150000], [380000, 680000]):
+    for slit in ([[-150000,150000]] if angle_deg==45 else [])+[[380000,680000]]:
         for wavelength in (532, 687.25):
             for pol in ("s", "p"):
-                stack = dict(device, coherence=1, angle_deg=45, wavelength_nm=wavelength,
+                stack = dict(device, coherence=1, angle_deg=angle_deg, wavelength_nm=wavelength,
                              polarization=pol)
                 cases.append(dict(task="walkoff", stack=stack, source=source,
                                   waist_nm=300000, slit_nm=slit, angular_samples=128,
                                   slit_shift_nm=[-100000,100000]))
     answers = solve(cases)
     reports = []
-    for offset in (0, 4):
+    for offset in range(0,len(cases),4):
         rows, scans, errors = [], [], []
         for i in range(offset, offset+4):
             result = answers[i]["result"]
@@ -51,10 +51,10 @@ def compare(table):
         error = sum(abs(c)*e for c,e in zip(coeff,errors))
         independent = [sum(c*r["shift_band"][j if c>0 else 1-j]
                            for c,r in zip(coeff,rows)) for j in (0,1)]
-        if offset:
+        if cases[offset]['slit_nm'][0]>0:
             grid = [(i-64)*1562.5 for i in range(129)]
             alignment = dict(source=source, prescription=dict(device,coherence=1),
-                             scope="45 deg, 300 um Gaussian radius, discrete angular grid 256",
+                             angle_deg=angle_deg, scope="300 um Gaussian radius, discrete angular grid 256",
                              slit_nm=cases[offset]["slit_nm"], limit=.1,
                              pump_shift_nm=grid[32:97], signal_shift_nm=grid,
                              pump_nm=532, signal_nm=687.25,
@@ -72,7 +72,8 @@ def compare(table):
 
 if __name__ == "__main__":
     with open(sys.argv[1], encoding="utf8") as stream:
-        misplaced, aligned, model = compare(json.load(stream))
+        table = json.load(stream)
+    misplaced, aligned, model = compare(table)
     assert misplaced["signal_W"] < 5e-9
     assert .54e-6 < aligned["signal_W"] < .56e-6
     assert .027 < aligned["pump_p_fraction_at_10pct"] < .028
@@ -128,4 +129,14 @@ if __name__ == "__main__":
     if len(sys.argv)>2:
         with open(sys.argv[2],"x",encoding="utf8") as stream:
             json.dump(model,stream,allow_nan=False)
+    if len(sys.argv)>3:
+        angular = dict(shared_incoherent_weights=True,
+                       cases=[compare(table,44)[-1],model,compare(table,46)[-1]])
+        with open(sys.argv[3],"x",encoding="utf8") as stream:
+            json.dump(angular,stream,allow_nan=False)
+        result = angular_envelope(angular,45,0)
+        assert result["status"]=="exceeds_somewhere"
+        assert 3.8e-9 < result["maximum_gap_W"][0] < 4.1e-9
+        assert sorted(v["status"] for v in result["trials"])==["exceeds_somewhere","within"]
+        print(json.dumps(result))
     print(json.dumps(dict(misplaced=misplaced, aligned=aligned,bounds=bounds,budgets=budgets),allow_nan=False))

@@ -369,3 +369,32 @@ positive denominator throughout. Numerical roundoff is not enclosed.
 通量系数约 0.828 到 0.972。另有独立暗背景约束 40±0.2 nW 后可
 收窄到 0.89 至 0.91 以内。若背景随狭缝位置或曝光改变，不能套用
 这个共同背景模型。以上为合成条件，没有反推硬件参数。
+
+### An angle mean cannot substitute for a distribution / 平均角度的局限
+
+```sh
+python examples/slit_plate.py plate.json shifts.json directions.json
+python -I os_photonics/slit_margin.py directions.json --mean-deg 45 0
+```
+
+Provide new output paths. The last argument is the maximum relative
+translation in nm. Use only the listed discrete central directions.
+The two lines share the same nonnegative angular weights. Directions
+add incoherently. Within each incident beam the angular spectrum is
+coherent. Each line retains the specified s and p power split and
+the same surface footprint radius at each incidence angle.
+
+At fixed shift pair the excess over the leakage limit is linear in
+the angular weights. Normalization and the single mean constraint
+imply at most two nonzero weights at an extreme point. For each such
+mixture combine both complete response curves and their interpolation
+error budgets before maximizing over shifts. The maximum of the lower
+bounds and the maximum of the upper bounds enclose the overall worst
+case. trials retains the direction weights and candidate shift pair.
+This does not bound unlisted intermediate angles. Different angle
+distributions for pump and signal require a different joint model.
+
+合成对照只允许 44°、45°、46° 三个中心方向，均值 45°，两线无
+相对位移。单一 45° 时最大漏光差约 −1.24 nW。44° 与 46° 各占
+一半时，最大漏光差约 +3.87 nW。即使知道均值，仍存在超限分布。
+这里给出的是绝对光功率差，未计算探测器电流。

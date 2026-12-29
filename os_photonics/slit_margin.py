@@ -101,11 +101,53 @@ def alignment_budget(table, minimum_signal_W):
                 unresolved_integer_nm=[last+1,failure-1] if failure>last+1 else None)
 
 
+def angular_envelope(model, mean_deg, relative_nm):
+    """Shared unknown discrete mixture with one known mean incidence angle."""
+    rows = model["cases"]
+    if model.get("shared_incoherent_weights") is not True:
+        return dict(status="unresolved",reason="unknown_angular_correlation")
+    angles = [c["angle_deg"] for c in rows]
+    if (not rows or not all(type(v) in (float,int) and math.isfinite(v) and abs(v)<90
+                            for v in [mean_deg,*angles])
+            or len(set(angles))!=len(rows)):
+        raise ValueError("Expected distinct supported directions")
+    keys = ("pump_shift_nm","signal_shift_nm","limit","slit_nm","pump_nm","signal_nm",
+            "input_pump_sp_W","input_signal_sp_W","prescription")
+    for row in rows:
+        if any(row[k]!=rows[0][k] for k in keys):
+            raise ValueError("Incompatible acquisition conditions")
+        if worst_gap(row,relative_nm).get("reason"):
+            return dict(status="unresolved",reason="signal_coverage")
+    # Vertices of sum(w)=1, dot(w,angle)=mean, w>=0.
+    trials = []
+    for i,a in enumerate(angles):
+        for j,b in enumerate(angles):
+            if not (i==j and a==mean_deg or a<mean_deg<b):
+                continue
+            t = 0 if i==j else (mean_deg-a)/(b-a)
+            def blend(x,y):
+                return (1-t)*x+t*y
+            curve = dict(rows[i])
+            for k in ("pump_W","signal_W"):
+                curve[k] = [blend(x,y) for x,y in zip(rows[i][k],rows[j][k])]
+            for k in ("pump_error_W","signal_error_W"):
+                curve[k] = blend(rows[i][k],rows[j][k])
+            weights = [[a,1-t]] if i==j else [[a,1-t],[b,t]]
+            trials.append(dict(worst_gap(curve,relative_nm),weights_deg=weights))
+    if not trials:
+        return dict(status="inconsistent",reason="unsupported_mean")
+    low,high = [max(v["maximum_gap_W"][k] for v in trials) for k in (0,1)]
+    status = "within" if high<=0 else "exceeds_somewhere" if low>0 else "unresolved"
+    return dict(status=status,maximum_gap_W=[low,high],trials=trials,mean_deg=mean_deg)
+
+
 if __name__ == "__main__":
     with open(sys.argv[1], encoding="utf8") as stream:
         table = json.load(stream)
     if sys.argv[2]=="--floor-W":
         result = alignment_budget(table,float(sys.argv[3]))
+    elif sys.argv[2]=="--mean-deg":
+        result = angular_envelope(table,float(sys.argv[3]),float(sys.argv[4]))
     else:
         result = worst_gap(table,float(sys.argv[2]))
     print(json.dumps(result,allow_nan=False))

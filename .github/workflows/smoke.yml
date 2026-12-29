@@ -51,7 +51,8 @@ jobs:
           python "$GITHUB_WORKSPACE/examples/calibrated_dichroic.py"
           python "$GITHUB_WORKSPACE/benchmarks/cavity_pole.py"
           python "$GITHUB_WORKSPACE/examples/detector_redesign.py" --export plate.json
-          python -I "$GITHUB_WORKSPACE/examples/slit_plate.py" plate.json shifts.json
+          python -I "$GITHUB_WORKSPACE/examples/slit_plate.py" plate.json shifts.json directions.json
+          python -I "$GITHUB_WORKSPACE/os_photonics/slit_margin.py" directions.json --mean-deg 45 0
           python -I "$GITHUB_WORKSPACE/os_photonics/slit_margin.py" shifts.json 15000
           echo '[{"angle_deg":45,"polarization":"p","wavelength_nm":581.375,"power_W":1e-6}]' | python -I "$GITHUB_WORKSPACE/examples/read_plate.py" plate.json
           python "$GITHUB_WORKSPACE/examples/multiangle.py" --export envelope.json
