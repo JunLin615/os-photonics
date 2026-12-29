@@ -656,6 +656,11 @@ module.exports = {
     "description": "Vector focus to fiber port projection / 矢量焦场与光纤端口投影",
     "guide": "docs/fiberport.md"
   },
+  "fiberband": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Temperature and fabrication cutoff bands / 温度与制造公差下的截止波段",
+    "guide": "docs/fiberband.md"
+  },
   "fiberhigher": {
     "group": "Modes and ports / 模式与端口",
     "description": "Circular TE01 and TM01 cutoff / 圆光纤首对高阶模截止",

@@ -951,3 +951,20 @@ assert retarder["singular_range"][0] < .8 < retarder["singular_range"][1]
 wrong_gauge = examples["jonesfit"]
 wrong_gauge["observations"][1]["scale_W"] = [-2e-12, 0]
 assert solve(wrong_gauge)["result"]["status"] == "holdout_mismatch"
+
+cutoff = by_name["fiberband"]["bands"]
+assert [b["status"] for b in cutoff] == [
+    "higher_modes", "unresolved", "mixed", "unresolved", "single_mode"]
+assert 1547.20 < cutoff[2]["wavelength_nm"][0] < 1547.21
+assert 1552.80 < cutoff[2]["wavelength_nm"][1] < 1552.81
+triple = {"task":"subvoxel","wavelength_nm":532,"substrate_n":1.5,"pitch_nm":20,"origin_nm":[0,0,32],"cells":[{"ijk":[0,0,0],"n":[1.8,0.08]},{"ijk":[1,0,1],"n":[2,0.1]},{"ijk":[0,1,1],"n":[1.3,0.06]}],"polarization":[[1,0],[0,1]],"heat":{"source":"synthetic","irradiance_W_m2":1000000}}
+heated = solve(dict(triple, basis=True))["result"]["heat"]
+assert heated["status"] == "computed"
+assert abs(heated["power_W"] - 24.587093e-12) < 1e-18
+assert heated["cells"][0]["interference_W"] < -1.5e-15
+assert abs(sum(c["density_W_m3"]*c["volume_m3"] for c in heated["cells"])
+           - heated["power_W"]) < 1e-24
+static = solve(dict(task="crossed", wavelength_nm=600, period_nm=4, thickness_nm=90,
+                    harmonics=1, indices=[[1,3,1],[1,3,3],[1,1,1]],
+                    static_cell=dict(subdivisions=8)))["result"]["static_cell"]
+assert static["graded"]["width"] < .006 < static["uniform"]["width"]
