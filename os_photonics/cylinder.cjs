@@ -168,9 +168,106 @@ function fields({points_nm=[],radial_nodes,orders,interior,k,x,eps,radius_nm,
   return response
 }
 
+function solveModes({k,x,eps,max_order,polarization}) {
+  const y = irregular(x,max_order)
+  const orders = [], interior = []
+  let factor = 1, scattering_nm = 0, absorption_nm = 0, wronskian_error = 0
+  for (let m=0; m<=max_order; m++) {
+    const host = regular(m,[x*x,0])
+    const J = factor*host.j[0], D = factor*host.d[0]
+    const H = [J,y[m]], G = [D,m*y[m]-x*y[m+1]]
+    const W = J*G[1]-D*y[m]
+    wronskian_error = Math.max(wronskian_error,Math.abs(W-2/pi))
+    const {j,d} = regular(m,scale(eps,x*x))
+    const L = polarization==='TE' ? d : div(d,eps)
+    // Match J + a H = b j and D + a G = b L at the material boundary.
+    const den = sub(mul(j,G),mul(L,H))
+    const a = eps[0]===1 && eps[1]===0 ? [0,0] : div(sub(scale(L,J),scale(j,D)),den)
+    const b = div([0,W],den)
+    interior.push(b)
+    const weight = m===0 ? 1 : 2
+    const scattering = 4*weight*abs2(a)/k
+    // Inward flux of the internal solution, independent of optical subtraction.
+    const absorption = -2*pi*weight*abs2(b)*(j[0]*L[1]-j[1]*L[0])/k
+    scattering_nm += scattering
+    absorption_nm += absorption
+    orders.push({m,a,scattering_nm:scattering,absorption_nm:absorption})
+    factor *= x/(2*(m+1))
+  }
+  return {orders,interior,scattering_nm,absorption_nm,wronskian_error}
+}
+
+function amplitude(orders,phi) {
+  let sum = [0,0]
+  for (const {m,a} of orders) sum = add(sum,scale(a,m ? 2*Math.cos(m*phi) : 1))
+  return [4*sum[1],-4*sum[0]]
+}
+
+// In local right-handed p,s bases U+iV = 2 <conj(Ep) Es>.
+// Each product contributes pp, ss, Re(conj(p)s), Im(conj(p)s).
+function products(p,s,q=p,t=s) {
+  return [p[0]*q[0]+p[1]*q[1],s[0]*t[0]+s[1]*t[1],
+    p[0]*t[0]+p[1]*t[1],p[0]*t[1]-p[1]*t[0]]
+}
+
+function mueller([P,S,U,V],factor) {
+  const a = (P+S)/2, b = (P-S)/2
+  return [[a,b,0,0],[b,a,0,0],[0,0,U,-V],[0,0,V,U]].map(row => row.map(x => x*factor))
+}
+
+function collect({axis_deg,half_angle_deg,stokes=[1,0,0,0],nodes=32,
+  rtol=1e-7,atol_nm=1e-12},source,other,k) {
+  check(Number.isFinite(axis_deg) && Math.abs(axis_deg)<=360 &&
+    Number.isFinite(half_angle_deg) && half_angle_deg>=0 && half_angle_deg<=180,
+    'Expected an axis within ±360 degrees and a half angle from 0 to 180 degrees')
+  check(Array.isArray(stokes) && stokes.length===4 && stokes.every(Number.isFinite) &&
+    stokes[0]===1 && Math.hypot(...stokes.slice(1))<=1+1e-14,'Require physical [1,Q,U,V]')
+  check(Number.isInteger(nodes) && nodes>=2 && nodes<=128 &&
+    [rtol,atol_nm].every(v => Number.isFinite(v) && v>=0),'Invalid collection quadrature or limits')
+  const [p,s] = source.polarization==='TM' ? [source,other] : [other,source]
+  const scaleToWidth = 1/(8*pi*k)
+  const center = (axis_deg-source.angle_deg)*pi/180, h = half_angle_deg*pi/180
+  function response(phi) {
+    const P = amplitude(p.orders,phi), S = amplitude(s.orders,phi)
+    return {jones:[[P,[0,0]],[[0,0],S]],mueller_nm_per_rad:mueller(products(P,S),scaleToWidth)}
+  }
+  for (const ray of [source.forward,...source.far_field]) {
+    Object.assign(ray,response((ray.angle_deg-source.angle_deg)*pi/180))
+  }
+  // Exact integration for the retained harmonic expansion. Using the
+  // product-to-sum identity avoids clipping angular bins at sector edges.
+  const integral = m => m===0 ? 2*h : 2*Math.cos(m*center)*Math.sin(m*h)/m
+  const terms = p.orders.map(({m,a}) => [a,s.orders[m].a].map(([r,i]) =>
+    scale([i,-r],m ? 8 : 4)))
+  const exact = [0,0,0,0], sampled = [0,0,0,0]
+  for (let i=0; i<terms.length; i++) for (let j=0; j<terms.length; j++) {
+    const weight = (integral(i-j)+integral(i+j))/2
+    products(...terms[i],...terms[j]).forEach((v,l) => { exact[l] += v*weight })
+  }
+  for (const {mu,weight} of quadrature(nodes)) {
+    const phi = center+h*mu
+    const data = products(amplitude(p.orders,phi),amplitude(s.orders,phi))
+    data.forEach((v,l) => { sampled[l] += h*weight*v })
+  }
+  const mueller_nm = mueller(exact,scaleToWidth)
+  const sampled_nm = mueller(sampled,scaleToWidth)
+  const sampledValues = sampled_nm.flat()
+  const diff = mueller_nm.flat().map((x,i) => Math.abs(x-sampledValues[i]))
+  const max_error_nm = Math.max(...diff)
+  const limit_nm = atol_nm+rtol*Math.abs(mueller_nm[0][0])
+  const stokes_nm = mueller_nm.map(row => row.reduce((v,x,i) => v+x*stokes[i],0))
+  const width_nm = stokes_nm[0]
+  const total_nm = ((1+stokes[1])*p.scattering_nm+(1-stokes[1])*s.scattering_nm)/2
+  check([max_error_nm,limit_nm,total_nm,...stokes_nm].every(Number.isFinite),
+    'Nonfinite integrated Mueller matrix')
+  return {axis_deg,half_angle_deg,stokes,mueller_nm,stokes_nm,width_nm,total_nm,
+    fraction:total_nm===0 ? null : width_nm/total_nm,
+    quadrature:{nodes,sampled_nm,max_error_nm,limit_nm,passed:max_error_nm<=limit_nm}}
+}
+
 module.exports = function cylinder({
   wavelength_nm,radius_nm,n,background_n=1,polarization='TE',
-  angle_deg=0,directions=128,max_order,points_nm,radial_nodes
+  angle_deg=0,directions=128,max_order,points_nm,radial_nodes,collection
 }) {
   check([wavelength_nm,radius_nm,background_n].every(v => Number.isFinite(v) && v>0),
     'Require positive lengths and a real positive host index')
@@ -192,36 +289,11 @@ module.exports = function cylinder({
   check(Number.isInteger(max_order) && max_order>=0 && max_order<=28,
     'Require 0 to 28 maximum order')
 
-  const y = irregular(x,max_order)
-  const orders = [], interior = []
-  let factor = 1, scattering_nm = 0, absorption_nm = 0, wronskian_error = 0
-  for (let m=0; m<=max_order; m++) {
-    const host = regular(m,[x*x,0])
-    const J = factor*host.j[0], D = factor*host.d[0]
-    const H = [J,y[m]], G = [D,m*y[m]-x*y[m+1]]
-    const W = J*G[1]-D*y[m]
-    wronskian_error = Math.max(wronskian_error,Math.abs(W-2/pi))
-    const {j,d} = regular(m,scale(eps,x*x))
-    const L = polarization==='TE' ? d : div(d,eps)
-    // Match J + a H = b j and D + a G = b L at the material boundary.
-    const den = sub(mul(j,G),mul(L,H))
-    const a = div(sub(scale(L,J),scale(j,D)),den)
-    const b = div([0,W],den)
-    interior.push(b)
-    const weight = m===0 ? 1 : 2
-    const scattering = 4*weight*abs2(a)/k
-    // Inward flux of the internal solution, independent of optical subtraction.
-    const absorption = -2*pi*weight*abs2(b)*(j[0]*L[1]-j[1]*L[0])/k
-    scattering_nm += scattering
-    absorption_nm += absorption
-    orders.push({m,a,scattering_nm:scattering,absorption_nm:absorption})
-    factor *= x/(2*(m+1))
-  }
+  const config = {k,x,eps,max_order,polarization}
+  const {orders,interior,scattering_nm,absorption_nm,wronskian_error} = solveModes(config)
   function far(degrees) {
     const phi = (degrees-angle_deg)*pi/180
-    let sum = [0,0]
-    for (const {m,a} of orders) sum = add(sum,scale(a,m ? 2*Math.cos(m*phi) : 1))
-    const F = [4*sum[1],-4*sum[0]]
+    const F = amplitude(orders,phi)
     return {angle_deg:degrees,F,differential_nm_per_rad:abs2(F)/(8*pi*k)}
   }
   const far_field = Array.from({length:directions},(_,j) => far(j*360/directions))
@@ -239,6 +311,12 @@ module.exports = function cylinder({
     max_order,estimated_order:estimate,orders,forward,far_field,
     extinction_nm,scattering_nm,absorption_nm,balance_error_nm,
     integrated_nm,angular_error_nm,wronskian_error,warnings}
+  if (collection!==undefined) {
+    check(collection && typeof collection==='object','Invalid collection request')
+    const other = solveModes({...config,polarization:polarization==='TE' ? 'TM' : 'TE'})
+    response.collection = collect(collection,response,other,k)
+    if (!response.collection.quadrature.passed) warnings.push('sector_quadrature_error')
+  }
   if (points_nm!==undefined || radial_nodes!==undefined) {
     Object.assign(response,fields({points_nm,radial_nodes,orders,interior,k,x,eps,radius_nm,
       background_n,polarization,angle_deg,absorption_nm}))
