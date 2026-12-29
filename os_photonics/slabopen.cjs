@@ -36,7 +36,7 @@ function solve(A,b) {
 
 // Reflection-even subspace: combine mirrored samples with sqrt(2)
 // weights, preserving Euclidean norm and the center (if present).
-function lattice(spec,M,L,N) {
+function lattice(spec,M,L,N,pair=null) {
   const {wavelength_nm,n_core:n,n_clad:c,n_defect:b,thickness_nm,length_nm,tolerance}=spec;
   const h=thickness_nm/M,d=length_nm/L,k=2*Math.PI/wavelength_nm;
   const a=(d/h)**2,K=(k*d*c)**2,V=(k*d)**2*(n*n-c*c);
@@ -66,12 +66,22 @@ function lattice(spec,M,L,N) {
   const norm=Math.sqrt(values.reduce((s,x)=>s+x*x,0)+2*edge**2/Math.expm1(2*hi));
   const f=values.map(x=>x/norm);
   const theta=2*Math.asin(Math.sqrt(lambda)/2), G=1/(2*Math.sin(theta));
-  const input=array(m*L,i=>scale(phase(Math.floor(i/m)*theta),f[i%m]));
+  // Optional pair keeps only the perturbed rows as unknowns. The gap
+  // is an undisturbed slab and enters the discrete Green function exactly.
+  const gapCells=pair?.gap ?? 0;
+  const position=j=>j+(pair && j>=L/2?gapCells:0);
+  const spanCells=L+gapCells;
+  const input=array(m*L,i=>scale(phase(position(Math.floor(i/m))*theta),f[i%m]));
   function integrate(panels) {
     const continuum=[];
     const closure=array(m,i=>array(m,j=>f[i]*f[j]));
-    const kernel=array(L,l=>array(m,i=>array(m,j=>mul([0,-G*f[i]*f[j]],phase(theta*l)))));
+    const kernel=array(spanCells,l=>array(m,i=>array(m,j=>mul([0,-G*f[i]*f[j]],phase(theta*l)))));
+    // Accumulate the propagating block separately for the counterfactual
+    // with evanescent inter-segment coupling suppressed.
+    let propagating=null;
     for (const open of [true,false]) {
+      if (!open && pair?.omit_evanescent)
+        propagating=kernel.map(a=>a.map(row=>row.map(z=>z.slice())));
       const span=open?cut:Math.PI-cut;
       for (let j=0;j<=panels;j++) {
         const u=j/panels,dt=(open?-1:1)*span*u*u,t=cut+dt;
@@ -89,7 +99,7 @@ function lattice(spec,M,L,N) {
         const gamma=open?phase(angle):[1/(1-v/2+Math.sqrt(-v*(4-v))/2),0];
         if (open) continuum.push({angle,q,profile});
         let z=open?[0,-q]:[-q,0];
-        for (let l=0;l<L;l++) {
+        for (let l=0;l<spanCells;l++) {
           for (let x=0;x<m;x++) for (let y=0;y<m;y++) {
             const w=profile[x]*profile[y];
             const entry=kernel[l][x][y];
@@ -103,8 +113,10 @@ function lattice(spec,M,L,N) {
     }
     const closure_error=Math.max(...closure.flatMap((row,i)=>row.map((x,j)=>Math.abs(x-Number(i===j)))));
     const A=array(m*L,i=>array(m*L,j=>{
-      const l=Math.abs(Math.floor(i/m)-Math.floor(j/m));
-      return add([Number(i===j),0],scale(kernel[l][i%m][j%m],shift));
+      const x=Math.floor(i/m),y=Math.floor(j/m);
+      const l=Math.abs(position(x)-position(y));
+      const data=propagating && (x<L/2)!==(y<L/2) ? propagating : kernel;
+      return add([Number(i===j),0],scale(data[l][i%m][j%m],shift));
     }));
     const {field,residual}=solve(A,input);
     const drive=field.map(z=>scale(z,-shift));
@@ -116,13 +128,13 @@ function lattice(spec,M,L,N) {
           x+=drive[l*m+j][0]*p[j];
           y+=drive[l*m+j][1]*p[j];
         }
-        z=add(z,mul([x,y],phase((left?l:L-1-l)*t)));
+        z=add(z,mul([x,y],phase((left?position(l):spanCells-1-position(l))*t)));
       }
       return z;
     }
     // Shift both axial reference planes half a cell out to the physical faces.
     const r=mul(phase(theta),mul([0,-G],project(f,theta,true)));
-    const t=mul(phase(theta),add(phase((L-1)*theta),mul([0,-G],project(f,theta,false))));
+    const t=mul(phase(theta),add(phase((spanCells-1)*theta),mul([0,-G],project(f,theta,false))));
     const flux=left=>G*continuum.reduce((s,b)=>s+b.q*power(project(b.profile,b.angle,left)),0);
     const radiation_left=flux(true),radiation_right=flux(false);
     const R=power(r),T=power(t),radiation=radiation_left+radiation_right;
@@ -183,4 +195,13 @@ module.exports=function slabopen(input) {
   return {method:'symmetric-even-open-TE',status:resolved?'resolved':'unresolved',
     wavelength_nm,thickness_nm:H,length_nm:D,n_core:n,n_clad:c,n_defect:b,panels,tolerance,
     reference_planes_nm:[0,D],analytic_n_eff,base,mesh,comparison:resolved?difference(mesh,base):null,boxes};
+};
+
+// Internal companion for slabcircuit after validating the single segment.
+// Use the same physical segment and gap at either mesh resolution.
+module.exports.pair=function pair(single,multiplier,gapCells,omitEvanescent) {
+  const M=single.base.core_cells*multiplier;
+  const L=single.base.length_cells*multiplier;
+  return lattice({...single,length_nm:2*single.length_nm},M,2*L,single.panels,
+    {gap:multiplier*gapCells,omit_evanescent:omitEvanescent});
 };
