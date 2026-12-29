@@ -200,3 +200,31 @@ scattering by slit edges or model of a detector behind an aperture.
 通量分别比平移近似高约 1.19e−7、6.15e−8。该差值只适用于这组
 参数。另用斜入射 p 偏振、不同出射介质、偏心窗口在空间重建
 电磁场并直接积分，检验相位符号和不同方向之间的导纳因子。
+
+## Nominal synthetic dichroic / 标称二向色镜
+
+After installation, export to a fresh path and reuse its layer prescription.
+
+```sh
+python examples/detector_redesign.py --export plate.json
+python examples/slit_plate.py plate.json
+```
+
+Use the 32-layer nominal recipe and bare rear surface. Recompute the fields
+for two separately coherent monochromatic lines at 45°, with no mutual
+interference. The exported incoherent power rows alone cannot provide
+these fields. The pump is 1 mW at 532 nm. The signal is 1 µW at 687.25 nm
+with equal s,p powers. Take a 300 µm entrance footprint radius and a
+300 µm wide observation interval on the exit face.
+
+For collected pump fractions S,P in pure s,p and incident pump p fraction
+x, compare 0.001 [(1−x) S+x P] W to 10% of collected signal power.
+The illustrative constraint concerns optical watts, before any detector
+efficiency or electronic response. Report grid changes separately from
+the rigid translation error. This is a two-line calculation at nominal
+thickness. There is no guarantee over bandwidth, angle or process drift.
+
+以入射原点为中心时，接收信号不足 5 nW。将狭缝中心移至 530 µm
+后约为 550 nW。若规定泵浦漏光不超过接收信号的 10%，在这个
+合成条件下泵浦 p 分量占比从 2% 增至 3% 即跨越限制。算例逐项
+输出两偏振、两波长的整面通量和狭缝通量。
