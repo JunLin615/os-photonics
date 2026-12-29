@@ -2,6 +2,8 @@
 
 // Public synthetic requests. Keep each independent of local files and network.
 module.exports = {
+  pulse: {"task":"pulse","stack":{"substrate_n":1,"polarization":"s","angle_deg":0,"layers":[{"n":1,"thickness_nm":2997.92458}]},"omega0_rad_fs":3,"domega_rad_fs":0.15707963267948966,"amplitudes":[[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0]]},
+  fiberlaunch: {"task":"fiberlaunch","wavelength_nm":1550,"n_core":1.45,"n_clad":1.444,"radius_nm":4100,"phase_reference":"plane","focal":{"frame":"bench","source":"synthetic","x_m":[-0.000001,0.000001],"y_m":[-0.000001,0.000001],"field_per_m":[[[100000,0],[100000,0]],[[100000,0],[100000,0]]]}},
   orderbeam: {"task":"orderbeam","wavelength_nm":532,"period_nm":400,"thickness_nm":50,"fill":0.5,"ridge_n":1.5,"groove_n":1.5,"substrate_n":1.5,"angle_deg":20,"harmonics":1,"slices":40,"stokes":[1,0,1,0],"cone":{"axis":[0,0,1],"na":0.5}},
   solidangle: {"task":"solidangle","wavelength_nm":532,"pitch_nm":20,"cells":[{"ijk":[0,0,0],"n":1.5}],"axis":[0,0,1],"na":1},
   polarpsf: {"task":"polarpsf","frame":"bench","source":"synthetic","port":"reflection","angle_deg":30,"wavelength_nm":500,"stokes_W":[1,0,0,0],"points_m":[[0,0,0]],"center_m":[0,0,0],"area_m2":[0.000001],"opd_m":[0],"jones":[[[[1,0],[0,0]],[[0,0],[1,0]]]],"focal_length_m":0.1,"x_m":[0],"y_m":[0],"analyzer":[[1,0],[0,0]]},

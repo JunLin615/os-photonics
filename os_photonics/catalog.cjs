@@ -41,6 +41,11 @@ module.exports = {
     "description": "two-sided coherent excitation / 双侧相干照明",
     "guide": "docs/filmports.md"
   },
+  "pulse": {
+    "group": "Coatings / 膜系",
+    "description": "Spectral pulse envelopes through coatings / 膜系时域脉冲包络",
+    "guide": "docs/pulse.md"
+  },
   "design": {
     "group": "Design and data / 设计和数据",
     "description": "compare constrained candidates / 约束下比较方案",
@@ -325,6 +330,11 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "Step-index fiber fundamental mode / 阶跃光纤基模",
     "guide": "docs/fiber.md"
+  },
+  "fiberlaunch": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Focal field coupling to LP₀₁ / 焦面复场与光纤基模耦合",
+    "guide": "docs/fiberlaunch.md"
   },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",
