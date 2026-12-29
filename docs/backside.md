@@ -192,3 +192,30 @@ temperature-dependent optical properties is implied here.
 单元按入射方向排列，每项依次给入面、出面温度。通量向外为正。两个节点
 载荷之和等于该层的吸收，不能再与层总量相加。固定热导率的一维稳态解
 只求界面，层内峰温需另算。脚本另核对等温双端分流及无光照下串联热阻。
+
+### Interior temperature maximum / 内部峰温
+
+Set depth_sections to true alongside depth_cells. Each layer reports
+the intersections with the uniform grid, with range_nm measured from
+that layer's entrance. section nodal weights use the local linear test
+functions. Use plate_peak from os_photonics.depth with the same inputs
+as plate_interfaces. Without sections the enclosure uses whole layers.
+
+For constant conductivity and nonnegative absorption in a section,
+temperature is concave. Its endpoints give a lower bound on the peak.
+If the signed heat current changes from negative to positive, the two
+endpoint tangents cross at the local source centroid. Their intersection
+bounds the peak from above. Otherwise one endpoint attains the maximum.
+Retain every section whose ceiling reaches the best observed temperature.
+Layer numbering includes the spacer. The result bounds the temperature
+in the solid only, conditional on the 1D model, without rounding guards.
+
+Run examples/film_depth.py. With equal 300 K baths and the matched
+exponential test above, the peak lies at −log(1−exp(−1)) times the
+thickness from the front. The check uses 4, 16 and 64 bins and also
+checks the insulated front limit of the coated plate.
+
+等温双端的指数吸收例在距入射面约 45.87% 厚度处达到峰值。每段用
+实际端点温度给下界；热流变号时用两端切线交点给上界。possible_sections
+保留所有尚可能达到全局峰温的位置，坐标相对各自材料入面，层号从零算且包含
+基底。模型要求各段热导率恒定、吸收非负，不涵盖横向热流或材料参数误差。
