@@ -34,3 +34,21 @@ predicts midpoint powers. Physics replays these constant interval powers
 and checks every sample against exponential cooling. Compare 90 s traces
 from 313.3 and 313.8 K as the step falls from 0.5 to 0.125 s. This tests
 branch selection and heat integration for this synthetic node only.
+
+## Turning powers / 转折功率与漏根
+
+For A > 1e−10 and T ≥ bath_K, parametrize P(T)=G(T−bath_K)/A(T).
+Local three-sample extrema on both grids seed ternary searches assuming
+one extremum per bracket. Compare folds with coarse_folds. Near equality
+(relative 1e−10) flags near_folds and prevents a sampled pass. This numerical
+guard cannot bound material or discretization errors. A refined extremum
+with the target power strictly between it and both endpoints warns of
+missed_pairs if fewer than two crossings were found there. Candidates do
+not add unverified roots. Noise, flat extrema, invalid subintervals and
+unresolved oscillations can defeat the search.
+
+在上述不透明极限，所需毫瓦数为 x[1+(2−0.1x)²]，求导得转折点
+310 K、20 mW 与 316.666667 K、18.518519 mW。将示例改成
+`solve(dict(q, power_W=.01853, intervals=4))`，两级符号扫描都只检出一个根，
+转折检查仍会给出 grid_sensitive。改为 256 区间可检出三个根。20 mW
+时切点需要另行分析。示例有效域止于 319.9 K，不能向上外推跳变后的温度。
