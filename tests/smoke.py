@@ -330,3 +330,5 @@ assert abs(by_name["solidangle"]["fraction"] - 0.5) < 1e-11
 assert abs(by_name["polarpsf"]["analyzer_W_m2"][0][0] / 2e8 - 1) < 1e-12
 assert abs(by_name["fiber"]["n_eff"] - 1.44684792824) < 1e-10
 assert abs(by_name["fiber"]["gaussian_power_fraction"] - 0.99296487) < 1e-7
+
+assert abs(by_name["orderbeam"]["collection"]["power"] - 0.9597347746677742) < 1e-10

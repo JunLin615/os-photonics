@@ -221,6 +221,11 @@ module.exports = {
     "description": "Finite numerical aperture scattering / 有限数值孔径散射采集",
     "guide": "docs/solidangle.md"
   },
+  "orderbeam": {
+    "group": "Scattering / 散射",
+    "description": "Polarized diffraction orders and collection / 偏振衍射级与收集锥",
+    "guide": "docs/orderbeam.md"
+  },
   "modes": {
     "group": "Modes and ports / 模式与端口",
     "description": "TE and TM slab modes / 平板模式",
