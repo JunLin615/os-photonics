@@ -2,6 +2,7 @@
 
 // Reading a serialized table requires no material models or optical solvers.
 const schema = 'os-photonics/jones-rt/1'
+const delayedSchema = 'os-photonics/jones-rt/2'
 const basis = 'local transverse p,s; p = s cross direction; s = +y'
 const units = 'sqrt(W) power waves'
 const time = 'exp(-iwt)'
@@ -53,10 +54,38 @@ function passive(node) {
   check(min>=-1e-9 && norm(diff(loss,node.loss))<=1e-10,'Inconsistent passive node')
 }
 
-function interpolate(corners,u,v) {
+// Reference slab has the physical stack thickness and conserves transverse k.
+// No fitted delay or phase unwrapping is needed, even across integer cycles.
+function reference(n,depth,index) {
+  if (index===undefined) return null
+  check(positive(index),'Require positive transmission_reference_n')
+  const cycles = (w,a) => {
+    const q2 = index**2-(n*Math.sin(a*Math.PI/180))**2
+    const value = depth*Math.sqrt(q2)/w
+    check(q2>1e-14*index**2 && Number.isFinite(value) && value<=1e8,
+      'Reference slab must propagate with at most 1e8 cycles')
+    return value
+  }
+  function span(w0,w1,a0,a1) {
+    const peak = Math.max(a0,Math.min(a1,0))
+    return cycles(w0,peak)-Math.min(cycles(w1,a0),cycles(w1,a1))
+  }
+  return {cycles,span}
+}
+
+function rotate(t,cycles) {
+  const phase = 2*Math.PI*cycles
+  const z = [Math.cos(phase),Math.sin(phase)]
+  return matrix((i,j) => mul(t[i][j],z))
+}
+
+function interpolate(corners,u,v,ref,w,a) {
   const weights = [(1-u)*(1-v),u*(1-v),(1-u)*v,u*v]
-  return Object.fromEntries(components.map(key => [key,matrix((i,j) =>
-    corners.reduce((s,node,l) => add(s,scale(node[key][i][j],weights[l])),[0,0]))]))
+  const values = ref ? corners.map(node => ({...node,t:rotate(node.t,-node.reference_cycles)})) : corners
+  const out = Object.fromEntries(components.map(key => [key,matrix((i,j) =>
+    values.reduce((s,node,l) => add(s,scale(node[key][i][j],weights[l])),[0,0]))]))
+  if (ref) out.t = rotate(out.t,ref.cycles(w,a))
+  return out
 }
 
 function diagnose(node,floor) {
@@ -73,12 +102,14 @@ function diagnose(node,floor) {
 function lookup(table,w,a) {
   const {wavelengths_nm:W,angles_deg:A,incident_n:n,substrate_n:ns,reference_planes_nm:planes,
     source,tolerance,phase_floor,nodes,cells} = table
-  check(table.schema===schema && table.kind==='calculated' && table.basis===basis &&
+  const index = table.transmission_reference_n
+  check(table.schema===(index===undefined ? schema : delayedSchema) && table.kind==='calculated' && table.basis===basis &&
     table.normalization===units && table.time_convention===time && named(source) &&
     positive(n) && positive(ns) && positive(tolerance) && positive(phase_floor) &&
     Array.isArray(planes) && planes.length===2 && planes[0]===0 && Number.isFinite(planes[1]) &&
     planes[1]>=0 && positive(w) && Number.isFinite(a),'Invalid table metadata or query')
   axes(W,A)
+  const ref = reference(n,planes[1],index)
   const info = {source,wavelength_nm:w,angle_deg:a,basis,normalization:units,
     time_convention:time,reference_planes_nm:planes}
   if (w<W[0] || w>W.at(-1) || a<A[0] || a>A.at(-1)) return {...info,status:'outside'}
@@ -89,6 +120,12 @@ function lookup(table,w,a) {
   corners.forEach((node,l) => {
     check(node.wavelength_nm===W[i+l%2] && node.angle_deg===A[j+(l>>1)],
       'Node coordinates disagree with table axes')
+    if (ref) {
+      const cycles = ref.cycles(node.wavelength_nm,node.angle_deg)
+      check(Number.isFinite(node.reference_cycles) &&
+        Math.abs(node.reference_cycles-cycles)<=32*Number.EPSILON*Math.max(1,cycles),
+        'Inconsistent reference cycles')
+    } else check(node.reference_cycles===undefined,'Unexpected reference cycles')
     passive(node)
   })
   const exact = (u===0 || u===1) && (v===0 || v===1)
@@ -97,7 +134,7 @@ function lookup(table,w,a) {
     Number.isFinite(evidence[key]) && evidence[key]>=0 && evidence[key]<=tolerance))) {
     return {...info,status:'unresolved',evidence}
   }
-  const result = interpolate(corners,u,v)
+  const result = interpolate(corners,u,v,exact ? null : ref,w,a)
   const gap = diff(diff(diff(identity,gram(result.r)),gram(result.t)),result.loss)
   const phase_rad = diagnose(result,phase_floor)
   if (evidence) {
@@ -111,7 +148,7 @@ function lookup(table,w,a) {
 
 module.exports = function jonestable(input) {
   const {table,wavelength_nm,angle_deg,source,device,wavelengths_nm:W,angles_deg:A,
-    tolerance=1e-3,phase_floor=1e-8} = input
+    transmission_reference_n:index,tolerance=1e-3,phase_floor=1e-8} = input
   if (table!==undefined) {
     check(Object.keys(input).every(k => ['task','table','wavelength_nm','angle_deg'].includes(k)),
       'Use stored basis, planes and limits')
@@ -124,6 +161,10 @@ module.exports = function jonestable(input) {
     'Provide source, film or oblique device and at most 1024 grid nodes')
   const {incident_n:n=1,substrate_n:ns=1,layers=[]} = device
   check(positive(n) && positive(ns) && Array.isArray(layers),'Use real constant exterior indices')
+  const depth = layers.reduce((s,l) => s+l.thickness_nm,0)
+  check(Number.isFinite(depth),'Invalid stack depth')
+  const ref = reference(n,depth,index)
+  if (ref) ref.span(W[0],W.at(-1),A[0],A.at(-1))
   const chain = require('./polarchain.cjs')
   const indexAt = require('./materials.cjs').indexAt
   const cache = new Map()
@@ -139,6 +180,7 @@ module.exports = function jonestable(input) {
     const r = solve('R'), t = solve('T')
     const node = {wavelength_nm,angle_deg,r,t,loss:diff(diff(identity,gram(r)),gram(t))}
     passive(node)
+    if (ref) node.reference_cycles = ref.cycles(wavelength_nm,angle_deg)
     cache.set(id,node)
     return node
   }
@@ -150,22 +192,28 @@ module.exports = function jonestable(input) {
       const x = u===1 ? w : W[i]+u*(w-W[i]), y = v===1 ? a : A[j]+v*(a-A[j])
       check((u===0 || u===1 || (x>W[i] && x<w)) && (v===0 || v===1 || (y>A[j] && y<a)),
         'Unresolved holdout coordinates')
-      const direct = evaluate(x,y), predicted = interpolate(corners,u,v)
+      const direct = evaluate(x,y), predicted = interpolate(corners,u,v,ref,x,y)
       tracked.push(direct)
       return Math.max(...components.map(k => norm(diff(direct[k],predicted[k]))))
     }
-    const wavelength = Math.max(probe(0.5,0),probe(0.5,1))
-    const angle = Math.max(probe(0,0.5),probe(1,0.5))
+    // A midpoint can alias an even number of cycles. Test each axis
+    // independently at another fraction, distinct from the interior probes.
+    const h = (Math.sqrt(5)-1)/2
+    const wavelength_midpoint = Math.max(probe(0.5,0),probe(0.5,1))
+    const angle_midpoint = Math.max(probe(0,0.5),probe(1,0.5))
+    const wavelength = Math.max(wavelength_midpoint,probe(h,0),probe(h,1))
+    const angle = Math.max(angle_midpoint,probe(0,h),probe(1,h))
     const interior = Math.max(probe(0.5,0.5),probe(Math.SQRT1_2,1-Math.SQRT1_2))
     const worst = Math.max(wavelength,angle,interior)
     const weak = {}
     for (const key of ['r','t']) weak[key] = matrix((i,j) =>
       tracked.some(o => Math.hypot(...o[key][i][j])<=phase_floor))
-    return {wavelength,angle,interior,weak,status:worst<=tolerance ? 'sampled' : 'unresolved'}
+    const span = ref ? {reference_span_cycles:ref.span(W[i],w,A[j],a)} : {}
+    return {...span,wavelength_midpoint,angle_midpoint,wavelength,angle,interior,weak,status:worst<=tolerance ? 'sampled' : 'unresolved'}
   }))
-  const depth = layers.reduce((s,l) => s+l.thickness_nm,0)
-  check(Number.isFinite(depth),'Invalid stack depth')
-  return {schema,kind:'calculated',source,device,basis,normalization:units,time_convention:time,
+
+  const format = ref ? {schema:delayedSchema,transmission_reference_n:index} : {schema}
+  return {...format,kind:'calculated',source,device,basis,normalization:units,time_convention:time,
     incident_n:n,substrate_n:ns,reference_planes_nm:[0,depth],
     wavelengths_nm:W,angles_deg:A,tolerance,phase_floor,nodes,cells,evaluations:cache.size}
 }
