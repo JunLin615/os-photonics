@@ -325,3 +325,114 @@ cell_l1_error_W。消光功率分别减离散通量或远场散射功率再减 t
 合成例 TE 和 TM 分别吸收 1.849723 和 1.432570 nW。TM 截面换算差小于 1e−22 W，
 但远场闭合差仍约 3.07 pW。热学使用前应另查网格和边界收敛。若全部作为局域热源，
 须假设吸收完全就地转热。未提供热物性、接收端重映射或温度求解。
+
+## Subcell circular dielectric / 圆形介质亚像素离散
+
+```python
+from os_photonics import solve
+case = dict(task="open2d", wavelength_nm=600, pitch_nm=40, angle_deg=21,
+            polarization="TM", directions=64, pml_cells=8, padding_cells=4,
+            disk=dict(shape_zx=[4,4], radius_nm=80, n=[1.5,0.04],
+                      center_xz_nm=[0,0]),
+            absorption=dict(source="synthetic", incident_W_m2=1000,
+                            length_y_m=0.001, center_m=[0,0,0]))
+out = solve(case)["result"]
+print(out["status"], out["disk"]["area_error_nm2"])
+if out["status"] == "converged":
+    print(out["absorption"]["power_W"])
+```
+
+Use disk instead of indices for one homogeneous dielectric cylinder with
+Re(ε)>0 in the lossless host. shape_zx counts rows and columns. The optional
+center_xz_nm offset is relative to the physical grid center (default [0,0]).
+Keep the entire disk inside the grid. The phase reference and absorption.center_m
+remain at the grid center. The solver integrates the circle–rectangle intersection
+via a signed quadrant antiderivative. Inspect disk.fill_fraction[z][x] and the
+signed difference area_error_nm2 from πR². A tiny area discrepancy alone says
+little about field accuracy.
+
+TE uses cell-area averaged permittivity. For TM, each bond has a square patch
+centered on its midpoint. Integrate the two half patches separately to get
+their filled fractions f₁,f₂. Write f=(f₁+f₂)/2, p=ε/εb and q for the squared
+projection of the radial unit normal at the midpoint onto the bond (½ at the
+center). The locally planar approximation to inverse permittivity uses a
+harmonic normal coefficient and an arithmetic tangential coefficient.
+
+```text
+gN = 1/(1−f+fp)
+gT = 1−f+f/p
+g  = q gN + (1−q) gT
+loss_side = f_side Im(p) [q |gN|² + (1−q)/|p|²] |ΔHy|² / (2K)
+```
+
+The two loss terms sum to −Im(g)|ΔHy|²/K. The scattered-field drive and
+radiating dipoles both use this same g. In TM disk mode Ex and Ez are
+effective face phasors. A single local conductivity cannot describe the
+directional loss, so effective_conductivity_S_m is null. Use half_cell_W
+for the integrated contributions. Each thermal cell still carries a uniform
+average over its entire volume, including any fractional material occupancy.
+The five-point stencil drops off-diagonal tensor terms and resolves neither
+subcell hot spots nor the exact discontinuous near field.
+
+圆形介质用 disk 替代 indices，限于无损背景内单根均匀介质圆柱，要求介电率实部为正。
+shape_zx 为行列数，center_xz_nm 为相对网格中心的 x、z 偏移，默认 [0,0]。圆须完全落在
+网格内，光学相位原点和 absorption.center_m 仍取网格中心。通过象限原函数积分圆与矩形
+交叠面积。检查逐格填充率 fill_fraction 及总面积减 πR² 的误差 area_error_nm2。
+
+TE 对介电率取格内面积平均。TM 以每条连线中点为中心，分别积分两侧半格的圆内占比，
+记为 f₁、f₂，f 为其平均值。上式 p 为圆柱与背景的介电率之比，q 是中点径向单位向量
+在连线方向投影的平方，圆心处取 ½。近似局部平界面，按法向调和平均和切向算术平均
+组合逆介电率。等效源和远场共用 g，半格损耗之和满足离散耗散关系。
+
+TM 圆形模式的 Ex 和 Ez 是等效面场。方向相关的损耗无法用单一格心电导率表达，
+effective_conductivity_S_m 返回 null。使用 half_cell_W 获取两侧积分贡献。热源密度按
+整个单元体积平均，含未填充部分。五点格式略去非对角张量项，无法给出亚格热点或精确
+的界面不连续近场。
+
+### Independent comparison / 独立对照
+
+Run `node tests/open2d_curve.cjs` or append `--table` to include N=8 and a
+lower-contrast case. The synthetic example uses the geometry above with
+n=1.5+iκ. Compare the equal-area staircase with the subcell disk. The staircase
+selects centers in the circle and uses h=R√(π/count). The disk uses h=2R/N.
+Both use N padding and 2N PML cells, so physical padding differs slightly.
+The reference is [cylinder](cylinder.md). Entries show staircase → disk.
+ΔF is the maximum absolute complex difference over 64 directions. Δφ is the
+signed phase error at observation angle 0° in mrad. S and A are signed
+relative scattering and absorption errors in percent. Both lossless maps
+give zero absorbed power.
+
+| Mode | N | κ | max ΔF | Δφ mrad | S % | A % | Q % |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| TE | 4 | 0 | .0722 → .0499 | 23.99 → 6.09 | 3.05 → −.69 | — | — |
+| TM | 4 | 0 | .1055 → .0275 | 7.79 → 4.03 | 7.11 → .14 | — | — |
+| TE | 4 | .04 | .0666 → .0483 | 23.56 → 6.17 | 2.56 → −.85 | 2.18 → 1.13 | 3.16 → 2.16 |
+| TM | 4 | .04 | .1039 → .0299 | 12.62 → 5.07 | 6.78 → −.02 | 12.93 → 2.39 | 12.93 → 4.17 |
+| TE | 8 | .04 | .0152 → .0132 | 5.44 → .69 | .58 → −.39 | .45 → .22 | .72 → .42 |
+| TM | 8 | .04 | .0466 → .0181 | 5.65 → 2.08 | 4.03 → .65 | 5.38 → .90 | 5.38 → 2.27 |
+
+Q sums absolute quadrant power discrepancies divided by the analytical total.
+The test reconstructs the regular internal cylindrical harmonics of orders
+0…9 from the exact boundary amplitudes. It integrates TE field intensity or
+TM squared gradients with 24 radial × 16 angular midpoint samples per quadrant.
+Doubling both counts changes the quadrant vector by less than 0.1% of total
+power in L1. This check concerns coarse spatial distribution. In the 4 × 4
+lossy disk, raising only the PML thickness from 8 to 12 cells changes scattering
+by +0.03880 nm (TE) and −0.00365 nm (TM). Tightening only rtol to 1e−10 changes
+either by less than 2e−8 nm. For TM n=1.1+0.01i at N=4, max ΔF improves from
+0.0204 to 0.0128 but S changes from −3.63% to −3.68%. Check each observable
+separately. The very small 4 × 4 TM scattering error does not persist at N=8.
+
+运行上述命令可复算，附加 --table 输出细网格和低反差数据。合成例采用上述条件，
+折射率为 1.5+iκ。箭头从等面积阶梯网格指向亚像素圆。阶梯网格按格心选取后缩放格距
+至 R√(π/占用格数)，亚像素圆用 2R/N。两者缓冲 N 格、PML 2N 格，物理厚度略有差异。
+对照圆柱解析解，ΔF 为 64 个方向最大复振幅绝对差，Δφ 为观测角 0° 的有符号相位差
+（毫弧度），S、A 为散射、吸收相对误差百分比，无损时两法吸收皆零。
+
+Q 为四象限功率绝对偏差之和占解析总吸收的百分比。按解析边界振幅重建 0 至 9 阶内场，
+每象限以径向 24、角向 16 个中点积分 TE 场强平方或 TM 梯度模平方。两个方向同时加倍后，
+各象限变化绝对值之和小于总功率的 0.1%。该检查只验证粗尺度分配。4 × 4 有损圆仅加厚
+PML 至 12 格，TE 和 TM 散射变化分别为 +0.03880 和 −0.00365 nm。仅收紧 rtol 至
+1e−10，两者变化均小于 2e−8 nm。若改用 1.1+0.01i 的低反差圆，4 × 4 TM 的 ΔF
+从 0.0204 降至 0.0128，但 S 从 −3.63% 变为 −3.68%。应逐项判断，不能由某一网格
+上的低误差推断单调收敛。
