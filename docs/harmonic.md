@@ -173,3 +173,26 @@ cell_l1_error_W 累加各格净流入与焦耳热之差的绝对值。seam_error
 flux_error_W 核对按比例换算的离散衍射级净流入。离散一致性无法保证
 局部热点精度，需加密。均匀双层膜极限在 10 nm 网距下逐层吸收率与
 独立膜系解的最大差异小于 0.0003。
+
+## Periodic thermal exchange / 周期热学联算
+
+After installing the [paired Physics snapshot](../README.md), run
+`python examples/periodic_heat.py`. Pass the absorption object to
+`os_photonics.subcell.periodic_strip(heat, k_W_mK=1, bath_K=300)`.
+The returned problem goes to the Physics solve function. The bench grid
+is quartered in x and z, preserving staggered power placement. The x faces
+are joined by one conductance per depth row, k Δy Δz/Δx W/K, between
+the rightmost and leftmost centers. The rear z+ face is fixed, the
+remaining faces insulated. Bloch phase cancels in time-averaged heating.
+
+Check the incident projection, layer powers, integrated heat, bath flux,
+mean front-face rise from the independent z moment, and a quarter-period
+translation. Compare to leaving the x faces insulated. The optical
+structure has a patterned and a uniform layer. The **synthetic thermal
+medium is homogeneous** including optically empty regions. This tests
+mapping and periodicity, not a prediction for a suspended structure.
+
+沿 x 周期的光学平均热源不含 Bloch 相位。每个深度行的左右格心通过
+一个跨周期热导连接，后面恒温。对照平移四分之一周期前后的温度场，
+同时检验总功率、两层功率及深度一阶矩。合成热学介质在光学空隙中也
+有相同热导率，不能推断悬空条纹的真实温升。

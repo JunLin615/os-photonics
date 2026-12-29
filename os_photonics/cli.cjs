@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  slabcircuit: () => require("./slabcircuit.cjs"),
   ellipsoid: () => require("./ellipsoid.cjs"),
   shellphase: () => require("./shellphase.cjs"),
   harmonic: () => require("./harmonic.cjs"),
