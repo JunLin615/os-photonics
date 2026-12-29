@@ -152,3 +152,51 @@ for (const key of ['forward','backward']) {
     check(distance<=m.radius_sqrt_W+1e-10);
   });
 }
+
+// A one-pitch strip crossing the central antinode. In TE10 the strip
+// sees relative electric samples 1/2, 1, sqrt(3)/2 at x=-500,0,250.
+// The maximum lies strictly inside the allowed translation interval.
+const strip={...left,source:'synthetic strip',
+  fields:{Ex_V_m:grid(1,5,z),Hy_A_m:grid(1,5,z),
+    Ey_V_m:grid(2,4,()=>[1e7,0]),Hx_A_m:grid(2,4,()=>[-4e4,0])},
+  coverage:{center_nm:[-125,0],center_error_nm:[375,0],
+    exterior_norm_limit_W:0.001,source:'synthetic budget'}};
+const window=portmesh(strip).coverage,reg=window.registration;
+const peak=reg.forward.max_measured_W[0];
+const amp=250e-9*1000e-9*val(3)*(1e7*Y(6)+4e4)/4;
+near(peak.value,amp**2);
+near(peak.center_nm[0],0);
+near(reg.forward.max_change_sqrt_W[0].value,amp*Math.sqrt(3)/4);
+near(reg.max_diagonal[0].value,2*K*(1-1/12));
+near(window.forward_W[1],(amp+Math.sqrt(0.001*2*K*(1-1/12)))**2);
+for (const [x,ratio] of [[-500,1/4],[250,3/4]]) {
+  const v=portmesh({...strip,coverage:{center_nm:[x,0]}});
+  near(v.launch.forward_W,peak.value*ratio);
+}
+const unbounded=portmesh({...strip,coverage:{...strip.coverage,exterior_norm_limit_W:undefined}}).coverage;
+check(unbounded.status==='missing_exterior_limit'&&unbounded.forward_W===undefined);
+near(unbounded.registration.forward.max_measured_W[0].value,amp**2);
+
+// Offset, complex, two-mode fields and partial node supports in both
+// axes. Independent fixed placements check the directional bounds.
+const scan={...strip,count:2,fields:fill,field_spacing_nm:137,
+  coverage:{...strip.coverage,center_nm:[-210,60],center_error_nm:[150,120]}};
+const swept=portmesh(scan).coverage;
+for (const center_nm of [[-357,-53],[-169.5,93.1],[-77,178]]) {
+  const fixed=portmesh({...scan,coverage:{...scan.coverage,center_nm,center_error_nm:undefined}});
+  for (const name of ['forward','backward']) {
+    const key=name+'_W';
+    check(fixed.launch[key]<=swept.registration[name].max_joint_measured_W.value+1e-12);
+    check(fixed.coverage[key][0]>=swept[key][0]-1e-12&&fixed.coverage[key][1]<=swept[key][1]+1e-12);
+    for (const [j,m] of fixed.launch.modes.entries()) {
+      const nominal=swept.per_mode[j][name];
+      check(Math.hypot(...m[name].map((x,k)=>x-nominal[k]))<=
+        swept.registration[name].max_change_sqrt_W[j].value+1e-12);
+    }
+  }
+}
+for (const center_error_nm of [[501,0],[0,1],[-1,0],null]) {
+  let failed=false;
+  try {portmesh({...strip,coverage:{...strip.coverage,center_error_nm}});} catch {failed=true;}
+  check(failed);
+}
