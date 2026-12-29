@@ -121,6 +121,11 @@ module.exports = {
     "description": "Weighted Zernike fit on irregular pupils / 不规则瞳面加权泽尼克拟合",
     "guide": "docs/zernike.md"
   },
+  "psf": {
+    "group": "Free-space fields / 自由空间场",
+    "description": "Point spread and Strehl from sampled OPD / 采样光程差的点扩散函数及斯特列尔比",
+    "guide": "docs/psf.md"
+  },
   "grating": {
     "group": "Scattering / 散射",
     "description": "periodic TE / TE 光栅",
@@ -170,6 +175,11 @@ module.exports = {
     "group": "Scattering / 散射",
     "description": "diffraction-order collection / 衍射级次收集",
     "guide": "docs/collect.md"
+  },
+  "stackcheck": {
+    "group": "Scattering / 散射",
+    "description": "Uniform grating limit against coherent films / 均匀光栅极限与相干膜系对照",
+    "guide": "docs/stackcheck.md"
   },
   "modes": {
     "group": "Modes and ports / 模式与端口",
@@ -240,6 +250,11 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "Gaussian beam coupling to slab modes / 高斯束与平板导模耦合",
     "guide": "docs/launch.md"
+  },
+  "aslab": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Asymmetric slab modes and cutoff / 非对称平板导模与截止",
+    "guide": "docs/aslab.md"
   },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",

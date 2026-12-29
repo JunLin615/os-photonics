@@ -2,6 +2,9 @@
 
 // Public synthetic requests. Keep each independent of local files and network.
 module.exports = {
+  aslab: {"task":"aslab","wavelength_nm":1000,"n_core":2,"n_bottom":1.45,"n_top":1,"thickness_nm":500,"polarization":"TE","x_nm":[-250,0,250]},
+  psf: {"task":"psf","source":"synthetic","frame":"bench","points_m":[[0,0,0]],"opd_m":[0],"area_m2":[0.000001],"center_m":[0,0,0],"wavelength_nm":500,"focal_length_m":0.1,"x_m":[0],"y_m":[0]},
+  stackcheck: {"task":"stackcheck","wavelength_nm":532,"period_nm":800,"angle_deg":29,"substrate_n":1.4,"layers":[{"thickness_nm":43.1,"n":[1.7,0.03]},{"thickness_nm":112.4,"n":[1.3,0.04]}]},
   launch: {"task":"launch","wavelength_nm":1000,"n_core":1.6,"n_clad":1.45,"thickness_nm":800,"polarization":"TE","beams":[{"waist_nm":1800,"power_W_m":1,"medium_n":1.5}]},
   zernike: {"task":"zernike","frame":"bench","source":"synthetic","center_m":[0,0,0],"radius_m":0.001,"points_m":[[0,0,0],[0.001,0,0],[0,0.001,0],[-0.001,0,0]],"area_m2":[1e-7,1e-7,1e-7,1e-7],"opd_m":[0,2e-9,-2e-9,null],"modes":[[0,0],[1,1],[1,-1]]},
   ring: {"task":"ring","wavelengths_nm":[1000],"length_nm":100000,"n_eff":1.5,"coupling_power":0.2,"drop_coupling_power":0.2},

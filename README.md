@@ -98,6 +98,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Free-space fields / 自由空间场
 
+- [psf](docs/psf.md) · Point spread and Strehl from sampled OPD / 采样光程差的点扩散函数及斯特列尔比
 - [zernike](docs/zernike.md) · Weighted Zernike fit on irregular pupils / 不规则瞳面加权泽尼克拟合
 - [retrieval](docs/retrieval.md) · multi-plane phase retrieval / 多平面相位恢复
 - [waves](docs/waves.md) · scalar or vector angular spectrum / 标量或矢量角谱
@@ -108,6 +109,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Scattering / 散射
 
+- [stackcheck](docs/stackcheck.md) · Uniform grating limit against coherent films / 均匀光栅极限与相干膜系对照
 - [collect](docs/collect.md) · diffraction-order collection / 衍射级次收集
 - [lattice](docs/lattice.md) · vector square lattice / 方形晶格矢量衍射
 - [nearfield](docs/nearfield.md) · external vector fields / 体素外部矢量场
@@ -121,6 +123,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [aslab](docs/aslab.md) · Asymmetric slab modes and cutoff / 非对称平板导模与截止
 - [launch](docs/launch.md) · Gaussian beam coupling to slab modes / 高斯束与平板导模耦合
 - [ring](docs/ring.md) · single and add-drop resonators / 微环谐振器
 - [radiation](docs/radiation.md) · continuous slab aperture spectrum / 平板孔径连续谱
