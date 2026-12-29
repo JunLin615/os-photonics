@@ -1378,3 +1378,14 @@ assert flat["status"] == "unresolved"
 assert 29.6 < known["regions_nm"][0][0] < 30 < known["regions_nm"][0][1] < 30.4
 assert 108.8 < ignored["regions_nm"][0][0] < 109.125 < ignored["regions_nm"][0][1] < 109.5
 print("Gated baseline",known["regions_nm"],ignored["regions_nm"])
+
+gates = [dict(shaped["gate"],bounds=[[0,x],[1-x,1],[0,x]]) for x in (.05,.5)]
+calibrated = solve(dict(shaped,gate=gates[0]))["result"]
+assert calibrated["total_e"] == [475000,525000]
+assert abs(calibrated["coherence_box"][1][0]-.9/math.pi)<1e-10
+narrow,ambiguous = [item["result"] for item in solve([
+    dict(offset,channels=[dict(channel,motion=dict(history,gate=g))]) for g in gates])]
+assert ambiguous["status"]=="unresolved"
+left,right = narrow["regions_nm"][0]
+assert left<30<right and right-left<.65
+print("Gate calibration",calibrated["coherence_box"],narrow["regions_nm"],ambiguous["status"])

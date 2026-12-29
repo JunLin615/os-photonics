@@ -19,6 +19,9 @@ module.exports=function piston(input){
     !Array.isArray(gate.transmission)||gate.transmission.length!==history_s_nm.length||
     !gate.transmission.every(x=>Number.isFinite(x)&&x>=0&&x<=1)||clock_offset!==undefined))
     throw Error("Require synchronized linear gate transmission at every motion timestamp")
+  if(gate?.bounds!==undefined&&(!Array.isArray(gate.bounds)||gate.bounds.length!==history_s_nm.length||
+    !gate.bounds.every((p,i)=>pair(p)&&p[0]>=0&&p[0]<=gate.transmission[i]&&
+      p[1]>=gate.transmission[i]&&p[1]<=1)))throw Error("Gate bounds must contain nominal transmissions in [0,1]")
   const [start,end]=window_s,duration=end-start,total=duration*rate_e_s
   if(!Number.isFinite(total)||!total)throw Error("Unresolved exposure scale")
   const fail=reason=>({status:"unresolved",reason})
@@ -74,6 +77,7 @@ module.exports=function piston(input){
   const nominal={status:"integrated",segments,...(gate?{effective_s:mass*duration,total_e:counts}:{}),mean_nm:mean,std_nm:Math.sqrt(m2/mass),
     rms_nm:Math.hypot(mean,Math.sqrt(m2/mass)),coherence:[re,im],
     fractions:[p,1-p],expected_e:[counts*p,counts*(1-p)]}
+  if(gate?.bounds!==undefined)return calibrate(input,nominal,fail)
   if(clock_offset!==undefined)return timing(input,nominal,k,total,fail)
   if(!bounded)return nominal
   if(!Number.isFinite(radius))return fail("precision")
@@ -156,4 +160,63 @@ function timing(input,nominal,k,total,fail){
   return {status:"outer_only",nominal,clock_offset,extrema_s,linear_fraction:[lower,upper],
     motion_radius:radius,evaluations:offsets.size,fractions,
     expected_e:fractions.map(row=>row.map(v=>v*total))}
+}
+
+// Basis contributions are shared by the two adjacent segments at each
+// knot. For a normalized scalar observation choose the upper weight
+// exactly where its value exceeds the candidate mean (reverse for min).
+function weighted(rows,index,sign){
+  const ordered=rows.slice().sort((a,b)=>sign*(b.values[index]-a.values[index]))
+  let num=0,den=0
+  for(const r of ordered){
+    num+=r.low*r.values[index]
+    den+=r.low
+  }
+  let best=num/den
+  for(const r of ordered){
+    const delta=r.high-r.low
+    num+=delta*r.values[index]
+    den+=delta
+    if(sign*(num/den-best)>0)best=num/den
+  }
+  return best
+}
+
+function calibrate(input,nominal,fail){
+  const {gate,history_s_nm:history,window_s:[a,b],theta_rad,rate_e_s}=input
+  const rows=history.map(()=>({mass:0,x:0,y:0,error:0}))
+  for(let i=1;i<history.length;i++){
+    const pair=history.slice(i-1,i+1)
+    const l=Math.max(pair[0][0],a),h=Math.min(pair[1][0],b)
+    if(l>=h)continue
+    for(let j=0;j<2;j++){
+      const out=module.exports({...input,history_s_nm:pair,window_s:[l,h],rate_e_s:1,
+        gate:{source:gate.source,interpolation:"linear",transmission:[1-j,j]}})
+      if(out.status==="unresolved")return fail(out.reason)
+      const {effective_s:t,coherence:[x,y]}=out.nominal??out
+      const r=rows[i-1+j]
+      r.mass+=t;r.x+=t*x;r.y+=t*y;r.error+=t*(out.coherence_radius??0)
+    }
+  }
+  const expected_e=[[0,0],[0,0]],total_e=[0,0],active=[]
+  rows.forEach(({mass,x,y,error},i)=>{
+    if(!mass)return
+    const low=mass*gate.bounds[i][0],high=mass*gate.bounds[i][1]
+    x/=mass;y/=mass;error=error/mass+1e-12
+    const v=x*Math.cos(theta_rad)-y*Math.sin(theta_rad)
+    const values=[x,y,v].flatMap(z=>[Math.max(-1,z-error),Math.min(1,z+error)])
+    active.push({low,high,values})
+    total_e[0]+=low*rate_e_s
+    total_e[1]+=high*rate_e_s
+    for(let j=0;j<2;j++){
+      expected_e[j][0]+=low*rate_e_s*(1+(j?-values[5]:values[4]))/2
+      expected_e[j][1]+=high*rate_e_s*(1+(j?-values[4]:values[5]))/2
+    }
+  })
+  if(!(total_e[0]>0))return fail("possible_dark_gate")
+  const [x,y,[lo,hi]]=[0,2,4].map(i=>[weighted(active,i,-1),weighted(active,i+1,1)])
+  const radius=Math.hypot(...[x,y].map((p,j)=>Math.max(...p.map(v=>Math.abs(v-nominal.coherence[j])))))
+  const fractions=[[(1+lo)/2,(1+hi)/2],[(1-hi)/2,(1-lo)/2]]
+  return {status:"outer_only",nominal,coherence_box:[x,y],coherence_radius:radius,
+    total_e,expected_e,fractions}
 }

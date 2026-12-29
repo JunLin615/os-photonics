@@ -72,14 +72,35 @@ module.exports=function fringes({source,frame,positive,range_nm,stationary,chann
         row.clock_box=box
       }
       row.motion={coherence,radius:r}
-      if(mag<=r){
+      if(result.coherence_box){
+        // Bound the argument by corner rays in a common open half plane.
+        // Rotation by the nominal phase avoids the negative-real branch cut.
+        const pad=1e-10+64*Number.EPSILON*peak*4*Math.PI/w
+        const [u,v]=result.coherence_box.map(([a,b])=>[a-pad,b+pad])
+        const [x,y]=coherence
+        const angles=[]
+        for(const a of u)for(const b of v){
+          const dot=x*a+y*b
+          if(dot>0)angles.push(Math.atan2(x*b-y*a,dot))
+        }
+        if(angles.length!==4){
+          row.used=false
+          row.reason="motion_phase_unresolved"
+          continue
+        }
+        const l=Math.min(...angles),h=Math.max(...angles)
+        row.motion.coherence_box=[u,v]
+        z+=Math.atan2(y,x)+(l+h)/2
+        e+=(h-l)/2
+      }else if(mag<=r){
         row.used=false
         row.reason="motion_phase_unresolved"
         continue
+      }else{
+        // Tangent angle of the displacement-averaged phasor disk.
+        z+=Math.atan2(coherence[1],coherence[0])
+        e+=Math.asin(r/mag)
       }
-      // Tangent angle of the displacement-averaged phasor disk.
-      z+=Math.atan2(coherence[1],coherence[0])
-      e+=Math.asin(r/mag)
     }
     if(!fit.phase_rad||fit.phase_rad[1]-fit.phase_rad[0]+2*e>=turns){
       row.used=false
