@@ -14,3 +14,10 @@ for(const [k,v] of Object.entries({only_two_lines:false,flat_sample:false,M:null
   check(run({...input,[k]:v}).status==="unresolved")
 }
 check(run({...input,M:{...input.M,net_mW:.2}}).reason==="inconsistent_reference")
+
+for(const sign of [-1,1]){
+  const change=(c,e)=>({...c,response_error:[e,e],net_mW:c.net_mW+sign*e})
+  const bounded=run({...input,R:change(input.R,.002),M:change(input.M,.004),S:change(input.S,.003)})
+  check(bounded.x[0]<=.6&&bounded.x[1]>=.6&&bounded.q[0]<=1&&bounded.q[1]>=1)
+}
+check(run({...input,M:{...input.M,response_error:[.05,.05]}}).reason==="calibration_overlap")

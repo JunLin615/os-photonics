@@ -43,3 +43,33 @@ for row, (x, q) in zip(rows, [(.5, 1), (.5, 1), (.6, 1), (.5, .88)]):
     print(json.dumps(row))
 for key in ("x", "q"):
     assert rows[2][key][0] > rows[3][key][1]
+
+
+# Replace synthetic monitor coefficients with a model of a finite source cone.
+def monitor(thickness):
+    model = solve(dict(task="rayleighband", source="synthetic",
+                       device=dict(period_nm=180, thickness_nm=thickness,
+                                   fill=1, ridge_n=2.5, groove_n=1,
+                                   incident_n=1, substrate_n=1),
+                       lines=[[500, 1], [630, 1]], divergence=dict(half_angle_deg=4),
+                       cone=dict(axis=[0, 0, 1], na=.2), panels=2))["result"]
+    assert model["status"] == "sampled"
+    return [.2*line["collected"] for line in model["by_line"]]
+
+
+def compare(thickness, error):
+    response = monitor(thickness)
+    cases = []
+    for x, row in ((.6, color), (.5, sample)):
+        value = x*response[0] + (1-x)*response[1]
+        cases.append(dict(row, M=dict(row["M"], response=response, net_mW=value,
+                                      response_error=[error, error])))
+    first, second = [r["result"]["q"] for r in solve(cases)]
+    print(json.dumps(dict(filter_nm=thickness, coefficients=response,
+                          error=error, color_q=first, sample_q=second)))
+    return first[0] > second[1]
+
+
+assert not compare(100, 0)
+assert compare(200, 0)
+assert not compare(200, .005)
