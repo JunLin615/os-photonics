@@ -104,3 +104,31 @@ unwrap:true 按输入次序就近展开，遇空值重新起算。请确保连�
 对应分组分数为空，拟合分数为空者不参与排名。全部无效时 best_index
 为空。留出数据不参与排序。请独立划分观测，保留输入和来源。候选
 范围不代表统计置信区间。
+
+## Shared plate phase / 平板的共同往返相位
+
+With substrate_thickness_nm, both polarizations share the random round-trip
+phase Z of [backside](backside.md), E[Z^m]=μ^|m|. A sample may override
+coherence. For reflection r=f+h Z/(1−gZ), the p,s cross covariance of
+the returned terms is
+
+```
+h_p conj(h_s) (1−μ²) / [(1−μ g_p)(1−μ conj(g_s))(1−g_p conj(g_s))]
+```
+
+Add the product of the two means to obtain cross_ps = E[r_p conj(r_s)]
+in the requested basis. This follows by summing the two geometric series,
+grouped by the difference in return counts. Use tan Ψ=√(Rp/Rs),
+Δ=arg(cross_ps), and degree=|cross_ps|/√(Rp Rs). This degree is normalized
+cross coherence. A weak cross signal suppresses Δ. For μ<1 the complex
+rp,rs,rho are null. Fitting such observations requires explicit
+`observable="coherency"` on each sample, and an instrument that reports
+these observables. Arbitrary depolarizing samples are outside this model.
+
+Run `node tests/plate_observations.cjs`. An independent sweep of a
+coherent spacer checks μ=0,0.55,1. At μ=0.55 the synthetic example gives
+Ψ=18.09646°, Δ=−19.34627° and degree≈0.97892 in tangential coordinates.
+
+两种偏振共享同一随机相位，反射互相关包含返回光的协方差。部分相干时
+不输出单一复振幅比。使用实测角度前，须确认仪器输出与上述互相关定义一致，
+并在样本声明 observable。这里未模拟一般退偏机制。

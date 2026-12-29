@@ -396,6 +396,11 @@ module.exports = {
     "description": "Phase-stepped sphere inversion / 相移反演核壳球",
     "guide": "docs/shellphase.md"
   },
+  "ellipsoid": {
+    "group": "Scattering / 散射",
+    "description": "Triaxial low-frequency check / 三轴椭球低频对照",
+    "guide": "docs/ellipsoid.md"
+  },
   "modes": {
     "group": "Modes and ports / 模式与端口",
     "description": "TE and TM slab modes / 平板模式",

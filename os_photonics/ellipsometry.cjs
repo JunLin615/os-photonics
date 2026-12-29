@@ -13,6 +13,10 @@ function wrap(x,start) {
 
 function predict(stack,row,reference,floor,start) {
   const {wavelength_nm,angle_deg}=row;
+  if (stack.substrate_thickness_nm!==undefined)
+    return platePrediction(stack,row,reference,floor,start)
+  if (['back_layers','exit_n','coherence','alpha_power_m_inv'].some(k=>stack[k]!==undefined)
+    ||row.coherence!==undefined) throw Error('Specify a finite substrate for rear data')
   const solve=polarization=>film({...stack,wavelength_nm,angle_deg,polarization}).r;
   const rs=solve('s');
   const rp=solve('p').map(x=>reference==='ray'?-x:x);
@@ -30,6 +34,42 @@ function predict(stack,row,reference,floor,start) {
   const psi_deg=weakP&&weakS?null:Math.atan2(p,s)*180/Math.PI;
   const delta_deg=weakP||weakS?null:wrap(Math.atan2(rho[1],rho[0])*180/Math.PI,start);
   return {wavelength_nm,angle_deg,rp,rs,rho,psi_deg,delta_deg,status};
+}
+
+// The two polarizations see the same random plate phase. Average
+// the cross product, not the separate complex reflection coefficients.
+function platePrediction(stack,row,reference,floor,start) {
+  const {wavelength_nm,angle_deg,coherence=stack.coherence}=row
+  const reflection=require('./backside.cjs').reflection
+  const get=polarization=>reflection({...stack,wavelength_nm,angle_deg,coherence,polarization})
+  const P=get('p'), S=get('s'), sign=reference==='ray'?-1:1
+  const mul=([a,b],[x,y])=>[a*x-b*y,b*x+a*y]
+  const conj=([x,y])=>[x,-y]
+  const cross=(p,s)=>mul(p,conj(s))
+  const sub=([x,y],[a,b])=>[x-a,y-b]
+  const div=(a,b)=>mul(a,conj(b)).map(x=>x/(b[0]*b[0]+b[1]*b[1]))
+  let C=cross(P.reflectedMean,S.reflectedMean)
+  if (coherence<1) {
+    const h=sub([1,0],cross(P.g,S.g))
+    const D=mul(h,cross(P.denominator,S.denominator))
+    const z=div(cross(P.coefficient,S.coefficient),D)
+    C=C.map((v,i)=>v+(1-coherence)*(1+coherence)*z[i])
+  }
+  C=C.map(v=>v*sign)
+  const p=Math.sqrt(P.R),s=Math.sqrt(S.R)
+  const u=p<=floor,v=s<=floor,weak=Math.hypot(...C)<=floor*Math.max(p,s)
+  const status=u&&v?'both_weak':u?'p_weak':v?'s_weak':weak?'cross_weak':'resolved'
+  const psi_deg=u&&v?null:Math.atan2(p,s)*180/Math.PI
+  const delta_deg=status==='resolved'?wrap(Math.atan2(C[1],C[0])*180/Math.PI,start):null
+  const degree=u||v?null:Math.hypot(...C)/(p*s)
+  if (!(degree===null||degree<=1+1e-8)) throw Error('Invalid plate coherency')
+  const coherent=coherence===1
+  if (!coherent&&row.observation&&row.observable!=='coherency')
+    throw Error('Declare observable=coherency for partially coherent plate observations')
+  return {wavelength_nm,angle_deg,coherence,status,psi_deg,delta_deg,
+    Rp:P.R,Rs:S.R,cross_ps:C,degree,
+    rp:coherent?P.reflectedMean.map(x=>x*sign):null,rs:coherent?S.reflectedMean:null,
+    rho:coherent&&!v?C.map(x=>x/S.R):null}
 }
 
 function checkSamples(samples) {
