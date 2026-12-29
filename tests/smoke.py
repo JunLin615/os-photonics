@@ -374,3 +374,15 @@ assert abs(complex(*fd["t"]) - complex(*quarter["t"])) < 0.01
 
 assert by_name["recipe"]["status"] == "coordinate_stationary"
 assert by_name["recipe"]["stack"]["layers"][0]["thickness_nm"] == 75
+
+assert abs(by_name["mueller"]["matrix"][0][0] - 0.5) < 1e-11
+assert by_name["mueller"]["depolarization_index"] < 1e-10
+cross = by_name["channelcheck"]
+assert abs(cross["baseline"]["modes"][0]["n_eff"] - 1.462805844) < 1e-7
+assert cross["mesh"]["wall_span_nm"] == cross["baseline"]["wall_span_nm"]
+conducting = solve(dict(task="yee", wavelength_nm=600, spacing_nm=20,
+                        layers=[dict(n=1.5, sigma_S_m=5000, thickness_nm=100)]))["result"]
+equiv = solve(dict(task="film", wavelength_nm=600, polarization="s", substrate_n=1,
+                   layers=conducting["equivalent_layers"]))["result"]
+assert abs(conducting["discrete_balance_error"]) < 1e-10
+assert abs(conducting["A"] - equiv["A"]) < 1e-4

@@ -99,6 +99,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Coatings / 膜系
 
+- [mueller](docs/mueller.md) · Mueller matrix estimation and physical checks / 穆勒矩阵反演与物理性检查
 - [polarimetry](docs/polarimetry.md) · Analyzer readings to Stokes with held-out checks / 检偏器读数拟合斯托克斯矢量
 - [pulse](docs/pulse.md) · Spectral pulse envelopes through coatings / 膜系时域脉冲包络
 - [filmports](docs/filmports.md) · two-sided coherent excitation / 双侧相干照明
@@ -160,6 +161,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [channelcheck](docs/channelcheck.md) · Channel mode mesh and window checks / 波导模式网格与窗口检验
 - [bend](docs/bend.md) · Scalar beam propagation along changing channels / 纵向变化波导的标量光束传播
 - [fiberlaunch](docs/fiberlaunch.md) · Focal field coupling to LP₀₁ / 焦面复场与光纤基模耦合
 - [fiber](docs/fiber.md) · Step-index fiber fundamental mode / 阶跃光纤基模
