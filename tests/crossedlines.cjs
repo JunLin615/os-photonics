@@ -58,3 +58,44 @@ for (const bad of [{receiver:{axis,analyzer:axis,na:.1}},{lines:[[600,1],[599,2]
   try {solve({...request,...bad})} catch(e) {failed=e instanceof RangeError}
   check(failed,'invalid channel')
 }
+
+// Finite width on both sides of a diagonal Rayleigh opening and an
+// aperture edge. Reparameterize the optical integral by grazing angle.
+{
+  const crossed=require('../os_photonics/crossed.cjs')
+  const tilt=86*Math.PI/180
+  const receiver={axis:[a*Math.sin(tilt)/rho,b*Math.sin(tilt)/rho,Math.cos(tilt)],
+    na:Math.sin(4.5*Math.PI/180)}
+  const band={source:'synthetic',device,receiver,spectrum_W_nm:[[620,5e-5],[640,5e-5]],atol_W:1e-9}
+  const center=solve({source:'synthetic',device,receiver,lines:[[630,.001]]})
+  const first=solve(band),second=solve({...band,panels:2})
+  check(center.detected_W===0 && second.detected_W>1.4e-6,'center misses finite band')
+  check(first.detector_status==='unresolved' && second.detector_status==='sampled' &&
+    second.quadrature_status==='unresolved','separate receiver and total quadrature checks')
+  const tmax=8.5*Math.PI/180,cut=560/Math.hypot(.64,.62)
+  const x=[-.8611363115940526,-.3399810435848563,.3399810435848563,.8611363115940526]
+  const weights=[.34785484513745385,.6521451548625461,.6521451548625461,.34785484513745385]
+  let reference=0
+  for(let j=0;j<4;j++) for(let i=0;i<4;i++){
+    const t=tmax*(j+(x[i]+1)/2)/4
+    const o=crossed({...device,wavelength_nm:cut*Math.cos(t)}).orders.find(q=>q.m===1&&q.n===1&&q.side==='T')
+    reference+=weights[i]*cut*Math.sin(t)*tmax/8*5e-5*(o.power[0]+o.power[1])/2
+  }
+  near(second.detected_W,reference,5e-13)
+  near(second.incident_W,.001,1e-15)
+  const diag=second.orders.find(diagonal)
+  near(diag.open_incident_W,5e-5*(cut-620),1e-15)
+  near(diag.accepted_incident_W,5e-5*cut*(1-Math.cos(tmax)),1e-15)
+  // Matched medium, triangular spectrum and a material interpolation
+  // knot. All incident power reaches the detector.
+  const flat=solve({...band,device:{...device,period_nm:150,period_y_nm:180,
+    indices:[[{source:'synthetic',samples:[[620,1,0],[629,1,0],[640,1,0]]}]]},
+    spectrum_W_nm:[[620,0],[633,.0001],[640,0]],receiver:{axis:[0,0,1],na:.1}})
+  check(flat.bounds_nm.includes(629) && flat.bounds_nm.includes(633),'resolve material and density knots')
+  near(flat.detected_W,.001,1e-13)
+  for (const bad of [{lines:[[630,.001]]},{panels:0},{atol_W:0},{spectrum_W_nm:[[620,0],[640,0]]}]) {
+    let rejected=false
+    try {solve({...band,...bad})} catch(e) {rejected=e instanceof RangeError}
+    check(rejected,'invalid finite spectrum')
+  }
+}
