@@ -134,3 +134,33 @@ for(const extra of [{},{wavelength_nm:570},{basis:'incident'},
   const cold=require(cubePath)(trial)
   check(JSON.stringify(warm)===JSON.stringify(cold),'geometry cache isolation')
 }
+
+// The unrefined neighbor is index matched. Its field is the conjugate
+// carrier projection of the explicit eight half-pitch test averages.
+const joined={...pair,basis:'incident',nodes:2,rtol:.01,background_n:1.2,
+  direction:[.6,0,.8],polarization:[.8,0,-.6]}
+const coupled=wave(joined)
+check(coupled.status==='computed'&&coupled.diagnostics.balance<1e-6,'carrier mixed work')
+const matched={...joined,cells:[pair.cells[0],{ijk:[1,0,0],n:1.2}]}
+const coarseSide=wave(matched)
+const tiled=wave({...matched,refine_ijk:[[0,0,0],[1,0,0]]})
+const explicit=wave({...matched,pitch_nm:40,origin_nm:[-20,-20,-20],refine_ijk:[],
+  cells:Array.from({length:16},(_,i)=>({ijk:[i>>2,i>>1&1,i&1],n:i<8?[3,.1]:1.2}))})
+near(tiled.absorption_nm2,explicit.absorption_nm2,1e-9)
+near(tiled.scattering_nm2,explicit.scattering_nm2,1e-9)
+for(let h=0;h<2;h++) {
+  const p=tiled.moments[h],section=explicit.moments.slice(h*8,h*8+8)
+  for(let l=0;l<3;l++) for(let a=0;a<2;a++) {
+    for(const key of ['material_field','phase_coefficient_nm3','moment_nm3']) {
+      const sum=section.reduce((s,m)=>{
+        const [x,y,z]=m.center_nm
+        const angle=2*Math.PI*1.2/532*(.6*(x-80*h)+.8*z)
+        const [re,im]=m[key][l]
+        if(key==='moment_nm3') return s+m[key][l][a]
+        return s+(a?im*Math.cos(angle)-re*Math.sin(angle):re*Math.cos(angle)+im*Math.sin(angle))
+      },0)
+      near(p[key][l][a],key==='material_field'?sum/8:sum,1e-9)
+    }
+    near(p.material_field[l][a],coarseSide.moments[h].material_field[l][a],1e-11)
+  }
+}
