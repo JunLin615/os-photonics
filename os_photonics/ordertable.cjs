@@ -13,7 +13,10 @@ function discrepancy(a,b) {
   return peak
 }
 
-module.exports=function ordertable({source,device,harmonics,slices,wavelengths_nm,amplitude_atol}) {
+module.exports=function ordertable(input) {
+  const {source,device,harmonics,slices,wavelengths_nm,amplitude_atol,solver='orderbeam'}=input
+  if(solver==='conical') return require('./polarorders.cjs')(input)
+  check(solver==='orderbeam'&&device.azimuth_deg===undefined,'Use solver conical for azimuth')
   const levels=a=>Array.isArray(a)&&a.length===2&&a.every(Number.isSafeInteger)&&a[0]>0&&a[0]<a[1]
   check(typeof source==='string'&&source.trim()&&levels(harmonics)&&levels(slices)&&
     Number.isFinite(amplitude_atol)&&amplitude_atol>0,'Expected source, two levels and amplitude tolerance')
