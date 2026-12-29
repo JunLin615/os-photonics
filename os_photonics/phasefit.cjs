@@ -3,7 +3,43 @@ const clip=require("./clip.cjs")
 const dot=(p,u)=>p[0]*u[0]+p[1]*u[1]
 const mag=p=>Math.hypot(...p)
 const nn=x=>Number.isFinite(x)&&x>=0
-module.exports=function phasefit({source,stationary,cross_limit_W:C,frames}){
+// Invert one-sided Poisson Chernoff tails. Return outward endpoints.
+function meanCounts(k,t){
+  if(!Number.isSafeInteger(k)||k<0||k>1e9)throw Error("Expected integer photoelectron counts")
+  if(k===0)return [0,t]
+  const excess=x=>x-k-k*Math.log1p((x-k)/k)-t
+  let a=0,b=k,c=k,d=2*(k+t+Math.sqrt(2*k*t))
+  for(let i=0;i<64;i++){
+    const l=(a+b)/2,h=(c+d)/2
+    if(excess(l)>0)a=l;else b=l
+    if(excess(h)>0)d=h;else c=h
+  }
+  return [Math.max(0,a-1e-12*k),d+1e-12*d]
+}
+
+module.exports=function phasefit(input){
+  const {counting,frames,source}=input
+  if(counting===undefined)return fit(input)
+  const {model,alpha,wavelength_nm:w,qe}=counting
+  if(model!=="poisson"||!nn(alpha)||alpha<1e-12||alpha>=1||!nn(w)||w===0||
+     !Array.isArray(qe)||qe.length!==2||!qe.every(x=>nn(x)&&x>0&&x<=1)||
+     typeof counting.source!=="string"||!counting.source.trim()||
+     !Array.isArray(frames)||frames.length<3||frames.length>48)
+    throw Error("Invalid counting experiment")
+  if(frames.some(f=>f.saturated!==false))return {source,status:"unresolved",reason:"saturation"}
+  const t=Math.log(4*frames.length/alpha),energy=6.62607015e-34*299792458/(w*1e-9)
+  const converted=frames.map(f=>{
+    if(!nn(f.seconds)||!f.seconds||f.balanced_W!==undefined||f.error_W!==undefined)
+      throw Error("Use positive exposure time and raw counts only")
+    const [p,m]=[f.plus_e,f.minus_e].map((n,j)=>meanCounts(n,t).map(x=>x*energy/(f.seconds*qe[j])))
+    const lo=p[0]-m[1],hi=p[1]-m[0]
+    return {phase_rad:f.phase_rad,phase_error_rad:f.phase_error_rad,saturated:false,
+      balanced_W:(lo+hi)/2,error_W:(hi-lo)/2}
+  })
+  return {...fit({...input,frames:converted}),counting,converted}
+}
+
+function fit({source,stationary,cross_limit_W:C,frames}){
   if(typeof source!=="string"||!source.trim()||!nn(C)||!C||
      !Array.isArray(frames)||frames.length<3||frames.length>48)
     throw Error("Supply provenance, positive interference limit and 3–48 frames")

@@ -35,3 +35,33 @@ Refuse saturated, rank-deficient or inconsistent data.
 `node tests/phasefit.cjs` checks the independent four-step difference
 formula, nonuniform commands with phase errors, phase wrapping, a null
 and contradictory frames. Installed tests also replay the optical model.
+
+## Photon counters / 双端光子计数
+
+Run `python examples/count_phase.py`. Supply counting with source,
+model="poisson", wavelength_nm, qe=[plus,minus] in electrons per
+photon and family error probability alpha in [1e−12,1). Use plus_e,
+minus_e (integer events through 10⁹) and seconds in each frame in
+place of calibrated balanced_W and error_W. Require linear unsaturated
+counters with fixed known conversion, no analog read noise, and stationary
+arm powers. Constant independent dark Poisson rates can differ between
+ports. Their mean difference becomes part of the common offset.
+Frame count and exposure times must be chosen before observing counts.
+
+For k events invert μ−k+k log(k/μ)=log(4N/alpha) on either side of k.
+When k=0 use [0,log(4N/alpha)]. Poisson Chernoff bounds control each
+one-sided miss. A union bound over both sides, both counters and N
+frames gives simultaneous coverage at least 1−alpha before selection.
+Multiply by hc/(λ QE seconds) and subtract opposite interval endpoints.
+converted reports midpoint and half-width in W. The result is a
+confidence enclosure under the model, without a conditional guarantee
+among runs reporting non-null phase. Hard phase errors and the independent
+cross-power bound still apply. Do not search exposure durations and
+then report the selected trial at its unadjusted confidence level.
+
+合成双体素取 [subvoxel](subvoxel.md) 的四步光功率，两个理想计数器
+量子效率 0.7、0.6，暗计数率 12、15 每秒。使用四舍五入期望值，
+没有生成实测或随机抽样。每组取 alpha=0.05，1 ms 时相位仍不确定，
+1 s 时交叉量虚部区间跨零，10 s 时虚部下限约 2.54×10⁻¹⁷ W。
+这是单组预定曝光下的统计区间，不能保证实际一次观测必然如此。
+另用两束入射的周期结构验证相差 π 的功率平均恢复非相干和。
