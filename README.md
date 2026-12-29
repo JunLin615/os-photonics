@@ -154,6 +154,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Design and data / 设计和数据
 
+- [deposition](docs/deposition.md) · Deposition fringe histories / 沉积干涉历程反演
 - [marginbound](docs/marginbound.md) · Continuous fabrication margin / 连续工艺偏差余量
 - [feasible](docs/feasible.md) · Continuous witness and product ranges / 见证片与成品连续可行域
 - [refine](docs/refine.md) · Analytic thickness gradients and process ticks / 解析厚度梯度与工艺量化
