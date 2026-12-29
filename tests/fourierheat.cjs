@@ -35,13 +35,13 @@ if(r.continuous.status!=="incomplete")throw Error("missing region")
 const weights=[.34785484513745385,.6521451548625461,.6521451548625461,.34785484513745385]
 const nodes=[-.8611363115940526,-.3399810435848563,.3399810435848563,.8611363115940526]
 const samples=Array.from({length:32},(_,i)=>[(Math.floor(i/4)+(1+nodes[i%4])/2)/8,weights[i%4]/16])
-const values=[0,0,0]
+const values=[0,0,0],mixed=[0,0,0],squares=[0,0,0]
 for(const [s,a] of samples)for(const [t,b] of samples){
   const h=[(1-s)*(1-t),s,(1-s)*t]
   const d=vertices.reduce((p,[x,y],i)=>p+h[i]*(x-y),0)
   const jac=(1-s)*(.57*.57-.01*.07)
   const f=jac*(1+Math.cos(4*Math.PI*d))
-  h.forEach((v,i)=>values[i]+=v*a*b*f)
+  h.forEach((v,i)=>{values[i]+=v*a*b*f;mixed[i]+=v*h[(i+1)%3]*a*b*f;squares[i]+=v*v*a*b*f})
 }
 r.continuous.nodal_power_W.forEach((v,i)=>{
   if(Math.abs(v/r.heat.total_W-values[i])>1e-9)throw Error("triangle quadrature")
@@ -52,3 +52,14 @@ for(const triangles of [[[0,2,1]],[[0,1,2],[0,1,2]]]){
   try{solve({...period,receiver_uv:{vertices,triangles}})}catch{refused=true}
   if(!refused)throw Error("mesh orientation or overlap")
 }
+
+r.continuous.edge_products_W.forEach(([i,j,p])=>{
+  if(Math.abs(p/r.heat.total_W-mixed[i])>1e-9)throw Error("mixed moments")
+})
+r.continuous.diagonal_W.forEach((p,i)=>{
+  if(Math.abs(p/r.heat.total_W-squares[i])>1e-9)throw Error("squares")
+})
+const uniform=solve({...require("../os_photonics/examples.cjs").pupilheat,
+  receiver_uv:{vertices:[[0,0],[1,0],[0,1]],triangles:[[0,1,2]]}}).continuous
+uniform.edge_products_W.forEach(([i,j,p])=>near(p/uniform.mapped_W,1/12))
+uniform.diagonal_W.forEach(p=>near(p/uniform.mapped_W,1/6))

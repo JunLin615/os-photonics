@@ -143,6 +143,7 @@ module.exports=function pupilheat({device,origin_m,axes_bench,source,subdivision
   if(receiver_uv!==undefined&&diagonal)throw Error('Choose one receiver');
   const mesh=receiver_uv===undefined?null:require('./triorder.cjs')(receiver_uv);
   const nodal=array(mesh?.vertices.length??4,()=>0),layer_nodal_W=[];
+  const mixed=mesh?array(mesh.edge_ids.length,()=>0):null;
   const power_W=array(nx*ny,()=>0);
   const layer_maps_W=[], layer_error_W=[];
   let clipped_W=0, depth=0;
@@ -152,9 +153,10 @@ module.exports=function pupilheat({device,origin_m,axes_bench,source,subdivision
     // Dissipated density k0 Im(epsilon_r) |E|²/(2 Z0) times volume.
     const factor=tau*d/device.wavelength_nm*n*k/Z0*dx*dy;
     const row=array(nodal.length,()=>0);
+    const edges=mesh?array(mixed.length,()=>0):null;
     const collect=(mesh||diagonal)?(k,l,z)=>{
       const c=mul(z,cis(-Math.PI*(k/w+l/h)));
-      if(mesh)return mesh.apply(k,l,c,row);
+      if(mesh)return mesh.apply(k,l,c,row,edges);
       loads(k,l,c,diagonal==="13").forEach((v,i)=>{row[i]+=v;});
     }:null;
     const map=factor?integrate(list,nx,ny,subdivisions,collect):array(nx*ny,()=>0);
@@ -171,6 +173,11 @@ module.exports=function pupilheat({device,origin_m,axes_bench,source,subdivision
         const raw=v*factor*nx*ny;
         if(raw<0)clipped_W-=raw;
         nodal[i]+=row[i]=Math.max(0,raw);
+      });
+      if(mesh)edges.forEach((v,i)=>{
+        const raw=v*factor*nx*ny;
+        if(raw<0)clipped_W-=raw;
+        mixed[i]+=Math.max(0,raw);
       });
       layer_nodal_W.push(row);
     }
@@ -211,7 +218,17 @@ module.exports=function pupilheat({device,origin_m,axes_bench,source,subdivision
       throw Error("Unresolved continuous nodal projection");
     const center=sum?origin_m.map((v,j)=>v+nodal.reduce((s,p,i)=>
       s+(nodes_m[i][j]-v)*(p/sum),0)):null;
-    extra.continuous={nodes_m,triangles,nodal_power_W:nodal,layer_nodal_W,
+    const moments={};
+    if(mesh){
+      const diagonal_W=nodal.slice();
+      moments.edge_products_W=mesh.edge_ids.map(([i,j],k)=>{
+        diagonal_W[i]-=mixed[k];diagonal_W[j]-=mixed[k];
+        return [i,j,mixed[k]];
+      });
+      if(!diagonal_W.every(v=>v>=-balance_rtol*ref.input_power_w))throw Error("Unresolved quadratic moments");
+      moments.diagonal_W=diagonal_W;
+    }
+    extra.continuous={...moments,nodes_m,triangles,nodal_power_W:nodal,layer_nodal_W,
       centroid_m:center,covered_area,mapped_W:sum,status:complete?'mapped':'incomplete',
       unmapped_W:complete?0:Math.max(0,total_W-sum),balance_error_W:complete?sum-total_W:null};
   }
