@@ -5,7 +5,7 @@ const check=(ok,s)=>{ if (!ok) throw new RangeError(s) }
 const pi=Math.PI
 
 module.exports=function bandbound({stack,range_nm,angle_deg=0,polarization,
-  receiver,method="reflection",tolerance=0.02,max_intervals=1024}) {
+  angle_range_deg,scale_range,layer_radius_nm,receiver,method="reflection",tolerance=0.02,max_intervals=1024}) {
   check(Array.isArray(range_nm) && range_nm.length===2 && range_nm.every(Number.isFinite)
     && range_nm[0]>0 && range_nm[0]<range_nm[1],'Expected increasing wavelength range')
   check(['s','p'].includes(polarization) && Number.isFinite(angle_deg) && Math.abs(angle_deg)<90,
@@ -16,6 +16,25 @@ module.exports=function bandbound({stack,range_nm,angle_deg=0,polarization,
   check(method==='reflection'||method==='transmission','Unknown enclosure method')
   const direct=method==='transmission'
   if (direct) check(stack.substrate_thickness_nm===undefined,'Direct disks exclude a rear face')
+  const varied=angle_range_deg!==undefined||scale_range!==undefined||layer_radius_nm!==undefined
+  check(!direct||!varied,'Parameter ranges require reflection disks')
+  const ordered=p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&p[0]<=p[1]
+  const angles=angle_range_deg===undefined?[angle_deg,angle_deg]:angle_range_deg
+  const factors=scale_range===undefined?[1,1]:scale_range
+  check(ordered(angles)&&angles[0]>-90&&angles[1]<90&&angles[0]<=angle_deg&&angle_deg<=angles[1],
+    'Include the sample angle within the angular range')
+  check(ordered(factors)&&factors[0]>0,'Expected ordered positive scales')
+  const scale=(factors[0]+factors[1])/2
+  const scaled=layers=>layers.map(l=>({...l,thickness_nm:l.thickness_nm*scale}))
+  const sampleStack=scale===1?stack:{...stack,layers:scaled(stack.layers??[]),
+    ...(stack.back_layers?{back_layers:scaled(stack.back_layers)}:{})}
+  const coatings=[...stack.layers??[],...stack.back_layers??[]]
+  const radii=layer_radius_nm===undefined?coatings.map(()=>0):layer_radius_nm
+  check(Array.isArray(radii)&&radii.length===coatings.length&&
+    coatings.every((l,i)=>Number.isFinite(radii[i])&&radii[i]>=0&&radii[i]<=l.thickness_nm*factors[0]),
+    'Expected additive radii for front and rear layers')
+  const radius=radii.slice()
+  if(stack.substrate_thickness_nm!==undefined) radius.splice(stack.layers?.length??0,0,0)
   const enclose=direct && require('./transdisk.cjs')(media,thickness,angle_deg,polarization)
   check((thickness.length+1)*max_intervals<=1e6,'Band budget exceeded')
   const [start,end]=range_nm, span=end-start
@@ -69,18 +88,19 @@ module.exports=function bandbound({stack,range_nm,angle_deg=0,polarization,
       check(direct || (k===0 && v>=0.001 && v<=1000),'Expected transparent indices')
       return v
     })
-    const response=solve({...stack,wavelength_nm:w,angle_deg,polarization})
+    const response=solve({...sampleStack,wavelength_nm:w,angle_deg,polarization})
     check(Math.abs(response.balance_error)<1e-8,'Film balance error')
     const data={n,T:response.T}
     cache.set(w,data)
     return data
   }
-  const sine=Math.abs(Math.sin(angle_deg*pi/180))
+  const sins=angles.map(v=>Math.abs(Math.sin(v*pi/180)))
+  const sine0=angles[0]*angles[1]<=0?0:Math.min(...sins),sine1=Math.max(...sins)
   function interval(a,b) {
     const left=at(a), right=at(b), mid=a+(b-a)/2
     const lo=left.n.map((v,i)=>Math.min(v,right.n[i]))
     const hi=left.n.map((v,i)=>Math.max(v,right.n[i]))
-    const sx0=sine*lo[0], sx1=sine*hi[0]
+    const sx0=sine0*lo[0], sx1=sine1*hi[0]
     const q0=lo.map(v=>Math.sqrt((v-sx1)*(v+sx1)))
     const q1=hi.map(v=>Math.sqrt((v-sx0)*(v+sx0)))
     // Use extrema of n independently, even for two correlated tables.
@@ -93,7 +113,8 @@ module.exports=function bandbound({stack,range_nm,angle_deg=0,polarization,
       const yl=lo.map((v,i)=>Math.log(polarization==='s'?q0[i]:v*v/q1[i]))
       const yh=hi.map((v,i)=>Math.log(polarization==='s'?q1[i]:v*v/q0[i]))
       const interfaces=lo.slice(1).map((_,i)=>[(yl[i]-yh[i+1])/2,(yh[i]-yl[i+1])/2])
-      const phases=thickness.map((d,i)=>[4*pi*d*q0[i+1]/b,4*pi*d*q1[i+1]/a])
+      const phases=thickness.map((d,i)=>[
+        4*pi*(d*factors[0]-radius[i])*q0[i+1]/b,4*pi*(d*factors[1]+radius[i])*q1[i+1]/a])
       const [r0,r1]=bounds(interfaces,phases)
       min=1-r1
       max=1-r0
@@ -125,7 +146,7 @@ module.exports=function bandbound({stack,range_nm,angle_deg=0,polarization,
   leaves.sort((a,b)=>a.range_nm[0]-b.range_nm[0])
   const response=active ? {receiver,incident_W,unfiltered_e_s,
     transmitted_e_s:[lower*unfiltered_e_s,upper*unfiltered_e_s]} : {}
-  return {...response,method,measure:active?'photoelectrons':'uniform_nm',
+  return {...response,...(varied?{angle_range_deg:angles,scale_range:factors,layer_radius_nm:radii,sample_scale:scale}:{}),method,measure:active?'photoelectrons':'uniform_nm',
     angle_deg,polarization,range_nm,tolerance,mean_T:[lower,upper],
     midpoint_T:midpoint,evaluations:cache.size,intervals:leaves,
     status:upper-lower<=tolerance?'bounded':'unresolved'}

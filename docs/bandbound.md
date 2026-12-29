@@ -77,31 +77,19 @@ for a coherent plate. Expect conservative bounds near high finesse.
 后膜是独立的假设材料，不在前膜的制造约束内。脚本另对两种背面处理
 复查激发光上限，此时前后膜同比例变动，仍按完全非相干返回计算。
 
-## Absorbing layers / 有损膜层
+## Process and angular ranges / 工艺和角度范围
 
-Use `method="transmission"` with constant real incident and substrate indices,
-a propagating transmitted wave and no rear face. Keep the default
-`"reflection"` for transparent plates. The direct method supports passive
-constant, table, Sellmeier and Lorentz layers. See
-`python examples/index_witness.py` for a fitted synthetic film with an
-independent characteristic-matrix calculation. At 47° for p over 460–710 nm
-the index fit with nominal 121 nm gives mean T in [0.83327,0.84885].
-The interval covers spectral integration at fixed model parameters. It
-does not incorporate their statistical uncertainties.
+Reflection disks also enclose angle_range_deg (signed, including angle_deg),
+scale_range (positive common thickness multiplier) and layer_radius_nm
+(independent additive half widths in front then rear order). These intervals
+may be degenerate. The substrate thickness stays fixed. midpoint_T samples
+the given angle, central scale and zero additive errors. Use mean_T for
+decisions. Each spectral interval permits different process extremes, so
+a shared physical batch may vary less. Refining wavelength alone cannot
+eliminate this relaxation. status describes the requested interval width,
+not whether a particular threshold has been passed.
 
-Represent complex quantities by center and radius. Enclose n between adjacent
-table knots, each monotone Sellmeier contribution by its endpoint range,
-and each Lorentz denominator by a disk around the real and imaginary
-intervals. Bound quotient deviations using the denominator's minimum
-modulus. Along a straight segment in the closed upper half-plane the
-outgoing square root has derivative magnitude at most 1/(2√d), d the
-disk's minimum distance to zero. Forward propagation exp(iδ) uses the
-largest decay factor along the segment. Compose complex transmission
-and reflection recursively through each interface. Unresolved denominators
-or branch points give [0,1] until subdivision. Floating-point padding is
-heuristic. Repeated disk operations may overestimate error on thick stacks.
-
-选择 transmission 时直接包络复透射振幅，有损膜层的吸收不计入透射。
-两侧必须为常数透明半空间，出射波必须传播。折射率表按原始节点分段，
-振子分母用复圆盘包住。靠近零点、截止或强共振时，可能需要加密或返回
-未解决状态。数值区间不含拟合参数误差，也未使用定向舍入。
+示例见 [multiangle.py](../examples/multiangle.py)。在 1.0099–1.01 倍厚度、
+每层另有独立 ±0.05 nm 偏差、完全非相干基底、等权 s/p 条件下，
+45–45.01° 的探测器加权透射下界高于 0.70。40–40.01° 的区间跨越
+0.70，不能判定。两个小区间均不能代表完整光锥或全工艺范围。
