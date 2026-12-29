@@ -710,5 +710,10 @@ module.exports = {
     "group": "Thermal interfaces / 热学接口",
     "description": "Coherent anisotropic deposition / 各向异性膜内相干热源",
     "guide": "docs/crystalheat.md"
+  },
+  "pairtemp": {
+    "group": "Thermal interfaces / 热学接口",
+    "description": "Two-sphere thermal interaction / 双球稳态互热",
+    "guide": "docs/pairtemp.md"
   }
 };
