@@ -5,13 +5,14 @@ const vector = a=>Array.isArray(a) && a.length===3 && a.every(Number.isFinite)
 const product = a=>a[0]*a[1]*a[2]
 function check(ok,message) { if (!ok) throw new RangeError(message) }
 
-module.exports = function volumegrid({optical,grid,max_cells=100000}) {
+module.exports = function volumegrid({optical,grid,max_cells=100000,weights=false}) {
   const {frame,origin_m,shape,spacing_m} = grid
   check(frame==='bench' && vector(origin_m) && vector(shape) &&
     shape.every(n=>Number.isSafeInteger(n) && n>0) &&
     vector(spacing_m) && spacing_m.every(h=>h>0) &&
     Number.isSafeInteger(max_cells) && max_cells>0 && product(shape)<=max_cells &&
     product(shape)<=4294967295,'Invalid bench grid or cell budget exceeded')
+  check(typeof weights==="boolean","Expected boolean weights")
   const V = product(spacing_m)
   check(Number.isFinite(V) && V>0,'Unresolved receiver volume')
   check(optical && optical.sheet_z_m===undefined,'Use a volume without sheet projection')
@@ -24,6 +25,7 @@ module.exports = function volumegrid({optical,grid,max_cells=100000}) {
     'Only axis-aligned cubic source cells are supported')
   const side = Math.hypot(...edges_m[0])
   const watts = Array(product(shape)).fill(0), uncovered = []
+  const transfer = weights ? points_m.map(()=>[]) : null
   const moment = [0,0,0]
   function overlaps(center,j) {
     const h = spacing_m[j], p = center-origin_m[j]
@@ -42,7 +44,9 @@ module.exports = function volumegrid({optical,grid,max_cells=100000}) {
     for (const [z,dz] of zs) for (const [y,dy] of ys) for (const [x,dx] of xs) {
       const f = dx*dy*dz/cell_volume_m3, p = f*power_W[s]
       fraction += f
-      watts[x+shape[0]*(y+shape[1]*z)] += p
+      const index = x+shape[0]*(y+shape[1]*z)
+      watts[index] += p
+      if (weights) transfer[s].push([index,f])
       const ijk = [x,y,z]
       for (let j=0;j<3;j++) moment[j] += (ijk[j]+0.5)*spacing_m[j]*p
     }
@@ -57,5 +61,6 @@ module.exports = function volumegrid({optical,grid,max_cells=100000}) {
   const shift_m = mapped_centroid_m && mapped_centroid_m.map((v,i)=>v-centroid_m[i])
   return {status:uncovered.length?'incomplete':'mapped',source,solver,diagnostics,
     total_W,mapped_W,unmapped_W,balance_error_W,uncovered,centroid_m,mapped_centroid_m,shift_m,
+    ...(weights && !uncovered.length ? {transfer,source_power_W:power_W} : {}),
     grid:uncovered.length ? null : {frame,origin_m,shape,spacing_m,generation_W_m3:watts.map(p=>p/V)}}
 }

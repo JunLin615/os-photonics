@@ -7,6 +7,8 @@ on:
       - "examples/area_heat.py"
       - "examples/voxel_sheet.py"
       - "examples/volume_heat.py"
+      - "examples/volume_feedback.py"
+      - "os_photonics/volume_feedback.py"
       - "os_photonics/volumegrid.cjs"
       - "os_photonics/voxelheat.cjs"
       - "examples/reflected_probe.py"
@@ -48,3 +50,4 @@ jobs:
           python "$GITHUB_WORKSPACE/examples/thermal_curvature.py"
           python "$GITHUB_WORKSPACE/examples/voxel_sheet.py"
           python "$GITHUB_WORKSPACE/examples/volume_heat.py"
+          python "$GITHUB_WORKSPACE/examples/volume_feedback.py"
