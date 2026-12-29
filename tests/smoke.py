@@ -699,3 +699,10 @@ assert by_name["linepowers"]["powers_mW"][1][0] > .011
 a, b = sequential["observations"]
 drift = solve(dict(sequential, observations=[a, dict(b, gain=[.95, 1.05])]))["result"]
 assert drift["zero_allowed"] == [False, True]
+
+watched = [dict(row, gain=[.95, 1.05], monitor=dict(
+    response=[.1, .1], response_error=[0, 0], net_mW=.103,
+    error_mW=.001, window_s=row["window_s"], saturated=False))
+    for row in sequential["observations"]]
+region = solve(dict(sequential, observations=watched))["result"]
+assert .007 < region["powers_mW"][1][0] < .0071
