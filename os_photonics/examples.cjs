@@ -2,6 +2,7 @@
 
 // Public synthetic requests. Keep each independent of local files and network.
 module.exports = {
+  angularpair: {"task":"angularpair","source":"synthetic","device":{"period_nm":600,"thickness_nm":80,"fill":0.5,"ridge_n":1.5,"groove_n":1},"lines_nm":[520,526],"powers_mW":[1,0.5],"noise_mW":[0.0001,0.0001],"divergence":{"half_angle_deg":0.55,"azimuths":2},"receivers":[{"axis":[0.8666666666666667,0,0.4988876515698588],"na":0.007853900888711334},{"axis":[0.8766666666666667,0,0.48109828055767934],"na":0.007853900888711334}]},
   walkoff: {"task":"walkoff","source":"synthetic plate","stack":{"wavelength_nm":532,"polarization":"s","angle_deg":45,"substrate_n":1.5,"substrate_thickness_nm":1000000,"coherence":1},"waist_nm":300000},
   subcylinder: {"task":"subcylinder","wavelength_nm":532,"radius_nm":60,"gap_nm":0,"n":[1.5,0.02],"substrate_n":1.5,"polarization":"TM","diameter_cells":4,"tm_cell":"square"},
   rectband: {"task":"rectband","wavelength_nm":1550,"n_core":3.48,"n_clad":1.44,"core_nm":[500,220],"length_nm":5000,"incident_sqrt_W":[[1,0],[1,0]],"bandwidth_THz":10,"degree":8,"intervals":4},

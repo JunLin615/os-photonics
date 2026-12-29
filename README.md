@@ -206,6 +206,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [subcylinder](docs/subcylinder.md) · Cylinder above a substrate / 基底上方圆柱多极解
 - [striplimit](docs/striplimit.md) · Finite-width TM field derivative / 有限宽度 TM 场导数
 - [subfocus](docs/subfocus.md) · Coherent focus above a substrate / 基底上方相干线聚焦
+- [angularpair](docs/angularpair.md) · Two-line angular response and crosstalk / 双谱线角响应与串扰
 - [rayleighband](docs/rayleighband.md) · Spectral integration at diffraction cutoffs / 衍射截止处的光谱积分
 - [substrate2d](docs/substrate2d.md) · 2D scatterers above a substrate / 基底上方二维散射
 - [dimer](docs/dimer.md) · Coupled sphere multipoles / 双球耦合多极散射
