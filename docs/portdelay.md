@@ -95,3 +95,93 @@ is performed.
 两种情形均不返回物理矩阵、本征延迟或本征通道，原始乘积仅供诊断。
 steps 给出角频率间隔及纯延迟产生半圈相差所需的时间。小变化仍可能漏掉整圈，
 应采用更小步长及错位采样，尤其在残差较大时。程序不校正因果性或损耗。
+
+## Moving the reference planes / 移动参考面
+
+```js
+const portdelay=require('./os_photonics/portdelay.cjs');
+const samples=[-2,-1,0,1,2].map(i=>{
+  const wavelength_nm=1/(0.001-i*1e-6);
+  const beta=2*Math.PI*1e9/wavelength_nm;
+  return {wavelength_nm,beta_rad_m:[beta,beta],S:[[[0,0],[1,0]],[[1,0],[0,0]]]};
+});
+const r=portdelay({samples,source:'synthetic through',channels:['L','R'],
+  reference_planes_nm:[0,1000],plane_shift:{target_planes_nm:[0,1001000],
+  outward_sign:[-1,1],propagation_source:'synthetic vacuum',
+  group_index:[1,1],extension_error_nm:[0,10]}});
+console.log(r.centers[0].shifted.proper_delay_intervals_fs);
+```
+
+With optional plane_shift, start from the **original** spectral matrix
+and add known matched, lossless, uncoupled leads. Keep the same ordered
+power-wave basis. Use [portdata](portdata.md) coordinates, outward_sign
+and propagation_source. Supply arrays beta_rad_m and group_index for
+every channel. Optional absolute errors beta_error_rad_m,
+extension_error_nm and group_index_error default to zero. Sample rows
+override shared arrays in plane_shift. Use frequency-specific β in
+rad/m, and n_g = c dβ/dω from a consistent model. Neither is inferred
+from the other. The plane coordinates are fixed across the stencil.
+No attenuation or uncertainty in loss is supported.
+
+For signed lengths l in nm define D=diag(exp(iβ l 10⁻⁹)) and
+T=diag(n_g l / 299.792458) in fs. Unitarity and the product rule give
+
+    S′ = D S D
+    Q′ = D† (Q + T + S† T S) D .
+
+Use the original Hermitian stencil for Q. centers[].shifted holds the
+new planes, S, Q_fs, proper delays and incident eigenchannels. It is null
+for rejected original windows. Can mix channels through S even though
+each lead is independent. Increasing a diagonal delay adds a positive
+semidefinite matrix. The sorted eigenvalues therefore lie between
+those from the componentwise minimum and maximum lead delays. Evaluate
+all four corners of each length and group-index product, including for
+negative lengths. Lead phase errors alone rotate eigenchannels without
+changing the eigenvalues. Their slopes must be covered separately by
+group_index_error. The returned proper_delay_intervals_fs include
+the optional alignment term below. No eigenchannel error is inferred.
+
+In the synthetic example the extension gives 3335.641 fs with about
+±0.03336 fs from its length. Directly differencing the shifted table
+would give nearly zero because each frequency step spans one whole
+extra turn. The analytic shift cannot recover missing turns in the
+original device data.
+
+可选 plane_shift 从原始器件矩阵出发，加入匹配、无损、互不耦合的引线。
+坐标、方向与传播来源按 portdata 约定。每通道给出 beta_rad_m 和 group_index，
+须取自一致色散模型。传播常数、伸长量、群折射率的可选绝对误差默认零，
+逐样点参数优先于 plane_shift 内共享数组。参考面坐标须固定。
+
+上式用原始器件厄米时延矩阵直接求导，引线长度带符号，单位 nm。每个引线
+时延增加都会使括号内矩阵增加一项半正定矩阵。对长度与群折射率上下界取
+四个角点乘积，再用对角时延的逐项极值求有序本征时延区间。引线中心相位
+本身只旋转本征通道，其频率斜率误差必须另由 group_index_error 覆盖。
+原样本未通过时 shifted 为空。合成例每步恰好多转一圈，对移面后的矩阵直接
+差分会得到近零，解析移面则给出约 3335.641 ± 0.03336 fs。这不能恢复
+原始器件采样已丢失的整圈相位。
+
+## Alignment uncertainty / 场形对准误差
+
+Use a [porttrack](porttrack.md) result as each sample, all aligned to
+the same registered reference basis. Require a consistent anchor and
+a continuously meaningful physical gauge. Supply every phase_only_error
+matrix with error_source, or omit all. These are absolute complex-entry
+distance limits. For εᵢ their Frobenius norms and wᵢ the actual
+five-point derivative weights including the center, set
+
+    e = Σ |wᵢ| εᵢ ,  s = √(1+tolerance)
+    alignment_error_fs = (s+ε₀) e + ε₀ ‖dS/dω‖F .
+
+This bounds the perturbation of the sampled Hermitian matrix in spectral
+norm and therefore each sorted proper delay. After shifting add
+max |Tᵢ| ε₀ (2s+ε₀) over the allowed leads for the S† T S term.
+These conservative estimates require the lossless physical model.
+They exclude truncation of the derivative stencil, nonlinear changes
+in modal basis, unreported calibration error and floating point effects.
+A vanishing supplied error budget does not certify the physical delay.
+
+可将 porttrack 对同一参考基的输出逐行接入。全部样点须带相位对准误差矩阵
+及来源，或全部省略。用各行误差矩阵的 Frobenius 范数和实际五点权重绝对值
+求和，按上式限制对准误差对离散厄米矩阵和有序本征时延的影响。下标 0
+指中心点。移面后另计 S† T S 项的扰动。须确认相位约定具有连续物理含义。
+这些界不含差分截断、额外模式混合、未申报的标定误差或浮点误差。
