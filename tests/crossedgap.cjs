@@ -79,3 +79,49 @@ check(off.retained.length>0 && off.retained.length<4 && off.passive && off.defic
   off.reciprocity_error<1e-8,'tilted passive partial shell')
 const offEmpty=solve({...tilted,evanescent_min:1})
 same(offEmpty.evanescent.S,offEmpty.S)
+
+// One output reduces the Hermitian difference to two rank-one terms.
+// Its nonzero eigenvalues follow from trace and determinant, independent
+// of the multiport singular-value calculation.
+{
+  const x={...nearCutoff,gap_nm:50}
+  const outputs=[{side:'rear',m:0,n:0,polarization:'s'}]
+  const select={outputs,metric:'power',tolerance:.005}
+  const y=solve({...x,select})
+  const a=y.selection
+  const b=solve({...x,select:{...select,metric:'amplitude'}}).selection
+  const total=solve({...x,select:{metric:'power',tolerance:.005}}).selection
+  check(a.chosen.retained.length===4 && b.chosen.retained.length===8 &&
+    total.chosen.retained.length===0,'objective-dependent cutoffs')
+  const row=a.output_indices[0]
+  check(y.ports[row].side==='rear' && y.ports[row].polarization==='s','projected row')
+  const A=y.reference_S[row]
+  const norm2=v=>v.reduce((s,[re,im])=>s+re*re+im*im,0)
+  function power(v,w) {
+    let re=0,im=0
+    v.forEach(([r,i],j)=>{
+      re+=r*w[j][0]-i*w[j][1]
+      im+=r*w[j][1]+i*w[j][0]
+    })
+    return re*re+im*im
+  }
+  for (const [i,M] of [y.S,a.chosen.S].entries()) {
+    const B=M[row],aa=norm2(A),bb=norm2(B)
+    const amplitude=Math.sqrt(norm2(B.map(([r,t],j)=>[r-A[j][0],t-A[j][1]])))
+    const overlap=power(A.map(([r,t])=>[r,-t]),B)
+    const worst=(Math.abs(aa-bb)+Math.sqrt(Math.max(0,(aa+bb)**2-4*overlap)))/2
+    near(a.trials[i].worst,worst,1e-8)
+    near(b.trials[i].worst,amplitude,1e-8)
+    const w=a.trials[i].witness
+    near(norm2(w),1)
+    near(Math.abs(power(A,w)-power(B,w)),worst,1e-8)
+  }
+  const limited=solve({...x,select:{...select,max_trials:1}}).selection
+  check(limited.chosen===null && limited.status==='unresolved' &&
+    limited.reason==='trial_budget','unverified prefixes cannot pass')
+  for (const bad of [{outputs:outputs.concat(outputs)},{metric:'relative'},{output:outputs}]) {
+    let failed=false
+    try { solve({...x,select:{...select,...bad}}) } catch(e) { failed=e instanceof RangeError }
+    check(failed,'invalid selection')
+  }
+}
