@@ -1,0 +1,134 @@
+# Matrix-free cubic dipoles / 无矩阵立方格偶极求解
+
+Run `node tests/voxeliter.cjs` from the checkout with Node 18+.
+在仓库根目录使用 Node 18+ 运行上述测试。以下示例均为合成计算。
+The examples use synthetic indices.
+
+```js
+const solve = require('./os_photonics/voxeliter.cjs')
+const cells = []
+for (let i=-2; i<=2; i++) for (let j=-2; j<=2; j++) for (let k=-2; k<=2; k++) {
+  if (i*i+j*j+k*k<=2.5**2) cells.push({ijk:[i,j,k],n:[1.5,0.01]})
+}
+const input = {
+  task:'voxeliter', wavelength_nm:532,
+  pitch_nm:50*Math.cbrt(4*Math.PI/(3*cells.length)), cells,
+  max_cells:256, max_iterations:80, restart:12, rtol:1e-10, balance_rtol:1e-7
+}
+const r = solve(input)
+console.log(r.status,r.budget,r.history)
+if (r.status==='converged') console.log(r.scattering_nm2,r.balance_error_nm2)
+```
+
+## Physical model / 物理模型
+
+Use the [voxel](voxel.md) cubic grid convention. Provide one pitch_nm,
+unique integer positions ijk and absolute refractive indices n or [n,κ]
+at the vacuum wavelength. The default origin_nm is [0,0,0] at ijk zero.
+Use right-handed xyz and exp(−iωt). background_n is real positive
+(default 1). The default unit electric wave travels along +z polarized
+along +x. Optional direction and polarization use [dipole](dipoles.md)
+conventions. Preserve inputs and material sources when saving results.
+
+沿用[体素](voxel.md)立方格约定，给定格距 pitch_nm、互异整数坐标
+ijk，以及真空波长处的绝对折射率 n 或 [n,κ]。默认 origin_nm 为
+[0,0,0]，对应 ijk 为零的格心。采用右手 xyz 坐标和 exp(−iωt)。
+背景折射率 background_n 为正实数，默认 1。默认单位电场沿 +x 偏振，
+向 +z 传播。direction 与 polarization 沿用[偶极](dipoles.md)约定。
+保存结果时附上输入和材料来源。
+
+For pitch d, host wave number k and permittivity ε relative to the host,
+the static volume polarizability is α₀ = 3d³(ε−1)/(4π(ε+2)).
+Each point uses α = α₀/(1 − 2i k³ α₀/3) directly. The implementation
+evaluates the outgoing electric Green tensor G for each distinct pair
+during every operator application. It solves (I − G α) E = E_inc
+for the exciting fields. Pair blocks are never assembled. The original
+64-site direct solver is unchanged. Both approximations omit intra-cell
+variation, higher multipoles and material interfaces within a cube.
+Require small host_kd and max_internal_kd and independently refine shape.
+
+格距 d、背景波数 k、相对背景介电常数 ε 对应静态体积极化率
+α₀ = 3d³(ε−1)/(4π(ε+2))。各点直接使用 α = α₀/(1 − 2i k³ α₀/3)。
+每次算子作用时按点对计算出射电场格林张量 G，求解激励场
+(I − G α) E = E_inc，不组装点对矩阵。原有 64 格直接求解器保持不变。
+两种近似均未解析格内场变化、高阶多极或格内材料界面。
+host_kd 和 max_internal_kd 应足够小，几何形状需独立加密。
+
+## Work and stopping / 成本与停止判据
+
+Restarted complex GMRES starts at the incident field. It uses two
+orthogonalization passes and unitary plane rotations. The relative
+residual is ‖E_inc − (I − G α) E‖₂ / ‖E_inc‖₂. history stores this
+explicitly recomputed value initially and after each restart cycle,
+including the final partial cycle. matvecs counts checks and Krylov
+steps. Only Krylov steps count against max_iterations (default 80,
+allowed 0…512). restart defaults to 12 (1…64), rtol to 1e−10.
+
+复数重启 GMRES 以入射场为初值，使用两次正交化和酉平面旋转。
+相对残差为 ‖E_inc − (I − G α) E‖₂ / ‖E_inc‖₂。history 记录初值和
+每个重启周期后显式重算的残差，含最后未满周期。matvecs 包括残差
+核对和 Krylov 步。只有 Krylov 步计入 max_iterations（默认 80，
+范围 0…512）。restart 默认 12（1…64），rtol 默认 1e−10。
+
+For N sites, max_cells defaults to 256 and can range from 1 to 1024.
+Each operator call visits N(N−1)/2 pairs with O(N²) work. basis_bytes
+estimates the storage for restart + 1 vectors of 3N complex doubles.
+Allow additional work vectors, small projected systems, runtime overhead
+and angular samples. Time at the upper limits is unverified. Choose
+a budget appropriate to the calculation.
+
+N 为格数。max_cells 默认 256，范围 1…1024。每次算子作用访问
+N(N−1)/2 个点对，耗时 O(N²)。basis_bytes 估算 restart + 1 个
+3N 维复双精度向量的基底存储量，另需工作向量、小型投影系统、
+运行时开销和角采样内存。未验证上限规模的耗时，请按实际计算设预算。
+
+| status | Interpretation | 含义 |
+| --- | --- | --- |
+| over_budget | Cell count exceeds the budget. No solve. | 格数超预算，未求解 |
+| iteration_limit | Recomputed residual exceeds rtol. No cross sections. | 残差超限，无截面 |
+| breakdown | Projected linear solve failed. No cross sections. | 投影系统失败，无截面 |
+| power_unresolved | Linear residual passed, optical balance failed. Inspect diagnostics. | 线性残差通过，功率平衡失败，仅供诊断 |
+| converged | Both numerical checks passed for this grid. | 当前网格两项数值检查通过 |
+
+Cross sections are in nm². Extinction uses incident work, absorption
+uses material loss, and scattering uses angular integration. fields:true
+includes complex far-field samples. balance_error_nm2 equals extinction
+minus scattering minus absorption. Its absolute limit is balance_rtol
+(default 1e−7) times the larger of absolute extinction and scattering
+plus absorption. Refine polar_nodes and azimuth_nodes independently.
+An ill-conditioned system can have a small residual and appreciable
+field error. Neither check verifies shape accuracy.
+
+截面单位 nm²。消光取入射场做功，吸收取材料耗散，散射采用角积分。
+fields:true 返回复远场采样。balance_error_nm2 为消光减散射再减吸收。
+其绝对限值为 balance_rtol（默认 1e−7）乘消光绝对值和散射加吸收两者
+中的较大值。应独立加密 polar_nodes 和 azimuth_nodes。病态系统即使
+残差小也可能有明显场误差，两项判据均无法验证形状精度。
+
+## Sphere comparison / 球体对照
+
+For the example above and nearby grids use the [spherecheck](spherecheck.md)
+center masks with matched volume, radius 50 nm. The direct [Mie](mie.md)
+reference gives 331.70326, 222.25353 and 109.44973 nm² for extinction,
+scattering and absorption. The last three columns are signed relative
+errors in percent.
+
+页首算例及相邻网格均按 [spherecheck](spherecheck.md) 格心规则生成，
+体积匹配半径 50 nm 的球。[Mie](mie.md) 参考消光、散射与吸收截面
+分别为 331.70326、222.25353、109.44973 nm²。表末三列为带符号百分比误差。
+
+| N | Iterations / 迭代 | Residual / 残差 | Extinction / 消光 | Scattering / 散射 | Absorption / 吸收 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 32 | 11 | 8.12e−11 | +0.068 | +0.327 | −0.459 |
+| 81 | 13 | 9.76e−11 | +0.716 | +0.815 | +0.513 |
+| 136 | 14 | 3.63e−11 | +0.850 | +0.904 | +0.739 |
+
+The 81-cell grid uses 243 complex unknowns, 16 operator applications
+and about 50,544 bytes of basis storage. Its power residual is about
+−4.28e−9 nm². Shape errors do not decrease monotonically. Tests also
+compare complex fields, moments and powers to the direct three-cell
+solve and distinguish iteration exhaustion from angular aliasing.
+
+81 格共有 243 个复未知数、16 次算子作用，基底约占 50,544 字节。
+功率残差约为 −4.28e−9 nm²。形状误差未单调下降。测试还与三格直接解
+核对复场、偶极矩和功率，并区分迭代耗尽和角采样不足。
