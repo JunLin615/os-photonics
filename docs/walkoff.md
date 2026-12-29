@@ -470,3 +470,31 @@ on a four-layer decimal grid.
 降至 −4.119 nW。但 46° 留出点约 +21.84 nW，改信号波长为
 581.375 nm 的 45° 留出点约 +15.39 nW。两者均超限。此候选只在
 训练点评价时有所改善，不可据此接受全波段设计。
+
+### Worst linearized cost / 最坏一阶代价
+
+os_photonics.redistribute.minimax takes layers, scenarios, quantum_nm,
+max_ticks, moves and mixtures. Each scenario provides baseline and
+slopes in the same objective units and units per nm. Each supplied
+nonnegative mixture is normalized. Minimizing that weighted objective
+by discrete redistribution gives a lower bound on the minimum worst
+linearized cost. Evaluate all scenarios for each allocation and retain
+the best upper bound including the original recipe. lower_weights gives
+the maximizing sampled mixture. No exact minimax solution or nonlinear
+bound is assumed. The four-layer test enumerates the discrete domain.
+
+In the next experiment all three former evaluation points become
+design inputs. Try 101 mixtures of the two off-design points. The
+nominal point still enters every worst-case check. Use positive cost
+for excess pump light in W. Each tick is 0.25 nm.
+
+- Eight ticks per layer, 24 transfers per material. The minimum worst
+  linear prediction lies between approximately 9.41 and 9.49 nW.
+- Fifteen ticks per layer, 120 transfers per material. The selected
+  candidate has three negative predicted costs. Recompute all fields
+  and retain the failed candidate and signed errors in the output.
+
+第二轮已用到前一轮的两个留出条件，不能继续把它们当独立验证。
+大步调整后三点的一阶预测约 −19.96、−0.18、−0.41 nW，但完整
+角谱计算得到约 +25.99、+76.37、+64.19 nW。该方案全部超限。
+只有线性模型的最坏值有上述上下界，不能据此断言实际配方不可行。
