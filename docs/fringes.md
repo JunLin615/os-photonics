@@ -193,3 +193,22 @@ conservative. Do not replace a change in magnitude by a phase shift.
 透过率端点在 [0,0.05]、中点在 [0.95,1] 时，相干量主要改变
 幅值，仍得到 30 nm 附近的窄区间。放宽到端点 [0,0.5]、中点
 [0.5,1] 时，平坦透过率 0.5 也可能成立，相干量可为零，不能定相。
+
+### Different histories by frame / 各帧轨迹不同
+
+Instead of channel.motion, supply motion on every frame. Use the
+same piston fields but omit repeated and clock_offset. All histories
+are calibrated displacements relative to the same stationary baseline
+and frame. Keep external arm amplitudes and the balanced offset fixed
+after exposure normalization. A missing history or an unresolved
+exposure cannot be replaced with a static phase. Each complex C and
+disk radius are passed to [phasefit](phasefit.md) as modulation,
+and reported in steps. Do not also correct the recovered baseline
+by a mean phase. This path requires synchronized clocks.
+
+在安装检查中，600 nm 四次曝光参考相位均为零。以 30 nm 为
+未知基线，各段从 d−h 到 d+h 匀速运动，单位 nm。d 依次为
+0、75、150、−75，h 为 0、75、150、0。用
+0.1+1.6 sinc(πh/150) cos(π(30+d)/150) nW 生成平衡功率。
+第三帧相干量为零，只测共同零偏。其余帧仍能恢复
+[29.818,30.182] nm。去掉全部轨迹后，同相位读数不能定相。

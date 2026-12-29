@@ -37,8 +37,27 @@ module.exports=function fringes({source,frame,positive,range_nm,stationary,chann
     const p=w/2
     ok(Math.max(Math.abs(lo),Math.abs(hi))/p<1e8&&(hi-lo)/p<=4096,
       "Narrow the physical interval or move the phase origin")
-    const fit=phasefit({source,stationary,frames,cross_limit_W})
-    const row={id,fit,period_nm:p}
+    let readings=frames,reason,steps
+    if(frames.some(f=>f.motion!==undefined)){
+      ok(motion===undefined&&frames.length<=48,"Use channel or frame motion exclusively")
+      steps=[]
+      readings=frames.map(f=>{
+        const m=f.motion
+        ok(m?.frame===frame&&f.modulation===undefined&&Object.keys(m).every(k=>
+          ["source","clock","frame","positive","history_s_nm","interpolation","window_s",
+           "motion_bound","gate"].includes(k)),"Supply a synchronized motion history for each step")
+        const out=piston({...m,wavelength_nm:w,rate_e_s:1,theta_rad:0})
+        if(out.status==="unresolved"){reason=out.reason;return f}
+        const peak=m.history_s_nm.reduce((a,p)=>Math.max(a,Math.abs(p[1])),0)
+        const modulation={source:m.source,phasor:(out.nominal??out).coherence,
+          radius:(out.coherence_radius??0)+1e-10+64*Number.EPSILON*peak*4*Math.PI/w}
+        steps.push(modulation)
+        return {...f,modulation}
+      })
+    }else ok(!motion||frames.every(f=>f.modulation===undefined),"Avoid duplicate phase correction")
+    if(reason){reports.push({id,period_nm:p,used:false,reason});continue}
+    const fit=phasefit({source,stationary,frames:readings,cross_limit_W})
+    const row={id,fit,period_nm:p,...(steps?{steps}:{})}
     reports.push(row)
     if(motion!==undefined){
       ok(motion?.repeated===true&&motion.frame===frame&&
