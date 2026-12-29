@@ -161,6 +161,12 @@ function medium(rows,orders,H,dx,dy) {
   const {operator:Y,blocks:yBlocks}=crossedRule(columns,H,orders,dy,dx,'n',true)
   const {operator:Z}=crossedRule(rows,H,orders,dx,dy,'m',false)
   const inverse=solve(Z,eye(N))
+  return {...operators(orders,X,Y,inverse),X,Y,Z,inverse,xBlocks,yBlocks}
+}
+
+// Maxwell block assembly is common to both transverse discretizations.
+function operators(orders,X,Y,inverse) {
+  const N=orders.length
   const A=eye(2*N), B=matrix(2*N)
   for (let i=0;i<2*N;i++) {
     const u=i%N, a=i<N?0:1, x=orders[u].K
@@ -173,7 +179,7 @@ function medium(rows,orders,H,dx,dy) {
       if (u===v) B[i][2*j]-=(a===b?1:-1)*x[1-a]*y[1-b]
     }
   }
-  return {A,B,X,Y,Z,inverse,xBlocks,yBlocks}
+  return {A,B}
 }
 
 function norm(M) {
@@ -209,9 +215,70 @@ function propagate({A,B},depth,extra) {
   return {r,t,count}
 }
 
-module.exports=function crossed({wavelength_nm:w,period_nm:px,period_y_nm:py=px,
+// Represent the staggered finite-difference stencil in its discrete Bloch
+// basis, without Fourier material factorization. Ex at (center,edge) and
+// Ey at (edge,center) average two adjacent cells. Ez averages four.
+function staggered(rows,orders,nx,ny,dx,dy) {
+  const material=(i,j)=>{
+    const y=Math.floor((j+ny)%ny*rows.length/ny)
+    const x=Math.floor((i+nx)%nx*rows[0].length/nx)
+    return rows[y][x]
+  }
+  function coefficient(ax,ay) {
+    const sites=[]
+    for (let j=0;j<ny;j++) for (let i=0;i<nx;i++) {
+      let e=[0,0]
+      for (let a=0;a<=ax;a++) for (let b=0;b<=ay;b++) e=add(e,material(i-a,j-b))
+      sites.push({x:(i+(1-ax)/2)/nx-0.5+dx,y:(j+(1-ay)/2)/ny-0.5+dy,
+        value:scale(e,1/((1+ax)*(1+ay)))})
+    }
+    const C=matrix(orders.length), cache=new Map()
+    orders.forEach((a,i)=>orders.forEach((b,j)=>{
+      const u=a.m-b.m, v=a.n-b.n, key=u+','+v
+      if (!cache.has(key)) {
+        let e=[0,0]
+        for (const {x,y,value} of sites) {
+          const phi=-2*pi*(u*x+v*y)
+          e=add(e,times(value,[Math.cos(phi),Math.sin(phi)]))
+        }
+        cache.set(key,scale(e,1/(nx*ny)))
+      }
+      C[i].set(cache.get(key),2*j)
+    }))
+    return C
+  }
+  return operators(orders,coefficient(0,1),coefficient(1,0),
+    solve(coefficient(1,1),eye(orders.length)))
+}
+
+module.exports=function crossed(request) {
+  const {staggered_grid:grid,nearfield,...base}=request
+  const result=run({...base,nearfield})
+  if (grid!==undefined) {
+    const trial=run(base,grid)
+    const orders=result.orders.map(o=>{
+      const z=trial.orders.find(p=>p.m===o.m && p.n===o.n && p.side===o.side)
+      check(z,'Discrete and continuum propagation sets differ')
+      const sign=z.s_axis.reduce((t,a,j)=>t+a*o.s_axis[j],0)<0?-1:1
+      const J=o.jones.flat(2)
+      const jones_change=Math.hypot(...z.jones.flat(2).map((v,i)=>sign*v-J[i]))
+      return {...z,comparison_sign:sign,jones_change,direction_change:Math.hypot(...z.direction.map((v,i)=>v-o.direction[i]))}
+    })
+    check(orders.length===trial.orders.length,'Discrete and continuum propagation sets differ')
+    const {R,T,A,incident,minimum_loss}=trial
+    const delta=(a,b)=>a.map((v,j)=>v-b[j])
+    result.staggered={grid,R,T,A,incident,minimum_loss,orders,
+      power_delta:{R:delta(R,result.R),T:delta(T,result.T),A:delta(A,result.A)},
+      max_jones_change:Math.max(...orders.map(o=>o.jones_change)),
+      max_direction_change:Math.max(...orders.map(o=>o.direction_change)),
+      warnings:['discrete_port_basis','grid_refinement_required','shared_axial_propagator']}
+  }
+  return result
+}
+
+function run({wavelength_nm:w,period_nm:px,period_y_nm:py=px,
   nearfield,thickness_nm:d,indices,shift_x_nm:dx=0,shift_y_nm:dy=0,incident_n:ni=1,substrate_n:ns=1,
-  angle_deg:angle=0,azimuth_deg:phi=0,harmonics:H=1,extra_doublings:extra=0}) {
+  angle_deg:angle=0,azimuth_deg:phi=0,harmonics:H=1,extra_doublings:extra=0},grid) {
   check([w,px,py,d,ni,ns].every(v=>Number.isFinite(v)&&v>0) &&
     [angle,phi,dx,dy].every(Number.isFinite) && Math.abs(angle)<90,'Invalid lengths, ports or angles')
   check(Number.isInteger(H) && H>=1 && H<=4 && Number.isInteger(extra) && extra>=0 && extra<=4,
@@ -220,20 +287,44 @@ module.exports=function crossed({wavelength_nm:w,period_nm:px,period_y_nm:py=px,
     indices.length<=128 && indices[0].length<=128 &&
     indices.every(row=>Array.isArray(row)&&row.length===indices[0].length),'Expected rectangular indices[y][x]')
   const rows=indices.map(row=>row.map(permittivity))
-  const theta=angle*pi/180, c=Math.cos((phi%360)*pi/180), s=Math.sin((phi%360)*pi/180)
-  const sx=ni*Math.sin(theta)*c, sy=ni*Math.sin(theta)*s, q0=ni*Math.cos(theta)
-  const size=2*H+1, N=size*size, central=(N-1)/2, I=eye(2*N)
+  let theta=angle*pi/180, c=Math.cos((phi%360)*pi/180), s=Math.sin((phi%360)*pi/180)
+  let sx=ni*Math.sin(theta)*c, sy=ni*Math.sin(theta)*s, q0=ni*Math.cos(theta)
+  const size=2*H+1
+  if (grid!==undefined) check(Array.isArray(grid) && grid.length===2 &&
+    grid.every(v=>Number.isInteger(v) && v>0) && grid[0]*grid[1]<=36 &&
+    grid[0]%rows[0].length===0 && grid[1]%rows.length===0,
+    'Use staggered_grid [Nx,Ny] with <=36 cells aligned to the pixels')
+  const [nx,ny]=grid??[size,size], N=nx*ny
+  if (grid) check(Math.abs(sx)<nx*w/(2*px) && Math.abs(sy)<ny*w/(2*py),
+    'Incident wave outside grid Nyquist band')
+  const central=Math.floor(nx/2)+nx*Math.floor(ny/2), I=eye(2*N)
+  const symbol=(x,h)=>grid?w*Math.sin(pi*h*x/w)/(pi*h):x
   const orders=array(N,i=>{
-    const m=i%size-H, n=Math.floor(i/size)-H
-    return {m,n,K:[sx+m*w/px,sy+n*w/py]}
+    const m=i%nx-Math.floor(nx/2), n=Math.floor(i/nx)-Math.floor(ny/2)
+    const K=[symbol(sx+m*w/px,px/nx),symbol(sy+n*w/py,py/ny)]
+    return {m,n,K}
   })
   const near=(x,g)=>Math.abs(x-g*Math.round(x/g))
-  const outside=(x,g)=>Math.abs(x)>=(H+1)*g?near(x,g):(H+1)*g-Math.abs(x)
-  check(Math.min(Math.hypot(outside(sx,w/px),near(sy,w/py)),
-    Math.hypot(near(sx,w/px),outside(sy,w/py)))>Math.max(ni,ns)+1e-12,
-    'Increase harmonics to cover all propagating orders')
+  const outside=(x,g,count)=>Math.abs(x)>=Math.ceil(count/2)*g?near(x,g):Math.ceil(count/2)*g-Math.abs(x)
+  check(Math.min(Math.hypot(outside(sx,w/px,nx),near(sy,w/py)),
+    Math.hypot(near(sx,w/px),outside(sy,w/py,ny)))>Math.max(ni,ns)+1e-12,
+    'Increase order or grid coverage')
+  if (grid) {
+    // The port modes use the same discrete curl symbol as the interior.
+    // Preserve the incident p,s sign convention for negative angles.
+    sx=orders[central].K[0]
+    sy=orders[central].K[1]
+    const norm=Math.hypot(sx,sy)
+    if (norm) {
+      c=Math.sign(angle)*sx/norm
+      s=Math.sign(angle)*sy/norm
+    }
+    theta=Math.sign(angle)*Math.asin(norm/ni)
+    q0=ni*Math.cos(theta)
+  }
   const front=exterior(ni,orders), back=exterior(ns,orders)
-  const material=medium(rows,orders,H,(dx%px)/px,(dy%py)/py)
+  const material=grid?staggered(rows,orders,nx,ny,(dx%px)/px,(dy%py)/py):
+    medium(rows,orders,H,(dx%px)/px,(dy%py)/py)
   const {r,t,count}=propagate(material,2*pi*d/w,extra)
   const load=solve(combine(I,back.Y),combine(I,back.Y,-1))
   const through=solve(combine(I,product(r,load),-1),t)
@@ -278,7 +369,7 @@ module.exports=function crossed({wavelength_nm:w,period_nm:px,period_y_nm:py=px,
   if (nearfield?.compare_harmonics!==undefined) {
     const {compare_harmonics:h,volume,...request}=nearfield
     check(Number.isInteger(h) && h>H && h<=2,'Nearfield comparison supports H=1 to H=2')
-    const high=crossed({wavelength_nm:w,period_nm:px,period_y_nm:py,thickness_nm:d,indices,
+    const high=run({wavelength_nm:w,period_nm:px,period_y_nm:py,thickness_nm:d,indices,
       shift_x_nm:dx,shift_y_nm:dy,incident_n:ni,substrate_n:ns,angle_deg:angle,azimuth_deg:phi,
       harmonics:h,extra_doublings:extra,nearfield:request})
     local.nearfield.refinement=compare(local.nearfield,high.nearfield,h)
