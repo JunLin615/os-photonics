@@ -144,18 +144,7 @@ module.exports = function calibrate({candidates, observations, probes=[],probe_p
       });
       stack = {layers,incident_n:spec.incident_n,substrate_n:spec.substrate_n};
     }
-    const {quantity, samples} = row;
-    check(["R","T"].includes(quantity) && Array.isArray(samples) && samples.length,
-      "expected R or T and instrument samples");
-    let weight = 0, value = 0;
-    for (const {weight:w,wavelength_nm,angle_deg,polarization} of samples) {
-      check(Number.isFinite(w) && w>0 && Number.isFinite(angle_deg), "invalid kernel");
-      const response = film({...stack,wavelength_nm,angle_deg,polarization});
-      value += w*response[quantity];
-      weight += w;
-    }
-    check(Number.isFinite(value/weight), "invalid weighted power");
-    return value/weight;
+    return weightedPower(stack,row);
   }
 
   const rejected = [], scores = [];
@@ -204,3 +193,20 @@ module.exports = function calibrate({candidates, observations, probes=[],probe_p
     ...(mappings.size ? {specimens,observation_specimens:observations.map(({id,specimen})=>
       ({id,specimen})),probe_specimens:probes.map(p=>p.specimen)} : {})};
 };
+
+function weightedPower(stack,row) {
+  const {quantity, samples} = row;
+  check(["R","T"].includes(quantity) && Array.isArray(samples) && samples.length,
+    "expected R or T and instrument samples");
+  let weight = 0, value = 0;
+  for (const {weight:w,wavelength_nm,angle_deg,polarization} of samples) {
+    check(Number.isFinite(w) && w>0 && Number.isFinite(angle_deg), "invalid kernel");
+    const response = film({...stack,wavelength_nm,angle_deg,polarization});
+    value += w*response[quantity];
+    weight += w;
+  }
+  check(Number.isFinite(value/weight), "invalid weighted power");
+  return value/weight;
+}
+
+module.exports.weightedPower = weightedPower;
