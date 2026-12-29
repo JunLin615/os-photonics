@@ -361,3 +361,13 @@ for transit in [10, 50]:
     assert abs(phase["result"]["t"]["gd_fs"] - transit) < 1e-8
 assert abs(by_name["fiberlaunch"]["field_window_fraction"] - 0.04) < 1e-12
 assert abs(by_name["fiberlaunch"]["window_coupled_fraction"] - 0.003811754029) < 1e-10
+
+assert abs(by_name["polarimetry"]["stokes_W"][3] - 1) < 1e-12
+assert abs(by_name["bend"]["overlap_fraction"] - 0.92391687) < 1e-6
+assert abs(by_name["bend"]["energy_residual"]) < 1e-9
+fd = by_name["yee"]
+quarter = solve(dict(task="film", polarization="s", wavelength_nm=600,
+                     layers=[dict(n=1.5, thickness_nm=100)], substrate_n=1))["result"]
+assert abs(quarter["R"] - 25/169) < 1e-12
+assert fd["status"] == "within_limits" and abs(fd["R"] - quarter["R"]) < 3e-4
+assert abs(complex(*fd["t"]) - complex(*quarter["t"])) < 0.01
