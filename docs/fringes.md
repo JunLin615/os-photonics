@@ -183,3 +183,13 @@ baseline phase. A zero phasor gives no displacement information.
 sin(θ−4π×30/633)/π 生成各参考相移 θ 的平衡功率。计入 C=i/π 后，
 基线外界 [29.679,30.321] nm。错当全开将无法定相，完全忽略运动
 则误判为 [108.804,109.446] nm，中心偏移 λ/8。
+
+When gate.bounds is present, use the padded coherence rectangle
+from piston. Project the four corners relative to the nominal direction.
+If all lie in its open forward half plane, the extreme angles occur
+at corners. Otherwise mark the channel unresolved. This test can be
+conservative. Do not replace a change in magnitude by a phase shift.
+
+透过率端点在 [0,0.05]、中点在 [0.95,1] 时，相干量主要改变
+幅值，仍得到 30 nm 附近的窄区间。放宽到端点 [0,0.5]、中点
+[0.5,1] 时，平坦透过率 0.5 也可能成立，相干量可为零，不能定相。

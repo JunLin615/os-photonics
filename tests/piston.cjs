@@ -100,3 +100,19 @@ check(Math.abs(exactGate.effective_s-.65*counts/20000)<1e-8)
 const uncertainGate=solve({...asymmetric,interpolation:"bounded_acceleration",
   motion_bound:{source:"synthetic",acceleration_nm_s2:1,sample_error_nm:.1}})
 check(uncertainGate.expected_e[0][0]<exactGate.expected_e[0]&&uncertainGate.expected_e[0][1]>exactGate.expected_e[0])
+
+{
+const envelopes=[[0,.3],[.85,1],[.25,.6]]
+const boundsGate=solve({...asymmetric,gate:{...asymmetric.gate,bounds:envelopes}})
+const corners=Array.from({length:8},(_,i)=>solve({...asymmetric,gate:{...asymmetric.gate,
+  transmission:envelopes.map((x,j)=>x[(i>>j)&1])}}))
+for(const key of ["fractions","coherence","expected_e"])for(let j=0;j<2;j++){
+  const points=corners.map(x=>x[key][j])
+  const [lo,hi]=boundsGate[key==="coherence"?"coherence_box":key][j]
+  check(lo<=Math.min(...points)+1e-9&&hi>=Math.max(...points)-1e-9)
+  check(Math.abs(lo-Math.min(...points))<1e-6&&Math.abs(hi-Math.max(...points))<1e-6)
+}
+const dark=solve({...shaped,gate:{...shaped.gate,bounds:[[0,1],[0,1],[0,1]]}})
+check(dark.reason==="possible_dark_gate")
+
+}

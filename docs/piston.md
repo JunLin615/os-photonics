@@ -162,3 +162,27 @@ Simpson integration stays exact before conversion to a coherence disk.
 有效曝光 0.5 s，θ=π/2 时互补期望电子数 170422.528、329577.472。
 合计 500000，未包含暗计数或探测器非线性。不能用平均透过率
 乘原有两个端口的读数来代替同步积分。
+
+### Calibration intervals / 快门标定区间
+
+Optionally set gate.bounds to one inclusive [low,high] pair in [0,1]
+containing each nominal transmission. The shutter samples vary
+independently within their bounds, but the same sample contributes
+to both neighboring segments. The result is outer_only. Refer to
+nominal for displacement statistics. A gate which may block the
+entire exposure gives possible_dark_gate, with no normalized result.
+
+Integrate one linear hat function per knot using both clipped
+segments. The total and individual port counts have nonnegative
+coefficients, so take the low or high weights together. Each scalar
+normalized moment is a ratio of weighted sums. Its maximum uses
+upper weights above the optimal mean and lower weights below it.
+Sort descending and check each prefix, and reverse for the minimum.
+Apply motion bounds per hat before this optimization. Independent
+bounds on real and imaginary parts form coherence_box. Its corners
+need not be simultaneously attainable. Floating point padding is
+not directed rounding.
+
+在上例取 bounds=[[0,0.05],[0.95,1],[0,0.05]]。总电子数
+[475000,525000]，相干量虚部 [0.9/π,1/π]。用非对称裁剪
+例的八个角点独立核对各端口计数、归一读数和相干量区间。
