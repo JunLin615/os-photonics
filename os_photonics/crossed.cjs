@@ -252,7 +252,7 @@ function staggered(rows,orders,nx,ny,dx,dy) {
 }
 
 module.exports=function crossed(request) {
-  const {staggered_grid:grid,staggered_audit:audit=false,nearfield,receiver,beam,coherent,...base}=request
+  const {staggered_grid:grid,staggered_audit:audit=false,nearfield,receiver,beam,coherent,static_cell,...base}=request
   check(typeof audit==='boolean' && (!audit || grid!==undefined),'Audit needs a staggered grid')
   if (beam!==undefined)
     check(grid===undefined && nearfield===undefined && receiver===undefined &&
@@ -262,6 +262,8 @@ module.exports=function crossed(request) {
     check(grid===undefined && beam===undefined && receiver===undefined && nearfield===undefined,
       'Use coherent drives separately from single-input diagnostics')
   const result=run({...base,nearfield,coherent})
+  if (static_cell!==undefined)
+    result.static_cell=require('./crossedstatic.cjs')(static_cell,base,result)
   if (beam!==undefined) result.beam=require('./crossedbeam.cjs')(beam,base,result,run)
   if (grid!==undefined) {
     const trial=run(base,grid)
