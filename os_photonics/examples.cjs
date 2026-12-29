@@ -2,6 +2,9 @@
 
 // Public synthetic requests. Keep each independent of local files and network.
 module.exports = {
+  solidangle: {"task":"solidangle","wavelength_nm":532,"pitch_nm":20,"cells":[{"ijk":[0,0,0],"n":1.5}],"axis":[0,0,1],"na":1},
+  polarpsf: {"task":"polarpsf","frame":"bench","source":"synthetic","port":"reflection","angle_deg":30,"wavelength_nm":500,"stokes_W":[1,0,0,0],"points_m":[[0,0,0]],"center_m":[0,0,0],"area_m2":[0.000001],"opd_m":[0],"jones":[[[[1,0],[0,0]],[[0,0],[1,0]]]],"focal_length_m":0.1,"x_m":[0],"y_m":[0],"analyzer":[[1,0],[0,0]]},
+  fiber: {"task":"fiber","wavelength_nm":1550,"n_core":1.45,"n_clad":1.444,"radius_nm":4100,"waist_nm":5000,"radii_nm":[0,4100,8200]},
   encircled: {"task":"encircled","source":"synthetic","psf":{"x_m":[-0.001,0.001],"y_m":[-0.001,0.001],"psf_per_m2":[[250000,250000],[250000,250000]]},"center_m":[0,0],"radii_m":[0,0.0005,0.001]},
   volumegrid: {"task":"volumegrid","optical":{"source":"synthetic","device":{"wavelength_nm":532,"pitch_nm":20,"cells":[{"ijk":[0,0,0],"n":[1.5,0.02]},{"ijk":[0,0,1],"n":[1.4,0.01]}]},"irradiance_W_m2":10000000000,"origin_m":[0,0,0],"axes_bench":[[1,0,0],[0,1,0],[0,0,1]]},"grid":{"frame":"bench","origin_m":[-1e-8,-1e-8,-1e-8],"shape":[1,1,2],"spacing_m":[2e-8,2e-8,2e-8]}},
   voxeliter: {"task":"voxeliter","wavelength_nm":532,"pitch_nm":20,"cells":[{"ijk":[0,0,0],"n":1.5},{"ijk":[1,0,0],"n":[1.4,0.01]}]},

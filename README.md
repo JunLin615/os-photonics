@@ -122,6 +122,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Free-space fields / 自由空间场
 
+- [polarpsf](docs/polarpsf.md) · Polarized focal Stokes maps / 偏振焦面斯托克斯分布
 - [encircled](docs/encircled.md) · Encircled energy with missing samples / 缺测下的包围能量
 - [coatedpupil](docs/coatedpupil.md) · Spatial coating phase and reflected focus / 膜系空间相位与反射焦斑
 - [detector](docs/detector.md) · Pixel integration and field coverage / 像元积分与视场覆盖
@@ -137,6 +138,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Scattering / 散射
 
+- [solidangle](docs/solidangle.md) · Finite numerical aperture scattering / 有限数值孔径散射采集
 - [voxeliter](docs/voxeliter.md) · Matrix-free iterative dipoles / 无矩阵迭代偶极子求解
 - [spherecheck](docs/spherecheck.md) · Voxel sphere against Mie scattering / 体素球与米氏散射对照
 - [stackcheck](docs/stackcheck.md) · Uniform grating limit against coherent films / 均匀光栅极限与相干膜系对照
@@ -153,6 +155,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [fiber](docs/fiber.md) · Step-index fiber fundamental mode / 阶跃光纤基模
 - [portdelay](docs/portdelay.md) · Wigner–Smith delay eigenchannels / 维格纳–史密斯延迟本征通道
 - [portfit](docs/portfit.md) · Scattering matrix fit and validation / 散射矩阵拟合与留出验证
 - [spectralports](docs/spectralports.md) · Complex film response tables / 膜系复散射矩阵查表
