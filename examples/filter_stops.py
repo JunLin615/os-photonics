@@ -25,6 +25,15 @@ assert abs(exact["holdout"][0]["predicted_B"][0]-prediction)<1e-12
 assert abs(prediction-t-.001695368506416)<1e-12
 rounded,gain_only = replay(.000005)
 assert gain_only["status"]=="excluded"
+# Independent extremum over all five printed inputs. The held-out
+# ordinate is kept separate, so its uncertainty only enters the gap.
+from itertools import product
+corners = []
+for signs in product((-1,1),repeat=5):
+    a,b,c,d,e = [p+s*.000005 for p,s in zip((x,y,u,v,w),signs)]
+    corners.append(b+(d-b)*(e-a)/(c-a))
+l,h = rounded["holdout"][0]["predicted_B"]
+assert abs(min(corners)-l)<1e-12 and abs(max(corners)-h)<1e-12
 assert .0016 < rounded["holdout"][0]["gap"] < .0017
 wide,_ = replay(.0005)
 assert wide["holdout"][0]["status"]=="overlap"
