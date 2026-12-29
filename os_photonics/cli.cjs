@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  uniformity: () => require("./uniformity.cjs"),
   pairband: () => require("./pairband.cjs"),
   subfocus: () => require("./subfocus.cjs"),
   rectbound: () => require("./rectbound.cjs"),
