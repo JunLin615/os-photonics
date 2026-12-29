@@ -74,3 +74,81 @@ for (const bad of [{field_spacing_nm:120},{fields:{...fields,Hx_A_m:null}},{focu
   try {portmesh({...input,...bad});} catch {failed=true;}
   check(failed);
 }
+
+// Half a TE10 trace. The central nodal control volume is split evenly.
+// Direct modal fields E_y=F, -H_x=Y F on the unknown half have
+// kernel norm squared (eta+1/eta)/4 for eta=Z0 Y.
+const Z=376.730313668,eta=Y(6)*Z,K=(eta+1/eta)/4;
+const val=i=>2*Math.sin(Math.PI*i/6)/(250e-9*Math.sqrt(6*4*Y(6)));
+function half(right,dual=false,magnetic=true) {
+  const j=right?3:0;
+  return {Ex_V_m:grid(3,5,z),Hy_A_m:grid(3,5,z),
+    Ey_V_m:grid(4,4,i=>[val(i+j)*(dual?eta:1),0]),
+    Hx_A_m:grid(4,4,i=>[-val(i+j)*(dual?1/Z:Y(6))*Number(magnetic),0])};
+}
+const left={...guide(2),field_spacing_nm:250,source:'synthetic half TE10',
+  fields:half(false),coverage:{center_nm:[-375,0],exterior_norm_limit_W:K,source:'analytic kernel'}};
+const halfPort=portmesh(left);
+const info=halfPort.coverage;
+check(info.status==='conditional');
+near(halfPort.before.net_W,0.5);
+near(halfPort.launch.modes[0].forward[0],0.5);
+near(info.measured_fraction,0.5);
+near(info.sensitivity_gram[0][0],K);
+near(info.per_mode[0].radius_sqrt_W,K);
+near(info.forward_W[1],(0.5+K)**2);
+near(info.backward_W[1],K*K);
+near(halfPort.mesh_balance_error_W,0);
+const right={...left,fields:half(true,true),coverage:{center_nm:[375,0]}};
+const dual=portmesh(right);
+check(dual.coverage.status==='missing_exterior_limit'&&dual.coverage.forward_W===undefined);
+near((dual.before.E2_V2/Z+Z*dual.before.H2_A2)/4,K);
+near(dual.launch.modes[0].forward[0],K);
+near((dual.launch.modes[0].forward[0]+halfPort.launch.modes[0].forward[0])**2,info.forward_W[1]);
+// An unmeasured standing trace has zero net flux and finite projections.
+const standing=portmesh({...right,fields:half(true,true,false)});
+near(standing.before.net_W,0);
+check(standing.launch.forward_W>0.02);
+near(standing.launch.forward_W,standing.launch.backward_W);
+
+// Noncommensurate offset and pitch. Both staggered families cover
+// the same window. A uniform trace gives the geometric area ratio.
+const strange=portmesh({...left,count:2,field_spacing_nm:137,
+  fields:{Ex_V_m:grid(3,5,()=>[a,0]),Hy_A_m:grid(3,5,()=>[a,0]),
+    Ey_V_m:grid(4,4,()=>[a,0]),Hx_A_m:grid(4,4,()=>[-a,0])},
+  coverage:{center_nm:[-210,60],source:'synthetic zero exterior',exterior_norm_limit_W:0}});
+const covered=3*4*137**2/(1500*1000);
+near(strange.coverage.measured_fraction,covered);
+near(strange.before.net_W,2*covered);
+near(strange.total_balance_error_W,0);
+near(strange.coverage.forward_W[0],strange.launch.forward_W);
+near(strange.coverage.forward_W[1],strange.launch.forward_W);
+const complete=portmesh({...input,coverage:{center_nm:[0,0]}});
+check(complete.coverage.status==='complete');
+near(complete.coverage.forward_W[0],r.launch.forward_W);
+for (const bad of [{center_nm:[-376,0]},{center_nm:[0,0],exterior_norm_limit_W:1},
+    {...left.coverage,exterior_norm_limit_W:-1},null]) {
+  let failed=false;
+  try {portmesh({...left,coverage:bad});} catch {failed=true;}
+  check(failed);
+}
+
+// One exterior field shared by both modes and directions. Reassemble
+// orthogonal left/right strips on the complete target mesh independently.
+const fill={Ex_V_m:grid(3,5,(i,j)=>[a*i/2,a*j/4]),Ey_V_m:grid(4,4,()=>[a/2,a]),
+  Hx_A_m:grid(4,4,()=>[-a/Z,0]),Hy_A_m:grid(3,5,(i,j)=>[a*j/(4*Z),0])};
+const missing=portmesh({...right,fields:fill,count:2});
+const B0=(missing.before.E2_V2/Z+Z*missing.before.H2_A2)/4;
+const known=portmesh({...left,count:2,coverage:{...left.coverage,exterior_norm_limit_W:B0}});
+const addFields={};
+for (const [key,rows] of Object.entries(known.fields))
+  addFields[key]=rows.map((row,j)=>row.map((z,i)=>z.map((x,l)=>x+missing.fields[key][j][i][l])));
+const assembled=portmesh({...left,fields:addFields,count:2,coverage:undefined});
+for (const key of ['forward','backward']) {
+  const [lo,hi]=known.coverage[key+'_W'];
+  check(assembled.launch[key+'_W']>=lo&&assembled.launch[key+'_W']<=hi);
+  known.coverage.per_mode.forEach((m,k)=>{
+    const distance=Math.hypot(...m[key].map((x,j)=>x-assembled.launch.modes[k][key][j]));
+    check(distance<=m.radius_sqrt_W+1e-10);
+  });
+}

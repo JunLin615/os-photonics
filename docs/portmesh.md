@@ -19,8 +19,9 @@ console.log(r.before.net_W,r.residual.net_W,r.launch.forward_W,r.launch.backward
 Use the explicit transverse fields path of [vectorlaunch](vectorlaunch.md).
 Provide source, vacuum wavelength_nm, optional z_nm, source fields and
 their pitch field_spacing_nm. Supply the receiving [vectorchannel](vectorchannel.md)
-input including index_grid and spacing_nm. The aligned rectangular
-windows must have the same center, axes and dimensions. The code checks
+input including index_grid and spacing_nm. By default the aligned rectangular
+windows must have the same center, axes and dimensions. See coverage
+below for a smaller source window. The code checks
 each extent to relative tolerance 10⁻¹², using the receiving extent in
 the integration. The source may have up to 65536 square cells. Record
 physical registration and field normalization with source. All fields
@@ -77,7 +78,7 @@ and complete cancellation of 1 W of alternating fine stripes.
 
 沿用 vectorlaunch 的显式横向场接口。给出来源 source、真空波长、可选
 z_nm、源 fields 及其间距 field_spacing_nm。目标端采用 vectorchannel 的
-index_grid 和 spacing_nm。两个矩形窗口须同心、同轴、物理尺寸相同，
+index_grid 和 spacing_nm。默认两个矩形窗口须同心、同轴、物理尺寸相同（小窗口见下文），
 尺寸相对容差 10⁻¹²，积分按目标尺寸。源截面最多 65536 个方格。
 来源中应记录配准和归一方式。采用同一频率、同一平面、+z 向前、
 exp(−iωt) 复峰值场，单位 V/m 和 A/m。输出 fields 可直接用于目标网格
@@ -105,3 +106,93 @@ total_balance_error_W 进一步包含模态分解，没有可用模式时后者�
 后向 3.23×10⁻⁹ W，模态余量 0.001006 W。测试用 TE10 的离散导纳和
 独立 72 格积分对照，并核验网格互换、复数双向场、边界半权及 1 W 交替
 细条纹在粗网格上完全抵消的情形。
+
+## Partial coverage / 局部覆盖
+
+```js
+const portmesh=require('./os_photonics/portmesh.cjs');
+const grid=(w,h,a)=>Array.from({length:h},()=>Array.from({length:w},()=>[a,0]));
+const p={source:'synthetic half core',wavelength_nm:1000,spacing_nm:250,field_spacing_nm:250,
+  index_grid:Array.from({length:4},()=>Array(6).fill(1.5)),
+  fields:{Ex_V_m:grid(3,5,0),Hy_A_m:grid(3,5,0),Ey_V_m:grid(4,4,1e7),Hx_A_m:grid(4,4,-4e4)},
+  coverage:{center_nm:[-375,0],exterior_norm_limit_W:0.05,source:'synthetic budget'}};
+const r=portmesh(p);
+console.log(r.coverage);
+```
+
+For a smaller axis-aligned source window use coverage.center_nm=[x,y],
+the center in target coordinates. The entire source rectangle must lie
+within the target, allowing 10⁻¹² relative roundoff at the walls. Use
+the original source edge layout at the boundary of this smaller window.
+Intersection lengths are evaluated in target-cell units, including
+partial control areas. No renormalization by measured fraction is used.
+The example covers the left half of a 1500 × 1000 nm receiver.
+
+**All ordinary outputs, including launch, are for the zero extension
+of the measured field.** Inspect coverage for the effect of the unknown
+part U. Its absence from the data does not imply a physical zero field.
+For each transverse component the model permits any square-integrable
+completion over U, with a common upper limit B in W on
+
+    ∫ᵁ ( |Eₜ|²/Z₀ + Z₀ |Hₜ|² ) dA / 4 ≤ B .
+
+Provide exterior_norm_limit_W and its source inside coverage, using
+vacuum impedance Z₀ and complex peak fields. Net flux or the mapped
+field norm cannot establish this bound. Without B a partial window
+returns missing_exterior_limit and withholds intervals. Other statuses
+are complete, conditional and no_resolved_modes. The intervals exclude
+measurement noise, pose error, reconstruction and modal solver errors.
+
+Let w=(Hy,−Hx). Use the target real modes and power Gram matrix G of
+vectorlaunch. For mode i take the electric dual eᵢ from row i of G⁻¹
+applied to the modal E fields and the magnetic dual wᵢ from column i
+applied to the modal w fields. Integrate their piecewise constant target
+reconstructions on uncovered area only. The missing amplitude is
+
+    δaᵢ± = ∫ᵁ (δE · wᵢ ± eᵢ · δw) dA / 4
+    Kᵢⱼ = ∫ᵁ (Z₀ wᵢ · wⱼ + eᵢ · eⱼ / Z₀) dA / 4 .
+
+The result sensitivity_gram is K. By Cauchy–Schwarz each per_mode
+amplitude lies in a disk of radius √(B Kᵢᵢ) around the returned
+forward or backward complex center. The radius is attainable for one
+coefficient in this model, by a scaled field proportional to
+(Z₀ wᵢ, ±eᵢ/Z₀) in (E,w) coordinates. The individual forward_W and
+backward_W intervals use squared distances of that disk from zero.
+The extremes need not be jointly attainable or solve Maxwell boundary
+conditions for a particular source.
+
+For coherent total directional power, use M=(G+Gᵀ)/2. When strict
+diagonal dominance certifies positive definiteness, tr(M K) bounds
+the squared operator norm in this power metric. Apply the triangle
+inequality to the square root of each measured directional power with
+radius √(B tr(M K)). Otherwise joint intervals are null. These bounds
+cover the retained modes only and give no missing-radiation estimate.
+
+The synthetic example with B=0.05 W gives a radius of 0.163811 √W and
+forward interval [0.005947,0.163814] W. The test uses the analytic
+half-plane TE10 result K₀₀=(η+1/η)/4, η=Z₀ times modal admittance,
+and constructs a field reaching its bound. Another completion has
+zero signed flux yet projects about 0.134 W in each direction.
+
+小窗口通过 coverage.center_nm 指定源矩形中心在目标坐标系中的 [x,y]，
+单位 nm。源矩形须同轴并完全位于目标内。按实际相交面积积分，含截断的
+边缘控制区，不按覆盖率重归一。示例覆盖 1500 × 1000 nm 接收面的左半边。
+
+**包括 launch 在内的常规输出均对应实测区域之外补零的场。** 未测区 U
+的影响见 coverage。用 exterior_norm_limit_W 和 source 给出上式中正定
+横向电磁场范数的独立上限 B。净通量或已测场本身不能提供这个上限。
+部分覆盖且缺少 B 时返回 missing_exterior_limit，不给出区间。
+其余状态为 complete、conditional 和 no_resolved_modes。区间不包含测量、
+配准、重建及模式求解误差。
+
+沿用目标模式功率矩阵 G，分别用逆矩阵第 i 行组合电场、第 i 列组合磁场。
+在未测区按上式积分得到 sensitivity_gram。单模正反向振幅各落在以补零
+投影为圆心、半径 √(B Kᵢᵢ) 的复平面圆盘内。每个系数可单独达到边界，
+但不同分量不一定能同时达到各自极值。仅假定窗外场平方可积，特定光源的
+麦克斯韦边界条件可能进一步限制结果。
+
+总功率采用对称功率矩阵 M。严格对角占优且对角元为正时，用 √(B tr(M K))
+约束功率平方根的变化，否则联合区间为空。仅覆盖保留模式，不估计辐射损耗。
+合成例 B=0.05 W 时振幅半径约 0.163811 √W，正向区间
+[0.005947,0.163814] W。测试另用 TE10 半面解析极限及达到边界的场核验，
+并构造了净功率为零、双向各投影约 0.134 W 的反例。
