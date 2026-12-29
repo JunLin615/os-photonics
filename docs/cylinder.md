@@ -201,3 +201,89 @@ in a matched host and both tangential fields at [30,40] nm.
 finite 网格给出 1.067672 + 0.416177i V/m。两种偏振的 16 节点面积
 核验与边界吸收宽度差均低于 1e−10 nm。测试还核对无反差平面波
 相位符号及 [30,40] nm 处两种场的切向分量。
+
+## Polarization and collection / 偏振和角区间收集
+
+```js
+const polarized = cylinder({...input,collection:{
+  axis_deg:0,half_angle_deg:25,stokes:[1,0,1,0],nodes:16
+}})
+console.log(polarized.forward.jones,polarized.collection)
+```
+
+Optional collection evaluates both polarizations. The existing scalar
+fields, near fields and widths still refer to top-level polarization.
+Each forward and far_field entry gains a dimensionless complex jones
+matrix and a real mueller_nm_per_rad. For a direction u in the xz plane,
+s = +y, p = s × u and p × s = u for both incident and scattered waves.
+Thus J = diag(F_TM,F_TE) in the local electric (p,s) bases. Unit Hy
+induces E_p = Z in the host for both waves, so the common impedance
+cancels. Retain the original cylindrical outgoing factor for both entries.
+At backscatter p reverses relative to the incident p. The forward sample
+contains only scattered fields.
+
+可选 collection 同时计算两种偏振。原有标量场、近场和宽度仍对应顶层
+polarization。forward 和 far_field 各项增加无量纲复 jones 矩阵及实数
+mueller_nm_per_rad。对 xz 面内传播方向 u，入射与散射都取 s = +y、
+p = s × u，满足 p × s = u。局域电场 (p,s) 基下 J = diag(F_TM,F_TE)。
+背景中入射及出射单位 Hy 均对应 E_p = Z，公共波阻抗相消。两个系数
+共用原圆柱出射因子。背向散射的 p 与入射 p 反向。前向只计散射场。
+
+Use normalized incident stokes = [1,Q,U,V] with Q²+U²+V² ≤ 1, default
+unpolarized. As in [orderbeam](orderbeam.md), Q is p minus s intensity
+and U+iV = 2〈conj(Ep) Es〉. For P = |F_TM|², S = |F_TE|²,
+C = conj(F_TM) F_TE, a = (P+S)/2 and b = (P−S)/2, the per-radian
+Mueller matrix is the following array divided by 8πk.
+
+输入归一化 stokes = [1,Q,U,V]，要求 Q²+U²+V² ≤ 1，默认非偏振。
+沿用 [orderbeam](orderbeam.md) 约定，Q 为 p 强度减 s 强度，
+U+iV = 2〈conj(Ep) Es〉。令 P = |F_TM|²、S = |F_TE|²、
+C = conj(F_TM) F_TE、a = (P+S)/2、b = (P−S)/2。逐弧度 Mueller 矩阵
+为下列数组除以 8πk。
+
+```text
+a   b    0      0
+b   a    0      0
+0   0    Re(C) −Im(C)
+0   0    Im(C)  Re(C)
+```
+
+axis_deg is an absolute observation angle within ±360°. half_angle_deg
+spans 0…180° on either side, wrapping across the origin. The sector
+accepts all rays equally. mueller_nm integrates the matrix over the
+sector in radians. stokes_nm is its product with incident stokes.
+width_nm is the first component and fraction divides by the full
+scattered width total_nm of the same input (null at zero). Multiply
+width_nm by 1e−9 and irradiance in W/m² for collected W/m along y.
+Only fields in the same direction interfere. Summing output Stokes
+assumes the local bases are aligned by the receiver. Modeling a fixed
+laboratory analyzer or a coherent focus needs further optical transport.
+
+axis_deg 为 ±360° 内的绝对观测角，half_angle_deg 是轴两侧各 0…180°
+的半角，可跨越角度零点。区间内等权接收。mueller_nm 按弧度积分矩阵，
+stokes_nm 为它乘入射 stokes。width_nm 为第一分量，fraction 是其除以
+同一输入全角散射宽度 total_nm 的比例，分母为零时取 null。width_nm 乘
+1e−9 和辐照度 W/m² 得到沿 y 的采集功率 W/m。仅同方向内两分量相干
+叠加。出射 Stokes 相加假定接收端已对齐各局域基。固定实验室检偏器或
+相干聚焦需另行传播。
+
+The primary integral uses the exact cosine product identity for the
+retained orders. quadrature independently samples the sector with
+2…128 Gauss–Legendre nodes (default 32). Its maximum absolute matrix
+entry error must be ≤ atol_nm + rtol × |M₀₀| (defaults 1e−12 and 1e−7)
+to pass. sector_quadrature_error flags a failed sampled check. Neither
+method uses the displayed directions grid. Increase max_order separately.
+
+主结果用余弦积化和差公式精确积分已保留阶次。quadrature 在区间内独立
+取 2…128 个高斯勒让德节点（默认 32）。矩阵元素最大绝对误差须不超过
+atol_nm + rtol × |M₀₀|（默认 1e−12 和 1e−7），否则标记
+sector_quadrature_error。两种方法都独立于 directions 展示网格。
+仍应单独增加 max_order。
+
+For the synthetic example the 50° sector yields 4.0214233 nm of
+23.3988918 nm total. Tests recover both full-circle modal widths and
+verify U and V signs using direct linear and circular Jones projections.
+
+上述合成算例在 50° 区间内采集 4.0214233 nm，总散射宽度 23.3988918 nm。
+测试还原两偏振全角模态宽度，并用线偏振及圆偏振 Jones 直接投影核对
+U、V 符号。

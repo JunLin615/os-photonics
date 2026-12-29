@@ -128,3 +128,48 @@ for (const bad of [{points_nm:[[1000,0]]},{points_nm:[[0]]},{radial_nodes:1}]) {
   try { cylinder({...base,...bad}) } catch (e) { rejected = e instanceof RangeError }
   check(rejected)
 }
+
+// The full circle must recover the original modal widths even if the
+// display directions are sparse. Coarse quadrature must fail independently.
+const sector = {axis_deg:0,half_angle_deg:180,stokes:[1,0,1,0],nodes:16}
+const total = cylinder({...base,collection:sector})
+const magnetic = cylinder({...base,polarization:'TM'})
+const M = total.collection.mueller_nm
+near(M[0][0]+M[0][1],magnetic.scattering_nm,1e-12)
+near(M[0][0]-M[0][1],target.scattering_nm,1e-12)
+near(total.collection.fraction,1,1e-12)
+check(total.collection.quadrature.passed)
+const low = cylinder({...base,directions:4,collection:{...sector,nodes:2}})
+near(low.collection.width_nm,total.collection.width_nm,1e-12)
+check(!low.collection.quadrature.passed && low.warnings.includes('sector_quadrature_error'))
+
+// Direct coherent +45° input analyzed at +45° and (p+i s)/sqrt(2).
+// Reconstruct both integrated powers from coherent Jones projections.
+let linear = 0, circular = 0
+for (const [i,ray] of total.far_field.entries()) {
+  const [a,b] = ray.jones[0][0], [c,d] = ray.jones[1][1]
+  near(a,magnetic.far_field[i].F[0],1e-14)
+  near(d,target.far_field[i].F[1],1e-14)
+  const w = 2*Math.PI/base.directions/(32*Math.PI*(2*Math.PI/base.wavelength_nm))
+  linear += w*((a+c)**2+(b+d)**2)
+  circular += w*((a+d)**2+(b-c)**2)
+}
+const [I,,U,V] = total.collection.stokes_nm
+check(Math.abs(U)>1 && Math.abs(V)>0.1)
+near(linear,(I+U)/2,1e-11)
+near(circular,(I+V)/2,1e-11)
+
+// Complementary sectors cross the azimuth origin and sum to the full matrix.
+const partial = (axis_deg,half_angle_deg) => cylinder({...base,polarization:'TM',
+  collection:{...sector,axis_deg,half_angle_deg}}).collection
+const leftSector = partial(350,40), rightSector = partial(170,140)
+for (let i=0; i<4; i++) for (let j=0; j<4; j++) {
+  near(leftSector.mueller_nm[i][j]+rightSector.mueller_nm[i][j],M[i][j],1e-11)
+}
+near(partial(15,0).width_nm,0,0)
+check(cylinder({...base,n:1,collection:sector}).collection.fraction===null)
+for (const bad of [{nodes:1},{half_angle_deg:181},{stokes:[1,1,1,0]}]) {
+  let rejected = false
+  try { cylinder({...base,collection:{...sector,...bad}}) } catch (e) { rejected = e instanceof RangeError }
+  check(rejected)
+}
