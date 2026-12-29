@@ -609,3 +609,22 @@ and slit position.
 0.58796835 增至 0.58810098。前层含损耗，完全去掉该层得到 0.69275302。
 测试按各次改动分别重建完整膜系，核对 s 和 p 两种偏振。每项只相对原膜系
 单独改变一层，不能累加推断多层改动。其他输出仍为原膜系结果。
+
+### Discrete fabrication challenge / 单层工艺偏差
+
+In the four-point exchange above, eight accepted steps reduce the
+worst excess from 12.272 to 6.954 nW. Three new holdouts still exceed
+zero (+1.023, +6.922, +7.166 and −35.528 nW in listed order).
+This candidate fails the stated test before any manufacturing deviations.
+
+challenge in search.json takes the nominally worst training point and
+tests every allowed single front layer ±0.25 nm step. Use the same
+physical change for pump, signal and both polarizations. Compare the
+finite and linear costs, retain the changes and rebuild the worst stack
+independently. Check status before interpreting the discrete results.
+No search over continuous or simultaneous errors is implied.
+
+四点再设计的最大超额虽降至 6.954 nW，仍超限，新留出四点中亦有三点超限。
+对训练集中标称最差的工况，逐层尝试界内 ±0.25 nm 偏差，所有通道共用同一
+偏差。此处模拟独立单层制造偏差，允许材料总量变化。保留所有离散代价、
+最大一阶偏差及最坏膜系重新求解结果，不能外推为连续多层容差。

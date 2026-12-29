@@ -6,7 +6,7 @@ from os_photonics import session
 from os_photonics.redistribute import minimax
 
 
-def costs(run, plate, points, samples, gradient):
+def costs(run, plate, points, samples, gradient, steps=None):
     # Incoherent sum of four separately coherent beams. Primary output W.
     coefficients = [.973e-3,.027e-3,-.05e-6,-.05e-6]
     keys = list(dict.fromkeys((angle,w,p) for angle,line in points
@@ -15,6 +15,9 @@ def costs(run, plate, points, samples, gradient):
                   waist_nm=300000,slit_nm=[380000,680000],slit_sensitivity=gradient,
                   angular_samples=samples,stack=dict(plate,coherence=1,
                   angle_deg=a,wavelength_nm=w,polarization=p)) for a,w,p in keys]
+    if steps:
+        for q in batch:
+            q["slit_layer_steps"] = steps
     data = {key:r["result"] for key,r in zip(keys,run(batch))}
     result = []
     for a,line in points:
@@ -28,6 +31,10 @@ def costs(run, plate, points, samples, gradient):
         if gradient:
             record["slopes"] = [sum(c*v for c,v in zip(coefficients,row)) for row in
                                 zip(*(r["slit_T_per_nm"][:-1] for r in angular))]
+        if steps:
+            changed = [sum(c*v for c,v in zip(coefficients,row)) for row in
+                       zip(*(r["slit_step_T"] for r in angular))]
+            record["step_cost_W"] = changed
         result.append(record)
     return result
 
@@ -101,12 +108,40 @@ def exchange(run, previous):
                 held_out=costs(run,device,unseen,128,False))
 
 
+def challenge(run, report):
+    # One common manufacturing error across both spectral lines and polarizations.
+    plate = report["device"]
+    steps = [dict(layer=j,delta_nm=delta) for j,l in enumerate(plate["layers"])
+             for delta in (-.25,.25)
+             if l["bounds_nm"][0]<=l["thickness_nm"]+delta<=l["bounds_nm"][1]]
+    if not steps:
+        return dict(status="no_feasible_steps")
+    worst = max(report["training"],key=lambda r:r["baseline"])
+    points = [(worst["angle_deg"],worst["signal_nm"])]
+    data, = costs(run,plate,points,128,True,steps)
+    trials = data.pop("step_cost_W")
+    slopes = data.pop("slopes")
+    j = max(range(len(trials)), key=trials.__getitem__)
+    error = max(abs(v-data["baseline"]-slopes[s["layer"]]*s["delta_nm"])
+                for s,v in zip(steps,trials))
+    layers = [dict(l) for l in plate["layers"]]
+    layers[steps[j]["layer"]]["thickness_nm"] += steps[j]["delta_nm"]
+    direct, = costs(run,dict(plate,layers=layers),points,128,False)
+    assert abs(trials[j]-direct["baseline"])<1e-17
+    return dict(status="sampled" if data["sampled"] and direct["sampled"] else "unresolved",
+                original=data,alternatives=len(steps),worst_step=steps[j],worst=direct,
+                maximum_linear_mismatch_W=error,steps=steps,cost_W=trials)
+
+
 if __name__ == "__main__":
     with open(sys.argv[1],encoding="utf8") as stream:
         plate = json.load(stream)["device"]
     with session() as run:
         report = search(run,plate)
         report['exchange'] = exchange(run,report)
+        report["challenge"] = challenge(run,report["exchange"])
+        print(json.dumps(dict(single_layer={k:v for k,v in report["challenge"].items()
+                                             if k not in ("steps","cost_W")})))
         print(json.dumps(dict(exchange={k:v for k,v in report['exchange'].items() if k!='device'})))
     assert all(r["sampled"] and r["baseline"]<0 for r in report["search_points"])
     assert report["previous_nominal"]["baseline"]<0
