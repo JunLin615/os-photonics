@@ -2,6 +2,9 @@
 
 // Public synthetic requests. Keep each independent of local files and network.
 module.exports = {
+  otf: {"task":"otf","source":"synthetic","pupil":{"field":[[[1,0]]],"dx_m":0.001,"dy_m":0.001,"wavelength_nm":500,"focal_length_m":0.1},"frequencies_per_m":[[0,0],[10000,0],[20000,0]]},
+  spherecheck: {"task":"spherecheck","wavelength_nm":532,"radius_nm":50,"n":[1.5,0.01],"diameters":[2,3,4,5],"max_cells":64,"rtol":0.05,"atol_nm2":1e-8,"volume_rtol":0.1},
+  portdata: {"task":"portdata","wavelength_nm":1000,"channels":["left:TE0","right:TE0"],"source":"synthetic","propagation_source":"synthetic","reference_planes_nm":[0,1000],"target_planes_nm":[-250,1250],"outward_sign":[-1,1],"beta_rad_m":[6283185.307179586,6283185.307179586],"S":[[[0,0],[1,0]],[[1,0],[0,0]]]},
   aslab: {"task":"aslab","wavelength_nm":1000,"n_core":2,"n_bottom":1.45,"n_top":1,"thickness_nm":500,"polarization":"TE","x_nm":[-250,0,250]},
   psf: {"task":"psf","source":"synthetic","frame":"bench","points_m":[[0,0,0]],"opd_m":[0],"area_m2":[0.000001],"center_m":[0,0,0],"wavelength_nm":500,"focal_length_m":0.1,"x_m":[0],"y_m":[0]},
   stackcheck: {"task":"stackcheck","wavelength_nm":532,"period_nm":800,"angle_deg":29,"substrate_n":1.4,"layers":[{"thickness_nm":43.1,"n":[1.7,0.03]},{"thickness_nm":112.4,"n":[1.3,0.04]}]},

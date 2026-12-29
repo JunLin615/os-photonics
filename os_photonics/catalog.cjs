@@ -126,6 +126,11 @@ module.exports = {
     "description": "Point spread and Strehl from sampled OPD / 采样光程差的点扩散函数及斯特列尔比",
     "guide": "docs/psf.md"
   },
+  "otf": {
+    "group": "Free-space fields / 自由空间场",
+    "description": "Optical transfer from pupil or PSF / 瞳面或点扩散函数的光学传递函数",
+    "guide": "docs/otf.md"
+  },
   "grating": {
     "group": "Scattering / 散射",
     "description": "periodic TE / TE 光栅",
@@ -180,6 +185,11 @@ module.exports = {
     "group": "Scattering / 散射",
     "description": "Uniform grating limit against coherent films / 均匀光栅极限与相干膜系对照",
     "guide": "docs/stackcheck.md"
+  },
+  "spherecheck": {
+    "group": "Scattering / 散射",
+    "description": "Voxel sphere against Mie scattering / 体素球与米氏散射对照",
+    "guide": "docs/spherecheck.md"
   },
   "modes": {
     "group": "Modes and ports / 模式与端口",
@@ -255,6 +265,11 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "Asymmetric slab modes and cutoff / 非对称平板导模与截止",
     "guide": "docs/aslab.md"
+  },
+  "portdata": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Port reference planes and de-embedding / 端口参考面与去嵌入",
+    "guide": "docs/portdata.md"
   },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",
