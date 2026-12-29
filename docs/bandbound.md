@@ -490,3 +490,21 @@ Thus these extremal prefixes suffice even with overlapping spans.
 极端载荷投到网格单元中心，4 格时偏高 2.061 mK，16 格时偏高
 0.459 mK，总功率均守恒。回放另比较八段划分和附加重叠测段。
 各测段作为约束使用，不把重叠功率再次加到热源中。
+
+### Optical-constant error / 光学常数误差
+
+Taylor mode accepts `index_error={"source":"synthetic","radii_nk":[[0.001,0.002]]}`
+for a single layer. Supply one dimensionless [dn,dk] per coating layer
+in illumination order. Bound the absolute real-index and extinction
+errors independently at every wavelength. Require n−dn>0 throughout.
+Intersect the allowed extinction interval with k≥0. The propagation
+bound includes a disk of radius hypot(dn,dk) around each nominal
+interpolant. It only uses passivity for actual indices, even when this
+disk extends below the real axis. No change to exterior media, fitted
+correlations, or assumptions about error smoothness. midpoint values
+use the nominal optical constants. Large errors can give [0,1].
+
+在上述 50° p 光、共同膜厚 ±0.1% 示例中，给每层 n 和 k 各加
+合成绝对误差 0.00001，前四层吸收下界约 7.06%，仍高于余层
+上界约 6.78%。放宽至 0.00005，区间重叠。这里只检查两组
+假想输入，未推断临界误差，也未从文献中取得误差条。

@@ -138,3 +138,11 @@ if __name__ == "__main__":
                               layer_span=span))["result"]["mean_A"] for span in ([0,4],[4,16])]
             assert (parts[0][0]>parts[1][1]) == (half==.1)
             print(json.dumps(dict(angle_range_deg=limits,front4_rest=parts)))
+
+        # Hypothetical optical-constant budgets, not errors from the publication.
+        for radius in (1e-5,5e-5):
+            budget = dict(source="synthetic absolute budgets",radii_nk=[[radius,radius]]*16)
+            parts = [run(dict(pump,quantity="A",index_error=budget,max_intervals=48,
+                              layer_span=span))["result"]["mean_A"] for span in ([0,4],[4,16])]
+            assert (parts[0][0]>parts[1][1]) == (radius==1e-5)
+            print(json.dumps(dict(index_radius=radius,front4_rest=parts)))
