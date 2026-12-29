@@ -38,3 +38,18 @@ for(const e of [0,.001,.002]){
     }
   }
 }
+
+const electron={...input}
+for(const k of ["R","M","S"]){
+  const {net_mW,error_mW,...ch}=input[k]
+  electron[k]={...ch,window_s:[0,.01],counts:{raw_e:net_mW*10000+120,dark_e:120,
+    raw_error_e:8,dark_error_e:2,limit_e:5000,gain_e_per_mJ:1e6}}
+}
+const calibrated=run(electron)
+check(Math.abs(calibrated.calibrated.M.net_mW-.09)<1e-14)
+check(Math.abs(calibrated.joint.q[0]-a.joint.q[0])<1e-12)
+electron.S.counts.limit_e=4528
+check(run(electron).reason==="saturation")
+electron.S.counts.limit_e=5000
+electron.M.counts.dark_error_e=4900
+check(run(electron).reason==="saturation")

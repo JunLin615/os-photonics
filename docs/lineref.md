@@ -9,8 +9,7 @@ averaged over identical window_s on one clock. error_mW is an absolute
 bound including residual dark error. response gives two nominal dimensionless
 power coefficients in lines_nm order. Equivalent powers need not be
 physical splitter fractions. Supply a positive reference_floor_mW and
-explicit saturation flags from raw exposures. The code does no dark
-estimation or saturation repair.
+explicit saturation flags from raw exposures. Dark levels must be supplied independently. Saturation is never repaired.
 
 Let A be total power, x the first-line fraction, and q a flat relative
 sample throughput in the science path. With flat reference coefficient r,
@@ -78,3 +77,20 @@ polygons are sensitive to floating-point rounding.
 增大 e 至 0.002 mW，简单区间重叠，联合约束仍给出约
 [0.965,1.038] 和 [0.852,0.909]。两种结果使用相同读数。
 前者放宽了同一源功率在不同公式中的关联。
+
+## Matched dark exposures / 配对暗场扣除
+
+Instead of net_mW and error_mW, a channel may supply counts with raw_e,
+dark_e, raw_error_e, dark_error_e, limit_e and gain_e_per_mJ.
+The raw and dark frames must have the same duration, settings and offset.
+The instrument must be linear up to the stated limit. The net power is
+(raw_e − dark_e)/(duration_s × gain_e_per_mJ), since mW s = mJ.
+Error bounds add before division. Either upper electron count reaching
+limit_e marks saturation, even if the difference is small. Explicit
+saturated=false is still required to rule out clipping of individual
+frames before averaging. Inspect calibrated for converted channel powers.
+
+合成回放取 10 ms 窗和 10⁶ 电子/mJ 等效增益。科学通道平均原始读数
+4520 电子，配对暗场 120 电子，差值对应 0.44 mW。人为指定均值误差界
+8 和 2 电子，不代表单帧散粒噪声或置信区间。增益按已知常量处理。
+响应的谱线差异仍须计入 response。时间戳相同无法证明硬件实际同步。

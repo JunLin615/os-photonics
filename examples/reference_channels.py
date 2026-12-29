@@ -82,3 +82,16 @@ left, right = [entry["result"] for entry in solve(wide)]
 assert left["q"][0] <= right["q"][1]
 assert left["joint"]["q"][0] > right["joint"]["q"][1]
 print(json.dumps(dict(joint_color=left["joint"]["q"], joint_sample=right["joint"]["q"])))
+
+
+# Synthetic mean counts from matching 10 ms light and dark frames.
+counts = dict(color)
+for name, value in (("S", 4520), ("M", 1020), ("R", 1120)):
+    counts[name] = dict(response=color[name]["response"], window_s=[0, .01],
+                        saturated=False, counts=dict(raw_e=value, dark_e=120,
+                        raw_error_e=8, dark_error_e=2, limit_e=5000, gain_e_per_mJ=1e6))
+converted = solve(counts)["result"]
+assert abs(converted["calibrated"]["S"]["net_mW"] - .44) < 1e-12
+assert abs(converted["joint"]["q"][0] - rows[2]["joint"]["q"][0]) < 1e-12
+counts["S"]["counts"]["limit_e"] = 4500
+assert solve(counts)["result"]["reason"] == "saturation"
