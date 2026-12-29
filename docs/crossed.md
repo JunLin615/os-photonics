@@ -1046,3 +1046,83 @@ and an oblique invariant stripe against the independent conical solver.
 仍约为 0.0000544 和 0.0000551。差异含有限周期效应，须对实际观测量
 单独加密检验。测试核对旋转 90° 后各传播级复矩阵、完整损耗矩阵、
 镜面互易振幅，以及斜入射一维条纹与 conical 解的一致性。
+
+## Longitudinal harmonic enrichment / 高阶纵向场补偿
+
+```js
+const solve = require('./os_photonics/crossed.cjs')
+const cell = {wavelength_nm:600,period_nm:75,thickness_nm:90,
+  indices:[[1,3,1],[1,3,3],[1,1,1]]}
+for (const options of [{harmonics:1},
+    {harmonics:1,longitudinal_harmonics:2},{harmonics:2}]) {
+  const r = solve({...cell,...options})
+  const J = r.orders.find(o=>o.side==='R' && !o.m && !o.n).jones
+  console.log(r.R[0],Math.hypot(...J[1][0])**2,r.longitudinal)
+}
+```
+
+For a single real dielectric layer, choose H < longitudinal_harmonics ≤ 4.
+Keep the H square for the dynamic Maxwell state, exterior modes and
+axial dielectric operator. Construct the transverse permittivity M with
+the larger square, using either crossed or dual_mean. Split the transverse
+field into retained and additional harmonics L and H′. On each added
+order the unit transverse wavevector is a column of U, supported only
+on that order. Approximate the electric field there by U a and enforce
+U† D_H′ = 0. Eliminating a replaces the retained dielectric by
+
+    M_LL − M_LH′ U (U† M_H′H′ U)⁻¹ U† M_H′L.
+
+This Hermitian Schur complement couples x and y. It accounts for rapid
+in-plane charge redistribution without propagating extra axial waves.
+For H=1 and longitudinal_harmonics=4, eliminate 72 scalar components
+once and keep 18 tangential electric components per scattering block.
+Full H=4 uses 162 tangential components per block. These are dimensions,
+not timing measurements.
+
+单层实介电结构可选 H < longitudinal_harmonics ≤ 4。动态 Maxwell 状态、
+外部端口及轴向介电算子保持 H 阶。横向介电矩阵 M 在更大方形截断上
+按 crossed 或 dual_mean 构建。L 表示保留级，H′ 表示新增级，U 的每列
+只在对应新增级上取横向单位波矢。用 U a 近似高阶横向电场，施加
+U† D_H′ = 0 并消去 a，所得厄米舒尔补保留 x、y 耦合。H=1 补至 4 阶时，
+一次消去 72 个标量，每个散射块保留 18 个切向电场分量。完整 H=4
+每块有 162 个分量。这是维度比较，未测运行时间。
+
+longitudinal.min_k_over_material_k gives the smallest added transverse
+wavevector magnitude divided by the largest material wavenumber. Require
+it above one. A large ratio favors the approximation, but does not bound
+the influence of axial variation or interface boundary layers. The
+reported residual checks only the eliminated linear system. Excludes
+nearfield, staggered_grid, beam, lossy profiles and multiple layers.
+Keep the default unmodified solve for comparison. When increasing H
+at fixed enrichment, keep it below the enrichment cutoff or remove the
+option for the full comparison.
+
+min_k_over_material_k 为新增级最小横向波数与最大材料波数之比，要求
+大于一。比值大时更符合准静态假设，仍未界定轴向变化或端面边界层的
+影响。residual 只检验消元线性系统。与近场、交错网格、有限光束、
+有损材料及多层互斥。加密动态级次时须低于补偿阶，或去掉补偿选项
+直接比较完整高阶结果。
+
+The table gives absolute differences from full **dynamic H=2** for
+x-polarized incidence on the L above. The added cutoff is 2. The final
+column is the enriched error relative to that reference in the sense of
+an absolute power-fraction difference for the orthogonal component.
+
+| Period nm / 周期 | min k ratio | H=1 ΔR | Enriched ΔR | Enriched Δcross_R |
+|---|---:|---:|---:|---:|
+| 20 | 20 | 0.00184 | 0.000128 | <0.000001 |
+| 75 | 5.33 | 0.00211 | 0.000473 | 0.00000487 |
+| 150 | 2.67 | 0.00205 | 0.00067 | 0.0000186 |
+| 300 | 1.33 | 0.00251 | 0.00199 | 0.000113 |
+
+For a separate static check at 4 nm, the single-post array [[1,3],[1,1]]
+has reflectance 0.0369523 with H=1 enriched to 4. Its difference from
+the independent graded slab estimate falls from 0.000607 to 0.0000668.
+The L difference falls from 0.002675 to 0.000215. The H=2 reference in
+the table is itself truncated. Neither comparison is a convergence guarantee.
+
+表内为与完整动态 H=2 的功率比例绝对差，补偿阶取 2。周期增大时
+低阶补偿相对完整解的差异增大。另取 4 nm 周期，单柱 H=1 补至 4 阶
+得反射率 0.0369523，与独立加密静态板估计的差从 0.000607 降至
+0.0000668。L 形差从 0.002675 降至 0.000215。动态 H=2 本身也有截断，
+两种对照均不能保证收敛。
