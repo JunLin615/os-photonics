@@ -66,7 +66,7 @@ check(counted.transmitted_e_s[0]>counted.channels.reduce((s,r)=>s+r.transmitted_
 
 const footprints=beam.channels.map((c,i)=>({...c,xy_mm:[i,0],radius_mm:.125}))
 const spots=s=>solve({...beam,channels:footprints,layer_slope_nm_per_mm:[s]})
-check(spots(0).channel_gain===common.channel_gain&&spots(.8).channel_gain===0)
+check(Math.abs(spots(0).channel_gain-common.channel_gain)<1e-13&&spots(.8).channel_gain===0)
 const narrow=spots(.2)
 check(narrow.mean_T[0]>.859&&spots(.4).mean_T[0]<.859)
 check(Math.abs(narrow.channel_gain-.75*common.channel_gain)<1e-11)
@@ -83,3 +83,27 @@ for(const param of [{channels:footprints},{layer_slope_nm_per_mm:[0]},
   try{solve({...beam,...param})}catch{rejected=true}
   check(rejected)
 }
+
+// Airy power with different spectral allocations of exactly half p.
+const varying={"stack":{"substrate_n":1,"layers":[{"n":2,"thickness_nm":200}]},"method":"affine","range_nm":[500,800],"angle_deg":60,"p_measure_fraction":[0.5,0.5],"max_intervals":128,"tolerance":0.001}
+const v=solve(varying)
+function closed(w,pol){
+  const q=Math.sqrt(4-.75),ratio=pol==='p'?2/q:q/.5
+  const F=(ratio-1/ratio)**2/4
+  return 1/(1+F*Math.sin(2*Math.PI*200*q/w)**2)
+}
+const pairs=Array.from({length:4096},(_,i)=>{
+  const w=500+300*(i+.5)/4096
+  return [closed(w,'s'),closed(w,'p')]
+})
+function half(values){
+  return values.reduce((s,row,i)=>s+row[Number(i>=values.length/2)]/values.length,0)
+}
+const ordered=pairs.slice().sort((a,b)=>(a[1]-a[0])-(b[1]-b[0]))
+for(const y of [half(pairs),half(pairs.reverse()),half(ordered),half(ordered.reverse())])
+  check(v.mean_T[0]<=y&&v.mean_T[1]>=y)
+check(v.constant_split_T[0]>.83&&v.mean_T[0]<.73&&v.mean_T[1]>.95)
+const mix=solve({...varying,stack:{substrate_n:1.5},p_measure_fraction:[.2,.7]})
+check(Math.abs(mix.extremal_fractions[0]-.2)<1e-10&&Math.abs(mix.extremal_fractions[1]-.7)<1e-10)
+const weighted=solve({...varying,receiver,range_nm:[500,600],max_intervals:53})
+check(weighted.transmitted_e_s.every((x,i)=>x===weighted.mean_T[i]*weighted.unfiltered_e_s))
