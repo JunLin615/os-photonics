@@ -30,6 +30,7 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
   const calibrated=gain_range!==undefined
   if(calibrated)check(pair(gain_range)&&gain_range[0]>0&&observations.some(o=>o.split==="fit"&&o.apply_gain),
     "Specify a positive common gain and at least one affected fit")
+  let effort=0
   const ids=new Set()
   function prepare(o){
     const {id,stage:j,specimen,split,value,abs_error:e,samples,quantity}=o
@@ -41,9 +42,12 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
       (split==="probe"||(Number.isFinite(value)&&Number.isFinite(e)&&e>=0)),
       "Check id, specimen, stage, uncertainty and quantity")
     ids.add(id)
-    const {incident_n=1,substrate_n,scale_range=[1,1]}=base
+    const {incident_n=1,substrate_n,scale_range=[1,1],scale_parts=1}=base
+    check(Number.isInteger(scale_parts)&&scale_parts>=1&&scale_parts<=64,"Require 1 to 64 scale parts")
+    effort+=samples.length*j*scale_parts*max_boxes
+    check(effort<=2e6,"Reduce scale partition or search")
     check(pair(scale_range)&&scale_range[0]>0&&Object.keys(base).every(k=>
-      ["incident_n","substrate_n","scale_range"].includes(k)),"Require half spaces and positive scale")
+      ["incident_n","substrate_n","scale_range","scale_parts"].includes(k)),"Require half spaces and positive scale")
     const stack={incident_n,substrate_n,layers:layers.slice(0,j).reverse().map(l=>({n:l.n,thickness_nm:0}))}
     const rays=samples.map(s=>{
       check(Number.isFinite(s.weight)&&s.weight>0&&Number.isFinite(s.angle_deg)&&s.angle_deg>=0
@@ -52,7 +56,7 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
       if(!direct)return compile(stack,s)
       const at=require("./materials.cjs").indexAt
       const media=[incident_n,...stack.layers.map(l=>l.n),substrate_n].map(m=>at(m,s.wavelength_nm))
-      return (center,radius,kRange)=>{
+      return (center,radius,kRange,scale)=>{
         const active=variable&&k<j
         const m=media.slice()
         let loss
@@ -63,25 +67,38 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
           m[j-k]=[n,factor*(a+(b-a)/2)]
         }
         return require("./taylordisk.cjs")(m,center,s.angle_deg,
-          s.polarization,scale_range,[],quantity,undefined,undefined,[],radius,loss)(s.wavelength_nm,s.wavelength_nm)
+          s.polarization,scale,[],quantity,undefined,undefined,[],radius,loss)(s.wavelength_nm,s.wavelength_nm)
       }
     })
     const total=samples.reduce((a,b)=>a+b.weight,0)
     check(Number.isFinite(total),"Weight overflow")
     function range(box){
+      if(scale_parts===1)return part(box,scale_range)
+      const [a,b]=scale_range
+      let low=1,high=0,left=a
+      for(let i=1;i<=scale_parts;i++){
+        const right=i===scale_parts?b:a+(b-a)*(i/scale_parts)
+        const [l,h]=part(box,[left,right])
+        low=Math.min(low,l)
+        high=Math.max(high,h)
+        left=right
+      }
+      return [low,high]
+    }
+    function part(box,scale){
       if(direct){
         const span=box.slice(0,j).reverse()
         const center=span.map(([l,h])=>l+(h-l)/2),radius=span.map(([l,h])=>(h-l)/2)
         const keys=["center","slope","drift","angular","radius"]
         const terms=keys.map(()=>0)
         rays.forEach((run,i)=>{
-          const result=run(center,radius,box[layers.length])
+          const result=run(center,radius,box[layers.length],scale)
           keys.forEach((key,k)=>{terms[k]+=samples[i].weight/total*result[key]})
         })
         const error=terms.slice(1).reduce((s,v)=>s+Math.abs(v),1e-12)
         return [Math.max(0,terms[0]-error),Math.min(1,terms[0]+error)]
       }
-      const b=[[1,1],...box.slice(0,j).reverse().map(([l,h])=>[l*scale_range[0],h*scale_range[1]])]
+      const b=[[1,1],...box.slice(0,j).reverse().map(([l,h])=>[l*scale[0],h*scale[1]])]
       let lo=0,hi=0
       rays.forEach((run,i)=>{
         const [a,c]=run(b),w=samples[i].weight/total
