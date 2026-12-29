@@ -240,3 +240,33 @@ for(const change of [{polarization:[[0,0],[0,0]]},{heat:{source:"demo",irradianc
   try { solve({...jcase,...change}) } catch {bad=true}
   check(bad);
 }
+
+
+// Finite ball correction. Keep both an improvement case and a loss
+// counterexample at fixed geometry, validated against the multipole solve.
+const closeSphere={"task":"subvoxel","wavelength_nm":27000,"substrate_n":1.5,"sphere":{"center_nm":[0,0,102],"radius_nm":100,"n":[2.5,0.12],"diameter_cells":3},"feedback_steps":32,"feedback_rtol":1e-9,"sphere_feedback":"uniform","heat":{"source":"synthetic","irradiance_W_m2":1000000}};
+for (const wavelength_nm of [27000,5320]) {
+  const e={...closeSphere,wavelength_nm};
+  const grid=solve({...e,sphere_feedback:"point"}),updated=solve(e);
+  const target=exact({wavelength_nm,substrate_n:e.substrate_n,radius_nm:100,
+    height_nm:102,n:e.sphere.n,order:14,panels:5});
+  check([grid,updated,target].every(r=>r.status==="computed"));
+  const c=updated.diagnostics.consistency;
+  check(c.before>.1&&c.after<1e-12);
+  near(updated.heat.integrated_W/updated.heat.power_W,1);
+  check(updated.diagnostics.balance<1e-7);
+  const err=(r,key)=>Math.abs(r[key]/target[key]-1);
+  for (const key of ["scattering_nm2","upper_nm2","supercritical_nm2"])
+    check(err(updated,key)<err(grid,key));
+  const loss=err(updated,"absorption_nm2"),old=err(grid,"absorption_nm2");
+  if (wavelength_nm===27000) {
+    check(loss<old);
+    near(loss,.000743788,1e-7);
+  } else {
+    check(loss>old);
+    near(loss,.008721009,1e-7);
+  }
+}
+let unsupported=false;
+try {solve({...single,sphere_feedback:"uniform"})} catch {unsupported=true}
+check(unsupported);

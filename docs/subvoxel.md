@@ -413,3 +413,84 @@ validate the optical voxel model or continuum conduction at nanoscales.
 正值表示右侧较热。每个光学立方体按 1、2、4 倍分辨率保守传给热学网格。
 用深度一阶矩和独立格林函数同时核对，另查边界排热。只验证给定分片热源
 和均匀热导的合成数值模型，不能据此推断纳米尺度实际导热或光学收敛。
+
+
+## Uniform sphere source correction / 均匀球源反馈修正
+
+```js
+const solve=require("./os_photonics/subvoxel.cjs")
+const closeSphere={"task":"subvoxel","wavelength_nm":27000,"substrate_n":1.5,"sphere":{"center_nm":[0,0,102],"radius_nm":100,"n":[2.5,0.12],"diameter_cells":3},"feedback_steps":32,"feedback_rtol":1e-9,"sphere_feedback":"uniform","heat":{"source":"synthetic","irradiance_W_m2":1000000}}
+for (const sphere_feedback of ["point","uniform"]) {
+  const r=solve({...closeSphere,sphere_feedback})
+  console.log(r.status,r.diagnostics.consistency,r.absorption_nm2,r.scattering_nm2)
+}
+```
+
+The default sphere_feedback "point" keeps the point-sampled reflected
+Green tensor. Optional "uniform" requires a sphere grid. It corrects the
+**real** part of the reflected operator for the field of a uniform source
+throughout the ball. It does not constrain the computed polarization to
+be uniform. The existing free-space operator, imaginary part, radiation
+and material losses are unchanged.
+
+默认 point 保留逐点反射格林张量。可选 uniform 仅用于球网格，校正反射算子实部，
+使其对均匀球源复现体积平均场。求解时各处极化仍可不同。自由空间算子、反射虚部、
+辐射和材料损耗计算不变。
+
+For fixed target i, each reflected dyadic component satisfies the host
+Helmholtz equation throughout the source ball. Its average for a uniform
+polarization density equals the center response times
+F=3(sin x−x cos x)/x³, x=kR. This follows by integrating each plane wave
+over the ball, including evanescent waves with the same squared wavevector.
+For real dimensionless blocks G and normalized occupied volumes w_j, use
+
+```
+D_i = F G(i,center) − Σ_j w_j G_ij
+B = Σ_i w_i (D_i + D_iᵀ)/2
+ΔG_ij = D_i + D_jᵀ − B
+```
+
+The correction is reciprocal under site exchange and transpose, hence
+it contributes zero imaginary work. By mirror symmetry the weighted mean
+of D is symmetric. Summing the corrected blocks over source volumes thus
+restores the required response at every target. diagnostics.consistency
+reports the largest row residual before and after correction, divided
+per row by one plus the target Frobenius norm in units k³. The post-check
+also participates in quadrature_rtol. This identity checks one spatial
+source pattern. It cannot establish grid convergence for nonuniform fields.
+
+固定目标点后，反射核在整个源球内满足上方介质的亥姆霍兹方程。将每个平面波在球内
+积分可得上式形状因子 F，倏逝波同样满足色散关系。用材料占用体积归一化得到 w_j。
+校正保持交换格点并转置的互易性，不改变虚功。由几何镜像对称性，D 的体积均值为
+对称矩阵，故校正后对均匀球源的加权行和恢复目标。consistency 给出校正前后最大
+行残差，逐行以 1 加目标无量纲张量的 Frobenius 范数归一化。校正后残差参与容差检查。
+该恒等式只验证一种空间源型，不能保证非均匀场网格收敛。
+
+### Close-gap stress test / 小间隙压力测试
+
+Synthetic sphere radius 100 nm, gap 2 nm, index 2.5+0.12i, substrate
+index 1.5, air host, three cells across. Repeat at 5320 nm with the
+same synthetic indices. Compare against [submie](submie.md) order 14
+with five base panels. Entries are signed (voxel/reference−1) in percent.
+
+合成球半径 100 nm，间隙 2 nm，折射率 2.5+0.12i，空气背景，基底折射率 1.5，
+直径三格。两波长沿用相同合成折射率。参考为 14 阶、基础面板数 5 的 submie。
+表内为体素解除以参考解减一，单位百分比。
+
+| λ nm | feedback | scattering / 散射 | upper / 上方 | supercritical / 超临界 | absorption / 吸收 |
+|---|---|---:|---:|---:|---:|
+| 27000 | point | +0.1490 | +0.1584 | +0.1519 | +0.1232 |
+| 27000 | uniform | −0.0378 | −0.0271 | −0.0356 | −0.0744 |
+| 5320 | point | +0.1435 | +0.4633 | +0.1595 | −0.6892 |
+| 5320 | uniform | −0.0406 | +0.2863 | −0.0288 | −0.8721 |
+
+The shorter wavelength loses absorption accuracy even while all listed
+radiation errors shrink. The L1 difference of the local absorption maps
+is about 0.42% of the point model total at either wavelength. Only
+integrated observables have a multipole reference here. No independent
+local heat accuracy or applicability of bulk materials at 2 nm is implied.
+Run `node tests/subvoxel.cjs` to reproduce the improvement and counterexample.
+
+较短波长下列出的辐射误差虽减小，吸收误差却增大。两种波长下，逐格吸收变化的
+绝对值之和约为 point 总吸收的 0.42%。只有积分量与多极解独立核对。未验证局部热源
+精度或 2 nm 间隙下体材料模型的适用性。测试保留了改善与反例。
