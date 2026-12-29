@@ -463,11 +463,11 @@ Run `python examples/pulse_drift.py`. 脉冲联算逐段复核光能与热能，
 
 ## Optional steady self-heating / 可选稳态自热迭代
 
-After installing both packages run `python examples/self_heat.py`. The reusable API is `os_photonics.feedback.steady(case)` or `python -m os_photonics.feedback` with the same JSON on stdin. Use the example's input dictionary as a template. Point hits must lie on the specified bench surface within max_distance_m. Each point's local layer n, k and thickness follow constant temperature coefficients within valid_K. The substrate stays fixed. The linear network uses links in W/K with prescribed-temperature sinks. Supply all sources as incident rays. The solver assumes local thermalization and no shape change.
+After installing both packages run `python examples/self_heat.py`. The reusable API is `os_photonics.feedback.steady(case)` or `python -m os_photonics.feedback` with the same JSON on stdin. Use the example's input dictionary as a template. Point hits must lie on the specified bench surface within max_distance_m. Within valid_K use linear expansion and either constant index slopes or [temperature-dependent spectra](docs/materials.md). The substrate stays fixed. The linear network uses links in W/K with prescribed-temperature sinks. Supply all sources as incident rays. The solver assumes local thermalization and no shape change.
 
 Convergence uses the maximum unrelaxed temperature difference. A small relaxation cannot hide an unresolved result. Inspect status, history, both temperature arrays, projection distances and heat balance. There is no stability or uniqueness guarantee. The synthetic opaque film is independently checked against 0.1 ΔT = 8 / (4 + (2 + 0.02 ΔT)²), giving ΔT ≈ 9.128643 K.
 
-两仓联合安装后，可用上述脚本测试温度影响吸收、吸收反过来改变温度的稳态问题。线性热网络只含热导与恒温节点，所有光学损耗假设在膜面就地转热，基底和几何保持不变。膜层采用给定有效温区内的一阶折射率、消光系数及热膨胀系数。检查迭代状态、未松弛残差与功率平衡。超过步数返回 unresolved，越出材料范围直接报错。未证明解的唯一性与动态稳定性。
+两仓联合安装后，可用上述脚本测试温度影响吸收、吸收反过来改变温度的稳态问题。线性热网络只含热导与恒温节点，所有光学损耗假设在膜面就地转热，基底和几何保持不变。膜层采用线性热膨胀和给定温区内的折射率、消光系数斜率或温度切片。检查迭代状态、未松弛残差与功率平衡。超过步数返回 unresolved，越出材料范围直接报错。未证明解的唯一性与动态稳定性。
 
 For finite source areas run `python examples/area_heat.py`. The optional `footprints` output in [pupilheat](docs/pupilheat.md) lets Physics integrate the uniform power over each pixel rather than sample its center. 开启有限面积输出后，接收端按像素面积积分热源，仍需检验像素内部的功率密度近似。
 
