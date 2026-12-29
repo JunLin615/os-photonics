@@ -1,0 +1,248 @@
+"use strict";
+
+const tau = 2*Math.PI;
+const positive = x => Number.isFinite(x) && x>0;
+const array = (n,f) => Array.from({length:n},(_,i)=>f(i));
+const mul = ([x,y],[a,b]) => [x*a-y*b,x*b+y*a];
+const sub = ([x,y],[a,b]) => [x-a,y-b];
+const div = ([x,y],[a,b]) => [(x*a+y*b)/(a*a+b*b),(y*a-x*b)/(a*a+b*b)];
+const phase = t => [Math.cos(t),Math.sin(t)];
+const at = (x,i) => [x[i],x[i+1]];
+function put(x,i,[a,b]) { x[i]=a; x[i+1]=b; }
+
+function dot(x,y) {
+  let a=0,b=0;
+  for (let i=0;i<x.length;i+=2) {
+    a+=x[i]*y[i]+x[i+1]*y[i+1];
+    b+=x[i]*y[i+1]-x[i+1]*y[i];
+  }
+  return [a,b];
+}
+const norm = x => Math.sqrt(dot(x,x)[0]);
+
+function axpy(y,[a,b],x) {
+  for (let i=0;i<x.length;i+=2) {
+    y[i]+=a*x[i]-b*x[i+1];
+    y[i+1]+=b*x[i]+a*x[i+1];
+  }
+}
+
+// Complex symmetric five-point stencil, stored as diagonal and two upper bands.
+// The same off-diagonals form the incomplete LDL^T preconditioner with zero fill.
+function stencil(nx,nz,margin,pml,strength,k2) {
+  const stride=2*nx, n=stride*nz;
+  const vector=()=>new Float64Array(n);
+  const diag=vector(), right=vector(), down=vector();
+  function stretch(i,size) {
+    const depth=Math.max(0,pml-i-0.5,pml+i+0.5-size);
+    return [1,strength*(depth/pml)**2];
+  }
+  for (let z=0;z<nz;z++) for (let x=0;x<nx;x++) {
+    const i=z*stride+2*x;
+    const sx=stretch(x,nx), sz=stretch(z,nz);
+    const xFace=u=>div(sz,stretch(u,nx));
+    const zFace=u=>div(sx,stretch(u,nz));
+    const r=xFace(x+0.5), d=zFace(z+0.5);
+    const value=mul(mul(sx,sz),k2(x-margin,z-margin));
+    const faces=[r,d,xFace(x-0.5),zFace(z-0.5)];
+    put(diag,i,value.map((v,j)=>faces.reduce((a,f)=>a+f[j],-v)));
+    if (x<nx-1) put(right,i,[-r[0],-r[1]]);
+    if (z<nz-1) put(down,i,[-d[0],-d[1]]);
+  }
+  // Complex products in the inner loops use interleaved Float64Array storage.
+  function apply(x,y) {
+    for (let i=0;i<n;i+=2) {
+      let a=diag[i]*x[i]-diag[i+1]*x[i+1], b=diag[i]*x[i+1]+diag[i+1]*x[i];
+      if (i>0) {
+        a+=right[i-2]*x[i-2]-right[i-1]*x[i-1];
+        b+=right[i-2]*x[i-1]+right[i-1]*x[i-2];
+      }
+      if (i+2<n) {
+        a+=right[i]*x[i+2]-right[i+1]*x[i+3];
+        b+=right[i]*x[i+3]+right[i+1]*x[i+2];
+      }
+      if (i>=stride) {
+        const j=i-stride;
+        a+=down[j]*x[j]-down[j+1]*x[j+1];
+        b+=down[j]*x[j+1]+down[j+1]*x[j];
+      }
+      if (i+stride<n) {
+        const j=i+stride;
+        a+=down[i]*x[j]-down[i+1]*x[j+1];
+        b+=down[i]*x[j+1]+down[i+1]*x[j];
+      }
+      y[i]=a; y[i+1]=b;
+    }
+  }
+
+  const inverse=vector();
+  for (let i=0;i<n;i+=2) {
+    let pivot=at(diag,i);
+    for (const [band,j] of [[right,i-2],[down,i-stride]]) if (j>=0) {
+      const v=at(band,j);
+      pivot=sub(pivot,mul(mul(v,v),at(inverse,j)));
+    }
+    if (!(Math.hypot(...pivot)>1e-13)) return {apply,vector,stride};
+    put(inverse,i,div([1,0],pivot));
+  }
+  function precondition(x,y) {
+    for (let i=0;i<n;i+=2) {
+      let a=x[i],b=x[i+1];
+      if (i>0) {
+        a-=right[i-2]*y[i-2]-right[i-1]*y[i-1];
+        b-=right[i-2]*y[i-1]+right[i-1]*y[i-2];
+      }
+      if (i>=stride) {
+        const j=i-stride;
+        a-=down[j]*y[j]-down[j+1]*y[j+1];
+        b-=down[j]*y[j+1]+down[j+1]*y[j];
+      }
+      y[i]=inverse[i]*a-inverse[i+1]*b;
+      y[i+1]=inverse[i]*b+inverse[i+1]*a;
+    }
+    for (let i=n-2;i>=0;i-=2) {
+      let a=0,b=0;
+      if (i+2<n) {
+        a+=right[i]*y[i+2]-right[i+1]*y[i+3];
+        b+=right[i]*y[i+3]+right[i+1]*y[i+2];
+      }
+      if (i+stride<n) {
+        const j=i+stride;
+        a+=down[i]*y[j]-down[i+1]*y[j+1];
+        b+=down[i]*y[j+1]+down[i+1]*y[j];
+      }
+      y[i]-=inverse[i]*a-inverse[i+1]*b;
+      y[i+1]-=inverse[i]*b+inverse[i+1]*a;
+    }
+  }
+  return {apply,precondition,vector,stride};
+}
+
+// Right-preconditioned BiCGStab. Verify convergence with the original stencil.
+function solve({apply,precondition,vector},rhs,rtol,limit) {
+  const x=vector(), r=rhs.slice(), p=vector(), v=vector(), t=vector(), y=vector();
+  const initial=norm(rhs);
+  if (!Number.isFinite(initial)) throw Error("unresolved source scaling");
+  let iterations=0;
+  function finish(status) {
+    apply(x,t);
+    axpy(t,[-1,0],rhs);
+    const residual=initial ? norm(t)/initial : 0;
+    if (!Number.isFinite(residual)) return {status:"breakdown",iterations,relative_residual:null};
+    if (residual<=rtol) return {status:"converged",iterations,relative_residual:residual,x};
+    return {status,iterations,relative_residual:residual};
+  }
+  if (!initial) return finish("empty");
+  if (!precondition) return finish("pivot_breakdown");
+  let rho=[1,0], alpha=[1,0], omega=[1,0];
+  while (iterations<limit) {
+    const next=dot(rhs,r);
+    if (!iterations) p.set(r);
+    else {
+      const beta=mul(div(next,rho),div(alpha,omega));
+      axpy(p,[-omega[0],-omega[1]],v);
+      y.set(r);
+      axpy(y,beta,p);
+      p.set(y);
+    }
+    iterations++;
+    rho=next;
+    precondition(p,y);
+    apply(y,v);
+    alpha=div(rho,dot(rhs,v));
+    if (!alpha.every(Number.isFinite)) return finish("breakdown");
+    axpy(x,alpha,y);
+    axpy(r,[-alpha[0],-alpha[1]],v);
+    if (norm(r)<=rtol*initial) return finish("residual_drift");
+    precondition(r,y);
+    apply(y,t);
+    omega=div(dot(t,r),dot(t,t));
+    if (!omega.every(Number.isFinite)) return finish("breakdown");
+    axpy(x,omega,y);
+    axpy(r,[-omega[0],-omega[1]],t);
+    if (norm(r)<=rtol*initial) return finish("residual_drift");
+  }
+  return finish("iteration_limit");
+}
+
+module.exports=function open2d({wavelength_nm,pitch_nm:h,indices,background_n:nb=1,
+    angle_deg=0,directions=128,padding_cells:pad=6,pml_cells:pml=12,
+    pml_strength=3,rtol=1e-8,max_iterations=500}) {
+  if (![wavelength_nm,h,nb,pml_strength,rtol].every(positive)||rtol>=1||
+      !Number.isFinite(angle_deg)||Math.abs(angle_deg)>360||
+      ![directions,pad,pml,max_iterations].every(Number.isSafeInteger)||
+      pad<2||pml<2||directions<4||directions>4096||max_iterations<1||max_iterations>10000)
+    throw Error("invalid optical, angular, PML or solver settings");
+  const width=indices?.[0]?.length, height=indices?.length, margin=pad+pml;
+  const nx=width+2*margin, nz=height+2*margin;
+  if (!Array.isArray(indices)||!width||!indices.every(r=>Array.isArray(r)&&r.length===width)||
+      nx*nz>65536||width*height*directions>2e7) throw Error("invalid or oversized grid");
+  const k0=tau/wavelength_nm, k=k0*nb, step=k*h;
+  if (!positive(step*step)) throw Error("unresolved optical scale");
+  let maxIndex=nb;
+  const cells=indices.map((row,z)=>row.map((index,x)=>{
+    const pair=typeof index==="number"?[index,0]:index;
+    if (!Array.isArray(pair)||pair.length!==2||!positive(pair[0])||
+        !Number.isFinite(pair[1])||pair[1]<0) throw Error("expected passive n or [n,k]");
+    maxIndex=Math.max(maxIndex,Math.hypot(...pair));
+    const eps=mul(pair,pair);
+    const V=[(eps[0]-nb*nb)*(k0*h)**2,eps[1]*(k0*h)**2];
+    return {V,x:(x-(width-1)/2)*step,z:(z-(height-1)/2)*step,
+      i:2*((z+margin)*nx+x+margin)};
+  }));
+  const background=[step*step,0];
+  const system=stencil(nx,nz,margin,pml,pml_strength,(x,z)=>{
+    const cell=cells[z]?.[x];
+    return cell?[background[0]+cell.V[0],cell.V[1]]:background;
+  });
+  const rhs=system.vector(), list=cells.flat();
+  function incident(c,deg) {
+    const a=deg*tau/360;
+    return phase(c.x*Math.sin(a)+c.z*Math.cos(a));
+  }
+  for (const c of list) {
+    c.incident=incident(c,angle_deg);
+    put(rhs,c.i,mul(c.V,c.incident));
+  }
+  const {x,...iteration}=solve(system,rhs,rtol,max_iterations);
+  const diagnostics={...iteration,rtol,max_iterations,grid_zx:[nz,nx],padding_cells:pad,
+    pml_cells:pml,pml_strength,pml_width_wavelengths:pml*step/tau,
+    padding_wavelengths:pad*step/tau,min_cells_per_wavelength:wavelength_nm/(maxIndex*h)};
+  if (!x) return diagnostics;
+  let absorption_nm=0;
+  for (const c of list) {
+    c.E=[x[c.i]+c.incident[0],x[c.i+1]+c.incident[1]];
+    c.source=mul(c.V,c.E);
+    c.loss=c.V[1]*(c.E[0]**2+c.E[1]**2)/k;
+    absorption_nm+=c.loss;
+  }
+  function far(deg) {
+    let re=0,im=0;
+    for (const c of list) {
+      const [u,v]=mul(c.source,incident(c,deg+180));
+      re+=u; im+=v;
+    }
+    return {angle_deg:deg,F:[re,im],differential_nm_per_rad:(re*re+im*im)/(4*tau*k)};
+  }
+  const far_field=array(directions,j=>far(j*360/directions));
+  const scattering_nm=far_field.reduce((s,f)=>s+f.differential_nm_per_rad,0)*tau/directions;
+  const extinction_nm=far(angle_deg).F[1]/k;
+
+  // Independent net scattered flux through all bonds leaving the object box.
+  let flux=0;
+  function bond(i,j) { flux+=x[i]*x[j+1]-x[i+1]*x[j]; }
+  for (const row of cells) {
+    bond(row[0].i,row[0].i-2);
+    bond(row.at(-1).i,row.at(-1).i+2);
+  }
+  for (const c of cells[0]) bond(c.i,c.i-system.stride);
+  for (const c of cells.at(-1)) bond(c.i,c.i+system.stride);
+  const flux_scattering_nm=flux/k;
+  const balance_error_nm=extinction_nm-scattering_nm-absorption_nm;
+  const flux_balance_error_nm=extinction_nm-flux_scattering_nm-absorption_nm;
+  if (![flux_balance_error_nm,balance_error_nm].every(Number.isFinite))
+    throw Error("unresolved flux");
+  return {...diagnostics,Ey:cells.map(row=>row.map(c=>c.E)),
+    cell_absorption_nm:cells.map(row=>row.map(c=>c.loss)),absorption_nm,far_field,
+    scattering_nm,extinction_nm,flux_scattering_nm,balance_error_nm,flux_balance_error_nm};
+};
