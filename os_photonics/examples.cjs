@@ -2,6 +2,8 @@
 
 // Public synthetic requests. Keep each independent of local files and network.
 module.exports = {
+  interfaceimage: {"task":"interfaceimage","source":"synthetic","body":{"semiaxes_nm":[12,8,6],"n":[1.55,0.02],"wavelength_nm":800,"substrate_n":1.5,"height_nm":40,"angle_deg":30,"polarization":"p"},"na":1.4,"magnification":20,"irradiance_W_m2":1000000,"x_m":[-0.000001,0,0.000001],"y_m":[-0.000001,0,0.000001]},
+  rectfacet: {"task":"rectfacet","wavelength_nm":1000,"box_nm":[1750,1250],"polarization":"Ex","harmonics":3,"left":{"core_nm":[750,250],"n_core":2,"n_clad":1.45},"right":{"core_nm":[500,250],"n_core":1.8,"n_clad":1.45}},
   interfacebody: {"task":"interfacebody","semiaxes_nm":[12,8,6],"n":[1.55,0.02],"wavelength_nm":800,"substrate_n":1.5,"height_nm":40,"angle_deg":30,"polarization":"p"},
   rectvector: {"task":"rectvector","wavelength_nm":1000,"spacing_nm":250,"n_core":2,"n_clad":1.45,"core_cells":[3,1],"padding_cells":[2,2]},
   conical: {"task":"conical","wavelength_nm":600,"period_nm":900,"angle_deg":25,"azimuth_deg":55,"thickness_nm":140,"fill":0.5,"ridge_n":[1.5,0.03],"groove_n":1,"harmonics":4},

@@ -188,6 +188,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Scattering / 散射
 
+- [interfaceimage](docs/interfaceimage.md) · Substrate collection microscopy / 基底侧散射成像
 - [conical](docs/conical.md) · Conical multilayer grating / 锥形入射多层条纹光栅
 - [interfacebody](docs/interfacebody.md) · Dipole feedback near a substrate / 基底附近的偶极反馈
 - [miefocus](docs/miefocus.md) · Focused sphere multipoles / 聚焦球多极展开
@@ -227,6 +228,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [rectfacet](docs/rectfacet.md) · Vector rectangular guide facets / 矩形波导矢量端面
 - [rectvector](docs/rectvector.md) · Fourier vector rectangle modes / 矩形芯矢量谐波模式
 - [slabcircuit](docs/slabcircuit.md) · Radiation recoupling in cascaded slabs / 平板级联辐射回耦
 - [slabopen](docs/slabopen.md) · Fixed-width guide discontinuity / 定厚平板突变辐射

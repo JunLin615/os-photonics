@@ -540,3 +540,12 @@ with TemporaryDirectory() as directory:
             assert data["interpolation_deficit"] >= data["projection_deficit"] > 0
         print(json.dumps(dict(vector_orders_nm=w, field_error=error**.5, T=data["collected"],
                               loss=data["layer_loss"], deficit=data["interpolation_deficit"])))
+
+assert abs(by_name["rectfacet"]["fine"]["from_left"]["selected_T"]-.935694)<1e-6
+grating = solve(dict(examples["conical"], nearfield=dict(
+    source="synthetic", incident_W_m2=1000, jones=[1, 0],
+    probes=[dict(x_nm=225, x_side="-"), dict(x_nm=225, x_side="+"), dict(x_nm=0)]
+)))["result"]
+ridge, groove, middle = grating["nearfield"]["layers"][0]["planes"][4]["points"]
+assert 7.9e8 < ridge["generation_W_m3"] < 8e8
+assert groove["generation_W_m3"] == 0

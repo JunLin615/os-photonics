@@ -1,6 +1,8 @@
 "use strict";
 
 const kernels = {
+  interfaceimage: () => require("./interfaceimage.cjs"),
+  rectfacet: () => require("./rectfacet.cjs"),
   interfacebody: () => require("./interfacebody.cjs"),
   rectvector: () => require("./rectvector.cjs"),
   conical: () => require("./conical.cjs"),
