@@ -8,7 +8,7 @@ function check(ok, msg) {
 
 // Incoherent quadrature over user-supplied incident power samples.
 // Measured power responses are used only at the recorded conditions.
-function beam({stack, spectrum, rays, source}) {
+function beam({stack, spectrum, rays, source, summary=false}) {
   check(typeof source==="string" && source.trim(), "missing illumination source");
   check(Boolean(stack)!==Boolean(spectrum), "choose stack or spectrum");
   check(Array.isArray(rays) && rays.length, "empty beam");
@@ -53,7 +53,7 @@ function beam({stack, spectrum, rays, source}) {
     }
     sum.reflected_W += P*result.R;
     sum.transmitted_W += P*result.T;
-    return result;
+    return summary ? null : result;
   });
   for (const s of bands.values()) {
     s.transmission_bounds = [s.transmitted_W/s.incident_W,
@@ -64,7 +64,7 @@ function beam({stack, spectrum, rays, source}) {
     (v,x,i)=>v+x[j]*power_W[i],0)/total_W) : null;
   const balance_error_W = stack ? [...bands.values()].reduce(
     (v,s)=>v+s.incident_W-s.reflected_W-s.transmitted_W,0)-total_W : null;
-  return {bands:Object.fromEntries(bands), samples, centroid_m, balance_error_W,
+  return {bands:Object.fromEntries(bands), samples:summary ? null : samples, centroid_m, balance_error_W,
     heat:stack ? {frame:"bench",source,points_m,power_W,total_W} : null};
 }
 

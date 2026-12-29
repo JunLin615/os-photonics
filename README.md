@@ -51,3 +51,15 @@ OS Photonics 是面向智能体和工程软件的波动光学与计算电磁学�
 Use the same solve function with task set to [waves](docs/waves.md), [modes](docs/modes.md), [grating](docs/grating.md) or [beam](docs/beam.md). 同一个 solve 入口支持角谱传播、波导模式、周期光栅与光束加权。膜系按入射顺序排列，真空波长及厚度单位为 nm，复数为实部、虚部对。相位以首末界面的切向电场为准，采用 exp(−iωt)，光沿 +z 入射。层吸收由法向能流差给出，透入半无限基底的功率不计入膜层热源。
 
 [Anisotropic plates / 各向异性膜系](docs/anisotropic.md) · [Finite devices / 有限结构](docs/finite.md) · [Ports / 端口](docs/ports.md) · [Calibration / 工艺与校验](docs/calibrate.md). Use tasks `anisotropic`, `finite`, `ports` and `calibrate` respectively.
+
+## Dichroic example / 二向色镜
+
+Run `python examples/dichroic.py` after installation. Each JSON pair is [532 nm excitation leakage, 550–900 nm mean signal transmission]. The two bands each carry one watt. This synthetic eight-pair mirror uses lossless constant indices and a semi-infinite substrate. Equal s,p incident power, uniform power per degree over 40–50° and per nm over the signal band are modeling choices. This is a one-dimensional angular distribution. A real pupil needs its own directional and polarization weights.
+
+| Design wavelength (nm) | Pump at 45° | Pump over 40–50° | Signal over 40–50° |
+|---|---:|---:|---:|
+|480|0.05855|0.06978|0.79551|
+|490|0.03145|0.03612|0.77269|
+|500|0.01991|0.02209|0.74810|
+
+安装后运行上述脚本。输出按激发泄漏、信号透射排列。合成无损膜系使用 8 对高低折射率层和半无限基底，s、p 等功率，入射角及信号波长均匀加权。设计波长从 480 nm 增到 500 nm 可减少泄漏，也会降低信号透射。490 nm 方案的角度与波长中点网格从 8×100 加密至 16×200 后，两项变化约为 0.000063 和 0.000018。这是网格差，未包含材料色散、制造和测量误差。实际瞳面需要按光线方向和偏振重新赋权。设置 `summary=true` 可省略逐条光线的膜内场。
