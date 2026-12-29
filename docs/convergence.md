@@ -20,7 +20,7 @@ console.table(result.TM.fourier_changes[1].orders)
 
 ## Procedure / 使用方法
 
-Use one centered binary grating as described for [TE](grating.md) and
+Use a binary grating or a shifted stack as described for [TE](grating.md) and
 [TM](tm.md). Supply vacuum wavelengths and lengths in nm. The front is
 the incident side, propagation is toward +z, and incidence rotates
 toward +x in degrees. Omit fields and grid settings inside device.
@@ -30,7 +30,7 @@ comparison fixes the largest N. Each axial comparison fixes the largest
 M. The finest grid is shared, giving five solves per polarization for
 three levels on both axes. Keep the input with results for reproduction.
 
-使用 [TE](grating.md) 与 [TM](tm.md) 说明中的居中二元光栅。真空波长和
+使用 [TE](grating.md) 与 [TM](tm.md) 说明中的二元光栅或错位多层光栅。真空波长和
 长度单位为 nm。光从前表面入射，沿 +z 传播，朝 +x 偏转角度为正。device
 内部省略 fields 和网格设置。在顶层分别设置两级或三级递增的 harmonics
 （M = 0…16）和 slices（N = 1…1024）。两种偏振分别计算。比较傅里叶阶数
@@ -95,3 +95,19 @@ listed matched differences exclude missing orders.
 没有额外倏逝级。最粗轴向网格按折射率实部计算的最短体波波长采样数
 不超过二。这些检查只能筛查部分风险。奇异矩阵等求解错误直接返回调用者。
 频谱不全时，匹配差值不包含缺失级次。
+
+## Layer checks / 逐层检查
+
+For stacks, each N must accommodate all layers. Inspect layer_slices
+and layer_absorption in grids. Absolute differences in layer_changes
+enter max_power_change, so opposing errors cannot cancel in total A.
+The zero-based unrefined_layers lists layers whose counts fail to
+increase on any step (layer_not_refined). The undersampled_layers list
+checks every axial grid against the bulk wavelength in each layer.
+Both flags make the result unresolved, even if powers barely move.
+
+多层时每个 N 至少要等于层数。在 grids 中核对实际切片数与逐层吸收。
+逐层吸收变化绝对值参与最大功率变化判据，防止各层误差互相抵消。
+层号从零开始。任何一次加密后局部片数未增加的层记入 unrefined_layers，
+任一网格在该层未达到体材料波长采样要求的层记入 undersampled_layers。
+任一情况均标记为未解决。

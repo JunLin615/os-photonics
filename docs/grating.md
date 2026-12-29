@@ -167,15 +167,13 @@ At 200 nm relative displacement the example shows substantial order
 asymmetry. Reversing the displacement swaps ±1 at normal incidence.
 The Fourier dependence of R and weak-order power remains significant.
 Refine both dimensions and inspect the allocated slices of thin layers.
-The shared TE/TM convergence task applies to the original single profile.
-Stacked or shifted profiles here are TE only. Use repeated grating calls
-for independent grid checks. The collect task can wrap the stacked
+Use [convergence](convergence.md) to check both TE and TM on stacked
+profiles, including shifted layers. The collect task can wrap the stacked
 grating request when all propagating orders are included.
 
 相对位移 200 nm 时，样例中两级功率明显不对称。正入射下反转位移会
 交换 ±1 级。R 和弱级次功率仍明显依赖傅里叶截断。需分别加密两方向，
-检查薄层切片数。共用 TE/TM 的 convergence 任务适用于原有单层剖面。
-此处多层和位移功能仅支持 TE，可多次调用 grating 比较网格。
+检查薄层切片数。可用 convergence 同时对照 TE 与 TM 的多层和位移网格。
 覆盖全部传播级时，collect 可接收多层 grating 请求。
 
 Tests compare a split and unsplit profile, the complex translation law,
