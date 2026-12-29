@@ -606,3 +606,17 @@ assert near["supercritical_nm"] > 2*far["supercritical_nm"]
 
 assert [r["stability"] for r in by_name["thermalloop"]["equilibria"]] == [
     "stable", "unstable", "stable"]
+
+phase = by_name["rectphase"]
+assert abs(phase["balance_error_W"]) < 1e-10
+assert .114 < phase["plus_W"] < .115 and phase["minus_W"] > 1.88
+cap = solve(dict(task="rayleighband", source="synthetic",
+                 device=dict(period_nm=180, thickness_nm=80, fill=1, ridge_n=1.5,
+                             groove_n=1, incident_n=1.5, substrate_n=1),
+                 lines=[[500, 1], [630, 2]], divergence=dict(half_angle_deg=50),
+                 cone=dict(axis=[0, 0, 1], na=.9), panels=2))["result"]
+assert abs(cap["collected"] - .529212) < 1e-6
+assert abs(cap["T"] - .642940) < 1e-6
+line = examples["subfocus"]
+square = solve(dict(line, device=dict(line["device"], tm_cell="square")))["result"]
+assert .97 < square["absorbed_W"] / by_name["subfocus"]["absorbed_W"] < .98
