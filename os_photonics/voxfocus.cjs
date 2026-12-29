@@ -1,0 +1,93 @@
+'use strict'
+const voxel=require('./voxeliter.cjs')
+const tau=2*Math.PI
+const unit=()=>[[0,0],[0,0],[0,0]]
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2]
+const intensity=u=>u.reduce((s,[x,y])=>s+x*x+y*y,0)
+function accumulate(v,u,angle,scale) {
+  const c=scale*Math.cos(angle),s=scale*Math.sin(angle)
+  for(let j=0;j<3;j++) {
+    const [x,y]=u[j]
+    v[j][0]+=c*x-s*y
+    v[j][1]+=s*x+c*y
+  }
+}
+const positive=x=>Number.isFinite(x)&&x>0
+module.exports=function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,
+  basis='x',charge=0,radial=6,azimuth=16,fields=false}) {
+  const {wavelength_nm:w,background_n:n=1}=device
+  if (!(typeof source==='string'&&source.trim()&&positive(power_W)&&positive(w)&&positive(n)&&
+    positive(na)&&na<=n&&['x','y','radial','azimuthal'].includes(basis)&&
+    Number.isInteger(radial)&&radial>=2&&radial<=48&&Number.isInteger(azimuth)&&
+    azimuth>=8&&azimuth<=192&&Number.isInteger(charge)&&2*Math.abs(charge)+4<azimuth&&
+    Array.isArray(focus_nm)&&focus_nm.length===3&&focus_nm.every(Number.isFinite)&&
+    typeof fields==='boolean'&&device.direction===undefined&&device.polarization===undefined&&
+    (device.task===undefined||device.task==='voxeliter')))
+    throw Error('Expected a finite angular pupil, labeled power and undriven voxeliter device')
+  const lambda=w/n,k=tau/lambda
+  const cos=Math.sqrt(1-(na/n)**2)
+  const width=(na/n)**2/(1+cos),omega=tau*width
+  if (!(width>1e-12)) throw Error('Unresolved solid angle')
+  const points=[]
+  function zone(a,b,name) {
+    if(b<=a) return
+    for (const q of voxel.quadrature(radial)) {
+      const angle=Math.acos(a)-Math.acos(b)
+      const theta=Math.acos(b)+angle*(q.mu+1)/2
+      const mu=Math.cos(theta),st=Math.sin(theta)
+      const weight_sr=q.weight*angle*st*tau/(2*azimuth)
+      for(let j=0;j<azimuth;j++) {
+        const phi=tau*j/azimuth,x=Math.cos(phi),y=Math.sin(phi)
+        const u=[st*x,st*y,mu],A=unit()
+        if(name==='cone') {
+          const er=[mu*x,mu*y,-st],et=[-y,x,0]
+          const [r,t]={x:[x,-y],y:[y,x],radial:[1,0],azimuthal:[0,1]}[basis]
+          const p=er.map((v,i)=>[r*v+t*et[i],0])
+          accumulate(A,p,charge*phi-k*dot(u,focus_nm),1/Math.sqrt(omega))
+        }
+        points.push({u,A,weight_sr,name})
+      }
+    }
+  }
+  zone(cos,1,'cone')
+  zone(0,cos,'outer')
+  zone(-1,0,'back')
+  const pupil=points.filter(p=>p.name==='cone')
+  const incident_norm=pupil.reduce((s,p)=>s+p.weight_sr*intensity(p.A),0)
+  // Keep the discrete incident power fixed as angular nodes change.
+  for(const p of pupil) for(const v of p.A) for(let j=0;j<2;j++) v[j]/=Math.sqrt(incident_norm)
+  function drive(position) {
+    const v=unit()
+    for(const {u,A,weight_sr} of pupil) accumulate(v,A,k*dot(u,position),weight_sr)
+    return v
+  }
+  const cellBound=device.cells?.length??(device.sphere?.diameter_cells??1)**3
+  if(points.length*cellBound>1e7) throw Error('Reduce angular or voxel grid')
+  const out=voxel.focus({...device,fields:false},drive)
+  if(!out.moments) return out
+  const {moments,extinction_nm2,absorption_nm2,scattering_nm2,balance_error_nm2,...rest}=out
+  const fraction=power_W/(lambda*lambda)
+  const angular=[],power={cone:0,outer:0,back:0}
+  let scatter=0
+  for(const {u,A,weight_sr,name} of points) {
+    const sum=unit()
+    for(const m of moments) accumulate(sum,m.moment_nm3,-k*dot(u,m.center_nm),k*k)
+    const along=[0,1].map(i=>dot(u,sum.map(z=>z[i])))
+    const F=sum.map((v,j)=>v.map((x,i)=>x-u[j]*along[i]))
+    const field=A.map(([x,y],j)=>[x-F[j][1]/lambda,y+F[j][0]/lambda])
+    const watts=power_W*weight_sr*intensity(field)
+    power[name]+=watts
+    scatter+=fraction*weight_sr*intensity(F)
+    if(fields) angular.push({direction:u,incident:A,outgoing:field,weight_sr,watts})
+  }
+  const absorbed_W=absorption_nm2*fraction,scattered_W=scattering_nm2*fraction
+  const transmitted_W=power.cone+power.outer,reflected_W=power.back
+  const reference_W_m2=fraction*1e18
+  return {...rest,source,power_W,reference_W_m2,solid_angle_sr:omega,incident_norm_error:incident_norm-1,
+    incident_origin:drive([0,0,0]),absorbed_W,scattered_W,extinction_W:extinction_nm2*fraction,
+    transmitted_W,reflected_W,collected_W:power.cone,
+    balance_error_W:power_W-absorbed_W-transmitted_W-reflected_W,
+    source_balance_error_W:balance_error_nm2*fraction,scattering_grid_change_W:scatter-scattered_W,
+    cells:moments.map(({ijk,center_nm,absorption_nm2,exciting})=>({ijk,center_nm,
+      power_W:absorption_nm2*fraction,...(fields?{exciting}:{})})),...(fields?{angular}:{})}
+}

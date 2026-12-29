@@ -2,6 +2,7 @@
 
 // Public synthetic requests. Keep each independent of local files and network.
 module.exports = {
+  voxfocus: {"task":"voxfocus","device":{"wavelength_nm":532,"pitch_nm":30,"cells":[{"ijk":[0,0,0],"n":[1.5,0.02]}]},"source":"synthetic","power_W":0.001,"na":0.8},
   slabcircuit: {"task":"slabcircuit","wavelength_nm":1000,"n_core":1.6,"n_clad":1,"n_defect":1.8,"thickness_nm":300,"length_nm":200,"core_cells":3,"length_cells":3,"gap_cells":2,"padding_cells":[]},
   ellipsoid: {"task":"ellipsoid","semiaxes_nm":[40,20,20],"n":[1.5,0.01],"wavelength_nm":10000,"diameter_cells":6},
   shellphase: {"task":"shellphase","source":"synth","kind":"synthetic","image":{"source":"synth","na":0.8,"magnification":20,"irradiance_W_m2":1000000,"x_m":[-0.000001,-5e-7,0,5e-7,0.000001],"y_m":[-0.000001,-5e-7,0,5e-7,0.000001],"detector":{"shape":[1,1],"center_m":[0,0],"pitch_m":[0.000002,0.000002]},"sphere":{"wavelength_nm":532,"radius_nm":60,"core_n":[1.7,0.03],"shell_n":[1.3,0.01]}},"reference":{"source":"ref","frequency_per_m":[50000,0],"field_sqrt_W_per_m":[[3,0],[0,0]]},"core_radii_nm":[29,32,35],"gain_sigma":0.02,"observations":[{"id":"a","phase_rad":0,"split":"fit","power_W":7.657468e-11,"sigma_W":5e-14},{"id":"b","phase_rad":1.5707963,"split":"fit","power_W":4.704739e-11,"sigma_W":5e-14},{"id":"c","phase_rad":3.14159265,"split":"fit","power_W":1.214724e-11,"sigma_W":5e-14},{"id":"d","phase_rad":0.785398,"split":"holdout","power_W":6.903909e-11,"sigma_W":5e-14}]},

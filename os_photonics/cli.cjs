@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  voxfocus: () => require("./voxfocus.cjs"),
   slabcircuit: () => require("./slabcircuit.cjs"),
   ellipsoid: () => require("./ellipsoid.cjs"),
   shellphase: () => require("./shellphase.cjs"),
