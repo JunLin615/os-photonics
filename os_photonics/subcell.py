@@ -1,0 +1,53 @@
+"""Transfer open2d absorption or linefocus heat to quarter-cell volumes."""
+from math import fsum, isclose, isfinite, prod
+
+
+def quarter_grid(heat):
+    """Uniformly fill each staggered half-volume. No subcell optical solve."""
+    grid, power, halves = heat["grid"], heat["power_W"], heat["half_cell_W"]
+    nx, ny, nz = grid["shape"]
+    h, length, d = grid["spacing_m"]
+    origin = grid["origin_m"]
+    source = heat["source"]
+    if (not isinstance(source, str) or not source.strip() or grid["frame"] != "bench"
+            or not all(type(x) is int and x > 0 for x in (nx, ny, nz)) or ny != 1
+            or len(origin) != 3 or not all(isfinite(x) and x > 0 for x in (h, length, d))):
+        raise ValueError("expected a labeled one-row bench volume")
+    spacing = [h/2, length, d/2]
+    shape = [2*nx, 1, 2*nz]
+    volume = prod(spacing)
+    if (not isfinite(volume) or volume <= 0 or any(
+            not (isfinite(o) and isfinite(o+n*s) and o < o+s/2 and o+(n-.5)*s < o+n*s)
+            for o, s, n in zip(origin, spacing, shape))):
+        raise ValueError("unresolved coordinates")
+    if halves is not None and set(halves) != {"x_minus", "x_plus", "z_minus", "z_plus"}:
+        raise ValueError("expected all staggered components")
+    for row in [power, grid["generation_W_m3"], *(halves or {}).values()]:
+        if len(row) != nx*nz or not all(isfinite(x) and x >= 0 for x in row):
+            raise ValueError("malformed power or density")
+    watts = [0.0]*(4*nx*nz)
+    deltas = []
+    for i, p in enumerate(power):
+        if not isclose(p, grid["generation_W_m3"][i]*volume*4, rel_tol=1e-10):
+            raise ValueError("power and density disagree")
+        z, x = divmod(i, nx)
+        pieces = []
+        for b, zn in enumerate(("z_minus", "z_plus")):
+            for a, xn in enumerate(("x_minus", "x_plus")):
+                w = p/4 if halves is None else (halves[xn][i]+halves[zn][i])/2
+                watts[(2*z+b)*2*nx+2*x+a] = w
+                pieces.append(w)
+        deltas.append(abs(fsum(pieces)-p))
+    total = fsum(watts)
+    if (not isclose(total, heat["total_W"], rel_tol=1e-10)
+            or fsum(deltas) > 1e-10*total or not all(isfinite(w/volume) for w in watts)):
+        raise ValueError("staggered source inconsistent with cell power")
+    offset = [0., 0., 0.]
+    if halves is not None:
+        for j, key in [(0, "x"), (2, "z")]:
+            offset[j] = spacing[j]/2*fsum(p-m for p, m in zip(
+                halves[key+"_plus"], halves[key+"_minus"]))
+    return dict(source=source, total_W=total, cell_l1_W=fsum(deltas),
+                moment_change_W_m=offset,
+                grid=dict(frame="bench", shape=shape, origin_m=list(origin), spacing_m=spacing,
+                          generation_W_m3=[w/volume for w in watts]))
