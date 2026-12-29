@@ -127,6 +127,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Free-space fields / 自由空间场
 
+- [polarchain](docs/polarchain.md) · Power-normalized polarization cascade / 通量归一的偏振级联
 - [polychromatic](docs/polychromatic.md) · Incoherent spectral PSF and OTF / 非相干多色点扩散与传递函数
 - [polarpsf](docs/polarpsf.md) · Polarized focal Stokes maps / 偏振焦面斯托克斯分布
 - [encircled](docs/encircled.md) · Encircled energy with missing samples / 缺测下的包围能量

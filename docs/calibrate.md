@@ -146,3 +146,23 @@ Combining both distinguishes every pair with minimum separation
 selected 为从零开始的探针序号，预测值按 retained 排列，weakest_pair
 指向原始候选。示例三种膜厚在 600 nm 均无反射，单测 400 或 900 nm
 仍有重合，合用后最小标准化距离约 29.67。只对给定候选集合有效。
+
+
+## Design transfer / 从设计到校准
+
+Use material_id for process labels in design, recipe, calibrate and jointfit.
+The older material spelling remains accepted. If both occur they must agree.
+For calibration declare the permitted thickness range and labels per
+deposition explicitly. No optical constants are inferred from the labels.
+
+Run `python examples/calibrated_dichroic.py` after installation. Synthetic
+D500 deposition scales and shared wavelength offsets are scored jointly.
+A withheld ellipsometric row at nominal 610 nm is reported without selection.
+Pump and signal use equal discrete powers at 40, 45 and 50 degrees in s and p,
+at physical 532 nm and 550–900 nm with 25 nm steps. The signal average gives
+the endpoints full weight. These fractions are conditional on these samples.
+
+设计与校准优先使用 material_id，兼容 material，两个标签冲突时报错。
+厚度与材料约束逐层显式提供。合成例把工艺候选和波长零点偏移共同评分，
+保留独立椭偏留出样本。再对每种保留膜系用真实工作波长计算泄漏和信号
+透过率。等权离散样本不代表连续光谱积分。

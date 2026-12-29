@@ -1,5 +1,6 @@
 "use strict";
 
+const label = require("./materials.cjs").label;
 const film = require("./film.cjs");
 const named = s=>typeof s==="string" && s.trim().length>0;
 const required = (ok,message)=>{ if (!ok) throw new RangeError(message); };
@@ -31,7 +32,8 @@ module.exports = function design({candidates,targets,scenarios=[],allowed_materi
         delta_nm.every(Number.isFinite))),"invalid thickness variation");
       const violations = [];
       const layers = stack.layers.map((l,i)=>{
-        const {thickness_nm:d,bounds_nm:b,material_id:name} = l;
+        const {thickness_nm:d,bounds_nm:b} = l;
+        const name=label(l);
         required(Number.isFinite(d) && d>=0 && Array.isArray(b) && b.length===2 &&
           b.every(Number.isFinite) && b[0]>=0 && b[0]<=b[1],"invalid process bounds");
         const thickness_nm = d*(1+relative)+(delta_nm?.[i]??0);

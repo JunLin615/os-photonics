@@ -84,3 +84,12 @@ const challenged=solve({...threeFilms,probe_plan:{count:2,max_sets:3},
   observations:[row,{...row,...probe,id:"held",split:"holdout",value:0.36}]});
 near(challenged.probe_plan.min_separation,pair.min_separation);
 near(challenged.retained.length,3);
+
+const canonical={...request,candidates:request.candidates.map(stack=>({
+  ...stack,layers:stack.layers.map(({material,...l})=>({...l,material_id:material}))
+}))}
+near(solve(canonical).retained.length,2)
+canonical.candidates[0].layers[0].material='other'
+let labelConflict=false
+try { solve(canonical) } catch (e) { labelConflict=e.message.includes('Conflicting') }
+if (!labelConflict) throw Error('conflicting material labels must fail')

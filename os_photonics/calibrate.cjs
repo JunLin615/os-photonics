@@ -1,5 +1,6 @@
 "use strict";
 
+const label = require("./materials.cjs").label;
 const film = require("./film.cjs");
 function check(valid, reason) {
   if (!valid) throw new RangeError(reason);
@@ -157,7 +158,8 @@ module.exports = function calibrate({candidates, observations, probes=[],probe_p
         check(Number.isFinite(min_nm) && Number.isFinite(max_nm)
           && min_nm>=0 && max_nm>=min_nm && Array.isArray(allowed) && allowed.length
           && allowed.every(v=>typeof v==="string" && v.trim()), "invalid constraint");
-        const {material,thickness_nm:d} = stack.layers[i];
+        const {thickness_nm:d} = stack.layers[i];
+        const material=label(stack.layers[i]);
         if (!allowed.includes(material) || !(d>=min_nm && d<=max_nm)) violations.push(i);
       });
       if (violations.length) {

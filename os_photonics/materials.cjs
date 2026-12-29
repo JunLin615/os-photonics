@@ -77,3 +77,9 @@ module.exports = function materials({material:spec,wavelengths_nm}) {
 };
 module.exports.indexAt = material;
 module.exports.analytic = analytic;
+
+module.exports.label = function label({material_id,material}) {
+  if (material_id!==undefined && material!==undefined && material_id!==material)
+    throw new RangeError('Conflicting material_id and material labels')
+  return material_id===undefined ? material : material_id
+}
