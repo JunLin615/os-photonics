@@ -59,3 +59,16 @@ for (const invalid of [{k_grid:[a,z,z]},{k_grid:[z,z,a]},
   try {guideheat({...input,...invalid});} catch {failed=true;}
   check(failed);
 }
+
+const exchange={incident_W:0.001,length_y_m:1e-4,reference_m:[0,0,0]};
+for (const polarization of ['TE','TM']) {
+  const run=side=>guideheat({...input,polarization,side,exchange}).exchange;
+  const left=run('left'),right=run('right');
+  const q=left.grid.generation_W_m3.filter(v=>v>0);
+  const reversed=right.grid.generation_W_m3.filter(v=>v>0);
+  check(q.length===4);
+  q.forEach((v,i)=>near(v/reversed[(i+2)%4],1));
+  if (polarization==='TM') check(q[0]>q[2] && q[0]>2*q[1]);
+  else near(q[0]/q[1],1);
+  near(left.residual_W,0,1e-13);
+}
