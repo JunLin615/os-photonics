@@ -156,8 +156,8 @@ function flux(state,incident) {
   },0)/incident[j][j][0]);
 }
 
-module.exports = function oblique({wavelength_nm:w, angle_deg:angle=0, incident_n:n=1,
-                                   substrate_n:ns, layers=[], excitation}) {
+function oblique({wavelength_nm:w, angle_deg:angle=0, incident_n:n=1,
+                                   substrate_n:ns, layers=[], excitation},gap) {
   if (![w,n,ns].every(positive) || !Number.isFinite(angle) || Math.abs(angle)>=90 ||
       !Array.isArray(layers)) throw Error('positive wavelength, real positive ports and |angle| < 90 required');
   const s=n*Math.sin(angle*Math.PI/180);
@@ -169,12 +169,25 @@ module.exports = function oblique({wavelength_nm:w, angle_deg:angle=0, incident_
   const ports=states.map(({G})=>scattering(G,incident,diagnostics));
   const rho=Array(layers.length+1), through=Array(layers.length);
   rho[layers.length]=mul(inverse,minus(incident,exit));
+  if(gap!==undefined){
+    if(!(Number.isFinite(gap)&&gap>=0&&ns>Math.abs(s)))
+      throw Error("Require propagating gap and nonnegative mirror spacing")
+    const delta=2*Math.PI*gap*Math.sqrt(ns*ns-s*s)/w
+    // PEC through a spacer: Y_load=i Y_exit cot(delta). Multiply
+    // numerator and denominator by sin(delta) to include zero spacing.
+    rho[layers.length]=matrix(2,2,(i,j)=>{
+      if(i!==j)return Z
+      const x=incident[i][i][0]*Math.sin(delta), y=exit[i][i][0]*Math.cos(delta)
+      return times([x,-y],reciprocal([x,y]))
+    })
+  }
   // Load each layer with the reflection from everything to its right.
   for (let i=layers.length-1;i>=0;i--) {
     const L=ports[i], load=rho[i+1];
     through[i]=mul(feedback(L.rb,load,diagnostics),L.t);
     rho[i]=sum(L.r,mul(L.tb,mul(load,through[i])));
   }
+  if(gap!==undefined)return profile(excitation,{layers,w,incident,states,rho,diagnostics})
   const r=rho[0], R=flux([...r,...mul(incident,r)],incident);
   let f=I;
   const power=[flux([...sum(I,r),...mul(incident,minus(I,r))],incident)];
@@ -242,4 +255,10 @@ function profile({source,jones,intervals:N=16,fields=false},{layers,w,incident,s
   })
   const A=rows.reduce((s,v)=>s+v.A,0),T=power(f)-power(mul(rho.at(-1),f))
   return {source,jones,intervals:N,R,T,A,balance_error:1-R-T-A,layers:rows}
+}
+
+module.exports=q=>oblique(q)
+module.exports.terminated=(q,gap)=>{
+  if(gap===undefined)throw Error("Missing mirror spacing")
+  return oblique(q,gap)
 }

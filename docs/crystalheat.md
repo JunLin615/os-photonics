@@ -34,3 +34,33 @@ does not resolve local peaks. Refine depth and receiver separately.
 86.18 μW，总功率不变。热学为均质导体、背面定温、横向周期边界，
 不含热致光学反馈。横向整格平均保留积分，但可能抹平窄条纹。
 禁止把各向异性场的分量独立平方后忽略介电张量交叉项。
+
+## Coherent mirror heating / 镜面反馈热源
+
+Supply optional top-level mirror_gap_nm for an ideal PEC at this
+nonnegative distance beyond the last layer in the transparent substrate.
+Every order must propagate in the spacer. Omitting the key leaves the
+substrate open. Zero spacing puts a field node at the rear interface.
+At one-way normal phase δ the load admittance is i Y_exit cot δ.
+Compute its reflection after multiplication by sin δ to include zero
+gap. Reconstruct the full standing wave before dissipating power.
+The mirror and gap generate no heat. [Tests](../tests/crystalheat.cjs)
+independently eliminate the mirror ports via [crystalports](crystalports.md),
+including non-normal incidence.
+
+Run `python examples/crystal_heat.py` with the two packages installed
+as in the [exchange workflow](../.github/workflows/exchange.yml).
+The second part fixes absorbed irradiance to 10⁷ W/m² using the external
+circuit for unit x input, scaling incident power separately at each gap.
+The area is 1.2 μm by 10 μm. The 425 nm film is thermally sunk at its
+rear face, with conductivity 1 W/(m K) and an insulated front. The
+thermal boundary is held fixed independently of the ideal optical gap.
+The grid first moment predicts mean front rise from absorbed power
+times mean distance to the sink divided by area and conductivity.
+Compare 8, 16 and 32 depth cells. No self-heating feedback on the indices.
+
+合成偏置薄膜的镜距为 75 和 225 nm，600 nm 正入射，每种情形均吸收
+约 0.12 mW。以膜中心为原点、+z 指向后表面，热源质心约为
++12.63 和 −26.60 nm，前表面温升约为 2.00 和 2.39 K。功率相同
+仍需保留深度分布。总瓦数、层间通量差、网格映射质心偏移与热端
+能量平衡分别检查。理想镜面不代表实际散热构件。
