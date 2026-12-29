@@ -798,3 +798,24 @@ floating point enclosure or statistical confidence guarantee.
 确认这个假设。示例中分别调整背景可使高相干分支符合两条读数，但同一个
 背景在作差后抵消，高分支被排除。possible 为外包，sufficient 为内包。
 两者之间保留未决。最多 12 条读数，角谱未通过采样检查时不作排除。
+
+#### A third angle / 留出角度
+
+Add `predict_angle_deg=30` to the angle_intervals call above. Keep
+the two readings unchanged. reading_ranges contains outer intervals for
+a new instrument reading with the same calibration before additional
+readout noise. At μ=21/128, unit gain and zero offset, direct propagation
+predicts about 0.555644. Test intersection with an observed interval
+including the new readout uncertainty. Agreement is a compatibility check.
+
+For each surviving polygon, each affine upper bound on By can be active
+where it lies below all others. Clip to that part before maximizing
+(Fnew + Enew + By)/y over its vertices. The denominator y remains positive.
+Repeat with lower bounds and −Enew for minima. A change of active bound
+can put an extremum inside the original polygon. Project bins separately
+and merge overlapping reading intervals without filling excluded gaps.
+
+在上例加入 predict_angle_deg=30，不把第三个读数用于拟合。预测沿用同一个
+增益和背景，返回读数区间并集。各段按当前起作用的背景约束再次裁剪，
+防止遗漏多条约束相交处的极值。新读数的不确定度需另行计入。区间相交只说明
+未排除此模型。

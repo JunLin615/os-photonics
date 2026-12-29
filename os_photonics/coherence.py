@@ -26,14 +26,40 @@ def _clip(poly, a, b, c):
     return out
 
 
-def _project(curves, readings, gain, offset, sign):
+def _predict(poly, lower, upper, curve, j):
+    # On a facet where one offset constraint is active, the reading
+    # is linear-fractional. Its extrema occur at clipped vertices.
+    f, g = curve["samples"][j:j+2]
+    error = curve["interpolation_error"]
+    result = []
+    for sides, direction in ((lower,-1), (upper,1)):
+        candidates = []
+        for active in sides:
+            part = poly
+            for other in sides:
+                part = _clip(part, *(direction*(a-b) for a,b in zip(active,other)))
+                if not part:
+                    break
+            a,b,c = active
+            for x,y in part:
+                value = (f+(g-f)*x+direction*error+a*x+b*y+c)/y
+                if not isfinite(value):
+                    raise ValueError("unresolved reading scale")
+                candidates.append(value)
+        if not candidates:
+            raise ValueError("unresolved active calibration facet")
+        result.append(min(candidates) if direction<0 else max(candidates))
+    return result
+
+
+def _project(curves, readings, gain, offset, sign, prediction=None):
     # x is local coherence fraction. y = 1/gain. Eliminate offset*y
     # by requiring every affine lower bound to lie below every upper.
     left, right = curves[0]["range"]
     size = len(curves[0]["samples"])-1
     step = (right-left)/size
     a, b = 1/gain[1], 1/gain[0]
-    intervals = []
+    intervals, images = [], []
     for j in range(size):
         lower, upper = [(0,offset[0],0)], [(0,offset[1],0)]
         for r, (lo,hi) in zip(curves,readings):
@@ -50,16 +76,18 @@ def _project(curves, readings, gain, offset, sign):
             if not polygon:
                 break
         if polygon:
+            if prediction is not None:
+                images.append(_predict(polygon,lower,upper,prediction,j))
             coords = [left+(j+t)*step for t,_ in polygon]
             lo, hi = min(coords), max(coords)
             if intervals and intervals[-1][1]>=lo:
                 intervals[-1][1] = max(intervals[-1][1],hi)
             else:
                 intervals.append([lo,hi])
-    return intervals
+    return intervals, images
 
 
-def angle_intervals(device, observations, *, gain, background, source):
+def angle_intervals(device, observations, *, gain, background, source, predict_angle_deg=None):
     """Readings are dimensionless ratios. Only the incidence angle varies."""
     if (not isinstance(source,str) or not source.strip() or device.get("task")!="walkoff"
             or "slit_coherence" not in device or "observed_T" in device["slit_coherence"]):
@@ -72,13 +100,24 @@ def angle_intervals(device, observations, *, gain, background, source):
            or set(row) != {"angle_deg","reading","source"} for row in observations):
         raise ValueError("each observation requires angle_deg, reading and source")
     batch = [dict(device,stack=dict(device["stack"],angle_deg=r["angle_deg"])) for r in observations]
+    if predict_angle_deg is not None:
+        batch.append(dict(device,stack=dict(device["stack"],angle_deg=predict_angle_deg)))
     results = [item["result"] for item in solve(batch)]
-    evidence = dict(device=device, observations=observations, gain=gain, background=background,
+    evidence = dict(predict_angle_deg=predict_angle_deg,device=device, observations=observations, gain=gain, background=background,
                     source=source, angular_changes=[r["angular"]["change"] for r in results])
     if any(r["status"]!="sampled" for r in results):
         return dict(evidence,status="unresolved")
     curves = [r["angular"]["slit_coherence"] for r in results]
-    outer = _project(curves,readings,gain,background,1)
-    inner = _project(curves,readings,gain,background,-1)
+    prediction = curves.pop() if predict_angle_deg is not None else None
+    outer, images = _project(curves,readings,gain,background,1,prediction)
+    inner, _ = _project(curves,readings,gain,background,-1)
+    if prediction is not None:
+        ranges = []
+        for lo, hi in sorted(images):
+            if ranges and ranges[-1][1]>=lo:
+                ranges[-1][1] = max(ranges[-1][1],hi)
+            else:
+                ranges.append([lo,hi])
+        evidence.update(prediction_curve=prediction, reading_ranges=ranges)
     return dict(evidence,status="inconsistent" if not outer else "sampled",
                 possible=outer, sufficient=inner, curves=curves)

@@ -1671,7 +1671,7 @@ scan = {"task":"walkoff","waist_nm":100000,"source":"synthetic","stack":{"substr
 observations = [dict(angle_deg=0,reading=[.610,.611],source="synthetic zero"),
                 dict(angle_deg=50,reading=[.447,.448],source="synthetic tilt")]
 calibration = dict(gain=[.99,1.01],background=[-.03,.03],source="synthetic common")
-shared = angle_intervals(scan, observations, **calibration)
+shared = angle_intervals(scan, observations, predict_angle_deg=30, **calibration)
 assert shared["status"]=="sampled"
 def contains(intervals, value):
     return any(lo<=value<=hi for lo,hi in intervals)
@@ -1683,3 +1683,17 @@ for curve, row in zip(shared["curves"], observations):
 conflict = [observations[0],dict(observations[0],reading=[.59,.60])]
 assert angle_intervals(scan,conflict,**calibration)["status"]=="inconsistent"
 print("Shared calibration", shared["possible"], shared["sufficient"])
+
+predicted = shared["reading_ranges"]
+probe = .5556436117166782
+assert contains(predicted,probe)
+assert not contains(predicted,.569)
+print("Predicted 30 degree reading", predicted)
+
+# Upper offset is min(u,1-u). Its maximum is at a crossing
+# inside the projected domain, not at the domain endpoints.
+from os_photonics.coherence import _project
+def chord(a,b):
+    return dict(range=[0,1],samples=[a,b],interpolation_error=0)
+_, bounds = _project([chord(1,0),chord(0,1)],[(0,1),(0,1)],(1,1),(-1,1),1,chord(0,0))
+assert bounds == [[-.5,.5]]
