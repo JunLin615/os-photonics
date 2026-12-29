@@ -12,8 +12,8 @@ module.exports=function bandbound({stack,range_nm,angle_deg=0,polarization,
     'Invalid angle or polarization')
   check(Number.isInteger(max_intervals) && max_intervals>=1 && max_intervals<=16384 &&
     Number.isFinite(tolerance) && tolerance>0 && tolerance<=1,'Invalid budget or tolerance')
-  const {media,thickness,solve,bounds}=configure(stack)
-  check(method==='reflection'||method==='transmission','Unknown enclosure method')
+  const {media,thickness,solve,bounds}=configure(stack,method==="affine"?require("./affine.cjs"):undefined)
+  check(method==='affine'||method==='reflection'||method==='transmission','Unknown enclosure method')
   const direct=method==='transmission'
   if (direct) check(stack.substrate_thickness_nm===undefined,'Direct disks exclude a rear face')
   const varied=angle_range_deg!==undefined||scale_range!==undefined||layer_radius_nm!==undefined
@@ -104,7 +104,7 @@ module.exports=function bandbound({stack,range_nm,angle_deg=0,polarization,
     const q0=lo.map(v=>Math.sqrt((v-sx1)*(v+sx1)))
     const q1=hi.map(v=>Math.sqrt((v-sx0)*(v+sx0)))
     // Use extrema of n independently, even for two correlated tables.
-    let min=0,max=1
+    let min=0,max=1,shared
     if (direct) {
       const limits=enclose(a,b)
       min=limits[0]
@@ -113,21 +113,51 @@ module.exports=function bandbound({stack,range_nm,angle_deg=0,polarization,
       const yl=lo.map((v,i)=>Math.log(polarization==='s'?q0[i]:v*v/q1[i]))
       const yh=hi.map((v,i)=>Math.log(polarization==='s'?q1[i]:v*v/q0[i]))
       const interfaces=lo.slice(1).map((_,i)=>[(yl[i]-yh[i+1])/2,(yh[i]-yl[i+1])/2])
+      if(method==='affine') {
+        // For fixed indices log(Yi/Yj) is monotone in transverse
+        // momentum squared. At fixed momentum p admittance can also
+        // attain a minimum at n=sqrt(2)*sx.
+        const endpoints=[sx0,sx1].map(sx=>lo.map((v,i)=>{
+          const y=n=>Math.log(polarization==='s'?Math.sqrt((n-sx)*(n+sx)):
+            n*n/Math.sqrt((n-sx)*(n+sx)))
+          const a=y(v),b=y(hi[i]),critical=Math.SQRT2*sx
+          return [polarization==='p'&&v<critical&&critical<hi[i]?y(critical):Math.min(a,b),Math.max(a,b)]
+        }))
+        interfaces.forEach((range,i)=>{
+          range[0]=Math.min(...endpoints.map(s=>(s[i][0]-s[i+1][1])/2))
+          range[1]=Math.max(...endpoints.map(s=>(s[i][1]-s[i+1][0])/2))
+        })
+      }
       const phases=thickness.map((d,i)=>[
-        4*pi*(d*factors[0]-radius[i])*q0[i+1]/b,4*pi*(d*factors[1]+radius[i])*q1[i+1]/a])
-      const [r0,r1]=bounds(interfaces,phases)
+        4*pi*(d*factors[0]-radius[i])*q0[i+1]/b,4*pi*(d*factors[1]+radius[i])*q1[i+1]/a,
+        4*pi*radius[i]*q0[i+1]/b,
+        2*pi*Math.max(0,d-radius[i]/factors[0])*q0[i+1]*(factors[1]/a-factors[0]/b)])
+      const range=bounds(interfaces,phases)
+      shared=range.shared
+      const [r0,r1]=range
       min=1-r1
       max=1-r0
     }
     const sample=at(mid).T
     check([left.T,right.T,sample].every(t=>t>=min-1e-9 && t<=max+1e-9),'Inconsistent band enclosure')
-    return {range_nm:[a,b],min,max,sample,weight:active ? integrate(a,b,rate)/unfiltered_e_s : (b-a)/span}
+    return {shared,range_nm:[a,b],min,max,sample,weight:active ? integrate(a,b,rate)/unfiltered_e_s : (b-a)/span}
   }
   let leaves=axis.slice(1).map((v,i)=>interval(axis[i],v))
-  let lower,upper,midpoint
+  let lower,upper,midpoint,shared_gain
   for (;;) {
     const sum=key=>leaves.reduce((s,c)=>s+c.weight*c[key],0)
     lower=sum('min')
+    shared_gain=0
+    if(method==='affine') {
+      const signed=thickness.map(()=>0)
+      let support=0
+      for(const row of leaves) row.shared?.forEach((v,i)=>{
+        signed[i]+=row.weight*v
+        support+=row.weight*Math.abs(v)
+      })
+      shared_gain=Math.max(0,support-signed.reduce((s,v)=>s+Math.abs(v),0)-1e-12)
+      lower+=shared_gain
+    }
     upper=sum('max')
     midpoint=sum('sample')
     if (upper-lower<=tolerance || leaves.length===max_intervals) break
@@ -144,9 +174,10 @@ module.exports=function bandbound({stack,range_nm,angle_deg=0,polarization,
     leaves=next
   }
   leaves.sort((a,b)=>a.range_nm[0]-b.range_nm[0])
+  for(const row of leaves) delete row.shared
   const response=active ? {receiver,incident_W,unfiltered_e_s,
     transmitted_e_s:[lower*unfiltered_e_s,upper*unfiltered_e_s]} : {}
-  return {...response,...(varied?{angle_range_deg:angles,scale_range:factors,layer_radius_nm:radii,sample_scale:scale}:{}),method,measure:active?'photoelectrons':'uniform_nm',
+  return {...response,...(method==="affine"?{shared_gain}:{}),...(varied?{angle_range_deg:angles,scale_range:factors,layer_radius_nm:radii,sample_scale:scale}:{}),method,measure:active?'photoelectrons':'uniform_nm',
     angle_deg,polarization,range_nm,tolerance,mean_T:[lower,upper],
     midpoint_T:midpoint,evaluations:cache.size,intervals:leaves,
     status:upper-lower<=tolerance?'bounded':'unresolved'}
