@@ -48,3 +48,26 @@ of the uniform pupil with independent cylindrical scattering amplitudes.
 采集角区间的边缘面板按交叠比例计算。收敛状态只针对线性方程，另需检查
 瞳面角度积分、空间网格、开放边界及连续远场的功率闭合。热源按台架坐标
 和 SI 单位输出，位移只改变焦点相对器件的位置。
+
+## Thermal moment check / 热源一阶矩
+
+Install the [paired snapshot](../README.md) and run `python examples/focus_heat.py`.
+Use `from os_photonics.subcell import quarter_grid` and pass either a linefocus
+heat object or an open2d absorption object. quarter_grid returns a bench grid
+with the same corner and y length, halved x and z spacing, x-fastest W/m³.
+TE center power divides evenly. For TM allocate each staggered half-cell loss
+equally to its two quadrants. moment_change_W_m is the change from assigning
+all power at parent centers. This is a uniform half-cell reconstruction,
+not a field refinement or localization of material within a curved cell.
+
+Two identical absorbing regions exchange roles under opposite ±π/2 pupil
+phase steps. Compare source watts, reflected x centroid about the object
+center, heat rejected at the fixed left face and mean far-face temperature.
+With homogeneous conductivity and insulated other boundaries the latter
+rise equals the source first moment about the fixed face divided by area
+and conductivity. The equal-power constraint alone cannot test the mapping.
+
+双半瞳相对相位反转使左右热源交换，吸收总量不变。把 TM 每个交错半格的
+功率均分到对应两个四分之一格，保留左右和前后偏置。示例以左边界为原点
+独立核对一阶矩与远端平均温升，其他各面绝热。这里只检验热源映射，
+未解决真实材料内部的亚格场。

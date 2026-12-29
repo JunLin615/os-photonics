@@ -25,7 +25,11 @@ synthetic inputs. A test can pass by correctly identifying a failure.
 | [Joint calibration](../examples/calibrated_dichroic.py) | Shared wavelength offset and independent ellipsometry rows | Discrete hypotheses for one specimen |
 | [Cavity](../benchmarks/cavity_pole.py) | Complex scattering and half-power width against characteristic matrices | Wider fit fails passivity |
 | [Periodic strip](../benchmarks/yee_strip.py) | Window, time step and mesh compared to discrete outgoing solution, then Fourier orders | Both polarizations exceed mesh tolerance |
-| [Open cylinder](../benchmarks/open_cylinder.py) | Harmonics, finite differences and TE integral, field and cross sections | TM staircase error |
+| [Finite array](../benchmarks/strip_array.py) | TE/TM finite and infinite lattice, independent Fourier discretization and PML changes | Continuous spectrum samples, not efficiencies |
+| [Focused cylinder](../benchmarks/line_focus.py) | Uniform pupil Fourier moments predict collected, scattered and absorbed powers | Uniform host and invariance along y |
+| [Phase reversal](../examples/focus_heat.py) | Equal absorbed power and mirrored thermal first moment | Uniform quadrant reconstruction |
+| [Index witness](../examples/index_witness.py) | Bulk dispersion, thickness compensation, polarized power and lossy band integral | Fixed lines, independent errors |
+| [Open cylinder](../benchmarks/open_cylinder.py) | Harmonics, finite differences and TE/TM integrals, field and cross sections | TM staircase error |
 | [Guide cascade](../benchmarks/guide_pair.py) | Unsplit box vs guided or all propagating channel connections | Omitted near fields and reflecting walls |
 | [Two-axis heat](../examples/finite_heat.py), [sphere](../examples/sphere_heat.py) | Transfer to pinned Physics receiver and compare with first spatial moments | Homogeneous conductivity and insulated sides |
 
