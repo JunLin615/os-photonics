@@ -86,6 +86,11 @@ module.exports = {
     "description": "Interpolated Jones matrices / 琼斯矩阵响应表",
     "guide": "docs/jonestable.md"
   },
+  "pairband": {
+    "group": "Coatings / 膜系",
+    "description": "Periodic filter band enclosures / 周期膜斜入射范围",
+    "guide": "docs/pairband.md"
+  },
   "design": {
     "group": "Design and data / 设计和数据",
     "description": "compare constrained candidates / 约束下比较方案",

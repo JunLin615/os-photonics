@@ -2,6 +2,7 @@
 
 // Public synthetic requests. Keep each independent of local files and network.
 module.exports = {
+  pairband: {"task":"pairband","source":"synthetic secondary","low_n":1.45,"high_n":1.508,"pairs":160,"design_nm":532,"range_deg":[0,5],"high_scale":[0.999,1.001],"low_scale":[0.999,1.001],"polarization":"p","bands_nm":[[531.99,532.01],[550,551],[600,605]]},
   subfocus: {"task":"subfocus","source":"synthetic line pupil","device":{"wavelength_nm":532,"pitch_nm":20,"indices":[[1.3,[1.45,0.02],1.3]],"substrate_n":1.5,"gap_nm":30,"polarization":"TM"},"power_W":0.001,"length_y_m":0.00001,"pupil":[{"amplitude":[1,0],"range_deg":[-45,45]}],"focus_nm":[0,-40]},
   rectbound: {"task":"rectbound","wavelength_nm":1550,"n_core":3.48,"n_clad":1.44,"core_nm":[500,220],"box_nm":[1100,820],"polarization":"Ex"},
   substrate2d: {"task":"substrate2d","wavelength_nm":532,"pitch_nm":20,"indices":[[1.3,[1.45,0.02],1.3]],"substrate_n":1.5,"gap_nm":30,"polarization":"TM","angle_deg":25},
