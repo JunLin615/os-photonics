@@ -63,3 +63,5 @@ max_depth=18 时 s、p 各用 8、175 个矩形，透射率上估约 0.11806、
 0.14999。后者接近限值是自适应划分的停止结果。最高直接采样仍为
 0.14122。仅覆盖共同厚度比例，未处理层间独立误差、折射率变化或连续
 信号波段。
+
+For finite substrates see [finite plate / 有限基底](bandbound.md#finite-plate--有限基底).

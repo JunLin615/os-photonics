@@ -57,3 +57,18 @@ for scale in (0.99, 1, 1.01):
     fraction = [sum(d["transmitted_e_s"][j] for d in data)/base for j in (0, 1)]
     assert fraction[0] > 0.70
     print(json.dumps(dict(scale=scale, detected_fraction=fraction)))
+
+# Keep the thick condition. A rear treatment changes the physical device.
+for rear in ([], [dict(n=1.25, thickness_nm=145)]):
+    plate = dict(device, substrate_thickness_nm=1e6, coherence=0, back_layers=rear)
+    data = [v["result"] for v in solve([
+        dict(task="bandbound", stack=plate, polarization=p, range_nm=[550, 900], angle_deg=45,
+             receiver=receiver, max_intervals=1024) for p in ("s", "p")])]
+    assert all(d["status"] == "bounded" for d in data)
+    bounds = [sum(d["mean_T"][j] for d in data)/2 for j in (0, 1)]
+    if not rear:
+        bare_upper = bounds[1]
+        assert bounds[0] > 0.70
+    else:
+        assert bounds[0] > bare_upper
+    print(json.dumps(dict(thick_plate_rear=rear, detected_fraction=bounds)))
