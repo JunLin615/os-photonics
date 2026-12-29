@@ -242,3 +242,7 @@ assert abs(by_name["filmports"]["absorbed_W_m"] - 0.71486919544) < 1e-9
 
 assert abs(by_name["ring"]["samples"][0]["drop_power"] - 1) < 1e-12
 assert abs(by_name["ellipsometry"]["samples"][0]["psi_deg"] - 16.874494298) < 1e-8
+
+assert abs(by_name["launch"]["modes"][0]["forward_W_m"] - 0.582554) < 1e-6
+assert by_name["zernike"]["coverage"] == 0.75
+assert abs(by_name["zernike"]["coefficients_m"][2] + 1e-9) < 1e-20

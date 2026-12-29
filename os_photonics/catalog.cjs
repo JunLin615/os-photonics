@@ -116,6 +116,11 @@ module.exports = {
     "description": "multi-plane phase retrieval / 多平面相位恢复",
     "guide": "docs/retrieval.md"
   },
+  "zernike": {
+    "group": "Free-space fields / 自由空间场",
+    "description": "Weighted Zernike fit on irregular pupils / 不规则瞳面加权泽尼克拟合",
+    "guide": "docs/zernike.md"
+  },
   "grating": {
     "group": "Scattering / 散射",
     "description": "periodic TE / TE 光栅",
@@ -230,6 +235,11 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "single and add-drop resonators / 微环谐振器",
     "guide": "docs/ring.md"
+  },
+  "launch": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Gaussian beam coupling to slab modes / 高斯束与平板导模耦合",
+    "guide": "docs/launch.md"
   },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",

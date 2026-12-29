@@ -2,6 +2,8 @@
 
 // Public synthetic requests. Keep each independent of local files and network.
 module.exports = {
+  launch: {"task":"launch","wavelength_nm":1000,"n_core":1.6,"n_clad":1.45,"thickness_nm":800,"polarization":"TE","beams":[{"waist_nm":1800,"power_W_m":1,"medium_n":1.5}]},
+  zernike: {"task":"zernike","frame":"bench","source":"synthetic","center_m":[0,0,0],"radius_m":0.001,"points_m":[[0,0,0],[0.001,0,0],[0,0.001,0],[-0.001,0,0]],"area_m2":[1e-7,1e-7,1e-7,1e-7],"opd_m":[0,2e-9,-2e-9,null],"modes":[[0,0],[1,1],[1,-1]]},
   ring: {"task":"ring","wavelengths_nm":[1000],"length_nm":100000,"n_eff":1.5,"coupling_power":0.2,"drop_coupling_power":0.2},
   ellipsometry: {"task":"ellipsometry","reference":"ray","stack":{"substrate_n":1.5},"samples":[{"wavelength_nm":532,"angle_deg":45}]},
   filmports: {"task":"filmports","wavelength_nm":600,"substrate_n":1,"polarization":"s","incident":[[1,0],[1,0]],"layers":[{"n":[2,0.3],"thickness_nm":20}]},
