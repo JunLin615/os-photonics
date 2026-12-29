@@ -56,3 +56,23 @@ for(const polarization of ["s","p"]){
   const shifted=run({...q,stack,angular_samples:256,transmission_x_nm:-q.waist_nm})
   check(shifted.angular.matched_T<.01)
 }
+
+// Vary physical thickness while keeping both receiving modes fixed.
+for(const coherence of [0,.75,1]){
+  const stack={...q.stack,coherence,layers:[{n:[1.85,.04],thickness_nm:90}]}
+  const input={...q,stack,waist_nm:1150000,reflection_x_nm:190000,
+    transmission_x_nm:750000,thickness_radius_nm:37}
+  const r=run(input)
+  for(let i=-12;i<=12;i++){
+    const actual=run({...input,thickness_radius_nm:undefined,
+      stack:{...stack,substrate_thickness_nm:stack.substrate_thickness_nm+i*37/12}})
+    for(const name of ["reflection","transmission"])for(const key of ["total","coupled"]){
+      const [lo,hi]=r[name].bounds[key],v=actual[name][key]
+      check(v>=lo-1e-11&&v<=hi+1e-11)
+    }
+  }
+}
+const normal=run({...q,thickness_radius_nm:200,stack:{...q.stack,angle_deg:0}})
+const fresnel=.04
+check(normal.transmission.bounds.total[0]<=((1-fresnel)/(1+fresnel))**2)
+near(normal.transmission.bounds.total[1],1)

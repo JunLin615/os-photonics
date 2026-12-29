@@ -6,7 +6,7 @@ const dot=([a,b],[c,d])=>a*c+b*d
 const mag=a=>Math.hypot(...a)
 
 module.exports=function walkoff({source,stack,waist_nm:w,reflection_x_nm:xr=0,
-  transmission_x_nm:xt,angular_samples,returns:n=24,atol=1e-8}){
+  transmission_x_nm:xt,thickness_radius_nm:radius,angular_samples,returns:n=24,atol=1e-8}){
   if(typeof source!=="string"||!source.trim()||!(Number.isFinite(w)&&w>0)||
     !Number.isInteger(n)||n<1||n>512||!(Number.isFinite(atol)&&atol>0))
     throw Error("Invalid Gaussian footprint or return budget")
@@ -37,12 +37,44 @@ module.exports=function walkoff({source,stack,waist_nm:w,reflection_x_nm:xr=0,
     if(![total,coupled,truncation].every(Number.isFinite))throw Error("Unresolved path sum")
     return {total,coupled,center_nm:center,truncation}
   }
+  function enclose(amps,offset,center,error){
+    const d=stack.substrate_thickness_nm
+    if(!(Number.isFinite(radius)&&radius>=0&&radius<d)||stack.alpha_power_m_inv)
+      throw Error("Thickness band requires a lossless substrate and radius smaller than thickness")
+    const shift=Math.abs(step)*radius/d
+    const phase=4*Math.PI*front.indices.at(-1)[0]*Math.cos(theta)*radius/stack.wavelength_nm
+    if(!Number.isFinite(shift+phase))throw Error("Thickness band overflow")
+    const weight=(x,r)=>[overlap(Math.abs(x)+r),overlap(Math.max(0,Math.abs(x)-r))]
+    const proj=amps.map((_,i)=>weight((i+offset)*step-center,(i+offset)*shift))
+    const total=[-error,error],coupled=[-error,error]
+    function accumulate(bounds,lo,hi,a,b){
+      bounds[0]+=lo*(lo>=0?a:b)
+      bounds[1]+=hi*(hi>=0?b:a)
+    }
+    for(let i=0;i<amps.length;i++)for(let j=0;j<=i;j++){
+      const k=i-j,scale=(k?2*mu**k:1)*mag(amps[i])*mag(amps[j])
+      if(!scale)continue
+      // Distance to a constructive phase in [0,pi]. Coherence multiplies
+      // the harmonic, while a physical thickness shift rotates its phase.
+      const [a,b]=amps[i],[c,e]=amps[j]
+      const angle=Math.abs(Math.atan2(b*c-a*e,a*c+b*e))
+      const lo=scale*Math.cos(Math.min(Math.PI,angle+k*phase))
+      const hi=scale*Math.cos(Math.max(0,angle-k*phase))
+      accumulate(total,lo,hi,...weight(k*step,k*shift))
+      accumulate(coupled,lo,hi,proj[i][0]*proj[j][0],proj[i][1]*proj[j][1])
+    }
+    return {total,coupled}
+  }
   const R=[front.r,coefficient],T=[[t0,0]]
   for(let i=1;i<=n;i++){
     T.push(mul(T.at(-1),g))
     if(i<n)R.push(mul(R.at(-1),g))
   }
   const reflection=sum(R,0,xr),transmission=sum(T,step/2,xt)
+  if(radius!==undefined){
+    reflection.bounds=enclose(R,0,xr,reflection.truncation)
+    transmission.bounds=enclose(T,.5,xt,transmission.truncation)
+  }
   const residual=1-reflection.total-transmission.total
   const angular=angular_samples===undefined?undefined:spectrum(stack,w,xr,xt,angular_samples,atol)
   if(angular)angular.minus_rigid={R:angular.R-reflection.total,T:angular.T-transmission.total,
