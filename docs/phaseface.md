@@ -37,3 +37,44 @@ t 的密度为 2(1−t)，0≤t≤1。零级复振幅为 4/π²+i 2/π，功率�
 归一化相位面。规定每 K 增加 200 nm 光程，沿用相同的 u,v 节点，
 独立探测光均匀照明，波长 633 nm。零级约 0.68749。这个比例来自
 规定映射，未求真实材料系数、相位面变形或亚波长传输。
+
+## Rectangular time exposure / 有限曝光
+
+```python
+from os_photonics import solve
+q = solve({"task":"examples"})["phaseface"]
+q["orders"] = [[0,0]]
+q["opd_nm"] = [[633*f*(u-.5) for u,v in q["receiver_uv"]["vertices"]]
+               for f in [0,2]]
+q["exposure"] = dict(times_s=[0,2],window_s=[1,2],clock="synthetic common",
+                     interpolation="linear",theta_rad=0,rate_e_s=1000)
+print(solve(q)["result"])
+```
+
+Supply a row of signed unwrapped OPDs per timestamp on a common calibrated
+clock. Linear interpolation explicitly prescribes the motion between samples.
+The pupil must cover the square. Missing coverage, unknown motion or excess
+work yields unresolved. Use relative seconds close to the shutter and keep
+phases well resolved in floating point.
+
+Each order is a separate experiment with unit reference amplitude in that
+receiver, equal input arms, fixed phase step θ and a linear detector.
+For instantaneous projection A and N = rate_e_s × exposure duration,
+expected_e gives N times the averages of (1+|A|² ± 2 Re(exp(iθ) A))/4.
+The orthogonal signal contributes rejected_e = N (1−mean_power)/2.
+These three channels sum to N. No shot noise, saturation or clock error.
+
+Clip every linear interval to the shutter. D is the range of nodal phase
+changes including zero over each clipped interval. Every amplitude term
+has phase change bounded by D. Each term of power uses a difference of
+two such changes, also bounded by D since both lie in the same range.
+Use P subdivisions so D/P ≤ 0.5. The four-point Gauss remainder on each
+normalized panel is at most (4!)⁴/(9 (8!)³) (D/P)⁸ by the eighth derivative
+bound. time_error_bound sums these by duration for mean complex amplitude
+and mean power, excluding roundoff and modeling error.
+
+合成斜坡每秒增加一波，零级瞬时振幅 sin(πt)/(πt)。0 至 2 秒内，
+平均振幅约 0.225706，平均功率 0.237485。中点取样会得到零，
+平均振幅的模平方也只有约 0.05094。单看 1 至 2 秒，平均振幅
+为负，两个端口预期电子数依次约 186.85、324.93，另约 488.22
+落在正交模式。tests/phaseface.cjs 用独立 Simpson 积分核对。
