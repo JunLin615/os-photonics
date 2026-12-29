@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  subcylinder: () => require("./subcylinder.cjs"),
   rectband: () => require("./rectband.cjs"),
   striplimit: () => require("./striplimit.cjs"),
   lineref: () => require("./lineref.cjs"),

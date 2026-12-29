@@ -511,6 +511,11 @@ module.exports = {
     "description": "Coherent focus above a substrate / 基底上方相干线聚焦",
     "guide": "docs/subfocus.md"
   },
+  "subcylinder": {
+    "group": "Scattering / 散射",
+    "description": "Cylinder above a substrate / 基底上方圆柱多极解",
+    "guide": "docs/subcylinder.md"
+  },
   "striplimit": {
     "group": "Scattering / 散射",
     "description": "Finite-width TM field derivative / 有限宽度 TM 场导数",
