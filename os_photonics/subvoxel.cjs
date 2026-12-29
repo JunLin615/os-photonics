@@ -226,7 +226,7 @@ module.exports=function subvoxel(input) {
     diagnostics:{...result.diagnostics,grid_refinement_verified:false,green_change,distinct_pairs,angular_change,balance,
       feedback_rtol:tol,quadrature_rtol,panels:2*N,azimuth_nodes:2*M},
     ...(sphere?{sphere:result.sphere}:{}),moments,
-    ...(pupil?{collection:collect(pupil,spectrum,k,m,N,M,fine.scattering_nm2,status,quadrature_rtol)}:{})};
+    ...(pupil?{collection:collect(pupil,spectrum,k,m,N,M,fine.scattering_nm2,status,quadrature_rtol,sites)}:{})};
 };
 
 
@@ -242,14 +242,31 @@ function aperture(request,host,glass,polarization) {
     (analyzer!==undefined&&(!Array.isArray(analyzer)||analyzer.length!==3||
       !analyzer.every(Number.isFinite)||Math.abs(Math.hypot(...analyzer)-1)>1e-14)))
     throw Error("invalid annulus, azimuth sector, analyzer or Stokes inconsistent with x/y drive");
-  return {side,na,inner_na,azimuth_deg,span_deg,analyzer:analyzer??null,host,stokes};
+  let receive;
+  if(request.receive!==undefined) {
+    const {source,irradiance_W_m2,reference_sqrt_W,phase_rad,origin_xy_nm=[0,0]}=request.receive??{};
+    const pair=a=>Array.isArray(a)&&a.length===2&&a.every(Number.isFinite);
+    if (!analyzer||typeof source!=="string"||!source.trim()||!positive(irradiance_W_m2)||
+        !pair(reference_sqrt_W)||!pair(origin_xy_nm)||!Array.isArray(phase_rad)||
+        !phase_rad.length||phase_rad.length>48||!phase_rad.every(Number.isFinite))
+      throw Error("receive requires analyzer, source, irradiance, complex reference and 1–48 phases");
+    receive={source,irradiance_W_m2,reference_sqrt_W,phase_rad,origin_xy_nm};
+  }
+  return {side,na,inner_na,azimuth_deg,span_deg,analyzer:analyzer??null,host,stokes,receive};
 }
 
-function collect(pupil,spectrum,k,m,N,M,total,sourceStatus,tol) {
-  const {host,...config}=pupil;
+function collect(pupil,spectrum,k,m,N,M,total,sourceStatus,tol,sites) {
+  const {host,receive,...config}=pupil;
   const {side,na,inner_na,azimuth_deg,span_deg,analyzer}=config;
   const top=side==="upper",lo=inner_na/host,hi=na/host;
   const U=Math.sqrt((m-1)*(m+1)),center=azimuth_deg*pi/180,span=span_deg*pi/180;
+  const index=top?1:m;
+  const stop=q=>Math.sqrt((index-q)*(index+q));
+  const omega=span*(hi-lo)*(hi+lo)/(index*(stop(lo)+stop(hi)));
+  const [dx,dy]=receive?receive.origin_xy_nm.map((t,j)=>t-sites[0][j]):[0,0];
+  if (receive&&(!(omega>0)||sites.some(([x,y])=>
+    k*hi*Math.hypot(receive.origin_xy_nm[0]-x,receive.origin_xy_nm[1]-y)>24)))
+    throw Error("unresolved receive aperture or origin");
   // Project electric amplitudes before squaring for nearly dark analyzers.
   let project;
   if (analyzer) {
@@ -263,6 +280,7 @@ function collect(pupil,spectrum,k,m,N,M,total,sourceStatus,tol) {
       array(count,j=>[...phase(center+span*(j+shift)/count),span/count]):
       voxel.quadrature(count).map(({mu,weight})=>[...phase(center+span*mu/2),span*weight/2]);
     const stokes_nm2=[0,0,0,0];
+    let amplitude_nm=zero();
     let s_nm2=0,p_nm2=0,ordinary_nm2=0,supercritical_nm2=0,selected_nm2=0;
     function ring(w,v,q,W,evanescent) {
       const sFactor=top?[(w[0]-v)/(w[0]+v),0]:divide(scale(w,2),add(w,[v,0]));
@@ -278,7 +296,16 @@ function collect(pupil,spectrum,k,m,N,M,total,sourceStatus,tol) {
         const [u,vv]=mul(conj(x),y);
         stokes_nm2[0]+=X+Y; stokes_nm2[1]+=X-Y;
         stokes_nm2[2]+=2*W0*u; stokes_nm2[3]+=2*W0*vv;
-        selected_nm2+=project?W0*abs2(project(x,y)):X+Y;
+        const field=project?project(x,y):null;
+        selected_nm2+=project?W0*abs2(field):X+Y;
+        if (receive) {
+          // Flux amplitude per sqrt(sr) includes sqrt(m) v/w. The
+          // solid-angle Jacobian cancels its modulus except 1/sqrt(m),
+          // leaving |w|/w = -i for supercritical transmission.
+          const offset=phase(k*q*(a*dx+b*dy));
+          const f=mul(field,evanescent?mul(offset,[0,-1]):offset);
+          amplitude_nm=add(amplitude_nm,scale(f,k*k*W*weight/Math.sqrt(index*omega)));
+        }
         s_nm2+=W0*abs2(s); p_nm2+=W0*abs2(p);
         if (evanescent) supercritical_nm2+=X+Y;
         else ordinary_nm2+=X+Y;
@@ -305,7 +332,8 @@ function collect(pupil,spectrum,k,m,N,M,total,sourceStatus,tol) {
       });
     }
     const collected_nm2=stokes_nm2[0];
-    return {stokes_nm2,s_nm2,p_nm2,ordinary_nm2,supercritical_nm2,collected_nm2,selected_nm2};
+    return {stokes_nm2,s_nm2,p_nm2,ordinary_nm2,supercritical_nm2,collected_nm2,selected_nm2,
+      ...(receive?{amplitude_nm}:{})};
   }
   const fine=render(2*N,2*M,.5);
   function change(row) {
@@ -313,11 +341,43 @@ function collect(pupil,spectrum,k,m,N,M,total,sourceStatus,tol) {
       ...["ordinary_nm2","supercritical_nm2","s_nm2","p_nm2","selected_nm2"]
         .map(key=>Math.abs(row[key]-fine[key])));
   }
-  const radial_nm2=change(render(N,2*M,.5)),azimuth_nm2=change(render(2*N,M,.125));
+  const radial=render(N,2*M,.5),azimuth=render(2*N,M,.125);
+  const radial_nm2=change(radial),azimuth_nm2=change(azimuth);
   const relative=Math.max(radial_nm2,azimuth_nm2)/Math.max(fine.collected_nm2,Number.MIN_VALUE);
   if (!Number.isFinite(relative)) throw Error("nonfinite pupil response");
   const status=sourceStatus!=="computed"?"source_unresolved":
     relative>tol?"quadrature_unresolved":"computed";
-  return {...config,...fine,status,fraction:total?fine.collected_nm2/total:null,
+  const {amplitude_nm,...powers}=fine;
+  return {...config,...powers,status,fraction:total?fine.collected_nm2/total:null,
+    ...(receive?{receive:balancePort(receive,status,omega,fine,radial,azimuth,tol)}:{}),
     diagnostics:{radial_nm2,azimuth_nm2,relative,panels:2*N,azimuth_nodes:2*M}};
+}
+
+
+function balancePort(request,sourceStatus,solid_angle_sr,fine,radial,azimuth,tol) {
+  const {irradiance_W_m2,reference_sqrt_W,phase_rad}=request;
+  const {amplitude_nm,selected_nm2}=fine;
+  const amplitudeChange=row=>Math.sqrt(abs2(sub(amplitude_nm,row.amplitude_nm)));
+  const radial_nm=amplitudeChange(radial),azimuth_nm=amplitudeChange(azimuth);
+  const error_nm=Math.max(radial_nm,azimuth_nm);
+  const relative=error_nm/Math.max(Number.MIN_VALUE,Math.sqrt(selected_nm2));
+  const signal_sqrt_W=scale(amplitude_nm,Math.sqrt(irradiance_W_m2)*1e-9);
+  const signal_W=abs2(signal_sqrt_W),reference_W=abs2(reference_sqrt_W);
+  const cross_W=mul(signal_sqrt_W,conj(reference_sqrt_W));
+  const coupled_nm2=abs2(amplitude_nm);
+  const efficiency=selected_nm2?coupled_nm2/selected_nm2:null;
+  const fringe_change_W=2*Math.sqrt(reference_W)*error_nm*Math.sqrt(irradiance_W_m2)*1e-9;
+  const frames=phase_rad.map(t=>{
+    const r=mul(reference_sqrt_W,phase(t));
+    const plus_W=abs2(add(signal_sqrt_W,r))/2,minus_W=abs2(sub(signal_sqrt_W,r))/2;
+    const balanced_W=2*mul(cross_W,phase(-t))[0];
+    return {phase_rad:t,plus_W,minus_W,balanced_W};
+  });
+  if (![relative,fringe_change_W,signal_W,reference_W,...cross_W,coupled_nm2,
+      ...frames.flatMap(Object.values)].every(Number.isFinite)) throw Error("nonfinite port response");
+  const status=sourceStatus!=="computed"?"source_unresolved":
+    relative>tol||coupled_nm2>selected_nm2*(1+tol)?"quadrature_unresolved":"computed";
+  return {...request,status,solid_angle_sr,amplitude_nm,coupled_nm2,efficiency,
+    signal_sqrt_W,signal_W,reference_W,cross_W,frames,
+    diagnostics:{radial_nm,azimuth_nm,relative,fringe_change_W}};
 }
