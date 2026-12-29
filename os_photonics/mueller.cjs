@@ -71,7 +71,7 @@ function leastSquares(cols,b,tol) {
 
 // Hermitian H represented by [[Re H,-Im H],[Im H,Re H]].
 // The real symmetric eigenproblem has two copies of each eigenvalue.
-function eigenvalues(h) {
+function eigenvalues(h,V) {
   for (let sweep=0;sweep<64;sweep++) {
     let done=true;
     for (let p=0;p<7;p++) for (let q=p+1;q<8;q++) {
@@ -85,6 +85,10 @@ function eigenvalues(h) {
         h[p][k]=h[k][p]=c*u-s*v;
         h[q][k]=h[k][q]=s*u+c*v;
       }
+      if(V)for(const row of V){
+        const a=row[p], b=row[q]
+        row[p]=c*a-s*b; row[q]=s*a+c*b
+      }
       h[p][p]=c*c*a+s*s*b-2*c*s*x;
       h[q][q]=s*s*a+c*c*b+2*c*s*x;
       h[p][q]=h[q][p]=0;
@@ -97,7 +101,7 @@ function eigenvalues(h) {
   throw Error("coherency eigensolver did not converge");
 }
 
-function diagnose(m,tol) {
+function coherency(m) {
   // I,Q,U,V flattened in row-major order. Only V is imaginary.
   const basis=[[1,0,0,1],[1,0,0,-1],[0,1,1,0],[0,1,-1,0]];
   const scale=Math.max(...m.flat().map(Math.abs))||1;
@@ -112,6 +116,10 @@ function diagnose(m,tol) {
       else { h[r+4][c]+=phase*x; h[r][c+4]-=phase*x; }
     }
   }
+  return {h,scale}
+}
+function diagnose(m,tol) {
+  const {h,scale}=coherency(m)
   const coherency_eigenvalues=eigenvalues(h).map(v=>v*scale);
   const contrast=Math.hypot(...m[0].slice(1));
   const min_gain=m[0][0]-contrast, max_gain=m[0][0]+contrast;
@@ -168,3 +176,16 @@ module.exports=function mueller({source,instrument,specimen,kind,observations,
   return {...diagnostics,...physics,matrix,sigma_matrix,residuals,fit_chi2,
     fit_dof:b.length-16,holdout_chi2:diagnostics.holdout_count?holdout_chi2:null};
 };
+
+module.exports.diagnose=diagnose
+module.exports.project=function project(x){
+  const {h,scale}=coherency(square(x))
+  const V=array(8,i=>array(8,j=>Number(i===j)))
+  eigenvalues(h,V)
+  const p=array(8,i=>array(8,j=>V[i].reduce((s,v,k)=>
+    s+v*Math.max(0,h[k][k])*V[j][k],0)*scale))
+  // The real embedding doubles the Hilbert-Schmidt inner product.
+  const values=p.flat()
+  return projectors.map(B=>2*dot(B,values))
+}
+const projectors=array(16,i=>coherency(square(array(16,j=>Number(i===j)))).h.flat())

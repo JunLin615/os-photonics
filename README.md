@@ -154,6 +154,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Design and data / 设计和数据
 
+- [physicalfit](docs/physicalfit.md) · Passive Mueller fitting / 物理约束穆勒反演
 - [growthcover](docs/growthcover.md) · Continuous layer endpoint bounds / 多层终点连续包络
 - [growth](docs/growth.md) · Sequential layer inference / 多层沉积历程联合反演
 - [crossing](docs/crossing.md) · Timed transmission crossing intervals / 曝光与同步误差下的透射阈值区间
