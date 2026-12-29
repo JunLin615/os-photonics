@@ -55,6 +55,7 @@ jobs:
           python "$GITHUB_WORKSPACE/examples/receiver_noise.py" envelope.json
           python "$GITHUB_WORKSPACE/examples/blocking_pairs.py" envelope.json
           python "$GITHUB_WORKSPACE/examples/relay_angle.py" envelope.json
+          python "$GITHUB_WORKSPACE/examples/plate_map.py" envelope.json
           python "$GITHUB_WORKSPACE/examples/index_witness.py"
           python "$GITHUB_WORKSPACE/benchmarks/strip_array.py"
           python "$GITHUB_WORKSPACE/benchmarks/line_focus.py"

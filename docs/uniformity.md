@@ -84,3 +84,27 @@ scan of the two-ray example.
 范围约 [0.00001,0.32835] W；共用 0.001/mm 的倍率梯度上限后约
 [0.13689,0.18431] W。增加 0.2 W 未覆盖入射使上界增加 0.2 W。
 放宽梯度限制后恢复独立结果。没有把不同波长的极值当作可同时实现。
+
+## Revised dichroic / 修订二向色镜
+
+Optional layer_radius_nm lists independent additive errors after scaling
+in nm, front then rear. Each reading encloses the full offset box.
+Only the common spatial scale participates in the slope constraints.
+Different readings may relax to different offsets, making the cover
+conservative. No additive offsets apply to the substrate.
+
+After [export](envelope.md) run `python examples/plate_map.py envelope.json`.
+Use only the exported stack. Recompute two **discrete** signal lines with
+incoherent rear returns, separately from the broadband model. Three equal
+spots at x = −10, 0, 10 mm carry 1 W total at angles 40°, 45°, 50° with
+equal s and p powers. Synthetic point readings follow the hidden linear
+scale 1+0.0004 x without additive error. Inversion allows scale 0.99–1.01,
+slope up to 0.0005/mm, 0.15 mm footprint radius and ±0.002 power errors.
+Use the left 575 nm reading, then add the right 575 nm reading. The
+central 590 nm reading remains held out. The script checks the latent
+scale at each location and the independent direct stack power.
+
+在各层 ±0.05 nm、512 格时，580 nm 总透射上界由约 0.7857 W 降至
+0.7240 W。780 nm 仅用左端读数时，独立选择各点的透射下界约
+0.9381 W，加上空间一致性后约 0.9408 W。两个单色结果均不代表
+整个信号带。留出未被排除并不能证明厚度场唯一。
