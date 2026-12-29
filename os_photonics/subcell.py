@@ -1,4 +1,4 @@
-"""Transfer open2d absorption or linefocus heat to quarter-cell volumes."""
+"""Transfer open2d, harmonic or linefocus heating to quarter-cell volumes."""
 from math import fsum, isclose, isfinite, prod
 
 
@@ -51,3 +51,22 @@ def quarter_grid(heat):
                 moment_change_W_m=offset,
                 grid=dict(frame="bench", shape=shape, origin_m=list(origin), spacing_m=spacing,
                           generation_W_m3=[w/volume for w in watts]))
+
+
+def periodic_strip(heat, *, k_W_mK, bath_K):
+    """One optical period, homogeneous conduction, rear isothermal plane."""
+    data = quarter_grid(heat)
+    grid = data["grid"]
+    if not all(isfinite(x) and x > 0 for x in (k_W_mK, bath_K)):
+        raise ValueError("positive conductivity and absolute temperature required")
+    nx, _, nz = grid["shape"]
+    dx, length, dz = grid["spacing_m"]
+    # Each periodic link spans two half cells, exactly one center spacing.
+    g = k_W_mK*length*dz/dx
+    if not isfinite(g) or g <= 0:
+        raise ValueError("invalid seam conductance")
+    links = [[(j+1)*nx-1, j*nx, g] for j in range(nz)]
+    problem = dict(kind="thermal", links=links,
+                   grid=dict(grid, k_W_mK=k_W_mK, faces={"z+": {"temperature_K": bath_K}}))
+    return dict(source=data["source"], total_W=data["total_W"],
+                moment_change_W_m=data["moment_change_W_m"], problem=problem)

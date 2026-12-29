@@ -591,6 +591,11 @@ module.exports = {
     "description": "Fixed-width guide discontinuity / 定厚平板突变辐射",
     "guide": "docs/slabopen.md"
   },
+  "slabcircuit": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Radiation recoupling in cascaded slabs / 平板级联辐射回耦",
+    "guide": "docs/slabcircuit.md"
+  },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",
     "description": "2D finite device absorption / 有限结构吸收",

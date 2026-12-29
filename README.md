@@ -223,6 +223,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [slabcircuit](docs/slabcircuit.md) · Radiation recoupling in cascaded slabs / 平板级联辐射回耦
 - [slabopen](docs/slabopen.md) · Fixed-width guide discontinuity / 定厚平板突变辐射
 - [guideopen](docs/guideopen.md) · Open transverse guide radiation / 开放横向导波辐射
 - [guidegdd](docs/guidegdd.md) · Guided channel delay and dispersion / 导波通道延迟与色散

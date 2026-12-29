@@ -8,6 +8,8 @@ on:
       - "examples/guide_exchange.py"
       - "os_photonics/guideheat.cjs"
       - "examples/sphere_heat.py"
+      - "examples/periodic_heat.py"
+      - "os_photonics/harmonic.cjs"
       - "examples/focus_heat.py"
       - "os_photonics/subcell.py"
       - "os_photonics/linefocus.cjs"
@@ -69,3 +71,4 @@ jobs:
           python "$GITHUB_WORKSPACE/examples/guide_exchange.py"
           python "$GITHUB_WORKSPACE/examples/pulse_drift.py"
           python "$GITHUB_WORKSPACE/examples/focus_heat.py"
+          python "$GITHUB_WORKSPACE/examples/periodic_heat.py"
