@@ -181,6 +181,11 @@ module.exports = {
     "description": "Incoherent spectral PSF and OTF / 非相干多色点扩散与传递函数",
     "guide": "docs/polychromatic.md"
   },
+  "polarchain": {
+    "group": "Free-space fields / 自由空间场",
+    "description": "Power-normalized polarization cascade / 通量归一的偏振级联",
+    "guide": "docs/polarchain.md"
+  },
   "grating": {
     "group": "Scattering / 散射",
     "description": "periodic TE / TE 光栅",
