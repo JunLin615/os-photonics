@@ -1,0 +1,86 @@
+# Two-dimensional spectral receiver / 二维光栅谱线接收
+
+Run `node tests/crossedlines.cjs` from the checkout.
+
+```js
+const solve = require('./os_photonics/crossedlines.cjs')
+const request = {source:'synthetic',
+  device:{period_nm:875,period_y_nm:560/0.62,thickness_nm:80,indices:[[1.5,1],[1,1]]},
+  lines:[[540,0.001],[560,0.001],[580,0.001],[640,0.001]],
+  receiver:{axis:[0.64,0.62,Math.sqrt(1-0.64**2-0.62**2)],na:0.05}}
+const out = solve(request)
+console.log(out.collected_W,out.by_line.map(l=>l.detected_W),
+  out.events.find(o=>o.m===1 && o.n===1))
+```
+
+Use [crossed](crossed.md) plane-wave geometry and its power-wave p,s
+convention. Provide up to 32 increasing [vacuum wavelength nm, incident W]
+pairs from independent lines. Each pixel index may use [materials](materials.md)
+dispersion with its original source. Both exterior indices and angles
+are constant. Use the same normalized stokes = [1,Q,U,V] for every line
+with U+iV = 2⟨p* s⟩. Default unpolarized. The work limit is line count
+times layer count times (2H+1)⁶ ≤ 150000. Check the actual spectral
+response under harmonic refinement. Power weights refer to a common
+illuminated area in the ideal infinite-device approximation.
+
+设备沿用 crossed 的平面波几何和 p,s 功率波约定。lines 依波长递增，
+每项为真空波长 nm 与独立谱线入射功率 W，至多 32 条。像素可使用带
+来源的材料色散。外介质折射率及入射角固定。各线共用归一 Stokes 向量，
+默认非偏振。计算预算为线数乘层数乘 (2H+1)⁶ 不超过 150000。应单独
+加密谐波检查光谱响应。入射功率对应无限器件近似下的共同照明区域。
+
+receiver.axis is a laboratory unit vector. Its z sign selects transmission
+or reflection. Acceptance uses the physical direction and half-angle
+asin(na / exterior index). missed_W is power outside the cone on that
+side only. collected_W is inside before polarization selection. An optional
+unit receiver.analyzer perpendicular to the receiver axis models an ideal
+linear analyzer after lossless minimal rotation of each collected ray
+into the axis. For analyzer e, axis a and ray k, project its Jones rows
+onto e − (e·k)(a+k)/(1+a·k). detected_W is the transmitted portion and
+blocked_W the remainder. Powers add across lines and distinct directions.
+There is no field recombination, finite line shape, beam divergence or
+detector calibration.
+
+实验室单位接收轴 z 分量符号决定透射或反射侧。接收半角为
+asin(na / 出射介质折射率)。missed_W 只计该侧锥外功率，collected_W
+为检偏前的锥内功率。可选 analyzer 为垂直接收轴的单位向量。假设各
+光线按最小旋转无损转到接收轴后理想线检偏，等价于将分析轴按上式
+反向转至各光线后作投影。detected_W 和 blocked_W 分别为通过及被挡
+功率。不同级与谱线按功率求和，未模拟相干合束、线形、发散或探测器标定。
+
+## Geometric thresholds / 几何阈值
+
+events covers retained nonzero (m,n) on the selected side. Let
+g = |(m/Px,n/Py)| and u,v be incident transverse momentum in vacuum
+wavenumber units along and across this reciprocal vector. Order momentum
+is (u+λg,v). With exterior index N the order is open when
+
+    (u+λg)² + v² < N².
+
+open_nm gives this interval restricted to positive wavelengths. For
+aperture_nm, intersect that outgoing semicircle with the plane a·k =
+cos(half-angle) and keep physical roots only. Test membership on each
+actual line, including the wavelength-independent zero order. These are
+geometric events only. Material validity, basis coverage and the sampled
+line range can be narrower. Exactly grazing port samples are rejected.
+
+events 仅列所选侧截断内有开放区间的非零级。以倒格矢方向及其垂线
+分解归一入射横向动量 u,v，开放条件如上。open_nm 只取正波长区间。
+aperture_nm 为出射半圆与孔径边界平面的物理解。每条实际谱线另按方向
+判定，含方向恒定的零级。阈值不保证材料表、基底覆盖或输入谱线范围
+内均有有效解。恰好掠射时拒绝求解。
+
+For (+1,+1) at normal incidence, λcut = 628.46 nm and the ray angle is
+asin(λ/λcut). At NA 0.05 the receiver spans 545.04–573.56 nm, passing
+only 560 nm at 2.648 µW. At NA 0.10 it spans 528.67–585.72 nm, passing
+540, 560 and 580 nm at 8.028 µW combined. The extra power comes from
+adjacent lines. 640 nm remains closed for this order. These are synthetic
+H=1 estimates. Tests independently check the meridian formula, the
+weak-contrast quarter-cell Born s projection and complementary analyzer
+powers under oblique circular illumination.
+
+合成例 H=1 正入射时 (+1,+1) 级截止波长 628.46 nm。NA 0.05 接收
+545.04–573.56 nm，仅收 560 nm 的 2.648 µW。NA 0.10 扩到
+528.67–585.72 nm，总计 8.028 µW，新增功率来自 540 和 580 nm 邻线。
+640 nm 仍截止。测试独立核对子午面解析角、弱反差四分之一单元的
+玻恩 s 投影和斜入射圆偏振下两个互补分析器的功率和。
