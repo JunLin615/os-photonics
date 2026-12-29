@@ -236,3 +236,26 @@ guarantee after selecting an order, duration or a successful run.
 500 与 5000，以四舍五入的期望电子数演示。前者保留四段，
 后者只余约 [444.01,455.99] nm。未作随机抽样，不能解释为
 实际仪器在给定曝光下的成功概率。
+
+## Wavelength calibration groups / 波长共同标定误差
+
+For static power frames only, optionally partition every channel id
+exactly once in wavelength_scales. Each entry has ids, source and a
+positive dimensionless range=[low,high]. Within a group actual vacuum
+wavelengths equal one shared unknown scale s times the nominal values.
+For signed displacement z intersect the group's bands in z/s, project
+each surviving interval through the full scale range, merge overlaps,
+then intersect across groups. scales[].normalized_nm and period_nm in
+the reports refer to the nominal wavelength coordinates.
+
+Assume calibration phase errors, cross-power bounds and power conversion
+already cover the wavelength range. No motion, clock search, modulation
+or photon-energy conversion is supported in this mode. Grouping requires
+evidence for a common fractional error, not just equal tolerance numbers.
+
+运行 python examples/count_phase.py。内置 600、640 nm 静态数据
+改搜 42000 至 45000 nm。共用倍率 [0.999,1.001] 后仅有
+[43606.19,43693.81] nm。分成两组则有九段。例如 z=43340 nm，
+各取 43340/43350 和 43340/43330 两个倍率，折回的位移相对
+450 nm 恰好相差 143 个 300 nm 周期与 134 个 320 nm 周期。
+若无依据地认定两路共用倍率，就会错误排除这个解。

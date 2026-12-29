@@ -67,3 +67,21 @@ for photons in (500,5000):
     assert any(l<=450<=h for l,h in bands)
     assert out["counting_union_alpha"] == .05
     print(json.dumps(dict(photons=photons,bands_nm=bands,alpha=out["counting_union_alpha"])))
+
+
+# Return to calibrated power readings for the wavelength-scale experiment.
+static = solve({"task":"examples"})["fringes"]
+ids = [c["id"] for c in static["channels"]]
+def group(names):
+    return dict(ids=names,source="synthetic calibration",range=[.999,1.001])
+
+common,separate = [x["result"]["regions_nm"] for x in solve([
+    dict(static,range_nm=[42000,45000],wavelength_scales=g)
+    for g in ([group(ids)],[group([i]) for i in ids])])]
+assert len(common)==1 and len(separate)==9
+# At z=43340 nm use effective distances z/s of 43350 and 43330 nm,
+# differing from 450 by 143 and 134 reflection periods respectively.
+for w,d in [(600,43350),(640,43330)]:
+    assert .999 < 43340/d < 1.001 and (d-450)%(w/2)==0
+assert any(a<=43340<=b for a,b in separate) and common[0][0]>43606
+print(json.dumps(dict(shared_nm=common,independent_groups=len(separate))))

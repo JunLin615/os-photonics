@@ -134,3 +134,23 @@ for(const offset of [-.25,-.11,0,.13,.25]){
  const lost=solve(altered({...first,frames:first.frames.map(f=>({...f,saturated:true}))}))
  check(lost.counting_union_alpha===.05&&lost.status==="partial")
 }
+
+{
+  const ids=q.channels.map(c=>c.id)
+  const group=ids=>({ids,source:"synthetic",range:[.999,1.001]})
+  for(const sign of [1,-1]){
+    const v={...q,range_nm:sign===1?[42000,45000]:[-45000,-42000],
+      channels:q.channels.map(c=>({...c,frames:c.frames.map(f=>({...f,phase_rad:f.phase_rad*sign}))}))}
+    const single=solve({...v,wavelength_scales:[group(ids)]})
+    const split=solve({...v,wavelength_scales:ids.map(id=>group([id]))})
+    const has=(r,d)=>r.regions_nm.some(([a,b])=>a<=sign*d&&b>=sign*d)
+    check(single.regions_nm.length===1&&split.regions_nm.length===9)
+    for(const scale of [.999,1,1.001])check(has(single,43650*scale))
+    check(!has(single,43340)&&has(split,43340))
+  }
+  for(const groups of [[group(ids.slice(0,1))],[group(ids),group(ids)],[{...group(ids),range:[0,1]}]]){
+    let refused=false
+    try{solve({...q,wavelength_scales:groups})}catch{refused=true}
+    check(refused)
+  }
+}
