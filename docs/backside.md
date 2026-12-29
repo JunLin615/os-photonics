@@ -219,3 +219,36 @@ checks the insulated front limit of the coated plate.
 实际端点温度给下界；热流变号时用两端切线交点给上界。possible_sections
 保留所有尚可能达到全局峰温的位置，坐标相对各自材料入面，层号从零算且包含
 基底。模型要求各段热导率恒定、吸收非负，不涵盖横向热流或材料参数误差。
+
+### Mean temperature and a weak probe / 均温与弱探测光相位
+
+plate_peak also encloses the thickness mean temperature of each layer.
+The endpoint chord is a lower envelope. The two thermal tangents give an
+upper envelope. For section resistance R, deposited power P and normalized
+local power centroid f, the average gap between these envelopes is
+R P f(1−f)/2. Sum by thickness. This also works for monotone sections.
+
+```python
+from os_photonics.depth import plate_peak, probe_phase
+plate["depth_sections"] = True
+thermal = plate_peak(solve(plate)["result"], power_W=1e-6, area_m2=1e-8,
+    k_W_mK=[1]*5, rear_K=300, source="synthetic thermal properties")
+law = dict(n=1.5, dn_dK=-2e-5, expansion_per_K=2e-5)
+print(probe_phase(thermal, wavelength_nm=633, reference_K=300,
+    ambient_n=1, layers=[law]*5, source="synthetic probe"))
+```
+
+Use independent probe indices and derivatives at the stated wavelength.
+For normal incidence between fixed planes, first-order single-pass OPD
+per layer is L [dn/dT+(n−ambient_n)α] times its mean temperature rise.
+Expansion displaces the same length of ambient. Preserve the sign before
+summing interval endpoints. The phase is unwrapped with exp(−iωt).
+Assume free axial expansion, fixed material laws and negligible probe
+heating. Include no cavity, coating reflection, stress or diffraction
+phase. This ideal path calculation does not predict the full complex
+transmission of a reflective probe stack.
+
+固定两参考面之间，热膨胀替代同厚度的环境介质。探测光折射率和温度系数
+须在探测波长单独提供。先按厚度平均温升，再用含符号的一阶光程系数；
+用峰温替代均温会改变结果。示例还核对系数完全抵消的情形。区间仅反映
+上述热剖面上下界，不覆盖光学系数误差或非线性项。

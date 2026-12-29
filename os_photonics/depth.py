@@ -171,15 +171,48 @@ def plate_peak(result, **boundary):
     current = -solution["front_out_W"]
     lower = max(max(row) for row in solution["faces_K"])
     ceilings = []
-    for layer, pair, value in zip(layers,solution["faces_K"],conductivity):
+    areas = [[] for _ in original]
+    for layer, pair, value, label in zip(layers,solution["faces_K"],conductivity,labels):
         heat = layer["fraction"]*config["power_W"]
         upper = max(pair)
+        # Endpoint tangents meet at the source centroid even for a
+        # monotone profile. Their excess over the chord is triangular.
+        fraction = layer["nodal"][1]/layer["fraction"] if heat else 0.
+        R = layer["thickness_nm"]*1e-9/(value*config["area_m2"])
         if current < 0 < current+heat:
-            # Local tangent intersection at the source centroid.
-            fraction = layer["nodal"][1]/layer["fraction"]
-            R = layer["thickness_nm"]*1e-9/(value*config["area_m2"])
             upper = max(upper,pair[0]-R*current*fraction)
+        mean = sum(pair)/2
+        extra = R*heat*fraction*(1-fraction)/2
+        areas[label["layer"]].append(
+            (mean, mean+extra, layer["thickness_nm"]))
         ceilings.append(upper)
         current += heat
-    return dict(peak_K=[lower,max(ceilings)],section_solution=solution,
+    means = [[fsum(row[k]*row[2] for row in group)/fsum(row[2] for row in group)
+              for k in (0,1)] for group in areas]
+    return dict(mean_K=means,thickness_nm=[layer["thickness_nm"] for layer in original],
+                peak_K=[lower,max(ceilings)],section_solution=solution,
                 possible_sections=[label for label,u in zip(labels,ceilings) if u>=lower])
+
+
+def probe_phase(thermal, *, wavelength_nm, reference_K, ambient_n, layers, source):
+    """First-order single-pass propagation phase between fixed planes."""
+    from math import pi
+    if (not isinstance(source, str) or not source.strip()
+            or not all(isfinite(v) and v>0 for v in (wavelength_nm, reference_K, ambient_n))
+            or not layers or len(layers)!=len(thermal["mean_K"])
+            or len(layers)!=len(thermal["thickness_nm"])):
+        raise ValueError("require sourced, positive probe parameters and one law per layer")
+    paths = []
+    for law, bounds, length in zip(layers,thermal["mean_K"],thermal["thickness_nm"]):
+        n, slope, alpha = law["n"],law["dn_dK"],law["expansion_per_K"]
+        lo, hi = bounds
+        if not (0 < lo <= hi and n > 0 and length > 0 and
+                all(map(isfinite,(lo,hi,length,n,slope,alpha)))):
+            raise ValueError("invalid mean temperature or probe law")
+        coefficient = length*(slope + (n-ambient_n)*alpha)
+        paths.append(sorted(coefficient*(v-reference_K) for v in bounds))
+    total = list(map(fsum,zip(*paths)))
+    phase = [2*pi*x/wavelength_nm for x in total]
+    if not all(map(isfinite,phase)):
+        raise ArithmeticError("unresolved probe phase")
+    return dict(source=source,layer_opd_nm=paths,opd_nm=total,phase_rad=phase)

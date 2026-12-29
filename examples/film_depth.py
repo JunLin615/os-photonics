@@ -183,3 +183,21 @@ with session() as run:
     assert abs(endpoint[0]-uniform["faces_K"][0][0])<1e-10
 print(json.dumps(dict(peak_K=peak["peak_K"],exact_peak_K=reference_peak,
                       possible_sections=peak["possible_sections"],widths_K=widths)))
+
+
+# A weak transparent normal probe with fixed endpoints. Only the
+# propagation phase is modeled. Pump and probe materials are separate.
+from os_photonics.depth import probe_phase
+from math import pi
+mean_rise = power*1e-3*(exp(-1)-(1-exp(-1))/2)/(area*k)
+assert peak["mean_K"][0][0] < sink+mean_rise < peak["mean_K"][0][1]
+probe = dict(wavelength_nm=633,reference_K=sink,ambient_n=1,source="synthetic probe")
+def phase_for(slope):
+    law = dict(n=1.5,dn_dK=slope,expansion_per_K=2e-5)
+    return probe_phase(peak,layers=[law],**probe)["phase_rad"]
+phase = phase_for(-2e-5)
+analytic = -2*pi*10*mean_rise/633
+assert phase[0]<analytic<phase[1]<0
+assert phase_for(-1e-5)==[0.,0.]
+assert -2*pi*10*(reference_peak-sink)/633 < phase[0]
+print(json.dumps(dict(mean_rise_K=mean_rise,phase_rad=phase,analytic_rad=analytic)))
