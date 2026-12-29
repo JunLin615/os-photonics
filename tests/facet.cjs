@@ -53,3 +53,42 @@ for (const options of [{polarization:'TM'},{terms:3},{width_nm:500},{order:4}]) 
   try { facet({...base,...options}); } catch(e) { failed = e instanceof RangeError; }
   check(failed);
 }
+
+
+// Resolve two nearby box thresholds. The middle width has a larger
+// reflection than either neighbor despite the small basis sensitivity.
+near(step.guided_T,0.989337,1e-6);
+const scan = facet({...base,window_widths_nm:[11950,12000,12050]}).window_sweep;
+check(scan.complete && scan.summary.R.max_width_nm===12000);
+check(scan.summary.R.span > 300*scan.summary.R.max_basis_delta);
+check(scan.left_cutoffs_nm.length===1 && scan.right_cutoffs_nm.length===1);
+near(scan.left_cutoffs_nm[0],11975.706716,1e-5);
+near(scan.right_cutoffs_nm[0],12016.855121,1e-5);
+for (const {width_nm,primary,refined} of scan.rows) {
+  for (const p of [primary,refined]) {
+    check(p.left_box_count === (width_nm>scan.left_cutoffs_nm[0] ? 17 : 16));
+    check(p.right_box_count === (width_nm>scan.right_cutoffs_nm[0] ? 17 : 16));
+    near(p.balance_error,0);
+  }
+}
+near(scan.rows[1].primary.R,step.checks[1].R);
+
+// In a homogeneous Dirichlet box the exact thresholds are W = m lambda/(2n).
+// At equal left/right cutoff the matching pivot is singular. Preserve this
+// row explicitly and suppress span statistics rather than discarding it.
+for (const order of [0,1]) {
+  const W = order ? 6000 : 5500;
+  const sweep = facet({...base,width_nm:6100,left:uniform(1),right:uniform(1),order,
+    window_widths_nm:[W-100,W,W+100]}).window_sweep;
+  near(sweep.left_cutoffs_nm[0],W,1e-9);
+  check(!sweep.complete && sweep.summary===null);
+  check(sweep.rows[1].primary.status==='unresolved');
+  near(sweep.rows[0].primary.T,1);
+  near(sweep.rows[2].primary.T,1);
+}
+
+for (const window_widths_nm of [[5000,5500],[5000,5100,5100],[5000,5100,20000]]) {
+  let failed = false;
+  try { facet({...base,window_widths_nm}); } catch(e) { failed = e instanceof RangeError; }
+  check(failed);
+}
