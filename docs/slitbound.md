@@ -49,3 +49,35 @@ does not supply phase.
 三角响应中心 532 nm、底宽 4 nm 时，带边 530–530.4 nm 的平均透射
 上界约 0.707107，且上面的阶跃谱可达到。若误用同宽矩形窗只得 0.10。
 误差输入为归一化读数的硬界，未覆盖的拖尾、杂散光和波长漂移须另计。
+
+## Calibration uncertainty / 响应标定误差
+
+```python
+q = solve({"task":"examples"})["slitbound"]
+q["readings"][0]["response"]["calibration"] = dict(
+    source="synthetic", offset_radius_nm=.004, unknown_fraction=.1)
+print(solve(q)["result"])
+```
+
+Optional calibration on any response or target requires source. For
+a nominal unit-area kernel K, a translation of magnitude ≤d nm changes
+any passive average by at most d Var(K)/2. Include both endpoint jumps
+to zero in the total variation of the function. Add tv, a supplied
+total variation **distance** between the translated and actual main
+profiles (half the L¹ distance). Clip this padding at one.
+
+Allow up to unknown_fraction h of normalized response in any other
+nonnegative kernel. For y in [l,u], the main average lies between
+(l−h)/(1−h) and u/(1−h) before padding and clipping. At h=1 it carries
+no information. On the target apply the converse mixture bounds.
+The reported coefficients act on calibration.effective with the
+nominal profiles. Treat uncertainties independently even when the
+same spectrometer is used. Do not double-count errors already in
+abs_error_T. Additive electronic offsets are not normalized wings.
+
+合成三角响应允许 ±4 pm 平移和 10% 未知响应面积。平移引入的
+读数误差界为 0.002，目标上界从 0.707107 增至 0.809664。令未知
+部分全落在零透射区，主响应右移 4 pm，阶跃谱截止位置取
+530+0.004+√(8×0.01/0.9) nm，读数仍为 0.01，但目标平均值约
+0.75536，已经超出未校正范围。tv 表示归一化主响应之间的半 L¹
+距离。不能用未知响应面积代替电子零偏。

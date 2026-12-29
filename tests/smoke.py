@@ -938,3 +938,9 @@ assert split_range["mean_T"][0] < .725 < .956 < split_range["mean_T"][1]
 edge = by_name["slitbound"]
 assert edge["status"] == "outer_only"
 assert 2**-.5 <= edge["mean_T"][1] < 2**-.5 + 1e-8
+
+slit = examples["slitbound"]
+response = slit["readings"][0]["response"]
+response["calibration"] = dict(source="synthetic", offset_radius_nm=.004, unknown_fraction=.1)
+wide = solve(slit)["result"]
+assert .80966 < wide["mean_T"][1] < .80967
