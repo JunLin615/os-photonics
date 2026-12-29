@@ -210,5 +210,10 @@ module.exports = {
     "group": "Thermal interfaces / 热学接口",
     "description": "surface temperature and motion / 表面温度与位移",
     "guide": "docs/thermo.md"
+  },
+  "wavefront": {
+    "group": "Thermal interfaces / 热学接口",
+    "description": "reflected phase screen / 反射波前",
+    "guide": "docs/wavefront.md"
   }
 };

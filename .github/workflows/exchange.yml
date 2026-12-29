@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - "examples/joint.py"
+      - "examples/reflected_probe.py"
+      - "os_photonics/wavefront.cjs"
       - "examples/self_heat.py"
       - "examples/spatial_heat.py"
       - "os_photonics/pupilheat.cjs"
@@ -22,7 +24,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: JunLin615/os-physics
-          ref: 476ec0ca012dd207587163847f843d121e92f2c1
+          ref: 64301a8ee4e5c37ab6e2c23850d2ffc94068a7ee
           path: physics
           persist-credentials: false
       - run: |
@@ -33,3 +35,4 @@ jobs:
           python "$GITHUB_WORKSPACE/examples/joint.py"
           python "$GITHUB_WORKSPACE/examples/self_heat.py"
           python "$GITHUB_WORKSPACE/examples/spatial_heat.py"
+          python "$GITHUB_WORKSPACE/examples/reflected_probe.py"

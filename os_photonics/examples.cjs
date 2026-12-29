@@ -2,6 +2,7 @@
 
 // Public synthetic requests. Keep each independent of local files and network.
 module.exports = {
+  wavefront: {"task":"wavefront","wavelength_nm":500,"frame":"bench","source":"synthetic","points_m":[[-0.001,-0.001,0],[0.001,-0.001,0],[-0.001,0.001,0],[0.001,0.001,0]],"displacement_m":[[0,0,6.25e-8],[0,0,-6.25e-8],[0,0,-6.25e-8],[0,0,6.25e-8]],"area_m2":[0.000001,0.000001,0.000001,0.000001]},
   lattice: {"task":"lattice","wavelength_nm":532,"period_nm":700,"thickness_nm":100,"indices":[[1.5,1,1],[1,1.5,1],[1,1,1]],"harmonics":1,"slices":32},
   collect: {"task":"collect","device":{"task":"grating","wavelength_nm":532,"period_nm":800,"thickness_nm":180,"fill":0.5,"ridge_n":1.8,"groove_n":1,"substrate_n":1.5},"side":"transmission","axis":[0,0,1],"na":0.5,"power_W":2},
   bragg: {"task":"bragg","wavelength_nm":1550,"basis":"TE0","sections":[{"length_nm":1000000,"detuning_rad_m":0,"kappa_m_inv":1000}]},

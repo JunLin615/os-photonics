@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  wavefront: () => require("./wavefront.cjs"),
   lattice: () => require("./lattice.cjs"),
   collect: () => require("./collect.cjs"),
   bragg: () => require("./bragg.cjs"),

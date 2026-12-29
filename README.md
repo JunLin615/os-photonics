@@ -129,6 +129,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Thermal interfaces / 热学接口
 
+- [wavefront](docs/wavefront.md) · reflected phase screen / 反射波前
 - [cellheat](docs/cellheat.md) · 2D finite device absorption / 有限结构吸收
 - [pupilheat](docs/pupilheat.md) · coherent layer absorption map / 相干膜系吸收分布
 - [thermo](docs/thermo.md) · surface temperature and motion / 表面温度与位移
@@ -159,7 +160,7 @@ Choose D500 using 42°, 45° and 48° only. Challenge it on disjoint angles incl
 
 ## Optional Physics exchange / 可选热学联算
 
-With [OS Physics at 476ec0c](https://github.com/JunLin615/os-physics/tree/476ec0ca012dd207587163847f843d121e92f2c1) checked out alongside this repository, install both locally with `python -m pip install . ../os-physics` (Python 3.10+). Run `python examples/joint.py`. A synthetic opaque absorber deposits 1 W on a triangle. Two 0.1 W/K links to a 300 K bath set the temperatures of a separate, co-located lossless probe. Physical displacement is prescribed zero. Both models use the same bench origin and axes. The example checks watts, first moment, coverage, distances, bath power, interpolated temperatures and thermal changes in probe properties.
+With [OS Physics at 64301a8](https://github.com/JunLin615/os-physics/tree/64301a8ee4e5c37ab6e2c23850d2ffc94068a7ee) checked out alongside this repository, install both locally with `python -m pip install . ../os-physics` (Python 3.10+). Run `python examples/joint.py`. A synthetic opaque absorber deposits 1 W on a triangle. Two 0.1 W/K links to a 300 K bath set the temperatures of a separate, co-located lossless probe. Physical displacement is prescribed zero. Both models use the same bench origin and axes. The example checks watts, first moment, coverage, distances, bath power, interpolated temperatures and thermal changes in probe properties.
 
 两仓分别安装后可运行上述单向联算。合成热源在三角网格上的节点功率为 0.625、0.375、0 W，两个采样点的温度为 306.25、305 K。探测膜只感受温度变化，未求机械位移、泵浦自热迭代或实际设备性能。独立光学计算不依赖 Physics。
 
