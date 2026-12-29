@@ -54,3 +54,30 @@ modify the fit.
 四个元素的强度不变，但留出交叉量虚部至少差 0.788 pW。
 各通道分开测功率或各自重置相位时不能使用此反演。误差覆盖仅限
 给定相移和差分功率硬界，未包含标度误差或相位漂移。
+
+## Two measured outputs / 两路输出的联合功率
+
+Run `python examples/jones_pair.py` for a synthetic absorbing crystal
+and a direct Poynting check at the recovered peak input. Add other_port
+with a distinct frame, its own observations and common_reference,
+same_input_basis=true and orthogonal_output=true. The incident basis
+and its relative phase must match. An overall phase per port cancels
+in the energy test. Do not use independent port phases to predict
+subsequent coherent recombination.
+
+Vertically stack the two matrices. The nominal peak and trough are
+eigenvalues of the 2×2 Gram matrix. Bound both singular values using
+the center values plus or minus the joint Frobenius radius, then square.
+nominal_peak_input maximizes the center response. It can be nonunique.
+Uncollected power may enter other ports or absorption. These ranges
+do not establish a unique dissipation model.
+
+For two identical maps with first row [0.6,0.6i] and second row zero,
+each separate squared norm is 0.72 and either basis input also gives
+0.72 total. Yet (1,−i)/√2 gives 1.44 total and exposes the inconsistency.
+
+两路必须是互相正交且不重复计功率的输出，使用相同入射功率基和
+相对相位。各自的整体相位不影响功率判据，不能直接用于相干合束。
+合成晶体例从切向电场转换到法向功率波，在入射端和出射端都固定
+x、y 顺序。测试另构造两路相同的 [0.6,0.6i] 行，两个基态总功率
+均为 0.72，圆偏振入射却达到 1.44，因而与无源假设不相容。

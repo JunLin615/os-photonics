@@ -71,3 +71,4 @@ jobs:
           python "$GITHUB_WORKSPACE/examples/bow_probe.py"
           python "$GITHUB_WORKSPACE/examples/count_phase.py"
           python -I "$GITHUB_WORKSPACE/examples/window_plan.py" envelope.json
+          python "$GITHUB_WORKSPACE/examples/jones_pair.py"

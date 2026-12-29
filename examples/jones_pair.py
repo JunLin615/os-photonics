@@ -1,0 +1,65 @@
+"""Calibrated synthetic R,T phase steps for a tilted absorbing crystal."""
+import cmath
+import json
+import math
+from os_photonics import solve
+
+plate = {"task":"oblique","wavelength_nm":600,"angle_deg":35,"substrate_n":1.5,"layers":[{"n_o":[1.5,0.03],"n_e":[1.7,0.06],"axis":[1,1,1],"thickness_nm":100}]}
+truth = solve(plate)["result"]
+kx = math.sin(math.radians(plate["angle_deg"]))
+
+
+def admittance(n):
+    q = math.sqrt(n*n-kx*kx)
+    return n*n/q, q
+
+
+def measurements(side, gauge):
+    yi = admittance(1.)
+    yo = admittance(1. if side == "r" else plate["substrate_n"])
+    rows = []
+    for i in range(2):
+        for j in range(2):
+            # Fixed tangential x,y, for both directions. Normal power basis.
+            z = complex(*truth[side][i][j])*math.sqrt(yo[i]/yi[j])
+            error = 1e-16
+            frames = []
+            for step in range(4):
+                t = math.pi*step/2
+                y = 2e-12*(z*cmath.exp(1j*(gauge-t))).real+1e-14*(2*i+j)
+                frames.append(dict(phase_rad=t, phase_error_rad=1e-5, saturated=False,
+                                   balanced_W=y, error_W=error))
+            rows.append(dict(id=f"{side}{i}{j}", split="fit", incident=j, analyzer=i,
+                             frames=frames, scale_W=[1e-12, 0]))
+    return rows
+
+
+def reconstruct(gauge):
+    q = dict(task="jonesfit", source="synthetic oblique recursion", specimen="tilted plate",
+             kind="synthetic", instrument="balanced", frame="entrance xy reflection",
+             wavelength_nm=600, common_reference=True, stationary=True,
+             observations=measurements("r", 0),
+             other_port=dict(frame="exit xy transmission", same_input_basis=True,
+                             orthogonal_output=True, common_reference=True,
+                             observations=measurements("t", gauge)))
+    return solve(q)["result"]
+
+
+result = reconstruct(0.)
+rotated = reconstruct(.7)
+assert result["status"] == "passive_cover"
+assert abs(result["nominal_peak"]-rotated["nominal_peak"]) < 1e-10
+for a, combined in zip(truth["A"], result["nominal_basis_power"]):
+    assert abs(a+combined-1) < 1e-10
+
+# Apply the peak input to the original tangential field matrices.
+y = admittance(1.)
+e = [complex(*v)/math.sqrt(w) for v, w in zip(result["nominal_peak_input"], y)]
+power = 0.
+for side, n in (("r", 1.), ("t", plate["substrate_n"])):
+    for row, w in zip(truth[side], admittance(n)):
+        power += w*abs(sum(complex(*v)*a for v, a in zip(row, e)))**2
+assert abs(power-result["nominal_peak"]) < 1e-10
+assert power > max(result["nominal_basis_power"])
+print(json.dumps(dict(basis=result["nominal_basis_power"], peak=power,
+                      bounds=result["maximum_power"])))
