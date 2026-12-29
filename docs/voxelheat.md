@@ -267,3 +267,24 @@ bias. At two cells the projected and volume loads are identical.
 两格深度会完全掩盖面投影误差。分别核对吸收功率、冷端散热、
 末格平均温升和体平均温升。深度加密只检验这个均质、侧面绝热、
 横截面平均的接收模型，不能代替光场网格加密。
+
+## Local cube refinement / 局部加密传热
+
+Set octant_heat=true in voxelheat (inside optical for volumegrid)
+with a cubewave device that specifies refine_ijk. Default false keeps
+one volume per parent. True uses only the eight individual losses of
+each refined cell. Every unsplit cube is tiled by eight equal volumes
+with one eighth of its loss to use the same intersection machinery.
+This tiling adds no optical resolution. The resulting list has eight
+entries per parent in input order. For local pitch d and octant bits b
+in xyz order the transfer index is 2 ijk + b and its center in nm is
+parent_center_nm + (b−0.5) d/2. Read diagnostics.heat_pitch_nm.
+Reuse the original origin_m and axes_bench. For feedback, keep the new
+index map with the weights. Do not apply them to the parent list.
+
+双包运行 python examples/cube_depth.py。合成杆长 80 nm，横截面
+40 × 40 nm²，光学第二格细分，热学按深度划四层。两次计算使用
+相同的光学解。两种映射总吸收均约 1.171 nW，保留子格后质心
+沿 +z 移动约 0.468 nm。侧面绝热且负 z 面固定 300 K，热导率
+1 W/(m K)。用功率乘质心改变量再除以热导率及截面积，核对
+末格温升差约 0.343 mK。这里检查映射，未证明光学网格收敛。
