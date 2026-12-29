@@ -31,7 +31,8 @@ for item in solve([dict(case, polarization=p) for p in ("s","p")]):
 ## From coating design to a system model / 从膜系到整机
 
 [Test published oxide-film constants](docs/oxide_transfer.md) on a hypothetical stack.
-公开材料数据代入示例区分低透射、反射和吸收。
+[Export lossy ray power bounds](docs/powercells.md) for standalone reading.
+公开材料数据代入示例区分低透射、反射和吸收，支持离线整机复算。
 
 For the revised 36-layer design, [export pump leakage and detector limits](docs/envelope.md)
 with explicit angular gaps, coherence assumptions and process ranges.

@@ -77,3 +77,4 @@ jobs:
           python "$GITHUB_WORKSPACE/examples/oxide_transfer.py"
 
           python "$GITHUB_WORKSPACE/examples/oxide_refine.py"
+          python "$GITHUB_WORKSPACE/examples/oxide_rays.py"
