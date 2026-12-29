@@ -47,3 +47,14 @@ check(receive({...ex,device:{...device,nodes:2}}).status==='source_unresolved','
 const dark=receive({...ex,device:{...device,cells:[{ijk:[0,0,0],n:1}]}})
 near(dark.plus_W,ex.reference_W/2,1e-30)
 near(dark.beat_W,0,1e-30)
+
+// First Born field is the Fourier transform of the *whole* cube at
+// the momentum transfer. Forward amplitude is unattenuated.
+const weak={...ex.device,basis:'incident',pitch_nm:120,nodes:3,cells:[{ijk:[0,0,0],n:[1,1e-6]}]}
+const k=2*Math.PI/532,t=k*weak.pitch_nm
+const forward=(k*k*2e-6*120**3/(4*Math.PI))**2
+for(const sign of [1,-1]) {
+  const r=receive({...ex,device:weak,axis:[0,0,sign],size_m:[1e-8,1e-8],nodes:3})
+  check(r.status==='computed','weak cube')
+  near(r.cross_section_nm2/r.solid_angle_sr/forward,sign===1?1:(Math.sin(t)/t)**2,1e-6)
+}

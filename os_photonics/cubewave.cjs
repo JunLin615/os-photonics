@@ -76,16 +76,29 @@ function solve(A,b) {
 // autocorrelation. Shift derivatives onto the tent by parts, including
 // its distributional second derivative at -1,0,1. All remaining
 // singularities are scalar 1/r, at a corner of a sub-box.
-function block(offset,t,nodes) {
+function block(offset,t,nodes,q) {
   const G=array(9,zero);
   const [x,y,z]=offset;
-  const radial=(r,w)=>[Math.cos(t*r)*w/r,Math.sin(t*r)*w/r];
+  const radial=(r,w,s=0)=>[Math.cos(t*r-s)*w/r,Math.sin(t*r-s)*w/r];
   for (const i of [-1,1]) for (const j of [-1,1]) for (const k of [-1,1]) {
     const origin=[x+i===0?1:0,y+j===0?1:0,z+k===0?1:0];
     const singular=x+i*origin[0]===0&&y+j*origin[1]===0&&z+k*origin[2]===0;
     function volume(a,b,c,W) {
       const h=x+i*a,g=y+j*b,f=z+k*c;
-      const v=radial(Math.sqrt(h*h+g*g+f*f),W);
+      const v=radial(Math.sqrt(h*h+g*g+f*f),W,q?i*a*q[0]+j*b*q[1]+k*c*q[2]:0);
+      if(q) {
+        // Apply the Hessian to T(u) exp(-i q·u). The three diagonal
+        // tent delta terms are accumulated separately on faces below.
+        const T=(1-a)*(1-b)*(1-c);
+        const grad=[-i*(1-b)*(1-c),-j*(1-a)*(1-c),-k*(1-a)*(1-b)];
+        const cross=[0,i*j*(1-c),i*k*(1-b),0,0,j*k*(1-a)];
+        for(let l=0;l<3;l++) for(let m=l;m<3;m++) {
+          const real=(l===m?t*t*T:cross[l*3+m])-q[l]*q[m]*T;
+          const imag=-q[l]*grad[m]-q[m]*grad[l];
+          G[l*3+m]=add(G[l*3+m],mul(v,[real,imag]));
+        }
+        return;
+      }
       const diag=t*t*(1-a)*(1-b)*(1-c);
       G[0]=add(G[0],scale(v,diag));
       G[1]=add(G[1],scale(v,i*j*(1-c)));
@@ -106,7 +119,7 @@ function block(offset,t,nodes) {
   }
   const dynamic=G[0];
   for(let l=0;l<3;l++) {
-    let diagonal=dynamic;
+    let diagonal=q?G[4*l]:dynamic;
     const X=offset[l],Y=offset[(l+1)%3],Z=offset[(l+2)%3];
     for(const e of [-1,0,1]) for(const j of [-1,1]) for(const k of [-1,1]) {
       const h=X+e,oy=+(Y+j===0),oz=+(Z+k===0);
@@ -114,7 +127,7 @@ function block(offset,t,nodes) {
       function face(a,b,W) {
         const g=Y+j*a,f=Z+k*b;
         diagonal=add(diagonal,radial(Math.sqrt(h*h+g*g+f*f),
-          W*(e?1:-2)*(1-a)*(1-b)));
+          W*(e?1:-2)*(1-a)*(1-b),q?e*q[l]+j*a*q[(l+1)%3]+k*b*q[(l+2)%3]:0));
       }
       for (const [a,A] of nodes) for (const [b,B] of nodes) {
         if (!singular) face(a,b,A*B);
@@ -127,22 +140,22 @@ function block(offset,t,nodes) {
     G[4*l]=diagonal;
   }
   G[3]=G[1]; G[6]=G[2]; G[7]=G[5];
-  return G.map((v,l)=>l%4&&(!offset[Math.floor(l/3)]||!offset[l%3])?zero():scale(v,1/(4*pi)));
+  return G.map((v,l)=>!q&&l%4&&(!offset[Math.floor(l/3)]||!offset[l%3])?zero():scale(v,1/(4*pi)));
 }
 
-function assemble(sites,t,count,rhs) {
+function assemble(sites,t,count,rhs,q) {
   const cache=new Map();
   const nodes=quadrature(count).map(({mu,weight})=>[(mu+1)/2,weight/2]);
   const matrix=array(rhs.length,()=>array(rhs.length,zero));
   sites.forEach(({ijk},i)=>sites.forEach((site,j)=>{
     const offset=ijk.map((v,l)=>v-site.ijk[l]);
-    const order=[0,1,2].sort((a,b)=>Math.abs(offset[b])-Math.abs(offset[a]));
-    const sorted=order.map(a=>Math.abs(offset[a]));
+    const order=q?[0,1,2]:[0,1,2].sort((a,b)=>Math.abs(offset[b])-Math.abs(offset[a]));
+    const sorted=q?offset:order.map(a=>Math.abs(offset[a]));
     const key=sorted.join();
-    if(!cache.has(key)) cache.set(key,block(sorted,t,nodes));
+    if(!cache.has(key)) cache.set(key,block(sorted,t,nodes,q));
     const G=cache.get(key);
     order.forEach((a,u)=>order.forEach((b,v)=>{
-      const sign=a===b?1:Math.sign(offset[a]*offset[b]);
+      const sign=q||a===b?1:Math.sign(offset[a]*offset[b]);
       matrix[3*i+a][3*j+b]=sub([+(i===j&&a===b),0],
         scale(mul(G[3*u+v],site.contrast),sign));
     }));
@@ -155,7 +168,7 @@ function assemble(sites,t,count,rhs) {
 
 module.exports=function cubewave({
   wavelength_nm,pitch_nm:d,cells,sphere,origin_nm=[0,0,0],background_n:host=1,
-  direction=[0,0,1],polarization=[1,0,0],nodes=5,polar_nodes=8,rtol=1e-5
+  basis='constant',direction=[0,0,1],polarization=[1,0,0],nodes=5,polar_nodes=8,rtol=1e-5
 }) {
   check([wavelength_nm,d,host,rtol].every(v=>Number.isFinite(v)&&v>0)&&rtol<1&&vector(origin_nm),
     "require positive lengths, host index and tolerance with valid origin");
@@ -165,6 +178,8 @@ module.exports=function cubewave({
     polar_nodes>=3&&polar_nodes<=24,"require 2–8 volume and 3–24 polar nodes");
   const E=incident(direction,polarization),k=2*pi*host/wavelength_nm,t=k*d;
   check(t>=1e-4&&t<=2,"require .0001 ≤ host kd ≤ 2");
+  check(basis==='constant'||basis==='incident',"invalid cube basis");
+  const q=basis==='incident'?direction.map(v=>t*v):null;
   const used=new Set(),rhs=[];
   let max_internal_kd=0;
   const sites=cells.map(({ijk,n,fill=1,fill_fraction=1,point})=>{
@@ -175,7 +190,7 @@ module.exports=function cubewave({
     check(center_nm.every(v=>Math.abs(k*v)<1e8),"origin too distant for phase accuracy");
     const eps=scale(epsilon(n),1/host**2);
     max_internal_kd=Math.max(max_internal_kd,t*Math.sqrt(Math.hypot(...eps)));
-    const drive=scale(phasor(k*dot(center_nm,direction)),form(t,direction));
+    const drive=scale(phasor(k*dot(center_nm,direction)),q?1:form(t,direction));
     E.forEach(v=>rhs.push(mul(v,drive)));
     return {ijk,center_nm,contrast:sub(eps,one)};
   });
@@ -183,20 +198,22 @@ module.exports=function cubewave({
   for(const {ijk} of sites) for(const b of sites) {
     const deltas=ijk.map((v,i)=>Math.abs(v-b.ijk[i]));
     check(Math.max(...deltas)<=256,"unsupported cube span");
-    offsets.add(deltas.sort((x,y)=>x-y).join());
+    offsets.add(q?ijk.map((v,i)=>v-b.ijk[i]).join():deltas.sort((x,y)=>x-y).join());
   }
   if(offsets.size>128) return {status:"over_budget",blocks:offsets.size};
-  const fine=assemble(sites,t,2*nodes,rhs),coarse=assemble(sites,t,nodes,rhs);
+  const fine=assemble(sites,t,2*nodes,rhs,q),coarse=assemble(sites,t,nodes,rhs,q);
   const field_change=Math.sqrt(norm2(fine.field.map((z,i)=>sub(z,coarse.field[i])))/
     Math.max(norm2(fine.field),Number.MIN_VALUE));
   let absorption_nm2=0,extinction_nm2=0;
   const moments=sites.map(({ijk,center_nm,contrast},i)=>{
     const material_field=fine.field.slice(3*i,3*i+3);
-    const moment_nm3=material_field.map(v=>scale(mul(v,contrast),d**3/(4*pi)));
+    const coefficient=material_field.map(v=>scale(mul(v,contrast),d**3/(4*pi)));
     const loss=k*d**3*contrast[1]*norm2(material_field);
     absorption_nm2+=loss;
-    moment_nm3.forEach((p,l)=>{extinction_nm2+=4*pi*k*mul(conj(rhs[3*i+l]),p)[1]});
-    return {ijk,center_nm,material_field,moment_nm3,absorption_nm2:loss};
+    coefficient.forEach((p,l)=>{extinction_nm2+=4*pi*k*mul(conj(rhs[3*i+l]),p)[1]});
+    const moment_nm3=q?coefficient.map(v=>scale(v,form(t,direction))):coefficient;
+    return {ijk,center_nm,material_field,moment_nm3,absorption_nm2:loss,
+      ...(q?{phase_coefficient_nm3:coefficient}:{})};
   });
   function far(N) {
     let total=0;
@@ -204,12 +221,13 @@ module.exports=function cubewave({
       const a=pi*(j+.5)/N,s=Math.sqrt(1-mu*mu);
       const u=[s*Math.cos(a),s*Math.sin(a),mu];
       const F=array(3,zero);
-      moments.forEach(({center_nm:r,moment_nm3:p})=>{
+      moments.forEach(({center_nm:r,moment_nm3,phase_coefficient_nm3})=>{
+        const p=phase_coefficient_nm3??moment_nm3;
         const f=phasor(-k*dot(r,u));
         p.forEach((z,l)=>{F[l]=add(F[l],mul(z,f))});
       });
       const axial=projection(u,F);
-      total+=weight*pi/N*k**4*form(t,u)**2*norm2(F.map((z,l)=>sub(z,scale(axial,u[l]))));
+      total+=weight*pi/N*k**4*form(t,q?u.map((v,i)=>v-direction[i]):u)**2*norm2(F.map((z,l)=>sub(z,scale(axial,u[l]))));
     }
     return total;
   }
@@ -220,7 +238,7 @@ module.exports=function cubewave({
   const metric=Math.max(field_change,angular_change,balance,fine.residual);
   check([metric,max_internal_kd,extinction_nm2].every(Number.isFinite),"unresolved cube system");
   return {status:metric<=rtol?"computed":"unresolved",moments,extinction_nm2,scattering_nm2,
-    absorption_nm2,balance_error_nm2,diagnostics:{host_kd:t,max_internal_kd,
+    absorption_nm2,balance_error_nm2,diagnostics:{basis,host_kd:t,max_internal_kd,
       nodes:2*nodes,polar_nodes:2*polar_nodes,blocks:fine.blocks,min_pivot:fine.min_pivot,
       residual:fine.residual,field_change,angular_change,balance,metric,rtol,grid_refinement_verified:false}};
 };
