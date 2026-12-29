@@ -43,3 +43,33 @@ model errors and unobserved narrow angular features.
 [测试](../tests/subfocus.cjs) 包含窄瞳平面波极限、折射率匹配时
 单格的解析 TE/TM 投影、奇对称 TE 瞳的中心暗点，以及瓦数与体热源换算。
 每个格内的密度近似均匀，未计算三维有限长度端部效应。
+
+## Direct thermal contact / 直接热接触
+
+For zero gap and a fully filled device region, use
+`os_photonics.support.support(calculation, substrate_cells=4, film_W_mK=1.,
+substrate_W_mK=1.5, contact_m2K_W=2e-8, bath_K=300., refinement=2)`
+on the complete subfocus response. Pass the returned problem to
+`os_physics.solve` as in [support_heat.py](../examples/support_heat.py).
+The [exchange workflow](../.github/workflows/exchange.yml) pins Physics.
+
+The bench origin used for the optical phase is at the interface center.
+The thermal grid starts at the minimum corner. x runs fastest and z
+increases into the substrate. substrate_cells counts original pitch
+lengths. refinement subdivides x and z only. The optical source is
+constant within each original cell. The transparent substrate is optically
+semi-infinite but thermally terminated at a finite z+ face. All other
+faces are insulated. Assign homogeneous thermal properties to each side
+separately. The caller must establish these assumptions independently.
+A void encoded as an optical index is not a thermal interface here.
+
+At area A, total power P gives a mean interface jump P R/A, with
+area-specific contact resistance R in m² K/W. The predicted mean front
+rise adds the backing drop P d/(A k_sub) and Σ P_i h_i/(A k_film) for
+each optical row's center distance h_i from contact. The returned
+contact_index is the first substrate cell in the flattened grid.
+
+`python examples/support_heat.py` 独立改变光学格距、热网格和接触热阻。
+光学覆盖区为 60 × 40 nm，沿 y 延伸 10 μm，基底热厚 80 nm。
+吸收区宽 20 nm。接触两侧格心温差还包括半格导热温降，不能直接当成
+接触温跃。前表面均温的独立解析对照不保证最高格心温升已经收敛。
