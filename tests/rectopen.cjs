@@ -101,3 +101,51 @@ for (const bad of [{inner_na:0.91},{azimuth_rad:[1,0]}]) {
   check(failed);
 }
 }
+
+// Misalignment under a fixed angular support. Phase-only replay
+// preserves every pixel's Jones vector up to a common phase.
+{
+const grid=x=>Array.from({length:3},()=>Array(12).fill([x,0]));
+const receive={na:0.9,inner_na:0.4,azimuth_rad:[0,Math.PI/2],ex:grid(0),ey:grid(1)};
+const launch={...receive,offset_nm:[180,-110,300],rotation_rad:0.4};
+const fast={...input,harmonics:2,tail:6};
+const v=rectopen({...fast,receive:launch}).receive_mode;
+const d=v.alignment;
+
+const run=p=>rectopen({...fast,receive:{...launch,...p}}).receive_mode;
+const replay=run(d.phase_only);
+near(replay.eta,d.phase_only_eta);
+near(replay.incident_W,v.incident_W);
+near(replay.amplitude_sqrt_W[1],0);
+near(run({rotation_rad:launch.rotation_rad+d.rotation_delta_rad}).eta,d.rotation_eta);
+near(run(v.matched).guided_W,v.pixel_limit);
+check(v.eta<d.phase_only_eta && v.eta<d.rotation_eta && d.phase_only_eta<v.pixel_limit);
+check(!d.phase_sampling_warning && Math.abs(d.delta_phase_only_eta)<1e-6);
+for (let i=0;i<3;i++) {
+  const shift=h=>run({offset_nm:launch.offset_nm.map((x,j)=>i===j?x+h:x)});
+  const a=shift(-0.5),b=shift(0.5);
+  near(b.eta-a.eta,d.eta_gradient_per_nm[i],1e-9);
+  for (let j=0;j<2;j++) near(b.amplitude_sqrt_W[j]-a.amplitude_sqrt_W[j],
+    d.amplitude_gradient_per_nm[i][j],1e-8);
+}
+
+// A uniform full disk has a null crossed polarization by symmetry.
+// In a narrow cone the axial offset reduces to a common phase.
+const disk={na:0.8,inner_na:0,azimuth_rad:undefined,offset_nm:[0,0,0],rotation_rad:0};
+const co=run(disk);
+const tilted=run({...disk,rotation_rad:0.52});
+near(tilted.eta,co.eta*Math.cos(0.52)**2);
+near(tilted.alignment.rotation_delta_rad,-0.52);
+near(tilted.alignment.rotation_eta,co.eta);
+const circular=run({...disk,ex:grid(1),ey:grid(0).map(row=>row.map(()=>[0,1]))});
+check(circular.alignment.rotation_delta_rad===null);
+check(run({...disk,offset_nm:[3000,0,0]}).alignment.phase_sampling_warning);
+const small=run({...disk,na:1e-4}),delayed=run({...disk,na:1e-4,offset_nm:[0,0,250]});
+near(delayed.amplitude_sqrt_W[0],-small.amplitude_sqrt_W[1],1e-11);
+near(delayed.amplitude_sqrt_W[1],small.amplitude_sqrt_W[0],1e-11);
+for (const bad of [{offset_nm:[1,2]},{rotation_rad:null}]) {
+  let failed=false;
+  try {run(bad);} catch {failed=true;}
+  check(failed);
+}
+}
