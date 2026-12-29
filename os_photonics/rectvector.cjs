@@ -137,3 +137,7 @@ module.exports=function rectvector(p) {
     core_nm:c.map(x=>x*spacing_nm),box_nm:[nx*spacing_nm,ny*spacing_nm],harmonics:H,
     sectors,edge_diagnostics:edge.diagnostics};
 };
+
+// Same normalized basis for finite-order port matching.
+module.exports.sector=sector;
+module.exports.integral=integral;
