@@ -34,16 +34,16 @@ function mask(diameter,max_cells,n) {
 
 module.exports = function spherecheck({
   wavelength_nm,radius_nm,n,background_n=1,diameters=[2,3,4,5],
-  solver='direct',max_cells=solver==='iterative' ? 256 : 64,
+  solver='direct',max_cells=solver==='direct' ? 64 : 256,
   iteration_rtol,balance_rtol,max_iterations,restart,
   match_volume=false,polar_nodes=12,azimuth_nodes=24,rtol,atol_nm2,volume_rtol
 }) {
   check(Array.isArray(diameters) && diameters.length>0 && diameters.every((d,i) =>
     Number.isInteger(d) && d>=1 && d<=128 && (!i || d>diameters[i-1])),
     'Require increasing integer diameter counts from 1 to 128')
-  const iterative = solver==='iterative'
-  check(iterative || solver==='direct','Expected direct or iterative solver')
-  const cap = iterative ? 1024 : 64
+  const iterative = solver==='iterative'||solver==='fft'
+  check(iterative || solver==='direct','Expected direct, iterative or fft solver')
+  const cap = solver==='fft'?8192:iterative ? 1024 : 64
   check(Number.isInteger(max_cells) && max_cells>=1 && max_cells<=cap,'Require 1 to '+cap+' cells')
   const options = {rtol:iteration_rtol,balance_rtol,max_iterations,restart}
   if (!iterative) {
@@ -95,7 +95,7 @@ module.exports = function spherecheck({
     try {
       const model = {...setup,cells,pitch_nm,origin_nm,polar_nodes,azimuth_nodes}
       if (iterative) {
-        result = voxeliter({...model,...options,max_cells})
+        result = voxeliter({...model,...options,max_cells,interaction:solver==='fft'?'fft':'pairs'})
         const {status,budget,iterations,matvecs,residual,history,diagnostics} = result
         row.iteration = {status,budget,iterations,matvecs,residual,history}
         // Failed solves never become a refinement baseline.

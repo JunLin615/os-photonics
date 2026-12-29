@@ -184,3 +184,25 @@ linear solve do not establish geometric convergence.
 散射截面变化分别为 1.085 和 0.197 nm²，但相对 Mie 的偏差从 +0.327%
 增至 +0.815% 和 +0.904%。相邻网格差减小且线性求解通过仍无法证明
 几何收敛。
+
+## FFT grid comparison / 卷积网格对照
+
+```python
+from os_photonics import solve
+grids = solve(dict(task="spherecheck", solver="fft", wavelength_nm=532, radius_nm=60,
+                   n=[1.5, .01], diameters=[6, 10, 14], max_cells=1600,
+                   polar_nodes=6, azimuth_nodes=12, match_volume=True,
+                   iteration_rtol=1e-8, balance_rtol=1e-6))["result"]["grids"]
+for g in grids:
+    print(g["cells"], g["status"], g.get("errors"))
+```
+
+For the synthetic homogeneous sphere, 136, 552 and 1472 cells give
+scattering deviations of +0.741%, +1.105% and +0.858% from Mie.
+Absorption deviations are +0.258%, +1.047% and +0.779%. The last
+grid uses 32³ padded sites (4.5 MiB for the transform buffers).
+Matching volume does not match boundary shape. Compare with
+[the pair operator](voxeliter.md) separately for implementation error.
+
+合成球的三个等体积网格精度不单调。即使线性残差通过，散射和吸收仍需
+对照 Mie。FFT 通过减少格点交互成本允许更大算例，不改善格内场近似。

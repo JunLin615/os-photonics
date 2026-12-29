@@ -262,3 +262,32 @@ resolved internal field or equal-cost improvement.
 至 24 后两者变化均小于 10⁻⁶ nm²。测试还在背景折射率 1.2、波长 500 µm 下逐格对照静电
 球内场。高反差例中吸收误差明显增大，应逐通道检查。几何和总功率核对通过仍不能保证
 局域场精度或相同计算量下的改进。
+
+## Padded convolution / 零填充卷积
+
+Set `interaction="fft"` on explicit cells. Default `pairs` still handles
+sparse shapes and the shifted sites of the partial-volume sphere. For grid
+extent n on each axis, choose the smallest power of two ≥2n−1. Place
+signed displacement tensors modulo that length and keep the zero displacement
+zero. This is free-space linear convolution on occupied sites. The incident
+phase uses the original coordinates even when shifting the temporary buffer.
+
+Cache six symmetric complex Green tensor transforms. Each GMRES product
+scatters three components of αE onto zeroed buffers, transforms them, applies
+the tensor at each frequency and inverse transforms. For padded volume M,
+the interaction work scales as M log M. Far-field quadrature and Krylov
+orthogonalization are unchanged. budget.fft_bytes is the nine complex-double
+grids alone, excluding solver vectors and output. The padded grid is limited
+to 262144 points and explicit max_cells to 8192 for FFT (default 256).
+Widely separated sites can exhaust the padded budget even with few cells.
+
+Run `node tests/fftgreen.cjs`. Compare complex exciting and outgoing fields
+with the original pair operator under oblique circular polarization, including
+thin and irregular shapes. [Sphere comparison](spherecheck.md) retains the
+physical error separately. This option changes work and storage, not the
+underlying dipole approximation.
+
+仅显式立方格可选 FFT。按每轴占用跨度至少补到 2n−1 后向上取二次幂，
+避免相对位移折回。格点间仍使用自由空间格林张量，原点自项仍为零。
+稀疏且跨度大的结构应检查补零开销。预算只列九个复数网格，不包括
+迭代向量及结果存储。部分体积球的移动积分点不适用此卷积。
