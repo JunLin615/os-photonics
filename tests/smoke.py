@@ -1191,11 +1191,17 @@ def pulse_centroid(n, chirp):
     amplitudes = [[1e-8*math.exp(-.25*(x/.075)**2)*f(chirp*x*x/2)
                    for f in (math.cos,math.sin)] for x in offset]
     query = dict(task="pulse",omega0_rad_fs=3,domega_rad_fs=1.2/n,amplitudes=amplitudes,
-                 spectral_moment=dict(source="synthetic quadratic",incident_gd_fs=[chirp*x for x in offset]),
+                 spectral_moment=dict(source="synthetic quadratic",incident_gd_fs=[chirp*x for x in offset],
+                                      incident_log_amplitude_slope_fs=[-x/(2*.075**2) for x in offset]),
                  stack=dict(polarization="s",substrate_n=1,layers=[dict(n=3.5,thickness_nm=350)]))
     result = solve(query)["result"]
     t = result["transmitted"]
     direct = sum(x*p for x,p in zip(result["time_fs"],t["power_W_m"]))*result["dt_fs"]*1e-15/t["energy_J_m"]
+    duration = result["centroid"]["transmitted"]["duration"]
+    if n == 512:
+        width = math.sqrt(sum((x-direct)**2*p for x,p in zip(result["time_fs"],t["power_W_m"]))
+                          *result["dt_fs"]*1e-15/t["energy_J_m"])
+        assert abs(width-duration["rms_fs"]) < 1e-6
     return result["centroid"]["transmitted"],direct
 
 

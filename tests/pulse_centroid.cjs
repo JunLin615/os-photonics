@@ -16,3 +16,14 @@ for(const spectral_moment of [{},{source:"unknown",incident_gd_fs:[0,0]}]){
   try{pulse({...q,spectral_moment})}catch{rejected=true}
   check(rejected)
 }
+// A matched spacer translates a Gaussian without changing its width.
+const sigma=.06,chirp=75,offset=Array.from({length:128},(_,j)=>(j-64)*.01)
+const query={...q,domega_rad_fs:.01,amplitudes:offset.map(x=>[Math.cos(chirp*x*x/2),
+  Math.sin(chirp*x*x/2)].map(v=>v*1e-8*Math.exp(-.25*(x/sigma)**2))),
+  spectral_moment:{source:"synthetic",incident_gd_fs:offset.map(x=>chirp*x),
+    incident_log_amplitude_slope_fs:offset.map(x=>-x/(2*sigma**2))}}
+const width=pulse(query).centroid.transmitted.duration
+check(Math.abs(width.amplitude_fs2-.25/sigma**2)<1e-9)
+check(Math.abs(width.phase_fs2-(chirp*sigma)**2)<1e-9)
+query.amplitudes[0]=[0,0]
+check(pulse(query).centroid.transmitted.duration.status==="unresolved")

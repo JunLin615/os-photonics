@@ -24,3 +24,9 @@ for(const polarization of ['s','p']){
     near(a[key].gdd_fs2,b[key].gdd_fs2,2e-4)
   }
 }
+
+// Dispersive bare exit. Differentiating 2/(1+n) alone misses
+// the frequency-dependent power normalization sqrt(n).
+const bare=local({...base,layers:[],substrate_n:n})
+near(bare.t.power_log_amplitude_slope_fs,.6*(.5/1.5-1/2.5)/bare.omega_rad_per_fs,1e-12)
+near(bare.r.power_log_amplitude_slope_fs,.6*(1/.5-1/2.5)/bare.omega_rad_per_fs,1e-12)
