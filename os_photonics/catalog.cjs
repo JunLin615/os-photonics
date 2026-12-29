@@ -511,6 +511,11 @@ module.exports = {
     "description": "Coherent focus above a substrate / 基底上方相干线聚焦",
     "guide": "docs/subfocus.md"
   },
+  "striplimit": {
+    "group": "Scattering / 散射",
+    "description": "Finite-width TM field derivative / 有限宽度 TM 场导数",
+    "guide": "docs/striplimit.md"
+  },
   "modes": {
     "group": "Modes and ports / 模式与端口",
     "description": "TE and TM slab modes / 平板模式",
@@ -740,6 +745,11 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "Rectangular waveguide phase and delay / 矩形波导相位与延迟",
     "guide": "docs/rectphase.md"
+  },
+  "rectband": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Finite-band modal visibility / 有限谱宽模态可见度",
+    "guide": "docs/rectband.md"
   },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",
