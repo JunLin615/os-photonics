@@ -3,6 +3,7 @@ import json
 import sys
 
 from os_photonics import solve
+from os_photonics.slit_identify import identify
 from os_photonics.slit_margin import worst_gap, alignment_budget
 
 
@@ -94,6 +95,19 @@ if __name__ == "__main__":
     assert result["unresolved_integer_nm"]==[4,4]
     assert alignment_budget(control,12)["last_within"] is None
     assert alignment_budget(dict(control,signal_error_W=0),0)["first_failure"] is None
+    # Synthetic readings rounded in nW. Predict a third offset without fitting it.
+    measurement = dict(source="synthetic 687.25 nm signal only",shift_nm=[-50000,50000],
+                       throughput=[.8,1],predict_offset_nm=-25000,fixed_linear_response=True,
+                       readings=[dict(offset_nm=0,power_W=525.776e-9,error_W=.2e-9)])
+    single = identify(model,measurement)
+    assert single["shift_nm"]==[-50000,50000] and single["throughput"][0]<.957
+    measurement["readings"].append(dict(offset_nm=25000,power_W=499.151e-9,error_W=.2e-9))
+    joint = identify(model,measurement)
+    assert 48900<joint["shift_nm"][0]<49100 and joint["throughput"][0]>.997
+    assert joint["prediction_W"][0]<542.93564e-9<joint["prediction_W"][1]
+    assert identify(model,dict(measurement,predict_offset_nm=51000))["status"]=="unresolved"
+    assert identify(model,dict(measurement,throughput=[.8,.9]))["status"]=="inconsistent"
+    print(json.dumps({k:v for k,v in joint.items() if k!="pieces"}))
     if len(sys.argv)>2:
         with open(sys.argv[2],"x",encoding="utf8") as stream:
             json.dump(model,stream,allow_nan=False)
