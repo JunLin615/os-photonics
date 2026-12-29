@@ -70,3 +70,88 @@ for (const override of [{channels:['R','L']},{reference_planes_nm:[30,1000]},{wa
   try { portdelay(wrong); } catch(e) { failed=e instanceof RangeError; }
   check(failed);
 }
+
+// Exactly one extra turn per spectral step. Differencing the shifted
+// table gives almost zero, while the known lead adds 1 mm / c.
+const portdata=require('../os_photonics/portdata.cjs');
+const alias=[-2,-1,0,1,2].map(j=>{
+  const wavelength_nm=1/(0.001-j*1e-6),k=2*Math.PI*1e9/wavelength_nm;
+  return {wavelength_nm,beta_rad_m:[k,k],S:[[zero,[1,0]],[[1,0],zero]]};
+});
+const plane_shift={target_planes_nm:[0,1001000],outward_sign:[-1,1],
+  propagation_source:'synthetic vacuum leads',group_index:[1,1]};
+const lead=portdelay({...input,samples:alias,plane_shift}).centers[0].shifted;
+near(lead.proper_delays_fs[0],1e6/299.792458);
+near(lead.proper_delays_fs[1],1e6/299.792458);
+const wrapped=portdata({...input,...plane_shift,samples:alias});
+near(portdelay(wrapped).centers[0].proper_delays_fs[0],0,1e-6);
+
+// Mixed ports require S† T S as well as T. Compare against directly
+// differentiating densely resolved, rephased data including de-embedding.
+const rows=samples.map(row=>({...row,beta_rad_m:[1.1,1.8].map(n=>n*2*Math.PI*1e9/row.wavelength_nm)}));
+const shift={...plane_shift,target_planes_nm:[250,2000],group_index:[1.1,1.8],
+  group_index_error:[0.01,0.02],extension_error_nm:[2,3]};
+const actual=portdelay({...input,samples:rows,plane_shift:shift}).centers[0].shifted;
+const direct=portdelay(portdata({...input,...shift,samples:rows})).centers[0];
+for (let i=0;i<2;i++) for (let j=0;j<2;j++) for (let k=0;k<2;k++)
+  near(actual.Q_fs[i][j][k],direct.Q_fs[i][j][k],1e-7);
+near(actual.lead_delay_fs[0],-250*1.1/299.792458);
+near(actual.lead_intervals_fs[0][0],-252*1.11/299.792458);
+near(actual.lead_intervals_fs[0][1],-248*1.09/299.792458);
+for (const a of [-1,1]) for (const b of [-1,1]) {
+  const moved={...shift,target_planes_nm:[250+2*a,2000+3*b],
+    group_index:[1.1+0.01*a,1.8+0.02*b]};
+  const values=portdelay({...input,samples:rows,plane_shift:moved}).centers[0].shifted.proper_delays_fs;
+  values.forEach((x,j)=>{
+    const [lo,hi]=actual.proper_delay_intervals_fs[j];
+    check(x>=lo-1e-9&&x<=hi+1e-9);
+  });
+}
+// A constant gauge change at the center affects eigenchannels only.
+// Frequency-dependent alignment can change the inferred delays.
+const changed=portdelay({...input,samples:rows,plane_shift:{...shift,beta_error_rad_m:[1e5,1e6]}})
+  .centers[0].shifted;
+near(changed.proper_delay_intervals_fs[0][0],actual.proper_delay_intervals_fs[0][0]);
+const tagged=rows.map(row=>({...row,error_source:'synthetic phase bounds',
+  phase_only_error:row.S.map(r=>r.map(z=>Math.hypot(...z)*2e-5))}));
+const perturbed=rows.map((row,i)=>({...row,S:row.S.map(r=>r.map(z=>mul(z,phase(i%2?1e-5:-2e-5))))}));
+const bound=portdelay({...input,samples:tagged,plane_shift:shift}).centers[0];
+const changedPhase=portdelay({...input,samples:perturbed,plane_shift:shift}).centers[0];
+for (let j=0;j<2;j++) {
+  const diff=Math.abs(bound.proper_delays_fs[j]-changedPhase.proper_delays_fs[j]);
+  check(diff>1e-5&&diff<=bound.alignment_error_fs);
+  const d=Math.abs(bound.shifted.proper_delays_fs[j]-changedPhase.shifted.proper_delays_fs[j]);
+  check(d<=bound.shifted.alignment_error_fs);
+}
+check(portdelay({...bad,plane_shift:{...shift,beta_rad_m:[1,1]}}).centers[0].shifted===null);
+for (const wrong of [{...shift,alpha_power_m_inv:[1,0]},{...shift,group_index:[1]},
+  {...shift,extension_error_nm:[-1,1]},{...shift,propagation_source:''}]) {
+  let failed=false;
+  try {portdelay({...input,samples:rows,plane_shift:wrong});} catch {failed=true;}
+  check(failed);
+}
+
+// Align independent time-reversed bases before differentiating.
+// Each port has one synthetic unit-flux edge trace.
+const porttrack=require('../os_photonics/porttrack.cjs');
+function basis(wavelength_nm,t) {
+  const z=phase(t);
+  return {...input,wavelength_nm,spacing_nm:1e9,port_ids:['left','right'],
+    modes:input.channels.map(()=>({n_eff:1,n_eff_error:0,relative_error:1e-6,
+      fields:{Ex_V_m:[[z],[z]],Hy_A_m:[[z],[z]],
+        Ey_V_m:[[zero,zero]],Hx_A_m:[[zero,zero]]}}))};
+}
+const aligned=paths(1).samples.map(({wavelength_nm:w,S},i)=>{
+  const target=basis(w,0.5*i);
+  target.S=S.map(r=>r.map(z=>mul(z,phase(i))));
+  return porttrack({reference:basis(1000,0),target,error_source:'synthetic phase registration'});
+});
+const tracked=portdelay({...input,samples:aligned}).centers[0];
+near(tracked.proper_delays_fs[0],1000/299.792458);
+check(tracked.alignment_error_fs>0);
+for (const override of [{reference_source:'different anchor'},{phase_only_error:null}]) {
+  let failed=false;
+  try {portdelay({...input,samples:aligned.map((r,i)=>i===3?{...r,...override}:r)});}
+  catch {failed=true;}
+  check(failed);
+}
