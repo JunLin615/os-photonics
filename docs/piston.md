@@ -127,3 +127,38 @@ print(solve(q)["result"]["fractions"])
 的正端份额均为 0.5+1/π，内部偏移 +0.25 s 却降到 0.5−√2/π。
 仅比较偏移端点会漏判。负端与正端互补，不能把两个上界同时使用。
 若时钟范围超出运动历史，返回 clock_coverage，避免外推。
+
+## Synchronized intensity gate / 同步透过率
+
+```python
+from math import pi
+from os_photonics import solve
+q = solve({"task":"examples"})["piston"]
+q.update(theta_rad=pi/2,gate=dict(source="synthetic",interpolation="linear",transmission=[0,1,0]))
+print(solve(q)["result"])
+```
+
+Optional gate.transmission gives nonnegative **power** transmission
+up to one at every history timestamp. Linearly interpolate on the
+same clock, multiply both arms equally, and clip to the window.
+rate_e_s is the total at full transmission. effective_s integrates
+transmission in seconds. total_e is rate_e_s times effective_s.
+The coherence and displacement moments now weight by detected counts.
+No exposure returns unresolved. The clock_offset search assumes
+a rectangular window, so it cannot be combined with gate.
+Motion bounds can be used when gate calibration is exact.
+
+For a clipped interval of duration D write phase m+h u and gate
+g+s u on −1≤u≤1. The complex integral is
+
+    D exp(i m) [g sinc(h) + i s (sinc(h)−cos(h))/h].
+
+Evaluate the odd term by series near zero. For a motion curvature bound,
+the linear gate times the interpolation error envelope is cubic so
+Simpson integration stays exact before conversion to a coherence disk.
+
+同一 633 nm 三角运动，全开时 C=0，三角透过率下 C=i/π。
+位移均方根仍为 91.36568 nm，但加权均值变为 52.75 nm。
+有效曝光 0.5 s，θ=π/2 时互补期望电子数 170422.528、329577.472。
+合计 500000，未包含暗计数或探测器非线性。不能用平均透过率
+乘原有两个端口的读数来代替同步积分。

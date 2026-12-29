@@ -1354,3 +1354,12 @@ choices = solve([dict(cutoff,gap_nm=50,select=dict(s,tolerance=.005)) for s in s
 counts = [len(x["result"]["selection"]["chosen"]["retained"]) for x in choices]
 assert counts == [0,4,8]
 print("Half port",port_bounds["forward_W"],"Gap orders",counts)
+
+shaped = dict(original_examples["piston"],theta_rad=math.pi/2,
+              gate=dict(source="synthetic",interpolation="linear",transmission=[0,1,0]))
+gated = solve(shaped)["result"]
+assert abs(gated["coherence"][1]-1/math.pi)<1e-12
+assert abs(gated["mean_nm"]-633/12)<1e-10
+assert abs(sum(gated["expected_e"])-500000)<1e-8
+assert abs(gated["expected_e"][0]-250000*(1-1/math.pi))<1e-8
+print("Gated piston electrons",gated["expected_e"])

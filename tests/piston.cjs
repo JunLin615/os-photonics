@@ -77,3 +77,26 @@ for(let j=0;j<=400;j++){
 const both=solve({...gate,interpolation:"bounded_acceleration",motion_bound:trial.motion_bound})
 near(both.motion_radius,4*Math.PI*1.5/633)
 check(both.fractions[0][0]<aligned.fractions[0][0])
+
+const shaped={"task":"piston","source":"synthetic triangle","clock":"trigger s","frame":"fixed normal incidence mirror at z=0","positive":"away","history_s_nm":[[0,-158.25],[0.5,158.25],[1,-158.25]],"interpolation":"linear","wavelength_nm":633,"window_s":[0,1],"theta_rad":1.5707963267948966,"rate_e_s":1000000,"gate":{"source":"synthetic","interpolation":"linear","transmission":[0,1,0]}}
+const gated=solve(shaped)
+near(gated.total_e,500000)
+near(gated.mean_nm,633/12)
+near(gated.rms_nm,full.rms_nm)
+near(gated.coherence[1],1/Math.PI)
+near(gated.fractions[0],.5-.5/Math.PI)
+check(solve({...shaped,gate:{...shaped.gate,transmission:[0,0,0]}}).reason==="no_exposure")
+const asymmetric={...shaped,window_s:[.11,.76],gate:{...shaped.gate,transmission:[.1,.95,.42]}}
+const exactGate=solve(asymmetric)
+let counts=0,bright=0
+for(let i=0;i<20000;i++){
+  const t=.11+.65*(i+.5)/20000,u=t<=.5?2*t:2-2*t
+  const weight=(t<=.5?.1:.42)*(1-u)+.95*u
+  counts+=weight
+  bright+=weight*(1-Math.sin(Math.PI*(2*u-1)))/2
+}
+check(Math.abs(exactGate.fractions[0]-bright/counts)<1e-8)
+check(Math.abs(exactGate.effective_s-.65*counts/20000)<1e-8)
+const uncertainGate=solve({...asymmetric,interpolation:"bounded_acceleration",
+  motion_bound:{source:"synthetic",acceleration_nm_s2:1,sample_error_nm:.1}})
+check(uncertainGate.expected_e[0][0]<exactGate.expected_e[0]&&uncertainGate.expected_e[0][1]>exactGate.expected_e[0])
