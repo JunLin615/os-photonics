@@ -1,0 +1,59 @@
+"use strict"
+const span=r=>Array.isArray(r)&&r.length===2&&r.every(Number.isFinite)&&r[0]>0&&r[0]<r[1]
+const label=s=>typeof s==="string"&&s.trim()
+module.exports=function bandwindows({source,kind,specimen,instrument,angle_deg,polarization,
+  target_nm:target,readings}){
+  if(![source,specimen,instrument].every(label)||!["measured","synthetic","calculated"].includes(kind)||
+    !Number.isFinite(angle_deg)||Math.abs(angle_deg)>=90||!["p","s","unpolarized"].includes(polarization)||
+    !span(target)||!Array.isArray(readings)||!readings.length||readings.length>512)
+    throw Error("Supply one channel and rectangular wavelength windows")
+  const ids=new Set(),points=new Set(target)
+  for(const row of readings){
+    const {id,range_nm:r,T,abs_error_T:e}=row
+    if(!label(id)||ids.has(id)||!span(r)||!Number.isFinite(T)||!Number.isFinite(e)||e<0||
+      Object.keys(row).some(k=>!["id","range_nm","T","abs_error_T"].includes(k)))
+      throw Error("Invalid reading or mixed conditions")
+    ids.add(id)
+    for(const w of r)points.add(w)
+  }
+  const knots_nm=[...points].sort((a,b)=>a-b),n=knots_nm.length
+  const ix=new Map(knots_nm.map((w,i)=>[w,i]))
+  const edges=[],guard_nm=32*Number.EPSILON*(knots_nm[n-1]-knots_nm[0])
+  for(let i=1;i<n;i++){
+    const d=knots_nm[i]-knots_nm[i-1]
+    if(!(d>100*guard_nm))throw Error("Wavelength interval below numerical resolution")
+    edges.push([i-1,i,d],[i,i-1,0])
+  }
+  // Unknown F is the cumulative integral of T over vacuum wavelength.
+  // An edge i->j of weight c means F[j]-F[i] <= c.
+  for(const {id,range_nm:[a,b],T,abs_error_T:e} of readings){
+    const l=ix.get(a),r=ix.get(b)
+    edges.push([l,r,Math.min(1,T+e)*(b-a)+guard_nm,id],
+      [r,l,-Math.max(0,T-e)*(b-a)+guard_nm,id])
+  }
+  function optimize(start,end){
+    const d=Array(n).fill(Infinity)
+    d[start]=0
+    for(let pass=0;pass<n;pass++){
+      let changed=false
+      for(const [u,v,c] of edges){
+        if(!Number.isFinite(c))throw Error("Invalid integral scale")
+        if(d[u]+c<d[v]){
+          d[v]=d[u]+c
+          changed=true
+        }
+      }
+      if(!changed)break
+      if(pass===n-1)throw Error("Inconsistent passive intervals or numerical precision")
+    }
+    const active=new Set()
+    for(const [i,j,c,id] of edges)if(id&&Math.abs(d[j]-d[i]-c)<=2*guard_nm)active.add(id)
+    const segment_T=d.slice(1).map((v,i)=>(v-d[i])/(knots_nm[i+1]-knots_nm[i]))
+    return {segment_T,active_ids:[...active],integral_nm:d[end]}
+  }
+  const [l,r]=target.map(w=>ix.get(w)),width=target[1]-target[0]
+  const high=optimize(l,r),low=optimize(r,l)
+  low.integral_nm=-low.integral_nm
+  return {source,knots_nm,guard_nm,low,high,
+    mean_T:[Math.max(0,low.integral_nm/width),Math.min(1,high.integral_nm/width)]}
+}

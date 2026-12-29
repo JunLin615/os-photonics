@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  bandwindows: () => require("./bandwindows.cjs"),
   linepowers: () => require("./linepowers.cjs"),
   angularpair: () => require("./angularpair.cjs"),
   walkoff: () => require("./walkoff.cjs"),

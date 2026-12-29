@@ -156,6 +156,11 @@ module.exports = {
     "description": "Power limits over continuous incidence angles / 连续角度区间功率限值",
     "guide": "docs/anglebound.md"
   },
+  "bandwindows": {
+    "group": "Design and data / 设计和数据",
+    "description": "Overlapping spectral measurement windows / 重叠光谱测量窗",
+    "guide": "docs/bandwindows.md"
+  },
   "bandbound": {
     "group": "Design and data / 设计和数据",
     "description": "Uniform spectral mean bounds / 等波长权重的宽带透射范围",
