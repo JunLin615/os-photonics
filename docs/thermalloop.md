@@ -52,3 +52,27 @@ unresolved oscillations can defeat the search.
 `solve(dict(q, power_W=.01853, intervals=4))`，两级符号扫描都只检出一个根，
 转折检查仍会给出 grid_sensitive。改为 256 区间可检出三个根。20 mW
 时切点需要另行分析。示例有效域止于 319.9 K，不能向上外推跳变后的温度。
+
+## Constant-power hold / 恒功率驻留
+
+```python
+q.update(power_W=.01999)
+low = solve(q)["result"]["equilibria"][0]
+q["hold"] = dict(initial_K=low["temperature_K"]-.01,
+                 duration_s=5, steps=80, atol_K=1e-5)
+t = solve(q)["result"]["transient"]
+print(t["history"][-1], t["change_K"], t["residual_J"])
+```
+
+An exponential half-step predicts absorption, frozen over a full exponential
+step from the original temperature. Compare steps and twice steps at common
+times. History contains the finer trajectory with instantaneous R,T,A.
+Midpoint quadrature estimates heat input and loss to the bath independently
+of stored heat. Both the maximum temperature change and |residual_J|/C must
+fit atol_K for sampled status. Repeat refinement for fast transitions.
+Invalid predictor or endpoint temperatures abort the request.
+
+合成例在 19.99 mW 低温稳定点附近，线性弛豫时间约 31.65 s。
+初始低 10 mK，经过 5 倍裸热时间常数 C/G 后仍低约 8.52 mK。
+测试通过分离变量，独立对 C/F(T) 从初温到末温积分以核对耗时。
+[扫描基准](../benchmarks/thermal_scan.py) 的 5τ 驻留结论依赖其单向热模型。

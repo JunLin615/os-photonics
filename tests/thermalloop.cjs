@@ -34,3 +34,30 @@ check(tangent.status==="unresolved"&&tangent.near_folds.length===1)
 check(!tangent.missed_pairs.length)
 const glass={...q.stack.layers[0],n:[1.5,0],dk_dK:0}
 check(!run({...q,stack:{...q.stack,layers:[glass]}}).folds.length)
+
+// Independent time of flight from separation of variables.
+const critical={...q,power_W:.01999}
+const low=run(critical).equilibria[0]
+const start=low.temperature_K-.01
+function trajectory(steps){
+  const hold={steps,initial_K:start,duration_s:5,atol_K:1e-5}
+  const t=run({...critical,hold}).transient
+  const end=t.history.at(-1).temperature_K
+  check(low.temperature_K-end>.0085&&low.temperature_K-end<.0086)
+  const dx=(end-start)/512
+  let elapsed=0
+  for(let i=0;i<512;i++){
+    const x=start-300+(i+.5)*dx
+    elapsed+=dx/(19.99/(1+(2-.1*x)**2)-x)
+  }
+  return {error:Math.abs(elapsed-5),t}
+}
+const a=trajectory(40),d=trajectory(80)
+check(d.t.status==="sampled"&&d.error<.001&&d.error*3<a.error)
+check(Math.abs(d.t.residual_J)*3<Math.abs(a.t.residual_J))
+const hold={steps:80,initial_K:310,duration_s:5,atol_K:.01}
+const cooling=run({...q,power_W:0,hold}).transient.history.at(-1)
+check(Math.abs(cooling.temperature_K-300-10*Math.exp(-5))<1e-10)
+let rejected=false
+try{run({...q,power_W:1,hold})}catch(e){rejected=/leaves valid_K/.test(e.message)}
+check(rejected)
