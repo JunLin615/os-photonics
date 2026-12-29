@@ -1026,12 +1026,13 @@ lo, hi = uncertain["expected_e"][0]
 assert 490073 < lo < 490075 and 509925 < hi < 509927
 
 # Compare the installed manual with the same revision in the checkout.
+original_examples = solve({"task":"examples"})
 manuals = solve([dict(task="guide", model=name) for name in catalog])
 for page in manuals:
     name = page["model"]
     original = Path(__file__).resolve().parents[1] / catalog[name]["guide"]
     assert page["markdown"] == original.read_text(encoding="utf8"), name
-    assert page["example"] == examples[name], name
+    assert page["example"] == original_examples[name], name
 manual = subprocess.check_output([sys.executable, "-I", "-m", "os_photonics"],
                                  input='{"task":"guide","model":"piston"}', text=True)
 assert "运动镜面" in json.loads(manual)["markdown"]
