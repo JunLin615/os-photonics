@@ -63,3 +63,24 @@ for (const wavelength_range_nm of [[505,530],[490,600]]) {
   try { solve({...varied,wavelength_range_nm}) } catch(e) { rejected=e instanceof RangeError }
   check(rejected)
 }
+
+// Compare an additive thickness box to every corner of a short stack.
+const pair={stack:{substrate_n:1.5,layers:[{n:1.9,thickness_nm:66},{n:1.3,thickness_nm:88}]},
+  polarization:'p',wavelength_nm:532,range_deg:[20,21],limit:1,layer_radius_nm:[1,.5]}
+for(const wavelength_range_nm of [[532,532],[531,533]]) {
+  const box=solve({...pair,wavelength_range_nm})
+  check(box.status==='bounded')
+  for (const row of box.intervals) for(const x of [-1,1]) for(const z of [-.5,.5]) {
+    const layers=pair.stack.layers.map((l,i)=>({...l,thickness_nm:l.thickness_nm+(i?z:x)}))
+    for (const wavelength_nm of wavelength_range_nm) {
+      const {T}=require('../os_photonics/film.cjs')({...pair.stack,layers,wavelength_nm,
+        angle_deg:row.range_deg[0],polarization:'p'})
+      check(T>=row.min && T<=row.max)
+    }
+  }
+}
+for(const layer_radius_nm of [[-1,1],[70,0],[1]]) {
+  let rejected=false
+  try {solve({...pair,layer_radius_nm})} catch(e) {rejected=e instanceof RangeError}
+  check(rejected)
+}
