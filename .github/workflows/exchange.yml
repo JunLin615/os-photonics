@@ -18,6 +18,7 @@ on:
       - "examples/film_depth.py"
       - "os_photonics/depth.py"
       - "examples/cube_depth.py"
+      - "examples/sheet_mean.py"
       - "os_photonics/cubewave.cjs"
       - "os_photonics/subvoxel.cjs"
       - "os_photonics/crossed.cjs"
@@ -107,3 +108,4 @@ jobs:
           python "$GITHUB_WORKSPACE/examples/odd_heat.py"
           python "$GITHUB_WORKSPACE/examples/cube_depth.py"
           python "$GITHUB_WORKSPACE/examples/film_depth.py"
+          python "$GITHUB_WORKSPACE/examples/sheet_mean.py"

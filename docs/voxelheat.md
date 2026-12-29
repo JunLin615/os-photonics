@@ -246,3 +246,24 @@ remapping and does not bound optical discretization error.
 面源高估约 29.78 µK，等于 second_W_m2/(2LkA)。这是对规定热源
 几何的解析核对。另用 cubewave 的 spatial_check 演示强反差光场
 未解析时不输出体热源或面热源。运行 python tests/smoke.py。
+
+### Cross-repo replay / 跨仓复算
+
+With [OS Physics](https://github.com/JunLin615/os-physics/tree/c02eef56d1c519d8b876d8063dbd834e85165fa2)
+and this package installed, run `python examples/sheet_mean.py`.
+Use the two optical cubes above in a single lateral thermal column.
+The local origin is the first cube center. The thermal origin in
+bench meters is (−L/2,−L/2,−L/2). For N even depth cells split the
+central sheet equally between its two neighbors. Preserve both watts
+and the first moment. Compare cell means of temperature rise in K.
+
+With h=L/N a unit of power in cell j (one-based) gives cell i rise
+(min(i,j)−1/2)h/(kA) from the series resistances below both.
+Summing gives the same 3PL/(8kA) mean for the split sheet, and
+PL/(kA) × (1/3+1/(6N²)) for the uniform volume. Consequently
+N=2,4,8,16 should resolve 0%,75%,93.75%,98.4375% of the continuum
+bias. At two cells the projected and volume loads are identical.
+
+两格深度会完全掩盖面投影误差。分别核对吸收功率、冷端散热、
+末格平均温升和体平均温升。深度加密只检验这个均质、侧面绝热、
+横截面平均的接收模型，不能代替光场网格加密。
