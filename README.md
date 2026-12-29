@@ -81,3 +81,8 @@ Run `python examples/dichroic.py` after installation. Each JSON pair is [532 nm 
 With [OS Physics at 476ec0c](https://github.com/JunLin615/os-physics/tree/476ec0ca012dd207587163847f843d121e92f2c1) checked out alongside this repository, install both locally with `python -m pip install . ../os-physics` (Python 3.10+). Run `python examples/joint.py`. A synthetic opaque absorber deposits 1 W on a triangle. Two 0.1 W/K links to a 300 K bath set the temperatures of a separate, co-located lossless probe. Physical displacement is prescribed zero. Both models use the same bench origin and axes. The example checks watts, first moment, coverage, distances, bath power, interpolated temperatures and thermal changes in probe properties.
 
 两仓分别安装后可运行上述单向联算。合成热源在三角网格上的节点功率为 0.625、0.375、0 W，两个采样点的温度为 306.25、305 K。探测膜只感受温度变化，未求机械位移、泵浦自热迭代或实际设备性能。独立光学计算不依赖 Physics。
+
+- [oblique](docs/oblique.md) · tilted uniaxial films / 倾斜光轴与斜入射
+- [tm](docs/tm.md) · TM grating / TM 光栅
+- [multiport](docs/multiport.md) · modal scattering fit / 多通道散射拟合
+- [stokes](docs/stokes.md) · partial polarization / 部分偏振

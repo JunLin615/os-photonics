@@ -21,3 +21,12 @@ const slab = slices=>solve({...request,device:{task:"grating",period_nm:350,thic
 const coarse = slab(50), fine = slab(250);
 near(fine.rows[0].T,1);
 if (!(fine.rows[0].R < coarse.rows[0].R/100)) throw Error("grid refinement failed");
+
+const mixed = slices=>solve({...request,channels:[channel,{...channel,polarization:"p"}],
+  device:{task:"grating",period_nm:350,thickness_nm:120,
+    ridge_n:1.5,groove_n:1.5,fill:0.5,substrate_n:1.5,harmonics:1,slices}});
+const errors = n=>mixed(n).rows.map(row=>Math.abs(row.T-0.96));
+const low = errors(100);
+errors(200).forEach((e,i)=>{
+  if (!(e<low[i]/3.9 && e<4e-6)) throw Error("Fresnel convergence failed");
+});

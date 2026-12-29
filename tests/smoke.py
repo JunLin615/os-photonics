@@ -84,3 +84,19 @@ assert abs(far["samples"][0]["relative_intensity"] - 1) < 1e-12
 assert abs(dispersion["samples"][1]["n_group"] - 2.040735) < 1e-6
 assert abs(cells["heat"]["total_W"] - 6.3520909726e-7) < 1e-15
 assert abs(patches["samples"][0]["reference_r"][0] - 0.2) < 1e-12
+
+one, zero = [1, 0], [0, 0]
+tm, oblique, stokes, ports = [item["result"] for item in solve([
+    dict(task="tm", wavelength_nm=532, period_nm=800, thickness_nm=180,
+         fill=0.5, ridge_n=1.8, groove_n=1, substrate_n=1.5),
+    dict(task="oblique", wavelength_nm=600, angle_deg=35, substrate_n=1.5,
+         layers=[dict(n_o=1.5, n_e=1.7, axis=[1, 1, 1], thickness_nm=100)]),
+    dict(task="stokes", wavelength_nm=600, substrate_n=1, stokes_W=[1, 0, 0, 1]),
+    dict(task="multiport", wavelength_nm=1000, channels=["a", "b"], source="synthetic",
+         trials=[dict(incident=[one, zero], outgoing=[zero, one]),
+                 dict(incident=[zero, one], outgoing=[one, zero])]),
+])]
+assert abs(tm["R"] - 0.048828507468) < 1e-9
+assert max(map(abs, oblique["balance_error"])) < 1e-10
+assert abs(stokes["transmitted_W"][3] - 1) < 1e-12
+assert ports["unitary"] and ports["reciprocal"]
