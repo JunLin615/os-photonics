@@ -4,6 +4,8 @@ on:
     paths:
       - "examples/joint.py"
       - "examples/self_heat.py"
+      - "examples/spatial_heat.py"
+      - "os_photonics/pupilheat.cjs"
       - "os_photonics/feedback.py"
       - "examples/heat.json"
       - ".github/workflows/exchange.yml"
@@ -30,3 +32,4 @@ jobs:
           cd "$RUNNER_TEMP"
           python "$GITHUB_WORKSPACE/examples/joint.py"
           python "$GITHUB_WORKSPACE/examples/self_heat.py"
+          python "$GITHUB_WORKSPACE/examples/spatial_heat.py"
