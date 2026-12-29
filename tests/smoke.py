@@ -208,3 +208,6 @@ assert retrieved["predictions"][-1]["relative_l2"] < 1e-12
 
 assert abs(by_name["collect"]["collected_W"] - 0.86421706226) < 1e-9
 assert abs(by_name["lattice"]["balance_error"]) < 1e-10
+
+assert abs(by_name["cone"]["bands"]["pump"]["balance_error_W"]) < 1e-12
+assert abs(by_name["facet"]["guided_T"] - 0.989337) < 1e-6

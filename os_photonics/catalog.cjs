@@ -66,6 +66,11 @@ module.exports = {
     "description": "incoherent band sums / 光束波段加权",
     "guide": "docs/beam.md"
   },
+  "cone": {
+    "group": "Design and data / 设计和数据",
+    "description": "polarized angular cones / 偏振光锥",
+    "guide": "docs/cone.md"
+  },
   "waves": {
     "group": "Free-space fields / 自由空间场",
     "description": "scalar or vector angular spectrum / 标量或矢量角谱",
@@ -195,6 +200,11 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "Bragg envelope scattering / 布拉格光栅包络",
     "guide": "docs/bragg.md"
+  },
+  "facet": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "slab facet matching / 波导端面匹配",
+    "guide": "docs/facet.md"
   },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",

@@ -2,6 +2,8 @@
 
 // Public synthetic requests. Keep each independent of local files and network.
 module.exports = {
+  cone: {"task":"cone","source":"synthetic","stack":{"substrate_n":1.5},"tilt_deg":45,"half_angle_deg":5,"rings":2,"azimuths":8,"lines":[{"band":"pump","wavelength_nm":532,"stokes_W":[1,0,0,0]}]},
+  facet: {"task":"facet","wavelength_nm":1000,"width_nm":6000,"terms":24,"left":{"n_core":1.6,"n_clad":1.45,"thickness_nm":800},"right":{"n_core":1.55,"n_clad":1.45,"thickness_nm":700}},
   wavefront: {"task":"wavefront","wavelength_nm":500,"frame":"bench","source":"synthetic","points_m":[[-0.001,-0.001,0],[0.001,-0.001,0],[-0.001,0.001,0],[0.001,0.001,0]],"displacement_m":[[0,0,6.25e-8],[0,0,-6.25e-8],[0,0,-6.25e-8],[0,0,6.25e-8]],"area_m2":[0.000001,0.000001,0.000001,0.000001]},
   lattice: {"task":"lattice","wavelength_nm":532,"period_nm":700,"thickness_nm":100,"indices":[[1.5,1,1],[1,1.5,1],[1,1,1]],"harmonics":1,"slices":32},
   collect: {"task":"collect","device":{"task":"grating","wavelength_nm":532,"period_nm":800,"thickness_nm":180,"fill":0.5,"ridge_n":1.8,"groove_n":1,"substrate_n":1.5},"side":"transmission","axis":[0,0,1],"na":0.5,"power_W":2},

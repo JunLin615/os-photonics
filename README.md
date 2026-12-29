@@ -85,6 +85,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Design and data / 设计和数据
 
+- [cone](docs/cone.md) · polarized angular cones / 偏振光锥
 - [design](docs/design.md) · compare constrained candidates / 约束下比较方案
 - [tolerance](docs/tolerance.md) · fabrication sensitivity / 制造偏差
 - [calibrate](docs/calibrate.md) · fit and holdout scores / 拟合与留出校验
@@ -116,6 +117,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [facet](docs/facet.md) · slab facet matching / 波导端面匹配
 - [bragg](docs/bragg.md) · Bragg envelope scattering / 布拉格光栅包络
 - [taper](docs/taper.md) · forward slice propagation / 正向分段模式传播
 - [modes](docs/modes.md) · TE and TM slab modes / 平板模式
@@ -133,6 +135,12 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [cellheat](docs/cellheat.md) · 2D finite device absorption / 有限结构吸收
 - [pupilheat](docs/pupilheat.md) · coherent layer absorption map / 相干膜系吸收分布
 - [thermo](docs/thermo.md) · surface temperature and motion / 表面温度与位移
+
+### Reflected probe / 反射探测
+
+With both packages installed, `python examples/reflected_probe.py` transfers absorbed pupil power to a clamped plate and evaluates reflected path changes on 15 points. At four optical subdivisions per axis, halving the structural grid spacing changes the plane-removed RMS from 1.77 pm to 3.41 pm. This large relative change rules out using the fine result as an established engineering prediction. Inspect the [model assumptions](docs/wavefront.md).
+
+在这个合成夹持薄片算例中，热源总功率不变，结构网格加密却使反射光程残差的均方根从 1.77 pm 变为 3.41 pm，尚不能据此给出可靠的工程预测。安装方法见下方两仓联算说明。
 
 ## Laboratory data / 光谱接入
 
