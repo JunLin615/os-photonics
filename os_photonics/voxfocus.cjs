@@ -13,8 +13,10 @@ function accumulate(v,u,angle,scale) {
   }
 }
 const positive=x=>Number.isFinite(x)&&x>0
-module.exports=function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,
-  basis='x',charge=0,radial=6,azimuth=16,fields=false}) {
+module.exports=input=>voxfocus(input)
+module.exports.solution=input=>voxfocus(input,true)
+function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,
+  basis='x',charge=0,radial=6,azimuth=16,fields=false},raw=false) {
   const {wavelength_nm:w,background_n:n=1}=device
   if (!(typeof source==='string'&&source.trim()&&positive(power_W)&&positive(w)&&positive(n)&&
     positive(na)&&na<=n&&['x','y','radial','azimuthal'].includes(basis)&&
@@ -64,7 +66,7 @@ module.exports=function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,
   const cellBound=device.cells?.length??(device.sphere?.diameter_cells??1)**3
   if(points.length*cellBound>1e7) throw Error('Reduce angular or voxel grid')
   const out=voxel.focus({...device,fields:false},drive)
-  if(!out.moments) return out
+  if(!out.moments) return raw?{out}:out
   const {moments,extinction_nm2,absorption_nm2,scattering_nm2,balance_error_nm2,...rest}=out
   const fraction=power_W/(lambda*lambda)
   const angular=[],power={cone:0,outer:0,back:0}
@@ -83,11 +85,12 @@ module.exports=function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,
   const absorbed_W=absorption_nm2*fraction,scattered_W=scattering_nm2*fraction
   const transmitted_W=power.cone+power.outer,reflected_W=power.back
   const reference_W_m2=fraction*1e18
-  return {...rest,source,power_W,reference_W_m2,solid_angle_sr:omega,incident_norm_error:incident_norm-1,
+  const result={...rest,source,power_W,reference_W_m2,solid_angle_sr:omega,incident_norm_error:incident_norm-1,
     incident_origin:drive([0,0,0]),absorbed_W,scattered_W,extinction_W:extinction_nm2*fraction,
     transmitted_W,reflected_W,collected_W:power.cone,
     balance_error_W:power_W-absorbed_W-transmitted_W-reflected_W,
     source_balance_error_W:balance_error_nm2*fraction,scattering_grid_change_W:scatter-scattered_W,
     cells:moments.map(({ijk,center_nm,absorption_nm2,exciting})=>({ijk,center_nm,
       power_W:absorption_nm2*fraction,...(fields?{exciting}:{})})),...(fields?{angular}:{})}
+  return raw?{out,result}:result
 }

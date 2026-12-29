@@ -34,10 +34,10 @@ function audit(values,total) {
 }
 
 module.exports = function voxelheat({
-  device, source, irradiance_W_m2, origin_m, axes_bench, sheet_z_m, balance_rtol=1e-8
+  device, source, focus, irradiance_W_m2, origin_m, axes_bench, sheet_z_m, balance_rtol=1e-8
 }) {
   check(typeof source==='string' && source.trim(),'Missing source provenance')
-  check(Number.isFinite(irradiance_W_m2) && irradiance_W_m2>=0,'Expected nonnegative irradiance')
+  if (focus===undefined) check(Number.isFinite(irradiance_W_m2) && irradiance_W_m2>=0,'Expected nonnegative irradiance')
   check(Number.isFinite(balance_rtol) && balance_rtol>=0,'Invalid balance_rtol')
   check(vec3(origin_m),'Provide bench location of local optical origin')
   checkAxes(axes_bench)
@@ -52,7 +52,14 @@ module.exports = function voxelheat({
   }
   const solver = device.task===undefined ? 'voxel' : device.task
   check(['voxel','voxeliter'].includes(solver),'Expected voxel or voxeliter')
-  const result = solver==='voxeliter'
+  let beam
+  if (focus!==undefined) {
+    check(solver==='voxeliter' && irradiance_W_m2===undefined && focus &&
+      typeof focus==='object' && !Array.isArray(focus),'Supply focus alone with voxeliter')
+    beam=require('./voxfocus.cjs').solution({...focus,source,fields:false,device:{...device,balance_rtol}})
+    irradiance_W_m2=beam.result?.reference_W_m2
+  }
+  const result = beam?beam.out:solver==='voxeliter'
     ? voxeliter({...device,fields:false,balance_rtol}) : voxel({...device,fields:false})
   const {status,iterations,matvecs,budget,residual,history} = result
   const optical = solver==='voxeliter'
@@ -69,7 +76,16 @@ module.exports = function voxelheat({
   const cell_volume_m3 = pitch**3
   check([total_W,extinction_W,scattering_W,balance_error_W,cell_volume_m3].every(Number.isFinite)
     && cell_volume_m3>0,'Unresolved volume or power scale')
-  const resolved = status!=='power_unresolved' && Math.abs(balance_error_nm2)<=balance_rtol*
+  let angular=true
+  if (beam) {
+    const {cells,...collection}=beam.result
+    optical.focus=collection
+    angular=Math.abs(collection.balance_error_W)<=balance_rtol*collection.power_W &&
+      Math.abs(collection.incident_norm_error)<=balance_rtol &&
+      Math.abs(collection.scattering_grid_change_W)<=balance_rtol*scattering_W
+    optical.angular_resolved=angular
+  }
+  const resolved = angular && status!=='power_unresolved' && Math.abs(balance_error_nm2)<=balance_rtol*
     Math.max(Math.abs(extinction_nm2),scattering_nm2+absorption_nm2)
   const frame = 'bench'
   const edges = axes_bench.map(axis => axis.map(x => pitch*x))
