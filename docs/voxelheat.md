@@ -212,3 +212,15 @@ These checks cannot certify local convergence.
 顶面平均温升由热源相对底面的一阶矩除以导热系数和横截面积给出。
 map_bias_K 表示网格中心替代真实材料分块质心引起的偏差，
 moment_residual_K 是扣除该偏差后的热解残差。解析球解只校验总吸收，不校验局部热点。
+
+### Full cubes / 完整立方体
+
+For a prescribed plane wave, device.task can also be
+[cubewave](cubewave.md). Use its complete constant-basis cells.
+An unresolved optical quadrature or linear solve withholds both maps.
+The additional balance_rtol gate for sheet export remains. Inspect
+optical.diagnostics. Numerical power closure cannot validate the grid.
+
+取内置 cubewave 两格输入，辐照度 10⁶ W/m²，局部 x 指向台架 y，
+局部 y 指向台架 −x，原点为零。体热源和压至 z=0 的面热源均为
+57.18160547 pW，热源质心在台架 y=20 nm。网格变化仍会改变吸收。

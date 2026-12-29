@@ -1107,3 +1107,12 @@ assert abs(coherent*1e12-75.248) < .002 and abs(independent*1e12-77.368) < .002
 corner = json.loads('{"task":"thermalloop","source":"synthetic opaque absorber","stack":{"wavelength_nm":532,"polarization":"s","substrate_n":1,"layers":[{"thermal_index":{"kind":"synthetic","source":"corner","planes":[{"temperature_K":300,"material":[1,2]},{"temperature_K":310,"material":[1,2]},{"temperature_K":314,"material":[1,0.6]}]},"thickness_nm":1000000,"expansion_per_K":0}]},"reference_K":300,"valid_K":[300,314],"bath_K":300,"conductance_W_K":0.001,"capacity_J_K":0.001,"power_W":0.02,"intervals":32,"margin_W_K":1e-7}')
 node = solve(corner)["result"]["equilibria"][0]
 assert node["stability"] == "one_sided" and node["temperature_K"] == 310
+
+cube = by_name["cubewave"]
+assert abs(cube["absorption_nm2"]-57.18160547) < 1e-6
+assert not cube["diagnostics"]["grid_refinement_verified"]
+heated = dict(original_examples["voxelheat"],device=original_examples["cubewave"],
+              axes_bench=[[0,1,0],[-1,0,0],[0,0,1]])
+mapped = solve(heated)["result"]
+assert mapped["status"] == "projected" and abs(mapped["heat"]["total_W"]*1e12-57.18160547) < 1e-6
+assert abs(mapped["volume"]["centroid_m"][1]-20e-9) < 1e-20

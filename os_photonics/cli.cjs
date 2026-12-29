@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  cubewave: () => require("./cubewave.cjs"),
   crossedports: () => require("./crossedports.cjs"),
   porttrack: () => require("./porttrack.cjs"),
   fiberbounds: () => require("./fiberbounds.cjs"),

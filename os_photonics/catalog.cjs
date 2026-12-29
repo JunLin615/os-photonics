@@ -346,6 +346,11 @@ module.exports = {
     "description": "single sphere / 单球多极散射",
     "guide": "docs/mie.md"
   },
+  "cubewave": {
+    "group": "Scattering / 散射",
+    "description": "Galerkin scattering by complete cubes / 完整立方格体积分散射",
+    "guide": "docs/cubewave.md"
+  },
   "voxel": {
     "group": "Scattering / 散射",
     "description": "3D cubic dipoles / 三维立方偶极单元",
