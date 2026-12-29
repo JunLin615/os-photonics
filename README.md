@@ -134,6 +134,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Coatings / 膜系
 
+- [pairband](docs/pairband.md) · Periodic filter band enclosures / 周期膜斜入射范围
 - [jonestable](docs/jonestable.md) · Interpolated Jones matrices / 琼斯矩阵响应表
 - [oscfit](docs/oscfit.md) · Passive spectral line fitting / 被动色散拟合
 - [intermix](docs/intermix.md) · Composition gradients at interfaces / 膜层界面组分过渡

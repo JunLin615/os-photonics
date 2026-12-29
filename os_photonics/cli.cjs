@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  pairband: () => require("./pairband.cjs"),
   subfocus: () => require("./subfocus.cjs"),
   rectbound: () => require("./rectbound.cjs"),
   substrate2d: () => require("./substrate2d.cjs"),
