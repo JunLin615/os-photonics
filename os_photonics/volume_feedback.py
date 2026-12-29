@@ -1,9 +1,31 @@
 """Fixed-geometry, steady volumetric thermo-optics with OS Physics."""
+from bisect import bisect_right
 from copy import deepcopy
 import json
 import math
 
 from . import solve
+
+
+def _planes(spec, wavelength, lo, hi):
+    planes = spec["planes"]
+    ts = [p["temperature_K"] for p in planes]
+    if not ts or ts[0] > lo or ts[-1] < hi:
+        raise ValueError("thermal index must span valid_K")
+    # Validate the standard temperature contract, then evaluate each
+    # spectral plane once at the device wavelength.
+    requests = [dict(task="materials", wavelengths_nm=[wavelength], material=material)
+                for material in [dict(model="temperature", thermal_index=spec, temperature_K=lo),
+                                 *(p["material"] for p in planes)]]
+    samples = [r["result"]["samples"][0]["index"] for r in solve(requests)[1:]]
+
+    def at(t):
+        if not lo <= t <= hi:
+            raise ValueError("temperature outside declared material range")
+        j = min(len(ts)-1, bisect_right(ts,t))
+        f = (t-ts[j-1])/(ts[j]-ts[j-1])
+        return [(1-f)*x+f*y for x,y in zip(samples[j-1], samples[j])]
+    return at
 
 
 def steady_volume(case, *, thermal_solve=None):
@@ -31,11 +53,28 @@ def steady_volume(case, *, thermal_solve=None):
         raise ValueError("unsupported grid option or additional thermal source")
     if any("flux_W_m2" in face for face in grid["faces"].values()):
         raise ValueError("use temperature or convection boundaries only")
+    if sphere is not None and "thermal_index" in sphere:
+        raise ValueError("temperature planes require explicit full cubes")
+    tables = {}
+    profiles = {}
+    for i,cell in enumerate(base):
+        if "thermal_index" not in cell:
+            continue
+        if any(name in cell for name in ("n","dn_dK","dk_dK")):
+            raise ValueError("use temperature planes or a linear law per cube")
+        spec = cell["thermal_index"]
+        key = json.dumps(spec,sort_keys=True,allow_nan=False)
+        if key not in tables:
+            tables[key] = _planes(spec,device["wavelength_nm"],lo,hi)
+        profiles[i] = tables[key]
     history = []
     temps = [reference]*len(base)
     for step in range(steps):
         cells = []
-        for cell, temperature in zip(base, temps):
+        for i,(cell, temperature) in enumerate(zip(base, temps)):
+            if i in profiles:
+                cells.append(dict(ijk=cell["ijk"],n=profiles[i](temperature)))
+                continue
             n, k = cell["n"]
             dt = temperature - reference
             cells.append(dict(ijk=cell["ijk"], n=[
@@ -87,7 +126,17 @@ def steady_volume(case, *, thermal_solve=None):
         history.append(dict(step=step, pairing_error_W_K=pairing, max_cell_std_K=max(spread), residual_K=residual, imbalance_W=imbalance,
                             absorbed_W=mapped["total_W"], shift_m=mapped["shift_m"]))
         if residual <= tol or step+1 == steps:
-            return dict(status="converged" if residual <= tol else "unresolved",
+            averaging = []
+            for i,at in profiles.items():
+                row = mapped["transfer"][i]
+                weight = math.fsum(f for _,f in row)
+                mean_index = at(updated[i])
+                local = [(at(field[j]),f) for j,f in row]
+                average = [math.fsum(v[k]*f for v,f in local)/weight for k in (0,1)]
+                averaging.append(dict(ijk=base[i]["ijk"],at_returned_K=mean_index,
+                                      averaged_index=average,
+                                      difference=[x-y for x,y in zip(average,mean_index)]))
+            return dict(index_averaging=averaging,status="converged" if residual <= tol else "unresolved",
                         input=case, history=history, optical_temperature_K=temps,
                         returned_temperature_K=updated, cell_std_K=spread, thermal_temperature_K=field,
                         indices=[c["n"] for c in cells], mapping=mapped)
