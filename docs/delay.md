@@ -1,0 +1,70 @@
+# Spectral phase derivatives · 光谱相位导数
+
+Run `node tests/delay.cjs` from a checkout. Use this synthetic example
+from the same directory. 在仓库根目录执行上述测试，以下为合成算例。
+
+```js
+const delay = require('./os_photonics/delay.cjs');
+const result = delay({
+  wavelength_nm: 600, substrate_n: 1, polarization: 's',
+  layers: [{n: 2, thickness_nm: 37.5}]
+});
+console.log(result.t.gd_fs, result.t.gdd_fs2, result.t.difference);
+```
+
+## Convention and diagnostics
+
+Use the [film inputs](../README.md), vacuum nm and exp(−iωt), +z into
+the stack. Hold incident angle and s or p polarization fixed. Use the
+complex tangential electric reflection at the entrance and transmission
+at the exit, without removing vacuum travel time. GD = dφ/dω in fs,
+GDD = d²φ/dω² in fs², ω = 2πc/λ, c = 299.792458 nm/fs. For this
+symmetric etalon both ports give about 0.24407129 fs and −0.02680686 fs².
+These local phase derivatives do not predict pulse reshaping or arrival
+times in a strongly filtering system.
+
+Set h = relative_step × ω (default relative_step 0.001). The returned
+samples retain complex amplitudes in order of frequency offsets
+[−1, −½, 0, ½, 1, 1/√2] times h. Centered differences of phase increments
+arg(conj(a) b) give second-order estimates with steps h and h/2. Each
+port r or t reports the fine result, coarse estimate and absolute
+difference. Compare multiple steps and material models. The difference
+indicates sensitivity, with no guaranteed error bound. Tiny steps can
+worsen cancellation, especially for GDD.
+
+- sampled means only that local checks passed. Full phase turns between
+  samples can evade detection even with the extra off-grid probe.
+- undefined_phase gives null derivatives at a zero or below amplitude_floor
+  (default 1e−14) anywhere sampled. Near a zero, use a floor appropriate to
+  the uncertainty in your model.
+- phase_step_too_large flags adjacent half-step increments or an off-grid
+  deviation from linear phase of at least π/2. Try a smaller step.
+- material_knot flags a tabulated sample strictly inside the stencil,
+  where linear interpolation can change slope. Narrow the interval or
+  supply a smooth local model. Leaving a material table throws an error.
+- numerical_failure indicates nonfinite derivative differences. Invalid
+  inputs or failures in the film calculation throw. Keep all model inputs
+  and sources with the result. No measured phases were used.
+
+## 约定与诊断
+
+沿用[膜系输入](../README.md)，真空波长以 nm 计，取 exp(−iωt)，沿 +z
+入射。固定入射角和 s 或 p 偏振。反射与透射切向电场分别以首界面和
+末界面为相位参考，不扣除真空传播时间。ω = 2πc/λ，其中 c = 299.792458
+nm/fs。群延迟 dφ/dω 以 fs 计，群延迟色散 d²φ/dω² 以 fs² 计。本例两端口
+均约为 0.24407129 fs 和 −0.02680686 fs²。强滤波时局部导数无法描述完整
+脉冲形变或到达时间。
+
+角频率步长 h = relative_step × ω，默认比例 0.001。samples 按频偏
+[−1, −½, 0, ½, 1, 1/√2] × h 保存复振幅。用相邻相位差 arg(conj(a) b)
+作二阶中心差分。r 与 t 各自返回 h/2 的结果、h 的粗估计以及绝对差。
+绝对差不能保证误差上限，尤其二阶导数会因步长过小损失精度。
+
+sampled 仅说明通过局部检查，额外采样点仍可能漏检整周混叠。任一点
+振幅为零或低于 amplitude_floor（默认 1e−14）时，undefined_phase
+对应空导数。按模型不确定度选取阈值。半步相位增量或附加点偏离线性
+相位达到 π/2 时返回 phase_step_too_large，宜减小步长。区间内部存在
+材料表节点时返回 material_knot，因线性插值可能在此处改变斜率。缩小
+区间或提供局部光滑模型。导数差非有限时返回 numerical_failure。
+超出材料表范围、输入非法或膜系计算失败时抛出异常。请随结果保留
+完整输入及来源。本例未使用实测相位。
