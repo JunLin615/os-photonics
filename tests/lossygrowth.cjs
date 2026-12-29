@@ -53,3 +53,17 @@ for(const k of [.029,.031])for(const scale of [.99,1.01]){
     check(l<=v&&v<=h)
   }
 }
+
+// These two identical physical channels cannot share a gain at distinct readings.
+const pair=[.98,1.02].map((g,i)=>({...q.observations[0],id:"gain"+i,
+  value:g*q.observations[0].value,apply_gain:true}))
+const monitor={...q,layers:[{n:[2,.03],range_nm:[110,110]}],gain_range:[.97,1.03]}
+for(const o of pair)check(solve({...monitor,observations:[o]}).boxes.length===1)
+check(solve({...monitor,observations:pair}).status==="excluded")
+const conditional=solve({...monitor,observations:[pair[0],{...pair[1],split:"holdout"},
+  {...q.observations[0],split:"probe"}]})
+check(conditional.predictions[0].excluded&&conditional.predictions[1].range[0]>.719)
+const unity={...monitor,layers:[{n:1,range_nm:[1,1]}],gain_range:[1.02,1.03]}
+const read=solve({...unity,observations:[{...pair[0],value:1.025,abs_error:.01},
+  {...pair[1],split:"probe"}]})
+check(read.predictions[0].range[0]>1.019)
