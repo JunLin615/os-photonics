@@ -225,7 +225,23 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit,shiftRange,sens
       throw Error("Unresolved thickness update")
     return [(row[0]*u+row[1]*v)/scale,(row[1]*u-row[0]*v)/scale,row[2],row[3]]
   }
+  // Interpolate the slit POWER between zero and one finite step.
+  // Bound both field derivatives along that same thickness path.
+  function accumulate(bounds,row,beta,slope,h){
+    if(!bounds.ok)return
+    const b=mag(beta),g=mag(slope),x=b*Math.abs(h)
+    const lower=1-2*Math.sinh(x/2)**2-g*Math.abs(h)*(x?Math.sinh(x)/x:1)
+    if(!(lower>1e-8)){bounds.ok=false;return}
+    const rate=(b*Math.sinh(x)+g*Math.cosh(x))/lower
+    const field=Math.hypot(row[0],row[1])/lower
+    const values=[field,field*rate,field*(b*b+2*rate*rate)]
+    values.forEach((v,i)=>{
+      bounds.E[i]+=v/row[2]
+      bounds.H[i]+=v*row[2]
+    })
+  }
   function integrate(n){
+    const bounds=steps?.map(()=>({E:[0,0,0],H:[0,0,0],ok:true}))
     const shifted=steps?.map(()=>[])
     const left=[],right=[],slopes=sensitivity?[]:null
     const paths=Array.from({length:returns+1},()=>({value:[0,0],slope:[0,0],rest:0}))
@@ -248,6 +264,7 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit,shiftRange,sens
         right.push([h*b/a*r.t[0],h*b/a*r.t[1],b,p])
         steps?.forEach(({layer,delta_nm},j)=>{
           const beta=r.fields[layer].q.map(v=>k0*v)
+          accumulate(bounds[j],right[i],beta,r.dlogt_per_nm[layer],delta_nm)
           shifted[j].push(rescale(right[i],beta,r.dlogt_per_nm[layer],delta_nm))
         })
       }
@@ -299,13 +316,21 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit,shiftRange,sens
         masked[key+"_shift_error"]=f.curvature
       }
     }
-    if(steps)masked.slit_step_T=shifted.map(rows=>flux(rows,norm,null).sum)
+    if(steps){
+      masked.slit_step_T=shifted.map(rows=>flux(rows,norm,null).sum)
+      const factor=16/(n*w)*(slit[1]-slit[0])/(2*Math.PI*norm)
+      masked.step_error=bounds.map(({E,H,ok},j)=>{
+        const curvature=factor*(E[2]*H[0]+2*E[1]*H[1]+E[0]*H[2])
+        const gap=curvature*steps[j].delta_nm**2/8
+        return ok&&Number.isFinite(gap)?gap:null
+      })
+    }
     if(pair)masked.pair=require('./slitpair.cjs').combine(pair,16/n/w,right,norm,flux)
     return {...masked,...(band?{matched_T_band:band}:{}),R:R/norm,T:T/norm,A:A/norm,matched_R:(mag(reflected)/norm)**2,
       matched_T:(mag(transmitted)/norm)**2}
   }
   const coarse=integrate(samples),fine=integrate(2*samples)
-  let change=Math.max(...Object.keys(fine).filter(k=>k!=='slit_T_per_nm'&&k!=='pair').map(k=>Array.isArray(fine[k])?
+  let change=Math.max(...Object.keys(fine).filter(k=>k!=='step_error'&&k!=='slit_T_per_nm'&&k!=='pair').map(k=>Array.isArray(fine[k])?
     Math.max(...fine[k].map((v,i)=>Math.abs(v-coarse[k][i]))):Math.abs(fine[k]-coarse[k])))
   if(sensitivity){
     fine.sensitivity_change_per_nm=Math.max(...fine.slit_T_per_nm.map((v,i)=>Math.abs(v-coarse.slit_T_per_nm[i])))

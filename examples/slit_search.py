@@ -35,6 +35,9 @@ def costs(run, plate, points, samples, gradient, steps=None):
             changed = [sum(c*v for c,v in zip(coefficients,row)) for row in
                        zip(*(r["slit_step_T"] for r in angular))]
             record["step_cost_W"] = changed
+            record["step_error_W"] = [
+                None if None in row else sum(abs(c)*v for c,v in zip(coefficients,row))
+                for row in zip(*(r["step_error"] for r in angular))]
         result.append(record)
     return result
 
@@ -120,6 +123,8 @@ def challenge(run, report):
     points = [(worst["angle_deg"],worst["signal_nm"])]
     data, = costs(run,plate,points,128,True,steps)
     trials = data.pop("step_cost_W")
+    errors = data.pop("step_error_W")
+    upper = None if None in errors else max(max(data["baseline"],v)+e for v,e in zip(trials,errors))
     slopes = data.pop("slopes")
     j = max(range(len(trials)), key=trials.__getitem__)
     error = max(abs(v-data["baseline"]-slopes[s["layer"]]*s["delta_nm"])
@@ -130,7 +135,8 @@ def challenge(run, report):
     assert abs(trials[j]-direct["baseline"])<1e-17
     return dict(status="sampled" if data["sampled"] and direct["sampled"] else "unresolved",
                 original=data,alternatives=len(steps),worst_step=steps[j],worst=direct,
-                maximum_linear_mismatch_W=error,steps=steps,cost_W=trials)
+                maximum_linear_mismatch_W=error,steps=steps,cost_W=trials,
+                interpolation_W=errors,continuous_upper_W=upper)
 
 
 if __name__ == "__main__":
@@ -141,7 +147,7 @@ if __name__ == "__main__":
         report['exchange'] = exchange(run,report)
         report["challenge"] = challenge(run,report["exchange"])
         print(json.dumps(dict(single_layer={k:v for k,v in report["challenge"].items()
-                                             if k not in ("steps","cost_W")})))
+                                             if k not in ("steps","cost_W","interpolation_W")})))
         print(json.dumps(dict(exchange={k:v for k,v in report['exchange'].items() if k!='device'})))
     assert all(r["sampled"] and r["baseline"]<0 for r in report["search_points"])
     assert report["previous_nominal"]["baseline"]<0
