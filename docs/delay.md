@@ -68,3 +68,44 @@ sampled 仅说明通过局部检查，额外采样点仍可能漏检整周混叠
 区间或提供局部光滑模型。导数差非有限时返回 numerical_failure。
 超出材料表范围、输入非法或膜系计算失败时抛出异常。请随结果保留
 完整输入及来源。本例未使用实测相位。
+
+## Local analytic derivatives / 局部解析导数
+
+```python
+from os_photonics import solve
+q = dict(task="delay", wavelength_nm=600, polarization="s", substrate_n=1,
+         layers=[dict(n=1, thickness_nm=6_000_000)])
+for request in [q, dict(q,method="local")]:
+    print(solve(request)["result"]["t"])
+```
+
+A 6 mm matched vacuum spacer advances exactly ten full cycles per
+default coarse step. Even the off-grid residual passes the phase check.
+The sampled derivative is nearly zero. The local result is 20013.84571 fs
+with zero dispersion, equal to distance divided by c. The matched
+reflection has undefined phase.
+
+Use method="local" on a single isotropic front stack. Keep the same
+incident angle and reference planes as above. No frequency step is used.
+The one returned sample is the carrier. Differentiate the complex
+scattering recursion using coefficients of 1,u,u² where u is fractional
+angular frequency offset. For amplitude a+b u+c u² the first and second
+phase derivatives in u are Im(b/a) and Im(2c/a−(b/a)²). Divide by
+carrier angular frequency and its square for fs and fs². For transmission
+sum the derivatives of interface and round-trip factors and the
+unwrapped propagation phases. For reflection differentiate the combined
+amplitude. No absolute phase branch is selected.
+
+Supported materials are constants, strict interiors of linear table
+segments, and smooth Sellmeier or Lorentz models. Table knots, analytic
+validity endpoints and unsupported laws return null derivatives with
+diagnostics. The floor applies at the carrier only. Very small amplitudes,
+near-cutoff roots, large phase arguments and resonant denominators can
+still lose floating-point accuracy. Local differentiation gives no
+interval guarantee or finite-pulse arrival prediction.
+
+默认采样模式保留步长差值和额外探针。上述真空间隔的粗步长跨过
+十个整周期，差分接近零，探针也未报警。local 只使用载频处的
+复振幅及其前两阶导数，透射端直接累加传播相位导数。
+线性表节点、解析材料有效域端点、温度模型和相位零点不给出
+导数。导数是给定材料模型的局部结果，未计入实测色散不确定度。

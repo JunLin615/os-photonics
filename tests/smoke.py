@@ -1176,3 +1176,10 @@ weak, shell = [o["result"] for o in solve([phase_cube,dict(cutoff,evanescent_min
 assert abs(weak["absorption_nm2"]/.04081708349927-1) < 1e-6
 assert len(shell["evanescent"]["retained"]) == 4
 assert 4e-7 < shell["evanescent"]["error_frobenius"] < 5e-7
+
+spacer = dict(task="delay",wavelength_nm=600,polarization="s",substrate_n=1,
+              layers=[dict(n=1,thickness_nm=6_000_000)])
+wrapped, direct = [x["result"] for x in solve([spacer,dict(spacer,method="local")])]
+assert abs(wrapped["t"]["gd_fs"]) < 1e-6
+assert abs(direct["t"]["gd_fs"]-6e6/299.792458) < 1e-8
+assert direct["r"]["gd_fs"] is None and direct["t"]["gdd_fs2"] == 0
