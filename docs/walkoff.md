@@ -157,7 +157,7 @@ from the projected entrance origin, with unrestricted y. Integrate local
 intensity inside each opening. passed and outside are fractions of incident
 power. The original total and coupled describe separate unmasked receivers.
 This calculation uses rigid Gaussian replicas even if angular_samples
-is present. The angular check covers only the unmasked observables.
+is present. Angular checks of the same slit are available below.
 
 For each pair multiply the ordinary overlap by the probability in the slit
 for a normal distribution centered halfway between their axes with standard
@@ -173,3 +173,30 @@ in truncation or bounds. Check convergence before interpreting tiny signals.
 反射侧通过 0.062816，剩余 0.105649 落在缝外。透射侧直达束
 中心已移至 0.53452 mm，缝内只有 0.004270，整面为 0.831535。
 缝外光未计入吸收。此模型不含狭缝后续衍射及回授。
+
+## Angular flux through a finite interval / 狭缝内角谱通量
+
+Set angular_samples=128 along with slit_nm above (maximum 512 coarse
+samples when a slit is present). angular.slit_R and angular.slit_T give
+outward normal flux integrated over that interval at nominal thickness,
+normalized by whole incident power. The angular change check includes
+these two observables. Check status and the grid-doubling difference.
+The thickness bounds on the rigid replicas do not bound this angular model.
+
+On the discrete spectrum, let aᵢ be flux-normalized output amplitudes,
+Yᵢ the real tangential admittances, Δk the wavenumber spacing, L the
+slit width and c its center. Evaluate Re(E H*) over x. For the pair i,j
+multiply aᵢ conj(aⱼ) by
+
+    (√(Yᵢ/Yⱼ)+√(Yⱼ/Yᵢ))/2 × exp(i δk c) sinc(δk L/2) × Δk L/(2π)
+
+where δk=kᵢ−kⱼ and sinc(z)=sin(z)/z. Sum all pairs and divide by the
+incident spectral norm. A full numerical period recovers whole flux
+by orthogonality, but that width can include periodic replicas. Local
+net flux is signed. This is a field diagnostic at the surface, with no
+scattering by slit edges or model of a detector behind an aperture.
+
+合成玻璃板例中，128 到 256 点变化约 3e−12。狭缝内反射与透射
+通量分别比平移近似高约 1.19e−7、6.15e−8。该差值只适用于这组
+参数。另用斜入射 p 偏振、不同出射介质、偏心窗口在空间重建
+电磁场并直接积分，检验相位符号和不同方向之间的导纳因子。

@@ -121,3 +121,41 @@ for(const radius of [0,2,750]){
 }
 const slitNormal=run({...q,slit_nm:[-150000,150000],stack:{...q.stack,angle_deg:0,coherence:0}})
 near(slitNormal.transmission.slit.passed/slitNormal.transmission.total,.682689492137086,1e-13)
+
+// Rebuild complex E and H at each surface point and integrate the
+// real Poynting product. Offset slit, dissimilar media, oblique TM.
+{
+  const film=require("../os_photonics/film.cjs")
+  const w=1800,d=730,stack={...q.stack,angle_deg:24,polarization:"p",
+    substrate_thickness_nm:d,exit_n:1.24}
+  const opts={...q,waist_nm:w,slit_nm:[170,1560],angular_samples:32,stack}
+  const result=run(opts).angular
+  const rays=[]
+  let norm=0
+  for(let i=0;i<64;i++){
+    const u=16*((i+.5)/64-.5),a=Math.exp(-u*u/4)
+    const s=Math.sin(24*Math.PI/180)+u*532/(2*Math.PI*w)
+    const r=film({angle_deg:Math.asin(s)*180/Math.PI,wavelength_nm:532,polarization:"p",
+      layers:[{n:1.5,thickness_nm:d}],substrate_n:1.24})
+    const y=1.24**2/Math.sqrt(1.24**2-s*s)
+    const E=a*(1-s*s)**.25
+    rays.push([u/w,E*r.t[0],E*r.t[1],y])
+    norm+=a*a
+  }
+  let sum=0
+  const N=256
+  for(let j=0;j<=N;j++){
+    const x=170+1390*j/N
+    let ex=0,ey=0,hx=0,hy=0
+    for(const [k,a,b,y] of rays){
+      const re=a*Math.cos(k*x)-b*Math.sin(k*x),im=a*Math.sin(k*x)+b*Math.cos(k*x)
+      ex+=re;ey+=im;hx+=y*re;hy+=y*im
+    }
+    sum+=(ex*hx+ey*hy)*(j===0||j===N?1:j%2?4:2)
+  }
+  near(result.slit_T,sum*1390/(3*N)*16/(64*w*2*Math.PI*norm),1e-11)
+  const length=2*Math.PI*64*w/16
+  const period=run({...opts,slit_nm:[0,length]}).angular
+  near(period.slit_R,period.R);near(period.slit_T,period.T)
+  check(period.status==="unresolved")
+}

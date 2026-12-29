@@ -1472,3 +1472,7 @@ slit = solve(dict(walk,slit_nm=[-150000,150000]))["result"]
 assert abs(slit["reflection"]["slit"]["passed"]-.06281624237677)<1e-11
 assert abs(slit["transmission"]["slit"]["passed"]-.00426966605182)<1e-11
 print("Finite slit",slit["reflection"]["slit"],slit["transmission"]["slit"])
+
+flux = solve(dict(walk,slit_nm=[-150000,150000],angular_samples=128))["result"]["angular"]
+assert flux["status"] == "sampled" and abs(flux["slit_T"]-.004269727507)<1e-10
+print("Slit normal flux",flux["slit_R"],flux["slit_T"],flux["change"])
