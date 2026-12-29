@@ -64,3 +64,46 @@ for (const invalid of [{lines:[{...line,stokes_W:[1,1,1,0]}]},
   try { run(invalid); } catch { threw=true; }
   if (!threw) throw Error('invalid input accepted');
 }
+
+// Empirical directions match a generated ring after an overall 3x
+// power scaling. Reconstruct the transported lab input independently.
+const synthetic={source:'analytic fixture',kind:'synthetic',edges_deg:[0,30,90],
+  samples:ring.lines[0].samples.map(({k})=>({...line,k,stokes_W:[0.75,0.75,0,0]}))};
+const comparison=run({tilt_deg:0,half_angle_deg:45,rings:1,azimuths:4,
+  empirical:synthetic,baselines_nm:[[532,0,0]]}).comparison;
+const matched=comparison.bands.pump.matched;
+near(matched.empirical_angles.histogram_W,[0,3]);
+near(matched.empirical_angles.mean_deg,30);
+near(matched.empirical_angles.std_deg,0);
+near(matched.reflection_shift,0);
+near(matched.transmission_shift,0);
+near(matched.empirical.reflected_W,3*ring.bands.pump.reflected_W);
+near(comparison.lines[0].correlations[0].incident_W,
+  matrix.map(row=>row.map(z=>z.map(x=>3*x))));
+
+// At Brewster incidence the second row is s polarized and reflects.
+// Out-of-spectrum and rear rays stay visible and cannot bias the fit.
+const measured={...synthetic,samples:[
+  {...line,k:[0,0,1]},
+  {...line,k:[0,0,1],stokes_W:[3,-3,0,0]},
+  {...line,k:[0,0,1],wavelength_nm:700},
+  {...line,k:[0,0,-1]},
+  {...line,k:[0,0,1],band:'aux'}]};
+const partial=run({empirical:measured,summary:true,
+  lines:[line,{...line,wavelength_nm:633},{...line,band:'probe'}]}).comparison;
+near(partial.bands.pump.coverage.empirical_fraction,4/6);
+near(partial.bands.pump.coverage.nominal_fraction,0.5);
+near(partial.bands.pump.matched.reflection_shift,0.75*Rs);
+near(partial.missing_nominal_indices,[1,2]);
+near(partial.uncovered.map(r=>r.index),[2,3,4]);
+if (partial.bands.aux.matched!==null || partial.bands.probe.matched!==null ||
+    partial.lines[0].samples!==null) throw Error('unmatched band or summary');
+
+const offAxis=run({tilt_deg:0,half_angle_deg:10,empirical:synthetic}).comparison;
+near(offAxis.bands.pump.matched.empirical_angles.outside_cone_W,3);
+for (const patch of [{source:''},{kind:'unknown'},{edges_deg:[10,90]},
+  {samples:[{...line,k:[1,1,1]}]},{samples:[{...line,k:[0,0,1],stokes_W:[1,2,0,0]}]}]) {
+  let threw=false;
+  try { run({empirical:{...synthetic,...patch}}); } catch { threw=true; }
+  if (!threw) throw Error('invalid empirical data accepted');
+}
