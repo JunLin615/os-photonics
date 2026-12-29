@@ -16,7 +16,10 @@ module.exports = function collect({device,side,axis,na,power_W}) {
   const sx = n0*Math.sin(theta*Math.PI/180);
   // Even uncollected outgoing channels can affect the solved field.
   const available = (response.harmonics+1)*w/d-Math.abs(sx);
-  if (available<=Math.max(n0,ns)) throw Error("increase harmonics to cover propagating orders");
+  const incomplete = device.task==="lattice"
+    ? response.warnings.includes("incomplete_order_coverage")
+    : available<=Math.max(n0,ns)+1e-12;
+  if (incomplete) throw Error("increase harmonics to cover propagating orders");
   const half_angle = Math.asin(na/n);
   const orders = [];
   let collected_W=0, rejected_W=0;
