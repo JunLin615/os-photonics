@@ -53,3 +53,4 @@ jobs:
           python "$GITHUB_WORKSPACE/examples/multiangle.py"
           python "$GITHUB_WORKSPACE/examples/index_witness.py"
           python "$GITHUB_WORKSPACE/benchmarks/strip_array.py"
+          python "$GITHUB_WORKSPACE/benchmarks/line_focus.py"

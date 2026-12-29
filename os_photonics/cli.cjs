@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  linefocus: () => require("./linefocus.cjs"),
   guideopen: () => require("./guideopen.cjs"),
   shellimage: () => require("./shellimage.cjs"),
   shellgrid: () => require("./shellgrid.cjs"),

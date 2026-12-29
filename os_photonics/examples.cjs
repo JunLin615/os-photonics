@@ -2,6 +2,7 @@
 
 // Public synthetic requests. Keep each independent of local files and network.
 module.exports = {
+  linefocus: {"task":"linefocus","source":"synthetic","power_W":0.001,"length_y_m":0.000001,"center_m":[0,0,0],"device":{"wavelength_nm":532,"pitch_nm":30,"indices":[[1.4,[1.3,0.07],1],[1.4,1,1]],"polarization":"TM"},"pupil":[{"range_deg":[-45,45],"amplitude":[1,0]}],"collection_deg":[-20,20]},
   guideopen: {"task":"guideopen","wavelength_nm":1000,"spacing_nm":100,"dz_nm":50,"n_clad":1,"n_core":2,"defect_indices":[2.3,2.3],"padding_cells":[3,6,10,18]},
   shellimage: {"task":"shellimage","source":"synthetic","sphere":{"wavelength_nm":532,"radius_nm":60,"core_radius_nm":32,"core_n":[1.7,0.03],"shell_n":[1.3,0.01],"diameter_cells":3},"na":0.8,"magnification":20,"irradiance_W_m2":1000000,"x_m":[-0.000001,0,0.000001],"y_m":[-0.000001,0,0.000001],"detector":{"shape":[1,1],"center_m":[0,0],"pitch_m":[0.000002,0.000002]}},
   shellgrid: {"task":"shellgrid","wavelength_nm":532,"radius_nm":60,"core_radius_nm":32,"core_n":[1.7,0.03],"shell_n":[1.3,0.01],"diameter_cells":4},

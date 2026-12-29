@@ -376,6 +376,11 @@ module.exports = {
     "description": "Finite-aperture core-shell imaging / 有限孔径核壳球成像",
     "guide": "docs/shellimage.md"
   },
+  "linefocus": {
+    "group": "Scattering / 散射",
+    "description": "Focused line scattering and heat / 线聚焦散射与吸收",
+    "guide": "docs/linefocus.md"
+  },
   "modes": {
     "group": "Modes and ports / 模式与端口",
     "description": "TE and TM slab modes / 平板模式",
