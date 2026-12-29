@@ -101,7 +101,7 @@ function lead({box_nm:[w,h],wavelength_nm,polarization},spec,limit) {
   const power_W=power(Z,f);
   if (!(Math.max(launch_error,Math.abs(power_W-1))<1e-7))
     throw new RangeError('inconsistent incident mode and outgoing operator');
-  return {Z,f,info:{...diag,rectvector_sign:sign,launch_error,power_W,n_eff:mode.n_eff,above_cladding:mode.above_cladding}};
+  return {Z,f,P,info:{...diag,rectvector_sign:sign,launch_error,power_W,n_eff:mode.n_eff,above_cladding:mode.above_cladding}};
 }
 
 function match(input,limit) {
@@ -158,7 +158,7 @@ module.exports=function rectfacet(input) {
 // Companion for rectopen. Local Ey is even-even. The TE/TM aperture
 // patterns are an orthogonal rotation from the lead's U=(-Ey,Ex)/Z0.
 // Use equal physical power scaling for U and H, sqrt(Z0 area/2).
-module.exports.aperture=function aperture(w,h,spec,L,terms,load) {
+function apertureLead(w,h,spec,L,terms) {
   const lead0=lead({box_nm:[w,h],wavelength_nm:1,polarization:'Ey'},spec,L);
   const {Z,f,info}=lead0,N=f.length;
   const T=matrix(N,(i,j)=>{
@@ -174,6 +174,14 @@ module.exports.aperture=function aperture(w,h,spec,L,terms,load) {
   const sign=Math.sign(incident[0][0]);
   const e=incident.map(z=>[sign*z[0],0]);
   const drive=apply(transpose,f).map(z=>[sign*z[0],0]);
+  const {rectvector_sign,...diag}=info;
+  const D=prod(prod(transpose,lead0.P),prod(inverse(Z),T));
+  return {Y,e,drive,D,info:{...diag,rectfacet_sign:spec.swap?-sign:sign}};
+}
+
+module.exports.aperture=function aperture(w,h,spec,L,terms,load,capture) {
+  const section=apertureLead(w,h,spec,L,terms);
+  const {Y,e,drive,info}=section;
   const A=plus(Y,load),inv=inverse(A);
   const field=apply(inv,drive).map(([a,b])=>[2*a,2*b]);
   const residual=Math.max(...apply(A,field).map((v,i)=>mag(sub(v,[2*drive[i][0],0]))));
@@ -182,7 +190,67 @@ module.exports.aperture=function aperture(w,h,spec,L,terms,load) {
   const other_R=R-mag(r)**2;
   if (!(other_R>=-1e-7 && residual<1e-8))
     throw new RangeError('unresolved hybrid power or residual');
-  const {rectvector_sign,...diag}=info;
+  if (capture) capture((port,length,source)=>
+    feedback(section,apertureLead(w,h,port,L,terms),load,inv,length,source));
   return {field,R,r,residual,other_R,prescribed_W:power(load,e),
-    lead:{...diag,rectfacet_sign:spec.swap?-sign:sign,condition_inf:abs(A)*abs(inv)}};
+    lead:{...info,condition_inf:abs(A)*abs(inv)}};
 };
+
+// exp(i D k0 L). D has positive real or positive imaginary eigenvalues.
+// Scaling and squaring propagates only outgoing waves, including decay.
+function propagate(D,phase) {
+  const norm=abs(D)*phase;
+  if (!(norm<1e5)) throw new RangeError('unresolved section length');
+  const steps=Math.max(0,Math.ceil(Math.log2(2*norm)));
+  const A=scale(D,[0,phase/2**steps]);
+  let E=unit(D.length),term=E;
+  for (let j=1;j<=16;j++) {
+    term=scale(prod(A,term),[1/j,0]);
+    E=plus(E,term);
+  }
+  for (let j=0;j<steps;j++) E=prod(E,E);
+  return E;
+}
+
+function feedback(section,port,load,inv,length,source) {
+  const {Y,e,drive,D}=section;
+  const N=e.length,I=unit(N);
+  const diff=(A,B)=>plus(A,scale(B,[-1,0]));
+  const twice=v=>v.map(([x,y])=>[2*x,2*y]);
+  const joint=inverse(plus(Y,port.Y));
+  const apertureR=prod(inv,diff(Y,load)),jointR=prod(joint,diff(Y,port.Y));
+  const E=propagate(D,2*Math.PI*length);
+  const angle=2*Math.PI*length*section.info.n_eff;
+  const phase=[Math.cos(angle),Math.sin(angle)];
+  const rankOne=matrix(N,(i,j)=>mul(phase,mul(e[i],drive[j])));
+  const phase_error=Math.max(...apply(E,e).map((v,i)=>mag(sub(v,mul(phase,e[i])))));
+  if (!(phase_error<1e-7)) throw new RangeError('unresolved propagation phase');
+
+  // Direct response to the incident exterior wave. A and B map
+  // from the aperture to the instrument and back, respectively.
+  const initial=apply(inv,twice(source));
+  function receive(P,loop) {
+    const A=prod(jointR,P),B=prod(apertureR,P);
+    const lhs=diff(I,prod(B,A));
+    const gain=loop?inverse(lhs):I;
+    const wave=apply(gain,initial);
+    const out=apply(plus(I,jointR),apply(P,wave));
+    const amplitude_sqrt_W=dot(port.drive,out);
+    return {amplitude_sqrt_W,guided_W:mag(amplitude_sqrt_W)**2,
+      inverse_gain_inf:abs(gain)};
+  }
+  const full=receive(E,true),single=receive(rankOne,true),direct=receive(E,false);
+  // Launch one watt from the instrument, close the loop at the joint
+  // and evaluate the resulting aperture trace for a separate contraction.
+  const returnMap=prod(E,prod(apertureR,E));
+  const lhs=diff(I,prod(jointR,returnMap));
+  const forward=apply(inverse(lhs),apply(joint,twice(port.drive)));
+  const reflected=apply(plus(I,returnMap),forward).map((z,i)=>sub(z,port.e[i]));
+  const trace=apply(plus(I,apertureR),apply(E,forward));
+  const R=power(port.Y,reflected),r=dot(port.drive,reflected);
+  const radiated_W=power(load,trace),balance_error_W=1-R-radiated_W;
+  if (!(Math.abs(balance_error_W)<1e-7 && R>=mag(r)**2-1e-7))
+    throw new RangeError('unresolved instrument return');
+  return {full,single,direct,single_direct:receive(rankOne,false),trace,r,R,radiated_W,balance_error_W,phase_error,
+    higher_return_W:R-mag(r)**2,port:port.info};
+}
