@@ -1,0 +1,83 @@
+"use strict"
+const phasefit=require("./phasefit.cjs")
+const label=x=>typeof x==="string"&&x.trim()
+const pair=x=>Array.isArray(x)&&x.length===2&&x.every(Number.isFinite)
+const norm=([x,y])=>x*x+y*y
+const add=([a,b],[x,y])=>[a+x,b+y]
+const mul=([a,b],[x,y])=>[a*x-b*y,a*y+b*x]
+const conj=([x,y])=>[x,-y]
+const unit=x=>Array.isArray(x)&&x.length===2&&x.every(pair)&&Math.abs(norm(x[0])+norm(x[1])-1)<1e-10
+const ok=(condition,message)=>{if(!condition)throw new RangeError(message)}
+const range=values=>[Math.min(...values),Math.max(...values)]
+
+// Largest singular value of a 2x2 power-wave matrix.
+function singular([a,b,c,d]){
+  const x=norm(a)+norm(c),y=norm(b)+norm(d)
+  const off=add(mul(conj(a),b),mul(conj(c),d))
+  return Math.sqrt((x+y+Math.hypot(x-y,2*off[0],2*off[1]))/2)
+}
+module.exports=function jonesfit({source,kind,instrument,specimen,frame,wavelength_nm,
+    common_reference,stationary,observations}){
+  ok([source,instrument,specimen,frame].every(label)&&["synthetic","measured"].includes(kind)&&
+    wavelength_nm>0&&Number.isFinite(wavelength_nm),"Specify common power-wave planes and provenance")
+  const meta={source,kind,instrument,specimen,frame,wavelength_nm}
+  if(common_reference!==true||stationary!==true)
+    return {...meta,status:"unresolved",reason:"common stationary reference required"}
+  ok(Array.isArray(observations)&&observations.length>=4&&observations.length<=32,
+    "Require four basis measurements and optional independent checks")
+  const records=[],basis=Array(4).fill(null),checks=[],ids=new Set()
+  for(const row of observations){
+    const {id,split,incident,analyzer,scale_W:z,frames}=row
+    ok(label(id)&&!ids.has(id)&&pair(z)&&norm(z)>1e-280&&norm(z)<1e280&&
+      Object.keys(row).every(k=>['id','split','incident','analyzer','scale_W','frames'].includes(k))&&
+      (split==="fit"||split==="holdout"),"Invalid interferometer channel")
+    ids.add(id)
+    // z = incident amplitude times conjugate reference amplitude.
+    const C=Math.hypot(...z)
+    const measurement=phasefit({source,stationary,frames,cross_limit_W:C})
+    records.push({id,split,measurement})
+    if(!measurement.real_W&&split==='fit')return {...meta,status:'unresolved',reason:measurement.reason,records}
+    const data={id,incident,analyzer,z,measurement}
+    if(split==="fit"){
+      ok([0,1].includes(incident)&&[0,1].includes(analyzer),"Index basis states by 0 or 1")
+      const i=2*analyzer+incident
+      ok(!basis[i],"Repeated fit channel")
+      basis[i]=data
+    }else{
+      ok(unit(incident)&&unit(analyzer),"Supply unit complex Jones vectors for holdout")
+      checks.push(data)
+    }
+  }
+  ok(basis.every(Boolean),"Missing fit channel")
+  // Each original rectangular axis remains shared when forming the
+  // complex prediction. Rotate only after enumerating the corners.
+  function evaluate(mask){
+    return basis.map(({measurement:m,z},i)=>{
+      const re=m.real_W[(mask>>(2*i))&1],im=m.imag_W[(mask>>(2*i+1))&1]
+      return mul([re,im],conj(z).map(x=>x/norm(z)))
+    })
+  }
+  const corners=Array.from({length:256},(_,i)=>evaluate(i))
+  const center=corners[0].map((x,i)=>add(x,corners[255][i]).map(t=>t/2))
+  const envelope=center.map((_,i)=>[0,1].map(j=>range(corners.map(m=>m[i][j]))))
+  const upper=Math.max(...corners.map(singular))
+  const radius=Math.sqrt(basis.reduce((s,{measurement:m,z})=>s+
+    ((m.real_W[1]-m.real_W[0])**2+(m.imag_W[1]-m.imag_W[0])**2)/(4*norm(z)),0))
+  const lower=Math.max(0,singular(center)-radius)
+  const holdouts=checks.map(({id,incident,analyzer,z,measurement:m})=>{
+    const signals=corners.map(matrix=>mul(z,matrix.reduce((sum,c,i)=>
+      add(sum,mul(c,mul(conj(analyzer[i>>1]),incident[i%2]))),[0,0])))
+    const predicted=[0,1].map(j=>range(signals.map(x=>x[j])))
+    if(!m.real_W)return {id,predicted_cross_W:predicted,overlap:null,reason:m.reason}
+    const gaps=predicted.map(([a,b],i)=>{
+      const [l,h]=i?m.imag_W:m.real_W
+      return Math.max(0,a-h,l-b)
+    })
+    return {id,predicted_cross_W:predicted,gap_W:gaps,overlap:gaps.every(v=>v<=1e-10*Math.hypot(...z))}
+  })
+  const status=lower>1+1e-10?"nonpassive":holdouts.some(h=>h.overlap===false)?"holdout_mismatch":
+    holdouts.some(h=>h.overlap===null)?"holdout_unresolved":
+    upper<=1+1e-10?"passive_cover":"passivity_unresolved"
+  return {...meta,status,records,holdouts,center:[center.slice(0,2),center.slice(2)],
+    envelope:[envelope.slice(0,2),envelope.slice(2)],singular_range:[lower,upper]}
+}
