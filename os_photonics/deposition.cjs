@@ -28,8 +28,8 @@ function bands(ticks,h) {
   return result.map(pair=>pair.map(i=>i*h))
 }
 
-module.exports=function deposition({source,kind,instrument,specimen,base,layer,quantum_nm:h,
-  max_tick:M,rate_nm_s:rate,frames,delta_chi2}) {
+function deposition({source,kind,instrument,specimen,base,layer,quantum_nm:h,
+  max_tick:M,rate_nm_s:rate,frames,delta_chi2},end) {
   const named=s=>typeof s==='string'&&s.trim()
   const positive=x=>Number.isFinite(x)&&x>0
   check([source,instrument,specimen].every(named)&&['synthetic','measured'].includes(kind)&&
@@ -78,11 +78,13 @@ module.exports=function deposition({source,kind,instrument,specimen,base,layer,q
     row.prev=move.prev
     cost=row.cost=move.value.map((v,j)=>v+row.local[j])
   }
+  if(end==='costs')return {cost}
+  if(end!==undefined)cost=cost.map((v,i)=>i===end?v:Infinity)
   const best=Math.min(...cost)
   if(!Number.isFinite(best)) return {status:'no_grid_path',source,quantum_nm:h}
   // Suffix cost excludes the current observation. Reversal turns successors
   // into predecessors. A retained tick occurs on some complete path.
-  let tail=ticks.map(()=>0),j=cost.indexOf(best),holdout_chi2=0,held=0
+  let tail=ticks.map(k=>end===undefined||k===end?0:Infinity),j=cost.indexOf(best),holdout_chi2=0,held=0
   const path=[]
   for(let i=rows.length-1;i>=0;i--) {
     const {time_s,observations}=frames[i],row=rows[i]
@@ -103,3 +105,6 @@ module.exports=function deposition({source,kind,instrument,specimen,base,layer,q
     holdout_chi2:held?holdout_chi2:null,final_stack:stack(path.at(-1).tick),
     kernel_count:tables.size,quantum_nm:h,max_tick:M,delta_chi2}
 }
+
+module.exports=q=>deposition(q)
+module.exports.terminal=deposition

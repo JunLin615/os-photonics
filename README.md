@@ -154,6 +154,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Design and data / 设计和数据
 
+- [growth](docs/growth.md) · Sequential layer inference / 多层沉积历程联合反演
 - [crossing](docs/crossing.md) · Timed transmission crossing intervals / 曝光与同步误差下的透射阈值区间
 - [deposition](docs/deposition.md) · Deposition fringe histories / 沉积干涉历程反演
 - [marginbound](docs/marginbound.md) · Continuous fabrication margin / 连续工艺偏差余量
