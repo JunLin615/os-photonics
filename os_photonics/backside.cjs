@@ -55,7 +55,7 @@ function backside(input,moments=false) {
   const incomingMean = mul(firstReturn,mean);
   const reflectedMean = add(front.r,mul(reverse.t,incomingMean));
   const R = norm(reflectedMean) + norm(mul(reverse.t,firstReturn))*variance;
-  if (moments) return {R,reflectedMean,g,denominator,
+  if (moments) return {R,prompt:front.r,reflectedMean,g,denominator,
     coefficient:mul(reverse.t,firstReturn),coherence:mu};
   const T = forwardPower * P * back.T;
   const substrate_A = forwardPower * -Math.expm1(exponent) * (1 + P*back.R);

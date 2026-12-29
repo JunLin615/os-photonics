@@ -282,3 +282,39 @@ near(slitNormal.transmission.slit.passed/slitNormal.transmission.total,.68268949
     }
   }
 }
+
+// Uniform and Poisson-weighted phase quadrature. Direct bare slab
+// Fresnel amplitudes, then sum the finite-slit cross terms per realization.
+{
+  const pi=Math.PI, n=32,w=1500,width=2300,center=430,k=2*pi/532
+  const q={source:"synthetic",waist_nm:w,slit_nm:[center-width/2,center+width/2],
+    angular_samples:n/2,stack:{wavelength_nm:532,angle_deg:20,polarization:"s",
+      substrate_n:2,substrate_thickness_nm:1200}}
+  for(const mu of [0,.4]){
+    const r=run({...q,stack:{...q.stack,coherence:mu}}).angular
+    const sums=[0,0]
+    for(let j=0;j<48;j++){
+      const phase=2*pi*j/48
+      const weight=(1-mu**2)/(1+mu**2-2*mu*Math.cos(phase))/48
+      let norm=0
+      const rows=Array.from({length:n},(_,i)=>{
+        const u=16*((i+.5)/n-.5),s=Math.sin(pi/9)+u/(w*k),a=Math.sqrt(1-s*s),b=Math.sqrt(4-s*s)
+        const f=(a-b)/(a+b),p=Math.exp(-u*u/2),h=Math.sqrt(p)
+        const x=1200*k*b+phase/2,c=Math.cos(2*x),z=Math.sin(2*x)
+        const re=1-f*f*c,im=-f*f*z,D=(re*re+im*im)/h
+        const divide=(v,t)=>[(v*re+t*im)/D,(t*re-v*im)/D]
+        norm+=p
+        return [divide(f*(1-c),-f*z),divide((1-f*f)*Math.cos(x),(1-f*f)*Math.sin(x)),Math.sqrt(a)]
+      })
+      for(let i=0;i<n;i++)for(let l=0;l<n;l++){
+        const delta=16*(i-l)/(n*w),z=delta*width/2
+        for(let side=0;side<2;side++){
+          const [a,b]=rows[i][side],[c,d]=rows[l][side]
+          sums[side]+=weight*width*16/(2*pi*n*w*norm)*(z?Math.sin(z)/z:1)*
+            rows[i][2]/rows[l][2]*((a*c+b*d)*Math.cos(delta*center)-(b*c-a*d)*Math.sin(delta*center))
+        }
+      }
+    }
+    near(r.slit_R,sums[0]);near(r.slit_T,sums[1]);near(r.T+r.R,1)
+  }
+}

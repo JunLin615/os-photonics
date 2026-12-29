@@ -1652,3 +1652,9 @@ carrier_check = {"task":"cubewave","wavelength_nm":532,"pitch_nm":80,"cells":[{"
 carrier_result = solve(carrier_check)["result"]
 assert abs(carrier_result["absorption_nm2"]-1155.055855)<1e-5
 print("Oblique mixed cube absorption nm2",carrier_result["absorption_nm2"])
+
+common_plate = {"task":"walkoff","source":"synthetic","stack":{"wavelength_nm":532,"polarization":"p","angle_deg":45,"substrate_n":2.2,"substrate_thickness_nm":1000000,"coherence":0.4,"layers":[{"n":[2,0.03],"thickness_nm":80},{"n":1.45,"thickness_nm":93}]},"waist_nm":300000,"slit_nm":[420000,750000],"angular_samples":64}
+mixed = solve(common_plate)["result"]["angular"]
+assert mixed["status"]=="sampled" and abs(mixed["slit_T"]-.20799273345)<1e-9
+assert abs(mixed["R"]+mixed["T"]+mixed["A"]-1)<1e-10
+print("Common plate phase", mixed["T"],mixed["slit_T"],mixed["A"])
