@@ -22,3 +22,20 @@ const fine=solve({...q,intervals:32})
 check(Math.abs(fine.layers[0].volume_error)<2e-8)
 const failed=solve({...q,volume:{...q.volume,loss_atol:1e-10}})
 check(failed.volume.grid===null)
+
+const ports=require('../os_photonics/crystalports.cjs')
+const load={"task":"crystalheat","stack":{"substrate_n":1,"layers":[{"bias_axis":[0,0,1],"n_plus":[1.6,0.01],"n_minus":[1.5,0.04],"n_parallel":1.55,"thickness_nm":425}]},"wavelength_nm":600,"period_nm":1200,"source":"synthetic crystal","orders":[{"m":0,"normal_W_m2":100000000,"jones":[[1,0],[0,0]]}],"volume":{"shape":[16,8],"length_y_m":0.00001,"center_m":[0,0,0],"loss_atol":0.00001},"intervals":64}
+for(const gap of [0,75,150,225]){
+  const h=solve({...load,mirror_gap_nm:gap})
+  const r=ports({...load.stack,wavelength_nm:600,source:load.source,mirror_gap_nm:gap})
+  check(Math.abs(h.rays[0].T)<1e-12&&h.volume.status==='mapped')
+  check(Math.abs(h.layers[0].volume_A-r.return_port.component_deficits_W_m[0])<5e-7)
+}
+const oblique=solve({...q,mirror_gap_nm:120,intervals:64})
+check(oblique.volume.status==='mapped')
+for(const [i,ray] of oblique.rays.entries()){
+  const r=ports({...q.stack,wavelength_nm:q.wavelength_nm,angle_deg:ray.angle_deg,
+    source:q.source,mirror_gap_nm:120})
+  const R=r.return_port.S.reduce((s,row)=>s+Math.hypot(...row[1-i])**2,0)
+  check(Math.abs(ray.R-R)<1e-10)
+}

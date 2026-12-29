@@ -15,7 +15,7 @@ function pair(a,b) {
   }
   return [x,y]
 }
-module.exports=function crystalheat({stack,source,wavelength_nm:w,period_nm:P,orders,volume,intervals=16}) {
+module.exports=function crystalheat({stack,source,wavelength_nm:w,period_nm:P,orders,volume,intervals=16,mirror_gap_nm:gap}) {
   const {incident_n:n=1,substrate_n,layers}=stack
   check(typeof source==='string'&&source.trim()&&positive(w)&&positive(P)&&positive(n)&&
     Array.isArray(orders)&&orders.length>0&&orders.length<=32&&
@@ -31,8 +31,9 @@ module.exports=function crystalheat({stack,source,wavelength_nm:w,period_nm:P,or
     check(Number.isSafeInteger(m)&&Math.abs(m)<=10000&&positive(I)&&Math.abs(s)<1,
       'Expected propagating integer orders and normal irradiance')
     const angle_deg=Math.asin(s)*360/tau
-    const {profile}=solve({incident_n:n,substrate_n,layers,angle_deg,wavelength_nm:w,
-      excitation:{source,jones,intervals,fields:true}})
+    const model={incident_n:n,substrate_n,layers,angle_deg,wavelength_nm:w,
+      excitation:{source,jones,intervals,fields:true}}
+    const profile=gap===undefined?solve(model).profile:solve.terminated(model,gap)
     return {m,angle_deg,I,profile}
   })
   const pairs=[]
@@ -70,5 +71,5 @@ module.exports=function crystalheat({stack,source,wavelength_nm:w,period_nm:P,or
     return {volume_A,flux_A,volume_error:volume_A-flux_A,clipped,depth_change:mean('depth_change')}
   })
   const rays=beams.map(({m,angle_deg,profile:{R,T,A,balance_error}})=>({m,angle_deg,R,T,A,balance_error}))
-  return {rays,layers:report,volume:receiver.finish(report)}
+  return {...(gap===undefined?{}:{mirror_gap_nm:gap}),rays,layers:report,volume:receiver.finish(report)}
 }
