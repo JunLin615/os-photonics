@@ -131,6 +131,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Coatings / 膜系
 
+- [etalon](docs/etalon.md) · Finite linewidth and substrate fringes / 有限谱宽与基底干涉
 - [polarpulse](docs/polarpulse.md) · Polarized pulse propagation / 双偏振脉冲传播
 - [pmd](docs/pmd.md) · Polarization delay extrema / 偏振群延迟极值
 - [mueller](docs/mueller.md) · Mueller matrix estimation and physical checks / 穆勒矩阵反演与物理性检查
@@ -183,6 +184,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Scattering / 散射
 
+- [interferogram](docs/interferogram.md) · Finite-pixel coherent reference measurement / 有限像元相干参考光
 - [scatterimage](docs/scatterimage.md) · Coherent scattering to pixels / 相干散射像元成像
 - [vectororders](docs/vectororders.md) · Conical diffraction matrices / 锥形入射各级偏振矩阵
 - [twobeam](docs/twobeam.md) · Coherent and partial two-beam heating / 双束部分相干吸收
@@ -208,6 +210,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [vectortrack](docs/vectortrack.md) · Vector mode subspaces and group index / 矢量模子空间与群折射率
 - [vectorlaunch](docs/vectorlaunch.md) · Vector mode launch / 全矢量模激励
 - [vectorchannel](docs/vectorchannel.md) · Full-vector rectangular box modes / 矩形盒全矢量模式
 - [polefit](docs/polefit.md) · Validated single-pole two-port response / 双端口单极点响应校验

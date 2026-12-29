@@ -66,6 +66,11 @@ module.exports = {
     "description": "Polarized pulse propagation / 双偏振脉冲传播",
     "guide": "docs/polarpulse.md"
   },
+  "etalon": {
+    "group": "Coatings / 膜系",
+    "description": "Finite linewidth and substrate fringes / 有限谱宽与基底干涉",
+    "guide": "docs/etalon.md"
+  },
   "design": {
     "group": "Design and data / 设计和数据",
     "description": "compare constrained candidates / 约束下比较方案",
@@ -326,6 +331,11 @@ module.exports = {
     "description": "Coherent scattering to pixels / 相干散射像元成像",
     "guide": "docs/scatterimage.md"
   },
+  "interferogram": {
+    "group": "Scattering / 散射",
+    "description": "Finite-pixel coherent reference measurement / 有限像元相干参考光",
+    "guide": "docs/interferogram.md"
+  },
   "modes": {
     "group": "Modes and ports / 模式与端口",
     "description": "TE and TM slab modes / 平板模式",
@@ -485,6 +495,11 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "Vector mode launch / 全矢量模激励",
     "guide": "docs/vectorlaunch.md"
+  },
+  "vectortrack": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Vector mode subspaces and group index / 矢量模子空间与群折射率",
+    "guide": "docs/vectortrack.md"
   },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",

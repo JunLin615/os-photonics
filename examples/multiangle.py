@@ -1,5 +1,6 @@
 """A frozen 36-layer transfer check and a new local search from D490."""
 import json
+from math import sin, sqrt, radians
 from os_photonics import solve
 from detector_redesign import make_request, detector_curves
 
@@ -44,3 +45,44 @@ for treated in (False, True):
         print(json.dumps(dict(treated=treated, angle_deg=angle, relative_signal=bounds)))
         if angle == 40:
             assert bounds[0] > 0.70 if treated else bounds[1] < 0.70
+
+# A narrow pump invalidates a blanket incoherent-return assumption.
+thin = [dict(l, thickness_nm=l["thickness_nm"]*0.99) for l in layers]
+edge = dict(layers=thin, angle_deg=50, polarization="p", substrate_n=1.52,
+            substrate_thickness_nm=1e6)
+for width in (0.005, 0.1):
+    spectrum = dict(source="synthetic", shape="gaussian", center_THz=299792.458/532,
+                    fwhm_THz=width)
+    fringe = solve(dict(task="etalon", stack=edge, spectrum=spectrum, samples=128))["result"]["rows"][0]
+    assert fringe["changes"]["T"] < 1e-8
+    assert (fringe["T"] > 0.15) == (width == 0.005)
+    print(json.dumps(dict(fwhm_THz=width, bare_leak=fringe["T"],
+                          frozen_error=fringe["difference_T"], warnings=fringe["warnings"])))
+
+# Geometric mean admittance at the exit for p. For a layer of index n,
+# Yp² = n⁴/(n²-s²). Select the larger real root, then a quarter wave.
+s = sin(radians(50))
+product = 1.52**2/sqrt(1.52**2-s**2)/sqrt(1-s**2)
+n = sqrt((product+sqrt(product**2-4*product*s*s))/2)
+matched = [dict(n=n, thickness_nm=532/(4*sqrt(n*n-s*s)))]
+for p in ("s", "p"):
+    model = dict(task="anglebound", stack=dict(layers=layers, substrate_n=1.52,
+                 substrate_thickness_nm=1e6, back_layers=matched, coherence=1),
+                 polarization=p, range_deg=[40, 50], scale_range=[0.99, 1.01],
+                 wavelength_nm=532, limit=0.15, max_depth=24, max_intervals=4096)
+    r = solve(model)["result"]
+    assert r["status"] == "bounded"
+    print(json.dumps(dict(matched=matched, polarization=p, pump_upper=max(i["max"] for i in r["intervals"]))))
+
+# This separate signal check uses the thick front, nominal matched
+# back and the same incoherent return assumption as the initial study.
+thick_matched = dict(layers=[dict(l, thickness_nm=l["thickness_nm"]*1.01) for l in layers],
+                     substrate_n=1.52, substrate_thickness_nm=1e6, coherence=0, back_layers=matched)
+signals = [r["result"] for r in solve([
+    dict(task="bandbound", stack=thick_matched, angle_deg=40, polarization=p,
+         range_nm=[550, 900], receiver=detector_curves(), max_intervals=4096, tolerance=0.008)
+    for p in ("s", "p")])]
+assert all(r["status"] == "bounded" for r in signals)
+limits = [sum(r["mean_T"][j] for r in signals)/2 for j in (0, 1)]
+assert limits[0] > 0.70
+print(json.dumps(dict(matched_signal_40_deg=limits)))
