@@ -1,0 +1,184 @@
+"use strict";
+
+module.exports = {
+  "film": {
+    "group": "Coatings / 膜系",
+    "description": "coherent isotropic stack / 相干各向同性膜系",
+    "guide": "docs/film.md"
+  },
+  "materials": {
+    "group": "Coatings / 膜系",
+    "description": "Sellmeier, Lorentz or tabulated n,k / 色散及光学常数表",
+    "guide": "docs/materials.md"
+  },
+  "backside": {
+    "group": "Coatings / 膜系",
+    "description": "partially coherent substrate / 部分相干基底",
+    "guide": "docs/backside.md"
+  },
+  "delay": {
+    "group": "Coatings / 膜系",
+    "description": "group delay and dispersion / 群延迟和色散",
+    "guide": "docs/delay.md"
+  },
+  "anisotropic": {
+    "group": "Coatings / 膜系",
+    "description": "in-plane axes at normal incidence / 法向入射面内光轴",
+    "guide": "docs/anisotropic.md"
+  },
+  "oblique": {
+    "group": "Coatings / 膜系",
+    "description": "tilted uniaxial plates / 斜入射单轴膜",
+    "guide": "docs/oblique.md"
+  },
+  "stokes": {
+    "group": "Coatings / 膜系",
+    "description": "partially polarized power / 部分偏振功率",
+    "guide": "docs/stokes.md"
+  },
+  "design": {
+    "group": "Design and data / 设计和数据",
+    "description": "compare constrained candidates / 约束下比较方案",
+    "guide": "docs/design.md"
+  },
+  "tolerance": {
+    "group": "Design and data / 设计和数据",
+    "description": "fabrication sensitivity / 制造偏差",
+    "guide": "docs/tolerance.md"
+  },
+  "calibrate": {
+    "group": "Design and data / 设计和数据",
+    "description": "fit and holdout scores / 拟合与留出校验",
+    "guide": "docs/calibrate.md"
+  },
+  "profile": {
+    "group": "Design and data / 设计和数据",
+    "description": "alternative thicknesses / 膜厚多解",
+    "guide": "docs/profile.md"
+  },
+  "response": {
+    "group": "Design and data / 设计和数据",
+    "description": "export sampled powers / 导出功率表",
+    "guide": "docs/response.md"
+  },
+  "beam": {
+    "group": "Design and data / 设计和数据",
+    "description": "incoherent band sums / 光束波段加权",
+    "guide": "docs/beam.md"
+  },
+  "waves": {
+    "group": "Free-space fields / 自由空间场",
+    "description": "scalar or vector angular spectrum / 标量或矢量角谱",
+    "guide": "docs/waves.md"
+  },
+  "pupil": {
+    "group": "Free-space fields / 自由空间场",
+    "description": "coherent vector beam through films / 矢量光束过膜",
+    "guide": "docs/pupil.md"
+  },
+  "farfield": {
+    "group": "Free-space fields / 自由空间场",
+    "description": "Fraunhofer pattern / 远场衍射",
+    "guide": "docs/farfield.md"
+  },
+  "focus": {
+    "group": "Free-space fields / 自由空间场",
+    "description": "high-NA vector focus / 高数值孔径聚焦",
+    "guide": "docs/focus.md"
+  },
+  "coherence": {
+    "group": "Free-space fields / 自由空间场",
+    "description": "mutual coherence / 互相干传播",
+    "guide": "docs/coherence.md"
+  },
+  "grating": {
+    "group": "Scattering / 散射",
+    "description": "periodic TE / TE 光栅",
+    "guide": "docs/grating.md"
+  },
+  "tm": {
+    "group": "Scattering / 散射",
+    "description": "periodic TM / TM 光栅",
+    "guide": "docs/tm.md"
+  },
+  "convergence": {
+    "group": "Scattering / 散射",
+    "description": "compare grating grids / 光栅收敛检查",
+    "guide": "docs/convergence.md"
+  },
+  "finite": {
+    "group": "Scattering / 散射",
+    "description": "2D TE volume integral / 二维有限结构",
+    "guide": "docs/finite.md"
+  },
+  "dipoles": {
+    "group": "Scattering / 散射",
+    "description": "small spheres / 电偶极球簇",
+    "guide": "docs/dipoles.md"
+  },
+  "mie": {
+    "group": "Scattering / 散射",
+    "description": "single sphere / 单球多极散射",
+    "guide": "docs/mie.md"
+  },
+  "voxel": {
+    "group": "Scattering / 散射",
+    "description": "3D cubic dipoles / 三维立方偶极单元",
+    "guide": "docs/voxel.md"
+  },
+  "modes": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "TE and TM slab modes / 平板模式",
+    "guide": "docs/modes.md"
+  },
+  "dispersion": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "slab group index / 平板群折射率",
+    "guide": "docs/dispersion.md"
+  },
+  "channel": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "weak guidance / 弱导二维模式",
+    "guide": "docs/channel.md"
+  },
+  "coupling": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "alignment and overlap / 装调与重叠",
+    "guide": "docs/coupling.md"
+  },
+  "coupler": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "symmetric directional coupling / 对称定向耦合",
+    "guide": "docs/coupler.md"
+  },
+  "ports": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "cascade a single mode per port / 单模端口级联",
+    "guide": "docs/ports.md"
+  },
+  "multiport": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "infer modal matrices / 多通道散射拟合",
+    "guide": "docs/multiport.md"
+  },
+  "network": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "interpolate complex two-ports / 复双端口插值",
+    "guide": "docs/network.md"
+  },
+  "cellheat": {
+    "group": "Thermal interfaces / 热学接口",
+    "description": "2D finite device absorption / 有限结构吸收",
+    "guide": "docs/cellheat.md"
+  },
+  "pupilheat": {
+    "group": "Thermal interfaces / 热学接口",
+    "description": "coherent layer absorption map / 相干膜系吸收分布",
+    "guide": "docs/pupilheat.md"
+  },
+  "thermo": {
+    "group": "Thermal interfaces / 热学接口",
+    "description": "surface temperature and motion / 表面温度与位移",
+    "guide": "docs/thermo.md"
+  }
+};

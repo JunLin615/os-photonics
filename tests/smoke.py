@@ -170,3 +170,9 @@ assert process.returncode == 1
 outcomes = [json.loads(line) for line in process.stdout.splitlines()]
 assert [(r["line"], r["ok"]) for r in outcomes] == [(1, True), (2, False), (3, True)]
 assert outcomes[-1]["data"]["result"] == by_name["waves"]
+
+catalog = solve(dict(task="catalog"))
+assert catalog.keys() == examples.keys()
+for task, record in catalog.items():
+    guide = Path(__file__).parent.parent / record["guide"]
+    assert guide.is_file() and record["description"], task
