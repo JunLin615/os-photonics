@@ -40,3 +40,26 @@ for (const rows of [[[500,1.1],[600,0]],[[501,1],[600,0]],[[500,0],[600,0]]]) {
   catch(e) { failed=e instanceof RangeError }
   check(failed)
 }
+
+const beam={"stack":{"layers":[{"n":1.6,"thickness_nm":415}],"substrate_n":1},"range_nm":[599.99,600.01],"method":"affine","layer_radius_nm":[0.5],"channels":[{"angle_deg":0,"weight":1,"polarization":"s"},{"angle_deg":60,"weight":1,"polarization":"s"}],"max_intervals":3}
+const common=solve(beam)
+check(common.independent_lower<.858&&common.mean_T[0]>.859&&common.channel_gain>.0016)
+// Airy transmittance evaluated independently on the process grid.
+function airy(theta,d,w){
+  const x=theta*Math.PI/180,q=Math.sqrt(1.6**2-Math.sin(x)**2)
+  const f=(q/Math.cos(x)-Math.cos(x)/q)**2/4
+  return 1/(1+f*Math.sin(2*Math.PI*d*q/w)**2)
+}
+for(let j=-16;j<=16;j++){
+  let mean=0
+  for(let i=0;i<32;i++)for(const theta of [0,60])
+    mean+=airy(theta,415+j/32,599.99+.02*(i+.5)/32)/64
+  check(common.mean_T[0]<=mean&&mean<=common.mean_T[1])
+}
+const repeated=solve({...beam,channels:[beam.channels[0],beam.channels[0]]})
+check(repeated.channel_gain===0)
+const counted=solve({...beam,receiver:{...receiver,quantum_efficiency:{source:'flat',
+  rows:[[500,.4],[610,.4]]},power_W_nm:{source:'flat',rows:[[500,1],[610,1]]}}})
+check(Math.abs(counted.incident_W-.02)<1e-12)
+check(Math.abs(counted.channels[1].incident_W-.01)<1e-12)
+check(counted.transmitted_e_s[0]>counted.channels.reduce((s,r)=>s+r.transmitted_e_s[0],0))
