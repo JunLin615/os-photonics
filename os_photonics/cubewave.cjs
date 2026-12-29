@@ -273,23 +273,28 @@ module.exports=function cubewave({
   check(!targets.size||(!q&&!spatial_check),'local refinement requires constant basis and spatial_check off');
   const used=new Set(),rhs=[],leaves=[];
   let max_internal_kd=0;
-  const sites=cells.map(({ijk,n,fill=1,fill_fraction=1,point})=>{
+  const sites=cells.map(({ijk,n,n_octants,fill=1,fill_fraction=1,point})=>{
     check(fill===1&&fill_fraction===1&&point===undefined,"only unshifted full cubes supported");
     check(vector(ijk)&&ijk.every(Number.isSafeInteger)&&!used.has(ijk.join()),"distinct integer ijk required");
     used.add(ijk.join());
     const center_nm=ijk.map((u,a)=>origin_nm[a]+u*d);
     check(center_nm.every(v=>Math.abs(k*v)<1e8),"origin too distant for phase accuracy");
-    const eps=scale(epsilon(n),1/host**2);
-    const split=targets.delete(ijk.join()),contrast=sub(eps,one);
-    max_internal_kd=Math.max(max_internal_kd,t*(split ? .5 : 1)*Math.sqrt(Math.hypot(...eps)));
+    const split=targets.delete(ijk.join());
+    if(n_octants!==undefined)
+      check(split&&n===undefined&&Array.isArray(n_octants)&&n_octants.length===8,
+        "Use either n or eight indices on a refined cube");
+    let index=0;
     for(const child of split?octants:[null]) {
+      const eps=scale(epsilon(n_octants?n_octants[index++]:n),1/host**2);
+      const contrast=sub(eps,one);
+      max_internal_kd=Math.max(max_internal_kd,t*(split ? .5 : 1)*Math.sqrt(Math.hypot(...eps)));
       const local=child?center_nm.map((v,a)=>v+(child[a]-.5)*d/2):center_nm;
       const size=child ? .5 : 1;
       const drive=scale(phasor(k*dot(local,direction)),q?1:form(t*size,direction));
       E.forEach(v=>rhs.push(mul(v,drive)));
       leaves.push({ijk,center_nm:local,contrast,child,size});
     }
-    return {ijk,center_nm,contrast,split};
+    return {ijk,center_nm,split};
   });
   check(!targets.size,'refine_ijk must identify occupied cubes');
   if(leaves.length>64) return {status:"over_budget",leaf_cells:leaves.length};

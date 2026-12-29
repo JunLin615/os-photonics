@@ -73,3 +73,25 @@ assert abs(tops[1]-tops[0]-delta*fine["total_W"]/1.6e-15)<1e-9
 assert .46e-9<delta<.48e-9
 print(json.dumps(dict(octant_W=fine["total_W"],centroid_change_nm=delta*1e9,
                       top_change_K=tops[1]-tops[0])))
+
+
+# Return temperatures to nine optical sites from sixteen transfer cubes.
+from os_photonics.volume_feedback import steady_volume
+
+law = dict(device,cells=[dict(c,dn_dK=0.,dk_dK=.002) for c in device["cells"]])
+case = dict(optical=dict(optical,device=law,octant_heat=True),
+            grid=dict(grid,k_W_mK=1.,faces={"z-":{"temperature_K":300.}}),
+            reference_K=300,valid_K=[299,301],max_steps=8,tolerance_K=1e-9,power_tolerance_W=1e-15)
+state = steady_volume(case)
+assert state["status"]=="converged"
+assert [len(g) for g in state["transfer_groups"]]==[8]+[1]*8
+assert len(state["indices"])==len(state["site_power_W"])==9
+assert abs(sum(state["site_power_W"])-state["mapping"]["total_W"])<1e-20
+field = state["thermal_temperature_K"]
+for i,site in enumerate(state["optical_sites"]):
+    expected = (field[0]+field[1])/2 if i==0 else field[2+site["octant"][2]]
+    assert abs(state["returned_temperature_K"][i]-expected)<1e-9
+    assert abs(state["indices"][i][1]-(.07+.002*(expected-300)))<3e-12
+assert state["indices"][2][1]>state["indices"][1][1]
+assert abs(state["history"][-1]["pairing_error_W_K"])<1e-20
+print(json.dumps(dict(site_K=state["returned_temperature_K"],power_W=state["mapping"]["total_W"])))

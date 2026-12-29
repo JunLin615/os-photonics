@@ -40,6 +40,24 @@ def steady_volume(case, *, thermal_solve=None):
     if sphere is not None and ("site_indices" in sphere or "cells" in device):
         raise ValueError("start from one sphere reference material")
     base = [] if sphere is not None else device["cells"]
+    subgrid = optical.get("octant_heat", False)
+    if any("n_octants" in c for c in base):
+        raise ValueError("provide one reference law per parent for thermal iteration")
+    if subgrid:
+        if sphere is not None or device.get("task")!="cubewave" or not device.get("refine_ijk"):
+            raise ValueError("octant feedback needs refined cubes")
+        parents = base
+        base, groups, expected, layout = [], [], [], []
+        for i,parent in enumerate(parents):
+            split = parent["ijk"] in device["refine_ijk"]
+            for j in range(8):
+                bits = [j>>2,(j>>1)&1,j&1]
+                expected.append([2*x+b for x,b in zip(parent["ijk"],bits)])
+                if j==0 or split:
+                    base.append(parent)
+                    groups.append([])
+                    layout.append(dict(ijk=parent["ijk"],octant=bits if split else None))
+                groups[-1].append(8*i+j)
     reference = case["reference_K"]
     lo, hi = case["valid_K"]
     tol, steps = case["tolerance_K"], case["max_steps"]
@@ -79,7 +97,17 @@ def steady_volume(case, *, thermal_solve=None):
             dt = temperature - reference
             cells.append(dict(ijk=cell["ijk"], n=[
                 n+dt*cell["dn_dK"], k+dt*cell["dk_dK"]]))
-        if sphere is None:
+        if subgrid:
+            packed = []
+            for cell,key in zip(cells,layout):
+                if key["octant"] is None:
+                    packed.append(cell)
+                else:
+                    if key["octant"]==[0,0,0]:
+                        packed.append(dict(ijk=cell["ijk"],n_octants=[]))
+                    packed[-1]["n_octants"].append(cell["n"])
+            trial = dict(device,cells=packed)
+        elif sphere is None:
             trial = dict(device, cells=cells)
         elif not base:
             trial = device
@@ -109,7 +137,18 @@ def steady_volume(case, *, thermal_solve=None):
         if not math.isfinite(imbalance) or abs(imbalance) > atol:
             raise ValueError("thermal power balance exceeds tolerance")
         updated, spread = [], []
-        for row in mapped["transfer"]:
+        rows, powers = mapped["transfer"], mapped["source_power_W"]
+        extra = {}
+        if subgrid:
+            if mapped["source_ijk"]!=expected:
+                raise ValueError("unexpected octant order")
+            # Only unsplit cells average eight equal-volume temperature rows.
+            rows = [[(i,f/len(group)) for j in group for i,f in rows[j]] for group in groups]
+            powers = [math.fsum(powers[j] for j in group) for group in groups]
+            extra = dict(optical_sites=layout,transfer_groups=groups,site_power_W=powers)
+        if not len(rows)==len(powers)==len(temps):
+            raise ValueError("temperature and optical site counts disagree")
+        for row in rows:
             weight = math.fsum(f for _, f in row)
             if abs(weight-1) > 1e-10:
                 raise ValueError("incomplete voxel temperature coverage")
@@ -118,7 +157,7 @@ def steady_volume(case, *, thermal_solve=None):
             spread.append(math.sqrt(math.fsum((field[i]-mean)**2*f for i, f in row)/weight))
         # Check the transpose pairing in temperature rise relative to reference.
         # This quantity is in W K, distinct from the thermal power balance.
-        pairing = math.fsum(p*(t-reference) for p,t in zip(mapped["source_power_W"],updated))
+        pairing = math.fsum(p*(t-reference) for p,t in zip(powers,updated))
         volume = math.prod(grid["spacing_m"])
         pairing -= volume*math.fsum(q*(t-reference) for q,t in
                                     zip(receiver["generation_W_m3"],field))
@@ -128,18 +167,18 @@ def steady_volume(case, *, thermal_solve=None):
         if residual <= tol or step+1 == steps:
             averaging = []
             for i,at in profiles.items():
-                row = mapped["transfer"][i]
+                row = rows[i]
                 weight = math.fsum(f for _,f in row)
                 mean_index = at(updated[i])
                 local = [(at(field[j]),f) for j,f in row]
                 average = [math.fsum(v[k]*f for v,f in local)/weight for k in (0,1)]
-                averaging.append(dict(ijk=base[i]["ijk"],at_returned_K=mean_index,
+                averaging.append(dict(**(layout[i] if subgrid else dict(ijk=base[i]["ijk"])),at_returned_K=mean_index,
                                       averaged_index=average,
                                       difference=[x-y for x,y in zip(average,mean_index)]))
             return dict(index_averaging=averaging,status="converged" if residual <= tol else "unresolved",
                         input=case, history=history, optical_temperature_K=temps,
                         returned_temperature_K=updated, cell_std_K=spread, thermal_temperature_K=field,
-                        indices=[c["n"] for c in cells], mapping=mapped)
+                        indices=[c["n"] for c in cells], mapping=mapped,**extra)
         temps = [a+relaxation*(b-a) for a, b in zip(temps, updated)]
 
 

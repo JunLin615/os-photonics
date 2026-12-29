@@ -108,3 +108,17 @@ check(angular.optical.status==='power_unresolved')
   try{run({octant_heat:true})}catch{rejected=true}
   if(!rejected)throw Error("Unrefined source")
 }
+
+{
+  const cube=require("../os_photonics/cubewave.cjs")
+  const q={"task":"cubewave","wavelength_nm":532,"pitch_nm":40,"origin_nm":[20,20,20],"cells":[{"ijk":[0,0,0],"n_octants":[[1.8,0.05],[1.8,0.060000000000000005],[1.8,0.07],[1.8,0.08],[1.8,0.09],[1.8,0.1],[1.8,0.11],[1.8,0.12000000000000001]]}],"refine_ijk":[[0,0,0]]}
+  const a=cube(q)
+  const cells=q.cells[0].n_octants.map((n,i)=>({ijk:[i>>2,(i>>1)&1,i&1],n}))
+  const b=cube({...q,refine_ijk:[],pitch_nm:20,origin_nm:[10,10,10],cells})
+  near(a.absorption_nm2,b.absorption_nm2,1e-10)
+  near(a.scattering_nm2,b.scattering_nm2,1e-10)
+  a.moments[0].children.forEach((v,i)=>near(v.absorption_nm2,b.moments[i].absorption_nm2,1e-10))
+  let rejected=false
+  try{cube({...q,cells:[{...q.cells[0],n:1.5}]})}catch{rejected=true}
+  if(!rejected)throw Error("Ambiguous parent and child indices")
+}
