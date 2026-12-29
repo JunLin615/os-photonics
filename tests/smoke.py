@@ -332,3 +332,18 @@ assert abs(by_name["fiber"]["n_eff"] - 1.44684792824) < 1e-10
 assert abs(by_name["fiber"]["gaussian_power_fraction"] - 0.99296487) < 1e-7
 
 assert abs(by_name["orderbeam"]["collection"]["power"] - 0.9597347746677742) < 1e-10
+
+
+def point(w):
+    return dict(quantity="R", sigma=0.01,
+                samples=[dict(wavelength_nm=w, angle_deg=0, polarization="s", weight=1)])
+case = dict(task="calibrate", delta_chi2=1e-8,
+            candidates=[dict(substrate_n=1, layers=[dict(n=2, thickness_nm=d)])
+                        for d in [150,300,450]],
+            observations=[dict(point(600), id="fit", kind="synthetic", split="fit",
+                               source="Airy", specimen="A", instrument="ideal", value=0)],
+            probes=[point(w) for w in [600,400,900]],
+            probe_plan=dict(count=2, max_sets=3))
+plan = solve(case)["result"]["probe_plan"]
+assert plan["selected"] == [1,2]
+assert abs(plan["min_separation"] - 2700/91) < 1e-10
