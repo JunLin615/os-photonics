@@ -114,6 +114,23 @@ for j in range(2):
                         mean_nm=float(mean), coherence=[float(c.real),float(c.imag)],
                         expected_e=counts.tolist(), gap=float(abs(c-exact))))
 
+    # Row-major Physics corners -> CCW lower-left-first receiver.
+    order = [0,1,3,2]
+    sensor = data["sensors"][j]
+    weights = sensor.get("corners",[1]*4)
+    rectangle = dict(vertices=[[0,0],[1,0],[1,1],[0,1]],cells=[[0,1,2,3]],
+                     intensity=[weights[i] for i in order])
+    rows = (2*field.reshape(-1,4)[:,order]).tolist()
+    request = dict(task="phaseface",receiver_uv=rectangle,orders=[[0,0]],wavelength_nm=W,
+                   opd_nm=rows,source="os-physics 45e0f5c signed Q1",
+                   exposure=dict(times_s=data["times_s"],clock="area_history s",
+                                 window_s=sensor["window_s"],theta_rad=math.pi/2,
+                                 rate_e_s=q["rate_e_s"],interpolation="linear"))
+    direct = solve(request)["result"]["modes"][0]
+    assert abs(complex(*direct["mean_amplitude"])-exact)<1e-12
+    assert abs(direct["mean_power"]-expected)<1e-12
+    np.testing.assert_allclose(direct["expected_e"],matched["expected_e"],atol=1e-8,rtol=0)
+    records.append(dict(rectangular_sensor=j,intensity=rectangle["intensity"],**direct))
     if j == 0:
         uniform = matched
 
@@ -164,4 +181,12 @@ for reverse in (False,True):
         assert abs(gap)<.000034/n**4
         records.append(dict(synthetic_twist=True,n=n,reverse=reverse,
                             imag_bias=bias,power_bias=gap,**m))
+
+# Compare the same synthetic uv test without splitting the rectangle.
+case = triangular(1,False,True)
+case["receiver_uv"] = dict(vertices=case["receiver_uv"]["vertices"],cells=[[0,1,3,2]])
+direct = solve(case)["result"]["modes"][0]
+assert abs(complex(*direct["mean_amplitude"])-reference)<1e-12
+assert abs(direct["mean_power"]-power)<1e-12
+records.append(dict(rectangular_twist=True,**direct))
 print(json.dumps(records))

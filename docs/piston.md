@@ -35,7 +35,7 @@ C 为 J₀(π√(2/3)) 约 −0.0802061，正端仅 0.459897。
 ## Signed surface replay / 固定双仓复算
 
 Use [the pinned workflow](../.github/workflows/piston.yml) or install
-Photonics 02ec4641dc5b9c7b7399b2ab3639e0d9ad744637 and Physics
+Photonics ba29f0f2af700541259b779e33038d301df243d4 and Physics
 45e0f5c45d98f3532a4e210b25d0e8211c7d7a11 in one Python environment
 with Node 18+. Run the current
 `python benchmarks/piston.py /path/to/physics-pin` offline. The JSON
@@ -170,7 +170,7 @@ The same pinned benchmark now projects the complete signed field onto
 [phaseface](phaseface.md) with u=x/20 mm, v=y/10 mm, OPD = +2z.
 For the uniform first sensor the original bilinear field has no uv term.
 Both diagonal choices reproduce the independent matched receiver counts.
-The nonuniform second sensor remains a weighted modeexposure calculation.
+Both sensors also use a direct rectangular projection with a separate weighted modeexposure check.
 
 A separate synthetic control multiplies the field by v in Photonics and
 opens the shutter from 0 to 1 ms. With normalized time s the displacement
@@ -183,3 +183,16 @@ The degree-14 expansion has absolute remainder below 0.12^15/15!.
 变成 −0.00496，功率误差却都只有约 −0.000033。每轴划为 8 格
 时虚部误差绝对值降到约 0.00007752。这里使用已知双线性函数加密，
 无法恢复实物在采样点之间的未知运动。合成扭曲不属于 Physics 输出。
+
+
+The direct rectangular replay reorders row-major signed displacements
+and intensity corners by [0,1,3,2]. This maps the second sensor to
+[0,1,1,0] in CCW order, with normalized matched intensity 2u. Compare
+the single-cell projection against degree-14 moments, the independent
+weighted zones and the extra synthetic mixed path. The latter uses
+a direct bilinear cell without triangular interpolation. Mean complex
+amplitude and mean power must each agree with the series within 1e−12.
+
+第二路物理量按各自单位读取。位移由 m 转 nm 后乘以反射因子 2，
+相对权重只做角点重排。单矩形结果与分区积分核对，预期互补读数
+约 715.163 和 784.591 个电子，正交模式另有约 0.246 个电子。
