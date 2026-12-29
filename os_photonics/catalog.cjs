@@ -271,6 +271,16 @@ module.exports = {
     "description": "Open-boundary 2D TE frequency-domain scattering / 二维开放边界 TE 频域散射",
     "guide": "docs/open2d.md"
   },
+  "twobeam": {
+    "group": "Scattering / 散射",
+    "description": "Coherent and partial two-beam heating / 双束部分相干吸收",
+    "guide": "docs/twobeam.md"
+  },
+  "vectororders": {
+    "group": "Scattering / 散射",
+    "description": "Conical diffraction matrices / 锥形入射各级偏振矩阵",
+    "guide": "docs/vectororders.md"
+  },
   "modes": {
     "group": "Modes and ports / 模式与端口",
     "description": "TE and TM slab modes / 平板模式",

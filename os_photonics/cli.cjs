@@ -1,6 +1,8 @@
 "use strict";
 
 const kernels = {
+  twobeam: () => require("./twobeam.cjs"),
+  vectororders: () => require("./vectororders.cjs"),
   guide2d: () => require("./guide2d.cjs"),
   modalport: () => require("./modalport.cjs"),
   open2d: () => require("./open2d.cjs"),
