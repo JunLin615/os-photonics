@@ -21,11 +21,20 @@ module.exports=function lineref({source,lines_nm:w,only_two_lines,flat_sample,
     if(!Number.isFinite(ch.net_mW+ch.error_mW))return fail("numeric_range")
     if(ch.net_mW+ch.error_mW<0)return fail("negative_power")
   }
+  const errors=c=>c.response_error===undefined?[0,0]:c.response_error
+  for(const ch of M?[R,S,M]:[R,S]){
+    const e=errors(ch)
+    if(!pair(e)||!e.every((v,i)=>nn(v)&&v<=ch.response[i]&&Number.isFinite(v+ch.response[i])))
+      throw Error("Invalid response uncertainty")
+  }
   const range=c=>[Math.max(0,c.net_mW-c.error_mW),c.net_mW+c.error_mW]
   const [r,h]=R.response
   if(!r||r!==h)return fail("nonflat_reference")
   if(range(R)[0]<=floor||M&&range(M)[0]<=floor)return fail("low_reference")
-  const A=range(R).map(v=>v/r)
+  // A flat nominal reference may actually have wavelength-dependent gain.
+  const er=Math.max(...errors(R))
+  if(er>=r)return fail("reference_calibration")
+  const A=range(R).map((v,i)=>v/(i?r-er:r+er))
   if(!A.every(Number.isFinite)||A[0]<=0)return fail("numeric_range")
   const divide=([a,b],[l,u])=>[a/u,b/l]
   const ratio=divide(range(S),range(R))
@@ -34,13 +43,18 @@ module.exports=function lineref({source,lines_nm:w,only_two_lines,flat_sample,
   if(!M)return {...common,...fail("single_reference")}
   const [a,b]=M.response
   if(Math.abs(a-b)<=1e-12*Math.max(a,b))return {...common,...fail("proportional")}
-  const raw=divide(range(M),A).map(v=>(v-b)/(a-b))
+  // Projection of the coefficient box. For x in [0,1], the weighted
+  // response can shift by no more than the larger line uncertainty.
+  const [ea,eb]=errors(M),em=Math.max(ea,eb)
+  if(Math.abs(a-b)<=ea+eb)return {...common,...fail("calibration_overlap")}
+  const raw=divide(range(M),A).map((v,i)=>(v+(i?em:-em)-b)/(a-b))
   if(!raw.every(Number.isFinite))return fail("numeric_range")
   const x=[Math.max(0,Math.min(...raw)),Math.min(1,Math.max(...raw))]
   if(x[0]>x[1]+1e-12)return fail("inconsistent_reference")
   if(x[0]>x[1])return fail("boundary_roundoff")
   if(x[0]===0&&x[1]===1)return {...common,...fail("no_color_resolution")}
-  const [c,d]=S.response,weights=x.map(f=>c*f+d*(1-f))
+  const [c,d]=S.response,[ec,ed]=errors(S)
+  const weights=x.flatMap(f=>[-1,1].map(s=>(c+s*ec)*f+(d+s*ed)*(1-f)))
   const den=[A[0]*Math.min(...weights),A[1]*Math.max(...weights)]
   if(!(den[0]>0)||!den.every(Number.isFinite))return fail("science_response")
   const q=divide(range(S),den)

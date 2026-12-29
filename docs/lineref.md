@@ -6,7 +6,7 @@ Retrieve the input with `solve({"task":"examples"})["lineref"]`.
 
 All channels report **dark-subtracted calibrated equivalent powers in mW**
 averaged over identical window_s on one clock. error_mW is an absolute
-bound including residual dark error. response gives two exact dimensionless
+bound including residual dark error. response gives two nominal dimensionless
 power coefficients in lines_nm order. Equivalent powers need not be
 physical splitter fractions. Supply a positive reference_floor_mW and
 explicit saturation flags from raw exposures. The code does no dark
@@ -23,7 +23,7 @@ monitor coefficients a,b and science coefficients c,d,
 Bound A from R, x from (M/A − b)/(a − b) intersected with [0,1], then q
 from S divided by the interval product of A and science response.
 Reusing A loses correlations. These conservative boxes assume exact
-coefficients and ordinary floating point, without directed rounding.
+coefficients unless response_error is provided and ordinary floating point, without directed rounding.
 They are neither confidence levels nor guaranteed tight. Relative q can
 exceed one. Always compare the intervals before distinguishing cases.
 
@@ -42,3 +42,19 @@ x=0.5、q=1 时 A 从 1 降至 0.8 mW，S/R 均为 5。
 隐藏的额外谱线、通道漂移和未报告的饱和无法靠三读数自动识别。
 若用 [rayleighband](rayleighband.md) 估计逐线收集率，应另检验积分误差、
 光谱支撑与通道标定。这里采用独立给定的合成响应。
+
+## Reference filter calibration / 参考滤片标定
+
+Each channel can supply response_error as two absolute dimensionless
+coefficient bounds, default zero. Bound a nominally flat R by its largest
+coefficient error. Widen M/A by the maximum M coefficient error before
+inversion. Overlapping M coefficients permit proportionality and suppress
+the estimate. Bound S at both x endpoints with both response extrema.
+The resulting outer intervals may overlap even when a joint fit could
+separate the cases. Overlap alone cannot establish indistinguishability.
+
+复算脚本另以 rayleighband 的 by_line.collected 乘 0.2 模拟参考通道。
+折射率 2.5 的均匀层置于空气中，500 和 630 nm，4° 发散半角，接收 NA 0.2。
+100 nm 膜给出的两个 q 区间重叠。改为 200 nm，系数约为 0.2000 和 0.0989，
+对应 q 区间约 [0.955,1.050] 与 [0.845,0.918]。假设各系数误差 ±0.005，
+区间再度重叠。该误差为人为设定，不代表实测或积分误差界。
