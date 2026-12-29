@@ -158,3 +158,32 @@ The reported channel_gain is already included in mean_T.
 tests/bandbound.cjs 用空气两侧的 Airy 公式独立核对厚度网格。
 不同区域的膜厚若可独立变化，请分别计算。角度和偏振混合只适用于
 非相干功率相加，不计焦斑干涉。
+
+## Distinct footprints / 不同光斑
+
+```python
+case["channels"] = [dict(c, xy_mm=[j,0], radius_mm=.125)
+                    for j,c in enumerate(case["channels"])]
+for slope in (.2, .4, .8):
+    print(solve(dict(case, layer_slope_nm_per_mm=[slope]))["result"]["mean_T"])
+```
+
+Use a common coating plane in mm. Each disk encloses that channel on
+every layer, including lateral walkoff. Its radius defaults to zero.
+Require an independent gradient magnitude limit per residual layer
+departure, in coating order without the substrate, plus layer_radius_nm.
+The scale multiplier must be common across the part. Each illuminated
+point must receive the same normalized spectrum, with no wavelength
+dependent footprint. Use separate single-channel bounds if this fails.
+
+For opposite layer coefficients of equal weighted magnitude m, their
+combined worst-case loss of 2m reduces to at most m min(2,gD/r).
+Here D is center distance plus both spot radii, g is the layer slope
+limit and r its thickness tolerance. Match fractional coefficients once
+each, nearest first. This gives a valid improvement without promising
+an optimal matching. A zero tolerance needs no correction.
+
+两个半径 0.125 mm 的光斑中心相距 1 mm，最远相隔 1.25 mm。
+厚度残差相对同一全片尺度定义。梯度限 0.2、0.4、0.8 nm/mm 时，
+透射下界分别为 0.859088、0.858682、0.857868。最后一种允许两个
+光斑处的误差达到相反端点。梯度限需独立证据，不能由光斑位置推断。

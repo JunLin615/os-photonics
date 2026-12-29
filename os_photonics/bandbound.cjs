@@ -4,31 +4,74 @@ const indexAt=require('./materials.cjs').indexAt
 const check=(ok,s)=>{ if (!ok) throw new RangeError(s) }
 const pi=Math.PI
 
+// Match opposite signed sensitivity in disjoint amounts. Any matching
+// is conservative. Short distances first need not maximize the gain.
+function spatialGain(rows,channels,i,radius,slope){
+  if(!radius)return 0
+  const values=rows.map(r=>r.fraction*r.signed[i]),edges=[]
+  for(let a=0;a<rows.length;a++)if(values[a]>0)
+    for(let b=0;b<rows.length;b++)if(values[b]<0){
+      const p=channels[a],q=channels[b]
+      const span=Math.hypot(p.xy_mm[0]-q.xy_mm[0],p.xy_mm[1]-q.xy_mm[1])+
+        (p.radius_mm??0)+(q.radius_mm??0)
+      const credit=2-slope*span/radius
+      if(credit>0)edges.push({a,b,credit})
+    }
+  let gain=0
+  for(const {a,b,credit} of edges.sort((p,q)=>q.credit-p.credit)){
+    const amount=Math.min(values[a],-values[b])
+    gain+=amount*credit
+    values[a]-=amount
+    values[b]+=amount
+  }
+  return gain
+}
+
 // One specimen across a finite, incoherent angular mixture. Integrate
 // each spectrum on its own mesh before combining layer coefficients.
 module.exports=function bandbound(input) {
-  if(input.channels===undefined)return single(input)
+  const slopes=input.layer_slope_nm_per_mm
+  const spatial=slopes!==undefined
+  if(input.channels===undefined){
+    check(!spatial,'Slopes require channels')
+    return single(input)
+  }
   const {channels,method,max_intervals=1024}=input
   check(method==='affine'&&input.angle_deg===undefined&&input.angle_range_deg===undefined&&
     input.polarization===undefined&&Array.isArray(channels)&&channels.length>0&&
     channels.length<=32&&channels.length*max_intervals<=32768,
     'Supply affine channels instead of a single angle and polarization')
+  const allowed=['weight','angle_deg','angle_range_deg','polarization']
+  const radii=input.layer_radius_nm?.slice()
+  if(spatial){
+    check(Array.isArray(slopes)&&Array.isArray(radii)&&slopes.length===radii.length&&
+      slopes.every(s=>Number.isFinite(s)&&s>=0),'Expected one residual slope bound per coating layer')
+    allowed.push('xy_mm','radius_mm')
+  }
   const weight=channels.reduce((s,c)=>{
     check(Number.isFinite(c.weight)&&c.weight>0&&Number.isFinite(c.angle_deg)&&
-      Object.keys(c).every(k=>['weight','angle_deg','angle_range_deg','polarization'].includes(k)),
+      Object.keys(c).every(k=>allowed.includes(k)),
       'Invalid beam channel')
+    if(spatial)check(Array.isArray(c.xy_mm)&&c.xy_mm.length===2&&c.xy_mm.every(Number.isFinite)&&
+      (c.radius_mm===undefined||Number.isFinite(c.radius_mm)&&c.radius_mm>=0),'Invalid footprint')
     return s+c.weight
   },0)
   check(Number.isFinite(weight),'Invalid total weight')
   const rows=channels.map(c=>{
     const r=single({...input,...c},true)
-    return {fraction:c.weight/weight,...r}
+    return {fraction:c.weight/weight,...r,...(spatial?{xy_mm:c.xy_mm,radius_mm:c.radius_mm??0}:{})}
   })
   const mix=fn=>rows.reduce((s,r)=>s+r.fraction*fn(r),0)
   const independent=mix(r=>r.mean_T[0]),upper=mix(r=>r.mean_T[1])
+  const limits=spatial?slopes.slice():[]
+  if(spatial&&input.stack.substrate_thickness_nm!==undefined){
+    const at=input.stack.layers?.length??0
+    radii.splice(at,0,0)
+    limits.splice(at,0,0)
+  }
   let gain=0
   for(let i=0;i<rows[0].signed.length;i++){
-    gain+=mix(r=>Math.abs(r.signed[i]))-Math.abs(mix(r=>r.signed[i]))
+    gain+=spatial?spatialGain(rows,channels,i,radii[i],limits[i]):mix(r=>Math.abs(r.signed[i]))-Math.abs(mix(r=>r.signed[i]))
   }
   gain=Math.max(0,gain-1e-11)
   const lower=independent+gain
@@ -42,7 +85,7 @@ module.exports=function bandbound(input) {
       r.transmitted_e_s=r.transmitted_e_s.map(x=>x*r.fraction)
     }
   }
-  return {method,measure:rows[0].measure,channels:rows,mean_T:[lower,upper],
+  return {method,layer_slope_nm_per_mm:slopes,measure:rows[0].measure,channels:rows,mean_T:[lower,upper],
     independent_lower:independent,channel_gain:gain,midpoint_T:mix(r=>r.midpoint_T),
     ...(rate===undefined?{}:{incident_W,unfiltered_e_s:rate,transmitted_e_s:[rate*lower,rate*upper]}),
     status:upper-lower<=(input.tolerance??.02)?'bounded':'unresolved'}
