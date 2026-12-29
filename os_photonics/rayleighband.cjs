@@ -198,14 +198,14 @@ module.exports=function rayleighband({source,device,spectrum,harmonics=[1,2],ato
 }
 
 // Independently weighted lines, uniform incident power per solid angle
-// over a normal circular cone. Collection is coaxial on either side.
+// over a normal circular cone. The receiver axis is fixed in the laboratory.
 function angular({source,device,profiles,harmonics,atol,panels,stokes,lines,divergence,
   axis,side,na,n,ns,P,angle,az,medium}) {
   const {half_angle_deg:half,azimuths:M=4}=divergence??{}
   check(divergence && Object.keys(divergence).every(k=>['half_angle_deg','azimuths'].includes(k)) &&
-    angle===0 && az===0 && axis[0]===0 && axis[1]===0 &&
+    angle===0 && az===0 &&
     positive(half) && half<90 && Number.isInteger(M) && M>=2 && M<=32 && M%2===0,
-    'Use normal axis, coaxial collection, 0 < half_angle_deg < 90 and even azimuths 2..32')
+    'Use normal incidence, 0 < half_angle_deg < 90 and even azimuths 2..32')
   check(Array.isArray(lines) && lines.length>=1 && lines.length<=16 &&
     lines.every(v=>Array.isArray(v) && v.length===2 && v.every(positive)),
     'Use 1..16 positive [wavelength_nm,relative power] lines')
@@ -213,6 +213,9 @@ function angular({source,device,profiles,harmonics,atol,panels,stokes,lines,dive
   check(positive(total),'Unresolved line weight')
   const [low,H]=harmonics, halfRad=half*pi/180
   const extent=2*Math.sin(halfRad/2)**2, limit=n*Math.sin(halfRad)
+  const transverse=Math.hypot(axis[0],axis[1]), axial=Math.abs(axis[2])
+  const tilt=Math.atan2(transverse,axial), beta=Math.asin(na/medium)
+  const cosine=Math.cos(beta)
   const flat=profiles.every(p=>p.fill===0 || p.fill===1) &&
     lines.every(([w])=>w/P>limit+Math.max(n,ns)+1e-12)
   let work=0, evaluations=0
@@ -250,7 +253,8 @@ function angular({source,device,profiles,harmonics,atol,panels,stokes,lines,dive
     return {max:Math.max(...errors),geometry}
   }
   function plain(row) {
-    return {...row,orders:Array.from(row.orders.values()),mass_error:row.mass-1}
+    return {...row,orders:Array.from(row.orders.values()),mass_error:row.mass-1,
+      receiver_fraction:row[side]>0?row.collected/row[side]:null}
   }
   const combined=empty()
   const by_line=lines.map(([w,powerLine])=>{
@@ -263,18 +267,37 @@ function angular({source,device,profiles,harmonics,atol,panels,stokes,lines,dive
     // is quadratic in rho. Split at every positive root on the source cap.
     function segments(phi) {
       const bounds=new Set([0,extent])
+      function split(rho) {
+        if (!(rho>0 && rho<limit)) return
+        const x=rho/n, u=x*x/(1+Math.sqrt(1-x*x))
+        if (u>extent*1e-12 && u<extent*(1-1e-12)) bounds.add(u)
+      }
+      const cp=Math.cos(phi), sp=Math.sin(phi)
       for (let m=-low;m<=low;m++) {
         const delta=m*step
-        for (const radius of new Set([n,ns,na])) {
-          const disc=radius**2-(delta*Math.sin(phi))**2
+        for (const radius of new Set([n,ns])) {
+          const disc=radius**2-(delta*sp)**2
           if (disc<0) continue
+          for (const sign of [-1,1]) split(-delta*cp+sign*Math.sqrt(disc))
+        }
+        if (!transverse) {
+          const disc=na*na-(delta*sp)**2
+          if (disc>=0) for (const sign of [-1,1]) split(-delta*cp+sign*Math.sqrt(disc))
+        } else if (flat) {
+          // The azimuth fraction of a uniform ring changes at tangencies.
+          if (!m) for (const a of [Math.abs(tilt-beta),tilt+beta])
+            if (a<pi/2) split(medium*Math.sin(a))
+        } else {
+          // Project the receiver onto this radial plane. The transverse
+          // component perpendicular to the ray is fixed at -delta sin phi.
+          const a=axis[0]*cp+axis[1]*sp
+          const c=medium*cosine-delta*(axis[0]-a*cp)
+          const radius2=medium**2-(delta*sp)**2, den=a*a+axial*axial
+          const disc=den*radius2-c*c
+          if (disc<=0) continue
           for (const sign of [-1,1]) {
-            const rho=-delta*Math.cos(phi)+sign*Math.sqrt(disc)
-            if (rho>0 && rho<limit) {
-              const x=rho/n
-              const u=x*x/(1+Math.sqrt(1-x*x))
-              if (u>extent*1e-12 && u<extent*(1-1e-12)) bounds.add(u)
-            }
+            const x=(a*c+sign*axial*Math.sqrt(disc))/den
+            if (c-a*x>=0) split(x-delta*cp)
           }
         }
       }
@@ -304,10 +327,18 @@ function angular({source,device,profiles,harmonics,atol,panels,stokes,lines,dive
         b.open_weight=1
         b.power=power(o.jones,stokes)
         out[o.side]+=b.power
-        if (o.side===side && medium*Math.hypot(o.direction[0],o.direction[1])<=na) {
-          b.accepted_weight=1
-          b.collected=b.power
-          out.collected+=b.power
+        if (o.side===side) {
+          // Local Jones axes rotate with the incident ray. Compare the
+          // global direction to the fixed lab axis. In the uniform case,
+          // integrate the full azimuth ring analytically at each radius.
+          const lateral=Math.hypot(o.direction[0],o.direction[1])
+          if (!transverse) b.accepted_weight=Number(medium*lateral<=na)
+          else if (flat && lateral>0) {
+            const threshold=(cosine-axial*Math.abs(o.direction[2]))/(transverse*lateral)
+            b.accepted_weight=Math.acos(Math.min(1,Math.max(-1,threshold)))/pi
+          } else b.accepted_weight=Number(dot(axis,o.direction)>=cosine)
+          b.collected=b.power*b.accepted_weight
+          out.collected+=b.collected
         }
       }
       out.missed=out[side]-out.collected
@@ -351,14 +382,20 @@ function angular({source,device,profiles,harmonics,atol,panels,stokes,lines,dive
     for (const [port,index] of [['R',n],['T',ns]]) for (let m=-low;m<=low;m++) {
       const open=solidAngle(n,extent,Math.abs(m)*step,index)
       if (open===0) continue
-      const accepted=port===side?solidAngle(n,extent,Math.abs(m)*step,na):0
+      let accepted=0, receiver_change=0
+      if (port===side) {
+        if (transverse) {
+          accepted=receiverArea(n,extent,m*step,index,axis,beta,128)
+          receiver_change=Math.abs(accepted-receiverArea(n,extent,m*step,index,axis,beta,64))
+        } else accepted=solidAngle(n,extent,Math.abs(m)*step,na)
+      }
       const measured=fine.orders.get(port+m)
       const gap=Math.max(Math.abs(open-(measured?.open_weight??0)),
         Math.abs(accepted-(measured?.accepted_weight??0)))
-      geometry.push({side:port,m,open,accepted,gap})
-      geometry_error=Math.max(geometry_error,gap)
+      geometry.push({side:port,m,open,accepted,gap,receiver_change})
+      geometry_error=Math.max(geometry_error,gap,receiver_change)
     }
-    const error=Math.max(fine.max_balance_norm,radial.max,azimuthal.max,
+    const error=Math.max(fine.max_balance_norm,radial.max,radial.geometry,azimuthal.max,
       azimuthal.geometry,fourier.max,geometry_error)
     evaluations+=cache.size
     add(combined,fine,weight)
@@ -387,4 +424,41 @@ function solidAngle(n,extent,delta,radius) {
     result+=fraction*(hi-lo)*3*v*(1-v)*weights[t]/16
   }
   return result/extent
+}
+
+// Independent receiver overlap. Integrate over outgoing transverse x, y.
+// u=x-delta is the incident x component. At each x integrate
+// dy / (n sqrt(n²-u²-y²)) analytically over the clipped y interval.
+function receiverArea(n,extent,delta,index,axis,beta,panels) {
+  if (!beta) return 0
+  const [ax,ay,az]=axis
+  const limit=n*Math.sqrt(extent*(2-extent))
+  const center=Math.acos(Math.min(1,Math.max(-1,ax)))
+  const lo=Math.max(delta-limit,index*Math.cos(Math.min(pi,center+beta)))
+  const hi=Math.min(delta+limit,index*Math.cos(Math.max(0,center-beta)))
+  if (!(hi>lo)) return 0
+  const offset=Math.atan2(ay,Math.abs(az)), yz=Math.hypot(ay,az)
+  const clamp=x=>Math.max(-1,Math.min(1,x))
+  const splits=[lo,hi]
+  if (delta!==0) {
+    // Intersection of the outgoing propagation and incident pupil disks.
+    const x=(index**2+delta**2-limit**2)/(2*delta)
+    if (x>lo && x<hi) splits.splice(1,0,x)
+  }
+  let sum=0
+  for (let h=1;h<splits.length;h++) for (let j=0;j<panels;j++) for (let t=0;t<4;t++) {
+    const v=(j+(1+nodes[t])/2)/panels, span=splits[h]-splits[h-1]
+    const x=splits[h-1]+span*v*v*(3-2*v)
+    const u=x-delta, r=Math.sqrt(Math.max(0,index**2-x*x))
+    if (!r) continue
+    const width=Math.acos(clamp((index*Math.cos(beta)-ax*x)/(yz*r)))
+    const ymax=Math.sqrt(Math.max(0,limit**2-u*u))
+    const a=Math.max(-ymax,r*Math.sin(Math.max(-pi/2,offset-width)))
+    const b=Math.min(ymax,r*Math.sin(Math.min(pi/2,offset+width)))
+    if (!(b>a)) continue
+    const scale=Math.sqrt(n*n-u*u)
+    const arc=Math.asin(clamp(b/scale))-Math.asin(clamp(a/scale))
+    sum+=arc*weights[t]*span*3*v*(1-v)/panels
+  }
+  return sum/(2*pi*extent*n)
 }
