@@ -72,3 +72,4 @@ jobs:
           python "$GITHUB_WORKSPACE/examples/count_phase.py"
           python -I "$GITHUB_WORKSPACE/examples/window_plan.py" envelope.json
           python "$GITHUB_WORKSPACE/examples/jones_pair.py"
+          python -I -m os_photonics.slits "$GITHUB_WORKSPACE/examples/paired_rates.csv" "$GITHUB_WORKSPACE/examples/slit_weights.csv" --kind synthetic --specimen plate --source synthetic --instrument slit --wavelength-unit um --matched | python -I -m os_photonics

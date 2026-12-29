@@ -101,3 +101,33 @@ on B the outer range is [0,0.117].
 目标 0.95L+0.05S 可写为 3.8A−2.8B。两次读数误差各 0.0001，
 最坏误差 0.00066。若 B 的响应距离允许 0.003，额外误差可达
 0.0084，读数相同也不能据此保证低于 3%。限制只针对这个合成光谱。
+
+## Paired rates and calibrated profiles / 配对计数率与响应曲线
+
+```sh
+python -m os_photonics.slits examples/paired_rates.csv examples/slit_weights.csv --kind synthetic --specimen plate --source synthetic --instrument slit --wavelength-unit um --matched | python -m os_photonics
+```
+
+Use the exact headers in those two UTF-8 CSV files. The first contains
+sample S, open-beam reference R and common dark D mean rates and
+absolute error bounds in electrons/s. A pair must be unsaturated,
+linear, gain matched, and stationary in source spectrum and intensity.
+The --matched declaration asserts those assumptions. The importer
+cannot infer them. For each pair independently bound (S−D)/(R−D) by
+enumerating the eight corners of the rate box. Require all denominators
+positive. The fractional-linear function is monotone or constant along
+each coordinate for fixed others, so some corner attains each extreme.
+Do not substitute a standard deviation for a hard bound.
+
+The second file supplies the normalized-shape inputs before area
+normalization. Provide one id per reading plus target. Use nonnegative
+relative weights including the source and detector. All wavelengths
+use nm or all use µm. Include known calibration allowances separately
+in the prepared JSON when needed. The returned request records the
+two file digests and raw paired values with line numbers.
+
+命令可直接从安装入口运行。每一对样品与空光束参考使用相同暗场，
+跨对不假设同一暗场。要求暗场扣除后参考下界严格为正，拒绝饱和、
+混合入射条件和不匹配的曲线标识。示例中暗场为 1000±100 电子/秒，
+按同一暗场取八个端点后，双峰分离的目标区间约为
+[0.043849,0.056149]。表中为合成均值和绝对界，未处理计数随机性。

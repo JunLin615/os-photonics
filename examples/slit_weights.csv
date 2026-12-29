@@ -1,0 +1,13 @@
+id,wavelength,relative_weight
+mixed,0.530,0
+mixed,0.5305,1
+mixed,0.531,0
+mixed,0.532,0
+mixed,0.5325,3
+mixed,0.533,0
+satellite,0.532,0
+satellite,0.5325,1
+satellite,0.533,0
+target,0.530,0
+target,0.5305,1
+target,0.531,0
