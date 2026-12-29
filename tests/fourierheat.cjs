@@ -21,3 +21,34 @@ for(const sign of [-1,1]){
   const m=power_W.reduce((s,p,i)=>s+p*points_m[i][0],0)/total_W
   near(r.continuous.centroid_m[0]/1.6e-6,m/1.6e-6)
 }
+
+const period={...q,diagonal:undefined}
+for(const [diagonal,triangles] of [["02",[[0,1,2],[0,2,3]]],["13",[[0,1,3],[1,2,3]]]]){
+  const v=solve({...period,receiver_uv:{vertices:[[0,0],[1,0],[1,1],[0,1]],triangles}})
+  const ref=solve({...q,diagonal})
+  v.continuous.nodal_power_W.forEach((w,i)=>near(w/ref.continuous.nodal_power_W[i],1))
+}
+const vertices=[[.06,.01],[.63,.02],[.13,.58]]
+const r=solve({...period,receiver_uv:{vertices,triangles:[[0,1,2]]}})
+if(r.continuous.status!=="incomplete")throw Error("missing region")
+// Composite four-point Gauss in two parameters of the triangle.
+const weights=[.34785484513745385,.6521451548625461,.6521451548625461,.34785484513745385]
+const nodes=[-.8611363115940526,-.3399810435848563,.3399810435848563,.8611363115940526]
+const samples=Array.from({length:32},(_,i)=>[(Math.floor(i/4)+(1+nodes[i%4])/2)/8,weights[i%4]/16])
+const values=[0,0,0]
+for(const [s,a] of samples)for(const [t,b] of samples){
+  const h=[(1-s)*(1-t),s,(1-s)*t]
+  const d=vertices.reduce((p,[x,y],i)=>p+h[i]*(x-y),0)
+  const jac=(1-s)*(.57*.57-.01*.07)
+  const f=jac*(1+Math.cos(4*Math.PI*d))
+  h.forEach((v,i)=>values[i]+=v*a*b*f)
+}
+r.continuous.nodal_power_W.forEach((v,i)=>{
+  if(Math.abs(v/r.heat.total_W-values[i])>1e-9)throw Error("triangle quadrature")
+})
+near(r.continuous.unmapped_W/r.heat.total_W+r.continuous.mapped_W/r.heat.total_W,1)
+for(const triangles of [[[0,2,1]],[[0,1,2],[0,1,2]]]){
+  let refused=false
+  try{solve({...period,receiver_uv:{vertices,triangles}})}catch{refused=true}
+  if(!refused)throw Error("mesh orientation or overlap")
+}

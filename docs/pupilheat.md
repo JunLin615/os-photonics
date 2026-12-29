@@ -132,3 +132,30 @@ the supplied spectrum. It cannot restore unsampled optical modes.
 Physics 均匀像素映射。原非均匀例右上节点连续积分值为
 378.554753 µW，改变像素细分不会改变这个积分。吸收热源仍被
 压到入射面，未约束深度投影误差。
+
+### General receiver triangles / 自定义三角网格
+
+Instead of diagonal, pass receiver_uv with vertices in the
+closed normalized unit square above and zero-based triangles
+counterclockwise in u,v. Output triangles reverse the winding for
+the receiving surface. Use nonoverlapping faces. Shared vertices
+and edges are allowed. Up to 384 vertices, 128 faces and 125000
+face/order pairs. Twice each normalized area must exceed 10⁻⁹.
+Very thin faces or roundoff-scale gaps require independent refinement.
+
+For a nonzero spatial frequency q use the divergence theorem along q.
+Integrate exp(i q·x) on the three edges to obtain its area integral.
+For each affine shape function repeat with its endpoint weights
+and subtract its constant directional derivative times the first
+area integral. Straight edges use sinc and its derivative at the
+half phase change. Zero order contributes one third of the area
+per corner. See tests/fourierheat.cjs for independent 2D quadrature.
+
+continuous.covered_area is the area fraction. An area deficit above
+10⁻¹² gives status incomplete and balance_error_W=null. Preserve
+mapped_W and unmapped_W separately. Neither the partial centroid
+nor the load vector estimates missing material response.
+
+在上述示例中追加内部节点 (0.4,0.6)，依次连接四边，中心节点
+积分约 518.600 µW。移除左边对应三角形后，覆盖面积为 80%，
+漏掉约 402.114 µW，超过总功率的 20%。不能按面积比例补齐。
