@@ -87,11 +87,11 @@ individually, plus channel changes and balance errors relative to total
 scattering plus absorption. Above rtol (default 10⁻⁵) return unresolved.
 These tests cannot bound weak channels, narrow resonances or small-gap
 tail errors. Check higher orders. No roughness, multiple interfaces,
-oblique incidence, near-field map or microscope detector is modeled.
+oblique incidence, exterior near-field map or microscope detector is modeled.
 
 尺寸及数值范围如上。分别检查降两阶和基础面板数减半，单独比较总散射与总吸收相对变化，
 另按散射加吸收归一化通道变化和闭合差。超过容差返回 unresolved。弱通道、窄共振与
-小间隙仍需加密。未计表面粗糙、多界面、斜入射、局域场图及探测器。
+小间隙仍需加密。未计表面粗糙、多界面、斜入射、外部近场图及探测器。
 
 ## Synthetic checks / 合成检验
 
@@ -204,3 +204,109 @@ with direct azimuth sampling in [interfaceimage](interfaceimage.md).
 本例两边界给出约 0.314369 至 0.582035 的范围，电偶极解为 0.450212。
 高阶多极不受该偶极界限约束。另测均匀介质反向圆检偏解析比例，并同 interfaceimage
 直接方位采样核对正交线检偏比例。
+
+
+## Internal absorption and height moments / 球内吸收及高度矩
+
+```js
+const run=require("./os_photonics/submie.cjs")
+const q={"task":"submie","wavelength_nm":532,"radius_nm":60,"n":[1.5,0.02],"height_nm":90,"substrate_n":1.5,"heat":{"source":"synthetic","irradiance_W_m2":1000000}}
+const r=run(q)
+console.log(r.absorption_nm2,r.heat.centroid_z_nm,r.heat.diagnostics)
+```
+
+Optional heat requires source and positive irradiance_W_m2. Use internal
+size |m_s|kR between 0.001 and 6, with m_s the sphere/host index ratio.
+Assume absorbed power becomes local heat, with no conduction, luminescence
+or temperature coupling. The ring averages apply to every normalized
+transverse incident polarization at normal incidence. They do not resolve
+azimuthal modulation or depend on collection settings.
+
+可选 heat 需给出来源和正辐照度。内部尺寸参数 |m_s|kR 限于 0.001 至 6，m_s 为
+球与上方介质的折射率比。假设吸收能量全部就地变热，未计算传热、发光或温度反馈。
+环平均适用于正入射时任意单位横向偏振，不区分环内方位变化，也不随物镜设置改变。
+
+For x=kR write h_l for the outgoing spherical Hankel function at x,
+j_l for the regular Bessel function at m_s x and D_f(z)=(z f(z))′/z.
+Tangential field continuity, with the same construction as
+[dimer](dimer.md), gives the internal electric and magnetic amplitudes
+
+```
+A_l = i^(l−1) c_l f_e (i/x²) / (m_s j_l D_h − D_j h_l)
+B_l = i^l     c_l f_m (i/x²) / (j_l D_h − m_s D_j h_l)
+```
+
+Here f_e and f_m are the coupled regular excitations. Inside the sphere
+evaluate the regular functions by power series. Sum the complex vector
+components over all l before squaring. With μ from the downward axis,
+s=√(1−μ²), and regular functions at z′=m_s k r, the radial, polar and
+azimuthal field factors for x illumination are
+
+```
+Er = Σ A_l l(l+1) j_l s π_l / z′
+Et = Σ (A_l D_j τ_l + B_l j_l π_l)
+Ep = Σ (A_l D_j π_l + B_l j_l τ_l)
+dC_abs/dV = k Im(m_s²) (|Er|²+|Et|²+|Ep|²)/2
+```
+
+Use cos φ, cos φ and −sin φ for the three components before azimuth
+averaging. Integrate separately over both hemispheres with Gauss
+quadrature. Each ring gives its radius from the center, μ, physical
+z_nm=h−rμ, mean_density_W_m3, and volume_nm3 (the quadrature weight,
+not a physical voxel). Multiply by 10⁻²⁷ before using the volume with
+SI densities. facing_nm2 covers z<h and upper_nm2 covers z>h.
+first_nm3 and second_nm4 integrate z−h and (z−h)² against absorption
+cross section. centroid_z_nm=h+first_nm3/absorption_nm2, null at zero loss.
+
+由切向场连续性匹配内部电、磁多极，恢复每阶相位。球内正则函数按幂级数计算，
+先复场求和再取模平方。μ 相对向下法线，物理高度 z=h−rμ。两半球分别作高斯积分。
+rings 中的 volume_nm3 是积分权重，不是体素体积。乘 10⁻²⁷ 后可与 SI 密度相乘。
+facing_nm2 为靠近基底的半球吸收，upper_nm2 为远离基底的半球吸收。前两阶矩相对
+球心，质心用物理 z 坐标，零吸收返回 null。
+
+Base heat.nodes defaults to 8 (2–16) for each radial and half-angle
+cosine interval. heat.status checks the source solve, modal loss versus
+volume integral, doubling nodes, changing reflection panels and reducing
+multipole order. Normalize the largest power and R-scaled moment changes
+by modal absorption. heat.ring_status also tests the L1 change of ring
+weights at fixed nodes across the two electromagnetic refinements.
+Both use rtol. Passing the moment checks alone cannot resolve local peaks.
+
+heat.nodes 默认 8，范围 2 至 16，用于径向与各半球角余弦积分。heat.status 核对
+主解、体积分与逐阶吸收、体积节点加倍、反射面板变化及多极降阶。各阶矩除以对应
+半径幂后，与半球和总吸收变化一起按逐阶总吸收归一。heat.ring_status 还检查固定
+积分节点下两类电磁加密的环吸收绝对变化之和。二者均用 rtol。
+
+### Independent checks / 独立检验
+
+Run `node tests/submie.cjs`. The 532 nm synthetic example gives
+486.482526 nm² absorbed, 214.471946 nm² facing the substrate and
+centroid z=93.586523 nm. For n=1+10⁻⁷i in air the independent standing
+wave in the bare host has mean intensity
+1+ρ²+2ρ cos(2kh) F(2kR), ρ=(1−m)/(1+m), F(t)=3(sin t−t cos t)/t³.
+The centered first moment per volume is 2ρ R sin(2kh) F′(2kR).
+Dividing by mean intensity gives the shift. The centroid agrees within
+10⁻⁶ nm in this weak-contrast numerical check.
+
+532 nm 合成例总吸收 486.482526 nm²，靠近基底半球吸收 214.471946 nm²，
+质心高度 93.586523 nm。弱反差对照直接对空白驻波在球内积分，用球体傅里叶变换
+导数核对一阶矩。该数值极限下质心差小于 10⁻⁶ nm。
+
+Repeat the [subvoxel close-gap case](subvoxel.md) at R=100 nm, height
+102 nm, n=2.5+0.12i, substrate index 1.5 in air. Use order 14, three
+cells across and power-weighted material centroids. Heights in nm:
+
+| λ nm | multipoles / 多极 | point grid / 点采样 | uniform grid / 球源修正 |
+|---|---:|---:|---:|
+| 27000 | 100.503088 | 100.207600 | 100.409465 |
+| 5320 | 102.172302 | 101.349552 | 101.550688 |
+
+The correction reduces centroid errors in these examples, but both grids
+predict the wrong side of the sphere center at 5320 nm. Ringwise changes
+remain about 1.1×10⁻⁴ of total absorption at both wavelengths. Only the
+integrated moments pass the default tolerance. No pointwise heat accuracy
+or bulk-material validity in a 2 nm gap is established.
+
+复算 2 nm 间隙合成例时，体素取材料质心按功率加权。球源修正在两例均减小质心偏差，
+但 5320 nm 时两种网格都把偏移方向算反。环吸收变化约占总量 1.1×10⁻⁴，仅积分矩
+通过默认容差。未验证逐点热源及该间隙下体材料模型的适用性。

@@ -10,14 +10,17 @@ const free=calc({substrate_n:1});
 near(free.absorption_nm2,free.free.absorption_nm2);
 near(free.scattering_nm2,free.free.scattering_nm2);
 near(free.supercritical_nm2,0);
-const r=calc({});
+const heat={source:"synthetic",irradiance_W_m2:1e6};
+const r=calc({heat});
 check(r.status==="computed");
 near(r.absorption_nm2,486.482526,1e-6);
 near(r.scattering_nm2,836.370877,1e-6);
 near(r.absorption_by_mode_nm2.reduce((a,b)=>a+b),r.absorption_nm2);
 near(r.balance_error_nm2,0);
 check(Math.abs(r.single_pass.balance_error_nm2)>1);
-near(calc({n:1.5}).absorption_nm2,0);
+const lossless=calc({n:1.5,heat});
+near(lossless.absorption_nm2,0);
+check(lossless.heat.centroid_z_nm===null);
 near(calc({n:1}).scattering_nm2,0);
 const under=calc({order:4,height_nm:203,radius_nm:200});
 check(under.status==="unresolved");
@@ -50,7 +53,7 @@ near(farIR.absorption_nm2/ref.absorption_nm2,1,2e-6);
 // normalized Fourier transform 3(sin z-z cos z)/z³. Use its entire
 // series with z² = 2 x²(1-i u) for the incident beam, conjugate for the
 // reflected beam, where u is the evanescent decay constant divided by k.
-const eta=1e-7,weak=calc({n:[1,eta]}),M=2.25,U=Math.sqrt(M-1),N=10000;
+const eta=1e-7,weak=calc({n:[1,eta],heat}),M=2.25,U=Math.sqrt(M-1),N=10000;
 let supercritical=0;
 for (let j=0;j<N;j++) {
   const z=(j+.5)/N,v=U*(1-z*z),u=Math.sqrt(U*U-v*v);
@@ -125,4 +128,40 @@ for (const collection of [{na:1.6},{na:.5,inner_na:.5},{na:.5,stokes:[1,0,0,2]},
   let bad=false;
   try {calc({collection})} catch {bad=true}
   check(bad);
+}
+
+
+// Independent axial moment in the weak-loss limit. The Fourier
+// transform of a uniform ball gives the mean standing-wave intensity.
+// Differentiate it to obtain the first moment about the center.
+const arg=2*x;
+const F=3*(Math.sin(arg)-arg*Math.cos(arg))/arg**3;
+const derivative=3*Math.sin(arg)/arg**2-3*F/arg;
+const mean=1.04-.4*Math.cos(2*d)*F;
+const expected=90-.4*R*Math.sin(2*d)*derivative/mean;
+near(weak.heat.centroid_z_nm,expected,1e-6);
+near(weak.heat.absorption_nm2/(2*k*eta*4*Math.PI*R**3/3*mean),1,1e-6);
+check(r.heat.status==="computed"&&r.heat.ring_status==="computed");
+near(r.heat.absorption_nm2,r.absorption_nm2);
+near(r.heat.facing_nm2+r.heat.upper_nm2,r.absorption_nm2);
+near(r.heat.rings.reduce((s,t)=>s+t.mean_density_W_m3*t.volume_nm3*1e-27,0)/r.heat.power_W,1);
+near(r.heat.rings.reduce((s,t)=>s+t.z_nm*t.power_W,0)/r.heat.power_W,r.heat.centroid_z_nm);
+check(calc({heat:{...heat,nodes:2}}).heat.status==="unresolved");
+
+// Same close-gap cases as the independent voxel comparison. A
+// converged moment is possible despite unresolved ringwise variation.
+const vox=require("../os_photonics/subvoxel.cjs");
+const close={"task":"subvoxel","wavelength_nm":27000,"substrate_n":1.5,"sphere":{"center_nm":[0,0,102],"radius_nm":100,"n":[2.5,0.12],"diameter_cells":3},"feedback_steps":32,"feedback_rtol":1e-9,"sphere_feedback":"uniform","heat":{"source":"synthetic","irradiance_W_m2":1000000}};
+for(const wavelength_nm of [27000,5320]) {
+  const ref=calc({wavelength_nm,n:close.sphere.n,radius_nm:100,height_nm:102,heat,order:14});
+  check(ref.heat.status==="computed"&&ref.heat.ring_status==="unresolved");
+  const errors=["point","uniform"].map(sphere_feedback=>{
+    const device=vox({...close,wavelength_nm,sphere_feedback});
+    check(device.status==="computed");
+    const z=device.heat.cells.reduce((s,c)=>s+c.center_m[2]*1e9*c.power_W,0)/device.heat.power_W;
+    return z-ref.heat.centroid_z_nm;
+  });
+  check(Math.abs(errors[1])<Math.abs(errors[0]));
+  near(errors[1],wavelength_nm===27000?-.093623:-.621615,1e-5);
+  if(wavelength_nm===5320) check(ref.heat.centroid_z_nm>102&&ref.heat.centroid_z_nm+errors[1]<102);
 }
