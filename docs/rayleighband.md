@@ -159,9 +159,15 @@ For each azimuth φ and line λ solve the following equation for positive
 
 Use each exterior index for r. For coaxial collection also use NA. Split at those
 angles and integrate in 1−cos θ, using the same cubic map as above.
-segments_deg records the fine ray cuts for each line. The calculation
-uses two radial panel counts, two azimuth midpoint grids (azimuths must
-be even from 2–32, default 4) and two harmonic cutoffs. Zero is allowed
+For gratings, split each initial azimuth bin (azimuths even from 2–32,
+default 4) when the radial sequence of open or accepted orders changes.
+Use at least 1024 midpoint probes per turn for geometry only and double
+that count on refinement, bisecting each sector. Fold y by symmetry for
+axis[1] = U = V = 0. Each radial interval uses its integrated solid angle
+and the probe nearest its weighted mean azimuth. segments_deg records the
+fine representatives and normalized weights. Compare embedded 3/7 point
+Gauss–Kronrod radial rules per panel and two harmonic cutoffs. Uniform
+reduction retains four-point Gauss with panel doubling. Zero is allowed
 as the lower cutoff only with no nonzero propagating order. If all fills
 are 0 or 1 and only the zero order can propagate, homogeneous_reduction
 uses rotational invariance and the uncoupled zero harmonic. Combined
@@ -169,8 +175,12 @@ work is limited to 65000 layer-weighted (2H+1)³ evaluations.
 
 对每个方位角和波长，按上式求发散锥内 ρ 的正根，r 分别取两端折射率
 ，同轴收集时还取 NA。按角度分段后对 1−cos θ 作上述三次换元积分。segments_deg
-记录各谱线的细网格分段。分别检查径向面板、方位角中点数（azimuths
-为 2 至 32 的偶数，默认 4）和谐波截断。仅零级传播时允许低阶取 0。
+记录细网格代表方向、径向区间与归一权重。方位初分 azimuths 为 2 至 32
+的偶数，默认 4。光栅每周先用至少 1024 个方位中点检查几何，按各径向
+区间的传播和接收级次变化分区，细化时探点加倍并二分各区。接收轴 y
+分量与 U、V 同为零时利用镜面对称减半。各区间按积分立体角加权，取
+最靠近加权平均方位角的探点。每面板比较嵌套 3/7 点高斯–克朗罗德
+径向积分，均匀简化仍用四点高斯加倍面板。仅零级传播时允许低阶取 0。
 若所有占空比均为 0 或 1 且仅零级传播，homogeneous_reduction 利用
 旋转对称性与零级解耦。按层数和 (2H+1)³ 加权的总求解预算为 65000。
 
@@ -200,14 +210,14 @@ critical angle at 41.81031°. Independent Fresnel integration checks
 T ≈ 0.642940, collected ≈ 0.529212 and missed ≈ 0.113729. The
 supercritical fraction 0.287136 reflects completely. In a second test
 the initial binary grating at 630 nm with a 10° source cone has an open
-fraction of 0.30403 for +1. Four midpoint azimuths give 0.41321 and the
-case is flagged unresolved.
+fraction of 0.30403 for +1. Sector integration gives 0.30402585, compared
+with 0.41321 from four unsplit azimuth midpoints.
 
 半锥角 50° 时收集边界为 36.86990°，临界角为 41.81031°。独立菲涅耳
 积分核对 T 约 0.642940、收集约 0.529212、漏收约 0.113729。超临界
 部分占 0.287136，全部反射。另一测试在 630 nm 下用首例二元光栅和
-10° 发散锥，+1 级几何开放比例为 0.30403，四个方位角中点得 0.41321，
-故标为未解析。
+10° 发散锥，+1 级几何开放比例为 0.30403，分区积分得 0.30402585。
+原先未分区的四个方位角中点得 0.41321。
 
 ## Fixed off-axis receiver / 实验室固定偏轴接收
 
@@ -269,12 +279,28 @@ spherical triangle excesses from the two sectors. The optical result
 is 0.2879117185. Tests also rotate the receiver by 57° in azimuth,
 check containment and disjoint caps, and check full reflected-side
 coverage. The 630 nm grating test with receiver tilt 60° and half angle
-20° collects only the +1 transmitted order. Its four-azimuth accepted
-weight 0.34441 disagrees with the independent 0.24667, so it remains
-unresolved.
+20° collects only the +1 transmitted order. With azimuths = 2, the
+accepted weight improves from 0.34441 to 0.24666831 against independent
+strip integration at 0.24666842.
 
 折射率匹配例中，由两个球面扇区面积减去两个球面三角形超额，得到
 重叠立体角占比 0.2879117132，光学计算为 0.2879117185。测试还检查
 接收轴方位旋转 57°、完全包含、完全分离与反射侧全收集。630 nm 光栅
-测试中，接收轴偏 60°，半锥角 20°，只收到透射 +1 级。四个方位样点的
-接收权重为 0.34441，独立积分为 0.24667，因此仍未解析。
+测试中，接收轴偏 60°，半锥角 20°，只收到透射 +1 级。azimuths = 2 时
+接收权重由 0.34441 改善至 0.24666831，独立条带积分为 0.24666842。
+
+For this case the test integrates power in Cartesian momentum coordinates
+using a 5×5 Gauss rule on each side of the source/receiver intersection.
+It obtains 0.00461560 against 0.00461724 from sectors. Both use the same
+H=2 Maxwell solver. The largest absolute change in collected power
+(collection_change) is 0.000229 from harmonic refinement. Inspect
+radial, azimuthal and fourier for collected and missed power separately.
+The case stays unresolved. Narrow angular features can evade both grids,
+and many sector changes may exhaust the optical budget.
+
+该例按光源与接收边界交点分两段，在直角动量坐标各作 5×5 高斯
+积分得到收集功率 0.00461560，分区法为 0.00461724。两者共用 H=2
+电磁求解器。收集功率绝对变化最大值 collection_change 为 0.000229，
+来自谐波细化。可分别查看 radial、azimuthal 和 fourier 的收集与漏收
+功率变化。该例仍未解析，过窄的角结构可能被两组采样同时遗漏，分区
+变化太多也可能超出光学计算预算。

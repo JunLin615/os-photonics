@@ -21,6 +21,12 @@ function power(J,[,Q,U,V]) {
 }
 
 const nodes=[-0.8611363115940526,-0.3399810435848563,0.3399810435848563,0.8611363115940526]
+// Embedded Gauss 3 / Kronrod 7. The three common nodes reuse fields.
+const radialNodes=[-0.9604912687080203,-0.7745966692414834,-0.43424374934680256,0,
+  0.43424374934680256,0.7745966692414834,0.9604912687080203]
+const radialWeights=[0.10465622602646726,0.26848808986833344,0.4013974147759622,
+  0.45091653865847414,0.4013974147759622,0.26848808986833344,0.10465622602646726]
+const embedded=[0,5/9,0,8/9,0,5/9,0]
 const weights=[0.34785484513745385,0.6521451548625461,0.6521451548625461,0.34785484513745385]
 
 module.exports=function rayleighband({source,device,spectrum,harmonics=[1,2],atol=1e-3,
@@ -250,7 +256,8 @@ function angular({source,device,profiles,harmonics,atol,panels,stokes,lines,dive
       errors.push(diff('power'),diff('collected'))
       geometry=Math.max(geometry,diff('open_weight'),diff('accepted_weight'))
     }
-    return {max:Math.max(...errors),geometry}
+    return {max:Math.max(...errors),geometry,collected:Math.abs(a.collected-b.collected),
+      missed:Math.abs(a.missed-b.missed)}
   }
   function plain(row) {
     return {...row,orders:Array.from(row.orders.values()),mass_error:row.mass-1,
@@ -349,20 +356,85 @@ function angular({source,device,profiles,harmonics,atol,panels,stokes,lines,dive
       cache.set(key,out)
       return out
     }
+    // Resolve changes in the ordered radial intervals using geometry
+    // alone. For each sector integrate the solid angle of every radial
+    // interval before selecting representative optical rays.
+    const fold=axis[1]===0 && stokes[2]===0 && stokes[3]===0
+    function signature(phi,bounds) {
+      const labels=[]
+      for (let j=1;j<bounds.length;j++) {
+        const u=(bounds[j-1]+bounds[j])/2, rho=n*Math.sqrt(u*(2-u))
+        const y=rho*Math.sin(phi)
+        let tags=''
+        for (let m=-low;m<=low;m++) {
+          const x=rho*Math.cos(phi)+m*step, r2=x*x+y*y
+          const q=Math.sqrt(Math.max(0,medium**2-r2))
+          const accepted=q>0 && axis[0]*x+axis[1]*y+axial*q>=medium*cosine
+          tags+=Number(r2<n*n)+2*Number(r2<ns*ns)+4*Number(accepted)
+        }
+        labels.push(tags)
+      }
+      return labels.join('/')
+    }
+    function sectors(azimuthal) {
+      if (flat) return [{phi:0,bounds:segments(0),fraction:1}]
+      const span=fold?pi:2*pi
+      const coarseBins=fold?M/2:M
+      const count=coarseBins*Math.ceil((fold?512:1024)/coarseBins)*(azimuthal/M)
+      const groups=[]
+      let current
+      for (let j=0;j<count;j++) {
+        const phi=span*(j+0.5)/count, bounds=segments(phi)
+        const key=Math.floor(j*coarseBins/count)+':'+signature(phi,bounds)
+        if (current?.key!==key) {
+          current={key,offset:j,rays:[]}
+          groups.push(current)
+        }
+        current.rays.push({phi,bounds})
+      }
+      const bands=[]
+      for (const {rays,offset} of groups) {
+        const divisions=azimuthal/M
+        for (let part=0;part<divisions;part++) {
+          const start=Math.floor(rays.length*part/divisions)
+          const end=Math.floor(rays.length*(part+1)/divisions)
+          if (start===end) continue
+          for (let j=1;j<rays[start].bounds.length;j++) {
+            let mass=0,moment=0
+            for (let k=start;k<end;k++) {
+              const {phi,bounds}=rays[k]
+              const width=bounds[j]-bounds[j-1]
+              mass+=width
+              moment+=width*phi
+            }
+            // Stay on an actual geometry node in this sector.
+            const center=Math.floor(moment/mass*count/span)
+            const {phi,bounds}=rays[Math.min(end-1,Math.max(start,center-offset))]
+            const pair=[bounds[j-1],bounds[j]]
+            bands.push({phi,bounds:pair,fraction:mass/(count*(pair[1]-pair[0]))})
+          }
+        }
+      }
+      return bands
+    }
+    const coarseGrid=sectors(M), fineGrid=sectors(2*M)
     function integrate(h,radial,azimuthal,record) {
       const result=empty()
-      if (flat) azimuthal=1
-      for (let j=0;j<azimuthal;j++) {
-        const phi=flat?0:2*pi*(j+0.5)/azimuthal
-        const bounds=segments(phi)
+      const grid=azimuthal===M?coarseGrid:fineGrid
+      for (const {phi,bounds,fraction} of grid) {
         if (record) record.push({azimuth_deg:phi*180/pi,
+          weight:fraction*(bounds.at(-1)-bounds[0])/extent,
           angles_deg:bounds.map(u=>2*Math.asin(Math.sqrt(u/2))*180/pi)})
         for (let i=1;i<bounds.length;i++) {
           const a=bounds[i-1], span=bounds[i]-a
-          for (let p=0;p<radial;p++) for (let t=0;t<4;t++) {
-            const v=(p+(1+nodes[t])/2)/radial
+          const nodes1=flat?nodes:radialNodes
+          const weight1=flat?weights:radial===panels?embedded:radialWeights
+          const panels1=flat?radial:panels
+          for (let p=0;p<panels1;p++) for (let t=0;t<nodes1.length;t++) {
+            if (weight1[t]===0) continue
+            const v=(p+(1+nodes1[t])/2)/panels1
             const u=a+span*v*v*(3-2*v)
-            const mass=weights[t]*span*3*v*(1-v)/(radial*extent*azimuthal)
+            const mass=weight1[t]*span*3*v*(1-v)*fraction/(panels1*extent)
             add(result,ray(u,phi,h),mass)
           }
         }
@@ -395,11 +467,14 @@ function angular({source,device,profiles,harmonics,atol,panels,stokes,lines,dive
       geometry.push({side:port,m,open,accepted,gap,receiver_change})
       geometry_error=Math.max(geometry_error,gap,receiver_change)
     }
+    const collection_change=Math.max(radial.collected,azimuthal.collected,fourier.collected)
     const error=Math.max(fine.max_balance_norm,radial.max,radial.geometry,azimuthal.max,
       azimuthal.geometry,fourier.max,geometry_error)
     evaluations+=cache.size
     add(combined,fine,weight)
-    return {wavelength_nm:w,weight,...plain(fine),segments_deg,radial,azimuthal,fourier,geometry,geometry_error,error}
+    return {wavelength_nm:w,weight,...plain(fine),segments_deg,
+      sectors:{coarse:coarseGrid.length,fine:fineGrid.length,mirror_y:!flat && fold},
+      collection_change,radial,azimuthal,fourier,geometry,geometry_error,error}
   })
   return {source,device,lines,stokes,divergence:{half_angle_deg:half,azimuths:M},
     cone:{axis,na},harmonics,atol,panels,homogeneous_reduction:flat,...plain(combined),evaluations,by_line,
