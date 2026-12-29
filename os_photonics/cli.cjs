@@ -1,6 +1,8 @@
 "use strict";
 
 const kernels = {
+  bragg: () => require("./bragg.cjs"),
+  retrieval: () => require("./retrieval.cjs"),
   nearfield: () => require("./nearfield.cjs"),
   taper: () => require("./taper.cjs"),
   network: () => require("./network.cjs"),

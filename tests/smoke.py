@@ -200,3 +200,8 @@ assert mismatch.returncode == 1
 report = json.loads(mismatch.stdout)
 assert report["first_differences"][0]["path"] == ["R"]
 assert report["changed_engine_fields"] == ["node"] and report["mismatches"] == 1
+
+assert abs(by_name["bragg"]["R"] - 0.58002565838597) < 1e-10
+retrieved = by_name["retrieval"]
+assert retrieved["predictions"][-1]["role"] == "holdout"
+assert retrieved["predictions"][-1]["relative_l2"] < 1e-12

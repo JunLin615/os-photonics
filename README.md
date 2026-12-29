@@ -94,6 +94,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Free-space fields / 自由空间场
 
+- [retrieval](docs/retrieval.md) · multi-plane phase retrieval / 多平面相位恢复
 - [waves](docs/waves.md) · scalar or vector angular spectrum / 标量或矢量角谱
 - [pupil](docs/pupil.md) · coherent vector beam through films / 矢量光束过膜
 - [farfield](docs/farfield.md) · Fraunhofer pattern / 远场衍射
@@ -113,6 +114,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [bragg](docs/bragg.md) · Bragg envelope scattering / 布拉格光栅包络
 - [taper](docs/taper.md) · forward slice propagation / 正向分段模式传播
 - [modes](docs/modes.md) · TE and TM slab modes / 平板模式
 - [dispersion](docs/dispersion.md) · slab group index / 平板群折射率

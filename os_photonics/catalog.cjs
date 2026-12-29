@@ -91,6 +91,11 @@ module.exports = {
     "description": "mutual coherence / 互相干传播",
     "guide": "docs/coherence.md"
   },
+  "retrieval": {
+    "group": "Free-space fields / 自由空间场",
+    "description": "multi-plane phase retrieval / 多平面相位恢复",
+    "guide": "docs/retrieval.md"
+  },
   "grating": {
     "group": "Scattering / 散射",
     "description": "periodic TE / TE 光栅",
@@ -175,6 +180,11 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "forward slice propagation / 正向分段模式传播",
     "guide": "docs/taper.md"
+  },
+  "bragg": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Bragg envelope scattering / 布拉格光栅包络",
+    "guide": "docs/bragg.md"
   },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",
