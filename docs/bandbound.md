@@ -428,3 +428,33 @@ Keep the total as a simultaneous constraint on any thermal transfer.
 76.5–82.0 µW，余下十二层约 60.3–64.6 µW。用出射端逆推的
 特征矩阵抽查分界通量。分界面随膜厚移动，切分按层号定义，
 没有固定实验室坐标或层内体积功率密度信息。
+
+### Transfer to a homogeneous thermal column / 热深度范围
+
+`os_photonics.depth.depth_bounds(thickness_m, power_W, total_W, scale_range)`
+takes nominal segment lengths, per-segment [low,high] absorbed powers
+and an independent total power interval, listed from illuminated face
+to backing. The positive scale multiplies every thickness. Use full
+coverage, mutually disjoint segments, and nonnegative absorbed powers.
+Distances z in metres start at the backing. Given only these intervals,
+the minimum first moment places power at the shallower z edge of each
+segment, chooses the smallest compatible total, and fills the nearest
+segments first. Reverse for the maximum. Exchanging any two allocations
+against that order cannot improve the extremum. Correlations of power
+and geometry are relaxed. The resulting endpoint loads generally do
+not represent attainable optical fields.
+
+Install this package alongside [OS Physics c02eef5](https://github.com/JunLin615/os-physics/tree/c02eef56d1c519d8b876d8063dbd834e85165fa2)
+and run `python examples/film_depth.py`. Assume all absorbed power
+thermalizes, a uniform 100 µm square, constant k=1 W/(m K), fixed
+300 K backing at z=0 and insulated remaining faces. In this 1D model
+the top rise equals the heat first moment divided by k times area.
+Map each extremal load to its containing cell. The last cell's
+temperature in this uniform stencil reconstructs the surface rise.
+The absolute first moment mapping error cannot exceed total power
+times half a cell width. Check 4 and 16 cells separately.
+
+沿用上述合成光谱和工艺范围，入射面朝 +z，光向 −z 传播。
+把前四层和其余十二层的功率范围与全膜总吸收同时使用。
+核对散到环境的总功率和深度一阶矩，报告网格映射温升偏差。
+这里的均质热柱没有界面热阻、横向散热、材料热反馈或真实样品参数。
