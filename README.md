@@ -99,6 +99,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Coatings / 膜系
 
+- [pulse](docs/pulse.md) · Spectral pulse envelopes through coatings / 膜系时域脉冲包络
 - [filmports](docs/filmports.md) · two-sided coherent excitation / 双侧相干照明
 - [film](docs/film.md) · coherent isotropic stack / 相干各向同性膜系
 - [materials](docs/materials.md) · Sellmeier, Lorentz or tabulated n,k / 色散及光学常数表
@@ -156,6 +157,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [fiberlaunch](docs/fiberlaunch.md) · Focal field coupling to LP₀₁ / 焦面复场与光纤基模耦合
 - [fiber](docs/fiber.md) · Step-index fiber fundamental mode / 阶跃光纤基模
 - [portdelay](docs/portdelay.md) · Wigner–Smith delay eigenchannels / 维格纳–史密斯延迟本征通道
 - [portfit](docs/portfit.md) · Scattering matrix fit and validation / 散射矩阵拟合与留出验证

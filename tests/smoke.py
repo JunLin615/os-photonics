@@ -347,3 +347,17 @@ case = dict(task="calibrate", delta_chi2=1e-8,
 plan = solve(case)["result"]["probe_plan"]
 assert plan["selected"] == [1,2]
 assert abs(plan["min_separation"] - 2700/91) < 1e-10
+
+# A 40 fs periodic window folds 50 fs back to 10 fs, while
+# differentiating the phase still recovers the true group delay.
+import math
+pulse = examples["pulse"]
+for transit in [10, 50]:
+    model = dict(pulse["stack"], layers=[dict(n=1, thickness_nm=transit*299.792458)])
+    w = 2*math.pi*299.792458/pulse["omega0_rad_fs"]
+    packet, phase = solve([dict(pulse, stack=model),
+                           dict(model, task="delay", wavelength_nm=w, relative_step=1e-4)])
+    assert abs(packet["result"]["transmitted"]["peak_time_fs"] - 10) < 1e-12
+    assert abs(phase["result"]["t"]["gd_fs"] - transit) < 1e-8
+assert abs(by_name["fiberlaunch"]["field_window_fraction"] - 0.04) < 1e-12
+assert abs(by_name["fiberlaunch"]["window_coupled_fraction"] - 0.003811754029) < 1e-10
