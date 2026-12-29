@@ -1559,3 +1559,26 @@ for invalid_packet, states in ((packet,[(1,1,1)]),(dict(packet,selected_W=[0,0,[
     else:
         raise AssertionError("invalid polarization packet or state")
 print("Polarized receiver packet", packet["holdout"],pure,scrambled)
+
+from os_photonics.cubepolar import coherency_bounds
+
+for xx, xy in ((.5,0.), (.4,.2+.3j), (.64,.8*(.36+.48j)), (0.,0.)):
+    bounds = coherency_bounds(packet,xx,xy)
+    assert bounds["status"]=="computed"
+    for sign, endpoint in zip((-1,1),bounds["beat_W"]):
+        states = [(p,sign*complex(*x),sign*complex(*y)) for p,x,y in bounds["upper_states"]]
+        assert abs(sum(p*x*y.conjugate() for p,x,y in states)-xy)<1e-12
+        assert abs(sum(p*abs(x)**2 for p,x,y in states)-xx)<1e-12
+        actual = replay(packet, states)
+        assert abs(actual["beat_W"]-endpoint)<1e-26
+    if xx==.5:
+        diagonal = replay(packet,[(.5,1,0),(.5,0,1)])
+        assert abs(diagonal["mode_W"]-bounds["mode_W"])<1e-27
+        assert abs(diagonal["beat_W"])<bounds["beat_W"][1]
+        print("Coherency-only beat W",bounds["beat_W"])
+try:
+    coherency_bounds(packet,.5,.51j)
+except ValueError:
+    pass
+else:
+    raise AssertionError("indefinite coherency")

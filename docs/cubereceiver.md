@@ -168,3 +168,31 @@ aperture checks. All complex pairs use real then imaginary order.
 复振幅计算与固定参考的拍频。例中两组入射拥有相同偏振相干矩阵，各项信号
 功率相同，拍频却从 −6.658 fW 变为零。只给偏振相干矩阵无法推断参考相位
 关系。留出误差只检验压缩过程，合成结果未包含实物校准或采样噪声。
+
+#### Missing phase / 参考相位未知
+
+```python
+from os_photonics.cubepolar import coherency_bounds
+out = coherency_bounds(copy, .5, 0j)
+assert out["status"] == "computed"
+for sign in (-1, 1):
+    states = [(p, sign*complex(*x), sign*complex(*y))
+              for p, x, y in out["upper_states"]]
+    print(replay(copy, states)["beat_W"])
+```
+
+Provide Jxx and Jxy = mean(x conj(y)) for a unit-trace polarization
+coherency J at the stored irradiance. No reference correlation is given.
+Cauchy bounds the absolute beat by 2√(reference_W mode_W). To attain it,
+rotate the Jones basis to put the mode in the first coordinate. Fix both
+magnitudes to the square roots of the rotated diagonal. Fix the first phase
+at the reference. Choose opposite phases of the second coordinate with
+probabilities (1±ρ)/2, where ρ is the magnitude of the normalized rotated
+cross correlation. Match its argument by the phase of the second coordinate.
+Rotate back and check J. A global sign flip gives the other endpoint.
+Mixing the two ensembles realizes the interval. This construction presumes
+no extra restrictions on which polarizations share a phase.
+
+示例中单位迹的非偏振输入给出拍频区间约 [−15.302,15.302] fW。上界样本
+见 upper_states，整体反号即可达到下界。若光源另有相位约束，此范围可能
+过宽。未知相位不能直接设为统计独立。
