@@ -4,7 +4,7 @@
 const nn=x=>Number.isFinite(x)&&x>=0
 const pair=a=>Array.isArray(a)&&a.length===2&&a.every(Number.isFinite)
 module.exports=function lineref({source,lines_nm:w,only_two_lines,flat_sample,
-    reference_floor_mW:floor,R,S,M}){
+    reference_floor_mW:floor,R,S,M,witness}){
   const fail=reason=>({source,status:"unresolved",reason})
   if(typeof source!=="string"||!source.trim()||!nn(floor)||!floor)
     throw Error("Supply provenance and a positive reference floor")
@@ -12,6 +12,7 @@ module.exports=function lineref({source,lines_nm:w,only_two_lines,flat_sample,
     return fail("spectral_support")
   if(flat_sample!==true)return fail("sample_response")
   if(!R||!S)return fail("missing_channel")
+  const channels=()=>[R,S,...(M?[M]:[]),...(witness?[witness]:[])]
   const calibrated={}
   function convert(ch,key){
     if(ch.counts===undefined)return ch
@@ -26,7 +27,7 @@ module.exports=function lineref({source,lines_nm:w,only_two_lines,flat_sample,
     calibrated[key]={net_mW,error_mW}
     return {...ch,net_mW,error_mW}
   }
-  for(const ch of M?[R,S,M]:[R,S]){
+  for(const ch of channels()){
     if(ch.saturated!==false)return fail("saturation")
     if(!pair(ch.window_s)||ch.window_s[1]<=ch.window_s[0]||
        ch.window_s.some((v,i)=>v!==R.window_s[i]))return fail("timing")
@@ -34,7 +35,8 @@ module.exports=function lineref({source,lines_nm:w,only_two_lines,flat_sample,
   R=convert(R,"R")
   S=convert(S,"S")
   if(M)M=convert(M,"M")
-  for(const ch of M?[R,S,M]:[R,S]){
+  if(witness)witness=convert(witness,"witness")
+  for(const ch of channels()){
     if(ch.counts){
       const {raw_e,dark_e,raw_error_e,dark_error_e,limit_e}=ch.counts
       if(Math.max(raw_e+raw_error_e,dark_e+dark_error_e)>=limit_e)return fail("saturation")
@@ -45,7 +47,7 @@ module.exports=function lineref({source,lines_nm:w,only_two_lines,flat_sample,
     if(ch.net_mW+ch.error_mW<0)return fail("negative_power")
   }
   const errors=c=>c.response_error===undefined?[0,0]:c.response_error
-  for(const ch of M?[R,S,M]:[R,S]){
+  for(const ch of channels()){
     const e=errors(ch)
     if(!pair(e)||!e.every((v,i)=>nn(v)&&v<=ch.response[i]&&Number.isFinite(v+ch.response[i])))
       throw Error("Invalid response uncertainty")
@@ -113,5 +115,16 @@ module.exports=function lineref({source,lines_nm:w,only_two_lines,flat_sample,
   const jointQ=divide(range(S),[Math.min(...signals),Math.max(...signals)])
   if(![...fractions,...signals,...jointQ].every(Number.isFinite))return fail("numeric_range")
   const joint={vertices_mW:vertices,x:[Math.min(...fractions),Math.max(...fractions)],q:jointQ}
+  if(witness){
+    // Predict a held-out source monitor without using it in the fit.
+    const [l,h]=witness.response,[el,eh]=errors(witness)
+    const predicted=vertices.flatMap(([a,b])=>[-1,1].map(k=>(l+k*el)*a+(h+k*eh)*b))
+    if(!predicted.every(Number.isFinite))return fail("numeric_range")
+    const predicted_mW=[Math.min(...predicted),Math.max(...predicted)]
+    const observed_mW=range(witness)
+    const gap_mW=Math.max(0,observed_mW[0]-predicted_mW[1],predicted_mW[0]-observed_mW[1])
+    common.witness={predicted_mW,observed_mW,gap_mW}
+    if(gap_mW>0)return {...common,...fail("witness_mismatch")}
+  }
   return {...common,status:"bounded",x,q,joint}
 }

@@ -94,3 +94,19 @@ frames before averaging. Inspect calibrated for converted channel powers.
 4520 电子，配对暗场 120 电子，差值对应 0.44 mW。人为指定均值误差界
 8 和 2 电子，不代表单帧散粒噪声或置信区间。增益按已知常量处理。
 响应的谱线差异仍须计入 response。时间戳相同无法证明硬件实际同步。
+
+## Held-out source monitor / 留出源监测通道
+
+Optional witness uses the channel format of M. It observes the source
+before the sample. Its response and reading never tighten the fit.
+Project joint.vertices_mW onto this channel including coefficient bounds.
+Disjoint prediction and reading return witness_mismatch with gap_mW and
+suppress q. An overlap means only that this monitor did not falsify the
+assumed support. Treat gaps near arithmetic precision as inconclusive.
+
+留出反例故意给出错误的双线声明。三条线功率为 0.45、0.45、0.10 mW，
+第三线在 R、M、S 的响应等于前两条的平均值，q=1 时三路读数完全不变。
+留出通道对前两条的响应为 0.2、0.1，预测 [0.1465,0.1535] mW。
+若第三线响应 0.4，观测 [0.174,0.176] mW，两区间间隔 0.0205 mW，
+只能说明假设或数据有问题。若第三线响应 0.15，四路都无法揭示额外谱线。
+已知额外谱线时须声明 only_two_lines=false，不能用留出通过替代支撑检查。
