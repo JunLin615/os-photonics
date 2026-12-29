@@ -305,3 +305,8 @@ assert json.loads(subprocess.check_output([sys.executable, "-m", "os_photonics"]
 outcomes = list(solve_iter([dict(small, paths=[["missing"]]), dict(small, echo=False, id="sample")]))
 assert not outcomes[0]["ok"] and outcomes[1]["ok"]
 assert "input" not in outcomes[1]["data"] and outcomes[1]["data"]["id"] == "sample"
+
+assert by_name["coatedpupil"]["psf"]["axial_strehl"] < 1e-20
+assert abs(by_name["portdelay"]["centers"][0]["proper_delays_fs"][0] - 1000/299.792458) < 1e-8
+assert by_name["voxeliter"]["status"] == "converged"
+assert abs(by_name["voxeliter"]["scattering_nm2"] - 0.22582463483) < 1e-9

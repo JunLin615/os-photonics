@@ -1,6 +1,9 @@
 "use strict";
 
 const kernels = {
+  voxeliter: () => require("./voxeliter.cjs"),
+  coatedpupil: () => require("./coatedpupil.cjs"),
+  portdelay: () => require("./portdelay.cjs"),
   voxelheat: () => require("./voxelheat.cjs"),
   portfit: () => require("./portfit.cjs"),
   detector: () => require("./detector.cjs"),
