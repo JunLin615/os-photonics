@@ -57,3 +57,55 @@ for (const bad of [{samples},{focus:undefined,samples:[{...samples[0],H_A_m:unde
   try {fiberport({...input,...bad});} catch {failed=true;}
   check(failed);
 }
+
+// Direct tilted plane. Rotate in the in-plane (3,4) direction by theta,
+// leaving its orthogonal direction fixed. Center is in lab coordinates.
+const theta=0.25,sn=Math.sin(theta),cs=Math.cos(theta);
+const tilt_xy=[0.6*sn,0.8*sn];
+const tilted=focus({...beam,wavelength_nm:1550,points_nm:points_nm.map(([x,y])=>{
+  const a=0.6*x+0.8*y,b=-0.8*x+0.6*y;
+  return [130+0.6*a*cs-0.8*b,210+0.8*a*cs+0.6*b,-180-a*sn];
+})});
+function tangential([x,y,z]) {
+  const local=[[0,0],[0,0]];
+  for (let k=0;k<2;k++) {
+    const a=cs*(0.6*x[k]+0.8*y[k])-sn*z[k],b=-0.8*x[k]+0.6*y[k];
+    local[0][k]=0.6*a-0.8*b;
+    local[1][k]=0.8*a+0.6*b;
+  }
+  return local;
+}
+const trace=tilted.samples.map((f,i)=>({point_nm:points_nm[i],weight_nm2:weights[i],
+  E_V_m:tangential(f.e_v_m),H_A_m:tangential(f.h_a_m)}));
+const disk=fiberport({...input,source,focus:undefined,samples:trace});
+const angular=fiberport({...input,focus:beam,center_nm,tilt_xy});
+for (const name of ['forward','backward']) for (let j=0;j<2;j++) for (let l=0;l<2;l++)
+  near(disk[name][j][l]/Math.sqrt(angular.pupil_W),angular.coarse[name][j][l]/Math.sqrt(angular.pupil_W),2e-5);
+
+function trial(tilt_xy,max_relative_drop=0.05) {
+  return fiberport({...input,tilt_xy,max_relative_drop}).alignment;
+}
+const along=trial([0.25,0]),across=trial([0,0.25]);
+check(along.status==='outside' && across.status==='within');
+near(along.relative_drop,trial([-0.25,0]).relative_drop);
+near(along.centered_forward_to_pupil,r.forward_to_pupil);
+check(trial([0.25,0],0.055).status==='unresolved');
+const shifted=fiberport({...input,center_nm,max_relative_drop:0.01});
+near(shifted.alignment.relative_drop,1-shifted.forward_to_pupil/r.forward_to_pupil);
+for (const bad of [{tilt_xy:[0.45,0]},{tilt_xy:[0]},{max_relative_drop:1},
+  {source,samples,focus:undefined,tilt_xy}]) {
+  let failed=false;
+  try {fiberport({...input,...bad});} catch {failed=true;}
+  check(failed);
+}
+const dense=x=>Array.from({length:32},()=>Array(48).fill([x,0]));
+for (const [tilt_xy,base] of [[[0.25,0],along],[[0,0.25],across]]) {
+  const finer=fiberport({...input,focus:{...input.focus,ex:dense(1),ey:dense(0)},
+    tilt_xy,max_relative_drop:0.05}).alignment;
+  check(finer.status===base.status && finer.drop_drift<base.drop_drift/10);
+  near(finer.relative_drop,base.relative_drop,0.001);
+}
+// An odd pupil gives no on-axis reference.
+const odd=grid(1).map(row=>row.map((_,i)=>[Math.cos(i*Math.PI/6),0]));
+const dark=fiberport({...input,focus:{...input.focus,ex:odd},center_nm,max_relative_drop:0.05});
+check(dark.alignment.status==='unresolved' && dark.alignment.relative_drop===null);
