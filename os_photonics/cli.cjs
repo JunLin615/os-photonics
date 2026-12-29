@@ -1,6 +1,9 @@
 "use strict";
 
 const kernels = {
+  dipoles: () => require("./dipoles.cjs"),
+  coherence: () => require("./coherence.cjs"),
+  coupling: () => require("./coupling.cjs"),
   design: () => require("./design.cjs"),
   focus: () => require("./focus.cjs"),
   convergence: () => require("./convergence.cjs"),
