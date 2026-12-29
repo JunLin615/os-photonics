@@ -127,3 +127,34 @@ Roundoff cushions use floating point, not directed interval arithmetic.
 时检查下限；不代表全角域和全部工艺范围。shared_gain 是保留各层跨波长关联
 后下限的提高量，不能把它再次加到 mean_T。若各波长来自不同片或不同沉积区域，
 这种关联假设可能不成立，应使用默认方法。
+
+## Common specimen under mixed illumination / 同片混合照明
+
+```python
+from os_photonics import solve
+case = dict(task="bandbound", method="affine", range_nm=[599.99, 600.01],
+            stack=dict(substrate_n=1, layers=[dict(n=1.6, thickness_nm=415)]),
+            layer_radius_nm=[.5], max_intervals=3,
+            channels=[dict(angle_deg=a, polarization="s", weight=1) for a in (0, 60)])
+print(solve(case)["result"]["mean_T"])
+```
+
+Use channels instead of a top-level angle and polarization. Each has
+a positive weight normalized over the list and can have angle_range_deg.
+At most 32 channels and 32768 total allocated intervals. Powers and
+electron rates on each row already include its fraction. This requires
+incoherent summation with identical spectral density shapes and the same
+layer errors at every angle. Separate illuminated patches may violate
+this assumption.
+
+For channel j, let Cji be the integrated signed coefficient of layer i
+and fj its power fraction. Add Σi(Σj fj |Cji| − |Σj fj Cji|) to the
+independent lower bound after a numerical cushion. Each channel can use
+its own adaptive wavelength mesh. This tightens only the lower bound.
+The reported channel_gain is already included in mean_T.
+
+合成例中两束光穿过同一位置的 415 nm 膜层。两束各自选择最不利厚度
+得到下界 0.857868，保留共同厚度后提高至 0.859495，足以越过 0.859。
+tests/bandbound.cjs 用空气两侧的 Airy 公式独立核对厚度网格。
+不同区域的膜厚若可独立变化，请分别计算。角度和偏振混合只适用于
+非相干功率相加，不计焦斑干涉。

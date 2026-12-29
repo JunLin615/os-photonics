@@ -4,8 +4,52 @@ const indexAt=require('./materials.cjs').indexAt
 const check=(ok,s)=>{ if (!ok) throw new RangeError(s) }
 const pi=Math.PI
 
-module.exports=function bandbound({stack,range_nm,angle_deg=0,polarization,
-  angle_range_deg,scale_range,layer_radius_nm,receiver,method="reflection",tolerance=0.02,max_intervals=1024}) {
+// One specimen across a finite, incoherent angular mixture. Integrate
+// each spectrum on its own mesh before combining layer coefficients.
+module.exports=function bandbound(input) {
+  if(input.channels===undefined)return single(input)
+  const {channels,method,max_intervals=1024}=input
+  check(method==='affine'&&input.angle_deg===undefined&&input.angle_range_deg===undefined&&
+    input.polarization===undefined&&Array.isArray(channels)&&channels.length>0&&
+    channels.length<=32&&channels.length*max_intervals<=32768,
+    'Supply affine channels instead of a single angle and polarization')
+  const weight=channels.reduce((s,c)=>{
+    check(Number.isFinite(c.weight)&&c.weight>0&&Number.isFinite(c.angle_deg)&&
+      Object.keys(c).every(k=>['weight','angle_deg','angle_range_deg','polarization'].includes(k)),
+      'Invalid beam channel')
+    return s+c.weight
+  },0)
+  check(Number.isFinite(weight),'Invalid total weight')
+  const rows=channels.map(c=>{
+    const r=single({...input,...c},true)
+    return {fraction:c.weight/weight,...r}
+  })
+  const mix=fn=>rows.reduce((s,r)=>s+r.fraction*fn(r),0)
+  const independent=mix(r=>r.mean_T[0]),upper=mix(r=>r.mean_T[1])
+  let gain=0
+  for(let i=0;i<rows[0].signed.length;i++){
+    gain+=mix(r=>Math.abs(r.signed[i]))-Math.abs(mix(r=>r.signed[i]))
+  }
+  gain=Math.max(0,gain-1e-11)
+  const lower=independent+gain
+  check(lower<=upper,'Inconsistent shared bounds')
+  const rate=rows[0].unfiltered_e_s,incident_W=rows[0].incident_W
+  for(const r of rows){
+    delete r.signed
+    if(rate!==undefined){
+      r.unfiltered_e_s*=r.fraction
+      r.incident_W*=r.fraction
+      r.transmitted_e_s=r.transmitted_e_s.map(x=>x*r.fraction)
+    }
+  }
+  return {method,measure:rows[0].measure,channels:rows,mean_T:[lower,upper],
+    independent_lower:independent,channel_gain:gain,midpoint_T:mix(r=>r.midpoint_T),
+    ...(rate===undefined?{}:{incident_W,unfiltered_e_s:rate,transmitted_e_s:[rate*lower,rate*upper]}),
+    status:upper-lower<=(input.tolerance??.02)?'bounded':'unresolved'}
+}
+
+function single({stack,range_nm,angle_deg=0,polarization,
+  angle_range_deg,scale_range,layer_radius_nm,receiver,method="reflection",tolerance=0.02,max_intervals=1024},combined=false) {
   check(Array.isArray(range_nm) && range_nm.length===2 && range_nm.every(Number.isFinite)
     && range_nm[0]>0 && range_nm[0]<range_nm[1],'Expected increasing wavelength range')
   check(['s','p'].includes(polarization) && Number.isFinite(angle_deg) && Math.abs(angle_deg)<90,
@@ -143,13 +187,13 @@ module.exports=function bandbound({stack,range_nm,angle_deg=0,polarization,
     return {shared,range_nm:[a,b],min,max,sample,weight:active ? integrate(a,b,rate)/unfiltered_e_s : (b-a)/span}
   }
   let leaves=axis.slice(1).map((v,i)=>interval(axis[i],v))
-  let lower,upper,midpoint,shared_gain
+  let lower,upper,midpoint,shared_gain,signed
   for (;;) {
     const sum=key=>leaves.reduce((s,c)=>s+c.weight*c[key],0)
     lower=sum('min')
     shared_gain=0
     if(method==='affine') {
-      const signed=thickness.map(()=>0)
+      signed=thickness.map(()=>0)
       let support=0
       for(const row of leaves) row.shared?.forEach((v,i)=>{
         signed[i]+=row.weight*v
@@ -177,7 +221,7 @@ module.exports=function bandbound({stack,range_nm,angle_deg=0,polarization,
   for(const row of leaves) delete row.shared
   const response=active ? {receiver,incident_W,unfiltered_e_s,
     transmitted_e_s:[lower*unfiltered_e_s,upper*unfiltered_e_s]} : {}
-  return {...response,...(method==="affine"?{shared_gain}:{}),...(varied?{angle_range_deg:angles,scale_range:factors,layer_radius_nm:radii,sample_scale:scale}:{}),method,measure:active?'photoelectrons':'uniform_nm',
+  return {...response,...(combined?{signed}:{}),...(method==="affine"?{shared_gain}:{}),...(varied?{angle_range_deg:angles,scale_range:factors,layer_radius_nm:radii,sample_scale:scale}:{}),method,measure:active?'photoelectrons':'uniform_nm',
     angle_deg,polarization,range_nm,tolerance,mean_T:[lower,upper],
     midpoint_T:midpoint,evaluations:cache.size,intervals:leaves,
     status:upper-lower<=tolerance?'bounded':'unresolved'}

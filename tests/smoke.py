@@ -919,3 +919,7 @@ exact = low["collection"]
 assert pixel["status"] == "computed"
 assert .38 < exact["collected_nm2"]-pixel["collected_nm2"] < .40
 assert .22 < pixel["selected_nm2"]-exact["selected_nm2"] < .23
+
+shared_band = solve({"task":"bandbound","stack":{"layers":[{"n":1.6,"thickness_nm":415}],"substrate_n":1},"range_nm":[599.99,600.01],"method":"affine","layer_radius_nm":[0.5],"channels":[{"angle_deg":0,"weight":1,"polarization":"s"},{"angle_deg":60,"weight":1,"polarization":"s"}],"max_intervals":3})["result"]
+assert shared_band["independent_lower"] < .858 < .859 < shared_band["mean_T"][0]
+assert .00162 < shared_band["channel_gain"] < .00163
