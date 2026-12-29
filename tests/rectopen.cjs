@@ -53,3 +53,51 @@ for (const bad of [{n_guide:0.6},{n_guide:2},{tail:1},{polarization:'x'}]) {
   try {rectopen({...input,...bad});} catch {failed=true;}
   check(failed);
 }
+
+// Annular sectors, transported pupil Stokes and coherent receiving modes.
+{
+const grid=x=>Array.from({length:3},()=>Array(12).fill([x,0]));
+const receive={na:0.9,inner_na:0.4,azimuth_rad:[0,Math.PI/2],ex:grid(0),ey:grid(1)};
+const q=rectopen({...input,receive}).receive_mode;
+const rx=p=>rectopen({...input,receive:{...receive,...p}}).receive_mode;
+const st=q.collected.stokes_W;
+near(q.solid_angle_sr,Math.PI/2*(Math.sqrt(1-0.4**2)-Math.sqrt(1-0.9**2)));
+near(q.incident_W,q.solid_angle_sr);
+near(q.guided_W,Math.hypot(...q.amplitude_sqrt_W)**2);
+near(q.cone_limit,st[0]);
+check(st[2]>0.02 && st[3]>0.0003 && Math.hypot(...st.slice(1))<=st[0]);
+check(Math.abs(q.delta_eta)<1e-7 && Math.abs(q.basis_delta_eta)>0.0001);
+const mirror=rx({azimuth_rad:[-Math.PI/2,0]});
+mirror.collected.stokes_W.forEach((s,i)=>near(s,i<2?st[i]:-st[i]));
+const best=rectopen({...input,receive:q.matched}).receive_mode;
+near(best.incident_W,1);
+near(best.guided_W,q.pixel_limit);
+near(best.amplitude_sqrt_W[1],0);
+const disk=rx({inner_na:0,na:0.4,azimuth_rad:undefined});
+const rim=rx({inner_na:0.9,na:1,azimuth_rad:undefined});
+near(disk.cone_limit+4*q.cone_limit+rim.cone_limit,f.radiated_W);
+const full=rx({inner_na:0,na:1,azimuth_rad:undefined});
+near(full.collected.radial_W,f.radial_W);
+near(full.collected.azimuthal_W,f.azimuthal_W);
+near(full.collected.stokes_W[2],0);
+near(full.collected.stokes_W[3],0);
+near(full.eta,0.75811,0.00001);
+
+// Independent narrow-cone slope from the analytic average of the
+// aperture trace. Only n=0 odd sine modes survive the spatial integral.
+const avg=[0,0];
+for (const m of f.modes) if (!m.n) {
+  const factor=2*Math.SQRT2/(m.m*Math.PI);
+  avg[0]+=factor*(m.r[0]+Number(m.m===1));
+  avg[1]+=factor*m.r[1];
+}
+const tiny=rx({inner_na:0,na:0.0001,azimuth_rad:undefined});
+const slope=0.75*0.4*Math.hypot(...avg)**2/f.modes[0].admittance[0];
+near(tiny.cone_limit/tiny.solid_angle_sr,slope);
+near(tiny.eta/tiny.solid_angle_sr,slope);
+for (const bad of [{inner_na:0.91},{azimuth_rad:[1,0]}]) {
+  let failed=false;
+  try {rx(bad);} catch {failed=true;}
+  check(failed);
+}
+}
