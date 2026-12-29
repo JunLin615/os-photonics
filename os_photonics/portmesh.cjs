@@ -76,6 +76,79 @@ function inverse(G) {
   return A.map(row=>row.slice(n));
 }
 
+// The two staggered support families have all boundaries on half
+// pitches. Their union gives a (possibly redundant) partition of the
+// translation box into rectangles with bilinear projected amplitudes.
+function knots(s,t,h,d,c,e) {
+  const lo=c-e,hi=c+e;
+  if (!Number.isFinite(lo)||!Number.isFinite(hi)||(e>0&&lo===hi)||
+      Math.max(Math.abs(lo),Math.abs(hi))+s*h/2>t*d*(0.5+1e-12))
+    throw new RangeError('registration box must stay within receiver');
+  const out=new Set([lo,hi]);
+  if (e>0) for (let i=0;i<=2*s;i++) for (let j=0;j<=2*t;j++) {
+    const x=((j-t)*d-(i-s)*h)/2;
+    if (x>lo&&x<hi) out.add(x);
+  }
+  return [...out].sort((a,b)=>a-b);
+}
+
+function registration(input,launch,kernels,G,axes,joint) {
+  const {fields:f,field_spacing_nm:h,spacing_nm:d}=input;
+  const sx=f.Ex_V_m[0].length,sy=f.Ey_V_m.length,n=G.length;
+  const {nx,ny,modes}=launch;
+  const [X,Y]=axes,count=X.length*Y.length;
+  if (count>4096||count*(sx+nx+4)*(sy+ny+4)*n>2000000)
+    throw new RangeError('registration partition too large for this solver');
+  const record=()=>({value:-1,center_nm:null});
+  function update(r,v,x,y) {
+    if (!Number.isFinite(v)) throw new RangeError('unresolved registration moment');
+    if (v>r.value) {r.value=v;r.center_nm=[x,y];}
+  }
+  const metric=v=>G.reduce((s,row,i)=>s+row.reduce((a,g,j)=>a+g*dot(v[i],v[j]),0),0);
+  function summary() {
+    return {max_change_sqrt_W:array(n,record),max_measured_W:array(n,record),
+      max_joint_change_sqrt_W:joint?record():null,max_joint_measured_W:joint?record():null};
+  }
+  const result={center_error_nm:input.coverage.center_error_nm,vertices:count,
+    max_diagonal:array(n,record),max_trace:joint?record():null,forward:summary(),backward:summary()};
+  for (const x of X) for (const y of Y) {
+    const e=array(n,()=>[0,0]),w=array(n,()=>[0,0]),diag=array(n,()=>0);
+    let trace=0;
+    for (const {ek,hk,dual} of kernels) {
+      const ex=ek==='Ex_V_m',sign=ex?1:-1;
+      const xx=partial(sx,nx,!ex,h/d,x/d),yy=partial(sy,ny,ex,h/d,y/d);
+      for (const v of yy) for (const u of xx) {
+        const {de,dw,K,tr}=dual[v.j][u.j],area=u.span*v.span*d*d;
+        if (v.i<0||u.i<0) {
+          for (let i=0;i<n;i++) diag[i]+=area*K[i][i];
+          trace+=area*tr;
+        } else {
+          for (let i=0;i<n;i++) {
+            accumulate(e[i],f[ek][v.i][u.i],area*0.25e-18*sign*dw[i]);
+            accumulate(w[i],f[hk][v.i][u.i],area*0.25e-18*sign*de[i]);
+          }
+        }
+      }
+    }
+    diag.forEach((a,i)=>update(result.max_diagonal[i],a,x,y));
+    if (joint) update(result.max_trace,Math.max(0,trace),x,y);
+    for (const key of ['forward','backward']) {
+      const r=result[key],sign=key==='forward'?1:-1;
+      const v=e.map((z,i)=>[z[0]+sign*w[i][0],z[1]+sign*w[i][1]]);
+      const diff=v.map((z,i)=>sub(z,modes[i][key]));
+      for (let i=0;i<n;i++) {
+        update(r.max_change_sqrt_W[i],Math.hypot(...diff[i]),x,y);
+        update(r.max_measured_W[i],dot(v[i],v[i]),x,y);
+      }
+      if (joint) {
+        update(r.max_joint_change_sqrt_W,Math.sqrt(Math.max(0,metric(diff))),x,y);
+        update(r.max_joint_measured_W,Math.max(0,metric(v)),x,y);
+      }
+    }
+  }
+  return result;
+}
+
 function bounds(input,launch,missing) {
   const {center_nm,exterior_norm_limit_W:B,source}=input.coverage;
   if (B!==undefined&&(!Number.isFinite(B)||B<0||typeof source!=='string'||!source.trim()))
@@ -86,49 +159,69 @@ function bounds(input,launch,missing) {
     throw new RangeError('edge area mismatch');
   const info={center_nm,exterior_norm_limit_W:B,source,missing_area_nm2:areas[0],
     measured_fraction:1-areas[0]/total};
+  const axes=input.coverage.center_error_nm;
+  let shifts;
+  if (axes!==undefined) {
+    if (!pair(axes)||axes.some(x=>x<0)||typeof source!=='string'||!source.trim())
+      throw new RangeError('need sourced nonnegative center_error_nm bounds');
+    const {fields:f,field_spacing_nm:h,spacing_nm:d}=input;
+    shifts=[knots(f.Ex_V_m[0].length,launch.nx,h,d,center_nm[0],axes[0]),
+      knots(f.Ey_V_m.length,launch.ny,h,d,center_nm[1],axes[1])];
+  }
   if (launch.status!=='projected') return {...info,status:'no_resolved_modes'};
-  if (B===undefined&&areas[0]>0) return {...info,status:'missing_exterior_limit'};
+  const noLimit=B===undefined&&areas[0]>0;
+  if (noLimit&&!shifts) return {...info,status:'missing_exterior_limit'};
   const {modes}=vectorchannel(input),n=modes.length,G=launch.power_gram;
   const inv=inverse(G),Z=376.730313668;
   const K=array(n,()=>array(n,()=>0));
-  for (const {area,ek,hk} of missing) area.forEach((row,y)=>row.forEach((a,x)=>{
-    if (!a) return;
-    const e=modes.map(m=>m.fields[ek][y][x][0]);
-    const w=modes.map(m=>m.fields[hk][y][x][0]); // Hx sign cancels in K
-    const de=inv.map(r=>r.reduce((s,v,j)=>s+v*e[j],0));
-    const dw=inv.map((_,i)=>w.reduce((s,v,j)=>s+inv[j][i]*v,0));
-    for (let i=0;i<n;i++) for (let j=0;j<n;j++)
-      K[i][j]+=a*0.25e-18*(de[i]*de[j]/Z+Z*dw[i]*dw[j]);
-  }));
-  // K is the missing-region Gram of the coefficient functionals for
-  // either direction. A single complex disk is sharp by Cauchy-Schwarz.
-  const interval=(p,r)=>[Math.max(0,Math.sqrt(p)-r)**2,(Math.sqrt(p)+r)**2];
-  const per_mode=launch.modes.map(({order,forward,backward,forward_W,backward_W},i)=>{
-    const r=Math.sqrt(B??0)*Math.sqrt(K[i][i]);
-    return {order,forward,backward,radius_sqrt_W:r,
-      forward_W:interval(forward_W,r),backward_W:interval(backward_W,r)};
+  const kernels=missing.map(({area,ek,hk})=>{
+    const dual=area.map((row,y)=>row.map((a,x)=>{
+      const e=modes.map(m=>m.fields[ek][y][x][0]);
+      const w=modes.map(m=>m.fields[hk][y][x][0]);
+      const de=inv.map(r=>r.reduce((s,v,j)=>s+v*e[j],0));
+      const dw=inv.map((_,i)=>w.reduce((s,v,j)=>s+inv[j][i]*v,0));
+      let tr=0;
+      const local=array(n,i=>array(n,j=>{
+        const k=0.25e-18*(de[i]*de[j]/Z+Z*dw[i]*dw[j]);
+        K[i][j]+=a*k;
+        tr+=G[i][j]*k;
+        return k;
+      }));
+      return {de,dw,K:local,tr};
+    }));
+    return {ek,hk,dual};
   });
-  // Gershgorin bounds on the symmetric power metric. For a PSD
-  // metric, tr(sym(G) K) bounds the squared joint operator norm.
-  let positiveMetric=true,trace=0;
-  for (let i=0;i<n;i++) {
-    let off=0;
-    for (let j=0;j<n;j++) {
-      const s=(G[i][j]+G[j][i])/2;
-      if (i!==j) off+=Math.abs(s);
-      trace+=s*K[i][j];
+  // Certify the coherent power metric by strict diagonal dominance.
+  const joint=G.every((row,i)=>row[i]>row.reduce((s,g,j)=>
+    s+(i===j?0:Math.abs((g+G[j][i])/2)),0))&&launch.forward_W>=0&&launch.backward_W>=0;
+  const reg=shifts?registration(input,launch,kernels,G,shifts,joint):null;
+  if (reg) info.registration=reg;
+  if (noLimit) return {...info,status:'missing_exterior_limit'};
+  function limits(i,k) {
+    const tail=Math.sqrt(B??0)*Math.sqrt(Math.max(0,k));
+    let radius=0;
+    const out={};
+    for (const key of ['forward','backward']) {
+      const p=(i===null?launch:launch.modes[i])[key+'_W'];
+      const a=reg?.[key];
+      const shift=!a?0:i===null?a.max_joint_change_sqrt_W.value:a.max_change_sqrt_W[i].value;
+      const max=!a?p:Math.max(p,i===null?a.max_joint_measured_W.value:a.max_measured_W[i].value);
+      radius=Math.max(radius,shift+tail);
+      out[key+'_W']=[Math.max(0,Math.sqrt(p)-shift-tail)**2,(Math.sqrt(max)+tail)**2];
     }
-    if (!(G[i][i]>off)) positiveMetric=false;
+    if (![...out.forward_W,...out.backward_W,radius].every(Number.isFinite))
+      throw new RangeError('unresolved window bound');
+    return {...out,radius,tail};
   }
-  const joint=positiveMetric&&trace>=0&&launch.forward_W>=0&&launch.backward_W>=0;
-  const radius=joint?Math.sqrt(B??0)*Math.sqrt(trace):null;
-  const forward_W=joint?interval(launch.forward_W,radius):null;
-  const backward_W=joint?interval(launch.backward_W,radius):null;
-  if (![...K.flat(),...per_mode.flatMap(m=>[...m.forward_W,...m.backward_W]),
-      ...(forward_W??[]),...(backward_W??[])].every(Number.isFinite))
-    throw new RangeError('unresolved window bound');
-  return {...info,status:areas[0]?'conditional':'complete',per_mode,
-    sensitivity_gram:K,joint_radius_sqrt_W:radius,forward_W,backward_W};
+  const per_mode=launch.modes.map(({order,forward,backward},i)=>{
+    const {radius,tail,...intervals}=limits(i,reg?reg.max_diagonal[i].value:K[i][i]);
+    return {order,forward,backward,radius_sqrt_W:radius,exterior_radius_sqrt_W:tail,...intervals};
+  });
+  const trace=G.reduce((s,row,i)=>s+row.reduce((a,g,j)=>a+g*K[i][j],0),0);
+  const both=joint?limits(null,reg?reg.max_trace.value:trace):null;
+  return {...info,status:areas[0]?'conditional':'complete',per_mode,sensitivity_gram:K,
+    joint_radius_sqrt_W:both?.radius??null,joint_exterior_radius_sqrt_W:both?.tail??null,
+    forward_W:both?.forward_W??null,backward_W:both?.backward_W??null};
 }
 
 function moments() {
