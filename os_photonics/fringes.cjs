@@ -21,8 +21,23 @@ module.exports=function fringes({source,frame,positive,range_nm,stationary,chann
     Array.isArray(channels)&&channels.length>0&&channels.length<=16,
     "Supply a fixed physical interval, signed plane and spectral channels")
   const [lo,hi]=range_nm
+  let risk=0
+  for(const c of channels)if(c.counting!==undefined){
+    ok(c.counting?.wavelength_nm===c.wavelength_nm&&Number.isFinite(c.counting.alpha)&&
+      c.counting.alpha>=1e-12&&c.counting.alpha<1,"Use the same counting wavelength and a valid alpha")
+    risk+=c.counting.alpha
+    for(const f of c.frames){
+      const m=f.motion??c.motion
+      if(!m)continue
+      const [l,h]=m.window_s
+      ok(Math.abs(f.seconds-(h-l))<=1e-10*f.seconds&&!f.motion?.gate,
+        "Counting needs actual shutter duration and no frame-dependent gate")
+    }
+  }
+  ok(risk<1,"Allocate a total counting risk below one")
+  const budget=risk?{counting_union_alpha:risk}:{}
   if(shared_clock!==undefined)
-    return joint({source,frame,positive,range_nm,stationary},channels,shared_clock)
+    return {...joint({source,frame,positive,range_nm,stationary},channels,shared_clock),...budget}
   let regions=[range_nm],used=0
   const reports=[],ids=new Set()
   for(const c of channels){
@@ -31,7 +46,7 @@ module.exports=function fringes({source,frame,positive,range_nm,stationary,chann
     ok(label(id)&&!ids.has(id)&&label(calibration)&&Number.isFinite(w)&&w>0&&
       Number.isFinite(z)&&Math.abs(z)<1e5&&Number.isFinite(e)&&e>=0&&
       Object.keys(c).every(k=>["id","wavelength_nm","zero_rad","zero_error_rad",
-        "calibration","frames","cross_limit_W","motion","offset_drift"].includes(k)),
+        "calibration","frames","cross_limit_W","motion","offset_drift","counting"].includes(k)),
       "Supply calibrated phases at fixed vacuum wavelengths")
     ids.add(id)
     const p=w/2
@@ -56,7 +71,7 @@ module.exports=function fringes({source,frame,positive,range_nm,stationary,chann
       })
     }else ok(!motion||frames.every(f=>f.modulation===undefined),"Avoid duplicate phase correction")
     if(reason){reports.push({id,period_nm:p,used:false,reason});continue}
-    const fit=phasefit({source,stationary,frames:readings,cross_limit_W,offset_drift:c.offset_drift})
+    const fit=phasefit({source,stationary,frames:readings,cross_limit_W,offset_drift:c.offset_drift,counting:c.counting})
     const row={id,fit,period_nm:p,...(steps?{steps}:{})}
     reports.push(row)
     if(motion!==undefined){
@@ -140,7 +155,7 @@ module.exports=function fringes({source,frame,positive,range_nm,stationary,chann
   }
   const status=!used?"unresolved":!regions.length?"excluded":
     used<channels.length?"partial":"outer_only"
-  return {status,reports,regions_nm:regions}
+  return {status,reports,regions_nm:regions,...budget}
 }
 
 // One common baseline and time offset, known linear ramps.

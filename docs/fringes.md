@@ -212,3 +212,27 @@ by a mean phase. This path requires synchronized clocks.
 0.1+1.6 sinc(πh/150) cos(π(30+d)/150) nW 生成平衡功率。
 第三帧相干量为零，只测共同零偏。其余帧仍能恢复
 [29.818,30.182] nm。去掉全部轨迹后，同相位读数不能定相。
+
+## Raw complementary counts / 双端计数与级次
+
+Give a channel the [phasefit counting](phasefit.md) object with the
+same wavelength_nm. Use frames with seconds, plus_e and minus_e instead
+of balanced_W and error_W. For motion histories, use actual shutter
+durations. Frame-dependent gates in count mode are unsupported.
+For a repeated common gate, power and cross limits refer to average
+power per wall-clock second. Use common background rates or a valid
+calibrated drift model. No changing gain or saturation correction.
+
+counting_union_alpha sums the preallocated alpha of all counting
+channels, including unused ones. The sum must be below one. Under
+the stated Poisson model and hard calibration bounds this controls the
+unconditional chance that any count interval misses its true mean.
+No independence between channels is required. It gives no conditional
+guarantee after selecting an order, duration or a successful run.
+
+运行 python examples/count_phase.py。合成基线 450 nm，搜索
+[−1000,1000] nm，600、640 nm 各四帧，调制度 0.8，探测效率
+0.7、0.6。每通道 alpha=0.025。分别预先指定每帧平均入射光子数
+500 与 5000，以四舍五入的期望电子数演示。前者保留四段，
+后者只余约 [444.01,455.99] nm。未作随机抽样，不能解释为
+实际仪器在给定曝光下的成功概率。
