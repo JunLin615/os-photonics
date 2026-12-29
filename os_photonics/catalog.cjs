@@ -651,6 +651,11 @@ module.exports = {
     "description": "Vector focus to fiber port projection / 矢量焦场与光纤端口投影",
     "guide": "docs/fiberport.md"
   },
+  "fiberhigher": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Circular TE01 and TM01 cutoff / 圆光纤首对高阶模截止",
+    "guide": "docs/fiberhigher.md"
+  },
   "fiberhe": {
     "group": "Modes and ports / 模式与端口",
     "description": "Vector HE11 fiber mode / 光纤 HE11 矢量模",

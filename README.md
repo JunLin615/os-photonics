@@ -309,6 +309,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [bend](docs/bend.md) · Scalar beam propagation along changing channels / 纵向变化波导的标量光束传播
 - [fiberlaunch](docs/fiberlaunch.md) · Focal field coupling to LP₀₁ / 焦面复场与光纤基模耦合
 - [fiberport](docs/fiberport.md) · Vector focus to fiber port projection / 矢量焦场与光纤端口投影
+- [fiberhigher](docs/fiberhigher.md) · Circular TE01 and TM01 cutoff / 圆光纤首对高阶模截止
 - [fiberhe](docs/fiberhe.md) · Vector HE11 fiber mode / 光纤 HE11 矢量模
 - [fiber](docs/fiber.md) · Step-index fiber fundamental mode / 阶跃光纤基模
 - [portdelay](docs/portdelay.md) · Wigner–Smith delay eigenchannels / 维格纳–史密斯延迟本征通道
