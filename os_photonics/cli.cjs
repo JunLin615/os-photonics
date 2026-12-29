@@ -1,6 +1,10 @@
 "use strict";
 
 const kernels = {
+  delay: () => require("./delay.cjs"),
+  backside: () => require("./backside.cjs"),
+  tolerance: () => require("./tolerance.cjs"),
+  response: () => require("./response.cjs"),
   ports: () => require("./ports.cjs"),
   anisotropic: () => require("./anisotropic.cjs"),
   finite: () => require("./finite.cjs"),
