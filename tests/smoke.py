@@ -568,3 +568,11 @@ assert plate["eta"] < plate["phase_limit"] < plate["limit"]
 supplier = solve(json.loads('{"task":"beam","source":"synthetic beam","spectrum":{"kind":"synthetic","source":"synthetic vendor","passive_bounds":true,"rows":[{"wavelength_nm":532,"angle_deg":45,"polarization":"unpolarized","T":0.1,"abs_error_T":0.01}]},"rays":[{"polarization":"s","angle_deg":45,"wavelength_nm":532,"band":"pump","power_W":3},{"polarization":"p","angle_deg":45,"wavelength_nm":532,"band":"pump","power_W":1}]}'))
 pump = supplier["result"]["bands"]["pump"]
 assert abs(pump["transmission_bounds"][1]-.165) < 1e-10
+
+assert abs(by_name["rectopen"]["receive_mode"]["pixel_limit"]-.91461873) < 1e-7
+assert abs(by_name["dimer"]["midpoint_Ex"][0]-.789102) < 1e-5
+pattern = dict(examples["crossed"], indices=[[1, [2.4, .1], 1], [1, [2.4, .1], [2.4, .1]], [1, 1, 1]])
+pattern["nearfield"] = dict(source="synthetic", incident_W_m2=1000,
+                            probes=[dict(x_nm=80, y_nm=-68)], compare_harmonics=2)
+loss = solve(pattern)["result"]["nearfield"]
+assert abs(loss["operator_error"]) < 2e-6 and abs(loss["volume_error"]) > .0005

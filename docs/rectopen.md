@@ -92,3 +92,35 @@ green 独立用空间格林函数及解析相关积分重算导纳，沿用相�
 0.679465 W。空间解的首模复振幅相差约 0.000036，模态上限改变一阶则相差
 0.006164。能量闭合不能保证模态截断收敛。测试还覆盖高阶传播反射、
 解析基模相关函数、横轴交换及截止拒绝。
+
+## Reciprocal illumination / 互易接收
+
+```python
+from os_photonics import solve
+q = solve({"task": "examples"})["rectopen"]
+a = solve(q)["result"]["receive_mode"]
+print(a["eta"], a["pixel_limit"], a["cone_limit"])
+print(solve(dict(q, receive=a["matched"]))["result"]["receive_mode"]["guided_W"])
+```
+
+receive.na spans 0 < NA ≤ n_exterior. ex,ey are rectangular complex arrays
+of **angular power amplitudes** (√W/sr^(1/2)), not electric fields in V/m.
+Rows cover equal intervals in 1−cos θ from the axis to the NA edge.
+Azimuth columns are centered on 2πj/M, j=0…M−1. The outward ray is
+(sin θ cos φ, sin θ sin φ, cos θ). Illumination travels in the opposite
+direction. Rotate the input x,y components into radial and azimuthal
+coordinates, using the outward p,s electric axes for both directions.
+
+By reciprocity the amplitude delivered to the selected mode is the
+bilinear integral against its radiated field per square root of solid
+angle, with the reference phase at the center of the opening. The
+outgoing radial and azimuthal factors are P and cos θ S, multiplied by
+√(w h n³/Y₁) with dimensions in vacuum wavelengths and actual solved
+mouth coefficients. The arbitrary overall phase does not affect power.
+The time-reversed pixel average, normalized to one watt, is matched.
+No other guide input is present. guided_W counts only the selected mode.
+
+全半球 3×12 均匀 y 输入的效率约 0.75811。优化各像元复矢量后
+pixel_limit 约 0.91462，连续控制的 cone_limit 约 0.93634，后者等于
+独立全半球辐射积分。delta 指每像元两轴 6 点与 3 点高斯积分之差。
+像元内积分收敛不代表导模阶数或倏逝谱尾已经收敛。

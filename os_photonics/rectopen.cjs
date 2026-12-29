@@ -163,6 +163,53 @@ function analyze(w,h,g,n,L,tail,order) {
     R,radial_W,azimuthal_W,radiated_W,balance_error_W,residual};
 }
 
+// Contract a reciprocal incoming solid-angle power wave with the
+// actual outgoing solution. A pixel is constant in transported x/y.
+function receive(w,h,g,n,swap,solution,{na,ex,ey},order) {
+  const R=ex?.length,M=ex?.[0]?.length
+  const valid=a=>Array.isArray(a)&&a.length===R&&a.every(row=>Array.isArray(row)&&row.length===M&&
+    row.every(z=>Array.isArray(z)&&z.length===2&&z.every(Number.isFinite)))
+  if(!(positive(na)&&na<=n&&R>=1&&M>=4&&R*M<=2048&&valid(ex)&&valid(ey)))
+    throw Error('Expected NA and rectangular complex x/y angular amplitudes')
+  const terms=basis(w,h,g,solution.harmonics)
+  const field=solution.modes.map(({r},i)=>[r[0]+Number(!i),r[1]])
+  const factor=Math.sqrt(w*h*n**3/terms[0].y[0])
+  const dc=(na/n)**2/(1+Math.sqrt(1-(na/n)**2))/R,dp=2*Math.PI/M
+  const nodes=gauss(order,1),P=[],S=[]
+  const accum=(v,x,a)=>{v[0]+=x[0]*a;v[1]+=x[1]*a}
+  const total=[0,0]
+  let power=0,limit=0,cone=0
+  const cells=array(R,i=>array(M,j=>{
+    const x=[0,0],y=[0,0]
+    for(const [a,wa] of nodes)for(const [b,wb] of nodes) {
+      const c=1-dc*(i+a),phi=dp*(j+b-.5),u=Math.cos(phi),v=Math.sin(phi)
+      spectrum(terms,w,h,n*Math.sqrt(1-c*c),swap?v:u,swap?u:v,P,S)
+      const p=[0,0],s=[0,0]
+      for(let l=0;l<terms.length;l++) {
+        accum(p,field[l],factor*P[l])
+        accum(s,field[l],factor*S[l]*c*(swap?-1:1))
+      }
+      const weight=wa*wb
+      cone+=weight*dc*dp*(mag(p)**2+mag(s)**2)
+      accum(x,p,u*weight)
+      accum(x,s,-v*weight)
+      accum(y,p,v*weight)
+      accum(y,s,u*weight)
+    }
+    power+=dc*dp*(mag(ex[i][j])**2+mag(ey[i][j])**2)
+    limit+=dc*dp*(mag(x)**2+mag(y)**2)
+    accum(total,mul(x,ex[i][j]),dc*dp)
+    accum(total,mul(y,ey[i][j]),dc*dp)
+    return [x,y]
+  }))
+  const eta=mag(total)**2/power
+  if(!(positive(power)&&positive(limit)&&eta<=limit+1e-9&&limit<=cone+1e-9&&cone<=1+1e-6))
+    throw Error('Unresolved angular projection')
+  const matched=k=>cells.map(row=>row.map(v=>[v[k][0]/Math.sqrt(limit),-v[k][1]/Math.sqrt(limit)]))
+  return {incident_W:power,guided_W:mag(total)**2,eta,pixel_limit:limit,cone_limit:cone,
+    matched:{na,ex:matched(0),ey:matched(1)}}
+}
+
 module.exports=function rectopen(input) {
   const {wavelength_nm,box_nm,n_guide:g,n_exterior:n,polarization,harmonics:L=3,tail:T=12}=input;
   if (![wavelength_nm,g,n].every(positive) || !Array.isArray(box_nm) || box_nm.length!==2 ||
@@ -178,7 +225,14 @@ module.exports=function rectopen(input) {
     return {harmonics:v.harmonics,tail:v.tail,order:v.order,load:v.load,r:v.r,R:v.R,
       r_error:mag(sub(fine.r,v.r)),delta_R:fine.R-v.R};
   }
-  return {method:'flanged-rectangular-PEC',wavelength_nm,box_nm,n_guide:g,n_exterior:n,
+  let receive_mode
+  if(input.receive!==undefined) {
+    const calc=k=>receive(w,h,g,n,polarization==='Ex',fine,input.receive,k)
+    const a=calc(3),b=calc(6)
+    receive_mode={...b,delta_eta:b.eta-a.eta,delta_limit:b.pixel_limit-a.pixel_limit,
+      delta_cone:b.cone_limit-a.cone_limit}
+  }
+  return {...(receive_mode?{receive_mode}:{}),method:'flanged-rectangular-PEC',wavelength_nm,box_nm,n_guide:g,n_exterior:n,
     polarization,reference_plane_nm:0,incident_W:1,fine,
     green:change(analyze(w,h,g,n,L,null,28)),
     basis:change(analyze(w,h,g,n,L-1,T*2,10)),

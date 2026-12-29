@@ -446,6 +446,11 @@ module.exports = {
     "description": "Axial spheroid multipoles / 旋转椭球轴向多极散射",
     "guide": "docs/spheroid.md"
   },
+  "dimer": {
+    "group": "Scattering / 散射",
+    "description": "Coupled sphere multipoles / 双球耦合多极散射",
+    "guide": "docs/dimer.md"
+  },
   "modes": {
     "group": "Modes and ports / 模式与端口",
     "description": "TE and TM slab modes / 平板模式",
@@ -655,6 +660,11 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "Prescribed aperture and matched pupil / 给定端面场与匹配入瞳",
     "guide": "docs/rectpupil.md"
+  },
+  "rectopen": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Flanged guide radiation and reception / 法兰波导收发",
+    "guide": "docs/rectopen.md"
   },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",
