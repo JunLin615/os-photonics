@@ -104,7 +104,7 @@ near(dispersive.A,(blue.A+2*red.A)/3)
 near(dispersive.R+dispersive.T+dispersive.A,1)
 
 // Above 600 nm the first order is closed at normal incidence but opens
-// for part of a 10 degree cone. A sparse azimuth grid misses that sector.
+// for part of a 10 degree cone. Split the sparse azimuth grid where orders change.
 const line=band({source:'synthetic',device,lines:[[630,1]],divergence:{half_angle_deg:10,azimuths:2},
   cone:{axis:[Math.sqrt(3)/2,0,0.5],na:Math.sin(Math.PI/9)}})
 check(line.collected>0 && line.orders.every(o=>o.side==='T' && o.m===1 || o.collected===0),
@@ -112,9 +112,14 @@ check(line.collected>0 && line.orders.every(o=>o.side==='T' && o.m===1 || o.coll
 near(line.collected+line.missed,line.T)
 const first=line.orders.find(o=>o.m===1 && o.side==='T')
 check(first.power>0 && first.open_weight>0 && first.open_weight<1,'open angular sector')
-check(line.status==='unresolved' && line.by_line[0].geometry_error>0.1,'geometry alias')
+check(line.status==='unresolved' && line.by_line[0].geometry_error<3e-6 &&
+  line.by_line[0].azimuthal.max>0.01,'optical error remains after geometry refinement')
 const geometry=line.by_line[0].geometry.find(o=>o.m===1 && o.side==='T')
 near(geometry.open,0.30402645,1e-6)
+near(first.open_weight,geometry.open,2e-6)
+near(first.accepted_weight,geometry.accepted,2e-6)
+near(line.by_line[0].segments_deg.reduce((a,b)=>a+b.weight,0),1)
+check(line.by_line[0].collection_change>2e-4,'resolve collection sensitivity separately')
 for (const invalid of [{lines:[[500,0]]},{spectrum:input.spectrum},{divergence:{half_angle_deg:91}},
   {device:{...cap.device,angle_deg:5}},{cone:{axis:[1,0,0],na:0.1}}]) {
   let rejected=false
@@ -151,3 +156,39 @@ const back=band({...cap,cone:{...receiver(10,64,65,-1),na:1.5*Math.sin(65*rad)}}
 near(back.collected,back.R)
 near(back.missed,0)
 near(back.receiver_fraction,1)
+
+{
+  // Independent optical integration for the +1 transmitted lobe. Use
+  // Cartesian incident momentum instead of azimuth/radial sectors.
+  const conical=require('../os_photonics/conical.cjs')
+  const delta=630/600, L=Math.sin(Math.PI/18), coneCos=Math.cos(Math.PI/9)
+  const lo=delta-L, hi=Math.sin(4*Math.PI/9)
+  const sourceY2=x=>L*L-(x-delta)**2
+  const receiverY2=x=>1-x*x-4*(coneCos-x*Math.sqrt(3)/2)**2
+  let l=lo, r=hi
+  for (let i=0;i<45;i++) {
+    const middle=(l+r)/2
+    if (sourceY2(middle)<receiverY2(middle)) l=middle
+    else r=middle
+  }
+  const nodes=[-0.906179845938664,-0.538469310105683,0,0.538469310105683,0.906179845938664]
+  const weights=[0.236926885056189,0.478628670499366,128/225,0.478628670499366,0.236926885056189]
+  let integral=0, coverage=0
+  for (const [a,b] of [[lo,l],[l,hi]]) for (let i=0;i<5;i++) {
+    const u=(nodes[i]+1)/2
+    const x=a===lo?a+(b-a)*u*u:b-(b-a)*u*u
+    const yMax=Math.sqrt(Math.min(sourceY2(x),receiverY2(x)))
+    for (let j=0;j<5;j++) {
+      const y=yMax*nodes[j], k=Math.hypot(x-delta,y)
+      const w=weights[i]*weights[j]*u*(b-a)*yMax/
+        (2*Math.PI*(1-Math.cos(Math.PI/18))*Math.sqrt(1-k*k))
+      const o=conical({...device,wavelength_nm:630,harmonics:2,
+        angle_deg:Math.asin(k)*180/Math.PI,azimuth_deg:Math.atan2(y,x-delta)*180/Math.PI})
+        .orders.find(q=>q.m===1 && q.side==='T')
+      coverage+=w
+      integral+=w*(o.power[0]+o.power[1])/2
+    }
+  }
+  near(coverage,geometry.accepted,1e-6)
+  near(integral,line.collected,5e-6)
+}
