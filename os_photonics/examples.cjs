@@ -2,6 +2,7 @@
 
 // Public synthetic requests. Keep each independent of local files and network.
 module.exports = {
+  guide2d: {"task":"guide2d","wavelength_nm":1000,"polarization":"TE","spacing_nm":100,"dz_nm":50,"index_grid":[[1,1,1,2,2,1,1,1],[1,1,1,2,2,2.3,1,1],[1,1,1,2,2,1,1,1],[1,1,1,2,2,1,1,1]]},
   modalport: {"task":"modalport","wavelength_nm":1000,"polarization":"TE","spacing_nm":100,"index_profile":[1,1,2,2,1,1],"z_nm":0,"dz_nm":50,"planes":[[[1,0],[1,0],[1,0],[1,0],[1,0],[1,0]],[[0,1],[0,1],[0,1],[0,1],[0,1],[0,1]]]},
   open2d: {"task":"open2d","wavelength_nm":532,"pitch_nm":30,"indices":[[1.2,[1.2,0.04]],[1,1.2]],"angle_deg":15,"directions":32},
   cylinder: {"task":"cylinder","wavelength_nm":532,"radius_nm":50,"n":[1.5,0.04],"polarization":"TE","angle_deg":30,"directions":128},

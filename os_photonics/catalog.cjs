@@ -401,6 +401,11 @@ module.exports = {
     "description": "Adjacent-plane modal flux / 相邻截面离散模通量",
     "guide": "docs/modalport.md"
   },
+  "guide2d": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Finite slab-guide scattering / 有限平板波导段散射",
+    "guide": "docs/guide2d.md"
+  },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",
     "description": "2D finite device absorption / 有限结构吸收",

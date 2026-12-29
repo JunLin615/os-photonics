@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  guide2d: () => require("./guide2d.cjs"),
   modalport: () => require("./modalport.cjs"),
   open2d: () => require("./open2d.cjs"),
   cylinder: () => require("./cylinder.cjs"),
