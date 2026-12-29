@@ -12,11 +12,14 @@ const norm=a=>Math.hypot(...a.flat())
 
 // Two single slabs share one periodic coordinate system. The second
 // sees the same Bloch momentum, not generally the same incidence angle.
-module.exports=function crossedgap({source,device,gap_nm:d,gap_n:g=1,atol,incident=[]}) {
+module.exports=function crossedgap({source,device,gap_nm:d,gap_n:g=1,atol,incident=[],evanescent_min}) {
   check(positive(d) && positive(g) && positive(atol) && Array.isArray(device?.layers) &&
     device.layers.length===2,'Supply two layers, positive gap_nm, gap_n and amplitude atol')
   const {wavelength_nm:w,period_nm:px,period_y_nm:py=px,incident_n:n=1,
     angle_deg:theta=0,azimuth_deg:phi=0,harmonics:H=1,layers:[a,b]}=device
+  check(device.gap_min_amplitude===undefined && (evanescent_min===undefined ||
+    Number.isFinite(evanescent_min) && evanescent_min>=0 && evanescent_min<=1),
+    'Use top-level evanescent_min in [0,1]')
   const k=n*Math.sin(theta*pi/180),depth=a.thickness_nm
   check(Math.abs(k)<g,'The carrier must propagate in the gap')
   const complete={...device,layers:[a,{indices:[[g]],thickness_nm:d},b]}
@@ -58,19 +61,33 @@ module.exports=function crossedgap({source,device,gap_nm:d,gap_n:g=1,atol,incide
   // Closest retained closed gap order. Evanescent attenuation alone
   // does not account for coupling or resonant buildup.
   const sx=k*Math.cos((phi%360)*pi/180),sy=k*Math.sin((phi%360)*pi/180)
+  const closed=[]
   let slowest=null
   for (let m=-H;m<=H;m++) for (let n=-H;n<=H;n++) {
-    const r=(sx+m*w/px)**2+(sy+n*w/py)**2-g*g
+    const r=-(g*g-(sx+m*w/px)**2-(sy+n*w/py)**2)
     if (!(r>0)) continue
     const length_nm=w/(2*pi*Math.sqrt(r))
-    if (!slowest || length_nm>slowest.length_nm)
-      slowest={m,n,length_nm,amplitude:Math.exp(-d/length_nm)}
+    const item={m,n,length_nm,amplitude:Math.exp(-Math.sqrt(r)*(2*pi*d/w))}
+    closed.push(item)
+    if (!slowest || length_nm>slowest.length_nm) slowest=item
   }
   const info={source,device,gap_n:g,gap_nm:d,atol,slowest,ports:full.ports,
     reference_planes_nm:full.reference_planes_nm,reference_S:full.S,
     circuit_input:input,circuit_to_ports_sign:signs,incident_W:full.incident_W,
     reference_outgoing:full.outgoing,reference_deficit_W:full.deficit_W,
     warnings:['same_harmonic_cutoff','check_harmonic_refinement','propagating_links_only']}
+  if (evanescent_min!==undefined) {
+    const trial=ports({source,device:{...complete,gap_min_amplitude:evanescent_min},incident})
+    const retained=closed.filter(o=>evanescent_min<1 && o.amplitude>=evanescent_min*(1-1e-12))
+    const error=trial.S.map((row,i)=>row.map((z,j)=>difference(z,full.S[i][j])))
+    const error_frobenius=norm(error.flat())
+    const output_error_sqrt_W=norm(trial.outgoing.map((z,i)=>difference(z,full.outgoing[i])))
+    info.evanescent={evanescent_min,retained,closed_count:closed.length,S:trial.S,
+      outgoing:trial.outgoing,deficit_W:trial.deficit_W,error_frobenius,output_error_sqrt_W,
+      reciprocity_error:trial.reciprocity_error,passive:trial.passive_at_1e_8,
+      status:error_frobenius<=atol && trial.passive_at_1e_8 && full.passive_at_1e_8?
+        'within_tolerance':'unresolved'}
+  }
   if (!network.S) return {...info,status:'unresolved',S:null}
   const S=network.S.map((row,i)=>row.map((z,j)=>scale(z,signs[i]*signs[j])))
   const error=S.map((row,i)=>row.map((z,j)=>difference(z,full.S[i][j])))
