@@ -58,3 +58,22 @@ for(const n of [4,16,64,256]){
   check(a<(1+J)/2&&b>(1+J)/2)
   check(Math.hypot(test.nominal.coherence[0]-J,test.nominal.coherence[1])<=test.coherence_radius)
 }
+
+const clock_offset={source:"synthetic alignment",range_s:[-.125,.625]}
+const gate={...q,window_s:[.125,.375],history_s_nm:[[0,0],[1,316.5]],clock_offset}
+const aligned=solve(gate)
+near(aligned.fractions[0][0],.5-Math.SQRT2/Math.PI)
+near(aligned.fractions[0][1],.5+1/Math.PI)
+near(aligned.extrema_s[0],.25)
+near(aligned.expected_e[0][0]+aligned.expected_e[1][1],250000)
+check(solve({...gate,clock_offset:{...clock_offset,range_s:[-.2,.1]}}).reason==="clock_coverage")
+const corners={...gate,theta_rad:.31,history_s_nm:[[0,0],[.17,120],[.6,-500],[1,20]]}
+const [lo,hi]=solve(corners).fractions[0]
+for(let j=0;j<=400;j++){
+  const t=.75*j/400
+  const f=solve({...corners,clock_offset:undefined,window_s:[t,t+.25]}).fractions[0]
+  check(f>=lo-1e-10&&f<=hi+1e-10)
+}
+const both=solve({...gate,interpolation:"bounded_acceleration",motion_bound:trial.motion_bound})
+near(both.motion_radius,4*Math.PI*1.5/633)
+check(both.fractions[0][0]<aligned.fractions[0][0])

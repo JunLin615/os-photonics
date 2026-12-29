@@ -1225,3 +1225,9 @@ scalar,polarized = [r["result"]["transmitted"]["gates"] for r in solve([
          amplitudes=[[o,z],[z,z],[z,o]])])]
 assert abs(scalar[0]["energy_J_m"]-.5-1/math.pi)<1e-12
 assert abs(polarized[1]["stokes_J_m"][3]-1/math.pi)<1e-12
+
+clocked = dict(original_examples["piston"],window_s=[.125,.375],history_s_nm=[[0,0],[1,316.5]],
+               clock_offset=dict(source="synthetic alignment",range_s=[-.125,.625]))
+aligned = solve(clocked)["result"]
+assert abs(aligned["fractions"][0][0]-(.5-math.sqrt(2)/math.pi))<1e-12
+assert abs(aligned["extrema_s"][0]-.25)<1e-12
