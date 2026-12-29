@@ -79,7 +79,7 @@ print(solve(q)["result"]["mixture"])
 
 Optional illumination supplies rectangular spectral power bins in the
 same channel. Each power_W is integrated power. Densities add over
-overlaps. This option assumes a fixed wavelength axis, at most 128 bins
+overlaps. The nominal calculation uses a fixed wavelength axis, at most 128 bins
 and 128 readings, and at most 260 distinct knots. The separate target_nm
 calculation is retained. Inspect mixture.transmitted_W for the range in
 watts. The low and high segment_T lists are independent extremizers for
@@ -128,3 +128,28 @@ measurement. The earlier receiver envelope does not apply to this source.
 留出值低于阈值，其他方案证据不足，不能据此说器件超标。
 假设波长轴准确、透射测量的绝对误差分别受限，未考虑源谱形、
 膜层批次、后级成像或杂散光误差。所有端点对应同一器件同一照明角度。
+
+## Common wavelength offset with multiple source bins / 多段光源联合漂移界
+
+Combining illumination and a positive offset_radius_nm adds
+mixture.registration. All measured windows move together. Keep the
+source fixed in physical coordinates. Equivalently, shift every source
+bin by the negative offset on the nominal measurement axis. Recompute
+the common spectral response bounds at each setting. This calculation
+allows at most 48 knots, 32 readings, 24 bins and illumination.offset_steps
+from 2 to 256 (default 32). For a single target band the separate
+registration.mean_T still uses continuous affine optimization.
+
+The total transmitted power for any fixed feasible curve changes by
+at most |δ| times the sum of bin densities in W/nm. Each moving interval
+loses and gains equal widths, each transmitting between zero and one.
+The same Lipschitz bound holds for the best and worst powers. Widen
+the sampled bounds by pad_W equal to that sum times half a step.
+Inspect low_W and high_W for sampled witnesses and the associated offsets.
+A witness above a limit and a padded bound above that limit have different
+meanings. Floating-point and model errors remain separate.
+
+五窗、绝对误差 10⁻⁵ 的合成复算中，允许公共偏移 ±0.05 pm 时，
+32 段的连续覆盖上界约 28.573 µW，仍小于 30 µW。放宽到 ±0.10 pm，
+实际构造的极端响应可达约 30.995 µW，不能保证通过。此处只用
+无源性，不要求极端响应可由指定膜系制造。并未推断仪器可达到这种标定精度。

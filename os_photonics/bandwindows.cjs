@@ -17,7 +17,7 @@ module.exports=function bandwindows({source,kind,specimen,instrument,angle_deg,p
     for(const w of r)points.add(w)
   }
   if(illumination!==undefined){
-    if(radius!==undefined||!label(illumination.source)||!Array.isArray(illumination.bins)||
+    if(!label(illumination.source)||!Array.isArray(illumination.bins)||
        !illumination.bins.length||illumination.bins.length>128||readings.length>128)
       throw Error("Supply a fixed-axis illumination with at most 128 readings and bins")
     for(const {range_nm:r,power_W:p} of illumination.bins){
@@ -100,6 +100,31 @@ module.exports=function bandwindows({source,kind,specimen,instrument,angle_deg,p
     return {mean_T:[Math.max(0,-lo.value/width),Math.min(1,hi.value/width)],
       low_offset_nm:lo.offset_nm,high_offset_nm:hi.offset_nm}
   }
+  function drift(steps){
+    if(!Number.isInteger(steps)||steps<2||steps>256||n>48||readings.length>32||
+       illumination.bins.length>24||!Number.isFinite(radius)||radius<=0)
+      throw Error("Use positive offset, 2 to 256 steps, 48 knots, 32 readings and 24 source bins at most")
+    const rate=illumination.bins.reduce((sum,b)=>sum+b.power_W/(b.range_nm[1]-b.range_nm[0]),0)
+    const incident=illumination.bins.reduce((sum,b)=>sum+b.power_W,0)
+    const pad=rate*radius/steps
+    if(!Number.isFinite(pad)||radius>=knots_nm[0])throw Error("Invalid wavelength drift scale")
+    let lower=Infinity,upper=-Infinity,low_W=Infinity,high_W=-Infinity
+    let low_offset_nm,high_offset_nm
+    for(let j=0;j<=steps;j++){
+      // Positive calibration error moves both measured edges to the red.
+      // Work on nominal measurement coordinates to keep all rows fixed.
+      const shift=radius*(2*j/steps-1)
+      const bins=illumination.bins.map(b=>({...b,range_nm:b.range_nm.map(x=>x-shift)}))
+      const r=bandwindows({source,kind,specimen,instrument,angle_deg,polarization,readings,
+        target_nm:readings[0].range_nm,illumination:{...illumination,bins}}).mixture
+      lower=Math.min(lower,r.transmitted_W[0])
+      upper=Math.max(upper,r.transmitted_W[1])
+      if(r.low.witness_W<low_W){low_W=r.low.witness_W;low_offset_nm=shift}
+      if(r.high.witness_W>high_W){high_W=r.high.witness_W;high_offset_nm=shift}
+    }
+    return {steps,pad_W:pad,low_W,high_W,low_offset_nm,high_offset_nm,
+      transmitted_W:[Math.max(0,lower-pad),Math.min(incident,upper+pad)]}
+  }
   function mixture(){
     const coefficients=Array(n).fill(0)
     let incident_W=0
@@ -119,7 +144,8 @@ module.exports=function bandwindows({source,kind,specimen,instrument,angle_deg,p
       return {bound_W:sign*dual,witness_W:sign*primal,segment_T,iterations,violation_nm}
     }
     const low=endpoint(-1),high=endpoint(1)
-    return {source:illumination.source,incident_W,low,high,transmitted_W:[
+    return {source:illumination.source,incident_W,low,high,
+      ...(radius>0?{registration:drift(illumination.offset_steps??32)}:{}),transmitted_W:[
       Math.max(0,low.bound_W),Math.min(incident_W,high.bound_W)]}
   }
   return {source,knots_nm,guard_nm,low,high,
