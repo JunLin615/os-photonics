@@ -34,3 +34,28 @@ except ValueError as error:
 else:
     raise AssertionError("extrapolated thermal properties")
 print(json.dumps(result))
+
+
+# Coincident rays share a node but their extinction slopes are opposite.
+planes = []
+for t in (295, 300, 320):
+    shift = .02*(t-300)
+    planes.append(dict(temperature_K=t, material=dict(source="synthetic",
+        samples=[[532,1,2+shift],[633,1,2-shift]])))
+law = dict(source="synthetic opposing slopes", kind="synthetic", planes=planes)
+film = dict(thermal_index=law, thickness_nm=1e6, expansion_per_K=0)
+rays = [dict(case["rays"][0], power_W=1.5),
+        dict(case["rays"][0], wavelength_nm=633, band="signal", power_W=.5)]
+coupled = steady(dict(case, rays=rays, stack=dict(substrate_n=1, layers=[film])))
+lo, hi = 0., 20.
+for _ in range(60):
+    x = (lo+hi)/2
+    heat = [6/(4+(2+.02*x)**2), 2/(4+(2-.02*x)**2)]
+    if sum(heat) > .1*x:
+        lo = x
+    else:
+        hi = x
+assert coupled["status"] == "converged"
+for temp, predicted, measured in zip(coupled["returned_temperature_K"], heat, coupled["heat_W"]):
+    assert abs(temp-300-x) < 1e-8 and abs(predicted-measured) < 1e-9
+print(json.dumps(dict(two_line_rise_K=x, absorption_W=heat)))

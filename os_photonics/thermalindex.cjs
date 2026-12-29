@@ -5,10 +5,10 @@ const indexAt=require("./materials.cjs").indexAt
 // Only the bracketing spectra need wavelength coverage.
 function sampled(spec,w,t){
   const {source,kind,planes}=spec
-  check(typeof source==="string"&&source.trim()&&["measured","synthetic","calculated"].includes(kind)&&
+  check(Number.isFinite(t)&&typeof source==="string"&&source.trim()&&["measured","synthetic","calculated"].includes(kind)&&
     Array.isArray(planes)&&planes.length>=2&&planes.length<=256&&planes.every((p,i)=>
       Number.isFinite(p.temperature_K)&&p.temperature_K>0&&
-      (!i||p.temperature_K>planes[i-1].temperature_K)&&p.material!==undefined),
+      (!i||p.temperature_K>planes[i-1].temperature_K)&&p.material!==undefined&&p.material?.model!=="temperature"),
     "Supply sourced increasing temperature planes")
   const j=planes.findIndex(p=>p.temperature_K>=t)
   check(j>=0&&t>=planes[0].temperature_K,"Outside thermal index coverage")

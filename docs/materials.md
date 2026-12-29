@@ -13,3 +13,19 @@ Use `solve({"task":"examples"})["materials"]`. Specify material and wavelengths_
 - Bulk power attenuation alpha_power_m_inv = 4πk/λ with λ converted to metres. No scattering included. A lossy model does not report a group index. Model forms do not guarantee a material fit. Keep measurement range, temperature, uncertainties and fit evidence with source.
 
 模型必须提供来源和真空波长有效范围，拒绝外推。Sellmeier 的 C 使用平方纳米，不能直接使用以平方微米给出的数值。Lorentz 使用无量纲强度、共振真空波长（nm）和阻尼比，采用负时间指数约定。输出的衰减系数作用于功率而非场振幅。示例仅为合成参数，未对任何实际膜料进行拟合。
+
+### Temperature-dependent spectra / 温度相关光谱
+
+In materials and film supply a material object with model="temperature",
+temperature_K and [thermal_index](thermo.md). This evaluates the bracketing
+material spectra first and returns a linear interpolation of n,k. No
+analytic group index or extrapolation. In os_photonics.feedback.steady
+specify thermal_index **on the layer** in place of n, dn_dK and dk_dK.
+The plane temperatures must cover valid_K. The solver supplies the local
+temperature of each ray on every iteration. Keep expansion_per_K explicit.
+
+联算示例 `python examples/self_heat.py` 需安装 exchange 工作流的
+固定 Physics 版本。532 与 633 nm 两路光打在同一热节点，入射分别
+1.5 和 0.5 W，合成不透明层消光系数随温升按相反斜率变化。用
+4/(4+k²) 吸收率独立求平衡，核对每路瓦数与共同温升。固定点
+收敛不代表平衡唯一或动态稳定。
