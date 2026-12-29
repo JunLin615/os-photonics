@@ -131,3 +131,32 @@ two file digests and raw paired values with line numbers.
 混合入射条件和不匹配的曲线标识。示例中暗场为 1000±100 电子/秒，
 按同一暗场取八个端点后，双峰分离的目标区间约为
 [0.043849,0.056149]。表中为合成均值和绝对界，未处理计数随机性。
+
+## Common scale ambiguity / 波长与沉积标度的混淆
+
+Run `python examples/slit_candidates.py`. Optional scale_cover specifies
+a sourced front stack of constant positive real indices, semi-infinite
+substrate, one polarization s or p and fixed angle. Give positive ordered
+thickness_scale and wavelength_scale intervals. Every deposited thickness
+is multiplied by D. Each indicated vacuum wavelength is multiplied by W.
+Normalized line profiles and any local calibration errors are given on
+the indicated axis. A linear change of variable absorbs the Jacobian.
+
+Interface admittances are independent of both factors. All layer phases
+depend only on D/W, even for oblique incidence. Divide the admissible
+ratio into cells (default 32, maximum 512). For each closed cell and
+reading enclose mean transmission with [bandbound](bandbound.md), affine
+method, max_intervals default 16. Use even a coarse enclosure if the
+integration tolerance was missed. A gap greater than 1e−9 beyond the
+effective reading excludes the entire cell. Keep the first excluding
+reading and its bounds. Merge adjacent survivors and project each back
+to both coordinates subject to the original limits. The projections are
+correlated through ratio. Overlap cannot demonstrate a feasible specimen.
+The passive target result remains separate. No dispersion, rear return,
+independent thickness drift or additive wavelength offset in this reduction.
+
+合成例在 150 nm 基础上允许厚度倍率 [0.95,2.05]，波长倍率 [0.99,1.01]。
+128 格时窄带保留两段，加入宽带后只剩比值约 [0.99357,1.01123]。
+宽带响应允许 0.03 总变差时第二段又无法排除。550 nm 留出未用于筛选。
+即使无限细分，D=W 的整条允许线也产生相同响应。需另有波长或厚度标定
+才能消除这种退化。本例只使用合成平均计数率。

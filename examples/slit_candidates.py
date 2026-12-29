@@ -68,3 +68,19 @@ assert predictions[2][0] <= blind["T"] <= predictions[2][1]
 assert predictions[5][1] < blind["T"]-blind["abs_error_T"]
 print(json.dumps(dict(profiles=bands, T_150=predictions[:3], T_300=predictions[3:],
                       heldout_T=blind["T"], passive_without_model=constraints["mean_T"])))
+
+# Only the first two rows enter this inverse problem. Wavelength and
+# deposited thickness scales are separate unknowns with a common ratio.
+cover = dict(source="synthetic process and wavelength limits",
+             stack=dict(substrate_n=1, layers=[dict(n=2, thickness_nm=150)]),
+             thickness_scale=[.95, 2.05], wavelength_scale=[.99, 1.01],
+             cells=128, max_intervals=32)
+results = solve([dict(training, readings=rows, scale_cover=cover)
+                 for rows in ([narrow], [narrow, wide], [narrow, uncertain])])
+regions = [r["result"]["cover"]["regions"] for r in results]
+assert [len(r) for r in regions] == [2, 1, 2]
+for s in (.99, 1., 1.01):
+    for name in ("thickness_scale", "wavelength_scale"):
+        lo, hi = regions[1][0][name]
+        assert lo <= s <= hi
+print(json.dumps(dict(narrow=regions[0], both=regions[1], uncertain=regions[2])))

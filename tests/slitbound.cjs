@@ -54,3 +54,36 @@ for(const readings of [lobes.readings,lobes.readings.slice().reverse()]){
 lobes.readings[1].response.calibration={source:"line uncertainty",tv:.02}
 const uncertain=solve(lobes)
 check(uncertain.mean_T[0]===0&&Math.abs(uncertain.mean_T[1]-.117)<1e-8)
+
+{
+const q=require("../os_photonics/examples.cjs").slitbound
+const solve=require("../os_photonics/slitbound.cjs")
+const stack={substrate_n:1,layers:[{n:2,thickness_nm:150}]}
+const scale_cover={source:"synthetic",stack,thickness_scale:[.95,2.05],wavelength_scale:[.99,1.01],cells:128,max_intervals:32}
+const readings=[1,60,2].map((r,i)=>{
+ const w=i===2?550:600
+ let T=0
+ for(let k=0;k<2048;k++){
+   const x=(k+.5)/1024-1
+   T+=(1-Math.abs(x))/(1+.5625*Math.sin(600*Math.PI/(w+x*r))**2)/1024
+ }
+ return {id:"r"+i,T,abs_error_T:1e-4,response:{source:"synthetic",rows:[[w-r,0],[w,1],[w+r,0]]}}
+})
+const trial=n=>solve({...q,angle_deg:0,readings:readings.slice(0,n),scale_cover}).cover
+const first=trial(1),both=trial(2)
+check(first.regions.length===2&&both.regions.length===1)
+const region=both.regions[0]
+check(region.ratio[0]<1&&region.ratio[1]>1&&region.ratio[1]<1.02)
+check(first.regions[1].ratio[0]<2&&first.regions[1].ratio[1]>2)
+check(both.excluded.some(x=>x.id==="r1"&&x.ratio[0]<=2&&x.ratio[1]>=2))
+for(const v of [.99,1,1.01]){
+  check(region.thickness_scale[0]<=v&&region.thickness_scale[1]>=v)
+  check(region.wavelength_scale[0]<=v&&region.wavelength_scale[1]>=v)
+}
+scale_cover.thickness_scale=[1.98,2.02]
+check(trial(2).status==="excluded")
+stack.layers[0].n={source:"invalid"}
+let rejected=false
+try{trial(1)}catch{rejected=true}
+check(rejected)
+}

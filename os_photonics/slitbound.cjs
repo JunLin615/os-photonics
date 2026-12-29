@@ -51,7 +51,7 @@ function positive(a,b){
 }
 const integral=(a,b,l,h)=>(h-l)*(a+(b-a)*(l+h)/2)
 module.exports=function slitbound({source,kind,instrument,specimen,polarization,angle_deg,
-  readings,target,sweeps=5}){
+  readings,target,sweeps=5,scale_cover}){
   ok([source,instrument,specimen].every(label)&&["synthetic","measured","calculated"].includes(kind)&&
     ["s","p","unpolarized"].includes(polarization)&&Number.isFinite(angle_deg)&&Math.abs(angle_deg)<90,
     "Supply one common channel with provenance")
@@ -172,8 +172,60 @@ module.exports=function slitbound({source,kind,instrument,specimen,polarization,
   const {padding:r,unknown_fraction:h}=goal.budget
   const low=Math.max(0,-negative.upper),high=Math.min(1,upper.upper)
   const a=(1-h)*Math.max(0,low-r),b=h+(1-h)*Math.min(1,high+r)
-  return {source,kind,instrument,specimen,polarization,angle_deg,ids:[...ids],
+  const cover=scale_cover===undefined?undefined:
+    infer(scale_cover,readings,effective,angle_deg,polarization)
+  return {cover,source,kind,instrument,specimen,polarization,angle_deg,ids:[...ids],
     status:low>high?"inconsistent":"outer_only",mean_T:low>high?null:[a,b],
     calibration:{target:goal.budget,readings:forms.map(f=>f.budget),effective},
     upper,negative,segments:t.length}
+}
+
+// Exact ratio reduction for a lossless nondispersive coating on a
+// semi-infinite substrate. Response weights live on indicated wavelength.
+function infer(request,readings,effective,angle_deg,polarization){
+  const {stack,source,thickness_scale:d,wavelength_scale:w,
+    cells=32,max_intervals=16}=request
+  const positive=x=>Number.isFinite(x)&&x>0
+  const interval=x=>Array.isArray(x)&&x.length===2&&x.every(positive)&&x[1]>=x[0]
+  ok(label(source)&&interval(d)&&interval(w)&&["s","p"].includes(polarization)&&
+     Object.keys(request).every(k=>["stack","source","thickness_scale","wavelength_scale","cells","max_intervals"].includes(k)),
+     "Require sourced scales and a single polarization")
+  ok(Object.keys(stack).every(k=>["incident_n","substrate_n","layers"].includes(k))&&
+    positive(stack.incident_n??1)&&positive(stack.substrate_n)&&
+    Array.isArray(stack.layers)&&stack.layers.length&&stack.layers.every(l=>
+      Object.keys(l).every(k=>["n","thickness_nm"].includes(k))&&positive(l.n)&&positive(l.thickness_nm)),
+    "Only fixed real index front stacks")
+  ok(Number.isInteger(cells)&&cells>=1&&cells<=512&&Number.isInteger(max_intervals)&&
+    max_intervals>0&&cells*readings.length*(stack.layers.length+1)*max_intervals<=300000,
+    "Reduce ratio cover budget")
+  const bound=require("./bandbound.cjs")
+  const l=d[0]/w[1],h=d[1]/w[0]
+  ok(positive(l)&&positive(h),"Invalid scale ratio")
+  const axis=Array.from({length:cells+1},(_,i)=>i===cells?h:l+(h-l)*(i/cells))
+  const retained=[],excluded=[]
+  for(let i=0;i<cells;i++){
+    const ratio=axis.slice(i,i+2)
+    let reject=false
+    for(const [j,{id,response:{source,rows}}] of readings.entries()){
+      const {T,abs_error_T:e}=effective[j]
+      const {mean_T:[a,b]}=bound({stack,angle_deg,polarization,
+        method:"affine",scale_range:ratio,response_weight:{source,rows},
+        range_nm:[rows[0][0],rows.at(-1)[0]],tolerance:1e-6,max_intervals})
+      const gap=Math.max(a-T-e,T-e-b)
+      if(gap>1e-9){
+        excluded.push({ratio,id,mean_T:[a,b],gap})
+        reject=true
+        break
+      }
+    }
+    if(!reject){
+      const last=retained.at(-1)
+      if(last&&last[1]===ratio[0])last[1]=ratio[1]
+      else retained.push(ratio)
+    }
+  }
+  const regions=retained.map(([a,b])=>({ratio:[a,b],
+    thickness_scale:[Math.max(d[0],a*w[0]-1e-12*d[1]),Math.min(d[1],b*w[1]+1e-12*d[1])],
+    wavelength_scale:[Math.max(w[0],d[0]/b-1e-12*w[1]),Math.min(w[1],d[1]/a+1e-12*w[1])]}))
+  return {source,status:regions.length?"outer_only":"excluded",regions,excluded,cells}
 }
