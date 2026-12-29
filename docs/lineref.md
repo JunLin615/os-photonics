@@ -58,3 +58,23 @@ separate the cases. Overlap alone cannot establish indistinguishability.
 100 nm 膜给出的两个 q 区间重叠。改为 200 nm，系数约为 0.2000 和 0.0989，
 对应 q 区间约 [0.955,1.050] 与 [0.845,0.918]。假设各系数误差 ±0.005，
 区间再度重叠。该误差为人为设定，不代表实测或积分误差界。
+
+## Shared line powers / 共同谱线功率约束
+
+The original x and q fields retain the simple outer boxes. The joint
+result clips a triangle around nonnegative line powers (u,v) in mW.
+For each reference, the minimum response dot (u,v) must not exceed
+the maximum reading. The maximum response must reach the minimum reading.
+These linear half-planes describe simultaneous feasibility for independent
+bounded errors. Evaluate u/(u+v) and both science response extrema at
+vertices_mW. A positive denominator makes the ratio monotone or constant
+along each edge. joint.x and joint.q are separate projections. Mixing
+their endpoints need not give a realizable pair. Shared calibration drift
+across multiple exposures is outside this one-exposure model. Very thin
+polygons are sensitive to floating-point rounding.
+
+在最初的合成系数下，未乘样品因子的科学功率恰好等于 6M−R。
+因此每个读数误差 ±e 时可用 (S±e)/(6M−R∓7e) 独立复核。
+增大 e 至 0.002 mW，简单区间重叠，联合约束仍给出约
+[0.965,1.038] 和 [0.852,0.909]。两种结果使用相同读数。
+前者放宽了同一源功率在不同公式中的关联。
