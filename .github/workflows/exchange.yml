@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - "examples/joint.py"
+      - "examples/self_heat.py"
+      - "os_photonics/feedback.py"
       - "examples/heat.json"
       - ".github/workflows/exchange.yml"
 permissions:
@@ -27,3 +29,4 @@ jobs:
           python -m pip install . ./physics
           cd "$RUNNER_TEMP"
           python "$GITHUB_WORKSPACE/examples/joint.py"
+          python "$GITHUB_WORKSPACE/examples/self_heat.py"
