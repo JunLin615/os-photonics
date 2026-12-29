@@ -999,3 +999,7 @@ assert abs(beat["forward_W"]-2) < 1e-12
 assert abs(beat["pairs"][2]["beat_length_nm"]-3648.406075) < .001
 for plane, watts in zip(beat["samples"], [.94240936, .58640486]):
     assert abs(plane["sector_net_W"]-watts) < 1e-6
+
+exposure = by_name["piston"]
+assert exposure["expected_e"] == [500000, 500000]
+assert abs(exposure["rms_nm"]-91.365680099) < 1e-8

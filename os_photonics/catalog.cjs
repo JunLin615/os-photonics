@@ -796,6 +796,11 @@ module.exports = {
     "description": "Phase-stepped Jones estimation / 相移法恢复复 Jones 矩阵",
     "guide": "docs/jonesfit.md"
   },
+  "piston": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Signed moving mirror exposure / 带符号镜面运动曝光",
+    "guide": "docs/piston.md"
+  },
   "phasefit": {
     "group": "Modes and ports / 模式与端口",
     "description": "Balanced phase-step inversion / 平衡相移反演",
