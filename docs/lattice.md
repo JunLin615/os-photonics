@@ -18,7 +18,7 @@ console.table(result.orders)
 
 ## Geometry and port convention / 几何和端口约定
 
-Use one nonmagnetic layer extruded in +z, periodic in x and y with
+Use nonmagnetic layers extruded in +z, periodic in x and y with
 periods Px = period_nm and Py = period_y_nm. Omitting period_y_nm
 keeps Py = Px = P. Divide [−Px/2,Px/2) × [−Py/2,Py/2) into equal
 rectangular pixels. indices[y][x] advances along +y by row and +x by
@@ -28,7 +28,7 @@ incident_n and substrate_n for the two semi-infinite media, both
 defaulting to 1. The default incidence is normal. Keep the original input,
 material sources and refinement records with results.
 
-模型为沿 +z 拉伸的单层非磁结构。x、y 周期分别为 Px = period_nm 和
+模型为沿 +z 拉伸的分层非磁结构。x、y 周期分别为 Px = period_nm 和
 Py = period_y_nm。省略后者时 Py = Px = P。以原点为中心的矩形
 [−Px/2,Px/2) × [−Py/2,Py/2) 均分为矩形像素。indices[y][x] 的行沿 +y 递增，
 列沿 +x 递增。像素为真空波长处的正折射率 n 或 [n,κ]，表示 n + iκ，
@@ -42,8 +42,8 @@ component can be real or a [real,imag] pair. For each retained order
 is K = K_inc + (m/Px,n/Py) wavelength_nm. q_front and q_back are the outgoing
 normal wave number magnitudes divided by k0, with nonnegative imaginary
 parts. r_xy and t_xy give complex tangential Ex,Ey on fixed Cartesian
-axes at z=0 and z=thickness_nm, respectively. Use exp(−i k0 q_front z)
-for reflection and exp(i k0 q_back (z − thickness_nm)) for transmission.
+axes at z=0 and z=total thickness, respectively. Use exp(−i k0 q_front z)
+for reflection and exp(i k0 q_back (z − total thickness)) for transmission.
 
 场采用 exp(−iωt)。入射电场琼斯向量 polarization 默认 [1,0]，归一化
 到单位模，各分量可取实数或 [实部,虚部]。各级 (m,n) 横向波矢除以
@@ -265,3 +265,65 @@ Py = 700 nm checks both polarizations against the 1D kernels at Py.
 将 (m,n) 与 (−n,m) 对照。反射和透射复矢量均应按 (Ex,Ey) → (−Ey,Ex)
 变换。另以 Px = 370 nm、Py = 700 nm 且仅沿 y 变化的条纹，对照以 Py
 为周期的一维 TE 和 TM 求解结果。
+
+## Layered cells / 分层单元
+
+```js
+const stack = {
+  task:'lattice',wavelength_nm:532,period_nm:700,period_y_nm:420,
+  harmonics:1,slices:64,polarization:[0,1],
+  layers:[
+    {indices:[[1,1.5,1]],thickness_nm:40},
+    {indices:[[1,[1.6,0.02],1]],shift_x_nm:100,thickness_nm:60}
+  ]
+}
+const response = lattice(stack)
+console.log(response.R,response.T,response.layer_absorption,response.layer_slices)
+```
+
+Supply either a single top-level profile or layers ordered from entrance
+to exit. Each profile has its own indices, positive thickness_nm and
+optional shift_x_nm and shift_y_nm (zero by default). Shifts displace
+the material in the positive coordinate directions for positive values.
+Pixel counts can differ by layer. Keep both periods, harmonics and total
+slices at the top level. A layer translation (a,b) multiplies the Fourier
+coefficient of index (m,n) by exp(−i2π(ma/Px + nb/Py)). Use common
+Cartesian phase origins for all layers and exterior amplitudes.
+
+可按原接口给定顶层单剖面，或按入射至出射顺序给定 layers。每层分别
+设置 indices、正厚度 thickness_nm 以及默认零的 shift_x_nm、shift_y_nm。
+正位移沿坐标正向移动材料。各层像素数可以不同。两周期、harmonics 和
+总 slices 均在顶层设置。平移 (a,b) 使 (m,n) 阶傅里叶系数乘
+exp(−i2π(ma/Px + nb/Py))。各层与两侧复振幅共用横向相位原点。
+
+Round cumulative depths to allocate slices, reserving at least one for
+each remaining layer. layer_slices gives the counts and z_nm contains
+all slice boundaries, including each physical interface exactly once.
+The backward admittance update starts at the substrate. Across interfaces
+the tangential E and g state is continuous. Recompute the Fourier material
+operators for each profile and use its own longitudinal field when
+integrating midpoint dissipation. layer_absorption sums slice absorption
+per layer, normalized to total incident normal power per cell. Tiny signed
+roundoff in lossless layers is retained. The optional refinement report
+includes absolute layer_changes for each comparison.
+
+按累计厚度比例四舍五入分配切片，为剩余各层至少预留一片。layer_slices
+给出各层片数，z_nm 包含全部切片边界，每个实际界面只出现一次。导纳从
+基底向前递推，界面处切向 E 与 g 连续。各剖面分别构建傅里叶材料算子，
+积分中点耗散时使用该层纵向场。layer_absorption 按层累加切片吸收，
+以单元入射法向总功率归一。无损层保留微小带符号舍入误差。可选加密报告
+每组比较均给出逐层绝对变化 layer_changes。
+
+The synthetic example gives TE R ≈ 0.0689982 and second-layer absorption
+≈ 0.00994555. With [1,0] input, TM R ≈ 0.0388730 and absorption ≈ 0.00743554.
+Compared with the 192-slice 1D solvers at the same transverse truncation,
+both reflectance differences are below 3.1e−6 and layer loss differences
+below 1.8e−6. This tests interface handling and axial resolution only.
+The 2D factorization warning applies if any layer is patterned in both
+directions. Independently refine Fourier order and slice count.
+
+上述合成例中 TE 反射率约 0.0689982，第二层吸收约 0.00994555。改用
+[1,0] 入射后 TM 反射率约 0.0388730，吸收约 0.00743554。与同一横向
+截断的 192 片一维求解结果相比，反射率差均低于 3.1e−6，层吸收差均
+低于 1.8e−6。此对照仅检验界面处理与轴向分辨率。任一层为双向图案
+即保留二维因式分解警告。需独立加密傅里叶阶数与切片数。
