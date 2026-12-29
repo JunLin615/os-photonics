@@ -435,3 +435,48 @@ for(const k of ['R','T','A']){
   const failed=map([2,2,3],undefined,0).heat
   check(failed.status==='loss_unresolved' && failed.grid===null,'preserve optical heat gate')
 }
+
+// Uniform disk of incident power waves at one air/glass interface.
+// Integrate Fresnel transmission in squared transverse radius. For an
+// x drive, the azimuth average of sin²(phi) cos²(phi) equals 1/8.
+{
+  const beam={source:'synthetic',power_W:1,na:.4,pupil_na:.2}
+  const plate={wavelength_nm:600,period_nm:200,thickness_nm:50,indices:[[1.5]],substrate_n:1.5}
+  const r=crossed({...plate,beam}).beam
+  let T=0,cross=0,pupil=0
+  for (let i=0;i<2048;i++) {
+    const u=(i+.5)/2048,a=Math.sqrt(1-.16*u),b=Math.sqrt(2.25-.16*u)
+    const tp=2*Math.sqrt(a*b)/(1.5*a+b/1.5),ts=2*Math.sqrt(a*b)/(a+b)
+    T+=(tp*tp+ts*ts)/4096
+    cross+=(tp-ts)**2/16384
+    if (u<.25) pupil+=(tp*tp+ts*ts)/4096
+  }
+  near(r.T,T,5e-8)
+  near(r.cross_T00,cross,1e-9)
+  near(r.collected_T00,pupil,1e-9)
+  near(r.balance_W,0)
+  near(r.frozen.T,.96)
+  const vacuum=crossed({...plate,indices:[[1]],substrate_n:1,
+    beam:{...beam,jones:[[.6,0],[0,.8]]}}).beam
+  near(vacuum.collected_T00,.25)
+  near(vacuum.cross_T00,0)
+  for (const extra of [{angle_deg:1},{period_nm:375},{period_nm:900},{beam:{...beam,pupil_na:.6}}]) {
+    let rejected=false
+    try { crossed({...plate,beam,...extra}) } catch(e) { rejected=e instanceof RangeError }
+    check(rejected,'unsupported beam geometry')
+  }
+}
+
+// A genuine 2D cell. Axial azimuth samples alone miss polarization
+// conversion, while the normal plane-wave estimate misses heating.
+{
+  const r=crossed({wavelength_nm:560,period_nm:420,period_y_nm:395,
+    indices:[[1.5,1],[1,[1.7,.03]]],thickness_nm:110,
+    beam:{source:'synthetic',power_W:.05,na:.22,pupil_na:.12}}).beam
+  near(r.layer_W[0],r.powers_W.A)
+  near(r.balance_W,0)
+  check(r.angular_correction.A>.00032 && r.radial.max<1e-5 &&
+    r.azimuthal.max<1e-5,'beam correction exceeds sampled integration changes')
+  check(r.cross_T00>9e-7 && r.frozen.cross_T00<1e-16,'two-dimensional polarization conversion')
+  near(r.azimuthal.cross_T00,r.cross_T00,1e-12)
+}
