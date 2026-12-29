@@ -148,6 +148,12 @@ With both packages installed, `python examples/reflected_probe.py` transfers abs
 
 See [CSV import and missing channels](docs/spectra.md). 本地 CSV 导入支持仅有反射或透射的记录，保留原始文件摘要和不确定度。示例均为合成数据。
 
+## Validation under new illumination / 新工况校验
+
+Run `python examples/spectral_validation.py`. A separate Airy formula generates synthetic CSV files in a temporary directory. A single 600 nm record supports both 150 and 300 nm thicknesses. Neither 400 nm normal incidence nor 532 nm at 45° enters fitting. The resulting holdout scores distinguish the two candidates. On a fresh 1 W beam split between 40° and 50°, they predict 0.96377 and 0.87391 W transmitted. Directly using only the recorded spectrum at these angles leaves all power uncovered. This example assumes a known refractive index, no instrument blur and no noise draw. A synthetic sigma is used for scoring.
+
+该算例独立生成合成 CSV，按整份文件分开拟合与留出。单条记录允许两个膜厚解。两个候选对新光束的透射功率预测相差约 0.090 W。只有记录的功率谱时，不能把 45° 的数值移到 40° 和 50°。示例使用已知折射率和理想仪器，未证明真实材料参数可唯一识别。
+
 ## Dichroic example / 二向色镜
 
 Run `python examples/dichroic.py` after installation. Each JSON pair is [532 nm excitation leakage, 550–900 nm mean signal transmission]. The two bands each carry one watt. This synthetic eight-pair mirror uses lossless constant indices and a semi-infinite substrate. Equal s,p incident power, uniform power per degree over 40–50° and per nm over the signal band are modeling choices. This is a one-dimensional angular distribution. A real pupil needs its own directional and polarization weights.
