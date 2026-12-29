@@ -967,3 +967,82 @@ L 形例 k=8 时，对角项与混合项静态相对半径分别约 0.15% 和 3.
 H=2 与静态板估计的总反射和交叉反射相对差分别约 1.1% 和 7.8%。
 差异含有限周期和截断贡献。测试另核验条纹调和及算术极限、棋盘自对偶
 关系和镜像后混合项变号。
+
+## Dual transverse factorization / 横向对偶分解
+
+```js
+const solve = require('./os_photonics/crossed.cjs')
+const checker = {wavelength_nm:600,period_nm:4,thickness_nm:90,
+  indices:[[1,3],[3,1]],static_cell:{subdivisions:8}}
+for (const factorization of ['crossed','dual_mean']) {
+  const r = solve({...checker,factorization})
+  console.log(r.R,r.static_cell.graded.crossed_minus_slab_R)
+}
+```
+
+The default remains crossed. Use dual_mean as an optional dynamic
+discretization for positive real dielectric layers. It supports far
+fields only. The existing near-field reconstruction relies on the
+individual normal-component inverse blocks. Their product with a local
+permittivity no longer represents the modified operator. Loss and
+nearfield inputs are rejected in this mode.
+
+默认仍为 crossed。可选 dual_mean 改变动态求解的横向材料离散，只支持
+无损正实介电层和远场。原近场重建依赖逐行、逐列的法向逆矩阵，修改
+后的算子不再对应相同的局部重建，故拒绝有损材料和 nearfield。
+
+Write X(ε), Y(ε) for the normal-component operators defined above.
+For x set A = X(ε), B = Y(1/ε)⁻¹. For y interchange x and y. Both
+choices represent multiplication by ε in the complete basis and
+coincide for invariant stripes. For a finite basis combine them with
+the positive matrix geometric mean G. The paired arithmetic/harmonic
+iteration is
+
+    A′ = (A+B)/2
+    B′ = 2 (A⁻¹+B⁻¹)⁻¹.
+
+Check convergence and G A⁻¹ G = B using the original pair. Exchanging
+the axes and inverting the medium inverts the resulting operator. This
+preserves the transverse dielectric duality used in the static check.
+The full Maxwell propagator, longitudinal permittivity, diffraction
+angles and layer matching are unchanged. No static result is fitted or
+fed back to the solver. A finite-frequency duality theorem is not assumed.
+
+沿用前文 X、Y 法向算子。x 向取 X(ε) 与 Y(1/ε) 的逆，y 向交换坐标。
+无限基下都表示乘以介电常数，一维条纹时二者也一致。用上式算术与调和
+迭代求正定矩阵几何平均，检查迭代收敛及原矩阵对的残差。交换两轴并取
+介电常数倒数时，所得算子也取逆，保留静电检验用的横向对偶关系。轴向
+介电算子、全波传播、出射角与界面匹配不变。静态解只作独立参照，不参与
+拟合或修正，也不假设有限频率满足静电对偶定理。
+
+Absolute differences in x-input reflectance from the static slab
+reference at 4 nm period, 600 nm wavelength and 90 nm thickness follow.
+Use the L pattern of the preceding example and a single post [[1,3],[1,1]].
+The checkerboard static tensor is exact by symmetry. The other two
+references use the graded eight-subdivision estimate.
+
+| Pattern / 图案 | H | crossed | dual_mean |
+|---|---:|---:|---:|
+| Checkerboard / 棋盘 | 1 | 0.04118 | 0.0000381 |
+| Checkerboard / 棋盘 | 2 | 0.02832 | 0.0000485 |
+| L | 1 | 0.002675 | 0.001431 |
+| L | 2 | 0.000940 | 0.000775 |
+| Post / 单柱 | 1 | 0.000607 | 0.001039 |
+| Post / 单柱 | 2 | 0.000596 | 0.000289 |
+
+At H=1 the checkerboard dual_mean discrepancy falls from 0.000116
+to 0.0000381 as the period drops from 16 to 4 nm. The post at H=1
+moves farther from its static estimate. For L at H=2 the absolute
+cross-polarized discrepancies remain about 0.0000544 and 0.0000551.
+Check the actual observable under refinement. These differences include
+finite-period effects. Tests compare all propagating Jones blocks after
+a 90° rotation, the full loss matrix, reciprocal specular amplitudes,
+and an oblique invariant stripe against the independent conical solver.
+
+表中取周期 4 nm、真空波长 600 nm、厚 90 nm，列出 x 偏振反射率与
+静态板参照的绝对差。棋盘用精确静态张量，另两例用上节八细分加密
+估计。棋盘在 H=1、周期从 16 降至 4 nm 时，对偶法差异由 0.000116
+降至 0.0000381。单柱 H=1 反而偏离更多。L 形 H=2 的交叉偏振差异
+仍约为 0.0000544 和 0.0000551。差异含有限周期效应，须对实际观测量
+单独加密检验。测试核对旋转 90° 后各传播级复矩阵、完整损耗矩阵、
+镜面互易振幅，以及斜入射一维条纹与 conical 解的一致性。
