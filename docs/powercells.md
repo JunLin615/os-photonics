@@ -42,3 +42,27 @@ Separate rays may realize incompatible extremes, so sums are outer bounds.
 独立特征矩阵抽查三种厚度。另加一条 540 nm 的 1 mW 域外光线时，
 保留其全部不确定性。使用者须确认膜料、入射侧、厚度范围、角度和
 半无限基底假设。表内没有实测或相位数据。
+
+## Finite supports / 有限光谱和角度支持
+
+A row can instead supply a rectangle with **total** incident power.
+For example, use the following JSON as the reader's standard input.
+
+```json
+{"rays":[{"range_nm":[531.75,532.25],"angle_range_deg":[49.95,50.05],"polarization":"unknown","power_W":0.001}]}
+```
+
+The distribution inside is arbitrary, including spectral lines or
+correlated wavelength, angle and polarization. Partition the requested
+band at every intersecting cell edge. For each nonempty strip, test
+the union of angular intervals from cells spanning the entire strip.
+Closed cells cover seams. A point or line support is also allowed.
+Check both polarization states for unknown. The output gaps identifies
+the first uncovered polarization and a gap per missing row. Reported
+gap coordinates are the closure, so boundary points may be covered.
+Without a density bound the entire packet may fall into the gap.
+
+不能由四角或两个坐标轴的完整覆盖推断整个区域有数据。
+回放从一组人工矩形中移除中心 p 偏振小块，四角仍有覆盖。
+若偏振未知，保留全部 1 mW 不确定性。若明确为 s，仍可使用。
+同一包内的功率不会按交叠矩形数重复相加。

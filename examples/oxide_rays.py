@@ -29,6 +29,27 @@ assert mixed["uncovered"]==[1] and mixed["uncovered_W"]==.001
 assert mixed["merit_W"][1]-mixed["merit_W"][0]>=.002-1e-15
 bounds = powercells.support(dict(R=[.4,.5],T=[.1,.4],A=[.2,.4]),dict(R=-1,T=1,A=0))
 assert abs(bounds[0]+.4)<1e-12 and abs(bounds[1])<1e-12
+# Finite support straddles the shared wavelength seam.
+packet = dict(range_nm=[531.75,532.25],angle_range_deg=[49.95,50.05],
+              polarization="unknown",power_W=.001)
+assert not powercells.read(table,[packet])["gaps"]
+# Both coordinate projections and all four corners are covered.
+# A missing interior p patch still admits all the power in that patch.
+cells = []
+for state in "sp":
+    box = next(c for c in table["cells"] if c["polarization"]==state)
+    for i,(a,b) in enumerate([(531.75,531.9),(531.9,532.1),(532.1,532.25)]):
+        for j,(u,v) in enumerate([(49.95,49.99),(49.99,50.01),(50.01,50.05)]):
+            if not (state=="p" and i==j==1):
+                cells.append(dict(box,range_nm=[a,b],angle_range_deg=[u,v],
+                                  box={"R":[0,1],"T":[0,1],"A":[0,1]}))
+sparse = dict(table,cells=cells,source="synthetic coverage test only")
+failure = powercells.read(sparse,[packet])
+assert failure["gaps"]==[dict(ray=0,polarization="p",range_nm=[531.9,532.1],angle_range_deg=[49.99,50.01])]
+assert not powercells.read(sparse,[dict(packet,polarization="s")])["uncovered"]
+line = dict(packet,angle_range_deg=[50,50])
+assert powercells.read(sparse,[line])["uncovered"]==[0]
+assert not powercells.read(sparse,[dict(line,range_nm=[531.9,531.9])])["gaps"]
 with TemporaryDirectory() as folder:
     target = Path(folder)/"rta.json"
     target.write_text(json.dumps(table,allow_nan=False),encoding="utf8")
