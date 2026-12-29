@@ -50,3 +50,25 @@ for resolution in (1, 2, 4, 8):
                           weight_error_W=p[2]-expected, total_W=sum(p))))
 
 assert all(a>b for a,b in zip(errors,errors[1:]))
+
+# Move the central node away from both symmetry planes.
+mesh_uv = dict(vertices=[[0,0],[1,0],[1,1],[0,1],[.4,.6]],
+               triangles=[[0,1,4],[1,2,4],[2,3,4],[3,0,4]])
+del request["diagonal"]
+request["receiver_uv"] = mesh_uv
+errors = []
+for resolution in (1,4,8):
+    r = solve(dict(request,subdivisions=resolution))["result"]
+    direct = r["continuous"]
+    assert direct["status"] == "mapped"
+    actual = physics(dict(mesh, nodes_m=direct["nodes_m"],triangles=direct["triangles"],**r["heat"]))
+    assert not actual["uncovered_indices"]
+    bias = actual["nodal_power_W"][4]-direct["nodal_power_W"][4]
+    errors.append(abs(bias))
+    print(json.dumps(dict(center_W=direct["nodal_power_W"][4],subdivisions=resolution,bias_W=bias)))
+assert errors[2]<errors[1]<errors[0]
+mesh_uv["triangles"].pop()
+partial = solve(request)["result"]["continuous"]
+assert partial["status"] == "incomplete" and abs(partial["covered_area"]-.8)<1e-12
+assert .000402<partial["unmapped_W"]<.000403
+print(json.dumps(dict(unmapped_W=partial["unmapped_W"],area=partial["covered_area"])))

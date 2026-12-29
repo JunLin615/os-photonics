@@ -127,7 +127,7 @@ function loads(k,l,c,reverse){
   return reverse?v.reverse():v;
 }
 
-module.exports=function pupilheat({device,origin_m,axes_bench,source,subdivisions=1,balance_rtol=1e-8,footprints=false,diagonal}) {
+module.exports=function pupilheat({device,origin_m,axes_bench,source,subdivisions=1,balance_rtol=1e-8,footprints=false,diagonal,receiver_uv}) {
   if (typeof footprints!=="boolean") throw Error("footprints must be boolean");
   axesCheck(axes_bench);
   if (!vec3(origin_m) || typeof source!=='string' || !source.trim()) throw Error('expected origin and source');
@@ -140,7 +140,9 @@ module.exports=function pupilheat({device,origin_m,axes_bench,source,subdivision
   const nx=w*subdivisions, ny=h*subdivisions;
   const dx=device.dx_nm*1e-9/subdivisions, dy=device.dy_nm*1e-9/subdivisions;
   if(diagonal!==undefined&&!["02","13"].includes(diagonal))throw Error("Use diagonal 02 or 13");
-  const nodal=array(4,()=>0),layer_nodal_W=[];
+  if(receiver_uv!==undefined&&diagonal)throw Error('Choose one receiver');
+  const mesh=receiver_uv===undefined?null:require('./triorder.cjs')(receiver_uv);
+  const nodal=array(mesh?.vertices.length??4,()=>0),layer_nodal_W=[];
   const power_W=array(nx*ny,()=>0);
   const layer_maps_W=[], layer_error_W=[];
   let clipped_W=0, depth=0;
@@ -149,9 +151,10 @@ module.exports=function pupilheat({device,origin_m,axes_bench,source,subdivision
     depth+=d*1e-9;
     // Dissipated density k0 Im(epsilon_r) |E|²/(2 Z0) times volume.
     const factor=tau*d/device.wavelength_nm*n*k/Z0*dx*dy;
-    const row=array(4,()=>0);
-    const collect=diagonal?(k,l,z)=>{
+    const row=array(nodal.length,()=>0);
+    const collect=(mesh||diagonal)?(k,l,z)=>{
       const c=mul(z,cis(-Math.PI*(k/w+l/h)));
+      if(mesh)return mesh.apply(k,l,c,row);
       loads(k,l,c,diagonal==="13").forEach((v,i)=>{row[i]+=v;});
     }:null;
     const map=factor?integrate(list,nx,ny,subdivisions,collect):array(nx*ny,()=>0);
@@ -163,7 +166,7 @@ module.exports=function pupilheat({device,origin_m,axes_bench,source,subdivision
       sum+=map[i];
       power_W[i]+=map[i];
     });
-    if(diagonal){
+    if(mesh||diagonal){
       row.forEach((v,i)=>{
         const raw=v*factor*nx*ny;
         if(raw<0)clipped_W-=raw;
@@ -196,18 +199,21 @@ module.exports=function pupilheat({device,origin_m,axes_bench,source,subdivision
   const heat={frame:'bench',source,points_m,power_W,total_W};
   if (footprints) heat.cell_edges_m=[X.map(v=>v*dx),Y.map(v=>v*dy)];
   const extra={};
-  if(diagonal){
-    const corners=[[0,0],[1,0],[1,1],[0,1]];
+  if(mesh||diagonal){
+    const corners=mesh?.vertices??[[0,0],[1,0],[1,1],[0,1]];
     const nodes_m=corners.map(([u,v])=>origin_m.map((p,j)=>
       p+(u*w-.5)*device.dx_nm*1e-9*X[j]+(v*h-.5)*device.dy_nm*1e-9*Y[j]));
-    const triangles=diagonal==="02"?[[0,2,1],[0,3,2]]:[[0,3,1],[1,3,2]];
+    const triangles=mesh?.triangles??(diagonal==="02"?[[0,2,1],[0,3,2]]:[[0,3,1],[1,3,2]]);
     const sum=nodal.reduce((a,b)=>a+b,0);
-    if(!nodes_m.every(vec3)||!(Math.abs(sum-total_W)<=balance_rtol*ref.input_power_w))
+    const covered_area=mesh?.area??1;
+    const complete=covered_area>=1-1e-12;
+    if(!nodes_m.every(vec3)||!((complete?Math.abs(sum-total_W):sum-total_W)<=balance_rtol*ref.input_power_w))
       throw Error("Unresolved continuous nodal projection");
     const center=sum?origin_m.map((v,j)=>v+nodal.reduce((s,p,i)=>
       s+(nodes_m[i][j]-v)*(p/sum),0)):null;
     extra.continuous={nodes_m,triangles,nodal_power_W:nodal,layer_nodal_W,
-      centroid_m:center,balance_error_W:sum-total_W};
+      centroid_m:center,covered_area,mapped_W:sum,status:complete?'mapped':'incomplete',
+      unmapped_W:complete?0:Math.max(0,total_W-sum),balance_error_W:complete?sum-total_W:null};
   }
   return {heat,centroid_m,...extra,
     shape:[ny,nx],layer_maps_W,layer_power_W,layer_error_W,balance_error_W,
