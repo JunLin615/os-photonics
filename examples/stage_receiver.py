@@ -59,11 +59,13 @@ if __name__ == "__main__":
         model = json.load(stream)
     fit = calibrate()
 
-    def read(**angle):
+    def read(unknown=False, **angle):
         return instrument(model, dict(signal_profile=model["signal_profile"],
                           scale_range=[1.0099, 1.01],
                           pump=[dict(power_W=.001, wavelength_nm=532, polarization="p", **angle)],
-                          signal=[dict(power_W=1e-9, polarization="unknown", **angle)]))
+                          signal=([dict(power_W=1e-9, polarization="unknown", **angle)]
+                                  if unknown else [dict(power_W=5e-10, polarization=p, **angle)
+                                                   for p in ("p", "s")])))
 
     assert read(angle_deg=45.2)["signal"]["uncovered_W"] == 0
     for d in (1, -1):
@@ -82,9 +84,15 @@ if __name__ == "__main__":
     # Evaluate the two settled directions separately. The light may have
     # any angular distribution inside the stated support.
     ticks = operating_ticks(fit, read, .05)
-    assert [r["tick"] for r in ticks] == list(range(4443, 4448))
-    assert not operating_ticks(fit, read, .08)
-    controlled = operating_ticks(fit, read, .08, (1,))
-    assert [r["tick"] for r in controlled] == list(range(4446, 4475))
-    print(json.dumps(dict(tick_deg=.01, either_direction_005=ticks,
-                          increasing_only_008=[controlled[0], controlled[-1]])))
+    unknown = read(unknown=True, angle_deg=45.2)["signal"]["fraction"]
+    assert unknown[0] < .70 < read(angle_deg=45.2)["signal"]["fraction"][0]
+    assert [r["tick"] for r in ticks] == list(range(4443, 4498))
+    wider = operating_ticks(fit, read, .08)
+    assert [r["tick"] for r in wider] == list(range(4446, 4495))
+    assert not operating_ticks(fit, read, .33)
+    controlled = operating_ticks(fit, read, .33, (1,))
+    assert [r["tick"] for r in controlled] == list(range(4471, 4500))
+    print(json.dumps(dict(tick_deg=.01, unknown_at_45_2=unknown,
+                          either_direction_005=[ticks[0], ticks[-1]],
+                          either_direction_008=[wider[0], wider[-1]],
+                          increasing_only_033=[controlled[0], controlled[-1]])))
