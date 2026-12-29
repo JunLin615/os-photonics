@@ -95,3 +95,75 @@ at an 8 nm gap and replay a six-link tilted example with two incident waves.
 间距在 480 nm 周期下通过，在接近截止的 595 nm 周期下失败。另用
 8 nm 间隙的均匀玻璃光程核验相位，并独立重放六条内部连接与两路
 相干入射的斜入射算例。
+
+## Retaining decaying fields / 保留有限倏逝级
+
+Reuse the previous example input with a 595 nm period.
+
+```js
+const nearCutoff = {...input,device:{...input.device,period_nm:595}}
+for (const evanescent_min of [1,0.1,0]) {
+  const r = gap({...nearCutoff,evanescent_min})
+  console.log(r.error_frobenius,r.evanescent.retained,
+    r.evanescent.error_frobenius,r.evanescent.status)
+}
+```
+
+The original S, status and circuit_input still describe propagating
+links only. The optional evanescent result recomputes the gap using a
+homogeneous analytic propagation block in the auxiliary field basis of
+[crossed](crossed.md). Its S acts on exactly the same external power
+ports. It keeps both polarizations of each decaying order whose single
+pass **amplitude** reaches evanescent_min, allowing a relative margin
+of 10⁻¹² at the threshold. Zero includes all retained Fourier orders,
+one suppresses all decaying connections. Propagating modes always pass.
+For a three-layer Fourier calculation with a transparent one-pixel middle
+slab the corresponding low-level option is gap_min_amplitude. It excludes
+local fields and staggered grids.
+
+原 S、status 和 circuit_input 保持传播级级联含义。可选 evanescent
+使用 crossed 的辅助场基，在均匀间隙中解析传播，外部功率端口不变。
+按单程振幅与 evanescent_min 比较，满足阈值的倏逝级保留两个偏振。
+边界相对容差为 10⁻¹²。零保留本次谐波截断内全部级，一去掉所有
+倏逝连接。传播级始终保留。底层三层傅里叶计算的对应参数为
+gap_min_amplitude，要求中层为透明单像素均匀层，不支持局域场或交错网格。
+
+For transverse wavevector K in vacuum units, q = √(g²−|K|²) uses
+the outgoing branch. In the auxiliary channels f,b = (E ± h)/2 with
+h = Z₀(Hy,−Hx), use Yp = g²/q and Ys = q. For each polarization let
+R = (1−Y)/(1+Y) and P = exp(i 2π q d/λ). Then
+
+    reflection   = R (1−P²)/(1−R²P²)
+    transmission = P (1−R²)/(1−R²P²).
+
+Setting P to zero terminates a suppressed mode in its outgoing
+admittance at each face. The remaining block is cascaded with the
+patterned slabs using the original load recursion. Individual evanescent
+waves carry no independent real normal power. Opposite decaying waves
+can exchange energy through interference. They stay internal to the
+field solve. The calculation keeps the original dense matrix size.
+
+q 取出射支。上式中 g 是间隙折射率，P 为单程传播因子。被抑制级取
+P=0，两个端面分别接出射导纳，随后沿用原有负载递推与两层图案级联。
+单支倏逝波没有独立的法向有功通量，两支相向衰减波可通过干涉传能。
+它们只作为内部场处理。矩阵维数仍由原谐波截断决定。
+
+| Gap nm / 间距 | Threshold / 阈值 | Retained / 保留 | Matrix error / 矩阵差 |
+|---:|---:|---:|---:|
+| 1200 | 1 | 0/8 | 0.83972 |
+| 1200 | 0.1 | 4/8 | 4.48×10⁻⁷ |
+| 1200 | 0 | 8/8 | 7.07×10⁻¹⁰ |
+| 50 | 0.8 | 4/8 | 0.01417 |
+| 50 | 0 | 8/8 | 7.32×10⁻¹² |
+
+At 1200 nm, the four slowest modes recover the H=1 reference to within
+the chosen tolerance. The same set fails at 50 nm. The small all-mode
+residual compares the analytic block to axial Padé doubling. Tests
+also reproduce the independent propagating circuit at threshold one
+and check tilted, lossy reciprocity with only two decaying orders.
+No amplitude threshold alone guarantees accuracy or harmonic convergence.
+
+间距 1200 nm 时最慢四级满足本例容差，间距 50 nm 时同样四级仍失败。
+全部保留后的微小差异反映解析传播与轴向帕德倍增的差别。测试还在阈值
+一时复现独立传播级电路，斜入射有损例只保留两个倏逝级检查互易。
+振幅阈值本身无法保证精度或谐波收敛。

@@ -48,3 +48,34 @@ for (const invalid of [{gap_nm:0},{atol:-1},{device:{...device,layers:[device.la
   try { solve({...input,...invalid}) } catch(e) { fail=e instanceof RangeError }
   check(fail,'invalid geometry or tolerance')
 }
+
+// Analytic uniform-gap propagation with a selectable evanescent shell.
+// Suppress every decaying channel to reproduce the independent circuit.
+const nearCutoff={...input,device:{...device,period_nm:595},gap_nm:1200}
+const absent=solve({...nearCutoff,evanescent_min:1})
+const shell=solve({...nearCutoff,evanescent_min:.1})
+const all=solve({...nearCutoff,evanescent_min:0})
+function same(A,B) {
+  A.forEach((row,i)=>row.forEach((z,j)=>z.forEach((v,k)=>near(v,B[i][j][k],1e-8))))
+}
+same(absent.evanescent.S,absent.S)
+same(all.evanescent.S,all.reference_S)
+check(all.evanescent.retained.length===8 && absent.evanescent.retained.length===0,'full and empty')
+check(shell.evanescent.retained.length===4 &&
+  shell.evanescent.retained.every(o=>Math.abs(o.m)+Math.abs(o.n)===1),'axial shell')
+check(shell.status==='unresolved' && shell.evanescent.status==='within_tolerance' &&
+  shell.evanescent.error_frobenius<5e-7,'recover slow evanescent coupling')
+near(shell.evanescent.deficit_W/shell.incident_W,0)
+const narrow=solve({...nearCutoff,gap_nm:50,evanescent_min:.8})
+check(narrow.evanescent.retained.length===4 && narrow.evanescent.error_frobenius>.01 &&
+  narrow.evanescent.status==='unresolved','same shell insufficient at small gap')
+
+// Tilt splits the axial degeneracy. Opposite-carrier reciprocity must
+// use the opposite retained set. Include loss to check passivity.
+const tilted={...nearCutoff,gap_nm:300,evanescent_min:.15,device:{...device,period_nm:520,
+  angle_deg:6,azimuth_deg:18,layers:[{indices:[[[2,.08],1],[1,1]],thickness_nm:70},device.layers[1]]}}
+const off=solve(tilted).evanescent
+check(off.retained.length>0 && off.retained.length<4 && off.passive && off.deficit_W>0 &&
+  off.reciprocity_error<1e-8,'tilted passive partial shell')
+const offEmpty=solve({...tilted,evanescent_min:1})
+same(offEmpty.evanescent.S,offEmpty.S)
