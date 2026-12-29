@@ -96,3 +96,31 @@ assert all(r["status"] == "bounded" for r in signals)
 limits = [sum(r["mean_T"][j] for r in signals)/2 for j in (0, 1)]
 assert limits[0] > 0.70
 print(json.dumps(dict(matched_signal_40_deg=limits)))
+
+# A common scale does not cover independently signed additive layer errors.
+# Repeat the p-polarized pump check on precisely the same plate.
+assert model["polarization"] == "p"
+for radius, expected in ((.001, "bounded"), (.005, "unresolved"), (.05, "violation")):
+    case = dict(model, layer_radius_nm=[radius]*len(layers)+[0])
+    out = solve(case)["result"]
+    print(json.dumps(dict(layer_radius_nm=radius, pump_status=out["status"],
+                          peak=out["peak"], unresolved=out["unresolved"])))
+    assert out["status"] == expected
+    if expected == "bounded":
+        assert max(row["max"] for row in out["intervals"])*(1-tail)+tail < .15
+    elif expected == "violation":
+        peak = out["peak"]
+        scale = peak["scale"]
+        offsets = peak["delta_nm"]
+        shifted = [dict(l, thickness_nm=l["thickness_nm"]*scale+offsets[i])
+                   for i, l in enumerate(layers)]
+        assert all(50 <= l["thickness_nm"] <= 110 for l in shifted)
+        rear = [dict(l, thickness_nm=l["thickness_nm"]*scale) for l in matched]
+        plate = dict(layers=shifted, back_layers=rear, angle_deg=peak["angle_deg"],
+                     substrate_n=1.52, substrate_thickness_nm=1e6, polarization="p")
+        direct = solve(dict(plate, task="backside", wavelength_nm=532, coherence=1))["result"]
+        assert abs(direct["T"]-peak["value"]) < 1e-10
+        pump = dict(source="synthetic", shape="gaussian", center_THz=frequency, fwhm_THz=.005)
+        row = solve(dict(task="etalon", stack=plate, spectrum=pump, samples=128))["result"]["rows"][0]
+        assert row["changes"]["T"] < 1e-8 and row["T"] > .15
+        print(json.dumps(dict(layer_radius_nm=radius, gaussian_T=row["T"])))

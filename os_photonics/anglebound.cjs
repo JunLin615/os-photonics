@@ -6,7 +6,7 @@ const check=(ok,msg)=>{ if (!ok) throw new RangeError(msg) }
 
 // Enclose tangential reflection over an interval by a complex disk.
 // The physical intersection with the unit disk is implicit throughout.
-function bound(bounds,n,d,w,pol,a,b,f,g) {
+function bound(bounds,n,d,w,pol,a,b,f,g,radius) {
   function edge(deg) {
     const s=n[0]*Math.sin(deg*pi/180)
     const q=n.map(v=>Math.sqrt((v-s)*(v+s)))
@@ -18,7 +18,7 @@ function bound(bounds,n,d,w,pol,a,b,f,g) {
   // The derivative of log(q_i/q_j) in sin²(angle) has constant sign.
   // For p the ratio is inverted and multiplied by a constant.
   const interfaces=n.slice(1).map((_,i)=>[l,h].map(e=>(e.y[i]-e.y[i+1])/2))
-  const phases=d.map((v,i)=>[f*h.q[i+1],g*l.q[i+1]].map(z=>4*pi*v*z/w))
+  const phases=d.map((v,i)=>[(v*f-radius[i])*h.q[i+1],(v*g+radius[i])*l.q[i+1]].map(z=>4*pi*z/w))
   return bounds(interfaces,phases)
 }
 
@@ -38,7 +38,7 @@ function spectralPanel(media,pair) {
     }
     return [min,max]
   })
-  return (bounds,d,pol,a,b,f,g)=>{
+  return (bounds,d,pol,a,b,f,g,radius)=>{
     const s0=limits[0][0]*Math.sin(a*pi/180)
     const s1=limits[0][1]*Math.sin(b*pi/180)
     const yl=[],yh=[],phases=[]
@@ -49,7 +49,7 @@ function spectralPanel(media,pair) {
       yl.push(Math.log(pol==='s'?q0:lo*lo/q1))
       yh.push(Math.log(pol==='s'?q1:hi*hi/q0))
       if (i>0 && i<=d.length)
-        phases.push([4*pi*d[i-1]*f*q0/right,4*pi*d[i-1]*g*q1/left])
+        phases.push([4*pi*(d[i-1]*f-radius[i-1])*q0/right,4*pi*(d[i-1]*g+radius[i-1])*q1/left])
     }
     const interfaces=yl.slice(1).map((_,i)=>[(yl[i]-yh[i+1])/2,(yh[i]-yl[i+1])/2])
     return bounds(interfaces,phases)
@@ -57,7 +57,7 @@ function spectralPanel(media,pair) {
 }
 
 module.exports=function anglebound({stack,wavelength_nm:w,polarization,range_deg,
-  wavelength_range_nm=[w,w],scale_range=[1,1],quantity='T',limit,max_depth=12,max_intervals=2048}) {
+  wavelength_range_nm=[w,w],scale_range=[1,1],layer_radius_nm,quantity='T',limit,max_depth=12,max_intervals=2048}) {
   check(['R','T'].includes(quantity) && ['s','p'].includes(polarization) &&
     Number.isFinite(limit) && limit>=0 && limit<=1,'Expected R or T and a power ceiling')
   check(Array.isArray(range_deg) && range_deg.length===2 && range_deg.every(Number.isFinite)
@@ -83,7 +83,13 @@ module.exports=function anglebound({stack,wavelength_nm:w,polarization,range_deg
     scale_range.every(Number.isFinite) && scale_range[0]>0 && scale_range[1]>=scale_range[0],
     'Expected positive ordered thickness scale endpoints')
   check((d.length+1)*max_intervals<=1e6,'Angular subdivision budget exceeded')
-  let peak=null
+  const radii=layer_radius_nm??layers.concat(back_layers).map(()=>0)
+  check(Array.isArray(radii)&&radii.length===layers.length+back_layers.length&&
+    layers.concat(back_layers).every(({thickness_nm},i)=>Number.isFinite(radii[i])&&
+      radii[i]>=0&&radii[i]<=thickness_nm*scale_range[0]),'Expected one nonnegative additive tolerance per coating layer')
+  const radius=stack.substrate_thickness_nm===undefined ? radii :
+    [...radii.slice(0,layers.length),0,...radii.slice(layers.length)]
+  let peak=null,corner_evaluations=0
   const cache=new Map(), intervals=[]
   function sample(angle_deg,scale) {
     const key=angle_deg+','+scale
@@ -98,12 +104,36 @@ module.exports=function anglebound({stack,wavelength_nm:w,polarization,range_deg
     }
     return cache.get(key)
   }
+  // Try a feasible signed corner using front-only power sensitivity.
+  // Always re-evaluate the actual plate at that corner. The heuristic
+  // is for violation witnesses only and does not relax the envelopes.
+  if (radii.slice(0,layers.length).some(v=>v>0)) {
+    for (const angle_deg of [...range_deg,(range_deg[0]+range_deg[1])/2]) {
+      const row={wavelength_nm:w,angle_deg,polarization}
+      const sx=n[0]*Math.sin(angle_deg*pi/180)
+      if (n.some(v=>v*v-sx*sx<=1e-12)) continue
+      const slope=require('./slope.cjs')(stack,row)
+      for (const scale of new Set(scale_range)) {
+        const thickness=layers.map(l=>scale*l.thickness_nm)
+        const {gradient}=slope(thickness)
+        const delta_nm=radii.map((v,i)=>i>=layers.length?0:
+          v*Math.sign(gradient[i])*(quantity==='R'?1:-1))
+        const trial=layers.map((l,i)=>({...l,thickness_nm:thickness[i]+delta_nm[i]}))
+        const rear=back_layers.map(l=>({...l,thickness_nm:l.thickness_nm*scale}))
+        const result=solve({...stack,...row,layers:trial,back_layers:rear})
+        const value=result[quantity]
+        corner_evaluations++
+        check(Number.isFinite(value)&&Math.abs(result.balance_error)<1e-8,'Invalid signed corner')
+        if (!peak||value>peak.value) peak={angle_deg,scale,delta_nm,value}
+      }
+    }
+  }
   let leaves=1
   function visit(a,b,f,g,depth) {
     const mid=(a+b)/2, centre=f+(g-f)/2
     const values=[sample(a,f),sample(mid,centre),sample(b,g)]
     if (f!==g) values.push(sample(a,g),sample(b,f))
-    const [lo,hi]=panel ? panel(bounds,d,polarization,a,b,f,g) : bound(bounds,n,d,w,polarization,a,b,f,g)
+    const [lo,hi]=panel ? panel(bounds,d,polarization,a,b,f,g,radius) : bound(bounds,n,d,w,polarization,a,b,f,g,radius)
     const [min,max]=quantity==='R'?[lo,hi]:[1-hi,1-lo]
     check(values.every(v=>v>=min-1e-9 && v<=max+1e-9),'Inconsistent interval and samples')
     const observed=Math.max(...values)
@@ -121,9 +151,11 @@ module.exports=function anglebound({stack,wavelength_nm:w,polarization,range_deg
       }
     } else intervals.push({scale_range:[f,g],range_deg:[a,b],min,max,observed,status})
   }
+  if (peak?.value>limit) return {quantity,limit,wavelength_range_nm,scale_range,range_deg,wavelength_nm:w,
+    polarization,peak,layer_radius_nm:radii,status:'violation',evaluations:corner_evaluations,intervals:[],unresolved:null}
   visit(...range_deg,...scale_range,0)
   const unresolved=intervals.filter(i=>i.status==='unresolved').length
   return {quantity,limit,wavelength_range_nm,scale_range,range_deg,wavelength_nm:w,polarization,peak,unresolved,
     status:peak.value>limit?'violation':unresolved?'unresolved':'bounded',
-    evaluations:cache.size,intervals}
+    layer_radius_nm:radii,evaluations:cache.size+corner_evaluations,intervals}
 }

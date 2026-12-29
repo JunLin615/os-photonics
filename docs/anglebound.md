@@ -83,3 +83,34 @@ thickness. Split a broad wavelength range manually if it stays unresolved.
 包络。用频率端点分别积分高斯两尾，区间外按被动器件全部透射计入上界。
 这里不包含独立层差、折射率标定误差、角度漂移或未建模的谱线。界限使用
 普通双精度，未做形式化舍入证明。
+
+## Additional individual errors / 各层独立残差
+
+Optional layer_radius_nm lists absolute tolerances in nm, front layers
+then back layers, excluding the substrate. The physical thickness is
+scale times nominal plus δ, |δ| ≤ radius for each layer independently.
+The lowest possible thickness must be nonnegative. The phase ranges
+include the full error box. Subdivision still splits angle and common
+scale only. A remaining unresolved box is not evidence of a violation.
+
+For propagating front layers, evaluate the signed corner suggested by
+the front-only power derivative at three angles and the common scale
+endpoints. These trials leave the back additive error at zero. Recheck
+the resulting **actual plate**, with coherence and rear coating, before
+reporting a violation. An early witness returns no intervals and null
+unresolved. The peak includes delta_nm for a signed trial, otherwise
+the offsets are zero. Neither this heuristic nor the corner probes find
+a guaranteed maximum. Check fabrication limits separately.
+
+Run `python examples/multiangle.py`. For the fixed 36 layers, p,
+40–50°, 531.99–532.01 nm, common scale 0.99–1.01 and no extra rear
+error, the synthetic front radius 0.001 nm passes the 0.148 test.
+0.005 nm is unresolved. At 0.05 nm an explicit 50°, 0.99 corner gives
+0.1581873 transmission even after 5 GHz Gaussian averaging. All front
+thicknesses remain between 50 and 110 nm. These test radii explore
+sensitivity and are not estimates of manufacturing capability.
+
+各层在共同厚度比例之后另加独立有符号残差，先列前膜再列后膜，略过基底。
+各层相位取完整范围，但只对入射角和共同倍率二分。导数仅用于寻找可复算
+的违规实例。返回未解决时不能认定为失败。上述合成算例中，0.05 nm 残差
+就足以使匹配后膜的方案超过 15% 泄漏限值，不代表真实工艺的发生概率。
