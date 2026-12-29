@@ -1623,3 +1623,8 @@ with TemporaryDirectory() as root:
     assert responses == [pure, coherency_bounds(packet,.5,0), limit]
     bad = subprocess.run(reader,input='{"wavelength_nm":633}',text=True,capture_output=True)
     assert bad.returncode and not bad.stdout and "expected ensemble" in bad.stderr
+
+finite_steps = {"task":"walkoff","source":"synthetic","stack":{"wavelength_nm":532,"polarization":"p","angle_deg":45,"substrate_n":1.5,"substrate_thickness_nm":1000000,"coherence":1,"layers":[{"n":[2,0.03],"thickness_nm":80},{"n":1.45,"thickness_nm":93}]},"waist_nm":300000,"slit_nm":[420000,750000],"angular_samples":64,"slit_layer_steps":[{"layer":0,"delta_nm":-80},{"layer":0,"delta_nm":30},{"layer":1,"delta_nm":12}]}
+changed = solve(finite_steps)["result"]["angular"]
+assert changed["slit_T_per_nm"][1] < 0 and changed["slit_step_T"][2] > changed["slit_T"]
+print("Finite layer slit",changed["slit_T"],changed["slit_step_T"])

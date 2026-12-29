@@ -250,3 +250,20 @@ near(slitNormal.transmission.slit.passed/slitNormal.transmission.total,.68268949
     reference:{source:"synthetic",range:[.25,.5]}}}).angular
   for(const v of matched.pair.transmission.range)near(v,matched.slit_T)
 }
+
+{
+  const base={"task":"walkoff","source":"synthetic","stack":{"wavelength_nm":532,"polarization":"p","angle_deg":45,"substrate_n":1.5,"substrate_thickness_nm":1000000,"coherence":1,"layers":[{"n":[2,0.03],"thickness_nm":80},{"n":1.45,"thickness_nm":93}]},"waist_nm":300000,"slit_nm":[420000,750000],"angular_samples":64,"slit_layer_steps":[{"layer":0,"delta_nm":-80},{"layer":0,"delta_nm":30},{"layer":1,"delta_nm":12}]}
+  for(const polarization of ["s","p"]) {
+    const stack={...base.stack,polarization}
+    const r=run({...base,stack}).angular
+    base.slit_layer_steps.forEach(({layer,delta_nm},j)=>{
+      const layers=stack.layers.map((v,i)=>i===layer?{...v,thickness_nm:v.thickness_nm+delta_nm}:v)
+      const full=run({...base,slit_layer_steps:undefined,stack:{...stack,layers}}).angular
+      near(r.slit_step_T[j],full.slit_T,1e-12)
+    })
+    if(polarization==="p")check(r.slit_step_T[2]>r.slit_T&&r.slit_T_per_nm[1]<0)
+  }
+  let rejected=false
+  try {run({...base,slit_layer_steps:[{layer:0,delta_nm:-81}]})}catch(e){rejected=true}
+  check(rejected)
+}
