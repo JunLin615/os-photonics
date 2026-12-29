@@ -7,6 +7,10 @@ const input={wavelength_nm:1550,n_core:1.8,n_clad:1,radius_nm:350,
   focus:{na:0.9,n:1,focal_length_nm:10000,ex:grid(1),ey:grid(0)}};
 const r=fiberport(input);
 console.log(r.pupil_W,r.fine.forward,r.forward_to_pupil,r.backward_to_pupil,r.forward_delta);
+for (const tilt_xy of [[0.25,0],[0,0.25]]) {
+  const trial=fiberport({...input,tilt_xy,max_relative_drop:0.05});
+  console.log(tilt_xy,trial.alignment);
+}
 ```
 
 ## English
@@ -84,3 +88,49 @@ cross-polarization and a known bidirectional superposition.
 coarse 对应原始像元中心，fine 在两角方向各细分两份。示例入瞳功率
 3.37734×10⁻¹³ W，前后向投影比例为 0.78105 和 0.02822，角积分加密
 令前向比例变化 0.00413。测试覆盖双向已知叠加场和独立焦场面积积分。
+
+## Tilt and displacement / 倾斜和位移
+
+For focus only, tilt_xy = [tx,ty] gives **direction cosines** of the fiber
+axis in lab coordinates, with positive longitudinal component. The plane
+pivots at center_nm in lab coordinates. The mode axes rotate by the shortest
+rotation taking +z into the fiber axis. Rotate each ray and both complete
+field vectors into this frame before taking transverse components. The
+Debye weights remain in the original pupil coordinates. Translation phase
+is k times the lab ray dotted with center_nm. Nonzero tilt requires
+tx² + ty² + (NA/n)² < 1 so the full pupil illuminates the front face.
+The independently sampled trace option expects fields already in local
+coordinates. The prescribed-field entrance approximation still applies.
+
+Set max_relative_drop in [0,1) to compare this pose against zero offset,
+zero tilt with the same pupil. relative_drop is one minus the ratio of
+summed forward projected powers. Negative means improvement. This tests
+one pose, with no assumption of monotonic loss or optimal centering.
+drop_drift is the absolute coarse to fine change of this relative drop.
+Status is within or outside, and unresolved if the distance to the target
+is at most drop_drift or the center has a phase sampling warning. Also
+unresolved with null drop if either centered forward ratio to pupil power
+is at most 10⁻¹⁴ or no larger than the absolute centered refinement change.
+These tests are sampling diagnostics. They cannot bound aliasing or
+the effect of missing facet scattering.
+
+For the synthetic x-polarized example above the two tilts give 5.583% and
+4.570% drops. Increasing the input grid from 8×12 to 32×48 gives 5.643%
+and 4.631%, preserving opposite decisions at 5%. The tilted, displaced
+complex-pupil test integrates E and H on the rotated physical disk
+independently of the angular transform.
+
+仅 focus 支持 tilt_xy，给出纤轴在实验室坐标下的两个方向余弦，
+轴向分量取正。端面绕实验室坐标 center_nm 旋转，模式基按从 +z
+到纤轴的最小旋转确定。对每条光线的方向、电场和磁场做完整旋转，
+保留原入瞳权重与中心平移相位。非零倾角要求 tx² + ty² + (NA/n)² < 1，
+避免背入射。samples 则直接采用端面局部坐标。仍采用给定场近似。
+
+可选 max_relative_drop 取 [0,1) 内数值。以同一入瞳零偏移零倾角为基准，
+relative_drop 为前向两偏振投影总功率的相对降幅，负值表示改善。
+每次只判定一个姿态，不假定中心最优或单调。若距限值不超过粗细网格降幅差
+drop_drift，或中心相位采样告警，返回 unresolved。若任一基准投影比
+不超过 10⁻¹⁴ 或其加密绝对变化量，降幅同时返回 null。该诊断不能界定混叠
+或遗漏端面散射引入的误差。上述合成例沿 x、y 倾斜分别下降 5.583%、
+4.570%，改用 32×48 入瞳后为 5.643%、4.631%，在 5% 限值两侧。
+测试另以倾斜及偏移圆盘上的实空间电磁场独立积分核验复振幅。
