@@ -33,6 +33,7 @@ module.exports=function cubereceiver({
   const [W,H]=size_m,area=W*H,d=device.pitch_nm
   const k=2*Math.PI*(device.background_n??1)/device.wavelength_nm
   const carrier=device.basis==='incident'?(device.direction??[0,0,1]):[0,0,0]
+  const leaves=source.moments.flatMap(m=>m.children??[m])
   const radius=Math.max(...source.moments.map(m=>Math.hypot(...m.center_nm.map(x=>Math.abs(x)+d/2))))
   const distance_nm=D*1e9
   const far_zone_terms=[radius/distance_nm,1/(k*distance_nm),k*radius**2/(2*distance_nm)]
@@ -51,15 +52,17 @@ module.exports=function cubereceiver({
       const local=e=>e.map((v,i)=>v-dot(e,u)*(u[i]+axis[i])/(1+c))
       const ex=local(X),ey=local(Y)
       let fx=[0,0],fy=[0,0]
-      for(const {center_nm,moment_nm3,phase_coefficient_nm3} of source.moments) {
-        const ph=phase(-k*dot(u,center_nm))
+      const form=size=>u.reduce((p,v,j)=>p*sinc(k*size*(v-carrier[j])/2),1)
+      const full=form(d),half=leaves.length>source.moments.length?form(d/2):0
+      for(const {center_nm,moment_nm3,phase_coefficient_nm3,octant} of leaves) {
+        const ph=scale(phase(-k*dot(u,center_nm)),octant?half:full)
         for(let j=0;j<3;j++) {
           const z=mul(ph,(phase_coefficient_nm3??moment_nm3)[j])
           fx=add(fx,scale(z,ex[j]))
           fy=add(fy,scale(z,ey[j]))
         }
       }
-      const amplitude=k*k*u.reduce((p,v,j)=>p*sinc(k*d*(v-carrier[j])/2),1)*1e-9*Math.sqrt(I*jac)
+      const amplitude=k*k*1e-9*Math.sqrt(I*jac)
       const project=([re,im],z)=>mul([re,-im],z)
       const F=add(project(analyzer[0],fx),project(analyzer[1],fy))
       collected+=weight*amplitude**2*(norm(fx)+norm(fy))
