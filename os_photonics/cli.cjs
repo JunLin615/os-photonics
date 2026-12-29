@@ -1,6 +1,8 @@
 "use strict";
 
 const kernels = {
+  submie: () => require("./submie.cjs"),
+  fiberhe: () => require("./fiberhe.cjs"),
   phasefit: () => require("./phasefit.cjs"),
   rectscan: () => require("./rectscan.cjs"),
   bandwindows: () => require("./bandwindows.cjs"),

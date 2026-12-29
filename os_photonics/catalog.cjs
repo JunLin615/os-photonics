@@ -481,6 +481,11 @@ module.exports = {
     "description": "Focused sphere multipoles / 聚焦球多极展开",
     "guide": "docs/miefocus.md"
   },
+  "submie": {
+    "group": "Scattering / 散射",
+    "description": "Sphere above a dielectric plane / 透明基底上方球体多极散射",
+    "guide": "docs/submie.md"
+  },
   "interfacebody": {
     "group": "Scattering / 散射",
     "description": "Dipole feedback near a substrate / 基底附近的偶极反馈",
@@ -635,6 +640,11 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "Wigner–Smith delay eigenchannels / 维格纳–史密斯延迟本征通道",
     "guide": "docs/portdelay.md"
+  },
+  "fiberhe": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Vector HE11 fiber mode / 光纤 HE11 矢量模",
+    "guide": "docs/fiberhe.md"
   },
   "fiber": {
     "group": "Modes and ports / 模式与端口",
