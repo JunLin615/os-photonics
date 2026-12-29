@@ -122,3 +122,82 @@ radius_nm × √(π/占用格数)，保持面积一致。
 
 Grid errors are nonmonotone. The automated test uses N = 4 and 8 only.
 网格误差非单调，自动测试只运行 N = 4 和 8。
+
+## Total fields and dissipation / 总场与空间耗散
+
+```js
+const probe = cylinder({...input,polarization:'TE',
+  points_nm:[[0,0],[30,40],[0,-65]],radial_nodes:16})
+console.log(probe.points,probe.area_absorption_nm,probe.area_error_nm)
+```
+
+Use up to 4096 points_nm pairs [x,z] in nm. Exterior points require
+k r ≤ 8. Each result gives position_nm and region (interior, boundary,
+exterior). A boundary point within relative radius 1e−13 of the surface
+uses the inner limit and also returns exterior_limit. This distinction
+matters for normal electric fields and for loss. At the center only
+the m = 0 scalar and m = 1 gradient can contribute. Omit both sampling
+options to retain the original far-field output.
+
+points_nm 可给至多 4096 个 [x,z] 坐标对，单位 nm。外部点要求 k r ≤ 8。
+每点返回 position_nm 与 region（interior、boundary 或 exterior）。
+半径相对差在 1e−13 内的界面点使用内侧极限，另给 exterior_limit。
+法向电场与损耗应区分界面两侧。圆心处只有 m = 0 标量与 m = 1 梯度
+有贡献。省略两项采样参数即保留原远场输出。
+
+E_V_m and H_A_m are peak complex total fields in xyz order, in V/m
+and A/m. Use Z = 376.730313668 Ω / background_n. TE has incident
+Ey = 1 V/m and irradiance 1/(2Z) W/m². TM has incident Hy = 1 A/m
+and irradiance Z/2 W/m². At fixed physical irradiance scale fields
+by the square root of the requested to reported irradiance ratio,
+and loss_W_m3 by that ratio. No heat conversion efficiency is assumed.
+
+E_V_m 和 H_A_m 是按 xyz 排列的总场峰值复振幅，单位 V/m 和 A/m。
+取 Z = 376.730313668 Ω / background_n。TE 入射 Ey = 1 V/m，
+辐照度 1/(2Z) W/m²。TM 入射 Hy = 1 A/m，辐照度 Z/2 W/m²。
+目标辐照度与输出 incident_irradiance_W_m2 的比值记为 η，场乘 √η，
+loss_W_m3 乘 η。未假定热转换效率。
+
+Inside, the regular mode at ρ = r/radius_nm includes ρ^m times the
+normalized Bessel series. Outside, add the exact incident plane wave
+to the outgoing Hankel sum. Restore i^m and differentiate the radial
+and angular factors analytically. For the unit scalar u, derivatives
+D_x,D_z use coordinates kx,kz. Let ε be relative to the host (1 outside).
+In units of the incident electric and magnetic magnitudes, respectively,
+
+内部正则模在 ρ = r/radius_nm 处包含 ρ^m 乘归一化贝塞尔级数。外部
+为精确入射平面波加出射汉克尔级数。恢复 i^m 后，径向与角向因子
+均解析求导。对单位标量场 u，D_x、D_z 按无量纲坐标 kx、kz 求导。
+ε 为相对于背景的介电常数（外侧为 1）。分别以入射电、磁场模为单位，
+
+```text
+TE    E = (0,u,0)                         H = (i D_z u,0,−i D_x u)
+TM    E = (−i D_z u,0,i D_x u) / ε        H = (0,u,0)
+loss_per_nm = k Im(ε) |E|²
+loss_W_m3 = 1e9 × incident_irradiance_W_m2 × loss_per_nm
+```
+
+Optional radial_nodes (2…64) integrates loss_per_nm with Gauss–Legendre
+radial weights including the area Jacobian and 2 max_order + 3 uniform
+angles. area_error_nm subtracts the internal flux absorption_nm from
+area_absorption_nm. The two share modal coefficients. Increase max_order
+and radial_nodes separately and check tangential continuity. A strongly
+truncated incident expansion inside can give a visible jump at the
+boundary even with accurate radial integration.
+
+可选 radial_nodes（2…64）按高斯勒让德径向求积并计入面积雅可比，
+结合 2 max_order + 3 个均匀角度积分 loss_per_nm。area_error_nm 为
+area_absorption_nm 减柱内边界通量给出的 absorption_nm。两者共用模态
+系数。应独立增加 max_order 和 radial_nodes 并检查切向连续性。即使
+径向积分精确，过低的内场展开阶数也会在界面产生明显跳变。
+
+For the example above, center Ey ≈ 1.068897 + 0.416668i V/m.
+The equal-area 7 × 7 finite grid gives 1.067672 + 0.416177i V/m.
+For both polarizations the 16-node area check differs from boundary
+absorption by less than 1e−10 nm. Tests also check plane wave signs
+in a matched host and both tangential fields at [30,40] nm.
+
+上述算例圆心 Ey 约为 1.068897 + 0.416668i V/m，等面积 7 × 7
+finite 网格给出 1.067672 + 0.416177i V/m。两种偏振的 16 节点面积
+核验与边界吸收宽度差均低于 1e−10 nm。测试还核对无反差平面波
+相位符号及 [30,40] nm 处两种场的切向分量。
