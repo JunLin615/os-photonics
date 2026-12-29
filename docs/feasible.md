@@ -1,0 +1,53 @@
+# Continuous witness bounds / 见证片连续反演
+
+```python
+from os_photonics import solve
+case = solve({"task": "examples"})["feasible"]
+case["resolution"] = dict(n=.0051, thickness_nm=.5, witness_scale=.0026)
+r = solve(case)["result"]
+print(r["status"], r["inside"], r["predictions"])
+```
+
+One homogeneous transparent film with wavelength-independent n, positive
+product thickness in nm and a common witness thickness multiplier.
+specimens name the transparent half spaces and mark each deposition as
+witness or product. Supply absolute indices, incident_n defaults to 1.
+All rays must propagate throughout the search. No rear face or instrument
+correction is implicit. The model is a restricted alternative to [inverse](inverse.md)
+when independent hard error limits are defensible.
+
+bounds contains three inclusive pairs, resolution the respective largest
+requested widths. Equal bounds fix a parameter. Each observation identifies
+its specimen, instrument, source, kind (synthetic or measured), quantity R or T
+and split. Use weighted incoherent samples with vacuum wavelength_nm,
+angle_deg from the normal, polarization s or p and positive weight. For fit and
+holdout, value ± abs_error is an allowed power interval. No Gaussian assumption.
+A probe requires neither. Fit observations alone can exclude a box.
+
+For optical admittances Y₀,Y,Ys with Y=q for s and n²/q for p,
+q=√(n²−n₀² sin²θ), the single-layer transmission is
+
+    4 Y₀ Ys / [(Y₀+Ys)² (1−f) + (Y+Y₀ Ys/Y)² f]
+    f = sin²(2π q d/λ)
+
+Include every enclosed sine extremum and both admittance stationary points.
+Bound phase and admittance separately. This relaxes their correlation.
+The search bisects the widest unresolved dimension in resolution units.
+It retains coarse boxes on budget exhaustion (max_boxes defaults to 4096).
+Power bounds include a 1e−10 floating-point cushion, without directed rounding.
+
+* excluded means every box was ruled out.
+* budget means retained boxes still exceed requested widths.
+* covered means the cover includes at least one fully feasible box.
+* possible means all remaining boxes are ambiguous at the requested widths.
+
+Only boxes labeled inside satisfy every fit constraint throughout.
+Predictions include possible boxes too. Disjoint bands preserve holes.
+A holdout outside every band contradicts the stated model and limits.
+Overlap alone does not establish a common explanation of several holdouts.
+
+上例把折射率、成品膜厚和见证片倍率同时视为连续未知量。
+600 nm 反射率 0±0.001 仍允许两个干涉级次。400 nm 的成品反射率预测
+外包络约为 [0,0.01231] 与 [0.34931,0.36764]。把留出值从 0.36 改为
+0.10 后不再重叠，但保留的参数盒完全相同。合成误差限不是置信区间。
+实测时须另行论证色散、样品映射、仪器响应和绝对误差限。

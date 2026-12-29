@@ -549,3 +549,10 @@ grating = solve(dict(examples["conical"], nearfield=dict(
 ridge, groove, middle = grating["nearfield"]["layers"][0]["planes"][4]["points"]
 assert 7.9e8 < ridge["generation_W_m3"] < 8e8
 assert groove["generation_W_m3"] == 0
+
+window = by_name["feasible"]
+assert window["status"] == "covered" and len(window["predictions"][0]["bands"]) == 2
+case = examples["feasible"]
+case["observations"][1]["value"] = .10
+changed = solve(case)["result"]
+assert changed["boxes"] == window["boxes"] and not changed["predictions"][0]["overlap"]

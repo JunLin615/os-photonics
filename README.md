@@ -151,6 +151,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Design and data / 设计和数据
 
+- [feasible](docs/feasible.md) · Continuous witness and product ranges / 见证片与成品连续可行域
 - [refine](docs/refine.md) · Analytic thickness gradients and process ticks / 解析厚度梯度与工艺量化
 - [bandbound](docs/bandbound.md) · Uniform spectral mean bounds / 等波长权重的宽带透射范围
 - [anglebound](docs/anglebound.md) · Power limits over continuous incidence angles / 连续角度区间功率限值
