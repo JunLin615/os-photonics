@@ -194,3 +194,21 @@ points_m 是 bench 下的材料质心，optical_points_m 是光学积分点。op
 为积分点加权质心减材料加权质心。假设各切割部分内部均匀发热。省略统一的 cell_volume_m3
 和完整立方格边向量 edges_m。occupied_m3 为材料总体积，volume_error_m3 为该体积减去
 解析球体积。cell_radius_m 取整格对角线，保守估计材料质心至任意格内点的距离。
+
+## Coherent focus / 相干聚焦
+
+For voxeliter only, replace irradiance_W_m2 with focus, e.g.
+`{"power_W":0.001,"na":0.8,"basis":"radial"}` using the [voxfocus](voxfocus.md)
+conventions in the optical frame. Source and device remain at the top level.
+The reference intensity P/λ_medium² scales the squared coherent local field.
+Do not apply the on-axis intensity again. optical.focus (solver.focus in volumegrid)
+includes the incident, absorbed and collected powers. In addition to the source
+power audit, require incident normalization and beam closure relative to input,
+and scattering quadrature agreement relative to scattered watts, within balance_rtol.
+These checks cannot certify local convergence.
+
+用 [focused_volume.py](../examples/focused_volume.py) 对照居中球体解析总吸收，
+再分别改变直径格数与热网格。热学假设整个立方体均质，底面定温，其余绝热。
+顶面平均温升由热源相对底面的一阶矩除以导热系数和横截面积给出。
+map_bias_K 表示网格中心替代真实材料分块质心引起的偏差，
+moment_residual_K 是扣除该偏差后的热解残差。解析球解只校验总吸收，不校验局部热点。
