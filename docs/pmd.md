@@ -138,3 +138,26 @@ a twisted stack and hidden integer phase wraps.
 (1+n²)d/(2c₀)，分别约 2.001385 与 3.252250 fs，差 1.250865 fs。
 测试还核对解析群折射率、有损各向同性膜系相位斜率、扭转层组和
 隐蔽的整周相位绕转。
+
+## Mixed crystal spectra / 混合晶体色散
+
+With solver oblique, use any sequence of [oblique](oblique.md) layer
+types. layer_index_keys lists the order of each layer's spectral indices.
+index_keys retains a common list when possible and becomes null for mixed
+layouts. The material sources and sampled values use the corresponding
+layer order. Axes and bias directions are constant over the sampled band.
+Tabulated slope changes remain subject to the pmd knot check.
+
+```python
+from os_photonics import solve
+layer = dict(bias_axis=[0,0,1], n_plus=1.5, n_minus=1, n_parallel=1,
+             thickness_nm=600)
+case = dict(task="pmd", solver="oblique", side="T", substrate_n=1,
+            wavelength_nm=600, layers=[layer])
+print(solve(case)["result"]["delay_extrema_fs"])
+```
+
+合成圆偏振本征态正入射，两支均处于半波整数倍共振。空气两侧时，
+透射相位对角频率的导数为 (1+n²)d/(2c)，对应约 2.001385 和 3.252250 fs。
+[脉冲测试](../tests/polarpulse.cjs) 对两个入射态分别用有限带宽包络质心复核。
+该解析式仅用于当前无色散共振点。

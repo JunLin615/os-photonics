@@ -1,6 +1,5 @@
 'use strict'
 
-const indexAt = require('./materials.cjs').indexAt
 const solvers = {anisotropic:require('./anisotropic.cjs'),oblique:require('./oblique.cjs')}
 const tau = 2*Math.PI, c = 299.792458
 const positive = x => Number.isFinite(x) && x>0
@@ -49,14 +48,13 @@ module.exports = function polarpulse({solver,stack,omega0_rad_fs,domega_rad_fs,a
   const period_fs = tau/domega_rad_fs, dt_fs = period_fs/N, period_s = period_fs*1e-15
   check(positive(period_s/N),'Unresolved temporal sampling')
   const time_fs = amplitudes.map((_,j) => (j-center)*dt_fs)
-  const keys = solver==='oblique' ? ['n_o','n_e'] : ['n_u','n_v']
+  const spectrum=require('./crystalindices.cjs')(solver,layers)
   const layer_J_m = layers.map(() => 0)
   const normalize = (M,Y) => M.map((row,i) => row.map((z,j) => scale(z,Math.sqrt(Y[i]/front[j]))))
   let previous = 0, recovery_error = 0
   const model = omega => {
     const wavelength_nm = tau*c/omega
-    const values = layers.map(l => ({...l,...Object.fromEntries(keys.map(key =>
-      [key,indexAt(l[key],wavelength_nm)]))}))
+    const values = spectrum.resolve(wavelength_nm)
     function suffix(i) {
       const data = solvers[solver]({wavelength_nm,angle_deg:angle,incident_n:n,
         substrate_n:ns,layers:values.slice(i)})
@@ -86,7 +84,7 @@ module.exports = function polarpulse({solver,stack,omega0_rad_fs,domega_rad_fs,a
     const losses = layers.map((_,i) => flux[i]-flux[i+1])
     losses.forEach((v,i) => { layer_J_m[i] += v })
     return {omega_rad_fs,wavelength_nm,r,t,layer_J_m:losses,
-      indices:values.map(l => keys.map(key => l[key]))}
+      indices:spectrum.report(values)}
   })
 
   const warnings = []
@@ -147,7 +145,7 @@ module.exports = function polarpulse({solver,stack,omega0_rad_fs,domega_rad_fs,a
   return {period_fs,dt_fs,time_fs,bins,reference_planes_nm:planes,
     basis:'fixed tangential x,y power waves',v_convention:'p_conj_s',
     rear_angle_deg:Math.asin(n*Math.sin(theta)/ns)*180/Math.PI,
-    index_keys:keys,sources:layers.map(l => keys.map(k => l[k]?.source??null)),
+    ...spectrum.layout,sources:spectrum.materials.map(row=>row.map(m=>m?.source??null)),
     incident,reflected,transmitted,layer_J_m,absorbed_J_m,balance_error_J_m,recovery_error,
     edge_fraction_limit,warnings}
 }
