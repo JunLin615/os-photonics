@@ -2,6 +2,9 @@
 
 // Public synthetic requests. Keep each independent of local files and network.
 module.exports = {
+  network: {"task":"network","channels":["left:TE0","right:TE0"],"reference_planes_nm":[0,1000],"source":"synthetic","kind":"synthetic","samples":[{"wavelength_nm":500,"S":[[[0,0],[1,0]],[[1,0],[0,0]]]},{"wavelength_nm":600,"S":[[[0,0],[0,1]],[[0,1],[0,0]]]}],"wavelengths_nm":[550]},
+  voxel: {"task":"voxel","wavelength_nm":532,"pitch_nm":20,"cells":[{"ijk":[0,0,0],"n":1.5},{"ijk":[1,0,0],"n":[1.4,0.01]}]},
+  pupilheat: {"task":"pupilheat","source":"synthetic","origin_m":[0,0,0],"axes_bench":[[1,0,0],[0,1,0],[0,0,1]],"device":{"wavelength_nm":500,"dx_nm":250,"dy_nm":250,"ex":[[[1,0]]],"ey":[[[0,0]]],"substrate_n":1.5,"layers":[{"n":[2,0.3],"thickness_nm":80}]}},
   profile: {"task":"profile","stack":{"substrate_n":1,"layers":[{}]},"layer":0,"materials":[{"id":"H","n":2}],"bounds_nm":[100,350],"intervals":40,"tolerance_nm":0.000001,"delta_chi2":1,"observations":[{"id":"a","split":"fit","kind":"synthetic","source":"Airy","specimen":"air film","instrument":"ideal","quantity":"R","value":0,"sigma":0.01,"samples":[{"weight":1,"angle_deg":0,"polarization":"s","wavelength_nm":600}]}],"probes":[{"quantity":"R","samples":[{"weight":1,"angle_deg":0,"polarization":"s","wavelength_nm":400}]}]},
   mie: {"task":"mie","wavelength_nm":532,"radius_nm":150,"n":1.5},
   pupil: {"task":"pupil","wavelength_nm":500,"dx_nm":250,"dy_nm":250,"ex":[[[1,0]]],"ey":[[[0,0]]],"substrate_n":1.5,"layers":[]},

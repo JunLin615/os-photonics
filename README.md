@@ -97,6 +97,9 @@ Run `python examples/dichroic.py` after installation. Each JSON pair is [532 nm 
 ## Coating and device workflows / 膜系与器件流程
 
 - [profile](docs/profile.md) · competing thickness minima / 膜厚多解
+- [network](docs/network.md) · complex two-port tables / 复双端口响应表
+- [voxel](docs/voxel.md) · cubic dielectric cells / 立方介质单元
+- [pupilheat](docs/pupilheat.md) · spatial absorption / 相干膜系吸收分布
 - [materials](docs/materials.md) · sourced optical dispersion / 材料色散
 - [mie](docs/mie.md) · spherical scattering / 单球散射
 - [pupil](docs/pupil.md) · vector beams on films / 矢量光束过膜
@@ -150,3 +153,9 @@ Run `python examples/robust_dichroic.py` for a separate synthetic study. Four ei
 Choose D500 using 42°, 45° and 48° only. Challenge it on disjoint angles including 40° and 50°, with signal samples every 10 nm from 550 through 900. At 50°, p incidence and −1% thickness, D490 leaks 0.20349 despite passing screening. D500 leaks at most 0.10518 on this challenge set, with a minimum mean signal of 0.72857. D510 has only 0.00339 margin on the signal target. The tested points do not guarantee performance between samples.
 
 脚本单独使用合成色散材料、两种偏振与整体膜厚 ±1% 偏差。不同离散波长、角度和偏振样本等权。筛选时先选 D500，再换一组不重叠的角度并增加波长样本。D490 在 50°、p 偏振和膜厚偏薄时漏光升至 20.35%，超过示例限值。D500 在这组条件下仍满足两项目标。该比较不代表连续区间保证或实测结果。
+
+## Spatial exchange / 空间误差
+
+With both packages installed, run `python examples/spatial_heat.py`. Sample one periodic cell with synthetic peak electric amplitudes in V/m. Integrate absorption in a lossy film, collapse depth onto the front plane and map the integrated powers to two triangles. Refining the optical pixel quadrature from 1 to 8 subdivisions per axis leaves 1.402384 mW and the power centroid unchanged within rounding. The upper-right node changes from 0.43858 to 0.37944 mW. The diagonal crosses pixels, so integrating the nodal weight needs more resolution than integrating total power. The example verifies the independent shape function min(x/L,y/W). The finest value remains a numerical approximation.
+
+两仓联算将单周期相干吸收分布投影到两个三角形。像素细分时总功率与质心稳定，右上节点功率却仍有变化。跨越三角形边界的像素需要进一步细分才能准确分配热源。算例单独核对节点形函数、投影距离及总功率，未模拟膜深温差。

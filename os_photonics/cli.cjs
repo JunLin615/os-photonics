@@ -1,6 +1,9 @@
 "use strict";
 
 const kernels = {
+  network: () => require("./network.cjs"),
+  voxel: () => require("./voxel.cjs"),
+  pupilheat: () => require("./pupilheat.cjs"),
   profile: () => require("./profile.cjs"),
   mie: () => require("./mie.cjs"),
   pupil: () => require("./pupil.cjs"),
