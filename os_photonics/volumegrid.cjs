@@ -45,7 +45,7 @@ function ballBox(lo,hi) {
   return Math.min(full,Math.max(0,volume))
 }
 
-module.exports = function volumegrid({optical,grid,max_cells=100000,weights=false}) {
+module.exports = function volumegrid({optical,grid,max_cells=100000,weights=false,rotate=false}) {
   const {frame,origin_m,shape,spacing_m} = grid
   check(frame==='bench' && vector(origin_m) && vector(shape) &&
     shape.every(n=>Number.isSafeInteger(n) && n>0) &&
@@ -63,8 +63,11 @@ module.exports = function volumegrid({optical,grid,max_cells=100000,weights=fals
   const {source,points_m,power_W,total_W,edges_m,cell_volume_m3,centroid_m} = volume
   const sphere=volume.geometry==='sphere_parts'
   const basis=sphere?volume.axes_bench:edges_m
-  check(basis.every(e=>e.filter(x=>x!==0).length===1),
-    'Only axis-aligned source cells are supported')
+  const aligned=basis.every(e=>e.filter(x=>x!==0).length===1)
+  check(typeof rotate==="boolean"&&(aligned||(!sphere&&rotate)),
+    'Rotated full cubes require rotate=true, partial spheres must be aligned')
+  const oriented=aligned?null:require("./orientedbox.cjs")(optical.axes_bench)
+  let clips=0
   const side=sphere?null:Math.hypot(...edges_m[0])
   const receiver=sphere?Array(product(shape)).fill(0):null
   const radius=volume.radius_m
@@ -75,12 +78,13 @@ module.exports = function volumegrid({optical,grid,max_cells=100000,weights=fals
   const moment = [0,0,0]
   function overlaps(center,j) {
     const h = spacing_m[j], p = center-origin_m[j]
-    const lo = p-side/2, hi = p+side/2
+    const half=side*(oriented?oriented.extent[j]:.5)
+    const lo = p-half, hi = p+half
     check(Number.isFinite(hi) && hi>lo,'Unresolved source coordinates')
     const list = []
     for (let i=Math.max(0,Math.floor(lo/h));i<Math.min(shape[j],Math.ceil(hi/h));i++) {
       const width = Math.min(hi,(i+1)*h)-Math.max(lo,i*h)
-      if (width>0) list.push([i,width])
+      if (width>0) list.push([i,oriented?[(i*h-p)/side,((i+1)*h-p)/side]:width])
     }
     return list
   }
@@ -114,9 +118,13 @@ module.exports = function volumegrid({optical,grid,max_cells=100000,weights=fals
   }
   for (let s=0;s<points_m.length;s++) {
     const [xs,ys,zs] = sphere?sphereParts(s):points_m[s].map(overlaps)
+    if(oriented){
+      clips+=xs.length*ys.length*zs.length
+      check(clips<=100000,"Reduce oriented cube overlap candidates")
+    }
     let fraction = 0
     for (const [z,dz] of zs) for (const [y,dy] of ys) for (const [x,dx] of xs) {
-      const overlap=sphere?ballBox([dx[0],dy[0],dz[0]],[dx[1],dy[1],dz[1]])*radius**3:dx*dy*dz
+      const overlap=oriented?cell_volume_m3*oriented.fraction([dx,dy,dz]):sphere?ballBox([dx[0],dy[0],dz[0]],[dx[1],dy[1],dz[1]])*radius**3:dx*dy*dz
       if (!overlap) continue
       const f=overlap/(sphere?sourceVolumes[s]:cell_volume_m3), p=f*power_W[s]
       fraction += f

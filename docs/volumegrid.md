@@ -11,7 +11,7 @@ print(mapped["total_W"], mapped["shift_m"], mapped["grid"])
 Pass optical as a [voxelheat](voxelheat.md) request without sheet_z_m.
 Each source cube carries uniform absorbed density. The receiver grid
 uses the bench frame, minimum corner origin_m, positive integer shape
-[nx,ny,nz] and positive spacing_m. Cubes must be aligned with the
+[nx,ny,nz] and positive spacing_m. By default cubes must be aligned with the
 receiver axes, which permits signed axis permutations. The default
 max_cells budget is 100000 receiver cells. The mapping adds each
 source wattage times the overlap volume fraction, then divides by the
@@ -190,3 +190,27 @@ not resolve subcell gradients, large internal jumps or expansion.
 算例分别采用径向和方位偏振、4³ 和 6³ 热网格。热学介质均匀，球体仅为光学
 吸收支撑。回传用球内体积交叠分数，校验两侧功率乘温升之和一致。
 收敛只说明给定离散下的固定点残差较小。未验证真实材料参数或热稳定性。
+
+## Tilted full cubes / 任意朝向的完整体素
+
+Set rotate=true for full cubes with a right-handed orthonormal
+axes_bench frame in optical. Keep the thermal grid in bench coordinates.
+The entire illumination and object rotate together. To change incidence
+relative to the object, change the optical solve separately. Partial
+sphere cells still require alignment.
+
+Intersect each cube with each candidate thermal box in source pitch
+units. Clip its convex faces at the six planes and close every cut with
+a polygon. Triangulate the faces and sum tetrahedron volumes from an
+interior point. Use the original uniform source density. Do not
+renormalize partial coverage. A limit of 100000 candidate intersections
+applies to oblique grids. Near-coincident crossings within 1e−14 pitch
+are merged on cut faces. This uses floating-point geometry. Extreme
+bench offsets relative to pitch can lose precision.
+
+运行 node tests/rotatedgrid.cjs。绕 z 轴转 45°，与原立方体等大同心的
+接收盒仅覆盖 2(√2−1)≈82.84%，其余功率明确未映射，不交付热网格。
+再使体对角线沿台架 z 轴，按 z 跨度三等分，首尾两块是角部四面体，
+功率分数应为 1/6、2/3、1/6。安装 [指定版本的 Physics](voxelheat.md)
+后可用 python examples/sheet_mean.py 核对该例冷端散热与顶面温升。
+倾斜和裁切不会改善光场离散。

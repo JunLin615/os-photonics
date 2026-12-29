@@ -45,3 +45,22 @@ for n in (2,4,8,16):
     assert abs(ratio-(1-4/n**2))<1e-4
     print(json.dumps(dict(depth_cells=n,absorbed_W=P,sheet_mean_K=surface,
                           bulk_mean_K=bulk,continuum_bias_K=bias,bias_fraction=ratio)))
+
+
+# Tilt a single cube so its body diagonal follows the bench z-axis.
+# The first and last third of its extent each contain a tetrahedron.
+a,b,c = 2**-.5,6**-.5,3**-.5
+optical = dict(case,device=dict(device,cells=device["cells"][:1]),
+               axes_bench=[[a,b,c],[-a,b,c],[0,-2*b,c]])
+del optical["sheet_z_m"]
+grid = dict(frame="bench",origin_m=[-L,-L,-1.5*c*L],spacing_m=[2*L,2*L,c*L],shape=[1,1,3])
+mapped = solve(dict(task="volumegrid",optical=optical,grid=grid,rotate=True,weights=True))["result"]
+assert mapped["status"] == "mapped"
+fractions = dict(mapped["transfer"][0])
+assert all(abs(fractions[i]-v)<1e-11 for i,v in enumerate([1/6,2/3,1/6]))
+out = thermal(dict(kind="thermal",grid=dict(mapped["grid"],k_W_mK=k,
+                                           faces={"z-":dict(temperature_K=ambient)})))
+expected = mapped["total_W"]*(1.5*c*L)/(4*L**2*k)
+assert abs(sum(out["environment_W"])/mapped["total_W"]-1)<1e-5
+assert abs(out["temperature_K"][-1]-ambient-expected)<1e-9
+print(json.dumps(dict(tilted=fractions,top_rise_K=out["temperature_K"][-1]-ambient)))
