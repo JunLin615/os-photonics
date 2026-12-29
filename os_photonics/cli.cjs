@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  modeexposure: () => require("./modeexposure.cjs"),
   portmesh: () => require("./portmesh.cjs"),
   crossedgap: () => require("./crossedgap.cjs"),
   cubereceiver: () => require("./cubereceiver.cjs"),

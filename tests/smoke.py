@@ -1416,3 +1416,9 @@ for result in (wide,anchored):
     assert result["phase_rad"][0]<truth<result["phase_rad"][1]
 assert anchored["phase_rad"][1]-anchored["phase_rad"][0]<.0031
 print("Common offset slope",wrong["phase_rad"],wide["phase_rad"],anchored["phase_rad"])
+
+receiver = by_name["modeexposure"]
+assert receiver["expected_e"] == [375000,375000]
+assert abs(receiver["temporal_variance"]-.5)<1e-10
+assert receiver["area_expected_e"] == [500000,500000]
+print("Moving pupil",receiver["expected_e"],receiver["rejected_e"])
