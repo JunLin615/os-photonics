@@ -35,3 +35,17 @@ for (const substrate_n of [[1.4,0.01],0.4]) {
   try { solve({...input,stack:{substrate_n}}) } catch(e) { rejected=e instanceof RangeError }
   check(rejected)
 }
+
+// Hide the exact full-transmission peak inside the manufacturing interval.
+const joint={...input,range_deg:[33.29,33.31],scale_range:[0.995,1.002]}
+check(solve({...joint,max_depth:0}).status==='unresolved')
+const tested=solve(joint)
+check(tested.status==='violation' && tested.peak.scale>0.995 && tested.peak.scale<1.002)
+const area=tested.intervals.reduce((total,{range_deg:[a,b],scale_range:[f,g]})=>
+  total+(b-a)*(g-f),0)
+check(Math.abs(area-0.02*0.007)<1e-14)
+for (const scale_range of [[1,-1],[0,1],[1,0.5]]) {
+  let rejected=false
+  try { solve({...joint,scale_range}) } catch(e) { rejected=e instanceof RangeError }
+  check(rejected)
+}

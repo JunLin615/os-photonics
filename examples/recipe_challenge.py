@@ -57,3 +57,13 @@ if __name__ == "__main__":
             print(json.dumps(dict(scale=scale, polarization=pol, peak_sample=bound["peak"],
                                   interval_count=len(bound["intervals"]),
                                   upper=max(i["max"] for i in bound["intervals"]))))
+
+    # Joint continuous check of the common deposition scale and angle.
+    for pol in ("s", "p"):
+        joint = solve(dict(task="anglebound", wavelength_nm=532, stack=wide["stack"],
+                           polarization=pol, range_deg=[40, 50], scale_range=[0.99, 1.01],
+                           limit=0.15, max_depth=18))["result"]
+        assert joint["status"] == "bounded"
+        print(json.dumps(dict(polarization=pol, peak=joint["peak"],
+                              rectangles=len(joint["intervals"]),
+                              upper=max(i["max"] for i in joint["intervals"]))))
