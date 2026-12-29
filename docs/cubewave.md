@@ -327,3 +327,15 @@ the end cells of this thermal discretization.
 原格、只分低格、只分高格、全分的温差分别约 +36、−1316、+1423、+61 µK。
 局部单格细化可能破坏抵消，甚至改变符号。需同时考虑几何对称和接收量，
 保留原格空间误差警告。以上为合成离散对照，未确认连续温差。
+
+### Repeated solves / 重复求解
+
+Within one batch or session, up to 512 integrated Green tensor blocks
+are reused in least-recently-used order. The key includes the signed or
+symmetry-reduced offset, host wavenumber times interaction pitch, quadrature
+order and optional incident carrier vector. Contrast, source, origin phase,
+matrix assembly and field solve are evaluated for each request. No cache
+files or caller-owned objects are retained.
+
+同一批次或会话的偏振及材料扫描可复用格林张量积分，缓存限 512 块。
+改变归一化格距、格间偏移、积分阶数或基函数载波时相应积分重算。
