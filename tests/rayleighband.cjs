@@ -66,3 +66,54 @@ for (const bad of [{spectrum:[[600,1],[600,1]]},{spectrum:[[500,0],[600,0]]},
   try { band({...input,...bad}) } catch (e) { rejected=e instanceof RangeError }
   check(rejected,'unsafe input')
 }
+
+// Incident power per solid angle. Compare directly with the Fresnel
+// interface integral in cos(theta), no grating or thin-film solver.
+const cap={source:'synthetic',device:{period_nm:180,thickness_nm:80,fill:1,
+  ridge_n:1.5,groove_n:1,incident_n:1.5,substrate_n:1},lines:[[500,1],[630,2]],
+  divergence:{half_angle_deg:50},cone:{axis:[0,0,1],na:0.9},panels:2}
+const through=band(cap)
+const extent=1-Math.cos(50*Math.PI/180), open=(1-Math.sqrt(1-1/2.25))/extent
+const accepted=(1-Math.sqrt(1-0.9**2/2.25))/extent
+const zeroth=through.orders.find(o=>o.side==='T')
+near(zeroth.open_weight,open)
+near(zeroth.accepted_weight,accepted)
+near(through.above_critical_R,1-open)
+near(through.above_critical_T,0)
+near(through.missed,through.T-through.collected)
+function fresnel(stop) {
+  const count=12000
+  let sum=0
+  for (let j=0;j<count;j++) {
+    const c=1-stop*extent*(j+0.5)/count, t=Math.sqrt(1-2.25*(1-c*c))
+    const s=(1.5*c-t)/(1.5*c+t), p=(c-1.5*t)/(c+1.5*t)
+    sum+=1-(s*s+p*p)/2
+  }
+  return stop*sum/count
+}
+near(through.T,fresnel(open),1e-6)
+near(through.collected,fresnel(accepted),1e-6)
+
+// The two lines see different film indices. Verify absolute weighting
+// and that taking the line mean commutes with the angular integral.
+const dispersive=band({...cap,device:{...cap.device,ridge_n:{source:'synthetic',
+  samples:[[500,1.3,0.02],[630,1.7,0.1]]}}})
+const [blue,red]=dispersive.by_line
+check(Math.abs(red.A-blue.A)>0.02,'line response')
+near(dispersive.A,(blue.A+2*red.A)/3)
+near(dispersive.R+dispersive.T+dispersive.A,1)
+
+// Above 600 nm the first order is closed at normal incidence but opens
+// for part of a 10 degree cone. A sparse azimuth grid misses that sector.
+const line=band({source:'synthetic',device,lines:[[630,1]],divergence:{half_angle_deg:10,azimuths:2}})
+const first=line.orders.find(o=>o.m===1 && o.side==='T')
+check(first.power>0 && first.open_weight>0 && first.open_weight<1,'open angular sector')
+check(line.status==='unresolved' && line.by_line[0].geometry_error>0.1,'geometry alias')
+const geometry=line.by_line[0].geometry.find(o=>o.m===1 && o.side==='T')
+near(geometry.open,0.30402645,1e-6)
+for (const invalid of [{lines:[[500,0]]},{spectrum:input.spectrum},{divergence:{half_angle_deg:91}},
+  {device:{...cap.device,angle_deg:5}},{cone:{axis:[0.6,0,0.8],na:0.1}}]) {
+  let rejected=false
+  try { band({...cap,...invalid}) } catch (e) { rejected=e instanceof RangeError }
+  check(rejected,'unsupported cone or lines')
+}
