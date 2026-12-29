@@ -600,3 +600,38 @@ for(const k of ['R','T','A']){
     check(rejected,'unsupported dual mode')
   }
 }
+
+// Eliminate high longitudinal fields without propagating their full
+// Maxwell state. Compare to both the static and full dynamic references.
+{
+  const post={...checker,indices:[[1,3],[1,1]],static_cell:{subdivisions:8}}
+  const basal=crossed(post), enriched=crossed({...post,longitudinal_harmonics:4})
+  const gap=r=>Math.abs(r.static_cell.graded.crossed_minus_slab_R[0])
+  check(gap(enriched)<gap(basal)/8 && enriched.longitudinal.added_modes===72 &&
+    enriched.longitudinal.residual<1e-10,'isolated post')
+  const cell={...checker,indices:[[1,3,1],[1,3,3],[1,1,1]],period_nm:75}
+  const low=crossed(cell), reduced=crossed({...cell,longitudinal_harmonics:2})
+  const full=crossed({...cell,harmonics:2})
+  const cross=r=>Math.hypot(...find(r,0,0,'R').jones[1][0])**2
+  check(Math.abs(reduced.R[0]-full.R[0])<Math.abs(low.R[0]-full.R[0])/4 &&
+    Math.abs(cross(reduced)-cross(full))<Math.abs(cross(low)-cross(full))/50,
+    'compare omitted fields at identical material bandwidth')
+  near(reduced.longitudinal.min_k_over_material_k,16/3)
+  near(reduced.loss.flat(2),Array(8).fill(0))
+  // Exchanging unequal periods rotates the eliminated gradient directions.
+  const probe={...cell,period_y_nm:100,angle_deg:19,azimuth_deg:31,
+    shift_x_nm:16,shift_y_nm:-5,longitudinal_harmonics:3}
+  const a=crossed(probe)
+  const b=crossed({...probe,period_nm:100,period_y_nm:75,azimuth_deg:121,
+    shift_x_nm:5,shift_y_nm:16,indices:[[1,1,1],[1,3,3],[1,3,1]]})
+  for (const o of a.orders) near(o.jones,find(b,-o.n,o.m,o.side).jones)
+  const invariant={...cell,indices:[[1,3]]}
+  const stripe=crossed(invariant)
+  const enhanced=crossed({...invariant,longitudinal_harmonics:4})
+  for (const o of stripe.orders) near(o.jones,find(enhanced,o.m,o.n,o.side).jones)
+  for (const change of [{period_nm:410},{longitudinal_harmonics:1},{indices:[[[1,.1]]]}]) {
+    let fail=false
+    try { crossed({...cell,longitudinal_harmonics:2,...change}) } catch(e) { fail=e instanceof RangeError }
+    check(fail,'invalid longitudinal tail')
+  }
+}

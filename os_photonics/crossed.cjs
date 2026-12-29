@@ -171,7 +171,7 @@ function geometric(A,B) {
   }
   throw new RangeError('Unresolved dual factorization')
 }
-function medium(rows,orders,H,dx,dy,dual) {
+function transverse(rows,orders,H,dx,dy,dual) {
   const N=orders.length
   const columns=array(rows[0].length,x=>rows.map(row=>row[x]))
   let {operator:X,blocks:xBlocks}=crossedRule(rows,H,orders,dx,dy,'m',true)
@@ -185,8 +185,46 @@ function medium(rows,orders,H,dx,dy,dual) {
     X=geometric(X,U)
     Y=geometric(Y,V)
   }
+  return {X,Y,xBlocks,yBlocks}
+}
+
+// Static condensation of omitted longitudinal transverse fields.
+// With U the unit high-order wavevectors, constrain U*D_high=0 and
+// retain E_high=U a. The Schur complement preserves Hermitian symmetry.
+function condense(rows,dx,dy,dual,tail) {
+  const {all,low,high,unit,h}=tail
+  const {X,Y}=transverse(rows,all,h,dx,dy,dual)
+  const N=low.length,J=high.length
+  const C=matrix(J),D=matrix(J,2*N),F=matrix(2*N,J),G=matrix(2*N)
+  for (const [a,M] of [X,Y].entries()) {
+    high.forEach((i,r)=>{
+      high.forEach((j,s)=>{
+        for (const b of [0,1]) C[r][2*s+b]+=unit[r][a]*M[i][2*j+b]*unit[s][a]
+      })
+      low.forEach((j,s)=>{
+        D[r].set(scale(read(M[i],j),unit[r][a]),2*(s+a*N))
+        F[s+a*N].set(scale(read(M[j],i),unit[r][a]),2*r)
+      })
+    })
+    low.forEach((i,r)=>low.forEach((j,s)=>G[r+a*N].set(read(M[i],j),2*(s+a*N))))
+  }
+  const correction=solve(C,D)
+  const residual=norm(combine(product(C,correction),D,-1))/Math.max(1,norm(D))
+  check(residual<1e-9,'Unresolved longitudinal elimination')
+  return {operator:combine(G,product(F,correction),-1),residual}
+}
+
+function medium(rows,orders,H,dx,dy,dual,tail) {
+  const N=orders.length
   const {operator:Z}=crossedRule(rows,H,orders,dx,dy,'m',false)
   const inverse=solve(Z,eye(N))
+  if (tail) {
+    const {operator,residual}=condense(rows,dx,dy,dual,tail)
+    const zero=matrix(N)
+    const {A,B}=operators(orders,zero,zero,inverse)
+    return {A,B:combine(B,operator),residual}
+  }
+  const {X,Y,xBlocks,yBlocks}=transverse(rows,orders,H,dx,dy,dual)
   return {...operators(orders,X,Y,inverse),X,Y,Z,inverse,xBlocks,yBlocks}
 }
 
@@ -280,6 +318,8 @@ function staggered(rows,orders,nx,ny,dx,dy) {
 module.exports=function crossed(request) {
   const {staggered_grid:grid,staggered_audit:audit=false,nearfield,receiver,beam,coherent,static_cell,...base}=request
   check(typeof audit==='boolean' && (!audit || grid!==undefined),'Audit needs a staggered grid')
+  if (base.longitudinal_harmonics!==undefined)
+    check(grid===undefined && beam===undefined,'Use longitudinal enrichment without staggered_grid or beam')
   if (beam!==undefined)
     check(grid===undefined && nearfield===undefined && receiver===undefined &&
       (base.angle_deg??0)===0 && (base.azimuth_deg??0)===0,
@@ -475,6 +515,26 @@ function run(request,grid,hybrid) {
     q0=ni*Math.cos(theta)
   }
   const front=exterior(ni,orders), back=exterior(ns,orders)
+  let tail
+  const h=request.longitudinal_harmonics
+  if (h!==undefined) {
+    check(Number.isInteger(h) && h>H && h<=4 && profiles.length===1 &&
+      grid===undefined && nearfield===undefined && rows.every(r=>r.every(e=>e[1]===0)),
+      'Use a higher longitudinal cutoff through 4 with one real dielectric layer and Fourier far fields')
+    const width=2*h+1
+    const all=array(width*width,i=>{
+      const m=i%width-h,n=Math.floor(i/width)-h
+      return {m,n,K:[sx+m*w/px,sy+n*w/py]}
+    })
+    const low=[],high=[]
+    all.forEach(({m,n},i)=>(Math.max(Math.abs(m),Math.abs(n))<=H?low:high).push(i))
+    const magnitudes=high.map(i=>Math.hypot(...all[i].K))
+    const maxIndex=Math.sqrt(Math.max(...rows.flat().map(e=>e[0])))
+    const ratio=Math.min(...magnitudes)/maxIndex
+    check(ratio>1,'Longitudinal tail reaches a material light cone')
+    const unit=high.map((i,j)=>all[i].K.map(t=>t/magnitudes[j]))
+    tail={all,low,high,unit,h,ratio}
+  }
   const load=solve(combine(I,back.Y),combine(I,back.Y,-1))
   // Fold each slab onto the termination below it. The auxiliary
   // forward/backward coordinates do not change across a layer boundary.
@@ -489,7 +549,7 @@ function run(request,grid,hybrid) {
   for (const p of profiles.slice().reverse()) {
     const x=p.dx%px/px,y=p.dy%py/py
     material=(hybrid?hybrid.sites:grid)?staggered(p.rows,orders,gx,gy,x,y):
-      medium(p.rows,orders,H,x,y,dual)
+      medium(p.rows,orders,H,x,y,dual,tail)
     const {r,t,count}=propagate(material,2*pi*p.d/w,extra)
     const through=solve(combine(I,product(r,rho),-1),t)
     steps.unshift({through,below:rho,count,medium:nearfield&&layers?material:null})
@@ -547,6 +607,9 @@ function run(request,grid,hybrid) {
   const incident={direction:[sx/ni,sy/ni,q0/ni],s_axis:[-s,c,0],
     p_axis:[c*q0/ni,s*q0/ni,-Math.sin(theta)]}
   const local={}
+  if (tail) local.longitudinal={harmonics:h,added_modes:tail.high.length,
+    min_k_over_material_k:tail.ratio,residual:material.residual,
+    warnings:['quasistatic_tail_only','compare_full_harmonics']}
   if (request.coherent!==undefined)
     local.coherent=interfere(request.coherent,{scatter,orders,front,ni,q0,c,s})
   if (nearfield!==undefined) {
