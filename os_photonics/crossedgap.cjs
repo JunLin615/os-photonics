@@ -92,7 +92,16 @@ module.exports=function crossedgap({source,device,gap_nm:d,gap_n:g=1,atol,incide
   }
   check(select===undefined || evanescent_min===undefined,'Choose select or evanescent_min')
   if (evanescent_min!==undefined) info.evanescent=filtered(evanescent_min)
-  if (select!==undefined) info.selection=choose(select,closed,full,filtered,w,H)
+  if (select!==undefined) {
+    const refine=select?.compare_harmonics
+    check(refine===undefined || (refine===2 && H===1 && theta===0 && full.ports.length===4),
+      'Compare H=1 to H=2 at normal incidence with only exterior zero orders')
+    info.selection=choose(select,closed,full,filtered,w,H)
+    if (refine!==undefined) {
+      const high=ports({source,device:{...complete,harmonics:refine}})
+      info.selection.refinement=compareSupports(select,info.selection,full,high,w)
+    }
+  }
   if (!network.S) return {...info,status:'unresolved',S:null}
   const S=network.S.map((row,i)=>row.map((z,j)=>scale(z,signs[i]*signs[j])))
   const error=S.map((row,i)=>row.map((z,j)=>difference(z,full.S[i][j])))
@@ -116,13 +125,13 @@ module.exports=function crossedgap({source,device,gap_nm:d,gap_n:g=1,atol,incide
 function choose(spec,closed,full,filtered,w,H) {
   const pairMode=spec?.metric==='pair_power'
   check(spec && typeof spec==='object' && !Array.isArray(spec) &&
-    Object.keys(spec).every(k=>['metric','tolerance','max_trials','outputs'].includes(k) || (pairMode && k==='pair')),
+    Object.keys(spec).every(k=>['metric','tolerance','max_trials','outputs','compare_harmonics'].includes(k) || (pairMode && k==='pair')),
     'Unknown selection parameter')
   const {metric='amplitude',tolerance,max_trials=4,outputs}=spec??{}
   check(['amplitude','power','pair_power'].includes(metric) && positive(tolerance) &&
     Number.isInteger(max_trials) && max_trials>=1 && max_trials<=8,
     'Use amplitude, power or pair_power, positive tolerance and 1..8 trials')
-  const channels=full.ports.map((p,i)=>String(i)),N=channels.length
+  const channels=full.ports.map((p,i)=>String(i))
   check(outputs===undefined || Array.isArray(outputs) && outputs.length>0 &&
     outputs.every(o=>o && Number.isInteger(o.m) && Number.isInteger(o.n)),
     'Specify a nonempty output channel list')
@@ -242,4 +251,31 @@ function pairResponse(pair,full,rows) {
       return {candidate,worst,achieved,worst_coherence,worst_W:worst*total,nominal_error_W:center*total}
     }
   }
+}
+
+// Evaluate the chosen low-support approximation against an unfiltered
+// larger basis. Both comparisons share a receiver and phase convention.
+// Keep the signed nominal differences (pair mode) and maximize the joint
+// error directly, since the two separate extrema need not coincide.
+function compareSupports(spec,selection,low,high,w) {
+  check(high.ports.length===low.ports.length && low.ports.every((p,i)=>{
+    const q=high.ports[i]
+    return p.side===q.side && label(p)===label(q) &&
+      ['incoming','outgoing','E_in','E_out'].every(k=>
+        Math.hypot(...p[k].map((v,j)=>v-q[k][j]))<1e-10)
+  }) && high.reference_planes_nm.every((v,i)=>v===low.reference_planes_nm[i]),
+    'Harmonic comparison requires identical exterior channels, bases and planes')
+  const {metric,output_indices:rows,chosen,tolerance}=selection
+  const channels=high.ports.map((_,i)=>String(i))
+  const pair=metric==='pair_power'?pairResponse(spec.pair,high,rows):null
+  const compare=r=>pair?pair.compare(r.S):worstCase(r,high,rows,channels,metric,w)
+  const harmonic=compare(low),combined=chosen?compare(chosen):null
+  const omission=chosen?selection.trials.at(-1).worst:null
+  const passive=low.passive_at_1e_8 && high.passive_at_1e_8
+  const stable=passive && chosen!==null && harmonic.worst<=tolerance && combined.worst<=tolerance
+  return {harmonics:2,reference_S:high.S,reference_passive:high.passive_at_1e_8,
+    ...(pair?{pair:pair.info}:{}),harmonic,combined,
+    triangle_bound:chosen?omission+harmonic.worst:null,
+    status:stable?'within_tolerance':'unresolved',
+    warnings:['two_supports_only','no_continuum_error_bound']}
 }
