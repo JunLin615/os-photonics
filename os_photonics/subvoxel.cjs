@@ -113,29 +113,36 @@ function operator(sites,m,k,N) {
 
 // Far powers directly from angular radiation, independent of the pair
 // matrix and extinction. The upward p vector has reversed radial sign.
-function radiate(moments,k,m,N,M) {
+function angularSpectrum(moments,k) {
+  const [x0,y0]=moments[0].center_nm;
+  return (w,q,a,b,ordinary)=>{
+    let S=zero(),P=zero(),Su=zero(),Pu=zero();
+    for (const {center_nm:[x,y,z],moment_nm3:[px,py,pz]} of moments) {
+      const lateral=-k*q*(a*(x-x0)+b*(y-y0)),Z=k*z;
+      const down=scale(phase(lateral+Z*w[0]),Math.exp(-Z*w[1]));
+      const s=sub(scale(py,a),scale(px,b)),p=mul(w,add(scale(px,a),scale(py,b)));
+      const normal=scale(pz,q);
+      S=add(S,mul(down,s));
+      P=add(P,mul(down,add(p,normal)));
+      if (ordinary) {
+        const up=phase(lateral-Z*w[0]);
+        Su=add(Su,mul(up,s));
+        Pu=add(Pu,mul(up,sub(normal,p)));
+      }
+    }
+    return {S,P,Su,Pu};
+  };
+}
+
+function radiate(spectrum,k,m,N,M) {
   let upper_nm2=0,ordinary_nm2=0,supercritical_nm2=0;
   const angles=array(M,j=>phase(2*pi*(j+.5)/M));
-  const [x0,y0]=moments[0].center_nm;
   contour(m,N,(w,v,q,W,kind,rs,rp)=>{
     const ordinary=kind==="ordinary";
     const ts=divide(scale(w,2),add(v,w)),tp=divide(scale(w,2*m),add(v,scale(w,m*m)));
     const factor=2*pi*k**4*W/M;
     for (const [a,b] of angles) {
-      let S=zero(),P=zero(),Su=zero(),Pu=zero();
-      for (const {center_nm:[x,y,z],moment_nm3:[px,py,pz]} of moments) {
-        const lateral=-k*q*(a*(x-x0)+b*(y-y0)),Z=k*z;
-        const down=scale(phase(lateral+Z*w[0]),Math.exp(-Z*w[1]));
-        const s=sub(scale(py,a),scale(px,b)),p=mul(w,add(scale(px,a),scale(py,b)));
-        const normal=scale(pz,q);
-        S=add(S,mul(down,s));
-        P=add(P,mul(down,add(p,normal)));
-        if (ordinary) {
-          const up=phase(lateral-Z*w[0]);
-          Su=add(Su,mul(up,s));
-          Pu=add(Pu,mul(up,sub(normal,p)));
-        }
-      }
+      const {S,P,Su,Pu}=spectrum(w,q,a,b,ordinary);
       const lower=factor*v[0]/(w[0]+w[1])*(abs2(mul(ts,S))+abs2(mul(tp,P)));
       if (ordinary) {
         ordinary_nm2+=lower;
@@ -159,6 +166,7 @@ module.exports=function subvoxel(input) {
       (input.angle_deg!==undefined&&input.angle_deg!==0)||
       (sphere!==undefined&&!(sphere?.center_nm?.[2]>sphere.radius_nm)))
     throw Error("invalid normal incidence, sphere clearance, substrate or numerical controls");
+  const pupil=input.collection===undefined?null:aperture(input.collection,host,g,polarization);
   // voxeliter's free-space far integral is not a power diagnostic for
   // this boundary problem. Reintegrate all channels after feedback.
   const request={sphere,cells,pitch_nm,origin_nm,wavelength_nm,background_n:host,
@@ -202,7 +210,8 @@ module.exports=function subvoxel(input) {
     previous=reflected;
   }
   const {absorption_nm2,moments}=result;
-  const fine=radiate(moments,k,m,2*N,2*M),coarse=radiate(moments,k,m,N,M);
+  const spectrum=angularSpectrum(moments,k);
+  const fine=radiate(spectrum,k,m,2*N,2*M),coarse=radiate(spectrum,k,m,N,M);
   const angular_change=Math.max(...Object.keys(fine).map(key=>Math.abs(fine[key]-coarse[key])))/
     Math.max(Number.MIN_VALUE,fine.scattering_nm2);
   const balance_error_nm2=work_nm2-absorption_nm2-fine.scattering_nm2;
@@ -216,5 +225,99 @@ module.exports=function subvoxel(input) {
   return {status,history,work_nm2,absorption_nm2,...fine,balance_error_nm2,
     diagnostics:{...result.diagnostics,grid_refinement_verified:false,green_change,distinct_pairs,angular_change,balance,
       feedback_rtol:tol,quadrature_rtol,panels:2*N,azimuth_nodes:2*M},
-    ...(sphere?{sphere:result.sphere}:{}),moments};
+    ...(sphere?{sphere:result.sphere}:{}),moments,
+    ...(pupil?{collection:collect(pupil,spectrum,k,m,N,M,fine.scattering_nm2,status,quadrature_rtol)}:{})};
 };
+
+
+function aperture(request,host,glass,polarization) {
+  if (!request) throw Error("invalid collection");
+  const expected=[1,polarization==="x"?1:-1,0,0];
+  const {side="substrate",na,inner_na=0,azimuth_deg=0,span_deg=360,
+    analyzer,stokes=expected}=request;
+  if (!["upper","substrate"].includes(side)||!positive(na)||na>(side==="upper"?host:glass)||
+    !Number.isFinite(inner_na)||inner_na<0||inner_na>=na||!Number.isFinite(azimuth_deg)||
+    Math.abs(azimuth_deg)>360||!positive(span_deg)||span_deg>360||
+    !Array.isArray(stokes)||stokes.length!==4||stokes.some((v,j)=>v!==expected[j])||
+    (analyzer!==undefined&&(!Array.isArray(analyzer)||analyzer.length!==3||
+      !analyzer.every(Number.isFinite)||Math.abs(Math.hypot(...analyzer)-1)>1e-14)))
+    throw Error("invalid annulus, azimuth sector, analyzer or Stokes inconsistent with x/y drive");
+  return {side,na,inner_na,azimuth_deg,span_deg,analyzer:analyzer??null,host,stokes};
+}
+
+function collect(pupil,spectrum,k,m,N,M,total,sourceStatus,tol) {
+  const {host,...config}=pupil;
+  const {side,na,inner_na,azimuth_deg,span_deg,analyzer}=config;
+  const top=side==="upper",lo=inner_na/host,hi=na/host;
+  const U=Math.sqrt((m-1)*(m+1)),center=azimuth_deg*pi/180,span=span_deg*pi/180;
+  // Project electric amplitudes before squaring for nearly dark analyzers.
+  let project;
+  if (analyzer) {
+    const [Q,A,B]=analyzer;
+    const c=Math.sqrt((1+Math.abs(Q))/2);
+    project=Q>=0?(x,y)=>add(scale(x,c),mul(y,[A/(2*c),-B/(2*c)])):
+      (x,y)=>add(mul(x,[A/(2*c),B/(2*c)]),scale(y,c));
+  }
+  function render(panels,count,shift) {
+    const angles=span_deg===360?
+      array(count,j=>[...phase(center+span*(j+shift)/count),span/count]):
+      voxel.quadrature(count).map(({mu,weight})=>[...phase(center+span*mu/2),span*weight/2]);
+    const stokes_nm2=[0,0,0,0];
+    let s_nm2=0,p_nm2=0,ordinary_nm2=0,supercritical_nm2=0,selected_nm2=0;
+    function ring(w,v,q,W,evanescent) {
+      const sFactor=top?[(w[0]-v)/(w[0]+v),0]:divide(scale(w,2),add(w,[v,0]));
+      const pFactor=top?[(m*m*w[0]-v)/(m*m*w[0]+v),0]:divide(scale(w,2*m),add(scale(w,m*m),[v,0]));
+      const radial=k**4*W*(top?1:v/(w[0]+w[1]));
+      for (const [a,b,weight] of angles) {
+        const {S,P,Su,Pu}=spectrum(w,q,a,b,top);
+        const s=top?add(Su,mul(sFactor,S)):mul(sFactor,S);
+        // Rotating to +z on the upper side reverses the radial p sign.
+        const p=top?scale(add(Pu,mul(pFactor,P)),-1):mul(pFactor,P);
+        const x=sub(scale(p,a),scale(s,b)),y=add(scale(p,b),scale(s,a));
+        const W0=radial*weight,X=W0*abs2(x),Y=W0*abs2(y);
+        const [u,vv]=mul(conj(x),y);
+        stokes_nm2[0]+=X+Y; stokes_nm2[1]+=X-Y;
+        stokes_nm2[2]+=2*W0*u; stokes_nm2[3]+=2*W0*vv;
+        selected_nm2+=project?W0*abs2(project(x,y)):X+Y;
+        s_nm2+=W0*abs2(s); p_nm2+=W0*abs2(p);
+        if (evanescent) supercritical_nm2+=X+Y;
+        else ordinary_nm2+=X+Y;
+      }
+    }
+    // In host w and u=Im(w), place endpoints at the physical stops.
+    if (lo<1) {
+      const end=Math.min(1,hi);
+      const a=Math.sqrt((1-end)*(1+end)),b=Math.sqrt((1-lo)*(1+lo));
+      const width=(end-lo)*(end+lo)/(a+b);
+      integrate(width,panels,(t,W)=>{
+        const w=a+t;
+        ring([w,0],Math.hypot(w,U),Math.sqrt(Math.max(0,(1-w)*(1+w))),W,false);
+      });
+    }
+    if (hi>1) {
+      const start=Math.max(1,lo);
+      const a=Math.sqrt((start-1)*(start+1)),b=Math.sqrt((hi-1)*(hi+1));
+      const width=(hi-start)*(hi+start)/(a+b);
+      integrate(pi/2,panels,(t,W)=>{
+        const u=a+width*Math.sin(t)**2;
+        ring([0,u],Math.sqrt(Math.max(0,(U-u)*(U+u))),Math.hypot(1,u),
+          W*width*Math.sin(2*t),true);
+      });
+    }
+    const collected_nm2=stokes_nm2[0];
+    return {stokes_nm2,s_nm2,p_nm2,ordinary_nm2,supercritical_nm2,collected_nm2,selected_nm2};
+  }
+  const fine=render(2*N,2*M,.5);
+  function change(row) {
+    return Math.max(...fine.stokes_nm2.map((x,i)=>Math.abs(x-row.stokes_nm2[i])),
+      ...["ordinary_nm2","supercritical_nm2","s_nm2","p_nm2","selected_nm2"]
+        .map(key=>Math.abs(row[key]-fine[key])));
+  }
+  const radial_nm2=change(render(N,2*M,.5)),azimuth_nm2=change(render(2*N,M,.125));
+  const relative=Math.max(radial_nm2,azimuth_nm2)/Math.max(fine.collected_nm2,Number.MIN_VALUE);
+  if (!Number.isFinite(relative)) throw Error("nonfinite pupil response");
+  const status=sourceStatus!=="computed"?"source_unresolved":
+    relative>tol?"quadrature_unresolved":"computed";
+  return {...config,...fine,status,fraction:total?fine.collected_nm2/total:null,
+    diagnostics:{radial_nm2,azimuth_nm2,relative,panels:2*N,azimuth_nodes:2*M}};
+}

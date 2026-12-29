@@ -122,3 +122,91 @@ cannot uniquely separate geometry from discretization.
 多极解，单位 nm²。部分体积球保持总体积。另用格心法生成整格球，体积项为等网格
 体积球与目标球的多极解差，剩余项为整格结果减等体积球解。球心固定，半径变化也会
 改变间隙，故该敏感性不能唯一分离几何误差与离散误差。
+
+
+## Annular and sector collection / 环带与扇区收集
+
+```js
+const run=require("./os_photonics/subvoxel.cjs")
+const two={"task":"subvoxel","wavelength_nm":532,"substrate_n":1.5,"pitch_nm":20,"origin_nm":[0,0,80],"cells":[{"ijk":[0,0,0],"n":[1.5,0.02]},{"ijk":[8,2,1],"n":1.7}],"collection":{"inner_na":1.1,"na":1.4,"analyzer":[0,0,1],"span_deg":60,"azimuth_deg":0}}
+const r=run(two)
+console.log(r.status,r.collection)
+```
+
+Optional collection uses the same fixed lab x,y frame as
+[submie](submie.md). side defaults to "substrate", or use "upper".
+The accepted transverse NA is inner_na (default zero) through na.
+The azimuthal sector has center azimuth_deg (default 0, ±360°)
+and full width span_deg in (0,360°], default 360°. Azimuth runs from
++x toward +y on **both** sides and wraps across zero. The top-level
+polarization selects the x or y input. Explicit collection.stokes must
+match that pure input. The analyzer, if given, is a unit 3-vector on
+the Poincaré sphere, e.g. [−1,0,0] selects y, [0,0,1] selects (1,i)/√2.
+
+可选 collection 沿用 submie 的固定实验室 x,y 基。side 默认 substrate，亦可取 upper。
+横向 NA 从 inner_na（默认零）到 na。扇区中心 azimuth_deg 默认 0，宽度 span_deg
+默认 360°，允许跨零点。两侧均从 +x 向 +y 计角。顶层 polarization 选 x 或 y，
+显式入射 stokes 只能与之相同。可选 analyzer 为庞加莱球单位方向，
+[−1,0,0] 选 y，[0,0,1] 选 (1,i)/√2。
+
+We coherently sum all dipole contributions **within** a direction,
+rotate each ray to the objective axis keeping its local azimuthal basis
+fixed, then sum powers across directions. This reverses the upper-side
+p component before mapping radial and azimuthal components into lab x,y.
+s_nm2 and p_nm2 are local polarization powers. stokes_nm2=[I,Q,U,V] uses
+Q=|Ex|²−|Ey|² and U+iV=2 Ex* Ey after transport and integration.
+selected_nm2 integrates the squared analyzer projection, or equals
+collected_nm2 without an analyzer. fraction divides collected_nm2 by all
+scattering, null when total scattering vanishes. No background or detector
+loss is included. Multiply nm² by 10⁻¹⁸ and incident W/m² for W.
+
+每个方向内相干求和。理想物镜保持局部方位基不变，把各光线转向光轴，上方 p 分量
+先反号。各方向之间按功率积分。s_nm2、p_nm2 为局部偏振截面，实验室基 Stokes
+按上式计算。selected_nm2 为检偏后截面，未检偏时与 collected_nm2 相同。
+fraction 为检偏前收集量占全部散射的比例。未计背景和探测器损耗。
+
+Check collection.status in addition to the source status. Split the
+radial quadrature at the critical circle and integrate in host w or
+Im w. Use periodic azimuth nodes with a shifted coarse grid for the
+full circle, Gauss nodes over the exact angular interval for sectors.
+Halve radial panels and angular count separately at fixed moments.
+The largest Stokes or channel changes divided by collected_nm2 are
+tested against quadrature_rtol. A weak selected channel may need more
+accuracy. A failing source gives source_unresolved when moments exist.
+These checks do not bound spatial or material errors.
+
+独立检查 collection.status。径向在临界圆处分段，整圈用错开粗细网格的周期积分，
+扇区用实际角区间上的高斯积分。在固定偶极矩下分别减半径向面板和方位节点。
+按收集总量归一化各分量变化，同 quadrature_rtol 比较。弱检偏通道需另行加密。
+上游未收敛但已返回偶极矩时标为 source_unresolved。该检查不包含空间离散与材料误差。
+
+### Synthetic checks / 合成对照
+
+Use the sphere above with collection
+`{"inner_na":1.1,"na":1.4,"analyzer":[-1,0,0]}`. At 90 nm center
+height, submie yields 91.872667 nm² collected and 14.613595 nm² selected.
+The voxel differences below have opposite signs in these two channels.
+
+对上节球体加此环带与正交线检偏，球心高度 90 nm。多极参考解的收集与检偏截面
+分别为 91.872667 和 14.613595 nm²。下表为体素减多极解，两路偏差符号相反。
+
+| diameter cells / 直径格数 | Δ collected nm² / 收集 | Δ selected nm² / 检偏 |
+|---|---:|---:|
+| 2 | −0.506950 | +0.435565 |
+| 3 | −0.389614 | +0.226136 |
+| 4 | −0.264936 | +0.144285 |
+
+For the two-site example the circular analyzer selects 0.000213452 nm²
+at sector center 0° and 0.003129635 nm² at 90°. This compares the same
+fixed input with different angular stops. Rotating sites, input and
+sector together preserves circular power and reverses Q,U at 90°.
+Changing span_deg to 360 gives quadrature_unresolved at azimuth_nodes=12
+despite a passing source. Set azimuth_nodes=24 for the full annulus.
+Its 0.009806930 nm² selected power agrees with six disjoint 60° sectors
+within 10⁻¹² nm². The tests separately check a narrow-sector circular
+sign against the transmitted x dipole at 45° azimuth.
+
+双格样例在扇区中心 0° 和 90° 时，圆检偏截面分别为 0.000213452 与 0.003129635 nm²。
+保持输入不变，只改变角窗。若将结构、入射偏振和扇区同步转动 90°，圆检偏功率不变，
+Q 和 U 反号。整环时默认 12 个基础方位节点仍提示未收敛，改为 24 后与六个扇区
+之和相差不到 10⁻¹² nm²。另以单偶极窄扇区解析极限核对圆偏振符号。
