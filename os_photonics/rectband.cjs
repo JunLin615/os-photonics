@@ -54,7 +54,8 @@ function sweep(input,degree,scale_nm,center) {
     const relative_rad=phase+tau*frequency_THz*delay*1e-3-delta_rad;
     if (!(Math.max(Math.abs(relative_rad),Math.abs(delta_rad))<1e10))
       throw new RangeError('unresolved differential phase');
-    samples.push({frequency_THz,wavelength_nm,Ex_n_eff:x.n_eff,Ey_n_eff:y.n_eff,delta_rad,relative_rad});
+    samples.push({...(input.interface_check?{Ex_witness:x.witness_n_eff,Ey_witness:y.witness_n_eff}:{}),
+      frequency_THz,wavelength_nm,Ex_n_eff:x.n_eff,Ey_n_eff:y.n_eff,delta_rad,relative_rad});
   }
   return {status:'tracked',samples,min_overlap,degree,scale_nm,...integrate(samples,input)};
 }
@@ -67,6 +68,8 @@ module.exports=function rectband(p) {
       !a.every(z=>Array.isArray(z)&&z.length===2&&z.every(Number.isFinite))||
       !(sq(a[0])+sq(a[1])>0)||!Number.isFinite(sq(a[0])+sq(a[1])))
     throw new RangeError('need even 4..16 intervals, bandwidth/carrier in [1e-10,0.25], length nm and two modal power waves');
+  if (p.interface_check!==undefined && typeof p.interface_check!=='boolean')
+    throw new RangeError('interface_check must be boolean');
   const input={...p,delay_fs,phase_rad,intervals:N};
   // Validate the physical guide and freeze its center-frequency scales.
   const ref=rectbound({...input,polarization:'Ex'});
@@ -107,6 +110,7 @@ module.exports=function rectband(p) {
     visibility:compensated.visibility,peak_plus_W:compensated.input_W/2+Math.hypot(x,y)};
   const basis=comparison(sweep(input,D-2,scale,center));
   const shifted=comparison(sweep(input,D,ref.shifted.scale_nm,center));
-  return {...info,status:'tracked',fine,max_midpoint_error_rad,compensation,
+  const independent=p.interface_check?require('./rectbasis.cjs')(input,fine.samples,integrate):undefined;
+  return {...info,...(independent?{interface_check:independent}:{}),status:'tracked',fine,max_midpoint_error_rad,compensation,
     frequency:comparison({...coarse,status:'tracked'}),basis,shifted};
 };
