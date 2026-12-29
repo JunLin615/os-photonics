@@ -132,3 +132,133 @@ solve and distinguish iteration exhaustion from angular aliasing.
 81 格共有 243 个复未知数、16 次算子作用，基底约占 50,544 字节。
 功率残差约为 −4.28e−9 nm²。形状误差未单调下降。测试还与三格直接解
 核对复场、偶极矩和功率，并区分迭代耗尽和角采样不足。
+
+## Partial-volume sphere / 球面部分体积离散
+
+```python
+from os_photonics import solve
+case = dict(task="voxeliter", wavelength_nm=532,
+            sphere=dict(radius_nm=50, n=[1.5, 0.01], diameter_cells=4))
+r = solve(case)["result"]
+if r["status"] == "converged":
+    print(r["scattering_nm2"], r["absorption_nm2"], r["sphere"])
+    irradiance_W_m2 = 1000
+    watts = [irradiance_W_m2 * 1e-18 * m["absorption_nm2"] for m in r["moments"]]
+    print(sum(watts))  # about 1.091e-13 W
+```
+
+Use sphere in place of cells, pitch_nm and origin_nm for one homogeneous
+nonmagnetic sphere. Specify absolute index n, positive radius_nm and integer
+diameter_cells D from 2 to 11. center_nm defaults to [0,0,0]. The host,
+illumination, phase reference, GMRES limits and angular controls are unchanged.
+The grid spans the diameter with pitch h=2R/D. A site represents each cube
+with nonzero material volume. The same max_cells limit applies before GMRES.
+For example D=7 needs 275 sites, exceeding the default 256. The extra real
+self interaction requires one additional quadratic setup pass.
+
+For each cube integrate exact circular slice areas along each axis with
+Gauss–Legendre order 12 by default (sphere.order from 2 to 48). Split the
+integration at circle contacts with edges and corners. Average the three
+volume estimates and use the first moments for the material centroid.
+Each optical quadrature point moves radially outward from that centroid
+by a common scale capped halfway to the sphere surface. Bisection matches
+the volume-weighted mean squared radius 3R²/5. This matches the second
+moment in the weak-scattering form factor. No fit to Mie data is used.
+
+### Interaction and absorption
+
+Let Vᵢ be clipped volume, ε=(n/background_n)², k the host wavenumber and
+α₀=3Vᵢ(ε−1)/(4π(ε+2)). Apply radiation reaction to this reduced volume,
+α=α₀/(1−2ik³α₀/3). The pair tensor G is evaluated at the shifted points.
+Add a real symmetric self block to the interaction at each point,
+
+```text
+Dᵢ = [T(rᵢ) − Σⱼ≠ᵢ Re G(rᵢ−rⱼ) Vⱼ] / Vᵢ
+T(r) = 4π { [P(j₀(q)−j₁(q)/q)−2/3] I + P j₂(q) û ûᵀ }
+q = k|r|,  P = cos(kR) + kR sin(kR)
+```
+
+Here r is relative to the sphere center and û is radial. At the center
+use j₁(q)/q → 1/3 and j₂(0)=0. T is the real principal-value integral of
+the outgoing dyadic over the sphere. The scalar convolution inside is
+4π(P j₀(q)−1)/k² for its real part. This follows by matching the regular
+interior Helmholtz solution for a unit spherical source to an outgoing
+exterior. Apply k²I plus the Hessian and restore the spherical contact term
+4πI/3. The correction integrates a uniform polarization density exactly in
+the real interaction. Leaving the imaginary part unchanged retains the
+discrete radiation balance. Rapid spatial variation remains unresolved.
+
+Each moment records ijk, optical center_nm, material_centroid_nm,
+fill_fraction and material_volume_nm3. Use the material centroid when
+collapsing the occupied part to one thermal point. Neither point specifies
+a fully filled cube. The existing cubic voxelheat transfer requires explicit
+cells and does not import this geometry. The local approximation uses
+
+```text
+material_field = 3 exciting / [ε+2 − i k³ Vᵢ (ε−1)/(2π)]
+absorption_density_per_nm = k Im(ε) |material_field|²
+```
+
+Multiply density by material volume in nm³ for nm². Multiply by incident
+irradiance in W/m² and 10⁹ for W/m³ inside the occupied part. Integrating
+density checks the dipole-loss conversion. sphere.cell_l1_error_nm2 sums
+absolute cell discrepancies. Check balance_error_nm2 separately using
+incident work and angular radiation. The density check shares the same
+exciting fields. It cannot establish local accuracy near a resonance.
+
+### Synthetic comparison / 合成对照
+
+Run `node tests/voxeliter_sphere.cjs --table` to reproduce the comparison
+with [Mie](mie.md) for a 50 nm sphere in air at 532 nm, +z incidence and
+x polarization, using 8 × 16 angular nodes. Each arrow compares an equal-volume
+center mask with the clipped sphere. Percent errors are signed. The two
+discretizations differ in pitch and cost. For D=4 the site count doubles
+and the number of unordered pairs increases from 496 to 2016.
+
+| n | D | Sites / 点数 | Scattering / 散射 % | Absorption / 吸收 % | Extinction / 消光 % |
+|---|---:|---:|---:|---:|---:|
+| 1.05 + 0.001i | 4 | 32 → 64 | +.289 → −.018 | −.185 → +.005 | −.106 → +.002 |
+| 1.5 + 0.01i | 3 | 19 → 27 | +.796 → −.129 | +.513 → −.579 | +.703 → −.278 |
+| 1.5 + 0.01i | 4 | 32 → 64 | +.327 → −.076 | −.459 → −.357 | +.068 → −.168 |
+| 1.5 + 0.01i | 5 | 81 → 117 | +.815 → −.054 | +.513 → −.238 | +.716 → −.115 |
+| 1.5 + 0.01i | 6 | 136 → 184 | +.904 → −.042 | +.739 → −.173 | +.850 → −.085 |
+| 2 + 0.1i | 4 | 32 → 64 | +2.345 → −.277 | −.547 → −2.410 | +.768 → −1.440 |
+
+For the example, clipped-volume scattering and absorption are 222.085 and
+109.059 nm². Doubling slice order to 24 changes both by less than 10⁻⁶ nm².
+The test also checks every cell against the electrostatic sphere field
+3/(ε+2) at 500 µm in a host of index 1.2. Higher contrast gives a clear
+counterexample for absorption. Check each channel independently. Numerical
+balance, exact second moment and accurate geometry do not guarantee a
+resolved internal field or equal-cost improvement.
+
+### 中文说明
+
+用 sphere 代替 cells、pitch_nm 和 origin_nm，限于单个非磁均匀球体。给出绝对折射率 n、
+正半径 radius_nm、直径格数 diameter_cells（2 至 11）。球心 center_nm 默认原点。
+背景、照明相位原点、角采样与 GMRES 预算不变。格距 h=2R/D，每个与球有非零交叠
+体积的立方格占一个点，仍按 max_cells 限制求解规模。D=7 需 275 点，超过默认 256 点。
+实自作用修正额外需要一次平方复杂度的预计算。
+
+沿三轴分别积分圆截面与矩形相交的精确面积，在圆接触边或角处拆段，以高斯求积计算
+体积与一阶矩，sphere.order 默认 12，允许 2 至 48。取三次体积估计的平均值。
+从材料质心沿径向调整光学积分点，以质心到球面距离的一半为位移上限，二分求解统一的
+缩放系数，使体积加权均方半径为 3R²/5。这约束了弱散射形状因子的二阶矩，未拟合 Mie 数据。
+
+按上式用实际材料体积 Vᵢ 计算静态极化率及其辐射修正。实对称自作用项 Dᵢ 取解析球内
+格林张量主值积分与离散实部求和之差再除以 Vᵢ。球内均匀标量源的解与球外出射解匹配后，
+取实部，作用 k²I 加二阶导数矩阵，再加球形接触项 4πI/3，可得上式 T。修正只对均匀极化
+密度的实部相互作用精确。保持虚部不变以保留离散辐射平衡。
+
+每个 moment 给出网格编号 ijk、光学积分点 center_nm、材料质心 material_centroid_nm、
+填充率和实际材料体积。若将热源压缩为点，应用材料质心。现有 voxelheat 限完整立方格，
+不能直接接收该球体几何。按上式计算材料内场及单位体积吸收截面。密度乘实际材料体积
+得到 nm²，乘入射辐照度（W/m²）和 10⁹ 得材料内 W/m³。cell_l1_error_nm2 为逐格换算
+绝对误差之和。该检查共用激励场，还须另查入射做功与辐射得到的 balance_error_nm2。
+
+上表用空气中半径 50 nm 的球，532 nm 波长，+z 入射、x 偏振，角网格 8 × 16。
+箭头从等体积格心阶梯球指向部分体积球，列出相对 Mie 的带符号百分比误差。D=4 时点数
+加倍，点对从 496 增至 2016。示例散射及吸收为 222.085 与 109.059 nm²。切片阶数加倍
+至 24 后两者变化均小于 10⁻⁶ nm²。测试还在背景折射率 1.2、波长 500 µm 下逐格对照静电
+球内场。高反差例中吸收误差明显增大，应逐通道检查。几何和总功率核对通过仍不能保证
+局域场精度或相同计算量下的改进。
