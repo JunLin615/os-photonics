@@ -63,32 +63,72 @@ function reciprocal([a,b]) {
   return scale([a,-b],1/(a*a+b*b))
 }
 
-// Quadratic form for symmetric Fourier matrices of the centered binary cell.
-function imaginaryForm(matrix, v) {
+function product(a,b) {
+  return a.map(row => array(b[0].length,j =>
+    row.reduce((s,v,k) => add(s,mul(v,b[k][j])),zero)))
+}
+
+// Im(v* M v) for complex Fourier matrices including lateral phase.
+function imaginaryForm(matrix,v) {
   let sum = 0
   for (let i=0; i<v.length; i++) {
     for (let j=0; j<v.length; j++) {
-      sum += matrix[i][j][1]*(v[i][0]*v[j][0]+v[i][1]*v[j][1])
+      const [x,y] = mul(matrix[i][j],v[j])
+      sum += v[i][0]*y-v[i][1]*x
     }
   }
   return sum
 }
 
+function layerMatrix({fill,ridge_n,groove_n,shift_nm=0},period,kx) {
+  check(Number.isFinite(fill) && fill>=0 && fill<=1, 'Require fill in [0,1]')
+  check(Number.isFinite(shift_nm),'Expected finite shift_nm')
+  const shift = (shift_nm%period)/period
+  const ridge = permittivity(ridge_n), groove = permittivity(groove_n)
+  const n = kx.length
+  // Both convolutions use the same absolute origin before inversion.
+  function convolution(a,b) {
+    return array(n,i => array(n,j => {
+      if (i===j) return add(scale(a,fill),scale(b,1-fill))
+      const t = Math.PI*(i-j)
+      const coef = scale(sub(a,b),fill===1 ? 0 : Math.sin(t*fill)/t)
+      return mul(coef,[Math.cos(2*t*shift),-Math.sin(2*t*shift)])
+    }))
+  }
+  const B = convolution(reciprocal(ridge),reciprocal(groove))
+  const C = inverse(convolution(ridge,groove))
+  const Q = array(n,i => array(n,j =>
+    sub(i===j ? [1,0] : zero,scale(C[i][j],kx[i]*kx[j]))))
+  const Binv = inverse(B)
+  return {B,Q,Binv,D:product(Binv,Q),lossy:ridge[1]!==0 || groove[1]!==0}
+}
+
 module.exports = function tm({
-  wavelength_nm, period_nm, thickness_nm, fill, ridge_n, groove_n,
+  wavelength_nm, period_nm, thickness_nm, fill, ridge_n, groove_n, shift_nm, layers,
   incident_n=1, substrate_n=1, angle_deg=0, harmonics=4, slices=80, fields=false
 }) {
-  check([wavelength_nm,period_nm,thickness_nm,incident_n,substrate_n]
+  check([wavelength_nm,period_nm,incident_n,substrate_n]
     .every(v => Number.isFinite(v) && v > 0), 'Positive finite lengths and exterior indices required')
   check(Number.isFinite(angle_deg) && Math.abs(angle_deg)<90, 'Require |angle_deg| < 90')
-  check(Number.isFinite(fill) && fill >= 0 && fill <= 1, 'Require fill in [0,1]')
   check(Number.isInteger(harmonics) && harmonics >= 0 && harmonics <= 16,
     'Require harmonics from 0 to 16')
   check(Number.isInteger(slices) && slices >= 1 && slices <= 1024, 'Require 1 to 1024 slices')
   check(typeof fields === 'boolean', 'fields must be boolean')
-  const ridge = permittivity(ridge_n)
-  const groove = permittivity(groove_n)
-  const h = (2*Math.PI*thickness_nm/wavelength_nm)/slices
+  if (layers!==undefined) {
+    check([thickness_nm,fill,ridge_n,groove_n,shift_nm].every(v => v===undefined),
+      'Choose either a flat profile or layers')
+  }
+  const profiles = layers===undefined ? [{thickness_nm,fill,ridge_n,groove_n,shift_nm}] : layers
+  check(Array.isArray(profiles) && profiles.length>0 && profiles.length<=slices,
+    'Require at least one slice per layer')
+  for (const layer of profiles) {
+    check(layer && Number.isFinite(layer.thickness_nm) && layer.thickness_nm>0,
+      'Positive finite layer thickness required')
+    check(layer.slices===undefined && layer.period_nm===undefined,
+      'Set the common period_nm and total slices at the top level')
+  }
+  const depth = profiles.reduce((s,p) => s+p.thickness_nm,0)
+  check(Number.isFinite(depth),'Total thickness overflow')
   const n = 2*harmonics+1
   const kx0 = incident_n*Math.sin(angle_deg*Math.PI/180)
   const kx = array(n, i => kx0 + (i-harmonics)*wavelength_nm/period_nm)
@@ -97,33 +137,54 @@ module.exports = function tm({
   const flux = front[harmonics][0]/incident_n**2
   check(flux > 0, 'Grazing input is unresolved')
 
-  // For Hy the normal derivative at a z interface is weighted by 1/epsilon.
-  // Across the x steps, use the inverse rule for the discontinuous x derivative.
-  function convolution(a,b) {
-    return array(n,i => array(n,j => {
-      if (i===j) return add(scale(a,fill),scale(b,1-fill))
-      const t = Math.PI*(i-j)
-      return scale(sub(a,b),fill===1 ? 0 : Math.sin(t*fill)/t)
-    }))
-  }
-  const B = convolution(reciprocal(ridge),reciprocal(groove))
-  const C = inverse(convolution(ridge,groove))
-  const Q = array(n,i => array(n,j =>
-    sub(i===j ? [1,0] : zero,scale(C[i][j],kx[i]*kx[j]))))
+  // Align nodes to all layer interfaces. Preserve the total slice count
+  // and allocate by rounded cumulative depth, reserving one per layer.
+  const elements = [], z_nm = [0], layer_slices = []
+  let start = 0
+  profiles.forEach((profile,index) => {
+    const end = start+profile.thickness_nm
+    const last = Math.min(slices-(profiles.length-index-1),
+      Math.max(elements.length+1,Math.round((end/depth)*slices)))
+    const count = last-elements.length
+    const h = (2*Math.PI*profile.thickness_nm/wavelength_nm)/count
+    check(end>start && h>0 && Number.isFinite(h),'Unresolved layer thickness')
+    const element = {...layerMatrix(profile,period_nm,kx),h,index}
+    for (let j=1; j<=count; j++) {
+      elements.push(element)
+      z_nm.push(start+profile.thickness_nm*(j/count))
+    }
+    layer_slices.push(count)
+    start = end
+  })
 
-  // Left multiply B H'' + Q H = 0 by B^-1 so off-diagonal blocks are I.
-  const Binv = inverse(B)
-  const D = array(n,i => array(n,j =>
-    Binv[i].reduce((s,a,k) => add(s,mul(a,Q[k][j])),zero)))
   const blocks = []
   for (let z=0; z<=slices; z++) {
     const exterior = z===0 ? front : z===slices ? back : null
     const weight = exterior ? 0.5 : 1
-    const previous = blocks[z-1]
+    const left = elements[z-1], right = elements[z]
+    const {D,h,Binv} = right ?? left
+    const boundary = left && right && left!==right
+    // At a step, continuity of B H' gives distinct B_left/h_left and
+    // B_right/h_right off-diagonal blocks. Scale the equation on the left
+    // by h_right B_right^-1 to normalize the upper block to I.
+    let previous = blocks[z-1]
+    let coupling, leftMass
+    if (boundary) {
+      coupling = product(Binv,left.B).map(row => row.map(x => scale(x,h/left.h)))
+      leftMass = product(Binv,left.Q)
+      previous = product(coupling,previous)
+    }
     const rows = array(n, i => {
       const row = array(n, j => {
-        let a = scale(D[i][j], weight*h*h)
-        if (i===j) a = sub(a,[2*weight,0])
+        let a
+        if (boundary) {
+          a = add(scale(D[i][j],h*h/2),scale(leftMass[i][j],h*left.h/2))
+          a = sub(a,coupling[i][j])
+          if (i===j) a = sub(a,[1,0])
+        } else {
+          a = scale(D[i][j],weight*h*h)
+          if (i===j) a = sub(a,[2*weight,0])
+        }
         if (exterior) {
           const index = z===0 ? incident_n : substrate_n
           const radiation = mul([0,h/index**2],exterior[j])
@@ -138,7 +199,7 @@ module.exports = function tm({
   }
 
   const Hy = []
-  const absorption = []
+  const absorption = [], layer_absorption = profiles.map(() => 0)
   for (let z=slices; z>=0; z--) {
     Hy[z] = blocks[z].map(row => {
       let a = row[n]
@@ -150,9 +211,14 @@ module.exports = function tm({
     // The discrete dissipated power includes both components of grad H.
     // Assign half of each endpoint's transverse term to its adjacent slice.
     if (z<slices) {
-      const diff = Hy[z].map((v,i) => sub(Hy[z+1][i],v))
-      const transverse = (imaginaryForm(Q,Hy[z])+imaginaryForm(Q,Hy[z+1]))*h/2
-      absorption[z] = (transverse-imaginaryForm(B,diff)/h)/flux
+      const {Q,B,h,index,lossy} = elements[z]
+      absorption[z] = 0
+      if (lossy) {
+        const diff = Hy[z].map((v,i) => sub(Hy[z+1][i],v))
+        const transverse = (imaginaryForm(Q,Hy[z])+imaginaryForm(Q,Hy[z+1]))*h/2
+        absorption[z] = (transverse-imaginaryForm(B,diff)/h)/flux
+        layer_absorption[index] += absorption[z]
+      }
     }
   }
 
@@ -174,6 +240,11 @@ module.exports = function tm({
   check(Number.isFinite(balance_error), 'Nonfinite result, check scales and discretization')
   const result = {method:'TM Fourier inverse rule / lumped linear elements', harmonics,slices,
     R,T,A,balance_error,orders}
-  if (fields) Object.assign(result,{Hy, absorption, dz_nm:thickness_nm/slices})
+  if (layers!==undefined) Object.assign(result,{layer_absorption,layer_slices})
+  if (fields) {
+    Object.assign(result,{Hy,absorption})
+    if (layers===undefined) result.dz_nm = thickness_nm/slices
+    else result.z_nm = z_nm
+  }
   return result
 }
