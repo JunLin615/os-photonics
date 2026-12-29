@@ -252,9 +252,14 @@ function staggered(rows,orders,nx,ny,dx,dy) {
 }
 
 module.exports=function crossed(request) {
-  const {staggered_grid:grid,staggered_audit:audit=false,nearfield,receiver,...base}=request
+  const {staggered_grid:grid,staggered_audit:audit=false,nearfield,receiver,beam,...base}=request
   check(typeof audit==='boolean' && (!audit || grid!==undefined),'Audit needs a staggered grid')
+  if (beam!==undefined)
+    check(grid===undefined && nearfield===undefined && receiver===undefined &&
+      (base.angle_deg??0)===0 && (base.azimuth_deg??0)===0,
+      'Use a normal beam without receiver, nearfield or staggered_grid')
   const result=run({...base,nearfield})
+  if (beam!==undefined) result.beam=require('./crossedbeam.cjs')(beam,base,result,run)
   if (grid!==undefined) {
     const trial=run(base,grid)
     const orders=result.orders.map(o=>{
