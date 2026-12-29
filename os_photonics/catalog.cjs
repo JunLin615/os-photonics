@@ -141,6 +141,11 @@ module.exports = {
     "description": "Spatial coating phase and reflected focus / 膜系空间相位与反射焦斑",
     "guide": "docs/coatedpupil.md"
   },
+  "encircled": {
+    "group": "Free-space fields / 自由空间场",
+    "description": "Encircled energy with missing samples / 缺测下的包围能量",
+    "guide": "docs/encircled.md"
+  },
   "grating": {
     "group": "Scattering / 散射",
     "description": "periodic TE / TE 光栅",

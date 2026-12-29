@@ -122,6 +122,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Free-space fields / 自由空间场
 
+- [encircled](docs/encircled.md) · Encircled energy with missing samples / 缺测下的包围能量
 - [coatedpupil](docs/coatedpupil.md) · Spatial coating phase and reflected focus / 膜系空间相位与反射焦斑
 - [detector](docs/detector.md) · Pixel integration and field coverage / 像元积分与视场覆盖
 - [otf](docs/otf.md) · Optical transfer from pupil or PSF / 瞳面或点扩散函数的光学传递函数
@@ -239,6 +240,16 @@ With [OS Physics at bc78947](https://github.com/JunLin615/os-physics/tree/bc7894
 With both packages installed, run `python examples/spatial_heat.py`. Sample one periodic cell with synthetic peak electric amplitudes in V/m. Integrate absorption in a lossy film, collapse depth onto the front plane and map the integrated powers to two triangles. Refining the optical pixel quadrature from 1 to 8 subdivisions per axis leaves 1.402384 mW and the power centroid unchanged within rounding. The upper-right node changes from 0.43858 to 0.37944 mW. The diagonal crosses pixels, so integrating the nodal weight needs more resolution than integrating total power. The example verifies the independent shape function min(x/L,y/W). The finest value remains a numerical approximation.
 
 两仓联算将单周期相干吸收分布投影到两个三角形。像素细分时总功率与质心稳定，右上节点功率却仍有变化。跨越三角形边界的像素需要进一步细分才能准确分配热源。算例单独核对节点形函数、投影距离及总功率，未模拟膜深温差。
+For volumetric generation use [volumegrid](docs/volumegrid.md) and run
+`python examples/volume_heat.py` with both packages installed. For the
+synthetic two-layer absorber the depth moment predicts a 1.636 K rise.
+A single receiver cell preserves watts but predicts 1.939 K. Two aligned
+cells recover the reference. [Installed comparison](https://github.com/JunLin615/os-photonics/actions/runs/52531763622).
+
+体吸收可用 volumegrid 传入热学规则网格。合成两层吸收体的解析温升约
+1.636 K。单格接收功率守恒，却因深度偏移得到 1.939 K。对齐两格后
+恢复参考值。此处仅验证合成连续介质模型。
+
 ## Optional steady self-heating / 可选稳态自热迭代
 
 After installing both packages run `python examples/self_heat.py`. The reusable API is `os_photonics.feedback.steady(case)` or `python -m os_photonics.feedback` with the same JSON on stdin. Use the example's input dictionary as a template. Point hits must lie on the specified bench surface within max_distance_m. Each point's local layer n, k and thickness follow constant temperature coefficients within valid_K. The substrate stays fixed. The linear network uses links in W/K with prescribed-temperature sinks. Supply all sources as incident rays. The solver assumes local thermalization and no shape change.
