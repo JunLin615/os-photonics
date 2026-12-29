@@ -36,6 +36,11 @@ module.exports = {
     "description": "partially polarized power / 部分偏振功率",
     "guide": "docs/stokes.md"
   },
+  "filmports": {
+    "group": "Coatings / 膜系",
+    "description": "two-sided coherent excitation / 双侧相干照明",
+    "guide": "docs/filmports.md"
+  },
   "design": {
     "group": "Design and data / 设计和数据",
     "description": "compare constrained candidates / 约束下比较方案",

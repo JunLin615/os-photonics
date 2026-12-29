@@ -237,3 +237,5 @@ with TemporaryDirectory() as tmp:
 assert by_name["inverse"]["conditioning"]["rank"] == 1
 assert by_name["inverse"]["conditioning"]["condition_number"] is None
 assert abs(by_name["radiation"]["radiated_W_m"] - 0.6132754218) < 1e-8
+
+assert abs(by_name["filmports"]["absorbed_W_m"] - 0.71486919544) < 1e-9
