@@ -1,6 +1,10 @@
 "use strict";
 
 const kernels = {
+  shellphase: () => require("./shellphase.cjs"),
+  harmonic: () => require("./harmonic.cjs"),
+  slabopen: () => require("./slabopen.cjs"),
+  ordertable: () => require("./ordertable.cjs"),
   linefocus: () => require("./linefocus.cjs"),
   guideopen: () => require("./guideopen.cjs"),
   shellimage: () => require("./shellimage.cjs"),

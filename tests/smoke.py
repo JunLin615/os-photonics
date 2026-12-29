@@ -441,3 +441,26 @@ loss_fit = solve(dict(task="refine", source="synthetic", targets=targets,
 assert loss_fit["training"]["meets_limits"]
 assert loss_fit["holdout"]["binding"]["score"] < -.06
 assert by_name["guideopen"]["status"] == "resolved"
+
+# The separate order reader runs isolated, using only JSON and stdlib.
+import tempfile
+with tempfile.TemporaryDirectory() as tmp:
+    path = Path(tmp) / "orders.json"
+    path.write_text(json.dumps(by_name["ordertable"]), encoding="utf8")
+    reader = Path(__file__).parent.parent / "examples" / "read_orders.py"
+    def read_order(w):
+        query = dict(wavelength_nm=w, angle_deg=0, jones=[[1, 0], [0, 0]],
+                     side="T", axis_deg=41, half_angle_deg=2)
+        return json.loads(subprocess.check_output([sys.executable, "-I", str(reader), str(path)],
+                                                  input=json.dumps(query), text=True))
+    for w in (520, 531):
+        row = read_order(w)
+        assert [o["m"] for o in row["orders"] if o["accepted"]] == [1]
+        exact = solve(dict(examples["ordertable"]["device"], task="orderbeam",
+                           harmonics=3, slices=16, wavelength_nm=w, stokes=[1, 1, 0, 0],
+                           cone=dict(axis=[0, 0, 1], na=1)))["result"]["orders"]
+        target = next(o for o in exact if o["side"] == "T" and o["m"] == 1)
+        assert abs(row["collected"]-target["power"]) < (1e-12 if w == 520 else .001)
+        if w == 531:
+            assert row["interpolation_deficit"] > 0
+    assert read_order(550)["status"] == "outside"

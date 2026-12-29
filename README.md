@@ -188,6 +188,9 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Scattering / 散射
 
+- [shellphase](docs/shellphase.md) · Phase-stepped sphere inversion / 相移反演核壳球
+- [harmonic](docs/harmonic.md) · Oblique Bloch grid / 斜入射 Bloch 网格
+- [ordertable](docs/ordertable.md) · Portable polarized diffraction orders / 可移植偏振衍射级表
 - [linefocus](docs/linefocus.md) · Focused line scattering and heat / 线聚焦散射与吸收
 - [shellimage](docs/shellimage.md) · Finite-aperture core-shell imaging / 有限孔径核壳球成像
 - [shellgrid](docs/shellgrid.md) · Coated sphere voxel mixtures / 核壳球体素混合
@@ -219,6 +222,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [slabopen](docs/slabopen.md) · Fixed-width guide discontinuity / 定厚平板突变辐射
 - [guideopen](docs/guideopen.md) · Open transverse guide radiation / 开放横向导波辐射
 - [guidegdd](docs/guidegdd.md) · Guided channel delay and dispersion / 导波通道延迟与色散
 - [fibertol](docs/fibertol.md) · Fiber alignment tolerances / 光纤对准容差
