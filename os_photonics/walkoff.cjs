@@ -76,7 +76,7 @@ module.exports=function walkoff({source,stack,waist_nm:w,reflection_x_nm:xr=0,
     transmission.bounds=enclose(T,.5,xt,transmission.truncation)
   }
   const residual=1-reflection.total-transmission.total
-  const angular=angular_samples===undefined?undefined:spectrum(stack,w,xr,xt,angular_samples,atol)
+  const angular=angular_samples===undefined?undefined:spectrum(stack,w,xr,xt,angular_samples,atol,radius,n)
   if(angular)angular.minus_rigid={R:angular.R-reflection.total,T:angular.T-transmission.total,
     matched_R:angular.matched_R-reflection.coupled,matched_T:angular.matched_T-transmission.coupled}
   return {source,plane,step_nm:step,reflection,transmission,residual,angular,
@@ -84,7 +84,7 @@ module.exports=function walkoff({source,stack,waist_nm:w,reflection_x_nm:xr=0,
 }
 
 // Coherent 1D flux-normalized spectrum. Resolve both faces in one film.
-function spectrum(stack,w,xr,xt,samples,atol){
+function spectrum(stack,w,xr,xt,samples,atol,radius,returns){
   const {wavelength_nm:lambda,angle_deg=0,polarization,incident_n=1,exit_n=1,
     layers=[],back_layers=[],substrate_n,substrate_thickness_nm:d}=stack
   const index=require("./materials.cjs").indexAt
@@ -99,6 +99,8 @@ function spectrum(stack,w,xr,xt,samples,atol){
   if(edge>=Math.min(ni,ne,ns))throw Error("Angular support crosses cutoff")
   const all=[...layers,{n:substrate_n,thickness_nm:d},...back_layers]
   function integrate(n){
+    const paths=Array.from({length:returns+1},()=>({value:[0,0],slope:[0,0],rest:0}))
+    let tail=0
     const reflected=[0,0],transmitted=[0,0]
     let R=0,T=0,A=0,norm=0
     function add(out,[a,b],phi,w){
@@ -112,14 +114,48 @@ function spectrum(stack,w,xr,xt,samples,atol){
       const adm=m=>polarization==="s"?Math.sqrt(m*m-s*s):m*m/Math.sqrt(m*m-s*s)
       add(reflected,r.r,delta*xr,p)
       add(transmitted,r.t,delta*xt,p*Math.sqrt(adm(ne)/adm(ni)))
+      if(radius!==undefined){
+        const {g}=plate.reflection({...stack,angle_deg:180/Math.PI*Math.asin(s/ni)})
+        if(!(mag(g)<1))throw Error("Angular feedback too large")
+        const weight=p*Math.sqrt(adm(ne)/adm(ni))
+        let amp=mul(r.t,[1-g[0],-g[1]])
+        const mismatch=k0*(Math.sqrt(ns*ns-s*s)-Math.sqrt(ns*ns-s0*s0))*radius
+        for(let j=0;j<=returns;j++){
+          const z=paths[j],beta=(2*j+1)*mismatch
+          add(z.value,amp,delta*xt,weight)
+          add(z.slope,amp,delta*xt,weight*beta)
+          z.rest+=weight*mag(amp)*beta**2/2
+          amp=mul(amp,g)
+        }
+        tail+=weight*mag(amp)/(1-mag(g))
+      }
       R+=p*r.R;T+=p*r.T;A+=p*r.A;norm+=p
     }
-    return {R:R/norm,T:T/norm,A:A/norm,matched_R:(mag(reflected)/norm)**2,
+    let band
+    if(radius!==undefined){
+      // Factor out each path's central longitudinal phase. Bound the
+      // remaining spectral variation by a first derivative and Taylor tail.
+      let upper=0,strongest=0,drift=0
+      for(const [j,z] of paths.entries()){
+        const size=mag(z.value),error=mag(z.slope)+z.rest
+        drift+=error+size*Math.min(2,2*j*k0*Math.sqrt(ns*ns-s0*s0)*radius)
+        upper+=size+error
+        strongest=Math.max(strongest,size)
+      }
+      upper+=tail
+      drift+=2*tail
+      const center=mag(transmitted)
+      band=[(Math.max(0,2*strongest-upper,center-drift)/norm)**2,
+        (Math.min(upper,center+drift)/norm)**2]
+      if(!band.every(Number.isFinite))throw Error("Unresolved angular tolerance")
+    }
+    return {...(band?{matched_T_band:band}:{}),R:R/norm,T:T/norm,A:A/norm,matched_R:(mag(reflected)/norm)**2,
       matched_T:(mag(transmitted)/norm)**2}
   }
   const coarse=integrate(samples),fine=integrate(2*samples)
-  const change=Math.max(...Object.keys(fine).map(k=>Math.abs(fine[k]-coarse[k])))
-  const phase_step=8/(w*samples)*(2*d*edge/Math.sqrt(ns*ns-edge*edge)+Math.max(Math.abs(xr),Math.abs(xt)))
+  const change=Math.max(...Object.keys(fine).map(k=>Array.isArray(fine[k])?
+    Math.max(...fine[k].map((v,i)=>Math.abs(v-coarse[k][i]))):Math.abs(fine[k]-coarse[k])))
+  const phase_step=8/(w*samples)*(2*(d+(radius??0))*edge/Math.sqrt(ns*ns-edge*edge)+Math.max(Math.abs(xr),Math.abs(xt)))
   if(!Number.isFinite(change+phase_step))throw Error("Angular overflow")
   return {...fine,change,phase_step,status:change<=atol&&phase_step<=Math.PI/2?"sampled":"unresolved"}
 }
