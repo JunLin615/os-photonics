@@ -234,3 +234,79 @@ to the requested base grid.
 对应边以导热系数乘截面积除以中心间距相连，背面定温。验证同时平移
 一行一列的温度场及前表面平均温升。示例采用均匀导热率。光学谐波从
 一阶到二阶时总热功率从约 2.09 变为 2.90 μW，不能据此给出可靠热点预测。
+
+## Finite-area absorption / 有限面积吸收
+
+Use the lossy L device above. The following rectangular partition covers
+one period on each axis and crosses a material corner without evaluating
+the field at that corner. 以下例子沿用有损 L 图案。分区覆盖各轴一个周期，
+跨越材料角点，不在角点取场值。
+
+```js
+const partition = {x_nm:[-250,60,110,250],y_nm:[-217.5,-95,-45,217.5]}
+const regions = solve({...device,nearfield:{source:'synthetic',incident_W_m2:1000,
+  partition,subpixels:4,z_intervals:8,compare_harmonics:2}}).nearfield
+console.log(regions.partition.power_W[1][1],regions.partition.xy_error.delta[1][1])
+console.log(regions.refinement.partition.harmonic_change)
+```
+
+Specify 2–65 strictly increasing edges per axis in optical coordinates.
+Each edge vector must span one period. The origin is arbitrary within
+100 periods and the minimum bin width must exceed 10⁻¹⁰ periods.
+The partition stays fixed in space when the material translates. Split
+bins at every material pixel boundary including wrapped seams. For M split
+rectangles require M (z_intervals+1) (2H+1)⁴ ≤ 4×10⁶ on each grid.
+
+每轴给出 2 至 65 个严格递增的光学坐标边界值，首末相差一个周期。
+各边界距原点至多 100 个周期，最小分区宽度须超过 10⁻¹⁰ 个周期。
+材料平移时分区仍固定在空间中。按材料像素边界及周期接缝分片。
+若分片后矩形数为 M，各网格须满足上式预算。
+
+Within each piece the electric components are finite Fourier series.
+For the x factor of an intensity cross term with order difference m,
+fractional width b and center c, use
+
+    b sinc(π m b) exp(i 2π m c),   sinc(t) = sin(t)/t.
+
+Multiply by the corresponding y factor and sum the complex pair products.
+The common incident phase cancels. This integrates the reconstructed
+intensity analytically in x,y at the retained H. Use Simpson integration
+through the full depth. Matrices are indexed [y bin][x bin]. A divides
+each region's absorbed power by incident power on the **whole cell**.
+power_W is the regional power. sampled_A clips the piecewise-constant
+subpixel heat representation by overlap area, also when volume is omitted.
+The existing volume export and acceptance gate stay unchanged.
+
+各分片内部为有限傅里叶级数。强度交叉项的 x 向积分按上式计算，
+m 为阶次差，b 和 c 分别为宽度与中心坐标除以周期。再乘对应 y 因子，
+对复系数对求和。共同的入射相位抵消。给定 H 时横向解析积分重建强度，
+沿全深度使用辛普森积分。矩阵按 [y 区间][x 区间] 排列。A 为分区
+吸收功率除以**全单元**入射功率。power_W 为分区吸收瓦数。sampled_A
+按面积裁切分片常值子网格热源，未要求导出体网格时也计算。已有体网格
+导出与门槛保持不变。
+
+Each comparison gives signed delta, summed absolute error l1 and largest
+absolute error max. xy_error is sampled_A minus A. z_change subtracts
+A evaluated on every other depth plane. refinement.partition repeats
+the audit at higher H and adds harmonic_change (higher A minus lower A).
+operator_error and sample_error are partition sums minus operator_A
+and volume_A respectively. Agreement checks consistency of the same
+truncated fields. None of these differences bounds the exact solution.
+
+各项比较给出有符号差 delta、绝对差之和 l1 及最大绝对差 max。
+xy_error 为 sampled_A 减 A，z_change 为 A 减深度隔点积分值。
+refinement.partition 在高阶复算并给出 harmonic_change，即高阶 A 减
+低阶 A。operator_error、sample_error 分别为两类分区和减 operator_A、
+volume_A。吻合仅检查同一截断场下的一致性，不能界定真实解误差。
+
+The central 50 × 50 nm region covers 1900 nm² of absorbing material.
+At H=1 its A is 0.00420768 (8.6531×10⁻¹³ W). The midpoint clipping
+difference is +8.58×10⁻⁵ and the depth change is −1.53×10⁻⁶.
+H=2 gives 0.00603233. This region is still unresolved. Tests compare
+the small-extinction slope against the illuminated area in vacuum and
+independently integrate the exported SI grid.
+
+中央 50 × 50 nm 区域覆盖 1900 nm² 吸收材料。一阶 A 为 0.00420768
+（8.6531×10⁻¹³ W），中点热源裁切差 +8.58×10⁻⁵，深度变化 −1.53×10⁻⁶。
+二阶 A 为 0.00603233。该区域仍未收敛。测试以真空入射的几何覆盖面积
+检验弱消光极限的斜率，另独立积分导出的 SI 体网格。
