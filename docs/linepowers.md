@@ -39,3 +39,33 @@ changes，分别当作名义响应与误差情景。后者没有经过标定，�
 inverse with fixed coefficients, repeated identical apertures, inconsistent
 readings and model rejections. The installed replay checks the stored
 coefficients against a new optical calculation.
+
+## Simultaneous source monitor / 同步源参考
+
+An observation may carry a monitor with the same window_s, its own
+response, response_error, net_mW, error_mW and saturation flag. Both
+channels share the exposure gain. A monitor gain field is rejected.
+Responses include all splitting and detection factors. Independent
+channel calibration intervals are assumed.
+
+For a positive signal interval [a,b] and coefficient bounds L,H, the
+reciprocal gain must lie between (L·P)/b and (H·P)/a. Require every
+lower endpoint to be below every upper endpoint in the same exposure.
+These are linear constraints on the two powers P. A zero lower reading
+adds no upper endpoint. A zero upper reading forces L·P=0. Test the
+reported vertices by intersecting the **direct** gain intervals with
+`node tests/linepowers.cjs`.
+
+```python
+for row in q["observations"]:
+    row["gain"] = [.95, 1.05]
+    row["monitor"] = dict(window_s=row["window_s"], saturated=False,
+                          response=[.1,.1], response_error=[0,0],
+                          net_mW=.103, error_mW=.001)
+print(solve(q)["result"]["powers_mW"])
+```
+
+两次曝光均允许 ±5% 亮度变化时，上述同步合成参考使第二线下限回到
+0.007018 mW 左右。把参考误差放宽至 ±0.005 mW 又允许第二线为零。
+本例中参考响应已知且光谱平坦。不同步、源谱形变化或增益不共享时，
+不能直接借用参考读数校正。时间标签相同仍需独立确认真实同步。
