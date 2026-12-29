@@ -24,14 +24,14 @@ band. Geometry, incidence and incident polarization remain fixed.
 Use a source label and 2–64 increasing spectrum knots [vacuum wavelength
 in nm, nonnegative relative power per nm]. Linearly interpolate the
 power density, zero outside the specified band, and normalize the area.
-This is an incoherent wavelength average. Spectral lines, temporal phase
-and angular source spread require separate treatment.
+This is an incoherent wavelength average. For discrete lines with angular spread see the section below.
+Temporal phase is excluded.
 
 device 使用 conical 的单层或多层剖面，端口折射率为正常数。脊、槽也可
 用覆盖全谱段的材料表或解析模型。几何、入射方向及入射偏振固定。
 提供来源和 2 至 64 个波长递增的 [真空波长 nm, 每 nm 相对功率] 节点。
 功率谱密度非负，区间内线性插值，区间外为零，面积归一。跨波长作
-非相干平均。分立谱线、时域相位和光源角展宽须另行处理。
+非相干平均。离散谱线和发散角的用法见下文，未含时域相位。
 
 Use the incident transverse p,s basis with stokes = [1,Q,U,V],
 U+iV = 2⟨conj(p) s⟩, default unpolarized. cone.axis is a unit vector
@@ -116,3 +116,95 @@ an aperture edge at 585 nm and a triangular spectrum against midpoint
 integration of a lossy uniform film. These are synthetic checks only.
 独立检验覆盖截止两侧的共面 TE/TM、585 nm 收集锥边界及三角谱有损
 均匀膜的中点积分。均为合成算例。
+
+## Discrete lines with a divergent source / 有限发散锥与分立谱线
+
+Choose lines and divergence together in place of spectrum. The example
+uses a matched incident layer at a glass-to-air boundary. Each line
+has a positive power weight. The cone extends beyond the critical angle.
+同时使用 lines 与 divergence，省略 spectrum。下例为入射层折射率匹配的
+玻璃到空气界面，各谱线按正功率加权，发散锥跨过临界角。
+
+```js
+const divergent = solve({task:'rayleighband',source:'synthetic',
+  device:{period_nm:180,thickness_nm:80,fill:1,ridge_n:1.5,groove_n:1,
+    incident_n:1.5,substrate_n:1},
+  lines:[[500,1],[630,2]],divergence:{half_angle_deg:50,azimuths:4},
+  cone:{axis:[0,0,1],na:0.9},panels:2})
+console.log(divergent.T,divergent.collected,divergent.missed,
+  divergent.above_critical_R,divergent.by_line[0].segments_deg)
+```
+
+Use 1–16 [vacuum wavelength nm, relative power] pairs. Normalize line
+weights by their sum. Each line fills a circular cone centered on +z
+with uniform **incident power per solid angle**, already intercepted by
+the device. No extra projected-area weighting is applied. The same Stokes
+vector is defined in the rotating local incident p,s basis of each ray.
+This is an incoherent ray ensemble. Set device angle and azimuth to zero
+or omit them. Require a positive half angle below 90° and a coaxial
+collection cone along +z or −z. A tilted chief ray, fixed laboratory
+polarization and continuous spectral density with divergence are outside
+this mode.
+
+输入 1 至 16 个 [真空波长 nm, 相对功率] 对，权重按总和归一。每条谱线
+在 +z 轴圆锥内按器件已截获的单位立体角功率均匀分布，不另乘投影因子。
+每条光线各自旋转的局域 p,s 基内采用相同 Stokes 向量，各光线非相干。
+器件角度和方位为零或省略，半角大于 0°、小于 90°，收集锥沿 ±z 同轴。
+不覆盖倾斜主光线、实验室固定偏振和连续谱同时发散。
+
+For each azimuth φ and line λ solve the following equation for positive
+ρ = n_in sin θ inside the cone.
+
+    (ρ cos φ + m λ/P)² + (ρ sin φ)² = r²
+
+Use each exterior index and the collection NA for r. Split at those
+angles and integrate in 1−cos θ, using the same cubic map as above.
+segments_deg records the fine ray cuts for each line. The calculation
+uses two radial panel counts, two azimuth midpoint grids (azimuths must
+be even from 2–32, default 4) and two harmonic cutoffs. Zero is allowed
+as the lower cutoff only with no nonzero propagating order. If all fills
+are 0 or 1 and only the zero order can propagate, homogeneous_reduction
+uses rotational invariance and the uncoupled zero harmonic. Combined
+work is limited to 65000 layer-weighted (2H+1)³ evaluations.
+
+对每个方位角和波长，按上式求发散锥内 ρ 的正根，r 分别取两端折射率
+和收集 NA。按角度分段后对 1−cos θ 作上述三次换元积分。segments_deg
+记录各谱线的细网格分段。分别检查径向面板、方位角中点数（azimuths
+为 2 至 32 的偶数，默认 4）和谐波截断。仅零级传播时允许低阶取 0。
+若所有占空比均为 0 或 1 且仅零级传播，homogeneous_reduction 利用
+旋转对称性与零级解耦。按层数和 (2H+1)³ 加权的总求解预算为 65000。
+
+missed is power leaving the selected side outside the receiver.
+above_critical_R and above_critical_T integrate rays where the transmitted
+zero order is closed. Other grating orders can still transmit in that
+region. All fractions use incident power as denominator. by_line reports
+each conditional line result before weighting. open_weight and
+accepted_weight are angular power fractions of the incident rays for
+which an order propagates and reaches the aperture, independent of its
+diffraction efficiency. geometry integrates allowed azimuth length
+analytically first, then uses a separate radial quadrature. This checks
+for sectors missed on both azimuth grids. status requires every line's
+radial, azimuthal, harmonic, geometric and balance checks to meet atol.
+This cannot exclude narrow optical resonances within the open sector.
+
+missed 是选定侧落在接收锥外的功率。above_critical_R、above_critical_T
+仅积分透射零级已关闭的入射方向，此时其他光栅级仍可能透射。各比例
+以入射功率归一，by_line 给出各谱线加权前的结果。open_weight 与
+accepted_weight 表示该级能够传播和进入孔径的入射方向权重，与实际
+衍射效率分开。geometry 先解析积分允许的方位角长度，再独立作径向
+积分，可检出两组方位角网格均漏采的区域。各线的径向、方位、谐波、
+几何与闭合差均须满足 atol。仍无法排除开放区域内的窄共振漏采。
+
+At 50° half angle the receiver edge occurs at 36.86990° and the
+critical angle at 41.81031°. Independent Fresnel integration checks
+T ≈ 0.642940, collected ≈ 0.529212 and missed ≈ 0.113729. The
+supercritical fraction 0.287136 reflects completely. In a second test
+the initial binary grating at 630 nm with a 10° source cone has an open
+fraction of 0.30403 for +1. Four midpoint azimuths give 0.41321 and the
+case is flagged unresolved.
+
+半锥角 50° 时收集边界为 36.86990°，临界角为 41.81031°。独立菲涅耳
+积分核对 T 约 0.642940、收集约 0.529212、漏收约 0.113729。超临界
+部分占 0.287136，全部反射。另一测试在 630 nm 下用首例二元光栅和
+10° 发散锥，+1 级几何开放比例为 0.30403，四个方位角中点得 0.41321，
+故标为未解析。
