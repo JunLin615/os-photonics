@@ -67,3 +67,4 @@ jobs:
           python "$GITHUB_WORKSPACE/benchmarks/focused_sphere.py"
           python "$GITHUB_WORKSPACE/examples/probe_plan.py"
           python "$GITHUB_WORKSPACE/examples/error_exchange.py"
+          python "$GITHUB_WORKSPACE/examples/stage_receiver.py" envelope.json
