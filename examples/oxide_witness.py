@@ -9,18 +9,22 @@ medium = json.loads(Path(__file__).with_name("oxide_indices.json").read_text(enc
 table = dict(source=medium["source"], samples=[[1000*w,n,k] for w,n,k in medium["rows_um"]])
 
 
-def simulate(w, key, scale=1.25):
+def film_index(w, scale):
     u = w / 1000
     rows = medium["rows_um"]
     for (a,n,k),(b,m,h) in zip(rows,rows[1:]):
         if a <= u <= b:
             t = (u-a)/(b-a)
-            z = complex(n+t*(m-n),scale*(k+t*(h-k)))
-            p = cmath.exp(2j*math.pi*110*z/w)
-            r = (1-z)/(1+z)
-            amplitude = (1-r*r)*p if key == "T" else r*(1-p*p)
-            return abs(amplitude/(1-r*r*p*p))**2
+            return complex(n+t*(m-n),scale*(k+t*(h-k)))
     raise ValueError("outside index table")
+
+
+def simulate(w, key, scale=1.25):
+    z = film_index(w, scale)
+    p = cmath.exp(2j*math.pi*110*z/w)
+    r = (1-z)/(1+z)
+    amplitude = (1-r*r)*p if key == "T" else r*(1-p*p)
+    return abs(amplitude/(1-r*r*p*p))**2
 
 
 def channel(w, split, key="T", slit=True):
@@ -65,3 +69,40 @@ assert not loose["predictions"][0]["excluded"]
 assert tight["status"] == "excluded"
 print(json.dumps(dict(alternate_gain=.996,boxes=len(loose["boxes"]),tight=tight["status"],
                       alternate_holdout=loose["predictions"])))
+
+
+def absorption(scale, pol, d):
+    # Propagate a unit tangential output backwards through the single film.
+    def basis(n):
+        q = cmath.sqrt(n*n-.5)
+        return q, q if pol == "s" else n*n/q
+
+    y0, ys = basis(1)[1], basis(1.52)[1]
+    q, y = basis(film_index(532,scale))
+    delta = math.tau*d*q/532
+    c, s = cmath.cos(delta), -1j*cmath.sin(delta)
+    e, h = c+s*ys/y, c*ys+s*y
+    t = 2*y0/(e*y0+h)
+    r = t*e-1
+    return 1-abs(r)**2-abs(t)**2*ys.real/y0.real
+
+
+probes = [dict(id=pol,stage=1,specimen="product",quantity="A",split="probe",
+               samples=[dict(weight=1,wavelength_nm=532,angle_deg=45,polarization=pol)]) for pol in "sp"]
+for case,scale in [(settings,1),(dict(trial,observations=rows),1.25)]:
+    query = dict(case,observations=case["observations"]+probes,
+                 product=dict(substrate_n=1.52,scale_range=[.99,1.01]))
+    if scale == 1:
+        query["gain_range"] = [.97,1.03]
+    pred = solve(query)["result"]["predictions"][1:]
+    for p in pred:
+        lo, hi = p["range"]
+        pol = p["id"]
+        assert all(lo<=absorption(scale,pol,d)<=hi for d in (108.9,110,111.1))
+        if pol == "s":
+            assert (absorption(scale,pol,110) < .03) == (scale == 1)
+            assert (hi < .03) == (scale == 1)
+    # 1 mW incident, unknown s/p power split, isotropic film.
+    print(json.dumps(dict(k_multiplier=scale,nominal_s_uW=1000*absorption(scale,"s",110),
+                          unknown_pol_uW=[1000*min(p["range"][0] for p in pred),
+                                          1000*max(p["range"][1] for p in pred)])))

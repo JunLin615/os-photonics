@@ -161,3 +161,22 @@ fit, so a feasible subset may have status possible.
 不能排除原曲线。独立标定若能限制到 [0.999,1.001]，厚度分辨率
 0.01 nm 时原曲线再度被排除。该标定范围仅为假设。增益可随通道
 独立变化时不能套用这个结论。
+
+## Consequence for a product / 成品吸收判定
+
+The final section of the same example changes the substrate to 1.52,
+uses thickness scale [0.99,1.01], and predicts physical absorption at
+532 nm, 45° external incidence from air. No monitor gain is applied to
+the product. At 1 mW incident on the film the following numbers are in
+µW. They equal thermal input only under complete local thermalization.
+
+| 条件 | 名义 110 nm，s | s 外界 | s/p 比例未知时的外界 |
+|---|---:|---:|---:|
+| 表中 k，增益 [0.97,1.03] |27.021|[24.35,29.71]|[24.35,33.91]|
+| k 倍率待拟合，增益固定为 1 |33.636 (倍率 1.25)|[25.08,41.73]|[25.08,47.82]|
+
+独立特征矩阵检查两组具体参数在名义厚度与厚度倍率端点的 s、p
+吸收。假定吸收上限 30 µW，第一组在已知 s 时的外界满足要求。
+同样能通过见证片读数的第二组已有明确超限例。即使第一组成立，
+纯 p 名义值也有 31.795 µW。两种模型分开给出，未包含增益和 k
+同时任意漂移的情形。没有横向功率分布或温升预测。
