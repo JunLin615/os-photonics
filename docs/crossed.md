@@ -212,3 +212,25 @@ per pixel axis (default 4) and z_intervals z=4..64 divisible by four
 近场限一阶或二阶，至多 32 探针。每像素每轴子分数为 2 至 32 的偶数
 （默认 4），深度区间数为 4 至 64 的 4 的倍数（默认 8）。两组网格均
 须满足上述联合作业预算。
+
+## Doubly periodic thermal volume / 双周期热源
+
+Set nearfield.volume to `{"origin_m":[0,0,0],"atol":0.004}` to receive
+nearfield.heat. origin_m locates the optical (0,0,0) in bench meters.
+The grid starts half a period before the pattern center along both axes.
+The center includes shift_x_nm and shift_y_nm reduced by signed remainder.
+Depth starts at the incident plane. Each material pixel uses subpixels²
+midpoint cells. One depth cell spans two consecutive Simpson intervals,
+sharing boundary weights. Power density uses SI, x varies fastest.
+shift_z_m is the mapped heat centroid minus its original quadrature value.
+
+atol gates the maximum absolute fraction among volume_error,
+operator_error, xy_change and z_change. The gate does not bound harmonic
+truncation. An unresolved result omits the grid. Compare harmonics
+explicitly even if this test passes. The returned volume always belongs
+to the requested base grid.
+
+[联算](../examples/crossed_heat.py) 使用 periodic_tile 将两个周期方向的
+对应边以导热系数乘截面积除以中心间距相连，背面定温。验证同时平移
+一行一列的温度场及前表面平均温升。示例采用均匀导热率。光学谐波从
+一阶到二阶时总热功率从约 2.09 变为 2.90 μW，不能据此给出可靠热点预测。

@@ -70,3 +70,30 @@ def periodic_strip(heat, *, k_W_mK, bath_K):
                    grid=dict(grid, k_W_mK=k_W_mK, faces={"z+": {"temperature_K": bath_K}}))
     return dict(source=data["source"], total_W=data["total_W"],
                 moment_change_W_m=data["moment_change_W_m"], problem=problem)
+
+
+def periodic_tile(heat, *, k_W_mK, bath_K):
+    """One 2D-periodic heat tile with thermal links across both seams."""
+    grid = heat["grid"]
+    if (heat["status"] != "mapped" or not grid or grid["frame"] != "bench"
+            or not all(isfinite(x) and x > 0 for x in (k_W_mK, bath_K))):
+        raise ValueError("require mapped bench grid, conductivity and rear temperature")
+    nx, ny, nz = grid["shape"]
+    x, y, z = grid["spacing_m"]
+    q = grid["generation_W_m3"]
+    if (not all(type(i) is int and i > 0 for i in (nx, ny, nz)) or min(nx, ny) < 2
+            or len(q) != nx*ny*nz or not all(isfinite(v) and v >= 0 for v in q)
+            or not all(isfinite(v) and v > 0 for v in (x, y, z))
+            or not isclose(fsum(q)*x*y*z, heat["total_W"], rel_tol=1e-9)):
+        raise ValueError("inconsistent periodic heat tile")
+    gx, gy = k_W_mK*y*z/x, k_W_mK*x*z/y
+    links = []
+    for k in range(nz):
+        origin = nx*ny*k
+        for j in range(ny):
+            first = origin+nx*j
+            links.append([first, first+nx-1, gx])
+        for i in range(nx):
+            links.append([origin+i, origin+i+nx*(ny-1), gy])
+    return dict(kind="thermal", links=links,
+                grid=dict(grid, k_W_mK=k_W_mK, faces={"z+": {"temperature_K": bath_K}}))
