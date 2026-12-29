@@ -252,13 +252,16 @@ function staggered(rows,orders,nx,ny,dx,dy) {
 }
 
 module.exports=function crossed(request) {
-  const {staggered_grid:grid,staggered_audit:audit=false,nearfield,receiver,beam,...base}=request
+  const {staggered_grid:grid,staggered_audit:audit=false,nearfield,receiver,beam,coherent,...base}=request
   check(typeof audit==='boolean' && (!audit || grid!==undefined),'Audit needs a staggered grid')
   if (beam!==undefined)
     check(grid===undefined && nearfield===undefined && receiver===undefined &&
       (base.angle_deg??0)===0 && (base.azimuth_deg??0)===0,
       'Use a normal beam without receiver, nearfield or staggered_grid')
-  const result=run({...base,nearfield})
+  if (coherent!==undefined)
+    check(grid===undefined && beam===undefined && receiver===undefined && nearfield===undefined,
+      'Use coherent drives separately from single-input diagnostics')
+  const result=run({...base,nearfield,coherent})
   if (beam!==undefined) result.beam=require('./crossedbeam.cjs')(beam,base,result,run)
   if (grid!==undefined) {
     const trial=run(base,grid)
@@ -461,51 +464,57 @@ function run(request,grid,hybrid) {
   const input=matrix(2*N,2)
   input[central].set([Math.cos(theta)*c,0,-s,0])
   input[central+N].set([Math.cos(theta)*s,0,c,0])
-  const f=solve(combine(product(front.Y,combine(I,rho)),combine(I,rho,-1)),
-    product(front.Y,combine(input,input)))
-  const reflected=combine(product(combine(I,rho),f),input,-1)
-  let forward=f,net=flux(f,product(rho,f),q0)
-  const layer_loss=steps.map(step=>{
-    const {through,below}=step
-    step.enter=forward
-    forward=product(through,forward)
-    const next=flux(forward,product(below,forward),q0)
-    const change=net.map((row,i)=>row.map((z,j)=>add(z,scale(next[i][j],-1))))
-    net=next
-    const a=change[0][0][0],b=change[1][1][0]
-    check((a+b)/2-Math.hypot((a-b)/2,...change[0][1])>=-1e-7,'Unresolved layer passivity')
-    return change
-  })
-  const transmitted=product(combine(I,load),forward)
-  const R=[0,0], T=[0,0], spectrum=[]
-  const loss=[[[1,0],[0,0]],[[0,0],[1,0]]]
-  orders.forEach(({m,n,K:[x,y]},i)=>{
-    const k=Math.hypot(x,y), sign=x*c+y*s<0?-1:1
-    const cx=k===0?c:sign*x/k, cy=k===0?s:sign*y/k
-    for (const side of ['R','T']) {
-      const reflect=side==='R', q=(reflect?front:back).q[i][0]
-      if (q===0) continue
-      const index=reflect?ni:ns, z=(reflect?-q:q)/index
-      const field=reflect?reflected:transmitted
-      const jones=array(2,u=>array(2,v=>{
-        const X=read(field[i],v), Y=read(field[i+N],v)
-        const value=u?add(scale(X,-cy),scale(Y,cx)):scale(add(scale(X,cx),scale(Y,cy)),1/z)
-        return scale(value,Math.sqrt(q/q0))
-      }))
-      const power=array(2,j=>abs2(jones[0][j])+abs2(jones[1][j]))
-      power.forEach((p,j)=>{(reflect?R:T)[j]+=p})
-      for (const row of jones) for (let a=0;a<2;a++) for (let b=0;b<2;b++)
-        loss[a][b]=add(loss[a][b],times([-row[a][0],row[a][1]],row[b]))
-      spectrum.push({m,n,side,direction:[x/index,y/index,z],
-        p_axis:[cx*z,cy*z,-(cx*x+cy*y)/index],s_axis:[-cy,cx,0],jones,power})
-    }
-  })
-  const A=[loss[0][0][0],loss[1][1][0]]
-  const minimum_loss=(A[0]+A[1])/2-Math.hypot((A[0]-A[1])/2,...loss[0][1])
-  check(Number.isFinite(minimum_loss) && minimum_loss>=-1e-7,'Unresolved passive response')
+  function scatter(input) {
+    const f=solve(combine(product(front.Y,combine(I,rho)),combine(I,rho,-1)),
+      product(front.Y,combine(input,input)))
+    const reflected=combine(product(combine(I,rho),f),input,-1)
+    let forward=f,net=flux(f,product(rho,f),q0)
+    const layer_loss=steps.map(step=>{
+      const {through,below}=step
+      if (nearfield) step.enter=forward
+      forward=product(through,forward)
+      const next=flux(forward,product(below,forward),q0)
+      const change=net.map((row,i)=>row.map((z,j)=>add(z,scale(next[i][j],-1))))
+      net=next
+      const a=change[0][0][0],b=change[1][1][0]
+      check((a+b)/2-Math.hypot((a-b)/2,...change[0][1])>=-1e-7,'Unresolved layer passivity')
+      return change
+    })
+    const transmitted=product(combine(I,load),forward)
+    const R=[0,0], T=[0,0], spectrum=[]
+    const loss=[[[1,0],[0,0]],[[0,0],[1,0]]]
+    orders.forEach(({m,n,K:[x,y]},i)=>{
+      const k=Math.hypot(x,y), sign=x*c+y*s<0?-1:1
+      const cx=k===0?c:sign*x/k, cy=k===0?s:sign*y/k
+      for (const side of ['R','T']) {
+        const reflect=side==='R', q=(reflect?front:back).q[i][0]
+        if (q===0) continue
+        const index=reflect?ni:ns, z=(reflect?-q:q)/index
+        const field=reflect?reflected:transmitted
+        const jones=array(2,u=>array(2,v=>{
+          const X=read(field[i],v), Y=read(field[i+N],v)
+          const value=u?add(scale(X,-cy),scale(Y,cx)):scale(add(scale(X,cx),scale(Y,cy)),1/z)
+          return scale(value,Math.sqrt(q/q0))
+        }))
+        const power=array(2,j=>abs2(jones[0][j])+abs2(jones[1][j]))
+        power.forEach((p,j)=>{(reflect?R:T)[j]+=p})
+        for (const row of jones) for (let a=0;a<2;a++) for (let b=0;b<2;b++)
+          loss[a][b]=add(loss[a][b],times([-row[a][0],row[a][1]],row[b]))
+        spectrum.push({m,n,side,direction:[x/index,y/index,z],
+          p_axis:[cx*z,cy*z,-(cx*x+cy*y)/index],s_axis:[-cy,cx,0],jones,power})
+      }
+    })
+    const A=[loss[0][0][0],loss[1][1][0]]
+    const minimum_loss=(A[0]+A[1])/2-Math.hypot((A[0]-A[1])/2,...loss[0][1])
+    check(Number.isFinite(minimum_loss) && minimum_loss>=-1e-7,'Unresolved passive response')
+    return {f,layer_loss,R,T,A,loss,minimum_loss,spectrum}
+  }
+  const {f,layer_loss,R,T,A,loss,minimum_loss,spectrum}=scatter(input)
   const incident={direction:[sx/ni,sy/ni,q0/ni],s_axis:[-s,c,0],
     p_axis:[c*q0/ni,s*q0/ni,-Math.sin(theta)]}
   const local={}
+  if (request.coherent!==undefined)
+    local.coherent=interfere(request.coherent,{scatter,orders,front,ni,q0,c,s})
   if (nearfield!==undefined) {
     const common={orders,px,py,w,extra,size,ni,q0}
     if (!layers) {
@@ -858,4 +867,56 @@ function preparePartition(spec,{rows,orders,nx,ny,px,py,dx,dy,p,nz}) {
       z_change:difference(A,coarse),operator_error,sample_error}
   }
   return {integrate,deposit,report}
+}
+
+// The two incident columns now represent distinct Bloch orders with
+// specified polarizations. Both are normalized to the same axial flux.
+function interfere(spec,{scatter,orders,front,ni,q0,c,s}) {
+  const {source,inputs}=spec??{}
+  check(typeof source==='string' && source.trim() && Array.isArray(inputs) &&
+    inputs.length===2 && inputs.every(Boolean),'Use two coherent front inputs with provenance')
+  const complex=z=>Array.isArray(z) && z.length===2 && z.every(Number.isFinite)
+  const N=orders.length, drive=matrix(2*N,2)
+  const ports=inputs.map(({m,n,jones,amplitude_sqrt_W:a},j)=>{
+    const i=orders.findIndex(o=>o.m===m && o.n===n)
+    check(i>=0 && front.q[i][0]>0 && complex(a) && abs2(a)>0 &&
+      Array.isArray(jones) && jones.length===2 && jones.every(complex) &&
+      Math.abs(abs2(jones[0])+abs2(jones[1])-1)<1e-12,'Require propagating order and unit Jones pair')
+    const [x,y]=orders[i].K, k=Math.hypot(x,y), q=front.q[i][0]
+    const sign=x*c+y*s<0?-1:1
+    const cx=k===0?c:sign*x/k, cy=k===0?s:sign*y/k
+    const p_axis=[cx*q/ni,cy*q/ni,-(cx*x+cy*y)/ni],s_axis=[-cy,cx,0]
+    for (let u=0;u<2;u++) {
+      const e=add(scale(jones[0],p_axis[u]),scale(jones[1],s_axis[u]))
+      drive[i+u*N].set(scale(e,Math.sqrt(q0/q)),2*j)
+    }
+    return {m,n,jones,amplitude_sqrt_W:a,power_W:abs2(a),direction:[x/ni,y/ni,q/ni],p_axis,s_axis}
+  })
+  check(ports[0].m!==ports[1].m || ports[0].n!==ports[1].n,'Specify distinct orders')
+  const incident_W=ports[0].power_W+ports[1].power_W
+  check(Number.isFinite(incident_W),'Unresolved coherent power')
+  const {spectrum,layer_loss,loss,minimum_loss}=scatter(drive)
+  const amplitudes=ports.map(p=>p.amplitude_sqrt_W)
+  const outgoing={R:0,T:0}
+  const outputs=spectrum.map(({m,n,side,direction,p_axis,s_axis,jones})=>{
+    let incoherent_W=0,overlap=[0,0]
+    const field_sqrt_W=jones.map(row=>{
+      const [a,b]=row.map((z,i)=>times(z,amplitudes[i]))
+      incoherent_W+=abs2(a)+abs2(b)
+      overlap=add(overlap,times([a[0],-a[1]],b))
+      return add(a,b)
+    })
+    const power_W=abs2(field_sqrt_W[0])+abs2(field_sqrt_W[1])
+    outgoing[side]+=power_W
+    const swing=2*Math.hypot(...overlap)
+    return {m,n,side,direction,p_axis,s_axis,columns:jones,field_sqrt_W,power_W,
+      incoherent_W,interference_W:power_W-incoherent_W,
+      phase_range_W:[incoherent_W-swing,incoherent_W+swing]}
+  })
+  const layer_W=layer_loss.map(L=>projectLoss(L,amplitudes))
+  const absorbed_W=layer_W.reduce((s,v)=>s+v,0)
+  const balance_W=incident_W-outgoing.R-outgoing.T-absorbed_W
+  check(Math.abs(balance_W)<=1e-7*incident_W,'Unresolved coherent flux')
+  return {source,inputs:ports,orders:outputs,incident_W,reflected_W:outgoing.R,
+    transmitted_W:outgoing.T,absorbed_W,balance_W,layer_W,layer_loss,loss,minimum_loss}
 }
