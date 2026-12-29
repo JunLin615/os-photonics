@@ -1,11 +1,11 @@
 # Crossed rectangular gratings / 双周期矩形像素光栅
 
-Run `node tests/crossed.cjs`. This independent single-layer solver uses
+Run `node tests/crossed.cjs`. This independent layered solver uses
 normal-component inverse Fourier rules along **both** lateral directions.
 Compare with [lattice](lattice.md), which uses direct transverse convolution
 for patterns varying in both axes. The following L-shaped cell is synthetic.
 
-在仓库根目录运行上述测试。独立单层求解器沿两个横向方向分别对法向分量
+在仓库根目录运行上述测试。独立分层求解器沿两个横向方向分别对法向分量
 使用逆傅里叶分解规则。可与双向图案采用直接横向卷积的 lattice 对照。
 以下为合成 L 形单元。
 
@@ -502,3 +502,73 @@ the Jones response to (1,i)/√2.
 电场投影至垂直出射方向的平面即得一阶玻恩功率式。取 δ = 10⁻⁵，
 透射、反射及两种 U 符号的相对误差均小于 10⁻⁵。任一维退化都会使
 交叉项 ab 消失。另用 (1,i)/√2 的 Jones 直接计算检查圆偏振符号。
+
+## Stacked patterns / 多层图案
+
+```js
+const crossed = require('./os_photonics/crossed.cjs')
+const stack = {wavelength_nm:560,period_nm:875,period_y_nm:560/0.62,
+  layers:[
+    {indices:[[1.5,1],[1,1]],thickness_nm:60},
+    {indices:[[1,[1.7,0.02]],[1,1.1]],shift_x_nm:50,shift_y_nm:-90,thickness_nm:35}
+  ]}
+for (const harmonics of [1,2]) {
+  const r = crossed({...stack,harmonics})
+  console.log(r.layer_absorption,r.layer_balance_norm,
+    r.orders.find(o=>o.m===1 && o.n===1 && o.side==='T').power)
+}
+```
+
+List layers from entrance to exit, sharing periods and lateral origin.
+Each supplies a rectangular indices array and thickness_nm. Optional
+shift_x_nm and shift_y_nm are absolute translations from the common
+origin. Pixel counts can differ. Use a one-pixel layer for a uniform gap.
+Set 1 to 12 layers with layer count × (2H+1)⁶ ≤ 600000. A staggered grid
+must resolve every pixel and every relative shift by integer cell counts.
+The Fourier calculation permits arbitrary resolved shifts. Keep nearfield
+and its volume and partition outputs on the original flat input only.
+
+layers 从入射到出射排列，周期和横向原点共用。每层给出 indices 和
+thickness_nm，可用不同像素数。shift_x_nm、shift_y_nm 是相对共同原点
+的绝对位移。均匀间隙可用单像素层。允许 1 至 12 层且层数乘 (2H+1)⁶
+不超过 600000。交错网格须用整数网格步长表示每层像素尺寸及层间相对
+位移，傅里叶计算可用任意可分辨位移。nearfield 及其体积和分区输出
+仍限原单层输入。
+
+Use the same auxiliary amplitudes f,b at every interface. Starting from
+the substrate load L, solve P = (I−rL)⁻¹t and replace L by r+tLP for each
+slab in reverse. Forward substitution then gives the next f as Pf, with
+backward field from the saved lower load. The Hermitian axial flux
+(f†f−b†b)/q₀ includes interference of evanescent components through the
+auxiliary fields. Subtract successive forms to obtain layer_loss in the
+same p,s basis as loss. layer_absorption contains the two diagonal entries
+per slab. layer_balance_norm checks the Frobenius residual between summed
+forms and far-field loss. layer_doublings lists axial refinements and
+doublings gives their maximum. The flux check alone cannot establish
+accuracy of spatial heating or harmonic convergence.
+
+所有界面共用辅助振幅 f、b。从基底负载 L 开始，逆序求各层 P 并更新
+负载，再正向代入界面振幅。上式通量通过辅助场保留倏逝分量干涉。
+相邻界面通量之差给出入射 p,s 基下的 layer_loss 厄米矩阵，两个对角元
+即各层 layer_absorption。layer_balance_norm 为各层之和与远场损耗矩阵
+之差的 Frobenius 范数。layer_doublings 记录各层倍增次数，doublings
+取最大值。通量闭合无法证明局域热源精度或谐波收敛。
+
+In this synthetic example, the second layer absorbs 0.0043822 then
+0.0045785 for p incidence. Transmitted (+1,+1) power changes from
+0.0004950 to 0.0005117. Treat these changes as unresolved truncation.
+Tests recover a split L shape and independent oblique film absorption.
+For two weak quadrants with center spacing D and relative translations
+x,y, the mixed-order power ratio to a single quadrant tends to
+
+    2 + 2 cos(2π [(1−σq) D/λ − x/Px − y/Py]).
+
+The test checks both polarizations and both ports at D = 170 nm using
+the preceding Born geometry. The phase combines incident propagation,
+outgoing propagation and both Fourier translation phases.
+
+本合成例 p 入射时，第二层吸收由 0.0043822 变为 0.0045785，透射
+(+1,+1) 级功率由 0.0004950 变为 0.0005117。截断误差仍待收敛。
+测试核对切分 L 形层前后的一致性与斜入射独立膜系逐层吸收。另沿用
+上节玻恩几何，以中心间距 D = 170 nm 的两个弱象限图案检查上式两端口、
+两偏振的干涉功率比，同时检验入射和出射传播相位及双向平移相位。

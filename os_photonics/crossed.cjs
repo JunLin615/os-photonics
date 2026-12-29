@@ -269,6 +269,7 @@ module.exports=function crossed(request) {
     const {R,T,A,incident,minimum_loss}=trial
     const delta=(a,b)=>a.map((v,j)=>v-b[j])
     result.staggered={grid,R,T,A,incident,minimum_loss,orders,
+      layer_loss:trial.layer_loss,layer_absorption:trial.layer_absorption,layer_balance_norm:trial.layer_balance_norm,
       power_delta:{R:delta(R,result.R),T:delta(T,result.T),A:delta(A,result.A)},
       max_jones_change:Math.max(...orders.map(o=>o.jones_change)),
       max_direction_change:Math.max(...orders.map(o=>o.direction_change)),
@@ -353,23 +354,51 @@ function collect({axis,na,stokes=[1,0,0,0],compare_harmonics:h}={},result,base) 
   return response
 }
 
-function run({wavelength_nm:w,period_nm:px,period_y_nm:py=px,
-  nearfield,thickness_nm:d,indices,shift_x_nm:dx=0,shift_y_nm:dy=0,incident_n:ni=1,substrate_n:ns=1,
-  angle_deg:angle=0,azimuth_deg:phi=0,harmonics:H=1,extra_doublings:extra=0},grid,hybrid) {
-  check([w,px,py,d,ni,ns].every(v=>Number.isFinite(v)&&v>0) &&
-    [angle,phi,dx,dy].every(Number.isFinite) && Math.abs(angle)<90,'Invalid lengths, ports or angles')
+// Net axial flux as a Hermitian form on the two incident columns.
+function flux(f,b,q0) {
+  return array(2,i=>array(2,j=>{
+    let x=0,y=0
+    for (const [field,sign] of [[f,1],[b,-1]]) for (const row of field) {
+      const [u,v]=read(row,i), [s,t]=read(row,j)
+      x+=sign*(u*s+v*t)
+      y+=sign*(u*t-v*s)
+    }
+    return [x/q0,y/q0]
+  }))
+}
+
+function run(request,grid,hybrid) {
+  const {wavelength_nm:w,period_nm:px,period_y_nm:py=px,
+  nearfield,layers,incident_n:ni=1,substrate_n:ns=1,
+  angle_deg:angle=0,azimuth_deg:phi=0,harmonics:H=1,extra_doublings:extra=0}=request
+  check([w,px,py,ni,ns].every(v=>Number.isFinite(v)&&v>0) &&
+    [angle,phi].every(Number.isFinite) && Math.abs(angle)<90,'Invalid lengths, ports or angles')
   check(Number.isInteger(H) && H>=1 && H<=4 && Number.isInteger(extra) && extra>=0 && extra<=4,
     'Use 1..4 harmonics and 0..4 extra doublings')
-  check(Array.isArray(indices) && Array.isArray(indices[0]) && indices[0].length &&
-    indices.length<=128 && indices[0].length<=128 &&
-    indices.every(row=>Array.isArray(row)&&row.length===indices[0].length),'Expected rectangular indices[y][x]')
-  const rows=indices.map(row=>row.map(permittivity))
+  const keys=['thickness_nm','shift_x_nm','shift_y_nm','indices']
+  if (layers!==undefined) {
+    check(Array.isArray(layers) && layers.length>0 && layers.length<=12 &&
+      layers.length*(2*H+1)**6<=600000,'Reduce layer or harmonic budget')
+    check(nearfield===undefined && keys.every(k=>request[k]===undefined),
+      'Use flat input for nearfield or use separate layers')
+    check(layers.every(l=>l && Object.keys(l).every(k=>keys.includes(k))),
+      'Set common periods and optical parameters at top level')
+  }
+  const profiles=(layers??[request]).map(({indices,thickness_nm:d,shift_x_nm:dx=0,shift_y_nm:dy=0})=>{
+    check([d,dx,dy].every(Number.isFinite) && d>0,'Invalid thickness or displacement')
+    check(Array.isArray(indices) && Array.isArray(indices[0]) && indices[0].length &&
+      indices.length<=128 && indices[0].length<=128 &&
+      indices.every(row=>Array.isArray(row)&&row.length===indices[0].length),'Expected rectangular indices[y][x]')
+    return {d,dx,dy,indices,rows:indices.map(row=>row.map(permittivity))}
+  })
+  const {d,dx,dy,indices,rows}=profiles[0]
   let theta=angle*pi/180, c=Math.cos((phi%360)*pi/180), s=Math.sin((phi%360)*pi/180)
   let sx=ni*Math.sin(theta)*c, sy=ni*Math.sin(theta)*s, q0=ni*Math.cos(theta)
   const size=2*H+1
   if (grid!==undefined) check(Array.isArray(grid) && grid.length===2 &&
     grid.every(v=>Number.isInteger(v) && v>0) && grid[0]*grid[1]<=36 &&
-    grid[0]%rows[0].length===0 && grid[1]%rows.length===0,
+    profiles.every(p=>grid[0]%p.rows[0].length===0 && grid[1]%p.rows.length===0 &&
+      [(p.dx-dx)/px*grid[0],(p.dy-dy)/py*grid[1]].every(v=>Math.abs(v-Math.round(v))<1e-9)),
     'Use staggered_grid [Nx,Ny] with <=36 cells aligned to the pixels')
   const [gx,gy]=grid??[size,size]
   const [nx,ny]=hybrid?[size,size]:[gx,gy], N=nx*ny
@@ -402,19 +431,37 @@ function run({wavelength_nm:w,period_nm:px,period_y_nm:py=px,
     q0=ni*Math.cos(theta)
   }
   const front=exterior(ni,orders), back=exterior(ns,orders)
-  const material=(hybrid?hybrid.sites:grid)?staggered(rows,orders,gx,gy,(dx%px)/px,(dy%py)/py):
-    medium(rows,orders,H,(dx%px)/px,(dy%py)/py)
-  const {r,t,count}=propagate(material,2*pi*d/w,extra)
   const load=solve(combine(I,back.Y),combine(I,back.Y,-1))
-  const through=solve(combine(I,product(r,load),-1),t)
-  const rho=combine(r,product(t,product(load,through)))
+  // Fold each slab onto the termination below it. The auxiliary
+  // forward/backward coordinates do not change across a layer boundary.
+  const steps=[]
+  let rho=load,material
+  for (const p of profiles.slice().reverse()) {
+    const x=p.dx%px/px,y=p.dy%py/py
+    material=(hybrid?hybrid.sites:grid)?staggered(p.rows,orders,gx,gy,x,y):
+      medium(p.rows,orders,H,x,y)
+    const {r,t,count}=propagate(material,2*pi*p.d/w,extra)
+    const through=solve(combine(I,product(r,rho),-1),t)
+    steps.unshift({through,below:rho,count})
+    rho=combine(r,product(t,product(rho,through)))
+  }
   const input=matrix(2*N,2)
   input[central].set([Math.cos(theta)*c,0,-s,0])
   input[central+N].set([Math.cos(theta)*s,0,c,0])
   const f=solve(combine(product(front.Y,combine(I,rho)),combine(I,rho,-1)),
     product(front.Y,combine(input,input)))
   const reflected=combine(product(combine(I,rho),f),input,-1)
-  const transmitted=product(combine(I,load),product(through,f))
+  let forward=f,net=flux(f,product(rho,f),q0)
+  const layer_loss=steps.map(({through,below})=>{
+    forward=product(through,forward)
+    const next=flux(forward,product(below,forward),q0)
+    const change=net.map((row,i)=>row.map((z,j)=>add(z,scale(next[i][j],-1))))
+    net=next
+    const a=change[0][0][0],b=change[1][1][0]
+    check((a+b)/2-Math.hypot((a-b)/2,...change[0][1])>=-1e-7,'Unresolved layer passivity')
+    return change
+  })
+  const transmitted=product(combine(I,load),forward)
   const R=[0,0], T=[0,0], spectrum=[]
   const loss=[[[1,0],[0,0]],[[0,0],[1,0]]]
   orders.forEach(({m,n,K:[x,y]},i)=>{
@@ -453,7 +500,13 @@ function run({wavelength_nm:w,period_nm:px,period_y_nm:py=px,
       harmonics:h,extra_doublings:extra,nearfield:request})
     local.nearfield.refinement=compare(local.nearfield,high.nearfield,h)
   }
-  return {...local,R,T,A,loss,minimum_loss,incident,orders:spectrum,harmonics:H,doublings:count,
+  const layer_absorption=layer_loss.map(L=>[L[0][0][0],L[1][1][0]])
+  const layer_balance_norm=Math.hypot(...loss.flat(2).map((x,i)=>
+    x-layer_loss.reduce((s,L)=>s+L.flat(2)[i],0)))
+  check(layer_balance_norm<1e-7,'Unresolved layer flux balance')
+  const layer_doublings=steps.map(s=>s.count)
+  return {...local,R,T,A,loss,minimum_loss,incident,orders:spectrum,harmonics:H,
+    layer_absorption,layer_loss,layer_balance_norm,layer_doublings,doublings:Math.max(...layer_doublings),
     warnings:['harmonic_refinement_required','loss_from_flux_deficit']}
 }
 

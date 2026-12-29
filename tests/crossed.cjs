@@ -272,3 +272,49 @@ for(const k of ['R','T','A']){
   near(v.receiver.collected,circular(1))
   check(Math.abs(circular(1)-circular(-1))>1e-6,'helicity-sensitive test')
 }
+
+// Exact composition at a fictitious cut through a lossy, shifted L.
+{
+  const geom={wavelength_nm:600,period_nm:500,period_y_nm:435,angle_deg:19,azimuth_deg:31}
+  const fill={indices:[[1,[2.4,.05],1],[1,[2.4,.05],2.4],[1,1,1]],shift_x_nm:27,shift_y_nm:-14}
+  const flat=crossed({...geom,...fill,thickness_nm:80})
+  const split=crossed({...geom,layers:[{...fill,thickness_nm:31},{...fill,thickness_nm:49}]})
+  split.orders.forEach(o=>near(o.jones,find(flat,o.m,o.n,o.side).jones))
+  near(split.loss,flat.loss)
+  near(split.layer_balance_norm,0)
+  check(split.layer_absorption.every(v=>v.every(x=>x>0)),'loss on both sides of cut')
+
+  // Scalar Airy recursion in asymmetric half spaces, both input columns.
+  const layers=[{n:[1.8,.07],thickness_nm:62},{n:1.2,thickness_nm:41},{n:[2,.04],thickness_nm:78}]
+  const plate={...geom,period_nm:220,period_y_nm:240,incident_n:1.1,substrate_n:1.5}
+  const stack=crossed({...plate,layers:layers.map(({n,thickness_nm})=>({indices:[[n]],thickness_nm}))})
+  for (const [j,polarization] of ['p','s'].entries()) {
+    const f=film({...plate,layers,polarization})
+    near(stack.R[j],f.R)
+    near(stack.T[j],f.T)
+    near(stack.layer_absorption.map(v=>v[j]),f.fields.map(l=>l.A))
+  }
+  for (const invalid of [{layers:[]},{layers:[{...fill,thickness_nm:1}],indices:[[1]]},
+    {layers:[{...fill,thickness_nm:1}],nearfield:{}},
+    {staggered_grid:[3,3],layers:[{...fill,thickness_nm:10},{...fill,shift_x_nm:0,thickness_nm:10}]}]) {
+    let rejected=false
+    try { crossed({...geom,...invalid}) } catch(e) { rejected=e instanceof RangeError }
+    check(rejected,'ambiguous or unregistered stack')
+  }
+}
+
+// Independent first Born interference of two separated filled quadrants.
+// Both transverse offsets and the axial phase enter the mixed (1,1) order.
+{
+  const a=.64,b=.62,q=Math.sqrt(1-a*a-b*b)
+  const geom={wavelength_nm:560,period_nm:560/a,period_y_nm:560/b}
+  const pixel={thickness_nm:40,indices:[[Math.sqrt(1+1e-5),1],[1,1]]}
+  const shift={shift_x_nm:geom.period_nm/5,shift_y_nm:geom.period_y_nm/9}
+  const one=crossed({...geom,...pixel})
+  const two=crossed({...geom,layers:[pixel,{indices:[[1]],thickness_nm:130},{...pixel,...shift}]})
+  for (const [side,sign] of [['R',-1],['T',1]]) {
+    const phase=2*Math.PI*((1-sign*q)*170/560-1/5-1/9)
+    for (const j of [0,1])
+      near(find(two,1,1,side).power[j]/find(one,1,1,side).power[j],2+2*Math.cos(phase),1e-4)
+  }
+}
