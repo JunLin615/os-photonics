@@ -641,6 +641,11 @@ module.exports = {
     "description": "Wigner–Smith delay eigenchannels / 维格纳–史密斯延迟本征通道",
     "guide": "docs/portdelay.md"
   },
+  "fiberport": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Vector focus to fiber port projection / 矢量焦场与光纤端口投影",
+    "guide": "docs/fiberport.md"
+  },
   "fiberhe": {
     "group": "Modes and ports / 模式与端口",
     "description": "Vector HE11 fiber mode / 光纤 HE11 矢量模",

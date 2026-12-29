@@ -850,7 +850,8 @@ sphere = by_name["submie"]
 assert sphere["status"] == "computed"
 assert abs(sphere["scattering_nm2"] - 836.370877) < 1e-5
 assert abs(sphere["absorption_nm2"] - 486.482526) < 1e-5
-pattern = solve({"task":"crossed","wavelength_nm":560,"period_nm":875,"period_y_nm":903.2258064516129,"layers":[{"indices":[[1.5,1],[1,1]],"thickness_nm":60},{"indices":[[1,[1.7,0.02]],[1,1.1]],"shift_x_nm":50,"shift_y_nm":-90,"thickness_nm":35}],"harmonics":1})["result"]
+pattern_request = {"task":"crossed","wavelength_nm":560,"period_nm":875,"period_y_nm":903.2258064516129,"layers":[{"indices":[[1.5,1],[1,1]],"thickness_nm":60},{"indices":[[1,[1.7,0.02]],[1,1.1]],"shift_x_nm":50,"shift_y_nm":-90,"thickness_nm":35}],"harmonics":1}
+pattern = solve(pattern_request)["result"]
 assert abs(pattern["layer_absorption"][1][0] - .0043822) < 1e-7
 assert pattern["layer_balance_norm"] < 1e-10
 
@@ -873,3 +874,18 @@ assert both["boxes"] and both["predictions"][0]["overlap"]
 for b in both["boxes"]:
     assert all(.28 < x < .321 for x in b["bounds"]["angle_offset_deg"])
     assert all(.26 < x < .34 for x in b["bounds"]["backlash_deg"])
+
+projection = by_name["fiberport"]
+assert abs(projection["forward_to_pupil"] - .78105136) < 1e-7
+assert abs(projection["backward_to_pupil"] - .02821506) < 1e-7
+annulus = dict(inner_na=1.1, na=1.4, stokes=[1, 1, 0, 0], analyzer=[-1, 0, 0])
+low, high = [row["result"] for row in solve([
+    dict(examples["submie"], height_nm=h, collection=annulus) for h in (90, 140)])]
+assert low["scattering_nm2"] < high["scattering_nm2"]
+assert low["collection"]["collected_nm2"] > 90 > 50 > high["collection"]["collected_nm2"]
+assert all(row["collection"]["status"] == "computed" for row in (low, high))
+detail = dict(source="synthetic", incident_W_m2=1000, probes=[dict(x_nm=175, y_nm=-120)],
+              subpixels=4, z_intervals=4)
+layer = solve(dict(pattern_request, nearfield=detail))["result"]["nearfield"]["layers"][1]
+assert abs(layer["operator_A"] - layer["flux_A"]) < 5e-8
+assert 3e-5 < abs(layer["volume_A"] - layer["flux_A"]) < 3.1e-5
