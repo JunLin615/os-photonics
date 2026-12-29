@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  linepowers: () => require("./linepowers.cjs"),
   angularpair: () => require("./angularpair.cjs"),
   walkoff: () => require("./walkoff.cjs"),
   subcylinder: () => require("./subcylinder.cjs"),

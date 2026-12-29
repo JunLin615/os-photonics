@@ -689,3 +689,13 @@ rt = port["roundtrip"]
 assert rt["reciprocity_error_normalized"] < 1e-10
 assert 2.27e-12 < rt["full"]["guided_W"] < 2.28e-12
 assert rt["direct"]["guided_W"] < 2.18e-12
+
+sequential = examples["linepowers"]
+for i, row in enumerate(sequential["observations"]):
+    for j in range(2):
+        assert abs(row["response"][j] - pair["matrix"][i][j]) < 1e-10
+        assert abs(row["response_error"][j] - pair["changes"][i][j]) < 1e-10
+assert by_name["linepowers"]["powers_mW"][1][0] > .011
+a, b = sequential["observations"]
+drift = solve(dict(sequential, observations=[a, dict(b, gain=[.95, 1.05])]))["result"]
+assert drift["zero_allowed"] == [False, True]

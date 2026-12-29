@@ -206,6 +206,11 @@ module.exports = {
     "description": "Spatial coating constraints / 膜厚空间范围反演",
     "guide": "docs/uniformity.md"
   },
+  "linepowers": {
+    "group": "Design and data / 设计和数据",
+    "description": "Sequential line-power bounds / 顺序曝光谱线功率界",
+    "guide": "docs/linepowers.md"
+  },
   "lineref": {
     "group": "Design and data / 设计和数据",
     "description": "Two-line reference identifiability / 双谱线参考通道辨识",
