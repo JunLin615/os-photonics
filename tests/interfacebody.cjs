@@ -56,3 +56,55 @@ check(solve({height_nm:3600}).status==="computed");
 let rejected=false;
 try {solve({height_nm:6})} catch {rejected=true}
 check(rejected);
+
+
+// Finite-size electrostatic reference. A nearly conducting isolated
+// neutral sphere has a Kelvin solution using displaced charges and
+// dipoles only. At each step reflect in the substrate then invert in
+// the sphere. Keep a compensating charge at its center.
+const sphere={"task":"interfacebody","semiaxes_nm":[10,10,10],"height_nm":10.5,"n":[2.5,0.05],"substrate_n":2,"wavelength_nm":4000,"angle_deg":45,"polarization":"p","sphere_order":96};
+const model=change=>run({...sphere,...change}).sphere_static;
+const conductor=model({n:1e4,height_nm:13,wavelength_nm:1e8});
+check(conductor.status==="computed");
+let T=1,P=1,b0=1,z0=0,charges=[{p:1,t:0,q:0}];
+for (let j=0;j<32;j++) {
+  z0=1/(2.6-z0);
+  b0*=.6*z0**3;
+  T+=b0;
+  let center=0;
+  charges=charges.map(({p,t,q})=>{
+    const u=1/(2.6-t),dip=.6*p*u**3,charge=.6*u*(q-u*p);
+    center-=charge;
+    P+=dip-u*charge;
+    return {p:dip,t:u,q:charge};
+  });
+  charges.push({p:0,t:0,q:center});
+}
+near(conductor.tangent.alpha_nm3[0]/1000,T,4e-8);
+near(conductor.normal.alpha_nm3[0]/1000,P,4e-8);
+near(conductor.absorption_nm2,0);
+
+const staticSphere=model({});
+check(staticSphere.status==="computed");
+near(staticSphere.absorption_nm2/staticSphere.dipole_absorption_nm2,1.0184545293);
+for (const axis of ["tangent","normal"]) {
+  const full=staticSphere[axis];
+  near(full.work_error_nm2,0);
+  near(full.pole_residual,0);
+  check(full.absorption_by_order_nm2[1]>0);
+  const free=model({substrate_n:1})[axis];
+  near(free.absorption_nm2,free.dipole.absorption_nm2);
+  near(free.absorption_by_order_nm2[1],0);
+}
+const refined=model({sphere_order:128});
+near(refined.normal.inside_pole[0],staticSphere.normal.inside_pole[0]);
+const contact=model({height_nm:10.01});
+check(contact.status==="unresolved"&&contact.normal.order_change.pole>1e-4);
+check(contact.normal.order_change.moment<1e-9);
+const limit=run({...sphere,wavelength_nm:8e6});
+near(limit.absorption_nm2/limit.sphere_static.dipole_absorption_nm2,1,1e-9);
+for (const change of [{semiaxes_nm:[10,9,10]},{sphere_order:3},{n:[1,2]}]) {
+  let invalid=false;
+  try {model(change)} catch {invalid=true}
+  check(invalid);
+}
