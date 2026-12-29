@@ -93,3 +93,99 @@ and 800 nm wavelength, one panel fails refinement despite power closure.
 测试使用独立的基底侧反向入射角积分。合成例的上方、普通下方、超临界截面依次为
 0.00028348、0.00042662、0.00070443 nm²。波长 8 mm 时实部反馈与静电镜像相对差小于
 10⁻⁸。波长 800 nm、高度 3600 nm 时，单面板结果虽功率闭合，加密检查仍失败。
+
+
+## Finite sphere check / 有限球体校验
+
+```js
+const body = {"task":"interfacebody","semiaxes_nm":[10,10,10],"height_nm":10.5,"n":[2.5,0.05],"substrate_n":2,"wavelength_nm":4000,"angle_deg":45,"polarization":"p","sphere_order":96}
+const r = require("./os_photonics/interfacebody.cjs")(body)
+console.log(r.sphere_static.status,r.sphere_static.absorption_nm2,
+  r.sphere_static.dipole_absorption_nm2,r.absorption_nm2)
+```
+
+For equal semiaxes R and positive real part of the relative permittivity
+ε=(n/background_n)², optional sphere_order L (4–128) adds sphere_static.
+This is a uniform-drive electrostatic check for small microscope specimens.
+Use small host kR, internal size and substrate wavenumber times h. Inspect
+these scales separately even if the static series converges. The existing
+center drive includes the specular phase. Across the sphere it is held
+constant. No retardation in the image interaction, radiation or magnetic
+moments enter this check. The default retarded dipole solution and
+[interfaceimage](interfaceimage.md) pixels stay unchanged.
+
+等半轴球体且相对介电常数实部为正时，指定 sphere_order（4 至 128）可增加独立
+静电对照 sphere_static。用于显微镜小样品，应分别检查上方 kR、内部尺寸参数及
+基底波数乘中心高度是否远小于 1。保留球心背景激励的镜面相位，视驱动场为空间均匀。
+静电对照忽略镜像相互作用的推迟、辐射和磁矩。原推迟偶极解与成像像元不变。
+
+For normal (m=0) and tangential x (m=1) unit drive, take
+T_l=P_l(cos θ) or sin θ P′_l(cos θ) cos φ respectively, with θ from +z.
+In units of R the exterior potential divided by R and the driving field
+is the sum of (−1)^(l−1) [−a_l r^l + b_l r^(−l−1)] T_l.
+The interior replaces the bracket by −(a_l−b_l)r^l. Reflect each source
+with charge factor −ρ and translate to the center. D=2h/R,
+ρ=(substrate_n²−background_n²)/(substrate_n²+background_n²).
+
+```
+a_l = δ_l1 + ρ Σ_{j=1..L} binomial(l+j,j−m) b_j / D^(l+j+1)
+b_l = (ε−1) a_l / (ε+1+1/l)
+C_l = 1 (normal), l(l+1)/2 (tangent)
+absorption_l = 4π k R³ Im(ε) l C_l |a_l−b_l|² / (2l+1)
+```
+
+Coordinates inside the series are dimensionless. The function iterates
+from zero until the maximum coefficient update is ≤10⁻¹⁴ or 512 iterations.
+alpha_nm3=R³ b₁. The order-resolved loss follows from orthogonality of
+internal field gradients. Its sum should equal 4π k Im(alpha_nm3).
+inside_pole and outside_pole give the complex field component along the
+unit drive just inside and outside the point (0,0,h−R). The exterior
+gradient sums actual outgoing and mirrored terms there, independently
+checking normal displacement or tangential field continuity.
+
+法向取 m=0，切向取 m=1，用以球心为原点、半径为长度单位的球谐展开，θ 从 +z 起算。
+镜像电荷因子为 −ρ。采用上式迭代，最大系数变化不超过 10⁻¹⁴ 或达到 512 次时停止。
+极化率为 R³ b₁。按内部场梯度正交性分阶求吸收，与外场做功核对。
+inside_pole 与 outside_pole 为单位驱动下靠近基底一极的内外复场分量。外侧直接
+求和出射项及其镜像的梯度，另查法向位移或切向场连续性。
+
+Each channel reports unit-drive results and the L=1 static dipole limit.
+Combined moment_nm3 and absorption_nm2 use the original drive, as does
+dipole_absorption_nm2. Compare those last two powers to isolate the
+static finite-size effect. Comparing dipole_absorption_nm2 to the top-level
+absorption_nm2 separately probes dipole retardation and radiation reaction.
+Check sphere_static.status independently. Metric includes relative changes
+from floor(L/2) in moment, absorption and internal pole field, absolute
+boundary mismatch for unit drive and relative work mismatch. Above 10⁻⁶
+or on iteration failure the check is unresolved.
+
+每通道给出单位驱动及 L=1 静电偶极极限。合成矩与吸收使用原始 drive。
+比较 sphere_static 内两种吸收可看出静电有限尺寸影响。另与顶层推迟偶极结果比较，
+可区分偶极反馈推迟与辐射反作用。独立检查 sphere_static.status。阶数减半时的矩、
+吸收及内部极点场相对变化，单位驱动边界绝对残差及做功相对残差任一超过 10⁻⁶，
+或迭代失败，均标记 unresolved。
+
+Synthetic example at 4 µm wavelength, R=10 nm and 45° p incidence.
+Ratios below divide multipole values by their static dipole counterparts.
+The pole columns are magnitudes under unit drives. For the 0.5 nm gap
+absorption is 0.266968 nm² versus 0.262130 nm² (static dipole) and
+0.262166 nm² (retarded dipole). At 0.01 nm gap, L=96, the normal moment
+changes by less than 10⁻⁹ but the pole field changes by 0.046% under
+order reduction. These ideal continuum stress cases do not establish
+validity at atomic separations.
+
+合成算例取真空波长 4 µm、半径 10 nm、45° p 入射。下表均以静电偶极结果为分母，
+局域场取单位激励下的幅值。0.01 nm 间隙时，96 阶减半后法向矩相对变化小于 10⁻⁹，
+极点场仍变化约 0.046%。极小间隙仅用于连续介质数值压力测试，未验证原子尺度适用性。
+
+| gap nm / 间隙 | absorption / 吸收 | normal / 法向 | tangent / 切向 |
+|---|---:|---:|---:|
+| 0.5 | 1.018455 | 1.578494 | 1.264446 |
+| 1 | 1.011167 | 1.383804 | 1.181124 |
+| 10 | 1.000056 | 1.014199 | 1.007088 |
+
+Run `node tests/interfacebody.cjs`. Independent Kelvin inversion for a
+neutral conducting sphere uses displaced dipoles and compensating charges
+at its center. At D=2.6 and ρ=0.6 both normalized polarizabilities agree
+within 4×10⁻⁸ for the synthetic ε=10⁸ electrostatic limit.
+测试用中性导体球开尔文镜像法独立复核法向、切向极化率，含球心补偿电荷。
