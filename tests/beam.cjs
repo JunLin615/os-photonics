@@ -21,3 +21,16 @@ near(sampled.bands.pump.uncovered_W,1.5);
 near(sampled.bands.pump.transmission_bounds[0],0.05);
 near(sampled.bands.pump.transmission_bounds[1],0.8);
 if (sampled.heat!==null || sampled.samples[0].t!==null) throw Error("invented data");
+
+const u = {...ray,polarization:"unpolarized",power_W:1};
+const partial = solve({task:"beam",source:"synthetic",spectrum:{
+  source:"synthetic",kind:"synthetic",rows:[{...u,T:0.7,sigma_T:0.02},
+    {...u,wavelength_nm:550,R:0.4}]},
+  rays:[u,{...u,wavelength_nm:550},{...u,polarization:"s"}]});
+const band = partial.bands.pump;
+near(band.uncovered_W,1);
+near(band.unknown_T_W,2);
+near(band.transmission_bounds[1],2.3/3);
+near(band.reflection_bounds[1],1.7/3);
+near(partial.samples[0].sigma_T,0.02);
+if (partial.samples[0].R!==null) throw Error("inferred reflection");
