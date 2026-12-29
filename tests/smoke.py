@@ -492,3 +492,13 @@ source = dict(source="synthetic", incident_W_m2=1000, length_y_m=.001, center_m=
 strip = solve(dict(task="harmonic", wavelength_nm=600, period_nm=480, spacing_nm=40,
                    angle_deg=15, polarization="p", layers=layers, absorption=source))["result"]
 assert abs(strip["absorption"]["layer_W"][0]-1.693e-8) < 1e-11
+
+spheres = solve(dict(task="spherecheck", solver="fft", wavelength_nm=532, radius_nm=60,
+                     n=[1.5, .01], diameters=[6, 10, 14], max_cells=1600,
+                     polar_nodes=6, azimuth_nodes=12, match_volume=True,
+                     iteration_rtol=1e-8, balance_rtol=1e-6))["result"]["grids"]
+assert all(s["status"] == "computed" for s in spheres)
+assert spheres[-1]["cells"] == 1472
+errors = [s["errors"]["scattering_nm2"]["relative"] for s in spheres]
+assert .007 < errors[0] < errors[2] < .009 < errors[1]
+print(json.dumps(dict(fft_sphere_errors=errors, budget=spheres[-1]["iteration"]["budget"])))

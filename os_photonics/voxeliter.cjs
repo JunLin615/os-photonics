@@ -322,10 +322,12 @@ function sphereCells({diameter_cells:d,radius_nm,n,center_nm=[0,0,0],order=12}) 
 }
 
 module.exports = function voxeliter({
-  wavelength_nm,pitch_nm,cells,origin_nm,sphere,background_n=1,
+  wavelength_nm,pitch_nm,cells,origin_nm,sphere,interaction='pairs',background_n=1,
   direction=[0,0,1],polarization=[1,0,0],polar_nodes=12,azimuth_nodes=24,fields=false,
   rtol=1e-10,balance_rtol=1e-7,max_iterations=80,restart=12,max_cells=256
 }) {
+  check(['pairs','fft'].includes(interaction)&&!(interaction==='fft'&&sphere!==undefined),
+    'FFT requires explicit cubic cells, use pairs for shifted sphere sites')
   let geometry
   if (sphere!==undefined) {
     check(sphere&&cells===undefined&&pitch_nm===undefined&&origin_nm===undefined,
@@ -339,7 +341,7 @@ module.exports = function voxeliter({
   check([wavelength_nm,pitch_nm,background_n].every(v => Number.isFinite(v) && v>0),
     'Expected positive lengths and real host index')
   check(Array.isArray(cells) && cells.length>0 && vector(origin_nm),'Expected cells and origin_nm')
-  check(Number.isInteger(max_cells) && max_cells>=1 && max_cells<=1024,'Require 1 to 1024 max_cells')
+  check(Number.isInteger(max_cells) && max_cells>=1 && max_cells<=(interaction==='fft'?8192:1024),'Invalid interaction cell budget')
   check(Number.isInteger(max_iterations) && max_iterations>=0 && max_iterations<=512 &&
     Number.isInteger(restart) && restart>=1 && restart<=64,'Invalid iteration or restart budget')
   check(Number.isFinite(rtol) && rtol>0 && rtol<1 && Number.isFinite(balance_rtol) &&
@@ -378,9 +380,13 @@ module.exports = function voxeliter({
     E.forEach((z,j) => rhs.set(z,6*i+2*j))
     return {r,ijk,alpha,loss,E,point,fill,internal:geometry?divide([3,0],denom):null,eps}
   })
-  const {x:solution,...info} = gmres(operator(particles,kd,geometry?.diameter_cells),rhs,rtol,max_iterations,restart)
+  const apply=interaction==='fft'?require('./fftgreen.cjs')(particles,kd,budget):
+    operator(particles,kd,geometry?.diameter_cells)
+  if(!apply) return {status:'over_budget',budget,iterations:0,matvecs:0,residual:null}
+  const {x:solution,...info} = gmres(apply,rhs,rtol,max_iterations,restart)
   const summary = {method:'matrix-free cubic dipoles / restarted GMRES',budget,...info,
     diagnostics:{host_kd:kd,max_internal_kd,volume_nm3:geometry?.occupied_nm3??count*volume}}
+  if (interaction==='fft') summary.method='padded FFT cubic dipoles / restarted GMRES'
   if (geometry) {
     summary.method='partial-volume sphere dipoles / restarted GMRES'
     summary.sphere=geometry
