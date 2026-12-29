@@ -107,3 +107,87 @@ power balance still closes.
 合成例格距由 20 nm 减至 5 nm，散射截面 TE 从 0.28496 变为 0.28128 nm，
 TM 从 0.12352 变为 0.12235 nm。测试含均匀背景、菲涅耳与布儒斯特极限、
 独立基底角积分、TM 静电镜像及功率闭合但积分不足的贴面条纹。
+
+## Touching TM cells / TM 贴面方格
+
+```js
+const solve = require("./os_photonics/substrate2d.cjs")
+const strip = {wavelength_nm:532,pitch_nm:20,indices:[[1.3,[1.45,.02],1.3]],
+  gap_nm:0,substrate_n:1.5,angle_deg:25,polarization:"TM",panels:10}
+for (const tm_cell of ["point","image","square"]) {
+  for (const d of [1,4]) {
+    const row=strip.indices[0].flatMap(v=>Array(d).fill(v))
+    const r=solve({...strip,tm_cell,indices:Array(d).fill(row),pitch_nm:20/d})
+    console.log(tm_cell,d,r.status,r.scattering_nm,r.absorption_nm)
+  }
+}
+```
+
+For TM, use tm_cell in the plane-wave request or in subfocus.device.
+The default point preserves the previous operator. Choose image to integrate
+the electrostatic image of each uniform source square at the receiving center.
+Choose square to also correct the direct electrostatic interaction between
+distinct cells. Neither option averages over the receiving cell. The isotropic
+static contact term of the direct self interaction is identical for a disk
+and a square. Dynamic terms, far-field weights, work and loss keep the
+existing discretization. For TE use point.
+
+TM 平面波请求或 subfocus.device 可指定 tm_cell。默认 point 保留原算子。
+image 对均匀源方格的静电镜像积分，在接收格心取值。square 还修正不同格之间的直达
+静电相互作用。两者均未对接收格体积平均。圆盘与方格中心的直达静电接触项各向同性且相同。
+动态项、远场权重、做功和材料损耗沿用原离散方式。TE 使用 point。
+
+With distance and pitch measured in host inverse-wavenumber units, let x be
+the horizontal displacement, H the sum of center depths, and ρ=(m²−1)/(m²+1).
+The static image term of a point source is
+
+```
+K = 1/(H+i x)² = ∫₀^∞ u exp[−u(H+i x)] du
+G_image = ρ/(2π) [[Re K, Im K], [−Im K, Re K]]
+```
+
+On the imaginary-w branch subtract this real tensor integrand on the same
+nodes as the full spectrum. Add back its uniform square average using the
+mixed antiderivative i log(H+i x), evaluated at the four corners and divided
+by the square area. The subtraction removes the leading high-frequency
+singularity from the quadrature. Only real reciprocal matrix terms change,
+so the discrete radiation balance should still close. That closure alone
+cannot check the new real part.
+
+所有距离乘背景波数后无量纲化。x 为横向位移，H 为两格心深度和，ρ 为静电反射因子。
+在 w 为纯虚数的分支上，按原节点扣除上式的实张量被积项，再用混合原函数 i log(H+i x)
+的四角差分除以面积加回方格平均。这消去了高空间频率的主奇异项。修正只改变实互易项，
+离散功率闭合不能单独验证该实部。
+
+**Static check / 静电检查**. At normal incidence use three adjacent touching
+squares, permittivity contrast δ=10⁻⁵ and wavelength 10⁶ nm. The derivative of
+center Ex divided by background Ex at zero contrast follows from the two
+charged end faces of the rectangle and their images:
+
+```
+[−2 atan(1/3) + ρ (atan(1) − atan(1/3))] / π
+```
+
+For index ratio 1.5 this gives −0.148069835. The numerical slopes for
+point, image and square are −0.120477, −0.124927 and −0.148070. The tests
+also integrate a displaced square directly in space to check the z response.
+
+三格并排贴面，介电率相对反差 10⁻⁵，真空波长 10⁶ nm，正入射。由矩形两端的面电荷和镜像
+可得格心 Ex 对背景归一后的零反差斜率。折射率比 1.5 时解析值 −0.148069835。
+三种规则依次为 −0.120477、−0.124927 和 −0.148070。另用偏轴格的直接空间积分检查 z 分量。
+
+Synthetic strip above / 上方合成条纹，截面单位 nm
+
+| tm_cell | scattering 20 nm pitch | scattering 5 nm | absorption 20 nm | absorption 5 nm |
+|---|---|---|---|---|
+| point | 0.129957 | 0.128814 | 0.128817 | 0.130760 |
+| image | 0.129169 | 0.128602 | 0.127879 | 0.130488 |
+| square | 0.127514 | 0.128112 | 0.125552 | 0.129688 |
+
+The static improvement does not guarantee smaller finite-wavelength mesh
+changes. Absorption varies more with pitch under square in this example.
+Check mesh refinement separately from angular refinement. No independent
+continuum value for this finite-wavelength strip has been established.
+
+静电改善不保证有限波长下的网格变化更小。此例 square 的吸收随格距变化反而较大。
+需分别核查网格和角积分加密。尚无此有限波长条纹的独立连续解。
