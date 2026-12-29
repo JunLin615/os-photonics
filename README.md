@@ -28,6 +28,9 @@ for item in solve([dict(case, polarization=p) for p in ("s","p")]):
     print(item["result"]["A"])  # synthetic example, about 0.31145 and 0.40930
 ```
 
+[Check published filter readings](docs/paired.md) across two aperture configurations.
+用公开历史读数核对测量条件变化时的迁移误差。
+
 ## From coating design to a system model / 从膜系到整机
 
 [Test published oxide-film constants](docs/oxide_transfer.md) on a hypothetical stack.

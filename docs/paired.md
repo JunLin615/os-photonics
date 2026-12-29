@@ -1,0 +1,55 @@
+# Paired instrument transfer / 配对仪器读数迁移
+
+Run `python examples/filter_stops.py` after installation.
+The six apparent transmittances are a numerical transcription of
+[Table 2, K. D. Mielenz, J. Res. NBS 76A (1972), 455–467](https://pmc.ncbi.nlm.nih.gov/articles/PMC6716042/),
+[DOI](https://doi.org/10.6028/jres.076A.040). Credit to the US National
+Bureau of Standards, now NIST. The reported comparison uses focused f/5
+light and changes which lens limits the beam. Table 2 supplies no
+per-reading uncertainty or wavelength in this table. Treat them as
+unknown. Use these historical research observations only as a transfer example. No new measurement was performed here.
+
+We transcribed the numbers unchanged on 2026-12-29. See the [NIST non-SRD data terms and
+disclaimer](https://www.nist.gov/open/license).
+The original federal employee work is provided as is without warranties
+of data accuracy, suitability or reliability. This independent analysis
+labels the rows, chooses fit and holdout sets and adds assumed error
+budgets. NIST does not endorse the derived model.
+
+## Local interface
+
+```python
+from os_photonics.paired import solve
+out = solve(kind="synthetic",source="linearity check",
+            configuration_a="before",configuration_b="after",
+            budget_source="hypothetical absolute bounds",
+            gain_range=[0,2],offset_range=[-.1,.1],
+            rows=[dict(id="1",split="fit",A=.2,B=.21,error_A=.001,error_B=.002),
+                  dict(id="2",split="holdout",A=.3,B=.31,error_A=.001,error_B=.002)])
+print(out["holdout"])
+```
+
+Use `python -m os_photonics.paired` with a JSON object containing these
+same arguments on stdin. Supply dimensionless transmission fractions
+and absolute errors, paired by specimen. For B = g A + b, g≥0, a fit
+pair with A in [l,h] and B in [u,v] requires u−gh ≤ b ≤ v−gl.
+Every lower affine line must stay below every upper line. Intersect
+these inequalities in g, then evaluate the active offset envelopes at
+their switches and endpoints. Decimal representations are converted to
+rational numbers before clipping. Returned floats are for reporting.
+Do not combine projected gain and offset endpoints independently.
+
+Training compatibility tests the specified boxes only. Each holdout
+prediction uses its A interval and the same unmodified fit. An empty
+passive prediction is null. A positive gap excludes a row under these
+assumptions. Overlap per row does not establish a joint fit. No propagation
+of shared systematic errors or estimate of confidence is implied.
+
+## Historical replay / 公开读数留出
+
+用前三对读数中的前两对约束经验仿射关系，第三对独立检验。
+把末位半格 ±0.000005 作为假设误差时，仅用公共倍率已被前两对
+排除。允许偏置后第三对预测约 [0.587534,0.587617]，而记录值
+为 0.58588，最小间隔约 0.001649。放宽到 ±0.0005 时区间重叠。
+两组误差均为敏感性假设，不能当作原实验不确定度。孔径几何改变
+可能改变收集效率，此处没有用这些读数反演膜厚、消光或实际仪器误差。

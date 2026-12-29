@@ -1,0 +1,114 @@
+"""Bound an empirical transfer between paired instrument configurations."""
+from fractions import Fraction
+import json
+import math
+import sys
+
+
+def scalar(x):
+    if type(x) not in (int,float) or not math.isfinite(x):
+        raise ValueError("finite real value required")
+    return Fraction(str(x))
+
+
+def interval(pair):
+    lo,hi = map(scalar,pair)
+    if lo>hi:
+        raise ValueError("inverted bounds")
+    return lo,hi
+
+
+def limits(value,error):
+    x,d = scalar(value),scalar(error)
+    if d<0 or x+d<0 or x-d>1:
+        raise ValueError("incompatible passive reading or negative error")
+    return max(0,x-d),min(1,x+d)
+
+
+def solve(*,source,configuration_a,configuration_b,budget_source,kind,rows,
+          gain_range,offset_range):
+    """Fit B = gain*A + offset on interval data, keeping holdouts separate."""
+    labels = source,configuration_a,configuration_b,budget_source
+    if not all(isinstance(x,str) and x.strip() for x in labels) or configuration_a==configuration_b:
+        raise ValueError("identify the source, budget and two configurations")
+    if kind not in ("published","measured","synthetic") or not 1<=len(rows)<=256:
+        raise ValueError("declare reading provenance and 1 to 256 rows")
+    g0,g1 = interval(gain_range)
+    b0,b1 = interval(offset_range)
+    if g0<0:
+        raise ValueError("require nonnegative gain")
+    seen = set()
+    lower,upper = [(b0,0)],[(b1,0)]
+    holdout = []
+    for row in rows:
+        key = row["id"]
+        if not isinstance(key,str) or not key.strip() or key in seen:
+            raise ValueError("supply unique row IDs")
+        seen.add(key)
+        a,h = limits(row["A"],row["error_A"])
+        b,k = limits(row["B"],row["error_B"])
+        if row["split"]=="fit":
+            lower.append((b,-h))
+            upper.append((k,-a))
+        elif row["split"]=="holdout":
+            holdout.append((key,a,h,b,k))
+        else:
+            raise ValueError("assign fit or holdout explicitly")
+    if len(lower)<2:
+        raise ValueError("no training rows")
+    # Every lower offset constraint must lie below every upper one.
+    basis = dict(source=source,kind=kind,budget_source=budget_source,
+                 configuration_a=configuration_a,configuration_b=configuration_b,
+                 fit_ids=[r["id"] for r in rows if r["split"]=="fit"])
+    for u,v in lower:
+        for x,y in upper:
+            slope = v-y
+            if slope>0:
+                g1 = min(g1,(x-u)/slope)
+            elif slope<0:
+                g0 = max(g0,(x-u)/slope)
+            elif u>x:
+                return dict(basis,status="excluded",holdout=[])
+            if g0>g1:
+                return dict(basis,status="excluded",holdout=[])
+
+    # Extrema occur at the ends or switches of the offset envelopes.
+    def vertices(lines,choose):
+        slopes = sorted(set(m for c,m in lines))
+        best = {m:choose(c for c,s in lines if s==m) for m in slopes}
+        if choose is min:
+            slopes.reverse()
+        hull = []
+        for m in slopes:
+            while hull:
+                start,old = hull[-1]
+                cross = (best[old]-best[m])/(m-old)
+                if cross>start:
+                    break
+                hull.pop()
+            if not hull:
+                hull.append((g0,m))
+            elif cross<=g1:
+                hull.append((cross,m))
+        for g,m in hull:
+            yield g,best[m]+m*g
+        m = hull[-1][1]
+        yield g1,best[m]+m*g
+
+    low = list(vertices(lower,max))
+    high = list(vertices(upper,min))
+    out = []
+    for key,a,h,b,k in holdout:
+        left = max(0,min(g*a+c for g,c in low))
+        right = min(1,max(g*h+c for g,c in high))
+        gap = max(0,left-k,b-right)
+        out.append(dict(id=key,predicted_B=[float(left),float(right)] if left<=right else None,
+                        observed_B=[float(b),float(k)],gap=float(gap),
+                        status="excluded" if gap>0 else "overlap"))
+    return dict(basis,status="compatible",gain=[float(g0),float(g1)],
+                offset=[float(min(b for g,b in low)),float(max(b for g,b in high))],
+                holdout=out)
+
+
+if __name__=="__main__":
+    print(json.dumps(solve(**json.load(sys.stdin)),allow_nan=False))
