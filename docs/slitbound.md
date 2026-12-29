@@ -81,3 +81,23 @@ abs_error_T. Additive electronic offsets are not normalized wings.
 530+0.004+√(8×0.01/0.9) nm，读数仍为 0.01，但目标平均值约
 0.75536，已经超出未校正范围。tv 表示归一化主响应之间的半 L¹
 距离。不能用未知响应面积代替电子零偏。
+
+## Rejecting a satellite lobe / 旁瓣分离
+
+A regularized least-squares fit to the normalized kernel endpoints
+supplies an additional starting combination. Keep the better continuum
+certificate after coordinate search from both this seed and zero.
+The fit itself cannot certify a range.
+
+For disjoint unit-area triangular lobes L and S, let A=(L+3S)/4 and
+B=S. Then L=4A−3B. Readings 0.20 and 0.25, each ±0.001, give
+[0.043,0.057] for L. Piecewise constant transmissions on the two
+supports attain both ends. With a 0.02 response distance allowance
+on B the outer range is [0,0.117].
+
+运行 examples/multiangle.py 导出 envelope.json，再执行
+`python examples/window_probe.py envelope.json`。合成 36 层器件
+50° p，分别对中心 532、532.2 nm、半宽 0.01 nm 的三角响应积分。
+目标 0.95L+0.05S 可写为 3.8A−2.8B。两次读数误差各 0.0001，
+最坏误差 0.00066。若 B 的响应距离允许 0.003，额外误差可达
+0.0084，读数相同也不能据此保证低于 3%。限制只针对这个合成光谱。

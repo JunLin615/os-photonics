@@ -45,3 +45,12 @@ for(const bad of [{tv:.02},{...calibration,unknown_fraction:1.1},{...calibration
   try{calibrated(bad)}catch{failed=true}
   check(failed)
 }
+
+const lobes={"source":"synthetic slit","kind":"synthetic","instrument":"ideal","specimen":"plate","angle_deg":45,"polarization":"s","target":{"source":"uniform signal","rows":[[530,0],[530.5,1],[531,0]]},"readings":[{"id":"a","T":0.2,"abs_error_T":0.001,"response":{"source":"mixed","rows":[[530,0],[530.5,1],[531,0],[532,0],[532.5,3],[533,0]]}},{"id":"b","T":0.25,"abs_error_T":0.001,"response":{"source":"side","rows":[[532,0],[532.5,1],[533,0]]}}]}
+for(const readings of [lobes.readings,lobes.readings.slice().reverse()]){
+  const [lo,hi]=solve({...lobes,readings}).mean_T
+  check(Math.abs(lo-.043)<1e-8&&Math.abs(hi-.057)<1e-8)
+}
+lobes.readings[1].response.calibration={source:"line uncertainty",tv:.02}
+const uncertain=solve(lobes)
+check(uncertain.mean_T[0]===0&&Math.abs(uncertain.mean_T[1]-.117)<1e-8)
