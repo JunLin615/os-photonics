@@ -125,6 +125,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [spectralports](docs/spectralports.md) · Complex film response tables / 膜系复散射矩阵查表
 - [portdata](docs/portdata.md) · Port reference planes and de-embedding / 端口参考面与去嵌入
 - [aslab](docs/aslab.md) · Asymmetric slab modes and cutoff / 非对称平板导模与截止
 - [launch](docs/launch.md) · Gaussian beam coupling to slab modes / 高斯束与平板导模耦合

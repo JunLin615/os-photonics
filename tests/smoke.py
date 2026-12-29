@@ -285,3 +285,8 @@ assert abs(by_name["portdata"]["S"][0][1][0] + 1) < 1e-12
 assert by_name["spherecheck"]["grids"][3]["status"] == "over_budget"
 assert abs(by_name["spherecheck"]["grids"][2]["errors"]["scattering_nm2"]["relative"]
            + 0.08458976) < 1e-7
+
+coherent = solve(dict(task="spectralports", table=by_name["spectralports"],
+                      wavelength_nm=480))["result"]
+assert coherent["S"][1][0][0] < -0.998
+assert 0.002 < coherent["missing_W_m"] < 0.003
