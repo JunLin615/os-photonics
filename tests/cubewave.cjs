@@ -60,3 +60,22 @@ near(wave({...weak,basis:'incident'}).absorption_nm2/loss,1,1e-6)
 check(wave(weak).absorption_nm2/loss<.85,'finite-cell bias')
 const tilt=wave({...bar(1),basis:'incident',direction:[.6,0,.8],polarization:[.8,0,-.6]})
 check(tilt.status==='computed'&&tilt.diagnostics.balance<1e-10,'tilted carrier optical theorem')
+
+// Matched host has exact continuum field exp(i k z). Orthogonal
+// projection on the nested half-cubes obeys Pythagoras analytically.
+const spatial={...weak,spatial_check:true,nodes:2,cells:[{ijk:[0,0,0],n:1}]}
+const kd=2*Math.PI*120/532,sinc=x=>Math.sin(x)/x
+const projected=wave(spatial).diagnostics.spatial
+near(projected.projected_rms,Math.sqrt(sinc(kd/4)**2-sinc(kd/2)**2),1e-12)
+const exactError=Math.sqrt(1-sinc(kd/2)**2)/sinc(kd/2)
+check(projected.estimated_relative_floor<exactError,'lower estimate')
+const exact=wave({...spatial,basis:'incident'})
+near(exact.diagnostics.spatial.projected_rms,0,1e-12)
+check(exact.diagnostics.spatial.status==='inconclusive','no convergence claim')
+
+// A nearly exact energy balance can coexist with a large subcell residual.
+const strong=wave({...spatial,nodes:5,cells:[{ijk:[0,0,0],n:[3,.1]}]})
+check(strong.status==='unresolved'&&strong.diagnostics.balance<1e-10,'spatial rejection')
+const screen=strong.diagnostics.spatial
+check(screen.status==='exceeds_tolerance'&&screen.parent_rms<1e-10,'Galerkin orthogonality')
+near(screen.estimated_relative_floor,.09661554,1e-7)

@@ -143,7 +143,7 @@ function block(offset,t,nodes,q) {
   return G.map((v,l)=>!q&&l%4&&(!offset[Math.floor(l/3)]||!offset[l%3])?zero():scale(v,1/(4*pi)));
 }
 
-function assemble(sites,t,count,rhs,q) {
+function assemble(sites,t,count,rhs,q,trial) {
   const cache=new Map();
   const nodes=quadrature(count).map(({mu,weight})=>[(mu+1)/2,weight/2]);
   const matrix=array(rhs.length,()=>array(rhs.length,zero));
@@ -160,15 +160,74 @@ function assemble(sites,t,count,rhs,q) {
         scale(mul(G[3*u+v],site.contrast),sign));
     }));
   }));
+  if(trial) return matrix.map((row,i)=>row.reduce((s,v,j)=>sub(s,mul(v,trial[j])),rhs[i]));
   const {field,min_pivot}=solve(matrix.map(row=>row.slice()),rhs.slice());
   const error=matrix.map((row,i)=>row.reduce((s,v,j)=>sub(s,mul(v,field[j])),rhs[i]));
   const residual=Math.sqrt(norm2(error)/norm2(rhs));
   return {field,min_pivot,residual,blocks:cache.size};
 }
 
+// Test the same coarse field against eight half-pitch pulses per cube.
+// With a carrier, parent -> child coefficients need the center phase.
+// This evaluates a projected continuum residual without a second solve.
+function spatial(sites,t,nodes,rhs,q,field,direction,spatial_rtol,rtol) {
+  if(sites.length>8) return {status:'over_budget',limit:'64 child cells'};
+  const children=[],test=[],lifted=[],rotations=[];
+  const half=q&&q.map(x=>x/2);
+  sites.forEach(({ijk,contrast},i)=>{
+    for(const x of [-1,1]) for(const y of [-1,1]) for(const z of [-1,1]) {
+      const signs=[x,y,z],phase=phasor(t*dot(direction,signs)/4);
+      const shift=q?phase:one;
+      const drive=q?phase:scale(phase,form(t/2,direction)/form(t,direction));
+      rotations.push(conj(shift));
+      children.push({ijk:ijk.map((v,j)=>2*(v-sites[0].ijk[j])+(1+signs[j])/2),contrast});
+      for(let l=0;l<3;l++) {
+        lifted.push(mul(field[3*i+l],shift));
+        test.push(mul(rhs[3*i+l],drive));
+      }
+    }
+  });
+  const offsets=new Set();
+  for(const a of children) for(const b of children) {
+    const diff=a.ijk.map((x,i)=>x-b.ijk[i]);
+    offsets.add(q?diff.join():diff.map(Math.abs).sort((x,y)=>x-y).join());
+  }
+  if(offsets.size>128) return {status:'over_budget',limit:'128 child blocks',blocks:offsets.size};
+  const evaluate=n=>children.every(({contrast})=>abs2(contrast)===0)
+    ?test.map((v,i)=>sub(v,lifted[i])):assemble(children,t/2,n,test,half,lifted);
+  const coarse=evaluate(nodes),fine=evaluate(2*nodes);
+  const count=children.length;
+  const projected_rms=Math.sqrt(norm2(fine)/count);
+  const quadrature_change=Math.sqrt(norm2(fine.map((v,i)=>sub(v,coarse[i])))/count);
+  let parent2=0;
+  const cells=sites.map(({ijk},i)=>{
+    const average=array(3,zero);
+    const residual=fine.slice(24*i,24*(i+1));
+    residual.forEach((v,j)=>{
+      const corrected=mul(v,rotations[8*i+Math.floor(j/3)]);
+      average[j%3]=add(average[j%3],scale(corrected,1/8));
+    });
+    parent2+=norm2(average);
+    return {ijk,residual_rms:Math.sqrt(norm2(residual)/8)};
+  });
+  const parent_rms=Math.sqrt(parent2/sites.length);
+  const max_chi=Math.max(...sites.map(s=>Math.sqrt(abs2(s.contrast))));
+  const kR=t*Math.cbrt(3*sites.length/(4*pi));
+  // A = I - K chi. Static longitudinal projection has norm <= 1.
+  // The regular remainder has norm <= 3(kR)^2/4 by the Schur test.
+  const operator_bound=1+max_chi*(1+.75*kR*kR);
+  const coarse_field_rms=Math.sqrt(norm2(field)/sites.length);
+  const estimated_relative_floor=projected_rms/(operator_bound*coarse_field_rms);
+  check(Number.isFinite(estimated_relative_floor),'nonfinite projected residual');
+  const status=Math.max(parent_rms,quadrature_change)>rtol?'quadrature_unresolved':
+    estimated_relative_floor>spatial_rtol?'exceeds_tolerance':'inconclusive';
+  return {status,blocks:offsets.size,projected_rms,parent_rms,quadrature_change,
+    operator_bound,coarse_field_rms,estimated_relative_floor,spatial_rtol,cells};
+}
+
 module.exports=function cubewave({
   wavelength_nm,pitch_nm:d,cells,sphere,origin_nm=[0,0,0],background_n:host=1,
-  basis='constant',direction=[0,0,1],polarization=[1,0,0],nodes=5,polar_nodes=8,rtol=1e-5
+  spatial_check=false,spatial_rtol=.05,basis='constant',direction=[0,0,1],polarization=[1,0,0],nodes=5,polar_nodes=8,rtol=1e-5
 }) {
   check([wavelength_nm,d,host,rtol].every(v=>Number.isFinite(v)&&v>0)&&rtol<1&&vector(origin_nm),
     "require positive lengths, host index and tolerance with valid origin");
@@ -179,6 +238,8 @@ module.exports=function cubewave({
   const E=incident(direction,polarization),k=2*pi*host/wavelength_nm,t=k*d;
   check(t>=1e-4&&t<=2,"require .0001 ≤ host kd ≤ 2");
   check(basis==='constant'||basis==='incident',"invalid cube basis");
+  check(typeof spatial_check==='boolean'&&Number.isFinite(spatial_rtol)&&spatial_rtol>0&&spatial_rtol<1,
+    'expected boolean spatial_check and relative spatial tolerance in (0,1)');
   const q=basis==='incident'?direction.map(v=>t*v):null;
   const used=new Set(),rhs=[];
   let max_internal_kd=0;
@@ -237,8 +298,10 @@ module.exports=function cubewave({
   const balance=Math.abs(balance_error_nm2)/Math.max(Number.MIN_VALUE,scattering_nm2+absorption_nm2);
   const metric=Math.max(field_change,angular_change,balance,fine.residual);
   check([metric,max_internal_kd,extinction_nm2].every(Number.isFinite),"unresolved cube system");
-  return {status:metric<=rtol?"computed":"unresolved",moments,extinction_nm2,scattering_nm2,
-    absorption_nm2,balance_error_nm2,diagnostics:{basis,host_kd:t,max_internal_kd,
+  const screen=spatial_check?spatial(sites,t,nodes,rhs,q,fine.field,direction,spatial_rtol,rtol):null;
+  const ok=metric<=rtol&&(!screen||screen.status==='inconclusive');
+  return {status:ok?"computed":"unresolved",moments,extinction_nm2,scattering_nm2,
+    absorption_nm2,balance_error_nm2,diagnostics:{...(screen?{spatial:screen}:{}),basis,host_kd:t,max_internal_kd,
       nodes:2*nodes,polar_nodes:2*polar_nodes,blocks:fine.blocks,min_pivot:fine.min_pivot,
       residual:fine.residual,field_change,angular_change,balance,metric,rtol,grid_refinement_verified:false}};
 };
