@@ -302,3 +302,28 @@ A partial refinement changes the operator and requires its own solve.
 分格数值表示全域细化时各处残差对总吸收截面变化的有符号贡献，单位 nm²。
 单独加密后的收益要重新求解。此差值只比较两级离散，无法证明连续解误差，
 也不能当作局部热源。启用此选项后，主输出仍使用原格。
+
+#### Signed receiver / 带符号的热响应
+
+Optional goal_weights supplies one row per input cell with eight finite
+dimensionless factors in octant order (4x+2y+z). Each entry multiplies W
+on that child for both field energies. The effective coarse weight is
+the row mean. With goal.weighted true, the work and delta refer to this
+weighted functional. The physical heating remains nonnegative.
+
+Run `python examples/cube_depth.py` with both engines installed
+(OS Physics c02eef56d1c519d8b876d8063dbd834e85165fa2).
+A synthetic 40 × 40 × 80 nm rod in vacuum has index 1.8+0.07i at
+532 nm. Apply 10⁷ W/m² along +z. For a constant 1 W/(m K) thermal
+conductivity, insulated sides and length H, compare two steady solves.
+Subtract the far end rise with z=H fixed at 300 K from the far end rise
+with z=0 fixed at 300 K. The difference weights each absorbed watt by
+(2z/H−1)H/(k A), with A the cross section. Four equal depth bins preserve
+the first moment at both optical resolutions. Temperatures here refer to
+the end cells of this thermal discretization.
+
+左右两次恒温条件下的远端温升之差由吸收的一阶矩决定。沿 z 从低到高，
+两个父格的贡献约 −2.69946 和 +2.74954 nm²，合计对应约 +25.04 µK。
+原格、只分低格、只分高格、全分的温差分别约 +36、−1316、+1423、+61 µK。
+局部单格细化可能破坏抵消，甚至改变符号。需同时考虑几何对称和接收量，
+保留原格空间误差警告。以上为合成离散对照，未确认连续温差。

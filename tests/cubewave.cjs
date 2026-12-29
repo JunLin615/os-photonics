@@ -113,3 +113,12 @@ const direct=wave({...carrier,pitch_nm:40,origin_nm:[-20,-20,-20],absorption_goa
 near(nested.diagnostics.spatial.goal.delta_nm2,direct.absorption_nm2-nested.absorption_nm2,1e-8)
 near(nested.diagnostics.spatial.goal.closure_nm2,0,1e-9)
 near(wave({...spatial,absorption_goal:true}).diagnostics.spatial.goal.delta_nm2,0,1e-14)
+
+const weightTest={...goalInput,goal_weights:[Array(8).fill(1),Array(8).fill(-1)]}
+const signed=wave(weightTest).diagnostics.spatial.goal
+const difference=r=>r.moments[0].absorption_nm2-r.moments[1].absorption_nm2
+near(signed.delta_nm2,difference(uniform)-difference(dualRun),1e-8)
+near(signed.closure_nm2,0,1e-9)
+let badWeights=false
+try { wave({...goalInput,goal_weights:[[0]]}) } catch(e) { badWeights=e instanceof RangeError }
+check(badWeights,'weight dimension')

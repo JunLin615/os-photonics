@@ -95,3 +95,37 @@ for i,site in enumerate(state["optical_sites"]):
 assert state["indices"][2][1]>state["indices"][1][1]
 assert abs(state["history"][-1]["pairing_error_W_K"])<1e-20
 print(json.dumps(dict(site_K=state["returned_temperature_K"],power_W=state["mapping"]["total_W"])))
+
+
+# Signed sensitivity of a pair of thermal experiments to distributed loss.
+# Top with a cold bottom minus bottom with a cold top.
+indices = [c["ijk"] for c in device["cells"]]
+weights = [[z + .5*(j % 2) - .75 for j in range(8)] for z in range(2)]
+screen = solve(dict(device, refine_ijk=[], spatial_check=True, absorption_goal=True,
+                    goal_weights=weights))["result"]["diagnostics"]["spatial"]
+assert screen["status"] == "exceeds_tolerance"
+assert screen["goal"]["weighted"] and screen["goal"]["linear_solve_resolved"]
+assert abs(screen["goal"]["closure_nm2"]) < 1e-9
+work = [c["absorption_work_nm2"] for c in screen["cells"]]
+assert work[0] < -2 and work[1] > 2 and 0 < sum(work) < .06
+
+def end_difference(targets):
+    request = dict(optical, device=dict(device, refine_ijk=targets), octant_heat=bool(targets))
+    mapped = solve(dict(task="volumegrid", optical=request, grid=grid))["result"]
+    assert mapped["status"] == "mapped"
+    assert abs(mapped["mapped_W"]/mapped["total_W"]-1) < 1e-10
+    ends = []
+    for sink, read in (("z-", -1), ("z+", 0)):
+        mesh = dict(mapped["grid"], k_W_mK=1., faces={sink: {"temperature_K":300.}})
+        solution = physics(dict(kind="thermal", grid=mesh))
+        assert abs(sum(solution["environment_W"])/mapped["total_W"]-1) < 1e-6
+        ends.append(solution["temperature_K"][read])
+    return ends[0]-ends[1]
+
+
+changes = [end_difference(t) for t in ([], indices[:1], indices[1:], indices)]
+factor = optical["irradiance_W_m2"] * 1e-18 * 80e-9 / 1.6e-15
+assert abs(changes[-1]-changes[0]-factor*sum(work)) < 1e-9
+assert changes[1] < 0 < changes[0] < changes[3] < changes[2]
+print(json.dumps(dict(signed_work_nm2=work, end_differences_K=changes,
+                      joint_change_K=factor*sum(work))))

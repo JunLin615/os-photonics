@@ -196,7 +196,7 @@ function assemble(sites,t,count,rhs,q,trial,retain) {
 // Test the same coarse field against eight half-pitch pulses per cube.
 // With a carrier, parent -> child coefficients need the center phase.
 // This evaluates a projected continuum residual without a second solve.
-function spatial(sites,t,nodes,rhs,q,field,direction,spatial_rtol,rtol,goalScale) {
+function spatial(sites,t,nodes,rhs,q,field,direction,spatial_rtol,rtol,goalScale,weights) {
   if(sites.length>8) return {status:'over_budget',limit:'64 child cells'};
   const children=[],test=[],lifted=[],rotations=[];
   const half=q&&q.map(x=>x/2);
@@ -249,19 +249,21 @@ function spatial(sites,t,nodes,rhs,q,field,direction,spatial_rtol,rtol,goalScale
   check(Number.isFinite(estimated_relative_floor),'nonfinite projected residual');
   const status=Math.max(parent_rms,quadrature_change)>rtol?'quadrature_unresolved':
     estimated_relative_floor>spatial_rtol?'exceeds_tolerance':'inconclusive';
-  const goal=A?absorptionGoal(A,fine,lifted,children,cells,goalScale,rtol):null;
+  const goal=A?absorptionGoal(A,fine,lifted,children,cells,goalScale,rtol,weights):null;
   return {status,...(goal?{goal}:{}),blocks:offsets.size,projected_rms,parent_rms,quadrature_change,
     operator_bound,coarse_field_rms,estimated_relative_floor,spatial_rtol,cells};
 }
 
 // Exact secant of the quadratic observable on the two discrete spaces.
 // Split the dual work by residual support, not by local dissipation.
-function absorptionGoal(A,r,u,children,cells,scale_nm2,rtol) {
+function absorptionGoal(A,r,u,children,cells,scale_nm2,rtol,weights) {
   const correction=solve(A.map(row=>row.slice()),r.slice()).field;
   const adjoint=A.map((_,i)=>A.map(row=>conj(row[i])));
   let delta_nm2=0;
   const gradient=u.map((v,i)=>{
-    const weight=scale_nm2*children[Math.floor(i/3)].contrast[1];
+    const j=Math.floor(i/3);
+    const factor=weights?weights[Math.floor(j/8)][j%8]:1;
+    const weight=scale_nm2*children[j].contrast[1]*factor;
     const w=add(v,correction[i]);
     delta_nm2+=weight*(abs2(w)-abs2(v));
     return scale(add(w,v),weight);
@@ -283,13 +285,13 @@ function absorptionGoal(A,r,u,children,cells,scale_nm2,rtol) {
   const closure_nm2=sum-delta_nm2;
   check([primal_residual,dual_residual,delta_nm2,closure_nm2].every(Number.isFinite),
     'nonfinite absorption goal');
-  return {delta_nm2,closure_nm2,primal_residual,dual_residual,
+  return {weighted:!!weights,delta_nm2,closure_nm2,primal_residual,dual_residual,
     linear_solve_resolved:Math.max(primal_residual,dual_residual)<=rtol};
 }
 
 module.exports=function cubewave({
   wavelength_nm,pitch_nm:d,cells,sphere,origin_nm=[0,0,0],background_n:host=1,
-  refine_ijk=[],absorption_goal=false,spatial_check=false,spatial_rtol=.05,basis='constant',direction=[0,0,1],polarization=[1,0,0],nodes=5,polar_nodes=8,rtol=1e-5
+  refine_ijk=[],absorption_goal=false,goal_weights,spatial_check=false,spatial_rtol=.05,basis='constant',direction=[0,0,1],polarization=[1,0,0],nodes=5,polar_nodes=8,rtol=1e-5
 }) {
   check([wavelength_nm,d,host,rtol].every(v=>Number.isFinite(v)&&v>0)&&rtol<1&&vector(origin_nm),
     "require positive lengths, host index and tolerance with valid origin");
@@ -303,6 +305,10 @@ module.exports=function cubewave({
   check(typeof spatial_check==='boolean'&&Number.isFinite(spatial_rtol)&&spatial_rtol>0&&spatial_rtol<1,
     'expected boolean spatial_check and relative spatial tolerance in (0,1)');
   check(typeof absorption_goal==='boolean'&&(!absorption_goal||spatial_check),'absorption_goal requires spatial_check');
+  if(goal_weights!==undefined)
+    check(absorption_goal&&Array.isArray(goal_weights)&&goal_weights.length===cells.length&&
+      goal_weights.every(row=>Array.isArray(row)&&row.length===8&&row.every(Number.isFinite)),
+      'goal_weights requires absorption_goal and eight finite weights per cell');
   const q=basis==='incident'?direction.map(v=>t*v):null;
   check(Array.isArray(refine_ijk)&&refine_ijk.length<=cells.length&&
     refine_ijk.every(x=>vector(x)&&x.every(Number.isSafeInteger)),'expected integer triples in refine_ijk');
@@ -386,7 +392,7 @@ module.exports=function cubewave({
   const metric=Math.max(field_change,angular_change,balance,fine.residual);
   check([metric,max_internal_kd,extinction_nm2].every(Number.isFinite),"unresolved cube system");
   const moments=refine_ijk.length?parents(resolved,sites):resolved;
-  const screen=spatial_check?spatial(leaves,t,nodes,rhs,q,fine.field,direction,spatial_rtol,rtol,absorption_goal?k*(d/2)**3:0):null;
+  const screen=spatial_check?spatial(leaves,t,nodes,rhs,q,fine.field,direction,spatial_rtol,rtol,absorption_goal?k*(d/2)**3:0,goal_weights):null;
   const ok=metric<=rtol&&(!screen||(screen.status==='inconclusive'&&screen.goal?.linear_solve_resolved!==false));
   return {status:ok?"computed":"unresolved",moments,extinction_nm2,scattering_nm2,
     absorption_nm2,balance_error_nm2,diagnostics:{leaf_cells:leaves.length,...(screen?{spatial:screen}:{}),basis,host_kd:t,max_internal_kd,
