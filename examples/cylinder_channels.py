@@ -41,6 +41,31 @@ def compatible(models, observed, relative, leakage):
     return out
 
 
+def ratio_extrema(base, candidate):
+    """Exact analyzer-power ratio extrema for positive definite Stokes data."""
+    def form(a, b):
+        return a[0]*b[0] - sum(u*v for u, v in zip(a[1:], b[1:]))
+
+    def stokes(row):
+        _, intensity, _, _, q, u, v = row
+        return intensity, q, u, v
+
+    a, b = stokes(base), stokes(candidate)
+    aa, ab, bb = form(a, a), form(a, b), form(b, b)
+    assert aa > 0 and bb > 0
+    delta = sqrt(ab*ab-aa*bb)
+    low, high = bb/(ab+delta), (ab+delta)/aa
+    # Independently check the supporting analyzer directions.
+    for r in (low, high):
+        v = [y-r*x for x, y in zip(a, b)]
+        axis = [-z/v[0] for z in v[1:]]
+        assert abs(sum(z*z for z in axis)-1) < 1e-10
+        def transmitted(s):
+            return .5*(s[0]+sum(u*z for u, z in zip(axis, s[1:])))
+        assert abs(transmitted(b)/transmitted(a)-r) < 1e-10
+    return low, high
+
+
 def design(models, surviving, leakage, cap_deg, relative, floor_nW=0.):
     """Maximize minimum separation of possible readings on a 3 degree grid."""
     feasible = []
@@ -137,3 +162,10 @@ if __name__ == "__main__":
             budget = electron_budget(plan)
             assert budget["repeats"] == 3
             print(json.dumps(dict(analyzer_exposure=budget)))
+
+    nominal = dict(models)[60, 20]
+    neighbor = dict(predict([(60, 21)]))[60, 21]
+    limits = ratio_extrema(nominal, neighbor)
+    assert .98 < limits[0] < .99 and 1 < limits[1] < 1.02
+    assert .98 < neighbor[0]/nominal[0] < 1.02
+    print(json.dumps(dict(gap_nm=[20, 21], analyzer_ratio=limits)))
