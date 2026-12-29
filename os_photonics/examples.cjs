@@ -2,6 +2,7 @@
 
 // Public synthetic requests. Keep each independent of local files and network.
 module.exports = {
+  design: {"task":"design","source":"synthetic","candidates":[{"id":"D150","stack":{"substrate_n":1,"layers":[{"thickness_nm":150,"n":2,"bounds_nm":[100,350],"material_id":"H"}]}},{"id":"D300","stack":{"substrate_n":1,"layers":[{"thickness_nm":300,"n":2,"bounds_nm":[100,350],"material_id":"H"}]}},{"id":"D450","stack":{"substrate_n":1,"layers":[{"thickness_nm":450,"n":2,"bounds_nm":[100,350],"material_id":"H"}]}}],"allowed_materials":["H"],"targets":[{"id":"pass","quantity":"T","limit":0.9,"direction":"max","weight":1,"reduction":"mean","samples":[{"wavelength_nm":600,"polarization":"s","angle_deg":0,"weight":4},{"wavelength_nm":400,"angle_deg":0,"polarization":"s","weight":1}]}],"scenarios":[{"id":"batch","relative":0.01}]},
   anisotropic: {"task":"anisotropic","wavelength_nm":600,"substrate_n":1,"layers":[{"n_u":2,"n_v":1,"axis_deg":45,"thickness_nm":300}]},
   backside: {"task":"backside","wavelength_nm":600,"polarization":"s","substrate_n":1.5,"substrate_thickness_nm":1000000,"coherence":0},
   beam: {"task":"beam","stack":{"substrate_n":1.5},"source":"synthetic","rays":[{"wavelength_nm":532,"angle_deg":45,"polarization":"p","band":"pump","point_m":[0,0,0],"power_W":1}]},

@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  design: () => require("./design.cjs"),
   focus: () => require("./focus.cjs"),
   convergence: () => require("./convergence.cjs"),
   channel: () => require("./channel.cjs"),
