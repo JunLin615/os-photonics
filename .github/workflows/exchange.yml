@@ -1,0 +1,29 @@
+name: Synthetic exchange
+on:
+  pull_request:
+    paths:
+      - "examples/joint.py"
+      - "examples/heat.json"
+      - ".github/workflows/exchange.yml"
+permissions:
+  contents: read
+jobs:
+  exchange:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: JunLin615/os-physics
+          ref: 476ec0ca012dd207587163847f843d121e92f2c1
+          path: physics
+          persist-credentials: false
+      - run: |
+          python -m venv "$RUNNER_TEMP/env"
+          source "$RUNNER_TEMP/env/bin/activate"
+          python -m pip install . ./physics
+          cd "$RUNNER_TEMP"
+          python "$GITHUB_WORKSPACE/examples/joint.py"
