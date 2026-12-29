@@ -762,3 +762,33 @@ diag = solve(dict(task="crossed", wavelength_nm=560, period_nm=560/a, period_y_n
                                 stokes=[1, 0, 0, 0], compare_harmonics=2)))["result"]["receiver"]
 assert .00265 < diag["refinement"]["collected"] < .00266
 assert not diag["staggered"]["collected"] and diag["staggered"]["direction_delta"] < -.00188
+
+from os_photonics.spectra import read_windows
+from tempfile import TemporaryDirectory
+from hashlib import sha256
+
+windows_file = Path(__file__).resolve().parents[1] / "examples" / "passbands.csv"
+window_args = dict(source="synthetic", kind="synthetic", specimen="plate",
+                   instrument="boxcar", wavelength_unit="um", power_unit="percent",
+                   target_nm=[531.99, 532.01])
+loaded = read_windows(windows_file, **window_args)
+wire = subprocess.check_output([sys.executable, "-m", "os_photonics.spectra", str(windows_file),
+    "--source", "synthetic", "--kind", "synthetic", "--specimen", "plate",
+    "--instrument", "boxcar", "--wavelength-unit", "um", "--power-unit", "percent",
+    "--target-nm", "531.99", "532.01"], text=True)
+assert json.loads(wire) == loaded
+assert loaded["raw_sha256"] == sha256(windows_file.read_bytes()).hexdigest()
+assert loaded["input_lines"]["right"] == 4
+result = json.loads(subprocess.check_output([sys.executable, "-m", "os_photonics"],
+                                             input=wire, text=True))
+assert result == solve(loaded) and abs(result["result"]["mean_T"][1] - .0301) < 1e-9
+with TemporaryDirectory() as tmp:
+    sample = Path(tmp) / "bad.csv"
+    for old, new in [("abs_error_T", "sigma_T"), ("45,p", "45,s"),
+                     ("left,", "wide,"), ("0.53201", "nan")]:
+        sample.write_text(windows_file.read_text().replace(old, new, 1))
+        try:
+            read_windows(sample, **window_args)
+        except ValueError:
+            continue
+        raise AssertionError("invalid window imported")

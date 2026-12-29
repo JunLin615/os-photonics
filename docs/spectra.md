@@ -47,3 +47,29 @@ other differs by about 8.84 σ. This is a two-candidate test only.
 有实测联合响应时可将积分样本直接交给 calibrate。合成 15000 nm
 膜层在一个完整波数条纹上的平均透射率为 0.8，中心却为 1。忽略仪器
 带宽会误选 15034.842 nm。此结论限于文中两个候选。
+
+## Measured rectangular transmission windows / 有界误差的矩形透射窗
+
+```sh
+python -m os_photonics.spectra examples/passbands.csv \
+  --wavelength-unit um --power-unit percent --kind synthetic \
+  --source synthetic --specimen plate --instrument boxcar \
+  --target-nm 531.99 532.01 | python -m os_photonics
+```
+
+With --target-nm the importer emits a complete [bandwindows](bandwindows.md)
+request. The Python equivalent is read_windows with the same keyword
+arguments as read_spectrum plus target_nm. Use the seven headers from
+[passbands.csv](../examples/passbands.csv). Each id must be unique. All
+rows must use the same incidence angle, polarization, specimen and
+instrument. lower and upper use the declared wavelength unit. The
+requested target is always in vacuum nm. T and abs_error_T use the
+declared power units. Measurements whose error intervals miss [0,1]
+are rejected. A standard deviation column cannot replace an absolute
+error bound. Preserve the raw recording with the returned digest and
+input_lines. The CSV contains only synthetic values.
+
+带 --target-nm 时读取实际矩形积分窗，不能用仪器标称中心点取代上下边界。
+百分比输入下的 0.01 表示 0.01 个百分点，即绝对透射率误差 0.0001。
+输出包含原文件摘要、各记录终止行号、输入单位和统一后的波长。
+无该选项时保留原有点光谱导入行为。

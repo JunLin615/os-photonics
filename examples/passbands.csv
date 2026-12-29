@@ -1,0 +1,4 @@
+id,lower,upper,angle_deg,polarization,T,abs_error_T
+wide,0.531,0.533,45,p,1,0.01
+left,0.531,0.53201,45,p,1,0.01
+right,0.53199,0.533,45,p,1,0.01
