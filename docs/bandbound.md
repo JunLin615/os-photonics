@@ -321,7 +321,7 @@ with half-width 2 nm probes the retained candidate independently.
 
 ## Joint wavelength variation with loss / 有损光谱的共同波长变量
 
-Use method="taylor" at one fixed angle, one polarization,
+Use method="taylor" at a specified angle, one polarization,
 constant transparent half spaces and propagating exit.
 No rear return. Inside the stack use constant or piecewise-linear n,k.
 Split at all material and weight knots. The intervals keep pointwise
@@ -364,7 +364,20 @@ additive offsets enter the remainder. For each panel save the weighted
 center, signed scale coefficient and remainder internally. Sum these
 over wavelength before taking the absolute value of the scale term,
 then intersect with the sum of passivity-clipped panel averages.
-Angular ranges remain unsupported here.
+An optional angle_range_deg encloses a signed interval of external
+angles per channel including angle_deg. Enclose n_inc² sin²(angle)
+using endpoints and zero if crossed. A third normalized variable for
+that squared transverse index enters every root, interface, phase
+and flux normalization. Include the magnitude of this coefficient
+in every linear norm in the remainder rules. Sum the angular term
+before taking its absolute value within a channel. Allow independent
+angles between channels. A single angle applies throughout each
+spectrum. The whole exit range must propagate. Subdivide wide ranges
+externally if the enclosures are too broad.
+
+50° p 光的合成算例中，同时允许 ±0.1% 共同厚度偏差及 ±0.1°
+角偏差，前四层吸收下界 7.32% 仍超过其余层上界 6.67%。
+放宽到 ±0.3° 时两段外界重叠，无法仅凭这些界判断次序反转。
 
 上述 50° 样例中，假设仅有共同厚度比例偏差。±0.01% 时下界约为
 0.70011，±0.1% 时区间约为 [0.69454,0.70864]。两次计算都没有达到

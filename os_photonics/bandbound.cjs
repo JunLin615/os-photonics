@@ -225,7 +225,7 @@ function single({stack,quantity="T",layer_span,range_nm,angle_deg=0,polarization
   const direct=taylor||method==='transmission'
   if (direct) check(stack.substrate_thickness_nm===undefined,'Direct disks exclude a rear face')
   const varied=angle_range_deg!==undefined||scale_range!==undefined||layer_radius_nm!==undefined
-  check(!direct||!varied||(taylor&&angle_range_deg===undefined),'Unsupported parameter ranges for direct disks')
+  check(!direct||!varied||taylor,'Unsupported parameter ranges for direct disks')
   const ordered=p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&p[0]<=p[1]
   const angles=angle_range_deg===undefined?[angle_deg,angle_deg]:angle_range_deg
   const factors=scale_range===undefined?[1,1]:scale_range
@@ -243,7 +243,7 @@ function single({stack,quantity="T",layer_span,range_nm,angle_deg=0,polarization
     'Expected additive radii for front and rear layers')
   const radius=radii.slice()
   if(stack.substrate_thickness_nm!==undefined) radius.splice(stack.layers?.length??0,0,0)
-  const enclose=direct && (taylor?require('./taylordisk.cjs'):require('./transdisk.cjs'))(media,thickness,angle_deg,polarization,factors,radius,quantity,layer_span)
+  const enclose=direct && (taylor?require('./taylordisk.cjs'):require('./transdisk.cjs'))(media,thickness,angle_deg,polarization,factors,radius,quantity,layer_span,angles)
   check((thickness.length+1)*max_intervals<=1e6,'Band budget exceeded')
   const [start,end]=range_nm, span=end-start
   const knots=new Set([...range_nm,...edges])
@@ -322,8 +322,8 @@ function single({stack,quantity="T",layer_span,range_nm,angle_deg=0,polarization
     let min=0,max=1,shared
     let average
     if(taylor){
-      const {center,slope,drift,radius:rest}=enclose(a,b)
-      const radius=rest+Math.abs(drift)
+      const {center,slope,drift,angular,radius:rest}=enclose(a,b)
+      const radius=rest+Math.abs(drift)+Math.abs(angular)
       min=Math.max(0,center-Math.abs(slope)-radius)
       max=Math.min(1,center+Math.abs(slope)+radius)
       // Integrate the shared linear term against the cubic spectral
@@ -332,7 +332,7 @@ function single({stack,quantity="T",layer_span,range_nm,angle_deg=0,polarization
       const density=active?rate:weighted?shape:()=>1
       const l=5*density(mid-d),m=8*density(mid),r=5*density(mid+d)
       const value=center+slope*(l+m+r?u*(r-l)/(l+m+r):0)
-      shared={value,drift,rest}
+      shared={value,drift,angular,rest}
       average=[Math.max(min,value-radius),Math.min(max,value+radius)]
       check(average[0]<=average[1],"Unresolved Taylor average")
     }else if (direct) {
@@ -389,12 +389,12 @@ function single({stack,quantity="T",layer_span,range_nm,angle_deg=0,polarization
       lower+=shared_gain
     }
     upper=taylor?leaves.reduce((s,c)=>s+c.weight*c.average[1],0):sum('max')
-    if(taylor&&(combined||factors[0]!==factors[1])){
+    if(taylor&&(combined||angles[0]!==angles[1]||factors[0]!==factors[1])){
       // One manufactured part has a single scale throughout the spectrum.
       // Combine signed coefficients before taking absolute values. Clipping
       // is nonlinear, so intersect with the passive estimate only afterwards.
       const total=k=>leaves.reduce((s,c)=>s+c.weight*c.shared[k],0)
-      jet={center:total('value'),drift:total('drift'),radius:total('rest')+1e-12}
+      jet={center:total('value'),drift:total('drift'),radius:total('rest')+Math.abs(total('angular'))+1e-12}
       const center=jet.center,spread=Math.abs(jet.drift)+jet.radius
       lower=Math.max(lower,center-spread)
       upper=Math.min(upper,center+spread)

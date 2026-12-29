@@ -131,3 +131,10 @@ if __name__ == "__main__":
                 assert bounds[key][0] <= value <= bounds[key][1]
         assert bounds["R"][1] < .8 and bounds["A"][1] < 1-bounds["T"][1]
         print(json.dumps(dict(pump_fraction=bounds,front4_rest=split,absorbed_uW_at_1mW=[1000*a for a in bounds["A"]])))
+
+        for half in (.1,.3):
+            limits = [50-half,50+half]
+            parts = [run(dict(pump,quantity="A",angle_range_deg=limits,
+                              layer_span=span))["result"]["mean_A"] for span in ([0,4],[4,16])]
+            assert (parts[0][0]>parts[1][1]) == (half==.1)
+            print(json.dumps(dict(angle_range_deg=limits,front4_rest=parts)))
