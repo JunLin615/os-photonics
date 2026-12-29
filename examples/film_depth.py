@@ -46,7 +46,25 @@ with session() as run:
     coarse = depth_bounds([sum(lengths)],[total],total,scale)
     assert coarse["moment_W_m"][0] < bound["moment_W_m"][0]
     assert bound["moment_W_m"][1] < coarse["moment_W_m"][1]
+    # Additional overlapping spans from the same specimen. They are
+    # simultaneous inequalities on powers, never additional sources.
+    segments = [(i,i+2) for i in range(0,16,2)]
+    fine = [watts(dict(case,layer_span=s)) for s in segments]
+    widths = [sum(FROZEN[a:b])*.25e-9 for a,b in segments]
+    sums = [(0,2,parts[0]),(2,8,parts[1])]
+    for a,b in [(1,5),(3,7),(0,6)]:
+        sums.append((a,b,watts(dict(case,layer_span=[2*a,2*b]))))
+    plain = depth_bounds(widths,fine,total,scale)
+    joint = depth_bounds(widths,fine,total,scale,spans=sums)
+    assert plain["moment_W_m"][0] <= joint["moment_W_m"][0]+1e-23
+    assert plain["moment_W_m"][1] >= joint["moment_W_m"][1]-1e-23
+    print(json.dumps({label:[m/(area*k) for m in row["moment_W_m"]]
+                      for label,row in (("two_K",bound),("eight_K",plain),("joint_K",joint))}))
     for key in ("lower","upper"):
+        loads = joint[key]["power_W"]
+        for a,b,(low,high) in sums:
+            assert low-1e-16 <= sum(loads[a:b]) <= high+1e-16
+        mapped(joint[key],16)
         row = bound[key]
         print(json.dumps(dict(extreme=key,relaxed=row,rise_K=row["moment_W_m"]/(area*k),
                               mapping=[mapped(row,n) for n in (4,16)])))
@@ -60,3 +78,18 @@ except ValueError:
     pass
 else:
     raise AssertionError("accepted incompatible segment powers")
+
+
+# Independent enumeration for a small integer network.
+from itertools import product
+sums = [(0,2,[1,2]),(1,3,[3,4])]
+trial = depth_bounds([1,1,1],[[0,3]]*3,[4,4],spans=sums)
+moments = [2*a+b for a,b,c in product(range(4),repeat=3)
+           if a+b+c==4 and 1<=a+b<=2 and 3<=b+c<=4]
+assert trial["moment_W_m"] == [min(moments),max(moments)+4]
+try:
+    depth_bounds([1,1,1],[[0,3]]*3,[4,4],spans=[(0,2,[0,1]),(1,3,[0,1])])
+except ValueError:
+    pass
+else:
+    raise AssertionError("accepted incompatible overlaps")
