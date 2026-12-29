@@ -714,3 +714,15 @@ assert single["mean_T"] == [0, 1]
 
 registered = solve(dict(windows, offset_radius_nm=.001))["result"]["registration"]
 assert abs(registered["mean_T"][1] - .0801) < 1e-10
+
+fringe = by_name["rectscan"]["scan"][1]
+assert .50e-12 < fringe["balanced_W"] < .51e-12
+assert fringe["basis"]["balanced_delta_W"] > fringe["balanced_W"]
+for gap, expected in [(20, 598.906), (21, 733.741)]:
+    signal = solve(dict(task="subcylinder", wavelength_nm=532, radius_nm=60,
+                        gap_nm=gap, polarization="TE", panels=4, rtol=1e-7,
+                        n=[1.5, .02], substrate_n=1.5, beam=dict(
+                            illumination_na=.6, side="upper", na=.4,
+                            incident_W_per_m=.001)))["result"]
+    assert signal["status"] == "computed"
+    assert abs(signal["accepted_W_per_m"]["total"]*1e9 - expected) < .001
