@@ -66,3 +66,18 @@ const signal=receive({...ex,device:mixed,size_m:[1e-8,1e-8],nodes:3})
 const shape=h=>(Math.sin(k*h/2)/(k*h/2))**2
 const amplitude=k*k*80**3*2e-6/(4*Math.PI)*(shape(40)+shape(80))
 near(signal.cross_section_nm2/signal.solid_angle_sr/amplitude**2,1,1e-6)
+
+// Compare receiver transpose action with a full forward solve.
+const goalInput={"task":"cubereceiver","mode_goal":true,"device":{"task":"cubewave","wavelength_nm":532,"pitch_nm":80,"cells":[{"ijk":[0,0,0],"n":[3,0.1]},{"ijk":[1,0,0],"n":[1.3,0.02]}],"spatial_check":true,"absorption_goal":false},"axis":[0,0.6,0.8],"x_axis":[1,0,0],"distance_m":0.001,"size_m":[0.0006,0.0004],"irradiance_W_m2":1000,"reference_W":1e-12,"analyzer":[[0.6,0],[0,0.8]],"nodes":6,"reference_phase_rad":0.7}
+const parent=receive(goalInput)
+const child=receive({...goalInput,mode_goal:false,device:{...goalInput.device,
+  spatial_check:false,refine_ijk:goalInput.device.cells.map(c=>c.ijk)}})
+const goal=parent.mode_goal
+check(parent.status==='computed'&&child.status==='computed'&&goal.resolved,'receiver dual')
+for(let i=0;i<2;i++) {
+  near(goal.change_sqrt_W[i],child.mode_sqrt_W[i]-parent.mode_sqrt_W[i],1e-20)
+  near(goal.cells.reduce((s,c)=>s+c.work_sqrt_W[i],0),goal.change_sqrt_W[i],1e-21)
+}
+near(goal.mode_change_W,child.mode_W-parent.mode_W,1e-26)
+near(goal.beat_change_W,child.beat_W-parent.beat_W,1e-26)
+check(goal.lift_error_sqrt_W<1e-20,'nested phase')

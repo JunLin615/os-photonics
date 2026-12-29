@@ -1532,4 +1532,9 @@ assert abs(goal_screen["goal"]["delta_nm2"] - 180.69811) < 1e-4
 assert abs(goal_screen["goal"]["closure_nm2"]) < 1e-8
 print("Absorption work nm2", [c["absorption_work_nm2"] for c in goal_screen["cells"]])
 
+receiver_check = {"task":"cubereceiver","mode_goal":True,"device":{"task":"cubewave","wavelength_nm":532,"pitch_nm":80,"cells":[{"ijk":[0,0,0],"n":[3,0.1]},{"ijk":[1,0,0],"n":[1.3,0.02]}],"spatial_check":True,"absorption_goal":False},"axis":[0,0.6,0.8],"x_axis":[1,0,0],"distance_m":0.001,"size_m":[0.0006,0.0004],"irradiance_W_m2":1000,"reference_W":1e-12,"analyzer":[[0.6,0],[0,0.8]],"nodes":6,"reference_phase_rad":0.7}
+mode_change = run_case(receiver_check)["result"]["mode_goal"]
+assert mode_change["resolved"] and abs(mode_change["beat_change_W"]*1e15+26.4309)<.001
+print("Receiver grid change",mode_change["change_sqrt_W"],mode_change["beat_change_W"])
+
 _worker_scope.close()
