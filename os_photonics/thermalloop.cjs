@@ -4,7 +4,7 @@ const sampled=require("./thermalindex.cjs")
 const positive=x=>Number.isFinite(x)&&x>0
 function check(ok,m){if(!ok)throw Error(m)}
 module.exports=function thermalloop({source,stack,reference_K:ref,valid_K:range,bath_K:b,
-  conductance_W_K:g,capacity_J_K:c,power_W:p,intervals:n=128,margin_W_K:tol,hold}){
+  conductance_W_K:g,capacity_J_K:c,power_W:p,intervals:n=128,margin_W_K:tol,hold,lines}){
   check(typeof source==="string"&&source.trim()&&[ref,b,g,c].every(positive)&&
     Number.isFinite(p)&&p>=0&&positive(tol)&&Array.isArray(range)&&range.length===2&&
     range.every(positive)&&range[0]<range[1]&&range[0]<=ref&&ref<=range[1]&&
@@ -13,25 +13,44 @@ module.exports=function thermalloop({source,stack,reference_K:ref,valid_K:range,
     Object.keys(stack).every(k=>["incident_n","substrate_n","wavelength_nm","polarization","angle_deg","layers"].includes(k)),
     "Require a film, thermal range, slope margin and scan budget")
   const [lo,hi]=range,cache=new Map()
-  function evaluate(t){
-    if(cache.has(t))return cache.get(t)
+  if(lines!==undefined){
+    check(stack.wavelength_nm===undefined&&Array.isArray(lines)&&lines.length&&lines.length<=32&&
+      lines.every((r,j)=>Array.isArray(r)&&r.length===2&&r.every(positive)&&
+        (!j||r[0]>lines[j-1][0]))&&Math.abs(lines.reduce((s,r)=>s+r[1],0)-1)<1e-12,
+      "Specify ordered [vacuum nm, power fraction] lines instead of stack.wavelength_nm")
+  }
+  const spectrum=lines??[[stack.wavelength_nm,1]]
+  const work=stack.layers.length*spectrum.length
+  check(work*n<=100000,"Reduce spectral scan budget")
+  function optical(t,wavelength_nm){
     const d=t-ref
     const layers=stack.layers.map(l=>{
       if(l.thermal_index!==undefined){
         check(l.n===undefined&&l.dn_dK===undefined&&l.dk_dK===undefined&&positive(l.thickness_nm)&&
           Number.isFinite(l.expansion_per_K)&&1+d*l.expansion_per_K>0,"Conflicting thermal layer laws")
-        return {n:sampled(l.thermal_index,stack.wavelength_nm,t).n,
+        return {n:sampled(l.thermal_index,wavelength_nm,t).n,
           thickness_nm:l.thickness_nm*(1+d*l.expansion_per_K)}
       }
       check(Array.isArray(l.n)&&l.n.length===2&&[...l.n,l.dn_dK,l.dk_dK,l.expansion_per_K].every(Number.isFinite)
         &&positive(l.thickness_nm),"Specify [n,k] and thermal coefficients")
       return {n:[l.n[0]+d*l.dn_dK,l.n[1]+d*l.dk_dK],thickness_nm:l.thickness_nm*(1+d*l.expansion_per_K)}
     })
-    const {A,R,T,balance_error}=film({...stack,layers})
+    const {A,R,T,balance_error}=film({...stack,wavelength_nm,layers})
     check(A>=-1e-10&&A<=1+1e-10&&Math.abs(balance_error)<1e-9,"Unresolved absorption")
+    return {A,R,T}
+  }
+  function evaluate(t){
+    if(cache.has(t))return cache.get(t)
+    let A=0,R=0,T=0
+    const resolved=[]
+    for(const [w,f] of spectrum){
+      const r=optical(t,w)
+      A+=f*r.A;R+=f*r.R;T+=f*r.T
+      if(lines)resolved.push({...r,wavelength_nm:w,absorbed_W:p*f*r.A})
+    }
     const net_W=p*A-g*(t-b)
     check(Number.isFinite(net_W),"Unresolved thermal balance")
-    const row={temperature_K:t,A,R,T,net_W}
+    const row={temperature_K:t,A,R,T,net_W,...(lines?{lines:resolved}:{})}
     cache.set(t,row)
     return row
   }
@@ -40,7 +59,7 @@ module.exports=function thermalloop({source,stack,reference_K:ref,valid_K:range,
   // A cusp can touch zero without either uniform scan crossing it.
   const knots=[...new Set(stack.layers.flatMap(l=>l.thermal_index?.planes.map(p=>p.temperature_K)??[])
     .filter(t=>t>lo&&t<hi))].sort((a,b)=>a-b)
-  check(knots.length<=1024&&knots.length*stack.layers.length<=100000,"Reduce thermal knots")
+  check(knots.length<=1024&&knots.length*work<=100000,"Reduce thermal knots")
   const knotRows=knots.map(evaluate)
   function roots(stride){
     const grid=[...new Set([...scan.filter((_,i)=>i%stride===0),...knotRows])]
@@ -123,7 +142,7 @@ module.exports=function thermalloop({source,stack,reference_K:ref,valid_K:range,
   function transient({initial_K:start,duration_s:duration,steps,atol_K:tolK}){
     check(Number.isFinite(start)&&start>=lo&&start<=hi&&positive(duration)&&
       positive(tolK)&&Number.isInteger(steps)&&steps>=2&&steps<=8192&&
-      steps*stack.layers.length<=100000,"Invalid hold or step budget")
+      steps*work<=100000,"Invalid hold or step budget")
     function trace(m){
       const dt=duration/m
       check(positive(dt)&&positive(dt*g/c),"Time step below precision")

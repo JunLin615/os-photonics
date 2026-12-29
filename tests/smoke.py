@@ -1116,3 +1116,9 @@ heated = dict(original_examples["voxelheat"],device=original_examples["cubewave"
 mapped = solve(heated)["result"]
 assert mapped["status"] == "projected" and abs(mapped["heat"]["total_W"]*1e12-57.18160547) < 1e-6
 assert abs(mapped["volume"]["centroid_m"][1]-20e-9) < 1e-20
+
+spectral_hold = json.loads((Path(__file__).resolve().parents[1]/"examples"/"thermal_lines.json").read_text())
+mix, single = [item["result"] for item in solve([spectral_hold,dict(spectral_hold,lines=[[532,1]])])]
+assert mix["equilibria"][0]["stability"] == "stable"
+assert single["equilibria"][0]["stability"] == "unstable"
+assert mix["transient"]["history"][-1]["temperature_K"] < 310.01 < single["transient"]["history"][-1]["temperature_K"]

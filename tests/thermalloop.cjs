@@ -74,3 +74,18 @@ for(const intervals of [31,32,128]){
   check(Math.abs(left+.001)<1e-12&&Math.abs(right-.00075)<.00001)
   check(!trial.scan.some(x=>x.temperature_K===310))
 }
+
+// Identical equilibrium power and temperature, opposite response slopes.
+const two={"task":"thermalloop","source":"synthetic opaque absorber","stack":{"polarization":"s","substrate_n":1,"layers":[{"thermal_index":{"source":"opposite slopes","kind":"synthetic","planes":[{"temperature_K":305,"material":{"source":"synthetic","samples":[[532,1,3.75],[633,1,0.25]]}},{"temperature_K":315,"material":{"source":"synthetic","samples":[[532,1,0.25],[633,1,3.75]]}}]},"thickness_nm":1000000,"expansion_per_K":0}]},"reference_K":310,"valid_K":[305,315],"bath_K":300,"conductance_W_K":0.001,"capacity_J_K":0.001,"power_W":0.02,"intervals":32,"margin_W_K":1e-7,"lines":[[532,0.5],[633,0.5]]}
+for(const [lines,expected] of [[two.lines,-.001],[[[532,1]],.00075],[[[633,1]],-.00275]]){
+  const r=run({...two,lines,hold:{initial_K:310.01,duration_s:1,steps:64,atol_K:1e-5}})
+  const [e]=r.equilibria
+  check(e.temperature_K===310&&Math.abs(e.slope_W_K-expected)<1e-9)
+  check(Math.abs(e.lines.reduce((s,l)=>s+l.absorbed_W,0)-.01)<1e-12)
+  const final=r.transient.history.at(-1)
+  check(r.transient.status==="sampled"&&(final.temperature_K-310.01)*expected>0)
+  for(const row of final.lines){
+    const k=2+(row.wavelength_nm===532?-.35:.35)*(final.temperature_K-310)
+    check(Math.abs(row.A-4/(4+k*k))<1e-12)
+  }
+}

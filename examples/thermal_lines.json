@@ -1,0 +1,83 @@
+{
+  "task": "thermalloop",
+  "source": "synthetic opposing slopes",
+  "stack": {
+    "polarization": "s",
+    "substrate_n": 1,
+    "layers": [
+      {
+        "thermal_index": {
+          "source": "opposite slopes",
+          "kind": "synthetic",
+          "planes": [
+            {
+              "temperature_K": 305,
+              "material": {
+                "source": "synthetic",
+                "samples": [
+                  [
+                    532,
+                    1,
+                    3.75
+                  ],
+                  [
+                    633,
+                    1,
+                    0.25
+                  ]
+                ]
+              }
+            },
+            {
+              "temperature_K": 315,
+              "material": {
+                "source": "synthetic",
+                "samples": [
+                  [
+                    532,
+                    1,
+                    0.25
+                  ],
+                  [
+                    633,
+                    1,
+                    3.75
+                  ]
+                ]
+              }
+            }
+          ]
+        },
+        "thickness_nm": 1000000,
+        "expansion_per_K": 0
+      }
+    ]
+  },
+  "reference_K": 310,
+  "valid_K": [
+    305,
+    315
+  ],
+  "bath_K": 300,
+  "conductance_W_K": 0.001,
+  "capacity_J_K": 0.001,
+  "power_W": 0.02,
+  "intervals": 32,
+  "margin_W_K": 1e-7,
+  "lines": [
+    [
+      532,
+      0.5
+    ],
+    [
+      633,
+      0.5
+    ]
+  ],
+  "hold": {
+    "initial_K": 310.01,
+    "duration_s": 1,
+    "steps": 64,
+    "atol_K": 0.00001
+  }
+}

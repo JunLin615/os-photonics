@@ -95,3 +95,21 @@ Away from knots limit the slope step by distance to the nearest knot.
 得两侧净热流斜率分别为 −1 和 +0.75 mW/K。下侧扰动恢复，
 上侧扰动偏离。只看中心差分会误判为稳定。这个分段模型的尖角
 可能来自插值，不能直接解释为材料相变。
+
+### Shared temperature across lines / 多谱线共享同一温度
+
+Use lines instead of stack.wavelength_nm. Supply 1–32 increasing
+[vacuum nm, positive incident power fraction] pairs summing to one.
+Power fractions stay fixed as total power varies. The lines are
+incoherent at the thermal time scale and share a footprint, angle
+and polarization. Evaluate each film at the same instantaneous
+temperature before adding absorbed watts. Each scan and history row
+retains per-line rates. Conventional layer n,k and slopes are common
+to all lines. Use thermal_index to model dispersion.
+
+安装后运行 `python -m os_photonics < examples/thermal_lines.json`。
+不透明层 532 与 633 nm 的 k 在 310 K 都是 2，但斜率分别为
+−0.35 与 +0.35 K⁻¹。保持 20 mW 总入射，任意比例在 310 K 都
+吸收 10 mW。用 A=4/(4+k²) 独立微分，等分时净热流斜率
+−1 mW/K，只留 532 nm 时变成 +0.75 mW/K，只留 633 nm 时
+为 −2.75 mW/K。相同的静态温升不能确定扰动后是否恢复。
