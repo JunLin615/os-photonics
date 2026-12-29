@@ -1,6 +1,9 @@
 "use strict";
 
 const kernels = {
+  refine: () => require("./refine.cjs"),
+  polarpulse: () => require("./polarpulse.cjs"),
+  vectorchannel: () => require("./vectorchannel.cjs"),
   bandbound: () => require("./bandbound.cjs"),
   polefit: () => require("./polefit.cjs"),
   pmd: () => require("./pmd.cjs"),

@@ -5,6 +5,13 @@ from os_photonics import solve
 from robust_dichroic import candidate
 
 
+def detector_curves():
+    return dict(power_W_nm=dict(source="synthetic band",
+                                    rows=[[550, 1e-12], [570, 5e-12], [610, 1e-12], [900, 0]]),
+                    quantum_efficiency=dict(source="synthetic detector",
+                                            rows=[[550, 0.3], [600, 0.8], [810, 0.65], [900, 0.1]]))
+
+
 def targets(angles, wavelengths):
     def samples(values):
         return [dict(wavelength_nm=w, angle_deg=a, polarization=p, weight=1)
@@ -77,10 +84,7 @@ if __name__ == "__main__":
     print(json.dumps(dict(uniform_nm_signal=[s["mean_T"] for s in signal])))
 
     # The PSD is per polarization. Both use the same detector.
-    receiver = dict(power_W_nm=dict(source="synthetic band",
-                                    rows=[[550, 1e-12], [570, 5e-12], [610, 1e-12], [900, 0]]),
-                    quantum_efficiency=dict(source="synthetic detector",
-                                            rows=[[550, 0.3], [600, 0.8], [810, 0.65], [900, 0.1]]))
+    receiver = detector_curves()
     detected_band = [r["result"] for r in solve([
         dict(task="bandbound", stack=wide["stack"], angle_deg=45, polarization=pol,
              range_nm=[550, 900], tolerance=0.02, receiver=receiver) for pol in ("s", "p")])]

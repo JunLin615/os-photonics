@@ -61,6 +61,11 @@ module.exports = {
     "description": "Polarization delay extrema / 偏振群延迟极值",
     "guide": "docs/pmd.md"
   },
+  "polarpulse": {
+    "group": "Coatings / 膜系",
+    "description": "Polarized pulse propagation / 双偏振脉冲传播",
+    "guide": "docs/polarpulse.md"
+  },
   "design": {
     "group": "Design and data / 设计和数据",
     "description": "compare constrained candidates / 约束下比较方案",
@@ -125,6 +130,11 @@ module.exports = {
     "group": "Design and data / 设计和数据",
     "description": "Uniform spectral mean bounds / 等波长权重的宽带透射范围",
     "guide": "docs/bandbound.md"
+  },
+  "refine": {
+    "group": "Design and data / 设计和数据",
+    "description": "Analytic thickness gradients and process ticks / 解析厚度梯度与工艺量化",
+    "guide": "docs/refine.md"
   },
   "waves": {
     "group": "Free-space fields / 自由空间场",
@@ -455,6 +465,11 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "Validated single-pole two-port response / 双端口单极点响应校验",
     "guide": "docs/polefit.md"
+  },
+  "vectorchannel": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Full-vector rectangular box modes / 矩形盒全矢量模式",
+    "guide": "docs/vectorchannel.md"
   },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",

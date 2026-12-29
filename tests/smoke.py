@@ -407,3 +407,7 @@ assert abs(by_name["open2d"]["scattering_nm"] - 0.599157898) < 1e-6
 assert abs(by_name["pmd"]["dgd_fs"] - 1.250865144) < 1e-7
 assert abs(by_name["polefit"]["model"]["Q"] - 1000) < 1e-7
 assert abs(by_name["polarchain"]["output"]["stokes_W"][0] - 0.0090973577) < 1e-9
+
+assert abs(by_name["vectorchannel"]["modes"][0]["power_W"] - 1) < 1e-10
+assert abs(by_name["polarpulse"]["balance_error_J_m"]) < 1e-25
+assert by_name["refine"]["quantized"]["ticks"] == [266]

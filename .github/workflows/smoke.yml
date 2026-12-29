@@ -48,3 +48,4 @@ jobs:
           python "$GITHUB_WORKSPACE/benchmarks/guide_pair.py"
           python "$GITHUB_WORKSPACE/examples/calibrated_dichroic.py"
           python "$GITHUB_WORKSPACE/benchmarks/cavity_pole.py"
+          python "$GITHUB_WORKSPACE/examples/detector_redesign.py"
