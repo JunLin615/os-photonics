@@ -16,13 +16,15 @@ function sine2(a,b) {
 }
 // Bound the Airy mismatch by ratios of optical admittances. At fixed
 // indices each ratio is monotone in transverse wavenumber magnitude.
-function angular(spec,w,theta,p,quantity,minimum,axes,initial){
+function angular(spec,w,theta,p,quantity,minimum,axes,initial,approach){
   const {incident_n:n=1,substrate_n:m,witness}=spec
   const ai=axes.indexOf("angle_offset_deg"),wi=axes.indexOf("offset_nm")
   const q=(v,x)=>Math.sqrt((v-x)*(v+x))
   const y=(v,x)=>p==="s"?q(v,x):v*v/q(v,x)
   function transverse(box){
-    const [l,h]=box[ai].map(d=>theta+d)
+    const bi=axes.indexOf("backlash_deg")
+    const gap=bi<0?[0,0]:box[bi]
+    const [l,h]=box[ai].map((d,i)=>theta+d-approach*gap[approach===1?1-i:i]/2)
     check(l> -90&&h<90,"Calibrated angle outside range")
     const ends=[l,h].map(a=>n*Math.abs(Math.sin(a*Math.PI/180)))
     return [l<=0&&h>=0?0:Math.min(...ends),Math.max(...ends)]
@@ -56,10 +58,12 @@ function angular(spec,w,theta,p,quantity,minimum,axes,initial){
     return quantity==="T"?[low,high]:[1-high,1-low]
   }
 }
-function sample(spec,{wavelength_nm:w,angle_deg:a,polarization:p,weight},quantity,minimum,axes,initial) {
+function sample(spec,{wavelength_nm:w,angle_deg:a,polarization:p,weight,approach},quantity,minimum,axes,initial) {
   check(positive(w)&&Number.isFinite(a)&&Math.abs(a)<90&&['p','s'].includes(p)&&positive(weight),
     'Invalid sample')
-  if(axes.includes("angle_offset_deg"))return angular(spec,w,a,p,quantity,minimum,axes,initial)
+  const moving=axes.includes("backlash_deg")
+  check(moving?approach===1||approach===-1:approach===undefined,"Require approach ±1 exactly when modeling backlash")
+  if(axes.includes("angle_offset_deg"))return angular(spec,w,a,p,quantity,minimum,axes,initial,moving?approach:1)
   const {incident_n:n=1,substrate_n:m,witness}=spec
   const x=Math.abs(n*Math.sin(a*Math.PI/180))
   const q=v=>Math.sqrt((v-x)*(v+x))
@@ -85,11 +89,13 @@ function sample(spec,{wavelength_nm:w,angle_deg:a,polarization:p,weight},quantit
   }
 }
 module.exports=function feasible({source,specimens,observations,bounds,resolution,max_boxes=4096,plan}) {
-  const axes=[...parameters,...['offset_nm','angle_offset_deg'].filter(k=>bounds[k]!==undefined)]
+  const axes=[...parameters,...['offset_nm','angle_offset_deg','backlash_deg'].filter(k=>bounds[k]!==undefined)]
   const record=v=>Object.fromEntries(axes.map((k,i)=>[k,v[i]]))
   const initial=axes.map(k=>bounds[k]),steps=axes.map(k=>resolution[k])
   check(named(source)&&initial.every((b,i)=>pair(b)&&(i>=3||b[0]>0))&&steps.every(positive)&&
     Number.isInteger(max_boxes)&&max_boxes>=1&&max_boxes<=32768,'Invalid search box or budget')
+  if(axes.includes("backlash_deg"))check(axes.includes("angle_offset_deg")&&bounds.backlash_deg[0]>=0,
+    "Backlash requires nonnegative full gap and specified zero bounds")
   const specs=new Map()
   for(const s of specimens) {
     check(named(s.id)&&named(s.source)&&!specs.has(s.id)&&positive(s.incident_n??1)&&

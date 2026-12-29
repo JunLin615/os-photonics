@@ -59,3 +59,25 @@ for(const pol of ["s","p"])for(const theta of [-54,0,54]){
       check(r>=l&&r<=h)
     }
 }
+
+// Full lost motion is shared by the stage, not the sign of incidence.
+const reversal={"task":"feasible","source":"synthetic deposition","bounds":{"n":[2,2],"thickness_nm":[178,182],"witness_scale":[1,1],"angle_offset_deg":[-0.5,0.5],"backlash_deg":[0,0.6]},"resolution":{"n":0.01,"thickness_nm":0.02,"witness_scale":0.01,"angle_offset_deg":0.005,"backlash_deg":0.01},"specimens":[{"id":"w","source":"air witness","witness":true,"substrate_n":1},{"id":"p","source":"product","witness":false,"substrate_n":1}],"observations":[{"id":"0","split":"fit","kind":"synthetic","source":"Airy","instrument":"ideal","specimen":"w","quantity":"R","samples":[{"angle_deg":55,"wavelength_nm":532,"polarization":"s","weight":1,"approach":1}],"value":0.4826892538331016,"abs_error":0.0001},{"id":"1","split":"fit","kind":"synthetic","source":"Airy","instrument":"ideal","specimen":"w","quantity":"R","samples":[{"angle_deg":-55,"wavelength_nm":532,"polarization":"s","weight":1,"approach":1}],"value":0.48016280245112,"abs_error":0.0001},{"id":"2","split":"fit","kind":"synthetic","source":"Airy","instrument":"ideal","specimen":"w","quantity":"R","samples":[{"angle_deg":55,"wavelength_nm":532,"polarization":"s","weight":1,"approach":-1}],"value":0.485253519304534,"abs_error":0.0001},{"id":"3","split":"fit","kind":"synthetic","source":"Airy","instrument":"ideal","specimen":"w","quantity":"R","samples":[{"angle_deg":-55,"wavelength_nm":532,"polarization":"s","weight":1,"approach":-1}],"value":0.4776734656665626,"abs_error":0.0001},{"id":"4","split":"holdout","kind":"synthetic","source":"Airy","instrument":"ideal","specimen":"w","quantity":"R","samples":[{"angle_deg":40,"wavelength_nm":532,"polarization":"s","weight":1,"approach":-1}],"value":0.3921611384879384,"abs_error":0.0001}],"max_boxes":16384}
+const reversed=solve(reversal)
+check(reversed.predictions[0].overlap&&reversed.boxes.some(({bounds:b})=>
+  [["angle_offset_deg",.3],["backlash_deg",.3],["thickness_nm",180]].every(
+    ([k,x])=>b[k][0]<=x&&x<=b[k][1])))
+for(const bad of [undefined,0,2,"1"]){
+  const obs=JSON.parse(JSON.stringify(reversal))
+  obs.observations.at(-1).samples[0].approach=bad
+  let rejected=false
+  try{solve(obs)}catch(e){rejected=e instanceof RangeError}
+  check(rejected)
+}
+for(const gap of [[-.01,.3],[0,0]]){
+  const obs=JSON.parse(JSON.stringify(reversal))
+  obs.bounds.backlash_deg=gap
+  if(!gap[1])delete obs.bounds.angle_offset_deg
+  let rejected=false
+  try{solve(obs)}catch(e){rejected=e instanceof RangeError}
+  check(rejected)
+}

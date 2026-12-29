@@ -100,3 +100,23 @@ the possible spread because correlations are dropped.
 179.984–180.016 nm，零偏约 0.285–0.317°，留出值有重叠。
 运行 tests/smoke.py 可用独立膜系递推产生观测并回放。假定同一转台、
 已知折射率和无方向相关回差。保留的参数盒不保证每一点可行。
+
+## Stage reversal / 换向回差
+
+Optional bounds.backlash_deg and resolution.backlash_deg describe the
+full nonnegative separation B between settled directions. Supply the
+stage zero bounds (even [0,0]) and set approach on every sample to +1
+for increasing encoder angle or −1 for decreasing. With zero z the
+actual angle is θ + z − approach × B/2 in degrees. All rays in one
+exposure should use the same approach. This assumes fully taken-up play,
+constant gap and one shared stage. Partial reversals and drift need a
+different model. With one approach only the combination z ∓ B/2 is
+observable, even if both signs of θ are sampled.
+
+回放 tests/smoke.py 中的 motions。沿角度增加方向到达 ±55° 时，
+零偏 +0.30° 和完整回差 0.30° 与无回差的 +0.15° 零偏严格等价。
+强制回差为零后保留零偏约 0.133–0.168°，无法解释反向到达的读数。
+加入反向的 ±55° 并允许 0–0.6° 回差，零偏外包络约 0.281–0.321°，
+完整回差约 0.262–0.338°，反向到达的 40° 留出有重叠。
+approach 表示到达方向，与角度正负无关。假定同一转台已充分消隙，
+恒定回差。未覆盖微小换向、漂移和随机重复性。
