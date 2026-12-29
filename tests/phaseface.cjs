@@ -79,3 +79,21 @@ for(const cells of [[[1,2,3,0]],[[0,1,2,3],[0,1,2,3]]]){
 const rectangle=solve({...q,receiver_uv:twist.receiver_uv,opd_nm:[0,633,633,0]})
 near(rectangle.modes[1].power,1)
 near(rectangle.modes[0].power,0)
+
+const matched={"receiver_uv":{"vertices":[[0,0],[1,0],[1,1],[0,1]],"cells":[[0,1,2,3]],"intensity":[0,1,1,0]},"wavelength_nm":633,"opd_nm":[[0,0,0,0],[0,12,12,0],[0,-12,-12,0]],"orders":[[0,0]],"source":"synthetic","exposure":{"times_s":[0,0.001,0.003],"window_s":[0.0005,0.002],"clock":"synthetic","theta_rad":1.5707963267948966,"rate_e_s":1000000,"interpolation":"linear"}}
+const second=solve(matched).modes[0]
+near(second.mean_power,.9996716522694711)
+near(second.expected_e[0]/1500,715.162994723038/1500)
+// I=uv, phase=2 pi (u+v). Each normalized factor is -i/pi.
+for(const level of [1e-200,1,1e200]){
+  const r=solve({...matched,exposure:undefined,opd_nm:[0,633,1266,633],
+    receiver_uv:{...matched.receiver_uv,intensity:[0,0,level,0]}})
+  near(r.modes[0].amplitude[0],-1/Math.PI**2)
+  near(r.modes[0].amplitude[1],0)
+}
+for(const arg of [{orders:[[0,0],[1,0]]},...[[0,0,0,0],[-1,1,1,0]].map(intensity=>
+  ({receiver_uv:{...matched.receiver_uv,intensity}}))]){
+  let rejected=false
+  try{solve({...matched,...arg})}catch{rejected=true}
+  if(!rejected)throw Error("matched projection")
+}

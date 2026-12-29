@@ -108,3 +108,24 @@ segment evaluations per call the spatial solver raises an error.
 本例用四角数据保留混合项，平均复振幅约 0.99973733+0.01488466i，
 平均功率约 0.99977015。用单条对角线分割并线性插值会改变光程分布。
 [独立验证](piston.md)使用合成扭曲的时空矩，不推断未知的节点间运动。
+
+### Matched intensity / 非均匀匹配光强
+
+For complete rectangular coverage, receiver_uv.intensity specifies a
+nonnegative relative **intensity** per vertex. Supply a single order.
+The launch and receiver have the same magnitude profile. Their product
+weights the exponential by bilinearly interpolated intensity divided by
+its integral. A phase ramp in the receiver is still allowed. Different
+weighted ramps need not be orthogonal, so unselected_power refers only to
+the complement of that single normalized mode.
+
+The vertical segment now includes the first moment of the complex
+exponential. In the horizontal Gauss rule the panel span D is at most
+0.125 rad. The derivative bound gains a linear-weight term. Relative to
+maximum corner intensity the eighth derivative is bounded by D⁸+8D⁷.
+Cell mean intensity is at least one quarter of the maximum. The normalized
+spatial amplitude error from quadrature thus stays below 9e−15.
+
+例如矩形四角按左下、右下、右上、左上的顺序给出 [0,1,1,0]，
+归一化光强为 2u。坐标顺序应按输入网格核对。不能直接使用来自
+另一程序的逐行四角数组。若强度随时间或模式失配而变化，需要另行建模。

@@ -28,15 +28,23 @@ function mean(phases){
 }
 // Average the affine vertical phase exactly. At fixed height the phase
 // slope across the cell lies between its bottom and top edge slopes.
-function bilinear([a,b,c,d],budget){
+function weightedSegment(a,b,I,u){
+  if(!I)return segment(a,b)
+  const low=(1-u)*I[0]+u*I[1],high=(1-u)*I[3]+u*I[2]
+  const d=(b-a)/2,m=(a+b)/2,s=d?Math.sin(d)/d:1
+  const odd=Math.abs(d)<.01?d*(1/3-d*d*(1/30-d*d/840)):(s-Math.cos(d))/d
+  const x=s*(low+high)/2,y=odd*(high-low)/2
+  return [x*Math.cos(m)-y*Math.sin(m),x*Math.sin(m)+y*Math.cos(m)]
+}
+function bilinear([a,b,c,d],budget,I){
   const span=Math.max(Math.abs(b-a),Math.abs(c-d))
-  const parts=Math.max(1,Math.ceil(span/.25))
+  const parts=Math.max(1,Math.ceil(span/(I ? .125 : .25)))
   budget.remaining-=4*parts
   if(budget.remaining<0)throw Error("Reduce bilinear phase span or order count")
   let x=0,y=0
   for(let j=0;j<parts;j++)for(let k=0;k<4;k++){
     const u=(j+(1+points[k])/2)/parts
-    const [re,im]=segment(a+(b-a)*u,d+(c-d)*u)
+    const [re,im]=weightedSegment(a+(b-a)*u,d+(c-d)*u,I,u)
     const w=weights[k]/(2*parts)
     x+=w*re;y+=w*im
   }
@@ -50,17 +58,27 @@ function project({receiver_uv,wavelength_nm,opd_nm,orders,source},budget){
     !Array.isArray(orders)||!orders.length||orders.length>1024||
     !orders.every(o=>Array.isArray(o)&&o.length===2&&o.every(i=>Number.isInteger(i)&&Math.abs(i)<=10000))||
     new Set(orders.map(String)).size!==orders.length)throw Error("Require sourced OPD and unique integer orders")
+  const I=receiver_uv.intensity
+  if(I!==undefined&&(!receiver_uv.cells||area<1-1e-12||orders.length!==1||
+     !Array.isArray(I)||I.length!==vertices.length||!I.every(v=>Number.isFinite(v)&&v>=0)))
+    throw Error("Matched intensity needs full rectangular coverage and one receiver")
+  const maximum=I?Math.max(...receiver_uv.cells.flat().map(i=>I[i])):1
+  if(!maximum)throw Error("Zero intensity")
   const missing=Math.max(0,1-area)
   const modes=orders.map(([m,n])=>{
     let x=0,y=0
+    let norm=0
     const phases=vertices.map(([u,v],i)=>tau*(opd_nm[i]/wavelength_nm-m*u-n*v))
     for(const ids of receiver_uv.cells??receiver_uv.triangles){
       const [[a,b],[c,d],[e,f]]=ids.map(i=>vertices[i])
       const w=((c-a)*(f-b)-(d-b)*(e-a))/(ids.length===4?1:2)
       const p=ids.map(i=>phases[i])
-      const [re,im]=ids.length===4?bilinear(p,budget):mean(p)
+      const local=I?ids.map(i=>I[i]/maximum):null
+      if(local)norm+=w*local.reduce((a,b)=>a+b,0)/4
+      const [re,im]=ids.length===4?bilinear(p,budget,local):mean(p)
       x+=w*re;y+=w*im
     }
+    if(I){x/=norm;y/=norm}
     const r=Math.hypot(x,y)
     return {order:[m,n],amplitude:[x,y],power:r*r,
       full_power_interval:[Math.min(1,Math.max(0,r-missing))**2,Math.min(1,r+missing)**2]}
@@ -86,7 +104,7 @@ module.exports=input=>{
       if(!(r>u&&s===v&&x===r&&y>v&&p===u&&q===y))throw Error("Use CCW axis-aligned cells from lower left")
       return [[a,b,c],[a,c,d]]
     })
-    input={...input,receiver_uv:{vertices,cells,triangles:split}}
+    input={...input,receiver_uv:{...input.receiver_uv,triangles:split}}
   }
   if(input.exposure===undefined)return project(input,budget)
   const {times_s,window_s,interpolation,theta_rad,rate_e_s,clock}=input.exposure
