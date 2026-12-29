@@ -61,8 +61,38 @@ function combine(input){
     nominal_peak:peak,maximum_power:maximum,minimum_power:minimum,frobenius_radius:radius}
 }
 
+// For fixed incident coherency C, P(J) = trace(J C J†) is convex.
+// P(c+d) = P(c) + DP(c)d + P(d). Minimize the tangent over the box.
+function predict(stokes,corners,center,driftRadius){
+  ok(Array.isArray(stokes)&&stokes.length===4&&stokes.every(Number.isFinite)&&
+     stokes[0]>0&&Math.hypot(...stokes.slice(1))<=stokes[0]*(1+1e-14),"Invalid Stokes probe")
+  const [I,Q,U,V]=stokes
+  const power=matrix=>{
+    let sum=0
+    for(const i of [0,2]){
+      const a=matrix[i],b=matrix[i+1]
+      sum+=norm(a)*(1+Q/I)/2+norm(b)*(1-Q/I)/2+mul(mul(a,conj(b)),[U/I,V/I])[0]
+    }
+    return Math.max(0,sum)
+  }
+  const nominal=power(center)
+  let lower=nominal,upper=nominal
+  for(const m of corners){
+    const p=power(m)
+    const d=m.map((z,i)=>z.map((v,j)=>v-center[i][j]))
+    lower=Math.min(lower,p-power(d))
+    upper=Math.max(upper,p)
+  }
+  const delta=driftRadius*Math.sqrt((1+Math.hypot(Q,U,V)/I)/2)
+  const pad=128*Number.EPSILON*(1+upper)
+  const bounds_W=[Math.max(0,Math.sqrt(Math.max(0,lower-pad))-delta)**2*I,
+    (Math.sqrt(upper+pad)+delta)**2*I]
+  ok(bounds_W.every(Number.isFinite),"Unresolved probe scale")
+  return {stokes_W:stokes,nominal_W:nominal*I,bounds_W}
+}
+
 function reconstruct({source,kind,instrument,specimen,frame,wavelength_nm,
-    common_reference,stationary,observations,counting}){
+    common_reference,stationary,observations,counting,probe_stokes_W}){
   ok([source,instrument,specimen,frame].every(label)&&["synthetic","measured"].includes(kind)&&
     wavelength_nm>0&&Number.isFinite(wavelength_nm),"Specify common power-wave planes and provenance")
   const meta={source,kind,instrument,specimen,frame,wavelength_nm}
@@ -138,6 +168,7 @@ function reconstruct({source,kind,instrument,specimen,frame,wavelength_nm,
   const status=lower>1+1e-10?"nonpassive":holdouts.some(h=>h.overlap===false)?"holdout_mismatch":
     holdouts.some(h=>h.overlap===null)?"holdout_unresolved":
     upper<=1+1e-10?"passive_cover":"passivity_unresolved"
-  return {...meta,status,records,holdouts,frobenius_radius:radius,center:[center.slice(0,2),center.slice(2)],
+  const probe=probe_stokes_W===undefined?undefined:predict(probe_stokes_W,corners,center,driftRadius)
+  return {...meta,status,probe,records,holdouts,frobenius_radius:radius,center:[center.slice(0,2),center.slice(2)],
     envelope:[envelope.slice(0,2),envelope.slice(2)],singular_range:[lower,upper]}
 }

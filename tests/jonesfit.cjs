@@ -98,3 +98,15 @@ raw.counting.wavelength_nm=500
 let rejected=false
 try{solve(raw)}catch{rejected=true}
 check(rejected)
+
+// Real axes rotated by 45 degrees. Orthogonal eigenstate powers
+// at 2 W are 1.28 and .32 W. Unpolarized light gives .8 W.
+for(const [u,p] of [[2,1.28],[-2,.32],[0,.8],[1,1.04]]){
+  const r=solve({...q,probe_stokes_W:[2,0,u,0]}).probe
+  check(Math.abs(r.nominal_W-p)<1e-12&&r.bounds_W[0]<p&&r.bounds_W[1]>p)
+}
+for(const v of [-1,1]){
+  const r=solve({...joint,probe_stokes_W:[1,0,0,v]})
+  check(Math.abs(r.first.probe.nominal_W-.36*(1+v))<1e-12)
+  check(r.second.probe.bounds_W[0]<=.36*(1+v)&&r.second.probe.bounds_W[1]>=.36*(1+v))
+}
