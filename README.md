@@ -77,6 +77,26 @@ Use `echo '{"task":"examples"}' | python -m os_photonics` to obtain the same JSO
 
 安装后用 examples 查看每项计算的完整合成输入，可修改参数后单独或批量复算。保留输入、结果和仓库提交号，以追溯默认设置。选择网格和误差容限时请参阅各模型的限制。
 
+Read the installed model guide, conventions and runnable input offline.
+The guide accepts a model name from catalog. The Markdown is the text
+shipped with your installation. Links to source files, benchmarks and
+external references may require the matching checkout or network.
+
+```python
+from os_photonics import solve
+page = solve({"task": "guide", "model": "piston"})
+print(page["markdown"])
+print(solve(page["example"])["result"])
+```
+
+```sh
+echo '{"task":"guide","model":"film"}' | python -m os_photonics
+```
+
+安装后可用 guide 离线读取对应版本的模型说明和可运行输入，model
+取 catalog 中的名称。说明中的源码和基准链接仍需相应版本的仓库，
+外部参考链接可能需要网络。
+
 ## Select output fields / 只返回指定结果
 
 ```python

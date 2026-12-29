@@ -185,6 +185,18 @@ function solve(input) {
   if (Array.isArray(input)) return input.map(solve);
   if (input?.task==="select") return require("./compact.cjs")(input,kernels);
   if (input?.task==="capabilities") return Object.keys(kernels);
+  if (input?.task==="guide") {
+    const catalog=require("./catalog.cjs")
+    const name=input.model
+    if(typeof name!=="string"||!Object.hasOwn(catalog,name))
+      throw Error("Expected a model name from the catalog")
+    const fs=require("node:fs"),path=require("node:path")
+    const record=catalog[name]
+    const local=path.join(__dirname,"guides",path.basename(record.guide))
+    const file=fs.existsSync(local)?local:path.join(__dirname,"..",record.guide)
+    return {model:name,...record,markdown:fs.readFileSync(file,"utf8"),
+      example:require("./examples.cjs")[name]}
+  }
   if (input?.task==="catalog") return require("./catalog.cjs");
   if (input?.task==="examples") return require("./examples.cjs");
   if (!Object.hasOwn(kernels,input?.task)) throw new Error("unknown task");

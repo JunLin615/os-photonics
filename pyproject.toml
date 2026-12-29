@@ -8,7 +8,10 @@ dynamic = ["version"]
 requires-python = ">=3.9"
 
 [tool.setuptools]
-packages = ["os_photonics"]
+packages = ["os_photonics", "os_photonics.guides"]
+package-dir = {"os_photonics.guides" = "docs"}
 
 [tool.setuptools.package-data]
 os_photonics = ["*.cjs"]
+
+"os_photonics.guides" = ["*.md"]
