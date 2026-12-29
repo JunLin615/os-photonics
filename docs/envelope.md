@@ -117,13 +117,13 @@ from 44 to 45.2°. Require pump T ≤ 0.15 for 532 nm p and a detected
 fraction ≥ 0.70 for the fixed signal profile and equal incoherent s,p powers. Unknown polarization can lower the guaranteed signal.
 Evaluate each allowed approach separately with a bounded beam half-angle.
 For this table the qualifying incidence band in this neighborhood is
-44.5–45°. Erode both ends by the half-angle and subtract each possible
+44.5–45.5° (both adjacent bins qualify). Erode both ends by the half-angle and subtract each possible
 stage shift, then intersect over approaches. This independently checks
 the tick search. A missing certificate can result from a loose table.
 
 信号按非相干 s、p 等功率合成，不适用于偏振未知的保证。合成校准盒给出正向修正约 [0.12422,0.17578]°，反向约
 [0.42422,0.47578]°。光束半角 0.05°，两个方向都要成立时，
-编码器 44.43–44.47° 五个格点满足表中界限。半角增至 0.08°
-则没有可证格点，若规定仅正向到达，可保留 44.46–44.74°。
+编码器 44.43–44.97° 共 55 个格点满足表中界限。半角增至 0.08° 后保留 44.46–44.94°。增至 0.33°
+则没有可证格点，若规定仅正向到达，可保留 44.71–44.99°。
 按每条光线最坏情形，不假设角分布。这里只检验导出表的范围，
 无法据此判定表外器件失效。
