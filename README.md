@@ -339,6 +339,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [crystalports](docs/crystalports.md) · Reverse incidence and biased returns / 晶体双向端口与偏置往返
 - [jonesfit](docs/jonesfit.md) · Phase-stepped Jones estimation / 相移法恢复复 Jones 矩阵
 - [fringes](docs/fringes.md) · Multicolor mirror displacement intervals / 多波长镜面位移区间
+- [modeexposure](docs/modeexposure.md) · Moving mirror and fixed mode receiver / 运动镜面与固定模式接收
 - [piston](docs/piston.md) · Signed moving mirror exposure / 带符号镜面运动曝光
 - [phasefit](docs/phasefit.md) · Balanced phase-step inversion / 平衡相移反演
 - [rectscan](docs/rectscan.md) · Balanced aperture interferometer / 开口平衡干涉仪
