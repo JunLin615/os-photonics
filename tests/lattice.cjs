@@ -1,6 +1,7 @@
 'use strict'
 
 const lattice = require('../os_photonics/lattice.cjs')
+const film = require('../os_photonics/film.cjs')
 const te = require('../os_photonics/grating.cjs')
 const tm = require('../os_photonics/tm.cjs')
 const base = {wavelength_nm:532,period_nm:700,thickness_nm:100,
@@ -60,8 +61,72 @@ if (!(lossy.A>0 && lossy.absorption.every(a => a>=0))) throw new Error('Nonphysi
 if (!run({harmonics:0}).warnings.includes('incomplete_order_coverage')) {
   throw new Error('Unreported order truncation')
 }
-for (const bad of [{angle_deg:1},{period_nm:532},{indices:[[1],[1,2]]},{polarization:[0,0]}]) {
+for (const bad of [{angle_deg:90},{period_nm:532},{indices:[[1],[1,2]]},{polarization:[0,0]}]) {
   let rejected = false
   try { run(bad) } catch (e) { rejected = e instanceof RangeError }
   if (!rejected) throw new Error('Invalid or singular input accepted')
+}
+
+// Compare complex oblique slab data at a rotated azimuth to the exact
+// film recursion. This exercises the tangential p impedance and s flux.
+const phi = 31*pi/180, theta = 22*pi/180
+const cp = Math.cos(phi), sp = Math.sin(phi)
+for (const [pol,basis] of [['p',[cp,sp]],['s',[-sp,cp]]]) {
+  const medium = [1.6,0.02]
+  const test = run({angle_deg:22,azimuth_deg:31,substrate_n:1.3,
+    indices:[[medium]],polarization:basis,slices:96})
+  const analytic = film({wavelength_nm:532,angle_deg:22,polarization:pol,
+    substrate_n:1.3,layers:[{n:medium,thickness_nm:100}]})
+  near(test.R,analytic.R,1e-5)
+  near(test.T,analytic.T,1e-5)
+  near(test.cross_T,0,1e-20)
+  for (let j=0; j<2; j++) for (let part=0; part<2; part++) {
+    near(test.orders[4].t_xy[j][part],basis[j]*analytic.t[part],7e-5)
+  }
+}
+
+// A 2D oblique Born reference including both Cartesian components.
+// The outgoing projector acts on s=(-sin(phi),cos(phi),0).
+const oblique = run({angle_deg:22,azimuth_deg:31,polarization:[-sp,cp],slices:80,
+  indices:[[1,1,1],[1,Math.sqrt(1+delta),1],[1,1,1]]})
+const K = [Math.sin(theta)*cp-532/700,Math.sin(theta)*sp-532/700]
+const qz = Math.sqrt(1-K[0]**2-K[1]**2)
+const mismatch = (Math.cos(theta)-qz)*d/2
+const center = (Math.cos(theta)+qz)*d/2
+const factor = delta*(Math.sin(pi/3)/pi)**2*d*Math.sin(mismatch)/(2*qz*mismatch)
+const dot = -sp*K[0]+cp*K[1]
+for (let j=0; j<2; j++) {
+  const projected = ([-sp,cp][j]-dot*K[j])*factor
+  const transmitted = oblique.orders[0].t_xy[j]
+  near(transmitted[0],-projected*Math.sin(center),3e-11)
+  near(transmitted[1],projected*Math.cos(center),3e-11)
+}
+
+// Rotate the grid, azimuth and electric vector together by a quarter turn.
+// This maps every signed order (m,n) to (-n,m).
+const patterned = {angle_deg:22,azimuth_deg:31,polarization:[1,[0,1]],substrate_n:1.3,
+  indices:[[[1.5,0.03],1,1],[1,1.5,1],[1,1,1]]}
+const before = run(patterned)
+const rotated = patterned.indices[0].map((_,j) => patterned.indices.map(row => row[j]).reverse())
+const after = run({...patterned,indices:rotated,azimuth_deg:121,polarization:[[0,-1],1]})
+near(before.balance_error,0,1e-11)
+near(after.cross_T,before.cross_T,1e-12)
+near(after.cross_R,before.cross_R,1e-12)
+for (const o of before.orders) {
+  const counterpart = after.orders.find(a => a.m===-o.n && a.n===o.m)
+  near(o.T,counterpart.T,1e-12)
+  for (let j=0; j<2; j++) {
+    near(o.t_xy[0][j],counterpart.t_xy[1][j],1e-12)
+    near(o.t_xy[1][j],-counterpart.t_xy[0][j],1e-12)
+  }
+}
+
+const report = run({slices:16,refinement:{harmonics:2,slices:32}}).refinement
+near(report.fourier.changes.cross_T,0.00016339090074,1e-12)
+near(report.axial.changes.cross_T,0.00000101759367,1e-12)
+if (!report.all_propagating_orders || report.fourier.orders.length!==10) {
+  throw new Error('Incorrect matched propagating orders')
+}
+if (!run({angle_deg:40}).warnings.includes('incomplete_order_coverage')) {
+  throw new Error('Shifted diffraction cone omitted an order')
 }
