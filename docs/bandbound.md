@@ -187,3 +187,39 @@ an optimal matching. A zero tolerance needs no correction.
 厚度残差相对同一全片尺度定义。梯度限 0.2、0.4、0.8 nm/mm 时，
 透射下界分别为 0.859088、0.858682、0.857868。最后一种允许两个
 光斑处的误差达到相反端点。梯度限需独立证据，不能由光斑位置推断。
+
+## Unknown spectral allocation / 只知全带偏振占比
+
+```python
+from os_photonics import solve
+case = dict(task="bandbound", method="affine", angle_deg=60,
+            stack=dict(substrate_n=1, layers=[dict(n=2, thickness_nm=200)]),
+            range_nm=[500,800], p_measure_fraction=[.5,.5],
+            tolerance=.001, max_intervals=128)
+r = solve(case)["result"]
+print(r["mean_T"], r["constant_split_T"])
+```
+
+In place of polarization or channels specify p_measure_fraction=[lo,hi].
+It bounds the p fraction **before the coating** in uniform nm measure
+or, with a receiver, unfiltered electron-rate measure. The latter needs
+the same QE weighting as the reference. A broadband power ratio alone
+does not generally supply this number. The total incident spectrum stays
+fixed while its polarization may change arbitrarily with wavelength.
+
+Overlay independently refined meshes in cumulative spectral weight.
+For the lower envelope, start with s everywhere. Allocate p to the
+smallest differences of p minus s lower bounds first, filling at least
+lo and adding negative costs up to hi. Reverse the sort on upper
+bounds for the upper envelope. Transferring any mass from a more
+expensive to a cheaper bin cannot increase cost. Split a bin if needed.
+Use raw per-panel bounds, dropping cross-wavelength manufacturing
+correlations. The comparison constant_split_T requires a fixed split.
+The reported interval can remain wide under refinement.
+
+上例全带均匀光谱。若每一波长都是 s、p 等功率，透射区间约
+[0.83812,0.84223]。只知道全带 p 占一半，区间扩大到
+[0.72235,0.95810]。独立 Airy 积分将 500–650 nm 分给 s、
+650–800 nm 分给 p 得 0.72440，对调后得 0.95605。
+误差来自偏振分配信息不足及区间离散。加密网格不能替代分谱测量。
+有探测器时占比按无膜参考电子率加权，不能直接代入宽带光功率比例。

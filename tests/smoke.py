@@ -930,3 +930,7 @@ for i, row in enumerate(spot_case["channels"]):
 ranges = solve([dict(spot_case, layer_slope_nm_per_mm=[g]) for g in (.2, .4, .8)])
 assert ranges[0]["result"]["mean_T"][0] > .859 > ranges[1]["result"]["mean_T"][0]
 assert ranges[2]["result"]["channel_gain"] == 0
+
+split_range = solve({"task":"bandbound","stack":{"substrate_n":1,"layers":[{"n":2,"thickness_nm":200}]},"method":"affine","range_nm":[500,800],"angle_deg":60,"p_measure_fraction":[0.5,0.5],"max_intervals":128,"tolerance":0.001})["result"]
+assert split_range["constant_split_T"][0] > .83
+assert split_range["mean_T"][0] < .725 < .956 < split_range["mean_T"][1]

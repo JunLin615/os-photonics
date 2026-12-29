@@ -29,7 +29,56 @@ function spatialGain(rows,channels,i,radius,slope){
 
 // One specimen across a finite, incoherent angular mixture. Integrate
 // each spectrum on its own mesh before combining layer coefficients.
+// The p fraction may vary arbitrarily with wavelength, but the
+// integrated split is constrained in the same unfiltered measure.
+function spectralSplit(input){
+  const limits=input.p_measure_fraction
+  check(input.channels===undefined&&input.polarization===undefined&&
+    input.layer_slope_nm_per_mm===undefined&&Array.isArray(limits)&&limits.length===2&&
+    limits.every(Number.isFinite)&&0<=limits[0]&&limits[0]<=limits[1]&&limits[1]<=1,
+    'Expected one angular range and ordered p measure bounds')
+  const [s,p]=['s','p'].map(polarization=>single({...input,polarization}))
+  // Both meshes start at the same wavelength and carry identical
+  // nonnegative spectral measures. Overlay them in cumulative mass.
+  const bins=[]
+  let i=0,j=0,u=0,v=0,mass=0
+  while(i<s.intervals.length&&j<p.intervals.length){
+    const a=s.intervals[i],b=p.intervals[j]
+    const left=a.weight-u,right=b.weight-v,w=Math.min(left,right)
+    if(w>0){
+      bins.push({s:a,p:b,w})
+      mass+=w
+    }
+    if(left<=right){i++;u=0}else u+=w
+    if(right<=left){j++;v=0}else v+=w
+  }
+  check(Math.abs(1-mass)<1e-9,'Inconsistent spectral measures')
+  function extremum(key,sign){
+    const cost=z=>sign*(z.p[key]-z.s[key])
+    bins.sort((a,b)=>cost(a)-cost(b))
+    let x=0,result=0
+    for(const z of bins){
+      const available=cost(z)<0?limits[1]:limits[0]
+      const w=z.w/mass,t=Math.min(w,Math.max(0,available-x))
+      x+=t
+      result+=(w-t)*z.s[key]+t*z.p[key]
+    }
+    return {fraction:x,value:result}
+  }
+  const lo=extremum('min',1),hi=extremum('max',-1)
+  const pad=2*Math.abs(1-mass)+1e-10
+  const mean_T=[Math.max(0,lo.value-pad),Math.min(1,hi.value+pad)]
+  const constant_split_T=[Math.min(...limits.map(x=>(1-x)*s.mean_T[0]+x*p.mean_T[0])),
+                          Math.max(...limits.map(x=>(1-x)*s.mean_T[1]+x*p.mean_T[1]))]
+  const rate=s.unfiltered_e_s
+  return {method:s.method,measure:s.measure,p_measure_fraction:limits,mean_T,constant_split_T,
+    extremal_fractions:[lo.fraction,hi.fraction],bins:bins.length,polarized:{s,p},
+    ...(rate===undefined?{}:{incident_W:s.incident_W,unfiltered_e_s:rate,transmitted_e_s:mean_T.map(x=>rate*x)}),
+    status:mean_T[1]-mean_T[0]<=(input.tolerance??.02)?'bounded':'unresolved'}
+}
+
 module.exports=function bandbound(input) {
+  if(input.p_measure_fraction!==undefined)return spectralSplit(input)
   const slopes=input.layer_slope_nm_per_mm
   const spatial=slopes!==undefined
   if(input.channels===undefined){
