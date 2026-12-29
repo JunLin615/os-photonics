@@ -411,3 +411,20 @@ occur at one wavelength or manufacturing condition.
 反射约 72.0%–73.2%，透射约 12.9%–13.6%，总吸收约 13.9%–14.5%。
 若入射为 1 mW，对应约 139–145 µW 被吸收。未透射部分包含反射，
 不能直接作为热源。这里未给出吸收的空间分布或热转换效率。
+
+### Absorbing substack / 分段吸收
+
+With quantity="A", pass layer_span=[i,j] for layers i through j−1,
+numbered from zero at the illuminated side. Without it the result
+still covers the whole coating. At cut k use the forward and reflected
+tangential fields F and B just before interface k, and admittance Y
+on that side. Compute Re[(F+B) conj(Y(F−B))]/Re(Y_incident).
+Subtract the two cut fluxes as correlated expansions. Omitting the
+interference term can give an incorrect split inside an absorbing film.
+The sum of separate segment intervals can be wider than the total.
+Keep the total as a simultaneous constraint on any thermal transfer.
+
+同一 1 mW 入射算例，指定 [0,4] 和 [4,16]，前四层吸收约
+76.5–82.0 µW，余下十二层约 60.3–64.6 µW。用出射端逆推的
+特征矩阵抽查分界通量。分界面随膜厚移动，切分按层号定义，
+没有固定实验室坐标或层内体积功率密度信息。
