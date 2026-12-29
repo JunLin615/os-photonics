@@ -112,3 +112,95 @@ illumination. Relative agreement is within 10⁻⁶ at n=1+10⁻⁷i.
 增至 8，两项分别变化不到 10⁻⁸ nm²。测试含无界背景、动态电偶极独立格林张量、
 有限反差低频静电多极和有限波长弱散射球体积积分。另含低阶截断反例，功率闭合仍可
 伴随明显的离散误差。
+
+
+## Finite-NA polarimetry / 有限孔径偏振收集
+
+```js
+const run = require("./os_photonics/submie.cjs")
+const beam = {"task":"submie","wavelength_nm":532,"radius_nm":60,"n":[1.5,0.02],"height_nm":90,"substrate_n":1.5,"collection":{"inner_na":1.1,"na":1.4,"stokes":[1,1,0,0],"analyzer":[-1,0,0]}}
+for (const height_nm of [90,140]) {
+  const r = run({...beam,height_nm})
+  console.log(r.scattering_nm2,r.collection,r.electric_dipole.collection)
+}
+```
+
+Optional collection selects a full-azimuth objective on side "substrate"
+(default) or "upper". It accepts inner_na (default zero) through na,
+where NA=n_side sin θ measured from the outward normal of that side.
+Use normalized incident stokes [1,Q,U,V], default [1,0,0,0].
+In the fixed lab x,y frame Q=|Ex|²−|Ey|² and U+iV=2 Ex* Ey, with *
+denoting conjugation. These same lab axes apply on both sides. The
+optional analyzer is a three-component unit Stokes direction, e.g.
+[−1,0,0] selects y. Omit it for total collected power.
+
+可选 collection 指定完整方位角的理想物镜，默认位于基底侧 substrate，也可选
+上方 upper。接收范围从 inner_na（默认零）到 na，NA 为接收侧折射率乘该侧出射
+法线夹角的正弦。入射 stokes 为归一化四分量，默认非偏振。两侧均用固定实验室
+x,y 坐标，圆偏振符号依上式。可选 analyzer 为三维单位 Stokes 方向，例如
+[−1,0,0] 选 y。省略时不检偏。
+
+The ideal objective rotates rays to its axis, keeping the azimuthal
+basis fixed. The Jones matrix per azimuth φ is
+R(φ) diag(P,S) R(−φ). P and S denote radial and azimuthal amplitudes
+after transport. On the upper side the earlier p amplitude changes sign to align
+with the lab radial direction. On the substrate side multiply transmitted amplitudes
+by v/w and include the one-way decay. Integrate in receiving longitudinal
+wavenumber divided by k (w above or v below). Split the substrate at
+the critical circle and smooth endpoints by a sin² substitution.
+
+With radial integration weight π/k², set A=∫|P+S|²/2, B=∫|P−S|²/2.
+The exact azimuthal Stokes integral is [A+B,AQ,AU,(A−B)V].
+s_nm2 and p_nm2 resolve the local azimuthal and radial channels,
+distinct from a lab polarizer. collected_nm2 is the first Stokes
+component, selected_nm2 the analyzer projection. fraction divides
+collected_nm2 by total scattering on both sides, null for zero scattering.
+This is integrated power with no interference between different
+directions, specular background, detector model or focal-plane cropping.
+
+理想物镜将各光线转到光轴，保持方位基不变。上方 p 振幅反号以对齐实验室径向，
+下方透射幅乘 v/w 并计入单程衰减。沿接收侧纵向波数积分，在临界圆处分段。
+完整方位角解析积分见上式。s_nm2 和 p_nm2 分别是局部方位、径向通道。
+collected_nm2 为收集截面，selected_nm2 为检偏后截面，fraction 是收集截面占
+两侧总散射截面之比，零散射时为 null。不含方向间干涉、镜面背景、探测器和焦面裁剪。
+
+Inspect collection.status separately, including in electric_dipole.
+Order and panel changes are the largest changes in the integrated
+components, normalized by collected_nm2 for comparison with rtol.
+An almost extinguished analyzer may need much higher relative precision.
+Both the scattering solve and collection must pass.
+
+单独检查 collection.status，电偶极对照中亦同。各积分分量的最大降阶与面板变化
+相对于收集截面同 rtol 比较，同时要求主解通过。接近消光的检偏读数应另行加密复核。
+
+### Height and collection / 高度与收集比例
+
+For the synthetic x-polarized example, substrate NA 1.1–1.4, y analyzer,
+the **total rises while the annular signal falls**. Height is the center
+coordinate, not the surface gap. All cross sections below are in nm².
+
+样例为 x 偏振、基底侧 NA 1.1–1.4、y 检偏。球心升高后总散射增加，环带信号反而减小。
+表内高度为球心坐标，截面单位 nm²。
+
+| h nm | total / 总散射 | collected / 环带 | selected / 检偏 | fraction / 收集比例 |
+|---|---:|---:|---:|---:|
+| 90 | 836.370877 | 91.872667 | 14.613595 | 0.109847 |
+| 140 | 987.729637 | 48.903406 | 7.857203 | 0.049511 |
+
+An independent bound holds in the electric dipole limit. Divide
+supercritical annular power by all ordinary substrate power at each
+height. This removes the common induced dipole magnitude. For increasing
+height by Δh the ratio of those normalized readings is a positive
+weighted mean of exp(−2k Δh √(q²−1)), q=NA/background_n. For this band
+and Δh=50 nm the two edges bound the ratio in [0.314369,0.582035]
+(rounded), and the electric-only solve gives 0.450212. Higher modes
+are not subject to this dipole bound. The tests also verify the
+homogeneous electric dipole's exact opposite-circular fraction
+(1−cos θ_max)³/16 on both sides and compare a crossed linear analyzer
+with direct azimuth sampling in [interfaceimage](interfaceimage.md).
+
+独立极限取电偶极解。在每个高度将超临界环带功率除以普通透射总功率，消去诱导偶极
+幅值的共同影响。升高 Δh 后，两高度归一化读数之比是上式衰减因子的正权平均。
+本例两边界给出约 0.314369 至 0.582035 的范围，电偶极解为 0.450212。
+高阶多极不受该偶极界限约束。另测均匀介质反向圆检偏解析比例，并同 interfaceimage
+直接方位采样核对正交线检偏比例。
