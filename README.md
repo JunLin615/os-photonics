@@ -89,15 +89,18 @@ print(report["selected"])
 
 The same JSON works with the CLI and solve_iter. Paths start inside result.
 Use string object keys and zero-based integer array indices. Missing paths
-raise an error. Nulls remain null. Only the selected values and common
-top-level status and balance flags are returned with the input. Explicitly
-select nested diagnostics. To omit the input provide echo=false and a
+raise an error. Nulls remain null. The response retains common status and balance flags at the top level.
+When an ancestor of a selected value has such flags, the selection also
+includes context with each ancestor's path and flags. For example, inspect
+sphere_static status before using its pole field even when interfacebody
+reports computed. Select model-specific diagnostics explicitly. To omit the input provide echo=false and a
 nonempty string id linked to your saved request. This reduces transfer size.
 The kernel still computes its full response and checks finite numbers.
 
 路径从 result 内部开始。对象键用字符串，数组下标用从零开始的整数。
 路径缺失会报错，空值仍为 null。默认回传输入、选中字段以及常见的
-顶层状态和守恒标记。请主动选择嵌套的误差与状态字段。若已保存请求，
+顶层状态和守恒标记。路径中间对象的常见标记放入所选值的 context。
+例如偶极解计算通过时，球体多极局域场仍可能未收敛。专用误差字段需主动选择。若已保存请求，
 可用非空字符串 id 关联并指定 echo=false 省略输入。此操作减少传输量，
 仍执行完整计算并检查非有限数。
 

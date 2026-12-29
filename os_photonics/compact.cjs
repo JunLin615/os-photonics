@@ -9,6 +9,13 @@ function validate(value) {
   }
 }
 
+function diagnostics(value) {
+  return Object.fromEntries(["status","optical_status","sampling_warning","warnings",
+    "reason","reasons","balance_error","balance_error_W","balance_error_W_m",
+    "unresolved_intervals","unresolved_knots"]
+    .filter(k=>Object.hasOwn(value,k)).map(k=>[k,value[k]]));
+}
+
 module.exports = function compact({request,paths,echo=true,id}, kernels) {
   if (typeof request?.task!=="string" || !Object.hasOwn(kernels,request.task) ||
       !Array.isArray(paths) || !paths.length || typeof echo!=="boolean" ||
@@ -19,17 +26,20 @@ module.exports = function compact({request,paths,echo=true,id}, kernels) {
   const selected = paths.map(path=>{
     if (!Array.isArray(path) || !path.length) throw new Error("expected a nonempty result path");
     let value = result;
-    for (const key of path) {
+    const context = [];
+    for (const [depth,key] of path.entries()) {
+      if (depth && value && typeof value==="object" && !Array.isArray(value)) {
+        const flags=diagnostics(value);
+        if (Object.keys(flags).length) context.push({path:path.slice(0,depth),flags});
+      }
       const valid = Array.isArray(value) ? Number.isSafeInteger(key) && key>=0 :
         value!==null && typeof value==="object" && typeof key==="string";
       if (!valid || !Object.hasOwn(value,key) || value[key]===undefined)
         throw new Error("unknown result path "+JSON.stringify(path));
       value = value[key];
     }
-    return {path,value};
+    return {path,value,...(context.length ? {context} : {})};
   });
-  const flags = Object.fromEntries(["status","warnings","reason","reasons","balance_error",
-    "balance_error_W","balance_error_W_m","unresolved_intervals","unresolved_knots"]
-    .filter(k=>Object.hasOwn(result,k)).map(k=>[k,result[k]]));
+  const flags = diagnostics(result);
   return {kind:"selection",task:request.task,id,...(echo ? {input:request} : {}),flags,selected};
 };
