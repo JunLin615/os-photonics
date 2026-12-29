@@ -56,7 +56,7 @@ function basis(w,L) {
   return {s,p};
 }
 
-function evaluate(free,k,m,d,L,N,pupil) {
+function evaluate(free,k,m,d,L,N,pupil,capture) {
   const M=m*m,U=Math.sqrt((m-1)*(m+1)),R=(1-m)/(1+m);
   const n=2*L,x=free.size_parameter;
   const A=array(n,i=>array(n,j=>[+(i===j),0]));
@@ -154,7 +154,9 @@ function evaluate(free,k,m,d,L,N,pupil) {
       absorption_by_mode_nm2,electric_dipole_drive:local[0],
       ...(pupil&&observe?{collection:collect(pupil,k,m,d,coeff,N,integrate)}:{})};
   }
-  return {...powers(incident.map((z,i)=>scale(z,1/weights[i]))),min_pivot,
+  const local=incident.map((z,i)=>scale(z,1/weights[i]));
+  if (capture) capture.push(local);
+  return {...powers(local),min_pivot,
     electric_dipole:powers(electric),single_pass:powers(drive,false)};
 }
 
@@ -173,7 +175,8 @@ module.exports=function submie(input) {
   if (!(free.size_parameter>=.001&&free.size_parameter<=4))
     throw Error("require .001 ≤ kR ≤ 4");
   const pupil=input.collection===undefined?null:aperture(input.collection,host,g);
-  const run=(order,panels)=>evaluate(free,k,m,d,order,panels,pupil);
+  const capture=input.heat===undefined?null:[];
+  const run=(order,panels)=>evaluate(free,k,m,d,order,panels,pupil,capture);
   const fine=run(L,2*N),coarse=run(L,N),reduced=run(L-2,2*N);
   const delta=(a,b)=>Math.max(magnitude(difference(a,b)),
     magnitude(difference(a.single_pass,b.single_pass)),
@@ -206,6 +209,7 @@ module.exports=function submie(input) {
   }
   const {scattering_nm2,absorption_nm2,extinction_nm2,size_parameter}=free;
   return {...fine,status:metric<=rtol?"computed":"unresolved",
+    ...(capture?{heat:heat(input.heat,n,host,k,R,h,capture,fine.absorption_nm2,metric,rtol)}:{}),
     free:{scattering_nm2,absorption_nm2,extinction_nm2,size_parameter},
     feedback_change:difference(fine,fine.single_pass),
     beyond_electric_dipole:difference(fine,fine.electric_dipole),
@@ -284,4 +288,113 @@ function collect({side,na,inner_na,stokes,analyzer,host},k,m,d,coeff,N,integrate
     opposite*(1-analyzer[2]*V))/2:collected_nm2;
   return {side,na,inner_na,stokes,analyzer:analyzer??null,stokes_nm2,
     s_nm2,p_nm2,ordinary_nm2,supercritical_nm2,collected_nm2,selected_nm2};
+}
+
+
+// Regular radial waves by series, independent of the logarithmic
+// derivative and absorption factors in mie.cjs.
+function regular(z,L) {
+  let lead=one;
+  return array(L,i=>{
+    const l=i+1;
+    lead=scale(mul(lead,z),1/(2*l+1));
+    let j=lead,d=scale(lead,l+1),term=lead;
+    for (let p=1;p<=36;p++) {
+      term=scale(mul(term,mul(z,z)),-1/(2*p*(2*l+2*p+1)));
+      j=add(j,term);
+      d=add(d,scale(term,l+1+2*p));
+      if (abs2(term)<1e-36*abs2(lead)) break;
+    }
+    return {j,D:divide(d,z),radial:scale(divide(j,z),l*(l+1))};
+  });
+}
+
+// Restore the phase of each regular drive, then match tangential E,H
+// at the surface as in dimer. The Wronskian numerator is i/x².
+function inside(local,x,m) {
+  const L=local.length/2;
+  const {psi,chi}=mie.external(x,L),inner=regular(scale(m,x),L);
+  const hankel=l=>[psi[l]/x,-chi[l]/x];
+  const I=[0,1],num=[0,1/(x*x)];
+  let rotation=one;
+  return inner.map(({j,D},i)=>{
+    const l=i+1,h=hankel(l),d=sub(hankel(l-1),scale(h,l/x));
+    const c=scale(rotation,(2*l+1)/(l*(l+1)));
+    rotation=mul(rotation,I);
+    const e=sub(mul(mul(m,j),d),mul(D,h));
+    const b=sub(mul(j,d),mul(mul(m,D),h));
+    return {electric:mul(mul(c,local[2*i]),divide(num,e)),
+      magnetic:mul(mul(mul(c,I),local[2*i+1]),divide(num,b))};
+  });
+}
+
+function heat(request,index,host,k,R,h,capture,modal,sourceError,rtol) {
+  const {source,irradiance_W_m2:I,nodes=8}=request??{};
+  const m=scale(typeof index==="number"?[index,0]:index,1/host);
+  const size=k*R*Math.hypot(...m);
+  if(typeof source!=="string"||!source.trim()||!positive(I)||
+      !Number.isInteger(nodes)||nodes<2||nodes>16||size<.001||size>6)
+    throw Error("heat needs source, positive irradiance, 2–16 nodes and internal size .001–6");
+  const loss=2*k*m[0]*m[1];
+  function integrate(local,N) {
+    const coeff=inside(local,k*R,m);
+    const grid=quadrature(N),rings=[];
+    let total=0,first=0,second=0,facing=0;
+    for (const r of grid) {
+      const radius_nm=R*(1+r.mu)/2;
+      const radial=regular(scale(m,k*radius_nm),coeff.length);
+      for(const side of [-1,1]) for(const t of grid) {
+        const mu=side*(1+t.mu)/2,s=Math.sqrt(1-mu*mu);
+        const z_nm=h-radius_nm*mu,offset=-radius_nm*mu;
+        const volume_nm3=pi*R*radius_nm**2*r.weight*t.weight/2;
+        let Er=zero(),Et=zero(),Ep=zero(),p=1,prev=0;
+        coeff.forEach(({electric,magnetic},i)=>{
+          const l=i+1,tau=l*mu*p-(l+1)*prev;
+          const {j,D,radial:f}=radial[i];
+          const B=mul(j,magnetic),A=mul(D,electric);
+          Er=add(Er,scale(mul(f,electric),s*p));
+          Et=add(Et,add(scale(A,tau),scale(B,p)));
+          Ep=add(Ep,add(scale(A,p),scale(B,tau)));
+          const next=((2*l+1)*mu*p-(l+1)*prev)/l;
+          prev=p;
+          p=next;
+        });
+        // Full azimuth mean for any unit transverse input.
+        const density=loss*(abs2(Er)+abs2(Et)+abs2(Ep))/2;
+        const absorption_nm2=volume_nm3*density;
+        total+=absorption_nm2;
+        first+=offset*absorption_nm2;
+        second+=offset**2*absorption_nm2;
+        if(side>0) facing+=absorption_nm2;
+        rings.push({radius_nm,mu,z_nm,volume_nm3,absorption_nm2,
+          power_W:I*1e-18*absorption_nm2,mean_density_W_m3:I*1e9*density});
+      }
+    }
+    return {rings,absorption_nm2:total,first_nm3:first,second_nm4:second,
+      facing_nm2:facing,upper_nm2:total-facing,power_W:I*1e-18*total,
+      centroid_z_nm:total?h+first/total:null};
+  }
+  const [full,coarse,reduced]=capture;
+  const fine=integrate(full,2*nodes);
+  function delta(row) {
+    return Math.max(Math.abs(row.absorption_nm2-fine.absorption_nm2),
+      Math.abs(row.first_nm3-fine.first_nm3)/R,Math.abs(row.second_nm4-fine.second_nm4)/R**2,
+      Math.abs(row.facing_nm2-fine.facing_nm2),Math.abs(row.upper_nm2-fine.upper_nm2));
+  }
+  const panel=integrate(coarse,2*nodes),order=integrate(reduced,2*nodes);
+  const volume_change_nm2=delta(integrate(full,nodes));
+  const order_change_nm2=delta(order),panel_change_nm2=delta(panel);
+  const modal_error_nm2=fine.absorption_nm2-modal;
+  const local_change_nm2=Math.max(...[panel,order].map(row=>row.rings.reduce((sum,ring,i)=>
+    sum+Math.abs(ring.absorption_nm2-fine.rings[i].absorption_nm2),0)));
+  const metric=Math.max(volume_change_nm2,order_change_nm2,panel_change_nm2,
+    Math.abs(modal_error_nm2))/Math.max(Number.MIN_VALUE,modal);
+  const local_metric=local_change_nm2/Math.max(Number.MIN_VALUE,modal);
+  if(![metric,local_metric,fine.power_W,...fine.rings.map(r=>r.mean_density_W_m3)].every(Number.isFinite))
+    throw Error("unresolved volume absorption");
+  const status=Math.max(metric,sourceError)<=rtol?"computed":"unresolved";
+  return {...fine,source,irradiance_W_m2:I,status,
+    ring_status:status==="computed"&&local_metric<=rtol?"computed":"unresolved",
+    diagnostics:{nodes:2*nodes,modal_error_nm2,order_change_nm2,panel_change_nm2,
+      volume_change_nm2,local_change_nm2,metric,local_metric}};
 }
