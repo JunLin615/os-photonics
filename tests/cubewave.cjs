@@ -79,3 +79,19 @@ check(strong.status==='unresolved'&&strong.diagnostics.balance<1e-10,'spatial re
 const screen=strong.diagnostics.spatial
 check(screen.status==='exceeds_tolerance'&&screen.parent_rms<1e-10,'Galerkin orthogonality')
 near(screen.estimated_relative_floor,.09661554,1e-7)
+
+// A mixed pair must average the receiver, sum the source, and account
+// for the eight volumes separately in optical work and loss.
+const pair={"task":"cubewave","wavelength_nm":532,"pitch_nm":80,"cells":[{"ijk":[0,0,0],"n":[3,0.1]},{"ijk":[1,0,0],"n":[1.3,0.02]}],"refine_ijk":[[0,0,0]]}
+const local=wave({...pair,nodes:4})
+const [split,whole]=local.moments
+check(local.status==='computed'&&local.diagnostics.leaf_cells===9,'mixed solve')
+near(local.balance_error_nm2,0,1e-7)
+near(split.children.reduce((s,m)=>s+m.absorption_nm2,0)+whole.absorption_nm2,
+  local.absorption_nm2,1e-10)
+near(local.absorption_nm2,1041.059528,1e-5)
+near(split.children[0].center_nm[0],-20,1e-12)
+near(split.children[7].center_nm[0],20,1e-12)
+let invalid=false
+try { wave({...pair,refine_ijk:[[0,0,1]]}) } catch(e) { invalid=e instanceof RangeError }
+check(invalid,'reject unoccupied refinement')

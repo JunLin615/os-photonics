@@ -210,3 +210,63 @@ parent_rms 为回到父格的残差，后者应接近零。静态纵向投影与
 超过默认 5% 空间阈值、求积未解析或子格预算超限时，总状态为 unresolved，
 保留原解。最多测试 64 个子格和 128 种子格位移块。上表合成强反差算例即使
 功率平衡通过，三组场仍都触发警示。无反差平面波极限另有独立解析核对。
+
+## Local refinement / 局部八分
+
+```json
+{"task":"cubewave","wavelength_nm":532,"pitch_nm":80,"cells":[{"ijk":[0,0,0],"n":[3,0.1]},{"ijk":[1,0,0],"n":[1.3,0.02]}],"refine_ijk":[[1,0,0]]}
+```
+
+First run without refine_ijk and enable spatial_check to rank regions by
+their child residual RMS. For a separate solve, remove spatial_check and
+list occupied integer triples in refine_ijk. Each selected parent becomes
+eight independent cells of pitch d/2 at offsets ±d/4 in x,y,z. Constant
+basis only, one level, up to 64 leaves and 128 distinct interaction blocks
+including pitch. All remaining cells retain their original trial functions.
+For a coarse-fine block partition the coarse volume into eight equal pieces.
+Sum the source pieces or average the receiver tests. This preserves the
+volume-weighted reciprocity of the Green tensor. Compute optical work, loss
+and coherent far fields at each leaf's own pitch and center.
+
+moments retains parent order. A refined parent reports the volume average
+of material_field and the sums of moment_nm3 and absorption_nm2. For local
+fields or heat use children instead, with octant bits xyz (0 low, 1 high),
+center_nm and the same per-cell quantities. Summing both levels would double
+count. Existing parent-grid heat transfer preserves the integrated parent
+power but averages away internal heat gradients. host_kd uses parent pitch,
+max_internal_kd uses actual leaf pitch. A computed status still leaves
+grid_refinement_verified false.
+
+### Synthetic comparison / 合成对照
+
+Use the two touching cubes above, electric polarization x. For uniform m
+subdivisions per edge use origin_nm = [40/m−40] repeated three times,
+pitch_nm = 80/m and indices [0,2m) × [0,m) × [0,m). Keep the index step at
+x = 40 nm. Compare the complex vector field to m = 3 by exact piecewise
+integration on six subdivisions per parent edge. Report ‖E−E₃‖₂/‖E₃‖₂.
+
+| refinement | leaves | field difference | absorption nm² | scattering nm² |
+|---|---:|---:|---:|---:|
+| neither |2|33.59%|936.79|3351.08|
+| x = 0 nm |9|31.73%|1041.06|3567.27|
+| x = 80 nm |9|23.48%|988.54|3460.60|
+| both (m = 2) |16|20.28%|1117.49|3684.24|
+| reference (m = 3) |54|—|1217.87|3915.43|
+
+The larger projected residual (0.39944 versus 0.34090) occurs at x = 80 nm.
+Refining there reduces the field difference most for nine leaves. Refining
+the high-index cell at x = 0 nm brings absorption closer instead. The
+reference is a finer numerical comparison, with no continuum certification.
+The receiver test independently checks the low-loss projected forward
+amplitude at both pitches. Tests omit the larger spatial sweep.
+
+先单独用 spatial_check 查看原格残差，再关闭该检查，用 refine_ijk 指定待细分
+的已有格。仅支持常数基，最多 64 个叶格。粗细耦合将粗格划为八份，源端相加，
+接收测试端平均。每个子格独立求场并按实际格距和位置计算损耗与辐射。
+父格保留输入顺序，场为体积平均，偶极矩和吸收为求和。children 中 octant
+各位表示 xyz 低半区 0 或高半区 1。热源只能选一层计数。原父格网格交接
+仍会平均掉格内热梯度。
+
+上表对照为合成计算。按残差选择 x = 80 nm 格，九个叶格的相对复场差异从
+33.59% 降至 23.48%。若主要关心吸收，细分高折射率格更接近参考结果。
+54 格对照本身尚未证明收敛，不能用总功率闭合代替场误差检查。

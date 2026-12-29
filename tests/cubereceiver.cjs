@@ -58,3 +58,11 @@ for(const sign of [1,-1]) {
   check(r.status==='computed','weak cube')
   near(r.cross_section_nm2/r.solid_angle_sr/forward,sign===1?1:(Math.sin(t)/t)**2,1e-6)
 }
+
+// Weak loss. Each forward constant-basis contribution has two sinc
+// factors, one from the drive and one from radiation at its own pitch.
+const mixed={"task":"cubewave","wavelength_nm":532,"pitch_nm":80,"cells":[{"ijk":[0,0,0],"n":[1,0.000001]},{"ijk":[1,0,0],"n":[1,0.000001]}],"refine_ijk":[[0,0,0]],"nodes":3}
+const signal=receive({...ex,device:mixed,size_m:[1e-8,1e-8],nodes:3})
+const shape=h=>(Math.sin(k*h/2)/(k*h/2))**2
+const amplitude=k*k*80**3*2e-6/(4*Math.PI)*(shape(40)+shape(80))
+near(signal.cross_section_nm2/signal.solid_angle_sr/amplitude**2,1,1e-6)
