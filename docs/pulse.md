@@ -154,3 +154,36 @@ account for bandwidth truncation or sampling errors.
 512 点时，时域功率积分与频域二阶矩的宽度相差小于 10⁻⁶ fs。
 对高斯入射、匹配真空间隔，另以解析方差
 1/(4σ²)+C²σ² 核对，σ 是光谱强度的角频率标准差。
+
+### Rectangular gates / 矩形快门
+
+Both pulse and polarpulse accept gates_fs, up to 256 [start,end] pairs
+inside the centered period. Each output channel returns gates in input
+order. The energies in J/m integrate the periodic power envelope, with
+no carrier-resolved or material detector dynamics. Overlapping gates are
+separate readings. For polarpulse, stokes_J_m integrates all four Stokes
+components in its native convention. incoherent_J_m keeps only the
+frequency diagonal for comparison.
+
+For each positive difference d of bin indices, sum products of the form
+a[k+d] conj(b[k]). Multiply by the window fraction f of a period and
+sinc(πdf) exp(−i d Δω t_mid), with sinc(x)=sin(x)/x. Include the reverse
+lags and the diagonal. This retains beats up through N−1 even if they
+alias on the N-point power grid. Costs are quadratic in bins then linear
+per gate. Very dark gates can lose relative precision by cancellation.
+Inspect status for cancellation_limited or numerical_failure. These
+checks cannot exclude time wrapping in a sampled continuous spectrum.
+
+```python
+from math import pi
+from os_photonics import solve
+case = dict(task="pulse", stack=dict(substrate_n=1,polarization="s"),
+            omega0_rad_fs=3, domega_rad_fs=pi/20,
+            amplitudes=[[1,0],[0,0],[1,0]], gates_fs=[[-5,5],[5,15]])
+print(solve(case)["result"]["transmitted"]["gates"])
+```
+
+40 fs 周期内两条等能谱线相隔两个频格。两个等时长快门分别收到
+0.5+1/π 和 0.5−1/π J/m，丢弃相干项会得到相同的 0.5 J/m。
+若低频为 x、高频为 y 偏振，0–10 fs 的积分 V 为 +1/π J/m，
+对调偏振则反号。整周期积分 V 为零。示例能量为归一化合成值。

@@ -155,3 +155,6 @@ print(solve(case)["result"]["delay_extrema_fs"])
 透射相位对角频率的导数为 (1+n²)d/(2c)，对应约 2.001385 和 3.252250 fs。
 [脉冲测试](../tests/polarpulse.cjs) 对两个入射态分别用有限带宽包络质心复核。
 该解析式仅用于当前无色散共振点。
+
+Use [gates_fs](pulse.md#rectangular-gates--矩形快门) for arbitrary rectangular
+exposures inside a period. 输出 stokes_J_m 保留交叉偏振的相干拍频和 V 的符号。
