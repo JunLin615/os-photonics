@@ -1318,3 +1318,39 @@ for d,k in [(40,.0541),(110,.03),(190,.0144)]:
 assert few["boxes"] and all(109<b["range_nm"][0][0]<=b["range_nm"][0][1]<111 for b in few["boxes"])
 assert not few["predictions"][0]["excluded"]
 print("Joint extinction",many["visited"],few["visited"],few["predictions"])
+
+# Full cubes with the same center and sheet depth retain nonzero depth moments.
+depth = mapped["projection"]["depth"]
+watts = mapped["heat"]["total_W"]
+L = 40e-9
+assert abs(depth["absolute_W_m"]/watts-L/4)<1e-20
+assert depth["signed_W_m"] == 0 and len(depth["columns"]) == 2
+area = 2*L**2
+# k = 1 W/(m K), cold bottom, insulated sides and top.
+bias = depth["second_W_m2"]/(2*L*area)
+assert abs(bias-watts*L/area*(3/8-1/3))<1e-15
+off = solve(dict(heated,sheet_z_m=L))["result"]["projection"]["depth"]
+assert abs(off["signed_W_m"]/watts+L)<1e-20 and off["absolute_W_m"] == -off["signed_W_m"]
+strong = dict(phase_cube,basis="constant",cells=[dict(ijk=[0,0,0],n=[3,.1])],spatial_check=True)
+blocked = solve(dict(heated,device=strong))["result"]
+assert blocked["status"] == "optical_unresolved" and blocked["heat"] is None and blocked["volume"] is None
+floor = blocked["optical"]["diagnostics"]["spatial"]["estimated_relative_floor"]
+assert .096 < floor < .097
+print("Sheet mean bias K",bias,"Field floor",floor)
+
+def half_grid(w,h,a):
+    return [[[a,0] for _ in range(w)] for _ in range(h)]
+
+partial_port = dict(task="portmesh",source="synthetic half core",wavelength_nm=1000,spacing_nm=250,
+                    field_spacing_nm=250,index_grid=[[1.5]*6 for _ in range(4)],
+                    fields=dict(Ex_V_m=half_grid(3,5,0),Hy_A_m=half_grid(3,5,0),
+                                Ey_V_m=half_grid(4,4,1e7),Hx_A_m=half_grid(4,4,-4e4)),
+                    coverage=dict(center_nm=[-375,0],exterior_norm_limit_W=.05,source="synthetic"))
+port_bounds = solve(partial_port)["result"]["coverage"]
+assert port_bounds["status"]=="conditional" and .1638<port_bounds["joint_radius_sqrt_W"]<.1639
+outputs = [dict(side="rear",m=0,n=0,polarization="s")]
+selections = [dict(metric="power"),dict(metric="power",outputs=outputs),dict(metric="amplitude",outputs=outputs)]
+choices = solve([dict(cutoff,gap_nm=50,select=dict(s,tolerance=.005)) for s in selections])
+counts = [len(x["result"]["selection"]["chosen"]["retained"]) for x in choices]
+assert counts == [0,4,8]
+print("Half port",port_bounds["forward_W"],"Gap orders",counts)
