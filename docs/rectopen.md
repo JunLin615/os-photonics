@@ -4,7 +4,11 @@
 const rectopen=require('./os_photonics/rectopen.cjs');
 const input={wavelength_nm:1000,box_nm:[750,400],n_guide:1.2,n_exterior:1,polarization:'Ey'};
 const r=rectopen(input);
-console.log(r.fine.r,r.fine.R,r.fine.radiated_W,r.basis,r.spectral,r.quadrature);
+console.log(r.fine.r,r.fine.R,r.fine.radiated_W);
+const grid=x=>Array.from({length:3},()=>Array(12).fill([x,0]));
+const receive={na:0.9,inner_na:0.4,azimuth_rad:[0,Math.PI/2],ex:grid(0),ey:grid(1)};
+const q=rectopen({...input,receive}).receive_mode;
+console.log(q.eta,q.collected.stokes_W,q.delta_eta,q.basis_delta_eta);
 ```
 
 ## English
@@ -124,3 +128,43 @@ No other guide input is present. guided_W counts only the selected mode.
 pixel_limit 约 0.91462，连续控制的 cone_limit 约 0.93634，后者等于
 独立全半球辐射积分。delta 指每像元两轴 6 点与 3 点高斯积分之差。
 像元内积分收敛不代表导模阶数或倏逝谱尾已经收敛。
+
+## Annular sectors and polarization / 环形扇区与偏振
+
+The JavaScript example above collects one quadrant of an annulus.
+receive.inner_na defaults to zero and must be smaller than receive.na.
+Rows now cover equal intervals of cos θ between those two edges, ordered
+from smallest to largest θ. Optional azimuth_rad = [start,end] sets
+**edges** in radians, measured from +x toward +y. Use |start| ≤ 2π and
+a positive span up to 2π. With explicit edges, column j is centered at
+start + (j+1/2)(end−start)/M. Omitting the interval retains the original
+full circle with column 0 centered at zero. matched retains the aperture.
+
+collected reports radiation for a 1 W guide drive. radial_W and azimuthal_W
+resolve the local p and s components. Rotate them into pupil coordinates
+X = p cos φ − s sin φ, Y = p sin φ + s cos φ before integrating x_W, y_W
+and stokes_W. The Stokes convention is the angular integral of
+
+    [ |X|² + |Y|², |X|² − |Y|², 2 Re(X*Y), 2 Im(X*Y) ].
+
+This uses transported axes, as for an ideal polarization-preserving
+collimator. The first element equals cone_limit for this 1 W drive.
+For the reciprocal input, amplitude_sqrt_W is the complex overlap in the
+radiated-spectrum phase convention above. Its modulus squared is guided_W.
+delta_stokes_W compares the two angular quadratures. basis_delta_eta,
+basis_delta_cone and basis_delta_stokes_W subtract the lower guide order
+from the fine result at equal pixel quadrature. Neither bounds spectral-tail
+error. Test independent angular power closure, mirrored Stokes signs and
+the analytic small-NA slope with node tests/rectopen.cjs.
+
+上方示例接收 NA 0.4 至 0.9 的第一象限扇区。inner_na 默认零，须小于 na；
+行按 cos θ 等分，由内向外。azimuth_rad 可指定从 +x 向 +y 的起止边界，
+单位 rad，正跨度至多一周。指定后首列中心位于起点后半格，省略则保持原本
+首列中心在零的整圆约定。matched 保留孔径设置。
+
+collected 按波导端 1 W 激励给出局部径向、方位功率，以及把各方向电场旋回
+入瞳坐标后的 x、y 功率和上式定义的 Stokes 向量。互易输入的复重叠为
+amplitude_sqrt_W，模方等于 guided_W。示例收集 0.130892 W，均匀 y 偏振
+接收效率约 0.121306，角积分加密变化约 5.8×10⁻¹¹，导模阶数变化约 0.000186。
+两种差值均不能代替倏逝谱尾检验。测试含互补孔径功率闭合、镜像扇区交叉项变号
+和独立小 NA 斜率。
