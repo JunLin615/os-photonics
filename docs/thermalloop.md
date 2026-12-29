@@ -76,3 +76,22 @@ Invalid predictor or endpoint temperatures abort the request.
 初始低 10 mK，经过 5 倍裸热时间常数 C/G 后仍低约 8.52 mK。
 测试通过分离变量，独立对 C/F(T) 从初温到末温积分以核对耗时。
 [扫描基准](../benchmarks/thermal_scan.py) 的 5τ 驻留结论依赖其单向热模型。
+
+### Tabulated thermal response / 温度切片与单侧稳定性
+
+Alternatively use [thermal_index planes](thermo.md) instead of n,
+dn_dK and dk_dK. Insert every interior knot (knotRows) into both
+root scans. Keep scan, folds and coarse_folds on the original uniform
+grids. A fold search on those grids may miss a sharp corner. Exact
+zero tests can also miss contacts with small floating residuals.
+At a knot root, compare one-sided slopes ordered below and above,
+each with its coarser estimate. Opposite signs give one_sided and an
+unresolved overall status. Report no single linear time constant.
+Away from knots limit the slope step by distance to the nearest knot.
+
+运行 `node tests/thermalloop.cjs`。合成不透明层 n=1，300–310 K
+取 k=2，310–314 K 线性降到 0.6。热浴 300 K，热导 1 mW/K，
+入射 20 mW。310 K 处吸收一半，净热流为零。由 A=4/(4+k²)
+得两侧净热流斜率分别为 −1 和 +0.75 mW/K。下侧扰动恢复，
+上侧扰动偏离。只看中心差分会误判为稳定。这个分段模型的尖角
+可能来自插值，不能直接解释为材料相变。

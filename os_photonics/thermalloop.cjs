@@ -1,5 +1,6 @@
 "use strict"
 const film=require("./film.cjs")
+const sampled=require("./thermalindex.cjs")
 const positive=x=>Number.isFinite(x)&&x>0
 function check(ok,m){if(!ok)throw Error(m)}
 module.exports=function thermalloop({source,stack,reference_K:ref,valid_K:range,bath_K:b,
@@ -16,6 +17,12 @@ module.exports=function thermalloop({source,stack,reference_K:ref,valid_K:range,
     if(cache.has(t))return cache.get(t)
     const d=t-ref
     const layers=stack.layers.map(l=>{
+      if(l.thermal_index!==undefined){
+        check(l.n===undefined&&l.dn_dK===undefined&&l.dk_dK===undefined&&positive(l.thickness_nm)&&
+          Number.isFinite(l.expansion_per_K)&&1+d*l.expansion_per_K>0,"Conflicting thermal layer laws")
+        return {n:sampled(l.thermal_index,stack.wavelength_nm,t).n,
+          thickness_nm:l.thickness_nm*(1+d*l.expansion_per_K)}
+      }
       check(Array.isArray(l.n)&&l.n.length===2&&[...l.n,l.dn_dK,l.dk_dK,l.expansion_per_K].every(Number.isFinite)
         &&positive(l.thickness_nm),"Specify [n,k] and thermal coefficients")
       return {n:[l.n[0]+d*l.dn_dK,l.n[1]+d*l.dk_dK],thickness_nm:l.thickness_nm*(1+d*l.expansion_per_K)}
@@ -30,11 +37,19 @@ module.exports=function thermalloop({source,stack,reference_K:ref,valid_K:range,
   }
   check((hi-lo)/(2*n)>8*Number.EPSILON*hi,"Temperature grid below precision")
   const scan=Array.from({length:2*n+1},(_,i)=>evaluate(i===2*n?hi:lo+(hi-lo)*i/(2*n)))
+  // A cusp can touch zero without either uniform scan crossing it.
+  const knots=[...new Set(stack.layers.flatMap(l=>l.thermal_index?.planes.map(p=>p.temperature_K)??[])
+    .filter(t=>t>lo&&t<hi))].sort((a,b)=>a-b)
+  check(knots.length<=1024&&knots.length*stack.layers.length<=100000,"Reduce thermal knots")
+  const knotRows=knots.map(evaluate)
   function roots(stride){
+    const grid=[...new Set([...scan.filter((_,i)=>i%stride===0),...knotRows])]
+      .sort((a,b)=>a.temperature_K-b.temperature_K)
+    const zero=r=>r.net_W===0
     const out=[]
-    for(let i=0;i<scan.length;i+=stride){
-      if(i&&Math.sign(scan[i-stride].net_W)*Math.sign(scan[i].net_W)<0){
-        let l=scan[i-stride],r=scan[i]
+    for(let i=0;i<grid.length;i++){
+      if(i&&!zero(grid[i-1])&&!zero(grid[i])&&Math.sign(grid[i-1].net_W)*Math.sign(grid[i].net_W)<0){
+        let l=grid[i-1],r=grid[i]
         for(let j=0;j<56;j++){
           const mid=evaluate(l.temperature_K+(r.temperature_K-l.temperature_K)/2)
           if(mid===l||mid===r)break
@@ -44,7 +59,7 @@ module.exports=function thermalloop({source,stack,reference_K:ref,valid_K:range,
         }
         out.push(Math.abs(l.net_W)<Math.abs(r.net_W)?l:r)
       }
-      if(scan[i].net_W===0)out.push(scan[i])
+      if(zero(grid[i]))out.push(grid[i])
     }
     return out
   }
@@ -87,8 +102,17 @@ module.exports=function thermalloop({source,stack,reference_K:ref,valid_K:range,
   })
   const equilibria=fine.map(row=>{
     if(Math.abs(row.net_W)>1e-10*Math.max(p,g*(hi-lo)))return {...row,stability:"residual"}
-    const t=row.temperature_K,h=Math.min((hi-lo)/(4*n),t-lo,hi-t)
+    const t=row.temperature_K,h=Math.min((hi-lo)/(4*n),t-lo,hi-t,
+      ...knots.filter(v=>v!==t).map(v=>Math.abs(v-t)))
     if(!(t-h/2<t&&t+h/2>t))return {...row,stability:"boundary"}
+    if(knots.includes(t)){
+      const sided=s=>[ (row.net_W-evaluate(t-s).net_W)/s, (evaluate(t+s).net_W-row.net_W)/s ]
+      const old=sided(h),slopes=sided(h/2)
+      const signs=slopes.map((v,i)=>Math.abs(v)>tol+Math.abs(v-old[i])?Math.sign(v):0)
+      const stability=signs.includes(0)?"marginal":signs[0]!==signs[1]?"one_sided":
+        signs[0]<0?"stable":"unstable"
+      return {...row,stability,side_slopes_W_K:slopes,coarse_side_slopes_W_K:old,linear_time_s:null}
+    }
     const slope=s=>(evaluate(t+s).net_W-evaluate(t-s).net_W)/(2*s)
     const a=slope(h),d=slope(h/2),change=Math.abs(a-d)
     check([a,d,change].every(Number.isFinite),"Unresolved slope")
@@ -130,7 +154,7 @@ module.exports=function thermalloop({source,stack,reference_K:ref,valid_K:range,
     return {...fine,change_K,coarse_residual_J:coarse.residual_J,
       status:change_K<=tolK&&Math.abs(fine.residual_J)<=tolK*c?"sampled":"unresolved"}
   }
-  return {source,...(hold===undefined?{}:{transient:transient(hold)}),scan,folds,coarse_folds,near_folds,missed_pairs,equilibria,coarse_K:coarse.map(r=>r.temperature_K),
+  return {source,...(hold===undefined?{}:{transient:transient(hold)}),scan,knotRows,folds,coarse_folds,near_folds,missed_pairs,equilibria,coarse_K:coarse.map(r=>r.temperature_K),
     status:missed_pairs.length||coarse.length!==fine.length?"grid_sensitive":near_folds.length?"unresolved":!fine.length?"none_detected":
       equilibria.every(e=>["stable","unstable"].includes(e.stability))?"sampled":"unresolved"}
 }

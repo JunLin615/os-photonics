@@ -5,27 +5,7 @@ function check(valid,message) {
   if (!valid) throw new RangeError(message);
 }
 
-const indexAt=require("./materials.cjs").indexAt
-// Evaluate n+i k at the target wavelength before interpolating in K.
-// Only the bracketing spectra need wavelength coverage.
-function sampled(spec,w,t){
-  const {source,kind,planes}=spec
-  check(typeof source==="string"&&source.trim()&&["measured","synthetic","calculated"].includes(kind)&&
-    Array.isArray(planes)&&planes.length>=2&&planes.length<=256&&planes.every((p,i)=>
-      Number.isFinite(p.temperature_K)&&p.temperature_K>0&&
-      (!i||p.temperature_K>planes[i-1].temperature_K)&&p.material!==undefined),
-    "Supply sourced increasing temperature planes")
-  const j=planes.findIndex(p=>p.temperature_K>=t)
-  check(j>=0&&t>=planes[0].temperature_K,"Outside thermal index coverage")
-  const high=planes[j],b=indexAt(high.material,w)
-  const low=high.temperature_K===t?high:planes[j-1]
-  const f=high===low?0:(t-low.temperature_K)/(high.temperature_K-low.temperature_K)
-  const a=high===low?b:indexAt(low.material,w)
-  const n=a.map((x,i)=>(1-f)*x+f*b[i])
-  return {n,thermal_sample:{source,kind,temperature_K:t,
-    bracket_K:[low.temperature_K,high.temperature_K],upper_weight:f}}
-}
-
+const sampled=require("./thermalindex.cjs")
 // Parallel patches. Positive bench z increases the round-trip optical path.
 module.exports = function thermo({surface,stack,points_m,reference_K,max_distance_m,
                                   wavelength_nm,angle_deg,polarization}) {
@@ -54,7 +34,8 @@ module.exports = function thermo({surface,stack,points_m,reference_K,max_distanc
       distance_m[j]<=max_distance_m && Math.abs(gap-distance_m[j])<=1e-14,
       "projection mismatch or excessive distance");
     const dt = temp-reference_K;
-    const layers = stack.layers.map(({n,thickness_nm,dn_dK,expansion_per_K,thermal_index})=>{
+    const layers = stack.layers.map(({n,thickness_nm,dn_dK,expansion_per_K,thermal_index,dk_dK})=>{
+      check(dk_dK===undefined||dk_dK===0,"Unexpected extinction slope")
       if(thermal_index!==undefined){
         check(n===undefined&&dn_dK===undefined&&Number.isFinite(thickness_nm)&&thickness_nm>=0&&
           Number.isFinite(expansion_per_K)&&1+dt*expansion_per_K>0,
