@@ -1,6 +1,7 @@
 'use strict'
 const ports=require('./crossedports.cjs')
 const circuit=require('./circuit.cjs')
+const multiport=require('./multiport.cjs')
 const pi=Math.PI
 function check(ok,msg) { if (!ok) throw new RangeError(msg) }
 const dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0)
@@ -12,7 +13,7 @@ const norm=a=>Math.hypot(...a.flat())
 
 // Two single slabs share one periodic coordinate system. The second
 // sees the same Bloch momentum, not generally the same incidence angle.
-module.exports=function crossedgap({source,device,gap_nm:d,gap_n:g=1,atol,incident=[],evanescent_min}) {
+module.exports=function crossedgap({source,device,gap_nm:d,gap_n:g=1,atol,incident=[],evanescent_min,select}) {
   check(positive(d) && positive(g) && positive(atol) && Array.isArray(device?.layers) &&
     device.layers.length===2,'Supply two layers, positive gap_nm, gap_n and amplitude atol')
   const {wavelength_nm:w,period_nm:px,period_y_nm:py=px,incident_n:n=1,
@@ -76,18 +77,22 @@ module.exports=function crossedgap({source,device,gap_nm:d,gap_n:g=1,atol,incide
     circuit_input:input,circuit_to_ports_sign:signs,incident_W:full.incident_W,
     reference_outgoing:full.outgoing,reference_deficit_W:full.deficit_W,
     warnings:['same_harmonic_cutoff','check_harmonic_refinement','propagating_links_only']}
-  if (evanescent_min!==undefined) {
+  function filtered(threshold) {
+    const evanescent_min=threshold
     const trial=ports({source,device:{...complete,gap_min_amplitude:evanescent_min},incident})
     const retained=closed.filter(o=>evanescent_min<1 && o.amplitude>=evanescent_min*(1-1e-12))
     const error=trial.S.map((row,i)=>row.map((z,j)=>difference(z,full.S[i][j])))
     const error_frobenius=norm(error.flat())
     const output_error_sqrt_W=norm(trial.outgoing.map((z,i)=>difference(z,full.outgoing[i])))
-    info.evanescent={evanescent_min,retained,closed_count:closed.length,S:trial.S,
+    return {evanescent_min,retained,closed_count:closed.length,S:trial.S,
       outgoing:trial.outgoing,deficit_W:trial.deficit_W,error_frobenius,output_error_sqrt_W,
       reciprocity_error:trial.reciprocity_error,passive:trial.passive_at_1e_8,
       status:error_frobenius<=atol && trial.passive_at_1e_8 && full.passive_at_1e_8?
         'within_tolerance':'unresolved'}
   }
+  check(select===undefined || evanescent_min===undefined,'Choose select or evanescent_min')
+  if (evanescent_min!==undefined) info.evanescent=filtered(evanescent_min)
+  if (select!==undefined) info.selection=choose(select,closed,full,filtered,w,H)
   if (!network.S) return {...info,status:'unresolved',S:null}
   const S=network.S.map((row,i)=>row.map((z,j)=>scale(z,signs[i]*signs[j])))
   const error=S.map((row,i)=>row.map((z,j)=>difference(z,full.S[i][j])))
@@ -104,4 +109,83 @@ module.exports=function crossedgap({source,device,gap_nm:d,gap_n:g=1,atol,incide
     component_deficits_W:network.component_deficits_W_m.map(v=>v*width),
     passive:network.passive,reference_passive:full.passive_at_1e_8,
     status:error_frobenius<=atol && network.passive && full.passive_at_1e_8?'within_tolerance':'unresolved'}
+}
+
+// Compare projected operators against the uncut stack at fixed Fourier
+// support. No monotonicity assumption: evaluate each prefix in order.
+function choose(spec,closed,full,filtered,w,H) {
+  check(spec && typeof spec==='object' && !Array.isArray(spec) &&
+    Object.keys(spec).every(k=>['metric','tolerance','max_trials','outputs'].includes(k)),
+    'Unknown selection parameter')
+  const {metric='amplitude',tolerance,max_trials=4,outputs}=spec??{}
+  check(['amplitude','power'].includes(metric) && positive(tolerance) &&
+    Number.isInteger(max_trials) && max_trials>=1 && max_trials<=8,
+    'Use amplitude or power, positive tolerance and 1..8 trials')
+  const channels=full.ports.map((p,i)=>String(i)),N=channels.length
+  check(outputs===undefined || Array.isArray(outputs) && outputs.length>0 &&
+    outputs.every(o=>o && Number.isInteger(o.m) && Number.isInteger(o.n)),
+    'Specify a nonempty output channel list')
+  const rows=outputs===undefined?channels.map((_,i)=>i):outputs.map(o=>
+    full.ports.findIndex(p=>p.side===o.side && p.m===o.m && p.n===o.n && p.polarization===o.polarization))
+  check(!rows.includes(-1) && new Set(rows).size===rows.length,'Unknown or duplicate output')
+  const levels=[1]
+  const sorted=closed.slice().sort((a,b)=>b.amplitude-a.amplitude)
+  for (const {amplitude} of sorted) {
+    if (levels.length===1 || amplitude<levels.at(-1)*(1-1e-12)) levels.push(Math.min(1-Number.EPSILON,amplitude))
+  }
+  // Include all tails at the last level, even if exponentials underflow.
+  if (levels.length>1) levels[levels.length-1]=0
+  const trials=[]
+  const result={metric,tolerance,max_trials,output_indices:rows,trials,levels:levels.length,
+    status:'unresolved',chosen:null}
+  const budget=full.evaluations*3*(2*H+1)**6
+  for (const threshold of levels) {
+    if (trials.length>=max_trials || (trials.length+1)*budget>220000) {
+      result.reason='trial_budget'
+      break
+    }
+    const test=filtered(threshold)
+    const delta=test.S.map((row,i)=>row.map((z,j)=>rows.includes(i)?difference(z,full.S[i][j]):[0,0]))
+    const operator=metric==='amplitude'?delta:powerDifference(test.S,full.S,rows)
+    const size=norm(operator.flat())
+    let worst=0,witness=channels.map((_,i)=>[Number(i===0),0])
+    if (size>0) {
+      const fit=multiport({source:'normalized output difference',wavelength_nm:w,channels,
+        trials:channels.map((_,j)=>({incident:channels.map((_,i)=>[Number(i===j),0]),
+          outgoing:operator.map(row=>scale(row[j],1/size))}))})
+      worst=size*Math.sqrt(fit.max_power_gain)
+      witness=fit.worst_incident
+      if (metric==='power') {
+        // Degenerate opposite eigenvalues can mix in an SVD. Resolve
+        // one sign by projecting onto v +/- H v / sigma.
+        const y=apply(operator,witness)
+        const sign=y.reduce((s,z,i)=>s+dot(z,witness[i]),0)>=0?1:-1
+        const v=witness.map((z,i)=>difference(z,scale(y[i],-sign/worst)))
+        const length=norm(v)
+        witness=v.map(z=>scale(z,1/length))
+      }
+    }
+    const y=apply(operator,witness)
+    const achieved=metric==='amplitude'?norm(y):Math.abs(y.reduce((s,z,i)=>s+dot(z,witness[i]),0))
+    check(Math.abs(worst-achieved)<=1e-9*Math.max(size,Number.MIN_VALUE),'Unresolved witness norm')
+    const accepted=worst<=tolerance && full.passive_at_1e_8 && test.passive
+    trials.push({evanescent_min:threshold,retained_count:test.retained.length,
+      worst,witness,achieved,error_frobenius:test.error_frobenius,accepted})
+    if (accepted) {
+      result.status='within_tolerance'
+      result.chosen=test
+      return result
+    }
+  }
+  result.reason??='no_accepted_prefix'
+  return result
+}
+
+const product=([a,b],[c,d])=>[a*c-b*d,a*d+b*c]
+const sum=([a,b],[c,d])=>[a+c,b+d]
+const apply=(M,v)=>M.map(row=>row.reduce((s,z,i)=>sum(s,product(z,v[i])),[0,0]))
+function powerDifference(A,B,rows) {
+  const gram=(M,k,i,j)=>product([M[k][i][0],-M[k][i][1]],M[k][j])
+  return A.map((row,i)=>row.map((_,j)=>rows.reduce((s,k)=>
+    sum(s,difference(gram(A,k,i,j),gram(B,k,i,j))),[0,0])))
 }
