@@ -46,6 +46,8 @@ on:
       - "os_photonics/wavefront.cjs"
       - "os_photonics/zernike.cjs"
       - "os_photonics/psf.cjs"
+      - "examples/branch_history.py"
+      - "os_photonics/thermalloop.cjs"
       - "examples/self_heat.py"
       - "examples/spatial_heat.py"
       - "os_photonics/pupilheat.cjs"
@@ -74,6 +76,7 @@ jobs:
           python -m pip install . ./physics
           cd "$RUNNER_TEMP"
           python "$GITHUB_WORKSPACE/examples/joint.py"
+          python "$GITHUB_WORKSPACE/examples/branch_history.py"
           python "$GITHUB_WORKSPACE/examples/self_heat.py"
           python "$GITHUB_WORKSPACE/examples/spatial_heat.py"
           python "$GITHUB_WORKSPACE/examples/reflected_probe.py"

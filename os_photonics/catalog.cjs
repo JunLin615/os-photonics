@@ -770,5 +770,10 @@ module.exports = {
     "group": "Thermal interfaces / 热学接口",
     "description": "Two-sphere thermal interaction / 双球稳态互热",
     "guide": "docs/pairtemp.md"
+  },
+  "thermalloop": {
+    "group": "Thermal interfaces / 热学接口",
+    "description": "Thermo-optical branch stability / 光热平衡分支稳定性",
+    "guide": "docs/thermalloop.md"
   }
 };
