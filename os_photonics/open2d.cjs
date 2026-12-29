@@ -174,9 +174,85 @@ function solve({apply,precondition,vector},rhs,rtol,limit) {
   return finish("iteration_limit");
 }
 
+
+// Absolute peak phasors, exp(-i omega t). The normalized TM scalar uses
+// unit incident Hy, while the TE scalar uses unit incident Ey.
+function absorptionMap(spec,tm,cells,box,nb,k0,h,absorption,extinction,flux,scattering) {
+  const {source,incident_W_m2:I,length_y_m:L,center_m:center}=spec;
+  const Z0=376.730313, side=h*1e-9, volume=side*side*L;
+  const nz=cells.length, nx=cells[0].length;
+  const spacing_m=[side,L,side], shape=[nx,1,nz];
+  const origin_m=center.map((v,i)=>v-shape[i]*spacing_m[i]/2);
+  if (!positive(volume)||!origin_m.every((a,i)=>Number.isFinite(a)&&
+      a+spacing_m[i]/2>a&&Number.isFinite(a+shape[i]*spacing_m[i])&&
+      a+shape[i]*spacing_m[i]>a+(shape[i]-0.5)*spacing_m[i]))
+    throw Error("unresolved SI volume or coordinates");
+  const scaled=(z,f)=>[z[0]*f,z[1]*f];
+  const intensity=([a,b])=>a*a+b*b;
+  const E0=Math.sqrt(2*I*Z0/nb), H0=Math.sqrt(2*I*nb/Z0);
+  const field={};
+  if (tm) {
+    field.Hy_A_m=cells.map(row=>row.map(c=>scaled(c.field,H0)));
+    // E = i curl(H)/(omega epsilon). Each face has one continuous
+    // tangential electric component from the two half-cell fluxes.
+    function face(a,b,sign) {
+      const gradient=sub(b.field,a.field);
+      const sum=[a.eps[0]+b.eps[0],a.eps[1]+b.eps[1]];
+      const [u,v]=div(gradient,sum);
+      return scaled([-v,u],sign*2*Z0*H0/(k0*h));
+    }
+    field.Ex_V_m=array(nz+1,j=>array(nx,i=>face(box[j][i+1],box[j+1][i+1],-1)));
+    field.Ez_V_m=array(nz,j=>array(nx+1,i=>face(box[j+1][i],box[j+1][i+1],1)));
+  } else {
+    field.Ey_V_m=cells.map(row=>row.map(c=>scaled(c.field,E0)));
+  }
+  const generation_W_m3=[], effective_conductivity_S_m=[], power_W=[];
+  const half_cell_W=tm ? {x_minus:[],x_plus:[],z_minus:[],z_plus:[]} : null;
+  let total_W=0,cell_l1_error_W=0;
+  const factor=1e-9*I*L;
+  for (let j=0;j<nz;j++) for (let i=0;i<nx;i++) {
+    const cell=cells[j][i];
+    const sigma=k0*1e9/Z0*cell.eps[1];
+    let q;
+    if (tm) {
+      const parts={x_minus:field.Ez_V_m[j][i],x_plus:field.Ez_V_m[j][i+1],
+                   z_minus:field.Ex_V_m[j][i],z_plus:field.Ex_V_m[j+1][i]};
+      q=0;
+      for (const [face,E] of Object.entries(parts)) {
+        const density=sigma*intensity(E)/4;
+        half_cell_W[face].push(density*volume);
+        q+=density;
+      }
+    } else q=sigma*intensity(field.Ey_V_m[j][i])/2;
+    const watts=q*volume;
+    effective_conductivity_S_m.push(sigma);
+    generation_W_m3.push(q);
+    power_W.push(watts);
+    total_W+=watts;
+    cell_l1_error_W+=Math.abs(watts-cell.loss*factor);
+  }
+  const grid={frame:"bench",origin_m,shape,spacing_m,generation_W_m3};
+  const cross_section_W=absorption*factor;
+  const cross_section_error_W=total_W-cross_section_W;
+  const flux_error_W=(extinction-flux)*factor-total_W;
+  const far_field_error_W=(extinction-scattering)*factor-total_W;
+  if (![E0,H0,total_W,cell_l1_error_W,cross_section_error_W,flux_error_W,
+        far_field_error_W].every(Number.isFinite)||!positive(factor))
+    throw Error("unresolved absolute power");
+  return {source,incident_W_m2:I,length_y_m:L,center_m:center,grid,field,
+    incident_E_V_m:E0,incident_H_A_m:H0,effective_conductivity_S_m,cell_volume_m3:volume,
+    half_cell_W,power_W,total_W,cross_section_W,cross_section_error_W,cell_l1_error_W,
+    flux_error_W,far_field_error_W};
+}
+
 module.exports=function open2d({wavelength_nm,pitch_nm:h,indices,background_n:nb=1,
     angle_deg=0,polarization="TE",directions=128,padding_cells:pad=6,pml_cells:pml=12,
-    pml_strength=3,rtol=1e-8,max_iterations=500}) {
+    absorption,pml_strength=3,rtol=1e-8,max_iterations=500}) {
+  if (absorption!==undefined && (typeof absorption?.source!=="string" ||
+      !absorption.source.trim() || !positive(absorption.incident_W_m2) ||
+      !positive(absorption.length_y_m) || !Array.isArray(absorption.center_m) ||
+      absorption.center_m.length!==3 || !absorption.center_m.every(Number.isFinite)))
+    throw Error("absorption requires source, incident_W_m2, length_y_m and bench center_m");
   const tm=polarization==="TM";
   if (!tm && polarization!=="TE") throw Error("expected TE (Ey) or TM (Hy)");
   if (![wavelength_nm,h,nb,pml_strength,rtol].every(positive)||rtol>=1||
@@ -292,6 +368,9 @@ module.exports=function open2d({wavelength_nm,pitch_nm:h,indices,background_n:nb
   const flux_balance_error_nm=extinction_nm-flux_scattering_nm-absorption_nm;
   if (![flux_balance_error_nm,balance_error_nm].every(Number.isFinite))
     throw Error("unresolved flux");
+  if (absorption!==undefined)
+    diagnostics.absorption=absorptionMap(absorption,tm,cells,box,nb,k0,h,absorption_nm,
+      extinction_nm,flux_scattering_nm,scattering_nm);
   return {...diagnostics,[tm?"Hy":"Ey"]:cells.map(row=>row.map(c=>c.field)),
     cell_absorption_nm:cells.map(row=>row.map(c=>c.loss)),absorption_nm,far_field,
     scattering_nm,extinction_nm,flux_scattering_nm,balance_error_nm,flux_balance_error_nm};
