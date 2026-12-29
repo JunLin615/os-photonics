@@ -9,8 +9,11 @@ const input={wavelength_nm:1000,box_nm:[750,400],n_exterior:1,polarization:'Ey',
   receive:{na:0.9,uncertainty:{phase_rad:0.05,rotation_rad:0.1},ex:grid(0),ey:grid(1)}};
 const scan={...input,bandwidth_THz:8,lead_nm:12000,plane_shift_nm:3500,
   reference_sqrt_W:[1.5e-6,0],delays_fs:[0,75,200]};
-const r=rectscan(scan);
+const audited={...scan,lead_check:true,lead_index_tolerance:0.005};
+const r=rectscan(audited);
 console.log(r.scan.map(q=>[q.delay_fs,q.balanced_W,q.visibility,q.direct.balanced_W]));
+const matched=rectscan({...audited,reference_lead_nm:scan.lead_nm});
+console.log(r.scan[1].lead_check,matched.scan[1].lead_check.sampled_sign);
 ```
 
 ## English
@@ -80,3 +83,69 @@ direct 去除开口与仪器接口间往返。frequency 和 basis 分别对照�
 
 合成例在 75 fs 处可见度约 0.9998，平衡读数 +0.50147 pW。频率加密变化
 −0.000087 pW，谐波加阶却改变 +1.116 pW，连读数正负仍对离散敏感。
+
+## Lead phase and sign / 引线相位与读数符号
+
+Optional lead_check performs a crossed numerical comparison on the same
+aperture solves. lower_W uses the lower order for both the instrument
+junction and propagation. lower_junction_W changes the junction only,
+lower_lead_W changes the lead phase only. Each balanced reading is
+computed after spectral integration. junction_delta_W and
+propagation_delta_W average the effects of raising each order with the
+other fixed at either setting. They sum to the full minus lower reading.
+interaction_W is the difference between the effects at the two settings.
+A small average contribution can hide this interaction.
+
+To check the propagation sensitivity, [rectvector](rectvector.md) solves
+only the instrument lead at harmonic limits 6, 8 and 10. Both junction
+waves are replayed with each refined propagation constant. The comparison
+assumes the same leading parity mode and a consistent phase gauge.
+It neither recomputes the aperture at high order nor bounds all numerical
+errors. sampled_sign is reported only for agreement over the tested
+combinations, ignoring differences below a floor of 10⁻¹² times total arm
+power by returning undetermined near zero. The original simulation remains
+available in balanced_W.
+
+reference_lead_nm defaults to zero. A positive length **physically adds**
+an identical guide to the reference arm before the time delay. Its input
+amplitude is reference_sqrt_W. The differential phase is now β times
+(lead_nm − reference_lead_nm). lead_midpoint_error_rad also uses this
+difference. Equal lengths cancel common propagation at every frequency.
+This requires identical mode and material, lossless propagation and the
+same propagation constant. The shifted and detector fields still describe
+the signal arm only. A reporting-plane shift cannot reproduce this change.
+
+With lead_check, an optional positive lead_index_tolerance specifies a
+user-assumed pointwise absolute index uncertainty ε common to both arms.
+Let δ = 2π ε |Lsignal − Lreference| / λmin. Conditional on the calculated
+junction fields, the balanced power error is at most
+4 √(Psignal Preference) sin(min(δ,π)/2), by the phasor chord bound and
+Cauchy–Schwarz. conditional_sign applies this radius to the nominal reading.
+The input tolerance must be justified separately. For example 0.005 is
+synthetic and smaller than the observed center index difference. The
+radius omits arm mismatch, junction errors and spectral interpolation.
+
+At 75 fs in the example, raising the lead order from 2 to 3 changes the
+center phase from 106.620 to 109.764 rad. With either junction, the lower
+lead yields a negative reading and the higher lead a positive one. Holding
+the fine junction, orders 6, 8 and 10 yield −3.782, −4.480 and −4.516 pW.
+The nominal +0.501 pW is sign-ambiguous. Adding 12 µm of identical lead to
+the reference gives +0.185 pW, positive for all tested combinations.
+The homogeneous TE10 test independently checks the refined propagation
+and vanishing shared-phase error.
+
+启用 lead_check 后，交叉替换仪器接口的复振幅和引线传播常数。
+lower_W 同时降阶，lower_junction_W 只降低接口阶数，lower_lead_W 只降低
+传播阶数。两项平均贡献之和等于整体变化，interaction_W 表示两条替换路径
+的差。再用 6、8、10 阶单独加密引线，两种接口场分别回放。sampled_sign
+仅描述这些算例的符号一致性；接近零或不一致时返回 undetermined。
+
+reference_lead_nm 是参考臂实际新增的同型引线长度。两臂等长时共同传播相位
+逐频抵消，要求两侧材料、模式及传播常数一致。平移报告参考面不会产生该效果。
+可选 lead_index_tolerance 为用户给定的两臂共同有效折射率绝对误差。
+conditional_sign 按上式给出固定接口场时的条件判断，未涵盖接口误差、
+两臂失配或谱插值。示例 0.005 是合成假设，小于实际中心折射率阶次差。
+
+75 fs 处 2 至 3 阶中心引线相位相差约 π，固定任一接口时读数都随引线阶次
+变号。固定细接口，6、8、10 阶结果分别约为 −3.782、−4.480、−4.516 pW。
+同型参考臂增加 12 µm 后，名义读数约 +0.185 pW，全部受检组合均为正。

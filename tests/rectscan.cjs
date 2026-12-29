@@ -9,7 +9,7 @@ const input={wavelength_nm:1000,box_nm:[750,400],n_exterior:1,polarization:'Ey',
   receive:{na:0.9,uncertainty:{phase_rad:0.05,rotation_rad:0.1},ex:grid(0),ey:grid(1)}};
 const scan={...input,bandwidth_THz:8,lead_nm:12000,plane_shift_nm:3500,
   reference_sqrt_W:[1.5e-6,0],delays_fs:[0,75,200]};
-const r=rectscan(scan);
+const r=rectscan({...scan,lead_check:true,lead_index_tolerance:0.005});
 
 for (const q of r.scan) {
   near((q.plus_W+q.minus_W)*1e12,(q.signal_W+q.reference_W)*1e12);
@@ -43,7 +43,7 @@ for (const q of r.scan) {
 // port plane cannot move the detector or change the measured fringe.
 const guide={...input.guide,n_core:1.2};
 const plain={...scan,guide,instrument:{guide,length_nm:0},tail:6,harmonics:2,
-  lead_nm:25000,plane_shift_nm:0};
+  lead_nm:25000,plane_shift_nm:0,lead_check:true};
 const left=rectscan(plain),right=rectscan({...plain,plane_shift_nm:25000});
 left.nodes.forEach((u,i)=>{
   const beta=2*Math.PI/u.wavelength_nm*Math.sqrt(1.2**2-(u.wavelength_nm/1500)**2);
@@ -62,3 +62,26 @@ for (const bad of [{intervals:3},{plane_shift_nm:13000},{reference_sqrt_W:[0,0]}
   try {rectscan({...scan,...bad});} catch {failed=true;}
   check(failed);
 }
+
+// Holding either junction order fixed, the sign follows the lead
+// phase. This is a crossed experiment, not two independent errors.
+const row=r.scan[1],q=row.lead_check;
+check(q.sampled_sign==='undetermined' && q.conditional_sign==='undetermined');
+check(q.lower_W<0 && row.balanced_W>0 && q.lower_junction_W>0 && q.lower_lead_W<0);
+near((q.propagation_delta_W+q.junction_delta_W)*1e12,row.basis.balanced_delta_W*1e12);
+check(q.refined.every(v=>v.balanced_W<0 && v.lower_junction_W<0));
+check(Math.abs(q.refined[2].balanced_W-q.refined[1].balanced_W)<5e-14);
+const matched=rectscan({...scan,lead_check:true,lead_index_tolerance:0.005,
+  reference_lead_nm:scan.lead_nm});
+const comp=matched.scan[1].lead_check;
+check(comp.sampled_sign==='positive' && comp.conditional_sign==='positive');
+near(comp.propagation_delta_W,0,1e-25);
+near(comp.conditional_radius_W,0,1e-25);
+near(matched.lead_midpoint_error_rad,0);
+check(matched.nodes.every((v,i)=>v.detector_sqrt_W[0]===r.nodes[i].detector_sqrt_W[0]));
+// Every retained homogeneous lead basis contains the exact TE10.
+for (const u of left.nodes) for (const k of [6,8,10]) {
+  const exact=Math.sqrt(1.2**2-(u.wavelength_nm/1500)**2);
+  near(u['order'+k].n_eff,exact);
+}
+for (const q of left.scan) near(q.lead_check.propagation_delta_W*1e12,0);
