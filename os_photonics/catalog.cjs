@@ -251,6 +251,11 @@ module.exports = {
     "description": "One-dimensional Yee pulse verification / 一维时域有限差分验证",
     "guide": "docs/yee.md"
   },
+  "yee2d": {
+    "group": "Scattering / 散射",
+    "description": "Periodic 2D time-domain Maxwell fields / 二维周期时域麦克斯韦求解",
+    "guide": "docs/yee2d.md"
+  },
   "modes": {
     "group": "Modes and ports / 模式与端口",
     "description": "TE and TM slab modes / 平板模式",

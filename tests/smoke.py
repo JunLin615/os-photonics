@@ -386,3 +386,6 @@ equiv = solve(dict(task="film", wavelength_nm=600, polarization="s", substrate_n
                    layers=conducting["equivalent_layers"]))["result"]
 assert abs(conducting["discrete_balance_error"]) < 1e-10
 assert abs(conducting["A"] - equiv["A"]) < 1e-4
+
+assert by_name["yee2d"]["status"] == "unresolved"
+assert "fine_window" in by_name["yee2d"]["reasons"]
