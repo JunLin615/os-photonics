@@ -1078,3 +1078,16 @@ a,b = solve(fr)["result"]["regions_nm"][0]
 assert 29.55 < a < 30 < b < 30.45
 line["motion"]["motion_bound"]["sample_error_nm"] = 5
 assert solve(fr)["result"]["status"] == "unresolved"
+
+# Independent single-layer Airy amplitudes at the interpolated temperature.
+import cmath
+thermal = json.loads((Path(__file__).resolve().parents[1]/"examples"/"thermal_planes.json").read_text())
+state = solve(thermal)["result"]["samples"][2]
+n = 1.6+.02j
+phase = cmath.exp(2j*math.pi*n*100/500)
+front, rear = (1-n)/(1+n), (n-1.5)/(n+1.5)
+denominator = 1+front*rear*phase**2
+r = (front+rear*phase**2)/denominator
+t = (1+front)*(1+rear)*phase/denominator
+assert abs(complex(*state["reference_r"])-r) < 1e-12
+assert abs(state["response"]["A"]-(1-abs(r)**2-1.5*abs(t)**2)) < 1e-12

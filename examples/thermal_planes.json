@@ -1,0 +1,120 @@
+{
+  "task": "thermo",
+  "stack": {
+    "substrate_n": 1.5,
+    "layers": [
+      {
+        "thickness_nm": 100,
+        "expansion_per_K": 0,
+        "thermal_index": {
+          "source": "synthetic",
+          "kind": "synthetic",
+          "planes": [
+            {
+              "temperature_K": 300,
+              "material": {
+                "source": "cold",
+                "samples": [
+                  [
+                    490,
+                    1.4,
+                    0
+                  ],
+                  [
+                    510,
+                    1.6,
+                    0
+                  ]
+                ]
+              }
+            },
+            {
+              "temperature_K": 320,
+              "material": {
+                "source": "warm",
+                "samples": [
+                  [
+                    480,
+                    1.6,
+                    0.02
+                  ],
+                  [
+                    540,
+                    1.9,
+                    0.08
+                  ]
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "points_m": [
+    [
+      0,
+      0,
+      0
+    ],
+    [
+      1,
+      0,
+      0
+    ],
+    [
+      0.001,
+      0,
+      0
+    ]
+  ],
+  "reference_K": 300,
+  "max_distance_m": 1e-9,
+  "wavelength_nm": 500,
+  "angle_deg": 0,
+  "polarization": "s",
+  "surface": {
+    "operation": "surface",
+    "frame": "bench",
+    "source": "synthetic",
+    "covered_indices": [
+      0,
+      2
+    ],
+    "uncovered_indices": [
+      1
+    ],
+    "distance_m": [
+      0,
+      0
+    ],
+    "projected_m": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        0.001,
+        0,
+        0
+      ]
+    ],
+    "temperature_K": [
+      300,
+      310
+    ],
+    "displacement_m": [
+      [
+        0,
+        0,
+        1.25e-7
+      ],
+      [
+        0,
+        0,
+        0
+      ]
+    ]
+  }
+}
