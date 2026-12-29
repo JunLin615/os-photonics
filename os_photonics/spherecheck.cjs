@@ -2,6 +2,7 @@
 
 const mie = require('./mie.cjs')
 const voxel = require('./voxel.cjs')
+const voxeliter = require('./voxeliter.cjs')
 const channels = ['extinction_nm2','scattering_nm2','absorption_nm2']
 const crossSections = result => Object.fromEntries(channels.map(key => [key,result[key]]))
 
@@ -32,13 +33,31 @@ function mask(diameter,max_cells,n) {
 }
 
 module.exports = function spherecheck({
-  wavelength_nm,radius_nm,n,background_n=1,diameters=[2,3,4,5],max_cells=64,
+  wavelength_nm,radius_nm,n,background_n=1,diameters=[2,3,4,5],
+  solver='direct',max_cells=solver==='iterative' ? 256 : 64,
+  iteration_rtol,balance_rtol,max_iterations,restart,
   match_volume=false,polar_nodes=12,azimuth_nodes=24,rtol,atol_nm2,volume_rtol
 }) {
   check(Array.isArray(diameters) && diameters.length>0 && diameters.every((d,i) =>
     Number.isInteger(d) && d>=1 && d<=128 && (!i || d>diameters[i-1])),
     'Require increasing integer diameter counts from 1 to 128')
-  check(Number.isInteger(max_cells) && max_cells>=1 && max_cells<=64,'Require 1 to 64 cells')
+  const iterative = solver==='iterative'
+  check(iterative || solver==='direct','Expected direct or iterative solver')
+  const cap = iterative ? 1024 : 64
+  check(Number.isInteger(max_cells) && max_cells>=1 && max_cells<=cap,'Require 1 to '+cap+' cells')
+  const options = {rtol:iteration_rtol,balance_rtol,max_iterations,restart}
+  if (!iterative) {
+    check(Object.values(options).every(v => v===undefined),'Iteration controls require iterative solver')
+  } else {
+    check(iteration_rtol===undefined || (Number.isFinite(iteration_rtol) &&
+      iteration_rtol>0 && iteration_rtol<1),'Expected 0 < iteration_rtol < 1')
+    check(balance_rtol===undefined || (Number.isFinite(balance_rtol) && balance_rtol>=0),
+      'Expected nonnegative balance_rtol')
+    check(max_iterations===undefined || (Number.isInteger(max_iterations) &&
+      max_iterations>=0 && max_iterations<=512),'Expected 0 to 512 iterations')
+    check(restart===undefined || (Number.isInteger(restart) && restart>=1 && restart<=64),
+      'Expected restart from 1 to 64')
+  }
   check(typeof match_volume==='boolean','Expected boolean match_volume')
   check(Number.isInteger(polar_nodes) && polar_nodes>=2 && polar_nodes<=96 &&
     Number.isInteger(azimuth_nodes) && azimuth_nodes>=3 && azimuth_nodes<=192,
@@ -74,7 +93,19 @@ module.exports = function spherecheck({
     const origin_nm = Array(3).fill(-(diameter_cells-1)*pitch_nm/2)
     let result
     try {
-      result = voxel({...setup,cells,pitch_nm,origin_nm,polar_nodes,azimuth_nodes})
+      const model = {...setup,cells,pitch_nm,origin_nm,polar_nodes,azimuth_nodes}
+      if (iterative) {
+        result = voxeliter({...model,...options,max_cells})
+        const {status,budget,iterations,matvecs,residual,history,diagnostics} = result
+        row.iteration = {status,budget,iterations,matvecs,residual,history}
+        // Failed solves never become a refinement baseline.
+        if (status!=='converged') {
+          if (status==='power_unresolved') row.balance_error_nm2 = result.balance_error_nm2
+          return {...row,status:'unresolved',reasons:[status],diagnostics}
+        }
+      } else {
+        result = voxel(model)
+      }
     } catch (error) {
       if (!(error instanceof RangeError)) throw error
       return {...row,status:'unresolved',reasons:[error.message]}
@@ -109,6 +140,6 @@ module.exports = function spherecheck({
       balance_error_nm2:result.balance_error_nm2,diagnostics:result.diagnostics}
   })
 
-  return {reference,max_cells,match_volume,polar_nodes,azimuth_nodes,
+  return {reference,solver,max_cells,match_volume,polar_nodes,azimuth_nodes,
     limits:assessed ? {rtol,atol_nm2,volume_rtol} : null,grids}
 }
