@@ -103,6 +103,8 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Scattering / 散射
 
+- [collect](docs/collect.md) · diffraction-order collection / 衍射级次收集
+- [lattice](docs/lattice.md) · vector square lattice / 方形晶格矢量衍射
 - [nearfield](docs/nearfield.md) · external vector fields / 体素外部矢量场
 - [grating](docs/grating.md) · periodic TE / TE 光栅
 - [tm](docs/tm.md) · periodic TM / TM 光栅

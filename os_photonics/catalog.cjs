@@ -136,6 +136,16 @@ module.exports = {
     "description": "external vector fields / 体素外部矢量场",
     "guide": "docs/nearfield.md"
   },
+  "lattice": {
+    "group": "Scattering / 散射",
+    "description": "vector square lattice / 方形晶格矢量衍射",
+    "guide": "docs/lattice.md"
+  },
+  "collect": {
+    "group": "Scattering / 散射",
+    "description": "diffraction-order collection / 衍射级次收集",
+    "guide": "docs/collect.md"
+  },
   "modes": {
     "group": "Modes and ports / 模式与端口",
     "description": "TE and TM slab modes / 平板模式",
