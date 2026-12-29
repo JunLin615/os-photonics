@@ -40,6 +40,22 @@ Use `echo '{"task":"examples"}' | python -m os_photonics` to obtain the same JSO
 
 安装后用 examples 查看每项计算的完整合成输入，可修改参数后单独或批量复算。保留输入、结果和仓库提交号，以追溯默认设置。选择网格和误差容限时请参阅各模型的限制。
 
+## Long sweeps / 按行批处理
+
+```python
+from os_photonics import solve, solve_iter
+base = solve({"task":"examples"})["film"]
+for outcome in solve_iter(dict(base, wavelength_nm=w) for w in range(500, 551)):
+    if outcome["ok"]:
+        print(outcome["line"], outcome["data"]["result"]["R"])
+    else:
+        print(outcome["line"], outcome["error"])
+```
+
+`python -m os_photonics --jsonl` accepts one JSON request per physical line on stdin. Each response carries its one-based line number, ok flag and either data or error. Malformed lines and failed calculations do not discard later cases. Exit status is 1 if any line failed. Python solve_iter expects JSON-serializable requests with finite numbers. It reuses one Node process, submitting the next case when the caller continues iteration. It raises for serialization or worker errors. Individual requests and outputs must fit memory. The original array API remains all-or-error.
+
+每行一个独立 JSON 请求。某行格式或计算失败时，保留行号与错误并继续后续请求，命令最终返回非零状态。Python 迭代器复用一个进程，按需逐项读取，每个请求及结果仍需能放入内存。原数组接口保持整体成功或整体报错的行为。
+
 ### Coherent isotropic films
 
 Use vacuum nm, exp(−iωt), +z into the stack, incidence in xz, signed angle from the normal in degrees. Supply passive nonmagnetic indices as numbers, [n,k] for n+ik, or {"source":"synthetic","samples":[[500,2,0],[600,2.1,0]]} with linear n,k interpolation and no extrapolation. incident_n defaults to 1 and must be real. Order layers from incidence to the semi-infinite substrate_n. For a coherent back surface include the substrate as a layer and specify the exit medium as substrate_n.
