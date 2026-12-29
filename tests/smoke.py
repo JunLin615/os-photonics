@@ -1503,7 +1503,7 @@ trials = pair_result["selection"]["trials"]
 assert trials[0]["worst_W"]>.00047
 assert any(t["retained_count"]==4 and 3e-6<t["worst_W"]<4e-6 for t in trials)
 peak = strip_result["coverage"]["registration"]["forward"]["max_measured_W"][0]
-assert abs(peak-.0166702532)<1e-9
+assert abs(peak["value"]-.0166702532)<1e-9 and peak["center_nm"]==[0,0]
 assert len(thermal_result["volume"]["power_W"])==16
 assert thermal_result["diagnostics"]["heat_pitch_nm"]==20
 print("Coherence and registration",trials[0]["worst_W"],peak)

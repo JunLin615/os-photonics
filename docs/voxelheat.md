@@ -288,3 +288,24 @@ index map with the weights. Do not apply them to the parent list.
 沿 +z 移动约 0.468 nm。侧面绝热且负 z 面固定 300 K，热导率
 1 W/(m K)。用功率乘质心改变量再除以热导率及截面积，核对
 末格温升差约 0.343 mK。这里检查映射，未证明光学网格收敛。
+
+### Temperature return / 温度回传
+
+With octant_heat enabled, steady_volume takes one material law per
+parent. A refined parent applies this law separately to the eight
+returned temperatures. An unsplit parent uses the volume average over
+eight equal transfer cubes. The result lists optical_sites, site_power_W
+and transfer_groups in the same order as indices. Each group indexes
+mapping.source_ijk. Only add site_power_W once. The transpose pairing
+uses the same grouping. optical_temperature_K is the state used in the
+last optical calculation and returned_temperature_K is its thermal result.
+
+For a standalone cubewave solve, replace n on a refined parent by
+n_octants with eight complex indices in order 4 bx + 2 by + bz.
+Use the parent material law instead for steady_volume. Test against
+eight explicit half-pitch cells with different losses.
+
+同一光杆按每 K 增加 0.002 的合成消光系数迭代。16 个传热格对应
+9 个光学自由位置。未加密格回读前两个热层的均温，加密格各自回读
+所在热层温度。脚本独立核对每格索引、吸收功率和温度配对。局部
+迭代残差不能证明稳态唯一性或网格收敛。
