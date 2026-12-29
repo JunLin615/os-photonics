@@ -279,6 +279,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Thermal interfaces / 热学接口
 
+- [crystalheat](docs/crystalheat.md) · Coherent anisotropic deposition / 各向异性膜内相干热源
 - [volumegrid](docs/volumegrid.md) · Conservative volumetric heat transfer / 三维体热源守恒映射
 - [voxelheat](docs/voxelheat.md) · Voxel absorption and surface projection / 体素吸收与表面投影
 - [wavefront](docs/wavefront.md) · reflected phase screen / 反射波前

@@ -184,8 +184,8 @@ module.exports = function oblique({wavelength_nm:w, angle_deg:angle=0, incident_
 
 // Unit incident normal power. Keep phase between the two incident
 // polarization columns throughout the backward and forward sweeps.
-function profile({source,jones,intervals:N=16},{layers,w,incident,states,rho,diagnostics}) {
-  if(!(typeof source==='string'&&source.trim()&&Array.isArray(jones)&&jones.length===2&&
+function profile({source,jones,intervals:N=16,fields=false},{layers,w,incident,states,rho,diagnostics}) {
+  if(!(typeof fields==='boolean'&&typeof source==='string'&&source.trim()&&Array.isArray(jones)&&jones.length===2&&
     jones.every(z=>Array.isArray(z)&&z.length===2&&z.every(Number.isFinite))&&
     Math.abs(jones.reduce((v,z)=>v+abs(z)**2,0)-1)<=1e-12&&
     Number.isInteger(N)&&N>=4&&N<=256&&N%4===0&&layers.length*N<=4096))
@@ -213,7 +213,8 @@ function profile({source,jones,intervals:N=16},{layers,w,incident,states,rho,dia
         const [x,y]=E[k][0],[a,b]=D[k][0]
         q+=x*b-y*a
       }
-      return {z_nm:top+j*d/N,net:power(f)-power(b),absorption_per_nm:2*Math.PI*q/w}
+      const field=fields?{E:E.flat(),loss_field:mul(map(e,z=>[z[1],0]),E).flat()}:{}
+      return {...field,z_nm:top+j*d/N,net:power(f)-power(b),absorption_per_nm:2*Math.PI*q/w}
     })
     top+=d
     const integrate=stride=>planes.reduce((v,p,j)=>j%stride?v:
