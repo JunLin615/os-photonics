@@ -905,3 +905,17 @@ heat = [r["result"]["nearfield"]["heat"] for r in solve([
     for nz in (3, 19)])]
 assert all(h["status"] == "mapped" and abs(h["balance_error_W"]) < 1e-25 for h in heat)
 assert heat[0]["spill_W"] > .07*heat[0]["total_W"] and heat[1]["spill_W"] < 1e-25
+
+higher = by_name["fiberhigher"]
+assert not higher["single_mode"] and abs(higher["cutoff_radius_nm"] - 396.380) < .001
+assert [m["name"] for m in higher["modes"]] == ["TE01", "TM01"]
+assert all(abs(mode["n_eff"] - index) < 1e-6
+           for mode, index in zip(higher["modes"], (1.193152, 1.082400)))
+base = solve(dict(examples["fiberhigher"], radius_nm=350))["result"]
+assert base["single_mode"] and not base["modes"]
+cone = dict(inner_na=1.1, na=1.4, analyzer=[-1, 0, 0])
+pixel = solve(dict(examples["subvoxel"], collection=cone))["result"]["collection"]
+exact = low["collection"]
+assert pixel["status"] == "computed"
+assert .38 < exact["collected_nm2"]-pixel["collected_nm2"] < .40
+assert .22 < pixel["selected_nm2"]-exact["selected_nm2"] < .23
