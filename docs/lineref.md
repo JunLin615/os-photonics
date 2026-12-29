@@ -1,0 +1,44 @@
+# Two-line reference channels / 双谱线参考通道
+
+Run `python examples/reference_channels.py` after installation. The script
+compares installed Python and JSON CLI outputs for ten synthetic requests.
+Retrieve the input with `solve({"task":"examples"})["lineref"]`.
+
+All channels report **dark-subtracted calibrated equivalent powers in mW**
+averaged over identical window_s on one clock. error_mW is an absolute
+bound including residual dark error. response gives two exact dimensionless
+power coefficients in lines_nm order. Equivalent powers need not be
+physical splitter fractions. Supply a positive reference_floor_mW and
+explicit saturation flags from raw exposures. The code does no dark
+estimation or saturation repair.
+
+Let A be total power, x the first-line fraction, and q a flat relative
+sample throughput in the science path. With flat reference coefficient r,
+monitor coefficients a,b and science coefficients c,d,
+
+- R = r A
+- M = A [a x + b (1 − x)]
+- S = q A [c x + d (1 − x)]
+
+Bound A from R, x from (M/A − b)/(a − b) intersected with [0,1], then q
+from S divided by the interval product of A and science response.
+Reusing A loses correlations. These conservative boxes assume exact
+coefficients and ordinary floating point, without directed rounding.
+They are neither confidence levels nor guaranteed tight. Relative q can
+exceed one. Always compare the intervals before distinguishing cases.
+
+合成例的 R、M、S 系数分别为 (0.1,0.1)、(0.05,0.15)、(0.2,0.8)。
+x=0.5、q=1 时 A 从 1 降至 0.8 mW，S/R 均为 5。
+以下两例的 R=0.10、S=0.44 mW 完全相同。每个读数误差 ±0.001 mW。
+
+| x, q | M (mW) | x 区间（约） | q 区间（约） |
+|---|---|---|---|
+| 0.60, 1 | 0.09 | 0.581–0.619 | 0.963–1.039 |
+| 0.50, 0.88 | 0.10 | 0.480–0.520 | 0.849–0.913 |
+
+仅有宽带参考时，保留功率和比值，无法分辨谱线配比变化与样品损耗。
+参考响应成比例、饱和、错时、低参考、已知额外谱线或样品响应不平坦
+均不返回 q。调用者需独立确认 only_two_lines 和 flat_sample。
+隐藏的额外谱线、通道漂移和未报告的饱和无法靠三读数自动识别。
+若用 [rayleighband](rayleighband.md) 估计逐线收集率，应另检验积分误差、
+光谱支撑与通道标定。这里采用独立给定的合成响应。
