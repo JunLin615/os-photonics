@@ -76,13 +76,17 @@ def search(run, device):
                 previous_nominal=final[2],held_out=final[3:])
 
 
+def quarter_blends():
+    return [[i,j,k,4-i-j-k] for i in range(5) for j in range(5-i) for k in range(5-i-j)]
+
+
 def exchange(run, previous):
     """Recycle the old failure as training. Reserve new conditions before proposing."""
     device = previous["device"]
     training = previous["search_points"]+[previous["previous_nominal"],previous["held_out"][0]]
     points = [(r["angle_deg"],r["signal_nm"]) for r in training]
     unseen = [(45.5,581.375),(46,581.5),(46,580.5),(44.5,623.5)]
-    blends = [[i,j,k,4-i-j-k] for i in range(5) for j in range(5-i) for k in range(5-i-j)]
+    blends = quarter_blends()
     best = max(r["baseline"] for r in training)
     history = []
     for step in range(8):
@@ -142,6 +146,41 @@ def challenge(run, report):
                 peak_W=[ranking['lower'],ranking['upper']],possible_layers=possible)
 
 
+def restart(run, previous):
+    """Compare a large linearized jump to conservative moves from one checkpoint."""
+    device = previous["device"]
+    points = [(r["angle_deg"],r["signal_nm"]) for r in previous["training"]]
+    revisit = [(r["angle_deg"],r["signal_nm"]) for r in previous["held_out"]]
+    stress = [(46,w) for w in (580,575,570,555)]
+    history = []
+    incumbent = float("inf")
+    trial = device
+    weights = quarter_blends()
+    for step in range(20):
+        model = costs(run,trial,points,32,True)
+        worst = max(r["baseline"] for r in model)
+        if worst >= incumbent:
+            break
+        chosen, incumbent = trial, worst
+        if step==0:
+            jump = minimax(device["layers"],model,.25,12,48,weights)
+            check = costs(run,dict(device,layers=jump["layers"]),points,128,False)
+            large = dict(predicted_W=jump["upper"],actual_W=max(r["baseline"] for r in check),
+                         sampled=all(r["sampled"] for r in check),delta_ticks=jump["delta_ticks"])
+        if worst<=0 or step==19:
+            break
+        options = [minimax(trial["layers"],model,.25,h,4*h,weights) for h in (1,2,3)]
+        pick = min(options,key=lambda v:v["upper"])
+        if not any(pick["delta_ticks"]):
+            break
+        history.append(dict(delta_ticks=pick["delta_ticks"],predicted_W=pick["upper"]))
+        trial = dict(device,layers=pick["layers"])
+    fine = costs(run,chosen,points+revisit+stress,128,False)
+    report = dict(training=fine[:4],device=chosen)
+    return dict(**report,large_step=large,proposals=history,revisited=fine[4:8],
+                stress=fine[8:],challenge=challenge(run,report))
+
+
 if __name__ == "__main__":
     with open(sys.argv[1],encoding="utf8") as stream:
         plate = json.load(stream)["device"]
@@ -149,6 +188,13 @@ if __name__ == "__main__":
         report = search(run,plate)
         report['exchange'] = exchange(run,report)
         report["challenge"] = challenge(run,report["exchange"])
+        result = report["restart"] = restart(run,report["exchange"])
+        print(json.dumps(dict(restart=dict(
+            points_nW={key:[r["baseline"]*1e9 for r in result[key]]
+                       for key in ("training","revisited","stress")},
+            jump=result["large_step"],peak_W=result["challenge"]["peak_W"],
+            layer=result["challenge"]["worst_step"],
+            sampled=all(r["sampled"] for key in ("training","revisited","stress") for r in result[key])))))
         print(json.dumps(dict(single_layer={k:v for k,v in report["challenge"].items()
                                              if k not in ("steps","cost_W","interpolation_W")})))
         print(json.dumps(dict(exchange={k:v for k,v in report['exchange'].items() if k!='device'})))
