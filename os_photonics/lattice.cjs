@@ -1,0 +1,278 @@
+'use strict'
+
+// Dense complex matrices use interleaved real and imaginary columns.
+const array = (n,f) => Array.from({length:n},(_,i) => f(i))
+const matrix = (n,m=n) => array(n,() => new Float64Array(2*m))
+const eye = n => {
+  const I = matrix(n)
+  for (let i=0; i<n; i++) I[i][2*i] = 1
+  return I
+}
+const get = (v,i) => [v[i][0],v[i][1]]
+const pi = Math.PI
+const abs2 = ([x,y]) => x*x+y*y
+
+function check(ok,message) {
+  if (!ok) throw new RangeError(message)
+}
+
+function product(a,b) {
+  const out = matrix(a.length,b[0].length/2)
+  for (let i=0; i<a.length; i++) {
+    const row = out[i]
+    for (let j=0; j<b.length; j++) {
+      const x = a[i][2*j], y = a[i][2*j+1]
+      if (x===0 && y===0) continue
+      const v = b[j]
+      for (let k=0; k<v.length; k+=2) {
+        row[k] += x*v[k]-y*v[k+1]
+        row[k+1] += x*v[k+1]+y*v[k]
+      }
+    }
+  }
+  return out
+}
+
+// a + (x+iy)b
+function combine(a,b,x=1,y=0) {
+  return a.map((row,i) => {
+    const out = row.slice()
+    for (let j=0; j<row.length; j+=2) {
+      out[j] += x*b[i][j]-y*b[i][j+1]
+      out[j+1] += x*b[i][j+1]+y*b[i][j]
+    }
+    return out
+  })
+}
+
+// Pivoted elimination for one or more right hand sides.
+function solve(a,b) {
+  const n = a.length, width = 2*n+b[0].length
+  const rows = a.map((v,i) => {
+    const row = new Float64Array(width)
+    row.set(v)
+    row.set(b[i],2*n)
+    return row
+  })
+  for (let i=0; i<n; i++) {
+    const col = 2*i
+    let pivot = i, best = 0
+    for (let j=i; j<n; j++) {
+      const norm = rows[j][col]**2+rows[j][col+1]**2
+      if (norm>best) { best=norm; pivot=j }
+    }
+    check(best>1e-26 && Number.isFinite(best),'Unresolved modal system, change discretization')
+    const row = rows[pivot]
+    rows[pivot] = rows[i]
+    rows[i] = row
+    const u = row[col]/best, v = -row[col+1]/best
+    for (let k=col+2; k<width; k+=2) {
+      const real = row[k]*u-row[k+1]*v
+      row[k+1] = row[k]*v+row[k+1]*u
+      row[k] = real
+    }
+    for (let j=0; j<n; j++) {
+      if (j===i) continue
+      const r = rows[j], x = r[col], y = r[col+1]
+      if (x===0 && y===0) continue
+      for (let k=col+2; k<width; k+=2) {
+        r[k] -= x*row[k]-y*row[k+1]
+        r[k+1] -= x*row[k+1]+y*row[k]
+      }
+    }
+  }
+  return rows.map(row => row.slice(2*n))
+}
+
+function permittivity(n) {
+  if (Number.isFinite(n)) n = [n,0]
+  check(Array.isArray(n) && n.length===2 && n.every(Number.isFinite) &&
+    n[0]>0 && n[1]>=0,'Expected passive index n or [n,k]')
+  const [r,k] = n
+  return [r*r-k*k,2*r*k]
+}
+
+function sinc(m,n) {
+  if (m===0) return 1
+  if (m%n===0) return 0
+  const x = pi*m/n
+  return Math.sin(x)/x
+}
+
+// Integrate each piecewise-constant pixel exactly over the centered cell.
+function convolution(pixels,orders) {
+  const ny = pixels.length, nx = pixels[0].length
+  const cache = new Map()
+  function coefficient(m,n) {
+    const key = m+','+n
+    if (cache.has(key)) return cache.get(key)
+    let a=0, b=0
+    pixels.forEach((row,j) => row.forEach(([x,y],i) => {
+      const phase = -2*pi*(m*((i+0.5)/nx-0.5)+n*((j+0.5)/ny-0.5))
+      const c = Math.cos(phase), s = Math.sin(phase)
+      a += x*c-y*s
+      b += x*s+y*c
+    }))
+    const f = sinc(m,nx)*sinc(n,ny)/(nx*ny)
+    const value = [a*f,b*f]
+    cache.set(key,value)
+    return value
+  }
+  const eps = matrix(orders.length)
+  orders.forEach((u,i) => orders.forEach((v,j) =>
+    eps[i].set(coefficient(u.m-v.m,u.n-v.n),2*j)))
+  return eps
+}
+
+// State [E,g], g=(Hy,-Hx) in vacuum impedance units. The positive
+// propagation branch satisfies g = (q I + K K^T/q) E.
+function exterior(index,orders) {
+  const N = orders.length
+  const Y = matrix(2*N)
+  const q = orders.map(({K},i) => {
+    const t = index**2-K[0]**2-K[1]**2
+    check(Math.abs(t)>1e-12,'Exterior grazing order unresolved')
+    const root = Math.sqrt(Math.abs(t)), component = t>0 ? 0 : 1
+    for (let a=0; a<2; a++) for (let b=0; b<2; b++) {
+      Y[i+a*N][2*(i+b*N)+component] = (a===b ? root : 0)+Math.sign(t)*K[a]*K[b]/root
+    }
+    return t>0 ? [root,0] : [0,root]
+  })
+  return {Y,q}
+}
+
+function polarization(v) {
+  check(Array.isArray(v) && v.length===2,'Expected incident Ex,Ey')
+  const p = v.map(x => Number.isFinite(x) ? [x,0] : x)
+  check(p.every(z => Array.isArray(z) && z.length===2 && z.every(Number.isFinite)),
+    'Invalid complex polarization')
+  const norm = Math.hypot(...p.flat())
+  check(norm>0 && Number.isFinite(norm),'Zero or unresolved polarization')
+  return p.map(z => z.map(x => x/norm))
+}
+
+function dissipation(eps,E) {
+  const D = product(eps,E)
+  return E.reduce((sum,[x,y],i) => sum+x*D[i][1]-y*D[i][0],0)
+}
+
+function power(E,g,i,N,flux) {
+  return [i,i+N].reduce((s,j) => s+E[j][0]*g[j][0]+E[j][1]*g[j][1],0)/flux
+}
+
+// Orthogonal Jones analyzer (-conj(Ey),conj(Ex)) at normal incidence.
+function converted([x,y],[a,b]) {
+  return abs2([a[0]*y[0]-a[1]*y[1]-b[0]*x[0]+b[1]*x[1],
+    a[0]*y[1]+a[1]*y[0]-b[0]*x[1]-b[1]*x[0]])
+}
+
+module.exports = function lattice({
+  wavelength_nm,period_nm,thickness_nm,indices,incident_n=1,substrate_n=1,
+  polarization:input=[1,0],angle_deg=0,harmonics=1,slices=32
+}) {
+  check([wavelength_nm,period_nm,thickness_nm,incident_n,substrate_n]
+    .every(v => Number.isFinite(v) && v>0),'Expected positive lengths and real exterior indices')
+  check(angle_deg===0,'Only normal incidence supported')
+  check(Number.isInteger(harmonics) && harmonics>=0 && harmonics<=3,
+    'Require 0 to 3 harmonics per transverse axis')
+  check(Number.isInteger(slices) && slices>=1 && slices<=128,'Require 1 to 128 slices')
+  check(Array.isArray(indices) && Array.isArray(indices[0]) && indices[0].length>0 &&
+    indices.every(row => Array.isArray(row) && row.length===indices[0].length),
+    'Expected rectangular indices[y][x]')
+  const pol = polarization(input)
+  const side = 2*harmonics+1, N = side*side, central = (N-1)/2
+  const step = wavelength_nm/period_nm
+  const orders = array(N,i => {
+    const m = i%side-harmonics, n = Math.floor(i/side)-harmonics
+    return {m,n,K:[m*step,n*step]}
+  })
+  const front = exterior(incident_n,orders), back = exterior(substrate_n,orders)
+  const pixels = indices.map(row => row.map(permittivity))
+  const eps = convolution(pixels,orders)
+  // Exact one-dimensional limits admit an unambiguous normal axis.
+  // Only for that component use the inverse Fourier rule for epsilon E.
+  const same = (a,b) => a[0]===b[0] && a[1]===b[1]
+  const invariantY = pixels.every(row => row.every((p,i) => same(p,pixels[0][i])))
+  const invariantX = pixels.every(row => row.every(p => same(p,row[0])))
+  const electric = [eps,eps]
+  if (invariantX!==invariantY) {
+    const inverse = pixels.map(row => row.map(([x,y]) => {
+      const d = x*x+y*y
+      return [x/d,-y/d]
+    }))
+    electric[invariantY ? 0 : 1] = solve(convolution(inverse,orders),eye(N))
+  }
+  const I = eye(2*N)
+  const div = matrix(N,2*N), grad = matrix(2*N,N)
+  const B = matrix(2*N)
+  orders.forEach(({K},i) => {
+    const perp = [-K[1],K[0]]
+    for (let a=0; a<2; a++) {
+      div[i][2*(i+a*N)] = K[a]
+      grad[i+a*N][2*i] = K[a]
+      B[i+a*N].set(electric[a][i],2*a*N)
+      for (let b=0; b<2; b++) B[i+a*N][2*(i+b*N)] -= perp[a]*perp[b]
+    }
+  })
+  const longitudinal = solve(eps,div)
+  const A = combine(I,product(grad,longitudinal),-1)
+
+  // In k0-scaled z, E' = i A g and g' = i B E. Implicit midpoint
+  // over one slice, terminated by g_right = Y E_right. Eliminate
+  // g_left to solve E_right = P E_left, then update the input load.
+  const h = 2*pi*thickness_nm/(wavelength_nm*slices), c = h/2
+  const AB = product(A,B)
+  const left = combine(I,AB,-c*c), right = combine(I,AB,c*c)
+  const steps = []
+  let Y = back.Y
+  for (let j=slices-1; j>=0; j--) {
+    const P = solve(combine(left,product(A,Y),0,-h),right)
+    steps[j] = P
+    Y = combine(product(combine(Y,B,0,-c),P),B,0,-c)
+  }
+  const incident = matrix(2*N,1)
+  pol.forEach((v,i) => incident[central+i*N].set(v))
+  const drive = product(front.Y,incident)
+  let E = solve(combine(front.Y,Y),combine(drive,drive))
+  const reflected = combine(E,incident,-1)
+  const reflectedG = product(front.Y,reflected)
+  let g = product(Y,E)
+  const absorption = []
+  for (const P of steps) {
+    const nextE = product(P,E)
+    const sumE = combine(E,nextE)
+    const nextG = combine(g,product(B,sumE),0,c)
+    // Ez = -eps^-1 K^T g. A common sign does not affect dissipation.
+    const sumZ = product(longitudinal,combine(g,nextG))
+    const loss = dissipation(electric[0],sumE.slice(0,N))+dissipation(electric[1],sumE.slice(N))
+      +dissipation(eps,sumZ)
+    absorption.push(h*loss/(4*incident_n))
+    E = nextE
+    g = nextG
+  }
+  const transmittedG = product(back.Y,E)
+  const spectrum = orders.map(({m,n,K},i) => ({
+    m,n,kxy_over_k0:K,q_front:front.q[i],q_back:back.q[i],
+    r_xy:[get(reflected,i),get(reflected,i+N)], t_xy:[get(E,i),get(E,i+N)],
+    R:front.q[i][0] ? power(reflected,reflectedG,i,N,incident_n) : 0,
+    T:back.q[i][0] ? power(E,transmittedG,i,N,incident_n) : 0
+  }))
+  const R = spectrum.reduce((s,o) => s+o.R,0)
+  const T = spectrum.reduce((s,o) => s+o.T,0)
+  const loss = absorption.reduce((s,x) => s+x,0)
+  const balance_error = 1-R-T-loss
+  const cross_R = converted(spectrum[central].r_xy,pol)
+  const cross_T = converted(spectrum[central].t_xy,pol)*substrate_n/incident_n
+  const boundary_residual = Math.hypot(...combine(g,transmittedG,-1).map(row => Math.hypot(...row)))
+  check([balance_error,cross_R,cross_T,boundary_residual].every(Number.isFinite),
+    'Nonfinite solution, change grid or materials')
+  const outer = Math.max(incident_n,substrate_n)/step
+  const warnings = ['refinement_required']
+  if (harmonics+1<=outer) warnings.push('incomplete_order_coverage')
+  else if (harmonics<=outer) warnings.push('no_evanescent_margin')
+  if (harmonics===0) warnings.push('transverse_average_only')
+  if (!invariantX && !invariantY) warnings.push('direct_transverse_factorization')
+  return {method:'vector Fourier Maxwell / implicit midpoint',harmonics,slices,
+    R,T,A:loss,cross_R,cross_T,balance_error,boundary_residual,warnings,
+    orders:spectrum,absorption}
+}
