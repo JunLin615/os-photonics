@@ -70,8 +70,13 @@ def instrument(model, request):
         raise ValueError("use the specified source shape and detector only")
     # Unknown angular or polarization channels retain the full passive range.
     def lookup(row, kind):
-        angle = row["angle_deg"]
-        if not math.isfinite(angle) or not -90 < angle < 90:
+        if "angle_range_deg" in row:
+            if "angle_deg" in row:
+                raise ValueError("choose angle or interval")
+            left, right = row["angle_range_deg"]
+        else:
+            left = right = row["angle_deg"]
+        if not -90 < left <= right < 90:
             raise ValueError("invalid incidence")
         if kind == "pump":
             if not model["pump_nm"][0] <= row["wavelength_nm"] <= model["pump_nm"][1]:
@@ -85,14 +90,21 @@ def instrument(model, request):
         options = []
         for p in (("s", "p") if pol == "unknown" else (pol,)):
             rows = [r for r in model[kind] if r["polarization"] == p and
-                    r["angles"][0] <= angle <= r["angles"][1]]
-            if not rows:
-                return None
-            lower = max(r["T"][0] for r in rows)
-            upper = min(r["T"][1] for r in rows)
-            if not 0 <= lower <= upper <= 1:
-                raise ValueError("inconsistent response")
-            options.append((lower, upper))
+                    r["angles"][0] <= right and left <= r["angles"][1]]
+            cuts = sorted({left, right} | {x for r in rows for x in r["angles"]
+                                           if left < x < right})
+            # Intersect all applicable bounds on each closed piece. Endpoints
+            # can have extra constraints and cannot certify an interior gap.
+            for l, h in list(zip(cuts, cuts[1:])) + [(x, x) for x in cuts]:
+                covering = [r["T"] for r in rows if r["angles"][0] <= l
+                            and h <= r["angles"][1]]
+                if not covering:
+                    return None
+                lower = max(t[0] for t in covering)
+                upper = min(t[1] for t in covering)
+                if not 0 <= lower <= upper <= 1:
+                    raise ValueError("inconsistent response")
+                options.append((lower, upper))
         return min(r[0] for r in options), max(r[1] for r in options)
 
     report = {}

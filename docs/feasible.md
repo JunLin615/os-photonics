@@ -120,3 +120,24 @@ observable, even if both signs of θ are sampled.
 完整回差约 0.262–0.338°，反向到达的 40° 留出有重叠。
 approach 表示到达方向，与角度正负无关。假定同一转台已充分消隙，
 恒定回差。未覆盖微小换向、漂移和随机重复性。
+
+## Receiver coverage / 接收范围
+
+    python examples/multiangle.py --export envelope.json
+    python examples/stage_receiver.py envelope.json
+
+For a synthetic, exactly co-aligned witness and 36-layer receiver on
+the same rotation stage, project each retained calibration box onto
+actual incidence before taking a hull. This propagates angle only.
+The witness thickness has no manufacturing link to the receiver.
+The standard-library reader accepts angle_range_deg instead of
+angle_deg per ray. It splits the closed interval at every table edge,
+intersects bounds valid together and takes the outer hull across
+pieces and polarizations. A single uncovered piece sends the entire
+ray to the passive [0,1] range. No probability density is assumed.
+
+假设校准片和器件法线严格对齐，仅传递转台角度误差。编码器读数同为
+45.2°，正向到达的入射范围约 45.324–45.376°，反向为
+45.624–45.676°。前者在信号表内，后者的 1 nW 全部标为未覆盖。
+二者的 532 nm 激发通道都在表内。程序另检验跨 45° 拼接点，
+以及两端有值但内部缺测的 45–49.75°。没有对缺测角插值。
