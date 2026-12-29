@@ -2,6 +2,7 @@
 
 // Public synthetic requests. Keep each independent of local files and network.
 module.exports = {
+  profile: {"task":"profile","stack":{"substrate_n":1,"layers":[{}]},"layer":0,"materials":[{"id":"H","n":2}],"bounds_nm":[100,350],"intervals":40,"tolerance_nm":0.000001,"delta_chi2":1,"observations":[{"id":"a","split":"fit","kind":"synthetic","source":"Airy","specimen":"air film","instrument":"ideal","quantity":"R","value":0,"sigma":0.01,"samples":[{"weight":1,"angle_deg":0,"polarization":"s","wavelength_nm":600}]}],"probes":[{"quantity":"R","samples":[{"weight":1,"angle_deg":0,"polarization":"s","wavelength_nm":400}]}]},
   mie: {"task":"mie","wavelength_nm":532,"radius_nm":150,"n":1.5},
   pupil: {"task":"pupil","wavelength_nm":500,"dx_nm":250,"dy_nm":250,"ex":[[[1,0]]],"ey":[[[0,0]]],"substrate_n":1.5,"layers":[]},
   coupler: {"task":"coupler","wavelengths_nm":[1000],"length_nm":50000,"spacing_nm":500,"n_core":1.47,"n_clad":1.45,"core_mask":[[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],[0,0,0,0,0,1,1,1,0,0,0,1,1,1,0,0,0,0,0],[0,0,0,0,0,1,1,1,0,0,0,1,1,1,0,0,0,0,0],[0,0,0,0,0,1,1,1,0,0,0,1,1,1,0,0,0,0,0],[0,0,0,0,0,1,1,1,0,0,0,1,1,1,0,0,0,0,0],[0,0,0,0,0,1,1,1,0,0,0,1,1,1,0,0,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]]},
