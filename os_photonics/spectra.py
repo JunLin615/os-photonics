@@ -8,15 +8,19 @@ import math
 from pathlib import Path
 
 
-def read_spectrum(path, *, source, specimen, instrument, kind, wavelength_unit,
-                  power_unit):
-    """Return a beam spectrum with explicit units and raw-file provenance."""
+def _validate(source, specimen, instrument, kind, wavelength_unit, power_unit):
     if kind not in ("measured", "synthetic"):
         raise ValueError("kind must be measured or synthetic")
     if any(not isinstance(s, str) or not s.strip() for s in (source, specimen, instrument)):
         raise ValueError("source, specimen and instrument required")
     if wavelength_unit not in ("nm", "um") or power_unit not in ("fraction", "percent"):
         raise ValueError("unsupported units")
+
+
+def read_spectrum(path, *, source, specimen, instrument, kind, wavelength_unit,
+                  power_unit):
+    """Return a beam spectrum with explicit units and raw-file provenance."""
+    _validate(source, specimen, instrument, kind, wavelength_unit, power_unit)
     raw = Path(path).read_bytes()
     data = csv.DictReader(io.StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
     required = {"wavelength", "angle_deg", "polarization"}
@@ -58,6 +62,46 @@ def read_spectrum(path, *, source, specimen, instrument, kind, wavelength_unit,
         raise ValueError("empty spectrum")
     return dict(source=source, kind=kind, specimen=specimen, instrument=instrument,
                 raw_sha256=hashlib.sha256(raw).hexdigest(), rows=rows,
+                input_wavelength_unit=wavelength_unit, input_power_unit=power_unit)
+
+
+def read_windows(path, *, source, specimen, instrument, kind, wavelength_unit,
+                 power_unit, target_nm):
+    """Build one bandwindows request from uniform passbands with hard errors."""
+    _validate(source, specimen, instrument, kind, wavelength_unit, power_unit)
+    if (len(target_nm) != 2 or not all(math.isfinite(v) for v in target_nm)
+            or not 0 < target_nm[0] < target_nm[1]):
+        raise ValueError("target endpoints must increase in nm")
+    raw = Path(path).read_bytes()
+    data = csv.DictReader(io.StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
+    fields = {"id", "lower", "upper", "angle_deg", "polarization", "T", "abs_error_T"}
+    if set(data.fieldnames or []) != fields or len(data.fieldnames) != len(fields):
+        raise ValueError("need unique window columns including abs_error_T")
+    scale = 1000 if wavelength_unit == "um" else 1
+    divisor = 100 if power_unit == "percent" else 1
+    channel, rows, lines = None, [], {}
+    for record in data:
+        if None in record or None in record.values():
+            raise ValueError(f"ragged row at line {data.line_num}")
+        label = record["id"].strip()
+        a, b = [float(record[k])*scale for k in ("lower", "upper")]
+        angle, pol = float(record["angle_deg"]), record["polarization"].strip()
+        value, error = [float(record[k])/divisor for k in ("T", "abs_error_T")]
+        if (not label or label in lines or not all(map(math.isfinite, (a, b, angle, value, error)))
+                or not 0 < a < b or abs(angle) >= 90 or pol not in ("s", "p", "unpolarized")
+                or error < 0 or value+error < 0 or value-error > 1):
+            raise ValueError(f"invalid window at line {data.line_num}")
+        if channel is not None and (angle, pol) != channel:
+            raise ValueError(f"mixed channels at line {data.line_num}")
+        channel = angle, pol
+        lines[label] = data.line_num
+        rows.append(dict(id=label, range_nm=[a, b], T=value, abs_error_T=error))
+    if not 1 <= len(rows) <= 512:
+        raise ValueError("expected 1 to 512 windows")
+    return dict(task="bandwindows", source=source, kind=kind, specimen=specimen,
+                instrument=instrument, angle_deg=channel[0], polarization=channel[1],
+                target_nm=list(target_nm), readings=rows, input_lines=lines,
+                raw_sha256=hashlib.sha256(raw).hexdigest(),
                 input_wavelength_unit=wavelength_unit, input_power_unit=power_unit)
 
 
@@ -122,8 +166,12 @@ def main():
     parser.add_argument("--kind", required=True, choices=["synthetic", "measured"])
     parser.add_argument("--wavelength-unit", required=True, choices=["nm", "um"])
     parser.add_argument("--power-unit", required=True, choices=["fraction", "percent"])
+    parser.add_argument("--target-nm", nargs=2, type=float, default=argparse.SUPPRESS,
+                        help="read rectangular windows and emit a calculation request")
+    args = vars(parser.parse_args())
+    reader = read_windows if "target_nm" in args else read_spectrum
     try:
-        print(json.dumps(read_spectrum(**vars(parser.parse_args())), allow_nan=False))
+        print(json.dumps(reader(**args), allow_nan=False))
     except (OSError, ValueError, csv.Error) as exc:
         parser.error(str(exc))
 
