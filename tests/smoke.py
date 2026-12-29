@@ -624,3 +624,8 @@ assert .97 < square["absorbed_W"] / by_name["subfocus"]["absorbed_W"] < .98
 pair = solve(dict(examples["thermalloop"], power_W=.01853, intervals=4))["result"]
 assert pair["status"] == "grid_sensitive" and len(pair["missed_pairs"]) == 1
 assert abs(pair["missed_pairs"][0]["power_W"] - 1/54) < 1e-12
+
+hold = dict(initial_K=309.678584, duration_s=5, steps=80, atol_K=1e-5)
+held = solve(dict(examples["thermalloop"], power_W=.01999, hold=hold))["result"]
+assert held["transient"]["status"] == "sampled"
+assert 309.6800 < held["transient"]["history"][-1]["temperature_K"] < 309.6801

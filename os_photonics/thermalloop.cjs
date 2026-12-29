@@ -3,7 +3,7 @@ const film=require("./film.cjs")
 const positive=x=>Number.isFinite(x)&&x>0
 function check(ok,m){if(!ok)throw Error(m)}
 module.exports=function thermalloop({source,stack,reference_K:ref,valid_K:range,bath_K:b,
-  conductance_W_K:g,capacity_J_K:c,power_W:p,intervals:n=128,margin_W_K:tol}){
+  conductance_W_K:g,capacity_J_K:c,power_W:p,intervals:n=128,margin_W_K:tol,hold}){
   check(typeof source==="string"&&source.trim()&&[ref,b,g,c].every(positive)&&
     Number.isFinite(p)&&p>=0&&positive(tol)&&Array.isArray(range)&&range.length===2&&
     range.every(positive)&&range[0]<range[1]&&range[0]<=ref&&ref<=range[1]&&
@@ -96,7 +96,41 @@ module.exports=function thermalloop({source,stack,reference_K:ref,valid_K:range,
     return {...row,stability,slope_W_K:d,change_W_K:change,
       linear_time_s:stability==="marginal"?null:c/Math.abs(d),fixed_point_gain:1+d/g}
   })
-  return {source,scan,folds,coarse_folds,near_folds,missed_pairs,equilibria,coarse_K:coarse.map(r=>r.temperature_K),
+  function transient({initial_K:start,duration_s:duration,steps,atol_K:tolK}){
+    check(Number.isFinite(start)&&start>=lo&&start<=hi&&positive(duration)&&
+      positive(tolK)&&Number.isInteger(steps)&&steps>=2&&steps<=8192&&
+      steps*stack.layers.length<=100000,"Invalid hold or step budget")
+    function trace(m){
+      const dt=duration/m
+      check(positive(dt)&&positive(dt*g/c),"Time step below precision")
+      const history=[],factor=s=>-Math.expm1(-s*g/c)
+      let t=start,heat=0,removed=0
+      function advance(t,s,row){
+        const next=t+(p*row.A/g-(t-b))*factor(s)
+        check(next>=lo&&next<=hi,"Hold leaves valid_K, reduce step or duration")
+        return next
+      }
+      for(let i=0;i<=m;i++){
+        const row=evaluate(t)
+        history.push({time_s:i===m?duration:i*dt,...row})
+        if(i===m)break
+        const mid=evaluate(advance(t,dt/2,row))
+        const next=advance(t,dt,mid)
+        heat+=p*mid.A*dt
+        removed+=g*(mid.temperature_K-b)*dt
+        t=next
+      }
+      const storage=c*(t-start),residual=heat-removed-storage
+      check([heat,removed,storage,residual].every(Number.isFinite),"Energy overflow")
+      return {history,absorbed_J:heat,bath_J:removed,stored_J:storage,residual_J:residual}
+    }
+    const coarse=trace(steps),fine=trace(2*steps)
+    const change_K=coarse.history.reduce((d,r,i)=>
+      Math.max(d,Math.abs(r.temperature_K-fine.history[2*i].temperature_K)),0)
+    return {...fine,change_K,coarse_residual_J:coarse.residual_J,
+      status:change_K<=tolK&&Math.abs(fine.residual_J)<=tolK*c?"sampled":"unresolved"}
+  }
+  return {source,...(hold===undefined?{}:{transient:transient(hold)}),scan,folds,coarse_folds,near_folds,missed_pairs,equilibria,coarse_K:coarse.map(r=>r.temperature_K),
     status:missed_pairs.length||coarse.length!==fine.length?"grid_sensitive":near_folds.length?"unresolved":!fine.length?"none_detected":
       equilibria.every(e=>["stable","unstable"].includes(e.stability))?"sampled":"unresolved"}
 }
