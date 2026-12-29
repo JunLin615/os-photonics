@@ -21,3 +21,16 @@ check(cold.equilibria[0].stability==="stable"&&cold.equilibria[0].fixed_point_ga
 const close=run({...q,intervals:4,power_W:.01853})
 check(close.status==="grid_sensitive"||close.equilibria.length<3)
 check(run({...q,intervals:256,power_W:.01853}).equilibria.length===3)
+
+check(close.status==="grid_sensitive"&&close.missed_pairs.length===1)
+check(close.coarse_K.length===1&&close.equilibria.length===1)
+for(const list of [exact.folds,exact.coarse_folds]){
+  check(list.length===2&&list[0].kind==="maximum"&&list[1].kind==="minimum")
+  check(Math.abs(list[0].power_W-.020)<1e-12&&Math.abs(list[0].temperature_K-310)<1e-5)
+  check(Math.abs(list[1].power_W-1/54)<1e-12&&Math.abs(list[1].temperature_K-300-50/3)<1e-5)
+}
+const tangent=run({...q,power_W:.020})
+check(tangent.status==="unresolved"&&tangent.near_folds.length===1)
+check(!tangent.missed_pairs.length)
+const glass={...q.stack.layers[0],n:[1.5,0],dk_dK:0}
+check(!run({...q,stack:{...q.stack,layers:[glass]}}).folds.length)

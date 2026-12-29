@@ -620,3 +620,7 @@ assert abs(cap["T"] - .642940) < 1e-6
 line = examples["subfocus"]
 square = solve(dict(line, device=dict(line["device"], tm_cell="square")))["result"]
 assert .97 < square["absorbed_W"] / by_name["subfocus"]["absorbed_W"] < .98
+
+pair = solve(dict(examples["thermalloop"], power_W=.01853, intervals=4))["result"]
+assert pair["status"] == "grid_sensitive" and len(pair["missed_pairs"]) == 1
+assert abs(pair["missed_pairs"][0]["power_W"] - 1/54) < 1e-12

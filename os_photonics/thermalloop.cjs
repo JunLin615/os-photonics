@@ -49,6 +49,42 @@ module.exports=function thermalloop({source,stack,reference_K:ref,valid_K:range,
     return out
   }
   const coarse=roots(2),fine=roots(1)
+  // A temperature-parametrized power curve remains regular at folds.
+  // Keep the original fixed-power scan independent of these candidates.
+  function required(row){
+    const power=g*(row.temperature_K-b)/row.A
+    return row.A>1e-10&&power>=0&&Number.isFinite(power)?power:null
+  }
+  function turns(stride){
+    const out=[]
+    for(let i=stride;i+stride<scan.length;i+=stride){
+      const left=scan[i-stride],right=scan[i+stride]
+      const [u,v,w]=[left,scan[i],right].map(required)
+      if([u,v,w].includes(null))continue
+      const sign=v<u&&v<=w?1:v>u&&v>=w?-1:0
+      if(!sign)continue
+      let a=left.temperature_K,bound=right.temperature_K,best=scan[i]
+      for(let j=0;j<52;j++){
+        const d=(bound-a)/3
+        const l=evaluate(a+d),r=evaluate(bound-d)
+        if(required(l)===null||required(r)===null){best=null;break}
+        for(const row of [l,r])if(sign*(required(row)-required(best))<0)best=row
+        if(sign*(required(l)-required(r))<0)bound=r.temperature_K
+        else a=l.temperature_K
+      }
+      if(best)out.push({kind:sign===1?"minimum":"maximum",temperature_K:best.temperature_K,
+        power_W:required(best),bracket_K:[left.temperature_K,right.temperature_K]})
+    }
+    return out
+  }
+  const folds=turns(1),coarse_folds=turns(2)
+  const near_folds=folds.filter(f=>Math.abs(p-f.power_W)<=1e-10*Math.max(p,f.power_W))
+  const missed_pairs=folds.filter(f=>{
+    const [a,z]=f.bracket_K
+    const sign=f.kind==="minimum"?1:-1
+    return !near_folds.includes(f)&&sign*(p-f.power_W)>0&&[a,z].every(t=>sign*(required(evaluate(t))-p)>0)
+      &&fine.filter(e=>e.temperature_K>=a&&e.temperature_K<=z).length<2
+  })
   const equilibria=fine.map(row=>{
     if(Math.abs(row.net_W)>1e-10*Math.max(p,g*(hi-lo)))return {...row,stability:"residual"}
     const t=row.temperature_K,h=Math.min((hi-lo)/(4*n),t-lo,hi-t)
@@ -60,7 +96,7 @@ module.exports=function thermalloop({source,stack,reference_K:ref,valid_K:range,
     return {...row,stability,slope_W_K:d,change_W_K:change,
       linear_time_s:stability==="marginal"?null:c/Math.abs(d),fixed_point_gain:1+d/g}
   })
-  return {source,scan,equilibria,coarse_K:coarse.map(r=>r.temperature_K),
-    status:coarse.length!==fine.length?"grid_sensitive":!fine.length?"none_detected":
+  return {source,scan,folds,coarse_folds,near_folds,missed_pairs,equilibria,coarse_K:coarse.map(r=>r.temperature_K),
+    status:missed_pairs.length||coarse.length!==fine.length?"grid_sensitive":near_folds.length?"unresolved":!fine.length?"none_detected":
       equilibria.every(e=>["stable","unstable"].includes(e.stability))?"sampled":"unresolved"}
 }
