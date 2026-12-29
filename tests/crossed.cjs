@@ -525,3 +525,37 @@ for(const k of ['R','T','A']){
     check(rejected,'distinct propagating drives with positive power')
   }
 }
+
+// Independent static upper and dual lower energies. A checkerboard
+// is self-dual. Its tensor is exactly 3 I, unlike a lamellar stack.
+{
+  const static_cell={subdivisions:8}
+  const run=indices=>crossed({...checker,indices,static_cell}).static_cell
+  const square=run(checker.indices)
+  for (const r of [square.uniform,square.graded]) {
+    near(r.estimate,[[3,0],[0,3]])
+    check(r.lower[0][0]<3 && r.upper[0][0]>3,'dual sandwich')
+    near(r.slab_R,[ref.R,ref.R])
+  }
+  check(square.graded.width<square.uniform.width/2,'checkerboard corner resolution')
+  const stripes=run([[1,3]])
+  for (const r of [stripes.uniform,stripes.graded]) {
+    near(r.upper,[[1.8,0],[0,5]])
+    near(r.lower,r.upper)
+  }
+  const indices=[[1,3,1],[1,3,3],[1,1,1]]
+  const angle=run(indices), g=angle.graded
+  const mirrored=run(indices.map(row=>row.slice().reverse())).graded
+  near(mirrored.estimate[0][1],-g.estimate[0][1])
+  near(mirrored.cross_R,g.cross_R)
+  check(g.width<.007 && g.width<angle.uniform.width &&
+    g.midpoint[0][1]>g.radius[0][1] && g.radius[0][1]/g.midpoint[0][1]>.03,
+    'positive but relatively uncertain mixed component')
+  check(Math.abs(g.crossed_minus_slab_R[0]/g.slab_R[0])<.04 &&
+    Math.abs(g.crossed_cross_R/g.cross_R-1)>.5,'power hides crossed discrepancy')
+  for (const change of [{indices:[[[1,.1]]]},{static_cell:{subdivisions:40}},{angle_deg:1}]) {
+    let rejected=false
+    try { crossed({...checker,static_cell,...change}) } catch(e) { rejected=e instanceof RangeError }
+    check(rejected,'static domain')
+  }
+}
