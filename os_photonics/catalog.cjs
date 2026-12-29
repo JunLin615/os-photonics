@@ -46,6 +46,11 @@ module.exports = {
     "description": "Spectral pulse envelopes through coatings / 膜系时域脉冲包络",
     "guide": "docs/pulse.md"
   },
+  "polarimetry": {
+    "group": "Coatings / 膜系",
+    "description": "Analyzer readings to Stokes with held-out checks / 检偏器读数拟合斯托克斯矢量",
+    "guide": "docs/polarimetry.md"
+  },
   "design": {
     "group": "Design and data / 设计和数据",
     "description": "compare constrained candidates / 约束下比较方案",
@@ -231,6 +236,11 @@ module.exports = {
     "description": "Polarized diffraction orders and collection / 偏振衍射级与收集锥",
     "guide": "docs/orderbeam.md"
   },
+  "yee": {
+    "group": "Scattering / 散射",
+    "description": "One-dimensional Yee pulse verification / 一维时域有限差分验证",
+    "guide": "docs/yee.md"
+  },
   "modes": {
     "group": "Modes and ports / 模式与端口",
     "description": "TE and TM slab modes / 平板模式",
@@ -335,6 +345,11 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "Focal field coupling to LP₀₁ / 焦面复场与光纤基模耦合",
     "guide": "docs/fiberlaunch.md"
+  },
+  "bend": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Scalar beam propagation along changing channels / 纵向变化波导的标量光束传播",
+    "guide": "docs/bend.md"
   },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",

@@ -1,6 +1,9 @@
 "use strict";
 
 const kernels = {
+  polarimetry: () => require("./polarimetry.cjs"),
+  yee: () => require("./yee.cjs"),
+  bend: () => require("./bend.cjs"),
   pulse: () => require("./pulse.cjs"),
   fiberlaunch: () => require("./fiberlaunch.cjs"),
   orderbeam: () => require("./orderbeam.cjs"),
