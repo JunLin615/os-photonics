@@ -1,6 +1,9 @@
 "use strict";
 
 const kernels = {
+  interfacebody: () => require("./interfacebody.cjs"),
+  rectvector: () => require("./rectvector.cjs"),
+  conical: () => require("./conical.cjs"),
   miefocus: () => require("./miefocus.cjs"),
   voxfocus: () => require("./voxfocus.cjs"),
   slabcircuit: () => require("./slabcircuit.cjs"),
