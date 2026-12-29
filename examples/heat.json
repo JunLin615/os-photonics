@@ -1,0 +1,21 @@
+{
+  "frame": "bench",
+  "source": "synthetic",
+  "points_m": [
+    [
+      0,
+      0,
+      0
+    ],
+    [
+      0.001,
+      0,
+      0
+    ]
+  ],
+  "power_W": [
+    0.25,
+    0.75
+  ],
+  "total_W": 1
+}

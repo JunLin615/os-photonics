@@ -34,7 +34,7 @@ Complex pairs are real and imaginary parts. r,t reference tangential electric fi
 
 ## Development
 
-Read [AGENTS.md](AGENTS.md) for the standing developer authorization. Dot and its assigned agents may choose their checks, review their work and merge their own focused PRs into `main` when Git permits. External contributions receive maintainer review. Formal releases require separate authorization.
+The owner authorizes Dot and its assigned teams to choose their checks, review their work and merge their own focused PRs into `main` when Git permits. No coordinator sign-off or green advisory CI is required. Report known failures and respect enforced protections. External contributions receive maintainer review. Developers control technical formats and their versions. Formal release numbers, release tags and publication require separate authorization.
 
 ## 中文简介
 
@@ -44,4 +44,8 @@ OS Photonics 是面向智能体和工程软件的波动光学与计算电磁学�
 
 已提供离线 Python 和 JSON 命令行入口，运行依赖 Node.js。上方示例使用合成材料，计划中仍有未实现的能力。
 
-每位实施智能体可直接从 [AGENTS.md](AGENTS.md) 读取自主检验、自审、合并 PR 和管理 issue 的授权。两个项目的启动、分工和交接说明见[云端任务书](CLOUD.md)。正式发版需另行授权。
+[云端任务书](CLOUD.md)包含两个项目的启动、分工和交接说明。Dot 和获授权的实施团队可以自主检验、自审并合并各自的 PR，无需等待协调者批准。正式发版需另行授权。
+
+## Other tasks / 其他任务
+
+Use the same solve function with task set to [waves](docs/waves.md), [modes](docs/modes.md), [grating](docs/grating.md) or [beam](docs/beam.md). 同一个 solve 入口支持角谱传播、波导模式、周期光栅与光束加权。膜系按入射顺序排列，真空波长及厚度单位为 nm，复数为实部、虚部对。相位以首末界面的切向电场为准，采用 exp(−iωt)，光沿 +z 入射。层吸收由法向能流差给出，透入半无限基底的功率不计入膜层热源。

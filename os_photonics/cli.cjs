@@ -1,6 +1,10 @@
 "use strict";
 
 const kernels = {
+  waves: () => require("./waves.cjs"),
+  modes: () => require("./modes.cjs"),
+  grating: () => require("./grating.cjs"),
+  beam: () => require("./beam.cjs"),
   film: () => require("./film.cjs"),
 };
 
