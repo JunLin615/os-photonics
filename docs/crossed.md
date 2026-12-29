@@ -811,3 +811,81 @@ checks transmission to 5×10⁻⁸ and crossed power to 10⁻⁹ by averaging
 十六个为 9.79×10⁻⁷，仍须核对求积误差。独立空气与玻璃界面测试按
 半径平方积分菲涅耳功率，透射比例误差小于 5×10⁻⁸，正交比例误差小于
 10⁻⁹。
+
+## Two coherent incident orders / 双级相干入射
+
+```js
+const crossed = require('./os_photonics/crossed.cjs')
+const panel = {wavelength_nm:560,period_nm:875,period_y_nm:560/0.62,
+  thickness_nm:80,indices:[[[1.5,0.02],1],[1,1]],
+  azimuth_deg:Math.atan2(0.62,0.64)*180/Math.PI}
+const port = (m,a) => ({m,n:m,jones:[[0,0],[1,0]],amplitude_sqrt_W:a})
+const r = crossed({...panel,coherent:{source:'synthetic',
+  inputs:[port(0,[1e-5,0]),port(1,[0,1e-5])]}}).coherent
+console.log(r.orders.find(o=>o.m===0 && o.n===0 && o.side==='T'),
+  r.incident_W,r.absorbed_W,r.balance_W)
+```
+
+Specify two distinct propagating **front** orders of the same Bloch
+problem. Each incident transverse wavevector adds 2π(m/Px,n/Py) to
+the carrier set by angle_deg and azimuth_deg. The inputs use the same
+lateral phase origin x=y=0 at the first surface and exp(−iωt). Supply
+a unit complex p,s Jones pair and one nonzero complex amplitude_sqrt_W
+per order. Its squared modulus is incident watts **per periodic cell**
+normal to z. The two modes are orthogonal under integration over the
+cell. Read p_axis and s_axis in coherent.inputs, including sign choices
+for opposite transverse directions. Use a common harmonic square covering
+both drives. Compare increasing truncations, especially near its edges.
+
+两束同频相干波从前侧入射，选取同一布洛赫问题中两个不同传播级。
+入射横向波矢为 angle_deg、azimuth_deg 指定的载波加上对应倒格矢。
+统一相位原点在首面 x=y=0，取 exp(−iωt)。各级指定 p,s 基下单位复
+Jones 向量和非零复振幅 amplitude_sqrt_W，其模方为每个周期单元沿 z
+穿过的入射瓦数。单元积分下两模式正交。基向量和符号见 coherent.inputs。
+两束共用同一谐波方形截断，靠近截断边缘时尤其需要加密检查。
+
+The same scattering factors solve both right-hand sides. For axial
+wavenumbers qⱼ in vacuum units, scale the jth tangential electric drive
+by √(q₀/qⱼ) to preserve flux normalization. In each coherent.orders entry,
+columns maps the two complex incident amplitudes to the output p,s pair
+field_sqrt_W. Both contributions share that mode and interfere. Sum powers
+only **after** this projection. incoherent_W drops the cross term.
+phase_range_W is the minimum and maximum over one relative phase scan,
+at fixed incident powers and polarizations. Different orders can reach
+their extrema at different phases. layer_loss and loss in coherent use
+the incident order pair as basis. layer_W uses the actual relative phase.
+The top-level single-order result retains its original p,s basis.
+Do not combine coherent with receiver, nearfield, beam or staggered_grid.
+
+在同一散射系统内求两列，按轴向波数比的平方根归一切向电场。每个
+coherent.orders 的 columns 将两路复输入振幅映射到同一出射级的 p,s
+振幅 field_sqrt_W。先叠加同级复场，再对不同级求功率和。incoherent_W
+略去交叉项。phase_range_W 为固定功率和偏振、改变相对相位时的功率
+范围，各级不一定同时达到极值。coherent 内 layer_loss 和 loss 按两路
+入射级为基，layer_W 包含实际相位。顶层仍是单级 p,s 结果。与 receiver、
+nearfield、beam、staggered_grid 互斥。
+
+The synthetic H=1 example puts 100 pW into each input. At relative phases
+0, π/2 and π, transmitted (0,0) carries 95.96, 105.54 and 91.01 pW.
+The incoherent sum is 93.49 pW. Shifting x and y by respective eighth
+periods reproduces the π/2 power in every outgoing order.
+
+For an independent check, set n = 1+iδ/2 in the negative quadrant and
+air elsewhere. Both s axes coincide. Integrate the two unperturbed waves
+over the absorbing quadrant and depth. Let q be the diagonal order's
+positive axial component, D = 2πd/λ and v = (q−1)D/2. At equal incident
+power P per input and relative phase φ, to first order,
+
+    absorbed_W / P = δD [(1+1/q)/4 − 2 sinc(v) cos(φ+v)/(π²√q)].
+
+The factor −1/π² comes from the product of both half-period integrals.
+At δ=10⁻⁶ the flux calculation agrees within 3×10⁻⁶ relative for all
+three phases. These checks do not bound high-contrast truncation error.
+
+合成 H=1 算例每束 100 pW，相对相位 0、π/2、π 时透射零级依次为
+95.96、105.54、91.01 pW，非相干和为 93.49 pW。沿 x、y 各移八分之一
+周期复现 π/2 的各级功率。独立检验将负象限设为弱吸收 n = 1+iδ/2，
+其余为空气。此处两束 s 方向一致，可直接对未扰动干涉场作体积分。
+横向两个半周期积分给出 −1/π²，纵向积分给出上式的 sinc 和相位。
+δ=10⁻⁶ 时三相位下通量解与解析式的相对差均小于 3×10⁻⁶，不能由此
+界定高反差结构的截断误差。

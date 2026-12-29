@@ -480,3 +480,48 @@ for(const k of ['R','T','A']){
   check(r.cross_T00>9e-7 && r.frozen.cross_T00<1e-16,'two-dimensional polarization conversion')
   near(r.azimuthal.cross_T00,r.cross_T00,1e-12)
 }
+
+// Two front orders with equal incident watts but different cosines.
+// Both s axes coincide. Reversing the second input phase reverses
+// interference. Translating the structure gives the same phase change.
+{
+  const a=.64,b=.62,q=Math.sqrt(1-a*a-b*b),P=1e-10
+  const panel={wavelength_nm:560,period_nm:560/a,period_y_nm:560/b,thickness_nm:80,
+    indices:[[[1.5,.02],1],[1,1]],azimuth_deg:Math.atan2(b,a)*180/Math.PI}
+  const port=(m,x,y)=>({m,n:m,jones:[[0,0],[1,0]],amplitude_sqrt_W:[x*1e-5,y*1e-5]})
+  const drive=phase=>({source:'synthetic',inputs:[port(0,1,0),port(1,Math.cos(phase),Math.sin(phase))]})
+  const run=(phase,extra={})=>crossed({...panel,...extra,coherent:drive(phase)}).coherent
+  const plus=run(0),minus=run(Math.PI),quarter=run(Math.PI/2)
+  const translated=run(0,{shift_x_nm:panel.period_nm/8,shift_y_nm:panel.period_y_nm/8})
+  for (const r of [plus,minus,quarter,translated]) {
+    near(r.incident_W/P,2)
+    near(r.balance_W/P,0)
+    near(r.layer_W[0]/P,r.absorbed_W/P)
+  }
+  for (const o of plus.orders) {
+    const match=r=>find(r,o.m,o.n,o.side)
+    near((o.power_W+match(minus).power_W)/(2*P),o.incoherent_W/P)
+    near(match(quarter).power_W/P,match(translated).power_W/P)
+    const swing=Math.hypot(o.interference_W,match(quarter).interference_W)
+    near(o.phase_range_W.map(v=>v/P),[(o.incoherent_W-swing)/P,(o.incoherent_W+swing)/P])
+  }
+  check(find(quarter,0,0,'T').power_W/P>1.05 && find(minus,0,0,'T').power_W/P<.92,
+    'phase-dependent common output')
+  // Independent volume loss in the weak absorption limit. Integrate the
+  // incident interference over x,y in the negative quadrant and all z.
+  const eps=1e-6,D=2*Math.PI*80/560,v=(q-1)*D/2
+  for (const phase of [0,Math.PI/2,Math.PI]) {
+    const result=run(phase,{indices:[[[1,eps/2],1],[1,1]]})
+    const expected=eps*D*(.25*(1+1/q)-2*Math.sin(v)/v*Math.cos(phase+v)/(Math.PI**2*Math.sqrt(q)))
+    near(result.absorbed_W/(P*expected),1,3e-6)
+  }
+  const vacuum=run(0,{indices:[[1]]})
+  near(vacuum.transmitted_W/P,2)
+  for (const m of [0,1]) near(find(vacuum,m,m,'T').power_W/P,1)
+  for (const invalid of [port(0,1,0),port(2,1,0),port(1,0,0)]) {
+    let rejected=false
+    try { crossed({...panel,coherent:{source:'synthetic',inputs:[port(0,1,0),invalid]}}) }
+    catch(e) { rejected=e instanceof RangeError }
+    check(rejected,'distinct propagating drives with positive power')
+  }
+}
