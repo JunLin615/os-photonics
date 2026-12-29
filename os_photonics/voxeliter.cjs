@@ -152,8 +152,37 @@ function gmres(apply,b,rtol,max_iterations,restart) {
 // Apply G(r) = exp(ikr)/r³ [(t²−1+it)I + (3−t²−3it) uuᵀ], t=kr.
 // Work in pitch units with moments divided by pitch³. Pair symmetry
 // shares the interaction tensor without storing a table of pair blocks.
-function operator(sites,kd) {
+function operator(sites,kd,diameter) {
   const p = new Float64Array(6*sites.length)
+  // For a homogeneous sphere, make the real principal-value interaction
+  // exact for constant polarization density. Subtract the analytical
+  // dyadic integral from the discrete row sum on the LHS. A real symmetric
+  // diagonal block leaves radiation reaction and loss accounting intact.
+  const correction=sites.map((site,i)=>{
+    if (!diameter) return null
+    const tensor=array(3,()=>[0,0,0])
+    sites.forEach((other,j)=>{
+      if (i===j) return
+      const u=other.point.map((t,l)=>t-site.point[l])
+      const r=Math.hypot(...u)
+      const t=kd*r, C=Math.cos(t), S=Math.sin(t)
+      const A=(t*t-1)*C-t*S, B=(3-t*t)*C+3*t*S
+      for (let a=0;a<3;a++) for (let b=0;b<3;b++)
+        tensor[a][b]+=other.fill/site.fill*(B*u[a]*u[b]/(r*r)+A*Number(a===b))/r**3
+    })
+    // Re scalar convolution inside: 4π/k² [(cos K + K sin K) j0(q) − 1].
+    // Apply k² I + Hessian and restore the spherical 4π/3 contact term.
+    const R=kd*diameter/2, P=Math.cos(R)+R*Math.sin(R)
+    const w=site.point.map(v=>v-(diameter-1)/2)
+    const d=Math.hypot(...w), q=kd*d
+    const j0=q===0?1:Math.sin(q)/q
+    const j1q=q<1e-3?1/3-q*q/30:(j0-Math.cos(q))/(q*q)
+    const j2=3*j1q-j0
+    const A=P*(j0-j1q)-2/3
+    for (let a=0;a<3;a++) for (let b=0;b<3;b++)
+      tensor[a][b]-=4*pi/site.fill*(A*Number(a===b)+(d?P*j2*w[a]*w[b]/(d*d):0))
+    return tensor
+  })
   return E => {
     const y = E.slice()
     for (let i=0; i<sites.length; i++) {
@@ -163,9 +192,17 @@ function operator(sites,kd) {
         p[l+1] = a*E[l+1]+b*E[l]
       }
     }
+    correction.forEach((t,i)=>{
+      if (!t) return
+      for (let a=0;a<3;a++) for (let b=0;b<3;b++) {
+        const j=6*i+2*a, l=6*i+2*b
+        y[j]+=t[a][b]*p[l]
+        y[j+1]+=t[a][b]*p[l+1]
+      }
+    })
     const u = [0,0,0]
     for (let i=0; i<sites.length; i++) for (let j=0; j<i; j++) {
-      for (let l=0; l<3; l++) u[l] = sites[i].ijk[l]-sites[j].ijk[l]
+      for (let l=0; l<3; l++) u[l] = sites[i].point[l]-sites[j].point[l]
       const r = Math.hypot(u[0],u[1],u[2]), t = kd*r
       for (let l=0; l<3; l++) u[l] /= r
       const c = Math.cos(t)/r**3, s = Math.sin(t)/r**3
@@ -190,11 +227,115 @@ function operator(sites,kd) {
   }
 }
 
+
+// Unit cubes in pitch coordinates. Slice perpendicular to z and integrate
+// the exact area of the disk/rectangle overlap in each slice.
+function sphereCells({diameter_cells:d,radius_nm,n,center_nm=[0,0,0],order=12}) {
+  check(Number.isInteger(d)&&d>=2&&d<=11&&vector(center_nm)&&
+    Number.isFinite(radius_nm)&&radius_nm>0&&Number.isInteger(order)&&order>=2&&order<=48,
+    'Expected sphere radius, center, 2 to 11 cells across and order 2 to 48')
+  epsilon(n)
+  const nodes=quadrature(order), R=d/2, pitch_nm=radius_nm/R
+  const cells=[], cache=new Map()
+  function fraction(coords) {
+    const [x,y,z]=coords
+    const closest=coords.map(t=>Math.max(0,t-.5))
+    if (dot(closest,closest)>=R*R) return [0,0]
+    const farthest=coords.map(t=>t+.5)
+    if (dot(farthest,farthest)<=R*R) return [1,z]
+    const lo=z-.5, hi=z+.5
+    const cuts=[lo,hi]
+    for (const u of [0,x-.5,x+.5]) for (const v of [0,y-.5,y+.5]) {
+      const root=Math.sqrt(Math.max(0,R*R-u*u-v*v))
+      for (const t of [-root,root]) if (lo<t&&t<hi) cuts.push(t)
+    }
+    cuts.sort((a,b)=>a-b)
+    function area(t) {
+      const r=Math.sqrt(R*R-t*t)
+      const primitive=u=>(u*Math.sqrt(Math.max(0,1-u*u))+Math.asin(u))/2
+      function quadrant(u,v) {
+        const a=Math.min(1,Math.abs(u)/r), b=Math.min(1,Math.abs(v)/r)
+        const c=Math.sqrt(1-b*b)
+        return Math.sign(u*v)*(a<=c?a*b:c*b+primitive(a)-primitive(c))
+      }
+      return r*r*(quadrant(x+.5,y+.5)-quadrant(x-.5,y+.5)
+                -quadrant(x+.5,y-.5)+quadrant(x-.5,y-.5))
+    }
+    let sum=0,moment=0
+    for (let i=1;i<cuts.length;i++) {
+      const h=(cuts[i]-cuts[i-1])/2, m=cuts[i]-h
+      if (h>0) for (const {mu,weight} of nodes) {
+        const t=m+h*mu, v=h*weight*area(t)
+        sum+=v
+        moment+=t*v
+      }
+    }
+    check(sum>0&&sum<=1+1e-6,'Unresolved spherical volume fraction')
+    return [Math.min(1,sum),moment/sum]
+  }
+  const offset=(d-1)/2
+  for (let k=0;k<d;k++) for (let j=0;j<d;j++) for (let i=0;i<d;i++) {
+    const ijk=[i,j,k]
+    const coords=ijk.map(a=>Math.abs(a-offset)).sort((a,b)=>a-b)
+    const key=coords.join(',')
+    if (!cache.has(key)) {
+      const [a,b,c]=coords
+      const results=[fraction([b,c,a]),fraction([a,c,b]),fraction([a,b,c])]
+      cache.set(key,{fill:results.reduce((s,[v])=>s+v,0)/3,
+                     centers:results.map(([,t])=>t)})
+    }
+    const {fill,centers}=cache.get(key)
+    if (fill>0) {
+      const point=ijk.map(t=>offset+Math.sign(t-offset)*centers[coords.indexOf(Math.abs(t-offset))])
+      cells.push({ijk,n,fill,point})
+    }
+  }
+  const mass=cells.reduce((s,c)=>s+c.fill,0)
+  // Match the uniform sphere's second moment without moving a quadrature
+  // site past the midpoint between the material centroid and the surface.
+  const target=3*R*R*mass/5
+  let lo=1,hi=2
+  for (let j=0;j<48;j++) {
+    const f=(lo+hi)/2
+    const second=cells.reduce((s,c)=>{
+      const r=Math.hypot(...c.point.map(v=>v-offset))
+      return s+c.fill*Math.min(f*r,(R+r)/2)**2
+    },0)
+    if (second<target) lo=f
+    else hi=f
+  }
+  for (const c of cells) {
+    c.centroid=c.point.map(x=>x-offset)
+    const r=Math.hypot(...c.centroid)
+    const f=r?Math.min(hi,(R+r)/(2*r)):1
+    c.point=c.centroid.map(x=>offset+f*x)
+    check(f*r<R&&c.point.every((v,i)=>Math.abs(v-c.ijk[i])<.5),'Unresolved sphere quadrature')
+  }
+  const moment_nm2=cells.reduce((s,c)=>s+c.fill*c.point.reduce(
+    (v,t)=>v+(t-offset)**2,0),0)*pitch_nm**2/mass
+  const actual=cells.reduce((s,c)=>s+c.fill,0)*pitch_nm**3
+  const exact=4*pi*radius_nm**3/3
+  check(Number.isFinite(actual)&&actual>0&&Number.isFinite(moment_nm2),'Unresolved sphere volume')
+  const origin_nm=center_nm.map(v=>v-offset*pitch_nm)
+  return {cells,pitch_nm,origin_nm,geometry:{diameter_cells:d,order,pitch_nm,center_nm,
+    mean_square_radius_nm2:moment_nm2,occupied_nm3:actual,volume_error_nm3:actual-exact}}
+}
+
 module.exports = function voxeliter({
-  wavelength_nm,pitch_nm,cells,origin_nm=[0,0,0],background_n=1,
+  wavelength_nm,pitch_nm,cells,origin_nm,sphere,background_n=1,
   direction=[0,0,1],polarization=[1,0,0],polar_nodes=12,azimuth_nodes=24,fields=false,
   rtol=1e-10,balance_rtol=1e-7,max_iterations=80,restart=12,max_cells=256
 }) {
+  let geometry
+  if (sphere!==undefined) {
+    check(sphere&&cells===undefined&&pitch_nm===undefined&&origin_nm===undefined,
+      'Choose sphere or explicit voxel grid')
+    const grid=sphereCells(sphere)
+    cells=grid.cells
+    pitch_nm=grid.pitch_nm
+    origin_nm=grid.origin_nm
+    geometry=grid.geometry
+  } else if (origin_nm===undefined) origin_nm=[0,0,0]
   check([wavelength_nm,pitch_nm,background_n].every(v => Number.isFinite(v) && v>0),
     'Expected positive lengths and real host index')
   check(Array.isArray(cells) && cells.length>0 && vector(origin_nm),'Expected cells and origin_nm')
@@ -219,27 +360,34 @@ module.exports = function voxeliter({
   const used = new Set()
   let max_internal_kd = 0
   const particles = cells.map(({ijk,n},i) => {
+    const fill=geometry?cells[i].fill:1
     check(vector(ijk) && ijk.every(Number.isSafeInteger) && !used.has(ijk.join(',')),
       'Expected distinct integer ijk positions')
     used.add(ijk.join(','))
-    const r = ijk.map((v,j) => origin_nm[j]+pitch_nm*v)
+    const point=geometry?cells[i].point:ijk
+    const r = point.map((v,j) => origin_nm[j]+pitch_nm*v)
     const eps = scale(epsilon(n),1/background_n**2)
     max_internal_kd = Math.max(max_internal_kd,kd*Math.sqrt(Math.hypot(...eps)))
     const contrast = sub(eps,[1,0])
     // alpha is the radiation-corrected volume polarizability / pitch³.
-    const denom = sub(add(eps,[2,0]),mul([0,kd**3/(2*pi)],contrast))
-    const f = 3/(4*pi*abs2(denom))
+    const denom = sub(add(eps,[2,0]),mul([0,fill*kd**3/(2*pi)],contrast))
+    const f = 3*fill/(4*pi*abs2(denom))
     const alpha = scale(mul(contrast,conj(denom)),f)
     const loss = 3*eps[1]*f*volume
     const E = unit.map(v => mul(v,phasor(k*dot(direction,r))))
     E.forEach((z,j) => rhs.set(z,6*i+2*j))
-    return {r,ijk,alpha,loss,E}
+    return {r,ijk,alpha,loss,E,point,fill,internal:geometry?divide([3,0],denom):null,eps}
   })
-  const {x:solution,...info} = gmres(operator(particles,kd),rhs,rtol,max_iterations,restart)
+  const {x:solution,...info} = gmres(operator(particles,kd,geometry?.diameter_cells),rhs,rtol,max_iterations,restart)
   const summary = {method:'matrix-free cubic dipoles / restarted GMRES',budget,...info,
-    diagnostics:{host_kd:kd,max_internal_kd,volume_nm3:count*volume}}
+    diagnostics:{host_kd:kd,max_internal_kd,volume_nm3:geometry?.occupied_nm3??count*volume}}
+  if (geometry) {
+    summary.method='partial-volume sphere dipoles / restarted GMRES'
+    summary.sphere=geometry
+  }
   if (info.status!=='converged') return summary
   let extinction_nm2 = 0, absorption_nm2 = 0
+  let integrated=0, cell_l1_error_nm2=0
   const moments = particles.map(({ijk,r,alpha,E,loss},i) => {
     const exciting = array(3,j => [solution[6*i+2*j],solution[6*i+2*j+1]])
     const moment_nm3 = exciting.map(v => scale(mul(alpha,v),volume))
@@ -248,9 +396,27 @@ module.exports = function voxeliter({
     E.forEach((e,l) => {
       extinction_nm2 += 4*pi*k*mul(conj(e),moment_nm3[l])[1]
     })
-    return {ijk,center_nm:r,exciting,moment_nm3,absorption_nm2:absorbed}
+    const out={ijk,center_nm:r,exciting,moment_nm3,absorption_nm2:absorbed}
+    if (geometry) {
+      const {fill,centroid}=cells[i]
+      const inside=exciting.map(z=>mul(particles[i].internal,z))
+      const density=k*particles[i].eps[1]*norm2(inside)
+      const contribution=density*fill*volume
+      integrated+=contribution
+      cell_l1_error_nm2+=Math.abs(contribution-absorbed)
+      Object.assign(out,{fill_fraction:fill,material_volume_nm3:fill*volume,
+        material_centroid_nm:centroid.map((x,j)=>geometry.center_nm[j]+pitch_nm*x),
+        material_field:inside,absorption_density_per_nm:density})
+    }
+    return out
   })
 
+  if (geometry) {
+    check(Number.isFinite(cell_l1_error_nm2)&&Number.isFinite(integrated),
+      'Unresolved sphere absorption integral')
+    Object.assign(geometry,{integrated_absorption_nm2:integrated,
+      integration_error_nm2:integrated-absorption_nm2,cell_l1_error_nm2})
+  }
   const far_field = []
   let scattering_nm2 = 0
   for (const {mu,weight} of quadrature(polar_nodes)) {
