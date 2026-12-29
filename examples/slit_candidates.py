@@ -103,3 +103,44 @@ alternate = airy(151.5, 550, 2, 1024)
 assert absolute[0] <= alternate < min(indicated[0], calibrated[0])
 print(json.dumps(dict(same_axis=indicated, absolute=absolute, calibrated=calibrated,
                       alternate_absolute=alternate)))
+
+
+# Separate synthetic absorption edge. Multiple-reflection geometric series
+# in air, evaluated directly on the physical wavelength axis.
+def edge_power(D, W, center, bins):
+    import cmath
+    total = 0.
+    for j in range(2*bins):
+        u = (j+.5)/bins-1
+        wavelength = (center+4*u)*W
+        k = .01+.11*min(1.,max(0.,(wavelength-595)/10))
+        n = complex(2,k)
+        p = cmath.exp(2j*math.pi*n*150*D/wavelength)
+        r = (n-1)/(n+1)
+        t = (1-r*r)*p/(1-r*r*p*p)
+        total += (1-abs(u))*abs(t)**2
+    return total/bins
+
+
+def tent(x):
+    return dict(source="synthetic tent", rows=[[x-4,0],[x,1],[x+4,0]])
+
+
+edge = dict(source="synthetic absorption edge",
+            samples=[[500,2,.01],[595,2,.01],[605,2,.12],[700,2,.12]])
+trial = dict(source=edge["source"], thickness_scale=[.99,1.01], wavelength_scale=[.99,1.01],
+             stack=dict(substrate_n=1,layers=[dict(n=edge,thickness_nm=150)]),
+             cells=4,wavelength_cells=16,max_intervals=24,probe=dict(tent(550),axis="absolute"))
+scale = 1.0054
+signal = edge_power(scale,scale,600,2048)
+assert abs(signal-edge_power(scale,scale,600,1024)) < 1e-7
+fit = solve(dict(task="slitbound",kind="synthetic",specimen="edge",instrument="ideal",
+                 source=edge["source"],angle_deg=0,polarization="s",target=tent(550),
+                 readings=[dict(id="edge",T=signal,abs_error_T=.0001,response=tent(600))],
+                 scale_cover=trial))["result"]["cover"]
+held = edge_power(scale,1,550,2048)
+assert all(row["wavelength_scale"][0]>1 for row in fit["regions"])
+assert any(all(row[key][0] <= scale <= row[key][1] for key in ("thickness_scale","wavelength_scale"))
+           and row["probe_T"][0] <= held <= row["probe_T"][1] for row in fit["regions"])
+print(json.dumps(dict(edge_T=signal,equal_ratio_T=edge_power(1,1,600,2048),
+                      retained=len(fit["regions"]),excluded=len(fit["excluded"]),absolute_T=held)))

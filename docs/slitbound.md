@@ -178,3 +178,35 @@ on its declared axis.
 其绝对通道读数落在第一段外。若独立证据把拟合波长倍率限制为
 1±0.0001，绝对通道区间缩至约 [0.95199,0.96179]。这些是外界，
 不保证每个中间值可实现。
+
+### Dispersive calibration boxes / 色散膜系的独立波长标定
+
+Set scale_cover.wavelength_cells to a positive integer to split W
+independently of D (cells). This selects bandbound Taylor transmission
+for a front stack with constant transparent exterior media. Layers may
+use passive constant or piecewise linear complex indices. The tables
+must cover each modeled wavelength support. Each retained or rejected
+rectangle reports both axes. No ratio reduction applies. A varying W
+requires profiles with zero endpoints. For a known scale use [W,W]
+and one wavelength cell. The budget counts both axes.
+
+An indicated wavelength x maps to physical wavelength Wx. The effective
+weight g(x) dx includes the instrument and source. Its normalized shape
+is fixed in indicated coordinates. For a cell [l,h] integrate at
+m=(l+h)/2 and extend the zero tails to cover all shifted supports.
+In log wavelength the normalized density is x g(x)/area and changes
+by translation. The TV distance from the central response is bounded by
+
+    max(log(m/l), log(h/m)) (1 + integral x |g'(x)| dx / area) / 2
+
+by integrating the absolute derivative in log wavelength. Multiply by
+the pointwise transmission span across the extended support, then add
+the resulting allowance on both sides. Profile calibration describes
+residual errors on its own axis. An absolute probe uses W=1.
+
+安装后运行 `python examples/slit_candidates.py`。独立单层多次反射公式
+复算合成吸收边，600 nm 三角响应半宽 4 nm。D=W=1 与 D=W=1.0054
+的透射比分别约为 0.78113、0.68680。用后者 ±0.0001 筛选 4×16 格，
+留下 9 格，覆盖生成点及其 550 nm 独立留出读数 0.91202。
+这些格只代表未被排除。材料表和谱线形状是假定已知的合成输入，
+不能据此推断实际仪器波长误差或真实薄膜厚度。
