@@ -60,20 +60,97 @@ def validate(model):
     return matrix
 
 
-def receive(model, *, wavelength_nm, frame, stokes_W, analyzer=None):
+def support(cost, rows):
+    """Outer support via arbitrary signed row multipliers. Unit incident cap."""
+    def evaluate(weights):
+        remainder = [c-math.fsum(t*a[k] for t,(a,_,_) in zip(weights,rows))
+                     for k,c in enumerate(cost)]
+        base = math.fsum(max(t*l,t*h) for t,(_,l,h) in zip(weights,rows))
+        return base + max(0., remainder[0]+math.hypot(*remainder[1:]))
+
+    # Coordinate minimization can stall. Reevaluate the whole certificate
+    # at the best multipliers. No optimality of this search is assumed.
+    weights = [0.]*len(rows)
+    for _ in range(4):
+        before = evaluate(weights)
+        for j in range(len(rows)):
+            saved = weights[j]
+            def value(x):
+                weights[j] = x
+                return evaluate(weights)
+            a,b = -64.,64.
+            for _ in range(56):
+                s = (b-a)/3
+                if value(a+s) < value(b-s):
+                    b -= s
+                else:
+                    a += s
+            weights[j] = min((saved,0.,a,b), key=value)
+        if before-evaluate(weights) < 1e-12:
+            break
+    return dict(multiplier=weights, upper=evaluate(weights)+1e-10)
+
+
+def constrained(matrix, source):
+    """Bound received power directly, without reconstructing a unique state."""
+    cap, readings = source["limit_W"], source["readings"]
+    if not (scalar(cap) and cap > 0 and 1 <= len(readings) <= 16 and
+            isinstance(source["evidence"],str) and source["evidence"].strip()):
+        raise ValueError("supply incident power limit and evidence")
+    rows = []
+    for row in readings:
+        a, (l,h) = row["response"], row["interval_W"]
+        if (row.get("saturated") is not False or len(a) != 4 or not all(map(scalar,a))
+                or not all(map(scalar,(l,h))) or l > h
+                or math.hypot(*a[1:]) > min(a[0],1-a[0])+1e-12):
+            raise ValueError("require unsaturated passive analyzer intervals")
+        if h < 0 or l > cap:
+            return None
+        rows.append((a,max(0.,l/cap),min(1.,h/cap)))
+    x,y = zip(*matrix)
+    p,q = [sum(abs(z)**2 for z in col) for col in (x,y)]
+    z = sum(a*b.conjugate() for a,b in matrix)
+    cost = [(p+q)/2,(p-q)/2,z.real,-z.imag]
+    upper = support(cost,rows)
+    negative = support([-v for v in cost],rows)
+    low, high = max(0.,-negative["upper"]), min(1.,upper["upper"])
+    if low > high:
+        return None
+    return dict(cost=cost,upper=upper,negative=negative,nominal_range=[low,high])
+
+
+def receive(model, *, wavelength_nm, frame, stokes_W=None, analyzer=None, polarimeter=None):
     """Predict power in this frame. Optional unit analyzer in output power basis."""
     matrix = validate(model)
+    if (stokes_W is None) == (polarimeter is None):
+        raise ValueError("supply one incident description")
+    if analyzer is not None:
+        weights = [pair(z).conjugate() for z in analyzer]
+        if len(weights) != 2 or abs(sum(abs(z)**2 for z in weights)-1) > 1e-12:
+            raise ValueError("expected unit analyzer")
+        matrix = [[sum(z*a for z,a in zip(weights,col)) for col in zip(*matrix)]]
+    if polarimeter is not None:
+        certificate = constrained(matrix,polarimeter)
+        cap = polarimeter["limit_W"]
+        if not scalar(wavelength_nm) or wavelength_nm <= 0:
+            raise ValueError("invalid wavelength")
+        if wavelength_nm != model["wavelength_nm"] or frame != model["frame"]:
+            return dict(status="uncovered",bounds_W=[0,cap])
+        if certificate is None:
+            return dict(status="inconsistent",bounds_W=None)
+        low,high = certificate["nominal_range"]
+        radius = min(1.,model["frobenius_radius"])
+        bounds = [max(0.,math.sqrt(low)-radius)**2*cap,
+                  min(1.,math.sqrt(high)+radius)**2*cap]
+        return dict(status="outer_only",bounds_W=bounds,certificate=certificate,
+                    family_alpha=model["family_alpha"],evidence=model["evidence"],
+                    incident_evidence=polarimeter["evidence"])
     if len(stokes_W) != 4 or not all(map(scalar, stokes_W)):
         raise ValueError("expected [I,Q,U,V] in W")
     i, q, u, v = stokes_W
     d = math.hypot(q,u,v)
     if i <= 0 or d > i*(1+1e-14) or not scalar(wavelength_nm) or wavelength_nm <= 0:
         raise ValueError("invalid incident state")
-    if analyzer is not None:
-        weights = [pair(z).conjugate() for z in analyzer]
-        if len(weights) != 2 or abs(sum(abs(z)**2 for z in weights)-1) > 1e-12:
-            raise ValueError("expected unit analyzer")
-        matrix = [[sum(z*a for z,a in zip(weights,col)) for col in zip(*matrix)]]
     if wavelength_nm != model["wavelength_nm"] or frame != model["frame"]:
         return dict(status="uncovered", nominal_W=None, bounds_W=[0,i])
     # Trace(J C J†) with C_xy = (U+iV)/2. Work in fractions first.
