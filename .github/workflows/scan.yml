@@ -1,0 +1,34 @@
+name: Pinned thermal scan
+on:
+  pull_request:
+    paths:
+      - "benchmarks/thermal_scan.py"
+      - ".github/workflows/scan.yml"
+      - "docs/thermal_scan.md"
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: 05bd3c4fab7168edd255237f224a090bffa4f0ac
+          path: optics-pin
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: JunLin615/os-physics
+          ref: c02eef56d1c519d8b876d8063dbd834e85165fa2
+          path: physics-pin
+          persist-credentials: false
+      - run: |
+          python -m venv "$RUNNER_TEMP/env"
+          source "$RUNNER_TEMP/env/bin/activate"
+          python -m pip install ./optics-pin ./physics-pin
+          cd "$RUNNER_TEMP"
+          python "$GITHUB_WORKSPACE/benchmarks/thermal_scan.py" --out traces.json

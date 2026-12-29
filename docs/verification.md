@@ -20,6 +20,7 @@ synthetic inputs. A test can pass by correctly identifying a failure.
 
 | Script | Observable and comparison | Main limit |
 |---|---|---|
+| [Thermal scan](thermal_scan.md) | Pinned thermal history and Fresnel transmission separate lag from imposed branches at a held-out rate | Two synthetic hypotheses only |
 | [Focused sphere](../benchmarks/focused_sphere.py) | Radial and azimuthal pupils, dipoles against vector spherical harmonics | Centered, axisymmetric |
 | [Focused volume](../examples/focused_volume.py) | Internal Joule integral and external absorption, source centroid and receiver shift versus mean temperature | Uniform thermal host, insulated sides |
 | [Conical](../tests/conical.cjs) | Complex order amplitudes against weak-contrast perturbation and planar limits | Check harmonic convergence per device |
