@@ -37,10 +37,21 @@ function wave([[x,y],d,s,j,e]){
   return [c,derivative(d),derivative(s),derivative(j),e+.5*(abs(d)+abs(s)+abs(j)+e)**2+1e-13*(1+Math.abs(x))]
 }
 
-module.exports=function configure(media,thickness,angle,pol,[lo,hi]=[1,1],radii=[],quantity='T',window,angles=[angle,angle],errors=[]){
+module.exports=function configure(media,thickness,angle,pol,[lo,hi]=[1,1],radii=[],quantity='T',window,angles=[angle,angle],errors=[],pointRadii){
   const indexDisk=[0,...errors.map(pair=>Math.hypot(...pair)),0]
   const path=thickness.map((d,i)=>[[Math.PI*d*(lo+hi),0],zero,
     [Math.PI*d*(hi-lo),0],zero,2*Math.PI*(radii[i]??0)])
+  if(pointRadii){
+    // At one wavelength and angle the first and third coordinates
+    // are free for the two widest reference thickness intervals.
+    const order=thickness.map((_,i)=>i).sort((i,j)=>pointRadii[j]-pointRadii[i])
+    const multiplier=[[Math.PI*(lo+hi),0],zero,[Math.PI*(hi-lo),0],zero,0]
+    thickness.forEach((d,i)=>{
+      const h=pointRadii[i]
+      path[i]=product(multiplier,[[d,0],[order[0]===i?h:0,0],zero,
+        [order[1]===i?h:0,0],order[0]===i||order[1]===i?0:h])
+    })
+  }
   if(![media[0],media.at(-1)].every(m=>typeof m==="number"||Array.isArray(m)&&m[1]===0)||
       media.some(m=>m?.model))throw Error("Taylor bounds need linear tables and constant real half spaces")
   const squares=angles.map(v=>(indexAt(media[0],1)[0]*Math.sin(v*Math.PI/180))**2)
@@ -48,6 +59,7 @@ module.exports=function configure(media,thickness,angle,pol,[lo,hi]=[1,1],radii=
   if(high>=indexAt(media.at(-1),1)[0]**2)throw Error("Require propagating output")
   const transverse=[[-(high+low)/2,0],zero,zero,[-(high-low)/2,0],0]
   return (a,b)=>{
+    if(pointRadii&&(a!==b||angles[0]!==angles[1]))throw Error("Point thickness basis requires one ray")
     try{
       const lambda=[[(a+b)/2,0],[(b-a)/2,0],zero,zero,0]
       const layers=media.map((m,i)=>{

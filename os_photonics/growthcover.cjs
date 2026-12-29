@@ -7,7 +7,9 @@ const named=x=>typeof x==="string"&&x.trim()
 // Independent thickness coordinates in growth order. At the end of
 // stage j only the first j layers exist, with the newest on top.
 module.exports=function growthcover({source,instrument,kind,layers,observations,
-    witness,product,resolution_nm,max_boxes=4096}){
+    witness,product,resolution_nm,max_boxes=4096,method='reflection'}){
+  const direct=method==='taylor'
+  check(direct||method==='reflection','Unknown growth method')
   check(named(source)&&named(instrument)&&["synthetic","measured"].includes(kind)
     &&Array.isArray(layers)&&layers.length&&layers.every(l=>pair(l.range_nm)&&l.range_nm[0]>=0)
     &&Number.isFinite(resolution_nm)&&resolution_nm>0&&Number.isInteger(max_boxes)
@@ -19,7 +21,7 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
     const {id,stage:j,specimen,split,value,abs_error:e,samples,quantity}=o
     const base=specimen==="witness"?witness:specimen==="product"?product:null
     check(named(id)&&!ids.has(id)&&base&&["fit","holdout","probe"].includes(split)
-      &&Number.isInteger(j)&&j>=1&&j<=layers.length&&["R","T"].includes(quantity)
+      &&Number.isInteger(j)&&j>=1&&j<=layers.length&&(direct?["R","T","A"]:["R","T"]).includes(quantity)
       &&Array.isArray(samples)&&samples.length&&
       (split==="probe"||(Number.isFinite(value)&&Number.isFinite(e)&&e>=0)),
       "Check id, specimen, stage, uncertainty and quantity")
@@ -32,11 +34,27 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
       check(Number.isFinite(s.weight)&&s.weight>0&&Number.isFinite(s.angle_deg)&&s.angle_deg>=0
         &&s.angle_deg<90&&Number.isFinite(s.wavelength_nm)&&s.wavelength_nm>0
         &&["s","p"].includes(s.polarization)&&s.coherence===undefined,"Invalid ray")
-      return compile(stack,s)
+      if(!direct)return compile(stack,s)
+      const at=require("./materials.cjs").indexAt
+      const media=[incident_n,...stack.layers.map(l=>l.n),substrate_n].map(m=>at(m,s.wavelength_nm))
+      return (center,radius)=>require("./taylordisk.cjs")(media,center,s.angle_deg,
+        s.polarization,scale_range,[],quantity,undefined,undefined,[],radius)(s.wavelength_nm,s.wavelength_nm)
     })
     const total=samples.reduce((a,b)=>a+b.weight,0)
     check(Number.isFinite(total),"Weight overflow")
     function range(box){
+      if(direct){
+        const span=box.slice(0,j).reverse()
+        const center=span.map(([l,h])=>l+(h-l)/2),radius=span.map(([l,h])=>(h-l)/2)
+        const keys=["center","slope","drift","angular","radius"]
+        const terms=keys.map(()=>0)
+        rays.forEach((run,i)=>{
+          const result=run(center,radius)
+          keys.forEach((key,k)=>{terms[k]+=samples[i].weight/total*result[key]})
+        })
+        const error=terms.slice(1).reduce((s,v)=>s+Math.abs(v),1e-12)
+        return [Math.max(0,terms[0]-error),Math.min(1,terms[0]+error)]
+      }
       const b=[[1,1],...box.slice(0,j).reverse().map(([l,h])=>[l*scale_range[0],h*scale_range[1]])]
       let lo=0,hi=0
       rays.forEach((run,i)=>{
@@ -73,7 +91,7 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
     }
     boxes.push({range_nm:box,inside})
   }
-  if(!boxes.length)return {status:"excluded",visited,boxes}
+  if(!boxes.length)return {method,status:"excluded",visited,boxes}
   const predictions=rows.filter(o=>o.split!=="fit").map(o=>{
     let lo=1,hi=0,overlap=false
     for(const b of boxes){
@@ -83,5 +101,5 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
     }
     return {id:o.id,range:[lo,hi],...(o.accept?{excluded:!overlap}:{})}
   })
-  return {status:budget?"budget":boxes.some(b=>b.inside)?"covered":"possible",visited,boxes,predictions}
+  return {method,status:budget?"budget":boxes.some(b=>b.inside)?"covered":"possible",visited,boxes,predictions}
 }
