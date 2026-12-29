@@ -100,3 +100,31 @@ spectra on unit bins with integer integral constraints.
 两个发光区间分别都可透过全部入射功率，但不能同时达到。联合上界
 2 W 可由最后 1 nm 全透取得。下界 0 W 可将透射集中于未照明的中间
 2 nm。若把两个独立上界直接相加，将多算 1 W。
+
+## Synthetic dichroic instrument / 二向色镜测量窗设计
+
+```sh
+python examples/multiangle.py --export envelope.json
+python examples/window_probe.py envelope.json
+```
+
+Use the nominal 36 front layers and one rear layer at 50°, p polarization,
+with incoherent substrate returns. Hold out the 0.02 nm wide source
+intervals centered at 532 and 532.2 nm, carrying 0.95 and 0.05 mW.
+A direct integration gives about 23.98 µW total transmitted power.
+Only the broader window averages enter the inference. Transmission is
+integrated over wavelength with 32 and 64 midpoints per interval.
+The maximum observed change is below 3×10⁻⁷, not a quadrature guarantee.
+The same forward model generates both sets. There is no independent
+measurement. The earlier receiver envelope does not apply to this source.
+
+| Synthetic rectangular windows in nm | Upper µW at ±0.00001 | Upper µW at ±0.0001 |
+|---|---:|---:|
+| 531–533 | 1000 | 1000 |
+| Add 531–532.01 and 531.99–533 | 74.64 | 91.82 |
+| Add 531–532.21 and 532.19–533 | 25.99 | 44.08 |
+
+按合成上限 30 µW 判定，仅在五窗且误差较小时才足以通过。
+留出值低于阈值，其他方案证据不足，不能据此说器件超标。
+假设波长轴准确、透射测量的绝对误差分别受限，未考虑源谱形、
+膜层批次、后级成像或杂散光误差。所有端点对应同一器件同一照明角度。
