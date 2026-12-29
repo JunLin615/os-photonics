@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  fiberbounds: () => require("./fiberbounds.cjs"),
   fringes: () => require("./fringes.cjs"),
   fiberspectrum: () => require("./fiberspectrum.cjs"),
   crossedlines: () => require("./crossedlines.cjs"),
