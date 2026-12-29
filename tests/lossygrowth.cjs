@@ -23,3 +23,33 @@ for(const scale of [.99,1,1.01])for(let j=0;j<4;j++){
     check(l<=v&&v<=h)
   }
 }
+
+const unknown={...q,layers:[{...q.layers[0],n:2}],
+  extinction:{stage:1,range:[0,.1],resolution:.0002},max_boxes:8192}
+const many=solve(unknown)
+const extra={...q.observations[2],quantity:"T",id:"blue",value:.808125252369361,split:"fit"}
+const few=solve({...unknown,observations:[...unknown.observations,extra]})
+const contains=(r,d,k)=>r.boxes.some(({range_nm:[[l,h]],k_range:[a,b]})=>l<=d&&d<=h&&a<=k&&k<=b)
+for(const [d,k] of [[40,.0541],[110,.03],[190,.0144]]){
+  check(contains(many,d,k)&&contains(few,d,k)===(d===110))
+}
+check(few.boxes.every(b=>b.range_nm[0][0]>109&&b.range_nm[0][1]<111))
+check(!few.predictions[0].excluded)
+for(const bad of [{method:"reflection"},{extinction:{...unknown.extinction,range:[-.1,.1]}},
+    {layers:q.layers},{extinction:{...unknown.extinction,stage:2}}]){
+  let error=false
+  try{solve({...unknown,...bad})}catch{error=true}
+  check(error)
+}
+// The absorbing layer is now underneath two other films.
+// Endpoints before its deposition must remain independent of k.
+const stack=[{n:1.35,range_nm:[31,31]}, {n:2,range_nm:[110,110]}, ...layers.slice(1)]
+const later=solve({...unknown,layers:stack,extinction:{stage:2,range:[.029,.031],resolution:.001},
+  observations:[{...q.observations[0],value:.5,abs_error:.5},...probes.map(p=>({...p,stage:4}))]})
+for(const k of [.029,.031])for(const scale of [.99,1.01]){
+  const actual=stack.map((l,i)=>({n:i===1?[2,k]:l.n,thickness_nm:scale*l.range_nm[i%2]})).reverse()
+  for(const {id,range:[l,h]} of later.predictions){
+    const v=samples.reduce((s,r)=>s+.5*film({...r,layers:actual,substrate_n:1.52})[id],0)
+    check(l<=v&&v<=h)
+  }
+}

@@ -1277,9 +1277,9 @@ print("Ramp uncertainty",wide["regions_nm"],wide["offsets_s"])
 # and transfer to a different substrate.
 import cmath
 
-def witness_power(w):
-    n = complex(2,.03)
-    p = cmath.exp(2j*math.pi*110*n/w)
+def witness_power(w, d=110, k=.03):
+    n = complex(2,k)
+    p = cmath.exp(2j*math.pi*d*n/w)
     r = (1-n)/(1+n)
     R = abs(r*(1-p*p)/(1-r*r*p*p))**2
     T = abs((1-r*r)*p/(1-r*r*p*p))**2
@@ -1304,3 +1304,17 @@ assert not dual["predictions"][0]["excluded"]
 assert single["predictions"][1]["range"][1]>.10
 assert .058 < dual["predictions"][1]["range"][1]<.059
 print("Product absorption",single["predictions"],dual["predictions"])
+
+joint = dict(trial,layers=[dict(n=2,range_nm=[20,190])],max_boxes=8192,
+             extinction=dict(stage=1,range=[0,.1],resolution=.0002))
+blue = dict(obs[2],quantity="T",id="blue",split="fit",value=witness_power(530)["T"])
+many,few = [r["result"] for r in solve([dict(joint,observations=rows)
+                                        for rows in (obs,[*obs,blue])])]
+for d,k in [(40,.0541),(110,.03),(190,.0144)]:
+    assert all(abs(witness_power(600,d,k)[key]-witness_power(600)[key])<.001 for key in "RT")
+    assert any(b["range_nm"][0][0]<=d<=b["range_nm"][0][1] and
+               b["k_range"][0]<=k<=b["k_range"][1] for b in many["boxes"])
+    assert (abs(witness_power(530,d,k)["T"]-blue["value"])<.001)==(d==110)
+assert few["boxes"] and all(109<b["range_nm"][0][0]<=b["range_nm"][0][1]<111 for b in few["boxes"])
+assert not few["predictions"][0]["excluded"]
+print("Joint extinction",many["visited"],few["visited"],few["predictions"])

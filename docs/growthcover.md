@@ -69,3 +69,31 @@ cover does not infer a single batch scale or continuous growth rates.
 见证片吸收作为留出。成品基底 n=1.52，厚度倍率 0.99–1.01，
 600 nm 成品吸收外界从约 [0.0260,0.1059] 收紧至 [0.0543,0.0589]。
 无背面返回，材料无额外不确定度。
+
+## Joint thickness and extinction / 厚度与消光系数同时未知
+
+With method="taylor", optionally supply
+`extinction={"stage":1,"range":[0,0.1],"resolution":0.0002}`.
+Use a positive real scalar n for this layer. The unknown dimensionless
+imaginary part k of n+ik is nonnegative and constant across rays,
+wavelengths, products and stages after deposition. Each output box
+pairs range_nm with k_range. Retain the pairs when propagating errors.
+The split uses the largest width divided by its coordinate resolution.
+The third Taylor coordinate now tracks k after deposition. Only the
+widest reference thickness keeps a signed coefficient then. Extra
+thickness radii enter the remainder. The cover may overestimate the
+feasible set, particularly at budget exhaustion.
+
+对上例改用实部 2，k 未知，预算 8192 个盒。独立 Airy 公式验证下列
+三对参数均落在同一 600 nm 的 T 和 R 误差区间内。
+
+| 厚度 nm | k | T600 | R600 | T530 |
+|---:|---:|---:|---:|---:|
+|40|0.0541|0.720054|0.224456|0.686643|
+|110|0.0300|0.719957|0.224311|0.808125|
+|190|0.0144|0.719534|0.223895|0.615517|
+
+再加入 530 nm 的 T=0.808125252369361 ±0.001，保留厚度外界
+[109.814,110.230] nm。见证片 A530 仅作留出，未参与剪枝。
+若 A 由相同的透射读数推导，则不能当作独立验证。该判断依赖
+两个波长共享 n 和 k 的合成假设，未验证真实材料色散。
