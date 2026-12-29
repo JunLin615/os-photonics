@@ -223,3 +223,24 @@ C in [2.6,2.8] W imply |V| ≤ 0.8. Both signs occur at Q=0.6.
 仅限制偏振球的一部分。检偏功率和模式功率的上下限分别给出归一化 Q,U,V
 样本，极值未必由同一输入同时取得。区间只反映输入读数及未知偏振带来的
 不确定性，模型和离散误差需另计。
+
+### Offline file exchange / 独立读取模型文件
+
+From the repository root after installation, build once. Copy the generated
+JSON and os_photonics/cubepolar.py to a Python 3.9+ environment for replay.
+The second command uses only the standard library.
+
+```sh
+echo '{"request":{"task":"cubereceiver","mode_goal":false,"device":{"task":"cubewave","cells":[{"ijk":[0,0,0],"n":[1.7,0.03]}],"pitch_nm":40,"wavelength_nm":532,"nodes":4},"axis":[0,0.6,0.8],"x_axis":[1,0,0],"distance_m":0.001,"size_m":[0.0006,0.0004],"irradiance_W_m2":1000,"reference_W":1e-12,"analyzer":[[0.6,0],[0,0.8]],"nodes":6,"reference_phase_rad":0.7},"input_x":[1,0,0],"source":"synthetic 40 nm cube"}' | python -I -m os_photonics.cubepolar > response.json
+echo '[{"ensemble":[[1,[0.8,0],[0.36,-0.48]]]},{"xx":0.5,"xy":[0,0]},{"collected_range_W":[1.45e-16,1.46e-16],"source":"synthetic 40 nm cube"}]' | python -I -S os_photonics/cubepolar.py response.json
+```
+
+The reader accepts one query or a JSON array. Each ensemble entry is
+[probability,[Re x,Im x],[Re y,Im y]]. Other queries use the coherency
+or aperture contracts above. Preserve the original file, its source
+and holdout diagnostics. Internal power checks cannot authenticate
+provenance. Require a fresh build for changed conditions.
+
+生成模型需要已安装的求解包和 Node。带上 JSON 与单个读取脚本即可用标准库
+离线复算三类查询。批量输入按原顺序返回。读入前核对模型来源和适用工况，
+波长、器件、参考光和检偏器等条件改变时重新生成。

@@ -104,6 +104,13 @@ echo '{"task":"guide","model":"film"}' | python -m os_photonics
 取 catalog 中的名称。说明中的源码和基准链接仍需相应版本的仓库，
 外部参考链接可能需要网络。
 
+For a finite 3D scatterer, see the [mesh comparison](docs/cubewave.md)
+and [polarization response export](docs/cubereceiver.md). The latter
+includes a standalone Python reader for fixed receiver settings.
+
+有限三维器件可用上面的网格对照检查吸收及相干接收变化。固定工况后，可导出
+偏振响应，用单文件 Python 脚本复算相位已知的读数或缺少相位时的范围。
+
 ## Select output fields / 只返回指定结果
 
 ```python

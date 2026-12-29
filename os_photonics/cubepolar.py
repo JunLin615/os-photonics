@@ -1,7 +1,6 @@
 """Fixed-geometry polarization response of a finite coherent receiver."""
 from copy import deepcopy
 from math import cos, sin, hypot, isfinite, sqrt
-from . import solve
 
 
 def _pair(z):
@@ -48,6 +47,7 @@ def _audit(packet):
 
 def build(request, input_x, source):
     """Generate a JSON-compatible response and one independent holdout."""
+    from . import solve
     case = deepcopy(request)
     dev = case["device"]
     k = dev.get("direction", [0, 0, 1])
@@ -216,3 +216,45 @@ def aperture_bounds(packet, collected_range_W, source):
     mode = [abs(a)**2, abs(b)**2, _pair(a.conjugate()*b)]
     return dict(result, status="computed", selected=extrema(packet["selected_W"]),
                 mode=extrema(mode))
+
+
+def _read(packet, query):
+    if set(query) == {"ensemble"}:
+        states = [(p, complex(*x), complex(*y)) for p,x,y in query["ensemble"]]
+        return replay(packet, states)
+    if set(query) == {"xx", "xy"}:
+        return coherency_bounds(packet, query["xx"], complex(*query["xy"]))
+    if set(query) == {"collected_range_W", "source"}:
+        return aperture_bounds(packet, query["collected_range_W"], query["source"])
+    raise ValueError("expected ensemble, coherency or a sourced aperture interval")
+
+
+def main():
+    """Build from installed kernels or independently read an exported packet."""
+    import argparse
+    import json
+    import sys
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("packet", nargs="?", help="JSON model file for offline replay")
+    args = parser.parse_args()
+    try:
+        query = json.load(sys.stdin)
+        if args.packet:
+            with open(args.packet, encoding="utf-8") as handle:
+                packet = json.load(handle)
+            if isinstance(query, list):
+                result = [_read(packet, item) for item in query]
+            else:
+                result = _read(packet, query)
+        else:
+            if not __package__:
+                raise ValueError("build with python -m os_photonics.cubepolar")
+            result = build(**query)
+        print(json.dumps(result, allow_nan=False))
+    except (ValueError, KeyError, TypeError, ArithmeticError, OSError) as error:
+        parser.error(str(error))
+
+
+if __name__ == "__main__":
+    main()
