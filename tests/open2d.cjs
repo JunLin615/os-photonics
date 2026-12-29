@@ -104,3 +104,52 @@ const thicker=converged({...raster,pml_cells:18});
 near(tight.scattering_nm,approx.scattering_nm,1e-6);
 near(thicker.scattering_nm,approx.scattering_nm,.001);
 check(run({...raster,max_iterations:1}).status==="iteration_limit");
+
+// Absolute SI powers with unequal loss on each side of a shared interface.
+const spec={source:"synthetic",incident_W_m2:1000,length_y_m:1e-3,center_m:[1e-6,2e-6,3e-6]};
+const model={wavelength_nm:532,pitch_nm:30,angle_deg:15,background_n:1.1,directions:32,
+  indices:[[[1.4,.03],[1.2,.04]],[1,1.2]],absorption:spec};
+for (const polarization of ["TE","TM"]) {
+  const r=converged({...model,polarization}), a=r.absorption;
+  const {grid,power_W,half_cell_W}=a;
+  check(grid.frame==="bench" && grid.shape.join(",")==="2,1,2");
+  near(grid.origin_m[0],1e-6-30e-9,1e-20);
+  near(grid.origin_m[1],2e-6-5e-4,1e-18);
+  near(grid.origin_m[2],3e-6-30e-9,1e-20);
+  near(a.incident_E_V_m*a.incident_H_A_m/2,1000,1e-10);
+  const volume=30e-9*30e-9*1e-3;
+  near(grid.generation_W_m3.reduce((s,x)=>s+x*volume,0),a.total_W,1e-22);
+  near(a.total_W,r.absorption_nm*1e-9,1e-22);
+  near(a.cell_l1_error_W,0,1e-22);
+  near(a.flux_error_W,0,1e-15);
+  check(power_W[0]>0 && power_W[1]>0 && power_W[2]===0 && power_W[3]===0);
+  if (polarization==="TM") {
+    near(half_cell_W.x_plus[0]/half_cell_W.x_minus[1],1.4*.03/(1.2*.04),1e-12);
+    for (let i=0;i<4;i++) near(Object.values(half_cell_W).reduce((s,p)=>s+p[i],0),power_W[i],1e-22);
+    const twice=converged({...model,polarization,absorption:{...spec,length_y_m:.002}}).absorption;
+    near(twice.total_W/a.total_W,2,1e-12);
+  } else {
+    const e=a.field.Ey_V_m[0][0];
+    const sigma=2*Math.PI/(532e-9*376.730313)*2*1.4*.03;
+    near(power_W[0],sigma*(e[0]**2+e[1]**2)*volume/2,1e-22);
+  }
+}
+
+// In a uniform medium Hy propagates toward +z and +x. Differencing
+// introduces the exact sinc factor and face phase in Ex and Ez.
+const host=converged({...model,indices:[[1.1]],polarization:"TM",angle_deg:30}).absorption;
+const step=k*1.1*30;
+for (const [entry,direction,sign] of [[host.field.Ex_V_m[1][0],Math.cos(Math.PI/6),1],
+                                      [host.field.Ez_V_m[0][1],.5,-1]]) {
+  const t=step*direction/2;
+  const scale=sign*host.incident_E_V_m*direction*sinc(t);
+  near(entry[0],scale*Math.cos(t),1e-10);
+  near(entry[1],scale*Math.sin(t),1e-10);
+}
+near(host.total_W,0,0);
+check(!("absorption" in run({...model,max_iterations:1})));
+for (const change of [{incident_W_m2:-1},{length_y_m:0},{source:""},{center_m:[0,0]}]) {
+  let rejected=false;
+  try { run({...model,absorption:{...spec,...change}}); } catch { rejected=true; }
+  check(rejected);
+}
