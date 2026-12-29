@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  portmesh: () => require("./portmesh.cjs"),
   crossedgap: () => require("./crossedgap.cjs"),
   cubereceiver: () => require("./cubereceiver.cjs"),
   cubewave: () => require("./cubewave.cjs"),

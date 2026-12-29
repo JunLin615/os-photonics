@@ -236,7 +236,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [refine](docs/refine.md) · Analytic thickness gradients and process ticks / 解析厚度梯度与工艺量化
 - [slitbound](docs/slitbound.md) · Calibrated line-shape power bounds / 标定狭缝响应功率界
 - [bandwindows](docs/bandwindows.md) · Overlapping spectral measurement windows / 重叠光谱测量窗
-- [bandbound](docs/bandbound.md) · Uniform spectral mean bounds / 等波长权重的宽带透射范围
+- [bandbound](docs/bandbound.md) · Band power and layer absorption bounds / 波段功率与分层吸收范围
 - [anglebound](docs/anglebound.md) · Power limits over continuous incidence angles / 连续角度区间功率限值
 - [jointfit](docs/jointfit.md) · Joint power and ellipsometry calibration / 功率与椭偏联合校准
 - [recipe](docs/recipe.md) · Grouped coating thickness search / 膜层分组厚度搜索
@@ -350,6 +350,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [guideheat](docs/guideheat.md) · Dissipative guide sections / 有损波导段焦耳热
 - [porttrack](docs/porttrack.md) · Mode assignment under complex field uncertainty / 复场误差下的端口追踪
 - [vectortrack](docs/vectortrack.md) · Vector mode subspaces and group index / 矢量模子空间与群折射率
+- [portmesh](docs/portmesh.md) · Staggered port field transfer / 交错网格端口传递
 - [vectorlaunch](docs/vectorlaunch.md) · Vector mode launch / 全矢量模激励
 - [vectorchannel](docs/vectorchannel.md) · Full-vector rectangular box modes / 矩形盒全矢量模式
 - [polefit](docs/polefit.md) · Validated single-pole two-port response / 双端口单极点响应校验

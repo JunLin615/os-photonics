@@ -1165,3 +1165,14 @@ cutoff = original_examples["crossedgap"]
 cutoff["device"]["period_nm"] = 595
 near = solve(cutoff)["result"]
 assert near["error_frobenius"] > .8
+
+transfer = by_name["portmesh"]
+assert abs(transfer["residual"]["net_W"] - .00004830814746) < 1e-12
+assert abs(transfer["launch"]["forward_W"] - .001391882824) < 1e-10
+assert abs(transfer["launch"]["residual_net_W"] - .000002148503) < 1e-10
+phase_cube = dict(task="cubewave",basis="incident",wavelength_nm=532,pitch_nm=120,
+                  cells=[dict(ijk=[0,0,0],n=[1,1e-6])])
+weak, shell = [o["result"] for o in solve([phase_cube,dict(cutoff,evanescent_min=.1)])]
+assert abs(weak["absorption_nm2"]/.04081708349927-1) < 1e-6
+assert len(shell["evanescent"]["retained"]) == 4
+assert 4e-7 < shell["evanescent"]["error_frobenius"] < 5e-7

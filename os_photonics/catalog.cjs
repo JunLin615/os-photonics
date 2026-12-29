@@ -168,7 +168,7 @@ module.exports = {
   },
   "bandbound": {
     "group": "Design and data / 设计和数据",
-    "description": "Uniform spectral mean bounds / 等波长权重的宽带透射范围",
+    "description": "Band power and layer absorption bounds / 波段功率与分层吸收范围",
     "guide": "docs/bandbound.md"
   },
   "refine": {
@@ -770,6 +770,11 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "Full-vector rectangular box modes / 矩形盒全矢量模式",
     "guide": "docs/vectorchannel.md"
+  },
+  "portmesh": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Staggered port field transfer / 交错网格端口传递",
+    "guide": "docs/portmesh.md"
   },
   "vectorlaunch": {
     "group": "Modes and ports / 模式与端口",
