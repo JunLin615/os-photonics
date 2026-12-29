@@ -1,0 +1,152 @@
+'use strict'
+
+// Lorenz-Mie expansion with outgoing h^(1). Complex pairs are [re,im].
+const add = ([a,b],[c,d]) => [a+c,b+d]
+const sub = ([a,b],[c,d]) => [a-c,b-d]
+const mul = ([a,b],[c,d]) => [a*c-b*d,a*d+b*c]
+const scale = ([a,b],s) => [a*s,b*s]
+const abs2 = ([a,b]) => a*a+b*b
+const conj = ([a,b]) => [a,-b]
+const array = (n,fn) => Array.from({length:n}, (_,i) => fn(i))
+const pi = Math.PI
+
+function check(test, message) {
+  if (!test) throw new RangeError(message)
+}
+
+// Gauss-Legendre nodes in mu = cos(theta), including the solid angle
+// Jacobian. Newton iteration uses Legendre polynomials by recurrence.
+function quadrature(n) {
+  return array(n,i => {
+    let x = Math.cos(pi*(i+0.75)/(n+0.5))
+    for (let j=0; j<30; j++) {
+      let P = 1, prev = 0
+      for (let l=1; l<=n; l++) {
+        const next = ((2*l-1)*x*P-(l-1)*prev)/l
+        prev = P
+        P = next
+      }
+      const derivative = n*(prev-x*P)/(1-x*x)
+      if (Math.abs(P/derivative)<2e-15) {
+        return {mu:x,weight:2/((1-x*x)*derivative**2)}
+      }
+      x -= P/derivative
+    }
+    throw new RangeError('Angular quadrature did not converge')
+  })
+}
+
+// Real external Riccati-Bessel functions psi = x j_l, chi = -x y_l.
+// Miller downward recurrence is stable for the regular solution beyond x.
+function external(x,L) {
+  const top = Math.max(L+24,Math.ceil(x)+48)
+  const psi = []
+  psi[top+1] = 0
+  psi[top] = 1
+  for (let l=top; l>0; l--) psi[l-1] = (2*l+1)/x*psi[l]-psi[l+1]
+  const p0 = Math.sin(x), p1 = p0/x-Math.cos(x)
+  const norm = Math.abs(p0)>Math.abs(p1) ? p0/psi[0] : p1/psi[1]
+  const chi = [Math.cos(x),Math.cos(x)/x+Math.sin(x)]
+  for (let l=1; l<L; l++) chi[l+1] = (2*l+1)/x*chi[l]-chi[l-1]
+  return {psi:psi.slice(0,L+1).map(p => p*norm),chi}
+}
+
+// Carry D_l = psi'_l(z)/psi_l(z) as a scaled pair P/Q so that a zero
+// of psi_l inside the particle does not require division by zero.
+function internal(z,L) {
+  const top = Math.max(L,Math.ceil(Math.hypot(...z)))+72
+  const inv = scale(conj(z),1/abs2(z))
+  const D = []
+  let P = [0,0], Q = [1,0]
+  for (let l=top; l>1; l--) {
+    const h = scale(inv,l)
+    const denominator = add(P,mul(h,Q))
+    const numerator = sub(mul(h,denominator),Q)
+    const invNorm = 1/Math.max(Math.hypot(...numerator),Math.hypot(...denominator))
+    P = scale(numerator,invNorm)
+    Q = scale(denominator,invNorm)
+    if (l<=L+1) D[l-1] = {P,Q}
+  }
+  return D
+}
+
+function coefficients(x,m,L) {
+  const {psi,chi} = external(x,L)
+  const D = internal(scale(m,x),L)
+  return array(L,i => {
+    const l = i+1
+    const {P,Q} = D[l]
+    function channel(p,q) {
+      const w = add(p,scale(q,l/x))
+      const A = sub(scale(w,psi[l]),scale(q,psi[l-1]))
+      const B = sub(scale(w,chi[l]),scale(q,chi[l-1]))
+      const denom = sub(A,mul([0,1],B))
+      const inv = 1/abs2(denom)
+      // Wronskian form of Re(c) - |c|² avoids subtracting scattering
+      // from extinction for weak absorption.
+      return {c:scale(mul(A,conj(denom)),inv), loss:-mul(p,conj(q))[1]*inv}
+    }
+    if (m[0]===1 && m[1]===0) return {l,a:[0,0],b:[0,0],loss:0}
+    const a = channel(P,mul(m,Q)), b = channel(mul(m,P),Q)
+    return {l,a:a.c,b:b.c,loss:a.loss+b.loss}
+  })
+}
+
+function amplitude(terms,mu,k) {
+  let prev = 0, p = 1, S1 = [0,0], S2 = [0,0]
+  for (const {l,a,b} of terms) {
+    const tau = l*mu*p-(l+1)*prev
+    const w = (2*l+1)/(l*(l+1))
+    S1 = add(S1,add(scale(a,w*p),scale(b,w*tau)))
+    S2 = add(S2,add(scale(a,w*tau),scale(b,w*p)))
+    const next = ((2*l+1)*mu*p-(l+1)*prev)/l
+    prev = p
+    p = next
+  }
+  const differential_nm2_sr = (abs2(S1)+abs2(S2))/(2*k*k)
+  return {S1,S2,differential_nm2_sr}
+}
+
+module.exports = function mie({
+  wavelength_nm,radius_nm,n,background_n=1,angles_deg=[0,90,180],max_order,polar_nodes
+}) {
+  check([wavelength_nm,radius_nm,background_n].every(v => Number.isFinite(v) && v>0),
+    'Positive vacuum wavelength, radius and real background index required')
+  if (Number.isFinite(n)) n = [n,0]
+  check(Array.isArray(n) && n.length===2 && n.every(Number.isFinite) && n[0]>0 && n[1]>=0,
+    'Expected passive absolute index n or [n,k]')
+  check(Array.isArray(angles_deg) && angles_deg.every(v => Number.isFinite(v) && v>=0 && v<=180),
+    'Expected scattering angles in [0,180] degrees')
+  const m = scale(n,1/background_n)
+  const k = 2*pi*background_n/wavelength_nm
+  const x = k*radius_nm
+  check(x>=1e-4 && x<=100 && x*Math.hypot(...m)<=500 && x*Math.hypot(...m)>=1e-6,
+    'Require 1e-4 <= size parameter <= 100 and 1e-6 <= internal size <= 500')
+  const estimate = Math.ceil(x+4*Math.cbrt(x)+2)
+  const L = max_order===undefined ? estimate : max_order
+  check(Number.isInteger(L) && L>=1 && L<=estimate+12, 'Expected 1 to estimated order + 12')
+  const nodes = polar_nodes===undefined ? L+1 : polar_nodes
+  check(Number.isInteger(nodes) && nodes>=2 && nodes<=192,'Expected 2 to 192 polar nodes')
+  const terms = coefficients(x,m,L)
+  let Qsca = 0, Qext = 0, Qabs = 0
+  for (const {l,a,b,loss} of terms) {
+    const weight = 2*(2*l+1)/(x*x)
+    Qsca += weight*(abs2(a)+abs2(b))
+    Qext += weight*(a[0]+b[0])
+    Qabs += weight*loss
+  }
+  const area = pi*radius_nm**2
+  const scattering_nm2 = area*Qsca, absorption_nm2 = area*Qabs, extinction_nm2 = area*Qext
+  const angular = angles_deg.map(angle_deg => ({
+    angle_deg,...amplitude(terms,Math.cos(angle_deg*pi/180),k)
+  }))
+  const integrated_nm2 = 2*pi*quadrature(nodes).reduce((sum,{mu,weight}) =>
+    sum+weight*amplitude(terms,mu,k).differential_nm2_sr,0)
+  const balance_error_nm2 = extinction_nm2-scattering_nm2-absorption_nm2
+  const angular_error_nm2 = integrated_nm2-scattering_nm2
+  check([Qsca,Qext,Qabs,balance_error_nm2,angular_error_nm2].every(Number.isFinite),
+    'Nonfinite series result, check material and length scales')
+  return {size_parameter:x,estimated_order:estimate,max_order:L,polar_nodes:nodes,
+    Qext,Qsca,Qabs,extinction_nm2,scattering_nm2,absorption_nm2,balance_error_nm2,
+    integrated_nm2,angular_error_nm2,angular,terms}
+}
