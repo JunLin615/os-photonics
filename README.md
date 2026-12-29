@@ -270,6 +270,8 @@ With both packages installed, `python examples/reflected_probe.py` transfers abs
 
 [Deposition files / 沉积材料与厚度图](docs/deposition.md) link material samples and site thicknesses to process checks. 按实测或合成来源保留批次、原始数据摘要、材料和测点坐标。
 
+Run `python examples/index_witness.py` for [index CSV, witness thickness and beam uncertainty](docs/oscfit.md). 合成折射率和见证片透射数据分别留出验证。
+
 See [CSV import and missing channels](docs/spectra.md). 本地 CSV 导入支持仅有反射或透射的记录，保留原始文件摘要和不确定度。示例均为合成数据。
 
 Use the [instrument band example](examples/instrument_band.py) for boxcar
