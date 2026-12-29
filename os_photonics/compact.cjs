@@ -28,7 +28,7 @@ module.exports = function compact({request,paths,echo=true,id}, kernels) {
     }
     return {path,value};
   });
-  const flags = Object.fromEntries(["status","warnings","reasons","balance_error",
+  const flags = Object.fromEntries(["status","warnings","reason","reasons","balance_error",
     "balance_error_W","balance_error_W_m","unresolved_intervals","unresolved_knots"]
     .filter(k=>Object.hasOwn(result,k)).map(k=>[k,result[k]]));
   return {kind:"selection",task:request.task,id,...(echo ? {input:request} : {}),flags,selected};

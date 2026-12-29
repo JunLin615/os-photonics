@@ -95,3 +95,16 @@ assert abs(converted["calibrated"]["S"]["net_mW"] - .44) < 1e-12
 assert abs(converted["joint"]["q"][0] - rows[2]["joint"]["q"][0]) < 1e-12
 counts["S"]["counts"]["limit_e"] = 4500
 assert solve(counts)["result"]["reason"] == "saturation"
+
+
+# Deliberately misdeclare the support to exercise a blind validation channel.
+for extra in (.4, .15):
+    monitor_value = .45*.2 + .45*.1 + .1*extra
+    witness = dict(a["M"], response=[.2, .1], net_mW=monitor_value)
+    output = solve(dict(a, witness=witness))["result"]
+    print(json.dumps(dict(third_response=extra, witness=output["witness"])))
+    if extra == .4:
+        assert output["reason"] == "witness_mismatch" and "q" not in output
+        assert abs(output["witness"]["gap_mW"] - .0205) < 1e-12
+    else:
+        assert output["witness"]["gap_mW"] == 0

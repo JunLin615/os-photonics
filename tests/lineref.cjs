@@ -53,3 +53,13 @@ check(run(electron).reason==="saturation")
 electron.S.counts.limit_e=5000
 electron.M.counts.dark_error_e=4900
 check(run(electron).reason==="saturation")
+
+// Hidden 10% third line, R/M/S response equal to the two-line mean.
+// A held-out channel either rejects the model or has a blind direction.
+const hidden={...input,M:{...input.M,net_mW:.1},S:{...input.S,net_mW:.5}}
+for(const [extra,reject] of [[.4,true],[.15,false]]){
+  const witness={...input.M,response:[.2,.1],net_mW:.45*.2+.45*.1+.1*extra}
+  const row=run({...hidden,witness})
+  if(reject)check(row.reason==="witness_mismatch"&&row.witness.gap_mW>.02&&!row.q)
+  else check(row.status==="bounded"&&row.witness.gap_mW===0)
+}
