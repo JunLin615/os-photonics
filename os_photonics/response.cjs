@@ -2,6 +2,7 @@
 
 const film = require("./film.cjs");
 const grating = require("./grating.cjs");
+const tm = require("./tm.cjs");
 
 function check(ok, msg) {
   if (!ok) throw new RangeError(msg);
@@ -40,14 +41,14 @@ function response({device,wavelengths_nm,channels,source}) {
     source.trim() && Array.isArray(channels) && channels.length, "missing model or channels");
   const rows = [], keys = new Set();
   for (const {angle_deg,polarization} of channels) {
-    check(Number.isFinite(angle_deg) && ["s","p"].includes(polarization) &&
-      (device.task==="film" || polarization==="s"), "unsupported channel");
+    check(Number.isFinite(angle_deg) && ["s","p"].includes(polarization), "unsupported channel");
     const key = [angle_deg,polarization].join("/");
     check(!keys.has(key), "duplicate channel");
     keys.add(key);
     function sample(wavelength_nm) {
       const input = {...device,wavelength_nm,angle_deg,polarization,fields:false};
-      const {R,T,A,balance_error} = device.task==="film" ? film(input) : grating(input);
+      const {R,T,A,balance_error} = device.task==="film" ? film(input) :
+        (polarization==="s" ? grating : tm)(input);
       check(Math.abs(balance_error)<1e-9 && R>=0 && T>=0 && R+T<=1+1e-12,
         "unresolved power balance");
       return {wavelength_nm,angle_deg,polarization,R,T,A,balance_error};

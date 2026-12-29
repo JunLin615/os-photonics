@@ -1,6 +1,10 @@
 "use strict";
 
 const kernels = {
+  stokes: () => require("./stokes.cjs"),
+  tm: () => require("./tm.cjs"),
+  multiport: () => require("./multiport.cjs"),
+  oblique: () => require("./oblique.cjs"),
   cellheat: () => require("./cellheat.cjs"),
   farfield: () => require("./farfield.cjs"),
   dispersion: () => require("./dispersion.cjs"),
