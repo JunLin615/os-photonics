@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  marginbound: () => require("./marginbound.cjs"),
   crystalheat: () => require("./crystalheat.cjs"),
   rectpupil: () => require("./rectpupil.cjs"),
   crossed: () => require("./crossed.cjs"),
