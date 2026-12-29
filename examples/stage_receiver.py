@@ -96,3 +96,21 @@ if __name__ == "__main__":
                           either_direction_005=[ticks[0], ticks[-1]],
                           either_direction_008=[wider[0], wider[-1]],
                           increasing_only_033=[controlled[0], controlled[-1]])))
+
+    def mixture(low, high):
+        return instrument(model, dict(signal_profile=model["signal_profile"],
+            scale_range=[1.0099, 1.01],
+            pump=[dict(power_W=.001, wavelength_nm=532, polarization="p", angle_deg=45.2)],
+            signal=[dict(power_W=1e-9, p_fraction=[low, high], angle_deg=45.2)]
+        ))["signal"]["fraction"]
+
+    assert mixture(0, 1) == unknown
+    balanced = read(angle_deg=45.2)["signal"]["fraction"]
+    assert max(abs(a-b) for a, b in zip(mixture(.5, .5), balanced)) < 1e-14
+    # Independent worst mixture of the balanced and unknown responses.
+    for half_width in (.08, .09):
+        interval = mixture(.5-half_width, .5+half_width)
+        expected = [(1-2*half_width)*a+2*half_width*b for a, b in zip(balanced, unknown)]
+        assert max(abs(a-b) for a, b in zip(interval, expected)) < 1e-14
+        assert (interval[0] >= .70) == (half_width == .08)
+        print(json.dumps(dict(split_half_width=half_width, detected_fraction=interval)))
