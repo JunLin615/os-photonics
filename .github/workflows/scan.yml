@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - "benchmarks/thermal_scan.py"
+      - "benchmarks/read_scan.py"
+      - "os_photonics/crossing.cjs"
       - ".github/workflows/scan.yml"
       - "docs/thermal_scan.md"
 permissions:
@@ -32,3 +34,5 @@ jobs:
           python -m pip install ./optics-pin ./physics-pin
           cd "$RUNNER_TEMP"
           python "$GITHUB_WORKSPACE/benchmarks/thermal_scan.py" --out traces.json
+          python -m pip install --force-reinstall --no-deps "$GITHUB_WORKSPACE"
+          python "$GITHUB_WORKSPACE/benchmarks/read_scan.py" traces.json
