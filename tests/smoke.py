@@ -663,3 +663,7 @@ plate = by_name["walkoff"]
 assert plate["status"] == "sampled" and abs(plate["residual"]) < 1e-10
 assert .168 < plate["reflection"]["total"] < .169
 assert .091 < plate["reflection"]["coupled"] < .092
+
+tight = solve(dict(examples["walkoff"], waist_nm=30000, angular_samples=512))["result"]
+assert tight["status"] == "sampled"
+assert abs(tight["angular"]["minus_rigid"]["matched_T"] + .00343742) < 1e-7

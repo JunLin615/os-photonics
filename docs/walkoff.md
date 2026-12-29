@@ -44,3 +44,32 @@ narrow divergence and negligible spreading over significant paths.
 保留实际相位曲率和菲涅耳变化。128 与 256 点积分差小于 1e−10，
 两项与平移近似偏差分别约 2.26e−6 和 2.76e−6。此误差仅适用于该例。
 测试还覆盖法向有损双面镀膜、反向角度、无相干极限与截断界。
+
+## Coherent angular check / 相干角谱对照
+
+Set angular_samples to 16–2048 for a direct calculation using one
+coherent multilayer including the substrate. Both exterior indices
+and the substrate must be real and support all sampled waves. No
+matched attenuation. Either coating can absorb. This uses a one-dimensional
+**power-normalized** angular mode. In the paraxial limit it has the
+surface envelope above. With u = w (kx − kx0), integrate exp(−u²/2)
+between ±8 and renormalize. Each spectral amplitude is normalized
+to unit normal flux. For matched_T take the squared modulus of the
+weighted mean of t sqrt(Yout/Yin) exp(i u xt/w). For matched_R use
+r and xr. The matched receivers have flat envelope phase on their
+respective surfaces. A refocused receiver needs a different phase.
+
+Compare angular.minus_rigid against application tolerances. The status
+checks sample doubling and a phase-step diagnostic for one round trip
+plus receiver shift. Neither excludes aliasing of high finesse resonances
+or rapid coating variation. Agreement between the two physical models
+is not part of status. Compare angular.A with the loss residual separately.
+
+```python
+print(solve(dict(q, waist_nm=30000, angular_samples=512))["result"]["angular"])
+```
+
+将表面半径缩至 30 µm，角谱的匹配透射功率比平移近似低 0.003437，
+总透射率差仅约 −0.000011。作为独立校验，将所有折射率设为 1，
+法向入射传播 1 mm、半径 10 µm。总功率保持 1，平面接收匹配度约
+0.763159，菲涅耳近似 1/√(1+(d/(k₀w²))²) 给出 0.763179。
