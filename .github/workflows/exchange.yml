@@ -11,6 +11,7 @@ on:
       - "os_photonics/voxfocus.cjs"
       - "os_photonics/miefocus.cjs"
       - "os_photonics/voxeliter.cjs"
+      - "examples/sphere_feedback.py"
       - "examples/sphere_heat.py"
       - "examples/crystal_heat.py"
       - "os_photonics/crystalheat.cjs"
@@ -85,3 +86,4 @@ jobs:
           python "$GITHUB_WORKSPACE/examples/focused_volume.py"
           python "$GITHUB_WORKSPACE/examples/conical_heat.py"
           python "$GITHUB_WORKSPACE/examples/crystal_heat.py"
+          python "$GITHUB_WORKSPACE/examples/sphere_feedback.py"

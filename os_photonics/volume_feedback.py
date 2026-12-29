@@ -14,7 +14,10 @@ def steady_volume(case, *, thermal_solve=None):
     case = deepcopy(case)
     optical, grid = case["optical"], case["grid"]
     device = optical["device"]
-    base = device["cells"]
+    sphere = device.get("sphere")
+    if sphere is not None and ("site_indices" in sphere or "cells" in device):
+        raise ValueError("start from one sphere reference material")
+    base = [] if sphere is not None else device["cells"]
     reference = case["reference_K"]
     lo, hi = case["valid_K"]
     tol, steps = case["tolerance_K"], case["max_steps"]
@@ -37,11 +40,24 @@ def steady_volume(case, *, thermal_solve=None):
             dt = temperature - reference
             cells.append(dict(ijk=cell["ijk"], n=[
                 n+dt*cell["dn_dK"], k+dt*cell["dk_dK"]]))
+        if sphere is None:
+            trial = dict(device, cells=cells)
+        elif not base:
+            trial = device
+        else:
+            trial = dict(device, sphere=dict(sphere, site_indices=cells))
         request = dict(task="volumegrid", grid=grid, weights=True,
-                       optical=dict(optical, device=dict(device, cells=cells)))
+                       optical=dict(optical, device=trial))
         mapped = solve(request)["result"]
         if mapped["status"] != "mapped":
             return dict(status=mapped["status"], history=history, mapping=mapped, input=case)
+        if sphere is not None:
+            if not base:
+                base = [dict(sphere, ijk=idx) for idx in mapped["source_ijk"]]
+                cells = base
+                temps = [reference]*len(base)
+            if mapped["source_ijk"] != [c["ijk"] for c in base]:
+                raise ValueError("sphere material support changed")
         receiver = dict(mapped["grid"], faces=grid["faces"], k_W_mK=grid["k_W_mK"])
         thermal = thermal_solve(dict(kind="thermal", grid=receiver))
         geometry = thermal["grid"]
