@@ -545,12 +545,21 @@ function run(request,grid,hybrid) {
     check(nz*N**3*profiles.length<=200000 && (nz+1)*p*p*N*cells<=1500000,
       'Reduce stack field quadrature, layers or harmonics')
   }
+  const threshold=request.gap_min_amplitude
+  if (threshold!==undefined) {
+    check(profiles.length===3 && Number.isFinite(threshold) && threshold>=0 && threshold<=1 &&
+      profiles[1].rows.length===1 && profiles[1].rows[0].length===1 &&
+      profiles[1].rows[0][0][1]===0 && !grid && nearfield===undefined,
+      'Gap selection requires three Fourier layers with a transparent uniform middle and no nearfield')
+  }
   let rho=load,material
   for (const p of profiles.slice().reverse()) {
     const x=p.dx%px/px,y=p.dy%py/py
-    material=(hybrid?hybrid.sites:grid)?staggered(p.rows,orders,gx,gy,x,y):
+    const select=threshold!==undefined && p===profiles[1]
+    if (!select) material=(hybrid?hybrid.sites:grid)?staggered(p.rows,orders,gx,gy,x,y):
       medium(p.rows,orders,H,x,y,dual,tail)
-    const {r,t,count}=propagate(material,2*pi*p.d/w,extra)
+    const {r,t,count}=select?
+      gapStep(orders,p.rows[0][0][0],2*pi*p.d/w,threshold):propagate(material,2*pi*p.d/w,extra)
     const through=solve(combine(I,product(r,rho),-1),t)
     steps.unshift({through,below:rho,count,medium:nearfield&&layers?material:null})
     rho=combine(r,product(t,product(rho,through)))
@@ -1017,4 +1026,40 @@ function interfere(spec,{scatter,orders,front,ni,q0,c,s}) {
   check(Math.abs(balance_W)<=1e-7*incident_W,'Unresolved coherent flux')
   return {source,inputs:ports,orders:outputs,incident_W,reflected_W:outgoing.R,
     transmitted_W:outgoing.T,absorbed_W,balance_W,layer_W,layer_loss,loss,minimum_loss}
+}
+
+// Uniform middle layer in the same auxiliary ports as propagate().
+// Retain a decaying mode as a field connection, never as a unit power
+// channel. For a suppressed connection both faces see the outgoing load.
+function gapStep(orders,eps,depth,threshold) {
+  const N=orders.length,r=matrix(2*N),t=matrix(2*N)
+  const one=[1,0]
+  const sub=(a,b)=>add(a,scale(b,-1))
+  orders.forEach(({K:[x,y]},i)=>{
+    const k=Math.hypot(x,y),z=eps-x*x-y*y
+    check(Math.abs(z)>1e-12,'Grazing gap mode')
+    const q=Math.sqrt(Math.abs(z)),arg=q*depth
+    check(arg<1e8,'Unresolved gap phase')
+    const decay=Math.exp(-arg)
+    const phase=z>0?[Math.cos(arg),Math.sin(arg)]:
+      [threshold===1 || decay<threshold*(1-1e-12)?0:decay,0]
+    const root=z>0?[q,0]:[0,q]
+    const p=k?[x/k,y/k]:[1,0],s=[-p[1],p[0]]
+    for (const [axis,Y] of [[p,scale(inv(root),eps)],[s,root]]) {
+      const R=times(sub(one,Y),inv(add(one,Y)))
+      const R2=times(R,R), P2=times(phase,phase)
+      const denom=sub(one,times(R2,P2))
+      check(abs2(denom)>1e-26,'Ill-conditioned auxiliary gap')
+      const rr=times(times(R,sub(one,P2)),inv(denom))
+      const tt=times(times(phase,sub(one,R2)),inv(denom))
+      for (let a=0;a<2;a++) for (let b=0;b<2;b++) {
+        const weight=axis[a]*axis[b]
+        for (let j=0;j<2;j++) {
+          r[i+a*N][2*(i+b*N)+j]+=weight*rr[j]
+          t[i+a*N][2*(i+b*N)+j]+=weight*tt[j]
+        }
+      }
+    }
+  })
+  return {r,t,count:0}
 }
