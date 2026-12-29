@@ -141,7 +141,8 @@ vacuum impedance Z₀ and complex peak fields. Net flux or the mapped
 field norm cannot establish this bound. Without B a partial window
 returns missing_exterior_limit and withholds intervals. Other statuses
 are complete, conditional and no_resolved_modes. The intervals exclude
-measurement noise, pose error, reconstruction and modal solver errors.
+measurement noise, reconstruction and modal solver errors. Position
+error is excluded unless center_error_nm is specified below.
 
 Let w=(Hy,−Hx). Use the target real modes and power Gram matrix G of
 vectorlaunch. For mode i take the electric dual eᵢ from row i of G⁻¹
@@ -182,8 +183,8 @@ zero signed flux yet projects about 0.134 W in each direction.
 的影响见 coverage。用 exterior_norm_limit_W 和 source 给出上式中正定
 横向电磁场范数的独立上限 B。净通量或已测场本身不能提供这个上限。
 部分覆盖且缺少 B 时返回 missing_exterior_limit，不给出区间。
-其余状态为 complete、conditional 和 no_resolved_modes。区间不包含测量、
-配准、重建及模式求解误差。
+其余状态为 complete、conditional 和 no_resolved_modes。区间不包含测量、重建及模式求解误差。
+默认未计配准误差，另见下文。
 
 沿用目标模式功率矩阵 G，分别用逆矩阵第 i 行组合电场、第 i 列组合磁场。
 在未测区按上式积分得到 sensitivity_gram。单模正反向振幅各落在以补零
@@ -196,3 +197,94 @@ zero signed flux yet projects about 0.134 W in each direction.
 合成例 B=0.05 W 时振幅半径约 0.163811 √W，正向区间
 [0.005947,0.163814] W。测试另用 TE10 半面解析极限及达到边界的场核验，
 并构造了净功率为零、双向各投影约 0.134 W 的反例。
+
+## Bounded translation / 有界平移误差
+
+```js
+const portmesh=require('./os_photonics/portmesh.cjs');
+const grid=(w,h,a)=>Array.from({length:h},()=>Array.from({length:w},()=>[a,0]));
+const p={source:'synthetic strip',wavelength_nm:1000,spacing_nm:250,field_spacing_nm:250,
+  index_grid:Array.from({length:4},()=>Array(6).fill(1.5)),
+  fields:{Ex_V_m:grid(1,5,0),Hy_A_m:grid(1,5,0),Ey_V_m:grid(2,4,1e7),Hx_A_m:grid(2,4,-4e4)},
+  coverage:{center_nm:[-125,0],center_error_nm:[375,0],exterior_norm_limit_W:0.001,source:'synthetic budget'}};
+const r=portmesh(p);
+console.log(r.coverage.forward_W,r.coverage.registration.forward.max_measured_W[0]);
+```
+
+In coverage, center_error_nm=[dx,dy] gives independent nonnegative
+absolute position limits about center_nm on the target x and y axes.
+Supply coverage.source for the limits and any exterior norm budget.
+The entire window must stay inside the receiver at every allowed
+position. Omission means a fixed specified position. When there is no
+credible position limit, do not interpret the fixed-position result as
+a bound on the physical signal. Translations move all measured complex
+fields rigidly. This model excludes rotation, scale, axial phase changes
+and uncertainty of the measured values.
+
+A source control edge meeting a target control edge changes the overlap
+formula. In each axis partition the entire error interval at all such
+events, including both staggered families. With s and t source and target
+cell counts and pitches h and d the candidate centers are
+
+    ((j−t)d − (i−s)h)/2     for i=0,…,2s and j=0,…,2t.
+
+Within a partition rectangle every overlap area is bilinear in center
+coordinates. The measured modal amplitude vector and missing sensitivity
+Gram are therefore convex combinations of their values at the four
+vertices, using the same bilinear interpolation weights. A convex norm
+of the measured amplitudes, their change from nominal, or a linear
+functional of the Gram attains its maximum at a partition vertex.
+Evaluating the four corners of the original box alone can miss a peak.
+The solver rejects partitions exceeding 4096 vertices or 2,000,000
+estimated mode and fragment products. No sparse fallback is used.
+
+The regular launch and sensitivity_gram refer to the nominal center.
+registration.forward and .backward report the maximum zero-extended
+power and maximum complex amplitude **change** from nominal, with
+witness centers. max_diagonal and max_trace bound the missing-region
+sensitivity across the box. Without an exterior budget these measured
+diagnostics remain available but the full signal stays unresolved.
+
+With a common budget B valid at every allowed pose, let D be the maximum
+measured amplitude change for one direction, A the largest measured
+amplitude magnitude and T the exterior radius from the worst sensitivity.
+The reported power interval for nominal amplitude z is
+
+    [max(0, |z|−D−T)², (A+T)²].
+
+The same formula uses the coherent power norm for joint bounds.
+radius_sqrt_W covers both directions with the larger change plus T.
+exterior_radius_sqrt_W gives T separately. The center maximizing
+sensitivity need not maximize signal, so these are conservative bounds.
+No probability distribution for placement is assumed.
+
+The synthetic strip above spans x centers from −500 to 250 nm. Its
+zero-extended forward power peaks at 0.0166703 W at x=0, compared with
+0.00416756 and 0.0125027 W at the two endpoints. Including the 0.001 W
+exterior norm limit gives [0.00110153,0.0257541] W. The test checks
+this against the discrete TE10 sine and independently evaluates complex
+two-mode fields at off-vertex translations.
+
+在 coverage 内指定 center_error_nm=[dx,dy]，分别给出相对 center_nm 的
+横向绝对误差上限。coverage.source 记录位置界及窗外范数界的依据。
+全部允许位置都必须使源矩形留在接收面内。省略时按固定位置处理；
+若位置误差未知，不能将固定位置结果当作实际读数的保证。只考虑复场整体
+刚性平移，不含旋转、尺度、轴向相位变化及测量噪声。
+
+在两个方向分别用源和目标控制区边缘对齐的位置切分误差范围。上述候选
+坐标同时覆盖两族交错网格。每个小矩形内相交面积为双线性函数，故测量
+投影和未测区灵敏度矩阵都是四顶点值的凸组合。对振幅及相对名义变化量
+取范数，或对灵敏度矩阵取线性函数，其最大值必在某个分区顶点达到。
+只看原误差框四角可能漏峰。超过 4096 个顶点或估算的模式与相交块乘积数
+超过 200 万时拒绝计算。
+
+launch 与 sensitivity_gram 保持名义中心结果。registration 分方向给出
+补零场最大功率、相对名义振幅的最大变化及其位置。未给窗外范数界时保留
+这些诊断，不报完整信号区间。有适用于所有位置的共同上限 B 时，将最大
+配准振幅变化 D 和最坏窗外半径 T 一起计入上式。radius_sqrt_W 同时覆盖
+两个方向，exterior_radius_sqrt_W 单列 T。最坏位置未必相同，结果为保守界。
+
+合成窄条例的 x 中心范围为 −500 至 250 nm，补零场正向功率在内部 x=0
+达到 0.0166703 W，两端分别为 0.00416756 和 0.0125027 W。计入 0.001 W
+窗外范数界后，正向区间为 [0.00110153,0.0257541] W。测试用离散 TE10
+解析场及二维误差范围内非顶点位置的双模复场另行核验。
