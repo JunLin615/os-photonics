@@ -11,6 +11,32 @@ function index(n) {
   return pair;
 }
 
+// Only private immutable copies are reusable. A caller may edit or
+// reorder an input array between solves, even in a long-running worker.
+const checked = new WeakSet();
+function validate(rows) {
+  rows.forEach(([x,n,k],i) => {
+    index([n,k]);
+    check(Number.isFinite(x) && x>0 && (!i || x>rows[i-1][0]), "unordered wavelengths");
+  });
+}
+function prepare(spec) {
+  if (spec?.model || !Array.isArray(spec?.samples) || checked.has(spec.samples)) return spec;
+  const rows = Object.freeze(spec.samples.map(([w,n,k])=>Object.freeze([w,n,k])));
+  validate(rows);
+  checked.add(rows);
+  return {...spec,samples:rows};
+}
+
+function prepareStack(stack) {
+  const result={...stack};
+  for(const key of ["incident_n","substrate_n","exit_n"])
+    if(stack[key]!==undefined) result[key]=prepare(stack[key]);
+  for(const key of ["layers","back_layers"])
+    if(stack[key]!==undefined) result[key]=stack[key].map(l=>({...l,n:prepare(l.n)}));
+  return result;
+}
+
 // Piecewise linear interpolation of n and k in vacuum wavelength.
 function material(spec, w) {
   check(Number.isFinite(w) && w>0,"positive vacuum wavelength required");
@@ -20,12 +46,14 @@ function material(spec, w) {
   const rows = spec.samples;
   check(typeof spec.source==="string" && spec.source.trim() && Array.isArray(rows)
     && rows.length>0, "material needs source and samples");
-  rows.forEach(([x,n,k],i) => {
-    index([n,k]);
-    check(Number.isFinite(x) && x>0 && (!i || x>rows[i-1][0]), "unordered wavelengths");
-  });
+  if (!checked.has(rows)) validate(rows);
   check(w>=rows[0][0] && w<=rows.at(-1)[0], "outside material table");
-  const j = rows.findIndex(row => row[0]>=w);
+  let low=0,j=rows.length-1;
+  while (low<j) {
+    const mid=Math.floor((low+j)/2);
+    if(rows[mid][0]<w) low=mid+1;
+    else j=mid;
+  }
   const [x,n,k] = rows[j];
   if (x===w) return [n,k];
   const [u,a,b] = rows[j-1];
@@ -75,6 +103,7 @@ function analytic(spec,w) {
 
 module.exports = function materials({material:spec,wavelengths_nm}) {
   check(Array.isArray(wavelengths_nm) && wavelengths_nm.length, "missing wavelengths");
+  spec=prepare(spec);
   return {samples:wavelengths_nm.map(wavelength_nm=>{
     check(Number.isFinite(wavelength_nm) && wavelength_nm>0,"invalid vacuum wavelength");
     const result = spec?.model==="temperature" ? temperature(spec,wavelength_nm) :
@@ -84,6 +113,7 @@ module.exports = function materials({material:spec,wavelengths_nm}) {
       alpha_power_m_inv:4*Math.PI*k*1e9/wavelength_nm};
   })};
 };
+module.exports.prepareStack = prepareStack;
 module.exports.indexAt = material;
 module.exports.analytic = analytic;
 

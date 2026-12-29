@@ -219,6 +219,7 @@ function single({stack,quantity="T",layer_span,range_nm,angle_deg=0,polarization
     'Invalid angle or polarization')
   check(Number.isInteger(max_intervals) && max_intervals>=1 && max_intervals<=16384 &&
     Number.isFinite(tolerance) && tolerance>0 && tolerance<=1,'Invalid budget or tolerance')
+  stack=require("./materials.cjs").prepareStack(stack)
   const {media,thickness,solve,bounds}=configure(stack,method==="affine"?require("./affine.cjs"):undefined)
   check(method==='affine'||method==='reflection'||method==='transmission'||method==='taylor','Unknown enclosure method')
   const taylor=method==='taylor'

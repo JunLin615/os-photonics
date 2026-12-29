@@ -29,3 +29,16 @@ temperature of each ray on every iteration. Keep expansion_per_K explicit.
 1.5 和 0.5 W，合成不透明层消光系数随温升按相反斜率变化。用
 4/(4+k²) 吸收率独立求平衡，核对每路瓦数与共同温升。固定点
 收敛不代表平衡唯一或动态稳定。
+
+### Repeated tabulated evaluations / 表格复用
+
+The materials batch, design candidates and bandbound stack evaluations
+use private immutable copies of tabulated samples. Validate all knots
+before interpolation, even outside the requested band. Each subsequent
+lookup locates the first wavelength at or above the request by binary
+search. The bracket and linear interpolation convention are unchanged.
+A new request takes a fresh snapshot, including inside a Python session.
+
+材料批量求值、候选比较和谱带积分在单次计算内复用已校验的表格副本。
+同一会话下一次请求仍读取当前输入。越界波长、无序表格或负消光系数
+仍会被拒绝。复用不改变材料来源、适用波长范围或插值模型。
