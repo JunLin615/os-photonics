@@ -1,0 +1,3 @@
+id,angle_deg,polarization,saturated,sample_e_s,sample_bound_e_s,reference_e_s,reference_bound_e_s,dark_e_s,dark_bound_e_s
+mixed,50,p,false,21000,10,101000,0,1000,100
+satellite,50,p,false,26000,10,101000,0,1000,100

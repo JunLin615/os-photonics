@@ -968,3 +968,28 @@ static = solve(dict(task="crossed", wavelength_nm=600, period_nm=4, thickness_nm
                     harmonics=1, indices=[[1,3,1],[1,3,3],[1,1,1]],
                     static_cell=dict(subdivisions=8)))["result"]["static_cell"]
 assert static["graded"]["width"] < .006 < static["uniform"]["width"]
+
+# Import two calibrated detector profiles, preserving the same dark in
+# each sample/reference pair. This is a bound on means, not shot noise.
+from os_photonics.slits import read_slits
+from tempfile import TemporaryDirectory
+
+folder = Path(__file__).resolve().parents[1]/"examples"
+opts = dict(source="synthetic doublet", specimen="plate", instrument="slit",
+            matched=True, kind="synthetic", wavelength_unit="um")
+rates = folder/"paired_rates.csv"
+profiles = folder/"slit_weights.csv"
+imported = read_slits(rates, profiles, **opts)
+assert len(imported["import_evidence"]["rates_sha256"]) == 64
+low, high = solve(imported)["result"]["mean_T"]
+assert abs(low-(4*19890/99900-3*25110/100100)) < 1e-8
+assert abs(high-(4*20110/100100-3*24890/99900)) < 1e-8
+with TemporaryDirectory() as tmp:
+    bad = Path(tmp)/"invalid.csv"
+    for before, after in [("false", "true"), ("101000", "1100"), ("mixed,50", "mixed,47")]:
+        bad.write_text(rates.read_text(encoding="utf8").replace(before, after), encoding="utf8")
+        try:
+            read_slits(bad, profiles, **opts)
+        except ValueError:
+            continue
+        raise AssertionError("invalid slit experiment accepted")
