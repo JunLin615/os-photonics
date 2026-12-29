@@ -23,3 +23,13 @@ assert len(result["scenarios"]) == 16
 assert result["scores"][2] > result["scores"][1]+.005
 print(json.dumps(dict(corner_scores=result["scores"], selected=result["selected"],
                       binding=result["training"]["binding"], holdout=result["holdout"]["binding"])))
+
+for name in ("targets", "holdout_targets"):
+    check = solve(dict(task="marginbound", source=query["source"], stack=result["stack"],
+                       targets=query[name], layer_radius_nm=[4]*4, tolerance=2e-5,
+                       max_boxes=512))["result"]
+    lower, upper = check["minimum_margin"]
+    if name == "targets":
+        assert .15269 < lower <= result["training"]["binding"]["score"] <= upper < .15272
+    print(json.dumps(dict(process=name, interval=[lower, upper], boxes=check["visited"],
+                          decision=check["decision"], status=check["status"])))

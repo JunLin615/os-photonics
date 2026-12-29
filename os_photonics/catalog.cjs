@@ -161,6 +161,11 @@ module.exports = {
     "description": "Continuous witness and product ranges / 见证片与成品连续可行域",
     "guide": "docs/feasible.md"
   },
+  "marginbound": {
+    "group": "Design and data / 设计和数据",
+    "description": "Continuous fabrication margin / 连续工艺偏差余量",
+    "guide": "docs/marginbound.md"
+  },
   "waves": {
     "group": "Free-space fields / 自由空间场",
     "description": "scalar or vector angular spectrum / 标量或矢量角谱",
