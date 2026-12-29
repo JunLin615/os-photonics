@@ -97,3 +97,41 @@ optical cells and check the 16-cell map separately on three slices.
 反向入射总功率不变，偏移反号。12 层接收网格保持一阶矩，
 16 格光学解压成三层时顶面温升映射差约 3.39 µK。光学偏移随
 加密不单调，不能据此认定局部场已收敛。
+
+## Incident phase basis / 入射相位基函数
+
+```json
+{"task":"cubewave","basis":"incident","wavelength_nm":532,"pitch_nm":120,"cells":[{"ijk":[0,0,0],"n":[1,0.000001]}]}
+```
+
+The preceding method defaults to basis = "constant". Select "incident"
+for weak contrast when a coarse grid fails to resolve propagation phase.
+Within each cube at center R use E(x) = material_field exp(i k s·(x−R))
+for incident unit direction s. The testing function carries the conjugate
+phase. Replace T everywhere in K by T exp(−i t s·u), including all product
+derivatives. The right hand side becomes the incident field at R. The
+128-block budget now counts signed vector displacements without permutations.
+The dense system size is unchanged. Integration can cost substantially more.
+
+phase_coefficient_nm3 is χ material_field d³/(4π). moment_nm3 is its volume
+integrated equivalent after multiplying by ∏ sinc(t sᵢ/2). Use the coefficient
+in optical work with the incident center field. In direction v, radiate
+the coefficient times ∏ sinc(t (vᵢ−sᵢ)/2) with the same center phase as
+before. Absorbed power density remains constant per cell. The signed phase
+gradient does not model intravoxel heating gradients.
+
+For the synthetic case above, absorption divided by the weak-loss limit
+k Imχ d³ is 0.843428 with a constant basis and 0.99999956 with incident phase.
+With eight 60 nm cells covering the same cube these become 0.958847 and
+0.99999956. This removes the leading weak-contrast phase averaging error.
+The field can still deviate strongly from an incident wave. With n = 3+0.1i,
+a single incident-phase cell gives 1734.52 nm² absorption and eight
+constant cells give 2040.57 nm². Neither number certifies convergence.
+Use pitch refinement and compare both bases before interpreting resonances.
+
+默认 constant。弱反差粗网格可选 incident，在每格内沿入射方向保留背景介质中的
+传播相位，测试函数取共轭。块预算按有符号位移计算，未知数个数不变，积分成本上升。
+material_field 为格心系数，moment_nm3 包含格内相位积分。远场须使用
+phase_coefficient_nm3 和出射方向减入射方向的形状因子。每格吸收密度仍为常数。
+示例相对一阶弱损耗极限的吸收比从 0.843428 改善为 0.99999956。强反差和共振时
+场未必沿入射方向传播，仍需分别改变基函数和格距，不应据此判定空间收敛。
