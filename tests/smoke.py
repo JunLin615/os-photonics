@@ -1122,3 +1122,16 @@ mix, single = [item["result"] for item in solve([spectral_hold,dict(spectral_hol
 assert mix["equilibria"][0]["stability"] == "stable"
 assert single["equilibria"][0]["stability"] == "unstable"
 assert mix["transient"]["history"][-1]["temperature_K"] < 310.01 < single["transient"]["history"][-1]["temperature_K"]
+
+coherent_pixel = by_name["cubereceiver"]
+assert coherent_pixel["status"] == "computed"
+assert abs(coherent_pixel["solid_angle_sr"]-.225533706725) < 1e-10
+assert abs(coherent_pixel["beat_W"]*1e15+5.73367119) < 1e-6
+assert abs(coherent_pixel["plus_W"]-coherent_pixel["minus_W"]-coherent_pixel["beat_W"]) < 1e-26
+
+far = by_name["crossedgap"]
+assert far["error_frobenius"] < 2e-5
+cutoff = original_examples["crossedgap"]
+cutoff["device"]["period_nm"] = 595
+near = solve(cutoff)["result"]
+assert near["error_frobenius"] > .8

@@ -346,6 +346,11 @@ module.exports = {
     "description": "single sphere / 单球多极散射",
     "guide": "docs/mie.md"
   },
+  "cubereceiver": {
+    "group": "Scattering / 散射",
+    "description": "Finite coherent receiver for full cubes / 完整立方格远区相干接收",
+    "guide": "docs/cubereceiver.md"
+  },
   "cubewave": {
     "group": "Scattering / 散射",
     "description": "Galerkin scattering by complete cubes / 完整立方格体积分散射",
@@ -515,6 +520,11 @@ module.exports = {
     "group": "Scattering / 散射",
     "description": "Substrate collection microscopy / 基底侧散射成像",
     "guide": "docs/interfaceimage.md"
+  },
+  "crossedgap": {
+    "group": "Scattering / 散射",
+    "description": "Audit propagating diffraction cascades / 周期光栅间距与端口误差",
+    "guide": "docs/crossedgap.md"
   },
   "crossedports": {
     "group": "Scattering / 散射",
