@@ -95,3 +95,11 @@ layer_error_W、balance_error_W 分别与法向能流差所得逐层和总吸收
 逐层绝对误差之和加负功率截断量超过入射功率的 balance_rtol 倍，或
 光学闭合残差超过该比例时拒算，默认 1e−8。弱吸收时需特别检查截断量
 及各项误差。未做强制归一化。请保存输入、坐标、来源和诊断。本例无实测数据。
+
+## Finite-area transfer / 有限面积传递
+
+Set footprints=true to include cell_edges_m in heat. The vectors are the full x and y pixel edges in right-handed bench coordinates (m), accounting for subdivisions. The center and integrated watts still describe each pixel. Feed the result to the Physics transfer operation footprints. The edge cross product points into the stack and must oppose the receiving face normals. Check uncovered_indices, unmapped_W and area coverage. Point transfer is unchanged by default.
+
+[The area test](../examples/area_heat.py) integrates a triangle's nodal weight min(x/L,y/W) analytically over rectangles. With one subdivision, treating cells as points assigns 438.58 µW to that node. Integrating each cell's uniform density instead gives 376.72 µW. At four subdivisions, the latter is 378.45 µW. Even an exact overlap integral cannot reconstruct within-pixel illumination. Refine the source grid separately.
+
+有限面积输出保留中心及每个像素的积分瓦数，并给出两条完整边向量（米）。叉积指向膜系内部，须与接收面外法向相反。接收端采用均匀像素功率密度，能消除点采样跨越网格边界时的部分分配偏差，无法恢复像素内部的照明变化。仍需检查细分与覆盖。

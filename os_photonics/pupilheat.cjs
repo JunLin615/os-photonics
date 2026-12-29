@@ -111,7 +111,8 @@ function integrate(terms,nx,ny,sub) {
   return map;
 }
 
-module.exports=function pupilheat({device,origin_m,axes_bench,source,subdivisions=1,balance_rtol=1e-8}) {
+module.exports=function pupilheat({device,origin_m,axes_bench,source,subdivisions=1,balance_rtol=1e-8,footprints=false}) {
+  if (typeof footprints!=="boolean") throw Error("footprints must be boolean");
   axesCheck(axes_bench);
   if (!vec3(origin_m) || typeof source!=='string' || !source.trim()) throw Error('expected origin and source');
   if (!Number.isInteger(subdivisions) || subdivisions<1 || subdivisions>8 ||
@@ -161,7 +162,9 @@ module.exports=function pupilheat({device,origin_m,axes_bench,source,subdivision
   const centroid_m=total_W?origin_m.map((v,j)=>v+power_W.reduce((s,p,i)=>
     s+(points_m[i][j]-v)*(p/total_W),0)):null;
   if (centroid_m && !vec3(centroid_m)) throw Error('unresolved centroid');
-  return {heat:{frame:'bench',source,points_m,power_W,total_W},centroid_m,
+  const heat={frame:'bench',source,points_m,power_W,total_W};
+  if (footprints) heat.cell_edges_m=[X.map(v=>v*dx),Y.map(v=>v*dy)];
+  return {heat,centroid_m,
     shape:[ny,nx],layer_maps_W,layer_power_W,layer_error_W,balance_error_W,
     input_power_w:ref.input_power_w,layer_A:ref.layer_A,
     diagnostics:{...ref.diagnostics,clipped_W,cell_radius_m:Math.hypot(dx,dy)/2,

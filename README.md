@@ -179,7 +179,7 @@ Choose D500 using 42°, 45° and 48° only. Challenge it on disjoint angles incl
 
 ## Optional Physics exchange / 可选热学联算
 
-With [OS Physics at 64301a8](https://github.com/JunLin615/os-physics/tree/64301a8ee4e5c37ab6e2c23850d2ffc94068a7ee) checked out alongside this repository, install both locally with `python -m pip install . ../os-physics` (Python 3.10+). Run `python examples/joint.py`. A synthetic opaque absorber deposits 1 W on a triangle. Two 0.1 W/K links to a 300 K bath set the temperatures of a separate, co-located lossless probe. Physical displacement is prescribed zero. Both models use the same bench origin and axes. The example checks watts, first moment, coverage, distances, bath power, interpolated temperatures and thermal changes in probe properties.
+With [OS Physics at bc78947](https://github.com/JunLin615/os-physics/tree/bc789470e3305e43513e86fc8b3b9399725fafab) checked out alongside this repository, install both locally with `python -m pip install . ../os-physics` (Python 3.10+). Run `python examples/joint.py`. A synthetic opaque absorber deposits 1 W on a triangle. Two 0.1 W/K links to a 300 K bath set the temperatures of a separate, co-located lossless probe. Physical displacement is prescribed zero. Both models use the same bench origin and axes. The example checks watts, first moment, coverage, distances, bath power, interpolated temperatures and thermal changes in probe properties.
 
 两仓分别安装后可运行上述单向联算。合成热源在三角网格上的节点功率为 0.625、0.375、0 W，两个采样点的温度为 306.25、305 K。探测膜只感受温度变化，未求机械位移、泵浦自热迭代或实际设备性能。独立光学计算不依赖 Physics。
 
@@ -196,6 +196,8 @@ After installing both packages run `python examples/self_heat.py`. The reusable 
 Convergence uses the maximum unrelaxed temperature difference. A small relaxation cannot hide an unresolved result. Inspect status, history, both temperature arrays, projection distances and heat balance. There is no stability or uniqueness guarantee. The synthetic opaque film is independently checked against 0.1 ΔT = 8 / (4 + (2 + 0.02 ΔT)²), giving ΔT ≈ 9.128643 K.
 
 两仓联合安装后，可用上述脚本测试温度影响吸收、吸收反过来改变温度的稳态问题。线性热网络只含热导与恒温节点，所有光学损耗假设在膜面就地转热，基底和几何保持不变。膜层采用给定有效温区内的一阶折射率、消光系数及热膨胀系数。检查迭代状态、未松弛残差与功率平衡。超过步数返回 unresolved，越出材料范围直接报错。未证明解的唯一性与动态稳定性。
+
+For finite source areas run `python examples/area_heat.py`. The optional `footprints` output in [pupilheat](docs/pupilheat.md) lets Physics integrate the uniform power over each pixel rather than sample its center. 开启有限面积输出后，接收端按像素面积积分热源，仍需检验像素内部的功率密度近似。
 
 ## Development
 
