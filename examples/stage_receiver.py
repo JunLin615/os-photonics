@@ -38,6 +38,22 @@ def calibrate():
     return result
 
 
+def operating_ticks(result, read, half_angle_deg, approaches=(1, -1)):
+    """Encoder ticks of 0.01° in [44, 45.2] satisfying both channel limits."""
+    if not 0 <= half_angle_deg < 1 or not approaches:
+        raise ValueError("supply a narrow support and at least one direction")
+    offsets = [calibrated_angles(result, 0, d) for d in approaches]
+    accepted = []
+    for tick in range(4400, 4521):
+        reports = [read(angle_range_deg=[tick/100+l-half_angle_deg,
+                                         tick/100+h+half_angle_deg]) for l, h in offsets]
+        floor = min(r["signal"]["fraction"][0] for r in reports)
+        ceiling = max(r["pump"]["fraction"][1] for r in reports)
+        if floor >= .70 and ceiling <= .15:
+            accepted.append(dict(tick=tick, signal_floor=floor, pump_ceiling=ceiling))
+    return accepted
+
+
 if __name__ == "__main__":
     with open(sys.argv[1], encoding="utf8") as stream:
         model = json.load(stream)
@@ -62,3 +78,13 @@ if __name__ == "__main__":
     for a in (45, 49.75):
         assert not read(angle_deg=a)["signal"]["uncovered_W"]
     assert read(angle_range_deg=[45, 49.75])["signal"]["fraction"] == [0, 1]
+
+    # Evaluate the two settled directions separately. The light may have
+    # any angular distribution inside the stated support.
+    ticks = operating_ticks(fit, read, .05)
+    assert [r["tick"] for r in ticks] == list(range(4443, 4448))
+    assert not operating_ticks(fit, read, .08)
+    controlled = operating_ticks(fit, read, .08, (1,))
+    assert [r["tick"] for r in controlled] == list(range(4446, 4475))
+    print(json.dumps(dict(tick_deg=.01, either_direction_005=ticks,
+                          increasing_only_008=[controlled[0], controlled[-1]])))
