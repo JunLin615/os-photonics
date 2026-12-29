@@ -34,6 +34,42 @@ def support(box, weights):
     return [extreme(False),extreme(True)]
 
 
+def cover(cells, state, band, angles):
+    """Cover a closed box by closed cells. Return a gap witness if incomplete."""
+    start, end = band
+    bottom, top = angles
+    hits = []
+    edges = {start,end}
+    for c in cells:
+        if c["polarization"]!=state:
+            continue
+        l,h = c["range_nm"]
+        a,b = c["angle_range_deg"]
+        if h<start or l>end or b<bottom or a>top:
+            continue
+        hits.append(c)
+        edges.update((max(start,l),min(end,h)))
+    axis = sorted(edges)
+    if start==end:
+        axis.append(end)
+    # Between successive cuts every intersecting cell either spans
+    # the entire open strip or none of it. Closedness covers the seams.
+    for x,y in zip(axis,axis[1:]):
+        spans = sorted(tuple(c["angle_range_deg"]) for c in hits
+                       if c["range_nm"][0]<=x and y<=c["range_nm"][1])
+        current = bottom
+        for a,b in spans:
+            if a>current:
+                break
+            current = max(current,b)
+            if current>=top:
+                break
+        if not spans or spans[0][0]>bottom or current<top:
+            stop = min([a for a,b in spans if a>current]+[top])
+            return [],dict(polarization=state,range_nm=[x,y],angle_range_deg=[current,stop])
+    return [c["box"] for c in hits],None
+
+
 def read(table, rays, weights=None):
     """Compute separate marginal bounds and a signed weighted sum in W."""
     if table.get("format")!="front-film-rta-1" or not table.get("source") or not table.get("cells"):
@@ -51,19 +87,25 @@ def read(table, rays, weights=None):
     objectives = {q:{x:int(x==q) for x in "RTA"} for q in "RTA"}
     objectives["merit"] = weights
     result = {q+"_W":[0.,0.] for q in objectives}
-    missing = []
+    missing, gaps = [], []
     for j,ray in enumerate(rays):
-        if set(ray)!={"wavelength_nm","angle_deg","polarization","power_W"}:
-            raise ValueError("expected wavelength_nm, angle_deg, polarization and power_W")
-        w,a,p = ray["wavelength_nm"],ray["angle_deg"],ray["power_W"]
-        pol = ray["polarization"]
-        if not all(map(number,(w,a,p))) or w<=0 or abs(a)>=90 or p<0 or pol not in ("s","p","unknown"):
-            raise ValueError("invalid ray")
+        axes = set(ray)-{"polarization","power_W"}
+        if axes=={"wavelength_nm","angle_deg"}:
+            band = interval([ray["wavelength_nm"]]*2)
+            angles = interval([ray["angle_deg"]]*2)
+        elif axes=={"range_nm","angle_range_deg"}:
+            band, angles = interval(ray["range_nm"]),interval(ray["angle_range_deg"])
+        else:
+            raise ValueError("expected point or rectangular wavelength and angle support")
+        pol,p = ray.get("polarization"),ray.get("power_W")
+        if (not number(p) or p<0 or pol not in ("s","p","unknown") or band[0]<=0 or
+                angles[0]<=-90 or angles[1]>=90):
+            raise ValueError("invalid power, polarization or support")
         boxes = []
         for state in ("sp" if pol=="unknown" else pol):
-            hits = [c["box"] for c in table["cells"] if c["polarization"]==state and
-                    c["range_nm"][0]<=w<=c["range_nm"][1] and c["angle_range_deg"][0]<=a<=c["angle_range_deg"][1]]
-            if not hits:
+            hits,gap = cover(table["cells"],state,band,angles)
+            if gap:
+                gaps.append(dict(ray=j,**gap))
                 missing.append(j)
                 boxes = [{q:[0,1] for q in "RTA"}]
                 break
@@ -73,7 +115,7 @@ def read(table, rays, weights=None):
             bounds = result[name+"_W"]
             bounds[0] += p*min(x[0] for x in values)
             bounds[1] += p*max(x[1] for x in values)
-    return dict(result,source=table["source"],weights=weights,uncovered=missing,
+    return dict(result,source=table["source"],weights=weights,uncovered=missing,gaps=gaps,
                 incident_W=math.fsum(r["power_W"] for r in rays),
                 uncovered_W=math.fsum(rays[i]["power_W"] for i in missing))
 
