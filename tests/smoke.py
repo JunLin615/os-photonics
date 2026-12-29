@@ -2,6 +2,7 @@
 import json
 import subprocess
 import sys
+from pathlib import Path
 
 from os_photonics import solve
 
@@ -66,8 +67,6 @@ assert abs(back["R"] - 1/13) < 1e-12
 assert abs(tol["nominal"]["R"] - 0.20337791175) < 1e-10
 assert abs(table["rows"][0]["T"] - 0.96) < 1e-12
 
-from pathlib import Path
-
 surface = json.loads((Path(__file__).parent.parent / "examples/thermo.json").read_text())
 far, dispersion, cells, patches = [item["result"] for item in solve([
     dict(task="farfield", wavelength_nm=500, dx_nm=250, dy_nm=250,
@@ -100,3 +99,17 @@ assert abs(tm["R"] - 0.048828507468) < 1e-9
 assert max(map(abs, oblique["balance_error"])) < 1e-10
 assert abs(stokes["transmitted_W"][3] - 1) < 1e-12
 assert ports["unitary"] and ports["reciprocal"]
+
+csv_path = Path(__file__).parent.parent / "examples/vendor.csv"
+cmd = [sys.executable, "-m", "os_photonics.spectra", str(csv_path),
+       "--source", "synthetic", "--specimen", "witness", "--instrument", "ideal",
+       "--kind", "synthetic", "--wavelength-unit", "um", "--power-unit", "percent"]
+spectrum = json.loads(subprocess.check_output(cmd, text=True))
+assert len(spectrum["raw_sha256"]) == 64
+assert spectrum["rows"][0]["wavelength_nm"] == 532
+sample = solve(dict(task="beam", source="synthetic", spectrum=spectrum,
+                    rays=[dict(wavelength_nm=532, angle_deg=45, polarization="unpolarized",
+                               power_W=1, band="pump")]))["result"]
+assert sample["samples"][0]["R"] is None
+assert sample["samples"][0]["sigma_T"] == 0.002
+assert sample["bands"]["pump"]["transmission_bounds"] == [0.03, 0.03]

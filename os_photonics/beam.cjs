@@ -23,10 +23,10 @@ function beam({stack, spectrum, rays, source, summary=false}) {
   const samples = rays.map(ray=>{
     const {wavelength_nm:w,angle_deg:a,polarization:p,power_W:P,point_m:x,band} = ray;
     check(Number.isFinite(w) && w>0 && Number.isFinite(a) && Math.abs(a)<90
-      && ["s","p"].includes(p) && Number.isFinite(P) && P>0
+      && (["s","p"].includes(p) || (spectrum && p==="unpolarized")) && Number.isFinite(P) && P>0
       && typeof band==="string" && band.trim(), "invalid ray");
     if (!bands.has(band)) bands.set(band,{incident_W:0,uncovered_W:0,
-      reflected_W:0,transmitted_W:0,absorbed_W:stack ? 0 : null});
+      unknown_R_W:0,unknown_T_W:0,max_missing_R_W:0,max_missing_T_W:0,reflected_W:0,transmitted_W:0,absorbed_W:stack ? 0 : null});
     const sum = bands.get(band);
     sum.incident_W += P;
     let result;
@@ -46,20 +46,35 @@ function beam({stack, spectrum, rays, source, summary=false}) {
         row.angle_deg===a && row.polarization===p);
       if (!rows.length) {
         sum.uncovered_W += P;
+        sum.unknown_T_W += P;
+        sum.unknown_R_W += P;
+        sum.max_missing_R_W += P;
+        sum.max_missing_T_W += P;
         return null;
       }
-      const {R,T} = rows[0];
-      check(rows.length===1 && [R,T].every(v=>Number.isFinite(v) && v>=0 && v<=1)
-        && R+T<=1+1e-12, "ambiguous or inconsistent power data");
-      result = {...(computed ? rows[0] : {}),R,T,r:null,t:null,A:null};
+      const {R=null,T=null,sigma_R=null,sigma_T=null} = rows[0];
+      check(rows.length===1 && (R!==null || T!==null)
+        && [R,T].every(v=>v===null || (Number.isFinite(v) && v>=0 && v<=1))
+        && (R??0)+(T??0)<=1+1e-12, "ambiguous or inconsistent power data");
+      result = {...(computed ? rows[0] : {}),R,T,sigma_R,sigma_T,r:null,t:null,A:null};
     }
-    sum.reflected_W += P*result.R;
-    sum.transmitted_W += P*result.T;
+    if (result.R===null) {
+      sum.unknown_R_W += P;
+      sum.max_missing_R_W += P*(1-result.T);
+    }
+    else sum.reflected_W += P*result.R;
+    if (result.T===null) {
+      sum.unknown_T_W += P;
+      sum.max_missing_T_W += P*(1-result.R);
+    }
+    else sum.transmitted_W += P*result.T;
     return summary ? null : result;
   });
   for (const s of bands.values()) {
     s.transmission_bounds = [s.transmitted_W/s.incident_W,
-      (s.transmitted_W+s.uncovered_W)/s.incident_W];
+      (s.transmitted_W+s.max_missing_T_W)/s.incident_W];
+    s.reflection_bounds = [s.reflected_W/s.incident_W,
+      (s.reflected_W+s.max_missing_R_W)/s.incident_W];
   }
   const total_W = power_W.reduce((a,b)=>a+b,0);
   const centroid_m = total_W>0 ? [0,1,2].map(j=>points_m.reduce(

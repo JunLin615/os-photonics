@@ -1,0 +1,79 @@
+"""Import a single instrument/specimen power table from UTF-8 CSV."""
+import argparse
+import csv
+import hashlib
+import io
+import json
+import math
+from pathlib import Path
+
+
+def read_spectrum(path, *, source, specimen, instrument, kind, wavelength_unit,
+                  power_unit):
+    """Return a beam spectrum with explicit units and raw-file provenance."""
+    if kind not in ("measured", "synthetic"):
+        raise ValueError("kind must be measured or synthetic")
+    if any(not isinstance(s, str) or not s.strip() for s in (source, specimen, instrument)):
+        raise ValueError("source, specimen and instrument required")
+    if wavelength_unit not in ("nm", "um") or power_unit not in ("fraction", "percent"):
+        raise ValueError("unsupported units")
+    raw = Path(path).read_bytes()
+    data = csv.DictReader(io.StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
+    required = {"wavelength", "angle_deg", "polarization"}
+    columns = data.fieldnames or []
+    if (not required.issubset(columns) or len(columns) != len(set(columns))
+            or set(columns) - required - {"R", "T", "sigma_R", "sigma_T"}):
+        raise ValueError("invalid or duplicate headers")
+
+    def number(value):
+        x = float(value)
+        if not math.isfinite(x):
+            raise ValueError(f"nonfinite number at line {data.line_num}")
+        return x
+
+    rows, seen = [], set()
+    for record in data:
+        if None in record or None in record.values():
+            raise ValueError(f"ragged row at line {data.line_num}")
+        w = number(record["wavelength"]) * (1000 if wavelength_unit == "um" else 1)
+        angle = number(record["angle_deg"])
+        pol = record["polarization"].strip()
+        if not math.isfinite(w) or w <= 0 or abs(angle) >= 90 or pol not in ("s", "p", "unpolarized"):
+            raise ValueError(f"invalid conditions at line {data.line_num}")
+        key = (w, angle, pol)
+        if key in seen:
+            raise ValueError(f"duplicate conditions at line {data.line_num}")
+        seen.add(key)
+        row = dict(wavelength_nm=w, angle_deg=angle, polarization=pol, line=data.line_num)
+        for field in ("R", "T", "sigma_R", "sigma_T"):
+            if record.get(field, "").strip():
+                value = number(record[field]) / (100 if power_unit == "percent" else 1)
+                if value < 0 or (field.startswith("sigma_") and field[-1] not in row):
+                    raise ValueError(f"invalid {field} at line {data.line_num}")
+                row[field] = value
+        if not {"R", "T"}.intersection(row) or row.get("R", 0) + row.get("T", 0) > 1 + 1e-12:
+            raise ValueError(f"missing or inconsistent power at line {data.line_num}")
+        rows.append(row)
+    if not rows:
+        raise ValueError("empty spectrum")
+    return dict(source=source, kind=kind, specimen=specimen, instrument=instrument,
+                raw_sha256=hashlib.sha256(raw).hexdigest(), rows=rows,
+                input_wavelength_unit=wavelength_unit, input_power_unit=power_unit)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("path")
+    for name in ("source", "specimen", "instrument"):
+        parser.add_argument("--" + name, required=True)
+    parser.add_argument("--kind", required=True, choices=["synthetic", "measured"])
+    parser.add_argument("--wavelength-unit", required=True, choices=["nm", "um"])
+    parser.add_argument("--power-unit", required=True, choices=["fraction", "percent"])
+    try:
+        print(json.dumps(read_spectrum(**vars(parser.parse_args())), allow_nan=False))
+    except (OSError, ValueError, csv.Error) as exc:
+        parser.error(str(exc))
+
+
+if __name__ == "__main__":
+    main()
