@@ -1,0 +1,52 @@
+"""Historical published measurements with hypothetical rounding budgets."""
+import json
+from os_photonics.paired import solve
+
+# K. D. Mielenz, J. Res. NBS 76A (1972), Table 2. Transcription of
+# dimensionless apparent transmittances only. See docs/paired.md.
+pairs = [(.10399,.10303),(.31362,.31211),(.58981,.58588)]
+
+
+def replay(radius):
+    rows = [dict(id=str(i+1),A=x,B=y,error_A=radius,error_B=radius,
+                 split="fit" if i<2 else "holdout") for i,(x,y) in enumerate(pairs)]
+    case = dict(kind="published",source="https://doi.org/10.6028/jres.076A.040 Table 2",
+                configuration_a="f/5 limiting lens 1",configuration_b="f/5 limiting lens 2",
+                budget_source=f"assumed absolute half width {radius} per printed reading",
+                rows=rows,gain_range=[0,2],offset_range=[-1,1])
+    return solve(**case), solve(**dict(case,offset_range=[0,0]))
+
+
+exact,gain_only = replay(0)
+(x,y),(u,v),(w,t) = pairs
+prediction = y+(v-y)*(w-x)/(u-x)
+assert gain_only["status"]=="excluded"
+assert abs(exact["holdout"][0]["predicted_B"][0]-prediction)<1e-12
+assert abs(prediction-t-.001695368506416)<1e-12
+rounded,gain_only = replay(.000005)
+assert gain_only["status"]=="excluded"
+assert .0016 < rounded["holdout"][0]["gap"] < .0017
+wide,_ = replay(.0005)
+assert wide["holdout"][0]["status"]=="overlap"
+print(json.dumps(dict(rounded=rounded,wide=wide)))
+
+# Synthetic reference. Independent slope sweep checks the envelope extrema
+# and the impact of keeping slope and offset correlated.
+trial = dict(kind="synthetic",source="control",configuration_a="A",configuration_b="B",
+             budget_source="synthetic",gain_range=[0,2],offset_range=[-.25,.25])
+rows = [dict(id=str(i),A=x,B=y,error_A=0,error_B=.05,split="fit")
+        for i,(x,y) in enumerate([(.2,.3),(.5,.5),(.8,.7)])]
+rows.append(dict(id="test",A=.6,B=.5,error_A=.02,error_B=0,split="holdout"))
+out = solve(**trial,rows=rows)
+lower,upper = [],[]
+for j in range(20001):
+    g = j/10000
+    a = max([-.25]+[r["B"]-.05-g*r["A"] for r in rows[:-1]])
+    b = min([.25]+[r["B"]+.05-g*r["A"] for r in rows[:-1]])
+    if a<=b:
+        lower.append(.58*g+a)
+        upper.append(.62*g+b)
+l,h = out["holdout"][0]["predicted_B"]
+assert abs(min(lower)-l)<1e-4 and abs(max(upper)-h)<1e-4
+rows[-1]["B"] = .95
+assert solve(**trial,rows=rows)["holdout"][0]["predicted_B"] == [l,h]
