@@ -27,3 +27,28 @@ const deep=solve({...q,pairs:10000})
 check(deep.bands[0].T.every(Number.isFinite))
 const x=direct(q,532,10,.999,.999)
 check(x>.35)
+
+// Every sign combination, independent errors on all eight layers.
+for(const polarization of ["s","p"]){
+  const t={...q,polarization,pairs:4,range_deg:[3,3],high_scale:[1,1],low_scale:[1,1],
+    bands_nm:[532,550,640].map(v=>[v,v]),layer_radius_nm:.05}
+  const results=solve(t)
+  for(const b of results.bands){
+    const wavelength_nm=b.range_nm[0]
+    const ideal=direct(t,wavelength_nm,3,1,1)
+    const g=Math.acosh(Math.max(1,Math.abs((b.half_trace[0]+b.half_trace[1])/2)))
+    for(let mask=0;mask<256;mask++){
+      const layers=Array.from({length:8},(_,i)=>{
+        const n=i%2?t.low_n:t.high_n
+        return {n,thickness_nm:532/(4*n)+((mask>>i)&1?.05:-.05)}
+      })
+      const T=film({incident_n:t.low_n,substrate_n:t.low_n,polarization,
+        layers,wavelength_nm,angle_deg:3}).T
+      check(T>=b.T[0]&&T<=b.T[1])
+      const shift=Math.abs(Math.sqrt(1/T-1)-Math.sqrt(1/ideal-1))
+      check(shift<=b.scaled_error*Math.exp(4*g)+1e-9)
+    }
+  }
+}
+const budget=solve({...q,pairs:10000,layer_radius_nm:20})
+check(budget.bands.every(b=>b.T[0]===0&&b.T[1]===1))

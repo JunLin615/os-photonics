@@ -7,7 +7,7 @@ from read_envelope import instrument, exposure
 from blocking_pairs import interpolate
 
 
-def audit(table, angle):
+def audit(table, angle, *, design=532, pairs=160, radius=0., pieces=1):
     settings = request()
     options = settings["exposure"]
     options["pump_delivery"] = 1.
@@ -15,10 +15,12 @@ def audit(table, angle):
     assert not result["signal"]["uncovered_W"] and not result["pump"]["uncovered_W"]
     bands = [table["pump_nm"]]+[[l, l+1] for l in range(550, 900)]
     case = solve(dict(task="examples"))["pairband"]
-    both = solve([dict(case, polarization=p, range_deg=[0, angle], bands_nm=bands)
-                  for p in ("s", "p")])
-    s, p = [r["result"]["bands"] for r in both]
-    pump = max(s[0]["T"][1], p[0]["T"][1])
+    trials = solve([dict(case, polarization=p, design_nm=design, pairs=pairs,
+                         layer_radius_nm=radius, bands_nm=bands,
+                         range_deg=[angle*j/pieces, angle*(j+1)/pieces])
+                    for j in range(pieces) for p in ("s", "p")])
+    bounds = [r["result"]["bands"] for r in trials]
+    pump = max(rows[0]["T"][1] for rows in bounds)
     spectrum = table["receiver"]["power_W_nm"]["rows"]
     qe = table["receiver"]["quantum_efficiency"]["rows"]
     assert all(float(w).is_integer() for w, _ in spectrum+qe)
@@ -31,15 +33,16 @@ def audit(table, angle):
     for i, (l, h) in enumerate(bands[1:], 1):
         mass = (weight(l)+4*weight((l+h)/2)+weight(h))/6
         total += mass
-        loss += mass*(1-min(s[i]["T"][0], p[i]["T"][0]))
+        loss += mass*(1-min(rows[i]["T"][0] for rows in bounds))
     fraction = result["signal"]["fraction"][0]-loss/total
     signal = [fraction*table["unfiltered_e_s_per_W"]*result["signal"]["incident_W"],
               result["signal"]["detected_e_s"][1]]
-    assert fraction > .70
+    assert fraction > 0
     e = exposure(signal, result["exposure"]["pump_e_s"], dict(options, pump_delivery=pump))
-    print(json.dumps(dict(relay_deg=angle, leakage_factor=pump,
+    print(json.dumps(dict(relay_deg=angle, design_nm=design, pairs=pairs, radius_nm=radius,
+                          leakage_factor=pump,
                           signal_lower=fraction, window_s=e["common_time_s"])))
-    return e["common_time_s"]
+    return e["common_time_s"], fraction
 
 
 def witness(table):
@@ -62,6 +65,12 @@ def witness(table):
 if __name__ == "__main__":
     with open(sys.argv[1], encoding="utf8") as stream:
         model = json.load(stream)
-    assert audit(model, 5) is not None
-    assert audit(model, 6) is None
+    window, fraction = audit(model, 5)
+    assert window and fraction > .70
+    assert audit(model, 6)[0] is None
+    assert audit(model, 5, radius=.003)[1] > .70
+    window, fraction = audit(model, 5, radius=.005)
+    assert window and fraction < .70
+    window, fraction = audit(model, 10, design=536, pairs=210, radius=.001, pieces=5)
+    assert window and fraction > .70
     witness(model)

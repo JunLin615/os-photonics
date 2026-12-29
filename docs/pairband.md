@@ -11,7 +11,7 @@ scale. low_scale and high_scale can vary independently but repeat across
 the stack. range_deg is measured in the incident low-index medium.
 Supply s or p and inclusive wavelength intervals in nm. Both layer
 phases must stay in (0,π). No substrate back face, absorption, interface
-roughness, dispersion or pair-to-pair fabrication drift.
+roughness or dispersion. Default independent additive thickness error is zero.
 
 Use Snell angles and phases δᵢ = 2π nᵢ dᵢ cos θᵢ / λ. For high/low
 admittance ratio y and a=(y+1/y)/2, the pair half trace is
@@ -36,3 +36,41 @@ compare the ordinary film recursion and the matched p-admittance limit.
 0–6° 的包络不足以确认。第三项用具体成品和 10° 激发光线直接求解，
 并检查最短 0.1 μs 内仅激发光的平均电荷是否已超过 20000 电子。
 6° 包络不足不等同于 6° 已有实际失败工况。无真实样机或测量数据。
+
+## Independent layer errors / 逐层独立厚度误差
+
+layer_radius_nm adds a symmetric absolute deviation to every physical
+thickness **after** the common material scales. Each sign and magnitude
+can differ. nominal reports the bounds without that deviation. half_trace
+still describes the repeated nominal pair. No probability law is used.
+
+In the low-index power basis a lossless pair M has determinant one and
+SU(1,1) form. For off-diagonal magnitude b the spectral norm is
+√(1+b²)+b and T=1/(1+b²). Changing both phases by at most u and v
+perturbs each pair by at most ε=max(y,1/y)(u+v) in spectral norm.
+This follows by telescoping the two unitary phase rotations between
+the two high/low basis changes. Their condition factor is max(y,1/y).
+
+At a fixed setting put g=acosh(max(1,|x|)). Bound every run of j≤N
+nominal pairs by ‖Mʲ‖ ≤ C exp(jg). A uniform C is √(1+m²)+m with
+m=N√Fmax, replacing N by min(N,1/√(1−max|x|²)) strictly inside the
+pass band. In a stop band one can also use C=max(1,√Fmax/sinh(gmin))
+by bounding bⱼ ≤ C sinh(jg). Expand the ordered perturbed product.
+Each term containing k errors leaves k+1 nominal runs. Summing all
+placements bounds the norm difference divided by exp(Ng) by
+
+    scaled_error = C [(1+C ε exp(−gmin))ᴺ − 1].
+
+Use this bound on the scaled off-diagonal magnitude. For |x|≥1,
+exp(−Ng)|U| is a decreasing sum exp(−g)+exp(−3g)+…+exp(−(2N−1)g).
+Use interval endpoints before restoring exp(Ng). A divergent numerical
+upper estimate returns null for scaled_error and [0,1] for T.
+The bound may be loose, particularly near a band edge.
+Tests enumerate all 256 error signs for four pairs at three wavelengths.
+
+原方案的 10° 具体反例在最短曝光内仅激发光就产生约 38487 电子。
+`python examples/relay_angle.py envelope.json` 再比较逐层误差。
+160 对、0–5° 时，±0.005 nm 的保守信号下界跌破 70%，即使曝光
+窗口仍存在。把设计波长移至 536 nm 并取 210 对，0–10° 分五段后，
+±0.001 nm 的独立半径仍可同时保证曝光和 70% 指标。该极小数值
+仅用于检验算法，尚无任何工艺证据支持其可制造性。
