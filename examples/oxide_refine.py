@@ -68,3 +68,18 @@ if __name__ == "__main__":
         assert .316 < old["thin"][0] < .317 and .674 < revised["thin"][0] < .676
         assert revised["nominal"][-1] > .70 and revised["thick"][1] < .58
         print(json.dumps(dict(angles=angles,original=old,frozen=revised,step_change=change)))
+
+
+        # Enclose the entire count integral at the nominal 50 degree point.
+        case = dict(task="bandbound",stack=coating(FROZEN),range_nm=[550,900],
+                    angle_deg=50,receiver=detector_curves(),max_intervals=256,tolerance=.0025)
+        bands = {}
+        for method in ("transmission","taylor"):
+            outputs = run([dict(case,method=method,polarization=p) for p in ("s","p")])
+            if method == "taylor":
+                assert all(o["result"]["status"] == "bounded" for o in outputs)
+            bands[method] = [sum(o["result"]["mean_T"][i] for o in outputs)/2 for i in range(2)]
+        low, high = bands["taylor"]
+        assert .70 < low < revised["nominal"][-1] < high < .703
+        assert bands["transmission"][0] < .70 < bands["transmission"][1]
+        print(json.dumps(dict(nominal_50_deg=bands)))
