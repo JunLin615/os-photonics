@@ -239,6 +239,7 @@ if __name__ == "__main__":
                 rate = r["unfiltered_e_s"]/r["incident_W"]
                 channels.append(dict(angles=[lo, hi], polarization=case["polarization"],
                                      T=r["mean_T"], midpoint=r["midpoint_T"],
+                                     layer_coefficients=r["layer_coefficients"],
                                      shared_gain=r["shared_gain"], panels=len(r["intervals"]),
                                      width_status=r["status"]))
         envelope = {"schema": "os-photonics/receiver-envelope/1", "source": "synthetic revised plate",
@@ -256,6 +257,10 @@ if __name__ == "__main__":
         result = instrument(envelope, example)
         assert result["pump"]["fraction"][1] < .15
         assert result["signal"]["fraction"][0] > .7
+        same = instrument(envelope, dict(example, common_signal_footprint=True))
+        assert same["signal"]["supported_rows"] == 2
+        assert same["signal"]["fraction"][0] >= result["signal"]["fraction"][0]
+        print(json.dumps(dict(registered_signal=same["signal"])))
         missing = instrument(envelope, dict(example, scale_range=[.99, 1.01]))
         assert missing["signal"]["fraction"] == [0, 1] and not missing["pump"]["uncovered_W"]
         extra = dict(example["signal"][0], angle_deg=42)

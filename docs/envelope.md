@@ -142,3 +142,24 @@ This assumes a diagonal intensity response with no downstream analyzer.
 (1−2δ)×0.728888 + 2δ×0.553011。δ=0.08 可证下界超过 0.70，
 δ=0.09 则不够。两偏振须共用既定谱形，不能由全带平均偏振占比
 推断随波长变化的偏振分布。
+
+### Same coating footprint / 同片同位置
+
+Set common_signal_footprint=true only if all signal rays share the
+same layer departures over the illuminated area. The table carries
+dimensionless signed layer_coefficients C from the [affine calculation](bandbound.md),
+front first, then a zero for a finite substrate, then the rear coating.
+For normalized errors |uᵢ|≤1, each ray lower bound L may be increased
+by Σ(|Cᵢ|−Cᵢ uᵢ). Combine C with incident power fractions before minimizing.
+The reader reports the extra channel_gain and number of supported_rows.
+Only explicit s,p rays with one matching bound valid throughout the
+ray's angular range contribute. Other rays retain their independent
+bounds. Older tables without coefficients yield no improvement.
+Keep coefficients attached to the exact stack, scale and radius ranges
+and detector response used for their calculation.
+
+默认不假设各光线照射同一位置。声明同一工艺误差后，独立读取器才使用
+各信号角区间的有符号系数。stage_receiver.py 另用合成数据核对公式。
+两路等功率的下界同为 0.60，系数分别为 +0.07 和 −0.05，独立时只能
+保证 0.60，共享同层误差时可保证约 0.65。移出覆盖角的功率保持未知。
+不能将同批次或同一片不同位置自动当成相同误差。
