@@ -17,7 +17,7 @@ module.exports.ray=function(stack,angle_deg,r,p,ai,ae){
   const first=mul(r.t,minus(g))
   const t=scale(div(first,denominator),ae/ai)
   const v=div(coefficient,denominator)
-  return {g,p,A:plate({...stack,angle_deg}).A,R:{a:add(prompt,scale(v,mu)),b:v,y:ai},T:{a:t,b:mul(t,g),y:ae}}
+  return {g,p,A:plate({...stack,angle_deg}).A,R:{a:add(prompt,scale(v,mu)),b:v,y:ai},T:{first:scale(first,ae/ai),a:t,b:mul(t,g),y:ae}}
 }
 
 module.exports.integrate=function(rows,mu,dk,slit,xr,xt,norm){
@@ -45,5 +45,51 @@ module.exports.integrate=function(rows,mu,dk,slit,xr,xt,norm){
     if(slit)out['slit_'+key]=passed*dk*width/(2*Math.PI*norm)
   }
   out.A=rows.reduce((s,r)=>s+r.p*r.A,0)/norm
+  return out
+}
+
+// Group return pairs by their order difference. The equal-order
+// correlation gives the constant, and each angular row contributes
+// its own geometric tail for the positive differences.
+module.exports.envelope=function(rows,dk,slit,norm,query){
+  const width=slit[1]-slit[0],center=slit[1]/2+slit[0]/2
+  const [lo,hi]=query.range
+  let base=0,curvature=0
+  const terms=rows.map((u,i)=>{
+    let sum=[0,0]
+    rows.forEach((v,j)=>{
+      const d=(i-j)*dk,z=d*width/2
+      const adm=.5*(u.T.y/v.T.y+v.T.y/u.T.y)
+      const w=adm*Math.sqrt(u.p*v.p)*(z?Math.sin(z)/z:1)*dk*width/(2*Math.PI*norm)
+      const equal=div(cross(u.T.first,v.T.first),minus(cross(u.g,v.g)))
+      sum=add(sum,scale(mul(equal,[Math.cos(d*center),Math.sin(d*center)]),w))
+    })
+    base+=sum[0]
+    const a=mul(sum,u.g),g=Math.hypot(...u.g)
+    curvature+=4*Math.hypot(...a)*g/(1-hi*g)**3
+    return {a,g:u.g}
+  })
+  const at=m=>terms.reduce((s,{a,g})=>s+2*m*div(a,minus(scale(g,m)))[0],base)
+  const n=128,h=(hi-lo)/n,error=curvature*h*h/8
+  const samples=Array.from({length:n+1},(_,j)=>at(lo+j*h))
+  const bound=[Math.min(...samples)-error,Math.max(...samples)+error]
+  if(!bound.every(Number.isFinite))throw Error("Unresolved coherence range")
+  const out={source:query.source,range:query.range,bound,interpolation_error:error,samples}
+  if(query.observed_T){
+    const [a,b]=query.observed_T,possible=[]
+    for(let i=0;i<n;i++){
+      const v=samples[i],d=samples[i+1]-v
+      let l=0,r=1
+      if(d){
+        const x=(a-error-v)/d,y=(b+error-v)/d
+        l=Math.max(0,Math.min(x,y));r=Math.min(1,Math.max(x,y))
+      }else if(v<a-error||v>b+error)continue
+      if(l>r)continue
+      const x=lo+(i+l)*h,y=lo+(i+r)*h
+      if(possible.length&&x<=possible.at(-1)[1])possible.at(-1)[1]=y
+      else possible.push([x,y])
+    }
+    Object.assign(out,{observed_T:query.observed_T,possible})
+  }
   return out
 }

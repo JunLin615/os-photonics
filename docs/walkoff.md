@@ -729,3 +729,37 @@ integrate bare-interface Fresnel fields at 48 common phases for μ=0 and
 同阶路径的不同方向仍需相干叠加。上例中总透射约 0.715786，狭缝内约
 0.207993。仅适用于固定结构与光束，最多 256 个初始角谱样本，不同时
 扫描厚度、位置或双束相干度。无法由此推断真实谱宽或粗糙面散射。
+
+### Ambiguous coherence / 相干度多解
+
+```json
+{"task":"walkoff","waist_nm":100000,"source":"synthetic","stack":{"substrate_n":3,"wavelength_nm":532,"substrate_thickness_nm":107.32360305776318,"coherence":0.5,"polarization":"s"},"angular_samples":64,"slit_nm":[-400000,400000],"slit_coherence":{"source":"synthetic","range":[0,1],"observed_T":[0.61,0.611]}}
+```
+
+slit_coherence.range must include the nominal μ. Supply source and
+optionally observed_T, a background-corrected interval for transmitted
+slit power divided by incident power. Angular outputs retain the nominal
+setting. angular.slit_coherence reports 129 uniform samples, an enclosing
+bound and, with an observation, possible as a list of outer intervals.
+An empty list means incompatibility within this fixed model. Verify
+angular resolution before excluding any parameters.
+
+Let Kᵢⱼ include the slit kernel, incident weights and first-pass product
+divided by 1−gᵢgⱼ*. Group return pairs by order difference. The slit
+fraction is ΣKᵢⱼ + 2 Re Σ aᵢ μ/(1−μgᵢ), with aᵢ=gᵢΣⱼKᵢⱼ.
+For upper endpoint H the absolute second derivative is bounded by
+4 Σ |aᵢgᵢ|/(1−H|gᵢ|)³. Enlarge each chord by that bound times
+the squared interval width divided by eight and intersect with the reading.
+This covers interpolation on the fixed angular grid. It omits rounding,
+model, calibration and angular discretization errors.
+
+At normal incidence a wide beam sees interface reflectance 1/4.
+With cos of round-trip phase 16/65, the plane-wave mean is
+0.6(1−h²)/(1−32h/65+h²), h=μ/4. It peaks at μ=0.5, near 0.619048.
+The finite slit example gives possible μ near [0.15847,0.17833]
+and [0.81522,0.83428]. Endpoint scans alone miss both.
+
+合成例中透射比例为 0.610–0.611 时，保留相干度约 0.15847–0.17833
+与 0.81522–0.83428 两段。只算两端或假设单调都会误判。输入需按入射
+功率归一化并含读数误差，输出为固定角谱上的保守可行外包。没有观测时
+仅给正向范围。内插界不含角谱截断、离散和仪器模型误差。

@@ -1658,3 +1658,9 @@ mixed = solve(common_plate)["result"]["angular"]
 assert mixed["status"]=="sampled" and abs(mixed["slit_T"]-.20799273345)<1e-9
 assert abs(mixed["R"]+mixed["T"]+mixed["A"]-1)<1e-10
 print("Common plate phase", mixed["T"],mixed["slit_T"],mixed["A"])
+
+two_intervals = {"task":"walkoff","waist_nm":100000,"source":"synthetic","stack":{"substrate_n":3,"wavelength_nm":532,"substrate_thickness_nm":107.32360305776318,"coherence":0.5,"polarization":"s"},"angular_samples":64,"slit_nm":[-400000,400000],"slit_coherence":{"source":"synthetic","range":[0,1],"observed_T":[0.61,0.611]}}
+coherence_fit = solve(two_intervals)["result"]["angular"]["slit_coherence"]
+a, b = coherence_fit["possible"]
+assert .15<a[0]<a[1]<.18 and .81<b[0]<b[1]<.84
+print("Coherence intervals",a,b)
