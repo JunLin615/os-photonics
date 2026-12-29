@@ -59,6 +59,7 @@ jobs:
           python "$GITHUB_WORKSPACE/examples/relay_angle.py" envelope.json
           python "$GITHUB_WORKSPACE/examples/plate_map.py" envelope.json
           python "$GITHUB_WORKSPACE/examples/plate_modes.py" envelope.json
+          python "$GITHUB_WORKSPACE/examples/window_probe.py" envelope.json
           python "$GITHUB_WORKSPACE/examples/cylinder_channels.py"
           python "$GITHUB_WORKSPACE/examples/index_witness.py"
           python "$GITHUB_WORKSPACE/benchmarks/strip_array.py"
