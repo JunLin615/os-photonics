@@ -421,6 +421,11 @@ module.exports = {
     "description": "Conical multilayer grating / 锥形入射多层条纹光栅",
     "guide": "docs/conical.md"
   },
+  "interfaceimage": {
+    "group": "Scattering / 散射",
+    "description": "Substrate collection microscopy / 基底侧散射成像",
+    "guide": "docs/interfaceimage.md"
+  },
   "modes": {
     "group": "Modes and ports / 模式与端口",
     "description": "TE and TM slab modes / 平板模式",
@@ -620,6 +625,11 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "Fourier vector rectangle modes / 矩形芯矢量谐波模式",
     "guide": "docs/rectvector.md"
+  },
+  "rectfacet": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Vector rectangular guide facets / 矩形波导矢量端面",
+    "guide": "docs/rectfacet.md"
   },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",
