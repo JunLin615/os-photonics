@@ -149,3 +149,56 @@ for (const bad of [{offset_nm:[1,2]},{rotation_rad:null}]) {
   check(failed);
 }
 }
+
+// Connect the centered dielectric lead to the actual flanged aperture.
+{
+const grid=x=>Array.from({length:3},()=>Array(12).fill([x,0]));
+const input={wavelength_nm:1000,box_nm:[750,400],n_exterior:1,polarization:'Ey',
+  guide:{core_nm:[450,200],n_core:1.8,n_clad:1.2},
+  receive:{na:0.9,uncertainty:{phase_rad:0.05,rotation_rad:0.1},ex:grid(0),ey:grid(1)}};
+const r=rectopen(input);
+const f=r.fine,q=r.receive_mode;
+check(f.lead.above_cladding && f.lead.rectfacet_sign===-1);
+near(f.radiated_W+f.R,1);
+check(r.green.r_error<0.0002 && Math.abs(f.radiated_W-f.prescribed_W)>0.3);
+check(q.eta>0.6 && q.eta<0.63);
+const {guide,...plain}=input;
+const bulk=rectopen({...plain,n_guide:1.2});
+const homogeneous=rectopen({...input,guide:{...guide,n_core:1.2}});
+for (let j=0;j<2;j++) {
+  near(homogeneous.fine.r[j],bulk.fine.r[j]);
+  near(homogeneous.receive_mode.amplitude_sqrt_W[j],bulk.receive_mode.amplitude_sqrt_W[j]);
+}
+const reverse=rectopen({...input,box_nm:[400,750],polarization:'Ex',
+  guide:{...guide,core_nm:[200,450]},receive:{na:0.9,ex:grid(1),ey:grid(0)}});
+near(reverse.fine.R,f.R);
+near(reverse.receive_mode.eta,q.eta);
+check(reverse.fine.lead.rectfacet_sign===1);
+const best=rectopen({...input,receive:q.matched}).receive_mode;
+near(best.guided_W,q.pixel_limit);
+near(best.amplitude_sqrt_W[1],0);
+
+// Independent per-pixel phase and polarization errors on the given y launch.
+function disturbed(x) {
+  return grid(0).map((row,i)=>row.map((_,j)=>{
+    const p=((i+j)%2?1:-1)*0.05,theta=(j%3?1:-1)*0.1;
+    const a=x?-Math.sin(theta):Math.cos(theta);
+    return [a*Math.cos(p),a*Math.sin(p)];
+  }));
+}
+const perturbed=rectopen({...input,receive:{na:0.9,ex:disturbed(true),ey:disturbed(false)}}).receive_mode;
+const s=q.sensitivity;
+near(perturbed.incident_W,q.incident_W);
+check(perturbed.eta>=s.eta_interval[0] && perturbed.eta<=s.eta_interval[1]);
+const phase=v=>Math.atan2(v.amplitude_sqrt_W[1],v.amplitude_sqrt_W[0]);
+check(Math.abs(phase(perturbed)-phase(q))<=s.phase_error_rad);
+const dark=rectopen({...input,receive:{...input.receive,ex:grid(1),ey:grid(0)}}).receive_mode;
+near(dark.eta,0);
+check(dark.sensitivity.phase_error_rad===null);
+for(const bad of [{n_guide:1.2},{guide:{...guide,core_nm:[750,300]}},
+  {receive:{...input.receive,uncertainty:{phase_rad:-1,rotation_rad:0}}}]) {
+  let failed=false;
+  try {rectopen({...input,...bad});} catch {failed=true;}
+  check(failed);
+}
+}

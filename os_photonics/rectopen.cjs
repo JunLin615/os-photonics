@@ -47,12 +47,13 @@ function solve(A,rhs) {
 // Each TE or TM transverse electric pattern has unit mean square in the box.
 function basis(w,h,g,L) {
   const terms=[];
+  const bulk=typeof g==='number'?g:0;
   for (let m=1;m<=L;m+=2) for (let n=0;n<=L;n+=2) {
-    const a=m/(2*w),b=n/(2*h),u=Math.hypot(a,b),s=g*g-u*u;
-    if (Math.abs(s)<1e-9*g*g) throw new RangeError('retained guide mode at cutoff');
+    const a=m/(2*w),b=n/(2*h),u=Math.hypot(a,b),s=bulk*bulk-u*u;
+    if (bulk && Math.abs(s)<1e-9*bulk*bulk) throw new RangeError('retained guide mode at cutoff');
     const q=Math.sqrt(Math.abs(s));
     terms.push({m,n,type:'TE',X:-b/u,Y:a/u,y:s>0?[q,0]:[0,q]});
-    if (n) terms.push({m,n,type:'TM',X:a/u,Y:b/u,y:s>0?[g*g/q,0]:[0,-g*g/q]});
+    if (n) terms.push({m,n,type:'TM',X:a/u,Y:b/u,y:s>0?[bulk*bulk/q,0]:[0,-bulk*bulk/q]});
   }
   return terms;
 }
@@ -111,7 +112,7 @@ function analyze(w,h,g,n,L,tail,order) {
   const terms=basis(w,h,g,L),N=terms.length;
   const P=new Float64Array(N),S=new Float64Array(N);
   const A=terms.map(()=>terms.map(()=>[0,0]));
-  const Y=terms[0].y[0];
+  const hybrid=typeof g==='object',Y=hybrid?1:terms[0].y[0];
   const area=4*w*h;
   const samples=gauss(order,1);
   // q is transverse wavenumber/k0, t is real or imaginary axial
@@ -133,14 +134,23 @@ function analyze(w,h,g,n,L,tail,order) {
       }
     }
   }
-  const load=A[0][0].slice();
-  terms.forEach(({y},i)=>{A[i][i][0]+=y[0]; A[i][i][1]+=y[1];});
-  const {field,residual}=solve(A,terms.map((_,i)=>[i?0:2*Y,0]));
-  const modes=terms.map(({m,n,type,y},i)=>{
-    const r=sub(field[i],[Number(!i),0]);
-    return {m,n,type,admittance:y,r,reflected_W:y[0]/Y*mag(r)**2};
-  });
-  const R=modes.reduce((s,m)=>s+m.reflected_W,0);
+  let field,residual,R,report;
+  if (hybrid) {
+    const result=require('./rectfacet.cjs').aperture(w,h,g,L,terms,A);
+    ({field,residual,R}=result);
+    const {field:trace,...summary}=result;
+    report={...summary,trace};
+  } else {
+    const load=A[0][0].slice();
+    terms.forEach(({y},i)=>{A[i][i][0]+=y[0]; A[i][i][1]+=y[1];});
+    ({field,residual}=solve(A,terms.map((_,i)=>[i?0:2*Y,0])));
+    const modes=terms.map(({m,n,type,y},i)=>{
+      const r=sub(field[i],[Number(!i),0]);
+      return {m,n,type,admittance:y,r,reflected_W:y[0]/Y*mag(r)**2};
+    });
+    R=modes.reduce((s,m)=>s+m.reflected_W,0);
+    report={modes,load,prescribed_W:load[0]/Y,r:modes[0].r};
+  }
 
   // Integrate the actual outgoing far field on another angular grid.
   let radial_W=0,azimuthal_W=0;
@@ -159,13 +169,13 @@ function analyze(w,h,g,n,L,tail,order) {
   const radiated_W=radial_W+azimuthal_W,balance_error_W=1-R-radiated_W;
   if (!(Math.abs(balance_error_W)<1e-6 && residual/Y<1e-9))
     throw new RangeError('unresolved far field or aperture residual');
-  return {harmonics:L,tail,order,modes,load,prescribed_W:load[0]/Y,r:modes[0].r,
+  return {harmonics:L,tail,order,...report,
     R,radial_W,azimuthal_W,radiated_W,balance_error_W,residual};
 }
 
 // Contract a reciprocal incoming solid-angle power wave with the
 // actual outgoing solution. A pixel is constant in transported x/y.
-function receive(w,h,g,n,swap,solution,{na,inner_na=0,azimuth_rad,ex,ey,offset_nm,rotation_rad},order,wavelength_nm) {
+function receive(w,h,g,n,swap,solution,{na,inner_na=0,azimuth_rad,ex,ey,offset_nm,rotation_rad,uncertainty},order,wavelength_nm) {
   const R=ex?.length,M=ex?.[0]?.length
   const valid=a=>Array.isArray(a)&&a.length===R&&a.every(row=>Array.isArray(row)&&row.length===M&&
     row.every(z=>Array.isArray(z)&&z.length===2&&z.every(Number.isFinite)))
@@ -182,9 +192,12 @@ function receive(w,h,g,n,swap,solution,{na,inner_na=0,azimuth_rad,ex,ey,offset_n
   if (!Array.isArray(shift)||shift.length!==3||!shift.every(Number.isFinite)||!Number.isFinite(theta))
     throw new RangeError('Expected finite [dx,dy,dz] nm and polarization rotation in radians')
   const ct=Math.cos(theta),st=Math.sin(theta),k=2*Math.PI*n/wavelength_nm
+  if (uncertainty!==undefined && ![uncertainty?.phase_rad,uncertainty?.rotation_rad]
+      .every(x=>Number.isFinite(x)&&x>=0&&x<=Math.PI))
+    throw new RangeError('Need phase_rad and rotation_rad error bounds in [0,pi]')
   const terms=basis(w,h,g,solution.harmonics)
-  const field=solution.modes.map(({r},i)=>[r[0]+Number(!i),r[1]])
-  const factor=Math.sqrt(w*h*n**3/terms[0].y[0])
+  const field=solution.trace??solution.modes.map(({r},i)=>[r[0]+Number(!i),r[1]])
+  const factor=Math.sqrt(w*h*n**3/(solution.trace?1:terms[0].y[0]))
   const top=Math.sqrt((1-inner_na/n)*(1+inner_na/n))
   const bottom=Math.sqrt((1-na/n)*(1+na/n))
   const dc=((na-inner_na)/n)*((na+inner_na)/n)/((top+bottom)*R)
@@ -196,7 +209,7 @@ function receive(w,h,g,n,swap,solution,{na,inner_na=0,azimuth_rad,ex,ey,offset_n
   const span=k*(Math.hypot(shift[0],shift[1])*(Math.sqrt(2*dc)+dp*na/n)+Math.abs(shift[2])*dc)
   if (!Number.isFinite(span)) throw new RangeError('Unresolved phase scale')
   const total=[0,0],perpendicular=[0,0],dA=array(3,()=>[0,0])
-  let phaseSum=0
+  let phaseSum=0,rotationSum=0
   let power=0,limit=0,cone=0,xx=0,yy=0,xy=0,spin=0,radial=0,azimuthal=0
   const cells=array(R,i=>array(M,j=>{
     const x=[0,0],y=[0,0]
@@ -244,6 +257,7 @@ function receive(w,h,g,n,swap,solution,{na,inner_na=0,azimuth_rad,ex,ey,offset_n
     accum(total,a,dc*dp)
     accum(perpendicular,mul(y,ex[i][j]),dc*dp)
     accum(perpendicular,mul(x,ey[i][j]),-dc*dp)
+    if (uncertainty) rotationSum+=dc*dp*mag(sub(mul(y,ex[i][j]),mul(x,ey[i][j])))
     const size=mag(a)
     phaseSum+=size*dc*dp
     return [x,y,size?[a[0]/size,-a[1]/size]:[1,0]]
@@ -268,7 +282,18 @@ function receive(w,h,g,n,swap,solution,{na,inner_na=0,azimuth_rad,ex,ey,offset_n
       phase_only_eta:phaseSum**2/power,
       phase_only:{...aperture,ex:corrected(ex),ey:corrected(ey)}}
   }
-  return {...(align?{alignment}:{}),incident_W:power,guided_W:mag(total)**2,eta,pixel_limit:limit,cone_limit:cone,
+  let sensitivity
+  if (uncertainty) {
+    // Triangle bound per pixel on exp(i p)(A cos q+B sin q) - A.
+    const {phase_rad:p,rotation_rad:q}=uncertainty
+    const radius=(2*Math.sin(p/2)+1-Math.cos(q))*phaseSum+
+      Math.sin(Math.min(q,Math.PI/2))*rotationSum
+    const center=mag(total)
+    sensitivity={...uncertainty,amplitude_radius_sqrt_W:radius,
+      eta_interval:[Math.max(0,center-radius)**2/power,Math.min(limit,(center+radius)**2/power)],
+      phase_error_rad:center>radius?Math.asin(radius/center):null}
+  }
+  return {...(align?{alignment}:{}),...(uncertainty?{sensitivity}:{}),incident_W:power,guided_W:mag(total)**2,eta,pixel_limit:limit,cone_limit:cone,
     amplitude_sqrt_W:total,solid_angle_sr:dc*dp*R*M,
     collected:{radial_W:radial,azimuthal_W:azimuthal,x_W:xx,y_W:yy,
       stokes_W:[xx+yy,xx-yy,2*xy,2*spin]},
@@ -276,13 +301,20 @@ function receive(w,h,g,n,swap,solution,{na,inner_na=0,azimuth_rad,ex,ey,offset_n
 }
 
 module.exports=function rectopen(input) {
-  const {wavelength_nm,box_nm,n_guide:g,n_exterior:n,polarization,harmonics:L=3,tail:T=12}=input;
-  if (![wavelength_nm,g,n].every(positive) || !Array.isArray(box_nm) || box_nm.length!==2 ||
+  const {wavelength_nm,box_nm,n_guide:bulk,guide,n_exterior:n,polarization,harmonics:L=3,tail:T=12}=input;
+  const hybrid=guide!==undefined,peak=hybrid?guide?.n_core:bulk;
+  if (![wavelength_nm,peak,n].every(positive) || !Array.isArray(box_nm) || box_nm.length!==2 ||
       !box_nm.every(positive) || !['Ex','Ey'].includes(polarization) ||
       !Number.isInteger(L) || L<2 || L>5 || !Number.isInteger(T) || T<6 || T>32)
     throw new RangeError('need nm dimensions, indices, Ex or Ey, harmonics 2..5, tail 6..32');
   const [w,h]=(polarization==='Ex'?box_nm.slice().reverse():box_nm).map(x=>x/wavelength_nm);
-  if (!(2*w*g>1 && Math.max(w,h)*Math.max(n,g)<=2 && Math.max(w,h)<=2 && n<=3))
+  if (hybrid && (bulk!==undefined || !positive(guide.n_clad) || peak<guide.n_clad ||
+      !Array.isArray(guide.core_nm) || guide.core_nm.length!==2 ||
+      !guide.core_nm.every((v,i)=>positive(v)&&v<box_nm[i])))
+    throw new RangeError('give either n_guide or a lossless centered guide inside the box')
+  const g=hybrid?{swap:polarization==='Ex',n_core:peak,n_clad:guide.n_clad,core_nm:
+    (polarization==='Ex'?guide.core_nm.slice().reverse():guide.core_nm).map(x=>x/wavelength_nm)}:bulk
+  if (!(2*w*peak>1 && Math.max(w,h)*Math.max(n,peak)<=2 && Math.max(w,h)<=2 && n<=3))
     throw new RangeError('below cutoff or too large for small aperture quadrature');
   if (Math.max(w/h,h/w)>8) throw new RangeError('aspect ratio above 8');
   const fine=analyze(w,h,g,n,L,T*2,10);
@@ -304,12 +336,14 @@ module.exports=function rectopen(input) {
       b.alignment.basis_delta_phase_only_eta=b.alignment.phase_only_eta-low.alignment.phase_only_eta
     }
     const diff=q=>b.collected.stokes_W.map((x,i)=>x-q.collected.stokes_W[i])
-    receive_mode={...b,delta_eta:b.eta-a.eta,delta_limit:b.pixel_limit-a.pixel_limit,
+    receive_mode={...b,
+      angular_amplitude_delta_sqrt_W:sub(b.amplitude_sqrt_W,a.amplitude_sqrt_W),
+      basis_amplitude_delta_sqrt_W:sub(b.amplitude_sqrt_W,low.amplitude_sqrt_W),delta_eta:b.eta-a.eta,delta_limit:b.pixel_limit-a.pixel_limit,
       delta_cone:b.cone_limit-a.cone_limit,delta_stokes_W:diff(a),
       basis_delta_eta:b.eta-low.eta,basis_delta_cone:b.cone_limit-low.cone_limit,
       basis_delta_stokes_W:diff(low)}
   }
-  return {...(receive_mode?{receive_mode}:{}),method:'flanged-rectangular-PEC',wavelength_nm,box_nm,n_guide:g,n_exterior:n,
+  return {...(receive_mode?{receive_mode}:{}),method:'flanged-rectangular-PEC',wavelength_nm,box_nm,...(hybrid?{guide}:{n_guide:g}),n_exterior:n,
     polarization,reference_plane_nm:0,incident_W:1,fine,
     green:change(analyze(w,h,g,n,L,null,28)),
     basis:change(base),

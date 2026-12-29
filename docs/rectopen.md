@@ -219,3 +219,75 @@ phase_only 保持各像元强度与偏振，只改变公共相位，可直接作
 rotation_delta_rad 则只给整体偏振的附加转角，相位不变；旋转不影响效率时
 角度返回 null。上例初始效率 0.074418，单独调整像元相位可达 0.092224，
 单独追加 −0.520387 rad 转角可达 0.098856。两项分别优化，不能叠加。
+
+## Centered dielectric port / 居中介质芯端口
+
+```js
+const rectopen=require('./os_photonics/rectopen.cjs');
+const grid=x=>Array.from({length:3},()=>Array(12).fill([x,0]));
+const input={wavelength_nm:1000,box_nm:[750,400],n_exterior:1,polarization:'Ey',
+  guide:{core_nm:[450,200],n_core:1.8,n_clad:1.2},
+  receive:{na:0.9,uncertainty:{phase_rad:0.05,rotation_rad:0.1},ex:grid(0),ey:grid(1)}};
+const r=rectopen(input);
+console.log(r.fine.R,r.fine.radiated_W,r.receive_mode.amplitude_sqrt_W,
+  r.receive_mode.eta,r.receive_mode.sensitivity);
+```
+
+Give guide in place of n_guide for a centered dielectric core in the
+same perfectly conducting guide and infinite flange. Use full core_nm
+dimensions strictly inside the box and real n_core ≥ n_clad > 0.
+The size restriction uses n_core. The selected incident wave is the
+leading hybrid mode of the requested symmetry sector. Compare the
+lead index with cladding separately. A box port can propagate below
+the cladding index. This geometry differs from an isolated dielectric
+channel in infinite cladding.
+
+Reuse the [rectfacet](rectfacet.md) outgoing impedance Z in the local
+frame, with U = (−Ey, Ex)/Z₀. For local TE/TM pattern coefficients
+X,Y, the corresponding columns of T are (−Y,X), omitting the absent
+zero-order component. Form the aperture admittance Tᵀ Z⁻¹ T, and
+drive it with twice the magnetic trace of the 1 W mode in the same
+basis. The leading electric harmonic is real positive. Multiply by
+fine.lead.rectfacet_sign to use the same-order rectfacet port gauge.
+The spatial and spectral exterior impedances share the same lead.
+
+fine.trace contains solved electric pattern coefficients in local
+(m,n) order, increasing odd m then even n, TE before TM. Multiply
+by √(2 Z₀ / box area in m²) for peak V/m. These are expansion terms,
+so their individual moduli squared do not represent modal powers.
+fine.r projects the reflected field onto the selected mode, other_R
+contains the remaining net reflected power. prescribed_W reports the
+radiation of the unchanged projected trace. [rectpupil](rectpupil.md)
+uses a given trace and a different input normalization. Supply angular
+power amplitudes as in the reciprocal illumination section above.
+
+Optional receive.uncertainty gives nonnegative absolute phase_rad and
+rotation_rad bounds up to π for each pixel. Each pixel gets a common
+complex phase and a real Jones rotation, with power unchanged. Its
+complex contribution changes from A to exp(i p)(A cos q + B sin q)
+where B uses a 90° rotation. Sum the triangle bounds
+(2 sin(pmax/2) + 1 − cos qmax) |A| + sin(min(qmax,π/2)) |B|.
+The resulting sensitivity disk gives eta_interval (also capped at
+pixel_limit) and phase_error_rad. Phase is indeterminate if the disk
+contains zero. This deterministic bound applies to the discrete receiver.
+Compare angular_amplitude_delta_sqrt_W and basis_amplitude_delta_sqrt_W
+separately. No statistical independence or numerical accuracy is assumed.
+
+The example gives R 0.105483 and radiated power 0.894517 W under 1 W
+guide drive. Reciprocal input gives amplitude [1.464313,0.197830] √W,
+efficiency 0.615998, interval [0.540846,0.657453] and phase error at
+most 0.06303 rad under the specified perturbations. The harmonic
+change in imaginary amplitude is about 0.00944 √W.
+
+使用 guide 代替 n_guide，矩形芯居中，外壁与无限法兰仍为理想导体。
+采用 rectfacet 出射阻抗，旋转到开口电场正交基后与半空间导纳联立。
+首个横向电场谐波取实正，乘 fine.lead.rectfacet_sign 可转换到同阶
+rectfacet 参考相位。fine.trace 为场展开系数，不能把模方逐项当作功率。
+此模型保留金属侧壁，不代表无限包层中的独立介质芯。
+
+receive.uncertainty 指定每个像元共同相位和实偏振旋转的绝对误差上限，
+单位 rad。按上式求复振幅误差圆盘，若包含原点则不报告相位误差。
+离散模型的扰动界与积分和基函数变化分开记录。示例发射 1 W 时反射率
+0.105483，辐射 0.894517 W。接收效率 0.615998，扰动区间
+[0.540846,0.657453]，相位误差上限约 0.06303 rad。谐波加阶使接收
+振幅虚部变化约 0.00944 √W。入瞳使用角功率幅度，不能直接代入 V/m。

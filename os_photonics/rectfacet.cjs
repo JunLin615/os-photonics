@@ -154,3 +154,35 @@ module.exports=function rectfacet(input) {
   return {method:'rectangular-vector-PEC-facet',wavelength_nm,box_nm,left,right,polarization,
     reference_planes_nm:[0,0],base,fine,change};
 };
+
+// Companion for rectopen. Local Ey is even-even. The TE/TM aperture
+// patterns are an orthogonal rotation from the lead's U=(-Ey,Ex)/Z0.
+// Use equal physical power scaling for U and H, sqrt(Z0 area/2).
+module.exports.aperture=function aperture(w,h,spec,L,terms,load) {
+  const lead0=lead({box_nm:[w,h],wavelength_nm:1,polarization:'Ey'},spec,L);
+  const {Z,f,info}=lead0,N=f.length;
+  const T=matrix(N,(i,j)=>{
+    const a=terms[i],b=terms[j];
+    if (a.m!==b.m || a.n!==b.n) return [0,0];
+    return [a.type==='TE'?-b.Y:b.X,0];
+  });
+  const transpose=matrix(N,(i,j)=>T[j][i]);
+  const Y=prod(prod(transpose,inverse(Z)),T);
+  const incident=apply(transpose,apply(Z,f));
+  // Choose a real positive leading transverse electric coefficient.
+  if (Math.abs(incident[0][0])<1e-7) throw new RangeError('ambiguous hybrid aperture phase');
+  const sign=Math.sign(incident[0][0]);
+  const e=incident.map(z=>[sign*z[0],0]);
+  const drive=apply(transpose,f).map(z=>[sign*z[0],0]);
+  const A=plus(Y,load),inv=inverse(A);
+  const field=apply(inv,drive).map(([a,b])=>[2*a,2*b]);
+  const residual=Math.max(...apply(A,field).map((v,i)=>mag(sub(v,[2*drive[i][0],0]))));
+  const reflected=field.map((v,i)=>sub(v,e[i]));
+  const R=power(Y,reflected),r=dot(drive,reflected);
+  const other_R=R-mag(r)**2;
+  if (!(other_R>=-1e-7 && residual<1e-8))
+    throw new RangeError('unresolved hybrid power or residual');
+  const {rectvector_sign,...diag}=info;
+  return {field,R,r,residual,other_R,prescribed_W:power(load,e),
+    lead:{...diag,rectfacet_sign:spec.swap?-sign:sign,condition_inf:abs(A)*abs(inv)}};
+};
