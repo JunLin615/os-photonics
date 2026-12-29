@@ -1,0 +1,49 @@
+'use strict'
+const receive=require('../os_photonics/cubereceiver.cjs')
+const ex={"task":"cubereceiver","device":{"task":"cubewave","wavelength_nm":532,"pitch_nm":40,"cells":[{"ijk":[0,0,0],"n":1.5}]},"axis":[0,0,1],"x_axis":[1,0,0],"distance_m":0.001,"size_m":[0.0006,0.0004],"irradiance_W_m2":1000,"reference_W":1e-12}
+function check(x,label) { if(!x) throw Error(label) }
+function near(x,y,t) { check(Math.abs(x-y)<t, [x,y,t].join(' ')) }
+const a=receive(ex)
+check(a.status==='computed'&&a.mode_W<a.selected_W&&a.selected_W<a.collected_W,'mode power')
+near(a.plus_W-a.minus_W,a.beat_W,1e-27)
+near(a.plus_W+a.minus_W,ex.reference_W+a.selected_W,1e-27)
+near(a.solid_angle_sr,4*Math.atan(.3*.2/Math.sqrt(1+.3**2+.2**2)),1e-13)
+// Shift the plane by half a wavelength, retaining exactly the same angle.
+const D=ex.distance_m+ex.device.wavelength_nm*.5e-9
+const b=receive({...ex,distance_m:D,size_m:ex.size_m.map(x=>x*D/ex.distance_m)})
+near(b.beat_W/a.beat_W,-1,1e-10)
+near(b.collected_W/a.collected_W,1,1e-12)
+const q=receive({...ex,reference_phase_rad:Math.PI/2})
+near(q.beat_W,2*Math.sqrt(ex.reference_W)*a.mode_sqrt_W[1],1e-27)
+// Exact azimuthal symmetry of the square under a quarter-turn.
+const circular={...ex,device:{...ex.device,polarization:[1,[0,1],0]},size_m:[.0004,.0004]}
+const h=Math.SQRT1_2
+const same=receive({...circular,analyzer:[[h,0],[0,h]]})
+const opposite=receive({...circular,analyzer:[[h,0],[0,-h]]})
+near(same.selected_W+opposite.selected_W,same.collected_W,1e-29)
+near(opposite.mode_W/same.mode_W,0,1e-24)
+check(opposite.selected_W>0,'orthogonal local light')
+// Six gnomonic square projections tile the entire sphere. Compare to
+// independent optical work minus absorption on the two full cubes.
+let total=0,omega=0
+const device={"task":"cubewave","wavelength_nm":532,"pitch_nm":40,"cells":[{"ijk":[0,0,0],"n":[1.8,0.02]},{"ijk":[1,0,0],"n":[1.8,0.02]}]}
+for(let j=0;j<3;j++) for(const sign of [1,-1]) {
+  const axis=[0,1,2].map(i=>i===j?sign:0)
+  const x_axis=[0,1,2].map(i=>Number(i===(j+1)%3))
+  const r=receive({...ex,device,axis,x_axis,size_m:[.002,.002],nodes:12})
+  check(r.status==='computed','cube face')
+  total+=r.cross_section_nm2
+  omega+=r.solid_angle_sr
+}
+const source=require('../os_photonics/cubewave.cjs')(device)
+near(total,source.extinction_nm2-source.absorption_nm2,1e-9)
+near(omega,4*Math.PI,1e-12)
+const flat=receive({...ex,wavefront:'plane'})
+check(flat.status==='unresolved'&&flat.diagnostics.undersampled,'plane alias')
+const small=receive({...ex,wavefront:'plane',size_m:[1e-5,1e-5]})
+check(small.status==='computed'&&small.mode_W<small.selected_W,'plane fringes')
+check(receive({...ex,distance_m:1e-6}).status==='unresolved','far zone')
+check(receive({...ex,device:{...device,nodes:2}}).status==='source_unresolved','source')
+const dark=receive({...ex,device:{...device,cells:[{ijk:[0,0,0],n:1}]}})
+near(dark.plus_W,ex.reference_W/2,1e-30)
+near(dark.beat_W,0,1e-30)
