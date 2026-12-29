@@ -83,3 +83,14 @@ if __name__ == "__main__":
         assert .70 < low < revised["nominal"][-1] < high < .703
         assert bands["transmission"][0] < .70 < bands["transmission"][1]
         print(json.dumps(dict(nominal_50_deg=bands)))
+
+        for delta in (.0001,.001):
+            sweep = dict(case,method="taylor",scale_range=[1-delta,1+delta],tolerance=.0001)
+            results = run([dict(sweep,polarization=p) for p in ("s","p")])
+            low, high = [sum(o["result"]["mean_T"][i] for o in results)/2 for i in range(2)]
+            samples = audit(run,FROZEN,[50],.5,delta)
+            counts = {k:v[-1] for k,v in samples.items()}
+            assert all(low < t < high for t in counts.values())
+            assert (low > .70) == (delta == .0001)
+            print(json.dumps(dict(common_scale=sweep["scale_range"],mean_T=[low,high],
+                                  status=[o["result"]["status"] for o in results],samples=counts)))

@@ -43,3 +43,24 @@ for(const polarization of ["s","p"]){
     }
   }
 }
+
+// Airy fringe spans both signs of dT/dd. A common scale cannot
+// realize the pointwise minima at all wavelengths simultaneously.
+const ranged=solve({...base,scale_range:[.997,1.005],layer_radius_nm:[.05],max_intervals:128})
+const local=ranged.intervals.reduce((s,c)=>s+c.weight*c.average[0],0)
+check(ranged.mean_T[0]>local+.0005)
+for(const scale of [.997,1,1.005])for(const offset of [-.05,0,.05]){
+  const phase=4*Math.PI*(150*scale+offset)
+  let mean=0
+  for(const {range_nm:[a,b],min,max,average,weight} of ranged.intervals){
+    let sum=0
+    for(let i=0;i<128;i++){
+      const T=1/(1+.5625*Math.sin(phase/(a+(b-a)*(i+.5)/128))**2)
+      check(T>=min&&T<=max)
+      sum+=T/128
+    }
+    check(sum>=average[0]&&sum<=average[1])
+    mean+=weight*sum
+  }
+  check(mean>=ranged.mean_T[0]&&mean<=ranged.mean_T[1])
+}
