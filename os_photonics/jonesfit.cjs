@@ -16,7 +16,41 @@ function singular([a,b,c,d]){
   const off=add(mul(conj(a),b),mul(conj(c),d))
   return Math.sqrt((x+y+Math.hypot(x-y,2*off[0],2*off[1]))/2)
 }
-module.exports=function jonesfit({source,kind,instrument,specimen,frame,wavelength_nm,
+module.exports=function jonesfit(input){
+  const first=reconstruct(input)
+  const port=input.other_port
+  if(port===undefined)return first
+  ok(port.same_input_basis===true&&port.orthogonal_output===true&&
+    label(port.frame)&&port.frame!==input.frame&&
+    Object.keys(port).every(k=>["same_input_basis","orthogonal_output","frame","observations","common_reference"].includes(k)),
+    "Specify a distinct orthogonal port with the same incident power basis")
+  const second=reconstruct({...input,frame:port.frame,observations:port.observations,
+    common_reference:port.common_reference})
+  if(!first.center||!second.center)return {first,second,status:"unresolved"}
+  // Stack the two maps vertically. Global phase per output port cancels.
+  let x=0,y=0,z=[0,0]
+  for(const [a,b] of [...first.center,...second.center]){
+    x+=norm(a);y+=norm(b)
+    z=add(z,mul(conj(a),b))
+  }
+  const spread=Math.hypot(x-y,2*z[0],2*z[1])
+  const peak=(x+y+spread)/2,trough=Math.max(0,(x+y-spread)/2)
+  const radius=Math.hypot(first.frobenius_radius,second.frobenius_radius)
+  const power=v=>[Math.max(0,Math.sqrt(v)-radius)**2,(Math.sqrt(v)+radius)**2]
+  const maximum=power(peak),minimum=power(trough)
+  // Stable eigenvector of the nominal 2x2 Hermitian power form.
+  const vec=x>=y?[[peak-y,0],conj(z)]:[z,[peak-x,0]]
+  const size=Math.hypot(...vec.flat())
+  const worst=size>0?vec.map(a=>a.map(v=>v/size)):[[1,0],[0,0]]
+  const status=maximum[0]>1+1e-10?"nonpassive":
+    [first,second].some(r=>r.status==="holdout_mismatch")?"holdout_mismatch":
+    [first,second].some(r=>r.status==="holdout_unresolved")?"holdout_unresolved":
+    maximum[1]<=1+1e-10?"passive_cover":"passivity_unresolved"
+  return {first,second,status,nominal_basis_power:[x,y],nominal_peak_input:worst,
+    nominal_peak:peak,maximum_power:maximum,minimum_power:minimum,frobenius_radius:radius}
+}
+
+function reconstruct({source,kind,instrument,specimen,frame,wavelength_nm,
     common_reference,stationary,observations}){
   ok([source,instrument,specimen,frame].every(label)&&["synthetic","measured"].includes(kind)&&
     wavelength_nm>0&&Number.isFinite(wavelength_nm),"Specify common power-wave planes and provenance")
@@ -78,6 +112,6 @@ module.exports=function jonesfit({source,kind,instrument,specimen,frame,waveleng
   const status=lower>1+1e-10?"nonpassive":holdouts.some(h=>h.overlap===false)?"holdout_mismatch":
     holdouts.some(h=>h.overlap===null)?"holdout_unresolved":
     upper<=1+1e-10?"passive_cover":"passivity_unresolved"
-  return {...meta,status,records,holdouts,center:[center.slice(0,2),center.slice(2)],
+  return {...meta,status,records,holdouts,frobenius_radius:radius,center:[center.slice(0,2),center.slice(2)],
     envelope:[envelope.slice(0,2),envelope.slice(2)],singular_range:[lower,upper]}
 }

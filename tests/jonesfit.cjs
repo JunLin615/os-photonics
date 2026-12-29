@@ -27,3 +27,22 @@ for(const row of impossible.observations.slice(0,4)){
   row.frames.forEach((f,i)=>{f.balanced_W=2.4e-12*[1,0,-1,0][i]})
 }
 check(solve(impossible).status==="nonpassive")
+
+// Each column and either individual port obey the power budget.
+// Only a joint circular probe reveals the impossibility.
+const joint=clone()
+joint.observations=joint.observations.slice(0,4)
+for(const row of joint.observations){
+  row.scale_W=[2e-12,0]
+  const phasors=row.incident?[0,1,0,-1]:[1,0,-1,0]
+  row.frames.forEach((f,i)=>{f.balanced_W=row.analyzer?0:2.4e-12*phasors[i]})
+}
+joint.other_port={frame:"separate exit",common_reference:true,same_input_basis:true,
+  orthogonal_output:true,observations:joint.observations}
+const combined=solve(joint)
+check(combined.first.status==="passive_cover"&&combined.second.status==="passive_cover")
+check(combined.status==="nonpassive"&&combined.maximum_power[0]>1.4)
+check(combined.nominal_basis_power.every(v=>Math.abs(v-.72)<1e-12))
+check(Math.abs(combined.nominal_peak-1.44)<1e-12)
+const [[xr,xi],[yr,yi]]=combined.nominal_peak_input
+check(Math.abs(yr-xi)+Math.abs(yi+xr)<1e-12)
