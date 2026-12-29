@@ -78,3 +78,22 @@ exp(−iωt)。默认沿 +z 入射、+x 偏振，可指定实单位方向和三�
 computed 仅表示求积加倍、角向积分、方程残差和功率平衡通过相对容差。
 unresolved 保留细阶结果。仍需检查格距、形状、材料内部波数和大间距角向混叠，
 grid_refinement_verified 固定为 false。以上无实测数据。
+
+### Depth transfer / 深度热源传递
+
+Run `python examples/cube_depth.py` with the Physics pin in
+[exchange](../.github/workflows/exchange.yml). The 40×40×80 nm rod
+in vacuum has index 1.8+0.07i, 532 nm x-polarized axial illumination
+at 10⁷ W/m². Track z from the cold end at 300 K. The thermal model
+has uniform conductivity 1 W/(m K), insulated sides and top. Average
+the source over each cross section and compare top temperature with
+the first depth moment divided by area and conductivity. This does
+not predict lateral hot spots. Reverse illumination to check the
+entire heat sequence. Preserve all 12 thermal slices for 2,16,54
+optical cells and check the 16-cell map separately on three slices.
+
+合成介质条沿 +z 入射，光学格数 2、16、54 时总吸收约 1.135、
+1.204、1.244 nW，质心相对中面偏移约 +0.0254、+0.0406、+0.0244 nm。
+反向入射总功率不变，偏移反号。12 层接收网格保持一阶矩，
+16 格光学解压成三层时顶面温升映射差约 3.39 µK。光学偏移随
+加密不单调，不能据此认定局部场已收敛。

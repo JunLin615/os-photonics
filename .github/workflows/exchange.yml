@@ -15,6 +15,8 @@ on:
       - "examples/sphere_heat.py"
       - "examples/crossed_heat.py"
       - "examples/odd_heat.py"
+      - "examples/cube_depth.py"
+      - "os_photonics/cubewave.cjs"
       - "os_photonics/subvoxel.cjs"
       - "os_photonics/crossed.cjs"
       - "examples/crystal_heat.py"
@@ -101,3 +103,4 @@ jobs:
           python "$GITHUB_WORKSPACE/examples/sphere_feedback.py"
           python "$GITHUB_WORKSPACE/examples/crossed_heat.py"
           python "$GITHUB_WORKSPACE/examples/odd_heat.py"
+          python "$GITHUB_WORKSPACE/examples/cube_depth.py"
