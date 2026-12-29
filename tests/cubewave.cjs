@@ -51,3 +51,12 @@ check(wave({...bar(1),nodes:2}).status==='unresolved','poor quadrature')
 let rejected=false
 try {wave({...bar(1),cells:[{ijk:[0,0,0],n:1.4,fill:.2}]})} catch(e) {rejected=e instanceof RangeError}
 check(rejected,'partial volume')
+
+// At infinitesimal loss the incident |E|² is one throughout a cube.
+// Test at finite kd where the constant basis incurs sinc² attenuation.
+const weak={...bar(1),pitch_nm:120,nodes:3,cells:[{ijk:[0,0,0],n:[1,1e-6]}]}
+const loss=2*Math.PI/532*120**3*2e-6
+near(wave({...weak,basis:'incident'}).absorption_nm2/loss,1,1e-6)
+check(wave(weak).absorption_nm2/loss<.85,'finite-cell bias')
+const tilt=wave({...bar(1),basis:'incident',direction:[.6,0,.8],polarization:[.8,0,-.6]})
+check(tilt.status==='computed'&&tilt.diagnostics.balance<1e-10,'tilted carrier optical theorem')
