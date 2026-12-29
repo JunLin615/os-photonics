@@ -49,3 +49,17 @@ for (const scale_range of [[1,-1],[0,1],[1,0.5]]) {
   try { solve({...joint,scale_range}) } catch(e) { rejected=e instanceof RangeError }
   check(rejected)
 }
+
+// A buried quarter-wave layer at the table knot reflects 36%.
+// The centre and both endpoints alone would predict a matched film.
+const varied={stack:{substrate_n:1,layers:[{thickness_nm:550/8,
+  n:{source:'synthetic',samples:[[500,1,0],[540,1,0],[550,2,0],[600,1,0]]}}]},
+  polarization:'s',wavelength_nm:540,range_deg:[0,0.1],quantity:'R',limit:0.1,max_depth:3}
+check(solve(varied).status==='bounded')
+const span=solve({...varied,wavelength_range_nm:[500,600]})
+check(span.status==='unresolved' && span.intervals.every(i=>i.max>=0.36))
+for (const wavelength_range_nm of [[505,530],[490,600]]) {
+  let rejected=false
+  try { solve({...varied,wavelength_range_nm}) } catch(e) { rejected=e instanceof RangeError }
+  check(rejected)
+}
