@@ -304,3 +304,56 @@ and many sector changes may exhaust the optical budget.
 来自谐波细化。可分别查看 radial、azimuthal 和 fourier 的收集与漏收
 功率变化。该例仍未解析，过窄的角结构可能被两组采样同时遗漏，分区
 变化太多也可能超出光学计算预算。
+
+## Receiver harmonic audit / 接收功率的谐波截断检查
+
+```js
+const check = solve({task:'rayleighband',source:'synthetic',
+  device:{period_nm:600,thickness_nm:80,fill:0.5,ridge_n:1.5,groove_n:1},
+  lines:[[630,1]],divergence:{half_angle_deg:10,azimuths:2},
+  cone:{axis:[Math.sqrt(3)/2,0,0.5],na:Math.sin(Math.PI/9)},
+  harmonics:[1,2],receiver_harmonics:[3,4]})
+console.log(check.collected,check.receiver_steps,check.by_line[0].receiver_audit)
+```
+
+In lines mode, specify two increasing cutoffs above the base pair through
+12. Recompute only fine nodes with an accepted propagating order, even
+when that order carries zero base power. The base cutoff must already
+include all propagating orders. The 65000 work cap covers both grids and
+these additional evaluations. In the uniform reduction only harmonic zero
+couples, so the audit reuses the cached analytic reduction.
+
+lines 模式可在基础两阶之上再指定两个递增截断值，最高 12。仅在细网格中
+有传播级进入孔径的节点重算，基础级次功率为零也要检查。基础截断仍须
+包含全部传播级。额外计算计入原有 65000 预算。均匀层简化时只有零级
+耦合，复用已有零级解。
+
+receiver_steps integrates over the weighted lines. Each step compares
+with the preceding cutoff, starting with the finer base solve. Powers
+are fractions of incident power. signed_change preserves sign and
+absolute_change sums absolute differences before averaging over orders,
+rays and lines. radial_change compares the signed correction on embedded
+radial grids per line, then averages magnitudes. Inspect receiver_audit
+per line for order totals, work and net correction. These checks can
+flag status as unresolved. The main collected, missed, R, T and A all
+retain the original common cutoff. No higher-order azimuth refinement
+is implied. Narrow lobes and oscillatory harmonic tails remain possible.
+
+receiver_steps 对谱线加权，每步从上一个截断值比较，起点为基础细阶。
+功率均按入射功率归一。signed_change 保留正负号，absolute_change 在按
+级次、方向和谱线求和前先取绝对值。radial_change 比较嵌套径向积分给出
+的修正差，再按谱线加权其绝对值。逐线 receiver_audit 给出各级收集功率、
+成本和总修正。这些检查可使状态变为 unresolved。主结果 collected、
+missed、R、T、A 保持同阶。高阶未重新细化方位角，窄瓣与截断振荡
+仍可能影响结果。
+
+At H = 2, 3, 4, collected power is 0.00461724, 0.00460625, 0.00459669.
+The 14 accepted nodes require 28 extra solves (15008 work units).
+Independent paired 3×3 Cartesian quadrature per region gives H4 minus
+H2 of −0.00002066, versus −0.00002056 from sectors. Both use conical.
+The last step changes power by 0.00000956 and gives no tail bound.
+
+该例 H = 2、3、4 的收集功率为 0.00461724、0.00460625、0.00459669。
+14 个接收节点增加 28 次求解，成本 15008。独立直角坐标分区各用 3×3
+配对积分，H4 与 H2 之差为 −0.00002066，分区法为 −0.00002056。两者
+共用 conical。末步仍变化 0.00000956，无法由此界定剩余截断误差。
