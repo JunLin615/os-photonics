@@ -154,3 +154,6 @@ module.exports = function polarchain({source,stages=[],receiver}) {
   return {input,path,output,jones,final_link,time_convention:'exp(-iwt)',
     normalization:'power waves in sqrt(W)',model:'single pass, one selected ray per stage'}
 }
+
+module.exports.stage=stage
+module.exports.propagate=propagate
