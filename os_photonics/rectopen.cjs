@@ -108,7 +108,7 @@ function spatial(A,terms,w,h,n,order) {
   for (let i=0;i<A.length;i++) for (let j=0;j<i;j++) A[j][i]=A[i][j].slice();
 }
 
-function analyze(w,h,g,n,L,tail,order) {
+function analyze(w,h,g,n,L,tail,order,capture) {
   const terms=basis(w,h,g,L),N=terms.length;
   const P=new Float64Array(N),S=new Float64Array(N);
   const A=terms.map(()=>terms.map(()=>[0,0]));
@@ -136,7 +136,7 @@ function analyze(w,h,g,n,L,tail,order) {
   }
   let field,residual,R,report;
   if (hybrid) {
-    const result=require('./rectfacet.cjs').aperture(w,h,g,L,terms,A);
+    const result=require('./rectfacet.cjs').aperture(w,h,g,L,terms,A,capture);
     ({field,residual,R}=result);
     const {field:trace,...summary}=result;
     report={...summary,trace};
@@ -175,7 +175,7 @@ function analyze(w,h,g,n,L,tail,order) {
 
 // Contract a reciprocal incoming solid-angle power wave with the
 // actual outgoing solution. A pixel is constant in transported x/y.
-function receive(w,h,g,n,swap,solution,{na,inner_na=0,azimuth_rad,ex,ey,offset_nm,rotation_rad,uncertainty},order,wavelength_nm) {
+function receive(w,h,g,n,swap,solution,{na,inner_na=0,azimuth_rad,ex,ey,offset_nm,rotation_rad,uncertainty},order,wavelength_nm,source) {
   const R=ex?.length,M=ex?.[0]?.length
   const valid=a=>Array.isArray(a)&&a.length===R&&a.every(row=>Array.isArray(row)&&row.length===M&&
     row.every(z=>Array.isArray(z)&&z.length===2&&z.every(Number.isFinite)))
@@ -225,6 +225,20 @@ function receive(w,h,g,n,swap,solution,{na,inner_na=0,azimuth_rad,ex,ey,offset_n
       }
       const weight=wa*wb*(pole?2*a:1)
       const dw=weight*dc*dp
+      if (source) {
+        // Project the incident pupil directly onto the aperture test
+        // functions before solving the guide. Retain the incoming phase.
+        const x=ex[i][j],y=ey[i][j],sin=Math.sqrt(1-c*c)
+        const ph=k*(sin*(u*shift[0]+v*shift[1])+c*shift[2])
+        const z=[Math.cos(ph),Math.sin(ph)]
+        const U=mul(z,x.map((a,l)=>ct*a-st*y[l]))
+        const V=mul(z,y.map((a,l)=>ct*a+st*x[l]))
+        for (let l=0;l<terms.length;l++) {
+          const s=S[l]*c*(swap?-1:1)
+          accum(source[l],U,dw*factor*(u*P[l]-v*s))
+          accum(source[l],V,dw*factor*(v*P[l]+u*s))
+        }
+      }
       const X=[u*p[0]-v*s[0],u*p[1]-v*s[1]],Y=[v*p[0]+u*s[0],v*p[1]+u*s[1]]
       radial+=dw*mag(p)**2
       azimuthal+=dw*mag(s)**2
@@ -317,17 +331,50 @@ module.exports=function rectopen(input) {
   if (!(2*w*peak>1 && Math.max(w,h)*Math.max(n,peak)<=2 && Math.max(w,h)<=2 && n<=3))
     throw new RangeError('below cutoff or too large for small aperture quadrature');
   if (Math.max(w/h,h/w)>8) throw new RangeError('aspect ratio above 8');
-  const fine=analyze(w,h,g,n,L,T*2,10);
+  const instrument=input.instrument
+  let port
+  if (instrument!==undefined) {
+    const q=instrument?.guide
+    if (!hybrid || !input.receive || !Number.isFinite(instrument?.length_nm) || instrument.length_nm<0 ||
+        !positive(q?.n_clad) || !positive(q?.n_core) || q.n_core<q.n_clad ||
+        Math.max(w,h)*q.n_core>2 || !Array.isArray(q.core_nm) || q.core_nm.length!==2 ||
+        !q.core_nm.every((x,i)=>positive(x)&&x<box_nm[i]))
+      throw new RangeError('instrument requires guide, receive and a nonnegative length_nm with instrument.guide')
+    port={n_core:q.n_core,n_clad:q.n_clad,swap:g.swap,
+      core_nm:(g.swap?q.core_nm.slice().reverse():q.core_nm).map(x=>x/wavelength_nm)}
+  }
+  let fineSolve,baseSolve
+  const fine=analyze(w,h,g,n,L,T*2,10,port && (f=>{fineSolve=f}));
   function change(v) {
     return {harmonics:v.harmonics,tail:v.tail,order:v.order,load:v.load,r:v.r,R:v.R,
       r_error:mag(sub(fine.r,v.r)),delta_R:fine.R-v.R};
   }
-  const base=analyze(w,h,g,n,L-1,T*2,10)
-  let receive_mode
+  const base=analyze(w,h,g,n,L-1,T*2,10,port && (f=>{baseSolve=f}))
+  let receive_mode,roundtrip
   if(input.receive!==undefined) {
     const calc=k=>receive(w,h,g,n,polarization==='Ex',fine,input.receive,k,wavelength_nm)
     const a=calc(3),b=calc(6)
     const low=receive(w,h,g,n,polarization==='Ex',base,input.receive,6,wavelength_nm)
+    if (port) {
+      const run=(solution,solve)=>{
+        const source=array(solution.trace.length,()=>[0,0])
+        receive(w,h,g,n,g.swap,solution,input.receive,8,wavelength_nm,source)
+        const result=solve(port,instrument.length_nm/wavelength_nm,source)
+        const reciprocal=receive(w,h,g,n,g.swap,{...solution,trace:result.trace},
+          input.receive,6,wavelength_nm)
+        const error=mag(sub(result.full.amplitude_sqrt_W,reciprocal.amplitude_sqrt_W))
+        const eta=result.full.guided_W/b.incident_W
+        if (!(Number.isFinite(error)&&eta<=1+1e-6))
+          throw new RangeError('unresolved receiver power')
+        return {...result,eta,reciprocal_amplitude_sqrt_W:reciprocal.amplitude_sqrt_W,
+          reciprocity_error_normalized:error/Math.sqrt(b.incident_W),
+          sensitivity:reciprocal.sensitivity,phase_sampling_warning:reciprocal.alignment?.phase_sampling_warning}
+      }
+      const closed=run(fine,fineSolve),lower=run(base,baseSolve)
+      roundtrip={...closed,reference_plane_nm:-instrument.length_nm,instrument,
+        basis_delta_eta:closed.eta-lower.eta,
+        basis_delta_sqrt_W:sub(closed.full.amplitude_sqrt_W,lower.full.amplitude_sqrt_W)}
+    }
     if (b.alignment) {
       b.alignment.delta_gradient_per_nm=b.alignment.eta_gradient_per_nm.map((x,i)=>
         x-a.alignment.eta_gradient_per_nm[i])
@@ -343,7 +390,7 @@ module.exports=function rectopen(input) {
       basis_delta_eta:b.eta-low.eta,basis_delta_cone:b.cone_limit-low.cone_limit,
       basis_delta_stokes_W:diff(low)}
   }
-  return {...(receive_mode?{receive_mode}:{}),method:'flanged-rectangular-PEC',wavelength_nm,box_nm,...(hybrid?{guide}:{n_guide:g}),n_exterior:n,
+  return {...(roundtrip?{roundtrip}:{}),...(receive_mode?{receive_mode}:{}),method:'flanged-rectangular-PEC',wavelength_nm,box_nm,...(hybrid?{guide}:{n_guide:g}),n_exterior:n,
     polarization,reference_plane_nm:0,incident_W:1,fine,
     green:change(analyze(w,h,g,n,L,null,28)),
     basis:change(base),
