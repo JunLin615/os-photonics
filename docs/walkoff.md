@@ -398,3 +398,26 @@ distributions for pump and signal require a different joint model.
 相对位移。单一 45° 时最大漏光差约 −1.24 nW。44° 与 46° 各占
 一半时，最大漏光差约 +3.87 nW。即使知道均值，仍存在超限分布。
 这里给出的是绝对光功率差，未计算探测器电流。
+
+### Independent bound on angular spread / 角展宽约束
+
+```sh
+python -I os_photonics/slit_margin.py directions.json --mean-deg 45 0 0.50
+python -I os_photonics/slit_margin.py directions.json --mean-deg 45 0 0.51
+```
+
+The optional last argument is the maximum RMS deviation of **beam center**
+directions from the specified mean, in degrees. It excludes the angular
+spectrum inside each beam. Keep each admissible one- and two-point vertex.
+A third positive weight is possible only at the variance limit V. For
+three distinct centered angles x,y,z the weight at x equals
+(V+yz)/((x−y)(x−z)) by averaging the quadratic cardinal polynomial.
+Reject negative weights. A zero weight recovers a smaller support.
+No feasible weights means the assumptions conflict. Use small discrete
+sets since the number of triples grows cubically.
+
+在 44、45、46° 三个给定方向上，均值 45° 使两侧权重相等。RMS
+上限 0.50° 时，两侧最多各占 1/8，最坏漏光差约 −0.037 nW。
+上限改到 0.51° 时已有约 +0.016 nW 的超限情形。两者均仅约束
+给定模型及角谱网格，余量很小。实际应用需另计角度标定、光功率、
+光谱、相干性、工艺偏差与数值误差。
