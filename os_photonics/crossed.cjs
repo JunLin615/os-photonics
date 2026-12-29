@@ -276,7 +276,7 @@ module.exports=function crossed({wavelength_nm:w,period_nm:px,period_y_nm:py=px,
   const local=nearfield===undefined?{}:{nearfield:sample(nearfield,
     {material,load,rho,f,orders,rows,loss,px,py,dx:dx%px,dy:dy%py,w,d,extra,size,ni,q0})}
   if (nearfield?.compare_harmonics!==undefined) {
-    const {compare_harmonics:h,...request}=nearfield
+    const {compare_harmonics:h,volume,...request}=nearfield
     check(Number.isInteger(h) && h>H && h<=2,'Nearfield comparison supports H=1 to H=2')
     const high=crossed({wavelength_nm:w,period_nm:px,period_y_nm:py,thickness_nm:d,indices,
       shift_x_nm:dx,shift_y_nm:dy,incident_n:ni,substrate_n:ns,angle_deg:angle,azimuth_deg:phi,
@@ -316,6 +316,15 @@ function sample(spec,{material:M,load,rho,f,orders,rows,loss,px,py,dx,dy,w,d,ext
     Number.isInteger(nz) && nz>=4 && nz<=64 && nz%4===0 &&
     Array.isArray(probes) && probes.length<=32 && (nz+1)*nx*ny*p*p*N<=1500000 &&
     nz*N**3<=200000,'Invalid or excessive nearfield quadrature')
+  const volume=spec.volume
+  const cols=nx*p,lines=ny*p
+  let mapped,moment=0
+  if(volume!==undefined) {
+    check(volume&&Array.isArray(volume.origin_m)&&volume.origin_m.length===3&&
+      volume.origin_m.every(Number.isFinite)&&Number.isFinite(volume.atol)&&volume.atol>=0,
+      'Specify optical origin_m and absolute loss tolerance')
+    mapped=Array(cols*lines*(nz/2)).fill(0)
+  }
   const drive=v.map(z=>Float64Array.from(z))
   const flux_A=v.reduce((total,[a,b],i)=>{
     const z=add(times(loss[i][0],v[0]),times(loss[i][1],v[1]))
@@ -392,7 +401,19 @@ function sample(spec,{material:M,load,rho,f,orders,rows,loss,px,py,dx,dy,w,d,ext
         for (let b=0;b<count;b++) for (let a=0;a<count;a++) {
           const x=dx+px*((i+(a+0.5)/count)/nx-0.5)
           const y=dy+py*((j+(b+0.5)/count)/ny-0.5)
-          value+=point(x,y,i,j,false)
+          const q=point(x,y,i,j,false)
+          value+=q
+          if(mapped&&count===p) {
+            const k=(j*p+b)*cols+i*p+a
+            const v=q*weight(z,1)/(cols*lines)
+            moment+=v*z*d/nz
+            // Shared even nodes contribute half to each Simpson panel pair.
+            if(z===0||z===nz||z%2) mapped[Math.min(nz/2-1,Math.floor(z/2))*cols*lines+k]+=v
+            else {
+              mapped[(z/2-1)*cols*lines+k]+=v/2
+              mapped[z/2*cols*lines+k]+=v/2
+            }
+          }
         }
         value/=nx*ny*count*count
         if (count===p) pixel_A[j][i]+=value*weight(z,1)
@@ -411,7 +432,28 @@ function sample(spec,{material:M,load,rho,f,orders,rows,loss,px,py,dx,dy,w,d,ext
   const incident_cell_W=irr*q0/ni*px*py*1e-18
   check([volume_A,operator_A,xy_change,z_change,load_error,incident_cell_W].every(Number.isFinite) &&
     incident_cell_W>0,'Unresolved absorption audit')
-  return {source,incident_W_m2:irr,incident_cell_W,incident_E_V_m:E0,jones:v,
+  let heat
+  if(mapped) {
+    const spacing_m=[px/cols,py/lines,2*d/nz].map(x=>x*1e-9)
+    const cell=spacing_m.reduce((a,b)=>a*b)
+    const origin_m=[dx-px/2,dy-py/2,0].map((v,i)=>volume.origin_m[i]+v*1e-9)
+    const total_W=volume_A*incident_cell_W
+    const power=mapped.map(v=>v*incident_cell_W)
+    const mapping_error_W=power.reduce((a,b)=>a+b,0)-total_W
+    const generation_W_m3=power.map(w=>w/cell)
+    const mappedMoment=mapped.reduce((s,v,i)=>s+v*(2*Math.floor(i/(cols*lines))+1)*d/nz,0)
+    const shift_z_m=volume_A?(mappedMoment-moment)*1e-9/volume_A:null
+    const centroid_z_m=volume_A?origin_m[2]+moment*1e-9/volume_A:null
+    check(Math.abs(mapping_error_W)<=1e-10*incident_cell_W&&
+      origin_m.every((x,i)=>Number.isFinite(x)&&x+spacing_m[i]>x)&&
+      generation_W_m3.every(v=>Number.isFinite(v)&&v>=0),'Invalid heat map')
+    const error=Math.max(...[volume_A-flux_A,operator_A-flux_A,xy_change,z_change].map(Math.abs))
+    const pass=error<=volume.atol
+    heat={source,total_W,mapping_error_W,centroid_z_m,shift_z_m,error,atol:volume.atol,
+      status:pass?'mapped':'loss_unresolved',grid:pass?{frame:'bench',origin_m,spacing_m,
+        shape:[cols,lines,nz/2],generation_W_m3}:null}
+  }
+  return {...(mapped?{heat}:{}),source,incident_W_m2:irr,incident_cell_W,incident_E_V_m:E0,jones:v,
     probes,nearest_grid_corner_nm:points.map(q=>q.corner_nm),planes,subpixels:p,z_intervals:nz,pixel_A,pixel_W:pixel_A.map(row=>row.map(a=>a*incident_cell_W)),
     volume_A,operator_A,flux_A,xy_change,z_change,volume_error:volume_A-flux_A,
     operator_error:operator_A-flux_A,load_error}
