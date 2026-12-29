@@ -539,3 +539,27 @@ shape is included.
 0.39347。互相干度未知时，同一狭缝透射比例约 0.23218 至 0.44897。
 分子和分母必须使用同一互相干度。若两束重合、等强且允许完全
 相消，分母可以为零，比例未决。
+
+### Independent incident reference / 入射参考约束
+
+In the example add
+`q["slit_pair"]["reference"] = dict(source="synthetic",range=[.99,1.01])`
+before solving. The interval bounds **combined** incident power divided by
+the sum of the two isolated incident powers. Use the same exposure and
+stationary source, with dark subtraction, reference gain, polarization
+response and denominator errors already included. These are not raw counts.
+
+An affine input power interval cuts the coherence disk by a strip.
+For a trial transmission t maximize or minimize passed − t incident.
+In coordinates along and perpendicular to the incident gradient, clamp
+the unconstrained optimizer's first coordinate to the strip, then take
+the appropriate end of the remaining chord. Positive input makes each
+extremal function decreasing in t. Bisect its zero. nominal is null when
+the disk center violates the reference. incident.value and passed.value
+still describe the original disk center. An empty intersection gives
+pair.status inconsistent. Check angular.status for numerical resolution.
+
+合并输入相对功率在 0.99 到 1.01 时，示例接收比例范围缩至约
+[0.40487,0.40774]。参考范围改为 [1.29,1.31] 则原圆心已不可行，
+比例约 [0.43150,0.43325]。若参考报告 [1.9,2]，与给定光束重叠
+不相容。参考只能约束沿输入梯度的相干分量，不能单独恢复相位。
