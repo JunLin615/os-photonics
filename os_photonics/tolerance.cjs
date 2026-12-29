@@ -48,8 +48,21 @@ function sensitivity(d, i, h, nominal, evaluate) {
 }
 
 module.exports = function tolerance(input) {
-  const {layers, step_nm=0.1, power_atol=1e-12, allowed_materials, limits={}, scenarios=[]} = input
-  check(Array.isArray(layers) && layers.length>0, 'Provide at least one film layer')
+  const {layers:front,back_layers=[],samples,layer_radius_nm,step_nm=0.1, power_atol=1e-12, allowed_materials, limits={}, scenarios=[]} = input
+  const plate=input.substrate_thickness_nm!==undefined
+  check(Array.isArray(front) && Array.isArray(back_layers) && front.length+back_layers.length>0,
+    'Expected at least one coating layer')
+  check(plate || ['back_layers','exit_n','coherence','alpha_power_m_inv'].every(k=>input[k]===undefined),
+    'Rear fields require a finite substrate')
+  const layers=front.concat(back_layers)
+  const run=plate?require('./backside.cjs'):film
+  const rows=samples??[{wavelength_nm:input.wavelength_nm,angle_deg:input.angle_deg??0,
+    polarization:input.polarization,weight:1}]
+  check(Array.isArray(rows)&&rows.length>0&&rows.every(r=>Number.isFinite(r.weight)&&r.weight>0&&
+    Number.isFinite(r.angle_deg)&&Number.isFinite(r.wavelength_nm)&&['s','p'].includes(r.polarization)&&
+    (plate||r.coherence===undefined)), 'Specify weighted optical samples')
+  const totalWeight=rows.reduce((s,r)=>s+r.weight,0)
+  check(Number.isFinite(totalWeight),'Invalid sample sum')
   check(Number.isFinite(step_nm) && step_nm>0, 'Positive step_nm required')
   check(Number.isFinite(power_atol) && power_atol>=0, 'Invalid power_atol')
   check(limits && typeof limits==='object' && !Array.isArray(limits), 'Expected limits object')
@@ -66,8 +79,15 @@ module.exports = function tolerance(input) {
     return l.thickness_nm
   })
   function evaluate(t) {
-    const value = film({...input,layers:layers.map((l,i) => ({...l,thickness_nm:t[i]}))})
-    return powers(k => value[k])
+    const all=layers.map((l,i)=>({...l,thickness_nm:t[i]}))
+    const stack={...input,layers:all.slice(0,front.length),back_layers:all.slice(front.length)}
+    const mean=powers(()=>0)
+    for(const {wavelength_nm,angle_deg,polarization,weight,coherence=input.coherence} of rows) {
+      const value=run({...stack,wavelength_nm,angle_deg,polarization,coherence})
+      check(Math.abs(value.balance_error)<1e-8,'Power imbalance')
+      for(const k of channels) mean[k]+=value[k]*(weight/totalWeight)
+    }
+    return mean
   }
   function assess(t) {
     const response = evaluate(t)
@@ -87,7 +107,19 @@ module.exports = function tolerance(input) {
   }
 
   const nominal = assess(d)
-  const sensitivities = d.map((_,i) => sensitivity(d,i,step_nm,nominal,evaluate))
+  // With many angular or spectral samples, differentiate the weighted
+  // mean before choosing a signed manufacturing offset.
+  function analytic() {
+    const compile=require(plate?'./plateslope.cjs':'./lossslope.cjs')
+    const result=d.map((_,layer)=>({layer,stencil:'analytic',slope_per_nm:powers(()=>0)}))
+    for(const row of rows) for(const k of ['R','T']) {
+      const {gradient}=compile(input,row,k)(d)
+      result.forEach((r,i)=>{r.slope_per_nm[k]+=gradient[i]*(row.weight/totalWeight)})
+    }
+    for(const {slope_per_nm:g} of result) g.A=-g.R-g.T
+    return result
+  }
+  const sensitivities = samples!==undefined?analytic():d.map((_,i) => sensitivity(d,i,step_nm,nominal,evaluate))
   function offsets({relative=0,delta_nm=d.map(() => 0)}) {
     check(Number.isFinite(relative) && Array.isArray(delta_nm) && delta_nm.length===d.length &&
       delta_nm.every(Number.isFinite), 'Expected finite relative and one delta_nm per layer')
@@ -117,5 +149,17 @@ module.exports = function tolerance(input) {
     const pass_fraction = samples.reduce((s,p) => s+(p.pass ? p.weight/total : 0),0)
     return {id:s.id,mean,minimum,maximum,pass_fraction,pass:samples.every(p => p.pass),samples}
   })
-  return {power_atol,nominal,sensitivities,scenarios:results}
+  let challenges
+  if (layer_radius_nm!==undefined) {
+    check(Array.isArray(layer_radius_nm)&&layer_radius_nm.length===layers.length&&
+      d.every((v,i)=>Number.isFinite(layer_radius_nm[i])&&layer_radius_nm[i]>=0&&
+        layer_radius_nm[i]<=v),'Expected feasible absolute radii')
+    challenges=powers(k=>{
+      const offsets=sensitivities.map(({slope_per_nm:g},i)=>Math.sign(g[k])*layer_radius_nm[i])
+      const linear_change=offsets.reduce((s,v,i)=>s+v*sensitivities[i].slope_per_nm[k],0)
+      return {linear_change,minus:assess(d.map((x,i)=>x-offsets[i])),
+        plus:assess(d.map((x,i)=>x+offsets[i]))}
+    })
+  }
+  return {power_atol,nominal,sensitivities,scenarios:results,...(challenges?{challenges}:{})}
 }
