@@ -421,3 +421,23 @@ sets since the number of triples grows cubically.
 上限改到 0.51° 时已有约 +0.016 nW 的超限情形。两者均仅约束
 给定模型及角谱网格，余量很小。实际应用需另计角度标定、光功率、
 光谱、相干性、工艺偏差与数值误差。
+
+### Independent offset errors / 狭缝逐次定位误差
+
+For slit_identify add a nonnegative offset_error_nm to each reading and
+predict_error_nm to the request. Both default to zero. The common unknown
+base position is still shift_nm. These new bounds allow separate additive
+position errors for every dither and the prediction. If any part of the
+required domain leaves the response grid, the result remains unresolved.
+
+On each interval between translated knot events, candidate extrema of
+the moving footprint are its two affine endpoint values and the constant
+extrema of any interior knots. Split where these lines cross before
+forming the background bounds. Retain the pieces for disconnected sets.
+For example, a response |x| on [−2,2], base x in [−1,1], position error
+at most one and reading 1.5 with unit throughput excludes |x|<0.5.
+
+在 40±0.2 nW 背景约束下，规定基准偏移在 ±40 µm 内，每次附加
+定位误差至多 2 µm。上述合成三读数允许的基准偏移扩至约
+22.38 至 28.05 µm。独立误差允许各次取不同方向。若位置误差
+实际共享同一零点，应把该项放入共同偏移参数，避免重复计入。
