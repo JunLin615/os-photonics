@@ -1216,3 +1216,12 @@ assert abs(long["propagation_fs"]-reverse["propagation_fs"])<1e-10
 assert abs(long["reshaping_fs"]+reverse["reshaping_fs"])<1e-10
 assert 44.35 < time_mean < 44.37
 print("Chirped centroid fs",wrapped_mean,time_mean,long)
+
+gates = dict(omega0_rad_fs=3,domega_rad_fs=math.pi/20,gates_fs=[[-5,5],[0,10]])
+o,z = [1,0],[0,0]
+scalar,polarized = [r["result"]["transmitted"]["gates"] for r in solve([
+    dict(gates,task="pulse",stack=dict(substrate_n=1,polarization="s"),amplitudes=[o,z,o]),
+    dict(gates,task="polarpulse",stack=dict(substrate_n=1,layers=[]),solver="anisotropic",
+         amplitudes=[[o,z],[z,z],[z,o]])])]
+assert abs(scalar[0]["energy_J_m"]-.5-1/math.pi)<1e-12
+assert abs(polarized[1]["stokes_J_m"][3]-1/math.pi)<1e-12

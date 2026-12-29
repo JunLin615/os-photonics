@@ -8,7 +8,7 @@ const product = ([a,b],[u,v]) => [a*u-b*v, a*v+b*u];
 const sum = xs => xs.reduce((a,b) => a+b, 0);
 const positive = x => Number.isFinite(x) && x > 0;
 
-module.exports = function pulse({stack, omega0_rad_fs, domega_rad_fs, amplitudes, spectral_moment}) {
+module.exports = function pulse({stack, omega0_rad_fs, domega_rad_fs, amplitudes, spectral_moment, gates_fs}) {
   if (!stack || stack.incident !== undefined || stack.wavelength_nm !== undefined)
     throw Error("provide a film stack without incident waves or fixed wavelength");
   if (!positive(omega0_rad_fs) || !positive(domega_rad_fs) ||
@@ -55,7 +55,8 @@ module.exports = function pulse({stack, omega0_rad_fs, domega_rad_fs, amplitudes
     if (![energy_J_m, integral].every(Number.isFinite))
       throw Error("unresolved pulse energy or power");
     const peak = Math.max(...power_W_m);
-    return {spectrum, envelope, power_W_m, energy_J_m,
+    return {...(gates_fs===undefined?{}:{gates:require("./gates.cjs")(spectrum,period_fs,gates_fs)}),
+      spectrum, envelope, power_W_m, energy_J_m,
       parseval_error_J_m:integral-energy_J_m,
       peak_time_fs:peak ? time_fs[power_W_m.indexOf(peak)] : null,
       boundary_energy_fraction:integral ?

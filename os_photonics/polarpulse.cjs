@@ -28,7 +28,7 @@ function recover([[a,b],[c,d]],out) {
 }
 
 module.exports = function polarpulse({solver,stack,omega0_rad_fs,domega_rad_fs,amplitudes,
-  edge_fraction_limit=1e-4}) {
+  gates_fs,edge_fraction_limit=1e-4}) {
   check(typeof solver==='string' && Object.hasOwn(solvers,solver) && stack &&
     stack.wavelength_nm===undefined && stack.polarization===undefined && stack.incident===undefined,
     'Choose anisotropic or oblique with a stack without fixed wavelength or polarization')
@@ -120,7 +120,8 @@ module.exports = function polarpulse({solver,stack,omega0_rad_fs,domega_rad_fs,a
     })
     check([energy_J_m,integral,...centroid_fs.filter(x => x!==null)].every(Number.isFinite),
       'Nonfinite pulse synthesis')
-    return {spectrum,envelope,stokes_W_m,power_W_m,energy_J_m,centroid_fs,
+    return {...(gates_fs===undefined?{}:{gates:require("./gates.cjs")(spectrum,period_fs,gates_fs,true)}),
+      spectrum,envelope,stokes_W_m,power_W_m,energy_J_m,centroid_fs,
       parseval_error_J_m:integral-energy_J_m,time_edge,frequency_edge}
   }
   const incident = channel(amplitudes,'incident')
