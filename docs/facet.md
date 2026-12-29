@@ -97,3 +97,58 @@ approximate_fresnel 独立使用同阶[开放平板模](modes.md)，以有效折
 反射和归一化场重叠估算透射。overlap_delta 比较 512 与 1024 个中点区间，
 外侧指数尾部解析积分。unassigned 为估计中未分配的比例。此近似未匹配端面场，
 任一开放导模缺失时结果为空。
+
+
+## Window sweep / 窗口扫描
+
+Add `window_widths_nm:[11950,12000,12050]` to the opening example.
+Supply at least three strictly increasing widths, each wider than both
+cores. For each W the primary solve rounds the term count upward to
+retain approximately the original maximum transverse spatial frequency.
+The refined solve adds 25% more terms, rounded up. Both counts must fit
+the 64-term limit. The requested incident order must fit each basis.
+The original width is evaluated independently and is included in the
+sweep only when listed.
+
+window_sweep.rows keeps both solves at every width. Inspect the counts
+of propagating box modes, nearest_cutoff_q, power balance and matching
+residual. If a solve is unresolved, the row records its reason and
+summary is null. Otherwise summary reports the primary minimum, maximum,
+their locations, full span and maximum absolute change on increasing the
+basis at fixed width. No oscillations are averaged out.
+
+在开头示例加入 `window_widths_nm:[11950,12000,12050]`。提供至少三个严格
+递增且大于两侧芯层厚度的宽度。每个窗口按原最大横向空间频率向上取整确定
+基函数数目，再增加 25% 并向上取整，两次均不得超过 64 项且须包含入射阶次。
+原窗口单独求解，只有列入序列时才纳入扫描。
+
+window_sweep.rows 保留每个宽度下的两次结果，便于检查传播箱模数、截止距离、
+功率收支及匹配残差。任一点未解则保留原因且 summary 为空。全部可解时报告
+主扫描极值、位置、全幅及各窗口增加基函数后的最大绝对变化，不作平均。
+
+An independent analytic check locates same-parity box channels at β=0.
+At the right core edge let f = Ey and g = (∂x Ey)/k₀ from the core cosine
+or sine at transverse wavenumber k₀ n_core. For cladding index s, core
+thickness d and v = πs(W−d)/λ, the wall requires
+g sin(v) + s f cos(v) = 0. left_cutoffs_nm and right_cutoffs_nm list
+these widths in the scan interval. They are exact for the continuous
+transverse box model. Truncated basis thresholds can shift slightly.
+
+| W (nm) | Left / right propagating box counts | R (48 terms) | R (60 terms) |
+| ---: | ---: | ---: | ---: |
+| 11950 | 16 / 16 | 0.00030457 | 0.00030468 |
+| 12000 | 17 / 16 | 0.00055871 | 0.00055939 |
+| 12050 | 17 / 17 | 0.00038122 | 0.00038149 |
+
+The left and right cutoffs at 11975.71 and 12016.86 nm bracket the
+central sample. Its elevated reflection persists with the larger basis.
+The observed R span of 2.54e−4 exceeds the maximum basis change of
+6.79e−7. A finite sweep cannot bound an unsampled peak or establish
+the open-domain answer. Check additional widths around cutoffs.
+
+独立解析检查取 β=0，在芯区右边界用芯层余弦或正弦解求场值 f 和归一化
+导数 g，按上述包层零场条件求出左右同奇偶性箱模的截止宽度。解析值对应横向
+连续的有限窗口模型，基函数截断会使数值截止点略有位移。示例左右截止宽度
+11975.71 和 12016.86 nm 夹住中间采样点。反射率全幅 2.54e−4 明显大于
+固定窗口加密的最大变化 6.79e−7。有限扫描不能约束未采样峰值，也不能证明
+开放边界已收敛。应在截止附近追加宽度点。
