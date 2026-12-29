@@ -310,6 +310,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [channelcheck](docs/channelcheck.md) · Channel mode mesh and window checks / 波导模式网格与窗口检验
 - [bend](docs/bend.md) · Scalar beam propagation along changing channels / 纵向变化波导的标量光束传播
 - [fiberlaunch](docs/fiberlaunch.md) · Focal field coupling to LP₀₁ / 焦面复场与光纤基模耦合
+- [fiberbeat](docs/fiberbeat.md) · Coherent fiber modes at a finite receiver / 有限接收面的光纤模式拍频
 - [fiberport](docs/fiberport.md) · Vector focus to fiber port projection / 矢量焦场与光纤端口投影
 - [fiberband](docs/fiberband.md) · Temperature and fabrication cutoff bands / 温度与制造公差下的截止波段
 - [fiberhigher](docs/fiberhigher.md) · Circular TE01 and TM01 cutoff / 圆光纤首对高阶模截止

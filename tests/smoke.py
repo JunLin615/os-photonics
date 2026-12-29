@@ -993,3 +993,9 @@ with TemporaryDirectory() as tmp:
         except ValueError:
             continue
         raise AssertionError("invalid slit experiment accepted")
+
+beat = by_name["fiberbeat"]
+assert abs(beat["forward_W"]-2) < 1e-12
+assert abs(beat["pairs"][2]["beat_length_nm"]-3648.406075) < .001
+for plane, watts in zip(beat["samples"], [.94240936, .58640486]):
+    assert abs(plane["sector_net_W"]-watts) < 1e-6

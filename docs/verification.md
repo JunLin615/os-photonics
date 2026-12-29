@@ -20,6 +20,12 @@ synthetic inputs. A test can pass by correctly identifying a failure.
 
 | Script | Observable and comparison | Main limit |
 |---|---|---|
+| [Fiber beat](fiberbeat.md) | HE11 and TM01 at 1550 nm, 2 W forward, half-core flux 0.94241 to 0.58640 W in 1 µm | Prescribed coherent modes only |
+| [Disk window](fiberport.md) | Exterior TM01 tail 10.255% versus HE11 0.098% at two core radii | Requires independent exterior field limit |
+| [Mirror transfer](mirror_port.md) | 633 nm double-pass bow, scalar 0.8000 versus 0.94118 with the path factor omitted | Vector prescribed fields give different values |
+| [Port counts](../examples/jones_pair.py) | Eight-channel simultaneous 1% risk per experiment, peak power ratio 0.215–2.163 at 1000 incident photons/frame versus 0.928–0.947 at ten million | Rounded Poisson means with fixed calibration |
+| [Slit discrimination](../examples/slit_candidates.py) | Same transmission at 600 nm for two thicknesses, distinguishable under a wider response | Decision changes with line-shape uncertainty |
+| [Odd thermal moment](../examples/odd_heat.py) | Equal total absorbed powers, opposite surface moments with refinement toward the cosine solution | Pinned Physics and uniform host |
 | [Angular mixtures](pupilmix.md) | Brewster-ring average and [constrained reconstruction](physicalfit.md) | Mutually incoherent rays |
 | [Layer endpoints](growthcover.md) | Continuous witness-to-product ranges vs [grid ambiguity](growth.md) | Different hard and statistical error models |
 | [Biased return](crystalheat.md) | Mirror circuit and distributed heat at the same absorbed power | Fixed thermal sink |

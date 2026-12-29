@@ -651,6 +651,11 @@ module.exports = {
     "description": "Wigner–Smith delay eigenchannels / 维格纳–史密斯延迟本征通道",
     "guide": "docs/portdelay.md"
   },
+  "fiberbeat": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Coherent fiber modes at a finite receiver / 有限接收面的光纤模式拍频",
+    "guide": "docs/fiberbeat.md"
+  },
   "fiberport": {
     "group": "Modes and ports / 模式与端口",
     "description": "Vector focus to fiber port projection / 矢量焦场与光纤端口投影",
