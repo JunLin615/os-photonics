@@ -231,3 +231,24 @@ No decomposition is supplied for partial spheres.
 以边长 L=40 nm 计，沿台架 z 的裁切偏移为 −3L/(4√3)，
 网格中心替代再贡献 −L/(4√3)。两者对应不同问题，扩大接收
 范围与加密网格应分别检验。
+
+### Tilted temperature return / 倾斜体温度回传
+
+With steady_volume set rotate=true at case level for tilted full
+cubes. The returned_temperature_K averages the piecewise constant
+receiver temperatures on each optical cell using the overlap
+fractions. cell_std_K is their population standard deviation on the
+same support. A uniform optical index update cannot represent this
+variation. A zero spread on a coarse thermal grid need not persist.
+
+Each iteration reports max_cell_std_K and pairing_error_W_K.
+For optical powers P, receiver powers Q and the overlap matrix W,
+Q = W P and the returned temperature rise is Wᵀ ΔT up to tiny
+normalizations. Compare P·(Wᵀ ΔT) and Q·ΔT, with ΔT relative to
+reference_K. This consistency check does not measure field accuracy.
+
+运行 python examples/sheet_mean.py。单格倾斜体按 1/6、2/3、1/6
+回传三层温度。以最终吸收功率 P、热层厚 h、热柱截面积 A、
+导热率 k 定义 U=Ph/(kA)，相对底面三层温升为 0.5U、4U/3、1.5U。
+回传温升应为 11U/9，直接读中心会高估 U/9。合成消光系数温度斜率
+为 0.001/K。离散配对量单位 W·K，冷端能量平衡仍按 W 单独核对。

@@ -74,3 +74,26 @@ assert abs(corner["cell_shift_m"][2]/L+.25*c)<1e-10
 print(json.dumps(dict(coverage=corner["mapped_W"]/mapped["total_W"],
                       clipping_nm=1e9*corner["clipping_shift_m"][2],
                       cell_nm=1e9*corner["cell_shift_m"][2])))
+
+
+# Temperature return uses the same geometric overlaps, transposed.
+from os_photonics.volume_feedback import steady_volume
+
+cell = optical["device"]["cells"][0]
+cell.update(dn_dK=0.,dk_dK=1e-3)
+case = dict(optical=optical,grid=dict(grid,k_W_mK=k,faces={"z-":dict(temperature_K=ambient)}),
+            reference_K=ambient,valid_K=[295,305],tolerance_K=1e-10,max_steps=8,
+            power_tolerance_W=1e-15,rotate=True)
+feedback = steady_volume(case)
+assert feedback["status"] == "converged"
+unit = feedback["mapping"]["total_W"]*c*L/(4*L**2*k)
+mean = feedback["returned_temperature_K"][0]-ambient
+rms = feedback["cell_std_K"][0]
+# Three-cell series resistances give dimensionless rises (1/2,4/3,3/2).
+assert abs(mean-unit*11/9)<1e-9
+assert abs(rms-unit*(sum(f*(x-11/9)**2 for x,f in
+                         zip([.5,4/3,1.5],[1/6,2/3,1/6])))**.5)<1e-9
+assert abs(feedback["indices"][0][1]-.02-mean*.001)<2e-13
+assert abs(feedback["history"][-1]["pairing_error_W_K"])<1e-20
+print(json.dumps(dict(returned_rise_K=mean,spread_K=rms,center_rise_K=feedback["thermal_temperature_K"][1]-ambient,
+                      pairing_error_W_K=feedback["history"][-1]["pairing_error_W_K"])))
