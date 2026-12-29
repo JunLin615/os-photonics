@@ -20,8 +20,9 @@ function axis(v) {
 }
 
 module.exports = function fiberlaunch(input) {
-  const {focal,phase_reference,offset_m=[0,0],tilt_xy=[0,0],n=1,focal_length_m:f,
-    wavelength_nm,n_core,n_clad,radius_nm} = input;
+  const {focal,phase_reference=focal.phase_reference,offset_m=[0,0],tilt_xy=[0,0],
+    n=focal.n===undefined ? 1 : focal.n,focal_length_m:f=focal.focal_length_m,
+    wavelength_nm=focal.wavelength_nm,n_core,n_clad,radius_nm} = input;
   const {frame,source,x_m:x,y_m:y,field_per_m:field} = focal;
   const X = axis(x), Y = axis(y);
   if (frame!=='bench' || typeof source!=='string' || !source.trim() ||
@@ -31,6 +32,9 @@ module.exports = function fiberlaunch(input) {
   if (!pair(offset_m) || !pair(tilt_xy) || Math.hypot(...tilt_xy)>=1 || !positive(n) ||
       !['psf','plane'].includes(phase_reference) ||
       (phase_reference==='psf' ? !positive(f) : f!==undefined) ||
+      (focal.n!==undefined && focal.n!==n) ||
+      (focal.phase_reference!==undefined && focal.phase_reference!==phase_reference) ||
+      (focal.focal_length_m!==undefined && focal.focal_length_m!==f) ||
       (focal.wavelength_nm!==undefined && focal.wavelength_nm!==wavelength_nm))
     throw new RangeError('inconsistent plane, wavelength, index, offset or tilt');
   const lambda = wavelength_nm*1e-9;

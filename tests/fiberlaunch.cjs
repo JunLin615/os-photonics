@@ -63,3 +63,17 @@ for (const bad of [{tilt_xy:[0,2]},{phase_reference:'psf'},{focal:{...odd,x_m:[h
   try { fiberlaunch({...base,focal:odd,...bad}); } catch { failed=true; }
   check(failed);
 }
+
+const stored = JSON.parse(JSON.stringify(psf({...pupil,n:1.33})));
+const auto = {focal:stored,n_core:1.45,n_clad:1.444,radius_nm:4100};
+const projected = fiberlaunch(auto);
+near(projected.wavelength_nm,1550);
+near(projected.n,1.33);
+near(projected.window_amplitude[0]/projected.window_amplitude[1],
+     1/Math.tan(1.33*Math.PI/2));
+for (const change of [{phase_reference:"plane"},{wavelength_nm:1551},
+    {focal_length_m:2*pupil.focal_length_m},{n:1}]) {
+  let rejected=false;
+  try { fiberlaunch({...auto,...change}); } catch { rejected=true; }
+  check(rejected);
+}

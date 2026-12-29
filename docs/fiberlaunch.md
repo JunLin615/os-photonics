@@ -38,14 +38,16 @@ offset_m 为光纤中心位置，tilt_xy 为绕原点附加的入射小倾角的
 均默认零。入射介质折射率 n 默认 1。
 
 - For a field at the facet use `phase_reference:"plane"`.
-- For the complete output object of `psf` use it as `focal`, set
-  `phase_reference:"psf"` and repeat the original `focal_length_m`, n and
-  `wavelength_nm`. This restores the Fresnel quadratic phase. The common
+- Set focal to the complete psf output. Current results carry
+  phase_reference, focal_length_m, n and wavelength_nm. Conflicting
+  overrides raise an error. For older files explicitly supply
+  phase_reference="psf" and the original focal length, medium index and
+  vacuum wavelength. This restores the Fresnel quadratic phase. The common
   propagation phase removed by psf remains omitted. Retain the original
   request to track phase and normalization. With a partial pupil the result
   concerns only the included aperture.
-- 端面实际复场用 plane。直接传入 psf 结果时选 psf 并沿用原焦距、折射率和
-  真空波长。恢复菲涅耳二次相位，公共传播相位仍省略。请保留原请求。
+- 端面实际复场用 plane。当前 psf 结果自带相位约定、焦距、折射率和真空波长。
+  外部重复指定时必须一致。旧文件请明确指定 psf 约定及原参数。恢复菲涅耳二次相位，公共传播相位仍省略。请保留原请求。
   若瞳面缺测，归一和投影仅针对已知区域。
 
 The trapezoidal sum approximates ∫ F(x,y) m*(x−x₀,y−y₀) exp(iφ) dA,
