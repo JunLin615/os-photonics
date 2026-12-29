@@ -53,3 +53,33 @@ if (!(lossy.A>0 && lossy.A<1 && lossy.absorption.every(x => x>=0))) {
 near(lossy.Hy[0][4][0],1+lossy.orders[4].r_H[0],1e-13)
 near(lossy.Hy[80][4][1],lossy.orders[4].t_H[1],1e-13)
 near(lossy.absorption.length,80,0)
+
+near(clear.R,0.04882850746798879,1e-12)
+
+// A flat profile shifted by P/4 should rotate the +1 amplitude by -i.
+const quarterShift = run({shift_nm:200})
+near(quarterShift.orders[5].t[0],clear.orders[5].t[1],1e-11)
+near(quarterShift.orders[5].t[1],-clear.orders[5].t[0],1e-11)
+
+// Independent first Born integral over two intervals of unequal thickness.
+// Include the longitudinal mismatch and each ridge's absolute lateral phase.
+const weakLayer = {fill:0.5,ridge_n:Math.sqrt(1+delta),groove_n:1}
+const weakStack = [{...weakLayer,thickness_nm:59,shift_nm:0},
+  {...weakLayer,thickness_nm:121,shift_nm:200}]
+let start = 0
+const expected = [0,0]
+for (const layer of weakStack) {
+  const h = d*layer.thickness_nm/180
+  const half = h*(c-q)/2
+  const phase = q*d+(c-q)*(start+h/2)-2*Math.PI*layer.shift_nm/800
+  const f = delta*(s*x+c*q)*h*Math.sin(half)/(2*Math.PI*q*half)
+  expected[0] -= f*Math.sin(phase)
+  expected[1] += f*Math.cos(phase)
+  start += h
+}
+const diffracted = tm({wavelength_nm:532,period_nm:800,angle_deg:Math.asin(s)*180/Math.PI,
+  harmonics:2,slices:128,layers:weakStack}).orders[3].t_H
+near(diffracted[0],expected[0],2e-10)
+near(diffracted[1],expected[1],2e-10)
+
+
