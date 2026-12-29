@@ -853,3 +853,23 @@ assert abs(sphere["absorption_nm2"] - 486.482526) < 1e-5
 pattern = solve({"task":"crossed","wavelength_nm":560,"period_nm":875,"period_y_nm":903.2258064516129,"layers":[{"indices":[[1.5,1],[1,1]],"thickness_nm":60},{"indices":[[1,[1.7,0.02]],[1,1.1]],"shift_x_nm":50,"shift_y_nm":-90,"thickness_nm":35}],"harmonics":1})["result"]
 assert abs(pattern["layer_absorption"][1][0] - .0043822) < 1e-7
 assert pattern["layer_balance_norm"] < 1e-10
+
+# The same commanded angle can be reached from either side.
+motions = [(55, 1), (-55, 1), (55, -1), (-55, -1), (40, -1)]
+values = solve([dict(target, angle_deg=a+.3-.15*d) for a, d in motions])
+rows = [dict(obs[0], id=str(i), value=values[i]["result"]["R"],
+             split="fit" if i < 4 else "holdout",
+             samples=[dict(obs[0]["samples"][0], angle_deg=a, approach=d)])
+        for i, (a, d) in enumerate(motions)]
+joint = dict(setup, observations=rows, max_boxes=16384,
+             bounds=dict(setup["bounds"], backlash_deg=[0, .6]),
+             resolution=dict(setup["resolution"], backlash_deg=.01))
+fixed = dict(joint, bounds=dict(joint["bounds"], backlash_deg=[0, 0]),
+             observations=rows[:2]+[dict(row, split="holdout") for row in rows[2:]])
+one, both = [r["result"] for r in solve([fixed, joint])]
+assert one["boxes"] and not any(p["overlap"] for p in one["predictions"])
+assert all(.13 < x < .17 for b in one["boxes"] for x in b["bounds"]["angle_offset_deg"])
+assert both["boxes"] and both["predictions"][0]["overlap"]
+for b in both["boxes"]:
+    assert all(.28 < x < .321 for x in b["bounds"]["angle_offset_deg"])
+    assert all(.26 < x < .34 for x in b["bounds"]["backlash_deg"])
