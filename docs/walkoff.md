@@ -563,3 +563,20 @@ pair.status inconsistent. Check angular.status for numerical resolution.
 [0.40487,0.40774]。参考范围改为 [1.29,1.31] 则原圆心已不可行，
 比例约 [0.43150,0.43325]。若参考报告 [1.9,2]，与给定光束重叠
 不相容。参考只能约束沿输入梯度的相干分量，不能单独恢复相位。
+
+### Reusing a failed condition / 失效工况回流
+
+The same slit_search.py command also writes exchange in the report.
+The original results remain available. The 46° / 581.375 nm failure now
+belongs to training along with the former nominal and two search points.
+The new proposed steps use 35 nonnegative mixtures of four gradients
+on a quarter simplex, with unchanged tick and material constraints.
+Accept a step only after the actual four-point maximum decreases on
+the 128/256 replay and all four numerical screens pass. Stop at the
+first rejected proposal, no movement, a nonpositive maximum or eight
+attempts. A rejected step does not establish optimality. Fresh holdouts
+are (45.5°,581.375), (46°,581.5), (46°,580.5) and (44.5°,623.5) in nm.
+
+在 search.json 中原结果保留，exchange 单独记录四点再设计、每次候选的
+预测和复算、独立工况。只按加密复算接受候选。原先失败的点已参与优化，
+不能再作独立证据。新留出点覆盖邻近波长和中间角度，仍不足以覆盖全带。
