@@ -25,3 +25,21 @@ for(let i=0;i<n;i++){
 near(v.coupled,p/m,1e-8)
 near(v.fractions[0],f/m,1e-8)
 near(v.expected_e[0]+v.expected_e[1]+v.rejected_e,1e6*.6*m/n,.01)
+
+const bound=e=>({source:"synthetic",acceleration_nm_s2:0,sample_error_nm:e})
+const trial={...q,interpolation:"bounded_acceleration",common_bound:bound(25),
+  zones:q.zones.map(z=>({...z,z_nm:[0,0,0],motion_bound:bound(0)}))}
+const locked=solve(trial)
+near(locked.coupled[0],1)
+near(locked.coupled[1],1)
+near(locked.rejected_e[1],0)
+if(locked.fractions[0][0]>.27)throw Error("common phase disappeared")
+const flex=solve({...trial,zones:trial.zones.map(z=>({...z,motion_bound:bound(10)}))})
+for(const d of [-25,25])for(const e of [-10,10]){
+  const a=4*Math.PI*d/633,b=4*Math.PI*e/633
+  const power=Math.cos(b)**2
+  const port=(1+power-2*Math.sin(a)*Math.cos(b))/4
+  if(!(flex.coupled[0]<=power&&power<=flex.coupled[1]&&
+    flex.fractions[0][0]<=port&&port<=flex.fractions[0][1]))throw Error("missed corner")
+}
+if(solve({...q,interpolation:"bounded_acceleration"}).status!=="unresolved")throw Error("missing bounds")

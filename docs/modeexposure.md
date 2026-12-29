@@ -29,7 +29,7 @@ input counts for expected_e. The rejected_e are the orthogonal part of
 the moving arm, not absorbed power. For an ideal area detector covering
 the full pupil, set P=1 but keep M. See area_expected_e. No detector
 noise, polarization change or spatial propagation. Up to 128 zones
-and 10⁶ zone-pair time samples. No uncertain clocks or interpolation.
+and 10⁶ zone-pair time samples. Use exact synchronized clocks. For uncertain motion see below.
 Missing time coverage returns unresolved. Spatial samples and their
 quadrature weights are supplied by the caller.
 
@@ -54,3 +54,26 @@ extent. The surface is uniform in the other direction.
 |M|²，丢失时间方差。两个传感器的模式功率比分别约 0.99960601 和
 0.99967165。相对面接收，两个端口合计少约 0.394 和 0.246 个
 期望电子。这一解释使用合成权重，无实物接收模式或实测读数。
+
+## Common and differential errors / 共模与局部运动误差
+
+For interpolation="bounded_acceleration" each zone needs a
+motion_bound as in [piston](piston.md). Optionally give common_bound
+in the same format. It bounds one *identical* additional displacement
+error relative to the piecewise linear histories. Per-zone bounds
+cover the remaining errors. Do not allocate shared calibration error
+to the common term without evidence of identical displacement.
+The gate must be known. Missing bounds leave the result unresolved.
+
+For the mean amplitude add the common and local bounds. In each
+pair difference the common error cancels at every time. Add the two
+local bounds and propagate the resulting coherence radius with
+the pair weight. Report the nominal result and outer intervals.
+The lower power bound also respects P ≥ |M|². Separate extrema
+need not be attained together. The spatial quadrature is taken as
+given and receives no error allowance.
+
+633 nm 两区静止名义值均为零，若只有共同偏移 ±25 nm，
+P 仍严格为 1，但相移 π/2 的端口读数有不确定度。若两区另有
+相反的局部偏移 ±10 nm，瞬时 P 可降至 cos²(4π×10/633)。
+共同加速度界也只影响对外部参考的干涉，不改变内部相位差。

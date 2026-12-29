@@ -1422,3 +1422,12 @@ assert receiver["expected_e"] == [375000,375000]
 assert abs(receiver["temporal_variance"]-.5)<1e-10
 assert receiver["area_expected_e"] == [500000,500000]
 print("Moving pupil",receiver["expected_e"],receiver["rejected_e"])
+
+model = original_examples["modeexposure"]
+cal = dict(source="synthetic",acceleration_nm_s2=0,sample_error_nm=0)
+shared = solve(dict(model,interpolation="bounded_acceleration",
+                    common_bound=dict(cal,sample_error_nm=25),
+                    zones=[dict(z,z_nm=[0,0,0],motion_bound=cal) for z in model["zones"]]))["result"]
+assert shared["coupled"] == [1,1] and shared["rejected_e"] == [0,0]
+assert shared["fractions"][0][0] < .27 and shared["fractions"][0][1] > .73
+print("Common motion",shared["coupled"],shared["fractions"][0])
