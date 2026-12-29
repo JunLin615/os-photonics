@@ -68,3 +68,41 @@ physical specimen. The mean limit gives no probabilistic clipping guarantee.
 激发残余传递比例降至 10⁻⁶，曝光约 0.3051–11.2373 μs 可满足这组假设。
 可保证的最大残余比例约 6.677×10⁻⁵。实际滤光会同时影响信号，必须重新给出
 传递比例及不确定度。扩大共用厚度到 ±1% 时信号未覆盖，不能沿用该结论。
+
+## Secondary blocking filter / 二级滤光
+
+`python examples/blocking_pairs.py envelope.json` uses the same plate,
+blank model and detector with a **separate** ideal normally illuminated
+filter. The relay operates on the specified discrete rays, preserves their
+powers and spectrum, matches both filter ports to index 1.45 and discards
+back reflections. Assume lossless dispersion-free pairs of indices
+1.45 × 1.04 and 1.45, each layer a quarter wave at 532 nm. Only a common
+secondary thickness multiplier f ∈ [0.999,1.001] varies. This is a synthetic
+system bound. Neither manufacturability of hundreds of layers nor relay
+throughput, angular acceptance and suppression of ghosts has been validated.
+
+For ratio r, a=(r+1/r)/2, δ=π f 532/(2λ) with λ in nm, x=1−(1+a)sin²δ,
+the power through N repeated pairs satisfies
+
+    1/T = 1 + (a²−1) sin²δ U_{N−1}(x)².
+
+The determinant-one pair has half trace x. Its off-diagonal coupling
+scales by the Chebyshev factor U, and one pair between the low-index
+ports reduces in power to one high-index film. In the pump stop band
+x < −1, |U| = sinh(Ng)/sinh(g), g=acosh(−x). This is increasing in g
+by pairing the terms of the geometric sum. Use the smaller endpoint
+sin²δ for a uniform bound. Compare the polynomial recurrence with the
+general film solver at multiple wavelengths and both scale endpoints.
+
+On the signal branch |x|<1, |U|² ≤ 1/(1−x²). Thus 1−T ≤
+min(1, (a−1)/((a+1)cos²δ)). Bound each 0.25 nm panel at the shortest
+wavelength and largest scale. Integrate the nonnegative cubic electron
+weight exactly between all breakpoints. The two devices share wavelength,
+so multiply the pump ceilings and use T₁T₂ ≥ T₁−(1−T₂) on signal.
+No independence of spectral transmission is assumed.
+
+解析上界给出信号损失不超过未滤波电子数的 1.549%，合成信号下界约
+70.739%。128 对时区间不足以确认共同曝光。144 对时二级激发透射上界
+约 5.128×10⁻⁵，曝光约 1.736–2.584 μs；160 对时约 0.698–5.881 μs。
+仅比较这三个候选，不推断最少层数。独立膜厚误差、斜入射、真实色散、
+散射损耗和背反回耦均可能改变结论。
