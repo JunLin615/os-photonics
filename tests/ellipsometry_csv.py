@@ -41,7 +41,7 @@ class EllipsometryCSV(unittest.TestCase):
         self.assertEqual(rows[1]["provenance"]["missing"], ["psi", "delta"])
         self.assertEqual(rows[2]["observation"]["missing"], ["delta"])
         result = solve(dict(task="ellipsometry", stack={"substrate_n": 1.5},
-                            reference="ray", samples=rows))
+                            reference="ray", samples=rows))["result"]
         self.assertEqual(len(result["samples"]), 3)
         self.assertEqual(len(result["residuals"]), 3)
         self.assertAlmostEqual(result["residuals"][1]["residual_deg"], 1)
