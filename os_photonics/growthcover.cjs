@@ -7,7 +7,7 @@ const named=x=>typeof x==="string"&&x.trim()
 // Independent thickness coordinates in growth order. At the end of
 // stage j only the first j layers exist, with the newest on top.
 module.exports=function growthcover({source,instrument,kind,layers,observations,
-    witness,product,resolution_nm,max_boxes=4096,method='reflection',extinction,plan}){
+    witness,product,resolution_nm,max_boxes=4096,method='reflection',extinction,plan,gain_range}){
   const direct=method==='taylor'
   check(direct||method==='reflection','Unknown growth method')
   check(named(source)&&named(instrument)&&["synthetic","measured"].includes(kind)
@@ -27,9 +27,13 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
     "Require Taylor, scalar n or scale mode with tabulated n,k, and nonnegative range")
   if(plan!==undefined)check(Number.isInteger(plan?.stage)&&plan.stage>=1&&plan.stage<=layers.length,
     "Specify growth stage for thickness discrimination")
+  const calibrated=gain_range!==undefined
+  if(calibrated)check(pair(gain_range)&&gain_range[0]>0&&observations.some(o=>o.split==="fit"&&o.apply_gain),
+    "Specify a positive common gain and at least one affected fit")
   const ids=new Set()
   function prepare(o){
     const {id,stage:j,specimen,split,value,abs_error:e,samples,quantity}=o
+    check(o.apply_gain===undefined||(calibrated&&typeof o.apply_gain==="boolean"),"Unknown gain")
     const base=specimen==="witness"?witness:specimen==="product"?product:null
     check(named(id)&&!ids.has(id)&&base&&["fit","holdout","probe"].includes(split)
       &&Number.isInteger(j)&&j>=1&&j<=layers.length&&(direct?["R","T","A"]:["R","T"]).includes(quantity)
@@ -86,7 +90,7 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
       check(lo<=hi&&Number.isFinite(hi),"Unresolved interval")
       return quantity==="R"?[lo,hi]:[1-hi,1-lo]
     }
-    return {id,split,range,abs_error:e,accept:split==="probe"?null:[value-e,value+e]}
+    return {id,split,range,apply:o.apply_gain,abs_error:e,accept:split==="probe"?null:[value-e,value+e]}
   }
   const rows=observations.map(prepare),fit=rows.filter(o=>o.split==="fit")
   const queue=[layers.map(l=>l.range_nm)],boxes=[]
@@ -96,8 +100,17 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
     const box=queue[i]
     visited++
     let inside=true,reject=false
+    let [low,high]=gain_range??[1,1]
     for(const o of fit){
       const [a,b]=o.range(box),[u,v]=o.accept
+      if(o.apply){
+        if(b*high<u||a*low>v){reject=true;break}
+        if(b>0)low=Math.max(low,u/b-1e-12)
+        if(a>0)high=Math.min(high,v/a+1e-12)
+        if(high<low){reject=true;break}
+        if(a*gain_range[0]<u||b*gain_range[1]>v)inside=false
+        continue
+      }
       if(b<u||a>v){reject=true;break}
       if(a<u||b>v)inside=false
     }
@@ -112,13 +125,17 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
       }
       budget=true
     }
-    boxes.push({range_nm:box.slice(0,layers.length),inside,...(variable?{[relative?"k_scale_range":"k_range"]:box.at(-1)}:{})})
+    boxes.push({...(calibrated?{gain_range:[low,high]}:{}),range_nm:box.slice(0,layers.length),inside,...(variable?{[relative?"k_scale_range":"k_range"]:box.at(-1)}:{})})
   }
   if(!boxes.length)return {method,status:"excluded",visited,boxes}
+  function read(o,b){
+    const [l,h]=o.range(variable?[...b.range_nm,b.k_range??b.k_scale_range]:b.range_nm)
+    return o.apply?[l*b.gain_range[0],h*b.gain_range[1]]:[l,h]
+  }
   const predictions=rows.filter(o=>o.split!=="fit").map(o=>{
-    let lo=1,hi=0,overlap=false
+    let lo=Infinity,hi=0,overlap=false
     for(const b of boxes){
-      const [l,h]=o.range(variable?[...b.range_nm,b.k_range??b.k_scale_range]:b.range_nm)
+      const [l,h]=read(o,b)
       lo=Math.min(lo,l);hi=Math.max(hi,h)
       if(o.accept&&l<=o.accept[1]&&h>=o.accept[0])overlap=true
     }
@@ -126,6 +143,6 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
   })
   const design=plan===undefined?{}:{design:require("./probechoice.cjs")(plan,
     boxes.map(b=>({thickness_nm:b.range_nm[plan.stage-1],inside:b.inside,
-      box:variable?[...b.range_nm,b.k_range??b.k_scale_range]:b.range_nm})),rows.filter(o=>o.split==="probe"))}
+      box:b})),rows.filter(o=>o.split==="probe").map(o=>({...o,range:b=>read(o,b)})))}
   return {method,...design,status:budget?"budget":boxes.some(b=>b.inside)?"covered":"possible",visited,boxes,predictions}
 }

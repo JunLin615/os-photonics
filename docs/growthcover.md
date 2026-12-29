@@ -133,7 +133,31 @@ dispersion or identify a fabrication mechanism.
 的 Ta₂O₅ 光学常数合成 110 nm、k 倍率 1.25 的样本。独立 Airy
 公式给出 600 nm 的 R=0.218957、T=0.760633。按上例通道和误差
 从 500、550、600、700 nm 四个中心选一，700 nm 的最小间隔约
-0.1421。加入该读数后固定原 k 曲线的模型被排除，允许倍率变化
+0.1421。在读出增益精确为 1 时，加入该读数后固定原 k 曲线的模型被排除，允许倍率变化
 得到 [1.0449,1.4317]，厚度 [109.814,110.147] nm。另留出 530 nm
 三线读数 0.876872，预测外界 [0.8710,0.8832]。这里只对合成
 读数作条件推断，没有测量新样品或推翻原资料。
+
+## Common monitor gain / 共同读出增益
+
+Set gain_range to a positive pair and apply_gain=true on each affected
+row, including at least one fit row. The observed ratio is g times the
+physical power fraction plus bounded additive error. Unmarked rows
+remain physical. Only use this option if a single multiplicative factor
+is justified by the reference and readout chain across those settings.
+An apparent ratio can exceed unity. No dark offset or detector saturation
+is modelled.
+
+For each optical box intersect the original gain interval with all fit
+constraints g×upper ≥ observed minimum and g×lower ≤ observed maximum.
+Keep the paired gain_range with the box. Use it for affected probes,
+planning and holdouts. These necessary conditions can still overestimate
+feasibility. The inside flag requires the entire original gain range to
+fit, so a feasible subset may have status possible.
+
+同一脚本用原始消光曲线、110 nm 和 g=0.996 作独立反例。600 nm
+的 T、R 偏差约 0.000111、0.000001，700 nm 和留出 530 nm 的 T
+偏差约 −0.001308、+0.004303，均未越界。增益在 [0.97,1.03] 时
+不能排除原曲线。独立标定若能限制到 [0.999,1.001]，厚度分辨率
+0.01 nm 时原曲线再度被排除。该标定范围仅为假设。增益可随通道
+独立变化时不能套用这个结论。
