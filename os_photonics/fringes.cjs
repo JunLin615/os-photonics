@@ -15,12 +15,19 @@ function intersect(a,b){
   return out
 }
 
-module.exports=function fringes({source,frame,positive,range_nm,stationary,channels,shared_clock}){
+module.exports=function fringes({source,frame,positive,range_nm,stationary,channels,shared_clock,wavelength_scales}){
   ok(label(source)&&label(frame)&&positive==="away"&&Array.isArray(range_nm)&&
     range_nm.length===2&&range_nm.every(Number.isFinite)&&range_nm[1]>=range_nm[0]&&
     Array.isArray(channels)&&channels.length>0&&channels.length<=16,
     "Supply a fixed physical interval, signed plane and spectral channels")
   const [lo,hi]=range_nm
+  if(wavelength_scales!==undefined){
+    ok(shared_clock===undefined&&Array.isArray(wavelength_scales)&&wavelength_scales.length>0&&
+      channels.every(c=>c.motion===undefined&&c.counting===undefined&&
+        c.frames.every(f=>f.motion===undefined&&f.modulation===undefined)),
+      "Use wavelength groups only with calibrated static power frames")
+    return scaled({source,frame,positive,stationary,range_nm,channels},wavelength_scales)
+  }
   let risk=0
   for(const c of channels)if(c.counting!==undefined){
     ok(c.counting?.wavelength_nm===c.wavelength_nm&&Number.isFinite(c.counting.alpha)&&
@@ -251,4 +258,46 @@ function joint(base,channels,shared_clock){
   }
   const status=!used?"unresolved":!polygons.length?"excluded":used<channels.length?"partial":"outer_only"
   return {status,shared_clock,reports,regions_nm:projection(0),offsets_s:projection(1),polygons_nm_s:polygons}
+}
+
+// A group shares a dimensionless wavelength calibration multiplier s.
+// Intersect orders in z/s before projecting to physical displacement.
+function scaled(base,groups){
+  const pending=new Map(base.channels.map(c=>[c.id,c]))
+  ok(pending.size===base.channels.length,"Require unique channel ids")
+  const [l,h]=base.range_nm
+  let regions=[base.range_nm],used=0
+  const reports=[],scales=[]
+  for(const {source,ids,range} of groups){
+    ok(label(source)&&Array.isArray(ids)&&ids.length>0&&Array.isArray(range)&&
+      range.length===2&&range.every(Number.isFinite)&&range[0]>0&&range[0]<=range[1],
+      "Supply positive wavelength scale bounds and a source for each group")
+    const channels=ids.map(id=>{
+      const c=pending.get(id)
+      ok(c,"Require a partition of channel ids")
+      pending.delete(id)
+      return c
+    })
+    const [a,b]=range
+    const span=[Math.min(l/a,l/b),Math.max(h/a,h/b)]
+    const fit=module.exports({...base,channels,range_nm:span})
+    const cover=[]
+    for(const [x,y] of fit.regions_nm){
+      const lo=Math.min(a*x,b*x),hi=Math.max(a*y,b*y)
+      const pad=32*Number.EPSILON*(1+Math.abs(lo)+Math.abs(hi))
+      ok(Number.isFinite(pad),"Unresolved wavelength scale")
+      const prev=cover.at(-1)
+      if(prev&&lo-pad<=prev[1])prev[1]=Math.max(prev[1],hi+pad)
+      else cover.push([lo-pad,hi+pad])
+    }
+    scales.push({source,ids,range,normalized_nm:fit.regions_nm})
+    regions=intersect(regions,cover)
+    for(const row of fit.reports){
+      reports.push({...row,scale_group:scales.length-1})
+      if(row.used)used++
+    }
+  }
+  ok(pending.size===0,"Assign every channel to a wavelength group")
+  const status=!used?"unresolved":!regions.length?"excluded":used<reports.length?"partial":"outer_only"
+  return {status,reports,scales,regions_nm:regions}
 }
