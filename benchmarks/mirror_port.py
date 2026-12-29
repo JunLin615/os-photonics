@@ -89,6 +89,37 @@ def reflected(surface, n):
     return complex(weights @ phase @ weights / weights.sum()**2)
 
 
+def clipped_port(surface, n):
+    """Ideal scaled image of the square, x-polarized prescribed trace."""
+    xi, weights = np.polynomial.legendre.leggauss(n)
+    w, radius = 2050., 1700.
+    samples = [[], []]
+    # Integrate each octant to the exact boundary, splitting at the core.
+    for sector in range(8):
+        for v, dv in zip(xi, weights):
+            angle = (2*sector+1+v)*math.pi/8
+            ca, sa = math.cos(angle), math.sin(angle)
+            outer = 1.25*w/max(abs(ca), abs(sa))
+            for lo, hi in ((0, radius), (radius, outer)):
+                for u, du in zip(xi, weights):
+                    r = lo+(1+u)*(hi-lo)/2
+                    x, y = r*ca, r*sa
+                    phase = 2*math.pi*float(surface.ev(.005+.004*x/w, .005+.004*y/w))/(NM*1e-9)
+                    area = float(r*du*dv*(hi-lo)*math.pi/16)
+                    for j in (0, 1):
+                        e = cmath.exp(-(r/w)**2+1j*j*phase)
+                        samples[j].append(dict(point_nm=[float(x), float(y)], weight_nm2=area,
+                            E_V_m=[pair(e), [0, 0]], H_A_m=[[0, 0], pair(e/376.730313668)]))
+    flat, curved = [r["result"] for r in solve([
+        dict(task="fiberport", source="synthetic square relay", samples=s,
+             wavelength_nm=NM, n_core=1.45, n_clad=1.444, radius_nm=radius) for s in samples])]
+    assert abs(flat["input_net_W"]/curved["input_net_W"]-1) < 1e-12
+    z = complex(*curved["forward"][0])/complex(*flat["forward"][0])
+    through = flat["input_net_W"]/(math.pi*(w*1e-9)**2/(4*376.730313668))
+    return dict(relative_amplitude=pair(z), power_ratio=curved["forward_W"]/flat["forward_W"],
+                through=through, modal_window_W=flat["modal_window_W"])
+
+
 def exchange(root):
     make = runpy.run_path(str(root/"benchmarks"/"mirror_beam.py"))["model"]
     x, p, piston = surface(make, 2)
@@ -105,6 +136,10 @@ def exchange(root):
     z = reflected(fit, 32)
     delta = abs(z-reflected(fit, 16))
     assert delta < 1e-8
+    coarse, fine = clipped_port(fit, 6), clipped_port(fit, 10)
+    print(json.dumps(dict(square_trace=[coarse, fine])))
+    assert abs(fine["through"]-math.erf(math.sqrt(2)*.005/.004)**2) < 1e-8
+    assert abs(coarse["power_ratio"]-fine["power_ratio"]) < 1e-5
     return dict(grid_m=x.tolist(), opd_m=p.tolist(), heldout_max_m=float(err[held].max()),
                 through=math.erf(math.sqrt(2)*.005/.004)**2, amplitude=pair(z),
                 relative_power=abs(z)**2, quadrature_delta=delta)
