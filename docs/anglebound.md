@@ -44,4 +44,22 @@ constants require independent checks.
 运行 `python examples/recipe_challenge.py` 复查重新设计的二向色镜。
 对 532 nm、40°–50° 的连续角度范围，分别求 s、p 及 0.99、1、1.01
 三档厚度比例的透射上界。薄档 p 偏振在 50° 取样达 0.14122，超过
-此前内部留出角的最大值 0.13785。该算例没有连续覆盖厚度或信号波段。
+此前内部留出角的最大值 0.13785。下文另查连续厚度比例。
+
+## Shared thickness variation / 共同膜厚偏差
+
+Supply `scale_range=[0.99,1.01]` for a common positive multiplier
+on every layer. The phase range combines the lowest angle and highest
+scale for its upper end, and conversely for its lower end. Test four
+corners and the centre, subdividing the longest normalized side.
+max_intervals counts rectangles and max_depth applies across both axes.
+The disk bounds discard correlations between layer phases inside a
+rectangle, so a larger budget may be required.
+
+同一比例同时乘到所有层。角度和比例在矩形内连续变化，透明传播条件下
+往返相位在角度最小、比例最大时取上端点，反之取下端点。扫描四角与
+中心检查违规，不能判定时沿相对跨度较大的轴二分。重新设计例在
+max_depth=18 时 s、p 各用 8、175 个矩形，透射率上估约 0.11806、
+0.14999。后者接近限值是自适应划分的停止结果。最高直接采样仍为
+0.14122。仅覆盖共同厚度比例，未处理层间独立误差、折射率变化或连续
+信号波段。

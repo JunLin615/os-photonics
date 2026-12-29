@@ -6,7 +6,7 @@ const check=(ok,msg)=>{ if (!ok) throw new RangeError(msg) }
 
 // Enclose tangential reflection over an interval by a complex disk.
 // The physical intersection with the unit disk is implicit throughout.
-function bound(n,d,w,pol,a,b) {
+function bound(n,d,w,pol,a,b,f,g) {
   function edge(deg) {
     const s=n[0]*Math.sin(deg*pi/180)
     const q=n.map(v=>Math.sqrt((v-s)*(v+s)))
@@ -19,8 +19,8 @@ function bound(n,d,w,pol,a,b) {
   for (let i=d.length;i>=0;i--) {
     if (i<d.length) {
       const k=4*pi*d[i]/w
-      const phase=k*(l.q[i+1]+h.q[i+1])/2
-      const span=k*(l.q[i+1]-h.q[i+1])/2
+      const phase=k*(g*l.q[i+1]+f*h.q[i+1])/2
+      const span=k*(g*l.q[i+1]-f*h.q[i+1])/2
       check(phase<=1e7,'Phase too large to resolve')
       r+=Math.hypot(x,y)*2*Math.sin(Math.min(pi,span)/2)+1e-12*(1+phase)
       const c=Math.cos(phase),s=Math.sin(phase)
@@ -48,7 +48,7 @@ function bound(n,d,w,pol,a,b) {
 }
 
 module.exports=function anglebound({stack,wavelength_nm:w,polarization,range_deg,
-  quantity='T',limit,max_depth=12,max_intervals=2048}) {
+  scale_range=[1,1],quantity='T',limit,max_depth=12,max_intervals=2048}) {
   check(['R','T'].includes(quantity) && ['s','p'].includes(polarization) &&
     Number.isFinite(limit) && limit>=0 && limit<=1,'Expected R or T and a power ceiling')
   check(Array.isArray(range_deg) && range_deg.length===2 && range_deg.every(Number.isFinite)
@@ -63,38 +63,51 @@ module.exports=function anglebound({stack,wavelength_nm:w,polarization,range_deg
     check(k===0 && v>=1e-3 && v<=1e3,'Require lossless indices in [0.001,1000]')
     return v
   })
+  check(Array.isArray(scale_range) && scale_range.length===2 &&
+    scale_range.every(Number.isFinite) && scale_range[0]>0 && scale_range[1]>=scale_range[0],
+    'Expected positive ordered thickness scale endpoints')
   const d=layers.map(l=>l.thickness_nm)
   check((layers.length+1)*max_intervals<=1e6,'Angular subdivision budget exceeded')
   let peak=null
   const cache=new Map(), intervals=[]
-  function sample(angle_deg) {
-    if (!cache.has(angle_deg)) {
-      const result=film({...stack,wavelength_nm:w,angle_deg,polarization})
+  function sample(angle_deg,scale) {
+    const key=angle_deg+','+scale
+    if (!cache.has(key)) {
+      const scaled=layers.map(l=>({...l,thickness_nm:l.thickness_nm*scale}))
+      const result=film({...stack,layers:scaled,wavelength_nm:w,angle_deg,polarization})
       const value=result[quantity]
       check(Math.abs(result.balance_error)<1e-8 && Number.isFinite(value),'Unresolved film')
-      cache.set(angle_deg,value)
-      if (!peak || value>peak.value) peak={angle_deg,value}
+      cache.set(key,value)
+      if (!peak || value>peak.value) peak={angle_deg,scale,value}
     }
-    return cache.get(angle_deg)
+    return cache.get(key)
   }
   let leaves=1
-  function visit(a,b,depth) {
-    const mid=(a+b)/2
-    const values=[a,mid,b].map(sample)
-    const [lo,hi]=bound(n,d,w,polarization,a,b)
+  function visit(a,b,f,g,depth) {
+    const mid=(a+b)/2, centre=f+(g-f)/2
+    const values=[sample(a,f),sample(mid,centre),sample(b,g)]
+    if (f!==g) values.push(sample(a,g),sample(b,f))
+    const [lo,hi]=bound(n,d,w,polarization,a,b,f,g)
     const [min,max]=quantity==='R'?[lo,hi]:[1-hi,1-lo]
     check(values.every(v=>v>=min-1e-9 && v<=max+1e-9),'Inconsistent interval and samples')
     const observed=Math.max(...values)
     const status=observed>limit?'violation':max<limit-1e-10?'bounded':'unresolved'
     if (status==='unresolved' && depth<max_depth && leaves<max_intervals && a<mid && mid<b) {
       leaves++
-      visit(a,mid,depth+1)
-      visit(mid,b,depth+1)
-    } else intervals.push({range_deg:[a,b],min,max,observed,status})
+      // Split the larger fraction of the starting rectangle.
+      const angular=(b-a)/(range_deg[1]-range_deg[0])
+      if (f<centre && centre<g && (g-f)>angular*(scale_range[1]-scale_range[0])) {
+        visit(a,b,f,centre,depth+1)
+        visit(a,b,centre,g,depth+1)
+      } else {
+        visit(a,mid,f,g,depth+1)
+        visit(mid,b,f,g,depth+1)
+      }
+    } else intervals.push({scale_range:[f,g],range_deg:[a,b],min,max,observed,status})
   }
-  visit(...range_deg,0)
+  visit(...range_deg,...scale_range,0)
   const unresolved=intervals.filter(i=>i.status==='unresolved').length
-  return {quantity,limit,range_deg,wavelength_nm:w,polarization,peak,unresolved,
+  return {quantity,limit,scale_range,range_deg,wavelength_nm:w,polarization,peak,unresolved,
     status:peak.value>limit?'violation':unresolved?'unresolved':'bounded',
     evaluations:cache.size,intervals}
 }
