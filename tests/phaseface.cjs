@@ -23,3 +23,30 @@ for(const arg of [{orders:[[0,0],[0,0]]},{opd_nm:[0]}, {orders:[[.1,2]]}]){
   try{solve({...q,...arg})}catch{rejected=true}
   if(!rejected)throw Error("invalid input")
 }
+
+// Tilt in waves f=t. Exact spatial overlap sinc(t). Independent
+// composite Simpson integration checks the time rule and port sign.
+const moving={"receiver_uv":{"vertices":[[0,0],[1,0],[1,1],[0,1],[0.4,0.6]],"triangles":[[0,1,4],[1,2,4],[2,3,4],[3,0,4]]},"wavelength_nm":633,"opd_nm":[[0,0,0,0,0],[-633,633,633,-633,-126.59999999999997]],"orders":[[0,0]],"source":"synthetic","exposure":{"times_s":[0,2],"window_s":[0,2],"clock":"synthetic","theta_rad":0,"rate_e_s":1000,"interpolation":"linear"}}
+for(const start of [0,1]){
+  const result=solve({...moving,exposure:{...moving.exposure,window_s:[start,2]}})
+  const m=result.modes[0]
+  let a=0,p=0
+  const N=4096
+  for(let i=0;i<=N;i++){
+    const s=sinc(start+(2-start)*i/N)
+    const w=(i===0||i===N?1:i%2?4:2)/(3*N)
+    a+=w*s;p+=w*s*s
+  }
+  near(a,m.mean_amplitude[0]);near(p,m.mean_power)
+  near(m.expected_e[0]/(1000*(2-start)),(1+p+2*a)/4)
+  near((m.expected_e[0]+m.expected_e[1]+m.rejected_e)/(1000*(2-start)),1)
+  if(!(result.time_error_bound<3e-12))throw Error("quadrature")
+}
+for(const patch of [{window_s:[-1,1]},{interpolation:"unknown"}]){
+  if(solve({...moving,exposure:{...moving.exposure,...patch}}).status!=="unresolved")
+    throw Error("unknown trajectory")
+}
+const piston=solve({...moving,opd_nm:[flat,flat.map(()=>633)]}).modes[0]
+near(piston.mean_power,1)
+near(piston.mean_amplitude[0],0)
+near(piston.mean_amplitude[1],0)

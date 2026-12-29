@@ -1445,3 +1445,12 @@ real, imag = face["modes"][0]["amplitude"]
 assert abs(real-4/pi**2)<1e-12 and abs(imag-2/pi)<1e-12
 assert abs(face["unselected_power"]+sum(m["power"] for m in face["modes"])-1)<1e-12
 print("Triangle phase", real, imag)
+
+motion = {"receiver_uv":{"vertices":[[0,0],[1,0],[1,1],[0,1],[0.4,0.6]],"triangles":[[0,1,4],[1,2,4],[2,3,4],[3,0,4]]},"wavelength_nm":633,"opd_nm":[[0,0,0,0,0],[-633,633,633,-633,-126.59999999999997]],"orders":[[0,0]],"source":"synthetic","exposure":{"times_s":[0,2],"window_s":[0,2],"clock":"synthetic","theta_rad":0,"rate_e_s":1000,"interpolation":"linear"}}
+motion["task"] = "phaseface"
+motion["exposure"]["window_s"] = [1,2]
+tilt = solve(motion)["result"]["modes"][0]
+assert abs(tilt["mean_power"]-.0235580030935)<1e-10
+assert tilt["expected_e"][0]<tilt["expected_e"][1]
+assert abs(sum(tilt["expected_e"])+tilt["rejected_e"]-1000)<1e-9
+print("Tilt second lobe",tilt)
