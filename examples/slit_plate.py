@@ -126,6 +126,20 @@ if __name__ == "__main__":
     unequal = dict(raw,readings=[dict(offset_nm=0,power_W=p*1e-9,error_W=1e-9)
                                  for p in (510,540)])
     assert identify(model,unequal)["status"]=="inconsistent"
+    jitter = dict(raw,background_W=[39.8e-9,40.2e-9],predict_error_nm=2000,
+                  readings=[dict(r,offset_error_nm=2000) for r in raw["readings"]])
+    assert identify(model,jitter)["status"]=="unresolved"
+    uncertain = identify(model,dict(jitter,shift_nm=[-40000,40000]))
+    assert 22300<uncertain["shift_nm"][0]<22400 and 28000<uncertain["shift_nm"][1]<28100
+    print("Dither range nm",uncertain["shift_nm"])
+    # f(x)=|x|. With ±1 positional uncertainty and measured 1.5,
+    # the two allowed sets are [-1,-.5] and [.5,1].
+    vee = dict(source="synthetic",signal_W=[2,0,2],signal_shift_nm=[-2,0,2],signal_error_W=0)
+    test = dict(measurement,throughput=[1,1],shift_nm=[-1,1],predict_offset_nm=0,
+                readings=[dict(offset_nm=0,offset_error_nm=1,power_W=1.5,error_W=0)])
+    two = identify(vee,test)
+    assert two["prediction_W"]==[.5,1] and two["background_W"]==[0,0]
+    assert identify(vee,dict(test,predict_error_nm=1))["prediction_W"]==[0,2]
     if len(sys.argv)>2:
         with open(sys.argv[2],"x",encoding="utf8") as stream:
             json.dump(model,stream,allow_nan=False)
