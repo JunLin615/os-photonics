@@ -16,7 +16,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v6
         with:
-          ref: 3aac7b3ffec384a7bef7b9305e15917bb015d257
+          ref: a8b29a46f748fb49e3b6919a4553e75cb50d446b
           path: optics-pin
           persist-credentials: false
       - uses: actions/checkout@v6

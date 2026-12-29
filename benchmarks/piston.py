@@ -69,12 +69,22 @@ def area(j, n):
     assert abs(mean-sensors[j]["mean_m"]*1e9) < 1e-11
     counts = weights @ [r["expected_e"] for r in results]
     c = weights @ [complex(*r["coherence"]) for r in results]
-    return mean, counts, c
+    zones = [dict(id=str(i),weight=float(weights[i]),z_nm=[v for _,v in case["history_s_nm"]])
+             for i,case in enumerate(cases)]
+    matched = solve(dict(task="modeexposure",times_s=data["times_s"],zones=zones,
+                         window_s=sensor["window_s"],theta_rad=math.pi/2,rate_e_s=q["rate_e_s"],
+                         source="os-physics 45e0f5c signed Q1",clock="area_history s",
+                         wavelength_nm=W,frame=data["frame"],positive="away",interpolation="linear"))["result"]
+    assert matched["status"] == "integrated"
+    np.testing.assert_allclose(matched["area_expected_e"],counts,atol=1e-9,rtol=0)
+    assert abs(complex(*matched["mean_amplitude"])-c)<1e-12
+    return mean, counts, c, matched
 
 
 for j in range(2):
-    mean, counts, c = area(j, 12)
-    coarse = area(j, 4)[2]
+    mean, counts, c, matched = area(j, 12)
+    _, _, coarse, few = area(j, 4)
+    assert abs(matched["coupled"]-few["coupled"])<1e-12
     assert abs(c-coarse) < 1e-12
     # Independent series for z=u*v. u uniform or density 2u. In the
     # second shutter v runs 3→6 and 6→0 in duration ratio 1:2.
@@ -86,7 +96,21 @@ for j in range(2):
     assert abs(c-exact) < 1e-12
     assert abs(counts[0]/sum(counts)-(1-c.imag)/2) < 1e-12
     assert abs(c-np.exp(1j*K*mean)) > 1e-4
-    records.append(dict(sensor=j, window_s=data["sensors"][j]["window_s"],
+    # Independent spatial double moment. X and Y are independent draws
+    # from the same matched intensity, V is the shared time trajectory.
+    def pupil(k):
+        return (j+1)/(k+j+1)
+    def difference(k):
+        return sum((-1)**r * math.comb(k,r)*pupil(r)*pupil(k-r) for r in range(k+1))
+    expected = sum((-1)**(k//2)*K**k*moment(k)*difference(k)/(pupil(k)*math.factorial(k))
+                   for k in range(0,15,2))
+    assert abs(matched["coupled"]-expected)<1e-12
+    assert abs(matched["temporal_variance"]-(expected-abs(exact)**2))<1e-12
+    rejected = sum(counts)*(1-expected)/2
+    assert abs(matched["rejected_e"]-rejected)<1e-8
+    np.testing.assert_allclose(matched["expected_e"],counts-rejected/2,rtol=0,atol=1e-8)
+    records.append(dict(sensor=j, coupled=expected, rejected_e=rejected,
+                        fixed_port_e=matched["expected_e"], window_s=data["sensors"][j]["window_s"],
                         mean_nm=float(mean), coherence=[float(c.real),float(c.imag)],
                         expected_e=counts.tolist(), gap=float(abs(c-exact))))
 print(json.dumps(records))

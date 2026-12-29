@@ -38,3 +38,19 @@ quadrature weights are supplied by the caller.
 375000，另有 250000 落在正交模式。面接收两端各 500000。
 两区同向运动时 M 仍为零，P=1。若两区固定相差 λ/4 位移，
 则双程相差 π，M 和 P 同为零。不能只凭平均复振幅判断接收功率。
+
+## Signed area exchange / 带符号面位移交换
+
+Use the [pinned piston replay](piston.md) with Photonics
+a8b29a46f748fb49e3b6919a4553e75cb50d446b. Interpret each synthetic
+sensor weight as the intensity of a matched launch and receive mode.
+For z=X V(t) the double moment uses two independent pupil coordinates
+X and Y but the same time. Expand exp(i K (X−Y)V) through order 14.
+Use the binomial moments of X−Y and the clipped temporal moments of V.
+Compare to 4 and 12 quadrature nodes along the full 20 mm horizontal
+extent. The surface is uniform in the other direction.
+
+同一时间的全瞳相位必须一起计算。独立抽取两个时刻会得到
+|M|²，丢失时间方差。两个传感器的模式功率比分别约 0.99960601 和
+0.99967165。相对面接收，两个端口合计少约 0.394 和 0.246 个
+期望电子。这一解释使用合成权重，无实物接收模式或实测读数。
