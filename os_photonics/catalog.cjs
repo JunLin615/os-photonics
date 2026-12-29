@@ -106,6 +106,11 @@ module.exports = {
     "description": "Grouped coating thickness search / 膜层分组厚度搜索",
     "guide": "docs/recipe.md"
   },
+  "jointfit": {
+    "group": "Design and data / 设计和数据",
+    "description": "Joint power and ellipsometry calibration / 功率与椭偏联合校准",
+    "guide": "docs/jointfit.md"
+  },
   "waves": {
     "group": "Free-space fields / 自由空间场",
     "description": "scalar or vector angular spectrum / 标量或矢量角谱",
@@ -415,6 +420,16 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "Finite slab-guide scattering / 有限平板波导段散射",
     "guide": "docs/guide2d.md"
+  },
+  "guide2ds": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Guided scattering matrix with width check / 导模散射矩阵与扩窗诊断",
+    "guide": "docs/guide2ds.md"
+  },
+  "guidebox": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "All propagating box channels / 全传播盒模与近场截断",
+    "guide": "docs/guidebox.md"
   },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",

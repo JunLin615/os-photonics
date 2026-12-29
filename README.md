@@ -113,6 +113,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Design and data / 设计和数据
 
+- [jointfit](docs/jointfit.md) · Joint power and ellipsometry calibration / 功率与椭偏联合校准
 - [recipe](docs/recipe.md) · Grouped coating thickness search / 膜层分组厚度搜索
 - [ellipsometry](docs/ellipsometry.md) · polarization ratio and phase / 椭偏测量
 - [inverse](docs/inverse.md) · joint index and thickness fit / 膜厚与折射率联合拟合
@@ -167,6 +168,8 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [guidebox](docs/guidebox.md) · [cascade benchmark / 串联验证](docs/guide_pair.md) · All propagating box channels / 全传播盒模与近场截断
+- [guide2ds](docs/guide2ds.md) · Guided scattering matrix with width check / 导模散射矩阵与扩窗诊断
 - [guide2d](docs/guide2d.md) · Finite slab-guide scattering / 有限平板波导段散射
 - [modalport](docs/modalport.md) · Adjacent-plane modal flux / 相邻截面离散模通量
 - [fdfdmode](docs/fdfdmode.md) · High-contrast stratified port modes / 高折射率反差分层端口导模

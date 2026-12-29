@@ -45,3 +45,4 @@ jobs:
           python "$GITHUB_WORKSPACE/examples/recipe_challenge.py"
           python "$GITHUB_WORKSPACE/benchmarks/yee_strip.py"
           python "$GITHUB_WORKSPACE/benchmarks/open_cylinder.py"
+          python "$GITHUB_WORKSPACE/benchmarks/guide_pair.py"
