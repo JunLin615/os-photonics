@@ -5,6 +5,7 @@ on:
       - "os_photonics/**"
       - "tests/**"
       - "examples/**"
+      - "benchmarks/references.py"
       - "pyproject.toml"
       - ".github/workflows/smoke.yml"
 permissions:
@@ -31,3 +32,4 @@ jobs:
           python "$GITHUB_WORKSPACE/tests/smoke.py"
           python "$GITHUB_WORKSPACE/examples/dichroic.py"
           python "$GITHUB_WORKSPACE/examples/robust_dichroic.py"
+          python "$GITHUB_WORKSPACE/benchmarks/references.py"
