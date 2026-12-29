@@ -325,5 +325,10 @@ module.exports = {
     "group": "Thermal interfaces / 热学接口",
     "description": "Voxel absorption and surface projection / 体素吸收与表面投影",
     "guide": "docs/voxelheat.md"
+  },
+  "volumegrid": {
+    "group": "Thermal interfaces / 热学接口",
+    "description": "Conservative volumetric heat transfer / 三维体热源守恒映射",
+    "guide": "docs/volumegrid.md"
   }
 };
