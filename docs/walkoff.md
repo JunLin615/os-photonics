@@ -305,3 +305,45 @@ Inspect candidate_shift_nm separately for each constraint.
 13623 nm 已有漏光超限位置。改为至少 520 nW 时，6202 nm 以内满足，
 6214 nm 已有信号不足的位置。中间的整数半径留作未决。单位 nm 仅为
 搜索步长，未证明实际装调精度。适用范围沿用上面的固定配方与离散角谱。
+
+## Is reduced throughput identifiable? / 横移和通量损失
+
+The same shifts.json supports a separate signal-only experiment.
+Remove pump contributions first. Supply dark-corrected W, absolute
+reading errors in W, exact dither offsets in nm and a positive prior
+for the common flat power multiplier q. Set fixed_linear_response
+only for synchronized, unsaturated, stable linear measurements.
+
+```python
+import json
+from os_photonics.slit_identify import identify
+with open("shifts.json", encoding="utf8") as stream:
+    table = json.load(stream)
+case = dict(source="synthetic",shift_nm=[-50000,50000],throughput=[.8,1],
+            fixed_linear_response=True,predict_offset_nm=-25000,
+            readings=[dict(offset_nm=0,power_W=525.776e-9,error_W=.2e-9),
+                      dict(offset_nm=25000,power_W=499.151e-9,error_W=.2e-9)])
+result = identify(table,case)
+print(result["shift_nm"],result["throughput"],result["prediction_W"])
+```
+
+Alternatively pipe the case JSON to python -I os_photonics/slit_identify.py
+shifts.json. Split the allowed base shift x at each shifted response knot,
+including the prediction offset. With z=1/q and interpolated signal F,
+the necessary inequalities for power m±e, offset d and table error E are
+
+    (m−e)z ≤ F(x+d)+E
+    (m+e)z ≥ F(x+d)−E.
+
+Clip each rectangle in x,z by these half planes. Keep the resulting
+polygons as pieces, including disconnected regions. Global extrema are
+marginals. Predicted power (F±E)/z attains its extrema at the vertices.
+Interpolation residuals may be correlated, so report an outer set.
+An empty set indicates inconsistent assumptions or inputs. Unknown
+response or incomplete coverage remains unresolved.
+
+仅给出 525.776±0.2 nW 时，约 0.9565 的均匀衰减和 +50 µm 横移
+都能解释信号。加测 +25 µm 的读数后，基准横移约为 +49 至 +50 µm，
+通量系数至少约 0.9979。留出 −25 µm 的合成读数约 542.936 nW。
+这里只能辨识所给二参数模型中的偏移与倍率。倍率也可能来自光源或
+探测增益，不可单独归因于膜层。未计角谱误差、位移标定偏差或漂移。
