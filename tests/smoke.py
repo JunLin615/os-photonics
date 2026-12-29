@@ -658,3 +658,8 @@ sector = solve(dict(task="rayleighband", source="synthetic",
                     lines=[[630, 1]], divergence=dict(half_angle_deg=10, azimuths=2),
                     cone=dict(axis=[3**.5/2, 0, .5], na=.3420201433256687)))["result"]
 assert sector["status"] == "unresolved" and abs(sector["collected"] - .00461724) < 1e-7
+
+plate = by_name["walkoff"]
+assert plate["status"] == "sampled" and abs(plate["residual"]) < 1e-10
+assert .168 < plate["reflection"]["total"] < .169
+assert .091 < plate["reflection"]["coupled"] < .092

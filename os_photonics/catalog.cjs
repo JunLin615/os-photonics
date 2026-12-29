@@ -11,6 +11,11 @@ module.exports = {
     "description": "Sellmeier, Lorentz or tabulated n,k / 色散及光学常数表",
     "guide": "docs/materials.md"
   },
+  "walkoff": {
+    "group": "Coatings / 膜系",
+    "description": "Finite-beam plate returns / 有限光束平行板回光",
+    "guide": "docs/walkoff.md"
+  },
   "backside": {
     "group": "Coatings / 膜系",
     "description": "partially coherent substrate / 部分相干基底",

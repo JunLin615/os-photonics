@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  walkoff: () => require("./walkoff.cjs"),
   subcylinder: () => require("./subcylinder.cjs"),
   rectband: () => require("./rectband.cjs"),
   striplimit: () => require("./striplimit.cjs"),
