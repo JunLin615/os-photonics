@@ -131,6 +131,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Coatings / 膜系
 
+- [intermix](docs/intermix.md) · Composition gradients at interfaces / 膜层界面组分过渡
 - [etalon](docs/etalon.md) · Finite linewidth and substrate fringes / 有限谱宽与基底干涉
 - [polarpulse](docs/polarpulse.md) · Polarized pulse propagation / 双偏振脉冲传播
 - [pmd](docs/pmd.md) · Polarization delay extrema / 偏振群延迟极值
@@ -165,6 +166,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Free-space fields / 自由空间场
 
+- [pixelcal](docs/pixelcal.md) · Dark and flat calibration / 暗场与平场校准
 - [crystalfocus](docs/crystalfocus.md) · Crystal in a convergent beam / 会聚光中的晶体焦场
 - [polarchain](docs/polarchain.md) · Power-normalized polarization cascade / 通量归一的偏振级联
 - [polychromatic](docs/polychromatic.md) · Incoherent spectral PSF and OTF / 非相干多色点扩散与传递函数
@@ -203,13 +205,14 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [grating](docs/grating.md) · periodic TE / TE 光栅
 - [tm](docs/tm.md) · periodic TM / TM 光栅
 - [convergence](docs/convergence.md) · compare grating grids / 光栅收敛检查
-- [finite](docs/finite.md) · 2D TE volume integral / 二维有限结构
+- [finite](docs/finite.md) · 2D TE/TM volume integral / 二维有限结构体积分
 - [dipoles](docs/dipoles.md) · small spheres / 电偶极球簇
 - [mie](docs/mie.md) · single sphere / 单球多极散射
 - [voxel](docs/voxel.md) · 3D cubic dipoles / 三维立方偶极单元
 
 ### Modes and ports / 模式与端口
 
+- [guideheat](docs/guideheat.md) · Dissipative guide sections / 有损波导段焦耳热
 - [vectortrack](docs/vectortrack.md) · Vector mode subspaces and group index / 矢量模子空间与群折射率
 - [vectorlaunch](docs/vectorlaunch.md) · Vector mode launch / 全矢量模激励
 - [vectorchannel](docs/vectorchannel.md) · Full-vector rectangular box modes / 矩形盒全矢量模式

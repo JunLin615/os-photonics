@@ -1,6 +1,9 @@
 "use strict";
 
 const kernels = {
+  intermix: () => require("./intermix.cjs"),
+  guideheat: () => require("./guideheat.cjs"),
+  pixelcal: () => require("./pixelcal.cjs"),
   etalon: () => require("./etalon.cjs"),
   vectortrack: () => require("./vectortrack.cjs"),
   interferogram: () => require("./interferogram.cjs"),

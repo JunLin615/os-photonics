@@ -71,6 +71,11 @@ module.exports = {
     "description": "Finite linewidth and substrate fringes / 有限谱宽与基底干涉",
     "guide": "docs/etalon.md"
   },
+  "intermix": {
+    "group": "Coatings / 膜系",
+    "description": "Composition gradients at interfaces / 膜层界面组分过渡",
+    "guide": "docs/intermix.md"
+  },
   "design": {
     "group": "Design and data / 设计和数据",
     "description": "compare constrained candidates / 约束下比较方案",
@@ -221,6 +226,11 @@ module.exports = {
     "description": "Crystal in a convergent beam / 会聚光中的晶体焦场",
     "guide": "docs/crystalfocus.md"
   },
+  "pixelcal": {
+    "group": "Free-space fields / 自由空间场",
+    "description": "Dark and flat calibration / 暗场与平场校准",
+    "guide": "docs/pixelcal.md"
+  },
   "grating": {
     "group": "Scattering / 散射",
     "description": "periodic TE / TE 光栅",
@@ -238,7 +248,7 @@ module.exports = {
   },
   "finite": {
     "group": "Scattering / 散射",
-    "description": "2D TE volume integral / 二维有限结构",
+    "description": "2D TE/TM volume integral / 二维有限结构体积分",
     "guide": "docs/finite.md"
   },
   "dipoles": {
@@ -500,6 +510,11 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "Vector mode subspaces and group index / 矢量模子空间与群折射率",
     "guide": "docs/vectortrack.md"
+  },
+  "guideheat": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Dissipative guide sections / 有损波导段焦耳热",
+    "guide": "docs/guideheat.md"
   },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",

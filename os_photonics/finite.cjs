@@ -1,6 +1,6 @@
 'use strict'
 
-// TE scalar volume integral in the (x,z) plane. Complex pairs are [re,im].
+// Scalar TE or in-plane electric TM volume integral in the (x,z) plane. Complex pairs are [re,im].
 const add = ([a,b],[c,d]) => [a+c,b+d]
 const sub = ([a,b],[c,d]) => [a-c,b-d]
 const mul = ([a,b],[c,d]) => [a*c-b*d,a*d+b*c]
@@ -24,15 +24,21 @@ function epsilon(n) {
 // i H0^(1)(u)/4 by power series for compact domains. On the diagonal,
 // average the real part over an equal-area disk of dimensionless radius u.
 // Keep Im G(0) = 1/4 to match radiation of the discrete line sources.
-function green(u, self) {
+function green(u, self, derivative=false) {
   const log = Math.log(u/2)+0.5772156649015329
+  let DJ=0,DY=0
   let J = 0, Y = 0, term = 1, harmonic = 0
   for (let j=0; j<48; j++) {
+    if (derivative) {
+      DJ+=2*j*term
+      DY+=term*(1+2*j*(log-harmonic))
+    }
     J += term
     Y += self ? term*(log-harmonic-0.5/(j+1))/(j+1) : term*(log-harmonic)
     term *= -u*u/(4*(j+1)**2)
     harmonic += 1/(j+1)
   }
+  if (derivative) return [-DY/(2*pi*u*u),DJ/(4*u*u)] // G′(u)/u
   return [-Y/(2*pi), self ? 0.25 : J/4]
 }
 
@@ -66,7 +72,7 @@ function solve(rows) {
 }
 
 module.exports = function finite({
-  wavelength_nm, pitch_nm, indices, background_n=1, angle_deg=0, directions=128
+  wavelength_nm, pitch_nm, indices, background_n=1, angle_deg=0, directions=128, polarization="TE"
 }) {
   check([wavelength_nm,pitch_nm,background_n].every(v => Number.isFinite(v) && v>0),
     'Positive finite lengths and real background_n required')
@@ -78,6 +84,9 @@ module.exports = function finite({
   const nz = indices.length, nx = indices[0].length
   check(nx*nz<=256 && indices.every(row => Array.isArray(row) && row.length===nx),
     'Require a rectangular grid with at most 256 cells')
+  check(['TE','TM'].includes(polarization),'Expected TE or TM')
+  const tm=polarization==='TM', dim=tm?2:1
+  check(nx*nz*dim<=256,'At most 256 field unknowns')
   const k0 = 2*pi/wavelength_nm
   const k = k0*background_n
   const step = k*pitch_nm
@@ -95,22 +104,52 @@ module.exports = function finite({
     return cell.x*Math.sin(a)+cell.z*Math.cos(a)
   }
   const diagonal = green(step/Math.sqrt(pi),true)
-  const rows = cells.map((c,i) => {
-    const row = cells.map((other,j) => {
-      const G = i===j ? diagonal : green(Math.hypot(c.x-other.x,c.z-other.z),false)
-      return sub([i===j ? 1 : 0,0],mul(G,other.V))
-    })
-    row.push(phasor(phase(c,angle_deg)))
-    return row
-  })
+  // For u > 0 use G'' = -G - G'/u. At the origin the trace
+  // of I G + Hess(G) is G - delta, shared by the two disk axes.
+  function interaction(i,j) {
+    if (!tm) {
+      const {x,z}=cells[i], other=cells[j]
+      return [i===j ? diagonal : green(Math.hypot(x-other.x,z-other.z),false)]
+    }
+    const zero=[0,0]
+    if (i===j) {
+      const self=scale(sub(diagonal,[1/(step*step),0]),0.5)
+      return [self,zero,zero,self]
+    }
+    const x=cells[i].x-cells[j].x, z=cells[i].z-cells[j].z
+    const u=Math.hypot(x,z)
+    const G=green(u,false), D=green(u,false,true)
+    const iso=add(G,D), radial=scale(add(G,scale(D,2)),-1)
+    const off=scale(radial,x*z/(u*u))
+    return [add(iso,scale(radial,x*x/(u*u))),off,off,add(iso,scale(radial,z*z/(u*u)))]
+  }
+  function basis(deg) {
+    const a=deg*pi/180
+    return tm?[Math.cos(a),-Math.sin(a)]:[1]
+  }
+  const incident=basis(angle_deg)
+  const rows=[]
+  for (let i=0;i<cells.length;i++) {
+    const blocks=cells.map((other,j)=>interaction(i,j).map(v=>mul(v,other.V)))
+    const driving=phasor(phase(cells[i],angle_deg))
+    for (let a=0;a<dim;a++) {
+      const row=[]
+      for (let j=0;j<cells.length;j++) for (let b=0;b<dim;b++)
+        row.push(sub([i===j && a===b ? 1 : 0,0],blocks[j][a*dim+b]))
+      row.push(scale(driving,incident[a]))
+      rows.push(row)
+    }
+  }
   const field = solve(rows)
-  const sources = cells.map((c,i) => mul(c.V,field[i]))
-  const loss = cells.map((c,i) => c.V[1]*abs2(field[i])/k)
+  const sources = field.map((v,i)=>mul(cells[Math.floor(i/dim)].V,v))
+  const loss = cells.map((c,i)=>c.V[1]*(abs2(field[i*dim])+(tm?abs2(field[i*dim+1]):0))/k)
 
   function far(degrees) {
+    const receiver=basis(degrees)
     let F = [0,0]
     for (let i=0; i<cells.length; i++) {
-      F = add(F,mul(sources[i],phasor(-phase(cells[i],degrees))))
+      const vector=tm?add(scale(sources[2*i],receiver[0]),scale(sources[2*i+1],receiver[1])):sources[i]
+      F = add(F,mul(vector,phasor(-phase(cells[i],degrees))))
     }
     return {angle_deg:degrees,F,differential_nm_per_rad:abs2(F)/(8*pi*k)}
   }
@@ -121,7 +160,9 @@ module.exports = function finite({
   const balance_error_nm = extinction_nm-scattering_nm-absorption_nm
   check(Number.isFinite(balance_error_nm),'Nonfinite solution, check indices and length scales')
   const grid = values => array(nz,j => values.slice(j*nx,(j+1)*nx))
-  return {method:'TE volume integral, equal-area disk self term', Ey:grid(field),
+  const components=tm ? {Ex:grid(field.filter((_,i)=>i%2===0)),Ez:grid(field.filter((_,i)=>i%2===1))}
+    : {Ey:grid(field)}
+  return {method:polarization+' volume integral, equal-area disk self term', ...components,
     cell_absorption_nm:grid(loss),far_field,scattering_nm,extinction_nm,
     absorption_nm,balance_error_nm}
 }
