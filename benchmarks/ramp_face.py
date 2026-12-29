@@ -5,11 +5,52 @@ from pathlib import Path
 
 import numpy as np
 from numpy.polynomial.legendre import leggauss
+from scipy.linalg import eigh
+from os_physics.solid_modes import _system
 from os_photonics import solve
 from os_physics import mesh
 
 sys.path.insert(0,str(Path(sys.argv[1]).resolve()))
 from benchmarks.base_critical import support, direct
+
+
+def modal_check(model, ids, drive, knots, damping, times):
+    # Force slope jumps times unit-ramp responses. The second time
+    # derivative of a unit-ramp response is the impulse response h.
+    free, k, m, mass, _ = _system(**model)
+    square, phi = eigh(k,m)
+    omega = np.sqrt(square)
+    rigid = np.tile(np.eye(3),(len(mass)//3,1))
+    force = -drive@(mass[free]@rigid).T@phi
+    slopes = np.diff(force,axis=0)/np.diff(knots)[:,None]
+    jumps = np.diff(slopes,axis=0,prepend=np.zeros_like(slopes[:1]))
+    modes = np.zeros((len(mass),len(square)))
+    modes[free] = phi
+    vertical = modes[3*ids+2]
+    # The homogeneous impulse has initial energy 1/2 and loses energy.
+    # Thus |h| <= 1/omega for every nonnegative damping.
+    acceleration = (np.cumsum(abs(jumps),axis=0)/omega)@abs(vertical).T
+    delta = damping/2
+    difference = square-delta**2
+    response = np.zeros((len(times),len(ids)))
+    for origin,jump in zip(knots,jumps):
+        t = np.maximum(times-origin,0.)[:,None]
+        frequency = np.sqrt(abs(difference))
+        decay = np.exp(-delta*t)
+        arg = t*frequency
+        h = t*decay*np.sinc(arg/np.pi)
+        c = decay*np.cos(arg)
+        slow = difference<0
+        if slow.any():
+            root = frequency[slow]
+            a = np.exp(-t*(delta-root))
+            b = np.exp(-t*(delta+root))
+            h[:,slow] = (a-b)/(2*root)
+            c[:,slow] = (a+b)/2
+        step = (1-c-delta*h)/square
+        ramp = (t-h-damping*step)/square
+        response += (ramp*jump)@vertical.T
+    return response, acceleration
 
 
 def run(n):
@@ -44,8 +85,26 @@ def run(n):
     opd = -2e9*full[:,3*ids+2]
     start, stop = .00325, .01475
     receiver = dict(vertices=uv.tolist(),triangles=faces.tolist())
-    requests = []
+    analytic, acceleration = modal_check(model,ids,.01*drive,knots,216.83874299135,times)
+    sampled_gap = float(np.max(abs(opd+2e9*analytic)))
+    assert sampled_gap<.001
+    requests, allowances = [], []
     for stride in (8,2,1):
+        # Integrate the linear interpolation remainder over the actual
+        # shutter, averaging the vertex bounds over equal-area triangles.
+        bound = 0.
+        for l,r in zip(times[::stride],times[stride::stride]):
+            a,b = max(l,start),min(r,stop)
+            if a>=b:
+                continue
+            j = np.searchsorted(knots,l,side="right")-1
+            assert r<=knots[j+1]
+            curvature = acceleration[j][faces].mean()
+            def primitive(x):
+                u = x-l
+                return (r-l)*u*u/4-u**3/6
+            bound += curvature*(primitive(b)-primitive(a))
+        allowances.append(float(4*np.pi*1e9/633*bound/(stop-start)))
         requests.append(dict(task="phaseface",source="synthetic signed moving support",
             receiver_uv=receiver,wavelength_nm=633,orders=[[0,0]],opd_nm=opd[::stride].tolist(),
             exposure=dict(times_s=times[::stride].tolist(),window_s=[start,stop],
@@ -72,16 +131,19 @@ def run(n):
     exact = reference(12)
     quadrature = float(np.max(abs(exact-reference(8))))
     rows = []
-    for r in results:
+    for r, allowance in zip(results,allowances):
         m = r["modes"][0]
         gap = np.max(abs(exact-np.array([*m["mean_amplitude"],m["mean_power"]])))
         a,b = m["expected_e"]
         assert abs(a+b+m["rejected_e"]-11500)<1e-7
         assert abs((a-b)/11500+m["mean_amplitude"][1])<1e-11
-        rows.append(dict(expected_e=[a,b],rejected_e=m["rejected_e"],
+        # Conditional on exact mechanical knots, power changes by at
+        # most twice the complex amplitude error since |mode| <= 1.
+        assert gap <= 2*allowance + 1e-9
+        rows.append(dict(amplitude_allowance=allowance,expected_e=[a,b],rejected_e=m["rejected_e"],
                          quadrature_bound=r["time_error_bound"],motion_gap=float(gap)))
     assert quadrature<1e-7 and rows[-1]["motion_gap"]<rows[0]["motion_gap"]
-    return dict(divisions=n,triangles=len(faces),window_s=[start,stop],dense=exact.tolist(),
+    return dict(modal_opd_gap_nm=sampled_gap,divisions=n,triangles=len(faces),window_s=[start,stop],dense=exact.tolist(),
                 quadrature_gap=quadrature,history=rows)
 
 
