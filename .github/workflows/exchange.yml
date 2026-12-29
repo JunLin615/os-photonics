@@ -8,6 +8,7 @@ on:
       - "examples/voxel_sheet.py"
       - "examples/volume_heat.py"
       - "examples/volume_feedback.py"
+      - "examples/volume_bias.py"
       - "os_photonics/volume_feedback.py"
       - "os_photonics/volumegrid.cjs"
       - "os_photonics/voxelheat.cjs"
@@ -51,3 +52,4 @@ jobs:
           python "$GITHUB_WORKSPACE/examples/voxel_sheet.py"
           python "$GITHUB_WORKSPACE/examples/volume_heat.py"
           python "$GITHUB_WORKSPACE/examples/volume_feedback.py"
+          python "$GITHUB_WORKSPACE/examples/volume_bias.py"
