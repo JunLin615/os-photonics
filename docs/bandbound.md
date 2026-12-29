@@ -318,3 +318,37 @@ with half-width 2 nm probes the retained candidate independently.
 只用 600 nm 两个响应筛选，550 nm 读数始终留出。150 nm 与 300 nm
 膜层留出预测分别约 0.95725 和 0.85879。标定距离扩大后只能说两者
 均未排除，不保证每个候选与所有观测联合可行。
+
+## Joint wavelength variation with loss / 有损光谱的共同波长变量
+
+Use method="taylor" at one fixed angle, one polarization and fixed
+thicknesses with constant transparent half spaces and propagating exit.
+No rear return. Inside the stack use constant or piecewise-linear n,k.
+Split at all material and weight knots. The intervals keep pointwise
+min,max separately from average, the local weighted transmission
+enclosure used to compute mean_T.
+
+On a panel set λ=mid+halfwidth·u, −1≤u≤1. Represent a complex value as
+a+b u+E, |E|≤e. Keep the same u through all admittances and film phases.
+For a second value x+y u+F, |F|≤f, multiplication discards terms of
+magnitude at most |a|f+|x|e+(|b|+e)(|y|+f). For division first match
+constant and linear coefficients c,d, then divide the residual bound
+e+|c|f+|d|(|y|+f) by |x|−|y|−f. Fall back to passive [0,1] when
+denominators or square roots cannot be separated from zero.
+
+For the outgoing root the straight path from center to the actual
+argument stays in the closed upper half plane. With r=|b|+e<|a|,
+the quadratic remainder is at most r²/(8(|a|−r)^(3/2)) in addition
+to e/(2√|a|). Forward propagation exp(iφ) has first and second
+derivatives bounded by one on the passive segment. Finally take the
+modulus squared and real flux factor. A three-point Gauss rule
+integrates the linear transmission term against the at-most-cubic
+spectral density. Keep the full remainder even on symmetric panels.
+Floating-point cushions are empirical, without directed rounding.
+
+安装后运行 `python examples/oxide_refine.py`。固定 16 层、50°、
+标称厚度，每偏振最多 256 个区间。相同谱密度与量子效率下，
+普通复圆盘法得到非偏振通量比约 [0.64384,0.76198]，保留共同波长
+一阶项得到 [0.70060,0.70257]。点值的上下界和区间平均界分开记录。
+这只限制指定分段线性材料模型下的光谱积分，不覆盖温度、角度、
+制造、消光数据误差或实物表现。详见[输入来源](oxide_transfer.md)。

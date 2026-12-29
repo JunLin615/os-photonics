@@ -194,8 +194,9 @@ function single({stack,range_nm,angle_deg=0,polarization,
   check(Number.isInteger(max_intervals) && max_intervals>=1 && max_intervals<=16384 &&
     Number.isFinite(tolerance) && tolerance>0 && tolerance<=1,'Invalid budget or tolerance')
   const {media,thickness,solve,bounds}=configure(stack,method==="affine"?require("./affine.cjs"):undefined)
-  check(method==='affine'||method==='reflection'||method==='transmission','Unknown enclosure method')
-  const direct=method==='transmission'
+  check(method==='affine'||method==='reflection'||method==='transmission'||method==='taylor','Unknown enclosure method')
+  const taylor=method==='taylor'
+  const direct=taylor||method==='transmission'
   if (direct) check(stack.substrate_thickness_nm===undefined,'Direct disks exclude a rear face')
   const varied=angle_range_deg!==undefined||scale_range!==undefined||layer_radius_nm!==undefined
   check(!direct||!varied,'Parameter ranges require reflection disks')
@@ -216,7 +217,7 @@ function single({stack,range_nm,angle_deg=0,polarization,
     'Expected additive radii for front and rear layers')
   const radius=radii.slice()
   if(stack.substrate_thickness_nm!==undefined) radius.splice(stack.layers?.length??0,0,0)
-  const enclose=direct && require('./transdisk.cjs')(media,thickness,angle_deg,polarization)
+  const enclose=direct && (taylor?require('./taylordisk.cjs'):require('./transdisk.cjs'))(media,thickness,angle_deg,polarization)
   check((thickness.length+1)*max_intervals<=1e6,'Band budget exceeded')
   const [start,end]=range_nm, span=end-start
   const knots=new Set([...range_nm,...edges])
@@ -293,7 +294,20 @@ function single({stack,range_nm,angle_deg=0,polarization,
     const q1=hi.map(v=>Math.sqrt((v-sx0)*(v+sx0)))
     // Use extrema of n independently, even for two correlated tables.
     let min=0,max=1,shared
-    if (direct) {
+    let average
+    if(taylor){
+      const {center,slope,radius}=enclose(a,b)
+      min=Math.max(0,center-Math.abs(slope)-radius)
+      max=Math.min(1,center+Math.abs(slope)+radius)
+      // Integrate the shared linear term against the cubic spectral
+      // measure using a positive three-node Gauss rule.
+      const u=Math.sqrt(.6),d=u*(b-a)/2
+      const density=active?rate:weighted?shape:()=>1
+      const l=5*density(mid-d),m=8*density(mid),r=5*density(mid+d)
+      const value=center+slope*(l+m+r?u*(r-l)/(l+m+r):0)
+      average=[Math.max(min,value-radius),Math.min(max,value+radius)]
+      check(average[0]<=average[1],"Unresolved Taylor average")
+    }else if (direct) {
       const limits=enclose(a,b)
       min=limits[0]
       max=limits[1]
@@ -328,13 +342,13 @@ function single({stack,range_nm,angle_deg=0,polarization,
     }
     const sample=at(mid).T
     check([left.T,right.T,sample].every(t=>t>=min-1e-9 && t<=max+1e-9),'Inconsistent band enclosure')
-    return {shared,range_nm:[a,b],min,max,sample,weight:active ? integrate(a,b,rate)/unfiltered_e_s : weighted?integrate(a,b,shape)/totalWeight:(b-a)/span}
+    return {shared,...(taylor?{average}:{}),range_nm:[a,b],min,max,sample,weight:active ? integrate(a,b,rate)/unfiltered_e_s : weighted?integrate(a,b,shape)/totalWeight:(b-a)/span}
   }
   let leaves=axis.slice(1).map((v,i)=>interval(axis[i],v))
   let lower,upper,midpoint,shared_gain,signed
   for (;;) {
     const sum=key=>leaves.reduce((s,c)=>s+c.weight*c[key],0)
-    lower=sum('min')
+    lower=taylor?leaves.reduce((s,c)=>s+c.weight*c.average[0],0):sum('min')
     shared_gain=0
     if(method==='affine') {
       signed=thickness.map(()=>0)
@@ -346,10 +360,10 @@ function single({stack,range_nm,angle_deg=0,polarization,
       shared_gain=Math.max(0,support-signed.reduce((s,v)=>s+Math.abs(v),0)-1e-12)
       lower+=shared_gain
     }
-    upper=sum('max')
+    upper=taylor?leaves.reduce((s,c)=>s+c.weight*c.average[1],0):sum('max')
     midpoint=sum('sample')
     if (upper-lower<=tolerance || leaves.length===max_intervals) break
-    const cost=r=>r.weight*(r.max-r.min)
+    const cost=r=>r.weight*(taylor?r.average[1]-r.average[0]:r.max-r.min)
     leaves.sort((a,b)=>cost(b)-cost(a))
     const count=Math.min(max_intervals-leaves.length,Math.ceil(leaves.length/2))
     const next=leaves.slice(count)
