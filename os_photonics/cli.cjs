@@ -1,6 +1,8 @@
 "use strict";
 
 const kernels = {
+  inverse: () => require("./inverse.cjs"),
+  radiation: () => require("./radiation.cjs"),
   cone: () => require("./cone.cjs"),
   facet: () => require("./facet.cjs"),
   wavefront: () => require("./wavefront.cjs"),

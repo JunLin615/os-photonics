@@ -2,6 +2,8 @@
 
 // Public synthetic requests. Keep each independent of local files and network.
 module.exports = {
+  inverse: {"task":"inverse","stack":{"substrate_n":1.5,"layers":[{}]},"layer":0,"grid":{"n":[1.5,2],"k":[0,0.1],"thickness_nm":[60,90]},"delta_chi2":1,"observations":[{"id":"a","source":"synthetic","specimen":"film","instrument":"ideal","kind":"synthetic","quantity":"R","value":0.1,"sigma":0.01,"split":"fit","samples":[{"weight":1,"wavelength_nm":600,"angle_deg":0,"polarization":"s"}]}]},
+  radiation: {"task":"radiation","wavelength_nm":1000,"n_core":1.6,"n_clad":1.45,"thickness_nm":800,"exit_n":1,"order":0,"window_widths_nm":[6000,12000]},
   cone: {"task":"cone","source":"synthetic","stack":{"substrate_n":1.5},"tilt_deg":45,"half_angle_deg":5,"rings":2,"azimuths":8,"lines":[{"band":"pump","wavelength_nm":532,"stokes_W":[1,0,0,0]}]},
   facet: {"task":"facet","wavelength_nm":1000,"width_nm":6000,"terms":24,"left":{"n_core":1.6,"n_clad":1.45,"thickness_nm":800},"right":{"n_core":1.55,"n_clad":1.45,"thickness_nm":700}},
   wavefront: {"task":"wavefront","wavelength_nm":500,"frame":"bench","source":"synthetic","points_m":[[-0.001,-0.001,0],[0.001,-0.001,0],[-0.001,0.001,0],[0.001,0.001,0]],"displacement_m":[[0,0,6.25e-8],[0,0,-6.25e-8],[0,0,-6.25e-8],[0,0,6.25e-8]],"area_m2":[0.000001,0.000001,0.000001,0.000001]},
