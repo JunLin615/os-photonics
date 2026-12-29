@@ -143,7 +143,9 @@ module.exports = function calibrate({candidates, observations, probes=[],probe_p
         check(layer,"unknown candidate layer");
         return {...layer,thickness_nm:layer.thickness_nm*scale};
       });
-      stack = {layers,incident_n:spec.incident_n,substrate_n:spec.substrate_n};
+      // A mapped specimen owns its rear optics. Its front deposition
+      // subset does not imply that it shares the product substrate.
+      stack = {...spec,layers};
     }
     return weightedPower(stack,row);
   }
@@ -152,14 +154,15 @@ module.exports = function calibrate({candidates, observations, probes=[],probe_p
   candidates.forEach((stack,index)=>{
     check(Array.isArray(stack.layers), "expected layers");
     if (process.length) {
-      check(process.length===stack.layers.length, "one constraint per layer");
+      const coating=stack.layers.concat(stack.back_layers??[])
+      check(process.length===coating.length, "one constraint per layer");
       const violations = [];
       process.forEach(({min_nm,max_nm,allowed},i)=>{
         check(Number.isFinite(min_nm) && Number.isFinite(max_nm)
           && min_nm>=0 && max_nm>=min_nm && Array.isArray(allowed) && allowed.length
           && allowed.every(v=>typeof v==="string" && v.trim()), "invalid constraint");
-        const {thickness_nm:d} = stack.layers[i];
-        const material=label(stack.layers[i]);
+        const {thickness_nm:d} = coating[i];
+        const material=label(coating[i]);
         if (!allowed.includes(material) || !(d>=min_nm && d<=max_nm)) violations.push(i);
       });
       if (violations.length) {
@@ -191,6 +194,11 @@ module.exports = function calibrate({candidates, observations, probes=[],probe_p
   const first = candidates[retained[0]].layers;
   const thickness_nm = retained.every(i=>candidates[i].layers.length===first.length)
     ? first.map((_,j)=>range(retained.map(i=>candidates[i].layers[j].thickness_nm))) : null;
+  const rear=i=>candidates[i].back_layers??[]
+  if (retained.some(i=>candidates[i].substrate_thickness_nm!==undefined)) {
+    followup.back_thickness_nm=retained.every(i=>rear(i).length===rear(retained[0]).length)?
+      rear(retained[0]).map((_,j)=>range(retained.map(i=>rear(i)[j].thickness_nm))):null
+  }
   return {...followup,scores,rejected,retained,thickness_nm,predictions,
     ...(mappings.size ? {specimens,observation_specimens:observations.map(({id,specimen})=>
       ({id,specimen})),probe_specimens:probes.map(p=>p.specimen)} : {})};
@@ -201,9 +209,14 @@ function weightedPower(stack,row) {
   check(["R","T"].includes(quantity) && Array.isArray(samples) && samples.length,
     "expected R or T and instrument samples");
   let weight = 0, value = 0;
-  for (const {weight:w,wavelength_nm,angle_deg,polarization} of samples) {
+  const plate=stack.substrate_thickness_nm!==undefined
+  check(plate || ['back_layers','exit_n','coherence','alpha_power_m_inv'].every(k=>stack[k]===undefined),
+    'Expected a finite substrate for rear optics')
+  const run=plate?require('./backside.cjs'):film
+  for (const {weight:w,wavelength_nm,angle_deg,polarization,coherence=stack.coherence} of samples) {
     check(Number.isFinite(w) && w>0 && Number.isFinite(angle_deg), "invalid kernel");
-    const response = film({...stack,wavelength_nm,angle_deg,polarization});
+    check(plate||coherence===undefined,'Sample coherence requires a finite substrate')
+    const response = run({...stack,wavelength_nm,angle_deg,polarization,coherence});
     value += w*response[quantity];
     weight += w;
   }

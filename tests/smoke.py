@@ -476,3 +476,19 @@ both = solve(dict(task="refine", stack=plate, source="synthetic",
                   targets=[target], quantum_nm=.25))["result"]
 assert both["quantized"]["ticks"] == [434, 434]
 assert both["quantized"]["training"]["meets_limits"]
+
+mixed_plate = dict(layers=[dict(n=[1.8, .01], thickness_nm=60)], substrate_n=1.5,
+                   substrate_thickness_nm=1240, back_layers=[dict(n=1.23, thickness_nm=97)],
+                   coherence=.55)
+psi = solve(dict(task="ellipsometry", stack=mixed_plate, reference="tangential",
+                 samples=[dict(wavelength_nm=532, angle_deg=51)]))["result"]["samples"][0]
+assert psi["rho"] is None and abs(psi["degree"]-.97892340965) < 1e-10
+assert abs(psi["delta_deg"]+19.34627244) < 1e-7
+
+ridge = dict(n=1.3, sigma_S_m=4000)
+layers = [dict(thickness_nm=80, fill=.5, shift_nm=120, ridge=ridge, groove=dict(n=1)),
+          dict(thickness_nm=40, fill=1, ridge=dict(n=1.5, sigma_S_m=2000), groove=dict(n=1))]
+source = dict(source="synthetic", incident_W_m2=1000, length_y_m=.001, center_m=[0, 0, 0])
+strip = solve(dict(task="harmonic", wavelength_nm=600, period_nm=480, spacing_nm=40,
+                   angle_deg=15, polarization="p", layers=layers, absorption=source))["result"]
+assert abs(strip["absorption"]["layer_W"][0]-1.693e-8) < 1e-11

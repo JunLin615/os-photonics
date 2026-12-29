@@ -9,7 +9,9 @@ const realInner = ([a,b],[c,d]) => a*c+b*d;
 
 // Average over a common random round-trip phase Z with E[Z^m] = coherence^|m|.
 // Coatings and matched attenuation are fixed across the phase distribution.
-module.exports = function backside(input) {
+module.exports = input=>backside(input);
+module.exports.reflection = input=>backside(input,true);
+function backside(input,moments=false) {
   const {wavelength_nm, polarization, angle_deg=0, substrate_thickness_nm:d,
     layers=[], back_layers=[], exit_n=1, alpha_power_m_inv:alpha=0,
     coherence:mu} = input;
@@ -53,6 +55,8 @@ module.exports = function backside(input) {
   const incomingMean = mul(firstReturn,mean);
   const reflectedMean = add(front.r,mul(reverse.t,incomingMean));
   const R = norm(reflectedMean) + norm(mul(reverse.t,firstReturn))*variance;
+  if (moments) return {R,reflectedMean,g,denominator,
+    coefficient:mul(reverse.t,firstReturn),coherence:mu};
   const T = forwardPower * P * back.T;
   const substrate_A = forwardPower * -Math.expm1(exponent) * (1 + P*back.R);
   const back_A = forwardPower * P * back.A;

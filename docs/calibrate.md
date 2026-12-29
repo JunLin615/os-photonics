@@ -166,3 +166,17 @@ the endpoints full weight. These fractions are conditional on these samples.
 厚度与材料约束逐层显式提供。合成例把工艺候选和波长零点偏移共同评分，
 保留独立椭偏留出样本。再对每种保留膜系用真实工作波长计算泄漏和信号
 透过率。等权离散样本不代表连续光谱积分。
+
+## Finite substrates / 有限基板
+
+With substrate_thickness_nm the power comparison uses the complete
+[plate](backside.md) including rear layers. Instrument samples may override
+coherence. Each mapped specimen owns its substrate, coherence, exit medium
+and optional fixed back_layers. Its layers mapping selects front deposition
+steps only. For unmapped candidates specify process constraints front then
+rear and inspect back_thickness_nm separately. Recompute older results
+that passed finite substrate parameters to front-only calibration.
+
+有限基板按整片响应计算。使用 specimens 时，每个见证片或成品应单独列明
+基板和后膜，前膜沉积步骤映射不会自动继承成品背面。部分相干的椭偏观测
+需遵循 [ellipsometry](ellipsometry.md) 的显式定义。
