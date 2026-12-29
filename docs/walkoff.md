@@ -228,3 +228,28 @@ thickness. There is no guarantee over bandwidth, angle or process drift.
 后约为 550 nW。若规定泵浦漏光不超过接收信号的 10%，在这个
 合成条件下泵浦 p 分量占比从 2% 增至 3% 即跨越限制。算例逐项
 输出两偏振、两波长的整面通量和狭缝通量。
+
+## Shared position error / 同一狭缝的位置误差
+
+With angular_samples and slit_nm, specify slit_shift_nm=[low,high]
+in increasing order. Add the displacement to both limits, keeping the
+width fixed. In angular, slit_T_shift_samples contains transmitted
+flux at 129 equally spaced displacements including both endpoints.
+slit_T_shift_error bounds absolute linear interpolation error.
+slit_T_shift_band encloses all displacements. Replace T by R for reflection.
+
+For step h, each spectral difference term Re(c exp(i δk x)) contributes
+at most |c| (δk h)²/8 to the interpolation error by its second derivative.
+Sum after combining terms with the same difference order. The bands apply
+to the chosen discrete angular grid and nominal thickness only. Grid
+doubling is a diagnostic. Roundoff and omitted spectral tails are excluded.
+
+In examples/slit_plate.py use a 2.7% pump p fraction. Form the margin
+pump watts minus 0.1 times signal watts at each common shift. Enlarge
+the extrema by the sum of interpolation errors weighted by absolute
+coefficients in watts. Compare with independent extrema, which also
+allow different shifts for different lines and polarizations.
+
+在标称中心 530 µm 附近取 ±50 µm。若各项独立取极值，漏光余量区间
+跨过零。按同一位置组合，漏光减去信号的 10% 约为 −1.355 至
+−1.237 nW。若两谱线有未知相对指向偏差，共用位移假设可能失效。
