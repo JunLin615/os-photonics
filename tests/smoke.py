@@ -1016,3 +1016,11 @@ planes = by_name["fiberspectrum"]["samples"]
 assert abs(planes[1]["sector_net_W"]-.82489922) < 1e-6
 assert abs(planes[1]["monochromatic_W"]-.89183254) < 1e-6
 assert planes[2]["status"] == "unresolved" and planes[2]["sector_net_W"] is None
+
+moving = solve({"task":"examples"})["piston"]
+moving.update(interpolation="bounded_acceleration", history_s_nm=[[0,0],[1,0]],
+              theta_rad=1.5707963267948966,
+              motion_bound=dict(source="synthetic", acceleration_nm_s2=12, sample_error_nm=0))
+uncertain = solve(moving)["result"]
+lo, hi = uncertain["expected_e"][0]
+assert 490073 < lo < 490075 and 509925 < hi < 509927
