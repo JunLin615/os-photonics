@@ -102,3 +102,11 @@ axial_strehl 总是在光轴处单独计算。sampled_strehl 仅取请求网格�
 可能来自采样不足或周期副本。按最大瞳面基线和焦面步长估计条纹相位
 变化，超过半周期时报警。仍需独立加密瞳面以分辨边缘、光程起伏及
 离轴相位，并检查近轴适用性。请保留来源、输入和加密结果。
+
+The output carries phase_reference = "psf", wavelength_nm, n and
+focal_length_m. Keep these with the complex field for downstream
+[fiber projection](fiberlaunch.md). The field omits the quadratic
+Fresnel factor. Treating it as a physical facet field changes overlap.
+
+输出包含相位约定 psf、真空波长、折射率与焦距。保存复场时应保留这些
+参数。直接把省略二次相位的复场当作光纤端面场会改变耦合结果。

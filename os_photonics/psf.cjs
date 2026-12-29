@@ -99,7 +99,8 @@ module.exports=function psf({frame,source,points_m,area_m2,opd_m,amplitude,mask,
   const pupil_ratio=radius/f, field_ratio=Math.hypot(maxX,maxY)/f;
   if (![stepX,stepY,window,pupil_ratio,field_ratio].every(Number.isFinite))
     throw Error('unresolved PSF diagnostics');
-  return {source,frame,status:missing_indices.length?'partial_pupil':'sampled',
+  return {source,frame,wavelength_nm,n,focal_length_m:f,phase_reference:'psf',
+    status:missing_indices.length?'partial_pupil':'sampled',
     missing_indices,used_area_m2:used,coverage:used/open,
     x_m,y_m,field_per_m,psf_per_m2,ideal_peak_per_m2:ideal*ideal,
     axial_strehl,sampled_strehl:peak,peak_xy_m:[x_m[ix],y_m[iy]],
