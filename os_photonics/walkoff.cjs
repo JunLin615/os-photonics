@@ -158,10 +158,13 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit,shiftRange,sens
   const index=require("./materials.cjs").indexAt
   const ni=index(incident_n,lambda)[0],ns=index(substrate_n,lambda)[0]
   const [ne,k]=index(exit_n,lambda)
-  if(stack.coherence!==1||(stack.alpha_power_m_inv??0)!==0||k!==0||
+  const partial=stack.coherence!==1
+  if(partial&&(sensitivity||pair||shiftRange||radius!==undefined||samples>256))
+    throw Error('Partial coherence requires fixed geometry and at most 256 angular samples')
+  if((stack.alpha_power_m_inv??0)!==0||k!==0||
      !Number.isInteger(samples)||samples<16||samples>2048||
      (layers.length+back_layers.length+1)*samples>100000)
-    throw Error("Angular check needs coherent lossless surroundings and a bounded grid")
+    throw Error("Angular check needs lossless surroundings and a bounded grid")
   const k0=2*Math.PI/lambda,s0=ni*Math.sin(angle_deg*Math.PI/180)
   const edge=Math.abs(s0)+8/(k0*w)
   if(edge>=Math.min(ni,ne,ns))throw Error("Angular support crosses cutoff")
@@ -243,6 +246,7 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit,shiftRange,sens
   function integrate(n){
     const bounds=steps?.map(()=>({E:[0,0,0],H:[0,0,0],ok:true}))
     const shifted=steps?.map(()=>[])
+    const mutual=partial?require('./mutualslit.cjs'):null,rays=[]
     const left=[],right=[],slopes=sensitivity?[]:null
     const paths=Array.from({length:returns+1},()=>({value:[0,0],slope:[0,0],rest:0}))
     let tail=0
@@ -257,6 +261,11 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit,shiftRange,sens
       const p=Math.exp(-.5*u*u),r=film({layers:all,transmission_sensitivity:sensitivity,polarization,wavelength_nm:lambda,
         incident_n,substrate_n:exit_n,angle_deg:180/Math.PI*Math.asin(s/ni)})
       const adm=m=>polarization==="s"?Math.sqrt(m*m-s*s):m*m/Math.sqrt(m*m-s*s)
+      if(partial){
+        rays.push(mutual.ray(stack,180/Math.PI*Math.asin(s/ni),r,p,Math.sqrt(adm(ni)),Math.sqrt(adm(ne))))
+        norm+=p
+        continue
+      }
       if(slit){
         const a=Math.sqrt(adm(ni)),b=Math.sqrt(adm(ne)),h=Math.sqrt(p)
         if(slopes)slopes.push(r.dlogt_per_nm)
@@ -287,6 +296,7 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit,shiftRange,sens
       }
       R+=p*r.R;T+=p*r.T;A+=p*r.A;norm+=p
     }
+    if(partial)return mutual.integrate(rays,stack.coherence,16/n/w,slit,xr,xt,norm)
     let band
     if(radius!==undefined){
       // Factor out each path's central longitudinal phase. Bound the

@@ -695,3 +695,37 @@ throughout 550–900 nm. The large move also worsens the four-point maximum.
 大步调整和小步搜索。原八点通过仍不足以支持采用候选，单层偏差可翻转训练点
 判定，另加的 555 nm 检查也失败。曾查看过的留出点仅列为复查。记录每项实际
 代价、采样状态和最终膜系以便独立复算。
+
+### Common round-trip phase across the spectrum / 角谱共享往返相位
+
+```json
+{"task":"walkoff","source":"synthetic","stack":{"wavelength_nm":532,"polarization":"p","angle_deg":45,"substrate_n":2.2,"substrate_thickness_nm":1000000,"coherence":0.4,"layers":[{"n":[2,0.03],"thickness_nm":80},{"n":1.45,"thickness_nm":93}]},"waist_nm":300000,"slit_nm":[420000,750000],"angular_samples":64}
+```
+
+For 0 ≤ coherence μ < 1 the angular model uses a **single** random
+unit phasor Z for every transverse wavevector, with moments μ^|m|.
+One common single-pass phase can be dropped in transmitted power.
+Keep deterministic path phases even at μ=0. A given return still
+interferes across angles. This idealization does not model an arbitrary
+wavelength distribution, diffuse scatter or independent phase screens.
+
+Write a directional amplitude as P + C Z/(1−gZ), with g the complex
+round-trip factor. Reflection uses the prompt field and first return.
+Transmission uses first pass P and C=gP. Define a=P+μC/(1−μg),
+b=C/(1−μg). Summing equal- and unequal-order path pairs gives
+E[Fᵢ Fⱼ*] = aᵢ aⱼ* + (1−μ²)bᵢ bⱼ*/(1−gᵢ gⱼ*).
+Use its diagonal for total power, all pairs for the matched projection
+and finite-slit flux, and independently average plate absorption.
+
+Use up to 256 samples, a fixed single beam and geometry, zero substrate
+attenuation and propagating transparent exterior media. Exclude layer and
+position scans and sensitivity flags. Inspect angular.change and refine
+the grid independently, especially near resonances. At μ=0.4 the example
+gives T=0.715786, slit_T=0.207993 and A=0.0563954. Tests independently
+integrate bare-interface Fresnel fields at 48 common phases for μ=0 and
+0.4, including the slit power cross terms.
+
+角谱所有方向共用同一个往返随机相位，保留各自的确定性传播相位。即便 μ=0，
+同阶路径的不同方向仍需相干叠加。上例中总透射约 0.715786，狭缝内约
+0.207993。仅适用于固定结构与光束，最多 256 个初始角谱样本，不同时
+扫描厚度、位置或双束相干度。无法由此推断真实谱宽或粗糙面散射。
