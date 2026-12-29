@@ -385,3 +385,33 @@ reduces the reflected complex amplitude discrepancy from 0.02193 to
 0.07588 和 0.37145，能区分两种界面处理。另与全离散 harmonic 分块
 求解器比较有电导的 TM 条纹，按切向 Ex 反射 p 反号转换后，网距从
 30 减到 15 nm，反射复振幅差由 0.02193 降至 0.00479。
+
+## Attribution on common orders / 同阶对照
+
+```json
+{"task":"crossed","indices":[[1,[2.4,0.1],1],[1,[2.4,0.1],[2.4,0.1]],[1,1,1]],"wavelength_nm":600,"angle_deg":19,"azimuth_deg":31,"period_nm":500,"period_y_nm":435,"thickness_nm":80,"staggered_audit":true,"harmonics":2,"staggered_grid":[6,6]}
+```
+
+Enable staggered_audit only if both grid dimensions cover the full
+(2H+1) square. The extra solves keep exactly those Fourier orders,
+using either the continuum or the staggered curl symbol (including
+the exterior ports) and either factorized Fourier permittivity or
+sampled staggered coefficients. In the latter case project the
+permittivity matrices before inversion. The shared axial solver
+does not test axial model error. These hybrid calculations isolate
+discretization choices, without providing bounds on physical power.
+
+staggered.audit lists R, T and A in p,s order. For each, reference is
+the continuum Fourier calculation. curl_only and sites_only change
+one choice each. both changes both. full additionally uses all grid
+modes. interaction = both − curl_only − sites_only + reference.
+support_delta = full − both includes the effect of inverting on a
+larger space. The sum of curl_delta, sites_delta, interaction and
+support_delta reproduces full − reference. Diagnostics use different
+effective port directions when the curl symbol changes.
+
+示例 p 吸收率从 0.140124 到 0.301767。单换旋度（含端口）增加
+0.073134，单换材料算子增加 0.042931，交互项 0.038495，
+放开剩余模态再增加 0.007082。H=1、3×3 格时交互项却为
+−0.247694。两种变化不能独立相加，亦不能把差值当作误差上限。
+均匀层测试中，材料切换和额外模态均不应改变结果。
