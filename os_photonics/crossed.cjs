@@ -252,7 +252,7 @@ function staggered(rows,orders,nx,ny,dx,dy) {
 }
 
 module.exports=function crossed(request) {
-  const {staggered_grid:grid,staggered_audit:audit=false,nearfield,...base}=request
+  const {staggered_grid:grid,staggered_audit:audit=false,nearfield,receiver,...base}=request
   check(typeof audit==='boolean' && (!audit || grid!==undefined),'Audit needs a staggered grid')
   const result=run({...base,nearfield})
   if (grid!==undefined) {
@@ -290,7 +290,67 @@ module.exports=function crossed(request) {
       result.staggered.audit={width,...values}
     }
   }
+  if (receiver!==undefined) {
+    check(receiver && typeof receiver==='object','Invalid receiver')
+    result.receiver=collect(receiver,result,base)
+  }
   return result
+}
+
+// Compare a fixed laboratory aperture with the discrete port directions.
+// The comparison keeps m,n labels even when their angular membership flips.
+function collect({axis,na,stokes=[1,0,0,0],compare_harmonics:h}={},result,base) {
+  check(Array.isArray(axis) && axis.length===3 && axis.every(Number.isFinite) &&
+    Math.abs(Math.hypot(...axis)-1)<1e-12 && axis[2]!==0,'Require unit receiver axis with nonzero z')
+  const side=axis[2]>0?'T':'R'
+  const index=(side==='T'?base.substrate_n:base.incident_n)??1
+  check(Number.isFinite(na) && na>=0 && na<=index,'Invalid receiver NA')
+  check(Array.isArray(stokes) && stokes.length===4 && stokes.every(Number.isFinite) &&
+    stokes[0]===1 && Math.hypot(...stokes.slice(1))<=1+1e-14,'Expected unit Stokes vector')
+  const [,Q,U,V]=stokes, half_angle_rad=Math.asin(na/index)
+  function measure(orders) {
+    const [x,y,z]=axis
+    return orders.filter(o=>o.side===side).map(({m,n,direction,jones})=>{
+      const [a,b,c]=direction
+      const separation=Math.atan2(Math.hypot(y*c-z*b,z*a-x*c,x*b-y*a),a*x+b*y+c*z)
+      const margin_rad=half_angle_rad-separation
+      let power=0
+      for (const [p,s] of jones) {
+        power+=((1+Q)*abs2(p)+(1-Q)*abs2(s))/2+
+          U*(p[0]*s[0]+p[1]*s[1])-V*(p[0]*s[1]-p[1]*s[0])
+      }
+      return {m,n,power,margin_rad,accepted:margin_rad>=-1e-14}
+    })
+  }
+  const orders=measure(result.orders)
+  const sum=(rows,f)=>rows.reduce((s,o)=>s+f(o),0)
+  const collected=sum(orders,o=>o.accepted?o.power:0)
+  const missed=sum(orders,o=>o.accepted?0:o.power)
+  const response={side,axis,na,stokes,half_angle_rad,collected,missed,orders,
+    min_edge_distance_rad:orders.length?Math.min(...orders.map(o=>Math.abs(o.margin_rad))):null}
+  function compareOrders(other) {
+    const rows=measure(other)
+    let same_mask=0, absolute_power_change=0
+    const switches=[]
+    for (const o of orders) {
+      const p=rows.find(v=>v.m===o.m && v.n===o.n)
+      check(p,'Inconsistent receiver order sets')
+      if (o.accepted) {
+        same_mask+=p.power
+        absolute_power_change+=Math.abs(p.power-o.power)
+      }
+      if (o.accepted!==p.accepted) switches.push(p)
+    }
+    const total=sum(rows,o=>o.accepted?o.power:0)
+    return {collected:total,power_delta:same_mask-collected,absolute_power_change,
+      direction_delta:total-same_mask,switches}
+  }
+  if (result.staggered) response.staggered=compareOrders(result.staggered.orders)
+  if (h!==undefined) {
+    check(Number.isInteger(h) && h>result.harmonics && h<=2,'Compare H=1 with H=2')
+    response.refinement={harmonics:h,...compareOrders(run({...base,harmonics:h}).orders)}
+  }
+  return response
 }
 
 function run({wavelength_nm:w,period_nm:px,period_y_nm:py=px,

@@ -235,3 +235,40 @@ for(const k of ['R','T','A']){
   near(v.curl_only,v.full)
   near(v.support_delta,[0,0])
 }
+
+// A single filled quadrant has |epsilon_11|=contrast/pi². In the
+// first Born limit the transverse radiation projector couples both
+// coordinates. The U reversal would be invisible for axial orders.
+{
+  const a=.64, b=.62, q=Math.sqrt(1-a*a-b*b), contrast=1e-5
+  const plate={wavelength_nm:560,period_nm:560/a,period_y_nm:560/b,thickness_nm:80,
+    indices:[[Math.sqrt(1+contrast),1],[1,1]]}
+  for (const sign of [1,-1]) for (const U of [1,-1]) {
+    const axis=[a,b,sign*q], stokes=[1,0,U,0]
+    const r=crossed({...plate,receiver:{axis,na:.03,stokes}}).receiver
+    const kd=2*Math.PI*80/560, v=kd*(1-sign*q)/2
+    const expected=(kd*contrast*Math.sin(v)/(2*v*Math.PI**2))**2*(1-(a+U*b)**2/2)/q
+    near(r.collected/expected,1,1e-5)
+    const active=r.orders.filter(o=>o.accepted)
+    check(active.length===1 && active[0].m===1 && active[0].n===1,'diagonal only')
+  }
+
+  const receiver={axis:[a,b,q],na:.03,compare_harmonics:2}
+  const sample=crossed({...plate,indices:[[1.5,1],[1,1]],receiver,staggered_grid:[6,6]})
+  const {collected,missed,refinement,staggered:g}=sample.receiver
+  near(collected+missed,(sample.T[0]+sample.T[1])/2)
+  check(collected>.002 && refinement.absolute_power_change<1e-5,'retained diagonal')
+  check(g.collected===0 && g.switches.length===1 && g.direction_delta<-.001,'displaced diagonal')
+  near(g.collected,collected+g.power_delta+g.direction_delta)
+  const scale=Math.sin(Math.PI/6)/(Math.PI/6)
+  const separation=Math.asin(Math.hypot(a,b))-Math.asin(scale*Math.hypot(a,b))
+  near(g.switches[0].margin_rad,Math.asin(receiver.na)-separation)
+
+  // Coherent elliptic input checks the V sign without an unpolarized trace.
+  const v=crossed({...plate,angle_deg:2,azimuth_deg:21,indices:[[1.5,1],[1.2,1]],
+    receiver:{axis:[a,b,q],na:.2,stokes:[1,0,0,1]}})
+  const diag=find(v,1,1,'T').jones
+  const circular=sign=>diag.reduce((s,[[x,y],[u,t]])=>s+((x-sign*t)**2+(y+sign*u)**2)/2,0)
+  near(v.receiver.collected,circular(1))
+  check(Math.abs(circular(1)-circular(-1))>1e-6,'helicity-sensitive test')
+}

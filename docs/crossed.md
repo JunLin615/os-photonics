@@ -415,3 +415,90 @@ effective port directions when the curl symbol changes.
 放开剩余模态再增加 0.007082。H=1、3×3 格时交互项却为
 −0.247694。两种变化不能独立相加，亦不能把差值当作误差上限。
 均匀层测试中，材料切换和额外模态均不应改变结果。
+
+## Diagonal order collection / 对角级收集
+
+```js
+const crossed = require('./os_photonics/crossed.cjs')
+const a = 0.64, b = 0.62
+const sample = crossed({wavelength_nm:560,period_nm:560/a,period_y_nm:560/b,
+  thickness_nm:80,indices:[[1.5,1],[1,1]],staggered_grid:[6,6],
+  receiver:{axis:[a,b,Math.sqrt(1-a*a-b*b)],na:0.03,
+    stokes:[1,0,0,0],compare_harmonics:2}})
+console.log(sample.receiver)
+```
+
+Optional receiver.axis is a fixed laboratory unit direction. Its z sign
+selects the transmitted (+) or reflected (−) port. Use na = exterior
+index times sine of the cone half-angle. The detector accepts an entire
+plane-wave order when margin_rad (half-angle minus separation) is at
+least −10⁻¹⁴ rad. Compare min_edge_distance_rad with any pointing error.
+Report collected and missed on the selected side as fractions of total
+incident power. Use [1,Q,U,V] in incident p,s with U+iV = 2⟨p* s⟩,
+default unpolarized. Sum powers across distinct directions with no
+analyzer. This infinite-array result excludes finite-aperture broadening
+of the incident beam, finite device edges and coherent image formation.
+
+可选 receiver.axis 是实验室固定单位方向。z 分量正负分别选择透射和
+反射侧。na 等于出射介质折射率乘接收半角的正弦。margin_rad 为半角
+减方向夹角，至少 −10⁻¹⁴ rad 时收取整个平面波级次。可用最小边界距离
+min_edge_distance_rad 与指向误差比较。collected、missed 分别为所选
+侧接收及漏收的功率占总入射功率之比。按入射 p,s 基给出 [1,Q,U,V]，
+符号见上式，默认非偏振。无检偏器，各不同方向按功率求和。无限阵列
+模型不含入射束有限孔径展宽、器件边缘或相干成像。
+
+Optional compare_harmonics:2 compares H=1 with H=2. With staggered_grid,
+the discrete curl also changes outgoing directions. For either comparison
+let A be the continuum aperture mask and B the comparison mask. For
+order powers P and P′ the signed change splits as
+
+    power_delta     = Σ A (P′ − P)
+    direction_delta = Σ (B − A) P′.
+
+absolute_power_change sums A |P′ − P| without cancellation. switches
+lists orders that cross the edge using the comparison direction and
+power. The staggered comparison includes its own incident and output
+port bases. At oblique incidence the same Stokes numbers refer to those
+local bases. A mask switch measures numerical sensitivity.
+
+compare_harmonics:2 可比较 H=1 与 H=2。交错网格还会改变出射方向。
+设 A 为连续波矢的孔径选择，B 为对照选择，P、P′ 为对应级次功率。
+上式先固定 A 比较功率，再按对照功率计算方向改变的贡献。
+absolute_power_change 在 A 内逐级取绝对差后求和，switches 列出跨界
+级次在对照计算中的角裕量与功率。交错网格采用自身的入射及出射端口基，
+斜入射时同一组 Stokes 数值相对于各自局域基。跨界是数值敏感性证据。
+
+Only (+1,+1) enters this synthetic aperture. H=1 gives 0.00264753 and
+H=2 gives 0.00265482. The staggered grid predicts 0.00188928 using the
+continuum mask but zero using its own directions. Both transverse
+components shrink by sinc(π/6), putting the order 0.05198 rad beyond
+the edge. This is numerical dispersion. The two Fourier cutoffs alone
+do not establish accuracy.
+
+合成例仅收 (+1,+1)，H=1 与 H=2 分别得 0.00264753、0.00265482。
+交错网格按连续掩模得 0.00188928，按自身方向得零。两个横向分量均
+乘以 sinc(π/6)，数值色散导致越界 0.05198 rad。两个谐波截断值不足以
+确定绝对精度。
+
+### Independent weak-contrast limit / 独立弱对比极限
+
+In air replace the filled quadrant by n = √(1+δ). Its mixed (1,1)
+permittivity Fourier coefficient has magnitude δ/π² from the two half
+period integrals. For normal incidence let q = √(1−a²−b²), D = 2πd/λ,
+σ = +1 for T and −1 for R. The outgoing Green function contributes
+iD/(2q), the depth integral gives sinc(v) with v = D(1−σq)/2, and
+outgoing flux supplies q. Projecting the electric drive (1,U,0)/√2
+perpendicular to (a,b,σq) gives the first Born power for U = ±1
+
+    P = (D δ sinc(v)/(2π²))² [1 − (a+U b)²/2] / q + O(δ³).
+
+Here sinc(v) = sin(v)/v. Tests at δ = 10⁻⁵ agree within 10⁻⁵ relative
+for both sides and both U signs. The mixed ab term vanishes for either
+one-dimensional reduction. A separate elliptic test directly evaluates
+the Jones response to (1,i)/√2.
+
+将四分之一单元改为空气中的弱介质，两个半周期积分给出混合级介电
+常数系数幅值 δ/π²。格林函数、深度积分和出射通量因子如上。把入射
+电场投影至垂直出射方向的平面即得一阶玻恩功率式。取 δ = 10⁻⁵，
+透射、反射及两种 U 符号的相对误差均小于 10⁻⁵。任一维退化都会使
+交叉项 ab 消失。另用 (1,i)/√2 的 Jones 直接计算检查圆偏振符号。
