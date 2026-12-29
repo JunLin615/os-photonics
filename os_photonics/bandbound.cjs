@@ -5,7 +5,7 @@ const check=(ok,s)=>{ if (!ok) throw new RangeError(s) }
 const pi=Math.PI
 
 module.exports=function bandbound({stack,range_nm,angle_deg=0,polarization,
-  receiver,tolerance=0.02,max_intervals=1024}) {
+  receiver,method="reflection",tolerance=0.02,max_intervals=1024}) {
   check(Array.isArray(range_nm) && range_nm.length===2 && range_nm.every(Number.isFinite)
     && range_nm[0]>0 && range_nm[0]<range_nm[1],'Expected increasing wavelength range')
   check(['s','p'].includes(polarization) && Number.isFinite(angle_deg) && Math.abs(angle_deg)<90,
@@ -13,11 +13,15 @@ module.exports=function bandbound({stack,range_nm,angle_deg=0,polarization,
   check(Number.isInteger(max_intervals) && max_intervals>=1 && max_intervals<=16384 &&
     Number.isFinite(tolerance) && tolerance>0 && tolerance<=1,'Invalid budget or tolerance')
   const {media,thickness,solve,bounds}=configure(stack)
+  check(method==='reflection'||method==='transmission','Unknown enclosure method')
+  const direct=method==='transmission'
+  if (direct) check(stack.substrate_thickness_nm===undefined,'Direct disks exclude a rear face')
+  const enclose=direct && require('./transdisk.cjs')(media,thickness,angle_deg,polarization)
   check((thickness.length+1)*max_intervals<=1e6,'Band budget exceeded')
   const [start,end]=range_nm, span=end-start
   const knots=new Set(range_nm)
   for (const m of media) {
-    check(!m?.model,'Use constants or piecewise linear optical tables')
+    check(direct || !m?.model,'Use constants or piecewise linear optical tables')
     indexAt(m,start)
     indexAt(m,end)
     for (const [w] of m?.samples??[]) if (w>start && w<end) knots.add(w)
@@ -62,7 +66,7 @@ module.exports=function bandbound({stack,range_nm,angle_deg=0,polarization,
     if (cache.has(w)) return cache.get(w)
     const n=media.map(m=>{
       const [v,k]=indexAt(m,w)
-      check(k===0 && v>=0.001 && v<=1000,'Expected transparent indices')
+      check(direct || (k===0 && v>=0.001 && v<=1000),'Expected transparent indices')
       return v
     })
     const response=solve({...stack,wavelength_nm:w,angle_deg,polarization})
@@ -81,7 +85,11 @@ module.exports=function bandbound({stack,range_nm,angle_deg=0,polarization,
     const q1=hi.map(v=>Math.sqrt((v-sx0)*(v+sx0)))
     // Use extrema of n independently, even for two correlated tables.
     let min=0,max=1
-    if (q0.every((q,j)=>q>1e-5*hi[j])) {
+    if (direct) {
+      const limits=enclose(a,b)
+      min=limits[0]
+      max=limits[1]
+    } else if (q0.every((q,j)=>q>1e-5*hi[j])) {
       const yl=lo.map((v,i)=>Math.log(polarization==='s'?q0[i]:v*v/q1[i]))
       const yh=hi.map((v,i)=>Math.log(polarization==='s'?q1[i]:v*v/q0[i]))
       const interfaces=lo.slice(1).map((_,i)=>[(yl[i]-yh[i+1])/2,(yh[i]-yl[i+1])/2])
@@ -117,7 +125,7 @@ module.exports=function bandbound({stack,range_nm,angle_deg=0,polarization,
   leaves.sort((a,b)=>a.range_nm[0]-b.range_nm[0])
   const response=active ? {receiver,incident_W,unfiltered_e_s,
     transmitted_e_s:[lower*unfiltered_e_s,upper*unfiltered_e_s]} : {}
-  return {...response,measure:active?'photoelectrons':'uniform_nm',
+  return {...response,method,measure:active?'photoelectrons':'uniform_nm',
     angle_deg,polarization,range_nm,tolerance,mean_T:[lower,upper],
     midpoint_T:midpoint,evaluations:cache.size,intervals:leaves,
     status:upper-lower<=tolerance?'bounded':'unresolved'}

@@ -127,7 +127,17 @@ def study(folder):
             assert math.isclose(estimates[0][key], estimates[1][key], rel_tol=.005)
         return dict(estimates[1], total=math.hypot(*estimates[1].values()))
 
-    return dict(index_sha256=index["sha256"], thickness_nm=thicknesses[0],
+    band = solve(dict(task="bandbound", method="transmission", range_nm=[460, 710],
+                      stack=beams[0]["stack"], polarization="p", angle_deg=47))["result"]
+    def average(count):
+        return sum(transmitted(460+(i+.5)*250/count, 47, "p") for i in range(count))/count
+    reference_band = average(2048)
+    assert abs(average(1024)-reference_band) < 1e-6
+    assert band["status"] == "bounded"
+    assert band["mean_T"][0] < reference_band < band["mean_T"][1]
+    assert abs(band["midpoint_T"]-reference_band) < .0001
+    return dict(mean_T=band["mean_T"], matrix_T=reference_band,
+                index_sha256=index["sha256"], thickness_nm=thicknesses[0],
                 transmitted_W=powers[0], reference_W=reference,
                 sigma_nm=propagate(thicknesses), sigma_W=propagate(powers))
 
