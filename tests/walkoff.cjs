@@ -159,3 +159,19 @@ near(slitNormal.transmission.slit.passed/slitNormal.transmission.total,.68268949
   near(period.slit_R,period.R);near(period.slit_T,period.T)
   check(period.status==="unresolved")
 }
+
+{
+  const config={...q,slit_nm:[380000,680000],angular_samples:64}
+  const scan=run({...config,slit_shift_nm:[-50000,50000]}).angular
+  for(const x of [-50000,-28111,0,13123,50000]){
+    const direct=run({...config,slit_nm:config.slit_nm.map(v=>v+x)}).angular
+    for(const key of ["slit_R","slit_T"]){
+      const values=scan[key+"_shift_samples"],e=scan[key+"_shift_error"]
+      const u=(x+50000)*128/1e5,i=Math.min(127,Math.floor(u))
+      const linear=values[i]+(values[i+1]-values[i])*(u-i)
+      check(Math.abs(linear-direct[key])<=e+1e-13)
+    }
+  }
+  const grid=scan.slit_T_shift_samples
+  check(Math.max(...grid)>Math.max(grid[0],grid[128])+.01)
+}

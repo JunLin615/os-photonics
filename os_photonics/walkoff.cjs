@@ -24,12 +24,15 @@ function probability(a,b){
   return h*sum/Math.sqrt(2*Math.PI)
 }
 module.exports=function walkoff({source,stack,waist_nm:w,reflection_x_nm:xr=0,
-  transmission_x_nm:xt,slit_nm,thickness_radius_nm:radius,angular_samples,returns:n=24,atol=1e-8}){
+  transmission_x_nm:xt,slit_nm,slit_shift_nm:shiftRange,thickness_radius_nm:radius,angular_samples,returns:n=24,atol=1e-8}){
   if(typeof source!=="string"||!source.trim()||!(Number.isFinite(w)&&w>0)||
     !Number.isInteger(n)||n<1||n>512||!(Number.isFinite(atol)&&atol>0))
     throw Error("Invalid Gaussian footprint or return budget")
   if(slit_nm!==undefined&&(!Array.isArray(slit_nm)||slit_nm.length!==2||
       !slit_nm.every(Number.isFinite)||!(slit_nm[0]<slit_nm[1])))throw Error("Expected increasing slit limits")
+  if(shiftRange!==undefined&&(!slit_nm||angular_samples===undefined||!Array.isArray(shiftRange)||
+    shiftRange.length!==2||!shiftRange.every(Number.isFinite)||shiftRange[0]>shiftRange[1]||
+    !Number.isFinite(shiftRange[1]-shiftRange[0])))throw Error("Specify angular slit shift range")
   const plane=plate(stack),{coefficient,g,coherence:mu}=plate.reflection(stack)
   const front=film(stack)
   const theta=plane.substrate_angle_deg*Math.PI/180
@@ -119,7 +122,7 @@ module.exports=function walkoff({source,stack,waist_nm:w,reflection_x_nm:xr=0,
     transmission.bounds=enclose(T,.5,xt,transmission.truncation)
   }
   const residual=1-reflection.total-transmission.total
-  const angular=angular_samples===undefined?undefined:spectrum(stack,w,xr,xt,angular_samples,atol,radius,n,slit_nm)
+  const angular=angular_samples===undefined?undefined:spectrum(stack,w,xr,xt,angular_samples,atol,radius,n,slit_nm,shiftRange)
   if(angular)angular.minus_rigid={R:angular.R-reflection.total,T:angular.T-transmission.total,
     ...(slit_nm?{slit_R:angular.slit_R-reflection.slit.passed,
       slit_T:angular.slit_T-transmission.slit.passed}:{}),
@@ -129,7 +132,7 @@ module.exports=function walkoff({source,stack,waist_nm:w,reflection_x_nm:xr=0,
 }
 
 // Coherent 1D flux-normalized spectrum. Resolve both faces in one film.
-function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit){
+function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit,shiftRange){
   const {wavelength_nm:lambda,angle_deg=0,polarization,incident_n=1,exit_n=1,
     layers=[],back_layers=[],substrate_n,substrate_thickness_nm:d}=stack
   const index=require("./materials.cjs").indexAt
@@ -150,7 +153,9 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit){
   function flux(rows,norm){
     const n=rows.length,width=slit[1]-slit[0],center=slit[0]/2+slit[1]/2
     const dk=16/n/w
-    let sum=0
+    let sum=0,curvature=0
+    const samples=shiftRange?Array(129).fill(0):null
+    const step=shiftRange?(shiftRange[1]-shiftRange[0])/128:0
     for(let d=0;d<n;d++){
       const phase=d*dk*center,z=d*dk*width/2
       let x=0,y=0
@@ -160,9 +165,18 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit){
         x+=factor*(a*c+b*e)
         y+=factor*(b*c-a*e)
       }
-      sum+=(x*Math.cos(phase)-y*Math.sin(phase))*(d?Math.sin(z)/z:1)
+      const scale=(z?Math.sin(z)/z:1)/norm*dk*width/(2*Math.PI)
+      sum+=scale*(x*Math.cos(phase)-y*Math.sin(phase))
+      if(samples){
+        curvature+=Math.abs(scale)*Math.hypot(x,y)*(d*dk*step)**2/8
+        for(let j=0;j<=128;j++){
+          const t=phase+d*dk*(shiftRange[0]+step*j)
+          samples[j]+=scale*(x*Math.cos(t)-y*Math.sin(t))
+        }
+      }
     }
-    return sum/norm*dk*width/(2*Math.PI)
+    const band=samples?[Math.min(...samples)-curvature,Math.max(...samples)+curvature]:null
+    return {sum,band,samples,curvature}
   }
   function integrate(n){
     const left=[],right=[]
@@ -221,13 +235,23 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit){
         (Math.min(upper,center+drift)/norm)**2]
       if(!band.every(Number.isFinite))throw Error("Unresolved angular tolerance")
     }
-    return {...(slit?{slit_R:flux(left,norm),slit_T:flux(right,norm)}:{}),...(band?{matched_T_band:band}:{}),R:R/norm,T:T/norm,A:A/norm,matched_R:(mag(reflected)/norm)**2,
+    const masked={}
+    if(slit)for(const [key,rows] of [["slit_R",left],["slit_T",right]]){
+      const f=flux(rows,norm)
+      masked[key]=f.sum
+      if(f.band){
+        masked[key+"_shift_band"]=f.band
+        masked[key+"_shift_samples"]=f.samples
+        masked[key+"_shift_error"]=f.curvature
+      }
+    }
+    return {...masked,...(band?{matched_T_band:band}:{}),R:R/norm,T:T/norm,A:A/norm,matched_R:(mag(reflected)/norm)**2,
       matched_T:(mag(transmitted)/norm)**2}
   }
   const coarse=integrate(samples),fine=integrate(2*samples)
   const change=Math.max(...Object.keys(fine).map(k=>Array.isArray(fine[k])?
     Math.max(...fine[k].map((v,i)=>Math.abs(v-coarse[k][i]))):Math.abs(fine[k]-coarse[k])))
-  const phase_step=8/(w*samples)*(2*(d+(radius??0))*edge/Math.sqrt(ns*ns-edge*edge)+Math.max(Math.abs(xr),Math.abs(xt),...(slit??[]).map(Math.abs)))
+  const phase_step=8/(w*samples)*(2*(d+(radius??0))*edge/Math.sqrt(ns*ns-edge*edge)+Math.max(Math.abs(xr),Math.abs(xt),...(slit??[]).flatMap(x=>[0,...(shiftRange??[])].map(v=>Math.abs(x+v)))))
   if(!Number.isFinite(change+phase_step))throw Error("Angular overflow")
   return {...fine,change,phase_step,status:change<=atol&&phase_step<=Math.PI/2?"sampled":"unresolved"}
 }
