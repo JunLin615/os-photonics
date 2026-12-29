@@ -201,6 +201,11 @@ module.exports = {
     "description": "Spatial coating constraints / 膜厚空间范围反演",
     "guide": "docs/uniformity.md"
   },
+  "lineref": {
+    "group": "Design and data / 设计和数据",
+    "description": "Two-line reference identifiability / 双谱线参考通道辨识",
+    "guide": "docs/lineref.md"
+  },
   "waves": {
     "group": "Free-space fields / 自由空间场",
     "description": "scalar or vector angular spectrum / 标量或矢量角谱",

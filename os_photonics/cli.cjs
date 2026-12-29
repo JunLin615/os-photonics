@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  lineref: () => require("./lineref.cjs"),
   rectphase: () => require("./rectphase.cjs"),
   thermalloop: () => require("./thermalloop.cjs"),
   uniformity: () => require("./uniformity.cjs"),

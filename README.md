@@ -155,6 +155,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Design and data / 设计和数据
 
+- [lineref](docs/lineref.md) · Two-line reference identifiability / 双谱线参考通道辨识
 - [uniformity](docs/uniformity.md) · Spatial coating constraints / 膜厚空间范围反演
 - [physicalfit](docs/physicalfit.md) · Passive Mueller fitting / 物理约束穆勒反演
 - [growthcover](docs/growthcover.md) · Continuous layer endpoint bounds / 多层终点连续包络
