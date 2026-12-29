@@ -19,7 +19,7 @@ const output = voxelheat(input)
 console.log(output.volume,output.projection,output.heat)
 ```
 
-## Volume convention / 体积约定
+## Full cube convention / 完整立方格约定
 
 Supply a [voxel device](voxel.md) with a uniform plane wave and
 irradiance_W_m2 on a plane normal to propagation. Each site already
@@ -166,3 +166,31 @@ does not estimate geometry, material or depth projection error.
 沿 x 改变消光系数，将 75 格投为 25 个面元，核对约 205.4 pW 的总功率
 和 5.215 nm 的横向重心。投影丢失约 20.24 nm 深度。迭代残差不能估计
 几何、材料或深度投影误差。
+
+## Partial sphere volume / 球体部分体积
+
+Use a [voxeliter sphere](voxeliter.md) with explicit device.task = voxeliter.
+See [volumegrid](volumegrid.md) for a complete synthetic example.
+The sphere request excludes explicit cells, pitch_nm, origin_nm and sheet_z_m.
+A projected rectangular footprint cannot represent the clipped support.
+Full-cube requests reject partial fill metadata.
+
+Volumes with geometry = sphere_parts use a separate material_volume_m3 per
+index. Divide the site power by that volume to obtain density_W_m3. points_m
+are material centroids in bench coordinates. optical_points_m are the adjusted
+optical quadrature sites. optical_shift_m reports their power centroid minus
+the material power centroid. The mapping assumes uniform heat production
+inside each clipped part. No scalar cell_volume_m3 or full edges_m are
+provided for these parts. occupied_m3 sums their volumes and volume_error_m3
+subtracts the analytic ball volume. The cell_radius_m diagnostic uses the
+cube diagonal as a conservative distance bound from a material centroid.
+
+球体使用 [voxeliter](voxeliter.md) 的 sphere，须显式指定 device.task 为 voxeliter。
+完整合成示例见 [volumegrid](volumegrid.md)。不能混用显式 cells、pitch_nm、origin_nm，
+也不支持 sheet_z_m 矩形投影。完整立方格请求拒绝部分填充标记。
+
+geometry 为 sphere_parts 时，每格功率除以各自 material_volume_m3 才得到材料内密度。
+points_m 是 bench 下的材料质心，optical_points_m 是光学积分点。optical_shift_m
+为积分点加权质心减材料加权质心。假设各切割部分内部均匀发热。省略统一的 cell_volume_m3
+和完整立方格边向量 edges_m。occupied_m3 为材料总体积，volume_error_m3 为该体积减去
+解析球体积。cell_radius_m 取整格对角线，保守估计材料质心至任意格内点的距离。
