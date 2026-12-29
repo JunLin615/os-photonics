@@ -406,6 +406,11 @@ module.exports = {
     "description": "Vector focus on finite 3D objects / 三维物体矢量聚焦照明",
     "guide": "docs/voxfocus.md"
   },
+  "miefocus": {
+    "group": "Scattering / 散射",
+    "description": "Focused sphere multipoles / 聚焦球多极展开",
+    "guide": "docs/miefocus.md"
+  },
   "modes": {
     "group": "Modes and ports / 模式与端口",
     "description": "TE and TM slab modes / 平板模式",

@@ -86,9 +86,9 @@ function coefficients(x,m,L) {
       // from extinction for weak absorption.
       return {c:scale(mul(A,conj(denom)),inv), loss:-mul(p,conj(q))[1]*inv}
     }
-    if (m[0]===1 && m[1]===0) return {l,a:[0,0],b:[0,0],loss:0}
+    if (m[0]===1 && m[1]===0) return {l,a:[0,0],b:[0,0],loss:0,electric_loss:0,magnetic_loss:0}
     const a = channel(P,mul(m,Q)), b = channel(mul(m,P),Q)
-    return {l,a:a.c,b:b.c,loss:a.loss+b.loss}
+    return {l,a:a.c,b:b.c,loss:a.loss+b.loss,electric_loss:a.loss,magnetic_loss:b.loss}
   })
 }
 
