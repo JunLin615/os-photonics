@@ -53,3 +53,6 @@ of shared systematic errors or estimate of confidence is implied.
 为 0.58588，最小间隔约 0.001649。放宽到 ±0.0005 时区间重叠。
 两组误差均为敏感性假设，不能当作原实验不确定度。孔径几何改变
 可能改变收集效率，此处没有用这些读数反演膜厚、消光或实际仪器误差。
+
+For the separate detector additivity experiment see [equal apertures](additivity.md).
+探测器非线性单独校验，不从孔径配置对比中直接推断。

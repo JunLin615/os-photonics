@@ -79,3 +79,4 @@ jobs:
           python "$GITHUB_WORKSPACE/examples/oxide_refine.py"
           python "$GITHUB_WORKSPACE/examples/oxide_rays.py"
           python "$GITHUB_WORKSPACE/examples/filter_stops.py"
+          python "$GITHUB_WORKSPACE/examples/aperture_response.py"
