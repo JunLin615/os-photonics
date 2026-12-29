@@ -126,6 +126,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Free-space fields / 自由空间场
 
+- [polychromatic](docs/polychromatic.md) · Incoherent spectral PSF and OTF / 非相干多色点扩散与传递函数
 - [polarpsf](docs/polarpsf.md) · Polarized focal Stokes maps / 偏振焦面斯托克斯分布
 - [encircled](docs/encircled.md) · Encircled energy with missing samples / 缺测下的包围能量
 - [coatedpupil](docs/coatedpupil.md) · Spatial coating phase and reflected focus / 膜系空间相位与反射焦斑
@@ -142,6 +143,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Scattering / 散射
 
+- [cylinder](docs/cylinder.md) · Cylinder scattering by cylindrical harmonics / 介质圆柱柱谐波散射
 - [yee2d](docs/yee2d.md) · Periodic 2D time-domain Maxwell fields / 二维周期时域麦克斯韦求解
 - [yee](docs/yee.md) · One-dimensional Yee pulse verification / 一维时域有限差分验证
 - [orderbeam](docs/orderbeam.md) · Polarized diffraction orders and collection / 偏振衍射级与收集锥
@@ -162,6 +164,8 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [fdfdmode](docs/fdfdmode.md) · High-contrast stratified port modes / 高折射率反差分层端口导模
+- [circuit](docs/circuit.md) · Connected multiport networks / 多端口连接求解
 - [channelcheck](docs/channelcheck.md) · Channel mode mesh and window checks / 波导模式网格与窗口检验
 - [bend](docs/bend.md) · Scalar beam propagation along changing channels / 纵向变化波导的标量光束传播
 - [fiberlaunch](docs/fiberlaunch.md) · Focal field coupling to LP₀₁ / 焦面复场与光纤基模耦合
