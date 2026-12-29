@@ -266,6 +266,11 @@ module.exports = {
     "description": "Cylinder scattering by cylindrical harmonics / 介质圆柱柱谐波散射",
     "guide": "docs/cylinder.md"
   },
+  "open2d": {
+    "group": "Scattering / 散射",
+    "description": "Open-boundary 2D TE frequency-domain scattering / 二维开放边界 TE 频域散射",
+    "guide": "docs/open2d.md"
+  },
   "modes": {
     "group": "Modes and ports / 模式与端口",
     "description": "TE and TM slab modes / 平板模式",
