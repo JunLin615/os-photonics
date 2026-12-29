@@ -105,7 +105,7 @@ a guaranteed maximum. Check fabrication limits separately.
 Run `python examples/multiangle.py`. For the fixed 36 layers, p,
 40–50°, 531.99–532.01 nm, common scale 0.99–1.01 and no extra rear
 error, the synthetic front radius 0.001 nm passes the 0.148 test.
-0.005 nm is unresolved. At 0.05 nm an explicit 50°, 0.99 corner gives
+0.005 nm was unresolved with the initial reflection disk alone and passes with the additional transmission bound below. At 0.05 nm an explicit 50°, 0.99 corner gives
 0.1581873 transmission even after 5 GHz Gaussian averaging. All front
 thicknesses remain between 50 and 110 nm. These test radii explore
 sensitivity and are not estimates of manufacturing capability.
@@ -114,3 +114,29 @@ sensitivity and are not estimates of manufacturing capability.
 各层相位取完整范围，但只对入射角和共同倍率二分。导数仅用于寻找可复算
 的违规实例。返回未解决时不能认定为失败。上述合成算例中，0.05 nm 残差
 就足以使匹配后膜的方案超过 15% 泄漏限值，不代表真实工艺的发生概率。
+
+## Retaining the transmission product / 逐界面透射上界
+
+For a real interface reflection a and the phased downstream return z,
+the new lossless transmission is T(1−a²)/|1+az|². Let t be the chosen
+interface center, |a−t|≤δ, and let |z−c|≤r. The actual downstream
+structure is passive, so |z|≤1 even when the enclosing disk extends
+outside the unit circle. Thus |1+az|≥|1+tc|−|t|r−δ. If this lower
+bound is positive, use it with |a|≥max(0,|t|−δ) to propagate a second
+upper estimate on T. Intersect it with the one from the reflection disk.
+This is particularly useful in stop bands where uncertain reflection
+phase need not imply uncertain reflected power.
+
+The same script reserves 0.05 nm at each process bound and retrains the
+36 layers from the earlier frozen stack, using a 0.12 front leakage target
+and unit target weight. It then audits a fixed tick vector. With the matched
+back and 0.05 nm independent offsets on **all 37 coatings**, the 5 GHz
+pump upper estimates are below 0.011 (s) and 0.148 (p). The signal check
+remains restricted to 40°, +1% front, nominal rear, incoherent returns,
+no individual offsets. It cannot establish a signal guarantee over the
+pump tolerance box. All numbers refer to synthetic inputs.
+
+反射圆盘可能伸出单位圆，但实际下游反射幅值不超过一。用这一条件给
+逐界面透射分母估计下界，能减少高反射区的高估。重新优化的配方在
+前后共 37 层分别允许 ±0.05 nm 残差时通过泵浦复核。信号仍只核对
+40°、前膜整体增厚 1%、后膜标称、无独立层差的一种条件。
