@@ -57,6 +57,7 @@ function beam({stack, spectrum, rays, source, summary=false}) {
       && typeof spectrum.source==="string" && spectrum.source.trim()
       && Array.isArray(spectrum.rows), "missing spectral provenance");
   }
+  if(spectrum?.passive_bounds===true)return require('./supplier.cjs')({spectrum,rays,source,summary})
   const bands = new Map(), rowWeights = new Map();
   const points_m = [], power_W = [];
   const samples = rays.map(ray=>{
