@@ -188,6 +188,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Scattering / 散射
 
+- [voxfocus](docs/voxfocus.md) · Vector focus on finite 3D objects / 三维物体矢量聚焦照明
 - [ellipsoid](docs/ellipsoid.md) · Triaxial low-frequency check / 三轴椭球低频对照
 - [shellphase](docs/shellphase.md) · Phase-stepped sphere inversion / 相移反演核壳球
 - [harmonic](docs/harmonic.md) · Oblique Bloch grid / 斜入射 Bloch 网格

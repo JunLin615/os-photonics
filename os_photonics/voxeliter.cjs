@@ -95,6 +95,7 @@ function rotate({c,s},a,b) {
 function gmres(apply,b,rtol,max_iterations,restart) {
   const x = b.slice()
   const bnorm = Math.sqrt(inner(b,b)[0])
+  if (bnorm===0) return {x,status:'converged',iterations:0,matvecs:0,residual:0,history:[]}
   let iterations = 0, matvecs = 0
   const history = []
   function result(status) {
@@ -321,11 +322,14 @@ function sphereCells({diameter_cells:d,radius_nm,n,center_nm=[0,0,0],order=12}) 
     mean_square_radius_nm2:moment_nm2,occupied_nm3:actual,volume_error_nm3:actual-exact}}
 }
 
-module.exports = function voxeliter({
+module.exports = input=>voxeliter(input)
+module.exports.focus = (input,drive)=>voxeliter(input,drive)
+module.exports.quadrature = quadrature
+function voxeliter({
   wavelength_nm,pitch_nm,cells,origin_nm,sphere,interaction='pairs',background_n=1,
   direction=[0,0,1],polarization=[1,0,0],polar_nodes=12,azimuth_nodes=24,fields=false,
   rtol=1e-10,balance_rtol=1e-7,max_iterations=80,restart=12,max_cells=256
-}) {
+},drive) {
   check(['pairs','fft'].includes(interaction)&&!(interaction==='fft'&&sphere!==undefined),
     'FFT requires explicit cubic cells, use pairs for shifted sphere sites')
   let geometry
@@ -376,7 +380,7 @@ module.exports = function voxeliter({
     const f = 3*fill/(4*pi*abs2(denom))
     const alpha = scale(mul(contrast,conj(denom)),f)
     const loss = 3*eps[1]*f*volume
-    const E = unit.map(v => mul(v,phasor(k*dot(direction,r))))
+    const E = drive?drive(r):unit.map(v => mul(v,phasor(k*dot(direction,r))))
     E.forEach((z,j) => rhs.set(z,6*i+2*j))
     return {r,ijk,alpha,loss,E,point,fill,internal:geometry?divide([3,0],denom):null,eps}
   })

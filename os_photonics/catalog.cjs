@@ -401,6 +401,11 @@ module.exports = {
     "description": "Triaxial low-frequency check / 三轴椭球低频对照",
     "guide": "docs/ellipsoid.md"
   },
+  "voxfocus": {
+    "group": "Scattering / 散射",
+    "description": "Vector focus on finite 3D objects / 三维物体矢量聚焦照明",
+    "guide": "docs/voxfocus.md"
+  },
   "modes": {
     "group": "Modes and ports / 模式与端口",
     "description": "TE and TM slab modes / 平板模式",

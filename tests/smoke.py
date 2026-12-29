@@ -502,3 +502,5 @@ assert spheres[-1]["cells"] == 1472
 errors = [s["errors"]["scattering_nm2"]["relative"] for s in spheres]
 assert .007 < errors[0] < errors[2] < .009 < errors[1]
 print(json.dumps(dict(fft_sphere_errors=errors, budget=spheres[-1]["iteration"]["budget"])))
+
+assert abs(by_name["voxfocus"]["absorbed_W"]-6.8561694663e-8) < 1e-15
