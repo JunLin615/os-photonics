@@ -1,0 +1,27 @@
+name: Installed interfaces
+on:
+  pull_request:
+    paths:
+      - "os_photonics/**"
+      - "tests/**"
+      - "pyproject.toml"
+      - ".github/workflows/smoke.yml"
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test local install and JSON batch round trip
+        run: |
+          node --version
+          node tests/film.cjs
+          python -m venv "$RUNNER_TEMP/env"
+          source "$RUNNER_TEMP/env/bin/activate"
+          python -m pip install .
+          cd "$RUNNER_TEMP"
+          python "$GITHUB_WORKSPACE/tests/smoke.py"
