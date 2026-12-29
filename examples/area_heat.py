@@ -72,3 +72,23 @@ partial = solve(request)["result"]["continuous"]
 assert partial["status"] == "incomplete" and abs(partial["covered_area"]-.8)<1e-12
 assert .000402<partial["unmapped_W"]<.000403
 print(json.dumps(dict(unmapped_W=partial["unmapped_W"],area=partial["covered_area"])))
+
+
+# Four equal links between the interior point and bath corners.
+power = direct["nodal_power_W"]
+thermal = physics(dict(kind="thermal",power_W=power,fixed_K={str(i):300 for i in range(4)},
+                       links=[[4,i,.0001] for i in range(4)]))
+assert abs(sum(thermal["sink_W"])-sum(power))<1e-12
+rise = [t-300 for t in thermal["temperature_K"]]
+assert abs(rise[4]-power[4]/.0004)<1e-9
+mean = sum(w*t for w,t in zip(power,rise))/sum(power)
+z = [t-mean for t in rise]
+lumped = sum(w*t*t for w,t in zip(power,z))
+correction = sum(w*(z[i]-z[j])**2 for i,j,w in direct["edge_products_W"])
+quadratic = sum(w*t*t for w,t in zip(direct["diagonal_W"],z))
+quadratic += 2*sum(w*z[i]*z[j] for i,j,w in direct["edge_products_W"])
+assert abs(lumped-correction-quadratic)<1e-15
+std = math.sqrt(quadratic/sum(power))
+assert .3224<std<.3225 and .4794<mean<.4795
+print(json.dumps(dict(weighted_mean_rise_K=mean,weighted_std_K=std,
+                      lumped_std_K=math.sqrt(lumped/sum(power)))))

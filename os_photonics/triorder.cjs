@@ -16,10 +16,11 @@ function triangle(points,ids){
   const grad=normal.map((_,i)=>normal[(i+1)%3].map(x=>-x/twice))
   function moments(q){
     const q2=dot(q,q)
-    if(!q2)return v.map(()=>[twice/6,0])
+    if(!q2)return Array.from({length:6},(_,i)=>[twice/(i<3?6:24),0])
     // Divergence theorem along q. Integrate the constant and the two
     // affine endpoint functions on each edge before dividing by i |q|².
     const X=[0,0,0],Y=[0,0,0]
+    const boundary=[]
     let x=0,y=0
     for(let i=0;i<3;i++){
       const j=(i+1)%3,a=dot(q,v[i]),b=dot(q,v[j]),d=(b-a)/2
@@ -27,14 +28,23 @@ function triangle(points,ids){
       const odd=Math.abs(d)<.01?d*(1/3-d*d*(1/30-d*d/840)):(s-Math.cos(d))/d
       const w=dot(normal[i],q)
       const c=w*Math.cos((a+b)/2),t=w*Math.sin((a+b)/2)
+      // The product of the two endpoint weights is (1-u²)/4.
+      const w2=d===0?1/6:odd/(2*d)
+      boundary.push([c*w2,t*w2])
       x+=c*s;y+=t*s
       X[i]+=(c*s+t*odd)/2;Y[i]+=(t*s-c*odd)/2
       X[j]+=(c*s-t*odd)/2;Y[j]+=(t*s+c*odd)/2
     }
-    return grad.map((g,i)=>{
+    const first=grad.map((g,i)=>{
       const f=dot(g,q)/q2
       return [(Y[i]+x*f)/q2,(-X[i]+y*f)/q2]
     })
+    const mixed=boundary.map(([a,b],i)=>{
+      const j=(i+1)%3,r=dot(grad[i],q),s=dot(grad[j],q)
+      return [(b-r*first[j][1]-s*first[i][1])/q2,
+        (-a+r*first[j][0]+s*first[i][0])/q2]
+    })
+    return [...first,...mixed]
   }
   return {v,ids,area:twice/2,moments}
 }
@@ -52,7 +62,7 @@ module.exports=({vertices,triangles})=>{
     }
   })
   const cache=new Map()
-  function apply(k,l,z,row){
+  function apply(k,l,z,row,edges){
     const key=k+","+l
     if(!cache.has(key)){
       if((cache.size+1)*faces.length>125000)throw Error("Reduce receiver or order count")
@@ -60,9 +70,11 @@ module.exports=({vertices,triangles})=>{
       cache.set(key,faces.map(t=>t.moments(q)))
     }
     cache.get(key).forEach((values,i)=>values.forEach(([x,y],j)=>{
-      row[faces[i].ids[j]]+=x*z[0]-y*z[1]
+      const value=x*z[0]-y*z[1]
+      if(j<3)row[faces[i].ids[j]]+=value
+      else edges[3*i+j-3]+=value
     }))
   }
-  return {apply,vertices,triangles:triangles.map(([a,b,c])=>[a,c,b]),
+  return {apply,vertices,edge_ids:faces.flatMap(t=>t.ids.map((k,i)=>[k,t.ids[(i+1)%3]])),triangles:triangles.map(([a,b,c])=>[a,c,b]),
     area:faces.reduce((s,t)=>s+t.area,0)}
 }

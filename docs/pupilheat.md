@@ -159,3 +159,28 @@ nor the load vector estimates missing material response.
 在上述示例中追加内部节点 (0.4,0.6)，依次连接四边，中心节点
 积分约 518.600 µW。移除左边对应三角形后，覆盖面积为 80%，
 漏掉约 402.114 µW，超过总功率的 20%。不能按面积比例补齐。
+
+### Quadratic fields / 吸收加权温度起伏
+
+For receiver_uv let Bᵢ denote the linear nodal functions and
+Q the integrated absorbed power density. continuous.diagonal_W gives
+∫ Q Bᵢ². Each edge_products_W entry [i,j,w] contributes ∫ Q Bᵢ Bⱼ
+on one triangle. Include both contributions on shared edges. The
+coefficients are moments in watts, not additional heat loads.
+For nodal temperatures T, compute their absorption-weighted mean
+with nodal_power_W and subtract it to get deviations z. The variance
+over mapped power P is
+
+    [Σ nodal_power_W[i] zᵢ² − Σ w (zᵢ−zⱼ)²] / P.
+
+The second term corrects the bias from assigning all power at vertices.
+The edge integrals use (1−u²)/4 on −1≤u≤1 and the already computed
+linear area moments. Independent checks use a uniform triangle and
+two-dimensional quadrature on the oblique partial face.
+
+同一脚本把四角固定在 300 K，中心与每角之间各接 0.0001 W/K。
+用 OS Physics 求五个节点温度，再按三角形线性插值计算吸收加权
+温升。均值约 0.47944 K，标准差 0.32245 K。若把功率当作集中
+在顶点的点源来统计，标准差约 0.62589 K。这里只对规定温度插值
+积分，没有求解连续面内热传导。部分网格只描述覆盖区，P=0 时
+不可归一化。
