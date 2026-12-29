@@ -2,6 +2,7 @@
 
 // Public synthetic requests. Keep each independent of local files and network.
 module.exports = {
+  crystalheat: {"task":"crystalheat","stack":{"layers":[{"principal_axes":[[0.8,0.6,0],[-0.36,0.48,0.8],[0.48,-0.64,0.6]],"principal_n":[[1.7,0.03],1.5,[1.6,0.01]],"thickness_nm":200}],"substrate_n":1.52},"wavelength_nm":532,"period_nm":1200,"source":"synthetic crystal","orders":[{"m":-1,"jones":[[0,0],[1,0]],"normal_W_m2":50000000},{"m":1,"jones":[[1,0],[0,0]],"normal_W_m2":50000000}],"volume":{"shape":[16,8],"length_y_m":0.00001,"center_m":[0,0,0],"loss_atol":0.00001}},
   rectpupil: {"task":"rectpupil","wavelength_nm":1000,"box_nm":[1750,1250],"core_nm":[750,250],"n_core":2,"n_clad":1.45,"polarization":"Ex","harmonics":3,"focus":{"na":0.9,"focal_length_nm":10000,"ex":[[[1,0],[1,0],[1,0],[1,0],[1,0],[1,0],[1,0],[1,0],[1,0],[1,0],[1,0],[1,0]],[[1,0],[1,0],[1,0],[1,0],[1,0],[1,0],[1,0],[1,0],[1,0],[1,0],[1,0],[1,0]],[[1,0],[1,0],[1,0],[1,0],[1,0],[1,0],[1,0],[1,0],[1,0],[1,0],[1,0],[1,0]]],"ey":[[[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0]],[[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0]],[[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0]]]}},
   crossed: {"task":"crossed","wavelength_nm":600,"period_nm":500,"period_y_nm":435,"angle_deg":19,"azimuth_deg":31,"thickness_nm":80,"harmonics":1,"indices":[[1,2.4,1],[1,2.4,2.4],[1,1,1]]},
   spheroid: {"task":"spheroid","equatorial_nm":85,"polar_nm":100,"n":[1.5,0.02],"wavelength_nm":532,"diameter_cells":6},

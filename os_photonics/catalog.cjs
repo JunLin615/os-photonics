@@ -680,5 +680,10 @@ module.exports = {
     "group": "Thermal interfaces / 热学接口",
     "description": "Conservative volumetric heat transfer / 三维体热源守恒映射",
     "guide": "docs/volumegrid.md"
+  },
+  "crystalheat": {
+    "group": "Thermal interfaces / 热学接口",
+    "description": "Coherent anisotropic deposition / 各向异性膜内相干热源",
+    "guide": "docs/crystalheat.md"
   }
 };
