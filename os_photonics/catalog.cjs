@@ -426,6 +426,11 @@ module.exports = {
     "description": "Guided scattering matrix with width check / 导模散射矩阵与扩窗诊断",
     "guide": "docs/guide2ds.md"
   },
+  "guidebox": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "All propagating box channels / 全传播盒模与近场截断",
+    "guide": "docs/guidebox.md"
+  },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",
     "description": "2D finite device absorption / 有限结构吸收",

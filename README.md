@@ -168,6 +168,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [guidebox](docs/guidebox.md) · [cascade benchmark / 串联验证](docs/guide_pair.md) · All propagating box channels / 全传播盒模与近场截断
 - [guide2ds](docs/guide2ds.md) · Guided scattering matrix with width check / 导模散射矩阵与扩窗诊断
 - [guide2d](docs/guide2d.md) · Finite slab-guide scattering / 有限平板波导段散射
 - [modalport](docs/modalport.md) · Adjacent-plane modal flux / 相邻截面离散模通量
