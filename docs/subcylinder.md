@@ -217,3 +217,23 @@ of other sizes. The grid comparison does not optimize continuous angles.
 区间分开，最小间隔约 0.00199 nW。线检偏网格未得到正间隔。若将串漏
 上限增加至 0.001，或加上 0.002 nW 绝对误差，则扫描的椭圆检偏网格
 也不能保证分开。此处没有使用第三路观测挑选方向，仍待独立数据检验。
+
+## Count budget for the prospective analyzer / 预选检偏通道的曝光预算
+
+The final step reuses the exposure model in examples/read_envelope.py
+with the optical power range **before** adding reading uncertainty. It
+assumes a single linear detector, 0.6 electrons/photon, 532 nm, no extra
+background, 200 dark electrons/s, 3 electrons RMS read noise and a
+20,000-electron limit on mean charge. Each light frame has four independent
+matching dark frames. All sets are independent with fixed illumination.
+For a planning criterion of three standard deviations inside the 2%
+reading-relative interval, require SNR ≥ 3(1+0.02)/0.02 = 153. This is
+a noise scale comparison. It does not turn statistical noise into a
+deterministic error bound or include drift, clipping probability, optical
+delivery losses, alignment changes or any uncertainty of the first two
+measurements beyond the assumed intervals.
+
+最暗和最亮候选的预测范围约为 0.153–0.311 nW。按上述假设，至少需
+三组独立亮暗场，单帧公共曝光时间约 31.78–40.04 µs。用最低功率
+核对信噪比、最高功率核对平均电子数。最短总开窗时间含全部 15 帧，
+不含读出和切换。若重复共用同一暗场，方差不能按此处的次数直接缩小。

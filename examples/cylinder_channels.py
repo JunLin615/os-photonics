@@ -79,6 +79,39 @@ def design(models, surviving, leakage, cap_deg, relative, floor_nW=0.):
     return dict(best, linear_gap_nW=linear)
 
 
+def electron_budget(plan, relative=.02, rms_multiple=3):
+    """Check independent repeated light/blank sets at the selected analyzer."""
+    from read_envelope import exposure
+
+    # Undo the readout-error expansion. This example has zero additive floor.
+    bounds = plan["predicted_nW"]
+    powers = [min(r[0] for r in bounds)*(1+relative),
+              max(r[1] for r in bounds)*(1-relative)]
+    factor = .6 * 532e-18 / (6.62607015e-34 * 299792458)
+    signal = [v*factor for v in powers]
+    # Relative to true P, |y-P| <= e P/(1+e) implies |y-P| <= e y.
+    target = rms_multiple*(1+relative)/relative
+    settings = dict(source="synthetic 532 nm analyzer", blanks=4, dark_e_s=200,
+                    read_rms_e=3, signal_delivery=1., pump_delivery=0.,
+                    mean_limit_e=20000, time_range_s=[1e-7, .01])
+    for repeats in range(1, 101):
+        budget = exposure(signal, [0., 0.], dict(settings, target_snr=target/sqrt(repeats)))
+        if budget["common_time_s"] is not None:
+            lo, hi = budget["common_time_s"]
+            # Independent variance at both limiting count rates. Each repeat
+            # must use separate blanks for the square-root improvement.
+            def snr(n, t):
+                electrons = t*signal[0]
+                return sqrt(n)*electrons/sqrt(electrons + 1.25*(200*t+9))
+
+            assert abs(snr(repeats, lo)-target) < 1e-8
+            assert snr(repeats-1, hi) < target <= snr(repeats, hi)
+            assert abs(hi*(signal[1]+200)-20000) < 1e-7
+            return dict(signal_nW=powers, repeats=repeats, target_snr=target,
+                        per_frame_s=[lo, hi], minimum_open_s=5*repeats*lo)
+    raise ValueError("no common exposure within the repeat budget")
+
+
 if __name__ == "__main__":
     # Frozen synthetic readings, radius 60 nm and gap 20 nm.
     observed = [26.68857674, 6.59350707, .62226133]
@@ -99,3 +132,8 @@ if __name__ == "__main__":
         assert plan["linear_gap_nW"] < 0
         assert (plan["gap_nW"] > 0) == (leak == .0005 and floor == 0)
         print(json.dumps(dict(analyzer=plan, leakage=leak, floor_nW=floor)))
+
+        if plan["gap_nW"] > 0:
+            budget = electron_budget(plan)
+            assert budget["repeats"] == 3
+            print(json.dumps(dict(analyzer_exposure=budget)))
