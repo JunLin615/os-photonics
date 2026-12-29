@@ -26,6 +26,20 @@ for item in solve([dict(case, polarization=p) for p in ("s","p")]):
     print(item["result"]["A"])  # synthetic example, about 0.31145 and 0.40930
 ```
 
+## Discover and rerun tasks / 离线发现和复算
+
+```python
+from os_photonics import solve
+examples = solve({"task": "examples"})
+print(sorted(examples))
+request = examples["focus"]
+print(solve(request)["result"]["samples"][0])
+```
+
+Use `echo '{"task":"examples"}' | python -m os_photonics` to obtain the same JSON object from outside the checkout. Each value is a complete synthetic request. Select one or pass a list to solve. The installed tests compare the Python and CLI results for every example. Save the echoed input with results and record the checkout commit to reproduce default settings. The examples demonstrate interfaces and do not establish design accuracy.
+
+安装后用 examples 查看每项计算的完整合成输入，可修改参数后单独或批量复算。保留输入、结果和仓库提交号，以追溯默认设置。选择网格和误差容限时请参阅各模型的限制。
+
 ### Coherent isotropic films
 
 Use vacuum nm, exp(−iωt), +z into the stack, incidence in xz, signed angle from the normal in degrees. Supply passive nonmagnetic indices as numbers, [n,k] for n+ik, or {"source":"synthetic","samples":[[500,2,0],[600,2.1,0]]} with linear n,k interpolation and no extrapolation. incident_n defaults to 1 and must be real. Order layers from incidence to the semi-infinite substrate_n. For a coherent back surface include the substrate as a layer and specify the exit medium as substrate_n.
@@ -80,6 +94,10 @@ Run `python examples/dichroic.py` after installation. Each JSON pair is [532 nm 
 - [tm](docs/tm.md) · TM grating / TM 光栅
 - [multiport](docs/multiport.md) · modal scattering fit / 多通道散射拟合
 - [stokes](docs/stokes.md) · partial polarization / 部分偏振
+
+- [focus](docs/focus.md) · vectorial high-NA focusing / 高数值孔径矢量聚焦
+- [channel](docs/channel.md) · weakly guiding channels / 弱导通道波导
+- [convergence](docs/convergence.md) · grating grid comparisons / 光栅网格比较
 
 ## Optional Physics exchange / 可选热学联算
 
