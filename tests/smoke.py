@@ -889,3 +889,19 @@ detail = dict(source="synthetic", incident_W_m2=1000, probes=[dict(x_nm=175, y_n
 layer = solve(dict(pattern_request, nearfield=detail))["result"]["nearfield"]["layers"][1]
 assert abs(layer["operator_A"] - layer["flux_A"]) < 5e-8
 assert 3e-5 < abs(layer["volume_A"] - layer["flux_A"]) < 3.1e-5
+
+grid_body = by_name["subvoxel"]
+assert grid_body["status"] == "computed"
+assert 2.74 < sphere["scattering_nm2"]-grid_body["scattering_nm2"] < 2.75
+assert abs(grid_body["sphere"]["volume_error_nm3"]) < 1e-7
+alignment = solve([dict(examples["fiberport"], tilt_xy=t, max_relative_drop=.05)
+                   for t in ([.25, 0], [0, .25])])
+assert [r["result"]["alignment"]["status"] for r in alignment] == ["outside", "within"]
+front = dict(indices=[[[1.5, .01], 1], [1, 1]], shift_x_nm=-130, shift_y_nm=-210, thickness_nm=60)
+stack = dict(pattern_request, layers=[front, pattern_request["layers"][1]])
+heat = [r["result"]["nearfield"]["heat"] for r in solve([
+    dict(stack, nearfield=dict(source="synthetic", incident_W_m2=1000, z_intervals=4,
+         volume=dict(origin_m=[1e-6, 2e-6, 3e-6], atol=.001, stack_shape=[2, 2, nz])))
+    for nz in (3, 19)])]
+assert all(h["status"] == "mapped" and abs(h["balance_error_W"]) < 1e-25 for h in heat)
+assert heat[0]["spill_W"] > .07*heat[0]["total_W"] and heat[1]["spill_W"] < 1e-25

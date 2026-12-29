@@ -239,6 +239,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [crossed](docs/crossed.md) · Doubly periodic rectangular patterns / 双周期矩形图案
 - [interfaceimage](docs/interfaceimage.md) · Substrate collection microscopy / 基底侧散射成像
 - [conical](docs/conical.md) · Conical multilayer grating / 锥形入射多层条纹光栅
+- [subvoxel](docs/subvoxel.md) · Small voxel bodies above a substrate / 基底上方三维体素散射
 - [submie](docs/submie.md) · Sphere above a dielectric plane / 透明基底上方球体多极散射
 - [interfacebody](docs/interfacebody.md) · Dipole feedback near a substrate / 基底附近的偶极反馈
 - [miefocus](docs/miefocus.md) · Focused sphere multipoles / 聚焦球多极展开

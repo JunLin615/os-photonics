@@ -481,6 +481,11 @@ module.exports = {
     "description": "Focused sphere multipoles / 聚焦球多极展开",
     "guide": "docs/miefocus.md"
   },
+  "subvoxel": {
+    "group": "Scattering / 散射",
+    "description": "Small voxel bodies above a substrate / 基底上方三维体素散射",
+    "guide": "docs/subvoxel.md"
+  },
   "submie": {
     "group": "Scattering / 散射",
     "description": "Sphere above a dielectric plane / 透明基底上方球体多极散射",

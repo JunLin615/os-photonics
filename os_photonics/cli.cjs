@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  subvoxel: () => require("./subvoxel.cjs"),
   fiberport: () => require("./fiberport.cjs"),
   submie: () => require("./submie.cjs"),
   fiberhe: () => require("./fiberhe.cjs"),
