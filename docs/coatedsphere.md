@@ -1,0 +1,113 @@
+# Coated sphere / 同心涂层球
+
+```python
+from os_photonics import solve
+
+case = dict(task="coatedsphere", wavelength_nm=532, radius_nm=60,
+            core_radius_nm=32, core_n=[1.7,0.03], shell_n=[1.3,0.01],
+            angles_deg=[0,90,180])
+out = solve(case)["result"]
+print(out["scattering_nm2"], out["core_absorption_nm2"], out["shell_absorption_nm2"])
+print(out["angular"][0], out["balance_error_nm2"], out["warnings"])
+```
+
+## Contract
+
+This synthetic reference treats one homogeneous core and one uniform
+concentric shell in an infinite transparent host. All regions are isotropic
+and nonmagnetic. Supply **outer radius** radius_nm, positive smaller
+core_radius_nm, vacuum wavelength_nm and absolute indices n or [n,κ] for
+n+iκ with n>0, κ≥0. background_n defaults to 1. Use exp(−iωt), plane-wave
+incidence and the sphere center as the phase origin. Angles run from the
+forward direction to 180°. Complex [real,imaginary] S1 (perpendicular) and
+S2 (parallel) use the [Mie convention](mie.md). For host wavenumber k in
+nm⁻¹ the unpolarized differential cross section is
+(|S1|²+|S2|²)/(2k²) in nm²/sr. Multiply any cross section in nm² by
+incident irradiance in W/m² and 10⁻¹⁸ to get watts. Layer losses are
+integrated totals. They do not specify a local heat source.
+
+The compact radial implementation requires 10⁻⁵ ≤ |k_medium r| ≤ 6 and
+Im(k_medium r) ≤ 2 at each evaluated interface. Vary max_order within
+1…24. The default is ceil(x + 4∛x + 4), x=k radius_nm. Inspect changes
+with order, wronskian_error, balance_error_nm2 and warnings. The heuristic
+does not guarantee convergence near resonances. Tiny shell losses can lose
+precision when subtracting interface fluxes. Signed residuals are retained.
+
+## Independent partial waves
+
+For order l let ψ(z)=z j_l(z), χ(z)=−z y_l(z), ξ=ψ−iχ and z=m k r, with m
+the local index divided by the host index. Evaluate ψ and its derivative
+by a power series, χ by upward recurrence. Propagate the continuous
+two-component state [u,w u′] with derivative in z, w=1/m for the electric
+coefficient a and w=m for magnetic b. Start with the regular core solution
+of unit coefficient. Match the two shell basis coefficients at the inner
+interface and evaluate the state B at the outer boundary. Match B to the
+exterior ψ−cξ. In host state notation,
+
+```text
+c = det(B, ψ)/det(B, ξ)
+core scale = i/det(B, ξ)
+inward(state) = −Im(conj(state[0]) state[1]) |core scale|²
+```
+
+The inner flux gives core loss. Outer minus inner gives shell loss.
+Multiply the two polarization contributions by 2π(2l+1)/k² and sum.
+Scattering and extinction separately use |a|²+|b|² and Re(a+b).
+The example gives 362.478 nm² scattered, 89.086 nm² absorbed in the core
+and 180.602 nm² in the shell. Extinction is 632.166 nm².
+
+## Geometry versus numerical balance
+
+Run `node tests/coatedsphere.cjs --table`. The tests compare both complex
+amplitudes against homogeneous Mie for equal materials and a host-matched
+shell, including a host of index 1.25. In the electrostatic limit they
+independently integrate the uniform core field and the uniform plus dipolar
+shell fields. The cross term vanishes under angular integration. The tests
+also check Rayleigh scattering and lossless limits.
+
+For the example, select [voxeliter](voxeliter.md) cells by center inclusion
+for both radii. Rescale pitch to match **total** sphere volume. Let g be
+the actual core count divided by the number of occupied cells. The requested
+core fraction is (32/60)³ ≈ 0.1517. A second concentric calculation uses
+core radius 60∛g nm. The following signed differences are in nm².
+Volume bias is this second spherical solution minus the target. The remainder
+is the dipole result minus the second solution. It includes staircasing of
+both interfaces, dipole approximation and numerical error.
+
+| Diameter / 直径格数 | Sites / 点数 | g | Voxel scattering / 体素散射 | Volume bias / 体积偏差 | Remainder / 余差 | Core absorption / 核吸收 | Shell absorption / 壳吸收 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 4 | 32 | .2500 | 443.226 | +82.680 | −1.932 | 141.224 | 161.455 |
+| 5 | 81 | .0864 | 310.109 | −51.573 | −.796 | 48.778 | 193.455 |
+| 6 | 136 | .0588 | 290.159 | −72.509 | +.189 | 33.261 | 199.383 |
+
+The discrete power residual stays below 10⁻⁸ nm² in these runs. The maximum
+difference between forward S2 and −ik Fₓ of the volume-matched voxel model
+is below 0.0008 using the **second** sphere as the reference. The original
+target still has substantial power errors. Both interface occupancies need
+to be checked separately as the grid changes.
+
+## 中文约定与复算
+
+合成参考模型为无限透明介质中的均匀球核和单层同心球壳，均为各向同性非磁材料。
+radius_nm 是外半径，core_radius_nm 为正且小于外半径。输入真空波长 nm、各区绝对折射率
+n 或 [n,κ]，表示 n+iκ，要求 n>0、κ≥0。背景折射率默认 1。采用 exp(−iωt)，平面波入射，
+球心为相位原点。观测角从前向算起。复数 S1、S2 分别对应垂直与平行散射面的偏振，
+约定见 [Mie](mie.md)。非偏振微分截面单位 nm²/sr。各截面乘入射辐照度 W/m² 和
+10⁻¹⁸ 得瓦数。核壳吸收为各区积分总量，无法直接给出局部热源。
+
+在各求值界面要求 10⁻⁵ ≤ |k介质 r| ≤ 6 且 Im(k介质 r) ≤ 2。可在 1 至 24 内改变
+max_order。检查截断阶数敏感性、朗斯基误差、能量差和警告。共振附近需另查收敛。
+弱吸收壳的两侧通量相减可能损失精度，保留有符号结果。
+
+按上式用幂级数计算正则径向函数及导数，向上递推非正则函数。m 为相对背景的折射率，
+电型和磁型的连续状态分别取 w=1/m 与 w=m。从单位正则球核解出发，在内界面解出两项壳层
+系数，再在外界面匹配入射正则波与出射波。内界面向内通量给出核吸收，外界面减内界面
+为壳吸收。另从散射系数计算散射和消光。示例散射为 362.478 nm²，核吸收 89.086 nm²，
+壳吸收 180.602 nm²，消光 632.166 nm²。
+
+上述测试命令可复算同材料与壳层匹配背景时的复振幅、静电极限下两区场强积分、
+瑞利散射和无损极限。上表按格心确定两区占用，缩放格距只匹配球体总体积。目标核体积
+分数约 0.1517，g 是实际核格数比例。另用核半径 60∛g nm 得到等分区体积的解析球。
+体积偏差列为该球散射减目标散射，余差列为体素散射再减该球散射，含两个界面的阶梯误差、
+偶极近似和数值误差。三组离散功率闭合差虽均小于 10⁻⁸ nm²，且相对第二个球的复前向
+振幅差小于 0.0008，原目标的功率偏差仍显著。加密时须单独核对每层的实际体积。
