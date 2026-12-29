@@ -26,7 +26,7 @@ function intervals(active,grid){
   return out
 }
 module.exports=function uniformity({source,specimen,instrument,kind,stack,scale_range,
-    slope_per_mm:slope,bins=256,sites,passes=8,beam}){
+    slope_per_mm:slope,bins=256,sites,passes=8,beam,layer_radius_nm}){
   check([source,specimen,instrument].every(named)&&["synthetic","measured"].includes(kind)
     &&Number.isInteger(bins)&&bins>=2&&bins<=4096&&Number.isInteger(passes)&&passes>=1&&passes<=32
     &&Array.isArray(scale_range)&&scale_range.length===2&&scale_range.every(Number.isFinite)
@@ -39,7 +39,11 @@ module.exports=function uniformity({source,specimen,instrument,kind,stack,scale_
   const [lo,hi]=scale_range,step=(hi-lo)/bins
   const grid=array(bins+1,i=>i===bins?hi:lo+i*step)
   check(step>1e-13*hi,"Unresolved thickness grid")
-  const zeros=layers.map(()=>[0,0]),ids=new Set()
+  const radius=layer_radius_nm??layers.map(()=>0)
+  check(Array.isArray(radius)&&radius.length===layers.length&&
+    radius.every((x,i)=>Number.isFinite(x)&&x>=0&&x<=lo*layers[i].thickness_nm),
+    "Use nonnegative additive layer radii, front then rear")
+  const offsets=radius.map(v=>[-v,v]),ids=new Set()
   const positions=sites.map(({xy_mm,readings})=>{
     check(Array.isArray(xy_mm)&&xy_mm.length===2&&xy_mm.every(Number.isFinite)
       &&Array.isArray(readings)&&readings.length,"Require x,y positions and readings")
@@ -55,7 +59,7 @@ module.exports=function uniformity({source,specimen,instrument,kind,stack,scale_
       const bound=compile(stack,o),offset=slope*r
       const ranges=array(bins,i=>{
         const scales=[Math.max(lo,grid[i]-offset),Math.min(hi,grid[i+1]+offset)]
-        const [a,b]=bound([scales,...zeros])
+        const [a,b]=bound([scales,...offsets])
         const pair=quantity==="R"?[a,b]:[1-b,1-a]
         if(split==="fit"&&(pair[0]>value+e||pair[1]<value-e))active[i]=false
         return pair
