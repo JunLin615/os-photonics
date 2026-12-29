@@ -5,10 +5,48 @@ function check(valid, reason) {
   if (!valid) throw new RangeError(reason);
 }
 
+// Whiten standardized residuals using a caller-supplied correlation matrix.
+// Resolve ids explicitly so that reordering input observations is harmless.
+function scoring(rows,spec) {
+  const ids = rows.map(r=>r.id);
+  if (spec==null) return residuals=>residuals.length ?
+    residuals.reduce((sum,r)=>sum+r.z*r.z,0) : null;
+  const {order,matrix} = spec, n = ids.length;
+  check(n && Array.isArray(order) && order.length===n && new Set(order).size===n &&
+    order.every(id=>ids.includes(id)), "correlation ids must match the split");
+  check(Array.isArray(matrix) && matrix.length===n && matrix.every(
+    row=>Array.isArray(row) && row.length===n && row.every(Number.isFinite)),
+    "invalid correlation dimensions or entries");
+  const L = Array.from({length:n},()=>Array(n).fill(0));
+  for (let i=0;i<n;i++) {
+    check(Math.abs(matrix[i][i]-1)<1e-12, "correlation diagonal must be one");
+    for (let j=0;j<=i;j++) {
+      check(Math.abs(matrix[i][j]-matrix[j][i])<1e-12, "asymmetric correlation");
+      let v = matrix[i][j];
+      for (let k=0;k<j;k++) v -= L[i][k]*L[j][k];
+      if (i===j) {
+        check(v>1e-12,"singular or unresolved correlation");
+        L[i][i] = Math.sqrt(v);
+      } else {
+        L[i][j] = v/L[j][j];
+      }
+    }
+  }
+  return residuals=>{
+    const z = new Map(residuals.map(r=>[r.id,r.z]));
+    const y = order.map(id=>z.get(id));
+    for (let i=0;i<n;i++) {
+      for (let j=0;j<i;j++) y[i] -= L[i][j]*y[j];
+      y[i] /= L[i][i];
+    }
+    return y.reduce((v,x)=>v+x*x,0);
+  };
+}
+
 // Enumerate a user-supplied finite design set. No priors or confidence
 // levels are attached to the caller's chi-square tolerance.
 module.exports = function calibrate({candidates, observations, probes=[],
-                                    delta_chi2, process=[]}) {
+                                    delta_chi2, process=[], correlations={}}) {
   check(Number.isFinite(delta_chi2) && delta_chi2>=0, "invalid delta_chi2");
   check(Array.isArray(observations) && observations.length &&
     Array.isArray(candidates) && candidates.length, "empty observations or designs");
@@ -24,6 +62,12 @@ module.exports = function calibrate({candidates, observations, probes=[],
     ids.add(row.id);
   }
   check(observations.some(row=>row.split==="fit"), "missing fit data");
+
+  check(Object.keys(correlations).every(k=>["fit","holdout"].includes(k)),
+    "correlations must be separate for fit and holdout");
+  const scorers = Object.fromEntries(["fit","holdout"].map(split=>[
+    split, scoring(observations.filter(r=>r.split===split),correlations[split])
+  ]));
 
   function predict(stack, row) {
     const {quantity, samples} = row;
@@ -64,7 +108,7 @@ module.exports = function calibrate({candidates, observations, probes=[],
     });
     function score(split) {
       const values = residuals.filter(r=>r.split===split);
-      return values.length ? values.reduce((s,r)=>s+r.z*r.z,0) : null;
+      return scorers[split](values);
     }
     scores.push({index,residuals,fit_chi2:score("fit"),holdout_chi2:score("holdout")});
   });
