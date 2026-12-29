@@ -29,15 +29,7 @@ function spatialGain(rows,channels,i,radius,slope){
 
 // One specimen across a finite, incoherent angular mixture. Integrate
 // each spectrum on its own mesh before combining layer coefficients.
-// The p fraction may vary arbitrarily with wavelength, but the
-// integrated split is constrained in the same unfiltered measure.
-function spectralSplit(input){
-  const limits=input.p_measure_fraction
-  check(input.channels===undefined&&input.polarization===undefined&&
-    input.layer_slope_nm_per_mm===undefined&&Array.isArray(limits)&&limits.length===2&&
-    limits.every(Number.isFinite)&&0<=limits[0]&&limits[0]<=limits[1]&&limits[1]<=1,
-    'Expected one angular range and ordered p measure bounds')
-  const [s,p]=['s','p'].map(polarization=>single({...input,polarization}))
+function allocate(s,p,limits){
   // Both meshes start at the same wavelength and carry identical
   // nonnegative spectral measures. Overlay them in cumulative mass.
   const bins=[]
@@ -68,8 +60,6 @@ function spectralSplit(input){
   const lo=extremum('min',1),hi=extremum('max',-1)
   const pad=2*Math.abs(1-mass)+1e-10
   const mean_T=[Math.max(0,lo.value-pad),Math.min(1,hi.value+pad)]
-  const constant_split_T=[Math.min(...limits.map(x=>(1-x)*s.mean_T[0]+x*p.mean_T[0])),
-                          Math.max(...limits.map(x=>(1-x)*s.mean_T[1]+x*p.mean_T[1]))]
   // A compact dual certificate for later split intervals. At fixed
   // multiplier m, bound T - m*f by the per-bin min or max.
   const split_support=Array.from({length:33},(_,i)=>{
@@ -81,15 +71,59 @@ function spectralSplit(input){
     }
     return [m,lower,upper]
   })
+  return {mean_T,split_support,extremal_fractions:[lo.fraction,hi.fraction],bins:bins.length}
+}
+
+// The p fraction may vary arbitrarily with wavelength, but the
+// integrated split is constrained in the same unfiltered measure.
+function spectralSplit(input){
+  const limits=input.p_measure_fraction
+  check(input.channels===undefined&&input.polarization===undefined&&
+    input.layer_slope_nm_per_mm===undefined&&Array.isArray(limits)&&limits.length===2&&
+    limits.every(Number.isFinite)&&0<=limits[0]&&limits[0]<=limits[1]&&limits[1]<=1,
+    'Expected one angular range and ordered p measure bounds')
+  const edges=input.p_probe_edges_nm??[]
+  check(Array.isArray(edges)&&edges.length<=255&&edges.every((x,k)=>Number.isFinite(x)&&
+    x>(k?edges[k-1]:input.range_nm[0])&&x<input.range_nm[1]),'Expected increasing interior split edges')
+  const [s,p]=['s','p'].map(polarization=>single({...input,polarization},false,edges))
+  const allocation=allocate(s,p,limits)
+  const {mean_T}=allocation
+  const windows=[]
+  if(edges.length){
+    const cuts=[input.range_nm[0],...edges,input.range_nm[1]]
+    const groups=[s,p].map(row=>{
+      const lists=cuts.slice(1).map(()=>[])
+      let k=0
+      for(const x of row.intervals){
+        while(x.range_nm[0]>=cuts[k+1])k++
+        lists[k].push(x)
+      }
+      return lists
+    })
+    for(let k=0;k<cuts.length-1;k++){
+      const [a,b]=groups.map(g=>{
+        const weight=g[k].reduce((t,r)=>t+r.weight,0)
+        return {weight,intervals:g[k].map(r=>({...r,weight:weight?r.weight/weight:0}))}
+      })
+      check(Math.abs(a.weight-b.weight)<1e-10,'Window measures differ')
+      if(a.weight>0){
+        const {mean_T,split_support}=allocate(a,b,limits)
+        windows.push({range_nm:cuts.slice(k,k+2),weight:a.weight,split_support,
+          if_local_fraction_T:mean_T})
+      }
+    }
+  }
+  const constant_split_T=[Math.min(...limits.map(x=>(1-x)*s.mean_T[0]+x*p.mean_T[0])),
+                          Math.max(...limits.map(x=>(1-x)*s.mean_T[1]+x*p.mean_T[1]))]
   const rate=s.unfiltered_e_s
-  return {method:s.method,measure:s.measure,p_measure_fraction:limits,mean_T,constant_split_T,split_support,
-    extremal_fractions:[lo.fraction,hi.fraction],bins:bins.length,polarized:{s,p},
+  return {method:s.method,measure:s.measure,p_measure_fraction:limits,constant_split_T,...allocation,windows,polarized:{s,p},
     ...(rate===undefined?{}:{incident_W:s.incident_W,unfiltered_e_s:rate,transmitted_e_s:mean_T.map(x=>rate*x)}),
     status:mean_T[1]-mean_T[0]<=(input.tolerance??.02)?'bounded':'unresolved'}
 }
 
 module.exports=function bandbound(input) {
   if(input.p_measure_fraction!==undefined)return spectralSplit(input)
+  check(input.p_probe_edges_nm===undefined,'Window probes require p_measure_fraction')
   const slopes=input.layer_slope_nm_per_mm
   const spatial=slopes!==undefined
   if(input.channels===undefined){
@@ -152,7 +186,7 @@ module.exports=function bandbound(input) {
 }
 
 function single({stack,range_nm,angle_deg=0,polarization,
-  angle_range_deg,scale_range,layer_radius_nm,receiver,method="reflection",tolerance=0.02,max_intervals=1024},combined=false) {
+  angle_range_deg,scale_range,layer_radius_nm,receiver,method="reflection",tolerance=0.02,max_intervals=1024},combined=false,edges=[]) {
   check(Array.isArray(range_nm) && range_nm.length===2 && range_nm.every(Number.isFinite)
     && range_nm[0]>0 && range_nm[0]<range_nm[1],'Expected increasing wavelength range')
   check(['s','p'].includes(polarization) && Number.isFinite(angle_deg) && Math.abs(angle_deg)<90,
@@ -185,7 +219,7 @@ function single({stack,range_nm,angle_deg=0,polarization,
   const enclose=direct && require('./transdisk.cjs')(media,thickness,angle_deg,polarization)
   check((thickness.length+1)*max_intervals<=1e6,'Band budget exceeded')
   const [start,end]=range_nm, span=end-start
-  const knots=new Set(range_nm)
+  const knots=new Set([...range_nm,...edges])
   for (const m of media) {
     check(direct || !m?.model,'Use constants or piecewise linear optical tables')
     indexAt(m,start)

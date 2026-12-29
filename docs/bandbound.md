@@ -223,3 +223,27 @@ The reported interval can remain wide under refinement.
 650–800 nm 分给 p 得 0.72440，对调后得 0.95605。
 误差来自偏振分配信息不足及区间离散。加密网格不能替代分谱测量。
 有探测器时占比按无膜参考电子率加权，不能直接代入宽带光功率比例。
+
+### Planning spectral checks / 规划分谱校验
+
+With p_measure_fraction supply up to 255 increasing interior
+p_probe_edges_nm. They become mandatory mesh boundaries. The global
+mean_T still uses only the global constraint. Each nonzero-weight window
+reports its fraction of the original measure, its own split_support
+and if_local_fraction_T. The last interval assumes **additional** evidence
+that the stated fraction bounds hold within this window. Do not average
+these conditional results on the strength of a broadband measurement.
+Intervals with zero reference measure contribute nothing.
+
+For example, set edges [575,650,725] in the 500–800 nm case. The
+global lower bound remains below 0.73. With p=0.5 independently known
+in each window, the weighted lower bound exceeds 0.805. Neither result
+requires p to be constant within a window.
+
+以相同光学网格比较补测方案。运行
+`python examples/multiangle.py --export envelope.json`，最后一个角区间
+以 64 个等宽细窗为基础，依次假设 1、2、4、8、16、32、64 个波段各自
+都有 p 参考电子率占比 0.5 或 0.5±0.05 的独立保证。每个波段先以相同
+乘子按电子率权重相加，再取最强下界，最后求各波段之和。打印的
+dyadic_lower 是假设取得这些证据后的下界，不能由全带读数推出。
+权重为零的细窗不参与，仪器带宽和测量串扰仍需独立校验。

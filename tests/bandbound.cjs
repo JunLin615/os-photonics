@@ -115,3 +115,12 @@ for(const limits of [[.5,.5],[0,1],[.13,.27],[.9,1]]){
   check(lo<=r.mean_T[0]+1e-12&&r.mean_T[0]-lo<=1/32+1e-12)
   check(hi>=r.mean_T[1]-1e-12&&hi-r.mean_T[1]<=1/32+1e-12)
 }
+
+const planned=solve({...varying,p_probe_edges_nm:[575,650,725]})
+const conditional=planned.windows.reduce((s,w)=>s+w.weight*w.if_local_fraction_T[0],0)
+check(conditional>.805&&planned.mean_T[0]<.73)
+const darkBand=solve({...varying,receiver:{...receiver,
+  quantum_efficiency:{source:"synthetic",rows:[[500,0],[520,0],[600,1]]}},
+  range_nm:[500,600],p_probe_edges_nm:[520,570]})
+check(darkBand.windows.length===2&&darkBand.windows[0].range_nm[0]===520)
+check(Math.abs(darkBand.windows.reduce((s,w)=>s+w.weight,0)-1)<1e-12)
