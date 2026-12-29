@@ -151,15 +151,15 @@ function crossedRule(rows,H,orders,normalShift,tangentShift,axis,invert) {
       add(z,times(read(C[a],b),pixel(y,rows.length,m,tangentShift))),[0,0]))
     result[i].set(cache.get(key),2*j)
   }))
-  return result
+  return {operator:result,blocks}
 }
 
 function medium(rows,orders,H,dx,dy) {
   const N=orders.length
   const columns=array(rows[0].length,x=>rows.map(row=>row[x]))
-  const X=crossedRule(rows,H,orders,dx,dy,'m',true)
-  const Y=crossedRule(columns,H,orders,dy,dx,'n',true)
-  const Z=crossedRule(rows,H,orders,dx,dy,'m',false)
+  const {operator:X,blocks:xBlocks}=crossedRule(rows,H,orders,dx,dy,'m',true)
+  const {operator:Y,blocks:yBlocks}=crossedRule(columns,H,orders,dy,dx,'n',true)
+  const {operator:Z}=crossedRule(rows,H,orders,dx,dy,'m',false)
   const inverse=solve(Z,eye(N))
   const A=eye(2*N), B=matrix(2*N)
   for (let i=0;i<2*N;i++) {
@@ -173,7 +173,7 @@ function medium(rows,orders,H,dx,dy) {
       if (u===v) B[i][2*j]-=(a===b?1:-1)*x[1-a]*y[1-b]
     }
   }
-  return {A,B}
+  return {A,B,X,Y,Z,inverse,xBlocks,yBlocks}
 }
 
 function norm(M) {
@@ -210,7 +210,7 @@ function propagate({A,B},depth,extra) {
 }
 
 module.exports=function crossed({wavelength_nm:w,period_nm:px,period_y_nm:py=px,
-  thickness_nm:d,indices,shift_x_nm:dx=0,shift_y_nm:dy=0,incident_n:ni=1,substrate_n:ns=1,
+  nearfield,thickness_nm:d,indices,shift_x_nm:dx=0,shift_y_nm:dy=0,incident_n:ni=1,substrate_n:ns=1,
   angle_deg:angle=0,azimuth_deg:phi=0,harmonics:H=1,extra_doublings:extra=0}) {
   check([w,px,py,d,ni,ns].every(v=>Number.isFinite(v)&&v>0) &&
     [angle,phi,dx,dy].every(Number.isFinite) && Math.abs(angle)<90,'Invalid lengths, ports or angles')
@@ -233,7 +233,8 @@ module.exports=function crossed({wavelength_nm:w,period_nm:px,period_y_nm:py=px,
     Math.hypot(near(sx,w/px),outside(sy,w/py)))>Math.max(ni,ns)+1e-12,
     'Increase harmonics to cover all propagating orders')
   const front=exterior(ni,orders), back=exterior(ns,orders)
-  const {r,t,count}=propagate(medium(rows,orders,H,(dx%px)/px,(dy%py)/py),2*pi*d/w,extra)
+  const material=medium(rows,orders,H,(dx%px)/px,(dy%py)/py)
+  const {r,t,count}=propagate(material,2*pi*d/w,extra)
   const load=solve(combine(I,back.Y),combine(I,back.Y,-1))
   const through=solve(combine(I,product(r,load),-1),t)
   const rho=combine(r,product(t,product(load,through)))
@@ -272,6 +273,159 @@ module.exports=function crossed({wavelength_nm:w,period_nm:px,period_y_nm:py=px,
   check(Number.isFinite(minimum_loss) && minimum_loss>=-1e-7,'Unresolved passive response')
   const incident={direction:[sx/ni,sy/ni,q0/ni],s_axis:[-s,c,0],
     p_axis:[c*q0/ni,s*q0/ni,-Math.sin(theta)]}
-  return {R,T,A,loss,minimum_loss,incident,orders:spectrum,harmonics:H,doublings:count,
+  const local=nearfield===undefined?{}:{nearfield:sample(nearfield,
+    {material,load,rho,f,orders,rows,loss,px,py,dx:dx%px,dy:dy%py,w,d,extra,size,ni,q0})}
+  if (nearfield?.compare_harmonics!==undefined) {
+    const {compare_harmonics:h,...request}=nearfield
+    check(Number.isInteger(h) && h>H && h<=2,'Nearfield comparison supports H=1 to H=2')
+    const high=crossed({wavelength_nm:w,period_nm:px,period_y_nm:py,thickness_nm:d,indices,
+      shift_x_nm:dx,shift_y_nm:dy,incident_n:ni,substrate_n:ns,angle_deg:angle,azimuth_deg:phi,
+      harmonics:h,extra_doublings:extra,nearfield:request})
+    local.nearfield.refinement=compare(local.nearfield,high.nearfield,h)
+  }
+  return {...local,R,T,A,loss,minimum_loss,incident,orders:spectrum,harmonics:H,doublings:count,
     warnings:['harmonic_refinement_required','loss_from_flux_deficit']}
+}
+
+// The normal-component operators depend on the other coordinate's pixel.
+// Apply them before the remaining Fourier synthesis, without smearing a
+// displacement jump through an additional global transverse projection.
+function normalSeries(v,blocks,size,axis) {
+  const values=matrix(size)
+  const at=(i,j)=>axis===0?i+size*j:j+size*i
+  for (let i=0;i<size;i++) for (let j=0;j<size;j++)
+    values[i].set(v[at(i,j)],2*j)
+  return blocks.map(block=>{
+    const result=product(block,values), coeff=[]
+    for (let i=0;i<size;i++) for (let j=0;j<size;j++)
+      coeff[at(i,j)]=read(result[i],j)
+    return coeff
+  })
+}
+
+function sample(spec,{material:M,load,rho,f,orders,rows,loss,px,py,dx,dy,w,d,extra,size,ni,q0}) {
+  const {source,incident_W_m2:irr,jones=[1,0],probes=[],subpixels:p=4,z_intervals:nz=8}=spec??{}
+  const N=orders.length, nx=rows[0].length, ny=rows.length
+  const Z0=376.730313668, E0=Math.sqrt(2*irr*Z0/ni), k0=2*pi/w
+  check(typeof source==='string' && source.trim() && Number.isFinite(irr) && irr>0 &&
+    Number.isFinite(E0) && Array.isArray(jones) && jones.length===2,'Require source, incident_W_m2 and Jones pair')
+  const v=jones.map(z=>Number.isFinite(z)?[z,0]:z)
+  check(v.every(z=>Array.isArray(z) && z.length===2 && z.every(Number.isFinite)) &&
+    Math.abs(abs2(v[0])+abs2(v[1])-1)<1e-12,'Require unit incident p,s Jones vector')
+  check(Number.isInteger(p) && p>=2 && p<=32 && p%2===0 &&
+    Number.isInteger(nz) && nz>=4 && nz<=64 && nz%4===0 &&
+    Array.isArray(probes) && probes.length<=32 && (nz+1)*nx*ny*p*p*N<=1500000 &&
+    nz*N**3<=200000,'Invalid or excessive nearfield quadrature')
+  const drive=v.map(z=>Float64Array.from(z))
+  const flux_A=v.reduce((total,[a,b],i)=>{
+    const z=add(times(loss[i][0],v[0]),times(loss[i][1],v[1]))
+    return total+a*z[0]+b*z[1]
+  },0)
+  const I=eye(2*N), S=propagate(M,k0*d/nz,extra)
+  const term=[], through=[]
+  term[nz]=load
+  for (let j=nz-1;j>=0;j--) {
+    through[j]=solve(combine(I,product(S.r,term[j+1]),-1),S.t)
+    term[j]=combine(S.r,product(S.t,product(term[j+1],through[j])))
+  }
+  const load_error=norm(combine(term[0],rho,-1))
+
+  function coordinate(u,count,side) {
+    check(Number.isFinite(u) && Math.abs(u)<1e6 && [undefined,'-','+'].includes(side),
+      'Use finite x_nm,y_nm and optional side signs')
+    const t=(u+0.5)*count
+    const edge=count>1 && Math.abs(t-Math.round(t))<1e-9
+    const i=edge?Math.round(t)-(side==='-'?1:0):Math.floor(t)
+    return {edge,i:((i%count)+count)%count}
+  }
+  const points=probes.map(({x_nm:x,y_nm:y,x_side,y_side})=>{
+    check(Number.isFinite(x) && Number.isFinite(y),'Require probe coordinates')
+    const a=coordinate((x-dx)/px,nx,x_side), b=coordinate((y-dy)/py,ny,y_side)
+    check(!(a.edge && b.edge),'Avoid pixel corners')
+    check((!a.edge || x_side) && (!b.edge || y_side),'Specify side at pixel edges')
+    const xCell=((x-dx)/px+0.5)*nx, yCell=((y-dy)/py+0.5)*ny
+    const corner_nm=Math.hypot((xCell-Math.round(xCell))*px/nx,(yCell-Math.round(yCell))*py/ny)
+    return {x,y,i:a.i,j:b.i,corner_nm}
+  })
+  let forward=product(f,drive)
+  const pixel_A=rows.map(row=>row.map(()=>0))
+  const planes=[]
+  const values=array(nz+1,z=>{
+    if (z) forward=product(through[z-1],forward)
+    const backward=product(term[z],forward)
+    const E=combine(forward,backward), g=combine(forward,backward,-1)
+    const Ex=E.slice(0,N), Ey=E.slice(N)
+    const Dz=orders.map(({K:[x,y]},i)=>scale(add(scale(g[i],x),scale(g[i+N],y)),-1))
+    const Ez=product(M.inverse,Dz)
+    const Hz=orders.map(({K:[x,y]},i)=>add(scale(Ey[i],x),scale(Ex[i],-y)))
+    const Dx=normalSeries(Ex,M.xBlocks,size,0), Dy=normalSeries(Ey,M.yBlocks,size,1)
+    function point(x,y,i,j,full) {
+      const e=rows[j][i]
+      const wave=orders.map(({K})=>{
+        const a=k0*(K[0]*x+K[1]*y)
+        check(Math.abs(a)<1e8,'Unresolved transverse phase')
+        return [Math.cos(a),Math.sin(a)]
+      })
+      const series=u=>u.reduce((s,q,k)=>add(s,times(q,wave[k])),[0,0])
+      const field=[times(series(Dx[j]),inv(e)),times(series(Dy[i]),inv(e)),series(Ez)]
+      const density=e[1]*field.reduce((s,t)=>s+abs2(t),0)
+      if (!full) return density
+      const E_V_m=field.map(v=>scale(v,E0))
+      const H_A_m=[scale(series(g.slice(N)),-1),series(g.slice(0,N)),series(Hz)].map(v=>scale(v,E0/Z0))
+      const generation_W_m3=density*irr*k0*1e9/ni
+      check([...E_V_m.flat(),...H_A_m.flat(),generation_W_m3].every(Number.isFinite),'Invalid field')
+      return {pixel_xy:[i,j],E_V_m,H_A_m,generation_W_m3}
+    }
+    planes.push({z_nm:z*d/nz,points:points.map(({x,y,i,j})=>point(x,y,i,j,true))})
+    // Independent constitutive quadratic form uses the full operator
+    // rather than the sampled wall reconstruction or outgoing powers.
+    function dissipate(F,C) {
+      const D=product(C,F)
+      return F.reduce((s,[x,y],i)=>s+x*D[i][1]-y*D[i][0],0)
+    }
+    const spectral=dissipate(Ex,M.X)+dissipate(Ey,M.Y)+dissipate(Ez,M.Z)
+    function lateral(count) {
+      let sum=0
+      for (let j=0;j<ny;j++) for (let i=0;i<nx;i++) {
+        if (rows[j][i][1]===0) continue
+        let value=0
+        for (let b=0;b<count;b++) for (let a=0;a<count;a++) {
+          const x=dx+px*((i+(a+0.5)/count)/nx-0.5)
+          const y=dy+py*((j+(b+0.5)/count)/ny-0.5)
+          value+=point(x,y,i,j,false)
+        }
+        value/=nx*ny*count*count
+        if (count===p) pixel_A[j][i]+=value*weight(z,1)
+        sum+=value
+      }
+      return sum
+    }
+    return [lateral(p),lateral(p/2),spectral]
+  })
+  function weight(z,stride) {
+    return k0*d*stride*(z===0 || z===nz?1:(z/stride)%2?4:2)/(3*nz*q0)
+  }
+  const integrate=(i,stride)=>values.reduce((s,row,j)=>s+(j%stride?0:row[i]*weight(j,stride)),0)
+  const volume_A=integrate(0,1), operator_A=integrate(2,1)
+  const xy_change=volume_A-integrate(1,1), z_change=volume_A-integrate(0,2)
+  const incident_cell_W=irr*q0/ni*px*py*1e-18
+  check([volume_A,operator_A,xy_change,z_change,load_error,incident_cell_W].every(Number.isFinite) &&
+    incident_cell_W>0,'Unresolved absorption audit')
+  return {source,incident_W_m2:irr,incident_cell_W,incident_E_V_m:E0,jones:v,
+    probes,nearest_grid_corner_nm:points.map(q=>q.corner_nm),planes,subpixels:p,z_intervals:nz,pixel_A,pixel_W:pixel_A.map(row=>row.map(a=>a*incident_cell_W)),
+    volume_A,operator_A,flux_A,xy_change,z_change,volume_error:volume_A-flux_A,
+    operator_error:operator_A-flux_A,load_error}
+}
+
+function compare(low,high,harmonics) {
+  const distance=(a,b)=>Math.hypot(...a.flat().map((x,i)=>x-b[i>>1][i%2]))
+  const change=high.planes.map((plane,z)=>plane.points.map((p,i)=>{
+    const q=low.planes[z].points[i]
+    return {E_change_V_m:distance(p.E_V_m,q.E_V_m),H_change_A_m:distance(p.H_A_m,q.H_A_m),
+      generation_change_W_m3:p.generation_W_m3-q.generation_W_m3}
+  }))
+  const pixel_change=high.pixel_A.map((row,j)=>row.map((a,i)=>a-low.pixel_A[j][i]))
+  return {harmonics,volume_A:high.volume_A,operator_A:high.operator_A,flux_A:high.flux_A,
+    xy_change:high.xy_change,z_change:high.z_change,pixel_change,
+    pixel_l1_change:pixel_change.flat().reduce((s,x)=>s+Math.abs(x),0),change}
 }
