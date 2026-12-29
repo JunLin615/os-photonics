@@ -188,6 +188,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Scattering / 散射
 
+- [linefocus](docs/linefocus.md) · Focused line scattering and heat / 线聚焦散射与吸收
 - [shellimage](docs/shellimage.md) · Finite-aperture core-shell imaging / 有限孔径核壳球成像
 - [shellgrid](docs/shellgrid.md) · Coated sphere voxel mixtures / 核壳球体素混合
 - [strips](docs/strips.md) · Finite grating edge response / 有限光栅边缘效应

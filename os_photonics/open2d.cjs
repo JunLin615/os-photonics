@@ -292,9 +292,10 @@ function diskGeometry(disk,h) {
 module.exports=input=>open2d(input);
 // Internal source readout for a normal-incidence lattice comparison.
 module.exports.normalLattice=(input,readout)=>open2d(input,readout);
+module.exports.angular=(input,beam)=>open2d(input,null,beam);
 function open2d({wavelength_nm,pitch_nm:h,disk,indices,background_n:nb=1,
     angle_deg=0,polarization="TE",directions=128,padding_cells:pad=6,pml_cells:pml=12,
-    absorption,pml_strength=3,rtol=1e-8,max_iterations=500},readout) {
+    absorption,pml_strength=3,rtol=1e-8,max_iterations=500},readout,beam) {
   if (absorption!==undefined && (typeof absorption?.source!=="string" ||
       !absorption.source.trim() || !positive(absorption.incident_W_m2) ||
       !positive(absorption.length_y_m) || !Array.isArray(absorption.center_m) ||
@@ -385,7 +386,7 @@ function open2d({wavelength_nm,pitch_nm:h,disk,indices,background_n:nb=1,
     return phase(c.x*Math.sin(a)+c.z*Math.cos(a));
   }
   for (const c of list) {
-    c.incident=readout ? phase(c.z*2*Math.asin(step/2)/step) : incident(c,angle_deg);
+    c.incident=beam ? beam.incident(c) : readout ? phase(c.z*2*Math.asin(step/2)/step) : incident(c,angle_deg);
     if (!tm) put(rhs,c.i,mul(c.V,c.incident));
   }
   for (const {a,b,contrast} of edges) {
@@ -435,9 +436,10 @@ function open2d({wavelength_nm,pitch_nm:h,disk,indices,background_n:nb=1,
     }
     return {angle_deg:deg,F:[re,im],differential_nm_per_rad:(re*re+im*im)/(4*tau*k)};
   }
-  const far_field=array(directions,j=>far(j*360/directions));
-  const scattering_nm=far_field.reduce((s,f)=>s+f.differential_nm_per_rad,0)*tau/directions;
-  const extinction_nm=far(angle_deg).F[1]/k;
+  const far_field=beam ? beam.nodes.map(v=>far(v.deg)) : array(directions,j=>far(j*360/directions));
+  const scattering_nm=beam ? far_field.reduce((s,f,i)=>s+f.differential_nm_per_rad*beam.nodes[i].weight,0)
+    : far_field.reduce((s,f)=>s+f.differential_nm_per_rad,0)*tau/directions;
+  const extinction_nm=beam ? beam.extinction(far_field)/k : far(angle_deg).F[1]/k;
 
   // Independent net scattered flux through all bonds leaving the source box.
   let flux=0;
