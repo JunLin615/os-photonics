@@ -1363,3 +1363,18 @@ assert abs(gated["mean_nm"]-633/12)<1e-10
 assert abs(sum(gated["expected_e"])-500000)<1e-8
 assert abs(gated["expected_e"][0]-250000*(1-1/math.pi))<1e-8
 print("Gated piston electrons",gated["expected_e"])
+
+# Positive phase in piston, reference phase subtracted in fringes.
+channel = original_examples["fringes"]["channels"][0]
+offset = dict(original_examples["fringes"], range_nm=[-20,140])
+frames = [dict(f,balanced_W=2e-9*math.sin(f["phase_rad"]-4*math.pi*30/633)/math.pi)
+          for f in channel["frames"]]
+channel = dict(channel,wavelength_nm=633,frames=frames)
+history = dict(source="synthetic triangle",clock="trigger",frame=offset["frame"],positive="away",
+               repeated=True,interpolation="linear",window_s=[0,1],history_s_nm=shaped["history_s_nm"])
+records = [dict(channel,motion=dict(history,gate=shaped["gate"])),dict(channel,motion=history),channel]
+known,flat,ignored = [x["result"] for x in solve([dict(offset,channels=[c]) for c in records])]
+assert flat["status"] == "unresolved"
+assert 29.6 < known["regions_nm"][0][0] < 30 < known["regions_nm"][0][1] < 30.4
+assert 108.8 < ignored["regions_nm"][0][0] < 109.125 < ignored["regions_nm"][0][1] < 109.5
+print("Gated baseline",known["regions_nm"],ignored["regions_nm"])

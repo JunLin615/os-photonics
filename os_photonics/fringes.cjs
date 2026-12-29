@@ -43,7 +43,7 @@ module.exports=function fringes({source,frame,positive,range_nm,stationary,chann
     if(motion!==undefined){
       ok(motion?.repeated===true&&motion.frame===frame&&
         Object.keys(motion).every(k=>["repeated","source","clock","frame","positive",
-          "history_s_nm","interpolation","window_s","motion_bound","clock_offset"].includes(k)),
+          "history_s_nm","interpolation","window_s","motion_bound","clock_offset","gate"].includes(k)),
         "Require the same relative motion and exposure for every step")
       // Auxiliary unit rate. Only the complex time average is used.
       const result=piston({...motion,theta_rad:0,rate_e_s:1,wavelength_nm:w})
@@ -118,7 +118,7 @@ function joint(base,channels,shared_clock){
   for(const channel of channels){
     const {motion:m,id}=channel
     ok(m?.clock===clock&&m.interpolation==="linear"&&m.repeated===true&&m.frame===base.frame&&
-       m.clock_offset===undefined&&m.motion_bound===undefined&&Array.isArray(m.history_s_nm)&&
+       m.gate===undefined&&m.clock_offset===undefined&&m.motion_bound===undefined&&Array.isArray(m.history_s_nm)&&
        m.history_s_nm.length===2&&m.history_s_nm.every(r=>Array.isArray(r)&&r.length===2&&
          r.every(Number.isFinite))&&Array.isArray(m.window_s)&&m.window_s.length===2&&
        m.window_s.every(Number.isFinite)&&m.window_s[0]<m.window_s[1],

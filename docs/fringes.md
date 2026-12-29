@@ -168,3 +168,18 @@ phase-only method never estimates speed from contrast.
 时差约为 0.20056–0.25 s。若速度范围扩大到容许 1200 nm/s，
 600 nm 那一通道在 0.25 s 曝光内可能恰好一周期，不能保证相位有效。
 未覆盖实际反向过程中的加速度或非重复误差。
+
+### Gated phase steps / 同步门控相移
+
+Specify the same [piston gate](piston.md) in motion.gate on every
+repeated exposure of a channel. The gate multiplies both powers equally.
+Use balanced_W and error_W calibrated to the same exposure normalization
+as cross_limit_W. No clock offset search or shared_clock is supported
+with this gate. Only the argument of the weighted phasor corrects the
+baseline phase. A zero phasor gives no displacement information.
+
+安装检查 python tests/smoke.py 使用 633 nm 合成三角运动和透过率
+[0,1,0]。对真实基线 30 nm，按独立公式用 2 nW 乘
+sin(θ−4π×30/633)/π 生成各参考相移 θ 的平衡功率。计入 C=i/π 后，
+基线外界 [29.679,30.321] nm。错当全开将无法定相，完全忽略运动
+则误判为 [108.804,109.446] nm，中心偏移 λ/8。

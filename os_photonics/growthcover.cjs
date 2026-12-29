@@ -47,7 +47,7 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
     const motion=o.reference_motion
     if(motion!==undefined){
       check(fringe&&Array.isArray(motion?.history_s_nm)&&Object.keys(motion).every(key=>
-        ["history_s_nm","source","clock","frame","window_s","interpolation","motion_bound","positive"].includes(key)),
+        ["history_s_nm","source","clock","frame","window_s","interpolation","motion_bound","positive","gate"].includes(key)),
         "Use a synchronized piston history for the reference arm")
       historyCost+=samples.length*motion.history_s_nm.length
       check(historyCost<=2e6,"Reduce reference samples")
