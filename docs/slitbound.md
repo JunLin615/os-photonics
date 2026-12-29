@@ -160,3 +160,21 @@ independent thickness drift or additive wavelength offset in this reduction.
 宽带响应允许 0.03 总变差时第二段又无法排除。550 nm 留出未用于筛选。
 即使无限细分，D=W 的整条允许线也产生相同响应。需另有波长或厚度标定
 才能消除这种退化。本例只使用合成平均计数率。
+
+### Held-out axis / 留出通道的波长轴
+
+Supply a separate scale_cover.probe with source, rows, optional
+calibration and axis. For indicated use the same wavelength scale W
+and evaluate each retained D/W region. For absolute use a separately
+calibrated physical wavelength axis and each projected D interval.
+The probe only predicts. It never shrinks the fit. Each region retains
+its own probe_T. The ordinary passive target still uses indicated
+wavelengths. Use the probe's calibration only for residual uncertainty
+on its declared axis.
+
+另设合成工艺先验 D∈[0.98,1.03]，48 格。550 nm 留出与拟合共用
+波长标尺时预测约 [0.95172,0.96215]，独立绝对接收通道约
+[0.94009,0.97115]。D=W=1.01 的另一片样品能通过原拟合，
+其绝对通道读数落在第一段外。若独立证据把拟合波长倍率限制为
+1±0.0001，绝对通道区间缩至约 [0.95199,0.96179]。这些是外界，
+不保证每个中间值可实现。

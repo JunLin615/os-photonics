@@ -80,6 +80,11 @@ for(const v of [.99,1,1.01]){
   check(region.thickness_scale[0]<=v&&region.thickness_scale[1]>=v)
   check(region.wavelength_scale[0]<=v&&region.wavelength_scale[1]>=v)
 }
+scale_cover.probe={...readings[2].response,axis:"absolute",calibration:{source:"unknown",unknown_fraction:1}}
+scale_cover.cells=8
+const lost=trial(2)
+check(lost.regions.every(r=>r.probe_T[0]===0&&r.probe_T[1]===1))
+scale_cover.cells=128
 scale_cover.thickness_scale=[1.98,2.02]
 check(trial(2).status==="excluded")
 stack.layers[0].n={source:"invalid"}

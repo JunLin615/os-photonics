@@ -84,3 +84,22 @@ for s in (.99, 1., 1.01):
         lo, hi = regions[1][0][name]
         assert lo <= s <= hi
 print(json.dumps(dict(narrow=regions[0], both=regions[1], uncertain=regions[2])))
+
+
+# In this separate trial a process witness confines the scale to [.98,1.03].
+# The independent receiver has its own absolute wavelength axis.
+cases = []
+for axis, radius in (("indicated", .01), ("absolute", .01), ("absolute", .0001)):
+    trial = dict(cover, thickness_scale=[.98, 1.03], cells=48,
+                 wavelength_scale=[1-radius, 1+radius],
+                 probe=dict(blind["response"], axis=axis))
+    cases.append(dict(training, scale_cover=trial))
+outputs = solve(cases)
+predicted = [item["result"]["cover"]["regions"][0]["probe_T"] for item in outputs]
+indicated, absolute, calibrated = predicted
+assert all(lo <= blind["T"] <= hi for lo, hi in predicted)
+# D=W=1.01 changes no training reading, but moves the absolute probe.
+alternate = airy(151.5, 550, 2, 1024)
+assert absolute[0] <= alternate < min(indicated[0], calibrated[0])
+print(json.dumps(dict(same_axis=indicated, absolute=absolute, calibrated=calibrated,
+                      alternate_absolute=alternate)))

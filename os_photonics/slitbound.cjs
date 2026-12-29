@@ -184,11 +184,11 @@ module.exports=function slitbound({source,kind,instrument,specimen,polarization,
 // semi-infinite substrate. Response weights live on indicated wavelength.
 function infer(request,readings,effective,angle_deg,polarization){
   const {stack,source,thickness_scale:d,wavelength_scale:w,
-    cells=32,max_intervals=16}=request
+    cells=32,max_intervals=16,probe}=request
   const positive=x=>Number.isFinite(x)&&x>0
   const interval=x=>Array.isArray(x)&&x.length===2&&x.every(positive)&&x[1]>=x[0]
   ok(label(source)&&interval(d)&&interval(w)&&["s","p"].includes(polarization)&&
-     Object.keys(request).every(k=>["stack","source","thickness_scale","wavelength_scale","cells","max_intervals"].includes(k)),
+     Object.keys(request).every(k=>["stack","source","thickness_scale","wavelength_scale","cells","max_intervals","probe"].includes(k)),
      "Require sourced scales and a single polarization")
   ok(Object.keys(stack).every(k=>["incident_n","substrate_n","layers"].includes(k))&&
     positive(stack.incident_n??1)&&positive(stack.substrate_n)&&
@@ -196,9 +196,15 @@ function infer(request,readings,effective,angle_deg,polarization){
       Object.keys(l).every(k=>["n","thickness_nm"].includes(k))&&positive(l.n)&&positive(l.thickness_nm)),
     "Only fixed real index front stacks")
   ok(Number.isInteger(cells)&&cells>=1&&cells<=512&&Number.isInteger(max_intervals)&&
-    max_intervals>0&&cells*readings.length*(stack.layers.length+1)*max_intervals<=300000,
+    max_intervals>0&&cells*(readings.length+(probe?1:0))*(stack.layers.length+1)*max_intervals<=300000,
     "Reduce ratio cover budget")
   const bound=require("./bandbound.cjs")
+  if(probe!==undefined){
+    ok(probe&&["indicated","absolute"].includes(probe.axis)&&
+      Object.keys(probe).every(k=>["source","rows","axis","calibration"].includes(k)),
+      "Declare probe wavelength axis")
+    profile(probe,new Set())
+  }
   const l=d[0]/w[1],h=d[1]/w[0]
   ok(positive(l)&&positive(h),"Invalid scale ratio")
   const axis=Array.from({length:cells+1},(_,i)=>i===cells?h:l+(h-l)*(i/cells))
@@ -227,5 +233,16 @@ function infer(request,readings,effective,angle_deg,polarization){
   const regions=retained.map(([a,b])=>({ratio:[a,b],
     thickness_scale:[Math.max(d[0],a*w[0]-1e-12*d[1]),Math.min(d[1],b*w[1]+1e-12*d[1])],
     wavelength_scale:[Math.max(w[0],d[0]/b-1e-12*w[1]),Math.min(w[1],d[1]/a+1e-12*w[1])]}))
+  if(probe){
+    const {source,rows,axis}=probe
+    const {padding:p,unknown_fraction:f}=profile(probe,new Set()).budget
+    for(const region of regions){
+      const scale_range=axis==="indicated"?region.ratio:region.thickness_scale
+      const {mean_T:[a,b]}=bound({stack,angle_deg,polarization,scale_range,
+        method:"affine",response_weight:{source,rows},
+        range_nm:[rows[0][0],rows.at(-1)[0]],tolerance:1e-6,max_intervals})
+      region.probe_T=[(1-f)*Math.max(0,a-p),f+(1-f)*Math.min(1,b+p)]
+    }
+  }
   return {source,status:regions.length?"outer_only":"excluded",regions,excluded,cells}
 }
