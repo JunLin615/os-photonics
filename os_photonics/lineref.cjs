@@ -12,10 +12,33 @@ module.exports=function lineref({source,lines_nm:w,only_two_lines,flat_sample,
     return fail("spectral_support")
   if(flat_sample!==true)return fail("sample_response")
   if(!R||!S)return fail("missing_channel")
+  const calibrated={}
+  function convert(ch,key){
+    if(ch.counts===undefined)return ch
+    if(ch.net_mW!==undefined||ch.error_mW!==undefined)
+      throw Error("Provide counts or calibrated power once")
+    const {raw_e,dark_e,raw_error_e,dark_error_e,limit_e,gain_e_per_mJ}=ch.counts
+    if(![raw_e,dark_e,raw_error_e,dark_error_e,limit_e,gain_e_per_mJ].every(nn)||
+       !limit_e||!gain_e_per_mJ)throw Error("Invalid electron calibration")
+    const scale=(ch.window_s[1]-ch.window_s[0])*gain_e_per_mJ
+    if(!Number.isFinite(scale)||scale<=0)throw Error("Invalid exposure scale")
+    const net_mW=(raw_e-dark_e)/scale,error_mW=(raw_error_e+dark_error_e)/scale
+    calibrated[key]={net_mW,error_mW}
+    return {...ch,net_mW,error_mW}
+  }
   for(const ch of M?[R,S,M]:[R,S]){
     if(ch.saturated!==false)return fail("saturation")
     if(!pair(ch.window_s)||ch.window_s[1]<=ch.window_s[0]||
        ch.window_s.some((v,i)=>v!==R.window_s[i]))return fail("timing")
+  }
+  R=convert(R,"R")
+  S=convert(S,"S")
+  if(M)M=convert(M,"M")
+  for(const ch of M?[R,S,M]:[R,S]){
+    if(ch.counts){
+      const {raw_e,dark_e,raw_error_e,dark_error_e,limit_e}=ch.counts
+      if(Math.max(raw_e+raw_error_e,dark_e+dark_error_e)>=limit_e)return fail("saturation")
+    }
     if(!pair(ch.response)||!ch.response.every(nn)||!Number.isFinite(ch.net_mW)||
        !nn(ch.error_mW))throw Error("Invalid power or response")
     if(!Number.isFinite(ch.net_mW+ch.error_mW))return fail("numeric_range")
@@ -39,7 +62,7 @@ module.exports=function lineref({source,lines_nm:w,only_two_lines,flat_sample,
   const divide=([a,b],[l,u])=>[a/u,b/l]
   const ratio=divide(range(S),range(R))
   if(!ratio.every(Number.isFinite))return fail("numeric_range")
-  const common={source,A_mW:A,S_over_R:ratio}
+  const common={source,...(Object.keys(calibrated).length?{calibrated}:{}),A_mW:A,S_over_R:ratio}
   if(!M)return {...common,...fail("single_reference")}
   const [a,b]=M.response
   if(Math.abs(a-b)<=1e-12*Math.max(a,b))return {...common,...fail("proportional")}
