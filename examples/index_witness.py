@@ -71,6 +71,20 @@ def study(folder):
     request = dict(index, task="oscfit", epsilon_inf=1.9, max_fit_z=2, max_holdout_z=2,
                    lines=[dict(resonance_nm=340, gamma_over_omega0=.06),
                           dict(resonance_nm=650, gamma_over_omega0=.1)])
+    # Start both resonances, damping ratios and background away from truth.
+    params = [dict(field="epsilon_inf", range=[1.5, 2.2])]
+    for i, bounds in enumerate(([300, 390], [600, 690])):
+        params.extend([dict(line=i, field="resonance_nm", range=bounds),
+                       dict(line=i, field="gamma_over_omega0", range=[.02, .2])])
+    free = dict(request, epsilon_inf=1.86, search=dict(parameters=params),
+                lines=[dict(resonance_nm=332, gamma_over_omega0=.065),
+                       dict(resonance_nm=645, gamma_over_omega0=.12)])
+    varied = solve(free)["result"]
+    assert varied["status"] == "accepted"
+    assert abs(varied["lines"][0]["resonance_nm"]-340) < .002
+    print(json.dumps(dict(resonances=varied["lines"], strengths=varied["strengths"],
+                          epsilon_inf=varied["epsilon_inf"], search=varied["search"],
+                          holdout_z=varied["holdout_z"])))
     # Symmetric perturbations in independent input errors. Refit thickness
     # for each material perturbation so its covariance enters total power.
     changes = []

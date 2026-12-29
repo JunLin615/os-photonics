@@ -23,3 +23,15 @@ check(refused)
 // frequency band, any positive strength worsens both residuals.
 const low=fit({...example,lines:[same],observations:observations.map(r=>({...r,n:1.2,k:0}))})
 check(low.strengths[0]===0 && low.status==='fit_mismatch')
+
+const searchInput={...example,epsilon_inf:1.86,lines:[{"resonance_nm":332,"gamma_over_omega0":0.065},{"resonance_nm":645,"gamma_over_omega0":0.12}],
+  search:{"parameters":[{"field":"epsilon_inf","range":[1.5,2.2]},{"line":0,"field":"resonance_nm","range":[300,390]},{"line":0,"field":"gamma_over_omega0","range":[0.02,0.2]},{"line":1,"field":"resonance_nm","range":[600,690]},{"line":1,"field":"gamma_over_omega0","range":[0.02,0.2]}]}}
+const varied=fit(searchInput)
+check(varied.status==='accepted'&&Math.abs(varied.epsilon_inf-1.9)<.0001)
+check(varied.lines.every((v,i)=>Math.abs(v.resonance_nm-example.lines[i].resonance_nm)<.002))
+check(varied.search.history.every((v,i,h)=>!i||v<h[i-1]))
+const changed=fit({...searchInput,observations})
+check(changed.status==='holdout_mismatch'&&changed.material===null&&
+  JSON.stringify(changed.search)===JSON.stringify(varied.search))
+const early=fit({...searchInput,search:{...searchInput.search,max_iterations:1}})
+check(early.search.status==='iteration_limit'&&early.status==='fit_mismatch')
