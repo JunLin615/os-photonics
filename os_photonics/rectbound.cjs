@@ -119,10 +119,19 @@ function trial(p,degree,scale) {
   if (!(positive(flux) && residual<1e-7 && positive(quotient)))
     throw new RangeError('unresolved open trial field');
   const witness=trial_b>c && quotient<1-1e-10;
+  // Energy velocity is an independent check on the frequency slope
+  // for nondispersive media. Flux and energy use the same peak phasors.
+  const ex=X.concat(times(-t,B)),ey=Y.concat(times(t,A));
+  const electricNorm=product(ex,ex,true)+product(ey,ey,true)+t*product(Z,Z,true);
+  const magneticNorm=t*(product(A,A)+product(B,B))+product(C,C);
+  const energy_group_index=(electricNorm+magneticNorm)/(2*flux);
+  const energy_mismatch=(electricNorm-magneticNorm)/(electricNorm+magneticNorm);
+  if (!positive(energy_group_index)) throw new RangeError('unresolved energy flux');
   const peak=v.map(Math.abs).indexOf(Math.max(...v.map(Math.abs)));
   const amplitude=Math.sign(v[peak])/Math.sqrt(flux*376.730313668*scale[0]*scale[1]*1e-18/2);
   if (!Number.isFinite(amplitude)) throw new RangeError('unresolved magnetic normalization');
   return {...info,status:witness?'bound_witness':'marginal',n_eff:b,residual,
+    energy_group_index,energy_mismatch,energy_J_m:energy_group_index/299792458,
     witness_n_eff:trial_b,rayleigh_ratio:quotient,
     decay_length_nm:1/(k*Math.sqrt(t-c*c)),
     H_series_A_m:basis.map(({m,l,A},i)=>({m,n:l,Hx:A.length?b*amplitude*v[i]:0,
@@ -158,3 +167,6 @@ module.exports=function rectbound(p) {
   return {...info,status:fine.status,base,fine,shifted,box,
     slab_upper_n_eff:slab,basis_delta:delta(base),scale_delta:delta(shifted)};
 };
+
+// Internal companion for fixed-scale frequency perturbations in rectphase.
+module.exports.trial=trial;

@@ -42,7 +42,7 @@ function nodes(axis) {
   return values;
 }
 const ys=nodes(1);
-let num=0,den=0,flux=0;
+let num=0,den=0,flux=0,energy=0;
 for (const x of nodes(0)) for (const y of ys) {
   let A=0,B=0,C=0,X=0,Y=0,Z=0;
   for (const {m,n,Hx,Hy} of f.H_series_A_m) {
@@ -58,8 +58,11 @@ for (const x of nodes(0)) for (const y of ys) {
   const w=x.w*y.w,s=f.witness_n_eff**2;
   num+=w*((X-s*B)**2+(Y+s*A)**2+s*Z*Z)/eps;
   den+=w*(s*(A*A+B*B)+C*C);
+  const t=f.n_eff**2;
+  energy+=w*(t*(A*A+B*B)+C*C+((X-t*B)**2+(Y+t*A)**2+t*Z*Z)/eps);
   flux+=w*f.n_eff*((Y+f.n_eff**2*A)*A-(X-f.n_eff**2*B)*B)/eps;
 }
+near(energy/(2*flux),f.energy_group_index,1e-5);
 near(num/den,f.rayleigh_ratio,1e-6);
 near(flux*4*376.730313668*f.scale_nm[0]*f.scale_nm[1]*1e-18/2,1,1e-6);
 for (const bad of [{degree:3},{scale_nm:[1,5]},{n_core:1}]) {
