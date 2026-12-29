@@ -75,8 +75,8 @@ all near-surface gradients.
 
 Maximum 64 occupied sites. Require 0.01≤H≤24, r≤6, r/H≤4 for all pairs.
 The inner solve accepts rtol, max_iterations, restart as in voxeliter.
-feedback_steps defaults to 12 (0–32). Stop when the largest site norm of
-the change in reflected field is ≤feedback_rtol (default 10⁻⁷ in incident
+feedback_steps defaults to 12 (24 with sphere_gradient, range 0–32). Stop when the largest site norm of
+the change in feedback field is ≤feedback_rtol (default 10⁻⁷ in incident
 amplitude units). Inspect history. Strong feedback may fail to converge.
 
 Base panels 1–8 (default 3), azimuth_nodes 6–48 (default 12). Double
@@ -494,3 +494,105 @@ Run `node tests/subvoxel.cjs` to reproduce the improvement and counterexample.
 较短波长下列出的辐射误差虽减小，吸收误差却增大。两种波长下，逐格吸收变化的
 绝对值之和约为 point 总吸收的 0.42%。只有积分量与多极解独立核对。未验证局部热源
 精度或 2 nm 间隙下体材料模型的适用性。测试保留了改善与反例。
+
+
+## Linear polarization density inside a sphere / 球内极化密度梯度
+
+```js
+const run=require("./os_photonics/subvoxel.cjs")
+const q={"task":"subvoxel","wavelength_nm":5320,"substrate_n":1.5,"sphere":{"center_nm":[0,0,102],"radius_nm":100,"n":[2.5,0.12],"diameter_cells":3},"feedback_steps":32,"feedback_rtol":1e-9,"sphere_feedback":"uniform","heat":{"source":"synthetic","irradiance_W_m2":1000000},"sphere_gradient":true}
+const r=run(q)
+console.log(r.status,r.heat.centroid_m,r.diagnostics.gradient)
+```
+
+Optional sphere_gradient=true (default false) changes the **direct**
+free-space interaction for a partial sphere grid at kR≤2. It works
+independently of the uniform reflected correction above. The two
+corrections can be combined. The implementation applies the additional
+real interaction through the outer iteration, sharing the same matrix
+for all polarizations. Default feedback_steps rises to 24. A strong
+response may still return feedback_unresolved. The original emission
+and material-loss equations are unchanged.
+
+可选 sphere_gradient=true 用于 kR≤2 的部分体积球网格，默认关闭。它修正自由空间
+直接相互作用，独立于上节的均匀源反射修正，两项可同时使用。新增实部作用与界面反馈
+一起外迭代，各偏振共用同一矩阵。开启后默认最多 24 次反馈更新，强反馈仍可能不收敛。
+辐射和损耗公式不变。
+
+### Construction / 构造
+
+For X=(r−center)/R, K=kR, q=K|X| the real scalar Helmholtz convolution
+with source X_d in the ball is
+
+```
+4π/k² X_d [(cos K + K sin K − K² cos K/3) 3j₁(q)/q − 1].
+```
+
+The term proportional to X_d alone solves the inhomogeneous equation.
+The remaining regular l=1 solution matches the outgoing exterior at R.
+Apply k² I plus the Hessian, then restore the spherical contact term.
+Subtract X_d times the existing constant-density result. This cancels
+the contact term and leaves a nonsingular discrete sum over differences
+X_jd−X_id. D_id denotes the exact minus discrete action at site i.
+
+对球内线性源 X_d，标量亥姆霍兹核卷积实部如上式。线性特解与一阶正则球波叠加，
+在边界匹配出射波。施加 k² I 加 Hessian，恢复球形主值接触项。减去 X_d 倍的
+常量源结果后接触项抵消。余下的离散求和使用源坐标差。记精确作用减离散作用为 D。
+
+With material volume fractions w_i normalized to sum to one, the field
+sites obey Σ w_i X_i=0 and Σ w_i X_i X_iᵀ=I/5. In units of inverse ball
+volume the reciprocal update to each pair block is
+
+```
+B_de = Σ_i w_i (X_id D_ie + X_ie D_idᵀ)/2
+ΔG_ij = 5 Σ_d (D_id X_jd + X_id D_jdᵀ) − 25 Σ_de X_id B_de X_je.
+```
+
+The last term removes the double projection. The correction preserves
+the constant response by inversion symmetry. diagnostics.gradient reports
+maximum unnormalized row residuals (Frobenius norm over all three test
+gradients) before and after correction. A residual above quadrature_rtol
+returns gradient_unresolved. It does not measure higher-order density errors.
+
+利用场采样点的零一阶矩与各向同性二阶矩构造互易校正，末项消去重复投影。
+反演对称性使常量源作用保持不变。diagnostics.gradient 为三个测试梯度合并后的
+无量纲最大行残差，修正后超差返回 gradient_unresolved。该指标不约束高阶源误差。
+
+### Axial shift and limits / 轴向偏移与限制
+
+heat.centroid_m weights material centroids by absorbed power. For sphere
+grids heat.field_site_centroid_m applies the same powers to the field
+sample positions as a sensitivity check. Both are null at zero absorption.
+Neither estimates a spatially varying density inside each occupied cell.
+
+下表给出上节球体的 z 质心，单位 nm。heat.centroid_m 以材料质心按功率加权。
+球网格另给 heat.field_site_centroid_m，使用相同功率与场采样位置作敏感性对照，
+不更改热图。零吸收时质心为空。两者均未解析单格内部的吸收梯度。
+
+| λ nm | submie | uniform, 3 cells | uniform + gradient, 3 | field sites, 3 | uniform + gradient, 4 |
+|---|---:|---:|---:|---:|---:|
+| 5320 | 102.172302 | 101.550688 | 102.245989 | 102.265465 | 102.238623 |
+| 27000 | 100.503088 | 100.409465 | 100.698252 | 100.589599 | 100.644181 |
+
+At 5320 nm the correction restores the shift toward +z relative to the
+102 nm center. Changing deposition locations alone would miss the field
+error. The three-cell absorption cross section changes from 279.221 to
+281.542 nm² against 281.678 nm² from submie. At 27000 nm the centroid
+error grows from 0.094 to 0.195 nm. Four cells still give a 0.141 nm
+error there. These are synthetic comparisons, not a universal error bound.
+The multipole reference passes the integrated moment check only.
+
+5320 nm 下修正后的偏移方向与多极解一致，三格吸收截面从 279.221 变为 281.542 nm²，
+多极解为 281.678 nm²。27000 nm 下三格质心偏差从 0.094 增至 0.195 nm，四格仍有
+0.141 nm 偏差。结果仅限合成对照，参考多极解只通过了积分矩检查。
+
+Run `node tests/subvoxel.cjs`. In an independent long-wavelength test with
+matched substrate, the incident x field has gradient along z. Its symmetric
+trace-free part is screened by the static quadrupole factor 5/(2ε+3)
+while the antisymmetric part is unscreened. For relative permittivity ε,
+the internal xz and zx gradient coefficients normalized by the incident
+xz gradient are [5/(2ε+3) ± 1]/2. At kR≈0.001257 both complex values
+agree within 10⁻⁶.
+
+独立长波检验在匹配基底下分解线性场。对称无迹部分由静电四极响应屏蔽，反对称
+部分不受屏蔽。按入射梯度归一后，两项复梯度与解析极限相差均小于 10⁻⁶。
