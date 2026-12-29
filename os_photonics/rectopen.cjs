@@ -165,24 +165,33 @@ function analyze(w,h,g,n,L,tail,order) {
 
 // Contract a reciprocal incoming solid-angle power wave with the
 // actual outgoing solution. A pixel is constant in transported x/y.
-function receive(w,h,g,n,swap,solution,{na,ex,ey},order) {
+function receive(w,h,g,n,swap,solution,{na,inner_na=0,azimuth_rad,ex,ey},order) {
   const R=ex?.length,M=ex?.[0]?.length
   const valid=a=>Array.isArray(a)&&a.length===R&&a.every(row=>Array.isArray(row)&&row.length===M&&
     row.every(z=>Array.isArray(z)&&z.length===2&&z.every(Number.isFinite)))
   if(!(positive(na)&&na<=n&&R>=1&&M>=4&&R*M<=2048&&valid(ex)&&valid(ey)))
     throw Error('Expected NA and rectangular complex x/y angular amplitudes')
+  if (!(Number.isFinite(inner_na)&&inner_na>=0&&inner_na<na) ||
+      (azimuth_rad!==undefined && !(Array.isArray(azimuth_rad)&&azimuth_rad.length===2&&
+        azimuth_rad.every(Number.isFinite)&&Math.abs(azimuth_rad[0])<=2*Math.PI&&
+        azimuth_rad[1]>azimuth_rad[0]&&azimuth_rad[1]-azimuth_rad[0]<=2*Math.PI)))
+    throw Error('Expected 0 <= inner_na < na and positive azimuth interval up to one turn')
   const terms=basis(w,h,g,solution.harmonics)
   const field=solution.modes.map(({r},i)=>[r[0]+Number(!i),r[1]])
   const factor=Math.sqrt(w*h*n**3/terms[0].y[0])
-  const dc=(na/n)**2/(1+Math.sqrt(1-(na/n)**2))/R,dp=2*Math.PI/M
+  const top=Math.sqrt((1-inner_na/n)*(1+inner_na/n))
+  const bottom=Math.sqrt((1-na/n)*(1+na/n))
+  const dc=((na-inner_na)/n)*((na+inner_na)/n)/((top+bottom)*R)
+  const dp=azimuth_rad?(azimuth_rad[1]-azimuth_rad[0])/M:2*Math.PI/M
+  const start=azimuth_rad?azimuth_rad[0]:-dp/2
   const nodes=gauss(order,1),P=[],S=[]
   const accum=(v,x,a)=>{v[0]+=x[0]*a;v[1]+=x[1]*a}
   const total=[0,0]
-  let power=0,limit=0,cone=0
+  let power=0,limit=0,cone=0,xx=0,yy=0,xy=0,spin=0,radial=0,azimuthal=0
   const cells=array(R,i=>array(M,j=>{
     const x=[0,0],y=[0,0]
     for(const [a,wa] of nodes)for(const [b,wb] of nodes) {
-      const c=1-dc*(i+a),phi=dp*(j+b-.5),u=Math.cos(phi),v=Math.sin(phi)
+      const c=top-dc*(i+a),phi=start+dp*(j+b),u=Math.cos(phi),v=Math.sin(phi)
       spectrum(terms,w,h,n*Math.sqrt(1-c*c),swap?v:u,swap?u:v,P,S)
       const p=[0,0],s=[0,0]
       for(let l=0;l<terms.length;l++) {
@@ -190,7 +199,14 @@ function receive(w,h,g,n,swap,solution,{na,ex,ey},order) {
         accum(s,field[l],factor*S[l]*c*(swap?-1:1))
       }
       const weight=wa*wb
-      cone+=weight*dc*dp*(mag(p)**2+mag(s)**2)
+      const dw=weight*dc*dp
+      const X=[u*p[0]-v*s[0],u*p[1]-v*s[1]],Y=[v*p[0]+u*s[0],v*p[1]+u*s[1]]
+      radial+=dw*mag(p)**2
+      azimuthal+=dw*mag(s)**2
+      xx+=dw*mag(X)**2
+      yy+=dw*mag(Y)**2
+      xy+=dw*(X[0]*Y[0]+X[1]*Y[1])
+      spin+=dw*(X[0]*Y[1]-X[1]*Y[0])
       accum(x,p,u*weight)
       accum(x,s,-v*weight)
       accum(y,p,v*weight)
@@ -202,12 +218,17 @@ function receive(w,h,g,n,swap,solution,{na,ex,ey},order) {
     accum(total,mul(y,ey[i][j]),dc*dp)
     return [x,y]
   }))
+  cone=radial+azimuthal
   const eta=mag(total)**2/power
   if(!(positive(power)&&positive(limit)&&eta<=limit+1e-9&&limit<=cone+1e-9&&cone<=1+1e-6))
     throw Error('Unresolved angular projection')
   const matched=k=>cells.map(row=>row.map(v=>[v[k][0]/Math.sqrt(limit),-v[k][1]/Math.sqrt(limit)]))
   return {incident_W:power,guided_W:mag(total)**2,eta,pixel_limit:limit,cone_limit:cone,
-    matched:{na,ex:matched(0),ey:matched(1)}}
+    amplitude_sqrt_W:total,solid_angle_sr:dc*dp*R*M,
+    collected:{radial_W:radial,azimuthal_W:azimuthal,x_W:xx,y_W:yy,
+      stokes_W:[xx+yy,xx-yy,2*xy,2*spin]},
+    matched:{na,...(inner_na?{inner_na}:{}),...(azimuth_rad?{azimuth_rad}:{}),
+      ex:matched(0),ey:matched(1)}}
 }
 
 module.exports=function rectopen(input) {
@@ -225,17 +246,22 @@ module.exports=function rectopen(input) {
     return {harmonics:v.harmonics,tail:v.tail,order:v.order,load:v.load,r:v.r,R:v.R,
       r_error:mag(sub(fine.r,v.r)),delta_R:fine.R-v.R};
   }
+  const base=analyze(w,h,g,n,L-1,T*2,10)
   let receive_mode
   if(input.receive!==undefined) {
     const calc=k=>receive(w,h,g,n,polarization==='Ex',fine,input.receive,k)
     const a=calc(3),b=calc(6)
+    const low=receive(w,h,g,n,polarization==='Ex',base,input.receive,6)
+    const diff=q=>b.collected.stokes_W.map((x,i)=>x-q.collected.stokes_W[i])
     receive_mode={...b,delta_eta:b.eta-a.eta,delta_limit:b.pixel_limit-a.pixel_limit,
-      delta_cone:b.cone_limit-a.cone_limit}
+      delta_cone:b.cone_limit-a.cone_limit,delta_stokes_W:diff(a),
+      basis_delta_eta:b.eta-low.eta,basis_delta_cone:b.cone_limit-low.cone_limit,
+      basis_delta_stokes_W:diff(low)}
   }
   return {...(receive_mode?{receive_mode}:{}),method:'flanged-rectangular-PEC',wavelength_nm,box_nm,n_guide:g,n_exterior:n,
     polarization,reference_plane_nm:0,incident_W:1,fine,
     green:change(analyze(w,h,g,n,L,null,28)),
-    basis:change(analyze(w,h,g,n,L-1,T*2,10)),
+    basis:change(base),
     spectral:change(analyze(w,h,g,n,L,T,10)),
     quadrature:change(analyze(w,h,g,n,L,T*2,7))};
 };
