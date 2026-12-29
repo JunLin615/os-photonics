@@ -1431,3 +1431,9 @@ shared = solve(dict(model,interpolation="bounded_acceleration",
 assert shared["coupled"] == [1,1] and shared["rejected_e"] == [0,0]
 assert shared["fractions"][0][0] < .27 and shared["fractions"][0][1] > .73
 print("Common motion",shared["coupled"],shared["fractions"][0])
+
+partial = solve(dict(model,theta_rad=0,zones=[dict(id="known",weight=1,z_nm=[0,0,0])],
+                     coverage=dict(source="synthetic",minimum_weight=.8)))["result"]
+assert .359999 < partial["coupled"][0] <= .36
+assert partial["fractions"][1][0]==0 and .04<=partial["fractions"][1][1]<.040001
+print("Partial mode",partial["coupled"],partial["fractions"][1])

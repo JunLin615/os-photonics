@@ -67,6 +67,33 @@ module.exports=function modeexposure(input){
   const nominal={status:"integrated",means,mean_amplitude:[x,y],coupled:power,
     temporal_variance:Math.max(0,power-coherent),fractions:ports,expected_e:ports.map(f=>total*f),
     rejected_e:total*(1-power)/2,area_expected_e:area.map(f=>total*f)}
+  if(input.coverage!==undefined){
+    const {source,minimum_weight:f}=input.coverage??{}
+    check(typeof source==="string"&&source.trim()&&Number.isFinite(f)&&f>=0&&f<=1,
+      "Supply a sourced minimum fraction of the matched intensity")
+    if(f<1){
+      // Treat any weight beyond the guaranteed fraction as unknown.
+      // The unobserved complex field has L²(time) norm at most 1-f.
+      const missing=1-f
+      function normBand(low,high,radius){
+        const a=Math.sqrt(Math.max(0,low-1e-12)),b=Math.sqrt(Math.max(0,high+1e-12))
+        return [Math.max(0,a-radius)**2,Math.min(1,b+radius)**2]
+      }
+      const l=f*f*Math.max(0,power-powerRadius),h=f*f*Math.min(1,power+powerRadius)
+      const range=normBand(l,h,missing)
+      const fractions=[],areas=[]
+      for(const sign of [1,-1]){
+        const a=f*Math.max(-1,sign*cross-amplitudeRadius)
+        const b=f*Math.min(1,sign*cross+amplitudeRadius)
+        fractions.push(normBand((1+l+2*a)/4,(1+h+2*b)/4,missing/2))
+        areas.push([Math.max(0,(1+a-missing-1e-12)/2)*total,Math.min(1,(1+b+missing+1e-12)/2)*total])
+      }
+      return {status:"outer_only",coverage:input.coverage,known_subset_nominal:nominal,
+        amplitude_center:[f*x,f*y],amplitude_radius:missing+f*amplitudeRadius,coupled:range,
+        fractions,expected_e:fractions.map(row=>row.map(v=>total*v)),area_expected_e:areas,
+        rejected_e:[total*(1-range[1])/2,total*(1-range[0])/2]}
+    }
+  }
   if(!bounded)return nominal
   const interval=(v,e)=>[Math.min(1,Math.max(0,v-e)),Math.min(1,v+e)]
   const [lo,hi]=interval(Math.sqrt(coherent),amplitudeRadius)

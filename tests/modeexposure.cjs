@@ -43,3 +43,18 @@ for(const d of [-25,25])for(const e of [-10,10]){
     flex.fractions[0][0]<=port&&port<=flex.fractions[0][1]))throw Error("missed corner")
 }
 if(solve({...q,interpolation:"bounded_acceleration"}).status!=="unresolved")throw Error("missing bounds")
+
+const partial={"task":"modeexposure","source":"synthetic triangle","clock":"trigger s","frame":"fixed normal incidence mirror at z=0","positive":"away","interpolation":"linear","wavelength_nm":633,"window_s":[0,1],"theta_rad":0,"rate_e_s":1000000,"times_s":[0,0.5,1],"zones":[{"id":"left","weight":1,"z_nm":[0,0,0]}],"coverage":{"source":"synthetic","minimum_weight":0.8}}
+const interval=solve(partial)
+near(interval.coupled[0],.36)
+near(interval.fractions[0][0],.64)
+near(interval.fractions[1][1],.04)
+near(interval.area_expected_e[1][1],200000,1e-5)
+const inside=(x,[a,b])=>{if(!(a<=x&&x<=b))throw Error("partial coverage")}
+for(const z_nm of [[0,0,0],[158.25,158.25,158.25],[-100,13,500]]){
+  const full=solve({...partial,coverage:undefined,zones:[{...partial.zones[0],weight:4},
+    {id:"unseen",weight:1,z_nm}]})
+  inside(full.coupled,interval.coupled)
+  full.expected_e.forEach((x,i)=>inside(x,interval.expected_e[i]))
+  full.area_expected_e.forEach((x,i)=>inside(x,interval.area_expected_e[i]))
+}
