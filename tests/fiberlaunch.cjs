@@ -21,6 +21,7 @@ const small = fiberlaunch({...base,focal:gaussian(grid(22))});
 const analytic = fiber({...base,waist_nm:5000});
 near(large.window_amplitude[0],0);
 near(large.window_amplitude[1],analytic.gaussian_amplitude[0],2e-6);
+check(large.diagnostics.mesh_delta_exceeds_tail);
 near(large.field_window_fraction,1,1e-8);
 check(small.full_fraction_interval[0]<analytic.gaussian_power_fraction &&
       small.full_fraction_interval[1]>analytic.gaussian_power_fraction);
