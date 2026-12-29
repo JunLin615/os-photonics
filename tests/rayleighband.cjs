@@ -105,7 +105,7 @@ near(dispersive.R+dispersive.T+dispersive.A,1)
 
 // Above 600 nm the first order is closed at normal incidence but opens
 // for part of a 10 degree cone. Split the sparse azimuth grid where orders change.
-const line=band({source:'synthetic',device,lines:[[630,1]],divergence:{half_angle_deg:10,azimuths:2},
+const line=band({source:'synthetic',device,lines:[[630,1]],receiver_harmonics:[3,4],divergence:{half_angle_deg:10,azimuths:2},
   cone:{axis:[Math.sqrt(3)/2,0,0.5],na:Math.sin(Math.PI/9)}})
 check(line.collected>0 && line.orders.every(o=>o.side==='T' && o.m===1 || o.collected===0),
   'receiver selects positive order only')
@@ -120,7 +120,14 @@ near(first.open_weight,geometry.open,2e-6)
 near(first.accepted_weight,geometry.accepted,2e-6)
 near(line.by_line[0].segments_deg.reduce((a,b)=>a+b.weight,0),1)
 check(line.by_line[0].collection_change>2e-4,'resolve collection sensitivity separately')
-for (const invalid of [{lines:[[500,0]]},{spectrum:input.spectrum},{divergence:{half_angle_deg:91}},
+const audit=line.by_line[0].receiver_audit
+check(audit.evaluations===28 && audit.accepted_nodes===14 && audit.work===15008,'receiver budget')
+check(audit.max_balance_norm<1e-10 && audit.steps[1].radial_change<1e-7,'receiver residual')
+near(line.receiver_steps[1].collected,line.collected+audit.change_from_base)
+near(audit.steps[0].orders[0].collected,line.receiver_steps[0].collected)
+near(audit.steps[1].signed_change,audit.steps[1].collected-audit.steps[0].collected)
+check(audit.steps.every(s=>s.absolute_change>=Math.abs(s.signed_change)-1e-15),'absolute changes')
+for (const invalid of [{receiver_harmonics:[3,3]},{receiver_harmonics:[2,3]},{lines:[[500,0]]},{spectrum:input.spectrum},{divergence:{half_angle_deg:91}},
   {device:{...cap.device,angle_deg:5}},{cone:{axis:[1,0,0],na:0.1}}]) {
   let rejected=false
   try { band({...cap,...invalid}) } catch (e) { rejected=e instanceof RangeError }
@@ -173,22 +180,31 @@ near(back.receiver_fraction,1)
   }
   const nodes=[-0.906179845938664,-0.538469310105683,0,0.538469310105683,0.906179845938664]
   const weights=[0.236926885056189,0.478628670499366,128/225,0.478628670499366,0.236926885056189]
-  let integral=0, coverage=0
-  for (const [a,b] of [[lo,l],[l,hi]]) for (let i=0;i<5;i++) {
-    const u=(nodes[i]+1)/2
-    const x=a===lo?a+(b-a)*u*u:b-(b-a)*u*u
-    const yMax=Math.sqrt(Math.min(sourceY2(x),receiverY2(x)))
-    for (let j=0;j<5;j++) {
-      const y=yMax*nodes[j], k=Math.hypot(x-delta,y)
-      const w=weights[i]*weights[j]*u*(b-a)*yMax/
-        (2*Math.PI*(1-Math.cos(Math.PI/18))*Math.sqrt(1-k*k))
-      const o=conical({...device,wavelength_nm:630,harmonics:2,
-        angle_deg:Math.asin(k)*180/Math.PI,azimuth_deg:Math.atan2(y,x-delta)*180/Math.PI})
-        .orders.find(q=>q.m===1 && q.side==='T')
-      coverage+=w
-      integral+=w*(o.power[0]+o.power[1])/2
+  function cartesian(nodes,weights,harmonics) {
+    let integral=0, coverage=0
+    for (const [a,b] of [[lo,l],[l,hi]]) for (let i=0;i<nodes.length;i++) {
+      const u=(nodes[i]+1)/2
+      const x=a===lo?a+(b-a)*u*u:b-(b-a)*u*u
+      const yMax=Math.sqrt(Math.min(sourceY2(x),receiverY2(x)))
+      for (let j=0;j<=Math.floor(nodes.length/2);j++) {
+        const y=yMax*nodes[j], k=Math.hypot(x-delta,y)
+        const w=(j<nodes.length/2-0.5?2:1)*weights[i]*weights[j]*u*(b-a)*yMax/
+          (2*Math.PI*(1-Math.cos(Math.PI/18))*Math.sqrt(1-k*k))
+        const o=conical({...device,wavelength_nm:630,harmonics,
+          angle_deg:Math.asin(k)*180/Math.PI,azimuth_deg:Math.atan2(y,x-delta)*180/Math.PI})
+          .orders.find(q=>q.m===1 && q.side==='T')
+        coverage+=w
+        integral+=w*(o.power[0]+o.power[1])/2
+      }
     }
+    return {integral,coverage}
   }
+  const {integral,coverage}=cartesian(nodes,weights,2)
+  // Mirror symmetry in y halves the extra solves. Compare differences
+  // on paired nodes so the low-order quadrature bias largely cancels.
+  const x3=[-Math.sqrt(3/5),0,Math.sqrt(3/5)], w3=[5/9,8/9,5/9]
+  const delta42=cartesian(x3,w3,4).integral-cartesian(x3,w3,2).integral
+  near(delta42,audit.change_from_base,3e-7)
   near(coverage,geometry.accepted,1e-6)
   near(integral,line.collected,5e-6)
 }
