@@ -63,3 +63,14 @@ assert abs(power-result["nominal_peak"]) < 1e-10
 assert power > max(result["nominal_basis_power"])
 print(json.dumps(dict(basis=result["nominal_basis_power"], peak=power,
                       bounds=result["maximum_power"])))
+
+
+probe = solve({"task": "examples"})["jonesfit"]
+row = probe["observations"][1]
+row.update(scale_W=[-2e-12, 0], calibration=dict(source="synthetic",
+           magnitude=[.99, 1.01], phase_rad=.05))
+bounded = solve(probe)["result"]
+assert bounded["holdouts"][0]["gap_W"][1] > 7.3e-13
+row["calibration"]["phase_rad"] = math.pi
+uncertain = solve(probe)["result"]
+assert uncertain["holdouts"][0]["overlap"] and uncertain["status"] == "passivity_unresolved"

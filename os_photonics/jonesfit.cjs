@@ -63,15 +63,26 @@ function reconstruct({source,kind,instrument,specimen,frame,wavelength_nm,
   for(const row of observations){
     const {id,split,incident,analyzer,scale_W:z,frames}=row
     ok(label(id)&&!ids.has(id)&&pair(z)&&norm(z)>1e-280&&norm(z)<1e280&&
-      Object.keys(row).every(k=>['id','split','incident','analyzer','scale_W','frames'].includes(k))&&
+      Object.keys(row).every(k=>['id','split','incident','analyzer','scale_W','frames','calibration'].includes(k))&&
       (split==="fit"||split==="holdout"),"Invalid interferometer channel")
     ids.add(id)
     // z = incident amplitude times conjugate reference amplitude.
     const C=Math.hypot(...z)
-    const measurement=phasefit({source,stationary,frames,cross_limit_W:C})
-    records.push({id,split,measurement})
+    const {magnitude=[1,1],phase_rad=0}=row.calibration??{}
+    ok(row.calibration===undefined||label(row.calibration?.source)&&
+      Object.keys(row.calibration).every(k=>['source','magnitude','phase_rad'].includes(k)),
+      "Supply calibration provenance")
+    ok(pair(magnitude)&&magnitude[0]>0&&magnitude[0]<=1&&magnitude[1]>=1&&
+       Number.isFinite(phase_rad)&&phase_rad>=0,"Invalid scale uncertainty")
+    // |(g exp(iδ)-1) J| ≤ |g exp(iδ)-1| since |J| ≤ 1.
+    // Convex in g and maximized at the largest allowed wrapped angle.
+    const chord=2*Math.sin(Math.min(Math.PI,phase_rad)/2)
+    const drift=Math.max(...magnitude.map(g=>Math.hypot(g-1,Math.sqrt(g)*chord)))
+    ok(Number.isFinite(C*magnitude[1])&&Number.isFinite(drift*drift),"Unresolved scale range")
+    const measurement=phasefit({source,stationary,frames,cross_limit_W:C*magnitude[1]})
+    records.push({id,split,measurement,drift})
     if(!measurement.real_W&&split==='fit')return {...meta,status:'unresolved',reason:measurement.reason,records}
-    const data={id,incident,analyzer,z,measurement}
+    const data={id,incident,analyzer,z,measurement,drift}
     if(split==="fit"){
       ok([0,1].includes(incident)&&[0,1].includes(analyzer),"Index basis states by 0 or 1")
       const i=2*analyzer+incident
@@ -93,15 +104,19 @@ function reconstruct({source,kind,instrument,specimen,frame,wavelength_nm,
   }
   const corners=Array.from({length:256},(_,i)=>evaluate(i))
   const center=corners[0].map((x,i)=>add(x,corners[255][i]).map(t=>t/2))
-  const envelope=center.map((_,i)=>[0,1].map(j=>range(corners.map(m=>m[i][j]))))
-  const upper=Math.max(...corners.map(singular))
-  const radius=Math.sqrt(basis.reduce((s,{measurement:m,z})=>s+
+  const widen=([a,b],d)=>[a-d,b+d]
+  const envelope=center.map((_,i)=>[0,1].map(j=>widen(range(corners.map(m=>m[i][j])),basis[i].drift)))
+  const driftRadius=Math.hypot(...basis.map(b=>b.drift))
+  const upper=Math.max(...corners.map(singular))+driftRadius
+  const radius=driftRadius+Math.sqrt(basis.reduce((s,{measurement:m,z})=>s+
     ((m.real_W[1]-m.real_W[0])**2+(m.imag_W[1]-m.imag_W[0])**2)/(4*norm(z)),0))
   const lower=Math.max(0,singular(center)-radius)
-  const holdouts=checks.map(({id,incident,analyzer,z,measurement:m})=>{
+  const holdouts=checks.map(({id,incident,analyzer,z,measurement:m,drift})=>{
     const signals=corners.map(matrix=>mul(z,matrix.reduce((sum,c,i)=>
       add(sum,mul(c,mul(conj(analyzer[i>>1]),incident[i%2]))),[0,0])))
-    const predicted=[0,1].map(j=>range(signals.map(x=>x[j])))
+    const budget=Math.hypot(...z)*(drift+basis.reduce((s,b,i)=>s+
+      b.drift*Math.sqrt(norm(analyzer[i>>1])*norm(incident[i%2])),0))
+    const predicted=[0,1].map(j=>widen(range(signals.map(x=>x[j])),budget))
     if(!m.real_W)return {id,predicted_cross_W:predicted,overlap:null,reason:m.reason}
     const gaps=predicted.map(([a,b],i)=>{
       const [l,h]=i?m.imag_W:m.real_W
