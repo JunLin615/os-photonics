@@ -152,6 +152,6 @@ module.exports = function volumegrid({optical,grid,max_cells=100000,weights=fals
   }
   return {...volumes,status:uncovered.length?'incomplete':'mapped',source,solver,diagnostics,
     total_W,mapped_W,unmapped_W,balance_error_W,uncovered,centroid_m,mapped_centroid_m,shift_m,
-    ...(weights && !uncovered.length ? {transfer,source_power_W:power_W} : {}),
+    ...(weights && !uncovered.length ? {transfer,source_ijk:volume.ijk,source_power_W:power_W} : {}),
     grid:uncovered.length ? null : {frame,origin_m,shape,spacing_m,generation_W_m3:watts.map(p=>p/V)}}
 }

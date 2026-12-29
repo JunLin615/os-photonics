@@ -170,3 +170,23 @@ optical_volume_m3、已映射与未映射体积之和，以及功率平衡。
 若误用光学积分点，源质心将偏移 +0.03339 nm。测试按镜面对称性核验全部传递权重，
 并用 x=R/2 的平面核对缺失球冠体积占比 5/32。覆盖不全时即使吸收为零也不返回
 热网格。这里仅验证功率映射，未进行热求解或独立验证局域场。
+
+## Local index feedback / 温度回传与局域折射率
+
+With weights=true, source_ijk gives optical site identities in transfer row
+order. [sphere_feedback.py](../examples/sphere_feedback.py) uses the same
+overlaps to send watts to the grid and return volume-averaged temperature.
+Start steady_volume with sphere.n=[n,k], dn_dK and dk_dK at reference_K.
+The angular focus is recalculated at each update. Compare the residual
+and energy audits separately from optical and thermal refinement.
+
+For direct replay, voxeliter also accepts sphere.site_indices as a list
+of {ijk,n} records overriding sphere.n, one for every occupied site.
+A permutation does not affect the result. Use source_ijk from the same
+sphere geometry and diameter_cells. The real self correction integrates
+the constant-polarization part of the spherical interaction. It does
+not resolve subcell gradients, large internal jumps or expansion.
+
+算例分别采用径向和方位偏振、4³ 和 6³ 热网格。热学介质均匀，球体仅为光学
+吸收支撑。回传用球内体积交叠分数，校验两侧功率乘温升之和一致。
+收敛只说明给定离散下的固定点残差较小。未验证真实材料参数或热稳定性。

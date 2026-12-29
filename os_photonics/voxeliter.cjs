@@ -338,6 +338,21 @@ function voxeliter({
       'Choose sphere or explicit voxel grid')
     const grid=sphereCells(sphere)
     cells=grid.cells
+    if(sphere.site_indices!==undefined) {
+      check(Array.isArray(sphere.site_indices)&&sphere.site_indices.length===cells.length,
+        'Require one index per occupied sphere site')
+      const updates=new Map()
+      for(const {ijk,n} of sphere.site_indices) {
+        check(vector(ijk)&&ijk.every(Number.isInteger),'Expected integer ijk')
+        epsilon(n)
+        updates.set(ijk.join(','),n)
+      }
+      for(const cell of cells) {
+        const key=cell.ijk.join(',')
+        check(updates.has(key),'Missing or duplicate sphere site')
+        cell.n=updates.get(key)
+      }
+    }
     pitch_nm=grid.pitch_nm
     origin_nm=grid.origin_nm
     geometry=grid.geometry
