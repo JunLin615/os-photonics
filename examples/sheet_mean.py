@@ -64,3 +64,13 @@ expected = mapped["total_W"]*(1.5*c*L)/(4*L**2*k)
 assert abs(sum(out["environment_W"])/mapped["total_W"]-1)<1e-5
 assert abs(out["temperature_K"][-1]-ambient-expected)<1e-9
 print(json.dumps(dict(tilted=fractions,top_rise_K=out["temperature_K"][-1]-ambient)))
+
+
+corner = solve(dict(task="volumegrid",optical=optical,rotate=True,
+                    grid=dict(grid,shape=[1,1,1])))["result"]
+assert corner["grid"] is None and abs(corner["mapped_W"]/mapped["total_W"]-1/6)<1e-10
+assert abs(corner["clipping_shift_m"][2]/L+.75*c)<1e-10
+assert abs(corner["cell_shift_m"][2]/L+.25*c)<1e-10
+print(json.dumps(dict(coverage=corner["mapped_W"]/mapped["total_W"],
+                      clipping_nm=1e9*corner["clipping_shift_m"][2],
+                      cell_nm=1e9*corner["cell_shift_m"][2])))

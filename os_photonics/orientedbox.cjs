@@ -37,26 +37,29 @@ module.exports=function orientedBox(axes){
   const extent=[0,1,2].map(j=>Math.max(...vertices.map(v=>v[j])))
   const cube=[[0,1,3,2],[4,5,7,6],[0,2,6,4],[1,3,7,5],[0,1,5,4],[2,3,7,6]]
     .map(f=>f.map(i=>vertices[i]))
-  function fraction(bounds){
+  function intersect(bounds){
     let faces=cube
     for(let j=0;j<3;j++){
       const [lo,hi]=bounds[j]
-      if(lo>=extent[j]||hi<=-extent[j])return 0
+      if(lo>=extent[j]||hi<=-extent[j])return null
       if(lo>-extent[j])faces=clip(faces,j,lo,1)
       if(hi<extent[j])faces=clip(faces,j,hi,-1)
-      if(!faces.length)return 0
+      if(!faces.length)return null
     }
     // Any convex combination is inside, so face orientation is immaterial.
     const origin=mean(faces.flat())
     let total=0
+    const first=[0,0,0]
     for(const face of faces){
       const a=sub(face[0],origin)
       for(let i=2;i<face.length;i++){
         const b=sub(face[i-1],origin),c=sub(face[i],origin)
-        total+=Math.abs(dot(a,cross(b,c)))/6
+        const mass=Math.abs(dot(a,cross(b,c)))/6
+        total+=mass
+        for(let j=0;j<3;j++)first[j]+=mass*(origin[j]+(a[j]+b[j]+c[j])/4)
       }
     }
-    return total
+    return total>0?{fraction:total,center:first.map(v=>v/total)}:null
   }
-  return {extent,fraction}
+  return {extent,intersect}
 }
