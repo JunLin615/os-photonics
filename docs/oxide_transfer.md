@@ -41,3 +41,28 @@ No manufacturing or measured-device conclusion follows.
 若采用 0.70 作为门槛，两种假设会给出相反判定。这里未比较背面、
 批次变化、散射、材料误差或实际样机。300 °C 是沉积条件，不能据此
 外推任意工作温度。
+
+### Search with the published losses / 保留消光的局部搜索
+
+Run `python examples/oxide_refine.py`. Try a shorter alternative with
+eight high/low pairs starting at 61/92 nm. Use 50–110 nm limits after
+uniform scale perturbations of 0 and ±1%, a 0.25 nm nominal tick and
+at most 65 objective evaluations. The synthetic criteria are worst
+532 nm reflectance ≥0.80 over s,p and detector-weighted unpolarized
+signal ≥0.70 at **each** specified angle. Reflection is explicit because
+a leakage-only target can reward absorption.
+
+Train only at 40° and 50° with 14 nm signal midpoints. Score the live
+quantized output separately at 42°,45°,48° and 0,±0.5% with 2.5 nm
+midpoints. Report [minimum pump R, signal T at each angle in listed
+order]. Retain the frozen 16-layer vector for comparison with the
+36-layer transfer even if a new optimizer changes the live solution.
+Evaluate both on five angles at 0,±1%. This changes layer count
+and thicknesses together. The two designs cannot isolate either effect.
+
+五角度复查中，整体偏薄 1% 时 532 nm 最低反射率从 0.31663 提高至
+0.67490，仍未达到 0.80。冻结 16 层的标称 50° 信号为 0.70161，
+但偏厚 1% 的 40° 只有 0.57901。把积分步长从 5 nm 减到 2.5 nm，
+信号变化最大约 0.000146。网格差并非严格误差界。没有证明最优、
+不可行或连续工况合格。工艺和目标是假设，实际制备仍需自己的膜料
+和见证片数据。
