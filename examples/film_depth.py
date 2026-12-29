@@ -133,3 +133,28 @@ with session() as run:
             errors = [abs(row["rise_K"]-exact) for row in series]
             assert all(3.9 < a/b < 4.1 for a,b in zip(errors,errors[1:]))
         print(json.dumps(dict(plate_power_W=sum(watts),plate_depth=series)))
+
+
+# Exact interface values for piecewise constant thermal conductivity.
+from os_photonics.depth import plate_interfaces
+settings = dict(power_W=power,area_m2=area,k_W_mK=[k]*5,rear_K=sink,source="synthetic plate")
+uniform = plate_interfaces(result,**settings)
+assert abs(uniform["faces_K"][0][0]-sink-continuous)<1e-10
+assert abs(uniform["rear_out_W"]-sum(watts))<1e-18
+contact = 1e-4
+joined = plate_interfaces(result,contacts_m2K_W=[0,contact,0,0],**settings)
+jump = result["front_A"]*power*contact/area
+assert abs(joined["faces_K"][1][1]-joined["faces_K"][2][0]-jump)<1e-11
+assert abs(joined["faces_K"][0][0]-uniform["faces_K"][0][0]-jump)<1e-11
+# Equal prescribed temperatures split the heat by the exact first moment.
+fixed = plate_interfaces(result,front_K=sink,**settings)
+assert abs(fixed["front_out_W"]-power*bins["moment_nm"]/bins["total_nm"])<1e-18
+assert abs(fixed["front_residual_K"])<1e-10
+properties = dict(settings,power_W=0,k_W_mK=[1,2,3,4,5])
+dark = plate_interfaces(result,front_K=310,front_m2K_W=1e-5,rear_m2K_W=2e-5,
+                        contacts_m2K_W=[contact]*4,**properties)
+expected = 10*area/(3e-5+4*contact+sum(l["thickness_nm"]*1e-9/(i+1)
+                                      for i,l in enumerate(bins["elements"])))
+assert abs(dark["rear_out_W"]/expected-1)<1e-12 and dark["front_out_W"]<0
+print(json.dumps(dict(interface_jump_K=jump,front_fixed_W=fixed["front_out_W"],
+                      rear_fixed_W=fixed["rear_out_W"])))
