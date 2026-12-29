@@ -201,7 +201,16 @@ outcomes = [json.loads(line) for line in process.stdout.splitlines()]
 assert [(r["line"], r["ok"]) for r in outcomes] == [(1, True), (2, False), (3, True)]
 assert outcomes[-1]["data"]["result"] == by_name["waves"]
 
-catalog = solve(dict(task="catalog"))
+# Reuse the installed JSONL worker for the following sequential cases.
+# Close explicitly so a nonzero worker exit fails this script. The exit
+# hook also releases it on an earlier assertion or exception.
+import atexit
+from contextlib import ExitStack
+_worker_scope = ExitStack()
+atexit.register(_worker_scope.close)
+run_case = _worker_scope.enter_context(session())
+
+catalog = run_case(dict(task="catalog"))
 assert catalog.keys() == examples.keys()
 for task, record in catalog.items():
     guide = Path(__file__).parent.parent / record["guide"]
@@ -250,7 +259,7 @@ raw = (folder / "batch.json").read_text()
 command = [sys.executable, "-m", "os_photonics.deposition",
            str(folder / "constants.csv"), str(folder / "thickness.csv")]
 imported = json.loads(subprocess.check_output(command, text=True, input=raw))
-batch_result = solve(imported)["result"]["scenarios"][0]
+batch_result = run_case(imported)["result"]["scenarios"][0]
 assert abs(batch_result["mean"]["R"] - 0.09) < 1e-12
 assert batch_result["pass_fraction"] == 0.75
 assert len(imported["provenance"]["constants_sha256"]) == 64
@@ -277,7 +286,7 @@ assert abs(by_name["launch"]["modes"][0]["forward_W_m"] - 0.582554) < 1e-6
 assert by_name["zernike"]["coverage"] == 0.75
 assert abs(by_name["zernike"]["coefficients_m"][2] + 1e-9) < 1e-20
 
-guarded = solve(dict(task="response", source="synthetic", wavelengths_nm=[400, 600],
+guarded = run_case(dict(task="response", source="synthetic", wavelengths_nm=[400, 600],
     channels=[dict(angle_deg=0, polarization="p")],
     device=dict(task="grating", period_nm=500, thickness_nm=50,
                 fill=0.5, ridge_n=1.05, groove_n=1.05),
@@ -306,7 +315,7 @@ request = dict(task="calibrate", delta_chi2=1,
                     layers=[dict(index=0, scale=1)])],
     observations=[sample("witness", "fit", 600, 25/121),
                   sample("part", "holdout", 400, 0.36)])
-result = solve(request)["result"]
+result = run_case(request)["result"]
 assert result["retained"] == [0]
 assert result["scores"][0]["holdout_chi2"] < 1e-10
 
@@ -316,7 +325,7 @@ assert by_name["spherecheck"]["grids"][3]["status"] == "over_budget"
 assert abs(by_name["spherecheck"]["grids"][2]["errors"]["scattering_nm2"]["relative"]
            + 0.08458976) < 1e-7
 
-coherent = solve(dict(task="spectralports", table=by_name["spectralports"],
+coherent = run_case(dict(task="spectralports", table=by_name["spectralports"],
                       wavelength_nm=480))["result"]
 assert coherent["S"][1][0][0] < -0.998
 assert 0.002 < coherent["missing_W_m"] < 0.003
@@ -326,7 +335,7 @@ assert by_name["portfit"]["heldout_rms"] < 1e-12
 assert abs(by_name["detector"]["active_W"] - 1.6) < 1e-12
 
 small = dict(task="select", request=examples["film"], paths=[["R"], ["T"]])
-selected = solve(small)
+selected = run_case(small)
 assert selected["input"] == examples["film"]
 assert selected["selected"][0]["value"] == by_name["film"]["R"]
 assert selected["flags"]["balance_error"] == by_name["film"]["balance_error"]
@@ -347,11 +356,11 @@ assert abs(by_name["volumegrid"]["shift_m"][2]) < 1e-20
 assert abs(by_name["encircled"]["samples"][2]["covered_fraction"] - 0.7853981633974483) < 1e-11
 return_path = dict(source="synthetic", drive=[[1, 0], [0, 0]],
                    return_matrix=[[[0, 0], [0.999, 0]], [[0.999, 0], [0, 0]]])
-loop = solve(dict(examples["network"], wavelengths_nm=[500],
+loop = run_case(dict(examples["network"], wavelengths_nm=[500],
                   feedback=return_path))["result"]["predictions"][0]["feedback"]
 assert abs(loop["condition_number"] - 1) < 1e-10
 assert abs(loop["drive_gain"] - 1000) < 1e-8
-sphere = solve(dict(examples["spherecheck"], solver="iterative", match_volume=True,
+sphere = run_case(dict(examples["spherecheck"], solver="iterative", match_volume=True,
                     diameters=[4, 5], max_cells=81))["result"]["grids"][-1]
 assert sphere["iteration"]["status"] == "converged"
 assert abs(sphere["scattering_nm2"] - 224.0658408) < 1e-6
@@ -374,7 +383,7 @@ case = dict(task="calibrate", delta_chi2=1e-8,
                                source="Airy", specimen="A", instrument="ideal", value=0)],
             probes=[point(w) for w in [600,400,900]],
             probe_plan=dict(count=2, max_sets=3))
-plan = solve(case)["result"]["probe_plan"]
+plan = run_case(case)["result"]["probe_plan"]
 assert plan["selected"] == [1,2]
 assert abs(plan["min_separation"] - 2700/91) < 1e-10
 
@@ -385,7 +394,7 @@ pulse = examples["pulse"]
 for transit in [10, 50]:
     model = dict(pulse["stack"], layers=[dict(n=1, thickness_nm=transit*299.792458)])
     w = 2*math.pi*299.792458/pulse["omega0_rad_fs"]
-    packet, phase = solve([dict(pulse, stack=model),
+    packet, phase = run_case([dict(pulse, stack=model),
                            dict(model, task="delay", wavelength_nm=w, relative_step=1e-4)])
     assert abs(packet["result"]["transmitted"]["peak_time_fs"] - 10) < 1e-12
     assert abs(phase["result"]["t"]["gd_fs"] - transit) < 1e-8
@@ -396,7 +405,7 @@ assert abs(by_name["polarimetry"]["stokes_W"][3] - 1) < 1e-12
 assert abs(by_name["bend"]["overlap_fraction"] - 0.92391687) < 1e-6
 assert abs(by_name["bend"]["energy_residual"]) < 1e-9
 fd = by_name["yee"]
-quarter = solve(dict(task="film", polarization="s", wavelength_nm=600,
+quarter = run_case(dict(task="film", polarization="s", wavelength_nm=600,
                      layers=[dict(n=1.5, thickness_nm=100)], substrate_n=1))["result"]
 assert abs(quarter["R"] - 25/169) < 1e-12
 assert fd["status"] == "within_limits" and abs(fd["R"] - quarter["R"]) < 3e-4
@@ -410,9 +419,9 @@ assert by_name["mueller"]["depolarization_index"] < 1e-10
 cross = by_name["channelcheck"]
 assert abs(cross["baseline"]["modes"][0]["n_eff"] - 1.462805844) < 1e-7
 assert cross["mesh"]["wall_span_nm"] == cross["baseline"]["wall_span_nm"]
-conducting = solve(dict(task="yee", wavelength_nm=600, spacing_nm=20,
+conducting = run_case(dict(task="yee", wavelength_nm=600, spacing_nm=20,
                         layers=[dict(n=1.5, sigma_S_m=5000, thickness_nm=100)]))["result"]
-equiv = solve(dict(task="film", wavelength_nm=600, polarization="s", substrate_n=1,
+equiv = run_case(dict(task="film", wavelength_nm=600, polarization="s", substrate_n=1,
                    layers=conducting["equivalent_layers"]))["result"]
 assert abs(conducting["discrete_balance_error"]) < 1e-10
 assert abs(conducting["A"] - equiv["A"]) < 1e-4
@@ -427,7 +436,7 @@ assert abs(by_name["fdfdmode"]["modes"][0]["n_eff"] - 1.900007665) < 1e-7
 assert abs(by_name["cylinder"]["scattering_nm"] - 39.74759275) < 1e-7
 layers = [dict(indices=[[1, 1.5, 1]], thickness_nm=40),
           dict(indices=[[1, [1.6, 0.02], 1]], shift_x_nm=100, thickness_nm=60)]
-rect = solve(dict(task="lattice", wavelength_nm=532, period_nm=700,
+rect = run_case(dict(task="lattice", wavelength_nm=532, period_nm=700,
                   period_y_nm=420, layers=layers, slices=64, polarization=[0, 1]))["result"]
 assert abs(rect["layer_absorption"][1] - 0.00994555465) < 1e-9
 
@@ -451,7 +460,7 @@ assert table["cells"][0][0]["status"] == "sampled"
 weights = [0.5625, 0.1875, 0.1875, 0.0625]
 corners = [node for row in table["nodes"] for node in row]
 expected = sum(w * complex(*p["t"][0][1]) for w, p in zip(weights, corners))
-lookup = solve(dict(task="jonestable", table=table, wavelength_nm=531,
+lookup = run_case(dict(task="jonestable", table=table, wavelength_nm=531,
                     angle_deg=19.5))["result"]
 assert lookup["status"] == "interpolated" and abs(complex(*lookup["t"][0][1])-expected) < 1e-12
 
@@ -464,7 +473,7 @@ targets = [dict(id="T", quantity="T", limit=.8, direction="max", weight=1,
 held = [dict(t, samples=[dict(samples[0], wavelength_nm=620)]) for t in targets]
 layers = [dict(n=osc["material"], thickness_nm=120, bounds_nm=[80, 160]),
           dict(n=1.3, thickness_nm=70, bounds_nm=[40, 150])]
-loss_fit = solve(dict(task="refine", source="synthetic", targets=targets,
+loss_fit = run_case(dict(task="refine", source="synthetic", targets=targets,
                       holdout_targets=held, stack=dict(substrate_n=1.5, layers=layers),
                       scenarios=[dict(id="thick", relative=.01)], quantum_nm=.25,
                       max_evaluations=40))["result"]["quantized"]
@@ -486,7 +495,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for w in (520, 531):
         row = read_order(w)
         assert [o["m"] for o in row["orders"] if o["accepted"]] == [1]
-        exact = solve(dict(examples["ordertable"]["device"], task="orderbeam",
+        exact = run_case(dict(examples["ordertable"]["device"], task="orderbeam",
                            harmonics=3, slices=16, wavelength_nm=w, stokes=[1, 1, 0, 0],
                            cone=dict(axis=[0, 0, 1], na=1)))["result"]["orders"]
         target = next(o for o in exact if o["side"] == "T" and o["m"] == 1)
@@ -495,14 +504,13 @@ with tempfile.TemporaryDirectory() as tmp:
             assert row["interpolation_deficit"] > 0
     assert read_order(550)["status"] == "outside"
 
-from os_photonics import solve
 layer = dict(n=1.5**.5, thickness_nm=70, bounds_nm=[45, 135])
 plate = dict(layers=[layer], back_layers=[layer], substrate_n=1.5,
              substrate_thickness_nm=1e6, coherence=0)
 point = dict(angle_deg=0, wavelength_nm=532, polarization="p", weight=1)
 target = dict(id="signal", direction="max", quantity="T", weight=1,
               limit=.999, reduction="mean", samples=[point])
-both = solve(dict(task="refine", stack=plate, source="synthetic",
+both = run_case(dict(task="refine", stack=plate, source="synthetic",
                   targets=[target], quantum_nm=.25))["result"]
 assert both["quantized"]["ticks"] == [434, 434]
 assert both["quantized"]["training"]["meets_limits"]
@@ -510,7 +518,7 @@ assert both["quantized"]["training"]["meets_limits"]
 mixed_plate = dict(layers=[dict(n=[1.8, .01], thickness_nm=60)], substrate_n=1.5,
                    substrate_thickness_nm=1240, back_layers=[dict(n=1.23, thickness_nm=97)],
                    coherence=.55)
-psi = solve(dict(task="ellipsometry", stack=mixed_plate, reference="tangential",
+psi = run_case(dict(task="ellipsometry", stack=mixed_plate, reference="tangential",
                  samples=[dict(wavelength_nm=532, angle_deg=51)]))["result"]["samples"][0]
 assert psi["rho"] is None and abs(psi["degree"]-.97892340965) < 1e-10
 assert abs(psi["delta_deg"]+19.34627244) < 1e-7
@@ -519,11 +527,11 @@ ridge = dict(n=1.3, sigma_S_m=4000)
 layers = [dict(thickness_nm=80, fill=.5, shift_nm=120, ridge=ridge, groove=dict(n=1)),
           dict(thickness_nm=40, fill=1, ridge=dict(n=1.5, sigma_S_m=2000), groove=dict(n=1))]
 source = dict(source="synthetic", incident_W_m2=1000, length_y_m=.001, center_m=[0, 0, 0])
-strip = solve(dict(task="harmonic", wavelength_nm=600, period_nm=480, spacing_nm=40,
+strip = run_case(dict(task="harmonic", wavelength_nm=600, period_nm=480, spacing_nm=40,
                    angle_deg=15, polarization="p", layers=layers, absorption=source))["result"]
 assert abs(strip["absorption"]["layer_W"][0]-1.693e-8) < 1e-11
 
-spheres = solve(dict(task="spherecheck", solver="fft", wavelength_nm=532, radius_nm=60,
+spheres = run_case(dict(task="spherecheck", solver="fft", wavelength_nm=532, radius_nm=60,
                      n=[1.5, .01], diameters=[6, 10, 14], max_cells=1600,
                      polar_nodes=6, azimuth_nodes=12, match_volume=True,
                      iteration_rtol=1e-8, balance_rtol=1e-6))["result"]["grids"]
@@ -540,7 +548,7 @@ device = dict(period_nm=900, angle_deg=25, azimuth_deg=55, thickness_nm=140,
               fill=.5, ridge_n=[1.5, .03], groove_n=1)
 query = dict(task="ordertable", solver="conical", source="synthetic", device=device,
              harmonics=[3, 4], wavelengths_nm=[590, 610, 650], amplitude_atol=.01)
-model = solve(query)["result"]
+model = run_case(query)["result"]
 reader = Path(__file__).parent.parent / "examples" / "read_vector_orders.py"
 with TemporaryDirectory() as directory:
     path = Path(directory) / "orders.json"
@@ -556,7 +564,7 @@ with TemporaryDirectory() as directory:
     assert read_vector(625)["status"] == "cutoff"
     for w in (590, 602):
         data = read_vector(w)
-        direct = solve(dict(device, wavelength_nm=w, task="conical", harmonics=4))["result"]
+        direct = run_case(dict(device, wavelength_nm=w, task="conical", harmonics=4))["result"]
         error = 0
         for row, out in zip(data["orders"], direct["orders"]):
             assert (row["side"], row["m"]) == (out["side"], out["m"])
@@ -572,7 +580,7 @@ with TemporaryDirectory() as directory:
                               loss=data["layer_loss"], deficit=data["interpolation_deficit"])))
 
 assert abs(by_name["rectfacet"]["fine"]["from_left"]["selected_T"]-.935694)<1e-6
-grating = solve(dict(examples["conical"], nearfield=dict(
+grating = run_case(dict(examples["conical"], nearfield=dict(
     source="synthetic", incident_W_m2=1000, jones=[1, 0],
     probes=[dict(x_nm=225, x_side="-"), dict(x_nm=225, x_side="+"), dict(x_nm=0)]
 )))["result"]
@@ -584,18 +592,18 @@ window = by_name["feasible"]
 assert window["status"] == "covered" and len(window["predictions"][0]["bands"]) == 2
 case = examples["feasible"]
 case["observations"][1]["value"] = .10
-changed = solve(case)["result"]
+changed = run_case(case)["result"]
 assert changed["boxes"] == window["boxes"] and not changed["predictions"][0]["overlap"]
 
-crystal = solve(json.loads('{"task":"oblique","wavelength_nm":532,"substrate_n":1.52,"angle_deg":40,"layers":[{"principal_axes":[[0.8,0.6,0],[-0.36,0.48,0.8],[0.48,-0.64,0.6]],"principal_n":[[1.7,0.03],1.5,[1.6,0.01]],"thickness_nm":200}],"excitation":{"source":"synthetic","jones":[[0.7071067811865476,0],[0,0.7071067811865476]],"intervals":32}}'))["result"]
+crystal = run_case(json.loads('{"task":"oblique","wavelength_nm":532,"substrate_n":1.52,"angle_deg":40,"layers":[{"principal_axes":[[0.8,0.6,0],[-0.36,0.48,0.8],[0.48,-0.64,0.6]],"principal_n":[[1.7,0.03],1.5,[1.6,0.01]],"thickness_nm":200}],"excitation":{"source":"synthetic","jones":[[0.7071067811865476,0],[0,0.7071067811865476]],"intervals":32}}'))["result"]
 assert abs(crystal["profile"]["A"]-.06992309418) < 1e-10
 assert abs(crystal["profile"]["layers"][0]["volume_error"]) < 2e-8
 
-plate = solve(dict(examples["rectpupil"], stack={"layers":[{"principal_axes":[[0.8,0.6,0],[-0.36,0.48,0.8],[0.48,-0.64,0.6]],"principal_n":[[1.7,0.03],1.5,[1.6,0.01]],"thickness_nm":1250}]}))["result"]["plate"]
+plate = run_case(dict(examples["rectpupil"], stack={"layers":[{"principal_axes":[[0.8,0.6,0],[-0.36,0.48,0.8],[0.48,-0.64,0.6]],"principal_n":[[1.7,0.03],1.5,[1.6,0.01]],"thickness_nm":1250}]}))["result"]["plate"]
 assert abs(plate["limit"]-.603339887) < 1e-8
 assert plate["eta"] < plate["phase_limit"] < plate["limit"]
 
-supplier = solve(json.loads('{"task":"beam","source":"synthetic beam","spectrum":{"kind":"synthetic","source":"synthetic vendor","passive_bounds":true,"rows":[{"wavelength_nm":532,"angle_deg":45,"polarization":"unpolarized","T":0.1,"abs_error_T":0.01}]},"rays":[{"polarization":"s","angle_deg":45,"wavelength_nm":532,"band":"pump","power_W":3},{"polarization":"p","angle_deg":45,"wavelength_nm":532,"band":"pump","power_W":1}]}'))
+supplier = run_case(json.loads('{"task":"beam","source":"synthetic beam","spectrum":{"kind":"synthetic","source":"synthetic vendor","passive_bounds":true,"rows":[{"wavelength_nm":532,"angle_deg":45,"polarization":"unpolarized","T":0.1,"abs_error_T":0.01}]},"rays":[{"polarization":"s","angle_deg":45,"wavelength_nm":532,"band":"pump","power_W":3},{"polarization":"p","angle_deg":45,"wavelength_nm":532,"band":"pump","power_W":1}]}'))
 pump = supplier["result"]["bands"]["pump"]
 assert abs(pump["transmission_bounds"][1]-.165) < 1e-10
 
@@ -604,7 +612,7 @@ assert abs(by_name["dimer"]["midpoint_Ex"][0]-.789102) < 1e-5
 pattern = dict(examples["crossed"], indices=[[1, [2.4, .1], 1], [1, [2.4, .1], [2.4, .1]], [1, 1, 1]])
 pattern["nearfield"] = dict(source="synthetic", incident_W_m2=1000,
                             probes=[dict(x_nm=80, y_nm=-68)], compare_harmonics=2)
-loss = solve(pattern)["result"]["nearfield"]
+loss = run_case(pattern)["result"]["nearfield"]
 assert abs(loss["operator_error"]) < 2e-6 and abs(loss["volume_error"]) > .0005
 
 growth = by_name["deposition"]
@@ -627,9 +635,9 @@ assert guide["status"] == "bound_witness"
 assert guide["n_clad"] < guide["fine"]["witness_n_eff"] < guide["slab_upper_n_eff"]
 band = by_name["rayleighband"]
 assert band["status"] == "sampled" and .14 < band["R"] < .15
-assert solve(dict(examples["rayleighband"], panels=1))["result"]["status"] == "unresolved"
+assert run_case(dict(examples["rayleighband"], panels=1))["result"]["status"] == "unresolved"
 near = by_name["substrate2d"]
-far = solve(dict(examples["substrate2d"], gap_nm=90))["result"]
+far = run_case(dict(examples["substrate2d"], gap_nm=90))["result"]
 assert near["status"] == far["status"] == "computed"
 assert near["scattering_nm"] < far["scattering_nm"]
 assert near["supercritical_nm"] > 2*far["supercritical_nm"]
@@ -640,7 +648,7 @@ assert [r["stability"] for r in by_name["thermalloop"]["equilibria"]] == [
 phase = by_name["rectphase"]
 assert abs(phase["balance_error_W"]) < 1e-10
 assert .114 < phase["plus_W"] < .115 and phase["minus_W"] > 1.88
-cap = solve(dict(task="rayleighband", source="synthetic",
+cap = run_case(dict(task="rayleighband", source="synthetic",
                  device=dict(period_nm=180, thickness_nm=80, fill=1, ridge_n=1.5,
                              groove_n=1, incident_n=1.5, substrate_n=1),
                  lines=[[500, 1], [630, 2]], divergence=dict(half_angle_deg=50),
@@ -648,15 +656,15 @@ cap = solve(dict(task="rayleighband", source="synthetic",
 assert abs(cap["collected"] - .529212) < 1e-6
 assert abs(cap["T"] - .642940) < 1e-6
 line = examples["subfocus"]
-square = solve(dict(line, device=dict(line["device"], tm_cell="square")))["result"]
+square = run_case(dict(line, device=dict(line["device"], tm_cell="square")))["result"]
 assert .97 < square["absorbed_W"] / by_name["subfocus"]["absorbed_W"] < .98
 
-pair = solve(dict(examples["thermalloop"], power_W=.01853, intervals=4))["result"]
+pair = run_case(dict(examples["thermalloop"], power_W=.01853, intervals=4))["result"]
 assert pair["status"] == "grid_sensitive" and len(pair["missed_pairs"]) == 1
 assert abs(pair["missed_pairs"][0]["power_W"] - 1/54) < 1e-12
 
 hold = dict(initial_K=309.678584, duration_s=5, steps=80, atol_K=1e-5)
-held = solve(dict(examples["thermalloop"], power_W=.01999, hold=hold))["result"]
+held = run_case(dict(examples["thermalloop"], power_W=.01999, hold=hold))["result"]
 assert held["transient"]["status"] == "sampled"
 assert 309.6800 < held["transient"]["history"][-1]["temperature_K"] < 309.6801
 
@@ -667,7 +675,7 @@ broad = by_name["rectband"]
 assert .963 < broad["fine"]["visibility"] < .965
 assert broad["compensation"]["visibility"] > .999
 assert abs(broad["basis"]["delta_plus_W"]) > 1
-tilted = solve(dict(task="rayleighband", source="synthetic",
+tilted = run_case(dict(task="rayleighband", source="synthetic",
                     device=dict(period_nm=180, thickness_nm=80, fill=1, ridge_n=1,
                                 groove_n=1, incident_n=1, substrate_n=1),
                     lines=[[500, 1], [630, 2]], divergence=dict(half_angle_deg=30),
@@ -679,10 +687,10 @@ cyl = by_name["subcylinder"]
 assert abs(cyl["scattering_nm"] - 16.304702) < 1e-5
 assert abs(cyl["absorption_nm"] - 4.030676) < 1e-5
 assert 1 < cyl["scattering_nm"] - cyl["grid"]["scattering_nm"] < 1.1
-short = solve(dict(examples["rectband"], length_nm=100, interface_check=True))["result"]
+short = run_case(dict(examples["rectband"], length_nm=100, interface_check=True))["result"]
 lo, hi = short["interface_check"]["plus_interval_W"]
 assert 1.8 < lo < short["interface_check"]["fine"]["plus_W"] < hi <= 2
-sector = solve(dict(task="rayleighband", source="synthetic",
+sector = run_case(dict(task="rayleighband", source="synthetic",
                     device=dict(period_nm=600, thickness_nm=80, fill=.5,
                                 ridge_n=1.5, groove_n=1),
                     lines=[[630, 1]], divergence=dict(half_angle_deg=10, azimuths=2),
@@ -694,7 +702,7 @@ assert plate["status"] == "sampled" and abs(plate["residual"]) < 1e-10
 assert .168 < plate["reflection"]["total"] < .169
 assert .091 < plate["reflection"]["coupled"] < .092
 
-tight = solve(dict(examples["walkoff"], waist_nm=30000, angular_samples=512))["result"]
+tight = run_case(dict(examples["walkoff"], waist_nm=30000, angular_samples=512))["result"]
 assert tight["status"] == "sampled"
 assert abs(tight["angular"]["minus_rigid"]["matched_T"] + .00343742) < 1e-7
 
@@ -703,13 +711,13 @@ assert .127 < pair["leakage_fraction"][0] < .128
 assert .378 < pair["leakage_fraction"][1] < .379
 assert abs(pair["sensitivity"]["condition_inf"] - 1.920993) < 1e-5
 assert max(pair["sensitivity"]["combined_mW"]) < .019
-beam = solve(dict(task="subcylinder", wavelength_nm=532, radius_nm=60, gap_nm=20,
+beam = run_case(dict(task="subcylinder", wavelength_nm=532, radius_nm=60, gap_nm=20,
                   n=[1.5, .02], substrate_n=1.5, polarization="TM",
                   beam=dict(illumination_na=.6, na=1, incident_W_per_m=.001)))["result"]
 power = beam["accepted_W_per_m"]
 assert beam["status"] == "computed" and 7.66e-6 < power["net"] < 7.68e-6
 assert abs(power["net"] - power["interference"] - power["scattered"]) < 1e-15
-port = solve(dict(task="rectopen", wavelength_nm=1000, box_nm=[750, 400], n_exterior=1,
+port = run_case(dict(task="rectopen", wavelength_nm=1000, box_nm=[750, 400], n_exterior=1,
                   polarization="Ey", guide=dict(core_nm=[450, 200], n_core=1.8, n_clad=1.2),
                   instrument=dict(length_nm=180, guide=dict(
                       core_nm=[360, 180], n_core=2.25, n_clad=1.35)),
@@ -727,29 +735,29 @@ for i, row in enumerate(sequential["observations"]):
         assert abs(row["response_error"][j] - pair["changes"][i][j]) < 1e-10
 assert by_name["linepowers"]["powers_mW"][1][0] > .011
 a, b = sequential["observations"]
-drift = solve(dict(sequential, observations=[a, dict(b, gain=[.95, 1.05])]))["result"]
+drift = run_case(dict(sequential, observations=[a, dict(b, gain=[.95, 1.05])]))["result"]
 assert drift["zero_allowed"] == [False, True]
 
 watched = [dict(row, gain=[.95, 1.05], monitor=dict(
     response=[.1, .1], response_error=[0, 0], net_mW=.103,
     error_mW=.001, window_s=row["window_s"], saturated=False))
     for row in sequential["observations"]]
-region = solve(dict(sequential, observations=watched))["result"]
+region = run_case(dict(sequential, observations=watched))["result"]
 assert .007 < region["powers_mW"][1][0] < .0071
 
 windows = examples["bandwindows"]
 assert abs(by_name["bandwindows"]["mean_T"][1] - .0301) < 1e-10
-single = solve(dict(windows, readings=windows["readings"][:1]))["result"]
+single = run_case(dict(windows, readings=windows["readings"][:1]))["result"]
 assert single["mean_T"] == [0, 1]
 
-registered = solve(dict(windows, offset_radius_nm=.001))["result"]["registration"]
+registered = run_case(dict(windows, offset_radius_nm=.001))["result"]["registration"]
 assert abs(registered["mean_T"][1] - .0801) < 1e-10
 
 fringe = by_name["rectscan"]["scan"][1]
 assert .50e-12 < fringe["balanced_W"] < .51e-12
 assert fringe["basis"]["balanced_delta_W"] > fringe["balanced_W"]
 for gap, expected in [(20, 598.906), (21, 733.741)]:
-    signal = solve(dict(task="subcylinder", wavelength_nm=532, radius_nm=60,
+    signal = run_case(dict(task="subcylinder", wavelength_nm=532, radius_nm=60,
                         gap_nm=gap, polarization="TE", panels=4, rtol=1e-7,
                         n=[1.5, .02], substrate_n=1.5, beam=dict(
                             illumination_na=.6, side="upper", na=.4,
@@ -761,11 +769,11 @@ shared = dict(windows, target_nm=[530, 531],
               readings=[dict(id="broad", range_nm=[530, 534], T=.25, abs_error_T=0)],
               illumination=dict(source="synthetic", bins=[
                   dict(range_nm=[530, 531], power_W=1), dict(range_nm=[533, 534], power_W=2)]))
-mixture = solve(shared)["result"]["mixture"]
+mixture = run_case(shared)["result"]["mixture"]
 assert abs(mixture["high"]["bound_W"] - 2) < 1e-10
 assert mixture["incident_W"] == 3 and mixture["transmitted_W"][0] == 0
 
-matched = solve(dict(examples["rectscan"], reference_lead_nm=12000, lead_check=True))
+matched = run_case(dict(examples["rectscan"], reference_lead_nm=12000, lead_check=True))
 at_delay = matched["result"]["scan"][1]
 assert at_delay["lead_check"]["sampled_sign"] == "positive"
 z = at_delay["cross_W"]
@@ -778,7 +786,7 @@ for f, x in zip(examples["phasefit"]["frames"], [*z, -z[0], -z[1]]):
 sphere = dict(task="interfacebody", semiaxes_nm=[10]*3, height_nm=10.5, n=[2.5, .05],
               substrate_n=2, wavelength_nm=4000, angle_deg=45, polarization="p")
 for order, expected in [(32, "unresolved"), (96, "computed")]:
-    cut = solve(dict(task="select", request=dict(sphere, sphere_order=order),
+    cut = run_case(dict(task="select", request=dict(sphere, sphere_order=order),
                      paths=[["sphere_static", "normal", "inside_pole"]]))
     assert cut["flags"]["status"] == "computed"
     context = cut["selected"][0]["context"]
@@ -786,7 +794,7 @@ for order, expected in [(32, "unresolved"), (96, "computed")]:
     assert context[0]["flags"]["status"] == expected
 
 a, b = .64, .62
-diag = solve(dict(task="crossed", wavelength_nm=560, period_nm=560/a, period_y_nm=560/b,
+diag = run_case(dict(task="crossed", wavelength_nm=560, period_nm=560/a, period_y_nm=560/b,
                   thickness_nm=80, indices=[[1.5, 1], [1, 1]], staggered_grid=[6, 6],
                   receiver=dict(axis=[a, b, (1-a*a-b*b)**.5], na=.03,
                                 stokes=[1, 0, 0, 0], compare_harmonics=2)))["result"]["receiver"]
@@ -811,7 +819,7 @@ assert loaded["raw_sha256"] == sha256(windows_file.read_bytes()).hexdigest()
 assert loaded["input_lines"]["right"] == 4
 result = json.loads(subprocess.check_output([sys.executable, "-m", "os_photonics"],
                                              input=wire, text=True))
-assert result == solve(loaded) and abs(result["result"]["mean_T"][1] - .0301) < 1e-9
+assert result == run_case(loaded) and abs(result["result"]["mean_T"][1] - .0301) < 1e-9
 with TemporaryDirectory() as tmp:
     sample = Path(tmp) / "bad.csv"
     for old, new in [("abs_error_T", "sigma_T"), ("45,p", "45,s"),
@@ -853,7 +861,7 @@ for rules in [[power_rule]*2, [dict(power_rule, path=["selected", 0, "missing"])
 target = dict(task="film", wavelength_nm=532, polarization="s", substrate_n=1,
               layers=[dict(n=2, thickness_nm=180)])
 angles = [55, -55, 40]
-truths = solve([dict(target, angle_deg=angle+.3) for angle in angles])
+truths = run_case([dict(target, angle_deg=angle+.3) for angle in angles])
 obs = [dict(id=str(i), source="synthetic recursion", instrument="same stage",
             kind="synthetic", quantity="R", specimen="w", split="fit" if i < 2 else "holdout",
             samples=[dict(wavelength_nm=532, angle_deg=angle, polarization="s", weight=1)],
@@ -863,7 +871,7 @@ setup = dict(examples["feasible"], observations=obs,
                          angle_offset_deg=[-.5, .5]),
              resolution=dict(n=.01, thickness_nm=.02, witness_scale=.01, angle_offset_deg=.005))
 wrong = dict(setup, observations=obs[::2], bounds=dict(setup["bounds"], angle_offset_deg=[0, 0]))
-bad, calibrated = [r["result"] for r in solve([wrong, setup])]
+bad, calibrated = [r["result"] for r in run_case([wrong, setup])]
 assert not bad["predictions"][0]["overlap"] and bad["boxes"]
 assert min(b["bounds"]["thickness_nm"][0] for b in bad["boxes"]) > 180.2
 assert calibrated["predictions"][0]["overlap"] and calibrated["boxes"]
@@ -881,13 +889,13 @@ assert sphere["status"] == "computed"
 assert abs(sphere["scattering_nm2"] - 836.370877) < 1e-5
 assert abs(sphere["absorption_nm2"] - 486.482526) < 1e-5
 pattern_request = {"task":"crossed","wavelength_nm":560,"period_nm":875,"period_y_nm":903.2258064516129,"layers":[{"indices":[[1.5,1],[1,1]],"thickness_nm":60},{"indices":[[1,[1.7,0.02]],[1,1.1]],"shift_x_nm":50,"shift_y_nm":-90,"thickness_nm":35}],"harmonics":1}
-pattern = solve(pattern_request)["result"]
+pattern = run_case(pattern_request)["result"]
 assert abs(pattern["layer_absorption"][1][0] - .0043822) < 1e-7
 assert pattern["layer_balance_norm"] < 1e-10
 
 # The same commanded angle can be reached from either side.
 motions = [(55, 1), (-55, 1), (55, -1), (-55, -1), (40, -1)]
-values = solve([dict(target, angle_deg=a+.3-.15*d) for a, d in motions])
+values = run_case([dict(target, angle_deg=a+.3-.15*d) for a, d in motions])
 rows = [dict(obs[0], id=str(i), value=values[i]["result"]["R"],
              split="fit" if i < 4 else "holdout",
              samples=[dict(obs[0]["samples"][0], angle_deg=a, approach=d)])
@@ -897,7 +905,7 @@ joint = dict(setup, observations=rows, max_boxes=16384,
              resolution=dict(setup["resolution"], backlash_deg=.01))
 fixed = dict(joint, bounds=dict(joint["bounds"], backlash_deg=[0, 0]),
              observations=rows[:2]+[dict(row, split="holdout") for row in rows[2:]])
-one, both = [r["result"] for r in solve([fixed, joint])]
+one, both = [r["result"] for r in run_case([fixed, joint])]
 assert one["boxes"] and not any(p["overlap"] for p in one["predictions"])
 assert all(.13 < x < .17 for b in one["boxes"] for x in b["bounds"]["angle_offset_deg"])
 assert both["boxes"] and both["predictions"][0]["overlap"]
@@ -909,14 +917,14 @@ projection = by_name["fiberport"]
 assert abs(projection["forward_to_pupil"] - .78105136) < 1e-7
 assert abs(projection["backward_to_pupil"] - .02821506) < 1e-7
 annulus = dict(inner_na=1.1, na=1.4, stokes=[1, 1, 0, 0], analyzer=[-1, 0, 0])
-low, high = [row["result"] for row in solve([
+low, high = [row["result"] for row in run_case([
     dict(examples["submie"], height_nm=h, collection=annulus) for h in (90, 140)])]
 assert low["scattering_nm2"] < high["scattering_nm2"]
 assert low["collection"]["collected_nm2"] > 90 > 50 > high["collection"]["collected_nm2"]
 assert all(row["collection"]["status"] == "computed" for row in (low, high))
 detail = dict(source="synthetic", incident_W_m2=1000, probes=[dict(x_nm=175, y_nm=-120)],
               subpixels=4, z_intervals=4)
-layer = solve(dict(pattern_request, nearfield=detail))["result"]["nearfield"]["layers"][1]
+layer = run_case(dict(pattern_request, nearfield=detail))["result"]["nearfield"]["layers"][1]
 assert abs(layer["operator_A"] - layer["flux_A"]) < 5e-8
 assert 3e-5 < abs(layer["volume_A"] - layer["flux_A"]) < 3.1e-5
 
@@ -924,12 +932,12 @@ grid_body = by_name["subvoxel"]
 assert grid_body["status"] == "computed"
 assert 2.74 < sphere["scattering_nm2"]-grid_body["scattering_nm2"] < 2.75
 assert abs(grid_body["sphere"]["volume_error_nm3"]) < 1e-7
-alignment = solve([dict(examples["fiberport"], tilt_xy=t, max_relative_drop=.05)
+alignment = run_case([dict(examples["fiberport"], tilt_xy=t, max_relative_drop=.05)
                    for t in ([.25, 0], [0, .25])])
 assert [r["result"]["alignment"]["status"] for r in alignment] == ["outside", "within"]
 front = dict(indices=[[[1.5, .01], 1], [1, 1]], shift_x_nm=-130, shift_y_nm=-210, thickness_nm=60)
 stack = dict(pattern_request, layers=[front, pattern_request["layers"][1]])
-heat = [r["result"]["nearfield"]["heat"] for r in solve([
+heat = [r["result"]["nearfield"]["heat"] for r in run_case([
     dict(stack, nearfield=dict(source="synthetic", incident_W_m2=1000, z_intervals=4,
          volume=dict(origin_m=[1e-6, 2e-6, 3e-6], atol=.001, stack_shape=[2, 2, nz])))
     for nz in (3, 19)])]
@@ -941,27 +949,27 @@ assert not higher["single_mode"] and abs(higher["cutoff_radius_nm"] - 396.380) <
 assert [m["name"] for m in higher["modes"]] == ["TE01", "TM01"]
 assert all(abs(mode["n_eff"] - index) < 1e-6
            for mode, index in zip(higher["modes"], (1.193152, 1.082400)))
-base = solve(dict(examples["fiberhigher"], radius_nm=350))["result"]
+base = run_case(dict(examples["fiberhigher"], radius_nm=350))["result"]
 assert base["single_mode"] and not base["modes"]
 cone = dict(inner_na=1.1, na=1.4, analyzer=[-1, 0, 0])
-pixel = solve(dict(examples["subvoxel"], collection=cone))["result"]["collection"]
+pixel = run_case(dict(examples["subvoxel"], collection=cone))["result"]["collection"]
 exact = low["collection"]
 assert pixel["status"] == "computed"
 assert .38 < exact["collected_nm2"]-pixel["collected_nm2"] < .40
 assert .22 < pixel["selected_nm2"]-exact["selected_nm2"] < .23
 
-shared_band = solve({"task":"bandbound","stack":{"layers":[{"n":1.6,"thickness_nm":415}],"substrate_n":1},"range_nm":[599.99,600.01],"method":"affine","layer_radius_nm":[0.5],"channels":[{"angle_deg":0,"weight":1,"polarization":"s"},{"angle_deg":60,"weight":1,"polarization":"s"}],"max_intervals":3})["result"]
+shared_band = run_case({"task":"bandbound","stack":{"layers":[{"n":1.6,"thickness_nm":415}],"substrate_n":1},"range_nm":[599.99,600.01],"method":"affine","layer_radius_nm":[0.5],"channels":[{"angle_deg":0,"weight":1,"polarization":"s"},{"angle_deg":60,"weight":1,"polarization":"s"}],"max_intervals":3})["result"]
 assert shared_band["independent_lower"] < .858 < .859 < shared_band["mean_T"][0]
 assert .00162 < shared_band["channel_gain"] < .00163
 
 spot_case = {"task":"bandbound","stack":{"layers":[{"n":1.6,"thickness_nm":415}],"substrate_n":1},"range_nm":[599.99,600.01],"method":"affine","layer_radius_nm":[0.5],"channels":[{"angle_deg":0,"weight":1,"polarization":"s"},{"angle_deg":60,"weight":1,"polarization":"s"}],"max_intervals":3}
 for i, row in enumerate(spot_case["channels"]):
     row.update(xy_mm=[i, 0], radius_mm=.125)
-ranges = solve([dict(spot_case, layer_slope_nm_per_mm=[g]) for g in (.2, .4, .8)])
+ranges = run_case([dict(spot_case, layer_slope_nm_per_mm=[g]) for g in (.2, .4, .8)])
 assert ranges[0]["result"]["mean_T"][0] > .859 > ranges[1]["result"]["mean_T"][0]
 assert ranges[2]["result"]["channel_gain"] == 0
 
-split_range = solve({"task":"bandbound","stack":{"substrate_n":1,"layers":[{"n":2,"thickness_nm":200}]},"method":"affine","range_nm":[500,800],"angle_deg":60,"p_measure_fraction":[0.5,0.5],"max_intervals":128,"tolerance":0.001})["result"]
+split_range = run_case({"task":"bandbound","stack":{"substrate_n":1,"layers":[{"n":2,"thickness_nm":200}]},"method":"affine","range_nm":[500,800],"angle_deg":60,"p_measure_fraction":[0.5,0.5],"max_intervals":128,"tolerance":0.001})["result"]
 assert split_range["constant_split_T"][0] > .83
 assert split_range["mean_T"][0] < .725 < .956 < split_range["mean_T"][1]
 
@@ -972,7 +980,7 @@ assert 2**-.5 <= edge["mean_T"][1] < 2**-.5 + 1e-8
 slit = examples["slitbound"]
 response = slit["readings"][0]["response"]
 response["calibration"] = dict(source="synthetic", offset_radius_nm=.004, unknown_fraction=.1)
-wide = solve(slit)["result"]
+wide = run_case(slit)["result"]
 assert .80966 < wide["mean_T"][1] < .80967
 
 retarder = by_name["jonesfit"]
@@ -980,7 +988,7 @@ assert retarder["status"] == "passive_cover"
 assert retarder["singular_range"][0] < .8 < retarder["singular_range"][1]
 wrong_gauge = examples["jonesfit"]
 wrong_gauge["observations"][1]["scale_W"] = [-2e-12, 0]
-assert solve(wrong_gauge)["result"]["status"] == "holdout_mismatch"
+assert run_case(wrong_gauge)["result"]["status"] == "holdout_mismatch"
 
 cutoff = by_name["fiberband"]["bands"]
 assert [b["status"] for b in cutoff] == [
@@ -988,13 +996,13 @@ assert [b["status"] for b in cutoff] == [
 assert 1547.20 < cutoff[2]["wavelength_nm"][0] < 1547.21
 assert 1552.80 < cutoff[2]["wavelength_nm"][1] < 1552.81
 triple = {"task":"subvoxel","wavelength_nm":532,"substrate_n":1.5,"pitch_nm":20,"origin_nm":[0,0,32],"cells":[{"ijk":[0,0,0],"n":[1.8,0.08]},{"ijk":[1,0,1],"n":[2,0.1]},{"ijk":[0,1,1],"n":[1.3,0.06]}],"polarization":[[1,0],[0,1]],"heat":{"source":"synthetic","irradiance_W_m2":1000000}}
-heated = solve(dict(triple, basis=True))["result"]["heat"]
+heated = run_case(dict(triple, basis=True))["result"]["heat"]
 assert heated["status"] == "computed"
 assert abs(heated["power_W"] - 24.587093e-12) < 1e-18
 assert heated["cells"][0]["interference_W"] < -1.5e-15
 assert abs(sum(c["density_W_m3"]*c["volume_m3"] for c in heated["cells"])
            - heated["power_W"]) < 1e-24
-static = solve(dict(task="crossed", wavelength_nm=600, period_nm=4, thickness_nm=90,
+static = run_case(dict(task="crossed", wavelength_nm=600, period_nm=4, thickness_nm=90,
                     harmonics=1, indices=[[1,3,1],[1,3,3],[1,1,1]],
                     static_cell=dict(subdivisions=8)))["result"]["static_cell"]
 assert static["graded"]["width"] < .006 < static["uniform"]["width"]
@@ -1011,7 +1019,7 @@ rates = folder/"paired_rates.csv"
 profiles = folder/"slit_weights.csv"
 imported = read_slits(rates, profiles, **opts)
 assert len(imported["import_evidence"]["rates_sha256"]) == 64
-low, high = solve(imported)["result"]["mean_T"]
+low, high = run_case(imported)["result"]["mean_T"]
 assert abs(low-(4*19890/99900-3*25110/100100)) < 1e-8
 assert abs(high-(4*20110/100100-3*24890/99900)) < 1e-8
 with TemporaryDirectory() as tmp:
@@ -1036,9 +1044,9 @@ assert abs(exposure["rms_nm"]-91.365680099) < 1e-8
 
 small_na = by_name["crossedlines"]
 assert abs(small_na["collected_W"]*1e6-2.648) < .001
-wide_case = solve({"task":"examples"})["crossedlines"]
+wide_case = run_case({"task":"examples"})["crossedlines"]
 wide_case["receiver"]["na"] = .10
-wide_na = solve(wide_case)["result"]
+wide_na = run_case(wide_case)["result"]
 assert abs(wide_na["collected_W"]*1e6-8.028) < .001
 assert abs(small_na["by_line"][1]["detected_W"]-wide_na["by_line"][1]["detected_W"]) < 1e-12
 
@@ -1047,17 +1055,17 @@ assert abs(planes[1]["sector_net_W"]-.82489922) < 1e-6
 assert abs(planes[1]["monochromatic_W"]-.89183254) < 1e-6
 assert planes[2]["status"] == "unresolved" and planes[2]["sector_net_W"] is None
 
-moving = solve({"task":"examples"})["piston"]
+moving = run_case({"task":"examples"})["piston"]
 moving.update(interpolation="bounded_acceleration", history_s_nm=[[0,0],[1,0]],
               theta_rad=1.5707963267948966,
               motion_bound=dict(source="synthetic", acceleration_nm_s2=12, sample_error_nm=0))
-uncertain = solve(moving)["result"]
+uncertain = run_case(moving)["result"]
 lo, hi = uncertain["expected_e"][0]
 assert 490073 < lo < 490075 and 509925 < hi < 509927
 
 # Compare the installed manual with the same revision in the checkout.
-original_examples = solve({"task":"examples"})
-manuals = solve([dict(task="guide", model=name) for name in catalog])
+original_examples = run_case({"task":"examples"})
+manuals = run_case([dict(task="guide", model=name) for name in catalog])
 for page in manuals:
     name = page["model"]
     original = Path(__file__).resolve().parents[1] / catalog[name]["guide"]
@@ -1069,9 +1077,9 @@ assert "运动镜面" in json.loads(manual)["markdown"]
 
 bands = by_name["fringes"]["regions_nm"]
 assert len(bands) == 1 and 449.84 < bands[0][0] < 450 < bands[0][1] < 450.16
-one = solve({"task":"examples"})["fringes"]
+one = run_case({"task":"examples"})["fringes"]
 one["channels"].pop()
-assert len(solve(one)["result"]["regions_nm"]) == 6
+assert len(run_case(one)["result"]["regions_nm"]) == 6
 
 bounds = by_name["fiberbounds"]
 a, b = bounds["interval_W"]
@@ -1081,38 +1089,38 @@ assert abs(bounds["incoherent_W"]-(a+b)/2) < 1e-8
 # A finite spectrum reaches the selected order despite a closed center.
 import math
 rho, tilt = math.hypot(.64,.62), math.radians(86)
-spectral = solve({"task":"examples"})["crossedlines"]
+spectral = run_case({"task":"examples"})["crossedlines"]
 del spectral["lines"]
 spectral.update(receiver=dict(axis=[.64*math.sin(tilt)/rho,.62*math.sin(tilt)/rho,math.cos(tilt)],
                              na=math.sin(math.radians(4.5))),
                 spectrum_W_nm=[[620, .00005],[640, .00005]], atol_W=1e-9, panels=2)
-received = solve(spectral)["result"]
+received = run_case(spectral)["result"]
 assert abs(received["detected_W"]*1e6-1.433788) < 1e-5
 assert received["detector_error_W"] < 1e-9 < received["error_W"]
 
 # Repeatable motion contributes a signed complex factor to phase steps.
-fr = solve({"task":"examples"})["fringes"]
+fr = run_case({"task":"examples"})["fringes"]
 fr["range_nm"] = [-140,140]
 line = fr["channels"][0]
 fr["channels"] = [line]
 for step in line["frames"]:
     step.update(error_W=1e-13, balanced_W=-.0802061*2e-9*math.cos(
         4*math.pi*30/600-step["phase_rad"]))
-assert solve(fr)["result"]["regions_nm"][0][1] < -119
+assert run_case(fr)["result"]["regions_nm"][0][1] < -119
 amplitude = 600/math.sqrt(24)
 line["motion"] = dict(source="synthetic", repeated=True, frame=fr["frame"], positive="away",
     clock="trigger", window_s=[0,1], interpolation="bounded_acceleration",
     history_s_nm=[[i/128, amplitude*math.sin(2*math.pi*i/128)] for i in range(129)],
     motion_bound=dict(source="analytic", acceleration_nm_s2=amplitude*(2*math.pi)**2, sample_error_nm=0))
-a,b = solve(fr)["result"]["regions_nm"][0]
+a,b = run_case(fr)["result"]["regions_nm"][0]
 assert 29.55 < a < 30 < b < 30.45
 line["motion"]["motion_bound"]["sample_error_nm"] = 5
-assert solve(fr)["result"]["status"] == "unresolved"
+assert run_case(fr)["result"]["status"] == "unresolved"
 
 # Independent single-layer Airy amplitudes at the interpolated temperature.
 import cmath
 thermal = json.loads((Path(__file__).resolve().parents[1]/"examples"/"thermal_planes.json").read_text())
-state = solve(thermal)["result"]["samples"][2]
+state = run_case(thermal)["result"]["samples"][2]
 n = 1.6+.02j
 phase = cmath.exp(2j*math.pi*n*100/500)
 front, rear = (1-n)/(1+n), (n-1.5)/(n+1.5)
@@ -1135,7 +1143,7 @@ independent = sum(abs(complex(*v)*complex(*z))**2 for v,z in zip(orders["incomin
 assert abs(coherent*1e12-75.248) < .002 and abs(independent*1e12-77.368) < .002
 
 corner = json.loads('{"task":"thermalloop","source":"synthetic opaque absorber","stack":{"wavelength_nm":532,"polarization":"s","substrate_n":1,"layers":[{"thermal_index":{"kind":"synthetic","source":"corner","planes":[{"temperature_K":300,"material":[1,2]},{"temperature_K":310,"material":[1,2]},{"temperature_K":314,"material":[1,0.6]}]},"thickness_nm":1000000,"expansion_per_K":0}]},"reference_K":300,"valid_K":[300,314],"bath_K":300,"conductance_W_K":0.001,"capacity_J_K":0.001,"power_W":0.02,"intervals":32,"margin_W_K":1e-7}')
-node = solve(corner)["result"]["equilibria"][0]
+node = run_case(corner)["result"]["equilibria"][0]
 assert node["stability"] == "one_sided" and node["temperature_K"] == 310
 
 cube = by_name["cubewave"]
@@ -1143,12 +1151,12 @@ assert abs(cube["absorption_nm2"]-57.18160547) < 1e-6
 assert not cube["diagnostics"]["grid_refinement_verified"]
 heated = dict(original_examples["voxelheat"],device=original_examples["cubewave"],
               axes_bench=[[0,1,0],[-1,0,0],[0,0,1]])
-mapped = solve(heated)["result"]
+mapped = run_case(heated)["result"]
 assert mapped["status"] == "projected" and abs(mapped["heat"]["total_W"]*1e12-57.18160547) < 1e-6
 assert abs(mapped["volume"]["centroid_m"][1]-20e-9) < 1e-20
 
 spectral_hold = json.loads((Path(__file__).resolve().parents[1]/"examples"/"thermal_lines.json").read_text())
-mix, single = [item["result"] for item in solve([spectral_hold,dict(spectral_hold,lines=[[532,1]])])]
+mix, single = [item["result"] for item in run_case([spectral_hold,dict(spectral_hold,lines=[[532,1]])])]
 assert mix["equilibria"][0]["stability"] == "stable"
 assert single["equilibria"][0]["stability"] == "unstable"
 assert mix["transient"]["history"][-1]["temperature_K"] < 310.01 < single["transient"]["history"][-1]["temperature_K"]
@@ -1163,7 +1171,7 @@ far = by_name["crossedgap"]
 assert far["error_frobenius"] < 2e-5
 cutoff = original_examples["crossedgap"]
 cutoff["device"]["period_nm"] = 595
-near = solve(cutoff)["result"]
+near = run_case(cutoff)["result"]
 assert near["error_frobenius"] > .8
 
 transfer = by_name["portmesh"]
@@ -1172,14 +1180,14 @@ assert abs(transfer["launch"]["forward_W"] - .001391882824) < 1e-10
 assert abs(transfer["launch"]["residual_net_W"] - .000002148503) < 1e-10
 phase_cube = dict(task="cubewave",basis="incident",wavelength_nm=532,pitch_nm=120,
                   cells=[dict(ijk=[0,0,0],n=[1,1e-6])])
-weak, shell = [o["result"] for o in solve([phase_cube,dict(cutoff,evanescent_min=.1)])]
+weak, shell = [o["result"] for o in run_case([phase_cube,dict(cutoff,evanescent_min=.1)])]
 assert abs(weak["absorption_nm2"]/.04081708349927-1) < 1e-6
 assert len(shell["evanescent"]["retained"]) == 4
 assert 4e-7 < shell["evanescent"]["error_frobenius"] < 5e-7
 
 spacer = dict(task="delay",wavelength_nm=600,polarization="s",substrate_n=1,
               layers=[dict(n=1,thickness_nm=6_000_000)])
-wrapped, direct = [x["result"] for x in solve([spacer,dict(spacer,method="local")])]
+wrapped, direct = [x["result"] for x in run_case([spacer,dict(spacer,method="local")])]
 assert abs(wrapped["t"]["gd_fs"]) < 1e-6
 assert abs(direct["t"]["gd_fs"]-6e6/299.792458) < 1e-8
 assert direct["r"]["gd_fs"] is None and direct["t"]["gdd_fs2"] == 0
@@ -1194,7 +1202,7 @@ def pulse_centroid(n, chirp):
                  spectral_moment=dict(source="synthetic quadratic",incident_gd_fs=[chirp*x for x in offset],
                                       incident_log_amplitude_slope_fs=[-x/(2*.075**2) for x in offset]),
                  stack=dict(polarization="s",substrate_n=1,layers=[dict(n=3.5,thickness_nm=350)]))
-    result = solve(query)["result"]
+    result = run_case(query)["result"]
     t = result["transmitted"]
     direct = sum(x*p for x,p in zip(result["time_fs"],t["power_W_m"]))*result["dt_fs"]*1e-15/t["energy_J_m"]
     duration = result["centroid"]["transmitted"]["duration"]
@@ -1219,7 +1227,7 @@ print("Chirped centroid fs",wrapped_mean,time_mean,long)
 
 gates = dict(omega0_rad_fs=3,domega_rad_fs=math.pi/20,gates_fs=[[-5,5],[0,10]])
 o,z = [1,0],[0,0]
-scalar,polarized = [r["result"]["transmitted"]["gates"] for r in solve([
+scalar,polarized = [r["result"]["transmitted"]["gates"] for r in run_case([
     dict(gates,task="pulse",stack=dict(substrate_n=1,polarization="s"),amplitudes=[o,z,o]),
     dict(gates,task="polarpulse",stack=dict(substrate_n=1,layers=[]),solver="anisotropic",
          amplitudes=[[o,z],[z,z],[z,o]])])]
@@ -1228,14 +1236,13 @@ assert abs(polarized[1]["stokes_J_m"][3]-1/math.pi)<1e-12
 
 clocked = dict(original_examples["piston"],window_s=[.125,.375],history_s_nm=[[0,0],[1,316.5]],
                clock_offset=dict(source="synthetic alignment",range_s=[-.125,.625]))
-aligned = solve(clocked)["result"]
+aligned = run_case(clocked)["result"]
 assert abs(aligned["fractions"][0][0]-(.5-math.sqrt(2)/math.pi))<1e-12
 assert abs(aligned["extrema_s"][0]-.25)<1e-12
 
 
 from math import pi, sin, cos
-from os_photonics import solve
-q = solve({"task":"examples"})["fringes"]
+q = run_case({"task":"examples"})["fringes"]
 q["range_nm"] = [-100,100]
 for channel in q["channels"]:
     k = 4*pi/channel["wavelength_nm"]
@@ -1245,13 +1252,13 @@ for channel in q["channels"]:
         clock_offset=dict(source="synthetic alignment",range_s=[-.25,.25]))
     for step in channel["frames"]:
         step["balanced_W"] = 2e-9*sin(k*7.5)/(k*7.5)*cos(k*45-step["phase_rad"])
-lo,hi = solve(q)["result"]["regions_nm"][0]
+lo,hi = run_case(q)["result"]["regions_nm"][0]
 assert 29.65 < lo < 30 and 60 < hi < 60.35
 
 for channel in q["channels"]:
     del channel["motion"]["clock_offset"]
 q["shared_clock"] = dict(source="synthetic alignment",clock="trigger s",range_s=[-.25,.25])
-parallel = solve(q)["result"]
+parallel = run_case(q)["result"]
 lo,hi = parallel["regions_nm"][0]
 assert lo <= 30 and hi >= 60
 reverse = q["channels"][1]
@@ -1259,7 +1266,7 @@ reverse["motion"]["history_s_nm"] = [[0,30],[1,-30]]
 k = 4*pi/reverse["wavelength_nm"]
 for step in reverse["frames"]:
     step["balanced_W"] = 2e-9*sin(k*7.5)/(k*7.5)*cos(k*15-step["phase_rad"])
-joint = solve(q)["result"]
+joint = run_case(q)["result"]
 lo,hi = joint["regions_nm"][0]
 assert 29.8 < lo <= 30 <= hi < 30.2
 assert .247 < joint["offsets_s"][0][0] < .25 <= joint["offsets_s"][0][1]
@@ -1268,7 +1275,7 @@ print("Joint clock",joint["regions_nm"],joint["offsets_s"])
 for channel in q["channels"]:
     channel["motion"]["ramp_error"] = dict(source="synthetic",pivot_s=.5,
                                             velocity_nm_s=4,position_nm=2)
-wide = solve(q)["result"]
+wide = run_case(q)["result"]
 lo,hi = wide["regions_nm"][0]
 assert 26.8 < lo < 27 and 33 < hi < 33.2
 print("Ramp uncertainty",wide["regions_nm"],wide["offsets_s"])
@@ -1298,7 +1305,7 @@ for i,key in enumerate("TRAA"):
     if i!=3:
         row.update(value=witness_power(w)[key],abs_error=.001)
     obs.append(row)
-single,dual = [r["result"] for r in solve([dict(trial,observations=rows)
+single,dual = [r["result"] for r in run_case([dict(trial,observations=rows)
                                             for rows in ([obs[0],*obs[2:]],obs)])]
 assert not dual["predictions"][0]["excluded"]
 assert single["predictions"][1]["range"][1]>.10
@@ -1308,7 +1315,7 @@ print("Product absorption",single["predictions"],dual["predictions"])
 joint = dict(trial,layers=[dict(n=2,range_nm=[20,190])],max_boxes=8192,
              extinction=dict(stage=1,range=[0,.1],resolution=.0002))
 blue = dict(obs[2],quantity="T",id="blue",split="fit",value=witness_power(530)["T"])
-many,few = [r["result"] for r in solve([dict(joint,observations=rows)
+many,few = [r["result"] for r in run_case([dict(joint,observations=rows)
                                         for rows in (obs,[*obs,blue])])]
 for d,k in [(40,.0541),(110,.03),(190,.0144)]:
     assert all(abs(witness_power(600,d,k)[key]-witness_power(600)[key])<.001 for key in "RT")
@@ -1329,10 +1336,10 @@ area = 2*L**2
 # k = 1 W/(m K), cold bottom, insulated sides and top.
 bias = depth["second_W_m2"]/(2*L*area)
 assert abs(bias-watts*L/area*(3/8-1/3))<1e-15
-off = solve(dict(heated,sheet_z_m=L))["result"]["projection"]["depth"]
+off = run_case(dict(heated,sheet_z_m=L))["result"]["projection"]["depth"]
 assert abs(off["signed_W_m"]/watts+L)<1e-20 and off["absolute_W_m"] == -off["signed_W_m"]
 strong = dict(phase_cube,basis="constant",cells=[dict(ijk=[0,0,0],n=[3,.1])],spatial_check=True)
-blocked = solve(dict(heated,device=strong))["result"]
+blocked = run_case(dict(heated,device=strong))["result"]
 assert blocked["status"] == "optical_unresolved" and blocked["heat"] is None and blocked["volume"] is None
 floor = blocked["optical"]["diagnostics"]["spatial"]["estimated_relative_floor"]
 assert .096 < floor < .097
@@ -1346,18 +1353,18 @@ partial_port = dict(task="portmesh",source="synthetic half core",wavelength_nm=1
                     fields=dict(Ex_V_m=half_grid(3,5,0),Hy_A_m=half_grid(3,5,0),
                                 Ey_V_m=half_grid(4,4,1e7),Hx_A_m=half_grid(4,4,-4e4)),
                     coverage=dict(center_nm=[-375,0],exterior_norm_limit_W=.05,source="synthetic"))
-port_bounds = solve(partial_port)["result"]["coverage"]
+port_bounds = run_case(partial_port)["result"]["coverage"]
 assert port_bounds["status"]=="conditional" and .1638<port_bounds["joint_radius_sqrt_W"]<.1639
 outputs = [dict(side="rear",m=0,n=0,polarization="s")]
 selections = [dict(metric="power"),dict(metric="power",outputs=outputs),dict(metric="amplitude",outputs=outputs)]
-choices = solve([dict(cutoff,gap_nm=50,select=dict(s,tolerance=.005)) for s in selections])
+choices = run_case([dict(cutoff,gap_nm=50,select=dict(s,tolerance=.005)) for s in selections])
 counts = [len(x["result"]["selection"]["chosen"]["retained"]) for x in choices]
 assert counts == [0,4,8]
 print("Half port",port_bounds["forward_W"],"Gap orders",counts)
 
 shaped = dict(original_examples["piston"],theta_rad=math.pi/2,
               gate=dict(source="synthetic",interpolation="linear",transmission=[0,1,0]))
-gated = solve(shaped)["result"]
+gated = run_case(shaped)["result"]
 assert abs(gated["coherence"][1]-1/math.pi)<1e-12
 assert abs(gated["mean_nm"]-633/12)<1e-10
 assert abs(sum(gated["expected_e"])-500000)<1e-8
@@ -1373,17 +1380,17 @@ channel = dict(channel,wavelength_nm=633,frames=frames)
 history = dict(source="synthetic triangle",clock="trigger",frame=offset["frame"],positive="away",
                repeated=True,interpolation="linear",window_s=[0,1],history_s_nm=shaped["history_s_nm"])
 records = [dict(channel,motion=dict(history,gate=shaped["gate"])),dict(channel,motion=history),channel]
-known,flat,ignored = [x["result"] for x in solve([dict(offset,channels=[c]) for c in records])]
+known,flat,ignored = [x["result"] for x in run_case([dict(offset,channels=[c]) for c in records])]
 assert flat["status"] == "unresolved"
 assert 29.6 < known["regions_nm"][0][0] < 30 < known["regions_nm"][0][1] < 30.4
 assert 108.8 < ignored["regions_nm"][0][0] < 109.125 < ignored["regions_nm"][0][1] < 109.5
 print("Gated baseline",known["regions_nm"],ignored["regions_nm"])
 
 gates = [dict(shaped["gate"],bounds=[[0,x],[1-x,1],[0,x]]) for x in (.05,.5)]
-calibrated = solve(dict(shaped,gate=gates[0]))["result"]
+calibrated = run_case(dict(shaped,gate=gates[0]))["result"]
 assert calibrated["total_e"] == [475000,525000]
 assert abs(calibrated["coherence_box"][1][0]-.9/math.pi)<1e-10
-narrow,ambiguous = [item["result"] for item in solve([
+narrow,ambiguous = [item["result"] for item in run_case([
     dict(offset,channels=[dict(channel,motion=dict(history,gate=g))]) for g in gates])]
 assert ambiguous["status"]=="unresolved"
 left,right = narrow["regions_nm"][0]
@@ -1397,7 +1404,7 @@ for f,d,h,c in zip(channel["frames"],[0,75,150,-75],[0,75,150,0],[1,2/math.pi,0,
                        history_s_nm=[[0,d-h],[1,d+h]],interpolation="linear",window_s=[0,1])
     step_frames.append(dict(f,motion=step_motion,phase_rad=0,
                             balanced_W=1e-10+1.6e-9*c*math.cos(math.pi*(30+d)/150)))
-result = solve(dict(offset,channels=[dict(channel,wavelength_nm=600,frames=step_frames)]))["result"]
+result = run_case(dict(offset,channels=[dict(channel,wavelength_nm=600,frames=step_frames)]))["result"]
 a,b = result["regions_nm"][0]
 assert 29.8<a<30<b<30.2
 print("Step motion",result["regions_nm"])
@@ -1409,7 +1416,7 @@ drifting = dict(task="phasefit",source="synthetic",stationary=True,cross_limit_W
                         for i,(t,v) in enumerate(zip([0,math.pi/2,math.pi,0],[1.3,.9,-.3,2.5]))])
 first = dict(drifting,frames=drifting["frames"][:3])
 stationary_bias = {k:v for k,v in first.items() if k!="offset_drift"}
-wrong,wide,anchored = [x["result"] for x in solve([stationary_bias,first,drifting])]
+wrong,wide,anchored = [x["result"] for x in run_case([stationary_bias,first,drifting])]
 truth = math.atan(1/3)
 assert wrong["phase_rad"][0]>.46
 for result in (wide,anchored):
@@ -1425,14 +1432,14 @@ print("Moving pupil",receiver["expected_e"],receiver["rejected_e"])
 
 model = original_examples["modeexposure"]
 cal = dict(source="synthetic",acceleration_nm_s2=0,sample_error_nm=0)
-shared = solve(dict(model,interpolation="bounded_acceleration",
+shared = run_case(dict(model,interpolation="bounded_acceleration",
                     common_bound=dict(cal,sample_error_nm=25),
                     zones=[dict(z,z_nm=[0,0,0],motion_bound=cal) for z in model["zones"]]))["result"]
 assert shared["coupled"] == [1,1] and shared["rejected_e"] == [0,0]
 assert shared["fractions"][0][0] < .27 and shared["fractions"][0][1] > .73
 print("Common motion",shared["coupled"],shared["fractions"][0])
 
-partial = solve(dict(model,theta_rad=0,zones=[dict(id="known",weight=1,z_nm=[0,0,0])],
+partial = run_case(dict(model,theta_rad=0,zones=[dict(id="known",weight=1,z_nm=[0,0,0])],
                      coverage=dict(source="synthetic",minimum_weight=.8)))["result"]
 assert .359999 < partial["coupled"][0] <= .36
 assert partial["fractions"][1][0]==0 and .04<=partial["fractions"][1][1]<.040001
@@ -1449,7 +1456,7 @@ print("Triangle phase", real, imag)
 motion = {"receiver_uv":{"vertices":[[0,0],[1,0],[1,1],[0,1],[0.4,0.6]],"triangles":[[0,1,4],[1,2,4],[2,3,4],[3,0,4]]},"wavelength_nm":633,"opd_nm":[[0,0,0,0,0],[-633,633,633,-633,-126.59999999999997]],"orders":[[0,0]],"source":"synthetic","exposure":{"times_s":[0,2],"window_s":[0,2],"clock":"synthetic","theta_rad":0,"rate_e_s":1000,"interpolation":"linear"}}
 motion["task"] = "phaseface"
 motion["exposure"]["window_s"] = [1,2]
-tilt = solve(motion)["result"]["modes"][0]
+tilt = run_case(motion)["result"]["modes"][0]
 assert abs(tilt["mean_power"]-.0235580030935)<1e-10
 assert tilt["expected_e"][0]<tilt["expected_e"][1]
 assert abs(sum(tilt["expected_e"])+tilt["rejected_e"]-1000)<1e-9
@@ -1457,28 +1464,27 @@ print("Tilt second lobe",tilt)
 
 twist = {"receiver_uv":{"vertices":[[0,0],[1,0],[1,1],[0,1]],"cells":[[0,1,2,3]]},"wavelength_nm":633,"opd_nm":[[0,0,0,0],[0,0,12,0]],"orders":[[0,0]],"source":"synthetic","exposure":{"times_s":[0,2],"window_s":[0,2],"clock":"synthetic","theta_rad":0,"rate_e_s":1000,"interpolation":"linear"}}
 twist["task"] = "phaseface"
-twisted = solve(twist)["result"]["modes"][0]
+twisted = run_case(twist)["result"]["modes"][0]
 assert abs(twisted["mean_amplitude"][1]-.01488466473903)<1e-12
 assert abs(twisted["mean_power"]-.99977015398737)<1e-12
 
 weighted_case = {"receiver_uv":{"vertices":[[0,0],[1,0],[1,1],[0,1]],"cells":[[0,1,2,3]],"intensity":[0,1,1,0]},"wavelength_nm":633,"opd_nm":[[0,0,0,0],[0,12,12,0],[0,-12,-12,0]],"orders":[[0,0]],"source":"synthetic","exposure":{"times_s":[0,0.001,0.003],"window_s":[0.0005,0.002],"clock":"synthetic","theta_rad":1.5707963267948966,"rate_e_s":1000000,"interpolation":"linear"}}
 weighted_case["task"] = "phaseface"
-second_sensor = solve(weighted_case)["result"]["modes"][0]
+second_sensor = run_case(weighted_case)["result"]["modes"][0]
 assert abs(second_sensor["expected_e"][0]-715.162994723038)<1e-8
 print("Weighted rectangular receiver",second_sensor)
 
-walk = solve({"task":"examples"})["walkoff"]
-slit = solve(dict(walk,slit_nm=[-150000,150000]))["result"]
+walk = run_case({"task":"examples"})["walkoff"]
+slit = run_case(dict(walk,slit_nm=[-150000,150000]))["result"]
 assert abs(slit["reflection"]["slit"]["passed"]-.06281624237677)<1e-11
 assert abs(slit["transmission"]["slit"]["passed"]-.00426966605182)<1e-11
 print("Finite slit",slit["reflection"]["slit"],slit["transmission"]["slit"])
 
-flux = solve(dict(walk,slit_nm=[-150000,150000],angular_samples=128))["result"]["angular"]
+flux = run_case(dict(walk,slit_nm=[-150000,150000],angular_samples=128))["result"]["angular"]
 assert flux["status"] == "sampled" and abs(flux["slit_T"]-.004269727507)<1e-10
 print("Slit normal flux",flux["slit_R"],flux["slit_T"],flux["change"])
 
 
-from os_photonics import solve
 
 def channel(side):
     return dict(side=side, m=0, n=0, polarization="s")
@@ -1498,7 +1504,7 @@ strip = dict(partial_port,fields=dict(Ex_V_m=half_grid(1,5,0),Hy_A_m=half_grid(1
                            exterior_norm_limit_W=.001,source="synthetic strip"))
 octants = {"device":{"task":"cubewave","wavelength_nm":532,"pitch_nm":40,"origin_nm":[20,20,20],"cells":[{"ijk":[0,0,0],"n":[1.8,0.07]},{"ijk":[0,0,1],"n":[1.8,0.07]}],"refine_ijk":[[0,0,1]]},"source":"synthetic","irradiance_W_m2":10000000,"origin_m":[0,0,0],"axes_bench":[[1,0,0],[0,1,0],[0,0,1]],"task":"voxelheat"}
 octants["octant_heat"] = True
-pair_result, strip_result, thermal_result = [r["result"] for r in solve([request,strip,octants])]
+pair_result, strip_result, thermal_result = [r["result"] for r in run_case([request,strip,octants])]
 trials = pair_result["selection"]["trials"]
 assert trials[0]["worst_W"]>.00047
 assert any(t["retained_count"]==4 and 3e-6<t["worst_W"]<4e-6 for t in trials)
@@ -1508,7 +1514,7 @@ assert len(thermal_result["volume"]["power_W"])==16
 assert thermal_result["diagnostics"]["heat_pitch_nm"]==20
 print("Coherence and registration",trials[0]["worst_W"],peak)
 
-pair_slit = solve({"task":"walkoff","source":"synthetic plate","stack":{"wavelength_nm":532,"polarization":"s","angle_deg":45,"substrate_n":1.5,"substrate_thickness_nm":1000000,"coherence":1},"waist_nm":300000,"slit_nm":[420000,750000],"angular_samples":128,"slit_pair":{"source":"synthetic","offset_nm":300000,"fraction":0.5,"mu":[0,0],"radius":1}})["result"]["angular"]
+pair_slit = run_case({"task":"walkoff","source":"synthetic plate","stack":{"wavelength_nm":532,"polarization":"s","angle_deg":45,"substrate_n":1.5,"substrate_thickness_nm":1000000,"coherence":1},"waist_nm":300000,"slit_nm":[420000,750000],"angular_samples":128,"slit_pair":{"source":"synthetic","offset_nm":300000,"fraction":0.5,"mu":[0,0],"radius":1}})["result"]["angular"]
 assert pair_slit["status"]=="sampled"
 lo,hi = pair_slit["pair"]["transmission"]["range"]
 assert .23217<lo<.23219 and .44895<hi<.44898
@@ -1516,6 +1522,8 @@ print("Coherent slit ratio",lo,hi)
 
 calibrated_pair = {"task":"walkoff","source":"synthetic plate","stack":{"wavelength_nm":532,"polarization":"s","angle_deg":45,"substrate_n":1.5,"substrate_thickness_nm":1000000,"coherence":1},"waist_nm":300000,"slit_nm":[420000,750000],"angular_samples":128,"slit_pair":{"source":"synthetic","offset_nm":300000,"fraction":0.5,"mu":[0,0],"radius":1}}
 calibrated_pair["slit_pair"]["reference"] = dict(source="synthetic",range=[.99,1.01])
-bounded = solve(calibrated_pair)["result"]["angular"]["pair"]["transmission"]["range"]
+bounded = run_case(calibrated_pair)["result"]["angular"]["pair"]["transmission"]["range"]
 assert .4048<bounded[0]<bounded[1]<.4078
 print("Reference-constrained slit ratio",bounded)
+
+_worker_scope.close()

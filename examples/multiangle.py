@@ -1,9 +1,18 @@
 """A frozen 36-layer transfer check and a new local search from D490."""
 import json
 from math import sin, sqrt, radians, erfc, log
-from os_photonics import solve
+from os_photonics import session
 from detector_redesign import make_request, detector_curves, interpolate
 
+
+# Reuse the installed JSONL worker for the following sequential cases.
+# Close explicitly so a nonzero worker exit fails this script. The exit
+# hook also releases it on an earlier assertion or exception.
+import atexit
+from contextlib import ExitStack
+_worker_scope = ExitStack()
+atexit.register(_worker_scope.close)
+run_case = _worker_scope.enter_context(session())
 
 request = make_request()
 template = request["stack"]["layers"][:2]
@@ -13,7 +22,7 @@ for angle in (40, 45, 50):
     request["targets"].append(dict(signal, id=f"signal-{angle}",
                                    samples=[dict(s, angle_deg=angle) for s in signal["samples"]]))
 request.update(memory=8, max_evaluations=145, source="synthetic 18 pairs")
-fit = solve(request)["result"]
+fit = run_case(request)["result"]
 candidate = fit["quantized"]
 print(json.dumps(dict(search=fit["status"], starting=fit["initial"]["binding"],
                       local=candidate["training"]["binding"], ticks=candidate["ticks"])))
@@ -29,14 +38,14 @@ for treated in (False, True):
     plate = dict(substrate_n=1.52, layers=layers, substrate_thickness_nm=1e6,
                  coherence=0, back_layers=rear)
     for pol in ("s", "p"):
-        result = solve(dict(task="anglebound", stack=plate, wavelength_nm=532, polarization=pol,
+        result = run_case(dict(task="anglebound", stack=plate, wavelength_nm=532, polarization=pol,
                             range_deg=[40, 50], scale_range=[0.99, 1.01], limit=0.15,
                             max_depth=24, max_intervals=4096))["result"]
         assert result["status"] == "bounded"
     # The rear is independent of the front fabrication run here.
     for angle in ([40, 42.5, 47.5] if treated else [40]):
         thick = dict(plate, layers=[dict(l, thickness_nm=l["thickness_nm"]*1.01) for l in layers])
-        rows = [r["result"] for r in solve([
+        rows = [r["result"] for r in run_case([
             dict(task="bandbound", stack=thick, polarization=p, angle_deg=angle,
                  range_nm=[550, 900], receiver=detector_curves(), max_intervals=2048)
             for p in ("s", "p")])]
@@ -53,7 +62,7 @@ edge = dict(layers=thin, angle_deg=50, polarization="p", substrate_n=1.52,
 for width in (0.005, 0.1):
     spectrum = dict(source="synthetic", shape="gaussian", center_THz=299792.458/532,
                     fwhm_THz=width)
-    fringe = solve(dict(task="etalon", stack=edge, spectrum=spectrum, samples=128))["result"]["rows"][0]
+    fringe = run_case(dict(task="etalon", stack=edge, spectrum=spectrum, samples=128))["result"]["rows"][0]
     assert fringe["changes"]["T"] < 1e-8
     assert (fringe["T"] > 0.15) == (width == 0.005)
     print(json.dumps(dict(fwhm_THz=width, bare_leak=fringe["T"],
@@ -78,7 +87,7 @@ for p in ("s", "p"):
                  substrate_thickness_nm=1e6, back_layers=matched, coherence=1),
                  polarization=p, range_deg=[40, 50], scale_range=[0.99, 1.01],
                  wavelength_nm=532, wavelength_range_nm=[left, right], limit=0.148, max_depth=24, max_intervals=4096)
-    r = solve(model)["result"]
+    r = run_case(model)["result"]
     assert r["status"] == "bounded"
     upper = max(i["max"] for i in r["intervals"])*(1-tail)+tail
     assert upper < 0.15
@@ -88,7 +97,7 @@ for p in ("s", "p"):
 # back and the same incoherent return assumption as the initial study.
 thick_matched = dict(layers=[dict(l, thickness_nm=l["thickness_nm"]*1.01) for l in layers],
                      substrate_n=1.52, substrate_thickness_nm=1e6, coherence=0, back_layers=matched)
-signals = [r["result"] for r in solve([
+signals = [r["result"] for r in run_case([
     dict(task="bandbound", stack=thick_matched, angle_deg=40, polarization=p,
          range_nm=[550, 900], receiver=detector_curves(), max_intervals=4096, tolerance=0.008)
     for p in ("s", "p")])]
@@ -102,7 +111,7 @@ print(json.dumps(dict(matched_signal_40_deg=limits)))
 assert model["polarization"] == "p"
 for radius, expected in ((.001, "bounded"), (.005, "bounded"), (.05, "violation")):
     case = dict(model, layer_radius_nm=[radius]*len(layers)+[0])
-    out = solve(case)["result"]
+    out = run_case(case)["result"]
     print(json.dumps(dict(layer_radius_nm=radius, pump_status=out["status"],
                           peak=out["peak"], unresolved=out["unresolved"])))
     assert out["status"] == expected
@@ -118,10 +127,10 @@ for radius, expected in ((.001, "bounded"), (.005, "bounded"), (.05, "violation"
         rear = [dict(l, thickness_nm=l["thickness_nm"]*scale) for l in matched]
         plate = dict(layers=shifted, back_layers=rear, angle_deg=peak["angle_deg"],
                      substrate_n=1.52, substrate_thickness_nm=1e6, polarization="p")
-        direct = solve(dict(plate, task="backside", wavelength_nm=532, coherence=1))["result"]
+        direct = run_case(dict(plate, task="backside", wavelength_nm=532, coherence=1))["result"]
         assert abs(direct["T"]-peak["value"]) < 1e-10
         pump = dict(source="synthetic", shape="gaussian", center_THz=frequency, fwhm_THz=.005)
-        row = solve(dict(task="etalon", stack=plate, spectrum=pump, samples=128))["result"]["rows"][0]
+        row = run_case(dict(task="etalon", stack=plate, spectrum=pump, samples=128))["result"]["rows"][0]
         assert row["changes"]["T"] < 1e-8 and row["T"] > .15
         print(json.dumps(dict(layer_radius_nm=radius, gaussian_T=row["T"])))
 
@@ -133,7 +142,7 @@ restart["stack"] = dict(request["stack"], layers=[
     dict(l, bounds_nm=[50.05, 109.95]) for l in layers])
 restart["targets"] = [dict(request["targets"][0], weight=1, limit=.12),
                       *request["targets"][1:]]
-run = solve(restart)["result"]
+run = run_case(restart)["result"]
 new = run["quantized"]
 print(json.dumps(dict(restart_ticks=new["ticks"], restart_binding=new["training"]["binding"])))
 assert new["training"]["binding"]["score"] > run["initial"]["binding"]["score"]
@@ -148,7 +157,7 @@ pump_rows = []
 for pol in ("s", "p"):
     audit = dict(model, stack=dict(model["stack"], layers=revised),
                  layer_radius_nm=[.05]*37, polarization=pol)
-    out = solve(audit)["result"]
+    out = run_case(audit)["result"]
     assert out["status"] == "bounded"
     upper = max(row["max"] for row in out["intervals"])*(1-tail)+tail
     assert upper < .15
@@ -160,7 +169,7 @@ for pol in ("s", "p"):
 
 signal_plate = dict(thick_matched,
                     layers=[dict(l, thickness_nm=l["thickness_nm"]*1.01) for l in revised])
-results = solve([dict(task="bandbound", stack=signal_plate, angle_deg=40, polarization=p,
+results = run_case([dict(task="bandbound", stack=signal_plate, angle_deg=40, polarization=p,
                       range_nm=[550, 900], receiver=detector_curves(), max_intervals=4096,
                       tolerance=.008) for p in ("s", "p")])
 band = [sum(row["result"]["mean_T"][i] for row in results)/2 for i in (0, 1)]
@@ -178,7 +187,7 @@ for step in (10, 2):
         weight = w*interpolate(curves["power_W_nm"], w)*interpolate(curves["quantum_efficiency"], w)
         for pol in ("s", "p"):
             rows.append(dict(angle_deg=40, wavelength_nm=w, weight=weight, polarization=pol))
-    check = solve(dict(stress_stack, task="tolerance", samples=rows,
+    check = run_case(dict(stress_stack, task="tolerance", samples=rows,
                        layer_radius_nm=[.05]*37))["result"]
     trial = check["challenges"]["T"]["minus"]
     print(json.dumps(dict(step_nm=step, center=check["nominal"]["T"], stressed_T=trial["T"],
@@ -189,7 +198,7 @@ d = trial["thickness_nm"]
 stress = dict(stress_stack,
               layers=[dict(l, thickness_nm=d[i]) for i, l in enumerate(revised)],
               back_layers=[dict(matched[0], thickness_nm=d[-1])])
-results = solve([dict(task="bandbound", stack=stress, angle_deg=40, polarization=p,
+results = run_case([dict(task="bandbound", stack=stress, angle_deg=40, polarization=p,
                       range_nm=[550, 900], receiver=curves, max_intervals=5200,
                       tolerance=.006) for p in ("s", "p")])
 band = [sum(row["result"]["mean_T"][i] for row in results)/2 for i in (0, 1)]
@@ -203,7 +212,7 @@ for a in (40, 45):
                angle_deg=a, angle_range_deg=[a, a+.01], scale_range=[1.0099, 1.01],
                layer_radius_nm=[.05]*37, range_nm=[550, 900], receiver=curves,
                max_intervals=1000, tolerance=.001)
-    r = solve([dict(box, polarization=p) for p in ("s", "p")])
+    r = run_case([dict(box, polarization=p) for p in ("s", "p")])
     interval = [sum(i["result"]["mean_T"][j] for i in r)/2 for j in (0, 1)]
     assert interval[1] > .70
     assert (interval[0] > .70) == (a == 45)
@@ -214,7 +223,7 @@ for a in (40, 45):
 for extent in (.01, .001):
     joint = dict(box, method="affine", angle_deg=40, angle_range_deg=[40, 40+extent],
                  scale_range=[1.01-extent/100, 1.01], max_intervals=3600)
-    rows = [v["result"] for v in solve([dict(joint, polarization=p) for p in ("s", "p")])]
+    rows = [v["result"] for v in run_case([dict(joint, polarization=p) for p in ("s", "p")])]
     lower = sum(v["mean_T"][0] for v in rows)/2
     gain = sum(v["shared_gain"] for v in rows)/2
     assert lower-gain < .70 and gain > 0
@@ -236,7 +245,7 @@ if __name__ == "__main__":
                         method="affine", max_intervals=480, p_measure_fraction=[.5, .5])
             if lo == 49.5:
                 case["p_probe_edges_nm"] = [550+i*350/64 for i in range(1, 64)]
-            response = solve(case)["result"]
+            response = run_case(case)["result"]
             support.append(dict(angles=[lo, hi], bounds=response["split_support"],
                                 windows=response["windows"]))
             for pol, r in response["polarized"].items():
@@ -298,3 +307,5 @@ if __name__ == "__main__":
         with open(output, "x", encoding="utf8") as stream:
             json.dump(envelope, stream, allow_nan=False, indent=2)
         print(json.dumps(dict(receiver_example=result, partial=mixed)))
+
+_worker_scope.close()
