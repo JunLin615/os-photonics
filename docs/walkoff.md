@@ -672,3 +672,26 @@ possible_layers use this screen with zero-based layer indices.
 同一厚度变化分数 u 对各通道相同。用两端为零的抛物线界收紧最大值，
 再排除上界低于已达到代价的区间。保留并列和未决情况。此方法要求由二阶
 导数上界推导的插值余量，不能直接传入实测中点偏差。
+
+### Restart and stress tests / 接续搜索与失效检查
+
+The first exchange ends with only layer 8 still possible at the maximum
+on the stated grid. Its endpoint attains the upper bound to roundoff.
+The restart section in search.json compares a 12-tick move budget per
+site against proposals capped at three ticks per site. Both start from
+that same checkpoint. The restart uses the coarse grid to decide which
+small moves to pursue, then replays the final geometry at 128/256.
+Inspect sampled for each row. The earlier holdouts are now revisited.
+The four additional stress wavelengths are 580, 575, 570 and 555 nm at
+46°. They are diagnostic probes, without a statistical sampling claim.
+
+In the synthetic replay, 15 more small moves put the original eight
+costs below zero. The margin at 46° / 581.375 nm is only about 0.192 nW.
+A single layer perturbation can reverse it. The 555 nm probe misses
+the target by about 31 nW. These points cannot establish performance
+throughout 550–900 nm. The large move also worsens the four-point maximum.
+
+第一轮接续后，完整单层区间内最坏层为从零计数的 8。第二轮从相同起点比较
+大步调整和小步搜索。原八点通过仍不足以支持采用候选，单层偏差可翻转训练点
+判定，另加的 555 nm 检查也失败。曾查看过的留出点仅列为复查。记录每项实际
+代价、采样状态和最终膜系以便独立复算。
