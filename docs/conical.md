@@ -1,0 +1,97 @@
+# Conical binary gratings / 锥形入射二元光栅
+
+Run `node tests/conical.cjs` in the checkout. The synthetic example has
+nonzero specular conversion as well as nonzero diffracted conversion.
+在仓库根目录执行上述测试。以下为存在镜面及非零级偏振转换的合成例子。
+
+```js
+const solve = require('./os_photonics/conical.cjs')
+const input = {task:'conical',wavelength_nm:600,period_nm:900,angle_deg:25,
+  azimuth_deg:55,thickness_nm:140,fill:0.5,ridge_n:[1.5,0.03],groove_n:1,
+  harmonics:4}
+const result = solve(input)
+const specular = result.orders.find(o=>o.m===0 && o.side==='T')
+console.log(specular.jones[0][1],result.A,result.balance_norm)
+```
+
+At this truncation t_ps ≈ 0.022374 − 0.003936i, A ≈ [0.046038, 0.038806].
+在此截断阶数下，前者为 s 入射到 p 出射的零级透射复振幅，后者为
+纯 p 和纯 s 入射的吸收率。
+
+## Scope and coordinates / 范围与坐标
+
+Use vacuum wavelength and lengths in nm, exp(−iωt), propagation toward +z.
+The period is along x, y is invariant. angle_deg is measured from +z
+in the azimuth plane, signed with magnitude below 90°. azimuth_deg
+runs from +x toward +y. Both default to zero. incident_n and substrate_n
+are positive real constants (default 1). For each rectangular profile
+use thickness_nm, fill in [0,1], ridge_n and groove_n as real n or [n,k]
+(n>0, k≥0), and optional shift_nm toward +x from the centered position.
+For a stack put those profile keys inside layers in +z order with one
+common period. Use isotropic, nonmagnetic media at a single frequency.
+
+采用真空波长，长度为 nm，时间因子 exp(−iωt)，沿 +z 传播。x 周期，
+y 不变。angle_deg 为方位面内相对 +z 的有符号角，绝对值小于 90°。
+azimuth_deg 从 +x 向 +y，角度默认零。两端折射率为正实数，默认 1。
+每层给定厚度、占空比、脊和槽折射率 n 或 [n,k]（n>0，k≥0），可选
+shift_nm 为相对居中的正 x 位移。多层时将上述剖面参数放入沿 +z
+排列的 layers，共用周期。限单频、各向同性、非磁介质。
+
+For each propagating side R or T, the order m conserves ky and adds
+2πm/period to kx. With the [vectororders](vectororders.md) convention
+choose transverse s perpendicular to the order's lateral momentum and
+aligned to the incident s hemisphere, then p = s × direction. At zero
+lateral momentum retain incident s. Use the returned axes, including
+reflected p. Jones rows are outgoing p,s and columns incident p,s.
+Each [real,imaginary] entry includes √(q_out/q_in) with q = |kz|/k₀.
+Reference x=y=0 at the first face for incident and reflected light and
+the last face for transmission. power, R,T,A and layer_absorption are
+per unit incident p and s respectively. For unit complex input v the
+order power is ‖Jv‖² and layer heat fraction is v† layer_loss v.
+balance_norm is the infinity norm of I − Σ J†J − Σ layer_loss.
+
+各传播级守恒 ky，kx 增加 2πm/周期。按 vectororders 约定选与横向
+波矢垂直、朝向入射 s 所在半球的 s，再取 p = s × 传播方向。横向波矢
+为零时沿用入射 s。请使用返回基矢，尤其反射 p。Jones 行为出射 p,s，
+列为入射 p,s，元素按 [实部,虚部] 存储，已含纵向波数模比的平方根。
+入射和反射参考首面，透射参考末面，均取 x=y=0。各功率数组分别
+对应纯 p 和纯 s。任意单位复输入 v 用 ‖Jv‖² 求各级功率，用
+v† layer_loss v 求各层吸收率。balance_norm 检查完整矩阵闭合。
+
+## Numerics and checks / 数值方法与验证
+
+Integrate each binary Fourier coefficient analytically. Use the inverse
+rule for displacement normal to vertical walls. Propagate the coupled
+[Ex,Ey,Z₀Hy,−Z₀Hx] harmonic state by short matrix exponentials (scaled
+infinity norm ≤ 1/2, Taylor degree 16). Convert to scattering matrices
+and double at most 28 times, terminating the stack in outgoing modal
+admittances. Normal flux differences yield the layer loss matrices.
+There is no axial slice parameter. Long phases, near poles and high
+contrast can still require independent checks. The implementation rejects
+ill-conditioned solves, external grazing orders or omitted propagating
+orders. Keep 0 ≤ H = harmonics ≤ 12 (default 4), at most 32 layers
+and layer count times (2H+1)³ ≤ 20000.
+
+解析积分二元剖面傅里叶系数，竖壁法向位移用逆规则。对四分量谐波态
+计算短段矩阵指数（缩放后无穷范数 ≤ 1/2，16 阶泰勒），转为散射矩阵
+并倍增至多 28 次，以出射模态导纳终止。由法向能流差求逐层吸收矩阵。
+无需轴向切片。长相位、近极点和高折射率反差仍需独立核对。病态求逆、
+外端口掠射及传播级覆盖不足会拒绝。截断阶 H 默认 4，允许 0 至 12，
+至多 32 层且层数乘 (2H+1)³ 不超过 20000。
+
+The example's largest propagating Jones Frobenius change for H=2→4,
+4→6, 6→8 and 8→10 was 0.01264, 0.001333, 0.000423 and 0.000184.
+Power closure alone cannot bound Fourier error. Tests also compare
+the first Born derivative against projection of the outgoing free-space
+dyadic onto each local p,s axis for a weak shifted ridge. The finite
+difference uses ±10⁻⁴ permittivity contrast. Other checks include
+arbitrary-azimuth uniform film, coplanar grating and tm, split layers,
+and vectororders at H=2 with 40 axial slices. The latter shares Fourier
+factorization. All examples are numerical, without measured data.
+
+上述例子按 2→4、4→6、6→8、8→10 加密时，各传播级 Jones 的最大
+Frobenius 变化分别为 0.01264、0.001333、0.000423、0.000184。
+功率闭合无法界定傅里叶截断误差。独立一阶 Born 对照用 ±10⁻⁴
+介电常数反差差分，并将自由空间出射格林张量投影到各级局域偏振轴。
+另核验任意方位均匀膜、共面 grating 和 tm、分层复算，以及 H=2、
+40 片的 vectororders（共享傅里叶分解规则）。无实测数据。
