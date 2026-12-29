@@ -2,6 +2,7 @@
 
 // Public synthetic requests. Keep each independent of local files and network.
 module.exports = {
+  bandbound: {"task":"bandbound","stack":{"substrate_n":1,"layers":[{"n":{"source":"synthetic","samples":[[500,2,0],[550,2.1,0],[600,2,0]]},"thickness_nm":115}]},"range_nm":[500,600],"angle_deg":30,"polarization":"s","tolerance":0.025,"max_intervals":128},
   polefit: {"task":"polefit","source":"synthetic","kind":"synthetic","channels":["L","R"],"reference_planes_nm":[0,0],"samples":[{"wavelength_nm":998.003992015968,"S":[[[0,0],[0.9411764705882353,-0.23529411764705882]],[[0.9411764705882353,-0.23529411764705882],[0,0]]]},{"wavelength_nm":999.5002498750625,"S":[[[0,0],[0.5,-0.5]],[[0.5,-0.5],[0,0]]]},{"wavelength_nm":1000,"S":[[[0,0],[0,0]],[[0,0],[0,0]]]},{"wavelength_nm":1000.5002501250625,"S":[[[0,0],[0.5,0.5]],[[0.5,0.5],[0,0]]]},{"wavelength_nm":1002.0040080160321,"S":[[[0,0],[0.9411764705882353,0.23529411764705882]],[[0.9411764705882353,0.23529411764705882],[0,0]]]}],"holdout":[{"wavelength_nm":999.7500624843789,"S":[[[0,0],[0.2,-0.4]],[[0.2,-0.4],[0,0]]]},{"wavelength_nm":1000.2500625156289,"S":[[[0,0],[0.2,0.4]],[[0.2,0.4],[0,0]]]}],"wavelengths_nm":[1000]},
   pmd: {"task":"pmd","solver":"anisotropic","side":"T","wavelength_nm":600,"substrate_n":1,"layers":[{"axis_deg":27,"n_u":1,"n_v":1.5,"thickness_nm":600}]},
   anglebound: {"task":"anglebound","wavelength_nm":532,"polarization":"s","range_deg":[20,50],"limit":0.99,"stack":{"substrate_n":1,"layers":[{"n":4,"thickness_nm":6042.185364184105}]}},

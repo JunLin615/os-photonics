@@ -15,36 +15,11 @@ function bound(n,d,w,pol,a,b,f,g) {
     return {q,y}
   }
   const l=edge(a), h=edge(b)
-  let x=0,y=0,r=0
-  for (let i=d.length;i>=0;i--) {
-    if (i<d.length) {
-      const k=4*pi*d[i]/w
-      const phase=k*(g*l.q[i+1]+f*h.q[i+1])/2
-      const span=k*(g*l.q[i+1]-f*h.q[i+1])/2
-      check(phase<=1e7,'Phase too large to resolve')
-      r+=Math.hypot(x,y)*2*Math.sin(Math.min(pi,span)/2)+1e-12*(1+phase)
-      const c=Math.cos(phase),s=Math.sin(phase)
-      const old=x
-      x=old*c-y*s
-      y=old*s+y*c
-    }
-    // Endpoint extrema are exact: d(log q_i/q_j)/d(s^2)
-    // has constant sign. The p ratio reverses that sign.
-    const u=(l.y[i]-l.y[i+1])/2, v=(h.y[i]-h.y[i+1])/2
-    const t=Math.tanh((u+v)/2), delta=Math.tanh(Math.abs(u-v)/2)
-    const den=(1+t*x)**2+(t*y)**2-(t*r)**2
-    if (den<=1e-12 || delta>=1) return [0,1]
-    // Image of the disk under (z+t)/(1+t z). Compose with a
-    // bounded residual real shift using the hyperbolic addition law.
-    x=((x+t)*(1+t*x)+t*(y*y-r*r))/den
-    y=y*(1-t*t)/den
-    r=r*(1-t*t)/den+2*delta/(1-delta)+1e-12
-    if (![x,y,r].every(Number.isFinite)) return [0,1]
-    if (r>=1+Math.hypot(x,y)) { x=0; y=0; r=1 }
-  }
-  const m=Math.hypot(x,y)
-  if (m-r>1) return [0,1]
-  return [Math.max(0,m-r)**2,Math.min(1,m+r)**2]
+  // The derivative of log(q_i/q_j) in sin²(angle) has constant sign.
+  // For p the ratio is inverted and multiplied by a constant.
+  const interfaces=n.slice(1).map((_,i)=>[l,h].map(e=>(e.y[i]-e.y[i+1])/2))
+  const phases=d.map((v,i)=>[f*h.q[i+1],g*l.q[i+1]].map(z=>4*pi*v*z/w))
+  return require('./reflectiondisk.cjs')(interfaces,phases)
 }
 
 module.exports=function anglebound({stack,wavelength_nm:w,polarization,range_deg,

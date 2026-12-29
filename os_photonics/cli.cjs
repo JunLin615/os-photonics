@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  bandbound: () => require("./bandbound.cjs"),
   polefit: () => require("./polefit.cjs"),
   pmd: () => require("./pmd.cjs"),
   anglebound: () => require("./anglebound.cjs"),

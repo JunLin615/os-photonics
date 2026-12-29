@@ -67,3 +67,11 @@ if __name__ == "__main__":
         print(json.dumps(dict(polarization=pol, peak=joint["peak"],
                               rectangles=len(joint["intervals"]),
                               upper=max(i["max"] for i in joint["intervals"]))))
+
+    signal = [r["result"] for r in solve([
+        dict(task="bandbound", stack=wide["stack"], angle_deg=45, polarization=pol,
+             range_nm=[550, 900], tolerance=0.02, max_intervals=512) for pol in ("s", "p")])]
+    assert all(s["status"] == "bounded" for s in signal)
+    assert signal[0]["mean_T"][1] < 0.70
+    assert sum(s["mean_T"][0] for s in signal)/2 > 0.70
+    print(json.dumps(dict(uniform_nm_signal=[s["mean_T"] for s in signal])))

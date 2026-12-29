@@ -114,6 +114,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Design and data / 设计和数据
 
+- [bandbound](docs/bandbound.md) · Uniform spectral mean bounds / 等波长权重的宽带透射范围
 - [anglebound](docs/anglebound.md) · Power limits over continuous incidence angles / 连续角度区间功率限值
 - [jointfit](docs/jointfit.md) · Joint power and ellipsometry calibration / 功率与椭偏联合校准
 - [recipe](docs/recipe.md) · Grouped coating thickness search / 膜层分组厚度搜索
