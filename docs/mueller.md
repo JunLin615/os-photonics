@@ -1,0 +1,83 @@
+# Mueller reconstruction / 穆勒矩阵重建
+
+```python
+from os_photonics import solve
+states = [[1,0,0,0], [1,1,0,0], [1,0,1,0], [1,0,0,1]]
+rows = [dict(id=f"{i}-{j}", split="fit", incident_W=s,
+             response=[x/2 for x in a], power_W=0.25, sigma_W=0.01)
+        for i, s in enumerate(states) for j, a in enumerate(states)]
+rows.append(dict(id="blind", split="holdout", incident_W=[1,0,0,-1],
+                 response=[0.5,0,0,-0.5], power_W=0.24, sigma_W=0.01))
+case = dict(task="mueller", source="generated", kind="synthetic",
+            instrument="ideal", specimen="sample", observations=rows)
+out = solve(case)["result"]
+print(out["matrix"][0][0], out["depolarization_index"], out["holdout_chi2"])
+# 0.5, 0, 1 (up to rounding)
+```
+
+## Measurements and fit
+
+Use [polarimetry](polarimetry.md) conventions and one common wavelength band,
+aperture, incidence, propagation direction and pair of reference planes. Supply
+the calibrated incident [I,Q,U,V] in W at the sample and a dimensionless passive
+analyzer first row a at its output. Both use fixed laboratory x,y power waves
+with exp(−iωt) and Cxy=(U+iV)/2. Under Jones diag(1,i), U′=V and V′=−U.
+Convert both generator and analyzer calibrations if the circular sign differs.
+
+The predicted power is a M S. Each reading needs a unique id, dark-corrected
+power_W and positive absolute standard uncertainty sigma_W. Use kind measured
+or synthetic. Reserve independent holdout readings before fitting. Distinct ids
+cannot guarantee independence. The synthetic example uses a half-throughput
+complete depolarizer. Its blind reading lies 1σ below prediction.
+
+Only fit readings enter the column-pivoted Householder QR. Row coefficients are
+a[i] S[j]/σ in row-major order. The pivot cutoff is rank_rtol (default 1e−12)
+times the first pivot. Rank below 16 yields no matrix. Inspect condition_inf_R
+and the pivots. sigma_matrix contains marginal standard errors from the row norms
+of the inverse triangular factor, reordered to match M. Assume independent power
+errors and exact calibrations. The entries can be correlated. No residual rescaling
+or generator/analyzer uncertainty is included. Each split reports Σz² with
+z=(prediction−reading)/σ. The holdout score excludes fit uncertainty.
+
+## Physical diagnostics
+
+Let B be the identity and the Q,U,V matrices with diagonals (1,−1) for Q,
+off-diagonal pairs (1,1) for U and (i,−i) for V, other entries zero. Compute
+H=Σ M[i,j] (B[j]ᵀ ⊗ B[i])/4. Its eigenvalues sum to M00. Nonnegative values
+permit a statistical mixture of Jones transformations. Separately, the extrema
+of transmitted power fraction M00 ± norm(M01,M02,M03) must lie in [0,1] for
+the selected passive channel. The absolute physical_tol (default 1e−12) allows
+numerical error in both checks. No projection or clipping is applied.
+
+For positive M00 the depolarization index is the norm of the other 15 entries
+divided by √3 M00. Zero denotes a complete depolarizer and one a nondepolarizing
+physical map. Complex conjugation flips V while preserving every polarization
+length, yet has minimum H eigenvalue −0.5. Inspect the physical diagnostics before
+interpreting the index. The tolerance does not quantify statistical significance.
+
+## 观测与重建
+
+沿用 [偏振测量](polarimetry.md) 的约定，固定波段、孔径、入射条件、传播方向及输入输出参考面。
+incident_W 为样品入射侧已标定的 [I,Q,U,V] 功率，单位 W。response 为输出侧无源分析器的
+无量纲穆勒首行。两端均按实验室 x、y 功率波定义，采用 exp(−iωt)，Cxy=(U+iV)/2。
+Jones 矩阵 diag(1,i) 给出 U′=V、V′=−U。异号约定须同时转换输入态和分析器。
+
+预测功率为 a M S。各读数保留唯一 id、扣暗背景功率和正的绝对标准不确定度，均以 W 计。
+标明实测 measured 或合成 synthetic。预先留出独立观测，编号不同无法保证统计独立。
+合成例为透过率一半的完全退偏器，留出读数比预测低一个标准差。
+
+仅拟合组参与按标准差白化的列主元 QR 分解。秩阈值为首主元乘 rank_rtol（默认 1e−12）。
+秩不足 16 时不给矩阵。检查三角因子的无穷范数条件数和主元。sigma_matrix 由逆三角因子
+各行范数还原，给出各元素的边际标准误。假定功率误差独立、标定精确，矩阵元素可能相关。
+未按残差缩放，也未传播输入态及分析器的标定误差。各组分别累加标准化残差平方，
+残差取预测减读数，留出分数未计拟合不确定度。
+
+## 物理性
+
+按上式构造相干矩阵 H，特征值之和为 M00。半正定对应可用 Jones 变换的统计混合表示。
+另行检查首行决定的功率比上下界是否在 [0,1]。两项均使用绝对容差 physical_tol（默认 1e−12），
+超限标记异常并保留原估计。该容差不代表统计显著性。
+
+M00 为正时，退偏指数为其余 15 元素的二范数除以 √3 M00。对物理可实现的变换，
+零代表完全退偏，一代表不退偏。复共轭只翻转 V，保持所有偏振长度，但 H 最小特征值为 −0.5。
+解读退偏指数前应先核查物理性。
