@@ -81,6 +81,39 @@ def observations(table, *, split, quantity):
     return result
 
 
+def rectangular_band(rows, *, source, coordinate, width, bins,
+                     angle_width_deg=0, angle_bins=1):
+    """Expand point observations into uniform incoherent midpoint quadrature."""
+    if not isinstance(source, str) or not source.strip() or coordinate not in ("nm", "cm^-1"):
+        raise ValueError("specify band provenance and nm or cm^-1")
+    for span, n in ((width, bins), (angle_width_deg, angle_bins)):
+        if not (0 <= span < math.inf and type(n) is int and n >= 1
+                and ((span == 0) == (n == 1))):
+            raise ValueError("use one bin for zero width and at least two otherwise")
+    result = []
+    for row in rows:
+        if "instrument_band" in row or not row["samples"]:
+            raise ValueError("expected unbroadened observations")
+        expanded = []
+        for s in row["samples"]:
+            w, angle = s["wavelength_nm"], s["angle_deg"]
+            center = w if coordinate == "nm" else 1e7/w
+            if not (width/2 < center < math.inf and abs(angle)+angle_width_deg/2 < 90):
+                raise ValueError("band extends outside the physical coordinate range")
+            for i in range(bins):
+                x = center+width*((i+0.5)/bins-0.5)
+                wave = x if coordinate == "nm" else 1e7/x
+                for j in range(angle_bins):
+                    a = angle+angle_width_deg*((j+0.5)/angle_bins-0.5)
+                    expanded.append(dict(s, wavelength_nm=wave, angle_deg=a,
+                                         weight=s["weight"]/(bins*angle_bins)))
+        band = dict(source=source, coordinate=coordinate, width=width, bins=bins,
+                    angle_width_deg=angle_width_deg, angle_bins=angle_bins,
+                    nominal_samples=row["samples"])
+        result.append(dict(row, samples=expanded, instrument_band=band))
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path")
