@@ -63,7 +63,7 @@ if __name__ == "__main__":
         return instrument(model, dict(signal_profile=model["signal_profile"],
                           scale_range=[1.0099, 1.01],
                           pump=[dict(power_W=.001, wavelength_nm=532, polarization="p", **angle)],
-                          signal=[dict(power_W=1e-9, polarization="unknown", **angle)]))
+                          signal=[dict(power_W=5e-10, polarization=p, **angle) for p in ("p", "s")]))
 
     assert read(angle_deg=45.2)["signal"]["uncovered_W"] == 0
     for d in (1, -1):
@@ -82,6 +82,7 @@ if __name__ == "__main__":
     # Evaluate the two settled directions separately. The light may have
     # any angular distribution inside the stated support.
     ticks = operating_ticks(fit, read, .05)
+    print(json.dumps(dict(balanced=ticks, interval=read(angle_range_deg=[44.5, 45]))))
     assert [r["tick"] for r in ticks] == list(range(4443, 4448))
     assert not operating_ticks(fit, read, .08)
     controlled = operating_ticks(fit, read, .08, (1,))

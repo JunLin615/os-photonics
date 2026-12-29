@@ -114,14 +114,14 @@ calibrated stage for the synthetic reference and receiver. See the
 [reversal model](feasible.md). A ray may supply angle_range_deg in place
 of angle_deg. No interpolation across gaps. The command grid is 0.01°
 from 44 to 45.2°. Require pump T ≤ 0.15 for 532 nm p and a detected
-fraction ≥ 0.70 for the fixed signal profile and either polarization.
+fraction ≥ 0.70 for the fixed signal profile and equal incoherent s,p powers. Unknown polarization can lower the guaranteed signal.
 Evaluate each allowed approach separately with a bounded beam half-angle.
 For this table the qualifying incidence band in this neighborhood is
 44.5–45°. Erode both ends by the half-angle and subtract each possible
 stage shift, then intersect over approaches. This independently checks
 the tick search. A missing certificate can result from a loose table.
 
-合成校准盒给出正向修正约 [0.12422,0.17578]°，反向约
+信号按非相干 s、p 等功率合成，不适用于偏振未知的保证。合成校准盒给出正向修正约 [0.12422,0.17578]°，反向约
 [0.42422,0.47578]°。光束半角 0.05°，两个方向都要成立时，
 编码器 44.43–44.47° 五个格点满足表中界限。半角增至 0.08°
 则没有可证格点，若规定仅正向到达，可保留 44.46–44.74°。
