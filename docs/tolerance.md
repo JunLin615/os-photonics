@@ -101,3 +101,35 @@ only. Inferring production yield requires representative process data.
 负膜厚输入无效。其他超限情况保留预测和原因。pass 要求全部采样点
 合格，pass_fraction 是合格点的归一化权重之和。推断生产良率仍需
 有代表性的工艺数据。
+
+## Finite plates and correlated spectral changes / 双面板与谱段公差
+
+Set substrate_thickness_nm to use [backside](backside.md) for each
+assessment. All layer vectors run from the front coating through back_layers
+in deposition list order, excluding the substrate. Old tolerance calculations
+ignored rear fields. A sample may override coherence.
+
+Optional samples=[{wavelength_nm,angle_deg,polarization,weight}, …] replaces
+the single input condition by a normalized weighted **mean power**. All limits
+then apply to the mean for each spatial point. With samples, sensitivities use
+analytic thickness derivatives and omit finite-difference curvature. Without
+samples, the original step refinement and curvature checks remain available.
+
+layer_radius_nm requests a local challenge about the nominal stack for each
+of R,T,A. Form the weighted derivative first. Add or subtract each independent
+radius times the sign of the corresponding derivative, then recompute the
+actual stack including its process violations. linear_change is the sum of
+absolute slope times radius. minus and plus are evaluations, not bounding
+extrema. For a zero slope at an extremum the first-order challenge is blind.
+
+Run `python examples/multiangle.py`. In the revised 37-coating plate, both
+faces at +1%, 40° incidence and incoherent signal returns, the 2 nm detector
+quadrature selects +0.05 nm on all front layers and −0.05 nm on the back
+to reduce T. The continuous spectral integral on that one challenged stack
+is about 0.70169–0.70658. This check says nothing about the untested offsets,
+all incident angles together or production yield.
+
+使用 samples 时先按测量或探测权重平均各波长功率及其厚度导数，再为
+每个功率量选择一组所有波长共享的偏差。对正负扰动分别复算实际膜系。
+局部梯度只生成试验点，不能证明最坏情况。上述例子只验证单组偏差的
+连续波段积分，不能推广为所有角度和各层误差下的保证。

@@ -61,3 +61,23 @@ for (const invalid of [{scenarios:[{id:'bad',delta_nm:[1]}]},
   try { tolerance({...input,...invalid}) } catch (e) { rejected = e instanceof RangeError }
   expect(rejected)
 }
+
+// Averaging individual extrema is not a realizable plate perturbation.
+const plate={substrate_n:1.5,substrate_thickness_nm:1e6,coherence:.3,
+  layers:[layer(60)],back_layers:[{n:[1.28,.01],thickness_nm:104}],
+  layer_radius_nm:[.01,.03]}
+const samples=[{angle_deg:25,wavelength_nm:500,polarization:'s',weight:3},
+  {angle_deg:42,wavelength_nm:640,polarization:'p',weight:1,coherence:0}]
+const study=tolerance({...plate,samples})
+const cases=samples.map(row=>tolerance({...plate,...row,step_nm:.001}))
+for(const k of ['R','T','A']) {
+  const point=row=>row.nominal[k]
+  near(study.nominal[k],.75*point(cases[0])+.25*point(cases[1]),1e-12)
+  for (const i of [0,1]) {
+    const g=row=>row.sensitivities[i].slope_per_nm[k]
+    near(g(study),.75*g(cases[0])+.25*g(cases[1]),1e-9)
+  }
+  const {linear_change,minus,plus}=study.challenges[k]
+  near((plus[k]-minus[k])/2,linear_change,1e-9)
+}
+expect(study.sensitivities[1].stencil==='analytic')

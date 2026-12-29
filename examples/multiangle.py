@@ -2,7 +2,7 @@
 import json
 from math import sin, sqrt, radians, erfc, log
 from os_photonics import solve
-from detector_redesign import make_request, detector_curves
+from detector_redesign import make_request, detector_curves, interpolate
 
 
 request = make_request()
@@ -161,3 +161,32 @@ results = solve([dict(task="bandbound", stack=signal_plate, angle_deg=40, polari
 band = [sum(row["result"]["mean_T"][i] for row in results)/2 for i in (0, 1)]
 assert band[0] > .70
 print(json.dumps(dict(reserved_signal_40_deg=band)))
+
+
+# One set of offsets must act on the whole signal spectrum.
+curves = detector_curves()
+stress_stack = dict(signal_plate, back_layers=[
+    dict(l, thickness_nm=l["thickness_nm"]*1.01) for l in matched])
+for step in (10, 2):
+    rows = []
+    for w in range(550+step//2, 900, step):
+        weight = w*interpolate(curves["power_W_nm"], w)*interpolate(curves["quantum_efficiency"], w)
+        for pol in ("s", "p"):
+            rows.append(dict(angle_deg=40, wavelength_nm=w, weight=weight, polarization=pol))
+    check = solve(dict(stress_stack, task="tolerance", samples=rows,
+                       layer_radius_nm=[.05]*37))["result"]
+    trial = check["challenges"]["T"]["minus"]
+    print(json.dumps(dict(step_nm=step, center=check["nominal"]["T"], stressed_T=trial["T"],
+                          linear=check["challenges"]["T"]["linear_change"])))
+    assert trial["pass"] and trial["T"] < check["nominal"]["T"]
+
+d = trial["thickness_nm"]
+stress = dict(stress_stack,
+              layers=[dict(l, thickness_nm=d[i]) for i, l in enumerate(revised)],
+              back_layers=[dict(matched[0], thickness_nm=d[-1])])
+results = solve([dict(task="bandbound", stack=stress, angle_deg=40, polarization=p,
+                      range_nm=[550, 900], receiver=curves, max_intervals=5200,
+                      tolerance=.006) for p in ("s", "p")])
+band = [sum(row["result"]["mean_T"][i] for row in results)/2 for i in (0, 1)]
+assert band[0] > .70 and band[0] < trial["T"] < band[1]
+print(json.dumps(dict(stress_signal_40_deg=band)))
