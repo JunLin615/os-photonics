@@ -82,3 +82,32 @@ individual cells resolve a skin depth or that transverse walls are distant.
 真空中 300 nm 厚均匀吸收层的横向离散正弦模可独立对应到斜入射薄膜。
 按上式匹配横向动量。纵向间距从 15 nm 减半到 7.5 nm，TE 与 TM 吸收率
 绝对误差均降至约四分之一。能量闭合不能保证已分辨趋肤深度或排除横向壁影响。
+
+
+## Cartesian heat transfer / 笛卡尔热源
+
+```python
+from os_photonics import solve
+case = solve(dict(task="examples"))["guideheat"]
+source = dict(length_y_m=1e-4, incident_W=1e-3, reference_m=[0, 0, 0])
+r = solve(dict(case, polarization="TM", exchange=source))["result"]
+print(r["exchange"]["total_W"], r["exchange"]["grid"]["shape"])
+```
+
+reference_m in the bench frame locates x = 0, the middle of the
+extrusion along y and the first row centre at z = 0, independent of
+launch side. The optical solution retains 1 W/m normalization. Only
+exchange quantities use the specified total incident watts over the
+uniform length_y_m. Each cell is quartered in x,z. TE loss is uniform.
+Each TM face contribution is uniform on the adjacent material half-cell
+and split equally between its two quarters. This retains the first
+moments of that discrete distribution. The receiver uses SI lengths,
+generation_W_m3 and x-fastest order. Its origin is the lower corner.
+This mapping makes no claim about finer physical variations.
+
+运行 `python examples/guide_exchange.py`，另需固定版本的 OS Physics。
+合成 TM 输入 1 mW、沿 y 长 0.1 mm，单格吸收约 10.205 µW。
+热网格为 16×1×6，沿 x、z 分辨每个光学单元的左右与前后半格。
+从另一端激励时，在此对称样例中 z 向热矩反转。对固定一侧温度、
+其余面绝热的均匀导热体，检查环境功率和对面平均温升。电磁场仍按
+1 W/m 归一化。热网格加密没有改变原光学网格分辨率。
