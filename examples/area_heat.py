@@ -6,7 +6,7 @@ from os_photonics import solve
 from os_physics import solve as physics
 
 request = solve({"task": "examples"})["pupilheat"]
-request.update(origin_m=[2e-7, 2e-7, 0], footprints=True)
+request.update(origin_m=[2e-7, 2e-7, 0], footprints=True, diagonal='02')
 request["device"].update(dx_nm=400, dy_nm=400, ex=[[[0, 0]]*4],
                          ey=[[[a*1e6, 0] for a in (2.6, 2.8, 1.4, 1.2)]])
 length, width = 1.6e-6, 4e-7
@@ -28,7 +28,8 @@ def weight(x, y, dx, dy):
     return (a+b)/2-positive
 
 
-for resolution in (1, 2, 4):
+errors = []
+for resolution in (1, 2, 4, 8):
     result = solve(dict(request, subdivisions=resolution))["result"]
     heat = result["heat"]
     dx, dy = (math.hypot(*v) for v in heat["cell_edges_m"])
@@ -40,5 +41,12 @@ for resolution in (1, 2, 4):
     expected = sum(q*weight(x, y, dx, dy)
                    for q, (x, y, _) in zip(heat["power_W"], heat["points_m"]))
     assert abs(p[2]-expected) < 1e-15
-    print(json.dumps(dict(subdivisions=resolution, node2_W=p[2],
+    direct = result["continuous"]
+    ref = direct["nodal_power_W"][2]
+    assert abs(ref-.00037855475312870325)<1e-15
+    assert abs(sum(direct["nodal_power_W"])-heat["total_W"])<1e-15
+    errors.append(abs(p[2]-ref))
+    print(json.dumps(dict(subdivisions=resolution, node2_W=p[2],continuous_W=ref,bias_W=p[2]-ref,
                           weight_error_W=p[2]-expected, total_W=sum(p))))
+
+assert all(a>b for a,b in zip(errors,errors[1:]))

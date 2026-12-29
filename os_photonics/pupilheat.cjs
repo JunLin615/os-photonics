@@ -88,13 +88,15 @@ function spectrum(device,h,w) {
 
 // Exact rectangular cell averages of the finite Fourier series of |E|².
 // Retain all difference orders, including those beyond the input Nyquist.
-function integrate(terms,nx,ny,sub) {
+function integrate(terms,nx,ny,sub,accumulate) {
   const coeff=new Map();
   terms.forEach((A,i)=>{
     for (let j=0;j<=i;j++) {
       const B=terms[j], k=A.k-B.k, l=A.l-B.l;
       const key=k+','+l;
-      const value=scale(productMean(A,B),(i===j?1:2)*sinc(k/nx)*sinc(l/ny));
+      const phasor=scale(productMean(A,B),i===j?1:2);
+      if(accumulate)accumulate(k,l,phasor);
+      const value=scale(phasor,sinc(k/nx)*sinc(l/ny));
       const old=coeff.get(key);
       coeff.set(key,{k,l,c:old?add(old.c,value):value});
     }
@@ -111,7 +113,21 @@ function integrate(terms,nx,ny,sub) {
   return map;
 }
 
-module.exports=function pupilheat({device,origin_m,axes_bench,source,subdivisions=1,balance_rtol=1e-8,footprints=false}) {
+// First moments and diagonal linear basis over one periodic rectangle.
+// min(u,v) = integral from 0 to 1 of 1[u>=t] 1[v>=t] dt.
+function loads(k,l,c,reverse){
+  if(reverse)l=-l;
+  const a=k?1/(tau*k):0,b=l?1/(tau*l):0;
+  const total=!k&&!l?c[0]:0;
+  const x=l?0:k?c[1]*a:total/2;
+  const y=k?0:l?c[1]*b:total/2;
+  const m=k&&l?-c[0]*a*b*(k+l===0?2:1):k||l?
+    -c[0]*(a*a+b*b)+c[1]*(a+b)/2:total/3;
+  const v=[total-x-y+m,x-m,m,y-m];
+  return reverse?v.reverse():v;
+}
+
+module.exports=function pupilheat({device,origin_m,axes_bench,source,subdivisions=1,balance_rtol=1e-8,footprints=false,diagonal}) {
   if (typeof footprints!=="boolean") throw Error("footprints must be boolean");
   axesCheck(axes_bench);
   if (!vec3(origin_m) || typeof source!=='string' || !source.trim()) throw Error('expected origin and source');
@@ -123,6 +139,8 @@ module.exports=function pupilheat({device,origin_m,axes_bench,source,subdivision
   const {terms,indices}=spectrum(device,h,w);
   const nx=w*subdivisions, ny=h*subdivisions;
   const dx=device.dx_nm*1e-9/subdivisions, dy=device.dy_nm*1e-9/subdivisions;
+  if(diagonal!==undefined&&!["02","13"].includes(diagonal))throw Error("Use diagonal 02 or 13");
+  const nodal=array(4,()=>0),layer_nodal_W=[];
   const power_W=array(nx*ny,()=>0);
   const layer_maps_W=[], layer_error_W=[];
   let clipped_W=0, depth=0;
@@ -131,7 +149,12 @@ module.exports=function pupilheat({device,origin_m,axes_bench,source,subdivision
     depth+=d*1e-9;
     // Dissipated density k0 Im(epsilon_r) |E|²/(2 Z0) times volume.
     const factor=tau*d/device.wavelength_nm*n*k/Z0*dx*dy;
-    const map=factor?integrate(list,nx,ny,subdivisions):array(nx*ny,()=>0);
+    const row=array(4,()=>0);
+    const collect=diagonal?(k,l,z)=>{
+      const c=mul(z,cis(-Math.PI*(k/w+l/h)));
+      loads(k,l,c,diagonal==="13").forEach((v,i)=>{row[i]+=v;});
+    }:null;
+    const map=factor?integrate(list,nx,ny,subdivisions,collect):array(nx*ny,()=>0);
     let sum=0;
     map.forEach((value,i)=>{
       const raw=value*factor;
@@ -140,6 +163,14 @@ module.exports=function pupilheat({device,origin_m,axes_bench,source,subdivision
       sum+=map[i];
       power_W[i]+=map[i];
     });
+    if(diagonal){
+      row.forEach((v,i)=>{
+        const raw=v*factor*nx*ny;
+        if(raw<0)clipped_W-=raw;
+        nodal[i]+=row[i]=Math.max(0,raw);
+      });
+      layer_nodal_W.push(row);
+    }
     layer_maps_W.push(map);
     layer_error_W.push(sum-ref.input_power_w*ref.layer_A[m]);
     return sum;
@@ -164,7 +195,21 @@ module.exports=function pupilheat({device,origin_m,axes_bench,source,subdivision
   if (centroid_m && !vec3(centroid_m)) throw Error('unresolved centroid');
   const heat={frame:'bench',source,points_m,power_W,total_W};
   if (footprints) heat.cell_edges_m=[X.map(v=>v*dx),Y.map(v=>v*dy)];
-  return {heat,centroid_m,
+  const extra={};
+  if(diagonal){
+    const corners=[[0,0],[1,0],[1,1],[0,1]];
+    const nodes_m=corners.map(([u,v])=>origin_m.map((p,j)=>
+      p+(u*w-.5)*device.dx_nm*1e-9*X[j]+(v*h-.5)*device.dy_nm*1e-9*Y[j]));
+    const triangles=diagonal==="02"?[[0,2,1],[0,3,2]]:[[0,3,1],[1,3,2]];
+    const sum=nodal.reduce((a,b)=>a+b,0);
+    if(!nodes_m.every(vec3)||!(Math.abs(sum-total_W)<=balance_rtol*ref.input_power_w))
+      throw Error("Unresolved continuous nodal projection");
+    const center=sum?origin_m.map((v,j)=>v+nodal.reduce((s,p,i)=>
+      s+(nodes_m[i][j]-v)*(p/sum),0)):null;
+    extra.continuous={nodes_m,triangles,nodal_power_W:nodal,layer_nodal_W,
+      centroid_m:center,balance_error_W:sum-total_W};
+  }
+  return {heat,centroid_m,...extra,
     shape:[ny,nx],layer_maps_W,layer_power_W,layer_error_W,balance_error_W,
     input_power_w:ref.input_power_w,layer_A:ref.layer_A,
     diagnostics:{...ref.diagnostics,clipped_W,cell_radius_m:Math.hypot(dx,dy)/2,

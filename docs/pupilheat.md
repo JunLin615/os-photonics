@@ -103,3 +103,32 @@ Set footprints=true to include cell_edges_m in heat. The vectors are the full x 
 [The area test](../examples/area_heat.py) integrates a triangle's nodal weight min(x/L,y/W) analytically over rectangles. With one subdivision, treating cells as points assigns 438.58 µW to that node. Integrating each cell's uniform density instead gives 376.72 µW. At four subdivisions, the latter is 378.45 µW. Even an exact overlap integral cannot reconstruct within-pixel illumination. Refine the source grid separately.
 
 有限面积输出保留中心及每个像素的积分瓦数，并给出两条完整边向量（米）。叉积指向膜系内部，须与接收面外法向相反。接收端采用均匀像素功率密度，能消除点采样跨越网格边界时的部分分配偏差，无法恢复像素内部的照明变化。仍需检查细分与覆盖。
+
+## Direct nodal loads / 连续分布的节点积分
+
+Optionally set diagonal="02" or "13" for a rectangular two-triangle
+thermal receiver spanning one periodic cell. continuous reports its
+bench nodes_m, triangles (outward normal opposite the incident axis),
+nodal_power_W, layer_nodal_W, centroid_m and balance_error_W. Nodes
+are (0,0), (1,0), (1,1), (0,1) in normalized coordinates u,v starting
+half a native pixel before the first sample in both directions.
+Use this load vector on that exact mesh only. Do not add it to the
+ordinary heat map.
+
+For diagonal 02 the four linear shape functions are 1−u−v+m,
+u−m, m, v−m, where m=min(u,v). Integrate each Fourier difference
+order before pixel averaging. With exp(2πi(ku+lv)) the integral
+against m is 1/3 at DC. If just k is nonzero it is
+−1/(2πk)²−i/(4πk), likewise for l. For both nonzero it is
+−(1+δ[k+l=0])/(4π²kl). This follows by integrating over the
+nested squares [t,1]² from t=0 to 1. Reflect v for diagonal 13.
+This removes the finite-area uniform-density approximation for
+the supplied spectrum. It cannot restore unsampled optical modes.
+
+运行 node tests/fourierheat.cjs。两束横电波对应 (1,−1)、(−1,1)
+级次，深度响应相同，归一横向吸收为 1+cos(4π(u−v))。
+对角线 02 的两端各得 1/3+1/(8π²)，换对角线 13 后两端
+各得 1/3−1/(16π²)。另用 python examples/area_heat.py 比较
+Physics 均匀像素映射。原非均匀例右上节点连续积分值为
+378.554753 µW，改变像素细分不会改变这个积分。吸收热源仍被
+压到入射面，未约束深度投影误差。
