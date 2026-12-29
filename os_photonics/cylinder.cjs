@@ -40,9 +40,137 @@ function irregular(x,order) {
   return y
 }
 
+// Gauss-Legendre nodes in normalized radial distance.
+// Jacobian. Newton iteration uses Legendre polynomials by recurrence.
+function quadrature(n) {
+  return Array.from({length:n},(_,i) => {
+    let x = Math.cos(pi*(i+0.75)/(n+0.5))
+    for (let j=0; j<30; j++) {
+      let P = 1, prev = 0
+      for (let l=1; l<=n; l++) {
+        const next = ((2*l-1)*x*P-(l-1)*prev)/l
+        prev = P
+        P = next
+      }
+      const derivative = n*(prev-x*P)/(1-x*x)
+      if (Math.abs(P/derivative)<2e-15) {
+        return {mu:x,weight:2/((1-x*x)*derivative**2)}
+      }
+      x -= P/derivative
+    }
+    throw new RangeError('Angular quadrature did not converge')
+  })
+}
+
+function fields({points_nm=[],radial_nodes,orders,interior,k,x,eps,radius_nm,
+  background_n,polarization,angle_deg,absorption_nm}) {
+  check(Array.isArray(points_nm) && points_nm.length<=4096,'Expected up to 4096 x,z samples')
+  const alpha = angle_deg*pi/180
+  const Z = 376.730313668/background_n
+  const te = polarization==='TE'
+  const incident_irradiance_W_m2 = te ? 1/(2*Z) : Z/2
+  const iTimes = ([a,b]) => [-b,a]
+  const phases = [[1,0],[0,1],[-1,0],[0,-1]]
+  const zero = [0,0]
+
+  // u = k r. Each mode holds the scalar, radial derivative with respect
+  // to u, and m times the scalar divided by u. Handle m=1 at the origin.
+  function radial(rho,inside) {
+    const u = x*rho
+    const y = inside ? null : irregular(u,orders.length-1)
+    let f = 1
+    return orders.map(({m,a}) => {
+      let scalar, dr, tangential
+      if (inside) {
+        const {j,d} = regular(m,scale(eps,u*u))
+        const b = interior[m]
+        const r = m ? rho**(m-1)/x : 0
+        scalar = scale(mul(b,j),rho**m)
+        dr = scale(mul(b,d),m ? r : u ? 1/u : 0)
+        tangential = scale(mul(b,j),m*r)
+      } else {
+        // Only the scattered wave here. Add the exact incident wave below.
+        const {j,d} = regular(m,[u*u,0])
+        scalar = mul(a,[f*j[0],y[m]])
+        dr = scale(mul(a,[f*d[0],m*y[m]-u*y[m+1]]),1/u)
+        tangential = scale(scalar,m/u)
+        f *= u/(2*(m+1))
+      }
+      const phase = scale(phases[m%4],m ? 2 : 1)
+      return [scalar,dr,tangential].map(z => mul(phase,z))
+    })
+  }
+
+  function evaluate(modes,rho,theta,inside) {
+    const sx = Math.sin(theta), sz = Math.cos(theta)
+    let field = zero, dr = zero, dt = zero
+    for (let m=0; m<modes.length; m++) {
+      const [v,r,t] = modes[m]
+      const phi = m*(theta-alpha)
+      field = add(field,scale(v,Math.cos(phi)))
+      dr = add(dr,scale(r,Math.cos(phi)))
+      dt = sub(dt,scale(t,Math.sin(phi)))
+    }
+    let dx = add(scale(dr,sx),scale(dt,sz))
+    let dz = sub(scale(dr,sz),scale(dt,sx))
+    if (!inside) {
+      const phase = x*rho*Math.cos(theta-alpha)
+      const inc = [Math.cos(phase),Math.sin(phase)]
+      field = add(field,inc)
+      dx = add(dx,scale(iTimes(inc),Math.sin(alpha)))
+      dz = add(dz,scale(iTimes(inc),Math.cos(alpha)))
+    }
+    const e = inside ? eps : [1,0]
+    // E and H below are normalized by the incident E and H magnitudes.
+    const E = te ? [zero,field,zero] : [div(scale(iTimes(dz),-1),e),zero,div(iTimes(dx),e)]
+    const H = te ? [iTimes(dz),zero,scale(iTimes(dx),-1)] : [zero,field,zero]
+    const loss_per_nm = k*e[1]*(abs2(E[0])+abs2(E[1])+abs2(E[2]))
+    const E_V_m = E.map(z => scale(z,te ? 1 : Z))
+    const H_A_m = H.map(z => scale(z,te ? 1/Z : 1))
+    const loss_W_m3 = loss_per_nm*1e9*incident_irradiance_W_m2
+    check([loss_per_nm,loss_W_m3,...E_V_m.flat(),...H_A_m.flat()].every(Number.isFinite),
+      'Nonfinite cylindrical fields')
+    return {E_V_m,H_A_m,loss_per_nm,loss_W_m3}
+  }
+
+  const points = points_nm.map(point => {
+    check(Array.isArray(point) && point.length===2 && point.every(Number.isFinite),
+      'Expected [x_nm,z_nm] coordinates')
+    const [px,pz] = point
+    let rho = Math.hypot(px,pz)/radius_nm
+    const theta = Math.atan2(px,pz)
+    const boundary = Math.abs(rho-1)<=1e-13
+    if (boundary) rho = 1
+    check(rho<=1 || x*rho<=8,'Exterior points require k r <= 8')
+    const region = boundary ? 'boundary' : rho<1 ? 'interior' : 'exterior'
+    const out = {position_nm:point,region,...evaluate(radial(rho,rho<=1),rho,theta,rho<=1)}
+    if (boundary) out.exterior_limit = evaluate(radial(1,false),1,theta,false)
+    return out
+  })
+  const response = {points,incident_irradiance_W_m2}
+  if (radial_nodes!==undefined) {
+    check(Number.isInteger(radial_nodes) && radial_nodes>=2 && radial_nodes<=64,
+      'Expected 2 to 64 radial_nodes')
+    // Periodic angular rule integrates the squared truncated modes exactly.
+    const count = 2*orders.length+1
+    let integral = 0
+    for (const {mu,weight} of quadrature(radial_nodes)) {
+      const rho = (1+mu)/2
+      const modes = radial(rho,true)
+      let sum = 0
+      for (let j=0; j<count; j++) sum += evaluate(modes,rho,2*pi*j/count,true).loss_per_nm
+      integral += pi*radius_nm**2*weight*rho*sum/count
+    }
+    check(Number.isFinite(integral),'Nonfinite absorption integral')
+    Object.assign(response,{radial_nodes,angular_nodes:count,area_absorption_nm:integral,
+      area_error_nm:integral-absorption_nm})
+  }
+  return response
+}
+
 module.exports = function cylinder({
   wavelength_nm,radius_nm,n,background_n=1,polarization='TE',
-  angle_deg=0,directions=128,max_order
+  angle_deg=0,directions=128,max_order,points_nm,radial_nodes
 }) {
   check([wavelength_nm,radius_nm,background_n].every(v => Number.isFinite(v) && v>0),
     'Require positive lengths and a real positive host index')
@@ -65,7 +193,7 @@ module.exports = function cylinder({
     'Require 0 to 28 maximum order')
 
   const y = irregular(x,max_order)
-  const orders = []
+  const orders = [], interior = []
   let factor = 1, scattering_nm = 0, absorption_nm = 0, wronskian_error = 0
   for (let m=0; m<=max_order; m++) {
     const host = regular(m,[x*x,0])
@@ -79,6 +207,7 @@ module.exports = function cylinder({
     const den = sub(mul(j,G),mul(L,H))
     const a = div(sub(scale(L,J),scale(j,D)),den)
     const b = div([0,W],den)
+    interior.push(b)
     const weight = m===0 ? 1 : 2
     const scattering = 4*weight*abs2(a)/k
     // Inward flux of the internal solution, independent of optical subtraction.
@@ -106,8 +235,13 @@ module.exports = function cylinder({
   const warnings = []
   if (max_order<estimate) warnings.push('check_order_truncation')
   if (directions<=2*max_order) warnings.push('angular_aliasing_possible')
-  return {polarization,angle_deg,size_parameter:x,internal_size:internal,
+  const response = {polarization,angle_deg,size_parameter:x,internal_size:internal,
     max_order,estimated_order:estimate,orders,forward,far_field,
     extinction_nm,scattering_nm,absorption_nm,balance_error_nm,
     integrated_nm,angular_error_nm,wronskian_error,warnings}
+  if (points_nm!==undefined || radial_nodes!==undefined) {
+    Object.assign(response,fields({points_nm,radial_nodes,orders,interior,k,x,eps,radius_nm,
+      background_n,polarization,angle_deg,absorption_nm}))
+  }
+  return response
 }

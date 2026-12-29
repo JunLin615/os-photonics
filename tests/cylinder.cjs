@@ -80,3 +80,51 @@ for (const bad of [{n:[1,-0.1]},{radius_nm:800},{polarization:'p'},{max_order:29
   try { cylinder({...base,...bad}) } catch (e) { rejected = e instanceof RangeError }
   check(rejected)
 }
+
+// With no contrast the total field is a plane wave. Check phase and
+// Maxwell curl signs at the origin, off-axis inside and in the exterior.
+const Z0 = 376.730313668
+const coords = [[0,0],[12,-16],[60,20]]
+for (const polarization of ['TE','TM']) {
+  const te = polarization==='TE'
+  const nb = 1.2, Z = Z0/nb
+  const uniform = cylinder({...base,polarization,n:nb,background_n:nb,points_nm:coords,max_order:18})
+  for (const point of uniform.points) {
+    const [x,z] = point.position_nm
+    const phase = 2*Math.PI*nb*(0.5*x+Math.sqrt(0.75)*z)/532
+    const E = te ? [0,1,0] : [Z*Math.sqrt(0.75),0,-0.5*Z]
+    const H = te ? [-Math.sqrt(0.75)/Z,0,0.5/Z] : [0,1,0]
+    for (let i=0; i<3; i++) for (const [j,v] of [Math.cos(phase),Math.sin(phase)].entries()) {
+      near(point.E_V_m[i][j],E[i]*v,1e-10)
+      near(point.H_A_m[i][j],H[i]*v,1e-12)
+    }
+    near(point.loss_per_nm,0,0)
+  }
+  const options = {...base,polarization,points_nm:[[0,0],[30,40],[0,-65]],radial_nodes:16}
+  const result = cylinder(options)
+  const [center,edge,outside] = result.points
+  check(center.region==='interior' && edge.region==='boundary' && outside.region==='exterior')
+  check(center.loss_per_nm>0 && edge.loss_per_nm>0 && outside.loss_per_nm===0)
+  near(center.loss_W_m3/result.incident_irradiance_W_m2,center.loss_per_nm*1e9,1e-8)
+  near(result.area_absorption_nm,result.absorption_nm,1e-10)
+  // Unit tangent = (0.8,0,-0.6), plus the invariant y axis.
+  for (const key of ['E_V_m','H_A_m']) for (let j=0; j<2; j++) {
+    const inner = edge[key], outer = edge.exterior_limit[key]
+    near(inner[1][j],outer[1][j],1e-11)
+    near(0.8*inner[0][j]-0.6*inner[2][j],0.8*outer[0][j]-0.6*outer[2][j],1e-8)
+  }
+  if (te) {
+    const field = disk(base,7).Ey[3][3]
+    for (let j=0; j<2; j++) near(field[j],center.E_V_m[1][j],0.0013)
+  }
+  const large = {...options,radius_nm:260,background_n:1.1}
+  const coarseArea = cylinder({...large,radial_nodes:2})
+  const fineArea = cylinder(large)
+  check(Math.abs(coarseArea.area_error_nm)>0.01)
+  near(fineArea.area_error_nm,0,1e-8)
+}
+for (const bad of [{points_nm:[[1000,0]]},{points_nm:[[0]]},{radial_nodes:1}]) {
+  let rejected = false
+  try { cylinder({...base,...bad}) } catch (e) { rejected = e instanceof RangeError }
+  check(rejected)
+}
