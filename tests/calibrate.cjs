@@ -36,3 +36,32 @@ for (const order of [["a","c"],["a","b"]]) {
   } catch(e) { rejected=/correlation/.test(e.message); }
   if (!rejected) throw Error("accepted singular or leaked correlation");
 }
+
+// At 600 nm a half-rate witness has a quarter wave on n=1.5,
+// R = ((2^2-1.5)/(2^2+1.5))^2. The product is on air at full rate.
+const witness = {id:"witness",source:"synthetic",substrate_n:1.5,layers:[{index:0,scale:0.5}]};
+const part = {id:"part",source:"synthetic",substrate_n:1,layers:[{index:0,scale:1}]};
+const transfer = {...request,specimens:[witness,part],
+  observations:[{...row,value:25/121},{...request.observations[1],specimen:"part",value:0.36}],
+  probes:[{...probe,specimen:"part"}]};
+const selected = solve(transfer);
+near(selected.retained.length,1);
+near(selected.retained[0],0);
+near(selected.scores[0].fit_chi2,0);
+near(selected.scores[0].holdout_chi2,0);
+near(selected.predictions[0].min,0.36);
+const conflict = solve({...transfer,observations:[transfer.observations[0],
+  {...transfer.observations[1],value:0}]});
+near(conflict.retained[0],0);
+near(conflict.scores[0].holdout_chi2,1296);
+const partial = {...transfer,process:[],candidates:transfer.candidates.map(c=>
+  ({...c,layers:[{n:2.2,thickness_nm:40},...c.layers]})),
+  specimens:[witness,part].map(s=>({...s,layers:[{...s.layers[0],index:1}]}))};
+near(solve(partial).scores[0].fit_chi2,0);
+for (const specimens of [[part],[witness,part,part],...[
+  [{index:0,scale:0}], [{index:1,scale:1}], [...part.layers,...part.layers]
+].map(layers=>[witness,{...part,layers}])]) {
+  let rejected=false;
+  try { solve({...transfer,specimens}); } catch(e) { rejected=e instanceof RangeError; }
+  if (!rejected) throw Error("accepted invalid witness mapping");
+}

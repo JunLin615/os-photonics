@@ -46,7 +46,7 @@ function scoring(rows,spec) {
 // Enumerate a user-supplied finite design set. No priors or confidence
 // levels are attached to the caller's chi-square tolerance.
 module.exports = function calibrate({candidates, observations, probes=[],
-                                    delta_chi2, process=[], correlations={}}) {
+                                    delta_chi2, process=[], correlations={}, specimens}) {
   check(Number.isFinite(delta_chi2) && delta_chi2>=0, "invalid delta_chi2");
   check(Array.isArray(observations) && observations.length &&
     Array.isArray(candidates) && candidates.length, "empty observations or designs");
@@ -69,7 +69,36 @@ module.exports = function calibrate({candidates, observations, probes=[],
     split, scoring(observations.filter(r=>r.split===split),correlations[split])
   ]));
 
+  // A witness may carry only some deposition steps, on another
+  // substrate and at a different local deposition rate.
+  const mappings = new Map();
+  if (specimens!==undefined) {
+    check(Array.isArray(specimens) && specimens.length,"expected specimen mappings");
+    for (const spec of specimens) {
+      const {id,source,layers,substrate_n} = spec;
+      check([id,source].every(x=>typeof x==="string" && x.trim()) &&
+        !mappings.has(id) && substrate_n!=null && Array.isArray(layers),
+        "invalid or duplicate specimen mapping");
+      let last = -1;
+      for (const {index,scale} of layers) {
+        check(Number.isSafeInteger(index) && index>last && Number.isFinite(scale) && scale>0,
+          "expected ordered deposition indices and positive thickness scales");
+        last = index;
+      }
+      mappings.set(id,spec);
+    }
+  }
   function predict(stack, row) {
+    if (mappings.size) {
+      const spec = mappings.get(row.specimen);
+      check(spec,"missing specimen mapping");
+      const layers = spec.layers.map(({index,scale})=>{
+        const layer = stack.layers[index];
+        check(layer,"unknown candidate layer");
+        return {...layer,thickness_nm:layer.thickness_nm*scale};
+      });
+      stack = {layers,incident_n:spec.incident_n,substrate_n:spec.substrate_n};
+    }
     const {quantity, samples} = row;
     check(["R","T"].includes(quantity) && Array.isArray(samples) && samples.length,
       "expected R or T and instrument samples");
@@ -123,5 +152,7 @@ module.exports = function calibrate({candidates, observations, probes=[],
   const first = candidates[retained[0]].layers;
   const thickness_nm = retained.every(i=>candidates[i].layers.length===first.length)
     ? first.map((_,j)=>range(retained.map(i=>candidates[i].layers[j].thickness_nm))) : null;
-  return {scores,rejected,retained,thickness_nm,predictions};
+  return {scores,rejected,retained,thickness_nm,predictions,
+    ...(mappings.size ? {specimens,observation_specimens:observations.map(({id,specimen})=>
+      ({id,specimen})),probe_specimens:probes.map(p=>p.specimen)} : {})};
 };
