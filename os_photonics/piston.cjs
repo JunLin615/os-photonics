@@ -2,6 +2,8 @@
 const label=x=>typeof x==="string"&&x.trim()
 const pair=x=>Array.isArray(x)&&x.length===2&&x.every(Number.isFinite)
 const sinc=x=>Math.abs(x)<1e-6?1-x*x/6:Math.sin(x)/x
+// Negative derivative of sinc, including the small-phase limit.
+const odd=x=>Math.abs(x)<.01?x*(1/3-x*x*(1/30-x*x/840)):(sinc(x)-Math.cos(x))/x
 module.exports=function piston(input){
   const {source,clock,frame,positive,history_s_nm,interpolation,
     wavelength_nm,window_s,theta_rad,rate_e_s,motion_bound,clock_offset}=input
@@ -12,6 +14,11 @@ module.exports=function piston(input){
     !Array.isArray(history_s_nm)||history_s_nm.length<2||history_s_nm.length>65537||
     !history_s_nm.every((row,i)=>pair(row)&&(!i||row[0]>history_s_nm[i-1][0])))
     throw Error("Specify signed samples on one increasing clock, reference plane, phase and exposure")
+  const gate=input.gate
+  if(gate!==undefined&&(!label(gate?.source)||gate.interpolation!=="linear"||
+    !Array.isArray(gate.transmission)||gate.transmission.length!==history_s_nm.length||
+    !gate.transmission.every(x=>Number.isFinite(x)&&x>=0&&x<=1)||clock_offset!==undefined))
+    throw Error("Require synchronized linear gate transmission at every motion timestamp")
   const [start,end]=window_s,duration=end-start,total=duration*rate_e_s
   if(!Number.isFinite(total)||!total)throw Error("Unresolved exposure scale")
   const fail=reason=>({status:"unresolved",reason})
@@ -34,32 +41,39 @@ module.exports=function piston(input){
     const left=z(l),right=z(h),mid=(left+right)/2,half=(right-left)/2
     if(!Number.isFinite(b-a)||!(Math.max(Math.abs(u*k),Math.abs(v*k))<=1e8))
       return fail("phase_precision")
-    const w=(h-l)/duration,amp=w*sinc(k*half)
+    const g=t=>gate===undefined?1:
+      gate.transmission[i-1]*((b-t)/(b-a))+gate.transmission[i]*((t-a)/(b-a))
+    const gl=g(l),gh=g(h),gm=(gl+gh)/2
+    if(gm===0)continue
+    const skew=(gh-gl)/(2*gm)
+    const w=(h-l)/duration*gm,amp=w*sinc(k*half),quad=w*skew*odd(k*half)
     if(bounded){
       // Linear remainder at each time is bounded by A(t-a)(b-t)/2.
       // Use positive-weight Simpson on the actual clipped interval.
       const x=l-a,y=b-h,d=h-l
-      const average=(x*(y+d)+4*(x+d/2)*(y+d/2)+(x+d)*y)/6
+      const average=((1-skew)*x*(y+d)+4*(x+d/2)*(y+d/2)+(1+skew)*(x+d)*y)/6
       const deviation=motion_bound.sample_error_nm+motion_bound.acceleration_nm_s2*average/2
       radius+=w*Math.min(2,k*deviation)
     }
-    re+=amp*Math.cos(k*mid)
-    im+=amp*Math.sin(k*mid)
+    re+=amp*Math.cos(k*mid)-quad*Math.sin(k*mid)
+    im+=amp*Math.sin(k*mid)+quad*Math.cos(k*mid)
     // Combine centered moments to retain small motion under a large piston.
     if(!w)return fail("time_precision")
-    const delta=mid-mean
-    m2+=w*(half**2/3+delta**2*mass/(mass+w))
+    const delta=(mid-mean)+half*skew/3
+    m2+=w*(half**2*(1/3-skew**2/9)+delta**2*mass/(mass+w))
     mean+=delta*w/(mass+w)
     mass+=w
     segments++
   }
-  if(Math.abs(mass-1)>1e-10||![re,im,m2,mean].every(Number.isFinite))return fail("precision")
+  if(gate&&!(mass*total>0))return fail("no_exposure")
+  const counts=gate?mass*total:total
+  if((!gate&&Math.abs(mass-1)>1e-10)||![re,im,m2,mean].every(Number.isFinite))return fail("precision")
   re/=mass;im/=mass
   const signal=re*Math.cos(theta_rad)-im*Math.sin(theta_rad)
   const p=Math.max(0,Math.min(1,(1+signal)/2))
-  const nominal={status:"integrated",segments,mean_nm:mean,std_nm:Math.sqrt(m2/mass),
+  const nominal={status:"integrated",segments,...(gate?{effective_s:mass*duration,total_e:counts}:{}),mean_nm:mean,std_nm:Math.sqrt(m2/mass),
     rms_nm:Math.hypot(mean,Math.sqrt(m2/mass)),coherence:[re,im],
-    fractions:[p,1-p],expected_e:[total*p,total*(1-p)]}
+    fractions:[p,1-p],expected_e:[counts*p,counts*(1-p)]}
   if(clock_offset!==undefined)return timing(input,nominal,k,total,fail)
   if(!bounded)return nominal
   if(!Number.isFinite(radius))return fail("precision")
@@ -67,7 +81,7 @@ module.exports=function piston(input){
   const bounds=x=>[Math.max(0,x-radius/2),Math.min(1,x+radius/2)]
   const fractions=nominal.fractions.map(bounds)
   return {status:"outer_only",nominal,coherence_radius:radius,fractions,
-    expected_e:fractions.map(pair=>pair.map(v=>total*v))}
+    expected_e:fractions.map(pair=>pair.map(v=>counts*v))}
 }
 
 // A shared additive shutter-clock offset preserves exposure length.
