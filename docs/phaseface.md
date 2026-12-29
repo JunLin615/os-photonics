@@ -129,3 +129,34 @@ spatial amplitude error from quadrature thus stays below 9e−15.
 例如矩形四角按左下、右下、右上、左上的顺序给出 [0,1,1,0]，
 归一化光强为 2u。坐标顺序应按输入网格核对。不能直接使用来自
 另一程序的逐行四角数组。若强度随时间或模式失配而变化，需要另行建模。
+
+### Base reversal on a support / 支承换向与曝光
+
+Install Photonics 36e580203fcb6849f52b714a6f2b57bf9744f035 and
+Physics f4ec15c6d1d70a09b74d7668c99b73c2cf99751b from their checkouts.
+Run `OPENBLAS_NUM_THREADS=1 python benchmarks/ramp_face.py /path/to/physics-pin`
+from this checkout with both engines installed. The pinned Physics tree
+provides benchmarks.base_critical. Run offline after installation.
+
+Use 1% of its synthetic base acceleration ramps and mass-proportional
+damping 216.83874299135/s. Take all signed nodal displacements from
+the direct P1 tetrahedral trajectory. Independently project back onto its
+end gauge as an ordering check. The optical surface is the **top**,
+z=0.1 m, u=x/(0.2 m), v=y/(0.1 m). Use the original triangle diagonals.
+A source and reference following the clamp look down along −z. In the
+uniform scalar phase-screen approximation the reflection OPD is −2u_z,
+converted from metres to nm. Ignore in-plane advection and local tilt
+effects on irradiance.
+
+For 633 nm and a common rectangular shutter [3.25,14.75] ms, compare
+linear motion with 8, 32 and 64 steps per drive segment against independent
+space-time Gauss integration of the dense mechanical trajectory. Repeat
+with four and sixteen surface triangles. Compare both complex quadratures
+and average mode power. The complementary electrons at π/2 plus rejected
+electrons sum to 11500. Only conditional integration error is bounded.
+Shared mechanical trajectory errors and spatial mesh changes remain separate.
+
+使用合成基座加速度的百分之一，保留直接积分的带符号节点位移与原网格
+三角形。光从上向下入射，参考随基座运动。端面弦读数只用来检查自由度
+排列，无法还原顶面的瞬态形变。分开报告时间插值、固定历史的光学积分
+和空间网格差异。不是实际支承材料或仪器的预测。
