@@ -116,3 +116,30 @@ R、T、A 各列对应独立 x、y 入射。相干叠加须用前述端口导纳
 测试在 2713 nm 处分层复算并以相反入射角检查导纳加权互易性。独立对照
 包括各向同性吸收膜、无损倏逝隧穿透射相对误差及法向三层旋转偏振器。
 本例无实测数据。
+
+## Biaxial dispersion and coherent heating / 双轴色散与相干吸收
+
+```json
+{"task":"oblique","wavelength_nm":532,"substrate_n":1.52,"angle_deg":40,"layers":[{"principal_axes":[[0.8,0.6,0],[-0.36,0.48,0.8],[0.48,-0.64,0.6]],"principal_n":[[1.7,0.03],1.5,[1.6,0.01]],"thickness_nm":200}],"excitation":{"source":"synthetic","jones":[[0.7071067811865476,0],[0,0.7071067811865476]],"intervals":32}}
+```
+
+Instead of axis, n_o and n_e, supply three real orthonormal laboratory
+principal_axes as rows, with three corresponding principal_n materials.
+All indices support the [material](materials.md) models evaluated at the
+vacuum wavelength. The tensor is Σ n_j² a_j a_jᵀ. This assumes shared
+real axes for refraction and absorption. No gyrotropy or arbitrary tensor
+loss. [crystalfocus](crystalfocus.md) rotates each axis into every ray frame.
+
+Optional excitation uses a power-normalized complex [p,s] vector (p has
+positive tangential x at incidence). Supply source and intervals per
+layer divisible by four. profile retains cross terms in R,T,A for this
+state. The original R,T,A arrays still describe separate x,y inputs.
+A backward reflection sweep followed by a forward pass reconstructs
+the field at each plane. With incident normal flux normalized, integrate
+(2π/λ) Im(E*·εE) per nm using Simpson weights. Multiply absorption_per_nm
+by incident **normal** irradiance in W/m² and 1e9 for W/m³.
+
+示例总吸收为 0.0699231。profile.layers 的 A 是层间净能流差，integrated
+是体积分，volume_error 为后者减前者。depth_change 是细网格减半分辨率积分。
+load_error 比较整层与分段反射算子。须对厚层和强吸收层加密深度，
+留意两种步长同时漏采。每层 z_nm 从堆栈前表面计量，界面两侧分别报告。

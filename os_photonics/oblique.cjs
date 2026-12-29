@@ -38,14 +38,30 @@ function epsilon(n) {
   return times(z,z);
 }
 
-function generator({axis,n_o,n_e,thickness_nm:d},s,w) {
+function tensor({axis,n_o,n_e,principal_axes:A,principal_n:N},w) {
+  const index=require('./materials.cjs').indexAt
+  if(A!==undefined||N!==undefined) {
+    if([axis,n_o,n_e].some(v=>v!==undefined)||!Array.isArray(A)||A.length!==3||
+      !A.every(v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite))||
+      !Array.isArray(N)||N.length!==3) throw Error('Use exactly three principal axes and indices')
+    for(let i=0;i<3;i++) for(let j=0;j<=i;j++) {
+      const dot=A[i].reduce((s,x,k)=>s+x*A[j][k],0)
+      if(!(Math.abs(dot-(i===j?1:0))<=1e-12)) throw Error('Use orthonormal principal axes')
+    }
+    const squared=N.map(v=>epsilon(index(v,w)))
+    return matrix(3,3,(i,j)=>squared.reduce((s,z,k)=>add(s,scale(z,A[k][i]*A[k][j])),Z))
+  }
   if (!Array.isArray(axis) || axis.length!==3 || !axis.every(Number.isFinite) ||
       !positive(Math.hypot(...axis))) throw Error('nonzero finite [x,y,z] axis required');
-  if (!Number.isFinite(d) || d<0) throw Error('invalid thickness_nm');
   const a=axis.map(v=>v/Math.hypot(...axis));
-  const ordinary=epsilon(n_o), delta=sub(epsilon(n_e),ordinary);
-  const e=matrix(3,3,(i,j)=>add(i===j?ordinary:Z,scale(delta,a[i]*a[j])));
+  const ordinary=epsilon(index(n_o,w)), delta=sub(epsilon(index(n_e,w)),ordinary);
+  return matrix(3,3,(i,j)=>add(i===j?ordinary:Z,scale(delta,a[i]*a[j])));
+}
 
+function generator(layer,s,w) {
+  const d=layer.thickness_nm
+  if (!Number.isFinite(d) || d<0) throw Error('invalid thickness_nm');
+  const e=tensor(layer,w)
   // State [Ex, Ey, Z0 Hy, -Z0 Hx]. Eliminate Ez by Dz/eps0 = -s Z0 Hy.
   const inv=reciprocal(e[2][2]);
   const ez=[e[2][0],e[2][1],[s,0],Z].map(z=>times(z,scale(inv,-1)));
@@ -56,7 +72,7 @@ function generator({axis,n_o,n_e,thickness_nm:d},s,w) {
     dielectric(0),
     dielectric(1).map((z,j)=>j===1?sub(z,[s*s,0]):z)
   ];
-  return map(D,z=>times(z,[0,2*Math.PI*d/w]));
+  return {G:map(D,z=>times(z,[0,2*Math.PI*d/w])),e,ez};
 }
 
 function admittance(n,s) {
@@ -128,7 +144,7 @@ function flux(state,incident) {
 }
 
 module.exports = function oblique({wavelength_nm:w, angle_deg:angle=0, incident_n:n=1,
-                                   substrate_n:ns, layers=[]}) {
+                                   substrate_n:ns, layers=[], excitation}) {
   if (![w,n,ns].every(positive) || !Number.isFinite(angle) || Math.abs(angle)>=90 ||
       !Array.isArray(layers)) throw Error('positive wavelength, real positive ports and |angle| < 90 required');
   const s=n*Math.sin(angle*Math.PI/180);
@@ -136,7 +152,8 @@ module.exports = function oblique({wavelength_nm:w, angle_deg:angle=0, incident_
   const end=sum(incident,exit), inverse=inverse2(end);
   const diagnostics={max_transfer_condition:1,boundary_condition:condition(end,inverse),
     max_feedback_condition:1,layer_doublings:[]};
-  const ports=layers.map(layer=>scattering(generator(layer,s,w),incident,diagnostics));
+  const states=layers.map(layer=>generator(layer,s,w))
+  const ports=states.map(({G})=>scattering(G,incident,diagnostics));
   const rho=Array(layers.length+1), through=Array(layers.length);
   rho[layers.length]=mul(inverse,minus(incident,exit));
   // Load each layer with the reflection from everything to its right.
@@ -160,5 +177,52 @@ module.exports = function oblique({wavelength_nm:w, angle_deg:angle=0, incident_
   const balance_error=R.map((v,j)=>1-v-T[j]-absorbed[j]);
   if (![...balance_error,...T,...R,...t.flat(2),...r.flat(2)].every(Number.isFinite))
     throw Error('unresolved response');
-  return {r,t,R,T,A:absorbed,layer_A,balance_error,diagnostics};
+  const out={r,t,R,T,A:absorbed,layer_A,balance_error,diagnostics}
+  if(excitation!==undefined) out.profile=profile(excitation,{layers,w,incident,states,rho,diagnostics})
+  return out
 };
+
+// Unit incident normal power. Keep phase between the two incident
+// polarization columns throughout the backward and forward sweeps.
+function profile({source,jones,intervals:N=16},{layers,w,incident,states,rho,diagnostics}) {
+  if(!(typeof source==='string'&&source.trim()&&Array.isArray(jones)&&jones.length===2&&
+    jones.every(z=>Array.isArray(z)&&z.length===2&&z.every(Number.isFinite))&&
+    Math.abs(jones.reduce((v,z)=>v+abs(z)**2,0)-1)<=1e-12&&
+    Number.isInteger(N)&&N>=4&&N<=256&&N%4===0&&layers.length*N<=4096))
+    throw Error('Use labeled unit power p,s, intervals divisible by four, within budget')
+  let f=jones.map((z,i)=>[scale(z,1/Math.sqrt(incident[i][i][0]))])
+  const power=v=>v.reduce((s,[z],i)=>s+abs(z)**2*incident[i][i][0],0)
+  const R=power(mul(rho[0],f))
+  let top=0
+  const rows=states.map(({G,e,ez},i)=>{
+    const d=layers[i].thickness_nm
+    const step=scattering(map(G,z=>scale(z,1/N)),incident,{...diagnostics,layer_doublings:[]})
+    const load=[],forward=[]
+    load[N]=rho[i+1]
+    for(let j=N-1;j>=0;j--) {
+      forward[j]=mul(feedback(step.rb,load[j+1],diagnostics),step.t)
+      load[j]=sum(step.r,mul(step.tb,mul(load[j+1],forward[j])))
+    }
+    const planes=array(N+1,j=>{
+      if(j) f=mul(forward[j-1],f)
+      const b=mul(load[j],f),xy=sum(f,b),g=mul(incident,minus(f,b))
+      const E=[...xy,...mul([ez],[...xy,...g])]
+      const D=mul(e,E)
+      let q=0
+      for(let k=0;k<3;k++) {
+        const [x,y]=E[k][0],[a,b]=D[k][0]
+        q+=x*b-y*a
+      }
+      return {z_nm:top+j*d/N,net:power(f)-power(b),absorption_per_nm:2*Math.PI*q/w}
+    })
+    top+=d
+    const integrate=stride=>planes.reduce((v,p,j)=>j%stride?v:
+      v+p.absorption_per_nm*(j===0||j===N?1:(j/stride)%2?4:2),0)*stride*d/(3*N)
+    const integrated=integrate(1),A=planes[0].net-planes[N].net
+    if(![integrated,A].every(Number.isFinite))throw Error('Unresolved layer profile')
+    return {planes,A,integrated,volume_error:integrated-A,depth_change:integrated-integrate(2),
+      load_error:norm(minus(load[0],rho[i]))}
+  })
+  const A=rows.reduce((s,v)=>s+v.A,0),T=power(f)-power(mul(rho.at(-1),f))
+  return {source,jones,intervals:N,R,T,A,balance_error:1-R-T-A,layers:rows}
+}
