@@ -131,3 +131,18 @@ except ValueError as exc:
     assert "reused" in str(exc)
 else:
     raise AssertionError("same spectrum leaked into holdout")
+
+# Exercise every packaged example through both installed entry points.
+examples = solve(dict(task="examples"))
+assert sorted(examples) == sorted(solve(dict(task="capabilities")))
+requests = list(examples.values())
+results = solve(requests)
+cli_results = subprocess.check_output([sys.executable, "-m", "os_photonics"],
+                                      input=json.dumps(requests), text=True)
+assert json.loads(cli_results) == results
+by_name = {item["input"]["task"]: item["result"] for item in results}
+assert by_name["focus"]["samples"][0]["poynting_w_m2"][2] > 0
+assert 1.45 < by_name["channel"]["modes"][0]["n_eff"] < 1.47
+for pol in ("TE", "TM"):
+    assert by_name["convergence"][pol]["status"] == "sampled_changes_within_limits"
+print("Python and CLI matched", len(results), "synthetic tasks")

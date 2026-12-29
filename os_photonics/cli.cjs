@@ -1,6 +1,9 @@
 "use strict";
 
 const kernels = {
+  focus: () => require("./focus.cjs"),
+  convergence: () => require("./convergence.cjs"),
+  channel: () => require("./channel.cjs"),
   stokes: () => require("./stokes.cjs"),
   tm: () => require("./tm.cjs"),
   multiport: () => require("./multiport.cjs"),
@@ -27,6 +30,7 @@ const kernels = {
 function solve(input) {
   if (Array.isArray(input)) return input.map(solve);
   if (input?.task==="capabilities") return Object.keys(kernels);
+  if (input?.task==="examples") return require("./examples.cjs");
   if (!Object.hasOwn(kernels,input?.task)) throw new Error("unknown task");
   return {kind:"calculation", input, result:kernels[input.task]()(input)};
 }
