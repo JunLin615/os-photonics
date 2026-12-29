@@ -54,11 +54,33 @@ the reconstruction is ill-conditioned, so vary the period and sampling.
 - `undersampled_propagating_disk` flags pitches larger than λ_medium/2.
   A false value cannot exclude aliasing of evanescent content or wraparound.
 
-This is a small-grid reference solver using separable direct DFTs,
-O(HW(H+W)) operations, 1–128 samples per axis. A single row means no
+Use 1–128 samples per axis. Each axis independently uses a radix-2 FFT
+for a power-of-two length and direct DFT sums otherwise. No padding or
+resampling is performed. For H×W grids the cost is O(HW(C(H)+C(W))),
+where C(N) is 1+log₂(N) for FFT lengths and N otherwise. For instance,
+a 32×45 field uses a length-32 FFT down columns and length-45 direct
+sums across rows. Pick a physical extent and pitch before tuning grid
+length. Changing only the length changes the periodic replicas.
+
+A single row means no
 y dependence. Periodic replicas are part of the model. For isolated
 apertures, increase the zero padding at fixed pitch and compare the same
 region. Then decrease pitch at fixed physical width and resample the
 source. Retain the input, diagnostics and observed differences alongside
 the output. No automatic error bound, material interfaces, back waves
 or measurement data are provided.
+
+
+## 中文说明
+
+取 exp(−iωt)，沿 +z 在均匀无损介质传播。真空波长、网格间距及传播距离
+均用 nm，实折射率 n 默认 1。输入标量 field 或矢量切向分量 ex 和 ey，
+按行 y、列 x 排列，每项为 [实部,虚部]。矢量模式由横向条件重建 ez。
+倏逝分量随距离衰减，奈奎斯特频率按负频处理。掠入射附近的纵向分量
+对误差敏感。请检查频谱、法向能流及采样诊断。
+
+每轴支持 1 至 128 点，独立选择变换方式。长度为 2 的幂时使用基 2
+快速傅里叶变换，其他长度直接求和，不自动补零或重采样。例如 32 行
+45 列网格采用列向快速变换和行向直接求和。正变换除以采样点总数，
+逆变换不缩放。固定采样间距时改变点数会改变周期。应按物理范围和
+采样要求选择网格，分别扩大窗口和减小间距验证收敛。
