@@ -1,6 +1,10 @@
 "use strict";
 
 const kernels = {
+  ports: () => require("./ports.cjs"),
+  anisotropic: () => require("./anisotropic.cjs"),
+  finite: () => require("./finite.cjs"),
+  calibrate: () => require("./calibrate.cjs"),
   waves: () => require("./waves.cjs"),
   modes: () => require("./modes.cjs"),
   grating: () => require("./grating.cjs"),

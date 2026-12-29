@@ -49,3 +49,5 @@ OS Photonics 是面向智能体和工程软件的波动光学与计算电磁学�
 ## Other tasks / 其他任务
 
 Use the same solve function with task set to [waves](docs/waves.md), [modes](docs/modes.md), [grating](docs/grating.md) or [beam](docs/beam.md). 同一个 solve 入口支持角谱传播、波导模式、周期光栅与光束加权。膜系按入射顺序排列，真空波长及厚度单位为 nm，复数为实部、虚部对。相位以首末界面的切向电场为准，采用 exp(−iωt)，光沿 +z 入射。层吸收由法向能流差给出，透入半无限基底的功率不计入膜层热源。
+
+[Anisotropic plates / 各向异性膜系](docs/anisotropic.md) · [Finite devices / 有限结构](docs/finite.md) · [Ports / 端口](docs/ports.md) · [Calibration / 工艺与校验](docs/calibrate.md). Use tasks `anisotropic`, `finite`, `ports` and `calibrate` respectively.
