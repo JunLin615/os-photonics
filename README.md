@@ -80,6 +80,7 @@ Run `python examples/dichroic.py` after installation. Each JSON pair is [532 nm 
 
 ## Coating and device workflows / 膜系与器件流程
 
+- [design](docs/design.md) · constrained candidate ranking / 约束下的候选比较
 - [delay](docs/delay.md) · group delay and dispersion / 群延迟和色散
 - [backside](docs/backside.md) · partial coherence and rear coatings / 部分相干和背面镀膜
 - [tolerance](docs/tolerance.md) · fabrication sensitivity / 工艺灵敏度

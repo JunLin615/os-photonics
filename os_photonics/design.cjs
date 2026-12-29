@@ -1,0 +1,75 @@
+"use strict";
+
+const film = require("./film.cjs");
+const named = s=>typeof s==="string" && s.trim().length>0;
+const required = (ok,message)=>{ if (!ok) throw new RangeError(message); };
+
+// The user selects both the objective weights and the finite scenario set.
+// Limits apply to every tested scenario, including the nominal stack.
+module.exports = function design({candidates,targets,scenarios=[],allowed_materials,source}) {
+  required(named(source) && Array.isArray(candidates) && candidates.length &&
+    Array.isArray(targets) && targets.length && Array.isArray(scenarios),"missing design inputs");
+  const unique = rows=>rows.every(r=>named(r.id)) && new Set(rows.map(r=>r.id)).size===rows.length;
+  const conditions = [{id:"nominal",relative:0},...scenarios];
+  required(unique(candidates) && unique(targets) && unique(conditions),"duplicate or missing id");
+  if (allowed_materials!==undefined)
+    required(Array.isArray(allowed_materials) && allowed_materials.length &&
+      allowed_materials.every(named),"invalid material list");
+  for (const {quantity,direction,limit,weight,samples,reduction} of targets) {
+    required(["R","T","A"].includes(quantity) && ["min","max"].includes(direction) &&
+      Number.isFinite(limit) && limit>=0 && limit<=1 && Number.isFinite(weight) && weight>0 &&
+      ["mean","worst"].includes(reduction) && Array.isArray(samples) && samples.length &&
+      samples.every(s=>Number.isFinite(s.weight) && s.weight>0 && Number.isFinite(s.angle_deg)),
+      "invalid target or quadrature weights");
+  }
+
+  const evaluated = candidates.map(({id,stack})=>{
+    required(Array.isArray(stack.layers),"candidate needs ordered layers");
+    const cases = conditions.map(({id:condition,relative=0,delta_nm})=>{
+      required(Number.isFinite(relative) && relative>=-1 && (delta_nm===undefined ||
+        (Array.isArray(delta_nm) && delta_nm.length===stack.layers.length &&
+        delta_nm.every(Number.isFinite))),"invalid thickness variation");
+      const violations = [];
+      const layers = stack.layers.map((l,i)=>{
+        const {thickness_nm:d,bounds_nm:b,material_id:name} = l;
+        required(Number.isFinite(d) && d>=0 && Array.isArray(b) && b.length===2 &&
+          b.every(Number.isFinite) && b[0]>=0 && b[0]<=b[1],"invalid process bounds");
+        const thickness_nm = d*(1+relative)+(delta_nm?.[i]??0);
+        if (thickness_nm<b[0] || thickness_nm>b[1] ||
+          (allowed_materials && !allowed_materials.includes(name))) violations.push(i);
+        return {...l,thickness_nm};
+      });
+      if (violations.length) return {condition,violations,metrics:null};
+      const metrics = targets.map(({id,quantity,direction,limit,weight,samples,reduction})=>{
+        const sign = direction==="max" ? 1 : -1;
+        let worst, worst_index, total=0, sum=0;
+        samples.forEach(({wavelength_nm,angle_deg,polarization,weight:w},index)=>{
+          const output = film({...stack,layers,wavelength_nm,angle_deg,polarization});
+          required(Math.abs(output.balance_error)<1e-9, "unresolved film balance");
+          const x = output[quantity];
+          if (!index || (x-worst)*sign<0) {
+            worst = x;
+            worst_index = index;
+          }
+          total += w;
+          sum += w*x;
+        });
+        const mean = sum/total;
+        const value = reduction==="mean" ? mean : worst;
+        const margin = sign*(value-limit);
+        return {id,mean,worst,worst_index,margin,weighted_margin:weight*margin};
+      });
+      return {condition,violations,metrics};
+    });
+    const valid = cases.every(c=>c.metrics!==null);
+    let binding = null;
+    if (valid) for (const c of cases) for (const m of c.metrics) {
+      if (!binding || m.weighted_margin<binding.score)
+        binding = {condition:c.condition,target:m.id,score:m.weighted_margin};
+    }
+    return {id,cases,binding,process_compatible:valid,meets_limits:valid && binding.score>=0};
+  });
+  const ranked = evaluated.filter(c=>c.process_compatible)
+    .sort((a,b)=>b.binding.score-a.binding.score).map(c=>c.id);
+  return {evaluated,ranked,feasible:ranked.filter(id=>evaluated.find(c=>c.id===id).meets_limits)};
+};
