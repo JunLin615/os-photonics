@@ -176,3 +176,57 @@ for (const bad of [{...input,include_higher:true},{...request,include_higher:'ye
   try {fiberport(bad);} catch {failed=true;}
   check(failed);
 }
+
+// Conditional exterior error based on the unsigned E,H norm. The
+// synthetic four-mode field is known out to 14 core radii.
+const Z=376.730313668;
+function norm(samples) {
+  const sq=z=>z[0]**2+z[1]**2;
+  return samples.reduce((a,{E_V_m:E,H_A_m:H,weight_nm2:w})=>
+    a+w*1e-18*((sq(E[0])+sq(E[1]))/Z+Z*(sq(H[0])+sq(H[1])))/4,0);
+}
+const inside=mixed.slice(0,256),outside=mixed.slice(256);
+const disk_window={radius_nm:1000,source:'synthetic annulus with 1e-6 W margin',
+  exterior_norm_limit_W:norm(outside)+1e-6};
+const cut=fiberport({...request,samples:inside,disk_window});
+const limits=cut.disk_window;
+check(limits.status==='conditional'&&limits.max_gram_error<1e-6);
+near(limits.input_norm_W,norm(inside));
+for (const [name,P] of [['forward_W',0.8],['backward_W',0.19]])
+  check(limits[name][0]<=P&&limits[name][1]>=P);
+for (let j=0;j<4;j++) {
+  const ring=basis[j].fields.slice(256).map((f,i)=>({...f,weight_nm2:outside[i].weight_nm2}));
+  near(limits.modal_tail_norm_W[j],norm(ring),1e-7);
+  near(limits.modal_tail_W[j],1-cut.modal_window_W[j],1e-7);
+  for (const name of ['forward','backward']) {
+    const diff=cut[name][j].map((v,i)=>v-all[name][j][i]);
+    check(Math.hypot(...diff)<=limits.amplitude_error_sqrt_W[j]);
+  }
+}
+// The Riesz representer of the forward TM01 functional on the
+// exterior reaches the bound. Verify by direct annular quadrature.
+const dual=basis[3].fields.slice(256).map(({point_nm,E_V_m:E,H_A_m:H},i)=>({
+  point_nm,weight_nm2:outside[i].weight_nm2,
+  E_V_m:[H[1].map(x=>Z*x),H[0].map(x=>-Z*x)],
+  H_A_m:[E[1].map(x=>-x/Z),E[0].map(x=>x/Z)]
+}));
+const sharp=fiberport({...request,samples:dual});
+near(sharp.forward[3][0],Math.sqrt(norm(dual)*limits.modal_tail_norm_W[3]),1e-7);
+// Zero H can arise at a standing-wave plane. Net power alone cannot
+// bound either projection.
+const standing=fiberport({...request,samples:dual.map(s=>({...s,H_A_m:[[0,0],[0,0]]}))});
+near(standing.input_net_W,0);
+check(standing.forward_W>0.001);
+near(standing.forward_W,standing.backward_W);
+
+const missing=fiberport({...request,samples:inside,disk_window:{radius_nm:1000}});
+check(missing.disk_window.status==='missing_exterior_limit'&&!missing.disk_window.forward_W);
+const hole=fiberport({...request,samples:inside.slice(20),disk_window});
+check(hole.disk_window.status==='unresolved_quadrature'&&!hole.disk_window.forward_W);
+for (const bad of [{...input,disk_window},{...request,disk_window},
+    {...request,samples:inside,disk_window:{...disk_window,source:''}},
+    {...request,samples:inside,disk_window:{...disk_window,exterior_norm_limit_W:-1}}]) {
+  let failed=false;
+  try {fiberport(bad);} catch {failed=true;}
+  check(failed);
+}

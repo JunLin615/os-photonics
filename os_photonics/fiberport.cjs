@@ -27,6 +27,78 @@ function projection(count=2) {
   return {add,result};
 }
 
+// K0 through K3, followed by the exact integrals of x K_l(x)^2
+// from x to infinity. Bound the range to avoid tail underflow.
+function tails(x) {
+  if (!(x>0 && x<=300)) throw new RangeError('disk requires 0 < w R/a <= 300');
+  const step=Math.acosh(1+50/x)/192;
+  let a=0,b=0;
+  for (let i=0;i<192;i++) {
+    const c=Math.cosh(step*(i+0.5)),v=step*Math.exp(-x*c);
+    a+=v;b+=v*c;
+  }
+  const c=a+2*b/x,d=b+4*c/x;
+  return {K:[a,b,c],I:[b*b-a*a,a*c-b*b,b*d-c*c].map(v=>v*x*x/2)};
+}
+
+const Z0=376.730313668;
+function tailWeight(mode,a,R,n_clad) {
+  const {w}=mode,base=tails(w),edge=tails(w*R/a);
+  let flux=0,norm=0;
+  if (mode.harmonics_at_radius) {
+    // HE11 transverse orders 0 and 2 are angularly orthogonal.
+    const {E_V_m:E,H_A_m:H}=mode.harmonics_at_radius.clad;
+    for (const i of [0,1]) {
+      const j=2*i,A=tau*(a*1e-9/w)**2*edge.I[j]/base.K[j]**2;
+      flux+=A*E[i]*H[i]/2;
+      norm+=A*(E[i]**2/Z0+Z0*H[i]**2)/4;
+    }
+  } else {
+    // Single order 1. q is the ratio of Z0 |H_t| to |E_t| outside.
+    const q=mode.name==='TE01'?mode.n_eff:n_clad**2/mode.n_eff;
+    flux=(1-mode.core_power_fraction)*edge.I[1]/base.I[1];
+    norm=flux*(q+1/q)/2;
+  }
+  if (![flux,norm].every(positive)) throw new RangeError('unresolved modal tail');
+  return {flux,norm};
+}
+
+function diskWindow(input,modes,gram,r) {
+  const {radius_nm:R,exterior_norm_limit_W:B,source,quadrature_tolerance:tol=1e-4}=input.disk_window??{};
+  if (!positive(R)||R<input.radius_nm||!positive(tol)||tol>=1||
+      (B!==undefined&&(!Number.isFinite(B)||B<0||typeof source!=='string'||!source.trim())))
+    throw new RangeError('need disk radius >= core, tolerance in (0,1) and a sourced nonnegative exterior norm limit');
+  let area=0,input_norm_W=0;
+  for (const {point_nm,weight_nm2,E_V_m:E,H_A_m:H} of input.samples) {
+    if (Math.hypot(...point_nm)>R*(1+1e-14)) throw new RangeError('sample outside disk');
+    area+=weight_nm2;
+    input_norm_W+=weight_nm2*1e-18*((sq(E[0])+sq(E[1]))/Z0+Z0*(sq(H[0])+sq(H[1])))/4;
+  }
+  const weights=modes.map(m=>tailWeight(m,input.radius_nm,R,modes[0].n_clad));
+  const area_relative_error=area/(Math.PI*R*R)-1;
+  const max_gram_error=Math.max(...gram.flatMap((row,i)=>
+    row.map((g,j)=>Math.abs(g-(i===j?1-weights[i].flux:0)))));
+  if (![area_relative_error,input_norm_W,max_gram_error].every(Number.isFinite))
+    throw new RangeError('unresolved sampled disk norm');
+  const info={radius_nm:R,quadrature_tolerance:tol,input_norm_W,area_relative_error,max_gram_error,
+    modal_tail_W:weights.map(v=>v.flux),modal_tail_norm_W:weights.map(v=>v.norm),
+    exterior_norm_limit_W:B,source};
+  if (Math.max(Math.abs(area_relative_error),max_gram_error)>tol)
+    return {...info,status:'unresolved_quadrature'};
+  if (B===undefined) return {...info,status:'missing_exterior_limit'};
+
+  // For either sign, the restricted projection kernels are mutually
+  // orthogonal on the exterior disk. Bessel's inequality bounds the
+  // whole coefficient vector using the largest squared kernel norm.
+  const bounds=weights.map(v=>Math.sqrt(B)*Math.sqrt(v.norm));
+  const delta=Math.max(...bounds);
+  const interval=P=>[Math.max(0,Math.sqrt(P)-delta)**2,(Math.sqrt(P)+delta)**2];
+  const forward_W=interval(r.forward_W),backward_W=interval(r.backward_W);
+  if (![...forward_W,...backward_W].every(Number.isFinite)) throw new RangeError('unresolved tail bounds');
+  return {...info,status:'conditional',amplitude_error_sqrt_W:bounds,
+    vector_error_sqrt_W:delta,forward_W,backward_W};
+}
+
 function sampled(input) {
   const {samples,source}=input;
   if (typeof source!=='string'||!source.trim()||!Array.isArray(samples)||!samples.length||
@@ -60,6 +132,7 @@ function sampled(input) {
   if (![...gram.flat(),input_net_W,unassigned_net_W].every(Number.isFinite))
     throw new RangeError('unresolved sampled flux');
   const trace={source,input_net_W,modal_window_W,...r,unassigned_net_W};
+  if (input.disk_window!==undefined) trace.disk_window=diskWindow(input,modes,gram,r);
   if (!higher) return {method:'weighted-HE11-trace',...trace};
   // Rows are projected modes, columns are unit forward excitations.
   // The antisymmetric part reveals spurious backward amplitudes.
@@ -194,6 +267,7 @@ function pupil(input) {
 }
 
 module.exports=function fiberport(input) {
+  if (input.disk_window!==undefined&&input.samples===undefined) throw new RangeError('disk_window requires samples');
   if (input.include_higher!==undefined && (typeof input.include_higher!=='boolean'||
       (input.include_higher&&input.samples===undefined)))
     throw new RangeError('include_higher requires sampled E and H traces');

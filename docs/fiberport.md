@@ -190,3 +190,88 @@ modal_window_W，独立加密并扩展窗口，尤其留意近截止的长包层
 上面的合成叠加例前向 0.80 W、后向 0.19 W、净功率 0.61 W。加入两支高阶模后，
 HE11 的 0.37 W 未分配余量降到 3×10⁻⁹ W 以下。去掉一个象限后，单位正向输入
 可产生约 0.0393 的最大假反向振幅。另一个指定三阶角谐波例仍留下 1 W 余量。
+
+## Circular sample window / 圆盘采样窗口
+
+For a full disk centered on the fiber, add e.g.
+`"disk_window":{"radius_nm":1000}` to the samples request. The disk
+must cover the core. modal_tail_W gives each unit mode's signed flux
+outside, while modal_tail_norm_W uses the positive transverse form
+
+    N(E,H) = ∫ ( |Et|² / Z₀ + Z₀ |Ht|² ) dA / 4
+
+on the exterior, with vacuum impedance Z₀ and peak phasors. input_norm_W
+is the same integral for the input **inside** the disk. Net power cannot
+replace N. A standing wave with zero tangential H at this plane can carry
+zero signed flux and still have large forward and backward projections.
+
+For conditional full-plane intervals supply a documented upper bound B
+on the **outside** input N in watts. For example, with independently
+known synthetic annular fields and a separate allowance beyond the annulus,
+
+```json
+{"disk_window":{"radius_nm":1000,"exterior_norm_limit_W":0.04308,
+  "source":"synthetic four-mode test, exterior quadrature plus allowance"}}
+```
+
+The bound is caller evidence. It cannot be inferred from these samples.
+The disk must be fully sampled with proper area weights. Compare total
+quadrature area with πR² and the sampled matrix G above with the diagonal
+1−modal_tail_W. If the largest absolute entry error or relative area
+error exceeds quadrature_tolerance (default 10⁻⁴), status is
+unresolved_quadrature and no interval is returned. A missing B gives
+missing_exterior_limit for otherwise consistent disks. Passing these
+checks cannot certify input quadrature or rule out holes. Conditional
+intervals exclude sampling, material, mode-solver and roundoff errors.
+Independently refine coordinates, weights and mode normalization.
+
+**Tail calculation.** For x=wR/a up to 300 use
+
+    ∫ₓ^∞ t Kν(t)² dt = x² [Kν−1(x) Kν+1(x) − Kν(x)²] / 2 .
+
+HE11 transverse harmonics have orders 0 and 2. Integrate each from its
+cladding boundary amplitude with angular factor 2π. TE01 and TM01
+have order 1. Their cladding flux scales by the integral ratio at
+x and w, and their norm to flux ratio is (q+1/q)/2 for
+q=Z₀|Ht|/|Et|. For either propagation sign the projection kernels
+are angularly orthogonal on the exterior disk, with squared norms Nⱼ
+for the unit modes. Cauchy–Schwarz gives |δaⱼ| ≤ √(B Nⱼ) and Bessel's
+inequality gives ‖δa‖₂ ≤ √(B max Nⱼ) = Δ. These are
+amplitude_error_sqrt_W and vector_error_sqrt_W. For each direction
+disk_window.forward_W or backward_W is the interval
+
+    [ max(0, √P−Δ)², (√P+Δ)² ]
+
+where P is the corresponding sampled projected power at the top level.
+Each interval covers only the reported modes. The two separate worst
+cases need not coincide. No inference of radiated power follows.
+
+The four-mode test at R=1000 nm leaves 0.0980% of each unit HE11 flux,
+2.080% of TE01 and 10.255% of TM01 outside. Its synthetic B≈0.04308 W
+gives a forward interval about [0.629,0.857] W containing 0.80 W.
+The test also synthesizes the exterior TM01 projection kernel and
+checks that direct annular integration approaches the amplitude bound.
+
+圆形窗口以纤轴为中心，必须完整覆盖芯区。samples 中增加 disk_window，
+指定 radius_nm，即可求每个单位模式的窗外功率 modal_tail_W 和按上式
+计算的正定横向范数 modal_tail_norm_W。input_norm_W 是输入场在窗内的
+同类积分。净通量不能替代此范数，例如驻波平面上横向磁场可以为零，
+前后向投影却都很大。
+
+如有独立证据，可在 disk_window 内给出窗外输入场范数的上限
+exterior_norm_limit_W 以及 source。窗口内样本无法独立确定此上限。
+若面积相对误差或采样矩阵 G 相对预期对角阵的最大元素绝对误差超过
+quadrature_tolerance（默认 10⁻⁴），返回 unresolved_quadrature，
+不报告区间。缺少上限时仅给诊断。即使核验通过，也应独立加密采样。
+区间以窗内积分准确为前提，不包含采样、材料、求模和舍入误差。
+
+包层中用上述修正贝塞尔函数积分，要求 wR/a 不超过 300。HE11 分零阶、
+二阶积分，TE01 和 TM01 取一阶。利用圆盘外的角向正交性，分别给出
+各模式振幅和整组振幅向量的遗漏上界。disk_window 内的 forward_W 与
+backward_W 为所选模式全平面功率的条件区间，顶层仍保留窗口积分值。
+正反向最坏情形可能不同，不能由此推断辐射功率。
+
+四模算例窗口半径为 1000 nm。HE11、TE01、TM01 单位模式窗外功率占比
+分别约 0.0980%、2.080%、10.255%。合成窗外上限约 0.04308 W 时，
+正向区间约 [0.629,0.857] W，包含已知值 0.80 W。另用环形区域直接积分
+核对模式尾部，并构造趋近振幅界的 TM01 投影核场。
