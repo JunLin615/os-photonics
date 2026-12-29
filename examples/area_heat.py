@@ -92,3 +92,15 @@ std = math.sqrt(quadratic/sum(power))
 assert .3224<std<.3225 and .4794<mean<.4795
 print(json.dumps(dict(weighted_mean_rise_K=mean,weighted_std_K=std,
                       lumped_std_K=math.sqrt(lumped/sum(power)))))
+
+
+mesh_uv["triangles"].append([3,0,4])
+cut = dict(source="synthetic OS Physics links, prescribed linear face interpolation",
+           temperature_K=thermal["temperature_K"],limit_K=300.65,error_K=.05)
+hot = solve(dict(request,thermal_cut=cut))["result"]["thermal_cut"]
+for key,delta in zip(("lower","nominal","upper"),(-.05,0,.05)):
+    # Similar triangles centered at the interior node.
+    assert abs(hot[key]["area"]-(1-(.65-delta)/rise[4])**2)<1e-12
+assert .0004337<hot["nominal"]["power_W"]<.0004339
+assert hot["lower"]["power_W"]<hot["nominal"]["power_W"]<hot["upper"]["power_W"]
+print(json.dumps(dict(thermal_cut=hot,total_W=sum(power))))

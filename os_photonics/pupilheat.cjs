@@ -127,7 +127,7 @@ function loads(k,l,c,reverse){
   return reverse?v.reverse():v;
 }
 
-module.exports=function pupilheat({device,origin_m,axes_bench,source,subdivisions=1,balance_rtol=1e-8,footprints=false,diagonal,receiver_uv}) {
+module.exports=function pupilheat({device,origin_m,axes_bench,source,subdivisions=1,balance_rtol=1e-8,footprints=false,diagonal,receiver_uv,thermal_cut}) {
   if (typeof footprints!=="boolean") throw Error("footprints must be boolean");
   axesCheck(axes_bench);
   if (!vec3(origin_m) || typeof source!=='string' || !source.trim()) throw Error('expected origin and source');
@@ -142,6 +142,7 @@ module.exports=function pupilheat({device,origin_m,axes_bench,source,subdivision
   if(diagonal!==undefined&&!["02","13"].includes(diagonal))throw Error("Use diagonal 02 or 13");
   if(receiver_uv!==undefined&&diagonal)throw Error('Choose one receiver');
   const mesh=receiver_uv===undefined?null:require('./triorder.cjs')(receiver_uv);
+  const hot=thermal_cut===undefined?null:require('./thermalcut.cjs')(receiver_uv,thermal_cut);
   const nodal=array(mesh?.vertices.length??4,()=>0),layer_nodal_W=[];
   const mixed=mesh?array(mesh.edge_ids.length,()=>0):null;
   const power_W=array(nx*ny,()=>0);
@@ -156,6 +157,7 @@ module.exports=function pupilheat({device,origin_m,axes_bench,source,subdivision
     const edges=mesh?array(mixed.length,()=>0):null;
     const collect=(mesh||diagonal)?(k,l,z)=>{
       const c=mul(z,cis(-Math.PI*(k/w+l/h)));
+      if(hot)hot.apply(k,l,c,factor*nx*ny);
       if(mesh)return mesh.apply(k,l,c,row,edges);
       loads(k,l,c,diagonal==="13").forEach((v,i)=>{row[i]+=v;});
     }:null;
@@ -228,6 +230,7 @@ module.exports=function pupilheat({device,origin_m,axes_bench,source,subdivision
       if(!diagonal_W.every(v=>v>=-balance_rtol*ref.input_power_w))throw Error("Unresolved quadratic moments");
       moments.diagonal_W=diagonal_W;
     }
+    if(hot)extra.thermal_cut=hot.result(sum,balance_rtol*ref.input_power_w);
     extra.continuous={...moments,nodes_m,triangles,nodal_power_W:nodal,layer_nodal_W,
       centroid_m:center,covered_area,mapped_W:sum,status:complete?'mapped':'incomplete',
       unmapped_W:complete?0:Math.max(0,total_W-sum),balance_error_W:complete?sum-total_W:null};

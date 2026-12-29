@@ -63,3 +63,27 @@ const uniform=solve({...require("../os_photonics/examples.cjs").pupilheat,
   receiver_uv:{vertices:[[0,0],[1,0],[0,1]],triangles:[[0,1,2]]}}).continuous
 uniform.edge_products_W.forEach(([i,j,p])=>near(p/uniform.mapped_W,1/12))
 uniform.diagonal_W.forEach(p=>near(p/uniform.mapped_W,1/6))
+
+const receiver_uv={vertices:[[0,0],[1,0],[1,1],[0,1]],triangles:[[0,1,2],[0,2,3]]}
+const cut=(temperature_K,limit_K,error_K=0)=>solve({...period,receiver_uv,
+  thermal_cut:{temperature_K,limit_K,error_K,source:"synthetic"}})
+for(const d of [.125,.4,.9]){
+  const a=cut([300,301,300,299],300+d,.05)
+  for(const [i,key] of ["lower","nominal","upper"].entries()){
+    const x=d+.05*(1-i),k=4*Math.PI
+    const {area,power_W}=a.thermal_cut[key]
+    near(area,(1-x)**2/2)
+    near(power_W/a.heat.total_W,area+(Math.cos(k*x)-1)/k**2-(1-x)*Math.sin(k*x)/k)
+  }
+  const b=cut([300,299,300,301],300-d)
+  near((a.thermal_cut.nominal.power_W+b.thermal_cut.nominal.power_W)/a.heat.total_W,1)
+}
+const flat=cut([300,300,300,300],300,.1)
+near(flat.thermal_cut.lower.area,0)
+near(flat.thermal_cut.nominal.power_W/flat.heat.total_W,1)
+near(cut([300,301,300,300],301).thermal_cut.nominal.area,0)
+for(const args of [[[300],300],[[300,300,300,300],300,-1]]){
+  let rejected=false
+  try{cut(...args)}catch{rejected=true}
+  if(!rejected)throw Error("invalid nodal data")
+}
