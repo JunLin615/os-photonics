@@ -60,3 +60,26 @@ if len(sys.argv)>1:
     with open(sys.argv[1],"x",encoding="utf8") as stream:
         json.dump(table,stream,allow_nan=False)
 print(json.dumps(result))
+
+# A single marginal fraction does not impose the same split at each line.
+cells = []
+packets = []
+for wave,load,ts,tp in [(500,.6,.1,.9),(600,.4,.8,.2)]:
+    packets.append(dict(ray,wavelength_nm=wave,power_W=load,polarization="unknown"))
+    for state,value in zip("sp",(ts,tp)):
+        cells.append(dict(range_nm=[wave,wave],angle_range_deg=[50,50],polarization=state,
+                          box=dict(T=[value,value],R=[1-value,1-value],A=[0,0])))
+ideal = dict(table,cells=cells,source="synthetic exact two-line splitter")
+limits = powercells.read(ideal,packets,p_fraction=[.5,.5],weights=dict(T=1,A=0,R=0))
+assert abs(limits["T_W"][0]-.22)<1e-12 and abs(limits["T_W"][1]-.78)<1e-12
+for key,want in (("lower_p_W",[.1,.4]),("upper_p_W",[.5,0])):
+    assert all(abs(x-y)<1e-12 for x,y in zip(limits[key],want))
+free = powercells.read(ideal,packets)
+assert abs(free["T_W"][0]-.14)<1e-12 and abs(free["T_W"][1]-.86)<1e-12
+try:
+    powercells.read(ideal,[dict(packets[0],polarization="p"),packets[1]],p_fraction=[.5,.5])
+except ValueError:
+    pass
+else:
+    raise AssertionError("ignored known p power")
+print(json.dumps(limits))

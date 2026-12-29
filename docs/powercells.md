@@ -66,3 +66,26 @@ Without a density bound the entire packet may fall into the gap.
 回放从一组人工矩形中移除中心 p 偏振小块，四角仍有覆盖。
 若偏振未知，保留全部 1 mW 不确定性。若明确为 s，仍可使用。
 同一包内的功率不会按交叠矩形数重复相加。
+
+## Marginal polarization / 总偏振功率约束
+
+Optional p_fraction=[low,high] bounds the p fraction of **all incident
+watts** summed in each ray's local incidence basis. Include known s and p
+rays in the denominator. This is an input assertion, not inferred from a
+global laboratory analyzer. A detector-weighted fraction is a different
+constraint. With no information use [0,1].
+
+After accounting for known p rays, allocate the remaining p budget among
+unknown packets. Optimize each endpoint by sorting its p minus s merit,
+using a fractional final packet when necessary. Moving p from a more
+costly to a less costly packet cannot increase the minimum. lower_p_W
+and upper_p_W give the allocations for the requested merit in ray order.
+They need not attain each individual R,T,A endpoint. Missing states keep
+the entire passive simplex. uncovered_W flags the total packet powers
+touching gaps before applying any budget, not an inferred missing fraction.
+
+合成两线算例的入射功率为 0.6 W、0.4 W，s/p 透射率分别为
+0.1/0.9、0.8/0.2。无约束时透射功率 0.14–0.86 W。若总 p 光为
+0.5 W，可行范围为 0.22–0.78 W。分别在每条谱线上平分 s 和 p
+会得到 0.5 W，漏掉两端。极值对应的各线 p 功率为 [0.1,0.4] W
+和 [0.5,0] W。已知 p 入射超过预算时拒绝计算。
