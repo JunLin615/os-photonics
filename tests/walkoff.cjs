@@ -76,3 +76,14 @@ const normal=run({...q,thickness_radius_nm:200,stack:{...q.stack,angle_deg:0}})
 const fresnel=.04
 check(normal.transmission.bounds.total[0]<=((1-fresnel)/(1+fresnel))**2)
 near(normal.transmission.bounds.total[1],1)
+
+for(const radius of [0,2,750]){
+  const opts={...q,waist_nm:160000,angular_samples:96,transmission_x_nm:535000}
+  const estimate=run({...opts,thickness_radius_nm:radius}).angular
+  const [lo,hi]=estimate.matched_T_band
+  if(!radius)near(lo,hi)
+  for(const fraction of [-1,-.47,0,.3,1]){
+    const value=run({...opts,stack:{...q.stack,substrate_thickness_nm:1e6+fraction*radius}})
+    check(value.angular.matched_T>=lo-1e-11&&value.angular.matched_T<=hi+1e-11)
+  }
+}

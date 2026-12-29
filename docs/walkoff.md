@@ -118,4 +118,27 @@ roundoff, angular corrections and all coating or alignment tolerances.
 上述二向色镜在 532 nm、p 偏振下，基底增加 50 nm 即可颠倒平面波的
 泄漏排序。固定接收位置，厚度半径 1 µm 时，平移模型的匹配透射比例
 裸背面约 [0.00158816,0.00158953]，镀膜约 [0.00160239,0.00160280]。
-总透射区间仍有重叠。角谱只检验指定厚度点，不能把该区间推广到角谱模型。
+总透射区间仍有重叠。角谱需要单独求界。
+
+## Thickness bounds on an angular grid / 固定角谱网格厚度界
+
+When both angular_samples and thickness_radius_nm are supplied, inspect
+angular.matched_T_band. At each angle obtain the first transmitted path
+from the full amplitude times (1−g), then advance by g. For order j and
+offset h, remove the common central phase (2j+1) kz₀ h. The residual factor
+is exp(i β h/radius), with β=(2j+1)(kz−kz₀)radius. Accumulate the complex
+constant and linear terms across angles. Bound the remainder per ray by
+β²/2 times amplitude magnitude. Triangle and reverse triangle inequalities
+bound the coherent sum across orders, with an additional geometric tail.
+Intersect with the nominal amplitude widened by the summed drift, using
+|exp(iφ)−1| ≤ min(2,|φ|) for each central phase relative to order zero.
+
+The substrate thickness is continuous. Angular quadrature is discrete.
+Grid doubling checks the band endpoints along with the powers. This does
+not certify continuum quadrature, spectral truncation or floating point.
+In the 532 nm p example with ±1 µm thickness uncertainty the 256-point
+grid yields matched ranges approximately [0.00158819,0.00158961] and
+[0.00160241,0.00160288]. Coatings, mode placement and incidence are fixed.
+
+两个区间仅约束给定角谱网格上的厚度变化。若出现高精细度共振或
+包络变化迅速，须提高角度采样并检查其他误差。不可将离散界当作实测公差。

@@ -39,8 +39,13 @@ assert rows[9]["angular"]["matched_T"] > rows[8]["angular"]["matched_T"] + .04
 
 
 # Keep the receiver at its nominal placement while varying the glass.
-bounded = [r["result"]["transmission"]["bounds"] for r in
-           solve([dict(case, thickness_radius_nm=1000) for case in cases[:2]])]
+bands = [r["result"] for r in solve([dict(case, thickness_radius_nm=1000)
+                                      for case in cases[:2]])]
+bounded = [r["transmission"]["bounds"] for r in bands]
+assert all(r["status"] == "sampled" for r in bands)
+angular_bands = [r["angular"]["matched_T_band"] for r in bands]
+print(json.dumps(dict(angular_bands=angular_bands)))
+assert angular_bands[0][1] < angular_bands[1][0]
 print(json.dumps(dict(plate_radius_nm=1000, transmission=bounded)))
 assert bounded[0]["coupled"][1] < bounded[1]["coupled"][0]
 assert bounded[0]["total"][1] > bounded[1]["total"][0]
