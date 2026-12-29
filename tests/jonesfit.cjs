@@ -46,3 +46,28 @@ check(combined.nominal_basis_power.every(v=>Math.abs(v-.72)<1e-12))
 check(Math.abs(combined.nominal_peak-1.44)<1e-12)
 const [[xr,xi],[yr,yi]]=combined.nominal_peak_input
 check(Math.abs(yr-xi)+Math.abs(yi+xr)<1e-12)
+
+// Change one complex calibration, with all observed frames fixed.
+const wide=clone()
+wide.observations[1].scale_W=[-2e-12,0]
+wide.observations[1].calibration={source:"synthetic",magnitude:[.99,1.01],phase_rad:.05}
+check(solve(wide).holdouts[0].gap_W[1]>7.3e-13)
+wide.observations[1].calibration.phase_rad=Math.PI
+check(solve(wide).holdouts[0].overlap&&solve(wide).status==="passivity_unresolved")
+for(const g of [.99,1,1.01])for(const d of [-.05,0,.05]){
+  const shifted=clone()
+  shifted.observations.forEach((o,j)=>{
+    o.calibration={source:"synthetic",magnitude:[.99,1.01],phase_rad:.05}
+    const z=o.scale_W
+    // Supply the nominal scale, dividing the generating value by g exp(i d).
+    o.scale_W=[(z[0]*Math.cos(d)+z[1]*Math.sin(d))/g,(z[1]*Math.cos(d)-z[0]*Math.sin(d))/g]
+  })
+  const result=solve(shifted)
+  check(result.holdouts[0].overlap)
+  check(result.singular_range[0]<=.8&&result.singular_range[1]>=.8)
+  for(let i=0;i<2;i++)for(let j=0;j<2;j++)
+    for(let k=0;k<2;k++){
+      const [a,b]=result.envelope[i][j][k],v=fit.center[i][j][k]
+      check(a<=v&&b>=v)
+    }
+}

@@ -81,3 +81,30 @@ each separate squared norm is 0.72 and either basis input also gives
 合成晶体例从切向电场转换到法向功率波，在入射端和出射端都固定
 x、y 顺序。测试另构造两路相同的 [0.6,0.6i] 行，两个基态总功率
 均为 0.72，圆偏振入射却达到 1.44，因而与无源假设不相容。
+
+## Complex scale calibration / 复标度的标定误差
+
+Optional per-row calibration supplies source, magnitude=[g₀,g₁] with
+0<g₀≤1≤g₁, and phase_rad, the nonnegative bound on a fixed phase
+offset. Actual scale is nominal scale_W times g exp(iδ). These errors
+are common to all phase steps of the row. Step errors remain separate.
+This does not model a drifting oscillator or an unknown polarization
+basis. The common_reference declaration is still required.
+
+The passive projection bound gives a cross limit g₁ |scale_W|. After
+division by the nominal scale the magnitude of the error is at most
+
+    max over g in {g₀,g₁} of sqrt((g−1)²+4g sin²(min(π,phase_rad)/2)).
+
+This is records[].drift. Add the disk radii to element bounds and their
+Euclidean norm to the singular-value budget. In a holdout, weight the
+fit disks by absolute input and analyzer components and add the reference
+disk for the actual passive projection. Ignore cross-channel correlations
+conservatively. The conditional passivity assumption is necessary for
+these bounds. A failure challenges the supplied model and calibration
+together.
+
+每个通道允许一个固定复增益误差，需保留标定来源，幅度倍率区间含 1。
+在例子中将一个参考标度反号，允许 ±1% 幅度和 0.05 rad 相位偏差，
+圆偏振留出仍有约 0.737 pW 虚部缺口。把相位限放至 π 后，
+该反例不再能被排除。不能据此认定参考正确。
