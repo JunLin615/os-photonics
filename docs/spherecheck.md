@@ -72,13 +72,13 @@ previous computed grid. A small change alone cannot establish accuracy.
 时返回 null。refinement 记录相对前一次实际计算网格的绝对变化。
 变化小本身不能保证精度。
 
-Each solve is capped at max_cells (1…64, default 64). The mask is
+Each default direct solve is capped at max_cells (1…64, default 64). The mask is
 counted by columns before solving. unknowns = 3N, and dense_matrix_bytes
 estimates a single complex double matrix as 16(3N)² bytes. Actual memory
 includes elimination workspaces, arrays and runtime overhead. Dense
 work grows cubically with N. The table lists each status.
 
-每次求解受 max_cells 限制（1 至 64，默认 64）。求解前按列统计格数。
+默认直接求解受 max_cells 限制（1 至 64，默认 64）。求解前按列统计格数。
 未知数为 3N，dense_matrix_bytes 仅估计一份双精度复矩阵的字节数
 16(3N)²，实际内存还包括消元工作区、数组和运行时开销。稠密计算耗时
 随 N 的三次方增长。状态含义如下。
@@ -120,9 +120,67 @@ Mie 消光、散射、吸收依次为 331.70326、222.25353、109.44973 nm²。
 | Matched / 等体积 | 3 | 19 | 0 | +0.70 | +0.80 | +0.51 |
 | Matched / 等体积 | 4 | 32 | 0 | +0.07 | +0.33 | −0.46 |
 
-D=5 needs 81 cells and is skipped. Matching volume also moves centers,
+D=5 needs 81 cells and is skipped under the direct budget. Matching volume also moves centers,
 so this comparison cannot isolate a pure volume effect. Boundary shape,
 dipole approximation and angular sampling still need independent checks.
 
-D=5 需 81 格，跳过求解。等体积缩放同时改变了格心位置，因此无法从
+D=5 需 81 格，直接解超预算而跳过。等体积缩放同时改变了格心位置，因此无法从
 这两组结果分离出纯体积效应。边界形状、偶极近似和角采样仍需独立核对。
+
+## Iterative grids / 迭代网格
+
+```js
+// Reuse input above, overriding the direct budget.
+const larger = {...input,solver:'iterative',match_volume:true,
+  diameters:[4,5,6],max_cells:136}
+for (const iteration_rtol of [1e-10,1e-12]) {
+  const report = compare({...larger,iteration_rtol})
+  console.log(report.reference.order_changes,report.reference.angular_error_nm2)
+  for (const g of report.grids) {
+    console.log(g.cells,g.status,g.iteration,g.scattering_nm2,g.refinement,g.errors)
+  }
+}
+```
+
+solver defaults to 'direct' with no automatic fallback. Set 'iterative'
+to use [voxeliter](voxeliter.md) for every grid. Its max_cells defaults
+to 256 (1…1024). dense_matrix_bytes then describes a hypothetical direct
+matrix. See iteration.budget for actual Krylov basis estimates and pair
+counts. Each solve uses iteration_rtol (default 1e−10), balance_rtol
+(1e−7), max_iterations (80) and restart (12). These four controls apply
+only to 'iterative'. The comparison limit rtol is independent.
+
+solver 默认为 'direct'，不会自动切换。选择 'iterative' 后所有网格均由
+[voxeliter](voxeliter.md) 求解，max_cells 默认 256（1…1024）。
+此时 dense_matrix_bytes 只用于估计假设采用直接解时的矩阵大小。
+iteration.budget 给出 Krylov 基底存储估计及点对数。每次迭代求解使用
+iteration_rtol（默认 1e−10）、balance_rtol（1e−7）、max_iterations
+（80）及 restart（12）。这四项只适用于迭代解，与截面对照限值 rtol
+相互独立。
+
+iteration.residual is the explicitly recomputed relative field equation
+residual. Inspect iteration.history, iterations and matvecs for work and
+stagnation. A failed linear or power check yields unresolved with
+iteration.status in reasons. These rows cannot pass limits or enter
+refinement. Over-budget grids are counted before invoking either solver.
+
+iteration.residual 为显式重算的场方程相对残差。结合 iteration 下的
+history、iterations、matvecs 检查成本与停滞。线性求解或功率核对失败
+时标为 unresolved，reasons 记录 iteration.status。失败行不会通过限值
+或参与 refinement。超预算网格在调用求解器前已跳过。
+
+For 81 cells tightening the residual target changes scattering by
+2.62e−9 nm². The Mie order change is 1.14e−13 nm² and its angular
+residual is −7.39e−13 nm². These differences indicate sensitivity,
+without bounding the absolute error. At the default iteration target
+the scattering changes by 1.085 nm² from 32 to 81 cells and 0.197 nm²
+from 81 to 136. Yet the relative differences from Mie grow from +0.327%
+to +0.815% to +0.904%. A decreasing grid step difference and a successful
+linear solve do not establish geometric convergence.
+
+81 格时收紧残差限值引起的散射截面变化为 2.62e−9 nm²，Mie 增阶变化
+为 1.14e−13 nm²，角积分残差为 −7.39e−13 nm²。这些差值反映敏感性，
+无法给出绝对误差上界。默认迭代容差下，32 至 81 格与 81 至 136 格
+散射截面变化分别为 1.085 和 0.197 nm²，但相对 Mie 的偏差从 +0.327%
+增至 +0.815% 和 +0.904%。相邻网格差减小且线性求解通过仍无法证明
+几何收敛。
