@@ -48,3 +48,28 @@ for n in (1,2,3):
     offsets.append(b)
 assert offsets[1] > max(offsets[0],offsets[2]) > 0
 assert 3e-6 < abs(evaluate(2,1,3)[3]) < 4e-6
+
+
+# Same optical solution in both runs. Only the transfer resolution changes.
+device = dict(task="cubewave",wavelength_nm=532,pitch_nm=40,origin_nm=[20]*3,
+              cells=[dict(ijk=[0,0,z],n=[1.8,.07]) for z in range(2)],refine_ijk=[[0,0,1]])
+optical = dict(source="synthetic half-pitch receiver",device=device,irradiance_W_m2=1e7,
+               origin_m=[0]*3,axes_bench=[[1,0,0],[0,1,0],[0,0,1]])
+grid = dict(frame="bench",origin_m=[0]*3,shape=[1,1,4],spacing_m=[4e-8,4e-8,2e-8])
+coarse, fine = [r["result"] for r in solve([
+    dict(task="volumegrid",optical=dict(optical,octant_heat=flag),grid=grid,weights=True)
+    for flag in (False,True)])]
+assert abs(fine["total_W"]-coarse["total_W"])<1e-20
+assert len(fine["source_power_W"])==16 and fine["diagnostics"]["heat_pitch_nm"]==20
+tops = []
+for result in (coarse,fine):
+    assert result["status"]=="mapped"
+    thermal = physics(dict(kind="thermal",grid=dict(result["grid"], k_W_mK=1.,
+                           faces={"z-":{"temperature_K":300.}})))
+    assert abs(sum(thermal["environment_W"])/result["total_W"]-1)<1e-6
+    tops.append(thermal["temperature_K"][-1])
+delta = fine["centroid_m"][2]-coarse["centroid_m"][2]
+assert abs(tops[1]-tops[0]-delta*fine["total_W"]/1.6e-15)<1e-9
+assert .46e-9<delta<.48e-9
+print(json.dumps(dict(octant_W=fine["total_W"],centroid_change_nm=delta*1e9,
+                      top_change_K=tops[1]-tops[0])))

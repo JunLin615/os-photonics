@@ -86,3 +86,25 @@ check(angular.optical.status==='power_unresolved')
   const fail=run({device:{...device,rtol:1e-12},sheet_z_m:0})
   if(fail.volume||fail.heat||fail.status!=="optical_unresolved")throw Error("unresolved Galerkin heat")
 }
+
+{
+  const q={"device":{"task":"cubewave","wavelength_nm":532,"pitch_nm":40,"origin_nm":[20,20,20],"cells":[{"ijk":[0,0,0],"n":[1.8,0.07]},{"ijk":[0,0,1],"n":[1.8,0.07]}],"refine_ijk":[[0,0,1]]},"source":"synthetic","irradiance_W_m2":10000000,"origin_m":[0,0,0],"axes_bench":[[1,0,0],[0,1,0],[0,0,1]]}
+  const parents=voxelheat(q).volume
+  const r=voxelheat({...q,octant_heat:true,sheet_z_m:4e-8})
+  const children=require('../os_photonics/cubewave.cjs')(q.device).moments[1].children
+  near(r.volume.total_W,parents.total_W,1e-20)
+  near(r.heat.power_W.length,4,0)
+  near(r.volume.power_W.length,16,0)
+  children.forEach(({octant,absorption_nm2,center_nm},i)=>{
+    near(r.volume.power_W[8+i],absorption_nm2*1e-11,1e-22)
+    near(r.volume.power_W[i],parents.power_W[0]/8,1e-22)
+    for(let j=0;j<3;j++){
+      near(r.volume.ijk[8+i][j],octant[j]+(j===2?2:0),0)
+      near(r.volume.points_m[8+i][j],center_nm[j]*1e-9,1e-21)
+    }
+  })
+  near(r.projection.depth.signed_W_m,r.volume.total_W*(r.volume.centroid_m[2]-4e-8),1e-29)
+  let rejected=false
+  try{run({octant_heat:true})}catch{rejected=true}
+  if(!rejected)throw Error("Unrefined source")
+}

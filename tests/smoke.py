@@ -1476,3 +1476,34 @@ print("Finite slit",slit["reflection"]["slit"],slit["transmission"]["slit"])
 flux = solve(dict(walk,slit_nm=[-150000,150000],angular_samples=128))["result"]["angular"]
 assert flux["status"] == "sampled" and abs(flux["slit_T"]-.004269727507)<1e-10
 print("Slit normal flux",flux["slit_R"],flux["slit_T"],flux["change"])
+
+
+from os_photonics import solve
+
+def channel(side):
+    return dict(side=side, m=0, n=0, polarization="s")
+
+pair = dict(inputs=[dict(channel(side), power_W=5e-4) for side in ("front", "rear")],
+            coherence=[0, 0], radius=1)
+request = dict(task="crossedgap", source="synthetic", gap_nm=50, atol=0.001,
+               device=dict(wavelength_nm=600, period_nm=595, layers=[
+                   dict(indices=[[2, 1], [1, 1]], thickness_nm=70),
+                   dict(indices=[[1, 2], [1, 1]], thickness_nm=70)]),
+               select=dict(metric="pair_power", outputs=[channel("rear")],
+                           pair=pair, tolerance=0.005))
+
+strip = dict(partial_port,fields=dict(Ex_V_m=half_grid(1,5,0),Hy_A_m=half_grid(1,5,0),
+                                    Ey_V_m=half_grid(2,4,1e7),Hx_A_m=half_grid(2,4,-4e4)),
+             coverage=dict(center_nm=[-125,0],center_error_nm=[375,0],
+                           exterior_norm_limit_W=.001,source="synthetic strip"))
+octants = {"device":{"task":"cubewave","wavelength_nm":532,"pitch_nm":40,"origin_nm":[20,20,20],"cells":[{"ijk":[0,0,0],"n":[1.8,0.07]},{"ijk":[0,0,1],"n":[1.8,0.07]}],"refine_ijk":[[0,0,1]]},"source":"synthetic","irradiance_W_m2":10000000,"origin_m":[0,0,0],"axes_bench":[[1,0,0],[0,1,0],[0,0,1]],"task":"voxelheat"}
+octants["octant_heat"] = True
+pair_result, strip_result, thermal_result = [r["result"] for r in solve([request,strip,octants])]
+trials = pair_result["selection"]["trials"]
+assert trials[0]["worst_W"]>.00047
+assert any(t["retained_count"]==4 and 3e-6<t["worst_W"]<4e-6 for t in trials)
+peak = strip_result["coverage"]["registration"]["forward"]["max_measured_W"][0]
+assert abs(peak-.0166702532)<1e-9
+assert len(thermal_result["volume"]["power_W"])==16
+assert thermal_result["diagnostics"]["heat_pitch_nm"]==20
+print("Coherence and registration",trials[0]["worst_W"],peak)

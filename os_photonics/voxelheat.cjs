@@ -34,7 +34,7 @@ function audit(values,total) {
 }
 
 module.exports = function voxelheat({
-  device, source, focus, irradiance_W_m2, origin_m, axes_bench, sheet_z_m, balance_rtol=1e-8
+  device, source, focus, octant_heat=false, irradiance_W_m2, origin_m, axes_bench, sheet_z_m, balance_rtol=1e-8
 }) {
   check(typeof source==='string' && source.trim(),'Missing source provenance')
   if (focus===undefined) check(Number.isFinite(irradiance_W_m2) && irradiance_W_m2>=0,'Expected nonnegative irradiance')
@@ -52,6 +52,8 @@ module.exports = function voxelheat({
   }
   const solver = device.task===undefined ? 'voxel' : device.task
   check(['voxel','voxeliter','cubewave'].includes(solver),'Expected voxel, voxeliter or cubewave')
+  check(typeof octant_heat==="boolean" && (!octant_heat ||
+    (solver==="cubewave" && device.refine_ijk?.length)), "Octant heat needs local cubewave refinement")
   let beam
   if (focus!==undefined) {
     check(solver==='voxeliter' && irradiance_W_m2===undefined && focus &&
@@ -70,13 +72,28 @@ module.exports = function voxelheat({
   }
   if (solver==='voxeliter' && !result.moments)
     return {status:'optical_unresolved',optical,volume:null,heat:null,projection:null}
-  const {moments,extinction_nm2,scattering_nm2,absorption_nm2,balance_error_nm2} = result
+  const {moments:parents,extinction_nm2,scattering_nm2,absorption_nm2,balance_error_nm2} = result
+  // A common half-pitch grid lets the existing intersection kernel
+  // consume mixed resolutions without counting parents twice.
+  const moments = octant_heat ? parents.flatMap(parent=>{
+    const pieces=parent.children??Array.from({length:8},(_,i)=>{
+      const octant=[i>>2,(i>>1)&1,i&1]
+      return {octant,center_nm:parent.center_nm.map((v,j)=>v+(octant[j]-.5)*device.pitch_nm/2),
+        absorption_nm2:parent.absorption_nm2/8}
+    })
+    return pieces.map(m=>{
+      const ijk=parent.ijk.map((v,j)=>2*v+m.octant[j])
+      check(ijk.every(Number.isSafeInteger),"Unresolved half-pitch index")
+      return {ijk,absorption_nm2:m.absorption_nm2,center_nm:m.center_nm}
+    })
+  }) : parents
+  if(octant_heat)optical.heat_pitch_nm=device.pitch_nm/2
   const scale = irradiance_W_m2*1e-18
   const total_W = absorption_nm2*scale
   const extinction_W = extinction_nm2*scale
   const scattering_W = scattering_nm2*scale
   const balance_error_W = extinction_W-scattering_W-total_W
-  const pitch = (sphere?result.sphere.pitch_nm:device.pitch_nm)*1e-9
+  const pitch = (sphere?result.sphere.pitch_nm:device.pitch_nm)*1e-9/(octant_heat?2:1)
   const cell_volume_m3 = pitch**3
   check([total_W,extinction_W,scattering_W,balance_error_W,cell_volume_m3].every(Number.isFinite)
     && cell_volume_m3>0,'Unresolved volume or power scale')
@@ -122,7 +139,7 @@ module.exports = function voxelheat({
   const output = {optical,volume,heat:null,projection:null,extinction_W,scattering_W,balance_error_W,
     mapping_error_W:audit(power_W,total_W),
     density_error_W:audit(density_W_m3.map((q,i) => q*volumes[i]),total_W),
-    diagnostics:{...result.diagnostics,balance_error_nm2,balance_rtol,
+    diagnostics:{...result.diagnostics,...(octant_heat?{heat_pitch_nm:device.pitch_nm/2}:{}),balance_error_nm2,balance_rtol,
       cell_radius_m:Math.sqrt(3)*pitch*(sphere?1:.5)},
     status:resolved ? 'volume_only' : 'optical_balance_unresolved'}
   if (!resolved || sheet_z_m===undefined) return output
