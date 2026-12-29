@@ -21,31 +21,7 @@ function permittivity(n) {
   return mul(n,n)
 }
 
-// Reduce an augmented block [D | I | b] to [I | inverse(D) | inverse(D)b].
-function reduce(rows) {
-  const n = rows.length
-  for (let i=0; i<n; i++) {
-    let p = i
-    for (let j=i+1; j<n; j++) {
-      if (abs2(rows[j][i]) > abs2(rows[p][i])) p = j
-    }
-    const pivot = rows[p][i]
-    check(abs2(pivot) > 1e-26, 'Singular slice block, change discretization')
-    const inv = scale([pivot[0],-pivot[1]], 1/abs2(pivot))
-    const temp = rows[p]
-    rows[p] = rows[i]
-    rows[i] = temp
-    for (let k=i+1; k<=2*n; k++) rows[i][k] = mul(inv, rows[i][k])
-    for (let j=0; j<n; j++) {
-      if (i === j) continue
-      const factor = rows[j][i]
-      for (let k=i+1; k<=2*n; k++) {
-        rows[j][k] = sub(rows[j][k], mul(factor,rows[i][k]))
-      }
-    }
-  }
-  return rows.map(row => row.slice(n))
-}
+const reduce = require('./block.cjs')
 
 function outgoing(n, kx) {
   const q2 = n*n-kx*kx

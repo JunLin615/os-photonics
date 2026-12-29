@@ -180,7 +180,7 @@ function grid(model,h) {
 
 module.exports = function yee2d({wavelength_nm,period_nm,thickness_nm,spacing_nm,
   fill,shift_nm=0,ridge,groove,polarization,cycles=16,courant=0.68,
-  extra_pad=0,tolerance=0.01,angle_deg=0,incident_n=1,substrate_n=1}) {
+  harmonic_check=false,extra_pad=0,tolerance=0.01,angle_deg=0,incident_n=1,substrate_n=1}) {
   check([wavelength_nm,period_nm,thickness_nm,spacing_nm,tolerance,courant]
     .every(v=>Number.isFinite(v) && v>0),'Require positive finite dimensions and controls')
   check(['s','p'].includes(polarization) && angle_deg===0 && incident_n===1 && substrate_n===1,
@@ -199,6 +199,7 @@ module.exports = function yee2d({wavelength_nm,period_nm,thickness_nm,spacing_nm
   }
   const model={wavelength_nm,period_nm,thickness_nm,fill,shift_nm,
     ridge:material(ridge),groove:material(groove),polarization,cycles,courant,extra_pad}
+  check(typeof harmonic_check==='boolean','Expected boolean harmonic_check')
   const coarse=grid(model,spacing_nm), fine=grid(model,spacing_nm/2)
   const grid_change=changes(fine,coarse), reasons=[]
   const transit_cycles=thickness_nm*Math.max(model.ridge.n,model.groove.n)/wavelength_nm
@@ -209,8 +210,26 @@ module.exports = function yee2d({wavelength_nm,period_nm,thickness_nm,spacing_nm
     if (Math.max(Math.abs(g.balance_error),Math.abs(g.discrete_balance_error))>tolerance)
       reasons.push(name+'_balance')
   }
+  let harmonic
+  if (harmonic_check) {
+    const solve=require('./harmonic.cjs')
+    const lattice=solve(model,spacing_nm/2,courant)
+    const continuous_time=solve(model,spacing_nm/2,0)
+    const spatial_coarse=solve(model,spacing_nm,0)
+    const diagnostics={
+      finite_window:changes(fine,lattice),
+      time_step:changes(lattice,continuous_time),
+      space:changes(continuous_time,spatial_coarse)
+    }
+    for (const [name,d] of Object.entries(diagnostics))
+      if (d.max_change>tolerance) reasons.push(name)
+    if ([lattice,continuous_time,spatial_coarse].some(g=>
+        Math.max(Math.abs(g.discrete_balance_error),Math.abs(g.balance_error))>tolerance))
+      reasons.push('harmonic_balance')
+    harmonic={lattice,continuous_time,spatial_coarse,...diagnostics}
+  }
   const equivalent_device={wavelength_nm,period_nm,thickness_nm,fill,shift_nm,
     ridge_n:model.ridge.index,groove_n:model.groove.index}
-  return {polarization,transit_cycles,equivalent_device,coarse,fine,grid_change,reasons,tolerance,
+  return {harmonic,polarization,transit_cycles,equivalent_device,coarse,fine,grid_change,reasons,tolerance,
     status:reasons.length ? 'unresolved' : 'within_limits'}
 }
