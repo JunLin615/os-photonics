@@ -11,6 +11,62 @@ const combine = (A,B,u,v) => map(A,(z,i,j) => z.map((x,k) => u*x+v*B[i][j][k]));
 const phaseDiff = ([a,b],[c,d]) => Math.atan2(a*d-b*c,a*c+b*d);
 const c_nm_fs = 299.792458;
 
+const plus = ([a,b],[c,d]) => [a+c,b+d];
+const minus = ([a,b],[c,d]) => [a-c,b-d];
+const times = ([a,b],[c,d]) => [a*c-b*d,a*d+b*c];
+const divide = (x,[a,b]) => times(x,[a,-b]).map(v => v/(a*a+b*b));
+const apply = (A,x) => A.map(([a,b]) => plus(times(a,x[0]),times(b,x[1])));
+const length = v => Math.hypot(...v.flat());
+const difference = (u,v) => u.map((z,i) => minus(z,v[i]));
+
+// External, explicitly supplied return path only. No inference of internal
+// device states from a measured scattering matrix. Solve a = drive + F S a.
+function feedbackSolve(S,{return_matrix:F,drive}) {
+  const loop = map(F,(_,i,j) => plus(times(F[i][0],S[0][j]),times(F[i][1],S[1][j])));
+  const A = map(loop,(z,i,j) => minus([Number(i===j),0],z));
+  const largest = Math.max(...A.flat().map(magnitude));
+  const assembly_scale = 1+Math.hypot(...F.flat(2))*Math.hypot(...S.flat(2));
+  if (!Number.isFinite(assembly_scale) || !Number.isFinite(largest)) {
+    throw new RangeError('unresolved feedback scale');
+  }
+  const floor = 64*Number.EPSILON*assembly_scale;
+  const unresolved = {status:'unresolved',resolution_floor:floor,incident:null,outgoing:null,
+    inverse_gain:null,condition_number:null,relative_residual:null};
+  if (largest===0) return {...unresolved,sigma_min:0,sigma_max:0};
+
+  // Scaling keeps the 2x2 determinant in range. Obtain sigma_min from
+  // |det|/sigma_max rather than subtracting nearly equal squared norms.
+  const [[a,b],[c,d]] = map(A,z => z.map(x => x/largest));
+  const det = minus(times(a,d),times(b,c));
+  const left = length([a,c])**2, right = length([b,d])**2;
+  const cross = plus(times([a[0],-a[1]],b),times([c[0],-c[1]],d));
+  const max = Math.sqrt((left+right)/2+Math.hypot((left-right)/2,...cross));
+  const sigma_max = largest*max, sigma_min = largest*magnitude(det)/max;
+  if (!(sigma_min>floor)) return {...unresolved,sigma_min,sigma_max};
+
+  // A partial pivot avoids division by a small diagonal. Recompute the
+  // residual from the original propagation equations, before elimination.
+  const pivot = magnitude(a)>=magnitude(c);
+  const [p,q,r,s] = pivot ? [a,b,c,d] : [c,d,a,b];
+  const [u,v] = (pivot ? drive : [drive[1],drive[0]]).map(z => z.map(x => x/largest));
+  const f = divide(r,p);
+  const y = divide(minus(v,times(f,u)),minus(s,times(f,q)));
+  const x = divide(minus(u,times(q,y)),p);
+  const incident = [x,y], outgoing = apply(S,incident);
+  const returned = apply(F,outgoing);
+  const residual = difference(difference(incident,returned),drive);
+  const residual_norm = length(residual);
+  const denominator = length(incident)+length(returned)+length(drive);
+  if (![residual_norm,denominator,length(outgoing)].every(Number.isFinite)) {
+    return {...unresolved,sigma_min,sigma_max};
+  }
+  return {status:'solved',sigma_min,sigma_max,resolution_floor:floor,
+    inverse_gain:1/sigma_min,condition_number:sigma_max/sigma_min,
+    roundoff_indicator:assembly_scale*Number.EPSILON/sigma_min,
+    incident,outgoing,drive_gain:length(incident)/length(drive),
+    residual_norm,relative_residual:residual_norm/denominator};
+}
+
 function rotate(S,w,delays,sign) {
   return map(S,([a,b],i,j) => {
     const phase = sign*2*Math.PI*c_nm_fs*(delays[i]+delays[j])/w;
@@ -43,6 +99,13 @@ module.exports = function network(input) {
   }
   function check(S,wavelength_nm) {
     return ports({basis:channels.join('/'),wavelength_nm,sections:[{S,source}],tolerance}).components[0];
+  }
+  const {feedback} = input;
+  if (feedback!==undefined && (!named(feedback?.source) ||
+      !pair(feedback.drive) || !feedback.drive.every(realPair) || !positive(length(feedback.drive)) ||
+      !pair(feedback.return_matrix) ||
+      !feedback.return_matrix.every(row => pair(row) && row.every(realPair)))) {
+    throw new TypeError('feedback requires source, complex 2x2 return_matrix and nonzero complex drive');
   }
   const seen = new Set();
   function validate(row) {
@@ -100,7 +163,8 @@ module.exports = function network(input) {
     if (j<0 || w<x[0]) throw new RangeError('outside fit wavelength range');
     const exact = x[j]===w;
     const S = exact ? samples[j].S : rotate(evaluate(curves[j-1],(w-x[j-1])/h[j-1]),w,delays,1);
-    return {wavelength_nm:w,S,interval:exact ? null : j-1,exact,...check(S,w)};
+    return {wavelength_nm:w,S,interval:exact ? null : j-1,exact,...check(S,w),
+      ...(feedback ? {feedback:feedbackSolve(S,feedback)} : {})};
   }
   const predictions = wavelengths_nm.map(predict);
   const validation = holdout.map(({wavelength_nm:w,S},k) => {
@@ -114,10 +178,21 @@ module.exports = function network(input) {
       };
     });
     const squared = errors.flat().reduce((sum,e) => sum+e.complex_error**2,0);
-    return {wavelength_nm:w,observed:held_checks[k],prediction,errors,rms_complex:Math.sqrt(squared/4)};
+    const result = {wavelength_nm:w,observed:held_checks[k],prediction,errors,rms_complex:Math.sqrt(squared/4)};
+    if (feedback) {
+      const observed = feedbackSolve(S,feedback);
+      result.observed_feedback = observed;
+      const p = prediction.feedback;
+      result.feedback_deltas = observed.status==='solved' && p.status==='solved' ? {
+        incident_norm:length(difference(p.incident,observed.incident)),
+        outgoing_norm:length(difference(p.outgoing,observed.outgoing))
+      } : null;
+    }
+    return result;
   });
   return {
     method:'complex-hermite-delay-compensated',channels,reference_planes_nm,reference_delays_fs:delays,
+    ...(feedback ? {feedback} : {}),
     source,input_kind:kind,tolerance,phase_floor,phase_limit_rad,fit_checks,intervals,predictions,validation,
     heldout_rms_complex:validation.length
       ? Math.sqrt(validation.reduce((s,v) => s+v.rms_complex**2,0)/validation.length) : null
