@@ -372,7 +372,7 @@ module.exports=function rectopen(input) {
       }
       const closed=run(fine,fineSolve),lower=run(base,baseSolve)
       roundtrip={...closed,reference_plane_nm:-instrument.length_nm,instrument,
-        basis_delta_eta:closed.eta-lower.eta,
+        basis_delta_eta:closed.eta-lower.eta,basis_n_eff:lower.port.n_eff,
         basis_delta_sqrt_W:sub(closed.full.amplitude_sqrt_W,lower.full.amplitude_sqrt_W)}
     }
     if (b.alignment) {
