@@ -1,0 +1,90 @@
+# Offline complex port observations / 离线复端口观测
+
+Save the synthetic example as `spec.json` and `waves.csv`. Use one file
+per vacuum wavelength, calibration and channel basis. Keep the original files.
+下例为合成数据。单一真空波长、校准和通道基共用一份 CSV，请同时保留原始文件。
+
+```json
+{
+  "channels": [
+    "L",
+    "R"
+  ],
+  "source": "synthetic through",
+  "kind": "synthetic",
+  "instrument": "simulation",
+  "calibration": "identity",
+  "length_unit": "um",
+  "wave_unit": "sqrt(mW/m)",
+  "phase": "exp(+iwt)"
+}
+```
+
+```csv
+id,split,channel,wavelength,reference_plane,in_re,in_im,out_re,out_im,sigma
+a,fit,R,1,1,0,0,1,0,0.1
+a,fit,L,1,0,1,0,0,0,0.1
+b,fit,L,1,0,0,0,1,0,0.2
+b,fit,R,1,1,1,0,0,0,0.2
+c,holdout,L,1,0,1,0,0,-1,0.3
+c,holdout,R,1,1,0,-1,1,0,0.3
+```
+
+```sh
+python -m os_photonics.port_measurements spec.json waves.csv > request.json
+```
+
+```python
+import json
+from pathlib import Path
+from os_photonics import solve
+from os_photonics.port_measurements import import_portfit
+
+spec = json.loads(Path("spec.json").read_text(encoding="utf-8"))
+request = import_portfit(spec, "waves.csv")
+fit = solve(request)["result"]
+print(fit["rank"], fit["heldout_rms"], fit["validation"][0]["comparison_sigma"])
+```
+
+The converter uses the Python standard library. Fitting via [portfit](portfit.md)
+also needs Node. This through connection gives rank 2, zero holdout RMS and
+comparison uncertainty √0.00014 ≈ 0.0118322 √(W/m). After installation run
+`python tests/port_measurements.py` in the checkout.
+
+转换仅依赖 Python 标准库，拟合还需要 Node。合成直通器件的拟合秩为 2，
+留出均方根误差为零，比较不确定度约为 0.0118322 √(W/m)。
+
+## Acquisition contract / 采集约定
+
+- Specify `kind` as `synthetic` or `measured`. Give dataset, instrument and
+  calibration identifiers. The ordered channel names include the mode and
+  polarization when needed. The calibration must define the common phase
+  origin, plane coordinate axes and modal phases. No de-embedding is performed.
+  标明合成或实测、数据集、仪器与校准标识。通道按指定次序排列，必要时注明
+  模式和偏振。校准应记录共同相位基准、参考面坐标轴和模相位。此处不反嵌。
+- One UTF-8 row per trial id and channel, in any order. Repeat the wavelength
+  and each channel's signed reference plane consistently, both in `nm` or
+  `um`. Incident waves travel inward and outgoing waves outward. Use real
+  and imaginary amplitudes in `sqrt(W/m)` or `sqrt(mW/m)`. Conversion to
+  √(W/m) multiplies the latter by √0.001. Under `exp(+iwt)` conjugate both
+  vectors to `exp(-iwt)`. Power-only traces and total watts cannot substitute.
+  每次激励每通道一行，入射向内，出射向外。波长和有符号参考面坐标共用长度
+  单位。复功率波按单位长度归一，毫瓦制振幅乘 √0.001，正时间指数约定下
+  入射和出射均取共轭。仅功率或总瓦数数据不适用。
+- Omit the entire `sigma` column for unweighted fitting or give the same
+  positive complex output RMS uncertainty per channel within each trial,
+  in the raw amplitude units. This assumes independent errors and known inputs.
+  非加权时删去整列 sigma。否则每次激励各通道给出相同的正复振幅均方根
+  不确定度，单位与输入文件振幅相同。假定误差独立且激励已知。
+- Both `fit` and `holdout` are required. Duplicate id/channel pairs and
+  exactly equal incident vectors across splits are rejected. Within-split
+  replicates with different ids are retained. Split related acquisitions
+  before import. Scaled, rephased or noisy copies may evade equality checks.
+  拟合与留出均须非空。拒绝重复的激励编号与通道组合及两组间相同的激励。
+  组内不同编号的重复试验保留。请预先按实验分组，避免缩放、变相位或含噪
+  的同源数据泄漏。
+- Keep the request or full solve envelope. Its `provenance` stores the original
+  spec, SHA-256 of raw CSV bytes, trial counts and distinct excitation counts.
+  Each `csv_lines` lists record end lines in channel order.
+  请保存请求或完整求解返回值以保留原始采集说明、CSV 原始字节摘要、试验及
+  互异激励计数。csv_lines 按通道次序记录每条数据的结束行号。
