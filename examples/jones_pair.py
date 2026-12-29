@@ -135,3 +135,31 @@ else:
 if len(sys.argv)>1:
     with open(sys.argv[1],"x",encoding="utf8") as stream:
         stream.write(payload)
+
+
+# Only linear analyzer readings. Two opposite circular beams satisfy all three.
+unit = dict(model, center=[[[1,0],[0,0]],[[0,0],[1,0]]], frobenius_radius=0.,
+            evidence="synthetic identity", specimen="identity", family_alpha=None,
+            source="analytic", instrument="ideal", holdout_count=0)
+linear = [dict(response=row, interval_W=[.5,.5], saturated=False)
+          for row in ([.5,.5,0,0],[.5,-.5,0,0],[.5,0,.5,0])]
+reading = dict(limit_W=1., evidence="synthetic bounds", readings=linear)
+probe = dict(frame=unit["frame"], wavelength_nm=600, analyzer=[[h,0],[0,-h]], polarimeter=reading)
+wide = jonesmodel.receive(unit, **probe)
+assert wide["bounds_W"][0] < 1e-8 and wide["bounds_W"][1] > 1-1e-8
+linear.append(dict(response=[.5,0,0,.5],interval_W=[.89,.91],saturated=False))
+narrow = jonesmodel.receive(unit, **probe)
+lo, hi = narrow["bounds_W"]
+assert .88999 < lo <= .89 and .91 <= hi < .91001
+for power in [.89,.9,.91]:
+    actual = jonesmodel.receive(unit,wavelength_nm=600,frame=unit["frame"],
+        stokes_W=[1,0,0,2*power-1],analyzer=probe["analyzer"])
+    assert abs(actual["nominal_W"]-power)<1e-12
+print(json.dumps(dict(linear_only_W=wide["bounds_W"], with_circular_W=[lo,hi])))
+linear[-1]["saturated"] = True
+try:
+    jonesmodel.receive(unit, **probe)
+except ValueError:
+    pass
+else:
+    raise AssertionError("used clipped source monitor")

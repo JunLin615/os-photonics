@@ -184,3 +184,28 @@ and incident Stokes vectors are assumed exact.
 接收端可在 probe 中加单位复检偏向量 analyzer。圆检偏器 (1,±i)/√2
 对应 (I∓V)/2，示例以晶体正向 Stokes 解独立核验。模型只对原几何
 和原波长有效，标签必须准确，程序无法检验实际仪器是否已对准。
+
+### Incomplete source polarimetry / 未完全测定的入射偏振
+
+In the standalone probe replace stokes_W with polarimeter supplying
+limit_W, evidence and 1–16 readings. Each reading gives a calibrated
+passive analyzer response [I,Q,U,V] coefficient row, interval_W for its
+mean and saturated=false. All sample the same incident state and geometry.
+The intervals are simultaneous hard bounds. Detector counting risk of
+the original Jones fit does not cover these extra measurements.
+
+For incident Stokes vector s divided by limit_W, 0≤s₀≤1 and
+‖s₁:₃‖≤s₀. For any multipliers t subtract the weighted analyzer
+rows from the desired power row cost to give a residual r. A valid
+upper bound is the sum of the signed upper supports of all measurement
+intervals divided by limit_W, plus max(0,r₀+‖r₁:₃‖). Apply to both
+signs of cost and return the multipliers in reading order. Coordinate
+search may be loose. Overlap does not certify feasibility. A negative
+gap excludes the input assumptions. Finally widen square roots by the
+matrix radius, square and restore watts. No unique source is assumed.
+
+单位矩阵合成例中，1 W 入射上限，水平、垂直、45° 三路均读到
+0.5 W。左右圆偏振都符合，圆检偏接收可从 0 到 1 W。加入响应
+[0.5,0,0,0.5] 的独立监测，读数区间 [0.89,0.91] W 后，接收范围
+相应缩小。只有确定性界已包含仪器误差时才能使用。运行
+`python examples/jones_pair.py` 复算。
