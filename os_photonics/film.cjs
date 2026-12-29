@@ -14,30 +14,7 @@ function check(ok, message) {
   if (!ok) throw new RangeError(message);
 }
 
-function index(n) {
-  const pair = typeof n === "number" ? [n,0] : n;
-  check(Array.isArray(pair) && pair.length===2 && pair.every(Number.isFinite)
-    && pair[0]>0 && pair[1]>=0, "expected passive index n>0, k>=0");
-  return pair;
-}
-
-// Piecewise linear interpolation of n and k in vacuum wavelength.
-function material(spec, w) {
-  if (!spec?.samples) return index(spec);
-  const rows = spec.samples;
-  check(typeof spec.source==="string" && spec.source.trim() && Array.isArray(rows)
-    && rows.length>0, "material needs source and samples");
-  rows.forEach(([x,n,k],i) => {
-    index([n,k]);
-    check(Number.isFinite(x) && x>0 && (!i || x>rows[i-1][0]), "unordered wavelengths");
-  });
-  check(w>=rows[0][0] && w<=rows.at(-1)[0], "outside material table");
-  const j = rows.findIndex(row => row[0]>=w);
-  const [x,n,k] = rows[j];
-  if (x===w) return [n,k];
-  const [u,a,b] = rows[j-1];
-  return [a+(n-a)*(w-u)/(x-u), b+(k-b)*(w-u)/(x-u)];
-}
+const material = require("./materials.cjs").indexAt;
 
 function film({wavelength_nm:w, angle_deg:angle=0, polarization:pol,
                incident_n:n0=1, substrate_n:ns, layers=[]}) {
