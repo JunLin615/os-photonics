@@ -318,3 +318,23 @@ near(slitNormal.transmission.slit.passed/slitNormal.transmission.total,.68268949
     near(r.slit_R,sums[0]);near(r.slit_T,sums[1]);near(r.T+r.R,1)
   }
 }
+
+{
+  const q={"task":"walkoff","waist_nm":100000,"source":"synthetic","stack":{"substrate_n":3,"wavelength_nm":532,"substrate_thickness_nm":107.32360305776318,"coherence":0.5,"polarization":"s"},"angular_samples":64,"slit_nm":[-400000,400000],"slit_coherence":{"source":"synthetic","range":[0,1],"observed_T":[0.61,0.611]}}
+  const r=run(q).angular.slit_coherence
+  // Large-beam limit, R_interface=1/4. The Poisson-averaged Airy
+  // maximum lies at mu=1/2 when cos(round trip)=16/65.
+  for(const j of [0,20,64,106,128]){
+    const h=j/512
+    near(r.samples[j],.6*(1-h*h)/(1-2*h*16/65+h*h),3e-7)
+  }
+  check(r.possible.length===2&&r.possible[0][1]<.2&&r.possible[1][0]>.8)
+  for(const mu of [.167,.825,1]){
+    const value=run({...q,slit_coherence:undefined,stack:{...q.stack,coherence:mu}}).angular.slit_T
+    const i=Math.min(127,Math.floor(128*mu)),f=128*mu-i
+    near(value,(1-f)*r.samples[i]+f*r.samples[i+1],r.interpolation_error)
+    if(mu<1)check(value>=.61&&value<=.611)
+  }
+  const impossible=run({...q,slit_coherence:{...q.slit_coherence,observed_T:[.65,.67]}})
+  check(impossible.angular.slit_coherence.possible.length===0)
+}
