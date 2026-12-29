@@ -25,3 +25,24 @@ for(const n of [3,4,7]){
   const values=u.grid.generation_W_m3
   values.forEach((x,i)=>near((x-values.at(-i-1))*L**3/u.total_W,0))
 }
+
+// The right half of the diamond has a triangular cross section.
+const half={frame:"bench",origin_m:[0,-L,-L/2],spacing_m:[L,2*L,L],shape:[1,1,1]}
+for(const [axes,x] of [[[[1,0,0],[0,1,0],[0,0,1]],.25],
+  [[[a,a,0],[-a,a,0],[0,0,1]],a/3]]){
+  const optical={...req.optical,axes_bench:axes}
+  const m=run({...req,optical,grid:half})
+  near(m.mapped_W/m.total_W,.5)
+  near(m.covered_centroid_m[0]/L,x)
+  near(m.clipping_shift_m[0]/L,x)
+  near(m.cell_shift_m[0]/L,.5-x)
+  near(m.shift_m[0]/L,.5)
+  const empty=run({...req,optical,grid:{...half,origin_m:[L,L,L]}})
+  if(empty.grid||empty.cell_shift_m||empty.clipping_shift_m||empty.covered_centroid_m)
+    throw Error("empty intersection has no centroid")
+}
+// The lower 1/3 of the diagonal span is a tetrahedron.
+// Its mean height is 3/4 of its altitude above the low vertex.
+const corner=run({...req,grid:{...req.grid,shape:[1,1,1]}})
+near(corner.clipping_shift_m[2]/L,-.75*c)
+near(corner.cell_shift_m[2]/L,-.25*c)

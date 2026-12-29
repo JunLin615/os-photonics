@@ -214,3 +214,20 @@ bench offsets relative to pitch can lose precision.
 功率分数应为 1/6、2/3、1/6。安装 [指定版本的 Physics](voxelheat.md)
 后可用 python examples/sheet_mean.py 核对该例冷端散热与顶面温升。
 倾斜和裁切不会改善光场离散。
+
+### Separating centroid errors / 质心偏移分解
+
+For full cubes, covered_centroid_m is the bench power centroid
+of the part inside the thermal grid, before assigning cell centers.
+clipping_shift_m subtracts the full source centroid from this value.
+cell_shift_m is the power-weighted mean displacement of the covered
+power to receiver centers. Their sum equals shift_m up to roundoff.
+Each quantity is null at zero mapped power. These diagnostics can be
+read on incomplete transfers, but the grid is still withheld.
+No decomposition is supplied for partial spheres.
+
+每个裁切四面体的质心为四顶点平均，按体积和吸收功率密度加权。
+只保留体对角线例最下方的三分之一跨度时，覆盖功率 1/6。
+以边长 L=40 nm 计，沿台架 z 的裁切偏移为 −3L/(4√3)，
+网格中心替代再贡献 −L/(4√3)。两者对应不同问题，扩大接收
+范围与加密网格应分别检验。

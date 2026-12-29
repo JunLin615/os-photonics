@@ -75,6 +75,7 @@ module.exports = function volumegrid({optical,grid,max_cells=100000,weights=fals
   let geometryL1=0
   const watts = Array(product(shape)).fill(0), uncovered = []
   const transfer = weights ? points_m.map(()=>[]) : null
+  const covered=[0,0,0],offset=[0,0,0]
   const moment = [0,0,0]
   function overlaps(center,j) {
     const h = spacing_m[j], p = center-origin_m[j]
@@ -124,7 +125,8 @@ module.exports = function volumegrid({optical,grid,max_cells=100000,weights=fals
     }
     let fraction = 0
     for (const [z,dz] of zs) for (const [y,dy] of ys) for (const [x,dx] of xs) {
-      const overlap=oriented?cell_volume_m3*oriented.fraction([dx,dy,dz]):sphere?ballBox([dx[0],dy[0],dz[0]],[dx[1],dy[1],dz[1]])*radius**3:dx*dy*dz
+      const piece=oriented?.intersect([dx,dy,dz])
+      const overlap=oriented?cell_volume_m3*(piece?.fraction??0):sphere?ballBox([dx[0],dy[0],dz[0]],[dx[1],dy[1],dz[1]])*radius**3:dx*dy*dz
       if (!overlap) continue
       const f=overlap/(sphere?sourceVolumes[s]:cell_volume_m3), p=f*power_W[s]
       fraction += f
@@ -133,7 +135,17 @@ module.exports = function volumegrid({optical,grid,max_cells=100000,weights=fals
       if (sphere) receiver[index]+=overlap
       if (weights) transfer[s].push([index,f])
       const ijk = [x,y,z]
-      for (let j=0;j<3;j++) moment[j] += (ijk[j]+0.5)*spacing_m[j]*p
+      for (let j=0;j<3;j++){
+        const i=ijk[j],h=spacing_m[j],target=(i+.5)*h
+        moment[j]+=target*p
+        if(!sphere){
+          const u=points_m[s][j]-origin_m[j]
+          const center=piece?u+side*piece.center[j]:
+            (Math.max(u-side/2,i*h)+Math.min(u+side/2,(i+1)*h))/2
+          covered[j]+=center*p
+          offset[j]+=(target-center)*p
+        }
+      }
     }
     check(Number.isFinite(fraction) && fraction<=1+1e-10,'Inconsistent overlap')
     if (fraction<1-1e-10) uncovered.push({index:s,fraction,unmapped_W:power_W[s]*(1-fraction)})
@@ -145,6 +157,12 @@ module.exports = function volumegrid({optical,grid,max_cells=100000,weights=fals
   const mapped_centroid_m = mapped_W>0 ? moment.map((p,i)=>origin_m[i]+p/mapped_W) : null
   const shift_m = mapped_centroid_m && mapped_centroid_m.map((v,i)=>v-centroid_m[i])
   const volumes={}
+  if(!sphere){
+    const c=mapped_W>0?covered.map((v,i)=>origin_m[i]+v/mapped_W):null
+    volumes.covered_centroid_m=c
+    volumes.clipping_shift_m=c&&c.map((v,i)=>v-centroid_m[i])
+    volumes.cell_shift_m=c&&offset.map(v=>v/mapped_W)
+  }
   if (sphere) {
     const source_volume_m3=sourceVolumes.reduce((s,v)=>s+v,0)
     const mapped_volume_m3=receiver.reduce((s,v)=>s+v,0)
