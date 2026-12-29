@@ -1,0 +1,33 @@
+name: Pinned mirror projection
+on:
+  pull_request:
+    paths:
+      - "benchmarks/mirror_port.py"
+      - ".github/workflows/mirror.yml"
+permissions:
+  contents: read
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: abfc508a44f4cb2ead56520956ccb251f4ed1641
+          path: optics-pin
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: JunLin615/os-physics
+          ref: 186e3d8f2e655837afd3ba85c08541799458bbd3
+          path: physics-pin
+          persist-credentials: false
+      - run: |
+          python -m venv "$RUNNER_TEMP/env"
+          source "$RUNNER_TEMP/env/bin/activate"
+          python -m pip install ./optics-pin ./physics-pin
+          cd "$RUNNER_TEMP"
+          python "$GITHUB_WORKSPACE/benchmarks/mirror_port.py" "$GITHUB_WORKSPACE/physics-pin"
