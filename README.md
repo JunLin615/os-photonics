@@ -121,3 +121,11 @@ After installing both packages run `python examples/self_heat.py`. The reusable 
 Convergence uses the maximum unrelaxed temperature difference. A small relaxation cannot hide an unresolved result. Inspect status, history, both temperature arrays, projection distances and heat balance. There is no stability or uniqueness guarantee. The synthetic opaque film is independently checked against 0.1 ΔT = 8 / (4 + (2 + 0.02 ΔT)²), giving ΔT ≈ 9.128643 K.
 
 两仓联合安装后，可用上述脚本测试温度影响吸收、吸收反过来改变温度的稳态问题。线性热网络只含热导与恒温节点，所有光学损耗假设在膜面就地转热，基底和几何保持不变。膜层采用给定有效温区内的一阶折射率、消光系数及热膨胀系数。检查迭代状态、未松弛残差与功率平衡。超过步数返回 unresolved，越出材料范围直接报错。未证明解的唯一性与动态稳定性。
+
+## Challenge an angular design / 更换角度样本复核设计
+
+Run `python examples/robust_dichroic.py` for a separate synthetic study. Four eight-pair stacks use linearly tabulated dispersion and 50–110 nm process limits. Test nominal and correlated ±1% thickness. Require worst sampled 532 nm leakage ≤0.15 and mean discrete signal transmission ≥0.70 with equal weights per listed wavelength, angle and polarization. These illustrative requirements use a discrete source, unlike the uniform band integral above. The labels D480 to D510 refer to thickness scales derived from the index at 550 nm.
+
+Choose D500 using 42°, 45° and 48° only. Challenge it on disjoint angles including 40° and 50°, with signal samples every 10 nm from 550 through 900. At 50°, p incidence and −1% thickness, D490 leaks 0.20349 despite passing screening. D500 leaks at most 0.10518 on this challenge set, with a minimum mean signal of 0.72857. D510 has only 0.00339 margin on the signal target. The tested points do not guarantee performance between samples.
+
+脚本单独使用合成色散材料、两种偏振与整体膜厚 ±1% 偏差。不同离散波长、角度和偏振样本等权。筛选时先选 D500，再换一组不重叠的角度并增加波长样本。D490 在 50°、p 偏振和膜厚偏薄时漏光升至 20.35%，超过示例限值。D500 在这组条件下仍满足两项目标。该比较不代表连续区间保证或实测结果。
