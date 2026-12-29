@@ -110,3 +110,73 @@ for(const bad of [{na:1.6},{na:1,span_deg:361},{na:.5,analyzer:[1,0,1]},
   try { solve({...single,collection:bad}) } catch {failed=true}
   check(failed);
 }
+
+
+// Coherent mode and phase-step convention, independently recovered
+// with both four-step inversion and phasefit's feasibility bounds.
+const phasefit=require("../os_photonics/phasefit.cjs");
+const obs={"task":"subvoxel","wavelength_nm":532,"substrate_n":1.5,"pitch_nm":20,"origin_nm":[0,0,80],"cells":[{"ijk":[0,0,0],"n":[1.5,0.02]},{"ijk":[8,2,1],"n":1.7}],"collection":{"inner_na":1.1,"na":1.4,"analyzer":[0,0,1],"span_deg":60,"azimuth_deg":0,"receive":{"source":"synthetic","irradiance_W_m2":1000000,"reference_sqrt_W":[1e-8,2e-8],"phase_rad":[0,1.5707963267948966,3.141592653589793,4.71238898038469]}}};
+const receive=obs.collection.receive;
+const port=o=>solve(o).collection.receive;
+const result=port(obs);
+check(result.status==="computed"&&result.efficiency<1);
+near(result.efficiency,.6629625744);
+for(const f of result.frames) {
+  near((f.plus_W+f.minus_W)/(result.signal_W+result.reference_W),1);
+  near((f.plus_W-f.minus_W-f.balanced_W)/result.reference_W,0);
+}
+const steps=result.frames.map(f=>f.balanced_W);
+near((steps[0]-steps[2])/(4*result.cross_W[0]),1);
+near((steps[1]-steps[3])/(4*result.cross_W[1]),1);
+const bounds=phasefit({source:"synthetic",stationary:true,cross_limit_W:4e-16,
+  frames:result.frames.map(f=>({...f,error_W:1e-19,phase_error_rad:0,saturated:false}))});
+check(bounds.status==="bounded");
+[bounds.real_W,bounds.imag_W].forEach(([a,b],i)=>check(a<=result.cross_W[i]&&result.cross_W[i]<=b));
+
+const empty=port({...obs,cells:[{ijk:[0,0,0],n:1}]});
+check(empty.status==="computed"&&empty.signal_W===0&&empty.efficiency===null);
+for(const f of empty.frames) {
+  near(f.plus_W/empty.reference_W,.5);
+  near(f.minus_W/empty.reference_W,.5);
+  near(f.balanced_W,0,0);
+}
+const move={...obs,origin_nm:[80,-40,80]};
+const aligned=port({...move,collection:{...obs.collection,
+  receive:{...receive,origin_xy_nm:[80,-40]}}});
+aligned.amplitude_nm.forEach((v,i)=>near(v,result.amplitude_nm[i],1e-12));
+check(Math.abs(port(move).cross_W[0]-result.cross_W[0])>1e-16);
+const reversed=port({...obs,cells:obs.cells.slice().reverse()});
+reversed.amplitude_nm.forEach((v,i)=>near(v,result.amplitude_nm[i],1e-12));
+
+// First Born limit for one weak voxel: p/volume=(n²-1) E_bg/(4π).
+// Integrate π(1+w) exp(i k z w) exactly in a homogeneous forward cone.
+const index=1+1e-7,k=2*Math.PI/532,Z=80*k,volume=20**3;
+const weak={...obs,cells:[{ijk:[0,0,0],n:index}],substrate_n:1,
+  feedback_rtol:1e-12,collection:{na:.8,analyzer:[1,0,0],receive}};
+const c=.6;
+const factor=k*k*volume*(index**2-1)/(4*Math.sqrt(2*Math.PI*(1-c)));
+function primitive(w) {
+  const t=Z*(w-1);
+  return [Math.cos(t)/Z**2+(1+w)*Math.sin(t)/Z,
+    Math.sin(t)/Z**2-(1+w)*Math.cos(t)/Z];
+}
+const plain=port(weak);
+plain.amplitude_nm.forEach((v,i)=>near(v/factor,primitive(1)[i]-primitive(c)[i],2e-7));
+
+// Narrow supercritical sector along +y, x analyzer. The glass-side
+// transfer factor is 2v/(v+i u). Omitting the phase of 1/w fails here.
+const glass=port({...weak,substrate_n:1.5,collection:{...weak.collection,
+  inner_na:1.249999,na:1.250001,azimuth_deg:90,span_deg:.001}});
+const zeta=Math.sqrt(1.5**2-1.25**2);
+const weight=k*k*volume*(index**2-1)/(4*Math.PI)*Math.sqrt(1.5*glass.solid_angle_sr)*
+  2*zeta*Math.exp(-Z*.75)/(zeta*zeta+.75**2);
+const re=.8*Math.cos(Z),im=-1.2*Math.sin(Z);
+near(glass.amplitude_nm[0]/weight,zeta*re+.75*im,2e-7);
+near(glass.amplitude_nm[1]/weight,zeta*im-.75*re,2e-7);
+
+for (const bad of [{analyzer:null},{receive:{...receive,phase_rad:[]}},
+    {receive:{...receive,origin_xy_nm:[1e5,0]}}]) {
+  let failed=false;
+  try { port({...obs,collection:{...obs.collection,...bad}}) } catch { failed=true }
+  check(failed);
+}
