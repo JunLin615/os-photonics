@@ -190,3 +190,16 @@ results = solve([dict(task="bandbound", stack=stress, angle_deg=40, polarization
 band = [sum(row["result"]["mean_T"][i] for row in results)/2 for i in (0, 1)]
 assert band[0] > .70 and band[0] < trial["T"] < band[1]
 print(json.dumps(dict(stress_signal_40_deg=band)))
+
+# Treat every additive process offset, angle and common scale as
+# continuous. The relaxation permits different extrema by wavelength.
+for a in (40, 45):
+    box = dict(task="bandbound", stack=dict(signal_plate, layers=revised),
+               angle_deg=a, angle_range_deg=[a, a+.01], scale_range=[1.0099, 1.01],
+               layer_radius_nm=[.05]*37, range_nm=[550, 900], receiver=curves,
+               max_intervals=1000, tolerance=.001)
+    r = solve([dict(box, polarization=p) for p in ("s", "p")])
+    interval = [sum(i["result"]["mean_T"][j] for i in r)/2 for j in (0, 1)]
+    assert interval[1] > .70
+    assert (interval[0] > .70) == (a == 45)
+    print(json.dumps(dict(angle_box=box["angle_range_deg"], process_signal=interval)))
