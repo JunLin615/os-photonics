@@ -199,3 +199,26 @@ near(slitNormal.transmission.slit.passed/slitNormal.transmission.total,.68268949
     })
   }
 }
+
+{
+  const q={"task":"walkoff","source":"synthetic plate","stack":{"wavelength_nm":532,"polarization":"s","angle_deg":45,"substrate_n":1.5,"substrate_thickness_nm":1000000,"coherence":1},"waist_nm":300000,"slit_nm":[420000,750000],"angular_samples":128,"slit_pair":{"source":"synthetic","offset_nm":300000,"fraction":0.5,"mu":[0,0],"radius":1}}
+  const r=run(q).angular
+  near(r.pair.incident.linear[0],Math.exp(-.5),1e-12)
+  const moved=run({...q,slit_pair:undefined,slit_nm:q.slit_nm.map(v=>v-300000)}).angular
+  near(r.pair.passed.base,(r.slit_T+moved.slit_T)/2)
+  const same=run({...q,slit_pair:{...q.slit_pair,offset_nm:0,mu:[-.2,.1],radius:.5}}).angular
+  for(const v of same.pair.transmission.range)near(v,r.slit_T)
+  const dark=run({...q,slit_pair:{...q.slit_pair,offset_nm:0}}).angular
+  check(dark.status==="unresolved"&&dark.pair.reason==="incident_cancellation")
+  const disk=run({...q,slit_pair:{...q.slit_pair,mu:[.3,-.1],radius:.6}}).angular.pair
+  const {incident,passed}=r.pair
+  let low=Infinity,high=-Infinity
+  for(let i=0;i<4096;i++){
+    const a=2*Math.PI*i/4096,x=.3+.6*Math.cos(a),y=-.1+.6*Math.sin(a)
+    const value=t=>t.base+x*t.linear[0]+y*t.linear[1]
+    const v=value(passed)/value(incident)
+    low=Math.min(low,v);high=Math.max(high,v)
+  }
+  near(low,disk.transmission.range[0],1e-7)
+  near(high,disk.transmission.range[1],1e-7)
+}

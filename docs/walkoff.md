@@ -499,27 +499,43 @@ for excess pump light in W. Each tick is 0.25 nm.
 角谱计算得到约 +25.99、+76.37、+64.19 nW。该方案全部超限。
 只有线性模型的最坏值有上述上下界，不能据此断言实际配方不可行。
 
-### Recompute after each local step / 每步重算
+### Two displaced beams / 两束横向错开的平行光
 
-After exporting plate.json as above, run
-`python examples/slit_search.py plate.json search.json` with a fresh output
-path. This is a separate synthetic trial on the same initial 32-layer
-nominal recipe. At each step evaluate (46°,687.25 nm) and
-(45°,581.375 nm) with the common 532 nm pump. Choose the smallest of
-three upper bounds on the predicted worst cost using 41 mixtures.
-For each material, allow h ticks per layer and 4h transfers per step,
-h=1,2,3. These are local limits. The original absolute thickness bounds
-and material totals apply throughout. Recompute the fields and stop at
-the first non-improvement, nonpositive training cost or 21 moves.
+```python
+from os_photonics import solve
+q = solve({"task":"examples"})["walkoff"]
+q.update(slit_nm=[420000,750000], angular_samples=128,
+         slit_pair=dict(source="synthetic", offset_nm=300000, fraction=.5,
+                        mu=[0,0], radius=1))
+print(solve(q)["result"]["angular"]["pair"])
+```
 
-Coarse angular grids of 32 and 64 samples guide proposals even when
-flagged unresolved. Do not use these for acceptance. Recompute with
-128 and 256 samples at both design cases, the previous nominal point
-and three additional points. Inspect grid_change and sampled. Preserve
-the move history, prescription and all failed checks in search.json.
-No power or bandwidth guarantee follows between these samples.
+Same frequency, polarization, incidence and footprint width. Apply the
+same carrier exp(i kx0 x) to both envelopes. The first envelope is
+centered at zero. The second is translated by offset_nm, giving a
+spectral factor exp(−i (kx−kx0) offset). fraction is the second share
+of the sum of separately illuminated powers. For unit mean-square
+complex drives a,b, mu = E[b conj(a)] in [real,imaginary] form. Supply
+an absolute uncertainty disk radius (default zero) within the unit
+disk. Internal plate returns remain fully coherent. At most 256 coarse
+samples. This option requires fixed thickness, fixed slit and no gradient.
 
-两处训练条件经加密重算后漏光差约 −11.55 和 −0.51 nW。原标称点
-为 −25.40 nW。把训练时分开出现的 46° 和 581.375 nm 组合起来，
-漏光差却为 +12.27 nW。这说明单独验证方向和波长仍可能漏掉联合
-失效。该流程没有约束信号下限，也不能证明工艺偏差下的性能。
+Only angular.pair describes the two beams. incident and passed use the
+sum of isolated beam powers as the unit. Each has base, linear and value
+for base + linear · [Re mu,Im mu]. Three coherent runs at +1,−1,i give
+the coefficients. transmission divides the receiver reading by the
+**actual combined input**. For ratio level t the tangent condition is
+
+    (passed.value − t incident.value)²
+        = radius² ‖passed.linear − t incident.linear‖².
+
+Solve around the nominal ratio for the two range endpoints. If minimum
+input is at most 1e−10, return unresolved. Also inspect angular.status
+for grid resolution. No uncertainty from angular truncation or beam
+shape is included.
+
+两束孤立功率相等、间距为一个光斑半径时，整面输入的干涉系数
+为 exp(−1/2)。以各自单独照明的功率之和为单位，合并入射最小为
+0.39347。互相干度未知时，同一狭缝透射比例约 0.23218 至 0.44897。
+分子和分母必须使用同一互相干度。若两束重合、等强且允许完全
+相消，分母可以为零，比例未决。
