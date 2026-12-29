@@ -50,3 +50,32 @@ const piston=solve({...moving,opd_nm:[flat,flat.map(()=>633)]}).modes[0]
 near(piston.mean_power,1)
 near(piston.mean_amplitude[0],0)
 near(piston.mean_amplitude[1],0)
+
+const twist={"receiver_uv":{"vertices":[[0,0],[1,0],[1,1],[0,1]],"cells":[[0,1,2,3]]},"wavelength_nm":633,"opd_nm":[[0,0,0,0],[0,0,12,0]],"orders":[[0,0]],"source":"synthetic","exposure":{"times_s":[0,2],"window_s":[0,2],"clock":"synthetic","theta_rad":0,"rate_e_s":1000,"interpolation":"linear"}}
+const response=solve(twist).modes[0]
+// Moment E[(uvt)^k] and E[((uv-u'v')t)^k] for unit-square exposure.
+let re=0,im=0,power=0,w=1
+for(let k=0;k<=14;k++){
+  const a=w/(k+1)**3
+  if(k%2)im+=a
+  else{
+    re+=a
+    let d=0,bin=1
+    for(let j=0;j<=k;j++){
+      d+=(-1)**j*bin/((1+j)*(1+k-j))**2
+      bin*=(k-j)/(j+1)
+    }
+    power+=w*d/(k+1)
+  }
+  w*=2*Math.PI*12/633/(k+1)*(k%2?-1:1)
+}
+near(response.mean_amplitude[0],re);near(response.mean_amplitude[1],im)
+near(response.mean_power,power)
+for(const cells of [[[1,2,3,0]],[[0,1,2,3],[0,1,2,3]]]){
+  let rejected=false
+  try{solve({...twist,receiver_uv:{...twist.receiver_uv,cells}})}catch{rejected=true}
+  if(!rejected)throw Error("cell orientation or overlap")
+}
+const rectangle=solve({...q,receiver_uv:twist.receiver_uv,opd_nm:[0,633,633,0]})
+near(rectangle.modes[1].power,1)
+near(rectangle.modes[0].power,0)

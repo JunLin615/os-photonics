@@ -26,7 +26,23 @@ function mean(phases){
   }
   return [Math.cos(b)*re-Math.sin(b)*im,Math.sin(b)*re+Math.cos(b)*im]
 }
-function project({receiver_uv,wavelength_nm,opd_nm,orders,source}){
+// Average the affine vertical phase exactly. At fixed height the phase
+// slope across the cell lies between its bottom and top edge slopes.
+function bilinear([a,b,c,d],budget){
+  const span=Math.max(Math.abs(b-a),Math.abs(c-d))
+  const parts=Math.max(1,Math.ceil(span/.25))
+  budget.remaining-=4*parts
+  if(budget.remaining<0)throw Error("Reduce bilinear phase span or order count")
+  let x=0,y=0
+  for(let j=0;j<parts;j++)for(let k=0;k<4;k++){
+    const u=(j+(1+points[k])/2)/parts
+    const [re,im]=segment(a+(b-a)*u,d+(c-d)*u)
+    const w=weights[k]/(2*parts)
+    x+=w*re;y+=w*im
+  }
+  return [x,y]
+}
+function project({receiver_uv,wavelength_nm,opd_nm,orders,source},budget){
   const {vertices,area}=mesh(receiver_uv)
   if(typeof source!=="string"||!source.trim()||!Number.isFinite(wavelength_nm)||wavelength_nm<=0||
     !Array.isArray(opd_nm)||opd_nm.length!==vertices.length||
@@ -38,10 +54,11 @@ function project({receiver_uv,wavelength_nm,opd_nm,orders,source}){
   const modes=orders.map(([m,n])=>{
     let x=0,y=0
     const phases=vertices.map(([u,v],i)=>tau*(opd_nm[i]/wavelength_nm-m*u-n*v))
-    for(const ids of receiver_uv.triangles){
+    for(const ids of receiver_uv.cells??receiver_uv.triangles){
       const [[a,b],[c,d],[e,f]]=ids.map(i=>vertices[i])
-      const w=((c-a)*(f-b)-(d-b)*(e-a))/2
-      const [re,im]=mean(ids.map(i=>phases[i]))
+      const w=((c-a)*(f-b)-(d-b)*(e-a))/(ids.length===4?1:2)
+      const p=ids.map(i=>phases[i])
+      const [re,im]=ids.length===4?bilinear(p,budget):mean(p)
       x+=w*re;y+=w*im
     }
     const r=Math.hypot(x,y)
@@ -56,7 +73,22 @@ function project({receiver_uv,wavelength_nm,opd_nm,orders,source}){
 const points=[-.8611363115940526,-.3399810435848563,.3399810435848563,.8611363115940526]
 const weights=[.34785484513745385,.6521451548625461,.6521451548625461,.34785484513745385]
 module.exports=input=>{
-  if(input.exposure===undefined)return project(input)
+  const budget={remaining:2000000}
+  const cells=input.receiver_uv?.cells
+  if(cells!==undefined){
+    const {vertices,triangles}=input.receiver_uv
+    if(triangles!==undefined||!Array.isArray(cells)||!cells.length||cells.length>64||
+      !Array.isArray(vertices)||!cells.every(t=>Array.isArray(t)&&t.length===4&&
+        t.every(i=>Number.isInteger(i)&&Array.isArray(vertices[i]))))
+      throw Error("Expected rectangular cells in place of triangles")
+    const split=cells.flatMap(([a,b,c,d])=>{
+      const [[u,v],[r,s],[x,y],[p,q]]=[a,b,c,d].map(i=>vertices[i])
+      if(!(r>u&&s===v&&x===r&&y>v&&p===u&&q===y))throw Error("Use CCW axis-aligned cells from lower left")
+      return [[a,b,c],[a,c,d]]
+    })
+    input={...input,receiver_uv:{vertices,cells,triangles:split}}
+  }
+  if(input.exposure===undefined)return project(input,budget)
   const {times_s,window_s,interpolation,theta_rad,rate_e_s,clock}=input.exposure
   const {opd_nm,orders,receiver_uv,wavelength_nm,source}=input
   if(!Array.isArray(times_s)||times_s.length<2||times_s.length>4096||
@@ -67,7 +99,7 @@ module.exports=input=>{
     throw Error("Expected synchronized motion, shutter and electron rate")
   const [start,end]=window_s,duration=end-start,count=rate_e_s*duration
   if(!(count>0&&Number.isFinite(count)))throw Error("Invalid exposure")
-  const first=project({...input,opd_nm:opd_nm[0]})
+  const first=project({...input,opd_nm:opd_nm[0]},budget)
   const unresolved=reason=>({status:"unresolved",reason})
   if(first.covered_area<1-1e-12)return unresolved("incomplete_pupil")
   if(start<times_s[0]||end>times_s[times_s.length-1])return unresolved("time_coverage")
@@ -97,7 +129,7 @@ module.exports=input=>{
       const s=((a-t)+(b-a)*((j+(1+x)/2)/parts))/(u-t)
       const row=left.map((d,h)=>(1-s)*d+s*right[h])
       const w=weights[k]*fraction/(2*parts)
-      project({...input,opd_nm:row}).modes.forEach(({amplitude:[re,im],power},h)=>{
+      project({...input,opd_nm:row},budget).modes.forEach(({amplitude:[re,im],power},h)=>{
         modes[h].mean_amplitude[0]+=w*re
         modes[h].mean_amplitude[1]+=w*im
         modes[h].mean_power+=w*power

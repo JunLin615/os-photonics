@@ -1454,3 +1454,9 @@ assert abs(tilt["mean_power"]-.0235580030935)<1e-10
 assert tilt["expected_e"][0]<tilt["expected_e"][1]
 assert abs(sum(tilt["expected_e"])+tilt["rejected_e"]-1000)<1e-9
 print("Tilt second lobe",tilt)
+
+twist = {"receiver_uv":{"vertices":[[0,0],[1,0],[1,1],[0,1]],"cells":[[0,1,2,3]]},"wavelength_nm":633,"opd_nm":[[0,0,0,0],[0,0,12,0]],"orders":[[0,0]],"source":"synthetic","exposure":{"times_s":[0,2],"window_s":[0,2],"clock":"synthetic","theta_rad":0,"rate_e_s":1000,"interpolation":"linear"}}
+twist["task"] = "phaseface"
+twisted = solve(twist)["result"]["modes"][0]
+assert abs(twisted["mean_amplitude"][1]-.01488466473903)<1e-12
+assert abs(twisted["mean_power"]-.99977015398737)<1e-12
