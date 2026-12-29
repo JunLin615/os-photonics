@@ -2,7 +2,7 @@
 const span=r=>Array.isArray(r)&&r.length===2&&r.every(Number.isFinite)&&r[0]>0&&r[0]<r[1]
 const label=s=>typeof s==="string"&&s.trim()
 module.exports=function bandwindows({source,kind,specimen,instrument,angle_deg,polarization,
-  target_nm:target,readings,offset_radius_nm:radius}){
+  target_nm:target,readings,offset_radius_nm:radius,illumination}){
   if(![source,specimen,instrument].every(label)||!["measured","synthetic","calculated"].includes(kind)||
     !Number.isFinite(angle_deg)||Math.abs(angle_deg)>=90||!["p","s","unpolarized"].includes(polarization)||
     !span(target)||!Array.isArray(readings)||!readings.length||readings.length>512)
@@ -15,6 +15,15 @@ module.exports=function bandwindows({source,kind,specimen,instrument,angle_deg,p
       throw Error("Invalid reading or mixed conditions")
     ids.add(id)
     for(const w of r)points.add(w)
+  }
+  if(illumination!==undefined){
+    if(radius!==undefined||!label(illumination.source)||!Array.isArray(illumination.bins)||
+       !illumination.bins.length||illumination.bins.length>128||readings.length>128)
+      throw Error("Supply a fixed-axis illumination with at most 128 readings and bins")
+    for(const {range_nm:r,power_W:p} of illumination.bins){
+      if(!span(r)||!Number.isFinite(p)||p<=0)throw Error("Invalid rectangular source bin")
+      for(const t of r)points.add(t)
+    }
   }
   const knots_nm=[...points].sort((a,b)=>a-b),n=knots_nm.length
   const ix=new Map(knots_nm.map((w,i)=>[w,i]))
@@ -91,7 +100,30 @@ module.exports=function bandwindows({source,kind,specimen,instrument,angle_deg,p
     return {mean_T:[Math.max(0,-lo.value/width),Math.min(1,hi.value/width)],
       low_offset_nm:lo.offset_nm,high_offset_nm:hi.offset_nm}
   }
+  function mixture(){
+    const coefficients=Array(n).fill(0)
+    let incident_W=0
+    for(const {range_nm:[a,b],power_W:p} of illumination.bins){
+      incident_W+=p
+      coefficients[ix.get(a)]-=p/(b-a)
+      coefficients[ix.get(b)]+=p/(b-a)
+    }
+    if(n>260||!Number.isFinite(incident_W)||!coefficients.every(Number.isFinite))
+      throw Error("Invalid density or too many mixture knots")
+    const initial=optimize(0,0,true)
+    function endpoint(sign){
+      const {dual,primal,segment_T,iterations,violation_nm}=require("./mix.cjs")(
+        knots_nm,edges,initial,coefficients.map(x=>sign*x))
+      if(!Number.isFinite(dual+primal)||Math.abs(dual-primal)>1e-8*incident_W||
+        violation_nm>1e-10*(knots_nm[n-1]-knots_nm[0]))throw Error("Unresolved mixture")
+      return {bound_W:sign*dual,witness_W:sign*primal,segment_T,iterations,violation_nm}
+    }
+    const low=endpoint(-1),high=endpoint(1)
+    return {source:illumination.source,incident_W,low,high,transmitted_W:[
+      Math.max(0,low.bound_W),Math.min(incident_W,high.bound_W)]}
+  }
   return {source,knots_nm,guard_nm,low,high,
+    ...(illumination?{mixture:mixture()}:{}),
     ...(radius===undefined?{}:{registration:registration(radius)}),
     mean_T:[Math.max(0,low.integral_nm/width),Math.min(1,high.integral_nm/width)]}
 }

@@ -726,3 +726,11 @@ for gap, expected in [(20, 598.906), (21, 733.741)]:
                             incident_W_per_m=.001)))["result"]
     assert signal["status"] == "computed"
     assert abs(signal["accepted_W_per_m"]["total"]*1e9 - expected) < .001
+
+shared = dict(windows, target_nm=[530, 531],
+              readings=[dict(id="broad", range_nm=[530, 534], T=.25, abs_error_T=0)],
+              illumination=dict(source="synthetic", bins=[
+                  dict(range_nm=[530, 531], power_W=1), dict(range_nm=[533, 534], power_W=2)]))
+mixture = solve(shared)["result"]["mixture"]
+assert abs(mixture["high"]["bound_W"] - 2) < 1e-10
+assert mixture["incident_W"] == 3 and mixture["transmitted_W"][0] == 0

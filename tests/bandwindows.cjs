@@ -46,3 +46,27 @@ for(const trial of [q,pair]){
     if(off===band.high_offset_nm)check(Math.abs(h-band.mean_T[1])<1e-9)
   }
 }
+
+// On unit intervals with integral bounds, cumulative potentials have
+// integer vertices (difference constraints). Enumerate the 32 bit masks.
+for(let k=1;k<=15;k++){
+  const bits=Array.from({length:32},(_,m)=>Array.from({length:5},(_,i)=>(m>>i)&1))
+  const sum=(v,i,j)=>v.slice(i,j).reduce((a,b)=>a+b,0)
+  const spans=[[0,3],[1,5],[2,4]]
+  const readings=spans.map(([a,b],i)=>({id:String(i),range_nm:[500+a,500+b],
+    T:sum(bits[k],a,b)/(b-a),abs_error_T:0}))
+  const bins=[...Array.from({length:5},(_,i)=>({range_nm:[500+i,501+i],power_W:1+(k+3*i)%7})),
+    {range_nm:[501,504],power_W:3}]
+  const weights=bins.slice(0,5).map((r,i)=>r.power_W+(i>0&&i<4?1:0))
+  const possible=bits.filter(m=>spans.every(([a,b])=>sum(m,a,b)===sum(bits[k],a,b)))
+    .map(m=>m.reduce((s,b,i)=>s+b*weights[i],0))
+  const report=solve({...q,readings,target_nm:[500,505],illumination:{source:"test",bins}})
+  const {low,high,transmitted_W}=report.mixture
+  check(Math.abs(transmitted_W[0]-Math.min(...possible))<1e-9)
+  check(Math.abs(transmitted_W[1]-Math.max(...possible))<1e-9)
+  for(const endpoint of [low,high]){
+    check(Math.abs(endpoint.bound_W-endpoint.witness_W)<1e-9)
+    check(endpoint.segment_T.every(x=>x>=-1e-10&&x<=1+1e-10))
+    check(spans.every(([a,b])=>Math.abs(sum(endpoint.segment_T,a,b)-sum(bits[k],a,b))<1e-10))
+  }
+}

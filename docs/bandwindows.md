@@ -66,3 +66,37 @@ the entire offset range without selecting a calibration grid.
 下的结果。只看两个偏移端点可能漏掉极端值。测试中相邻两窗
 500–501、501–502 nm 的精确均值为 0.75、0.25，目标 500.5–501.5 nm。
 偏移允许 ±0.4 nm 时，极值 1 与 0 分别出现在 +0.25 和 −0.25 nm。
+
+## Shared spectral response under multiple bins / 多段光源共享响应
+
+```python
+q.update(target_nm=[530,531], readings=[
+    dict(id="broad", range_nm=[530,534], T=.25, abs_error_T=0)])
+q["illumination"] = dict(source="synthetic", bins=[
+    dict(range_nm=[530,531], power_W=1), dict(range_nm=[533,534], power_W=2)])
+print(solve(q)["result"]["mixture"])
+```
+
+Optional illumination supplies rectangular spectral power bins in the
+same channel. Each power_W is integrated power. Densities add over
+overlaps. This option assumes a fixed wavelength axis, at most 128 bins
+and 128 readings, and at most 260 distinct knots. The separate target_nm
+calculation is retained. Inspect mixture.transmitted_W for the range in
+watts. The low and high segment_T lists are independent extremizers for
+the **whole** illumination.
+
+Each bin adds its density times F(end)−F(start) to the transmitted power.
+For maximization route a nonnegative flow on the wavelength constraint
+graph with net inflows equal to these coefficients of F. Multiplying edge
+inequalities by flows and summing gives an upper bound. The kernel sends
+flow along shortest paths, including reverse arcs for cancellation, until
+the specified balances are reached. The final potentials give the
+response witness. Negate the objective for minimization. Compare bound_W
+with witness_W and inspect violation_nm. Ill-conditioned inputs can lose
+precision. No directed rounding is used. Tests also enumerate binary
+spectra on unit bins with integer integral constraints.
+
+上例 530–534 nm 测得平均透射率 0.25，透射率总积分为 1 nm。
+两个发光区间分别都可透过全部入射功率，但不能同时达到。联合上界
+2 W 可由最后 1 nm 全透取得。下界 0 W 可将透射集中于未照明的中间
+2 nm。若把两个独立上界直接相加，将多算 1 W。
