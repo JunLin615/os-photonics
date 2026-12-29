@@ -83,3 +83,19 @@ for(const pol of ["s","p"])for(const d of [0,125,1000]){
   try{solve({...test,observations:[{...frames[0],reference_plane:"moving"}]})}catch{threw=true}
   check(threw)
 }
+
+const ref={source:"synthetic",clock:"common",frame:"normal vacuum",positive:"away",window_s:[0,1],
+  interpolation:"linear",history_s_nm:[[0,75],[1,75]]}
+const fixed={...q,layers:[{n:[2,.03],range_nm:[110,110]}]}
+const reference={...q.observations[0],quantity:"fringe",phase_rad:0,reference_plane:"substrate",
+  reference_motion:ref,value:.5413587442391571,abs_error:1e-7}
+check(solve({...fixed,observations:[reference]}).status==="covered")
+const bounded={...ref,interpolation:"bounded_acceleration",
+  motion_bound:{source:"synthetic",sample_error_nm:1,acceleration_nm_s2:0}}
+const moved={...reference,reference_motion:bounded}
+check(solve({...fixed,observations:[moved]}).status==="possible")
+for(const bad of [{window_s:[0,2]},{interpolation:"unknown"},{clock_offset:[0,.1]}]){
+  let threw=false
+  try{solve({...fixed,observations:[{...reference,reference_motion:{...ref,...bad}}]})}catch{threw=true}
+  check(threw)
+}

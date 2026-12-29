@@ -30,7 +30,7 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
   const calibrated=gain_range!==undefined
   if(calibrated)check(pair(gain_range)&&gain_range[0]>0&&observations.some(o=>o.split==="fit"&&o.apply_gain),
     "Specify a positive common gain and at least one affected fit")
-  let effort=0
+  let effort=0,historyCost=0
   const ids=new Set()
   function prepare(o){
     const {id,stage:j,specimen,split,value,abs_error:e,samples,quantity}=o
@@ -44,6 +44,14 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
     const fringe=quantity==="fringe"
     check(fringe?o.reference_plane==="substrate"&&Number.isFinite(o.phase_rad)&&Math.abs(o.phase_rad)<=2*Math.PI:
       o.phase_rad===undefined&&o.reference_plane===undefined,"Require substrate fringe reference and phase within one turn")
+    const motion=o.reference_motion
+    if(motion!==undefined){
+      check(fringe&&Array.isArray(motion?.history_s_nm)&&Object.keys(motion).every(key=>
+        ["history_s_nm","source","clock","frame","window_s","interpolation","motion_bound","positive"].includes(key)),
+        "Use a synchronized piston history for the reference arm")
+      historyCost+=samples.length*motion.history_s_nm.length
+      check(historyCost<=2e6,"Reduce reference samples")
+    }
     ids.add(id)
     const {incident_n=1,substrate_n,scale_range=[1,1],scale_parts=1}=base
     check(Number.isInteger(scale_parts)&&scale_parts>=1&&scale_parts<=64,"Require 1 to 64 scale parts")
@@ -57,6 +65,15 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
         &&s.angle_deg<90&&Number.isFinite(s.wavelength_nm)&&s.wavelength_nm>0
         &&["s","p"].includes(s.polarization)&&s.coherence===undefined,"Invalid ray")
       if(!direct)return compile(stack,s)
+      let phasor
+      if(fringe){
+        const exposure=motion===undefined?{status:"integrated",coherence:[1,0]}:
+          require("./piston.cjs")({...motion,wavelength_nm:s.wavelength_nm,theta_rad:0,rate_e_s:1})
+        if(exposure.status==="unresolved")throw Error("Unresolved reference motion: "+exposure.reason)
+        const [x,y]=(exposure.nominal??exposure).coherence
+        const c=Math.cos(o.phase_rad),d=Math.sin(o.phase_rad)
+        phasor={mean:[x*c-y*d,x*d+y*c],error:exposure.coherence_radius??0}
+      }
       const at=require("./materials.cjs").indexAt
       const media=[incident_n,...stack.layers.map(l=>l.n),substrate_n].map(m=>at(m,s.wavelength_nm))
       return (center,radius,kRange,scale)=>{
@@ -70,7 +87,7 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
           m[j-k]=[n,factor*(a+(b-a)/2)]
         }
         return require("./taylordisk.cjs")(m,center,s.angle_deg,
-          s.polarization,scale,[],quantity,undefined,undefined,[],radius,loss,o.phase_rad)(s.wavelength_nm,s.wavelength_nm)
+          s.polarization,scale,[],quantity,undefined,undefined,[],radius,loss,phasor)(s.wavelength_nm,s.wavelength_nm)
       }
     })
     const total=samples.reduce((a,b)=>a+b.weight,0)

@@ -37,7 +37,7 @@ function wave([[x,y],d,s,j,e]){
   return [c,derivative(d),derivative(s),derivative(j),e+.5*(abs(d)+abs(s)+abs(j)+e)**2+1e-13*(1+Math.abs(x))]
 }
 
-module.exports=function configure(media,thickness,angle,pol,[lo,hi]=[1,1],radii=[],quantity='T',window,angles=[angle,angle],errors=[],pointRadii,loss,phase){
+module.exports=function configure(media,thickness,angle,pol,[lo,hi]=[1,1],radii=[],quantity='T',window,angles=[angle,angle],errors=[],pointRadii,loss,phasor){
   const indexDisk=[0,...errors.map(pair=>Math.hypot(...pair)),0]
   const path=thickness.map((d,i)=>[[Math.PI*d*(lo+hi),0],zero,
     [Math.PI*d*(hi-lo),0],zero,2*Math.PI*(radii[i]??0)])
@@ -109,8 +109,9 @@ module.exports=function configure(media,thickness,angle,pol,[lo,hi]=[1,1],radii=
         // Replace the incident material occupied by the entire coating.
         const retreat=scale(product(ratio(layers[0].q,lambda),path.reduce(plus,real(0))),-2)
         const signal=product(r,wave(retreat))
-        const sum=plus(signal,[[Math.cos(phase),Math.sin(phase)],zero,zero,zero,0])
-        return measured(scale(product(sum,conjugate(sum)),.25))
+        const cross=product(signal,conjugate([phasor.mean,zero,zero,zero,phasor.error]))
+        const dc=plus(real(1),product(r,conjugate(r)))
+        return measured(scale(plus(dc,scale(cross,2)),.25))
       }
       const R=product(r,conjugate(r))
       if(quantity==="R")return measured(R)
