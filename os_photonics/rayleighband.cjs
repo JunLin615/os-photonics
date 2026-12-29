@@ -30,7 +30,7 @@ const embedded=[0,5/9,0,8/9,0,5/9,0]
 const weights=[0.34785484513745385,0.6521451548625461,0.6521451548625461,0.34785484513745385]
 
 module.exports=function rayleighband({source,device,spectrum,harmonics=[1,2],atol=1e-3,
-  panels=1,stokes=[1,0,0,0],cone,lines,divergence}) {
+  panels=1,stokes=[1,0,0,0],cone,lines,divergence,receiver_harmonics}) {
   check(typeof source==='string' && source.trim() && device && positive(atol) &&
     Number.isInteger(panels) && panels>=1 && panels<=16,'Require source, device, positive atol and 1..16 panels')
   check(Array.isArray(harmonics) && harmonics.length===2 &&
@@ -56,9 +56,14 @@ module.exports=function rayleighband({source,device,spectrum,harmonics=[1,2],ato
   const na=cone===undefined?ns:cone.na
   check(Number.isFinite(na) && na>=0 && na<=medium,'Invalid cone NA')
   const cosine=Math.sqrt(1-(na/medium)**2)
+  check(receiver_harmonics===undefined || (lines!==undefined &&
+    Array.isArray(receiver_harmonics) && receiver_harmonics.length===2 &&
+    receiver_harmonics.every(h=>Number.isInteger(h) && h>H && h<=12) &&
+    receiver_harmonics[1]>receiver_harmonics[0]),
+    'receiver_harmonics requires lines and two increasing cutoffs above the base through 12')
   if (lines!==undefined || divergence!==undefined) {
     check(spectrum===undefined,'Choose spectrum or lines with divergence')
-    return angular({source,device,profiles,harmonics,atol,panels,stokes,lines,divergence,
+    return angular({source,device,profiles,harmonics,atol,panels,stokes,lines,divergence,receiver_harmonics,
       axis,side,na,n,ns,P,angle,az,medium})
   }
   check(Array.isArray(spectrum) && spectrum.length>=2 && spectrum.length<=64 &&
@@ -205,7 +210,7 @@ module.exports=function rayleighband({source,device,spectrum,harmonics=[1,2],ato
 
 // Independently weighted lines, uniform incident power per solid angle
 // over a normal circular cone. The receiver axis is fixed in the laboratory.
-function angular({source,device,profiles,harmonics,atol,panels,stokes,lines,divergence,
+function angular({source,device,profiles,harmonics,atol,panels,stokes,lines,divergence,receiver_harmonics,
   axis,side,na,n,ns,P,angle,az,medium}) {
   const {half_angle_deg:half,azimuths:M=4}=divergence??{}
   check(divergence && Object.keys(divergence).every(k=>['half_angle_deg','azimuths'].includes(k)) &&
@@ -418,6 +423,7 @@ function angular({source,device,profiles,harmonics,atol,panels,stokes,lines,dive
       return bands
     }
     const coarseGrid=sectors(M), fineGrid=sectors(2*M)
+    const rows=[]
     function integrate(h,radial,azimuthal,record) {
       const result=empty()
       const grid=azimuthal===M?coarseGrid:fineGrid
@@ -435,7 +441,13 @@ function angular({source,device,profiles,harmonics,atol,panels,stokes,lines,dive
             const v=(p+(1+nodes1[t])/2)/panels1
             const u=a+span*v*v*(3-2*v)
             const mass=weight1[t]*span*3*v*(1-v)*fraction/(panels1*extent)
-            add(result,ray(u,phi,h),mass)
+            const base=ray(u,phi,h)
+            add(result,base,mass)
+            if (receiver_harmonics && record &&
+                [...base.orders.values()].some(o=>o.accepted_weight>0)) {
+              const coarse=flat?0:embedded[t]*span*3*v*(1-v)*fraction/(panels1*extent)
+              rows.push({u,phi,base,mass,coarse})
+            }
           }
         }
       }
@@ -468,15 +480,57 @@ function angular({source,device,profiles,harmonics,atol,panels,stokes,lines,dive
       geometry_error=Math.max(geometry_error,gap,receiver_change)
     }
     const collection_change=Math.max(radial.collected,azimuthal.collected,fourier.collected)
-    const error=Math.max(fine.max_balance_norm,radial.max,radial.geometry,azimuthal.max,
+    // Audit only rays with accepted propagating orders. Eligibility is
+    // geometric, including accepted orders dark in the base calculation.
+    // Retain the full-cone base result so R, T and missed still agree.
+    let receiver_audit
+    if (receiver_harmonics) {
+      const before=work, start=cache.size
+      const steps=[]
+      let max_balance_norm=0
+      if (!flat) check(work+rows.length*profiles.length*receiver_harmonics
+        .reduce((s,h)=>s+(2*h+1)**3,0)<=65000,'Reduce receiver harmonic or angular grid')
+      for (const h of receiver_harmonics) {
+        let collected=0, signed_change=0, absolute_change=0, embedded_change=0
+        const orders=new Map()
+        for (const row of rows) {
+          const {u,phi,base,mass,coarse}=row
+          const next=ray(u,phi,h)
+          max_balance_norm=Math.max(max_balance_norm,next.max_balance_norm)
+          const diff=next.collected-base.collected
+          collected+=mass*next.collected
+          signed_change+=mass*diff
+          embedded_change+=coarse*diff
+          for (const [id,o] of base.orders) if (o.accepted_weight>0) {
+            const value=next.orders.get(id).collected
+            absolute_change+=mass*Math.abs(value-o.collected)
+            orders.set(o.m,(orders.get(o.m)??0)+mass*value)
+          }
+          row.base=next
+        }
+        steps.push({harmonics:h,collected,signed_change,absolute_change,
+          radial_change:flat?0:Math.abs(signed_change-embedded_change),
+          orders:Array.from(orders,([m,collected])=>({side,m,collected}))})
+      }
+      receiver_audit={homogeneous_reduction:flat,steps,accepted_nodes:rows.length,evaluations:cache.size-start,
+        work:work-before,max_balance_norm,change_from_base:steps.at(-1).collected-fine.collected}
+    }
+    const error=Math.max(receiver_audit?.max_balance_norm??0,
+      ...((receiver_audit?.steps??[]).map(s=>Math.max(s.absolute_change,s.radial_change))),
+      fine.max_balance_norm,radial.max,radial.geometry,azimuthal.max,
       azimuthal.geometry,fourier.max,geometry_error)
     evaluations+=cache.size
     add(combined,fine,weight)
     return {wavelength_nm:w,weight,...plain(fine),segments_deg,
       sectors:{coarse:coarseGrid.length,fine:fineGrid.length,mirror_y:!flat && fold},
-      collection_change,radial,azimuthal,fourier,geometry,geometry_error,error}
+      ...(receiver_audit?{receiver_audit}:{}),collection_change,radial,azimuthal,fourier,geometry,geometry_error,error}
   })
-  return {source,device,lines,stokes,divergence:{half_angle_deg:half,azimuths:M},
+  const receiver_steps=receiver_harmonics?.map((h,i)=>{
+    const weighted=k=>by_line.reduce((s,l)=>s+l.weight*l.receiver_audit.steps[i][k],0)
+    return {harmonics:h,collected:weighted('collected'),signed_change:weighted('signed_change'),
+      absolute_change:weighted('absolute_change'),radial_change:weighted('radial_change')}
+  })
+  return {source,device,lines,...(receiver_steps?{receiver_steps}:{}),stokes,divergence:{half_angle_deg:half,azimuths:M},
     cone:{axis,na},harmonics,atol,panels,homogeneous_reduction:flat,...plain(combined),evaluations,by_line,
     status:by_line.every(r=>r.error<=atol)?'sampled':'unresolved'}
 }
