@@ -48,7 +48,7 @@ for incidence/reflection, last surface for transmission. R,T,A are separate
 unit p,s inputs. For a unit coherent vector v the order power is ‖Jv‖².
 loss = I − Σ J†J gives the net deficit v† loss v, including numerical error.
 minimum_loss is its smaller eigenvalue. Keep small signed roundoff.
-No local dissipation calculation is made.
+Use the optional nearfield calculation below to evaluate dissipation.
 
 传播级 (m,n) 在入射横向波矢上增加 2π(m/Px,n/Py)。采用 vectororders
 功率波 Jones 约定，s 垂直于横向波矢并朝向入射 s 所在半球，法向出射
@@ -56,7 +56,7 @@ No local dissipation calculation is made.
 复数为 [实部,虚部]。参考点为 x=y=0，入射、反射取首面，透射取末面。
 R,T,A 对应纯 p 和纯 s 入射。单位相干向量 v 的各级功率为 ‖Jv‖²，
 总缺额为 v† loss v，含数值误差。minimum_loss 是 loss 的较小特征值。
-保留微小带符号舍入差。无局部耗散计算。
+保留微小带符号舍入差。局部耗散可用下述 nearfield 选项核验。
 
 ## Discretization / 离散方法
 
@@ -119,3 +119,96 @@ Tests also check conical stripe reduction, signed reciprocity and a shifted
 lossy pattern rotated by 90° with both periods exchanged. No measured data.
 另核验锥形条纹退化、互易符号，以及错位有损图案旋转并交换两周期。
 无实测数据。
+
+## Local dissipation and truncation / 局部耗散与截断
+
+Use the same L pattern with synthetic loss. This example requests
+the optional H=1 to H=2 comparison. Omitting compare_harmonics runs
+only the chosen basis. 原 L 图案加入合成损耗。下例选择一阶与二阶对照。
+省略 compare_harmonics 则只计算指定阶数。
+
+```js
+const ridge = [2.4,0.1]
+const device = {...input,indices:[[1,ridge,1],[1,ridge,ridge],[1,1,1]]}
+const local = solve({...device,nearfield:{
+  source:'synthetic',incident_W_m2:1000,jones:[1,0],
+  probes:[{x_nm:80,y_nm:-68},{x_nm:0,y_nm:0}],
+  subpixels:4,z_intervals:8,compare_harmonics:2
+}}).nearfield
+console.log(local.volume_A,local.operator_A,local.flux_A)
+console.log(local.pixel_W,local.planes[4].points,local.refinement.change[4])
+```
+
+Specify source and positive irradiance I perpendicular to the incident
+beam. Use a unit complex [p,s] vector jones (default pure p). For period
+area S in m², incident_cell_W = I S cos θ. Each internal plane includes
+Cartesian complex peak E_V_m, H_A_m and generation_W_m3 at each probe
+in order. The entrance is z=0. y follows +y, including the full incident
+Bloch phase. The returned pixel_xy is zero based. pixel_A[y][x] and
+pixel_W[y][x] integrate all depths in the original, possibly shifted
+material pixel, using periodic continuation across the cell seam.
+
+填写来源以及垂直光束截面的正辐照度 I。jones 为单位复向量 [p,s]，
+默认纯 p。周期面积 S 用 m²，单元入射功率为 I S cos θ。每个内部平面
+按探针顺序输出笛卡尔复峰值 E、H 和体热源密度。入口为 z=0，横向保留
+完整 Bloch 相位。pixel_xy 从零开始。pixel_A[y][x] 和 pixel_W[y][x]
+按原图案材料像素对全深度积分，平移跨越周期边界时采用周期延拓。
+
+At a pixel edge choose x_side or y_side ('-' for smaller coordinate,
+'+' for larger). Apply the inverse-rule matrix of the actual row to Ex
+and the actual column to Ey to synthesize Dx and Dy, then divide by the
+local permittivity. The normal displacement trace is shared across each
+corresponding wall. Tangential components after this reconstruction can
+still differ at finite truncation. Intersections of grid edges are rejected,
+even where adjoining pixels match. nearest_grid_corner_nm measures distance
+to grid vertices, which need not all be material corners. Do not infer
+pointwise convergence at a singularity.
+
+像素边上须用 x_side 或 y_side 选侧，'-' 取坐标较小侧，'+' 取较大侧。
+对 Ex 使用所在行、Ey 使用所在列的逆规则矩阵，合成 Dx、Dy 后除以当地
+介电常数。对应界面法向电位移连续，有限截断下重建切向分量仍可能存在
+差异。拒绝网格边的交点，即便相邻材料相同。nearest_grid_corner_nm
+给出到网格顶点的最近距离，网格顶点未必都是材料角点。不可据此断言
+奇点处的逐点收敛。
+
+Three estimates share the same truncated solution. flux_A projects the
+original port deficit onto jones. operator_A integrates Im(E†D) in the
+retained basis with component-specific constitutive matrices. volume_A
+uses the real-space SI density ωε₀ Im(εᵣ)|E|²/2, sampled at subpixel
+midpoints. Neither deposition calculation uses output powers. Each error
+subtracts flux_A. Both depth integrals use composite Simpson and fields
+recovered through a separate terminated scattering sweep. load_error
+compares the input reflection operators. xy_change and z_change subtract
+the respective half-density integrals from volume_A.
+
+三种估计使用同一截断解。flux_A 将原端口功率缺额投影到 jones。
+operator_A 用各分量本构矩阵，在保留基内对 Im(E†D) 积分。
+volume_A 对真实空间的局部体热源进行子像素中点积分。两种耗散计算
+均不使用出射功率。各自误差为相应估计减 flux_A。通过单独的散射级联
+恢复场，两种深度积分都用复合辛普森法。load_error 比较入口反射算子。
+xy_change 和 z_change 为 volume_A 减相应方向半分辨率积分。
+
+| H | subpixels | z_intervals | volume_A | operator_A | flux_A |
+|---|---|---|---|---|---|
+| 1 | 4 | 8 | 0.10153148 | 0.10075824 | 0.10075640 |
+| 1 | 8 | 16 | 0.10094845 | 0.10075651 | 0.10075640 |
+| 2 | 4 | 8 | 0.14125405 | 0.14012768 | 0.14012426 |
+
+At z=40 nm the first probe lies 5.60 nm from a corner. Its heating
+changes from 7.901×10⁹ to 1.091×10¹⁰ W/m³ with H. refinement reports
+fine-minus-coarse pixel and probe deposition changes, absolute field
+difference norms and the sum of absolute pixel changes. The local
+example remains unresolved despite small operator_error.
+
+在 z=40 nm，第一个探针距角点 5.60 nm。谐波加密后热源密度由
+7.901×10⁹ 变为 1.091×10¹⁰ W/m³。refinement 报告加密后减原网格的
+像素与探针热源变化、矢量场差的模和各像素绝对变化之和。尽管算子
+耗散误差较小，该局部例子仍未收敛。
+
+Nearfield limits are H=1 or 2, up to 32 probes, even subpixels p=2..32
+per pixel axis (default 4) and z_intervals z=4..64 divisible by four
+(default 8). For N=(2H+1)² and M input pixels require (z+1) M p² N
+≤ 1500000 and z N³ ≤ 200000 on both grids.
+近场限一阶或二阶，至多 32 探针。每像素每轴子分数为 2 至 32 的偶数
+（默认 4），深度区间数为 4 至 64 的 4 的倍数（默认 8）。两组网格均
+须满足上述联合作业预算。
