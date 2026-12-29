@@ -87,3 +87,37 @@ for(const radius of [0,2,750]){
     check(value.angular.matched_T>=lo-1e-11&&value.angular.matched_T<=hi+1e-11)
   }
 }
+
+// Direct field sum on a finite slit, overlapping coherent returns.
+{
+  const slit_nm=[110000,890000],w=1200000
+  const opts={...q,slit_nm,waist_nm:w}
+  const {coefficient,g}=plate.reflection(q.stack)
+  const r=run(opts)
+  const front=require("../os_photonics/film.cjs")(q.stack).r
+  const N=512
+  let sum=0
+  for(let j=0;j<=N;j++){
+    const x=slit_nm[0]+(slit_nm[1]-slit_nm[0])*j/N
+    const env=i=>Math.exp(-(((x-i*r.step_nm)/w)**2))
+    let [re,im]=front.map(v=>v*env(0)),[a,b]=coefficient
+    for(let i=1;i<=24;i++){
+      re+=a*env(i);im+=b*env(i)
+      ;[a,b]=[a*g[0]-b*g[1],b*g[0]+a*g[1]]
+    }
+    sum+=(re*re+im*im)*(j===0||j===N?1:j%2?4:2)
+  }
+  near(r.reflection.slit.passed,sum*(slit_nm[1]-slit_nm[0])*Math.sqrt(2/Math.PI)/(3*N*w),1e-12)
+  const reverse=run({...opts,slit_nm:[-890000,-110000],stack:{...q.stack,angle_deg:-45}})
+  const bands=run({...opts,thickness_radius_nm:100})
+  for(const side of ["reflection","transmission"]){
+    near(reverse[side].slit.passed,r[side].slit.passed)
+    const [lo,hi]=bands[side].bounds.passed
+    for(let i=-10;i<=10;i++){
+      const actual=run({...opts,stack:{...q.stack,substrate_thickness_nm:1e6+i*10}})
+      check(actual[side].slit.passed>=lo-1e-12&&actual[side].slit.passed<=hi+1e-12)
+    }
+  }
+}
+const slitNormal=run({...q,slit_nm:[-150000,150000],stack:{...q.stack,angle_deg:0,coherence:0}})
+near(slitNormal.transmission.slit.passed/slitNormal.transmission.total,.682689492137086,1e-13)

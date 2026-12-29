@@ -5,11 +5,31 @@ const mul=([a,b],[c,d])=>[a*c-b*d,a*d+b*c]
 const dot=([a,b],[c,d])=>a*c+b*d
 const mag=a=>Math.hypot(...a)
 
+// Normal probability over an interval, without subtraction in the wings.
+// Integrate directly over panels no longer than one standard deviation.
+const roots=[.1834346424956498,.525532409916329,.7966664774136267,.9602898564975363]
+const weights=[.362683783378362,.3137066458778873,.2223810344533745,.1012285362903763]
+function probability(a,b){
+  a=Math.max(-10,a);b=Math.min(10,b)
+  if(!(b>a))return 0
+  const count=Math.ceil(b-a),h=(b-a)/(2*count)
+  let sum=0
+  for(let j=0;j<count;j++){
+    const x=a+(2*j+1)*h
+    for(let i=0;i<4;i++){
+      const d=h*roots[i]
+      sum+=weights[i]*(Math.exp(-.5*(x-d)**2)+Math.exp(-.5*(x+d)**2))
+    }
+  }
+  return h*sum/Math.sqrt(2*Math.PI)
+}
 module.exports=function walkoff({source,stack,waist_nm:w,reflection_x_nm:xr=0,
-  transmission_x_nm:xt,thickness_radius_nm:radius,angular_samples,returns:n=24,atol=1e-8}){
+  transmission_x_nm:xt,slit_nm,thickness_radius_nm:radius,angular_samples,returns:n=24,atol=1e-8}){
   if(typeof source!=="string"||!source.trim()||!(Number.isFinite(w)&&w>0)||
     !Number.isInteger(n)||n<1||n>512||!(Number.isFinite(atol)&&atol>0))
     throw Error("Invalid Gaussian footprint or return budget")
+  if(slit_nm!==undefined&&(!Array.isArray(slit_nm)||slit_nm.length!==2||
+      !slit_nm.every(Number.isFinite)||!(slit_nm[0]<slit_nm[1])))throw Error("Expected increasing slit limits")
   const plane=plate(stack),{coefficient,g,coherence:mu}=plate.reflection(stack)
   const front=film(stack)
   const theta=plane.substrate_angle_deg*Math.PI/180
@@ -23,19 +43,29 @@ module.exports=function walkoff({source,stack,waist_nm:w,reflection_x_nm:xr=0,
   const overlap=x=>Math.exp(-.5*(x/w)**2)
   function sum(amps,origin,center){
     const projection=amps.map((_,i)=>overlap(origin+i*step-center))
-    let total=0,coupled=0,norm=0
+    // Product of shifted envelopes has the same intensity width,
+    // centered at the midpoint of the two path axes.
+    const fraction=slit_nm&&Array.from({length:2*amps.length-1},(_,k)=>{
+      const x=origin+k/2*step
+      if(!Number.isFinite(x))throw Error("Unresolved path position")
+      return probability((slit_nm[0]-x)/w*2,(slit_nm[1]-x)/w*2)
+    })
+    let total=0,coupled=0,norm=0,passed=0
     for(let i=0;i<amps.length;i++){
       norm+=mag(amps[i])
       for(let j=0;j<=i;j++){
         const power=(i===j?1:2*mu**(i-j))*dot(amps[i],amps[j])
-        total+=power*overlap((i-j)*step)
+        const pair=power*overlap((i-j)*step)
+        total+=pair
+        if(fraction)passed+=pair*fraction[i+j]
         coupled+=power*projection[i]*projection[j]
       }
     }
     const tail=mag(amps.at(-1))*mag(g)/(1-mag(g))
     const truncation=tail*(2*norm+tail)
     if(![total,coupled,truncation].every(Number.isFinite))throw Error("Unresolved path sum")
-    return {total,coupled,center_nm:center,truncation}
+    const slit=fraction?{slit_nm,passed,outside:total-passed}:undefined
+    return {total,coupled,center_nm:center,truncation,...(slit?{slit}:{})}
   }
   function enclose(amps,offset,center,error){
     const d=stack.substrate_thickness_nm
@@ -46,7 +76,15 @@ module.exports=function walkoff({source,stack,waist_nm:w,reflection_x_nm:xr=0,
     if(!Number.isFinite(shift+phase))throw Error("Thickness band overflow")
     const weight=(x,r)=>[overlap(Math.abs(x)+r),overlap(Math.max(0,Math.abs(x)-r))]
     const proj=amps.map((_,i)=>weight((i+offset)*step-center,(i+offset)*shift))
-    const total=[-error,error],coupled=[-error,error]
+    const total=[-error,error],coupled=[-error,error],passed=[-error,error]
+    const probabilities=slit_nm&&Array.from({length:2*amps.length-1},(_,k)=>{
+      const x=(offset+k/2)*step,r=(offset+k/2)*shift
+      const [lo,hi]=slit_nm
+      const center=lo/2+hi/2
+      const fraction=t=>probability((lo-t)/w*2,(hi-t)/w*2)
+      const nearest=Math.min(x+r,Math.max(center,x-r))
+      return [Math.min(fraction(x-r),fraction(x+r)),fraction(nearest)]
+    })
     function accumulate(bounds,lo,hi,a,b){
       bounds[0]+=lo*(lo>=0?a:b)
       bounds[1]+=hi*(hi>=0?b:a)
@@ -60,10 +98,15 @@ module.exports=function walkoff({source,stack,waist_nm:w,reflection_x_nm:xr=0,
       const angle=Math.abs(Math.atan2(b*c-a*e,a*c+b*e))
       const lo=scale*Math.cos(Math.min(Math.PI,angle+k*phase))
       const hi=scale*Math.cos(Math.max(0,angle-k*phase))
-      accumulate(total,lo,hi,...weight(k*step,k*shift))
+      const [a0,a1]=weight(k*step,k*shift)
+      accumulate(total,lo,hi,a0,a1)
+      if(probabilities){
+        const [b0,b1]=probabilities[i+j]
+        accumulate(passed,lo,hi,a0*b0,a1*b1)
+      }
       accumulate(coupled,lo,hi,proj[i][0]*proj[j][0],proj[i][1]*proj[j][1])
     }
-    return {total,coupled}
+    return {total,coupled,...(probabilities?{passed}:{})}
   }
   const R=[front.r,coefficient],T=[[t0,0]]
   for(let i=1;i<=n;i++){

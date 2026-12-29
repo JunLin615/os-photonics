@@ -142,3 +142,34 @@ grid yields matched ranges approximately [0.00158819,0.00158961] and
 
 两个区间仅约束给定角谱网格上的厚度变化。若出现高精细度共振或
 包络变化迅速，须提高角度采样并检查其他误差。不可将离散界当作实测公差。
+
+## Finite collecting slit / 有限接收狭缝
+
+```python
+from os_photonics import solve
+q = solve({"task":"examples"})["walkoff"]
+r = solve(dict(q,slit_nm=[-150000,150000]))["result"]
+print(r["reflection"]["slit"], r["transmission"]["slit"])
+```
+
+slit_nm gives increasing x limits in nm on each surface, both measured
+from the projected entrance origin, with unrestricted y. Integrate local
+intensity inside each opening. passed and outside are fractions of incident
+power. The original total and coupled describe separate unmasked receivers.
+This calculation uses rigid Gaussian replicas even if angular_samples
+is present. The angular check covers only the unmasked observables.
+
+For each pair multiply the ordinary overlap by the probability in the slit
+for a normal distribution centered halfway between their axes with standard
+deviation w/2. Eight-point Gauss panels span at most one standard deviation,
+clipped at ±10. With thickness_radius_nm, bounds.passed encloses each
+pair by varying that midpoint. The maximum occurs closest to the slit
+center and the minimum at a displacement endpoint. Combine with the
+phase and separation bounds before summing. The path tail estimate applies
+to the masked norm as well. No quadrature or rounding allowance is included
+in truncation or bounds. Check convergence before interpreting tiny signals.
+
+合成 45° 玻璃板在两面各取中心为零、全宽 0.30 mm 的狭缝。
+反射侧通过 0.062816，剩余 0.105649 落在缝外。透射侧直达束
+中心已移至 0.53452 mm，缝内只有 0.004270，整面为 0.831535。
+缝外光未计入吸收。此模型不含狭缝后续衍射及回授。
