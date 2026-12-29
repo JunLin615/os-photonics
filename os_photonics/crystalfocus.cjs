@@ -37,6 +37,11 @@ module.exports = function crystalfocus({
   // Reuse the Debye pupil validation and sine-condition power integral.
   const incident = focus({...config,ex,ey,points_nm:[[0,0,0]]})
   const layers = stack.layers.map(l => {
+    if(l?.bias_axis!==undefined) {
+      check(Array.isArray(l.bias_axis)&&l.bias_axis.length===3&&l.bias_axis.every(Number.isFinite),
+        'Supply a real bias axis in laboratory xyz')
+      return l
+    }
     if(l?.principal_axes!==undefined||l?.principal_n!==undefined) {
       check(Array.isArray(l.principal_axes)&&Array.isArray(l.principal_n),
         'Supply a principal frame and three indices')
@@ -64,7 +69,7 @@ module.exports = function crystalfocus({
       const rotate=([a,b,d])=>[u*a+v*b,-v*a+u*b,d]
       const device = {task:'oblique',wavelength_nm,incident_n:n,substrate_n:n,
         angle_deg:-Math.atan2(s,c)*180/Math.PI,
-        layers:layers.map(l=>l.principal_axes?
+        layers:layers.map(l=>l.bias_axis?{...l,bias_axis:rotate(l.bias_axis)}:l.principal_axes?
           {...l,principal_axes:l.principal_axes.map(rotate)}:{...l,axis:rotate(l.axis)})}
       // A unit-power probe extracts the full matrix. The actual coherent
       // amplitudes below are peak V/m, never reconstructed from Stokes.

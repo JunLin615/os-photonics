@@ -1,4 +1,4 @@
-# Oblique uniaxial stacks · 斜入射单轴膜系
+# Oblique crystal stacks · 斜入射晶体膜系
 
 Run `node tests/oblique.cjs` from a checkout. The following synthetic
 layer has power reflectances about 0.03046 and 0.09281 for incident
@@ -28,7 +28,7 @@ as a nonzero real [x,y,z] vector. Set ordinary n_o and extraordinary n_e
 at this wavelength as numbers or [n,k] for n+ik, n>0, k≥0. Relative
 permittivity is n_o² I + (n_e²−n_o²) a aᵀ. In the normal incidence
 [in-plane model](anisotropic.md), choose n_u = n_e and n_v = n_o for
-an in-plane axis u=a. No magnetic response, roughness, nonreciprocity,
+an in-plane axis u=a. No magnetic permeability contrast, roughness,
 partial coherence or spatially varying axes within a layer.
 
 Jones r and t map incident tangential electric field at the entrance to
@@ -127,8 +127,7 @@ Instead of axis, n_o and n_e, supply three real orthonormal laboratory
 principal_axes as rows, with three corresponding principal_n materials.
 All indices support the [material](materials.md) models evaluated at the
 vacuum wavelength. The tensor is Σ n_j² a_j a_jᵀ. This assumes shared
-real axes for refraction and absorption. No gyrotropy or arbitrary tensor
-loss. [crystalfocus](crystalfocus.md) rotates each axis into every ray frame.
+real axes for refraction and absorption. For circular eigenstates use the separate model below. [crystalfocus](crystalfocus.md) rotates each axis into every ray frame.
 
 Optional excitation uses a power-normalized complex [p,s] vector (p has
 positive tangential x at incidence). Supply source and intervals per
@@ -143,3 +142,33 @@ by incident **normal** irradiance in W/m² and 1e9 for W/m³.
 是体积分，volume_error 为后者减前者。depth_change 是细网格减半分辨率积分。
 load_error 比较整层与分段反射算子。须对厚层和强吸收层加密深度，
 留意两种步长同时漏采。每层 z_nm 从堆栈前表面计量，界面两侧分别报告。
+
+## Biased dielectric / 偏置介电层
+
+```json
+{"task":"oblique","wavelength_nm":600,"substrate_n":1,"layers":[{"bias_axis":[0,0,1],"n_plus":[1.6,0.01],"n_minus":[1.5,0.04],"n_parallel":1.55,"thickness_nm":425}],"excitation":{"source":"synthetic","fields":true,"intervals":64,"jones":[[0.7071067811865476,0],[0,0.7071067811865476]]}}
+```
+
+Use `python -m os_photonics < request.json`. Each layer uses exactly one
+material description. For this one, normalize the signed axial vector
+bias_axis to b. Choose a right-handed orthonormal frame u,v,b. The
+permittivity has eigenvectors (u+i v)/√2, (u−i v)/√2 and b with
+eigenvalues n_plus², n_minus² and n_parallel². All three accept passive
+[material models](materials.md). They specify constitutive properties,
+not propagation indices for arbitrary directions. Reversing b swaps the
+circular projectors. This models local gyrotropy with a prescribed bias,
+without solving a magnetic field, reciprocal optical activity or arbitrary
+non-normal tensors. The lab frame is held fixed.
+
+The thermal field uses (ε−ε†)/(2i) applied to E. Elementwise imaginary
+parts would incorrectly interpret lossless rotation and miss circular
+dichroism. [crystalheat](crystalheat.md) accepts the same layers.
+[crystalfocus](crystalfocus.md) rotates b into the ray frame.
+[jonestable](jonestable.md) samples these layers with bias fixed.
+The separate pmd and polarpulse interfaces still assume conventional
+ordinary and extraordinary material keys for oblique layers.
+
+沿 +z 偏置，在法向分别输入 (x+i y)/√2 与 (x−i y)/√2，合成吸收率为
+0.085718 与 0.311023。[测试](../tests/biased.cjs) 比较两个独立标量膜系的复振幅和
+体热源，另验翻转偏置、倾斜偏置、圆偏振折射率相等时退化为单轴层。
+例中偏置及材料数值均为合成，未建立外场强度至材料参数的标定。
