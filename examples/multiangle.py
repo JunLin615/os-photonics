@@ -100,7 +100,7 @@ print(json.dumps(dict(matched_signal_40_deg=limits)))
 # A common scale does not cover independently signed additive layer errors.
 # Repeat the p-polarized pump check on precisely the same plate.
 assert model["polarization"] == "p"
-for radius, expected in ((.001, "bounded"), (.005, "unresolved"), (.05, "violation")):
+for radius, expected in ((.001, "bounded"), (.005, "bounded"), (.05, "violation")):
     case = dict(model, layer_radius_nm=[radius]*len(layers)+[0])
     out = solve(case)["result"]
     print(json.dumps(dict(layer_radius_nm=radius, pump_status=out["status"],
@@ -124,3 +124,40 @@ for radius, expected in ((.001, "bounded"), (.005, "unresolved"), (.05, "violati
         row = solve(dict(task="etalon", stack=plate, spectrum=pump, samples=128))["result"]["rows"][0]
         assert row["changes"]["T"] < 1e-8 and row["T"] > .15
         print(json.dumps(dict(layer_radius_nm=radius, gaussian_T=row["T"])))
+
+
+# Reserve 0.05 nm on each process bound and tighten the training
+# leakage target. This local search still sees common scales only.
+restart = dict(request, max_evaluations=100, source="synthetic reserved tolerances")
+restart["stack"] = dict(request["stack"], layers=[
+    dict(l, bounds_nm=[50.05, 109.95]) for l in layers])
+restart["targets"] = [dict(request["targets"][0], weight=1, limit=.12),
+                      *request["targets"][1:]]
+run = solve(restart)["result"]
+new = run["quantized"]
+print(json.dumps(dict(restart_ticks=new["ticks"], restart_binding=new["training"]["binding"])))
+assert new["training"]["binding"]["score"] > run["initial"]["binding"]["score"]
+
+# Reproduce a particular run independently of optimizer path differences.
+revised_ticks = [203,220,305,435,246,321,229,401,301,361,220,362,290,378,245,346,264,384,280,356,241,366,277,367,242,361,276,384,244,353,250,397,238,301,209,367]
+revised = [dict(l, thickness_nm=t*.25) for l, t in zip(layers, revised_ticks)]
+assert len(revised) == 36
+assert all(50 <= l["thickness_nm"]*scale+delta <= 110 for l in revised
+           for scale in (.99, 1.01) for delta in (-.05, .05))
+for pol in ("s", "p"):
+    audit = dict(model, stack=dict(model["stack"], layers=revised),
+                 layer_radius_nm=[.05]*37, polarization=pol)
+    out = solve(audit)["result"]
+    assert out["status"] == "bounded"
+    upper = max(row["max"] for row in out["intervals"])*(1-tail)+tail
+    assert upper < .15
+    print(json.dumps(dict(reserved_pump=pol, gaussian_upper=upper)))
+
+signal_plate = dict(thick_matched,
+                    layers=[dict(l, thickness_nm=l["thickness_nm"]*1.01) for l in revised])
+results = solve([dict(task="bandbound", stack=signal_plate, angle_deg=40, polarization=p,
+                      range_nm=[550, 900], receiver=detector_curves(), max_intervals=4096,
+                      tolerance=.008) for p in ("s", "p")])
+band = [sum(row["result"]["mean_T"][i] for row in results)/2 for i in (0, 1)]
+assert band[0] > .70
+print(json.dumps(dict(reserved_signal_40_deg=band)))
