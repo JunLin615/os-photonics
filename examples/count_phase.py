@@ -44,3 +44,26 @@ powers = [o["power_W"] for o in orders]
 assert 105e-12 < powers[1] < 106e-12
 for i in (0, 1):
     assert abs((powers[i]+powers[i+2])/2 - orders[i]["incoherent_W"]) < 1e-22
+
+
+# Separate predeclared budgets, with no data-dependent stopping.
+import math
+orders = solve({"task":"examples"})["fringes"]
+for photons in (500,5000):
+    for line in orders["channels"]:
+        w = line["wavelength_nm"]
+        line["counting"] = dict(wavelength_nm=w,qe=[.7,.6],alpha=.025,model="poisson",source="synthetic")
+        line["cross_limit_W"] = .5*photons*6.62607015e-34*299792458/(w*1e-9)
+        for frame in line["frames"]:
+            t = frame["phase_rad"]
+            contrast = .8*math.cos(4*math.pi*450/w-t)
+            frame.clear()
+            frame.update(phase_rad=t,phase_error_rad=0,seconds=1,saturated=False,
+                         plus_e=round(.7*photons*(1+contrast)/2),
+                         minus_e=round(.6*photons*(1-contrast)/2))
+    out = solve(orders)["result"]
+    bands = out["regions_nm"]
+    assert len(bands) == (4 if photons==500 else 1)
+    assert any(l<=450<=h for l,h in bands)
+    assert out["counting_union_alpha"] == .05
+    print(json.dumps(dict(photons=photons,bands_nm=bands,alpha=out["counting_union_alpha"])))

@@ -117,3 +117,20 @@ for(const offset of [-.25,-.11,0,.13,.25]){
   line.frames[1].motion.window_s=[0,2]
   check(solve(t).reports[0].reason==="coverage")
 }
+
+{
+ const t={"task":"fringes","source":"synthetic stable mirror","frame":"vacuum, normal incidence, fixed reference plane","positive":"away","range_nm":[-1000,1000],"stationary":true,"channels":[{"id":"line0","wavelength_nm":600,"zero_rad":0,"zero_error_rad":0.002,"calibration":"synthetic stationary reference","cross_limit_W":8.276857738120536e-17,"frames":[{"phase_rad":0,"phase_error_rad":0,"seconds":1,"saturated":false,"plus_e":35,"minus_e":270},{"phase_rad":1.5707963267948966,"phase_error_rad":0,"seconds":1,"saturated":false,"plus_e":175,"minus_e":150},{"phase_rad":3.141592653589793,"phase_error_rad":0,"seconds":1,"saturated":false,"plus_e":315,"minus_e":30},{"phase_rad":4.71238898038469,"phase_error_rad":0,"seconds":1,"saturated":false,"plus_e":175,"minus_e":150}],"counting":{"wavelength_nm":600,"qe":[0.7,0.6],"alpha":0.025,"model":"poisson","source":"synthetic"}},{"id":"line1","wavelength_nm":640,"zero_rad":0,"zero_error_rad":0.002,"calibration":"synthetic stationary reference","cross_limit_W":7.759554129488003e-17,"frames":[{"phase_rad":0,"phase_error_rad":0,"seconds":1,"saturated":false,"plus_e":59,"minus_e":250},{"phase_rad":1.5707963267948966,"phase_error_rad":0,"seconds":1,"saturated":false,"plus_e":253,"minus_e":83},{"phase_rad":3.141592653589793,"phase_error_rad":0,"seconds":1,"saturated":false,"plus_e":291,"minus_e":50},{"phase_rad":4.71238898038469,"phase_error_rad":0,"seconds":1,"saturated":false,"plus_e":97,"minus_e":217}],"counting":{"wavelength_nm":640,"qe":[0.7,0.6],"alpha":0.025,"model":"poisson","source":"synthetic"}}]}
+ const out=solve(t)
+ check(out.counting_union_alpha===.05&&out.regions_nm.length===4)
+ check(out.regions_nm.some(([a,b])=>a<=450&&b>=450))
+ const [first,second]=t.channels
+ const altered=c=>({...t,channels:[c,second]})
+ const counts=first.counting
+ for(const change of [{wavelength_nm:601},{alpha:.98}]){
+   let threw=false
+   try{solve(altered({...first,counting:{...counts,...change}}))}catch{threw=true}
+   check(threw)
+ }
+ const lost=solve(altered({...first,frames:first.frames.map(f=>({...f,saturated:true}))}))
+ check(lost.counting_union_alpha===.05&&lost.status==="partial")
+}
