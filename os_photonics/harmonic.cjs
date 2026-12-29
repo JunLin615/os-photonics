@@ -18,18 +18,17 @@ const zero=[0,0], one=[1,0]
 module.exports = function harmonic(model,h,S) {
   if (h!==undefined) return solve(model,h,S)
   const {wavelength_nm:w,period_nm:P,thickness_nm:d,spacing_nm:dx,courant:c=0,
-    angle_deg:a=0,incident_n:n=1,substrate_n:ns=1,fill,shift_nm:shift=0,
-    polarization,ridge,groove}=model
-  if (![w,P,d,dx].every(x=>Number.isFinite(x) && x>0) ||
+    angle_deg:a=0,incident_n:n=1,substrate_n:ns=1,layers,polarization,absorption}=model
+  if (![w,P,dx].every(x=>Number.isFinite(x) && x>0) ||
       !Number.isFinite(c) || c<0 || c>Math.SQRT1_2 || n!==1 || ns!==1 ||
-      !Number.isFinite(a) || Math.abs(a)>=90 || !['s','p'].includes(polarization) ||
-      !Number.isFinite(shift) || !Number.isFinite(fill) || fill<0 || fill>1)
+      !Number.isFinite(a) || Math.abs(a)>=90 || !['s','p'].includes(polarization))
     throw new RangeError('Require positive lengths, vacuum ports, s/p, valid angle, fill and Courant number')
   const integer=x=>Number.isSafeInteger(Math.round(x)) && Math.abs(x-Math.round(x))<1e-9
-  const N=Math.round(P/dx), B=Math.round(fill*N)
-  if (!integer(P/dx) || N<4 || !integer(d/dx) || Math.round(d/dx)<1 ||
-      !integer(fill*N) || (B>0 && B<N && !integer((N-B)/2+shift/dx)))
-    throw new RangeError('Align period, depth and ridge edges to the grid')
+  const N=Math.round(P/dx)
+  if (!integer(P/dx) || N<4 || N>96) throw new RangeError('Align period to 4..96 cells')
+  if (layers!==undefined && (!Array.isArray(layers) || !layers.length ||
+      [d,model.fill,model.shift_nm,model.ridge,model.groove].some(v=>v!==undefined)))
+    throw new RangeError('Choose either layers or one flat profile')
   function material({n,sigma_S_m=0}={}) {
     if (!Number.isFinite(n) || n<1 || !Number.isFinite(sigma_S_m) || sigma_S_m<0)
       throw new RangeError('Require dielectric n>=1 and nonnegative conductivity')
@@ -39,15 +38,28 @@ module.exports = function harmonic(model,h,S) {
     if (!(w>=8*dx*Math.hypot(...index))) throw new RangeError('Resolve shortest wavelength')
     return {n,sigma_S_m,index}
   }
-  const R=material(ridge), G=material(groove)
-  const equivalent_device={wavelength_nm:w,period_nm:P,thickness_nm:d,fill,shift_nm:shift,
-    angle_deg:a,ridge_n:R.index,groove_n:G.index}
-  return {polarization,spacing_nm:dx,courant:c,equivalent_device,
-    ...solve({...model,ridge:R,groove:G,shift_nm:shift},dx,c)}
+  let depth=0
+  const profiles=(layers??[model]).map(({thickness_nm:t,fill,shift_nm=0,ridge,groove})=>{
+    const B=Math.round(fill*N)
+    if (!Number.isFinite(t) || !integer(t/dx) || Math.round(t/dx)<1 ||
+        !Number.isFinite(shift_nm) || !Number.isFinite(fill) || fill<0 || fill>1 ||
+        !integer(fill*N) || (B>0 && B<N && !integer((N-B)/2+shift_nm/dx)))
+      throw new RangeError('Align depth and ridge edges to the grid')
+    depth+=Math.round(t/dx)
+    if ((depth+2)*N**3>8e6) throw new RangeError('Harmonic strip block budget exceeded')
+    return {thickness_nm:t,fill,shift_nm,ridge:material(ridge),groove:material(groove)}
+  })
+  const stack=profiles.map(({thickness_nm,fill,shift_nm,ridge,groove})=>
+    ({thickness_nm,fill,shift_nm,ridge_n:ridge.index,groove_n:groove.index}))
+  const equivalent_device={wavelength_nm:w,period_nm:P,angle_deg:a,
+    ...(layers===undefined ? stack[0] : {layers:stack})}
+  const solver={wavelength_nm:w,period_nm:P,thickness_nm:depth*dx,polarization,
+    angle_deg:a,profiles,absorption}
+  return {polarization,spacing_nm:dx,courant:c,equivalent_device,...solve(solver,dx,c)}
 }
 
 function solve(model,h,S) {
-  const {wavelength_nm:w,period_nm:P,thickness_nm:d,fill,shift_nm,ridge,groove,
+  const {wavelength_nm:w,period_nm:P,thickness_nm:d,profiles=[model],absorption,
     polarization,angle_deg=0}=model
   const N=Math.round(P/h), D=Math.round(d/h)
   if (N>96 || (D+2)*N**3>8e6) throw new RangeError('Harmonic strip block budget exceeded')
@@ -58,13 +70,19 @@ function solve(model,h,S) {
   const s=Math.sin(pi*angle_deg/180), q0=Math.sqrt(1-s*s)
   const beta=2*pi*h*s/w
   const plus=phase(beta), minus=phase(-beta)
-  const width=Math.round(fill*N), start=width===N || !width ? 0 : Math.round((N-width)/2+shift_nm/h)
-  const vacuum=array(N,()=>one)
-  const material=array(N,x=>{
-    const m=((x-start)%N+N)%N<width ? ridge : groove
-    return [m.n*m.n,Z0*m.sigma_S_m*h*1e-9*Math.cos(om)/k]
-  })
-  const eps=z=>z>0 && z<=D ? material : vacuum
+  const media=[array(N,()=>one)], layer=[]
+  for (const [l,{fill,shift_nm,ridge,groove,thickness_nm}] of profiles.entries()) {
+    const width=Math.round(fill*N), start=width===N || !width ? 0 : Math.round((N-width)/2+shift_nm/h)
+    const row=array(N,x=>{
+      const m=((x-start)%N+N)%N<width ? ridge : groove
+      return [m.n*m.n,Z0*m.sigma_S_m*h*1e-9*Math.cos(om)/k,m.sigma_S_m]
+    })
+    for (let z=0;z<Math.round(thickness_nm/h);z++) {
+      media.push(row)
+      layer.push(l)
+    }
+  }
+  const eps=z=>media[z]??media[0]
   function face(a,b) {
     if (!tm) return one
     const [r,i]=add(a,b)
@@ -158,5 +176,92 @@ function solve(model,h,S) {
   const discrete_balance_error=1-out-discrete_A
   if (![R,T,A,discrete_balance_error].every(Number.isFinite))
     throw new RangeError('Unresolved lattice response')
-  return {R,T,A,orders,balance_error:1-R-T-A,discrete_A,discrete_balance_error}
+  const result={R,T,A,orders,balance_error:1-R-T-A,discrete_A,discrete_balance_error}
+  if (absorption!==undefined) result.absorption=heat(absorption,{U,N,D,tm,beta,k,h,eps,
+    face,layer,q0,normal,A,discrete_A,out,om})
+  return result
+}
+
+// An independent audit in physical fields. The solve uses a periodic
+// envelope, while these bonds use actual phases on both sides of the seam.
+function heat(spec,{U,N,D,tm,beta,k,h,eps,face,layer,q0,normal,A,discrete_A,out,om}) {
+  const {source,incident_W_m2:I,length_y_m:L,center_m:center}=spec??{}
+  const side=h*1e-9, volume=side*side*L, incoming=I*q0*N*side*L
+  const positive=x=>Number.isFinite(x) && x>0
+  if (typeof source!=='string' || !source.trim() || ![I,L,volume,incoming].every(positive) ||
+      !Array.isArray(center) || center.length!==3 || !center.every(Number.isFinite) || N*D>65536)
+    throw new RangeError('Provide source, incident_W_m2, length_y_m and center_m for <=65536 cells')
+  const spacing_m=[side,L,side], shape=[N,1,D]
+  const origin_m=center.map((v,i)=>v-spacing_m[i]*shape[i]/2)
+  if (!origin_m.every((x,i)=>Number.isFinite(x+spacing_m[i]*shape[i]) &&
+      x+spacing_m[i]/2>x && x+spacing_m[i]*shape[i]>x+spacing_m[i]*(shape[i]-0.5)))
+    throw new RangeError('Unresolved grid coordinates')
+
+  const E0=Math.sqrt(2*I*Z0), H0=E0/Z0
+  const wrap=i=>(i+N)%N
+  const fieldAt=(z,i)=>mul(U[z][wrap(i)],phase(beta*(i+0.5-N/2)))
+  const centerField=array(D,z=>array(N,i=>scale(fieldAt(z+1,i),tm ? H0 : E0)))
+  const field=tm ? {Hy_A_m:centerField} : {Ey_V_m:centerField}
+  // Interface value from the left half of a TM bond. With heterogeneous
+  // loss this differs from the mean of the two magnetic field samples.
+  function bond(z,i,y,j) {
+    const a=eps(z)[wrap(i)], b=eps(y)[wrap(j)], u=fieldAt(z,i)
+    const g=mul(face(a,b),sub(fieldAt(y,j),u))
+    const mid=add(u,scale(tm ? mul(a,g) : g,0.5))
+    const flux=(mid[0]*g[1]-mid[1]*g[0])*incoming/(N*k*q0*Math.cos(om))
+    const E=tm ? scale([-g[1],g[0]],(i===j ? -1 : 1)*E0/k) : null
+    return {flux,E}
+  }
+  const xface=array(D,z=>array(N+1,i=>bond(z+1,i-1,z+1,i)))
+  const zface=array(D+1,z=>array(N,i=>bond(z,i,z+1,i)))
+  if (tm) {
+    field.Ex_V_m=zface.map(row=>row.map(f=>f.E))
+    field.Ez_V_m=xface.map(row=>row.map(f=>f.E))
+  }
+  const flux_x_W=xface.map(row=>row.map(f=>f.flux))
+  const flux_z_W=zface.map(row=>row.map(f=>f.flux))
+  const half_cell_W=tm ? {x_minus:[],x_plus:[],z_minus:[],z_plus:[]} : null
+  const power_W=[], generation_W_m3=[], conductivity_S_m=[]
+  const layer_W=array(layer.at(-1)+1,()=>0), column_W=array(N,()=>0), depth_W=array(D,()=>0)
+  let total_W=0,cell_l1_error_W=0,max_cell_error_W=0,seam_error_W=0
+  for (let z=0;z<D;z++) {
+    const fx=flux_x_W[z]
+    seam_error_W+=Math.abs(fx[0]-fx[N])
+    for (let i=0;i<N;i++) {
+      const sigma=eps(z+1)[i][2]
+      let density=0
+      if (tm) {
+        const edges={x_minus:xface[z][i],x_plus:xface[z][i+1],
+          z_minus:zface[z][i],z_plus:zface[z+1][i]}
+        for (const [name,f] of Object.entries(edges)) {
+          const part=sigma*abs2(f.E)/4
+          density+=part
+          half_cell_W[name].push(part*volume)
+        }
+      } else density=sigma*abs2(centerField[z][i])/2
+      const watts=density*volume
+      const net=fx[i]-fx[i+1]+flux_z_W[z][i]-flux_z_W[z+1][i]
+      const error=Math.abs(net-watts)
+      cell_l1_error_W+=error
+      max_cell_error_W=Math.max(max_cell_error_W,error)
+      power_W.push(watts)
+      generation_W_m3.push(density)
+      conductivity_S_m.push(sigma)
+      total_W+=watts
+      column_W[i]+=watts
+      depth_W[z]+=watts
+      layer_W[layer[z]]+=watts
+    }
+  }
+  const discrete_scale=k*q0*Math.cos(om)/Math.sin(normal)
+  const mapping_error_W=total_W-A*incoming
+  const flux_error_W=(1-out)*incoming/discrete_scale-total_W
+  if (![E0,total_W,cell_l1_error_W,seam_error_W,mapping_error_W,flux_error_W].every(Number.isFinite) ||
+      !positive(discrete_scale) || !generation_W_m3.every(Number.isFinite))
+    throw new RangeError('Unresolved local absorption')
+  const grid={frame:'bench',origin_m,shape,spacing_m,generation_W_m3}
+  return {source,incident_W_m2:I,length_y_m:L,center_m:center,incident_period_W:incoming,
+    grid,field,incident_E_V_m:E0,incident_H_A_m:H0,cell_volume_m3:volume,conductivity_S_m,
+    power_W,half_cell_W,total_W,layer_W,column_W,depth_W,flux_x_W,flux_z_W,
+    discrete_scale,discrete_A,mapping_error_W,flux_error_W,cell_l1_error_W,max_cell_error_W,seam_error_W}
 }
