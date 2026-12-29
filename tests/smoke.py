@@ -246,3 +246,12 @@ assert abs(by_name["ellipsometry"]["samples"][0]["psi_deg"] - 16.874494298) < 1e
 assert abs(by_name["launch"]["modes"][0]["forward_W_m"] - 0.582554) < 1e-6
 assert by_name["zernike"]["coverage"] == 0.75
 assert abs(by_name["zernike"]["coefficients_m"][2] + 1e-9) < 1e-20
+
+guarded = solve(dict(task="response", source="synthetic", wavelengths_nm=[400, 600],
+    channels=[dict(angle_deg=0, polarization="p")],
+    device=dict(task="grating", period_nm=500, thickness_nm=50,
+                fill=0.5, ridge_n=1.05, groove_n=1.05),
+    adaptive=dict(atol=0.001, max_step_nm=250, max_depth=2),
+    grid=dict(harmonics=[1, 2, 3], slices=[8, 16, 32],
+              power_atol=0.01, amplitude_atol=0.01)))["result"]
+assert guarded["unresolved_knots"] == 0 and guarded["unresolved_intervals"] == 1

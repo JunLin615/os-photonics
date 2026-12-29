@@ -46,3 +46,22 @@ near(short.unresolved_intervals,1);
 const blocked = solve({task:"beam",source:"synthetic",spectrum:short,
   rays:[{...ray,wavelength_nm:400},{...ray,wavelength_nm:501}]});
 near(blocked.bands.test.uncovered_W,1);
+
+// A grazing exterior order at the midpoint spoils the interval but
+// not the two knots. The power curve for a weak uniform film is nearly flat.
+const guarded = {...request,adaptive:{...adaptive,max_step_nm:250},
+  grid:{harmonics:[1,2,3],slices:[8,16,32],power_atol:0.01,amplitude_atol:0.01},
+  device:{task:"grating",period_nm:500,thickness_nm:50,fill:0.5,ridge_n:1.05,groove_n:1.05}};
+const edge = solve(guarded);
+near(edge.unresolved_knots,0);
+near(edge.unresolved_intervals,1);
+if (!edge.rows[0].sampling.probes[1].grid.reasons.includes("exterior_cutoff"))
+  throw Error("missing cutoff evidence");
+const use = spectrum=>solve({task:"beam",source:"synthetic",spectrum,
+  rays:[400,501,600].map(wavelength_nm=>({...ray,wavelength_nm}))}).bands.test;
+near(use(edge).uncovered_W,1);
+const smooth = {...guarded,device:{...guarded.device,period_nm:300}};
+near(use(solve(smooth)).uncovered_W,0);
+const strict = solve({...smooth,grid:{...guarded.grid,amplitude_atol:1e-12}});
+near(strict.unresolved_knots,2);
+near(use(strict).uncovered_W,3);
