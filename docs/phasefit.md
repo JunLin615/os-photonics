@@ -82,3 +82,31 @@ cross-power bound must be mutually consistent.
 各相移帧可有独立复调制，但底层两臂相干量和公共偏置须不变。
 调制随参考相移之前的信号臂定义。参见 [逐帧运动例](fringes.md)。
 未知轨迹不能视作精确调制。
+
+## Shared linear offset drift / 共同线性零偏漂移
+
+Optionally add offset_drift with source, clock and the signed pair
+range_W_s. Give every frame time_s on this clock, the effective time
+at which the balanced offset is sampled. In fringes this option
+belongs to the channel. The coherent signal must still be stationary
+after applying any specified modulation. Limit to 3–16 frames.
+For counts use calibrated powers after the exposure normalization.
+A linear dark contribution averaged over a rectangular integration
+uses the exposure midpoint. A gated optical bias can have a different
+effective time. Do not substitute the phase command timestamp.
+
+After eliminating the common intercept each constraint has form
+d·p + g m ≤ h for normalized quadratures p and offset slope m.
+Intersect with the allowed slope interval and eliminate m by pairing
+each positive g with each negative g. The offset slope is shared
+by all readings. Comparing frame pairs with separate slopes can
+admit inconsistent data. The quadratic number of constraints can
+lead to fourth-order work after the second elimination.
+
+在 t=0、1、2、3 s 取相移 0、π/2、π、0，交叉量 (0.6+0.2i) nW，
+零偏从 0.1 nW 开始每秒增加 0.4 nW。读数 1.3、0.9、−0.3、2.5 nW，
+误差 ±0.001 nW，交叉量上界 1 nW。前三帧若误设固定零偏会得到
+[0.4616,0.4657] rad。允许漂移 [0,0.5] nW/s 后范围扩大到
+[0.2970,0.4657] rad，加入重复帧收紧到 [0.3202,0.3233] rad，
+包含 atan(1/3)。四帧同时拟合固定零偏会报告不一致。
+没有约束非线性背景或信号自身随时间变化。

@@ -1401,3 +1401,14 @@ result = solve(dict(offset,channels=[dict(channel,wavelength_nm=600,frames=step_
 a,b = result["regions_nm"][0]
 assert 29.8<a<30<b<30.2
 print("Step motion",result["regions_nm"])
+
+drifting = {"task":"phasefit","source":"synthetic","stationary":true,"cross_limit_W":1e-9,"offset_drift":{"source":"calibration","clock":"exposure","range_W_s":[0,5e-10]},"frames":[{"time_s":0,"phase_rad":0,"balanced_W":1.3e-9,"saturated":False,"error_W":1e-12,"phase_error_rad":0},{"time_s":1,"phase_rad":1.5707963267948966,"balanced_W":9.000000000000001e-10,"saturated":False,"error_W":1e-12,"phase_error_rad":0},{"time_s":2,"phase_rad":3.141592653589793,"balanced_W":-2.9999999999999995e-10,"saturated":False,"error_W":1e-12,"phase_error_rad":0},{"time_s":3,"phase_rad":0,"balanced_W":2.5e-9,"saturated":False,"error_W":1e-12,"phase_error_rad":0}]}
+first = dict(drifting,frames=drifting["frames"][:3])
+stationary_bias = {k:v for k,v in first.items() if k!="offset_drift"}
+wrong,wide,anchored = [x["result"] for x in solve([stationary_bias,first,drifting])]
+truth = math.atan(1/3)
+assert wrong["phase_rad"][0]>.46
+for result in (wide,anchored):
+    assert result["phase_rad"][0]<truth<result["phase_rad"][1]
+assert anchored["phase_rad"][1]-anchored["phase_rad"][0]<.0031
+print("Common offset slope",wrong["phase_rad"],wide["phase_rad"],anchored["phase_rad"])
