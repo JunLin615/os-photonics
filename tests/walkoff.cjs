@@ -38,3 +38,21 @@ for(const polarization of ["p","s"])for(const coherence of [0,.6,1]){
   for(const key of ["reflection","transmission"])for(const mode of ["total","coupled"])
     check(Math.abs(z[key][mode]-short[key][mode])<=short[key].truncation+1e-14)
 }
+
+const tight=run({...q,waist_nm:30000,angular_samples:512})
+check(tight.status==="sampled"&&tight.angular.minus_rigid.matched_T<-.003)
+check(run({...q,waist_nm:30000,angular_samples:128}).status==="unresolved")
+const free=run({...q,stack:{...q.stack,substrate_n:1,angle_deg:0},
+  waist_nm:10000,angular_samples:256})
+near(free.angular.T,1)
+near(free.angular.matched_T,1/Math.hypot(1,532*1e6/(2*Math.PI*1e8)),2.1e-5)
+for(const polarization of ["s","p"]){
+  const stack={...q.stack,polarization,exit_n:1.3,layers:[{n:[2,.04],thickness_nm:110}],
+    back_layers:[{n:[1.6,.02],thickness_nm:50}]}
+  const wide=run({...q,stack,waist_nm:1e10,angular_samples:64})
+  near(wide.angular.matched_T,wide.plane.T,1e-7)
+  near(wide.angular.matched_R,wide.plane.R,1e-7)
+  near(wide.angular.A,wide.plane.A,1e-7)
+  const shifted=run({...q,stack,angular_samples:256,transmission_x_nm:-q.waist_nm})
+  check(shifted.angular.matched_T<.01)
+}

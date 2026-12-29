@@ -6,7 +6,7 @@ const dot=([a,b],[c,d])=>a*c+b*d
 const mag=a=>Math.hypot(...a)
 
 module.exports=function walkoff({source,stack,waist_nm:w,reflection_x_nm:xr=0,
-  transmission_x_nm:xt,returns:n=24,atol=1e-8}){
+  transmission_x_nm:xt,angular_samples,returns:n=24,atol=1e-8}){
   if(typeof source!=="string"||!source.trim()||!(Number.isFinite(w)&&w>0)||
     !Number.isInteger(n)||n<1||n>512||!(Number.isFinite(atol)&&atol>0))
     throw Error("Invalid Gaussian footprint or return budget")
@@ -44,6 +44,50 @@ module.exports=function walkoff({source,stack,waist_nm:w,reflection_x_nm:xr=0,
   }
   const reflection=sum(R,0,xr),transmission=sum(T,step/2,xt)
   const residual=1-reflection.total-transmission.total
-  return {source,plane,step_nm:step,reflection,transmission,residual,
-    status:Math.max(reflection.truncation,transmission.truncation)<=atol?"sampled":"unresolved"}
+  const angular=angular_samples===undefined?undefined:spectrum(stack,w,xr,xt,angular_samples,atol)
+  if(angular)angular.minus_rigid={R:angular.R-reflection.total,T:angular.T-transmission.total,
+    matched_R:angular.matched_R-reflection.coupled,matched_T:angular.matched_T-transmission.coupled}
+  return {source,plane,step_nm:step,reflection,transmission,residual,angular,
+    status:angular?.status!=="unresolved"&&Math.max(reflection.truncation,transmission.truncation)<=atol?"sampled":"unresolved"}
+}
+
+// Coherent 1D flux-normalized spectrum. Resolve both faces in one film.
+function spectrum(stack,w,xr,xt,samples,atol){
+  const {wavelength_nm:lambda,angle_deg=0,polarization,incident_n=1,exit_n=1,
+    layers=[],back_layers=[],substrate_n,substrate_thickness_nm:d}=stack
+  const index=require("./materials.cjs").indexAt
+  const ni=index(incident_n,lambda)[0],ns=index(substrate_n,lambda)[0]
+  const [ne,k]=index(exit_n,lambda)
+  if(stack.coherence!==1||(stack.alpha_power_m_inv??0)!==0||k!==0||
+     !Number.isInteger(samples)||samples<16||samples>2048||
+     (layers.length+back_layers.length+1)*samples>100000)
+    throw Error("Angular check needs coherent lossless surroundings and a bounded grid")
+  const k0=2*Math.PI/lambda,s0=ni*Math.sin(angle_deg*Math.PI/180)
+  const edge=Math.abs(s0)+8/(k0*w)
+  if(edge>=Math.min(ni,ne,ns))throw Error("Angular support crosses cutoff")
+  const all=[...layers,{n:substrate_n,thickness_nm:d},...back_layers]
+  function integrate(n){
+    const reflected=[0,0],transmitted=[0,0]
+    let R=0,T=0,A=0,norm=0
+    function add(out,[a,b],phi,w){
+      out[0]+=w*(a*Math.cos(phi)-b*Math.sin(phi))
+      out[1]+=w*(b*Math.cos(phi)+a*Math.sin(phi))
+    }
+    for(let i=0;i<n;i++){
+      const u=16*((i+.5)/n-.5),delta=u/w,s=s0+delta/k0
+      const p=Math.exp(-.5*u*u),r=film({layers:all,polarization,wavelength_nm:lambda,
+        incident_n,substrate_n:exit_n,angle_deg:180/Math.PI*Math.asin(s/ni)})
+      const adm=m=>polarization==="s"?Math.sqrt(m*m-s*s):m*m/Math.sqrt(m*m-s*s)
+      add(reflected,r.r,delta*xr,p)
+      add(transmitted,r.t,delta*xt,p*Math.sqrt(adm(ne)/adm(ni)))
+      R+=p*r.R;T+=p*r.T;A+=p*r.A;norm+=p
+    }
+    return {R:R/norm,T:T/norm,A:A/norm,matched_R:(mag(reflected)/norm)**2,
+      matched_T:(mag(transmitted)/norm)**2}
+  }
+  const coarse=integrate(samples),fine=integrate(2*samples)
+  const change=Math.max(...Object.keys(fine).map(k=>Math.abs(fine[k]-coarse[k])))
+  const phase_step=8/(w*samples)*(2*d*edge/Math.sqrt(ns*ns-edge*edge)+Math.max(Math.abs(xr),Math.abs(xt)))
+  if(!Number.isFinite(change+phase_step))throw Error("Angular overflow")
+  return {...fine,change,phase_step,status:change<=atol&&phase_step<=Math.PI/2?"sampled":"unresolved"}
 }
