@@ -38,3 +38,23 @@ for(const n of [32,64,128,256,512,1024,2048,4096]){
     check(Math.abs(v.fractions[0]-.459897)<1e-6)
   }
 }
+
+const trial={...q,interpolation:"bounded_acceleration",theta_rad:Math.PI/2,
+  history_s_nm:[[0,0],[1,0]],motion_bound:{source:"synthetic",acceleration_nm_s2:12,sample_error_nm:0}}
+const v=solve(trial)
+near(v.coherence_radius,4*Math.PI/633)
+near(v.expected_e[0][0],1e6*(.5-2*Math.PI/633))
+const clipped=solve({...trial,window_s:[0,.25]})
+near(clipped.coherence_radius,4*Math.PI/633*5/8)
+const missing=solve({...trial,motion_bound:undefined})
+check(missing.status==="unresolved")
+const hidden=solve({...trial,motion_bound:{...trial.motion_bound,acceleration_nm_s2:1e5}})
+check(hidden.fractions[0][0]===0&&hidden.fractions[0][1]===1)
+for(const n of [4,16,64,256]){
+  const history_s_nm=Array.from({length:n+1},(_,i)=>[i/n,633/Math.sqrt(24)*Math.sin(2*Math.PI*i/n)+.1])
+  const test=solve({...trial,theta_rad:0,history_s_nm,motion_bound:{source:"sine",
+    acceleration_nm_s2:633/Math.sqrt(24)*(2*Math.PI)**2,sample_error_nm:.1}})
+  const [a,b]=test.fractions[0]
+  check(a<(1+J)/2&&b>(1+J)/2)
+  check(Math.hypot(test.nominal.coherence[0]-J,test.nominal.coherence[1])<=test.coherence_radius)
+}

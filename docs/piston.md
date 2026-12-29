@@ -58,3 +58,31 @@ to the Physics sensor. Do not use the sensor mean as an optical field.
 0.99852284+0.04628517i，互补期望约 715.286 和 784.714 电子。
 两窗的参考平面固定。只检验声明的线性运动和面积积分，不能恢复
 未采样运动。没有从均值或 RMS 反演时序。
+
+## Unknown motion with a curvature bound / 有界加速度
+
+```python
+q.update(interpolation="bounded_acceleration", history_s_nm=[[0,0],[1,0]],
+         theta_rad=1.5707963267948966,
+         motion_bound=dict(source="synthetic", acceleration_nm_s2=12, sample_error_nm=0))
+print(solve(q)["result"]["expected_e"])
+```
+
+If every true endpoint is within ε nm and the absolute second derivative
+on each open interval [a,b] is at most A nm/s², the deviation from
+the reported chord is at most ε + A(t−a)(b−t)/2. This follows from
+the remainder for linear interpolation and convex endpoint weights.
+Multiply by 4π/λ to bound the phasor error. Average this quadratic
+exactly on each clipped segment, cap at two, and weight by duration.
+coherence_radius is a disk radius about nominal.coherence. Its projection
+onto either output changes the fraction by at most half that radius.
+Bounds assume exact times and rate and exclude noise and floating-point
+error. Velocity may jump at knots. No limit on instantaneous velocity
+or on the acceleration within unsampled intervals can be deduced from
+the readings alone.
+
+两个零位移端点并不能确定曝光读数。示例允许 12 nm/s² 时，
+正端期望在约 [490074,509926] 电子。取前四分之一秒，复相干
+误差半径缩为原来的 5/8。若加速度约束太松，区间可覆盖任意分光。
+nominal 下均值、RMS 和读数仅对应连线。未给出独立上界时返回
+unresolved，不能把连线当成真实运动。
