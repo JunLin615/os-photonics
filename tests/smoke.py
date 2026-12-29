@@ -464,3 +464,15 @@ with tempfile.TemporaryDirectory() as tmp:
         if w == 531:
             assert row["interpolation_deficit"] > 0
     assert read_order(550)["status"] == "outside"
+
+from os_photonics import solve
+layer = dict(n=1.5**.5, thickness_nm=70, bounds_nm=[45, 135])
+plate = dict(layers=[layer], back_layers=[layer], substrate_n=1.5,
+             substrate_thickness_nm=1e6, coherence=0)
+point = dict(angle_deg=0, wavelength_nm=532, polarization="p", weight=1)
+target = dict(id="signal", direction="max", quantity="T", weight=1,
+              limit=.999, reduction="mean", samples=[point])
+both = solve(dict(task="refine", stack=plate, source="synthetic",
+                  targets=[target], quantum_nm=.25))["result"]
+assert both["quantized"]["ticks"] == [434, 434]
+assert both["quantized"]["training"]["meets_limits"]

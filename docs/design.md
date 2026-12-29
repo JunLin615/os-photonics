@@ -15,3 +15,23 @@ Specify target samples with vacuum wavelength_nm, angle_deg, polarization s or p
 This finite comparison does not find a global optimum or estimate production yield. The synthetic 150 nm film transmits 1 at 600 nm and 0.64 at 400 nm by the Airy formula. A 4:1 weighting passes the 0.90 mean target while the weaker sample fails. The 300 nm film passes both even with a +1% batch variation.
 
 按候选膜系与厚度场景组合计算。先逐层核对材料和厚度范围，违反工艺限制时列出层号并排除。目标选择最大化时要求不低于限值，最小化时要求不高于限值。按加权平均或最坏样本计算裕量，再以各场景和目标的最小加权裕量从大到小排序。示例中 150 nm 膜的平均透射率为 0.928，最差波长却只有 0.64。300 nm 膜在给定厚度偏差下仍通过两种要求。这只比较有限设计与场景，不保证全局最优或实际良率。
+
+## Finite substrates / 有限基板
+
+Set substrate_thickness_nm for a [finite plate](backside.md). Older
+design calculations using this field evaluated the front only. Recompute
+such comparisons. A bare lossless plate with index 1.5 in air at normal
+incidence gives T=12/13 with incoherent returns, below a 0.94 target
+that the front surface alone would pass with T=0.96.
+
+List back_layers from substrate to exit. Supply bounds_nm and any required
+material identifiers on both faces. The common relative change acts on both
+coatings. delta_nm, violation indices and [refinement](refine.md) ticks
+follow the front layers then back layers, excluding the substrate. A sample
+may set coherence to override the stack value. Specify this parameter on
+the stack or every sample. Rear fields without a finite substrate are
+rejected. The plate thickness and attenuation remain fixed.
+
+有限基板输入现在按完整平板评估。旧版 design 曾忽略后膜，相关结果应重新
+计算。场景向量、违规层号和优化步距按前膜再后膜排列，不含基底。样本可以
+覆盖相干度，避免泵浦和宽带信号被迫采用相同的往返相干条件。

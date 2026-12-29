@@ -26,12 +26,17 @@ module.exports = function design({candidates,targets,scenarios=[],allowed_materi
 
   const evaluated = candidates.map(({id,stack})=>{
     required(Array.isArray(stack.layers),"candidate needs ordered layers");
+    const plate=stack.substrate_thickness_nm!==undefined;
+    required(plate || ['back_layers','exit_n','coherence','alpha_power_m_inv'].every(k=>stack[k]===undefined),
+      "rear parameters require substrate_thickness_nm");
+    const all=stack.layers.concat(stack.back_layers??[]);
+    const evaluate=plate ? require('./backside.cjs') : film;
     const cases = conditions.map(({id:condition,relative=0,delta_nm})=>{
       required(Number.isFinite(relative) && relative>=-1 && (delta_nm===undefined ||
-        (Array.isArray(delta_nm) && delta_nm.length===stack.layers.length &&
+        (Array.isArray(delta_nm) && delta_nm.length===all.length &&
         delta_nm.every(Number.isFinite))),"invalid thickness variation");
       const violations = [];
-      const layers = stack.layers.map((l,i)=>{
+      const layers = all.map((l,i)=>{
         const {thickness_nm:d,bounds_nm:b} = l;
         const name=label(l);
         required(Number.isFinite(d) && d>=0 && Array.isArray(b) && b.length===2 &&
@@ -42,11 +47,14 @@ module.exports = function design({candidates,targets,scenarios=[],allowed_materi
         return {...l,thickness_nm};
       });
       if (violations.length) return {condition,violations,metrics:null};
+      const device=plate?{...stack,layers:layers.slice(0,stack.layers.length),
+        back_layers:layers.slice(stack.layers.length)}:{...stack,layers};
       const metrics = targets.map(({id,quantity,direction,limit,weight,samples,reduction})=>{
         const sign = direction==="max" ? 1 : -1;
         let worst, worst_index, total=0, sum=0;
-        samples.forEach(({wavelength_nm,angle_deg,polarization,weight:w},index)=>{
-          const output = film({...stack,layers,wavelength_nm,angle_deg,polarization});
+        samples.forEach(({wavelength_nm,angle_deg,polarization,weight:w,coherence=stack.coherence},index)=>{
+          required(plate || coherence===undefined,"sample coherence requires a finite substrate");
+          const output = evaluate({...device,wavelength_nm,angle_deg,polarization,coherence});
           required(Math.abs(output.balance_error)<1e-9, "unresolved film balance");
           const x = output[quantity];
           if (!index || (x-worst)*sign<0) {

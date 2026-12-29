@@ -4,6 +4,7 @@ const slope=require('./slope.cjs')
 const lossSlope=require('./lossslope.cjs')
 const {indexAt}=require('./materials.cjs')
 function compile(stack,row,quantity) {
+  if (stack.substrate_thickness_nm!==undefined) return require('./plateslope.cjs')(stack,row,quantity)
   const w=row.wavelength_nm
   const sx=indexAt(stack.incident_n??1,w)[0]*Math.sin(row.angle_deg*Math.PI/180)
   if (quantity==='A'||[...stack.layers.map(l=>l.n),stack.substrate_n].some(m=>{
@@ -47,10 +48,14 @@ function dot(a,b) { return a.reduce((v,x,i)=>v+x*b[i],0) }
 module.exports=function refine({stack,source,targets,scenarios=[],allowed_materials,
   memory=0,quantum_nm,max_evaluations=100,smoothing=0.002,step_nm=2,holdout_targets}) {
   check(Number.isInteger(memory) && memory>=0 && memory<=32,'Expected memory 0 to 32')
-  check(stack.substrate_thickness_nm===undefined && stack.back_layers===undefined,
-    'Refinement supports the front coating only')
+  const plate=stack.substrate_thickness_nm!==undefined
   const history=[]
-  const layers=stack.layers, n=layers.length
+  const layers=stack.layers.concat(stack.back_layers??[]), n=layers.length
+  function assemble(x) {
+    const all=layers.map((l,i)=>({...l,thickness_nm:x[i]}))
+    return plate?{...stack,layers:all.slice(0,stack.layers.length),back_layers:all.slice(stack.layers.length)}
+      :{...stack,layers:all}
+  }
   check(n>0 && Number.isInteger(max_evaluations) && max_evaluations>=1 &&
     Number.isFinite(smoothing) && smoothing>=1e-8 && Number.isFinite(step_nm) && step_nm>0 &&
     targets.reduce((s,t)=>s+t.samples.length,0)*n*(1+scenarios.length)*max_evaluations<=5e6,
@@ -138,7 +143,7 @@ module.exports=function refine({stack,source,targets,scenarios=[],allowed_materi
       step=Math.min(step_nm,step*1.4)
     } else step/=2
   }
-  const result={...stack,layers:layers.map((l,i)=>({...l,thickness_nm:best.x[i]}))}
+  const result=assemble(best.x)
   const training=audit(result,targets)
   check(training.process_compatible && Math.abs(training.binding.score-best.score)<1e-8 &&
     Math.abs(initial.binding.score-firstScore)<1e-8,'Film audit disagrees with search')
@@ -157,7 +162,7 @@ module.exports=function refine({stack,source,targets,scenarios=[],allowed_materi
         'No representable robust thickness tick')
       return Math.min(b,Math.max(a,Math.round(best.x[i]/quantum_nm)))
     })
-    const discrete={...stack,layers:layers.map((l,i)=>({...l,thickness_nm:ticks[i]*quantum_nm}))}
+    const discrete=assemble(ticks.map(t=>t*quantum_nm))
     const checked=audit(discrete,targets)
     check(checked.process_compatible,'Tick failed process audit')
     quantized={stack:discrete,quantum_nm,ticks,training:checked,
