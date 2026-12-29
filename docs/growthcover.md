@@ -180,3 +180,21 @@ the product. At 1 mW incident on the film the following numbers are in
 同样能通过见证片读数的第二组已有明确超限例。即使第一组成立，
 纯 p 名义值也有 31.795 µW。两种模型分开给出，未包含增益和 k
 同时任意漂移的情形。没有横向功率分布或温升预测。
+
+## Joint uncertainty and numerical refinement / 联合不确定度与数值加密
+
+On either specimen set scale_parts (integer 1 to 64, default 1) to
+subdivide its scale_range uniformly. Evaluate each **closed interval**
+for the entire observation, then take the hull. This is not a point
+scan. Work scales with the number of parts. Keep the same physical
+tolerance and check refinement separately from measurement error.
+
+在同一算例最后，同时放开读出增益和消光倍率。增加 500 nm 的
+R、T 两个单色读数（各 ±0.001，共用增益），仍留出 530 nm。
+厚度分辨率 0.06 nm，消光倍率分辨率 0.025。成品倍率始终
+[0.99,1.01]，只改变计算分段数。1 mW 下未知偏振的吸收外界
+从一段 [28.21,44.86] µW 到四段 [30.21,43.30] µW、八段
+[30.31,43.21] µW。独立矩阵检查生成参数在每段边界上的值。
+有具体可行解，且细分后整个外界下限高于假设的 30 µW。
+这是当前合成模型内的超限判断，约 0.3 µW 的间隔没有包含
+折射率实部误差、杂散光或材料模型误差。不能据此判定实物。

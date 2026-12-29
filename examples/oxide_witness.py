@@ -106,3 +106,24 @@ for case,scale in [(settings,1),(dict(trial,observations=rows),1.25)]:
     print(json.dumps(dict(k_multiplier=scale,nominal_s_uW=1000*absorption(scale,"s",110),
                           unknown_pol_uW=[1000*min(p["range"][0] for p in pred),
                                           1000*max(p["range"][1] for p in pred)])))
+
+
+# Both gain and k unknown. Add a pair of independently synthesized readings.
+more = [channel(500,"fit",key,False) for key in "TR"]
+joint = dict(trial,resolution_nm=.06,gain_range=[.97,1.03],
+             observations=[dict(r,apply_gain=True) for r in more+rows]+probes)
+bounds = []
+for parts in (1,4,8):
+    product = dict(substrate_n=1.52,scale_range=[.99,1.01],scale_parts=parts)
+    result = solve(dict(joint,product=product))["result"]
+    assert result["status"] != "budget" and not result["predictions"][0]["excluded"]
+    assert any(b["range_nm"][0][0]<=110<=b["range_nm"][0][1] and
+               b["k_scale_range"][0]<=1.25<=b["k_scale_range"][1] and
+               b["gain_range"][0]<=1<=b["gain_range"][1] for b in result["boxes"])
+    pred = result["predictions"][1:]
+    for p in pred:
+        lo, hi = p["range"]
+        assert all(lo<=absorption(1.25,p["id"],110*(.99+.02*i/parts))<=hi for i in range(parts+1))
+    bounds.append([1000*min(p["range"][0] for p in pred),1000*max(p["range"][1] for p in pred)])
+assert bounds[0][0] < 30 < bounds[1][0] < bounds[2][0]
+print(json.dumps(dict(joint_unknown_pol_uW=bounds)))
