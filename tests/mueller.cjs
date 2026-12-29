@@ -1,0 +1,61 @@
+"use strict";
+const solve=require("../os_photonics/mueller.cjs");
+const base={source:"generated",instrument:"ideal",specimen:"sample",kind:"synthetic"};
+const run=observations=>solve({...base,observations});
+const states=[[1,0,0,0],[1,1,0,0],[1,0,1,0],[1,0,0,1]];
+function rows(powers) {
+  return states.flatMap((incident_W,i)=>states.map((state,j)=>({
+    incident_W,response:state.map(x=>x/2),id:i+"-"+j,
+    power_W:powers[i][j],sigma_W:0.01,split:"fit"
+  })));
+}
+function near(x,y) {
+  if (!Number.isFinite(x)||Math.abs(x-y)>1e-11) throw Error(x+" != "+y);
+}
+function check(ok) { if (!ok) throw Error("Mueller test failed"); }
+function fails(data) {
+  try { run(data); } catch { return; }
+  throw Error("accepted invalid data");
+}
+const uniform=rows(states.map(()=>states.map(()=>0.25)));
+const depol=run(uniform);
+near(depol.matrix[0][0],0.5);
+near(depol.depolarization_index,0);
+depol.coherency_eigenvalues.forEach(x=>near(x,0.125));
+check(depol.status==="physical"&&depol.holdout_chi2===null);
+// M00 is twice one reading. M33 is twice a difference of differences.
+near(depol.sigma_matrix[0][0],0.02);
+near(depol.sigma_matrix[3][3],0.04);
+
+// Repeat the direct M00 reading at twice the uncertainty.
+const repeated=run([...uniform,{...uniform[0],id:"repeat",power_W:.3,sigma_W:.02}]);
+near(repeated.matrix[0][0],.52);
+near(repeated.fit_chi2,5);
+near(repeated.sigma_matrix[0][0],2/Math.sqrt(12500));
+
+// Jones diag(1,i) gives Cxy'=-i Cxy, hence U'=V, V'=-U.
+const plate=rows([[.5,.5,.5,.5],[.5,1,.5,.5],[.5,.5,.5,0],[.5,.5,1,.5]]);
+const blind={...plate[0],id:"blind",split:"holdout",incident_W:[1,0,0,-1],
+  response:[.5,0,-.5,0],power_W:.97};
+const out=run([...plate,blind]);
+check(out.status==="physical"&&out.rank===16);
+near(out.matrix[2][3],1);
+near(out.matrix[3][2],-1);
+near(out.holdout_chi2,9);
+near(out.fit_chi2,0);
+near(out.depolarization_index,1);
+out.coherency_eigenvalues.forEach((x,i)=>near(x,i===0?1:0));
+
+// Complex conjugation preserves every Stokes length but fails complete positivity.
+const conjugate=run(rows([[.5,.5,.5,.5],[.5,1,.5,.5],[.5,.5,1,.5],[.5,.5,.5,0]]));
+check(conjugate.passive&&!conjugate.completely_positive&&conjugate.status==="nonphysical");
+near(conjugate.matrix[3][3],-1);
+near(conjugate.coherency_eigenvalues[3],-.5);
+const gain=run(uniform.map(r=>({...r,power_W:.75})));
+check(gain.completely_positive&&!gain.passive&&gain.status==="nonphysical");
+near(gain.max_gain,1.5);
+const partial=run([...plate.slice(0,15),{...plate[15],split:"holdout"}]);
+check(partial.rank===15&&partial.matrix===null&&partial.status==="rank_deficient");
+fails([...plate,{...plate[0],split:"holdout"}]);
+fails([{...blind,split:"fit",incident_W:[1,1,1,0]}]);
+fails([{...blind,split:"fit",sigma_W:0}]);

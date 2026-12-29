@@ -1,0 +1,170 @@
+"use strict";
+
+const array=(n,f)=>Array.from({length:n},(_,i)=>f(i));
+const zeros=n=>Array(n).fill(0);
+const vector=a=>Array.isArray(a)&&a.length===4&&a.every(Number.isFinite);
+const named=s=>typeof s==="string"&&s.trim();
+const positive=x=>Number.isFinite(x)&&x>0;
+const square=x=>array(4,i=>x.slice(i*4,i*4+4));
+const dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0);
+
+function tailNorm(column,start) {
+  let v=0;
+  for (let i=start;i<column.length;i++) v=Math.hypot(v,column[i]);
+  return v;
+}
+
+// Column-pivoted Householder QR of the whitened design, stored
+// by columns. The triangular factor and permutation are sufficient.
+function leastSquares(cols,b,tol) {
+  const n=cols.length, order=array(n,i=>i), pivots=[];
+  for (let k=0;k<Math.min(n,b.length);k++) {
+    let pivot=k, size=0;
+    for (let j=k;j<n;j++) {
+      const x=tailNorm(cols[j],k);
+      if (x>size) { size=x; pivot=j; }
+    }
+    if (size<=(pivots[0]??size)*tol) break;
+    pivots.push(size);
+    [cols[pivot],cols[k]]=[cols[k],cols[pivot]];
+    [order[pivot],order[k]]=[order[k],order[pivot]];
+    const v=cols[k].slice(k);
+    v[0]+=v[0]<0?-size:size;
+    const length=tailNorm(v,0);
+    for (let j=0;j<v.length;j++) v[j]/=length;
+    const reflect=x=>{
+      let s=0;
+      for (let j=0;j<v.length;j++) s+=v[j]*x[k+j];
+      for (let j=0;j<v.length;j++) x[k+j]-=2*s*v[j];
+    };
+    for (let j=k;j<n;j++) reflect(cols[j]);
+    reflect(b);
+  }
+  const diagnostics={rank:pivots.length,pivot_order:order,pivots};
+  if (pivots.length<n)
+    return {...diagnostics,status:'rank_deficient',coefficients:null,condition_inf_R:null};
+
+  function solve(rhs) {
+    const x=zeros(n);
+    for (let i=n-1;i>=0;i--) {
+      let s=rhs[i];
+      for (let j=i+1;j<n;j++) s-=cols[j][i]*x[j];
+      x[i]=s/cols[i][i];
+    }
+    return x;
+  }
+  const x=solve(b), coefficients=zeros(n), sigma=zeros(n);
+  const rowSums=zeros(n), inverseSums=zeros(n);
+  for (let i=0;i<n;i++) {
+    coefficients[order[i]]=x[i];
+    for (let j=i;j<n;j++) rowSums[i]+=Math.abs(cols[j][i]);
+    const column=solve(array(n,j=>Number(i===j)));
+    for (let j=0;j<n;j++) {
+      inverseSums[j]+=Math.abs(column[j]);
+      sigma[order[j]]=Math.hypot(sigma[order[j]],column[j]);
+    }
+  }
+  const condition_inf_R=Math.max(...rowSums)*Math.max(...inverseSums);
+  if (![...coefficients,...sigma,condition_inf_R].every(Number.isFinite)) throw Error('unresolved fit');
+  return {...diagnostics,status:'full_rank',coefficients,sigma,condition_inf_R};
+}
+
+// Hermitian H represented by [[Re H,-Im H],[Im H,Re H]].
+// The real symmetric eigenproblem has two copies of each eigenvalue.
+function eigenvalues(h) {
+  for (let sweep=0;sweep<64;sweep++) {
+    let done=true;
+    for (let p=0;p<7;p++) for (let q=p+1;q<8;q++) {
+      const a=h[p][p], b=h[q][q], x=h[p][q];
+      if (Math.abs(x)<=Number.EPSILON) continue;
+      done=false;
+      const theta=0.5*Math.atan2(2*x,b-a);
+      const c=Math.cos(theta), s=Math.sin(theta);
+      for (let k=0;k<8;k++) if (k!==p&&k!==q) {
+        const u=h[p][k], v=h[q][k];
+        h[p][k]=h[k][p]=c*u-s*v;
+        h[q][k]=h[k][q]=s*u+c*v;
+      }
+      h[p][p]=c*c*a+s*s*b-2*c*s*x;
+      h[q][q]=s*s*a+c*c*b+2*c*s*x;
+      h[p][q]=h[q][p]=0;
+    }
+    if (done) {
+      const d=h.map((r,i)=>r[i]).sort((a,b)=>b-a);
+      return array(4,k=>(d[2*k]+d[2*k+1])/2);
+    }
+  }
+  throw Error("coherency eigensolver did not converge");
+}
+
+function diagnose(m,tol) {
+  // I,Q,U,V flattened in row-major order. Only V is imaginary.
+  const basis=[[1,0,0,1],[1,0,0,-1],[0,1,1,0],[0,1,-1,0]];
+  const scale=Math.max(...m.flat().map(Math.abs))||1;
+  const h=array(8,()=>zeros(8));
+  for (let i=0;i<4;i++) for (let j=0;j<4;j++) {
+    // (B_j transpose) tensor B_i. V transpose changes the sign of i.
+    const phase=(i===3?1:0)-(j===3?1:0);
+    for (let a=0;a<4;a++) for (let b=0;b<4;b++) {
+      const x=m[i][j]/scale*basis[j][a]*basis[i][b]/4;
+      const r=2*(a>>1)+(b>>1), c=2*(a%2)+b%2;
+      if (phase===0) { h[r][c]+=x; h[r+4][c+4]+=x; }
+      else { h[r+4][c]+=phase*x; h[r][c+4]-=phase*x; }
+    }
+  }
+  const coherency_eigenvalues=eigenvalues(h).map(v=>v*scale);
+  const contrast=Math.hypot(...m[0].slice(1));
+  const min_gain=m[0][0]-contrast, max_gain=m[0][0]+contrast;
+  const completely_positive=coherency_eigenvalues[3]>=-tol;
+  const passive=min_gain>=-tol&&max_gain<=1+tol;
+  const depolarization_index=m[0][0]>0 ?
+    Math.hypot(...m.flat().slice(1))/Math.sqrt(3)/m[0][0] : null;
+  return {coherency_eigenvalues,completely_positive,min_gain,max_gain,passive,
+    depolarization_index,physical_tol:tol,status:completely_positive&&passive ?
+      "physical" : "nonphysical"};
+}
+
+module.exports=function mueller({source,instrument,specimen,kind,observations,
+                                  rank_rtol=1e-12,physical_tol=1e-12}) {
+  if (![source,instrument,specimen].every(named)||!["synthetic","measured"].includes(kind))
+    throw Error("source, instrument, specimen and kind required");
+  if (!Array.isArray(observations)||!positive(rank_rtol)||rank_rtol>=1||
+      !Number.isFinite(physical_tol)||physical_tol<0)
+    throw Error("provide observations and valid tolerances");
+  const ids=new Set(), cols=array(16,()=>[]), b=[];
+  for (const {id,split,response:a,incident_W:s,power_W,sigma_W} of observations) {
+    if (!named(id)||ids.has(id.trim())||!["fit","holdout"].includes(split)||
+        !Number.isFinite(power_W)||!positive(sigma_W)) throw Error("invalid observation");
+    ids.add(id.trim());
+    if (!vector(s)||!positive(s[0])||Math.hypot(...s.slice(1))>s[0]*(1+1e-14))
+      throw Error("invalid incident Stokes vector");
+    if (!vector(a)||!positive(a[0])||Math.hypot(...a.slice(1))>a[0]*(1+1e-14)||
+        a[0]+Math.hypot(...a.slice(1))>1+1e-14) throw Error("invalid analyzer");
+    if (split==="fit") {
+      b.push(power_W/sigma_W);
+      for (let i=0;i<4;i++) for (let j=0;j<4;j++)
+        cols[4*i+j].push(a[i]*s[j]/sigma_W);
+    }
+  }
+  if (!b.length||!b.every(Number.isFinite)||!cols.every(c=>c.every(Number.isFinite)))
+    throw Error("missing fit rows or unresolved weights");
+  const {coefficients,sigma,status,...qr}=leastSquares(cols,b,rank_rtol);
+  const diagnostics={...qr,rank_rtol,fit_count:b.length,holdout_count:observations.length-b.length};
+  if (!coefficients) return {...diagnostics,status,matrix:null,sigma_matrix:null,
+    fit_chi2:null,holdout_chi2:null,residuals:null};
+  const matrix=square(coefficients), sigma_matrix=square(sigma);
+  let fit_chi2=0, holdout_chi2=0;
+  const residuals=observations.map(({id,split,response,incident_W,power_W,sigma_W})=>{
+    const predicted_W=dot(response,matrix.map(r=>dot(r,incident_W)));
+    const residual_W=predicted_W-power_W, z=residual_W/sigma_W;
+    if (split==="fit") fit_chi2+=z*z;
+    else holdout_chi2+=z*z;
+    return {id,split,predicted_W,residual_W,z};
+  });
+  const physics=diagnose(matrix,physical_tol);
+  if (![fit_chi2,holdout_chi2,...physics.coherency_eigenvalues,physics.min_gain,
+        physics.max_gain,physics.depolarization_index??0].every(Number.isFinite))
+    throw Error("unresolved reconstruction");
+  return {...diagnostics,...physics,matrix,sigma_matrix,residuals,fit_chi2,
+    fit_dof:b.length-16,holdout_chi2:diagnostics.holdout_count?holdout_chi2:null};
+};
