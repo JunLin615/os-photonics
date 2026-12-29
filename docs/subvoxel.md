@@ -16,8 +16,8 @@ grid with center_nm. All lengths including vacuum wavelength are in nm.
 Transparent background_n defaults to 1. The half-space z≤0 has real
 substrate_n from one to four times the host index. Cubes and spheres
 must lie strictly above it. Use passive absolute indices n or [n,κ].
-Normal incidence from above along −z, polarization "x" (default) or
-"y", unit field referenced to z=0, exp(−iωt). Cross sections refer to
+Normal incidence from above along −z, polarization "x" (default),
+"y" or a complex Jones pair, unit field referenced to z=0, exp(−iωt). Cross sections refer to
 incident irradiance. Multiply by irradiance in W/m² and 10⁻¹⁸ for W.
 Scattered channels exclude the specular beam. Per-site absorption and
 moments follow voxeliter. Shift the incident phase when comparing with
@@ -25,8 +25,8 @@ moments follow voxeliter. Shift the incident phase when comparing with
 
 采用 voxeliter 的整立方体列表或含 center_nm 的部分体积球网格。长度与真空波长均用
 nm。上方折射率默认 1，下方透明半空间占 z≤0，折射率为上方的 1 至 4 倍。两种几何
-均须整个物体在界面以上。材料用被动绝对折射率 n 或 [n,κ]。入射沿 −z，偏振 x
-或 y，界面原点处入射前向场为单位幅值。截面乘入射辐照度和 10⁻¹⁸ 得 W。散射通道
+均须整个物体在界面以上。材料用被动绝对折射率 n 或 [n,κ]。入射沿 −z，偏振 x、
+y 或复 Jones 矢量，界面原点处入射前向场为单位幅值。截面乘入射辐照度和 10⁻¹⁸ 得 W。散射通道
 不含镜面背景。与 interfacebody 对照复场时注意该模块以粒子中心为相位参考点。
 
 ## Feedback and far powers / 反馈与远场功率
@@ -139,13 +139,13 @@ The accepted transverse NA is inner_na (default zero) through na.
 The azimuthal sector has center azimuth_deg (default 0, ±360°)
 and full width span_deg in (0,360°], default 360°. Azimuth runs from
 +x toward +y on **both** sides and wraps across zero. The top-level
-polarization selects the x or y input. Explicit collection.stokes must
+polarization sets the incident Jones state. Explicit collection.stokes must
 match that pure input. The analyzer, if given, is a unit 3-vector on
 the Poincaré sphere, e.g. [−1,0,0] selects y, [0,0,1] selects (1,i)/√2.
 
 可选 collection 沿用 submie 的固定实验室 x,y 基。side 默认 substrate，亦可取 upper。
 横向 NA 从 inner_na（默认零）到 na。扇区中心 azimuth_deg 默认 0，宽度 span_deg
-默认 360°，允许跨零点。两侧均从 +x 向 +y 计角。顶层 polarization 选 x 或 y，
+默认 360°，允许跨零点。两侧均从 +x 向 +y 计角。顶层 polarization 指定 Jones 态，
 显式入射 stokes 只能与之相同。可选 analyzer 为庞加莱球单位方向，
 [−1,0,0] 选 y，[0,0,1] 选 (1,i)/√2。
 
@@ -236,7 +236,7 @@ No detector gain, exposure, noise or saturation is assumed.
 
 ### Phase convention / 相位约定
 
-The excitation is real at z=0 before reflection. Strip the common outgoing
+The incident Jones state is specified at z=0 before reflection. Strip the common outgoing
 spherical propagation factor exp(i k_side r)/r. Define the receive phase
 origin at (origin_xy_nm,0), lateral coordinates default [0,0]. A source at
 (x,y,z) contributes exp(−i k q [(x−X) cos φ + (y−Y) sin φ]). The downward
@@ -249,7 +249,7 @@ positive, choosing x at a tie. For Q≥0 it is (c,(U+iV)/(2c)) with
 c=√((1+|Q|)/2). Otherwise it is ((U−iV)/(2c),c). Project by its conjugate
 transpose. Calibrate the reference to that gauge if changing analyzer.
 
-界面 z=0 处反射前入射场为实数。去除接收侧公共球面传播因子，接收相位原点为
+界面 z=0 处指定反射前入射 Jones 态。去除接收侧公共球面传播因子，接收相位原点为
 (X,Y,0)，横坐标 origin_xy_nm 默认 [0,0]。取上述横向相位和上下行纵向相位。
 物体与接收原点同步横移，复振幅不变。检偏 Jones 矢量以较大分量为正实数，
 等幅时选 x，取共轭转置投影。改变检偏器时应按此相位约定重新标定参考臂。
@@ -294,3 +294,91 @@ s-sector with analytic factor 2v/(v+i u), u=Im w.
 样例耦合比例约 0.662963，零步进平衡功率约 −5.25817×10⁻¹⁶ W。检验包括无散射、
 四步相移、独立 phasefit 约束、同步平移和格点重排。另用弱反差单格前向圆锥解析
 积分及超临界窄扇区透射相位复核。
+
+
+## Jones excitation and absorbed heat / Jones 激励与逐格吸收热源
+
+```js
+const solve=require("./os_photonics/subvoxel.cjs")
+const q={"task":"subvoxel","wavelength_nm":532,"substrate_n":1.5,"pitch_nm":20,"origin_nm":[0,0,32],"cells":[{"ijk":[0,0,0],"n":[1.8,0.08]},{"ijk":[1,0,1],"n":[2,0.1]},{"ijk":[0,1,1],"n":[1.3,0.06]}],"collection":{"inner_na":1.1,"na":1.4,"analyzer":[0,0,1],"span_deg":60,"azimuth_deg":0,"receive":{"source":"synthetic","irradiance_W_m2":1000000,"reference_sqrt_W":[1e-8,2e-8],"phase_rad":[0,1.5707963267948966,3.141592653589793,4.71238898038469]}},"polarization":[[1,0],[0,1]],"basis":true,"heat":{"source":"synthetic","irradiance_W_m2":1000000}}
+const result=solve(q)
+console.log(result.jones,result.basis,result.heat)
+```
+
+Supply polarization [[Re Ex, Im Ex],[Re Ey, Im Ey]] in the lab frame
+at z=0. A nonzero pair is divided by its positive norm and reported as
+jones=[a,b]. Overall phase is preserved in the receive port. Supply
+incident irradiance separately to set the power. The example has
+V=2 Im(a* b)=+1 at propagation along −z. No assumption about the name
+of a handedness convention is needed. Only pure states are solved.
+
+polarization 采用界面原点处实验室 x,y 基的复数对。以正范数归一化非零输入，
+返回 jones=[a,b]，接收端保留整体相位。另给辐照度决定绝对功率。沿 −z 传播时
+上例按 V=2 Im(a* b) 取 +1。只解纯偏振态。
+
+Optional basis=true adds two solves on the same geometry, sharing
+the reflected dyadic with the direct Jones solve. For each cell use
+the x and y exciting vectors F and G and the scalar loss factor C:
+
+```
+Hxx = C |F|²      Hyy = C |G|²      Hxy = C F† G
+A = |a|² Hxx + |b|² Hyy + 2 Re(a* b Hxy)
+```
+
+basis.matrices stores xx_nm2, yy_nm2, xy_nm2 (the upper-right entry),
+the signed interference term, predicted A and its difference from the
+direct local absorption. The calculation recovers C through the two
+diagonal powers and normalized vector overlap. Lossless sites give zero.
+l1_error_nm2 sums absolute local discrepancies, compared with total
+direct absorption using quadrature_rtol. If a receiver is present,
+basis.receive also checks the complex port against a A_x + b A_y,
+normalized by the two-channel amplitude norm. Inspect basis.status
+and basis.receive.status separately. This checks linearity and numerical
+consistency with the same discrete operator. It cannot assess grid bias.
+
+可选 basis=true 额外求解 x 和 y 两次，共用直接 Jones 求解的反射张量。各格激励向量
+分别为 F、G，C 为各向同性局部损耗因子。由对角吸收量和归一化矢量内积重建右上角
+复交叉项。无损格各项均为零。逐格预测值同直接解之差取绝对值再求和，以直接总吸收
+归一，用 quadrature_rtol 检查。若配置接收端口，另检验复振幅的线性叠加，分别检查
+两个状态。相同离散算子的结果一致不能说明网格误差已足够小。
+
+Optional heat requires source and irradiance_W_m2, the latter matching
+receive.irradiance_W_m2 if supplied. It assumes all absorbed power becomes
+heat at that site. Use the direct solution for power_W = A I ×10⁻¹⁸.
+interference_W is a signed part of this total, never a second heat source.
+Use volume_m3 of the occupied material and its centroid center_m in the
+interface coordinates. For a partial sphere these differ from a full
+voxel and the shifted field sample. The cell-average density_W_m3
+integrates to integrated_W. This is a source map only, without thermal
+diffusion, boundary transfer, fluorescence or index feedback. An unresolved
+direct solve withholds the map. A failed basis check withholds the signed
+decomposition but does not change the direct power.
+
+可选 heat 需提供来源与辐照度，若同时配置接收端，两者辐照度须相同。假设吸收能量
+全部在局部转热。用直接解计算 W，带符号 interference_W 已计入总量，不可重复相加。
+体积取实际材料占用量，center_m 取界面坐标下的材料质心。部分体积球采用材料质心，
+与移位场采样点有区别。密度为格内材料平均值。未包含热扩散、边界传热、荧光或折射率
+反馈。直接解未收敛时不返回热图，基底矢量重建未通过时保留直接解功率并省略交叉分解。
+
+### Independent weak pair / 独立弱反差双格极限
+
+Two equal cells in a matched host lie at equal height with displacement
+(pitch,pitch,0). Let r be separation, t=kr and Vc the cube volume.
+For n=1+η+iη and host index one, leading terms are
+
+```
+Hxx ≈ 2η k Vc
+Hxy ≈ Hxx 2 Re[2η(1+i) Vc Gxy / (4π)]
+Gxy = exp(it) (3−t²−3it) / (2r³)
+```
+
+At η=10⁻⁵ and 20 nm pitch, Hxy agrees within 5×10⁻⁶ relative.
+The three-cell synthetic example instead has total absorbed power
+24.587093 pW. Local interference contributions are approximately
+−1.539, +0.361 and +0.907 fW. Tests check the sign by mirroring the
+structure and reversing V, plus global phase, partial volume and failures.
+
+匹配背景下相距一个 x 格距和一个 y 格距的两个同高弱反差格，按上式独立计算。
+η=10⁻⁵、格距 20 nm 时，交叉项相对差小于 5×10⁻⁶。上方三格合成样例总吸收
+24.587093 pW，局部干涉项约 −1.539、+0.361、+0.907 fW。测试通过结构镜像与反转
+V 核对符号，另查整体相位、部分体积及未收敛状态。

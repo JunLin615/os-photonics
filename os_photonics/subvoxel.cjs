@@ -154,19 +154,31 @@ function radiate(spectrum,k,m,N,M) {
     scattering_nm2:upper_nm2+ordinary_nm2+supercritical_nm2};
 }
 
-module.exports=function subvoxel(input) {
+function jonesVector(p) {
+  if(p==="x") return [[1,0],[0,0]];
+  if(p==="y") return [[0,0],[1,0]];
+  if (!Array.isArray(p)||p.length!==2||
+      !p.every(z=>Array.isArray(z)&&z.length===2&&z.every(Number.isFinite)))
+    throw Error("expected x, y or two complex Jones components");
+  const n=Math.hypot(...p.flat());
+  if (!positive(n)) throw Error("zero or nonfinite polarization");
+  return p.map(z=>z.map(t=>t/n));
+}
+
+function solve(input,cache) {
   const {wavelength_nm,substrate_n:g,background_n:host=1,panels:N=3,
     azimuth_nodes:M=12,feedback_steps:limit=12,feedback_rtol:tol=1e-7,
     quadrature_rtol=1e-5,sphere,cells,pitch_nm,origin_nm,polarization="x"}=input;
   const k=2*pi*host/wavelength_nm,m=g/host,R=(1-m)/(1+m);
+  const jones=jonesVector(polarization);
   if (![wavelength_nm,host,g,tol,quadrature_rtol].every(positive)||m<1||m>4||
       !Number.isInteger(N)||N<1||N>8||!Number.isInteger(M)||M<6||M>48||
       !Number.isInteger(limit)||limit<0||limit>32||tol>=1||quadrature_rtol>=1||
-      !["x","y"].includes(polarization)||input.direction!==undefined||
+      input.direction!==undefined||
       (input.angle_deg!==undefined&&input.angle_deg!==0)||
       (sphere!==undefined&&!(sphere?.center_nm?.[2]>sphere.radius_nm)))
     throw Error("invalid normal incidence, sphere clearance, substrate or numerical controls");
-  const pupil=input.collection===undefined?null:aperture(input.collection,host,g,polarization);
+  const pupil=input.collection===undefined?null:aperture(input.collection,host,g,jones);
   // voxeliter's free-space far integral is not a power diagnostic for
   // this boundary problem. Reintegrate all channels after feedback.
   const request={sphere,cells,pitch_nm,origin_nm,wavelength_nm,background_n:host,
@@ -175,7 +187,7 @@ module.exports=function subvoxel(input) {
   function drive([x,y,z]) {
     if (!(sphere||z>pitch_nm/2)) throw Error("cubes must lie wholly above the interface");
     const e=add(phase(-k*z),scale(phase(k*z),R));
-    return polarization==="x"?[e,zero(),zero()]:[zero(),e,zero()];
+    return [mul(e,jones[0]),mul(e,jones[1]),zero()];
   }
   const history=[];
   let result=voxel.focus(request,drive);
@@ -185,7 +197,7 @@ module.exports=function subvoxel(input) {
   }
   if (result.status!=="converged") return failure();
   const sites=result.moments.map(x=>x.center_nm);
-  const active=operator(sites,m,k,N);
+  const active=cache.active??=operator(sites,m,k,N);
   const external=sites.map(drive);
   const lookup=new Map(sites.map((v,i)=>[v.join(','),i]));
   if(lookup.size!==sites.length) throw Error('unresolved site coordinates');
@@ -222,7 +234,7 @@ module.exports=function subvoxel(input) {
   const status=history.at(-1).step>tol?"feedback_unresolved":
     Math.max(green_change,angular_change)>quadrature_rtol?"quadrature_unresolved":
       balance>quadrature_rtol?"power_unresolved":"computed";
-  return {status,history,work_nm2,absorption_nm2,...fine,balance_error_nm2,
+  return {status,jones,history,work_nm2,absorption_nm2,...fine,balance_error_nm2,
     diagnostics:{...result.diagnostics,grid_refinement_verified:false,green_change,distinct_pairs,angular_change,balance,
       feedback_rtol:tol,quadrature_rtol,panels:2*N,azimuth_nodes:2*M},
     ...(sphere?{sphere:result.sphere}:{}),moments,
@@ -230,18 +242,19 @@ module.exports=function subvoxel(input) {
 };
 
 
-function aperture(request,host,glass,polarization) {
+function aperture(request,host,glass,[x,y]) {
   if (!request) throw Error("invalid collection");
-  const expected=[1,polarization==="x"?1:-1,0,0];
+  const [u,v]=mul(conj(x),y);
+  const expected=[1,abs2(x)-abs2(y),2*u,2*v];
   const {side="substrate",na,inner_na=0,azimuth_deg=0,span_deg=360,
     analyzer,stokes=expected}=request;
   if (!["upper","substrate"].includes(side)||!positive(na)||na>(side==="upper"?host:glass)||
     !Number.isFinite(inner_na)||inner_na<0||inner_na>=na||!Number.isFinite(azimuth_deg)||
     Math.abs(azimuth_deg)>360||!positive(span_deg)||span_deg>360||
-    !Array.isArray(stokes)||stokes.length!==4||stokes.some((v,j)=>v!==expected[j])||
+    !Array.isArray(stokes)||stokes.length!==4||stokes.some((v,j)=>!Number.isFinite(v)||Math.abs(v-expected[j])>1e-12)||
     (analyzer!==undefined&&(!Array.isArray(analyzer)||analyzer.length!==3||
       !analyzer.every(Number.isFinite)||Math.abs(Math.hypot(...analyzer)-1)>1e-14)))
-    throw Error("invalid annulus, azimuth sector, analyzer or Stokes inconsistent with x/y drive");
+    throw Error("invalid annulus, azimuth sector, analyzer or Stokes inconsistent with Jones drive");
   let receive;
   if(request.receive!==undefined) {
     const {source,irradiance_W_m2,reference_sqrt_W,phase_rad,origin_xy_nm=[0,0]}=request.receive??{};
@@ -381,3 +394,88 @@ function balancePort(request,sourceStatus,solid_angle_sr,fine,radial,azimuth,tol
     signal_sqrt_W,signal_W,reference_W,cross_W,frames,
     diagnostics:{radial_nm,azimuth_nm,relative,fringe_change_W}};
 }
+
+
+// Per-site Hermitian loss form. The scalar loss factor is common to
+// both illuminations. Recover it implicitly from the diagonal powers,
+// retaining complex phase in the normalized exciting-field overlap.
+function basisCheck(input,cache,actual) {
+  const basis=polarization=>solve({...input,polarization,
+    collection:input.collection?.receive?{...input.collection,stokes:undefined}:undefined},cache);
+  const X=basis("x"),Y=basis("y");
+  const states=[X.status,Y.status];
+  if (states.some(s=>s!=="computed")) return {status:"source_unresolved",states};
+  const [a,b]=actual.jones,ab=mul(conj(a),b);
+  let predicted_nm2=0,interference_nm2=0,l1_error_nm2=0;
+  const matrices=actual.moments.map(({ijk,absorption_nm2},i)=>{
+    const x=X.moments[i],y=Y.moments[i];
+    const xx=x.absorption_nm2,yy=y.absorption_nm2;
+    const nx=norm(x.exciting),ny=norm(y.exciting);
+    let xy=zero();
+    if (xx>0&&yy>0) {
+      for(let j=0;j<3;j++) xy=add(xy,mul(conj(scale(x.exciting[j],1/nx)),scale(y.exciting[j],1/ny)));
+      xy=scale(xy,Math.sqrt(xx)*Math.sqrt(yy));
+    }
+    const cross=2*mul(ab,xy)[0],value=abs2(a)*xx+abs2(b)*yy+cross;
+    const error=value-absorption_nm2;
+    predicted_nm2+=value;
+    interference_nm2+=cross;
+    l1_error_nm2+=Math.abs(error);
+    return {ijk,xx_nm2:xx,yy_nm2:yy,xy_nm2:xy,interference_nm2:cross,
+      predicted_nm2:value,error_nm2:error};
+  });
+  const relative=l1_error_nm2/Math.max(actual.absorption_nm2,Number.MIN_VALUE);
+  if (![relative,interference_nm2,predicted_nm2].every(Number.isFinite))
+    throw Error("nonfinite basis response");
+  const tol=actual.diagnostics.quadrature_rtol;
+  const result={status:relative<=tol?"computed":"basis_unresolved",states,
+    matrices,predicted_nm2,interference_nm2,l1_error_nm2,relative};
+  if (input.collection?.receive) {
+    const ports=[X,Y,actual].map(s=>s.collection.receive);
+    if(ports.some(p=>p.status!=="computed")) result.receive={status:"source_unresolved"};
+    else {
+      const [x,y,s]=ports.map(p=>p.amplitude_nm);
+      const predicted_nm=add(mul(a,x),mul(b,y));
+      const error_nm=Math.sqrt(abs2(sub(predicted_nm,s)));
+      const bound=Math.sqrt(abs2(x)+abs2(y));
+      result.receive={status:error_nm<=tol*bound?"computed":"basis_unresolved",
+        x_nm:x,y_nm:y,predicted_nm,error_nm};
+    }
+  }
+  return result;
+}
+
+function localHeat(input,actual) {
+  const {source,irradiance_W_m2}=input.heat;
+  const scaleW=irradiance_W_m2*1e-18;
+  let integrated_W=0;
+  const cells=actual.moments.map((row,i)=>{
+    const center_m=(row.material_centroid_nm??row.center_nm).map(v=>v*1e-9);
+    const volume_m3=(row.material_volume_nm3??input.pitch_nm**3)*1e-27;
+    const power_W=row.absorption_nm2*scaleW,density_W_m3=power_W/volume_m3;
+    if(!positive(volume_m3)||![...center_m,power_W,density_W_m3].every(Number.isFinite))
+      throw Error("unresolved thermal cell");
+    integrated_W+=density_W_m3*volume_m3;
+    const terms=actual.basis?.status==="computed"?actual.basis.matrices[i]:null;
+    return {ijk:row.ijk,center_m,volume_m3,power_W,density_W_m3,
+      ...(terms?{interference_W:terms.interference_nm2*scaleW}:{})};
+  });
+  const power_W=actual.absorption_nm2*scaleW;
+  if(![integrated_W,power_W].every(Number.isFinite)) throw Error("nonfinite heat");
+  return {status:"computed",source,irradiance_W_m2,cells,power_W,
+    integrated_W,integration_error_W:integrated_W-power_W};
+}
+
+module.exports=function subvoxel(input) {
+  const {basis=false,heat}=input;
+  if(typeof basis!=="boolean") throw Error("expected boolean basis");
+  if(heat!==undefined&&(!heat||typeof heat.source!=="string"||!heat.source.trim()||
+      !positive(heat.irradiance_W_m2)||(input.collection?.receive&&
+      input.collection.receive.irradiance_W_m2!==heat.irradiance_W_m2)))
+    throw Error("heat requires source and consistent positive incident irradiance");
+  const cache={},result=solve(input,cache);
+  const ok=result.status==="computed";
+  if(basis) result.basis=ok?basisCheck(input,cache,result):{status:"source_unresolved"};
+  if(heat!==undefined) result.heat=ok?localHeat(input,result):{status:"source_unresolved"};
+  return result;
+};

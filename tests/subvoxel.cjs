@@ -180,3 +180,63 @@ for (const bad of [{analyzer:null},{receive:{...receive,phase_rad:[]}},
   try { port({...obs,collection:{...obs.collection,...bad}}) } catch { failed=true }
   check(failed);
 }
+
+
+// Three local loss forms. Opposite helicities change the imaginary
+// cross term's sign. Reflecting the geometry across y=0 interchanges
+// the right and left incident Jones states.
+const jcase={"task":"subvoxel","wavelength_nm":532,"substrate_n":1.5,"pitch_nm":20,"origin_nm":[0,0,32],"cells":[{"ijk":[0,0,0],"n":[1.8,0.08]},{"ijk":[1,0,1],"n":[2,0.1]},{"ijk":[0,1,1],"n":[1.3,0.06]}],"collection":{"inner_na":1.1,"na":1.4,"analyzer":[0,0,1],"span_deg":60,"azimuth_deg":0,"receive":{"source":"synthetic","irradiance_W_m2":1000000,"reference_sqrt_W":[1e-8,2e-8],"phase_rad":[0,1.5707963267948966,3.141592653589793,4.71238898038469]}},"polarization":[[1,0],[0,1]],"basis":true,"heat":{"source":"synthetic","irradiance_W_m2":1000000}};
+const circ=solve(jcase);
+check(circ.status==="computed"&&circ.basis.status==="computed"&&
+  circ.heat.status==="computed"&&circ.basis.receive.status==="computed");
+near(circ.heat.power_W*1e12,24.58709276);
+near(circ.heat.integrated_W/circ.heat.power_W,1);
+check(circ.basis.relative<1e-8&&circ.basis.receive.error_nm<1e-9);
+const alternate=polarization=>solve({...jcase,polarization,basis:false});
+const left=alternate([[1,0],[0,-1]]);
+const linear=alternate([[1,0],[1,0]]);
+const reflected=solve({...jcase,basis:false,collection:undefined,
+  cells:jcase.cells.map(({ijk:[i,j,k],n})=>({ijk:[i,-j,k],n}))});
+const phaseShift=alternate([[0,2],[-2,0]]);
+const [real,imag]=circ.collection.receive.amplitude_nm;
+near(phaseShift.collection.receive.amplitude_nm[0],-imag);
+near(phaseShift.collection.receive.amplitude_nm[1],real);
+circ.basis.matrices.forEach(({xx_nm2:A,yy_nm2:B,xy_nm2:[u,v]},i)=>{
+  check(A*B>=u*u+v*v&&Math.abs(v)>1e-5);
+  near(left.moments[i].absorption_nm2,(A+B)/2+v);
+  near(circ.moments[i].absorption_nm2,(A+B)/2-v);
+  near(linear.moments[i].absorption_nm2,(A+B)/2+u);
+  near(reflected.heat.cells[i].power_W/left.heat.cells[i].power_W,1);
+  near(phaseShift.heat.cells[i].power_W/circ.heat.cells[i].power_W,1);
+  near(circ.heat.cells[i].interference_W*1e12,-v);
+});
+
+// Diagonal pair, matched host. At leading order n=1+η+iη yields
+// A=kV 2η and Hxy=A 2 Re[α Gxy] with α=2η(1+i)V/(4π).
+const eps=1e-5,t=k*20*Math.sqrt(2);
+const pairWeak=solve({...jcase,substrate_n:1,collection:undefined,rtol:1e-13,
+  cells:[[0,0,0],[1,1,0]].map(ijk=>({ijk,n:[1+eps,eps]}))});
+const leading=k*20**3*2*eps;
+const angular=(3-t*t)*(Math.cos(t)-Math.sin(t))+3*t*(Math.sin(t)+Math.cos(t));
+const off=leading*eps*angular/(2*Math.PI*2**1.5);
+for (const row of pairWeak.basis.matrices) {
+  near(row.xx_nm2/leading,1,1e-5);
+  near(row.xy_nm2[0]/off,1,5e-6);
+  near(row.xy_nm2[1]/off,0,1e-8);
+}
+
+// Use actual occupied volumes and centroids, never the shifted field site.
+const partial=solve({...sample,sphere:{...sphere,diameter_cells:2},
+  polarization:[[1,.3],[.4,.2]],heat:jcase.heat});
+near(partial.heat.cells.reduce((s,c)=>s+c.volume_m3,0)*1e27,4*Math.PI*60**3/3);
+const cell=partial.heat.cells[0];
+near(cell.center_m[0]*1e9,partial.moments[0].material_centroid_nm[0]);
+near(cell.density_W_m3/partial.moments[0].absorption_density_per_nm,1e15,5);
+const failed=solve({...jcase,feedback_steps:0});
+check(failed.basis.status==="source_unresolved"&&failed.heat.status==="source_unresolved");
+for(const change of [{polarization:[[0,0],[0,0]]},{heat:{source:"demo",irradiance_W_m2:1}},
+    {polarization:"q"}]) {
+  let bad=false;
+  try { solve({...jcase,...change}) } catch {bad=true}
+  check(bad);
+}
