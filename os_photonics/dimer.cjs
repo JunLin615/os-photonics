@@ -149,40 +149,130 @@ function evaluate(k,R,z,terms,L,nodes) {
     extinction_nm2,absorption_nm2,balance_error_nm2:extinction_nm2-scattering_nm2-absorption_nm2,coeff,regular_incident};
 }
 
-// Center mask with an empty z=0 lattice plane. Track the actual gap
-// and centroids so a fictitious resolved gap cannot masquerade as data.
-function grid(d,R,z,indices,wavelength_nm,host,k) {
-  if (!Number.isInteger(d)||d<2||d>10) throw Error("expected 2 to 10 diameter cells");
-  const h=2*R/d,offset=(d-1)/2,cells=[];
-  const layer=Math.ceil((z[1]+R)/h);
-  let first=Infinity,sum=0;
-  for (let j=1;j<=layer;j++) for (let y=0;y<d;y++) for (let x=0;x<d;x++) {
-    if (Math.hypot((x-offset)*h,(y-offset)*h,j*h-z[1])>R) continue;
-    for (const sign of [-1,1]) cells.push({ijk:[x,y,sign*j],n:indices[(sign+1)/2]});
-    first=Math.min(first,j);
-    sum+=j*h;
+// Same analytic ball/box measure as shellgrid, in local radius units.
+const product=a=>a[0]*a[1]*a[2];
+// Volume of a unit ball cut by an axis-aligned box. All coordinates
+// are relative to the sphere center and scaled by the physical radius.
+function ballBox(lo,hi) {
+  const a=lo.map(v=>Math.max(-1,v)), b=hi.map(v=>Math.min(1,v))
+  if (a.some((v,i)=>v>=b[i])) return 0
+  if (Math.hypot(...a.map((v,i)=>Math.max(v,-b[i],0)))>=1) return 0
+  const full=product(b.map((v,i)=>v-a[i]))
+  if (Math.hypot(...a.map((v,i)=>Math.max(-v,b[i])))<=1) return full
+
+  // Area of a quadrant rectangle intersected with the disk on plane x.
+  function face(x,y,z) {
+    const R2=1-x*x, R=Math.sqrt(R2)
+    if (!R) return 0
+    if (y*y+z*z<=R2) return y*z
+    const u=Math.min(y,R), v=Math.min(z,R)
+    const du=Math.sqrt(Math.max(0,(R-u)*(R+u)))
+    const dv=Math.sqrt(Math.max(0,(R-v)*(R+v)))
+    return (u*du+v*dv+R2*(Math.atan2(u,du)-Math.atan2(dv,v)))/2
   }
-  if (!cells.length) return {status:"empty_grid"};
-  const device={task:'voxeliter',pitch_nm:h,origin_nm:[-offset*h,-offset*h,0],cells,
+  // Solid angle in one octant satisfying X>x and Y>y on the unit sphere.
+  function pair(x,y) {
+    const h2=1-x*x-y*y
+    if (h2<=0) return 0
+    const h=Math.sqrt(h2)
+    return Math.atan2(h,x*y)-x*Math.atan2(h,y)-y*Math.atan2(h,x)
+  }
+  // Divergence theorem: three outer plane pieces plus spherical surface.
+  // When the corner is outside the ball no triple cap overlap remains.
+  function octant(x,y,z) {
+    if (!x||!y||!z) return 0
+    if (x*x+y*y+z*z<=1) return x*y*z
+    const surface=Math.PI/2*(x+y+z-2)+pair(x,y)+pair(y,z)+pair(z,x)
+    return (x*face(x,y,z)+y*face(y,z,x)+z*face(z,x,y)+surface)/3
+  }
+  let volume=0
+  for (const x of [-a[0],b[0]]) for (const y of [-a[1],b[1]]) for (const z of [-a[2],b[2]])
+    volume+=Math.sign(x*y*z)*octant(Math.abs(x),Math.abs(y),Math.abs(z))
+  return Math.min(full,Math.max(0,volume))
+}
+
+
+// Effective cube reproduces f times the static volume polarizability.
+// voxeliter then applies radiation reaction to that reduced response.
+function effective(index,host,f) {
+  if (f===1) return index;
+  const m=scale(typeof index==="number"?[index,0]:index,1/host);
+  const e=mul(m,m);
+  if (!(e[0]>0)) throw Error("partial dimer cells require positive real permittivity");
+  const denominator=add(scale(e,1-f),[2+f,0]);
+  const re=divide(add(scale(e,1+2*f),[2-2*f,0]),denominator)[0];
+  const im=9*f*e[1]/abs2(denominator);
+  const n=Math.sqrt((Math.hypot(re,im)+re)/2);
+  return [host*n,host*im/(2*n)];
+}
+
+function grid(d,R,z,indices,wavelength_nm,host,k,fill,shift) {
+  if (!Number.isInteger(d)||d<2||d>10||!["center","partial"].includes(fill)||
+      !Array.isArray(shift)||shift.length!==3||!shift.every(v=>Number.isFinite(v)&&Math.abs(v)<=.5))
+    throw Error("expected 2 to 10 diameter cells, center or partial, xyz shift within half a cell");
+  const h=2*R/d,offset=(d-1)/2,cells=[],fractions=[],owners=[];
+  const origin_nm=shift.map((v,i)=>h*(v-(i<2?offset:0)));
+  const sum=[0,0],moments=[[0,0,0],[0,0,0]],edge=[Infinity,Infinity],used=new Set();
+  const meta={pitch_nm:h,fill,shift_cells:shift};
+  let clearance=Infinity;
+  // Enumerate each bounding box separately, even for large separations.
+  for (let i=0;i<2;i++) {
+    const sign=i?1:-1;
+    const start=Math.floor((z[i]-origin_nm[2]-R)/h)-1;
+    for (let j=start;j<=start+d+3;j++) for (let y=-1;y<=d;y++) for (let x=-1;x<=d;x++) {
+      const ijk=[x,y,j],r=ijk.map((t,l)=>origin_nm[l]+h*t);
+      const local=[r[0],r[1],r[2]-z[i]];
+      let f=+(Math.hypot(...local)<=R);
+      if (fill==="partial") {
+        const a=local.map(v=>Math.abs(v)/R),half=1/d;
+        f=ballBox(a.map(v=>v-half),a.map(v=>v+half))*(d/2)**3;
+        if (f<1e-12) continue;
+        f=f>1-1e-12?1:f;
+      }
+      if (!f) continue;
+      const key=ijk.join(",");
+      if (used.has(key)) return {...meta,status:"shared_cell",ijk};
+      used.add(key);
+      sum[i]+=f;
+      r.forEach((v,l)=>{moments[i][l]+=f*v});
+      edge[i]=Math.min(edge[i],sign*r[2]-h/2);
+      clearance=Math.min(clearance,Math.hypot(...r.map(v=>Math.max(0,Math.abs(v)-h/2))));
+      cells.push({ijk,n:effective(indices[i],host,f)});
+      fractions.push(f);
+      owners.push(i);
+    }
+  }
+  if (!sum[0]||!sum[1]) return {...meta,status:"empty_grid"};
+  const exact=4*pi*R**3/3;
+  const errors=sum.map(w=>w*h**3-exact);
+  if (fill==="partial"&&errors.some(v=>Math.abs(v)>1e-9*exact))
+    return {...meta,status:"geometry_unresolved",sphere_volume_error_nm3:errors};
+  const centroids=moments.map((row,i)=>row.map(v=>v/sum[i]));
+  const device={task:"voxeliter",pitch_nm:h,origin_nm,cells,
     wavelength_nm,background_n:host,polar_nodes:12,azimuth_nodes:24};
   const model=voxeliter(device);
   const {status,residual,scattering_nm2,absorption_nm2,extinction_nm2,balance_error_nm2}=model;
-  const centroid=2*sum/cells.length;
-  const out={status,residual,cells:cells.length,pitch_nm:h,gap_nm:(2*first-1)*h,
-    centers_nm:[-centroid,centroid],volume_error_nm3:cells.length*h**3-8*pi*R**3/3};
+  const probe=clearance>1e-12*h;
+  const out={...meta,status,residual,cells:cells.length,gap_nm:edge[0]+edge[1],
+    centers_nm:centroids.map(v=>v[2]),weighted_centers_nm:centroids,
+    sphere_volume_error_nm3:errors,volume_error_nm3:errors[0]+errors[1],
+    probe_status:probe?"exterior":"covered_by_cube",clearance_nm:clearance};
   if (status!=="converged") return out;
-  let Ex=one;
-  const loss=[0,0];
-  for (const {center_nm:r,moment_nm3:p,absorption_nm2:power} of model.moments) {
+  const E=[one,zero(),zero()],loss=[0,0];
+  model.moments.forEach(({center_nm:r,moment_nm3:p,absorption_nm2:power},j)=>{
+    loss[owners[j]]+=power;
+    if (!probe) return;
     const distance=Math.hypot(...r),u=r.map(x=>-x/distance);
-    const axial=u.reduce((a,x,i)=>add(a,scale(p[i],u[0]*x)),zero());
-    const radiative=scale(sub(p[0],axial),k*k);
-    const induction=mul([1/distance**2,-k/distance],sub(scale(axial,3),p[0]));
-    Ex=add(Ex,scale(mul(phase(k*distance),add(radiative,induction)),1/distance));
-    loss[+(r[2]>0)]+=power;
-  }
-  return {...out,device,scattering_nm2,absorption_nm2,extinction_nm2,balance_error_nm2,
-    midpoint_Ex:Ex,sphere_absorption_nm2:loss};
+    const axial=u.reduce((a,x,i)=>add(a,scale(p[i],x)),zero());
+    for (let i=0;i<3;i++) {
+      const longitudinal=scale(axial,u[i]);
+      const radiation=scale(sub(p[i],longitudinal),k*k);
+      const induction=mul([1/distance**2,-k/distance],sub(scale(longitudinal,3),p[i]));
+      E[i]=add(E[i],scale(mul(phase(k*distance),add(radiation,induction)),1/distance));
+    }
+  });
+  return {...out,device,fractions,owners,scattering_nm2,absorption_nm2,extinction_nm2,balance_error_nm2,
+    midpoint_Ex:probe?E[0]:null,midpoint_E:probe?E:null,sphere_absorption_nm2:loss};
 }
 
 // Regular radial waves by series, independent of the logarithmic
@@ -289,7 +379,7 @@ function heatMap(options,indices,host,k,R,z,fine,lower,resolved,rtol) {
 }
 
 module.exports=function dimer({radius_nm:R,gap_nm:g,indices,wavelength_nm,background_n:host=1,
-    order:L=10,angles_deg=[0,90,180],diameter_cells,heat,rtol=1e-3}) {
+    order:L=10,angles_deg=[0,90,180],diameter_cells,voxel_fill="center",voxel_shift_cells=[0,0,0],heat,rtol=1e-3}) {
   if (![R,g,wavelength_nm,host,rtol].every(positive)||!Array.isArray(indices)||indices.length!==2||
       !Array.isArray(angles_deg)||angles_deg.length>1024||!angles_deg.every(x=>Number.isFinite(x)&&x>=0&&x<=180)||
       !Number.isInteger(L)||L<4||L>15) throw Error("invalid dimer geometry, angles or order");
@@ -304,7 +394,7 @@ module.exports=function dimer({radius_nm:R,gap_nm:g,indices,wavelength_nm,backgr
   const power=Math.max(Number.MIN_VALUE,Math.abs(fine.extinction_nm2),
     fine.scattering_nm2+Math.abs(fine.absorption_nm2));
   function change(primary,other) {
-    const midpoint=sub(primary.midpoint_Ex,other.midpoint_Ex);
+    const midpoint=primary.midpoint_Ex?sub(primary.midpoint_Ex,other.midpoint_Ex):null;
     const scattering_nm2=primary.scattering_nm2-other.scattering_nm2;
     const absorption_nm2=primary.absorption_nm2-other.absorption_nm2;
     const extinction_nm2=primary.extinction_nm2-other.extinction_nm2;
@@ -312,7 +402,7 @@ module.exports=function dimer({radius_nm:R,gap_nm:g,indices,wavelength_nm,backgr
     return {scattering_nm2,absorption_nm2,extinction_nm2,sphere_absorption_nm2,
       power_relative:Math.max(...[scattering_nm2,absorption_nm2,extinction_nm2,
         ...sphere_absorption_nm2].map(Math.abs))/power,
-      midpoint_Ex:midpoint,field_error:Math.hypot(...midpoint)};
+      midpoint_Ex:midpoint,field_error:midpoint?Math.hypot(...midpoint):null};
   }
   const order_change=change(fine,lower),sampling_change=change(fine,sparse);
   const metric=Math.max(Math.abs(fine.balance_error_nm2)/power,order_change.power_relative,
@@ -323,10 +413,15 @@ module.exports=function dimer({radius_nm:R,gap_nm:g,indices,wavelength_nm,backgr
   const angular=angles_deg.map(angle_deg=>({angle_deg,...far(k,z,L,coeff,Math.cos(angle_deg*pi/180))}));
   const output={status,centers_nm:z,...result,angular,
     diagnostics:{metric,rtol,order_change,sampling_change}};
+  if (diameter_cells===undefined&&(voxel_fill!=="center"||!Array.isArray(voxel_shift_cells)||
+      voxel_shift_cells.length!==3||voxel_shift_cells.some(v=>v!==0))) throw Error("expected diameter_cells for voxel options");
   if (diameter_cells!==undefined) {
-    output.voxel=grid(diameter_cells,R,z,indices,wavelength_nm,host,k);
+    output.voxel=grid(diameter_cells,R,z,indices,wavelength_nm,host,k,voxel_fill,voxel_shift_cells);
     if (output.voxel.status==="converged"&&status==="computed") {
-      output.voxel.difference=change(output.voxel,fine);
+      const error=change(output.voxel,fine),E=output.voxel.midpoint_E;
+      error.cross_field=E?Math.hypot(...E[1],...E[2]):null;
+      error.vector_error=E?Math.hypot(error.field_error,error.cross_field):null;
+      output.voxel.difference=error;
     }
   }
   if (heat!==undefined) output.heat=heatMap(heat,indices,host,k,R,z,fine,lower,status==='computed',rtol);

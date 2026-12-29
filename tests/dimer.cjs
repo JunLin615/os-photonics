@@ -92,3 +92,33 @@ for (const q of isolated.heat.spheres[0].rings) {
   near(q.xz_W_m3/density,1,.0015);
   near(q.yz_W_m3/density,1,.0015);
 }
+
+// Full-cube and partial grids have the same physical particle centers.
+// The center sample is fixed even when the dipole lattice is shifted.
+const partial=run({...sample,voxel_fill:"partial",heat});
+check(partial.status==="computed"&&partial.heat.status==="computed");
+check(JSON.stringify(partial.heat)===JSON.stringify(thermal.heat));
+const v=partial.voxel;
+check(v.status==="converged"&&v.cells===128&&v.probe_status==="exterior");
+for (let i=0;i<2;i++) {
+  const sum=v.fractions.reduce((s,f,j)=>s+(v.owners[j]===i?f:0),0);
+  near(sum*v.pitch_nm**3,4*Math.PI*sample.radius_nm**3/3,1e-7);
+  near(v.centers_nm[i],partial.centers_nm[i]);
+  check(Math.abs(v.difference.sphere_absorption_nm2[i])<
+    Math.abs(result.voxel.difference.sphere_absorption_nm2[i]));
+}
+near(v.absorption_nm2,v.sphere_absorption_nm2[0]+v.sphere_absorption_nm2[1]);
+near(v.difference.vector_error,.05733489,1e-7);
+check(v.difference.vector_error>result.voxel.difference.vector_error);
+
+const shift=[.25,0,0];
+const shifted=calc({diameter_cells:3,voxel_shift_cells:shift,order:8}).voxel;
+const probe=nearfield({device:shifted.device,points_nm:[[0,0,0]]}).samples[0];
+for (let j=0;j<3;j++) for (let i=0;i<2;i++)
+  near(probe.total.E[j][i],shifted.midpoint_E[j][i]);
+check(shifted.difference.cross_field>.001);
+const blocked=calc({diameter_cells:3,voxel_fill:"partial",voxel_shift_cells:[0,0,.25]}).voxel;
+check(blocked.probe_status==="covered_by_cube"&&blocked.midpoint_E===null);
+check(blocked.difference.field_error===null&&Number.isFinite(blocked.difference.absorption_nm2));
+const shared=calc({diameter_cells:4,gap_nm:10,voxel_fill:"partial",order:8});
+check(shared.voxel.status==="shared_cell"&&!shared.voxel.difference);
