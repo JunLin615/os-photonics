@@ -322,3 +322,20 @@ measurements beyond the assumed intervals.
 三组独立亮暗场，单帧公共曝光时间约 31.78–40.04 µs。用最低功率
 核对信噪比、最高功率核对平均电子数。最短总开窗时间含全部 15 帧，
 不含读出和切换。若重复共用同一暗场，方差不能按此处的次数直接缩小。
+
+## Off-grid ambiguity / 候选表外的不可辨识反例
+
+Repeat with radius 60 nm and gaps 20 and 21 nm. Keep the same
+illumination and the same two angular sectors. Let A and B be their
+integrated high-sector Stokes vectors and define
+F(A,B)=A₀B₀−A₁B₁−A₂B₂−A₃B₃. For any ideal analyzer unit vector u
+the ratio r satisfies B₀−rA₀ = −u·(B⃗−rA⃗). At the limiting ratios the
+absolute left side equals the vector norm, hence F(B−rA,B−rA)=0.
+For this strictly partially polarized baseline the denominator is
+positive for all analyzers. The script checks both extremizing directions.
+
+第二角区所有理想检偏方向上的功率比均在 0.986239–1.008961 左右，
+第一角区总功率比也在 1±0.02 内。因此取 20 nm 的精确计算值作为每路
+中心读数时，21 nm 同样符合误差假设，即使固定照度且扫描所有检偏方向。
+本结论限于先对该角区积分再检偏，不能推广到逐角探测、其他波长或相干
+干涉。粗表只剩一个候选不能证明纳米级分辨率。
