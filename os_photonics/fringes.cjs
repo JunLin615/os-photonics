@@ -41,7 +41,7 @@ module.exports=function fringes({source,frame,positive,range_nm,stationary,chann
     if(motion!==undefined){
       ok(motion?.repeated===true&&motion.frame===frame&&
         Object.keys(motion).every(k=>["repeated","source","clock","frame","positive",
-          "history_s_nm","interpolation","window_s","motion_bound"].includes(k)),
+          "history_s_nm","interpolation","window_s","motion_bound","clock_offset"].includes(k)),
         "Require the same relative motion and exposure for every step")
       // Auxiliary unit rate. Only the complex time average is used.
       const result=piston({...motion,theta_rad:0,rate_e_s:1,wavelength_nm:w})
@@ -52,8 +52,23 @@ module.exports=function fringes({source,frame,positive,range_nm,stationary,chann
       }
       const coherence=(result.nominal??result).coherence
       const peak=motion.history_s_nm.reduce((m,p)=>Math.max(m,Math.abs(p[1])),0)
-      const r=(result.coherence_radius??0)+1e-10+64*Number.EPSILON*peak*4*Math.PI/w
+      let r=(result.coherence_radius??0)+1e-10+64*Number.EPSILON*peak*4*Math.PI/w
       const mag=Math.hypot(...coherence)
+      // With a common but uncertain exposure clock, bound the real
+      // and imaginary components of C independently. Preserve the
+      // nominal reference and enclose the corners in a disk.
+      if(motion.clock_offset!==undefined){
+        const quadrature=piston({...motion,theta_rad:-Math.PI/2,rate_e_s:1,wavelength_nm:w})
+        if(quadrature.status==="unresolved"){
+          row.used=false
+          row.reason=quadrature.reason
+          continue
+        }
+        const box=[result,quadrature].map(v=>v.fractions[0].map(p=>2*p-1))
+        const errors=box.map(([a,b],i)=>Math.max(Math.abs(a-coherence[i]),Math.abs(b-coherence[i])))
+        r+=Math.hypot(...errors)
+        row.clock_box=box
+      }
       row.motion={coherence,radius:r}
       if(mag<=r){
         row.used=false

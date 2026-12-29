@@ -54,3 +54,21 @@ motion.history_s_nm=[[0,-150],[1,150]]
 check(trial({...line,motion}).reports[0].reason==="motion_phase_unresolved")
 motion.window_s=[0,1.1]
 check(trial({...line,motion}).reports[0].reason==="coverage")
+
+// A velocity v and a common clock shift delta add v*delta to the
+// baseline at both wavelengths. A second color cannot remove this.
+const ramp={...motion,history_s_nm:[[0,-30],[1,30]],window_s:[.375,.625]}
+const synth=q.channels.map(c=>{
+  const k=4*Math.PI/c.wavelength_nm
+  const contrast=Math.sin(k*7.5)/(k*7.5)
+  return {...c,motion:ramp,frames:c.frames.map(f=>({...f,
+    balanced_W:2e-9*contrast*Math.cos(k*45-f.phase_rad)}))}
+})
+const recover=channels=>solve({...q,range_nm:[-100,100],channels})
+const naive=recover(synth)
+check(covers(naive,45)&&!covers(naive,30))
+const timed=radius=>recover(synth.map(c=>({...c,motion:{...ramp,
+  clock_offset:{source:"synthetic clock",range_s:[-radius,radius]}}})))
+const uncertain=timed(.25)
+for(let i=0;i<=30;i++)check(covers(uncertain,30+i))
+check(!covers(uncertain,65)&&timed(.4).status==="unresolved")

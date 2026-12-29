@@ -1231,3 +1231,19 @@ clocked = dict(original_examples["piston"],window_s=[.125,.375],history_s_nm=[[0
 aligned = solve(clocked)["result"]
 assert abs(aligned["fractions"][0][0]-(.5-math.sqrt(2)/math.pi))<1e-12
 assert abs(aligned["extrema_s"][0]-.25)<1e-12
+
+
+from math import pi, sin, cos
+from os_photonics import solve
+q = solve({"task":"examples"})["fringes"]
+q["range_nm"] = [-100,100]
+for channel in q["channels"]:
+    k = 4*pi/channel["wavelength_nm"]
+    channel["motion"] = dict(source="synthetic ramp", clock="trigger s",
+        frame=q["frame"], positive="away", repeated=True, interpolation="linear",
+        history_s_nm=[[0,-30],[1,30]], window_s=[.375,.625],
+        clock_offset=dict(source="synthetic alignment",range_s=[-.25,.25]))
+    for step in channel["frames"]:
+        step["balanced_W"] = 2e-9*sin(k*7.5)/(k*7.5)*cos(k*45-step["phase_rad"])
+lo,hi = solve(q)["result"]["regions_nm"][0]
+assert 29.65 < lo < 30 and 60 < hi < 60.35
