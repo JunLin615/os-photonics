@@ -79,3 +79,19 @@ for(const polarization of ['s','p'])for(const coherence of [0,.41,1]){
     for(const e of z.layer_closure)near(e,0)
   }
 }
+
+// Split each coating into two explicit films and average full stacks.
+// The randomized spacer length does not change the coating coordinates.
+for(const polarization of ['s','p']) {
+  const device={...slab,angle_deg:35,polarization,coherence:.4,depth_cells:6,
+    substrate_thickness_nm:120,incident_n:1,exit_n:1,
+    layers:[{n:[2,.22],thickness_nm:120}],back_layers:[{n:[1.6,.08],thickness_nm:120}]}
+  const split=layers=>Array(2).fill({...layers[0],thickness_nm:60})
+  const ref=Array(5).fill(0)
+  ensemble({...device,layers:split(device.layers),back_layers:split(device.back_layers)},64,ref)
+  const result=backside(device).depth
+  const expected=[ref[0],ref[1],0,0,ref[3],ref[4]]
+  expected.forEach((v,j)=>near(v,result.fractions[j]))
+  const attenuated=backside({...device,alpha_power_m_inv:1e6,depth_cells:17})
+  near(attenuated.depth.closure,0)
+}

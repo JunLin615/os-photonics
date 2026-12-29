@@ -104,3 +104,33 @@ These are depth-integrated fractions under plane-wave illumination.
 返回功率中的非相干余项。后膜按到达后表面的平均功率缩放。前后列表均按
 输入顺序，基底单独列出，全部以外部入射功率归一化。此结果未给层内或横向
 热源分布，基底仍采用阻抗匹配衰减模型。
+
+### Heat on a depth grid / 厚度方向热源
+
+Add `"depth_cells": 32` above. depth.fractions contains absorbed
+fractions of incident power on equal bins from the illuminated front
+to the rear exterior, including both coatings. Bin j spans j to j+1
+times spacing_nm. Multiply by incident watts and divide by actual bin
+volume in m³ for W/m³. The signed closure is the sum minus A. Check
+nonnegativity, closure and balance before thermal use. Use 1–4096 bins.
+
+Inside a film evaluate normal flux at each slice boundary with traveling
+waves anchored at the entering faces, including the reverse variance.
+Use exponential attenuation in each propagation direction inside the
+matched spacer. Intersect each bin with every material it crosses.
+These integrated powers do not assume uniform absorption within a film.
+
+Run `python examples/film_depth.py` with Physics
+c02eef56d1c519d8b876d8063dbd834e85165fa2 and the installed optics package.
+The synthetic homogeneous thermal model reverses the bins so z=0 is the
+isothermal rear. One microwatt illuminates a 100 µm square. A matched
+1 mm spacer at normal incidence with attenuation 1000 m⁻¹ gives the
+analytic insulated-face rise P d exp(−1)/(area k). A separate coated
+case checks total heat and the discrete first moment. The reported
+location bound covers deposition at bin centers for known bin powers.
+It excludes model uncertainty and lateral transport.
+
+按前表面到后表面的顺序返回等厚分格吸收比例。交接给后表面为 z=0 的
+热网格时要反转。膜内按格界实际法向能流差积分，基底按双向指数衰减积分。
+合成例以 4、8、16、32 格比较热平衡与一阶矩。格内位置误差上界只适用于
+给定功率和均匀热导率的一维模型。假设耗散全部转热，不含横向扩散和界面热阻。
