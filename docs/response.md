@@ -41,3 +41,34 @@ Adaptive tables use os-photonics/power/2 so older readers cannot silently interp
 When the depth budget runs out, beam treats the unresolved interior as uncovered, preserving exact knots. Solver discretization and material uncertainty remain independent of interpolation error.
 
 指定 adaptive 后采用 /2 格式，旧表仍可读取。每段在四分之一、中点、四分之三位置检查直接求解与插值之差，超出绝对容差或波长步长上限时二分。用尽深度后仍不满足要求的区间内部按未覆盖处理，端点可用。三个探测点可能漏掉窄共振，应从物理条纹尺度选择初始间隔并独立复核。
+
+## Grating grid evidence / 光栅网格证据
+
+```python
+from os_photonics import solve
+request = dict(task="response", source="synthetic", wavelengths_nm=[400,600],
+    channels=[dict(angle_deg=0, polarization="s")],
+    device=dict(task="grating", period_nm=500, thickness_nm=50,
+                fill=0.5, ridge_n=1.05, groove_n=1.05),
+    adaptive=dict(atol=0.001, max_step_nm=250, max_depth=2),
+    grid=dict(harmonics=[1,2,3], slices=[8,16,32],
+              power_atol=0.01, amplitude_atol=0.01))
+table = solve(request)["result"]
+print(table["unresolved_knots"], table["unresolved_intervals"])  # 0 1
+```
+
+For adaptive gratings, supply grid as above and omit harmonics, slices
+and fields from device. This selects os-photonics/power/3. Each knot
+and probe runs [convergence](convergence.md), sharing both polarizations
+at identical angles and wavelengths. Rows keep the finest powers and
+the worst sampled changes, including layer absorption and propagating
+complex amplitudes. A failed grid check blocks the interior and stops
+spectral refinement there. Beam counts a failed knot as uncovered even
+for exact matches. Singular solves still raise an error. No interpolation
+or grid study bounds the error between probes.
+
+对自适应光栅表传入 grid，器件内部省略 harmonics、slices 和 fields。
+/3 格式在节点和探测点检查两个方向的网格变化，保存最细网格功率和最大
+变化量。网格判据未通过时停止该段波长细分，整机计算将其内部和未通过
+的节点分别记为未覆盖。示例的两个端点均通过，但 500 nm 正好为一级
+掠射截止，内部不可用。遇到奇异求解仍会报错。采样结果不能保证点间误差。
