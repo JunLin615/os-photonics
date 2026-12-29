@@ -371,3 +371,6 @@ quarter = solve(dict(task="film", polarization="s", wavelength_nm=600,
 assert abs(quarter["R"] - 25/169) < 1e-12
 assert fd["status"] == "within_limits" and abs(fd["R"] - quarter["R"]) < 3e-4
 assert abs(complex(*fd["t"]) - complex(*quarter["t"])) < 0.01
+
+assert by_name["recipe"]["status"] == "coordinate_stationary"
+assert by_name["recipe"]["stack"]["layers"][0]["thickness_nm"] == 75

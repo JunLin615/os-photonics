@@ -96,6 +96,11 @@ module.exports = {
     "description": "polarization ratio and phase / 椭偏测量",
     "guide": "docs/ellipsometry.md"
   },
+  "recipe": {
+    "group": "Design and data / 设计和数据",
+    "description": "Grouped coating thickness search / 膜层分组厚度搜索",
+    "guide": "docs/recipe.md"
+  },
   "waves": {
     "group": "Free-space fields / 自由空间场",
     "description": "scalar or vector angular spectrum / 标量或矢量角谱",
