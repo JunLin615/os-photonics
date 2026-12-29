@@ -99,6 +99,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Coatings / 膜系
 
+- [pmd](docs/pmd.md) · Polarization delay extrema / 偏振群延迟极值
 - [mueller](docs/mueller.md) · Mueller matrix estimation and physical checks / 穆勒矩阵反演与物理性检查
 - [polarimetry](docs/polarimetry.md) · Analyzer readings to Stokes with held-out checks / 检偏器读数拟合斯托克斯矢量
 - [pulse](docs/pulse.md) · Spectral pulse envelopes through coatings / 膜系时域脉冲包络
@@ -170,6 +171,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [polefit](docs/polefit.md) · Validated single-pole two-port response / 双端口单极点响应校验
 - [guidebox](docs/guidebox.md) · [cascade benchmark / 串联验证](docs/guide_pair.md) · All propagating box channels / 全传播盒模与近场截断
 - [guide2ds](docs/guide2ds.md) · Guided scattering matrix with width check / 导模散射矩阵与扩窗诊断
 - [guide2d](docs/guide2d.md) · Finite slab-guide scattering / 有限平板波导段散射
