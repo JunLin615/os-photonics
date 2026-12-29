@@ -101,3 +101,21 @@ are relative to incident power. Keep both faces parallel.
 575 nm 下两种偏振差异很大。这里仅用标称层厚与指定单色光束，
 没有继承原整机角度、批次、光谱权重或曝光结论。光斑位置、相干条件和
 装配偏差需要另行核对，表内小差值不能作为实际制造改进的证据。
+
+## Substrate tolerance / 基底厚度误差
+
+Set thickness_radius_nm to a nonnegative radius below nominal thickness,
+with zero matched attenuation. Both receiver centers stay at their nominal
+coordinates. The rigid model encloses each pair contribution independently.
+For order difference k, rotate the nominal cross term over the phase
+half-width 4π |k| n cos(θ) radius/λ. Bound the cosine by its extrema and
+the spatial overlap by the minimum and maximum distance to the mode or
+other beam. Multiply the intervals and sum with the omitted-tail bound.
+Inspect reflection.bounds and transmission.bounds. The bounds can extend
+outside physical power limits due to lost correlation. They exclude
+roundoff, angular corrections and all coating or alignment tolerances.
+
+上述二向色镜在 532 nm、p 偏振下，基底增加 50 nm 即可颠倒平面波的
+泄漏排序。固定接收位置，厚度半径 1 µm 时，平移模型的匹配透射比例
+裸背面约 [0.00158816,0.00158953]，镀膜约 [0.00160239,0.00160280]。
+总透射区间仍有重叠。角谱只检验指定厚度点，不能把该区间推广到角谱模型。

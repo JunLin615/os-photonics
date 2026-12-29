@@ -36,3 +36,19 @@ assert coated["angular"]["matched_T"] > 1.005*bare["angular"]["matched_T"]
 assert rows[5]["angular"]["matched_T"] > .98
 assert rows[7]["angular"]["matched_T"] < .011
 assert rows[9]["angular"]["matched_T"] > rows[8]["angular"]["matched_T"] + .04
+
+
+# Keep the receiver at its nominal placement while varying the glass.
+bounded = [r["result"]["transmission"]["bounds"] for r in
+           solve([dict(case, thickness_radius_nm=1000) for case in cases[:2]])]
+print(json.dumps(dict(plate_radius_nm=1000, transmission=bounded)))
+assert bounded[0]["coupled"][1] < bounded[1]["coupled"][0]
+assert bounded[0]["total"][1] > bounded[1]["total"][0]
+assert bounded[1]["total"][1] > bounded[0]["total"][0]
+shifted = []
+for case, row in zip(cases[:2], rows[:2]):
+    changed = dict(case["stack"], substrate_thickness_nm=1000050)
+    shifted.append(dict(case, stack=changed, transmission_x_nm=row["step_nm"]/2))
+left, right = [entry["result"] for entry in solve(shifted)]
+assert left["plane"]["T"] < right["plane"]["T"]
+assert left["angular"]["matched_T"] < right["angular"]["matched_T"]
