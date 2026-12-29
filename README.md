@@ -91,6 +91,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Scattering / 散射
 
+- [nearfield](docs/nearfield.md) · external vector fields / 体素外部矢量场
 - [grating](docs/grating.md) · periodic TE / TE 光栅
 - [tm](docs/tm.md) · periodic TM / TM 光栅
 - [convergence](docs/convergence.md) · compare grating grids / 光栅收敛检查
@@ -101,6 +102,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [taper](docs/taper.md) · forward slice propagation / 正向分段模式传播
 - [modes](docs/modes.md) · TE and TM slab modes / 平板模式
 - [dispersion](docs/dispersion.md) · slab group index / 平板群折射率
 - [channel](docs/channel.md) · weak guidance / 弱导二维模式

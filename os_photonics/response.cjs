@@ -22,7 +22,7 @@ function interpolate(left,right,x) {
 // Angle and polarization are categorical. Do not interpolate across channels.
 function lookup(table,ray) {
   const {wavelength_nm:x,angle_deg:a,polarization:p} = ray;
-  check(table.schema==="os-photonics/power/1" && table.kind==="calculated"
+  check(["os-photonics/power/1","os-photonics/power/2"].includes(table.schema) && table.kind==="calculated"
     && typeof table.source==="string" && table.source.trim(), "invalid response table");
   const rows = table.rows.filter(r=>r.angle_deg===a && r.polarization===p);
   if (!rows.length) return null;
@@ -31,14 +31,22 @@ function lookup(table,ray) {
   if (j<0) return null;
   if (rows[j].wavelength_nm===x) return {R:rows[j].R,T:rows[j].T,interpolated:false};
   if (!j) return null;
+  if (table.schema==="os-photonics/power/2" && rows[j-1].sampling?.status!=="sampled") return null;
   return {...interpolate(rows[j-1],rows[j],x),interpolated:true,
+    sampling:rows[j-1].sampling,
     midpoint_error:rows[j-1].midpoint_error};
 }
 
-function response({device,wavelengths_nm,channels,source}) {
+function response({device,wavelengths_nm,channels,source,adaptive}) {
   validate(wavelengths_nm);
   check(["film","grating"].includes(device.task) && typeof source==="string" &&
     source.trim() && Array.isArray(channels) && channels.length, "missing model or channels");
+  if (adaptive!==undefined) {
+    check(adaptive && Number.isFinite(adaptive.atol) && adaptive.atol>0 &&
+      Number.isSafeInteger(adaptive.max_depth) && adaptive.max_depth>=0 &&
+      Number.isFinite(adaptive.max_step_nm) && adaptive.max_step_nm>0,
+      "provide adaptive atol, max_step_nm and nonnegative integer max_depth");
+  }
   const rows = [], keys = new Set();
   for (const {angle_deg,polarization} of channels) {
     check(Number.isFinite(angle_deg) && ["s","p"].includes(polarization), "unsupported channel");
@@ -54,16 +62,35 @@ function response({device,wavelengths_nm,channels,source}) {
       return {wavelength_nm,angle_deg,polarization,R,T,A,balance_error};
     }
     const nodes = wavelengths_nm.map(sample);
-    for (let i=1;i<nodes.length;i++) {
-      const left = nodes[i-1], right = nodes[i];
-      const x = (left.wavelength_nm+right.wavelength_nm)/2;
-      const actual = sample(x), pred = interpolate(left,right,x);
-      left.midpoint_error = {wavelength_nm:x,
-        R:Math.abs(actual.R-pred.R),T:Math.abs(actual.T-pred.T)};
+    function interval(left,right,depth) {
+      const width = right.wavelength_nm-left.wavelength_nm;
+      function compare(fraction) {
+        const x = left.wavelength_nm+width*fraction;
+        check(x>left.wavelength_nm && x<right.wavelength_nm, "unresolved wavelength step");
+        const actual = sample(x), pred = interpolate(left,right,x);
+        return {actual,error:{wavelength_nm:x,
+          R:Math.abs(actual.R-pred.R),T:Math.abs(actual.T-pred.T)}};
+      }
+      const mid = compare(0.5);
+      if (adaptive) {
+        const probes = [compare(0.25).error,mid.error,compare(0.75).error];
+        const max_error = Math.max(...probes.flatMap(e=>[e.R,e.T]));
+        const refine = width>adaptive.max_step_nm || max_error>adaptive.atol;
+        if (refine && depth<adaptive.max_depth) {
+          interval(left,mid.actual,depth+1);
+          interval(mid.actual,right,depth+1);
+          return;
+        }
+        left.sampling = {depth,probes,max_error,status:refine?"unresolved":"sampled"};
+      }
+      left.midpoint_error = mid.error;
+      rows.push(left);
     }
-    rows.push(...nodes);
+    for (let i=1;i<nodes.length;i++) interval(nodes[i-1],nodes[i],0);
+    rows.push(nodes.at(-1));
   }
-  return {schema:"os-photonics/power/1",kind:"calculated",source,device,
+  return {schema:adaptive ? "os-photonics/power/2" : "os-photonics/power/1",kind:"calculated",source,device,
+    ...(adaptive ? {adaptive, unresolved_intervals:rows.filter(r=>r.sampling?.status==="unresolved").length} : {}),
     convention:"vacuum nm, +z, xz incidence, total normal power fractions, all orders",
     interpolation:"linear in vacuum wavelength, exact angle and polarization",rows};
 }

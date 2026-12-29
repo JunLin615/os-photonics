@@ -30,3 +30,19 @@ const low = errors(100);
 errors(200).forEach((e,i)=>{
   if (!(e<low[i]/3.9 && e<4e-6)) throw Error("Fresnel convergence failed");
 });
+
+const adaptive = {atol:0.001,max_step_nm:20,max_depth:10};
+const table = solve({...request,adaptive});
+near(table.unresolved_intervals,0);
+if (table.rows.length<=2) throw Error("no refinement");
+const check = solve({task:"beam",source:"synthetic",spectrum:table,
+  rays:Array.from({length:81},(_,i)=>({...ray,wavelength_nm:401.1+2.45*i}))});
+for (const [i,r] of check.samples.entries()) {
+  const sin2 = Math.sin(600*Math.PI/(401.1+2.45*i))**2;
+  if (Math.abs(r.R-9*sin2/(16+9*sin2))>adaptive.atol) throw Error("off-grid Airy discrepancy");
+}
+const short = solve({...request,adaptive:{...adaptive,max_depth:0}});
+near(short.unresolved_intervals,1);
+const blocked = solve({task:"beam",source:"synthetic",spectrum:short,
+  rays:[{...ray,wavelength_nm:400},{...ray,wavelength_nm:501}]});
+near(blocked.bands.test.uncovered_W,1);

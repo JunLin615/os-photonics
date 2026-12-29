@@ -176,3 +176,8 @@ assert catalog.keys() == examples.keys()
 for task, record in catalog.items():
     guide = Path(__file__).parent.parent / record["guide"]
     assert guide.is_file() and record["description"], task
+
+assert abs(by_name["taper"]["retained_fraction"] - 1) < 1e-9
+near, far = by_name["nearfield"]["samples"]
+assert near["far"]["E_error"]["relative"] > 1
+assert far["far"]["E_error"]["relative"] < 0.01
