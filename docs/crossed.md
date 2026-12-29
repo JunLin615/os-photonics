@@ -723,3 +723,91 @@ periods.
 跨层混合却达 4.06517×10⁻¹³ W。Z=19 时 60 nm 界面与格面对齐，
 消除轴向混合。测试逐格独立裁切九个周期副本，核对横向分区总量，
 并检查目标网格整体平移整数周期。
+
+## Finite spot on an infinite array / 有限光斑照射无限周期阵列
+
+```js
+const crossed = require('./os_photonics/crossed.cjs')
+const device = {wavelength_nm:560,period_nm:420,period_y_nm:395,
+  indices:[[1.5,1],[1,[1.7,0.03]]],thickness_nm:110}
+const beam = {source:'synthetic',power_W:0.05,na:0.22,pupil_na:0.12}
+const r = crossed({...device,beam}).beam
+console.log(r.powers_W,r.layer_W,r.angular_correction,r.radial,r.azimuthal)
+```
+
+beam describes a normally centered monochromatic angular spectrum.
+In u = (kx,ky)/k₀, incident **power** per area is constant on |u| ≤ na
+and zero elsewhere. A flat phase gives a finite diffraction spot with
+tails. In the scalar paraxial limit its first dark radius is about
+0.61 λ/na, here 1.55 µm or 3.7 x periods. power_W is total incident
+power, with normal flux already in the power waves. It is not irradiance
+or a per-cell power. pupil_na from zero to na selects the central disk
+of the transmitted zero order. Omit it for full zero-order collection.
+
+beam 表示以法向为中心的单色角谱。在归一横向波矢 u 平面，半径 na
+的圆盘内单位面积功率均匀，盘外为零。等相位产生带旁瓣的有限光斑。
+标量近轴极限下第一暗环半径约 0.61 λ/na，本例约 1.55 µm，相当于
+3.7 个 x 周期。power_W 为整束入射功率，功率波已含法向通量权重。
+pupil_na 在零到 na 之间选择透射零级中心圆盘，默认收全零级。
+
+Set the central angles to zero. Both na and pupil_na use n sin θ in
+their respective media. Use unit complex jones in laboratory x,y,
+default [1,0]. For each ray, rotate the reference frame by the smallest
+rotation taking +z to its direction. This yields local p,s coefficients
+(cX+sY,−sX+cY), c=cos φ, s=sin φ. Undo the rotation on the transmitted
+zero order. cross_T00 is power in the orthogonal Jones state after this
+ideal recollimation. collected_T00 and collected_cross_T00 apply the
+smaller pupil. All these fractions divide by total incident power.
+orders follows order_labels. layers gives integrated loss fractions.
+
+中心角均为零。两个 NA 均取各自介质中的 n sin θ。单位复 jones 采用
+实验室 x,y 基，默认 x 线偏振。每个方向取从 +z 到该方向的最小旋转，
+局域 p,s 分量如上。透射零级经逆旋转理想准直，cross_T00 为正交
+Jones 分量功率占比。collected_T00 与 collected_cross_T00 再施加接收
+瞳。所有比例均相对总入射功率。orders 按 order_labels 排列，layers
+给出各层积分吸收比例。
+
+For all-space powers, Parseval removes interference between different
+transverse wavevectors. A sufficient condition for disjoint diffraction
+disks is 2 na < min(λ/Px,λ/Py). For periodic loss the same condition
+prevents distinct incident waves from coupling in the integrated
+quadratic form. Require all disks clear of both port cutoffs and include
+every open order. Reject overlapping supports, partial cutoff disks,
+staggered_grid, receiver and nearfield. This cannot predict edge scattering
+from a finite device, a local heat map, pupil phase effects on the spot
+or an image. Do not multiply a crossedgrid cell by the illuminated area
+to infer the local deposition.
+
+全平面积分时，帕塞瓦尔关系消去不同横向波矢间的干涉。要求 2 na 小于
+两个归一倒格矢长度中的较小者，保证衍射盘互不重叠，同时使周期损耗
+积分中不同入射分量的交叉项消失。所有盘须避开两端口截止，包含全部
+开放级。与 staggered_grid、receiver 和 nearfield 互斥。未模拟器件边缘
+散射、局域热源、瞳相位对焦斑的影响或成像。不能将 crossedgrid 单元
+按照明面积简单倍乘来推断局域沉积。
+
+frozen uses the normal response throughout the disk, with the geometric
+pupil fraction. angular_correction is fine minus frozen. Split at the
+collection radius, compare one and two Gauss nodes in |u|² and M and
+2M equally spaced azimuths (azimuths M defaults to 4, multiples of four
+through 32). radial and azimuthal report signed changes. Require
+8 M × radial regions × layers × (2H+1)⁶ ≤ 1000000. Compare harmonics
+separately where feasible. The parent result remains the central solve.
+
+frozen 将中心响应用于全盘，并保留几何瞳面积比。angular_correction
+为细网格减去该近似。按收集半径分段，比较半径平方的一点和两点高斯
+求积，以及 M 与 2M 等距方位角。azimuths M 默认 4，可取 4 至 32
+的四倍数。radial 和 azimuthal 给出有符号变化。计算预算见上式。
+返回顶层仍为中心解，须另查谐波截断。
+
+The synthetic H=1 example absorbs 0.91306 mW versus 0.89663 mW frozen.
+Four axial azimuths miss cross_T00. Eight give 9.84×10⁻⁷ and sixteen
+give 9.79×10⁻⁷ at two radial nodes per region. Sampling changes are
+diagnostics only. An independent air/glass Fresnel integral at na=0.4
+checks transmission to 5×10⁻⁸ and crossed power to 10⁻⁹ by averaging
+|tp−ts|²/8 over squared radius.
+
+本例 H=1 吸收 0.91306 mW，中心近似为 0.89663 mW。四个轴向样点
+漏掉了交叉偏振。各径向区间采用两点时，八个方位角得到 9.84×10⁻⁷，
+十六个为 9.79×10⁻⁷，仍须核对求积误差。独立空气与玻璃界面测试按
+半径平方积分菲涅耳功率，透射比例误差小于 5×10⁻⁸，正交比例误差小于
+10⁻⁹。
