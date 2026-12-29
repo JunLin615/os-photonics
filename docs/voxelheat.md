@@ -224,3 +224,25 @@ optical.diagnostics. Numerical power closure cannot validate the grid.
 取内置 cubewave 两格输入，辐照度 10⁶ W/m²，局部 x 指向台架 y，
 局部 y 指向台架 −x，原点为零。体热源和压至 z=0 的面热源均为
 57.18160547 pW，热源质心在台架 y=20 nm。网格变化仍会改变吸收。
+
+## Depth loss / 压缩深度引起的误差
+
+For full cubes with uniform absorbed power density and a requested
+sheet, projection.depth now includes signed_W_m, absolute_W_m and
+second_W_m2. These integrate z−sheet_z_m, its absolute value and
+its square against absorbed power. Columns follow source_indices.
+max_support_distance_m includes the half-cell beyond the furthest
+center. For a center offset d and pitch L the mean square is
+d²+L²/12. For |d|<L/2 the mean absolute offset is L/4+d²/L.
+A response kernel with depth derivative bounded in magnitude by G
+thus has a sheet substitution error at most G times absolute_W_m.
+This quantifies geometric projection only. It assumes no lateral
+remapping and does not bound optical discretization error.
+
+上例中两格厚度 L=40 nm。面在中心，质心偏差为零，平均绝对深度
+仍为 10 nm。取均匀平板，横截面积 A=2L²，导热率 k=1 W/(m K)，
+底面定温，其他面绝热。总功率 P 下，均匀体源和中心面源的稳态
+体平均温升分别为 PL/(3kA) 与 3PL/(8kA)，两者顶面平均温升相等。
+面源高估约 29.78 µK，等于 second_W_m2/(2LkA)。这是对规定热源
+几何的解析核对。另用 cubewave 的 spatial_check 演示强反差光场
+未解析时不输出体热源或面热源。运行 python tests/smoke.py。

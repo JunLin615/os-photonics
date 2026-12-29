@@ -146,6 +146,26 @@ module.exports = function voxelheat({
   output.projection = {sheet_z_m,source_indices,max_projection_m,centroid_m:projected,
     centroid_shift_m:projected && projected.map((x,j) => x-volume.centroid_m[j]),
     mapping_error_W:audit(watts,total_W)}
+  // Integrate across each uniform cube, including sheets cutting its interior.
+  // The sign is volume minus sheet along the local positive z axis.
+  const half=pitch/2
+  const depth=source_indices.map(ids=>{
+    let signed_W_m=0,absolute_W_m=0,second_W_m2=0
+    for(const i of ids){
+      const d=local[i][2]-sheet_z_m,w=power_W[i]
+      signed_W_m+=w*d
+      absolute_W_m+=w*(Math.abs(d)>=half?Math.abs(d):half/2+d*d/(2*half))
+      second_W_m2+=w*(d*d+pitch*pitch/12)
+    }
+    return {signed_W_m,absolute_W_m,second_W_m2}
+  })
+  const totals={}
+  for(const key of ["signed_W_m","absolute_W_m","second_W_m2"]){
+    totals[key]=depth.reduce((s,row)=>s+row[key],0)
+    check(Number.isFinite(totals[key]),"Depth moment overflow")
+  }
+  output.projection.depth={...totals,columns:depth,
+    max_support_distance_m:max_projection_m+half}
   output.status = 'projected'
   return output
 }
