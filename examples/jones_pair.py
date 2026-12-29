@@ -14,7 +14,7 @@ def admittance(n):
     return n*n/q, q
 
 
-def measurements(side, gauge):
+def measurements(side, gauge, dose):
     yi = admittance(1.)
     yo = admittance(1. if side == "r" else plate["substrate_n"])
     rows = []
@@ -29,19 +29,32 @@ def measurements(side, gauge):
                 y = 2e-12*(z*cmath.exp(1j*(gauge-t))).real+1e-14*(2*i+j)
                 frames.append(dict(phase_rad=t, phase_error_rad=1e-5, saturated=False,
                                    balanced_W=y, error_W=error))
+            if dose:
+                # Equal incident and reference powers of 1 pW. A lossless
+                # balanced coupler divides their sum between two detectors.
+                total = 1+abs(z)**2
+                for f in frames:
+                    t = f["phase_rad"]
+                    diff = 2*(z*cmath.exp(1j*(gauge-t))).real
+                    del f["balanced_W"], f["error_W"]
+                    f.update(seconds=dose*6.62607015e-34*299792458/600e-9/1e-12,
+                             plus_e=round(dose*.8*(total+diff)/2),
+                             minus_e=round(dose*.6*(total-diff)/2))
             rows.append(dict(id=f"{side}{i}{j}", split="fit", incident=j, analyzer=i,
                              frames=frames, scale_W=[1e-12, 0]))
     return rows
 
 
-def reconstruct(gauge):
+def reconstruct(gauge, dose=None):
     q = dict(task="jonesfit", source="synthetic oblique recursion", specimen="tilted plate",
              kind="synthetic", instrument="balanced", frame="entrance xy reflection",
              wavelength_nm=600, common_reference=True, stationary=True,
-             observations=measurements("r", 0),
+             observations=measurements("r", 0, dose),
              other_port=dict(frame="exit xy transmission", same_input_basis=True,
                              orthogonal_output=True, common_reference=True,
-                             observations=measurements("t", gauge)))
+                             observations=measurements("t", gauge, dose)))
+    if dose:
+        q.update(counting=dict(model="poisson", alpha=.01, qe=[.8,.6], source="ideal pair"))
     return solve(q)["result"]
 
 
@@ -74,3 +87,11 @@ assert bounded["holdouts"][0]["gap_W"][1] > 7.3e-13
 row["calibration"]["phase_rad"] = math.pi
 uncertain = solve(probe)["result"]
 assert uncertain["holdouts"][0]["overlap"] and uncertain["status"] == "passivity_unresolved"
+
+
+for photons, status in [(1000, "passivity_unresolved"), (10**7, "passive_cover")]:
+    fit = reconstruct(.7, photons)
+    lo, hi = fit["maximum_power"]
+    assert lo <= power <= hi and fit["status"] == status
+    print(json.dumps(dict(incident_photons_per_frame=photons, peak_bounds=[lo, hi],
+                          family_alpha=fit["family_alpha"], status=status)))

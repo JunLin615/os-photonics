@@ -108,3 +108,21 @@ together.
 在例子中将一个参考标度反号，允许 ±1% 幅度和 0.05 rad 相位偏差，
 圆偏振留出仍有约 0.737 pW 虚部缺口。把相位限放至 π 后，
 该反例不再能被排除。不能据此认定参考正确。
+
+### Joint count budget / 联合计数预算
+
+For a fixed experiment with a common pair of detectors, add top-level
+`counting={"model":"poisson","alpha":0.01,"qe":[0.8,0.6],"source":"ideal pair"}`.
+Use the raw photoelectron frames in [phasefit](phasefit.md) for every
+channel. The wavelength comes from the specimen request. Replace
+balanced_W and error_W with seconds, plus_e and minus_e. The simultaneous
+failure probability is at most family_alpha under the specified Poisson
+marginals and deterministic bounds. Allocate equal shares to all declared
+channels including the other port and holdouts, then across each frame,
+detector and tail. No independence between channels is used. No allowance
+for detector drift, non-Poisson read noise or adaptive stopping.
+
+运行 `python examples/jones_pair.py`。两端口共八个通道，等功率参考，
+用理想分光器两臂的期望光电子数取整做合成输入。每帧入射 1000 光子
+不能确认被动性，增至一千万可覆盖被动范围。两档分别预设 1% 风险。
+此例检验区间宽度和真值覆盖，未模拟重复实验的频率。
