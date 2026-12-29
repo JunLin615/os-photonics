@@ -202,6 +202,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Scattering / 散射
 
+- [striplimit](docs/striplimit.md) · Finite-width TM field derivative / 有限宽度 TM 场导数
 - [subfocus](docs/subfocus.md) · Coherent focus above a substrate / 基底上方相干线聚焦
 - [rayleighband](docs/rayleighband.md) · Spectral integration at diffraction cutoffs / 衍射截止处的光谱积分
 - [substrate2d](docs/substrate2d.md) · 2D scatterers above a substrate / 基底上方二维散射
@@ -248,6 +249,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [rectband](docs/rectband.md) · Finite-band modal visibility / 有限谱宽模态可见度
 - [rectphase](docs/rectphase.md) · Rectangular waveguide phase and delay / 矩形波导相位与延迟
 - [rectbound](docs/rectbound.md) · Open-guide variational bounds / 开放波导变分界
 - [crystalports](docs/crystalports.md) · Reverse incidence and biased returns / 晶体双向端口与偏置往返

@@ -629,3 +629,18 @@ hold = dict(initial_K=309.678584, duration_s=5, steps=80, atol_K=1e-5)
 held = solve(dict(examples["thermalloop"], power_W=.01999, hold=hold))["result"]
 assert held["transient"]["status"] == "sampled"
 assert 309.6800 < held["transient"]["history"][-1]["temperature_K"] < 309.6801
+
+strip = by_name["striplimit"]
+assert strip["status"] == "computed"
+assert .093 < strip["width_error"] < .094 and .001 < strip["grid"]["mesh_error"] < .0011
+broad = by_name["rectband"]
+assert .963 < broad["fine"]["visibility"] < .965
+assert broad["compensation"]["visibility"] > .999
+assert abs(broad["basis"]["delta_plus_W"]) > 1
+tilted = solve(dict(task="rayleighband", source="synthetic",
+                    device=dict(period_nm=180, thickness_nm=80, fill=1, ridge_n=1,
+                                groove_n=1, incident_n=1, substrate_n=1),
+                    lines=[[500, 1], [630, 2]], divergence=dict(half_angle_deg=30),
+                    cone=dict(axis=[.3420201433256687, 0, .9396926207859084],
+                              na=.3090169943749474), panels=2))["result"]
+assert abs(tilted["collected"] - .2879117132) < 3e-5

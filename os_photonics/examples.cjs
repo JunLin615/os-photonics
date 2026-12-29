@@ -2,6 +2,8 @@
 
 // Public synthetic requests. Keep each independent of local files and network.
 module.exports = {
+  rectband: {"task":"rectband","wavelength_nm":1550,"n_core":3.48,"n_clad":1.44,"core_nm":[500,220],"length_nm":5000,"incident_sqrt_W":[[1,0],[1,0]],"bandwidth_THz":10,"degree":8,"intervals":4},
+  striplimit: {"task":"striplimit","wavelength_nm":532,"substrate_n":1.5,"thickness_nm":60,"width_nm":180,"depth_cells":3,"tm_cell":"square"},
   lineref: {"task":"lineref","source":"synthetic spectrometer, dark-subtracted","lines_nm":[500,630],"only_two_lines":true,"flat_sample":true,"reference_floor_mW":0.005,"R":{"response":[0.1,0.1],"net_mW":0.1,"error_mW":0.001,"saturated":false,"window_s":[0,1]},"S":{"response":[0.2,0.8],"net_mW":0.44,"error_mW":0.001,"saturated":false,"window_s":[0,1]},"M":{"response":[0.05,0.15],"net_mW":0.09,"error_mW":0.001,"saturated":false,"window_s":[0,1]}},
   rectphase: {"task":"rectphase","wavelength_nm":1550,"n_core":3.48,"n_clad":1.44,"core_nm":[500,220],"length_nm":2000,"incident_sqrt_W":[[1,0],[0,1]]},
   thermalloop: {"task":"thermalloop","source":"synthetic opaque absorber","stack":{"wavelength_nm":532,"polarization":"s","substrate_n":1,"layers":[{"n":[1,4],"dn_dK":0,"dk_dK":-0.2,"expansion_per_K":0,"thickness_nm":1000000}]},"reference_K":300,"valid_K":[300,319.9],"bath_K":300,"conductance_W_K":0.001,"capacity_J_K":0.001,"power_W":0.0192,"intervals":32,"margin_W_K":1e-7},

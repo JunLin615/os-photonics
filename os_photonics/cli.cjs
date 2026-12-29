@@ -1,6 +1,8 @@
 "use strict";
 
 const kernels = {
+  rectband: () => require("./rectband.cjs"),
+  striplimit: () => require("./striplimit.cjs"),
   lineref: () => require("./lineref.cjs"),
   rectphase: () => require("./rectphase.cjs"),
   thermalloop: () => require("./thermalloop.cjs"),
