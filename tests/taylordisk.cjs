@@ -80,3 +80,31 @@ for(const D of [.997,.998,.999,1,1.001,1.002,1.003]){
   }
   check(mean>=mix.mean_T[0]&&mean<=mix.mean_T[1])
 }
+
+// Per-layer boundary flux vs global A jet, and reflected electrons.
+const absorbing={...base,stack:{substrate_n:1.5,layers:[
+  {n:[2,.07],thickness_nm:120},{n:1.3,thickness_nm:65}]},
+  channels:[{angle_deg:30,polarization:"s",weight:2},{angle_deg:50,polarization:"p",weight:1}],
+  scale_range:[.999,1.001]}
+delete absorbing.angle_deg
+delete absorbing.polarization
+for(const quantity of ["R","A"]){
+  const r=solve({...absorbing,quantity})
+  check(!("mean_T" in r))
+  for(const D of [.999,1,1.001]){
+    let mean=0
+    for(const c of absorbing.channels){
+      const layers=absorbing.stack.layers.map(l=>({...l,thickness_nm:l.thickness_nm*D}))
+      for(let i=0;i<500;i++){
+        const response=film({...c,substrate_n:1.5,layers,wavelength_nm:500+.3*(i+.5)})
+        mean+=response[quantity]*c.weight/1500
+      }
+    }
+    check(mean>=r["mean_"+quantity][0]&&mean<=r["mean_"+quantity][1])
+  }
+}
+const reflected=solve({...absorbing,quantity:"R",receiver})
+check(!("transmitted_e_s" in reflected)&&reflected.reflected_e_s[0]===reflected.mean_R[0]*reflected.unfiltered_e_s)
+let failed=false
+try{solve({...absorbing,quantity:"A",receiver})}catch{failed=true}
+check(failed)

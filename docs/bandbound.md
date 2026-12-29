@@ -390,3 +390,24 @@ coherent interference or wavelength-dependent angular distributions.
 厚度比例 1.001，加密到每偏振 384 区间得到 [0.69865,0.69948]
 （向外取整）。宽度仍未达到 0.0001，但整个区间低于 0.70，
 足以否定该模型在 ±0.1% 范围内处处满足要求的假设。
+
+### Reflection and absorption / 反射与吸收
+
+Taylor mode accepts quantity="R" or "A" with explicit polarizations,
+including discrete channels. Read mean_R or mean_A and midpoint_R or
+midpoint_A. Interval averages and samples refer to that same quantity.
+R can use a receiver and returns reflected_e_s. For A use uniform incident
+power per nm or supply response_weight proportional to the incident
+spectral power density. Multiply the dimensionless mean_A by incident W.
+A rejects receiver weighting. It includes all front layers together.
+The transparent substrate has no return path or dissipation.
+
+For A combine 1−R−T at the coefficient level before taking magnitudes.
+The two remainder radii add. The separate extrema of R,T,A need not
+occur at one wavelength or manufacturing condition.
+
+安装运行 `python examples/oxide_refine.py`。531–533 nm 等功率谱、
+50° p 光、共同厚度偏差 ±0.1%，独立特征矩阵积分抽查三组厚度。
+反射约 72.0%–73.2%，透射约 12.9%–13.6%，总吸收约 13.9%–14.5%。
+若入射为 1 mW，对应约 139–145 µW 被吸收。未透射部分包含反射，
+不能直接作为热源。这里未给出吸收的空间分布或热转换效率。

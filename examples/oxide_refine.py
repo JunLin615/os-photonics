@@ -1,7 +1,8 @@
 """Local search and separate audit of a hypothetical front coating."""
 import json
+import math
 from os_photonics import session
-from oxide_transfer import TABLE, TICKS, detector_curves, interpolate
+from oxide_transfer import TABLE, TICKS, characteristic, detector_curves, interpolate
 
 FROZEN = [203,328,257,403,290,380,246,367,261,386,278,380,233,342,204,364]
 SOURCE = "hypothetical F16, published constants " + TABLE["publication"]
@@ -105,3 +106,21 @@ if __name__ == "__main__":
         assert low < counts["thick"] < high < .70
         print(json.dumps(dict(thick_50_deg=thick["mean_T"],status=thick["status"],
                               transmitted_e_s=thick["transmitted_e_s"])))
+
+
+        # Uniform 531-533 nm incident power, p channel only. No detector weights.
+        pump = dict(task="bandbound",method="taylor",angle_deg=50,polarization="p",
+                    stack=coating(FROZEN),range_nm=[531,533],scale_range=[.999,1.001],
+                    tolerance=.0001,max_intervals=64)
+        bounds = {q:run(dict(pump,quantity=q))["result"]["mean_"+q] for q in "RTA"}
+        angle = math.radians(50)
+        flux = 1.52**2*math.cos(angle)/math.sqrt(1.52**2-math.sin(angle)**2)
+        for D in (.999,1,1.001):
+            pairs = [characteristic(531+(j+.5)/64,50,"p",[x*D for x in FROZEN])
+                     for j in range(128)]
+            R = sum(abs(r)**2 for r,t in pairs)/128
+            T = flux*sum(abs(t)**2 for r,t in pairs)/128
+            for key,value in zip("RTA",(R,T,1-R-T)):
+                assert bounds[key][0] <= value <= bounds[key][1]
+        assert bounds["R"][1] < .8 and bounds["A"][1] < 1-bounds["T"][1]
+        print(json.dumps(dict(pump_fraction=bounds,absorbed_uW_at_1mW=[1000*a for a in bounds["A"]])))

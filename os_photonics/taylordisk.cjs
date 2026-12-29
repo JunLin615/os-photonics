@@ -34,7 +34,7 @@ function wave([[x,y],d,s,e]){
   return [c,derivative(d),derivative(s),e+.5*(abs(d)+abs(s)+e)**2+1e-13*(1+Math.abs(x))]
 }
 
-module.exports=function configure(media,thickness,angle,pol,[lo,hi]=[1,1],radii=[]){
+module.exports=function configure(media,thickness,angle,pol,[lo,hi]=[1,1],radii=[],quantity='T'){
   const path=thickness.map((d,i)=>[[Math.PI*d*(lo+hi),0],zero,
     [Math.PI*d*(hi-lo),0],2*Math.PI*(radii[i]??0)])
   if(![media[0],media.at(-1)].every(m=>typeof m==="number"||Array.isArray(m)&&m[1]===0)||
@@ -59,10 +59,18 @@ module.exports=function configure(media,thickness,angle,pol,[lo,hi]=[1,1],radii=
         r=ratio(plus(f,back),den)
         t=ratio(product(plus(real(1),f),product(p,t)),den)
       }
-      const [z,d,s,e]=t,g=layers.at(-1).Y[0][0]/layers[0].Y[0][0]
-      const center=g*abs(z)**2,slope=2*g*(z[0]*d[0]+z[1]*d[1])
-      const drift=2*g*(z[0]*s[0]+z[1]*s[1])
-      const radius=g*(2*abs(z)*e+(abs(d)+abs(s)+e)**2)+1e-10*layers.length
+      function flux([z,d,s,e],g){
+        const center=g*abs(z)**2,slope=2*g*(z[0]*d[0]+z[1]*d[1])
+        const drift=2*g*(z[0]*s[0]+z[1]*s[1])
+        const radius=g*(2*abs(z)*e+(abs(d)+abs(s)+e)**2)+1e-10*layers.length
+        return {center,slope,drift,radius}
+      }
+      const T=flux(t,layers.at(-1).Y[0][0]/layers[0].Y[0][0])
+      const R=flux(r,1)
+      // Combine both linear terms before taking absolute values.
+      const {center,slope,drift,radius}=quantity==='T'?T:quantity==='R'?R:{
+        center:1-T.center-R.center,slope:-T.slope-R.slope,
+        drift:-T.drift-R.drift,radius:T.radius+R.radius}
       if([center,slope,drift,radius].every(Number.isFinite)&&radius<1)return {center,slope,drift,radius}
     }catch(err){if(err!==wide)throw err}
     return {center:.5,slope:0,drift:0,radius:.5}
