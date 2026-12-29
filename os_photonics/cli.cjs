@@ -1,6 +1,9 @@
 "use strict";
 
 const kernels = {
+  solidangle: () => require("./solidangle.cjs"),
+  polarpsf: () => require("./polarpsf.cjs"),
+  fiber: () => require("./fiber.cjs"),
   encircled: () => require("./encircled.cjs"),
   volumegrid: () => require("./volumegrid.cjs"),
   voxeliter: () => require("./voxeliter.cjs"),

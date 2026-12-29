@@ -146,6 +146,11 @@ module.exports = {
     "description": "Encircled energy with missing samples / 缺测下的包围能量",
     "guide": "docs/encircled.md"
   },
+  "polarpsf": {
+    "group": "Free-space fields / 自由空间场",
+    "description": "Polarized focal Stokes maps / 偏振焦面斯托克斯分布",
+    "guide": "docs/polarpsf.md"
+  },
   "grating": {
     "group": "Scattering / 散射",
     "description": "periodic TE / TE 光栅",
@@ -210,6 +215,11 @@ module.exports = {
     "group": "Scattering / 散射",
     "description": "Matrix-free iterative dipoles / 无矩阵迭代偶极子求解",
     "guide": "docs/voxeliter.md"
+  },
+  "solidangle": {
+    "group": "Scattering / 散射",
+    "description": "Finite numerical aperture scattering / 有限数值孔径散射采集",
+    "guide": "docs/solidangle.md"
   },
   "modes": {
     "group": "Modes and ports / 模式与端口",
@@ -305,6 +315,11 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "Wigner–Smith delay eigenchannels / 维格纳–史密斯延迟本征通道",
     "guide": "docs/portdelay.md"
+  },
+  "fiber": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Step-index fiber fundamental mode / 阶跃光纤基模",
+    "guide": "docs/fiber.md"
   },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",
