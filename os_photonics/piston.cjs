@@ -2,8 +2,9 @@
 const label=x=>typeof x==="string"&&x.trim()
 const pair=x=>Array.isArray(x)&&x.length===2&&x.every(Number.isFinite)
 const sinc=x=>Math.abs(x)<1e-6?1-x*x/6:Math.sin(x)/x
-module.exports=function piston({source,clock,frame,positive,history_s_nm,interpolation,
-    wavelength_nm,window_s,theta_rad,rate_e_s,motion_bound}){
+module.exports=function piston(input){
+  const {source,clock,frame,positive,history_s_nm,interpolation,
+    wavelength_nm,window_s,theta_rad,rate_e_s,motion_bound,clock_offset}=input
   if(![source,clock,frame].every(label)||positive!=="away"||
     !pair(window_s)||!(window_s[1]>window_s[0])||
     ![rate_e_s,wavelength_nm].every(v=>Number.isFinite(v)&&v>0)||
@@ -59,6 +60,7 @@ module.exports=function piston({source,clock,frame,positive,history_s_nm,interpo
   const nominal={status:"integrated",segments,mean_nm:mean,std_nm:Math.sqrt(m2/mass),
     rms_nm:Math.hypot(mean,Math.sqrt(m2/mass)),coherence:[re,im],
     fractions:[p,1-p],expected_e:[total*p,total*(1-p)]}
+  if(clock_offset!==undefined)return timing(input,nominal,k,total,fail)
   if(!bounded)return nominal
   if(!Number.isFinite(radius))return fail("precision")
   radius=Math.min(2,radius/mass)
@@ -66,4 +68,78 @@ module.exports=function piston({source,clock,frame,positive,history_s_nm,interpo
   const fractions=nominal.fractions.map(bounds)
   return {status:"outer_only",nominal,coherence_radius:radius,fractions,
     expected_e:fractions.map(pair=>pair.map(v=>total*v))}
+}
+
+// A shared additive shutter-clock offset preserves exposure length.
+// Between endpoint crossings the derivative of the integrated cosine
+// is the trailing cosine minus the leading cosine. Both phases are affine.
+function timing(input,nominal,k,total,fail){
+  const {clock_offset,history_s_nm:rows,window_s:[a,b],theta_rad:theta,motion_bound}=input
+  if(!label(clock_offset?.source)||!pair(clock_offset.range_s)||
+      Object.keys(clock_offset).some(key=>!["source","range_s"].includes(key)))
+    throw Error("Specify clock_offset source and range_s")
+  const [lo,hi]=clock_offset.range_s
+  if(lo>0||hi<0)throw Error("Include zero in the clock offset range")
+  if(a+lo<rows[0][0]||b+hi>rows.at(-1)[0])return fail("clock_coverage")
+  const offsets=new Set([lo,0,hi])
+  let radius=0
+  for(let j=0;j<rows.length;j++){
+    const [time,z]=rows[j]
+    for(const edge of [a,b]){
+      const t=time-edge
+      if(t>lo&&t<hi)offsets.add(t)
+    }
+    if(j&&time>a+lo&&rows[j-1][0]<b+hi){
+      if(Math.max(Math.abs(z*k),Math.abs(rows[j-1][1]*k))>1e8)return fail("phase_precision")
+      if(motion_bound){
+        const {sample_error_nm:e,acceleration_nm_s2:A}=motion_bound
+        radius=Math.max(radius,Math.min(2,k*(e+A*((time-rows[j-1][0])/2)**2/2)))
+      }
+    }
+  }
+  function phase(t){
+    let i=0,j=rows.length-1
+    while(i+1<j){
+      const m=(i+j)>>1
+      if(rows[m][0]<t)i=m
+      else j=m
+    }
+    const [x,u]=rows[i],[y,v]=rows[j]
+    return theta+k*(u+(v-u)*((t-x)/(y-x)))
+  }
+  const cuts=[...offsets].sort((x,y)=>x-y)
+  const limit=Math.floor(4e6/rows.length)
+  if(cuts.length>limit)return fail("clock_budget")
+  for(let i=1;i<cuts.length;i++){
+    const l=cuts[i-1],h=cuts[i]
+    for(const sign of [-1,1]){
+      const x=(phase(b+l)+sign*phase(a+l))/(2*Math.PI)
+      const y=(phase(b+h)+sign*phase(a+h))/(2*Math.PI)
+      if(!Number.isFinite(x+y))return fail("phase_precision")
+      if(x===y)continue
+      const first=Math.ceil(Math.min(x,y)),last=Math.floor(Math.max(x,y))
+      if(last-first>limit)return fail("clock_budget")
+      for(let m=first;m<=last;m++){
+        const t=l+(h-l)*((m-x)/(y-x))
+        if(l<t&&t<h)offsets.add(t)
+        if(offsets.size>limit)return fail("clock_budget")
+      }
+    }
+  }
+  let lower=Infinity,upper=-Infinity
+  const extrema_s=[]
+  for(const t of offsets){
+    if(Math.abs(((b+t)-(a+t))/(b-a)-1)>1e-10)return fail("time_precision")
+    const out=t===0?nominal:module.exports({...input,clock_offset:undefined,window_s:[a+t,b+t],
+      interpolation:"linear",motion_bound:undefined})
+    if(out.status!=="integrated")return fail(out.reason)
+    const value=out.fractions[0]
+    if(value<lower){lower=value;extrema_s[0]=t}
+    if(value>upper){upper=value;extrema_s[1]=t}
+  }
+  const x=Math.max(0,lower-radius/2),y=Math.min(1,upper+radius/2)
+  const fractions=[[x,y],[1-y,1-x]]
+  return {status:"outer_only",nominal,clock_offset,extrema_s,linear_fraction:[lower,upper],
+    motion_radius:radius,evaluations:offsets.size,fractions,
+    expected_e:fractions.map(row=>row.map(v=>v*total))}
 }

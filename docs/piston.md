@@ -86,3 +86,44 @@ the readings alone.
 误差半径缩为原来的 5/8。若加速度约束太松，区间可覆盖任意分光。
 nominal 下均值、RMS 和读数仅对应连线。未给出独立上界时返回
 unresolved，不能把连线当成真实运动。
+
+## Relative shutter clock / 快门时钟偏移
+
+Supply clock_offset with source and range_s=[low,high] including zero.
+Positive offset means **later** on the history clock. Both shutter
+edges move together. Duration, reference phase and rate remain fixed.
+Coverage must include the whole shifted support. This does not model
+clock drift, timing jitter inside one exposure or independent sample
+timestamp errors.
+
+For nominal piecewise-linear motion, split the offset axis where either
+edge crosses a history knot. By differentiating a moving integral, the
+derivative of its real fringe signal is proportional to the difference
+of the endpoint cosines. Test both signs of the equation
+φ(end) ± φ(start) = 2πm including theta in each phase. These equations
+are affine on every piece. Identical endpoint cosines give a flat
+piece. Evaluate endpoints and interior stationary points by exact
+segment integration. extrema_s are offsets for the minimum and maximum
+of the **positive** port in linear_fraction, before motion uncertainty.
+The negative port has reversed ordering. nominal reports zero offset.
+Expected count ranges are marginal, with a fixed complementary sum.
+
+For bounded acceleration, widen the extrema by half motion_radius using
+the largest sample error plus A Δt²/8 over intersecting motion segments,
+converted to phasor error and capped at two. This conservative estimate
+can be looser than the fixed-clock clipped integral. clock_budget signals
+that offset candidates times history length exceed the direct sweep
+budget of four million. No floating-point guarantee is provided.
+
+```python
+from os_photonics import solve
+q = solve(dict(task="examples"))["piston"]
+q.update(window_s=[.125,.375], history_s_nm=[[0,0],[1,316.5]],
+         clock_offset=dict(source="synthetic alignment",range_s=[-.125,.625]))
+print(solve(q)["result"]["fractions"])
+```
+
+633 nm 匀速反射镜的相位为 2πt。曝光窗整体移动时，两个偏移端点
+的正端份额均为 0.5+1/π，内部偏移 +0.25 s 却降到 0.5−√2/π。
+仅比较偏移端点会漏判。负端与正端互补，不能把两个上界同时使用。
+若时钟范围超出运动历史，返回 clock_coverage，避免外推。
