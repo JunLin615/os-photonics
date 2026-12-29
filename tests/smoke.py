@@ -1466,3 +1466,9 @@ weighted_case["task"] = "phaseface"
 second_sensor = solve(weighted_case)["result"]["modes"][0]
 assert abs(second_sensor["expected_e"][0]-715.162994723038)<1e-8
 print("Weighted rectangular receiver",second_sensor)
+
+walk = solve({"task":"examples"})["walkoff"]
+slit = solve(dict(walk,slit_nm=[-150000,150000]))["result"]
+assert abs(slit["reflection"]["slit"]["passed"]-.06281624237677)<1e-11
+assert abs(slit["transmission"]["slit"]["passed"]-.00426966605182)<1e-11
+print("Finite slit",slit["reflection"]["slit"],slit["transmission"]["slit"])
