@@ -1,0 +1,102 @@
+'use strict'
+
+const voxel = require('./voxel.cjs')
+
+function check(ok, message) {
+  if (!ok) throw new RangeError(message)
+}
+
+const vec3 = a => Array.isArray(a) && a.length===3 && a.every(Number.isFinite)
+const dot = (a,b) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2]
+const cross = ([x,y,z],[a,b,c]) => [y*c-z*b,z*a-x*c,x*b-y*a]
+
+function checkAxes(axes) {
+  check(Array.isArray(axes) && axes.length===3 && axes.every(vec3), 'Provide three bench vectors')
+  axes.forEach((axis,i) => axes.forEach((other,j) => {
+    check(Math.abs(dot(axis,other)-(i===j ? 1 : 0))<=1e-12, 'Axes must be orthonormal')
+  }))
+  check(dot(cross(axes[0],axes[1]),axes[2])>0, 'Expected right-handed axes')
+}
+
+function centroid(points,powers,total,origin) {
+  if (total===0) return null
+  const c = origin.map((x,j) => x+points.reduce((s,p,i) =>
+    s+(p[j]-x)*(powers[i]/total),0))
+  check(vec3(c),'Unresolved power centroid')
+  return c
+}
+
+function audit(values,total) {
+  const error = values.reduce((sum,v) => sum+v,0)-total
+  check(Number.isFinite(error) && Math.abs(error)<=1e-10*total,'Power mapping mismatch')
+  return error
+}
+
+module.exports = function voxelheat({
+  device, source, irradiance_W_m2, origin_m, axes_bench, sheet_z_m, balance_rtol=1e-8
+}) {
+  check(typeof source==='string' && source.trim(),'Missing source provenance')
+  check(Number.isFinite(irradiance_W_m2) && irradiance_W_m2>=0,'Expected nonnegative irradiance')
+  check(Number.isFinite(balance_rtol) && balance_rtol>=0,'Invalid balance_rtol')
+  check(vec3(origin_m),'Provide bench location of local optical origin')
+  checkAxes(axes_bench)
+  check(sheet_z_m===undefined || Number.isFinite(sheet_z_m),'Invalid local sheet coordinate')
+  check(device && Array.isArray(device.cells),'Expected a voxel device')
+  const result = voxel({...device,fields:false})
+  const {moments,extinction_nm2,scattering_nm2,absorption_nm2,balance_error_nm2} = result
+  const scale = irradiance_W_m2*1e-18
+  const total_W = absorption_nm2*scale
+  const extinction_W = extinction_nm2*scale
+  const scattering_W = scattering_nm2*scale
+  const balance_error_W = extinction_W-scattering_W-total_W
+  const pitch = device.pitch_nm*1e-9
+  const cell_volume_m3 = pitch**3
+  check([total_W,extinction_W,scattering_W,balance_error_W,cell_volume_m3].every(Number.isFinite)
+    && cell_volume_m3>0,'Unresolved volume or power scale')
+  const resolved = Math.abs(balance_error_nm2)<=balance_rtol*
+    Math.max(Math.abs(extinction_nm2),scattering_nm2+absorption_nm2)
+  const frame = 'bench'
+  const edges = axes_bench.map(axis => axis.map(x => pitch*x))
+  function bench([x,y,z]) {
+    const p = origin_m.map((v,j) => v+axes_bench[0][j]*x+axes_bench[1][j]*y+axes_bench[2][j]*z)
+    check(vec3(p),'Unresolved bench coordinate')
+    return p
+  }
+  const local = moments.map(m => m.center_nm.map(v => v*1e-9))
+  const points_m = local.map(bench)
+  const power_W = moments.map(m => m.absorption_nm2*scale)
+  const density_W_m3 = power_W.map(w => w/cell_volume_m3)
+  check(density_W_m3.every(v => Number.isFinite(v) && v>=0),'Nonphysical density')
+  const volume = {frame,source,points_m,power_W,total_W,cell_volume_m3,density_W_m3,
+    ijk:moments.map(m => m.ijk),edges_m:edges,
+    centroid_m:centroid(points_m,power_W,total_W,origin_m)}
+  const output = {volume,heat:null,projection:null,extinction_W,scattering_W,balance_error_W,
+    mapping_error_W:audit(power_W,total_W),
+    density_error_W:audit(density_W_m3.map(q => q*cell_volume_m3),total_W),
+    diagnostics:{...result.diagnostics,balance_error_nm2,balance_rtol,
+      cell_radius_m:Math.sqrt(3)*pitch/2},
+    status:resolved ? 'volume_only' : 'optical_balance_unresolved'}
+  if (!resolved || sheet_z_m===undefined) return output
+
+  // Physics accepts nonoverlapping, coplanar finite footprints. Collapse
+  // the depth direction only on explicit request and keep the source map.
+  const columns = new Map()
+  let max_projection_m = 0
+  moments.forEach(({ijk},i) => {
+    const key = ijk[0]+','+ijk[1]
+    if (!columns.has(key)) columns.set(key,[])
+    columns.get(key).push(i)
+    max_projection_m = Math.max(max_projection_m,Math.abs(local[i][2]-sheet_z_m))
+  })
+  const source_indices = [...columns.values()]
+  const centers = source_indices.map(([i]) => bench([local[i][0],local[i][1],sheet_z_m]))
+  const watts = source_indices.map(ids => ids.reduce((s,i) => s+power_W[i],0))
+  const projected = centroid(centers,watts,total_W,origin_m)
+  check(Number.isFinite(max_projection_m),'Projection distance overflow')
+  output.heat = {frame,source,points_m:centers,power_W:watts,total_W,cell_edges_m:edges.slice(0,2)}
+  output.projection = {sheet_z_m,source_indices,max_projection_m,centroid_m:projected,
+    centroid_shift_m:projected && projected.map((x,j) => x-volume.centroid_m[j]),
+    mapping_error_W:audit(watts,total_W)}
+  output.status = 'projected'
+  return output
+}
