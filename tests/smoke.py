@@ -1437,3 +1437,11 @@ partial = solve(dict(model,theta_rad=0,zones=[dict(id="known",weight=1,z_nm=[0,0
 assert .359999 < partial["coupled"][0] <= .36
 assert partial["fractions"][1][0]==0 and .04<=partial["fractions"][1][1]<.040001
 print("Partial mode",partial["coupled"],partial["fractions"][1])
+
+# Uniform triangle, one vertex at pi. Phase density 2(1-t), t in [0,1].
+from math import pi
+face = by_name["phaseface"]
+real, imag = face["modes"][0]["amplitude"]
+assert abs(real-4/pi**2)<1e-12 and abs(imag-2/pi)<1e-12
+assert abs(face["unselected_power"]+sum(m["power"] for m in face["modes"])-1)<1e-12
+print("Triangle phase", real, imag)
