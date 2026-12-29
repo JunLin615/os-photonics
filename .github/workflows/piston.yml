@@ -1,0 +1,33 @@
+name: Pinned signed exposure
+on:
+  pull_request:
+    paths:
+      - "benchmarks/piston.py"
+      - ".github/workflows/piston.yml"
+permissions:
+  contents: read
+jobs:
+  exposure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: 3aac7b3ffec384a7bef7b9305e15917bb015d257
+          path: optics-pin
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: JunLin615/os-physics
+          ref: 45e0f5c45d98f3532a4e210b25d0e8211c7d7a11
+          path: physics-pin
+          persist-credentials: false
+      - run: |
+          python -m venv "$RUNNER_TEMP/env"
+          source "$RUNNER_TEMP/env/bin/activate"
+          python -m pip install ./optics-pin ./physics-pin
+          cd "$RUNNER_TEMP"
+          python "$GITHUB_WORKSPACE/benchmarks/piston.py" "$GITHUB_WORKSPACE/physics-pin"

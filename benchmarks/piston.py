@@ -1,0 +1,92 @@
+"""Synthetic signed exposure controls, then two fixed OS Physics area sensors."""
+import json
+import math
+import sys
+from pathlib import Path
+import numpy as np
+from scipy.special import j0
+from os_photonics import solve
+from os_physics.project import run
+
+W = 633.
+K = 4*math.pi/W
+q = solve({"task":"examples"})["piston"]
+records = []
+
+
+def replay(case):
+    result = solve(case)["result"]
+    assert result["status"] == "integrated"
+    lo, hi = case["window_s"]
+    assert abs(sum(result["expected_e"])-(hi-lo)*case["rate_e_s"]) < 1e-7
+    return result
+
+
+tri = replay(q)
+assert abs(tri["rms_nm"]-W/math.sqrt(48)) < 1e-10
+assert abs(complex(*tri["coherence"])) < 1e-12
+records.append(dict(wave="triangle", **tri))
+A = math.pi*math.sqrt(2/3)
+for n in (64, 256, 1024, 4096):
+    history = [[i/n, A*math.sin(2*math.pi*i/n)/K] for i in range(n+1)]
+    s = replay(dict(q, source="sampled sine", history_s_nm=history))
+    err = abs(complex(*s["coherence"])-j0(A))
+    assert err < 5/n**2
+    records.append(dict(wave="sine", gap=err, **s))
+assert abs(s["rms_nm"]-tri["rms_nm"]) < 2e-5
+assert abs(s["fractions"][0]-.459897) < 1e-6
+partial = replay(dict(q, window_s=[.25,.625], theta_rad=math.pi/2))
+assert abs(partial["fractions"][0]-(.5-1/math.pi)) < 1e-12
+records.append(dict(wave="triangle shifted", **partial))
+
+# Physics 45e0f5c. x in [0,20] mm, y in [0,10] mm. z independent of y.
+# For this synthetic mapping positive displacement increases the optical path.
+path = Path(sys.argv[1])/"studies"/"area_history.json"
+data = json.loads(path.read_text(encoding="utf8"))
+sensors = run(data, "area_history")["sensors"]
+assert data["x_edges_m"] == [0,.02] and data["y_edges_m"] == [0,.01]
+assert data["times_s"] == [0,.001,.003]
+field = np.array(data["displacement_m"])*1e9
+np.testing.assert_allclose(field, [[[0,0]]*2, [[0,6]]*2, [[0,-6]]*2])
+assert data["sensors"][1]["corners"] == [0,1,0,1]
+
+
+def area(j, n):
+    sensor = data["sensors"][j]
+    assert sensor["bounds_m"] == [0,.02,0,.01]
+    nodes, weights = np.polynomial.legendre.leggauss(n)
+    x = (nodes+1)/2
+    weights = weights/2 if j == 0 else weights*x
+    cases = []
+    for u in x:
+        z = field[:,0,0]*(1-u)+field[:,0,1]*u
+        cases.append(dict(q, history_s_nm=list(map(list, zip(data["times_s"], z.tolist()))),
+                          window_s=sensor["window_s"], theta_rad=math.pi/2,
+                          frame=data["frame"], clock="area_history s",
+                          source="os-physics 45e0f5c signed Q1"))
+    results = [r["result"] for r in solve(cases)]
+    mean = weights @ [r["mean_nm"] for r in results]
+    assert abs(mean-sensors[j]["mean_m"]*1e9) < 1e-11
+    counts = weights @ [r["expected_e"] for r in results]
+    c = weights @ [complex(*r["coherence"]) for r in results]
+    return mean, counts, c
+
+
+for j in range(2):
+    mean, counts, c = area(j, 12)
+    coarse = area(j, 4)[2]
+    assert abs(c-coarse) < 1e-12
+    # Independent series for z=u*v. u uniform or density 2u. In the
+    # second shutter v runs 3→6 and 6→0 in duration ratio 1:2.
+    def moment(k):
+        if j == 0:
+            return (6**k if k%2 == 0 else 0)/(k+1)**2
+        return 2/(k+2)*((6**(k+1)-3**(k+1))/3+2*6**k)/(3*(k+1))
+    exact = sum((1j*K)**k*moment(k)/math.factorial(k) for k in range(15))
+    assert abs(c-exact) < 1e-12
+    assert abs(counts[0]/sum(counts)-(1-c.imag)/2) < 1e-12
+    assert abs(c-np.exp(1j*K*mean)) > 1e-4
+    records.append(dict(sensor=j, window_s=data["sensors"][j]["window_s"],
+                        mean_nm=float(mean), coherence=[float(c.real),float(c.imag)],
+                        expected_e=counts.tolist(), gap=float(abs(c-exact))))
+print(json.dumps(records))
