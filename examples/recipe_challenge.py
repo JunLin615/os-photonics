@@ -1,0 +1,44 @@
+"""A local search can amplify the cost of omitting angular extremes."""
+import json
+
+from os_photonics import solve
+from robust_dichroic import candidate
+
+
+def targets(angles, wavelengths):
+    def samples(values):
+        return [dict(wavelength_nm=w, angle_deg=a, polarization=p, weight=1)
+                for a in angles for w in values for p in ("s", "p")]
+
+    return [dict(id="pump", quantity="T", direction="min", weight=1, limit=0.15,
+                 reduction="worst", samples=samples([532])),
+            dict(id="signal", quantity="T", direction="max", weight=1, limit=0.70,
+                 reduction="mean", samples=samples(wavelengths))]
+
+
+def search(angles, test):
+    case = dict(task="recipe", source="synthetic D500", stack=candidate(500)["stack"],
+                groups=[list(range(i, 16, 2)) for i in (0, 1)],
+                allowed_materials=["H", "L"], steps_ticks=[4, 2, 1], quantum_nm=0.25,
+                max_evaluations=32, targets=targets(angles, range(550, 901, 50)),
+                scenarios=[dict(id="thin", relative=-0.01), dict(id="thick", relative=0.01)],
+                holdout_targets=targets(test, range(555, 900, 10)))
+    result = solve(case)["result"]
+    assert result["status"] == "coordinate_stationary" and result["training"]["meets_limits"]
+    binding = result["holdout"]["binding"]
+    assert binding["condition"] == "thin" and binding["target"] == "pump"
+    worst = result["holdout"]["cases"][1]["metrics"][0]
+    sample = case["holdout_targets"][0]["samples"][worst["worst_index"]]
+    print(json.dumps(dict(angles=angles, change_nm=[0.25*t for t in result["ticks"]],
+                          training_margin=result["training"]["binding"]["score"],
+                          challenge_margin=binding["score"], leakage=worst["worst"], sample=sample)))
+    return result, worst["worst"]
+
+
+if __name__ == "__main__":
+    narrow, failed = search([42, 45, 48], [40, 41, 43, 44, 46, 47, 49, 50])
+    assert narrow["ticks"] == [-8, -2] and abs(failed-0.196524725) < 1e-7
+    # The first challenge informed this redesign. Reserve new angles.
+    wide, checked = search([40, 42, 45, 48, 50], [40.125, 41.625, 44.875, 46.125, 48.625, 49.875])
+    assert wide["ticks"] == [-4, -1] and abs(checked-0.137845337) < 1e-7
+    assert wide["holdout"]["meets_limits"]
