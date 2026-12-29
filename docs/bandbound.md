@@ -293,3 +293,28 @@ spectral registration or an unknown total spectrum.
 联合界覆盖所有连续区间，避免只给最终选出的几个波段计算置信度。
 脚本用三组彼此独立的假设曝光量演示，输入取理想期望值四舍五入。
 不是随机样本或实测，也没有保证增加计数一定让某一次的下界变高。
+
+## Forward prediction through a calibrated slit / 仪器响应与候选膜系
+
+Run `python examples/slit_candidates.py` after installation. The input
+response_weight accepts the same nominal source and rows as a
+[calibrated slit](slitbound.md). Match range_nm to the whole profile.
+The effective weights already include illumination, optics and detector,
+so omit receiver. Apply shape allowances separately to observations via
+slitbound.calibration.effective. Compare those enlarged intervals to
+forward predictions using the **nominal** shape. Do not reapply a shape
+allowance to both sides. Use the retained enclosure even when the
+requested width has not been reached.
+
+Both air films have exact T=1 at 600 nm (n=2, d=150 or 300 nm).
+A narrow triangular reading with half-width 1 nm and absolute error
+0.0001 retains both. A calibrated 60 nm half-width at the same center
+gives predicted means near 0.991 and 0.967. Adding 0.03 of profile
+distance allowance prevents exclusion. The withheld 550 nm reading
+with half-width 2 nm probes the retained candidate independently.
+
+在同一中心波长更换标定狭缝，可利用带内曲率区分两个候选。脚本先以
+独立 Airy 积分生成配对均值 CSV，再按有效响应权重做连续积分包络。
+只用 600 nm 两个响应筛选，550 nm 读数始终留出。150 nm 与 300 nm
+膜层留出预测分别约 0.95725 和 0.85879。标定距离扩大后只能说两者
+均未排除，不保证每个候选与所有观测联合可行。
