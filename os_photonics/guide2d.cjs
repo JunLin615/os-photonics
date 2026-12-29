@@ -53,7 +53,8 @@ function termination(section) {
   const modes=jacobi(H.map((row,i)=>row.map((x,j)=>x/Math.sqrt(q[i]*q[j]))));
   const D=array(n,()=>array(n,()=>zero));
   let propagating=0, nearest_threshold=Infinity;
-  for (const {v,value} of modes) {
+  for (const mode of modes) {
+    const {v,value}=mode;
     // gamma + 1/gamma = 2 - (beta*d)^2. Choose outward current
     // or the smaller real root, including negative grid-scale roots.
     const c=1-value/2;
@@ -62,11 +63,12 @@ function termination(section) {
     const wave=Math.abs(c)<1;
     const gamma=wave ? [c,Math.sqrt(1-c*c)] :
       [1/(c+Math.sign(c)*Math.sqrt(c*c-1)),0];
+    mode.gamma=gamma;
     if (wave) ++propagating;
     for (let i=0;i<n;++i) for (let j=0;j<n;++j)
       D[i][j]=add(D[i][j],scale(gamma,v[i]*v[j]*Math.sqrt(q[j]/q[i])));
   }
-  return {D,propagating,evanescent:n-propagating,nearest_threshold};
+  return {D,modes,propagating,evanescent:n-propagating,nearest_threshold};
 }
 
 // Solve a block row against the following diagonal and source together.
@@ -90,7 +92,9 @@ function reduce(A,B) {
   return M.map(row=>row.slice(n));
 }
 
-module.exports=function guide2d(input) {
+module.exports=input=>solve(input,false);
+module.exports.box=input=>solve(input,true);
+function solve(input,box) {
   const {wavelength_nm,polarization,spacing_nm:h,dz_nm:d,index_grid:g,
     side='left',order=0,count=order+1}=input;
   const nx=g?.[0]?.length, nz=g?.length;
@@ -113,12 +117,42 @@ module.exports=function guide2d(input) {
     return {q,H};
   });
   const spec=i=>({wavelength_nm,polarization,spacing_nm:h,index_profile:g[i],count});
-  const launch=side==='left' ? 0 : nz-1;
-  const mode=fdfdmode(spec(launch)).modes.find(m=>m.order===order);
-  if (!mode) throw new RangeError('unresolved incident bound mode');
-  const u=mode.beta_rad_m*d*0.5e-9, ratio=Math.sqrt(1-u*u);
-  const injection=mode.fields[te?'E_V_m':'H_A_m'].map(([a])=>[0,-4*u*ratio*a/Math.sqrt(ratio)]);
   const leads=new Map([[0,termination(sections[0])],[nz-1,termination(sections.at(-1))]]);
+  const launch=side==='left' ? 0 : nz-1;
+  const drives=[], evanescent=[];
+  if (box) {
+    const flux=h*1e-9*(te ? 1/376.730313668 : 376.730313668)/(2*k*d);
+    for (const [l,lead] of leads) {
+      const q=sections[l].q;
+      const threshold=(k*d*Math.max(g[l][0],g[l].at(-1)))**2;
+      lead.modes.forEach(({v,value,gamma},index)=>{
+        const side=l===0?'left':'right';
+        if (index>=lead.propagating) {
+          evanescent.push({side,index,value,decay_per_step:Math.abs(gamma[0])});
+          return;
+        }
+        const phase_step_rad=Math.atan2(gamma[1],gamma[0]);
+        const f=v.map((x,i)=>x/Math.sqrt(q[i]));
+        const peak=f.reduce((j,x,i)=>Math.abs(x)>Math.abs(f[j]) ? i : j,0);
+        const scale=Math.sign(f[peak])/Math.sqrt(flux*gamma[1]);
+        const primary=f.map(x=>x*scale);
+        const projection=v.map((x,i)=>x*Math.sqrt(q[i])/scale);
+        const injection=primary.map(x=>[0,-2*gamma[1]*x]);
+        const kind=Math.abs(value-threshold)<1e-8*(k*d)**2 ? 'near_light_line' :
+          value>threshold ? 'guided' : 'box_radiation';
+        const basis={side,index,kind,value,phase_step_rad,discrete_beta_rad_m:phase_step_rad/d*1e9,
+          primary,reference_z_nm:l*d};
+        drives.push({launch:l,injection,projection,basis});
+      });
+    }
+    if (!drives.length || drives.length>32) throw new RangeError('need 1..32 propagating box channels');
+  } else {
+    const mode=fdfdmode(spec(launch)).modes.find(m=>m.order===order);
+    if (!mode) throw new RangeError('unresolved incident bound mode');
+    const u=mode.beta_rad_m*d*0.5e-9, ratio=Math.sqrt(1-u*u);
+    const injection=mode.fields[te?'E_V_m':'H_A_m'].map(([a])=>[0,-4*u*ratio*a/Math.sqrt(ratio)]);
+    drives.push({launch,injection});
+  }
   const link=array(nz-1,l=>sections[l].q.map((q,i)=>harmonic(q,sections[l+1].q[i])));
   const blocks=[];
   for (let l=0;l<nz;++l) {
@@ -132,20 +166,38 @@ module.exports=function guide2d(input) {
       return z;
     }));
     const B=array(nx,i=>{
-      let b=l===launch ? scale(injection[i],-q[i]) : zero;
-      if (l) b=sub(b,scale(blocks[l-1][i][nx],prev[i]));
-      return [...array(nx,j=>[j===i ? next[i] : 0,0]),b];
+      const rhs=drives.map(({launch,injection},j)=>{
+        let b=l===launch ? scale(injection[i],-q[i]) : zero;
+        if (l) b=sub(b,scale(blocks[l-1][i][nx+j],prev[i]));
+        return b;
+      });
+      return [...array(nx,j=>[j===i ? next[i] : 0,0]),...rhs];
     });
     blocks.push(reduce(A,B));
   }
-  const field=Array(nz);
-  for (let l=nz-1;l>=0;--l) {
-    const v=blocks[l].map(row=>row[nx]);
-    field[l]=l===nz-1 ? v : apply(blocks[l].map(row=>row.slice(0,nx)),field[l+1]).map((x,i)=>sub(v[i],x));
+  function recover(j) {
+    const field=Array(nz);
+    for (let l=nz-1;l>=0;--l) {
+      const v=blocks[l].map(row=>row[nx+j]);
+      field[l]=l===nz-1 ? v : apply(blocks[l].map(row=>row.slice(0,nx)),field[l+1]).map((x,i)=>sub(v[i],x));
+    }
+    return field;
   }
+  if (box) {
+    const columns=drives.map((drive,j)=>{
+      const field=recover(j);
+      return drives.map(({launch,projection},i)=>{
+        const total=field[launch].reduce((s,z,k)=>add(s,scale(z,projection[k])),zero);
+        return sub(total,[Number(i===j),0]);
+      });
+    });
+    return {basis:drives.map(d=>d.basis),evanescent,columns,
+      nearest_threshold:Math.min(...Array.from(leads.values(),lead=>lead.nearest_threshold))};
+  }
+  const field=recover(0), injection=drives[0].injection;
   const ghosts=new Map();
   function port(i) {
-    const {D,...spectrum}=leads.get(i);
+    const {D,modes,...spectrum}=leads.get(i);
     const exterior=apply(D,field[i]).map((v,j)=>i===launch ? add(v,injection[j]) : v);
     ghosts.set(i,exterior);
     const planes=i===0 ? [exterior,field[i]] : [field[i],exterior];
