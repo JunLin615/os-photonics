@@ -129,3 +129,34 @@ assert abs(changes[-1]-changes[0]-factor*sum(work)) < 1e-9
 assert changes[1] < 0 < changes[0] < changes[3] < changes[2]
 print(json.dumps(dict(signed_work_nm2=work, end_differences_K=changes,
                       joint_change_K=factor*sum(work))))
+
+
+# Heterogeneous carrier cells versus an explicit independent half-pitch input.
+laws = [dict(n=[1.5+i/20,.02+i*.005],dn_dK=0.,dk_dK=.001*(-1)**i) for i in range(8)]
+bits = [[i>>2,(i>>1)&1,i&1] for i in range(8)]
+split = dict(device, basis="incident",direction=[.6,0,.8],polarization=[.8,0,-.6],
+             nodes=4,cells=[dict(ijk=[0,0,0],octant_laws=laws)],refine_ijk=[[0,0,0]])
+direct = dict(split, pitch_nm=20,origin_nm=[10]*3,refine_ijk=[],
+              cells=[dict(law,ijk=b) for b,law in zip(bits,laws)])
+receiver = dict(case["grid"],shape=[1,1,2])
+def coupling(config, enable):
+    return steady_volume(dict(case,grid=receiver,
+                         optical=dict(optical,device=config,octant_heat=enable)))
+
+
+a, b = coupling(split,True), coupling(direct,False)
+assert a["status"] == b["status"] == "converged"
+assert a["mapping"]["source_ijk"] == b["mapping"]["source_ijk"] == bits
+for j, law in enumerate(laws):
+    assert abs(a["site_power_W"][j]-b["mapping"]["source_power_W"][j])<1e-20
+    temp = b["thermal_temperature_K"][j%2]
+    assert abs(a["returned_temperature_K"][j]-temp)<1e-9
+    assert abs(a["indices"][j][1]-law["n"][1]-law["dk_dK"]*(temp-300))<2e-12
+try:
+    coupling(split,False)
+except ValueError as error:
+    assert "octant_laws" in str(error)
+else:
+    raise AssertionError("lost child materials")
+print(json.dumps(dict(heterogeneous_W=a["mapping"]["total_W"],
+                      carrier_temperatures_K=a["thermal_temperature_K"])))

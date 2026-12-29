@@ -42,7 +42,9 @@ def steady_volume(case, *, thermal_solve=None):
     base = [] if sphere is not None else device["cells"]
     subgrid = optical.get("octant_heat", False)
     if any("n_octants" in c for c in base):
-        raise ValueError("provide one reference law per parent for thermal iteration")
+        raise ValueError("use octant_laws for child temperature feedback")
+    if not subgrid and any("octant_laws" in c for c in base):
+        raise ValueError("octant_laws require octant_heat")
     if subgrid:
         if sphere is not None or device.get("task")!="cubewave" or not device.get("refine_ijk"):
             raise ValueError("octant feedback needs refined cubes")
@@ -50,11 +52,20 @@ def steady_volume(case, *, thermal_solve=None):
         base, groups, expected, layout = [], [], [], []
         for i,parent in enumerate(parents):
             split = parent["ijk"] in device["refine_ijk"]
+            laws = parent.get("octant_laws")
+            if "octant_laws" in parent:
+                if (not split or not isinstance(laws, list) or len(laws) != 8 or
+                        any(k in parent for k in ("n", "dn_dK", "dk_dK", "thermal_index"))):
+                    raise ValueError("use eight child laws alone on a refined cube")
+                for law in laws:
+                    if not isinstance(law, dict) or set(law) not in (
+                            {"n", "dn_dK", "dk_dK"}, {"thermal_index"}):
+                        raise ValueError("expected a linear or tabulated child law")
             for j in range(8):
                 bits = [j>>2,(j>>1)&1,j&1]
                 expected.append([2*x+b for x,b in zip(parent["ijk"],bits)])
                 if j==0 or split:
-                    base.append(parent)
+                    base.append(parent if laws is None else dict(laws[j], ijk=parent['ijk']))
                     groups.append([])
                     layout.append(dict(ijk=parent["ijk"],octant=bits if split else None))
                 groups[-1].append(8*i+j)

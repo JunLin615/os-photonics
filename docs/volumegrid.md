@@ -271,3 +271,26 @@ by the reported fixed-point residual.
 均高于拐点。分别查表后求平均得到的 k 比先平均温度再查表高
 0.001(300.6−T冷)/6。该诊断用来发现需细化的区域，不能视为
 有效介质公式或器件响应的误差上界。部分球格仍用线性关系。
+
+### Heterogeneous child materials / 子格独立材料
+
+For steady_volume with a cubewave device and octant_heat enabled, a
+parent in refine_ijk can supply octant_laws in place of its material.
+Give eight entries in 4x+2y+z order, each either {thermal_index} or
+{n, dn_dK, dk_dK} with reference [n,k] and slopes per kelvin. The
+temperature range and reference kelvin value belong to the whole case.
+Each child receives its own overlap-weighted temperature, even if
+several children share a thermal bin. Without this option children inherit
+the parent law. The optical carrier affects phase, not the local heat
+density within a leaf. The thermal mesh and conductivity remain prescribed.
+
+Run `python examples/cube_depth.py` after installing OS Physics
+c02eef56d1c519d8b876d8063dbd834e85165fa2 and this package. The final
+synthetic 40 nm cube has eight distinct reference indices with alternating
+extinction slopes ±0.001/K. The comparison uses oblique carrier incidence,
+two thermal bins and an independent explicit 20 nm optical grid.
+
+在稳态热反馈中，对指定细分的格可用 octant_laws 代替父格材料。逐子格提供
+线性温度律或温度切片表，按 4x+2y+z 排列。必须启用 octant_heat。算例在
+斜入射下逐格比较热源功率、回传温度与消光系数。光学材料改变不会自动改变
+热导率。两种光学输入描述同一网格，不能据此证明收敛到连续解。
