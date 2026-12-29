@@ -9,6 +9,10 @@ const grid=x=>Array.from({length:3},()=>Array(12).fill([x,0]));
 const receive={na:0.9,inner_na:0.4,azimuth_rad:[0,Math.PI/2],ex:grid(0),ey:grid(1)};
 const q=rectopen({...input,receive}).receive_mode;
 console.log(q.eta,q.collected.stokes_W,q.delta_eta,q.basis_delta_eta);
+const launch={...receive,offset_nm:[180,-110,300],rotation_rad:0.4};
+const v=rectopen({...input,receive:launch}).receive_mode;
+const d=v.alignment;
+console.log(v.eta,d.phase_only_eta,d.rotation_eta,d.rotation_delta_rad,d.eta_gradient_per_nm);
 ```
 
 ## English
@@ -168,3 +172,50 @@ amplitude_sqrt_W，模方等于 guided_W。示例收集 0.130892 W，均匀 y �
 接收效率约 0.121306，角积分加密变化约 5.8×10⁻¹¹，导模阶数变化约 0.000186。
 两种差值均不能代替倏逝谱尾检验。测试含互补孔径功率闭合、镜像扇区交叉项变号
 和独立小 NA 斜率。
+
+## Alignment / 相位与偏振对准
+
+Set receive.offset_nm = [dx,dy,dz] or receive.rotation_rad to request
+receive_mode.alignment. Missing values default to zero. Translate the
+incoming beam relative to the fixed opening, with no change to angular
+support. For the outward direction d, the incoming wave is proportional
+to exp(−ik d·r). Translation by D adds exp(+ik d·D), k=2π n_exterior/λ₀.
+The axial carrier is retained. Rotate the transported Jones vector from
++x toward +y before projection. This is a polarization rotation about
+the optical axis, with the spatial pattern fixed.
+
+For a complex delivered amplitude A the derivative with respect to D_j
+inserts i k d_j in the same integral. amplitude_gradient_per_nm gives
+the three complex derivatives in √W/nm, and eta_gradient_per_nm gives
+2 Re(A* ∂A)/incident_W. delta_gradient_per_nm compares the two angular
+quadratures. phase_span_bound_rad bounds phase variation in a pixel.
+Above 2π, phase_sampling_warning flags possible aliasing. Subdivide
+pixels with their original values and recheck convergence before use.
+
+Two separate optima retain the supplied angular support and offset.
+
+* phase_only multiplies both components of each pixel by the same unit
+  phasor to align its complex contribution with the positive real axis.
+  Replay this object as receive to attain phase_only_eta with unchanged
+  incident power and local polarization.
+* rotation_delta_rad is the extra global rotation to add to rotation_rad.
+  The amplitude becomes A cos δ + B sin δ, where B uses the same input
+  rotated another π/2. The top eigenvalue of the real two-component
+  power form gives rotation_eta. rotation_contrast is its eigenvalue gap
+  in efficiency units. A gap below the numerical threshold gives a null
+  angle. This optimum leaves pixel phases unchanged.
+
+The example gives eta 0.074418, phase_only_eta 0.092224 and rotation_eta
+0.098856 at an added −0.520387 rad. Neither result assumes joint control.
+The existing matched output allows arbitrary complex vector pixel weights.
+
+设置 receive.offset_nm（入射光束相对固定开口的三轴位移，单位 nm）或
+receive.rotation_rad（入瞳偏振从 +x 向 +y 旋转，单位 rad）即可启用 alignment。
+缺省为零。位移相位采用上式正号，保留轴向载波，光束角域不变。
+复振幅和效率梯度均按 x、y、z 顺序返回。像元相位跨度上界超过 2π 时，
+须保持原场值细分像元并复核收敛。
+
+phase_only 保持各像元强度与偏振，只改变公共相位，可直接作为 receive 回放。
+rotation_delta_rad 则只给整体偏振的附加转角，相位不变；旋转不影响效率时
+角度返回 null。上例初始效率 0.074418，单独调整像元相位可达 0.092224，
+单独追加 −0.520387 rad 转角可达 0.098856。两项分别优化，不能叠加。

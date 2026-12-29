@@ -165,7 +165,7 @@ function analyze(w,h,g,n,L,tail,order) {
 
 // Contract a reciprocal incoming solid-angle power wave with the
 // actual outgoing solution. A pixel is constant in transported x/y.
-function receive(w,h,g,n,swap,solution,{na,inner_na=0,azimuth_rad,ex,ey},order) {
+function receive(w,h,g,n,swap,solution,{na,inner_na=0,azimuth_rad,ex,ey,offset_nm,rotation_rad},order,wavelength_nm) {
   const R=ex?.length,M=ex?.[0]?.length
   const valid=a=>Array.isArray(a)&&a.length===R&&a.every(row=>Array.isArray(row)&&row.length===M&&
     row.every(z=>Array.isArray(z)&&z.length===2&&z.every(Number.isFinite)))
@@ -176,6 +176,12 @@ function receive(w,h,g,n,swap,solution,{na,inner_na=0,azimuth_rad,ex,ey},order) 
         azimuth_rad.every(Number.isFinite)&&Math.abs(azimuth_rad[0])<=2*Math.PI&&
         azimuth_rad[1]>azimuth_rad[0]&&azimuth_rad[1]-azimuth_rad[0]<=2*Math.PI)))
     throw Error('Expected 0 <= inner_na < na and positive azimuth interval up to one turn')
+  const align=offset_nm!==undefined || rotation_rad!==undefined
+  const shift=offset_nm===undefined?[0,0,0]:offset_nm
+  const theta=rotation_rad===undefined?0:rotation_rad
+  if (!Array.isArray(shift)||shift.length!==3||!shift.every(Number.isFinite)||!Number.isFinite(theta))
+    throw new RangeError('Expected finite [dx,dy,dz] nm and polarization rotation in radians')
+  const ct=Math.cos(theta),st=Math.sin(theta),k=2*Math.PI*n/wavelength_nm
   const terms=basis(w,h,g,solution.harmonics)
   const field=solution.modes.map(({r},i)=>[r[0]+Number(!i),r[1]])
   const factor=Math.sqrt(w*h*n**3/terms[0].y[0])
@@ -186,19 +192,25 @@ function receive(w,h,g,n,swap,solution,{na,inner_na=0,azimuth_rad,ex,ey},order) 
   const start=azimuth_rad?azimuth_rad[0]:-dp/2
   const nodes=gauss(order,1),P=[],S=[]
   const accum=(v,x,a)=>{v[0]+=x[0]*a;v[1]+=x[1]*a}
-  const total=[0,0]
+  // Phase swing bound for any two points of one angular cell.
+  const span=k*(Math.hypot(shift[0],shift[1])*(Math.sqrt(2*dc)+dp*na/n)+Math.abs(shift[2])*dc)
+  if (!Number.isFinite(span)) throw new RangeError('Unresolved phase scale')
+  const total=[0,0],perpendicular=[0,0],dA=array(3,()=>[0,0])
+  let phaseSum=0
   let power=0,limit=0,cone=0,xx=0,yy=0,xy=0,spin=0,radial=0,azimuthal=0
   const cells=array(R,i=>array(M,j=>{
     const x=[0,0],y=[0,0]
     for(const [a,wa] of nodes)for(const [b,wb] of nodes) {
-      const c=top-dc*(i+a),phi=start+dp*(j+b),u=Math.cos(phi),v=Math.sin(phi)
+      // Smooth the square root at the pole for off-axis phase gradients.
+      const pole=align && i===0 && inner_na===0
+      const c=top-dc*(i+(pole?a*a:a)),phi=start+dp*(j+b),u=Math.cos(phi),v=Math.sin(phi)
       spectrum(terms,w,h,n*Math.sqrt(1-c*c),swap?v:u,swap?u:v,P,S)
       const p=[0,0],s=[0,0]
       for(let l=0;l<terms.length;l++) {
         accum(p,field[l],factor*P[l])
         accum(s,field[l],factor*S[l]*c*(swap?-1:1))
       }
-      const weight=wa*wb
+      const weight=wa*wb*(pole?2*a:1)
       const dw=weight*dc*dp
       const X=[u*p[0]-v*s[0],u*p[1]-v*s[1]],Y=[v*p[0]+u*s[0],v*p[1]+u*s[1]]
       radial+=dw*mag(p)**2
@@ -207,28 +219,60 @@ function receive(w,h,g,n,swap,solution,{na,inner_na=0,azimuth_rad,ex,ey},order) 
       yy+=dw*mag(Y)**2
       xy+=dw*(X[0]*Y[0]+X[1]*Y[1])
       spin+=dw*(X[0]*Y[1]-X[1]*Y[0])
-      accum(x,p,u*weight)
-      accum(x,s,-v*weight)
-      accum(y,p,v*weight)
-      accum(y,s,u*weight)
+      if (align) {
+        // Transpose the real Jones rotation onto the reciprocal kernel.
+        // Translating an incoming exp(-i k d.r) field by D adds +k d.D.
+        const sin=Math.sqrt(1-c*c),q=[k*sin*u,k*sin*v,k*c]
+        const phase=q[0]*shift[0]+q[1]*shift[1]+q[2]*shift[2]
+        const z=[Math.cos(phase),Math.sin(phase)]
+        const U=mul(z,X.map((a,l)=>ct*a+st*Y[l]))
+        const V=mul(z,Y.map((a,l)=>ct*a-st*X[l]))
+        accum(x,U,weight)
+        accum(y,V,weight)
+        const value=mul(U,ex[i][j])
+        accum(value,mul(V,ey[i][j]),1)
+        for (let l=0;l<3;l++) accum(dA[l],[-value[1],value[0]],dw*q[l])
+      } else {
+        accum(x,X,weight)
+        accum(y,Y,weight)
+      }
     }
     power+=dc*dp*(mag(ex[i][j])**2+mag(ey[i][j])**2)
     limit+=dc*dp*(mag(x)**2+mag(y)**2)
-    accum(total,mul(x,ex[i][j]),dc*dp)
-    accum(total,mul(y,ey[i][j]),dc*dp)
-    return [x,y]
+    const a=mul(x,ex[i][j])
+    accum(a,mul(y,ey[i][j]),1)
+    accum(total,a,dc*dp)
+    accum(perpendicular,mul(y,ex[i][j]),dc*dp)
+    accum(perpendicular,mul(x,ey[i][j]),-dc*dp)
+    const size=mag(a)
+    phaseSum+=size*dc*dp
+    return [x,y,size?[a[0]/size,-a[1]/size]:[1,0]]
   }))
   cone=radial+azimuthal
   const eta=mag(total)**2/power
   if(!(positive(power)&&positive(limit)&&eta<=limit+1e-9&&limit<=cone+1e-9&&cone<=1+1e-6))
     throw Error('Unresolved angular projection')
   const matched=k=>cells.map(row=>row.map(v=>[v[k][0]/Math.sqrt(limit),-v[k][1]/Math.sqrt(limit)]))
-  return {incident_W:power,guided_W:mag(total)**2,eta,pixel_limit:limit,cone_limit:cone,
+  const aperture={na,...(inner_na?{inner_na}:{}),...(azimuth_rad?{azimuth_rad}:{}),
+    ...(align?{offset_nm:shift,rotation_rad:theta}:{})}
+  let alignment
+  if (align) {
+    const cross=2*(total[0]*perpendicular[0]+total[1]*perpendicular[1])/power
+    const ortho=mag(perpendicular)**2/power
+    const gap=Math.hypot(eta-ortho,cross)
+    const correction=gap>1e-13*limit?Math.atan2(cross,eta-ortho)/2:null
+    const corrected=g=>cells.map((row,i)=>row.map((v,j)=>mul(v[2],g[i][j])))
+    alignment={phase_span_bound_rad:span,phase_sampling_warning:span>2*Math.PI,
+      amplitude_gradient_per_nm:dA,eta_gradient_per_nm:dA.map(([x,y])=>2*(x*total[0]+y*total[1])/power),
+      rotation_delta_rad:correction,rotation_eta:(eta+ortho+gap)/2,rotation_contrast:gap,
+      phase_only_eta:phaseSum**2/power,
+      phase_only:{...aperture,ex:corrected(ex),ey:corrected(ey)}}
+  }
+  return {...(align?{alignment}:{}),incident_W:power,guided_W:mag(total)**2,eta,pixel_limit:limit,cone_limit:cone,
     amplitude_sqrt_W:total,solid_angle_sr:dc*dp*R*M,
     collected:{radial_W:radial,azimuthal_W:azimuthal,x_W:xx,y_W:yy,
       stokes_W:[xx+yy,xx-yy,2*xy,2*spin]},
-    matched:{na,...(inner_na?{inner_na}:{}),...(azimuth_rad?{azimuth_rad}:{}),
-      ex:matched(0),ey:matched(1)}}
+    matched:{...aperture,ex:matched(0),ey:matched(1)}}
 }
 
 module.exports=function rectopen(input) {
@@ -249,9 +293,16 @@ module.exports=function rectopen(input) {
   const base=analyze(w,h,g,n,L-1,T*2,10)
   let receive_mode
   if(input.receive!==undefined) {
-    const calc=k=>receive(w,h,g,n,polarization==='Ex',fine,input.receive,k)
+    const calc=k=>receive(w,h,g,n,polarization==='Ex',fine,input.receive,k,wavelength_nm)
     const a=calc(3),b=calc(6)
-    const low=receive(w,h,g,n,polarization==='Ex',base,input.receive,6)
+    const low=receive(w,h,g,n,polarization==='Ex',base,input.receive,6,wavelength_nm)
+    if (b.alignment) {
+      b.alignment.delta_gradient_per_nm=b.alignment.eta_gradient_per_nm.map((x,i)=>
+        x-a.alignment.eta_gradient_per_nm[i])
+      b.alignment.delta_phase_only_eta=b.alignment.phase_only_eta-a.alignment.phase_only_eta
+      b.alignment.delta_rotation_eta=b.alignment.rotation_eta-a.alignment.rotation_eta
+      b.alignment.basis_delta_phase_only_eta=b.alignment.phase_only_eta-low.alignment.phase_only_eta
+    }
     const diff=q=>b.collected.stokes_W.map((x,i)=>x-q.collected.stokes_W[i])
     receive_mode={...b,delta_eta:b.eta-a.eta,delta_limit:b.pixel_limit-a.pixel_limit,
       delta_cone:b.cone_limit-a.cone_limit,delta_stokes_W:diff(a),
