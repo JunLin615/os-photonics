@@ -763,3 +763,38 @@ and [0.81522,0.83428]. Endpoint scans alone miss both.
 与 0.81522–0.83428 两段。只算两端或假设单调都会误判。输入需按入射
 功率归一化并含读数误差，输出为固定角谱上的保守可行外包。没有观测时
 仅给正向范围。内插界不含角谱截断、离散和仪器模型误差。
+
+### Shared readout calibration / 多角度共用读出标定
+
+```python
+from os_photonics.coherence import angle_intervals
+scan = {"task":"walkoff","waist_nm":100000,"source":"synthetic","stack":{"substrate_n":3,"wavelength_nm":532,"substrate_thickness_nm":107.32360305776318,"coherence":0.5,"polarization":"s"},"angular_samples":64,"slit_nm":[-400000,400000],"slit_coherence":{"source":"synthetic","range":[0,1]}}
+rows = [dict(angle_deg=0, reading=[.610,.611], source="synthetic zero"),
+        dict(angle_deg=50, reading=[.447,.448], source="synthetic tilt")]
+fit = angle_intervals(scan, rows, gain=[.99,1.01], background=[-.03,.03],
+                      source="synthetic common")
+print(fit["status"], fit.get("possible"), fit.get("sufficient"))
+```
+
+Assume one μ, positive gain G and signed residual offset B for all
+readings. Values are dimensionless ratios from a common incident power
+normalization. Only the angle varies. The instrument reports G T + B.
+At μ=106/128 each reading can be explained with its own allowed offset
+at unit gain. A common offset would cancel in the difference. The
+predicted difference 0.13611 even multiplied by 1.01 falls below the
+observed minimum 0.162. The shared model still admits μ=21/128.
+
+Within each coherence bin let F be the linear interpolant and E its
+error allowance. Set y=1/G. For reading [l,h], require
+ly−F−E ≤ By ≤ hy−F+E and bound By by the two background limits
+times y. Compare every lower with every upper and clip the rectangle
+of local interpolation fraction and y. Project surviving polygons and
+merge adjacent intervals. possible is the resulting necessary set.
+Reverse the sign of E for sufficient, an inner set on the fixed angular
+grid. The gap can contain either outcome. No angular convergence,
+floating point enclosure or statistical confidence guarantee.
+
+观测量为 G T + B，所有角度共用增益、相干度和扣除后残余背景。应独立
+确认这个假设。示例中分别调整背景可使高相干分支符合两条读数，但同一个
+背景在作差后抵消，高分支被排除。possible 为外包，sufficient 为内包。
+两者之间保留未决。最多 12 条读数，角谱未通过采样检查时不作排除。

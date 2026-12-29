@@ -1664,3 +1664,22 @@ coherence_fit = solve(two_intervals)["result"]["angular"]["slit_coherence"]
 a, b = coherence_fit["possible"]
 assert .15<a[0]<a[1]<.18 and .81<b[0]<b[1]<.84
 print("Coherence intervals",a,b)
+
+from os_photonics.coherence import angle_intervals
+
+scan = {"task":"walkoff","waist_nm":100000,"source":"synthetic","stack":{"substrate_n":3,"wavelength_nm":532,"substrate_thickness_nm":107.32360305776318,"coherence":0.5,"polarization":"s"},"angular_samples":64,"slit_nm":[-400000,400000],"slit_coherence":{"source":"synthetic","range":[0,1]}}
+observations = [dict(angle_deg=0,reading=[.610,.611],source="synthetic zero"),
+                dict(angle_deg=50,reading=[.447,.448],source="synthetic tilt")]
+calibration = dict(gain=[.99,1.01],background=[-.03,.03],source="synthetic common")
+shared = angle_intervals(scan, observations, **calibration)
+assert shared["status"]=="sampled"
+def contains(intervals, value):
+    return any(lo<=value<=hi for lo,hi in intervals)
+assert contains(shared["sufficient"],21/128)
+assert not contains(shared["possible"],106/128)
+# At unit gain independent offsets can explain the high branch in each row.
+for curve, row in zip(shared["curves"], observations):
+    assert abs(sum(row["reading"])/2-curve["samples"][106])<.03
+conflict = [observations[0],dict(observations[0],reading=[.59,.60])]
+assert angle_intervals(scan,conflict,**calibration)["status"]=="inconsistent"
+print("Shared calibration", shared["possible"], shared["sufficient"])
