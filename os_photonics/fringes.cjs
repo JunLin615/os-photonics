@@ -31,7 +31,7 @@ module.exports=function fringes({source,frame,positive,range_nm,stationary,chann
     ok(label(id)&&!ids.has(id)&&label(calibration)&&Number.isFinite(w)&&w>0&&
       Number.isFinite(z)&&Math.abs(z)<1e5&&Number.isFinite(e)&&e>=0&&
       Object.keys(c).every(k=>["id","wavelength_nm","zero_rad","zero_error_rad",
-        "calibration","frames","cross_limit_W","motion"].includes(k)),
+        "calibration","frames","cross_limit_W","motion","offset_drift"].includes(k)),
       "Supply calibrated phases at fixed vacuum wavelengths")
     ids.add(id)
     const p=w/2
@@ -56,7 +56,7 @@ module.exports=function fringes({source,frame,positive,range_nm,stationary,chann
       })
     }else ok(!motion||frames.every(f=>f.modulation===undefined),"Avoid duplicate phase correction")
     if(reason){reports.push({id,period_nm:p,used:false,reason});continue}
-    const fit=phasefit({source,stationary,frames:readings,cross_limit_W})
+    const fit=phasefit({source,stationary,frames:readings,cross_limit_W,offset_drift:c.offset_drift})
     const row={id,fit,period_nm:p,...(steps?{steps}:{})}
     reports.push(row)
     if(motion!==undefined){
