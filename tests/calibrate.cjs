@@ -21,3 +21,18 @@ near(result.scores.find(s=>s.index===0).holdout_chi2,1296);
 near(result.scores.find(s=>s.index===1).holdout_chi2,0);
 const mixed = {...probe,samples:[...probe.samples,{...sample,weight:3}]};
 near(solve({...request,probes:[mixed]}).predictions[0].span,0.09);
+
+const associated = {...request,observations:[
+  {...row,value:0.01},{...row,id:"c",value:0.02},request.observations[1]],
+  correlations:{fit:{order:["c","a"],matrix:[[1,0.5],[0.5,1]]}}};
+const score = req=>solve(req).scores.find(s=>s.index===0).fit_chi2;
+near(score(associated),4);
+near(score({...associated,correlations:{}}),5);
+near(score({...associated,observations:associated.observations.slice().reverse()}),4);
+for (const order of [["a","c"],["a","b"]]) {
+  let rejected=false;
+  try {
+    score({...associated,correlations:{fit:{order,matrix:[[1,1],[1,1]]}}});
+  } catch(e) { rejected=/correlation/.test(e.message); }
+  if (!rejected) throw Error("accepted singular or leaked correlation");
+}

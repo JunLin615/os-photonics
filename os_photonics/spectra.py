@@ -61,6 +61,26 @@ def read_spectrum(path, *, source, specimen, instrument, kind, wavelength_unit,
                 input_wavelength_unit=wavelength_unit, input_power_unit=power_unit)
 
 
+def observations(table, *, split, quantity):
+    """Convert one fully assigned table to point-kernel calibration rows."""
+    if split not in ("fit", "holdout") or quantity not in ("R", "T"):
+        raise ValueError("provide the data split and one power quantity")
+    result = []
+    for row in table["rows"]:
+        sigma = row.get("sigma_" + quantity)
+        if quantity not in row or sigma is None or sigma <= 0:
+            raise ValueError(f"missing {quantity} or positive uncertainty at line {row['line']}")
+        pol = row["polarization"]
+        polarizations = ("s", "p") if pol == "unpolarized" else (pol,)
+        samples = [dict(wavelength_nm=row["wavelength_nm"], angle_deg=row["angle_deg"],
+                        polarization=p, weight=1/len(polarizations)) for p in polarizations]
+        result.append(dict(id=f"{table['raw_sha256']}/{row['line']}/{quantity}",
+                           split=split, kind=table["kind"], source=table["source"],
+                           specimen=table["specimen"], instrument=table["instrument"],
+                           quantity=quantity, value=row[quantity], sigma=sigma, samples=samples))
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path")

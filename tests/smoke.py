@@ -113,3 +113,21 @@ sample = solve(dict(task="beam", source="synthetic", spectrum=spectrum,
 assert sample["samples"][0]["R"] is None
 assert sample["samples"][0]["sigma_T"] == 0.002
 assert sample["bands"]["pump"]["transmission_bounds"] == [0.03, 0.03]
+
+from os_photonics.spectra import observations
+
+rows = observations(spectrum, split="fit", quantity="T")
+assert len(rows[0]["samples"]) == 2
+ids = [row["id"] for row in rows]
+calibration = dict(task="calibrate", candidates=[dict(substrate_n=1, layers=[])],
+                   delta_chi2=0, observations=rows,
+                   correlations={"fit": dict(order=ids, matrix=[[1, 0.5], [0.5, 1]])})
+chi = solve(calibration)["result"]["scores"][0]["fit_chi2"]
+assert abs(chi - (485**2 - 485*62 + 62**2)/0.75) < 1e-8
+try:
+    solve(dict(calibration, observations=rows + observations(spectrum, split="holdout",
+                                                           quantity="T")))
+except ValueError as exc:
+    assert "reused" in str(exc)
+else:
+    raise AssertionError("same spectrum leaked into holdout")
