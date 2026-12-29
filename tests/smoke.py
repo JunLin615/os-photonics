@@ -181,3 +181,7 @@ assert abs(by_name["taper"]["retained_fraction"] - 1) < 1e-9
 near, far = by_name["nearfield"]["samples"]
 assert near["far"]["E_error"]["relative"] > 1
 assert far["far"]["E_error"]["relative"] < 0.01
+
+uncertainty = sample["bands"]["pump"]["uncertainty"]
+assert uncertainty["T"]["sigma_W"] == 0.002
+assert uncertainty["R"]["sigma_W"] is None

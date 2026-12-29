@@ -7,6 +7,45 @@ function check(ok, msg) {
   if (!ok) throw new RangeError(msg);
 }
 
+// Reusing a recorded coefficient across rays reuses its error as well.
+// Across distinct rows optionally separate common signed error components
+// (one per unit-variance latent variable) from independent residuals.
+function uncertainty(weights,key,missing_W) {
+  const shared = new Map();
+  let independent = 0, residual = 0, upper = 0, no_sigma_W = 0, count = 0;
+  for (const [row,power] of weights) {
+    if (row[key]==null) continue;
+    const sigma = row["sigma_"+key];
+    const components = row["shared_"+key] ?? {};
+    check(typeof components==="object" && !Array.isArray(components),"invalid error components");
+    if (sigma==null) {
+      check(!Object.keys(components).length,"shared errors require a total sigma");
+      no_sigma_W += power;
+      continue;
+    }
+    check(Number.isFinite(sigma) && sigma>=0, "invalid power uncertainty");
+    let common = 0;
+    for (const [name,coefficient] of Object.entries(components)) {
+      check(name.trim() && Number.isFinite(coefficient), "invalid shared error");
+      common = Math.hypot(common,coefficient);
+      shared.set(name,(shared.get(name)??0)+power*coefficient);
+    }
+    check(common<=sigma*(1+1e-12), "shared errors exceed row uncertainty");
+    const ratio = sigma>0 ? common/sigma : 0;
+    residual = Math.hypot(residual,power*sigma*Math.sqrt(Math.max(0,1-ratio*ratio)));
+    independent = Math.hypot(independent,power*sigma);
+    upper += power*sigma;
+    count++;
+  }
+  const complete = missing_W===0 && no_sigma_W===0;
+  let combined = residual;
+  for (const c of shared.values()) combined = Math.hypot(combined,c);
+  return {rows_with_sigma:count,no_sigma_W,missing_W,complete,
+    sigma_W:complete ? combined : null,
+    independent_rows_W:complete ? independent : null,
+    arbitrary_correlation_upper_W:complete ? upper : null};
+}
+
 // Incoherent quadrature over user-supplied incident power samples.
 // Measured power responses are used only at the recorded conditions.
 function beam({stack, spectrum, rays, source, summary=false}) {
@@ -18,7 +57,7 @@ function beam({stack, spectrum, rays, source, summary=false}) {
       && typeof spectrum.source==="string" && spectrum.source.trim()
       && Array.isArray(spectrum.rows), "missing spectral provenance");
   }
-  const bands = new Map();
+  const bands = new Map(), rowWeights = new Map();
   const points_m = [], power_W = [];
   const samples = rays.map(ray=>{
     const {wavelength_nm:w,angle_deg:a,polarization:p,power_W:P,point_m:x,band} = ray;
@@ -56,6 +95,11 @@ function beam({stack, spectrum, rays, source, summary=false}) {
       check(rows.length===1 && (R!==null || T!==null)
         && [R,T].every(v=>v===null || (Number.isFinite(v) && v>=0 && v<=1))
         && (R??0)+(T??0)<=1+1e-12, "ambiguous or inconsistent power data");
+      if (!computed) {
+        if (!rowWeights.has(sum)) rowWeights.set(sum,new Map());
+        const weights = rowWeights.get(sum);
+        weights.set(rows[0],(weights.get(rows[0])??0)+P);
+      }
       result = {...(computed ? rows[0] : {}),R,T,sigma_R,sigma_T,r:null,t:null,A:null};
     }
     if (result.R===null) {
@@ -71,6 +115,11 @@ function beam({stack, spectrum, rays, source, summary=false}) {
     return summary ? null : result;
   });
   for (const s of bands.values()) {
+    if (spectrum && spectrum.kind!=="calculated") {
+      const weights = rowWeights.get(s) ?? new Map();
+      s.uncertainty = {R:uncertainty(weights,"R",s.unknown_R_W),
+        T:uncertainty(weights,"T",s.unknown_T_W)};
+    }
     s.transmission_bounds = [s.transmitted_W/s.incident_W,
       (s.transmitted_W+s.max_missing_T_W)/s.incident_W];
     s.reflection_bounds = [s.reflected_W/s.incident_W,
