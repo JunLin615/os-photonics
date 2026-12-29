@@ -38,3 +38,20 @@ persist despite a power residual below 1 pW.
 球谐基投影入射角谱，吸收和散射分模式计算，再独立积分整个出射角谱。
 球体必须放在焦点。算例中方位偏振的轴心电场相消，但有限球仍吸收约
 49.85 nW。对照体素网格的差异反映空间近似，功率闭合不足以验证精度。
+
+## Interior Joule heating / 内部焦耳热
+
+Set interior_nodes (2–64 Gauss points each in radius and cos θ) when both
+external and internal size parameter magnitudes are ≤ 8. With ψ=z j_l,
+ξ=x h_l^(1), z=mx and relative index m, the regular electric and magnetic
+coefficients are respectively i m/(m ψ ξ′−ψ′ ξ) and i m/(ψ ξ′−m ψ′ ξ).
+The incident electric multipoles carry 4π i^(l−1), magnetic 4π i^l.
+Sum their complex fields before squaring. With λ in the background medium,
+multiply by (P/λ²)(2π/λ) Im(m²) for local heat density. No normalization
+to the independently obtained far-field loss is applied.
+
+inside.rings 每项是绕 +z 的积分环，rho_nm、z_nm 为圆柱坐标，volume_nm3 为积分权重，
+density_W_m3 为采样密度，watts 为加权功率。积分环并非有限体积单元。
+error_W 为体积分减远场吸收。centroid_z_nm 和 rms_rho_nm 为吸收加权轴向质心与横向均方根半径，
+无吸收时返回 null。应分别加密内部积分、入瞳角度和多极阶数。
+[热学对照](../examples/focused_volume.py) 将均温偏差分解为总功率、源质心、网格映射和导热残差。

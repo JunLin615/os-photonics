@@ -150,3 +150,5 @@ module.exports = function mie({
     Qext,Qsca,Qabs,extinction_nm2,scattering_nm2,absorption_nm2,balance_error_nm2,
     integrated_nm2,angular_error_nm2,angular,terms}
 }
+
+module.exports.external=external

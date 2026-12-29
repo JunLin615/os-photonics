@@ -9,8 +9,12 @@ source = "synthetic centered sphere, uniform angular intensity"
 sphere = dict(radius_nm=60, n=[1.5, 0.01])
 for basis in ("radial", "azimuthal"):
     focus = dict(power_W=0.001, na=0.8, basis=basis)
-    exact = solve(dict(task="miefocus", source=source, wavelength_nm=532,
-                       **sphere, **focus))["result"]["absorbed_W"]
+    analytic = solve(dict(task="miefocus", source=source, wavelength_nm=532,
+                       interior_nodes=16, **sphere, **focus))["result"]
+    exact = analytic["absorbed_W"]
+    z = analytic["inside"]["centroid_z_nm"]*1e-9
+    assert abs(analytic["inside"]["error_W"]/exact) < 1e-11
+    analytic_rise = (radius+z)*exact/(area*k)
     for d in (3, 5):
         device = dict(task="voxeliter", wavelength_nm=532,
                       sphere=dict(sphere, diameter_cells=d))
@@ -32,6 +36,9 @@ for basis in ("radial", "azimuthal"):
             ref = (radius+m["centroid_m"][2])*watts/(area*k)
             bias = m["shift_m"][2]*watts/(area*k)
             assert abs(rise-ref-bias) < 1e-8
+            scale_bias = (radius+z)*(watts-exact)/(area*k)
+            spatial_bias = (m["centroid_m"][2]-z)*watts/(area*k)
+            assert abs(rise-analytic_rise-scale_bias-spatial_bias-bias) < 1e-8
             error = watts/exact-1
             if d == 3:
                 coarse = abs(error)
@@ -39,4 +46,5 @@ for basis in ("radial", "azimuthal"):
                 assert abs(error) < coarse
             print(json.dumps(dict(basis=basis, d=d, n=n, mie_W=exact, absorbed_W=watts,
                                   optical_relative=error, mean_rise_K=rise, map_bias_K=bias,
-                                  moment_residual_K=rise-ref-bias)))
+                                  analytic_K=analytic_rise, power_bias_K=scale_bias,
+                                  spatial_bias_K=spatial_bias, moment_residual_K=rise-ref-bias)))
