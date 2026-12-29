@@ -101,7 +101,7 @@ function backside(input,moments=false) {
       if(!Number.isInteger(count)||count<1||count>4096)throw new RangeError("require 1 to 4096 depth cells");
       const total_nm=[...layers,...back_layers].reduce((v,l)=>v+l.thickness_nm,d);
       const dx=total_nm/count, fractions=Array(count).fill(0);
-      let start=0;
+      let start=0,moment_nm=0;
       function deposit(length,loss){
         const end=start+length;
         if(!Number.isFinite(end)||(length>0&&end===start))throw Error("unresolved depth coordinate");
@@ -122,24 +122,41 @@ function backside(input,moments=false) {
             return scale([Math.cos(q[0]*t),Math.sin(q[0]*t)],Math.exp(-q[1]*t));
           };
           const work=(plus,minus)=>realInner(add(plus,minus),mul(y,add(plus,scale(minus,-1))))/h;
-          function flux(x){
-            const left=phase(x),right=phase(length-x);
+          function combine(left,right,work){
             const u=mul(f.forward_left,left),v=mul(f.backward_right,right);
             if(!b)return entry*work(u,v)/ratio;
             const a=mul(b.backward_right,left),c=mul(b.forward_left,right);
             return work(add(u,mul(incomingMean,a)),add(v,mul(incomingMean,c)))+
               residualPower*work(a,c)/ratio;
           }
+          const flux=x=>combine(phase(x),phase(length-x),work);
+          // Integrate normal flux analytically. Traveling terms decay
+          // exponentially. Mixed terms oscillate about the film center.
+          const t=2*Math.PI*length/wavelength_nm,a=t*q[0],z=t*q[1];
+          const decay=z?-Math.expm1(-2*z)/(2*z):1;
+          const crossWeight=Math.exp(-z)*(a?Math.sin(a)/a:1);
+          const mean=combine([1,0],[1,0],(u,v)=>{
+            const direct=work(u,[0,0])+work([0,0],v);
+            return decay*direct+crossWeight*(work(u,v)-direct);
+          });
+          const initial=flux(0);
+          moment_nm+=(total_nm-start-length)*(initial-flux(length))+length*(initial-mean);
           deposit(length,(l,r)=>flux(l)-flux(r));
         });
       }
       face(front,layers,1,reverse);
+      const tau=-exponent;
+      const mean=tau?-Math.expm1(-tau)/tau:1;
+      const outward=tau<1e-4?tau*(.5+tau*(-1/6+tau/24)):1-mean;
+      const inward=tau<1e-4?tau*(.5+tau*(-1/3+tau/8)):mean-P;
+      moment_nm+=(total_nm-start-d)*substrate_A+d*forwardPower*(outward+back.R*P*inward);
       deposit(d,(l,r)=>forwardPower*(-Math.expm1(exponent*((r-l)/d)))*
         (Math.exp(exponent*(l/d))+back.R*P*Math.exp(exponent*((d-r)/d))));
       face(back,back_layers,forwardPower*P);
       const error=sum(fractions)-A;
-      if(!Number.isFinite(error))throw Error("nonfinite plate depth loss");
-      extra.depth={total_nm,spacing_nm:dx,fractions,closure:error};
+      const midpoint_nm=fractions.reduce((s,v,i)=>s+v*(count-i-.5)*dx,0);
+      if(![error,moment_nm,midpoint_nm].every(Number.isFinite))throw Error("nonfinite plate depth loss");
+      extra.depth={total_nm,spacing_nm:dx,fractions,closure:error,moment_nm,midpoint_nm};
     }
   }
   return {...extra,

@@ -120,10 +120,16 @@ with session() as run:
             moment = sum((i+.5)*dz*p for i,p in enumerate(watts))
             rise = answer["temperature_K"][-1]-sink
             assert abs(rise-moment/(area*k))<1e-8
-            series.append(dict(count=count,rise_K=rise,location_bound_K=.5*dz*sum(watts)/(area*k)))
+            continuous = power*bins["moment_nm"]*1e-9/(area*k)
+            midpoint = power*bins["midpoint_nm"]*1e-9/(area*k)
+            assert abs(midpoint-rise) < 1e-8
+            assert abs(midpoint-continuous) <= .500001*dz*sum(watts)/(area*k)
+            series.append(dict(count=count,rise_K=rise,continuous_K=continuous,
+                               mapping_error_K=midpoint-continuous,location_bound_K=.5*dz*sum(watts)/(area*k)))
         if sample is slab:
             # Integral of (d-x) alpha exp(-alpha x) from 0 to d, alpha*d=1.
             exact = power*1e-3*exp(-1)/(area*k)
+            assert abs(continuous-exact)<1e-12
             errors = [abs(row["rise_K"]-exact) for row in series]
             assert all(3.9 < a/b < 4.1 for a,b in zip(errors,errors[1:]))
         print(json.dumps(dict(plate_power_W=sum(watts),plate_depth=series)))
