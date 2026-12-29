@@ -1606,3 +1606,20 @@ for key in ("selected","mode"):
         assert abs(observed[key+"_W"]-value)<1e-27
         assert 1.449999e-16<observed["collected_W"]<1.460001e-16
 print("Aperture strip",limit)
+
+from tempfile import TemporaryDirectory
+from os_photonics import cubepolar
+
+with TemporaryDirectory() as root:
+    saved = Path(root)/"response.json"
+    command = [sys.executable,"-I","-m","os_photonics.cubepolar"]
+    seed = dict(request=aperture,input_x=[1,0,0],source="synthetic 40 nm cube")
+    saved.write_text(subprocess.check_output(command,input=json.dumps(seed),text=True),encoding="utf-8")
+    queries = [{"ensemble":[[1,[.8,0],[.36,-.48]]]},{"xx":.5,"xy":[0,0]},
+               {"collected_range_W":[1.45e-16,1.46e-16],"source":"synthetic 40 nm cube"}]
+    # -I -S excludes the caller directory and installed site packages.
+    reader = [sys.executable,"-I","-S",cubepolar.__file__,str(saved)]
+    responses = json.loads(subprocess.check_output(reader,input=json.dumps(queries),text=True))
+    assert responses == [pure, coherency_bounds(packet,.5,0), limit]
+    bad = subprocess.run(reader,input='{"wavelength_nm":633}',text=True,capture_output=True)
+    assert bad.returncode and not bad.stdout and "expected ensemble" in bad.stderr
