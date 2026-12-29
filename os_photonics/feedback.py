@@ -33,6 +33,20 @@ def steady(case, *, thermal_solve=None):
         dt = temperature - reference
         layers = []
         for layer in case["stack"]["layers"]:
+            if "thermal_index" in layer:
+                if any(key in layer for key in ("n", "dn_dK", "dk_dK")):
+                    raise ValueError("conflicting thermal index laws")
+                spec = layer["thermal_index"]
+                planes = spec["planes"]
+                if not planes or planes[0]["temperature_K"] > low or planes[-1]["temperature_K"] < high:
+                    raise ValueError("temperature planes must span the declared material domain")
+                scale = 1 + dt*layer["expansion_per_K"]
+                if not (0 < scale < math.inf):
+                    raise ValueError("invalid thickness expansion")
+                layers.append(dict(n=dict(model="temperature", thermal_index=spec,
+                                          temperature_K=temperature),
+                                   thickness_nm=layer["thickness_nm"]*scale))
+                continue
             n, k = layer["n"]
             layers.append(dict(n=[n + dt*layer["dn_dK"], k + dt*layer["dk_dK"]],
                                thickness_nm=layer["thickness_nm"] *

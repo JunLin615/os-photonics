@@ -24,3 +24,11 @@ for (const material of [{...n,terms:[[1,250000]]},{...n,valid_nm:[600,800]}]) {
   try {solve({...test,material});} catch (e) {rejected=true;}
   if (!rejected) throw Error("accepted invalid dispersion");
 }
+
+const layer=require("../examples/thermal_planes.json").stack.layers[0]
+const medium={model:"temperature",temperature_K:310,thermal_index:layer.thermal_index}
+const row=solve({...test,material:medium,wavelengths_nm:[500]}).samples[0]
+near(row.index[0],1.6)
+near(row.index[1],.02)
+near(row.thermal_sample.upper_weight,.5)
+near(row.alpha_power_m_inv,4*Math.PI*.02/500e-9,1e-8)

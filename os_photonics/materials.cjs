@@ -14,6 +14,7 @@ function index(n) {
 // Piecewise linear interpolation of n and k in vacuum wavelength.
 function material(spec, w) {
   check(Number.isFinite(w) && w>0,"positive vacuum wavelength required");
+  if (spec?.model==="temperature") return temperature(spec,w).index;
   if (spec?.model) return analytic(spec,w).index;
   if (!spec?.samples) return index(spec);
   const rows = spec.samples;
@@ -29,6 +30,13 @@ function material(spec, w) {
   if (x===w) return [n,k];
   const [u,a,b] = rows[j-1];
   return [a+(n-a)*(w-u)/(x-u), b+(k-b)*(w-u)/(x-u)];
+}
+
+function temperature(spec,w) {
+  check(Object.keys(spec).every(k=>["model","thermal_index","temperature_K"].includes(k)),
+    "Specify temperature and thermal_index only");
+  const {n,thermal_sample}=require("./thermalindex.cjs")(spec.thermal_index,w,spec.temperature_K);
+  return {index:index(n),thermal_sample};
 }
 
 function analytic(spec,w) {
@@ -69,7 +77,8 @@ module.exports = function materials({material:spec,wavelengths_nm}) {
   check(Array.isArray(wavelengths_nm) && wavelengths_nm.length, "missing wavelengths");
   return {samples:wavelengths_nm.map(wavelength_nm=>{
     check(Number.isFinite(wavelength_nm) && wavelength_nm>0,"invalid vacuum wavelength");
-    const result = spec?.model ? analytic(spec,wavelength_nm) : {index:material(spec,wavelength_nm)};
+    const result = spec?.model==="temperature" ? temperature(spec,wavelength_nm) :
+      spec?.model ? analytic(spec,wavelength_nm) : {index:material(spec,wavelength_nm)};
     const [n,k] = result.index;
     return {wavelength_nm,...result,epsilon_r:[n*n-k*k,2*n*k],
       alpha_power_m_inv:4*Math.PI*k*1e9/wavelength_nm};
