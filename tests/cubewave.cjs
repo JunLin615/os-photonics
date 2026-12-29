@@ -95,3 +95,21 @@ near(split.children[7].center_nm[0],20,1e-12)
 let invalid=false
 try { wave({...pair,refine_ijk:[[0,0,1]]}) } catch(e) { invalid=e instanceof RangeError }
 check(invalid,'reject unoccupied refinement')
+
+// An independent global subdivision must recover the signed dual sum.
+// The larger raw residual and the larger absorption work need not coincide.
+const goalInput={...pair,refine_ijk:[],nodes:4,spatial_check:true,absorption_goal:true}
+const dualRun=wave(goalInput),report=dualRun.diagnostics.spatial
+const uniform=wave({...pair,nodes:4,refine_ijk:pair.cells.map(c=>c.ijk)})
+near(report.goal.delta_nm2,uniform.absorption_nm2-dualRun.absorption_nm2,1e-8)
+near(report.goal.closure_nm2,0,1e-9)
+check(report.cells[0].residual_rms<report.cells[1].residual_rms&&
+  report.cells[0].absorption_work_nm2>report.cells[1].absorption_work_nm2,'goal ordering')
+const carrier={...goalInput,cells:pair.cells.slice(0,1),basis:'incident',
+  direction:[.6,0,.8],polarization:[.8,0,-.6],background_n:1.2}
+const nested=wave(carrier)
+const direct=wave({...carrier,pitch_nm:40,origin_nm:[-20,-20,-20],absorption_goal:false,
+  spatial_check:false,cells:Array.from({length:8},(_,i)=>({ijk:[i>>2,i>>1&1,i&1],n:[3,.1]}))})
+near(nested.diagnostics.spatial.goal.delta_nm2,direct.absorption_nm2-nested.absorption_nm2,1e-8)
+near(nested.diagnostics.spatial.goal.closure_nm2,0,1e-9)
+near(wave({...spatial,absorption_goal:true}).diagnostics.spatial.goal.delta_nm2,0,1e-14)

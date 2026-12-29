@@ -270,3 +270,35 @@ amplitude at both pitches. Tests omit the larger spatial sweep.
 上表对照为合成计算。按残差选择 x = 80 nm 格，九个叶格的相对复场差异从
 33.59% 降至 23.48%。若主要关心吸收，细分高折射率格更接近参考结果。
 54 格对照本身尚未证明收敛，不能用总功率闭合代替场误差检查。
+
+### Absorption-weighted residual / 吸收目标加密
+
+With spatial_check enabled, set absorption_goal to true to solve two
+extra linear systems on the existing virtual child mesh (same limits).
+For example, pipe this line to the installed CLI in JSONL mode.
+
+```json
+{"task":"cubewave","wavelength_nm":532,"pitch_nm":80,"cells":[{"ijk":[0,0,0],"n":[3,0.1]},{"ijk":[1,0,0],"n":[1.3,0.02]}],"spatial_check":true,"absorption_goal":true}
+```
+
+Let u be the lifted parent solution, A the child operator, r = b − Au.
+Solve Ae = r, then Aᴴz = W(2u+e), with real diagonal
+W = k (d/2)³ Im χ. The difference in total absorption between meshes is
+Re(zᴴr), including the quadratic term eᴴWe. diagnostics.spatial.goal
+reports this change from direct field energies (delta_nm2), signed dual
+sum minus that change (closure_nm2), and both relative linear residuals.
+Each spatial.cells entry reports absorption_work_nm2 for the residual
+components in that parent. A lossless neighbor can influence distant
+absorption. Contributions can cancel. Check spatial and linear diagnostics
+before ranking magnitudes. The extra solves leave all returned optical
+moments and cross sections on the original grid.
+
+In the example, the x = 0 and 80 nm parents contribute +118.020 and
++62.679 nm² respectively. Together these recover the +180.698 nm² change.
+Refining only the first actually changes absorption by +104.27 nm².
+A partial refinement changes the operator and requires its own solve.
+
+合成双格算例中，按吸收贡献绝对值优先加密左格，与按场残差选右格不同。
+分格数值表示全域细化时各处残差对总吸收截面变化的有符号贡献，单位 nm²。
+单独加密后的收益要重新求解。此差值只比较两级离散，无法证明连续解误差，
+也不能当作局部热源。启用此选项后，主输出仍使用原格。

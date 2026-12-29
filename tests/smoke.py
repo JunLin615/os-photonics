@@ -1526,4 +1526,10 @@ bounded = run_case(calibrated_pair)["result"]["angular"]["pair"]["transmission"]
 assert .4048<bounded[0]<bounded[1]<.4078
 print("Reference-constrained slit ratio",bounded)
 
+goal_case = {"task":"cubewave","wavelength_nm":532,"pitch_nm":80,"cells":[{"ijk":[0,0,0],"n":[3,0.1]},{"ijk":[1,0,0],"n":[1.3,0.02]}],"spatial_check":True,"absorption_goal":True}
+goal_screen = run_case(goal_case)["result"]["diagnostics"]["spatial"]
+assert abs(goal_screen["goal"]["delta_nm2"] - 180.69811) < 1e-4
+assert abs(goal_screen["goal"]["closure_nm2"]) < 1e-8
+print("Absorption work nm2", [c["absorption_work_nm2"] for c in goal_screen["cells"]])
+
 _worker_scope.close()
