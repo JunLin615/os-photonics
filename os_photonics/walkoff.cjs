@@ -119,15 +119,17 @@ module.exports=function walkoff({source,stack,waist_nm:w,reflection_x_nm:xr=0,
     transmission.bounds=enclose(T,.5,xt,transmission.truncation)
   }
   const residual=1-reflection.total-transmission.total
-  const angular=angular_samples===undefined?undefined:spectrum(stack,w,xr,xt,angular_samples,atol,radius,n)
+  const angular=angular_samples===undefined?undefined:spectrum(stack,w,xr,xt,angular_samples,atol,radius,n,slit_nm)
   if(angular)angular.minus_rigid={R:angular.R-reflection.total,T:angular.T-transmission.total,
+    ...(slit_nm?{slit_R:angular.slit_R-reflection.slit.passed,
+      slit_T:angular.slit_T-transmission.slit.passed}:{}),
     matched_R:angular.matched_R-reflection.coupled,matched_T:angular.matched_T-transmission.coupled}
   return {source,plane,step_nm:step,reflection,transmission,residual,angular,
     status:angular?.status!=="unresolved"&&Math.max(reflection.truncation,transmission.truncation)<=atol?"sampled":"unresolved"}
 }
 
 // Coherent 1D flux-normalized spectrum. Resolve both faces in one film.
-function spectrum(stack,w,xr,xt,samples,atol,radius,returns){
+function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit){
   const {wavelength_nm:lambda,angle_deg=0,polarization,incident_n=1,exit_n=1,
     layers=[],back_layers=[],substrate_n,substrate_thickness_nm:d}=stack
   const index=require("./materials.cjs").indexAt
@@ -140,8 +142,30 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns){
   const k0=2*Math.PI/lambda,s0=ni*Math.sin(angle_deg*Math.PI/180)
   const edge=Math.abs(s0)+8/(k0*w)
   if(edge>=Math.min(ni,ne,ns))throw Error("Angular support crosses cutoff")
+  if(slit&&(samples>512||!Number.isFinite((slit[1]-slit[0])/w)))
+    throw Error("Use at most 512 angular samples with resolved slit")
   const all=[...layers,{n:substrate_n,thickness_nm:d},...back_layers]
+  // Integrate Re(E H*) on a finite interval. Off-diagonal terms
+  // use the symmetric admittance factor for power-normalized waves.
+  function flux(rows,norm){
+    const n=rows.length,width=slit[1]-slit[0],center=slit[0]/2+slit[1]/2
+    const dk=16/n/w
+    let sum=0
+    for(let d=0;d<n;d++){
+      const phase=d*dk*center,z=d*dk*width/2
+      let x=0,y=0
+      for(let i=d;i<n;i++){
+        const [a,b,p]=rows[i],[c,e,q]=rows[i-d]
+        const factor=d?p/q+q/p:1
+        x+=factor*(a*c+b*e)
+        y+=factor*(b*c-a*e)
+      }
+      sum+=(x*Math.cos(phase)-y*Math.sin(phase))*(d?Math.sin(z)/z:1)
+    }
+    return sum/norm*dk*width/(2*Math.PI)
+  }
   function integrate(n){
+    const left=[],right=[]
     const paths=Array.from({length:returns+1},()=>({value:[0,0],slope:[0,0],rest:0}))
     let tail=0
     const reflected=[0,0],transmitted=[0,0]
@@ -155,6 +179,11 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns){
       const p=Math.exp(-.5*u*u),r=film({layers:all,polarization,wavelength_nm:lambda,
         incident_n,substrate_n:exit_n,angle_deg:180/Math.PI*Math.asin(s/ni)})
       const adm=m=>polarization==="s"?Math.sqrt(m*m-s*s):m*m/Math.sqrt(m*m-s*s)
+      if(slit){
+        const a=Math.sqrt(adm(ni)),b=Math.sqrt(adm(ne)),h=Math.sqrt(p)
+        left.push([h*r.r[0],h*r.r[1],a])
+        right.push([h*b/a*r.t[0],h*b/a*r.t[1],b])
+      }
       add(reflected,r.r,delta*xr,p)
       add(transmitted,r.t,delta*xt,p*Math.sqrt(adm(ne)/adm(ni)))
       if(radius!==undefined){
@@ -192,13 +221,13 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns){
         (Math.min(upper,center+drift)/norm)**2]
       if(!band.every(Number.isFinite))throw Error("Unresolved angular tolerance")
     }
-    return {...(band?{matched_T_band:band}:{}),R:R/norm,T:T/norm,A:A/norm,matched_R:(mag(reflected)/norm)**2,
+    return {...(slit?{slit_R:flux(left,norm),slit_T:flux(right,norm)}:{}),...(band?{matched_T_band:band}:{}),R:R/norm,T:T/norm,A:A/norm,matched_R:(mag(reflected)/norm)**2,
       matched_T:(mag(transmitted)/norm)**2}
   }
   const coarse=integrate(samples),fine=integrate(2*samples)
   const change=Math.max(...Object.keys(fine).map(k=>Array.isArray(fine[k])?
     Math.max(...fine[k].map((v,i)=>Math.abs(v-coarse[k][i]))):Math.abs(fine[k]-coarse[k])))
-  const phase_step=8/(w*samples)*(2*(d+(radius??0))*edge/Math.sqrt(ns*ns-edge*edge)+Math.max(Math.abs(xr),Math.abs(xt)))
+  const phase_step=8/(w*samples)*(2*(d+(radius??0))*edge/Math.sqrt(ns*ns-edge*edge)+Math.max(Math.abs(xr),Math.abs(xt),...(slit??[]).map(Math.abs)))
   if(!Number.isFinite(change+phase_step))throw Error("Angular overflow")
   return {...fine,change,phase_step,status:change<=atol&&phase_step<=Math.PI/2?"sampled":"unresolved"}
 }
