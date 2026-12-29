@@ -1,6 +1,9 @@
 "use strict";
 
 const kernels = {
+  etalon: () => require("./etalon.cjs"),
+  vectortrack: () => require("./vectortrack.cjs"),
+  interferogram: () => require("./interferogram.cjs"),
   crystalfocus: () => require("./crystalfocus.cjs"),
   vectorlaunch: () => require("./vectorlaunch.cjs"),
   scatterimage: () => require("./scatterimage.cjs"),

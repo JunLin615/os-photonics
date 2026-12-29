@@ -13,6 +13,30 @@ python tests/smoke.py
 
 For an installed-package check outside the repository, invoke the scripts by absolute path from a clean temporary directory. [The installed-interface workflow](../.github/workflows/smoke.yml) also runs all Node suites. The [exchange workflow](../.github/workflows/exchange.yml) installs the pinned OS Physics snapshot for the joint examples.
 
+## Cross-method challenges / 跨方法复核
+
+Run these scripts after installation. Every comparison here uses
+synthetic inputs. A test can pass by correctly identifying a failure.
+
+| Script | Observable and comparison | Main limit |
+|---|---|---|
+| [Detector redesign](../examples/detector_redesign.py) | 32 layers, pump angle and thickness rectangles, signal spectral integral and independent table reader with --export | Nominal table at 45° only |
+| [Multiangle](../examples/multiangle.py) | 36 layers, 40° receiver challenge, finite source linewidth and rear admittance matching | Hypothetical materials, no manufacturing evidence |
+| [Joint calibration](../examples/calibrated_dichroic.py) | Shared wavelength offset and independent ellipsometry rows | Discrete hypotheses for one specimen |
+| [Cavity](../benchmarks/cavity_pole.py) | Complex scattering and half-power width against characteristic matrices | Wider fit fails passivity |
+| [Periodic strip](../benchmarks/yee_strip.py) | Window, time step and mesh compared to discrete outgoing solution, then Fourier orders | Both polarizations exceed mesh tolerance |
+| [Open cylinder](../benchmarks/open_cylinder.py) | Harmonics, finite differences and TE integral, field and cross sections | TM staircase error |
+| [Guide cascade](../benchmarks/guide_pair.py) | Unsplit box vs guided or all propagating channel connections | Omitted near fields and reflecting walls |
+| [Two-axis heat](../examples/finite_heat.py), [sphere](../examples/sphere_heat.py) | Transfer to pinned Physics receiver and compare with first spatial moments | Homogeneous conductivity and insulated sides |
+
+在已安装环境运行链接中的脚本，热学两项另需安装 exchange 工作流固定的
+OS Physics 提交。对多层膜先分清前膜与有限基底，再检查输入谱和量子效率。
+薄档 p 偏振在 50°、1 mm 裸背面、中心 532 nm 的合成高斯光源下，谱宽从
+100 GHz 缩至 5 GHz 时泄漏从约 14.25% 升至 15.84%。多角度脚本按 p 波
+导纳几何平均设计假设后膜，再以允许全部往返相位的区间上界检查 532 nm。
+此检查不等价于覆盖整个高斯频带。信号另按非相干返回、厚档前膜、
+标称后膜及 40° 入射复核，不能外推到全部角度和材料批次。
+
 ## Interpreting the checks / 如何解释检查
 
 The [reference script](../benchmarks/references.py) emits JSON containing quantity, unit, computed and reference values, absolute discrepancy and regression threshold. Dimensionless ratios use unit 1. At a 1 to 1.5 interface the tangential field reflection is −1/5. Flux normalization gives transmission 24/25. Geometric summation of the incoherent internal reflections gives a two-surface reflectance of 1/13. A quarter wavelength in vacuum gives field i. A 300 nm vacuum delay gives 300/299.792458 fs. A uniform lossless Bragg section at resonance with coupling times length equal to one gives tanh²(1). A 45° half-wave plate swaps the axes. An equal-area antiphase pupil cancels on axis. Reinjection tests normalization using a computed eigenmode, so it is not an independent eigenvalue reference.
