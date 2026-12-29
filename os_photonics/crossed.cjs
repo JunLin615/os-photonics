@@ -316,6 +316,8 @@ function sample(spec,{material:M,load,rho,f,orders,rows,loss,px,py,dx,dy,w,d,ext
     Number.isInteger(nz) && nz>=4 && nz<=64 && nz%4===0 &&
     Array.isArray(probes) && probes.length<=32 && (nz+1)*nx*ny*p*p*N<=1500000 &&
     nz*N**3<=200000,'Invalid or excessive nearfield quadrature')
+  const partition=spec.partition===undefined?null:
+    preparePartition(spec.partition,{rows,orders,nx,ny,px,py,dx,dy,p,nz})
   const volume=spec.volume
   const cols=nx*p,lines=ny*p
   let mapped,moment=0
@@ -368,6 +370,7 @@ function sample(spec,{material:M,load,rho,f,orders,rows,loss,px,py,dx,dy,w,d,ext
     const Ez=product(M.inverse,Dz)
     const Hz=orders.map(({K:[x,y]},i)=>add(scale(Ey[i],x),scale(Ex[i],-y)))
     const Dx=normalSeries(Ex,M.xBlocks,size,0), Dy=normalSeries(Ey,M.yBlocks,size,1)
+    if (partition) partition.integrate(Dx,Dy,Ez,weight(z,1),z%2?0:weight(z,2))
     function point(x,y,i,j,full) {
       const e=rows[j][i]
       const wave=orders.map(({K})=>{
@@ -403,6 +406,7 @@ function sample(spec,{material:M,load,rho,f,orders,rows,loss,px,py,dx,dy,w,d,ext
           const y=dy+py*((j+(b+0.5)/count)/ny-0.5)
           const q=point(x,y,i,j,false)
           value+=q
+          if (partition && count===p) partition.deposit(i*p+a,j*p+b,q*weight(z,1)/(cols*lines))
           if(mapped&&count===p) {
             const k=(j*p+b)*cols+i*p+a
             const v=q*weight(z,1)/(cols*lines)
@@ -453,7 +457,8 @@ function sample(spec,{material:M,load,rho,f,orders,rows,loss,px,py,dx,dy,w,d,ext
       status:pass?'mapped':'loss_unresolved',grid:pass?{frame:'bench',origin_m,spacing_m,
         shape:[cols,lines,nz/2],generation_W_m3}:null}
   }
-  return {...(mapped?{heat}:{}),source,incident_W_m2:irr,incident_cell_W,incident_E_V_m:E0,jones:v,
+  const areas=partition?{partition:partition.report(incident_cell_W,operator_A,volume_A)}:{}
+  return {...areas,...(mapped?{heat}:{}),source,incident_W_m2:irr,incident_cell_W,incident_E_V_m:E0,jones:v,
     probes,nearest_grid_corner_nm:points.map(q=>q.corner_nm),planes,subpixels:p,z_intervals:nz,pixel_A,pixel_W:pixel_A.map(row=>row.map(a=>a*incident_cell_W)),
     volume_A,operator_A,flux_A,xy_change,z_change,volume_error:volume_A-flux_A,
     operator_error:operator_A-flux_A,load_error}
@@ -467,7 +472,102 @@ function compare(low,high,harmonics) {
       generation_change_W_m3:p.generation_W_m3-q.generation_W_m3}
   }))
   const pixel_change=high.pixel_A.map((row,j)=>row.map((a,i)=>a-low.pixel_A[j][i]))
-  return {harmonics,volume_A:high.volume_A,operator_A:high.operator_A,flux_A:high.flux_A,
+  const area=low.partition ? {partition:{
+    ...high.partition,harmonic_change:difference(high.partition.A,low.partition.A)}} : {}
+  return {...area,harmonics,volume_A:high.volume_A,operator_A:high.operator_A,flux_A:high.flux_A,
     xy_change:high.xy_change,z_change:high.z_change,pixel_change,
     pixel_l1_change:pixel_change.flat().reduce((s,x)=>s+Math.abs(x),0),change}
+}
+
+// A Cartesian partition covers one full period from any phase origin.
+// Split each bin at material walls. Also retain the fractional coverage
+// of every piecewise-constant midpoint cell for the heat-map comparison.
+function splitAxis(edges,period,shift,count,p) {
+  check(Array.isArray(edges) && edges.length>=2 && edges.length<=65 &&
+    edges.every((x,i)=>Number.isFinite(x) && Math.abs(x/period)<=100 &&
+      (!i || (x-edges[i-1])/period>1e-10)) &&
+    Math.abs((edges.at(-1)-edges[0])/period-1)<1e-12,
+    'Partition edges must increase and span exactly one period')
+  const pieces=[], overlaps=array(count*p,()=>[])
+  for (let b=0;b<edges.length-1;b++) {
+    const left=edges[b]/period, right=edges[b+1]/period
+    const origin=shift/period-0.5
+    const first=Math.floor((left-origin)*count)
+    const last=Math.ceil((right-origin)*count)
+    for (let k=first;k<last;k++) {
+      const start=origin+k/count
+      const lo=Math.max(left,start), hi=Math.min(right,origin+(k+1)/count)
+      if (hi<=lo) continue
+      const index=((k%count)+count)%count
+      pieces.push({index,bin:b,width:hi-lo,mid:(lo+hi)/2})
+      for (let i=0;i<p;i++) {
+        const a=start+i/(p*count), c=start+(i+1)/(p*count)
+        const weight=(Math.min(hi,c)-Math.max(lo,a))*p*count
+        if (weight>0) overlaps[index*p+i].push({bin:b,weight})
+      }
+    }
+  }
+  return {pieces,overlaps}
+}
+
+function difference(a,b) {
+  const delta=a.map((row,j)=>row.map((v,i)=>v-b[j][i]))
+  const abs=delta.flat().map(Math.abs)
+  return {delta,l1:abs.reduce((s,v)=>s+v,0),max:Math.max(...abs)}
+}
+
+// Integral of exp(i 2 pi m x) over a fractional period interval.
+function moment(m,{width,mid}) {
+  if (!m) return [width,0]
+  if (width===1) return [0,0]
+  const phase=2*pi*m*mid
+  return scale([Math.cos(phase),Math.sin(phase)],Math.sin(pi*m*width)/(pi*m))
+}
+
+function preparePartition(spec,{rows,orders,nx,ny,px,py,dx,dy,p,nz}) {
+  const {x_nm,y_nm}=spec??{}
+  const X=splitAxis(x_nm,px,dx,nx,p), Y=splitAxis(y_nm,py,dy,ny,p)
+  const cells=X.pieces.length*Y.pieces.length, N=orders.length
+  check(cells*(nz+1)*N*N<=4000000,'Reduce partition, depth or Fourier budget')
+  const blank=()=>array(y_nm.length-1,()=>array(x_nm.length-1,()=>0))
+  const A=blank(), coarse=blank(), sampled_A=blank(), parts=[]
+  for (const x of X.pieces) for (const y of Y.pieces) {
+    const e=rows[y.index][x.index]
+    if (!e[1]) continue
+    // The carrier cancels in |E|². Include both signs of every beat.
+    const G=orders.map((a,i)=>orders.slice(0,i+1).map((b,j)=>
+      scale(times(moment(a.m-b.m,x),moment(a.n-b.n,y)),i===j?1:2)))
+    parts.push({x,y,G,im:e[1],denom:abs2(e)})
+  }
+  function integrate(Dx,Dy,Ez,fineWeight,coarseWeight) {
+    for (const {x,y,G,im,denom} of parts) {
+      const u=Dx[y.index], v=Dy[x.index]
+      let value=0
+      for (let i=0;i<N;i++) for (let j=0;j<=i;j++) {
+        const [c,s]=G[i][j]
+        // Re(E_i conj(E_j) G_ij) for each field component.
+        function pair(F) {
+          const a=F[i], b=F[j]
+          return c*(a[0]*b[0]+a[1]*b[1])+s*(a[0]*b[1]-a[1]*b[0])
+        }
+        value+=im*((pair(u)+pair(v))/denom+pair(Ez))
+      }
+      A[y.bin][x.bin]+=fineWeight*value
+      coarse[y.bin][x.bin]+=coarseWeight*value
+    }
+  }
+  function deposit(i,j,value) {
+    for (const x of X.overlaps[i]) for (const y of Y.overlaps[j])
+      sampled_A[y.bin][x.bin]+=value*x.weight*y.weight
+  }
+  function report(incident_W,operator_A,volume_A) {
+    const sum=grid=>grid.flat().reduce((s,v)=>s+v,0)
+    const operator_error=sum(A)-operator_A, sample_error=sum(sampled_A)-volume_A
+    const power_W=A.map(row=>row.map(v=>v*incident_W))
+    check([operator_error,sample_error,...power_W.flat(),...coarse.flat()].every(Number.isFinite) &&
+      Math.min(...A.flat())>=-1e-11,'Unresolved partition integral')
+    return {x_nm,y_nm,A,power_W,sampled_A,xy_error:difference(sampled_A,A),
+      z_change:difference(A,coarse),operator_error,sample_error}
+  }
+  return {integrate,deposit,report}
 }
