@@ -8,7 +8,7 @@ const product = ([a,b],[u,v]) => [a*u-b*v, a*v+b*u];
 const sum = xs => xs.reduce((a,b) => a+b, 0);
 const positive = x => Number.isFinite(x) && x > 0;
 
-module.exports = function pulse({stack, omega0_rad_fs, domega_rad_fs, amplitudes}) {
+module.exports = function pulse({stack, omega0_rad_fs, domega_rad_fs, amplitudes, spectral_moment}) {
   if (!stack || stack.incident !== undefined || stack.wavelength_nm !== undefined)
     throw Error("provide a film stack without incident waves or fixed wavelength");
   if (!positive(omega0_rad_fs) || !positive(domega_rad_fs) ||
@@ -69,6 +69,36 @@ module.exports = function pulse({stack, omega0_rad_fs, domega_rad_fs, amplitudes
   const balance_error_J_m = incident.energy_J_m - reflected.energy_J_m -
                             transmitted.energy_J_m - absorbed_J_m;
   if (!Number.isFinite(balance_error_J_m)) throw Error("unresolved energy balance");
-  return {period_fs, dt_fs, time_fs, bins, reference_planes_nm,
+  let centroid;
+  if(spectral_moment!==undefined){
+    const {source,incident_gd_fs:gd,amplitude_floor=1e-14}=spectral_moment??{};
+    if(typeof source!=="string"||!source.trim()||!Array.isArray(gd)||gd.length!==n||
+       !gd.every(Number.isFinite)||!Number.isFinite(amplitude_floor)||amplitude_floor<0)
+      throw Error("supply source and incident spectral phase derivative in fs for every bin");
+    const delay=require("./delay.cjs");
+    const slopes=bins.map(({wavelength_nm})=>delay({...stack,wavelength_nm,method:"local",amplitude_floor}));
+    const input_fs=sum(amplitudes.map((a,i)=>(abs2(a)/incident.energy_J_m)*gd[i]));
+    if(!Number.isFinite(input_fs))throw Error("unresolved incident moment");
+    function moment(out,key){
+      const weights=out.spectrum.map(abs2);
+      const unresolved=[];
+      for(let i=0;i<n;i++)if(weights[i]>0&&slopes[i][key].status!=="local")
+        unresolved.push({bin:i,reason:slopes[i][key].status});
+      if(!out.energy_J_m||unresolved.length)
+        return {status:unresolved.length?"unresolved":"dark",centroid_fs:null,unresolved};
+      const mean=fn=>sum(weights.map((w,i)=>w>0?(w/out.energy_J_m)*fn(i):0));
+      const propagation_fs=mean(i=>slopes[i][key].gd_fs);
+      const filtered_input_fs=mean(i=>gd[i]);
+      const centroid_fs=filtered_input_fs+propagation_fs;
+      const shift_fs=centroid_fs-input_fs;
+      if(![input_fs,propagation_fs,filtered_input_fs,centroid_fs,shift_fs].every(Number.isFinite))
+        throw Error("unresolved spectral time moment");
+      return {status:"quadrature",centroid_fs,propagation_fs,filtered_input_fs,
+        reshaping_fs:filtered_input_fs-input_fs,shift_fs,
+        outside_period:Math.abs(centroid_fs)>=period_fs/2};
+    }
+    centroid={source,input_fs,reflected:moment(reflected,"r"),transmitted:moment(transmitted,"t")};
+  }
+  return {...(centroid?{centroid}:{}),period_fs, dt_fs, time_fs, bins, reference_planes_nm,
     incident, reflected, transmitted, layer_J_m, absorbed_J_m, balance_error_J_m};
 };

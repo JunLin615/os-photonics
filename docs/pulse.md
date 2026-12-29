@@ -93,3 +93,39 @@ and extending physical bandwidth where real spectral content was truncated.
 峰值时间取首个最大采样点，暗通道为 null。首尾两个采样点的能量占比较小也不能排除回绕。
 固定带宽减小频率步长可延长周期。固定步长在频域两端补零只能加密时间采样。
 还应检查窄共振是否充分分辨，若截断了有效谱则需拓宽物理带宽。
+
+## Continuous-envelope time moment / 连续包络的时间一阶矩
+
+For samples of a differentiable spectrum, supply spectral_moment with
+source and incident_gd_fs. The latter is one real phase derivative
+dφ_in/dω in fs per bin. Give zeros only for a known constant phase.
+These slopes cannot be inferred uniquely from sampled phases. The caller
+is responsible for consistency. The optional amplitude_floor applies
+to the film's tangential electric amplitudes as in [delay](delay.md).
+
+With negligible edge terms, Parseval's identity for exp(−iωt) weights
+the phase derivative by spectral energy. A real positive port normalization
+does not change phase. The returned centroid uses quadrature over supplied
+bins, independent of the periodic time synthesis. Input time input_fs
+is averaged with incident energies. For each port use outgoing bin
+energies for **both** terms in
+
+    centroid_fs = filtered_input_fs + propagation_fs
+    shift_fs = reshaping_fs + propagation_fs
+
+Here propagation_fs averages local analytic film delay. reshaping_fs
+is filtered_input_fs minus input_fs. No energy gives dark. Missing local
+derivatives on any positive-energy bin give unresolved with bin indices.
+This estimates a continuous first moment, not a peak or a causality test.
+A finite comb alone need not have such a moment. outside_period checks
+only the mean against the centered synthesis interval. It cannot exclude
+wrapped tails. Check spectral quadrature and bandwidth separately.
+
+安装测试中的合成高斯脉冲以 3 rad/fs 为中心，频偏 x，振幅正比于
+exp(−(x/0.075)²/4 + i C x²/2)，C=2400 fs²。给出入射相位导数
+C x。空气中 350 nm 厚、折射率 3.5 的无损层在正入射下给出
+传播项 6.264 fs，光谱重加权项 38.096 fs，透射质心 44.360 fs。
+反转啁啾时重加权项反号，传播项保持不变。固定 1.2 rad/fs 带宽，
+32 点时周期包络直接积分给出 −15.233 fs，即使质心位于时间窗内，
+尾部仍可能回绕。512 点时直接积分与频域质心相差小于 10⁻⁶ fs。
+没有把合成相位或光谱当作测量结果。
