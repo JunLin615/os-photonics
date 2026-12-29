@@ -7,7 +7,7 @@ const tau=2*Math.PI
 // function. A meridional pupil excites electric multipoles, an azimuthal
 // pupil magnetic ones. The sharp pupil edge stays in the direct field.
 module.exports=function miefocus({wavelength_nm,radius_nm,n,background_n=1,source,power_W,
-  na,basis='radial',max_order,nodes=32}) {
+  na,basis='radial',max_order,nodes=32,interior_nodes}) {
   if (!(typeof source==='string'&&source.trim()&&Number.isFinite(power_W)&&power_W>0&&
     Number.isFinite(na)&&na>0&&na<=background_n&&['radial','azimuthal'].includes(basis)&&
     Number.isInteger(nodes)&&nodes>=4&&nodes<=192)) throw Error('Invalid focused sphere')
@@ -59,8 +59,83 @@ module.exports=function miefocus({wavelength_nm,radius_nm,n,background_n=1,sourc
   const reflected_W=power(zone(Math.PI/2,Math.PI),0)
   const collected_W=power(pupil,norm)
   const transmitted_W=collected_W+power(zone(end,Math.PI/2),0)
-  return {source,basis,power_W,nodes,estimated_order,max_order:terms.length,modes,
+  let inside
+  if(interior_nodes!==undefined) {
+    inside=interior({wavelength_nm,radius_nm,n,background_n,power_W,basis,modes,count:interior_nodes})
+    inside.error_W=inside.total_W-absorbed_W
+  }
+  return {...(inside?{inside}:{}),source,basis,power_W,nodes,estimated_order,max_order:terms.length,modes,
     reflected_W,collected_W,transmitted_W,scattered_W,absorbed_W,extinction_W,
     balance_error_W:power_W-transmitted_W-reflected_W-absorbed_W,
     modal_error_W:extinction_W-scattered_W-absorbed_W}
+}
+
+// Regular spherical Bessel functions j_l(z) and (z j_l)'/z by a
+// convergent series, restricted to small/moderate internal argument.
+const add=([a,b],[c,d])=>[a+c,b+d]
+const mul=([a,b],[c,d])=>[a*c-b*d,b*c+a*d]
+const scale=([a,b],s)=>[a*s,b*s]
+const norm2=([a,b])=>a*a+b*b
+function regular(z,l) {
+  let term=[1/3,0]
+  for(let j=2;j<=l;j++) term=scale(mul(term,z),1/(2*j+1))
+  let ratio=term,tangent=scale(term,l+1)
+  const z2=mul(z,z)
+  for(let j=1;j<=40;j++) {
+    term=scale(mul(z2,term),-1/(2*j*(2*l+2*j+1)))
+    ratio=add(ratio,term)
+    tangent=add(tangent,scale(term,l+1+2*j))
+  }
+  return {ratio,tangent,j:mul(ratio,z)}
+}
+function interior({wavelength_nm,radius_nm:R,n,background_n:bg,power_W,basis,modes,count}) {
+  const lambda=wavelength_nm/bg,x=tau*R/lambda
+  const m=scale(Array.isArray(n)?n:[n,0],1/bg)
+  const z=scale(m,x),electric=basis==='radial'
+  if(!(x<=8&&Math.hypot(...z)<=8&&Number.isInteger(count)&&count>=2&&count<=64))
+    throw Error('Interior requires size parameters <=8, interior_nodes 2..64')
+  const {psi,chi}=mie.external(x,modes.length)
+  const xi=l=>[psi[l],-chi[l]]
+  const weights=modes.map(({coefficient,l})=>{
+    const {j,tangent}=regular(z,l)
+    const P=mul(z,j),D=mul(z,tangent)
+    const dxi=add(xi(l-1),scale(xi(l),-l/x))
+    const den=add(mul(electric?mul(m,P):P,dxi),scale(mul(electric?D:mul(m,D),xi(l)),-1))
+    const c=scale(mul(m,[den[1],den[0]]),1/norm2(den))
+    const phase=[[1,0],[0,1],[-1,0],[0,-1]][(electric?l-1:l)%4]
+    return scale(mul(phase,c),2*tau*coefficient)
+  })
+  const factor=power_W/lambda**2*(2*tau/lambda)*m[0]*m[1]
+  const q=quadrature(count),rings=[]
+  let total_W=0,first=0,second=0
+  for(const {mu:u,weight:wr} of q) {
+    const r=R*(u+1)/2
+    const functions=modes.map(({l})=>regular(scale(z,r/R),l))
+    for(const {mu,weight} of q) {
+      const s=Math.sqrt(1-mu*mu)
+      let Y=1,prev=0,p=1,last=0,Er=[0,0],Et=[0,0]
+      for(let i=0;i<modes.length;i++) {
+        const l=i+1,L=l*(l+1),a=Math.sqrt((2*l+1)/(2*tau))
+        const next=((2*l-1)*mu*Y-(l-1)*prev)/l
+        prev=Y
+        Y=next
+        const {j,ratio,tangent}=functions[i]
+        if(electric) Er=add(Er,scale(mul(weights[i],ratio),-a*Math.sqrt(L)*Y))
+        Et=add(Et,scale(mul(weights[i],electric?tangent:j),a*s*p/Math.sqrt(L)))
+        const derivative=((2*l+1)*mu*p-(l+1)*last)/l
+        last=p
+        p=derivative
+      }
+      const density=factor*(norm2(Er)+norm2(Et))
+      const volume_nm3=tau*r*r*R/2*wr*weight
+      const watts=density*volume_nm3
+      total_W+=watts
+      first+=watts*r*mu
+      second+=watts*(r*s)**2
+      rings.push({rho_nm:r*s,z_nm:r*mu,volume_nm3,density_W_m3:density*1e27,watts})
+    }
+  }
+  if(!Number.isFinite(total_W)) throw Error('Unresolved internal field')
+  return {rings,total_W,centroid_z_nm:total_W?first/total_W:null,
+    rms_rho_nm:total_W?Math.sqrt(second/total_W):null}
 }
