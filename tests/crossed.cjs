@@ -380,3 +380,58 @@ for(const k of ['R','T','A']){
     r.refinement.interfaces[0].points[0].tangential_E_gap_V_m>50,'unresolved interface truncation')
   near(r.interfaces[0].points[0].tangential_H_gap_A_m,0)
 }
+
+// Independent physical-space clipping of translated image cells. Both
+// optical layers absorb and the coarse z grid cuts their interface.
+{
+  const px=875,py=560/.62
+  const device={wavelength_nm:560,period_nm:px,period_y_nm:py,
+    layers:[{indices:[[[1.5,.01],1],[1,1]],shift_x_nm:-130,shift_y_nm:-210,thickness_nm:60},
+      {indices:[[1,[1.7,.02]],[1,1.1]],shift_x_nm:50,shift_y_nm:-90,thickness_nm:35}]}
+  function map(shape,corner_nm,atol=.001) {
+    return crossed({...device,nearfield:{source:'synthetic',incident_W_m2:1000,z_intervals:4,
+      partition:{x_nm:[-px/2,0,px/2],y_nm:[-py/2,0,py/2]},
+      volume:{origin_m:[1e-6,2e-6,3e-6],stack_shape:shape,corner_nm,atol}}}).nearfield
+  }
+  const f=map([2,2,3]), v=f.heat, g=v.grid
+  const dv=g.spacing_m.reduce((a,b)=>a*b)
+  const watts=g.generation_W_m3.map(x=>x*dv)
+  for (let i=0;i<4;i++) {
+    const sampled=f.layers.reduce((s,l)=>s+l.partition.sampled_A.flat()[i],0)
+    near((watts[i]+watts[i+4]+watts[i+8])/f.incident_cell_W,sampled,1e-12)
+  }
+  const box=(grid,k,j)=>{
+    const i=Math.floor(k/[1,grid.shape[0],grid.shape[0]*grid.shape[1]][j])%grid.shape[j]
+    return grid.origin_m[j]+i*grid.spacing_m[j]
+  }
+  const planes=v.layers.map(()=>[0,0,0])
+  watts.forEach((power,k)=>{
+    let expected=0
+    f.layers.forEach(({heat:{grid:s}},j)=>s.generation_W_m3.forEach((density,h)=>{
+      if (!density) return
+      const length=(i,delta)=>{
+        const a=box(s,h,i)+delta,b=box(g,k,i)
+        return Math.max(0,Math.min(a+s.spacing_m[i],b+g.spacing_m[i])-Math.max(a,b))
+      }
+      for (const x of [-px,0,px]) for (const y of [-py,0,py]) {
+        const w=density*length(0,x*1e-9)*length(1,y*1e-9)*length(2,0)
+        expected+=w
+        planes[j][Math.floor(k/4)]+=w
+      }
+    }))
+    near(power/v.total_W,expected/v.total_W,1e-12)
+  })
+  v.layers.forEach((l,j)=>{
+    near(l.mapped_W/l.total_W,1)
+    near(l.z_power_W.map(p=>p/v.total_W),planes[j].map(p=>p/v.total_W),1e-12)
+  })
+  near(v.spill_W,(planes[0][1]*2+planes[1][1]*17)/19,1e-24)
+  check(v.spill_W/v.total_W>.07 && Math.abs(v.balance_error_W)<1e-25,'power conserved despite smearing')
+  const aligned=map([3,5,19],[17,-101]).heat
+  near(aligned.spill_W,0,1e-24)
+  const shifted=map([3,5,19],[17+px,-101-py]).heat
+  near(shifted.grid.generation_W_m3.map((x,i)=>(x-aligned.grid.generation_W_m3[i])/1e9),
+    Array(3*5*19).fill(0),1e-12)
+  const failed=map([2,2,3],undefined,0).heat
+  check(failed.status==='loss_unresolved' && failed.grid===null,'preserve optical heat gate')
+}

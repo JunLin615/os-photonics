@@ -651,3 +651,75 @@ H=2 时电场差降至 53.75 V/m。即使切向傅里叶系数连续，界面两
 分别按 D 与局域介电常数重建的 E 仍可能有跳差。像素吸收变化的 L1
 为 0.000188。该界面仍未解析。测试独立核对有损斜入射膜内界面的复
 切向场，并在椭圆偏振下比较错位图案层等分前后的场。
+
+## Registered heat grid / 周期配准热源网格
+
+```js
+const crossed = require('./os_photonics/crossed.cjs')
+const device = {wavelength_nm:560,period_nm:875,period_y_nm:560/0.62,
+  layers:[{indices:[[[1.5,0.01],1],[1,1]],shift_x_nm:-130,shift_y_nm:-210,thickness_nm:60},
+    {indices:[[1,[1.7,0.02]],[1,1.1]],shift_x_nm:50,shift_y_nm:-90,thickness_nm:35}]}
+for (const nz of [3,19]) {
+  const heat = crossed({...device,nearfield:{source:'synthetic',incident_W_m2:1000,
+    z_intervals:4,volume:{origin_m:[1e-6,2e-6,3e-6],atol:0.001,
+      stack_shape:[2,2,nz]}}}).nearfield.heat
+  console.log(heat.status,heat.total_W,heat.balance_error_W,heat.spill_W)
+}
+```
+
+On a layers input, add volume.stack_shape = [X,Y,Z] for a single bench
+grid covering one x,y period and the full stack depth. Optional corner_nm
+sets the lateral lower corner in optical coordinates and defaults to
+[−Px/2,−Py/2]. origin_m locates optical zero in the bench frame. Returned
+grid.origin_m is the lower corner in meters. Use x-fastest layout with
+generation_W_m3 averaged over the entire receiving voxel. Limit the
+result to 100000 cells and 3000000 overlap contributions. Any unresolved
+layer suppresses the common grid and returns zero-based failed indices.
+
+在 layers 的 volume 中指定 stack_shape = [X,Y,Z]，得到横向覆盖一个
+周期、纵向覆盖整堆的统一台架网格。可选 corner_nm 为光学坐标下的
+横向下角，默认 [−Px/2,−Py/2]。origin_m 指定光学零点的台架位置，
+输出 grid.origin_m 为网格下角，单位 m。x 最快，generation_W_m3 为
+整个目标体素的平均值。至多 100000 个目标格、3000000 项交叠。任一
+层未通过原有损耗检查时，统一网格为 null，failed 给出从零起的层号。
+
+Unlike the finite supports in [volumegrid](volumegrid.md), each optical
+layer is periodic in x,y. Clip its piecewise constant heat cells against
+the target grid, wrapping lateral indices only. Each overlap contributes
+density times overlap volume. layer reports retain z_power_W **before**
+the last target-cell average. shift_m is the change in power centroid
+from that layer's piecewise constant source to destination centers, using
+the local periodic image per overlap. Near a seam this may differ by a
+period from a centroid calculated after wrapping. balance_error_W checks
+the mapping. flux_error_W includes the upstream optical quadrature error.
+
+这里的横向边界按周期处理。逐层以原热网格内分片常数密度乘以交叠体积，
+仅横向索引周期折回。layers 各项保留最后体素平均前贡献到各 z 行的
+z_power_W。shift_m 是该层分片常数热源到目标格中心的功率质心变化，
+每一交叠采用相应局部周期副本。跨缝处不能直接用折回后的质心相减。
+balance_error_W 检查重映射，flux_error_W 还包含上游光学求积误差。
+
+spill_W counts power attributed to one layer that uniform target cells
+redistribute outside its depth interval. For a z bin receiving P from
+that layer and a fractional depth overlap f it contributes P(1−f).
+The sum is a gross mixing diagnostic. It does not represent lost energy
+or a temperature error. Lateral averaging still smears material walls.
+Align the grid and refine it for spatial use. Optical convergence and
+thermal boundary conditions require separate checks.
+
+spill_W 统计目标体素平均使各层功率分配到本层深度之外的量。若某层
+贡献 P 到一个纵向格，层与格的重叠占该格厚度比例 f，计 P(1−f)。
+这是双向混合的合计量，不能解释为功率损失或温度误差。横向平均也会
+模糊材料边缘，空间使用前应对齐并细化网格，另查光学收敛及热边界条件。
+
+Synthetic total 5.75513×10⁻¹² W. At Z=3 the mapping residual is below
+10⁻²⁵ W but 4.06517×10⁻¹³ W is mixed across the interface. At Z=19 the
+60 nm interface lies on a bin face, removing axial mixing. Tests compare
+all coarse voxels with explicit box intersections across nine translated
+images, check lateral partition sums and translate the output by whole
+periods.
+
+合成样例总功率 5.75513×10⁻¹² W。Z=3 的重映射残差小于 10⁻²⁵ W，
+跨层混合却达 4.06517×10⁻¹³ W。Z=19 时 60 nm 界面与格面对齐，
+消除轴向混合。测试逐格独立裁切九个周期副本，核对横向分区总量，
+并检查目标网格整体平移整数周期。

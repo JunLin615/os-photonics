@@ -383,6 +383,9 @@ function run(request,grid,hybrid) {
     check(layers.every(l=>l && Object.keys(l).every(k=>keys.includes(k))),
       'Set common periods and optical parameters at top level')
   }
+  const volume=nearfield?.volume
+  if (volume?.corner_nm!==undefined || volume?.stack_shape!==undefined)
+    check(layers && volume.stack_shape!==undefined,'Common volume requires layers and stack_shape')
   const profiles=(layers??[request]).map(({indices,thickness_nm:d,shift_x_nm:dx=0,shift_y_nm:dy=0})=>{
     check([d,dx,dy].every(Number.isFinite) && d>0,'Invalid thickness or displacement')
     check(Array.isArray(indices) && Array.isArray(indices[0]) && indices[0].length &&
@@ -513,6 +516,8 @@ function run(request,grid,hybrid) {
         return {top_nm,bottom_nm:z,...field}
       })
       local.nearfield=stackFields(fields,loss)
+      if (volume?.stack_shape!==undefined) local.nearfield.heat=
+        require('./crossedgrid.cjs')(local.nearfield,profiles,px,py,volume)
     }
     if (nearfield?.compare_harmonics!==undefined) {
       const {compare_harmonics:h,volume,...spec}=nearfield
