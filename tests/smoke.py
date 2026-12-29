@@ -31,3 +31,21 @@ assert abs(waves["field"][0][0][1] - 1) < 1e-12
 assert 1.45 < slab["modes"][0]["n_eff"] < 2
 assert abs(grating["balance_error"]) < 1e-10
 assert abs(beam["bands"]["pump"]["transmitted_W"] - 0.96) < 1e-12
+
+ports, plate, finite, fit = [item["result"] for item in solve([
+    dict(task="ports", wavelength_nm=1000, basis="TE0",
+         sections=[dict(beta_rad_m=6283185.307179586, length_nm=250)]),
+    dict(task="anisotropic", wavelength_nm=600, substrate_n=1,
+         layers=[dict(n_u=2, n_v=1, axis_deg=45, thickness_nm=300)]),
+    dict(task="finite", wavelength_nm=532, pitch_nm=20,
+         indices=[[1.5, [1.5, 0.04]], [1, 1.5]]),
+    dict(task="calibrate", delta_chi2=1, candidates=[dict(substrate_n=1, layers=[])],
+         observations=[dict(split="fit", id="a", kind="synthetic", specimen="air",
+                            instrument="ideal", quantity="R", value=0, sigma=0.01,
+                            source="analytic", samples=[dict(wavelength_nm=500,
+                            angle_deg=0, polarization="s", weight=1)])]),
+])]
+assert abs(ports["S"][1][0][1] - 1) < 1e-12
+assert abs(plate["t"][0][1][0] - 1) < 1e-12
+assert abs(finite["balance_error_nm"]) < 1e-6
+assert fit["retained"] == [0]

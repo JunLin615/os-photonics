@@ -1,0 +1,23 @@
+const run = require("../os_photonics/cli.cjs");
+const solve = req => JSON.parse(run(JSON.stringify(req))).result;
+const sample = {wavelength_nm:600, angle_deg:0, polarization:"s", weight:1};
+const row = {split:"fit", id:"a", kind:"synthetic", specimen:"witness", instrument:"ideal",
+  quantity:"R", value:0, sigma:0.01, source:"Airy", samples:[sample]};
+const probe = {quantity:"R", samples:[{...sample,wavelength_nm:400}]};
+const request = {task:"calibrate", delta_chi2:1,
+  process:[{min_nm:1,max_nm:350,allowed:["H"]}],
+  candidates:[150,300,75,450].map(thickness_nm=>({
+    substrate_n:1, layers:[{n:2,material:"H",thickness_nm}]})),
+  observations:[row,{...row,...probe,split:"holdout",id:"b"}],probes:[probe]};
+const result = solve(request);
+function near(x,y) {
+  if (!(Math.abs(x-y)<1e-10)) throw Error(x+" differs from "+y);
+}
+near(result.retained.length,2);
+near(result.thickness_nm[0].span,150);
+near(result.predictions[0].span,0.36);
+near(result.rejected[0].index,3);
+near(result.scores.find(s=>s.index===0).holdout_chi2,1296);
+near(result.scores.find(s=>s.index===1).holdout_chi2,0);
+const mixed = {...probe,samples:[...probe.samples,{...sample,weight:3}]};
+near(solve({...request,probes:[mixed]}).predictions[0].span,0.09);
