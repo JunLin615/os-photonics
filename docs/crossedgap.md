@@ -225,3 +225,70 @@ max_trials 默认 4，可选 1 至 8，另有上式工作量限制。未通过�
 为空并返回原因。按所选指标判定请读 selection.status。顶层 status 和
 chosen.status 仍分别用 atol 判断纯传播电路和所选模型的全矩阵 Frobenius
 误差。须先计算同一谐波截断的完整参照，无法据此约束缺失谐波或材料误差。
+
+## Two partially coherent inputs / 两路部分相干输入
+
+```python
+from os_photonics import solve
+
+def channel(side):
+    return dict(side=side, m=0, n=0, polarization="s")
+
+pair = dict(inputs=[dict(channel(side), power_W=5e-4) for side in ("front", "rear")],
+            coherence=[0, 0], radius=1)
+request = dict(task="crossedgap", source="synthetic", gap_nm=50, atol=0.001,
+               device=dict(wavelength_nm=600, period_nm=595, layers=[
+                   dict(indices=[[2, 1], [1, 1]], thickness_nm=70),
+                   dict(indices=[[1, 2], [1, 1]], thickness_nm=70)]),
+               select=dict(metric="pair_power", outputs=[channel("rear")],
+                           pair=pair, tolerance=0.005))
+s = solve(request)["result"]["selection"]
+print(s["status"], s["pair"]["reference"]["nominal_W"])
+for trial in s["trials"]:
+    print(trial["retained_count"], trial["worst_W"], trial["worst_coherence"])
+```
+
+Specify two distinct open inputs in the same frequency and Bloch sector,
+with positive powers A,B in W per period cell. Use the incoming polarization
+bases and outer reference planes reported by crossedports. For complex
+amplitudes a,b in that order, coherence is the [real, imaginary] center
+of μ = ⟨a* b⟩/√(AB). A positive imaginary μ corresponds to b leading
+in complex argument. The closed disk of uncertainty around the center
+must fit inside |μ| ≤ 1. Default radius zero fixes μ. Use independently
+specified statistics. No bandwidth-to-coherence relation is assumed.
+
+同频、同布洛赫波矢下指定两个不同的开放输入通道，每周期单元入射功率
+分别为 A、B（W），沿用 crossedports 的入射偏振基和外部参考面。按输入顺序
+以 a、b 表示复振幅，互相干度 μ = ⟨a* b⟩/√(AB)，虚部为正表示 b 相对 a
+的复相角为正（主值）。coherence 为圆心的实部和虚部，radius 默认零。
+不确定圆盘必须完全位于单位圆内。须给出相干统计，本模型不从带宽推断。
+
+For projected columns x,y of each matrix the mean collected power divided
+by total input is base + Re(μ fringe), where
+base = (A‖x‖²+B‖y‖²)/(A+B) and fringe = 2√(AB) x†y/(A+B).
+The detector sums orthogonal outputs. Subtract these coefficients between
+candidate and reference at **the same μ**. The maximum absolute error is
+the absolute center error plus radius × |Δfringe|. The maximizing μ is
+returned as worst_coherence in place of a pure-state witness. Compare
+worst to tolerance in units of incident power fraction. worst_W and signed
+nominal_error_W use W. Read selection.pair.reference and each trial's
+candidate for nominal_W and range_W. These statistics are independent of
+the optional deterministic incident used by top-level and chosen outputs.
+
+用 x、y 表示两入射列在接收行上的投影。上式为接收功率占总入射功率的
+比例，正交输出按功率求和。候选与参照必须共享同一个 μ。对两模型系数
+求差，圆心误差绝对值加 radius × |Δfringe| 即最坏误差。worst_coherence
+给出达到极值的 μ。worst 和 tolerance 均按入射功率归一。worst_W 与有符号
+的 nominal_error_W 单位为 W。selection.pair.reference 和各次 candidate
+给出中心值 nominal_W 及范围 range_W。顶层和 chosen 的确定性激励响应仍由
+独立的 incident 指定，不能用来读取部分相干统计。
+
+In the example, fixed μ=0 gives 500 µW at the rear s receiver even with
+zero retained orders. With the full uncertainty disk the worst error
+falls from 474.0 µW to 3.50 µW after retaining four orders, below the
+5 µW allowance. Tests reconstruct displaced-disk powers by adding
+intensities at two opposite phases and sample 512 boundary points.
+
+本例中固定 μ=0 时即便省略倏逝级也得到 500 µW。若 μ 可取整个单位圆盘，
+保留四级使最坏误差从 474.0 µW 降到 3.50 µW，满足 5 µW 预算。测试用两组
+相反相位的强度加权复算偏心圆盘的功率，并沿边界采样 512 点复核极值。
