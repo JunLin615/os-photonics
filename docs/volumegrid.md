@@ -75,3 +75,30 @@ Expansion, uniqueness and dynamic stability are unverified.
 只允许恒温或对流边界。可用 relaxation 调整迭代步长，以未松弛的
 最大温差判断收敛。请核对求解状态和最后一轮输入及回传温度。超过
 温度适用范围即报错。未考虑热膨胀，也未证明解的唯一性或稳定性。
+
+## Layer temperature bias / 分层温度偏差
+
+Run `python examples/volume_bias.py`. For two equal layers of height h,
+let P and Q be the total generated watts in the bottom and top layers,
+A the area, k the thermal conductivity and R = h/(kA). Integration of
+the piecewise quadratic temperature above a fixed bath yields mean
+rises R(P/3 + Q/2) and R(P/2 + 4Q/3). For m uniform receiver cells per
+layer, summing the discrete center temperatures instead adds RP/(6m²)
+and RQ/(6m²) at fixed powers. The insulated top reconstruction still
+gives R(P/2 + 3Q/2). An exact top value therefore does not certify the
+temperatures used in optical feedback.
+
+In this synthetic case dk/dT for the optical extinction coefficient is
+10⁻⁴ K⁻¹. Iterating the exact thermal means with the same optical solver
+gives 300.7640 K and 301.5407 K. The maximum coupled temperature error
+falls from 0.214 K at one cell per layer to 0.00334 K at eight.
+Compare the [separate Physics study](https://github.com/JunLin615/os-physics/blob/7ab3043ec9ba38232f14a16bd388121e5ac05ac5/docs/volume_compare.md)
+for surface temperatures at fixed power. This benchmark concerns layer
+averages under feedback. Neither establishes the optical grid accuracy.
+
+运行上述脚本。两层光学体素等高，底层和顶层吸收分别为 P 与 Q。
+固定功率时，每层用 m 个等厚热学格，离散平均温升比二次温度分布
+的解析平均值分别高 RP/(6m²) 与 RQ/(6m²)，但绝热顶面的重建温升
+仍然正确。采用相同电磁求解和解析热学回传，得到 300.7640 K 与
+301.5407 K。每层从一格加密到八格，耦合温度最大误差从 0.214 K
+降至 0.00334 K。此项检验没有独立验证光学离散或真实热学本构。
