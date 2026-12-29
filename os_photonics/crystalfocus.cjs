@@ -37,6 +37,11 @@ module.exports = function crystalfocus({
   // Reuse the Debye pupil validation and sine-condition power integral.
   const incident = focus({...config,ex,ey,points_nm:[[0,0,0]]})
   const layers = stack.layers.map(l => {
+    if(l?.principal_axes!==undefined||l?.principal_n!==undefined) {
+      check(Array.isArray(l.principal_axes)&&Array.isArray(l.principal_n),
+        'Supply a principal frame and three indices')
+      return {...l,principal_n:l.principal_n.map(v=>indexAt(v,wavelength_nm))}
+    }
     check(l && Array.isArray(l.axis) && l.axis.length===3 && l.axis.every(Number.isFinite),
       'Supply a real optic axis in laboratory xyz')
     return {...l,n_o:indexAt(l.n_o,wavelength_nm),n_e:indexAt(l.n_e,wavelength_nm)}
@@ -56,10 +61,11 @@ module.exports = function crystalfocus({
       const phi = tau*j/count, u = Math.cos(phi), v = Math.sin(phi)
       const frame_axes = [[u,v,0],[-v,u,0],[0,0,1]]
       const direction = [-s*u,-s*v,c], p_axis = [c*u,c*v,s]
+      const rotate=([a,b,d])=>[u*a+v*b,-v*a+u*b,d]
       const device = {task:'oblique',wavelength_nm,incident_n:n,substrate_n:n,
         angle_deg:-Math.atan2(s,c)*180/Math.PI,
-        layers:layers.map(({axis:[a,b,d],...layer}) =>
-          ({...layer,axis:[u*a+v*b,-v*a+u*b,d]}))}
+        layers:layers.map(l=>l.principal_axes?
+          {...l,principal_axes:l.principal_axes.map(rotate)}:{...l,axis:rotate(l.axis)})}
       // A unit-power probe extracts the full matrix. The actual coherent
       // amplitudes below are peak V/m, never reconstructed from Stokes.
       const source = {unit:'W',wavelength_nm,index:n,direction,p_axis,s_axis:frame_axes[1],
@@ -112,6 +118,6 @@ module.exports = function crystalfocus({
   return {incident_W,reflected_W,transmitted_W,remainder_W,warnings,
     samples:result.samples,pupil:{ex:tx,ey:ty},
     diagnostics:{...result.diagnostics,max_neighbor_jones_change:max_change},
-    sources:stack.layers.map(l => [l.n_o?.source??null,l.n_e?.source??null]),
+    sources:stack.layers.map(l => l.principal_n?l.principal_n.map(n=>n?.source??null):[l.n_o?.source??null,l.n_e?.source??null]),
     ...(return_rays ? {rays} : {})}
 }
