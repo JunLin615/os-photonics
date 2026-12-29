@@ -63,3 +63,51 @@ near(coarse.balance_error_nm,0);
 let rejected=false;
 try { run({...sample,substrate_n:.9}) } catch { rejected=true }
 check(rejected);
+
+// Weak-contrast static rectangle. For horizontal drive the two end faces
+// carry opposite uniform line charge. The dielectric image reverses them.
+const delta=1e-5,nWeak=Math.sqrt(1+delta),rho=1.25/3.25;
+const electro={...sample,angle_deg:0,gap_nm:0,wavelength_nm:1e6,panels:8};
+const slope=(-2*Math.atan(1/3)+rho*(Math.atan(1)-Math.atan(1/3)))/pi;
+for (const tm_cell of ["point","image","square"]) {
+  const background=run({...electro,tm_cell,indices:[[1,1,1]]});
+  const weak=run({...electro,tm_cell,indices:[[nWeak,nWeak,nWeak]]});
+  check(weak.status==="computed");
+  const response=(weak.Ex[0][1][0]/background.Ex[0][1][0]-1)/delta;
+  if (tm_cell==="square") near(response,slope,2e-6);
+  else check(Math.abs(response-slope)>.02);
+  // Direct center is excluded here. Closed image of a touching square.
+  const h=20*2*pi/1e6;
+  const ratio=background.self_reflected[0][0]*2*pi*h*h/rho;
+  near(ratio,tm_cell==="point"?1:2*(Math.atan(1)-Math.atan(1/3)),1e-6);
+}
+
+// Direct spatial integration for a displaced probe above and to the
+// right of a uniform square. Check signs of the off-diagonal image.
+const N=300;
+let parallel=0,normal=0;
+for (let j=0;j<N;j++) for (let i=0;i<N;i++) {
+  const x=.5+(i+.5)/N,depth=(j+.5)/N;
+  for (const [z,amplitude] of [[depth-1.5,1],[-depth-1.5,-rho]]) {
+    const f=amplitude/(2*pi*N*N*(x*x+z*z)**2);
+    parallel+=f*(x*x-z*z);
+    normal+=f*2*x*z;
+  }
+}
+const displaced=run({...electro,tm_cell:"square",indices:[[1,1],[nWeak,1]]});
+const absent=run({...electro,tm_cell:"square",indices:[[1,1],[1,1]]});
+near((displaced.Ex[0][1][0]-absent.Ex[0][1][0])/(.8*delta),parallel,2e-6);
+near(displaced.Ez[0][1][0]/(.8*delta),normal,2e-6);
+
+const corrected=run({...sample,gap_nm:0,indices:[Array(8).fill(1.5)],panels:1,tm_cell:"image"});
+check(corrected.diagnostics.field_change<coarse.diagnostics.field_change/10);
+for (const tm_cell of ["image","square"]) {
+  const r=run({...sample,gap_nm:0,tm_cell});
+  near(r.balance_error_nm,0);
+  const beam=require("../os_photonics/subfocus.cjs");
+  const result=beam({source:"synthetic",device:{...sample,gap_nm:0,angle_deg:undefined,tm_cell},
+    power_W:.001,length_y_m:1e-5,pupil:[{range_deg:[-45,45],amplitude:[1,0]}]});
+  check(result.status==="computed");
+  near(result.balance,0);
+  near(result.generation_W_m3[0][1]*4e-16*1e-5/result.absorbed_W,1);
+}
