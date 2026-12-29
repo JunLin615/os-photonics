@@ -171,6 +171,11 @@ module.exports = {
     "description": "Deposition fringe histories / 沉积干涉历程反演",
     "guide": "docs/deposition.md"
   },
+  "crossing": {
+    "group": "Design and data / 设计和数据",
+    "description": "Timed transmission crossing intervals / 曝光与同步误差下的透射阈值区间",
+    "guide": "docs/crossing.md"
+  },
   "waves": {
     "group": "Free-space fields / 自由空间场",
     "description": "scalar or vector angular spectrum / 标量或矢量角谱",
