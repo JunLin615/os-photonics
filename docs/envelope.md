@@ -127,3 +127,18 @@ the tick search. A missing certificate can result from a loose table.
 则没有可证格点，若规定仅正向到达，可保留 44.71–44.99°。
 按每条光线最坏情形，不假设角分布。这里只检验导出表的范围，
 无法据此判定表外器件失效。
+
+### Bounded polarization split / 偏振比例区间
+
+In place of polarization, give p_fraction=[lo,hi] for the p component
+of incident power in the local basis. Both polarizations must have the
+specified spectral profile. Apply the linear mixture at the two endpoint
+splits and retain the outer bounds. Any missing required component makes
+the whole ray uncovered. The endpoints [0,1] reproduce unknown polarization.
+This assumes a diagonal intensity response with no downstream analyzer.
+
+45.2° 单一实际入射角，固定合成探测谱，等功率下界 0.728888，
+未知偏振下界 0.553011。若 p 功率占比在 0.5±δ，则最坏下界是
+(1−2δ)×0.728888 + 2δ×0.553011。δ=0.08 可证下界超过 0.70，
+δ=0.09 则不够。两偏振须共用既定谱形，不能由全带平均偏振占比
+推断随波长变化的偏振分布。

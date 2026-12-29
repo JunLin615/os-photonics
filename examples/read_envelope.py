@@ -81,6 +81,24 @@ def instrument(model, request):
         if kind == "pump":
             if not model["pump_nm"][0] <= row["wavelength_nm"] <= model["pump_nm"][1]:
                 return None
+        if "p_fraction" in row:
+            if "polarization" in row:
+                raise ValueError("choose polarization or p_fraction")
+            f, g = row["p_fraction"]
+            if not 0 <= f <= g <= 1:
+                raise ValueError("expected ordered p power fractions in [0,1]")
+            base = dict(row)
+            del base["p_fraction"]
+            if f == g == 0 or f == g == 1:
+                return lookup(dict(base, polarization="p" if f else "s"), kind)
+            s = lookup(dict(base, polarization="s"), kind)
+            p = lookup(dict(base, polarization="p"), kind)
+            if s is None or p is None:
+                return None
+            # Fixed source shape in both polarizations. The endpoint
+            # mixtures bound every convex split, even across table seams.
+            return (min((1-x)*s[0]+x*p[0] for x in (f, g)),
+                    max((1-x)*s[1]+x*p[1] for x in (f, g)))
         pol = row["polarization"]
         if pol not in ("p", "s", "unknown"):
             raise ValueError("invalid local polarization")
