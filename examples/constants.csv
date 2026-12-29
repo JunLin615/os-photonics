@@ -1,0 +1,5 @@
+material_id,wavelength_nm,n,k
+H,500,2.1,0
+H,700,1.9,0
+L,500,1.5,0
+L,700,1.5,0

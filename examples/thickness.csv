@@ -1,0 +1,5 @@
+site,x_mm,y_mm,weight,layer,material_id,thickness_nm
+center,0,0,3,0,H,150
+center,0,0,3,1,L,200
+edge,2,0,1,0,H,75
+edge,2,0,1,1,L,200
