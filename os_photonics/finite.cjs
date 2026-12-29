@@ -71,9 +71,12 @@ function solve(rows) {
   return field
 }
 
-module.exports = function finite({
+module.exports = input => finite(input)
+// Internal hook for a physical background with the same free-space self term.
+module.exports.background = (input,prepare) => finite(input,prepare)
+function finite({
   wavelength_nm, pitch_nm, indices, background_n=1, angle_deg=0, directions=128, polarization="TE"
-}) {
+},prepare) {
   check([wavelength_nm,pitch_nm,background_n].every(v => Number.isFinite(v) && v>0),
     'Positive finite lengths and real background_n required')
   check(Number.isFinite(angle_deg) && Math.abs(angle_deg)<=360, 'Require |angle_deg| <= 360')
@@ -99,6 +102,7 @@ module.exports = function finite({
       (k0*pitch_nm)**2)
   }))
 
+  const background = prepare?.({cells,k,step,nx,nz,tm,dim,angle_deg})
   function phase(cell, degrees) {
     const a = degrees*pi/180
     return cell.x*Math.sin(a)+cell.z*Math.cos(a)
@@ -130,13 +134,17 @@ module.exports = function finite({
   const incident=basis(angle_deg)
   const rows=[]
   for (let i=0;i<cells.length;i++) {
-    const blocks=cells.map((other,j)=>interaction(i,j).map(v=>mul(v,other.V)))
+    const blocks=cells.map((other,j)=>{
+      const direct=interaction(i,j)
+      const image=background?.reflected(i,j)
+      return direct.map((v,l)=>mul(image?add(v,image[l]):v,other.V))
+    })
     const driving=phasor(phase(cells[i],angle_deg))
     for (let a=0;a<dim;a++) {
       const row=[]
       for (let j=0;j<cells.length;j++) for (let b=0;b<dim;b++)
         row.push(sub([i===j && a===b ? 1 : 0,0],blocks[j][a*dim+b]))
-      row.push(scale(driving,incident[a]))
+      row.push(background ? background.drive[i*dim+a] : scale(driving,incident[a]))
       rows.push(row)
     }
   }
@@ -144,6 +152,7 @@ module.exports = function finite({
   const sources = field.map((v,i)=>mul(cells[Math.floor(i/dim)].V,v))
   const loss = cells.map((c,i)=>c.V[1]*(abs2(field[i*dim])+(tm?abs2(field[i*dim+1]):0))/k)
 
+  if (background) return background.finish({field,sources,loss})
   function far(degrees) {
     const receiver=basis(degrees)
     let F = [0,0]
