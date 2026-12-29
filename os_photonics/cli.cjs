@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  thermalloop: () => require("./thermalloop.cjs"),
   uniformity: () => require("./uniformity.cjs"),
   pairband: () => require("./pairband.cjs"),
   subfocus: () => require("./subfocus.cjs"),

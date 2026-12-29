@@ -603,3 +603,6 @@ far = solve(dict(examples["substrate2d"], gap_nm=90))["result"]
 assert near["status"] == far["status"] == "computed"
 assert near["scattering_nm"] < far["scattering_nm"]
 assert near["supercritical_nm"] > 2*far["supercritical_nm"]
+
+assert [r["stability"] for r in by_name["thermalloop"]["equilibria"]] == [
+    "stable", "unstable", "stable"]
