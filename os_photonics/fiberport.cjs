@@ -1,5 +1,6 @@
 'use strict';
 const fiberhe=require('./fiberhe.cjs');
+const fiberhigher=require('./fiberhigher.cjs');
 const focus=require('./focus.cjs');
 const tau=2*Math.PI;
 const positive=x=>Number.isFinite(x)&&x>0;
@@ -9,8 +10,8 @@ const zero=()=>[0,0];
 const sum=(v,z,a)=>{v[0]+=a*z[0];v[1]+=a*z[1];};
 const power=v=>v.reduce((a,z)=>a+sq(z),0);
 
-function projection() {
-  const forward=[zero(),zero()],backward=[zero(),zero()];
+function projection(count=2) {
+  const forward=Array.from({length:count},zero),backward=Array.from({length:count},zero);
   function add(E,H,e,h,j,area) {
     for (let i=0;i<2;i++) {
       const k=1-i,s=(1-2*i)*area/4;
@@ -34,9 +35,12 @@ function sampled(input) {
     throw new RangeError('need source and weighted points with both transverse E and H');
   const points_nm=samples.map(s=>s.point_nm);
   const modes=[0,Math.PI/2].map(polarization_rad=>fiberhe({...input,points_nm,polarization_rad}));
-  const p=projection();
+  const higher=input.include_higher?fiberhigher({...input,points_nm}):null;
+  if (higher) modes.push(...higher.modes);
+  const p=projection(modes.length);
   let input_net_W=0;
-  const modal_window_W=[0,0];
+  // G[i][j] is the sampled integral of E_i cross H_j / 2.
+  const gram=modes.map(()=>modes.map(()=>0));
   samples.forEach(({E_V_m:E,H_A_m:H,weight_nm2},l)=>{
     const area=weight_nm2*1e-18;
     for (let i=0;i<2;i++)
@@ -44,13 +48,32 @@ function sampled(input) {
     modes.forEach((m,j)=>{
       const f=m.fields[l],e=f.E_V_m.map(z=>z[0]),h=f.H_A_m.map(z=>z[0]);
       p.add(E,H,e,h,j,area);
-      modal_window_W[j]+=area*(e[0]*h[1]-e[1]*h[0])/2;
+      modes.forEach((other,i)=>{
+        const g=other.fields[l].H_A_m;
+        gram[j][i]+=area*(e[0]*g[1][0]-e[1]*g[0][0])/2;
+      });
     });
   });
   const r=p.result();
-  if (![...modal_window_W,input_net_W].every(Number.isFinite)) throw new RangeError('unresolved sampled flux');
-  return {method:'weighted-HE11-trace',source,input_net_W,modal_window_W,...r,
-    unassigned_net_W:input_net_W-r.forward_W+r.backward_W};
+  const modal_window_W=gram.map((row,i)=>row[i]);
+  const unassigned_net_W=input_net_W-r.forward_W+r.backward_W;
+  if (![...gram.flat(),input_net_W,unassigned_net_W].every(Number.isFinite))
+    throw new RangeError('unresolved sampled flux');
+  const trace={source,input_net_W,modal_window_W,...r,unassigned_net_W};
+  if (!higher) return {method:'weighted-HE11-trace',...trace};
+  // Rows are projected modes, columns are unit forward excitations.
+  // The antisymmetric part reveals spurious backward amplitudes.
+  const response=sign=>gram.map((row,j)=>row.map((g,i)=>gram[i][j]/2+sign*g/2));
+  const forward=response(1),backward=response(-1);
+  const peak=(matrix,identity)=>Math.max(...matrix.flatMap((row,i)=>
+    row.map((v,j)=>Math.abs(v-(i===j?identity:0)))));
+  return {method:'weighted-fiber-trace',...trace,
+    mode_names:['HE11_x','HE11_y',...higher.modes.map(m=>m.name)],
+    higher_status:higher.status,single_mode:higher.single_mode,V:higher.V,
+    cutoff_V:higher.cutoff_V,margin_V:higher.margin_V,
+    beta_rad_per_nm:modes.map(m=>m.beta_rad_per_nm),
+    window_response:{forward,backward,max_forward_error:peak(forward,1),
+      max_backward_leakage:peak(backward,0)}};
 }
 
 // J0,J1,J2 by angular integral. For Fourier argument q the boundary
@@ -171,6 +194,9 @@ function pupil(input) {
 }
 
 module.exports=function fiberport(input) {
+  if (input.include_higher!==undefined && (typeof input.include_higher!=='boolean'||
+      (input.include_higher&&input.samples===undefined)))
+    throw new RangeError('include_higher requires sampled E and H traces');
   if ((input.samples===undefined)===(input.focus===undefined) || input.points_nm!==undefined ||
       input.polarization_rad!==undefined || (input.samples!==undefined && [input.center_nm,input.tilt_xy,input.max_relative_drop].some(v=>v!==undefined)))
     throw new RangeError('give either focus or samples, both HE11 polarizations are projected');

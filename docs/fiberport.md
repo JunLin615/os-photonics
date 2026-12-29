@@ -16,8 +16,8 @@ for (const tilt_xy of [[0.25,0],[0,0.25]]) {
 ## English
 
 Use the [fiberhe](fiberhe.md) step-index fiber at one wavelength with
-either a [focus](focus.md) pupil or weighted plane samples. Both x and y
-linear HE11 members are solved. The forward electric field is real
+either a [focus](focus.md) pupil or weighted plane samples. By default both x and y
+linear HE11 members are solved. See the optional higher modes below. The forward electric field is real
 positive on its axis at the center. The reverse basis preserves transverse
 E and reverses transverse H. For exp(−iωt) and unit-watt modal fields,
 
@@ -134,3 +134,59 @@ drop_drift，或中心相位采样告警，返回 unresolved。若任一基准�
 或遗漏端面散射引入的误差。上述合成例沿 x、y 倾斜分别下降 5.583%、
 4.570%，改用 32×48 入瞳后为 5.643%、4.631%，在 5% 限值两侧。
 测试另以倾斜及偏移圆盘上的实空间电磁场独立积分核验复振幅。
+
+## Higher modes in sampled fields / 采样场的高阶模分解
+
+Set `include_higher: true` with samples and source to add the guided
+[fiberhigher](fiberhigher.md) branches. The focus pupil path supports
+HE11 only. The shared range is 0.8 ≤ V ≤ 5. Use mode_names for the
+ordering of forward, backward, modal_window_W and beta_rad_per_nm.
+The first two are HE11_x and HE11_y. Above cutoff TE01 and TM01 follow,
+with positive azimuthal electric and magnetic fields respectively at
+the core boundary. The reverse basis retains transverse E and reverses
+transverse H in all four cases. The powers sum over all returned members.
+higher_status is below_cutoff, cutoff_band or higher_modes_guided.
+In the cutoff guard band single_mode is null and only HE11 is projected.
+
+A finite window can create apparent backward waves. For real unit-power
+transverse modes on the actual quadrature let
+
+    Gᵢⱼ = Σ weight_m² (Eᵢ × Hⱼ)·z / 2 .
+
+window_response.forward and .backward are (Gᵀ+G)/2 and (Gᵀ−G)/2.
+Column i predicts amplitudes returned from unit forward input i.
+max_forward_error and max_backward_leakage measure the largest absolute
+entry of the departure from identity and zero respectively. These
+matrices test sampling on the retained basis. No matrix inversion or
+window renormalization is applied. Inspect each diagonal power
+modal_window_W and independently refine and expand the samples, especially
+for long cladding tails. Other hybrid modes, radiation, evanescent fields,
+interference and sampling errors can affect the signed unassigned_net_W.
+It does not measure radiation loss.
+
+Run `node tests/fiberport.cjs` for a synthetic 1550 nm example with
+500 nm radius and indices 1.8 and 1. At the common sample plane the
+forward amplitudes are (0.5, 0.2i, 0.3+0.4i, −0.5+0.1i) and backward
+(0.2i, −0.1, 0.2−0.1i, 0.3i) in √W. This gives 0.80 W forward,
+0.19 W backward and 0.61 W net. The HE11-only residual of 0.37 W
+falls below 3×10⁻⁹ W with all four members. Removing one quadrant gives
+about 0.0393 maximum spurious backward amplitude per unit forward input.
+A separate imposed third angular harmonic retains a 1 W residual.
+
+在 samples 和 source 接口设置 `include_higher: true`，按是否导引加入
+fiberhigher 的两支模式。focus 入瞳仍仅支持 HE11。共同范围为 0.8 ≤ V ≤ 5。
+按 mode_names 读取复振幅、窗口功率和传播常数，顺序为 HE11_x、HE11_y，
+越过截止后追加 TE01、TM01。两者在芯边界分别取正的方位电场、磁场。
+全部反向模式保持横向电场并反转横向磁场。总功率包含所有返回成员。
+截止保护带内 higher_status 为 cutoff_band，single_mode 为 null，仅投影 HE11。
+
+上式按实际采样求积。window_response 中前后向矩阵第 i 列预报输入单位正向
+第 i 模所得振幅。max_forward_error 和 max_backward_leakage 分别为相对单位阵、
+零阵的最大绝对元素偏差。仅诊断所选基组，不反演或重新归一。需逐模检查
+modal_window_W，独立加密并扩展窗口，尤其留意近截止的长包层尾部。
+其他混合导模、辐射、倏逝场、干涉和求积误差都会影响有符号余量，
+不能从中直接读出辐射损耗。
+
+上面的合成叠加例前向 0.80 W、后向 0.19 W、净功率 0.61 W。加入两支高阶模后，
+HE11 的 0.37 W 未分配余量降到 3×10⁻⁹ W 以下。去掉一个象限后，单位正向输入
+可产生约 0.0393 的最大假反向振幅。另一个指定三阶角谐波例仍留下 1 W 余量。
