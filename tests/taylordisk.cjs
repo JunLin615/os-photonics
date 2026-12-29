@@ -125,3 +125,29 @@ for(const layer_span of [[0,0],[-1,1],[1,3],[0,.5]]){
   try{solve({...slab,layer_span})}catch{rejected=true}
   check(rejected)
 }
+
+// Signed range through normal incidence and a range through Brewster.
+// Both admittances in the output power normalization depend on angle.
+for(const polarization of ["s","p"])for(const angle_range_deg of [[-5,3],[55,58]]){
+  const r=solve({...base,stack:{substrate_n:1.5},polarization,angle_range_deg,
+    angle_deg:angle_range_deg[0],max_intervals:2})
+  for(let i=0;i<=120;i++){
+    const a=(angle_range_deg[0]+i*(angle_range_deg[1]-angle_range_deg[0])/120)*Math.PI/180
+    const y=Math.cos(a),x=Math.sqrt(2.25-Math.sin(a)**2)
+    const rho=polarization==="s"?(y-x)/(y+x):(2.25*y-x)/(2.25*y+x)
+    const T=1-rho*rho
+    check(r.mean_T[0]<=T&&T<=r.mean_T[1])
+  }
+}
+for(const quantity of ["R","A","T"]){
+  const c={...slab,quantity,angle_range_deg:[50.8,51.1],scale_range:[.999,1.001],polarization:"p"}
+  if(quantity==="A")c.layer_span=[1,2]
+  const r=solve(c)
+  for(const angle_deg of [50.8,50.9,51.1])for(const D of [.999,1,1.001]){
+    const layers=c.stack.layers.map(l=>({...l,thickness_nm:l.thickness_nm*D}))
+    const response=film({layers,angle_deg,polarization:"p",wavelength_nm:550,substrate_n:1})
+    const value=quantity==="A"?response.fields[1].A:response[quantity]
+    const panel=r.intervals.find(p=>p.range_nm[0]<=550&&p.range_nm[1]>=550)
+    check(panel.min<=value&&value<=panel.max)
+  }
+}
