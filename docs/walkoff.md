@@ -73,3 +73,31 @@ print(solve(dict(q, waist_nm=30000, angular_samples=512))["result"]["angular"])
 总透射率差仅约 −0.000011。作为独立校验，将所有折射率设为 1，
 法向入射传播 1 mm、半径 10 µm。总功率保持 1，平面接收匹配度约
 0.763159，菲涅耳近似 1/√(1+(d/(k₀w²))²) 给出 0.763179。
+
+## Dichroic replay / 二向色镜接收反例
+
+```sh
+python examples/multiangle.py --export envelope.json
+python examples/plate_modes.py envelope.json
+```
+
+Reuse only the synthetic nominal 36-layer prescription and rear layer.
+Replace the source and receiver by the coherent 45° beam above with
+0.30 mm surface radius. The receiver is centered on the first transmitted
+ray and matched to the incident envelope on the back surface. Fractions
+are relative to incident power. Keep both faces parallel.
+
+| wavelength, polarization | rear | plane T | total T | matched T |
+|---|---|---:|---:|---:|
+| 532 nm p | bare | .001947 | .001605 | .001590 |
+| 532 nm p | coated | .001518 | .001604 | .001602 |
+| 575 nm p | coated | .984853 | .981669 | .981593 |
+| 575 nm s | coated | .015227 | .010880 | .010504 |
+| 780 nm s | bare | .773880 | .864322 | .860356 |
+| 780 nm s | coated | .985404 | .909486 | .907414 |
+
+532 nm 的 p 偏振平面波透射率因背面处理而下降，但首束匹配泄漏反而略增。
+平面波包含后续回光的相干干涉，横向错开的回光对匹配接收的贡献较小。
+575 nm 下两种偏振差异很大。这里仅用标称层厚与指定单色光束，
+没有继承原整机角度、批次、光谱权重或曝光结论。光斑位置、相干条件和
+装配偏差需要另行核对，表内小差值不能作为实际制造改进的证据。
