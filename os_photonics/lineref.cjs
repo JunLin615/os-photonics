@@ -59,5 +59,36 @@ module.exports=function lineref({source,lines_nm:w,only_two_lines,flat_sample,
   if(!(den[0]>0)||!den.every(Number.isFinite))return fail("science_response")
   const q=divide(range(S),den)
   if(!q.every(Number.isFinite))return fail("numeric_range")
-  return {...common,status:"bounded",x,q}
+  // Clip the nonnegative line-power triangle by both measurement strips.
+  // Use an enclosing triangle twice as large for endpoint roundoff.
+  if(!Number.isFinite(2*A[1]))return fail("numeric_range")
+  let vertices=[[0,0],[2*A[1],0],[0,2*A[1]]]
+  for(const channel of [R,M]){
+    const [u,v]=channel.response,[eu,ev]=errors(channel)
+    for(const sign of [1,-1]){
+      const bound=range(channel)[sign===1?1:0]
+      // The minimum possible response cannot exceed the upper reading.
+      // The maximum possible response must reach the lower reading.
+      const dist=([a,b])=>sign*((u-sign*eu)*a+(v-sign*ev)*b-bound)
+      const next=[]
+      for(let i=0;i<vertices.length;i++){
+        const from=vertices[i],to=vertices[(i+1)%vertices.length]
+        const l=dist(from),r=dist(to)
+        if(!Number.isFinite(l-r))return fail("numeric_range")
+        if(l<=0)next.push(from)
+        if((l<0&&r>0)||(l>0&&r<0)){
+          const f=l/(l-r)
+          next.push(from.map((z,j)=>(1-f)*z+f*to[j]))
+        }
+      }
+      vertices=next
+    }
+  }
+  if(!vertices.length)return fail("empty_or_degenerate_region")
+  const fractions=vertices.map(([a,b])=>a/(a+b))
+  const signals=vertices.flatMap(([a,b])=>[-1,1].map(k=>(c+k*ec)*a+(d+k*ed)*b))
+  const jointQ=divide(range(S),[Math.min(...signals),Math.max(...signals)])
+  if(![...fractions,...signals,...jointQ].every(Number.isFinite))return fail("numeric_range")
+  const joint={vertices_mW:vertices,x:[Math.min(...fractions),Math.max(...fractions)],q:jointQ}
+  return {...common,status:"bounded",x,q,joint}
 }

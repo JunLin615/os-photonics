@@ -21,3 +21,20 @@ for(const sign of [-1,1]){
   check(bounded.x[0]<=.6&&bounded.x[1]>=.6&&bounded.q[0]<=1&&bounded.q[1]>=1)
 }
 check(run({...input,M:{...input.M,response_error:[.05,.05]}}).reason==="calibration_overlap")
+
+// For the nominal coefficients, the unscaled science power is 6 M - R.
+for(const e of [0,.001,.002]){
+  for(const m of [.09,.10]){
+    const row={...input}
+    for(const k of ["R","M","S"])row[k]={...row[k],error_mW:e}
+    row.M.net_mW=m
+    const {joint}=run(row)
+    const d=6*m-.1
+    check(Math.abs(joint.q[0]-(.44-e)/(d+7*e))<1e-12)
+    check(Math.abs(joint.q[1]-(.44+e)/(d-7*e))<1e-12)
+    for(const [x,y] of joint.vertices_mW){
+      check(Math.abs(.1*(x+y)-.1)<=e+1e-12)
+      check(Math.abs(.05*x+.15*y-m)<=e+1e-12)
+    }
+  }
+}

@@ -73,3 +73,12 @@ def compare(thickness, error):
 assert not compare(100, 0)
 assert compare(200, 0)
 assert not compare(200, .005)
+
+
+wide = []
+for row in (color, sample):
+    wide.append(dict(row, **{k: dict(row[k], error_mW=.002) for k in ("R", "S", "M")}))
+left, right = [entry["result"] for entry in solve(wide)]
+assert left["q"][0] <= right["q"][1]
+assert left["joint"]["q"][0] > right["joint"]["q"][1]
+print(json.dumps(dict(joint_color=left["joint"]["q"], joint_sample=right["joint"]["q"])))
