@@ -77,3 +77,27 @@ given and receives no error allowance.
 P 仍严格为 1，但相移 π/2 的端口读数有不确定度。若两区另有
 相反的局部偏移 ±10 nm，瞬时 P 可降至 cos²(4π×10/633)。
 共同加速度界也只影响对外部参考的干涉，不改变内部相位差。
+
+## Incomplete illuminated area / 有效瞳面覆盖不足
+
+Supply coverage with a source and minimum_weight f in [0,1] for
+the fraction of the matched intensity represented by all zones
+together. Relative weights within that sample remain known. Use
+illumination-weighted coverage, not a fraction of detector pixels.
+The rest of the moving arm remains illuminated with unknown phase.
+The reference covers the full pupil. Omission assumes full coverage.
+
+For f<1 the nominal subset result is shown as known_subset_nominal.
+Only the intervals refer to the whole receiver. For unknown fraction
+u=1−f, bound the unknown contribution to the time-dependent signal
+amplitude by u. Apply the triangle and reverse triangle inequalities
+to its weighted time norm before squaring. Apply the same bounds to
+the reference plus or minus the known signal, using u/2 after the
+combiner. Also allow the measured zone histories their stated errors.
+Finite precision padding is included. Different endpoints need not
+be achievable simultaneously.
+
+在 θ=0、已知区域静止且匹配时，若只知至少 80% 的强度权重，
+全瞳模式接收功率比可为 0.36 至 1。固定模式暗端分数可达 0.04，
+面探测暗端可达 0.20。让剩余区域与已知部分同相或反相可复现两端。
+若直接将已知部分归一化到全瞳，会错误报告暗端必然为零。
