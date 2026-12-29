@@ -49,3 +49,19 @@ assert abs(ports["S"][1][0][1] - 1) < 1e-12
 assert abs(plate["t"][0][1][0] - 1) < 1e-12
 assert abs(finite["balance_error_nm"]) < 1e-6
 assert fit["retained"] == [0]
+
+delay, back, tol, table = [item["result"] for item in solve([
+    dict(task="delay", wavelength_nm=600, polarization="s", substrate_n=1,
+         layers=[dict(n=1, thickness_nm=300)]),
+    dict(task="backside", wavelength_nm=600, polarization="s", substrate_n=1.5,
+         substrate_thickness_nm=1000000, coherence=0),
+    dict(task="tolerance", wavelength_nm=532, polarization="s", substrate_n=1.5,
+         layers=[dict(n=2, thickness_nm=60)]),
+    dict(task="response", device=dict(task="film", substrate_n=1.5),
+         source="synthetic", channels=[dict(angle_deg=0, polarization="p")],
+         wavelengths_nm=[400, 600]),
+])]
+assert abs(delay["t"]["gd_fs"] - 300/299.792458) < 1e-9
+assert abs(back["R"] - 1/13) < 1e-12
+assert abs(tol["nominal"]["R"] - 0.20337791175) < 1e-10
+assert abs(table["rows"][0]["T"] - 0.96) < 1e-12

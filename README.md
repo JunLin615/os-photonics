@@ -63,3 +63,10 @@ Run `python examples/dichroic.py` after installation. Each JSON pair is [532 nm 
 |500|0.01991|0.02209|0.74810|
 
 安装后运行上述脚本。输出按激发泄漏、信号透射排列。合成无损膜系使用 8 对高低折射率层和半无限基底，s、p 等功率，入射角及信号波长均匀加权。设计波长从 480 nm 增到 500 nm 可减少泄漏，也会降低信号透射。490 nm 方案的角度与波长中点网格从 8×100 加密至 16×200 后，两项变化约为 0.000063 和 0.000018。这是网格差，未包含材料色散、制造和测量误差。实际瞳面需要按光线方向和偏振重新赋权。设置 `summary=true` 可省略逐条光线的膜内场。
+
+## Coating and device workflows / 膜系与器件流程
+
+- [delay](docs/delay.md) · group delay and dispersion / 群延迟和色散
+- [backside](docs/backside.md) · partial coherence and rear coatings / 部分相干和背面镀膜
+- [tolerance](docs/tolerance.md) · fabrication sensitivity / 工艺灵敏度
+- [response](docs/response.md) · portable power tables / 可交换功率表

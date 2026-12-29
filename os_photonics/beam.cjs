@@ -1,5 +1,6 @@
 "use strict";
 
+const {lookup} = require("./response.cjs");
 const film = require("./film.cjs");
 
 function check(ok, msg) {
@@ -13,7 +14,7 @@ function beam({stack, spectrum, rays, source, summary=false}) {
   check(Boolean(stack)!==Boolean(spectrum), "choose stack or spectrum");
   check(Array.isArray(rays) && rays.length, "empty beam");
   if (spectrum) {
-    check(["measured","synthetic","fitted"].includes(spectrum.kind)
+    check(["measured","synthetic","fitted","calculated"].includes(spectrum.kind)
       && typeof spectrum.source==="string" && spectrum.source.trim()
       && Array.isArray(spectrum.rows), "missing spectral provenance");
   }
@@ -40,7 +41,8 @@ function beam({stack, spectrum, rays, source, summary=false}) {
       points_m.push(x);
       power_W.push(heat);
     } else {
-      const rows = spectrum.rows.filter(row=>row.wavelength_nm===w &&
+      const computed = spectrum.kind==="calculated";
+      const rows = computed ? [lookup(spectrum,ray)].filter(Boolean) : spectrum.rows.filter(row=>row.wavelength_nm===w &&
         row.angle_deg===a && row.polarization===p);
       if (!rows.length) {
         sum.uncovered_W += P;
@@ -49,7 +51,7 @@ function beam({stack, spectrum, rays, source, summary=false}) {
       const {R,T} = rows[0];
       check(rows.length===1 && [R,T].every(v=>Number.isFinite(v) && v>=0 && v<=1)
         && R+T<=1+1e-12, "ambiguous or inconsistent power data");
-      result = {R,T,r:null,t:null,A:null};
+      result = {...(computed ? rows[0] : {}),R,T,r:null,t:null,A:null};
     }
     sum.reflected_W += P*result.R;
     sum.transmitted_W += P*result.T;
