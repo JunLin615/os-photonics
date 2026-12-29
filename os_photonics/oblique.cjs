@@ -38,8 +38,21 @@ function epsilon(n) {
   return times(z,z);
 }
 
-function tensor({axis,n_o,n_e,principal_axes:A,principal_n:N},w) {
+function tensor({axis,n_o,n_e,principal_axes:A,principal_n:N,bias_axis:b,n_plus,n_minus,n_parallel},w) {
   const index=require('./materials.cjs').indexAt
+  if([b,n_plus,n_minus,n_parallel].some(v=>v!==undefined)) {
+    if([axis,n_o,n_e,A,N].some(v=>v!==undefined)||!Array.isArray(b)||b.length!==3||
+      !b.every(Number.isFinite)||!positive(Math.hypot(...b)))
+      throw Error('Supply one finite nonzero bias_axis and three circular/axial indices')
+    const a=b.map(v=>v/Math.hypot(...b))
+    const [plus,minus,parallel]=[n_plus,n_minus,n_parallel].map(v=>epsilon(index(v,w)))
+    const mean=scale(add(plus,minus),.5),split=times(sub(plus,minus),[0,.5])
+    // i [a x] has eigenvalue +1 on (u+i v)/sqrt(2), u x v = a.
+    return matrix(3,3,(i,j)=>{
+      const cross=i===j?0:((i+1)%3===j?-1:1)*a[3-i-j]
+      return add(add(i===j?mean:Z,scale(sub(parallel,mean),a[i]*a[j])),scale(split,cross))
+    })
+  }
   if(A!==undefined||N!==undefined) {
     if([axis,n_o,n_e].some(v=>v!==undefined)||!Array.isArray(A)||A.length!==3||
       !A.every(v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite))||
@@ -203,6 +216,9 @@ function profile({source,jones,intervals:N=16,fields=false},{layers,w,incident,s
       forward[j]=mul(feedback(step.rb,load[j+1],diagnostics),step.t)
       load[j]=sum(step.r,mul(step.tb,mul(load[j+1],forward[j])))
     }
+    // Absorptive Hermitian part, including circular dichroism.
+    const loss=fields?matrix(3,3,(i,j)=>[
+      (e[i][j][1]+e[j][i][1])/2,(e[j][i][0]-e[i][j][0])/2]):null
     const planes=array(N+1,j=>{
       if(j) f=mul(forward[j-1],f)
       const b=mul(load[j],f),xy=sum(f,b),g=mul(incident,minus(f,b))
@@ -213,7 +229,7 @@ function profile({source,jones,intervals:N=16,fields=false},{layers,w,incident,s
         const [x,y]=E[k][0],[a,b]=D[k][0]
         q+=x*b-y*a
       }
-      const field=fields?{E:E.flat(),loss_field:mul(map(e,z=>[z[1],0]),E).flat()}:{}
+      const field=fields?{E:E.flat(),loss_field:mul(loss,E).flat()}:{}
       return {...field,z_nm:top+j*d/N,net:power(f)-power(b),absorption_per_nm:2*Math.PI*q/w}
     })
     top+=d

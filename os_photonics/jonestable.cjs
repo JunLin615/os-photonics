@@ -166,16 +166,13 @@ module.exports = function jonestable(input) {
   const ref = reference(n,depth,index)
   if (ref) ref.span(W[0],W.at(-1),A[0],A.at(-1))
   const chain = require('./polarchain.cjs')
-  const indexAt = require('./materials.cjs').indexAt
   const cache = new Map()
   function evaluate(wavelength_nm,angle_deg) {
     const id = wavelength_nm+','+angle_deg
     if (cache.has(id)) return cache.get(id)
     const {input:port} = geometry(n,ns,angle_deg)
     const drive = {...port,wavelength_nm,unit:'W',v_convention:'conj_p_s',stokes_W:[1,0,0,0]}
-    const resolved = device.task==='film' ? layers : layers.map(l => ({...l,
-      n_o:indexAt(l.n_o,wavelength_nm),n_e:indexAt(l.n_e,wavelength_nm)}))
-    const model = {...device,incident_n:n,substrate_n:ns,wavelength_nm,angle_deg,layers:resolved}
+    const model = {...device,incident_n:n,substrate_n:ns,wavelength_nm,angle_deg,layers}
     const solve = side => chain({source:drive,stages:[{device:model,side}]}).jones
     const r = solve('R'), t = solve('T')
     const node = {wavelength_nm,angle_deg,r,t,loss:diff(diff(identity,gram(r)),gram(t))}
