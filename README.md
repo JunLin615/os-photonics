@@ -131,6 +131,26 @@ Use a new destination for each record. It contains the full input and result, th
 
 复算记录包含完整输入、输出、来源、程序文件摘要与运行环境，可能涉及私有配方。请按次另存并保留对应提交。复算时按给定误差容限比较结果，单独列出代码或环境差异。数值一致不能证明物理模型正确，不同量纲还需分别核对。
 
+For mixed units, pass `--tolerances rules.json` to replay or supply the
+same list as `tolerances=` in Python. Each entry overrides both defaults
+at a single numeric path relative to the saved result. A full rectscan
+record can use the following rule for the second delay's balanced watts.
+
+```json
+[{"path":["scan",1,"balanced_W"],"atol":1e-18,"rtol":1e-10}]
+```
+
+A study of a select request stores the full request and only the compact
+response. Use the default echo setting. If that power was the first selected
+value, the saved result path becomes `["selected",0,"value"]`. Changes to
+unselected quantities will not be compared. Unknown, duplicate and
+nonnumeric paths are errors. This checks repeatability. Choose physical
+limits independently, including any phase branch choices.
+
+不同量纲可分别设定复算容差。绝对误差 2×10⁻¹² 若直接用于瓦数，
+会漏掉示例中约 0.50 pW 的平衡读数变号。按路径指定更小阈值可发现
+该差异。精简记录仍会保留原请求，不支持省略输入的 echo=false。
+
 ## Task catalog / 计算入口
 
 Run `solve({"task":"catalog"})` for task descriptions and repository-relative guide paths. For a runnable case select the same key from `solve({"task":"examples"})`. 用 catalog 查找任务名称、简介与说明文件路径。用同名键取出 examples 中的完整输入。

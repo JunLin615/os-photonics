@@ -26,29 +26,67 @@ def record(request, *, source):
         raise ValueError("describe source and applicability")
     if not isinstance(request, dict) or request.get("task") in ("examples", "catalog", "capabilities"):
         raise ValueError("supply one physical calculation")
+    if request.get("task") == "select" and request.get("echo") is False:
+        raise ValueError("study records need the input, enable echo or save a separate selection")
     solved = solve(request)
+    if solved["kind"] == "selection":
+        # The compact response echoes only the nested physical request.
+        # Keep paths and id as part of the replayable input.
+        solved = dict(kind="calculation", input=request,
+                      result={k: v for k, v in solved.items() if k != "input"})
     return dict(schema="os-photonics/study/1", source=source, engine=engine(), **solved)
 
 
-def replay(saved, *, atol, rtol):
+def replay(saved, *, atol, rtol, tolerances=None):
     """Compare physical results and diagnostics, ignoring dictionary order."""
     if saved.get("schema") != "os-photonics/study/1" or saved.get("kind") != "calculation":
         raise ValueError("unsupported study")
     if not all(type(v) in (float, int) and 0 <= v < math.inf for v in (atol, rtol)):
         raise ValueError("specify finite nonnegative tolerances")
+    overrides = {}
+    if tolerances is not None:
+        if not isinstance(tolerances, list):
+            raise ValueError("expected a list of per-path tolerances")
+        for rule in tolerances:
+            if not isinstance(rule, dict) or set(rule) != {"path", "atol", "rtol"}:
+                raise ValueError("each tolerance needs path, atol and rtol")
+            path = rule["path"]
+            if (not isinstance(path, list) or not all(
+                    type(k) is str or (type(k) is int and k >= 0) for k in path)):
+                raise ValueError("invalid tolerance path")
+            limits = rule["atol"], rule["rtol"]
+            if not all(type(v) in (float, int) and 0 <= v < math.inf for v in limits):
+                raise ValueError("invalid tolerance")
+            if tuple(path) in overrides:
+                raise ValueError("duplicate tolerance path")
+            node = saved["result"]
+            for k in path:
+                if isinstance(node, dict) and type(k) is str and k in node:
+                    node = node[k]
+                elif isinstance(node, list) and type(k) is int and k < len(node):
+                    node = node[k]
+                else:
+                    raise ValueError(f"unknown tolerance path {path}")
+            if type(node) not in (float, int):
+                raise ValueError("tolerance path must identify a saved number")
+            overrides[tuple(path)] = limits
     current = record(saved["input"], source=saved["source"])
     changed = sorted(key for key, v in current["engine"].items() if saved["engine"].get(key) != v)
     report = dict(matches=True, changed_engine_fields=changed, engine=current["engine"],
                   atol=atol, rtol=rtol, compared_numbers=0, mismatches=0, first_differences=[])
+
+    if overrides:
+        report["tolerances"] = tolerances
 
     def compare(a, b, path):
         if type(a) in (float, int) and type(b) in (float, int):
             report["compared_numbers"] += 1
             if not math.isfinite(a) or not math.isfinite(b):
                 raise ValueError("nonfinite study value")
-            if math.isclose(a, b, abs_tol=atol, rel_tol=rtol):
+            absolute, relative = overrides.get(tuple(path), (atol, rtol))
+            if math.isclose(a, b, abs_tol=absolute, rel_tol=relative):
                 return
-            detail = dict(previous=a, current=b)
+            detail = dict(previous=a, current=b, atol=absolute, rtol=relative)
         elif isinstance(a, dict) and isinstance(b, dict):
             for key in sorted(a.keys() | b.keys()):
                 if key not in a or key not in b:
@@ -85,13 +123,19 @@ def main():
     repeat = commands.add_parser("replay")
     repeat.add_argument("--atol", type=float, required=True)
     repeat.add_argument("--rtol", type=float, required=True)
+    repeat.add_argument("--tolerances", type=Path, help="per-result-path JSON tolerance list")
     args = parser.parse_args()
     try:
         data = json.load(sys.stdin)
         if args.mode == "record":
             result = record(data, source=args.source)
         else:
-            result = replay(data, atol=args.atol, rtol=args.rtol)
+            rules = None
+            if args.tolerances is not None:
+                rules = json.loads(args.tolerances.read_text(encoding="utf-8"))
+                if not isinstance(rules, list):
+                    raise ValueError("expected a JSON list")
+            result = replay(data, atol=args.atol, rtol=args.rtol, tolerances=rules)
         print(json.dumps(result, allow_nan=False))
         if args.mode == "replay" and not result["matches"]:
             sys.exit(1)
