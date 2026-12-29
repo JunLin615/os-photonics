@@ -241,3 +241,87 @@ a general convergence rate.
 收紧到 1e−10，变化小于 1e−9 nm。8 × 8 网格的离散通量不平衡低于
 1e−9 nm，散射和吸收却仍分别偏高约 4.9% 和 5.9%。等面积阶梯化留下界面
 形状和场梯度误差，不能由这两组网格推断一般收敛阶。
+
+## Absolute absorption and near fields / 绝对吸收与近场
+
+```python
+from os_photonics import solve
+
+case = dict(task="open2d", wavelength_nm=532, pitch_nm=30, angle_deg=15,
+            background_n=1.1, directions=32,
+            indices=[[[1.4, 0.03], [1.2, 0.04]], [1, 1.2]],
+            absorption=dict(source="synthetic", incident_W_m2=1000,
+                            length_y_m=0.001, center_m=[0, 0, 0]))
+for pol in ("TE", "TM"):
+    out = solve(dict(case, polarization=pol))["result"]
+    if out["status"] == "converged":
+        a = out["absorption"]
+        print(pol, a["power_W"], a["total_W"], a["flux_error_W"])
+```
+
+Pass the optional absorption object to request SI values. Specify the data source,
+positive incident **time-averaged irradiance along the ray** I (W/m²), positive
+extrusion length L (m) along y, and the geometric center of the material box
+in bench metres. The center is also the incident phase reference. Axes are the
+bench +x,+y,+z axes. Translating center_m moves the phase origin with the object.
+The plane wave has infinite extent. L selects a segment of the invariant system,
+with no end diffraction. Only converged solutions return the absolute map.
+
+The normalized Ey or Hy result is unchanged. In absorption.field, use peak
+phasors with exp(−iωt), E₀=√(2IZ₀/nb), H₀=√(2Inb/Z₀), Z₀≈376.730313 Ω.
+incident_E_V_m and incident_H_A_m give magnitudes. For TE, Ey_V_m is at cell
+centers. For TM, Hy_A_m is at centers and E=i curl(H)/(ωε₀ε) is evaluated on
+faces with the same inverse-permittivity flux as the solve. Boundary faces use
+the adjacent background center. With h in metres and grid.origin_m=(x₀,y₀,z₀),
+the positions below omit y, which can be anywhere in the extrusion.
+
+| Array [j][i] / 数组 | Shape / 形状 | x | z |
+|---|---|---|---|
+| Ey_V_m or Hy_A_m | nz × nx | x₀+(i+½)h | z₀+(j+½)h |
+| Ex_V_m | (nz+1) × nx | x₀+(i+½)h | z₀+jh |
+| Ez_V_m | nz × (nx+1) | x₀+ih | z₀+(j+½)h |
+
+grid uses bench coordinates, minimum corner origin_m, shape [nx,1,nz] and
+spacing_m [h,L,h]. generation_W_m3, power_W and effective_conductivity_S_m
+are flat with index i+nx·j. The effective electrical loss coefficient is
+σ=k₀ Im(ε)/Z₀ with k₀ in m⁻¹. It already includes the loss in the supplied
+complex index. Do not add it again or use it as thermal conductivity.
+
+TE loss density is σ|Ey|²/2. For TM each cell adds σ|E_t|²/4 from each of its
+four face samples. The quarter combines peak phasor averaging and the half-cell
+volume per component. half_cell_W contains these contributions in watts under
+x_minus, x_plus, z_minus and z_plus (null for TE). A shared face has one
+tangential E and allocates loss in proportion to each side's Im(ε).
+The four terms represent two components integrated over the same cell.
+They are not four disjoint volumes. Grid density is a uniform cell average.
+
+Sum power_W to recover total_W. cross_section_error_W equals total_W minus
+absorption_nm × 1e−9 I L. cell_l1_error_W sums absolute cell discrepancies
+against the normalized loss map. flux_error_W and far_field_error_W subtract
+total_W from extinction less the respective scattered powers. The synthetic
+example yields 1.849723 nW (TE) and 1.432570 nW (TM). The TM cell sum differs
+from the cross-section conversion by less than 1e−22 W, while the far-field
+residual is about 3.07 pW. Agreement in the unit conversion does not certify
+grid resolution. Check mesh and boundary convergence before thermal use.
+Using all absorption as local heat assumes unit conversion to heat. The grid
+contains no thermal properties, receiver remapping or temperature calculation.
+
+可选 absorption 指定来源、沿入射光线的时均辐照度 I（W/m²）、沿 y 的正长度 L（m）和
+材料框在 bench 中的几何中心（m）。中心也是相位原点，坐标轴与 bench 一致。平面波无限宽，
+L 仅截取沿 y 不变的结构片段，忽略端面衍射。仅在收敛时输出绝对量，原归一化场保持不变。
+
+field 按 exp(−iωt) 峰值复振幅输出。入射幅值 E₀、H₀ 及各场分量位置见上式和表格。
+TM 的 Ex 位于 z 法向面、Ez 位于 x 法向面，按与求解一致的逆介电率通量计算；
+外边界面使用背景邻格。grid.origin_m 为最小角点，shape 为 [nx,1,nz]，spacing_m
+为 [h,L,h]，h 是米制格距。体吸收密度、逐格瓦数和等效电导率按 i+nx·j 展平。
+电导率由复折射率虚部损耗换算，不能重复叠加，也不能用作热导率。
+
+TE 体吸收为 σ|Ey|²/2。TM 每个面贡献 σ|E切向|²/4，包含峰值转时均及单分量半格积分。
+half_cell_W 给出各格在 x、z 负侧和正侧的贡献（W）。共用面两端按各自介电率虚部分摊。
+四项属于两个分量在同一单元内的积分，不能视为四个互不重叠的体积。映射时假设格内均匀。
+
+逐格功率之和 total_W 与截面换算之差为 cross_section_error_W，逐格绝对差之和为
+cell_l1_error_W。消光功率分别减离散通量或远场散射功率再减 total_W，得到两种闭合差。
+合成例 TE 和 TM 分别吸收 1.849723 和 1.432570 nW。TM 截面换算差小于 1e−22 W，
+但远场闭合差仍约 3.07 pW。热学使用前应另查网格和边界收敛。若全部作为局域热源，
+须假设吸收完全就地转热。未提供热物性、接收端重映射或温度求解。
