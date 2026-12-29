@@ -111,6 +111,11 @@ module.exports = {
     "description": "Joint power and ellipsometry calibration / 功率与椭偏联合校准",
     "guide": "docs/jointfit.md"
   },
+  "anglebound": {
+    "group": "Design and data / 设计和数据",
+    "description": "Power limits over continuous incidence angles / 连续角度区间功率限值",
+    "guide": "docs/anglebound.md"
+  },
   "waves": {
     "group": "Free-space fields / 自由空间场",
     "description": "scalar or vector angular spectrum / 标量或矢量角谱",

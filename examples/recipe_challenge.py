@@ -42,3 +42,18 @@ if __name__ == "__main__":
     wide, checked = search([40, 42, 45, 48, 50], [40.125, 41.625, 44.875, 46.125, 48.625, 49.875])
     assert wide["ticks"] == [-4, -1] and abs(checked-0.137845337) < 1e-7
     assert wide["holdout"]["meets_limits"]
+
+    # Independently test the entire angle range at the pump wavelength.
+    # These are three discrete deposition conditions, not a thickness interval.
+    for scale in (0.99, 1.0, 1.01):
+        stack = wide["stack"]
+        scaled = dict(stack, layers=[dict(layer, thickness_nm=scale*layer["thickness_nm"])
+                                     for layer in stack["layers"]])
+        for pol in ("s", "p"):
+            test = dict(task="anglebound", wavelength_nm=532, stack=scaled, polarization=pol,
+                        range_deg=[40, 50], limit=0.15)
+            bound = solve(test)["result"]
+            assert bound["status"] == "bounded"
+            print(json.dumps(dict(scale=scale, polarization=pol, peak_sample=bound["peak"],
+                                  interval_count=len(bound["intervals"]),
+                                  upper=max(i["max"] for i in bound["intervals"]))))

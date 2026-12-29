@@ -1,0 +1,47 @@
+# Angular power ceilings / 连续角度功率上限
+
+```python
+from os_photonics import solve
+case = solve({"task": "examples"})["anglebound"]
+for depth in [0, 12]:
+    r = solve(dict(case, max_depth=depth))["result"]
+    print(r["status"], r["peak"], r["unresolved"])
+```
+
+Use a lossless isotropic [film](film.md) stack at one vacuum wavelength
+and polarization with propagating waves throughout. range_deg is a closed
+subinterval of [0,90). Choose a ceiling limit on R or T (default T).
+A violation has a sampled witness. A bounded result requires every
+subinterval upper estimate to lie below the ceiling with a margin of
+1e−10. Other cases are unresolved when the depth or interval budget
+runs out. Peak is the largest **sample**, not the continuous maximum.
+An interval containing a witness need not be entirely above the limit.
+
+Start from zero return in the substrate. Carry a disk of possible
+reflections with complex centre c and radius r. Rotate c by the middle
+round-trip phase and add 2|c| sin(min(π, half phase span)/2) to r.
+The longitudinal wavenumber is monotone. At an interface set
+u = log(Y₁/Y₂)/2 with Y the tangential admittance. Its extrema occur at
+the endpoints because the ratio of the two longitudinal wavenumbers
+is monotone, and the p ratio inverts it up to a constant. Apply
+(z+t)/(1+tz) for t = tanh(midpoint u) using the exact image disk when
+it excludes the pole. Compose the residual interface shift bounded by
+δ = tanh(half span u). For physical |z| ≤ 1 the change is at most
+2δ/(1−δ). Fall back to the entire unit disk on unresolved transformations.
+Convert radial extrema to R and use T = 1−R.
+
+These enclosures assume real arithmetic. Double-precision evaluations
+use small padding and direct sample consistency tests without directed
+rounding. They are numerical diagnostics, not formal certificates.
+Large phase, critical angles, near-singular stacks and uncertain optical
+constants require independent checks.
+
+示例为合成无损平板，33.3° 处往返相位恰为 90 个周期。端点和中点
+最大透射只有 0.75577，直接采样不能判定上限。细分在 33.125° 得到
+0.99677，超过 0.99。区间上界来自反射复圆盘，不能用采样最大值替代。
+无定向舍入，数值结果不构成严格浮点证明。
+
+运行 `python examples/recipe_challenge.py` 复查重新设计的二向色镜。
+对 532 nm、40°–50° 的连续角度范围，分别求 s、p 及 0.99、1、1.01
+三档厚度比例的透射上界。薄档 p 偏振在 50° 取样达 0.14122，超过
+此前内部留出角的最大值 0.13785。该算例没有连续覆盖厚度或信号波段。

@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  anglebound: () => require("./anglebound.cjs"),
   polarchain: () => require("./polarchain.cjs"),
   guidebox: () => require("./guidebox.cjs"),
   jointfit: () => require("./jointfit.cjs"),
