@@ -146,3 +146,7 @@ assert 1.45 < by_name["channel"]["modes"][0]["n_eff"] < 1.47
 for pol in ("TE", "TM"):
     assert by_name["convergence"][pol]["status"] == "sampled_changes_within_limits"
 print("Python and CLI matched", len(results), "synthetic tasks")
+
+assert abs(by_name["dipoles"]["scattering_nm2"] - 0.01410047262731) < 1e-12
+assert abs(by_name["coupling"]["cases"][0]["coupled_fraction"] - 0.371802046468) < 1e-9
+assert abs(by_name["coherence"]["pairs"][0]["mu"][1] + 1) < 1e-12

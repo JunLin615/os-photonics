@@ -96,6 +96,9 @@ Run `python examples/dichroic.py` after installation. Each JSON pair is [532 nm 
 - [multiport](docs/multiport.md) · modal scattering fit / 多通道散射拟合
 - [stokes](docs/stokes.md) · partial polarization / 部分偏振
 
+- [coherence](docs/coherence.md) · mutual coherence and interference / 互相干与干涉
+- [coupling](docs/coupling.md) · alignment-dependent modal overlap / 装调偏差与模式耦合
+- [dipoles](docs/dipoles.md) · small dielectric sphere clusters / 小介质球簇
 - [focus](docs/focus.md) · vectorial high-NA focusing / 高数值孔径矢量聚焦
 - [channel](docs/channel.md) · weakly guiding channels / 弱导通道波导
 - [convergence](docs/convergence.md) · grating grid comparisons / 光栅网格比较
