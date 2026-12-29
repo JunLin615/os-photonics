@@ -233,3 +233,7 @@ with TemporaryDirectory() as tmp:
         assert "incomplete" in str(error)
     else:
         raise AssertionError("partial layer accepted")
+
+assert by_name["inverse"]["conditioning"]["rank"] == 1
+assert by_name["inverse"]["conditioning"]["condition_number"] is None
+assert abs(by_name["radiation"]["radiated_W_m"] - 0.6132754218) < 1e-8

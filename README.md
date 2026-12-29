@@ -85,6 +85,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Design and data / 设计和数据
 
+- [inverse](docs/inverse.md) · joint index and thickness fit / 膜厚与折射率联合拟合
 - [cone](docs/cone.md) · polarized angular cones / 偏振光锥
 - [design](docs/design.md) · compare constrained candidates / 约束下比较方案
 - [tolerance](docs/tolerance.md) · fabrication sensitivity / 制造偏差
@@ -117,6 +118,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [radiation](docs/radiation.md) · continuous slab aperture spectrum / 平板孔径连续谱
 - [facet](docs/facet.md) · slab facet matching / 波导端面匹配
 - [bragg](docs/bragg.md) · Bragg envelope scattering / 布拉格光栅包络
 - [taper](docs/taper.md) · forward slice propagation / 正向分段模式传播
