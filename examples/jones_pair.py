@@ -104,3 +104,34 @@ for port, key in [("first", "reflected_W"), ("second", "transmitted_W")]:
     low, high = fit[port]["probe"]["bounds_W"]
     assert low <= p <= high
     print(json.dumps(dict(port=port, direct_W=p, inferred_W=[low, high])))
+
+# Round-trip one fitted port without raw frames, then use the standalone reader.
+import subprocess
+import sys
+from os_photonics import jonesmodel
+
+model = jonesmodel.compact(fit, evidence="examples/jones_pair.py synthetic 1e7", port="second")
+query = dict(frame=model["frame"], wavelength_nm=600, stokes_W=[2.,.3,-.5,1.4])
+payload = json.dumps(dict(model=model, probe=query))
+standalone = json.loads(subprocess.check_output(
+    [sys.executable, "-I", jonesmodel.__file__], input=payload, text=True))
+lo,hi = standalone["bounds_W"]
+assert lo <= direct["transmitted_W"][0] <= hi and standalone["family_alpha"] == .01
+assert jonesmodel.receive(model, **dict(query, wavelength_nm=600.1))["status"] == "uncovered"
+assert jonesmodel.receive(model, **dict(query, frame="other"))["bounds_W"] == [0,2.]
+for sign in (-1,1):
+    h = 1/math.sqrt(2)
+    analyzer = [[h,0],[0,h*sign]]
+    probe = jonesmodel.receive(model, analyzer=analyzer, **query)
+    expected = (direct["transmitted_W"][0]-sign*direct["transmitted_W"][3])/2
+    assert probe["bounds_W"][0] <= expected <= probe["bounds_W"][1]
+    print(json.dumps(dict(sign=sign, analyzer_W=expected, model=probe)))
+try:
+    jonesmodel.compact(uncertain, evidence="ambiguous")
+except ValueError:
+    pass
+else:
+    raise AssertionError("exported ambiguous calibration")
+if len(sys.argv)>1:
+    with open(sys.argv[1],"x",encoding="utf8") as stream:
+        stream.write(payload)
