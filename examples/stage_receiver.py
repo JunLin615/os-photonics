@@ -114,3 +114,20 @@ if __name__ == "__main__":
         assert max(abs(a-b) for a, b in zip(interval, expected)) < 1e-14
         assert (interval[0] >= .70) == (half_width == .08)
         print(json.dumps(dict(split_half_width=half_width, detected_fraction=interval)))
+
+    # Independent table arithmetic. Two lower bounds have opposite
+    # slopes in the same normalized layer perturbation.
+    cells = [dict(polarization=p, angles=[44, 46], T=[.6, .9],
+                  layer_coefficients=[v]+[0.]*37) for p, v in (("s", .07), ("p", -.05))]
+    table = dict(model, signal=cells)
+    pair = dict(signal_profile=model["signal_profile"], scale_range=[1.0099, 1.01],
+                pump=[dict(power_W=.001, wavelength_nm=532, polarization="p", angle_deg=45)],
+                signal=[dict(power_W=5e-10, polarization=p, angle_deg=45) for p in ("s", "p")])
+    assert abs(instrument(table, pair)["signal"]["fraction"][0]-.6) < 1e-12
+    pair["common_signal_footprint"] = True
+    signal = instrument(table, pair)["signal"]
+    assert abs(signal["fraction"][0]-.65) < 2e-11
+    assert abs(signal["channel_gain"]-.05) < 2e-11
+    pair["signal"][0]["angle_deg"] = 43
+    signal = instrument(table, pair)["signal"]
+    assert signal["channel_gain"] == 0 and signal["uncovered_W"] == 5e-10

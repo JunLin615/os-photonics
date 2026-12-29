@@ -221,7 +221,7 @@ function single({stack,range_nm,angle_deg=0,polarization,
   for(const row of leaves) delete row.shared
   const response=active ? {receiver,incident_W,unfiltered_e_s,
     transmitted_e_s:[lower*unfiltered_e_s,upper*unfiltered_e_s]} : {}
-  return {...response,...(combined?{signed}:{}),...(method==="affine"?{shared_gain}:{}),...(varied?{angle_range_deg:angles,scale_range:factors,layer_radius_nm:radii,sample_scale:scale}:{}),method,measure:active?'photoelectrons':'uniform_nm',
+  return {...response,...(combined?{signed}:{}),...(method==="affine"?{shared_gain,layer_coefficients:signed}:{}),...(varied?{angle_range_deg:angles,scale_range:factors,layer_radius_nm:radii,sample_scale:scale}:{}),method,measure:active?'photoelectrons':'uniform_nm',
     angle_deg,polarization,range_nm,tolerance,mean_T:[lower,upper],
     midpoint_T:midpoint,evaluations:cache.size,intervals:leaves,
     status:upper-lower<=tolerance?'bounded':'unresolved'}

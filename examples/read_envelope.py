@@ -125,6 +125,28 @@ def instrument(model, request):
                 options.append((lower, upper))
         return min(r[0] for r in options), max(r[1] for r in options)
 
+    def coefficients(row, lower):
+        # Require a single bound valid over this whole angular support.
+        # A row with a weaker lower bound cannot be credited at full value.
+        if row.get("polarization") not in ("p", "s"):
+            return None
+        left, right = (row["angle_range_deg"] if "angle_range_deg" in row
+                       else (row["angle_deg"], row["angle_deg"]))
+        for cell in model["signal"]:
+            if (cell["polarization"] == row["polarization"] and
+                    cell["angles"][0] <= left <= right <= cell["angles"][1] and
+                    cell["T"][0] == lower and "layer_coefficients" in cell):
+                values = cell["layer_coefficients"]
+                expected = len(model["layer_radius_nm"]) + int("substrate_thickness_nm" in model["stack"])
+                if len(values) != expected or not all(map(math.isfinite, values)):
+                    raise ValueError("invalid layer coefficients")
+                return values
+        return None
+
+    same = request.get("common_signal_footprint", False)
+    if type(same) is not bool:
+        raise ValueError("supply a boolean footprint declaration")
+    terms = []
     report = {}
     options = request.get('exposure')
     pump = [0., 0.]
@@ -138,6 +160,10 @@ def instrument(model, request):
             if interval is None:
                 missing += power
                 interval = (0, 1)
+            elif kind == "signal" and same:
+                vector = coefficients(r, interval[0])
+                if vector is not None:
+                    terms.append((power, vector))
             if options is not None and kind == "pump":
                 qe, w = r["qe_e_per_photon"], r["wavelength_nm"]
                 if not (0 <= qe <= 1 and 0 < w < math.inf):
@@ -150,10 +176,22 @@ def instrument(model, request):
             high += interval[1]*power
         if not 0 < total < math.inf:
             raise ValueError("supply both bands")
+        if kind == "signal" and same:
+            cancel = 0.
+            if terms:
+                for j in range(len(terms[0][1])):
+                    values = [(power/total)*v[j] for power, v in terms]
+                    cancel += math.fsum(map(abs, values))-abs(math.fsum(values))
+            gain = max(0., cancel-1e-11)
+            low += total*gain
+            if not math.isfinite(low) or low > high:
+                raise ValueError("inconsistent common footprint")
         report[kind] = dict(incident_W=total, uncovered_W=missing, fraction=[low/total, high/total])
         if kind == "pump":
             report[kind]["leak_W"] = [low, high]
         else:
+            if same:
+                report[kind].update(channel_gain=gain, supported_rows=len(terms))
             report[kind]["detected_e_s"] = [x*model["unfiltered_e_s_per_W"] for x in (low, high)]
     if options is not None:
         signal = report["signal"]["detected_e_s"]
