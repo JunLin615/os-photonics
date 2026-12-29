@@ -44,6 +44,16 @@ module.exports = function delay(input) {
       || !Number.isFinite(amplitude_floor) || amplitude_floor < 0)
     throw Error('positive wavelength, 0 < relative_step < 1 and nonnegative amplitude_floor required');
   const omega = tauC/w, h = relative_step*omega;
+  if(input.method==="local"){
+    if(!Number.isFinite(omega)||!(omega>0))throw Error("Invalid carrier")
+    if(["back_layers","substrate_thickness_nm","exit_n","coherence","alpha_power_m_inv"]
+        .some(k=>input[k]!==undefined))throw Error("Local delay requires a single front stack")
+    const center=film(input)
+    const derivatives=require('./delayjet.cjs')(input,center,omega,amplitude_floor)
+    return {method:"local",omega_rad_per_fs:omega,amplitude_floor,
+      samples:[{wavelength_nm:w,r:center.r,t:center.t}],...derivatives}
+  }
+  if(input.method!==undefined&&input.method!=="sampled")throw Error("Unknown delay method")
   const wavelengths = offsets.map(s => w/(1+s*relative_step));
   if (!Number.isFinite(omega+h) || !(h > 0) || new Set(wavelengths).size !== offsets.length)
     throw Error('unresolved frequency step');
