@@ -24,20 +24,20 @@ rectangular pixels. indices[y][x] advances along +y by row and +x by
 column. Entries are positive n or [n,κ] representing n + iκ with κ ≥ 0
 at the vacuum wavelength. All lengths are nm. Supply real positive
 incident_n and substrate_n for the two semi-infinite media, both
-defaulting to 1. Incidence must be normal. Keep the original input,
+defaulting to 1. The default incidence is normal. Keep the original input,
 material sources and refinement records with results.
 
 模型为沿 +z 拉伸的单层非磁结构，x、y 方向周期均为 P。以原点为中心的
 正方形 [−P/2,P/2)² 均分为矩形像素。indices[y][x] 的行沿 +y 递增，
 列沿 +x 递增。像素为真空波长处的正折射率 n 或 [n,κ]，表示 n + iκ，
 κ ≥ 0。长度单位 nm。两侧半无限介质 incident_n、substrate_n 为正实数，
-默认 1。仅支持正入射。结果须配套保留输入、材料来源和加密记录。
+默认 1。默认正入射。结果须配套保留输入、材料来源和加密记录。
 
 Fields use exp(−iωt). The incident electric Jones vector polarization
 defaults to [1,0] and is normalized to unit Euclidean magnitude. Each
 component can be real or a [real,imag] pair. For each retained order
 (m,n) the transverse wave vector divided by k0 = 2π/wavelength_nm
-is K = (m,n) wavelength_nm/P. q_front and q_back are the outgoing
+is K = K_inc + (m,n) wavelength_nm/P. q_front and q_back are the outgoing
 normal wave number magnitudes divided by k0, with nonnegative imaginary
 parts. r_xy and t_xy give complex tangential Ex,Ey on fixed Cartesian
 axes at z=0 and z=thickness_nm, respectively. Use exp(−i k0 q_front z)
@@ -45,7 +45,7 @@ for reflection and exp(i k0 q_back (z − thickness_nm)) for transmission.
 
 场采用 exp(−iωt)。入射电场琼斯向量 polarization 默认 [1,0]，归一化
 到单位模，各分量可取实数或 [实部,虚部]。各级 (m,n) 横向波矢除以
-k0 = 2π/wavelength_nm 后为 K = (m,n) wavelength_nm/P。q_front 与
+k0 = 2π/wavelength_nm 后为 K = K_inc + (m,n) wavelength_nm/P。q_front 与
 q_back 为出射法向波数除以 k0，取非负虚部。r_xy 和 t_xy 分别给出
 z=0 和 z=thickness_nm 处固定直角坐标下的切向复电场 Ex、Ey。
 反射沿 z 的相位因子为 exp(−i k0 q_front z)，透射为
@@ -55,16 +55,48 @@ Order R,T are normalized normal powers computed with the full outgoing
 admittance Y = q I + K Kᵀ/q. Evanescent orders carry zero normal power.
 The top-level R,T sum all retained orders. cross_R and cross_T count
 **only the specular order**, analyzed in the Jones vector orthogonal
-to the incident vector in the same fixed xy basis. They are included
+to the incident vector in the transverse p,s basis defined below. They are included
 in R,T. For circular input this is a fixed-axis analyzer convention.
 Each absorption entry integrates one z slice per period, relative to
 incident power. A is their sum.
 
 各级 R、T 为使用完整出射导纳 Y = q I + K Kᵀ/q 计算的归一化法向功率。
 倏逝级法向功率为零。顶层 R、T 汇总保留的各级。cross_R、cross_T
-**只统计零级**在固定 xy 基底下与入射琼斯向量正交的分量，已经包含在
+**只统计零级**在下述横向 p,s 基底下与入射琼斯向量正交的分量，已经包含在
 R、T 内。圆偏振也使用固定坐标分析器。absorption 各项为单周期单切片
 的吸收占入射功率的比例，A 为其总和。
+
+### Oblique illumination / 斜入射
+
+Use angle_deg θ with |θ| < 90° and azimuth_deg φ from +x toward +y,
+both defaulting to zero. Set h = (cos φ, sin φ), s = (−sin φ, cos φ).
+K_inc = incident_n sin θ h. Keep polarization in the **tangential xy**
+basis even for oblique incidence. A pure p wave uses h and pure s uses s.
+For a desired incident full transverse vector (a,b) in the p,s basis,
+supply a cos θ h + b s. The kernel normalizes the tangential magnitude,
+then divides powers by the actual incident normal Poynting flux.
+
+入射角 angle_deg 为 θ，|θ| < 90°。方位角 azimuth_deg 为 φ，从 +x 朝 +y
+为正，二者默认均为零。取 h = (cos φ, sin φ)、s = (−sin φ, cos φ)，
+K_inc = incident_n sin θ h。斜入射时 polarization 仍用 **xy 切向分量**。
+纯 p 输入 h，纯 s 输入 s。若要指定 p,s 基底下的完整横向振幅 (a,b)，
+输入 a cos θ h + b s。内核先归一化切向场模，再用实际法向入射能流
+归一化功率。
+
+For the specular order convert each tangential vector E to
+(h·E / cos θ_local, s·E), with cos θ_local = q/index. Keep the same
+tangential p direction for reflection. A unit incoming transverse Jones
+vector (a,b) defines the orthogonal analyzer (−conj(b),conj(a)).
+Multiply the squared projection by q and divide by incident flux.
+Specular evanescence gives zero transmitted normal power. A mixed input
+can have nonzero orthogonal power even for an isotropic slab because
+p and s can have different amplitudes and phases.
+
+零级切向向量 E 转换为 (h·E / cos θ_local, s·E)，其中 cos θ_local = q/index。
+反射保持相同的 p 切向正方向。若单位入射横向琼斯向量为 (a,b)，正交
+分析器为 (−conj(b),conj(a))。投影模方乘 q 再除以入射能流。零级倏逝
+透射时法向功率为零。即使均匀各向同性膜层，混合偏振输入也可能出现
+正交功率，因为 p 与 s 的振幅和相位可以不同。
 
 ## Solver / 求解方法
 
@@ -142,3 +174,56 @@ M = harmonics（0…3，默认 1），保留 (2M+1)² 个级次。slices 取 1 �
 截止级次或奇异求解会被拒绝。尽管功率平衡接近机器精度，样例 cross_T
 从 M=2 到 M=3 仍变化约 1.5%。这不能估计剩余误差。需分别加密两轴，
 当截断、尖角或共振主导时应使用更大规模独立计算对照。
+
+## Independent grid changes / 独立网格变化量
+
+```js
+const sample = lattice({...input, slices:16, refinement:{harmonics:2,slices:32}})
+console.table(sample.refinement.grids)
+console.log(sample.refinement.fourier.changes, sample.refinement.axial.changes)
+```
+
+Optional refinement runs four grids. Supply strictly larger harmonics
+and slices within the solver limits. The top-level response remains
+the original grid. fourier compares the two transverse truncations
+at the larger slice count. axial compares the two slice counts at the
+larger harmonic order. Each lists absolute power changes, including
+specular cross_R and cross_T, and matched propagating orders by signed
+(m,n) and side. delta_xy is the finer minus coarser complex tangential
+field. amplitude_change is its Euclidean norm. When all_propagating_orders
+is false, the reported differences omit missing orders. The coverage
+test includes the oblique shift of each exterior diffraction cone.
+
+可选的 refinement 求解四组网格。给出严格增大的 harmonics 和 slices，
+仍需满足求解器上限。顶层输出保持原网格。fourier 固定较大切片数比较
+横向截断，axial 固定较大谐波阶数比较切片数。两者报告功率绝对变化，
+包括零级 cross_R 和 cross_T，并按有符号 (m,n) 和出射侧匹配传播级。
+delta_xy 为细网格减粗网格的复切向场，amplitude_change 为该差的欧氏模。
+all_propagating_orders 为假时，变化量未计入缺失级次。覆盖检查已考虑
+斜入射时两侧衍射锥的平移。
+
+For this example the Fourier change in cross_T is 0.000163391 versus
+0.000001018 axially. Maximum propagating field changes are 0.00377617
+and 0.00060462 respectively. One comparison per axis cannot establish
+convergence. Compare the desired observable across more levels before
+using a weak polarization signal.
+
+本例横向加密引起的 cross_T 变化为 0.000163391，轴向为 0.000001018。
+传播级最大复场变化分别为 0.00377617 和 0.00060462。每轴一次对照无法
+证明收敛，使用微弱偏振信号前需增加层级复核对应观测量。
+
+For an independent oblique check take θ = 22°, φ = 31°, P = 700 nm and
+the same weak centered square as above with width P/3. For unit s
+input, the first Born projection onto the plane normal to the outgoing
+(−1,−1) direction predicts transmitted Ex = (3.30604 − 2.31892i) × 10⁻⁷.
+M=1 and 80 slices give (3.30591 − 2.31887i) × 10⁻⁷. Tests also compare
+the oblique absorbing slab to coherent film recursion and verify that
+rotating pattern and illumination by 90° maps (m,n) to (−n,m) with
+the same powers and rotated complex fields.
+
+独立斜入射对照取 θ = 22°，φ = 31°，P = 700 nm，沿用上方弱对比度
+居中方块并取边长 P/3。单位 s 入射，按 (−1,−1) 出射方向的横向投影，
+一阶 Born 预测透射 Ex = (3.30604 − 2.31892i) × 10⁻⁷，M=1、80 片
+得到 (3.30591 − 2.31887i) × 10⁻⁷。测试还用相干膜系递推核对斜入射
+有损膜层，并验证图案和照明同时旋转 90° 后，(m,n) 对应到 (−n,m)，
+功率不变且复场随之旋转。
