@@ -186,6 +186,11 @@ module.exports = {
     "description": "Continuous layer endpoint bounds / 多层终点连续包络",
     "guide": "docs/growthcover.md"
   },
+  "physicalfit": {
+    "group": "Design and data / 设计和数据",
+    "description": "Passive Mueller fitting / 物理约束穆勒反演",
+    "guide": "docs/physicalfit.md"
+  },
   "waves": {
     "group": "Free-space fields / 自由空间场",
     "description": "scalar or vector angular spectrum / 标量或矢量角谱",

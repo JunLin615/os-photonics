@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  physicalfit: () => require("./physicalfit.cjs"),
   crystalports: () => require("./crystalports.cjs"),
   growthcover: () => require("./growthcover.cjs"),
   growth: () => require("./growth.cjs"),
