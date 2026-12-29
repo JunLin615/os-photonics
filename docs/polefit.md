@@ -96,3 +96,20 @@ validation cannot exclude additional narrow poles between samples.
 最大功率增益作上界。自适应细分覆盖全圆，达到限制仍无法判定则保守拒绝。
 观测和模型的最大功率增益均不得超过 1 加容差，默认容差 10⁻⁸。该浮点界
 只针对拟合公式。有限验证不能排除样点之间另有窄极点。
+
+
+## Dielectric cavity / 介质腔
+
+Run `python benchmarks/cavity_pole.py` after installation. Two eight-pair
+mirrors enclose a half-wave spacer. Seven two-port fit samples and four
+holdouts come from filmports. A separate characteristic-matrix calculation
+checks complex transmission and the frequency width at half the 1000 nm
+transmitted power. The 0.03 nm step model gives Q around 3382. At 0.05 nm
+the fitted pole fails global passivity even though the complex holdout
+errors remain below 0.001. This diagnoses model inadequacy, not active
+material. Accepted predictions are confined to the fit band.
+
+合成介质腔的八对膜镜之间放置半波间隔层。以独立特征矩阵复核透射
+复振幅和半功率频宽。0.03 nm 步长下拟合 Q 约为 3382。放宽到 0.05 nm
+步长，单极点模型虽有较小留出误差，却不能满足全频被动性，故拒绝交付。
+未检查其他共振，不能将模型外推。

@@ -403,3 +403,7 @@ assert abs(rect["layer_absorption"][1] - 0.00994555465) < 1e-9
 
 assert by_name["open2d"]["status"] == "converged"
 assert abs(by_name["open2d"]["scattering_nm"] - 0.599157898) < 1e-6
+
+assert abs(by_name["pmd"]["dgd_fs"] - 1.250865144) < 1e-7
+assert abs(by_name["polefit"]["model"]["Q"] - 1000) < 1e-7
+assert abs(by_name["polarchain"]["output"]["stokes_W"][0] - 0.0090973577) < 1e-9
