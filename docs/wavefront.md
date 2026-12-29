@@ -44,3 +44,31 @@ resampling the known quadratic shape gives the following estimates.
 该重建依赖已知二次形状，无法从稀疏测点恢复任意高频变形。
 This reconstruction assumes a quadratic shape. It cannot recover
 unsampled higher spatial frequencies of arbitrary deformations.
+
+## Fixed matched receiver / 固定匹配接收
+
+Run `python examples/bow_probe.py` after installation. Set
+incident_z_sign to +1 (default, incident toward +z) or −1 (incident
+toward −z as in the [Physics mirror](mirror_port.md)). This sign
+multiplies 2n cos θ Δz. Retain bench coordinates and displacements in m.
+
+Optional matched.irradiance_W_m2 specifies nonnegative incident normal
+flux per surface area. The scalar receive mode has the same magnitude
+profile and reference_opd_m (default zero), specified as optical path
+in m and subtracted once. Power weights are area times irradiance,
+normalized by their sum. Sum exp(i k₀ (OPD−reference)) with these
+weights. The complex amplitude includes piston and tilt. Existing
+piston and plane diagnostics remain area weighted. For absolute
+differential path bounds opd_error_m, each unit phasor moves by at most
+2 sin(min(π,k₀ error)/2). Sum weighted chord lengths for a disk radius.
+The relative power interval excludes quadrature and unmodeled optics.
+
+沿用固定匹配高斯接收，入射方向 −z，权重为面积乘法向辐照度，
+不改变原有面积拟合。真空波长 633 nm，u=2r²/w²，形变为
+±25.1863(u−1) nm（远离光源为正）。已知参考光程 c(u−1) nm 时，
+连续接收功率比为 1/(1+a²)，a=2π(±50.3726−c)/633。
+c=0 时正负弯曲均约 0.80000，复振幅互为共轭。c=25 时分别约
+0.94035 与 0.64114。给每点 1 nm 光程误差仍能分开这两个合成假设。
+脚本另检验 128→512 环积分误差，u>24 的光功率比例为 exp(−24)。
+仅限径向对称的合成相位屏，不含矢量端口、参考标定误差以外的
+系统偏差或一般面形反演。

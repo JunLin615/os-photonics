@@ -68,3 +68,4 @@ jobs:
           python "$GITHUB_WORKSPACE/examples/probe_plan.py"
           python "$GITHUB_WORKSPACE/examples/error_exchange.py"
           python "$GITHUB_WORKSPACE/examples/stage_receiver.py" envelope.json
+          python "$GITHUB_WORKSPACE/examples/bow_probe.py"
