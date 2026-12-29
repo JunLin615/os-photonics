@@ -1,0 +1,63 @@
+'use strict'
+
+const voxelheat = require('../os_photonics/voxelheat.cjs')
+const device = {wavelength_nm:532,pitch_nm:20,
+  cells:[{ijk:[0,0,0],n:[1.5,0.02]},{ijk:[0,0,1],n:[1.4,0.01]}]}
+const input = {device,source:'synthetic',irradiance_W_m2:1e6,
+  origin_m:[0,0,0],axes_bench:[[1,0,0],[0,1,0],[0,0,1]]}
+const run = changes => voxelheat({...input,...changes})
+
+function near(got,want,tol) {
+  if (!(Math.abs(got-want)<=tol)) throw new Error('Got '+got+', expected '+want+' +/- '+tol)
+}
+function point(got,want) {
+  want.forEach((v,j) => near(got[j],v,1e-17))
+}
+function check(ok) {
+  if (!ok) throw new Error('Unexpected voxel heat status')
+}
+
+// Weak absorption in vacuum approaches I times the Beer intensity coefficient.
+const weak = run({device:{...device,cells:[{ijk:[0,0,0],n:[1,1e-7]}]}})
+const density = 1e6*4*Math.PI*1e-7/532e-9
+near(weak.volume.density_W_m3[0]/density,1,1e-8)
+near(weak.volume.total_W/(density*(20e-9)**3),1,1e-8)
+check(weak.heat===null && weak.status==='volume_only')
+
+const projected = run({sheet_z_m:0})
+const {volume,heat,projection} = projected
+near(volume.total_W,3.87721563433667e-12,1e-23)
+near(volume.cell_volume_m3,8e-24,1e-36)
+near(projected.balance_error_W,0,1e-23)
+near(projected.mapping_error_W,0,1e-23)
+near(projected.density_error_W,0,1e-23)
+near(volume.centroid_m[2],20e-9*volume.power_W[1]/volume.total_W,1e-21)
+near(heat.power_W.length,1,0)
+near(heat.power_W[0],volume.total_W,1e-23)
+near(projection.max_projection_m,20e-9,1e-21)
+near(projection.centroid_shift_m[2],-volume.centroid_m[2],1e-21)
+check(heat.frame==='bench' && heat.source===input.source && projected.status==='projected')
+check(JSON.stringify(projection.source_indices)==='[[0,1]]')
+point(heat.cell_edges_m[0],[20e-9,0,0])
+point(heat.cell_edges_m[1],[0,20e-9,0])
+
+// Rotated axes, nonzero optical and bench origins, and an unheated column.
+const rotated = run({device:{...device,origin_nm:[1,2,3],
+  cells:[...device.cells,{ijk:[-1,0,0],n:1}]},
+  origin_m:[0.001,-0.002,0.003],axes_bench:[[0,1,0],[0,0,1],[1,0,0]],sheet_z_m:6e-9})
+point(rotated.volume.points_m[1],[0.001+23e-9,-0.002+1e-9,0.003+2e-9])
+point(rotated.heat.points_m[1],[0.001+6e-9,-0.002-19e-9,0.003+2e-9])
+near(rotated.heat.power_W[1],0,0)
+near(rotated.heat.total_W,volume.total_W,1e-23)
+near(run({irradiance_W_m2:2e6}).volume.total_W,2*volume.total_W,1e-23)
+check(run({irradiance_W_m2:0}).volume.centroid_m===null)
+
+const coarse = run({sheet_z_m:0,device:{...device,polar_nodes:2,azimuth_nodes:3}})
+check(coarse.status==='optical_balance_unresolved' && coarse.heat===null)
+near(coarse.volume.total_W,volume.total_W,1e-23)
+for (const bad of [{source:''},{irradiance_W_m2:-1},{sheet_z_m:NaN},
+  {axes_bench:[[1,0,0],[0,1,0],[0,0,-1]]}]) {
+  let rejected = false
+  try { run(bad) } catch (e) { rejected = e instanceof RangeError }
+  check(rejected)
+}
