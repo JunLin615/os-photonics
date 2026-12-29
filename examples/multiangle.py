@@ -237,7 +237,8 @@ if __name__ == "__main__":
             if lo == 49.5:
                 case["p_probe_edges_nm"] = [550+i*350/64 for i in range(1, 64)]
             response = solve(case)["result"]
-            support.append(dict(angles=[lo, hi], bounds=response["split_support"]))
+            support.append(dict(angles=[lo, hi], bounds=response["split_support"],
+                                windows=response["windows"]))
             for pol, r in response["polarized"].items():
                 rate = r["unfiltered_e_s"]/r["incident_W"]
                 channels.append(dict(angles=[lo, hi], polarization=pol,
