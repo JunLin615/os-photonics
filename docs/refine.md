@@ -87,3 +87,39 @@ before accepting any design. These tests do not vary the fitted material.
 复数递推同时求反射和透射，对每层膜厚的导数通过反向传播一次计算。
 优化用功率差求总吸收，复核用各层通量损耗相加。上述合成算例在两个训练
 波长通过，但在 620 nm 留出波长吸收超限，不能认定为宽带合格。
+
+## Optimize both faces / 双面优化
+
+```python
+from os_photonics import solve
+layer = dict(n=1.5**.5, thickness_nm=70, bounds_nm=[45, 135])
+plate = dict(layers=[layer], back_layers=[layer], substrate_n=1.5,
+             substrate_thickness_nm=1e6, coherence=0)
+point = dict(angle_deg=0, wavelength_nm=532, polarization="p", weight=1)
+target = dict(id="signal", direction="max", quantity="T", weight=1,
+              limit=.999, reduction="mean", samples=[point])
+both = solve(dict(task="refine", stack=plate, source="synthetic",
+                  targets=[target], quantum_nm=.25))["result"]
+assert both["quantized"]["ticks"] == [434, 434]
+assert both["quantized"]["training"]["meets_limits"]
+```
+
+For this transparent matched quarter-wave pair the predicted 108.5 nm
+per side is the nearest 0.25 nm tick to 532/(4√1.5) nm. T≈0.99999985.
+Use [design](design.md) ordering for constraints and scenarios. Hold
+a coating thickness fixed by using equal bounds (choose an exact tick
+when quantizing). The substrate does not enter the thickness vector.
+
+Differentiate the complex amplitudes of the forward and reversed front
+coating and the rear coating. At fixed substrate phase the feedback
+coefficient is g. With coherence μ the mean return multiplier is
+M=μ/(1−μg) and its mean squared modulus is
+K=(μ²+(1−μ²)/(1−|g|²))/|1−μg|², using K=1/|1−g|² at μ=1.
+Keep the cross term in reflected power and use K for the returned
+intensity. Re-evaluate with backside, which sums individual absorption
+terms. Run `node tests/plateslope.cjs` to compare s,p derivatives
+of R,T,A at μ=0,0.4,1 in a lossy two-sided stack.
+
+合成算例两面分别收敛到四分之一波厚度附近。梯度计算区分往返振幅均值
+和强度均值，并对前膜双方向及后膜求导。基板厚度、吸收和入射条件固定。
+目标样本不能保证区间内的最差表现，需额外核对谱宽、角度和制造偏差。

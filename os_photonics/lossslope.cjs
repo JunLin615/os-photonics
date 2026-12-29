@@ -44,6 +44,18 @@ module.exports=function compile(stack,{wavelength_nm:w,polarization,angle_deg},q
         rr:mul(v,pp),tr:mul(s,pp),tt:mul(u,p)}
     }
     const R=norm(r),T=norm(t)*flux
+    if (quantity==='amplitudes') {
+      const derivatives=[]
+      // Product of the outer triangular Jacobians [[a,0],[b,c]].
+      let a=one,b=zero,c=one
+      for (const {rd,td,rr,tr,tt} of tape) {
+        derivatives.push({dr:mul(a,rd),dt:add(mul(b,rd),mul(c,td))})
+        a=mul(a,rr)
+        b=sub(mul(b,rr),mul(c,tr))
+        c=mul(c,tt)
+      }
+      return {r,t,derivatives,flux}
+    }
     const value=quantity==='A'?1-R-T:quantity==='T'?T:R
     const sign=quantity==='A'?-2:2
     let ar=quantity==='T'?zero:scale([r[0],-r[1]],sign)
