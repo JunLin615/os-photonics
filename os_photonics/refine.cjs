@@ -45,7 +45,7 @@ function precondition(here,history,bounds) {
 }
 function dot(a,b) { return a.reduce((v,x,i)=>v+x*b[i],0) }
 
-module.exports=function refine({stack,source,targets,scenarios=[],allowed_materials,
+function refine({stack,source,targets,scenarios=[],allowed_materials,
   memory=0,quantum_nm,max_evaluations=100,smoothing=0.002,step_nm=2,holdout_targets}) {
   check(Number.isInteger(memory) && memory>=0 && memory<=32,'Expected memory 0 to 32')
   const plate=stack.substrate_thickness_nm!==undefined
@@ -172,3 +172,6 @@ module.exports=function refine({stack,source,targets,scenarios=[],allowed_materi
   return {status:evaluations===max_evaluations?'budget_exhausted':'stalled',
     source,memory,initial,training,holdout,quantized,stack:result,evaluations,trace,smoothing}
 }
+
+module.exports=input=>input.exchange===undefined?refine(input):
+  require('./exchange.cjs')(input,refine,compile)
