@@ -1538,3 +1538,24 @@ assert mode_change["resolved"] and abs(mode_change["beat_change_W"]*1e15+26.4309
 print("Receiver grid change",mode_change["change_sqrt_W"],mode_change["beat_change_W"])
 
 _worker_scope.close()
+
+from os_photonics.cubepolar import build, replay
+
+aperture = {"task":"cubereceiver","mode_goal":False,"device":{"task":"cubewave","cells":[{"ijk":[0,0,0],"n":[1.7,0.03]}],"pitch_nm":40,"wavelength_nm":532,"nodes":4},"axis":[0,0.6,0.8],"x_axis":[1,0,0],"distance_m":0.001,"size_m":[0.0006,0.0004],"irradiance_W_m2":1000,"reference_W":1e-12,"analyzer":[[0.6,0],[0,0.8]],"nodes":6,"reference_phase_rad":0.7}
+packet = json.loads(json.dumps(build(aperture, [1,0,0], "synthetic 40 nm cube")))
+pure = replay(packet, [(1,.8,.36-.48j)])
+scrambled = replay(packet, [(.5,.8,.36-.48j),(.5,-.8,-.36+.48j)])
+direct = solve(dict(aperture,device=dict(aperture["device"],polarization=[.8,[.36,-.48],0])))["result"]
+for key in ("collected_W","selected_W","mode_W","beat_W","plus_W","minus_W"):
+    assert abs(pure[key]-direct[key]) < 1e-26
+assert scrambled["mode_W"] == pure["mode_W"] and scrambled["beat_W"] == 0
+assert abs(pure["beat_W"]*1e15+6.65751)<.001
+assert pure["mode_W"] < pure["selected_W"] < pure["collected_W"]
+for invalid_packet, states in ((packet,[(1,1,1)]),(dict(packet,selected_W=[0,0,[0,0]]),[(1,1,0)])):
+    try:
+        replay(invalid_packet,states)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid polarization packet or state")
+print("Polarized receiver packet", packet["holdout"],pure,scrambled)

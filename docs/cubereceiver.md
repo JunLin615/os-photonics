@@ -131,3 +131,40 @@ port can require a tighter absolute amplitude check.
 (−1.815 − 18.359i) × 10⁻⁹ √W。模式功率增加 6.977 fW，参考相位
 0.7 rad 的差分拍频读数却减少 26.431 fW。测试用独立全分正向求解
 核对两者。此处只比较两级离散，不能据此保证连续解精度或实测性能。
+
+### Portable polarization response / 固定条件下的偏振响应
+
+```python
+import json
+from os_photonics.cubepolar import build, replay
+
+case = {"task":"cubereceiver","mode_goal":False,"device":{"task":"cubewave","cells":[{"ijk":[0,0,0],"n":[1.7,0.03]}],"pitch_nm":40,"wavelength_nm":532,"nodes":4},"axis":[0,0.6,0.8],"x_axis":[1,0,0],"distance_m":0.001,"size_m":[0.0006,0.0004],"irradiance_W_m2":1000,"reference_W":1e-12,"analyzer":[[0.6,0],[0,0.8]],"nodes":6,"reference_phase_rad":0.7}
+model = build(case, [1,0,0], "synthetic 40 nm cube")
+assert model["status"] == "computed"
+copy = json.loads(json.dumps(model))
+print(replay(copy, [(1,.8,.36-.48j)]))
+print(replay(copy, [(.5,.8,.36-.48j), (.5,-.8,-.36+.48j)]))
+```
+
+build uses five installed forward solves at the exact stored conditions.
+Omit device.polarization. Supply the real unit input x vector, with
+y = propagation direction × x. For fixed irradiance and reference, each
+ensemble member gives probability and a unit complex Jones vector (x,y)
+including phase relative to the reference. replay uses only the packet
+and Python arithmetic. Never edit the stored setup to extrapolate it.
+
+For independent readers, collected_W and selected_W each encode a
+Hermitian matrix [Hxx,Hyy,[Re Hxy,Im Hxy]]. Use EᴴHE. The four probes
+are x, y, (x+y)/√2 and (x+i y)/√2. mode_row_sqrt_W has two complex pairs
+giving a linear row m. The mode amplitude is mE. Require Hcol ≥ Hsel ≥ mᴴm
+as quadratic forms up to rounding. minimum_slack_W reports the smaller
+eigenvalue of each difference. The holdout Jones vector (0.6,−0.48−0.64i)
+tests the reconstruction against another forward solve. Relative thresholds
+use the larger basis collected power and its square root. This checks
+polarization compression only. Keep the probe diagnostics for grid and
+aperture checks. All complex pairs use real then imaginary order.
+
+模型只允许改变入射偏振和相对相位。按概率平均各态的三种功率，用平均
+复振幅计算与固定参考的拍频。例中两组入射拥有相同偏振相干矩阵，各项信号
+功率相同，拍频却从 −6.658 fW 变为零。只给偏振相干矩阵无法推断参考相位
+关系。留出误差只检验压缩过程，合成结果未包含实物校准或采样噪声。
