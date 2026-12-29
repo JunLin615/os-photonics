@@ -25,3 +25,36 @@ one continuous interior optimum and fixed oscillator locations, damping and back
 It excludes model discrepancy, systematic instrument offsets and noise in the new beam.
 
 独立合成见证片用于反演膜厚，材料及透射谱各自有未参与拟合的留出样本。逐项扰动输入后重新反演膜厚，保留材料误差和膜厚补偿的相关性。结果是局部一阶标准不确定度，不是制造公差保证。
+
+## Bounded line search / 共振位置与阻尼搜索
+
+The fixed inputs also serve as initial values for an optional nonlinear
+search. Set search.parameters to a list of coordinates. Each needs
+a field, a positive increasing range including the initial value and,
+except for epsilon_inf, a zero-based line. Supported line fields are
+resonance_nm and gamma_over_omega0. max_iterations inside search defaults
+to 30. Leave search out to preserve the fixed-basis solve.
+
+Run `python examples/index_witness.py`. Its first output fits the
+background and four line parameters. Starting centers 332 and 645 nm
+move to 339.99892 and 649.99981 nm. Strengths become 0.720014 and
+0.0400003. The subsequent uncertainty calculation still holds centers
+and damping fixed at the original nominal model.
+
+At each nonlinear evaluation re-solve nonnegative strengths by QR.
+Numerically differentiate the resulting weighted residuals with steps
+of 10⁻⁵ of the parameter ranges, taking one-sided differences at a bound.
+Solve damped normal equations, clip the proposed coordinates and accept
+only strict decreases. search.history lists accepted objective values,
+starting at the initial fit. Check the stopping reason, bound_indices
+and inactive_lines independently of the two residual gates. An inactive
+line contributes no information about its center or width. Changes
+in active set can make the projected objective nonsmooth. Require
+more real fit components than unknowns and cap the dense search budget.
+These conditions do not establish uniqueness. Try alternate starts
+before interpreting line parameters. Holdout data do not enter this search.
+
+可选 search 以固定模型参数为初值，内层每次重新求非负振子强度，外层
+通过阻尼最小二乘调整给定区间中的参数。留出数据只用于最后校验。
+检查终止原因、落在边界的坐标和零强度振子。小步长或拟合通过均不能证明
+参数唯一，示例是合成数据。
