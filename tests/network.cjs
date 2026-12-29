@@ -57,3 +57,57 @@ for (const options of [{wavelengths_nm:[499]}, {holdout:[vacuum(660)]},
   try { network({...base,...options}); } catch(e) { failed = e instanceof RangeError || e instanceof TypeError; }
   check(failed);
 }
+
+
+// Passive open-loop data with a small holdout discrepancy. A matched
+// return phase near a pole amplifies that discrepancy even with tiny residuals.
+const one = [1,0], I = [[one,z],[z,one]];
+const reflect = (wavelength_nm,r) => ({wavelength_nm,S:[[[r,0],z],[z,z]]});
+const feedback = {source:'synthetic return',return_matrix:[[one,z],[z,z]],drive:[one,z]};
+const nearPole = network({...base,feedback,
+  samples:[reflect(500,0.999999),reflect(600,0.999999)],holdout:[reflect(550,0.999998)]});
+check(nearPole.intervals[0].passivity_certified);
+near(nearPole.heldout_rms_complex,5e-7);
+near(nearPole.validation[0].feedback_deltas.incident_norm/5e5,1,1e-9);
+check(nearPole.predictions[0].feedback.relative_residual<1e-14);
+
+function loop(F,drive=[z,one]) {
+  return network({...base,feedback:{...feedback,return_matrix:F,drive},
+    samples:[500,600].map(wavelength_nm => ({wavelength_nm,S:I}))}).predictions[0].feedback;
+}
+const dark = loop([[[1-1e-9,0],z],[z,z]]);
+near(dark.drive_gain,1);
+near(dark.inverse_gain/1e9,1,1e-6);
+check(dark.condition_number>1e8);
+const scalar = loop([[[0.999,0],z],[z,[0.999,0]]]);
+near(scalar.condition_number,1);
+near(scalar.inverse_gain,1000,1e-9);
+
+// Non-normal passive Jordan feedback. Both eigenvalues are 0.9,
+// but the inverse norm exceeds 10. The inverse is [[10,18i],[0,10]].
+const jordan = loop([[[0.9,0],[0,0.18]],[z,[0.9,0]]]);
+near(jordan.incident[0][1],18);
+near(jordan.incident[1][0],10);
+near(jordan.inverse_gain,9+Math.sqrt(181));
+near(jordan.condition_number,jordan.inverse_gain**2/100);
+check(jordan.relative_residual<1e-14);
+const swapped = loop([[one,[0,-1]],[[-1,0],one]]);
+near(swapped.incident[0][0],1);
+near(swapped.incident[1][0],0);
+for (const g of [1,1-Number.EPSILON]) {
+  const pole = loop([[[g,0],z],[z,z]]);
+  check(pole.status==='unresolved' && pole.outgoing===null && pole.inverse_gain===null);
+}
+check(!('feedback' in linear.predictions[0]));
+for (const bad of [{drive:[z,z]},{source:''},{return_matrix:[[0,0],[0,0]]}]) {
+  let failed = false;
+  try { network({...base,feedback:{...feedback,...bad}}); } catch (e) { failed=e instanceof TypeError; }
+  check(failed);
+}
+
+// FS and SF differ. A through device returns outgoing port 0 to input 1.
+const through = network({...base,feedback:{...feedback,
+  return_matrix:[[z,z],[[0.5,0],z]],drive:[z,one]},
+  samples:[500,600].map(wavelength_nm => ({wavelength_nm,S:[[z,one],[one,z]]}))});
+near(through.predictions[0].feedback.incident[1][0],2);
+near(through.predictions[0].feedback.outgoing[0][0],2);
