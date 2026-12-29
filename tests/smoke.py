@@ -1091,3 +1091,15 @@ r = (front+rear*phase**2)/denominator
 t = (1+front)*(1+rear)*phase/denominator
 assert abs(complex(*state["reference_r"])-r) < 1e-12
 assert abs(state["response"]["A"]-(1-abs(r)**2-1.5*abs(t)**2)) < 1e-12
+
+aligned = by_name["porttrack"]
+assert aligned["status"] == "matched" and aligned["S"] == [[[1,0]]]
+
+orders = by_name["crossedports"]
+assert len(orders["ports"]) == 36
+assert orders["reciprocity_error"] < 1e-8 and abs(orders["outgoing_W"]*1e12-200) < 1e-5
+index = next(i for i, port in enumerate(orders["ports"])
+             if port["side"] == "rear" and port["m"] == port["n"] == 0 and port["polarization"] == "s")
+coherent = abs(complex(*orders["outgoing"][index]))**2
+independent = sum(abs(complex(*v)*complex(*z))**2 for v,z in zip(orders["incoming"], orders["S"][index]))
+assert abs(coherent*1e12-75.248) < .002 and abs(independent*1e12-77.368) < .002

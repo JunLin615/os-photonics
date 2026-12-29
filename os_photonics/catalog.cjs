@@ -511,6 +511,11 @@ module.exports = {
     "description": "Substrate collection microscopy / 基底侧散射成像",
     "guide": "docs/interfaceimage.md"
   },
+  "crossedports": {
+    "group": "Scattering / 散射",
+    "description": "Bidirectional diffraction ports / 双向多级衍射端口",
+    "guide": "docs/crossedports.md"
+  },
   "crossedlines": {
     "group": "Scattering / 散射",
     "description": "Spectral leakage in a finite receiver / 二维光栅谱线接收",
@@ -755,6 +760,11 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "Vector mode launch / 全矢量模激励",
     "guide": "docs/vectorlaunch.md"
+  },
+  "porttrack": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Mode assignment under complex field uncertainty / 复场误差下的端口追踪",
+    "guide": "docs/porttrack.md"
   },
   "vectortrack": {
     "group": "Modes and ports / 模式与端口",

@@ -1,6 +1,8 @@
 "use strict";
 
 const kernels = {
+  crossedports: () => require("./crossedports.cjs"),
+  porttrack: () => require("./porttrack.cjs"),
   fiberbounds: () => require("./fiberbounds.cjs"),
   fringes: () => require("./fringes.cjs"),
   fiberspectrum: () => require("./fiberspectrum.cjs"),
