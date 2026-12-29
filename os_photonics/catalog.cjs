@@ -181,6 +181,11 @@ module.exports = {
     "description": "Sequential layer inference / 多层沉积历程联合反演",
     "guide": "docs/growth.md"
   },
+  "growthcover": {
+    "group": "Design and data / 设计和数据",
+    "description": "Continuous layer endpoint bounds / 多层终点连续包络",
+    "guide": "docs/growthcover.md"
+  },
   "waves": {
     "group": "Free-space fields / 自由空间场",
     "description": "scalar or vector angular spectrum / 标量或矢量角谱",

@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  growthcover: () => require("./growthcover.cjs"),
   growth: () => require("./growth.cjs"),
   pairtemp: () => require("./pairtemp.cjs"),
   crossing: () => require("./crossing.cjs"),

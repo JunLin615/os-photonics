@@ -109,3 +109,5 @@ module.exports=function marginbound({source,stack,targets,allowed_materials,laye
     decision:lower>1e-10?'pass':smallest.score< -1e-10?'fail':'unresolved',
     status:smallest.score-lower<=tolerance?'bounded':'unresolved'}
 }
+
+module.exports.compile=compile
