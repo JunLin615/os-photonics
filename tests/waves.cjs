@@ -58,3 +58,49 @@ rejects({field: slit, z_nm: -1}, 'nonnegative');
 rejects({field: [[[NaN, 0]]]}, 'finite');
 rejects({field: slit, ex: slit}, 'ambiguous');
 rejects({ex: slit, ey: [[[0, 0]]]}, 'width');
+
+
+// Independent nonseparable DFT for small arbitrary complex inputs.
+function direct(field, dx, dy, z, wavelength) {
+  const h = field.length, w = field[0].length;
+  const grid = fn => Array.from({length: h}, (_, j) =>
+    Array.from({length: w}, (_, i) => fn(i, j)));
+  function dft(values, sign) {
+    return grid((u, v) => {
+      let a = 0, b = 0;
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+        const [x, y] = values[j][i];
+        const phase = sign * tau * (u*i/w + v*j/h);
+        a += x*Math.cos(phase) - y*Math.sin(phase);
+        b += x*Math.sin(phase) + y*Math.cos(phase);
+      }
+      return [a,b];
+    });
+  }
+  const bins = dft(field, -1);
+  return dft(grid((i,j) => {
+    const fx = (i >= w/2 ? i-w : i)/(w*dx);
+    const fy = (j >= h/2 ? j-h : j)/(h*dy);
+    const q = wavelength**-2 - fx**2 - fy**2;
+    const phase = q>0 ? tau*z*Math.sqrt(q) : 0;
+    const gain = (q<0 ? Math.exp(-tau*z*Math.sqrt(-q)) : 1)/(w*h);
+    const [x,y] = bins[j][i];
+    return [gain*(x*Math.cos(phase)-y*Math.sin(phase)),
+            gain*(x*Math.sin(phase)+y*Math.cos(phase))];
+  }), 1);
+}
+
+for (const [h,w] of [[8,16],[7,8],[4,5],[3,7],[1,8],[8,1]]) {
+  const field = Array.from({length:h},(_,j)=>Array.from({length:w},(_,i)=>
+    [Math.cos(i*j+0.37*j),Math.sin(i+1.33*j)]));
+  const snapshot = JSON.stringify(field);
+  const propagated = waves({field,dx_nm:203,dy_nm:241,z_nm:313,wavelength_nm:532});
+  near(propagated.field,direct(field,203,241,313,532));
+  if (JSON.stringify(field)!==snapshot) throw Error('modified input');
+}
+
+// kx/k = 3/5 for an oblique TM wave in the xz plane.
+const tm = waves({...base,dx_nm:125,ex:plane(4,8,1,0),ey:plane(4,8,0,0,0)});
+near(tm.ex,plane(4,8,1,0,1,0.2*tau));
+near(tm.ez,plane(4,8,1,0,-0.75,0.2*tau));
+near(tm.diagnostics.normalized_forward_flux,1.25);

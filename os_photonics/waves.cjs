@@ -8,20 +8,65 @@ const product = ([a, b], [c, d]) => [a * c - b * d, a * d + b * c];
 const grid = (h, w, fn) => Array.from({length: h}, (_, y) =>
   Array.from({length: w}, (_, x) => fn(y, x)));
 
+// Precompute one axis plan and reuse it for all lines. Never pad to a
+// different length, which would change the physical Fourier frequencies.
+function axisPlan(n, inverse) {
+  const roots = Array.from({length: n}, (_, k) => {
+    const angle = (inverse ? tau : -tau) * k / n;
+    return [Math.cos(angle), Math.sin(angle)];
+  });
+  const divisor = inverse ? 1 : n;
+  if (n & (n - 1)) {
+    return at => Array.from({length: n}, (_, k) => {
+      let real = 0, imag = 0;
+      for (let j = 0; j < n; j++) {
+        const [r, i] = product(at(j), roots[(k * j) % n]);
+        real += r;
+        imag += i;
+      }
+      return [real / divisor, imag / divisor];
+    });
+  }
+
+  // Radix-2 decimation in time. Copy each input line in bit-reversed
+  // order, then form butterflies in private scratch space.
+  const order = new Uint32Array(n);
+  for (let i = 1; i < n; i++) {
+    order[i] = (order[i >> 1] >> 1) + (i & 1) * (n >> 1);
+  }
+  const re = new Float64Array(n), im = new Float64Array(n);
+  return at => {
+    for (let i = 0; i < n; i++) {
+      const z = at(order[i]);
+      re[i] = z[0];
+      im[i] = z[1];
+    }
+    for (let span = 2; span <= n; span *= 2) {
+      const half = span / 2, stride = n / span;
+      for (let start = 0; start < n; start += span) {
+        for (let k = 0; k < half; k++) {
+          const a = start + k, b = a + half;
+          const root = roots[k * stride];
+          const real = re[b] * root[0] - im[b] * root[1];
+          const imag = im[b] * root[0] + re[b] * root[1];
+          re[b] = re[a] - real;
+          im[b] = im[a] - imag;
+          re[a] += real;
+          im[a] += imag;
+        }
+      }
+    }
+    return Array.from({length: n}, (_, i) => [re[i] / divisor, im[i] / divisor]);
+  };
+}
+
 function transform(field, inverse = false) {
   const h = field.length, w = field[0].length;
-  function sum(size, k, at) {
-    let real = 0, imag = 0;
-    for (let j = 0; j < size; j++) {
-      const angle = (inverse ? tau : -tau) * ((k * j) % size) / size;
-      const [r, i] = product(at(j), [Math.cos(angle), Math.sin(angle)]);
-      real += r;
-      imag += i;
-    }
-    return inverse ? [real, imag] : [real / size, imag / size];
-  }
-  const rows = grid(h, w, (y, x) => sum(w, x, j => field[y][j]));
-  return grid(h, w, (y, x) => sum(h, y, j => rows[j][x]));
+  const across = axisPlan(w, inverse);
+  const down = h === w ? across : axisPlan(h, inverse);
+  const rows = field.map(row => across(i => row[i]));
+  const columns = Array.from({length: w}, (_, x) => down(j => rows[j][x]));
+  return grid(h, w, (y, x) => columns[x][y]);
 }
 
 function checkGrid(field, h, w) {
