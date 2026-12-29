@@ -661,6 +661,11 @@ module.exports = {
     "description": "Finite-band fiber interference / 有限谱宽光纤干涉",
     "guide": "docs/fiberspectrum.md"
   },
+  "fiberbounds": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Partially coherent modal power bounds / 部分相干光纤接收功率界",
+    "guide": "docs/fiberbounds.md"
+  },
   "fiberbeat": {
     "group": "Modes and ports / 模式与端口",
     "description": "Coherent fiber modes at a finite receiver / 有限接收面的光纤模式拍频",

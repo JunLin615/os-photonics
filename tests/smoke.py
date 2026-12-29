@@ -1042,3 +1042,20 @@ assert len(bands) == 1 and 449.84 < bands[0][0] < 450 < bands[0][1] < 450.16
 one = solve({"task":"examples"})["fringes"]
 one["channels"].pop()
 assert len(solve(one)["result"]["regions_nm"]) == 6
+
+bounds = by_name["fiberbounds"]
+a, b = bounds["interval_W"]
+assert abs(a-.47837803) < 1e-6 and abs(b-.78773225) < 1e-6
+assert abs(bounds["incoherent_W"]-(a+b)/2) < 1e-8
+
+# A finite spectrum reaches the selected order despite a closed center.
+import math
+rho, tilt = math.hypot(.64,.62), math.radians(86)
+spectral = solve({"task":"examples"})["crossedlines"]
+del spectral["lines"]
+spectral.update(receiver=dict(axis=[.64*math.sin(tilt)/rho,.62*math.sin(tilt)/rho,math.cos(tilt)],
+                             na=math.sin(math.radians(4.5))),
+                spectrum_W_nm=[[620, .00005],[640, .00005]], atol_W=1e-9, panels=2)
+received = solve(spectral)["result"]
+assert abs(received["detected_W"]*1e6-1.433788) < 1e-5
+assert received["detector_error_W"] < 1e-9 < received["error_W"]

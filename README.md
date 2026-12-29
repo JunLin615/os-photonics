@@ -334,6 +334,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [bend](docs/bend.md) · Scalar beam propagation along changing channels / 纵向变化波导的标量光束传播
 - [fiberlaunch](docs/fiberlaunch.md) · Focal field coupling to LP₀₁ / 焦面复场与光纤基模耦合
 - [fiberspectrum](docs/fiberspectrum.md) · Finite-band fiber interference / 有限谱宽光纤干涉
+- [fiberbounds](docs/fiberbounds.md) · Partially coherent modal power bounds / 部分相干光纤接收功率界
 - [fiberbeat](docs/fiberbeat.md) · Coherent fiber modes at a finite receiver / 有限接收面的光纤模式拍频
 - [fiberport](docs/fiberport.md) · Vector focus to fiber port projection / 矢量焦场与光纤端口投影
 - [fiberband](docs/fiberband.md) · Temperature and fabrication cutoff bands / 温度与制造公差下的截止波段
