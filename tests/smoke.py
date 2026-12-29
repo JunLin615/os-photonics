@@ -850,6 +850,6 @@ sphere = by_name["submie"]
 assert sphere["status"] == "computed"
 assert abs(sphere["scattering_nm2"] - 836.370877) < 1e-5
 assert abs(sphere["absorption_nm2"] - 486.482526) < 1e-5
-pattern = solve({"task":"crossed","wavelength_nm":560,"period_nm":875,"period_y_nm":903.2258064516129,"layers":[{"indices":[[1.5,1],[1,1]],"thickness_nm":60},{"indices":[[1,[1.7,0.02]],[1,1.1]],"shift_x_nm":50,"shift_y_nm":-90,"thickness_nm":35}],"harmonics":1})
+pattern = solve({"task":"crossed","wavelength_nm":560,"period_nm":875,"period_y_nm":903.2258064516129,"layers":[{"indices":[[1.5,1],[1,1]],"thickness_nm":60},{"indices":[[1,[1.7,0.02]],[1,1.1]],"shift_x_nm":50,"shift_y_nm":-90,"thickness_nm":35}],"harmonics":1})["result"]
 assert abs(pattern["layer_absorption"][1][0] - .0043822) < 1e-7
 assert pattern["layer_balance_norm"] < 1e-10
