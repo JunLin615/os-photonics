@@ -139,4 +139,15 @@ if __name__ == "__main__":
         assert 3.8e-9 < result["maximum_gap_W"][0] < 4.1e-9
         assert sorted(v["status"] for v in result["trials"])==["exceeds_somewhere","within"]
         print(json.dumps(result))
+        narrow, broad = [angular_envelope(angular,45,0,r) for r in (.50,.51)]
+        assert narrow["status"]=="within" and broad["status"]=="exceeds_somewhere"
+        # With a common mean of 45, equal weights on 44 and 46 are
+        # necessary. At 0.5 deg RMS, each is at most 1/8.
+        extreme = next(v for v in narrow["trials"] if len(v["weights_deg"])==3)
+        assert extreme["weights_deg"]==[[44,.125],[45,.75],[46,.125]]
+        assert -4e-11 < narrow["maximum_gap_W"][1] < -3e-11
+        assert 1e-11 < broad["maximum_gap_W"][0] < 2e-11
+        impossible = dict(angular,cases=angular["cases"][::2])
+        assert angular_envelope(impossible,45,0,.9)["status"]=="inconsistent"
+        print(json.dumps(dict(rms_half=narrow["maximum_gap_W"],rms_wide=broad["maximum_gap_W"])))
     print(json.dumps(dict(misplaced=misplaced, aligned=aligned,bounds=bounds,budgets=budgets),allow_nan=False))

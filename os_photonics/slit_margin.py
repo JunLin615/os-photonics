@@ -1,4 +1,5 @@
 """Offline upper and lower limits on worst pump excess, all powers in watts."""
+from itertools import combinations
 import json
 import math
 import sys
@@ -101,7 +102,7 @@ def alignment_budget(table, minimum_signal_W):
                 unresolved_integer_nm=[last+1,failure-1] if failure>last+1 else None)
 
 
-def angular_envelope(model, mean_deg, relative_nm):
+def angular_envelope(model, mean_deg, relative_nm, max_rms_deg=None):
     """Shared unknown discrete mixture with one known mean incidence angle."""
     rows = model["cases"]
     if model.get("shared_incoherent_weights") is not True:
@@ -118,27 +119,52 @@ def angular_envelope(model, mean_deg, relative_nm):
             raise ValueError("Incompatible acquisition conditions")
         if worst_gap(row,relative_nm).get("reason"):
             return dict(status="unresolved",reason="signal_coverage")
-    # Vertices of sum(w)=1, dot(w,angle)=mean, w>=0.
+    if max_rms_deg is not None and (type(max_rms_deg) not in (int,float) or
+                                   not math.isfinite(max_rms_deg) or max_rms_deg<0):
+        raise ValueError("Need a nonnegative RMS cap")
+    variance = math.inf if max_rms_deg is None else min(max_rms_deg,180.)**2
+    offsets = [v-mean_deg for v in angles]
+
+    def extremes():
+        for i,x in enumerate(offsets):
+            if x==0:
+                yield [(i,1.)]
+        for i,j in combinations(range(len(rows)),2):
+            x,y = offsets[i],offsets[j]
+            if x*y<0 and -x*y<=variance:
+                yield [(i,y/(y-x)),(j,x/(x-y))]
+        if max_rms_deg is None:
+            return
+        # Three positive weights require a tight second-moment bound.
+        # Integrate the three quadratic Lagrange cardinal polynomials.
+        for ids in combinations(range(len(rows)),3):
+            parts = []
+            for i in ids:
+                x = offsets[i]
+                y,z = [offsets[k] for k in ids if k!=i]
+                denom = (x-y)*(x-z)
+                if not denom:
+                    raise ValueError("Angular knots numerically indistinguishable")
+                parts.append((i,(variance+y*z)/denom))
+            if min(w for _,w in parts)>0:
+                if abs(math.fsum(w for _,w in parts)-1)>1e-11:
+                    raise ValueError("Unresolved angular weights")
+                yield parts
+
     trials = []
-    for i,a in enumerate(angles):
-        for j,b in enumerate(angles):
-            if not (i==j and a==mean_deg or a<mean_deg<b):
-                continue
-            t = 0 if i==j else (mean_deg-a)/(b-a)
-            def blend(x,y):
-                return (1-t)*x+t*y
-            curve = dict(rows[i])
-            for k in ("pump_W","signal_W"):
-                curve[k] = [blend(x,y) for x,y in zip(rows[i][k],rows[j][k])]
-            for k in ("pump_error_W","signal_error_W"):
-                curve[k] = blend(rows[i][k],rows[j][k])
-            weights = [[a,1-t]] if i==j else [[a,1-t],[b,t]]
-            trials.append(dict(worst_gap(curve,relative_nm),weights_deg=weights))
+    for parts in extremes():
+        curve = dict(rows[0])
+        for k in ("pump_W","signal_W"):
+            curve[k] = [math.fsum(w*rows[i][k][j] for i,w in parts) for j in range(len(curve[k]))]
+        for k in ("pump_error_W","signal_error_W"):
+            curve[k] = math.fsum(w*rows[i][k] for i,w in parts)
+        weights = [[angles[i],w] for i,w in parts]
+        trials.append(dict(worst_gap(curve,relative_nm),weights_deg=weights))
     if not trials:
-        return dict(status="inconsistent",reason="unsupported_mean")
+        return dict(status="inconsistent",reason="unsupported_moments")
     low,high = [max(v["maximum_gap_W"][k] for v in trials) for k in (0,1)]
     status = "within" if high<=0 else "exceeds_somewhere" if low>0 else "unresolved"
-    return dict(status=status,maximum_gap_W=[low,high],trials=trials,mean_deg=mean_deg)
+    return dict(status=status,maximum_gap_W=[low,high],trials=trials,mean_deg=mean_deg,max_rms_deg=max_rms_deg)
 
 
 if __name__ == "__main__":
@@ -147,7 +173,8 @@ if __name__ == "__main__":
     if sys.argv[2]=="--floor-W":
         result = alignment_budget(table,float(sys.argv[3]))
     elif sys.argv[2]=="--mean-deg":
-        result = angular_envelope(table,float(sys.argv[3]),float(sys.argv[4]))
+        result = angular_envelope(table,float(sys.argv[3]),float(sys.argv[4]),
+                                  float(sys.argv[5]) if len(sys.argv)>5 else None)
     else:
         result = worst_gap(table,float(sys.argv[2]))
     print(json.dumps(result,allow_nan=False))
