@@ -118,3 +118,22 @@ or hide separation. No design is returned for an excluded fit.
 八选一时，700 nm 的最小间隔约 0.10081。再生成该通道合成透射，
 回代后用 530 nm 透射留出检查。若误差为 ±0.06，当前外界无法
 保证任一候选单独区分。这里没有连续狭缝、杂散光或未知色散。
+
+## Dispersive witness / 色散见证片
+
+For a source-labelled table of passive n,k replace the scalar layer n
+with that table and set `extinction={"stage":1,"mode":"scale",
+"range":[0.25,3],"resolution":0.025}`. The shared dimensionless
+coordinate k_scale_range multiplies the interpolated imaginary part
+at each ray. The real part is fixed. This conditional model is useful
+for stress testing over the stated band. It does not enforce causal
+dispersion or identify a fabrication mechanism.
+
+运行 `python examples/oxide_witness.py`。由 [表中来源](../examples/oxide_indices.json)
+的 Ta₂O₅ 光学常数合成 110 nm、k 倍率 1.25 的样本。独立 Airy
+公式给出 600 nm 的 R=0.218957、T=0.760633。按上例通道和误差
+从 500、550、600、700 nm 四个中心选一，700 nm 的最小间隔约
+0.1421。加入该读数后固定原 k 曲线的模型被排除，允许倍率变化
+得到 [1.0449,1.4317]，厚度 [109.814,110.147] nm。另留出 530 nm
+三线读数 0.876872，预测外界 [0.8710,0.8832]。这里只对合成
+读数作条件推断，没有测量新样品或推翻原资料。

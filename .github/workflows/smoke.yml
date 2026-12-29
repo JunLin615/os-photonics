@@ -81,3 +81,4 @@ jobs:
           python "$GITHUB_WORKSPACE/examples/filter_stops.py"
           python "$GITHUB_WORKSPACE/examples/aperture_response.py"
           python "$GITHUB_WORKSPACE/examples/growth_probe.py"
+          python "$GITHUB_WORKSPACE/examples/oxide_witness.py"

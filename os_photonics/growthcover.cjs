@@ -19,10 +19,12 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
   // One unknown constant extinction coefficient, shared across observations.
   const variable=extinction!==undefined
   const k=variable?extinction.stage-1:-1
+  const relative=variable&&extinction.mode==="scale"
   if(variable)check(direct&&Number.isInteger(k)&&k>=0&&k<layers.length
-    &&Number.isFinite(layers[k].n)&&layers[k].n>0&&pair(extinction.range)
+    &&(relative?Array.isArray(layers[k].n?.samples):
+      (extinction.mode===undefined&&Number.isFinite(layers[k].n)&&layers[k].n>0))&&pair(extinction.range)
     &&extinction.range[0]>=0&&Number.isFinite(extinction.resolution)&&extinction.resolution>0,
-    "Require Taylor, stage with real scalar n and nonnegative extinction range")
+    "Require Taylor, scalar n or scale mode with tabulated n,k, and nonnegative range")
   if(plan!==undefined)check(Number.isInteger(plan?.stage)&&plan.stage>=1&&plan.stage<=layers.length,
     "Specify growth stage for thickness discrimination")
   const ids=new Set()
@@ -52,8 +54,9 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
         let loss
         if(active){
           const [a,b]=kRange
-          loss={index:j-k,radius:(b-a)/2}
-          m[j-k]=[layers[k].n,a+loss.radius]
+          const [n,nominal]=media[j-k],factor=relative?nominal:1
+          loss={index:j-k,radius:factor*((b-a)/2)}
+          m[j-k]=[n,factor*(a+(b-a)/2)]
         }
         return require("./taylordisk.cjs")(m,center,s.angle_deg,
           s.polarization,scale_range,[],quantity,undefined,undefined,[],radius,loss)(s.wavelength_nm,s.wavelength_nm)
@@ -109,13 +112,13 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
       }
       budget=true
     }
-    boxes.push({range_nm:box.slice(0,layers.length),inside,...(variable?{k_range:box.at(-1)}:{})})
+    boxes.push({range_nm:box.slice(0,layers.length),inside,...(variable?{[relative?"k_scale_range":"k_range"]:box.at(-1)}:{})})
   }
   if(!boxes.length)return {method,status:"excluded",visited,boxes}
   const predictions=rows.filter(o=>o.split!=="fit").map(o=>{
     let lo=1,hi=0,overlap=false
     for(const b of boxes){
-      const [l,h]=o.range(variable?[...b.range_nm,b.k_range]:b.range_nm)
+      const [l,h]=o.range(variable?[...b.range_nm,b.k_range??b.k_scale_range]:b.range_nm)
       lo=Math.min(lo,l);hi=Math.max(hi,h)
       if(o.accept&&l<=o.accept[1]&&h>=o.accept[0])overlap=true
     }
@@ -123,6 +126,6 @@ module.exports=function growthcover({source,instrument,kind,layers,observations,
   })
   const design=plan===undefined?{}:{design:require("./probechoice.cjs")(plan,
     boxes.map(b=>({thickness_nm:b.range_nm[plan.stage-1],inside:b.inside,
-      box:variable?[...b.range_nm,b.k_range]:b.range_nm})),rows.filter(o=>o.split==="probe"))}
+      box:variable?[...b.range_nm,b.k_range??b.k_scale_range]:b.range_nm})),rows.filter(o=>o.split==="probe"))}
   return {method,...design,status:budget?"budget":boxes.some(b=>b.inside)?"covered":"possible",visited,boxes,predictions}
 }
