@@ -86,6 +86,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Design and data / 设计和数据
 
+- [ellipsometry](docs/ellipsometry.md) · polarization ratio and phase / 椭偏测量
 - [inverse](docs/inverse.md) · joint index and thickness fit / 膜厚与折射率联合拟合
 - [cone](docs/cone.md) · polarized angular cones / 偏振光锥
 - [design](docs/design.md) · compare constrained candidates / 约束下比较方案
@@ -119,6 +120,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [ring](docs/ring.md) · single and add-drop resonators / 微环谐振器
 - [radiation](docs/radiation.md) · continuous slab aperture spectrum / 平板孔径连续谱
 - [facet](docs/facet.md) · slab facet matching / 波导端面匹配
 - [bragg](docs/bragg.md) · Bragg envelope scattering / 布拉格光栅包络

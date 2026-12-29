@@ -1,6 +1,8 @@
 "use strict";
 
 const kernels = {
+  ring: () => require("./ring.cjs"),
+  ellipsometry: () => require("./ellipsometry.cjs"),
   filmports: () => require("./filmports.cjs"),
   inverse: () => require("./inverse.cjs"),
   radiation: () => require("./radiation.cjs"),
