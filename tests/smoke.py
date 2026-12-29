@@ -734,3 +734,13 @@ shared = dict(windows, target_nm=[530, 531],
 mixture = solve(shared)["result"]["mixture"]
 assert abs(mixture["high"]["bound_W"] - 2) < 1e-10
 assert mixture["incident_W"] == 3 and mixture["transmitted_W"][0] == 0
+
+matched = solve(dict(examples["rectscan"], reference_lead_nm=12000, lead_check=True))
+at_delay = matched["result"]["scan"][1]
+assert at_delay["lead_check"]["sampled_sign"] == "positive"
+z = at_delay["cross_W"]
+fit = by_name["phasefit"]
+for axis, value in zip(("real_W", "imag_W"), z):
+    assert fit[axis][0] < value < fit[axis][1]
+for f, x in zip(examples["phasefit"]["frames"], [*z, -z[0], -z[1]]):
+    assert abs(f["balanced_W"] - 2*x - .4e-12) < 1e-20

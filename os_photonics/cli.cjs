@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  phasefit: () => require("./phasefit.cjs"),
   rectscan: () => require("./rectscan.cjs"),
   bandwindows: () => require("./bandwindows.cjs"),
   linepowers: () => require("./linepowers.cjs"),
