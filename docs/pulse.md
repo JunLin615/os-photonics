@@ -1,0 +1,95 @@
+# Pulses through a film stack / 膜系相干脉冲
+
+```python
+from os_photonics import solve
+case = {
+  "task": "pulse",
+  "stack": {
+    "substrate_n": 1,
+    "polarization": "s",
+    "angle_deg": 0,
+    "layers": [
+      {
+        "n": 1,
+        "thickness_nm": 2997.92458
+      }
+    ]
+  },
+  "omega0_rad_fs": 3,
+  "domega_rad_fs": 0.15707963267948966,
+  "amplitudes": [
+    [
+      1e-8,
+      0
+    ],
+    [
+      1e-8,
+      0
+    ],
+    [
+      1e-8,
+      0
+    ],
+    [
+      1e-8,
+      0
+    ]
+  ]
+}
+out = solve(case)["result"]
+print(out["transmitted"]["peak_time_fs"])  # 10
+```
+
+## Sampling and units
+
+Use a single front-incident coherent polarization with fixed external incidence angle.
+Supply a [filmports](filmports.md) stack without illumination or wavelength.
+Both exterior ports must propagate at every frequency. Each bin uses its own
+material indices, rear angle and complex power-normalized scattering coefficients
+`r,t` in the fixed tangential basis. The incident and reflected references are
+z=0 and the transmitted reference is the last interface. Compare at x=0.
+At oblique incidence phase follows kz times thickness, so this delay differs
+from the flight time along a laterally displaced ray. No transverse beam model
+or longitudinal field reconstruction is included.
+
+For N=2…2048, m=floor(N/2), use positive ω[k]=ω₀+(k−m)Δω in rad/fs.
+The solver uses vacuum wavelength 2π×299.792458/ω in nm. Input `amplitudes`
+are complex [real,imaginary] energy coefficients in √(J/m) per invariant width.
+For a density in (J/m)/(rad/fs), use magnitude √(density × Δω) with a supplied
+coherent phase. Intensity alone leaves phase unknown. Convert any wavelength
+density with its Jacobian before gridding.
+
+For each incident or outgoing spectrum a, the complex `envelope` in √(W/m) is
+Σ a[k] exp(−i(k−m)Δω t) / √T_seconds. The suppressed carrier is exp(−iω₀t).
+T=2π/Δω fs and t[j]=(j−m)T/N fs. Squared modulus is modal power per width.
+Energy per period is Σ|a[k]|² in J/m. `parseval_error_J_m` subtracts this from
+the time integral. `layer_J_m` sums spectral losses weighted by incident energy.
+`balance_error_J_m` is incident minus both outputs and all layer losses.
+For dispersive ports the modal envelope need not reproduce instantaneous local flux.
+
+The example is a synthetic 10 fs vacuum delay on a 40 fs period.
+A 50 fs delay produces the same powers but changes carrier phase.
+`peak_time_fs` uses the first sampled maximum or null for zero power.
+`boundary_energy_fraction` uses the first and last samples together.
+Even a small boundary fraction cannot exclude wrapped echoes. Reduce Δω
+at fixed bandwidth to enlarge the period. Extend the grid with zero coefficients
+at fixed Δω to interpolate time samples. Check convergence by resolving resonances
+and extending physical bandwidth where real spectral content was truncated.
+
+## 采样与单位
+
+单一相干 s 或 p 偏振从前侧以固定外角入射。stack 使用 filmports 的参数，省略激励和波长。
+所有频点两端均须透明可传播。逐频求材料折射率、后侧角度及切向基功率归一复系数。
+入射和反射取 z=0，透射取最后界面，均在 x=0 比较。斜入射相位按法向波矢乘厚度计算，
+与沿偏移光线的飞行时间有别。未模拟横向光斑。色散端口的模态功率不一定等于局域瞬时能流。
+
+频率为正且等间隔，中心下标从零起为 floor(N/2)，单位 rad/fs。复系数按实部、虚部排列，
+单位 √(J/m)，按不变方向单位宽度计。若给定角频率能量谱密度，幅值取密度乘频率步长后
+开方，相位须另给。波长谱密度先换算雅可比。按上式负号合成复包络，去掉载波，
+模平方为 W/m。时域积分减频域模平方和给出 Parseval 误差。层吸收按各频点入射能量加权，
+总平衡误差为入射减两侧出射再减各层吸收，单位均为 J/m。
+
+合成真空例的周期为 40 fs，10 fs 与 50 fs 延时有相同功率和不同的载波相位。
+峰值时间取首个最大采样点，暗通道为 null。首尾两个采样点的能量占比较小也不能排除回绕。
+固定带宽减小频率步长可延长周期。固定步长在频域两端补零只能加密时间采样。
+还应检查窄共振是否充分分辨，若截断了有效谱则需拓宽物理带宽。
