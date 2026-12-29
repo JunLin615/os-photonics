@@ -163,3 +163,28 @@ and detector response used for their calculation.
 两路等功率的下界同为 0.60，系数分别为 +0.07 和 −0.05，独立时只能
 保证 0.60，共享同层误差时可保证约 0.65。移出覆盖角的功率保持未知。
 不能将同批次或同一片不同位置自动当成相同误差。
+
+### Aggregate spectral split / 只知道全带加权偏振比例
+
+For a signal ray, replace polarization with p_measure_fraction=[lo,hi]
+to constrain only the fraction of the **unfiltered photoelectron rate**
+in p. This permits spectral redistribution within a fixed total spectrum.
+The reader requires one covering angular cell. It never attributes the
+same aggregate fraction to every subrange. A table without signal_split
+gives an uncovered ray. Compare [constant and variable allocations](bandbound.md).
+
+For integrated fraction f and transmission Y, store bounds on Y−mf for
+33 multipliers m spaced by 1/16 in [−1,1]. On each spectral panel take
+the cheaper of the s lower bound and p lower bound minus m. For the
+upper bound take the larger of the two upper costs. Average with the
+unfiltered weights. The reader adds the worst allowed mf and intersects
+those inequalities. A continuous optimum occurs at a marginal p−s cost
+or zero by fractional allocation. The dual changes by at most the change
+in m since both fractions lie in [0,1]. Rounding m to the nearest grid
+point therefore costs at most 1/32 in absolute fraction, in addition to
+the optical enclosure. The exporter checks against direct allocation.
+
+p_fraction 要求两偏振光谱形状相同。p_measure_fraction 只约束无膜
+参考电子率中的 p 占比，允许逐波长重分配。每个角区间保存 33 组
+[m,下界,上界]，限制 Y−mf。压缩只会放宽范围。若整个角支持无法
+由同一组数据覆盖，保持未覆盖。不能把宽带光功率比例直接当成电子率比例。

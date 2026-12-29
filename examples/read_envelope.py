@@ -81,6 +81,30 @@ def instrument(model, request):
         if kind == "pump":
             if not model["pump_nm"][0] <= row["wavelength_nm"] <= model["pump_nm"][1]:
                 return None
+        if "p_measure_fraction" in row:
+            if kind != "signal" or "polarization" in row or "p_fraction" in row:
+                raise ValueError("p_measure_fraction is a separate signal input")
+            f, g = row["p_measure_fraction"]
+            if not 0 <= f <= g <= 1:
+                raise ValueError("invalid electron-weighted fraction")
+            lo, hi = model["signal_scale"]
+            if not lo <= a <= b <= hi:
+                return None
+            # Never apply the aggregate split separately in subranges.
+            options = [cell for cell in model.get("signal_split", [])
+                       if cell["angles"][0] <= left <= right <= cell["angles"][1]]
+            if not options:
+                return None
+            lower, upper = 0., 1.
+            for cell in options:
+                for slope, floor, ceiling in cell["bounds"]:
+                    if not all(map(math.isfinite, (slope, floor, ceiling))) or floor > ceiling:
+                        raise ValueError("invalid spectral support")
+                    lower = max(lower, floor+min(slope*f, slope*g))
+                    upper = min(upper, ceiling+max(slope*f, slope*g))
+            if lower > upper:
+                raise ValueError("inconsistent split bounds")
+            return lower, upper
         if "p_fraction" in row:
             if "polarization" in row:
                 raise ValueError("choose polarization or p_fraction")
