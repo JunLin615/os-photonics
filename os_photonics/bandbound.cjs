@@ -1,6 +1,5 @@
 'use strict'
-const film=require('./film.cjs')
-const disk=require('./reflectiondisk.cjs')
+const configure=require('./stackdisk.cjs')
 const indexAt=require('./materials.cjs').indexAt
 const check=(ok,s)=>{ if (!ok) throw new RangeError(s) }
 const pi=Math.PI
@@ -13,9 +12,8 @@ module.exports=function bandbound({stack,range_nm,angle_deg=0,polarization,
     'Invalid angle or polarization')
   check(Number.isInteger(max_intervals) && max_intervals>=1 && max_intervals<=16384 &&
     Number.isFinite(tolerance) && tolerance>0 && tolerance<=1,'Invalid budget or tolerance')
-  const {layers=[],incident_n=1,substrate_n}=stack
-  const media=[incident_n,...layers.map(l=>l.n),substrate_n]
-  check((layers.length+1)*max_intervals<=1e6,'Band budget exceeded')
+  const {media,thickness,solve,bounds}=configure(stack)
+  check((thickness.length+1)*max_intervals<=1e6,'Band budget exceeded')
   const [start,end]=range_nm, span=end-start
   const knots=new Set(range_nm)
   for (const m of media) {
@@ -67,7 +65,7 @@ module.exports=function bandbound({stack,range_nm,angle_deg=0,polarization,
       check(k===0 && v>=0.001 && v<=1000,'Expected transparent indices')
       return v
     })
-    const response=film({...stack,wavelength_nm:w,angle_deg,polarization})
+    const response=solve({...stack,wavelength_nm:w,angle_deg,polarization})
     check(Math.abs(response.balance_error)<1e-8,'Film balance error')
     const data={n,T:response.T}
     cache.set(w,data)
@@ -87,8 +85,8 @@ module.exports=function bandbound({stack,range_nm,angle_deg=0,polarization,
       const yl=lo.map((v,i)=>Math.log(polarization==='s'?q0[i]:v*v/q1[i]))
       const yh=hi.map((v,i)=>Math.log(polarization==='s'?q1[i]:v*v/q0[i]))
       const interfaces=lo.slice(1).map((_,i)=>[(yl[i]-yh[i+1])/2,(yh[i]-yl[i+1])/2])
-      const phases=layers.map(({thickness_nm:d},i)=>[4*pi*d*q0[i+1]/b,4*pi*d*q1[i+1]/a])
-      const [r0,r1]=disk(interfaces,phases)
+      const phases=thickness.map((d,i)=>[4*pi*d*q0[i+1]/b,4*pi*d*q1[i+1]/a])
+      const [r0,r1]=bounds(interfaces,phases)
       min=1-r1
       max=1-r0
     }

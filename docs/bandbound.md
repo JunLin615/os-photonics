@@ -48,3 +48,31 @@ dividing by the sum of the unfiltered rates. No noise or saturation.
 线性插值后，按光电子数积分。脚本中的合成短波偏重光源每偏振
 325 pW，两偏振合计约 8.42–8.68 亿电子每秒。相对无膜系的探测率
 约 63.4%–65.4%，低于等波长平均所得的 70% 目标。未含噪声与饱和。
+
+## Finite plate / 有限基底
+
+Both anglebound and bandbound accept a [backside](backside.md) stack
+including substrate_thickness_nm, coherence μ and optional back_layers
+and exit_n. All media must be transparent and matched attenuation zero.
+The common coating thickness scale affects both coatings but leaves
+substrate thickness unchanged. Omit rear fields for a semi-infinite exit.
+
+Let F and B be front and rear power reflectances for propagating ports.
+Reciprocity and losslessness give the same F seen from either side.
+At μ = 0 the transmission (1−F)(1−B)/(1−FB) decreases in each argument.
+For the wrapped-Cauchy phase law the ratio to this incoherent value is
+a Poisson kernel at radius g = μ√(FB), between (1−g)/(1+g) and its
+reciprocal. We use the largest enclosed g and allow **every** phase
+in each interval. Direct evaluations still use the actual thickness.
+Enclosures may therefore stay unresolved at arbitrarily small steps
+for a coherent plate. Expect conservative bounds near high finesse.
+
+前后膜均须透明。基底厚度不随工艺比例改变。给出相干度时，直接样点
+使用实际基底相位，包络则允许任意往返相位。即使无限细分也可能无法
+判定相干条纹。不能把无法判定当作不合格。
+
+`python examples/detector_redesign.py` 复查 32 层候选。合成厚档前膜、
+固定 45°、1 mm 基底、完全非相干往返时，裸背面相对探测率约
+0.716–0.735，另加假设的 n=1.25、145 nm 后膜约 0.743–0.759。
+后膜是独立的假设材料，不在前膜的制造约束内。脚本另对两种背面处理
+复查激发光上限，此时前后膜同比例变动，仍按完全非相干返回计算。

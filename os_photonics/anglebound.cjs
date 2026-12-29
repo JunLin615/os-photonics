@@ -1,12 +1,12 @@
 'use strict'
-const film=require('./film.cjs')
+const configure=require('./stackdisk.cjs')
 const indexAt=require('./materials.cjs').indexAt
 const pi=Math.PI
 const check=(ok,msg)=>{ if (!ok) throw new RangeError(msg) }
 
 // Enclose tangential reflection over an interval by a complex disk.
 // The physical intersection with the unit disk is implicit throughout.
-function bound(n,d,w,pol,a,b,f,g) {
+function bound(bounds,n,d,w,pol,a,b,f,g) {
   function edge(deg) {
     const s=n[0]*Math.sin(deg*pi/180)
     const q=n.map(v=>Math.sqrt((v-s)*(v+s)))
@@ -19,7 +19,7 @@ function bound(n,d,w,pol,a,b,f,g) {
   // For p the ratio is inverted and multiplied by a constant.
   const interfaces=n.slice(1).map((_,i)=>[l,h].map(e=>(e.y[i]-e.y[i+1])/2))
   const phases=d.map((v,i)=>[f*h.q[i+1],g*l.q[i+1]].map(z=>4*pi*v*z/w))
-  return require('./reflectiondisk.cjs')(interfaces,phases)
+  return bounds(interfaces,phases)
 }
 
 module.exports=function anglebound({stack,wavelength_nm:w,polarization,range_deg,
@@ -32,8 +32,9 @@ module.exports=function anglebound({stack,wavelength_nm:w,polarization,range_deg
     Number.isInteger(max_intervals) && max_intervals>=1 && max_intervals<=16384,
     'Invalid subdivision limits')
   check(Number.isFinite(w) && w>0,'Invalid wavelength')
-  const {incident_n=1,layers=[],substrate_n}=stack
-  const n=[incident_n,...layers.map(l=>l.n),substrate_n].map(spec=>{
+  const {layers=[],back_layers=[]}=stack
+  const {media,thickness:d,solve,bounds}=configure(stack)
+  const n=media.map(spec=>{
     const [v,k]=indexAt(spec,w)
     check(k===0 && v>=1e-3 && v<=1e3,'Require lossless indices in [0.001,1000]')
     return v
@@ -41,15 +42,15 @@ module.exports=function anglebound({stack,wavelength_nm:w,polarization,range_deg
   check(Array.isArray(scale_range) && scale_range.length===2 &&
     scale_range.every(Number.isFinite) && scale_range[0]>0 && scale_range[1]>=scale_range[0],
     'Expected positive ordered thickness scale endpoints')
-  const d=layers.map(l=>l.thickness_nm)
-  check((layers.length+1)*max_intervals<=1e6,'Angular subdivision budget exceeded')
+  check((d.length+1)*max_intervals<=1e6,'Angular subdivision budget exceeded')
   let peak=null
   const cache=new Map(), intervals=[]
   function sample(angle_deg,scale) {
     const key=angle_deg+','+scale
     if (!cache.has(key)) {
       const scaled=layers.map(l=>({...l,thickness_nm:l.thickness_nm*scale}))
-      const result=film({...stack,layers:scaled,wavelength_nm:w,angle_deg,polarization})
+      const rear=back_layers.map(l=>({...l,thickness_nm:l.thickness_nm*scale}))
+      const result=solve({...stack,layers:scaled,back_layers:rear,wavelength_nm:w,angle_deg,polarization})
       const value=result[quantity]
       check(Math.abs(result.balance_error)<1e-8 && Number.isFinite(value),'Unresolved film')
       cache.set(key,value)
@@ -62,7 +63,7 @@ module.exports=function anglebound({stack,wavelength_nm:w,polarization,range_deg
     const mid=(a+b)/2, centre=f+(g-f)/2
     const values=[sample(a,f),sample(mid,centre),sample(b,g)]
     if (f!==g) values.push(sample(a,g),sample(b,f))
-    const [lo,hi]=bound(n,d,w,polarization,a,b,f,g)
+    const [lo,hi]=bound(bounds,n,d,w,polarization,a,b,f,g)
     const [min,max]=quantity==='R'?[lo,hi]:[1-hi,1-lo]
     check(values.every(v=>v>=min-1e-9 && v<=max+1e-9),'Inconsistent interval and samples')
     const observed=Math.max(...values)
