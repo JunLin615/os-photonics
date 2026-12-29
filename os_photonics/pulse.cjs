@@ -1,0 +1,74 @@
+"use strict";
+
+const filmports = require("./filmports.cjs");
+const tau = 2 * Math.PI;
+const c_nm_fs = 299.792458;
+const abs2 = ([a,b]) => a*a + b*b;
+const product = ([a,b],[u,v]) => [a*u-b*v, a*v+b*u];
+const sum = xs => xs.reduce((a,b) => a+b, 0);
+const positive = x => Number.isFinite(x) && x > 0;
+
+module.exports = function pulse({stack, omega0_rad_fs, domega_rad_fs, amplitudes}) {
+  if (!stack || stack.incident !== undefined || stack.wavelength_nm !== undefined)
+    throw Error("provide a film stack without incident waves or fixed wavelength");
+  if (!positive(omega0_rad_fs) || !positive(domega_rad_fs) ||
+      !Array.isArray(amplitudes) || amplitudes.length < 2 || amplitudes.length > 2048 ||
+      !amplitudes.every(a => Array.isArray(a) && a.length === 2 && a.every(Number.isFinite)) ||
+      !positive(sum(amplitudes.map(abs2))))
+    throw Error("expected positive frequencies and 2 to 2048 finite complex bins of nonzero total energy");
+  const n = amplitudes.length, center = Math.floor(n/2);
+  const period_fs = tau / domega_rad_fs, dt_fs = period_fs/n;
+  const period_s = period_fs * 1e-15;
+  if (!positive(period_s/n)) throw Error("unresolved time grid");
+  const time_fs = amplitudes.map((_,j) => (j-center)*dt_fs);
+  const layer_J_m = (stack.layers || []).map(() => 0);
+  let reference_planes_nm, previous = 0;
+  const bins = amplitudes.map((a,k) => {
+    const omega_rad_fs = omega0_rad_fs + (k-center)*domega_rad_fs;
+    if (!Number.isFinite(omega_rad_fs) || omega_rad_fs <= previous)
+      throw Error("grid must resolve distinct positive frequencies");
+    previous = omega_rad_fs;
+    const wavelength_nm = tau*c_nm_fs / omega_rad_fs;
+    const port = filmports({...stack, wavelength_nm});
+    reference_planes_nm = port.reference_planes_nm;
+    // The filmports default excitation carries 1 W/m from the front.
+    port.layer_W_m.forEach((loss,i) => { layer_J_m[i] += abs2(a)*loss; });
+    return {omega_rad_fs, wavelength_nm, rear_angle_deg:port.rear_angle_deg,
+      r:port.S[0][0], t:port.S[1][0]};
+  });
+
+  // Direct centered Fourier synthesis. Integer reduction keeps trig arguments small.
+  function channel(spectrum) {
+    const envelope = time_fs.map((_,j) => {
+      let re = 0, im = 0;
+      spectrum.forEach(([a,b],k) => {
+        const phase = -tau * (((j-center)*(k-center)) % n) / n;
+        const c = Math.cos(phase), s = Math.sin(phase);
+        re += a*c-b*s;
+        im += b*c+a*s;
+      });
+      return [re/Math.sqrt(period_s), im/Math.sqrt(period_s)];
+    });
+    const power_W_m = envelope.map(abs2);
+    const energy_J_m = sum(spectrum.map(abs2));
+    const integral = sum(power_W_m)*period_s/n;
+    if (![energy_J_m, integral].every(Number.isFinite))
+      throw Error("unresolved pulse energy or power");
+    const peak = Math.max(...power_W_m);
+    return {spectrum, envelope, power_W_m, energy_J_m,
+      parseval_error_J_m:integral-energy_J_m,
+      peak_time_fs:peak ? time_fs[power_W_m.indexOf(peak)] : null,
+      boundary_energy_fraction:integral ?
+        (power_W_m[0]+power_W_m[n-1])*period_s/n/integral : null};
+  }
+
+  const incident = channel(amplitudes);
+  const reflected = channel(bins.map((b,k) => product(amplitudes[k],b.r)));
+  const transmitted = channel(bins.map((b,k) => product(amplitudes[k],b.t)));
+  const absorbed_J_m = sum(layer_J_m);
+  const balance_error_J_m = incident.energy_J_m - reflected.energy_J_m -
+                            transmitted.energy_J_m - absorbed_J_m;
+  if (!Number.isFinite(balance_error_J_m)) throw Error("unresolved energy balance");
+  return {period_fs, dt_fs, time_fs, bins, reference_planes_nm,
+    incident, reflected, transmitted, layer_J_m, absorbed_J_m, balance_error_J_m};
+};
