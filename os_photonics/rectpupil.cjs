@@ -120,7 +120,8 @@ module.exports=function rectpupil(input) {
   const base=aperture(input,H),fine=aperture(input,2*H);
   const coarse=integrate(input,fine,1,false),middle=integrate(input,fine,2,false);
   const result=integrate(input,fine,4,true),low=integrate(input,base,4,false);
-  return {method:'prescribed-rectangular-aperture',wavelength_nm,box_nm,core_nm,n_core,n_clad,
+  const plate=input.stack===undefined?{}:{plate:require('./crystalmatch.cjs')(input,result)}
+  return {...plate,method:'prescribed-rectangular-aperture',wavelength_nm,box_nm,core_nm,n_core,n_clad,
     polarization,harmonics:H,n_eff:fine.n_eff,above_cladding:fine.above_cladding,
     incident_mode_W:fine.power_W,pupil_grid:[p.ex.length,p.ex[0].length],
     coarse,middle,low_order:low,fine:result,

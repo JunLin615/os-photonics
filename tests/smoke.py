@@ -560,3 +560,7 @@ assert changed["boxes"] == window["boxes"] and not changed["predictions"][0]["ov
 crystal = solve(json.loads('{"task":"oblique","wavelength_nm":532,"substrate_n":1.52,"angle_deg":40,"layers":[{"principal_axes":[[0.8,0.6,0],[-0.36,0.48,0.8],[0.48,-0.64,0.6]],"principal_n":[[1.7,0.03],1.5,[1.6,0.01]],"thickness_nm":200}],"excitation":{"source":"synthetic","jones":[[0.7071067811865476,0],[0,0.7071067811865476]],"intervals":32}}'))["result"]
 assert abs(crystal["profile"]["A"]-.06992309418) < 1e-10
 assert abs(crystal["profile"]["layers"][0]["volume_error"]) < 2e-8
+
+plate = solve(dict(examples["rectpupil"], stack={"layers":[{"principal_axes":[[0.8,0.6,0],[-0.36,0.48,0.8],[0.48,-0.64,0.6]],"principal_n":[[1.7,0.03],1.5,[1.6,0.01]],"thickness_nm":1250}]}))["result"]["plate"]
+assert abs(plate["limit"]-.603339887) < 1e-8
+assert plate["eta"] < plate["phase_limit"] < plate["limit"]

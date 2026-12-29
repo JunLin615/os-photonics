@@ -189,6 +189,8 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Scattering / 散射
 
+- [spheroid](docs/spheroid.md) · Axial spheroid multipoles / 旋转椭球轴向多极散射
+- [crossed](docs/crossed.md) · Doubly periodic rectangular patterns / 双周期矩形图案
 - [interfaceimage](docs/interfaceimage.md) · Substrate collection microscopy / 基底侧散射成像
 - [conical](docs/conical.md) · Conical multilayer grating / 锥形入射多层条纹光栅
 - [interfacebody](docs/interfacebody.md) · Dipole feedback near a substrate / 基底附近的偶极反馈
@@ -229,6 +231,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [rectpupil](docs/rectpupil.md) · Prescribed aperture and matched pupil / 给定端面场与匹配入瞳
 - [rectfacet](docs/rectfacet.md) · Vector rectangular guide facets / 矩形波导矢量端面
 - [rectvector](docs/rectvector.md) · Fourier vector rectangle modes / 矩形芯矢量谐波模式
 - [slabcircuit](docs/slabcircuit.md) · Radiation recoupling in cascaded slabs / 平板级联辐射回耦

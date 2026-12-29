@@ -79,3 +79,35 @@ pixel_limit 加入像元离散限制，matched_focus 为达到该上限的 1 W �
 合成示例 eta 为 0.82770，两种上限分别为 0.94439 和 0.92456，规定开口辐射
 0.51558 W。谐波和角积分的最后一次加密分别改变 eta 约 +0.03918 与 −0.00340。
 测试覆盖独立空间积分、小孔解析功率极限、交叉偏振、轴互换及匹配入瞳。
+
+## Precompensating a crystal / 晶体前入瞳补偿
+
+```python
+from os_photonics import solve
+case = solve({"task": "examples"})["rectpupil"]
+case["stack"] = {"layers":[{"principal_axes":[[0.8,0.6,0],[-0.36,0.48,0.8],[0.48,-0.64,0.6]],"principal_n":[[1.7,0.03],1.5,[1.6,0.01]],"thickness_nm":1250}]}
+a = solve(case)["result"]["plate"]
+print(a["eta"], a["phase_limit"], a["limit"])
+```
+
+An optional [crystalfocus](crystalfocus.md) stack uses the shared exterior
+and the same reference planes. The original fine results still describe
+the bare prescribed aperture. plate.eta is the normalized overlap power
+**relative to the incident pupil before the plate**. In the pixel power
+inner product let m be the bare unit matched pupil and J the plate
+transmission including host-phase removal. The objective is
+
+    pixel_limit |⟨J†m, u⟩|² / ⟨u, u⟩
+
+The conjugate transpose accounts for loss and conversion. corrected_focus
+rotates both components of each input pixel by one phase to attain phase_limit
+without changing local polarization or power. matched_focus normalizes
+J†m to one watt in the rectpupil convention, attaining limit with free
+complex vector control (null if the target is dark). transmission and
+reflection refer to the original pupil. Replay each solution through the
+stack to obtain the corresponding power budget. No actuator model.
+
+合成算例中，3×12 网格的原始、纯相位、完整复矢量匹配比例分别为
+0.29561、0.38322、0.60334。将相同均匀入瞳改成 9×36 后为
+0.28794、0.38287、0.61529。矩形端口积分在像元内细分，晶体矩阵则取
+像元中心。应独立检查入瞳采样和波导谐波阶数。上述比例不等于实际导入功率。
