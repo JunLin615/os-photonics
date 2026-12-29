@@ -98,3 +98,10 @@ for h in (75,150):
     assert fit_result["boxes"]
     assert any(b["range_nm"][0][0]<50 for b in fit_result["boxes"]) == (h==150)
     print(json.dumps(dict(reference_peak_nm=h,margin=two["margin"],dc=dc)))
+
+# Restore a nonzero phasor at the full-cycle null with a common gate.
+motion["gate"] = dict(source="synthetic",interpolation="linear",transmission=[0,1,0])
+steps = [dict(s,reference_motion=motion) for s in steps]
+pair = solve(dict(case,observations=fit+steps,plan=dict(stage=1,count=2)))["result"]["design"]
+assert pair["status"] == "separated" and .009 < pair["margin"] < .010
+print(json.dumps(dict(gated_phases=pair["selected"],gap=pair["margin"])))

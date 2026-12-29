@@ -250,3 +250,11 @@ acceleration propagates the piston coherence disk through the cross term.
 C=2/π，两次读数的最小间隔仍有约 0.03017。±150 nm 对应 C=0，
 任一相位都得到 (1+R)/4，双读数不能排除薄膜的低厚度分支。
 两种运动平均位移均为零。镜位移正向远离分束器，参考光相位增加。
+
+For a calibrated gate common to the two arms, add gate to
+reference_motion as in [piston](piston.md). Normalize by gated input
+energy. At ±150 nm and 600 nm in the example, a synchronized triangular
+transmission [0,1,0] changes C from zero to i/π. The selected phase pair
+now has a margin of about 0.00971 **at the prescribed error**.
+曝光能量减半，实际读出误差可能增大。该比较没有假设光子噪声不变，
+应按新曝光给定误差后重新判断。
