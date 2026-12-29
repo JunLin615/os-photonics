@@ -234,6 +234,8 @@ if __name__ == "__main__":
         for lo, hi in ((40, 40.01), (44.5, 45), (45, 45.5), (49.5, 50)):
             case = dict(box, angle_range_deg=[lo, hi], angle_deg=(lo+hi)/2,
                         method="affine", max_intervals=480, p_measure_fraction=[.5, .5])
+            if lo == 49.5:
+                case["p_probe_edges_nm"] = [550+i*350/64 for i in range(1, 64)]
             response = solve(case)["result"]
             support.append(dict(angles=[lo, hi], bounds=response["split_support"]))
             for pol, r in response["polarized"].items():
@@ -260,6 +262,25 @@ if __name__ == "__main__":
         exact = response["mean_T"]
         assert -1e-12 <= exact[0]-bounded[0] < .03126
         assert -1e-12 <= bounded[1]-exact[1] < .03126
+        windows = response["windows"]
+        assert len(windows) == 64
+        # Hypothetical calibrated p bounds in each sub-band. Sum the
+        # same multiplier across its cells before maximizing.
+        for radius in (0., .05):
+            floors = []
+            for count in (1, 2, 4, 8, 16, 32, 64):
+                step = 64//count
+                lower = 0.
+                for start in range(0, 64, step):
+                    group = windows[start:start+step]
+                    lower += max(sum(cell["weight"]*(l+m*.5-abs(m)*radius)
+                                     for cell, (m, l, _) in zip(group, column))
+                                 for column in zip(*(cell["split_support"] for cell in group)))
+                floors.append(lower)
+            assert all(b >= a-1e-12 for a, b in zip(floors, floors[1:]))
+            if radius == 0:
+                assert abs(floors[0]-bounded[0]) < 1e-8
+            print(json.dumps(dict(local_p_half_width=radius, dyadic_lower=floors)))
         print(json.dumps(dict(fixed=response["constant_split_T"], allocated=exact, compact=bounded)))
         result = instrument(envelope, example)
         assert result["pump"]["fraction"][1] < .15
