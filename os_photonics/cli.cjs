@@ -1,6 +1,8 @@
 "use strict";
 
 const kernels = {
+  jointfit: () => require("./jointfit.cjs"),
+  guide2ds: () => require("./guide2ds.cjs"),
   twobeam: () => require("./twobeam.cjs"),
   vectororders: () => require("./vectororders.cjs"),
   guide2d: () => require("./guide2d.cjs"),
