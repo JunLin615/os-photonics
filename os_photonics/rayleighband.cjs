@@ -24,21 +24,14 @@ const nodes=[-0.8611363115940526,-0.3399810435848563,0.3399810435848563,0.861136
 const weights=[0.34785484513745385,0.6521451548625461,0.6521451548625461,0.34785484513745385]
 
 module.exports=function rayleighband({source,device,spectrum,harmonics=[1,2],atol=1e-3,
-  panels=1,stokes=[1,0,0,0],cone}) {
+  panels=1,stokes=[1,0,0,0],cone,lines,divergence}) {
   check(typeof source==='string' && source.trim() && device && positive(atol) &&
     Number.isInteger(panels) && panels>=1 && panels<=16,'Require source, device, positive atol and 1..16 panels')
   check(Array.isArray(harmonics) && harmonics.length===2 &&
-    harmonics.every(h=>Number.isInteger(h) && h>=1 && h<=6) && harmonics[0]<harmonics[1],
+    harmonics.every(h=>Number.isInteger(h) && h>=(lines===undefined?1:0) && h<=6) && harmonics[0]<harmonics[1],
     'Use two increasing harmonic cutoffs')
   check(Array.isArray(stokes) && stokes.length===4 && stokes.every(Number.isFinite) &&
     stokes[0]===1 && Math.hypot(...stokes.slice(1))<=1+1e-14,'Expected physical unit Stokes vector')
-  check(Array.isArray(spectrum) && spectrum.length>=2 && spectrum.length<=64 &&
-    spectrum.every((p,i)=>Array.isArray(p) && p.length===2 && positive(p[0]) &&
-      Number.isFinite(p[1]) && p[1]>=0 && (!i || p[0]>spectrum[i-1][0])),
-    'Use increasing [wavelength_nm,relative power per nm] knots')
-  const lo=spectrum[0][0], hi=spectrum.at(-1)[0]
-  const area=spectrum.slice(1).reduce((s,[w,y],i)=>s+(w-spectrum[i][0])*(y+spectrum[i][1])/2,0)
-  check(positive(area),'Zero or unresolved spectrum integral')
   const {period_nm:P,angle_deg:angle=0,azimuth_deg:az=0,incident_n:n=1,substrate_n:ns=1}=device
   check([P,n,ns].every(positive) && Number.isFinite(angle) && Math.abs(angle)<90 &&
     Number.isFinite(az) && [device.wavelength_nm,device.harmonics,device.nearfield,device.stokes,
@@ -57,6 +50,18 @@ module.exports=function rayleighband({source,device,spectrum,harmonics=[1,2],ato
   const na=cone===undefined?ns:cone.na
   check(Number.isFinite(na) && na>=0 && na<=medium,'Invalid cone NA')
   const cosine=Math.sqrt(1-(na/medium)**2)
+  if (lines!==undefined || divergence!==undefined) {
+    check(spectrum===undefined,'Choose spectrum or lines with divergence')
+    return angular({source,device,profiles,harmonics,atol,panels,stokes,lines,divergence,
+      axis,side,na,n,ns,P,angle,az,medium})
+  }
+  check(Array.isArray(spectrum) && spectrum.length>=2 && spectrum.length<=64 &&
+    spectrum.every((p,i)=>Array.isArray(p) && p.length===2 && positive(p[0]) &&
+      Number.isFinite(p[1]) && p[1]>=0 && (!i || p[0]>spectrum[i-1][0])),
+    'Use increasing [wavelength_nm,relative power per nm] knots')
+  const lo=spectrum[0][0], hi=spectrum.at(-1)[0]
+  const area=spectrum.slice(1).reduce((s,[w,y],i)=>s+(w-spectrum[i][0])*(y+spectrum[i][1])/2,0)
+  check(positive(area),'Zero or unresolved spectrum integral')
   const edges=new Set(spectrum.map(p=>p[0])), cutoffs=[], aperture=[]
   for (const layer of profiles) for (const material of [layer.ridge_n,layer.groove_n]) {
     indexAt(material,lo)
@@ -190,4 +195,196 @@ module.exports=function rayleighband({source,device,spectrum,harmonics=[1,2],ato
   return {source,device,spectrum,harmonics,panels,atol,stokes,cone:{axis,na},...fine,
     bounds_nm:bounds,cutoffs,aperture,quadrature,fourier,evaluations:cache.size,
     status:ok?'sampled':'unresolved'}
+}
+
+// Independently weighted lines, uniform incident power per solid angle
+// over a normal circular cone. Collection is coaxial on either side.
+function angular({source,device,profiles,harmonics,atol,panels,stokes,lines,divergence,
+  axis,side,na,n,ns,P,angle,az,medium}) {
+  const {half_angle_deg:half,azimuths:M=4}=divergence??{}
+  check(divergence && Object.keys(divergence).every(k=>['half_angle_deg','azimuths'].includes(k)) &&
+    angle===0 && az===0 && axis[0]===0 && axis[1]===0 &&
+    positive(half) && half<90 && Number.isInteger(M) && M>=2 && M<=32 && M%2===0,
+    'Use normal axis, coaxial collection, 0 < half_angle_deg < 90 and even azimuths 2..32')
+  check(Array.isArray(lines) && lines.length>=1 && lines.length<=16 &&
+    lines.every(v=>Array.isArray(v) && v.length===2 && v.every(positive)),
+    'Use 1..16 positive [wavelength_nm,relative power] lines')
+  const total=lines.reduce((sum,v)=>sum+v[1],0)
+  check(positive(total),'Unresolved line weight')
+  const [low,H]=harmonics, halfRad=half*pi/180
+  const extent=2*Math.sin(halfRad/2)**2, limit=n*Math.sin(halfRad)
+  const flat=profiles.every(p=>p.fill===0 || p.fill===1) &&
+    lines.every(([w])=>w/P>limit+Math.max(n,ns)+1e-12)
+  let work=0, evaluations=0
+  const heads=['R','T','A','collected','missed','above_critical_R','above_critical_T']
+  function empty() {
+    return {R:0,T:0,A:0,collected:0,missed:0,above_critical_R:0,above_critical_T:0,mass:0,max_balance_norm:0,
+      layer_A:profiles.map(()=>0),orders:new Map()}
+  }
+  function order(out,o) {
+    const id=o.side+o.m
+    if (!out.orders.has(id)) out.orders.set(id,{side:o.side,m:o.m,power:0,
+      collected:0,open_weight:0,accepted_weight:0})
+    return out.orders.get(id)
+  }
+  function add(out,row,weight) {
+    out.mass+=weight*row.mass
+    out.max_balance_norm=Math.max(out.max_balance_norm,row.max_balance_norm)
+    for (const name of heads) out[name]+=weight*row[name]
+    row.layer_A.forEach((a,i)=>{out.layer_A[i]+=a*weight})
+    for (const v of row.orders.values()) {
+      const b=order(out,v)
+      for (const key of ['power','collected','open_weight','accepted_weight']) b[key]+=weight*v[key]
+    }
+  }
+  function compare(a,b) {
+    const errors=heads.map(k=>Math.abs(a[k]-b[k]))
+    a.layer_A.forEach((x,i)=>errors.push(Math.abs(x-b.layer_A[i])))
+    let geometry=0
+    for (const key of new Set([...a.orders.keys(),...b.orders.keys()])) {
+      const x=a.orders.get(key), y=b.orders.get(key)
+      const diff=k=>Math.abs((x?.[k]??0)-(y?.[k]??0))
+      errors.push(diff('power'),diff('collected'))
+      geometry=Math.max(geometry,diff('open_weight'),diff('accepted_weight'))
+    }
+    return {max:Math.max(...errors),geometry}
+  }
+  function plain(row) {
+    return {...row,orders:Array.from(row.orders.values()),mass_error:row.mass-1}
+  }
+  const combined=empty()
+  const by_line=lines.map(([w,powerLine])=>{
+    const weight=powerLine/total, step=w/P
+    check((low+1)*step>limit+Math.max(n,ns)+1e-12,'Increase lower harmonic cutoff for cone')
+    const layers=profiles.map(l=>({fill:l.fill,shift_nm:l.shift_nm,thickness_nm:l.thickness_nm,
+      ridge_n:indexAt(l.ridge_n,w),groove_n:indexAt(l.groove_n,w)}))
+    const cache=new Map()
+    // At fixed phi, |rho (cos phi,sin phi) + (m lambda/P,0)| = radius
+    // is quadratic in rho. Split at every positive root on the source cap.
+    function segments(phi) {
+      const bounds=new Set([0,extent])
+      for (let m=-low;m<=low;m++) {
+        const delta=m*step
+        for (const radius of new Set([n,ns,na])) {
+          const disc=radius**2-(delta*Math.sin(phi))**2
+          if (disc<0) continue
+          for (const sign of [-1,1]) {
+            const rho=-delta*Math.cos(phi)+sign*Math.sqrt(disc)
+            if (rho>0 && rho<limit) {
+              const x=rho/n
+              const u=x*x/(1+Math.sqrt(1-x*x))
+              if (u>extent*1e-12 && u<extent*(1-1e-12)) bounds.add(u)
+            }
+          }
+        }
+      }
+      const result=Array.from(bounds).sort((a,b)=>a-b)
+      check(result.every((u,i)=>!i || u-result[i-1]>1e-12*extent),'Unresolved angular events')
+      return result
+    }
+    function ray(u,phi,h) {
+      const angle_deg=2*Math.asin(Math.sqrt(u/2))*180/pi
+      // A homogeneous slab at fixed polar incidence is independent of
+      // azimuth for the local input Stokes convention. Only m=0 couples.
+      const azimuth_deg=flat?0:phi*180/pi
+      if (flat) h=0
+      const key=[u,azimuth_deg,h].join(',')
+      if (cache.has(key)) return cache.get(key)
+      work+=profiles.length*(2*h+1)**3
+      check(work<=65000,'Reduce angular or harmonic grid')
+      const r=solve({period_nm:P,wavelength_nm:w,incident_n:n,substrate_n:ns,
+        angle_deg,azimuth_deg,layers,harmonics:h})
+      const out=empty()
+      out.mass=1
+      out.max_balance_norm=r.balance_norm
+      out.layer_A=r.layer_loss.map(L=>project(L,stokes))
+      out.A=out.layer_A.reduce((s,x)=>s+x,0)
+      for (const o of r.orders) {
+        const b=order(out,o)
+        b.open_weight=1
+        b.power=power(o.jones,stokes)
+        out[o.side]+=b.power
+        if (o.side===side && medium*Math.hypot(o.direction[0],o.direction[1])<=na) {
+          b.accepted_weight=1
+          b.collected=b.power
+          out.collected+=b.power
+        }
+      }
+      out.missed=out[side]-out.collected
+      if (n*Math.sqrt(u*(2-u))>ns) {
+        out.above_critical_R=out.R
+        out.above_critical_T=out.T
+      }
+      cache.set(key,out)
+      return out
+    }
+    function integrate(h,radial,azimuthal,record) {
+      const result=empty()
+      if (flat) azimuthal=1
+      for (let j=0;j<azimuthal;j++) {
+        const phi=flat?0:2*pi*(j+0.5)/azimuthal
+        const bounds=segments(phi)
+        if (record) record.push({azimuth_deg:phi*180/pi,
+          angles_deg:bounds.map(u=>2*Math.asin(Math.sqrt(u/2))*180/pi)})
+        for (let i=1;i<bounds.length;i++) {
+          const a=bounds[i-1], span=bounds[i]-a
+          for (let p=0;p<radial;p++) for (let t=0;t<4;t++) {
+            const v=(p+(1+nodes[t])/2)/radial
+            const u=a+span*v*v*(3-2*v)
+            const mass=weights[t]*span*3*v*(1-v)/(radial*extent*azimuthal)
+            add(result,ray(u,phi,h),mass)
+          }
+        }
+      }
+      check(Math.abs(result.mass-1)<1e-10,'Angular mass error')
+      return result
+    }
+    const segments_deg=[]
+    const fine=integrate(H,2*panels,2*M,segments_deg)
+    const radial=compare(fine,integrate(H,panels,2*M))
+    const azimuthal=compare(fine,integrate(H,2*panels,M))
+    const fourier=compare(fine,integrate(low,2*panels,2*M))
+    // Independent geometry check: integrate the analytically open
+    // azimuth fraction over radius, in the opposite quadrature order.
+    const geometry=[]
+    let geometry_error=0
+    for (const [port,index] of [['R',n],['T',ns]]) for (let m=-low;m<=low;m++) {
+      const open=solidAngle(n,extent,Math.abs(m)*step,index)
+      if (open===0) continue
+      const accepted=port===side?solidAngle(n,extent,Math.abs(m)*step,na):0
+      const measured=fine.orders.get(port+m)
+      const gap=Math.max(Math.abs(open-(measured?.open_weight??0)),
+        Math.abs(accepted-(measured?.accepted_weight??0)))
+      geometry.push({side:port,m,open,accepted,gap})
+      geometry_error=Math.max(geometry_error,gap)
+    }
+    const error=Math.max(fine.max_balance_norm,radial.max,azimuthal.max,
+      azimuthal.geometry,fourier.max,geometry_error)
+    evaluations+=cache.size
+    add(combined,fine,weight)
+    return {wavelength_nm:w,weight,...plain(fine),segments_deg,radial,azimuthal,fourier,geometry,geometry_error,error}
+  })
+  return {source,device,lines,stokes,divergence:{half_angle_deg:half,azimuths:M},
+    cone:{axis,na},harmonics,atol,panels,homogeneous_reduction:flat,...plain(combined),evaluations,by_line,
+    status:by_line.every(r=>r.error<=atol)?'sampled':'unresolved'}
+}
+
+// Fraction of a uniform normal source cap falling inside a transverse
+// momentum disk. This never calls the optical solver or segments(phi).
+function solidAngle(n,extent,delta,radius) {
+  const limit=n*Math.sqrt(extent*(2-extent))
+  if (radius===0 || delta>=radius+limit) return 0
+  if (radius>=delta+limit) return 1
+  const u=r=>(r/n)**2/(1+Math.sqrt(Math.max(0,1-(r/n)**2)))
+  if (delta===0) return u(radius)/extent
+  const lo=u(Math.abs(delta-radius)), hi=u(Math.min(delta+radius,limit))
+  let result=delta<radius?lo:0
+  for (let j=0;j<16;j++) for (let t=0;t<4;t++) {
+    const v=(j+(1+nodes[t])/2)/16, x=lo+(hi-lo)*v*v*(3-2*v)
+    const r=n*Math.sqrt(x*(2-x))
+    const c=(r*r+delta*delta-radius*radius)/(2*r*delta)
+    const fraction=Math.acos(Math.max(-1,Math.min(1,c)))/pi
+    result+=fraction*(hi-lo)*3*v*(1-v)*weights[t]/16
+  }
+  return result/extent
 }
