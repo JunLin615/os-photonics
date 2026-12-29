@@ -112,6 +112,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Design and data / 设计和数据
 
+- [recipe](docs/recipe.md) · Grouped coating thickness search / 膜层分组厚度搜索
 - [ellipsometry](docs/ellipsometry.md) · polarization ratio and phase / 椭偏测量
 - [inverse](docs/inverse.md) · joint index and thickness fit / 膜厚与折射率联合拟合
 - [cone](docs/cone.md) · polarized angular cones / 偏振光锥

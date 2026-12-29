@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  recipe: () => require("./recipe.cjs"),
   polarimetry: () => require("./polarimetry.cjs"),
   yee: () => require("./yee.cjs"),
   bend: () => require("./bend.cjs"),
