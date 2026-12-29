@@ -644,3 +644,17 @@ tilted = solve(dict(task="rayleighband", source="synthetic",
                     cone=dict(axis=[.3420201433256687, 0, .9396926207859084],
                               na=.3090169943749474), panels=2))["result"]
 assert abs(tilted["collected"] - .2879117132) < 3e-5
+
+cyl = by_name["subcylinder"]
+assert abs(cyl["scattering_nm"] - 16.304702) < 1e-5
+assert abs(cyl["absorption_nm"] - 4.030676) < 1e-5
+assert 1 < cyl["scattering_nm"] - cyl["grid"]["scattering_nm"] < 1.1
+short = solve(dict(examples["rectband"], length_nm=100, interface_check=True))["result"]
+lo, hi = short["interface_check"]["plus_interval_W"]
+assert 1.8 < lo < short["interface_check"]["fine"]["plus_W"] < hi <= 2
+sector = solve(dict(task="rayleighband", source="synthetic",
+                    device=dict(period_nm=600, thickness_nm=80, fill=.5,
+                                ridge_n=1.5, groove_n=1),
+                    lines=[[630, 1]], divergence=dict(half_angle_deg=10, azimuths=2),
+                    cone=dict(axis=[3**.5/2, 0, .5], na=.3420201433256687)))["result"]
+assert sector["status"] == "unresolved" and abs(sector["collected"] - .00461724) < 1e-7

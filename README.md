@@ -202,6 +202,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Scattering / 散射
 
+- [subcylinder](docs/subcylinder.md) · Cylinder above a substrate / 基底上方圆柱多极解
 - [striplimit](docs/striplimit.md) · Finite-width TM field derivative / 有限宽度 TM 场导数
 - [subfocus](docs/subfocus.md) · Coherent focus above a substrate / 基底上方相干线聚焦
 - [rayleighband](docs/rayleighband.md) · Spectral integration at diffraction cutoffs / 衍射截止处的光谱积分
