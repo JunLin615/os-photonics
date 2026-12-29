@@ -744,3 +744,21 @@ for axis, value in zip(("real_W", "imag_W"), z):
     assert fit[axis][0] < value < fit[axis][1]
 for f, x in zip(examples["phasefit"]["frames"], [*z, -z[0], -z[1]]):
     assert abs(f["balanced_W"] - 2*x - .4e-12) < 1e-20
+
+sphere = dict(task="interfacebody", semiaxes_nm=[10]*3, height_nm=10.5, n=[2.5, .05],
+              substrate_n=2, wavelength_nm=4000, angle_deg=45, polarization="p")
+for order, expected in [(32, "unresolved"), (96, "computed")]:
+    cut = solve(dict(task="select", request=dict(sphere, sphere_order=order),
+                     paths=[["sphere_static", "normal", "inside_pole"]]))
+    assert cut["flags"]["status"] == "computed"
+    context = cut["selected"][0]["context"]
+    assert context[0]["path"] == ["sphere_static"]
+    assert context[0]["flags"]["status"] == expected
+
+a, b = .64, .62
+diag = solve(dict(task="crossed", wavelength_nm=560, period_nm=560/a, period_y_nm=560/b,
+                  thickness_nm=80, indices=[[1.5, 1], [1, 1]], staggered_grid=[6, 6],
+                  receiver=dict(axis=[a, b, (1-a*a-b*b)**.5], na=.03,
+                                stokes=[1, 0, 0, 0], compare_harmonics=2)))["result"]["receiver"]
+assert .00265 < diag["refinement"]["collected"] < .00266
+assert not diag["staggered"]["collected"] and diag["staggered"]["direction_delta"] < -.00188
