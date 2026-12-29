@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  deposition: () => require("./deposition.cjs"),
   rectopen: () => require("./rectopen.cjs"),
   dimer: () => require("./dimer.cjs"),
   marginbound: () => require("./marginbound.cjs"),

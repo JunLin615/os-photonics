@@ -166,6 +166,11 @@ module.exports = {
     "description": "Continuous fabrication margin / 连续工艺偏差余量",
     "guide": "docs/marginbound.md"
   },
+  "deposition": {
+    "group": "Design and data / 设计和数据",
+    "description": "Deposition fringe histories / 沉积干涉历程反演",
+    "guide": "docs/deposition.md"
+  },
   "waves": {
     "group": "Free-space fields / 自由空间场",
     "description": "scalar or vector angular spectrum / 标量或矢量角谱",

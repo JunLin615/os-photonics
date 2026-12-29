@@ -576,3 +576,8 @@ pattern["nearfield"] = dict(source="synthetic", incident_W_m2=1000,
                             probes=[dict(x_nm=80, y_nm=-68)], compare_harmonics=2)
 loss = solve(pattern)["result"]["nearfield"]
 assert abs(loss["operator_error"]) < 2e-6 and abs(loss["volume_error"]) > .0005
+
+growth = by_name["deposition"]
+assert growth["path"][-1]["possible_ticks_nm"] == [[296, 304]]
+assert growth["final_stack"]["layers"][0]["thickness_nm"] == 300
+assert growth["holdout_chi2"] < 1e-12
