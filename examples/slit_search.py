@@ -3,7 +3,7 @@ import json
 import sys
 
 from os_photonics import session
-from os_photonics.redistribute import minimax
+from os_photonics.redistribute import minimax, rank_segments
 
 
 def costs(run, plate, points, samples, gradient, steps=None):
@@ -125,6 +125,8 @@ def challenge(run, report):
     trials = data.pop("step_cost_W")
     errors = data.pop("step_error_W")
     upper = None if None in errors else max(max(data["baseline"],v)+e for v,e in zip(trials,errors))
+    ranking = rank_segments(data["baseline"],trials,errors)
+    possible = sorted({steps[i]["layer"] for i in ranking["possible"]})
     slopes = data.pop("slopes")
     j = max(range(len(trials)), key=trials.__getitem__)
     error = max(abs(v-data["baseline"]-slopes[s["layer"]]*s["delta_nm"])
@@ -136,7 +138,8 @@ def challenge(run, report):
     return dict(status="sampled" if data["sampled"] and direct["sampled"] else "unresolved",
                 original=data,alternatives=len(steps),worst_step=steps[j],worst=direct,
                 maximum_linear_mismatch_W=error,steps=steps,cost_W=trials,
-                interpolation_W=errors,continuous_upper_W=upper)
+                interpolation_W=errors,continuous_upper_W=upper,
+                peak_W=[ranking['lower'],ranking['upper']],possible_layers=possible)
 
 
 if __name__ == "__main__":

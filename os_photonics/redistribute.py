@@ -78,3 +78,31 @@ def minimax(layers, scenarios, quantum_nm, max_ticks, moves, mixtures):
         if max(costs)<best["upper"]:
             best = dict(layers=result["layers"],delta_ticks=ticks,costs=costs,upper=max(costs))
     return dict(**best,lower=lower,lower_weights=witness)
+
+
+def rank_segments(baseline, endpoints, errors):
+    """Enclose maxima with |f(u)-linear(u)| <= 4*error*u*(1-u), 0 <= u <= 1."""
+    if not endpoints or len(endpoints) != len(errors) or not all(
+            isfinite(x) for x in [baseline, *endpoints]):
+        raise ValueError("finite baseline and paired endpoints required")
+    lower = max(baseline, *endpoints)
+    bounds = []
+    for value, error in zip(endpoints, errors):
+        if error is None:
+            bounds.append(None)
+            continue
+        if not isfinite(error) or error < 0:
+            raise ValueError("invalid midpoint error bound")
+        # Vertex above the better endpoint. A sufficiently steep chord
+        # forces the maximum to occur at an endpoint despite curvature.
+        peak = max(baseline, value)
+        if error:
+            ratio = abs(value-baseline)/error/4
+            if ratio < 1:
+                peak += error*(1-ratio)**2
+        if not isfinite(peak):
+            raise ValueError("unresolved segment scale")
+        bounds.append(peak)
+    possible = [j for j,v in enumerate(bounds) if v is None or v >= lower]
+    return dict(lower=lower, upper=None if None in bounds else max(bounds),
+                segment_upper=bounds, possible=possible)

@@ -1640,3 +1640,15 @@ noisy = noisy_case["result"]["coverage"]
 assert .01891 < noisy["measurement_error"]["per_mode_radius_sqrt_W"][0] < .01892
 assert .00020 < noisy["forward_W"][0] < .00021 and .0321 < noisy["forward_W"][1] < .0322
 print("Grid and port diagnostics",higher["combined"]["worst_W"],noisy["forward_W"])
+
+from os_photonics.redistribute import rank_segments
+
+# -4u²+6u has its maximum 2.25 at 3/4, above both endpoints.
+ranked = rank_segments(0,[2,1,2],[1,.125,0])
+assert ranked["upper"]==2.25 and ranked["possible"]==[0,2]
+assert rank_segments(0,[2,1],[.25,None])["upper"] is None
+assert rank_segments(1,[0,.5],[0,.125])["possible"]==[0,1]
+carrier_check = {"task":"cubewave","wavelength_nm":532,"pitch_nm":80,"cells":[{"ijk":[0,0,0],"n":[3,0.1]},{"ijk":[1,0,0],"n":[1.3,0.02]}],"refine_ijk":[[0,0,0]],"basis":"incident","direction":[0.6,0,0.8],"polarization":[0.8,0,-0.6],"background_n":1.2,"nodes":4}
+carrier_result = solve(carrier_check)["result"]
+assert abs(carrier_result["absorption_nm2"]-1155.055855)<1e-5
+print("Oblique mixed cube absorption nm2",carrier_result["absorption_nm2"])

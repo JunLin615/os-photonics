@@ -655,3 +655,20 @@ source, material and instrument errors.
 step_error 按原厚度和每个终点之间的线性插值计算透射比例误差界。分母下界
 过小则该项为空。对通道误差按权重绝对值合并，可给同一层连续偏差下的代价
 上界。此界只覆盖固定角谱离散和列出的厚度区间，不含数值舍入和其他物理误差。
+
+#### Which layer can attain the maximum? / 哪一层可能最差
+
+For 62 feasible segments the worst replayed endpoint is −0.25 nm in
+zero-based layer 8, with +7.345141 nW excess. A constant allowance gives
+continuous_upper_W = +7.348820 nW. To sharpen that comparison, use
+`os_photonics.redistribute.rank_segments`. Supply only allowances E derived
+from a second derivative bound as above. The variable allowance is
+4E u(1−u), which vanishes at both endpoints. Maximizing the chord plus
+this allowance adds E max(0,1−|f1−f0|/(4E))² to the better endpoint,
+or zero for a straight line. Compare each upper bound with the largest
+attained value. Keep ties and unresolved segments. peak_W and
+possible_layers use this screen with zero-based layer indices.
+
+同一厚度变化分数 u 对各通道相同。用两端为零的抛物线界收紧最大值，
+再排除上界低于已达到代价的区间。保留并列和未决情况。此方法要求由二阶
+导数上界推导的插值余量，不能直接传入实测中点偏差。
