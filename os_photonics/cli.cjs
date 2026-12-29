@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  feasible: () => require("./feasible.cjs"),
   interfaceimage: () => require("./interfaceimage.cjs"),
   rectfacet: () => require("./rectfacet.cjs"),
   interfacebody: () => require("./interfacebody.cjs"),

@@ -1,0 +1,119 @@
+'use strict'
+// Lossless single deposited layer between transparent half spaces.
+// Unknowns are shared across all observations. Only fit rows prune boxes.
+const check=(ok,msg)=>{if(!ok)throw new RangeError(msg)}
+const named=s=>typeof s==='string'&&s.trim()
+const positive=x=>Number.isFinite(x)&&x>0
+const pair=x=>Array.isArray(x)&&x.length===2&&x.every(Number.isFinite)&&x[0]<=x[1]
+const midpoint=([a,b])=>a+(b-a)/2
+const axes=['n','thickness_nm','witness_scale']
+const record=v=>Object.fromEntries(axes.map((k,i)=>[k,v[i]]))
+function sine2(a,b) {
+  if(b-a>=Math.PI||b>1e7) return [0,1]
+  const p=Math.sin(a)**2,q=Math.sin(b)**2
+  const crosses=t=>Math.ceil(a/Math.PI-t-1e-12)<=Math.floor(b/Math.PI-t+1e-12)
+  return [crosses(0)?0:Math.min(p,q),crosses(.5)?1:Math.max(p,q)]
+}
+function sample(spec,{wavelength_nm:w,angle_deg:a,polarization:p,weight},quantity,minimum) {
+  check(positive(w)&&Number.isFinite(a)&&Math.abs(a)<90&&['p','s'].includes(p)&&positive(weight),
+    'Invalid sample')
+  const {incident_n:n=1,substrate_n:m,witness}=spec
+  const x=Math.abs(n*Math.sin(a*Math.PI/180))
+  const q=v=>Math.sqrt((v-x)*(v+x))
+  check(q(minimum)>minimum*1e-5&&q(m)>m*1e-5&&q(n)>n*1e-5,'Require propagating layers')
+  const y=v=>p==='s'?q(v):v*v/q(v)
+  const Y=y(n),S=y(m),A=(Y+S)**2,B=Y*S
+  const g=v=>(v+B/v)**2
+  const T=(v,f)=>4*B/(A*(1-f)+v*f)
+  return box=>{
+    const [[l,h],[d,e],scale]=box
+    const [u,v]=witness?scale:[1,1]
+    const [f0,f1]=sine2(2*Math.PI*q(l)*d*u/w,2*Math.PI*q(h)*e*v/w)
+    // p admittance has a minimum at sqrt(2)*x. g has its own
+    // stationary point at the geometric mean of the port admittances.
+    const critical=Math.SQRT2*x
+    const lo=p==='p'&&l<critical&&critical<h?y(critical):Math.min(y(l),y(h))
+    const hi=Math.max(y(l),y(h)),peak=Math.max(g(lo),g(hi))
+    const valley=g(Math.max(lo,Math.min(hi,Math.sqrt(B))))
+    const low=Math.min(T(peak,f0),T(peak,f1)),high=Math.max(T(valley,f0),T(valley,f1))
+    check(Number.isFinite(low+high),'Unresolved Airy range')
+    return quantity==='T'?[low,high]:[1-high,1-low]
+  }
+}
+module.exports=function feasible({source,specimens,observations,bounds,resolution,max_boxes=4096}) {
+  const initial=axes.map(k=>bounds[k]),steps=axes.map(k=>resolution[k])
+  check(named(source)&&initial.every(b=>pair(b)&&b[0]>0)&&steps.every(positive)&&
+    Number.isInteger(max_boxes)&&max_boxes>=1&&max_boxes<=32768,'Invalid search box or budget')
+  const specs=new Map()
+  for(const s of specimens) {
+    check(named(s.id)&&named(s.source)&&!specs.has(s.id)&&positive(s.incident_n??1)&&
+      positive(s.substrate_n)&&typeof s.witness==='boolean','Invalid specimen')
+    specs.set(s.id,s)
+  }
+  const ids=new Set()
+  let count=0
+  const rows=observations.map(r=>{
+    const {id,split,kind,source,instrument,specimen,quantity,samples,value,abs_error}=r
+    check(named(id)&&!ids.has(id)&&named(source)&&named(instrument)&&specs.has(specimen)&&
+      ['synthetic','measured'].includes(kind)&&['fit','holdout','probe'].includes(split)&&
+      ['R','T'].includes(quantity)&&Array.isArray(samples)&&samples.length&&
+      (split==='probe'||(Number.isFinite(value)&&Number.isFinite(abs_error)&&abs_error>=0)),
+      'Invalid observation or missing provenance')
+    ids.add(id)
+    const evaluate=samples.map(s=>sample(specs.get(specimen),s,quantity,initial[0][0]))
+    const sum=samples.reduce((a,s)=>a+s.weight,0)
+    check(positive(sum),'Invalid weights')
+    count+=samples.length
+    function range(box) {
+      let lo=0,hi=0
+      evaluate.forEach((fn,j)=>{
+        const [a,b]=fn(box),w=samples[j].weight/sum
+        lo+=w*a
+        hi+=w*b
+      })
+      return [Math.max(0,lo-1e-10),Math.min(1,hi+1e-10)]
+    }
+    return {id,split,range,min:value-abs_error,max:value+abs_error}
+  })
+  const fit=rows.filter(r=>r.split==='fit')
+  check(fit.length&&count*max_boxes<=2e6,'Require fit data within search budget')
+  const queue=[initial],kept=[]
+  let rejected=0,inside=0,coarse=0
+  for(let i=0;i<queue.length;i++) {
+    const box=queue[i]
+    let all=true,exclude=false
+    for(const row of fit) {
+      const [a,b]=row.range(box)
+      if(a>row.max||b<row.min) { exclude=true; break }
+      if(a<row.min||b>row.max) all=false
+    }
+    if(exclude) { rejected++; continue }
+    const widths=box.map(([a,b],j)=>(b-a)/steps[j])
+    const worst=Math.max(...widths),j=widths.indexOf(worst),mid=midpoint(box[j])
+    if(worst>1&&queue.length+2<=max_boxes&&box[j][0]<mid&&mid<box[j][1]) {
+      for(const span of [[box[j][0],mid],[mid,box[j][1]]]) {
+        const next=box.slice()
+        next[j]=span
+        queue.push(next)
+      }
+      continue
+    }
+    if(all) inside++
+    if(worst>1) coarse++
+    kept.push({bounds:record(box),classification:all?'inside':'possible'})
+  }
+  // Only now access prediction ranges. Keep separated bands, since
+  // a single convex hull can hide a rejected follow-up measurement.
+  const predictions=rows.filter(r=>r.split!=='fit').map(row=>{
+    const ranges=kept.map(k=>row.range(axes.map(a=>k.bounds[a]))).sort((a,b)=>a[0]-b[0])
+    const bands=[]
+    for(const [l,h] of ranges) {
+      if(!bands.length||bands.at(-1)[1]<l) bands.push([l,h])
+      else bands.at(-1)[1]=Math.max(h,bands.at(-1)[1])
+    }
+    return {id:row.id,split:row.split,bands,
+      ...(row.split==='holdout'?{overlap:bands.some(([a,b])=>a<=row.max&&b>=row.min)}:{})}
+  })
+  return {source,status:!kept.length?'excluded':coarse?'budget':inside?'covered':'possible',
+    visited:queue.length,rejected,inside,coarse,boxes:kept,predictions}
+}

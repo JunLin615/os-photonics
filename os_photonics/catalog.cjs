@@ -156,6 +156,11 @@ module.exports = {
     "description": "Analytic thickness gradients and process ticks / 解析厚度梯度与工艺量化",
     "guide": "docs/refine.md"
   },
+  "feasible": {
+    "group": "Design and data / 设计和数据",
+    "description": "Continuous witness and product ranges / 见证片与成品连续可行域",
+    "guide": "docs/feasible.md"
+  },
   "waves": {
     "group": "Free-space fields / 自由空间场",
     "description": "scalar or vector angular spectrum / 标量或矢量角谱",
