@@ -186,7 +186,7 @@ module.exports=function bandbound(input) {
 }
 
 function single({stack,range_nm,angle_deg=0,polarization,
-  angle_range_deg,scale_range,layer_radius_nm,receiver,method="reflection",tolerance=0.02,max_intervals=1024},combined=false,edges=[]) {
+  angle_range_deg,scale_range,layer_radius_nm,receiver,response_weight,method="reflection",tolerance=0.02,max_intervals=1024},combined=false,edges=[]) {
   check(Array.isArray(range_nm) && range_nm.length===2 && range_nm.every(Number.isFinite)
     && range_nm[0]>0 && range_nm[0]<range_nm[1],'Expected increasing wavelength range')
   check(['s','p'].includes(polarization) && Number.isFinite(angle_deg) && Math.abs(angle_deg)<90,
@@ -246,7 +246,12 @@ function single({stack,range_nm,angle_deg=0,polarization,
       return (1-t)*rows[i][1]+t*rows[j][1]
     }
   }
-  const active=receiver!==undefined
+  const active=receiver!==undefined,weighted=response_weight!==undefined
+  if(weighted)check(!active&&response_weight&&
+    Object.keys(response_weight).every(k=>["source","rows"].includes(k))&&
+    response_weight.rows?.[0]?.[0]===start&&response_weight.rows.at(-1)?.[0]===end,
+    "Use an exact effective profile over its entire support without detector reweighting")
+  const shape=weighted&&curve(response_weight,Infinity)
   const power=active && curve(receiver?.power_W_nm,Infinity)
   const qe=active && curve(receiver?.quantum_efficiency,1)
   function integrate(a,b,fn) {
@@ -257,6 +262,8 @@ function single({stack,range_nm,angle_deg=0,polarization,
   const axis=[...knots].sort((a,b)=>a-b)
   check(axis.length-1<=max_intervals,'Include all material knots in the budget')
   const integrated=fn=>axis.slice(1).reduce((sum,b,i)=>sum+integrate(axis[i],b,fn),0)
+  const totalWeight=weighted?integrated(shape):span
+  check(Number.isFinite(totalWeight)&&totalWeight>0,"Empty or nonfinite spectral weight")
   const incident_W=active ? integrated(power) : span
   const unfiltered_e_s=active ? integrated(rate) : span
   check([incident_W,unfiltered_e_s].every(v=>Number.isFinite(v) && v>0),
@@ -321,7 +328,7 @@ function single({stack,range_nm,angle_deg=0,polarization,
     }
     const sample=at(mid).T
     check([left.T,right.T,sample].every(t=>t>=min-1e-9 && t<=max+1e-9),'Inconsistent band enclosure')
-    return {shared,range_nm:[a,b],min,max,sample,weight:active ? integrate(a,b,rate)/unfiltered_e_s : (b-a)/span}
+    return {shared,range_nm:[a,b],min,max,sample,weight:active ? integrate(a,b,rate)/unfiltered_e_s : weighted?integrate(a,b,shape)/totalWeight:(b-a)/span}
   }
   let leaves=axis.slice(1).map((v,i)=>interval(axis[i],v))
   let lower,upper,midpoint,shared_gain,signed
@@ -358,7 +365,8 @@ function single({stack,range_nm,angle_deg=0,polarization,
   for(const row of leaves) delete row.shared
   const response=active ? {receiver,incident_W,unfiltered_e_s,
     transmitted_e_s:[lower*unfiltered_e_s,upper*unfiltered_e_s]} : {}
-  return {...response,...(combined?{signed}:{}),...(method==="affine"?{shared_gain,layer_coefficients:signed}:{}),...(varied?{angle_range_deg:angles,scale_range:factors,layer_radius_nm:radii,sample_scale:scale}:{}),method,measure:active?'photoelectrons':'uniform_nm',
+  return {...response,...(combined?{signed}:{}),...(method==="affine"?{shared_gain,layer_coefficients:signed}:{}),...(varied?{angle_range_deg:angles,scale_range:factors,layer_radius_nm:radii,sample_scale:scale}:{}),method,measure:active?'photoelectrons':weighted?'effective_response':'uniform_nm',
+    ...(weighted?{response_weight}:{}),
     angle_deg,polarization,range_nm,tolerance,mean_T:[lower,upper],
     midpoint_T:midpoint,evaluations:cache.size,intervals:leaves,
     status:upper-lower<=tolerance?'bounded':'unresolved'}

@@ -124,3 +124,14 @@ const darkBand=solve({...varying,receiver:{...receiver,
   range_nm:[500,600],p_probe_edges_nm:[520,570]})
 check(darkBand.windows.length===2&&darkBand.windows[0].range_nm[0]===520)
 check(Math.abs(darkBand.windows.reduce((s,w)=>s+w.weight,0)-1)<1e-12)
+
+const shaped={"stack":{"substrate_n":1,"layers":[{"n":2,"thickness_nm":150}]},"range_nm":[540,660],"response_weight":{"source":"synthetic","rows":[[540,0],[600,1],[660,0]]},"polarization":"s","method":"affine","max_intervals":128,"tolerance":0.000001}
+const slit=solve(shaped)
+check(slit.measure==="effective_response"&&slit.mean_T[0]>.99&&slit.mean_T[1]<.992)
+check(Math.abs(slit.intervals.reduce((s,x)=>s+x.weight,0)-1)<1e-12)
+for(const alt of [{receiver},{range_nm:[541,660]},
+  {response_weight:{...shaped.response_weight,calibration:{tv:.01}}}]){
+  let caught=false
+  try{solve({...shaped,...alt})}catch{caught=true}
+  check(caught)
+}

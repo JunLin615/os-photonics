@@ -1,0 +1,70 @@
+"""Paired-rate CSV to candidate discrimination with a held-out angle-free band."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import json
+import math
+from os_photonics import solve
+from os_photonics.slits import read_slits
+
+
+def airy(d, center, radius, bins):
+    # Integrate the tent kernel at normal incidence, n0=ns=1, n=2.
+    acc = 0.
+    for j in range(2*bins):
+        u = (j+.5)/bins-1
+        phase = 4*math.pi*d/(center+radius*u)
+        acc += (1-abs(u))/(1+.5625*math.sin(phase)**2)
+    return acc/bins
+
+
+bands = [("narrow", 600, 1), ("wide", 600, 60), ("blind", 550, 2)]
+with TemporaryDirectory() as directory:
+    rates = Path(directory)/"rates.csv"
+    profiles = Path(directory)/"profiles.csv"
+    data = ["id,angle_deg,polarization,saturated,sample_e_s,sample_bound_e_s,"
+            "reference_e_s,reference_bound_e_s,dark_e_s,dark_bound_e_s"]
+    shapes = ["id,wavelength,relative_weight"]
+    for label, wave, half in bands:
+        truth = airy(150, wave, half, 1024)
+        assert abs(truth-airy(150, wave, half, 512)) < 1e-6
+        data.append(f"{label},0,s,false,{100+1e6*truth},100,1000100,0,100,0")
+    for label, wave, half in bands+[("target", 550, 2)]:
+        shapes.extend([f"{label},{wave-half},0", f"{label},{wave},1", f"{label},{wave+half},0"])
+    rates.write_text("\n".join(data), encoding="utf8")
+    profiles.write_text("\n".join(shapes), encoding="utf8")
+    request = read_slits(rates, profiles, source="synthetic Airy", kind="synthetic", matched=True,
+                         wavelength_unit="nm", specimen="air film", instrument="tent")
+
+# Keep the blind reading outside both the fit and the passive target bound.
+narrow, wide, blind = request["readings"]
+training = dict(request, readings=[narrow, wide])
+constraints = solve(training)["result"]
+assert constraints["status"] == "outer_only"
+jobs = []
+for d in (150, 300):
+    for row in request["readings"]:
+        shape = row["response"]
+        jobs.append(dict(task="bandbound", stack=dict(substrate_n=1,
+                         layers=[dict(n=2, thickness_nm=d)]), method="affine",
+                         range_nm=[shape["rows"][0][0], shape["rows"][-1][0]],
+                         angle_deg=0, polarization="s", response_weight=shape,
+                         tolerance=1e-6, max_intervals=128))
+predictions = [r["result"]["mean_T"] for r in solve(jobs)]
+
+
+def supported(effective):
+    return [all(abs(r["T"]-min(max(r["T"], lo), hi)) <= r["abs_error_T"]
+                for r, (lo, hi) in zip(effective, predictions[i:i+2])) for i in (0, 3)]
+
+
+nominal = constraints["calibration"]["effective"]
+assert supported(nominal[:1]) == [True, True]
+assert supported(nominal) == [True, False]
+uncertain = dict(wide, response=dict(wide["response"], calibration=dict(
+    source="synthetic shape budget", tv=.03)))
+loose = solve(dict(training, readings=[narrow, uncertain]))["result"]["calibration"]["effective"]
+assert supported(loose) == [True, True]
+assert predictions[2][0] <= blind["T"] <= predictions[2][1]
+assert predictions[5][1] < blind["T"]-blind["abs_error_T"]
+print(json.dumps(dict(profiles=bands, T_150=predictions[:3], T_300=predictions[3:],
+                      heldout_T=blind["T"], passive_without_model=constraints["mean_T"])))
