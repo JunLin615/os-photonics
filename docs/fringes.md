@@ -63,3 +63,37 @@ uses phase only. It does not validate the contrast or estimate motion.
 界后得到约 [29.555,30.445] nm。再允许采样误差 5 nm，因子
 误差圆覆盖原点，不能判断位移。若不同相移帧的运动或曝光时钟
 不相同，这一推断不适用。
+
+### Repeated shutter clock offset / 重复快门的时钟偏移
+
+A motion may include the sourced [piston clock_offset](piston.md).
+Require one fixed offset for **all steps** of that channel. Independent
+jitter between steps invalidates the common phasor model. For each
+wavelength two virtual reference phases 0 and −π/2 enclose Re C and
+Im C. clock_box lists these intervals. A disk centered at the nominal
+coherence enclosing all corners then widens the phase range. Each
+channel is bounded separately. Correlations between channels may make
+the feasible set smaller. Never infer synchronization from this cover.
+
+```python
+from math import pi, sin, cos
+from os_photonics import solve
+q = solve({"task":"examples"})["fringes"]
+q["range_nm"] = [-100,100]
+for channel in q["channels"]:
+    k = 4*pi/channel["wavelength_nm"]
+    channel["motion"] = dict(source="synthetic ramp", clock="trigger s",
+        frame=q["frame"], positive="away", repeated=True, interpolation="linear",
+        history_s_nm=[[0,-30],[1,30]], window_s=[.375,.625],
+        clock_offset=dict(source="synthetic alignment",range_s=[-.25,.25]))
+    for step in channel["frames"]:
+        step["balanced_W"] = 2e-9*sin(k*7.5)/(k*7.5)*cos(k*45-step["phase_rad"])
+print(solve(q)["result"]["regions_nm"])
+```
+
+600 与 640 nm 两条线，镜速 60 nm/s。基线 30 nm、快门延后 0.25 s
+和基线 45 nm、快门无偏移的两组相移读数完全相同。两波长都只看见
+基线位移与 60 nm/s 乘以时钟偏移之和。若错误假定时钟同步，区间约
+[44.838,45.162] nm，漏掉 30 nm。允许 ±0.25 s 后区间约
+[29.657,60.343] nm，包含整段等效解。需要独立时钟信息或不同速度
+下的观测才能区分。
