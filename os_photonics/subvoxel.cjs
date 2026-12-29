@@ -79,10 +79,10 @@ function green(m,H,r,N) {
   return [L,T,Z,C];
 }
 
-function operator(sites,m,k,N) {
+function operator(sites,m,k,N,sphere,moments) {
   const cache=new Map();
   let error=0;
-  const blocks=sites.map(a=>sites.map(b=>{
+  function block(a,b) {
     const X=k*(a[0]-b[0]),Y=k*(a[1]-b[1]),r=Math.hypot(X,Y),H=k*(a[2]+b[2]);
     if (!(H>=.01&&H<=24&&r<=6&&r/H<=4))
       throw Error("pair outside supported height or lateral span");
@@ -96,8 +96,33 @@ function operator(sites,m,k,N) {
     const [L,T,Z,C]=cache.get(key);
     const u=r?X/r:1,v=r?Y/r:0,D=sub(L,T),A=scale(C,u),B=scale(C,v);
     return [add(T,scale(D,u*u)),scale(D,u*v),A,scale(D,u*v),
-      add(T,scale(D,v*v)),B,scale(A,-1),scale(B,-1),Z];
-  }));
+      add(T,scale(D,v*v)),B,scale(A,-1),scale(B,-1),[...Z]];
+  }
+  const blocks=sites.map(a=>sites.map(b=>block(a,b)));
+  let consistency;
+  if(sphere) {
+    // The reflected dyadic solves the homogeneous Helmholtz equation
+    // in the source ball. Its uniform volume average is known exactly.
+    const x=k*sphere.radius_nm;
+    const F=x<.1?1-x*x/10+x**4/280-x**6/15120:3*(Math.sin(x)-x*Math.cos(x))/x**3;
+    const total=moments.reduce((s,c)=>s+c.material_volume_nm3,0);
+    const w=moments.map(c=>c.material_volume_nm3/total);
+    const average=row=>array(9,l=>row.reduce((s,G,j)=>s+w[j]*G[l][0],0));
+    const exact=sites.map(a=>block(a,sphere.center_nm).map(z=>F*z[0]));
+    const diff=row=>row.map((G,i)=>average(G).map((v,l)=>exact[i][l]-v));
+    const transpose=l=>3*(l%3)+Math.floor(l/3);
+    const D=diff(blocks);
+    const mean=array(9,l=>D.reduce((s,G,i)=>s+w[i]*(G[l]+G[transpose(l)])/2,0));
+    // Symmetric correction on volume-weighted polarization densities.
+    // The term with transposed indices restores pair reciprocity.
+    blocks.forEach((row,i)=>row.forEach((G,j)=>G.forEach((v,l)=>{
+      v[0]+=D[i][l]+D[j][transpose(l)]-mean[l];
+    })));
+    const metric=rows=>Math.max(...rows.map((row,i)=>Math.hypot(...row)/(1+Math.hypot(...exact[i]))));
+    const before=metric(D),after=metric(diff(blocks));
+    if(!Number.isFinite(before+after)) throw Error("unresolved sphere reflection average");
+    consistency={before,after,form_factor:F};
+  }
   function apply(moments) {
     return blocks.map(row=>{
       const E=array(3,zero);
@@ -108,7 +133,7 @@ function operator(sites,m,k,N) {
       return E.map(z=>scale(z,k**3));
     });
   }
-  return {apply,green_change:error,distinct_pairs:cache.size};
+  return {apply,green_change:error,distinct_pairs:cache.size,consistency};
 }
 
 // Far powers directly from angular radiation, independent of the pair
@@ -168,9 +193,11 @@ function jonesVector(p) {
 function solve(input,cache) {
   const {wavelength_nm,substrate_n:g,background_n:host=1,panels:N=3,
     azimuth_nodes:M=12,feedback_steps:limit=12,feedback_rtol:tol=1e-7,
-    quadrature_rtol=1e-5,sphere,cells,pitch_nm,origin_nm,polarization="x"}=input;
+    quadrature_rtol=1e-5,sphere,cells,pitch_nm,origin_nm,polarization="x",sphere_feedback="point"}=input;
   const k=2*pi*host/wavelength_nm,m=g/host,R=(1-m)/(1+m);
   const jones=jonesVector(polarization);
+  if(sphere_feedback!=="point"&&!(sphere_feedback==="uniform"&&sphere))
+    throw Error("sphere_feedback must be point or uniform for a sphere");
   if (![wavelength_nm,host,g,tol,quadrature_rtol].every(positive)||m<1||m>4||
       !Number.isInteger(N)||N<1||N>8||!Number.isInteger(M)||M<6||M>48||
       !Number.isInteger(limit)||limit<0||limit>32||tol>=1||quadrature_rtol>=1||
@@ -197,7 +224,7 @@ function solve(input,cache) {
   }
   if (result.status!=="converged") return failure();
   const sites=result.moments.map(x=>x.center_nm);
-  const active=cache.active??=operator(sites,m,k,N);
+  const active=cache.active??=operator(sites,m,k,N,sphere_feedback==="uniform"?sphere:null,result.moments);
   const external=sites.map(drive);
   const lookup=new Map(sites.map((v,i)=>[v.join(','),i]));
   if(lookup.size!==sites.length) throw Error('unresolved site coordinates');
@@ -232,10 +259,11 @@ function solve(input,cache) {
   if (![work_nm2,balance,green_change,angular_change].every(Number.isFinite))
     throw Error("nonfinite interface solution");
   const status=history.at(-1).step>tol?"feedback_unresolved":
-    Math.max(green_change,angular_change)>quadrature_rtol?"quadrature_unresolved":
+    Math.max(green_change,angular_change,active.consistency?.after??0)>quadrature_rtol?"quadrature_unresolved":
       balance>quadrature_rtol?"power_unresolved":"computed";
   return {status,jones,history,work_nm2,absorption_nm2,...fine,balance_error_nm2,
-    diagnostics:{...result.diagnostics,grid_refinement_verified:false,green_change,distinct_pairs,angular_change,balance,
+    diagnostics:{...result.diagnostics,sphere_feedback,consistency:active.consistency,
+      grid_refinement_verified:false,green_change,distinct_pairs,angular_change,balance,
       feedback_rtol:tol,quadrature_rtol,panels:2*N,azimuth_nodes:2*M},
     ...(sphere?{sphere:result.sphere}:{}),moments,
     ...(pupil?{collection:collect(pupil,spectrum,k,m,N,M,fine.scattering_nm2,status,quadrature_rtol,sites)}:{})};
