@@ -97,3 +97,43 @@ print(solve(q)["result"]["regions_nm"])
 [44.838,45.162] nm，漏掉 30 nm。允许 ±0.25 s 后区间约
 [29.657,60.343] nm，包含整段等效解。需要独立时钟信息或不同速度
 下的观测才能区分。
+
+### One clock across ramps / 多组匀速扫描共用时钟
+
+Use shared_clock at the top level only when both the baseline and
+clock offset are stable throughout every scan. Replace each channel's
+clock_offset by this common declaration. Supply two signed samples
+per ramp, with known linear interpolation, no residual motion error and
+coverage over every shifted exposure. Continue the preceding example.
+
+```python
+for channel in q["channels"]:
+    del channel["motion"]["clock_offset"]
+q["shared_clock"] = dict(source="synthetic alignment",clock="trigger s",range_s=[-.25,.25])
+parallel = solve(q)["result"]
+lo,hi = parallel["regions_nm"][0]
+assert lo <= 30 and hi >= 60
+reverse = q["channels"][1]
+reverse["motion"]["history_s_nm"] = [[0,30],[1,-30]]
+k = 4*pi/reverse["wavelength_nm"]
+for step in reverse["frames"]:
+    step["balanced_W"] = 2e-9*sin(k*7.5)/(k*7.5)*cos(k*15-step["phase_rad"])
+joint = solve(q)["result"]
+lo,hi = joint["regions_nm"][0]
+assert 29.8 < lo <= 30 <= hi < 30.2
+assert .247 < joint["offsets_s"][0][0] < .25 <= joint["offsets_s"][0][1]
+print("Joint clock",joint["regions_nm"],joint["offsets_s"])
+```
+
+At constant velocity v the clock shift δ multiplies the nominal phasor
+by exp(i 4πvδ/λ). Each effective displacement order [l,h] therefore
+requires l ≤ z+vδ ≤ h. Keep each intersection polygon in polygons_nm_s,
+with vertices [baseline_nm,offset_s]. regions_nm and offsets_s are
+projections and cannot be combined independently. A missing channel
+can only yield partial or unresolved information. Numerical cushions
+are empirical. Restrict priors to reduce combinatorial order growth.
+
+两次同速扫描只限制 z+60δ，时钟相关性仍保留一整条斜带。把第二次
+扫描改为 −60 nm/s 后，它约束 z−60δ。交集将基线限制在约
+[29.838,30.164] nm，时差约 [0.24727,0.25] s。读数是独立
+匀速公式生成的合成输入，不能假定真实反向扫描无回程差或基线漂移。
