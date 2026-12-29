@@ -1,0 +1,29 @@
+'use strict'
+const yee=require('../os_photonics/yee2d.cjs')
+const film=require('../os_photonics/film.cjs')
+const request={wavelength_nm:480,period_nm:320,thickness_nm:80,spacing_nm:40,
+  fill:1,ridge:{n:1.4,sigma_S_m:5000},groove:{n:1},cycles:14}
+function check(ok) { if (!ok) throw Error('unexpected Yee strip result') }
+function diff(a,b) { return Math.hypot(a[0]-b[0],a[1]-b[1]) }
+for (const polarization of ['s','p']) {
+  const input={...request,polarization}
+  const {fine,coarse,equivalent_device}=yee(input)
+  const f=film({polarization,wavelength_nm:480,substrate_n:1,
+    layers:[{n:equivalent_device.ridge_n,thickness_nm:80}]})
+  for (const key of ['r','t']) {
+    const err=g=>diff(g.orders[0][key],f[key])
+    check(err(fine)<0.008 && err(coarse)>3*err(fine))
+  }
+  check(Math.abs(fine.A-f.A)<0.001 && Math.abs(fine.discrete_balance_error)<1e-10)
+  check(fine.earliest_boundary_step>fine.steps)
+  const air=yee({...input,fill:0})
+  const expected=2*Math.PI*80/480
+  check(diff(air.fine.orders[0].t,[Math.cos(expected),Math.sin(expected)])<0.003)
+  check(air.fine.R<1e-20 && air.fine.A===0)
+}
+for (const bad of [{fill:0.3},{angle_deg:5},{courant:0.75},{substrate_n:1.5},
+  {ridge:{n:1.4,sigma_S_m:-1}},{period_nm:480}]) {
+  let rejected=false
+  try { yee({...request,polarization:'s',...bad}) } catch(e) { rejected=e instanceof RangeError }
+  check(rejected)
+}

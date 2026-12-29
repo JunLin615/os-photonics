@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  yee2d: () => require("./yee2d.cjs"),
   channelcheck: () => require("./channelcheck.cjs"),
   mueller: () => require("./mueller.cjs"),
   recipe: () => require("./recipe.cjs"),

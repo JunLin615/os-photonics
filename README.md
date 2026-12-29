@@ -142,6 +142,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Scattering / 散射
 
+- [yee2d](docs/yee2d.md) · Periodic 2D time-domain Maxwell fields / 二维周期时域麦克斯韦求解
 - [yee](docs/yee.md) · One-dimensional Yee pulse verification / 一维时域有限差分验证
 - [orderbeam](docs/orderbeam.md) · Polarized diffraction orders and collection / 偏振衍射级与收集锥
 - [solidangle](docs/solidangle.md) · Finite numerical aperture scattering / 有限数值孔径散射采集
