@@ -73,3 +73,14 @@ P、M 为窗口内焦场和模式的功率占比。C 不做局部重归一。假
 柯西不等式给出窗外振幅上界 B 和全平面耦合区间。该界不包含离散误差、
 瞳面缺测或模型误差，任一功率占比超过 1 则返回空界限。应加密瞳面与焦面、
 扩大窗口。欠采样警告检查 psf 提示及额外相位梯度，不能排除采样点间的未知振荡。
+
+The example illustrates why this interval alone cannot certify accuracy.
+At 0.25 μm spacing its lower endpoint is about 0.9929654, above the
+radial reference 0.99296487. The amplitude change on retaining alternate
+samples and both endpoints exceeds B. Inspect
+`diagnostics.coarsening_amplitude_delta` and `mesh_delta_exceeds_tail`.
+This sensitivity check is not a discretization error bound.
+
+示例网格间距 0.25 μm，区间下端约 0.9929654，高于径向参考值 0.99296487。
+保留端点并隔点取样引起的振幅变化超过 B。降采样差值用于提示网格敏感性，
+不能充当离散误差上界。
