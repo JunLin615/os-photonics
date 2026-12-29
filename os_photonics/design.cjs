@@ -31,6 +31,7 @@ module.exports = function design({candidates,targets,scenarios=[],allowed_materi
       "rear parameters require substrate_thickness_nm");
     const all=stack.layers.concat(stack.back_layers??[]);
     const evaluate=plate ? require('./backside.cjs') : film;
+    let prepared;
     const cases = conditions.map(({id:condition,relative=0,delta_nm})=>{
       required(Number.isFinite(relative) && relative>=-1 && (delta_nm===undefined ||
         (Array.isArray(delta_nm) && delta_nm.length===all.length &&
@@ -47,8 +48,11 @@ module.exports = function design({candidates,targets,scenarios=[],allowed_materi
         return {...l,thickness_nm};
       });
       if (violations.length) return {condition,violations,metrics:null};
-      const device=plate?{...stack,layers:layers.slice(0,stack.layers.length),
-        back_layers:layers.slice(stack.layers.length)}:{...stack,layers};
+      if(!prepared) prepared=require("./materials.cjs").prepareStack(stack);
+      const media=prepared.layers.concat(prepared.back_layers??[]);
+      layers.forEach((layer,i)=>{ layer.n=media[i].n; });
+      const device=plate?{...prepared,layers:layers.slice(0,stack.layers.length),
+        back_layers:layers.slice(stack.layers.length)}:{...prepared,layers};
       const metrics = targets.map(({id,quantity,direction,limit,weight,samples,reduction})=>{
         const sign = direction==="max" ? 1 : -1;
         let worst, worst_index, total=0, sum=0;
