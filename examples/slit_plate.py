@@ -3,7 +3,7 @@ import json
 import sys
 
 from os_photonics import solve
-from os_photonics.slit_margin import worst_gap
+from os_photonics.slit_margin import worst_gap, alignment_budget
 
 
 def compare(table):
@@ -82,7 +82,19 @@ if __name__ == "__main__":
     bounds = [worst_gap(model,r) for r in (0,12000,15000,50001)]
     assert [b["status"] for b in bounds] == ["within","within","exceeds_somewhere","unresolved"]
     assert abs(bounds[0]["maximum_gap_W"][1]-aligned["shared_gap_W"][1])<1e-18
+    budgets = [alignment_budget(model,w) for w in (500e-9,520e-9)]
+    assert [(v["last_within"]["relative_nm"],v["first_failure"]["relative_nm"])
+            for v in budgets] == [(13603,13623),(6202,6214)]
+    assert budgets[0]["first_failure"]["leak_excess"]["status"]=="exceeds_somewhere"
+    assert budgets[1]["first_failure"]["signal_shortfall"]["status"]=="exceeds_somewhere"
+    # Analytic linear signal with minimum at y = 1+r.
+    control = dict(pump_shift_nm=[-1,1],signal_shift_nm=[-10,10],source="synthetic",
+                   pump_W=[0,0],signal_W=[20,0],limit=1,pump_error_W=0,signal_error_W=.25)
+    result = alignment_budget(control,5)
+    assert result["unresolved_integer_nm"]==[4,4]
+    assert alignment_budget(control,12)["last_within"] is None
+    assert alignment_budget(dict(control,signal_error_W=0),0)["first_failure"] is None
     if len(sys.argv)>2:
         with open(sys.argv[2],"x",encoding="utf8") as stream:
             json.dump(model,stream,allow_nan=False)
-    print(json.dumps(dict(misplaced=misplaced, aligned=aligned,bounds=bounds),allow_nan=False))
+    print(json.dumps(dict(misplaced=misplaced, aligned=aligned,bounds=bounds,budgets=budgets),allow_nan=False))
