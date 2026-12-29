@@ -62,3 +62,24 @@ for (const changes of [{harmonics:[2,2,4]},{slices:[8]},{amplitude_atol:-1}]) {
   try { run(changes) } catch (err) { rejected = err instanceof RangeError }
   check(rejected)
 }
+
+// Interface rounding can leave a thin film at one cell while global N doubles.
+const profile = {thickness_nm:90,fill:0.5,ridge_n:[1.8,0.02],groove_n:1}
+const stacked = layers => run({device:{wavelength_nm:532,period_nm:800,layers}})
+const normal = stacked([profile,{...profile,shift_nm:200}])
+const uneven = stacked([{...profile,thickness_nm:1},{...profile,thickness_nm:1800}])
+for (const key of ['TE','TM']) {
+  const pol = normal[key]
+  check(pol.status==='sampled_changes_within_limits')
+  const c = pol.axial_changes[1]
+  check(c.from.layer_slices.join()==='12,12' && c.to.layer_slices.join()==='24,24')
+  for (const i of [0,1]) {
+    near(c.layer_changes[i],Math.abs(pol.grids.at(-1).layer_absorption[i]-
+      pol.finest.layer_absorption[i]),1e-14)
+    check(c.max_power_change>=c.layer_changes[i])
+  }
+  check(uneven[key].unrefined_layers.join()==='0')
+  check(uneven[key].undersampled_layers.join()==='1')
+  check(uneven[key].reasons.includes('layer_not_refined'))
+  check(uneven[key].reasons.includes('axial_undersampling'))
+}
