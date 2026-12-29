@@ -1,0 +1,146 @@
+# Voxel absorption and surface transfer / 体素吸收与表面映射
+
+Run `node tests/voxelheat.cjs` from the checkout using Node 18+.
+在仓库根目录使用 Node 18+ 运行上述测试。以下为合成计算。
+All examples are synthetic.
+
+```js
+const voxelheat = require('./os_photonics/voxelheat.cjs')
+const input = {
+  task:'voxelheat', source:'synthetic', irradiance_W_m2:1e6,
+  device:{wavelength_nm:532,pitch_nm:20,cells:[
+    {ijk:[0,0,0],n:[1.5,0.02]},
+    {ijk:[0,0,1],n:[1.4,0.01]}
+  ]},
+  origin_m:[0,0,0],axes_bench:[[1,0,0],[0,1,0],[0,0,1]],
+  sheet_z_m:0
+}
+const output = voxelheat(input)
+console.log(output.volume,output.projection,output.heat)
+```
+
+## Volume convention / 体积约定
+
+Supply a [voxel device](voxel.md) with a uniform plane wave and
+irradiance_W_m2 on a plane normal to propagation. Each site already
+has a three-dimensional absorption cross section. Use no extra width,
+area or cosine factor. For an invariant two-dimensional device with
+a cross section in nm, use [cellheat](cellheat.md) instead.
+
+输入[体素器件](voxel.md)和垂直传播方向截面上的均匀平面波辐照度
+irradiance_W_m2。各格已给出三维吸收截面，无需另乘宽度、面积或
+余弦因子。若器件沿某方向不变，二维截面单位为 nm，则使用
+[cellheat](cellheat.md)。
+
+```text
+power_W[i] = irradiance_W_m2 × 1e−18 × absorption_nm2[i]
+cell_volume_m3 = (device.pitch_nm × 1e−9)³
+density_W_m3[i] = power_W[i] / cell_volume_m3
+```
+
+The model assumes all absorbed energy becomes heat locally and assigns
+a constant time-averaged source density to each occupied cube. There
+is no fluorescence, heat transport, temperature response or subcell
+field reconstruction. source is a required provenance string. Keep the
+input, material sources, irradiance calibration and full result together.
+
+模型假设全部吸收能量在当地转化为热，对各个占用立方体使用均匀时间
+平均热源密度。未计算荧光、热传递、温度响应和格内场重建。source 为
+必填来源标识，请一起保存输入、材料来源、辐照度校准与完整结果。
+
+volume retains input order including zero-power cells. It includes
+ijk, bench points_m, three full edges_m, a shared cell_volume_m3,
+power_W, density_W_m3, total_W and the power-weighted centroid_m
+(null for zero total). origin_m locates local optical zero in the
+right-handed bench frame. axes_bench lists the three local unit axes
+in bench coordinates. For optical coordinates x,y,z in nm, map to
+origin_m + 1e−9 (x ex + y ey + z ez). The local coordinates already
+include device.origin_nm, the location of cell ijk = [0,0,0].
+
+volume 按输入顺序保留所有格，包括零功率格。给出 ijk、bench 系下
+的 points_m、三条完整边向量 edges_m、共用单格体积 cell_volume_m3、
+power_W、density_W_m3、total_W 和功率质心 centroid_m（总功率为零
+时为 null）。origin_m 指局部光学原点在右手 bench 中的位置。
+axes_bench 是以 bench 表示的三条局部单位轴。局部坐标 x,y,z（nm）
+映射为 origin_m + 1e−9 (x ex + y ey + z ez)。该局部坐标已经包含
+device.origin_nm，即 ijk = [0,0,0] 的格心位置。
+
+## Conservation and resolution / 守恒与分辨率
+
+balance_error_W is extinction minus scattering minus absorption.
+mapping_error_W and density_error_W compare the point sum and the
+integrated density to optical absorption (relative tolerance 1e−10).
+Angular balance is tested in cross sections even for zero irradiance.
+The allowed residual is balance_rtol (default 1e−8) times the larger
+of absolute extinction and scattering plus absorption. A failure returns
+optical_balance_unresolved with the volume diagnostic and heat:null.
+Refine polar_nodes and azimuth_nodes. Check spatial resolution separately
+using host_kd, max_internal_kd, changes with pitch and, where applicable,
+[sphere comparisons](spherecheck.md). A cell center can be up to
+cell_radius_m from a point inside its cube.
+
+balance_error_W 为消光减散射再减吸收。mapping_error_W 与
+density_error_W 分别将点功率之和、密度体积分与光学总吸收比较，
+相对容差为 1e−10。即使辐照度为零，仍在截面层面检查角积分平衡。
+允许残差为消光绝对值与散射加吸收两者较大值乘 balance_rtol（默认
+1e−8）。失败时返回 optical_balance_unresolved，保留体积诊断并令
+heat 为 null。需加密 polar_nodes 和 azimuth_nodes。另行通过 host_kd、
+max_internal_kd、格距变化及适用时的[球体对照](spherecheck.md)检查
+空间分辨率。格内点至格心距离最大为 cell_radius_m。
+
+## Physics receiver / Physics 接收端
+
+Without sheet_z_m, the successful status is volume_only and heat is null.
+To deliberately discard depth, supply sheet_z_m in **local meters**.
+Columns with identical i,j merge into one nonoverlapping square on that
+plane. projection.source_indices preserves the zero-based input groups.
+max_projection_m measures the largest center displacement, and
+centroid_shift_m is the projected minus original centroid vector.
+
+省略 sheet_z_m 时，成功状态为 volume_only，heat 为空。明确需要舍弃
+深度信息时，以**局部米制坐标**给出 sheet_z_m。相同 i,j 的格沿深度
+合并为平面上一个互不重叠的正方形。projection.source_indices 保存各格
+对应的从零开始输入下标。max_projection_m 为格心最大位移，
+centroid_shift_m 为投影质心减原体积质心的矢量。
+
+For projected status, pass only heat into Physics
+[transfer footprints](https://github.com/JunLin615/os-physics/blob/0f09438ba81a017dbbfa21a5c77d6ea3d7166a90/os_physics/transfer.py)
+or the [assembly absorption](https://github.com/JunLin615/os-physics/blob/0f09438ba81a017dbbfa21a5c77d6ea3d7166a90/os_physics/assembly.py)
+field. The receiving triangle normals must oppose ex × ey. Receiver
+vertices are in bench meters. Check coverage, unmapped watts and plane
+error before thermal use. The separate
+[beam importer](https://github.com/JunLin615/os-physics/blob/0f09438ba81a017dbbfa21a5c77d6ea3d7166a90/os_physics/photonics.py)
+requires a beam task. It does not accept this calculation. There is
+no direct volumetric transfer through these surface interfaces.
+
+状态为 projected 时，只将 heat 传给 Physics 的 transfer footprints 或
+装配的 absorption 字段。接收三角面法向须与 ex × ey 相反。接收顶点为
+bench 米制坐标。应用前核对覆盖率、未映射功率及平面误差。独立的
+beam 导入器要求 beam 任务，不能直接接收本计算。这些表面接口不会
+传递三维体热源。
+
+The two-cell example yields 2.54466573 and 1.33254991 pW, each in
+8e−24 m³. Total absorption is 3.87721563 pW. The projection moves the
+centroid by −6.87375 nm along z and the furthest center by 20 nm.
+The following standalone receiver input uses this rounded total and
+the same square. With Physics installed, pass it to os_physics.solve.
+A full overlap should deposit one third of the total at nodes 0 and 2
+and one sixth at nodes 1 and 3 by linear triangle integration. This is
+an analytic expectation. Only the sender was executed for this example.
+
+上例两格分别吸收 2.54466573、1.33254991 pW，各占 8e−24 m³，总吸收
+3.87721563 pW。投影使质心沿 z 移动 −6.87375 nm，最远格心移动 20 nm。
+以下独立接收样例沿用舍入后总功率及同一正方形，安装 Physics 后可传给
+os_physics.solve。按线性三角形积分，完全重合时节点 0、2 各应获得总量
+的三分之一，节点 1、3 各六分之一。这是解析预期，本例只执行了发送端。
+
+```json
+{
+  "kind":"transfer","operation":"footprints","frame":"bench","mesh_frame":"bench",
+  "source":"synthetic","points_m":[[0,0,0]],
+  "power_W":[3.87721563e-12],"total_W":3.87721563e-12,
+  "cell_edges_m":[[2e-8,0,0],[0,2e-8,0]],
+  "nodes_m":[[-1e-8,-1e-8,0],[1e-8,-1e-8,0],[1e-8,1e-8,0],[-1e-8,1e-8,0]],
+  "triangles":[[0,2,1],[0,3,2]],"tolerance_m":1e-12
+}
+```
