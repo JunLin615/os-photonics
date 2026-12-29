@@ -1,0 +1,97 @@
+# Coherent film heating · 相干膜系吸收热源
+
+Run `node tests/pupilheat.cjs` from a checkout. This synthetic coating
+matches its absorbing substrate. The coating alone dissipates about
+38.6384% of incident power. 在仓库根目录运行上述测试。下例合成膜层与
+吸收性基底匹配，约 38.6384% 的入射功率耗散在有限厚度膜层中。
+
+```js
+const solve = require('./os_photonics/pupilheat.cjs');
+const result = solve({
+  device:{
+    wavelength_nm:600, dx_nm:200, dy_nm:400, ex:[[[1,0]]], ey:[[[0,0]]],
+    substrate_n:[1,0.3], layers:[{n:[1,0.3],thickness_nm:80}]
+  },
+  origin_m:[0,0,0], axes_bench:[[1,0,0],[0,1,0],[0,0,1]],
+  source:'synthetic', subdivisions:2
+});
+console.log(result.heat, result.layer_error_W);
+```
+
+## Physical model
+
+Use [pupil](pupil.md) input as device. The coherent periodic incident
+field has peak V/m phasors on the entrance plane, exp(−iωt), illumination
+toward +z, lengths in nm. Restrict this reference integral to at most
+16 × 16 samples, propagating incident bins and isotropic passive films.
+Assume all dissipation in finite layers becomes local heat. Substrate
+dissipation and lateral thermal transport are excluded.
+
+Within each layer sum forward and backward complex electric fields over
+all directions **before squaring**, including longitudinal components.
+Integrate the time-averaged loss density in W/m³,
+
+    k₀ Im(n²) |E|² / (2 Z₀),  k₀ = 2π/λ_vac in m⁻¹, Z₀ ≈ 376.730313 Ω.
+
+The pairwise expansion integrates exponentials through the layer
+analytically, anchoring each product at the less attenuated end. Lateral
+Fourier differences carry rectangular sinc factors for exact cell averages
+of the represented field. Cost grows quadratically with active wave count
+per absorbing layer. Incident sampling, material assumptions and numerical
+roundoff remain sources of error.
+
+## Bench exchange
+
+origin_m locates **sample (0,0)** on the entrance surface in bench metres.
+axes_bench gives three orthonormal right-handed bench vectors for local
++x,+y,+z. Each sample represents a cell centered there, extending half
+a pitch each way. subdivisions (integer 1–8, default 1) divides each
+cell along both axes without changing the incident spectrum.
+
+Pass only result.heat to the [bench point exchange](https://github.com/JunLin615/os-photonics/issues/7).
+It has frame "bench", the supplied source label, points_m at subcell
+centers, integrated power_W at each point, and total_W over one period.
+Each point collapses depth to the entrance plane. shape gives rows and
+columns, with x fastest. layer_maps_W uses the same flattened order for
+each layer. layer_power_W stores their sums. centroid_m is the mapped
+power-weighted centroid, null for no absorption. Cell-center displacement
+is bounded laterally by diagnostics.cell_radius_m and axially by
+diagnostics.max_projection_m. Compare centroids under subdivision.
+Check downstream coverage, projection distance and power conservation.
+
+layer_error_W compares dissipation with input_power_w × layer_A from
+independent normal flux differences. balance_error_W is the total
+difference. The solver rejects a summed absolute layer mismatch plus
+clipped negative power above balance_rtol × incident power (default
+balance_rtol 1e−8), or an optical closure residual above the same fraction.
+Inspect diagnostics.clipped_W and the individual differences especially
+for weak losses. No renormalization is applied. Preserve device, axes,
+source and diagnostics with the exchange. No measured data are used.
+
+## 模型及交接
+
+device 输入沿用 pupil。首界面电场为峰值 V/m 相量，取 exp(−iωt)，沿
++z 入射，长度单位 nm。周期网格每轴最多 16 点，仅接受传播波入射和
+各向同性被动膜系。假设有限膜层的全部耗散就地转热，不计基底内损耗
+及横向导热。
+
+膜内各方向及前后向电场含纵向分量，先相干相加再求模平方。按上式
+将体耗散密度沿膜厚和横向矩形单元解析积分，保留干涉项。每层计算量
+随有效波数量的平方增长。仍需检验入射场采样、材料参数和舍入误差。
+
+origin_m 是第 (0,0) 个采样点在首界面的 bench 米坐标。axes_bench 为
+局部 +x、+y、+z 在 bench 下的三个右手正交单位向量。每个单元以采样点
+为中心，各向延伸半个间距。subdivisions 默认 1，可取 1 到 8，沿两轴
+分别细分，不改变原光场频谱。
+
+向 Physics 传递 result.heat，其中 frame 为 bench，source 为给定来源，
+points_m 为压缩至首界面的单元中心，power_W 为每单元积分功率，total_W
+为一个周期的总功率。shape 为行列数，按 x 优先展开。layer_maps_W
+为同序逐层功率，layer_power_W 为逐层总和。centroid_m 为映射功率质心，
+无吸收时为空。检查单元半径和最大深度压缩距离，比较细分前后质心，
+并核对接收端覆盖情况、投影距离和功率差。
+
+layer_error_W、balance_error_W 分别与法向能流差所得逐层和总吸收比较。
+逐层绝对误差之和加负功率截断量超过入射功率的 balance_rtol 倍，或
+光学闭合残差超过该比例时拒算，默认 1e−8。弱吸收时需特别检查截断量
+及各项误差。未做强制归一化。请保存输入、坐标、来源和诊断。本例无实测数据。
