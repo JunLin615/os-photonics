@@ -41,3 +41,4 @@ jobs:
           python "$GITHUB_WORKSPACE/examples/instrument_band.py"
           python "$GITHUB_WORKSPACE/tests/port_measurements.py"
           python "$GITHUB_WORKSPACE/tests/ellipsometry_csv.py"
+          python "$GITHUB_WORKSPACE/examples/fiber_parity.py"

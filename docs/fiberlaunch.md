@@ -86,3 +86,27 @@ This sensitivity check is not a discretization error bound.
 示例网格间距 0.25 μm，区间下端约 0.9929654，高于径向参考值 0.99296487。
 保留端点并隔点取样引起的振幅变化超过 B。降采样差值用于提示网格敏感性，
 不能充当离散误差上界。
+
+## Reflection and parity / 反射与奇偶性
+
+Run `python examples/fiber_parity.py` with the installed package.
+A 1 mm square pupil delivers 1 W normally onto an air to glass interface
+at 1550 nm. Insert an extra 387.5 nm air path before reflection on
+the right half. The extra round trip reverses the field sign with
+unchanged 40 mW total reflection. The resulting odd field has zero
+overlap with a centered even LP₀₁ mode. Equal positive and negative
+fiber offsets give opposite complex amplitudes.
+
+For f = 5 mm, 24×24 pupil cells and a ±12 µm window with 0.5 µm
+steps, the flat case contributes 30.53 mW on axis. The odd case
+contributes 9.65 mW at a 4 µm offset. Use psf_power_W to scale
+the normalized overlap and report the tail-only interval separately.
+This scalar local reflection model does not resolve scattering from
+a physical step edge or facet mismatch.
+
+运行上述脚本。1 mm 方瞳以 1 W、1550 nm 正入射玻璃。右半边空气
+厚度增加 387.5 nm，往返相位反转，总反射仍为 40 mW。奇对称场
+与居中的偶对称基模正交。正负相同偏移量的复振幅互为相反数。
+焦距 5 mm，瞳面 24×24 格，焦面 ±12 µm、步长 0.5 µm。平面反射
+居中时窗内贡献约 30.53 mW，奇对称场偏置 4 µm 时约 9.65 mW。
+用 psf_power_W 换算功率，另报截窗影响。未计算台阶散射或端面失配。
