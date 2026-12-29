@@ -35,7 +35,7 @@ C 为 J₀(π√(2/3)) 约 −0.0802061，正端仅 0.459897。
 ## Signed surface replay / 固定双仓复算
 
 Use [the pinned workflow](../.github/workflows/piston.yml) or install
-Photonics a8b29a46f748fb49e3b6919a4553e75cb50d446b and Physics
+Photonics 02ec4641dc5b9c7b7399b2ab3639e0d9ad744637 and Physics
 45e0f5c45d98f3532a4e210b25d0e8211c7d7a11 in one Python environment
 with Node 18+. Run the current
 `python benchmarks/piston.py /path/to/physics-pin` offline. The JSON
@@ -162,3 +162,24 @@ Simpson integration stays exact before conversion to a coherence disk.
 有效曝光 0.5 s，θ=π/2 时互补期望电子数 170422.528、329577.472。
 合计 500000，未包含暗计数或探测器非线性。不能用平均透过率
 乘原有两个端口的读数来代替同步积分。
+
+
+### Moving triangular receiver transfer
+
+The same pinned benchmark now projects the complete signed field onto
+[phaseface](phaseface.md) with u=x/20 mm, v=y/10 mm, OPD = +2z.
+For the uniform first sensor the original bilinear field has no uv term.
+Both diagonal choices reproduce the independent matched receiver counts.
+The nonuniform second sensor remains a weighted modeexposure calculation.
+
+A separate synthetic control multiplies the field by v in Photonics and
+opens the shutter from 0 to 1 ms. With normalized time s the displacement
+is 6uvs nm. Compare with moments E[(uvs)^k]=(1+k)^−3 and, for power,
+E[((uv−u′v′)s)^k] with independent uniform pupil points at the same time.
+The degree-14 expansion has absolute remainder below 0.12^15/15!.
+
+原始面沿 y 恒定，无法检出对角线引起的误差。附加的合成扭曲面
+在同一个矩形上换对角线，平均复振幅虚部的误差由约 +0.00496
+变成 −0.00496，功率误差却都只有约 −0.000033。每轴划为 8 格
+时虚部误差绝对值降到约 0.00007752。这里使用已知双线性函数加密，
+无法恢复实物在采样点之间的未知运动。合成扭曲不属于 Physics 输出。
