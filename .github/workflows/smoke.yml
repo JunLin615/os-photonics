@@ -19,7 +19,7 @@ jobs:
       - name: Test local install and JSON batch round trip
         run: |
           node --version
-          node tests/film.cjs
+          for test in tests/*.cjs; do node "$test"; done
           python -m venv "$RUNNER_TEMP/env"
           source "$RUNNER_TEMP/env/bin/activate"
           python -m pip install .
