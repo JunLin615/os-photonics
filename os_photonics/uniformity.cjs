@@ -26,7 +26,7 @@ function intervals(active,grid){
   return out
 }
 module.exports=function uniformity({source,specimen,instrument,kind,stack,scale_range,
-    slope_per_mm:slope,bins=256,sites,passes=8}){
+    slope_per_mm:slope,bins=256,sites,passes=8,beam}){
   check([source,specimen,instrument].every(named)&&["synthetic","measured"].includes(kind)
     &&Number.isInteger(bins)&&bins>=2&&bins<=4096&&Number.isInteger(passes)&&passes>=1&&passes<=32
     &&Array.isArray(scale_range)&&scale_range.length===2&&scale_range.every(Number.isFinite)
@@ -77,7 +77,9 @@ module.exports=function uniformity({source,specimen,instrument,kind,stack,scale_
       }
     }
   }
-  const excluded=positions.some(p=>!p.active.some(Boolean))
+  let excluded=positions.some(p=>!p.active.some(Boolean))
+  const selection=beam===undefined||excluded?undefined:require('./cut.cjs')(positions,grid,slope,beam)
+  if(selection?.status==="excluded")excluded=true
   const results=positions.map(({xy_mm,active,local,rows})=>{
     const predictions=excluded?[]:rows.filter(o=>o.split!=="fit").map(({id,split,ranges,value,e})=>{
       const possible=ranges.filter((_,i)=>active[i])
@@ -86,6 +88,6 @@ module.exports=function uniformity({source,specimen,instrument,kind,stack,scale_
     })
     return {xy_mm,local,scale:excluded?[]:intervals(active,grid),predictions}
   })
-  return {source,specimen,kind,instrument,step,passes:count,sites:results,
+  return {source,specimen,kind,instrument,step,passes:count,sites:results,beam:selection,
     status:excluded?"excluded":changed?"budget":"possible"}
 }

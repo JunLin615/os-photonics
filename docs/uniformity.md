@@ -43,3 +43,44 @@ registration error beyond this support.
 在 512 格下给出 532 nm 反射率约 0.2608–0.2901。放宽梯度上限
 可能使薄解重新出现。[测试](../tests/uniformity.cjs) 用单层解析式
 复算可达点，并分别扰动留出、光斑足迹和梯度限制。
+
+## Joint beam envelope / 共享厚度图的光束功率范围
+
+```json
+{"task":"uniformity","source":"synthetic map","specimen":"air witness","instrument":"ideal scanner","kind":"synthetic","stack":{"layers":[{"n":2,"thickness_nm":150}],"substrate_n":1},"scale_range":[0.8,1.2],"slope_per_mm":0.001,"bins":512,"sites":[{"xy_mm":[0,0],"readings":[{"quantity":"R","angle_deg":0,"polarization":"s","wavelength_nm":600,"abs_error":0.08,"split":"fit","id":"a","value":0.08},{"quantity":"R","angle_deg":0,"polarization":"s","wavelength_nm":480,"abs_error":0.001,"split":"probe","id":"p","value":0.36}]},{"xy_mm":[10,0],"readings":[{"quantity":"R","angle_deg":0,"polarization":"s","wavelength_nm":720,"abs_error":0.001,"split":"probe","id":"s","value":0.36}]}],"beam":{"rays":[{"id":"p","power_W":0.5},{"id":"s","power_W":0.5}]}}
+```
+
+Pass to `python -m os_photonics`. Optional beam.rays assigns positive
+incident power_W to each referenced probe id. Add selected outgoing
+powers incoherently. Include any missing incident power in uncovered_W,
+which contributes [0, uncovered_W]. Ensure the selected channels actually
+feed the same receiver. Polarization is local s or p at each probe.
+independent_W allows all sites to choose thickness bins independently.
+selected_W also requires pairwise spatial support on the same specimen.
+
+Encode each bin index by ordered Boolean thresholds (index ≥ k).
+If site i reaches bin k, require every other site to reach at least the
+first bin whose upper edge plus the allowed excursion reaches the left
+edge of k. Both directions are imposed. The objective sums local lower
+bounds or complements of upper bounds, divided by covered incident power.
+Any inadmissible bin costs 2, larger than the whole feasible cost.
+Each unary cost is a constant plus signed increments on successive
+thresholds. Positive increments connect to the sink and negative ones
+to the source, with an offset. High-capacity implication edges enforce
+threshold order and spatial constraints. Minimum cuts solve these two
+relaxations, checked against the resulting costs.
+At most 2400 thresholds and 60000 site-threshold combinations.
+
+The zero-based minimum_bins and maximum_bins describe the discrete
+relaxations. Continuous scales within bins may still disagree, as may
+different spectral or spot checks on a bin. These are outer bounds only.
+A relative-to-covered-power 1e−9 numerical cushion is used without
+directed rounding. The [tests](../tests/cut.cjs) enumerate three-site
+assignments with disconnected supports and compare a dense analytical
+scan of the two-ray example.
+
+合成例总入射 1 W，480 和 720 nm 各占一半，光斑相距 10 mm。
+单层 600 nm 反射率只知位于 [0,0.16]。允许各点独立选厚度时反射
+范围约 [0.00001,0.32835] W；共用 0.001/mm 的倍率梯度上限后约
+[0.13689,0.18431] W。增加 0.2 W 未覆盖入射使上界增加 0.2 W。
+放宽梯度限制后恢复独立结果。没有把不同波长的极值当作可同时实现。
