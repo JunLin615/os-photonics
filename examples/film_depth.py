@@ -93,3 +93,37 @@ except ValueError:
     pass
 else:
     raise AssertionError("accepted incompatible overlaps")
+
+
+# +z points from the heat sink to the illuminated surface. Plate bins
+# arrive front first, so reverse the order for the thermal grid.
+from math import exp
+slab = dict(task="backside",wavelength_nm=600,polarization="s",substrate_n=1.5,
+            incident_n=1.5,exit_n=1.5,coherence=.4,substrate_thickness_nm=1e6,
+            alpha_power_m_inv=1000)
+coated = {"task":"backside","wavelength_nm":532,"polarization":"p","angle_deg":45,"substrate_n":2.2,"substrate_thickness_nm":1000000,"coherence":0.4,"layers":[{"n":[2,0.03],"thickness_nm":80},{"n":1.45,"thickness_nm":93}],"layer_absorption":True,"back_layers":[{"n":[1.8,0.03],"thickness_nm":81},{"n":[2.3,0.1],"thickness_nm":49}],"alpha_power_m_inv":200}
+power = 1e-6
+with session() as run:
+    for sample in (slab,coated):
+        series = []
+        for count in (4,8,16,32):
+            result = run(dict(sample,depth_cells=count))["result"]
+            bins = result["depth"]
+            dz = bins["spacing_nm"]*1e-9
+            watts = [power*v for v in reversed(bins["fractions"])]
+            assert min(watts)>=0 and abs(sum(watts)-power*result["A"])<1e-18
+            grid = dict(frame="bench",origin_m=[0.]*3,shape=[1,1,count],spacing_m=[width,width,dz],
+                        generation_W_m3=[p/(area*dz) for p in watts],k_W_mK=k,
+                        faces={"z-":{"temperature_K":sink}})
+            answer = physics(dict(kind="thermal",grid=grid))
+            assert abs(sum(answer["environment_W"])/sum(watts)-1)<1e-6
+            moment = sum((i+.5)*dz*p for i,p in enumerate(watts))
+            rise = answer["temperature_K"][-1]-sink
+            assert abs(rise-moment/(area*k))<1e-8
+            series.append(dict(count=count,rise_K=rise,location_bound_K=.5*dz*sum(watts)/(area*k)))
+        if sample is slab:
+            # Integral of (d-x) alpha exp(-alpha x) from 0 to d, alpha*d=1.
+            exact = power*1e-3*exp(-1)/(area*k)
+            errors = [abs(row["rise_K"]-exact) for row in series]
+            assert all(3.9 < a/b < 4.1 for a,b in zip(errors,errors[1:]))
+        print(json.dumps(dict(plate_power_W=sum(watts),plate_depth=series)))

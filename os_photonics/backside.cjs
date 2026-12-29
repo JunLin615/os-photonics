@@ -76,7 +76,7 @@ function backside(input,moments=false) {
   const extra={};
   if(input.layer_absorption!==undefined&&typeof input.layer_absorption!=='boolean')
     throw new RangeError('expected boolean layer_absorption');
-  if(input.layer_absorption){
+  if(input.layer_absorption||input.depth_cells!==undefined){
     // Mean coherent field plus an uncorrelated reverse illumination.
     const h=polarization==='s'?n0*Math.cos(angle):n0/Math.cos(angle);
     const residualPower=ratio*norm(firstReturn)*variance;
@@ -96,6 +96,51 @@ function backside(input,moments=false) {
     const closure=[sum(front_layers_A)-front_A,sum(back_layers_A)-back_A];
     if(!closure.every(Number.isFinite))throw new RangeError('nonfinite layer heat');
     Object.assign(extra,{front_layers_A,back_layers_A,layer_closure:closure});
+    if(input.depth_cells!==undefined){
+      const count=input.depth_cells;
+      if(!Number.isInteger(count)||count<1||count>4096)throw new RangeError("require 1 to 4096 depth cells");
+      const total_nm=[...layers,...back_layers].reduce((v,l)=>v+l.thickness_nm,d);
+      const dx=total_nm/count, fractions=Array(count).fill(0);
+      let start=0;
+      function deposit(length,loss){
+        const end=start+length;
+        if(!Number.isFinite(end)||(length>0&&end===start))throw Error("unresolved depth coordinate");
+        for(let j=Math.max(0,Math.floor(start/dx));j<count&&j*dx<end;j++){
+          const lo=Math.max(0,j*dx-start),hi=Math.min(length,(j+1)*dx-start);
+          if(hi>lo)fractions[j]+=loss(lo,hi);
+        }
+        start=end;
+      }
+      function face(stack,films,entry,reverseStack){
+        stack.fields.forEach((f,i)=>{
+          const length=films[i].thickness_nm,q=f.q,n=stack.indices[i+1];
+          if(!n[1])return deposit(length,()=>0);
+          const y=polarization==='s'?q:scale(mul(mul(n,n),[q[0],-q[1]]),1/norm(q));
+          const b=reverseStack?.fields[films.length-1-i];
+          const phase=x=>{
+            const t=2*Math.PI*x/wavelength_nm;
+            return scale([Math.cos(q[0]*t),Math.sin(q[0]*t)],Math.exp(-q[1]*t));
+          };
+          const work=(plus,minus)=>realInner(add(plus,minus),mul(y,add(plus,scale(minus,-1))))/h;
+          function flux(x){
+            const left=phase(x),right=phase(length-x);
+            const u=mul(f.forward_left,left),v=mul(f.backward_right,right);
+            if(!b)return entry*work(u,v)/ratio;
+            const a=mul(b.backward_right,left),c=mul(b.forward_left,right);
+            return work(add(u,mul(incomingMean,a)),add(v,mul(incomingMean,c)))+
+              residualPower*work(a,c)/ratio;
+          }
+          deposit(length,(l,r)=>flux(l)-flux(r));
+        });
+      }
+      face(front,layers,1,reverse);
+      deposit(d,(l,r)=>forwardPower*(-Math.expm1(exponent*((r-l)/d)))*
+        (Math.exp(exponent*(l/d))+back.R*P*Math.exp(exponent*((d-r)/d))));
+      face(back,back_layers,forwardPower*P);
+      const error=sum(fractions)-A;
+      if(!Number.isFinite(error))throw Error("nonfinite plate depth loss");
+      extra.depth={total_nm,spacing_nm:dx,fractions,closure:error};
+    }
   }
   return {...extra,
     method:'wrapped-cauchy-round-trip', R,T,A, front_A, substrate_A, back_A,
