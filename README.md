@@ -247,6 +247,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [rectphase](docs/rectphase.md) · Rectangular waveguide phase and delay / 矩形波导相位与延迟
 - [rectbound](docs/rectbound.md) · Open-guide variational bounds / 开放波导变分界
 - [crystalports](docs/crystalports.md) · Reverse incidence and biased returns / 晶体双向端口与偏置往返
 - [rectopen](docs/rectopen.md) · Flanged guide radiation and reception / 法兰波导收发

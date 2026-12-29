@@ -731,6 +731,11 @@ module.exports = {
     "description": "Open-guide variational bounds / 开放波导变分界",
     "guide": "docs/rectbound.md"
   },
+  "rectphase": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Rectangular waveguide phase and delay / 矩形波导相位与延迟",
+    "guide": "docs/rectphase.md"
+  },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",
     "description": "2D finite device absorption / 有限结构吸收",
