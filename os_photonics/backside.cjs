@@ -74,6 +74,8 @@ function backside(input,moments=false) {
     throw new RangeError('unresolved substrate power');
   }
   const extra={};
+  if(input.depth_sections!==undefined&&(typeof input.depth_sections!=='boolean'||
+      (input.depth_sections&&input.depth_cells===undefined)))throw Error("depth_sections requires depth_cells");
   if(input.layer_absorption!==undefined&&typeof input.layer_absorption!=='boolean')
     throw new RangeError('expected boolean layer_absorption');
   if(input.layer_absorption||input.depth_cells!==undefined){
@@ -107,12 +109,21 @@ function backside(input,moments=false) {
         elements.push({thickness_nm:length,fraction:power,nodal:[near,power-near]});
         moment_nm+=(total_nm-start-length)*power+length*near;
       }
-      function deposit(length,loss){
+      function deposit(length,loss,near){
         const end=start+length;
         if(!Number.isFinite(end)||(length>0&&end===start))throw Error("unresolved depth coordinate");
         for(let j=Math.max(0,Math.floor(start/dx));j<count&&j*dx<end;j++){
           const lo=Math.max(0,j*dx-start),hi=Math.min(length,(j+1)*dx-start);
-          if(hi>lo)fractions[j]+=loss(lo,hi);
+          if(hi>lo){
+            const power=loss(lo,hi);
+            fractions[j]+=power;
+            if(input.depth_sections){
+              const p=near?near(lo,hi):0;
+              if(!Number.isFinite(p))throw Error("nonfinite section power");
+              const element=elements.at(-1);
+              (element.sections??=[]).push({range_nm:[lo,hi],nodal:[p,power-p]});
+            }
+          }
         }
         start=end;
       }
@@ -137,26 +148,32 @@ function backside(input,moments=false) {
           const flux=x=>combine(phase(x),phase(length-x),work);
           // Integrate normal flux analytically. Traveling terms decay
           // exponentially. Mixed terms oscillate about the film center.
-          const t=2*Math.PI*length/wavelength_nm,a=t*q[0],z=t*q[1];
-          const decay=z?-Math.expm1(-2*z)/(2*z):1;
-          const crossWeight=Math.exp(-z)*(a?Math.sin(a)/a:1);
-          const mean=combine([1,0],[1,0],(u,v)=>{
-            const direct=work(u,[0,0])+work([0,0],v);
-            return decay*direct+crossWeight*(work(u,v)-direct);
-          });
+          function near(l,r){
+            const t=2*Math.PI*(r-l)/wavelength_nm,a=t*q[0],z=t*q[1];
+            const decay=z?-Math.expm1(-2*z)/(2*z):1;
+            const crossWeight=Math.exp(-z)*(a?Math.sin(a)/a:1);
+            const mean=combine(phase(l),phase(length-r),(u,v)=>{
+              const direct=work(u,[0,0])+work([0,0],v);
+              return decay*direct+crossWeight*(work(u,v)-direct);
+            });
+            return flux(l)-mean;
+          }
           const initial=flux(0);
-          record(length,initial-flux(length),initial-mean);
-          deposit(length,(l,r)=>flux(l)-flux(r));
+          record(length,initial-flux(length),near(0,length));
+          deposit(length,(l,r)=>flux(l)-flux(r),near);
         });
       }
       face(front,layers,1,reverse);
-      const tau=-exponent;
-      const mean=tau?-Math.expm1(-tau)/tau:1;
-      const outward=tau<1e-4?tau*(.5+tau*(-1/6+tau/24)):1-mean;
-      const inward=tau<1e-4?tau*(.5+tau*(-1/3+tau/8)):mean-P;
-      record(d,substrate_A,forwardPower*(outward+back.R*P*inward));
+      function nearSpacer(l,r){
+        const tau=-exponent*((r-l)/d);
+        const mean=tau?-Math.expm1(-tau)/tau:1;
+        const outward=tau<1e-4?tau*(.5+tau*(-1/6+tau/24)):1-mean;
+        const inward=tau<1e-4?tau*(.5+tau*(-1/3+tau/8)):mean-Math.exp(-tau);
+        return forwardPower*(Math.exp(exponent*(l/d))*outward+back.R*P*Math.exp(exponent*((d-r)/d))*inward);
+      }
+      record(d,substrate_A,nearSpacer(0,d));
       deposit(d,(l,r)=>forwardPower*(-Math.expm1(exponent*((r-l)/d)))*
-        (Math.exp(exponent*(l/d))+back.R*P*Math.exp(exponent*((d-r)/d))));
+        (Math.exp(exponent*(l/d))+back.R*P*Math.exp(exponent*((d-r)/d))),nearSpacer);
       face(back,back_layers,forwardPower*P);
       const error=sum(fractions)-A;
       const midpoint_nm=fractions.reduce((s,v,i)=>s+v*(count-i-.5)*dx,0);

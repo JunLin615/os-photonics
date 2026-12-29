@@ -136,3 +136,50 @@ def plate_interfaces(result, *, power_W, area_m2, k_W_mK, rear_K, source,
         T = entry
     return dict(source=source,faces_K=faces[::-1],front_out_W=front,rear_out_W=rear,
                 front_residual_K=None if front_K is None else T-front_K-front*front_m2K_W/area_m2)
+
+
+def plate_peak(result, **boundary):
+    """Enclose the peak with interface values and one-sided thermal tangents."""
+    original = result["depth"]["elements"]
+    count = len(original)
+    config = dict(boundary)
+    k = config.pop("k_W_mK")
+    contacts = config.pop("contacts_m2K_W", None)
+    if contacts is None:
+        contacts = [0.]*(count-1)
+    if len(k)!=count or len(contacts)!=count-1:
+        raise ValueError("expected properties per original layer")
+    layers, conductivity, gaps, labels = [], [], [], []
+    for i,layer in enumerate(original):
+        length = layer["thickness_nm"]
+        sections = layer.get("sections") or [dict(range_nm=[0.,length],nodal=layer["nodal"])]
+        end = 0.
+        for j,part in enumerate(sections):
+            lo, hi = part["range_nm"]
+            if abs(lo-end) > 1e-9*length:
+                raise ValueError("missing section coverage")
+            if i or j:
+                gaps.append(0. if j else contacts[i-1])
+            end = hi
+            labels.append(dict(layer=i,range_nm=[lo,hi]))
+            layers.append(dict(thickness_nm=hi-lo,nodal=part["nodal"],fraction=sum(part["nodal"])))
+            conductivity.append(k[i])
+        if abs(length-end)>1e-9*length:
+            raise ValueError("incomplete optical layer")
+    mesh = dict(result,depth=dict(result["depth"],elements=layers))
+    solution = plate_interfaces(mesh,k_W_mK=conductivity,contacts_m2K_W=gaps,**config)
+    current = -solution["front_out_W"]
+    lower = max(max(row) for row in solution["faces_K"])
+    ceilings = []
+    for layer, pair, value in zip(layers,solution["faces_K"],conductivity):
+        heat = layer["fraction"]*config["power_W"]
+        upper = max(pair)
+        if current < 0 < current+heat:
+            # Local tangent intersection at the source centroid.
+            fraction = layer["nodal"][1]/layer["fraction"]
+            R = layer["thickness_nm"]*1e-9/(value*config["area_m2"])
+            upper = max(upper,pair[0]-R*current*fraction)
+        ceilings.append(upper)
+        current += heat
+    return dict(peak_K=[lower,max(ceilings)],section_solution=solution,
+                possible_sections=[label for label,u in zip(labels,ceilings) if u>=lower])

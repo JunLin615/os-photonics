@@ -158,3 +158,28 @@ expected = 10*area/(3e-5+4*contact+sum(l["thickness_nm"]*1e-9/(i+1)
 assert abs(dark["rear_out_W"]/expected-1)<1e-12 and dark["front_out_W"]<0
 print(json.dumps(dict(interface_jump_K=jump,front_fixed_W=fixed["front_out_W"],
                       rear_fixed_W=fixed["rear_out_W"])))
+
+
+# Equal baths with exponential loss give an interior maximum.
+from math import log
+from os_photonics.depth import plate_peak
+x = -log(1-exp(-1))
+reference_peak = sink+power*1e-3*(1-exp(-x)-(1-exp(-1))*x)/(area*k)
+widths = []
+with session() as run:
+    for count in (4,16,64):
+        resolved = run(dict(slab,depth_cells=count,depth_sections=True))["result"]
+        peak = plate_peak(resolved,power_W=power,area_m2=area,k_W_mK=[k],rear_K=sink,
+                          front_K=sink,source="synthetic equal baths")
+        low, high = peak["peak_K"]
+        widths.append(high-low)
+        assert low <= reference_peak <= high
+        assert any(row["range_nm"][0] <= x*1e6 <= row["range_nm"][1]
+                   for row in peak["possible_sections"])
+    assert widths[2]<widths[1]<widths[0]
+    coated_depth = run(dict(coated,depth_cells=32,depth_sections=True))["result"]
+    endpoint = plate_peak(coated_depth,**settings)["peak_K"]
+    assert abs(endpoint[0]-endpoint[1])<1e-12
+    assert abs(endpoint[0]-uniform["faces_K"][0][0])<1e-10
+print(json.dumps(dict(peak_K=peak["peak_K"],exact_peak_K=reference_peak,
+                      possible_sections=peak["possible_sections"],widths_K=widths)))
