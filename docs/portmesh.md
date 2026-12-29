@@ -141,8 +141,8 @@ vacuum impedance Z₀ and complex peak fields. Net flux or the mapped
 field norm cannot establish this bound. Without B a partial window
 returns missing_exterior_limit and withholds intervals. Other statuses
 are complete, conditional and no_resolved_modes. The intervals exclude
-measurement noise, reconstruction and modal solver errors. Position
-error is excluded unless center_error_nm is specified below.
+reconstruction and modal solver errors. Position and measurement errors
+require explicit bounds as described below.
 
 Let w=(Hy,−Hx). Use the target real modes and power Gram matrix G of
 vectorlaunch. For mode i take the electric dual eᵢ from row i of G⁻¹
@@ -183,8 +183,8 @@ zero signed flux yet projects about 0.134 W in each direction.
 的影响见 coverage。用 exterior_norm_limit_W 和 source 给出上式中正定
 横向电磁场范数的独立上限 B。净通量或已测场本身不能提供这个上限。
 部分覆盖且缺少 B 时返回 missing_exterior_limit，不给出区间。
-其余状态为 complete、conditional 和 no_resolved_modes。区间不包含测量、重建及模式求解误差。
-默认未计配准误差，另见下文。
+其余状态为 complete、conditional 和 no_resolved_modes。区间不包含重建及模式求解误差。
+配准和测量误差需另给上限，见下文。
 
 沿用目标模式功率矩阵 G，分别用逆矩阵第 i 行组合电场、第 i 列组合磁场。
 在未测区按上式积分得到 sensitivity_gram。单模正反向振幅各落在以补零
@@ -218,8 +218,8 @@ The entire window must stay inside the receiver at every allowed
 position. Omission means a fixed specified position. When there is no
 credible position limit, do not interpret the fixed-position result as
 a bound on the physical signal. Translations move all measured complex
-fields rigidly. This model excludes rotation, scale, axial phase changes
-and uncertainty of the measured values.
+fields rigidly. This model excludes rotation, scale and axial phase changes.
+For measured field errors use measurement_error below.
 
 A source control edge meeting a target control edge changes the overlap
 formula. In each axis partition the entire error interval at all such
@@ -269,7 +269,7 @@ two-mode fields at off-vertex translations.
 横向绝对误差上限。coverage.source 记录位置界及窗外范数界的依据。
 全部允许位置都必须使源矩形留在接收面内。省略时按固定位置处理；
 若位置误差未知，不能将固定位置结果当作实际读数的保证。只考虑复场整体
-刚性平移，不含旋转、尺度、轴向相位变化及测量噪声。
+刚性平移，不含旋转、尺度、轴向相位变化。测量误差另见下节。
 
 在两个方向分别用源和目标控制区边缘对齐的位置切分误差范围。上述候选
 坐标同时覆盖两族交错网格。每个小矩形内相交面积为双线性函数，故测量
@@ -288,3 +288,89 @@ launch 与 sensitivity_gram 保持名义中心结果。registration 分方向给
 达到 0.0166703 W，两端分别为 0.00416756 和 0.0125027 W。计入 0.001 W
 窗外范数界后，正向区间为 [0.00110153,0.0257541] W。测试用离散 TE10
 解析场及二维误差范围内非顶点位置的双模复场另行核验。
+
+## Bounded complex sample errors / 复场采样误差界
+
+```js
+const portmesh=require('./os_photonics/portmesh.cjs');
+const grid=(w,h,a)=>Array.from({length:h},()=>Array.from({length:w},()=>[a,0]));
+const p={source:'synthetic strip',wavelength_nm:1000,spacing_nm:250,field_spacing_nm:250,
+  index_grid:Array.from({length:4},()=>Array(6).fill(1.5)),
+  fields:{Ex_V_m:grid(1,5,0),Hy_A_m:grid(1,5,0),Ey_V_m:grid(2,4,1e7),Hx_A_m:grid(2,4,-4e4)},
+  coverage:{center_nm:[-125,0],center_error_nm:[375,0],exterior_norm_limit_W:0.001,registration_source:'synthetic stage',
+    exterior_source:'synthetic exterior',measurement_error:{norm_limit_W:0.001,source:'synthetic sample error'}}};
+const r=portmesh(p);
+console.log(r.coverage.measurement_error,r.coverage.forward_W);
+```
+
+Use coverage.measurement_error for a deterministic bound on additive
+errors of the original complex samples. This also works on a full grid
+with center_nm=[0,0]. Supply its own source and norm_limit_W = Bₘ.
+Use the original transverse peak phasors and control areas Aₛ in m²
+including boundary half widths. Sum over both staggered families with
+(E,w) = (Ex,Hy) or (Ey,−Hx) and vacuum impedance Z₀.
+
+    Σₛ Aₛ (|δEₛ|²/Z₀ + Z₀ |δwₛ|²) / 4 ≤ Bₘ .
+
+This limits the combined complex error, including phase and amplitude.
+It is a squared-norm budget in W. A noise RMS or a measured flux alone
+does not establish this limit. Errors can be correlated. If omitted,
+the intervals condition on exact reported samples. Keep the trace source
+at top level. Within coverage, registration_source and exterior_source
+can identify separate evidence for position and exterior bounds. Each
+falls back to coverage.source when omitted.
+
+A single sample value is used over its whole control area. For each
+receiver dual eᵢ,wᵢ from the partial-coverage calculation, average its
+piecewise constant values over that source support to obtain ēᵢₛ,w̄ᵢₛ.
+This is the adjoint of the area transfer under the area-weighted norms.
+The measurement sensitivity matrix is
+
+    Jᵢⱼ = Σₛ Aₛ (ēᵢₛ ēⱼₛ/Z₀ + Z₀ w̄ᵢₛ w̄ⱼₛ) / 4 .
+
+Averaging before squaring retains cancellation across receiver cells
+covered by the same sample. For fixed registration the single-mode error
+radius √(Bₘ Jᵢᵢ) is attainable by errors proportional to these averaged
+duals with appropriate impedance factors. Under translation the averages
+are bilinear on each partition rectangle. Jᵢᵢ and tr(M J) are convex
+quadratic forms of those averages for a positive power metric M. Their
+maxima therefore occur at partition vertices. measurement_error lists
+the worst diagonal and trace with locations and gives per-mode and
+joint amplitude radii. The joint trace estimate can be conservative.
+
+Add the measurement radius to T in the translation formulas above.
+The worst registration change, exterior sensitivity and sample error
+sensitivity need not occur at the same pose. The resulting sum is a
+safe enclosure for the stated model without assuming independent noise.
+The nominal launch remains unchanged. On a partial window with missing
+exterior evidence, the sample-error diagnostics remain available and
+the full signal stays unresolved. The reconstruction does not address
+unknown variations within one sample area.
+
+The synthetic strip has a sample error radius of 0.0189152 √W at
+Bₘ=0.001 W. Its combined forward interval is approximately
+[0.000203749,0.0321829] W. The test independently averages the TE10
+sine over 500 nm source supports on a 250 nm receiver and constructs a
+purely imaginary error reaching the predicted bound. It also checks
+both field families with two modes and two-axis registration errors.
+
+在 coverage 内提供 measurement_error，给出原始复场样本的加性误差上限
+norm_limit_W 及独立来源 source。完整网格可设置 center_nm=[0,0]。
+按上式在两族交错控制区上联合计算，面积单位 m²，边缘取半宽。此量是以 W
+计的确定性范数平方界，允许相关的幅度和相位误差。仅有均方根噪声或净通量
+不能确定它。省略时以所报样本准确为条件。顶层 source 保留场数据来源，
+coverage 内的 registration_source 和 exterior_source 分别标注配准与窗外界
+依据，省略时沿用 coverage.source。
+
+一个样本覆盖多个接收网格时，共享同一复数误差。因此先在源控制区上平均
+接收对偶，再按上式求 J。先平均再平方可以保留相消。固定位置下单模半径
+√(Bₘ Jᵢᵢ) 可达到。平移时，对偶平均量在每个分区内为双线性，所需对角元和
+正功率度量下的迹都是这些量的凸二次型，故在分区顶点取最大值。结果保留各项
+最坏位置、逐模及联合振幅半径。将采样半径加到上一节公式的 T 上即可得到
+联合区间。各项最坏位置不必相同，不假定误差统计独立。
+
+名义 launch 不变。部分覆盖缺少窗外依据时，仍报告采样误差贡献，不给出完整
+信号区间。不包含采样控制区内部的未知细节。合成窄条例的测量误差上限为
+0.001 W，振幅半径约 0.0189152 √W，联合正向区间约为
+[0.000203749,0.0321829] W。测试另按 TE10 正弦场独立计算粗网格控制区
+平均值，构造达到上界的纯虚数误差，并核对双模与二维配准误差。
