@@ -268,3 +268,28 @@ spectrometer, simulate filter roll-off or establish the assumed precision.
 每段至少 10 nm 且占参考电子率至少 1%。表中 conditional_floor 以各段
 分别取得指定精度为条件。若实测比例不落在假设范围，不能沿用该值。
 程序验证 8 格小例的所有切分与直接排序积分，并拒绝缺测或不连续的网格。
+
+### Simultaneous count intervals / 同时计数界限
+
+The same window_plan.py example accepts counts in plan() instead of
+center and error. Supply source, alpha, model="ideal_split_poisson",
+profile_matched=true, fixed_exposure=true, and bins in exact wavelength
+order with range_nm, p_e and s_e (nonnegative integers), saturated=false.
+Require independent ideal Poisson splitting into two reference ports,
+matched electron response, no dark/read noise or leakage, and the same
+known total spectral profile as the exported reference. These are
+physical assumptions, not properties inferred from the count ratio.
+
+Conditioning on the total K in any fixed interval gives a binomial p
+count. Use the two-sided Hoeffding radius
+sqrt(log(n(n+1)/alpha)/(2K)), or [0,1] if K=0. Union over all n(n+1)/2
+candidate intervals before choosing the cuts. With the optical bounds
+and profile taken as given, the confidence_floor values have simultaneous
+coverage at least 1−alpha for that single exposure. This does not cover
+selection across repeated exposures, adaptive stopping, uncertain
+spectral registration or an unknown total spectrum.
+
+先固定曝光，在 n 个原始谱格上同时计数，再允许根据读数选择合并方式。
+联合界覆盖所有连续区间，避免只给最终选出的几个波段计算置信度。
+脚本用三组彼此独立的假设曝光量演示，输入取理想期望值四舍五入。
+不是随机样本或实测，也没有保证增加计数一定让某一次的下界变高。
