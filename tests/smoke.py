@@ -294,3 +294,14 @@ assert 0.002 < coherent["missing_W_m"] < 0.003
 assert abs(by_name["voxelheat"]["volume"]["total_W"] / 3.877215634e-12 - 1) < 1e-8
 assert by_name["portfit"]["heldout_rms"] < 1e-12
 assert abs(by_name["detector"]["active_W"] - 1.6) < 1e-12
+
+small = dict(task="select", request=examples["film"], paths=[["R"], ["T"]])
+selected = solve(small)
+assert selected["input"] == examples["film"]
+assert selected["selected"][0]["value"] == by_name["film"]["R"]
+assert selected["flags"]["balance_error"] == by_name["film"]["balance_error"]
+assert json.loads(subprocess.check_output([sys.executable, "-m", "os_photonics"],
+                                        input=json.dumps(small), text=True)) == selected
+outcomes = list(solve_iter([dict(small, paths=[["missing"]]), dict(small, echo=False, id="sample")]))
+assert not outcomes[0]["ok"] and outcomes[1]["ok"]
+assert "input" not in outcomes[1]["data"] and outcomes[1]["data"]["id"] == "sample"
