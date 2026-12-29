@@ -78,3 +78,33 @@ and mean power, excluding roundoff and modeling error.
 平均振幅的模平方也只有约 0.05094。单看 1 至 2 秒，平均振幅
 为负，两个端口预期电子数依次约 186.85、324.93，另约 488.22
 落在正交模式。tests/phaseface.cjs 用独立 Simpson 积分核对。
+
+## Bilinear cells / 矩形双线性插值
+
+To preserve a rectangular Q1 field, replace receiver_uv.triangles with
+receiver_uv.cells. Each cell lists vertex indices from bottom left in
+counterclockwise order. Supply up to 64 axis-aligned rectangles subject
+to the same area and nonoverlap tests. Both static and moving paths
+accept cells. The validation split checks geometry only. OPD within the
+cell is the tensor product interpolant, including the mixed u v term.
+
+```python
+q = dict(task="phaseface",source="synthetic twist",wavelength_nm=633,
+         orders=[[0,0]],opd_nm=[[0,0,0,0],[0,0,12,0]],
+         receiver_uv=dict(vertices=[[0,0],[1,0],[1,1],[0,1]],cells=[[0,1,2,3]]),
+         exposure=dict(times_s=[0,.001],window_s=[0,.001],clock="synthetic",
+                       interpolation="linear",theta_rad=0,rate_e_s=1e6))
+print(solve(q)["result"])
+```
+
+Integrate the vertical phase ramp by sinc. In the horizontal direction
+use four-point Gauss panels with phase variation ≤0.25 rad at both ends
+of the vertical coordinate, hence at every intermediate height. The same
+remainder formula as for time gives <9e−15 complex amplitude error for
+a unit square and <1.8e−14 power error before roundoff. These spatial
+terms are additional to time_error_bound. Above two million vertical
+segment evaluations per call the spatial solver raises an error.
+
+本例用四角数据保留混合项，平均复振幅约 0.99973733+0.01488466i，
+平均功率约 0.99977015。用单条对角线分割并线性插值会改变光程分布。
+[独立验证](piston.md)使用合成扭曲的时空矩，不推断未知的节点间运动。
