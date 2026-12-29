@@ -49,21 +49,37 @@ these contributions. Roundoff may give tiny negative values. balance_error
 ## Numerical limits
 
 Eliminating longitudinal components in Maxwell's equations gives a
-four-component Berreman system for [Ex,Ey,Z₀Hy,−Z₀Hx]. Evaluate each
-matrix exponential by scaling to infinity norm ≤ ½, a degree-16 Taylor
-series and repeated squaring. Match tangential fields by propagating the
-outgoing boundary basis backward. Forward products provide inverse
-estimates for checking conditioning. max_transfer_condition covers each
-layer and each suffix of the stack. boundary_condition refers to the
-two-by-two transmission solve. Both are infinity norm estimates.
+four-component Berreman system for [Ex,Ey,Z₀Hy,−Z₀Hx]. For each layer
+subdivide until the generator has infinity norm ≤ ½, then use a degree-16
+Taylor series for that short step. Express the step as a two-port
+scattering matrix in virtual waves with admittance Y_in at both faces.
+Pair equal steps recursively using the multiple-reflection sum
+(I − r_back,left r_front,right)⁻¹. Terminate at the physical exit,
+sweep reflections backward, then reconstruct interface fields forward.
+This avoids growing transfer products even with evanescent waves.
 
-The double-precision implementation rejects estimates above 10¹⁰ or
-more than 32 squarings. These are numerical guards. Errors can become
-significant earlier, particularly with thick evanescent or lossy layers,
-strong reflectors or large accumulated phases. Test sensitivity to layer
-splitting, compare [isotropic](../README.md) or normal limits, and retain
-the assumptions, indices, sources and diagnostics with the result. No
-measured data are used.
+Diagnostic scopes changed with this solver. max_transfer_condition now
+covers only short transfer steps, boundary_condition covers Y_in + Y_out,
+and max_feedback_condition covers transfer-to-scattering conversion and
+internal reflection solves. All are infinity norm estimates. A value
+above 10¹⁰ or more than 32 doublings per layer (layer_doublings) triggers
+rejection. These guards do not bound phase drift in long transparent paths,
+resonant enhancement or relative error near zeros. Transmission may
+underflow. Do not infer a delay or invert a nearly blocked channel.
+
+A synthetic regression uses the following modification of the first example.
+
+```js
+console.log(solve({...stack, incident_n:1.5, layers:[
+  {...stack.layers[0], n_o:[1.5,0.4], thickness_nm:10000}
+]}));
+```
+
+For x and y inputs R ≈ [0.004132, 0.026626] with ten doublings.
+Tests split this layer at 2713 nm and check weighted reciprocity at
+opposite angles. Independent references include an absorbing isotropic
+stack, a lossless tunnelling gap (relative transmission check), and a
+rotated three-layer polarizer at normal incidence. No measured data are used.
 
 ## 输入、归一化与数值限制
 
@@ -84,8 +100,19 @@ R、T、A 各列对应独立 x、y 入射。相干叠加须用前述端口导纳
 倏逝出射场的法向功率为零。layer_A 为每层法向能流下降量与入射能流
 之比，A 为总和。舍入可引起微小负值。能量闭合残差不能约束内部场误差。
 
-四分量 Berreman 法采用缩放、16 阶泰勒展开和重复平方求矩阵指数，从
-出射端反向匹配切向场。返回各层及各后缀组合的最大传输条件数估计和
-边界求解条件数估计，均用无穷范数。估计超过 10¹⁰ 或需平方超过 32 次
-则拒绝计算。厚损耗层、倏逝层、高反射与大相位路径可能更早失准。
-建议分层复算、检查极限解并保留输入、来源及诊断结果。本例无实测数据。
+四分量 Berreman 法将各层二分至生成矩阵无穷范数 ≤ ½，短段矩阵指数
+用 16 阶泰勒展开求得。两端使用相同的入射导纳构造虚拟行波，将短段
+转为双端口散射矩阵。每次倍增通过内部多次反射求和连接两个相同段，
+避免连乘指数增长的传输矩阵。接入实际出射导纳后反向求各界面反射，
+再正向重建各界面场。
+
+诊断范围已变更。max_transfer_condition 仅覆盖短段，boundary_condition
+对应两端导纳之和，max_feedback_condition 覆盖散射转换及内部反馈求解。
+无穷范数条件数估计超过 10¹⁰ 或单层倍增次数 layer_doublings 超过 32 则
+拒绝。此检查无法界定长程透明通道相位漂移、共振增强或零附近相对误差。
+极小透射可下溢，近截止透射通道不宜求逆或推算时延。
+
+上述第二例为合成厚层，倍增 10 次，反射率约为 [0.004132, 0.026626]。
+测试在 2713 nm 处分层复算并以相反入射角检查导纳加权互易性。独立对照
+包括各向同性吸收膜、无损倏逝隧穿透射相对误差及法向三层旋转偏振器。
+本例无实测数据。

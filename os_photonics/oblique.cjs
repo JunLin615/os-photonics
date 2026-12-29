@@ -22,17 +22,12 @@ const mul = (A,B) => matrix(A.length,B[0].length,(i,j)=>
   A[i].reduce((total,z,k)=>add(total,times(z,B[k][j])),Z));
 const norm = A => Math.max(...A.map(row=>row.reduce((s,z)=>s+abs(z),0)));
 
-function exp4(A) {
-  // Scale to norm <= 1/2 before summing the matrix exponential.
-  const count = Math.max(0,Math.ceil(Math.log2(2*norm(A))));
-  if (!(count<=32)) throw Error('unresolved phase scale');
-  const B = map(A,z=>scale(z,2**(-count)));
+function shortExp(B) {
   let term=identity(4), out=term;
   for (let j=1;j<=16;j++) {
     term=map(mul(term,B),z=>scale(z,1/j));
     out=sum(out,term);
   }
-  for (let j=0;j<count;j++) out=mul(out,out);
   return out;
 }
 
@@ -77,6 +72,54 @@ function condition(A,inverse) {
   return k;
 }
 
+const I=identity(2);
+const minus=(A,B)=>map(A,(z,i,j)=>sub(z,B[i][j]));
+function inverse2([[a,b],[c,d]]) {
+  const detInv=reciprocal(sub(times(a,d),times(b,c)));
+  return map([[d,scale(b,-1)],[scale(c,-1),a]],z=>times(z,detInv));
+}
+
+// Virtual ports share a real admittance Y, so each artificial interface
+// cancels. Propagate the full tangential state only across a short step.
+function scattering(G,Y,diag) {
+  const count=Math.max(0,Math.ceil(Math.log2(2*norm(G))));
+  if (!(count<=32)) throw Error('unresolved phase scale');
+  diag.layer_doublings.push(count);
+  const step=map(G,z=>scale(z,2**(-count)));
+  const F=shortExp(step);
+  const back=shortExp(map(step,z=>scale(z,-1)));
+  diag.max_transfer_condition=Math.max(diag.max_transfer_condition,condition(F,back));
+
+  const invY=inverse2(Y);
+  const W=matrix(4,4,(i,j)=>i<2?I[i][j%2]:scale(Y[i-2][j%2],j<2?1:-1));
+  const V=matrix(4,4,(i,j)=>j<2?scale(I[i%2][j],0.5):scale(invY[i%2][j-2],i<2?0.5:-0.5));
+  const M=mul(V,mul(F,W));  // [right+, right-] = M [left+, left-]
+  const block=(p,q)=>matrix(2,2,(i,j)=>M[i+p][j+q]);
+  const A=block(0,0), B=block(0,2), C=block(2,0), D=block(2,2);
+  let tb=inverse2(D);
+  diag.max_feedback_condition=Math.max(diag.max_feedback_condition,condition(D,tb));
+  let r=map(mul(tb,C),z=>scale(z,-1)), rb=mul(B,tb), t=sum(A,mul(B,r));
+  for (let j=0;j<count;j++) {
+    // Join identical two-ports. P and Q map left and right illumination
+    // respectively to the forward wave at their common interface.
+    const H=feedback(rb,r,diag);
+    const P=mul(H,t), Q=mul(H,mul(rb,tb));
+    const nextR=sum(r,mul(tb,mul(r,P)));
+    const nextTb=mul(tb,sum(tb,mul(r,Q)));
+    rb=sum(rb,mul(t,Q));
+    t=mul(t,P);
+    r=nextR;
+    tb=nextTb;
+  }
+  return {r,rb,t,tb};
+}
+
+function feedback(rb,r,diag) {
+  const M=minus(I,mul(rb,r)), H=inverse2(M);
+  diag.max_feedback_condition=Math.max(diag.max_feedback_condition,condition(M,H));
+  return H;
+}
+
 function flux(state,incident) {
   return array(2,j=>[0,1].reduce((p,i)=>{
     const [a,b]=state[i][j], [c,d]=state[i+2][j];
@@ -90,35 +133,32 @@ module.exports = function oblique({wavelength_nm:w, angle_deg:angle=0, incident_
       !Array.isArray(layers)) throw Error('positive wavelength, real positive ports and |angle| < 90 required');
   const s=n*Math.sin(angle*Math.PI/180);
   const incident=admittance(n,s), exit=admittance(ns,s);
-  const states=Array(layers.length+1);
-  states[layers.length]=[...identity(2),...exit];
-  let reverse=identity(4), forward=identity(4), maxCondition=1;
+  const end=sum(incident,exit), inverse=inverse2(end);
+  const diagnostics={max_transfer_condition:1,boundary_condition:condition(end,inverse),
+    max_feedback_condition:1,layer_doublings:[]};
+  const ports=layers.map(layer=>scattering(generator(layer,s,w),incident,diagnostics));
+  const rho=Array(layers.length+1), through=Array(layers.length);
+  rho[layers.length]=mul(inverse,minus(incident,exit));
+  // Load each layer with the reflection from everything to its right.
   for (let i=layers.length-1;i>=0;i--) {
-    const G=generator(layers[i],s,w);
-    const back=exp4(map(G,z=>scale(z,-1))), ahead=exp4(G);
-    reverse=mul(back,reverse);
-    forward=mul(forward,ahead);
-    maxCondition=Math.max(maxCondition,condition(back,ahead),condition(reverse,forward));
-    states[i]=mul(back,states[i+1]);
+    const L=ports[i], load=rho[i+1];
+    through[i]=mul(feedback(L.rb,load,diagnostics),L.t);
+    rho[i]=sum(L.r,mul(L.tb,mul(load,through[i])));
   }
-
-  // At the entrance A t = I+r and B t = Y0 (I-r).
-  const A=states[0].slice(0,2), B=states[0].slice(2);
-  const system=sum(mul(incident,A),B);
-  const [[a,b],[c,d]]=system;
-  const detInv=reciprocal(sub(times(a,d),times(b,c)));
-  const inverse=map([[d,scale(b,-1)],[scale(c,-1),a]],z=>times(z,detInv));
-  const boundaryCondition=condition(system,inverse);
-  const t=mul(inverse,sum(incident,incident));
-  const r=map(mul(A,t),(z,i,j)=>i===j?sub(z,O):z);
-  const R=flux([...r,...mul(incident,r)],incident);
-  const power=states.map(state=>flux(mul(state,t),incident));
-  const T=power.at(-1);
+  const r=rho[0], R=flux([...r,...mul(incident,r)],incident);
+  let f=I;
+  const power=[flux([...sum(I,r),...mul(incident,minus(I,r))],incident)];
+  for (let i=0;i<layers.length;i++) {
+    f=mul(through[i],f);
+    const b=mul(rho[i+1],f);
+    power.push(flux([...sum(f,b),...mul(incident,minus(f,b))],incident));
+  }
+  const t=mul(mul(inverse,sum(incident,incident)),f);
+  const T=flux([...t,...mul(exit,t)],incident);
   const layer_A=layers.map((_,i)=>power[i].map((p,j)=>p-power[i+1][j]));
   const absorbed=array(2,j=>layer_A.reduce((v,row)=>v+row[j],0));
   const balance_error=R.map((v,j)=>1-v-T[j]-absorbed[j]);
   if (![...balance_error,...T,...R,...t.flat(2),...r.flat(2)].every(Number.isFinite))
     throw Error('unresolved response');
-  return {r,t,R,T,A:absorbed,layer_A,balance_error,
-    diagnostics:{max_transfer_condition:maxCondition,boundary_condition:boundaryCondition}};
+  return {r,t,R,T,A:absorbed,layer_A,balance_error,diagnostics};
 };
