@@ -1,0 +1,53 @@
+'use strict'
+const wave=require('../os_photonics/cubewave.cjs')
+function check(ok,msg) { if(!ok) throw Error(msg) }
+function near(a,b,tol) { check(Math.abs(a-b)<tol, [a,b,tol].join(' ')) }
+const bar=(d,n=[1.8,.02],wavelength_nm=532)=>({wavelength_nm,pitch_nm:40/d,
+  cells:Array.from({length:2*d**3},(_,i)=>({ijk:[Math.floor(i/(d*d)),Math.floor(i/d)%d,i%d],n}))})
+
+// Electrostatic surface-charge energy of opposite unit square end caps.
+// Fold to one octant, integrate radius analytically, midpoint in angle.
+function prism(L) {
+  const step=Math.PI/4/4096
+  let sum=0
+  for(let j=0;j<4096;j++) {
+    const c=Math.cos((j+.5)*step),s=Math.sin((j+.5)*step),r=1/c,v=Math.hypot(L,r)
+    const self=r-(c+s)*r*r/2+c*s*r**3/3
+    const mutual=v-L-(c+s)*(r*v-L*L*Math.asinh(r/L))/2+
+      c*s*(v**3/3-L*L*v+2*L**3/3)
+    sum+=self-mutual
+  }
+  return sum*step*8/(2*Math.PI*L)
+}
+near(prism(1),1/3,1e-8)
+const nx=prism(2),t=.0002,chi=.001
+for(const a of [0,1]) {
+  const polarization=a?[0,1,0]:[1,0,0]
+  const r=wave({...bar(1,Math.sqrt(1+chi),2*Math.PI*40/t),polarization})
+  const E=r.moments[0].material_field[a][0]
+  near((Math.sin(t/2)/(t/2)/E-1)/chi,a?(1-nx)/2:nx,1e-6)
+  near(r.absorption_nm2,0,1e-20)
+  check(r.status==='computed','static limit')
+}
+const x=wave(bar(1)), y=wave({...bar(1),polarization:[0,1,0]}),fine=wave(bar(2))
+for(const r of [x,y,fine]) {
+  check(r.status==='computed'&&!r.diagnostics.grid_refinement_verified,'accuracy scope')
+  near(r.diagnostics.residual,0,1e-11)
+  near(r.extinction_nm2,r.scattering_nm2+r.absorption_nm2,1e-7)
+  near(r.moments.reduce((a,m)=>a+m.absorption_nm2,0),r.absorption_nm2,1e-10)
+}
+near(x.scattering_nm2,43.301813,1e-5)
+near(y.scattering_nm2,23.848677,1e-5)
+near(fine.absorption_nm2,61.598615,1e-5)
+function diagonal(sign) {
+  const input=bar(1)
+  input.cells[1].ijk=[1,sign,0]
+  return wave(input).moments[0].material_field[1][0]
+}
+check(diagonal(1)>0.01,'cross coupling')
+near(diagonal(1),-diagonal(-1),1e-12)
+near(wave(bar(1,1)).extinction_nm2,0,1e-20)
+check(wave({...bar(1),nodes:2}).status==='unresolved','poor quadrature')
+let rejected=false
+try {wave({...bar(1),cells:[{ijk:[0,0,0],n:1.4,fill:.2}]})} catch(e) {rejected=e instanceof RangeError}
+check(rejected,'partial volume')
