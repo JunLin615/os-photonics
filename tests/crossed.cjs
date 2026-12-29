@@ -78,7 +78,9 @@ const nearfield={source:'synthetic',incident_W_m2:1000,probes:[
   {x_nm:500/6,y_nm:-100,x_side:'-'},{x_nm:500/6,y_nm:-100,x_side:'+'},
   {x_nm:100,y_nm:-72.5,y_side:'-'},{x_nm:100,y_nm:-72.5,y_side:'+'}]}
 const index=[2.4,0.1], patterned={...pattern,indices:[[1,index,1],[1,index,index],[1,1,1]]}
-const audit=crossed({...patterned,nearfield:{...nearfield,compare_harmonics:2}}).nearfield
+const partition={x_nm:[-250,60,110,250],y_nm:[-217.5,-95,-45,217.5]}
+const volume={origin_m:[0,0,0],atol:0.01}
+const audit=crossed({...patterned,nearfield:{...nearfield,partition,volume,compare_harmonics:2}}).nearfield
 const fine=crossed({...patterned,nearfield:{...nearfield,subpixels:8,z_intervals:16}}).nearfield
 check(Math.abs(fine.volume_error)<Math.abs(audit.volume_error)/3 &&
   Math.abs(fine.operator_error)<Math.abs(audit.operator_error)/8,'volume and operator convergence')
@@ -116,4 +118,52 @@ for (const invalid of [{probes:[{x_nm:500/6,y_nm:-72.5,x_side:'-',y_side:'+'}]},
   try { crossed({...patterned,nearfield:{...nearfield,...invalid}}) }
   catch (e) { rejected=e instanceof RangeError }
   check(rejected,'invalid near field')
+}
+
+// The central box straddles the L corner. Its lossy area is exactly
+// 50² - (110-500/6)(95-435/6) = 1900 nm². In the weak absorption
+// limit the unit incident wave is undisturbed at leading order.
+const probe={source:'synthetic',incident_W_m2:1000,partition}
+const small=1e-6
+const weak=crossed({...patterned,indices:patterned.indices.map(row=>
+  row.map(n=>n===index?[1,small]:1)),nearfield:probe}).nearfield.partition
+const limit=4*Math.PI*80/(600*Math.cos(19*Math.PI/180))*1900/(500*435)
+near(weak.A[1][1]/small,limit,3e-8)
+
+const area=audit.partition, higher=audit.refinement.partition
+near(area.operator_error,0,1e-12)
+near(area.sample_error,0,1e-12)
+near(higher.operator_error,0,1e-12)
+check(area.A[0][2]===0 && higher.A[0][2]===0,'nonabsorbing region')
+const refined=crossed({...patterned,nearfield:{...probe,subpixels:8}}).nearfield.partition
+near(refined.A,area.A,1e-13)
+check(refined.xy_error.l1<area.xy_error.l1/3,'lateral midpoint integration')
+check(higher.harmonic_change.delta[1][1]>0.001 &&
+  Math.abs(area.xy_error.delta[1][1])<0.0001 &&
+  Math.abs(area.z_change.delta[1][1])<2e-6,'corner-area truncation dominates')
+
+// Clip the exported volume independently in SI, including fractional
+// thermal cells at the sides of the box. Do not alter its existing gate.
+const {origin_m,spacing_m,shape,generation_W_m3}=audit.heat.grid
+function overlap(i,axis,lo,hi) {
+  const a=origin_m[axis]+i*spacing_m[axis]
+  return Math.max(0,Math.min(a+spacing_m[axis],hi*1e-9)-Math.max(a,lo*1e-9))
+}
+const watts=generation_W_m3.reduce((s,q,k)=>s+q*spacing_m[2]*
+  overlap(k%shape[0],0,60,110)*overlap(Math.floor(k/shape[0])%shape[1],1,-95,-45),0)
+near(watts/audit.incident_cell_W,area.sampled_A[1][1],1e-13)
+near(area.power_W[1][1]/audit.incident_cell_W,area.A[1][1],1e-13)
+
+// Co-translate pattern and partition through two seams and offset the
+// arbitrary partition origin by another period. All absorbed powers repeat.
+const moved=crossed({...patterned,shift_x_nm:320,shift_y_nm:-240,
+  nearfield:{...probe,partition:{x_nm:partition.x_nm.map(x=>x+820),
+    y_nm:partition.y_nm.map(y=>y-675)}}}).nearfield.partition
+near(moved.A,area.A,1e-11)
+near(moved.sampled_A,area.sampled_A,1e-11)
+for (const bad of [[-250,0,0,250],[0,400]]) {
+  let rejected=false
+  try { crossed({...patterned,nearfield:{...probe,partition:{...partition,x_nm:bad}}}) }
+  catch (e) { rejected=e instanceof RangeError }
+  check(rejected,'overlap or incomplete period')
 }
