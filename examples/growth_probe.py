@@ -79,3 +79,22 @@ for fixed in (True,False):
         assert result["status"] == "excluded"
     print(json.dumps(dict(substrate_reference=fixed,ports=[f["value"] for f in frames],
                           status=result["status"],margin=two["margin"])))
+
+
+# A rectangular exposure integrates the reference arm, without reducing
+# either arm's own intensity. All motion values are synthetic.
+for h in (75,150):
+    motion = dict(history_s_nm=[[0,-h],[.5,h],[1,-h]], source="synthetic",
+                  clock="common",frame="normal vacuum reference",positive="away",
+                  window_s=[0,1],interpolation="linear")
+    swept = [dict(s,reference_motion=motion) for s in steps]
+    two = solve(dict(case,observations=fit+swept,plan=dict(stage=1,count=2)))["result"]["design"]
+    assert (two["status"] == "separated") == (h==75)
+    dc = (1+power(600)["R"])/4
+    limit = 4*math.pi*h/600
+    contrast = math.sin(limit)/limit
+    frames = [dict(swept[i],split="fit",value=dc+contrast*(port(i)-dc)) for i in (1,2)]
+    fit_result = solve(dict(case,observations=fit+frames))["result"]
+    assert fit_result["boxes"]
+    assert any(b["range_nm"][0][0]<50 for b in fit_result["boxes"]) == (h==150)
+    print(json.dumps(dict(reference_peak_nm=h,margin=two["margin"],dc=dc)))

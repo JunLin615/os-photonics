@@ -226,3 +226,27 @@ Unknown phase, substrate motion or partial coherence require other models.
 由独立 Airy 公式生成 0.541359、0.279233 两个读数，只余 110 nm
 附近，另用 530 nm 留出。若生成时忽略两程参考面修正，误给
 0.168594、0.498889，将导致错误排除所有解。
+
+### Moving reference / 有限曝光下的参考镜
+
+Optionally supply reference_motion on a fringe row, using the
+[piston](piston.md) history_s_nm, source, clock, frame, positive,
+window_s, interpolation and optional motion_bound. Assume a separate
+normally reflecting reference in vacuum and synchronized rectangular
+exposure. Use each ray's own wavelength. The sample is stationary
+throughout the exposure. No offset search here. Missing coverage
+or unspecified intersample motion rejects the request. Without this
+field the reference is stationary.
+
+With S = r exp(−2i kz D) and C the time average of exp(4πiz/λ)
+in the reference arm, use
+
+    F = (1+R+2 Re[S conj(C exp(iθ))])/4
+
+Keep the reference intensity even when C vanishes. A bounded
+acceleration propagates the piston coherence disk through the cross term.
+
+同一脚本加上 0 至 1 s 一整周期三角波，600 nm 下 ±75 nm 对应
+C=2/π，两次读数的最小间隔仍有约 0.03017。±150 nm 对应 C=0，
+任一相位都得到 (1+R)/4，双读数不能排除薄膜的低厚度分支。
+两种运动平均位移均为零。镜位移正向远离分束器，参考光相位增加。
