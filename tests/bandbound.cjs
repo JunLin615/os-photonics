@@ -63,3 +63,23 @@ const counted=solve({...beam,receiver:{...receiver,quantum_efficiency:{source:'f
 check(Math.abs(counted.incident_W-.02)<1e-12)
 check(Math.abs(counted.channels[1].incident_W-.01)<1e-12)
 check(counted.transmitted_e_s[0]>counted.channels.reduce((s,r)=>s+r.transmitted_e_s[0],0))
+
+const footprints=beam.channels.map((c,i)=>({...c,xy_mm:[i,0],radius_mm:.125}))
+const spots=s=>solve({...beam,channels:footprints,layer_slope_nm_per_mm:[s]})
+check(spots(0).channel_gain===common.channel_gain&&spots(.8).channel_gain===0)
+const narrow=spots(.2)
+check(narrow.mean_T[0]>.859&&spots(.4).mean_T[0]<.859)
+check(Math.abs(narrow.channel_gain-.75*common.channel_gain)<1e-11)
+// Linear perturbations at the far edges, separated by 1.25 mm.
+for(let a=-8;a<=8;a++)for(let b=-8;b<=8;b++)if(Math.abs(a-b)<=4){
+  const value=(airy(0,415+a/16,600)+airy(60,415+b/16,600))/2
+  check(value>=narrow.mean_T[0]&&value<=narrow.mean_T[1])
+}
+const split=solve({...beam,channels:[...footprints,...footprints],layer_slope_nm_per_mm:[.2]})
+check(Math.abs(split.channel_gain-narrow.channel_gain)<1e-13)
+for(const param of [{channels:footprints},{layer_slope_nm_per_mm:[0]},
+  {channels:footprints,layer_slope_nm_per_mm:[-.1]}]){
+  let rejected=false
+  try{solve({...beam,...param})}catch{rejected=true}
+  check(rejected)
+}

@@ -923,3 +923,10 @@ assert .22 < pixel["selected_nm2"]-exact["selected_nm2"] < .23
 shared_band = solve({"task":"bandbound","stack":{"layers":[{"n":1.6,"thickness_nm":415}],"substrate_n":1},"range_nm":[599.99,600.01],"method":"affine","layer_radius_nm":[0.5],"channels":[{"angle_deg":0,"weight":1,"polarization":"s"},{"angle_deg":60,"weight":1,"polarization":"s"}],"max_intervals":3})["result"]
 assert shared_band["independent_lower"] < .858 < .859 < shared_band["mean_T"][0]
 assert .00162 < shared_band["channel_gain"] < .00163
+
+spot_case = {"task":"bandbound","stack":{"layers":[{"n":1.6,"thickness_nm":415}],"substrate_n":1},"range_nm":[599.99,600.01],"method":"affine","layer_radius_nm":[0.5],"channels":[{"angle_deg":0,"weight":1,"polarization":"s"},{"angle_deg":60,"weight":1,"polarization":"s"}],"max_intervals":3}
+for i, row in enumerate(spot_case["channels"]):
+    row.update(xy_mm=[i, 0], radius_mm=.125)
+ranges = solve([dict(spot_case, layer_slope_nm_per_mm=[g]) for g in (.2, .4, .8)])
+assert ranges[0]["result"]["mean_T"][0] > .859 > ranges[1]["result"]["mean_T"][0]
+assert ranges[2]["result"]["channel_gain"] == 0
