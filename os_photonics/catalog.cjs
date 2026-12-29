@@ -411,6 +411,16 @@ module.exports = {
     "description": "Focused sphere multipoles / 聚焦球多极展开",
     "guide": "docs/miefocus.md"
   },
+  "interfacebody": {
+    "group": "Scattering / 散射",
+    "description": "Dipole feedback near a substrate / 基底附近的偶极反馈",
+    "guide": "docs/interfacebody.md"
+  },
+  "conical": {
+    "group": "Scattering / 散射",
+    "description": "Conical multilayer grating / 锥形入射多层条纹光栅",
+    "guide": "docs/conical.md"
+  },
   "modes": {
     "group": "Modes and ports / 模式与端口",
     "description": "TE and TM slab modes / 平板模式",
@@ -605,6 +615,11 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "Radiation recoupling in cascaded slabs / 平板级联辐射回耦",
     "guide": "docs/slabcircuit.md"
+  },
+  "rectvector": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Fourier vector rectangle modes / 矩形芯矢量谐波模式",
+    "guide": "docs/rectvector.md"
   },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",

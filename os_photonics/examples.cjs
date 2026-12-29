@@ -2,6 +2,9 @@
 
 // Public synthetic requests. Keep each independent of local files and network.
 module.exports = {
+  interfacebody: {"task":"interfacebody","semiaxes_nm":[12,8,6],"n":[1.55,0.02],"wavelength_nm":800,"substrate_n":1.5,"height_nm":40,"angle_deg":30,"polarization":"p"},
+  rectvector: {"task":"rectvector","wavelength_nm":1000,"spacing_nm":250,"n_core":2,"n_clad":1.45,"core_cells":[3,1],"padding_cells":[2,2]},
+  conical: {"task":"conical","wavelength_nm":600,"period_nm":900,"angle_deg":25,"azimuth_deg":55,"thickness_nm":140,"fill":0.5,"ridge_n":[1.5,0.03],"groove_n":1,"harmonics":4},
   miefocus: {"task":"miefocus","wavelength_nm":532,"radius_nm":60,"n":[1.5,0.01],"basis":"radial","na":0.8,"source":"synthetic","power_W":0.001},
   voxfocus: {"task":"voxfocus","device":{"wavelength_nm":532,"pitch_nm":30,"cells":[{"ijk":[0,0,0],"n":[1.5,0.02]}]},"source":"synthetic","power_W":0.001,"na":0.8},
   slabcircuit: {"task":"slabcircuit","wavelength_nm":1000,"n_core":1.6,"n_clad":1,"n_defect":1.8,"thickness_nm":300,"length_nm":200,"core_cells":3,"length_cells":3,"gap_cells":2,"padding_cells":[]},

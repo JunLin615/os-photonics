@@ -20,6 +20,11 @@ synthetic inputs. A test can pass by correctly identifying a failure.
 
 | Script | Observable and comparison | Main limit |
 |---|---|---|
+| [Focused sphere](../benchmarks/focused_sphere.py) | Radial and azimuthal pupils, dipoles against vector spherical harmonics | Centered, axisymmetric |
+| [Focused volume](../examples/focused_volume.py) | Internal Joule integral and external absorption, source centroid and receiver shift versus mean temperature | Uniform thermal host, insulated sides |
+| [Conical](../tests/conical.cjs) | Complex order amplitudes against weak-contrast perturbation and planar limits | Check harmonic convergence per device |
+| [Rectangular guide](../tests/rectvector.cjs) | Fourier vector modes against homogeneous PEC box and staggered grid | Enclosure is physical, not an open boundary |
+| [Interface dipole](../tests/interfacebody.cjs) | Supercritical collection and reflected field against reciprocal illumination and image limit | No near-contact multipoles |
 | [Detector redesign](../examples/detector_redesign.py) | 32 layers, pump angle and thickness rectangles, signal spectral integral and independent table reader with --export | Nominal table at 45° only |
 | [Multiangle](../examples/multiangle.py) | 36 layers, 40° receiver challenge, finite source linewidth and rear admittance matching | Hypothetical materials, no manufacturing evidence |
 | [Joint calibration](../examples/calibrated_dichroic.py) | Shared wavelength offset and independent ellipsometry rows | Discrete hypotheses for one specimen |
