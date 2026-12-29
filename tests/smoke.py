@@ -706,3 +706,8 @@ watched = [dict(row, gain=[.95, 1.05], monitor=dict(
     for row in sequential["observations"]]
 region = solve(dict(sequential, observations=watched))["result"]
 assert .007 < region["powers_mW"][1][0] < .0071
+
+windows = examples["bandwindows"]
+assert abs(by_name["bandwindows"]["mean_T"][1] - .0301) < 1e-10
+single = solve(dict(windows, readings=windows["readings"][:1]))["result"]
+assert single["mean_T"] == [0, 1]
