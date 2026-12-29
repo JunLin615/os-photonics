@@ -1,4 +1,5 @@
 "use strict"
+const piston=require("./piston.cjs")
 const phasefit=require("./phasefit.cjs")
 const label=x=>typeof x==="string"&&x.trim()
 const turns=2*Math.PI
@@ -23,11 +24,12 @@ module.exports=function fringes({source,frame,positive,range_nm,stationary,chann
   let regions=[range_nm],used=0
   const reports=[],ids=new Set()
   for(const c of channels){
-    const {id,wavelength_nm:w,zero_rad:z,zero_error_rad:e,calibration,frames,cross_limit_W}=c
+    const {id,wavelength_nm:w,zero_rad,zero_error_rad,calibration,frames,cross_limit_W,motion}=c
+    let z=zero_rad,e=zero_error_rad
     ok(label(id)&&!ids.has(id)&&label(calibration)&&Number.isFinite(w)&&w>0&&
       Number.isFinite(z)&&Math.abs(z)<1e5&&Number.isFinite(e)&&e>=0&&
       Object.keys(c).every(k=>["id","wavelength_nm","zero_rad","zero_error_rad",
-        "calibration","frames","cross_limit_W"].includes(k)),
+        "calibration","frames","cross_limit_W","motion"].includes(k)),
       "Supply calibrated phases at fixed vacuum wavelengths")
     ids.add(id)
     const p=w/2
@@ -36,6 +38,32 @@ module.exports=function fringes({source,frame,positive,range_nm,stationary,chann
     const fit=phasefit({source,stationary,frames,cross_limit_W})
     const row={id,fit,period_nm:p}
     reports.push(row)
+    if(motion!==undefined){
+      ok(motion?.repeated===true&&motion.frame===frame&&
+        Object.keys(motion).every(k=>["repeated","source","clock","frame","positive",
+          "history_s_nm","interpolation","window_s","motion_bound"].includes(k)),
+        "Require the same relative motion and exposure for every step")
+      // Auxiliary unit rate. Only the complex time average is used.
+      const result=piston({...motion,theta_rad:0,rate_e_s:1,wavelength_nm:w})
+      if(result.status==="unresolved"){
+        row.used=false
+        row.reason=result.reason
+        continue
+      }
+      const coherence=(result.nominal??result).coherence
+      const peak=motion.history_s_nm.reduce((m,p)=>Math.max(m,Math.abs(p[1])),0)
+      const r=(result.coherence_radius??0)+1e-10+64*Number.EPSILON*peak*4*Math.PI/w
+      const mag=Math.hypot(...coherence)
+      row.motion={coherence,radius:r}
+      if(mag<=r){
+        row.used=false
+        row.reason="motion_phase_unresolved"
+        continue
+      }
+      // Tangent angle of the displacement-averaged phasor disk.
+      z+=Math.atan2(coherence[1],coherence[0])
+      e+=Math.asin(r/mag)
+    }
     if(!fit.phase_rad||fit.phase_rad[1]-fit.phase_rad[0]+2*e>=turns){
       row.used=false
       continue

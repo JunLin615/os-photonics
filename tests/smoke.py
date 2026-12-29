@@ -1059,3 +1059,22 @@ spectral.update(receiver=dict(axis=[.64*math.sin(tilt)/rho,.62*math.sin(tilt)/rh
 received = solve(spectral)["result"]
 assert abs(received["detected_W"]*1e6-1.433788) < 1e-5
 assert received["detector_error_W"] < 1e-9 < received["error_W"]
+
+# Repeatable motion contributes a signed complex factor to phase steps.
+fr = solve({"task":"examples"})["fringes"]
+fr["range_nm"] = [-140,140]
+line = fr["channels"][0]
+fr["channels"] = [line]
+for step in line["frames"]:
+    step.update(error_W=1e-13, balanced_W=-.0802061*2e-9*math.cos(
+        4*math.pi*30/600-step["phase_rad"]))
+assert solve(fr)["result"]["regions_nm"][0][1] < -119
+amplitude = 600/math.sqrt(24)
+line["motion"] = dict(source="synthetic", repeated=True, frame=fr["frame"], positive="away",
+    clock="trigger", window_s=[0,1], interpolation="bounded_acceleration",
+    history_s_nm=[[i/128, amplitude*math.sin(2*math.pi*i/128)] for i in range(129)],
+    motion_bound=dict(source="analytic", acceleration_nm_s2=amplitude*(2*math.pi)**2, sample_error_nm=0))
+a,b = solve(fr)["result"]["regions_nm"][0]
+assert 29.55 < a < 30 < b < 30.45
+line["motion"]["motion_bound"]["sample_error_nm"] = 5
+assert solve(fr)["result"]["status"] == "unresolved"
