@@ -79,7 +79,7 @@ function conditioning(best,limits,fit,correlation,evaluate) {
 }
 
 module.exports=function inverse({stack,layer,grid,observations,delta_chi2,probes=[],
-                                 process=[],correlations={},refinement_steps=4,starts=3}) {
+                                 process=[],correlations={},specimens,refinement_steps=4,starts=3}) {
   if (!Array.isArray(stack?.layers)||!Number.isInteger(layer)||layer<0||layer>=stack.layers.length)
     throw Error('expected zero-based target layer');
   if (!Number.isSafeInteger(refinement_steps)||refinement_steps<0||
@@ -95,7 +95,7 @@ module.exports=function inverse({stack,layer,grid,observations,delta_chi2,probes
   if (!Array.isArray(observations)||!Array.isArray(process))
     throw Error('expected observations and process arrays');
   const fit=observations.filter(row=>row.split==='fit');
-  const evaluate=points=>calibrate({candidates:points.map(design),observations:fit,
+  const evaluate=points=>calibrate({candidates:points.map(design),observations:fit,specimens,
     correlations:{fit:correlations.fit},process,delta_chi2});
   const initial=product(axes);
   const scan=evaluate(initial);
@@ -142,14 +142,15 @@ module.exports=function inverse({stack,layer,grid,observations,delta_chi2,probes
   const accepted=ranked.filter(v=>v.fit_chi2<=ranked[0].fit_chi2+delta_chi2);
   // Only after selection may holdout data and prospective probes enter.
   const report=calibrate({candidates:accepted.map(v=>design(v.x)),observations,
-    delta_chi2,probes,process,correlations});
+    delta_chi2,probes,process,correlations,specimens});
   const retained=report.scores.map(({index,...score})=>({...parameters(accepted[index].x),...score}));
   const ranges=Object.fromEntries(keys.map((key,j)=>{
     let min=Infinity,max=-Infinity;
     for (const {x} of accepted) { min=Math.min(min,x[j]); max=Math.max(max,x[j]); }
     return [key,{min,max,span:max-min}];
   }));
-  return {best:retained[0],retained,ranges,predictions:report.predictions,traces,
+  return {...(specimens ? {specimens,observation_specimens:report.observation_specimens,
+    probe_specimens:report.probe_specimens} : {}),best:retained[0],retained,ranges,predictions:report.predictions,traces,
     evaluated:seen.size,rejected_grid:scan.rejected.map(r=>({...parameters(initial[r.index]),violations:r.violations})),
     conditioning:conditioning(ranked[0].x,limits,fit,correlations.fit,evaluate)};
 };

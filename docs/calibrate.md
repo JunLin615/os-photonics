@@ -52,15 +52,13 @@ order from incident side to substrate. An empty list models a bare substrate.
 Multiply each candidate thickness by its positive scale, keeping the same
 optical constants. Process limits and reported thickness ranges still refer
 to the original candidate. The source should explain each transfer factor.
-Repeat with alternative mappings to assess rate uncertainty. Only calibrate
-accepts this option. Without mappings all rows use the same candidate stack.
+Repeat with alternative mappings to assess rate uncertainty. The [inverse](inverse.md) task accepts the same option. Without mappings all rows use the same candidate stack.
 
 指定 specimens 后，观测和探针均须注明样品。每个样品独立设置基底和
 入射介质（入射侧默认 1），按从入射侧至基底的顺序选取候选层，序号
 从零开始且严格递增。空列表表示裸基底。各层膜厚乘以正比例系数，
 沿用候选材料光学常数。工艺限制与输出膜厚范围仍针对原始候选。
-请保留比例系数来源，并改变映射复核沉积速率不确定度。此选项仅用于
-calibrate。省略映射时，全部样品共用同一候选膜系。
+请保留比例系数来源，并改变映射复核沉积速率不确定度。inverse 也支持相同映射。省略映射时，全部样品共用同一候选膜系。
 
 At half rate the 150 nm candidate gives a 75 nm quarter wave at 600 nm
 on the witness, with R = ((4−1.5)/(4+1.5))². The 300 nm alternative gives
