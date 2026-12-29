@@ -215,6 +215,14 @@ Choose D500 using 42°, 45° and 48° only. Challenge it on disjoint angles incl
 
 脚本单独使用合成色散材料、两种偏振与整体膜厚 ±1% 偏差。不同离散波长、角度和偏振样本等权。筛选时先选 D500，再换一组不重叠的角度并增加波长样本。D490 在 50°、p 偏振和膜厚偏薄时漏光升至 20.35%，超过示例限值。D500 在这组条件下仍满足两项目标。该比较不代表连续区间保证或实测结果。
 
+Run `python examples/witness_system.py` to carry all witness-compatible
+D500 variants through a polarized cone. [Calibration and product evidence](docs/calibrate.md)
+shows how separate low-index thickness errors can violate leakage or
+throughput while the high-index witness still agrees.
+
+运行上述脚本，将符合高折射率见证片数据的全部 D500 方案放入偏振光锥。
+低折射率层厚度的两种偏差分别导致激发泄漏或信号通量不合格。
+
 ## Optional Physics exchange / 可选热学联算
 
 With [OS Physics at bc78947](https://github.com/JunLin615/os-physics/tree/bc789470e3305e43513e86fc8b3b9399725fafab) checked out alongside this repository, install both locally with `python -m pip install . ../os-physics` (Python 3.10+). Run `python examples/joint.py`. A synthetic opaque absorber deposits 1 W on a triangle. Two 0.1 W/K links to a 300 K bath set the temperatures of a separate, co-located lossless probe. Physical displacement is prescribed zero. Both models use the same bench origin and axes. The example checks watts, first moment, coverage, distances, bath power, interpolated temperatures and thermal changes in probe properties.

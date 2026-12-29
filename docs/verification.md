@@ -6,6 +6,8 @@ Install from a checkout, then run these commands without network services. Prese
 python benchmarks/references.py
 python benchmarks/grating_comparison.py
 python examples/robust_dichroic.py
+python examples/witness_system.py
+python examples/spectral_validation.py
 python tests/smoke.py
 ```
 
@@ -17,10 +19,51 @@ The [reference script](../benchmarks/references.py) emits JSON containing quanti
 
 解析与极限对照按物理量分别报告误差。阈值仅用于识别回归。模式回注核对归一化，不能独立证明本征值正确。Python 与 CLI 使用同一内核，二者一致只能说明接口一致。使用者仍需结合输入不确定度与实际分辨率选择设计裕量。
 
+## Which difference changes the decision? / 哪种误差会改变判断？
+
+1. [Witness and product](calibrate.md) — Run witness_system.py. A single
+   witness does not distinguish three low-index scales. The 0.99 scale
+   fails the leakage limit and 1.01 fails throughput even though both
+   fit the witness. Test the product separately. [Inverse fitting](inverse.md)
+   illustrates a second ambiguity when deposition rates are uncertain.
+2. [Power tables](response.md) — Inspect grid status separately from
+   wavelength interpolation. The example at 500 nm hits a grazing order.
+   For phase-sensitive work inspect [complex matrices](spectralports.md).
+   Linear combinations can preserve passivity and introduce apparent loss.
+3. [Scattering](spherecheck.md) — Compare geometric volume and extinction,
+   scattering and absorption separately. The 32-cell sphere scattering
+   error changes from −8.46% to +0.33% with volume matching. A good
+   single result is insufficient evidence of spatial convergence.
+4. [Optical mapping](wavefront.md) — Exact displacements at sparse nodes
+   still leave pupil integration error. [Voxel mapping](voxelheat.md)
+   preserves total watts while shifting the depth centroid.
+
+分别改变样品映射、材料工艺、波长网格、空间离散和接收网格。单层见证片
+无法判定成品双波段指标。光栅查表时需同时检查波长插值和全波网格。
+等体积近似可能显著改变散射误差。热光联算应同时核对总功率、空间重心、
+节点分配以及光学积分误差。合成结果不能代替真实制造误差与仪器校准。
+
+With the [pinned Physics snapshot](https://github.com/JunLin615/os-physics/tree/bc789470e3305e43513e86fc8b3b9399725fafab)
+also installed, run the following checks. These exercise a known thermal
+gradient and projected heat transfer independently. They do not model
+the temperature distribution of the voxel scatterer.
+
+```sh
+python examples/thermal_curvature.py
+python examples/voxel_sheet.py
+```
+
+另行安装上面固定提交的 OS Physics 后运行这两项。前者给定温度梯度，
+后者只核对投影热源，两者没有联立求解体素散射体内部的温度场。
+
 ## Selected reproducible evidence / 可复查的证据
 
 | Study | Observation | Remaining limit |
 |---|---|---|
+| [Witness to cone](https://github.com/JunLin615/os-photonics/actions/runs/52529394966) | Nominal D500 leakage 0.039790 W and signal 0.701261 W | Eight discrete signal lines and synthetic transfer |
+| [Thermal curvature](https://github.com/JunLin615/os-photonics/actions/runs/52528962352) | Axial Strehl discrepancy 0.106516 → 0.001813 under pupil refinement | Known quadratic shape |
+| [Voxel sheet](https://github.com/JunLin615/os-photonics/actions/runs/52529965472) | 3.8772 pW projected, node fraction discrepancy ≤ 5.56×10⁻¹⁷ | Depth centroid shifts −6.874 nm |
+| [Coherent table](https://github.com/JunLin615/os-photonics/actions/runs/52529784900) | 480 nm transmission near −1 between +1 endpoints | 0.002514 W/m numerical deficit |
 | [Dichroic screening](https://github.com/JunLin615/os-photonics/pull/39) | D490 passes screening but leaks 20.35% at 50° p with −1% thickness | Discrete angles and wavelengths |
 | [Spatial absorption](https://github.com/JunLin615/os-photonics/actions/runs/52522448291) | 1.40238 mW total, one node shifts from 438.58 to 379.44 µW | Pixel quadrature affects spatial assignment |
 | [Reflected probe](https://github.com/JunLin615/os-photonics/actions/runs/52524552540) | Plane-removed RMS changes from 1.77 to 3.41 pm at fixed source quadrature | Coarse thermoelastic grids |
