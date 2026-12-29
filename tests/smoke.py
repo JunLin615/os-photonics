@@ -817,3 +817,26 @@ for rules in [[power_rule]*2, [dict(power_rule, path=["selected", 0, "missing"])
     except ValueError:
         continue
     raise AssertionError("ignored invalid path")
+
+# Independent single-film forward recursion supplies the two directional
+# measurements and a held-out angle. Fit with interval Airy bounds.
+target = dict(task="film", wavelength_nm=532, polarization="s", substrate_n=1,
+              layers=[dict(n=2, thickness_nm=180)])
+angles = [55, -55, 40]
+truths = solve([dict(target, angle_deg=angle+.3) for angle in angles])
+obs = [dict(id=str(i), source="synthetic recursion", instrument="same stage",
+            kind="synthetic", quantity="R", specimen="w", split="fit" if i < 2 else "holdout",
+            samples=[dict(wavelength_nm=532, angle_deg=angle, polarization="s", weight=1)],
+            abs_error=.0001, value=truths[i]["result"]["R"]) for i, angle in enumerate(angles)]
+setup = dict(examples["feasible"], observations=obs,
+             bounds=dict(n=[2, 2], thickness_nm=[178, 182], witness_scale=[1, 1],
+                         angle_offset_deg=[-.5, .5]),
+             resolution=dict(n=.01, thickness_nm=.02, witness_scale=.01, angle_offset_deg=.005))
+wrong = dict(setup, observations=obs[::2], bounds=dict(setup["bounds"], angle_offset_deg=[0, 0]))
+bad, calibrated = [r["result"] for r in solve([wrong, setup])]
+assert not bad["predictions"][0]["overlap"] and bad["boxes"]
+assert min(b["bounds"]["thickness_nm"][0] for b in bad["boxes"]) > 180.2
+assert calibrated["predictions"][0]["overlap"] and calibrated["boxes"]
+for b in calibrated["boxes"]:
+    assert all(.285 < x < .317 for x in b["bounds"]["angle_offset_deg"])
+    assert all(179.98 < x < 180.02 for x in b["bounds"]["thickness_nm"])
