@@ -1,6 +1,8 @@
 "use strict";
 
 const kernels = {
+  launch: () => require("./launch.cjs"),
+  zernike: () => require("./zernike.cjs"),
   ring: () => require("./ring.cjs"),
   ellipsometry: () => require("./ellipsometry.cjs"),
   filmports: () => require("./filmports.cjs"),

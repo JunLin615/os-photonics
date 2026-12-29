@@ -98,6 +98,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Free-space fields / 自由空间场
 
+- [zernike](docs/zernike.md) · Weighted Zernike fit on irregular pupils / 不规则瞳面加权泽尼克拟合
 - [retrieval](docs/retrieval.md) · multi-plane phase retrieval / 多平面相位恢复
 - [waves](docs/waves.md) · scalar or vector angular spectrum / 标量或矢量角谱
 - [pupil](docs/pupil.md) · coherent vector beam through films / 矢量光束过膜
@@ -120,6 +121,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [launch](docs/launch.md) · Gaussian beam coupling to slab modes / 高斯束与平板导模耦合
 - [ring](docs/ring.md) · single and add-drop resonators / 微环谐振器
 - [radiation](docs/radiation.md) · continuous slab aperture spectrum / 平板孔径连续谱
 - [facet](docs/facet.md) · slab facet matching / 波导端面匹配
