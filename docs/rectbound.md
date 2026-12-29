@@ -91,3 +91,10 @@ bound_witness 表示此处仍在包层光线以上，能量商低于 1 且有数
 高于包层 1.44，也超过开放平板上限 1.510635。输出磁场按轴向功率 1 W
 归一，衰减长度从传播常数推算，高斯尾部不适于预测远处幅值。
 测试独立积分能量商和功率，并核验轴交换、均匀极限及盒模误判。
+
+For the nondispersive 1 W trial, energy_J_m integrates the time-averaged
+electric plus magnetic energy per length. energy_group_index is cU/P.
+energy_mismatch is (electric − magnetic)/(electric + magnetic). See
+[rectphase](rectphase.md) for an independent frequency-slope check.
+无色散条件下，单位功率试探场的 energy_J_m 为单位长度时均电磁总能量，
+energy_group_index 为 cU/P。energy_mismatch 为电磁储能之差与总和的比值。
