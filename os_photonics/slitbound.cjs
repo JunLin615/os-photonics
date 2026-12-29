@@ -77,7 +77,36 @@ module.exports=function slitbound({source,kind,instrument,specimen,polarization,
   })
   for(const row of [t,...k])ok(row.every(r=>r.every(Number.isFinite))&&
     Math.abs(row.reduce((s,[a,b])=>s+(a+b)/2,0)-1)<1e-10,"Unresolved normalization")
-  function certify(sign){
+  // A signed combination can isolate a weak passband even when no
+  // coordinate alone improves the certificate. Fit the two endpoints
+  // in each cell, then validate on the continuum with the same integral.
+  function seed(){
+    function dot(a,b){
+      let z=0
+      for(let i=0;i<a.length;i++)z+=a[i][0]*b[i][0]+a[i][1]*b[i][1]
+      return z
+    }
+    const n=k.length
+    const gram=k.map(row=>[...k.map(s=>dot(row,s)),dot(row,t)])
+    for(let i=0;i<n;i++){
+      gram[i][i]+=1e-13
+    }
+    for(let i=0;i<n;i++){
+      let pivot=i
+      for(let j=i+1;j<n;j++)if(Math.abs(gram[j][i])>Math.abs(gram[pivot][i]))pivot=j
+      if(Math.abs(gram[pivot][i])<1e-15)return Array(n).fill(0)
+      const swap=gram[pivot];gram[pivot]=gram[i];gram[i]=swap
+      const d=gram[i][i]
+      for(let j=i;j<=n;j++)gram[i][j]/=d
+      for(let j=0;j<n;j++)if(j!==i){
+        const f=gram[j][i]
+        for(let l=i;l<=n;l++)gram[j][l]-=f*gram[i][l]
+      }
+    }
+    return gram.map(r=>Number.isFinite(r[n])?Math.min(1e4,Math.max(-1e4,r[n])):0)
+  }
+  const trial=seed()
+  function certify(sign,useSeed){
     const c=readings.map(()=>0)
     function residual(){
       const r=t.map(([a,b])=>[sign*a,sign*b])
@@ -99,6 +128,10 @@ module.exports=function slitbound({source,kind,instrument,specimen,polarization,
       return {upper:value+1e-10*scale,coefficients:c.slice()}
     }
     let best=evaluate()
+    for(let i=0;i<c.length;i++)c[i]=sign*trial[i]
+    const seeded=evaluate()
+    if(useSeed&&seeded.upper<best.upper)best=seeded
+    else c.fill(0)
     for(let pass=0;pass<sweeps;pass++){
       let changed=false
       for(let j=0;j<c.length;j++){
@@ -129,7 +162,13 @@ module.exports=function slitbound({source,kind,instrument,specimen,polarization,
     }
     return best
   }
-  const upper=certify(1),negative=certify(-1)
+  function choose(sign){
+    const plain=certify(sign,false)
+    if(readings.length===1)return plain
+    const joint=certify(sign,true)
+    return plain.upper<joint.upper?plain:joint
+  }
+  const upper=choose(1),negative=choose(-1)
   const {padding:r,unknown_fraction:h}=goal.budget
   const low=Math.max(0,-negative.upper),high=Math.min(1,upper.upper)
   const a=(1-h)*Math.max(0,low-r),b=h+(1-h)*Math.min(1,high+r)

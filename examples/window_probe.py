@@ -50,3 +50,35 @@ for error in [1e-5, 1e-4]:
                 assert result["transmitted_W"][1] < 30e-6
             else:
                 assert result["high_W"] > 30e-6
+
+
+# Different calibrated line shapes for the same physical instrument.
+# Integrate each triangular lobe directly with a split at its peak.
+def triangular(center, n):
+    jobs = [dict(plate, wavelength_nm=center+.01*((j+.5)/n-1)) for j in range(2*n)]
+    return sum((1-abs((j+.5)/n-1))*row["result"]["T"]/n
+               for j, row in enumerate(solve(jobs)))
+
+
+def curve(a, b):
+    return dict(source="synthetic doublet",
+                rows=[[531.99, 0], [532, a], [532.01, 0],
+                      [532.19, 0], [532.2, b], [532.21, 0]])
+
+
+line, satellite = [triangular(w, 32) for w in (532, 532.2)]
+direct = .95*line+.05*satellite
+assert all(abs(triangular(w, 16)-value) < 1e-6
+           for w, value in ((532, line), (532.2, satellite)))
+slit = dict(task="slitbound", source=data["source"], kind="synthetic",
+            instrument="two calibrated responses", specimen="nominal", angle_deg=50,
+            polarization="p", target=curve(.95, .05), readings=[
+                dict(id="mixed", response=curve(.25, .75), T=.25*line+.75*satellite, abs_error_T=.0001),
+                dict(id="satellite", response=curve(0, 1), T=satellite, abs_error_T=.0001)])
+lo, hi = solve(slit)["result"]["mean_T"]
+# 3.8 times the mixed reading minus 2.8 times the satellite reading.
+assert abs(lo-(direct-.00066)) < 1e-8 and abs(hi-(direct+.00066)) < 1e-8
+slit["readings"][1]["response"]["calibration"] = dict(source="synthetic budget", tv=.003)
+blur = solve(slit)["result"]["mean_T"]
+assert hi < .03 < blur[1]
+print(json.dumps(dict(triangular_T=direct, nominal_interval=[lo, hi], uncertain_interval=blur)))
