@@ -389,3 +389,14 @@ assert abs(conducting["A"] - equiv["A"]) < 1e-4
 
 assert by_name["yee2d"]["status"] == "unresolved"
 assert "fine_window" in by_name["yee2d"]["reasons"]
+
+assert by_name["polychromatic"]["otf"]["samples"][0]["mtf"] < 1e-12
+assert by_name["circuit"]["status"] == "solved"
+assert abs(by_name["circuit"]["S"][0][1][0] - 1) < 1e-12
+assert abs(by_name["fdfdmode"]["modes"][0]["n_eff"] - 1.900007665) < 1e-7
+assert abs(by_name["cylinder"]["scattering_nm"] - 39.74759275) < 1e-7
+layers = [dict(indices=[[1, 1.5, 1]], thickness_nm=40),
+          dict(indices=[[1, [1.6, 0.02], 1]], shift_x_nm=100, thickness_nm=60)]
+rect = solve(dict(task="lattice", wavelength_nm=532, period_nm=700,
+                  period_y_nm=420, layers=layers, slices=64, polarization=[0, 1]))["result"]
+assert abs(rect["layer_absorption"][1] - 0.00994555465) < 1e-9

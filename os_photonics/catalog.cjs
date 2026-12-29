@@ -171,6 +171,11 @@ module.exports = {
     "description": "Polarized focal Stokes maps / 偏振焦面斯托克斯分布",
     "guide": "docs/polarpsf.md"
   },
+  "polychromatic": {
+    "group": "Free-space fields / 自由空间场",
+    "description": "Incoherent spectral PSF and OTF / 非相干多色点扩散与传递函数",
+    "guide": "docs/polychromatic.md"
+  },
   "grating": {
     "group": "Scattering / 散射",
     "description": "periodic TE / TE 光栅",
@@ -255,6 +260,11 @@ module.exports = {
     "group": "Scattering / 散射",
     "description": "Periodic 2D time-domain Maxwell fields / 二维周期时域麦克斯韦求解",
     "guide": "docs/yee2d.md"
+  },
+  "cylinder": {
+    "group": "Scattering / 散射",
+    "description": "Cylinder scattering by cylindrical harmonics / 介质圆柱柱谐波散射",
+    "guide": "docs/cylinder.md"
   },
   "modes": {
     "group": "Modes and ports / 模式与端口",
@@ -370,6 +380,16 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "Channel mode mesh and window checks / 波导模式网格与窗口检验",
     "guide": "docs/channelcheck.md"
+  },
+  "circuit": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Connected multiport networks / 多端口连接求解",
+    "guide": "docs/circuit.md"
+  },
+  "fdfdmode": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "High-contrast stratified port modes / 高折射率反差分层端口导模",
+    "guide": "docs/fdfdmode.md"
   },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",

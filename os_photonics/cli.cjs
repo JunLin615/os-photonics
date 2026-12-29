@@ -1,6 +1,10 @@
 "use strict";
 
 const kernels = {
+  cylinder: () => require("./cylinder.cjs"),
+  fdfdmode: () => require("./fdfdmode.cjs"),
+  polychromatic: () => require("./polychromatic.cjs"),
+  circuit: () => require("./circuit.cjs"),
   yee2d: () => require("./yee2d.cjs"),
   channelcheck: () => require("./channelcheck.cjs"),
   mueller: () => require("./mueller.cjs"),
