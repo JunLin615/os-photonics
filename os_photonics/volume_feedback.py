@@ -46,7 +46,7 @@ def steady_volume(case, *, thermal_solve=None):
             trial = device
         else:
             trial = dict(device, sphere=dict(sphere, site_indices=cells))
-        request = dict(task="volumegrid", grid=grid, weights=True,
+        request = dict(task="volumegrid", grid=grid, weights=True, rotate=case.get('rotate', False),
                        optical=dict(optical, device=trial))
         mapped = solve(request)["result"]
         if mapped["status"] != "mapped":
@@ -69,19 +69,27 @@ def steady_volume(case, *, thermal_solve=None):
         imbalance = mapped["total_W"] - math.fsum(thermal["environment_W"])
         if not math.isfinite(imbalance) or abs(imbalance) > atol:
             raise ValueError("thermal power balance exceeds tolerance")
-        updated = []
+        updated, spread = [], []
         for row in mapped["transfer"]:
             weight = math.fsum(f for _, f in row)
             if abs(weight-1) > 1e-10:
                 raise ValueError("incomplete voxel temperature coverage")
-            updated.append(math.fsum(field[i]*f for i, f in row)/weight)
+            mean = math.fsum(field[i]*f for i, f in row)/weight
+            updated.append(mean)
+            spread.append(math.sqrt(math.fsum((field[i]-mean)**2*f for i, f in row)/weight))
+        # Check the transpose pairing in temperature rise relative to reference.
+        # This quantity is in W K, distinct from the thermal power balance.
+        pairing = math.fsum(p*(t-reference) for p,t in zip(mapped["source_power_W"],updated))
+        volume = math.prod(grid["spacing_m"])
+        pairing -= volume*math.fsum(q*(t-reference) for q,t in
+                                    zip(receiver["generation_W_m3"],field))
         residual = max(abs(a-b) for a, b in zip(temps, updated))
-        history.append(dict(step=step, residual_K=residual, imbalance_W=imbalance,
+        history.append(dict(step=step, pairing_error_W_K=pairing, max_cell_std_K=max(spread), residual_K=residual, imbalance_W=imbalance,
                             absorbed_W=mapped["total_W"], shift_m=mapped["shift_m"]))
         if residual <= tol or step+1 == steps:
             return dict(status="converged" if residual <= tol else "unresolved",
                         input=case, history=history, optical_temperature_K=temps,
-                        returned_temperature_K=updated, thermal_temperature_K=field,
+                        returned_temperature_K=updated, cell_std_K=spread, thermal_temperature_K=field,
                         indices=[c["n"] for c in cells], mapping=mapped)
         temps = [a+relaxation*(b-a) for a, b in zip(temps, updated)]
 
