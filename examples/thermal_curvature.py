@@ -39,3 +39,42 @@ for order in (1, 2):
         assert peak < 1e-15 and abs(observed-intensity) < 1e-9
     print(json.dumps(dict(order=order, max_opd_error_m=peak,
                           intensity=observed, reference=intensity)))
+
+# Reconstruct the quadratic field from the second-order displacement.
+center = [L/2, L/2, 0]
+radius = L * 0.71  # include all four corners
+pupil = dict(frame="bench", source="synthetic quadratic displacement",
+             center_m=center, points_m=points, area_m2=weights, opd_m=values["opd_m"])
+fit = solve(dict(task="zernike", radius_m=radius,
+                 modes=[[0, 0], [1, 1], [1, -1], [2, 0]], **pupil))["result"]
+piston, tilt_x, tilt_y, defocus = fit["coefficients_m"]
+assert abs(defocus + alpha*gradient*radius**2/(2*math.sqrt(3))) < 1e-15
+assert max(abs(tilt_x), abs(tilt_y), fit["residual_rms_m"]) < 1e-15
+
+# For a uniform square the axial field separates into two equal
+# integrals of exp(-i*a*u^2), 0 <= u <= 1, up to a global phase.
+a = 2*math.pi*alpha*gradient*(L/2)**2/(wavelength_nm*1e-9)
+continuous = abs(sum((-1j*a)**j / ((2*j+1)*math.factorial(j))
+                     for j in range(21)))**4
+previous = None
+for n in (4, 8, 16, 32):
+    if n > 4:
+        xy = [(i, j) for i in range(n+1) for j in range(n+1)]
+        pts = [[i*L/n, j*L/n, 0] for i, j in xy]
+        areas = [(L/n)**2 * (0.5 if i in (0, n) else 1)
+                 * (0.5 if j in (0, n) else 1) for i, j in xy]
+        paths = [piston + 2*(tilt_x*x + tilt_y*y)/radius +
+                 math.sqrt(3)*defocus*(2*(x*x+y*y)/radius**2 - 1)
+                 for x, y in ((p[0]-L/2, p[1]-L/2) for p in pts)]
+        pupil.update(points_m=pts, area_m2=areas, opd_m=paths)
+    axial = solve(dict(task="psf", wavelength_nm=wavelength_nm, focal_length_m=0.1,
+                       x_m=[0], y_m=[0], **pupil))["result"]["axial_strehl"]
+    error = abs(axial-continuous)
+    if previous is None:
+        assert abs(axial-observed) < 1e-10 and error > 0.1
+    else:
+        assert 3.5 < previous/error < 4.2
+    previous = error
+    print(json.dumps(dict(divisions=n, axial=axial, continuous=continuous,
+                          quadrature_error=error, defocus_m=defocus)))
+assert previous < 0.002
