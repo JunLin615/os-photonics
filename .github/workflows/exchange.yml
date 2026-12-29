@@ -2,6 +2,7 @@ name: Synthetic exchange
 on:
   pull_request:
     paths:
+      - "examples/sphere_heat.py"
       - "examples/finite_heat.py"
       - "os_photonics/open2d.cjs"
       - "examples/joint.py"
@@ -56,3 +57,4 @@ jobs:
           python "$GITHUB_WORKSPACE/examples/volume_feedback.py"
           python "$GITHUB_WORKSPACE/examples/volume_bias.py"
           python "$GITHUB_WORKSPACE/examples/finite_heat.py"
+          python "$GITHUB_WORKSPACE/examples/sphere_heat.py"
