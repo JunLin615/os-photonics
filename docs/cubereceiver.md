@@ -90,3 +90,15 @@ checks both absolute directional cross sections against the first Born limit.
 器件选择 incident 时，使用格心极化系数和出射减入射方向的形状因子。
 正入射弱反差立方体的后向与前向微分截面之比趋于 sinc²(kd)。
 窄孔径合成检验同时核对两个方向的绝对截面。
+
+## Mixed pitches / 混合格距
+
+For a [locally refined device](cubewave.md), sum the resolved child
+amplitudes using each center and half-pitch form factor. Coarse neighbors
+use the original pitch. The parent integrated dipole alone loses the
+directional phase across children. A weak-loss test checks the absolute
+on-axis forward differential cross section against the coherent sum of
+the two projected cube amplitudes.
+
+若器件指定 refine_ijk，细化区域在各子格格心计算传播相位，形状因子使用半格距。
+未细化区域保持原格距。父格汇总偶极矩不再重复进入接收面积分。
