@@ -3,8 +3,37 @@ const design=require('./design.cjs')
 const slope=require('./slope.cjs')
 const check=(ok,msg)=>{ if (!ok) throw new RangeError(msg) }
 
+// Limited-memory inverse curvature for the negative soft objective.
+// Use projected gradient if curvature suggests a non-ascent direction.
+function precondition(here,history,bounds) {
+  const project=(v,i)=>((here.x[i]===bounds[i][0] && v<0) ||
+    (here.x[i]===bounds[i][1] && v>0))?0:v
+  const gradient=here.gradient.map(project), d=gradient.slice(), alpha=[]
+  if (!history.length) return gradient
+  for (let j=history.length-1;j>=0;j--) {
+    const {s,y,sy}=history[j]
+    alpha[j]=dot(s,d)/sy
+    for (let i=0;i<d.length;i++) d[i]-=alpha[j]*y[i]
+  }
+  const {sy,y}=history.at(-1)
+  const scale=sy/dot(y,y)
+  for (let i=0;i<d.length;i++) d[i]*=scale
+  for (let j=0;j<history.length;j++) {
+    const {s,y,sy}=history[j]
+    const a=alpha[j]-dot(y,d)/sy
+    for (let i=0;i<d.length;i++) d[i]+=a*s[i]
+  }
+  const direction=d.map(project)
+  return dot(direction,here.gradient)>0 ? direction : gradient
+}
+function dot(a,b) { return a.reduce((v,x,i)=>v+x*b[i],0) }
+
 module.exports=function refine({stack,source,targets,scenarios=[],allowed_materials,
-  quantum_nm,max_evaluations=100,smoothing=0.002,step_nm=2,holdout_targets}) {
+  memory=0,quantum_nm,max_evaluations=100,smoothing=0.002,step_nm=2,holdout_targets}) {
+  check(Number.isInteger(memory) && memory>=0 && memory<=32,'Expected memory 0 to 32')
+  check(stack.substrate_thickness_nm===undefined && stack.back_layers===undefined,
+    'Refinement supports the front coating only')
+  const history=[]
   const layers=stack.layers, n=layers.length
   check(n>0 && Number.isInteger(max_evaluations) && max_evaluations>=1 &&
     Number.isFinite(smoothing) && smoothing>=1e-8 && Number.isFinite(step_nm) && step_nm>0 &&
@@ -72,13 +101,23 @@ module.exports=function refine({stack,source,targets,scenarios=[],allowed_materi
   let current=evaluate(layers.map(l=>l.thickness_nm)), best=current, step=step_nm
   const firstScore=current.score, trace=[]
   while (evaluations<max_evaluations && step>=1e-7) {
-    const norm=Math.max(...current.gradient.map(Math.abs))
+    const direction=memory?precondition(current,history,bounds):current.gradient
+    const norm=Math.max(...direction.map(Math.abs))
     if (!(norm>1e-14)) break
     const trial=current.x.map((x,i)=>Math.max(bounds[i][0],Math.min(bounds[i][1],
-      x+step*current.gradient[i]/norm)))
+      x+step*direction[i]/norm)))
     const next=evaluate(trial)
     if (next.score>best.score) best=next
     if (next.soft>current.soft) {
+      if (memory) {
+        const s=trial.map((v,i)=>v-current.x[i])
+        const y=current.gradient.map((v,i)=>v-next.gradient[i])
+        const sy=dot(s,y)
+        if (sy>1e-10*Math.sqrt(dot(s,s)*dot(y,y))) {
+          history.push({s,y,sy})
+          if (history.length>memory) history.shift()
+        }
+      }
       current=next
       trace.push({evaluations,step_nm:step,score:next.score,soft:next.soft})
       step=Math.min(step_nm,step*1.4)
@@ -111,5 +150,5 @@ module.exports=function refine({stack,source,targets,scenarios=[],allowed_materi
   }
   const holdout=holdout_targets===undefined ? null : audit(result,holdout_targets)
   return {status:evaluations===max_evaluations?'budget_exhausted':'stalled',
-    source,initial,training,holdout,quantized,stack:result,evaluations,trace,smoothing}
+    source,memory,initial,training,holdout,quantized,stack:result,evaluations,trace,smoothing}
 }

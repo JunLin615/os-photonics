@@ -38,3 +38,29 @@ python examples/detector_redesign.py
 三档厚度下的 550–900 nm 探测率。增加膜层数改变了设计空间，不能据此
 断言 16 层无解。未验证信号的连续膜厚包络、入射角扩展、独立随机层差、
 背面反射、吸收、机械应力或实际工艺。全部为合成算例。
+
+
+## Wider illumination / 扩大角度范围
+
+Optional memory from 1 to 32 selects a limited-memory BFGS direction
+with projected steps and the existing acceptance test. The default
+zero retains gradient steps. Curvature pairs with insufficient positive
+curvature are discarded. Projection and normalized steps make this a
+local heuristic. No global optimality or convergence rate is claimed.
+
+Run `python examples/multiangle.py`. Adding the 40° thick-condition
+test challenges the previous 45° design. A new local search starts
+with 18 pairs and trains on separate 40°, 45°, 50° signal objectives.
+The script also reruns a frozen tick vector from this search independently
+of platform-specific optimization decisions. At the 40° thick condition,
+a bare back gives a relative detected signal of about 0.681–0.699,
+while the hypothetical n=1.25 rear film gives 0.707–0.727. The bare
+plate fails the 70% example threshold. Receiver curves and substrate
+coherence are unchanged. The rear material requires separate process
+qualification.
+
+在 32 层设计中，45° 的结论不能推广到 40°。脚本分别输出本次优化和
+固定 36 层配方的复核结果。固定配方检查了两种背面处理的激发光上限，
+前后膜同比例变化。信号按前膜共同增厚 1% 且后膜标称厚度计算，另查
+未进入训练的 42.5°、47.5°。未对信号角度连续包络作保证。增加层数
+和背面材料都会提高制造要求，候选均为合成数据。
