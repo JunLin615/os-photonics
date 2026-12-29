@@ -184,3 +184,29 @@ two-dimensional quadrature on the oblique partial face.
 在顶点的点源来统计，标准差约 0.62589 K。这里只对规定温度插值
 积分，没有求解连续面内热传导。部分网格只描述覆盖区，P=0 时
 不可归一化。
+
+
+### Absorbed power at or above a specified temperature
+
+With receiver_uv, supply thermal_cut containing temperature_K in vertex order,
+limit_K, source and optional error_K (default zero). This last scalar is a
+common absolute bound on each vertex error. The result gives lower, nominal
+and upper area fractions of the **whole period** and absorbed power_W in the
+covered region where the interpolated temperature reaches the limit.
+Equality includes flat faces. For incomplete coverage, the missing region
+could contribute anywhere from zero to continuous.unmapped_W in addition.
+
+Each CCW triangle is clipped against the linear temperature field. Integrate
+each nonconstant harmonic over the resulting polygon using its edge flux
+with vector q exp(i q·r)/(i |q|²). For the constant use polygon area.
+Nonnegative intensity and barycentric weights make simultaneous downward
+and upward shifts extremal. The bounds condition on fixed optical fields,
+linear interpolation and the specified errors. They exclude interpolation,
+mesh, optical feedback and floating point errors. Very small cut powers
+within numerical balance tolerance may have unresolved sign.
+
+在 examples/area_heat.py 的合成热网络中，取 300.65 K 为统计阈值，
+各节点温度误差至多 0.05 K。名义覆盖面积占周期约 24.87%，
+吸收约 433.80 µW，温度误差对应 377.10 至 493.22 µW。
+这只是规定温度区域的功率统计，不推断材料损伤。独立对照用
+1+cos(4π(u−v)) 在 u−v≥d 上的一维解析积分及反向切割的互补和。
