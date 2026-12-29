@@ -400,3 +400,6 @@ layers = [dict(indices=[[1, 1.5, 1]], thickness_nm=40),
 rect = solve(dict(task="lattice", wavelength_nm=532, period_nm=700,
                   period_y_nm=420, layers=layers, slices=64, polarization=[0, 1]))["result"]
 assert abs(rect["layer_absorption"][1] - 0.00994555465) < 1e-9
+
+assert by_name["open2d"]["status"] == "converged"
+assert abs(by_name["open2d"]["scattering_nm"] - 0.599157898) < 1e-6

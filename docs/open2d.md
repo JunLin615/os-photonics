@@ -120,3 +120,39 @@ PML 固定 16 格，缓冲从 6 格增至 9 格得 3.640941492 nm。这些变化
 需分别检查网格、缓冲、PML 强度与厚度、角采样及迭代容差。每波长最少格数以最大
 |n+iκ| 估算。强吸收、高反差、粗糙离散界面、掠入射或共振可能需要加密，也可能迭代失败。
 轻量测试包括偏心弱条纹解析对照和强制未收敛算例。
+
+## Independent cylindrical reference / 独立圆柱参考
+
+Run `python benchmarks/open_cylinder.py` after installation. A 50 nm
+radius cylinder with n = 1.5 + 0.04i at 532 nm in vacuum is illuminated
+at 30° from +z toward +x. TE has electric field along y. Choose pixels by
+center inclusion and rescale the pitch to preserve total area. Compare
+[cylindrical harmonics](cylinder.md), [volume integration](finite.md)
+and the open-boundary stencil. All widths below are in nm.
+
+| Method / 方法 | Diameter bins / 直径分格 | Scattering / 散射 | Absorption / 吸收 |
+| --- | ---: | ---: | ---: |
+| Cylinder | — | 39.74759 | 13.14398 |
+| Integral | 4 | 39.98591 | 13.13732 |
+| FDFD | 4 | 40.83179 | 13.42093 |
+| Integral | 8 | 39.81302 | 13.14337 |
+| FDFD | 8 | 39.99595 | 13.20551 |
+
+At four bins changing only PML thickness from 12 to 8 cells shifts
+scattering width by +0.06804 nm. Changing only solver tolerance from
+10⁻⁸ to 10⁻¹⁰ shifts it by less than 2×10⁻⁹ nm. At eight bins the
+discrete flux residual is about 10⁻⁹ nm but the far-field balance
+residual is 0.118 nm. The standalone benchmark reports both plus
+complex angle-dependent errors. PML thickness and buffer distance
+remain approximately fixed in physical units during mesh refinement.
+Changing spacing still changes the represented shape and boundary
+stencil. This comparison does not isolate shape error or certify
+convergence for other geometries.
+
+在真空中以 532 nm、30° 入射到半径 50 nm、折射率 1.5+0.04i 的合成
+圆柱。以格心选区并统一缩放格距以保持总面积。表中为沿 y 不变的
+二维散射与吸收宽度，单位 nm。粗网格上仅将 PML 从 12 格减至 8 格，
+散射宽度增加 0.06804 nm。仅收紧迭代容差变化不到 2×10⁻⁹ nm。细网格
+离散通量残差约 10⁻⁹ nm，远场功率残差仍约 0.118 nm。加密时边界层和
+缓冲区物理厚度近似不变，离散形状与边界格式仍会变化。不能将全部误差
+归因于形状，也未证明其他结构收敛。
