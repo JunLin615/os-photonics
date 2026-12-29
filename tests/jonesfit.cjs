@@ -71,3 +71,30 @@ for(const g of [.99,1,1.01])for(const d of [-.05,0,.05]){
       check(a<=v&&b>=v)
     }
 }
+
+// The same nominal rates at two exposures. Include both ports in the budget.
+function counts(input,dose){
+  const q=JSON.parse(JSON.stringify(input))
+  q.counting={model:"poisson",alpha:.01,qe:[1,.5],source:"synthetic matched pair"}
+  const energy=6.62607015e-34*299792458/(q.wavelength_nm*1e-9)
+  for(const o of [...q.observations,...(q.other_port?.observations??[])])
+    for(const f of o.frames){
+      f.seconds=dose*energy/1e-12
+      f.plus_e=Math.round(dose*(3+f.balanced_W*5e11))
+      f.minus_e=Math.round(.5*dose*(3-f.balanced_W*5e11))
+      delete f.balanced_W
+      delete f.error_W
+    }
+  return q
+}
+const bright=solve(counts(joint,1e7)),dim=solve(counts(joint,50))
+check(bright.status==="nonpassive"&&bright.maximum_power[0]>1.4&&dim.status==="passivity_unresolved")
+check(bright.family_alpha===.01&&bright.channels===8&&bright.second.records[0].measurement.counting.alpha===.01/8)
+const raw=counts(q,1e7)
+check(solve(raw).records[4].measurement.counting.alpha===.002)
+raw.observations[4].frames[1].saturated=true
+check(solve(raw).status==="holdout_unresolved")
+raw.counting.wavelength_nm=500
+let rejected=false
+try{solve(raw)}catch{rejected=true}
+check(rejected)

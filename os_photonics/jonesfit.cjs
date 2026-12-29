@@ -17,6 +17,17 @@ function singular([a,b,c,d]){
   return Math.sqrt((x+y+Math.hypot(x-y,2*off[0],2*off[1]))/2)
 }
 module.exports=function jonesfit(input){
+  if(input.counting===undefined)return combine(input)
+  const {alpha,model,source,qe}=input.counting
+  const channels=input.observations.length+(input.other_port?.observations.length??0)
+  ok(Number.isInteger(channels)&&channels>0&&Number.isFinite(alpha)&&alpha<1&&
+    alpha/channels>=1e-12&&Object.keys(input.counting).every(k=>["alpha","model","source","qe"].includes(k)),
+    "Specify one joint counting budget and common detector pair")
+  const counting={model,source,qe,alpha:alpha/channels,wavelength_nm:input.wavelength_nm}
+  return {...combine({...input,counting}),family_alpha:alpha,channels}
+}
+
+function combine(input){
   const first=reconstruct(input)
   const port=input.other_port
   if(port===undefined)return first
@@ -51,7 +62,7 @@ module.exports=function jonesfit(input){
 }
 
 function reconstruct({source,kind,instrument,specimen,frame,wavelength_nm,
-    common_reference,stationary,observations}){
+    common_reference,stationary,observations,counting}){
   ok([source,instrument,specimen,frame].every(label)&&["synthetic","measured"].includes(kind)&&
     wavelength_nm>0&&Number.isFinite(wavelength_nm),"Specify common power-wave planes and provenance")
   const meta={source,kind,instrument,specimen,frame,wavelength_nm}
@@ -79,7 +90,7 @@ function reconstruct({source,kind,instrument,specimen,frame,wavelength_nm,
     const chord=2*Math.sin(Math.min(Math.PI,phase_rad)/2)
     const drift=Math.max(...magnitude.map(g=>Math.hypot(g-1,Math.sqrt(g)*chord)))
     ok(Number.isFinite(C*magnitude[1])&&Number.isFinite(drift*drift),"Unresolved scale range")
-    const measurement=phasefit({source,stationary,frames,cross_limit_W:C*magnitude[1]})
+    const measurement=phasefit({source,stationary,counting,frames,cross_limit_W:C*magnitude[1]})
     records.push({id,split,measurement,drift})
     if(!measurement.real_W&&split==='fit')return {...meta,status:'unresolved',reason:measurement.reason,records}
     const data={id,incident,analyzer,z,measurement,drift}
