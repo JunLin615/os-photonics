@@ -70,3 +70,17 @@ for(let k=1;k<=15;k++){
     check(spans.every(([a,b])=>Math.abs(sum(endpoint.segment_T,a,b)-sum(bits[k],a,b))<1e-10))
   }
 }
+
+for(const steps of [8,16,32]){
+  const {registration:exact,mixture}=solve({...pair,illumination:{source:"test",
+    offset_steps:steps,bins:[{range_nm:pair.target_nm,power_W:1}]}})
+  const r=mixture.registration
+  for(let j=0;j<2;j++){
+    check((r.transmitted_W[j]-exact.mean_T[j])*(2*j-1)>=-1e-10)
+    check(Math.abs(r.transmitted_W[j]-exact.mean_T[j])<=r.pad_W+1e-10)
+  }
+}
+// 0.25 is an interior peak. A two-step scan alone misses it.
+const missed=solve({...pair,illumination:{source:"test",offset_steps:2,
+  bins:[{range_nm:pair.target_nm,power_W:1}]}}).mixture.registration
+check(missed.high_W<.9&&missed.transmitted_W[1]===1)

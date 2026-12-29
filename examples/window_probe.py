@@ -40,3 +40,13 @@ for error in [1e-5, 1e-4]:
     assert (regions[2][1] < 30e-6) == (error == 1e-5)
     print(json.dumps(dict(window_error=error, max_grid_change=change,
                           held_out_W=truth, leakage_W=regions)))
+
+    if error == 1e-5:
+        for radius in [5e-5, 1e-4]:
+            case = dict(cases[-1], offset_radius_nm=radius)
+            result = solve(case)["result"]["mixture"]["registration"]
+            print(json.dumps(dict(offset_radius_nm=radius, joint=result)))
+            if radius == 5e-5:
+                assert result["transmitted_W"][1] < 30e-6
+            else:
+                assert result["high_W"] > 30e-6
