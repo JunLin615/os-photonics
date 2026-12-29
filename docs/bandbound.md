@@ -321,8 +321,8 @@ with half-width 2 nm probes the retained candidate independently.
 
 ## Joint wavelength variation with loss / 有损光谱的共同波长变量
 
-Use method="taylor" at one fixed angle, one polarization and fixed
-thicknesses with constant transparent half spaces and propagating exit.
+Use method="taylor" at one fixed angle, one polarization,
+constant transparent half spaces and propagating exit.
 No rear return. Inside the stack use constant or piecewise-linear n,k.
 Split at all material and weight knots. The intervals keep pointwise
 min,max separately from average, the local weighted transmission
@@ -352,3 +352,21 @@ Floating-point cushions are empirical, without directed rounding.
 一阶项得到 [0.70060,0.70257]。点值的上下界和区间平均界分开记录。
 这只限制指定分段线性材料模型下的光谱积分，不覆盖温度、角度、
 制造、消光数据误差或实物表现。详见[输入来源](oxide_transfer.md)。
+
+### Common thickness scale with absorbing layers
+
+Taylor mode also accepts scale_range and layer_radius_nm as defined above.
+Each physical thickness is d·(midscale + halfspan·v) + δ, |v|≤1,
+|δ|≤radius, in nm. The same v applies to every layer and wavelength.
+Carry a second complex coefficient for v and use the sum of the two
+coefficient magnitudes in the remainder estimates above. Independent
+additive offsets enter the remainder. For each panel save the weighted
+center, signed scale coefficient and remainder internally. Sum these
+over wavelength before taking the absolute value of the scale term,
+then intersect with the sum of passivity-clipped panel averages.
+Angular ranges remain unsupported here.
+
+上述 50° 样例中，假设仅有共同厚度比例偏差。±0.01% 时下界约为
+0.70011，±0.1% 时区间约为 [0.69454,0.70864]。两次计算都没有达到
+指定的 0.0001 区间宽度目标，故保留 unresolved。第二个区间跨越
+0.70，需另查具体偏差点才能判失败。此处没有测量或估计生产公差。
