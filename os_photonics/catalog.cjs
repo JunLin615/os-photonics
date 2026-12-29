@@ -176,6 +176,11 @@ module.exports = {
     "description": "Timed transmission crossing intervals / 曝光与同步误差下的透射阈值区间",
     "guide": "docs/crossing.md"
   },
+  "growth": {
+    "group": "Design and data / 设计和数据",
+    "description": "Sequential layer inference / 多层沉积历程联合反演",
+    "guide": "docs/growth.md"
+  },
   "waves": {
     "group": "Free-space fields / 自由空间场",
     "description": "scalar or vector angular spectrum / 标量或矢量角谱",
