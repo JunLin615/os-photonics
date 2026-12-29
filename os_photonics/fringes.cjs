@@ -1,0 +1,59 @@
+"use strict"
+const phasefit=require("./phasefit.cjs")
+const label=x=>typeof x==="string"&&x.trim()
+const turns=2*Math.PI
+const ok=(x,m)=>{if(!x)throw Error(m)}
+// Each list is sorted and disjoint. Keep contacts at either boundary.
+function intersect(a,b){
+  const out=[]
+  for(let i=0,j=0;i<a.length&&j<b.length;){
+    const l=Math.max(a[i][0],b[j][0]),h=Math.min(a[i][1],b[j][1])
+    if(l<=h)out.push([l,h])
+    if(a[i][1]<b[j][1])i++;else j++
+  }
+  return out
+}
+
+module.exports=function fringes({source,frame,positive,range_nm,stationary,channels}){
+  ok(label(source)&&label(frame)&&positive==="away"&&Array.isArray(range_nm)&&
+    range_nm.length===2&&range_nm.every(Number.isFinite)&&range_nm[1]>=range_nm[0]&&
+    Array.isArray(channels)&&channels.length>0&&channels.length<=16,
+    "Supply a fixed physical interval, signed plane and spectral channels")
+  const [lo,hi]=range_nm
+  let regions=[range_nm],used=0
+  const reports=[],ids=new Set()
+  for(const c of channels){
+    const {id,wavelength_nm:w,zero_rad:z,zero_error_rad:e,calibration,frames,cross_limit_W}=c
+    ok(label(id)&&!ids.has(id)&&label(calibration)&&Number.isFinite(w)&&w>0&&
+      Number.isFinite(z)&&Math.abs(z)<1e5&&Number.isFinite(e)&&e>=0&&
+      Object.keys(c).every(k=>["id","wavelength_nm","zero_rad","zero_error_rad",
+        "calibration","frames","cross_limit_W"].includes(k)),
+      "Supply calibrated phases at fixed vacuum wavelengths")
+    ids.add(id)
+    const p=w/2
+    ok(Math.max(Math.abs(lo),Math.abs(hi))/p<1e8&&(hi-lo)/p<=4096,
+      "Narrow the physical interval or move the phase origin")
+    const fit=phasefit({source,stationary,frames,cross_limit_W})
+    const row={id,fit,period_nm:p}
+    reports.push(row)
+    if(!fit.phase_rad||fit.phase_rad[1]-fit.phase_rad[0]+2*e>=turns){
+      row.used=false
+      continue
+    }
+    // Work in cycles. Zero-phase errors may correlate between channels,
+    // so independent expansion is an outer cover.
+    const a=(fit.phase_rad[0]-z-e)/turns,b=(fit.phase_rad[1]-z+e)/turns
+    const pad=64*Number.EPSILON*(1+Math.abs(a)+Math.abs(b)+Math.max(Math.abs(lo),Math.abs(hi))/p)
+    if(b-a+2*pad>=1){row.used=false;continue}
+    const bands=[]
+    for(let k=Math.ceil(lo/p-b-pad);k<=Math.floor(hi/p-a+pad);k++)
+      bands.push([(a+k-pad)*p,(b+k+pad)*p])
+    regions=intersect(regions,bands)
+    row.used=true
+    row.orders=bands.length
+    used++
+  }
+  const status=!used?"unresolved":!regions.length?"excluded":
+    used<channels.length?"partial":"outer_only"
+  return {status,reports,regions_nm:regions}
+}

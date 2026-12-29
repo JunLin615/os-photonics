@@ -1036,3 +1036,9 @@ for page in manuals:
 manual = subprocess.check_output([sys.executable, "-I", "-m", "os_photonics"],
                                  input='{"task":"guide","model":"piston"}', text=True)
 assert "运动镜面" in json.loads(manual)["markdown"]
+
+bands = by_name["fringes"]["regions_nm"]
+assert len(bands) == 1 and 449.84 < bands[0][0] < 450 < bands[0][1] < 450.16
+one = solve({"task":"examples"})["fringes"]
+one["channels"].pop()
+assert len(solve(one)["result"]["regions_nm"]) == 6
