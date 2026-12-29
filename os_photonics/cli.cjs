@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  filmports: () => require("./filmports.cjs"),
   inverse: () => require("./inverse.cjs"),
   radiation: () => require("./radiation.cjs"),
   cone: () => require("./cone.cjs"),

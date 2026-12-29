@@ -75,6 +75,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Coatings / 膜系
 
+- [filmports](docs/filmports.md) · two-sided coherent excitation / 双侧相干照明
 - [film](docs/film.md) · coherent isotropic stack / 相干各向同性膜系
 - [materials](docs/materials.md) · Sellmeier, Lorentz or tabulated n,k / 色散及光学常数表
 - [backside](docs/backside.md) · partially coherent substrate / 部分相干基底
