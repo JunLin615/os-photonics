@@ -73,7 +73,31 @@ function backside(input,moments=false) {
   if (![R,T,A,forwardPower,returningPower].every(Number.isFinite)) {
     throw new RangeError('unresolved substrate power');
   }
-  return {
+  const extra={};
+  if(input.layer_absorption!==undefined&&typeof input.layer_absorption!=='boolean')
+    throw new RangeError('expected boolean layer_absorption');
+  if(input.layer_absorption){
+    // Mean coherent field plus an uncorrelated reverse illumination.
+    const h=polarization==='s'?n0*Math.cos(angle):n0/Math.cos(angle);
+    const residualPower=ratio*norm(firstReturn)*variance;
+    const front_layers_A=front.fields.map((f,i)=>{
+      const b=reverse.fields[layers.length-1-i], q=f.q;
+      const n=front.indices[i+1];
+      const y=polarization==='s'?q:scale(mul(mul(n,n),[q[0],-q[1]]),1/norm(q));
+      function flux(side,other){
+        const plus=add(f['forward_'+side],mul(incomingMean,b['backward_'+other]));
+        const minus=add(f['backward_'+side],mul(incomingMean,b['forward_'+other]));
+        return realInner(add(plus,minus),mul(y,add(plus,scale(minus,-1))))/h;
+      }
+      return flux('left','right')-flux('right','left')+residualPower*b.A;
+    });
+    const back_layers_A=back.fields.map(f=>f.A*forwardPower*P);
+    const sum=v=>v.reduce((a,b)=>a+b,0);
+    const closure=[sum(front_layers_A)-front_A,sum(back_layers_A)-back_A];
+    if(!closure.every(Number.isFinite))throw new RangeError('nonfinite layer heat');
+    Object.assign(extra,{front_layers_A,back_layers_A,layer_closure:closure});
+  }
+  return {...extra,
     method:'wrapped-cauchy-round-trip', R,T,A, front_A, substrate_A, back_A,
     balance_error:1-R-T-A, forwardPower, returningPower,
     single_pass_power:P, feedback_power:norm(g), substrate_angle_deg:inward.angle_deg

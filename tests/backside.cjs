@@ -19,7 +19,7 @@ near(lossy.balance_error,0);
 
 // Integrate coherent full-stack results over substrate thickness offsets.
 // Here attenuation vanishes in the spacer so this changes only phase.
-function ensemble(input, count) {
+function ensemble(input, count, resolved) {
   const {substrate_n:n, substrate_thickness_nm:d, angle_deg, wavelength_nm,
     layers, back_layers, incident_n, coherence:mu, exit_n} = input;
   const q = Math.sqrt(n*n - (incident_n*Math.sin(angle_deg*Math.PI/180))**2);
@@ -33,6 +33,7 @@ function ensemble(input, count) {
     sum.R += weight*f.R;
     sum.T += weight*f.T;
     f.fields.forEach(({A},i) => {
+      if(resolved)resolved[i]+=weight*A;
       if (i < layers.length) sum.front_A += weight*A;
       if (i > layers.length) sum.back_A += weight*A;
     });
@@ -60,4 +61,21 @@ for (const options of [{substrate_n:[1.5,0.01]}, {substrate_n:0.6,angle_deg:60},
   let failed = false;
   try { backside({...slab,...options}); } catch(e) { failed = e instanceof RangeError; }
   if (!failed) throw Error('invalid configuration accepted');
+}
+
+// Independent full-stack quadrature for each lossy layer, including
+// a low-index evanescent spacer and an attenuated returning beam.
+for(const polarization of ['s','p'])for(const coherence of [0,.41,1]){
+  const input={...slab,polarization,coherence,incident_n:1.5,exit_n:1.45,
+    angle_deg:50,substrate_thickness_nm:5100,layer_absorption:true,
+    layers:[{n:[1.7,.04],thickness_nm:53},{n:1,thickness_nm:23},{n:[2,.12],thickness_nm:31}],
+    back_layers:[{n:[1.8,.03],thickness_nm:81},{n:[2.3,.1],thickness_nm:49}]}
+  const r=backside(input),ref=Array(6).fill(0)
+  ensemble(input,coherence===1?1:64,ref)
+  r.front_layers_A.forEach((v,i)=>near(v,ref[i]))
+  r.back_layers_A.forEach((v,i)=>near(v,ref[4+i]))
+  for(const alpha_power_m_inv of [0,2e5]){
+    const z=backside({...input,alpha_power_m_inv})
+    for(const e of z.layer_closure)near(e,0)
+  }
 }
