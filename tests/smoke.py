@@ -667,3 +667,25 @@ assert .091 < plate["reflection"]["coupled"] < .092
 tight = solve(dict(examples["walkoff"], waist_nm=30000, angular_samples=512))["result"]
 assert tight["status"] == "sampled"
 assert abs(tight["angular"]["minus_rigid"]["matched_T"] + .00343742) < 1e-7
+
+pair = by_name["angularpair"]
+assert .127 < pair["leakage_fraction"][0] < .128
+assert .378 < pair["leakage_fraction"][1] < .379
+assert abs(pair["sensitivity"]["condition_inf"] - 1.920993) < 1e-5
+assert max(pair["sensitivity"]["combined_mW"]) < .019
+beam = solve(dict(task="subcylinder", wavelength_nm=532, radius_nm=60, gap_nm=20,
+                  n=[1.5, .02], substrate_n=1.5, polarization="TM",
+                  beam=dict(illumination_na=.6, na=1, incident_W_per_m=.001)))["result"]
+power = beam["accepted_W_per_m"]
+assert beam["status"] == "computed" and 7.66e-6 < power["net"] < 7.68e-6
+assert abs(power["net"] - power["interference"] - power["scattered"]) < 1e-15
+port = solve(dict(task="rectopen", wavelength_nm=1000, box_nm=[750, 400], n_exterior=1,
+                  polarization="Ey", guide=dict(core_nm=[450, 200], n_core=1.8, n_clad=1.2),
+                  instrument=dict(length_nm=180, guide=dict(
+                      core_nm=[360, 180], n_core=2.25, n_clad=1.35)),
+                  receive=dict(na=.9, uncertainty=dict(phase_rad=.05, rotation_rad=.1),
+                               ex=[[[0, 0]]*12]*3, ey=[[[1e-6, 0]]*12]*3)))["result"]
+rt = port["roundtrip"]
+assert rt["reciprocity_error_normalized"] < 1e-10
+assert 2.27e-12 < rt["full"]["guided_W"] < 2.28e-12
+assert rt["direct"]["guided_W"] < 2.18e-12
