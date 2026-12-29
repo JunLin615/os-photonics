@@ -62,3 +62,26 @@ for (const invalid of [{grid:{...request.grid,k:[-0.1,0]}},{starts:0},{layer:1},
   try { solve({...request,...invalid}); } catch { threw=true; }
   check(threw);
 }
+
+// A 75 nm witness on glass is equally consistent with a 100 nm product
+// at 3/4 rate or a 150 nm product at half rate. Never fit the product here.
+const product={...row('part',400,'R',0.36,'holdout'),specimen:'P'};
+const mapped=scale=>solve({stack:{substrate_n:1,layers:[{}]},layer:0,
+  grid:{n:[2],k:[0],thickness_nm:[100,150]},delta_chi2:1e-8,refinement_steps:2,
+  observations:[row('witness',600,'R',25/121),product],probes:[product],
+  specimens:[{id:'A',source:'synthetic',substrate_n:1.5,layers:[{index:0,scale}]},
+             {id:'P',source:'synthetic',substrate_n:1,layers:[{index:0,scale:1}]}]});
+const halfRate=mapped(0.5), threeQuarter=mapped(0.75);
+near(halfRate.best.thickness_nm,150);
+near(threeQuarter.best.thickness_nm,100);
+near(halfRate.best.fit_chi2,0);
+near(threeQuarter.best.fit_chi2,0);
+near(halfRate.best.holdout_chi2,0);
+near(threeQuarter.best.holdout_chi2,5184);
+near(halfRate.predictions[0].min,0.36);
+near(threeQuarter.predictions[0].max,0);
+const thinWitness=solve({...request,stack:{substrate_n:1,layers:[{}]},
+  grid:{n:[1],k:[0,0.1],thickness_nm:[100]},refinement_steps:0,
+  observations:[row('only',600,'T',1)],
+  specimens:[{id:'A',source:'synthetic',substrate_n:1,layers:[{index:0,scale:0.5}]}]});
+near(thinWitness.conditioning.singular_values[0],(4*Math.PI*50/600)*0.1/0.005,1e-4);

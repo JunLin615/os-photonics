@@ -97,3 +97,31 @@ calibrate 的观测、仪器权重、分组相关矩阵、工艺约束、探针�
 axes 顺序，以各轴跨度为单位。数值秩阈值为最大奇异值的 10⁻⁸。秩亏
 或参数全固定时条件数为空。请同时检查绝对奇异值、边界和远处多解，
 调整网格与起点复算。保留范围不代表统计置信区间，也不保证全局最优。
+
+## Deposition transfer sensitivity / 沉积映射灵敏度
+
+The optional specimens array follows [calibrate](calibrate.md). Each
+fit observation, held-out observation and probe names a specimen.
+Grid bounds and returned thicknesses refer to the product design.
+Both the objective and its finite-difference sensitivities use the
+mapped layers and substrate. Repeat with alternative scale assumptions.
+The optimizer holds them fixed, so a narrow returned range can still
+depend strongly on the assumed transfer.
+
+Run `node tests/inverse.cjs`. A synthetic witness at 600 nm has
+R = 25/121 on glass with n = 1.5. A 75 nm film with n = 2 gives this
+value. The two fits below differ only in the witness mapping. An
+independent product observation at 400 nm on air has R = 0.36 and
+σ = 0.005. It never enters the fit.
+
+| Witness scale / 比例 | Product thickness / 成品厚度 nm | Predicted R / 预测反射率 | Holdout χ² / 留出误差 |
+| ---: | ---: | ---: | ---: |
+| 0.50 | 150 | 0.36 | 0 |
+| 0.75 | 100 | 0 | 5184 |
+
+可选 specimens 数组与 calibrate 一致。每个拟合点、留出点和预测探针
+均指定样品。参数网格、工艺约束和返回膜厚针对原始成品，目标函数和
+差分灵敏度均按样品映射求值。算例中同一片 75 nm 的合成见证片在
+600 nm 下反射率为 25/121。改变见证片沉积比例，两种成品厚度均能
+准确解释拟合数据，但在 400 nm 的成品留出预测差异明显。映射比例在
+每次反演时固定，须分场景复算，不能用单次的窄范围代替映射不确定度。
