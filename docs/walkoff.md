@@ -498,3 +498,28 @@ for excess pump light in W. Each tick is 0.25 nm.
 大步调整后三点的一阶预测约 −19.96、−0.18、−0.41 nW，但完整
 角谱计算得到约 +25.99、+76.37、+64.19 nW。该方案全部超限。
 只有线性模型的最坏值有上述上下界，不能据此断言实际配方不可行。
+
+### Recompute after each local step / 每步重算
+
+After exporting plate.json as above, run
+`python examples/slit_search.py plate.json search.json` with a fresh output
+path. This is a separate synthetic trial on the same initial 32-layer
+nominal recipe. At each step evaluate (46°,687.25 nm) and
+(45°,581.375 nm) with the common 532 nm pump. Choose the smallest of
+three upper bounds on the predicted worst cost using 41 mixtures.
+For each material, allow h ticks per layer and 4h transfers per step,
+h=1,2,3. These are local limits. The original absolute thickness bounds
+and material totals apply throughout. Recompute the fields and stop at
+the first non-improvement, nonpositive training cost or 21 moves.
+
+Coarse angular grids of 32 and 64 samples guide proposals even when
+flagged unresolved. Do not use these for acceptance. Recompute with
+128 and 256 samples at both design cases, the previous nominal point
+and three additional points. Inspect grid_change and sampled. Preserve
+the move history, prescription and all failed checks in search.json.
+No power or bandwidth guarantee follows between these samples.
+
+两处训练条件经加密重算后漏光差约 −11.55 和 −0.51 nW。原标称点
+为 −25.40 nW。把训练时分开出现的 46° 和 581.375 nm 组合起来，
+漏光差却为 +12.27 nW。这说明单独验证方向和波长仍可能漏掉联合
+失效。该流程没有约束信号下限，也不能证明工艺偏差下的性能。
