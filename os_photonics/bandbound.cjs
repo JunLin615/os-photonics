@@ -131,10 +131,10 @@ module.exports=function bandbound(input) {
     return single(input)
   }
   const {channels,method,max_intervals=1024}=input
-  check(method==='affine'&&input.angle_deg===undefined&&input.angle_range_deg===undefined&&
+  check((method==='affine'||method==='taylor'&&!spatial)&&input.angle_deg===undefined&&input.angle_range_deg===undefined&&
     input.polarization===undefined&&Array.isArray(channels)&&channels.length>0&&
     channels.length<=32&&channels.length*max_intervals<=32768,
-    'Supply affine channels instead of a single angle and polarization')
+    'Supply affine or nonspatial Taylor channels instead of a single angle and polarization')
   const allowed=['weight','angle_deg','angle_range_deg','polarization']
   const radii=input.layer_radius_nm?.slice()
   if(spatial){
@@ -156,7 +156,8 @@ module.exports=function bandbound(input) {
     return {fraction:c.weight/weight,...r,...(spatial?{xy_mm:c.xy_mm,radius_mm:c.radius_mm??0}:{})}
   })
   const mix=fn=>rows.reduce((s,r)=>s+r.fraction*fn(r),0)
-  const independent=mix(r=>r.mean_T[0]),upper=mix(r=>r.mean_T[1])
+  const independent=mix(r=>r.mean_T[0]),independentUpper=mix(r=>r.mean_T[1])
+  let upper=independentUpper
   const limits=spatial?slopes.slice():[]
   if(spatial&&input.stack.substrate_thickness_nm!==undefined){
     const at=input.stack.layers?.length??0
@@ -164,7 +165,12 @@ module.exports=function bandbound(input) {
     limits.splice(at,0,0)
   }
   let gain=0
-  for(let i=0;i<rows[0].signed.length;i++){
+  if(method==="taylor"){
+    const center=mix(r=>r.jet.center)
+    const spread=mix(r=>r.jet.radius)+Math.abs(mix(r=>r.jet.drift))
+    gain=center-spread-independent
+    upper=Math.min(upper,center+spread+1e-11)
+  }else for(let i=0;i<rows[0].signed.length;i++){
     gain+=spatial?spatialGain(rows,channels,i,radii[i],limits[i]):mix(r=>Math.abs(r.signed[i]))-Math.abs(mix(r=>r.signed[i]))
   }
   gain=Math.max(0,gain-1e-11)
@@ -173,6 +179,7 @@ module.exports=function bandbound(input) {
   const rate=rows[0].unfiltered_e_s,incident_W=rows[0].incident_W
   for(const r of rows){
     delete r.signed
+    delete r.jet
     if(rate!==undefined){
       r.unfiltered_e_s*=r.fraction
       r.incident_W*=r.fraction
@@ -180,7 +187,7 @@ module.exports=function bandbound(input) {
     }
   }
   return {method,layer_slope_nm_per_mm:slopes,measure:rows[0].measure,channels:rows,mean_T:[lower,upper],
-    independent_lower:independent,channel_gain:gain,midpoint_T:mix(r=>r.midpoint_T),
+    independent_lower:independent,independent_upper:independentUpper,channel_gain:gain,midpoint_T:mix(r=>r.midpoint_T),
     ...(rate===undefined?{}:{incident_W,unfiltered_e_s:rate,transmitted_e_s:[rate*lower,rate*upper]}),
     status:upper-lower<=(input.tolerance??.02)?'bounded':'unresolved'}
 }
@@ -347,7 +354,7 @@ function single({stack,range_nm,angle_deg=0,polarization,
     return {shared,...(taylor?{average}:{}),range_nm:[a,b],min,max,sample,weight:active ? integrate(a,b,rate)/unfiltered_e_s : weighted?integrate(a,b,shape)/totalWeight:(b-a)/span}
   }
   let leaves=axis.slice(1).map((v,i)=>interval(axis[i],v))
-  let lower,upper,midpoint,shared_gain,signed
+  let lower,upper,midpoint,shared_gain,signed,jet
   for (;;) {
     const sum=key=>leaves.reduce((s,c)=>s+c.weight*c[key],0)
     lower=taylor?leaves.reduce((s,c)=>s+c.weight*c.average[0],0):sum('min')
@@ -363,12 +370,13 @@ function single({stack,range_nm,angle_deg=0,polarization,
       lower+=shared_gain
     }
     upper=taylor?leaves.reduce((s,c)=>s+c.weight*c.average[1],0):sum('max')
-    if(taylor&&factors[0]!==factors[1]){
+    if(taylor&&(combined||factors[0]!==factors[1])){
       // One manufactured part has a single scale throughout the spectrum.
       // Combine signed coefficients before taking absolute values. Clipping
       // is nonlinear, so intersect with the passive estimate only afterwards.
       const total=k=>leaves.reduce((s,c)=>s+c.weight*c.shared[k],0)
-      const center=total('value'),spread=Math.abs(total('drift'))+total('rest')+1e-12
+      jet={center:total('value'),drift:total('drift'),radius:total('rest')+1e-12}
+      const center=jet.center,spread=Math.abs(jet.drift)+jet.radius
       lower=Math.max(lower,center-spread)
       upper=Math.min(upper,center+spread)
       check(lower<=upper,'Inconsistent common scale bounds')
@@ -391,7 +399,7 @@ function single({stack,range_nm,angle_deg=0,polarization,
   for(const row of leaves) delete row.shared
   const response=active ? {receiver,incident_W,unfiltered_e_s,
     transmitted_e_s:[lower*unfiltered_e_s,upper*unfiltered_e_s]} : {}
-  return {...response,...(combined?{signed}:{}),...(method==="affine"?{shared_gain,layer_coefficients:signed}:{}),...(varied?{angle_range_deg:angles,scale_range:factors,layer_radius_nm:radii,sample_scale:scale}:{}),method,measure:active?'photoelectrons':weighted?'effective_response':'uniform_nm',
+  return {...response,...(combined?{signed,jet}:{}),...(method==="affine"?{shared_gain,layer_coefficients:signed}:{}),...(varied?{angle_range_deg:angles,scale_range:factors,layer_radius_nm:radii,sample_scale:scale}:{}),method,measure:active?'photoelectrons':weighted?'effective_response':'uniform_nm',
     ...(weighted?{response_weight}:{}),
     angle_deg,polarization,range_nm,tolerance,mean_T:[lower,upper],
     midpoint_T:midpoint,evaluations:cache.size,intervals:leaves,

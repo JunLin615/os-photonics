@@ -370,3 +370,23 @@ Angular ranges remain unsupported here.
 0.70011，±0.1% 时区间约为 [0.69454,0.70864]。两次计算都没有达到
 指定的 0.0001 区间宽度目标，故保留 unresolved。第二个区间跨越
 0.70，需另查具体偏差点才能判失败。此处没有测量或估计生产公差。
+
+### Incoherent angular mixtures with Taylor bounds
+
+Use channels with method="taylor" for discrete angles, each with a
+fixed polarization and positive incident weight. Leave out the top-level
+angle and polarization. As in affine mode, use a common spectral shape
+and receiver. A single thickness scale applies across the entire beam.
+Sum the signed scale term over the angular mixture before taking its
+absolute value and intersect with [independent_lower,independent_upper].
+Only affine mode accepts spatial slopes. Channel weights do not model
+coherent interference or wavelength-dependent angular distributions.
+
+0° 与 60° 等功率 s 光，空气中 150 nm 单层 n=2，549–551 nm 平均。
+共同厚度偏差 ±0.3% 时两通道的透射斜率相反。解析 Airy 积分抽查
+七个偏差点，保留共同偏差后上下界各收紧约 0.00264。
+
+`python examples/oxide_refine.py` 另将 50° 的 s、p 等权合并，固定
+厚度比例 1.001，加密到每偏振 384 区间得到 [0.69865,0.69948]
+（向外取整）。宽度仍未达到 0.0001，但整个区间低于 0.70，
+足以否定该模型在 ±0.1% 范围内处处满足要求的假设。

@@ -94,3 +94,14 @@ if __name__ == "__main__":
             assert (low > .70) == (delta == .0001)
             print(json.dumps(dict(common_scale=sweep["scale_range"],mean_T=[low,high],
                                   status=[o["result"]["status"] for o in results],samples=counts)))
+
+        # Check a specific failing shared scale at higher spectral resolution.
+        coupled = dict(case,method="taylor",scale_range=[1.001,1.001],max_intervals=384,
+                       tolerance=.0001,channels=[dict(angle_deg=50,polarization=p,weight=1)
+                                                for p in ("s","p")])
+        del coupled["angle_deg"]
+        thick = run(coupled)["result"]
+        low,high = thick["mean_T"]
+        assert low < counts["thick"] < high < .70
+        print(json.dumps(dict(thick_50_deg=thick["mean_T"],status=thick["status"],
+                              transmitted_e_s=thick["transmitted_e_s"])))

@@ -64,3 +64,19 @@ for(const scale of [.997,1,1.005])for(const offset of [-.05,0,.05]){
   }
   check(mean>=ranged.mean_T[0]&&mean<=ranged.mean_T[1])
 }
+
+// The angular shift moves the two channels to opposite slopes.
+const mix=solve({method:"taylor",stack:base.stack,scale_range:[.997,1.003],range_nm:[549,551],
+  channels:[0,60].map(angle_deg=>({weight:1,polarization:'s',angle_deg})),max_intervals:24,tolerance:1e-6})
+check(mix.channel_gain>.0025&&mix.independent_upper-mix.mean_T[1]>.0025)
+for(const D of [.997,.998,.999,1,1.001,1.002,1.003]){
+  let mean=0
+  for(const sine2 of [0,.75]){
+    const q=Math.sqrt(4-sine2),Y=q/Math.sqrt(1-sine2)
+    for(let i=0;i<1000;i++){
+      const phase=2*Math.PI*150*D*q/(549+(i+.5)/500)
+      mean+=.0005/(1+((Y-1/Y)*Math.sin(phase)/2)**2)
+    }
+  }
+  check(mean>=mix.mean_T[0]&&mean<=mix.mean_T[1])
+}
