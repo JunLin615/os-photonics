@@ -686,6 +686,11 @@ module.exports = {
     "description": "Flanged guide radiation and reception / 法兰波导收发",
     "guide": "docs/rectopen.md"
   },
+  "crystalports": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Reverse incidence and biased returns / 晶体双向端口与偏置往返",
+    "guide": "docs/crystalports.md"
+  },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",
     "description": "2D finite device absorption / 有限结构吸收",

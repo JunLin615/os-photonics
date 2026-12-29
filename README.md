@@ -240,6 +240,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [crystalports](docs/crystalports.md) · Reverse incidence and biased returns / 晶体双向端口与偏置往返
 - [rectopen](docs/rectopen.md) · Flanged guide radiation and reception / 法兰波导收发
 - [rectpupil](docs/rectpupil.md) · Prescribed aperture and matched pupil / 给定端面场与匹配入瞳
 - [rectfacet](docs/rectfacet.md) · Vector rectangular guide facets / 矩形波导矢量端面
