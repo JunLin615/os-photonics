@@ -19,3 +19,28 @@ Run `python examples/thermal_curvature.py` with both packages. A square plate ha
 Its symmetric gradient is α g z times the identity. Six scalar constraints at three separated corners remove the arbitrary rigid pose. The check compares actual displacements on z=0 with the analytic double-pass optical path and an independent coherent sum on identical trapezoidal samples. Quadratic elements can reproduce this displacement exactly in arithmetic. This isolates the optical handoff and displacement approximation from the thermal solver. It does not validate the clamp, the heat-source model or the continuous pupil quadrature in the heated-plate study.
 
 温差为 g z 的均匀各向同性薄板具有上列无应力解析解。三个分离角点的六个标量约束消除刚体自由度。保持同一组 25 个光学观测位置，用一次和二次位移单元核对光程误差与相干强度。本算例直接指定温度场，不能据此证明受夹持热板的真实边界条件或连续瞳面积分已收敛。
+
+### Continuous pupil check / 连续瞳面对照
+
+Run the same thermal_curvature.py exchange example. For the uniform
+square with quadratic phase, the continuous axial Strehl equals
+|∫₀¹ exp(−iau²) du|⁴, where a = 2παg(L/2)²/λ. Integrate the exponential
+series through degree 20 in a (a ≈ 1.18, absolute field remainder below
+10⁻¹⁸). The 25 raw nodes reproduce the *sampled* coherent sum, yet the
+axial Strehl differs from the continuous value 0.778663 by 0.106516.
+Fitting piston, tilt and defocus from the quadratic solid solution and
+resampling the known quadratic shape gives the following estimates.
+
+| Square divisions per axis / 每轴分段 | Axial Strehl / 轴上斯特列尔比 | Absolute error / 绝对误差 |
+| ---: | ---: | ---: |
+| 4 | 0.672147 | 0.106516 |
+| 8 | 0.750210 | 0.028453 |
+| 16 | 0.771440 | 0.007223 |
+| 32 | 0.776850 | 0.001813 |
+
+运行相同的 thermal_curvature.py 联算，以上式积分的幂级数作独立参照。
+直接用 25 节点与相同采样的相干求和一致，连续瞳面积分却有明显误差。
+用二次位移解拟合平移、倾斜和离焦，再加密光学积分，误差约按二阶下降。
+该重建依赖已知二次形状，无法从稀疏测点恢复任意高频变形。
+This reconstruction assumes a quadratic shape. It cannot recover
+unsampled higher spatial frequencies of arbitrary deformations.
