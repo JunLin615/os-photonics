@@ -76,3 +76,13 @@ for (const [changes,reason] of [[{max_cells:1},'over_budget'],[{max_iterations:0
 const angular = iterative({polar_nodes:2,azimuth_nodes:3})
 check(angular.status==='optical_balance_unresolved' && angular.heat===null)
 check(angular.optical.status==='power_unresolved')
+
+{
+  const device={"task":"cubewave","wavelength_nm":532,"pitch_nm":40,"cells":[{"ijk":[0,0,0],"n":[1.8,0.02]},{"ijk":[1,0,0],"n":[1.8,0.02]}]}
+  const v=run({device,axes_bench:[[0,1,0],[-1,0,0],[0,0,1]],sheet_z_m:0})
+  near(v.volume.total_W,57.18160547e-12,1e-19)
+  near(v.volume.centroid_m[1],20e-9,1e-20)
+  near(v.heat.total_W,v.volume.total_W,1e-23)
+  const fail=run({device:{...device,rtol:1e-12},sheet_z_m:0})
+  if(fail.volume||fail.heat||fail.status!=="optical_unresolved")throw Error("unresolved Galerkin heat")
+}

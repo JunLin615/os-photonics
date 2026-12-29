@@ -298,6 +298,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [finite](docs/finite.md) · 2D TE/TM volume integral / 二维有限结构体积分
 - [dipoles](docs/dipoles.md) · small spheres / 电偶极球簇
 - [mie](docs/mie.md) · single sphere / 单球多极散射
+- [cubewave](docs/cubewave.md) · Galerkin scattering by complete cubes / 完整立方格体积分散射
 - [voxel](docs/voxel.md) · 3D cubic dipoles / 三维立方偶极单元
 
 ### Modes and ports / 模式与端口

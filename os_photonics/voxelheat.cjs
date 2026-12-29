@@ -51,7 +51,7 @@ module.exports = function voxelheat({
       c.material_volume_nm3===undefined&&c.fill===undefined),'Expected complete cubic cells')
   }
   const solver = device.task===undefined ? 'voxel' : device.task
-  check(['voxel','voxeliter'].includes(solver),'Expected voxel or voxeliter')
+  check(['voxel','voxeliter','cubewave'].includes(solver),'Expected voxel, voxeliter or cubewave')
   let beam
   if (focus!==undefined) {
     check(solver==='voxeliter' && irradiance_W_m2===undefined && focus &&
@@ -59,11 +59,15 @@ module.exports = function voxelheat({
     beam=require('./voxfocus.cjs').solution({...focus,source,fields:false,device:{...device,balance_rtol}})
     irradiance_W_m2=beam.result?.reference_W_m2
   }
-  const result = beam?beam.out:solver==='voxeliter'
+  const result = solver==='cubewave'?require('./cubewave.cjs')(device):beam?beam.out:solver==='voxeliter'
     ? voxeliter({...device,fields:false,balance_rtol}) : voxel({...device,fields:false})
   const {status,iterations,matvecs,budget,residual,history} = result
   const optical = solver==='voxeliter'
     ? {solver,status,iterations,matvecs,budget,residual,history} : {solver}
+  if(solver==='cubewave'){
+    Object.assign(optical,{status,diagnostics:result.diagnostics})
+    if(status!=="computed")return {status:"optical_unresolved",optical,volume:null,heat:null,projection:null}
+  }
   if (solver==='voxeliter' && !result.moments)
     return {status:'optical_unresolved',optical,volume:null,heat:null,projection:null}
   const {moments,extinction_nm2,scattering_nm2,absorption_nm2,balance_error_nm2} = result
