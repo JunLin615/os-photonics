@@ -60,7 +60,15 @@ module.exports = function fiberlaunch(input) {
     pupil_status:focal.status ?? null,pupil_coverage:focal.coverage ?? null};
   if (mode.status!=='solved') return {...info,status:'unresolved',reason:mode.reason};
 
-  let P=0, M=0, re=0, im=0;
+  // Every other point plus the last endpoint preserves the same rectangle.
+  function coarseWeights(v) {
+    const take = (_,i) => i%2===0 || i===v.length-1;
+    const weights = axis(v.filter(take)).weights;
+    let j=0;
+    return v.map((a,i) => take(a,i) ? weights[j++] : 0);
+  }
+  const cx = coarseWeights(x), cy = coarseWeights(y);
+  let P=0, M=0, re=0, im=0, cr=0, ci=0;
   for (let j=0; j<y.length; ++j) {
     for (let i=0; i<x.length; ++i) {
       const [a,b] = field[j][i];
@@ -70,12 +78,16 @@ module.exports = function fiberlaunch(input) {
       const c = Math.cos(angle), s = Math.sin(angle);
       P += dA*(a*a+b*b);
       M += dA*m*m;
-      re += dA*m*(a*c-b*s);
-      im += dA*m*(a*s+b*c);
+      const real = m*(a*c-b*s), imag = m*(a*s+b*c);
+      re += dA*real;
+      im += dA*imag;
+      cr += cx[i]*cy[j]*real;
+      ci += cx[i]*cy[j]*imag;
     }
   }
   const amplitude = Math.hypot(re,im);
-  if (![P,M,amplitude**2].every(Number.isFinite)) throw new RangeError('unresolved field power');
+  const mesh_delta = x.length>2 || y.length>2 ? Math.hypot(re-cr,im-ci) : null;
+  if (![P,M,amplitude**2,mesh_delta ?? 0].every(Number.isFinite)) throw new RangeError('unresolved field power');
   // Cauchy-Schwarz on the complement of the sampled rectangle.
   const bound = P<=1 && M<=1 ? Math.sqrt((1-P)*(1-M)) : null;
   const interval = bound===null ? null :
@@ -84,7 +96,9 @@ module.exports = function fiberlaunch(input) {
     field_window_fraction:P,mode_window_fraction:M,
     window_amplitude:[re,im],window_coupled_fraction:amplitude**2,
     unknown_amplitude_bound:bound,full_fraction_interval:interval,
-    diagnostics:{window_power_excess:bound===null,
+    diagnostics:{coarsening_amplitude_delta:mesh_delta,
+      mesh_delta_exceeds_tail:mesh_delta===null || bound===null ? null : mesh_delta>bound,
+      window_power_excess:bound===null,
       step_over_radius:[X.step*1e9/radius_nm,Y.step*1e9/radius_nm],
       max_added_phase_step_cycles:[px.step,py.step],
       undersampling_warning:px.step>=0.5 || py.step>=0.5 ||
