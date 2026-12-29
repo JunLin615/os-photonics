@@ -75,3 +75,28 @@ searches without proposing a selection.
 共享波长偏移 ±1 nm。合成探针在中心和 ±2 nm 等权采样，读数误差限
 为 0.01。400 与 900 nm 联合使用，最弱一对的读数间隔仍有约 0.253。
 520 nm 成品读数仅用于留出检验。该结论只区分三组膜厚区间，不保证组内参数唯一。
+
+## Signed stage zero / 转台零点
+
+Optional bounds.angle_offset_deg and resolution.angle_offset_deg add a
+single signed additive offset shared by every sample (including probes
+and holdouts). Actual angle is the signed nominal angle plus the offset.
+The wavelength offset can be active at the same time. The corrected
+range must stay strictly within ±90° with propagating media throughout.
+
+Use 1/T = 1 + (1−f) g(Y₀/Ys) + f g(Y²/(Y₀Ys)), where
+g(r)=(r−1)²/(4r). Bound Y/Y₀ and Y/Ys separately. For fixed indices
+each ratio is monotone in absolute transverse momentum. At either
+momentum endpoint include the p-admittance minimum at n=√2 |kx/k₀|.
+Include zero momentum if the angle straddles zero. The g minimum at
+unity and all phase extrema are retained. The resulting box can overstate
+the possible spread because correlations are dropped.
+
+合成例为空气中的 180 nm 单层，n=2，532 nm s 偏振。
+转台真实零偏 +0.3°，在 ±55° 的反射率分别为 0.48396662 和
+0.47891354。测量误差限 0.0001。只拟合正方向且强制零偏为零，
+保留厚度约 180.203–180.234 nm，无法解释留出的 40° 反射率
+0.39149894。允许零偏 ±0.5° 并拟合正负两个方向，厚度外包络收缩到
+179.984–180.016 nm，零偏约 0.285–0.317°，留出值有重叠。
+运行 tests/smoke.py 可用独立膜系递推产生观测并回放。假定同一转台、
+已知折射率和无方向相关回差。保留的参数盒不保证每一点可行。

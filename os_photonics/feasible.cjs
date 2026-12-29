@@ -14,9 +14,52 @@ function sine2(a,b) {
   const crosses=t=>Math.ceil(a/Math.PI-t-1e-12)<=Math.floor(b/Math.PI-t+1e-12)
   return [crosses(0)?0:Math.min(p,q),crosses(.5)?1:Math.max(p,q)]
 }
-function sample(spec,{wavelength_nm:w,angle_deg:a,polarization:p,weight},quantity,minimum) {
+// Bound the Airy mismatch by ratios of optical admittances. At fixed
+// indices each ratio is monotone in transverse wavenumber magnitude.
+function angular(spec,w,theta,p,quantity,minimum,axes,initial){
+  const {incident_n:n=1,substrate_n:m,witness}=spec
+  const ai=axes.indexOf("angle_offset_deg"),wi=axes.indexOf("offset_nm")
+  const q=(v,x)=>Math.sqrt((v-x)*(v+x))
+  const y=(v,x)=>p==="s"?q(v,x):v*v/q(v,x)
+  function transverse(box){
+    const [l,h]=box[ai].map(d=>theta+d)
+    check(l> -90&&h<90,"Calibrated angle outside range")
+    const ends=[l,h].map(a=>n*Math.abs(Math.sin(a*Math.PI/180)))
+    return [l<=0&&h>=0?0:Math.min(...ends),Math.max(...ends)]
+  }
+  const maxX=transverse(initial)[1]
+  check([minimum,m,n].every(v=>q(v,maxX)>v*1e-5),"Require propagating calibrated range")
+  const mismatch=([l,h])=>{
+    const f=r=>(r-1)**2/(4*r)
+    return [f(Math.max(l,Math.min(h,1))),Math.max(f(l),f(h))]
+  }
+  return box=>{
+    const [[l,h],[d,e],scale]=box,[u,v]=witness?scale:[1,1]
+    const [a,b]=wi<0?[0,0]:box[wi]
+    check(w+a>0,"Nonpositive calibrated wavelength")
+    const x=transverse(box)
+    const f=sine2(2*Math.PI*q(l,x[1])*d*u/(w+b),2*Math.PI*q(h,x[0])*e*v/(w+a))
+    function ratio(port){
+      const candidates=[]
+      for(const z of x){
+        candidates.push(y(l,z)/y(port,z),y(h,z)/y(port,z))
+        const peak=Math.SQRT2*z
+        if(p==="p"&&l<peak&&peak<h)candidates.push(y(peak,z)/y(port,z))
+      }
+      return [Math.min(...candidates),Math.max(...candidates)]
+    }
+    const r=x.map(z=>y(n,z)/y(m,z)),A=mismatch([Math.min(...r),Math.max(...r)])
+    const U=ratio(n),V=ratio(m),B=mismatch([U[0]*V[0],U[1]*V[1]])
+    const t=(i,s)=>1/(1+A[i]*(1-s)+B[i]*s)
+    const low=Math.min(...f.map(s=>t(1,s))),high=Math.max(...f.map(s=>t(0,s)))
+    check(Number.isFinite(low+high),"Unresolved calibrated range")
+    return quantity==="T"?[low,high]:[1-high,1-low]
+  }
+}
+function sample(spec,{wavelength_nm:w,angle_deg:a,polarization:p,weight},quantity,minimum,axes,initial) {
   check(positive(w)&&Number.isFinite(a)&&Math.abs(a)<90&&['p','s'].includes(p)&&positive(weight),
     'Invalid sample')
+  if(axes.includes("angle_offset_deg"))return angular(spec,w,a,p,quantity,minimum,axes,initial)
   const {incident_n:n=1,substrate_n:m,witness}=spec
   const x=Math.abs(n*Math.sin(a*Math.PI/180))
   const q=v=>Math.sqrt((v-x)*(v+x))
@@ -42,10 +85,10 @@ function sample(spec,{wavelength_nm:w,angle_deg:a,polarization:p,weight},quantit
   }
 }
 module.exports=function feasible({source,specimens,observations,bounds,resolution,max_boxes=4096,plan}) {
-  const axes=bounds.offset_nm===undefined?parameters:[...parameters,'offset_nm']
+  const axes=[...parameters,...['offset_nm','angle_offset_deg'].filter(k=>bounds[k]!==undefined)]
   const record=v=>Object.fromEntries(axes.map((k,i)=>[k,v[i]]))
   const initial=axes.map(k=>bounds[k]),steps=axes.map(k=>resolution[k])
-  check(named(source)&&initial.every((b,i)=>pair(b)&&(i===3||b[0]>0))&&steps.every(positive)&&
+  check(named(source)&&initial.every((b,i)=>pair(b)&&(i>=3||b[0]>0))&&steps.every(positive)&&
     Number.isInteger(max_boxes)&&max_boxes>=1&&max_boxes<=32768,'Invalid search box or budget')
   const specs=new Map()
   for(const s of specimens) {
@@ -63,7 +106,7 @@ module.exports=function feasible({source,specimens,observations,bounds,resolutio
       (split==='probe'||(Number.isFinite(value)&&Number.isFinite(abs_error)&&abs_error>=0)),
       'Invalid observation or missing provenance')
     ids.add(id)
-    const evaluate=samples.map(s=>sample(specs.get(specimen),s,quantity,initial[0][0]))
+    const evaluate=samples.map(s=>sample(specs.get(specimen),s,quantity,initial[0][0],axes,initial))
     const sum=samples.reduce((a,s)=>a+s.weight,0)
     check(positive(sum),'Invalid weights')
     count+=samples.length

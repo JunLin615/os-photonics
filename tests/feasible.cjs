@@ -39,3 +39,23 @@ probeCase.observations[1].value=.14
 check(JSON.stringify(plan)===JSON.stringify(solve(probeCase).design))
 probeCase.max_boxes=5
 check(solve(probeCase).design.status==='no_separated_components')
+
+// Exercise joint calibrated incidence and wavelength boxes against
+// direct field recursion, including p admittance extrema and signed angles.
+for(const pol of ["s","p"])for(const theta of [-54,0,54]){
+  const bounds={n:[1.12,1.3],thickness_nm:[100,110],witness_scale:[.98,1.01],
+    offset_nm:[-2,1],angle_offset_deg:[-3,4]}
+  const resolution=Object.fromEntries(Object.keys(bounds).map(k=>[k,100]))
+  const data={...q.observations[0],value:.5,abs_error:.5,
+    samples:[{angle_deg:theta,wavelength_nm:600,weight:1,polarization:pol}]}
+  const spec={...q.specimens[0],substrate_n:1.55}
+  const result=solve({...q,specimens:[spec],bounds,resolution,
+    observations:[data,{...data,id:"independent",split:"probe"}]})
+  const [l,h]=result.predictions[0].bands[0]
+  for(const n of [1.12,1.16,1.3])for(const d of [98,105,111.1])
+    for(const w of [598,601])for(const off of [-3,0,4]){
+      const r=film({polarization:pol,angle_deg:theta+off,wavelength_nm:w,
+        substrate_n:1.55,layers:[{n,thickness_nm:d}]}).R
+      check(r>=l&&r<=h)
+    }
+}
