@@ -257,6 +257,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [substrate2d](docs/substrate2d.md) · 2D scatterers above a substrate / 基底上方二维散射
 - [dimer](docs/dimer.md) · Coupled sphere multipoles / 双球耦合多极散射
 - [spheroid](docs/spheroid.md) · Axial spheroid multipoles / 旋转椭球轴向多极散射
+- [crossedgap](docs/crossedgap.md) · Audit propagating diffraction cascades / 周期光栅间距与端口误差
 - [crossedports](docs/crossedports.md) · Bidirectional diffraction ports / 双向多级衍射端口
 - [crossedlines](docs/crossedlines.md) · Spectral leakage in a finite receiver / 二维光栅谱线接收
 - [crossed](docs/crossed.md) · Doubly periodic rectangular patterns / 双周期矩形图案
@@ -298,6 +299,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [finite](docs/finite.md) · 2D TE/TM volume integral / 二维有限结构体积分
 - [dipoles](docs/dipoles.md) · small spheres / 电偶极球簇
 - [mie](docs/mie.md) · single sphere / 单球多极散射
+- [cubereceiver](docs/cubereceiver.md) · Finite coherent receiver for full cubes / 完整立方格远区相干接收
 - [cubewave](docs/cubewave.md) · Galerkin scattering by complete cubes / 完整立方格体积分散射
 - [voxel](docs/voxel.md) · 3D cubic dipoles / 三维立方偶极单元
 
