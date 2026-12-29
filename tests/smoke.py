@@ -1460,3 +1460,9 @@ twist["task"] = "phaseface"
 twisted = solve(twist)["result"]["modes"][0]
 assert abs(twisted["mean_amplitude"][1]-.01488466473903)<1e-12
 assert abs(twisted["mean_power"]-.99977015398737)<1e-12
+
+weighted_case = {"receiver_uv":{"vertices":[[0,0],[1,0],[1,1],[0,1]],"cells":[[0,1,2,3]],"intensity":[0,1,1,0]},"wavelength_nm":633,"opd_nm":[[0,0,0,0],[0,12,12,0],[0,-12,-12,0]],"orders":[[0,0]],"source":"synthetic","exposure":{"times_s":[0,0.001,0.003],"window_s":[0.0005,0.002],"clock":"synthetic","theta_rad":1.5707963267948966,"rate_e_s":1000000,"interpolation":"linear"}}
+weighted_case["task"] = "phaseface"
+second_sensor = solve(weighted_case)["result"]["modes"][0]
+assert abs(second_sensor["expected_e"][0]-715.162994723038)<1e-8
+print("Weighted rectangular receiver",second_sensor)
