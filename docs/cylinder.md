@@ -1,0 +1,124 @@
+# Circular cylinder scattering / 圆柱散射
+
+Run `node tests/cylinder.cjs` with Node 18+ from the checkout.
+在仓库根目录用 Node 18+ 运行上述测试。下例为合成数据。
+The example uses synthetic data.
+
+```js
+const cylinder = require('./os_photonics/cylinder.cjs')
+const input = {task:'cylinder',wavelength_nm:532,radius_nm:50,n:[1.5,0.04],
+  polarization:'TE',angle_deg:30,directions:128}
+for (const polarization of ['TE','TM']) {
+  const r = cylinder({...input,polarization})
+  console.log(r.forward,r.extinction_nm,r.scattering_nm,r.absorption_nm,r.warnings)
+}
+```
+
+## Coordinates and normalization / 坐标与归一
+
+A homogeneous nonmagnetic circular cylinder is centered at x=z=0,
+infinite along y, illuminated perpendicular to its axis. Use positive
+radius_nm and vacuum wavelength_nm, absolute n or [n,κ] for n+iκ with
+n > 0 and κ ≥ 0. The infinite lossless host has real background_n > 0
+(default 1). No substrate. Under exp(−iωt), TE means unit incident Ey
+at the origin (default), TM means unit Hy. Incident angle_deg (default
+0) and observation angles increase from +z toward +x. Match these labels
+when comparing software, since some cylinder references reverse them.
+
+均匀非磁圆柱中心在 x=z=0，沿 y 无限延伸，入射方向垂直柱轴。
+radius_nm 为正半径，wavelength_nm 为真空波长。绝对折射率用正实数
+n 或 [n,κ] 表示 n+iκ，其中 n > 0、κ ≥ 0。无限均匀无损背景实折射率
+background_n 默认 1，无基底。采用 exp(−iωt)，TE 表示原点入射 Ey=1
+（默认），TM 表示原点入射 Hy=1。入射 angle_deg（默认 0）和观测角
+都从 +z 朝 +x 为正。不同圆柱文献可能反用偏振名，比较时请核对场分量。
+
+Let k = 2π background_n / wavelength_nm and x = k radius_nm.
+For either scalar field the scattered part has the [finite](finite.md)
+asymptotic convention. Complex values are [real,imaginary].
+
+令 k = 2π background_n / wavelength_nm，x = k radius_nm。两种标量场
+的散射部分沿用 [finite](finite.md) 远场约定。复数为 [实部,虚部]。
+
+```text
+u_sc ~ F(θ) exp(i(kr+π/4)) / sqrt(8πkr)
+differential_nm_per_rad = |F|² / (8πk)
+extinction_nm = Im F(angle_deg) / k
+```
+
+forward is evaluated at the exact incident direction. far_field samples
+[0°,360°) uniformly with directions points (4…4096, default 128).
+Multiply widths in nm by 1e−9 and incident irradiance in W/m² for W/m
+along the axis. This is a scattering calculation without thermal conversion.
+
+forward 取精确入射方向。far_field 在 [0°,360°) 等距采样 directions
+个方向（4…4096，默认 128）。各宽度单位 nm，乘 1e−9 再乘入射辐照度
+W/m² 得沿柱轴的 W/m。计算不涉及热转换效率。
+
+## Method / 方法
+
+Set ε = (index/background_n)², z = x index/background_n and γ = 1
+for TE or 1/ε for TM. In harmonic m remove the incident plane wave
+factor i^m. Outside use J_m(x) + a_m H_m⁽¹⁾(x). Inside use b_m j,
+where j and d are J_m(z) and z J′_m(z) divided by the same factor
+(z/2)^m/m!. Match the field and the scaled derivative to b_m j and
+b_m γd, respectively. The derivative outside uses x times the argument
+derivative. This avoids dividing by an interior Bessel function.
+
+令 ε = (柱体折射率/background_n)²，z = x 柱体折射率/background_n。
+TE 取 γ = 1，TM 取 γ = 1/ε。第 m 阶去掉入射展开因子 i^m 后，
+外侧场为 J_m(x) + a_m H_m⁽¹⁾(x)，内侧为 b_m j。j、d 分别为 J_m(z)
+和 z J′_m(z) 除以同一因子 (z/2)^m/m!。将外侧场及其自变量导数乘 x
+后的值分别与 b_m j、b_m γd 匹配，从而避免除以内侧贝塞尔函数值。
+
+With w₀ = 1 and w_m = 2 for m > 0, the widths sum both signs.
+Absorption is the inward internal boundary flux. The optical theorem and
+the sampled angular integral supply separate checks.
+
+取 w₀ = 1，m > 0 时 w_m = 2，合并正负阶。吸收由柱内边界向内通量
+给出。光学定理和离散角积分提供独立检查。
+
+```text
+F(θ) = −4i Σ w_m a_m cos(m(θ−θ_inc))
+scattering_nm = 4 Σ w_m |a_m|² / k
+absorption_nm = −2π Σ w_m |b_m|² Im(conj(j) γd) / k
+balance_error_nm = extinction_nm − scattering_nm − absorption_nm
+angular_error_nm = integrated_nm − scattering_nm
+```
+
+Restrict 0.001 ≤ x ≤ 8 and 1e−5 ≤ |z| ≤ 10 for the compact power
+series implementation. wronskian_error checks x(JY′−J′Y) against 2/π.
+For s = max(x,|z|), the default max_order is ceil(s + 4∛s + 5).
+Vary this heuristic within 0…28 and use directions > 2 max_order to
+resolve the truncated intensity. Power closure alone cannot prove order
+convergence. Check resonances and high contrast independently.
+
+紧凑幂级数实现限于 0.001 ≤ x ≤ 8 和 1e−5 ≤ |z| ≤ 10。
+wronskian_error 检验 x(JY′−J′Y) 与 2/π 的偏差。取 s = max(x,|z|)，
+默认 max_order 为 ceil(s + 4∛s + 5)。请在 0…28 内改变这一经验截断，
+用 directions > 2 max_order 解析截断后的角强度。功率闭合不能证明
+阶数收敛，共振与高反差情形应独立核对。
+
+## Independent checks / 独立对照
+
+The example gives extinction, scattering and absorption widths in nm
+of 52.89157, 39.74759, 13.14398 for TE and 12.01295, 7.05019, 4.96276
+for TM. Tests compare both with their electrostatic limits and weak
+contrast disk transforms at x = 1. The table compares TE to the volume
+integral in finite. Select cells by center inclusion on an N × N grid
+and rescale pitch to radius_nm × √(π/occupied_count) to match area.
+
+示例消光、散射、吸收宽度（nm）依次为 TE 的 52.89157、39.74759、
+13.14398 和 TM 的 12.01295、7.05019、4.96276。两种偏振均检验静电
+极限与 x = 1 的弱反差圆盘变换。下表以 finite 体积分解对照 TE。
+在 N × N 网格按格心是否在圆内选格，再将格距调整为
+radius_nm × √(π/占用格数)，保持面积一致。
+
+| N | Scattering error / 散射偏差 | Absorption error / 吸收偏差 | max ΔF / 最大复振幅差 |
+|---:|---:|---:|---:|
+| 4 | +0.600% | −0.051% | 0.00818 |
+| 8 | +0.165% | −0.005% | 0.00218 |
+| 12 | −0.008% | −0.044% | 0.00030 |
+| 16 | +0.022% | −0.012% | 0.00041 |
+
+Grid errors are nonmonotone. The automated test uses N = 4 and 8 only.
+网格误差非单调，自动测试只运行 N = 4 和 8。
