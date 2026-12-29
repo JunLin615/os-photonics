@@ -2,6 +2,7 @@
 
 // Public synthetic requests. Keep each independent of local files and network.
 module.exports = {
+  spectralports: {"task":"spectralports","stack":{"substrate_n":1,"layers":[{"n":1,"thickness_nm":1200}]},"source":"synthetic air path","angle_deg":0,"polarization":"s","wavelengths_nm":[400,600],"atol":0.002,"max_step_nm":25,"max_depth":8},
   otf: {"task":"otf","source":"synthetic","pupil":{"field":[[[1,0]]],"dx_m":0.001,"dy_m":0.001,"wavelength_nm":500,"focal_length_m":0.1},"frequencies_per_m":[[0,0],[10000,0],[20000,0]]},
   spherecheck: {"task":"spherecheck","wavelength_nm":532,"radius_nm":50,"n":[1.5,0.01],"diameters":[2,3,4,5],"max_cells":64,"rtol":0.05,"atol_nm2":1e-8,"volume_rtol":0.1},
   portdata: {"task":"portdata","wavelength_nm":1000,"channels":["left:TE0","right:TE0"],"source":"synthetic","propagation_source":"synthetic","reference_planes_nm":[0,1000],"target_planes_nm":[-250,1250],"outward_sign":[-1,1],"beta_rad_m":[6283185.307179586,6283185.307179586],"S":[[[0,0],[1,0]],[[1,0],[0,0]]]},

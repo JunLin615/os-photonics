@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  spectralports: () => require("./spectralports.cjs"),
   otf: () => require("./otf.cjs"),
   spherecheck: () => require("./spherecheck.cjs"),
   portdata: () => require("./portdata.cjs"),

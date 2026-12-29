@@ -271,6 +271,11 @@ module.exports = {
     "description": "Port reference planes and de-embedding / 端口参考面与去嵌入",
     "guide": "docs/portdata.md"
   },
+  "spectralports": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Complex film response tables / 膜系复散射矩阵查表",
+    "guide": "docs/spectralports.md"
+  },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",
     "description": "2D finite device absorption / 有限结构吸收",
