@@ -130,10 +130,37 @@ function joint(base,channels,shared_clock){
       reports.push({id,used:false,reason:"clock_coverage"})
       continue
     }
-    const extent=[speed*a,speed*b]
-    const span=[l+Math.min(...extent),h+Math.max(...extent)]
-    const fit=module.exports({...base,channels:[channel],range_nm:span})
-    reports.push({...fit.reports[0],velocity_nm_s:speed,effective_nm:fit.regions_nm})
+    const {ramp_error,...nominal}=m
+    const duration=m.window_s[1]-m.window_s[0],mid=m.window_s[0]+duration/2
+    let dv=0,dr=0,pivot=mid
+    if(ramp_error!==undefined){
+      const e=ramp_error
+      ok(label(e?.source)&&Number.isFinite(e.velocity_nm_s)&&e.velocity_nm_s>=0&&
+        Number.isFinite(e.position_nm)&&e.position_nm>=0&&Number.isFinite(e.pivot_s)&&
+        e.pivot_s>=x&&e.pivot_s<=y&&Object.keys(e).every(k=>
+          ["source","velocity_nm_s","position_nm","pivot_s"].includes(k)),"Invalid ramp uncertainty")
+      dv=e.velocity_nm_s
+      dr=e.position_nm
+      pivot=e.pivot_s
+    }
+    const turn=pivot-mid
+    const uncertainty=t=>dr+dv*Math.abs(t-turn)
+    const extent=[speed*a,speed*b],wide=Math.max(uncertainty(a),uncertainty(b))
+    const span=[l+Math.min(...extent)-wide,h+Math.max(...extent)+wide]
+    const fit=module.exports({...base,channels:[{...channel,motion:nominal}],range_nm:span})
+    if(dv){
+      // A ramp has real fringe factor sinc(pi * v duration / (lambda/2)).
+      // A possible nonzero integer in that argument precludes fixed sign.
+      const factor=2*duration/channel.wavelength_nm
+      const low=Math.max(0,Math.abs(speed)-dv)*factor
+      const high=(Math.abs(speed)+dv)*factor
+      const margin=1e-12*(1+high)
+      if(Math.max(1,Math.ceil(low-margin))<=high+margin){
+        reports.push({id,used:false,reason:"possible_visibility_null",ramp_error})
+        continue
+      }
+    }
+    reports.push({...fit.reports[0],velocity_nm_s:speed,ramp_error,effective_nm:fit.regions_nm})
     if(fit.status==="unresolved")continue
     used++
     const pad=1e-10+128*Number.EPSILON*(Math.abs(l)+Math.abs(h)+Math.abs(speed)*(b-a))
@@ -141,8 +168,15 @@ function joint(base,channels,shared_clock){
     const next=[]
     ok(polygons.length*fit.regions_nm.length<=200000,"Narrow the joint order budget")
     for(const polygon of polygons)for(const [low,high] of fit.regions_nm){
-      const p=clip(clip(polygon,x=>low-project(x)-pad),x=>project(x)-high-pad)
-      if(p.length)next.push(p)
+      // The slope error multiplies the *actual* midpoint minus its
+      // calibration pivot. Clip each side of that kink independently.
+      const pieces=dv&&a<turn&&turn<b?
+        [clip(polygon,x=>x[1]-turn),clip(polygon,x=>turn-x[1])]:[polygon]
+      for(const piece of pieces){
+        const p=clip(clip(piece,x=>low-project(x)-uncertainty(x[1])-pad),
+          x=>project(x)-high-uncertainty(x[1])-pad)
+        if(p.length)next.push(p)
+      }
     }
     ok(next.length<=8192,"Too many joint order regions")
     polygons=next

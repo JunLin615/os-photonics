@@ -1264,3 +1264,11 @@ lo,hi = joint["regions_nm"][0]
 assert 29.8 < lo <= 30 <= hi < 30.2
 assert .247 < joint["offsets_s"][0][0] < .25 <= joint["offsets_s"][0][1]
 print("Joint clock",joint["regions_nm"],joint["offsets_s"])
+
+for channel in q["channels"]:
+    channel["motion"]["ramp_error"] = dict(source="synthetic",pivot_s=.5,
+                                            velocity_nm_s=4,position_nm=2)
+wide = solve(q)["result"]
+lo,hi = wide["regions_nm"][0]
+assert 26.8 < lo < 27 and 33 < hi < 33.2
+print("Ramp uncertainty",wide["regions_nm"],wide["offsets_s"])

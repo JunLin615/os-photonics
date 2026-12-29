@@ -84,3 +84,23 @@ reverse.frames=other.frames.map(f=>({...f,
 const separated=shared([synth[0],reverse])
 check(covers(separated,30)&&!covers(separated,45)&&separated.offsets_s[0][0]>.24)
 check(shared([reverse,synth[0]]).offsets_s[0][1]===.25)
+
+const errors=(velocity_nm_s,position_nm)=>[synth[0],reverse].map(c=>({...c,
+  motion:{...c.motion,ramp_error:{source:"synthetic",pivot_s:.5,velocity_nm_s,position_nm}}}))
+const loose=shared(errors(4,2))
+check(covers(loose,27)&&covers(loose,33)&&loose.offsets_s[0][0]<.21)
+check(shared(errors(1300,0)).status==="unresolved")
+check(shared(errors(1150,0)).status==="partial")
+
+// Construct the readings with perturbed speed and pivot position,
+// separately from the strip inequalities. Both sides of the pivot.
+for(const offset of [-.25,-.11,0,.13,.25]){
+  const rows=errors(4,2).map((c,i)=>{
+    const speed=i?-64:64,pos=i?2:-2
+    const k=4*Math.PI/c.wavelength_nm,a=k*speed*.125
+    return {...c,frames:c.frames.map(f=>({...f,balanced_W:2e-9*Math.sin(a)/a*
+      Math.cos(k*(30+pos+speed*offset)-f.phase_rad)}))}
+  })
+  const out=shared(rows)
+  check(covers(out,30)&&out.offsets_s.some(([l,h])=>l<=offset&&offset<=h))
+}

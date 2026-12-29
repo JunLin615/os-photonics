@@ -103,7 +103,7 @@ print(solve(q)["result"]["regions_nm"])
 Use shared_clock at the top level only when both the baseline and
 clock offset are stable throughout every scan. Replace each channel's
 clock_offset by this common declaration. Supply two signed samples
-per ramp, with known linear interpolation, no residual motion error and
+per ramp, with known linear interpolation, no nonlinear motion error and
 coverage over every shifted exposure. Continue the preceding example.
 
 ```python
@@ -137,3 +137,34 @@ are empirical. Restrict priors to reduce combinatorial order growth.
 扫描改为 −60 nm/s 后，它约束 z−60δ。交集将基线限制在约
 [29.838,30.164] nm，时差约 [0.24727,0.25] s。读数是独立
 匀速公式生成的合成输入，不能假定真实反向扫描无回程差或基线漂移。
+
+### Ramp calibration / 匀速扫描标定误差
+
+For shared_clock only, add motion.ramp_error to any ramp to allow
+a constant position error at a pivot timestamp and an error in constant
+velocity. Use nonnegative absolute radii. Errors are independent across
+scans and fixed during the phase steps of one scan. Continue the example.
+
+```python
+for channel in q["channels"]:
+    channel["motion"]["ramp_error"] = dict(source="synthetic",pivot_s=.5,
+                                            velocity_nm_s=4,position_nm=2)
+wide = solve(q)["result"]
+lo,hi = wide["regions_nm"][0]
+assert 26.8 < lo < 27 and 33 < hi < 33.2
+print("Ramp uncertainty",wide["regions_nm"],wide["offsets_s"])
+```
+
+At shutter midpoint t with shift δ, position error is at most
+position_nm + velocity_nm_s |t+δ−pivot_s|. Split each polygon at the
+absolute-value kink before clipping to the widened order. The signed
+contrast of a linear ramp is sinc(2π v duration/λ). When the velocity
+interval includes a nonzero integer of 2 v duration/λ, the phasor
+can vanish. Skip that observation as possible_visibility_null. This
+phase-only method never estimates speed from contrast.
+
+以 0.5 s 为位置标定时刻，允许每次扫描的位置误差 ±2 nm、速度
+误差 ±4 nm/s。相同读数下，基线范围扩大到约 26.84–33.16 nm，
+时差约为 0.20056–0.25 s。若速度范围扩大到容许 1200 nm/s，
+600 nm 那一通道在 0.25 s 曝光内可能恰好一周期，不能保证相位有效。
+未覆盖实际反向过程中的加速度或非重复误差。
