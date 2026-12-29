@@ -371,6 +371,11 @@ module.exports = {
     "description": "Coated sphere voxel mixtures / 核壳球体素混合",
     "guide": "docs/shellgrid.md"
   },
+  "shellimage": {
+    "group": "Scattering / 散射",
+    "description": "Finite-aperture core-shell imaging / 有限孔径核壳球成像",
+    "guide": "docs/shellimage.md"
+  },
   "modes": {
     "group": "Modes and ports / 模式与端口",
     "description": "TE and TM slab modes / 平板模式",
@@ -550,6 +555,11 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "Guided channel delay and dispersion / 导波通道延迟与色散",
     "guide": "docs/guidegdd.md"
+  },
+  "guideopen": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Open transverse guide radiation / 开放横向导波辐射",
+    "guide": "docs/guideopen.md"
   },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",
