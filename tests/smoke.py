@@ -185,3 +185,18 @@ assert far["far"]["E_error"]["relative"] < 0.01
 uncertainty = sample["bands"]["pump"]["uncertainty"]
 assert uncertainty["T"]["sigma_W"] == 0.002
 assert uncertainty["R"]["sigma_W"] is None
+
+study_cmd = [sys.executable, "-m", "os_photonics.study"]
+saved = json.loads(subprocess.check_output(
+    study_cmd + ["record", "--source", "synthetic normal flux test"],
+    input=json.dumps(examples["film"]), text=True))
+replay_cmd = study_cmd + ["replay", "--atol", "1e-12", "--rtol", "1e-10"]
+check = json.loads(subprocess.check_output(replay_cmd, input=json.dumps(saved), text=True))
+assert check["matches"] and not check["changed_engine_fields"]
+saved["result"]["R"] += 0.01
+saved["engine"]["node"] = "other runtime"
+mismatch = subprocess.run(replay_cmd, input=json.dumps(saved), capture_output=True, text=True)
+assert mismatch.returncode == 1
+report = json.loads(mismatch.stdout)
+assert report["first_differences"][0]["path"] == ["R"]
+assert report["changed_engine_fields"] == ["node"] and report["mismatches"] == 1

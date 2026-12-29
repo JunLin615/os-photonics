@@ -58,6 +58,17 @@ for outcome in solve_iter(dict(base, wavelength_nm=w) for w in range(500, 551)):
 
 每行一个独立 JSON 请求。某行格式或计算失败时，保留行号与错误并继续后续请求，命令最终返回非零状态。Python 迭代器复用一个进程，按需逐项读取，每个请求及结果仍需能放入内存。原数组接口保持整体成功或整体报错的行为。
 
+## Save and compare runs / 保存与复算
+
+```sh
+echo '{"task":"film","wavelength_nm":532,"polarization":"s","substrate_n":1.5}' | python -m os_photonics.study record --source 'synthetic interface in air' > study.json
+python -m os_photonics.study replay --atol 1e-12 --rtol 1e-10 < study.json
+```
+
+Use a new destination for each record. It contains the full input and result, the supplied source note, installed Python and JS file digests, runtime versions and platform. Protect private recipes and measurements. Retain the matching repository commit and dependencies separately. Replay runs one physical request in the current installation and compares the entire result, reporting changed engine fields separately. A numerical difference passes when within the larger of atol and rtol times the larger magnitude. Choose tolerances for your units. A single global tolerance is unsuitable for judging physical accuracy across mixed scales. A mismatch gives exit code 1, input errors give 2. Python exposes `record` and `replay` from `os_photonics.study`.
+
+复算记录包含完整输入、输出、来源、程序文件摘要与运行环境，可能涉及私有配方。请按次另存并保留对应提交。复算时按给定误差容限比较结果，单独列出代码或环境差异。数值一致不能证明物理模型正确，不同量纲还需分别核对。
+
 ## Task catalog / 计算入口
 
 Run `solve({"task":"catalog"})` for task descriptions and repository-relative guide paths. For a runnable case select the same key from `solve({"task":"examples"})`. 用 catalog 查找任务名称、简介与说明文件路径。用同名键取出 examples 中的完整输入。
