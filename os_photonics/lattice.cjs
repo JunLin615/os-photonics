@@ -173,10 +173,10 @@ function converted([x,y],[a,b]) {
 }
 
 function run({
-  wavelength_nm,period_nm,thickness_nm,indices,incident_n=1,substrate_n=1,
+  wavelength_nm,period_nm,period_y_nm=period_nm,thickness_nm,indices,incident_n=1,substrate_n=1,
   polarization:input=[1,0],angle_deg=0,azimuth_deg=0,harmonics=1,slices=32
 }) {
-  check([wavelength_nm,period_nm,thickness_nm,incident_n,substrate_n]
+  check([wavelength_nm,period_nm,period_y_nm,thickness_nm,incident_n,substrate_n]
     .every(v => Number.isFinite(v) && v>0),'Expected positive lengths and real exterior indices')
   check(Number.isFinite(angle_deg) && Math.abs(angle_deg)<90 && Number.isFinite(azimuth_deg),
     'Require |angle_deg| < 90 and finite azimuth_deg')
@@ -188,14 +188,15 @@ function run({
     'Expected rectangular indices[y][x]')
   const pol = polarization(input)
   const side = 2*harmonics+1, N = side*side, central = (N-1)/2
-  const step = wavelength_nm/period_nm
+  const dx = wavelength_nm/period_nm, dy = wavelength_nm/period_y_nm
+  check([dx,dy].every(v => Number.isFinite(v) && v>0),'Unresolved reciprocal lattice')
   const phi = (azimuth_deg%360)*pi/180
   const cp = Math.cos(phi), sp = Math.sin(phi)
   const kparallel = incident_n*Math.sin(angle_deg*pi/180)
   const sx = kparallel*cp, sy = kparallel*sp
   const orders = array(N,i => {
     const m = i%side-harmonics, n = Math.floor(i/side)-harmonics
-    return {m,n,K:[sx+m*step,sy+n*step]}
+    return {m,n,K:[sx+m*dx,sy+n*dy]}
   })
   const front = exterior(incident_n,orders), back = exterior(substrate_n,orders)
   const pixels = indices.map(row => row.map(permittivity))
@@ -284,12 +285,13 @@ function run({
   check([balance_error,cross_R,cross_T,boundary_residual].every(Number.isFinite),
     'Nonfinite solution, change grid or materials')
   // Distance from the shifted origin to the closest lattice point
-  // beyond the retained square, allowing either sign of incidence.
-  const nearest = x => Math.abs(x-step*Math.round(x/step))
-  const outside = x => Math.abs(x)>=(harmonics+1)*step ? nearest(x) :
+  // beyond the retained index square. In reciprocal space this is
+  // the union of two sets of strips with independent reciprocal steps.
+  const nearest = (x,step) => Math.abs(x-step*Math.round(x/step))
+  const outside = (x,step) => Math.abs(x)>=(harmonics+1)*step ? nearest(x,step) :
     (harmonics+1)*step-Math.abs(x)
-  const omitted = Math.min(Math.hypot(outside(sx),nearest(sy)),
-    Math.hypot(nearest(sx),outside(sy)))
+  const omitted = Math.min(Math.hypot(outside(sx,dx),nearest(sy,dy)),
+    Math.hypot(nearest(sx,dx),outside(sy,dy)))
   const radius = Math.max(incident_n,substrate_n)
   const warnings = ['refinement_required']
   if (omitted<=radius+1e-12) warnings.push('incomplete_order_coverage')
@@ -299,6 +301,7 @@ function run({
   if (!invariantX && !invariantY) warnings.push('direct_transverse_factorization')
   return {method:'vector Fourier Maxwell / implicit midpoint',harmonics,slices,
     R,T,A:loss,cross_R,cross_T,balance_error,boundary_residual,warnings,
+    period_nm,period_y_nm,nearest_omitted_kxy_norm:omitted,
     orders:spectrum,absorption}
 }
 

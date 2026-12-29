@@ -1,4 +1,4 @@
-# Square lattice vector diffraction / 方形晶格矢量衍射
+# Rectangular lattice vector diffraction / 矩形晶格矢量衍射
 
 Run `node tests/lattice.cjs` from the checkout with Node 18+.
 在仓库根目录使用 Node 18+ 运行上述测试。以下样例使用合成折射率。
@@ -19,7 +19,8 @@ console.table(result.orders)
 ## Geometry and port convention / 几何和端口约定
 
 Use one nonmagnetic layer extruded in +z, periodic in x and y with
-the same period P. Divide the centered square [−P/2,P/2)² into equal
+periods Px = period_nm and Py = period_y_nm. Omitting period_y_nm
+keeps Py = Px = P. Divide [−Px/2,Px/2) × [−Py/2,Py/2) into equal
 rectangular pixels. indices[y][x] advances along +y by row and +x by
 column. Entries are positive n or [n,κ] representing n + iκ with κ ≥ 0
 at the vacuum wavelength. All lengths are nm. Supply real positive
@@ -27,8 +28,9 @@ incident_n and substrate_n for the two semi-infinite media, both
 defaulting to 1. The default incidence is normal. Keep the original input,
 material sources and refinement records with results.
 
-模型为沿 +z 拉伸的单层非磁结构，x、y 方向周期均为 P。以原点为中心的
-正方形 [−P/2,P/2)² 均分为矩形像素。indices[y][x] 的行沿 +y 递增，
+模型为沿 +z 拉伸的单层非磁结构。x、y 周期分别为 Px = period_nm 和
+Py = period_y_nm。省略后者时 Py = Px = P。以原点为中心的矩形
+[−Px/2,Px/2) × [−Py/2,Py/2) 均分为矩形像素。indices[y][x] 的行沿 +y 递增，
 列沿 +x 递增。像素为真空波长处的正折射率 n 或 [n,κ]，表示 n + iκ，
 κ ≥ 0。长度单位 nm。两侧半无限介质 incident_n、substrate_n 为正实数，
 默认 1。默认正入射。结果须配套保留输入、材料来源和加密记录。
@@ -37,7 +39,7 @@ Fields use exp(−iωt). The incident electric Jones vector polarization
 defaults to [1,0] and is normalized to unit Euclidean magnitude. Each
 component can be real or a [real,imag] pair. For each retained order
 (m,n) the transverse wave vector divided by k0 = 2π/wavelength_nm
-is K = K_inc + (m,n) wavelength_nm/P. q_front and q_back are the outgoing
+is K = K_inc + (m/Px,n/Py) wavelength_nm. q_front and q_back are the outgoing
 normal wave number magnitudes divided by k0, with nonnegative imaginary
 parts. r_xy and t_xy give complex tangential Ex,Ey on fixed Cartesian
 axes at z=0 and z=thickness_nm, respectively. Use exp(−i k0 q_front z)
@@ -45,7 +47,7 @@ for reflection and exp(i k0 q_back (z − thickness_nm)) for transmission.
 
 场采用 exp(−iωt)。入射电场琼斯向量 polarization 默认 [1,0]，归一化
 到单位模，各分量可取实数或 [实部,虚部]。各级 (m,n) 横向波矢除以
-k0 = 2π/wavelength_nm 后为 K = K_inc + (m,n) wavelength_nm/P。q_front 与
+k0 = 2π/wavelength_nm 后为 K = K_inc + (m/Px,n/Py) wavelength_nm。q_front 与
 q_back 为出射法向波数除以 k0，取非负虚部。r_xy 和 t_xy 分别给出
 z=0 和 z=thickness_nm 处固定直角坐标下的切向复电场 Ex、Ey。
 反射沿 z 的相位因子为 exp(−i k0 q_front z)，透射为
@@ -227,3 +229,39 @@ the same powers and rotated complex fields.
 得到 (3.30591 − 2.31887i) × 10⁻⁷。测试还用相干膜系递推核对斜入射
 有损膜层，并验证图案和照明同时旋转 90° 后，(m,n) 对应到 (−n,m)，
 功率不变且复场随之旋转。
+
+## Unequal periods and coverage / 非等周期与级次覆盖
+
+```js
+const rectangle = lattice({...input,period_nm:630,period_y_nm:760,
+  angle_deg:22,azimuth_deg:31,polarization:[1,[0,1]],substrate_n:1.3,
+  indices:[[[1.5,0.03],1,1],[1,1.5,1]]})
+console.log(rectangle.nearest_omitted_kxy_norm,rectangle.warnings)
+```
+
+The retained index set is still |m|,|n| ≤ M. nearest_omitted_kxy_norm
+gives the minimum |K| over every omitted pair, in units of k0. Minimize
+first over |m| > M with unrestricted n and then over |n| > M with
+unrestricted m. Use the smaller distance. Reject incomplete_order_coverage
+for collection even if all visible orders lie outside the requested cone.
+In this example M = 1 gives 1.24904 below the substrate index 1.3.
+Refine M before interpreting powers. An adequate order range still needs
+independent resolution checks.
+
+保留的级次仍为 |m|,|n| ≤ M。nearest_omitted_kxy_norm 返回所有遗漏级次的
+最小 |K|，单位为 k0。分别在 |m| > M 且 n 不限、|n| > M 且 m 不限两组
+内取最小距离，再取两者较小值。若有 incomplete_order_coverage，收集计算
+应拒绝该结果，即使已知级次都在收集锥外。上例 M = 1 时最小距离为
+1.24904，低于基底折射率 1.3。应先增大 M 再解释功率。覆盖传播级后仍需
+独立检查分辨率。
+
+The example is also a rotation test. Rotate the pixels, azimuth and
+electric field by +90°, exchange the periods and compare (m,n) to
+(−n,m). Both reflected and transmitted complex vectors must transform
+as (Ex,Ey) → (−Ey,Ex). A separate y stripe with Px = 370 nm and
+Py = 700 nm checks both polarizations against the 1D kernels at Py.
+
+上例同时用于旋转测试。像素、方位与电场旋转 +90° 后交换两周期，
+将 (m,n) 与 (−n,m) 对照。反射和透射复矢量均应按 (Ex,Ey) → (−Ey,Ex)
+变换。另以 Px = 370 nm、Py = 700 nm 且仅沿 y 变化的条纹，对照以 Py
+为周期的一维 TE 和 TM 求解结果。

@@ -130,3 +130,50 @@ if (!report.all_propagating_orders || report.fourier.orders.length!==10) {
 if (!run({angle_deg:40}).warnings.includes('incomplete_order_coverage')) {
   throw new Error('Shifted diffraction cone omitted an order')
 }
+
+// Unequal periods and a non-square, absorbing pixel map. A +90° rotation
+// maps (Px,Py) to (Py,Px) and (m,n) to (-n,m) including evanescent orders.
+const rect = {...patterned,period_nm:630,period_y_nm:760,
+  indices:[[[1.5,0.03],1,1],[1,1.5,1]]}
+const first = run(rect)
+const turn = rect.indices[0].map((_,j) => rect.indices.map(row => row[j]).reverse())
+const second = run({...rect,period_nm:760,period_y_nm:630,
+  indices:turn,azimuth_deg:121,polarization:[[0,-1],1]})
+near(first.balance_error,0,1e-11)
+near(first.nearest_omitted_kxy_norm,second.nearest_omitted_kxy_norm,1e-12)
+near(first.A,second.A,1e-12)
+for (const a of first.orders) {
+  const b = second.orders.find(o => o.m===-a.n && o.n===a.m)
+  near(a.R,b.R,1e-12)
+  near(a.T,b.T,1e-12)
+  near(a.kxy_over_k0[0],b.kxy_over_k0[1],1e-12)
+  near(a.kxy_over_k0[1],-b.kxy_over_k0[0],1e-12)
+  for (const field of ['r_xy','t_xy']) for (let j=0; j<2; j++) {
+    near(a[field][0][j],b[field][1][j],1e-12)
+    near(a[field][1][j],-b[field][0][j],1e-12)
+  }
+}
+
+// A stripe varying only in y must use Py even when Px is subwavelength.
+for (const [kernel,component] of [[te,0],[tm,1]]) {
+  const stripe = run({period_nm:370,period_y_nm:700,indices:[[1],[1.5],[1]],
+    polarization:component ? [0,1] : [1,0]})
+  const ref = kernel({...base,ridge_n:1.5,groove_n:1,fill:1/3,slices:160})
+  near(stripe.R,ref.R,1e-5)
+  const plus = stripe.orders.find(o => o.m===0 && o.n===1)
+  near(plus.kxy_over_k0[1],532/700,1e-14)
+  for (let j=0; j<2; j++) near(plus.t_xy[component][j],ref.orders[2].t[j],1e-4)
+}
+const omittedY = run({period_y_nm:1100,slices:4,refinement:{harmonics:2,slices:8}})
+near(omittedY.nearest_omitted_kxy_norm,2*532/1100,1e-14)
+if (!omittedY.warnings.includes('incomplete_order_coverage') ||
+    omittedY.refinement.all_propagating_orders ||
+    omittedY.refinement.grids[3].warnings.includes('incomplete_order_coverage')) {
+  throw new Error('Incorrect y order coverage')
+}
+near(run({period_y_nm:700}).R,direct.R,0)
+for (const period_y_nm of [0,-2,null,Infinity]) {
+  let rejected = false
+  try { run({period_y_nm}) } catch (e) { rejected = e instanceof RangeError }
+  if (!rejected) throw new Error('Invalid second period accepted')
+}
