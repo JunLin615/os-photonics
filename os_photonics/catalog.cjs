@@ -276,6 +276,11 @@ module.exports = {
     "description": "Dark and flat calibration / 暗场与平场校准",
     "guide": "docs/pixelcal.md"
   },
+  "pupilmix": {
+    "group": "Free-space fields / 自由空间场",
+    "description": "Unresolved pupil Mueller mixtures / 未分辨角谱退偏",
+    "guide": "docs/pupilmix.md"
+  },
   "grating": {
     "group": "Scattering / 散射",
     "description": "periodic TE / TE 光栅",

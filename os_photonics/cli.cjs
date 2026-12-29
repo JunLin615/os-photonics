@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  pupilmix: () => require("./pupilmix.cjs"),
   physicalfit: () => require("./physicalfit.cjs"),
   crystalports: () => require("./crystalports.cjs"),
   growthcover: () => require("./growthcover.cjs"),

@@ -178,6 +178,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Free-space fields / 自由空间场
 
+- [pupilmix](docs/pupilmix.md) · Unresolved pupil Mueller mixtures / 未分辨角谱退偏
 - [pixelcal](docs/pixelcal.md) · Dark and flat calibration / 暗场与平场校准
 - [crystalfocus](docs/crystalfocus.md) · Crystal in a convergent beam / 会聚光中的晶体焦场
 - [polarchain](docs/polarchain.md) · Power-normalized polarization cascade / 通量归一的偏振级联
