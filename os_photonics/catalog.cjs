@@ -121,6 +121,11 @@ module.exports = {
     "description": "Power limits over continuous incidence angles / 连续角度区间功率限值",
     "guide": "docs/anglebound.md"
   },
+  "bandbound": {
+    "group": "Design and data / 设计和数据",
+    "description": "Uniform spectral mean bounds / 等波长权重的宽带透射范围",
+    "guide": "docs/bandbound.md"
+  },
   "waves": {
     "group": "Free-space fields / 自由空间场",
     "description": "scalar or vector angular spectrum / 标量或矢量角谱",
