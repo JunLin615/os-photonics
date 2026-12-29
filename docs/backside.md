@@ -1,0 +1,77 @@
+# Thick substrates and partial coherence / 厚基底与部分相干
+
+```js
+const backside = require('./os_photonics/backside.cjs');
+const slab = {wavelength_nm:600, polarization:'s', substrate_n:1.5,
+              substrate_thickness_nm:1000000, coherence:0};
+console.log(backside(slab).R);  // 1/13
+```
+
+This synthetic glass plate has two uncoated surfaces in air. The power
+reflectance is 1/13 including all incoherent returns, versus 0.04 for the
+front alone. Run `node tests/backside.cjs` for the analytic attenuation
+check and a 128-point coherent phase ensemble with absorbing coatings
+and oblique incidence for both s and p.
+
+合成算例为空气中的双面裸玻璃。仅前表面的反射率为 0.04，计入所有非相干返回光后
+为 1/13。运行上述测试可复核解析衰减及双面吸收镀膜在 s、p 斜入射下的 128 点
+相干相位平均对照。
+
+## Inputs and outputs / 输入与输出
+
+Use the [film conventions](../README.md) for wavelength, angle, polarization
+and materials. At exp(−iωt), +z points from incident_n (default 1)
+through layers, finite substrate_n, back_layers and then into semi-infinite
+exit_n (default 1). Both layer lists default to empty and run along +z.
+Use positive substrate_thickness_nm normal to the surfaces. The substrate
+requires a real index and propagating wave. Optional alpha_power_m_inv
+(default zero) attenuates power along the ray path with no impedance change.
+This models a matched lossy path. A complex-index substrate also changes
+the boundary fields and requires a different model. Use the coherent
+film solver with an explicit absorbing layer for that case.
+
+采用[膜系约定](../README.md)，时间因子 exp(−iωt)。从 incident_n 沿 +z 依次经过
+layers、有限厚 substrate_n、back_layers，进入半无限 exit_n。两侧外介质默认
+折射率为 1，两组膜层默认空，均按 +z 排序。基底法向厚度 substrate_thickness_nm
+为正，折射率须为实数且支持传播波。可选 alpha_power_m_inv（默认零）按光线路径
+给出功率衰减系数，不改变阻抗。复折射率会改变界面场，相干情形可用 film 显式加入
+复折射率基底层。
+
+R, T, front_A, substrate_A, back_A are fractions of incident normal flux.
+A sums the three losses. T crosses into the exit medium. forwardPower
+and returningPower are internal directional powers just inside the front
+face, relative to the same incident flux. They may exceed one.
+balance_error = 1−R−T−A checks bookkeeping. Summed intensities do not
+specify a unique phase, so no phase is returned.
+
+以上功率均以入射法向能流归一化。A 为前膜、基底和背膜损耗之和，T 为进入出射介质
+的功率。forwardPower 与 returningPower 分别为基底前端内侧正、反向功率，可能超过 1。
+balance_error 检查能量收支。相位平均后的功率不能唯一确定相位，因此不返回相位。
+
+## Phase model and checks / 相位模型与核验
+
+Supply coherence μ from 0 (uniform phase) to 1 (coherent). Draw one
+additional round-trip phase θ per realization, shared by every return.
+For μ < 1 its wrapped Cauchy density is
+(1−μ²)/(2π(1+μ²−2μ cos θ)). Thus Z = exp(iθ) has moments
+E[Z^m] = μ^|m|. With substrate angle θs and thickness d in metres,
+P = exp(−αd/cos θs) is single_pass_power. The complex round-trip gain
+g multiplies the reverse-front and back reflection amplitudes by
+P exp(i 4π n d cos θs / λ). Summing the geometric paths gives
+
+    E[Z/(1−gZ)] = μ/(1−μg)
+    Var[Z/(1−gZ)] = (1−μ²)/((1−|g|²)|1−μg|²)
+
+The coherent limit uses zero variance. The front absorption includes
+interference between external and returning illumination. The model
+holds coating response and attenuation fixed under phase noise.
+It excludes wedge walk-off and changing spectral response. For actual
+spectral bandwidth, average separately evaluated wavelength cases.
+Check thickness sensitivity around resonances and compare the coherence
+model with the source before interpreting predictions.
+
+必须指定 coherence μ，从 0（均匀随机相位）到 1（完全相干）。一次实现中的每次
+往返共用同一附加相位 θ，其圆周柯西分布及矩如上。P 为基底单程功率透过比例，
+g 含前膜反向反射、背膜反射、传播相位和衰减。两侧照明的干涉项计入前膜吸收。
+相位扰动中固定膜系响应和衰减，不含楔角引起的光束偏移和光谱响应变化。
+实际宽带源应逐波长求解再加权。谐振附近应检查厚度敏感性和相干模型适用性。
