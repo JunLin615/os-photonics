@@ -76,7 +76,21 @@ function solve(A,b) {
 // autocorrelation. Shift derivatives onto the tent by parts, including
 // its distributional second derivative at -1,0,1. All remaining
 // singularities are scalar 1/r, at a corner of a sub-box.
+// A block depends only on normalized geometry and quadrature, including
+// the basis phase. Keep a bounded process-local LRU for polarization and
+// material sweeps. No fields, indices or mutable caller arrays are stored.
+const geometry=new Map();
 function block(offset,t,nodes,q) {
+  const key=JSON.stringify([offset,t,nodes.length,q]);
+  let result=geometry.get(key);
+  if(result) geometry.delete(key);
+  else result=integrateBlock(offset,t,nodes,q);
+  geometry.set(key,result);
+  if(geometry.size>512) geometry.delete(geometry.keys().next().value);
+  return result;
+}
+
+function integrateBlock(offset,t,nodes,q) {
   const G=array(9,zero);
   const [x,y,z]=offset;
   const radial=(r,w,s=0)=>[Math.cos(t*r-s)*w/r,Math.sin(t*r-s)*w/r];

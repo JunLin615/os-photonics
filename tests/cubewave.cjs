@@ -122,3 +122,15 @@ near(signed.closure_nm2,0,1e-9)
 let badWeights=false
 try { wave({...goalInput,goal_weights:[[0]]}) } catch(e) { badWeights=e instanceof RangeError }
 check(badWeights,'weight dimension')
+
+// Vary basis phase, normalized pitch and quadrature in one process.
+// Compare each warmed evaluation with an independent kernel instance.
+const cubePath=require.resolve('../os_photonics/cubewave.cjs')
+for(const extra of [{},{wavelength_nm:570},{basis:'incident'},
+    {basis:'incident',direction:[0,0,-1]},{nodes:4},{pitch_nm:50}]) {
+  const trial={...pair,refine_ijk:[],nodes:3,...extra}
+  const warm=wave(trial)
+  delete require.cache[cubePath]
+  const cold=require(cubePath)(trial)
+  check(JSON.stringify(warm)===JSON.stringify(cold),'geometry cache isolation')
+}
