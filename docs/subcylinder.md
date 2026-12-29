@@ -167,3 +167,28 @@ line-dipole limit at 60° for both absolute intensity and relative phase.
 分别检查降阶、界面求积与孔径求积变化。按收集总宽度及采样峰值分别归一，
 同时要求两个偏振解均通过。弱分量和未采样方向的相对误差可能较大。
 测试含两侧均匀背景解析扇区积分、全角功率和 60° 贴面弱线偶极的绝对强度与相对相位。
+
+## Radius, gap and unknown brightness / 半径、间隙与未知照度
+
+Run `python examples/cylinder_channels.py`. The example tests 25 pairs
+of radii (50–70 nm, step 5) and gaps (0–40 nm, step 10) at 532 nm. The
+cylinder index is 1.5+0.02i above glass of index 1.5. Assume diagonal
+linear polarization at normal incidence, 1 mm observed y length and one
+unknown irradiance in 400–2500 W/m². Synthetic net scattered powers are
+26.68857674 nW below NA 1 and 6.59350707 nW between NA 1 and 1.4. Keep
+a p-analyzed reading of 0.62226133 nW in the second sector for validation.
+All three readings use ±2% bounds and the same illumination.
+
+At unit irradiance scale the predictions are positive intervals [l,h].
+Each reading [a,b] permits scale [a/h,b/l]. Intersect across channels.
+The analyzer passes p and between zero and a stated fraction of s power.
+The accepted geometry count is 25, then 4, then 1 for ideal analysis.
+Allowing 1% s leakage leaves both (55,30) and (60,20) nm. This is a
+finite candidate comparison using the same forward physics for generation
+and inference. It cannot resolve continuous sizes, index uncertainty,
+background subtraction, multiple particles or model discrepancy.
+
+本例把偏振读数留作检验。两段接收功率共同允许四组半径和间隙，理想 p
+检偏可在候选表中选出 (60,20) nm。仅允许 1% 的 s 功率串入就重新出现
+(55,30) nm。假定各通道照明不变、效率已校准、镜面背景已扣除。输入是
+合成散射功率。数值加密检查与人为设定的读数误差分开，不作连续反演保证。
