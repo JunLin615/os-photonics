@@ -81,6 +81,11 @@ module.exports = {
     "description": "joint index and thickness fit / 膜厚与折射率联合拟合",
     "guide": "docs/inverse.md"
   },
+  "ellipsometry": {
+    "group": "Design and data / 设计和数据",
+    "description": "polarization ratio and phase / 椭偏测量",
+    "guide": "docs/ellipsometry.md"
+  },
   "waves": {
     "group": "Free-space fields / 自由空间场",
     "description": "scalar or vector angular spectrum / 标量或矢量角谱",
@@ -220,6 +225,11 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "continuous slab aperture spectrum / 平板孔径连续谱",
     "guide": "docs/radiation.md"
+  },
+  "ring": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "single and add-drop resonators / 微环谐振器",
+    "guide": "docs/ring.md"
   },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",

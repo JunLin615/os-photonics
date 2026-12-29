@@ -239,3 +239,6 @@ assert by_name["inverse"]["conditioning"]["condition_number"] is None
 assert abs(by_name["radiation"]["radiated_W_m"] - 0.6132754218) < 1e-8
 
 assert abs(by_name["filmports"]["absorbed_W_m"] - 0.71486919544) < 1e-9
+
+assert abs(by_name["ring"]["samples"][0]["drop_power"] - 1) < 1e-12
+assert abs(by_name["ellipsometry"]["samples"][0]["psi_deg"] - 16.874494298) < 1e-8

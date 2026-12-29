@@ -2,6 +2,8 @@
 
 // Public synthetic requests. Keep each independent of local files and network.
 module.exports = {
+  ring: {"task":"ring","wavelengths_nm":[1000],"length_nm":100000,"n_eff":1.5,"coupling_power":0.2,"drop_coupling_power":0.2},
+  ellipsometry: {"task":"ellipsometry","reference":"ray","stack":{"substrate_n":1.5},"samples":[{"wavelength_nm":532,"angle_deg":45}]},
   filmports: {"task":"filmports","wavelength_nm":600,"substrate_n":1,"polarization":"s","incident":[[1,0],[1,0]],"layers":[{"n":[2,0.3],"thickness_nm":20}]},
   inverse: {"task":"inverse","stack":{"substrate_n":1.5,"layers":[{}]},"layer":0,"grid":{"n":[1.5,2],"k":[0,0.1],"thickness_nm":[60,90]},"delta_chi2":1,"observations":[{"id":"a","source":"synthetic","specimen":"film","instrument":"ideal","kind":"synthetic","quantity":"R","value":0.1,"sigma":0.01,"split":"fit","samples":[{"weight":1,"wavelength_nm":600,"angle_deg":0,"polarization":"s"}]}]},
   radiation: {"task":"radiation","wavelength_nm":1000,"n_core":1.6,"n_clad":1.45,"thickness_nm":800,"exit_n":1,"order":0,"window_widths_nm":[6000,12000]},
