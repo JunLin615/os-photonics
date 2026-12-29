@@ -253,3 +253,33 @@ allow different shifts for different lines and polarizations.
 在标称中心 530 µm 附近取 ±50 µm。若各项独立取极值，漏光余量区间
 跨过零。按同一位置组合，漏光减去信号的 10% 约为 −1.355 至
 −1.237 nW。若两谱线有未知相对指向偏差，共用位移假设可能失效。
+
+### Relative translation / 两谱线相对位移
+
+```sh
+python examples/slit_plate.py plate.json shifts.json
+python -I os_photonics/slit_margin.py shifts.json 12000
+python -I os_photonics/slit_margin.py shifts.json 15000
+```
+
+Use a fresh output file. The last two commands use only the standard
+library and the exported data. Set x to the opening shift relative to
+the pump in nm, positive along the projected incident direction. Set y
+to its shift relative to the signal. The table covers x in ±50000 nm
+and y in ±100000 nm, at the same 530 µm nominal center. Only a lateral
+translation changes. Input angles, wavelengths, powers, widths, plate,
+phase model and angular discretization remain fixed.
+
+worst_gap bounds the **maximum** of pump_W(x) minus limit times
+signal_W(y) subject to |y−x| ≤ relative_nm. Within each pair of linear
+segments this objective is affine. Check knot pairs and intersections
+with both strip boundaries. Widen by pump_error_W + limit × signal_error_W.
+These are absolute interpolation errors on the discrete spectrum.
+Missing coverage yields unresolved. A positive lower bound means at
+least one allowed shift pair exceeds the limit. It does not imply that
+every pair does.
+
+在 2.7% 泵浦 p 占比下，允许两束光相对横移 12 µm 时，最坏差值
+约 −0.173 nW。放宽到 15 µm 时，约 +0.152 nW，候选位置为泵浦
++50 µm、信号 +65 µm。只检查网格点会漏掉位于相对位移边界的
+候选。指向角变化、未知相干性、测量和网格误差未包括在内。
