@@ -28,10 +28,8 @@ G(x)/G(x/2)=1+σ(x). Sum ln(1+σ(x/2^j)) for j=0…55 to recover log gain
 relative to the low-flux limit. Invert T=I(x)/I(1) for the true fraction x.
 Require B=2 max|σ'|/(1+min σ)<1 over the knot bounds. Then
 d ln I/dx ≥ 1/x−B > 0 between knots and omitted log gain is at most
-B·2⁻⁵⁶. This is a sufficient check only. The returned model interval
-relaxes correlations by using opposite gain envelopes in numerator and
-denominator. It excludes interpolation, input T, truncation and rounding
-errors. A zero radius treats a printed knot as exact within the model.
+B·2⁻⁵⁶. This is a sufficient check only. The returned model interval uses the knot and optional readout bounds
+below. It excludes interpolation, truncation and floating-point errors. A zero radius treats a printed knot as exact within the model.
 
 ## Evidence / 来源与范围
 
@@ -51,3 +49,26 @@ dependent checks, with no independent raw-current validation.
 不同。不能把这些差值当作硬件准确度，或把该曲线套用到其他仪器。
 另以合成暗电流和二次响应独立检查，8 个节点加密到 128 个节点，
 三处反演最大偏差由约 1.57×10⁻⁶ 降至 1.37×10⁻⁸。
+
+## Operating flux and correlated calibration / 工作光通量与共用标定
+
+reference_fraction specifies the known unattenuated operating flux
+relative to the calibration reference flux. It must lie in (0,1].
+It is a physical flux fraction, **not** a ratio of uncorrected readings.
+For apparent transmission errors, supply apparent_radius with a
+nonnegative absolute radius per T. Use the same wavelength and setup.
+
+For a reference fraction r the predicted instrument ratio at true
+transmission x is x G(rx)/G(r). Align nearby dyadic arguments of
+the two products by shifting indices and padding either end with
+σ(0)=0. Within each paired factor optimize the ratio of positive
+affine functions over their shared knot bounds. For fixed other
+coordinates it is monotonic or constant in each knot, so corners
+suffice. Between pairs relax correlations. Every such relaxed model
+still satisfies the derivative test for the numerator. Invert its
+upper and lower envelopes at the two readout limits.
+
+合成例取工作参考通量为标定参考的 0.8，σ(0.8)=0.015，其余节点
+带不确定度。对半透射，表观读数必为 0.5/1.015。保留共同节点
+后可恢复 0.5。误用满通量标定点会使反演偏差超过 0.003。
+标定节点之间仍假设线性，不能由这一例验证插值或求未知参考通量。

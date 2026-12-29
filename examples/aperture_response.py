@@ -47,3 +47,16 @@ for x,r in zip((.13,.57,.88),wide["estimates"]):
 for key in ("equal_incoherent","unsaturated"):
     assert solve(**dict(case,**{key:False}))["status"]=="unresolved"
 assert solve(**dict(case,knots=[[1,-.4,0]]))["status"]=="unresolved"
+
+# With reference flux 0.8 the same half-reference query probes 0.4.
+# Whatever the intermediate detector response, equal-aperture additivity
+# implies I(0.4)/I(0.8) = .5/(1+sigma(0.8)).
+half = dict(case,source="synthetic",reference="unit flux",reference_fraction=.8,
+            knots=[[.2,.004,.002],[.4,.008,.003],[.8,.015,0],[1,.022,.004]],
+            apparent_T=[.5/1.015])
+best = solve(**half)["estimates"][0]
+assert all(abs(x-.5)<1e-12 for x in best["model_interval"])
+interval = solve(**dict(half,apparent_radius=[.001]))["estimates"][0]["model_interval"]
+assert interval[0]<.4995 and interval[1]>.5005
+assert abs(solve(**dict(half,reference_fraction=1))["estimates"][0]["estimated_T"]-.5)>.003
+print(json.dumps(dict(half_flux=best,with_readout_error=interval)))
