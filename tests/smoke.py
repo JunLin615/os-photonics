@@ -504,3 +504,39 @@ assert .007 < errors[0] < errors[2] < .009 < errors[1]
 print(json.dumps(dict(fft_sphere_errors=errors, budget=spheres[-1]["iteration"]["budget"])))
 
 assert abs(by_name["voxfocus"]["absorbed_W"]-6.8561694663e-8) < 1e-15
+
+# Retain cross polarization, power and phase through an isolated standard-library reader.
+device = dict(period_nm=900, angle_deg=25, azimuth_deg=55, thickness_nm=140,
+              fill=.5, ridge_n=[1.5, .03], groove_n=1)
+query = dict(task="ordertable", solver="conical", source="synthetic", device=device,
+             harmonics=[3, 4], wavelengths_nm=[590, 610, 650], amplitude_atol=.01)
+model = solve(query)["result"]
+reader = Path(__file__).parent.parent / "examples" / "read_vector_orders.py"
+with TemporaryDirectory() as directory:
+    path = Path(directory) / "orders.json"
+    path.write_text(json.dumps(model), encoding="utf8")
+    v = [2**-.5, 1j*2**-.5]
+
+    def read_vector(w):
+        q = dict(wavelength_nm=w, angle_deg=25, azimuth_deg=55, axis=[0, 0, 1],
+                 half_angle_deg=90, jones=[[z.real, z.imag] for z in v])
+        return json.loads(subprocess.check_output([sys.executable, "-I", str(reader), str(path)],
+                                                  input=json.dumps(q), text=True))
+
+    assert read_vector(625)["status"] == "cutoff"
+    for w in (590, 602):
+        data = read_vector(w)
+        direct = solve(dict(device, wavelength_nm=w, task="conical", harmonics=4))["result"]
+        error = 0
+        for row, out in zip(data["orders"], direct["orders"]):
+            assert (row["side"], row["m"]) == (out["side"], out["m"])
+            p, s = [sum(complex(*z)*u for z, u in zip(r, v)) for r in out["jones"]]
+            for a, b, z in zip(out["p_axis"], out["s_axis"], row["field"]):
+                error += abs(a*p+b*s-complex(*z))**2
+        assert error**.5 < (1e-12 if w == 590 else .01)
+        if w == 590:
+            assert abs(data["interpolation_deficit"]) < 1e-10
+        else:
+            assert data["interpolation_deficit"] >= data["projection_deficit"] > 0
+        print(json.dumps(dict(vector_orders_nm=w, field_error=error**.5, T=data["collected"],
+                              loss=data["layer_loss"], deficit=data["interpolation_deficit"])))
