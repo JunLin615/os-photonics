@@ -185,18 +185,19 @@ module.exports=function slitbound({source,kind,instrument,specimen,polarization,
 function infer(request,readings,effective,angle_deg,polarization){
   const {stack,source,thickness_scale:d,wavelength_scale:w,
     cells=32,max_intervals=16,probe}=request
+  const n=request.wavelength_cells
   const positive=x=>Number.isFinite(x)&&x>0
   const interval=x=>Array.isArray(x)&&x.length===2&&x.every(positive)&&x[1]>=x[0]
   ok(label(source)&&interval(d)&&interval(w)&&["s","p"].includes(polarization)&&
-     Object.keys(request).every(k=>["stack","source","thickness_scale","wavelength_scale","cells","max_intervals","probe"].includes(k)),
+     Object.keys(request).every(k=>["stack","source","thickness_scale","wavelength_scale","cells","wavelength_cells","max_intervals","probe"].includes(k)),
      "Require sourced scales and a single polarization")
   ok(Object.keys(stack).every(k=>["incident_n","substrate_n","layers"].includes(k))&&
     positive(stack.incident_n??1)&&positive(stack.substrate_n)&&
     Array.isArray(stack.layers)&&stack.layers.length&&stack.layers.every(l=>
-      Object.keys(l).every(k=>["n","thickness_nm"].includes(k))&&positive(l.n)&&positive(l.thickness_nm)),
-    "Only fixed real index front stacks")
+      Object.keys(l).every(k=>["n","thickness_nm"].includes(k))&&(n!==undefined||positive(l.n))&&positive(l.thickness_nm)),
+    "Require positive layer thicknesses, real half spaces and a front stack. Dispersive layers need wavelength_cells")
   ok(Number.isInteger(cells)&&cells>=1&&cells<=512&&Number.isInteger(max_intervals)&&
-    max_intervals>0&&cells*(readings.length+(probe?1:0))*(stack.layers.length+1)*max_intervals<=300000,
+    max_intervals>0&&(n===undefined||Number.isInteger(n)&&n>0&&n<=512)&&cells*(n??1)*(readings.length+(probe?1:0))*(stack.layers.length+1)*max_intervals<=300000,
     "Reduce ratio cover budget")
   const bound=require("./bandbound.cjs")
   if(probe!==undefined){
@@ -205,6 +206,7 @@ function infer(request,readings,effective,angle_deg,polarization){
       "Declare probe wavelength axis")
     profile(probe,new Set())
   }
+  if(n!==undefined)return boxes(request,readings,effective,angle_deg,polarization)
   const l=d[0]/w[1],h=d[1]/w[0]
   ok(positive(l)&&positive(h),"Invalid scale ratio")
   const axis=Array.from({length:cells+1},(_,i)=>i===cells?h:l+(h-l)*(i/cells))
@@ -245,4 +247,69 @@ function infer(request,readings,effective,angle_deg,polarization){
     }
   }
   return {source,status:regions.length?"outer_only":"excluded",regions,excluded,cells}
+}
+
+// D and W are independent. Keep the optical tables on the true axis.
+// A varying W dilates the normalized response in wavelength, or
+// translates it in log wavelength. Bound that change in total variation.
+function boxes(request,readings,effective,angle_deg,polarization){
+  const {stack,source,thickness_scale:d,wavelength_scale:w,
+    cells=32,wavelength_cells:n,max_intervals=16,probe}=request
+  const bound=require("./bandbound.cjs")
+  const split=([a,b],m)=>Array.from({length:m+1},(_,i)=>i===m?b:a+(b-a)*(i/m))
+  const D=split(d,cells),W=split(w,n)
+  function predict({rows,source},scale_range,[l,h]){
+    const mid=(l+h)/2
+    const physical=rows.map(([x,y])=>[x*mid,y])
+    let tv=0
+    if(l<h){
+      const [a,p]=rows[0],[b,q]=rows.at(-1)
+      ok(p===0&&q===0,"Use zero-ended profiles for a varying wavelength scale")
+      ok(a*l<physical[0][0]&&b*h>physical.at(-1)[0],"Unresolved wavelength cell")
+      physical.unshift([a*l,0])
+      physical.push([b*h,0])
+      let area=0,variation=0
+      for(let i=1;i<rows.length;i++){
+        const [x,y]=rows[i-1],[u,v]=rows[i]
+        area+=(u-x)*(y+v)/2
+        // Integral of |g+t g'| <= area + integral of t |g'|.
+        variation+=(x+u)*Math.abs(v-y)/2
+      }
+      tv=Math.min(1,Math.max(Math.log(mid/l),Math.log(h/mid))*(1+variation/area)/2)
+    }
+    const {mean_T:[a,b],intervals}=bound({stack,angle_deg,polarization,
+      method:"taylor",scale_range,response_weight:{source,rows:physical},
+      range_nm:[physical[0][0],physical.at(-1)[0]],tolerance:1e-6,max_intervals})
+    let low=1,high=0
+    for(const row of intervals){
+      low=Math.min(low,row.min)
+      high=Math.max(high,row.max)
+    }
+    ok(Number.isFinite(tv),"Unresolved dilation bound")
+    const pad=tv*(high-low)+1e-10
+    return [Math.max(low,a-pad),Math.min(high,b+pad)]
+  }
+  const regions=[],excluded=[]
+  for(let i=0;i<cells;i++)for(let k=0;k<n;k++){
+    const thickness_scale=D.slice(i,i+2),wavelength_scale=W.slice(k,k+2)
+    const region={thickness_scale,wavelength_scale}
+    let reject=false
+    for(const [j,{id,response}] of readings.entries()){
+      const [a,b]=predict(response,thickness_scale,wavelength_scale)
+      const {T,abs_error_T:e}=effective[j],gap=Math.max(a-T-e,T-e-b)
+      if(gap>1e-9){
+        excluded.push({...region,id,mean_T:[a,b],gap})
+        reject=true
+        break
+      }
+    }
+    if(reject)continue
+    if(probe){
+      const {padding:p,unknown_fraction:f}=profile(probe,new Set()).budget
+      const [a,b]=predict(probe,thickness_scale,probe.axis==="absolute"?[1,1]:wavelength_scale)
+      region.probe_T=[(1-f)*Math.max(0,a-p),f+(1-f)*Math.min(1,b+p)]
+    }
+    regions.push(region)
+  }
+  return {source,status:regions.length?"outer_only":"excluded",regions,excluded,cells,wavelength_cells:n}
 }
