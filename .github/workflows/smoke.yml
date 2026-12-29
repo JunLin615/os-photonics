@@ -5,7 +5,7 @@ on:
       - "os_photonics/**"
       - "tests/**"
       - "examples/**"
-      - "benchmarks/references.py"
+      - "benchmarks/*.py"
       - "pyproject.toml"
       - ".github/workflows/smoke.yml"
 permissions:
@@ -34,3 +34,4 @@ jobs:
           python "$GITHUB_WORKSPACE/examples/robust_dichroic.py"
           python "$GITHUB_WORKSPACE/benchmarks/references.py"
           python "$GITHUB_WORKSPACE/examples/spectral_validation.py"
+          python "$GITHUB_WORKSPACE/benchmarks/grating_comparison.py"
