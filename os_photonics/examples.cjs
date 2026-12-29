@@ -2,6 +2,9 @@
 
 // Public synthetic requests. Keep each independent of local files and network.
 module.exports = {
+  voxelheat: {"task":"voxelheat","source":"synthetic","device":{"wavelength_nm":532,"pitch_nm":20,"cells":[{"ijk":[0,0,0],"n":[1.5,0.02]},{"ijk":[0,0,1],"n":[1.4,0.01]}]},"irradiance_W_m2":1000000,"origin_m":[0,0,0],"axes_bench":[[1,0,0],[0,1,0],[0,0,1]],"sheet_z_m":0},
+  portfit: {"task":"portfit","wavelength_nm":1000,"channels":["L","R"],"source":"synthetic","reference_planes_nm":[0,1000],"trials":[{"id":"a","incident":[[1,0],[0,0]],"outgoing":[[0,0],[1,0]]},{"id":"b","incident":[[0,0],[1,0]],"outgoing":[[1,0],[0,0]]}],"holdout":[{"id":"c","incident":[[1,0],[0,1]],"outgoing":[[0,1],[1,0]]}]},
+  detector: {"task":"detector","source":"synthetic","power_W":2,"psf":{"x_m":[0,0.001],"y_m":[0,0.001],"psf_per_m2":[[1000000,1000000],[1000000,1000000]]},"center_m":[0.0005,0.0005],"shape":[1,2],"pitch_m":[0.0005,0.001],"active_m":[0.0004,0.001]},
   spectralports: {"task":"spectralports","stack":{"substrate_n":1,"layers":[{"n":1,"thickness_nm":1200}]},"source":"synthetic air path","angle_deg":0,"polarization":"s","wavelengths_nm":[400,600],"atol":0.002,"max_step_nm":25,"max_depth":8},
   otf: {"task":"otf","source":"synthetic","pupil":{"field":[[[1,0]]],"dx_m":0.001,"dy_m":0.001,"wavelength_nm":500,"focal_length_m":0.1},"frequencies_per_m":[[0,0],[10000,0],[20000,0]]},
   spherecheck: {"task":"spherecheck","wavelength_nm":532,"radius_nm":50,"n":[1.5,0.01],"diameters":[2,3,4,5],"max_cells":64,"rtol":0.05,"atol_nm2":1e-8,"volume_rtol":0.1},

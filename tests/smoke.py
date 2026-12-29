@@ -290,3 +290,7 @@ coherent = solve(dict(task="spectralports", table=by_name["spectralports"],
                       wavelength_nm=480))["result"]
 assert coherent["S"][1][0][0] < -0.998
 assert 0.002 < coherent["missing_W_m"] < 0.003
+
+assert abs(by_name["voxelheat"]["volume"]["total_W"] / 3.877215634e-12 - 1) < 1e-8
+assert by_name["portfit"]["heldout_rms"] < 1e-12
+assert abs(by_name["detector"]["active_W"] - 1.6) < 1e-12

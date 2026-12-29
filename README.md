@@ -98,6 +98,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Free-space fields / 自由空间场
 
+- [detector](docs/detector.md) · Pixel integration and field coverage / 像元积分与视场覆盖
 - [otf](docs/otf.md) · Optical transfer from pupil or PSF / 瞳面或点扩散函数的光学传递函数
 - [psf](docs/psf.md) · Point spread and Strehl from sampled OPD / 采样光程差的点扩散函数及斯特列尔比
 - [zernike](docs/zernike.md) · Weighted Zernike fit on irregular pupils / 不规则瞳面加权泽尼克拟合
@@ -125,6 +126,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [portfit](docs/portfit.md) · Scattering matrix fit and validation / 散射矩阵拟合与留出验证
 - [spectralports](docs/spectralports.md) · Complex film response tables / 膜系复散射矩阵查表
 - [portdata](docs/portdata.md) · Port reference planes and de-embedding / 端口参考面与去嵌入
 - [aslab](docs/aslab.md) · Asymmetric slab modes and cutoff / 非对称平板导模与截止
@@ -145,6 +147,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Thermal interfaces / 热学接口
 
+- [voxelheat](docs/voxelheat.md) · Voxel absorption and surface projection / 体素吸收与表面投影
 - [wavefront](docs/wavefront.md) · reflected phase screen / 反射波前
 - [cellheat](docs/cellheat.md) · 2D finite device absorption / 有限结构吸收
 - [pupilheat](docs/pupilheat.md) · coherent layer absorption map / 相干膜系吸收分布

@@ -126,13 +126,13 @@ The following standalone receiver input uses this rounded total and
 the same square. With Physics installed, pass it to os_physics.solve.
 A full overlap should deposit one third of the total at nodes 0 and 2
 and one sixth at nodes 1 and 3 by linear triangle integration. This is
-an analytic expectation. Only the sender was executed for this example.
+an analytic expectation. Run [voxel_sheet.py](../examples/voxel_sheet.py) with both packages installed to check both diagonals using the full precision sender result.
 
 上例两格分别吸收 2.54466573、1.33254991 pW，各占 8e−24 m³，总吸收
 3.87721563 pW。投影使质心沿 z 移动 −6.87375 nm，最远格心移动 20 nm。
 以下独立接收样例沿用舍入后总功率及同一正方形，安装 Physics 后可传给
 os_physics.solve。按线性三角形积分，完全重合时节点 0、2 各应获得总量
-的三分之一，节点 1、3 各六分之一。这是解析预期，本例只执行了发送端。
+的三分之一，节点 1、3 各六分之一。这是解析预期，安装两仓后运行 voxel_sheet.py，以未舍入的发送端结果分别检验两种三角剖分。
 
 ```json
 {
