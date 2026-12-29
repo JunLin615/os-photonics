@@ -69,3 +69,17 @@ print(solve(q)["result"]["powers_mW"])
 0.007018 mW 左右。把参考误差放宽至 ±0.005 mW 又允许第二线为零。
 本例中参考响应已知且光谱平坦。不同步、源谱形变化或增益不共享时，
 不能直接借用参考读数校正。时间标签相同仍需独立确认真实同步。
+
+## Pointing alternatives / 指向偏差替代解
+
+Run `python examples/pointing_alternatives.py`. Keep the two dark-subtracted
+linepowers readings fixed. Recompute aperture responses for different
+pointing assumptions with angularpair. Use the sum of nominal and shifted
+sample changes as the coefficient error scenario at shifted settings.
+The angularpair forward powers are not used to generate new observations.
+Independent common brightness drift is disabled here.
+
+同一读数在名义方向下第二线约 0.012–0.048 mW，两孔径绕 y 同偏 0.12°
+则约 0.148–0.181 mW。两孔径分别偏 +0.12°、−0.12° 时没有可行解。
+这些是离散的指向假设。不能把两组区间之间的空隙当作连续偏差下的
+排除区间。实际误差需独立校准，固定增益仍不足以排除指向误差。

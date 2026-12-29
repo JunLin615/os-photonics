@@ -31,6 +31,7 @@ jobs:
           cd "$RUNNER_TEMP"
           python "$GITHUB_WORKSPACE/tests/smoke.py"
           python "$GITHUB_WORKSPACE/examples/reference_channels.py"
+          python "$GITHUB_WORKSPACE/examples/pointing_alternatives.py"
           python "$GITHUB_WORKSPACE/examples/dichroic.py"
           python "$GITHUB_WORKSPACE/examples/robust_dichroic.py"
           python "$GITHUB_WORKSPACE/examples/witness_system.py"

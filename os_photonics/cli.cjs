@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  rectscan: () => require("./rectscan.cjs"),
   bandwindows: () => require("./bandwindows.cjs"),
   linepowers: () => require("./linepowers.cjs"),
   angularpair: () => require("./angularpair.cjs"),

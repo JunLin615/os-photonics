@@ -751,6 +751,11 @@ module.exports = {
     "description": "Prescribed aperture and matched pupil / 给定端面场与匹配入瞳",
     "guide": "docs/rectpupil.md"
   },
+  "rectscan": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Balanced aperture interferometer / 开口平衡干涉仪",
+    "guide": "docs/rectscan.md"
+  },
   "rectopen": {
     "group": "Modes and ports / 模式与端口",
     "description": "Flanged guide radiation and reception / 法兰波导收发",
