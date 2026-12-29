@@ -27,3 +27,12 @@ for (const change of [{max_cells:1},{optical:{...optical,sheet_z_m:0}},
 }
 const failed = run({grid,optical:{...optical,device:{...optical.device,task:'voxeliter',max_iterations:0}}})
 if (failed.grid!==null || failed.status!=='optical_unresolved') throw Error('failed solve passed')
+
+const bins = run({optical,grid:{...grid,shape:[1,1,3],spacing_m:[2e-8,2e-8,4e-8/3]},weights:true})
+const temperatures = [300,303,306]
+const returned = bins.transfer.map(row=>row.reduce((s,[i,f])=>s+f*temperatures[i],0))
+near(returned[0],301)
+near(returned[1],305)
+const a = returned.reduce((s,T,i)=>s+T*bins.source_power_W[i],0)
+const b = bins.grid.generation_W_m3.reduce((s,d,i)=>s+d*(1.6e-23/3)*temperatures[i],0)
+near(a/b,1)

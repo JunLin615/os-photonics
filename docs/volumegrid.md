@@ -48,3 +48,30 @@ z 最慢。热导率和边界条件由接收端另行设置。覆盖不完整或
 单格接收虽保留总功率，仍使温升偏高约 0.303 K。对齐的两格和四格保留
 深度一阶矩。此算例仅检验连续介质模型的离散与映射，未验证纳米尺度
 本构和真实界面。
+
+## Temperature return / 温度回传
+
+Set weights to true to include transfer rows in optical cell order.
+Each [index,fraction] gives a receiver flat index and its share of
+the source volume. Average receiver temperatures with the same weights.
+The three-bin split of two equal layers uses [⅔,⅓,0] and [0,⅓,⅔].
+
+Run `python examples/volume_feedback.py` with both packages installed.
+Import steady_volume from os_photonics.volume_feedback or pass case
+JSON on stdin to `python -m os_photonics.volume_feedback`. The
+[example](../examples/volume_feedback.py) defines the case. Each voxel
+has [n,k] at reference_K and constant dn_dK, dk_dK in K⁻¹. Use a
+fixed grid with fixed temperature or convection. No additional heat
+sources are accepted. The optional relaxation in (0,1] scales the
+update. The stopping test uses the unrelaxed maximum temperature
+difference. Inspect history, status, optical_temperature_K and
+returned_temperature_K. Temperatures outside valid_K raise errors.
+Expansion, uniqueness and dynamic stability are unverified.
+
+指定 weights 为 true 可按光学体素顺序获取接收格编号和体积交叠比例。
+回传时将热学温度按相同权重平均，包括无吸收体素。两格映射为三格时，
+回读权重分别为 [⅔,⅓,0] 和 [0,⅓,⅔]。安装两仓后按上述方式复算。
+各格给出参考温度下的复折射率和每开尔文的变化率。固定几何和热网格，
+只允许恒温或对流边界。可用 relaxation 调整迭代步长，以未松弛的
+最大温差判断收敛。请核对求解状态和最后一轮输入及回传温度。超过
+温度适用范围即报错。未考虑热膨胀，也未证明解的唯一性或稳定性。
