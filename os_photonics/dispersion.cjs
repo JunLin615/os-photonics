@@ -4,6 +4,15 @@ const modes = require('./modes.cjs');
 const positive = v => Number.isFinite(v) && v > 0;
 
 function material(spec) {
+  if (spec?.model==="sellmeier") {
+    const {analytic} = require("./materials.cjs");
+    return lambda=>{
+      if (Array.isArray(spec.valid_nm) && (lambda<spec.valid_nm[0] || lambda>spec.valid_nm[1]))
+        return null;
+      const {index,dn_per_nm} = analytic(spec,lambda);
+      return {value:index[0],slope:dn_per_nm};
+    };
+  }
   if (positive(spec)) return () => ({value:spec, slope:0});
   const rows = spec?.samples;
   if (typeof spec?.source !== 'string' || !spec.source.trim() ||

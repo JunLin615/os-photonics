@@ -1,6 +1,10 @@
 "use strict";
 
 const kernels = {
+  mie: () => require("./mie.cjs"),
+  pupil: () => require("./pupil.cjs"),
+  coupler: () => require("./coupler.cjs"),
+  materials: () => require("./materials.cjs"),
   dipoles: () => require("./dipoles.cjs"),
   coherence: () => require("./coherence.cjs"),
   coupling: () => require("./coupling.cjs"),
