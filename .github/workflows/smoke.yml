@@ -50,7 +50,8 @@ jobs:
           python "$GITHUB_WORKSPACE/benchmarks/cavity_pole.py"
           python "$GITHUB_WORKSPACE/examples/detector_redesign.py" --export plate.json
           echo '[{"angle_deg":45,"polarization":"p","wavelength_nm":581.375,"power_W":1e-6}]' | python -I "$GITHUB_WORKSPACE/examples/read_plate.py" plate.json
-          python "$GITHUB_WORKSPACE/examples/multiangle.py"
+          python "$GITHUB_WORKSPACE/examples/multiangle.py" --export envelope.json
+          echo '{"signal_profile":"synthetic-counts-550-900","scale_range":[1.0099,1.01],"pump":[{"wavelength_nm":532,"angle_deg":46,"polarization":"unknown","power_W":0.001}],"signal":[{"angle_deg":44.91,"polarization":"p","power_W":5e-10},{"angle_deg":44.91,"polarization":"s","power_W":5e-10}]}' | python -I "$GITHUB_WORKSPACE/examples/read_envelope.py" envelope.json
           python "$GITHUB_WORKSPACE/examples/index_witness.py"
           python "$GITHUB_WORKSPACE/benchmarks/strip_array.py"
           python "$GITHUB_WORKSPACE/benchmarks/line_focus.py"

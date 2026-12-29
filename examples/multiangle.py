@@ -144,6 +144,7 @@ revised = [dict(l, thickness_nm=t*.25) for l, t in zip(layers, revised_ticks)]
 assert len(revised) == 36
 assert all(50 <= l["thickness_nm"]*scale+delta <= 110 for l in revised
            for scale in (.99, 1.01) for delta in (-.05, .05))
+pump_rows = []
 for pol in ("s", "p"):
     audit = dict(model, stack=dict(model["stack"], layers=revised),
                  layer_radius_nm=[.05]*37, polarization=pol)
@@ -151,6 +152,10 @@ for pol in ("s", "p"):
     assert out["status"] == "bounded"
     upper = max(row["max"] for row in out["intervals"])*(1-tail)+tail
     assert upper < .15
+    pump_rows.append(dict(polarization=pol, angles=audit["range_deg"],
+                          T=[min(i["min"] for i in out["intervals"]),
+                             max(i["max"] for i in out["intervals"])],
+                          evaluations=out["evaluations"], rectangles=len(out["intervals"])))
     print(json.dumps(dict(reserved_pump=pol, gaussian_upper=upper)))
 
 signal_plate = dict(thick_matched,
@@ -215,3 +220,47 @@ for extent in (.01, .001):
     assert lower-gain < .70 and gain > 0
     assert (lower > .70) == (extent == .001)
     print(json.dumps(dict(affine_extent=extent, lower=lower, shared_gain=gain)))
+
+
+if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--export")
+    output = parser.parse_args().export
+    if output:
+        from read_envelope import instrument
+
+        channels = []
+        for lo, hi in ((40, 40.01), (44.5, 45), (45, 45.5), (49.5, 50)):
+            cases = [dict(box, angle_range_deg=[lo, hi], angle_deg=(lo+hi)/2,
+                          polarization=p, method="affine", max_intervals=480) for p in ("s", "p")]
+            for case, reply in zip(cases, solve(cases)):
+                r = reply["result"]
+                rate = r["unfiltered_e_s"]/r["incident_W"]
+                channels.append(dict(angles=[lo, hi], polarization=case["polarization"],
+                                     T=r["mean_T"], midpoint=r["midpoint_T"],
+                                     shared_gain=r["shared_gain"], panels=len(r["intervals"]),
+                                     width_status=r["status"]))
+        envelope = {"schema": "os-photonics/receiver-envelope/1", "source": "synthetic revised plate",
+                    "signal_profile": "synthetic-counts-550-900", "receiver": curves,
+                    "signal_nm": box["range_nm"], "signal_scale": box["scale_range"],
+                    "signal": channels, "unfiltered_e_s_per_W": rate,
+                    "pump": pump_rows, "pump_nm": audit["wavelength_range_nm"],
+                    "pump_scale": audit["scale_range"], "layer_radius_nm": audit["layer_radius_nm"],
+                    "stack": box["stack"], "pump_coherence": "all round-trip phases",
+                    "signal_coherence": "incoherent returns",
+                    "method": "anglebound plus affine bandbound", "phase_available": False}
+        example = dict(signal_profile=envelope["signal_profile"], scale_range=[1.0099, 1.01],
+                       pump=[dict(wavelength_nm=532, angle_deg=46, polarization="unknown", power_W=.001)],
+                       signal=[dict(angle_deg=44.91, polarization=p, power_W=5e-10) for p in ("p", "s")])
+        result = instrument(envelope, example)
+        assert result["pump"]["fraction"][1] < .15
+        assert result["signal"]["fraction"][0] > .7
+        missing = instrument(envelope, dict(example, scale_range=[.99, 1.01]))
+        assert missing["signal"]["fraction"] == [0, 1] and not missing["pump"]["uncovered_W"]
+        extra = dict(example["signal"][0], angle_deg=42)
+        mixed = instrument(envelope, dict(example, signal=example["signal"]+[extra]))
+        assert mixed["signal"]["uncovered_W"] == extra["power_W"]
+        with open(output, "x", encoding="utf8") as stream:
+            json.dump(envelope, stream, allow_nan=False, indent=2)
+        print(json.dumps(dict(receiver_example=result, partial=mixed)))

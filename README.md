@@ -30,6 +30,9 @@ for item in solve([dict(case, polarization=p) for p in ("s","p")]):
 
 ## From coating design to a system model / 从膜系到整机
 
+For the revised 36-layer design, [export pump leakage and detector limits](docs/envelope.md)
+with explicit angular gaps, coherence assumptions and process ranges.
+
 After installing, run from the source checkout. Use a new output filename.
 The last command uses only the Python standard library and the generated
 table. No solver is needed on the receiving side.
