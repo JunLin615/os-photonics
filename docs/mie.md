@@ -1,0 +1,107 @@
+# Single-sphere Lorenz–Mie scattering / 单球 Mie 散射
+
+In the checkout with Node 18+, run `node tests/mie.cjs`.
+在仓库根目录使用 Node 18+ 运行上述测试。下例使用合成折射率。
+The example uses a synthetic refractive index.
+
+```js
+const mie = require('./os_photonics/mie.cjs')
+const input = {wavelength_nm:532,radius_nm:150,n:1.5}
+for (const max_order of [1,3,5,9,13]) {
+  const r = mie({...input,max_order,angles_deg:[0,90,180]})
+  console.log(max_order,r.Qsca,r.angular[2].S1,r.angular_error_nm2)
+}
+```
+
+## Model and conventions / 模型与约定
+
+Use a homogeneous, nonmagnetic, isotropic sphere centered at the origin
+in an infinite lossless host. Supply radius and vacuum wavelength in nm,
+absolute sphere index n or [n,κ] for n + iκ, and real background_n
+(default 1). Keep material provenance with inputs. Use k = 2π background_n
+/ wavelength_nm, size_parameter x = k radius_nm, and m = complex sphere
+index divided by background_n. Incident unit electric amplitude propagates
+along +z with exp(−iωt).
+
+球心在原点，球体均匀、非磁、各向同性，背景无限且无损。半径和真空波长
+单位为 nm。球体绝对折射率取 n 或 [n,κ]，表示 n + iκ，背景折射率
+background_n 为实数，默认 1。保留输入和材料来源。取 k = 2π background_n
+/ wavelength_nm，尺寸参量 x = k radius_nm，相对折射率 m 为球体复折射率
+除以背景折射率。单位振幅电场沿 +z 入射，时间约定 exp(−iωt)。
+
+Qext, Qsca and Qabs are extinction, scattering and absorption cross
+sections divided by π radius_nm². Corresponding areas extinction_nm2,
+scattering_nm2 and absorption_nm2 multiply by irradiance in W/m² and
+1e−18 to give W. Each terms entry contains the multipole order l,
+electric a, magnetic b and unweighted channel loss. The Wronskian form
+evaluates loss = Re(a + b) − |a|² − |b|² without subtracting the two large
+powers. balance_error_nm2 is extinction minus scattering minus absorption.
+
+Qext、Qsca、Qabs 分别为消光、散射、吸收截面除以 π radius_nm²。对应的
+extinction_nm2、scattering_nm2、absorption_nm2 乘辐照度（W/m²）和 1e−18
+即得瓦数。terms 各项给出阶数 l、电多极系数 a、磁多极系数 b 和未加权损耗。
+利用朗斯基行列式计算 loss = Re(a + b) − |a|² − |b|²，避免大数相减。
+balance_error_nm2 为消光减散射再减吸收。
+
+angles_deg samples the scattering angle θ from +z, default [0,90,180].
+For the xz scattering plane toward +x, S1 multiplies incident +y into
+scattered +y, and S2 multiplies incident +x into the direction
+(cos θ, 0, −sin θ). Both dimensionless [real,imag] amplitudes multiply
+exp(i k r)/(−i k r) in the far field. Rotate this basis with the
+scattering plane for other azimuths. differential_nm2_sr is the
+unpolarized differential cross section (|S1|² + |S2|²)/(2 k²).
+
+angles_deg 为相对 +z 的散射角 θ，默认 [0,90,180]。沿 +x 偏转的 xz
+散射面中，S1 表示入射 +y 到散射 +y 的复振幅，S2 表示入射 +x 到
+(cos θ, 0, −sin θ) 的复振幅。两者均为无量纲 [实部,虚部]，远场乘
+exp(i k r)/(−i k r)。其他方位角随散射面旋转偏振基。differential_nm2_sr
+为非偏振微分散射截面 (|S1|² + |S2|²)/(2 k²)。
+
+## Numerical evidence / 数值证据
+
+Regular external Riccati–Bessel functions use Miller downward recurrence.
+The internal logarithmic derivative uses scaled numerator and denominator
+recurrences. The outgoing solution uses first-kind spherical Hankel waves.
+For this implementation require 1e−4 ≤ x ≤ 100 and 1e−6 ≤ |mx| ≤ 500.
+Set max_order from 1 through estimated_order + 12. The default estimate
+ceil(x + 4 x^(1/3) + 2) is a starting point. Increase order to check
+complex amplitudes and power separately, particularly near resonances.
+The example gives the following values.
+
+外部正则 Riccati–Bessel 函数采用 Miller 向下递推。球内对数导数使用缩放
+分子、分母递推。出射解采用第一类球汉克尔波。本实现要求
+1e−4 ≤ x ≤ 100、1e−6 ≤ |mx| ≤ 500。max_order 可取 1 至 estimated_order + 12。
+默认估计 ceil(x + 4 x^(1/3) + 2) 仅供起步。尤其在共振附近，要增加阶数
+分别检查复振幅和功率。上例计算结果如下。
+
+| max_order | Qsca | Im S1(180°) |
+| ---: | ---: | ---: |
+| 1 | 1.196118292 | −0.036148939 |
+| 3 | 1.279865212 | 0.210458702 |
+| 5 | 1.279867359 | 0.212836817 |
+| 9 | 1.279867359 | 0.212839392 |
+| 13 | 1.279867359 | 0.212839392 |
+
+integrated_nm2 uses Gauss–Legendre quadrature over cos θ independent of
+angles_deg. polar_nodes ranges from 2 to 192, default max_order + 1.
+In exact arithmetic the default integrates the degree-2L intensity of a
+series through order L. angular_error_nm2 is this integral minus the
+coefficient sum. Even perfect agreement can miss multipoles above L.
+
+integrated_nm2 对 cos θ 使用独立于 angles_deg 的高斯勒让德积分。
+polar_nodes 允许 2 至 192，默认 max_order + 1。精确算术下，默认节点数
+可积分截至 L 阶的散射强度多项式（次数至多 2L）。angular_error_nm2 为
+该积分减系数求和结果。两者完全一致时仍可能遗漏 L 阶以上多极贡献。
+
+At 532 nm with n=1.5 in air, [coupled dipoles](dipoles.md) for one
+10 nm radius sphere give 0.01410047 nm² scattering versus Mie's
+0.01411407 nm². At radius 150 nm the dipole estimate is 73388.03 nm²
+versus 90468.49 nm², about 18.9% low. Tests also check a closed-form
+coefficient at x=π and m=2 and the absorbing Rayleigh limit.
+Multiple spheres, layered spheres and substrates are outside this model.
+
+空气中 532 nm、n=1.5、半径 10 nm 的单球，[偶极模型](dipoles.md)
+散射截面为 0.01410047 nm²，Mie 为 0.01411407 nm²。当半径增至
+150 nm，偶极模型为 73388.03 nm²，Mie 为 90468.49 nm²，前者低约 18.9%。
+测试还核对 x=π、m=2 的解析系数和有损瑞利极限。此模型不覆盖多球、
+分层球和基底。
