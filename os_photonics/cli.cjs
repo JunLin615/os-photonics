@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  encircled: () => require("./encircled.cjs"),
   volumegrid: () => require("./volumegrid.cjs"),
   voxeliter: () => require("./voxeliter.cjs"),
   coatedpupil: () => require("./coatedpupil.cjs"),

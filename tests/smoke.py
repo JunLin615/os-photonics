@@ -313,3 +313,15 @@ assert abs(by_name["voxeliter"]["scattering_nm2"] - 0.22582463483) < 1e-9
 
 assert by_name["volumegrid"]["status"] == "mapped"
 assert abs(by_name["volumegrid"]["shift_m"][2]) < 1e-20
+
+assert abs(by_name["encircled"]["samples"][2]["covered_fraction"] - 0.7853981633974483) < 1e-11
+return_path = dict(source="synthetic", drive=[[1, 0], [0, 0]],
+                   return_matrix=[[[0, 0], [0.999, 0]], [[0.999, 0], [0, 0]]])
+loop = solve(dict(examples["network"], wavelengths_nm=[500],
+                  feedback=return_path))["result"]["predictions"][0]["feedback"]
+assert abs(loop["condition_number"] - 1) < 1e-10
+assert abs(loop["drive_gain"] - 1000) < 1e-8
+sphere = solve(dict(examples["spherecheck"], solver="iterative", match_volume=True,
+                    diameters=[4, 5], max_cells=81))["result"]["grids"][-1]
+assert sphere["iteration"]["status"] == "converged"
+assert abs(sphere["scattering_nm2"] - 224.0658408) < 1e-6

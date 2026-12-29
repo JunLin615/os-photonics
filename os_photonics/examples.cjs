@@ -2,6 +2,7 @@
 
 // Public synthetic requests. Keep each independent of local files and network.
 module.exports = {
+  encircled: {"task":"encircled","source":"synthetic","psf":{"x_m":[-0.001,0.001],"y_m":[-0.001,0.001],"psf_per_m2":[[250000,250000],[250000,250000]]},"center_m":[0,0],"radii_m":[0,0.0005,0.001]},
   volumegrid: {"task":"volumegrid","optical":{"source":"synthetic","device":{"wavelength_nm":532,"pitch_nm":20,"cells":[{"ijk":[0,0,0],"n":[1.5,0.02]},{"ijk":[0,0,1],"n":[1.4,0.01]}]},"irradiance_W_m2":10000000000,"origin_m":[0,0,0],"axes_bench":[[1,0,0],[0,1,0],[0,0,1]]},"grid":{"frame":"bench","origin_m":[-1e-8,-1e-8,-1e-8],"shape":[1,1,2],"spacing_m":[2e-8,2e-8,2e-8]}},
   voxeliter: {"task":"voxeliter","wavelength_nm":532,"pitch_nm":20,"cells":[{"ijk":[0,0,0],"n":1.5},{"ijk":[1,0,0],"n":[1.4,0.01]}]},
   coatedpupil: {"task":"coatedpupil","source":"synthetic","frame":"bench","stack":{"substrate_n":1.5,"layers":[{"n":1}]},"thickness_nm":[[0],[150]],"angle_deg":0,"polarization":"s","wavelength_nm":600,"points_m":[[-0.00025,0,0],[0.00025,0,0]],"center_m":[0,0,0],"opd_m":[0,0],"area_m2":[1e-7,1e-7],"power_W":1,"focal_length_m":0.1,"x_m":[0],"y_m":[0]},
