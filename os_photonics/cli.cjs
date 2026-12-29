@@ -1,6 +1,7 @@
 "use strict";
 
 const kernels = {
+  slitbound: () => require("./slitbound.cjs"),
   fiberhigher: () => require("./fiberhigher.cjs"),
   subvoxel: () => require("./subvoxel.cjs"),
   fiberport: () => require("./fiberport.cjs"),

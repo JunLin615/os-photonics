@@ -156,6 +156,11 @@ module.exports = {
     "description": "Power limits over continuous incidence angles / 连续角度区间功率限值",
     "guide": "docs/anglebound.md"
   },
+  "slitbound": {
+    "group": "Design and data / 设计和数据",
+    "description": "Calibrated line-shape power bounds / 标定狭缝响应功率界",
+    "guide": "docs/slitbound.md"
+  },
   "bandwindows": {
     "group": "Design and data / 设计和数据",
     "description": "Overlapping spectral measurement windows / 重叠光谱测量窗",
