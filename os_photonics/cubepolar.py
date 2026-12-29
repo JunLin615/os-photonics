@@ -116,3 +116,46 @@ def replay(packet, ensemble):
     beat = 2*sqrt(R)*(M*complex(cos(theta), -sin(theta))).real
     return dict(collected_W=C, selected_W=S, mode_W=P, mean_mode_sqrt_W=_pair(M),
                 beat_W=beat, plus_W=(S+R+beat)/2, minus_W=(S+R-beat)/2)
+
+
+def coherency_bounds(packet, xx, xy):
+    """Sharp extrema for unit Jones draws with Jxx=xx and Jxy=E[x conj(y)]."""
+    if packet.get("status") != "computed":
+        raise ValueError("unresolved response")
+    _audit(packet)
+    xy = complex(xy)
+    if (not 0 <= xx <= 1 or not isfinite(abs(xy))
+            or abs(xy) > sqrt(xx*(1-xx))*(1+1e-14)):
+        raise ValueError("expected positive semidefinite unit-trace coherency")
+    a, b = (complex(*z) for z in packet["mode_row_sqrt_W"])
+    n = hypot(abs(a), abs(b))
+    a, b = (a/n, b/n) if n else (1+0j, 0j)
+    # U has first row proportional to the detected mode.
+    # Rotate J to U J U*, retaining the complex cross term.
+    sample = xy.conjugate()/sqrt(xx) if xx else 0j
+    columns = [(sqrt(xx), sample), (0., sqrt(max(0., 1-xx-abs(sample)**2)))]
+    rotated = [(a*x+b*y, -b.conjugate()*x+a.conjugate()*y) for x,y in columns]
+    left = sqrt(sum(abs(l)**2 for l,r in rotated))
+    right = sqrt(sum(abs(r)**2 for l,r in rotated))
+    cross = sum(l*r.conjugate() for l,r in rotated)
+    cap = left*right
+    rho = min(1., abs(cross)/cap) if cap else 0.
+    direction = cross.conjugate()/abs(cross) if cross else 1.
+    theta = packet["request"].get("reference_phase_rad", 0.)
+    phase = complex(cos(theta), sin(theta))
+    states = []
+    for sign in (-1, 1):
+        l = left*phase
+        r = sign*right*phase*direction
+        states.append(((1+sign*rho)/2, a.conjugate()*l-b*r, b.conjugate()*l+a*r))
+    xx_error = sum(p*abs(x)**2 for p,x,y in states)-xx
+    xy_error = sum(p*x*y.conjugate() for p,x,y in states)-xy
+    mismatch = max(abs(xx_error), abs(xy_error))
+    if mismatch > 1e-12:
+        return dict(status="unresolved", witness_error=mismatch)
+    result = replay(packet, states)
+    limit = 2*sqrt(packet["request"].get("reference_W", 0.))*sqrt(result["mode_W"])
+    return dict(status="computed", witness_error=mismatch, beat_W=[-limit, limit],
+                selected_W=result["selected_W"], collected_W=result["collected_W"],
+                mode_W=result["mode_W"],
+                upper_states=[[p, _pair(x), _pair(y)] for p,x,y in states])
