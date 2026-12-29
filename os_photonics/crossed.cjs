@@ -154,11 +154,37 @@ function crossedRule(rows,H,orders,normalShift,tangentShift,axis,invert) {
   return {operator:result,blocks}
 }
 
-function medium(rows,orders,H,dx,dy) {
+// Matrix geometric mean of positive Hermitian operators. Coupled
+// arithmetic/harmonic iteration preserves inversion covariance.
+function geometric(A,B) {
+  const left=A,right=B
+  const I=eye(A.length)
+  for (let j=0;j<24;j++) {
+    const next=half(combine(A,B))
+    if (norm(combine(A,B,-1))<1e-12*norm(next)) {
+      const error=norm(combine(product(next,solve(left,next)),right,-1))
+      check(error<=1e-9*norm(right),'Unresolved dual factorization residual')
+      return next
+    }
+    B=solve(half(combine(solve(A,I),solve(B,I))),I)
+    A=next
+  }
+  throw new RangeError('Unresolved dual factorization')
+}
+function medium(rows,orders,H,dx,dy,dual) {
   const N=orders.length
   const columns=array(rows[0].length,x=>rows.map(row=>row[x]))
-  const {operator:X,blocks:xBlocks}=crossedRule(rows,H,orders,dx,dy,'m',true)
-  const {operator:Y,blocks:yBlocks}=crossedRule(columns,H,orders,dy,dx,'n',true)
+  let {operator:X,blocks:xBlocks}=crossedRule(rows,H,orders,dx,dy,'m',true)
+  let {operator:Y,blocks:yBlocks}=crossedRule(columns,H,orders,dy,dx,'n',true)
+  if (dual) {
+    // Interchange normal and tangential axes and invert the reciprocal
+    // medium operator. For an invariant stripe this gives X,Y exactly.
+    const reciprocal=m=>m.map(r=>r.map(inv))
+    const U=solve(crossedRule(reciprocal(columns),H,orders,dy,dx,'n',true).operator,eye(N))
+    const V=solve(crossedRule(reciprocal(rows),H,orders,dx,dy,'m',true).operator,eye(N))
+    X=geometric(X,U)
+    Y=geometric(Y,V)
+  }
   const {operator:Z}=crossedRule(rows,H,orders,dx,dy,'m',false)
   const inverse=solve(Z,eye(N))
   return {...operators(orders,X,Y,inverse),X,Y,Z,inverse,xBlocks,yBlocks}
@@ -403,6 +429,12 @@ function run(request,grid,hybrid) {
       indices.every(row=>Array.isArray(row)&&row.length===indices[0].length),'Expected rectangular indices[y][x]')
     return {d,dx,dy,indices,rows:indices.map(row=>row.map(permittivity))}
   })
+  const dual=request.factorization==='dual_mean'
+  check(dual || request.factorization===undefined || request.factorization==='crossed',
+    'Use crossed or dual_mean factorization')
+  if (dual) check(nearfield===undefined &&
+    profiles.every(p=>p.rows.every(row=>row.every(e=>e[1]===0))),
+    'Dual mean requires real dielectric layers and far-field outputs')
   const {d,dx,dy,indices,rows}=profiles[0]
   let theta=angle*pi/180, c=Math.cos((phi%360)*pi/180), s=Math.sin((phi%360)*pi/180)
   let sx=ni*Math.sin(theta)*c, sy=ni*Math.sin(theta)*s, q0=ni*Math.cos(theta)
@@ -457,7 +489,7 @@ function run(request,grid,hybrid) {
   for (const p of profiles.slice().reverse()) {
     const x=p.dx%px/px,y=p.dy%py/py
     material=(hybrid?hybrid.sites:grid)?staggered(p.rows,orders,gx,gy,x,y):
-      medium(p.rows,orders,H,x,y)
+      medium(p.rows,orders,H,x,y,dual)
     const {r,t,count}=propagate(material,2*pi*p.d/w,extra)
     const through=solve(combine(I,product(r,rho),-1),t)
     steps.unshift({through,below:rho,count,medium:nearfield&&layers?material:null})
@@ -554,6 +586,7 @@ function run(request,grid,hybrid) {
   check(layer_balance_norm<1e-7,'Unresolved layer flux balance')
   const layer_doublings=steps.map(s=>s.count)
   return {...local,R,T,A,loss,minimum_loss,incident,orders:spectrum,harmonics:H,
+    factorization:hybrid?.sites || (grid && !hybrid)?'staggered':dual?'dual_mean':'crossed',
     layer_absorption,layer_loss,layer_balance_norm,layer_doublings,doublings:Math.max(...layer_doublings),
     warnings:['harmonic_refinement_required','loss_from_flux_deficit']}
 }
