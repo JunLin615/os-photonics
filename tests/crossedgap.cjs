@@ -125,3 +125,54 @@ same(offEmpty.evanescent.S,offEmpty.S)
     check(failed,'invalid selection')
   }
 }
+
+// Compare against incoherent sums of coherent fields at opposite phases.
+// The |mu|=1 case is a single deterministic illumination.
+{
+  const label=side=>({side,m:0,n:0,polarization:'s'})
+  const pair={inputs:['front','rear'].map(side=>({...label(side),power_W:5e-4})),
+    coherence:[0,0]}
+  const select={metric:'pair_power',outputs:[label('rear')],pair,tolerance:.005}
+  const run=changes=>solve({...nearCutoff,incident:[],gap_nm:50,
+    select:{...select,pair:{...pair,...changes}}}).selection
+  const dark=run({})
+  const unknown=run({radius:1})
+  check(dark.chosen.retained.length===0 && unknown.chosen.retained.length===4,
+    'coherence uncertainty changes required orders')
+  near(dark.pair.reference.nominal_W,5e-4,1e-14)
+  near(unknown.trials[0].worst_W,4.74007342e-4,1e-10)
+  near(unknown.trials[1].worst_W,3.49999123e-6,1e-11)
+  const inputs=pair.inputs.map((item,i)=>({...item,power_W:i?7e-4:3e-4}))
+  const coherence=[.3,-.4],radius=.35
+  const y=run({inputs,coherence,radius})
+  const [a,b]=y.pair.input_indices,[j]=y.output_indices
+  const mix=(M,[u,v])=>{
+    const mag=Math.hypot(u,v),phi=Math.atan2(v,u)
+    const [x,z]=M[j][a],[r,t]=M[j][b]
+    function intensity(angle) {
+      const c=Math.cos(angle),s=Math.sin(angle)
+      return (Math.sqrt(.0003)*x+Math.sqrt(.0007)*(r*c-t*s))**2+
+        (Math.sqrt(.0003)*z+Math.sqrt(.0007)*(r*s+t*c))**2
+    }
+    return .5*((1+mag)*intensity(phi)+(1-mag)*intensity(phi+Math.PI))
+  }
+  near(y.pair.reference.nominal_W,mix(narrow.reference_S,coherence),1e-13)
+  for (const [i,M] of [narrow.S,narrow.evanescent.S].entries()) {
+    const trial=y.trials[i],mu=trial.worst_coherence
+    near(Math.hypot(mu[0]-.3,mu[1]+.4),radius)
+    near(trial.candidate.nominal_W,mix(M,coherence),1e-13)
+    const error=v=>Math.abs(mix(M,v)-mix(narrow.reference_S,v))
+    near(error(mu),trial.worst_W,1e-13)
+    let scan=0
+    for (let k=0;k<512;k++) {
+      const t=2*Math.PI*k/512
+      scan=Math.max(scan,error([.3+radius*Math.cos(t),-.4+radius*Math.sin(t)]))
+    }
+    near(scan,trial.worst_W,5e-9)
+  }
+  for (const bad of [{radius:1.01},{coherence:[.8,.6],radius:.2},{inputs:[inputs[0],inputs[0]]}]) {
+    let rejected=false
+    try { run(bad) } catch(e) { rejected=e instanceof RangeError }
+    check(rejected,'invalid pair statistics')
+  }
+}
