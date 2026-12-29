@@ -70,7 +70,22 @@ def cover(cells, state, band, angles):
     return [c["box"] for c in hits],None
 
 
-def read(table, rays, weights=None):
+def allocate(rows, budget, high):
+    """Order the p-minus-s incremental merit, with a possible fractional row."""
+    sign = -1 if high else 1
+    choices = [(sign*(p-s),i,power) for i,(power,s,p) in enumerate(rows)]
+    powers = [0.]*len(rows)
+    required, allowed = budget
+    for delta,i,power in sorted(choices):
+        take = min(power,allowed if delta<0 else max(0.,required))
+        powers[i] = take
+        required -= take
+        allowed -= take
+    value = math.fsum((power-x)*s+x*p for x,(power,s,p) in zip(powers,rows))
+    return value,powers
+
+
+def read(table, rays, weights=None, p_fraction=None):
     """Compute separate marginal bounds and a signed weighted sum in W."""
     if table.get("format")!="front-film-rta-1" or not table.get("source") or not table.get("cells"):
         raise ValueError("expected sourced front-film table")
@@ -86,7 +101,8 @@ def read(table, rays, weights=None):
         support(c["box"],weights)
     objectives = {q:{x:int(x==q) for x in "RTA"} for q in "RTA"}
     objectives["merit"] = weights
-    result = {q+"_W":[0.,0.] for q in objectives}
+    samples = {q:[[],[]] for q in objectives}
+    unknown, fixed = [], []
     missing, gaps = [], []
     for j,ray in enumerate(rays):
         axes = set(ray)-{"polarization","power_W"}
@@ -101,22 +117,53 @@ def read(table, rays, weights=None):
         if (not number(p) or p<0 or pol not in ("s","p","unknown") or band[0]<=0 or
                 angles[0]<=-90 or angles[1]>=90):
             raise ValueError("invalid power, polarization or support")
-        boxes = []
+        if pol=="unknown":
+            unknown.append(j)
+        elif pol=="p":
+            fixed.append(p)
+        boxes = {}
         for state in ("sp" if pol=="unknown" else pol):
             hits,gap = cover(table["cells"],state,band,angles)
             if gap:
                 gaps.append(dict(ray=j,**gap))
-                missing.append(j)
-                boxes = [{q:[0,1] for q in "RTA"}]
-                break
-            boxes.extend(hits)
+                if not missing or missing[-1]!=j:
+                    missing.append(j)
+                hits = [{q:[0,1] for q in "RTA"}]
+            boxes[state] = hits
         for name,coeff in objectives.items():
-            values = [support(box,coeff) for box in boxes]
-            bounds = result[name+"_W"]
-            bounds[0] += p*min(x[0] for x in values)
-            bounds[1] += p*max(x[1] for x in values)
-    return dict(result,source=table["source"],weights=weights,uncovered=missing,gaps=gaps,
-                incident_W=math.fsum(r["power_W"] for r in rays),
+            costs = {}
+            for state,hits in boxes.items():
+                v = [support(box,coeff) for box in hits]
+                costs[state] = [min(x[0] for x in v),max(x[1] for x in v)]
+            for k in range(2):
+                s,t = (costs["s"][k],costs["p"][k]) if pol=="unknown" else (costs[pol][k],)*2
+                samples[name][k].append((p if pol=="unknown" else 0,s,t))
+    total = math.fsum(r["power_W"] for r in rays)
+    free = math.fsum(rays[i]["power_W"] for i in unknown)
+    known = math.fsum(fixed)
+    lo,hi = (0.,1.) if p_fraction is None else interval(p_fraction)
+    if not 0<=lo<=hi<=1:
+        raise ValueError("expected p fraction of total incident W")
+    eps = 8*math.ulp(total)
+    budget = [max(0.,lo*total-known-eps),min(free,hi*total-known+eps)]
+    if budget[0]>budget[1]:
+        raise ValueError("polarization budget contradicts ray powers")
+    result = {}
+    for name,pair in samples.items():
+        bounds = []
+        for k,rows in enumerate(pair):
+            value,power = allocate(rows,budget,k==1)
+            value += math.fsum(ray["power_W"]*rows[i][1] for i,ray in enumerate(rays)
+                               if ray["polarization"]!="unknown")
+            bounds.append(value)
+            if name=="merit":
+                result["upper_p_W" if k else "lower_p_W"] = [
+                    (power[i] if ray["polarization"]=="unknown" else
+                     ray["power_W"] if ray["polarization"]=="p" else 0.)
+                    for i,ray in enumerate(rays)]
+        result[name+"_W"] = bounds
+    return dict(result,p_fraction=[lo,hi],source=table["source"],weights=weights,uncovered=missing,gaps=gaps,
+                incident_W=total,
                 uncovered_W=math.fsum(rays[i]["power_W"] for i in missing))
 
 
