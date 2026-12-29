@@ -134,6 +134,16 @@ module.exports=function fiberhe(input) {
     t[0]*=(inside?n:m)**2;
     return t;
   };
+  // Boundary values for azimuthal orders 0 and 2 and logarithmic
+  // slopes for the exact Hankel integrals used by fiberport.
+  function harmonic(inside) {
+    const [er,ep,hr,hp]=profile(root,k,n,m,1,inside);
+    const q=inside?root.u:root.w;
+    const [a,b]=inside?J(q,96):K(q,96);
+    const slope=[-q*b/a,inside?q*b/(2*b/q-a)-2:-q*b/(2*b/q+a)-2];
+    return {E_V_m:[er-ep,er+ep].map(x=>x*amplitude/2),
+      H_A_m:[hp+hr,hp-hr].map(x=>x*amplitude/(2*Z0)),slope};
+  }
   const left=trace(true),right=trace(false);
   const jump=Math.max(...left.map((v,i)=>Math.abs(v-right[i])/Math.max(1,Math.abs(v),Math.abs(right[i]))));
   if (!(jump<1e-7)) throw new RangeError('unresolved vector interface');
@@ -163,6 +173,7 @@ module.exports=function fiberhe(input) {
     n_eff:root.ne,beta_rad_per_nm:2*pi*root.ne/lambda,decay_length_nm:a/root.w,
     below_first_higher_cutoff:root.V<first,polarization_rad:angle,power_W:1,
     core_power_fraction:fine.core_power_fraction,longitudinal_electric_fraction:fine.longitudinal_electric_fraction,
+    harmonics_at_radius:{core:harmonic(true),clad:harmonic(false)},
     fields,dispersion,diagnostics:{frequency_step:h,panels:N,interface_jump:jump,
       frozen_energy_group_index:fine.energy_group_index,energy_mismatch:fine.energy_mismatch,
       determinant_residual:root.residual,root_delta_u:root.u-coarse.u,
