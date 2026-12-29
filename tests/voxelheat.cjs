@@ -61,3 +61,18 @@ for (const bad of [{source:''},{irradiance_W_m2:-1},{sheet_z_m:NaN},
   try { run(bad) } catch (e) { rejected = e instanceof RangeError }
   check(rejected)
 }
+
+const iterative = changes => run({sheet_z_m:0,device:{...device,task:'voxeliter',...changes}})
+const fast = iterative({})
+check(fast.status==='projected' && fast.optical.status==='converged')
+near(fast.heat.total_W,volume.total_W,1e-21)
+point(fast.volume.centroid_m,volume.centroid_m)
+fast.volume.power_W.forEach((v,i)=>near(v,volume.power_W[i],1e-21))
+for (const [changes,reason] of [[{max_cells:1},'over_budget'],[{max_iterations:0},'iteration_limit']]) {
+  const result = iterative(changes)
+  check(result.status==='optical_unresolved' && result.optical.status===reason)
+  check(result.heat===null && result.volume===null && result.projection===null)
+}
+const angular = iterative({polar_nodes:2,azimuth_nodes:3})
+check(angular.status==='optical_balance_unresolved' && angular.heat===null)
+check(angular.optical.status==='power_unresolved')

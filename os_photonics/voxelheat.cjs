@@ -1,5 +1,6 @@
 'use strict'
 
+const voxeliter = require('./voxeliter.cjs')
 const voxel = require('./voxel.cjs')
 
 function check(ok, message) {
@@ -42,7 +43,15 @@ module.exports = function voxelheat({
   checkAxes(axes_bench)
   check(sheet_z_m===undefined || Number.isFinite(sheet_z_m),'Invalid local sheet coordinate')
   check(device && Array.isArray(device.cells),'Expected a voxel device')
-  const result = voxel({...device,fields:false})
+  const solver = device.task===undefined ? 'voxel' : device.task
+  check(['voxel','voxeliter'].includes(solver),'Expected voxel or voxeliter')
+  const result = solver==='voxeliter'
+    ? voxeliter({...device,fields:false,balance_rtol}) : voxel({...device,fields:false})
+  const {status,iterations,matvecs,budget,residual,history} = result
+  const optical = solver==='voxeliter'
+    ? {solver,status,iterations,matvecs,budget,residual,history} : {solver}
+  if (solver==='voxeliter' && !result.moments)
+    return {status:'optical_unresolved',optical,volume:null,heat:null,projection:null}
   const {moments,extinction_nm2,scattering_nm2,absorption_nm2,balance_error_nm2} = result
   const scale = irradiance_W_m2*1e-18
   const total_W = absorption_nm2*scale
@@ -53,7 +62,7 @@ module.exports = function voxelheat({
   const cell_volume_m3 = pitch**3
   check([total_W,extinction_W,scattering_W,balance_error_W,cell_volume_m3].every(Number.isFinite)
     && cell_volume_m3>0,'Unresolved volume or power scale')
-  const resolved = Math.abs(balance_error_nm2)<=balance_rtol*
+  const resolved = status!=='power_unresolved' && Math.abs(balance_error_nm2)<=balance_rtol*
     Math.max(Math.abs(extinction_nm2),scattering_nm2+absorption_nm2)
   const frame = 'bench'
   const edges = axes_bench.map(axis => axis.map(x => pitch*x))
@@ -70,7 +79,7 @@ module.exports = function voxelheat({
   const volume = {frame,source,points_m,power_W,total_W,cell_volume_m3,density_W_m3,
     ijk:moments.map(m => m.ijk),edges_m:edges,
     centroid_m:centroid(points_m,power_W,total_W,origin_m)}
-  const output = {volume,heat:null,projection:null,extinction_W,scattering_W,balance_error_W,
+  const output = {optical,volume,heat:null,projection:null,extinction_W,scattering_W,balance_error_W,
     mapping_error_W:audit(power_W,total_W),
     density_error_W:audit(density_W_m3.map(q => q*cell_volume_m3),total_W),
     diagnostics:{...result.diagnostics,balance_error_nm2,balance_rtol,

@@ -144,3 +144,25 @@ os_physics.solve。按线性三角形积分，完全重合时节点 0、2 各应
   "triangles":[[0,2,1],[0,3,2]],"tolerance_m":1e-12
 }
 ```
+
+## Iterative optical solve / 迭代光学求解
+
+Use device.task = "voxeliter" for the [iterative solver](voxeliter.md).
+Omitting it preserves the dense solver. Put iteration and cell budgets in
+device. The top-level balance_rtol controls the optical balance check.
+Inspect optical.status and optical.residual. Budget and iteration failures
+return optical_unresolved with null volume and heat. A failed balance
+check retains diagnostic volume data but suppresses the sheet.
+
+The second case in voxel_sheet.py grades the extinction coefficient along
+x across 75 cells. Projection onto 25 patches retains roughly 205.4 pW
+and an x centroid of 5.215 nm, while dropping about 20.24 nm of depth.
+The receiver should reproduce both lateral first moments. GMRES residual
+does not estimate geometry, material or depth projection error.
+
+指定 device.task 为 voxeliter 可启用迭代解，省略时仍使用直接解。迭代
+和体素预算放在 device，功率平衡容差用外层 balance_rtol。超预算或未
+收敛时无体热源和投影。功率失衡时仅保留体数据供诊断。联算脚本第二例
+沿 x 改变消光系数，将 75 格投为 25 个面元，核对约 205.4 pW 的总功率
+和 5.215 nm 的横向重心。投影丢失约 20.24 nm 深度。迭代残差不能估计
+几何、材料或深度投影误差。
