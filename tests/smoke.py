@@ -1183,3 +1183,30 @@ wrapped, direct = [x["result"] for x in solve([spacer,dict(spacer,method="local"
 assert abs(wrapped["t"]["gd_fs"]) < 1e-6
 assert abs(direct["t"]["gd_fs"]-6e6/299.792458) < 1e-8
 assert direct["r"]["gd_fs"] is None and direct["t"]["gdd_fs2"] == 0
+
+
+# A chirped continuous Gaussian sampled over a fixed bandwidth.
+def pulse_centroid(n, chirp):
+    offset = [(j-n//2)*1.2/n for j in range(n)]
+    amplitudes = [[1e-8*math.exp(-.25*(x/.075)**2)*f(chirp*x*x/2)
+                   for f in (math.cos,math.sin)] for x in offset]
+    query = dict(task="pulse",omega0_rad_fs=3,domega_rad_fs=1.2/n,amplitudes=amplitudes,
+                 spectral_moment=dict(source="synthetic quadratic",incident_gd_fs=[chirp*x for x in offset]),
+                 stack=dict(polarization="s",substrate_n=1,layers=[dict(n=3.5,thickness_nm=350)]))
+    result = solve(query)["result"]
+    t = result["transmitted"]
+    direct = sum(x*p for x,p in zip(result["time_fs"],t["power_W_m"]))*result["dt_fs"]*1e-15/t["energy_J_m"]
+    return result["centroid"]["transmitted"],direct
+
+
+short,wrapped_mean = pulse_centroid(32,2400)
+long,time_mean = pulse_centroid(512,2400)
+reverse,reverse_mean = pulse_centroid(512,-2400)
+assert not short["outside_period"] and wrapped_mean < -15
+assert abs(short["centroid_fs"]-long["centroid_fs"])<1e-5
+assert abs(time_mean-long["centroid_fs"])<1e-6
+assert abs(reverse_mean-reverse["centroid_fs"])<1e-6
+assert abs(long["propagation_fs"]-reverse["propagation_fs"])<1e-10
+assert abs(long["reshaping_fs"]+reverse["reshaping_fs"])<1e-10
+assert 44.35 < time_mean < 44.37
+print("Chirped centroid fs",wrapped_mean,time_mean,long)
