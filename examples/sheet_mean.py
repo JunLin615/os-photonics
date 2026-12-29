@@ -97,3 +97,28 @@ assert abs(feedback["indices"][0][1]-.02-mean*.001)<2e-13
 assert abs(feedback["history"][-1]["pairing_error_W_K"])<1e-20
 print(json.dumps(dict(returned_rise_K=mean,spread_K=rms,center_rise_K=feedback["thermal_temperature_K"][1]-ambient,
                       pairing_error_W_K=feedback["history"][-1]["pairing_error_W_K"])))
+
+
+# A synthetic change of slope inside one optical cell. Check the bias
+# against the low-temperature corner, independent of the interpolator.
+spec = dict(source="synthetic kink",kind="synthetic",
+            planes=[dict(temperature_K=t,material=[1.8,.02+.001*max(0,t-300.6)])
+                    for t in (295,300.6,305)])
+optical["irradiance_W_m2"] = 1e10
+optical["device"]["cells"] = [dict(ijk=[0,0,0],thermal_index=spec)]
+variable = steady_volume(dict(case,max_steps=20))
+assert variable["status"] == "converged"
+cold,mid,hot = variable["thermal_temperature_K"]
+avg = variable["returned_temperature_K"][0]
+assert cold < 300.6 < min(avg,mid,hot)
+summary = variable["index_averaging"][0]
+assert abs(summary["difference"][1]-(300.6-cold)*.001/6)<1e-12
+assert abs(variable["indices"][0][1]-(.02+.001*(avg-300.6)))<2e-13
+print(json.dumps(dict(index_at_mean=summary["at_returned_K"],average_of_index=summary["averaged_index"],
+                      cell_temperature_K=[cold,mid,hot],index_gap=summary["difference"][1])))
+try:
+    steady_volume(dict(case,valid_K=[294,305]))
+except ValueError as exc:
+    assert "span valid_K" in str(exc)
+else:
+    raise AssertionError("temperature table extrapolated")

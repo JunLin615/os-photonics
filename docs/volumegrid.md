@@ -37,7 +37,7 @@ aligned cells preserve the first moment. This is a numerical continuum
 test. Nanoscale constitutive behavior and interfaces are unverified.
 
 输入 optical 使用 voxelheat 体热源，不指定投影面。光学立方格内部
-假设均匀吸收，轴线须与接收网格平行，可交换轴次序及反向。接收网格
+假设均匀吸收，默认轴线须与接收网格平行，可交换轴次序及反向。接收网格
 使用 bench 坐标、最小角点和米制间距。默认至多 100000 个接收格。
 各格按交叠体积分配功率，再除以接收体积。热源密度单位 W/m³，x 最快、
 z 最慢。热导率和边界条件由接收端另行设置。覆盖不完整或光学求解
@@ -252,3 +252,22 @@ reference_K. This consistency check does not measure field accuracy.
 导热率 k 定义 U=Ph/(kA)，相对底面三层温升为 0.5U、4U/3、1.5U。
 回传温升应为 11U/9，直接读中心会高估 U/9。合成消光系数温度斜率
 为 0.001/K。离散配对量单位 W·K，冷端能量平衡仍按 W 单独核对。
+
+### Temperature planes / 分温度数据
+
+For full cells supply [thermal_index](thermo.md) instead of n,
+dn_dK and dk_dK. Each distinct table is sampled at the fixed device
+wavelength before iteration. Every plane must support that wavelength
+and the temperature knots must span valid_K. The iteration updates
+each uniform cube from its mean temperature. At exit index_averaging
+reports n,k at the returned temperature, the overlap-weighted average
+of n,k evaluated at individual thermal cell temperatures, and the
+latter minus the former. Neither is a subcell electromagnetic solution.
+Indices used in the final optical solve may lag the returned temperatures
+by the reported fixed-point residual.
+
+脚本末尾使用 300.6 K 处改变斜率的合成表，k=0.02+
+0.001 max(0,T−300.6 K)/K。最冷格低于拐点，其余格及回传均温
+均高于拐点。分别查表后求平均得到的 k 比先平均温度再查表高
+0.001(300.6−T冷)/6。该诊断用来发现需细化的区域，不能视为
+有效介质公式或器件响应的误差上界。部分球格仍用线性关系。
