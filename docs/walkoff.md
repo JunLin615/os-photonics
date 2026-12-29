@@ -347,3 +347,25 @@ response or incomplete coverage remains unresolved.
 通量系数至少约 0.9979。留出 −25 µm 的合成读数约 542.936 nW。
 这里只能辨识所给二参数模型中的偏移与倍率。倍率也可能来自光源或
 探测增益，不可单独归因于膜层。未计角谱误差、位移标定偏差或漂移。
+
+### Common additive background / 共同加性背景
+
+Add background_W=[minimum,maximum] to the identification case for
+a single residual background B in output watts, default [0,0].
+Now m ≈ q F(x+d)+B. The same B must apply to all offsets including the
+prediction. Independent power and interpolation errors may still vary.
+
+Introduce h=Bz. Every observation gives a lower and upper affine
+limit on h. Require each lower limit to lie below every upper limit.
+This eliminates h while keeping shared-background correlations. To
+recover extrema, partition the surviving polygon by the active maximum
+lower plane and minimum upper plane. The triples in
+shift_nm_inverse_q_scaled_background_W are [x,z,h] at the resulting
+vertices. Evaluate B=h/z and (F+h±E)/z there. These ratios have
+positive denominator throughout. Numerical roundoff is not enclosed.
+
+合成例取 q=0.9、横移 +25 µm、背景 40 nW。三个读数各允许 ±0.2 nW，
+保留 −50 µm 的读数检验。当背景只知在 0 到 80 nW 之间时，
+通量系数约 0.828 到 0.972。另有独立暗背景约束 40±0.2 nW 后可
+收窄到 0.89 至 0.91 以内。若背景随狭缝位置或曝光改变，不能套用
+这个共同背景模型。以上为合成条件，没有反推硬件参数。

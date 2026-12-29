@@ -108,6 +108,23 @@ if __name__ == "__main__":
     assert identify(model,dict(measurement,predict_offset_nm=51000))["status"]=="unresolved"
     assert identify(model,dict(measurement,throughput=[.8,.9]))["status"]=="inconsistent"
     print(json.dumps({k:v for k,v in joint.items() if k!="pieces"}))
+    # Add one common post-gain background, then constrain it independently.
+    raw = dict(measurement,background_W=[0,80e-9],predict_offset_nm=-50000,
+               readings=[dict(offset_nm=d,power_W=p*1e-9,error_W=.2e-9)
+                         for d,p in [(0,528.642),(25000,513.198),(-25000,534.726)]])
+    prior = identify(model,raw)
+    dark = identify(model,dict(raw,background_W=[39.8e-9,40.2e-9]))
+    assert prior["throughput"][0]<.83 and prior["throughput"][1]>.97
+    assert .89<dark["throughput"][0]<.9<dark["throughput"][1]<.91
+    for v in (prior,dark):
+        assert v["shift_nm"][0]<25000<v["shift_nm"][1]
+        assert v["prediction_W"][0]<531.116e-9<v["prediction_W"][1]
+        print(json.dumps({k:w for k,w in v.items() if k!="pieces"}))
+    # Two measurements of the same constant response cannot use
+    # different backgrounds, even when both fit separately.
+    unequal = dict(raw,readings=[dict(offset_nm=0,power_W=p*1e-9,error_W=1e-9)
+                                 for p in (510,540)])
+    assert identify(model,unequal)["status"]=="inconsistent"
     if len(sys.argv)>2:
         with open(sys.argv[2],"x",encoding="utf8") as stream:
             json.dump(model,stream,allow_nan=False)
