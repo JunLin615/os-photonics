@@ -411,3 +411,16 @@ assert abs(by_name["polarchain"]["output"]["stokes_W"][0] - 0.0090973577) < 1e-9
 assert abs(by_name["vectorchannel"]["modes"][0]["power_W"] - 1) < 1e-10
 assert abs(by_name["polarpulse"]["balance_error_J_m"]) < 1e-25
 assert by_name["refine"]["quantized"]["ticks"] == [266]
+
+osc = by_name["oscfit"]
+assert osc["status"] == "accepted" and osc["material"]["kind"] == "fitted"
+assert abs(osc["strengths"][1] - 0.04) < 1e-6
+table = json.loads(json.dumps(by_name["jonestable"]))
+assert table["schema"] == "os-photonics/jones-rt/1"
+assert table["cells"][0][0]["status"] == "sampled"
+weights = [0.5625, 0.1875, 0.1875, 0.0625]
+corners = [node for row in table["nodes"] for node in row]
+expected = sum(w * complex(*p["t"][0][1]) for w, p in zip(weights, corners))
+lookup = solve(dict(task="jonestable", table=table, wavelength_nm=531,
+                    angle_deg=19.5))["result"]
+assert lookup["status"] == "interpolated" and abs(complex(*lookup["t"][0][1])-expected) < 1e-12

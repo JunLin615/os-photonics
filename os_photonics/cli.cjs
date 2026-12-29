@@ -1,6 +1,10 @@
 "use strict";
 
 const kernels = {
+  oscfit: () => require("./oscfit.cjs"),
+  coatedsphere: () => require("./coatedsphere.cjs"),
+  fibertol: () => require("./fibertol.cjs"),
+  jonestable: () => require("./jonestable.cjs"),
   intermix: () => require("./intermix.cjs"),
   guideheat: () => require("./guideheat.cjs"),
   pixelcal: () => require("./pixelcal.cjs"),
