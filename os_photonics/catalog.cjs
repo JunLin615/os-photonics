@@ -481,6 +481,16 @@ module.exports = {
     "description": "Coupled sphere multipoles / 双球耦合多极散射",
     "guide": "docs/dimer.md"
   },
+  "substrate2d": {
+    "group": "Scattering / 散射",
+    "description": "2D scatterers above a substrate / 基底上方二维散射",
+    "guide": "docs/substrate2d.md"
+  },
+  "rayleighband": {
+    "group": "Scattering / 散射",
+    "description": "Spectral integration at diffraction cutoffs / 衍射截止处的光谱积分",
+    "guide": "docs/rayleighband.md"
+  },
   "modes": {
     "group": "Modes and ports / 模式与端口",
     "description": "TE and TM slab modes / 平板模式",
@@ -700,6 +710,11 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "Reverse incidence and biased returns / 晶体双向端口与偏置往返",
     "guide": "docs/crystalports.md"
+  },
+  "rectbound": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Open-guide variational bounds / 开放波导变分界",
+    "guide": "docs/rectbound.md"
   },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",

@@ -581,3 +581,25 @@ growth = by_name["deposition"]
 assert growth["path"][-1]["possible_ticks_nm"] == [[296, 304]]
 assert growth["final_stack"]["layers"][0]["thickness_nm"] == 300
 assert growth["holdout_chi2"] < 1e-12
+
+# Keep the inverse and forward evidence accessible via installed entry points.
+assert by_name["physicalfit"]["original"]["status"] == "nonphysical"
+assert abs(by_name["physicalfit"]["lower_chi2"]-160000/27) < 1e-6
+assert abs(by_name["pupilmix"]["within_line"]-5/6) < 1e-10
+assert by_name["growth"]["best_ticks"] == [45, 10]
+assert by_name["growthcover"]["predictions"][1]["range"][0] > .95
+assert by_name["crossing"]["width_K"][0] > .25
+assert by_name["crystalports"]["onsager_error"] < 1e-10
+assert by_name["pairtemp"]["means"][0]["incident_K"] > .00024
+
+guide = by_name["rectbound"]
+assert guide["status"] == "bound_witness"
+assert guide["n_clad"] < guide["fine"]["witness_n_eff"] < guide["slab_upper_n_eff"]
+band = by_name["rayleighband"]
+assert band["status"] == "sampled" and .14 < band["R"] < .15
+assert solve(dict(examples["rayleighband"], panels=1))["result"]["status"] == "unresolved"
+near = by_name["substrate2d"]
+far = solve(dict(examples["substrate2d"], gap_nm=90))["result"]
+assert near["status"] == far["status"] == "computed"
+assert near["scattering_nm"] < far["scattering_nm"]
+assert near["supercritical_nm"] > 2*far["supercritical_nm"]

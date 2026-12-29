@@ -20,6 +20,12 @@ synthetic inputs. A test can pass by correctly identifying a failure.
 
 | Script | Observable and comparison | Main limit |
 |---|---|---|
+| [Angular mixtures](pupilmix.md) | Brewster-ring average and [constrained reconstruction](physicalfit.md) | Mutually incoherent rays |
+| [Layer endpoints](growthcover.md) | Continuous witness-to-product ranges vs [grid ambiguity](growth.md) | Different hard and statistical error models |
+| [Biased return](crystalheat.md) | Mirror circuit and distributed heat at the same absorbed power | Fixed thermal sink |
+| [Open guide](rectbound.md) | Infinite-domain magnetic trial fields against slab bounds | Missing witness is inconclusive |
+| [Substrate](substrate2d.md) | Ordinary and supercritical scattering under a gap change | Transparent half space |
+| [Rayleigh cutoff](rayleighband.md) | Wavelength and harmonic refinement separately | Unresolved narrow lines possible |
 | [Thermal scan](thermal_scan.md) | Pinned thermal history and Fresnel transmission separate lag from imposed branches at a held-out rate | Two synthetic hypotheses only |
 | [Focused sphere](../benchmarks/focused_sphere.py) | Radial and azimuthal pupils, dipoles against vector spherical harmonics | Centered, axisymmetric |
 | [Focused volume](../examples/focused_volume.py) | Internal Joule integral and external absorption, source centroid and receiver shift versus mean temperature | Uniform thermal host, insulated sides |
