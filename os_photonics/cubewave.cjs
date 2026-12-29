@@ -167,18 +167,28 @@ function pairs(receiver,source,visit) {
   const difference=(r,s)=>delta.map((v,l)=>2*v+r[l]-s[l]);
   if(receiver.child&&source.child) return visit(difference(receiver.child,source.child),.5,1);
   for(const bit of octants) visit(difference(receiver.child||bit,source.child||bit),.5,
-    receiver.child?1:1/8);
+    receiver.child?1:1/8,bit);
 }
 
-function parents(leaves,sites) {
+// A parent carrier at a child center differs by this unit phasor.
+function lift(q,bit) {
+  return phasor(dot(q,bit.map(x=>(x-.5)/2)));
+}
+
+function parents(leaves,sites,q) {
   let start=0;
   return sites.map(({ijk,center_nm,split})=>{
     if(!split) return leaves[start++];
     const children=leaves.slice(start,start+8);
     start+=8;
     const sum=key=>array(3,i=>children.reduce((s,m)=>add(s,m[key][i]),zero()));
-    const material_field=sum('material_field').map(v=>scale(v,1/8));
+    // Project the field and polarization separately. The material can
+    // differ by octant. The true integrated moment requires no rotation.
+    const restrict=key=>array(3,i=>children.reduce((s,m)=>
+      add(s,mul(conj(lift(q,m.octant)),m[key][i])),zero()));
+    const material_field=(q?restrict:sum)('material_field').map(v=>scale(v,1/8));
     return {ijk,center_nm,material_field,moment_nm3:sum('moment_nm3'),
+      ...(q?{phase_coefficient_nm3:restrict('phase_coefficient_nm3')}:{}),
       absorption_nm2:children.reduce((s,m)=>s+m.absorption_nm2,0),children};
   });
 }
@@ -187,16 +197,23 @@ function assemble(sites,t,count,rhs,q,trial,retain) {
   const cache=new Map();
   const nodes=quadrature(count).map(({mu,weight})=>[(mu+1)/2,weight/2]);
   const matrix=array(rhs.length,()=>array(rhs.length,zero));
-  sites.forEach((receiver,i)=>sites.forEach((site,j)=>pairs(receiver,site,(offset,size,weight)=>{
+  sites.forEach((receiver,i)=>sites.forEach((site,j)=>pairs(receiver,site,(offset,size,weight,bit)=>{
     const order=q?[0,1,2]:[0,1,2].sort((a,b)=>Math.abs(offset[b])-Math.abs(offset[a]));
     const sorted=q?offset:order.map(a=>Math.abs(offset[a]));
     const key=size+':'+sorted.join();
-    if(!cache.has(key)) cache.set(key,block(sorted,t*size,nodes,q));
+    if(!cache.has(key)) cache.set(key,block(sorted,t*size,nodes,q&&q.map(v=>size*v)));
+    // Tile a coarse source by lifting to its child centers. Restrict
+    // a coarse receiver with conjugate phase and the 1/8 test weight.
+    let contrast=site.contrast;
+    if(q&&bit) {
+      const shift=lift(q,bit);
+      contrast=mul(contrast,receiver.child?shift:conj(shift));
+    }
     const G=cache.get(key);
     order.forEach((a,u)=>order.forEach((b,v)=>{
       const sign=q||a===b?1:Math.sign(offset[a]*offset[b]);
       const entry=i===j&&a===b?one:matrix[3*i+a][3*j+b];
-      matrix[3*i+a][3*j+b]=sub(entry,scale(mul(G[3*u+v],site.contrast),sign*weight));
+      matrix[3*i+a][3*j+b]=sub(entry,scale(mul(G[3*u+v],contrast),sign*weight));
     }));
   })));
   if(retain) retain(matrix);
@@ -352,7 +369,7 @@ module.exports=function cubewave({
     refine_ijk.every(x=>vector(x)&&x.every(Number.isSafeInteger)),'expected integer triples in refine_ijk');
   const targets=new Set(refine_ijk.map(x=>x.join()));
   check(targets.size===refine_ijk.length,'duplicate refinement target');
-  check(!targets.size||(!q&&!spatial_check),'local refinement requires constant basis and spatial_check off');
+  check(!targets.size||!spatial_check,'local refinement requires spatial_check off');
   const used=new Set(),rhs=[],leaves=[];
   let max_internal_kd=0;
   const sites=cells.map(({ijk,n,n_octants,fill=1,fill_fraction=1,point})=>{
@@ -401,7 +418,7 @@ module.exports=function cubewave({
     const loss=k*volume*contrast[1]*norm2(material_field);
     absorption_nm2+=loss;
     coefficient.forEach((p,l)=>{extinction_nm2+=4*pi*k*mul(conj(rhs[3*i+l]),p)[1]});
-    const moment_nm3=q?coefficient.map(v=>scale(v,form(t,direction))):coefficient;
+    const moment_nm3=q?coefficient.map(v=>scale(v,form(t*size,direction))):coefficient;
     return {...(child?{octant:child}:{ijk}),center_nm,material_field,moment_nm3,absorption_nm2:loss,
       ...(q?{phase_coefficient_nm3:coefficient}:{})};
   });
@@ -429,7 +446,7 @@ module.exports=function cubewave({
   const balance=Math.abs(balance_error_nm2)/Math.max(Number.MIN_VALUE,scattering_nm2+absorption_nm2);
   const metric=Math.max(field_change,angular_change,balance,fine.residual);
   check([metric,max_internal_kd,extinction_nm2].every(Number.isFinite),"unresolved cube system");
-  const moments=refine_ijk.length?parents(resolved,sites):resolved;
+  const moments=refine_ijk.length?parents(resolved,sites,q):resolved;
   const screen=spatial_check?spatial(leaves,t,nodes,rhs,q,fine.field,direction,spatial_rtol,rtol,absorption_goal?k*(d/2)**3:0,goal_weights,retainMode):null;
   const ok=metric<=rtol&&(!screen||(screen.status==='inconclusive'&&screen.goal?.linear_solve_resolved!==false));
   return {status:ok?"computed":"unresolved",moments,extinction_nm2,scattering_nm2,

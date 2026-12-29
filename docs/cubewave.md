@@ -220,16 +220,16 @@ parent_rms 为回到父格的残差，后者应接近零。静态纵向投影与
 First run without refine_ijk and enable spatial_check to rank regions by
 their child residual RMS. For a separate solve, remove spatial_check and
 list occupied integer triples in refine_ijk. Each selected parent becomes
-eight independent cells of pitch d/2 at offsets ±d/4 in x,y,z. Constant
-basis only, one level, up to 64 leaves and 128 distinct interaction blocks
+eight independent cells of pitch d/2 at offsets ±d/4 in x,y,z. Both bases
+support one level, up to 64 leaves and 128 distinct interaction blocks
 including pitch. All remaining cells retain their original trial functions.
 For a coarse-fine block partition the coarse volume into eight equal pieces.
-Sum the source pieces or average the receiver tests. This preserves the
-volume-weighted reciprocity of the Green tensor. Compute optical work, loss
+Sum the source pieces or average the receiver tests, including the phase
+rotations below for incident basis. Compute optical work, loss
 and coherent far fields at each leaf's own pitch and center.
 
-moments retains parent order. A refined parent reports the volume average
-of material_field and the sums of moment_nm3 and absorption_nm2. For local
+moments retains parent order. A refined parent reports a projected
+material_field (volume average for the constant basis) and the sums of moment_nm3 and absorption_nm2. For local
 fields or heat use children instead, with octant bits xyz (0 low, 1 high),
 center_nm and the same per-cell quantities. Summing both levels would double
 count. Existing parent-grid heat transfer preserves the integrated parent
@@ -261,9 +261,9 @@ The receiver test independently checks the low-loss projected forward
 amplitude at both pitches. Tests omit the larger spatial sweep.
 
 先单独用 spatial_check 查看原格残差，再关闭该检查，用 refine_ijk 指定待细分
-的已有格。仅支持常数基，最多 64 个叶格。粗细耦合将粗格划为八份，源端相加，
+的已有格。两种基均支持，最多 64 个叶格。粗细耦合将粗格划为八份，源端相加，
 接收测试端平均。每个子格独立求场并按实际格距和位置计算损耗与辐射。
-父格保留输入顺序，场为体积平均，偶极矩和吸收为求和。children 中 octant
+父格保留输入顺序，常数基场为体积平均，偶极矩和吸收为求和。children 中 octant
 各位表示 xyz 低半区 0 或高半区 1。热源只能选一层计数。原父格网格交接
 仍会平均掉格内热梯度。
 
@@ -339,3 +339,47 @@ files or caller-owned objects are retained.
 
 同一批次或会话的偏振及材料扫描可复用格林张量积分，缓存限 512 块。
 改变归一化格距、格间偏移、积分阶数或基函数载波时相应积分重算。
+
+## Local incident carrier / 局部细分的入射载波
+
+```json
+{"task":"cubewave","wavelength_nm":532,"pitch_nm":80,"cells":[{"ijk":[0,0,0],"n":[3,0.1]},{"ijk":[1,0,0],"n":[1.3,0.02]}],"refine_ijk":[[0,0,0]],"basis":"incident","direction":[0.6,0,0.8],"polarization":[0.8,0,-0.6],"background_n":1.2,"nodes":4}
+```
+
+On a tile centered at ΔR from the parent center let L = exp(i k s·ΔR).
+The source coefficient gains L. The tested field gains conj(L)/8 when
+restricted to a coarse receiver. Every half-pitch kernel uses half the
+dimensionless propagation and carrier vectors. A refined parent reports
+
+    material_field = Σ conj(L) E_child / 8
+    phase_coefficient_nm3 = Σ conj(L) P_child
+    moment_nm3 = Σ P_child ∏ sinc(k d sᵢ / 4)
+
+Here d is parent pitch and P_child includes child volume and contrast.
+Use n_octants in order 4x+2y+z instead of n for eight different child
+indices. The projected parent coefficient preserves incident optical work.
+It cannot replace resolved children in radiation or local absorption.
+Run spatial_check and associated goals separately before refinement.
+
+Synthetic oblique example above, cross sections in nm², quadrature order
+4 doubled to 8. For a direct comparison set pitch_nm to 40, origin_nm to
+[−20,−20,−20], remove refine_ijk and replace each parent index J with
+2J + b for all eight bit triples b, keeping its material.
+
+| grid | unknown vectors | absorption | scattering |
+|---|---:|---:|---:|
+| mixed |9|1155.055855|3135.178402|
+| both parents split |16|1173.392110|3168.549481|
+| direct half pitch |16|1173.392110|3168.549481|
+
+The mixed calculation uses 64 signed geometry blocks. Its relative power
+imbalance is 8.6 × 10⁻¹⁵. Agreement of the two 16-cell runs checks indexing
+and phase consistency on the same mesh. It does not establish spatial
+convergence. Tests also use a matched neighbor whose field is the projection
+of the explicit child solution even when the neighbor stays coarse.
+
+令 L 为父格载波从格心传播到子格中心的相位因子。粗格作源时乘 L，粗格作
+接收测试时乘其共轭再除以八。父格场和极化系数分别按上式投影，真实积分
+偶极矩直接求和。不同子格可用 n_octants 按 4x+2y+z 顺序指定材料。父格投影
+保留入射光做功，辐射与局部吸收仍须使用子格。目标诊断须在细分前另行运行。
+上表是斜入射合成结果。两个 16 格解等价只验证同一网格下的相位与编号。

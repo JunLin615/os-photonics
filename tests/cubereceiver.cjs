@@ -81,3 +81,17 @@ for(let i=0;i<2;i++) {
 near(goal.mode_change_W,child.mode_W-parent.mode_W,1e-26)
 near(goal.beat_change_W,child.beat_W-parent.beat_W,1e-26)
 check(goal.lift_error_sqrt_W<1e-20,'nested phase')
+
+// Tilted carrier with heterogeneous octants and nontrivial reference phase.
+const indices=Array.from({length:8},(_,i)=>[1.5+i/20,.02])
+const phased={...ex.device,basis:'incident',nodes:2,rtol:.01,
+  direction:[.6,0,.8],polarization:[.8,0,-.6],refine_ijk:[[0,0,0]],
+  cells:[{ijk:[0,0,0],n_octants:indices}]}
+const rect={...goalInput,mode_goal:false,device:phased}
+const local=receive(rect)
+const direct=receive({...rect,device:{...phased,refine_ijk:[],pitch_nm:20,
+  origin_nm:[-10,-10,-10],cells:indices.map((n,i)=>({ijk:[i>>2,i>>1&1,i&1],n}))}})
+check(local.status==='computed'&&direct.status==='computed','carrier receiver')
+near(local.collected_W,direct.collected_W,1e-26)
+near(local.beat_W,direct.beat_W,1e-26)
+for(let i=0;i<2;i++) near(local.mode_sqrt_W[i],direct.mode_sqrt_W[i],1e-20)
