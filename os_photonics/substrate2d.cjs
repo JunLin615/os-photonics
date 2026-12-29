@@ -23,11 +23,42 @@ function integrate(end,N,visit) {
 }
 
 
+
+// Uniform square average of 1/(H+i x)^2 in dimensionless coordinates.
+// The mixed primitive is i log(H+i x). H >= 0 and the evaluation point
+// is outside the source square. Use pitch units to avoid taking logs
+// of the absolute optical scale.
+function squareKernel(dx,H,h) {
+  const x=dx/h,y=H/h;
+  let re=0,im=0;
+  for (const s of [-1,1]) for (const t of [-1,1]) {
+    const a=x+s/2,b=y+t/2;
+    re-=s*t*Math.atan2(a,b);
+    im+=s*t*Math.log(Math.hypot(a,b));
+  }
+  return [re/(h*h),im/(h*h)];
+}
+
+// Real electrostatic correction for distinct direct interactions. The
+// existing contact term is isotropic for both disk and square on axis.
+function directCorrection(dx,dz,step) {
+  const H=Math.abs(dz),r2=dx*dx+H*H;
+  const [a,b]=squareKernel(dx,H,step);
+  const re=(a-(H*H-dx*dx)/(r2*r2))/(2*pi);
+  const im=-Math.sign(dz)*(b+2*H*dx/(r2*r2))/(2*pi);
+  return [-re,im,im,re];
+}
+
 // Interface at z=0, finite cells in z<0. w,v are longitudinal
 // wave numbers in units of host k, Im >= 0 on both sides.
 function interfaceKernel(input,m,gap,panels,beam) {
   return finite.background(input,({cells,k,step,nx,nz,tm,dim,angle_deg})=>{
+    const rule=input.tm_cell===undefined?"point":input.tm_cell;
+    if (!["point","image","square"].includes(rule)||(!tm&&rule!=="point"))
+      throw Error("tm_cell requires point, or image/square for TM");
     const U=Math.sqrt((m-1)*(m+1)),M=m*m;
+    const rho=(M-1)/(M+1);
+    const correctImage=rule!=="point"&&U>0;
     const height=k*gap+nz*step/2;
     if (height>12||!positive(step)) throw Error("require k times center height ≤ 12");
     const depth=cells.map(c=>height-c.z);
@@ -50,9 +81,15 @@ function interfaceKernel(input,m,gap,panels,beam) {
     });
     // The Sommerfeld factor i dq/(4π w) becomes i dθ/(4π) on
     // the propagating branch and du/(4π q) for w = i u.
-    const modes=[];
+    const modes=[],staticModes=[];
     function append(q,w,v,dqOverW,propagating,lowerWeight) {
       const reflection=reflect(w,v);
+      if (correctImage&&!propagating) {
+        // Subtract the exact electrostatic image spectrum u exp(-u H)
+        // over the entire imaginary-w axis. Both signs are combined.
+        const u=w[1];
+        staticModes.push({u,weight:rho*u*q*dqOverW/(2*pi)});
+      }
       const factor=scale(mul(propagating?[0,1]:one,reflection),dqOverW/(4*pi));
       for (const sign of [-1,1]) {
         const p=sign*q;
@@ -80,7 +117,7 @@ function interfaceKernel(input,m,gap,panels,beam) {
     }
     // Horizontal translation and the sum of the depths fix each block.
     const cache=new Map();
-    function reflected(i,j) {
+    function image(i,j) {
       if (!U) return null;
       const key=(Math.floor(i/nx)+Math.floor(j/nx))*2*nx+i%nx-j%nx;
       if (!cache.has(key)) {
@@ -90,9 +127,30 @@ function interfaceKernel(input,m,gap,panels,beam) {
           const amp=scale(phase(p*dx+w[0]*H),Math.exp(-w[1]*H));
           for (let a=0;a<values.length;a++) values[a]=add(values[a],mul(amp,block[a]));
         }
+        if (correctImage) {
+          const [re,im]=squareKernel(dx,H,step);
+          let a=rho*re/(2*pi),b=rho*im/(2*pi);
+          for (const {u,weight} of staticModes) {
+            const factor=weight*Math.exp(-u*H);
+            a-=factor*Math.cos(u*dx);
+            b+=factor*Math.sin(u*dx);
+          }
+          // Source image reverses the tangential electric dipole.
+          values[0][0]+=a; values[1][0]+=b;
+          values[2][0]-=b; values[3][0]+=a;
+        }
         cache.set(key,values);
       }
       return cache.get(key);
+    }
+    const directCache=new Map();
+    function reflected(i,j) {
+      const block=image(i,j);
+      if (rule!=="square"||i===j) return block;
+      const key=(Math.floor(i/nx)-Math.floor(j/nx))*2*nx+i%nx-j%nx;
+      if (!directCache.has(key)) directCache.set(key,directCorrection(
+        cells[i].x-cells[j].x,cells[i].z-cells[j].z,step));
+      return directCache.get(key).map((v,l)=>add(block?block[l]:zero(),[v,0]));
     }
     function finish({field,sources,loss}) {
       const spectrum=[];
@@ -178,7 +236,7 @@ module.exports=function substrate2d(input) {
   const metric=Math.max(power_relative,field_change);
   if (!Number.isFinite(metric)) throw Error("nonfinite substrate response");
   return {...fine,status:metric<=rtol?"computed":"unresolved",
-    diagnostics:{panels:2*panels,change,power_relative,field_change,metric,rtol}};
+    diagnostics:{tm_cell:input.tm_cell??"point",panels:2*panels,change,power_relative,field_change,metric,rtol}};
 };
 
 module.exports.focus=(input,panels,beam)=>{
