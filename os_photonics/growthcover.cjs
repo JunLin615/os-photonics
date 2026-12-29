@@ -1,0 +1,87 @@
+"use strict"
+const compile=require("./marginbound.cjs").compile
+function check(ok,m){if(!ok)throw Error(m)}
+const pair=x=>Array.isArray(x)&&x.length===2&&x.every(Number.isFinite)&&x[1]>=x[0]
+const named=x=>typeof x==="string"&&x.trim()
+
+// Independent thickness coordinates in growth order. At the end of
+// stage j only the first j layers exist, with the newest on top.
+module.exports=function growthcover({source,instrument,kind,layers,observations,
+    witness,product,resolution_nm,max_boxes=4096}){
+  check(named(source)&&named(instrument)&&["synthetic","measured"].includes(kind)
+    &&Array.isArray(layers)&&layers.length&&layers.every(l=>pair(l.range_nm)&&l.range_nm[0]>=0)
+    &&Number.isFinite(resolution_nm)&&resolution_nm>0&&Number.isInteger(max_boxes)
+    &&max_boxes>=1&&max_boxes<=32768&&Array.isArray(observations)&&observations.some(o=>o.split==="fit"),
+    "Check metadata, growth ranges, fit and limits")
+  check(observations.reduce((s,o)=>s+o.samples.length,0)*layers.length*max_boxes<=2e6,"Reduce search")
+  const ids=new Set()
+  function prepare(o){
+    const {id,stage:j,specimen,split,value,abs_error:e,samples,quantity}=o
+    const base=specimen==="witness"?witness:specimen==="product"?product:null
+    check(named(id)&&!ids.has(id)&&base&&["fit","holdout","probe"].includes(split)
+      &&Number.isInteger(j)&&j>=1&&j<=layers.length&&["R","T"].includes(quantity)
+      &&Array.isArray(samples)&&samples.length&&
+      (split==="probe"||(Number.isFinite(value)&&Number.isFinite(e)&&e>=0)),
+      "Check id, specimen, stage, uncertainty and quantity")
+    ids.add(id)
+    const {incident_n=1,substrate_n,scale_range=[1,1]}=base
+    check(pair(scale_range)&&scale_range[0]>0&&Object.keys(base).every(k=>
+      ["incident_n","substrate_n","scale_range"].includes(k)),"Require half spaces and positive scale")
+    const stack={incident_n,substrate_n,layers:layers.slice(0,j).reverse().map(l=>({n:l.n,thickness_nm:0}))}
+    const rays=samples.map(s=>{
+      check(Number.isFinite(s.weight)&&s.weight>0&&Number.isFinite(s.angle_deg)&&s.angle_deg>=0
+        &&s.angle_deg<90&&Number.isFinite(s.wavelength_nm)&&s.wavelength_nm>0
+        &&["s","p"].includes(s.polarization)&&s.coherence===undefined,"Invalid ray")
+      return compile(stack,s)
+    })
+    const total=samples.reduce((a,b)=>a+b.weight,0)
+    check(Number.isFinite(total),"Weight overflow")
+    function range(box){
+      const b=[[1,1],...box.slice(0,j).reverse().map(([l,h])=>[l*scale_range[0],h*scale_range[1]])]
+      let lo=0,hi=0
+      rays.forEach((run,i)=>{
+        const [a,c]=run(b),w=samples[i].weight/total
+        lo+=a*w;hi+=c*w
+      })
+      check(lo<=hi&&Number.isFinite(hi),"Unresolved interval")
+      return quantity==="R"?[lo,hi]:[1-hi,1-lo]
+    }
+    return {id,split,range,accept:split==="probe"?null:[value-e,value+e]}
+  }
+  const rows=observations.map(prepare),fit=rows.filter(o=>o.split==="fit")
+  const queue=[layers.map(l=>l.range_nm)],boxes=[]
+  let visited=0,budget=false
+  for(let i=0;i<queue.length;i++){
+    const box=queue[i]
+    visited++
+    let inside=true,reject=false
+    for(const o of fit){
+      const [a,b]=o.range(box),[u,v]=o.accept
+      if(b<u||a>v){reject=true;break}
+      if(a<u||b>v)inside=false
+    }
+    if(reject)continue
+    const widths=box.map(([a,b])=>b-a)
+    const j=widths.indexOf(Math.max(...widths))
+    if(!inside&&widths[j]>resolution_nm){
+      const [a,b]=box[j],m=a+(b-a)/2
+      if(queue.length+2<=max_boxes&&m>a&&m<b){
+        for(const sub of [[a,m],[m,b]])queue.push(box.map((x,k)=>k===j?sub:x))
+        continue
+      }
+      budget=true
+    }
+    boxes.push({range_nm:box,inside})
+  }
+  if(!boxes.length)return {status:"excluded",visited,boxes}
+  const predictions=rows.filter(o=>o.split!=="fit").map(o=>{
+    let lo=1,hi=0,overlap=false
+    for(const b of boxes){
+      const [l,h]=o.range(b.range_nm)
+      lo=Math.min(lo,l);hi=Math.max(hi,h)
+      if(o.accept&&l<=o.accept[1]&&h>=o.accept[0])overlap=true
+    }
+    return {id:o.id,range:[lo,hi],...(o.accept?{excluded:!overlap}:{})}
+  })
+  return {status:budget?"budget":boxes.some(b=>b.inside)?"covered":"possible",visited,boxes,predictions}
+}
