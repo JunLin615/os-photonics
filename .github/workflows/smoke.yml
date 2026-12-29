@@ -56,3 +56,4 @@ jobs:
           python "$GITHUB_WORKSPACE/benchmarks/strip_array.py"
           python "$GITHUB_WORKSPACE/benchmarks/line_focus.py"
           python "$GITHUB_WORKSPACE/benchmarks/focused_sphere.py"
+          python "$GITHUB_WORKSPACE/examples/probe_plan.py"
