@@ -94,3 +94,82 @@ order error over complex r,t and powers R,T decreases as follows.
 
 The Fourier comparison is also discretized. No convergence guarantee
 or measured data. 傅里叶对照也有离散误差。无收敛保证，未用实测数据。
+
+## Per-period heating / 单周期热源
+
+A common period and spacing can cover several rectangular layers. Replace
+the five profile keys (thickness_nm, fill, shift_nm, ridge, groove) with
+layers in +z order. Each layer must align independently. Optional
+absorption works with either representation and limits N D to 65536.
+多层共用周期和网距。可把厚度、占空比、平移及两种材料改放到沿 +z 排列的
+layers 中。每层须独立对齐。单层及多层均可选 absorption，限 65536 格。
+
+```js
+const stack = {task:'harmonic',wavelength_nm:600,period_nm:480,spacing_nm:40,
+  angle_deg:15,polarization:'p',layers:[
+    {thickness_nm:80,fill:0.5,shift_nm:120,ridge:{n:1.3,sigma_S_m:4000},groove:{n:1}},
+    {thickness_nm:40,fill:1,ridge:{n:1.5,sigma_S_m:2000},groove:{n:1}}
+  ],absorption:{source:'synthetic',incident_W_m2:1000,length_y_m:0.001,center_m:[0,0,0]}}
+const map = solve(stack).absorption
+console.log(map.layer_W, map.column_W, map.cell_l1_error_W, map.grid)
+```
+
+For this synthetic stack layer_W ≈ [1.6930e−8, 1.1133e−8] W.
+Incident irradiance I is perpendicular to propagation. incident_period_W
+is I cos θ times one period in metres times length_y_m. This length
+scales invariant y and introduces no end diffraction. center_m locates
+the volume center on the bench with aligned x,y,z axes. The optical
+phase still references x=0 and the entrance. The periodic result describes
+an interior repeat far from finite-array edges.
+
+合成算例逐层功率约为 [1.6930e−8, 1.1133e−8] W。辐照度 I 按垂直光束
+截面定义，单周期入射功率为 I cos θ 乘周期与 length_y_m（均用米）。
+y 长度只缩放功率，不引入端面衍射。center_m 为与光学坐标轴平行的
+bench 体积中心，光学相位仍参考横向原点和入射面。周期解只代表远离
+有限阵列边缘的重复单元。
+
+grid has lower corner origin_m, shape [N,1,D], spacing_m and cell-average
+generation_W_m3. Flatten with x fastest (index z N + x). power_W and
+conductivity_S_m follow that order. depth_W and column_W integrate rows
+and columns, layer_W follows the input stack. The field arrays are peak
+phasors [real,imaginary] indexed [z][x]. Ey_V_m or Hy_A_m is at centers.
+Ex_V_m has D+1 rows on z faces, Ez_V_m has N+1 columns on x faces.
+The last and first x faces differ by the Bloch factor exp(i k₀ P sin θ).
+
+grid 的 origin_m 为最小角点，shape 为 [N,1,D]，spacing_m 用米。
+体热源 generation_W_m3、逐格 power_W 和 conductivity_S_m 按 x 最快
+铺平，索引 z N + x。depth_W、column_W 分别按行和列积分，layer_W
+对应输入层。field 为 [z][x] 排列的峰值复相量 [实部,虚部]。Ey 或 Hy
+在格心，Ex 在 D+1 行 z 面，Ez 在 N+1 列 x 面。两侧 x 面相差 Bloch 相位。
+
+TE deposition is σ|Ey|²/2. TM uses σ|E|²/4 for each of four half-cell
+contributions (half_cell_W after multiplying by cell volume). The two
+sides of an interface share the tangential electric field, each using
+its own conductivity. For a directed bond from u to v use g = v−u in
+TE and g = 2(v−u)/(ε_left+ε_right) in TM. The real flux is proportional
+to Im(conj(mid) g), with mid = u+g/2 for TE or u+ε_left g/2 for TM.
+This reconstructs a common interface value even with conductive contrast.
+flux_x_W and flux_z_W are signed toward increasing coordinates. They use
+the Joule normalization, dividing lattice power by discrete_scale =
+K q₀ cos(π S h/λ) / sin κ₀. For positive S this audits the centered
+conductivity stencil at the chosen frequency.
+
+TE 体热源为 σ|Ey|²/2。TM 的四个半格各贡献 σ|E|²/4，乘体积得到
+half_cell_W。界面两侧共享切向电场，各自使用本格电导率。按上式从
+两格心场 u、v 及差分介电常数重建公共界面值 mid，独立计算实通量。
+flux_x_W、flux_z_W 以坐标增大方向为正，离散功率除以 discrete_scale
+后与焦耳热同归一。正 S 时检查给定频率下的时间居中电导离散式。
+
+cell_l1_error_W sums absolute differences between net inward face power
+and deposition. seam_error_W sums absolute flux differences across the
+periodic seam. mapping_error_W compares total_W with A times incident
+power, while flux_error_W compares net lattice order power after scaling
+with total_W. These check discrete consistency. Refine to resolve local
+hot spots. In a homogeneous two-layer film limit the largest layer
+absorption fraction discrepancy is below 0.0003 at 10 nm spacing.
+
+cell_l1_error_W 累加各格净流入与焦耳热之差的绝对值。seam_error_W
+核对周期两端通量。mapping_error_W 比较总热功率与 A 乘入射功率，
+flux_error_W 核对按比例换算的离散衍射级净流入。离散一致性无法保证
+局部热点精度，需加密。均匀双层膜极限在 10 nm 网距下逐层吸收率与
+独立膜系解的最大差异小于 0.0003。
