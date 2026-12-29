@@ -134,3 +134,26 @@ It excludes model uncertainty and lateral transport.
 热网格时要反转。膜内按格界实际法向能流差积分，基底按双向指数衰减积分。
 合成例以 4、8、16、32 格比较热平衡与一阶矩。格内位置误差上界只适用于
 给定功率和均匀热导率的一维模型。假设耗散全部转热，不含横向扩散和界面热阻。
+
+#### Rear-referenced first moment / 距后表面的功率一阶矩
+
+For depth_cells requests, depth.moment_nm is ∫ z dA with z in nm
+measured from the rear surface toward the entrance, and A the cumulative
+fraction absorbed along propagation. No division by a small total loss
+is needed. midpoint_nm uses the bin centers. Multiply either by incident
+watts and 10⁻⁹ to get W m. For a homogeneous 1D slab with insulated
+front and isothermal rear, divide by area times conductivity for the
+predicted front rise above the rear.
+
+Within a layer of thickness L, local contribution about its exit plane
+is L times the difference between entering and average normal flux.
+Integrate each traveling intensity with (1−exp(−2b))/(2b) and the mixed
+terms with exp(−b) sinc(a) where a+ib is the complex single-pass phase.
+Add the downstream distance times that layer's absorbed fraction.
+For the spacer integrate both Beer attenuation profiles. This avoids
+subdividing the optical films to approximate their first moment.
+
+合成镀膜例中解析积分为 138263.82 nm，32 格中心近似为 139057.20 nm。
+入射 1 µW、面积 10⁻⁸ m²、热导率 1 W/(m K) 时，格中心近似高估前端
+温升约 79.34 µK。此处深度坐标从冷端向前取正，与分格列表顺序相反。
+比较前先核对功率及界面方向。很弱损耗时注意能流相减的舍入误差。

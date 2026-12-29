@@ -95,3 +95,20 @@ for(const polarization of ['s','p']) {
   const attenuated=backside({...device,alpha_power_m_inv:1e6,depth_cells:17})
   near(attenuated.depth.closure,0)
 }
+
+// Independent single-pass first moment and convergence of cell
+// midpoints for an oblique coated spacer with a lossy evanescent layer.
+{
+  const slab1=backside({...slab,incident_n:1.5,exit_n:1.5,depth_cells:4,alpha_power_m_inv:1000})
+  near(slab1.depth.moment_nm,1e6/Math.E,1e-8)
+  const case1={...slab,incident_n:1.5,exit_n:1.5,substrate_thickness_nm:120,
+    angle_deg:50,coherence:.42,alpha_power_m_inv:3000,layers:[{n:[1,.02],thickness_nm:87}],
+    back_layers:[{n:[1.8,.03],thickness_nm:81}]}
+  for(const polarization of ["s","p"]){
+    const errors=[128,256,512].map(depth_cells=>{
+      const d=backside({...case1,depth_cells,polarization}).depth
+      return Math.abs(d.moment_nm-d.midpoint_nm)
+    })
+    if(!(errors[2]<errors[0]/4&&errors[2]<2e-4))throw Error("heat moment")
+  }
+}
