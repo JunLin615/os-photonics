@@ -105,3 +105,39 @@ instrument uncertainty.
 validation 逐元素报告复数距离、预测减观测的功率差及包裹相位差。
 均方根误差对矩阵元素和波长等权计算。没有留出点时 heldout_rms_complex
 为空。该误差不包含仪器不确定度评估。
+
+## Optional external feedback / 可选外部反馈
+
+For a known coherent return path append this field to the input.
+
+```json
+{"feedback":{"source":"synthetic phase-matched return","return_matrix":[[[1,0],[0,0]],[[0,0],[0,0]]],"drive":[[1,0],[0,0]]}}
+```
+
+The return matrix F maps outgoing b to incident a in the same channel order
+and at the original reference planes. The imposed drive d has units √W.
+Both are constant over the requested wavelengths. Solve b = S a,
+a = d + F b by partial pivoting on A = I − FS after restoring delays.
+No internal states can be inferred from S alone. This steady-state calculation
+does not certify dynamical stability, realizability of the drive or passivity of F.
+
+外部返回矩阵 F 把出射 b 映射回入射 a，通道次序和原始参考面须与输入表一致。
+外加驱动 d 的单位为 √W。F 与 d 在所求波长间保持不变。恢复参考面延迟后，
+对 A = I − FS 选主元求解 b = S a、a = d + F b。仅凭 S 无法推断器件内部状态。
+稳态结果不保证动态稳定、驱动可实现或 F 无源。
+
+- `predictions[].feedback` reports A's singular values, condition number,
+  worst amplitude gain 1/σmin and actual ‖a‖₂/‖d‖₂. A nearly dark direction
+  can be absent in d. Even A = 0.001 I has condition number 1 and gain 1000.
+  对比最坏振幅增益与当前驱动增益可识别未被激励的敏感方向，条件数本身无法给出增益。
+- `relative_residual` divides ‖a − F b − d‖₂ by the sum of the three norms.
+  `roundoff_indicator` estimates ε(1 + ‖F‖F ‖S‖F)/σmin using Frobenius norms.
+  This is a heuristic. At or below 64ε(1 + ‖F‖F ‖S‖F) in σmin the solver
+  returns `unresolved` with null waves. 相对残差按三项范数之和归一化，
+  舍入指标为启发式估计。最小奇异值过小时不返回振幅。
+- `validation[].feedback_deltas` compares the two computed wave vectors
+  for predicted and held-out S under the same F and d, in √W, or null if
+  unresolved. These are model differences, not measured fields.
+  合成测试中 S 仅左上角非零，预测为 0.999999，留出值为 0.999998。
+  上述反馈下留出复均方根误差仅 5×10⁻⁷，入射振幅差却约为 500000 √W。
+  此项为两种模型的波矢量差范数，不能当作实测场误差。
