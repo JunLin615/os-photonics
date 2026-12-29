@@ -1,6 +1,8 @@
 "use strict";
 
 const kernels = {
+  rectopen: () => require("./rectopen.cjs"),
+  dimer: () => require("./dimer.cjs"),
   marginbound: () => require("./marginbound.cjs"),
   crystalheat: () => require("./crystalheat.cjs"),
   rectpupil: () => require("./rectpupil.cjs"),
