@@ -219,3 +219,19 @@ for (const staggered_grid of [[4,3],[9,9],[0,3],null]) {
   try { crossed({...pattern,staggered_grid}) } catch (e) { rejected=e instanceof RangeError }
   check(rejected,'misaligned or invalid transverse mesh')
 }
+
+const diagnostic=crossed({...patterned,staggered_grid:[3,3],staggered_audit:true}).staggered.audit
+check(diagnostic.A.interaction[0]<-.2,'large nonadditive absorption shift')
+for(const k of ['R','T','A']){
+  const v=diagnostic[k]
+  near(v.support_delta,[0,0])
+  near(v.full,v.reference.map((x,i)=>x+v.curl_delta[i]+v.sites_delta[i]+v.interaction[i]))
+}
+const uniformAudit=crossed({...pattern,indices:[[index]],staggered_grid:[4,3],
+  staggered_audit:true}).staggered.audit
+for(const k of ['R','T','A']){
+  const v=uniformAudit[k]
+  near(v.reference,v.sites_only)
+  near(v.curl_only,v.full)
+  near(v.support_delta,[0,0])
+}

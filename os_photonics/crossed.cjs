@@ -252,7 +252,8 @@ function staggered(rows,orders,nx,ny,dx,dy) {
 }
 
 module.exports=function crossed(request) {
-  const {staggered_grid:grid,nearfield,...base}=request
+  const {staggered_grid:grid,staggered_audit:audit=false,nearfield,...base}=request
+  check(typeof audit==='boolean' && (!audit || grid!==undefined),'Audit needs a staggered grid')
   const result=run({...base,nearfield})
   if (grid!==undefined) {
     const trial=run(base,grid)
@@ -272,13 +273,29 @@ module.exports=function crossed(request) {
       max_jones_change:Math.max(...orders.map(o=>o.jones_change)),
       max_direction_change:Math.max(...orders.map(o=>o.direction_change)),
       warnings:['discrete_port_basis','grid_refinement_required','shared_axial_propagator']}
+    if(audit) {
+      const width=2*(base.harmonics??1)+1
+      check(grid.every(n=>n>=width),'Audit grid must contain full harmonic square')
+      // Cross two independent switches on identical retained orders.
+      const curls=run(base,grid,{curl:true,sites:false})
+      const sites=run(base,grid,{curl:false,sites:true})
+      const both=grid.every(n=>n===width)?trial:run(base,grid,{curl:true,sites:true})
+      const values={}
+      for(const name of ['R','T','A']){
+        const f=result[name],c=curls[name],s=sites[name],b=both[name]
+        values[name]={reference:f,curl_only:c,sites_only:s,both:b,full:trial[name],
+          curl_delta:delta(c,f),sites_delta:delta(s,f),
+          interaction:delta(delta(b,c),delta(s,f)),support_delta:delta(trial[name],b)}
+      }
+      result.staggered.audit={width,...values}
+    }
   }
   return result
 }
 
 function run({wavelength_nm:w,period_nm:px,period_y_nm:py=px,
   nearfield,thickness_nm:d,indices,shift_x_nm:dx=0,shift_y_nm:dy=0,incident_n:ni=1,substrate_n:ns=1,
-  angle_deg:angle=0,azimuth_deg:phi=0,harmonics:H=1,extra_doublings:extra=0},grid) {
+  angle_deg:angle=0,azimuth_deg:phi=0,harmonics:H=1,extra_doublings:extra=0},grid,hybrid) {
   check([w,px,py,d,ni,ns].every(v=>Number.isFinite(v)&&v>0) &&
     [angle,phi,dx,dy].every(Number.isFinite) && Math.abs(angle)<90,'Invalid lengths, ports or angles')
   check(Number.isInteger(H) && H>=1 && H<=4 && Number.isInteger(extra) && extra>=0 && extra<=4,
@@ -294,14 +311,16 @@ function run({wavelength_nm:w,period_nm:px,period_y_nm:py=px,
     grid.every(v=>Number.isInteger(v) && v>0) && grid[0]*grid[1]<=36 &&
     grid[0]%rows[0].length===0 && grid[1]%rows.length===0,
     'Use staggered_grid [Nx,Ny] with <=36 cells aligned to the pixels')
-  const [nx,ny]=grid??[size,size], N=nx*ny
+  const [gx,gy]=grid??[size,size]
+  const [nx,ny]=hybrid?[size,size]:[gx,gy], N=nx*ny
+  const curl=hybrid?hybrid.curl:!!grid
   if (grid) check(Math.abs(sx)<nx*w/(2*px) && Math.abs(sy)<ny*w/(2*py),
     'Incident wave outside grid Nyquist band')
   const central=Math.floor(nx/2)+nx*Math.floor(ny/2), I=eye(2*N)
-  const symbol=(x,h)=>grid?w*Math.sin(pi*h*x/w)/(pi*h):x
+  const symbol=(x,h)=>curl?w*Math.sin(pi*h*x/w)/(pi*h):x
   const orders=array(N,i=>{
     const m=i%nx-Math.floor(nx/2), n=Math.floor(i/nx)-Math.floor(ny/2)
-    const K=[symbol(sx+m*w/px,px/nx),symbol(sy+n*w/py,py/ny)]
+    const K=[symbol(sx+m*w/px,px/gx),symbol(sy+n*w/py,py/gy)]
     return {m,n,K}
   })
   const near=(x,g)=>Math.abs(x-g*Math.round(x/g))
@@ -309,7 +328,7 @@ function run({wavelength_nm:w,period_nm:px,period_y_nm:py=px,
   check(Math.min(Math.hypot(outside(sx,w/px,nx),near(sy,w/py)),
     Math.hypot(near(sx,w/px),outside(sy,w/py,ny)))>Math.max(ni,ns)+1e-12,
     'Increase order or grid coverage')
-  if (grid) {
+  if (curl) {
     // The port modes use the same discrete curl symbol as the interior.
     // Preserve the incident p,s sign convention for negative angles.
     sx=orders[central].K[0]
@@ -323,7 +342,7 @@ function run({wavelength_nm:w,period_nm:px,period_y_nm:py=px,
     q0=ni*Math.cos(theta)
   }
   const front=exterior(ni,orders), back=exterior(ns,orders)
-  const material=grid?staggered(rows,orders,nx,ny,(dx%px)/px,(dy%py)/py):
+  const material=(hybrid?hybrid.sites:grid)?staggered(rows,orders,gx,gy,(dx%px)/px,(dy%py)/py):
     medium(rows,orders,H,(dx%px)/px,(dy%py)/py)
   const {r,t,count}=propagate(material,2*pi*d/w,extra)
   const load=solve(combine(I,back.Y),combine(I,back.Y,-1))
