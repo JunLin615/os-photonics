@@ -176,3 +176,59 @@ same(offEmpty.evanescent.S,offEmpty.S)
     check(rejected,'invalid pair statistics')
   }
 }
+
+// A common power budget can be exceeded even if each change separately
+// passes. Replay the receiver fields for 512 coherent relative phases.
+{
+  const mode=side=>({side,m:0,n:0,polarization:'s'})
+  const pair={inputs:['front','rear'].map(side=>({...mode(side),power_W:5e-4})),
+    coherence:[0,0],radius:1}
+  const select={metric:'pair_power',outputs:[mode('rear')],pair,
+    tolerance:.004,compare_harmonics:2}
+  const x={...nearCutoff,gap_nm:50,incident:[],select}
+  const s=solve(x).selection
+  const r=s.refinement
+  check(s.status==='within_tolerance' && r.harmonic.worst<select.tolerance &&
+    r.combined.worst>select.tolerance && r.status==='unresolved','joint budget')
+  const [a,b]=s.pair.input_indices,[j]=s.output_indices
+  function scan(M,N,powers) {
+    let worst=0
+    function watts(Q,t) {
+      const [u,v]=Q[j][a],[w,z]=Q[j][b]
+      const c=Math.cos(t),d=Math.sin(t)
+      return (u*Math.sqrt(powers[0])+(w*c-z*d)*Math.sqrt(powers[1]))**2+
+        (v*Math.sqrt(powers[0])+(w*d+z*c)*Math.sqrt(powers[1]))**2
+    }
+    for (let i=0;i<512;i++) {
+      const t=2*Math.PI*i/512
+      worst=Math.max(worst,Math.abs(watts(M,t)-watts(N,t)))
+    }
+    return worst
+  }
+  const equal=[5e-4,5e-4]
+  near(r.harmonic.worst_W,scan(narrow.reference_S,r.reference_S,equal),1e-11)
+  near(r.combined.worst_W,scan(narrow.evanescent.S,r.reference_S,equal),1e-11)
+  check(r.combined.worst<=r.triangle_bound+1e-12,'triangle bound')
+  const asym=solve({...x,device:{...x.device,layers:[
+    {indices:[[2.6,1],[1,1]],thickness_nm:70},device.layers[1]]},
+    select:{...select,tolerance:.005,pair:{...pair,
+      inputs:pair.inputs.map((q,i)=>({...q,power_W:i?7e-4:3e-4}))}}})
+  const refined=asym.selection.refinement
+  check(asym.selection.chosen.retained.length===8 &&
+    asym.selection.trials.at(-1).worst<1e-8 &&
+    refined.harmonic.worst>.005 && refined.status==='unresolved','all modes insufficient')
+  near(refined.harmonic.worst_W,scan(asym.reference_S,refined.reference_S,[3e-4,7e-4]),2e-10)
+}
+
+// Matched slab/gap indices, total optical thickness lambda/2 in air.
+{
+  const x={...nearCutoff,gap_nm:60,gap_n:1.5,device:{...nearCutoff.device,
+    layers:device.layers.map(l=>({...l,indices:[[1.5]]}))},
+    select:{metric:'amplitude',tolerance:1e-6,compare_harmonics:2}}
+  const r=solve(x).selection.refinement
+  check(r.status==='within_tolerance','uniform stack supports agree')
+  r.reference_S.forEach((row,i)=>row.forEach(([re,im],j)=>{
+    near(re,Math.abs(i-j)===2?-1:0)
+    near(im,0)
+  }))
+}
