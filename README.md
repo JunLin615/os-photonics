@@ -307,6 +307,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [channelcheck](docs/channelcheck.md) · Channel mode mesh and window checks / 波导模式网格与窗口检验
 - [bend](docs/bend.md) · Scalar beam propagation along changing channels / 纵向变化波导的标量光束传播
 - [fiberlaunch](docs/fiberlaunch.md) · Focal field coupling to LP₀₁ / 焦面复场与光纤基模耦合
+- [fiberport](docs/fiberport.md) · Vector focus to fiber port projection / 矢量焦场与光纤端口投影
 - [fiberhe](docs/fiberhe.md) · Vector HE11 fiber mode / 光纤 HE11 矢量模
 - [fiber](docs/fiber.md) · Step-index fiber fundamental mode / 阶跃光纤基模
 - [portdelay](docs/portdelay.md) · Wigner–Smith delay eigenchannels / 维格纳–史密斯延迟本征通道
