@@ -1389,3 +1389,15 @@ assert ambiguous["status"]=="unresolved"
 left,right = narrow["regions_nm"][0]
 assert left<30<right and right-left<.65
 print("Gate calibration",calibrated["coherence_box"],narrow["regions_nm"],ambiguous["status"])
+
+# Nonidentical exposure histories. A null step still constrains the DC offset.
+step_frames = []
+for f,d,h,c in zip(channel["frames"],[0,75,150,-75],[0,75,150,0],[1,2/math.pi,0,1]):
+    step_motion = dict(source="synthetic",frame=offset["frame"],clock="trigger",positive="away",
+                       history_s_nm=[[0,d-h],[1,d+h]],interpolation="linear",window_s=[0,1])
+    step_frames.append(dict(f,motion=step_motion,phase_rad=0,
+                            balanced_W=1e-10+1.6e-9*c*math.cos(math.pi*(30+d)/150)))
+result = solve(dict(offset,channels=[dict(channel,wavelength_nm=600,frames=step_frames)]))["result"]
+a,b = result["regions_nm"][0]
+assert 29.8<a<30<b<30.2
+print("Step motion",result["regions_nm"])

@@ -65,3 +65,20 @@ then report the selected trial at its unadjusted confidence level.
 1 s 时交叉量虚部区间跨零，10 s 时虚部下限约 2.54×10⁻¹⁷ W。
 这是单组预定曝光下的统计区间，不能保证实际一次观测必然如此。
 另用两束入射的周期结构验证相差 π 的功率平均恢复非相干和。
+
+## Calibrated modulation / 已知调制
+
+Each frame optionally takes modulation with a source, complex
+phasor=[x,y] of magnitude at most one, and a nonnegative absolute
+disk radius (default zero). It multiplies the signal cross term
+before the reference phase step. The two normalized coefficients
+become x cos t + y sin t and x sin t − y cos t. Enlarge the strip
+by the disk radius plus 2|phasor| sin(min(e,π)/2) in normalized
+units. Keep the unknown offset common. A zero phasor contributes
+an offset measurement. The count path uses the same coefficients
+after conversion. Exposure normalization, calibration and the
+cross-power bound must be mutually consistent.
+
+各相移帧可有独立复调制，但底层两臂相干量和公共偏置须不变。
+调制随参考相移之前的信号臂定义。参见 [逐帧运动例](fringes.md)。
+未知轨迹不能视作精确调制。

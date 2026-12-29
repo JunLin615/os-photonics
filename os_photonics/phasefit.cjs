@@ -33,7 +33,7 @@ module.exports=function phasefit(input){
       throw Error("Use positive exposure time and raw counts only")
     const [p,m]=[f.plus_e,f.minus_e].map((n,j)=>meanCounts(n,t).map(x=>x*energy/(f.seconds*qe[j])))
     const lo=p[0]-m[1],hi=p[1]-m[0]
-    return {phase_rad:f.phase_rad,phase_error_rad:f.phase_error_rad,saturated:false,
+    return {modulation:f.modulation,phase_rad:f.phase_rad,phase_error_rad:f.phase_error_rad,saturated:false,
       balanced_W:(lo+hi)/2,error_W:(hi-lo)/2}
   })
   return {...fit({...input,frames:converted}),counting,converted}
@@ -46,14 +46,20 @@ function fit({source,stationary,cross_limit_W:C,frames}){
   const fail=reason=>({source,status:"unresolved",reason})
   if(stationary!==true)return fail("stationarity")
   const rows=[]
-  for(const {phase_rad:t,phase_error_rad:e,balanced_W:y,error_W:f,saturated} of frames){
+  for(const {phase_rad:t,phase_error_rad:e,balanced_W:y,error_W:f,saturated,modulation} of frames){
     if(saturated!==false)return fail("saturation")
     if(!Number.isFinite(t)||!nn(e)||!Number.isFinite(y)||!nn(f))
       throw Error("Invalid phase or balanced power")
-    const b=y/C/2,r=f/C/2+2*Math.sin(Math.min(Math.PI,e)/2)
+    const {phasor=[1,0],radius=0}=modulation??{}
+    if(modulation!==undefined&&(!modulation||typeof modulation.source!=="string"||
+      !modulation.source.trim()||!Array.isArray(modulation.phasor)||phasor.length!==2||
+      !phasor.every(Number.isFinite)||mag(phasor)>1+1e-10||!nn(radius)))
+      throw Error("Specify a sourced complex modulation and absolute disk radius")
+    const [x,z]=phasor,c=Math.cos(t),s=Math.sin(t)
+    const b=y/C/2,r=f/C/2+radius+2*mag(phasor)*Math.sin(Math.min(Math.PI,e)/2)
     if(!Number.isFinite(b)||!Number.isFinite(r)||Math.abs(b)>1e10)
       throw Error("Unresolved power scale")
-    rows.push({u:[Math.cos(t),Math.sin(t)],lo:b-r,hi:b+r})
+    rows.push({u:[x*c+z*s,x*s-z*c],lo:b-r,hi:b+r})
   }
   // Outer polygon of the unit disk. Coordinates are cross_W divided by C.
   const n=64,scale=1/Math.cos(Math.PI/n)

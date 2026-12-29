@@ -104,3 +104,16 @@ for(const offset of [-.25,-.11,0,.13,.25]){
   const out=shared(rows)
   check(covers(out,30)&&out.offsets_s.some(([l,h])=>l<=offset&&offset<=h))
 }
+// Known piston trajectories generate different complex rows even
+// at a single command phase. One null frame measures the offset.
+{
+  const t={"task":"fringes","source":"synthetic stable mirror","frame":"vacuum, normal incidence, fixed reference plane","positive":"away","range_nm":[-20,140],"stationary":true,"channels":[{"id":"line0","wavelength_nm":600,"zero_rad":0,"zero_error_rad":0.002,"calibration":"synthetic stationary reference","cross_limit_W":1e-9,"frames":[{"phase_rad":0,"phase_error_rad":0,"balanced_W":1.394427190999916e-9,"error_W":2e-12,"saturated":false,"motion":{"source":"synthetic triangle","clock":"trigger s","frame":"vacuum, normal incidence, fixed reference plane","positive":"away","history_s_nm":[[0,0],[1,0]],"window_s":[0,1],"interpolation":"linear"}},{"phase_rad":0,"phase_error_rad":0,"balanced_W":-4.98713141624729e-10,"error_W":2e-12,"saturated":false,"motion":{"source":"synthetic triangle","clock":"trigger s","frame":"vacuum, normal incidence, fixed reference plane","positive":"away","history_s_nm":[[0,0],[1,150]],"window_s":[0,1],"interpolation":"linear"}},{"phase_rad":0,"phase_error_rad":0,"balanced_W":1e-10,"error_W":2e-12,"saturated":false,"motion":{"source":"synthetic triangle","clock":"trigger s","frame":"vacuum, normal incidence, fixed reference plane","positive":"away","history_s_nm":[[0,0],[1,300]],"window_s":[0,1],"interpolation":"linear"}},{"phase_rad":0,"phase_error_rad":0,"balanced_W":1.040456403667957e-9,"error_W":2e-12,"saturated":false,"motion":{"source":"synthetic triangle","clock":"trigger s","frame":"vacuum, normal incidence, fixed reference plane","positive":"away","history_s_nm":[[0,-75],[1,-75]],"window_s":[0,1],"interpolation":"linear"}}]}]}
+  const r=solve(t)
+  check(r.regions_nm.length===1&&r.regions_nm[0][0]>29.8&&r.regions_nm[0][1]<30.2)
+  const line=t.channels[0]
+  check(Math.hypot(...r.reports[0].steps[2].phasor)<1e-10)
+  const noSteps={...line,frames:line.frames.map(({motion,...f})=>f)}
+  check(solve({...t,channels:[noSteps]}).status==="unresolved")
+  line.frames[1].motion.window_s=[0,2]
+  check(solve(t).reports[0].reason==="coverage")
+}
