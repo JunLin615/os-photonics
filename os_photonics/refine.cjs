@@ -1,6 +1,22 @@
 'use strict'
 const design=require('./design.cjs')
 const slope=require('./slope.cjs')
+const lossSlope=require('./lossslope.cjs')
+const {indexAt}=require('./materials.cjs')
+function compile(stack,row,quantity) {
+  const w=row.wavelength_nm
+  const sx=indexAt(stack.incident_n??1,w)[0]*Math.sin(row.angle_deg*Math.PI/180)
+  if (quantity==='A'||[...stack.layers.map(l=>l.n),stack.substrate_n].some(m=>{
+    const [n,k]=indexAt(m,w)
+    return k!==0 || n*n-sx*sx<=1e-12
+  })) return lossSlope(stack,row,quantity)
+  const fast=slope(stack,row)
+  return d=>{
+    const {R,gradient}=fast(d)
+    if (quantity==='T') for (let i=0;i<gradient.length;i++) gradient[i]*=-1
+    return {value:quantity==='T'?1-R:R,gradient}
+  }
+}
 const check=(ok,msg)=>{ if (!ok) throw new RangeError(msg) }
 
 // Limited-memory inverse curvature for the negative soft objective.
@@ -57,9 +73,8 @@ module.exports=function refine({stack,source,targets,scenarios=[],allowed_materi
     return {scale,delta_nm}
   })
   const specs=targets.map(t=>{
-    check(t.quantity!=='A','Lossless refinement uses R or T')
     const total=t.samples.reduce((s,v)=>s+v.weight,0)
-    const samples=t.samples.map(row=>({fn:slope(stack,row),weight:row.weight/total}))
+    const samples=t.samples.map(row=>({fn:compile(stack,row,t.quantity),weight:row.weight/total}))
     return {...t,samples,sign:t.weight*(t.direction==='max'?1:-1)}
   })
   let evaluations=0
@@ -72,9 +87,9 @@ module.exports=function refine({stack,source,targets,scenarios=[],allowed_materi
         const average=t.reduction==='mean'
         const mean={margin:0,g:new Float64Array(n)}
         for (const {fn,weight} of t.samples) {
-          const {R,gradient}=fn(d)
-          const margin=t.sign*((t.quantity==='R'?R:1-R)-t.limit)
-          const factor=t.sign*(t.quantity==='R'?scale:-scale)
+          const {value,gradient}=fn(d)
+          const margin=t.sign*(value-t.limit)
+          const factor=t.sign*scale
           if (average) {
             mean.margin+=weight*margin
             for (let i=0;i<n;i++) mean.g[i]+=weight*factor*gradient[i]

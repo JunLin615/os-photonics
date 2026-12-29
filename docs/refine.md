@@ -1,8 +1,7 @@
 # Thickness refinement / 膜厚细化
 
 Use the [design](design.md) targets, allowed_materials and scenarios
-with one stack. Only transparent propagating stacks and R or T are
-supported. Each layer varies independently. The compiled reflection
+with one stack. Use R, T or total finite-layer absorption A. Each layer varies independently. For transparent propagating R or T the compiled reflection
 recursion differentiates (r+z)/(1+rz) with respect to its complex
 round-trip return z. A reverse pass accumulates all dR/dd in linear
 time. Use T = 1−R. The ordinary film solver checks the objective at
@@ -64,3 +63,27 @@ qualification.
 前后膜同比例变化。信号按前膜共同增厚 1% 且后膜标称厚度计算，另查
 未进入训练的 42.5°、47.5°。未对信号角度连续包络作保证。增加层数
 和背面材料都会提高制造要求，候选均为合成数据。
+
+## Absorbing layers and internal evanescence / 吸收与倏逝场
+
+The complex path propagates reflected and transmitted amplitudes together.
+For interface reflection a, one-way layer phase p, and downstream amplitudes
+r,t, write z=p²r, D=1+az. The new amplitudes are (a+z)/D and (1+a)pt/D.
+Differentiate p using i k_z p, retain the local complex derivatives, then
+carry two adjoints from the incident side. For a power |u|² use 2 conjugate(u)
+and take the real part after the chain rule. Transmission includes the
+admittance ratio. Differentiate A=1−R−T. The ordinary film audit instead
+sums flux differences across the layers. No division by the total reflection
+or transmission is necessary. Exact cutoff remains unsupported.
+
+See `node tests/lossslope.cjs` and `python tests/smoke.py`. Starting with
+120 nm of the synthetic [fitted material](oscfit.md) and 70 nm of n=1.3 on
+n=1.5, target mean T≥0.8 and maximum A≤0.06 at 532 and 570 nm, 42° p,
+nominal and +1% common thickness. A 0.25 nm grid gives 80 and 72.75 nm.
+Worst training A is 0.05939. The 620 nm holdout gives A≈0.12945. These
+are different spectral conditions. Use separate validation wavelengths
+before accepting any design. These tests do not vary the fitted material.
+
+复数递推同时求反射和透射，对每层膜厚的导数通过反向传播一次计算。
+优化用功率差求总吸收，复核用各层通量损耗相加。上述合成算例在两个训练
+波长通过，但在 620 nm 留出波长吸收超限，不能认定为宽带合格。

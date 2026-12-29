@@ -1,6 +1,8 @@
 "use strict";
 
 const kernels = {
+  guideopen: () => require("./guideopen.cjs"),
+  shellimage: () => require("./shellimage.cjs"),
   shellgrid: () => require("./shellgrid.cjs"),
   strips: () => require("./strips.cjs"),
   guidegdd: () => require("./guidegdd.cjs"),

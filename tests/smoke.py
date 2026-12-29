@@ -424,3 +424,20 @@ expected = sum(w * complex(*p["t"][0][1]) for w, p in zip(weights, corners))
 lookup = solve(dict(task="jonestable", table=table, wavelength_nm=531,
                     angle_deg=19.5))["result"]
 assert lookup["status"] == "interpolated" and abs(complex(*lookup["t"][0][1])-expected) < 1e-12
+
+samples = [dict(wavelength_nm=w, angle_deg=42, polarization="p", weight=1)
+           for w in (532, 570)]
+targets = [dict(id="T", quantity="T", limit=.8, direction="max", weight=1,
+                reduction="mean", samples=samples),
+           dict(id="A", quantity="A", limit=.06, direction="min", weight=1,
+                reduction="worst", samples=samples)]
+held = [dict(t, samples=[dict(samples[0], wavelength_nm=620)]) for t in targets]
+layers = [dict(n=osc["material"], thickness_nm=120, bounds_nm=[80, 160]),
+          dict(n=1.3, thickness_nm=70, bounds_nm=[40, 150])]
+loss_fit = solve(dict(task="refine", source="synthetic", targets=targets,
+                      holdout_targets=held, stack=dict(substrate_n=1.5, layers=layers),
+                      scenarios=[dict(id="thick", relative=.01)], quantum_nm=.25,
+                      max_evaluations=40))["result"]["quantized"]
+assert loss_fit["training"]["meets_limits"]
+assert loss_fit["holdout"]["binding"]["score"] < -.06
+assert by_name["guideopen"]["status"] == "resolved"

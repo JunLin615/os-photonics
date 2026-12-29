@@ -188,6 +188,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Scattering / 散射
 
+- [shellimage](docs/shellimage.md) · Finite-aperture core-shell imaging / 有限孔径核壳球成像
 - [shellgrid](docs/shellgrid.md) · Coated sphere voxel mixtures / 核壳球体素混合
 - [strips](docs/strips.md) · Finite grating edge response / 有限光栅边缘效应
 - [coatedsphere](docs/coatedsphere.md) · Concentric coated sphere / 同心核壳球
@@ -217,6 +218,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [guideopen](docs/guideopen.md) · Open transverse guide radiation / 开放横向导波辐射
 - [guidegdd](docs/guidegdd.md) · Guided channel delay and dispersion / 导波通道延迟与色散
 - [fibertol](docs/fibertol.md) · Fiber alignment tolerances / 光纤对准容差
 - [guideheat](docs/guideheat.md) · Dissipative guide sections / 有损波导段焦耳热
