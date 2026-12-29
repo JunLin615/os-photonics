@@ -210,3 +210,87 @@ sign against the transmitted x dipole at 45° azimuth.
 保持输入不变，只改变角窗。若将结构、入射偏振和扇区同步转动 90°，圆检偏功率不变，
 Q 和 U 反号。整环时默认 12 个基础方位节点仍提示未收敛，改为 24 后与六个扇区
 之和相差不到 10⁻¹² nm²。另以单偶极窄扇区解析极限核对圆偏振符号。
+
+
+## Coherent receive mode / 相干接收模式
+
+```js
+const solve=require("./os_photonics/subvoxel.cjs")
+const input={"task":"subvoxel","wavelength_nm":532,"substrate_n":1.5,"pitch_nm":20,"origin_nm":[0,0,80],"cells":[{"ijk":[0,0,0],"n":[1.5,0.02]},{"ijk":[8,2,1],"n":1.7}],"collection":{"inner_na":1.1,"na":1.4,"analyzer":[0,0,1],"span_deg":60,"azimuth_deg":0,"receive":{"source":"synthetic","irradiance_W_m2":1000000,"reference_sqrt_W":[1e-8,2e-8],"phase_rad":[0,1.5707963267948966,3.141592653589793,4.71238898038469]}}}
+console.log(solve(input).collection.receive)
+```
+
+Add collection.receive with an explicit analyzer, a source label, positive
+incident irradiance_W_m2, complex reference_sqrt_W as [real,imaginary]
+and 1–48 phase_rad settings. The receive port accepts one ideal mode
+uniform per square root of solid angle over this sector after polarization
+transport. Orthogonal spatial modes do not reach the balanced detector.
+The reference is a separate mutually coherent wave at the same wavelength,
+in the same output mode. No incident or specular wave enters the signal.
+No detector gain, exposure, noise or saturation is assumed.
+
+在 collection 内提供 receive，并显式设置 analyzer。参数包括来源、正入射辐照度、
+参考振幅 [实部,虚部]（√W）及 1 至 48 个弧度相位。理想接收端口只取偏振传输后
+在该扇区内按立体角归一化的均匀模式。正交空间模式不进入平衡探测器。参考光独立、
+同波长、互相干并与输出模式重合。信号不含入射与镜面光，未模拟增益、曝光、噪声或饱和。
+
+### Phase convention / 相位约定
+
+The excitation is real at z=0 before reflection. Strip the common outgoing
+spherical propagation factor exp(i k_side r)/r. Define the receive phase
+origin at (origin_xy_nm,0), lateral coordinates default [0,0]. A source at
+(x,y,z) contributes exp(−i k q [(x−X) cos φ + (y−Y) sin φ]). The downward
+spectrum includes exp(i k w z). In the host the direct upward path has
+exp(−i k w z) and the specular return has exp(i k w z). Moving both object
+and receive origin by the same lateral shift preserves the complex port.
+
+For analyzer [Q,U,V] use a Jones ket with its larger component real
+positive, choosing x at a tie. For Q≥0 it is (c,(U+iV)/(2c)) with
+c=√((1+|Q|)/2). Otherwise it is ((U−iV)/(2c),c). Project by its conjugate
+transpose. Calibrate the reference to that gauge if changing analyzer.
+
+界面 z=0 处反射前入射场为实数。去除接收侧公共球面传播因子，接收相位原点为
+(X,Y,0)，横坐标 origin_xy_nm 默认 [0,0]。取上述横向相位和上下行纵向相位。
+物体与接收原点同步横移，复振幅不变。检偏 Jones 矢量以较大分量为正实数，
+等幅时选 x，取共轭转置投影。改变检偏器时应按此相位约定重新标定参考臂。
+
+Write F for the analyzer-projected field including the Fresnel factors
+in the existing power integral, before its k⁴ scaling. With Ω the accepted
+solid angle, integrate k² F dΩ/√Ω on the upper side. On the substrate
+side use k² √m (v/w) F dΩ/√Ω. Here dΩ=|w| |dw| dφ/(m v) below.
+This retains the factor |w|/w=−i above critical NA, invisible to an
+intensity-only measurement. amplitude_nm is the resulting complex
+overlap, coupled_nm2 its squared modulus, and efficiency is the fraction
+of selected_nm2 coupled (null at zero selected power).
+
+取功率积分中含菲涅耳项且未经 k⁴ 缩放的检偏复场 F，按上述公式作相干积分。
+基底侧换元留下 |w|/w，超临界时为 −i，单看强度无法判别该相位。
+amplitude_nm 为复重叠，模平方是耦合截面。efficiency 为其占检偏截面的比例，
+检偏功率为零时返回 null。
+
+The signal A in √W equals amplitude_nm times 10⁻⁹ √irradiance_W_m2.
+For complex reference B, phase t, use |A±B exp(it)|²/2 in W. The
+difference is 2 Re(cross_W exp(−it)) with cross_W=A B*. To compare
+with [phasefit](phasefit.md), supply separate uncertainty, saturation,
+stationarity and cross-power bounds. Check receive.status independently.
+Refinement compares complex changes with √selected_nm2. fringe_change_W
+propagates the larger change through the balanced response at worst
+reference phase. It excludes grid and calibration errors and does not
+certify phase near a null.
+
+平衡输出功率分别为 |A±B exp(it)|²/2，差值沿用 phasefit 符号。反演时另需完整的
+误差、饱和、稳定性和交叉项上界信息。单独检查 receive.status。复振幅变化以检偏
+截面平方根归一，fringe_change_W 将较大变化按最不利参考相位传至差分功率。
+不包含网格与标定误差，零点附近相位无保证。要求各格点到接收原点的横向距离
+乘 k 和最大 q 不超过 24。The same lateral phase limit is 24 radians per site.
+
+The synthetic example gives A ≈ (−6.87533−9.70777i)×10⁻⁹ √W, efficiency 0.662963,
+balanced power −5.25817×10⁻¹⁶ W at t=0. Tests cover a matched empty host,
+four-step recovery, phasefit bounds, translations and site-order changes.
+At n=1+10⁻⁷ the weak single-cell volume response is compared with the exact
+forward cone integral of (1+w) exp(i k z(w−1)) and a narrow supercritical
+s-sector with analytic factor 2v/(v+i u), u=Im w.
+
+样例耦合比例约 0.662963，零步进平衡功率约 −5.25817×10⁻¹⁶ W。检验包括无散射、
+四步相移、独立 phasefit 约束、同步平移和格点重排。另用弱反差单格前向圆锥解析
+积分及超临界窄扇区透射相位复核。
