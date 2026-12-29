@@ -1,0 +1,99 @@
+"use strict";
+
+const add = ([a,b],[c,d]) => [a+c,b+d];
+const sub = ([a,b],[c,d]) => [a-c,b-d];
+const mul = ([a,b],[c,d]) => [a*c-b*d,a*d+b*c];
+const scale = ([a,b],x) => [a*x,b*x];
+const conj = ([a,b]) => [a,-b];
+const norm = ([a,b]) => a*a+b*b;
+const div = (x,y) => scale(mul(x,conj(y)),1/norm(y));
+const one = [1,0];
+const phase = z => norm(z)<1e-28 ? null : Math.atan2(z[1],z[0]);
+
+function check(ok, message) {
+  if (!ok) throw new RangeError(message);
+}
+
+function index(n) {
+  const pair = typeof n === "number" ? [n,0] : n;
+  check(Array.isArray(pair) && pair.length===2 && pair.every(Number.isFinite)
+    && pair[0]>0 && pair[1]>=0, "expected passive index n>0, k>=0");
+  return pair;
+}
+
+// Piecewise linear interpolation of n and k in vacuum wavelength.
+function material(spec, w) {
+  if (!spec?.samples) return index(spec);
+  const rows = spec.samples;
+  check(typeof spec.source==="string" && spec.source.trim() && Array.isArray(rows)
+    && rows.length>0, "material needs source and samples");
+  rows.forEach(([x,n,k],i) => {
+    index([n,k]);
+    check(Number.isFinite(x) && x>0 && (!i || x>rows[i-1][0]), "unordered wavelengths");
+  });
+  check(w>=rows[0][0] && w<=rows.at(-1)[0], "outside material table");
+  const j = rows.findIndex(row => row[0]>=w);
+  const [x,n,k] = rows[j];
+  if (x===w) return [n,k];
+  const [u,a,b] = rows[j-1];
+  return [a+(n-a)*(w-u)/(x-u), b+(k-b)*(w-u)/(x-u)];
+}
+
+function film({wavelength_nm:w, angle_deg:angle=0, polarization:pol,
+               incident_n:n0=1, substrate_n:ns, layers=[]}) {
+  check(Number.isFinite(w) && w>0 && Number.isFinite(angle) && Math.abs(angle)<90,
+    "invalid wavelength or angle");
+  check(pol==="s" || pol==="p", "polarization must be s or p");
+  const incident = material(n0,w);
+  check(incident[1]===0, "incident medium must be lossless");
+  const sx = incident[0]*Math.sin(angle*Math.PI/180);
+  const media = [incident,...layers.map(l=>material(l.n,w)),material(ns,w)];
+  const modes = media.map(n => {
+    const eps = mul(n,n);
+    const [a,b] = sub(eps,[sx*sx,0]);
+    const h = Math.hypot(a,b);
+    check(h>1e-14, "exact cutoff unsupported");
+    // Outgoing square root without cancellation at small extinction.
+    const re = Math.sqrt((h+Math.abs(a))/2);
+    const q = a>=0 ? [re,b/(2*re)] : [b/(2*re),re];
+    return {q, y:pol==="s" ? q : div(eps,q)};
+  });
+  const p = layers.map(({thickness_nm:d},i)=>{
+    check(Number.isFinite(d) && d>=0, "invalid thickness_nm");
+    const [u,v] = scale(modes[i+1].q,2*Math.PI*d/w);
+    return scale([Math.cos(u),Math.sin(u)],Math.exp(-v));
+  });
+  // rho[i] looks into interface i from its left. The only propagation
+  // factors used are forward traversals or decaying round trips.
+  const count = layers.length;
+  const rho = [], enter = [], returns = [];
+  for (let i=count;i>=0;--i) {
+    const a = modes[i].y, b = modes[i+1].y;
+    const r = div(sub(a,b),add(a,b));
+    const back = i===count ? [0,0] : mul(mul(p[i],p[i]),rho[i+1]);
+    const denom = add(one,mul(r,back));
+    rho[i] = div(add(r,back),denom);
+    enter[i] = div(scale(a,2),mul(add(a,b),denom));
+    returns[i] = back;
+  }
+  const flux = (f,b,y) => mul(add(f,b),conj(mul(y,sub(f,b))))[0]/modes[0].y[0];
+  let f = one;
+  const fields = layers.map((layer,i)=>{
+    const left = mul(f,enter[i]);
+    const back = mul(left,returns[i]);
+    f = mul(left,p[i]);
+    const rightBack = mul(f,rho[i+1]);
+    const y = modes[i+1].y;
+    return {forward_left:left, backward_left:back, forward_right:f,
+      backward_right:rightBack, q:modes[i+1].q,
+      A:flux(left,back,y)-flux(f,rightBack,y)};
+  });
+  const r = rho[0], t = mul(f,enter[count]);
+  const R = norm(r), T = norm(t)*modes.at(-1).y[0]/modes[0].y[0];
+  const A = fields.reduce((sum,l)=>sum+l.A,0);
+  check([R,T,A].every(Number.isFinite), "ill-conditioned stack");
+  return {r,t,R,T,A,r_phase_rad:phase(r),t_phase_rad:phase(t),
+    balance_error:1-R-T-A, fields, indices:media};
+}
+
+module.exports = film;

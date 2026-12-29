@@ -1,0 +1,29 @@
+"use strict";
+
+const kernels = {
+  film: () => require("./film.cjs"),
+};
+
+function solve(input) {
+  if (Array.isArray(input)) return input.map(solve);
+  if (input?.task==="capabilities") return Object.keys(kernels);
+  if (!Object.hasOwn(kernels,input?.task)) throw new Error("unknown task");
+  return {kind:"calculation", input, result:kernels[input.task]()(input)};
+}
+
+function run(json) {
+  return JSON.stringify(solve(JSON.parse(json)),(_,v)=>{
+    if (typeof v==="number" && !Number.isFinite(v)) throw new Error("nonfinite result");
+    return v;
+  });
+}
+
+module.exports = run;
+if (require.main===module) {
+  try {
+    console.log(run(require("node:fs").readFileSync(0,"utf8")));
+  } catch (e) {
+    console.error(e.message);
+    process.exitCode = 1;
+  }
+}

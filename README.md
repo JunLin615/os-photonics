@@ -8,7 +8,29 @@ Will a dichroic mirror that meets its specification at 45° still separate the t
 
 OS Photonics aims to compute how a structure changes an optical field. Its scope spans multilayer coatings, diffraction and wave propagation, periodic devices, waveguides and full-wave electromagnetic simulation. The goal is a local, headless engine that can work on a single device or return its response to a larger optical system.
 
-This repository currently contains the design brief. The plans describe intended capabilities. There is no implementation or installable package yet.
+## Local use
+
+Install Node.js 18+ on PATH. The JSON CLI reads stdin and accepts one case or an ordered array. For Python 3.9+ with setuptools >=64 and wheel installed, use `python -m pip install --no-build-isolation .`. Both interfaces run offline. Batch many cases to share one Node process.
+
+```sh
+echo '{"task":"capabilities"}' | node os_photonics/cli.cjs
+echo '{"task":"film","wavelength_nm":532,"angle_deg":45,"polarization":"s","substrate_n":1.5,"layers":[{"n":[2,0.3],"thickness_nm":80}]}' | python -m os_photonics
+node tests/film.cjs
+```
+
+```python
+from os_photonics import solve
+case = dict(task="film", wavelength_nm=532, angle_deg=45, substrate_n=1.5,
+            layers=[dict(n=[2,0.3], thickness_nm=80)])
+for item in solve([dict(case, polarization=p) for p in ("s","p")]):
+    print(item["result"]["A"])  # synthetic example, about 0.31145 and 0.40930
+```
+
+### Coherent isotropic films
+
+Use vacuum nm, exp(−iωt), +z into the stack, incidence in xz, signed angle from the normal in degrees. Supply passive nonmagnetic indices as numbers, [n,k] for n+ik, or {"source":"synthetic","samples":[[500,2,0],[600,2.1,0]]} with linear n,k interpolation and no extrapolation. incident_n defaults to 1 and must be real. Order layers from incidence to the semi-infinite substrate_n. For a coherent back surface include the substrate as a layer and specify the exit medium as substrate_n.
+
+Complex pairs are real and imaginary parts. r,t reference tangential electric field at the first and last interface, fixed +y for s and +x for p even on reflection. Phases in radians are wrapped and null below amplitude 1e-14. Layer fields use the same unit incident amplitude and q = kz/k0. R,T and individual layer A use normal Poynting flux relative to incident flux. T enters the substrate, including any future substrate absorption. A sums finite layers only. balance_error is 1−R−T−A, a consistency check, not an accuracy estimate. Exact longitudinal cutoff is unsupported. Check sensitivity to optical constants, thickness and phase resolution before interpreting fine fringes.
 
 ## Development
 
@@ -20,6 +42,6 @@ OS Photonics 是面向智能体和工程软件的波动光学与计算电磁学�
 
 例如，一片在 45° 入射时达标的二向色镜，放到会聚光束里还能分开两个波段吗？[中文开发计划](PLAN.zh-CN.md)说明这个问题如何贯穿膜系设计、工艺约束和系统仿真。
 
-当前仓库仅含规划，尚无可安装的软件包。
+已提供离线 Python 和 JSON 命令行入口，运行依赖 Node.js。上方示例使用合成材料，计划中仍有未实现的能力。
 
 每位实施智能体可直接从 [AGENTS.md](AGENTS.md) 读取自主检验、自审、合并 PR 和管理 issue 的授权。两个项目的启动、分工和交接说明见[云端任务书](CLOUD.md)。正式发版需另行授权。
