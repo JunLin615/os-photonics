@@ -76,6 +76,16 @@ module.exports = {
     "description": "Composition gradients at interfaces / 膜层界面组分过渡",
     "guide": "docs/intermix.md"
   },
+  "oscfit": {
+    "group": "Coatings / 膜系",
+    "description": "Passive spectral line fitting / 被动色散拟合",
+    "guide": "docs/oscfit.md"
+  },
+  "jonestable": {
+    "group": "Coatings / 膜系",
+    "description": "Interpolated Jones matrices / 琼斯矩阵响应表",
+    "guide": "docs/jonestable.md"
+  },
   "design": {
     "group": "Design and data / 设计和数据",
     "description": "compare constrained candidates / 约束下比较方案",
@@ -346,6 +356,11 @@ module.exports = {
     "description": "Finite-pixel coherent reference measurement / 有限像元相干参考光",
     "guide": "docs/interferogram.md"
   },
+  "coatedsphere": {
+    "group": "Scattering / 散射",
+    "description": "Concentric coated sphere / 同心核壳球",
+    "guide": "docs/coatedsphere.md"
+  },
   "modes": {
     "group": "Modes and ports / 模式与端口",
     "description": "TE and TM slab modes / 平板模式",
@@ -515,6 +530,11 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "Dissipative guide sections / 有损波导段焦耳热",
     "guide": "docs/guideheat.md"
+  },
+  "fibertol": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Fiber alignment tolerances / 光纤对准容差",
+    "guide": "docs/fibertol.md"
   },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",

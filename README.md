@@ -131,6 +131,8 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Coatings / 膜系
 
+- [jonestable](docs/jonestable.md) · Interpolated Jones matrices / 琼斯矩阵响应表
+- [oscfit](docs/oscfit.md) · Passive spectral line fitting / 被动色散拟合
 - [intermix](docs/intermix.md) · Composition gradients at interfaces / 膜层界面组分过渡
 - [etalon](docs/etalon.md) · Finite linewidth and substrate fringes / 有限谱宽与基底干涉
 - [polarpulse](docs/polarpulse.md) · Polarized pulse propagation / 双偏振脉冲传播
@@ -186,6 +188,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Scattering / 散射
 
+- [coatedsphere](docs/coatedsphere.md) · Concentric coated sphere / 同心核壳球
 - [interferogram](docs/interferogram.md) · Finite-pixel coherent reference measurement / 有限像元相干参考光
 - [scatterimage](docs/scatterimage.md) · Coherent scattering to pixels / 相干散射像元成像
 - [vectororders](docs/vectororders.md) · Conical diffraction matrices / 锥形入射各级偏振矩阵
@@ -212,6 +215,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+- [fibertol](docs/fibertol.md) · Fiber alignment tolerances / 光纤对准容差
 - [guideheat](docs/guideheat.md) · Dissipative guide sections / 有损波导段焦耳热
 - [vectortrack](docs/vectortrack.md) · Vector mode subspaces and group index / 矢量模子空间与群折射率
 - [vectorlaunch](docs/vectorlaunch.md) · Vector mode launch / 全矢量模激励
@@ -314,7 +318,7 @@ throughput while the high-index witness still agrees.
 
 ## Optional Physics exchange / 可选热学联算
 
-With [OS Physics at bc78947](https://github.com/JunLin615/os-physics/tree/bc789470e3305e43513e86fc8b3b9399725fafab) checked out alongside this repository, install both locally with `python -m pip install . ../os-physics` (Python 3.10+). Run `python examples/joint.py`. A synthetic opaque absorber deposits 1 W on a triangle. Two 0.1 W/K links to a 300 K bath set the temperatures of a separate, co-located lossless probe. Physical displacement is prescribed zero. Both models use the same bench origin and axes. The example checks watts, first moment, coverage, distances, bath power, interpolated temperatures and thermal changes in probe properties.
+With [OS Physics at c02eef5](https://github.com/JunLin615/os-physics/tree/c02eef56d1c519d8b876d8063dbd834e85165fa2) checked out alongside this repository, install both locally with `python -m pip install . ../os-physics` (Python 3.10+). Run `python examples/joint.py`. A synthetic opaque absorber deposits 1 W on a triangle. Two 0.1 W/K links to a 300 K bath set the temperatures of a separate, co-located lossless probe. Physical displacement is prescribed zero. Both models use the same bench origin and axes. The example checks watts, first moment, coverage, distances, bath power, interpolated temperatures and thermal changes in probe properties.
 
 两仓分别安装后可运行上述单向联算。合成热源在三角网格上的节点功率为 0.625、0.375、0 W，两个采样点的温度为 306.25、305 K。探测膜只感受温度变化，未求机械位移、泵浦自热迭代或实际设备性能。独立光学计算不依赖 Physics。
 
@@ -333,6 +337,11 @@ cells recover the reference. [Installed comparison](https://github.com/JunLin615
 体吸收可用 volumegrid 传入热学规则网格。合成两层吸收体的解析温升约
 1.636 K。单格接收功率守恒，却因深度偏移得到 1.939 K。对齐两格后
 恢复参考值。此处仅验证合成连续介质模型。
+
+For a pulsed source, [pulse feedback](docs/pulse_feedback.md) maps
+integrated layer energies to thermal nodes and recomputes probe drift.
+Run `python examples/pulse_drift.py`. 脉冲联算逐段复核光能与热能，
+不解析单脉冲内的温度变化。
 
 ## Optional steady self-heating / 可选稳态自热迭代
 
