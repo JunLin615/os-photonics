@@ -4,9 +4,11 @@
 const rectband=require('./os_photonics/rectband.cjs');
 const input={wavelength_nm:1550,n_core:3.48,n_clad:1.44,core_nm:[500,220],
   length_nm:5000,incident_sqrt_W:[[1,0],[1,0]],bandwidth_THz:10,degree:8,intervals:4};
-const r=rectband(input);
+const r=rectband({...input,interface_check:true});
 console.log(r.status,r.fine.visibility,r.fine.plus_W,r.fine.minus_W,
   r.frequency,r.basis,r.shifted,r.compensation);
+const audit=r.interface_check;
+console.log(audit.coarse.plus_W,audit.fine.plus_W,audit.plus_interval_W);
 ```
 
 ## English
@@ -77,3 +79,60 @@ intervals 为 4 至 16 的偶数，默认 4。固定物理基函数尺度，逐�
 合成例可见度 0.963828，两路功率 1.884881 W 和 0.115119 W。14.899 fs 的拟合
 延时使本组采样的可见度达到 0.999939。频率加密时正端功率变化 −0.001768 W，
 而基函数从 6 阶增至 8 阶改变 +1.232088 W，结果仍明显受横截面离散影响。
+
+## Independent interface check / 独立界面检验
+
+Set interface_check to true for a tracked band. At every node a second
+magnetic trial solves the two reflection sectors using piecewise cubic
+Hermite functions. The original basis uses global Hermite **functions**
+with Gaussian tails. The new basis uses local polynomial interpolation of
+values and derivatives. Use the same divergence-free field construction.
+Place one or two elements across each core half-width and add knots at
+distances 1 and 5 in units of λ/(2π n_clad) outside the core. Vanishing
+value and slope at the last knot permit zero extension on the whole plane.
+The four-point Gauss rule exactly integrates polynomial products on each
+element. Recover a negative direction from the failed Cholesky pivot and
+recheck its quadratic form at a slightly lower index. Missing witnesses
+suppress that spline prediction. Both spline spectra use the original
+piecewise linear phase integration.
+
+For the **leading index in each sector**, take the largest available
+numerical witness as lower limit. Extend the core separately along x and
+y to form two enclosing slabs. Retaining mirror parity across each slab,
+the sector with even normal electric field admits even TM and odd TE.
+Its upper limit is max(TM0, TE1), ignoring missing branches. The opposite
+sector uses max(TE0, TM1). Lateral propagation can only reduce the axial
+index. Keep the smaller slab limit. Subtract intervals with opposite
+endpoints before multiplying by k₀L to obtain phase_interval_rad.
+
+Between sample nodes, increasing frequency enlarges the normalized
+rectangle in vacuum-wavelength units. The inverse-permittivity curl
+form cannot increase, so the largest bound index per sector cannot
+decrease. Combine the lower limit at the low-frequency edge with the
+upper limit at the high-frequency edge. Evaluate the analyzer phase
+range over both frequency endpoints and both resulting index difference
+endpoints. Integrating the smallest and largest possible cosine per
+interval gives plus_interval_W, even with hidden phase cycles. This is
+a conservative numerical enclosure under the leading-sector and
+constant-index assumptions, without interval arithmetic for roundoff.
+It does not apply to an arbitrary higher mode followed through a crossing.
+
+In the example, spline plus power moves from 1.36568 to 1.40954 W.
+At band center both spline indices shift by about 0.054, largely cancelling
+in the phase difference. The allowed center phase spans 6.401 to 23.508 rad
+and the allowed plus power still covers 0–2 W. At 100 nm length the lower
+power limit exceeds 1.8 W. The test checks axis exchange and the symmetric
+TM slab dispersion independently.
+
+启用 interface_check 后，用界面对齐的分片三次插值独立检验每个频点的两个扇区。
+在半芯宽上分别取一格和两格，包层节点距界面为 λ/(2π n_clad) 的 1 倍和 5 倍，
+最外节点的值与导数均为零，可在全平面零延拓。每段四点高斯积分，复核负方向。
+取各类试探场中最高的数值见证作为该扇区最大有效折射率的下限。将芯层分别
+沿两轴延长成平板，按法向奇偶性选取 TM0 与 TE1 或 TE0 与 TM1 中较高者，
+再取两个平板上限中较小者。两偏振的区间按相反端点相减得到相位范围。
+
+无色散时，频率越高，以真空波长计的芯层越大，磁场旋度能量形式不会增加，
+故各扇区最大折射率不会下降。逐频段取低频下限和高频上限，结合延迟相位，
+累加余弦极值界定平均功率。仅适用于扇区首模，未对浮点舍入作区间证明。
+示例中分片基加密使正端功率由 1.36568 变至 1.40954 W。中心相位区间仍达
+6.401 至 23.508 rad，功率范围覆盖 0 至 2 W。缩短至 100 nm 时下限超过 1.8 W。

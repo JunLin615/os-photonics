@@ -5,7 +5,7 @@ function check(ok) { if (!ok) throw Error('unexpected spectral response'); }
 function near(x,y,t=1e-8) { if (!(Math.abs(x-y)<t)) throw Error(x+' vs '+y); }
 const input={wavelength_nm:1550,n_core:3.48,n_clad:1.44,core_nm:[500,220],
   length_nm:5000,incident_sqrt_W:[[1,0],[1,0]],bandwidth_THz:10,degree:8,intervals:4};
-const r=rectband(input);
+const r=rectband({...input,interface_check:true});
 
 check(r.status==='tracked' && r.fine.visibility>0.95 && r.fine.visibility<0.98);
 near(r.fine.plus_W+r.fine.minus_W,2);
@@ -49,3 +49,31 @@ for (const bad of [{bandwidth_THz:-1},{intervals:5},{incident_sqrt_W:[[0,0],[0,0
   try {rectband({...base,...bad});} catch {failed=true;}
   check(failed);
 }
+
+// Independent compact support and two parity-resolved slab limits.
+const audit=r.interface_check;
+const mid=audit.points[2];
+for (const pol of ['Ex','Ey']) {
+  const q=mid[pol];
+  check(q.fine.n_eff>q.coarse.n_eff && q.fine.negative_margin>1e-12);
+  check(q.lower_n_eff>r.fine.samples[2][pol+'_n_eff']);
+  check(q.lower_n_eff<q.upper_n_eff);
+}
+// Normal Ey in the thin enclosing slab is limited by TM0. Check
+// its independent symmetric even-TM dispersion equation directly.
+const u=mid.Ey.upper_n_eff;
+const h=Math.sqrt(input.n_core**2-u*u),g=Math.sqrt(u*u-input.n_clad**2);
+near(h*Math.tan(h*Math.PI*220/1550)/input.n_core**2,g/input.n_clad**2);
+check(mid.phase_interval_rad[1]-mid.phase_interval_rad[0]>2*Math.PI);
+near(audit.plus_interval_W[0],0);
+near(audit.plus_interval_W[1],2);
+check(Math.abs(audit.fine.plus_W-audit.coarse.plus_W)<0.05);
+
+// Short distance constrains the fringe. Exchanging axes reverses
+// signed phase and exchanges the slab bounds.
+const short=rectband({...base,core_nm:[220,500],length_nm:100,interface_check:true}).interface_check;
+const center=short.points[2];
+near(center.phase_interval_rad[0],-0.02*mid.phase_interval_rad[1]);
+near(center.phase_interval_rad[1],-0.02*mid.phase_interval_rad[0]);
+check(short.plus_interval_W[0]>1.8 && short.plus_interval_W[1]<2);
+check(short.fine.plus_W>short.plus_interval_W[0] && short.fine.plus_W<short.plus_interval_W[1]);
