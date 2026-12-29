@@ -222,3 +222,31 @@ near(slitNormal.transmission.slit.passed/slitNormal.transmission.total,.68268949
   near(low,disk.transmission.range[0],1e-7)
   near(high,disk.transmission.range[1],1e-7)
 }
+
+{
+  const q={"task":"walkoff","source":"synthetic plate","stack":{"wavelength_nm":532,"polarization":"s","angle_deg":45,"substrate_n":1.5,"substrate_thickness_nm":1000000,"coherence":1},"waist_nm":300000,"slit_nm":[420000,750000],"angular_samples":128,"slit_pair":{"source":"synthetic","offset_nm":300000,"fraction":0.5,"mu":[0,0],"radius":1}}
+  const pair=range=>run({...q,slit_pair:{...q.slit_pair,reference:{source:"synthetic",range}}}).angular.pair
+  const a=pair([.99,1.01]),b=pair([1.29,1.31])
+  check(b.transmission.nominal===null)
+  check(pair([1.9,2]).status==="inconsistent")
+  const free=run(q).angular.pair
+  pair([0,2]).transmission.range.forEach((v,i)=>near(v,free.transmission.range[i]))
+  // The input overlap is real. For a fixed real part of mu the
+  // extrema occur at opposite ends of its allowed imaginary chord.
+  for(const [p,l,h] of [[a,.99,1.01],[b,1.29,1.31]]){
+    let min=Infinity,max=-Infinity
+    for(let i=0;i<=1024;i++){
+      const input=l+(h-l)*i/1024,x=(input-1)*Math.exp(.5)
+      for(const y of [-1,1]){
+        const v=(p.passed.base+p.passed.linear[0]*x+
+          p.passed.linear[1]*y*Math.sqrt(1-x*x))/input
+        min=Math.min(min,v);max=Math.max(max,v)
+      }
+    }
+    near(p.transmission.range[0],min)
+    near(p.transmission.range[1],max)
+  }
+  const matched=run({...q,slit_pair:{...q.slit_pair,offset_nm:0,
+    reference:{source:"synthetic",range:[.25,.5]}}}).angular
+  for(const v of matched.pair.transmission.range)near(v,matched.slit_T)
+}

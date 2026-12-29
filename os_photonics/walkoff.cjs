@@ -278,7 +278,7 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit,shiftRange,sens
   }
   if(pair){
     if(fine.pair.transmission&&coarse.pair.transmission){
-      const values=p=>[p.minimum,p.incident.value,p.passed.value,p.transmission.nominal,...p.transmission.range]
+      const values=p=>[p.minimum,p.incident.value,p.passed.value,...p.transmission.range]
       const a=values(coarse.pair)
       change=Math.max(change,...values(fine.pair).map((v,i)=>Math.abs(v-a[i])))
     }else return {...fine,change,status:"unresolved"}

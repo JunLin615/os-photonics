@@ -1513,3 +1513,9 @@ assert pair_slit["status"]=="sampled"
 lo,hi = pair_slit["pair"]["transmission"]["range"]
 assert .23217<lo<.23219 and .44895<hi<.44898
 print("Coherent slit ratio",lo,hi)
+
+calibrated_pair = {"task":"walkoff","source":"synthetic plate","stack":{"wavelength_nm":532,"polarization":"s","angle_deg":45,"substrate_n":1.5,"substrate_thickness_nm":1000000,"coherence":1},"waist_nm":300000,"slit_nm":[420000,750000],"angular_samples":128,"slit_pair":{"source":"synthetic","offset_nm":300000,"fraction":0.5,"mu":[0,0],"radius":1}}
+calibrated_pair["slit_pair"]["reference"] = dict(source="synthetic",range=[.99,1.01])
+bounded = solve(calibrated_pair)["result"]["angular"]["pair"]["transmission"]["range"]
+assert .4048<bounded[0]<bounded[1]<.4078
+print("Reference-constrained slit ratio",bounded)
