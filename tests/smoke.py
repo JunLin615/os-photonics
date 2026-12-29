@@ -262,3 +262,20 @@ for pol in ("TE", "TM"):
     grid = by_name["stackcheck"][pol]["grids"]
     assert grid[-1]["errors"]["max_layer_absolute"] < 6e-6
     assert grid[0]["errors"]["max_layer_absolute"] > 10 * grid[-1]["errors"]["max_layer_absolute"]
+
+
+def sample(specimen, split, w, value):
+    return dict(id=specimen, specimen=specimen, source="Airy", kind="synthetic",
+                instrument="ideal", quantity="R", sigma=0.01, value=value, split=split,
+                samples=[dict(weight=1, wavelength_nm=w, angle_deg=0, polarization="s")])
+request = dict(task="calibrate", delta_chi2=1,
+    candidates=[dict(substrate_n=1, layers=[dict(n=2, thickness_nm=d)]) for d in [150,300]],
+    specimens=[dict(id="witness", source="synthetic", substrate_n=1.5,
+                    layers=[dict(index=0, scale=0.5)]),
+               dict(id="part", source="synthetic", substrate_n=1,
+                    layers=[dict(index=0, scale=1)])],
+    observations=[sample("witness", "fit", 600, 25/121),
+                  sample("part", "holdout", 400, 0.36)])
+result = solve(request)["result"]
+assert result["retained"] == [0]
+assert result["scores"][0]["holdout_chi2"] < 1e-10
