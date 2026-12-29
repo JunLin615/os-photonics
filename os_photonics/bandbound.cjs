@@ -123,13 +123,17 @@ function spectralSplit(input){
 
 module.exports=function bandbound(input) {
   const {quantity='T'}=input
+  const cuts=input.layer_span
+  if(cuts!==undefined)check(quantity==='A'&&Array.isArray(cuts)&&cuts.length===2&&
+    cuts.every(Number.isInteger)&&0<=cuts[0]&&cuts[0]<cuts[1]&&cuts[1]<=input.stack.layers.length,
+    'Use a nonempty zero-based half-open layer span with quantity A')
   if(quantity==='T')return integrateBeam(input)
   check(['A','R'].includes(quantity)&&input.method==='taylor'&&input.p_measure_fraction===undefined,
     'Reflection and absorption require Taylor mode with specified polarizations')
   check(quantity!=='A'||input.receiver===undefined,'Use incident power weights for absorption')
   function label(row){
     const {mean_T,midpoint_T,transmitted_e_s,channels,...rest}=row
-    return {...rest,quantity,['mean_'+quantity]:mean_T,['midpoint_'+quantity]:midpoint_T,
+    return {...rest,quantity,...(cuts?{layer_span:cuts}:{}),['mean_'+quantity]:mean_T,['midpoint_'+quantity]:midpoint_T,
       ...(transmitted_e_s?{reflected_e_s:transmitted_e_s}:{}),
       ...(channels?{channels:channels.map(label)}:{})}
   }
@@ -207,7 +211,7 @@ function integrateBeam(input) {
     status:upper-lower<=(input.tolerance??.02)?'bounded':'unresolved'}
 }
 
-function single({stack,quantity="T",range_nm,angle_deg=0,polarization,
+function single({stack,quantity="T",layer_span,range_nm,angle_deg=0,polarization,
   angle_range_deg,scale_range,layer_radius_nm,receiver,response_weight,method="reflection",tolerance=0.02,max_intervals=1024},combined=false,edges=[]) {
   check(Array.isArray(range_nm) && range_nm.length===2 && range_nm.every(Number.isFinite)
     && range_nm[0]>0 && range_nm[0]<range_nm[1],'Expected increasing wavelength range')
@@ -239,7 +243,7 @@ function single({stack,quantity="T",range_nm,angle_deg=0,polarization,
     'Expected additive radii for front and rear layers')
   const radius=radii.slice()
   if(stack.substrate_thickness_nm!==undefined) radius.splice(stack.layers?.length??0,0,0)
-  const enclose=direct && (taylor?require('./taylordisk.cjs'):require('./transdisk.cjs'))(media,thickness,angle_deg,polarization,factors,radius,quantity)
+  const enclose=direct && (taylor?require('./taylordisk.cjs'):require('./transdisk.cjs'))(media,thickness,angle_deg,polarization,factors,radius,quantity,layer_span)
   check((thickness.length+1)*max_intervals<=1e6,'Band budget exceeded')
   const [start,end]=range_nm, span=end-start
   const knots=new Set([...range_nm,...edges])
@@ -301,7 +305,7 @@ function single({stack,quantity="T",range_nm,angle_deg=0,polarization,
     })
     const response=solve({...sampleStack,wavelength_nm:w,angle_deg,polarization})
     check(Math.abs(response.balance_error)<1e-8,'Film balance error')
-    const data={n,T:response[quantity]}
+    const data={n,T:layer_span?response.fields.slice(...layer_span).reduce((s,l)=>s+l.A,0):response[quantity]}
     cache.set(w,data)
     return data
   }

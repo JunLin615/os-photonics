@@ -113,6 +113,9 @@ if __name__ == "__main__":
                     stack=coating(FROZEN),range_nm=[531,533],scale_range=[.999,1.001],
                     tolerance=.0001,max_intervals=64)
         bounds = {q:run(dict(pump,quantity=q))["result"]["mean_"+q] for q in "RTA"}
+        split = [run(dict(pump,quantity="A",layer_span=span))["result"]["mean_A"]
+                 for span in ([0,4],[4,16])]
+        assert split[0][0] > split[1][1]
         angle = math.radians(50)
         flux = 1.52**2*math.cos(angle)/math.sqrt(1.52**2-math.sin(angle)**2)
         for D in (.999,1,1.001):
@@ -120,7 +123,11 @@ if __name__ == "__main__":
                      for j in range(128)]
             R = sum(abs(r)**2 for r,t in pairs)/128
             T = flux*sum(abs(t)**2 for r,t in pairs)/128
+            crossing = sum(characteristic(531+(j+.5)/64,50,"p",[x*D for x in FROZEN],cut=4)
+                           for j in range(128))/128
+            assert split[0][0] <= 1-R-crossing <= split[0][1]
+            assert split[1][0] <= crossing-T <= split[1][1]
             for key,value in zip("RTA",(R,T,1-R-T)):
                 assert bounds[key][0] <= value <= bounds[key][1]
         assert bounds["R"][1] < .8 and bounds["A"][1] < 1-bounds["T"][1]
-        print(json.dumps(dict(pump_fraction=bounds,absorbed_uW_at_1mW=[1000*a for a in bounds["A"]])))
+        print(json.dumps(dict(pump_fraction=bounds,front4_rest=split,absorbed_uW_at_1mW=[1000*a for a in bounds["A"]])))

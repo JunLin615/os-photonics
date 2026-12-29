@@ -20,7 +20,7 @@ def index_at(m, nm):
     raise ValueError("outside film data")
 
 
-def characteristic(w, angle, pol, ticks=TICKS):
+def characteristic(w, angle, pol, ticks=TICKS, cut=None):
     # Propagate unit transmitted tangential fields backwards to the entrance.
     s = math.sin(math.radians(angle))
 
@@ -35,7 +35,12 @@ def characteristic(w, angle, pol, ticks=TICKS):
         phi = q*math.tau*ticks[i]*.25/w
         a, b = cmath.cos(phi), -1j*cmath.sin(phi)
         e, h = a*e+b*h/y, a*h+b*e*y
-    return (entrance*e-h)/(entrance*e+h), 2*entrance/(entrance*e+h)
+        if i == cut:
+            crossing = (e*h.conjugate()).real
+    t = 2*entrance/(entrance*e+h)
+    if cut is not None:
+        return crossing*abs(t)**2/entrance.real
+    return (entrance*e-h)/(entrance*e+h), t
 
 
 def calculation(run, waves, mode="published"):

@@ -12,6 +12,7 @@ const plus=([a,b,c,e],[x,y,w,f])=>[add(a,x),add(b,y),add(c,w),e+f]
 const scale=([a,b,c,e],s)=>[times(a,s),times(b,s),times(c,s),Math.abs(s)*e]
 const product=([a,b,c,e],[x,y,w,f])=>[mul(a,x),add(mul(a,y),mul(b,x)),add(mul(a,w),mul(c,x)),
   abs(a)*f+abs(x)*e+(abs(b)+abs(c)+e)*(abs(y)+abs(w)+f)]
+const conjugate=([a,b,c,e])=>[[a[0],-a[1]],[b[0],-b[1]],[c[0],-c[1]],e]
 const wide=Symbol("wide")
 function ratio([a,b,c,e],[x,y,w,f]){
   const r=abs(y)+abs(w)+f,m=abs(x)-r
@@ -34,7 +35,7 @@ function wave([[x,y],d,s,e]){
   return [c,derivative(d),derivative(s),e+.5*(abs(d)+abs(s)+e)**2+1e-13*(1+Math.abs(x))]
 }
 
-module.exports=function configure(media,thickness,angle,pol,[lo,hi]=[1,1],radii=[],quantity='T'){
+module.exports=function configure(media,thickness,angle,pol,[lo,hi]=[1,1],radii=[],quantity='T',window){
   const path=thickness.map((d,i)=>[[Math.PI*d*(lo+hi),0],zero,
     [Math.PI*d*(hi-lo),0],2*Math.PI*(radii[i]??0)])
   if(![media[0],media.at(-1)].every(m=>typeof m==="number"||Array.isArray(m)&&m[1]===0)||
@@ -51,12 +52,14 @@ module.exports=function configure(media,thickness,angle,pol,[lo,hi]=[1,1],radii=
         return {q,Y:pol==="s"?q:ratio(eps,q)}
       })
       let r=real(0),t=real(1)
+      const interfaces=[]
       for(let i=thickness.length;i>=0;i--){
         const x=layers[i].Y,y=layers[i+1].Y
         const f=ratio(plus(x,scale(y,-1)),plus(x,y))
         const p=i===thickness.length?real(1):wave(product(ratio(layers[i+1].q,lambda),path[i]))
         const back=product(r,product(p,p)),den=plus(real(1),product(f,back))
         r=ratio(plus(f,back),den)
+        if(window)interfaces[i]={r,advance:ratio(product(plus(real(1),f),p),den)}
         t=ratio(product(plus(real(1),f),product(p,t)),den)
       }
       function flux([z,d,s,e],g){
@@ -67,6 +70,28 @@ module.exports=function configure(media,thickness,angle,pol,[lo,hi]=[1,1],radii=
       }
       const T=flux(t,layers.at(-1).Y[0][0]/layers[0].Y[0][0])
       const R=flux(r,1)
+      if(window){
+        // At cut i take the total tangential fields just before interface i.
+        // In an absorbing medium the real flux includes interference.
+        const [left,right]=window
+        let forward=real(1),entrance
+        for(let i=0;i<=right;i++){
+          if(i===left||i===right){
+            const backward=product(forward,interfaces[i].r)
+            const E=plus(forward,backward)
+            const H=product(layers[i].Y,plus(forward,scale(backward,-1)))
+            const power=product(E,conjugate(H))
+            if(i===left)entrance=power
+            else {
+              const [a,b,c,e]=scale(plus(entrance,scale(power,-1)),1/layers[0].Y[0][0])
+              const radius=e+1e-10*layers.length
+              if(![a[0],b[0],c[0],radius].every(Number.isFinite)||radius>=1)throw wide
+              return {center:a[0],slope:b[0],drift:c[0],radius}
+            }
+          }
+          forward=product(forward,interfaces[i].advance)
+        }
+      }
       // Combine both linear terms before taking absolute values.
       const {center,slope,drift,radius}=quantity==='T'?T:quantity==='R'?R:{
         center:1-T.center-R.center,slope:-T.slope-R.slope,

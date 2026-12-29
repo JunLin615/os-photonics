@@ -108,3 +108,20 @@ check(!("transmitted_e_s" in reflected)&&reflected.reflected_e_s[0]===reflected.
 let failed=false
 try{solve({...absorbing,quantity:"A",receiver})}catch{failed=true}
 check(failed)
+
+// Splitting a homogeneous absorbing film does not change its exterior
+// fields. The power at the internal cut must include standing-wave flux.
+const slab={...base,quantity:"A",range_nm:[549.99,550.01],angle_deg:51,
+  stack:{substrate_n:1,layers:[{n:[2,.13],thickness_nm:52},{n:[2,.13],thickness_nm:72}]}}
+for(const polarization of ["s","p"]){
+  const c={...slab,polarization}
+  const total=solve(c).midpoint_A
+  const spans=[[0,1],[1,2]].map(layer_span=>solve({...c,layer_span}))
+  check(Math.abs(total-spans[0].midpoint_A-spans[1].midpoint_A)<1e-7)
+  for(const row of spans)check(row.mean_A[1]-row.mean_A[0]<1e-6)
+}
+for(const layer_span of [[0,0],[-1,1],[1,3],[0,.5]]){
+  let rejected=false
+  try{solve({...slab,layer_span})}catch{rejected=true}
+  check(rejected)
+}
