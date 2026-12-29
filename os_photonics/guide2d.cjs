@@ -94,7 +94,9 @@ function reduce(A,B) {
 
 module.exports=input=>solve(input,false);
 module.exports.box=input=>solve(input,true);
-function solve(input,box) {
+// Internal hook for a passive finite segment. Leads stay real.
+module.exports.loaded=(input,material)=>solve(input,true,material);
+function solve(input,box,material) {
   const {wavelength_nm,polarization,spacing_nm:h,dz_nm:d,index_grid:g,
     side='left',order=0,count=order+1}=input;
   const nx=g?.[0]?.length, nz=g?.length;
@@ -154,24 +156,27 @@ function solve(input,box) {
     drives.push({launch,injection});
   }
   const link=array(nz-1,l=>sections[l].q.map((q,i)=>harmonic(q,sections[l+1].q[i])));
+  const loaded=material?.({k,h,d,te});
   const blocks=[];
   for (let l=0;l<nz;++l) {
     const {q,H}=sections[l];
-    const prev=link[l-1] ?? q, next=link[l] ?? q;
+    const prev=loaded?.links[l-1] ?? (link[l-1] ?? q).map(x=>[x,0]);
+    const next=loaded?.links[l] ?? (link[l] ?? q).map(x=>[x,0]);
     const lead=leads.get(l);
     const A=H.map((row,i)=>row.map((a,j)=>{
-      let z=[a-(i===j ? prev[i]+next[i] : 0),0];
+      let z=loaded ? loaded.matrix[l][i][j] : [a,0];
+      if (i===j) z=sub(z,add(prev[i],next[i]));
       if (lead) z=add(z,scale(lead.D[i][j],q[i]));
-      if (l) z=sub(z,scale(blocks[l-1][i][j],prev[i]));
+      if (l) z=sub(z,mul(blocks[l-1][i][j],prev[i]));
       return z;
     }));
     const B=array(nx,i=>{
       const rhs=drives.map(({launch,injection},j)=>{
         let b=l===launch ? scale(injection[i],-q[i]) : zero;
-        if (l) b=sub(b,scale(blocks[l-1][i][nx+j],prev[i]));
+        if (l) b=sub(b,mul(blocks[l-1][i][nx+j],prev[i]));
         return b;
       });
-      return [...array(nx,j=>[j===i ? next[i] : 0,0]),...rhs];
+      return [...array(nx,j=>j===i ? next[i] : zero),...rhs];
     });
     blocks.push(reduce(A,B));
   }
@@ -191,7 +196,10 @@ function solve(input,box) {
         return sub(total,[Number(i===j),0]);
       });
     });
+    const j=drives.findIndex(v=>v.launch===launch && v.basis.index===order);
+    if (loaded && j<0) throw new RangeError('incident box channel must propagate');
     return {basis:drives.map(d=>d.basis),evanescent,columns,
+      ...(loaded ? {field:recover(j),incident_index:j} : {}),
       nearest_threshold:Math.min(...Array.from(leads.values(),lead=>lead.nearest_threshold))};
   }
   const field=recover(0), injection=drives[0].injection;
