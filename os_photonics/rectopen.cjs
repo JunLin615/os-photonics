@@ -1,0 +1,187 @@
+'use strict';
+
+const array=(n,f)=>Array.from({length:n},(_,i)=>f(i));
+const positive=x=>Number.isFinite(x) && x>0;
+const mag=z=>Math.hypot(...z);
+const sub=([x,y],[u,v])=>[x-u,y-v];
+const mul=([x,y],[u,v])=>[x*u-y*v,x*v+y*u];
+const sinc=x=>Math.abs(x)<1e-6?1-x*x/6:Math.sin(x)/x;
+
+// Interior Gauss nodes remove light-line and symmetry-axis endpoints.
+function gauss(n,length) {
+  return array(n,j=>{
+    let x=Math.cos(Math.PI*(j+0.75)/(n+0.5)),d;
+    for (let it=0;it<12;it++) {
+      let a=0,b=1;
+      for (let i=1;i<=n;i++) [a,b]=[b,((2*i-1)*x*b-(i-1)*a)/i];
+      d=n*(x*b-a)/(x*x-1);
+      if (Math.abs(b/d)<1e-15) break;
+      x-=b/d;
+    }
+    return [(1+x)*length/2,length/((1-x*x)*d*d)];
+  });
+}
+
+function solve(A,rhs) {
+  const n=A.length;
+  const M=A.map((row,i)=>row.concat([rhs[i]]));
+  for (let j=0;j<n;j++) {
+    let p=j;
+    for (let i=j+1;i<n;i++) if (mag(M[i][j])>mag(M[p][j])) p=i;
+    [M[p],M[j]]=[M[j],M[p]];
+    const [x,y]=M[j][j],v=x*x+y*y;
+    if (!(v>1e-22)) throw new RangeError('ill-conditioned aperture solve');
+    for (let k=j;k<=n;k++) M[j][k]=mul(M[j][k],[x/v,-y/v]);
+    for (let i=0;i<n;i++) if (i!==j) {
+      const c=M[i][j];
+      for (let k=j;k<=n;k++) M[i][k]=sub(M[i][k],mul(c,M[j][k]));
+    }
+  }
+  const field=M.map(row=>row[n]);
+  const residual=Math.max(...A.map((row,i)=>mag(row.reduce((r,z,j)=>
+    sub(r,mul(z,field[j])),rhs[i]))));
+  return {field,residual};
+}
+
+// Work in local coordinates with Ey even-even. Lengths in vacuum wavelengths.
+// Each TE or TM transverse electric pattern has unit mean square in the box.
+function basis(w,h,g,L) {
+  const terms=[];
+  for (let m=1;m<=L;m+=2) for (let n=0;n<=L;n+=2) {
+    const a=m/(2*w),b=n/(2*h),u=Math.hypot(a,b),s=g*g-u*u;
+    if (Math.abs(s)<1e-9*g*g) throw new RangeError('retained guide mode at cutoff');
+    const q=Math.sqrt(Math.abs(s));
+    terms.push({m,n,type:'TE',X:-b/u,Y:a/u,y:s>0?[q,0]:[0,q]});
+    if (n) terms.push({m,n,type:'TM',X:a/u,Y:b/u,y:s>0?[g*g/q,0]:[0,-g*g/q]});
+  }
+  return terms;
+}
+
+// Exact normalized Fourier transforms. In a centered opening,
+// cos(m pi x/w) sin(n pi y/h) is odd-odd and sin cos is even-even.
+function spectrum(terms,w,h,q,u,v,P,S) {
+  const x=Math.PI*w*q*u,y=Math.PI*h*q*v;
+  for (let j=0;j<terms.length;j++) {
+    const {m,n,X,Y}=terms[j];
+    const a=m*Math.PI/2,b=n*Math.PI/2;
+    const xp=sinc(x+a),xm=sinc(x-a),yp=sinc(y+b),ym=sinc(y-b);
+    const f=((m+n)%4===1?1:-1)*(n?2:Math.SQRT2)/4;
+    const ex=f*X*(xp-xm)*(yp-ym),ey=f*Y*(xp+xm)*(yp+ym);
+    P[j]=u*ex+v*ey;
+    S[j]=u*ey-v*ex;
+  }
+}
+
+// Spatial cross-correlation of two box factors at a positive shift.
+// Both sit in the same reflection sector, so the correlation is even.
+function corr(m,p,x,sine) {
+  const length=1-x;
+  function integral(k) {
+    const t=k*Math.PI*length/2;
+    return sinc(t)*Math.cos(t+m*Math.PI*x);
+  }
+  return Math.sqrt((m?2:1)*(p?2:1))*length*
+    (integral(m-p)+(sine?-1:1)*integral(m+p))/2;
+}
+
+// Independent physical-space dyadic Green reaction. Move the derivatives
+// onto transverse curls of the aperture patterns (zero tangential rim).
+// Two Duffy triangles cancel the 1/r singularity with the Jacobian.
+function spatial(A,terms,w,h,n,order) {
+  const nodes=gauss(order,1);
+  const curl=terms.map(v=>v.m*v.Y/(2*w)-v.n*v.X/(2*h));
+  for (const [t,dt] of nodes) for (const [u,du] of nodes)
+    for (const [x,y] of [[t,t*u],[t*u,t]]) {
+      const r=Math.hypot(w*x,h*y),phase=2*Math.PI*n*r;
+      const f=4*w*h*dt*du*t/r,s=f*Math.sin(phase),c=-f*Math.cos(phase);
+      for (let i=0;i<terms.length;i++) for (let j=0;j<=i;j++) {
+        const a=terms[i],b=terms[j];
+        const cx=corr(a.m,b.m,x,false),cy=corr(a.n,b.n,y,false);
+        const ex=a.X*b.X*cx*corr(a.n,b.n,y,true);
+        const ey=a.Y*b.Y*cy*corr(a.m,b.m,x,true);
+        const v=n*n*(ex+ey)-curl[i]*curl[j]*cx*cy;
+        A[i][j][0]+=v*s;
+        A[i][j][1]+=v*c;
+      }
+    }
+  for (let i=0;i<A.length;i++) for (let j=0;j<i;j++) A[j][i]=A[i][j].slice();
+}
+
+function analyze(w,h,g,n,L,tail,order) {
+  const terms=basis(w,h,g,L),N=terms.length;
+  const P=new Float64Array(N),S=new Float64Array(N);
+  const A=terms.map(()=>terms.map(()=>[0,0]));
+  const Y=terms[0].y[0];
+  const area=4*w*h;
+  const samples=gauss(order,1);
+  // q is transverse wavenumber/k0, t is real or imaginary axial
+  // wavenumber magnitude/k0. q dq = +/- t dt cancels the TM singularity.
+  if (tail===null) spatial(A,terms,w,h,n,order);
+  else for (let part=0;part<2;part++) {
+    const span=part?tail:n,panels=Math.ceil(span*Math.max(w,h,1));
+    for (let p=0;p<panels;p++) {
+      const k=Math.ceil(order*2+3*(p+1)*span/panels*Math.max(w,h));
+      const angles=gauss(k,Math.PI/2);
+      for (const [s,ds] of samples) {
+        const t=(s+p)*span/panels,q=Math.sqrt(n*n+(part?1:-1)*t*t);
+        for (const [a,da] of angles) {
+          spectrum(terms,w,h,q,Math.cos(a),Math.sin(a),P,S);
+          const weight=area*da*ds*span/panels;
+          for (let i=0;i<N;i++) for (let j=0;j<N;j++)
+            A[i][j][part]+=weight*((part?-1:1)*n*n*P[i]*P[j]+t*t*S[i]*S[j]);
+        }
+      }
+    }
+  }
+  const load=A[0][0].slice();
+  terms.forEach(({y},i)=>{A[i][i][0]+=y[0]; A[i][i][1]+=y[1];});
+  const {field,residual}=solve(A,terms.map((_,i)=>[i?0:2*Y,0]));
+  const modes=terms.map(({m,n,type,y},i)=>{
+    const r=sub(field[i],[Number(!i),0]);
+    return {m,n,type,admittance:y,r,reflected_W:y[0]/Y*mag(r)**2};
+  });
+  const R=modes.reduce((s,m)=>s+m.reflected_W,0);
+
+  // Integrate the actual outgoing far field on another angular grid.
+  let radial_W=0,azimuthal_W=0;
+  const angles=gauss(order*3+1,Math.PI/2);
+  for (const [c,dc] of gauss(order*2+1,1)) for (const [a,da] of angles) {
+    spectrum(terms,w,h,n*Math.sqrt(1-c*c),Math.cos(a),Math.sin(a),P,S);
+    const weight=area*n**3*da*dc/Y;
+    let x=0,y=0,z=0,t=0;
+    for (let i=0;i<N;i++) {
+      x+=P[i]*field[i][0];y+=P[i]*field[i][1];
+      z+=S[i]*field[i][0];t+=S[i]*field[i][1];
+    }
+    radial_W+=weight*(x*x+y*y);
+    azimuthal_W+=weight*c*c*(z*z+t*t);
+  }
+  const radiated_W=radial_W+azimuthal_W,balance_error_W=1-R-radiated_W;
+  if (!(Math.abs(balance_error_W)<1e-6 && residual/Y<1e-9))
+    throw new RangeError('unresolved far field or aperture residual');
+  return {harmonics:L,tail,order,modes,load,prescribed_W:load[0]/Y,r:modes[0].r,
+    R,radial_W,azimuthal_W,radiated_W,balance_error_W,residual};
+}
+
+module.exports=function rectopen(input) {
+  const {wavelength_nm,box_nm,n_guide:g,n_exterior:n,polarization,harmonics:L=3,tail:T=12}=input;
+  if (![wavelength_nm,g,n].every(positive) || !Array.isArray(box_nm) || box_nm.length!==2 ||
+      !box_nm.every(positive) || !['Ex','Ey'].includes(polarization) ||
+      !Number.isInteger(L) || L<2 || L>5 || !Number.isInteger(T) || T<6 || T>32)
+    throw new RangeError('need nm dimensions, indices, Ex or Ey, harmonics 2..5, tail 6..32');
+  const [w,h]=(polarization==='Ex'?box_nm.slice().reverse():box_nm).map(x=>x/wavelength_nm);
+  if (!(2*w*g>1 && Math.max(w,h)*Math.max(n,g)<=2 && Math.max(w,h)<=2 && n<=3))
+    throw new RangeError('below cutoff or too large for small aperture quadrature');
+  if (Math.max(w/h,h/w)>8) throw new RangeError('aspect ratio above 8');
+  const fine=analyze(w,h,g,n,L,T*2,10);
+  function change(v) {
+    return {harmonics:v.harmonics,tail:v.tail,order:v.order,load:v.load,r:v.r,R:v.R,
+      r_error:mag(sub(fine.r,v.r)),delta_R:fine.R-v.R};
+  }
+  return {method:'flanged-rectangular-PEC',wavelength_nm,box_nm,n_guide:g,n_exterior:n,
+    polarization,reference_plane_nm:0,incident_W:1,fine,
+    green:change(analyze(w,h,g,n,L,null,28)),
+    basis:change(analyze(w,h,g,n,L-1,T*2,10)),
+    spectral:change(analyze(w,h,g,n,L,T,10)),
+    quadrature:change(analyze(w,h,g,n,L,T*2,7))};
+};
