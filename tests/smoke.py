@@ -1247,3 +1247,20 @@ for channel in q["channels"]:
         step["balanced_W"] = 2e-9*sin(k*7.5)/(k*7.5)*cos(k*45-step["phase_rad"])
 lo,hi = solve(q)["result"]["regions_nm"][0]
 assert 29.65 < lo < 30 and 60 < hi < 60.35
+
+for channel in q["channels"]:
+    del channel["motion"]["clock_offset"]
+q["shared_clock"] = dict(source="synthetic alignment",clock="trigger s",range_s=[-.25,.25])
+parallel = solve(q)["result"]
+lo,hi = parallel["regions_nm"][0]
+assert lo <= 30 and hi >= 60
+reverse = q["channels"][1]
+reverse["motion"]["history_s_nm"] = [[0,30],[1,-30]]
+k = 4*pi/reverse["wavelength_nm"]
+for step in reverse["frames"]:
+    step["balanced_W"] = 2e-9*sin(k*7.5)/(k*7.5)*cos(k*15-step["phase_rad"])
+joint = solve(q)["result"]
+lo,hi = joint["regions_nm"][0]
+assert 29.8 < lo <= 30 <= hi < 30.2
+assert .247 < joint["offsets_s"][0][0] < .25 <= joint["offsets_s"][0][1]
+print("Joint clock",joint["regions_nm"],joint["offsets_s"])

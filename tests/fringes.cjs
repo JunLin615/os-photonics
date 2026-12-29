@@ -72,3 +72,15 @@ const timed=radius=>recover(synth.map(c=>({...c,motion:{...ramp,
 const uncertain=timed(.25)
 for(let i=0;i<=30;i++)check(covers(uncertain,30+i))
 check(!covers(uncertain,65)&&timed(.4).status==="unresolved")
+
+const shared_clock={source:"synthetic",clock:ramp.clock,range_s:[-.25,.25]}
+const shared=channels=>solve({...q,channels,shared_clock,range_nm:[-100,100]})
+const parallel=shared(synth)
+check(covers(parallel,30)&&covers(parallel,60))
+const reverse={...synth[1],motion:{...ramp,history_s_nm:[[0,30],[1,-30]]}}
+const k=4*Math.PI/reverse.wavelength_nm
+reverse.frames=other.frames.map(f=>({...f,
+  balanced_W:2e-9*Math.sin(k*7.5)/(k*7.5)*Math.cos(k*15-f.phase_rad)}))
+const separated=shared([synth[0],reverse])
+check(covers(separated,30)&&!covers(separated,45)&&separated.offsets_s[0][0]>.24)
+check(shared([reverse,synth[0]]).offsets_s[0][1]===.25)

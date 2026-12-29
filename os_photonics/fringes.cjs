@@ -15,12 +15,14 @@ function intersect(a,b){
   return out
 }
 
-module.exports=function fringes({source,frame,positive,range_nm,stationary,channels}){
+module.exports=function fringes({source,frame,positive,range_nm,stationary,channels,shared_clock}){
   ok(label(source)&&label(frame)&&positive==="away"&&Array.isArray(range_nm)&&
     range_nm.length===2&&range_nm.every(Number.isFinite)&&range_nm[1]>=range_nm[0]&&
     Array.isArray(channels)&&channels.length>0&&channels.length<=16,
     "Supply a fixed physical interval, signed plane and spectral channels")
   const [lo,hi]=range_nm
+  if(shared_clock!==undefined)
+    return joint({source,frame,positive,range_nm,stationary},channels,shared_clock)
   let regions=[range_nm],used=0
   const reports=[],ids=new Set()
   for(const c of channels){
@@ -99,4 +101,65 @@ module.exports=function fringes({source,frame,positive,range_nm,stationary,chann
   const status=!used?"unresolved":!regions.length?"excluded":
     used<channels.length?"partial":"outer_only"
   return {status,reports,regions_nm:regions}
+}
+
+// One common baseline and time offset, known linear ramps.
+// Within an order each observation is a strip in (z,dt).
+function joint(base,channels,shared_clock){
+  const {source,clock,range_s}=shared_clock??{}
+  ok(label(source)&&label(clock)&&Array.isArray(range_s)&&range_s.length===2&&
+    range_s.every(Number.isFinite)&&range_s[0]<=0&&range_s[1]>=0&&
+    Object.keys(shared_clock).every(k=>["source","clock","range_s"].includes(k))&&
+    new Set(channels.map(c=>c.id)).size===channels.length,"Require one shared clock and unique channel ids")
+  const [a,b]=range_s,[l,h]=base.range_nm
+  let polygons=[[[l,a],[h,a],[h,b],[l,b]]],used=0
+  const reports=[]
+  const clip=require("./clip.cjs")
+  for(const channel of channels){
+    const {motion:m,id}=channel
+    ok(m?.clock===clock&&m.interpolation==="linear"&&m.repeated===true&&m.frame===base.frame&&
+       m.clock_offset===undefined&&m.motion_bound===undefined&&Array.isArray(m.history_s_nm)&&
+       m.history_s_nm.length===2&&m.history_s_nm.every(r=>Array.isArray(r)&&r.length===2&&
+         r.every(Number.isFinite))&&Array.isArray(m.window_s)&&m.window_s.length===2&&
+       m.window_s.every(Number.isFinite)&&m.window_s[0]<m.window_s[1],
+       "Shared clock requires a repeated two-sample linear ramp per channel")
+    const [[x,u],[y,v]]=m.history_s_nm
+    const speed=(v-u)/(y-x)
+    ok(Number.isFinite(speed)&&Number.isFinite(y-x)&&y>x,"Invalid signed ramp")
+    if(m.window_s[0]+a<x||m.window_s[1]+b>y){
+      reports.push({id,used:false,reason:"clock_coverage"})
+      continue
+    }
+    const extent=[speed*a,speed*b]
+    const span=[l+Math.min(...extent),h+Math.max(...extent)]
+    const fit=module.exports({...base,channels:[channel],range_nm:span})
+    reports.push({...fit.reports[0],velocity_nm_s:speed,effective_nm:fit.regions_nm})
+    if(fit.status==="unresolved")continue
+    used++
+    const pad=1e-10+128*Number.EPSILON*(Math.abs(l)+Math.abs(h)+Math.abs(speed)*(b-a))
+    const project=([z,t])=>z+speed*t
+    const next=[]
+    ok(polygons.length*fit.regions_nm.length<=200000,"Narrow the joint order budget")
+    for(const polygon of polygons)for(const [low,high] of fit.regions_nm){
+      const p=clip(clip(polygon,x=>low-project(x)-pad),x=>project(x)-high-pad)
+      if(p.length)next.push(p)
+    }
+    ok(next.length<=8192,"Too many joint order regions")
+    polygons=next
+  }
+  function projection(index){
+    const out=[]
+    const intervals=polygons.map(p=>{
+      const values=p.map(v=>v[index])
+      return [Math.min(...values),Math.max(...values)]
+    }).sort((a,b)=>a[0]-b[0])
+    for(const [l,h] of intervals){
+      const prev=out.at(-1)
+      if(prev&&prev[1]>=l)prev[1]=Math.max(prev[1],h)
+      else out.push([l,h])
+    }
+    return out
+  }
+  const status=!used?"unresolved":!polygons.length?"excluded":used<channels.length?"partial":"outer_only"
+  return {status,shared_clock,reports,regions_nm:projection(0),offsets_s:projection(1),polygons_nm_s:polygons}
 }
