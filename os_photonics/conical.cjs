@@ -232,8 +232,11 @@ function sample(spec,{media,starts,rho,profiles,K,P,w,n,cos,layer_loss,I}) {
       'Use finite transverse probe coordinates and optional x_side - or +')
   const incident_E_V_m=Math.sqrt(2*Z0*irr/n), k0=2*pi/w
   const drive=v.map(z=>[z])
+  const volume=spec.volume===undefined?null:require('./conicalvolume.cjs')(spec.volume,
+    {P,profiles,incident:irr*cos,source,nz})
   let top=0
   const layers=profiles.map(({thickness_nm:d,fill,shift_nm=0,ridge_n,groove_n},l)=>{
+    const transfer=volume?.layer(top,d)
     const gen=media[l], shift=shift_nm%P
     const S=slab(gen,k0*d/nz)
     // Backward termination and forward sweep only. Never march a growing
@@ -291,8 +294,12 @@ function sample(spec,{media,starts,rho,profiles,K,P,w,n,cos,layer_loss,I}) {
         let total=0
         for (const [r,start,width] of [[true,-fill/2,fill],[false,fill/2,1-fill]]) {
           if (!width) continue
-          for (let m=0;m<count;m++)
-            total+=point(shift+P*(start+(m+0.5)*width/count),0,r,false)*width/count
+          for (let m=0;m<count;m++) {
+            const x=start+m*width/count
+            const value=point(shift+P*(x+.5*width/count),0,r,false)
+            total+=value*width/count
+            if(transfer&&count===nx) transfer.add(j,shift/P+x,width/count,irr*k0*1e9*value/n)
+          }
         }
         return total
       }
@@ -303,6 +310,7 @@ function sample(spec,{media,starts,rho,profiles,K,P,w,n,cos,layer_loss,I}) {
       if (j) f=product(through[j-1],f)
       return plane(j)
     })
+    transfer?.finish()
     top+=d
     function integrate(channel,stride) {
       let value=0
@@ -331,7 +339,7 @@ function sample(spec,{media,starts,rho,profiles,K,P,w,n,cos,layer_loss,I}) {
     })}
   })
   return {source,incident_W_m2:irr,incident_E_V_m,jones:v,probes,interfaces,
-    z_intervals:nz,x_intervals:nx,layers}
+    z_intervals:nz,x_intervals:nx,layers,...(volume?{volume:volume.finish(layers)}:{})}
 }
 
 function gramProjection(L,v) {

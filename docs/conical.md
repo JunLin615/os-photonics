@@ -172,3 +172,26 @@ Synthetic p excitation at z = 70 nm / 合成 p 入射，深度 70 nm
 | 4 | −2.25e−6 | 7.929e8 | 3.030e8 |
 | 6 | −3.81e−7 | 7.983e8 | 3.146e8 |
 | 8 | +6.00e−7 | 7.993e8 | 3.077e8 |
+
+## Periodic receiver / 周期体热源
+
+Set nearfield.volume to e.g.
+`{"shape":[16,8],"length_y_m":1e-5,"center_m":[0,0,0],"loss_atol":1e-5}`.
+The bench-aligned box center corresponds to optical (0,0,total depth/2).
+The receiver spans one x period and a specified invariant length in y.
+Use the returned nearfield.volume with periodic_strip as in
+[conical_heat.py](../examples/conical_heat.py). Its quarter-cell split
+uniformly subdivides each mapped cell, preserving its first moment.
+
+The transfer wraps material midpoint cells at the seam and integrates pairs
+of depth panels with Simpson weights. Each such source tile distributes its
+watts by overlap. The reference axial moment uses the original depth nodes.
+shift_z_m is mapped minus reference centroid. Power is averaged over whole
+receiver cells, including mixed cells. The gate compares summed absolute
+layer flux discrepancies with loss_atol times incident watts. On failure
+the grid is withheld. No rescaling to match external flux.
+
+用周期边界联算时，x 方向首尾相接，热学假设均匀导热、背面定温。
+mapping_error_W 是体网格与原积分总功率之差，flux_l1_W 是逐层积分与
+层间能流差异的绝对值之和。两者均不能代替谐波阶数和局部网格收敛检查。
+示例用相反圆偏振检测偏振耦合，并平移半个周期复核温度场。
