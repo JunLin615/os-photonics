@@ -200,3 +200,55 @@ for (const center_error_nm of [[501,0],[0,1],[-1,0],null]) {
   try {portmesh({...strip,coverage:{...strip.coverage,center_error_nm}});} catch {failed=true;}
   check(failed);
 }
+
+// Whole receiver, but 500 nm sample pitch versus 250 nm receiver pitch.
+// Each Ey/Hx sample is one value even where several target supports
+// intersect. The adjoint averages of sin(pi*x/1500) follow from geometry.
+const avg=[0.25,0.375+Math.sqrt(3)/4,0.375+Math.sqrt(3)/4,0.25];
+const sampledK=2*K*(500*avg[0]**2+1000*avg[1]**2)/750;
+const empty={Ex_V_m:grid(3,3,z),Hy_A_m:grid(3,3,z),
+  Ey_V_m:grid(4,2,z),Hx_A_m:grid(4,2,z)};
+const measurement_error={norm_limit_W:sampledK,source:'synthetic complex error ball'};
+const noisy={...left,field_spacing_nm:500,fields:empty,
+  coverage:{center_nm:[0,0],measurement_error}};
+const measured=portmesh(noisy).coverage;
+near(measured.measurement_error.per_mode_radius_sqrt_W[0],sampledK);
+near(measured.forward_W[1],sampledK**2);
+check(sampledK<2*K*0.95);
+// Purely imaginary adversary saturates the disk, checking the original
+// sample areas and both impedance factors independently.
+const eScale=val(3);
+const adversary={...empty,Ey_V_m:grid(4,2,i=>[0,eta*eScale*avg[i]]),
+  Hx_A_m:grid(4,2,i=>[0,-eScale*avg[i]/Z])};
+const realized=portmesh({...noisy,fields:adversary,coverage:undefined});
+near((realized.before.E2_V2/Z+Z*realized.before.H2_A2)/4,sampledK);
+near(realized.launch.modes[0].forward[1],sampledK);
+near(realized.launch.forward_W,measured.forward_W[1]);
+
+// Independent synthetic sources, no statistical independence assumed.
+// Sensitivity peaks inside the registration range at the antinode.
+const combined={...strip.coverage,source:undefined,registration_source:'stage',
+  exterior_source:'exterior',measurement_error:{...measurement_error,norm_limit_W:0.001}};
+const combinedResult=portmesh({...strip,coverage:combined}).coverage;
+const err=combinedResult.measurement_error;
+near(err.max_diagonal[0].value,2*K/3);
+near(err.max_diagonal[0].center_nm[0],0);
+check(combinedResult.exterior_source==='exterior'&&combinedResult.registration_source==='stage'
+  &&err.source===measurement_error.source);
+near(combinedResult.forward_W[1],(Math.sqrt(window.forward_W[1])+Math.sqrt(0.001*2*K/3))**2);
+const unknown=portmesh({...strip,coverage:{...combined,exterior_norm_limit_W:undefined}}).coverage;
+check(unknown.status==='missing_exterior_limit'&&!unknown.forward_W);
+near(unknown.measurement_error.joint_radius_sqrt_W,Math.sqrt(0.001*2*K/3));
+const zeroError=portmesh({...strip,coverage:{...combined,
+  measurement_error:{...measurement_error,norm_limit_W:0}}}).coverage;
+near(zeroError.forward_W[1],window.forward_W[1]);
+const two=portmesh({...scan,coverage:{...scan.coverage,measurement_error}}).coverage;
+const fixedError=portmesh({...scan,coverage:{...scan.coverage,measurement_error,
+  center_nm:[-170,91],center_error_nm:undefined}}).coverage;
+check(two.measurement_error.max_trace.value>=fixedError.measurement_error.max_trace.value);
+check(two.forward_W[1]>=fixedError.forward_W[1]);
+for (const bad of [null,{norm_limit_W:-1,source:'invalid'},{norm_limit_W:1},{source:'missing bound'}]) {
+  let failed=false;
+  try {portmesh({...noisy,coverage:{...noisy.coverage,measurement_error:bad}});} catch {failed=true;}
+  check(failed);
+}

@@ -92,6 +92,31 @@ function knots(s,t,h,d,c,e) {
   return [...out].sort((a,b)=>a-b);
 }
 
+// Accumulate the adjoint of the area transfer on each original sample.
+// A single complex sample error is shared by all its intersections.
+function sourceDual(sx,sy,ex,n,h) {
+  const cols=sx+Number(!ex),rows=sy+Number(ex),size=cols*rows;
+  const E=new Float64Array(size*n),W=new Float64Array(size*n),Z=376.730313668;
+  function add(x,y,area,de,dw) {
+    const offset=(y*cols+x)*n;
+    for (let i=0;i<n;i++) {
+      E[offset+i]+=area*de[i];
+      W[offset+i]+=area*dw[i];
+    }
+  }
+  function finish(K) {
+    for (let y=0;y<rows;y++) for (let x=0;x<cols;x++) {
+      const edge=ex?(y===0||y===sy):(x===0||x===sx);
+      const factor=0.25e-18/(h*h*(edge?0.5:1));
+      const k=(y*cols+x)*n;
+      for (let i=0;i<n;i++) for (let j=0;j<n;j++) {
+        K[i][j]+=factor*(E[k+i]*E[k+j]/Z+Z*W[k+i]*W[k+j]);
+      }
+    }
+  }
+  return {add,finish};
+}
+
 function registration(input,launch,kernels,G,axes,joint) {
   const {fields:f,field_spacing_nm:h,spacing_nm:d}=input;
   const sx=f.Ex_V_m[0].length,sy=f.Ey_V_m.length,n=G.length;
@@ -111,11 +136,15 @@ function registration(input,launch,kernels,G,axes,joint) {
   }
   const result={center_error_nm:input.coverage.center_error_nm,vertices:count,
     max_diagonal:array(n,record),max_trace:joint?record():null,forward:summary(),backward:summary()};
+  const noise=input.coverage.measurement_error;
+  if (noise) result.measurement_error={max_diagonal:array(n,record),max_trace:joint?record():null};
   for (const x of X) for (const y of Y) {
+    const noiseK=noise?array(n,()=>array(n,()=>0)):null;
     const e=array(n,()=>[0,0]),w=array(n,()=>[0,0]),diag=array(n,()=>0);
     let trace=0;
     for (const {ek,hk,dual} of kernels) {
       const ex=ek==='Ex_V_m',sign=ex?1:-1;
+      const adjoint=noise?sourceDual(sx,sy,ex,n,h):null;
       const xx=partial(sx,nx,!ex,h/d,x/d),yy=partial(sy,ny,ex,h/d,y/d);
       for (const v of yy) for (const u of xx) {
         const {de,dw,K,tr}=dual[v.j][u.j],area=u.span*v.span*d*d;
@@ -123,11 +152,21 @@ function registration(input,launch,kernels,G,axes,joint) {
           for (let i=0;i<n;i++) diag[i]+=area*K[i][i];
           trace+=area*tr;
         } else {
+          if (adjoint) adjoint.add(u.i,v.i,area,de,dw);
           for (let i=0;i<n;i++) {
             accumulate(e[i],f[ek][v.i][u.i],area*0.25e-18*sign*dw[i]);
             accumulate(w[i],f[hk][v.i][u.i],area*0.25e-18*sign*de[i]);
           }
         }
+      }
+      if (adjoint) adjoint.finish(noiseK);
+    }
+    if (noiseK) {
+      const rec=result.measurement_error;
+      noiseK.forEach((r,i)=>update(rec.max_diagonal[i],r[i],x,y));
+      if (joint) {
+        const t=G.reduce((s,row,i)=>s+row.reduce((a,v,j)=>a+v*noiseK[i][j],0),0);
+        update(rec.max_trace,Math.max(0,t),x,y);
       }
     }
     diag.forEach((a,i)=>update(result.max_diagonal[i],a,x,y));
@@ -151,7 +190,11 @@ function registration(input,launch,kernels,G,axes,joint) {
 
 function bounds(input,launch,missing) {
   const {center_nm,exterior_norm_limit_W:B,source}=input.coverage;
-  if (B!==undefined&&(!Number.isFinite(B)||B<0||typeof source!=='string'||!source.trim()))
+  const {measurement_error:noise,registration_source=source,exterior_source=source}=input.coverage;
+  const named=s=>typeof s==='string'&&s.trim().length>0;
+  if (noise!==undefined&&(!Number.isFinite(noise?.norm_limit_W)||noise.norm_limit_W<0||!named(noise.source)))
+    throw new RangeError('need a sourced nonnegative sample error norm_limit_W');
+  if (B!==undefined&&(!Number.isFinite(B)||B<0||!named(exterior_source)))
     throw new RangeError('need nonnegative exterior norm limit and its source');
   const areas=missing.map(m=>m.area.flat().reduce((a,b)=>a+b,0));
   const total=launch.nx*launch.ny*launch.spacing_nm**2;
@@ -159,10 +202,13 @@ function bounds(input,launch,missing) {
     throw new RangeError('edge area mismatch');
   const info={center_nm,exterior_norm_limit_W:B,source,missing_area_nm2:areas[0],
     measured_fraction:1-areas[0]/total};
+  if (noise) info.measurement_error={source:noise.source,norm_limit_W:noise.norm_limit_W};
+  if (B!==undefined) info.exterior_source=exterior_source;
   const axes=input.coverage.center_error_nm;
   let shifts;
   if (axes!==undefined) {
-    if (!pair(axes)||axes.some(x=>x<0)||typeof source!=='string'||!source.trim())
+    info.registration_source=registration_source;
+    if (!pair(axes)||axes.some(x=>x<0)||!named(registration_source))
       throw new RangeError('need sourced nonnegative center_error_nm bounds');
     const {fields:f,field_spacing_nm:h,spacing_nm:d}=input;
     shifts=[knots(f.Ex_V_m[0].length,launch.nx,h,d,center_nm[0],axes[0]),
@@ -170,7 +216,7 @@ function bounds(input,launch,missing) {
   }
   if (launch.status!=='projected') return {...info,status:'no_resolved_modes'};
   const noLimit=B===undefined&&areas[0]>0;
-  if (noLimit&&!shifts) return {...info,status:'missing_exterior_limit'};
+  if (noLimit&&!shifts&&!noise) return {...info,status:'missing_exterior_limit'};
   const {modes}=vectorchannel(input),n=modes.length,G=launch.power_gram;
   const inv=inverse(G),Z=376.730313668;
   const K=array(n,()=>array(n,()=>0));
@@ -194,11 +240,24 @@ function bounds(input,launch,missing) {
   // Certify the coherent power metric by strict diagonal dominance.
   const joint=G.every((row,i)=>row[i]>row.reduce((s,g,j)=>
     s+(i===j?0:Math.abs((g+G[j][i])/2)),0))&&launch.forward_W>=0&&launch.backward_W>=0;
-  const reg=shifts?registration(input,launch,kernels,G,shifts,joint):null;
+  const sweep=(shifts||noise)?registration(input,launch,kernels,G,
+    shifts??center_nm.map(c=>[c]),joint):null;
+  const reg=shifts?sweep:null;
+  if (noise) {
+    const rec=sweep.measurement_error;
+    const radius=t=>Math.sqrt(noise.norm_limit_W)*Math.sqrt(t);
+    const radii=rec.max_diagonal.map(r=>radius(r.value));
+    const combined=joint?radius(rec.max_trace.value):null;
+    if (![...radii,combined??0].every(Number.isFinite)) throw new RangeError('unresolved measurement error');
+    Object.assign(info.measurement_error,rec,{per_mode_radius_sqrt_W:radii,joint_radius_sqrt_W:combined});
+    delete sweep.measurement_error;
+  }
   if (reg) info.registration=reg;
   if (noLimit) return {...info,status:'missing_exterior_limit'};
   function limits(i,k) {
     const tail=Math.sqrt(B??0)*Math.sqrt(Math.max(0,k));
+    const measured=!noise?0:i===null?info.measurement_error.joint_radius_sqrt_W:
+      info.measurement_error.per_mode_radius_sqrt_W[i];
     let radius=0;
     const out={};
     for (const key of ['forward','backward']) {
@@ -206,8 +265,8 @@ function bounds(input,launch,missing) {
       const a=reg?.[key];
       const shift=!a?0:i===null?a.max_joint_change_sqrt_W.value:a.max_change_sqrt_W[i].value;
       const max=!a?p:Math.max(p,i===null?a.max_joint_measured_W.value:a.max_measured_W[i].value);
-      radius=Math.max(radius,shift+tail);
-      out[key+'_W']=[Math.max(0,Math.sqrt(p)-shift-tail)**2,(Math.sqrt(max)+tail)**2];
+      radius=Math.max(radius,shift+tail+measured);
+      out[key+'_W']=[Math.max(0,Math.sqrt(p)-shift-tail-measured)**2,(Math.sqrt(max)+tail+measured)**2];
     }
     if (![...out.forward_W,...out.backward_W,radius].every(Number.isFinite))
       throw new RangeError('unresolved window bound');
