@@ -267,3 +267,18 @@ near(slitNormal.transmission.slit.passed/slitNormal.transmission.total,.68268949
   try {run({...base,slit_layer_steps:[{layer:0,delta_nm:-81}]})}catch(e){rejected=true}
   check(rejected)
 }
+
+{
+  const base={"task":"walkoff","source":"synthetic","stack":{"wavelength_nm":532,"polarization":"p","angle_deg":45,"substrate_n":1.5,"substrate_thickness_nm":1000000,"coherence":1,"layers":[{"n":[2,0.03],"thickness_nm":80},{"n":1.45,"thickness_nm":93}]},"waist_nm":300000,"slit_nm":[420000,750000],"angular_samples":64,"slit_layer_steps":[{"layer":0,"delta_nm":-80},{"layer":0,"delta_nm":30},{"layer":1,"delta_nm":12}]}
+  const changes=[-1,.25,1,4].map(delta_nm=>({layer:0,delta_nm}))
+  const r=run({...base,slit_layer_steps:changes}).angular
+  check(run(base).angular.step_error[0]===null)
+  check(r.step_error[1]>0&&r.step_error[1]<r.step_error[2]/16)
+  for(let j=0;j<changes.length;j++){
+    for(const t of [.1,.5,.85]){
+      const layers=base.stack.layers.map((l,i)=>i?l:{...l,thickness_nm:l.thickness_nm+t*changes[j].delta_nm})
+      const ref=run({...base,slit_layer_steps:undefined,stack:{...base.stack,layers}}).angular
+      check(Math.abs(ref.slit_T-(1-t)*r.slit_T-t*r.slit_step_T[j])<r.step_error[j])
+    }
+  }
+}

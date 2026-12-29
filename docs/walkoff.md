@@ -628,3 +628,30 @@ No search over continuous or simultaneous errors is implied.
 对训练集中标称最差的工况，逐层尝试界内 ±0.25 nm 偏差，所有通道共用同一
 偏差。此处模拟独立单层制造偏差，允许材料总量变化。保留所有离散代价、
 最大一阶偏差及最坏膜系重新求解结果，不能外推为连续多层容差。
+
+#### Between thickness endpoints / 端点之间的误差
+
+For step h, angular.step_error gives an absolute interpolation allowance
+on the fine angular grid. At any fraction 0≤u≤1 compare the actual
+transmission to (1−u) slit_T + u slit_step_T[j]. A null allowance leaves
+that interior unresolved even if both endpoints were computed.
+
+For each plane wave write D = cos(βt)−g sin(βt)/β. With b=|β|, x=b|h|,
+a lower bound for |D| is L=1−(cosh x−1)−|g h| sinh(x)/x by the power series.
+Use the continuous limit at zero. With L positive, |D′/D| is at most
+B=(b sinh x+|g| cosh x)/L. Because D″=−β²D, the magnitudes of the
+field and its first two derivatives are bounded by its initial magnitude
+divided by L times (1,B,b²+2B²). Convert to electric and magnetic field
+weights at each angle. Sum magnitudes before applying the product rule to
+Re(E H*), integrating over slit width and multiplying by h²/8. This drops
+all phase cancellations and can give large overestimates.
+
+challenge.continuous_upper_W combines errors with absolute channel weights,
+keeping a common interpolation fraction. The maximum of the linear
+interpolant is at an endpoint. The bound covers only the listed feasible
+segments on one layer at a time. It excludes floating point, angular grid,
+source, material and instrument errors.
+
+step_error 按原厚度和每个终点之间的线性插值计算透射比例误差界。分母下界
+过小则该项为空。对通道误差按权重绝对值合并，可给同一层连续偏差下的代价
+上界。此界只覆盖固定角谱离散和列出的厚度区间，不含数值舍入和其他物理误差。
