@@ -4,6 +4,7 @@ Install from a checkout, then run these commands without network services. Prese
 
 ```sh
 python benchmarks/references.py
+python benchmarks/grating_comparison.py
 python examples/robust_dichroic.py
 python tests/smoke.py
 ```
@@ -24,6 +25,7 @@ The [reference script](../benchmarks/references.py) emits JSON containing quanti
 | [Spatial absorption](https://github.com/JunLin615/os-photonics/actions/runs/52522448291) | 1.40238 mW total, one node shifts from 438.58 to 379.44 µW | Pixel quadrature affects spatial assignment |
 | [Reflected probe](https://github.com/JunLin615/os-photonics/actions/runs/52524552540) | Plane-removed RMS changes from 1.77 to 3.41 pm at fixed source quadrature | Coarse thermoelastic grids |
 | [Voxel scattering](https://github.com/JunLin615/os-photonics/pull/46) | 57-cell sphere overestimates scattering by 1.70% and absorption by 2.03% | Shape and local-field errors |
+| [Collected orders](grating_comparison.md) | TE and TM collected wattage differences against a finer stripe basis at 12° | Invariant stripe only, unresolved higher orders |
 | [Lattice](https://github.com/JunLin615/os-photonics/pull/66) | Fourier and axial refinements affect cross-polarized power differently | Finite basis and factorization |
 | [Slab facet](https://github.com/JunLin615/os-photonics/pull/63) | Doubling window changes R by about 0.000234 | Finite radiation channels |
 | [Deposition map](https://github.com/JunLin615/os-photonics/actions/runs/52525084185) | 0.09 weighted reflectance and 0.75 weighted passing fraction | No production-yield inference |
