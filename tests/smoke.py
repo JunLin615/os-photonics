@@ -16,6 +16,36 @@ assert json.loads(cli) == results
 for item, expected in zip(results, (0.31144624854166164, 0.4093049160821809)):
     assert abs(item["result"]["A"] - expected) < 1e-12
 
+from os_photonics import session
+
+with session() as run:
+    assert run(batch) == results
+    for bad in ({"task":"unknown"}, dict(batch[0], wavelength_nm=float("nan"))):
+        try:
+            run(bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid session request")
+        assert run(batch[0]) == results[0]
+    # Bisection on the falling flank of a transparent etalon.
+    lo, hi = 0., 75.
+    for _ in range(28):
+        d = (lo+hi)/2
+        r = run(dict(task="film",wavelength_nm=600,polarization="s",substrate_n=1,
+                     layers=[dict(n=2,thickness_nm=d)]))["result"]
+        if r["T"] > 32/41:
+            lo = d
+        else:
+            hi = d
+    assert abs(d-37.5) < 1e-6
+try:
+    run(batch)
+except RuntimeError:
+    pass
+else:
+    raise AssertionError("used a closed worker")
+
 additional = [
     dict(task="waves", wavelength_nm=500, dx_nm=200, dy_nm=200, z_nm=125,
          field=[[[1, 0]]]),

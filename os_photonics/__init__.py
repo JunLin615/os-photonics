@@ -1,5 +1,7 @@
 """Offline Python interface to the bundled Node kernels."""
+from contextlib import contextmanager
 import json
+import threading
 import subprocess
 from pathlib import Path
 
@@ -16,16 +18,27 @@ def solve(request):
     return json.loads(process.stdout)
 
 
-def solve_iter(requests):
-    """Yield one outcome per request using a single worker with bounded input."""
+@contextmanager
+def _worker():
     with subprocess.Popen(
         ["node", str(Path(__file__).with_name("cli.cjs")), "--jsonl"],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8",
     ) as worker:
-        try:
-            errors = False
-            for line, request in enumerate(requests, 1):
-                worker.stdin.write(json.dumps(request, allow_nan=False) + "\n")
+        errors = False
+        line = 0
+        active = True
+        busy = threading.Lock()
+
+        def exchange(request):
+            nonlocal line, errors
+            if not active:
+                raise RuntimeError("worker is closed")
+            if not busy.acquire(blocking=False):
+                raise RuntimeError("worker handles one request at a time")
+            try:
+                payload = json.dumps(request, allow_nan=False)
+                line += 1
+                worker.stdin.write(payload + "\n")
                 worker.stdin.flush()
                 record = worker.stdout.readline()
                 if not record:
@@ -34,10 +47,35 @@ def solve_iter(requests):
                 if outcome["line"] != line:
                     raise RuntimeError("worker returned a mismatched response")
                 errors |= not outcome["ok"]
-                yield outcome
+                return outcome
+            finally:
+                busy.release()
+
+        try:
+            yield exchange
             worker.stdin.close()
             if worker.wait() != int(errors):
                 raise RuntimeError("unexpected worker exit")
         finally:
+            active = False
             if worker.poll() is None:
                 worker.terminate()
+
+
+@contextmanager
+def session():
+    """Yield a sequential solver for adaptive requests using one local Node process."""
+    with _worker() as exchange:
+        def run(request):
+            outcome = exchange(request)
+            if not outcome["ok"]:
+                raise ValueError(outcome["error"])
+            return outcome["data"]
+        yield run
+
+
+def solve_iter(requests):
+    """Yield one outcome per request using a single worker with bounded input."""
+    with _worker() as exchange:
+        for request in requests:
+            yield exchange(request)
