@@ -177,3 +177,69 @@ for (const period_y_nm of [0,-2,null,Infinity]) {
   try { run({period_y_nm}) } catch (e) { rejected = e instanceof RangeError }
   if (!rejected) throw new Error('Invalid second period accepted')
 }
+
+// Splitting a lossy two-dimensional profile at an existing slice face
+// should leave complex fields and local dissipated power unchanged.
+const geometry = {wavelength_nm:532,period_nm:630,period_y_nm:760,slices:20}
+const profile = {indices:rect.indices,shift_x_nm:40,shift_y_nm:-80}
+const whole = lattice({...geometry,...profile,thickness_nm:100})
+const parts = lattice({...geometry,layers:[{...profile,thickness_nm:30},
+  {...profile,thickness_nm:70}]})
+near(parts.layer_slices[0],6,0)
+near(parts.z_nm[6],30,0)
+near(parts.layer_absorption[0],whole.absorption.slice(0,6).reduce((a,b) => a+b,0),1e-13)
+near(parts.A,whole.A,1e-13)
+for (const [i,o] of parts.orders.entries()) for (const key of ['r_xy','t_xy']) {
+  o[key].flat().forEach((v,j) => near(v,whole.orders[i][key].flat()[j],1e-12))
+}
+
+// Independent oblique p-polarized lossy film, unequal thicknesses.
+const films = [{n:[1.3,0.04],thickness_nm:40},{n:[1.8,0.02],thickness_nm:60}]
+const analytic = film({wavelength_nm:532,angle_deg:25,substrate_n:1.4,
+  polarization:'p',layers:films})
+const pair = lattice({...geometry,slices:128,harmonics:0,angle_deg:25,substrate_n:1.4,
+  layers:films.map(({n,thickness_nm}) => ({indices:[[n]],thickness_nm}))})
+near(pair.R,analytic.R,1e-5)
+near(pair.T,analytic.T,1e-5)
+near(pair.balance_error,0,1e-12)
+pair.layer_absorption.forEach((v,i) => near(v,analytic.fields[i].A,5e-6))
+
+// Displaced stripes. Match the independent Fourier kernels at fixed M
+// while allowing for the different axial discretizations.
+const shifted = {wavelength_nm:532,period_nm:700,period_y_nm:420,slices:64,
+  layers:[{indices:[[1,1.5,1]],thickness_nm:40},
+    {indices:[[1,[1.6,0.02],1]],shift_x_nm:100,thickness_nm:60}]}
+for (const [kernel,component] of [[te,1],[tm,0]]) {
+  const stack = lattice({...shifted,polarization:component ? [0,1] : [1,0]})
+  const ref = kernel({wavelength_nm:532,period_nm:700,harmonics:1,slices:192,
+    layers:shifted.layers.map(l => ({ridge_n:l.indices[0][1],groove_n:1,
+      thickness_nm:l.thickness_nm,fill:1/3,shift_nm:l.shift_x_nm}))})
+  near(stack.R,ref.R,5e-6)
+  near(stack.layer_absorption[1],ref.layer_absorption[1],3e-6)
+  for (const o of stack.orders.filter(o => o.n===0)) {
+    o.t_xy[component].forEach((v,j) => near(v,ref.orders[o.m+1].t[j],8e-5))
+  }
+}
+
+// Moving both dissimilar maps along y gives the same order phases
+// irrespective of the layer-dependent x offsets.
+const maps = [{...profile,thickness_nm:40},
+  {indices:[[1,1.3],[1,1],[1.2,1]],thickness_nm:60}]
+const original = lattice({...geometry,layers:maps})
+const translated = lattice({...geometry,layers:maps.map(l =>
+  ({...l,shift_y_nm:(l.shift_y_nm??0)+190}))})
+near(original.boundary_residual,0,1e-12)
+near(original.balance_error,0,1e-12)
+for (const [i,o] of original.orders.entries()) {
+  const phase = -o.n*pi/2
+  o.t_xy.forEach(([a,b],j) => {
+    near(translated.orders[i].t_xy[j][0],a*Math.cos(phase)-b*Math.sin(phase),1e-12)
+    near(translated.orders[i].t_xy[j][1],a*Math.sin(phase)+b*Math.cos(phase),1e-12)
+  })
+}
+for (const bad of [{indices:[[1]]},{slices:1},{layers:[]},
+  {layers:[{...maps[0],period_y_nm:300}]}]) {
+  let rejected = false
+  try { lattice({...geometry,layers:maps,...bad}) } catch (e) { rejected = e instanceof RangeError }
+  if (!rejected) throw new Error('Invalid stack accepted')
+}
