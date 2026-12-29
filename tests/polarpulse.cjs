@@ -94,3 +94,27 @@ gaussian.transmitted.envelope.forEach(([u,v],j) => {
 const shifted = solve({...base,amplitudes:base.amplitudes.map(([a],j) =>
   [a,a].map(([r]) => [j%2 ? -r : r,0]))})
 check(shifted.warnings.includes('incident_time_edge'))
+{
+
+// At an integer half-wave resonance in air, phase delay derivative is
+// (1+n^2)d/(2c). The two circular eigenvectors remain uncoupled.
+const biased={bias_axis:[0,0,1],n_plus:1.5,n_minus:1,n_parallel:1,thickness_nm:600}
+const mixed={solver:'oblique',substrate_n:1,layers:[biased],wavelength_nm:600,side:'T'}
+const resonant=pmd(mixed)
+near(resonant.dgd_fs,.625*600/c,2e-6)
+for(const s of [-1,1]){
+  const response=solve({...base,solver:'oblique',stack:{substrate_n:1,layers:[biased]},
+    amplitudes:base.amplitudes.map(([[a]])=>[[a,0],[0,s*a]])})
+  const target=(s===1?1.625:1)*600/c
+  for(const gd of response.transmitted.centroid_fs)near(gd,target,2e-4)
+  near(resonant.delay_extrema_fs[s===1?1:0],target,2e-6)
+}
+const principal={principal_axes:[[1,0,0],[0,1,0],[0,0,1]],
+  principal_n:[1,1.5,1.2],thickness_nm:600}
+const pair=pmd({...mixed,layers:[biased,principal]})
+check(pair.index_keys===null&&pair.layer_index_keys[1][2]==='principal_n[2]')
+const spec={source:'synthetic',samples:[[500,1.6,0],[600,1.5,0],[700,1.48,0]]}
+const knot=pmd({...mixed,layers:[biased,{...principal,principal_n:[1,spec,1]}]})
+check(knot.status==='material_knot'&&knot.sources[6]==='synthetic')
+
+}

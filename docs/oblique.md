@@ -165,8 +165,7 @@ parts would incorrectly interpret lossless rotation and miss circular
 dichroism. [crystalheat](crystalheat.md) accepts the same layers.
 [crystalfocus](crystalfocus.md) rotates b into the ray frame.
 [jonestable](jonestable.md) samples these layers with bias fixed.
-The separate pmd and polarpulse interfaces still assume conventional
-ordinary and extraordinary material keys for oblique layers.
+For dispersive pulses see [polarization delay](pmd.md) and [polarpulse](polarpulse.md).
 
 沿 +z 偏置，在法向分别输入 (x+i y)/√2 与 (x−i y)/√2，合成吸收率为
 0.085718 与 0.311023。[测试](../tests/biased.cjs) 比较两个独立标量膜系的复振幅和

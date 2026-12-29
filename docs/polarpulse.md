@@ -132,3 +132,26 @@ time_edge 和 frequency_edge 分别为首尾各 ceil(0.05N) 个样点合计能�
 矩阵变化，Frobenius 范数超过 0.7 时警告。仍可能遗漏迟到副本或共振。
 应分别扩展带宽并减小 Δω，改善时间分辨率和扩大周期窗口。警告需复查。
 直接时域合成耗时随 N 平方增长，每个频点剩余层求解耗时随层数平方增长。
+
+## Mixed crystal spectra / 混合晶体色散
+
+With solver oblique, use any sequence of [oblique](oblique.md) layer
+types. layer_index_keys lists the order of each layer's spectral indices.
+index_keys retains a common list when possible and becomes null for mixed
+layouts. The material sources and sampled values use the corresponding
+layer order. Axes and bias directions are constant over the sampled band.
+Tabulated slope changes remain subject to the pmd knot check.
+
+```python
+from os_photonics import solve
+layer = dict(bias_axis=[0,0,1], n_plus=1.5, n_minus=1, n_parallel=1,
+             thickness_nm=600)
+case = dict(task="pmd", solver="oblique", side="T", substrate_n=1,
+            wavelength_nm=600, layers=[layer])
+print(solve(case)["result"]["delay_extrema_fs"])
+```
+
+合成圆偏振本征态正入射，两支均处于半波整数倍共振。空气两侧时，
+透射相位对角频率的导数为 (1+n²)d/(2c)，对应约 2.001385 和 3.252250 fs。
+[脉冲测试](../tests/polarpulse.cjs) 对两个入射态分别用有限带宽包络质心复核。
+该解析式仅用于当前无色散共振点。

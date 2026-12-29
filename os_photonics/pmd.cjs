@@ -66,17 +66,16 @@ module.exports = function pmd({
   const omega = 2*Math.PI*299.792458/w, h = relative_step*omega
   check(h>0 && Number.isFinite(h),'Unresolved frequency spacing')
   const wavelengths = steps.map(f => w/(1+f*relative_step))
-  const keys = solver==='oblique' ? ['n_o','n_e'] : ['n_u','n_v']
+  const spectrum=require('./crystalindices.cjs')(solver,layers)
   const kernel = solver==='oblique' ? oblique : anisotropic
   const ci = Math.cos(angle_deg*Math.PI/180), si = Math.sin(angle_deg*Math.PI/180)
-  const materials = [incident_n,substrate_n,...layers.flatMap(l => keys.map(k => l[k]))]
+  const materials = [incident_n,substrate_n,...spectrum.materials.flat()]
   const sources = materials.map(m => m?.source??null)
   const samples = wavelengths.map(wavelength_nm => {
     const [n0,a] = indexAt(incident_n,wavelength_nm)
     const [ns,b] = indexAt(substrate_n,wavelength_nm)
     check(a===0 && b===0,'Require lossless exterior indices')
-    const values = layers.map(l => ({...l,...Object.fromEntries(keys.map(key =>
-      [key,indexAt(l[key],wavelength_nm)]))}))
+    const values = spectrum.resolve(wavelength_nm)
     const model = kernel({wavelength_nm,angle_deg,incident_n:n0,substrate_n:ns,layers:values})
     const q2 = ns*ns-(n0*si)**2
     const reflection = side==='R'
@@ -86,11 +85,11 @@ module.exports = function pmd({
     const raw = reflection ? model.r : model.t
     const J = matrix((i,j) => scale(raw[i][j],flux*(j ? 1 : ci)/(i ? 1 : cz)))
     return {wavelength_nm,incident_n:n0,substrate_n:ns,
-      indices:values.map(l => keys.map(key => l[key])),J,gains:gains(J),exit_q2:q2}
+      indices:spectrum.report(values),J,gains:gains(J),exit_q2:q2}
   })
   const center = samples[2].J
   const result = {solver,side,angle_deg,amplitude_floor,omega_rad_per_fs:omega,step_rad_per_fs:h,sources,
-    index_keys:keys,samples,jones:center,delay_tolerance_fs,dgd_fs:null}
+    ...spectrum.layout,samples,jones:center,delay_tolerance_fs,dgd_fs:null}
   const knot = materials.some(spec => spec?.samples?.some(([x]) =>
     x>wavelengths[4] && x<wavelengths[0]))
   if (knot) return {...result,status:'material_knot'}
