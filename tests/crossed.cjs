@@ -318,3 +318,65 @@ for(const k of ['R','T','A']){
       near(find(two,1,1,side).power[j]/find(one,1,1,side).power[j],2+2*Math.cos(phase),1e-4)
   }
 }
+
+// Signed complex tangential fields at a real lossy planar interface.
+// The scalar film uses unit tangential p incidence. Scale by cos(theta).
+{
+  const layers=[{n:[1.6,.04],thickness_nm:47},{n:[2,.08],thickness_nm:53}]
+  const input={wavelength_nm:560,period_nm:210,angle_deg:24,substrate_n:1.3}
+  const f=film({...input,polarization:'p',layers})
+  const out=crossed({...input,layers:layers.map(({n,thickness_nm})=>({indices:[[n]],thickness_nm})),
+    nearfield:{source:'synthetic',incident_W_m2:50,probes:[{x_nm:0,y_nm:0}],
+      subpixels:2,z_intervals:16,volume:{origin_m:[0,0,0],atol:.001}}}).nearfield
+  const [a,b]=out.layers
+  const expected=f.fields[0].forward_right.map((x,i)=>
+    (x+f.fields[0].backward_right[i])*Math.cos(24*Math.PI/180))
+  const at=a.planes.at(-1).points[0]
+  near(at.E_V_m[0].map(v=>v/a.incident_E_V_m),expected)
+  near(out.interfaces[0].points[0].tangential_E_gap_V_m,0,1e-7)
+  near(out.interfaces[0].points[0].tangential_H_gap_A_m,0,1e-8)
+  near(b.heat.grid.origin_m[2],47e-9,1e-18)
+  near(b.planes[0].z_nm,47)
+  near(b.planes.at(-1).z_nm,100)
+  near(out.layers.map(l=>l.volume_A),f.fields.map(v=>v.A),1e-6)
+  near(out.layers.map(l=>l.flux_A),f.fields.map(v=>v.A))
+  near(out.flux_error,0)
+}
+
+// A fictitious interface must reproduce the full slab without introducing
+// any extra phase in the probes, including both complex drive columns.
+{
+  const geom={period_nm:450,period_y_nm:390,wavelength_nm:550,angle_deg:12,azimuth_deg:13}
+  const layer={indices:[[[1.7,.03],1],[1,1.2]],thickness_nm:33,shift_x_nm:14}
+  const spec={source:'synthetic',incident_W_m2:500,probes:[{x_nm:20,y_nm:10}],
+    jones:[[.6,0],[0,.8]],z_intervals:4}
+  const full=crossed({...geom,...layer,thickness_nm:66,nearfield:{...spec,z_intervals:8}}).nearfield
+  const halves=crossed({...geom,layers:[layer,layer],nearfield:spec}).nearfield
+  near(halves.volume_A,full.volume_A)
+  near(halves.operator_A,full.operator_A)
+  halves.layers.forEach((field,i)=>field.planes.forEach((plane,j)=>{
+    const ref=full.planes[4*i+j]
+    near(plane.points[0].E_V_m,ref.points[0].E_V_m,1e-7)
+    near(plane.points[0].H_A_m,ref.points[0].H_A_m)
+  }))
+}
+
+// True two-axis, shifted stack. Compare sampled loss with beat integrals,
+// and retain the one-sided electric reconstruction residual.
+{
+  const py=560/.62
+  const geom={wavelength_nm:560,period_nm:875,period_y_nm:py,
+    layers:[{indices:[[1.5,1],[1,1]],thickness_nm:60},
+      {indices:[[1,[1.7,.02]],[1,1.1]],shift_x_nm:50,shift_y_nm:-90,thickness_nm:35}]}
+  const spec={source:'synthetic',incident_W_m2:1000,z_intervals:4,probes:[{x_nm:175,y_nm:-120}],
+    partition:{x_nm:[-437.5,0,437.5],y_nm:[-py/2,0,py/2]}}
+  const r=crossed({...geom,nearfield:{...spec,compare_harmonics:2}}).nearfield
+  const fine=crossed({...geom,nearfield:{...spec,z_intervals:8,subpixels:8}}).nearfield
+  check(r.operator_error_l1<5e-8 && r.volume_error_l1>3e-5,'separate axial and spatial errors')
+  check(fine.operator_error_l1<r.operator_error_l1/10 &&
+    fine.volume_error_l1<r.volume_error_l1/3,'stack quadrature refinement')
+  near(r.layers[1].partition.operator_error,0)
+  check(r.refinement.pixel_l1_change>.00018 && r.interfaces[0].points[0].tangential_E_gap_V_m>90 &&
+    r.refinement.interfaces[0].points[0].tangential_E_gap_V_m>50,'unresolved interface truncation')
+  near(r.interfaces[0].points[0].tangential_H_gap_A_m,0)
+}

@@ -379,8 +379,7 @@ function run(request,grid,hybrid) {
   if (layers!==undefined) {
     check(Array.isArray(layers) && layers.length>0 && layers.length<=12 &&
       layers.length*(2*H+1)**6<=600000,'Reduce layer or harmonic budget')
-    check(nearfield===undefined && keys.every(k=>request[k]===undefined),
-      'Use flat input for nearfield or use separate layers')
+    check(keys.every(k=>request[k]===undefined),'Choose a flat profile or layers')
     check(layers.every(l=>l && Object.keys(l).every(k=>keys.includes(k))),
       'Set common periods and optical parameters at top level')
   }
@@ -435,6 +434,12 @@ function run(request,grid,hybrid) {
   // Fold each slab onto the termination below it. The auxiliary
   // forward/backward coordinates do not change across a layer boundary.
   const steps=[]
+  if (nearfield!==undefined && layers) {
+    const {z_intervals:nz=8,subpixels:p=4}=nearfield??{}
+    const cells=profiles.reduce((s,l)=>s+l.rows.length*l.rows[0].length,0)
+    check(nz*N**3*profiles.length<=200000 && (nz+1)*p*p*N*cells<=1500000,
+      'Reduce stack field quadrature, layers or harmonics')
+  }
   let rho=load,material
   for (const p of profiles.slice().reverse()) {
     const x=p.dx%px/px,y=p.dy%py/py
@@ -442,7 +447,7 @@ function run(request,grid,hybrid) {
       medium(p.rows,orders,H,x,y)
     const {r,t,count}=propagate(material,2*pi*p.d/w,extra)
     const through=solve(combine(I,product(r,rho),-1),t)
-    steps.unshift({through,below:rho,count})
+    steps.unshift({through,below:rho,count,medium:nearfield&&layers?material:null})
     rho=combine(r,product(t,product(rho,through)))
   }
   const input=matrix(2*N,2)
@@ -452,7 +457,9 @@ function run(request,grid,hybrid) {
     product(front.Y,combine(input,input)))
   const reflected=combine(product(combine(I,rho),f),input,-1)
   let forward=f,net=flux(f,product(rho,f),q0)
-  const layer_loss=steps.map(({through,below})=>{
+  const layer_loss=steps.map(step=>{
+    const {through,below}=step
+    step.enter=forward
     forward=product(through,forward)
     const next=flux(forward,product(below,forward),q0)
     const change=net.map((row,i)=>row.map((z,j)=>add(z,scale(next[i][j],-1))))
@@ -490,15 +497,35 @@ function run(request,grid,hybrid) {
   check(Number.isFinite(minimum_loss) && minimum_loss>=-1e-7,'Unresolved passive response')
   const incident={direction:[sx/ni,sy/ni,q0/ni],s_axis:[-s,c,0],
     p_axis:[c*q0/ni,s*q0/ni,-Math.sin(theta)]}
-  const local=nearfield===undefined?{}:{nearfield:sample(nearfield,
-    {material,load,rho,f,orders,rows,loss,px,py,dx:dx%px,dy:dy%py,w,d,extra,size,ni,q0})}
-  if (nearfield?.compare_harmonics!==undefined) {
-    const {compare_harmonics:h,volume,...request}=nearfield
-    check(Number.isInteger(h) && h>H && h<=2,'Nearfield comparison supports H=1 to H=2')
-    const high=run({wavelength_nm:w,period_nm:px,period_y_nm:py,thickness_nm:d,indices,
-      shift_x_nm:dx,shift_y_nm:dy,incident_n:ni,substrate_n:ns,angle_deg:angle,azimuth_deg:phi,
-      harmonics:h,extra_doublings:extra,nearfield:request})
-    local.nearfield.refinement=compare(local.nearfield,high.nearfield,h)
+  const local={}
+  if (nearfield!==undefined) {
+    const common={orders,px,py,w,extra,size,ni,q0}
+    if (!layers) {
+      local.nearfield=sample(nearfield,{...common,material,load,rho,f,rows,loss,dx,dy,d})
+    } else {
+      let z=0
+      const fields=profiles.map((p,j)=>{
+        const step=steps[j], top_nm=z
+        z+=p.d
+        check(Number.isFinite(z) && z>top_nm,'Unresolved stack depth')
+        const field=sample(nearfield,{...common,...p,material:step.medium,load:step.below,
+          rho:j?steps[j-1].below:rho,f:step.enter,loss:layer_loss[j],top_nm})
+        return {top_nm,bottom_nm:z,...field}
+      })
+      local.nearfield=stackFields(fields,loss)
+    }
+    if (nearfield?.compare_harmonics!==undefined) {
+      const {compare_harmonics:h,volume,...spec}=nearfield
+      check(Number.isInteger(h) && h>H && h<=2,'Nearfield comparison supports H=1 to H=2')
+      const high=run({...request,harmonics:h,nearfield:spec}).nearfield
+      const low=local.nearfield
+      if (layers) {
+        low.layers.forEach((l,i)=>{l.refinement=compare(l,high.layers[i],h)})
+        low.refinement={harmonics:h,flux_A:high.flux_A,operator_A:high.operator_A,
+          volume_A:high.volume_A,interfaces:high.interfaces,
+          pixel_l1_change:low.layers.reduce((s,l)=>s+l.refinement.pixel_l1_change,0)}
+      } else low.refinement=compare(low,high,h)
+    }
   }
   const layer_absorption=layer_loss.map(L=>[L[0][0][0],L[1][1][0]])
   const layer_balance_norm=Math.hypot(...loss.flat(2).map((x,i)=>
@@ -526,7 +553,38 @@ function normalSeries(v,blocks,size,axis) {
   })
 }
 
-function sample(spec,{material:M,load,rho,f,orders,rows,loss,px,py,dx,dy,w,d,extra,size,ni,q0}) {
+function projectLoss(loss,v) {
+  return v.reduce((total,[a,b],i)=>{
+    const z=add(times(loss[i][0],v[0]),times(loss[i][1],v[1]))
+    return total+a*z[0]+b*z[1]
+  },0)
+}
+
+// Keep both one-sided limits at each interface. The discontinuous
+// reconstruction E = D / epsilon can leave a tangential trace error
+// even though the truncated tangential Fourier coefficients match.
+function stackFields(layers,loss) {
+  const {source,incident_cell_W,incident_W_m2,jones}=layers[0]
+  const sum=k=>layers.reduce((s,l)=>s+l[k],0)
+  const flux_A=projectLoss(loss,jones)
+  const interfaces=layers.slice(1).map((l,i)=>{
+    const above=layers[i].planes.at(-1), below=l.planes[0]
+    const points=above.points.map((p,j)=>{
+      const q=below.points[j]
+      const gap=key=>Math.hypot(...p[key].slice(0,2).flat().map((x,k)=>x-q[key][k>>1][k%2]))
+      return {tangential_E_gap_V_m:gap('E_V_m'),tangential_H_gap_A_m:gap('H_A_m')}
+    })
+    return {z_nm:l.top_nm,points}
+  })
+  const volume_A=sum('volume_A'), operator_A=sum('operator_A')
+  const l1=k=>layers.reduce((s,l)=>s+Math.abs(l[k]),0)
+  return {source,incident_cell_W,incident_W_m2,jones,layers,interfaces,flux_A,operator_A,volume_A,
+    flux_error:sum('flux_A')-flux_A,volume_error:volume_A-flux_A,operator_error:operator_A-flux_A,
+    volume_error_l1:l1('volume_error'),operator_error_l1:l1('operator_error'),
+    xy_change_l1:l1('xy_change'),z_change_l1:l1('z_change')}
+}
+
+function sample(spec,{material:M,load,rho,f,orders,rows,loss,px,py,dx,dy,w,d,extra,size,ni,q0,top_nm=0}) {
   const {source,incident_W_m2:irr,jones=[1,0],probes=[],subpixels:p=4,z_intervals:nz=8}=spec??{}
   const N=orders.length, nx=rows[0].length, ny=rows.length
   const Z0=376.730313668, E0=Math.sqrt(2*irr*Z0/ni), k0=2*pi/w
@@ -551,10 +609,7 @@ function sample(spec,{material:M,load,rho,f,orders,rows,loss,px,py,dx,dy,w,d,ext
     mapped=Array(cols*lines*(nz/2)).fill(0)
   }
   const drive=v.map(z=>Float64Array.from(z))
-  const flux_A=v.reduce((total,[a,b],i)=>{
-    const z=add(times(loss[i][0],v[0]),times(loss[i][1],v[1]))
-    return total+a*z[0]+b*z[1]
-  },0)
+  const flux_A=projectLoss(loss,v)
   const I=eye(2*N), S=propagate(M,k0*d/nz,extra)
   const term=[], through=[]
   term[nz]=load
@@ -611,7 +666,7 @@ function sample(spec,{material:M,load,rho,f,orders,rows,loss,px,py,dx,dy,w,d,ext
       check([...E_V_m.flat(),...H_A_m.flat(),generation_W_m3].every(Number.isFinite),'Invalid field')
       return {pixel_xy:[i,j],E_V_m,H_A_m,generation_W_m3}
     }
-    planes.push({z_nm:z*d/nz,points:points.map(({x,y,i,j})=>point(x,y,i,j,true))})
+    planes.push({z_nm:top_nm+z*d/nz,points:points.map(({x,y,i,j})=>point(x,y,i,j,true))})
     // Independent constitutive quadratic form uses the full operator
     // rather than the sampled wall reconstruction or outgoing powers.
     function dissipate(F,C) {
@@ -663,7 +718,7 @@ function sample(spec,{material:M,load,rho,f,orders,rows,loss,px,py,dx,dy,w,d,ext
   if(mapped) {
     const spacing_m=[px/cols,py/lines,2*d/nz].map(x=>x*1e-9)
     const cell=spacing_m.reduce((a,b)=>a*b)
-    const origin_m=[dx-px/2,dy-py/2,0].map((v,i)=>volume.origin_m[i]+v*1e-9)
+    const origin_m=[dx-px/2,dy-py/2,top_nm].map((v,i)=>volume.origin_m[i]+v*1e-9)
     const total_W=volume_A*incident_cell_W
     const power=mapped.map(v=>v*incident_cell_W)
     const mapping_error_W=power.reduce((a,b)=>a+b,0)-total_W

@@ -525,15 +525,15 @@ shift_x_nm and shift_y_nm are absolute translations from the common
 origin. Pixel counts can differ. Use a one-pixel layer for a uniform gap.
 Set 1 to 12 layers with layer count × (2H+1)⁶ ≤ 600000. A staggered grid
 must resolve every pixel and every relative shift by integer cell counts.
-The Fourier calculation permits arbitrary resolved shifts. Keep nearfield
-and its volume and partition outputs on the original flat input only.
+The Fourier calculation permits arbitrary resolved shifts. For multilayer
+nearfield, see the layer coordinates and limits below.
 
 layers 从入射到出射排列，周期和横向原点共用。每层给出 indices 和
 thickness_nm，可用不同像素数。shift_x_nm、shift_y_nm 是相对共同原点
 的绝对位移。均匀间隙可用单像素层。允许 1 至 12 层且层数乘 (2H+1)⁶
 不超过 600000。交错网格须用整数网格步长表示每层像素尺寸及层间相对
-位移，傅里叶计算可用任意可分辨位移。nearfield 及其体积和分区输出
-仍限原单层输入。
+位移，傅里叶计算可用任意可分辨位移。多层 nearfield 的坐标与预算
+见下节。
 
 Use the same auxiliary amplitudes f,b at every interface. Starting from
 the substrate load L, solve P = (I−rL)⁻¹t and replace L by r+tLP for each
@@ -572,3 +572,82 @@ outgoing propagation and both Fourier translation phases.
 测试核对切分 L 形层前后的一致性与斜入射独立膜系逐层吸收。另沿用
 上节玻恩几何，以中心间距 D = 170 nm 的两个弱象限图案检查上式两端口、
 两偏振的干涉功率比，同时检验入射和出射传播相位及双向平移相位。
+
+## Layer fields and interface residuals / 逐层场和界面误差
+
+Reuse the synthetic stack from the previous section.
+
+```js
+const py = stack.period_y_nm
+const fields = crossed({...stack,nearfield:{
+  source:'synthetic',incident_W_m2:1000,probes:[{x_nm:175,y_nm:-120}],
+  subpixels:4,z_intervals:4,compare_harmonics:2,
+  partition:{x_nm:[-437.5,0,437.5],y_nm:[-py/2,0,py/2]}
+}}).nearfield
+console.log(fields.layers.map(l=>[l.flux_A,l.operator_A,l.volume_A]),
+  fields.interfaces,fields.refinement)
+```
+
+With layers, each nearfield.layers entry has the single-layer diagnostics,
+top_nm and bottom_nm. Probe x,y coordinates are common to all layers.
+Each probe must be valid in every layer. All z coordinates start at the
+stack entrance. Rebuild fields in each slab from its saved entrance
+amplitudes and the reflection of **all** downstream structure. Keep both
+one-sided limits at a shared plane. interfaces reports Euclidean norms
+of the complex tangential differences. Avoid corners and intersections
+of vertical walls with horizontal interfaces when interpreting these
+differences. Physical normal E may jump even in a converged solution.
+
+沿用上节合成 stack。nearfield.layers 各项保留单层诊断并给出 top_nm、
+bottom_nm。探点横坐标全层共用，每层须合法。z 坐标统一从膜堆入口算起。
+各层由已保存的入口振幅和全部下游结构的反射重建场。在共享界面保留
+上下两个单侧值，interfaces 给出复切向差的欧氏范数。解释时避开角点
+及侧壁与层面的交线。即使已收敛，法向 E 仍可能发生物理跳变。
+
+Compare the flux deficit for the complete Jones excitation with layer
+flux differences, operator dissipation and real-space midpoint integration.
+The suffix _l1 sums absolute layer errors before cancellation. For
+partition, beat integrals keep the same x,y bins across layers. Optional
+volume emits **separate** maps with bench origins including layer depth
+and lateral shifts. Translate periodic images and conservatively remap
+before combining different lateral grids. Each map's original tolerance
+gate checks its own loss and quadrature. Check harmonic changes separately.
+No map gate certifies local field convergence.
+
+对完整 Jones 激励，分别核对总通量缺额、逐层通量差、材料算符耗散和
+实空间中点积分。后缀 _l1 表示逐层先取绝对值再相加。partition 拍频
+积分各层使用共同的 x,y 分区。volume 逐层输出独立热源网格，台架原点
+含该层深度和横向平移。合并不同横向网格前应按周期平移并保守重映射。
+各图的容差检查限于本层损耗和求积，仍须独立检查谐波误差，不能据此
+判定局部场已收敛。
+
+Here p denotes subpixels per pixel edge, nz the number of intervals
+**per layer**, N = (2H+1)², L the layer count and C the total number
+of material pixels over all layers. Require nz N³ L ≤ 200000 and
+(nz+1) p² N C ≤ 1500000 at each requested harmonic cutoff. Use nz=4
+for this H=1 to H=2 comparison. To isolate quadrature error, separately
+run H=1 with nz=8 and p=8, omitting compare_harmonics.
+
+这里 p 为像素每边细分数，nz 为每层纵向区间数，N 为保留的二维级次数，
+L 为层数，C 为全堆材料像素总数。每次谐波截断均须满足上述预算。本例
+H=1 到 H=2 取 nz=4。单独核验求积时去掉 compare_harmonics，取 H=1、
+nz=8、p=8。
+
+| Absolute residual / 绝对残差 | H=1, p=nz=4 | H=1, p=nz=8 |
+|---|---:|---:|
+| Operator vs layer flux / 算符与逐层通量 | 4.27×10⁻⁸ | 2.65×10⁻⁹ |
+| Sampled volume vs layer flux / 体积分与逐层通量 | 3.05×10⁻⁵ | 7.55×10⁻⁶ |
+| Tangential E gap / 切向电场差 (V/m) | 100.90 | 100.90 |
+
+At H=2 the electric gap falls to 53.75 V/m. Reconstructing E from D
+and the local permittivity on each side can leave a jump even when
+truncated tangential Fourier coefficients match. Pixel absorption changes
+by 0.000188 in L1. The interface remains unresolved. Tests independently
+compare a lossy oblique film's complex transmitted tangential field at
+an internal boundary and cut a shifted patterned slab into equal halves
+under elliptic excitation.
+
+H=2 时电场差降至 53.75 V/m。即使切向傅里叶系数连续，界面两侧
+分别按 D 与局域介电常数重建的 E 仍可能有跳差。像素吸收变化的 L1
+为 0.000188。该界面仍未解析。测试独立核对有损斜入射膜内界面的复
+切向场，并在椭圆偏振下比较错位图案层等分前后的场。
