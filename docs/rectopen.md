@@ -1,0 +1,94 @@
+# Flanged rectangular waveguide / 无限法兰矩形波导开口
+
+```js
+const rectopen=require('./os_photonics/rectopen.cjs');
+const input={wavelength_nm:1000,box_nm:[750,400],n_guide:1.2,n_exterior:1,polarization:'Ey'};
+const r=rectopen(input);
+console.log(r.fine.r,r.fine.R,r.fine.radiated_W,r.basis,r.spectral,r.quadrature);
+```
+
+## English
+
+A homogeneous nonmagnetic guide of index n_guide at z < 0 ends flush
+in an infinite PEC flange. The half-space z > 0 has index n_exterior.
+box_nm is full [x,y] width, wavelength_nm is the vacuum wavelength.
+Launch 1 W with exp(−iωt) at z=0. Ey selects TE10. Ex swaps axes, so
+reported local harmonic indices always refer to TE10 incidence.
+The electric reflection coefficient preserves the transverse basis on reversal.
+The fields at the mouth are solved, including excited evanescent modes.
+
+Use real positive indices, n_exterior ≤ 3, aspect ratio ≤ 8 and sides at
+most two wavelengths in vacuum and both media. Require propagating incidence
+and avoid all retained guide cutoffs. harmonics L (2–5, default 3) includes
+odd m and even n through L in the excited symmetry sector. Use TE for n=0
+and both TE and TM for n>0. Other symmetry sectors decouple. The flange and
+perfect walls are essential. This is a narrower problem than coupling a
+dielectric-core port to open space.
+
+### Matching and normalization
+
+Use RMS-normalized transverse electric patterns. In units of 1/Z₀ the guide
+admittances are b and n_guide²/b for TE and TM, with b=β/k₀ positive real
+or positive imaginary. With incident coefficient one, solve
+
+    (Y_guide + Y_open) e = 2 Y_guide e₁
+    r = e − e₁ .
+
+The reflected power of a mode is |r_j|² Re(Y_j)/Y₁ W. fine.r is the leading
+amplitude [real,imaginary], fine.R sums all reflected powers for 1 W input.
+The retained evanescent amplitudes affect matching even with zero net flux.
+fine.load is the open admittance diagonal for the incident pattern alone.
+fine.prescribed_W is the radiation with its incident trace imposed unchanged,
+as in [rectpupil](rectpupil.md) for a homogeneous interior.
+
+In transverse Fourier coordinates normalized by k₀, use each pattern's
+area-average transform, split into radial P and azimuthal S amplitudes.
+Write t for the absolute axial wavenumber divided by k₀. The plane-wave
+admittance times the radial Jacobian gives these matrix integrands per
+dt dφ, multiplied by area/λ₀² and integrated in all quadrants.
+
+    propagating      n_ext² P Pᵀ + t² S Sᵀ
+    evanescent     i(−n_ext² P Pᵀ + t² S Sᵀ)
+
+The evanescent integral extends to twice tail (integer 6–32, default 12).
+A second angular grid integrates the actual far-field flux.
+basis, spectral and quadrature compare a lower harmonic limit, halved
+evanescent range and coarser quadrature against fine. Signed delta_R
+is fine minus comparator. Changing L by one may add several modes.
+
+green solves the same aperture problem using an independent spatial load.
+Lengths in vacuum wavelengths give the kernel −i exp(i2π n_ext r)/r,
+weighted by n_ext² times pattern cross-correlation minus cross-correlation
+of the transverse curls divided by (2π)². The rim has zero tangential E.
+Analytic displacement correlations and two triangular substitutions
+remove the singularity. Both methods share the guide basis and linear solver.
+
+The synthetic example gives r ≈ 0.168004 + 0.188248i, R ≈ 0.063663 and
+0.936337 W radiated versus 0.679465 W prescribed. The independent spatial
+r differs by 0.000036, changing the modal limit by one shifts r by 0.006164.
+Energy closure alone does not bound truncation. Run node tests/rectopen.cjs
+for spatial and angular comparisons, the TE10 analytic autocorrelation,
+a multimode reflection case, axis exchange and cutoff rejection.
+
+## 中文
+
+均匀无损非磁矩形金属波导在 z=0 处终止，齐平嵌入无限理想电导法兰，向 +z
+均匀半空间辐射。box_nm 为横向全宽 [x,y]，波长为真空波长，时间因子
+exp(−iωt)。Ey 取 TE10 入射，Ex 交换横轴，输出阶数始终按局部轴表示。
+参考面在开口，沿用同一横向电场基定义反射振幅。此处内侧材料必须均匀。
+
+要求外侧折射率不超过 3，长宽比不超过 8，边长不超过真空及两介质中的两个波长。
+入射模须传播，保留模式不得正处截止。harmonics 默认 3，可设 2 至 5，
+激励对称扇区内 m 奇、n 偶，n 为零时只保留 TE，其他同时保留 TE 与 TM。
+tail 默认 12，可设 6 至 32，细解倏逝纵向波数上限为其两倍乘真空波数。
+
+按上式联立开口电场，导波侧导纳与外侧角谱导纳相加，保留倏逝项。
+fine.r 是首模复反射振幅，fine.R 汇总 1 W 入射下所有传播模反射。
+fine.radiated_W 用另一套角网格积分，fine.prescribed_W 仅代表规定入射场迹时的辐射。
+basis、spectral、quadrature 分别改变模态、倏逝截断、积分阶数。
+green 独立用空间格林函数及解析相关积分重算导纳，沿用相同模基与线性方程求解器。
+
+合成例总反射率约 0.063663，自洽辐射约 0.936337 W，给定端面场时仅为
+0.679465 W。空间解的首模复振幅相差约 0.000036，模态上限改变一阶则相差
+0.006164。能量闭合不能保证模态截断收敛。测试还覆盖高阶传播反射、
+解析基模相关函数、横轴交换及截止拒绝。
