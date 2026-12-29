@@ -57,3 +57,25 @@ for (const changes of [{pitch_nm:0},{indices:[[1],[1,2]]},{indices:[[[1,-1]]]},
   try { finite({...medium,...changes}) } catch (e) { rejected = e instanceof RangeError }
   if (!rejected) throw new Error('Expected rejection')
 }
+
+// TM internal electrostatic field of a dielectric cylinder with
+// background index nb is 2 nb²/(n²+nb²) times the incident field.
+{
+  const solve=(index,angle_deg=0,pitch_nm=0.001)=>finite({indices:[[index]],
+    background_n:1.2,polarization:'TM',pitch_nm,wavelength_nm:532,angle_deg})
+  const cylinder=solve(1.8,30)
+  const ratio=2/(1+1.5**2)
+  near(cylinder.Ex[0][0][0],ratio*Math.cos(Math.PI/6),1e-8)
+  near(cylinder.Ez[0][0][0],-ratio/2,1e-8)
+  const point=solve([1.8,0.04],0,20)
+  near(point.far_field[32].differential_nm_per_rad,0,1e-25)
+  near(point.far_field[64].F[1],-point.far_field[0].F[1],1e-14)
+  near(point.balance_error_nm,0,1e-13)
+  // Rotate a lossy dimer through 90 degrees together with its drive.
+  const run=(indices,angle_deg)=>finite({indices,angle_deg,pitch_nm:22,
+    wavelength_nm:532,polarization:'TM'})
+  const a=run([[1.5,[1.3,0.03]]],27)
+  const b=run([[[1.3,0.03]],[1.5]],117)
+  near(a.absorption_nm,b.absorption_nm,1e-12)
+  a.far_field.forEach(({F},i)=>F.forEach((x,j)=>near(x,b.far_field[(i+32)%128].F[j],1e-12)))
+}

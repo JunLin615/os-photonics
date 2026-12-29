@@ -42,10 +42,12 @@ def run(pol, n, coarse):
                   field_rms=rms, field_max=max(residual),
                   discrete_balance_nm=diff["flux_balance_error_nm"],
                   continuum_balance_nm=diff["balance_error_nm"])
-    if pol == "TE":
-        integral = solve(dict(model, task="finite"))["result"]
-        output.update(integral_minus_exact=difference(integral, exact),
-                      fdfd_minus_integral=difference(diff, integral))
+    integral = solve(dict(model, polarization=pol, task="finite"))["result"]
+    output.update(integral_minus_exact=difference(integral, exact),
+                  fdfd_minus_integral=difference(diff, integral))
+    if pol == "TM" and n == 8:
+        assert output["integral_minus_exact"]["max_complex"] < 0.01
+        assert abs(output["integral_minus_exact"]["absorption_nm"]) < 0.013
     print(json.dumps(output))
     if n == 4:
         options = [dict(rtol=1e-10), dict(pml_cells=8), dict(pml_cells=18),
@@ -72,3 +74,23 @@ def run(pol, n, coarse):
 
 for polarization in ("TE", "TM"):
     run(polarization, 8, run(polarization, 4, None))
+
+
+# Preserve actual straight interfaces under refinement. The L shape
+# lacks rotational symmetry and has only one absorbing region.
+for pol in ("TE", "TM"):
+    errors = []
+    for multiple in (1, 2, 3):
+        shape = [[1.4, [1.3, 0.07], 1], [1.4, 1, 1]]
+        indices = [[v for v in row for _ in range(multiple)] for row in shape for _ in range(multiple)]
+        problem = dict(indices=indices, pitch_nm=40/multiple, angle_deg=27,
+                       wavelength_nm=532, directions=64, polarization=pol)
+        a, b = [r["result"] for r in solve([
+            dict(problem, task="finite"),
+            dict(problem, task="open2d", pml_cells=9*multiple, padding_cells=4*multiple)])]
+        assert b["status"] == "converged"
+        assert abs(a["balance_error_nm"]) < 1e-10
+        delta = difference(a, b)
+        errors.append(delta["max_complex"])
+        print(json.dumps(dict(l_shape=pol, pitch_nm=problem["pitch_nm"], integral_minus_pml=delta)))
+    assert errors[2] < errors[1] < errors[0] and errors[2] < 0.007

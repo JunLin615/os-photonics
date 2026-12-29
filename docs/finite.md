@@ -1,4 +1,4 @@
-# Finite 2D TE scattering / 有限二维结构 TE 散射
+# Finite 2D TE/TM scattering / 有限二维结构 TE/TM 散射
 
 Run from the checkout with Node 18+. All inputs below are synthetic.
 在仓库根目录使用 Node 18+ 运行，所有示例均为合成计算。
@@ -28,7 +28,7 @@ indices[z][x] 的行列沿 +z、+x 排列，每格为边长 pitch_nm 的正方�
 每个折射率取真空波长处的 n 或 [n,k]，表示 n + i k，其中 n > 0、k ≥ 0。
 外部为无限均匀无损介质，background_n 默认 1。仅支持非磁介质，无基底。
 
-Use exp(−iωt). The incident plane wave has Ey = 1 at the origin.
+The following describes the default TE mode. Use exp(−iωt). The incident plane wave has Ey = 1 at the origin.
 Incident angle_deg (default 0) and observation angles run from +z toward +x.
 Let K = 2π background_n / wavelength_nm in inverse nm. Ey[z][x] is
 the total field at cell centers. Complex outputs are [real,imag].
@@ -94,3 +94,30 @@ Unconverged cases need a different discretization or solver.
 采样数，高对比度或共振附近尤其要检查收敛。稠密求解耗时随格数的三次方
 增长，最多 256 格。为控制格林函数级数的相消误差，最大格心间距及格距
 乘 K 均不得超过 12。未收敛时应更换离散方式或求解器。
+
+
+## In-plane polarization / 面内电场
+
+Set polarization="TM" for up to 128 cells. Incident electric field
+is a unit vector (cos θ, −sin θ) along x,z at the origin. Ex and Ez
+are total complex electric fields normalized to this incident amplitude.
+Project the radiated field onto the corresponding local vector for
+each observation direction. This gives the same F convention as
+the normalized Hy far field in open2d. Keep absolute field units
+separate when converting the primary fields.
+
+In coordinates scaled by K, replace scalar G by I G + Hessian(G).
+Away from the origin the radial part is −G′/u, transverse G+G′/u.
+The equal-area disk average follows from rotational symmetry and
+the distributional trace G−δ. Divide the scalar diagonal minus
+1/(K pitch_nm)² equally between the two axes. In the small single-cell
+limit this gives E/E_inc = 2 ε_background/(ε + ε_background).
+The imaginary diagonal is 1/8 per component. Loss uses |Ex|²+|Ez|².
+
+运行 `python benchmarks/open_cylinder.py`。TM 对照同一合成圆柱的柱谐波
+解析解，4 格直径到 8 格时最大复远场偏差从 0.02120 降至 0.00942，
+10 格时回升至 0.01021。等面积会改变格距，阶梯轮廓和奇异近邻积分
+均影响结果。另用不对称 L 形保留直边与吸收区域，格距从 40 nm 降到
+约 13.3 nm，和吸收边界差分法的 TE/TM 最大复差分别从 0.01551/0.02860
+降至 0.00167/0.00622。细格 TM 吸收宽度仍相差约 0.0833 nm。两方法
+差值不是误差上界。未验证无限长轴假设以外的三维端部效应。
