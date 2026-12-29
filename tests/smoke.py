@@ -255,3 +255,10 @@ guarded = solve(dict(task="response", source="synthetic", wavelengths_nm=[400, 6
     grid=dict(harmonics=[1, 2, 3], slices=[8, 16, 32],
               power_atol=0.01, amplitude_atol=0.01)))["result"]
 assert guarded["unresolved_knots"] == 0 and guarded["unresolved_intervals"] == 1
+
+assert abs(by_name["aslab"]["fundamental_cutoff_nm"] - 75.250222) < 1e-6
+assert abs(by_name["psf"]["psf_per_m2"][0][0] / 4e8 - 1) < 1e-12
+for pol in ("TE", "TM"):
+    grid = by_name["stackcheck"][pol]["grids"]
+    assert grid[-1]["errors"]["max_layer_absolute"] < 6e-6
+    assert grid[0]["errors"]["max_layer_absolute"] > 10 * grid[-1]["errors"]["max_layer_absolute"]

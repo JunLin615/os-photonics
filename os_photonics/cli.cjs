@@ -1,6 +1,9 @@
 "use strict";
 
 const kernels = {
+  aslab: () => require("./aslab.cjs"),
+  psf: () => require("./psf.cjs"),
+  stackcheck: () => require("./stackcheck.cjs"),
   launch: () => require("./launch.cjs"),
   zernike: () => require("./zernike.cjs"),
   ring: () => require("./ring.cjs"),
