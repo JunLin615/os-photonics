@@ -1,6 +1,8 @@
 "use strict";
 
 const convergence = require("./convergence.cjs");
+const bandbound = require('./bandbound.cjs');
+const backside = require('./backside.cjs');
 const film = require("./film.cjs");
 const grating = require("./grating.cjs");
 const tm = require("./tm.cjs");
@@ -36,6 +38,10 @@ function lookup(table,ray) {
   if (rows[j].wavelength_nm===x) return {R:rows[j].R,T:rows[j].T,interpolated:false};
   if (!j || !qualified(rows[j-1])) return null;
   if (table.schema!=="os-photonics/power/1" && rows[j-1].sampling?.status!=="sampled") return null;
+  if (table.adaptive?.enclose) {
+    const bound=rows[j-1].sampling?.enclosure?.error_bound;
+    if (!Number.isFinite(bound) || bound<0 || !(bound<=table.adaptive.atol)) return null;
+  }
   return {...interpolate(rows[j-1],rows[j],x),interpolated:true,
     sampling:rows[j-1].sampling,
     midpoint_error:rows[j-1].midpoint_error};
@@ -43,7 +49,7 @@ function lookup(table,ray) {
 
 function response({device,wavelengths_nm,channels,source,adaptive,grid}) {
   validate(wavelengths_nm);
-  check(["film","grating"].includes(device.task) && typeof source==="string" &&
+  check(["film","backside","grating"].includes(device.task) && typeof source==="string" &&
     source.trim() && Array.isArray(channels) && channels.length, "missing model or channels");
   if (adaptive!==undefined) {
     check(adaptive && Number.isFinite(adaptive.atol) && adaptive.atol>0 &&
@@ -53,6 +59,12 @@ function response({device,wavelengths_nm,channels,source,adaptive,grid}) {
   }
   if (grid!==undefined) check(grid && adaptive && device.task==="grating",
     "grid requires adaptive grating response");
+  const enclose=adaptive?.enclose ?? false;
+  check(typeof enclose==="boolean" && (!enclose || (device.task!=="grating" && adaptive.max_depth<=14)),
+    "enclose requires a film or backside and depth <= 14");
+  if (device.task==="film")
+    check(["coherence","back_layers","exit_n","substrate_thickness_nm","alpha_power_m_inv"]
+      .every(k=>device[k]===undefined),"Use task backside for a finite substrate");
   const cache = new Map();
   const rows = [], keys = new Set();
   for (const {angle_deg,polarization} of channels) {
@@ -84,7 +96,7 @@ function response({device,wavelengths_nm,channels,source,adaptive,grid}) {
         return {wavelength_nm,angle_deg,polarization,...row};
       }
       const {R,T,A,balance_error} = device.task==="film" ? film(input) :
-        (polarization==="s" ? grating : tm)(input);
+        device.task==="backside" ? backside(input) : (polarization==="s" ? grating : tm)(input);
       check(Math.abs(balance_error)<1e-9 && R>=0 && T>=0 && R+T<=1+1e-12,
         "unresolved power balance");
       return {wavelength_nm,angle_deg,polarization,R,T,A,balance_error};
@@ -103,14 +115,28 @@ function response({device,wavelengths_nm,channels,source,adaptive,grid}) {
       if (adaptive) {
         const probes = [compare(0.25).error,mid.error,compare(0.75).error];
         const max_error = Math.max(...probes.flatMap(e=>[e.R,e.T]));
-        const refine = width>adaptive.max_step_nm || max_error>adaptive.atol;
+        let enclosure;
+        if (enclose) {
+          // Split only at material knots. Compare extrema to the chord
+          // on each panel rather than to the two global endpoints.
+          const panels=bandbound({stack:device,angle_deg,polarization,tolerance:1,
+            range_nm:[left.wavelength_nm,right.wavelength_nm]}).intervals;
+          let error=0;
+          for (const {range_nm,min,max} of panels) for (const w of range_nm) {
+            const {T,R}=interpolate(left,right,w);
+            error=Math.max(error,T-min,max-T,R-(1-max),1-min-R);
+          }
+          enclosure={panels:panels.length,error_bound:error};
+        }
+        const refine = width>adaptive.max_step_nm || max_error>adaptive.atol ||
+          (enclose && enclosure.error_bound>adaptive.atol);
         const failed = grid && [left,...probes,right].some(r=>r.grid.status==="unresolved");
         if (!failed && refine && depth<adaptive.max_depth) {
           interval(left,mid.actual,depth+1);
           interval(mid.actual,right,depth+1);
           return;
         }
-        left.sampling = {depth,probes,max_error,status:failed || refine?"unresolved":"sampled"};
+        left.sampling = {depth,probes,max_error,...(enclose?{enclosure}:{}),status:failed || refine?"unresolved":"sampled"};
       }
       left.midpoint_error = mid.error;
       rows.push(left);

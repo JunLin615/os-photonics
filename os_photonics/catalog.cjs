@@ -211,6 +211,11 @@ module.exports = {
     "description": "Power-normalized polarization cascade / 通量归一的偏振级联",
     "guide": "docs/polarchain.md"
   },
+  "crystalfocus": {
+    "group": "Free-space fields / 自由空间场",
+    "description": "Crystal in a convergent beam / 会聚光中的晶体焦场",
+    "guide": "docs/crystalfocus.md"
+  },
   "grating": {
     "group": "Scattering / 散射",
     "description": "periodic TE / TE 光栅",
@@ -315,6 +320,11 @@ module.exports = {
     "group": "Scattering / 散射",
     "description": "Conical diffraction matrices / 锥形入射各级偏振矩阵",
     "guide": "docs/vectororders.md"
+  },
+  "scatterimage": {
+    "group": "Scattering / 散射",
+    "description": "Coherent scattering to pixels / 相干散射像元成像",
+    "guide": "docs/scatterimage.md"
   },
   "modes": {
     "group": "Modes and ports / 模式与端口",
@@ -470,6 +480,11 @@ module.exports = {
     "group": "Modes and ports / 模式与端口",
     "description": "Full-vector rectangular box modes / 矩形盒全矢量模式",
     "guide": "docs/vectorchannel.md"
+  },
+  "vectorlaunch": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Vector mode launch / 全矢量模激励",
+    "guide": "docs/vectorlaunch.md"
   },
   "cellheat": {
     "group": "Thermal interfaces / 热学接口",

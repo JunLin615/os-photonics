@@ -65,3 +65,24 @@ near(use(solve(smooth)).uncovered_W,0);
 const strict = solve({...smooth,grid:{...guarded.grid,amplitude_atol:1e-12}});
 near(strict.unresolved_knots,2);
 near(use(strict).uncovered_W,3);
+
+// Every quarter probe is a full resonance but 512.5 nm is not.
+{
+  const resonant={task:"response","device":{"task":"film","substrate_n":1,"layers":[{"n":4,"thickness_nm":664125}]},"source":"synthetic alias","channels":[{"angle_deg":0,"polarization":"s"}],"wavelengths_nm":[500,600],"adaptive":{"atol":0.02,"max_depth":0,"max_step_nm":100}}
+  const probe={...ray,wavelength_nm:512.5}
+  const sample=spectrum=>solve({task:'beam',source:'synthetic',spectrum,rays:[probe]}).bands.test
+  const actual=solve({...resonant.device,...channel,wavelength_nm:512.5})
+  near(sample(solve(resonant)).transmitted_W,1)
+  near(actual.T,0.5213572344854953)
+  resonant.adaptive.enclose=true
+  const refused=sample(solve(resonant))
+  near(refused.uncovered_W,1)
+  near(refused.enclosed_T[1]-refused.enclosed_T[0],1)
+  const plate={task:'backside',substrate_n:1.52,substrate_thickness_nm:1e6,
+    coherence:0,layers:[{n:2,thickness_nm:80}]}
+  const table=solve({...resonant,device:plate,adaptive:{...resonant.adaptive,max_depth:10}})
+  const check=sample(table)
+  const exact=solve({...plate,...channel,wavelength_nm:512.5})
+  if (!(check.uncovered_W===0 && check.enclosed_T[0]<=exact.T && check.enclosed_T[1]>=exact.T))
+    throw Error('interpolated power lacks coverage')
+}

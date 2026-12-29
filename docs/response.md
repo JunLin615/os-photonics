@@ -72,3 +72,43 @@ or grid study bounds the error between probes.
 变化量。网格判据未通过时停止该段波长细分，整机计算将其内部和未通过
 的节点分别记为未覆盖。示例的两个端点均通过，但 500 nm 正好为一级
 掠射截止，内部不可用。遇到奇异求解仍会报错。采样结果不能保证点间误差。
+
+
+## Interpolation envelope / 插值包络
+
+```python
+from os_photonics import solve
+ch = dict(angle_deg=0, polarization="s")
+plate = dict(task="backside", substrate_n=1.52, substrate_thickness_nm=1e6,
+             coherence=0, layers=[dict(n=2, thickness_nm=80)])
+table = solve(dict(task="response", device=plate, channels=[ch],
+                   source="synthetic plate", wavelengths_nm=[500,600],
+                   adaptive=dict(atol=0.02, max_step_nm=100, max_depth=10,
+                                 enclose=True)))["result"]
+beam = solve(dict(task="beam", spectrum=table, source="synthetic ray",
+                  rays=[dict(ch, wavelength_nm=512.5, band="probe", power_W=1)]))
+print(beam["result"]["bands"]["probe"]["enclosed_T"])
+```
+
+Use device.task=backside for finite substrates, including without
+enclosures. For transparent film or backside tables, enclose=true
+adds a conservative power error to each left knot in power/2,
+under sampling.enclosure.error_bound. On each material panel compare
+both ends of the linear chord to the full [bandbound](bandbound.md)
+range. This bounds either R or T error, subject to floating arithmetic
+and model assumptions. Depth is limited to 14. High coherence can
+leave intervals unresolved. Unresolved interiors and missing bounds
+count as uncovered. Exact knots still use the direct solve.
+
+For these tables beam sums power times interpolation bounds without
+cancellation. enclosed_R and enclosed_T include both interpolation
+and uncovered power. The older reflection_bounds and transmission_bounds
+cover missing data alone. Model, calibration and input uncertainty are
+separate. Refrain from assigning any phase to these power-only tables.
+
+合成反例见 tests/response.cjs。真空中的 n=4、厚度 664125 nm 平板，
+500、525、550、575、600 nm 恰为透射峰。五点检查给出近零插值误差，
+但 512.5 nm 的透射率约为 0.52136。设置 enclose=true 后，深度预算为零
+时拒绝内部插值。有限基底须标记为 backside。对通过包络检查的区间，
+整机光束把每条光线的功率乘误差上界，再保守求和。使用 enclosed_T、
+enclosed_R 可同时覆盖未采工况和插值误差，仍未包含材料或标定不确定度。
