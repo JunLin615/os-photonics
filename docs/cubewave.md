@@ -1,0 +1,80 @@
+# Full-cube volume integral scattering / 完整立方格体积分散射
+
+```json
+{"task":"cubewave","wavelength_nm":532,"pitch_nm":40,"cells":[{"ijk":[0,0,0],"n":[1.8,0.02]},{"ijk":[1,0,0],"n":[1.8,0.02]}]}
+```
+
+Use the example with the CommonJS function in `os_photonics/cubewave.cjs`.
+Run `node tests/cubewave.cjs` for synthetic checks. This is a small full-wave
+reference for finite nonmagnetic dielectric objects and arrays in a uniform
+transparent medium. Each of 1–64 distinct integer triples ijk gives the center
+origin_nm + pitch_nm × ijk. Default origin is zero. Use complete cubes only.
+Use absolute passive n or [n,κ], real background_n (default 1), vacuum
+wavelength_nm, exp(−iωt). The real unit direction defaults to +z, transverse
+electric polarization to +x. Supply three real or complex components, normalized
+internally to unit incident amplitude at the coordinate origin.
+
+## Method and checks
+
+For d = pitch_nm, k = 2π background_n / wavelength_nm, t = kd, define
+χ = (n / background_n)² − 1. Solve (I − Kχ)E = Einc,avg by dense partial
+pivoting with a constant vector basis tested over each cube. In pitch units
+write T(u) = ∏ max(0,1−|uᵢ|), r = |Δijk + u|. Integration by parts gives
+
+    K_ab = ∫ exp(i t r) [t² δ_ab T + ∂a∂b T] / (4π r) d³u .
+
+The second derivative of each tent has weights 1,−2,1 at −1,0,1.
+This includes the self term. A pyramid transform removes corner singularities
+on the split volumes and faces including touching cells. No additional dipole
+radiation correction applies. The exact cube factor ∏ sinc(t uᵢ/2) with
+sinc(x)=sin(x)/x enters both the incident average and the outgoing amplitude
+for direction u. Each moment_nm3 is P = χ E d³/(4π). The cross sections in
+nm² use extinction 4πk Im Σ Einc,avg*·P, absorption Σ k d³ Imχ |E|² and the
+solid angle integral of k⁴ times the squared transverse phased moment sum
+including the cube factor. Multiply by 10⁻¹⁸ and incident irradiance in W/m²
+to get watts. material_field is the cell approximation to the internal field.
+
+Use 0.0001 ≤ kd ≤ 2, span ≤256 pitches per axis, ≤128 distinct displacements
+up to symmetry (otherwise over_budget for excess block count). The solver
+doubles Gauss orders nodes (2–8, default 5) and polar_nodes (3–24, default 8,
+twice as many azimuths). Status computed requires the relative field change
+under volume quadrature refinement, scattering change under angular refinement,
+power imbalance divided by scattering plus absorption and linear residual
+all ≤ rtol (default 1e−5). Otherwise unresolved retains the fine result.
+Singular pivots fail explicitly. min_pivot is only a warning indicator.
+Separated arrays can alias angular integration. Check larger orders and
+smaller pitches independently, especially for large max_internal_kd.
+
+## Synthetic spatial comparison / 合成空间离散对照
+
+80 × 40 × 40 nm bar along x, example material and illumination, with the
+same physical volume partitioned into 2m × m × m cells. Cross sections in nm².
+
+| m | x scatter | x absorb | y scatter | y absorb |
+|---|---:|---:|---:|---:|
+| 1 |43.302|57.182|23.849|31.847|
+| 2 |45.258|61.599|24.545|34.035|
+| 3 |46.067|63.257|25.002|35.129|
+
+In the electrostatic weak-contrast limit the first internal-field correction
+is −χ times the depolarization factor. Independent opposite-face charge energy
+integration gives Nx ≈ 0.198316 and Ny ≈ 0.400842. With two cubes at kd=0.0002
+and χ=0.001 the inverse averaged field recovers each within 1e−6. Center point
+interactions with a 1/3 self term give Nx = 1/3−1/(2π) ≈ 0.17418. The dynamic
+table shows residual spatial dependence even with excellent power closure.
+
+## 中文说明
+
+用于均匀透明背景中有限非磁介质小阵列。上例可直接传入同名模块。真空波长、
+格距和原点均用 nm，格心为原点加 ijk 乘格距。只支持完整立方格，拒绝部分填充和
+移动采样点。材料为绝对折射率或 [n,κ]，背景默认空气折射率 1，时间约定
+exp(−iωt)。默认沿 +z 入射、+x 偏振，可指定实单位方向和三分量复横向电场，
+入射场在坐标原点归一。每格返回内部常量场、体积归一偶极矩及吸收截面，
+截面单位 nm²，乘 10⁻¹⁸ 和入射辐照度 W/m² 得功率 W。
+
+源格与接收格双重积分，利用帐篷形分片线性权重 T 的分布导数计入自项，
+分锥消除相邻格奇异性。入射与辐射均计入有限格形状因子。上表是合成算例，
+沿 x 的介质条细化后体积不变。独立端面电荷能量积分核对了低反差静电极限。
+computed 仅表示求积加倍、角向积分、方程残差和功率平衡通过相对容差。
+unresolved 保留细阶结果。仍需检查格距、形状、材料内部波数和大间距角向混叠，
+grid_refinement_verified 固定为 false。以上无实测数据。
