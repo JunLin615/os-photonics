@@ -7,7 +7,7 @@ from .scale_dual import system, propose, certify
 
 def solve(*, source, kind, colors, risk, power_W, reference_scale, independent=False,
           stationary=False, linear_poisson=False, unsaturated=False, shared_ratio=False,
-          matched_samples=False, shared_gain=False, panels=32, dual=False):
+          matched_samples=False, shared_gain=False, panels=32, dual=False, scale_gap=None):
     """Each color has two equally weighted samples, one reference and one gain."""
     if not isinstance(source, str) or not source.strip() or kind not in ("synthetic", "measured"):
         raise ValueError("provide a source and kind")
@@ -17,8 +17,14 @@ def solve(*, source, kind, colors, risk, power_W, reference_scale, independent=F
         raise ValueError("invalid pair, risk, per-color power or method")
     report = dict(source=source, kind=kind, risk=str(alpha), power_W=str(power),
                   status="unresolved", difference_W=None)
+    gap = F(0)
+    if scale_gap is not None:
+        gap = F(str(scale_gap))
+        if gap < 0 or shared_ratio is not False:
+            raise ValueError("choose shared_ratio or a nonnegative calibrated scale gap")
+        report["scale_gap"] = str(gap)
     if not all(v is True for v in (independent, stationary, linear_poisson, unsaturated,
-                                    shared_ratio, matched_samples, shared_gain)):
+                                    shared_ratio if scale_gap is None else True, matched_samples, shared_gain)):
         return dict(report, reason="required exposure or calibration assumptions unavailable")
     ids = set()
     shifts = 0
@@ -60,13 +66,13 @@ def solve(*, source, kind, colors, risk, power_W, reference_scale, independent=F
     if any(a == 0 for g in groups for a, b in g["reference"]):
         return dict(report, reason="nonpositive lower reference signal")
     scale = limits(reference_scale)
-    bounds = common(colors=groups, reference_scale=scale, panels=panels)
+    bounds = common(colors=groups, reference_scale=scale, panels=panels, scale_gap=gap)
     if bounds is None:
         return dict(report, status="calibration_mismatch")
     lo, hi = bounds
     if dual:
         norm = max(v for g in groups for _, v in g["reference"])
-        model = system(colors=groups, reference_scale=scale, normalizer=norm)
+        model = system(colors=groups, reference_scale=scale, normalizer=norm, scale_gap=gap)
         try:
             left, right = [certify(model, propose(model, s), s) for s in (1, -1)]
         except ModuleNotFoundError as exc:

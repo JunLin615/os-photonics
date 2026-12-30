@@ -35,3 +35,15 @@ for key, value in (("id", "A0"), ("ports", [10**12+1, 0]), ("risk", 1e-14)):
     except ValueError:
         continue
     raise AssertionError(key)
+
+bounded = dict(guide("color_report")["example"], shared_ratio=False, scale_gap=.0005)
+result = solve(**bounded)
+assert result["scale_gap"] == "1/2000"
+lo,hi = map(F,result["difference_W"])
+assert lo <= F("2e-6") <= hi
+for invalid in (dict(shared_ratio=True),dict(scale_gap=-.01)):
+    try:
+        solve(**dict(bounded,**invalid))
+    except ValueError:
+        continue
+    raise AssertionError

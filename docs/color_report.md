@@ -61,3 +61,29 @@ separately from exact CLI/API replay in the same environment.
 
 两套环境各有 80/80 覆盖，最高计数档 64 项判正，其余 16 项未决。
 精简环境用分片结果，数值环境另求对偶外界，两者端点可不同。
+
+### Bounded scale change / 两色比例差
+
+Replace shared_ratio=true with shared_ratio=false and
+`"scale_gap":0.0005` when independent calibration bounds the absolute
+difference of the two reference-to-sample ratios by 0.0005. Both
+ratios must still lie in reference_scale. Zero gap recovers equality.
+Partition the first ratio and enlarge each panel by the gap for the
+second, intersecting with its prior. The optional rational dual uses
+the sum of the second scaled reference shares as the local ratio,
+with explicit two-sided difference constraints. This concerns count
+scale, separate from the plus-to-minus gain within each color.
+
+Run `python benchmarks/color_gap.py` with NumPy and SciPy for the
+[finite study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8238069759).
+At 16 panels plus dual, the 80 original observations cover the true
+2 µW at each gap and give nested intervals. At gaps 0 and 0.0001,
+64 are positive. At 0.0005, 0.001 and 0.01 all are unresolved.
+For 16 held draws at ratios 1.002 and 1.0015, the correct gap 0.0005
+retains truth and resolves positive in all cases. Forcing equality
+still reports positive but misses the true value in every case.
+
+两色各自满足原比例范围，另以 scale_gap 限制两者绝对差。原数据
+在差上限 0.0005 时全未决，另取真实比例差 0.0005 的独立留出却
+16 项均定正。对留出强设比例相等虽然符号相同，却全部漏掉真值。
+这是合成样本计数，不能推断实际覆盖率。
