@@ -51,13 +51,21 @@ def _depth_floor(current, tail, base, rf):
         moment += power*(2*j+1)/(2*n)
 
 
-def _lower(rise, n, *, refine=False, coupled=False, local=None, phase=False):
+def _lower(rise, n, *, refine=False, coupled=False, local=None, phase=False, index_micro=None):
     """Pointwise fractional absorption per unit normalized depth in each cell."""
     from flint import acb, arb
     b = 2*arb.pi()*101/532
     slope = acb('-.003', '.004')
     index = acb('2.1', '.08')+slope*((rise+20)/2)
     delta = abs(slope)*((20-rise)/2)
+    offset = None
+    if index_micro is not None:
+        if not (phase and refine and coupled and local is not None):
+            raise ValueError("index radii require local phase correction")
+        from .guided_optical_phase import index_box
+        real, loss, offset = index_box(index_micro)
+        if offset is not None:
+            delta += abs(offset).upper()
     wave = b*index
     rear = arb('1.52')
 
@@ -91,6 +99,11 @@ def _lower(rise, n, *, refine=False, coupled=False, local=None, phase=False):
         if local is not None:
             scale = b*2*(2*b/wronskian)**2
             def absorption(t):
+                if offset is not None:
+                    def product(x):
+                        return ((arb("2.1")-arb(".003")*x-real)
+                                *(arb(".08")+arb(".004")*x-loss))
+                    return scale*product(t).min(product(20))
                 value = (arb("2.1")-arb(".003")*t)*(arb(".08")+arb(".004")*t)
                 return scale*value.min(arb("2.04")*arb(".16"))
             floors = [(a-e).max(0)**2 for a, e in zip(lower, error)]
@@ -98,7 +111,7 @@ def _lower(rise, n, *, refine=False, coupled=False, local=None, phase=False):
                 from .guided_optical_phase import intensity
                 second = [(coeff*q).upper() for q in _kernel(l, r, error)]
                 correction = intensity(b, index, wave, rear, det, slope, rise,
-                                       local, lower, r, second)
+                                       local, lower, r, second, offset)
                 floors = [a.max(bounded) for a, bounded in zip(floors, correction)]
             return [(absorption(t)*f).lower() for t, f in zip(local, floors)]
         return [(factor*(a-e).max(0)**2).lower() for a, e in zip(lower, error)]
