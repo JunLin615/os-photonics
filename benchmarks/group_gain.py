@@ -6,9 +6,8 @@ from spatial_counts import trials
 from shell_focus import LIGHT
 
 
-def experiment():
+def experiment(eta=-.75, calibrate=False, models=("none", "calibrated", "reversed")):
     rng = np.random.default_rng(61027)
-    eta = -.75
     for key, end, case, temp, objective, heat, powers in trials(include_power=True):
         if key[-1] != "common":
             continue
@@ -32,7 +31,7 @@ def experiment():
             c = .002*sign
             count = draw((1+c*eta)*(.5+sign*5e-6))
             group["signals"].append(dict(coefficients=[.5, 0, 0, 0], error=1e-5, count=count, slope=c))
-        for model in ("none", "calibrated", "reversed"):
+        for model in models:
             data = [dict(g, signals=g["signals"][:3 if model == "none" else 4]) for g in groups]
             if model == "reversed":
                 data[1]["signals"][-1] = dict(data[1]["signals"][-1], slope=.002)
@@ -40,6 +39,8 @@ def experiment():
             request = dict(source=case["source"], kind="synthetic", groups=data, observations=[obs],
                            objective=objective, alpha=.05, stationary=True, equal_duration=True,
                            linear_poisson=True, unsaturated=True, segments=16, steps=24, endpoints=True)
+            if calibrate:
+                request.update(calibrate=True)
             result = infer(**request)
             row = dict(key=key[:3], end=end, model=model, heat_W=heat, request=request, result=result)
             if "interval" in result:
