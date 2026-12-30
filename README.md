@@ -230,7 +230,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [backside](docs/backside.md) · partially coherent substrate / 部分相干基底
 - [delay](docs/delay.md) · group delay and dispersion / 群延迟和色散
 - [anisotropic](docs/anisotropic.md) · in-plane axes at normal incidence / 法向入射面内光轴
-- [oblique](docs/oblique.md) · tilted uniaxial plates / 斜入射单轴膜
+- [oblique](docs/oblique.md) · dispersive, biaxial and biased crystals / 色散、双轴及偏置晶体
 - [stokes](docs/stokes.md) · partially polarized power / 部分偏振功率
 
 ### Design and data / 设计和数据
@@ -322,7 +322,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [scatterimage](docs/scatterimage.md) · Coherent scattering to pixels / 相干散射像元成像
 - [vectororders](docs/vectororders.md) · Conical diffraction matrices / 锥形入射各级偏振矩阵
 - [twobeam](docs/twobeam.md) · Coherent and partial two-beam heating / 双束部分相干吸收
-- [open2d](docs/open2d.md) · Open-boundary 2D TE frequency-domain scattering / 二维开放边界 TE 频域散射
+- [open2d](docs/open2d.md) · Open-boundary TE/TM scattering and glass receivers / 二维开放散射与玻璃侧接收
 - [cylinder](docs/cylinder.md) · Cylinder scattering by cylindrical harmonics / 介质圆柱柱谐波散射
 - [yee2d](docs/yee2d.md) · Periodic 2D time-domain Maxwell fields / 二维周期时域麦克斯韦求解
 - [yee](docs/yee.md) · One-dimensional Yee pulse verification / 一维时域有限差分验证
@@ -419,6 +419,7 @@ a lossy coating and checks withheld directions. 棱镜耦合示例区分波导
 
 - [thermalloop](docs/thermalloop.md) · Thermo-optical branch stability / 光热平衡分支稳定性
 - [pairtemp](docs/pairtemp.md) · Two-sphere thermal interaction / 双球稳态互热
+- [oscillator_heat](docs/oblique.md#local-thermalization--局部转热比例) · Two local heat fractions / 双组振子局部转热比例
 - [crystalheat](docs/crystalheat.md) · Coherent anisotropic deposition / 各向异性膜内相干热源
 - [volumegrid](docs/volumegrid.md) · Conservative volumetric heat transfer / 三维体热源守恒映射
 - [voxelheat](docs/voxelheat.md) · Voxel absorption and surface projection / 体素吸收与表面投影
