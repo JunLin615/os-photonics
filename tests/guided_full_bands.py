@@ -1,11 +1,34 @@
 """Uniform illumination and moving-support controls on two readout grids."""
 import numpy as np
 from os_photonics.guided_cycle import example
-from os_photonics.guided_full_bands import full_bands
+from os_photonics.guided_full_bands import full_bands, _project_motion
 from os_photonics.guided_moment_bands import feedback_bands, _alias_factor, _weights
 
 
+def check_projection():
+    # Direct spatial quadrature on each half, sampled real temporal tones.
+    x, w = np.polynomial.legendre.leggauss(48)
+    x = np.concatenate(((x+1)/4, (x+3)/4))
+    apertures = np.array([np.r_[w, w], np.r_[w, -w]])/4
+    modes = np.arange(17)
+    basis = np.cos(np.pi*np.outer(x, modes))
+    basis[:, 1:] *= np.sqrt(2)
+    time = 2*np.pi*np.arange(32)/32
+    orders = [0, 1, -1, 2, -2, 3]
+    transfer = 1./(1+modes[None, :]+1j*np.arange(3)[:, None])
+    gains = _project_motion(transfer, orders, 1.)
+    for j in range(3):
+        tone = np.exp(1j*j*time)*(1 if j == 0 else np.sqrt(2))
+        response = np.real(tone[:, None]*transfer[j])
+        amplitudes = np.fft.fft(response, norm="forward", axis=0)[orders]
+        measured = np.linalg.norm((apertures @ basis)[:, None, :]*amplitudes, axis=2)
+        assert np.all(measured <= gains+1e-14)
+        np.testing.assert_allclose(measured[0, 2*j], gains[0, 2*j], atol=1e-14)
+    np.testing.assert_allclose(gains[:, -1], 1/np.sqrt(2))
+
+
 def check():
+    check_projection()
     for n in (8, 64):
         m = np.arange(n, 12*n)
         angle = np.pi*(np.arange(n)+.5)/n
@@ -38,6 +61,12 @@ def check():
     assert np.all(delta <= (a["local"]["error"]+b["local"]["error"])[:, None, None])
     joint = a["local_alternatives"]["joint"]+b["local_alternatives"]["joint"]
     assert np.all(delta <= joint[:, None, None])
+    for row in (a, b):
+        assert (row["common_projection"]["linear_phase"][1] == 0).all()
+        bound = row["local_projection"]["error"]
+        assert bound.shape == row["local"]["field"].shape
+        assert np.all(bound <= row["local_alternatives"]["joint"][:, None, None])
+    assert np.all(delta <= a["local_projection"]["error"]+b["local_projection"]["error"])
     assert np.all(a["local_alternatives"]["joint"] < a["local"]["error"])
 
 
