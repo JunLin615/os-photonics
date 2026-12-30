@@ -141,3 +141,7 @@ out = gain_predictions(**query, gain_offset=(-.5, 1))
 assert out["predictions"] == [["1/2", "2"], ["0", "0"]]
 with np.testing.assert_raises(ValueError):
     gain_predictions(**query, gain_offset=(-1, 1))
+
+joint = dict(disk, gains=[[1, 1]]*16, anchor_gains=[[1, 1]]*2,
+             coherence=(0, 0), coherence_radius=1, arm_amplitudes=((0, 2), (1, 3)))
+assert gain_predictions(**joint, gain_offset=(-.5, 1))["predictions"] == [["-120", "120"]]
