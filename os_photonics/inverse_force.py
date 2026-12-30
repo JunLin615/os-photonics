@@ -3,7 +3,7 @@ from copy import deepcopy
 from decimal import Decimal
 from itertools import combinations
 
-from flint import arb, ctx
+from flint import arb, acb, ctx
 
 from .conditional_force import calc, pair, value, upper
 
@@ -71,8 +71,12 @@ def _quadratic(q, lam, spans):
 
 
 def bound(*, study, counter, irradiance_W_m2, multiplier_N, common_phase_deg=0,
-          common_amplitude_error=0):
-    """Use ordered S1,S2 at +i then S1,S2 at −i in two independent gain groups."""
+          common_amplitude_error=0, patch_level_N=None):
+    """Use ordered S1,S2 at +i then S1,S2 at −i in two independent gain groups.
+
+    patch_level_N optionally refines the index disk for points reaching
+    that level. upper_N always covers the full compatible family.
+    """
     q = dict(study=deepcopy(study), counter=counter, irradiance_W_m2=irradiance_W_m2,
              common_phase_deg=common_phase_deg, common_amplitude_error=common_amplitude_error)
     baseline = upper(**q, multiplier_N=multiplier_N)
@@ -105,6 +109,34 @@ def bound(*, study, counter, irradiance_W_m2, multiplier_N, common_phase_deg=0,
         hi = (base[0].real+linear+curvature+tail+receiver).upper()
         if not hi.is_finite():
             raise ArithmeticError("unresolved inverse gain enclosure")
-        return dict(upper_N=hi, negative=bool(hi < 0), prior_projection_N=baseline["upper_N"],
+        result = dict(upper_N=hi, negative=bool(hi < 0), prior_projection_N=baseline["upper_N"],
                     pointing_limit_deg=q["study"]["offset_limit_deg"],
                     curvature_N=curvature, receiver_N=receiver)
+
+        if patch_level_N is not None:
+            level = value(patch_level_N)
+            length = (a*a+b*b).sqrt()
+            # At F >= level the support loss in the normalized index u
+            # cannot exceed hi-level. For the unit gradient direction d,
+            # |u-d|² <= 2(1-u·d), giving a necessary patch radius.
+            if length > 0 and hi > level:
+                excess = (hi-level).upper()
+                scale = (2*excess/length).sqrt().upper()
+                if 0 < scale < 1:
+                    shift = acb(a, b)/length
+                    q["_index_patch"] = shift, scale
+                    probes = {i: calc(q, lam, [i], False) for i in dims}
+                    spans = {i: calc(q, lam, [i], True) for i in dims}
+                    gradient = {i: r[0][1].real for i, r in probes.items()}
+                    # Linear support over the original disk, translated to the patch.
+                    g = acb(gradient.pop(1), gradient.pop(2))/scale
+                    linear = abs(g)-(g*shift.conjugate()).real+sum(abs(v) for v in gradient.values())
+                    curvature = _quadratic(q, lam, spans)
+                    # The receiver and tail charges still cover the full disk.
+                    local = (probes[0][0][0].real+linear+curvature+tail+receiver).upper()
+                    if not local.is_finite():
+                        raise ArithmeticError("unresolved index patch enclosure")
+                    final = min(hi, max(level.upper(), local))
+                    result.update(upper_N=final, negative=bool(final < 0), full_N=hi,
+                                  patch_N=local, patch_scale=scale, patch_curvature_N=curvature)
+        return result

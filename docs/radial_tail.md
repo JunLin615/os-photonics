@@ -556,3 +556,41 @@ checks nonemptiness. Nonuniform slits remain outside this proof.
 0.009796156° 和 0.012703361°，力上界约为 −3.059 × 10⁻²⁵ N 和 +3.431 × 10⁻²⁵ N。
 仅前者能确定相容模型内的负方向。原直接投影两项仍未决。测试用已相容负力候选
 核对非空性。本证明只适用于均匀狭缝。
+
+### Restricting the index disk for near-zero force
+
+Pass `patch_level_N="-2e-28"` to `inverse_force.bound` as in the updated
+benchmark. Denote the full upper bound by H and the chosen level by T.
+Write u for the two normalized index coordinates and g for their linear
+gradient in the projected objective. All other terms have already been
+bounded independently. For any compatible force F ≥ T,
+
+    ||g|| (1 − u·d) ≤ H − T,    d = g / ||g||,
+    ||u − d||² ≤ 2 (1 − u·d).
+
+If the resulting radius is below one and positive, expand about d on this
+smaller disk. The translated linear support for the new gradient h in
+original coordinates is still bounded by ||h|| − h·d. Keep the full-disk
+receiver and tail charges. A local upper bound B gives a global bound
+min(H, max(T, B)). If no restriction applies the original H remains valid.
+
+For the same ±0.01° case the original H ≈ +3.431 × 10⁻²⁵ N is unresolved.
+The necessary patch radius is about 0.1105744. The quadratic allowance
+falls from 1.010 × 10⁻²⁴ N to 3.110 × 10⁻²⁵ N. The local B ≈ −1.798 × 10⁻²⁵ N
+only applies inside that patch. The full compatible family satisfies the
+original strict −10⁻²⁸ N test with global upper bound T (outward rounded).
+This is a post-hoc synthetic bound under the same assumptions.
+
+### 接近零力时的折射率圆盘约束
+
+按更新的复算脚本给 `inverse_force.bound` 传入 `patch_level_N="-2e-28"`。
+以 H 表示原上界、T 表示所选分界，u 为归一化折射率，g 为投影目标对 u 的
+一阶梯度。其余项已分别计入上界，故任何 F ≥ T 的相容点都满足上面两式。
+所得半径介于零和一之间时，以单位梯度方向 d 为新中心重新展开。一次项沿用
+原圆盘平移后的支撑上界，接收误差和尾项仍按全域计入。局部上界 B 与区外
+的 T 合并后取 min(H, max(T, B))。
+
+同一 ±0.01° 合成算例中，原上界约 +3.431 × 10⁻²⁵ N，仍不能定号。必要子区
+半径约 0.1105744，二次项预算由 1.010 × 10⁻²⁴ N 降到 3.110 × 10⁻²⁵ N。
+局部上界约 −1.798 × 10⁻²⁵ N 仅适用于子区内，全体相容点采用向外舍入的 T，
+通过原先严格低于 −10⁻²⁸ N 的判据。此为同一模型下的事后合成复核。

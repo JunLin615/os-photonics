@@ -29,6 +29,12 @@ for phase, design in zip((0, ".01"), json.loads((bench/"inverse_force.json").rea
     assert result["negative"] == (phase == 0)
     if not phase:
         assert result["upper_N"] < arb("-1e-28")
+refined = bound(**study, common_phase_deg=".01", common_amplitude_error=".0001",
+                multiplier_N=design["multiplier_N"], patch_level_N="-2e-28")
+assert refined["negative"] and refined["patch_scale"] < arb(".111")
+assert refined["patch_N"] < arb("-1e-25") < refined["upper_N"]
+assert test["force_N"] < refined["upper_N"] < arb("-1e-28") < refined["full_N"]
+assert refined["patch_curvature_N"] < refined["curvature_N"]
 assert q == saved
 for bad in (dict(slit_slope=".01"), dict(offset_links=None), dict(gain_error=1)):
     try:
