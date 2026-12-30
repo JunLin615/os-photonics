@@ -3914,3 +3914,46 @@ Counting inside a finite window does not prove global stability.
 另以 128 与 256 段通过 46/48，含留出 4/4。200 mW 人工 ×40
 宽框两次均只数到一个，预期三个。有限谐波会破坏频移关系，
 相同的漏采也能给出相同绕数。未证明全谱稳定。
+
+### Film and support trial spaces / 膜与支承分域传播
+
+[Protocol](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8231848730).
+Run `python -I examples/guided_galerkin.py` and
+`python -I tests/guided_galerkin.py` after installing with NumPy and SciPy.
+`guided_galerkin.galerkin` uses the periodic temperature series and
+the same phase-dependent optical derivative as the continuous film
+matrix above. Perturbations propagate in time. In the film use Legendre
+polynomials on fractional depth mapped to [−1,1]. In the support use
+differences of consecutive polynomials so that the bath temperature
+perturbation is zero. The two trial spaces have independent traces.
+The contact contributes area times the squared jump divided by
+the positive areal contact resistance to the conduction form.
+
+Use Gauss quadrature on each layer for heat capacity and conduction.
+Project the optical derivative with Clenshaw–Curtis weights on the
+base grid. The depth degree must be at least twice the film trial
+degree. Transform the symmetric capacity matrix to identity by
+Cholesky factorization. `monodromy` is the one-period map in these
+coordinates using midpoint matrix exponentials, beginning at
+`start_cycles` periods after a power maximum. As before the derivative
+multiplier changes only the linearized equation.
+
+Across twelve drives and one frozen control, 64 to 128 steps meet
+0.1% in 26/26. Changing film/support degrees 4/12 to 8/24 together
+with base depth degrees 12 to 20 meets 1% in 13/13. Comparison with
+the 16/128 cell period map at 64 steps meets 1% in 13/13. The held
+rate is −22938.65/s. At 200 mW ×40 the fine result is +3520191/s,
+0.449% from the cell rate. Starting half a cycle later meets 0.1%
+in all four ×40 comparisons. The frozen control agrees with the
+layered thermal rate to 6.4e−10 relative. This supports the growth
+estimate for the artificial high derivative. The old 1.41% cell
+change, harmonic truncation failures and missing replicas stand.
+Both propagation methods share the midpoint approximation. No
+uniform error, global stability or measured result follows.
+
+膜与支承分别选勒让德基，支承背面温度扰动为零，接触用温度跳跃
+耦合。沿周期基态重算光热导数，在容量归一坐标中推进一个周期。
+时间步复核 26/26，空间和细网格对照各 13/13。200 mW 人工 ×40
+主率约 +3520191/s，与细网格差 0.449%。两法均用指数中点时间步，
+仍保留原空间加密差 1.41%、谐波截断失败和频移缺失。不能据此
+推断真实材料增长、越温状态或全局稳定。
