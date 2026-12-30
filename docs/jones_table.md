@@ -134,3 +134,36 @@ errors for individual input states.
 并估计初始偏置。线性漂移下全部覆盖。若偏置另有未建模二次漂移，
 144 个极值对仍全部覆盖，48 个矩阵却全部漏覆盖，96 个留出读数
 仅覆盖 16 个。极值范围不能代替具体入射态的读数核对。
+
+### Bounded drift curvature / 漂移曲率
+
+Use `jones_probe.pilot(anchors=anchors, reading=[time_s, value, error])`
+for an independent interior reading of the same lower-power probe.
+The residual after subtracting the anchor chord must fit within the
+pilot error plus interpolated anchor errors under affine drift.
+If it does not, the test returns incompatible. Otherwise it remains
+unresolved. The returned curvature_lower is a necessary lower bound
+on peak absolute second derivative for twice differentiable bias.
+
+For an independently justified upper bound K on the absolute second
+derivative (observable units per s²), pass `curvature=K` to timed().
+At elapsed time t across duration D, add K t(D−t)/2 to the reading
+error, plus r/(1−r) times this remainder at the first main reading.
+Here r is the lower power ratio. The reported slope describes the
+anchor chord. The independent pilot cannot supply the required upper
+bound on its own.
+
+Run `python benchmarks/jones_curvature.py` for the
+[registered synthetic check](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234961100).
+At both 8.5 and 0.5 seconds the pilot excludes 48/48 quadratic cases
+under the affine assumption and none of 48 affine cases. Allowing the
+known synthetic curvature covers all 48 matrices, 96 held readings
+and 144 extrema pairs. All 36 net intervals exclude zero, but no
+sideband interval does. The largest operator budget exceeds 1130
+times a single reading error.
+
+对同一低功率探针增加独立内点读数，可排除线性漂移并估计所需
+曲率下界，不能推出全程上界。另有绝对二阶导上界时可传 curvature，
+按线性插值余项扩大误差。两种导频时刻各排除 48 个二次案例，
+仿射案例无误排。给定真实曲率上界后全部覆盖，但 36 个侧带范围
+均不能排零，最大谱范数预算超过单次误差的 1130 倍。
