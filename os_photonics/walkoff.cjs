@@ -269,12 +269,8 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit,shiftRange,sens
   // Move a second front layer along the SAME dimensionless fraction f.
   // 1/t is bilinear in each layer's cos(beta*h*f), sin(beta*h*f)/beta.
   // Use a second stack at the first endpoint to recover the cross term.
-  function paired(bounds,row,r,step,angle_deg){
+  function paired(bounds,row,r,step,after){
     const i=step.layer,j=step.partner.layer,h=step.delta_nm,k=step.partner.delta_nm
-    const layers=all.slice()
-    layers[i]={...all[i],thickness_nm:all[i].thickness_nm+h}
-    const after=film({layers,transmission_sensitivity:true,polarization,
-      wavelength_nm:lambda,incident_n:stack.incident_n,substrate_n:stack.exit_n,angle_deg})
     const wave=l=>r.fields[l].q.map(v=>v*k0)
     const beta=wave(i),gamma=wave(j)
     const x=mag(beta)*Math.abs(h),y=mag(gamma)*Math.abs(k)
@@ -351,9 +347,21 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit,shiftRange,sens
         if(slopes)slopes.push(r.dlogt_per_nm)
         left.push([h*r.r[0],h*r.r[1],a])
         right.push([h*b/a*r.t[0],h*b/a*r.t[1],b,p])
+        // Adjacent transfers often share a donor. Keep just the last
+        // intermediate stack for this ray, never across incidence angles.
+        let donor,change,after
         steps?.forEach(({layer,delta_nm},j)=>{
           if(steps[j].partner){
-            shifted[j].push(paired(bounds[j],right[i],r,steps[j],180/Math.PI*Math.asin(s/ni)))
+            if(layer!==donor||delta_nm!==change){
+              const layers=all.slice()
+              layers[layer]={...all[layer],thickness_nm:all[layer].thickness_nm+delta_nm}
+              after=film({layers,transmission_sensitivity:true,polarization,
+                wavelength_nm:lambda,incident_n:stack.incident_n,substrate_n:stack.exit_n,
+                angle_deg:180/Math.PI*Math.asin(s/ni)})
+              donor=layer
+              change=delta_nm
+            }
+            shifted[j].push(paired(bounds[j],right[i],r,steps[j],after))
             return
           }
           const beta=r.fields[layer].q.map(v=>k0*v)
