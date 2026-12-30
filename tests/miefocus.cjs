@@ -78,3 +78,20 @@ for(const basis of ['radial','azimuthal']){
     b.root_nm[1]>high.root_nm[1]))throw Error('continuous pupil bracket')
   mid.endpoint_N.forEach((v,j)=>close(v,high.endpoint_N[j],b.error.force_N))
 }
+
+for(const basis of ['radial','azimuthal']){
+  const q={...example,basis,axial_bracket_nm:[0,500]}
+  const low=mie({...q,max_order:4}).axial_bracket.full_series
+  const high=mie({...q,max_order:11}).axial_bracket
+  if(low.status!=='unique_series'||!(low.root_nm[0]<high.root_nm[0]&&
+    high.root_nm[1]<low.root_nm[1]))throw Error('omitted orders')
+  if(mie({...q,max_order:1}).axial_bracket.full_series.status!=='unresolved')
+    throw Error('single multipole overclaim')
+  if(mie({...q,radius_nm:110}).axial_bracket.full_series.tail!==null)
+    throw Error('tail out of domain')
+  const terms=require('./mie.cjs')({...example,max_order:10}).terms
+  for(const term of terms.slice(4)){
+    if(Math.hypot(...(basis==='radial'?term.a:term.b))>low.tail.coefficient)
+      throw Error('coefficient outside tail')
+  }
+}

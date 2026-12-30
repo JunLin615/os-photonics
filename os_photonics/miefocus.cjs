@@ -132,7 +132,7 @@ module.exports=function miefocus({wavelength_nm,radius_nm,n,background_n=1,sourc
         angular_force_N:unit*direct,balance_error_W:balance*power_W}
     })
   }
-  const root=axial_bracket_nm===undefined?null:bracket(axial_bracket_nm,pupil,norm,terms,basis,wavelength_nm,power_W,end)
+  const root=axial_bracket_nm===undefined?null:bracket(axial_bracket_nm,pupil,norm,terms,basis,wavelength_nm,power_W,end,radius_nm,n)
   return {...(root?{axial_bracket:root}:{}),...(scan?{axial}:{}),...(matched?{matched:reception}:{}),...(inside?{inside}:{}),source,basis,power_W,nodes,estimated_order,max_order:terms.length,modes,
     reflected_W,collected_W,transmitted_W,scattered_W,absorbed_W,extinction_W,
     balance_error_W:power_W-transmitted_W-reflected_W-absorbed_W,
@@ -213,7 +213,7 @@ function interior({wavelength_nm,radius_nm:R,n,background_n:bg,power_W,basis,mod
 
 // Expand F(z) in phase differences of discrete pupil directions. This
 // certification only concerns interpolation within that fixed model.
-function bracket(interval,pupil,norm,terms,basis,wavelength,power,end) {
+function bracket(interval,pupil,norm,terms,basis,wavelength,power,end,radius,n) {
   if(!Array.isArray(interval)||interval.length!==2||!interval.every(z=>
     Number.isFinite(z)&&Math.abs(z/wavelength)<=20)||interval[0]>=interval[1]||
     pupil.length**2*terms.length>1e6)throw Error('invalid axial bracket or excessive modal pairs')
@@ -260,6 +260,9 @@ function bracket(interval,pupil,norm,terms,basis,wavelength,power,end) {
   if(![...ends,guard,curvature].every(Number.isFinite))throw Error('nonfinite bracket')
   const error=pupilError(end,norm,pupil.length,terms,basis,tau/wavelength,interval,power)
   result.continuous_pupil={status:'unresolved',error}
+  const retained=2*Math.max(...terms.map(t=>Math.hypot(...(basis==='radial'?t.a:t.b))))
+  const tail=tailError(tau*radius/wavelength,n,terms.length,basis,retained,tau/wavelength,power)
+  result.full_series={status:'unresolved',tail}
   const dir=ends[1]>ends[0]?1:-1
   if(!(dir*ends[0]<-guard&&dir*ends[1]>guard))return result
   for(let panels=1;panels<=64;panels*=2){
@@ -285,16 +288,20 @@ function bracket(interval,pupil,norm,terms,basis,wavelength,power,end) {
       if(value>0)hi=mid
       else lo=mid
     }
-    if(error&&ends.every(x=>Math.abs(x)>guard+error.force_N)){
+    function extend(target,error,label){
+      if(!error||!ends.every(x=>Math.abs(x)>guard+error.force_N))return
       const margin=(dir===1?lower:-upper)-guard*tau/wavelength-error.slope_N_nm
       if(margin>0){
         const pad=(error.force_N+guard)/margin
-        result.continuous_pupil={status:'unique_fixed_order',error,
+        Object.assign(target,{status:label,error,
           slope_N_nm:[lower-error.slope_N_nm-guard*tau/wavelength,
             upper+error.slope_N_nm+guard*tau/wavelength],
-          root_nm:[Math.max(interval[0],lo-pad),Math.min(interval[1],hi+pad)]}
+          root_nm:[Math.max(interval[0],lo-pad),Math.min(interval[1],hi+pad)]})
       }
     }
+    extend(result.continuous_pupil,error,'unique_fixed_order')
+    if(error&&tail)extend(result.full_series,{force_N:error.force_N+tail.force_N,
+      slope_N_nm:error.slope_N_nm+tail.slope_N_nm},'unique_series')
     return {...result,status:'unique_discrete',root_nm:[lo,hi],restoring:dir<0}
   }
   return result
@@ -326,4 +333,29 @@ function pupilError(end,norm,N,terms,basis,k,range,power) {
       best={rho,projection:e,force_N,slope_N_nm}
   }
   return best
+}
+
+// Uniform bound for every omitted order of a small passive sphere.
+// Normalize regular and irregular Riccati functions by their leading
+// powers and bound their residual power series in absolute value.
+function tailError(x,n,L,basis,retained,k,power){
+  if(!(x>0&&x<=1))return null
+  const [u,v]=Array.isArray(n)?n:[n,0]
+  const l=L+1,s=x*x/2,b=1+1/l
+  const t=s/(2*l+3),z=t*(u*u+v*v)
+  const ratio=basis==='radial'?u*u+v*v:1
+  const real=basis==='radial'?u*u-v*v:1
+  // For all orders >= l, after dividing by order.
+  const singularLower=real+1-ratio*(Math.expm1(z+s)+2*s/l*Math.exp(z+s))-
+    b*(Math.expm1(z+s)+2*z/(l+1)*Math.exp(z+s))
+  if(!(singularLower>0))return null
+  let lead=x
+  for(let j=1;j<=l;j++)lead*=x*x/((2*j-1)*(2*j+1))
+  const numerator=lead*b*Math.exp(t+z)*(ratio*(1+2*t/(l+1))+1+2*z/(l+1))
+  if(!(numerator>0&&numerator<singularLower))return null
+  const coefficient=numerator/(singularLower-numerator)
+  const omitted=2*coefficient
+  const force_N=power/299792458*omitted*(2+2*retained+omitted)
+  return Number.isFinite(force_N)&&force_N>0?
+    {from_order:l,coefficient,force_N,slope_N_nm:2*k*force_N}:null
 }

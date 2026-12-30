@@ -236,3 +236,53 @@ errors in Mie coefficients, or omitted multipoles.
 
 附加区间只处理连续角积分。若返回 unresolved，不应将离散光瞳区间
 直接当作连续结果。假设实数运算，数值保护量并非严格舍入证明。
+
+### Omitted multipoles / 多极截断余项
+
+For x=2πR/λ≤1 in vacuum inspect axial_bracket.full_series. A missing
+tail means the estimate is unavailable. A unique_series result includes
+the continuous pupil uncertainty and a bound on every omitted order,
+assuming exact retained coefficients and real arithmetic. This still
+excludes uncertain inputs, model discrepancy and rigorous rounding.
+
+Let l=L+1 be the first omitted order, m the index, w=m² for radial
+illumination or 1 for azimuthal. For any order j≥l, normalize the
+regular Riccati function by x^(j+1)/(2j+1)!!, the irregular one by
+(2j−1)!!/x^j, and each derivative by the derivative of that leading
+power. Call the four normalized factors P,R,Q,S respectively.
+The regular series has successive ratios
+−x²/[2p(2j+2p+1)] for p≥1. The irregular series ratios are
+x²/[2p(2j−2p+1)]. The last odd factor has magnitude at least 1.
+Thus with t=x²/[2(2l+3)], s=x²/2, the corrections to unity for
+P and R are bounded by exp(t)−1 and exp(s)−1. Derivatives multiply
+terms by 1+2p/(j+1) or 1−2p/j. Use z=|m|²t for the internal regular
+functions at mx.
+
+After canceling common factors, the irregular denominator combination
+up to sign is w P(mx) S(x)+(1+1/j)Q(mx) R(x). With b=1+1/l, bound
+its magnitude below by
+
+    D = Re w + 1 − |w| [exp(z+s)(1+2s/l)−1]
+                 − b [exp(z+s)(1+2z/(l+1))−1].
+
+The regular numerator magnitude is bounded above by
+
+    N = x^(2l+1) b exp(t+z) [ |w|(1+2t/(l+1)) + 1+2z/(l+1) ]
+        / ((2l+1)!! (2l−1)!!).
+
+The leading ratio decreases with order. Require D>N>0. The coefficient
+bound N/(D−N) follows by reverse triangle inequality. Let g be twice
+that bound and M twice the largest retained coefficient magnitude.
+Orthogonality bounds the omitted scattered norm by g, including
+its z derivative divided by k. Force error is at most
+(Power/c) g (2+2M+g), slope error at most 2k times this. Add these
+errors before checking endpoint signs, slope and root displacement.
+
+With four retained orders and 32 pupil nodes the radial interval is
+inside 439.237–439.278 nm and the azimuthal one inside 175.334–176.116 nm.
+The 11-order roots lie inside both. One retained order leaves the
+series test unresolved. The upper limits here are conditional on
+the example sphere and incident field.
+
+逐阶系数上界配合正交投影限制全部余项，不能把某两阶的差值当作
+截断上界。仅当剩余分母下界为正、端点和斜率留有余量时给出区间。
