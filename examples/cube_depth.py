@@ -225,8 +225,10 @@ from pathlib import Path
 from os_photonics.heat_split import peak
 
 
-def cube_rise(x,y):
+def cube_rise(x,y,refine=False):
     case = json.loads(Path(__file__).with_name("cube_conversion.json").read_text())
+    if refine:
+        case["grid"].update(shape=[8,8,4],spacing_m=[1e-8]*3)
     case["optical"]["local_conversion"]["fractions"] = [[x]*4,[y]]
     output = solve(case)["result"]
     assert output["status"]=="mapped"
@@ -285,3 +287,21 @@ for option,score,expected in zip(choices,scores,[.000413443,.000522552,.00357372
         assert abs(max(T)-expected_peak)<1e-8
         assert abs(sum(T[i]*w for i,w in option["weights"])-common)<.00020001
 print("Probe footprints",scores)
+
+# Fix the physical detector and its observed interval before changing mesh.
+from os_photonics.heat_split import footprint
+for resolution in (1,2):
+    geometry = dict(frame="bench",origin_m=[-2e-8,-6e-8,-2e-8],
+                    shape=[4*resolution,4*resolution,2*resolution],spacing_m=[2e-8/resolution]*3)
+    weights = footprint(geometry,[-2e-8,-2e-8,0],[2e-8,2e-8,2e-8])
+    assert sum(w>1e-10 for i,w in weights)==4*resolution**3
+    signals = templates if resolution==1 else [cube_rise(1,0,True),cube_rise(0,1,True)]
+    probe = dict(weights=weights,rise_K=[.003758850306,.004158850306],saturated=False)
+    data = dict(inverse,probes=[probe],rise_K_per_W=[[v/p for v in T] for p,T in signals])
+    result = peak(data)
+    high = result["maximum"]
+    assert abs(high["peak_K"]-(.004613303 if resolution==1 else .005202109))<1e-8
+    power,field = cube_rise(*high["fractions"],refine=resolution==2)
+    assert abs(max(field)-high["peak_K"])<1e-8
+    assert abs(sum(w*field[i] for i,w in weights)-.003958850306)<.00020001
+    print("Fixed physical probe",resolution,high)

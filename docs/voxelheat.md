@@ -424,3 +424,20 @@ peaks and a common reading so the result can be checked.
 3.574 mK。顶层均值几乎不区分两个发热分布。复算脚本按每对
 候选功率重新求解场和温度。这里比较的是指定数值单元上的加权观测，
 没有声称实际仪器达到该空间分辨率。
+
+### Same physical probe across meshes / 固定物理探测范围
+
+`os_photonics.heat_split.footprint(grid,low_m,high_m)` returns weights
+in x-fastest order from rectangular overlap volumes divided by the
+specified volume. Use an axis-aligned box in the bench frame, with
+three lower and three upper coordinates in metres. grid.origin_m is
+the lower corner. Extents must exceed 1e−10 cell widths and remain
+covered (1e−12 cell boundary tolerance). This assumes uniform response
+through the box and piecewise constant cell temperatures.
+
+固定台架范围 [−20,20] × [−20,20] × [0,20] nm，
+总热量 1 nW，体平均温升读数 3.958850306 ±0.2 mK。运行
+`python examples/cube_depth.py`，保持光学解不变。热网格从
+20 nm 加密到 10 nm，探测区域分别覆盖 4 和 32 个单元。
+最高温升上界从 4.613 变为 5.202 mK。因此单凭前一个离散模型
+无法确认满足 5 mK 限值。不能把同一单元编号当作同一物理探头。

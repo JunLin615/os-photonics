@@ -54,6 +54,32 @@ def _edge(line,planes,a,b):
         return x,y,dx,dy,low,high
 
 
+def footprint(grid,low_m,high_m):
+    """Volume-average cell weights for an axis-aligned bench box."""
+    shape = grid["shape"]
+    origin = grid["origin_m"]
+    step = grid["spacing_m"]
+    if not (grid["frame"]=="bench" and all(len(x)==3 for x in (shape,origin,step,low_m,high_m))
+            and all(type(n) is int and n>0 for n in shape)
+            and all(type(v) in (int,float) and isfinite(v)
+                    for values in (origin,step,low_m,high_m) for v in values)):
+        raise ValueError("expected three finite bench coordinates and grid dimensions")
+    axes = []
+    for n,o,h,l,r in zip(shape,origin,step,low_m,high_m):
+        if h<=0 or l>=r:
+            raise ValueError("expected positive spacing and box extent")
+        a,b = (l-o)/h,(r-o)/h
+        if not (-1e-12<=a<b<=n+1e-12):
+            raise ValueError("unresolved or incomplete footprint")
+        a,b = max(0.,a),min(float(n),b)
+        if b-a<1e-10:
+            raise ValueError("unresolved footprint width")
+        axes.append([(j,(min(b,j+1)-max(a,j))/(b-a))
+                     for j in range(int(a),min(n,int(b)+1)) if j<b])
+    return [[x+shape[0]*(y+shape[1]*z),u*v*w]
+            for z,w in axes[2] for y,v in axes[1] for x,u in axes[0]]
+
+
 def _readout(record,response):
     if ("index" in record)==("weights" in record):
         raise ValueError("specify either index or normalized footprint weights")
