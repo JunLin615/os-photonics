@@ -272,3 +272,27 @@ is about 3.5% despite close agreement of the two recoil integrations.
 焦点坐标和相对球心位移符号相反。连续远场反冲积分与离散角积分
 吻合，只能检查给定偶极矩的辐射积分。与独立多极解的差异还包括
 入射投影、体素极化和空间边界误差。
+
+
+## Annular incident and receive modes / 环形照明与接收
+
+Set inner_na separately for the source and optional receiver. Each
+defaults to zero and must be below its own outer na. Use the power
+delivered after obscuration. The solid angle is 2π times the difference
+of the inner and outer polar cosines. The illuminated annulus defines
+collected_W and the matched port. The forward central disk receives
+central_W, part of transmitted_W. The separate receiver projects the
+backward field. Its scan error estimate keeps the outer polar angle
+as an upper bound on integration width and uses the actual annular
+solid angle. A narrow ring can give a loose error estimate.
+
+For the synthetic radial [sphere control](miefocus.md), set na=0.8,
+inner_na=0.4, radial=14, momentum=true and focus_nm=[0,0,−500] for
+a fixed sphere at the origin. Translating the focus this way matches
+the sphere offset +500 nm. At 1 mW the 3 and 5 cell diameter models
+give +0.721 and +0.717 fN compared with +0.712 fN from multipoles.
+Run `node tests/voxfocus.cjs` for this comparison and a single axial
+dipole control. The two spacings provide no general discretization bound.
+
+光源与接收端各自设置内数值孔径，匹配端口沿用光源的环形范围。
+固定球时，焦点移动方向与球相对焦点的位移相反。

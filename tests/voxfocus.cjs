@@ -40,3 +40,26 @@ close(first.balance_error_W,0,1e-14)
   const isolated=solve({...input,momentum:true})
   close(Math.hypot(...isolated.momentum.scattering_first_W),0,1e-30)
 }
+
+{
+  const inner_na=.4,top=Math.sqrt(1-inner_na**2)
+  const pupil={inner_na,na:input.na,basis:'radial'}
+  const a=solve({...input,...pupil,matched:true,radial:14,receiver:{...pupil,source:'synthetic'}})
+  close(a.solid_angle_sr,2*Math.PI*(top-c),1e-14)
+  close(a.incident_origin[2][0],-Math.PI*(Math.acos(c)-input.na*c-
+    Math.acos(top)+inner_na*top)/Math.sqrt(a.solid_angle_sr),1e-13)
+  close(a.central_W/a.scattered_W,(2-3*top+top**3)/4,1e-13)
+  close(a.balance_error_W,0,1e-16)
+  close(a.receiver.power_W,a.matched.reverse.power_W,1e-20)
+  const fractions=[]
+  for(const diameter_cells of [3,5]){
+    const device={wavelength_nm:532,sphere:{diameter_cells,n:[1.5,.01],radius_nm:60}}
+    const r=solve({...input,...pupil,device,focus_nm:[0,0,-500],momentum:true,radial:14})
+    const target=require('../os_photonics/miefocus.cjs')({
+      ...require('../os_photonics/examples.cjs').miefocus,...pupil,axial_scan_nm:[500]
+    }).axial[0].force_N
+    if(!(target>0&&r.momentum.recoil_grid_change_N<1e-26))throw Error('annular momentum')
+    fractions.push(Math.abs(r.momentum.force_N[2]/target-1))
+  }
+  if(!(fractions[1]<fractions[0]&&fractions[1]<.01))throw Error('annular voxel refinement')
+}
