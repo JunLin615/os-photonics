@@ -84,3 +84,27 @@ sample = check_output(cli+["os_photonics","--python-example","pupil_standard"])
 out = json.loads(check_output(cli+["os_photonics.pupil_standard"],input=sample))
 assert out==solve(**json.loads(sample)) and out["status"]=="above"
 print("Example",out["outside_bounds"],out["residual_W"])
+
+# With flat response, a symmetric band gives the same average
+# photon count per watt as a line at its center.
+guard["frames"][1]["T"] = 10000
+band = dict(wavelength_nm=[560,600,640],density_nm=[0,3,0],response_W=10)
+curves = {k:dict(red=[[.4]*3,[1]*3]) for k in "ab"}
+distributed = dict(outside,lines=dict(red=band),responses=curves)
+assert solve(meter=dict(free,core_only=False,outside=distributed),calibration=calibration)==monitored
+for change in (dict(density_nm=[0,0,0]),dict(density_nm=[1,2]),
+               dict(wavelength_nm=[501,600,640]),dict(wavelength_nm=[560,560,640])):
+    bad = dict(distributed,lines=dict(red=dict(band,**change)))
+    try:
+        solve(meter=dict(line_model,outside=bad),calibration=calibration)
+    except ValueError:
+        continue
+    raise AssertionError(change)
+for error in ([.4,1],[[.4,.4],[1]*3],[[.4]*3,[1,1.1,1]],[[.4,1.1,.4],[1]*3]):
+    bad = dict(distributed,responses=dict(curves,b=dict(red=error)))
+    try:
+        solve(meter=dict(line_model,outside=bad),calibration=calibration)
+    except ValueError:
+        continue
+    raise AssertionError(error)
+print("Finite outside spectrum checks passed")

@@ -320,6 +320,47 @@ knot_fractions 为 null，设正的 compensation_nm。给出一至三条已知
 两例均漏掉真实余量。用单格拟合探测响应并保留独立监控时两例均覆盖，
 但宽度超限，第二例跨零。
 
+### Response model for a finite band / 有限带宽的响应模型
+
+```sh
+python benchmarks/pupil_band.py
+python benchmarks/pupil_band.py --export | python -I -m os_photonics.pupil_standard
+```
+
+For a known outside shape in pupil_standard or pupil_meter, use
+wavelength_nm and density_nm arrays in that lines entry. Give increasing
+vacuum wavelengths in nm and relative incident **power per nm** on that
+grid. Keep supports disjoint, including their edges. Each frame supplies
+[efficiency array, contrast array] on the same grid. Interpolate density,
+efficiency and contrast separately and linearly. For unit power, integrate
+the product of density, wavelength and efficiency, then divide by integrated
+density and compensation_nm. Include contrast inside the integral for the
+signed difference before visibility. These polynomial integrals use rational
+arithmetic. response_W and both guard channels must describe this same
+shape averaged by incident power. The frame efficiencies and contrasts
+must be calibrated independently. The shape and these curves are treated
+as fixed. Independent guard counts constrain the total band fraction.
+
+已知带外功率谱形时，lines 条目可给递增真空波长数组 wavelength_nm
+和同网格相对功率密度 density_nm（每纳米）。各带支撑含端点须互不
+相交。逐帧给同一网格上的效率数组和对比度数组。功率密度、效率和
+对比度分别线性插值。总计数响应按密度、波长、效率的乘积积分，再除以
+密度积分和 compensation_nm。差分响应另在积分内乘对比度，随后施加
+可见度。多项式积分用有理数。光学余量 response_W 与监控两路响应均
+按该谱形的入射功率加权。效率与对比度需要独立标定。这里假定谱形及
+带外标定曲线固定，独立监控计数约束该带总功率份额。
+
+In the [synthetic finite-band test](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226874331)
+the references are +.48864 and −.17353 mW. At known core response both
+pass. Substituting the old 690 nm line misses both references. With
+fitted core calibration the finite-band signs hold, but widths .23030
+and .23757 mW exceed .1 mW. These results use supplied film responses.
+
+有限带宽合成算例给定膜系响应，参考值为 +.48864、−.17353 mW。
+已知带内探测响应时均通过。错用旧 690 nm 单线，两例均漏真值。
+拟合带内响应时有限谱带仍能判号，但区间宽 .23030、.23757 mW，
+均超过 .1 mW。
+
 ### From photon counts to an angular film / 从计数到角度分布膜系
 
 ```sh
