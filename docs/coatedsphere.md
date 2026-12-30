@@ -353,3 +353,40 @@ synthetic truth and does not certify hardware or numerical pilot accuracy.
 独立效率界取比。相位导频延后 500 μs，漂移速率界 2 rad/s。高档联合判定
 同号 32、反号 62、未决 66，第二线移相的留出仍全未决。错设同步零暗时
 两线功率比联合覆盖 0/320，总力却全覆盖。此处只考察合成弱量符号。
+
+### Affine dispersion and phase / 连续色散与相位
+
+Use `os_photonics.line_band.averages(**args)` with either input from each
+JSON row of `python -I benchmarks/line_band.py`. All lengths use nm.
+Inputs are integers and decimal strings, indices and their slopes are
+[real, imaginary] pairs. The sphere profile and lab polarization follow
+line_force. The reverse field at the origin relative to the forward field
+is i exp(i(offset_rad + slope x)), x the vacuum wavelength deviation.
+Spectral weights refer to incident power, normalized to unity, with
+irradiance_W_m2 the total forward irradiance. The phase slopes represent
+alternative prescribed models, without interpolation between slopes.
+
+At fixed central wave number use radius R/(1+x/λ₀), multiply the cross
+section by (1+x/λ₀)², and evaluate both indices at x. The force for the
+equal-amplitude drive acquires a cosine factor. On the complex x disk
+of radius D its magnitude multiplier is bounded by cosh(|slope| D).
+The symmetric disk also bounds the reflected analytic continuation
+of conjugate factors. Apply the radial_band Chebyshev remainder to
+this product, with the omitted multipoles bounded on the real interval.
+For half width w the first polynomial mode averages to E[x]/w, bounded
+using centroid_half_nm. Every higher mode is bounded by one in magnitude.
+The direct center and endpoint checks use enclose at physical wavelength
+with different exterior evaluation but shared radial equations.
+
+In this [synthetic study](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8231767134)
+support alone resolves 0/16. With the centroid constraint 6/8 cases
+without dispersion and 2/8 with dispersion guarantee opposite signs.
+Equal endpoint weights actually give the same sign in all four held
+6 rad/nm cases. At ±2 rad/nm with dispersion the endpoint means give
+opposite signs yet the continuous averages remain unresolved.
+The assumed local index slopes have no measured or global causal fit.
+
+合成局部线性色散下，中心波长两侧各 0.05 nm，功率质心误差不超过
+0.0002 nm。质心约束下无色散反号 6/8，有色散 2/8。留出相位斜率
+6 rad/nm 时，两端等重的四项均同号。±2 rad/nm 加色散时两端均值
+反号仍不能保证所有容许谱反号。未验证实测色散或计数可行性。
