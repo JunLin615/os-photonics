@@ -15,3 +15,21 @@ assert infer(**two)["status"] == "incompatible"
 assert infer(**two, shared=False)["status"] == "bounded"
 assert infer(**dict(case, full=1001))["status"] == "unresolved"
 assert infer(**dict(case, full=0))["status"] == "incompatible"
+
+# Equal and opposite offsets cancel in the sum. At each endpoint
+# the required offset lies strictly inside the allowed drift range.
+paired = dict(case, signals=[dict(form, count=v) for v in (41000, 61000)])
+out = infer(**paired, drift=[-.2, .2])
+d, f, a, b = out["mean_intervals"]
+lo, hi = out["interval"]
+assert abs(lo-((a[0]+b[0])/2-d[1])/(f[1]-d[1])) < 1e-12
+assert abs(hi-((a[1]+b[1])/2-d[0])/(f[0]-d[0])) < 1e-12
+assert infer(**paired, drift=[.2, .2])["status"] == "incompatible"
+assert infer(**paired, drift=[-.02, .02])["status"] == "incompatible"
+assert infer(**case, drift=[0])["interval"] == infer(**case)["interval"]
+for drift in ([], [True], [float("nan")]):
+    try:
+        infer(**case, drift=drift)
+    except ValueError:
+        continue
+    raise AssertionError(drift)
