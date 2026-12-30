@@ -15,7 +15,7 @@ def example():
     return dict(source=case["source"], settings=settings, split=1)
 
 
-def assess(*, source, settings, split, radius_ppm=None, rounding=None):
+def assess(*, source, settings, split, radius_ppm=None, rounding=None, phase=False):
     """No exit claim unless one history has been independently rechecked."""
     if not isinstance(source, str) or not source.strip() or not isinstance(settings, dict):
         raise ValueError("provide provenance and gate settings")
@@ -27,6 +27,10 @@ def assess(*, source, settings, split, radius_ppm=None, rounding=None):
                   initial="film and support in [300,320] K at time zero",
                   scope="parsed gate inputs, no acquisition or material errors beyond supplied budgets",
                   physical_front_peak_K=None, limit_s=None)
+    if type(phase) is not bool or (phase and radius_ppm is None):
+        raise ValueError("optical phase correction requires an explicit thermal radius")
+    if phase:
+        report["input"]["phase"] = True
     if radius_ppm is not None:
         if type(radius_ppm) is not int or not 0 <= radius_ppm < 10**6:
             raise ValueError("invalid thermal factor radius")
@@ -58,7 +62,7 @@ def assess(*, source, settings, split, radius_ppm=None, rounding=None):
             result = shutter(**settings)
         else:
             from .guided_layer_band import layer_shutter
-            result = layer_shutter(radius_ppm=radius_ppm, **settings)
+            result = layer_shutter(radius_ppm=radius_ppm, phase=phase, **settings)
     except ModuleNotFoundError as exc:
         if exc.name not in ("numpy", "scipy", "flint"):
             raise
