@@ -571,3 +571,36 @@ coarse grid near cutoff. Check this before using the widths.
 
 TM 吸收仍相差约 0.0181 nm。这里的功率按基底内入射辐照度归一，不能用
 倏逝场在界面处的法向净功率作分母。未考虑玻璃背面或仪器光瞳。
+
+### Coherent glass pupil on the lattice / 基底侧相干差分解
+
+Use the same bins as [subfocus](subfocus.md). With substrate_n and
+incidence_side="substrate", omit angle_deg and pass e.g.
+
+```json
+{"glass_pupil":{"source":"synthetic","power_W":0.001,"panels":3,
+  "focus_nm":[0,0],"pupil":[{"range_deg":[30,58],"amplitude":[1,0]}]},
+ "escape_panels":3,"extra_fill":true}
+```
+
+power_W covers the modeled invariant length. Set glass_pupil.panels
+independently of escape_panels. The first integrates coherent incident
+amplitudes, the second integrates scattered radiation. Both should be
+refined, especially for long focus offsets. No incident quadrature
+convergence is implied by linear solver status. The source is referenced
+to the lattice phase at focus_nm in uninterrupted glass.
+
+For incident substrate angle θ the tangential phase ξ=m k h sin θ.
+Split at the discrete critical angle. The normal bond flux uses sin ζ
+with ζ the positive glass normal phase increment. Parseval in ξ requires
+multiplying the continuum amplitudes by √[(dξ/dθ)/sin ζ]. For the
+coherent cross term the Fourier Jacobian cancels with the integration
+measure and bond flux cancels the outgoing pole. Use beam.ports with
+escape_panels to get background, scattered, interference and total watts
+on both sides. optical_theorem_W compares work with the two cross terms.
+balance_W includes the difference between infinite-lattice radiation and
+finite-boundary flux. The two diagnostics test different errors.
+
+运行 `python benchmarks/open_plate.py`。两侧反相 TE 照明下，10 nm 与 5 nm
+差分网格吸收为 1.969 和 2.449 nW，对应积分方程为 1.960 和 2.446 nW。
+有限宽度、入射相干性和数值离散均会影响暗区结果。两法差异不是误差界。

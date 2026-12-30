@@ -316,7 +316,7 @@ module.exports.normalLattice=(input,readout)=>open2d(input,readout);
 module.exports.angular=(input,beam)=>open2d(input,null,beam);
 function open2d({wavelength_nm,pitch_nm:h,disk,indices,background_n:nb=1,
     angle_deg=0,polarization="TE",directions=128,padding_cells:pad=6,pml_cells:pml=12,
-    incidence_side='host',escape_panels,extra_fill=false,substrate_n:ns,gap_nm=0,absorption,pml_strength=3,rtol=1e-8,max_iterations=500},readout,beam) {
+    glass_pupil,incidence_side='host',escape_panels,extra_fill=false,substrate_n:ns,gap_nm=0,absorption,pml_strength=3,rtol=1e-8,max_iterations=500},readout,beam) {
   if (absorption!==undefined && (typeof absorption?.source!=="string" ||
       !absorption.source.trim() || !positive(absorption.incident_W_m2) ||
       !positive(absorption.length_y_m) || !Array.isArray(absorption.center_m) ||
@@ -348,6 +348,14 @@ function open2d({wavelength_nm,pitch_nm:h,disk,indices,background_n:nb=1,
   const k0=tau/wavelength_nm, k=k0*nb, step=k*h;
   if (!positive(step*step)) throw Error("unresolved optical scale");
   const plate=supported?require('./openplate.cjs')(ns/nb,step,angle_deg,tm,height,gap,incidence_side==='substrate'):null;
+  if(glass_pupil!==undefined) {
+    if(incidence_side!=='substrate'||angle_deg!==0)
+      throw Error('Use substrate incidence without a separate angle for glass_pupil');
+    const beam=require('./latticepupil.cjs')(glass_pupil,ns/nb,step,h,tm,height,gap,(width+2)*(height+2));
+    plate.incident=beam.field;
+    plate.illumination=beam.rays;
+    plate.background=beam.background;
+  }
   let maxIndex=ns??nb;
   const cells=indices.map((row,z)=>row.map((index,x)=>{
     const pair=typeof index==="number"?[index,0]:index;
@@ -494,8 +502,24 @@ function open2d({wavelength_nm,pitch_nm:h,disk,indices,background_n:nb=1,
   if (!Number.isFinite(flux_balance_error_nm)||(!plate&&!Number.isFinite(balance_error_nm)))
     throw Error("unresolved flux");
   if(plate&&escape_panels!==undefined) {
-    const escape=require('./plateescape.cjs')(list,step,k,ns/nb,tm,height,gap,escape_panels);
+    const escape=require('./plateescape.cjs')(list,step,k,ns/nb,tm,height,gap,escape_panels,plate.illumination);
     diagnostics.escape={...escape,minus_flux_nm:escape.scattering_nm-flux_scattering_nm};
+  }
+  if(glass_pupil!==undefined) {
+    const factor=glass_pupil.power_W*ns/wavelength_nm;
+    const absorbed_W=absorption_nm*factor;
+    if(!Number.isFinite(factor+absorbed_W)||!(factor>0))throw Error('Invalid pupil power scale');
+    diagnostics.beam={absorbed_W,cell_absorbed_W:cells.map(row=>row.map(c=>c.loss*factor)),
+      flux_scattered_W:flux_scattering_nm*factor,extinction_W:extinction_nm*factor};
+    if(diagnostics.escape) {
+      const e=diagnostics.escape,P=glass_pupil.power_W;
+      const side=(background,scattered,cross)=>({background_W:P*background,
+        scattered_W:scattered*factor,interference_W:P*cross,total_W:P*(background+cross)+factor*scattered});
+      const upper=side(1-plate.background.bare_reflected,e.upper_nm,e.interference.upper);
+      const lower=side(plate.background.bare_reflected,e.ordinary_nm+e.supercritical_nm,e.interference.lower);
+      diagnostics.beam.ports={upper,lower,balance_W:P-upper.total_W-lower.total_W-absorbed_W,
+        optical_theorem_W:extinction_nm*factor+upper.interference_W+lower.interference_W};
+    }
   }
   if(plate)return {...diagnostics,substrate_n:ns,gap_nm,background:plate.background,
     [tm?"Hy":"Ey"]:cells.map(row=>row.map(c=>c.field)),
