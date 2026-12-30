@@ -750,3 +750,62 @@ complex residual (4.47+0.969i)×10⁻¹⁴ m. Synthetic holdout only.
 参考模减尾界并以零为下限，预算为 5% 加 1e−22 米。七个新留出频点三通道
 同时达到预算的次数为原始 0、直接外推 3、对齐外推 6。1.75 倍基频的热
 响应仍未通过。只覆盖合成算例。
+
+### Coherent spatial readout / 空间相干读出
+
+```python
+from os_photonics.guided_fringe import guided_fringe
+a = dict(weights=[.5,.5], static_m=[0,1e-9], modulation_m=[2e-9,3e-9j])
+b = dict(weights=[1], static_m=[0], modulation_m=[0])
+out = guided_fringe(arm_a=a, arm_b=b, wavelength_nm=633, bias_turns=.13,
+                    sidebands=16, harmonics=3)
+print(out["dark"], out["rejected"], out["port_tail"])
+```
+
+Use two equal-power, coherent, polarization-matched arms with scalar
+phase-only modulation. Each weight is a nonnegative quadrature share of
+the normalized probe mode intensity. Supply static path d and peak
+complex path u with displacement already doubled for reflection. Use the
+same clock in both arms. For vacuum k=2π/λ, project each local field
+
+    exp(i k [d + Re(u exp(iΩt))])
+
+onto the original probe mode. Average its Fourier coefficients
+exp(ikd) iⁿ Jₙ(k|u|) exp(in arg u) over the arm. Add the bias to B
+in turns. Dark and bright fractions are |A∓B|²/4. Rejected power is
+the complement from modes outside the two projections. For each
+fraction, `dc` is the time mean and `peak` lists complex amplitudes
+at +Ω through the requested harmonic under the same real-part convention.
+
+`sidebands=N` retains −N…N in each field. For z=max(k|u|)/2 bound the
+two omitted sides by twice z^(N+1)/(N+1)! divided by 1−z/(N+2), using
+the real-argument Bessel bound. Increase N if the ratio reaches one.
+For the mean of the two field bounds δ, the per-port power error is
+at most δ(2+δ). The peak harmonic limit doubles this. Rejected power
+uses the sum of port limits. These analytic estimates exclude spatial
+quadrature, input and floating-point errors.
+
+[Plan](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224765168).
+Run `python -I tests/guided_fringe.py` and `python examples/guided_fringe.py`
+in the rectangular example environment. The latter uses the same rectangles,
+60× reference DC and 48× peak AC loads at 0.95,1.70,1.75,2.21,2.97,3.03
+times F0, 633 nm and +0.13 turn on B. At 256 spatial orders, 16² Gauss
+nodes per arm and ±40 sidebands the 128-order and 24²-node checks pass
+0.2% plus 2e−8. A 512-time direct calculation agrees within 1e−11.
+The two mean paths meet 1% plus 1e−7 for dark DC and fundamental in 6/6
+cases but for second and third harmonics in only 1/6 each. This tests
+a prescribed synthetic linear response with constant properties. It
+does not establish achievable temperature, deformation or detector noise.
+
+两臂等功率、相干、偏振一致，假设只调相。各臂权重为归一化探针模强度的
+积分份额。静态与复峰值光程均已含反射往返因子。使用同一时钟，按上式
+先对局部场投影再干涉，B 臂另加静态偏置。输出暗端、亮端与未投影到
+探针模的功率占比，分别给出直流均值与从基频起的峰值复振幅。
+每侧保留 N 阶，按贝塞尔函数界估计省略边带。每端口直流误差界为
+δ(2+δ)，峰值界加倍，未投影功率用两端口界之和。未含空间积分、输入与舍入误差。
+
+按上方命令复算。两臂各取 16² 点，256 阶空间模，场边带 ±40 阶。
+128 阶与 24² 点复查均通过，每周期 512 点直接计算的差异小于 1e−11。
+按 1% 加绝对 1e−7 的暗端占比预算，直接采用两臂平均光程时直流与基频
+均为 6/6，二次与三次谐波均为 1/6。仅为常物性线性合成对照，未验证
+实际温度、形变可行性或探测器噪声。
