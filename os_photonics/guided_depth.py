@@ -10,7 +10,6 @@ def depth_intervals(*, source, observed, heat, force, force_ranges, upper, error
     as one number per complex row. All responses use the same reference.
     """
     import numpy as np
-    from scipy.optimize import linprog
 
     def array(v, complex_ok=False):
         a = np.asarray(v)
@@ -38,7 +37,15 @@ def depth_intervals(*, source, observed, heat, force, force_ranges, upper, error
     A = np.vstack([a.real, -a.real, a.imag, -a.imag])
     B = np.r_[b.real+eps, -b.real+eps, b.imag+eps, -b.imag+eps]
     lo, hi = np.r_[np.zeros(n), ranges[:, 0]], np.r_[cap, ranges[:, 1]]
-    unit = np.r_[np.ones(n), np.zeros(f.shape[1])]
+
+    return _solve(source, A, B, lo, hi, n, np.arange(n) < n//2, (np.arange(n)+.5)/n)
+
+
+def _solve(source, A, B, lo, hi, n, outer, depth):
+    import numpy as np
+    from scipy.optimize import linprog
+
+    unit = np.r_[np.ones(n), np.zeros(len(lo)-n)]
 
     def separated():
         # Seek a Farkas witness. For any feasible v, the dual bound for
@@ -72,8 +79,8 @@ def depth_intervals(*, source, observed, heat, force, force_ranges, upper, error
         return dict(lower=float(bound), fractions=v[:n].tolist(), drives=v[n:].tolist())
 
     result = dict(source=source, status="bounded")
-    for name, weights in (("outer_half", np.arange(n) < n//2), ("depth", (np.arange(n)+.5)/n)):
-        c = np.r_[weights, np.zeros(f.shape[1])]
+    for name, weights in (("outer_half", outer), ("depth", depth)):
+        c = np.r_[weights, np.zeros(len(lo)-n)]
         low, high = endpoint(c), endpoint(-c)
         if low is None or high is None:
             return dict(source=source, status="incompatible" if separated() else "unresolved")
