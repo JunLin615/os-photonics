@@ -268,3 +268,100 @@ margins stay below 1.799e−22 N. All gains and offsets remain fixed.
 高阶正则波用幂级数和几何尾界计算。安装见证的两球半径各自独立变化
 ±0.0001 nm，分别用 32 段覆盖。原增益、指向和折射率固定，合成力
 与全部振幅仍相容，且两球轴向力异号。该范围未代表实际半径公差。
+
+## Uniform-family conditional force / 均匀球族条件力界
+
+This [independent replay](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8223405827)
+uses the installed slit_direction example at 90° with common pointing,
+one gain per group and ±i reverse amplitudes. No force measurement is
+used. The weights were selected retrospectively. Input decimals are
+held fixed. With python-flint 0.9.0 run
+
+```python
+import json, subprocess, sys
+from decimal import Decimal
+from os_photonics.conditional_force import upper
+raw = subprocess.check_output([sys.executable, "-I", "-m", "os_photonics",
+                               "--python-example", "slit_direction"])
+case = json.loads(raw, parse_float=Decimal)
+print(upper(**case, multiplier_N="7.851853078648877e-19"))
+```
+
+Alternatively pipe the example JSON with a top-level multiplier_N into
+`python -m os_photonics.conditional_force`. Use a single thread and a
+FLINT series cap of at least three. The method requires positive slit
+half width and a positive common offset limit, free gain groups,
+passive index disk, and analytic ratio conditions below. Unresolved
+arithmetic or unsupported inputs raise exceptions. Independent
+differential angle and relative gain budgets and observation_error
+must be supplied, even if zero.
+
+### Independent multipoles
+
+Use ψ_l = z j_l(z) and the ratios R_l = ψ_l/ψ_(l−1). Compute
+
+    R_l = z / (2l+1 − z R_(l+1)).
+
+Here z is either the exterior size or the product with the index.
+Every Taylor calculation uses a real line parameter t through the
+chosen domain point. Require the sum of absolute coefficients of z(t)
+to be below 4, so |z|<4 even on the complex unit disk. For l=31,32
+the normalized regular series differs from one by at most
+exp(8/65)−1. Thus
+
+    |R_32| ≤ (4/65) exp(8/65) / (2−exp(8/65)) < 1/8.
+
+Cauchy's estimate bounds all three initial Taylor coefficients by 1/8.
+Use complex boxes covering this disk to start the descent. Reconstruct
+regular exterior waves by multiplying the ratios from sin(x), use
+upward recurrence for χ and match the interior logarithmic derivative.
+Use ball series through degree two for all retained-order operations.
+Conjugation acts coefficientwise along the real path. The omitted
+orders use the energy and exterior bounds above over the whole family.
+
+### Bounding the projected objective
+
+Normalize weights so Σ|w|=1. Let y_i be nominal data, S_i the retained
+slit amplitudes with common pointing and unit gain. For a nonnegative
+multiplier λ enclose the single real objective
+
+    J = F_retained + λ Re Σ w_i (S_i − y_i).
+
+A compatible force is at most J plus the force tail and λ times the
+receiver allowances. Keep the radius, two index coordinates and
+common pointing as four real variables scaled by their budgets.
+For J at the centre and gradient g, bound the linear change by
+|g₁| + hypot(g₂,g₃) + |g₄|, using the complex disk. For the second
+derivatives enlarge that disk to a square. The interval Taylor
+coefficient Q(v) bounds vᵀ Hess(J) v / 2 everywhere in the box.
+Use the sum of absolute bounds for Q(e_i) and, for each i<j,
+Q(e_i+e_j)−Q(e_i)−Q(e_j). This bounds the Taylor remainder on every
+segment from the centre. Differentiating the combined objective
+retains cancellations between force and projected observations.
+
+Charge the group gain radius against each grouped weighted amplitude
+at the centre plus its maximum first-order change from derivative
+intervals covering the domain. For differential pointing use each
+weighted field's derivative over the enlarged angular interval.
+For differential gain use the full field magnitude including angle
+drift and tail. Multiply these latter allowances and the field tail
+by the maximum group gain modulus. Add the original residual limit,
+observation allowance and numerical margin. All error charges enter
+with a positive sign.
+
+Run `python -I tests/conditional_force.py` for independent cylindrical
+Bessel values and finite-difference checks of both Taylor orders.
+Run `python -I benchmarks/conditional_force.py` for the fixed study.
+The zero multiplier gives an upper bound of 3.265e−22 N. With the
+specified multiplier the upper bound is below **−1.6596e−23 N**.
+This is conditional on compatibility within this uniform sphere family.
+It establishes neither existence nor a bound for other index profiles.
+The [free-pointing witness](#slit-and-gain--狭缝与增益) uses different
+calibration constraints.
+
+90° 的四个合成读数采用原先事后选出的权重和同一指向约束，组间
+增益可独立变化。用正则球函数比值向下递推和二阶球级数，直接约束
+轴力与加权振幅残差之和。在中心点保留折射率圆盘约束，二阶余项用
+外接方盒。计入指向差、增益差、观测误差、原裕量和遗漏阶之后，给定
+非负乘子使条件力上界严格为负。未证明存在相容候选，不能推广至任意
+渐变球或独立指向标定。
