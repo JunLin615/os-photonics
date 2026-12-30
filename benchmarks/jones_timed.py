@@ -9,7 +9,7 @@ from os_photonics.jones_table import KEYS, export, solve
 from voxel_jones import SHIFT
 
 
-def trial(r, w, data_set, scale, ratio, control, pilots=False):
+def trial(r, w, data_set, scale, ratio, control, pilots=False, shared=False):
     true, inputs, responses, exact = data_set
     fitted, bounds, checks = {}, {}, {}
     t = np.arange(18)
@@ -25,13 +25,15 @@ def trial(r, w, data_set, scale, ratio, control, pilots=False):
             result = recover(**data, repeat=[ratio, *anchors[0][1:]])
         else:
             result = timed(**data, times_s=t[1:-1].tolist(), power_ratio=ratio, anchors=anchors,
-                           curvature=2*error if control == "bounded" else 0)
+                           curvature=2*error if control == "bounded" else 0, shared=shared)
         fitted[k], bounds[k] = result["matrix"], result["operator_error"]
         diff = np.linalg.norm(fitted[k]-true[k], ord=2)
         held = [bool(abs(np.vdot(v, fitted[k]@v).real-ref[k]) <= 2*bounds[k]+tol)
                 for v, ref in zip(inputs, responses)]
         checks[k] = dict(anchors=anchors, readings=data["readings"].tolist(), error=error,
                          matrix=bool(diff <= bounds[k]), difference=diff, held=held)
+        if shared:
+            checks[k]["separate_error"] = result["separate_error"]
         if pilots:
             probes = []
             for time in (8.5, .5):

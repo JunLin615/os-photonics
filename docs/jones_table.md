@@ -167,3 +167,29 @@ times a single reading error.
 按线性插值余项扩大误差。两种导频时刻各排除 48 个二次案例，
 仿射案例无误排。给定真实曲率上界后全部覆盖，但 36 个侧带范围
 均不能排零，最大谱范数预算超过单次误差的 1130 倍。
+
+### Shared drift weights / 共享读数系数
+
+Set `shared=True` in timed() to combine the weights of each raw
+reading in each real coefficient of the Hermitian matrix. The
+coefficient's weights c annihilate affine functions of time. For a
+twice differentiable drift, the remaining bias is bounded by K
+times the integral of the absolute Peano kernel
+
+    sum_i c_i max(t_i − s, 0).
+
+Integrate each linear segment, splitting at a zero if necessary.
+This calculation uses fractions and includes matrix conversion
+error. The returned separate_error retains the previous budget.
+Different matrix entries are still bounded separately.
+
+Run `python benchmarks/jones_peano.py` for the
+[registered comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234991009).
+All previous coverages are retained. For the quadratic cases the
+new budgets are smaller by factors 2.28 to 5.29, but no sideband
+interval excludes zero. For affine cases 9/36 now exclude zero.
+
+启用 shared 后，对每个矩阵实系数先合并同一读数的权重，再用
+分段线性 Peano 核绝对值积分传播曲率上界。二次漂移下预算缩小
+2.28 至 5.29 倍，保持原覆盖但侧带仍全部含零。仿射漂移下侧带
+排零增至 9/36。矩阵各项间的相依性仍未联合利用。

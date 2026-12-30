@@ -47,3 +47,12 @@ assert check["status"] == "incompatible" and check["curvature_lower"] == "2"
 curved = dict(settings, readings=[34+4*t+t*t for t in range(1, 17)])
 fit = timed(**curved, anchors=quadratic, curvature=2)
 assert np.linalg.norm(fit["matrix"]-np.eye(4), ord=2) <= fit["operator_error"]
+
+from fractions import Fraction
+from os_photonics.jones_probe import _peano
+
+assert _peano([0, 1, 4], [Fraction(-3, 4), 1, Fraction(-1, 4)]) == Fraction(3, 2)
+assert _peano([0, 1, 2, 3], [1, -3, 3, -1]) == Fraction(3, 2)
+assert timed(**settings, anchors=anchors, shared=True)["operator_error"] == 0
+out = timed(**curved, anchors=quadratic, curvature=2, shared=True)
+assert np.linalg.norm(out["matrix"]-np.eye(4), ord=2) <= out["operator_error"] < out["separate_error"]
