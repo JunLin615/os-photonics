@@ -5,7 +5,7 @@ def reset_weight(decay, span):
     """Normalized first-order reset readout. Inputs are rate*width and width/tau."""
     import numpy as np
     x = np.asarray(decay, float)
-    if not 0 < span < np.inf or not np.all((x >= 0) & (x < np.inf)):
+    if not np.all((span > 0) & (span < np.inf)) or not np.all((x >= 0) & (x < np.inf)):
         raise ArithmeticError("unresolved detector scale")
     delta = abs(x-span)
     ratio = np.divide(-np.expm1(-delta), delta, out=np.ones_like(delta), where=delta != 0)
