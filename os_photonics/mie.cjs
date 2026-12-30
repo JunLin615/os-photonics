@@ -373,3 +373,5 @@ function heatRings(count,R,k,x,m,L,counter,I,target,Q,U){
     cross_xy_nm2:total_W?xy/total_W:null,
     second_xy_nm2:total_W?[xx/total_W,yy/total_W]:null}
 }
+
+module.exports.pair=pair

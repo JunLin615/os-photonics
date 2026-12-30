@@ -1,0 +1,31 @@
+'use strict'
+const radial=require('../os_photonics/radialSphere.cjs')
+const mie=require('../os_photonics/mie.cjs')
+const coated=require('../os_photonics/coatedsphere.cjs')
+const q={"wavelength_nm":532,"source":"synthetic","force_irradiance_W_m2":1000,"counter":{"amplitude":[0,1]},"layers":[{"outer_nm":142.08,"n":[1.5,0.01]}]}
+function near(x,y,tol){if(!(Math.abs(x-y)<=tol))throw Error([x,y,tol].join(' '))}
+const target=mie({wavelength_nm:532,radius_nm:142.08,n:[1.5,.01],max_order:12,
+  force_irradiance_W_m2:1000,counter:q.counter}).standing
+const a=radial({...q,steps:16}).standing,b=radial({...q,steps:64}).standing
+near(b.longitudinal_N,target.longitudinal_N,1e-28)
+near(b.scattered_first_nm2,target.scattered_first_nm2,.001)
+if(Math.abs(a.longitudinal_N-target.longitudinal_N)<10*Math.abs(b.longitudinal_N-target.longitudinal_N))
+  throw Error('Radial refinement failed')
+const c=coated({wavelength_nm:532,core_radius_nm:32,radius_nm:60,
+  core_n:[1.7,.03],shell_n:[1.3,.01]})
+const result=radial({...q,counter:undefined,steps:64,
+  layers:[{outer_nm:32,n:[1.7,.03]},{outer_nm:60,n:[1.3,.01]}]}).standing
+for(const key of ['scattering_nm2','absorption_nm2'])near(result[key],c[key],3e-6)
+for(const key of ['S1','S2'])for(let i=0;i<2;i++)
+  near(result.angular[1][key][i],c.angular[1][key][i],1e-8)
+const graded={"wavelength_nm":532,"source":"synthetic","force_irradiance_W_m2":1000,"counter":{"amplitude":[0,1]},"layers":[{"outer_nm":70,"n":[1.6,0.01]},{"outer_nm":142,"n":[1.6,0.01],"outer_n":[1.35,0.02]}],"task":"radialsphere"}
+const split={...graded,layers:[graded.layers[0],{outer_nm:106,n:[1.6,.01],outer_n:[1.475,.015]},
+  {outer_nm:142,n:[1.475,.015],outer_n:[1.35,.02]}]}
+near(radial({...graded,steps:64}).standing.longitudinal_N,
+     radial({...split,steps:64}).standing.longitudinal_N,2e-27)
+for(const change of [{steps:0},{layers:[{outer_nm:10,n:1,outer_n:2}]},
+                     {layers:[{outer_nm:100,n:[1,-.1]}]},{radius_nm:10}]){
+  let rejected=false
+  try{radial({...q,...change})}catch{rejected=true}
+  if(!rejected)throw Error('Accepted unsupported profile')
+}

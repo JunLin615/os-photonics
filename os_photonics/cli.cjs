@@ -163,6 +163,7 @@ const kernels = {
   voxel: () => require("./voxel.cjs"),
   pupilheat: () => require("./pupilheat.cjs"),
   profile: () => require("./profile.cjs"),
+  radialsphere: () => require("./radialSphere.cjs"),
   mie: () => require("./mie.cjs"),
   pupil: () => require("./pupil.cjs"),
   coupler: () => require("./coupler.cjs"),
