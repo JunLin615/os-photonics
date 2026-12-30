@@ -718,3 +718,38 @@ agree. Check balanced endpoint lines and the center line separately.
 固定半径，用功率谱的一阶矩限制恢复平均力反号。三档带宽的两对合成
 模型均通过，逐波长反号仍无保证。重心需独立标定，光子计数不能直接
 充当功率权重。
+
+### Phase variation across the spectrum / 频谱内相位变化
+
+For the same passive spherical object, mirror the beam axis to
+exchange two incident amplitudes U,V. The axial force changes sign.
+Their common lab polarization stays fixed. The time-averaged stress
+is a real Hermitian quadratic in U,V. Antisymmetry leaves only
+|U|²−|V|² and Im(U*V), with real coefficients. Thus for U=1 and
+V=i exp(iδ), F(δ)=cos(δ) F(0). Here F(0) denotes **zero phase error**
+with both beams on.
+
+Pass the force_N and centroid_N balls from a counter=(0,1) study
+as support_N and average_N to radial_band.phase_bounds, with a
+nonnegative error_rad. A common unknown phase multiplies the average
+by one cosine interval. For wavelength-dependent errors, enclose
+the cosine by m±r. The average is in m average_N ± r max|support_N|.
+This keeps the first moment cancellation only in the central term.
+It does not require independent phases at different wavelengths.
+
+Run `python -I tests/phase_band.py` and `python benchmarks/phase_band.py`
+for the [fixed experiment](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8231375122).
+The benchmark checks the phase law separately at 532 nm by finite
+surface integration and angular quadrature for the same 256 layers.
+
+All 36 monochromatic phase checks pass within 1e−28 N.
+At centroid uncertainty 0.0002 nm a common phase preserves opposite
+mean force signs in 24/24 trials. With arbitrary spectral variation
+only 18/24 are certified. For each remaining case, shifting just one
+of two equally weighted endpoint lines gives a same-sign witness.
+These occur at half width 0.01 nm and error 0.6 rad, and half width
+0.05 nm and errors 0.3 or 0.6 rad, for both pairs.
+
+等振幅下公共相位误差只给平均力乘余弦因子。若各波长误差不同，
+任意谱形的平均力反号保证从 24 项降到 18 项。余下六项都有端点
+等功率双线的反例。只有相位变化，仍未考虑色散和振幅误差。
