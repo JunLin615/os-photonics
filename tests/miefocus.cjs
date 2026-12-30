@@ -52,3 +52,16 @@ for(const basis of ['radial','azimuthal']){
   close(full.axial[0].absorbed_W,full.axial[2].absorbed_W,1e-19)
   if(!(full.axial[0].force_N>0&&full.axial[2].force_N<0))throw Error('axial phase sign')
 }
+
+for(const basis of ['radial','azimuthal']){
+  const q={...example,basis,axial_bracket_nm:[0,500]}
+  const b=mie(q).axial_bracket
+  if(b.status!=='unique_discrete'||!b.restoring)throw Error('axial bracket')
+  const [x,y]=b.root_nm
+  const direct=mie({...example,basis,axial_scan_nm:[0,500,x-.001,y+.001]}).axial
+  for(let i=0;i<2;i++)close(direct[i].force_N,b.endpoint_N[i],1e-26)
+  if(!(direct[2].angular_force_N>0&&direct[3].angular_force_N<0))throw Error('root sign')
+  const slope=(direct[3].force_N-direct[2].force_N)/(y-x+.002)
+  if(!(slope>=b.slope_N_nm[0]&&slope<=b.slope_N_nm[1]))throw Error('slope range')
+  if(mie({...q,n:1}).axial_bracket.status!=='unresolved')throw Error('dark object')
+}

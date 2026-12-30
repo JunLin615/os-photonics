@@ -167,3 +167,36 @@ continuum control at nanometre scale, without a transport validity claim.
 球心固定，移动焦点。以同一组三维热网格分别检查吸收功率、缺失弧段、
 源质心和热面均温。此例采用均匀导热方块，未描述真实纳米界面。
 倾斜圆环恰有三分之一落在分界面上方，裁去对应网格后拒绝输出热源场。
+
+## Continuous axial interval in a discrete pupil / 离散光瞳的连续轴向区间
+
+Optionally set axial_bracket_nm to [0,500] for the vacuum example.
+The same scan position limits apply. Use at most one million
+nodes² × orders. Inspect axial_bracket.status before reading root_nm.
+This test is separate from axial_scan_nm and uses no fitted force curve.
+
+Expand C and S as finite sums over directions with phases k z μᵢ.
+Compute the incident first moment directly with μᵢ, and use the
+adjacent-order relation for scattered recoil. Collect diagonal terms
+and combine conjugate pairs. The axial force is then
+
+    F(z) = dc + Σ Re[bᵢⱼ exp(i wᵢⱼ z)],  wᵢⱼ = k(μⱼ−μᵢ).
+
+The triangle inequality bounds |F″| by Σ |bᵢⱼ| wᵢⱼ² everywhere.
+On each equal panel extend the midpoint slope by this bound times
+half the panel width. Double up to 64 panels. Require opposite endpoint
+signs and a strict common derivative sign, then bisect. A decreasing
+crossing is labeled restoring along z alone. N/nm is used for slopes.
+The floating-point guard uses 10⁻¹¹ times the summed magnitudes for force
+and that value times k for slope. It is not directed rounding.
+
+Run `python benchmarks/focused_sphere.py`. The finite sums have unique
+decreasing crossings near 439.2575 nm radial and 175.7252 nm azimuthal
+over [0,500] nm. Increasing nodes from 32 to 48 and adding four orders
+retains both rounded values. The azimuthal check on [0,700] nm remains
+unresolved because its derivative enclosure includes zero. A failure
+to prove monotonicity need not indicate multiple roots.
+
+区间只控制给定离散模型中采样点之间的变化。根区间宽度不包含光瞳
+离散、多极截断、材料或几何误差。轴向负斜率不能推出横向稳定性、
+动态稳定性或实际位置精度。
