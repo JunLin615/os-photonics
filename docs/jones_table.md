@@ -106,3 +106,31 @@ gives 0/16, 0/32 and 0/48 at each ratio.
 变化，就可估计共同加性偏置。其不确定度只需加入对角项。两功率
 越接近，误差放大越强。三档复测均恢复恒偏例的全部覆盖，复测时
 偏置再漂移 32 倍误差则三档都完全漏覆盖。
+
+### Linear drift during acquisition / 采集期间的线性漂移
+
+Use `jones_probe.timed` with squared_norm, readings and errors as
+above, adding times_s for the 16 observations, power_ratio and two
+anchors. Each anchor is [time_s, reading, absolute error]. Both repeat
+the first state at the same known lower power and bracket all 16 times.
+Assume a constant response matrix and an additive bias affine in time.
+The difference of the anchor readings determines the slope. Subtract
+the slope times elapsed time from the first main reading before using
+the low-power offset equation. Combine coefficients of each reading
+before taking absolute values. Remaining errors across corrected
+records are enclosed separately. The returned initial and slope_per_s
+are exact fraction estimates relative to the first anchor.
+
+Run `python benchmarks/jones_timed.py` for
+[the registered test](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234922998).
+With linear drift, the three ratios together cover 48/48 matrices,
+96/96 held readings and 144/144 extrema pairs. A single anchor gives
+0/48, 16/96 and 135/144. Unmodeled quadratic drift gives 0/48, 16/96
+and 144/144. Containing the response extrema can miss substantial
+errors for individual input states.
+
+在全部采集之前和之后各以相同低功率复测第一态。假设矩阵恒定，
+加性偏置随时间线性变化。用两次读数求斜率，再校正首个高功率读数
+并估计初始偏置。线性漂移下全部覆盖。若偏置另有未建模二次漂移，
+144 个极值对仍全部覆盖，48 个矩阵却全部漏覆盖，96 个留出读数
+仅覆盖 16 个。极值范围不能代替具体入射态的读数核对。
