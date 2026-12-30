@@ -864,3 +864,58 @@ original fringe calculation tests a mathematical readout only.
 超过本例假定的 25 K 温升预算。千分之一功率全部满足。百分之一功率按
 登记的 64 阶规则均未决，128 阶对照上界均低于 25 K。该预算仅为示例，
 原干涉结果仅检验数学读出，未给出真实材料适用范围。
+
+### Finite gates and shared clock / 有限曝光和共用时钟
+
+```python
+from os_photonics.guided_gates import gate_means, clock_regions
+# Reuse the two arms above. Keep every power harmonic.
+s = guided_fringe(arm_a=a, arm_b=b, wavelength_nm=633, bias_turns=.13,
+                  sidebands=16, harmonics=32)
+windows = [[0., .25], [.25, .5]]
+print(gate_means(fringe=s, port="dark", windows=windows, offset=.01))
+dark = dict(windows=windows, intervals=[[.1,.2],[.1,.2]],
+            leakage=[0.,1e-5], absolute_error=1e-6)
+print(clock_regions(fringe=s, channels={"dark": dark},
+                    offset_cycles=[-.1,.1], subdivisions=128))
+```
+
+Supply exposure endpoints and common additive clock shift in cycles.
+Each peak coefficient at n is multiplied by sinc(n times width) and
+rotated by n times the center phase. The exposure mean has the same
+absolute field truncation allowance as DC. For simultaneous fraction
+intervals, include a nonnegative additive leakage range and an absolute
+fraction allowance per port. `clock_regions` applies a derivative bound
+2π Σ n |gated coefficient| times half the clock cell width. A cell is
+discarded when any channel or gate is incompatible throughout. An empty
+union excludes the hypothesis under the assumptions. Surviving cells
+give only outer limits. Leakage and residuals may vary within bounds.
+Use synchronized exposures and propagate count uncertainty separately.
+
+[Registered trial](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224913940).
+Run `python -I tests/guided_gates.py` and `python examples/guided_counts.py`.
+Use the preceding case at 0.001× loads with zero bias. Eight bins per
+period share an offset within ±0.01 cycle. Each channel gets a simultaneous
+reference and blocked counts at four times the duration. Use
+`count_limits` with a 5% family risk over all 192 synthetic Poisson
+frames and ±1% unit ratio. With ±12 field orders the 64-node time
+quadrature agrees within 1e−14. Spatial control changes stay below
+2e−13, narrowly at 1.70 F0. The spatial truth survives at +0.006 cycle.
+At 1e10 unit counts per bin neither channel combination excludes the
+mean-path model. At 1e12 dark alone retains a common interval
+[0.000625,0.00921875] cycle. Including the rejected port excludes that
+model at five drives, leaving 0.95 F0 unresolved. This assumes ideal
+collection of rejected modes, additive leakage ≤1e−10 of total probe
+power and linear unsaturated counting. No measured data.
+
+将曝光窗口端点和共用时移按周期输入。保留全部功率谐波，按窗口宽度
+乘 sinc 并旋转到窗口中心。输入各端口的同时占比区间、加性漏光范围
+及绝对误差。时钟子区间使用导数上界扩张，任一门无法相容即排除。
+空集表示在假设下排除，剩余区间仅为外包。计数误差需另行传播。
+
+按上述脚本复算。采用千分之一功率、零偏置、每周期八个门，
+同步参考与四倍时长遮光计数。192 帧合成泊松数据共用 5% 风险，
+响应比允许 ±1%。真值在 +0.006 周期相容。每门单位占比计数 1e10
+时不能排除平均光程模型。1e12 时仅暗端仍有共同区间，联合未耦合端
+可在六频点中的五个排除，0.95 倍基频仍未决。假设未耦合模全部收集，
+加性漏光不超过探针总功率的 1e−10，响应线性且未饱和，无实测数据。
