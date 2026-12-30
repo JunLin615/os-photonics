@@ -183,3 +183,27 @@ if __name__ == "__main__":
         assert abs(reading-fit["x"])<1e-12
         assert abs(sum(b)/4-.125)<1e-12
     print("Monitor shift",aligned["target_range"],moved["conditioned"]["target_range"])
+
+    def uncertain(interval, end):
+        geometry = dict(tiles,shift_mm=[[0,0],[0,0]],offset_x_mm=[0,end])
+        probe = dict(monitor,range=interval,tiles=geometry)
+        result = solve(dict(study,transport=dict(coupling,monitor=probe)))
+        return result["result"]["scenarios"][0]["transport"]["conditioned"]
+
+    drift = uncertain([.305,.31],.5)
+    assert drift["minimum"]["y"] < .06 < drift["maximum"]["y"]
+    # Every edge-contact sample misses the monitor, yet both free
+    # assignments work at distinct partial-overlap translations.
+    interior = uncertain([.01,.011],4)
+    assert interior["knot_status"] == ["incompatible"]*3
+    assert interior["status"] == "bounded"
+    for key in ["minimum","maximum"]:
+        point = interior[key]
+        assert abs(point["y"]-box[key]["value"])<1e-11
+        d = point["offset_x_mm"]
+        assert 2 < d < 4
+        # Only original left tile can still illuminate the right one.
+        reading = (4-d)/2*sum(v*w for v,w in zip(point["flow"][0],local[1]))
+        assert abs(reading-point["x"])<1e-12
+    assert uncertain([.85,.90],4)["status"] == "incompatible"
+    print("Interior translations",interior)

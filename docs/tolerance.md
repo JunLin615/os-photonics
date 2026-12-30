@@ -255,3 +255,27 @@ count in the example checks each monitor witness.
 此例额外假设各区膜厚恒定，每个角度在区内均匀照明。参考读数按截光前的
 入射功率归一化。仅有孤立测点不能推断上述空间分布，两个方案的差异也不能
 作为光斑位移的实测证据。
+
+### One unknown translation / 单轴配准区间
+
+Add `offset_x_mm=[low,high]` inside tiles. This common offset adds to
+each ray's prescribed horizontal translation. Keep y fixed and omit max_tv.
+The reported target_range spans possible endpoints. Read each endpoint's
+offset_x_mm and flow together. Do not assume every intermediate combination
+of shift and flow is possible.
+
+For fixed flow the monitor is continuous piecewise linear in horizontal
+translation. Its slope changes only when vertical edges meet. Solve at
+all contacts and both limits. Also intersect the **unconstrained target
+extremizers** with the monitor range along each segment. To see sufficiency,
+suppose a feasible optimum does not meet the monitor at any knot. Then two
+neighboring knots strictly bracket the reading interval. A small convex
+move toward a better flow preserves the bracket, contradicting optimality.
+If the optimum already ties a free extremizer, continue toward that chosen
+extremizer until a knot becomes feasible or the free flow itself brackets
+the measurement. The search caps the number of offsets and returns unresolved
+when a required supporting solve is undecided. No two-axis drift or rotation.
+
+在上例将已知平移置零并加入 [0,0.5] mm 配准区间，6% 限值无法判定。
+另设参考透射区间 [0.010,0.011] 和 [0,4] mm 平移。0、2、4 mm 处均无解，
+但两种自由极值在约 3.078、3.867 mm 均有对应读数。只枚举接触点会误判无解。
