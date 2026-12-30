@@ -343,3 +343,54 @@ shifted.internal.forEach((v,i)=>{
   contains(ranges.internal[i].outgoing_W_m,v.outgoing_W_m);
 });
 shifted.link_losses_W_m.forEach((x,i)=>contains(ranges.link_losses_W_m[i],x));
+
+// A two-mirror cavity before a lossless quadrature splitter.
+// The common uncertain spacer has no differential phase and cannot
+// populate the orthogonal output, even on a feedback resonance.
+const unitMode={source:'synthetic matched analyzer',channels:['X','Y'],
+  reference_planes_nm:[3,3],mode:[t,c]};
+const cavity={wavelength_nm:1000,readout:unitMode,components:[
+  {source:'front',channels:['L','a'],reference_planes_nm:[0,0],S:mirror},
+  {source:'rear',channels:['b','d'],reference_planes_nm:[1,1],S:mirror},
+  {source:'splitter',channels:['e','idle','X','Y'],reference_planes_nm:[2,2,3,3],
+    S:hybrid.components[0].S}],
+  links:[{source:'calibrated gap',channels:['a','b'],through_table:{
+    kind:'synthetic',bound_source:'constant transfer',
+    samples:[900,1100].map(w=>({wavelength_nm:w,through:[.9,0],absolute_error:.03})),
+    curvature_per_THz2:0}},{source:'splice',channels:['d','e'],through:o}]};
+const received=circuit(cavity);
+const analyzed=received.readout;
+const transmit=x=>-.64*x/(1-.36*x*x);
+const reflected=x=>.6-.384*x*x/(1-.36*x*x);
+near(analyzed.selected.nominal.amplitude[0],transmit(.9));
+near(received.outgoing[0][0],reflected(.9));
+near(received.link_losses_W_m[0],1-transmit(.9)**2-reflected(.9)**2);
+check(received.link_uncertainty.entry_bounds[2][0]>.04);
+compare(analyzed.rejected.range_W_m,[0,0]);
+for (const x of [.87,.93]) contains(analyzed.selected.range_W_m,transmit(x)**2);
+
+// A differential reference phase rotates received power into the
+// rejected channel. It changes neither reflection nor gap dissipation.
+const theta=.6;
+const rotated=circuit({...cavity,readout:{...unitMode,
+  mode:[t,[-u*Math.sin(theta),u*Math.cos(theta)]]}});
+near(rotated.readout.rejected.nominal.value_W_m,transmit(.9)**2*Math.sin(theta/2)**2);
+near(rotated.readout.selected.nominal.value_W_m,transmit(.9)**2*Math.cos(theta/2)**2);
+compare(rotated.link_losses_W_m,received.link_losses_W_m);
+for (const x of [.87,.93]) contains(rotated.readout.rejected.range_W_m,
+  transmit(x)**2*Math.sin(theta/2)**2);
+
+// Incoherent light entering the spare port is routed to the rejected
+// channel at unit power even with an uncertain upstream cavity.
+const diag=[.8,.2,0,0];
+const unpolarized=circuit({...cavity,incident_coherence:{kind:'synthetic',
+  source:'independent left and spare inputs',wavelength_nm:1000,
+  channels:received.channels,reference_planes_nm:received.reference_planes_nm,
+  C_W_m:diag.map((x,i)=>diag.map((_,j)=>[i===j?x:0,0])),
+  absolute_error_W_m:diag.map(()=>diag.map(()=>0))}});
+compare(unpolarized.readout.rejected.range_W_m,[.2,.2]);
+near(unpolarized.readout.selected.nominal.value_W_m,.8*transmit(.9)**2);
+const unknown=circuit({...spectral(.5),readout:{...unitMode,channels:['L','R'],reference_planes_nm:[0,0]}});
+check(unknown.readout.selected.status==='unresolved'&&unknown.readout.selected.range_W_m===null);
+for (const bad of [{channels:['X','X']},{channels:['a','Y']},{mode:[o,o]},
+    {reference_planes_nm:[1,3]},{source:''}]) reject({...cavity,readout:{...unitMode,...bad}});
