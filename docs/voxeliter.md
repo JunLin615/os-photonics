@@ -691,3 +691,6 @@ sixth-moment axis and diagonal forces at eight cells become −2.031 and
 单独检查球内射线积分与互易性。八次矩六、七格反号依旧，八格误差
 变小却未证明收敛。六次矩八格轴向和体对角方向均变差，同号仍是错误
 方向。保留原选项及其旋转反例。
+
+[Vacuum stress and torque](vacuum_stress.md) checks the full vector
+on two enclosing surfaces. 两个包围面独立复算总力和力矩。
