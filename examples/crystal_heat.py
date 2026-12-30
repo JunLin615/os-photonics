@@ -139,3 +139,27 @@ lo,hi = fit["temperature_K"]
 assert lo<control[2]<hi and hi-lo<.006
 assert infer(**inputs,readings_K=readings+[(0,control[0],.002)])["status"]=="no_witness"
 print("Thermal degree",few["imaginary"],fit,control[2])
+
+# Test model discrepancy. Equal-width surface probes with fixed support.
+from os_photonics.strip_temperature import surface
+
+probe = dict(pair,coherence=dict(source="synthetic",amplitudes=[
+    [[1,0],[0,0]],[[.3,.6],[.55**.5,0]]]))
+for scale in (1,2,4):
+    probe["volume"]["shape"] = [8*scale,4*scale]
+    heat = solve(probe)["result"]["volume"]
+    args = dict(k_W_mK=10.,bath_K=300.,probes=16)
+    field = surface(heat,**args)
+    short = surface(heat,harmonics=32,**args)
+    t = field["temperature_K"]
+    assert max(abs(v-u) for v,u in zip(t,short["temperature_K"]))<=short["tail_K"]+field["tail_K"]
+    assert abs(sum(t)/16-field["mean_K"])<1e-10
+    assert field["tail_K"]<5e-6
+    if scale==1:
+        assert .0016<max(abs(v-u) for v,u in zip(t,control[:16]))<.0018
+    print("Strip continuum",scale,field["mean_K"],field["tail_K"],t[0]-t[8])
+different = [(i,t[i]+.075,.002) for i in (0,8,4,12)]
+wrong = infer(**inputs,readings_K=different)
+assert .42<wrong["real"][0]<wrong["real"][1]<.47
+assert wrong["temperature_K"][1]<t[2]-.1
+print("Coarse model apparent coherence",wrong["real"],wrong["temperature_K"],t[2])
