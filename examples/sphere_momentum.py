@@ -113,3 +113,32 @@ with session() as run:
             cells.append(dict(ijk=c["ijk"],n=[index.real,index.imag]))
         values.append(check_grid(mixing,4,pitch,cells))
     assert values[0]<-4e-20 and -3e-21<values[1]<0
+
+    # Counter amplitude i. At vanishing real susceptibility the signed
+    # force divided by 2 k V chi I/c is the mean of cos(2 k z).
+    from math import cos, sin
+    radius = 195.
+    k = 2*pi/532
+    u = 2*k*radius
+    sphere = 3*(sin(u)-u*cos(u))/u**3
+    approx = mesh(4,"constant",radius)
+    pitch = approx["pitch_nm"]
+    centers = [approx["origin_nm"][2]+p["ijk"][2]*pitch for p in approx["cells"]]
+    mean = sum(cos(2*k*z) for z in centers)/len(centers)
+    t = k*pitch
+    stepped = mean*sin(t)/t
+    projected = mean*(sin(t/2)/(t/2))**2
+    assert sphere<0<stepped<projected
+    print("Born geometry",sphere,stepped,projected)
+    for chi in (.001,.00001):
+        index = sqrt(1+chi)
+        scale = 2*k*(4*pi/3)*radius**3*chi*1e-15/299792458
+        exact = dict(beams,task="mie",radius_nm=radius,n=index)
+        cells = [dict(p,n=index) for p in approx["cells"]]
+        grid = dict(beams,**dict(approx,cells=cells))
+        left,right = [r["result"] for r in run([exact,grid])]
+        assert right["status"]=="computed"
+        values = left["standing"]["longitudinal_N"]/scale,right["momentum"]["longitudinal_N"]/scale
+        error = max(abs(values[0]-sphere),abs(values[1]-projected))
+        assert error<.3*chi
+        print("Born check",chi,*values,error)

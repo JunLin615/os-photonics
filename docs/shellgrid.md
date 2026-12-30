@@ -133,3 +133,31 @@ The synthetic models have different boundary approximations.
 整球占比。固定体积且改变外形不等于同一几何加密。即使精确知道
 每格占比，不同局部介电混合规律得到的力也相差约二十倍。该合成
 对照不支持根据单一粗网格判断受力方向。
+
+## A weak-contrast sign test / 弱反差符号检验
+
+The same script includes a separate analytical control. Keep 532 nm
+illumination, counter amplitude i and take real susceptibility χ→0.
+Use radius 195 nm. With k in inverse nm and volume V in nm³,
+divide the axial force by 2 k V χ I·10⁻¹⁸/c.
+To first order, the polarization follows the incident field, and
+scattered momentum is quadratic. The difference between the two
+extinction terms leaves the material average of cos(2kz).
+
+* For a sphere integrate the circular sections, giving
+  3 (sin u−u cos u)/u³ with u=2kR.
+* For a union of equal cubes of pitch d, average cos(2kz) over
+  centers then multiply by sinc(kd), with sinc(x)=sin(x)/x.
+* Testing and driving with constant cells replaces this factor by
+  sinc²(kd/2), from two separate plane-wave averages.
+
+Normalized values are −0.015524, +0.046961 and +0.053161.
+At χ=10⁻⁵ the multipole and cube solutions approach the first and
+third values within 3×10⁻⁶. Here the stair-step shape alone reverses
+the sign. This low-contrast control cannot allocate the discrepancy
+at n=1.5+0.01i or validate a mixing law at that index.
+
+该对照把总力除以共同的正比例因子。弱反差下，连续球体与等体积
+阶梯形状的解析积分已异号，因此本例仅边界形状就足以改变方向。
+再把单元内真实入射相位改为两次平均，得到常量基函数极限。
+另检查两档实际小反差。此结论只限本例，不能外推到强散射案例。
