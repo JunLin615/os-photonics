@@ -757,3 +757,36 @@ and 8e−23 K. This integration check does not bound deposition error.
 表中为每 24 项达标数，其余均有超过目标的数值差。三线性分配保持
 总功率和质心，256 格时最大温升差仍约 7.29e−12 K。最近体元的误差
 随网格加密并不单调。体元内部是均匀体热源，不能等同于真点源。
+
+### Recovering point readings / 从体元读数外推点源
+
+For linear deposition on grids with identical fractional positions
+relative to cell centers, each source displacement has the same
+distribution scaled by cell size. Its first moment vanishes.
+`cell_recovery.weights` preserves constants and cancels moments two
+and optionally three. Apply the signed weights to computed readings,
+never to physical source powers. `spatial_error` requires exact
+rational position fractions and the validated nominal geometry,
+a zero detector initial state and common protocol. It rejects
+unmatched phases. For a mode with dimensionless wave vector k the
+directional derivative of order m is bounded by |k|^m, by expanding
+the sine/cosine product into exponentials. Each displacement is at
+most 1.5√3 cell widths. Sum the mth Taylor remainder in absolute value
+for retained modes, then add both point and weighted box tails.
+
+Run `python -I benchmarks/cell_recovery.py`. Entries count 24 later
+readings within 1e−12 K. The bounds include nominal rounding padding,
+without rigorous floating-point enclosure.
+
+| Refinements / 倍率 | N=8 | 16 | 32 | 64 |
+| --- | ---: | ---: | ---: | ---: |
+| 1,6 observed | 5 | 24 | 24 | 24 |
+| 1,6 bounded | 0 | 0 | 0 | 0 |
+| 1,6,11 observed | 24 | 24 | 24 | 24 |
+| 1,6,11 bounded | 0 | 0 | 16 | 24 |
+| 1,2 blind | 0 | 0 | 2 | 8 |
+| 1,2,3 blind | 0 | 1 | 8 | 17 |
+
+三线性分配在亚格相位相同时可抵消二阶与三阶项。外推针对读数，实际
+体元功率不变。表中逐项对照与独立余项界分列，盲用不匹配倍率没有
+此余项保证。各组最高分辨率不同，不能作为等成本比较。
