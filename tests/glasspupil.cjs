@@ -1,0 +1,32 @@
+"use strict";
+const solve=require("../os_photonics/subvoxel.cjs");
+const independent=require("../os_photonics/voxfocus.cjs");
+const {prepare,focus}=require("../os_photonics/glasspupil.cjs");
+const example={"task":"subvoxel","wavelength_nm":532,"substrate_n":1.5,"pitch_nm":20,"origin_nm":[0,0,32],"cells":[{"ijk":[0,0,0],"n":[1.5,0.02]},{"ijk":[2,1,1],"n":[1.7,0.03]}],"feedback_rtol":1e-10,"glass_pupil":{"na":1.4,"inner_na":0.8,"source":"synthetic","power_W":0.001,"origin_xy_nm":[9,15]},"collection":{"na":1.4,"inner_na":0.8,"analyzer":[1,0,0],"receive":{"source":"synthetic","origin_xy_nm":[9,15],"phase_rad":[0,1.57],"reference_sqrt_W":[0.0001,0]}}};
+const {task,collection,glass_pupil,substrate_n,...device}=example;
+function check(v) { if(!v) throw Error("glass pupil check failed"); }
+const k=2*Math.PI/532,m=1.5;
+for(const [inner_na,na] of [[0,.95],[.8,1.4],[1.1,1.45]]) {
+  const q={...example,collection:{...collection,na,inner_na},glass_pupil:{...glass_pupil,na,inner_na}};
+  const r=solve(q);
+  check(r.status==="computed"&&r.collection.receive.status==="computed");
+  // Reciprocity: direct overlap with the reciprocal illumination,
+  // without complex conjugation, against an independent far-field integral.
+  const E=focus(prepare(q),r.jones,k,m);
+  let x=0,y=0;
+  for(const p of r.moments) E.drive(p.center_nm).forEach(([u,v],i)=>{
+    const [a,b]=p.moment_nm3[i];
+    x+=a*u-b*v;
+    y+=a*v+b*u;
+  });
+  const [a,b]=r.collection.receive.amplitude_nm;
+  check(Math.hypot(a-x*k*k*m,b-y*k*k*m)<1e-10);
+}
+// Matched media, identical focus and independently integrated power.
+const matched=solve({...device,substrate_n:1,glass_pupil:{...glass_pupil,na:.85,inner_na:0}});
+const direct=independent({device,source:"synthetic",na:.85,power_W:.001,
+  focus_nm:[9,15,0],radial:12,azimuth:32});
+check(matched.status==="computed"&&direct.status==="converged");
+check(Math.abs(matched.heat.power_W-direct.absorbed_W)<1e-16);
+const poor=solve({...example,glass_pupil:{...glass_pupil,origin_xy_nm:[700,100],radial:4,azimuth:6}});
+check(poor.status==="illumination_unresolved"&&poor.heat.status==="source_unresolved");
