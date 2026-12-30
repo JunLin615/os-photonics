@@ -254,6 +254,44 @@ for outcome in solve_iter(dict(base, wavelength_nm=w) for w in range(500, 551)):
 
 ## Save and compare runs / 保存与复算
 
+### Batch archives / 批量场档案
+
+For mixed studies, solve each physical request once and keep the complete
+results alongside a small summary. Try these synthetic cases in a new file.
+
+```sh
+python -I -m os_photonics.archive run cases.zip --source 'synthetic air interface and periodic slit' <<'JSON'
+{"id":"plate","request":{"task":"film","wavelength_nm":532,"polarization":"s","substrate_n":1.5},"paths":[["R"],["T"]]}
+{"id":"slit","request":{"task":"waves","wavelength_nm":600,"dx_nm":200,"dy_nm":200,"z_nm":150,"field":[[[1,0],[0,0],[0,0]]]},"paths":[["field",0,0]]}
+JSON
+python -I -m os_photonics.archive index cases.zip
+python -I -m os_photonics.archive read cases.zip slit | python -I -m os_photonics.study replay --atol 0 --rtol 0
+```
+
+In Python use `from os_photonics import archive`, then
+`archive.write(filename, rows, source=note)` with JSON lines or dictionaries,
+`archive.index(filename)` and `archive.read(filename, name)["result"]["field"]`.
+Only run and replay need Node. The ZIP holds `manifest.json` (archive/1) and
+one `<line>.json` per solved case, numbered from one. Check SHA-256 against
+the corresponding manifest entry before using the JSON. Use trusted files.
+The digest detects accidental changes and provides no authentication.
+Memory must fit the index and one case. Keep paths small and relative to
+result. A unique ID is reserved even if the solve fails. Keep original
+input lines for failed cases. Discard interrupted archives without a manifest.
+
+按行求解并另存到新 ZIP，禁止覆盖。路径从 result 开始，数组从零编号。
+清单和单例可离线读取，复算需要 Node。清单与单例各需能放入内存。
+请保留原始输入和可信归档，摘要校验不能证明来源。若有行失败，run
+退出码为 1，后续行仍处理。缺路径时完整结果仍可读。ok 仅表示计算和
+提取完成，仍须检查模型状态、单位、适用范围和诊断。
+
+A failed row or missing path sets ok to false and run exits 1 after processing
+later rows. Missing paths leave the full record readable. Always inspect
+physical status and diagnostics separately from extraction success.
+
+### Single study / 单例复算
+
+
 ```sh
 echo '{"task":"film","wavelength_nm":532,"polarization":"s","substrate_n":1.5}' | python -m os_photonics.study record --source 'synthetic interface in air' > study.json
 python -m os_photonics.study replay --atol 1e-12 --rtol 1e-10 < study.json
