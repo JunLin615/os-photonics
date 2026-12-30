@@ -1001,8 +1001,8 @@ For a rectangular plate, add e.g. `"y_aperture":{"edge_nm":[-4000,4000],
 "cells":16,"waist_nm":1600,"center_nm":4000}` to the diffraction input
 (Python or JSON). The incident field is separable with 1/e amplitude
 radii in surface coordinates. The xz carrier plane, x coating gradient,
-sampling rule and padding stay fixed. In receive mode all rays share
-the supplied y illumination. Omission keeps the original x-only model.
+sampling rule and padding stay fixed. In receive mode rays share the y aperture and grid. Each ray may
+override the common profile with center_y_nm and/or waist_y_nm. Omission keeps the original x-only model.
 
 Each pass zero pads both axes, applies the phase with longitudinal
 index sqrt(n²−(sin θ+λ f_x)²−(λ f_y)²), and crops to the rectangle.
@@ -1043,3 +1043,15 @@ A = 1 mm × 250 µm. Compare this moment before and after remapping to
 the computed edge mean. Mirroring the spot leaves total heat unchanged
 and the two rises must sum to total heat times 600 µm divided by k A.
 This tests transfer and conduction under imposed synthetic assumptions.
+
+### Chromatic registration / 谱线配准
+
+Run `python examples/strip_diffraction.py` and inspect D510 rectangle.
+Each line has 1 mW upstream. Only 532 nm moves to the y rim at +300 µm.
+Two mutually incoherent 650 nm spots share that line's power equally.
+The rectangular stop stays fixed. Compare the fraction of generated
+primary electrons due to 532 nm to a synthetic 8% threshold. Moving the
+beam changes collection without changing the coating. Do not renormalize
+the input watts after clipping. The intervals cover return iteration on
+each grid. Doubling x, y and padding separately checks sensitivity, with
+no claim of a continuum bound or a measured detector response.

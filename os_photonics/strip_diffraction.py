@@ -320,13 +320,22 @@ def receive(*, plate, rays, target_nm, detector_source, run=solve):
     rows = []
     for ray in rays:
         kw = dict(ray)
+        geometry = plate
+        if "center_y_nm" in kw or "waist_y_nm" in kw:
+            if plate.get("y_aperture") is None:
+                raise ValueError("ray y registration requires a common rectangular aperture")
+            profile = dict(plate["y_aperture"])
+            for key in ("center","waist"):
+                if key+"_y_nm" in kw:
+                    profile[key+"_nm"] = kw.pop(key+"_y_nm")
+            geometry = dict(plate,y_aperture=profile)
         P = kw.pop("power_W")
         qe = kw.pop("qe",None)
         if (not {"wavelength_nm","polarization","center_nm","waist_nm","angle_deg"}==kw.keys()
                 or not (type(P) in (float,int) and isfinite(P) and P>0)
                 or (qe is not None and not (type(qe) in (float,int) and 0<=qe<=1))):
             raise ValueError("expected positive incident watts and optional primary QE")
-        r = diffract(**plate,**kw,run=run)
+        r = diffract(**geometry,**kw,run=run)
         error = r["iteration_error_T"]
         watts = [P*max(0.,r["T"]-error),P*(r["T"]+error)]
         rate = [v*kw["wavelength_nm"]*1e-9*eff/(6.62607015e-34*299792458)
