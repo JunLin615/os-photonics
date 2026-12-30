@@ -355,3 +355,40 @@ peaks, curved material interfaces or a real support geometry.
 两端各分一半热容与环境热导，中间由 1 µW/K 的热导连接。直接按深度线性分配
 与先合并到各层中心这两种做法的平均终温一致。端点温差由热源一阶矩驱动，
 因而能检出总能量检查遗漏的位置误差。该对照只适用于给定的双节点模型。
+
+### Inferring an unused response / 由读数约束未观测通道
+
+```python
+from os_photonics.opposed import predict
+observations = [dict(channel=key, value_W=out[name], error_W=1e-9,
+                     source="synthetic dwell", saturated=False)
+                for key,name in [("forward_W","forward_out_W"),
+                                 ("backward_W","backward_out_W")]]
+print(predict(packet, observations, "absorbed_W"))
+```
+
+Use the fixed packet and out from the 3:1 dwell example. Each of
+1–16 calibrated readings belongs to the same phase distribution.
+The supported channels forward_W, backward_W, collected_W and
+absorbed_W have the same meaning as the corresponding outgoing, aperture
+and total absorption powers above. Use nonnegative watts with absolute
+error_W. Require known unsaturated readings. Power calibration, optical
+discretization and scatter in the pupil model require separate allowances.
+
+Write x and y for the average cosine and sine. Each observation
+restricts a + b x + d y to a strip in the unit disk. To project the
+target, check free disk extrema and endpoints of every constraint
+chord clipped by the other half planes. Return extremizing moments,
+with small roundoff padding on the constraints. Near degeneracy
+requires an independent precision check. Compatibility does not
+establish a unique phase trajectory.
+
+With ±1 nW error per reading, the forward side alone admits absorbed
+powers spanning roughly 0.52–3.59 µW. Including the other side
+narrows the range to about 1.12342–1.12741 µW. This inference is
+conditional on the discrete synthetic model. Its far-field residual
+alone is comparable to the assumed errors.
+
+要求各读数对应同一次相位分布和相同光学模型，按绝对功率误差与单位圆盘
+共同约束平均余弦和正弦。示例第二个方向使范围变窄。区间只表示模型内的
+相容性，不能唯一恢复运动史。远场数值残差已与假设的读数误差相当。
