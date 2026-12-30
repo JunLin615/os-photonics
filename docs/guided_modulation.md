@@ -3497,3 +3497,57 @@ finite-amplitude stability test was made.
 两功率三非零频，射击步数加倍及与直接耗散配点的比较各过 18/18。
 另核零频与冻结对照。条件数与单位有关，有限频点受迫解不能
 排除自由增长模态。温区仅核对积分阶段和端点，未外推 600 mW。
+
+### Free thermal modes / 自由热模态
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8230053631).
+Run `python -I examples/guided_free_heat.py` and
+`python -I tests/guided_free_heat.py`. The `guided_free_heat.free_heat`
+arguments match `operating_point` plus `support_cells`. Film cells
+use thermal count. Each optical cell uses its center temperature and
+deposits its watts at that node. Heat capacities are lumped. Connect
+centers by half-cell resistances in series, add contact resistance,
+insulate the front and terminate the last half cell in the bath.
+The steady solve sums thermal drops from rear to front.
+
+With C diagonal heat capacities, K conductance matrix and J the
+absorbed power derivative padded by zeros in the support, linearize
+at that discrete steady state. For y = √C δT use
+
+    y′ = M y,    M = C^(−1/2) (J − K) C^(−1/2).
+
+The largest real part of the eigenvalues of M sets the asymptotic
+exponential rate. `mode_K` has unit capacity norm, arbitrary phase
+and no prescribed physical amplitude. `energy_rate_per_s` is the
+largest eigenvalue of (M + Mᵀ)/2. It bounds the logarithmic growth
+rate of the capacity norm, or half that of its square. These are
+floating-point estimates. `difference_K` switches to centered
+derivatives. The optional multiplier changes J only. Values 0 and 40
+are frozen and artificial growth controls on the same branch.
+
+Use 8/64, 16/128, 32/256 film/support cells. At 40 and 200 mW
+the finest leading rates are −24041 and −21843 per second, compared
+with −24589 frozen. All three grids give negative symmetric-part
+maxima for both nominal powers. The artificial controls give +7920
+and +1609684 per second on the fine grid. All six final refinement
+comparisons agree within 1%, and all 18 derivative checks at ±0.001 K
+agree within 0.1%. The first four modes of a matched homogeneous
+insulated-to-bath rod agree with the discrete cosine formula.
+
+This continuous-time calculation covers all modes on each finite grid.
+All sampled eigenvalues were real. The fastest decay reaches about
+3.53e11 per second on the fine grid. Modes below cell scale and
+optical delays are absent. No finite frequency band of the continuum
+is certified. Backward Euler steps of 1 and 0.1 µs are checked only
+on the leading mode against exp(Re λ Δt). Both miss 1% magnitude
+accuracy on all three artificial 200 mW cases, despite indicating
+growth. The coarse step also reverses sign there. These tests give
+no nonlinear, continuum or laterally varying stability guarantee.
+
+对膜和支承分别作中心有限体积离散，从同一离散稳态求无外加
+扰动时的全部线性模态。容量范数下对称部最大特征值为负，支持
+给定离散模型的衰减。40、200 mW 最细主速率约 −24041、−21843
+每秒。光热导数人为放大 40 倍后两项均增长，仅作辨错对照。
+200 mW 人为增长项的隐式欧拉两档单步放大幅值均超 1% 误差，
+粗档还变号。未覆盖连续空间高阶、光学延迟、非线性稳定性，
+不外推 600 mW 调制越温案例。
