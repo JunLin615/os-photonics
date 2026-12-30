@@ -21,8 +21,9 @@ absorbed = helper("guided_illuminated", "absorbed")
 period = 50000
 
 
-def trial(power, on, n, steps, limits, method):
-    matrix, capacity = network(n, [1.]*6)
+def trial(power, on, n, steps, limits, method, thermal=None):
+    matrix, capacity = network(n, [1.]*6) if thermal is None else thermal
+    size = len(capacity)
     if method == "modes":
         root = np.sqrt(capacity)
         rates, vectors = np.linalg.eigh(matrix/root[:, None]/root)
@@ -33,15 +34,15 @@ def trial(power, on, n, steps, limits, method):
             z = -rates*ns*1e-9
             return np.exp(z)*mode-np.expm1(z)/rates*heat
     else:
-        output = np.eye(2*n)
+        output = np.eye(size)
         pump = output[:, :n]*(power/1000)
-        generator = np.zeros((4*n, 4*n))
-        generator[:2*n, :2*n] = -matrix/capacity[:, None]
-        generator[:2*n, 2*n:] = output/capacity[:, None]
+        generator = np.zeros((2*size, 2*size))
+        generator[:size, :size] = -matrix/capacity[:, None]
+        generator[:size, size:] = output/capacity[:, None]
 
         @lru_cache(maxsize=80)
         def blocks(ns):
-            return np.hsplit(expm(generator*(ns*1e-9))[:2*n], 2)
+            return np.hsplit(expm(generator*(ns*1e-9))[:size], 2)
 
         def advance(mode, ns, heat=None):
             transfer, source_gain = blocks(ns)
@@ -67,7 +68,7 @@ def trial(power, on, n, steps, limits, method):
         half = advance(mode, ns/2, source(mode))
         return advance(mode, ns, source(half))
 
-    state = np.zeros(2*n)
+    state = np.zeros(size)
     starts = []
     width = on/steps
     for _ in range(32):
@@ -90,6 +91,8 @@ def trial(power, on, n, steps, limits, method):
 
     row = dict(method=method, cells=n, steps=steps, peak_mW=power, on_ns=on)
     row["front_at_off_K"] = float(sample(on)[0])
+    if thermal is not None:
+        row["front_slice_K"] = float(np.mean(sample(on)[:n//16]))
     row["last_increment_K"] = norm(starts[-1]-starts[-2])
     count = limits[1]["sufficient_cycles"]
     row["startup_K"] = norm(starts[count]-starts[-1])
