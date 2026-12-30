@@ -436,3 +436,20 @@ misses five positive and one negative winding rows on the new limits.
 单向角谐波使第 k 阶场只向指定方向移动 k 个角模。两档球壳与两种符号
 均满足阶次和功率比例检查。原联合通过不保证额外选择定则，混合修正
 在正向五例和负向一例仍超限。纯线性通过禁侧检验但完全遗漏更高允许阶。
+
+### 单向谐波的四相循环 / Four-phase single winding
+
+按 #1110 登记 8226394802，运行 `python benchmarks/shell_cycle.py`。
+沿 [001]、[125]、[235]，各 6/7/8 格、两符号及 .003/.006 两幅度。
+将折射率扰动乘以 1、i、−1、−i，非线性余项对相位和出射方位作双重傅里叶变换，
+取 q=2,3,4 对应的 m=1±q。均匀基底和互易一阶另算。
+36 例中，原始、匹配、线性、余项、混合修正和循环的联合通过数分别为
+0、11、36、36、36、36，选择检验通过数为 0、0、36、23、24、36。
+循环前三允许模逐项通过 36、36、16。正向第三模全失，负向 [001] 六格两例也失。
+
+The phase DFT aliases orders four apart. Selection is imposed, so the
+forbidden side alone cannot validate this synthetic projection. Compare
+each nonzero allowed power to the independent vector shell at 5% relative
+error with a 0.5% reference refinement gate. The worst third-mode error
+is 21.56% despite passing aggregate budgets. Linear prediction omits both
+higher powers altogether.
