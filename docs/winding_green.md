@@ -402,3 +402,32 @@ of the exact optimum.
 十二格同时使用留出约束能构造共同见证，但边界解在独立复算中有四组
 越界。近优集内七组数值不可行，一组未决。各向极值可取不同热源，
 不代表同一组读数能实现。无法推断一般点温度或实测精度。
+
+### Independent volume readout / 独立体积读出
+
+After installing, run `python benchmarks/volume_recoil.py` for #1110
+registration 8229493983. Use `os_photonics.volume_recoil.integrate`
+for Cartesian volume samples with positions in nm relative to the
+torque origin. Supply (relative permittivity − 1) E dV in nm³ for
+unit incident electric amplitude, **without** division by 4π.
+The +z wave has polarization (x + i spin y)/√2. The −z wave uses
+the same lab vector multiplied by counter at the origin.
+Irradiance refers to the forward wave only.
+
+In vacuum with exp(−iωt), project the polarization Fourier transform
+transversely and multiply by k²/(4π). Rotate the vector and its
+position to compute spin and orbital flux. Subtract scattered momentum
+from extinction. The modal axial torque uses an additional azimuth FFT
+on tangent components. Refine angular sampling to check aliasing.
+Prescribed samples need not describe a passive object.
+
+The four mixed cases pass the existing joint gates. The radial control
+remains unresolved for non-target power. Versus Green spherical stress,
+the maximum component differences over five cases are below 3.34e−31 N
+and 2.63e−38 N m. The readout shares the fourth-order internal field,
+not an independent material solve. Two displaced dipoles with both
+spin signs separately check all components against finite-radius stress.
+
+用体积极化的傅里叶变换独立求动量，输入不除以 4π。位矢相对力矩
+原点，反向光沿用实验室偏振基。四个混合权重组达到原判据，纯径向组
+仍未决。该复算与球面法共享内部解，未验证体素场、任意网格或实际样品。
