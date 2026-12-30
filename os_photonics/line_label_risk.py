@@ -33,3 +33,42 @@ def error_bounds(*, photons, arms, dark, tag_ppm, uncertainty_ppm=0):
     # Compare totals, counting ties as errors. Random guessing also works.
     upper = (-exponent(dark)).exp().min(arb(".5"))
     return lower, upper
+
+
+def poisson_order(high, low):
+    """Enclose Pr(X<Y)+Pr(X=Y)/2 for independent Poisson means high>low>0.
+
+    Tilt to equal means m. The remaining expectation of exp(-t |X-Y|)
+    is a Poisson-kernel average of the symmetric Skellam characteristic
+    function. On [0,h], replace 2(1-cos x) by x² and c*x² to sandwich
+    the integrand. Extend both quadratics to infinity for the erfc integral.
+    """
+    if not high > low > 0:
+        raise ValueError("require strictly ordered positive Arb means")
+    m = (high*low).sqrt()
+    gap = ((high-low)/(high.sqrt()+low.sqrt()))**2
+    # gap = 4*m*sinh(t/2)^2, t = log(high/low)/2.
+    scale = (1+gap/(4*m)).sqrt()/2
+    h = (64/m).sqrt().min(arb(3))
+    c = 1-h*h/12
+    gaussian = scale*gap.sqrt().erfc()
+    # Lower extension tail: bound the exponential at h and integrate
+    # the rational factor alone. Upper tail: Poisson kernel has mass pi.
+    lower = gaussian-scale*(-gap-m*h*h).exp()
+    upper = gaussian/c.sqrt()+(-gap-c*m*h*h).exp()/2
+    return lower.union(upper).intersection(arb(".25", ".25"))
+
+
+def order_risk(*, photons, arms, dark, tag_ppm, uncertainty_ppm=0):
+    """Full ideal-data lower bound and noisy-total sorting upper bound."""
+    # Reuse validation and exact schedule overlap from the coarse study.
+    coarse = error_bounds(photons=photons, arms=arms, dark=dark, tag_ppm=tag_ppm,
+                          uncertainty_ppm=uncertainty_ppm)
+    d = (F(tag_ppm)-F(uncertainty_ppm))/10**6
+    if d <= 0 or d == 1:
+        return coarse
+    high, low = [arb(str(arms*photons*(1+sign*d))) for sign in (1, -1)]
+    background = arms*arb(str(F(dark)))
+    ideal = poisson_order(high, low)
+    noisy = poisson_order(high+background, low+background)
+    return ideal.lower().max(coarse[0].lower()), noisy.upper().min(coarse[1].upper())
