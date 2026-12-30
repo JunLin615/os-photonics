@@ -6,6 +6,7 @@ from numpy.polynomial import Chebyshev, Legendre
 from scipy.optimize import linprog
 from radial_prediction import independent, GEOMETRY
 from os_photonics import solve
+from os_photonics.contrast_bound import sphere_absorption, bound
 
 
 def harmonics(l):
@@ -97,6 +98,14 @@ def study(waves):
     nominal, gradients, errors = map(np.asarray,zip(*forms))
     floor,weights = separate(np.asarray(data),nominal,gradients,errors)
     print(waves,"error floor",floor,"max remainder",errors.max())
+    if len(waves)==1 and floor>1e-4:
+        reverse = sphere_absorption(coefficient_range=report,wavelength_nm=wave)
+        direct = sphere_absorption(coefficient_range=report,wavelength_nm=wave,counter_modulus=1)
+        change = bound(source="synthetic homogeneous family",wavelength_nm=wave,
+                       direct_nm2=direct,reciprocal_nm2=reverse,gain_cap=1.001,
+                       relative_contrast=0,required_change=float(floor-1e-4))
+        print("whole-sphere absorption caps",direct,reverse,
+              "necessary relative contrast",change["necessary_relative_contrast"])
     print("weights",[(i,complex(x)) for i,x in enumerate(weights) if x])
 
 

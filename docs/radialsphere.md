@@ -373,3 +373,65 @@ spot check does not bound floating-point error, which is excluded.
 与共同角度偏移同时变化，488 nm 单独已给出超限下界。真值是固定的
 合成复数读数，不是新实验。用线性规划找投影，重算投影不等式即可，
 无需假设搜索最优。界不计浮点舍入，也不能排除其他渐变模型。
+
+## Local visibility from loss / 由吸收约束局部可见度
+
+Use `os_photonics.contrast_bound.bound(**request)` or pipe to
+`python -m os_photonics.contrast_bound`.
+
+```json
+{"source":"synthetic upper limits","wavelength_nm":488,"direct_nm2":12,
+ "reciprocal_nm2":6,"relative_contrast":0.1,"gain_cap":1,"required_change":0.0001}
+```
+
+Take a finite isotropic reciprocal nonmagnetic scatterer in vacuum,
+exp(−iωt). Keep shape and incident waves fixed. In the changed region
+D require positive reference loss η=Im ε₀ in relative permittivity.
+Both structures are passive. Supply an upper bound a on
+ess sup_D |ε₁−ε₀|/η. This is relative_contrast. Use reference
+absorption cross section upper bounds A,B **in D**, in nm². For A
+use the actual illumination normalized to unit forward field. For B
+use a unit plane wave incident from the receiver in its reciprocal
+polarization. The formula assumes one complex far-field component
+with the dimensionless S normalization. For a uniform coherent
+angular average use an upper bound valid for every receiver direction.
+
+Write E₀,E₁ for the direct solutions and F₀ for the reciprocal one.
+The outgoing difference field in the reference medium is driven by
+(ε₁−ε₀)E₁. Material dissipation is no greater than work from this
+source since outgoing radiation is nonnegative. Cauchy–Schwarz in
+the η-weighted L² norm on D gives
+
+    ||E₁−E₀|| ≤ a ||E₁||,    ||E₁|| ≤ ||E₀||/(1−a)  for a<1.
+
+Lorentz reciprocity gives |ΔS| = k³/(4π) times the absolute integral
+of F₀·(ε₁−ε₀)E₁. As A and B bound k times the squared reference norms,
+the calibrated change is at most
+
+    scale × a/(1−a),   scale = gain_cap × k² sqrt(AB)/(4π).
+
+Return unresolved for a≥1. Conversely a required change d>0 implies
+a≥d/(scale+d) even if a≥1. This is a necessary contrast, not an
+estimate of the profile. Use the same gain for both predictions.
+
+Run `python benchmarks/local_contrast.py` with optional NumPy and SciPy.
+At 488 nm with the previous +i illumination, a +.001 index change
+within 10% of the radius changes sampled amplitudes by up to 9.36e−6,
+with estimated bound 1.06e−5. At 25% the corresponding values are
+1.38e−4 and 1.70e−4. The synthetic reference loss integrals use the
+radial solver. The changed field uses separate coated-sphere matching.
+No error certificate on these input integrals.
+
+For a conservative whole-sphere cap, sphere_absorption uses each
+[coefficient disk](mie.md), Re c−|c|²=1/4−|c−1/2|², the same
+coefficient tail majorant and (1+|z|)² for either illumination parity.
+Run `python benchmarks/radial_family.py`. At 488 nm A≤21223 and
+B≤5306 nm². Closing the excess over .0001 requires at least 8.68e−5
+loss-relative contrast somewhere inside **each candidate**. This weak
+lower bound assumes the fixed synthetic readings and exact arithmetic.
+
+只允许在有正损耗的区域内改变介电常数。输入参考体在该区域内的
+正向及互易照明吸收截面上界。相对反差是介电常数变化模长除以参考
+介电常数虚部的上确界。正向计算在反差达到一时未决，反推所得只是
+必要下界。小核算例沿用球心相位和正向场归一化，参考损耗积分仍含
+离散误差。不能由此确定扰动的径向形状、符号或位置。
