@@ -9,21 +9,26 @@ def detector(run, plate, panels):
     for w,a,p,eta,left in [(532,50,"p",.8,1),(650,40,"s",.4,.5),(800,45,"p",.2,0)]:
         layers = [dict(n=n+(.0001*(550-w) if w<550 else .02*(550-w)/350),
                        thickness_nm=510/4/sqrt(n*n-.5)) for n in (2.15,1.45)*8]
-        transmitted = escaped = 0.
-        for power,x in [(left,-700000),(1-left,700000)]:
-            if not power:
-                continue
-            result = propagate(source="synthetic strip",run=run,layers=layers,
-                               substrate_n=1.52,thickness_nm=plate,polarization=p,
-                               edge_nm=[-1e6,1e6],center_nm=x,waist_nm=300000,
-                               angle_deg=a,wavelength_nm=w,slope_per_mm=.01,panels=panels)
-            assert abs(result["quadrature_error"])<1e-6
-            assert abs(result["balance_error"])<1e-11
-            transmitted += power*result["T"]
-            escaped += power*result["side"]
-        side.append(escaped)
-        weights.append(transmitted*w*eta)
-    return weights[0]/sum(weights),side
+        pair = dict(weight=.5,center_nm=700000,gamma=[1,0],radius=1) if w==650 else None
+        result = propagate(source="synthetic strip",run=run,layers=layers,partner=pair,
+                           substrate_n=1.52,thickness_nm=plate,polarization=p,
+                           edge_nm=[-1e6,1e6],center_nm=700000 if left==0 else -700000,
+                           waist_nm=300000,angle_deg=a,wavelength_nm=w,slope_per_mm=.01,panels=panels)
+        assert abs(result["quadrature_error"])<1e-6
+        assert abs(result["balance_error"])<1e-11
+        side.append(result["ports"]["side"]["diagonal"] if pair else result["side"])
+        weights.append(result["T"]*w*eta)
+        if pair:
+            band = result["ports"]["T"]
+            assert band["range"][0]<=result["T"]<=band["range"][1]
+    def share(t):
+        return weights[0]/(weights[0]+650*.4*t+weights[2])
+    interval = [share(t) for t in reversed(band["range"])]
+    same = weights[0]/sum(weights)
+    expected = .10089039 if plate==500000 else .10532482
+    assert abs(same-expected)<1e-7 and interval[0]>.08
+    print("Paired illumination",plate,same,interval)
+    return share(band['diagonal']),side
 
 
 if __name__=="__main__":
@@ -42,6 +47,19 @@ if __name__=="__main__":
             narrow = propagate(**case,edge_nm=[-1e5,1e5],run=run)
             assert narrow["T"]==0 and narrow["side"]>0
             assert abs(narrow["R"]+narrow["side"]+narrow["missed"]-1)<1e-10
+            # Overlapping inputs in a slit narrower than one hop.
+            # For a uniform coating, side flux is local T times the
+            # analytic intercepted fraction at either phase endpoint.
+            from math import erf, exp, sqrt
+            pair = dict(weight=.5,center_nm=240000,gamma=[0,1],radius=1)
+            mixture = propagate(**case,partner=pair,edge_nm=[-1e5,1e5],run=run)
+            def clipped(center):
+                return sum(erf(sqrt(2)*(1e5+s*center)/3e5) for s in (-1,1))/2
+            overlap = exp(-.5*.8**2)
+            t = narrow["side"]/clipped(0)
+            exact = sorted(t*((clipped(0)+clipped(240000))/2+sign*overlap*clipped(120000))/
+                           (1+sign*overlap) for sign in (-1,1))
+            assert max(abs(a-b) for a,b in zip(exact,mixture["ports"]["side"]["range"]))<1e-10
         for plate in (500000,500100):
             coarse,_ = detector(run,plate,2)
             fine,side = detector(run,plate,4)

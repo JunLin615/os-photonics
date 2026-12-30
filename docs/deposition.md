@@ -727,3 +727,31 @@ and the collecting geometry. It does not isolate either effect alone.
 
 D510 两个光斑彼此不相干，各斑内部往返相干。计入走离与条带侧边后，
 两种共用厚度的电子率占比都超过 8%。不能沿用无走离例对较薄基片的判断。
+
+### Two spots on one line / 同谱线双光斑
+
+Supply optional `partner={"center_nm":700000,"weight":0.5,"gamma":[1,0],"radius":1}`.
+The two inputs share direction, polarization, waist and frequency.
+weight is the partner fraction before interference. gamma is the complex
+degree of coherence ⟨conj(left) right⟩ for unit variance inputs. Bound
+its modulus by radius ≤1. Preserve the *total* incident power even when
+the Gaussians overlap. A disk allowing near-total incident cancellation
+is rejected.
+
+Each output in ports has a value for gamma and a range over its disk.
+For diagonal contribution a and cross coefficient z, the normalized
+power is (a+Re(γz))/(1+β Re γ). Here β is twice the geometric mean
+weight times the full Gaussian overlap. A trial level v intersects the
+disk iff |v−a| ≤ radius |z−βv|. Solve the quadratic for both extremes.
+The range applies to this quadrature. Different outputs need not reach
+their extremes at a common phase.
+
+In the same script, the 650 nm pair uses equal weights. With coherent
+in-phase illumination the 532 nm electron fractions are 10.08904% and
+10.53248%. The incoherent case is recovered from the diagonal.
+The example also compares both extremes against analytic clipped
+Gaussian overlaps on a uniform narrow strip.
+
+两束同波长光可共用一个复相干度。分母保留入射场重叠项，避免将干涉
+引起的总入射变化误作器件效率变化。可见度半径取 1 时覆盖所有相对相位
+与部分相干情形。不同波长仍按功率相加。各端口区间不代表同时可达。
