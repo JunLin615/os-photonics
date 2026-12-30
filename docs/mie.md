@@ -562,3 +562,41 @@ with exact net power. Maximum closure errors are 1.26e−22 W and
 借用参照净功率的对照联合 45/52，仍有两项力矩失败。原方法联合
 5/52，旧体素绝对力矩 0/24 均保留。以上为合成归因，不能据此
 把外部动量通量当作局部吸热分布。
+
+### Angular closure / 按角度复核
+
+Run `python benchmarks/angular_increment.py < matched.jsonl` on the same
+file. [Frozen trial](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8231749992).
+Sum Cartesian dipoles with outgoing phase exp(−ik n·r), then Fourier
+transform both tangent components around the beam axis. Use 12/16
+Gauss nodes **per hemisphere**, 33/49 azimuths and the same multipole
+orders 12/16. The order of hemispheres is backward then forward.
+The first moments integrate cos θ times power in W. Extinction is
+ordered forward then reverse. At the poles combine both components
+before the incident projection. The two raw fields (uniform and
+graded) agree with the Fourier–Bessel receiver to 5.78e−34 N,
+8.33e−41 Nm, 3.11e−25 W net and 6.88e−30 W outside m=1.
+
+In the hybrid subtract the uniform dipoles from the graded dipoles,
+then add a homogeneous single-layer analytic solution to m=1 before
+squaring. This repeats the complex subtraction idea of graded_contrast
+on matched sites. It changes the sidebands themselves. Its scattered
+power cannot be combined with the direct local heat balance.
+
+| Group | Direct angles | Hybrid angles | Hybrid torque | Hybrid net | Hybrid joint |
+|---|---:|---:|---:|---:|---:|
+| 32 | 8 | 18 | 3 | 2 | 2 |
+| 8 | 0 | 4 | 0 | 0 | 0 |
+| 12 | 0 | 12 | 0 | 0 | 0 |
+
+For the separate angle test require max |ΔS| ≤1e−4 and refinement
+≤1e−7 for the m=1 projection of both dimensionless amplitudes at
+0, 17, 45, 83, 90, 129, 164 and 180 degrees. Errors store real and
+imaginary parts in S1,S2 order. Force and hybrid sidebands pass all
+52, yet every absolute net and torque error grows relative to the
+scalar increment. The 488 nm historical comparison remains separate.
+
+两半球分别积分，保留两束消光、各模态功率和一阶矩。复振幅相减再加
+均匀解析解，八角双分量过关由 8/52 到 34/52，但相对标量增量法，
+52 项净功率和轴向力矩误差全部增大，联合仅 2/52。独立角积分仍共享
+同一批偶极矩，不能证明空间离散准确或恢复真实热源。

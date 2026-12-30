@@ -11,10 +11,9 @@ from os_photonics.radial_sampling import directions
 from os_photonics.cylindrical_recoil import circular_flux
 
 
-def trial(run, record):
+def solutions(run, record):
     q, previous = record["query"], record["result"]
     wave, radius = q["wavelength_nm"], q["radius_nm"]
-    omega = 2*np.pi*299792458e9/wave
     z, x = [v/np.linalg.norm(v) for v in (q["axis"], q["transverse"])]
     frame = np.stack((x, np.cross(z, x), z))
     sphere = dict(radius_nm=radius, diameter_cells=q["diameter_cells"], n=[1.5, .01],
@@ -29,13 +28,29 @@ def trial(run, record):
         out = run(case)["result"]
         if out["status"] != "converged":
             raise ArithmeticError(out["status"])
-        sites = out["moments"]
-        return sites, np.array([s["material_field"] for s in sites])@np.array([1, 1j])
+        return out["moments"]
 
-    sites, initial = solve()
+    sites = solve()
     points = np.array([s["center_nm"] for s in sites])
     volumes = np.array([s["material_volume_nm3"] for s in sites])
     profiles = directions(sites_nm=points, volumes_nm3=volumes, radius_nm=radius)
+    mean = 1.5+.01j
+
+    for row in previous["rows"]:
+        d = row["d"]
+        fitted = mean+d*profiles["matched"]
+        sphere["site_indices"] = [dict(ijk=s["ijk"], n=[n.real, n.imag])
+                                  for s, n in zip(sites, fitted)]
+        final_sites = solve()
+        for key in ("center_nm", "material_volume_nm3", "ijk"):
+            np.testing.assert_array_equal([s[key] for s in sites], [s[key] for s in final_sites])
+        yield frame, sites, final_sites, row, profiles
+
+
+def trial(run, record):
+    q, previous = record["query"], record["result"]
+    wave, radius = q["wavelength_nm"], q["radius_nm"]
+    omega = 2*np.pi*299792458e9/wave
     mean = 1.5+.01j
 
     def exact(d, order):
@@ -49,18 +64,19 @@ def trial(run, record):
         return np.array([f[k] for k in KEYS]), (1-np.array(f["m"]))@f["power_W"]/omega
 
     orders = previous["orders"]
-    base = [exact(0, l) for l in orders]
-    uniform = [flux(sites, l) for l in orders]
     mie = np.array(previous["mie"])
     budgets = {k: q[k] for k in ("resolution", "caps", "relative")}
-    for row in previous["rows"]:
+    for irow, (frame, sites, final_sites, row, profiles) in enumerate(solutions(run, record)):
+        if irow == 0:
+            z, x = frame[2], frame[0]
+            points = np.array([s["center_nm"] for s in sites])
+            volumes = np.array([s["material_volume_nm3"] for s in sites])
+            initial = np.array([s["material_field"] for s in sites])@np.array([1, 1j])
+            base = [exact(0, l) for l in orders]
+            uniform = [flux(sites, l) for l in orders]
         d = row["d"]
         fitted = mean+d*profiles["matched"]
-        sphere["site_indices"] = [dict(ijk=s["ijk"], n=[n.real, n.imag])
-                                  for s, n in zip(sites, fitted)]
-        final_sites, final = solve()
-        for key in ("center_nm", "material_volume_nm3", "ijk"):
-            np.testing.assert_array_equal([s[key] for s in sites], [s[key] for s in final_sites])
+        final = np.array([s["material_field"] for s in final_sites])@np.array([1, 1j])
         levels, replaced = [], []
         target = np.array(row["target"])
         for i, order in enumerate(orders):
