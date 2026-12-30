@@ -1283,3 +1283,27 @@ decide the threshold.
 安装示例使用三线等功率、同一裸背玻璃厚度。各光斑功率在切边前给出，
 左斑比例按输入功率约束。膜层从空气侧依序给出各线实折射率。输出按
 目标线优先排列，功率与分配比例可用分数字符串。仅限局部相干模型。
+
+### Leave the local model / 有限条带留出复核
+
+Run `python examples/plate_escape.py` with Node and NumPy. Use the
+installed D510 inputs, translating rigid envelopes toward positive x
+inside the finite plate. Returns within a spot interfere, while spots
+and lines are mutually incoherent. The one-dimensional model omits
+the common y clip. Sample 499500–500500 nm at 100 nm steps plus
+499665.52734375 nm. Two and four quadrature panels agree within
+1e−6 on all 36 fractions. This is not a depth enclosure.
+
+| Left fractions | Within .08 | Mean signal T | Pump side fraction |
+| --- | ---: | ---: | ---: |
+| (1,.5,0) | 0/12 | .5118–.5340 | <5e−8 |
+| (0,.5,1) | 12/12 | .7016–.7250 | .0202–.0210 |
+| Local safe endpoint | 12/12 | .6607–.6837 | .0158–.0164 |
+
+The last allocation is one extremizing node from the local budget.
+The minimax allocation also reflects at least .932 of the uncut pump.
+Side loss changes with placement and is not reflected power.
+
+有限条带中，原配对 12 个厚度均超限。新配对和局部公差端点配对均
+满足份额上限，但后者信号平均透射均低于 .70。逐线返回侧漏、未入射、
+反射和透射。刚性包络检查不含传播衍射，不能代替连续厚度包络。
