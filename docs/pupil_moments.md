@@ -2953,3 +2953,36 @@ the moments are covered and the sign remains unresolved.
 对照在 10 ppm/s 仍达标，50 ppm/s 已未决。实际增益每秒在 .999 和
 1.001 间交替时，错误假定共同增益会让重排后的两档读数误判负号。
 恢复真实变化上限后覆盖真值，仍不能判号。
+
+### Simultaneous gain checks / 同步增益参考
+
+Use gain_guard.solve with measurement set to the timed outward
+pupil_moment_counts request, and a nonempty list of standards.
+Each standard has id, T, C, dark as for the main exposures, frame_id
+naming a distinct simultaneous bright frame, and plus_share giving
+an independently known interior interval before gain. Require
+simultaneous_gain and independent_standards to be true. This assumes
+a shared gain with the indicated bright reading and independent
+stationary linear Poisson acquisitions including the blocked frames.
+
+Allocate half the total risk to all standards, divided equally between
+their raw count means. Divide the measured signal odds by the extreme
+known share odds before intersecting with the frame gain prior.
+Reserve the other half for the main measurement. A discrepancy can
+reject the model. Failure to find one cannot verify its assumptions.
+
+Run `python benchmarks/pupil_guard.py` for the
+[alternating-gain comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8237484339).
+At the true 2000 ppm/s limit all 48 cases cover the moments. Eight
+meet the sign and width targets. These require the 10¹² science dose,
+exactly balanced standards and 10¹⁰ or 10¹² extra expected net counts
+per standard. Either schedule and sampling all eight or only four even
+times pass on those fixtures. Allowing a share half-width of .0001
+leaves none passing. At an incorrect zero rate, full and even sampling
+detect respectively 22/24 and 10/24 gain conflicts. The other 16
+reports exclude at least one true moment without flagging a conflict.
+
+同步参考需独立计数且与对应主曝光共用增益。总风险由主、辅各分一半。
+真实变化速率下 48 项均覆盖，8 项达标，均使用最高主剂量及精确平衡
+参考。每次参考另需 10¹⁰ 或 10¹² 净期望计数。误设零漂移时，全采与
+偶数时刻采样分别发现 22/24、10/24 冲突，另 16 项未报警却漏掉真值。
