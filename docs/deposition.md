@@ -112,6 +112,35 @@ back from unit transmitted E along a feasible linear thickness map.
 分层吸收是指定膜段两侧净通量之差。口径外功率、膜内吸收、转化为热的比例和
 热源的空间分布需分别记录。这里没有假定热化效率或温升。
 
+### Surface loads / 表面节点载荷
+
+With both packages installed (Physics
+[c02eef5](https://github.com/JunLin615/os-physics/tree/c02eef56d1c519d8b876d8063dbd834e85165fa2)),
+run `python examples/batch_loads.py`. Optional `gaussian.diagonal` "02"
+or "13" enables nodal_absorbed_W for four corners ordered lower left,
+lower right, upper right, upper left in surface x,y. The rectangle matches
+the aperture exactly. When layer_span is present the nodes refer to that
+span alone. The example projects to bench z=0 with x,y converted from mm
+to m, +z incidence and outward −z triangles. Unit local thermalization is
+an explicit example assumption. These bounds are marginal, so never send
+the four upper endpoints as one load case.
+
+On the 02 split, node 2 has shape function min(u,v) in unit coordinates.
+The opposite pair of nodes on the other diagonal use convex positive parts.
+Within a cell the separable Gaussian has independent coordinates. Conditional
+means of each truncated normal increase with beam center. Evaluate them at
+the center limits using Gaussian endpoint densities. Bound the expected
+shape function between its value at the means and the bilinear corner
+interpolant there by Jensen's inequality in each coordinate. Multiply the
+result by the cell mass and absorption bounds. Small tails fall back to
+geometric cell limits. The example independently integrates the survival
+function of the minimum and checks the effect of replacing the Gaussian
+by a cellwise uniform heat flux in Physics.
+
+合成 2 mm 方片吸收约 279.43 mW。对角线端点约分到 104.56 mW，
+若整片均匀分布则为 93.14 mW。总功率守恒不足以验证节点分配。
+16×16 网格的节点区间宽度小于 0.34 mW。这里只验证表面投影，未求温度或体内热扩散。
+
 ## Time history / 时间历程
 
 ```python

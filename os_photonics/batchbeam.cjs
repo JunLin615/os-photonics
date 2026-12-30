@@ -34,10 +34,12 @@ module.exports=function beam({x_mm:x,y_mm:y,gaussian:g,layer_span:span},X,Y) {
   const spans=(grid,c,w)=>grid.slice(1).map((b,i)=>mass(grid[i],b,c,w))
   const xs=spans(X,cx,wx),ys=spans(Y,cy,wy)
   const [lo,hi]=product(mass(...x,cx,wx),mass(...y,cy,wy))
+  const loads=g.diagonal===undefined?null:require('./batchnodes.cjs')(g,X,Y,half)
   const sums=Array.from({length:6},()=>[0,0])
   return {
     add(i,j,{R,T,A,selected_A},pass,fail) {
       const [u,v]=product(xs[i],ys[j])
+      if(loads) loads.add(i,j,product([u,v],selected_A??A))
       const ranges=[R,T,[+pass,+!fail],[+fail,+!pass],A,selected_A??[0,0]]
       ranges.forEach(([p,q],k)=>{
         sums[k][0]+=p*u
@@ -53,7 +55,7 @@ module.exports=function beam({x_mm:x,y_mm:y,gaussian:g,layer_span:span},X,Y) {
         const [c,d]=others.length?others.reduce(([x,y],h)=>[x+sums[h][0],y+sums[h][1]],[0,0]):[0,1]
         return watts(Math.max(a,lo-d)-1e-11,Math.min(b,hi-c,hi)+1e-11)
       }
-      return {power_W:P,intercepted_W:watts(lo,hi),outside_W:watts(1-hi,1-lo),
+      return {...(loads?loads.result():{}),power_W:P,intercepted_W:watts(lo,hi),outside_W:watts(1-hi,1-lo),
         reflected_W:channel(0),transmitted_W:channel(1),absorbed_W:channel(4),
         ...(span?{selected_absorbed_W:channel(5)}:{}),on_passing_area_W:channel(2)}
     }
