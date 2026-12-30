@@ -1999,3 +1999,28 @@ false directions. No empirical rule here certifies unseen cases.
 原值、按面积缩放（转矩再乘波长比）和另乘尺寸参数比的平方。
 三种预算下镜射侧带均为 0/72 覆盖，但原准确度判据均通过。
 原值预算使未镜射的混合方法在 24 个对称零力给出错误方向。
+
+### Adjacent dipole grids / 相邻体素网格
+
+Use `python benchmarks/jones_grid_transfer.py <paired.jsonl` for
+[this retrospective comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234497777).
+Each observable uses its larger endpoint change from the previous
+grid as a budget on grids 7 and 8. The trained variant multiplies
+by the peak ratio of endpoint error to change from all smaller-sphere
+windows on those grids. A nonzero training error with zero change
+disables the corresponding trained budget. Ratios and comparisons
+use exact fractions of the stored floating values.
+
+On the larger sphere none of the four unit rules jointly covers any
+of 48 windows. The direct rule even gives one reversed force and
+reports 14 directions at symmetry zeros. Training covers 18 direct,
+39 radial, 39 hybrid and 42 mirror windows jointly. The trained mirror
+rule misses six sideband budgets and gives no force direction. Its
+force multiplier exceeds 1350. No convergence theorem underlies these
+empirical multipliers.
+
+取相邻格的最大端点差作本格预算，在大球 7、8 格的 48 窗中四种
+方法均无联合覆盖。直接体素还有一个轴力反号和 14 个对称零误报。
+以小球误差与格差之比的峰值作倍率后，直接、径向、混合、镜射
+分别覆盖 18、39、39、42 窗。镜射仍漏 6 个侧带，轴力倍率超过
+1350，失去全部方向。倍率不构成收敛证明。
