@@ -1,0 +1,110 @@
+{
+  "source": "synthetic local heat model",
+  "stack": {
+    "layers": [
+      {
+        "thickness_nm": 180,
+        "oriented_lorentz": {
+          "source": "synthetic",
+          "valid_nm": [
+            480,
+            700
+          ],
+          "epsilon_inf": 2.25,
+          "terms": [
+            {
+              "axis": [
+                1,
+                0,
+                0
+              ],
+              "term": [
+                0.02,
+                515,
+                0.08
+              ]
+            },
+            {
+              "axis": [
+                1,
+                1,
+                0
+              ],
+              "term": [
+                0.04,
+                620,
+                0.12
+              ]
+            },
+            {
+              "axis": [
+                0,
+                0,
+                1
+              ],
+              "term": [
+                0.03,
+                580,
+                0.1
+              ]
+            },
+            {
+              "axis": [
+                1,
+                -1,
+                1
+              ],
+              "term": [
+                0.07,
+                550,
+                0.15
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "angle_deg": 35,
+    "substrate_n": 1.52
+  },
+  "jones": [
+    [
+      1,
+      0
+    ],
+    [
+      0,
+      0
+    ]
+  ],
+  "groups": [
+    0,
+    1,
+    1,
+    1
+  ],
+  "readings": [
+    {
+      "wavelength_nm": 532,
+      "incident_W": 0.0001,
+      "heat_W": [
+        0.0000150180912,
+        0.0000152180912
+      ],
+      "saturated": false
+    },
+    {
+      "wavelength_nm": 620,
+      "incident_W": 0.0001,
+      "heat_W": [
+        0.0000046029832,
+        0.0000048029832
+      ],
+      "saturated": false
+    }
+  ],
+  "target": {
+    "wavelength_nm": 580,
+    "incident_W": 0.0001
+  }
+}

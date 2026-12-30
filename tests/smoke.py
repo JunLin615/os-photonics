@@ -3166,3 +3166,34 @@ for wavelength,dominant in ((532,0),(620,1)):
         estimate = sum(x*(1 if j in (0,128) else 4 if j%2 else 2) for j,x in enumerate(samples))
         assert abs(estimate*2*3.141592653589793*180/(wavelength*3*128)-expected)<1e-10
     print("Oscillator absorption",wavelength,parts)
+
+from os_photonics.oscillator_heat import bound as heat_limits
+from pathlib import Path as CasePath
+cal = json.loads((CasePath(__file__).resolve().parents[1]/"examples"/"oscillator_heat.json").read_text())
+one = heat_limits(dict(cal,readings=cal["readings"][:1]))
+two = json.loads(subprocess.check_output([sys.executable,"-m","os_photonics.oscillator_heat"],
+                                          input=json.dumps(cal),text=True))
+assert one["heat_W"][0]<3e-6 and one["heat_W"][1]>18e-6
+assert 5.635e-6<two["heat_W"][0]<5.73320248e-6<two["heat_W"][1]<5.831e-6
+for value,(x,y) in zip(two["heat_W"],two["fractions_at_limits"]):
+    for obs,coeff in zip(cal["readings"],two["group_absorption"]):
+        a,b = coeff["absorption_W"]
+        l,h = obs["heat_W"]
+        assert l-1e-18<=x*a+y*b<=h+1e-18
+    a,b = two["group_absorption"][-1]["absorption_W"]
+    assert abs(x*a+y*b-value)<1e-18
+assert heat_limits(dict(cal,readings=[dict(cal["readings"][0],heat_W=[1.,1.])]))["status"]=="incompatible"
+print("Two local heat fractions",one["heat_W"],two["heat_W"])
+
+# Coincident equal resonances can exchange their heat fractions invisibly.
+same = json.loads(json.dumps(cal))
+osc = same["stack"]["layers"][0]["oriented_lorentz"]["terms"]
+osc[:] = [osc[0],osc[0]]
+same["groups"] = [0,1]
+same["readings"] = []
+a,b = heat_limits(same)["group_absorption"][0]["absorption_W"]
+assert a==b and a>0
+same["readings"] = [dict(same["target"],heat_W=[a-1e-16,a+1e-16],saturated=False)]
+limits = heat_limits(same)
+assert all(
+    abs(x+y-1)<1e-9 and abs(x-y)>.99 for x,y in limits["fractions_at_limits"])

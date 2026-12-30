@@ -276,3 +276,28 @@ for wl in (532, 620):
 沿用上例，532 nm 时第一项吸收约占入射功率的 16.981%，620 nm 时
 第二项占 14.752%。安装检查另用 128 段辛普森求积核对每项。
 分量依据给定模型定义，不表示仅从反射和透射就能辨识各微观损耗。
+
+## Local thermalization / 局部转热比例
+
+After installing the package, run
+`python -m os_photonics.oscillator_heat < examples/oscillator_heat.json`
+or call `os_photonics.oscillator_heat.bound(case)`. This separate
+single-layer calculation uses the specified normal incident power (W),
+angle, unit Jones vector and oriented resonances. Each term is assigned
+to group 0 or 1 by position in groups. For row i the two group absorptions
+Aᵢ and Bᵢ in W multiply common unknown local heat fractions x and y in
+[0,1]. Constrain Aᵢx+Bᵢy by each unsaturated heat_W interval. Evaluate
+the held-out target at vertices of the resulting bounded polygon.
+The inequalities use exact rational arithmetic on the supplied and
+calculated floating values. The numerical optical solve and model
+discrepancy are outside these hard bounds. Group absorption rows list the
+measurements first and target last. other_W is absorbed energy per second
+outside the specified local heat channel. No secondary absorption, delayed
+heat or mount response is modeled. This does not change crystalheat.
+
+合成对照取 x=0.8、y=0.2，每次入射 100 µW。仅 532 nm 量热误差
+±0.1 µW，580 nm 下热功率范围为 2.617–18.146 µW。再用 620 nm
+量热，范围缩为 5.636–5.831 µW，覆盖独立留出的 5.7332 µW。
+在同一模型假设下可确认低于 6 µW。若两组由完全相同的振子组成，
+则交换 x、y 后所有光谱和热读数均不变。可预测总发热不等于
+能单独辨识两种转热比例。分组和跨波长比例恒定都是额外假设。
