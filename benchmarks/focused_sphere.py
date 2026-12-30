@@ -34,6 +34,7 @@ for basis in ("radial", "azimuthal"):
     scan,hold = main["axial"],fine["axial"]
     for row in (main,fine):
         root = row["axial_bracket"]
+        assert root["full_series"]["status"]=="unique_series"
         assert root["continuous_pupil"]["status"]=="unique_fixed_order"
         assert root["status"]=="unique_discrete" and root["restoring"]
         lo,hi = root["root_nm"]
