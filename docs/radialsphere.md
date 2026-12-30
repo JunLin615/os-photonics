@@ -912,3 +912,40 @@ are synthetic and imply no equipment capability.
 合成抽样分别分配 0.05 风险，每单位功率 10⁹ 事件时均未决，10¹¹ 和
 10¹² 两档均判负。反向光的共用相位零偏与干涉参考相移误差不同，此处
 假设后者为零。
+
+### Unequal port efficiencies / 双端响应不等
+
+Optional calibration in slit_counts.infer contains labels (one nonempty
+string per reading), mean_gain_error in [0,1) and reference_zero_deg
+in [0,180]. The four step spacings must still be exact. Multiply each
+port's optical mean by a positive response constant across steps. Their
+average G must lie within mean_gain_error of one. A reference phase
+offset δ in the allowed symmetric interval applies to all four steps.
+Equal labels share G and δ. These labels are separate from the receiver
+groups in the sphere model.
+
+Opposite steps swap the optical powers. Subtraction leaves the mean
+response, so the estimated complex field has expectation G exp(−iδ)y.
+Although the total mean now varies with phase, **each opposite pair**
+still contributes half the expected total count. For each calibration
+block apply project to its weights and to −i times its weights with
+equal shares of the family risk. Rotate every corner of the resulting
+rectangle, evaluating endpoints and stationary directions, divide by
+the positive gain range and sum using the block weight norms. The counts
+radius covers both corrected endpoints around the uncorrected estimate.
+The standalone calibrated function accepts project inputs plus calibration.
+Each block needs nonzero weight and α/(twice the block count) ≥ 1e−12.
+
+[Registered synthetic comparison](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8223482608)
+with `OPENBLAS_NUM_THREADS=1 python benchmarks/slit_calibration.py`.
+Responses 1.04 and 0.96, reference +0.01°, allowed mean error 1% and
+zero error ±0.02°. With shared calibration both 10¹¹ and 10¹² cover the
+true projection and give negative force upper limits (−7.71e−24 and
+−8.34e−24 N). Independent calibration leaves both signs unresolved.
+Risk 0.05 is split across both budgets and both calibration assumptions.
+The uncorrected control is descriptive only.
+
+每路光电响应可不同，但四步期间须恒定。对置相位交换两端功率，差分后仅
+剩平均响应。相同标签共用平均响应和参考零偏，按组分配风险，复投影区间
+旋转后再除以正增益。不能用于相移间距误差、响应漂移或饱和。合成两档
+共用校准时均通过方向判据，允许四路独立校准时均未决。
