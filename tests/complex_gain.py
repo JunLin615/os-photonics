@@ -25,3 +25,12 @@ assert r["status"] == "holdout_mismatch"
 assert check(row(-.9,0,1), row(.9,0,1), row(0,1.4,1,"holdout"))["joint_gain"]
 r = check(row(1,0,0), row(-1,0,0), b)
 assert r["independent_fit"] and r["status"] == "fit_mismatch"
+
+from os_photonics.slit_gain import search
+
+slit = dict(half_width_deg=1, cosine=dict(S1=[[0,0],[1,0]]))
+channel = dict(angle_deg=90,channel="S1",observed=[.01,0],error=.001)
+q = dict(slit=slit,gain_center=[1,0],gain_error=0,channels=[channel])
+assert search(**q,offset_deg=[-2,2],budget=1)["status"] == "unresolved"
+assert search(**q,offset_deg=[-2,2])["status"] == "not_excluded"
+assert search(**q,offset_deg=[-.1,.1])["status"] == "excluded"

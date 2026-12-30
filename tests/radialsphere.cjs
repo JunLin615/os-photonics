@@ -57,3 +57,19 @@ for(const bad of [null,45,[-1],[181],[NaN]]){
   try{radial({...q,angles_deg:bad})}catch{rejected=true}
   if(!rejected)throw Error('Invalid polar angle')
 }
+
+const slit=radial({...q,angles_deg,slit_half_deg:0}).standing
+for(const [i,row] of slit.angular.entries())for(const key of ['S1','S2'])for(let j=0;j<2;j++)
+  near(row[key][j],slit.slit.angular[i][key][j],1e-13)
+// At order one each amplitude is affine in cos(theta).
+const one=radial({...q,max_order:1,angles_deg:[60],slit_half_deg:30}).standing
+const poles=radial({...q,max_order:1,angles_deg:[0,180]}).standing.angular
+for(const key of ['S1','S2'])for(let j=0;j<2;j++){
+  const a=poles[0][key][j],b=poles[1][key][j]
+  near(one.slit.angular[0][key][j],(a+b)/2+(a-b)*.75/Math.PI,1e-13)
+}
+for(const bad of [-1,1,NaN,null]){
+  let rejected=false
+  try{radial({...q,slit_half_deg:bad})}catch{rejected=true}
+  if(!rejected)throw Error('Slit crosses a pole')
+}

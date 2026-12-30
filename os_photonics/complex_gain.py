@@ -55,14 +55,22 @@ def _inside(point, disk):
     return h <= 0 or h*h <= k*k*q
 
 
-def _witness(rows):
+def _witness(rows, *, average=False):
     if False in rows:
         return None
     disks = list(dict.fromkeys(row for row in rows if row is not True))
+    feasible = []
     for point in _points(disks):
         if all(_inside(point, disk) for disk in disks):
             x,y,u,v,q = point
-            return [float(x)+float(u)*sqrt(q), float(y)+float(v)*sqrt(q)]
+            value = [float(x)+float(u)*sqrt(q), float(y)+float(v)*sqrt(q)]
+            if not average:
+                return value
+            feasible.append(value)
+    if feasible:
+        # Convex combinations stay feasible before rounding. Favor an
+        # interior witness for replay with an independent field solver.
+        return [sum(col)/len(feasible) for col in zip(*feasible)]
     return None
 
 
