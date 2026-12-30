@@ -606,3 +606,20 @@ Separate trust-region least squares and witness replay agree within
 每个候选膜分别检验稳定与自由漂移。给出重放参数的距离上界和
 残差投影下界。所有稳定解释都排除且自由解释相容才报告需要漂移。
 锁死基准变化在这批随机噪声下未改变判断，不能推广到所有误差方向。
+
+### Directional noise challenge / 定向误差复核
+
+Run `python examples/probe_read_direction.py`. Keep the original
+.99 noise norm but align it with the whitened reference changes or
+their component orthogonal to both initial bias and drift. Test
+both signs. Permitting the true reference changes keeps stability
+possible in all 96 stable cases and requires drift in all 768
+shifted ones. The locked-reference analysis gives 24 false drift
+calls on the aligned positive cases. With positive orthogonal noise
+it rejects all explanations on 216 trials, including 24 stable ones.
+Both negative controls retain the original classifications.
+These are constructed directions, not occurrence rates.
+
+噪声范数不变。正向对齐时锁死基准误差导致 24 个稳定样本误报漂移，
+正交余量方向则导致 216 项不相容，包含另 24 个稳定样本。
+两组反向对照没有这些错误。不能按此推断真实发生率。
