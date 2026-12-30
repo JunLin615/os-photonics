@@ -94,3 +94,38 @@ to a graded profile. The radius was chosen near a cancellation.
 两个合成球的体积平均复折射率和介电常数各自相等，内部梯度方向相反。
 在相同照明下得到异号合力。该对照说明平均值不能替代径向分布。
 离散加密只反映所测数值变化，未给出渐变球的严格误差界。
+
+## Independent shell and angular check / 独立壳层和角积分
+
+After installing the package and optional NumPy and SciPy, run
+`python benchmarks/radial_reference.py`. The reference function can
+also run alone without Node. It initializes the constant core with
+SciPy spherical Bessel functions at half radius. On t = r/R in
+[1/2,1], DOP853 advances y and h = (dy/dt)/p directly using
+dh/dt = [l(l+1)/t² − ε(kR)²] y/p. At the surface it matches to
+j and outgoing j+i y spherical waves. For a single +z wave let u,v
+be the dimensionless S1,S2 polynomials in μ = cos θ. Rotating the
+other wave about x gives u(μ)+i u(−μ), v(μ)−i v(−μ) in the lab
+basis for this case. The constant Legendre coefficients of intensity
+and μ times intensity give integrated scattering and first moment.
+Subtract scattering from both extinction contributions summed to
+recover absorption. Weak absorption can suffer cancellation.
+
+[Fixed protocol](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8221374370).
+For both equal-mean profiles above at 532 and 633 nm, the largest
+complex amplitude difference over 0°, 90°, 180° is below 1e−11.
+The two extinction areas, first moment and absorption differ by
+less than 6e−7 nm² each and axial forces by less than 1e−30 N.
+Both use order 12. These differences do not bound common truncation
+or modeling errors. Error columns follow this order, with the maximum
+over beams for extinction. The second table prints every candidate,
+including failures. Force residuals are JS minus Python.
+
+以 +.001 为合成真值，取三种半径偏移（−.02、0、+.02 nm）和三种
+梯度（−.001、0、+.001）。532 nm 力容差 3e−22 N 下 6/9 相容，
+其中半径增加 .02 nm 时连反向梯度也相容。留出的 633 nm 力在同一
+容差下未排除其中任何一个。532 nm 再要求 90° 复 S1 模差不超过
+1e−4 才只剩真值。这要求已知相位和振幅标定。只比较列举的无色散
+球体，不证明连续参数唯一性。独立算法仍共享物理方程和多极截断。
+[体素反号](https://github.com/JunLin615/os-photonics/issues/903)
+仍存在，包括高阶积分六、七格和等价旋转，场与形状误差均需另查。
