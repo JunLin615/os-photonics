@@ -5372,3 +5372,64 @@ The analytic series gives 0.00999234 K for an isolated pulse.
 后 7/9，持续 1 mW 可接受。滑动窗口过 8/12。独立单位板三项
 解析上界均满足，但三项均超过单脉冲绝热温升的假设只过 2/3，
 10 秒间隔时加热过程的热损失更大。未计舍入与实测误差。
+
+### Front response to a bounded pulse / 有界脉冲前表面响应
+
+[Protocol P](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233817397)
+and [two shifts](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233846784).
+After installation run the following commands.
+
+```sh
+python -I examples/guided_front_kernel.py
+python -I examples/guided_front_kernel.py --double
+python -I tests/guided_front_kernel.py
+```
+
+Bound the absolute source by the maximum film heating rate times
+the film indicator. Let h(t) be the front response to that indicator
+as initial temperature above the bath. It remains the spatial maximum.
+Indeed flux F = −k Tₓ diffuses within each material with F = 0 at
+the front and Fₓ = 0 at the rear. At the contact F is continuous and
+R Fₜ = (Fₓ/C)right − (Fₓ/C)left for areal resistance R and
+volumetric capacity C. The maximum principle preserves F ≥ 0
+(including the transmission condition at R = 0). Approximate the
+initial step by decreasing profiles flat near the contact with
+matching values there. The temperature remains decreasing in depth,
+including the jump R F. Supremum contraction then makes h nonincreasing.
+
+Write H(s) for its Laplace transform, evaluated by the layered
+transfer function with a uniform film source equal in total to the
+film heat capacity. By rearrangement the most recent duration d costs
+at most U = ∫₀ᵈ h(t) dt. A rolling budget adds at most
+d Σⱼ≥₁ h(jW) ≤ (d/W) H(0) for earlier windows of length W.
+For each positive z in pulse_shifts set s = z/d and a = 1−exp(−z).
+The mean product of h and exp(−st) on [0,d] bounds the product of
+their means from above, giving U ≤ z H(s)/a.
+
+With double_shift enabled, also use U ≤ H(s)+2zB[H(s)−H(2s)]
+where B = (1−a/z)/a². To see this, put x = exp(−zy).
+The curve (1−x)/z + B(1−x)² dominates min(y,1) on y ≥ 0.
+It agrees at 0 and 1, and its positive derivative x[1+2zB(1−x)]
+starts at 1 and has a single maximum. Integrate the inequality
+against −d h(t) with y = t/d and integrate by parts. The selected
+rate is the base s of the best recent pulse estimate before DC and
+previous bounds. Skip the second estimate below z = 1e−6 to avoid
+cancellation. Both options leave the original default intact.
+
+At 600 mW and 1.75 F0 the 20% case retains all 21 checks.
+For 45%, one shift accepts 7/9 original and 9/12 rolling cases.
+Adding the second shift gives 8/9 and 12/12. For 5 mW over 100 ns
+in every 50 µs the deviation bound falls from 0.167960 K to
+0.152780 K (rounded upward). Persistent 5 mW remains unresolved.
+There is no 50% reference orbit within the material range.
+The checks use a homogeneous slab eigenfunction series and an
+independent contact finite-volume matrix exponential at 8 and 16
+cells per material. They test the thermal response only.
+
+限定在一维瞬时模型。以薄膜初温为一、基底初温为零的前表面响应
+控制整个深度。热流非负保证前表面最热，扩散使峰值不增。将最近
+窗口非零时长集中到最近时刻，以两个正实移位的拉普拉斯响应约束
+该段积分，更早各窗口用直流积分求和。600 mW、1.75 F0、45%
+调制下，单移位原项 7/9、滑动项 9/12，双移位 8/9 和 12/12。
+持续 5 mW 仍未决，50% 无温区内参考轨道。单位板解析级数和接触
+双层有限体积矩阵指数仅复核热响应。未包数值舍入或实测误差。

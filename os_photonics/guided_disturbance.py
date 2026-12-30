@@ -27,8 +27,49 @@ def _rolling(dc, speed, memory, duration, window):
     return min(dc, batches*duration*speed/(1-contraction))
 
 
+def _film_limit(thermal, duration, window, shifts, *, double_shift=False):
+    """Seconds of unit film heating at the front, including previous windows."""
+    import math
+    import numpy as np
+    if duration == 0.:
+        return 0., None
+    cap = thermal["cap"]
+    capacity = cap["thickness_m"]*thermal["area_m2"]*cap["capacity_J_m3K"]
+    unit = np.array([capacity])
+    memory = _surface(thermal, unit, 0.)[0]
+    best, selected = duration, None
+    # h and exp(-s*t) are both decreasing. Their mean product is
+    # at least the product of their means on the first time interval.
+    for z in shifts:
+        rate = z/duration
+        if not math.isfinite(rate) or rate <= 0.:
+            continue
+        with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+            transform = _surface(thermal, unit, 0., decay=-rate)[1]
+        estimate = transform.real*z/(-math.expm1(-z))
+        if transform.imag == 0. and 0. < estimate < best:
+            best, selected = estimate, rate
+        if double_shift and z >= 1e-6 and math.isfinite(2*rate):
+            # Integrate a majorant of min(t/d,1) against -dh(t).
+            # Skip tiny z where 1-a/z would lose precision.
+            a = -math.expm1(-z)
+            b = (1.-a/z)/(a*a)
+            with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+                second = _surface(thermal, unit, 0., decay=-2*rate)[1]
+            if (second.imag == transform.imag == 0. and 0. < second.real <= transform.real
+                    and math.isfinite(transform.real) and b > 0.):
+                paired = transform.real+2*z*b*(transform.real-second.real)
+                if paired < best:
+                    best, selected = paired, rate
+    # The first-response peak is nonincreasing. Sum the remaining
+    # left samples by the integral of the preceding windows.
+    if window is not None:
+        best += (duration/window)*memory
+    return min(best, memory), selected
+
+
 def disturbance(*, initial_K, rates_per_s, errors, cells, phases, order, samples, iterations,
-                weight_steps, paired=False, **data):
+                weight_steps, paired=False, pulse_shifts=None, double_shift=False, **data):
     """Bound temperature for each power error, then decay if the error stops.
 
     errors is a list of [absolute power limit in W, total duration in s].
@@ -37,6 +78,11 @@ def disturbance(*, initial_K, rates_per_s, errors, cells, phases, order, samples
     """
     import numpy as np
     _validate(initial_K, rates_per_s)
+    if pulse_shifts is not None and (not isinstance(pulse_shifts, (tuple, list)) or not pulse_shifts
+                                     or not all(_finite(z) and z > 0 for z in pulse_shifts)):
+        raise ValueError("positive dimensionless pulse shifts required")
+    if type(double_shift) is not bool or (double_shift and pulse_shifts is None):
+        raise ValueError("double_shift requires boolean and positive pulse shifts when enabled")
     if type(paired) is not bool:
         raise ValueError("paired must be boolean")
     if not isinstance(errors, (tuple, list)) or not errors:
@@ -79,6 +125,11 @@ def disturbance(*, initial_K, rates_per_s, errors, cells, phases, order, samples
         else:
             forcing = power*(dc if duration is None else min(dc, duration*speed))
             timing = dict(total_s=duration)
+        if pulse_shifts is not None and duration is not None:
+            limit, selected = _film_limit(data["thermal"], duration, timing.get("window_s"),
+                                          pulse_shifts, double_shift=double_shift)
+            timing.update(previous_forcing_K=forcing, selected_rate_per_s=selected, film_limit_s=limit)
+            forcing = min(forcing, power*speed*limit)
         bound = float((initial_K+forcing)*max(upper)/gap)
         if not np.isfinite(bound):
             return dict(status="unresolved_numerical", orbit=orbit, checks=checks)
