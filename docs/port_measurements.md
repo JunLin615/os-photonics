@@ -353,3 +353,39 @@ returns missing_dependency.
 hidden_norms 按每个试验 ID 给出未测输入合计范数上限。对应的入射波和
 入射标定模式用 [0,0] 占位，出射波仍须完整提供。例中上限增至 1 后
 联合排除转为未决，不能当作无源性已验证。
+
+### Correlated hidden inputs / 未测输入相位关系
+
+With hidden channels and caps, port_scan and port_report also accept
+a list hidden_links. For example, add
+`[{"parent":"b500","child":"b501","transfer":[1,0],"radius":0.05}]`
+for an independent calibration of the change between two trial IDs.
+The child hidden vector equals the parent times the complex transfer
+[real,imaginary] plus an error of norm at most radius in √(W/m).
+Use at most one earlier parent per child in joint.ids order (all
+training then all held, in record order). A subset uses only links with
+both endpoints present. In Python port_exclusion.exclude use tuples
+(parent index, child index, complex scalar, radius) starting at zero.
+
+For each complex drive combination, substitute from the last child
+backwards, accumulating absolute coefficient times error radius.
+Charge the remaining roots their individual caps. Use the smaller of
+this bound and the original independent sum. Per-frequency operator
+differences still use the original caps. A nominal unit-modulus transfer
+with phase error at most δ radians allows radius cap × δ for unchanged
+amplitude. This requires a calibrated phase reference across records.
+
+Run `python benchmarks/port_links.py` for the
+[synthetic split drive](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8237864318).
+With a common cap 5 and phase rate up to 0.2 rad/THz around the final
+quarter-turn, the linked test excludes 48/48 reversals at 0.4/THz and
+10/48 at 4/THz for each of three phase rates. Independent caps exclude
+none. No forward record is excluded. Fixing the nominal phase yields
+the same counts here, but `python -I tests/port_exclusion.py` shows
+a passive unit map falsely excluded under an ignored 0.2 rad shift.
+
+未测向量可由较早试验的未测向量乘复倍率再加有界误差表示，按联合
+试验序号逆向代入。仅使用两端均在当前子集内的关系。相位差上限必须
+有独立依据，不能由缺失输入推断。统一振幅上限 5 时，单靠各列上限
+未排除反向记录；加相位变化界后，两档各排除 48 和 10 项，分母均为
+48。此为合成必要条件检查，未排除仍属未决。

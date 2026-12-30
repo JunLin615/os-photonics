@@ -2,7 +2,7 @@
 
 
 def solve(*, request, calibration, radii, modes, margin, slope_per_Hz=None, local_pairs=False,
-          hidden_channels=None, hidden_norms=None):
+          hidden_channels=None, hidden_norms=None, hidden_links=None):
     """Take import_portfit output and hard error bounds in canonical units."""
     try:
         import numpy as np
@@ -59,6 +59,19 @@ def solve(*, request, calibration, radii, modes, margin, slope_per_Hz=None, loca
             raise ValueError("hidden input and incident calibration rows must be zero placeholders")
         caps = np.asarray([hidden_norms[name] for name in names], float)
 
+    links = []
+    if hidden_links is not None:
+        if caps is None or not isinstance(hidden_links, list):
+            raise ValueError("hidden links require hidden input caps")
+        for link in hidden_links:
+            parent, child = link["parent"], link["child"]
+            real, imag = link["transfer"]
+            error = link["radius"]
+            if (parent not in names or child not in names
+                    or any(type(v) not in (int, float) for v in (real, imag, error))):
+                raise ValueError("need trial IDs, complex transfer and amplitude radius")
+            links.append((names.index(parent), names.index(child), complex(real, imag), error))
+
     def check(indices):
         a, b = limits[indices].T
         options = {}
@@ -67,6 +80,9 @@ def solve(*, request, calibration, radii, modes, margin, slope_per_Hz=None, loca
                            slope_per_Hz=slope_per_Hz)
         if caps is not None:
             options["hidden_input"] = caps[indices]
+            local = {index: k for k, index in enumerate(indices)}
+            options["hidden_links"] = [(local[i], local[j], c, r) for i, j, c, r in links
+                                       if i in local and j in local]
         r = exclude(incident=x[:, indices], outgoing=y[:, indices], input_radius=a,
                     output_radius=b, modes=[(u[:, indices], v[:, indices]) for u, v in shifts],
                     margin=margin, local_pairs=local_pairs, **options)
@@ -88,6 +104,8 @@ def solve(*, request, calibration, radii, modes, margin, slope_per_Hz=None, loca
                       reference_planes_nm=planes, provenance=[r.get("provenance") for r in records])
     if caps is not None:
         report.update(hidden_channels=hidden_channels, hidden_norms=hidden_norms)
+    if hidden_links is not None:
+        report["hidden_links"] = hidden_links
     if local_pairs:
         report["local_pairs"] = True
     return report
