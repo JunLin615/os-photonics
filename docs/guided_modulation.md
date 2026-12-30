@@ -7737,3 +7737,50 @@ support reference. The film, contact and feedback of 15H are absent.
 关光取左极限，按半格热阻外推。32、64、128 格均匀分布各
 3/12 达到 0.01 K；二次分布分别 9、12、12 项。此处无膜层、
 接触和光热反馈，不能替代非线性材料问题。
+
+### Attainable surface extrema / 可实现的表面温度极值
+
+[15J](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8238210487)
+and [cooling check](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8238215046).
+Run `python -I tests/guided_pulse_worst.py` and
+`python -I examples/guided_pulse_worst.py` with python-flint.
+Call `guided_pulse_admittance.worst` on the isolated support of 15I.
+Replace period_ns and after_ns with window_ns and lag_ns.
+Allow any nonnegative front thermal power history bounded by P and
+integrating to at most Ph in every T seconds. Use the bounded response
+from the entire past, without a free initial temperature. Compare now
+to d seconds earlier, 0 ≤ d ≤ T.
+
+The surface impulse kernel is a sum of positive decreasing exponentials
+with the 15I decay rates. Its integrable singularity at zero causes no
+difficulty for bounded power. The following histories attain the bounds.
+
+* Peak rise. Split past ages into windows of length T. Place h seconds
+  of full power at the youngest end of every window. This maximizes
+  every mode and also satisfies every sliding window by periodicity.
+* Warming. Older input than d contributes nonpositively to the increase.
+  Leave it dark and illuminate only the latest min(h,d) seconds.
+* Cooling. Leave the latest d seconds dark. At earlier ages the kernel
+  difference K(t)−K(t+d) is positive decreasing for d > 0. End the
+  periodic peak train at the earlier observation.
+
+For mode rate λ write f(u) = 1−exp(−λu). Relative to the modal DC
+weight, warming is f(min(h,d)), cooling is f(h) f(d)/f(T). Thus the
+absolute maximum equals warming. Evaluate by subtracting the defect
+from DC as in 15I. The cooling defect is at most exp(−λh)+exp(−λd),
+so twice the warming tail suffices. Zero lag or zero drive gives
+zero difference. The maxima need not occur on the same history.
+
+With the 15I inputs and lags 0, 1, 5, 25, 250 and 50000 ns, 9/18
+warming and 10/18 cooling maxima are within 1 K. At h = 10 ns,
+d = 25 ns they are about 1.12838 and 0.80150 K. Both precisions
+give widths below 2.23 nK. Finite binary histories over three
+windows of 2–4 ticks and an independent reflection series check
+the witnesses. These extrema use an imposed front heat current.
+
+孤立支撑层前表面热流允许任意滑窗限能波形，全实轴有界响应。
+温升峰值取每窗最后 h 秒满功率。比较相隔 d 秒的温度，最大升温
+只需最后 min(h,d) 秒满功率，最大降温则在较早观测结束周期
+脉冲列并关光。均有可实现输入。18 项升温、降温分别 9、10 项
+不超过 1 K，绝对差最大值等于最大升温。结论限线性规定热流，
+不能移用到带膜层光热反馈的情形。
