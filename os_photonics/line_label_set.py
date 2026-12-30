@@ -58,16 +58,21 @@ def conditional_labels(means, totals, risk, *, max_states=65536):
 
 def assignment_range(values, weights, possible, *, max_states=65536):
     """Range of a physical weighted mean with record-level Arb intervals."""
-    n = len(values)
+    return edge_range([dict(enumerate(values)) for _ in values], weights, possible, max_states=max_states)
+
+
+def edge_range(matrix, weights, possible, *, max_states=65536):
+    """Each physical gate can calibrate the same raw record differently."""
+    n = len(matrix)
     w = list(map(F, weights))
     if (not n or len(w) != n or min(w) < 0 or not sum(w) or len(possible) != n
             or type(max_states) is not int or n >= max_states.bit_length()
             or any(type(j) is not int or not 0 <= j < n for row in possible for j in row)):
         raise ValueError("require aligned records, nonnegative weights and adequate state budget")
-    low = [F(str(x.lower().fmpq())) for x in values]
-    high = [F(str(x.upper().fmpq())) for x in values]
     states = {0: (F(0), F(0))}
-    for row, weight in zip(possible, w):
+    for row, weight, values in zip(possible, w, matrix):
+        low = {j: F(str(values[j].lower().fmpq())) for j in row}
+        high = {j: F(str(values[j].upper().fmpq())) for j in row}
         updated = {}
         for mask, (a, b) in states.items():
             for j in row:

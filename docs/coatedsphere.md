@@ -2794,3 +2794,30 @@ were 256,256,295,320,320. Direct permutation extrema agreed within
 不依赖门序。四门合成例隔离标签误差，已知各门真力。1600 项
 真序保留且力区间重叠，五档严格判定 256、256、295、320、320。
 直接认定存档次序各错 52、55、59、57、51。尚未计入力反演误差。
+
+### Multi-gate count replay / 多门计数回放
+
+Use `line_gate_set.analyze(basis=basis, frame=frame, label_alpha=.001,
+dark=5, independent_schedule=True, whole_records=True, independent_arms=True)`
+for a fixed weighted window with constant power ratio. Each physical
+gate may have its own exact calibrated integer dose for signal and pilot.
+Keep the exposures, phase calibrations and weights in chronological order.
+The raw matrices move together in record order. Assume independent
+balanced Poisson measurements and one known dark mean in every arm.
+
+The method recomputes each allowed gate-record force and then bounds
+complete matchings with `line_label_set.edge_range`. Missing forces
+on any allowed edge return unresolved. Only the true permutation and
+its gate estimates need to survive the split risk budget.
+
+Run `python -I benchmarks/line_gate_set.py <segments.jsonl`.
+[Four-gate comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8236091654)
+covered all 320 forces with no wrong decisions. At 0,8,16,32 ppm,
+unique assignments were 0,2,80,80 per 80 and strict force decisions
+20,22,26,26. Known order decided 26 each. Using raw order produced
+2,1,3,0 wrong decisions and 0,0,3,64 missing force pairs.
+
+按实际物理门序给出剂量、相位标定和权重，原始信号与导频计数
+共同移动。每条可行边按对应物理标定重算，再对完整匹配取界。
+四档各 80 项全覆盖，严格判定 20、22、26、26。直接使用记录次序
+误判 2、1、3、0，另有 0、0、3、64 项无法给出力区间。
