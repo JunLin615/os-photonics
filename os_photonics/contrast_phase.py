@@ -154,13 +154,31 @@ def fit_extrema(samples, windows, target, scale, *, tolerance, max_splits):
                 resolved=bool(0 <= best-lower <= tolerance))
 
 
-def fit_frames(samples, phases, target, scale, *, offset_rad, tolerance, max_splits):
+def _pair_limit(block, reading, unit, center, width):
+    """Cancel each pair's center-phase material secant before bounding."""
+    values = ((block-reading)/unit).reshape(5, 4, -1)
+    secant = phase_bounds(values[-1]-values[0], center, 0.)[0]
+    i, j = np.triu_indices(len(secant), 1)
+    norm = abs(secant[i])+abs(secant[j])
+    active = norm > 0
+    if not active.any():
+        return 0.
+    i, j = i[active], j[active]
+    left, right = secant[j]/norm[active], -secant[i]/norm[active]
+    combined = values[:, :, i]*left+values[:, :, j]*right
+    lo, hi = phase_bounds(combined.swapaxes(0, 1), center, width)
+    return max(lo.min(axis=0).max(), -hi.max(axis=0).min())
+
+
+def fit_frames(samples, phases, target, scale, *, offset_rad, tolerance, max_splits,
+               pair_support=False):
     """Fit one shared phase offset and one material fraction to finite readings.
 
     offset_rad gives low and high in radians. Target has a leading frame
     axis followed by the observable axes matching scale. Return an outer
     lower limit and an attained upper limit on the minimax scaled error.
-    Assumptions and numerical limits as for fit_extrema.
+    Use pair_support to include lower bounds from pairs of outputs within
+    each frame. Assumptions and numerical limits as for fit_extrema.
     """
     import heapq
     controls = _controls(samples)
@@ -168,7 +186,7 @@ def fit_frames(samples, phases, target, scale, *, offset_rad, tolerance, max_spl
     unit = np.asarray(scale, float)
     angles = np.asarray(phases, float)
     offsets = np.asarray(offset_rad, float)
-    if (angles.ndim != 1 or not angles.size or offsets.shape != (2,)
+    if (type(pair_support) is not bool or angles.ndim != 1 or not angles.size or offsets.shape != (2,)
             or offsets[0] > offsets[1] or not np.all(unit > 0)
             or unit.shape != controls.shape[2:] or readings.shape != angles.shape+unit.shape
             or not all(np.isfinite(v).all() for v in (angles, offsets, readings, unit))
@@ -191,6 +209,8 @@ def fit_frames(samples, phases, target, scale, *, offset_rad, tolerance, max_spl
             lo, hi = phase_bounds(block.swapaxes(0, 1), center+angle, width)
             lower = max(lower, np.max(np.maximum(lo.min(axis=0)-reading,
                                                   reading-hi.max(axis=0))/unit))
+            if pair_support:
+                lower = max(lower, _pair_limit(block, reading, unit, center+angle, width))
             mid = phase_bounds(levels[-1][0], center+angle, 0.)[0]
             value = max(value, np.max(abs(mid-reading)/unit))
             phase_span = max(phase_span, np.max((hi-lo)/unit))

@@ -203,3 +203,29 @@ Bernstein 系数对相位弧求界，再以归一距离给出目标下界。中�
 0.075 单位，共用对照拟合小于 0.065。未知相位的独立倍率
 单帧四组阶数组合用尽预算，未达 0.02 间隙，另 44 项通过。
 未证明相位唯一或完整模型精度。
+
+### Two outputs at a time / 同帧两量联合界
+
+Set `pair_support=True` in `fit_frames` to add projections of each
+pair of scaled residuals. For the material secant (a,b) at the center
+phase, use weights (b,−a)/(|a|+|b|), skipping a zero denominator.
+Their absolute sum is one, so the projected absolute error is at
+most the largest component error. Bound that projection over the
+entire rectangle, including away from the center phase. The secant
+only selects a direction. No linearization enters the bound.
+The extra work per rectangle grows quadratically with output count.
+
+[Registered replay](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8238071522).
+Run `python benchmarks/jones_pair_limit.py`. All 48 new ranges
+overlap the earlier ones. All reach the 0.02 gap, including the
+four formerly unresolved single frames at unknown offset. These
+now require 36 splits each and give 4.8423–4.8571 scale units.
+Total splits fall from 4252 to 1276. A tighter lower bound may
+stop the search earlier with a larger attained upper bound.
+
+同帧两量归一残差用材料方向割线的法向量投影，绝对权重和为一。
+割线只用于选方向，全片求界保留非线性。每片附加工作量随输出
+个数平方增长。48 项与原区间均重叠，全部达到 0.02 间隙。
+原四个未决项各切分 36 次，结果 4.8423 至 4.8571 个尺度单位。
+总切分从 4252 降至 1276。下界收紧可能提前停止，所得上界
+不一定更小。
