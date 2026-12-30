@@ -338,3 +338,26 @@ near(slitNormal.transmission.slit.passed/slitNormal.transmission.total,.68268949
   const impossible=run({...q,slit_coherence:{...q.slit_coherence,observed_T:[.65,.67]}})
   check(impossible.angular.slit_coherence.possible.length===0)
 }
+
+{
+  const base={"task":"walkoff","source":"synthetic","stack":{"wavelength_nm":532,"polarization":"p","angle_deg":45,"substrate_n":1.5,"substrate_thickness_nm":1000000,"coherence":1,"layers":[{"n":[2,0.03],"thickness_nm":80},{"n":1.45,"thickness_nm":93},{"n":[2,0.03],"thickness_nm":50}]},"waist_nm":300000,"slit_nm":[420000,750000],"angular_samples":64,"slit_layer_steps":[{"layer":0,"delta_nm":2,"partner":{"layer":2,"delta_nm":-2}},{"layer":0,"delta_nm":2},{"layer":2,"delta_nm":-2}]}
+  for(const polarization of ["s","p"]){
+    const stack={...base.stack,polarization}
+    const q={...base,stack},r=run(q).angular
+    const step=q.slit_layer_steps[0],swap={...step.partner,partner:{layer:0,delta_nm:2}}
+    const reversed=run({...q,slit_layer_steps:[swap]}).angular
+    near(reversed.slit_step_T[0],r.slit_step_T[0],1e-12)
+    check(Math.abs(r.slit_step_T[1]+r.slit_step_T[2]-r.slit_T-r.slit_step_T[0])>1e-6)
+    check(r.step_error[0]>0&&r.step_error[0]<.05)
+    for(const f of [.1,.35,.6,.95,1]){
+      const layers=stack.layers.map((l,i)=>({...l,thickness_nm:l.thickness_nm+2*f*(1-i)}))
+      const direct=run({...q,stack:{...stack,layers},slit_layer_steps:undefined}).angular
+      near(direct.slit_T,(1-f)*r.slit_T+f*r.slit_step_T[0],f===1?1e-12:r.step_error[0])
+    }
+    for(const partner of [{layer:0,delta_nm:2},{layer:2,delta_nm:-51},null]){
+      let rejected=false
+      try{run({...q,slit_layer_steps:[{...step,partner}]})}catch(e){rejected=true}
+      check(rejected)
+    }
+  }
+}
