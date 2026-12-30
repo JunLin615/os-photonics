@@ -85,7 +85,7 @@ def check(*, study, candidate):
                 upper=upper,predicted=values,errors=errors)
 
 
-def compare(*, study, phases=32):
+def compare(*, study, phases=32, correlated=False):
     """SciPy proposes both a candidate and a separating direction. Neither is trusted."""
     import numpy as np
     from scipy.optimize import linprog
@@ -138,7 +138,7 @@ def compare(*, study, phases=32):
     weighted = [dict(row,weight=_json(w)) for row,w in zip(rows,weights)]
     if abs(weights).sum()==0:
         weighted[0]["weight"] = [1,0]
-    lower = bound(**dict(study,readings=weighted))
+    lower = bound(**dict(study,readings=weighted),correlated=correlated)
     # Leave a small relative cushion for conversion of a boundary point to JSON.
     x = np.clip(sol.x[:-1],-1,1)*(1-1e-9)
     def change(k):
