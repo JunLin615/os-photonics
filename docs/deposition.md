@@ -39,3 +39,38 @@ a smaller step and larger maximum thickness before interpreting ambiguity.
 三组解。联合四帧和 0.4–1.6 nm/s 的速率范围后，终点只保留
 296–304 nm；步长减半后为 295.5–304.5 nm。400 nm 留出读数不参与选解。
 这些离散集合不是连续置信区间，也不能自动转用于另一块样品。
+
+## Shutter integration during growth / 生长期间的有限曝光
+
+```python
+from os_photonics import solve
+q = {"task":"deposition","source":"synthetic monitor","kind":"synthetic","instrument":"ideal","specimen":"air witness","base":{"substrate_n":1,"layers":[]},"layer":{"n":2},"quantum_nm":1,"max_tick":75,"rate_nm_s":[0.5,1.2],"delta_chi2":1,"frames":[{"time_s":30,"observations":[{"id":"0","split":"fit","quantity":"R","value":0.08781409693433817,"sigma":0.001,"samples":[{"angle_deg":0,"wavelength_nm":600,"polarization":"s","weight":1}],"window_s":[10,30]}]},{"time_s":60,"observations":[{"id":"1","split":"fit","quantity":"R","value":0.2934895302912123,"sigma":0.001,"samples":[{"angle_deg":0,"wavelength_nm":600,"polarization":"s","weight":1}],"window_s":[40,60]},{"id":"end","split":"holdout","quantity":"R","value":0.33721549620917757,"sigma":0.001,"samples":[{"angle_deg":0,"wavelength_nm":600,"polarization":"s","weight":1}]}]}]}
+for h in [1,.5,.25]:
+    fit = solve(dict(q,quantum_nm=h,max_tick=int(75/h)))["result"]
+    print(fit["chi2"],fit["path"][-1])
+```
+
+Optional window_s=[open,close] on a fit or holdout reading uses a
+rectangular exposure in the same seconds as time_s. Keep it inside
+the preceding frame interval, starting at zero for the first frame.
+A missing window retains the instantaneous endpoint. Assume constant
+growth rate **within each interval** and stationary incident weights.
+For growth stages use the local stage clock. Final probes remain static.
+
+Precompute a cumulative integral of power linearly interpolated
+between thickness ticks. Integrate the two partial edge segments
+separately. A stationary thickness has its tabulated power. The
+observation now scores a pair of successive thicknesses, so visit
+each rate-admissible edge in both directions in the path search.
+The work estimate for finite-window fit transitions is limited to
+two million per layer. Multilayer growth counts a conservative
+square of the grid width for each such frame in its prefix budget.
+Refine the grid to assess interpolation and rate quantization.
+The result is conditional on this within-frame growth model.
+
+合成等速 1 nm/s。两帧分别在 10–30 和 40–60 s 积分。以空气两侧、
+n=2 的单膜为例，R=1−16/(16+9 sin²(πd/150))。前 75 nm 内用
+透射原函数 120/π atan(1.25 tan(πd/150)) 生成读数。三档网格均
+得到 30、60 nm。删去曝光窗口后，0.25 nm 网格却给出 20.25、
+49.25 nm，拟合读数各差不到一个标准差，但留出的 60 s 瞬时读数
+差约 44.35 个标准差。没有实测噪声或膜料漂移。
