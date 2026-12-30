@@ -36,6 +36,18 @@ def _records():
             source="synthetic orthogonal axial pair", quantity="axial_N", parity="odd",
             values=[1e-25,0,-1.01e-25,0], errors=[2e-27]*4,
             center_rad=.1, half_width_rad=.2, resolution=1e-28)),
+        "clock_report": ("solve","cooling_points",dict(
+            source="synthetic delayed readout and independent pulse forecast",
+            geometry=dict(length_m=1e-6,conductivity_W_mK=1.,capacity_J_m3K=1e6,order=32,
+                          points_m=[[3e-7,5e-7,4e-7],[7e-7,5e-7,6e-7]],power_W=[1e-12,2e-12],
+                          receivers_m=[[[0.,1e-6],[0.,1e-6],[0.,1.25e-7]],
+                                       [[0.,1e-6],[0.,1e-6],[8.75e-7,1e-6]]]),
+            training=dict(offsets_s=[0.,2e-9],history=[[0.,6e-9,.4],[11e-9,38e-9,1.3]],
+                          gates=[[4e-9,0.],[12e-9,5e-9]]),
+            bands_K=[[[1.8764e-8,1.8766e-8],[7.0571e-8,7.0573e-8]],
+                     [[2.1585e-8,2.1588e-8],[8.9312e-8,8.9314e-8]]],
+            forecast=dict(offsets_s=[1e-9,0.],history=[[0.,45e-9,1.]],gates=[[19e-9,13e-9]]),
+            radius=.01,multiplier=[.99,1.01],resolution=1e-6,max_nodes=2048,padding_K=1e-18)),
         "cooling_points": ("solve","cooling_points",dict(
             source="synthetic pulsed point powers", length_m=1e-6, conductivity_W_mK=1.,
             capacity_J_m3K=1e6, order=32, points_m=[[3e-7,5e-7,4e-7],[7e-7,5e-7,6e-7]],
@@ -224,6 +236,7 @@ def guide(name=None):
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
                         requires_node=key in ("graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
     catalog["line_report"]["requires_python_packages"] = ["python-flint"]
+    catalog["clock_report"]["requires_python_packages"] = ["numpy"]
     catalog["cooling_points"]["requires_python_packages"] = ["numpy"]
     catalog["cooling_receiver"]["requires_python_packages"] = ["numpy"]
     catalog["radial_forecast"]["requires_python_packages"] = ["numpy"]
