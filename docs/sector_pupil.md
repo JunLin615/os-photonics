@@ -119,3 +119,7 @@ chromatic_error 扩展到目标波长。填明 source 中的校准和照明依�
 判定是否低于 4%。另用两圈高角度膜系逐度枚举全部 16 个角点，最小值出现在
 转角区间内部。以上均为合成对照，不含径向错位、扇区内变化、光阑边缘衍射、
 膜系误差或实测证据。
+
+For pixel averages with unknown internal shading and two-axis
+chromatic decenter, see [shifted pilot pixels](pupil_shift.md).
+辅助像素只能给出平均保留比例时，可另用[二维平移模型](pupil_shift.md)。
