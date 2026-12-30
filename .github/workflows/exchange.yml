@@ -23,6 +23,7 @@ on:
       - "os_photonics/film_probe.py"
       - "os_photonics/triangle_pupil.py"
       - "os_photonics/pupil_overlap.py"
+      - "os_photonics/pupil_coherence.py"
       - "os_photonics/film_loads.py"
       - "os_photonics/film_window.py"
       - "os_photonics/filmports.cjs"

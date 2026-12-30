@@ -2,7 +2,8 @@
 from fractions import Fraction
 from math import fsum, hypot
 
-from .triangle_pupil import _field, _metrics
+from .triangle_pupil import _field, _finite, _metrics
+from .pupil_coherence import _coherent
 
 
 def _orient(a, b, c):
@@ -83,8 +84,10 @@ def _coverage(mesh, covered):
                 uncovered_by_face_m2=list(map(float, missing)))
 
 
-def pupil_difference(a, b):
+def pupil_difference(a, b, *, wavelength_nm=None):
     """Integrate a minus b on the common pupil only. See docs/film_probe.md."""
+    if wavelength_nm is not None and (not _finite(wavelength_nm) or wavelength_nm <= 0):
+        raise ValueError("expected positive vacuum wavelength in nm")
     left, za = _mesh(a, "a")
     right, zb = _mesh(b, "b")
     if za != zb:
@@ -97,7 +100,7 @@ def pupil_difference(a, b):
             origin = polygon[0]
         for p in polygon:
             nodes.append([float(x-o) for x, o in zip(p, origin)])
-            values.append(float(_path(left[i], p)-_path(right[j], p)))
+            values.append(_path(left[i], p)-_path(right[j], p))
         for k in range(2, len(polygon)):
             area = _orient(polygon[0], polygon[k-1], polygon[k])/2
             if float(area) <= 0:
@@ -107,9 +110,16 @@ def pupil_difference(a, b):
             faces.append((start, start+k-1, start+k))
             areas.append(float(area))
     report = dict(a=_coverage(left, ca), b=_coverage(right, cb), common_m2=fsum(areas))
+    if wavelength_nm is not None:
+        report["coherent"] = None
     if not faces:
         return dict(report, status="disjoint", difference=None)
     partial = any(report[key]["uncovered_faces"] for key in ("a", "b"))
-    result = _metrics(nodes, faces, values, areas)
+    if wavelength_nm is not None:
+        twice_a = sum(_orient(*xy) for xy, _, _ in left)
+        twice_b = sum(_orient(*xy) for xy, _, _ in right)
+        factor = float((2*sum(ca))**2/(twice_a*twice_b))
+        report["coherent"] = _coherent(values, faces, areas, wavelength_nm, factor)
+    result = _metrics(nodes, faces, list(map(float, values)), areas)
     result["rms_m"] = hypot(result["piston_m"], result["piston_removed_rms_m"])
     return dict(report, status="partial" if partial else "full", difference=result)
