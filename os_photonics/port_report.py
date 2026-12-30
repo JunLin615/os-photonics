@@ -1,7 +1,8 @@
 """Replay joint passive exclusions with calibrated per-trial port errors."""
 
 
-def solve(*, request, calibration, radii, modes, margin, slope_per_Hz=None, local_pairs=False):
+def solve(*, request, calibration, radii, modes, margin, slope_per_Hz=None, local_pairs=False,
+          hidden_channels=None, hidden_norms=None):
     """Take import_portfit output and hard error bounds in canonical units."""
     try:
         import numpy as np
@@ -45,12 +46,27 @@ def solve(*, request, calibration, radii, modes, margin, slope_per_Hz=None, loca
     if limits.shape != (len(names), 2):
         raise ValueError("need one input/output radius pair per trial")
 
+    caps = None
+    if hidden_channels is not None or hidden_norms is not None:
+        if (not isinstance(hidden_channels, list) or not hidden_channels
+                or len(set(hidden_channels)) != len(hidden_channels)
+                or not set(hidden_channels) <= set(channels)
+                or not isinstance(hidden_norms, dict) or set(hidden_norms) != set(names)
+                or any(type(v) not in (int, float) for v in hidden_norms.values())):
+            raise ValueError("need hidden input channel names and one amplitude bound per ID")
+        rows = [channels.index(name) for name in hidden_channels]
+        if np.any(x[rows]) or any(np.any(dx[rows]) for dx, _ in shifts):
+            raise ValueError("hidden input and incident calibration rows must be zero placeholders")
+        caps = np.asarray([hidden_norms[name] for name in names], float)
+
     def check(indices):
         a, b = limits[indices].T
         options = {}
         if scan:
             options = dict(frequency_Hz=[299792458e9/wavelengths[names[i]] for i in indices],
                            slope_per_Hz=slope_per_Hz)
+        if caps is not None:
+            options["hidden_input"] = caps[indices]
         r = exclude(incident=x[:, indices], outgoing=y[:, indices], input_radius=a,
                     output_radius=b, modes=[(u[:, indices], v[:, indices]) for u, v in shifts],
                     margin=margin, local_pairs=local_pairs, **options)
@@ -70,6 +86,8 @@ def solve(*, request, calibration, radii, modes, margin, slope_per_Hz=None, loca
                                   ids=[t["id"] for t in r["trials"]+r["holdout"]]) for r in records]
         report.update(slope_per_Hz=slope_per_Hz, wavelength_nm=wavelengths, channels=channels,
                       reference_planes_nm=planes, provenance=[r.get("provenance") for r in records])
+    if caps is not None:
+        report.update(hidden_channels=hidden_channels, hidden_norms=hidden_norms)
     if local_pairs:
         report["local_pairs"] = True
     return report
