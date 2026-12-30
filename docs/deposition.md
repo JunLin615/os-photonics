@@ -86,10 +86,10 @@ for rate_model in ("constant", "tickwise"):
 ```
 
 rate_model defaults to constant. With tickwise, require positive rate
-limits and exactly one integrated **fit** reading covering each entire
+limits and one or two integrated **fit** readings covering each entire
 frame interval. Other readings are instantaneous at the endpoint.
 Allow rates to change at each thickness tick. Include the model in
-each growth stage that uses it. Partial shutters and multiple integrated
+each growth stage that uses it. Partial shutters and more than two integrated
 channels need a different joint optimization.
 
 For a transition through n ticks, assign each tick h/vmax to h/vmin
@@ -112,3 +112,34 @@ The original holdout_chi2 continues to score only the selected path.
 保留 47–73.5 nm。首个最优解为 47 nm，留出瞬时反射率偏差超过
 50 个标准差，60 nm 同样可行且与留出值相符。不能据首个最优解
 排除整个模型。测试另枚举跨越非单调条纹的六步时间分配顶点。
+
+### Simultaneous full-frame wavelengths / 同步双波长
+
+Extend data above with a second observation before calling solve.
+
+```python
+data["frames"][0]["observations"].append({"id":"other","split":"fit","quantity":"R","value":0.22540171584659274,"sigma":0.0005,"samples":[{"angle_deg":0,"wavelength_nm":400,"polarization":"s","weight":1}],"window_s":[0,60]})
+out = solve(data)["result"]
+print(out["path"][0]["possible_ticks_nm"],out["path"][0]["profile"])
+```
+
+Each feasible duration vector now gives a point in the two-dimensional
+plane of standardized residuals. The same durations apply to both
+wavelengths. Minimize squared distance to zero in this convex polygon.
+At residual r, obtain the vertex v minimizing r·v by sorting projected
+tick costs. Add that point to the current vertex or segment and retain
+the closest face of their convex hull. A triangle containing zero gives
+a feasible exact fit in real arithmetic. Store convex weights and
+recompute both responses from the resulting physical durations.
+
+The suboptimality is bounded by min(|r|², 2r·(r−v)) by convexity.
+Stop at gap_chi2 ≤ 1e−8(1+|r|²), otherwise report an error after
+64 iterations. Widen the retained path threshold by projection_pad_chi2
+to cover these local gaps. This is a numerical estimate without
+directed rounding. See tests/deposition.cjs for an independent
+enumeration of six-step duration vertices and every joining segment.
+
+合成例使用 600 和 400 nm 同时监测。1 nm 网格下分别拟合保留
+47–73 和 44–75 nm。各自选择速率再取交集会把 47 nm 判作可行。
+同一时间分配下只保留 53–66 nm。profile.predictions 顺序与 ids
+一致。独立标准差是建模假设，实际通道共用标定偏差时需另行处理。
