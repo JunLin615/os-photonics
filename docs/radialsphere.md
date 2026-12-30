@@ -129,3 +129,51 @@ including failures. Force residuals are JS minus Python.
 球体，不证明连续参数唯一性。独立算法仍共享物理方程和多极截断。
 [体素反号](https://github.com/JunLin615/os-photonics/issues/903)
 仍存在，包括高阶积分六、七格和等价旋转，场与形状误差均需另查。
+
+## Calibrated complex amplitudes / 共同复增益
+
+Use `os_photonics.complex_gain.compare(**case)` or pipe this JSON
+to `python -m os_photonics.complex_gain`.
+
+```json
+{"source":"synthetic common receiver","gain_center":[1,0],"gain_error":0.01,
+ "readings":[{"split":"fit","predicted":[1,0],"observed":[1,0],"error":0.01},
+ {"split":"holdout","predicted":[0,1],"observed":[0,1.009],"error":0.002},
+ {"split":"holdout","predicted":[0,1],"observed":[0,0.991],"error":0.002}]}
+```
+
+Use 2–32 readings, both splits required. Give complex [real, imaginary]
+amplitudes in a common convention and units, absolute disk errors in
+those units, and one dimensionless gain disk. Each row requires
+|gain × predicted − observed| ≤ error. A zero prediction tests the
+observed magnitude alone. For nonzero predictions divide out the
+prediction to get disks in the gain plane. A nonempty finite disk
+intersection contains a center or a pairwise boundary intersection.
+Indeed, without an arc endpoint the boundary must be a full circle.
+Squared-distance signs at intersections use rational arithmetic on
+decimal strings of parsed numbers, including tangencies. Returned gain
+examples are approximate floats. This is a small deterministic
+feasibility check, with cubic worst-case work per intersection.
+
+fit_gain uses only training rows. independent_fit allows each training
+row a different gain within the same prior. Each holdout gain tests
+one extra row with training. joint_gain requires all rows at once.
+A null witness means exclusion. The example fails jointly although both
+held rows pass separately. A surviving gain need not be unique.
+
+[Fixed illumination challenge](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8221457374).
+Run `python benchmarks/radial_receiver.py` with the same optional
+dependencies as above. Each flag is separate from the training force
+filter. Allowing |gain−1| ≤ .001 restores all six force-compatible
+candidates for 90° S1 and even independently calibrated S1 and S2.
+One common gain leaves two. Reversing the relative phase from i to
+−i in the held illumination excludes neither. A homogeneous sphere
+.02 nm larger survives alongside the synthetic graded truth.
+
+复读数按实部、虚部输入，误差为同单位模长上限。各行共享一个无量纲
+复增益，训练行先求交，每个留出行分别与训练集求交，最后全体求交。
+示例两条留出各自相容却不能共用标定。球体算例假设同一接收链、
+相位基准与偏振归一化，反向照明振幅从 i 改为 −i 仍不能排除大
+.02 nm 的均匀球。未计偏振串扰、加性零偏与相位漂移，不能直接用
+功率读数代替复振幅。运行 `python tests/complex_gain.py` 检查切点、
+零预测和联合矛盾。
