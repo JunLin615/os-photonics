@@ -178,3 +178,65 @@ two-sided failure and the 1/2 transfer score unchanged.
 [.57616,.57895]，排除非正族。两族 128 个端点均经独立线性规划复核。
 在给定采集假设下，本组初始与单次追加的合并风险为 .06。原双向失败
 和迁移判号 1/2 不变。
+
+## Detector tables on a different grid / 异网格探测器标定
+
+Use absolute vacuum wavelengths for the detector and offsets relative
+to the uncertain source center for the illumination. For example
+
+```python
+from os_photonics.pupil_response import coefficients, candidate
+print(coefficients(offsets_nm=[-2,0,6],center_nm=[530,534],
+                   curve=[[520,1,1],[545,1,1]],panels=2))
+setting = candidate(result=result,id="u",analyzer_quv=[0,1,0],
+    T_curve=left,C_curve=right,outside_nm=outside,
+    gain_ratio=[.995,1.005],panels=4)
+```
+
+The JSON equivalent is `python -m os_photonics.pupil_response`.
+Give increasing [nm,lower,upper] conditional efficiency samples for
+each port. The hard curves interpolate linearly and must cover the
+entire shifted core. coefficients returns bounds in nm for the integral
+of wavelength times efficiency against each normalized source hat.
+
+candidate takes the complete joint optical result. It uses the same
+lab mixture axes and instrument roll and visibility assumptions as
+that fit. The optional center_nm may widen the fitted center support.
+Keep the same calibration frame and optical path for the prospective
+analyzer. Supply outside_nm in the joint calibration format, including
+analyzer selection before gain. The T/C gain interval applies to T.
+Pass the returned object directly in pupil_followup.plan candidates,
+or add a nominal share for pupil_decision.rank. The candidate bounds
+allow different center positions per component and port. Correlations
+are lost conservatively. They do not correct an earlier fit with
+incorrect spectral calibration.
+
+Between crossings of detector knots with translated source knots,
+the integration limits are affine in the center. The integrand on
+each piece is a product of three linear factors. Integrate it exactly
+by Simpson's formula with rational inputs. The integral is at most
+quartic in the center. Recover its Bernstein control values from five
+equally spaced evaluations per panel. Their convex hull encloses the
+polynomial. The separate roll sweep still uses floating point.
+
+Run `python benchmarks/pupil_response.py` for the [numerical
+comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225158352).
+An independent five-point Gaussian calculation at 501 centers and
+all knot crossings agrees with the bounds to 4e−13 nm on the inward
+side. The largest excess over sampled endpoints drops from .01621 nm
+to .000344 nm at four panels. Both gain extrema are covered. These
+numbers refer to integrated response coefficients, not wavelength
+accuracy or a measured detector.
+
+用 [绝对真空波长 nm,效率下界,效率上界] 的递增表描述每路检偏后的
+条件效率，按波长线性插值，必须覆盖光源中心可变时的全部带内范围。
+coefficients 求每个归一光源基函数下波长乘效率的积分界，单位 nm。
+candidate 沿用原拟合的偏振、配准和可见度假设，带外响应已含检偏，
+再给 T 相对 C 的增益区间。输出可直接用于新增曝光选择。各分量、
+端口的中心位置可独立放宽，不能补救原拟合标定错误。
+
+按探测器与光源结点相交处分段，积分限对中心位置仿射，三次被积函数
+用有理数辛普森公式精确积分。积分对中心至多四次，逐段由五点值还原
+Bernstein 控制系数并取包络。501 个中心及全部交点的独立高斯积分
+复核中，四等分后的最大外扩为 .000344 nm。此处为光子响应系数误差，
+不是仪器的实测波长精度。
