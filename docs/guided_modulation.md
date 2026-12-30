@@ -7168,3 +7168,64 @@ or the response under free recovery.
 较薄两片未决。事后加验八片均排除，最低比较温升约 20.00926 K，
 原严格门槛 20.00001 K 不变。温区排除不能判断实际峰值、稳定性
 或自由恢复。
+
+### Recovery after switch-off / 关泵后的自由冷却
+
+[Protocol 14B](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8236726941)
+and [delayed bound](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8236740012).
+Run `python -I examples/guided_dark.py` and `python -I tests/guided_dark.py`
+after installation. Use `guided_dark.dark_bound` with integer inputs.
+The continuous 101 nm model has a fixed bath, insulated front, contact
+and constant layer properties as in 13AC. All heating stops at time
+zero. Supply a separate uniform initial deviation d in mK, optionally
+adding the response to prior prescribed film heating. Do not infer d
+from a confinement exclusion. This check assumes the thermal properties
+remain valid throughout and says nothing about feedback under light.
+
+For rate r, use unit-depth coordinates in each material. Set
+u² = r Rf Cf, v² = r Rs Cs, q = u sin(u)/Rf, A = cos(u) − Rc q.
+The profile cos(ux) in the film and A cos(vy) − Rs q sin(vy)/v
+in the support matches flux and contact drop. With both phases below
+π/2 and a positive bath-end value b it decreases from 1 to b. Times
+exp(−rt) it bounds the passive evolution starting from this profile,
+since the bath enforces zero deviation. Thus d/b is a valid prefactor
+in kelvin after converting d to kelvin.
+
+For the positive heat semigroup T, T(t)1 decreases from 1. Its time
+integral is the steady response to unit heating in K/s throughout.
+In the film that response peaks at Cf(Rf/2+Rc+Rs)+Cs Rs/2. In the
+support it is Rs[Cf(1−y)+Cs(1−y²)/2]. The profile there is concave
+and at least A(1−y). Therefore D in the code bounds the integral
+divided by the profile. At time 1/r the remaining fraction is at most
+r times the integral. Comparing from then on gives the alternative
+prefactor d e max(1,rD), covering earlier times by contraction.
+
+For past heating let P be the maximum absolute film heating rate in
+K/s, bounded pointwise by P times a temporal envelope in [0,1].
+The envelope integrates to at most h seconds per sliding W seconds.
+Each unit impulse confined to the film costs at most exp(−rt)/cos(u).
+For this decreasing majorant each window contributes most with h
+seconds at its latest end. Repeating this placement respects every
+sliding window. Sum the geometric series to add
+P(1−exp(−rh))/(r cos(u)(1−exp(−rW))) to the prefactor. This extremizes
+the exponential bound only. Output ball strings enclose bounds, with
+`sufficient_ns` rounded up for the target in microkelvin.
+
+With all five thermal factors and thickness independently ±5000 ppm,
+24000/s gives the shortest sufficient waits among six certified trial
+rates. 25000/s stays unresolved. At 96 and 160 bits the 1 mK waits
+are 491303 ns for 20 K initial deviation alone, 206771 ns for prior
+heating alone (10⁶ K/s, 100 ns per 50 µs), and 491348 ns combined.
+Independent finite volumes at 8 and 16 cells per layer test all
+64 parameter corners, repeated bursts and a constant input of equal
+mean. These samples check implementation, without certifying the grid.
+
+采用 13AC 热层和接触模型，前端绝热，浴温固定，关泵后无热源。
+初始偏差须独立给出，可另叠加历史规定膜内热源的响应。要求常热参
+全程适用。各热参及实厚独立 ±5000 ppm，正分层热模配合单位初态的
+稳态积分界，六档试率有界，25000/s 未决。按指数上界，每个滑窗
+将热源集中到最后一段最坏，这只对上界成立。24000/s 下 20 K 初差、
+滑窗源单项（10⁶ K/s，每 50 µs 等效 100 ns）及两项叠加分别在
+491303、206771、491348 ns 后保证偏差不超过 1 mK。96 与 160 位
+结果一致。另用每层 8 和 16 格有限体积核对 64 个参数角点。不能
+从温区排除得到初差，也不能据此推断有光反馈时的稳定性。
