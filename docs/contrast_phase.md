@@ -229,3 +229,42 @@ stop the search earlier with a larger attained upper bound.
 原四个未决项各切分 36 次，结果 4.8423 至 4.8571 个尺度单位。
 总切分从 4252 降至 1276。下界收紧可能提前停止，所得上界
 不一定更小。
+
+## Installed finite-frame report / 安装后有限帧复算
+
+With NumPy installed, run the following outside the checkout.
+
+```sh
+python -I -m os_photonics --python-example contrast_report | python -I -m os_photonics.contrast_report
+```
+
+The Python callable is `os_photonics.contrast_report.solve(**request)`.
+Supply a source note, distinct keys including units, the five by four
+table described above with one entry per key, nominal phases in radians,
+two bounds on the additive phase zero and one row of readings per phase.
+Give positive absolute error allowances per key in the same units.
+Use the same two coherent arms and phase convention throughout.
+The two opposed phase pairs must have equal means within 1e−12 times
+the largest magnitude for that material row and key. Other departures
+from the quadratic field assumption may go undetected.
+
+The fit uses paired projections and reports a fraction in [0,1].
+Tolerance controls the optimization gap in units of the supplied errors.
+A recomputed upper value at most one gives compatible. A lower bound
+above one gives excluded. Overlap with the threshold or inverted bounds
+can leave the result unresolved. Treat near-threshold decisions carefully
+because the calculation omits floating-point uncertainty. Without NumPy
+the report returns missing_dependency.
+
+For the synthetic table both scaled outputs equal t + sin(φ). The
+opposed phases require t near 0.2 for one output and 0.8 for the other.
+Both fit separately, but even at t = 0.5 a joint fit needs errors three
+times the supplied 0.1 in normalized units.
+
+安装 NumPy 后，输入来源、含单位的不同量名、五个材料参数点和
+四相位的表、标称相位、共同相位零偏范围（弧度）、逐帧读数及
+逐量正绝对误差。反相两对均值差限于该行该量最大幅值的
+1e−12 倍。未核验完整二阶场假设。重算上界不高于 1 为相容，
+下界高于 1 为排除，跨界或倒置可能未决。阈值附近未计舍入误差。
+示例两量归一后均为 t + sin(φ)，单独拟合分别可取 0.2 与 0.8，
+共同拟合最小误差为给定误差的三倍。

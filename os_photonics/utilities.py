@@ -35,6 +35,13 @@ def _records():
                      observations=[[0,8.5,.001],[1,7.5,.001]]),
                 dict(quantity="other_W", values=[5,6,5,4], errors=[.001]*4,
                      observations=[[0,5.25,.001],[1,5.75,.001]])])),
+        "contrast_report": ("solve", "contrast_phase", dict(
+            source="synthetic two-channel opposed phase frames", keys=["axial_N", "torque_Nm"],
+            samples=[[[v*1e-24, v*1e-29] for v in (x, x+1, x, x-1)]
+                     for x in (0, .25, .5, .75, 1)],
+            phases_rad=[0, 3.141592653589793], offset_rad=[-.3, .3],
+            readings=[[.3e-24, .9e-29], [.1e-24, .7e-29]], errors=[1e-25, 1e-30],
+            tolerance=.001, max_splits=256)),
         "jones_table": ("solve","jones_table",_axial_example()),
         "jones_steps": ("solve","jones_interval",dict(
             source="synthetic mirror-symmetric transfer", depth=24, channels=[
@@ -290,6 +297,7 @@ def guide(name=None):
                         requires_node=key in ("graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
     catalog["line_segments"]["requires_python_packages"] = ["python-flint"]
     catalog["line_report"]["requires_python_packages"] = ["python-flint"]
+    catalog["contrast_report"]["requires_python_packages"] = ["numpy"]
     catalog["jones_table"]["requires_python_packages"] = ["numpy"]
     catalog["drift_read"]["requires_python_packages"] = ["numpy", "scipy"]
     catalog["plate_report"]["requires_python_packages"] = ["numpy"]
