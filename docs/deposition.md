@@ -215,6 +215,31 @@ back from unit transmitted E along a feasible linear thickness map.
 分层吸收是指定膜段两侧净通量之差。口径外功率、膜内吸收、转化为热的比例和
 热源的空间分布需分别记录。这里没有假定热化效率或温升。
 
+### Different spots at different wavelengths
+
+Use footprint.ray_beams **instead of** footprint.gaussian if the illumination
+changes with the optical sample. Specify source, total incident power_W
+before clipping and profiles in the order of samples (up to 64). Each
+profile repeats wavelength_nm, angle_deg and polarization for validation,
+then supplies center_x_mm, center_y_mm and radius_mm as above. Split and
+slit readings must be specific to the corresponding sample. Do not put
+power_W on individual profiles. Only samples weights apportion total
+power. No interference between samples is included.
+
+The returned ray_beams reports per-sample and total optical watts.
+All samples encounter the same site-constrained thickness boxes. Summing
+separate optical intervals can lose common-thickness correlations.
+Area pass fractions remain the spatially uniform reference test and
+are not a local pass criterion for the changing spectral mixture.
+This path does not produce nodal loads.
+
+With the two absorbing-film samples above, set x centers in mm to
+(0,0), (0,2), then (2,0). The intercepted power remains 477.25 mW.
+Second-layer absorption runs about 84.52–84.78, 87.17–87.39 and
+79.48–79.71 mW respectively. Moving the 550 nm spot alone can cross
+an 85 mW limit even though **total** absorption falls. See colored_strip
+in the installed test for the spectral and spatial quadrature check.
+
 ### Surface loads / 表面节点载荷
 
 With both packages installed (Physics

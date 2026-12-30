@@ -413,6 +413,33 @@ for key,value in zip(["absorbed_W","selected_absorbed_W"],reference):
     assert lo <= value <= hi and hi-lo < .001, (key,value,lo,hi)
 assert loss_box["selected_absorbed_W"][1] < .085 < loss_box["absorbed_W"][0]
 print("Layer absorption on strip", reference, loss_box)
+
+def colored_strip(centers):
+    footprint = dict(loss_test["footprint"])
+    profile = footprint.pop("gaussian")
+    profiles = [dict(row,center_x_mm=[c,c],center_y_mm=[0,0],radius_mm=profile["radius_mm"])
+                for c,row in zip(centers,loss_test["samples"])]
+    footprint["ray_beams"]=dict(source="synthetic split image",profiles=profiles,power_W=1)
+    r = run_case(dict(loss_test,footprint=footprint))["result"]
+    return r["scenarios"][0]["footprint"]["ray_beams"]
+
+color_results = []
+for centers in [(0,0),(0,2),(2,0)]:
+    detected = colored_strip(centers)
+    color_results.append(detected["selected_absorbed_W"])
+    assert abs(detected["intercepted_W"][0]-loss_box["intercepted_W"][0])<1e-12
+    for c,(w,a,p,f),sample in zip(centers,loss_rays,detected["samples"]):
+        expected = [0.,0.]
+        for i in range(1024):
+            x = (i+.5)/512
+            mass = erf(sqrt(2))*sqrt(2/pi)/.5*exp(-2*((x-c)/.5)**2)/512
+            for k,v in enumerate(loss_reference(x,w,a,p)):
+                expected[k] += v*mass*f/3
+        for key,value in zip(["absorbed_W","selected_absorbed_W"],expected):
+            lo,hi = sample[key]
+            assert lo<=value<=hi
+assert color_results[2][1]<color_results[0][0]<=color_results[0][1]<.085<color_results[1][0]
+print("Chromatic beam overlay",color_results)
 assert len(imported["provenance"]["constants_sha256"]) == 64
 with TemporaryDirectory() as tmp:
     partial = Path(tmp) / "partial.csv"
