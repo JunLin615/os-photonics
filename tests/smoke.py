@@ -3197,3 +3197,30 @@ same["readings"] = [dict(same["target"],heat_W=[a-1e-16,a+1e-16],saturated=False
 limits = heat_limits(same)
 assert all(
     abs(x+y-1)<1e-9 and abs(x-y)>.99 for x,y in limits["fractions_at_limits"])
+
+for slope,expected in ((.0001,5.91204254),(.00025,6.03403301)):
+    trial = heat_limits(dict(cal,max_change_per_nm=[slope,slope]))
+    assert abs(trial["heat_W"][1]*1e6-expected)<1e-6
+    for limit,profile in zip(trial["heat_W"],trial["profiles_at_limits"]):
+        by_line = {p["wavelength_nm"]:p["fractions"] for p in profile}
+        for p,q in zip(profile,profile[1:]):
+            for x,y in zip(p["fractions"],q["fractions"]):
+                assert abs(x-y)<=slope*(q["wavelength_nm"]-p["wavelength_nm"])+1e-14
+        for index,record in enumerate(trial["group_absorption"]):
+            x,y = by_line[record["wavelength_nm"]]
+            a,b = record["absorption_W"]
+            if index==2:
+                assert abs(a*x+b*y-limit)<1e-18
+            else:
+                lo,hi = cal["readings"][index]["heat_W"]
+                assert lo-1e-18<=a*x+b*y<=hi+1e-18
+    print("Heat fraction slope",slope,trial["heat_W"])
+
+# Both measurements can independently reach a remote target yet are
+# incompatible with each other over a 1 nm interval.
+first = dict(cal["readings"][0],heat_W=[0.,0.])
+next_line = dict(first,wavelength_nm=533,heat_W=[10e-6,20e-6])
+conflict = dict(cal,readings=[next_line,first],max_change_per_nm=[.03,.03])
+assert heat_limits(conflict)["status"]=="incompatible"
+for obs in conflict["readings"]:
+    assert heat_limits(dict(conflict,readings=[obs]))["status"]=="bounded"
