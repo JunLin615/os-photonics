@@ -57,7 +57,43 @@ def _correction(study, row, report, first, second, variation, beam):
     return center,cost+gain*(abs(center)+cost)
 
 
-def solve(*, pilot, receiver, alpha, matched, drift, modulus_cap):
+def _readout(rows,channels,settings,zero,noise,drift,center):
+    """One complex projection per drift block and only one shared pilot ratio."""
+    groups = {}
+    for i,row in enumerate(rows):
+        groups.setdefault(None if center is None else row["group"],[]).append(i)
+    source,risk = settings["source"],settings["alpha"]
+    pilot,dp = (1.,0.) if center is None else _disk(center["pilot"],risk,source)
+    if abs(pilot)<=dp:
+        return None
+    weights = [abs(complex(*_pair(row["weight"]))) for row in rows]
+    norm = fsum(weights)
+    if not norm or not isfinite(norm):
+        raise ValueError("expected a finite nonzero projection")
+    value = 0j
+    error = 0.
+    for name,indices in groups.items():
+        subset = [channels[i] for i in indices]
+        real = project(channels=subset,**settings)
+        imag = project(channels=[dict(r,weight=[r["weight"][1],-r["weight"][0]])
+                                 for r in subset],**settings)
+        monitor,dm = (1.,0.) if center is None else _disk(center["blocks"][name],risk,source)
+        if abs(monitor)<=dm:
+            return None
+        # Remove the block center first. A single unknown pilot center
+        # multiplies the signed sum, including cancellations between blocks.
+        part = _ratio(complex(real["estimate"],imag["estimate"]),sqrt(2)*real["radius"],
+                      monitor,dm,drift if center is not None else 0.)
+        fraction = fsum(weights[i] for i in indices)/norm
+        value += fraction*complex(*part["center"])
+        error += fraction*part["radius"]
+        for i,y in zip(indices,real["amplitudes"]):
+            rows[i]["estimate"] = complex(*y)*pilot/monitor/zero
+    return _ratio(value*pilot,abs(value)*dp+(abs(pilot)+dp)*error,zero,noise,
+                  drift if center is None else 0.)
+
+
+def solve(*, pilot, receiver, alpha, matched, drift, modulus_cap, center=None):
     """Pilot frames use fixed real amplitude masks 1, x and x² on [-1,1]."""
     if (not 8e-12<=_real(alpha)<1 or not 0<=_real(drift)<1
             or _real(modulus_cap)<=0 or len(pilot)!=3):
@@ -69,7 +105,14 @@ def solve(*, pilot, receiver, alpha, matched, drift, modulus_cap):
         raise ValueError("pilot moments supply the entire angular weighting")
     if _real(study["slit_half_deg"])<=0 or _real(study["margin"])<0:
         raise ValueError("expected positive half-width and nonnegative margin")
-    risk = alpha/8
+    allocation = 8
+    if center is not None:
+        groups = {row["group"] for row in study["readings"]}
+        if (set(center)!={"pilot","blocks","stable"} or center["stable"] is not True
+                or set(center["blocks"])!=groups):
+            return dict(status="unresolved",reason="require stable centers for all groups")
+        allocation += 4*len(groups)
+    risk = alpha/allocation
     disks = [_disk(frame,risk,study["source"]) for frame in pilot]
     zero,noise = disks[0]
     base = dict(source=study["source"],alpha=alpha,throughput=[zero.real,zero.imag],noise=noise)
@@ -86,7 +129,7 @@ def solve(*, pilot, receiver, alpha, matched, drift, modulus_cap):
     for reading in study["readings"]:
         row = dict(reading)
         frame = row.pop("frame")
-        if "weight" in frame or "observed" in row:
+        if "weight" in frame or "observed" in row or "estimate" in row:
             raise ValueError("expected fixed weights and raw counts")
         channels.append(dict(frame,weight=row["weight"]))
         rows.append(row)
@@ -94,11 +137,9 @@ def solve(*, pilot, receiver, alpha, matched, drift, modulus_cap):
     del options["study"]
     settings = dict(source=study["source"],alpha=risk,stationary=options.pop("stationary"),
                     independent_poisson=options.pop("independent_poisson"))
-    real = project(channels=channels,**settings)
-    imag = project(channels=[dict(r,weight=[r["weight"][1],-r["weight"][0]])
-                             for r in channels],**settings)
-    projection = _ratio(complex(real["estimate"],imag["estimate"]),sqrt(2)*real["radius"],
-                        zero,noise,drift)
+    projection = _readout(rows,channels,settings,zero,noise,drift,center)
+    if projection is None:
+        return dict(base,status="unresolved",reason="center reference may vanish")
     base.update(first=first,second=second,projection=projection,variation=variation)
     report = _coefficients(**{k:study[k] for k in ("wavelength_nm","radius_nm","n",
                                                    "max_order","radius_error_nm","index_radius")})
@@ -108,9 +149,9 @@ def solve(*, pilot, receiver, alpha, matched, drift, modulus_cap):
             +abs(radians(options.get("common_phase_deg",0))))
     norm = fsum(abs(complex(*r["weight"])) for r in rows)
     remainder = 0.
-    for row,estimate in zip(rows,real["amplitudes"]):
+    for row in rows:
         shift,cost = _correction(study,row,report,first,second,variation,beam)
-        adjusted = complex(*estimate)/zero-shift
+        adjusted = row.pop("estimate")-shift
         row["observed"] = [adjusted.real,adjusted.imag]
         remainder += abs(complex(*row["weight"]))/norm*cost
     margin = study["margin"]+projection["radius"]+remainder

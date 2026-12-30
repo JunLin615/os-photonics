@@ -1299,3 +1299,40 @@ contained +3.495e−23 N and remained sign unresolved.
 计数覆盖。参考不匹配或通量盘含零时未决。用一、二阶复矩修正均匀
 狭缝比较，另计三阶余项及参数变化。六组合成试验覆盖，四组渐变球
 条件上界为负，两组均匀球包含真值但未判号。未证明候选存在，无实测。
+
+### Monitor unequal drift / 监测分组漂移
+
+```sh
+python benchmarks/slit_centers.py
+python benchmarks/slit_centers.py --export | python -I -m os_photonics.slit_moments
+```
+
+For unequal receiver drift, pass an additional `center` object. Its
+`pilot` is a four-step center-reference frame at pilot acquisition,
+`blocks` maps every reading group to its own reference frame and
+`stable` requires a common nonzero reference field. This field need
+not be known. Its measured complex ratios must track the center gain
+changes from the pilot to each receiver group, up to a separate
+residual drift disk per group. Require this transfer in addition to
+the matched shape. Without this input the single shared drift model
+above applies. In monitored mode missing groups or zero-crossing
+reference disks leave the result unresolved.
+
+Divide each weighted projection by its corresponding center reference
+before summing. Multiply the sum by the pilot center and divide by M₀.
+Include all disk cross terms. For B groups allocate risk across 8+4B
+quadratures (three masks, a pilot center, B receiver projections and B
+center references). Each group needs a nonzero weight norm.
+
+[Six synthetic trials](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224339668)
+covered both normalized moments and the projection. Four graded cases
+had upper forces −4.94 to −3.82 ×10⁻²⁴ N. Both homogeneous controls
+remained unresolved and included the true positive force. Deliberately
+assuming a single shared drift missed the projection in all six trials
+by center distances of 3.60–6.33 disk radii despite bounded outputs.
+
+当两组接收增益和相位变化不同，传入 center，含标定时的 pilot 中心
+参考帧及每组 blocks 参考帧。要求同一稳定非零参考场，组内额外漂移
+各自受限。逐组除以参考，再合并并乘以标定参考。缺组或参考盘含零
+则未决。六组合成测试均覆盖，四组渐变球条件判负，两组均匀球包含
+真值但方向未决。误用单一共漂移模型时六组投影全部失去覆盖。
