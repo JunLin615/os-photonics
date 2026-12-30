@@ -12,6 +12,10 @@ function near(a,b,tol=2e-9) {
   } else check(Math.abs(a-b)<tol,'expected '+b+', got '+a)
 }
 
+if (typeof process!=='undefined' && process.argv.includes('--edge-receiver')) {
+  edgeStudy()
+  return
+}
 if (typeof process!=='undefined' && process.argv.includes('--mirror-receiver')) {
   mirrorStudy()
   return
@@ -807,4 +811,52 @@ function mirrorStudy() {
   near(d.lines.map(l=>l.T0),[.77196145,.63061088],1e-7)
   check(Math.abs(c.rate[1]-d.rate[1])<6e9,'last rate difference')
   console.log(JSON.stringify(results))
+}
+
+function edgeStudy() {
+  const device={period_nm:720,period_y_nm:480,thickness_nm:90,indices:[[2.3,1],[1,1]]}
+  function solve(w,size,consistent,indices=device.indices) {
+    return crossed({...device,wavelength_nm:w,indices,mirror_elements:{size,consistent}}).mirror
+  }
+  // Lumped mass recovers the staggered stencil including Nyquist edges.
+  const fd=crossed({...device,wavelength_nm:585,staggered_grid:[4,4]}).staggered
+  solve(585,4,0).channels.forEach((c,j)=>{
+    near([c.R,c.T],[fd.R[j],fd.T[j]])
+    near(c.t,find(fd,0,0,'T').jones[j][j])
+  })
+  for (const args of [[515,4,0],[585,6,1.1],[585,4,1,[[1,2,1]]]]) {
+    let rejected=false
+    try { solve(...args) } catch (e) { rejected=e instanceof RangeError }
+    check(rejected,'open-channel, mass or alignment guard')
+  }
+  // Scalar TE Born projection of a 50% stripe onto both ±1 transmitted
+  // harmonics. Source/hat overlap and port dispersion enter separately.
+  for (const beta of [0,.5,1]) {
+    const delta=1e-4,N=6,w=585
+    const s=solve(w,N,beta,[[Math.sqrt(1+delta),1]]).channels[1]
+    const a=Math.PI/N,M=1-2*beta*Math.sin(a)**2/3
+    const q=Math.sqrt(1-(w/device.period_nm*Math.sin(a)/a)**2/M)
+    const L=2*Math.PI*device.thickness_nm/w,u=L*(1-q)/2
+    const C=Math.cos(a)/(N*Math.sin(a)*Math.sqrt(M))
+    const born=(L*delta*C*Math.sin(u)/u)**2/(2*q)
+    near((s.T-s.T0)/born,1,1e-4)
+  }
+  function measure(size,consistent) {
+    const lines=[515,585].map((w,i)=>{
+      const r=solve(w,size,consistent)
+      const photons=(i?2.85:1)*1e-15*w/(6.62607015e-34*299792458)
+      return {w,T0:r.T0_unpolarized,ps:r.channels.map(c=>c.T0),
+        rate:[.15,.17].map(x=>photons*r.T0_unpolarized*(x+.0065*(w-500)))}
+    })
+    const rate=lines[0].rate.map((v,j)=>v+lines[1].rate[j])
+    check(rate[1]<4.4e12,'synthetic upper QE response')
+    console.log(JSON.stringify({size,consistent,lines,rate}))
+    return lines
+  }
+  const a=measure(8,1),b=measure(8,.5),c=measure(12,1),d=measure(12,.5)
+  for (let i=0;i<2;i++)
+    check(Math.abs(c[i].T0-d[i].T0)<.5*Math.abs(a[i].T0-b[i].T0),'spread reduction')
+  near(c[0].ps,[.55300285,.81794607],1e-7)
+  near(d[0].ps,[.76298489,.83488672],1e-7)
+  check(d[0].ps[0]-c[0].ps[0]>.2 && d[0].ps[1]-c[0].ps[1]<.02,'p-dominated spread')
 }

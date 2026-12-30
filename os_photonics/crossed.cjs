@@ -316,7 +316,7 @@ function staggered(rows,orders,nx,ny,dx,dy) {
 }
 
 module.exports=function crossed(request) {
-  const {mirror_harmonics:mirror,staggered_grid:grid,staggered_audit:audit=false,nearfield,receiver,beam,coherent,static_cell,...base}=request
+  const {mirror_harmonics:mirror,mirror_elements:elements,staggered_grid:grid,staggered_audit:audit=false,nearfield,receiver,beam,coherent,static_cell,...base}=request
   check(typeof audit==='boolean' && (!audit || grid!==undefined),'Audit needs a staggered grid')
   if (base.longitudinal_harmonics!==undefined)
     check(grid===undefined && beam===undefined,'Use longitudinal enrichment without staggered_grid or beam')
@@ -344,10 +344,18 @@ module.exports=function crossed(request) {
       'Require one slab, both first orders and aligned material_count from grid size to 128')
   }
   const result=run({...base,nearfield,coherent})
-  if (mirror!==undefined) {
+  if (mirror!==undefined || elements!==undefined) {
+    check(mirror===undefined || elements===undefined,'Choose a single mirror control')
     check([grid,nearfield,beam,receiver,static_cell,coherent].every(v=>v===undefined),
-      'Use mirror_harmonics separately from other diagnostics')
-    result.mirror=mirrorSlab(base,mirror)
+      'Use the mirror control separately from other diagnostics')
+    if (elements!==undefined) {
+      const {size,consistent=1}=elements??{}
+      check(Number.isInteger(size) && size%2===0 && size>=4 && size<=12 &&
+        Number.isFinite(consistent) && consistent>=0 && consistent<=1 &&
+        Object.keys(elements).every(k=>['size','consistent'].includes(k)),
+        'Use mirror_elements with even size 4..12 and consistent mass fraction in [0,1]')
+      result.mirror=mirrorSlab(base,size/2,{size,consistent})
+    } else result.mirror=mirrorSlab(base,mirror)
   }
   if (static_cell!==undefined)
     result.static_cell=require('./crossedstatic.cjs')(static_cell,base,result)
@@ -1129,12 +1137,12 @@ module.exports.exitSpectrum=function(request,column){
 
 // Single symmetric slab. Recenter the pixel mirrors before restricting
 // to the two invariant subspaces excited by the normal-incidence ports.
-function mirrorSlab(base,h) {
+function mirrorSlab(base,h,fe) {
   const {wavelength_nm:w,period_nm:px,period_y_nm:py=px,thickness_nm:d,
     incident_n:index=1,substrate_n:ns=1,angle_deg:angle=0,azimuth_deg:phi=0}=base
-  check(Number.isInteger(h) && h>=(base.harmonics??1) && h<=5 &&
+  check(Number.isInteger(h) && (fe || (h>=(base.harmonics??1) && h<=5)) &&
     !angle && !phi && index===ns && !base.layers && base.longitudinal_harmonics===undefined &&
-    base.factorization!=='dual_mean','Use normal incidence at zero azimuth, equal ports, a single flat crossed profile and H <= mirror_harmonics <= 5')
+    base.factorization!=='dual_mean','Use normal incidence at zero azimuth, equal ports, a single flat crossed profile and, for Fourier control, H <= mirror_harmonics <= 5')
   const rows=base.indices.map(row=>row.map(permittivity))
   check(rows.every(row=>row.every(z=>z[1]===0)),'Mirror control requires a lossless slab')
   function center(lines) {
@@ -1145,24 +1153,45 @@ function mirrorSlab(base,h) {
     throw new RangeError('Need both pixel mirrors')
   }
   const dx=center(rows),dy=center(rows[0].map((_,i)=>rows.map(row=>row[i])))
-  const size=2*h+1,N=size**2
+  const size=fe?fe.size:2*h+1,N=size**2
+  const mass=m=>1-(fe?.consistent??0)*2/3*Math.sin(pi*m/size)**2
+  const wave=(m,p)=>fe?w/p*size/pi*Math.sin(pi*m/size)/Math.sqrt(mass(m)):m*w/p
   const orders=array(N,i=>{
     const m=i%size-h,n=Math.floor(i/size)-h
-    return {m,n,K:[m*w/px,n*w/py]}
+    return {m,n,K:[wave(m,px),wave(n,py)]}
   })
-  const full=medium(rows,orders,h,dx,dy,false)
+  if (fe) {
+    check(size%rows.length===0 && size%rows[0].length===0,'Align element boundaries to the pixels')
+    check(orders.every(({K,m,n})=>{
+      const limit=index*index,exact=(m*w/px)**2+(n*w/py)**2
+      return (K[0]**2+K[1]**2-limit)*(exact-limit)>0 &&
+        (exact>limit || (m!==-h && n!==-h))
+    }) && w*h/Math.max(px,py)>index,'Element and continuum open channels differ')
+  }
+  const full=fe?edgeMedium(rows,orders,dx,dy,size,fe.consistent,mass):medium(rows,orders,h,dx,dy,false)
   const load=exterior(index,orders).Y
-  const count=(h+1)**2+h*h
   const channels=array(2,j=>{
     // Driven component even in both coordinates, other component odd in both.
     const basis=[]
     for (let odd=0;odd<=1;odd++) for (let a=odd;a<=h;a++) for (let b=odd;b<=h;b++) {
       const col=[]
-      const weight=1/Math.sqrt((a?2:1)*(b?2:1))
-      for (const m of a?[a,-a]:[0]) for (const n of b?[b,-b]:[0])
+      // At Nyquist only a single mode exists. Its reflection sign
+      // depends on the position of the edge relative to the mirror.
+      const modes=(k,axis,shift)=>{
+        if (fe && k===h) {
+          const offset=Math.round(2*size*shift)+((j^odd)===axis?1:0)
+          return Math.abs(offset)%2===odd?[-h]:[]
+        }
+        return k?[k,-k]:[0]
+      }
+      const x=modes(a,0,dx),y=modes(b,1,dy)
+      if (!x.length || !y.length) continue
+      const weight=1/Math.sqrt(x.length*y.length)
+      for (const m of x) for (const n of y)
         col.push([(j^odd)*N+(n+h)*size+m+h,odd?Math.sign(m*n)*weight:weight])
       basis.push(col)
     }
+    const count=basis.length
     function restrict(M) {
       const out=matrix(count)
       basis.forEach((col,i)=>basis.forEach((row,k)=>{
@@ -1213,9 +1242,44 @@ function mirrorSlab(base,h) {
     const power=v=>product(Y,v).reduce((z,[x,y],i)=>z+x*v[i][0]+y*v[i][1],0)/index
     const R=power(r),T=power(t),T0=abs2(t[0])
     check(Math.abs(R+T-1)<1e-8 && T0<=T+1e-8,'Mirror flux mismatch')
-    return {polarization:j?'s':'p',r:scale(read(r[0],0),j?1:-1),t:read(t[0],0),
+    return {block_size:count,polarization:j?'s':'p',r:scale(read(r[0],0),j?1:-1),t:read(t[0],0),
       R,T,T0,port_residual:residual,terms:Math.max(k1,k2)}
   })
-  return {harmonics:h,block_size:count,reference_planes_nm:[0,d],channels,
+  return {...(fe?{elements:fe}:{harmonics:h}),block_size:channels[0].block_size,reference_planes_nm:[0,d],channels,
     T0_unpolarized:(channels[0].T0+channels[1].T0)/2}
+}
+
+// Periodic lowest-order rectangular edge elements in a mass-normalized
+// discrete Fourier basis. Along an edge its shape is constant. In the
+// other coordinate it is linear, as is Ez along both coordinates.
+function edgeMedium(rows,orders,dx,dy,size,consistent,mass) {
+  const cache=new Map()
+  function cells(u,v) {
+    const key=u+','+v
+    if (!cache.has(key)) {
+      let value=[0,0]
+      for (let y=0;y<size;y++) for (let x=0;x<size;x++) {
+        const phi=-2*pi*(u*((x+.5)/size-.5+dx)+v*((y+.5)/size-.5+dy))
+        const eps=rows[Math.floor(y*rows.length/size)][Math.floor(x*rows[0].length/size)][0]
+        value=add(value,scale([Math.cos(phi),Math.sin(phi)],eps/(size*size)))
+      }
+      cache.set(key,value)
+    }
+    return cache.get(key)
+  }
+  // On [-1,1], a normalized linear Bloch interpolant is proportional
+  // to cos(theta) + i u sin(theta). The mean u² is 1/3, or 1 lumped.
+  function hat(a,b) {
+    const x=pi*a/size,y=pi*b/size
+    return (Math.cos(x)*Math.cos(y)+(1-2*consistent/3)*Math.sin(x)*Math.sin(y))/
+      Math.sqrt(mass(a)*mass(b))
+  }
+  const N=orders.length,X=matrix(N),Y=matrix(N),Z=matrix(N)
+  orders.forEach(({m,n},i)=>orders.forEach(({m:a,n:b},j)=>{
+    const e=cells(m-a,n-b),x=hat(m,a),y=hat(n,b)
+    X[i].set(scale(e,y),2*j)
+    Y[i].set(scale(e,x),2*j)
+    Z[i].set(scale(e,x*y),2*j)
+  }))
+  return operators(orders,X,Y,solve(Z,eye(N)))
 }
