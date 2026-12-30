@@ -140,3 +140,53 @@ The third sign was exploratory. No measurement is implied.
 零权重处无法反演偏振。用有理数逐面裁剪单纯形，保留落在边界上的点。
 只拟合三组纯谱读数时，外界跨零。增加红蓝检偏读数后两个指定方向
 均判对，第三例符号只作附加观察。三组留出份额和扰动负控均通过。
+
+## Equal photon polarization as well / 连光子偏振读数也相同
+
+Run `python benchmarks/pupil_wings.py`. The
+[registered measurement design](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8223720006)
+follows an exploratory nominal-ray sweep. Offsets [−24,−8,8,24] nm
+about 532 nm have relative power densities [2,1,1,2]. Endpoint
+basis functions have half the area of interior ones. Thus the
+normalized basis powers are exactly 1/4 each. Assign Q=+1 at the
+two ends and Q=−1 in the middle, or reverse all four signs. Each
+component has U=V=0. Both sources have identical spectral power
+density. The integrated Q vanishes. So does its first moment about
+532 nm by mirror symmetry. Hence even a flat quantum-efficiency
+Q analyzer measuring a photon fraction gives 1/2 for both sources.
+
+The target lobe has u=.735±.001 and v=0±.001. It is divided into
+2×2 tiles with four angular panels. Set segments=8 in pupil_color
+for the wide basis supports. This option subdivides each half-hat
+while retaining its original unknown mass. On each subinterval
+the heights L,R give area proportional to (L+R)/2 and centroid
+at fraction (L+2R)/(3(L+R)). Use the larger distance from centroid
+to edge for the Taylor remainder. The number of detector readings
+and unknown masses stays fixed. Default segments=1.
+
+Four spectral pairs and one unfiltered Q pair give identical
+rounded counts. Their fit admits both signs of the 4% residual,
+from −20.094 to +19.327 mW. The
+**same** uniform 95% mask admits the
+two spectra with opposite signs. Recursive Fresnel integration at
+8 and 16 Gauss points per spectral segment with 3 and 5 points
+per pupil axis agrees within 10⁻¹⁰ W.
+
+| Outer knots | Direct mW | Wing share | Residual after fitting wings, mW | Held share and prediction |
+|---|---:|---:|---:|---|
+| x | 5.272 | .73077 | 3.165 to 7.283 | .68130 in .67850–.68310 |
+| y | −6.952 | .26923 | −8.425 to −5.194 | .31870 in .31690–.32150 |
+
+The new pair measures Q with the same filter [.9,.1,.1,.9]
+in each port. A separate [.95,.1,.25,.7] filter remains held out.
+Only the source assignments differ. The inference permits continuous
+mixtures at all four knots, with known axes and exact synthetic
+filter responses. The design search and held checks are distinct.
+This study supplies no experimental validation.
+
+两端三角基面积为中间的一半，取 [2,1,1,2] 高度后四个基分量功率相等。
+两端与中间偏振相反。按镜像对称，Q 的积分及其相对中心的一阶矩
+均为零，故无滤光的光子计数也无法区分两组。相同 95% 遮挡下，独立
+递推积分给出相反泄漏方向。增加一次两端高透的滤光检偏后两组均能
+判定，保留另一组检偏份额验证。segments 只细分光学积分，不增加未知
+功率或测量数。本例基于先前探索，全部数据为合成。
