@@ -2373,3 +2373,26 @@ No wrong decisions appeared. These frames do not establish constant power.
 约束保留门内相关性。三档各 1280 组全覆盖，严格判定 464、434、140，
 其余未决。锁死恒比对照也全部覆盖，每档判定 464，无误判。
 不能据此认定实际功率稳定。示例上限仅为假设。
+
+Set `sharp=True` in `analyze` to use the sharp bound given only
+the mean sine and normalized power constraints. Given X, randomize
+the sine to ±1 with its conditional mean unchanged. To maximize
+interference, transfer as much power as possible to +1, using a
+constant there and a mixture of extreme powers on −1. The opposite
+endpoint follows by negation. Other gate information may exclude
+these extremizers.
+
+[Check](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8235521466)
+with `python -I tests/line_power_sharp.py` (264 attained endpoints)
+and `python -I benchmarks/line_power_motion.py --sharp <segments.jsonl`.
+At d=.001,.01,.1,.5,1 this gave 464,464,414,64,0 strict decisions
+per 1280 synthetic cases, all covered. The covariance bound decided
+464,434,140,0,0. At d=1 the constant-power shortcut missed 608 force
+pairs and gave 254 incorrect sign decisions. A zero counter field
+still requires a separate phase reference in this test.
+
+可设 `sharp=True` 求仅给定正弦均值与功率约束时的紧界。
+将正弦按条件均值拆成正负 1，正支尽量多分功率并保持恒定，负支
+仅取两端。其他门内信息可能排除这些极值。五档 6400 组全部覆盖，
+严格判定依次为 464、464、414、64、0。最大变化 d=1 时锁死恒比
+漏 608 组且误判 254 组。即使反向场为零也假设有独立相位参考。
