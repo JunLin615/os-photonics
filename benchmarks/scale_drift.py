@@ -6,7 +6,7 @@ from ramp_standards import exposures
 from os_photonics.paired_scale import average, signal_box
 
 
-def check(samples, reference, n, radius):
+def inequalities(samples, reference, n, radius):
     # x=N0/N, y=N0/(N*g), p1, p2, reference plus and minus shares times scale.
     rows = [[1, -1.14, 0, 0, 0, 0, 0], [-1, .86, 0, 0, 0, 0, 0],
             [0, 0, 0, 0, 1, 1, 1+radius], [0, 0, 0, 0, -1, -1, radius-1],
@@ -19,7 +19,11 @@ def check(samples, reference, n, radius):
         j, k = 1-i, i
         rows.extend([[0, a, -j, -k, 0, 0, 0], [0, -b, j, k, 0, 0, 0],
                      [c, 0, j, k, 0, 0, 1], [-d, 0, -j, -k, 0, 0, -1]])
-    data = np.array(rows)
+    return np.array(rows)
+
+
+def check(samples, reference, n, radius):
+    data = inequalities(samples, reference, n, radius)
     for sign in (1, -1):
         fit = linprog([0, 0, sign, sign, 0, 0], data[:, :6], data[:, 6],
                       options=dict(primal_feasibility_tolerance=1e-10))

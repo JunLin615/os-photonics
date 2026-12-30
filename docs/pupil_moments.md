@@ -2788,3 +2788,27 @@ It does not include finite-count uncertainty.
 各色独立漂移半径 .0005 时，两种模式都能保持明暗计数均值并反号。
 若参考与样品的尺度比必须跨色相同，两条斜率接近抵消，半径 .005 时
 同均值下界仍高于 +1.878 µW。后者仅为必要条件，未计有限计数波动。
+
+### Shared scale ratio at finite dose / 有限计数共同比例
+
+Use paired_scale.common with a list of colors (each the arguments of
+average except reference_scale), one reference_scale and a positive
+panel count. The result bounds the sum of per-color mean shares.
+Split the common scale interval into equal pieces. Within each piece
+allow the two colors to choose ratios independently. Discard a piece
+if either color has no allowed share. This relaxation needs no extra
+count events and may leave impossible contrasts in the returned range.
+
+Run `python benchmarks/shared_ratio.py` for the
+[registered test](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8237241665).
+At ±0.005 common drift all 80 fixtures retain +2 µW at each resolution.
+At 10¹⁰, 1, 8 and 32 panels give 0, 0 and 64 positive lower bounds
+out of 64. Excess interval width over the joint 13-variable LP reaches
+13.485, 6.803 and 1.891 µW respectively (rounded up). The LP also
+resolves 64/64 at that dose. Neither resolves any of the 16 selected
+lower-dose controls. The LP is a numerical comparison on count boxes,
+not an independent experiment or proof of joint physical feasibility.
+
+当两色共用参考与样品尺度比时，同时分片，逐片放宽两色比例。80 个
+算例每档都覆盖真值。高计数档 1、8、32 片分别为 0、0、64 项判正，
+联合线性规划也为 64 项。低计数两档各仅选 8 例，均未决。
