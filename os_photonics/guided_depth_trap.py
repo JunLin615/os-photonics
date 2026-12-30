@@ -70,20 +70,20 @@ def _source(pump, low, high, *, second=False):
     return b/n*np.array(out)
 
 
-def _profile(thermal, source, frequency_Hz):
+def _profile(thermal, source, frequency_Hz, *, decay=0.):
     """DC and harmonic film temperatures at the edges, plus curvature errors."""
     import numpy as np
     cap, area = thermal["cap"], thermal["area_m2"]
     r = cap["thickness_m"]/(area*cap["conductivity_W_mK"])
     c = cap["thickness_m"]*area*cap["capacity_J_m3K"]
     n = len(source)
-    top, amplitude = _surface(thermal, source, frequency_Hz)
+    top, amplitude = _surface(thermal, source, frequency_Hz, decay=decay)
     flux = np.r_[0., np.cumsum(source)]
     dc = top-np.r_[0., np.cumsum(.5*r/n*(flux[:-1]+flux[1:]))]
     dc_error = r*source/(8*n)
-    if not frequency_Hz:
+    if not frequency_Hz and not decay:
         return dc, dc.astype(complex), dc_error, dc_error
-    s = 2j*np.pi*frequency_Hz
+    s = 2j*np.pi*frequency_Hz-decay
     u = np.sqrt(s*r*c)/n
     co = np.cosh(u)
     si = np.sinh(u)/u
@@ -95,7 +95,9 @@ def _profile(thermal, source, frequency_Hz):
         wave[j+1] = co*wave[j]-r/n*(si*flow+shift*q)
         flow = co*flow+si*(q-s*c/n*wave[j])
     # Positivity bounds |harmonic| by the DC response throughout.
-    return dc, wave, dc_error, dc_error+abs(s)*c*r*top/(8*n*n)
+    # For an exponential shift the caller must first verify decay*memory < 1.
+    limit = abs(_surface(thermal, source, 0., decay=decay)[1]) if decay else top
+    return dc, wave, dc_error, dc_error+abs(s)*c*r*limit/(8*n*n)
 
 
 def _range(thermal, source, frequency, mean, peak):

@@ -1,7 +1,7 @@
 """Free-mode analytic control and an independent thermal network integral."""
 import numpy as np
 from os_photonics.guided_cycle import example
-from os_photonics.guided_recovery import recovery, _memory
+from os_photonics.guided_recovery import recovery, _memory, weighted_recovery
 
 
 def check():
@@ -23,6 +23,21 @@ def check():
     for c in row["checks"][:2]:
         assert np.all(exact <= c["envelope_K"]*np.exp(-c["rate_per_s"]*time))
     assert recovery(**common, initial_K=.01)["checks"][1]["status"] == "unresolved_margin"
+
+    shifted = weighted_recovery(**common, initial_K=.0001, iterations=6, weight_steps=3)
+    assert shifted["status"] == "computed"
+    assert [c["status"] for c in shifted["checks"]] == ["decay", "decay",
+                                                          "unresolved_memory", "unresolved_memory"]
+    for c in shifted["checks"][:2]:
+        assert c["shifted_ratio"] == 0.
+        assert np.all(exact <= c["film_envelope_K"]*np.exp(-c["rate_per_s"]*time))
+        assert c["film_envelope_K"] <= c["support_envelope_K"]
+
+    small = weighted_recovery(**common, initial_K=.01, iterations=6, weight_steps=3)
+    assert small["independent_rates_per_s"] == [1.]
+    assert small["joint_rates_per_s"] == [1., 1.99]
+    large = weighted_recovery(**common, initial_K=.1, iterations=6, weight_steps=3)
+    assert not large["joint_rates_per_s"] and not large["independent_rates_per_s"]
 
     # Integrate the finite-volume thermal semigroup on uniform initial data.
     thermal = data["thermal"]

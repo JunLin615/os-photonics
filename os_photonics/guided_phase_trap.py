@@ -33,7 +33,7 @@ def _candidate(data, order, samples, cells, low, high, *, moment=False):
     return q
 
 
-def _response(thermal, watts, frequency):
+def _response(thermal, watts, frequency, *, decay=0.):
     """Edge phasors and within-cell linear interpolation errors for signed sources."""
     import numpy as np
     edges = np.zeros((len(watts), watts.shape[1]+1), complex)
@@ -44,7 +44,7 @@ def _response(thermal, watts, frequency):
                 q = np.maximum(0., sign*part)
                 if not q.any():
                     continue
-                _, wave, _, radius = _profile(thermal, q, j*frequency)
+                _, wave, _, radius = _profile(thermal, q, j*frequency, decay=decay)
                 edges[j] += sign*factor*wave
                 error += radius*(2 if j else 1)
     return edges, error
