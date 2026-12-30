@@ -53,7 +53,7 @@ function firstMoment(moments,k) {
 module.exports=input=>voxfocus(input)
 module.exports.solution=input=>voxfocus(input,true)
 function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,inner_na=0,
-  basis='x',charge=0,radial=6,azimuth=16,fields=false,matched=false,momentum=false,receiver},raw=false) {
+  basis='x',charge=0,radial=6,azimuth=16,fields=false,matched=false,momentum=false,receiver,detector},raw=false) {
   const {wavelength_nm:w,background_n:n=1}=device
   if (!(typeof source==='string'&&source.trim()&&positive(power_W)&&positive(w)&&positive(n)&&
     positive(na)&&na<=n&&['x','y','radial','azimuthal'].includes(basis)&&
@@ -74,7 +74,7 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,inner_na=0,
     const width=((na-inner_na)/n)*(na/n+inner_na/n)/(top+cos),omega=tau*width
     if (!(width>1e-12)) throw Error('Unresolved solid angle')
     const points=[]
-    function zone(a,b,name) {
+    function zone(a,b,name,output=points) {
       if(b<=a) return
       for (const q of voxel.quadrature(radial)) {
         const angle=Math.acos(a)-Math.acos(b)
@@ -90,7 +90,7 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,inner_na=0,
             const p=er.map((v,i)=>[r*v+t*et[i],0])
             accumulate(A,p,charge*phi-k*dot(u,focus_nm),1/Math.sqrt(omega))
           }
-          points.push({u,A,weight_sr,name})
+          output.push({u,A,weight_sr,name})
         }
       }
     }
@@ -105,9 +105,26 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,inner_na=0,
       for(const {u,A,weight_sr} of pupil) accumulate(v,A,k*dot(u,position),weight_sr)
       return v
     }
-    return {points,drive,omega,incident_norm}
+    const detected=[]
+    if(full&&detector!==undefined){
+      const {side,na:outer,inner_na:inner=0}=detector??{}
+      if(!(['forward','backward'].includes(side)&&Number.isFinite(outer)&&
+        Number.isFinite(inner)&&inner>=0&&inner<outer&&outer<=n&&
+        Object.keys(detector).every(x=>['side','na','inner_na'].includes(x))))
+        throw Error('Invalid angular detector')
+      const a=Math.sqrt(1-(outer/n)**2),b=Math.sqrt(1-(inner/n)**2)
+      if(!(b-a>1e-12))throw Error('Unresolved detector width')
+      if(side==='backward')zone(-b,-a,'back',detected)
+      else{
+        zone(a,Math.min(b,cos),'outer',detected)
+        zone(Math.max(a,cos),Math.min(b,top),'cone',detected)
+        zone(Math.max(a,top),b,'central',detected)
+      }
+      for(const p of detected)for(const v of p.A)for(let j=0;j<2;j++)v[j]/=Math.sqrt(incident_norm)
+    }
+    return {points,drive,omega,incident_norm,detected}
   }
-  const {points,drive,omega,incident_norm}=pupilField({na,inner_na,basis,charge,focus_nm},true)
+  const {points,drive,omega,incident_norm,detected}=pupilField({na,inner_na,basis,charge,focus_nm},true)
   let port,probe
   if(receiver!==undefined){
     if(!receiver||typeof receiver.source!=='string'||!receiver.source.trim()||
@@ -117,7 +134,7 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,inner_na=0,
     probe=pupilField(port,false)
   }
   const cellBound=device.cells?.length??(device.sphere?.diameter_cells??1)**3
-  if((points.length+(probe?.points.length??0))*cellBound>1e7) throw Error('Reduce angular or voxel grid')
+  if((points.length+detected.length+(probe?.points.length??0))*cellBound>1e7) throw Error('Reduce angular or voxel grid')
   if(typeof momentum!=='boolean'||(momentum&&(n!==1||cellBound>256)))
     throw Error("momentum requires vacuum and at most 256 candidate sites")
   const out=voxel.focus({...device,fields:false},drive)
@@ -127,12 +144,16 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,inner_na=0,
   const angular=[],power={central:0,cone:0,outer:0,back:0}
   const removed=[0,0,0],angularFirst=[0,0,0]
   let scatter=0
-  for(const {u,A,weight_sr,name} of points) {
+  function outgoing(u,A){
     const sum=unit()
     for(const m of moments) accumulate(sum,m.moment_nm3,-k*dot(u,m.center_nm),k*k)
     const along=[0,1].map(i=>dot(u,sum.map(z=>z[i])))
     const F=sum.map((v,j)=>v.map((x,i)=>x-u[j]*along[i]))
     const field=A.map(([x,y],j)=>[x-F[j][1]/lambda,y+F[j][0]/lambda])
+    return {F,field}
+  }
+  for(const {u,A,weight_sr,name} of points) {
+    const {F,field}=outgoing(u,A)
     const watts=power_W*weight_sr*intensity(field)
     power[name]+=watts
     scatter+=fraction*weight_sr*intensity(F)
@@ -163,6 +184,25 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,inner_na=0,
     if(!force_N.every(Number.isFinite)||!Number.isFinite(change))throw Error("unresolved force")
     result.momentum={force_N,extinction_first_W:removed,scattering_first_W:exact,
       angular_first_W:angularFirst,recoil_grid_change_N:change}
+  }
+  if(detector){
+    const d={inner_na:0,...detector,direct_W:0,scattered_W:0,interference_W:0,
+      power_W:0,meridional_W:0,azimuthal_W:0}
+    for(const {u,A,weight_sr} of detected){
+      const {F,field}=outgoing(u,A)
+      const p=power_W*weight_sr
+      d.direct_W+=p*intensity(A)
+      d.scattered_W+=fraction*weight_sr*intensity(F)
+      d.interference_W+=2*p/lambda*A.reduce((v,[x,y],j)=>v-x*F[j][1]+y*F[j][0],0)
+      d.power_W+=p*intensity(field)
+      const s=Math.hypot(u[0],u[1]),x=u[0]/s,y=u[1]/s
+      for(const j of [0,1]){
+        const v=field.map(a=>a[j])
+        d.azimuthal_W+=p*(-y*v[0]+x*v[1])**2
+        d.meridional_W+=p*(u[2]*(x*v[0]+y*v[1])-s*v[2])**2
+      }
+    }
+    result.detector=d
   }
   if(matched){
     const forward=[0,0],reverse=[0,0]
