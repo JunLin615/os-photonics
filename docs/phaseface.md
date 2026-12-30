@@ -285,16 +285,30 @@ additive readout bias b per frame. The bias in electrons is independent
 of exposure duration. Subtract duration-dependent dark current first.
 The optical history, rate and reference phase are assumed known.
 
-For each common time bin, let [L,H] bound a frame's ideal balanced count.
-A reading y ± e implies y−e−gH ≤ b ≤ y+e−gL. Compare every lower line
-to every upper line, including bias limits. Intersect the resulting gain
-intervals with the prior. Pad each pair by 1e−12 times the largest
-contributing count magnitude or one electron as a numerical precaution.
-This is ordinary floating point. The output retains disjoint bins and
-their gain intervals. A surviving bin can contain incompatible sub-frame
-shifts. Recheck candidates with finer bins or an independent shutter.
+Within each bin let f denote the **common** fractional shift. Replace
+each ideal count by its endpoint chord A + D f with symmetric padding d
+from the curvature bound and maximum endpoint quadrature allowance.
+For observed y ± e, the lower and upper constraints on b become
+
+    y−e−g(A+d)−D u ≤ b ≤ y+e−g(A−d)−D u,    u = g f.
+
+Compare every lower plane with every upper plane, including bias
+limits. Clip the polygon in (g,u) starting with 0 ≤ u ≤ g over the
+allowed gain interval. Since g > 0, the extrema of u/g on each edge
+occur at its endpoints. Return the resulting shift and gain projections
+for each surviving bin. Their Cartesian product can include incompatible
+pairs. Individual chord errors need not be simultaneously attainable.
+Pad each pair by 1e−12 times the largest contributing count magnitude
+or one electron as a numerical precaution. This is ordinary floating
+point. Recheck candidates with finer bins or an independent shutter.
 An empty set contradicts the supplied assumptions. It cannot diagnose
 which assumption failed.
+
+For half-period-separated shutters in a constant rate fringe, the ideal
+counts cancel exactly. Assigning 62 and 88 ms offsets in a single
+[60,90] ms bin puts both observations inside their separate intervals.
+The common fractional shift rejects this pair at fixed unit gain and zero
+bias, even with 0.01 electron uncertainty on each synthetic observation.
 
 用 tests/smoke.py 中的解析匀速相位对照复算。四个快门相隔四分之一周期，
 每窗积分八分之一周期。真实合成偏移 83 ms，增益 1.17，每次读出偏置 −23 个电子。
