@@ -17,6 +17,7 @@ def _records():
     force = json.loads(resources.files("os_photonics").joinpath(
         "slit_force_example.json").read_text(encoding="utf8"))
     return {
+        "slit_monitor": ("solve","radialsphere",_monitor_example(force["study"])),
         "slit_counts": ("infer","radialsphere",_counts_example(force["study"])),
         "slit_direction": ("interval","radialsphere",_direction_example(force["study"])),
         "slit_force": ("assess","radialsphere",force),
@@ -98,7 +99,7 @@ def guide(name=None):
     """List entry points or read one bundled guide and a synthetic input."""
     records = _records()
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
-                        requires_node=key in ("standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts")) for key,(fn,file,_) in records.items()}
+                        requires_node=key in ("standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor")) for key,(fn,file,_) in records.items()}
     if name is None:
         return catalog
     if not isinstance(name,str) or name not in catalog:
@@ -215,3 +216,14 @@ def _counts_example(study):
         del row["observed"]
         row["frame"] = dict(reference=2,events_per_unit=10**12,counts=y,saturated=False)
     return dict(q,alpha=.05/3,stationary=True,independent_poisson=True,common_phase_deg=0)
+
+
+def _monitor_example(study):
+    q = _counts_example(study)
+    q.update(alpha=.025,calibration=dict(labels=["all"]*4,mean_gain_error=.01,reference_zero_deg=.02))
+    monitor = dict(source="synthetic exchanged beams",alpha=.025/3,
+                   direct=[1200001961656,900000442529],swapped=[960000201921,719998482823],
+                   dark=[360,715],dark_duration_ratio=10,power_response=[.999998,1.000002],
+                   simultaneous=True,common_beam_ratio=True,stable_detectors=True,
+                   unsaturated=True,poisson=True)
+    return dict(monitor=monitor,receiver=q,alpha=.05)
