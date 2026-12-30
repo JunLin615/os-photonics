@@ -293,3 +293,45 @@ same(offEmpty.evanescent.S,offEmpty.S)
   check(drift.std_change_W>1e-9 && drift.quadrature_status==='unresolved' &&
     drift.frozen_status==='unresolved','quadrature uncertainty blocks approval')
 }
+
+// Orthogonal stripes: the moving y component runs along the rear grooves.
+// Three full solves separated by 120 degrees integrate the first two
+// intensity harmonics over one period independently of the sinc formula.
+{
+  const inputOrder=m=>({side:'front',m,n:0,polarization:'s',power_W:.0005})
+  const select={metric:'pair_power',outputs:[{side:'rear',m:0,n:0,polarization:'s'}],
+    tolerance:.005,pair:{inputs:[inputOrder(0),inputOrder(1)],coherence:[0,.6],radius:.4}}
+  const layers=[{indices:[[1.5],[1]],thickness_nm:70},
+    {indices:[[1,2]],thickness_nm:70,shift_x_nm:335}]
+  const profile={...device,period_nm:700,period_y_nm:400,layers}
+  const drift={method:'translation',half_span_nm:[350,30]}
+  const r=solve({...input,device:profile,select:{...select,drift,compare_harmonics:2}}).selection
+  const d=r.drift
+  check(d.evaluations===0 && d.effective_translation_nm[1]===0 &&
+    r.refinement.status==='within_tolerance' && d.refinement.status==='unresolved',
+    'motion invalidates the frozen model')
+  near(d.refinement.mean.nominal_W,r.refinement.pair.reference.base*.001,1e-12)
+  near(d.refinement.std_W,.001*.6*Math.hypot(...r.refinement.pair.reference.fringe)/Math.sqrt(2),1e-12)
+  const samples=[r.refinement.pair.reference.nominal_W]
+  for (const t of [-2/3,2/3]) {
+    const rear={...layers[1],shift_x_nm:335+350*t,shift_y_nm:30*t}
+    const coherent={source:'synthetic',inputs:[0,1].map(m=>({m,n:0,
+      amplitude_sqrt_W:[1,0],jones:[[0,0],[1,0]]}))}
+    const result=require('../os_photonics/crossed.cjs')({...profile,coherent,harmonics:2,
+      layers:[layers[0],{indices:[[1]],thickness_nm:50},rear]}).coherent
+    const output=result.orders.find(o=>o.side==='T' && o.m===0 && o.n===0)
+    const [[a,b],[c,e]]=output.columns[1]
+    // 80:20 mixture of opposite quarter-wave phase offsets yields mu=0.6i.
+    const intensity=sign=>.0005*((a-sign*e)**2+(b+sign*c)**2)
+    samples.push(.8*intensity(1)+.2*intensity(-1))
+  }
+  const mean=samples.reduce((a,b)=>a+b)/3
+  near(d.refinement.mean.nominal_W,mean,1e-12)
+  near(d.refinement.std_W,Math.hypot(...samples.map(v=>v-mean))/Math.sqrt(3),1e-12)
+  let refused=false
+  try {
+    solve({...input,select:{...select,drift,tolerance:1,pair:{...select.pair,
+      inputs:[inputOrder(0),{...inputOrder(0),side:'rear'}]}}})
+  } catch(e) { refused=e instanceof RangeError && /Both gratings/.test(e.message) }
+  check(refused,'reject displacement across two modulated profiles')
+}
