@@ -58,6 +58,7 @@ const kernels = {
   marginbound: () => require("./marginbound.cjs"),
   crystalheat: () => require("./crystalheat.cjs"),
   rectpupil: () => require("./rectpupil.cjs"),
+  crossedbeat: () => require("./crossedbeat.cjs"),
   crossed: () => require("./crossed.cjs"),
   spheroid: () => require("./spheroid.cjs"),
   feasible: () => require("./feasible.cjs"),

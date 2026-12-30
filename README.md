@@ -299,6 +299,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [crossedgap](docs/crossedgap.md) · Audit propagating diffraction cascades / 周期光栅间距与端口误差
 - [crossedports](docs/crossedports.md) · Bidirectional diffraction ports / 双向多级衍射端口
 - [crossedlines](docs/crossedlines.md) · Spectral leakage in a finite receiver / 二维光栅谱线接收
+- [crossedbeat](docs/crossedbeat.md) · Coherent grating exposure / 周期光栅拍频接收
 - [crossed](docs/crossed.md) · Doubly periodic rectangular patterns / 双周期矩形图案
 - [interfaceimage](docs/interfaceimage.md) · Substrate collection microscopy / 基底侧散射成像
 - [conical](docs/conical.md) · Conical multilayer grating / 锥形入射多层条纹光栅

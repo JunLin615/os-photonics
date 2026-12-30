@@ -1935,9 +1935,9 @@ def beat_controls():
     assert conditioned["vertex_count"]==4
     assert max(abs(x*1e18-y) for x,y in zip(conditioned["dissipated_J"],[6.464129,6.530984]))<1e-5
     terms6 = hull["case"]["layers"][0]["n"]["terms"]
-    for r in conditioned["vertices"]:
+    for vertex in conditioned["vertices"]:
         value = 1+sum(f/(1-(l/603)**2-1j*g*l/603) for f,(_,l,g)
-                      in zip(r["strengths"],terms6))
+                      in zip(vertex["strengths"],terms6))
         assert abs(abs(value.real-.9805)-.001)<1e-11
         assert abs(abs(value.imag-.3081)-.001)<1e-11
     bad = dict(hull,readings=[dict(row,imag=[-.1,-.01])])
@@ -1949,6 +1949,22 @@ def beat_controls():
     assert abs(run_case(family)["result"]["dissipated_J"]-(low+high)/2)<1e-29
     print("Passive family",base)
     print("Film gate",partial,energy)
+    grating = examples["crossedbeat"]
+    near = by_name["crossedbeat"]
+    slab = dict(grating,device=dict(grating["device"],indices=[[1.5]]))
+    del slab["rectangle_nm"]
+    finer,far,flat,film = [r["result"] for r in run_case([
+        dict(grating,device=dict(grating["device"],harmonics=2)),
+        dict(grating,z_nm=1400),slab,
+        dict(examples["filmbeat"],substrate_n=1,layers=[dict(n=1.5,thickness_nm=80)])])]
+    for out in (near,finer,far,flat):
+        assert abs(out["cell_incoherent_error_J"])<1e-28
+        assert abs(out["full"]["closure_J"])<1e-28
+    assert 8.32e-18<near["full"]["upper_forward_J"]<8.34e-18
+    assert 8.39e-18<finer["full"]["upper_forward_J"]<8.42e-18
+    assert finer["neglected_J"]>1.3e-18 and abs(far["neglected_J"])<2e-23
+    assert abs(flat["full"]["lower_forward_J"]/film["transmitted_J"]-1)<1e-10
+    print("Crossed beat",near["neglected_J"],finer["neglected_J"],far["neglected_J"])
     print("Beat gate",r["lower_forward_J"],r["upper_forward_J"],r["closure_J"])
 beat_controls()
 from os_photonics.phase_moments import transmission as averaged_ports

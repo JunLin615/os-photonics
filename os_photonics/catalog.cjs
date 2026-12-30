@@ -556,6 +556,11 @@ module.exports = {
     "description": "Spectral leakage in a finite receiver / 二维光栅谱线接收",
     "guide": "docs/crossedlines.md"
   },
+  "crossedbeat": {
+    "group": "Scattering / 散射",
+    "description": "Coherent grating exposure / 周期光栅拍频接收",
+    "guide": "docs/crossedbeat.md"
+  },
   "crossed": {
     "group": "Scattering / 散射",
     "description": "Doubly periodic rectangular patterns / 双周期矩形图案",
