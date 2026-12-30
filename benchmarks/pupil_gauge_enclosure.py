@@ -95,7 +95,7 @@ def enclose(point,grid,studies,n):
     powers = [[q*m for q,m in zip(point[i:8:2],[3,F(3,2),F(3,2),3])] for i in range(2)]
     edges = sorted(set(knots+[F(2*j,n)-1 for j in range(n+1)]))
     nominal = ball(point[-1])*angular(B(690),B(0))[2][0]
-    shift,bounds = [B(0),B(0)],[B(0),B(0)]
+    shift,bounds = [B(0) for _ in studies],[B(0) for _ in studies]
     for l,h in zip(edges,edges[1:]):
         center,radius = ball((l+h)/2),ball((h-l)/2)
         x = S([center,radius])

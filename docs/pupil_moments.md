@@ -1585,3 +1585,33 @@ or absolute instrument accuracy is inferred.
 八帧合成测量，每帧 10⁶、10⁸ 和 10¹⁰ 净期望时两档增益条件均
 无法判号。每帧 10¹² 时两档均通过，±10 ppm 下为 8.61–16.75 µW。
 八组均覆盖真实矩，不能据此保证实验所需光子数。
+
+### Conditional count intervals / 条件计数区间
+
+In pupil_moment_counts, conditional=true allocates half the frame
+risk to the raw binomial share conditional on total count, a quarter
+to the total Poisson mean and a quarter to the two bright and two
+blocked means. Intersect the original net share box at that smaller
+risk budget with the corrected interval. For raw share p, mean m,
+dark means a and b, the net share is (pm−a)/(m−a−b). Use all corners
+when the denominator is positive throughout. Otherwise retain
+the separately bounded net share.
+
+Run `python benchmarks/pupil_moment_design.py` for the
+[fixed comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8229006979).
+Using the same eight synthetic acquisitions with the previous
+multipliers, conditional intervals give 4/8 positive narrow bounds.
+At 10¹⁰ counts per frame and ±10 ppm the result is 2.16–21.58 µW.
+The previous method remains 2/8. Three alternatives optimize the
+discretized dual with design moment radii .0001, .0002 and .001
+before seeing counts. With continuous Arb residuals their conditional
+results are 4/8, 4/8 and 3/8. The two risk allocations are separate
+procedures. Do not select one after seeing data and claim its
+individual risk.
+
+conditional=true 时单帧风险一半用于给定总计数的原始份额，四分之一
+用于总期望，四分之一用于明暗四个均值。先扣暗场再与分路界求交。
+同八组合成读数，原乘子由 2/8 到 4/8。每帧 10¹⁰、±10 ppm 得
+2.16–21.58 µW。另按三档设计矩误差优化并用 Arb 校验连续残差，
+条件法各 4、4、3 例通过。两种风险分配分别适用，不能看完数据后
+任选一种仍按其单独风险计算。
