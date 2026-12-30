@@ -1017,3 +1017,7 @@ original sign score remains 1/2.
 合成敏感性试验给已知谱矩假定 .002 半宽。仅 I 的前两阶不能判号，
 再加 Q 的 0 至 2 阶可判正。两例均覆盖参考与留出。均值偏移 .30
 则拒绝拟合。原判号仍为 1/2。
+
+An [installed moment ambiguity example](pupil_moments.md) gives
+two distinct spectra with identical low-order Q moments.
+[离线谱矩退化算例](pupil_moments.md)给出低阶 Q 矩相同的两种不同谱。

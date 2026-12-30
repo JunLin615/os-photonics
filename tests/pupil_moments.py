@@ -17,3 +17,21 @@ for field,value in (("component","bad"),("order",True),("interval",[1,0])):
         continue
     raise AssertionError(field)
 print("Core moments verified")
+
+import json
+from subprocess import check_output
+import sys
+from os_photonics.pupil_moments import enclose
+
+cmd = [sys.executable,"-I","-m"]
+sample = check_output(cmd+["os_photonics","--python-example","pupil_moments"])
+request = json.loads(sample)
+report = enclose(**request)
+assert report==json.loads(check_output(cmd+["os_photonics.pupil_moments"],input=sample))
+assert report["status"]=="opposite"
+request["limits"].append(dict(component="Q",order=3,interval=[0,0]))
+unique = enclose(**request)
+assert unique["vertices"]==1 and unique["width_W"]==0
+two = dict(model,knot_fractions=[.3,.7],response_W=[1,0,1,0],limits=[dict(rows[0],interval=[0,0])])
+assert enclose(**two)["residual_W"]==[.5,.5]
+assert enclose(**dict(two,limits=[dict(rows[1],interval=[2,3])]))["status"]=="incompatible"
