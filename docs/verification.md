@@ -1,6 +1,6 @@
 # Verification and handoff / 数值验证与接续
 
-Install from a checkout, then run these commands without network services. Preserve the commit and the original input set. For a separate public measurement replay, see [ReS₂](res2.md). The checks below use synthetic models or mathematical references.
+Install from a checkout, then run these commands without network services. Preserve the commit and the original input set. For a separate public measurement replay, see [ReS₂](res2.md). The smoke suite includes that measured extract. Other examples here use synthetic models or mathematical references. See also the [fixed-shutter pulse energy check](polarpulse.md).
 
 ```sh
 python benchmarks/references.py
@@ -9,6 +9,7 @@ python benchmarks/grating_comparison.py
 python examples/robust_dichroic.py
 python examples/witness_system.py
 python examples/spectral_validation.py
+python examples/pulse_storage.py
 python tests/smoke.py
 ```
 
