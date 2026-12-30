@@ -3114,3 +3114,31 @@ remain unresolved. Nominal counterexamples still apply.
 区间。168 个顶点均与 .11 rad 重算相容。以 .1 rad 为中心，±.001 rad
 内 42 项中 5 项保持固定顶点对严格反号，±.01 rad 内 34 项同号，8 项
 未决。这些未决项不能排除名义相位下已有的反例。
+
+### A fourth monitor on the triangular twins / 三角谱第四通道
+
+Use `line_free.triangle_red(centers, half_width, ramp)` for the exact
+expectation of clip((1+X/r)/2,0,1), where r is the positive ramp
+half-width. A triangular component equals a center plus two independent
+uniform offsets of full width h. Integrating each hinge twice gives
+the second difference of a truncated cubic divided by 6h².
+
+```sh
+python -I benchmarks/line_triangle.py >twins.jsonl
+python -I benchmarks/line_triangle_red.py <twins.jsonl
+```
+
+[800 synthetic rounded mean records](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8236744165)
+kept the generating spectrum in every case. Use the linear channel
+calibration and .005 risk for this added channel alone. At r=.001
+and .002 even separate nuisance fits rejected every opposite vertex.
+At r=.1 separate fits kept 90/160 alternatives and a common calibration
+kept 70/160. At r=1 the response repeats the first moment and all
+160 pairs remained compatible. Joint interval compatibility does
+not imply identical count distributions or an observed coverage rate.
+
+第四通道的红端响应为截断线性斜坡。三角成分用两次均匀积分求精确值，
+独立分段辛普森求积复核。风险 .005 只用于新增通道。800 项取整均值
+均保留真值。r=.001、.002 均排除全部受测反号顶点。r=.1 时独立标定
+保留 90/160，共用标定保留 70/160。r=1 重复一阶矩，160 项均保留。
+区间双解不能证明同分布。结果限已枚举顶点对。
