@@ -26,10 +26,51 @@ function mass(a,b,[l,h],w) {
 }
 const product=(x,y)=>[x[0]*y[0],x[1]*y[1]]
 
+// Reference image in the coating plane, before the coating modifies it.
+// The right/left mass ratio increases with center for equal Gaussian widths.
+function register(sensor,prior,w) {
+  const {source,edges_mm,left_e:L,right_e:R,saturated,simultaneous}=sensor??{}
+  if(!(typeof source==='string'&&source.trim()&&simultaneous===true&&saturated===false&&
+       Array.isArray(edges_mm)&&edges_mm.length===3&&edges_mm.every(Number.isFinite)&&
+       edges_mm[0]<edges_mm[1]&&edges_mm[1]<edges_mm[2]&&
+       [L,R].every(v=>interval(v)&&v[0]>0&&v[1]<=1e16)))
+    throw Error('Require simultaneous calibrated positive split readings and no saturation')
+  const [a,b,c]=edges_mm
+  if(mass(a,c,prior,w)[0]<1e-9)throw Error('Reference aperture unresolved over center prior')
+  function excluded(x,low){
+    const left=mass(a,b,[x,x],w),right=mass(b,c,[x,x],w)
+    return low?right[1]*L[1]<left[0]*R[0]:right[0]*L[0]>left[1]*R[1]
+  }
+  // Each excluded point certifies the entire outward half interval.
+  function cut(low){
+    let [l,h]=prior
+    if(excluded(low?h:l,low))throw Error('Incompatible split readings and center prior')
+    if(!excluded(low?l:h,low))return low?l:h
+    for(let i=0;i<56;i++){
+      const m=l/2+h/2
+      if(excluded(m,low)===low)l=m
+      else h=m
+    }
+    return low?l:h
+  }
+  const allowed=[cut(true),cut(false)]
+  if(allowed[0]>allowed[1])throw Error('Incompatible split readings')
+  return allowed
+}
+
 module.exports=function beam({x_mm:x,y_mm:y,gaussian:g,layer_span:span},X,Y) {
   check(g&&interval(g.center_x_mm)&&interval(g.center_y_mm)&&
     Array.isArray(g.radius_mm)&&g.radius_mm.length===2&&
     g.radius_mm.every(v=>Number.isFinite(v)&&v>0)&&Number.isFinite(g.power_W)&&g.power_W>0)
+  let registration
+  if(g.split_sensor!==undefined){
+    const sensor=g.split_sensor
+    if(!['x','y'].includes(sensor?.axis))throw Error('Expected x or y split axis')
+    const key='center_'+sensor.axis+'_mm'
+    const center=register(sensor,g[key],g.radius_mm[sensor.axis==='x'?0:1])
+    registration={source:sensor.source,axis:sensor.axis,prior_mm:g[key],center_mm:center}
+    g={...g,[key]:center}
+  }
   const {center_x_mm:cx,center_y_mm:cy,radius_mm:[wx,wy],power_W:P}=g
   const spans=(grid,c,w)=>grid.slice(1).map((b,i)=>mass(grid[i],b,c,w))
   const xs=spans(X,cx,wx),ys=spans(Y,cy,wy)
@@ -56,7 +97,7 @@ module.exports=function beam({x_mm:x,y_mm:y,gaussian:g,layer_span:span},X,Y) {
         const [c,d]=others.length?others.reduce(([x,y],h)=>[x+sums[h][0],y+sums[h][1]],[0,0]):[0,1]
         return watts(Math.max(a,lo-d)-1e-11,Math.min(b,hi-c,hi)+1e-11)
       }
-      return {...(loads?loads.result():{}),power_W:P,intercepted_W:watts(lo,hi),outside_W:watts(1-hi,1-lo),
+      return {...(registration?{registration}:{}),...(loads?loads.result():{}),power_W:P,intercepted_W:watts(lo,hi),outside_W:watts(1-hi,1-lo),
         reflected_W:channel(0),transmitted_W:channel(1),absorbed_W:channel(4),
         ...(span?{selected_absorbed_W:channel(5)}:{}),on_passing_area_W:channel(2)}
     }

@@ -314,6 +314,33 @@ assert beam_strip(2,2)["reflected_W"][0] > .16
 assert beam_strip(2,2)["on_passing_area_W"][1] < 1e-8
 print("Gaussian registration", beam_strip(0,.05))
 
+def split_strip(**changes):
+    sensor = dict(axis="x",source="synthetic pickup",edges_mm=[-.3,0,.3],
+                  left_e=[9999,10001],right_e=[9999,10001],saturated=False,simultaneous=True)
+    sensor.update(changes)
+    return batch_area(gaussian=dict(center_x_mm=[0,.05],center_y_mm=[0,0],
+                      radius_mm=[.5,.001],power_W=1,split_sensor=sensor))["gaussian"]
+
+balanced = split_strip()
+xlo,xhi = balanced["registration"]["center_mm"]
+assert xlo==0 and abs(xhi-.00004699861149)<1e-11 and balanced["reflected_W"][1]<.01
+# Independent integrals for an off-center image with a finite reference pupil.
+def pickup(a,b):
+    return 1e5*(erf(sqrt(2)*(b-.04)/.5)-erf(sqrt(2)*(a-.04)/.5))/2
+def hard(v):
+    return [v-.1,v+.1]
+shifted = split_strip(left_e=hard(pickup(-.3,0)),right_e=hard(pickup(0,.3)))
+xlo,xhi = shifted["registration"]["center_mm"]
+assert .03999<xlo<=.04<=xhi<.04001
+for invalid in [dict(saturated=True),dict(simultaneous=False),dict(right_e=[1,2])]:
+    try:
+        split_strip(**invalid)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid split-sensor readings")
+print("Split reference",balanced,shifted["registration"])
+
 # Synthetic replacement indices. Back-propagate the exit fields through
 # characteristic matrices and compare the net flux drop in the rear film.
 import cmath
