@@ -8,15 +8,16 @@ from .radial_enclosure import _real
 from .spectral_centroid import infer
 
 
-def moments(*, source, kind, linear, quadratic, alpha, same_spectrum, calibrated_support):
+def moments(*, source, kind, linear, quadratic, alpha, same_spectrum, calibrated_support, cubic=None):
     """Each channel dictionary supplies its own counts and detector parameters."""
+    channels = 2 if cubic is None else 3
     if (same_spectrum is not True or calibrated_support is not True
-            or type(alpha) not in (float, int) or not 2e-12 <= alpha < 1):
+            or type(alpha) not in (float, int) or not channels*1e-12 <= alpha < 1):
         raise ValueError("require a common calibrated spectral support and valid risk")
 
     def fit(channel):
-        # Internal unitless coordinates t and 2t²-1 use the same splitter inversion.
-        return infer(**channel, center_nm=2, half_nm=1, source=source, kind=kind, alpha=alpha/2)
+        # Internal unitless coordinates t, 2t²-1 and t³ use the same splitter inversion.
+        return infer(**channel, center_nm=2, half_nm=1, source=source, kind=kind, alpha=alpha/channels)
 
     a, b = fit(linear), fit(quadratic)
     if any(r["status"] != "outer_bound" for r in (a, b)):
@@ -26,7 +27,14 @@ def moments(*, source, kind, linear, quadratic, alpha, same_spectrum, calibrated
     second = min(1., nextafter((1+b["normalized"][1])/2, inf))
     if max(lo, -hi, 0.)**2 > second:
         return dict(status="incompatible")
-    return dict(status="bounded", normalized_mean=[lo, hi], mean_limit=mean,
+    extra = {}
+    if cubic is not None:
+        c = fit(cubic)
+        if c["status"] != "outer_bound":
+            return dict(status="incompatible")
+        lower = max(0., nextafter((1+b["normalized"][0])/2, -inf))
+        extra.update(second=[lower, second], third=c["normalized"])
+    return dict(status="bounded", normalized_mean=[lo, hi], mean_limit=mean, **extra,
                 rms_limit=min(1., nextafter(sqrt(second), inf)))
 
 
@@ -58,7 +66,17 @@ def replay(*, basis, floor_N, bits=224, **frame):
                           bits=bits)
             if fit["status"] != "bounded":
                 return dict(out, status="unresolved", reason=fit["reason"])
-            values.append(fit["force_N"])
+            value = fit["force_N"]
+            if "third" in limits:
+                mean, second, third = [arb(lo).union(arb(hi)) for lo, hi in
+                                       (limits["normalized_mean"], limits["second"], limits["third"])]
+                a, b, c, d, *higher = row["coefficients_N"]
+                residual = row["remainder_N"]+sum(abs(v) for v in higher)
+                measured = (a+(b-3*d)*mean+c*(2*second-1)+4*d*third+arb(0, residual))
+                if not value.overlaps(measured):
+                    return dict(out, status="incompatible", reason="force bounds disjoint")
+                value = value.intersection(measured)
+            values.append(value)
         signs = [1 if v > floor else -1 if v < -floor else 0 for v in values]
         status = "unresolved" if 0 in signs else "same" if signs[0] == signs[1] else "opposite"
         return dict(out, status=status, signs=signs, force_N=[v.str(more=True) for v in values])

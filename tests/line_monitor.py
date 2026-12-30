@@ -18,3 +18,7 @@ except ValueError:
     pass
 else:
     raise AssertionError("unmatched channels")
+
+extra = moments(**args, cubic=dict(base, counts=[55000020, 45000030]))
+assert extra["second"][0] < .25 < extra["second"][1]
+assert extra["third"][0] < .1 < extra["third"][1]
