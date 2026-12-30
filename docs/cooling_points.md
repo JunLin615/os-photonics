@@ -290,3 +290,40 @@ differing by more than 2e−12 K after order-56 tails and numerical pads.
 单指数参考另约束时标与寿命之比。各输入同时缩放可保留全部共钟
 读数，独立时基下却出现不同预测。表中仅查等效族顶点，未发现
 分离不证明达标。热导率和热容都精确时该族退化为一点。
+
+## Continuous independent-clock transfer / 连续时基迁移
+
+Call clock_hull.ranges with an envelope, fractional offsets [lo,hi]
+inside its radius, a positive panel count and optional padding_K.
+On each panel write the numerator and the positive denominator
+(1 or 1+δ) in Bernstein form of the same degree. The quotient is a
+convex combination of the coefficient ratios, with weights proportional
+to denominator coefficients times Bernstein basis functions. Enclose
+these ratios, then add the quotient error. The returned center_K
+minimizes maximum absolute error on the enclosing interval. It need
+not be the exact center of the true image.
+
+Run `python -I tests/clock_hull.py` and
+`PYTHONPATH=$PHYSICS python examples/heat_similarity_hull.py < inscribed.jsonl`.
+[Registration Q](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233774249).
+On the previous family an exact external time base gives an effective
+multiplier 1/x. For equal material radii r≤2e−6 the other priors
+are inactive, so its range is [(1−r)/(1+r),(1+r)/(1−r)]. Check
+the two ends and three quartiles with direct order 56 modal sums,
+using their tails and 1e−18 K numerical padding. At r=5e−7, 1e−6,
+2e−6 the order 48 bounds meet the 1e−12 K radius for respectively
+36, 20 and 18 of 36 readings. The remaining readings have separated
+endpoint witnesses. One and sixteen panels classify identically.
+
+The largest common material radius allowing a separate constant
+prediction per reading lies between 5.59577e−7 and 5.59584e−7
+for this family. The lower end follows from outer enclosures, the
+upper end from a separated pair. Both orders give the same search
+bracket. This uses nested physical families. No monotonicity of
+individual temperature readings is assumed.
+
+仅在给定等效族中，独立时基下可将材料变化归结为有效时间比例。
+用有理多项式的 Bernstein 系数比包围每个读数，另以两端直接值
+验证不能统一达标的情形。两种材料半径均为百万分之一时，20 项
+可达精度，16 项有分离见证。只计谱尾和指定数值余量，不保证
+一般反演、舍入或真实材料容差。
