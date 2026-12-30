@@ -258,3 +258,29 @@ Independently shifting the outputs would admit 11.507–17.919 µW.
 有符号权重先作用于各通道的常数和正余弦系数，再按同一活塞运动求极值。
 接收窗是正向出射的一部分，应避免重复计功率。示例用整周匀速相位的解析积分
 核对区间内部的极大值，分别对两侧取极值会引入无法同时达到的读数组合。
+
+### Time order and thermal response / 加热顺序
+
+Run `python examples/phase_history.py` with the same Physics pin as
+focus_heat.py. Use the asymmetric TM case above with fixed incoming
+watts. In one second move the upstream mirror from 0 to +266 nm
+or −266 nm. Both histories sweep one full phase turn and give the
+same mean phasor zero. Map all quarter-cell absorption into one
+synthetic thermal node with capacity C = 1 µJ/K, conductance G = 3 µW/K,
+initial and ambient temperature 300 K. This lumped model intentionally
+discards spatial information. There is no gate, drift or feedback.
+
+For signed frequency ω = ±2π rad/s integrate P(t) = a+b cos(ωt)+d sin(ωt).
+The exact temperature rise after one turn of duration T is
+
+    (1−exp(−G T/C)) [a/G + Re((b−i d)/(G+i ω C))].
+
+Compare the physics engine's exponential update with constant mean
+power over 8 and 32 consecutive subintervals. Each interval preserves
+deposited energy. Check total input and heat balance independently
+of final temperature. Exact refers to the specified thermal node driven
+by the discrete optical response. The optical grid is held fixed.
+
+两次反向位移在一秒内遍历同样的相位，平均热功率相同。热容有限且持续向环境
+散热时，较晚吸收的能量对终温影响更大。逐段输入保持能量，再与指数卷积
+解析式核对终温。该示例将全体吸收并入一个热节点，不推断空间峰值。
