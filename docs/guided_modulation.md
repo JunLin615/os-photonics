@@ -6255,3 +6255,33 @@ exclusions. This controls only fixed material scale factors.
 0.08 F0、5000 ppm 在四块均排除，联合上限为 13/8 周期。
 0.0805 F0、0.081 F0 各有一块和两块未决，不能给整盒上限。
 0.0785 F0、10000 ppm 四块均排除。未计实测或逐层独立误差。
+
+### Heat tail at two endpoints / 两端余热
+
+[Protocol V](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8235139002).
+Run `python -I tests/guided_scale_chord.py` and
+`python -I examples/guided_scale_chord.py`. Given common nonnegative source
+increments, multiply the temperature rise comparison by χ. At every depth
+the result has the form D − Σ a exp(−bχ/η), where a and b are positive
+for each nonzero contribution. Put η at its maximum. The result is concave
+in χ, so if the two endpoint values are at least mχ, the same is true on
+the whole interval. Use the smaller endpoint quotient for m at each
+depth before every optical update, starting with the preheat profile.
+Two separate optical runs could lose this common source guarantee.
+The older algorithm uses uniform initial preheat and also clips individual
+step contributions. Exact agreement of the two bounds failed even at
+zero radius. Both comparisons remain in the test.
+
+At 5000 ppm, .079 and .08 F0 exclude staying in range through 1243/768
+and 13/8 cycles respectively. The .0805 and .081 F0 cases remain unresolved.
+The held 7500 ppm case at .0795 F0 excludes 13/8 cycles, while .08 and
+.0805 F0 remain unresolved. Precision repeats at 96 and 160 bits agree
+on outcomes. No time bound follows when phase can stall.
+
+固定共同的非负热源增量，温升下界乘 χ 后为常数减正指数和。
+η 取上端点后对 χ 为凹函数，两端下界若均不小于 mχ，则整段成立。
+每格预热后立即用两端商的较小值更新共同吸收下界。旧算法初始
+预热按均匀下界处理，还会逐增量截零，零半径下的数值相等测试
+失败，两个结果分别保留。5000 ppm 的 .08 F0 与留出 7500 ppm
+的 .0795 F0 均可排除在温区内推进 13/8 周期，.0805 F0 两者
+均未决。允许相位停顿，不能给出秒数上限。
