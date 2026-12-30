@@ -1782,6 +1782,25 @@ def reciprocity_controls():
         dot = sum(v*complex(*u) for v,u in zip(p,point["outgoing"]))
         direct += point["weight_sr"]*cmath.exp(1j*phase)*dot
     assert abs(direct/math.sqrt(2*math.pi)-z)<1e-13
+    scan = dict(half_span_nm=[300,0,0],atol_W=1e-15)
+    def request(n,**kwargs):
+        return dict(base,**a,fields=False,radial=n,azimuth=2*n,
+                    receiver=dict(b,scan=dict(scan,**kwargs)))
+    coarse,fine,limited = [v["result"]["receiver"]["scan"] for v in run_case(
+        [request(10),request(16),request(10,max_intervals=1)])]
+    assert limited["status"]=="unresolved"
+    for r in (coarse,fine):
+        assert r["status"]=="bounded_grid"
+        for key in ("minimum_W","maximum_W"):
+            low,high = r[key]
+            assert 0<=high-low<=1e-15
+            assert abs(low-fine[key][0])<1e-17
+    peak = fine["maximum"]
+    assert .57<peak["t"]<.58 and 74e-12<peak["power_W"]<76e-12
+    direct_peak = run_case([dict(base,**a,fields=False,radial=16,azimuth=32,
+        receiver=dict(b,focus_nm=[-11+300*peak["t"],50,-80]))])[0]["result"]["receiver"]
+    assert abs(complex(*direct_peak["amplitude"])-complex(*peak["amplitude"]))<1e-13
+    print("Receive scan",fine)
     print("Reciprocal focused modes",z,ab["receiver"]["power_W"])
 
 reciprocity_controls()
