@@ -170,3 +170,35 @@ assumes linear conduction with unchanged boundary conditions.
 独立模式的复系数按入射方向逐行提供，每行平方模之和等于一。
 相干度的虚部决定条纹移动方向，不能仅保留模长。用正负四分之一周期
 相位的两次独立计算按 8∶2 混合，核对每个热单元与稳态温度。
+
+### Infer coherence from thermometry / 从温度读数约束相干度
+
+`os_photonics.thermal_fringe.infer` takes three temperature arrays
+for the same calibrated linear thermal system at Γ₀₁ = 0, 1, i.
+At each cell subtract the first response from the other two to
+obtain coefficients for Re Γ and Im Γ. Inputs are absolute kelvin.
+Use 1–12 readings (flat temperature index, indicated K, error bound K).
+All readings share one unrestricted additive thermometer zero.
+For a proposed Γ every reading permits an interval for this zero.
+Comparing all lower ends with all upper ends eliminates the zero
+without assuming independent offsets. Intersect the resulting
+half-planes with the physical unit disk. Linear extrema occur at
+line intersections, line-circle crossings or unconstrained circle
+extrema. Return component ranges and the true temperature range
+at one withheld cell, with degree witnesses for both predictions.
+The rectangular component ranges need not be jointly attainable.
+
+The final part of [crystal_heat.py](../examples/crystal_heat.py)
+uses the aligned 8×4 example and the 16×8 thermal grid. A synthetic
+Γ=0.3+0.6i and +75 mK common zero give readings with ±2 mK bounds.
+Front cells 0,8 leave Im Γ uncertain over more than 1.6. Adding 4,12
+reduces each component range to about 0.04. Cell 2 is withheld.
+A contradictory repeat gives no witness. Candidate tests use 10⁻¹²
+slack in kelvin and disk radius. Near-parallel constraints may be
+ill-conditioned. No statistical confidence, directed rounding or
+calibration, mesh and conductivity uncertainties are included.
+
+温度数组按同一热网格展平。三个基准响应要求固定光束功率、材料、
+边界条件与线性导热模型。全部读数共享一个未知偏置，用区间交集消去。
+预留点输出真实温度范围，不含仪器零偏。只用两个相对测点时，相干度
+虚部仍有很大的可行范围。示例只检查合成数据和给定离散模型。

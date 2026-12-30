@@ -117,3 +117,25 @@ for x,y,z,eps in zip(mixed,plus,minus,[1e-13,1e-6]):
 a = mixed[0][:8]
 assert .003891<max(a)-min(a)<.003893
 print("Partial coherence",max(a)-min(a),max(mixed[1]))
+
+from os_photonics.thermal_fringe import infer
+
+pair["orders"][1]["jones"][0] = [1,0]
+def at_degree(a,b):
+    factors = [[[1,0],[0,0]],[[a,b],[(1-a*a-b*b)**.5,0]]]
+    return temperatures(dict(pair,coherence=dict(source="synthetic",amplitudes=factors)))[1]
+
+control = at_degree(.3,.6)
+inputs = dict(source="synthetic common thermometer zero",independent_K=at_degree(0,0),
+              real_K=temperatures(pair)[1],imaginary_K=plus[1],holdout=2)
+readings = [(i,control[i]+.075,.002) for i in (0,8,4,12)]
+few = infer(**inputs,readings_K=readings[:2])
+fit = infer(**inputs,readings_K=readings)
+assert few["imaginary"][1]-few["imaginary"][0]>1.6
+for key,value in (("real",.3),("imaginary",.6)):
+    lo,hi = fit[key]
+    assert lo<value<hi and .039<hi-lo<.041
+lo,hi = fit["temperature_K"]
+assert lo<control[2]<hi and hi-lo<.006
+assert infer(**inputs,readings_K=readings+[(0,control[0],.002)])["status"]=="no_witness"
+print("Thermal degree",few["imaginary"],fit,control[2])
