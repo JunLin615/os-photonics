@@ -199,3 +199,27 @@ of perturbations. It does not identify the physical device.
 主探针增益固定。对共同增益界与十二态角矩必要条件作有理数
 消元，轴力留出排零由 8/16 增到 16/16。两几何的 x 上界分别低于
 1.548e−6、3.391e−6。排除反号只限该族，不表明真实器件可辨识。
+
+### Varying all main gains / 放开全部主增益
+
+Run `python benchmarks/jones_gain_cone.py <shared.jsonl`.
+Keep the same change in baseline and first signal while allowing
+the fifteen other main gains to vary independently by ±7% about
+unity. Each gain still applies to all four quantities. Scale ideal
+signals by t = 1/(1+x), write b = ty and let uᵢ be the new inverse
+gain. The response at probe i is then a linear combination of tuᵢ
+and buᵢ. Use the four McCormick inequalities on each product.
+They enlarge the candidate set. Numerical linear programming only
+suggests nonnegative weights. Recompute the signed margin by rational
+arithmetic on the variable box after subtracting weighted inequalities.
+
+On the sixteen held states including repeated schedules, gain limits
+alone exclude the opposite sign and zero in eight. Spin conditions
+raise this to sixteen. The smallest positive scaled margin exceeds
+4.09e−22 N. This test keeps the original noise and assumes a change
+of offset proportional to each channel's original first signal.
+
+放开其余十五个主探针增益，四量共用，反演保持原噪声及按原首项
+比例改变的常偏。正比例缩放后用双线性乘积外包，再用有理数核验
+对偶权重。十六项含重复时间表，增益界单独排零八项，加入角矩
+条件后十六项均排零，最小缩放余量超过 4.09e−22 N。

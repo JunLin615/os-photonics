@@ -51,18 +51,22 @@ def constraints(row, wavelength):
             yield g-low, -low, 1/ratio
             yield high-g, high, -1/ratio
     yield None
+    yield from spin_constraints(wavelength, lambda key, v: signal(row, key, v),
+                                np.array([F(1), F(0), F(0)]))
+
+
+def spin_constraints(wavelength, read, unit):
     # Bound 1/omega. Use nonnegative net and sideband power to
     # weaken the lower bound even when net - 15*other changes sign.
     p = F("3.14159265358979323846")
     small = F(wavelength, 2*299792458*10**9)/(p+F(1, 10**20))
     large = F(wavelength, 2*299792458*10**9)/p
-    unit = np.array([F(1), F(0), F(0)])
     et, en, eo = map(F, SHIFT[1:])
     for spin in (1, -1):
         for a, b in [(1, 0), (0, 1), (1, 1), (1, -1), (1, 1j), (1, -1j)]:
             v = np.kron([a, b], [1, 1j*spin])
             k = int(abs(a)**2+abs(b)**2)
-            torque, net, other = [signal(row, key, v)/k for key in ("torque_Nm", "net_W", "other_W")]
+            torque, net, other = [read(key, v)/k for key in ("torque_Nm", "net_W", "other_W")]
             yield net+en*unit
             yield other+eo*unit
             yield large*(net+en*unit+15*(other+eo*unit))+et*unit-spin*torque
