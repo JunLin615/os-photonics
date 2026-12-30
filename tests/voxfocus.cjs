@@ -169,3 +169,25 @@ for(const charge of [0,2,-2]){
     if(!rejected)throw Error('incomplete power data')
   }
 }
+
+{
+  const table={source:'synthetic',kind:'synthetic',incident_n:1,wavelength_nm:532,
+    interpolation:'linear',rows:[[0,1,[0,1]],[90,1,[0,1]]],analyzer:[0,0,1],
+    bounds_source:'synthetic passive range'}
+  const get=power_table=>solve({...input,charge:2,basis:'x',radial:16,
+    detector:{side:'backward',na:1,power_table}}).detector
+  const d=get(table),p=d.power_only
+  close(p.transmitted_range_W[0]/d.power_W,.25,1e-12)
+  close(p.transmitted_range_W[1]/d.power_W,1,1e-12)
+  if(!(p.analyzed_W[0]/d.power_W>.0032&&p.gap_W/d.power_W<.0001))throw Error('shared knots')
+  for(const y of [0,.5,.9,1])for(const z of [0,.1,.5,1]){
+    const r=get({...table,rows:[[0,1,y],[90,1,z]]}).power_only
+    if(r.analyzed_W[0]<p.analyzed_W[0]-1e-24||r.analyzed_W[1]>p.analyzed_W[1]+1e-24)
+      throw Error('candidate outside interval')
+  }
+  for(const change of [{bounds_source:''},{rows:[[0,[1,0],1],[90,1,1]]}]){
+    let rejected=false
+    try{get({...table,...change})}catch{rejected=true}
+    if(!rejected)throw Error('invalid power bounds')
+  }
+}
