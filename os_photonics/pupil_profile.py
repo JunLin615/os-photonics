@@ -1,0 +1,91 @@
+"""Normalized piecewise-linear source power with interval knot heights."""
+from fractions import Fraction as F
+from .pupil_matrix import paired
+from .sector_pupil import _interval, _number
+from .pupil_budget import _span
+
+
+def _ratio(bounds, values, sign):
+    # At an extremum choose upper weights on the better side of
+    # the optimum ratio. Test every possible sorted prefix.
+    numerator = sum(lo*v for (lo,_),v in zip(bounds,values))
+    denominator = sum(lo for lo,_ in bounds)
+    if not denominator:
+        # Any one active knot can carry all in-band power.
+        return (max if sign > 0 else min)(v for (_,upper),v in zip(bounds,values) if upper)
+    best = numerator/denominator
+    for v,(lo,hi) in sorted(zip(values,bounds),reverse=sign > 0):
+        numerator += (hi-lo)*v
+        denominator += hi-lo
+        trial = numerator/denominator
+        if sign*(trial-best) > 0:
+            best = trial
+    return best
+
+
+class Profile:
+    """A continuous radiance density represented by linear hat functions."""
+
+    def __init__(self, *, source, kind, knots, missing_fraction, center_nm, offset_scale=(1,1)):
+        if (not isinstance(source,str) or not source.strip() or kind not in ("synthetic","measured")
+                or not isinstance(knots,list) or len(knots)<2):
+            raise ValueError("provide source provenance, kind and at least two knots")
+        offsets, limits = [], []
+        for x,lo,hi in knots:
+            x = _number(x)
+            pair = _interval([lo,hi])
+            if (offsets and x <= offsets[-1]) or pair[0]<0:
+                raise ValueError("require increasing offsets and nonnegative ordered heights")
+            offsets.append(x)
+            limits.append(pair)
+        self.missing = _number(missing_fraction)
+        centers, scales = _interval(center_nm), _interval(offset_scale)
+        if (not 0 <= self.missing <= 1 or not any(hi for _,hi in limits) or scales[0] <= 0
+                or min(c+x*s for c in centers for x in offsets for s in scales) <= 0):
+            raise ValueError("require a positive in-band normalization, wavelengths and offset scale")
+        self.weights, self.hats = [], []
+        for i,x in enumerate(offsets):
+            # A knot contributes a triangular basis on each adjacent segment.
+            pieces = []
+            for j in (i-1,i+1):
+                if not 0 <= j < len(offsets):
+                    continue
+                width = abs(offsets[j]-x)
+                centroid = (2*x+offsets[j])/3
+                middle = _span([c+centroid*s for c in centers for s in scales])
+                radius = _span([2*width*scales[1]/3])[1]
+                pieces.append((width/2,middle,radius))
+            area = sum(p[0] for p in pieces)
+            self.weights.append(tuple(area*y for y in limits[i]))
+            self.hats.append([(mass/area,c,r) for mass,c,r in pieces])
+
+    def bounds(self, **optics):
+        low, high = [], []
+        for (_,upper), pieces in zip(self.weights,self.hats):
+            a = b = F(0)
+            if upper:
+                for mass,center,radius in pieces:
+                    # The first centered moment vanishes for a triangular
+                    # half-hat. Use the same Taylor remainder as a pair.
+                    if radius < center[0]:
+                        lo,hi = paired(center_nm=center, excursion_nm=radius, **optics)
+                    else:
+                        lo,hi = 0.,1.
+                    a += mass*_number(lo)
+                    b += mass*_number(hi)
+            low.append(a)
+            high.append(b)
+        return ((1-self.missing)*_ratio(self.weights,low,-1),
+                self.missing+(1-self.missing)*_ratio(self.weights,high,1))
+
+
+def enclose(*, profile, center_nm, offset_scale=(1,1), **optics):
+    """Enclose the normalized band-averaged T of a constant transparent stack."""
+    model = Profile(**profile,center_nm=center_nm,offset_scale=offset_scale)
+    return _span(model.bounds(**optics))
+
+
+if __name__ == "__main__":
+    import json
+    import sys
+    print(json.dumps(enclose(**json.load(sys.stdin)), allow_nan=False))

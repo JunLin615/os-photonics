@@ -122,17 +122,7 @@ class SharedMonitor(_Monitor):
         leftover = 1-sum(w for _, _, w in bins)
         if not bins or not 0 <= leftover < 1:
             raise ValueError("unresolved Gaussian weights")
-        if (not isinstance(subtiles,(list,tuple)) or len(subtiles) != 2 or
-                any(type(n) is not int or n < 1 for n in subtiles)):
-            raise ValueError("expected two positive target refinement factors")
-        nx,ny = subtiles
-        cells = []
-        for a,b,c,d in self._cells:
-            dx,dy = (b-a)/nx,(d-c)/ny
-            cells.extend((a+i*dx,a+(i+1)*dx,c+j*dy,c+(j+1)*dy)
-                         for j in range(ny) for i in range(nx))
-        angles = [_angles(rect) for rect in cells]
-        keys = dict.fromkeys((pol, *pair) for pair in angles for pol in ("s", "p"))
+        cells, angles, keys = self._geometry(subtiles)
         table = {key: [F(0), leftover] for key in keys}
         paired_cache = {}
         for lo, hi, mass in bins:
@@ -159,6 +149,47 @@ class SharedMonitor(_Monitor):
             for key, (lower, upper) in zip(keys, intervals):
                 table[key][0] += mass*_number(lower)
                 table[key][1] += mass*_number(upper)
+        metadata = dict(
+            source=source, center_nm=tuple(center_nm), fwhm_nm=tuple(fwhm_nm),
+            scale_range=tuple(scale_range), cutoff_sigma=cutoff_sigma,
+            spectral_panels=spectral_panels, unassigned_fraction=float(leftover),
+            core_nm=[bins[0][0], bins[-1][1]])
+        if transfer_method != "disk":
+            metadata["transfer_method"] = transfer_method
+        return self._with_transfer(subtiles, cells, angles, table, metadata)
+
+    def profile(self, *, source, center_nm, profile, scale_range=(1,1),
+                offset_scale=(1,1), subtiles=(1,1)):
+        """Propagate a piecewise-linear target power density at fixed pilot settings."""
+        from .pupil_profile import Profile
+        if not isinstance(source,str) or not source.strip():
+            raise ValueError("declare transfer assumptions")
+        model = Profile(**profile, center_nm=center_nm, offset_scale=offset_scale)
+        cells, angles, keys = self._geometry(subtiles)
+        table = {key: model.bounds(stack=self._stack, polarization=key[0], angle_deg=key[1:],
+                                   scale_range=scale_range, panels=self._metadata["angle_panels"])
+                 for key in keys}
+        metadata = dict(source=source, center_nm=tuple(center_nm), profile=deepcopy(profile),
+                        scale_range=tuple(scale_range), offset_scale=tuple(offset_scale),
+                        transfer_method="profile")
+        return self._with_transfer(subtiles, cells, angles, table, metadata)
+
+    def _geometry(self, subtiles):
+        if (not isinstance(subtiles,(list,tuple)) or len(subtiles) != 2 or
+                any(type(n) is not int or n < 1 for n in subtiles)):
+            raise ValueError("expected two positive target refinement factors")
+        nx,ny = subtiles
+        cells = []
+        for a,b,c,d in self._cells:
+            dx,dy = (b-a)/nx,(d-c)/ny
+            cells.extend((a+i*dx,a+(i+1)*dx,c+j*dy,c+(j+1)*dy)
+                         for j in range(ny) for i in range(nx))
+        angles = [_angles(rect) for rect in cells]
+        keys = dict.fromkeys((pol, *pair) for pair in angles for pol in ("s", "p"))
+        return cells, angles, keys
+
+    def _with_transfer(self, subtiles, cells, angles, table, metadata):
+        nx, ny = subtiles
         # Sum s and p enclosures before projecting the single common
         # source state and optimizing the single shared stop.
         other = deepcopy(self)
@@ -167,15 +198,9 @@ class SharedMonitor(_Monitor):
         other._film = [(self._watts[i//other._parts]/other._parts,
                         *table[("s", *pair)], *table[("p", *pair)])
                        for i,pair in enumerate(angles)]
-        other._metadata["transfer"] = dict(
-            source=source, center_nm=tuple(center_nm), fwhm_nm=tuple(fwhm_nm),
-            scale_range=tuple(scale_range), cutoff_sigma=cutoff_sigma,
-            spectral_panels=spectral_panels, unassigned_fraction=float(leftover),
-            core_nm=[bins[0][0], bins[-1][1]])
+        other._metadata["transfer"] = metadata
         if other._parts > 1:
             other._metadata["transfer"]["subtiles"] = tuple(subtiles)
-        if transfer_method != "disk":
-            other._metadata["transfer"]["transfer_method"] = transfer_method
         return other
 
     def _responses(self, state):
