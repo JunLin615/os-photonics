@@ -4,7 +4,7 @@ from math import isfinite
 import sys
 from flint import arb, ctx
 from .probe_counts import pilot
-from .standing_lines import dark_ratios, power_ratios, referenced_ratios
+from .standing_lines import dark_ratios, power_ratios, referenced_ratios, timed_ratios
 from .radial_enclosure import _real, enclose
 
 
@@ -48,6 +48,10 @@ def replay(*, basis, source, kind, power, phase, alpha, floor_N, bits=224, unit_
         fit = dark_ratios if "dark_counts" in power else power_ratios
         if "reference" in power:
             fit = referenced_ratios
+        if "calibration" in power:
+            if "reference" in power:
+                raise ValueError("choose one calibration model")
+            fit = timed_ratios
         power_fit = fit(**power, alpha=str(alpha/2), bits=bits)
         if power_fit["status"] != "bounded":
             return dict(out, status=power_fit["status"], reason="power")

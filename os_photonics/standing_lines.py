@@ -150,6 +150,21 @@ def _invert(a, b, va, vb, cost):
     return None if interval < 0 else interval.nonnegative_part()
 
 
+def _signal_risk(alpha):
+    from decimal import localcontext, Inexact
+    with localcontext() as context:
+        context.traps[Inexact] = True
+        return str(Decimal(alpha)*3/4)
+
+
+def _validate_epoch(light, dark, count):
+    if (not 1 <= len(light) <= 64 or len(light) != len(dark)
+            or any(len(matrix) != count for data in (light, dark) for matrix in data)
+            or any(len(row) != 2 or any(type(v) is not int or not 0 <= v <= 10**12 for v in row)
+                   for data in (light, dark) for matrix in data for row in matrix)):
+        raise ValueError("require aligned reference light and dark repeats")
+
+
 def referenced_ratios(*, reference, alpha, bits=224, efficiency_error, **power):
     """Calibrate each reverse/forward gain from repeated shuttered reference pairs.
 
@@ -178,11 +193,7 @@ def referenced_ratios(*, reference, alpha, bits=224, efficiency_error, **power):
     if swapped:
         exposures.append((reference["swapped_counts"], reference["swapped_dark_counts"]))
     for light, dark in exposures:
-        if (not 1 <= len(light) <= 64 or len(light) != len(dark)
-                or any(len(matrix) != count for data in (light, dark) for matrix in data)
-                or any(len(row) != 2 or any(type(v) is not int or not 0 <= v <= 10**12 for v in row)
-                       for data in (light, dark) for matrix in data for row in matrix)):
-            raise ValueError("require aligned reference light and dark repeats")
+        _validate_epoch(light, dark, count)
     with ctx.workprec(bits):
         if method:
             if reference["exact_exchange"] is not True or len(exposures[0][0]) != len(exposures[1][0]):
@@ -194,10 +205,7 @@ def referenced_ratios(*, reference, alpha, bits=224, efficiency_error, **power):
         if not (0 < risk < 1 and 0 <= e < 1 and 0 <= d < 1):
             raise ValueError("invalid risk or calibration uncertainty")
         # Compute the decimal share exactly before the standard contrast fit.
-        from decimal import localcontext, Inexact
-        with localcontext() as context:
-            context.traps[Inexact] = True
-            share = str(Decimal(alpha)*3/4)
+        share = _signal_risk(alpha)
         measured = dark_ratios(**power, alpha=share, efficiency_error=0, bits=bits)
         if measured["status"] != "bounded":
             return measured
@@ -312,3 +320,54 @@ def _paired_gain(ref, exposures, i, count, risk, prior, error):
                 if refined > 0:
                     correction = correction.intersection(1/refined)
     return ratio*correction
+
+
+def timed_ratios(*, calibration, alpha, bits=224, efficiency_error, **power):
+    """Interpolate log arm gain between two balanced reference epochs.
+
+    Calibration times relative to the signal are in seconds. Repeats
+    must share the exact same gain within each epoch.
+    """
+    if (set(calibration) != {"before", "after", "curvature_s2", "balanced", "fixed_per_epoch"}
+            or calibration["balanced"] is not True or calibration["fixed_per_epoch"] is not True
+            or power.get("contrast") is not True or type(bits) is not int or not 96 <= bits <= 512):
+        raise ValueError("require balanced references with calibrated timing")
+    count = len(power["counts"])
+    epochs = [calibration[k] for k in ("before", "after")]
+    for epoch in epochs:
+        if set(epoch) != {"time_s", "counts", "dark_counts"}:
+            raise ValueError("expected timed reference counts")
+        light, dark = epoch["counts"], epoch["dark_counts"]
+        _validate_epoch(light, dark, count)
+    with ctx.workprec(bits):
+        first, last = [_real(x["time_s"]) for x in epochs]
+        risk, e, bound = map(_real, (alpha, efficiency_error, calibration["curvature_s2"]))
+        if not (first < 0 < last and bound >= 0 and 0 < risk < 1 and 0 <= e < 1):
+            raise ValueError("invalid timing, curvature or risk")
+        share = _signal_risk(alpha)
+        signal = dark_ratios(**power, alpha=share, efficiency_error=0, bits=bits)
+        if signal["status"] != "bounded":
+            return signal
+        prior = (1+e)/(1-e)
+        prior = prior.union(1/prior)
+        ratios = []
+        for i, observed in enumerate(signal["ratios"]):
+            logs = []
+            for epoch in epochs:
+                pair = [[sum(column) for column in zip(*(m[i] for m in epoch[key]))]
+                        for key in ("counts", "dark_counts")]
+                gain = _contrast(*pair, (320*count/risk).log(), (160*count/(9*risk)).log())
+                if gain is None or not gain > 0:
+                    return dict(status="unresolved", ratios=[])
+                logs.append(gain.log())
+            center = (last*logs[0]-first*logs[1])/(last-first)
+            inferred = (center+arb(0, -first*last*bound/2)).exp()
+            if not inferred.is_finite():
+                return dict(status="unresolved", ratios=[])
+            if not prior.overlaps(inferred):
+                return dict(status="incompatible", ratios=[])
+            gain = prior.intersection(inferred)
+            if not gain > 0:
+                return dict(status="unresolved", ratios=[])
+            ratios.append(observed/gain)
+        return dict(status="bounded", ratios=ratios)
