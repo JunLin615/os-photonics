@@ -266,7 +266,8 @@ specified statistics. No bandwidth-to-coherence relation is assumed.
 For projected columns x,y of each matrix the mean collected power divided
 by total input is base + Re(μ fringe), where
 base = (A‖x‖²+B‖y‖²)/(A+B) and fringe = 2√(AB) x†y/(A+B).
-The detector sums orthogonal outputs. Subtract these coefficients between
+By default the detector sums orthogonal outputs. An optional Jones
+analyzer is described below. Subtract these coefficients between
 candidate and reference at **the same μ**. The maximum absolute error is
 the absolute center error plus radius × |Δfringe|. The maximizing μ is
 returned as worst_coherence in place of a pure-state witness. Compare
@@ -276,7 +277,7 @@ candidate for nominal_W and range_W. These statistics are independent of
 the optional deterministic incident used by top-level and chosen outputs.
 
 用 x、y 表示两入射列在接收行上的投影。上式为接收功率占总入射功率的
-比例，正交输出按功率求和。候选与参照必须共享同一个 μ。对两模型系数
+比例，默认正交输出按功率求和，也可使用下述检偏器。候选与参照必须共享同一个 μ。对两模型系数
 求差，圆心误差绝对值加 radius × |Δfringe| 即最坏误差。worst_coherence
 给出达到极值的 μ。worst 和 tolerance 均按入射功率归一。worst_W 与有符号
 的 nominal_error_W 单位为 W。selection.pair.reference 和各次 candidate
@@ -553,3 +554,71 @@ drift.refinement.harmonic 比较两种截断下的位移均值，combined 比较
 149.663 µW。用间隔 120° 的三个 H=2 相位直接复算得到相同的前两阶矩。
 解析式在各自截断内成立，无法证明谐波收敛。若两片沿同一运动方向
 均有折射率变化，应采用数值积分。
+
+## Polarization analyzer / 单级次检偏接收
+
+```python
+from os_photonics import solve
+
+device = dict(wavelength_nm=600, period_nm=595, layers=[
+    dict(indices=[[2, 1], [1, 1]], thickness_nm=70),
+    dict(indices=[[1, 2], [1, 1]], thickness_nm=70, shift_x_nm=60)])
+inputs = [dict(side="front", m=0, n=0, polarization=pol, power_W=0.0005)
+          for pol in ("p", "s")]
+h = 2**-0.5
+analyzer = {"side":"front", "m":0, "n":0, "jones":[[h,0],[0,h]],
+            "pass":0.8, "reject":0.008}
+select = dict(metric="pair_power", tolerance=0.03, compare_harmonics=2,
+              pair=dict(inputs=inputs, coherence=[0, 1]), analyzer=analyzer)
+request = dict(task="crossedgap", source="synthetic", device=device, select=select,
+               gap_nm=50, atol=0.001)
+s = solve(request)["result"]["selection"]
+print(s["pair"]["reference"]["nominal_W"], s["analyzer"]["p_axis"])
+print([(t["retained_count"], t["worst_W"]) for t in s["trials"]])
+print(s["refinement"]["pair"]["reference"]["nominal_W"])
+```
+
+With pair_power, choose analyzer in place of outputs to measure one
+open order with a polarization-sensitive detector. Specify a unit Jones
+vector u as two [real, imaginary] components in the **outgoing** frame
+p = s × k, s, k, using exp(−iωt). The s direction is the port s axis.
+For the front output this p is opposite to the tangential p port.
+The incoming pair still uses the original port axes. The selection
+reports both axes and direction as well as the complex projection rows
+from the two port amplitudes to the analyzer's transmitted components.
+
+For the outgoing power-wave vector E in this frame the measured power
+per cell is pass × |u†E|² + reject × (‖E‖² − |u†E|²). Supply power
+fractions 0 ≤ reject ≤ pass ≤ 1 with pass positive. Defaults are 0 and
+1 respectively. The two orthogonal projections are computed separately
+before power summation. No rejected power feeds back into the device.
+Raw S matrices and top-level outgoing fields remain before analysis.
+The same analyzer is used for coherence, displacement and support checks.
+
+pair_power 模式下可用 analyzer 代替 outputs，测量一个传播级。单位
+琼斯向量 u 由两个 [实部, 虚部] 分量组成，时间约定 exp(−iωt)，
+出射右手坐标系取 p = s × k，s 与端口同向，k 为出射单位传播方向。
+前侧出射 p 与端口切向 p 反号。输入仍用原端口基。selection.analyzer
+记录实际坐标轴、方向以及将两端口振幅变换到检偏器两分量的复投影行。
+
+上式给出每周期单元的检偏功率。pass、reject 分别为通光态和正交态的
+功率透过率，默认 1、0，要求 0 ≤ reject ≤ pass ≤ 1 且 pass 为正。
+两正交分量分别计算复投影再相加功率。忽略检偏器对器件的反馈。原始 S
+矩阵和顶层输出场仍位于检偏器前。相干度、位移和谐波对照共用同一检偏器。
+
+In this synthetic example the H=1 receiver reads 55.057 µW, versus
+55.219 µW at H=2. Suppressing evanescent coupling changes total
+reflected power by 22.41 µW but the analyzed signal by 54.68 µW.
+The 30 µW allowance therefore requires four closed orders after analysis
+(0.262 µW difference). To reproduce the total, replace analyzer with
+outputs listing front (0,0) p and s. Tests use Fresnel reflection and
+transmission at an air/glass interface and the laboratory Stokes I,V
+of the patterned device. This ideal single-order detector excludes
+angular averaging, inter-order mixing and analyzer back-reflection.
+
+本合成例 H=1 检偏功率为 55.057 µW，H=2 为 55.219 µW。省略倏逝耦合
+对总反射功率的影响为 22.41 µW，对检偏信号的影响为 54.68 µW。要满足
+30 µW 预算，检偏后需保留四个倏逝级，此时差异为 0.262 µW。要复算
+总反射，请用包含前侧零级 p 和 s 的 outputs 替换 analyzer。测试用
+空气与玻璃单界面菲涅耳反射和透射，以及图案器件实验室坐标系的斯托克斯
+I、V 核验。此单级次模型不含角度平均、不同级次间的混合或检偏器反射。

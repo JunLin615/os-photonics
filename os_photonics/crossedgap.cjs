@@ -132,7 +132,7 @@ module.exports=function crossedgap({source,device,gap_nm:d,gap_n:g=1,atol,incide
 function choose(spec,closed,full,filtered,w,H) {
   const pairMode=spec?.metric==='pair_power'
   check(spec && typeof spec==='object' && !Array.isArray(spec) &&
-    Object.keys(spec).every(k=>['metric','tolerance','max_trials','outputs','compare_harmonics'].includes(k) || (pairMode && ['pair','drift'].includes(k))),
+    Object.keys(spec).every(k=>['metric','tolerance','max_trials','outputs','compare_harmonics'].includes(k) || (pairMode && ['pair','drift','analyzer'].includes(k))),
     'Unknown selection parameter')
   const {metric='amplitude',tolerance,max_trials=4,outputs}=spec??{}
   check(['amplitude','power','pair_power'].includes(metric) && positive(tolerance) &&
@@ -142,10 +142,12 @@ function choose(spec,closed,full,filtered,w,H) {
   check(outputs===undefined || Array.isArray(outputs) && outputs.length>0 &&
     outputs.every(o=>o && Number.isInteger(o.m) && Number.isInteger(o.n)),
     'Specify a nonempty output channel list')
-  const rows=outputs===undefined?channels.map((_,i)=>i):outputs.map(o=>
+  check(spec.analyzer===undefined || outputs===undefined,'Choose analyzer or outputs')
+  const analyzer=spec.analyzer===undefined?null:receiver(spec.analyzer,full.ports)
+  const rows=analyzer?analyzer.rows:outputs===undefined?channels.map((_,i)=>i):outputs.map(o=>
     full.ports.findIndex(p=>p.side===o.side && p.m===o.m && p.n===o.n && p.polarization===o.polarization))
   check(!rows.includes(-1) && new Set(rows).size===rows.length,'Unknown or duplicate output')
-  const pair=pairMode?pairResponse(spec.pair,full,rows):null
+  const pair=pairMode?pairResponse(spec.pair,full,rows,analyzer):null
   const levels=[1]
   const sorted=closed.slice().sort((a,b)=>b.amplitude-a.amplitude)
   for (const {amplitude} of sorted) {
@@ -157,6 +159,7 @@ function choose(spec,closed,full,filtered,w,H) {
   const result={metric,tolerance,max_trials,output_indices:rows,trials,levels:levels.length,
     status:'unresolved',chosen:null}
   if (pair) result.pair=pair.info
+  if (analyzer) result.analyzer=analyzer
   const budget=full.evaluations*3*(2*H+1)**6
   for (const threshold of levels) {
     if (trials.length>=max_trials || (trials.length+1)*budget>220000) {
@@ -217,7 +220,7 @@ function worstCase(test,full,rows,channels,metric,w) {
 // Pair statistics at the exterior reference planes. The same uncertain
 // correlation drives both matrices, so subtract their fringe coefficients
 // before maximizing over the allowed coherence disk.
-function pairResponse(pair,full,rows) {
+function pairResponse(pair,full,rows,analyzer) {
   const {inputs,coherence,radius=0}=pair??{}
   check(pair && Object.keys(pair).every(k=>['inputs','coherence','radius'].includes(k)) &&
     Array.isArray(inputs) && inputs.length===2 && inputs.every(p=>positive(p?.power_W)) &&
@@ -232,8 +235,11 @@ function pairResponse(pair,full,rows) {
   // P / total = base + Re(coherence * fringe), coherence = <a* b>/sqrt(Pa Pb).
   function receive(S) {
     let base=0,fringe=[0,0]
-    for (const i of rows) {
-      const x=S[i][a],y=S[i][b]
+    const projected=rows.map(i=>[S[i][a],S[i][b]])
+    const coefficients=analyzer?analyzer.projections.map(row=>[0,1].map(j=>
+      sum(product(row[0],projected[0][j]),product(row[1],projected[1][j])))):
+      projected
+    for (const [x,y] of coefficients) {
       base+=p*dot(x,x)+q*dot(y,y)
       fringe=sum(fringe,scale(product([x[0],-x[1]],y),2*Math.sqrt(p)*Math.sqrt(q)))
     }
@@ -279,7 +285,7 @@ function compareSupports(spec,selection,low,high,w) {
     'Harmonic comparison requires identical exterior channels, bases and planes')
   const {metric,output_indices:rows,chosen,tolerance}=selection
   const channels=high.ports.map((_,i)=>String(i))
-  const pair=metric==='pair_power'?pairResponse(spec.pair,high,rows):null
+  const pair=metric==='pair_power'?pairResponse(spec.pair,high,rows,selection.analyzer):null
   const compare=r=>pair?pair.compare(r.S):worstCase(r,high,rows,channels,metric,w)
   const harmonic=compare(low),combined=chosen?compare(chosen):null
   const omission=chosen?selection.trials.at(-1).worst:null
@@ -370,7 +376,7 @@ function averageDrift(spec,selection,source,device,full) {
     Math.max(Math.abs(v[0])/px,Math.abs(v[1])/py)<=panels/4,
     'Drift needs H=1, positive atol_W, a nonzero half_span_nm vector and 1..4 panels covering at most half a period each')
   const [front,gap,rear]=layers
-  const pair=pairResponse(spec.pair,full,selection.output_indices)
+  const pair=pairResponse(spec.pair,full,selection.output_indices,selection.analyzer)
   const {reference,input_indices}=pair.info
   const center=[(rear.shift_x_nm??0)%px,(rear.shift_y_nm??0)%py]
   let evaluations=0,passive=full.passive_at_1e_8
@@ -442,7 +448,7 @@ function translationDrift(spec,selection,device,full) {
     check(invariant(layers[0],i),'Both gratings vary along a moving axis. Use numerical drift')
     return d
   })
-  const pair=pairResponse(spec.pair,full,selection.output_indices)
+  const pair=pairResponse(spec.pair,full,selection.output_indices,selection.analyzer)
   const {input_indices,incident_W,coherence,reference}=pair.info
   const [a,b]=input_indices.map(i=>full.ports[i])
   const u=2*pi*((b.m-a.m)*(effective[0]/px)+(b.n-a.n)*(effective[1]/py))
@@ -476,4 +482,30 @@ function translationDrift(spec,selection,device,full) {
         combined.worst<=selection.tolerance?'within_tolerance':'unresolved'}
   }
   return result
+}
+
+// A polarization-sensitive detector on a single outgoing order. Define
+// Jones components in a right-handed (s cross k, s, k) frame. The front
+// p port uses the opposite sign to keep tangential E aligned on return.
+function receiver(spec,ports) {
+  const {side,m,n,jones,pass=1,reject=0}=spec??{}
+  check(spec && Object.keys(spec).every(k=>['side','m','n','jones','pass','reject'].includes(k)) &&
+    Number.isInteger(m) && Number.isInteger(n) &&
+    Array.isArray(jones) && jones.length===2 && jones.every(z=>
+      Array.isArray(z) && z.length===2 && z.every(Number.isFinite)) &&
+    Math.abs(norm(jones)-1)<1e-12 && Number.isFinite(pass) && Number.isFinite(reject) &&
+    pass>0 && reject>=0 && pass<=1 && reject<=pass,
+    'Supply a unit analyzer Jones pair and 0 <= reject <= pass <= 1 with pass positive')
+  const rows=['p','s'].map(pol=>ports.findIndex(p=>p.side===side && p.m===m &&
+    p.n===n && p.polarization===pol))
+  check(!rows.includes(-1),'Analyzer order is not open')
+  const {outgoing:k,E_out:s}=ports[rows[1]]
+  const p=s.map((_,i)=>s[(i+1)%3]*k[(i+2)%3]-s[(i+2)%3]*k[(i+1)%3])
+  const sign=dot(p,ports[rows[0]].E_out)
+  check(Math.abs(Math.abs(sign)-1)<1e-10,'Unresolved analyzer frame')
+  const [u,v]=jones,conj=([r,t])=>[r,-t]
+  const projections=[
+    [scale(conj(u),Math.sign(sign)*Math.sqrt(pass)),scale(conj(v),Math.sqrt(pass))],
+    [scale(v,-Math.sign(sign)*Math.sqrt(reject)),scale(u,Math.sqrt(reject))]]
+  return {side,m,n,jones,pass,reject,rows,p_axis:p,s_axis:s,direction:k,projections}
 }
