@@ -22,8 +22,8 @@ module.exports=function crystalheat({stack,source,wavelength_nm:w,period_nm:P,or
     new Set(orders.map(o=>o.m)).size===orders.length&&Array.isArray(layers)&&layers.length&&
     layers.every(l=>positive(l.thickness_nm))&&Number.isInteger(intervals)&&
     intervals>=4&&intervals<=256&&intervals%4===0,'Invalid crystal or source sampling')
-  check(typeof integral==='boolean'&&(!integral||orders.length===1),
-        'Integrated depth requires one plane wave')
+  check(typeof integral==='boolean'&&(!integral||orders.length**2*layers.length<=256),
+        'Reduce integrated order pairs or layer count')
   const irradiance=orders.reduce((s,o)=>s+o.normal_W_m2,0)
   const receiver=transfer(volume,{P,profiles:layers,incident:irradiance,source,nz:intervals})
   const X=volume.shape[0]
@@ -35,9 +35,12 @@ module.exports=function crystalheat({stack,source,wavelength_nm:w,period_nm:P,or
     const angle_deg=Math.asin(s)*360/tau
     const model={incident_n:n,substrate_n,layers,angle_deg,wavelength_nm:w,
       excitation:{source,jones,intervals,integral,fields:!integral}}
+    if(integral&&orders.length>1)return {m,angle_deg,I,model}
     const profile=gap===undefined?solve(model).profile:solve.terminated(model,gap)
     return {m,angle_deg,I,profile}
   })
+  const joint=integral&&orders.length>1
+  if(joint)solve.joint(beams.map(b=>b.model),gap).forEach((r,i)=>Object.assign(beams[i],r))
   const pairs=[]
   for(let i=0;i<beams.length;i++) for(let j=i;j<beams.length;j++) {
     const a=beams[i],b=beams[j],h=Math.PI*(b.m-a.m)/X
@@ -54,10 +57,24 @@ module.exports=function crystalheat({stack,source,wavelength_nm:w,period_nm:P,or
     const data=beams.map(b=>b.profile.layers[l])
     const mean=key=>data.reduce((s,row,i)=>s+beams[i].I*row[key],0)/irradiance
     if(integral) {
-      const {panel_A,panel_centered_nm,volume_A,A,simpson_error,depth_change}=data[0]
-      tile.uniform(panel_A,panel_centered_nm)
+      // All mixed terms integrate to zero over one full period.
+      const average=key=>data[0][key].map((_,k)=>data.reduce((s,row,i)=>
+        s+beams[i].I*row[key][k],0)/irradiance)
+      const panels=average('panel_A'),moments=average('panel_centered_nm')
+      const stripes=panels.map(p=>Array(X).fill(p))
+      for(const {i,j,phases} of pairs)if(i!==j) {
+        const cross=solve.cross(beams[i].records[l],beams[j].records[l])
+        cross.forEach(([a,b],z)=>{
+          for(let k=0;k<X;k++)
+            stripes[z][k]+=(a*phases[k][0]+b*phases[k][1])/irradiance
+        })
+      }
+      check(stripes.every(row=>row.every(v=>v>=0)),'Unresolved integrated interference')
+      tile.distribute(panels,moments,stripes)
       top+=d
-      return {volume_A,flux_A:A,volume_error:volume_A-A,clipped:0,depth_change,simpson_error}
+      const volume_A=mean('volume_A'),flux_A=mean('A')
+      return {volume_A,flux_A,volume_error:volume_A-flux_A,clipped:0,
+              depth_change:mean('depth_change'),simpson_error:mean('simpson_error')}
     }
     let clipped=0
     for(let z=0;z<=intervals;z++) {

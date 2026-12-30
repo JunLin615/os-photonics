@@ -1579,6 +1579,21 @@ assert abs(fine["centroid_z_m"]-ref["centroid_z_m"])<3e-15
 assert abs(fine["total_W"]-ref["total_W"])<2e-9
 print("Crystal volume W, centroid and shift m",fine["total_W"],fine["centroid_z_m"],fine["shift_z_m"])
 
+grid_heat.update(integral=True,intervals=4)
+grid_heat["volume"]["shape"] = [8,1]
+grid_heat["orders"].append(dict(m=0,normal_W_m2=7e7,jones=[[1,0],[0,0]]))
+stripe = run_case(grid_heat)["result"]["volume"]
+x = stripe["power_W"]
+assert min(x)<.007 and max(x)>.017
+grid_heat["orders"][-1]["jones"][0][0] = -1
+reverse = run_case(grid_heat)["result"]["volume"]
+assert max(abs(v-x[(i+4)%8]) for i,v in enumerate(reverse["power_W"]))<1e-13
+assert abs(stripe["total_W"]-reverse["total_W"])<1e-14
+grid_heat.update(integral=False,intervals=256)
+control = run_case(grid_heat)["result"]["volume"]
+assert max(abs(a-b) for a,b in zip(control["power_W"],reverse["power_W"]))<3e-10
+print("Integrated interference W",stripe["total_W"],min(x),max(x))
+
 _worker_scope.close()
 
 from os_photonics.cubepolar import build, replay
