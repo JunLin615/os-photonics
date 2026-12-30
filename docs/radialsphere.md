@@ -2590,3 +2590,15 @@ cases covered the independent force. Six more lacked sufficient samples.
 仍检查左逆残差。每端删去四个角度时八阶逆范数增至约 1030，六例均
 未判号，十二阶因样本不足未决。四十八个有界结果均覆盖独立参考力。
 区间以观测相容为条件。
+
+For a flat slit or an integrated L1 response error `radius`, the
+observation error for mode m includes m times the angular uncertainty
+in radians times the response mass bound. Rerun scans made before this
+fix with nonzero `pointing_deg` or `differential_deg` on those paths.
+[Analytic dipole regression](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226835667)
+at ±0.1° improved from 0/8 to 8/8 coverage. The calibrated energy path
+already included this term.
+
+平坦狭缝和积分误差半径路径此前在传播观测误差时漏计指向项。两种路径
+若使用非零共用或独立指向误差，请重新计算。各阶增加阶数乘以弧度偏移界
+和响应质量界。解析偶极子覆盖从 0/8 改为 8/8，能量标定路径原已计入。
