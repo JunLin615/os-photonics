@@ -659,3 +659,58 @@ v=−.001–.001，在 2×2 辅助光格内各自沿 u 低端或高端遮去 5%�
 690 nm 局部 p 尾光余量为 +12.807 与 −13.400 µW，局部 s 为
 +2.194 与 −24.024 µW。逐射线采用局部 s 或 p，功率读出无相位依赖。
 8、12 阶积分与两种独立算法差在 1e−9 W 内。未用实测。
+
+### Pilot registration of two periodic shutters / 两种周期光阑的辅助光配准
+
+```sh
+python -I tests/pupil_registration.py
+python benchmarks/pupil_registration.py
+python benchmarks/pupil_registration.py --export | python -I -m os_photonics.pupil_registration
+```
+
+pupil_registration.solve tests the preceding two hypotheses. A
+periodic mask blocks [0,w] (low) or [−w,0] (high), modulo period
+p. Set period_u=p and blocked_u=w in direction cosine units.
+The target origin is the low-u edge of a tile. The pilot sees
+the opaque stripe translated by a common shift_u. Give a shift
+interval within [−p,p]. A rectangular pilot probe repeats at
+probe_u=[a,b] in [0,p] with uniform illumination on the interval.
+Use probe_u=null for the unmasked clear frame. Give all rows
+paired signal and reference counts and separate blocked frames,
+one shared unit_ratio gain interval and a simultaneous family
+risk alpha. Nominal probe weight is one inside and zero outside.
+weight_error bounds its pointwise absolute change within [0,1].
+chromatic_error bounds an additional mean survival discrepancy.
+
+The overlap is piecewise affine between edge crossings. Clip
+each shift interval jointly against all readings in shift and
+reciprocal gain coordinates. Returned cells list exact rational
+vertices in that order. compatible lists hypotheses surviving a
+relaxation with independent mean errors for each probe. No claim
+of general mask recovery follows. A geometric_alias exists when
+the allowed shift span is at least min(w,p−w). Two unknown shifts
+then give identical translated images for **all** pilot patterns.
+Particular count data can still exclude one of the two hypotheses.
+
+In the [synthetic study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227431823)
+all four single probes and their combination keep both hypotheses
+at ±100×10⁻⁶. At ±25, ±10 and zero (same units), all select only
+the generating shutter for the simulated zero shifts. Yet low
+at −25 and high at +25 give exactly the same image. Each comparison
+uses its own .02 family risk. This is a diagnostic comparison,
+without a simultaneous guarantee across post-hoc selections.
+
+模块比较上述两种周期遮挡。方向余弦坐标原点设在格低端，周期 p、
+遮挡宽 w，低端遮 [0,w] 或高端遮 [−w,0]，按周期延拓。辅助光看到
+光阑整体加上共同位移 shift_u，其区间在 [−p,p] 内。矩形探针在
+[0,p] 内按 probe_u=[a,b] 均匀照明并周期重复，null 表示移走光阑
+的明场。逐帧提供信号、参考及各自暗场，声明共用增益区间、家族风险。
+标称矩形内外权重分别为 1、0，逐点绝对误差受限，另给色差均值误差。
+
+边缘交点间重叠量分段仿射，联合裁剪位移与增益倒数平面，按此顺序
+输出有理数顶点。compatible 仅列逐探针均值误差放宽后未排除的假设。
+若位移区间宽度达到 min(w,p−w)，两种位移可使任意探针图像相同。
+具体读数仍可能排除其一。合成零位移时 ±100×10⁻⁶ 下四种单探针或
+联合均保留两解。±25、±10 或零时均仅保留生成态。但 −25 的低端
+与 +25 的高端图像完全相同。每项分别使用 .02 风险，未作事后选取
+的整体保证，也未覆盖任意光阑。
