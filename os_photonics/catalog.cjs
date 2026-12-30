@@ -211,6 +211,11 @@ module.exports = {
     "description": "Sequential layer inference / 多层沉积历程联合反演",
     "guide": "docs/growth.md"
   },
+  "dwellcover": {
+    "group": "Design and data / 设计和数据",
+    "description": "Continuous rate-limited exposure bounds / 连续变速沉积曝光包络",
+    "guide": "docs/dwellcover.md"
+  },
   "growthcover": {
     "group": "Design and data / 设计和数据",
     "description": "Continuous layer endpoint bounds / 多层终点连续包络",
