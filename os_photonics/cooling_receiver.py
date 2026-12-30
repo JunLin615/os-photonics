@@ -1,9 +1,10 @@
 """Mean temperatures after abruptly switching off a steady heat load."""
-import numpy as np
-from .thermal_receiver import _intervals, _lateral
 
 
 def _basis(boxes, n):
+    import numpy as np
+    from .thermal_receiver import _lateral
+
     x, y = _lateral(boxes, n).transpose(1, 0, 2)
     z = boxes[:, 2]
     depth = (np.sin(np.pi*z.mean(axis=1)[:, None]*(n+.5))
@@ -24,6 +25,9 @@ def response(*, length_m, conductivity_W_mK, capacity_J_m3K,
     a bound on the coefficient multiplying its square. Use clock_tail_K_W
     instead of tail_K_W at perturbed times.
     """
+    import numpy as np
+    from .thermal_receiver import _intervals
+
     if (not 0 <= clock_radius < 1 or not 0 <= duration_s < np.inf
             or not all(0 < v < np.inf for v in (length_m, conductivity_W_mK, capacity_J_m3K, time_s))
             or type(order) is not int or order < 1):
@@ -78,6 +82,12 @@ def response(*, length_m, conductivity_W_mK, capacity_J_m3K,
 
 def solve(*, source, power_W, gates, **geometry):
     """Return synthetic mean rises and tail sensitivities per exposure."""
+    try:
+        import numpy as np
+    except ModuleNotFoundError as exc:
+        if exc.name != "numpy":
+            raise
+        return dict(status="missing_dependency", package=exc.name, gates=[])
     if not isinstance(source, str) or not source.strip() or not gates:
         raise ValueError("supply a source description and gates")
     p = np.asarray(power_W, float)

@@ -41,3 +41,10 @@ See [series and sign checks](winding_green.md) and
 平均，单位 K，表示相对热浴的温升。时间偏差只改变起点，不改变
 曝光宽度。按输入顺序读取每次曝光与每区读数，并检查尾界。浮点、
 材料误差和真实快门响应未包括。
+
+The base package can list this utility without NumPy. Its CLI and
+solve return status missing_dependency, package numpy and no gate
+results when NumPy is absent. Only computed includes temperature data.
+
+基础安装缺少 NumPy 时返回 missing_dependency 和空读数，不表示已完成
+计算。安装 NumPy 后重新运行同一输入。
