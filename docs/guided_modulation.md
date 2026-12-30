@@ -7295,3 +7295,66 @@ and finite differences. No measurements or mechanical model enter.
 收敛。初升温 0–1 K 与留出 0–5 K 各有 25/35、20/35 可保证温区，
 联合各 16/35、14/35，其余未决。只对给定瞬时一维模型中存在的
 相容解成立，未证明解存在，未涉及实测或力学稳定性。
+
+### Existence with illumination / 有光解存在性
+
+[Protocol 15A](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8237752599).
+Use `guided_illuminated.existence` with the same inputs as recovery.
+Run `python -I tests/guided_existence.py` and
+`python -I examples/guided_existence.py` after installation with python-flint.
+Require a bounded nonnegative piecewise continuous drive in time, fixed
+piecewise continuous index errors in depth and compatible continuous
+initial rises on each layer (a jump across the contact is allowed).
+All bounds above apply with fixed time-independent thermal parameters.
+
+Use normalized front-to-back coordinates on each layer. In the sum of
+the two L² spaces weighted by layer capacities, the heat operator comes
+from the closed nonnegative form
+
+    ∑ ∫ |u′|²/R + |u_f(1) − u_s(0)|²/R_contact
+
+on pairs in H¹ with u_s(1)=0. Here each R is the full layer resistance.
+The form decreases under clipping to [0,1], so its heat semigroup S
+preserves positivity and contracts the supremum norm. This includes the
+insulated front and resistive jump without requiring a continuous
+temperature through the contact.
+
+First clip only the optical input to rises in [0,20] K. As above the
+uniform inverse bound gives a unique optical field there. In cell j
+let f and q bound its magnitude and temperature derivative, respectively.
+For b equal to vacuum wavenumber times film thickness and a the imaginary
+permittivity, use the largest of
+
+    b (|a′| f² + 2 |a| f q) / film_capacity
+
+over cells as `local_per_W_s`. With peak power P in watts the clipped
+heating rate F is globally Lipschitz with constant L = P times this
+bound, in 1/s. On bounded measurable space-time rises the map
+
+    u ↦ S(t)u₀ + ∫₀ᵗ S(t−s) F(s,u(s)) ds
+
+has Lipschitz constant at most hL on a slab of h seconds. The integral
+is taken in weighted L², with bounded source, so the mild solution has
+an L²-continuous representative and bounded endpoint for restarting.
+The positive integer `half_step_ns` rounds 1/(2L) down in nanoseconds.
+Null means unrestricted for zero power or below nanosecond resolution
+for positive power. Any h with hL < 1 suffices. Restart indefinitely.
+The clipped source is nonnegative and dominated by the same static
+depth envelope used for H, so comparison gives 0 ≤ u ≤ d+PH for all
+time. When this is strictly below 20 K the constructed solution solves
+the original equation uniquely within range. No classical differentiability
+at switching times or extension of the material law is inferred.
+
+At 256 cells and 300 mW the half-step is 149 ns. At both resolutions
+and precisions initial bounds of 1 and 5 K respectively yield 25 and
+20 unique mild solutions per 35 cases (the trial rate repeats each
+power five times). Of those, 9 and 6 lack the requested decay bound.
+Unresolved cases do not establish instability or nonexistence.
+
+初温分层连续且相容，接触面允许温跳。时间泵光分段连续且有界非负，
+深度折射率误差固定且分段连续。仅裁剪光学输入温升至 [0,20] K，
+利用吸热率导数界与热半群的最大范数收缩性逐段构造唯一积分解。
+再由静态热源上界保证裁剪始终不改变温度输入。256 格、300 mW
+时半收缩步长取整为 149 ns，非时间离散误差保证。两精度两格数
+下初升温上限 1 和 5 K 分别有 25/35、20/35 可保证存在唯一，
+其中 9 和 6 组未能保证指定指数率。其余未决，不能推断无解。
