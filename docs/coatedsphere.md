@@ -2532,3 +2532,27 @@ force sign decisions.
 小于负门槛的直接见证。以全域下界和可行路径二分，第二材料的
 余量区间遇到中点未决，保留当时两端。上表针对力差，个体力符号
 仍按原结果。直接法逐原子用原求积并计入偏差仿射外推的误差球。
+
+### Common phase shift / 共同相位偏移
+
+Use `line_band.averages` with `polynomial=True, quadrature=True`.
+Besides the nominal Chebyshev coefficients, `quadrature_N` supplies
+the coefficients for an additional π/2 offset with the same uniform
+remainder. The two responses give A cos(Δ) + B sin(Δ). After bounding
+A and B separately, `line_common_phase.phase_interval(A, B, radius_rad)`
+encloses any common |Δ| ≤ radius < π/2 using endpoint and interior
+extrema. Independent A and B intervals can overestimate uncertainty.
+
+Run `python -I benchmarks/line_common_phase.py <slope.jsonl`.
+[Registered synthetic study](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8235701948)
+matched the four zero-radius controls and enclosed the separately
+computed .01 rad samples. At g=0, material one kept opposite signs
+at .0001 rad, lost the first decision at .001 and both at .01.
+At g=.002 both signs stayed positive through .01 but became unresolved
+at .1. Material two stayed negative. The shared force difference
+was positive in all 20 boxes.
+
+两套相差 π/2 的系数复用同一组波长节点。共同相位误差在全波段
+相同，不能直接用于逐波长漂移。首材料 g=0 时 .0001 弧度仍反号，
+.001 时首谱未决，.01 时两谱未决。g=.002 时 .01 仍同正，.1
+两谱未决。第二材料全同负，20 组共享力差均为正。
