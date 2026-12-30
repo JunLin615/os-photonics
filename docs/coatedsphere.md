@@ -3012,3 +3012,28 @@ were incompatible even when a sign reversal remained.
 h=.0001 时原共享标定仍可行，第一材料在 g=0、.001 严格反号。
 h=.0005 及以上测试档与原观测不相容，保留反号也不能当作原观测
 的反例。
+
+### Restore the original monitor means / 恢复原监视均值
+
+For the same uniform components allow new positive masses on the
+union of the incident centers. Call `line_uniform.restore(points,
+target, half_width)` with exact normalized raw moments of orders
+0 through 3 including unit mass. For h<1 the affine moment map is
+invertible. Each vertex needs at most four centers. Evaluate cubic
+Lagrange polynomials against the inverse moments and retain only
+nonnegative, exactly verified weights. An empty list rules out this
+finite family of mixtures.
+
+Run `python -I benchmarks/line_restore.py` with SciPy.
+[Registered study](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8236406110)
+found four vertices per tested h through .02 and none at .05. At
+h=.0005 the first material now admits strict opposite signs for
+g=0 and .001 while preserving the original three monitor means.
+At h=.001 this held only for g=0. The second material stayed
+negative. Independent LP centers agreed within 10⁻³¹ N on all 96
+feasible extrema. The other 12 LPs reported infeasibility.
+
+对原支持并集重新配重，用逆矩和三次拉格朗日多项式精确枚举
+基本解。h=.0005 时 g=0、.001 皆有恢复原三矩且力反号的首材料
+见证，h=.001 时仅 g=0。第二材料始终同负。96 个极值中心与
+独立线性规划相容，另 12 个无解只限本族成分。

@@ -61,3 +61,41 @@ def average(pair, t, half_width, transition):
         primitive = poly.integral()
         total += (primitive(arb(str(v)))-primitive(arb(str(u))))/arb(str(2*h))
     return total
+
+
+def restore(points, target, half_width):
+    """Enumerate extreme positive mixtures with prescribed moments 0..3.
+
+    At least four distinct candidate centers are required. For h<1
+    the transferred moment matrix is an invertible triangular transform
+    of a Vandermonde matrix. Each vertex has at most four active centers.
+    """
+    from itertools import combinations
+    from .line_metamer import moments
+
+    t = sorted(map(F, points))
+    h = F(half_width)
+    values = tuple(map(F, target))
+    if (not 0 <= h < 1 or len(t) < 4 or len(t) != len(set(t)) or t[0] < -1 or t[-1] > 1
+            or len(values) != 4 or values[0] != 1):
+        raise ValueError("require distinct normalized centers, unit mass and half-width below one")
+    _, m, v, w = values
+    a = 1-h
+    latent = (F(1), m/a, (v-h*h/3)/a**2, (w-m*h*h)/a**3)
+    results = {}
+    for block in combinations(t, 4):
+        weights = {}
+        for center in block:
+            # Apply the latent moment functional to a Lagrange cardinal cubic.
+            x, y, z = (u for u in block if u != center)
+            c = (-x*y*z, x*y+y*z+x*z, -(x+y+z), F(1))
+            weight = sum(u*r for u, r in zip(c, latent))/((center-x)*(center-y)*(center-z))
+            if weight < 0:
+                break
+            if weight:
+                weights[center] = weight
+        else:
+            if transferred(moments(weights), h) != values:
+                raise ArithmeticError("failed exact moment reconstruction")
+            results[tuple(weights.items())] = weights
+    return list(results.values())
