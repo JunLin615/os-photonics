@@ -274,6 +274,24 @@ def constrain(model, request):
     allowed = [(x,y) for x,y in points if x*x+y*y<=1+1e-12 and
                all(a*x+b*y<=c+1e-12 for a,b,c in cuts)]
     if not allowed:
+        # A nonnegative sum of halfplanes n.g <= c can contradict
+        # |g| <= 1 even when each measurement is plausible in isolation.
+        from itertools import combinations
+        def det(a,b):
+            return a[0]*b[1]-a[1]*b[0]
+        for a,b,c in combinations(cuts,3):
+            weights = [det(b,c),det(c,a),det(a,b)]
+            if max(weights)<=0:
+                weights = [-w for w in weights]
+            if min(weights)<0 or sum(weights)<1e-12:
+                continue
+            weights = [w/sum(weights) for w in weights]
+            planes = [a,b,c]
+            x,y,rhs = [sum(w*v for w,v in zip(weights,col)) for col in zip(*planes)]
+            margin = -abs(complex(x,y))-rhs
+            if margin>1e-11:
+                return dict(status="incompatible",certificate=dict(
+                    planes=planes,weights=weights,margin=margin))
         return dict(status="unresolved",reason="no feasible witness at working precision")
     def bounds(coeff):
         base,u,v = coeff
@@ -334,7 +352,7 @@ def register(model, request):
                 readings.append(dict(channel=name,range_W=[L,U],saturated=False))
         return constrain(model,dict(common,readouts=readouts,readings=readings))
 
-    cells,witnesses = [],[]
+    cells,witnesses,excluded = [],[],[]
     for j,x in enumerate(grid):
         exact = fit(j,j)
         if exact["status"]=="bounded":
@@ -342,15 +360,16 @@ def register(model, request):
         if j:
             outer = fit(j-1,j)
             if outer["status"]=="incompatible":
+                excluded.append(dict(offset_deg=[grid[j-1],x],certificate=outer.get("certificate")))
                 continue
             bounds = outer.get("channels",baseline["channels"])["absorbed"]["range_W"]
             cells.append(dict(offset_deg=[grid[j-1],x],outer_W=bounds,
                               relaxed_status=outer["status"]))
     if not cells:
-        return dict(status="unresolved" if witnesses else "incompatible",witnesses=witnesses)
+        return dict(status="unresolved" if witnesses else "incompatible",witnesses=witnesses,excluded=excluded)
     return dict(status="bracketed" if witnesses else "unresolved",source=request["source"],
                 outer_W=[min(c["outer_W"][0] for c in cells),max(c["outer_W"][1] for c in cells)],
-                cells=cells,witnesses=witnesses)
+                cells=cells,witnesses=witnesses,excluded=excluded)
 
 
 def _poisson(k,t):

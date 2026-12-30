@@ -549,3 +549,11 @@ for item in (accurate,loose):
     a,b = item["outer_W"]
     assert lo<=a<observed["absorbed"]<b<=hi+1e-15
 print("Third aperture W",accurate["outer_W"],loose["outer_W"])
+
+assert len(accurate["excluded"])==6
+for item in accurate["excluded"]:
+    proof = item["certificate"]
+    weights = proof["weights"]
+    assert min(weights)>=0 and abs(sum(weights)-1)<1e-14
+    x,y,t = [sum(w*v for w,v in zip(weights,col)) for col in zip(*proof["planes"])]
+    assert t < -(x*x+y*y)**.5-.01
