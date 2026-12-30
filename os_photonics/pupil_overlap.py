@@ -1,6 +1,6 @@
 """Compare linear optical path fields over intersecting planar triangles."""
 from fractions import Fraction
-from math import fsum, hypot
+from math import fsum, hypot, sqrt
 
 from .triangle_pupil import _field, _finite, _metrics
 from .pupil_coherence import _coherent
@@ -84,7 +84,18 @@ def _coverage(mesh, covered):
                 uncovered_by_face_m2=list(map(float, missing)))
 
 
-def pupil_difference(a, b, *, wavelength_nm=None):
+def _intensity(mesh, values):
+    if (not isinstance(values, (list, tuple)) or len(values) != len(mesh)
+            or not all(_finite(v) and v >= 0 for v in values)):
+        raise ValueError("expected finite nonnegative irradiance per triangle on both pupils")
+    flux = list(map(Fraction, values))
+    total = sum(v*_orient(*xy)/2 for v, (xy, _, _) in zip(flux, mesh))
+    if not total or not float(total):
+        raise ValueError("each mode needs positive power")
+    return flux, total
+
+
+def pupil_difference(a, b, *, wavelength_nm=None, irradiance_a_W_m2=None, irradiance_b_W_m2=None):
     """Integrate a minus b on the common pupil only. See docs/film_probe.md."""
     if wavelength_nm is not None and (not _finite(wavelength_nm) or wavelength_nm <= 0):
         raise ValueError("expected positive vacuum wavelength in nm")
@@ -92,6 +103,13 @@ def pupil_difference(a, b, *, wavelength_nm=None):
     right, zb = _mesh(b, "b")
     if za != zb:
         raise ValueError("expected coplanar registered pupils")
+    weights = None
+    if irradiance_a_W_m2 is not None or irradiance_b_W_m2 is not None:
+        if wavelength_nm is None:
+            raise ValueError("weighted reception needs a vacuum wavelength")
+        ia, pa = _intensity(left, irradiance_a_W_m2)
+        ib, pb = _intensity(right, irradiance_b_W_m2)
+        weights, mismatch = [], []
     ca, cb = [0]*len(left), [0]*len(right)
     nodes, faces, values, areas = [], [], [], []
     for i, j, polygon in _pairs(left, right):
@@ -109,7 +127,23 @@ def pupil_difference(a, b, *, wavelength_nm=None):
             cb[j] += area
             faces.append((start, start+k-1, start+k))
             areas.append(float(area))
+            if weights is not None:
+                # Each term is the geometric mean of the powers on the
+                # common triangle after normalizing over both full modes.
+                u, v = area*ia[i]/pa, area*ib[j]/pb
+                x, y = sqrt(float(u)), sqrt(float(v))
+                w = x*y
+                if x+y:
+                    mismatch.append((float(u-v)/(x+y))**2)
+                if ia[i] and ib[j] and not w:
+                    raise ValueError("unresolved coherent overlap weight")
+                weights.append(w)
     report = dict(a=_coverage(left, ca), b=_coverage(right, cb), common_m2=fsum(areas))
+    if weights is not None:
+        for key, flux, total, covered in (("a", ia, pa, ca), ("b", ib, pb, cb)):
+            common = sum(v*area for v, area in zip(flux, covered))
+            report[key].update(power_W=float(total), uncovered_W=float(total-common))
+            mismatch.append(float((total-common)/total))
     if wavelength_nm is not None:
         report["coherent"] = None
     if not faces:
@@ -118,8 +152,15 @@ def pupil_difference(a, b, *, wavelength_nm=None):
     if wavelength_nm is not None:
         twice_a = sum(_orient(*xy) for xy, _, _ in left)
         twice_b = sum(_orient(*xy) for xy, _, _ in right)
-        factor = float((2*sum(ca))**2/(twice_a*twice_b))
-        report["coherent"] = _coherent(values, faces, areas, wavelength_nm, factor)
+        factor = (2*sum(ca))**2/(twice_a*twice_b)
+        loss = float(1-factor)
+        if weights is not None:
+            # Half the squared L2 distance of normalized real amplitudes
+            # is one minus their overlap. Keep small deficits directly.
+            deficit = .5*fsum(mismatch)
+            loss = deficit*(2-deficit)
+        report["coherent"] = _coherent(values, faces, areas, wavelength_nm,
+                                         float(factor), loss, weights)
     result = _metrics(nodes, faces, list(map(float, values)), areas)
     result["rms_m"] = hypot(result["piston_m"], result["piston_removed_rms_m"])
     return dict(report, status="partial" if partial else "full", difference=result)

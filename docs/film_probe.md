@@ -308,3 +308,89 @@ fields alone does not determine coupling to an instrument.
 三、四等分网格在 633 nm 下彼此的模式损失约 2.23×10⁻¹¹，而同一
 平面参考接收器得到的损失约 4.01×10⁻⁹ 和 3.92×10⁻⁹。解析连续面形
 给出约 3.87×10⁻⁹。仅为合成标量对照，不含振幅不均、偏振和探测噪声。
+
+## Different pump and receiver profiles / 区分泵浦与接收分布
+
+```python
+# Use the two opposite triangulations defined above, now with flat phase.
+r = pupil_difference(dict(a, opd_m=[0]*4), dict(b, opd_m=[0]*4),
+                     wavelength_nm=633, irradiance_a_W_m2=[1,9],
+                     irradiance_b_W_m2=[4,1])
+print(r["a"]["power_W"], r["b"]["power_W"], r["coherent"]["coupled_fraction"])
+```
+
+Supply both lists in the respective triangle orders. Each entry is
+a constant nonnegative normal irradiance in W/m² over that triangle.
+Mode b is a reference, so its absolute power sets no optical load.
+The example returns 5 W, 2.5 W and 0.72. Each pair of faces shares
+a quarter square, making the unnormalized amplitude overlap 3 W.
+Scaling either mode by a positive constant preserves the fraction.
+Both full modes must have positive total power. Each side also reports
+uncovered_W outside the other geometric aperture. Area-based OPD
+statistics and aperture_factor remain geometric.
+
+For each intersection subtriangle compute the fractions u,v of both
+full mode powers on it. The amplitude weight is √(uv). Let ρ be
+the sum of these weights. The conditional amplitude C averages the
+analytic triangle phasors using these weights normalized by ρ.
+coupled_amplitude is ρC and coupled_fraction is |ρC|². Separate
+the contributions as follows.
+
+    mode_factor = ρ²
+    mode_loss = 1 − ρ²
+    loss = 1 − |C|²
+    total_loss = mode_loss + mode_factor × loss
+
+For nearly equal normalized amplitudes, accumulate 1−ρ as half the
+sum of (√u−√v)² including uncovered power fractions. Compute each
+difference by dividing u−v by √u+√v when positive. The example tests
+a contrast of 2⁻³² where total_loss remains positive after the
+fraction rounds to unity. Disjoint bright regions can have full
+geometric overlap. With ρ=0 the coupled fraction is zero and C and
+its phase-only loss are undefined. Geometrically disjoint pupils
+still give coherent=None.
+
+### Fixed exposure control / 固定总功率对照
+
+Use `python examples/film_probe.py`. Keep the four guided cubes,
+2 W pump total, 532 nm stack and 633 nm weak probe. Change the pump
+between U=(0.5,0.5,0.5,0.5) and D=(0.75,0.25,0.25,0.75) W.
+Both give 1 W absorbed and 3 W/c net force. Verify each tile's
+mapped power and force independently. Choose the 1 nW reflected
+probe's intensity shape separately, with the receiver amplitude
+matched to it and receiver phase flat. Treat the probe as passive.
+
+| Pump / 泵浦 | Probe and receiver / 探针与接收 | Loss ×10⁹, 2 divisions | 4 divisions | Continuum / 连续解 |
+|---|---|---:|---:|---:|
+| U | U | 0.41337 | 0.04100 | 0 |
+| U | D | 0.41337 | 0.04100 | 0 |
+| D | U | 4.38675 | 3.92128 | 3.87003 |
+| D | D | 3.62592 | 2.97427 | 2.90252 |
+
+The continuum uniform pump gives a common piston. The checkerboard
+has two phases with bright-group weight w, so loss is
+4w(1−w) sin²(π ΔOPD/λ). For matched U and D, w is 1/2 and 3/4.
+Compare each result with independent sampled phasor variance from
+the fixed triangle rule. The residual under uniform pumping shows
+discretization error even though the tile means are exact.
+
+Now keep the receiver uniform while using probe D. Even at zero OPD
+difference the mode factor is (2+√3)/4 ≈ 0.933013. The amplitude
+mismatch dominates the phase effect. The four-division D pump gives
+coupled_fraction ≈ 0.9330126985. These synthetic results assume ideal
+independent probe shaping and a constant reflected amplitude within
+each specified patch. They exclude calibration and detection limits.
+
+按两侧各自的三角面顺序提供法向辐照度，单位 W/m²，面内恒定。
+两侧先分别按整个口径的总功率归一化，再取交叠子三角形上功率分数的
+几何平均作为振幅权重。模式 b 为参考，不重复施加载荷。mode_loss
+计幅度及口径失配，loss 计按交叠权重归一化后的相位损失。总损失
+total_loss 按上式合并。几何重合也可能亮区互斥，此时耦合为零，
+条件相位损失无定义。另报两侧几何遗漏功率。原面形统计仍按面积。
+
+表中损失数值须乘 10⁻⁹。两种 532 nm 泵浦总功率、总吸收及合力相同，
+各支承的分配不同。633 nm 探针总功率为 1 nW，另行选择分布。
+均匀泵浦的连续面形仅有活塞，表中非零损失保留了网格误差。
+对角泵浦下，探针和接收模式同步改为对角分布时，相位损失降低。
+若只改变探针、保留均匀接收模式，则约 6.7% 的幅度失配损失远大于
+相位效应。仅为合成对照，不含实际校准及探测极限。
