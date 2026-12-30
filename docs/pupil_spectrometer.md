@@ -93,3 +93,62 @@ spectrum or characterize a physical instrument.
 每行为一个顶点的整数比例，必须与原谱形记录一起传递。留出不参与
 拟合，失配时预测仅供诊断。不同计数族须预分配总风险。三组合成
 例均达到宽度与覆盖要求，无新增实测。
+
+## Two photon response curves / 两路光子响应
+
+To calibrate with wavelength-dependent quantum efficiencies, supply
+photon_anchor_nm, the fixed vacuum wavelength at offset zero during
+calibration. Replace response in **every** row by efficiency_T and
+efficiency_C. Each is one [low,high] detection probability per knot
+for an incident photon, including the optical split and spectral
+detector response. Interpolate each end-to-end probability linearly.
+A product of separately interpolated filter transmission and quantum
+efficiency requires different integration. The total probability
+can be less than one. Require a strictly positive total lower bound
+at each knot, and enforce T+C ≤ 1 there. gain_ratio is the ratio of
+remaining spectrally flat multiplicative detection probabilities.
+The model uses photon events, with no analog multiplication or
+read noise. Source shape transfer to a new condition requires its
+own stability evidence.
+
+For a given normalized source **power** density P(λ), the photon
+event means before the flat gain factor are proportional to
+
+    t = ∫ λ P(λ) ηT(λ) dλ     c = ∫ λ P(λ) ηC(λ) dλ
+
+The common factor 1/(hc) cancels in f = t/(t+c). On a half-hat
+from node i to j write λ = a + dx z, η = b + dy z with z in [0,1].
+The normalized density 2(1−z) gives mean λη equal to
+ab + (a dy + b dx)/3 + dx dy/6. Sum these terms by segment length.
+Use the lower T and upper C to minimize f, the opposite to maximize,
+clipping upper efficiency by one minus the opposite lower. Here
+observed and predicted shares refer to the fraction of **detected
+photons before the flat response ratio**. This differs from an
+optical power split.
+
+Cross-multiplying a share ceiling H gives (1−H)t − Hc ≤ 0 and
+likewise for the floor. Hence the feasible source masses still
+form a polytope. Each held fraction is linear-fractional with
+positive denominator and takes extrema at vertices. The returned
+profile still describes input power.
+
+Run `python benchmarks/pupil_spectrometer.py --photons` for
+[the fixed synthetic test](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8223486981).
+
+| True held fraction | Prediction | Predicted film T | Using ideal complementary filters |
+|---:|---:|---:|---|
+| .64730 | .63750–.65502 | .054964–.055104 | fit mismatch |
+| .51220 | .50280–.52386 | .055624–.055825 | holdout mismatch |
+| .53457 | .53094–.54356 | .053935–.054030 | fit mismatch |
+
+All three references and witness checks pass and increasing held T by
+50,000 rejects each case. The last column changes both spectral
+detection curves and the photon conversion. It cannot isolate either
+contribution alone. These are synthetic detectors.
+
+提供固定锚点 photon_anchor_nm，并将每行 response 替换为 efficiency_T
+和 efficiency_C。分别给各节点光子被两路检出的概率硬区间，已经包含
+分光和探测谱响应。假定两路总效率不超过一，端到端效率各自线性插值。
+增益比仅代表其余光谱平坦的相对检出率。源仍按功率归一，计数积分
+要乘真空波长，输出份额指额外增益前的检出光子比例。三组合成例均
+通过，强行当作理想互补分光会两例拟合失配、一例留出失配。

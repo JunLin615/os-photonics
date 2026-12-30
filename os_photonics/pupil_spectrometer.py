@@ -47,27 +47,67 @@ def _masses(cuts, n):
     return [(*v[:n-1],1-sum(v)) for v in _vertices(cuts)]
 
 
-def _bounds(row, offsets, threshold):
-    if (set(row) != {"id","T","C","split","response","gain_ratio"} or
+def _photons(offsets, efficiency, anchor):
+    # For a triangular basis on a half-segment the normalized moments
+    # of t in [0,1] with density 2(1-t) are E[t]=1/3 and E[t²]=1/6.
+    # Integrate wavelength times detection probability, up to hc.
+    values = []
+    for i,x in enumerate(offsets):
+        mass = area = F(0)
+        for j in (i-1,i+1):
+            if 0 <= j < len(offsets):
+                dx = offsets[j]-x
+                a = anchor+x
+                b = efficiency[i]
+                dy = efficiency[j]-b
+                mass += abs(dx)*(a*b+(a*dy+b*dx)/3+dx*dy/6)
+                area += abs(dx)
+        values.append(mass/area)
+    return values
+
+
+def _bounds(row, offsets, threshold, anchor):
+    fields = {"id","T","C","split","gain_ratio"}
+    fields.update({"response"} if anchor is None else {"efficiency_T","efficiency_C"})
+    if (set(row) != fields or
             any(type(k) is not int or not 0 <= k <= 10**12 for k in (row["T"],row["C"]))):
         raise ValueError("provide raw integers and one calibrated complementary pair")
-    response = [_interval(r) for r in row["response"]]
     g,h = _interval(row["gain_ratio"])
-    if len(response)!=len(offsets) or any(x<0 or y>1 for x,y in response) or g<=0:
-        raise ValueError("expected a positive gain and one bounded response per knot")
+    if g <= 0:
+        raise ValueError("expected positive gain")
     a,b = map(F,_conditional(row["T"],row["C"],threshold))
     lo,hi = a/(a+(1-a)*h),b/(b+(1-b)*g)
-    lower,upper = (_coefficients(offsets, side) for side in zip(*response))
-    planes = [_plane(lower,hi), _plane([-x for x in upper],-lo)]
-    return lower,upper,planes,_span([lo,hi])
+    if anchor is None:
+        response = [_interval(r) for r in row["response"]]
+        if len(response)!=len(offsets) or any(x<0 or y>1 for x,y in response):
+            raise ValueError("expected one bounded response per knot")
+        t0,t1 = (_coefficients(offsets, side) for side in zip(*response))
+        c0,c1 = [1-x for x in t1],[1-x for x in t0]
+    else:
+        left,right = row["efficiency_T"],row["efficiency_C"]
+        if len(left)!=len(offsets) or len(right)!=len(offsets):
+            raise ValueError("expected two efficiencies per knot")
+        curves = []
+        for x,y in zip(left,right):
+            l,r = _interval(x)
+            s,t = _interval(y)
+            if min(l,s)<0 or max(r,t)>1 or not 0<l+s<=1:
+                raise ValueError("require passive efficiencies and a positive total floor")
+            # Ratio extrema choose the lowest complementary endpoint.
+            curves.append((l,min(r,1-s),s,min(t,1-l)))
+        t0,t1,c0,c1 = (_photons(offsets,side,anchor) for side in zip(*curves))
+    planes = [_plane([(1-hi)*x-hi*y for x,y in zip(t0,c1)],F(0)),
+              _plane([lo*y-(1-lo)*x for x,y in zip(t1,c0)],F(0))]
+    return (t0,c1),(t1,c0),planes,_span([lo,hi])
 
 
-def _dot(values, point):
-    return sum(a*b for a,b in zip(values,point))
+def _share(curves, point):
+    t,c = (sum(a*b for a,b in zip(values,point)) for values in curves)
+    return t/(t+c)
 
 
 def compare(*, source, kind, offsets_nm, frames, alpha, simultaneous, independent_dark_free,
-            unsaturated, fixed_shape, complete_support):
+            unsaturated, fixed_shape, complete_support, photon_anchor_nm=None):
     """Fit normalized source masses and predict held shares from raw pairs."""
     if (not isinstance(source,str) or not source.strip() or kind not in ("synthetic","measured")
             or not 1e-12 <= _number(alpha)<1):
@@ -77,6 +117,12 @@ def compare(*, source, kind, offsets_nm, frames, alpha, simultaneous, independen
                                          fixed_shape,complete_support)):
         return dict(report,status="unresolved",reason="count or spectral assumptions")
     offsets = list(map(_number,offsets_nm))
+    anchor = None
+    if photon_anchor_nm is not None:
+        anchor = _number(photon_anchor_nm)
+        if anchor<=0 or any(anchor+x<=0 for x in offsets):
+            raise ValueError("positive calibration wavelengths required")
+        report["photon_anchor_nm"] = photon_anchor_nm
     n = len(offsets)
     if not 2<=n<=4 or any(x>=y for x,y in zip(offsets,offsets[1:])):
         raise ValueError("the 3D vertex solver supports 2–4 ordered knots")
@@ -90,7 +136,7 @@ def compare(*, source, kind, offsets_nm, frames, alpha, simultaneous, independen
         key = row["id"]
         if not isinstance(key,str) or not key.strip() or key in observed:
             raise ValueError("require unique IDs")
-        lo,hi,planes,observed[key] = _bounds(row,offsets,threshold)
+        lo,hi,planes,observed[key] = _bounds(row,offsets,threshold,anchor)
         if row["split"] == "fit":
             fit.extend(planes)
         else:
@@ -102,7 +148,7 @@ def compare(*, source, kind, offsets_nm, frames, alpha, simultaneous, independen
     joint = fit.copy()
     predictions = []
     for key,lo,hi,planes in held:
-        span = _span([_dot(side,v) for v in vertices for side in (lo,hi)])
+        span = _span([_share(side,v) for v in vertices for side in (lo,hi)])
         predictions.append(dict(id=key,share=span,not_excluded=bool(_masses(fit+planes,n))))
         joint.extend(planes)
     accepted = _masses(joint,n)
