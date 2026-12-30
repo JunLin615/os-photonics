@@ -20,12 +20,8 @@ jobs:
           pdf=get("https://ndownloader.figshare.com/files/35713108",5630067)
           assert hashlib.md5(pdf).hexdigest()=="9337d18cd5d07089bbb8c33e990d83b5"
           if not shutil.which("pdftotext"):
-              subprocess.run(["pip","install","pypdf"],check=True)
-          if not shutil.which("pdftotext"):
-              import pypdf
-              s="\n".join(p.extract_text() for p in pypdf.PdfReader(io.BytesIO(pdf)).pages)
-          else:
-              s=subprocess.check_output(["pdftotext","-layout","-","-"],input=pdf).decode()
+              subprocess.run(["sudo","apt-get","install","-y","poppler-utils"],check=True)
+          s=subprocess.check_output(["pdftotext","-layout","-","-"],input=pdf).decode()
           for i,line in enumerate(s.splitlines()):
               if 81<=i<=84 or 228<=i<=248: print("OUT",i,repr(line.strip()))
           import urllib.request as u, json, io, zipfile,hashlib
