@@ -84,3 +84,19 @@ else:
     a,b = [float(F(v)) for v in result["sampled_extrema_W"]]
     assert 0<low<=a<=b<=high
     print("Single calibration witnesses and dual bounds checked")
+from os_photonics.pupil_shape import Study as Shape
+probe = Shape(**sample)
+anchor = probe.fit["witness"]
+point = {key:float(F(anchor[key])) for key in ("amplitude","slope","curvature")}
+inputs = dict(args,swap=dict(swap,visibility=[.33,.34]),point=point,coefficients=[0,0,0])
+tested = probe.probe(**inputs)
+assert tested["status"]=="witnessed"
+assert tested["joint_at_witness"]==matched["joint_at_witness"]
+try:
+    probe.probe(**dict(inputs,coefficients=[.01,0,0]))
+except ValueError:
+    pass
+else:
+    raise AssertionError("unconstrained standard perturbation")
+assert probe.probe(**dict(inputs,point=dict(point,amplitude=9)))["status"]=="point_mismatch"
+print("Calibration null and fixed response checked")

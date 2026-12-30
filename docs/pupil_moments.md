@@ -1186,3 +1186,46 @@ assumes the quadratic response model between standards.
 无衰减、漂移 40 ppm 一例失败，拟合预测 −14.88 至 24.81 µW。
 合成真值均覆盖，24 个留出交换份额预测宽不超过 0.01。这里假设
 标准之间的响应满足二次模型。
+
+### Detector shape between standards / 标准点之间的响应形状
+
+```sh
+python benchmarks/pupil_shape.py
+python benchmarks/pupil_shape.py --example | python -I -m os_photonics.pupil_shape
+```
+
+Add point (amplitude, slope and curvature) and coefficients to
+pupil_common inputs. The latter are in ascending powers of normalized
+wavelength offset x. Add this polynomial of degree 2–8 (allowing
+leading zeros) to the quadratic photon response. The correction
+must vanish at **every** standard including holdouts. The code
+checks passivity over |x| ≤ 1 with a derivative bound between 65
+sample points. It integrates the perturbed response against the
+meter and swap kernels, then tests joint counts at this one point.
+The outside response and analyzer commands stay fixed. A supported
+nominal readout is required. An empty slice or unresolved result
+cannot exclude other shapes.
+
+在共同谱输入上增加 point（幅度、斜率、曲率）和 coefficients
+（归一化波长偏移 x 的幂次升序，3–9 项）。扰动需在所有标准点
+含留出上为零，用导数界和 65 个点验证被动性。扰动同时进入谱仪
+与交换响应积分，保持带外响应和指令固定。需先有可计算的标称读出。
+空切片或未决只针对指定候选。
+
+The [synthetic shape challenge](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228404593)
+retains the 10¹⁰ reference exposures. At the true quadratic point
+add 0.032 x(x−½)(x²−1). The four standards have identical ideal
+responses. In each of the four swap settings we now find a joint
+power deviation of −85.17 µW while the unperturbed spectrum allows
++12.81 µW. The original quadratic prediction passes three of those
+settings. These alternate shapes fall outside its assumptions.
+Independent quadrature and floating LP screening find 24, 25, 21,
+21 possible shapes out of 25 (full then attenuated, stable then
+drifting). Only the baseline and selected extreme candidates are
+replayed with rational cuts. A screening failure is inconclusive.
+
+在每线参考期望 10¹⁰ 下加入 0.032 x(x−½)(x²−1)。四个标准读数的
+理论响应均不变。四组设置都可找到 −85.17 µW 的联合见证，而原模型
+允许 +12.81 µW。原来通过的三项依赖二次模型。独立求积和浮点线性
+规划筛选各 25 个形状，依次有 24、25、21、21 个候选。只对零扰动和
+选中的极值候选作有理回放，筛选未通过不代表已严格排除。

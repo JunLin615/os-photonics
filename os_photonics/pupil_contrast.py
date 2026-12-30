@@ -8,7 +8,7 @@ from .pupil_meter_lines import _integral
 from .sector_pupil import _number
 
 
-def _basis(nodes,axes,contrast):
+def _basis(nodes,axes,contrast,degree=2):
     a,b = map(_axis,axes)
     if sum(x*x for x in a)!=1 or any(x+y for x,y in zip(a,b)):
         raise ValueError("require antipodal pure Stokes states")
@@ -21,7 +21,7 @@ def _basis(nodes,axes,contrast):
         hat = [F(i==j) for j in range(len(nodes))]
         area = _integral(nodes,hat)
         for k in (0,1):
-            yield tuple(_integral(nodes,hat,y[k::2],*([nodes]*m))/area for m in (0,1,2))
+            yield tuple(_integral(nodes,hat,y[k::2],*([nodes]*m))/area for m in range(degree+1))
 
 
 def _model(offsets_nm,scale_nm,mixture_axes,slope,curvature,outside_totals):
