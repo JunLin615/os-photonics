@@ -66,9 +66,9 @@ def _observer(solver,stack,omega0_rad_fs,domega_rad_fs,spectrum,port,gate_fs,run
                     domega_rad_fs=domega_rad_fs,amplitudes=[scale(a) for a in spectrum],
                     gates_fs=[gate_fs]+([[a+d for a in gate_fs] for d in offsets] if timing else []))
 
-    def observe(states,timing=False):
+    def observe(states,timing=False,bins=False):
         out = []
-        batch = [request(s,timing) for s in states]
+        batch = [request(s,timing or bins) for s in states]
         for record in run(batch):
             result = record["result"]
             sample = result[port]
@@ -82,6 +82,12 @@ def _observer(solver,stack,omega0_rad_fs,domega_rad_fs,spectrum,port,gate_fs,run
                             gated=gate["energy_J_m"]/incident,gate_status=gate["status"],
                             warnings=result["warnings"],time_edge=sample["time_edge"],
                             frequency_edge=sample["frequency_edge"]))
+            if bins:
+                slots = sample["gates"][1:]
+                if any(g["status"]=="numerical_failure" for g in slots):
+                    raise ValueError("unresolved delayed gate")
+                out[-1]["slots"] = [g["energy_J_m"]/incident for g in slots]
+                out[-1]["slot_status"] = [g["status"] for g in slots]
             if timing and offsets:
                 out[-1]["trigger"] = _clock(sample,result["period_fs"],offsets)
         return out
@@ -198,9 +204,81 @@ def orthogonal_pair(*, solver, stack, source, omega0_rad_fs, domega_rad_fs,
                 independent_fraction=mean/total,range=[r["fraction"] for r in ends])
 
 
+def _median(vectors,weights):
+    """Geometric median dual and balanced, feasible primal Stokes vectors."""
+    def mean(rows,w=weights):
+        return [sum(a*b for a,b in zip(w,col)) for col in zip(*rows)]
+
+    def offset(center):
+        return [[x-y for x,y in zip(v,center)] for v in vectors]
+
+    # At a data point its subgradient is a ball of the coincident mass.
+    def trial(center):
+        rows = offset(center)
+        lengths = [hypot(*v) for v in rows]
+        mass = sum(w for w,d in zip(weights,lengths) if not d)
+        states = [[x/d if d else 0. for x in v] for v,d in zip(rows,lengths)]
+        residual = mean(states)
+        if mass and hypot(*residual)<=mass:
+            states = [v if d else [-x/mass for x in residual] for v,d in zip(states,lengths)]
+        else:
+            scale = 1+hypot(*residual)
+            states = [[(x-y)/scale for x,y in zip(v,residual)] for v in states]
+        dual = _dot(weights,lengths)
+        inner = sum(w*_dot(v,s) for w,v,s in zip(weights,rows,states))
+        return dual,inner,states
+
+    best = min((trial(v) for v in vectors),key=lambda r:r[0])
+    center = mean(vectors)
+    for _ in range(1024):
+        if best[0]-best[1]<=1e-12:
+            break
+        value = trial(center)
+        best = (min(best[0],value[0]),*max((value,best),key=lambda r:r[1])[1:])
+        distances = [hypot(*v) for v in offset(center)]
+        # Regularize only the iteration. Both bounds use original distances.
+        factors = [w/max(d,1e-14) for d,w in zip(distances,weights)]
+        center = mean(vectors,[x/sum(factors) for x in factors])
+    return best
+
+
+def delay_marginals(*, solver, stack, source, omega0_rad_fs, domega_rad_fs,
+                    spectrum, port, gate_fs, delays_fs, weights, run=solve):
+    """Known incident energy histogram and zero net Stokes polarization."""
+    _validate(source,port,spectrum)
+    if (not 1<=len(weights)<=64 or len(delays_fs)!=len(weights) or
+            any(type(x) not in (int,float) or not isfinite(x) for x in [*weights,*delays_fs])
+            or min(weights)<=0 or abs(sum(weights)-1)>1e-10):
+        raise ValueError("supply 1–64 finite pulse delays with positive weights summing to one")
+    weights = [w/sum(weights) for w in weights]
+    shifts = [-t for t in delays_fs]
+    probe = _observer(solver,stack,omega0_rad_fs,domega_rad_fs,spectrum,
+                      port,gate_fs,run,shifts)
+    checks = probe([_jones(s) for s in ([1,0,0],[-1,0,0],[0,1,0],[0,0,1])],bins=True)
+    total = (checks[0]["throughput"]+checks[1]["throughput"])/2
+    result = dict(source=source,port=port,gate_fs=gate_fs,delays_fs=delays_fs,
+                  weights=weights,throughput=total,basis_checks=checks,status="unresolved")
+    if total<1e-7:
+        return result
+    mean = 0.
+    gradients = []
+    for w,(p,s,u,v) in zip(weights,zip(*(r["slots"] for r in checks))):
+        base = (p+s)/2
+        mean += w*base
+        gradients.append([(p-s)/2,u-base,v-base])
+    dual,inner,states = _median(gradients,weights)
+    residual = hypot(*[_dot(weights,col) for col in zip(*states)])
+    if residual>1e-11 or max(hypot(*s) for s in states)>1+1e-11:
+        return result
+    return dict(result,status="bounded",independent_fraction=mean/total,
+                outer=[max(0.,(mean-dual)/total-1e-10),min(1.,(mean+dual)/total+1e-10)],
+                attained=[(mean-inner)/total,(mean+inner)/total],
+                upper_stokes=states,balance_error=residual)
+
+
 if __name__=="__main__":
     import json
     import sys
     query = json.load(sys.stdin)
-    method = orthogonal_pair if "delays_fs" in query else bounds
+    method = delay_marginals if "weights" in query else (orthogonal_pair if "delays_fs" in query else bounds)
     print(json.dumps(method(**query),allow_nan=False))

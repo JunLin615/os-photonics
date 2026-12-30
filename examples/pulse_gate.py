@@ -2,7 +2,7 @@
 from cmath import exp
 from math import pi
 from os_photonics import session
-from os_photonics.pulse_gate import bounds, orthogonal_pair
+from os_photonics.pulse_gate import bounds, orthogonal_pair, delay_marginals, _median
 
 
 def case(n):
@@ -79,3 +79,20 @@ with session() as run:
     same = orthogonal_pair(**dict(source,delays_fs=[0,0]),run=run)
     assert abs(same["range"][1]-same["range"][0])<1e-12
     print("Orthogonal pair",pair["throughput"],pair["range"],pair["independent_fraction"])
+
+    hist = delay_marginals(**source,weights=[.5,.5],run=run)
+    assert max(abs(a-b) for a,b in zip(hist["attained"],pair["range"]))<1e-10
+    q = dict(source,delays_fs=[10.,-10.,0.],weights=[.4,.4,.2])
+    three = delay_marginals(**q,run=run)
+    assert three["balance_error"]<1e-12
+    assert abs(three["attained"][1]-three["outer"][1])<1e-8
+    assert abs(three["attained"][1]-three["attained"][0]
+               -.8*(pair["range"][1]-pair["range"][0]))<1e-9
+    assert three["outer"][1]<.8
+    print("Delay histogram",three["outer"],three["attained"])
+    # Regular tetrahedron, shifted away from zero.
+    tetra = [[a+3,b-2,a*b] for a in (-1,1) for b in (-1,1)]
+    upper,lower,_ = _median(tetra,[.25]*4)
+    assert max(abs(r-3**.5) for r in (upper,lower))<1e-12
+    upper,lower,_ = _median([[0,0,0],[0,0,0],[1,1,0]],[.3,.4,.3])
+    assert max(abs(r-.3*2**.5) for r in (upper,lower))<1e-12
