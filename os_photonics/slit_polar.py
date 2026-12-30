@@ -247,7 +247,7 @@ def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,re
     lo,hi = center-radius+gain[0],center+radius+gain[1]
     if not isfinite(lo) or not isfinite(hi) or scale<=0:
         raise ArithmeticError("unresolved force arithmetic")
-    return dict(source=source,target=target,response=calibration,order=len(angles)-1,extinction_N=scale*ext,recoil_N=scale*recoil,
+    return dict(status="bounded",source=source,target=target,response=calibration,order=len(angles)-1,extinction_N=scale*ext,recoil_N=scale*recoil,
                 center_N=center,cost_N=cost,gain_shift_N=gain,conditional_N=[lo,hi],
                 sign="positive" if lo>0 else "negative" if hi<0 else "unresolved")
 

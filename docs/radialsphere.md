@@ -2531,3 +2531,28 @@ Fixing an incorrect .02° width rejected all twelve acquisitions.
 保留所有待查区域，所得外包不能证明可行。四区与左右合并两种分析均
 覆盖并判号 12/12，四区指向区间宽度始终小于 .0004°。错误固定 .02°
 宽度会判全部十二组不相容。
+
+### Installed polar examples / 安装后离线复算
+
+```sh
+python -I -m os_photonics --python-guide slit_polar_counts
+python -I -m os_photonics --python-example slit_polar | python -I -m os_photonics.slit_polar
+python -I -m os_photonics --python-example slit_polar_counts | python -I -m os_photonics.slit_polar_counts
+```
+
+Both installed examples use only the Python standard library. The first
+is the first row of `benchmarks/slit_polar.py --export`. The second
+uses `benchmarks/slit_polar_power.py --profile --export` with targets
+0, −i, .9999i, 1.0001i and +1 appended. The independent synthetic
+generators need NumPy, SciPy and Node. The packaged counts include
+32 detector bins, local energy, gain power and phase, incident ratio,
+quadratures, four spatial bins and both polarizations. They represent
+one acquisition. The stored alpha is its share of the twelve-case
+study. Check the overall status before reading `shared.conditional_N`
+or the individual target predictions. A bounded result can have an
+unresolved sign. Every prediction assumes an unchanged linear sphere.
+
+两份安装样例只用 Python 标准库。第一份从绝对复场误差盘求力，第二份
+从全套合成原始计数求力及五个反向光目标预测。复算输入生成器另需
+NumPy、SciPy 和 Node。先检查总体状态，再读共用标定条件力区间与逐项
+预测。区间有界仍可能无法判号。样例的风险是十二组中单次采集的份额。

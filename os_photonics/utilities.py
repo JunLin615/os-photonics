@@ -25,6 +25,8 @@ def _records():
             fine=dict(order=10,radial=14,polar=22,azimuth=45),
             limits=dict(force_N=1e-28,torque_Nm=1e-33,net_W=1e-18,heat_W=1e-18,
                         mode_l1_W=1e-20,balance_W=1e-18))),
+        "slit_polar": ("infer","radialsphere",None),
+        "slit_polar_counts": ("solve","radialsphere",None),
         "slit_counter": ("cycle","radialsphere",None),
         "slit_reference": ("calibrate","radialsphere",_reference_example()),
         "slit_monitor": ("solve","radialsphere",_monitor_example(force["study"])),
@@ -138,10 +140,10 @@ def guide(name=None):
     except ModuleNotFoundError:
         page = Path(__file__).resolve().parents[1]/"docs"/filename
     example = records[name][2]
-    if name=="slit_counter":
+    if name in ("slit_counter","slit_polar","slit_polar_counts"):
         # Keep all raw event counts out of unrelated guide lookups.
         example = json.loads(resources.files("os_photonics").joinpath(
-            "slit_counter_example.json").read_text(encoding="utf8"))
+            name+"_example.json").read_text(encoding="utf8"))
     return dict(catalog[name],example=example,markdown=page.read_text(encoding="utf8"))
 
 
