@@ -8,7 +8,7 @@ const product = ([a,b],[u,v]) => [a*u-b*v, a*v+b*u];
 const sum = xs => xs.reduce((a,b) => a+b, 0);
 const positive = x => Number.isFinite(x) && x > 0;
 
-module.exports = function pulse({stack, omega0_rad_fs, domega_rad_fs, amplitudes, spectral_moment, gates_fs}) {
+module.exports = function pulse({stack, omega0_rad_fs, domega_rad_fs, amplitudes, spectral_moment, gates_fs, fan}) {
   if (!stack || stack.incident !== undefined || stack.wavelength_nm !== undefined)
     throw Error("provide a film stack without incident waves or fixed wavelength");
   if (!positive(omega0_rad_fs) || !positive(domega_rad_fs) ||
@@ -117,6 +117,46 @@ module.exports = function pulse({stack, omega0_rad_fs, domega_rad_fs, amplitudes
     }
     centroid={source,input_fs,reflected:moment(reflected,"r"),transmitted:moment(transmitted,"t")};
   }
-  return {...(centroid?{centroid}:{}),period_fs, dt_fs, time_fs, bins, reference_planes_nm,
+  return {...(fan===undefined?{}:{fan:projectFan(fan,stack,bins,amplitudes,channel)}),
+    ...(centroid?{centroid}:{}),period_fs, dt_fs, time_fs, bins, reference_planes_nm,
     incident, reflected, transmitted, layer_J_m, absorbed_J_m, balance_error_J_m};
 };
+
+function projectFan(spec,stack,bins,amplitudes,channel) {
+  const {source,rays,x_nm}=spec??{};
+  if(typeof source!=="string"||!source.trim()||!Number.isFinite(x_nm)||
+     !Array.isArray(rays)||!rays.length||rays.length>64||
+     bins.length*rays.length*Math.max(1,stack.layers?.length??0)>16384||
+     rays.some(r=>!Number.isFinite(r?.angle_deg)||Math.abs(r.angle_deg)>=90||!positive(r.weight))||
+     new Set(rays.map(r=>r.angle_deg)).size!==rays.length)
+    throw Error("provide a sourced bounded fan of distinct directions and positive power weights");
+  const norm=sum(rays.map(r=>r.weight));
+  if(!positive(norm))throw Error("unresolved angular weights");
+  const weights=rays.map(r=>r.weight/norm);
+  const spectrum=[], layer_J_m=(stack.layers||[]).map(()=>0);
+  let reflected_J_m=0, transmitted_J_m=0, orthogonal_J_m=0;
+  for(const [k,{wavelength_nm}] of bins.entries()){
+    const energy=abs2(amplitudes[k]);
+    const fields=rays.map(({angle_deg},i)=>{
+      const p=filmports({...stack,wavelength_nm,angle_deg});
+      const phase=tau*p.kx_over_k0*x_nm/wavelength_nm;
+      if(!(Math.abs(phase)<1e8))throw Error("unresolved lateral phase");
+      const e=energy*weights[i];
+      reflected_J_m+=e*abs2(p.S[0][0]);
+      transmitted_J_m+=e*abs2(p.S[1][0]);
+      p.layer_W_m.forEach((v,j)=>{layer_J_m[j]+=e*v;});
+      return product(p.S[1][0],[Math.cos(phase),Math.sin(phase)]);
+    });
+    // Overlap with the incident angular mode translated to x at the
+    // exit plane. Compute the rejected norm without subtracting totals.
+    const t=[0,1].map(j=>sum(fields.map((a,i)=>weights[i]*a[j])));
+    spectrum.push(product(amplitudes[k],t));
+    orthogonal_J_m+=energy*sum(fields.map(([a,b],i)=>weights[i]*abs2([a-t[0],b-t[1]])));
+  }
+  const received=channel(spectrum);
+  const balance_error_J_m=sum(amplitudes.map(abs2))-reflected_J_m-transmitted_J_m-sum(layer_J_m);
+  const projection_error_J_m=transmitted_J_m-received.energy_J_m-orthogonal_J_m;
+  if(!Number.isFinite(balance_error_J_m+projection_error_J_m))throw Error("unresolved angular energies");
+  return {source,rays,x_nm,weights,received,orthogonal_J_m,reflected_J_m,transmitted_J_m,
+    layer_J_m,balance_error_J_m,projection_error_J_m};
+}

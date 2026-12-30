@@ -187,3 +187,52 @@ print(solve(case)["result"]["transmitted"]["gates"])
 0.5+1/π 和 0.5−1/π J/m，丢弃相干项会得到相同的 0.5 J/m。
 若低频为 x、高频为 y 偏振，0–10 fs 的积分 V 为 +1/π J/m，
 对调偏振则反号。整周期积分 V 为零。示例能量为归一化合成值。
+
+### Translated angular mode / 平移后的角谱接收模式
+
+```python
+from os_photonics import solve
+from math import pi, sqrt
+q = dict(task="pulse", stack=dict(substrate_n=1,polarization="s",angle_deg=60,
+         layers=[dict(n=1,thickness_nm=2997.92458)]), omega0_rad_fs=3,
+         domega_rad_fs=pi/40, amplitudes=[[1e-8,0]]*16, gates_fs=[[17.5,22.5]],
+         fan=dict(source="synthetic",x_nm=2997.92458*sqrt(3),
+                  rays=[dict(angle_deg=60,weight=3),dict(angle_deg=0,weight=1)]))
+r = solve(q)["result"]
+print(r["transmitted"]["peak_time_fs"],r["fan"]["received"]["peak_time_fs"])
+print(r["fan"]["received"]["gates"],r["fan"]["orthogonal_J_m"])
+```
+
+The ordinary output still refers to the single stack angle at x=0.
+The separate fan result describes the **same incident pulse energy**
+distributed coherently over distinct, mutually orthogonal power ports.
+Do not add the two results. Supply positive relative power weights and
+signed external angles fixed across frequency. For each frequency,
+project onto a copy of the input angular mode at the exit translated
+by x_nm along the interface. The resulting multiplier is the weighted
+mean of t exp(i kx x), using each direction's power-normalized
+transmission and conserved tangential wave number. The positive sign
+is for exp(−iωt). A single angular channel has an arbitrary phase origin,
+so x specifies the receiver's spectral phase reference as well as position.
+
+Fan energies refer to the full period. Orthogonal transmitted energy
+is the weighted variance of the complex multipliers times input bin
+energy, summed over bins. Report it separately from reflection and
+layer heating. Gates and envelope times apply to the projected channel.
+Any top-level spectral moment still applies only to the single stack angle.
+Limit the fan to 64 directions and 16384 bin × direction × layer products
+(count an empty stack as one layer). This is a discrete mode contract.
+No continuous angular convergence, finite-aperture propagation, detector
+dynamics or suppression of periodic wraparound is implied.
+
+Here d/c = 10 fs. The 60° plane wave has d cos(60°)/c = 5 fs phase
+delay at fixed x. Moving the reference to x = d tan(60°) adds 15 fs.
+The normal channel still arrives at 10 fs. Their separation is two
+time bins, so equal spectral amplitudes make the delayed combs
+orthogonal over one period. The receiver takes (3/4)²+(1/4)² = 5/8
+of the energy. Its gate receives approximately 7.002e−16 J/m.
+
+上述离散方向视为正交功率端口，接收模式与入射角谱匹配，在出射面沿 x 平移。
+各方向先乘横向相位再相干相加。顶层保留固定 x 的单角度对照，两组结果不能相加。
+真空例中主峰由 5 fs 移到 20 fs，正入射分量在 10 fs 到达。未被接收的
+3/8 能量仍在透射侧。合成例未模拟有限孔径和真实探测器。
