@@ -315,7 +315,7 @@ The comparison checks angular integration at fixed moments. It gives
 no bound on spatial error or a local force distribution.
 
 Run `python examples/sphere_momentum.py`. At 532 nm in the synthetic
-150 nm radius sphere case of [shellgrid](shellgrid.md), centroid
+150 nm radius sphere case of [shellgrid](shellgrid.md), second-moment shifted
 dipoles with the constant-density correction give −6.875, −8.208,
 −8.472 and −8.460 times 10⁻²⁰ N for 3 through 6 cells across. The
 multipole reference gives −7.9965 times 10⁻²⁰ N. This model recovers
@@ -326,3 +326,46 @@ general sign guarantee or attribution to a single correction.
 同一前向辐照度为两个方向消光项的归一化基准。两项按传播方向
 带符号相加，并扣除散射动量。解析偶极对与远场角积分使用同一组
 偶极矩，二者接近不能排除空间离散误差。
+
+
+### Linear density control / 线性密度对照
+
+For a homogeneous sphere with kR≤4 set sphere.linear_correction=true
+to additionally match the real principal-value kernel on densities
+linear in position. This optional diagnostic is **off** by default.
+The sites use the second-moment shifts described above. The imaginary
+kernel, radiation reaction and far-field integration are unchanged.
+No extra unknowns. The update uses nine real vector columns per site.
+
+In pitch units put K=kR, q=k|r|, P=cos K+K sin K and
+Q=P−K² cos K/3. For the real scalar Green function cos(ks)/s,
+the convolution over the sphere with density r′_l is
+
+    (4π/k²) r_l [3 Q j1(q)/q − 1].
+
+The particular solution follows from the Helmholtz equation. The
+regular l=1 solution is fixed by the gradient at the origin. Integration
+by parts gives the constant-density integral at zero minus the sphere
+surface term 4πR² cos K/3. Apply k²I+Hessian and subtract r_l times
+the constant-density dyadic. The contact terms cancel. This gives
+the integral for the difference r′_l−r_l. Independently integrate along
+rays to the spherical boundary in `node tests/voxeliter.cjs`.
+
+Let X be the nine moment columns f_i r_il e_n, f_i the fill, and
+D the corresponding dual columns r_il e_n / Σ_i f_i r_il².
+Cubic symmetry gives DᵀX=I. Let Y be the discrete real pair action
+on the differences minus the exact integral. The projected XᵀY is
+symmetric by pair reciprocity and cubic symmetry of the spherical
+samples. With Z=Y−D XᵀY/2 the real symmetric left-hand update
+ZDᵀ+DZᵀ maps X to Y and annihilates constant densities by parity.
+
+In the 150 nm example, at six cells across the absorption cross
+section improves from 10615.47 to 10815.89 nm² against 10894.28.
+Signed extinction difference improves from −36908.70 to −36550.45
+against −35380.73 nm². But the scattered first moment changes from
+−11546.54 to −9950.70 against −11407.82 nm². The force error grows
+from 5.8% to 11.0%. Exactness for more test densities cannot replace
+independent comparisons of the output quantities.
+
+线性修正使用实对称低秩更新，保持辐射与材料耗散核。六格例子里吸收和
+消光差更准，散射一阶矩反而偏离，导致合力误差增大。此选项只作对照。

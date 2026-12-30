@@ -78,3 +78,38 @@ for (const key of ['extinction_nm2','scattering_nm2','absorption_nm2']) {
   near(one.momentum.longitudinal_N,one.extinction_nm2*1e-15/299792458,1e-34)
   check(!iterate({...q,max_iterations:0}).momentum)
 }
+
+// Integrate G_xy(r'-r)*(z'-z) and G_xx(r'-r)*(x'-x) on rays
+// from the first point. The density difference removes the singularity.
+{
+  const k=1.3,f=Math.PI/6
+  const sites=Array.from({length:8},(_,i)=>({
+    point:[0,1,2].map(j=>.5+((i>>j)&1?-.35:.35)),fill:f}))
+  const H=require('../os_photonics/sphereLinear.cjs')(sites,k,2)
+  const polar=iterate.quadrature(24),radial=iterate.quadrature(10)
+  const A=t=>(t*t-1)*Math.cos(t)-t*Math.sin(t)
+  const B=t=>(3-t*t)*Math.cos(t)+3*t*Math.sin(t)
+  for(const [m,n,l] of [[0,0,0],[0,1,1],[0,1,2]]){
+    let exact=0,discrete=0
+    const p=new Float64Array(48),y=p.slice()
+    sites.forEach(({point},i)=>{
+      p[6*i+2*n]=f*(point[l]-.5)
+      if(!i)return
+      const u=point.map(v=>v-.85),r=Math.hypot(...u)
+      discrete+=f*u[l]*(A(k*r)*(m===n)+B(k*r)*u[m]*u[n]/(r*r))/r**3
+    })
+    H(p,y)
+    for(const {mu,weight} of polar)for(let j=0;j<48;j++){
+      const s=Math.sqrt(1-mu*mu),phi=2*Math.PI*j/48
+      const u=[s*Math.cos(phi),s*Math.sin(phi),mu]
+      const b=.35*(u[0]+u[1]+u[2])
+      const length=Math.sqrt(b*b+1-3*.35**2)-b
+      for(const v of radial){
+        const t=k*length*(v.mu+1)/2
+        exact+=weight*2*Math.PI/48*v.weight*length/2*u[l]*
+          (A(t)*(m===n)+B(t)*u[m]*u[n])
+      }
+    }
+    near(discrete-y[2*m],exact,1e-11)
+  }
+}

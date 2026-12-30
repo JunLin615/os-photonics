@@ -182,7 +182,7 @@ with session() as run:
         print("Born check",chi,*values,error)
 
 
-    # Compare with centroid dipoles and constant-density row correction.
+    # Compare with second-moment shifted dipoles and constant-density row correction.
     # Use the sphere geometry independently of the stepped cube model.
     exact = run([dict(beams,task="mie",radius_nm=150,n=[1.5,.01])])[0]["result"]["standing"]
     target = exact["longitudinal_N"]
@@ -194,5 +194,21 @@ with session() as run:
         actual = force["longitudinal_N"]
         assert actual<0 and abs(actual/target-1)<(.15 if count==3 else .06)
         assert force["recoil_grid_change_N"]<1e-30
-        print("Centroid force",count,target,actual,actual/target-1,
+        print("Shifted-site force",count,target,actual,actual/target-1,
               out["absorption_nm2"]/exact["absorption_nm2"]-1)
+
+        if count in (4,6):
+            other = run([dict(beams,task="voxeliter",
+                              sphere=dict(sphere,linear_correction=True))])[0]["result"]
+            assert other["status"]=="converged"
+            def split(m):
+                a,b = m["extinction_by_wave_nm2"]
+                z = m["scattered_first_nm2"]
+                return a-b,z[2] if isinstance(z,list) else z
+            e,j = split(exact)
+            base,trial = split(force),split(other["momentum"])
+            assert abs(trial[0]-e)<abs(base[0]-e) and abs(trial[1]-j)>abs(base[1]-j)
+            assert abs(other["absorption_nm2"]-exact["absorption_nm2"])<abs(
+                out["absorption_nm2"]-exact["absorption_nm2"])
+            print("Linear correction",count,base,trial,(e,j),other["absorption_nm2"],
+                  other["momentum"]["longitudinal_N"])
