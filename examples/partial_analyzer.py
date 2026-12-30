@@ -227,3 +227,41 @@ assert polar["status"]=="holdout_mismatch" and polar["joint_witness"] is None
 assert stationary(**fixed,readings=[*records,dict(records[0],T=[181,181])])["status"]=="fit_mismatch"
 assert stationary(**fixed,readings=[dict(records[0],saturated=True),records[1]])["status"]=="unresolved"
 print("Stationary polarization",polar["status"])
+
+# Same synthetic drift, now with contemporaneous relative flux information.
+from os_photonics.analyzer_state import monitored
+
+
+def monitor_frame(row,low,high):
+    return dict(row,monitor=[low,high],synchronous=True)
+
+
+optical = dict(source="synthetic synchronous monitor",monitor_per_T=[.5,2],gain_ratio=1)
+references = [monitor_frame(row,200,200) for row in fit]
+increased = monitor_frame(frame([0,1,0],120,120,"holdout"),230,250)
+tracked = json.loads(subprocess.check_output(
+    [sys.executable,"-I","-m","os_photonics.analyzer_state"],
+    input=json.dumps(dict(optical,readings=references+[increased])),text=True))
+assert tracked["status"]=="not_excluded" and tracked["holdout"][0]["share"]==span
+assert tracked["joint_witness"]["monitor_per_T"]==1
+assert tracked["joint_witness"]["frames"][-1]["monitor"]==[240,240]
+wrong = monitored(**optical,readings=references+[dict(increased,monitor=[199,201])])
+assert wrong["status"]=="holdout_mismatch"
+late = monitored(**optical,readings=references+[dict(increased,synchronous=False)])
+assert late["status"]=="unresolved"
+
+# Q=0 from fit. T and C would need two different flux values, each in
+# the allowed monitor interval. Only one true flux is available per frame.
+balanced = monitor_frame(frame([1,0,0],100,100),200,200)
+opposed = monitor_frame(frame([1,0,0],120,80,"holdout"),160,240)
+impossible = monitored(**optical,readings=[balanced,opposed])
+assert impossible["status"]=="holdout_mismatch"
+print("Synchronous monitor",tracked["status"],wrong["status"],impossible["status"])
+
+# A dark port can coexist with a positive monitor. Correct the second
+# port for a 2:1 gain ratio before comparing to the common monitor.
+dark_rows = [monitor_frame(frame([1,0,0],200,0),100,100),
+             monitor_frame(frame([-1,0,0],0,120,"holdout"),120,120)]
+pure = monitored(**dict(optical,gain_ratio=2),readings=dark_rows)
+assert pure["joint_witness"]["stokes_quv"]==[1,0,0]
+assert pure["joint_witness"]["monitor_per_T"]==.5

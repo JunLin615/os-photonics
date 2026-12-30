@@ -954,3 +954,47 @@ These tests do not recover a Mueller matrix or absolute watts.
 再用留出计数做单行及联合检验。示例两路读数同时由 100 升到 120，
 原始比例不变却不再相容。另一例各行单独相容，合起来偏振度超过一。
 均为合成对照，不能据此判定真实失配原因或更改原材料留出结论。
+
+### Synchronous total-flux monitor / 同步通量监视器
+
+For a reflected beam with varying brightness but fixed normalized Stokes
+vector, call `os_photonics.analyzer_state.monitored`. The module CLI selects
+this model when monitor_per_T is present. Use the same source, split and
+analyzer conventions as above. Each T and C interval now gives nonnegative
+dark-corrected signal counts. Specify an independently known positive
+gain_ratio (T/C), and a positive interval monitor_per_T for the single
+unknown monitor scale k, in monitor units per T signal count. Each row
+also supplies a positive dark-corrected monitor interval, synchronous
+true and saturated false for all three channels. The monitor must track
+the whole beam before the analyzer without polarization dependence.
+Timing mismatch or unknown clipping leaves the test unresolved.
+
+Multiply C counts by gain_ratio. Write [a,b] and [c,d] for T and scaled
+C, [L,H] for the monitor and f for the T share. One true monitor level
+M must satisfy
+
+    L ≤ M ≤ H,   ka ≤ Mf ≤ kb,   kc ≤ M(1−f) ≤ kd.
+
+The three intervals in M must intersect pairwise. Compare each port
+with the monitor by ka ≤ Hf, Lf ≤ kb and the two complementary
+inequalities. Comparing the ports gives a(1−f) ≤ df and cf ≤ b(1−f).
+All are linear in k and the Stokes vector, including f=0 or 1.
+Eliminate k by comparing lower and upper bounds as in the fixed-flux
+solver. Each witness returns one k and per-frame monitor intervals
+conditional on that k and polarization. They are not marginal bounds.
+
+In `python examples/partial_analyzer.py` the same synthetic change to
+(120,120) is compatible for a monitor interval [230,250], requiring
+M=240, and fails for [199,201]. At a forced half split, (120,80)
+would need two different monitor levels 240 and 160. Although each
+fits [160,240], no common level works. The optional SciPy comparison
+in `python benchmarks/analyzer_state.py` retains individual monitor
+levels as variables in the original detector equations. Neither
+test adds measured evidence or supplies calibration for the public
+ReS₂ sample.
+
+此模型允许亮度逐帧变化，要求偏振态不变，已知双路相对增益，
+三路给出扣暗后的信号区间。监视器需同步采集检偏前的总通量，
+标度跨帧共用。每帧两个检偏口必须对应同一真实监视读数。合成例中，
+固定占比一半时，双路分别需要 240 和 160，虽都落在监视区间内，
+联合仍然失败。这里未估计真实仪器增益或时间误差。

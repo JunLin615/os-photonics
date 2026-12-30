@@ -1,4 +1,4 @@
-"""One stationary reflected Stokes state and two shared detector calibrations."""
+"""A common reflected polarization with constant or monitored total flux."""
 from fractions import Fraction
 from math import isfinite
 
@@ -119,34 +119,99 @@ def _prediction(solve,axis,fit):
     return dict(share=ends,endpoints=witnesses)
 
 
+def _monitored_solver(records,scale):
+    # Let f and 1-f be the port shares. At one common unknown scale k,
+    # each port's corrected counts require k*low <= flux*f <= k*high.
+    # Enforce overlap with the monitor and with the other port.
+    bounds = [[(scale[0],_ZERO)],[(scale[1],_ZERO)]]
+    cuts = []
+    for axis,(a,b),(c,d),(low,high),_ in records:
+        # a*(1-f) <= d*f and c*f <= b*(1-f), also at f=0 or 1.
+        cuts.append((_add(_ZERO,axis,-(a+d)),d-a))
+        cuts.append((_add(_ZERO,axis,b+c),b-c))
+        for L,H,sign in ((a,b,1),(c,d,-1)):
+            if H:
+                q = low/(2*H)
+                bounds[0].append((q,_add(_ZERO,axis,sign*q)))
+            else:
+                cuts.append((_add(_ZERO,axis,sign),-1))
+            if L:
+                q = high/(2*L)
+                bounds[1].append((q,_add(_ZERO,axis,sign*q)))
+
+    def solve(extra=()):
+        while True:
+            state = _nearest([*extra,*cuts])
+            if state is None:
+                return None
+            k,a,u = max((q+_dot(w,state),q,w) for q,w in bounds[0])
+            limit,b,v = min((q+_dot(w,state),q,w) for q,w in bounds[1])
+            if k>limit:
+                cuts.append((_add(u,v,-1),b-a))
+                continue
+            frames = []
+            for axis,T,C,(low,high),i in records:
+                f = (1+_dot(axis,state))/2
+                for share,(L,H) in ((f,T),(1-f,C)):
+                    if share:
+                        low,high = max(low,k*L/share),min(high,k*H/share)
+                if low>high:
+                    raise ArithmeticError("inconsistent monitor witness")
+                frames.append(dict(index=i,monitor=[float(low),float(high)]))
+            return dict(stokes_quv=list(map(float,state)),monitor_per_T=float(k),
+                        frames=frames)
+    return solve
+
+
 def compare(*,source,full_T,full_C,dark_T,dark_C,readings):
     """Predict held analyzer shares for one stationary beam. See docs/res2.md."""
+    T,C = (_interval(full_T),_interval(dark_T)),(_interval(full_C),_interval(dark_C))
+    if min(T[0][0],C[0][0])<=0:
+        raise ValueError("full-beam signals must be positive")
+    return _compare(source,readings,lambda records:_solver(records,T,C))
+
+
+def monitored(*,source,monitor_per_T,gain_ratio,readings):
+    """Allow flux drift with a synchronous monitor and known relative gain."""
+    scale = _interval(monitor_per_T)
+    ratio = _interval([gain_ratio,gain_ratio])[0]
+    if min(scale[0],ratio)<=0:
+        raise ValueError("expected positive monitor scale and T/C gain ratio")
+    return _compare(source,readings,lambda records:_monitored_solver(records,scale),ratio)
+
+
+def _compare(source,readings,build,ratio=None):
     if (not isinstance(source,str) or not source.strip() or
             not isinstance(readings,list) or not 2<=len(readings)<=8 or
             {row["split"] for row in readings}!={"fit","holdout"}):
         raise ValueError("expected provenance and 2–8 fit and holdout rows")
-    T,C = (_interval(full_T),_interval(dark_T)),(_interval(full_C),_interval(dark_C))
-    if min(T[0][0],C[0][0])<=0:
-        raise ValueError("full-beam signals must be positive")
     fit,held = [],[]
     for i,row in enumerate(readings):
         if row.get("saturated") is not False:
             return dict(source=source,status="unresolved",index=i,reason="unknown or clipped counts")
         record = (_axis(row["analyzer_quv"]),_interval(row["T"]),_interval(row["C"]))
+        if ratio is not None:
+            if row.get("synchronous") is not True:
+                return dict(source=source,status="unresolved",index=i,reason="unsynchronized monitor")
+            axis,T,C = record
+            monitor = _interval(row["monitor"])
+            if monitor[0]<=0 or min(T[0],C[0])<0:
+                raise ValueError("expected positive monitor and nonnegative corrected signals")
+            record = (axis,T,tuple(ratio*x for x in C),monitor,i)
         if row["split"]=="fit":
             fit.append(record)
         else:
             held.append((i,record))
-    solve = _solver(fit,T,C)
+    solve = build(fit)
     witness = solve()
     if witness is None:
         return dict(source=source,status="fit_mismatch")
     predictions = []
     for i,record in held:
         predicts = _prediction(solve,record[0],witness)
-        single = _solver(fit+[record],T,C)()
+        single = build(fit+[record])()
         predictions.append(dict(index=i,not_excluded=single is not None,**predicts))
-    joint = _solver(fit+[row for _,row in held],T,C)()
+    joint = build(fit+[row for _,row in held])()
     return dict(source=source,status="not_excluded" if joint else "holdout_mismatch",
                 fit_witness=witness,holdout=predictions,joint_witness=joint)
 
@@ -154,4 +219,6 @@ def compare(*,source,full_T,full_C,dark_T,dark_C,readings):
 if __name__=="__main__":
     import json
     import sys
-    print(json.dumps(compare(**json.load(sys.stdin)),allow_nan=False))
+    args = json.load(sys.stdin)
+    method = monitored if "monitor_per_T" in args else compare
+    print(json.dumps(method(**args),allow_nan=False))
