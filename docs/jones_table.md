@@ -479,3 +479,25 @@ These budgets require independent justification for any instrument.
 探针增益区间上求二次式范围，最后只除一次共同倍率。九对幅值
 采样及其相位极值全部覆盖，384 项中 316 项排零。锁死查询态后
 前三量 288 项全漏，16 项可能反号的轴力被漏掉。预算均为假定。
+
+### Unequal reference powers / 不同参考功率
+
+For gain_intervals() and gain_predictions(), `power_ratio` may
+also be a list or tuple of one known value in [0, 1) per anchor.
+Interpolate the products of power and gain. At zero power the
+optical term vanishes while the additive drift remains.
+
+Run `python benchmarks/jones_gain_ratio.py <shutter.jsonl` for
+the independent ±7% signal gain study. The original ratio 0.875
+and switching only the last anchor to zero each leave 32 matrices
+unresolved under local interpolation. Changing only the first ratio
+to 0.5, only the first to zero, or all to zero covers 32/32 matrices
+and 64/64 queries each. The known-state calculation excludes zero
+16, 24 and 55 times respectively. This assumes unchanged drift
+and noise budgets even in the dark.
+
+各锚点可指定不同的已知功率比，按功率比乘增益后插值。
+独立增益 ±7% 时，全用 0.875 或只将最后一个锚点置零，局部插值
+各有 32 个矩阵未决。仅首项降至 0.5、仅首项置零、全置零各覆盖
+全部矩阵及 64 项留出，已知态分别排零 16、24、55 项。暗态仍用
+同一漂移及读数预算，这是假设。
