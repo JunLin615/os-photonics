@@ -17,3 +17,28 @@ for bad in (dict(margin=-1),dict(offset_limit_deg=50),
     except ValueError:
         continue
     raise AssertionError("accepted invalid projection")
+
+from os_photonics.slit_family import transport
+from subprocess import check_output
+import sys
+import json
+
+options = {k:q[k] for k in ("wavelength_nm","radius_nm","n","max_order","radius_error_nm",
+                             "index_radius","slit_half_deg","offset_limit_deg")}
+options["wavelength_nm"] = 400
+options["design"] = [{k:v for k,v in row.items() if k!="observed"} for row in q["readings"]]
+out = transport(**options)
+assert out["status"]=="computed" and out["rank"]==4
+assert out == json.loads(check_output([sys.executable,"-I","-m","os_photonics.slit_family"],
+                                      input=json.dumps(options),text=True))
+projected = [dict(row,weight=w) for row,w in zip(q["readings"],out["weights"])]
+cost = bound(**dict(q,wavelength_nm=400,readings=projected))["cost"]
+assert cost["index"] < 1e-15 and cost["offset"] < 1e-15
+try:
+    transport(**dict(options,design=q["readings"]))
+except ValueError:
+    pass
+else:
+    raise AssertionError("accepted observations")
+expanded = bound(**q,observation_error=2e-6,differential_gain=1e-6,differential_offset_deg=.00002)
+assert .00010338 < expanded["lower"] < .00010339
