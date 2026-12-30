@@ -74,8 +74,20 @@ def _basis(order,limits,sign,disks,energy):
     return row,errors
 
 
+def _geometry(limits,errors,l1):
+    """Bounds on displacement in cosine, using normalized solid-angle coordinates."""
+    a,b = map(_real,limits)
+    u,v = map(_real,errors)
+    if min(u,v)<0 or not 0<=a-u<=a+u<b-v<=b+v<=90:
+        raise ValueError("annular edge intervals must be ordered inside a hemisphere")
+    # At fixed normalized u the displacement is a convex interpolation
+    # between edge displacements. Its uniform average uses equal weights.
+    shifts = [radians(e)*sin(radians(t+e)) for t,e in zip(limits,errors)]
+    return fsum(shifts)/2+l1*max(shifts)
+
+
 def solve(*,annuli_deg,forward,backward,annular_l1=(0.,0.),annular_moments=(None,None),
-          annular_basis=None,**scan):
+          annular_basis=None,annular_edge_deg=((0,0),(0,0)),**scan):
     """Absolute S1 on normalized annular receivers, visible fields in scan units."""
     f,b = annuli_deg
     order = scan["order"]
@@ -99,6 +111,8 @@ def solve(*,annuli_deg,forward,backward,annular_l1=(0.,0.),annular_moments=(None
     if len(annular_l1)!=2 or len(annular_moments)!=2:
         raise ValueError("require two annular calibration records")
     pole_errors = []
+    if len(annular_edge_deg)!=2:
+        raise ValueError("require forward and backward edge budgets")
     if annular_basis is not None:
         if len(annular_basis)!=2 or any(v is not None for v in annular_moments):
             raise ValueError("expected two orthogonal calibration records only")
@@ -111,7 +125,9 @@ def solve(*,annuli_deg,forward,backward,annular_l1=(0.,0.),annular_moments=(None
         if pair is None:
             return dict(status="incompatible",reason="inconsistent annular moment bound")
         B.append(pair[0])
-        pole_errors.append(pair[1])
+        drift = _geometry(limits,annular_edge_deg[j],annular_l1[j])
+        # Markov inequality on [-1,1] for unit-norm Chebyshev modes.
+        pole_errors.append([e+m*m*drift for m,e in enumerate(pair[1])])
     modes = range(order+1)
     if len(B)<len(modes):
         return dict(status="unresolved",reason="insufficient angular samples")
