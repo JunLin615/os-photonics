@@ -802,3 +802,54 @@ not decrease monotonically. These are synthetic local comparisons.
 合成例中半径斜坡的三路导数在六、七、八格分别通过 0、2、3 路，
 横向斜坡共 9 路全过。此比较不限制有限变化的高阶余项，也不能用来
 推断力的方向。
+
+### Discrete receiver derivative / 离散接收导数
+
+For the actual voxel equations use NumPy and an installed package.
+
+```python
+from os_photonics import solve
+from os_photonics.site_sensitivity import receiver
+case = dict(task="voxeliter", wavelength_nm=532,
+            sphere=dict(radius_nm=142.08, diameter_cells=6, n=[1.5,.01]),
+            force_irradiance_W_m2=1000, counter=dict(amplitude=[0,1]))
+r = receiver(solve, case, direction=[1,0,0], analyzer=[0,0,-1])
+print(r["S"], r["dS_dn"].sum())  # derivative for a common index shift
+```
+
+Use a vacuum sphere without a defect probe. The same exp(−iωt)
+convention, direction, analyzer and S apply as above. This derivative
+is for fixed discrete sites, including the optical volume weight.
+It allows nonuniform site_indices, a translated sphere and a complex
+unit analyzer. A single receiver needs two converged solves, regardless
+of the number of site perturbations. The result gives ijk in solver
+order, points_nm, volumes_nm3, forward and reverse material E arrays,
+dS_deps per unit relative permittivity and dS_dn per unit complex
+index. Contract the latter with a complex change vector using @
+without conjugation. For intensity |S|² take 2 Re(conj(S) δS).
+
+For each site the inverse polarizability contains 4π/[V(ε−1)]
+plus terms independent of local index. The remaining interaction
+is complex symmetric. Differentiation therefore gives the product
+of the two material fields times −ik³V/(4π), including by continuity
+at zero contrast. The reverse wave has no counter beam. The original
+incident polarization normalization and origin are preserved.
+Finite solver tolerance still affects the two fields.
+
+Run `python -I tests/site_sensitivity.py` for a translated sphere
+with nonradial complex index changes. Run
+`OPENBLAS_NUM_THREADS=1 python benchmarks/site_gradient.py` for the
+[fixed comparison](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8222931986).
+All 18 discrete derivatives agree with centered differences within
+1.58e−9. Against the continuous reference, replacing both fields by
+exact samples at the same sites leaves pass counts unchanged. For
+the six-cell radial case at 135° the complex sampling error is
+0.00432+0.02252i. Replacing the incident field contributes
+−0.00050−0.00056i. Replacing the receiver contributes
+−0.00103−0.00045i. The remaining product has magnitude below 3e−6.
+
+固定几何和照明时，以原入射和反向接收两次求解得到逐点复灵敏度。
+返回顺序按 ijk 标识，包含每个积分体积，收缩时无需取共轭。采用偏心
+有损球和复检偏向量检查。18 路导数与同一离散系统中心差分一致，但
+对连续参考，换用精确场取样并未改善通过数。六格 135° 径向导数
+在场替换之前已超差。
