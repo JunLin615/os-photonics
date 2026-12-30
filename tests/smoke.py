@@ -2291,3 +2291,15 @@ answer = compare_beams(both)
 assert abs(answer["min"]["value"]-min(expected))<1e-12
 assert abs(answer["max"]["value"]-max(expected))<1e-12
 print("Shared response ratios",result["ratio"],answer["ratio"])
+
+scaled = json.loads('{"source":"synthetic","spectrum":{"kind":"synthetic","source":"table","rows":[{"polarization":"unpolarized","angle_deg":45,"wavelength_nm":532,"R":0,"T":0.45,"abs_error_R":0,"abs_error_T":0},{"wavelength_nm":580,"angle_deg":45,"polarization":"s","R":0.6,"abs_error_R":0}],"common_scale":{"source":"synthetic","range":[0.8,1.2]},"passive_bounds":true},"rays":[{"polarization":"s","angle_deg":45,"wavelength_nm":532,"band":"pump","power_W":1},{"polarization":"s","angle_deg":45,"wavelength_nm":580,"band":"pump","power_W":1}],"task":"beam"}')
+peak = solve(scaled)["result"]["bands"]["pump"]["peaks"]["transmitted"]
+assert abs(peak["scale"]-10/9)<1e-8
+assert 4/3<=peak["upper_W"]<4/3+1e-9
+shared["common_scale"] = scaled["spectrum"]["common_scale"]
+joint_scale = solve(dict(task="beam",source="synthetic",spectrum=shared,rays=two))["result"]
+limit = joint_scale["calibration"]["feasible_upper"]
+# The unused row at 580 nm also constrains this instrument's scale.
+assert abs(limit[0]-1/.93)<1e-9
+assert max(abs(v-w) for v,w in zip(joint_scale["comparison"]["ratio"],(2/3,1.2)))<1e-10
+print("Common scale",peak,limit)

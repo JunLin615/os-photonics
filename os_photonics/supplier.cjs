@@ -111,7 +111,7 @@ function compare(spec,bands,records,reports,summary) {
   return {...meta,status:'evaluated',ratio:[min.value,max.value],min,max}
 }
 
-module.exports=function supplier({spectrum,rays,source,summary}) {
+function supplier({spectrum,rays,source,summary}) {
   check(['measured','synthetic','fitted'].includes(spectrum.kind)&&spectrum.rows.length,
     'Use imported spectral intervals')
   const records=new Map(),bands=new Map()
@@ -171,3 +171,84 @@ module.exports=function supplier({spectrum,rays,source,summary}) {
     out.comparison=compare(spectrum.comparison,bands,records,out.bands,summary)
   return out
 }
+
+// A common positive calibration multiplier scales readings AND widths.
+// Feasible powers at g can always be scaled down by h/g for 0<h<=g.
+// In particular any shared power ratio can be realized at the lowest g.
+function calibrated(input) {
+  const {spectrum,rays}=input
+  const {source,range}=spectrum.common_scale??{}
+  check(typeof source==='string'&&source.trim()&&Array.isArray(range)&&range.length===2&&
+    range.every(Number.isFinite)&&range[0]>0&&range[0]<=range[1]&&range[1]/range[0]<=100,
+    'Expected sourced positive common scale interval, ratio at most 100')
+  const [low,high]=range
+  check((spectrum.rows.length+rays.length)*new Set(rays.map(r=>r.band)).size<=2048,
+    'Reduce calibration table or band count')
+  const cache=new Map()
+  function at(g,includeRatio=false) {
+    if(cache.has(g))return cache.get(g)
+    const rows=spectrum.rows.map(r=>{
+      const v={...r}
+      for(const key of ['R','T','abs_error_R','abs_error_T'])if(r[key]!=null) {
+        check(Number.isFinite(r[key])&&Number.isFinite(g*r[key]),'Invalid scaled reading')
+        v[key]=g*r[key]
+      }
+      return v
+    })
+    const table={...spectrum,rows}
+    if(!includeRatio)delete table.comparison
+    const result=supplier({...input,spectrum:table,summary:true})
+    cache.set(g,result)
+    return result
+  }
+  const base=at(low,true)
+  function feasible(g) {
+    try {at(g);return true}
+    catch(e) {
+      if(e instanceof RangeError&&['Contradictory recorded bounds','No passive completion',
+        'Inconsistent mean and polarized data'].includes(e.message))return false
+      throw e
+    }
+  }
+  let last=high,cap=high
+  if(!feasible(high)){
+    last=low
+    for(let i=0;i<48;i++){
+      const mid=(last+cap)/2
+      if(feasible(mid))last=mid
+      else cap=mid
+    }
+  }
+  const reports=[]
+  for(const [name,b] of Object.entries(base.bands)){
+    const W=b.incident_W
+    // A linear maximum over a slice of a convex polytope is concave
+    // in the slice coordinate. Include the uncollected complement.
+    function peak(field) {
+      const value=g=>{
+        const r=at(g).bands[name][field]
+        return field==='unaccounted_W'?W-r[0]:r[1]
+      }
+      let a=low,z=last
+      for(let i=0;i<64&&z-a>1e-11*low;i++){
+        const h=(z-a)/3
+        if(value(a+h)<value(z-h))a+=h
+        else z-=h
+      }
+      const g=value(a)>value(z)?a:z
+      const power=value(g)
+      // Scaling down bounds any remaining increase. Include the
+      // unresolved sliver at the upper feasibility edge as well.
+      const bound=Math.min(W,Math.max(value(a)*(z/a),value(last)*(cap/last))+2e-11*W)
+      return {scale:g,power_W:power,upper_W:bound}
+    }
+    const R=peak('reflected_W'),T=peak('transmitted_W'),C=peak('unaccounted_W')
+    const reflected_W=[b.reflected_W[0],R.upper_W],transmitted_W=[b.transmitted_W[0],T.upper_W]
+    reports.push([name,{...b,reflected_W,transmitted_W,unaccounted_W:[W-C.upper_W,b.unaccounted_W[1]],
+      reflection_bounds:reflected_W.map(x=>x/W),transmission_bounds:transmitted_W.map(x=>x/W),
+      peaks:{reflected:R,transmitted:T,collected:C}}])
+  }
+  return {...base,method:'common_scale',bands:Object.fromEntries(reports),
+    calibration:{source,range,feasible_upper:[last,cap],ratio_scale:low,evaluations:cache.size}}
+}
+module.exports=input=>input.spectrum.common_scale===undefined?supplier(input):calibrated(input)

@@ -143,3 +143,37 @@ corners against the returned extrema.
 同一波长、角度复用相同的 s 和 p 功率系数。返回两束输出瓦数之比。
 两个输入总功率不同时，如需比较透射率还要乘以分母束与分子束的
 入射功率比。分母可能为零时保留未定状态。
+
+### Shared power calibration / 共用功率标定
+
+Optional `spectrum.common_scale={"source":"synthetic reference","range":[0.8,1.2]}`
+multiplies all indicated R,T values **and their absolute errors** by
+one positive g. Use only with passive_bounds. This assumes the same
+gain for all recorded wavelengths and both channels, without additive
+offset. All rows constrain g, including unused wavelengths. The CSV
+importer still checks nominal row feasibility. The solver rejects
+inconsistent input at the lowest g.
+
+Every feasible assignment at g scales down to a feasible assignment at
+h≤g by multiplying even the unmeasured powers by h/g. Thus feasibility
+is a prefix of the interval, minimum collected powers occur at its
+left endpoint, and every jointly attainable power ratio occurs there
+too. The maximum of each linear objective on a fixed-g slice is concave
+because the constraints are jointly linear in g and the powers.
+Bisect the upper feasibility edge, then use ternary search separately
+for maxima of R,T and R+T. For any retained interval [a,b] the value
+at a times b/a bounds the maximum. Include the narrow uncertain
+feasibility edge. Results use ordinary floating-point arithmetic and
+the nominal passive feasibility tolerance, without directed rounding.
+Peak locations are candidates. They need not coincide. Reports are
+band aggregates only. The maximum scale ratio is 100 and the product
+of band count and total rows plus rays is limited to 2048.
+
+For two 1 W s rays use only a T mean of 0.45 at 532 nm and Rₛ=0.6 at
+580 nm, with zero local error. Then the maximum transmitted watts at
+g is min(0.9g,1)+1−0.6g. Both endpoints miss the peak 4/3 W at g=10/9.
+Choosing a different gain per wavelength could falsely permit 1.52 W.
+
+全部波长共用一个正倍率，读数与绝对误差同时缩放。不同功率的最大值
+可能出现在不同倍率，不能合成一组实测数据。即使目标光束不使用某个
+波长，该行仍可通过无源条件缩小倍率范围。
