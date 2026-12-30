@@ -861,3 +861,30 @@ the two collected ports, and lateral escape. It excludes initial misses.
 总损耗比较。窄于单次横移的条带只有首次入射，每层应等于单程吸收
 乘以截获比例。中等宽度时分别报告双向干涉产生的吸收与侧边流出。
 未把吸收等同于进入特定试样的热量，未包含玻璃吸收或侧面反射。
+
+### Spatial heat transfer / 条带热源映射
+
+Install both this checkout and Physics
+[c02eef56d1c519d8b876d8063dbd834e85165fa2](https://github.com/JunLin615/os-physics/tree/c02eef56d1c519d8b876d8063dbd834e85165fa2).
+Run `python examples/strip_transfer.py`. With layer_absorption enabled,
+heat_cells splits the front surface into equal x intervals and inserts
+quadrature cuts for every cell boundary modulo a round trip.
+spatial.cell_layer_fractions is ordered by increasing x then coating
+layer, at the selected coherence. spatial.quadrature lists integrated
+weights, not density samples. first_moment_nm gives Σ xᵢ Aᵢ for each
+layer in signed surface coordinates. Multiply by the uncut incident
+power and 10⁻⁹ to obtain W m.
+
+The synthetic mapping uses 1 W/m across 1 mm of y. Only front film
+absorption is thermalized. Collapse the deposited heat through the
+250 µm thickness of a uniform conductor, k=1 W/(m K). At x=−0.5 mm fix
+300 K and insulate the other faces. The hottest end rise is the first
+power moment from that sink divided by k times the cross section.
+Replacing each point by its cell center perturbs the moment by at most
+half a cell width times total power. The example compares this bound,
+the direct quadrature, cell-centered prediction and Physics output.
+
+把合成光斑从 −0.22 mm 移至 +0.22 mm。台架 x 向右、z 指向基片内部。
+按原入射功率分配各层吸收，先核对总瓦数，再比较 4 格、16 格及光学
+积分的一阶矩。均匀摊开同一总功率会丢失热源距恒温面的信息。只检验
+一维均质导热映射，忽略膜内温差、界面热阻及温度对光学常数的反馈。

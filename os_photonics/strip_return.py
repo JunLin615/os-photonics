@@ -39,7 +39,7 @@ def _paired_response(chains,values,incident,rear,hop,weight,gamma,radius,overlap
     blend = 2*sqrt(weight*(1-weight))
     ports = {name:[0.,0j] for name in ("R","T","side","intercepted")}
 
-    layers = []
+    layers,locations = [],[]
     def accumulate(name,dx,x,y):
         ports[name][0] += dx*((1-weight)*abs(x)**2+weight*abs(y)**2)
         ports[name][1] += dx*blend*x.conjugate()*y
@@ -49,11 +49,16 @@ def _paired_response(chains,values,incident,rear,hop,weight,gamma,radius,overlap
         for position,back_hit in points:
             r,t,reverse,losses = next(values)
             pair = incident(position)
+            local = []
             for i,(left,right,cross) in enumerate(_heating(losses,pair,inward)):
                 if i==len(layers):
                     layers.append([0.,0j])
-                layers[i][0] += dx*((1-weight)*left+weight*right)
-                layers[i][1] += dx*blend*cross
+                a,z = dx*((1-weight)*left+weight*right),dx*blend*cross
+                layers[i][0] += a
+                layers[i][1] += z
+                local.append((a,z))
+            if local:
+                locations.append((position,local))
             accumulate("intercepted",dx,*pair)
             accumulate("R",dx,*(r*g+t*z for g,z in zip(pair,inward)))
             inward = tuple(t*g+reverse*z for g,z in zip(pair,inward))
@@ -78,12 +83,15 @@ def _paired_response(chains,values,incident,rear,hop,weight,gamma,radius,overlap
                     range=[center-span,center+span],diagonal=a,cross=[z.real,z.imag])
     if layers:
         ports["A"] = [sum(v[k] for v in layers) for k in (0,1)]
-    return {name:summarize(*v) for name,v in ports.items()},beta,[summarize(*v) for v in layers]
+    samples = [dict(x_nm=x,layer_fractions=[(a+(gamma*z).real)/denominator for a,z in terms])
+               for x,terms in sorted(locations)]
+    return ({name:summarize(*v) for name,v in ports.items()},beta,
+            [summarize(*v) for v in layers],samples)
 
 
 def propagate(*, source, layers, substrate_n, thickness_nm, wavelength_nm,
               angle_deg, polarization, edge_nm, center_nm, waist_nm,
-              slope_per_mm=0., panels=2, partner=None, layer_absorption=False, run=solve):
+              slope_per_mm=0., panels=2, partner=None, layer_absorption=False, heat_cells=None, run=solve):
     """Fractions of an uncut one-dimensional Gaussian in air, positive x travel."""
     a,b = edge_nm
     n,d,w = substrate_n,thickness_nm,waist_nm
@@ -112,6 +120,10 @@ def propagate(*, source, layers, substrate_n, thickness_nm, wavelength_nm,
     period = 2*step
     length = b-a
     offsets = {0.,min(period,length),length%period,(length-step)%period}
+    if heat_cells is not None:
+        if not layer_absorption or type(heat_cells)!=int or not 1<=heat_cells<=256:
+            raise ValueError("specify layer absorption and 1 to 256 heat cells")
+        offsets.update((length*i/heat_cells)%period for i in range(1,heat_cells))
     cuts = sorted(v for v in offsets if v<=length)
     chains,requests = [],[]
     for left,right in zip(cuts,cuts[1:]):
@@ -162,7 +174,7 @@ def propagate(*, source, layers, substrate_n, thickness_nm, wavelength_nm,
     def incident(x):
         return tuple((2/pi)**.25/sqrt(w)*exp(-((x-c)/w)**2) for c in (center_nm,other))
     overlap = exp(-.5*((center_nm-other)/w)**2)
-    ports,beta,heat = _paired_response(chains,scattering(),incident,rear,hop,weight,gamma,radius,overlap)
+    ports,beta,heat,samples = _paired_response(chains,scattering(),incident,rear,hop,weight,gamma,radius,overlap)
     def fraction(c):
         return (erf(sqrt(2)*(b-c)/w)-erf(sqrt(2)*(a-c)/w))/2
     exact = ((1-weight)*fraction(center_nm)+weight*fraction(other)+
@@ -172,6 +184,17 @@ def propagate(*, source, layers, substrate_n, thickness_nm, wavelength_nm,
     extra = {} if partner is None else dict(partner=partner,ports=ports,beta=beta)
     if layer_absorption:
         extra["absorption_by_layer"] = heat
+        if heat_cells is not None:
+            cells = [[0.]*len(layers) for _ in range(heat_cells)]
+            moment = [0.]*len(layers)
+            for sample in samples:
+                x = sample["x_nm"]
+                cell = min(heat_cells-1,max(0,int((x-a)*heat_cells/length)))
+                for i,p in enumerate(sample["layer_fractions"]):
+                    cells[cell][i] += p
+                    moment[i] += p*x
+            extra["spatial"] = dict(edge_nm=[a,b],cell_layer_fractions=cells,
+                                    first_moment_nm=moment,quadrature=samples)
     return dict(source=source,step_nm=step,samples=len(requests),**power,**extra,
                 missed=1-exact,quadrature_error=intercepted-exact,
                 balance_error=intercepted-sum(power.values()))
