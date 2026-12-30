@@ -1110,3 +1110,38 @@ settings, q=0.25 with ±0.01 uncertainty and 0.005 rad phase error resolves
 calibration when ignoring broadening at q=0.25 remain a separate failure.
 在展宽系数 0.25±0.01、相位额外偏差 0.005 rad 时，高档判定
 256/256、低档 137/256。若不具备展宽核标定条件，不能套用此结果。
+
+### Wavelength-dependent broadening / 波长相关展宽
+
+With mixing_range, use conditional_errors to allow deviations from
+the three reference moments 0, 1/3, 0 for U **at each incident t**.
+For example, `[".05",0,".03"]` bounds conditional mean, the
+raw second moment error and raw third moment in absolute value. It
+requires the conditional second moment to equal 1/3. The perturbation
+may vary arbitrarily with t inside those limits. The support stays
+[−1,1] and the fraction q remains fixed across wavelengths.
+
+For errors e₁, e₂, e₃, widen the target first moment by q e₁, the
+second by 2aq√v e₁+q²e₂ and the third by
+3a²qv e₁+3aq²√v e₂+q³e₃. This uses E|t| ≤ √v. Pooled calibration
+of U alone cannot establish conditional moments. The symmetric
+two-point control in `tests/line_kernel.py` has uniform pooled U but
+a target second moment shifted by 1/8 because t and U share a sign.
+
+Run `python -I benchmarks/line_conditional.py` for the
+[conditional holdout](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8233150240).
+The density (1+3b sign(t)u)/2 has conditional odd moments b sign(t)
+and 3b sign(t)/5. The 16-point rule integrates the polynomial times
+this linear density with the original uniform remainder added once.
+
+每个入射波长都须满足条件矩误差界。即使汇总分布与均匀核相同，
+入射波长和展宽扰动相关也会改变目标谱。新增三个误差依次针对
+一、二、三阶原点矩，不能把方差直接代入。
+
+With |b|=0.005 the conditional bounds cover all and resolve 256/256
+high and 132/256 low cases per direction. At |b|=0.05 they still cover
+all but resolve none. Assuming independence at b=+0.05 misses all
+high intervals and misclassifies 128 high and 24 low pairs. At b=−0.05
+it misses all high intervals despite zero wrong signs.
+条件偏差界 0.05 时全部覆盖但全部未决。忽略 +0.05 的偏差会错判
+高档 128/256 和低档 24/256，负偏差无错判却仍漏掉全部高档区间。

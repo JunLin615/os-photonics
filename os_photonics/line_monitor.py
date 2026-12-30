@@ -61,8 +61,8 @@ def transport_cost(*, coefficients_N, normalized_distance):
                for j, c in enumerate(coefficients_N))
 
 
-def blurred_moments(limits, mixing_range):
-    """Moments of (1-q)t+qU for independent U with uniform first three moments."""
+def blurred_moments(limits, mixing_range, conditional_errors=None):
+    """Moments of (1-q)t+qU for bounded conditional raw moments of U."""
     if "third" not in limits or len(mixing_range) != 2:
         raise ValueError("require three moment channels and two mixing bounds")
     start, end = map(_real, mixing_range)
@@ -77,27 +77,40 @@ def blurred_moments(limits, mixing_range):
         return [max(-1., nextafter(float(ball.lower()), -inf)),
                 min(1., nextafter(float(ball.upper()), inf))]
 
-    mean = endpoints(a*m)
-    second = endpoints(a**2*v+q**2/3)
+    first_raw, second_raw, third_raw = a*m, a**2*v+q**2/3, a**3*w+a*q**2*m
+    if conditional_errors is not None:
+        errors = list(map(_real, conditional_errors))
+        if len(errors) != 3 or not all(e >= 0 for e in errors):
+            raise ValueError("require three nonnegative conditional moment errors")
+        e1, e2, e3 = errors
+        # Bound mixed errors by E|t| <= sqrt(E[t²]) and E[t²].
+        rms = v.upper().sqrt()
+        first_raw += arb(0, abs(q)*e1)
+        second_raw += arb(0, 2*abs(a*q)*rms*e1+abs(q**2)*e2)
+        third_raw += arb(0, 3*abs(a**2*q)*v.upper()*e1+3*abs(a*q**2)*rms*e2+abs(q**3)*e3)
+    mean = endpoints(first_raw)
+    second = endpoints(second_raw)
     second[0] = max(0., second[0])
-    third = endpoints(a**3*w+a*q**2*m)
+    third = endpoints(third_raw)
     return dict(status="bounded", normalized_mean=mean, mean_limit=max(map(abs, mean)),
                 second=second, third=third, rms_limit=min(1., nextafter(sqrt(second[1]), inf)))
 
 
 def replay(*, basis, floor_N, bits=224, extra_phase_rad=None, normalized_distance=None,
-           mixing_range=None, **frame):
+           mixing_range=None, conditional_errors=None, **frame):
     if len(basis) != 2 or type(bits) is not int or not 96 <= bits <= 512:
         raise ValueError("require two profiles and supported precision")
     if normalized_distance is not None and (extra_phase_rad is not None or mixing_range is not None):
         raise ValueError("use one transport model and target moments for phase uncertainty")
+    if conditional_errors is not None and mixing_range is None:
+        raise ValueError("conditional moments require a mixing range")
     limits = moments(**frame)
     out = dict(source=frame["source"], kind=frame["kind"], alpha=frame["alpha"], limits=limits)
     if limits["status"] != "bounded":
         return dict(out, status=limits["status"])
     if mixing_range is not None:
         with ctx.workprec(bits):
-            limits = blurred_moments(limits, mixing_range)
+            limits = blurred_moments(limits, mixing_range, conditional_errors)
         out["target_limits"] = limits
     if not limits["mean_limit"] < limits["rms_limit"] < 1:
         return dict(out, status="unresolved", reason="moment domain")
