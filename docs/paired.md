@@ -111,3 +111,76 @@ establish drift or distinguish it from model inadequacy.
 
 偏移定义为留出读数减去被动预测。共同偏移仅用于考察一种可能解释，
 与各点独立放宽误差分开报告。原文读数和训练模型保持不变。
+
+## A virtual balance across both stops / 两种限束配置的虚拟配平
+
+Use `os_photonics.paired_balance.solve` or send its keyword arguments to
+`python -m os_photonics.paired_balance`. Run `python examples/filter_stops.py`.
+This separate **post-hoc** calculation uses all six Table 2 readings above.
+It leaves the earlier two-fit, one-holdout test intact. The original
+source, NIST terms and limitations at the top of this page apply.
+The timing, errors and decision threshold below are hypothetical.
+Table 3 concerns a separate additivity experiment at 525 nm and supplies
+no wavelength or response calibration for this calculation.
+
+Supply source, kind, configuration_a, configuration_b and budget_source
+as in paired.solve. Give exactly three rows with distinct id strings,
+one role each of low, probe and high, A, B, error_A and error_B. Use
+role instead of split to keep this analysis separate. Each configuration
+must have strictly ordered, nonoverlapping passive reading intervals.
+Otherwise the result is unresolved_order. Supply ticks (1 to 10¹²),
+duty_error (absolute fraction in [0,0.5]) and max_imbalance in [0,1).
+
+For low, probe and high readings L,P,H, form a virtual reference
+S=(1−w)L+wH with high weight w and signed imbalance D=(P−S)/(P+S).
+An instrument could compute S by weighting separately normalized readings.
+A time-division implementation additionally needs additive unsaturated
+signals, commensurate beam and detector conditions, stable normalization
+and negligible switching transients. The historical rows establish none
+of these. S is a numerical combination of apparent transmissions. It
+does not predict the transmission of stacked filters, a coherent field,
+or the response of a particular device at a chosen wavelength.
+
+First consider perfect adjustment of w=(P−L)/(H−L) in A. This weight
+is unchanged by any shared positive affine rescaling within A. It grows
+with P and decreases with either reference reading. Propagate its entire
+interval through D in B, allowing independent reading errors, without
+using B to adjust w. This yields B_if_A_balanced. The magnitude of D is
+sensitive to additive offsets even though the zero is invariant.
+common_null_possible tests whether some readings within the boxes admit
+one ideal weight giving zero in both configurations.
+
+Next plan one fixed command k/ticks using both configurations. Require
+every possible applied weight within ±duty_error to stay in [0,1].
+The largest signed D uses high P, low L and H, and the lowest weight.
+The smallest signed D uses the opposite corner. To guarantee |D| ≤ m,
+require S ≥ P(1−m)/(1+m) and S ≤ P(1+m)/(1−m) at those respective
+corners. Intersect the resulting command intervals across configurations.
+robust_duty is the continuous interval, robust_high_ticks the inclusive
+integer interval. The maximum positive residual decreases with k and
+the maximum negative magnitude increases. Compare adjacent integers
+at their crossing to minimize the worst absolute residual. Arithmetic
+uses rational decimal inputs. worst_exact is a rational string.
+
+* robust gives a guaranteed command under the supplied boxes.
+* tick_limit leaves a continuous solution but no integer solution.
+* not_robust rules out the guarantee even with continuous adjustment.
+* no_valid_command means no integer command keeps the full duty interval
+  inside [0,1].
+
+At assumed reading radius 0.000005 the ideal A and B null weights
+are disjoint. Nulling A gives B imbalance +0.00114131 to +0.00120531.
+For a synthetic limit 0.001 and duty radius 0.0001, 100 ticks cannot
+guarantee the goal. At 1000 ticks only 432 high ticks work, with
+worst absolute imbalance 0.00087718. Widening the reading radius to
+0.0005 lets the ideal null weights overlap yet removes any robust
+continuous command at that limit. The script checks all 64 corners
+for transfer and exhaustively searches four finite command grids.
+
+本项使用表 2 已见读数做事后分析，保留原仿射留出失败。用第一、三片
+的表观透射率加权配平第二片，再将 A 中的配平权重原样用于 B。假设
+读数误差 ±0.000005，B 的归一化差值约为 +0.114% 至 +0.121%。
+若允许共同设计权重，另假定占空比误差 ±0.0001，目标为绝对差值
+不超过 0.1%，100 步无法保证，1000 步中只有 432 步给高读数一侧
+可保证。放宽读数误差后，某组读数可能恰好配平与全部允许读数均有
+保证是不同结论。这里没有实测切换时序、指定波长或实际叠片的证据。
