@@ -2166,3 +2166,45 @@ z 网格力绝对值小于 4.66e−34 N，斜轴各窗约为 −3.024e−22 至
 +2.645e−22 N。逐相位减去后，斜轴力达标由 0 到 7/10，四窗
 反号消失，但仍有三窗失败，最坏误差 6.86%。沿 z 的力仍全部
 未达标。两轴均无联合通过。应力一致只核对同一组偶极的积分。
+
+### Electric dipoles to spherical modes / 电偶极投影至球模
+
+```python
+from os_photonics.dipole_modes import project
+modes = project(points_nm=[[0, 0, 0]], moments_nm3=[[0, 0, 1j]],
+                wavelength_nm=491, order=7, polar=13, azimuth=31)
+print(modes["U_nm"][1])  # l=1, m=0
+```
+
+Use NumPy and SciPy ≥1.15. In the right-handed shell frame with
+exp(−iωt), supply real positions relative to the common phase origin
+and complex dipoles per unit field. Both have shape (sites, 3).
+Moments may carry additional leading batch axes. The vacuum far field
+in direction n has Cartesian transverse amplitude
+
+    k² (I − n nᵀ) Σ p exp(−ik n·r)
+
+in nm multiplying exp(ikr)/r with r in nm. Integrate its two tangent
+components against conjugated vector harmonics. Outputs use the
+[vector shell](vector_shell.md) convention, ordered by degree l
+from 1 and order m from −l through +l. Refine both projection nodes
+and retained degree. The input point sources need not solve Maxwell
+scattering inside a continuous object.
+
+以共同相位原点及右手球壳坐标输入实位置和单位场对应的复电偶极，
+形状均为 (点数,3)，偶极可增加批量前轴。真空远场按上式与共轭
+矢量球谐积分，输出为 nm，按 l 递增、同阶 m 从 −l 至 l 排列。
+需分别检验投影节点数与截断阶数。点源表示未保证连续体内场正确。
+
+[Registration](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8238468813).
+Run `python -I tests/dipole_modes.py` for the analytic dipole and
+`python benchmarks/jones_roll_modes.py` for the two grids at
+167/491 nm. Spherical orders 14 and 18 use angular grids 22×45 and
+28×57. Comparing to 12 and 20 cylindrical nodes, the maximum endpoint
+differences are below 3.13e−31 N, 7.47e−38 N m, 1.73e−22 W net and
+3.27e−29 W sidebands. All 20 internal checks pass. All 20 comparisons
+to the continuum still miss, including the four force sign reversals.
+
+上述原点偶极仅有 l=1、m=0 的 U 系数，解析值为偶极 z 分量乘
+k²√(8π/3)。167/491 nm 体素在球谐 14 和 18 阶与圆柱积分两档
+对照，20 项内部漂移通过。连续参考联合仍为 0/20，四窗反号保留。
