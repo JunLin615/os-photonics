@@ -42,14 +42,14 @@ phase. No distance or mode conversion is inferred from coordinates.
 Use explicit scattering components for reflections, nonreciprocal links
 or mode conversion. At most 64 total channels and 1–32 external channels
 are supported. Unpaired channels remain external in component and local
-channel order. Supply incident in that order, default unit wave at the first
-external channel. The original request carries the component matrices.
+channel order. Use incident in that order or supply incident_coherence below.
+Omitting both drives the first external channel with a unit wave. The original request carries the component matrices.
 
 每条连接将两个互异且未使用的通道配对，可在同一器件内部。被动复透射系数
 through 对两个方向相同，包含两参考面之间的衰减和相位。坐标本身不决定
 传播或模式转换。反射、非互易和模式转换需显式建成散射组件。总通道最多
 64，外部通道 1–32。未配对端口按组件及局部通道顺序保留。incident 依此
-排列，默认从第一个外部通道单位激励。原始矩阵保存在输入请求中。
+排列，亦可改用下文的 incident_coherence。两者均省略时默认从第一个外部通道单位激励。原始矩阵保存在输入请求中。
 
 ## Feedback and power / 反馈与功率
 
@@ -163,3 +163,88 @@ W/m。已知平稳输入二阶矩 C = ⟨aa†⟩ 时平均功率为 trace(MC)�
 获得 1 W/m，连接和负载 A 各占一半。y=i x 时仅负载 B 获得 1 W/m。
 两次外部 S 均为零。若只按非相干输入计算，则两次都会得到负载 A 和其
 连接各 0.25 W/m、负载 B 为 0.5 W/m。
+
+## Measured mutual coherence / 已知互相干矩阵与功率区间
+
+Continue the synthetic hybrid example above with this Python fragment.
+The phase switches between y=i x for 80% and y=−i x for 20% of the
+integration time with equal incident powers of 0.5 W/m per port.
+This gives C_xy=−0.30i W/m. Load B receives 1 or 0 W/m respectively.
+Its mean is 0.80 W/m. Swapping the dwell times changes it to 0.20 W/m.
+
+接上节 Python 合成例。两端各输入 0.5 W/m，相位在 y=i x 和 y=−i x 间切换，
+分别占积分时间的 80% 和 20%，故 C_xy=−0.30i W/m。负载 B 在两种状态下分别
+获得 1 和 0 W/m，平均 0.80 W/m。对调驻留时间则为 0.20 W/m。
+
+```python
+for error in [0.01, 0.10]:
+    q["incident_coherence"] = dict(
+        kind="synthetic", source="80/20 quadrature mixture, exact powers",
+        wavelength_nm=1000, channels=["x", "y"], reference_planes_nm=[0, 0],
+        C_W_m=[[[.5, 0], [0, -.3]], [[0, .3], [.5, 0]]],
+        absolute_error_W_m=[[0, error], [error, 0]])
+    r = solve(q)["result"]
+    assert r["status"] == "solved"
+    b = r["ensemble"]["component_deficits"][2]
+    print(b, b["range_W_m"][1] <= .85)
+```
+
+For this ideal matched load P_B = 0.5 − Im C_xy in W/m. With an illustrative
+limit of 0.85 W/m the narrow range [0.79,0.81] meets it. The wider range
+[0.70,0.90] leaves the decision open. Endpoints in this example are
+realizable by changing the mixture. No measured device is implied.
+
+For a single fixed frequency use incident_coherence **instead of** incident.
+Supply source, kind (synthetic, calculated or measured) and the same
+wavelength_nm, external channels and reference_planes_nm in exactly the
+output order. Record the mode and phase calibration, acquisition conditions
+and error model in source. C_W_m is the uncentered second moment
+Cᵢⱼ = ⟨aᵢ aⱼ*⟩ in W/m including any coherent mean. Give a real symmetric
+nonnegative matrix absolute_error_W_m of hard entrywise complex-distance
+bounds in W/m. Use zero for an exact entry. A standard deviation alone
+does not establish such a bound.
+
+The nominal matrix must be Hermitian with nonnegative diagonal and
+zero rows at zero power. A pivoted Schur complement test on the
+normalized correlation matrix checks positive semidefiniteness with
+tolerance 64 n times machine epsilon. numerical_rank uses this scale.
+Even loose errors cannot rescue an invalid nominal input. For example
+three unit powers with every pair correlation −0.75 pass pairwise checks
+but have an eigenvalue −0.5. There is no matrix repair or inverse fit.
+
+On success ensemble retains evidence and reports incident total, outgoing
+per external channel, component_deficits and link_losses in request order,
+external_deficit and nominal balance_error_W_m. There is no single vector
+of internal amplitudes. Check status before reading powers. For a singular
+loop only evidence and coherence diagnostics remain in ensemble.
+The nominal value_W_m uses trace(MC). For range_W_m, restrict diagonal
+powers to nonnegative intervals. Each distinct pair contributes twice
+Re(Mᵢⱼ Cⱼᵢ). Bound this real part by projecting its error disk and
+intersecting with ±|Mᵢⱼ|√(Pᵢ,max Pⱼ,max). Sum these enclosures. They ignore
+joint correlations across pairs and may be unattainable or extend below
+zero. No directed rounding, circuit parameter error or spectral drift is
+included. The example interprets a deficit as received power only for its
+explicit matched terminations.
+
+对于上述理想匹配负载，P_B = 0.5 − Im C_xy，单位 W/m。若示例限值取 0.85 W/m，
+区间 [0.79,0.81] 满足要求，而 [0.70,0.90] 无法判定。此例区间端点可由改变
+驻留时间实现。数据全部为合成。
+
+单频下用 incident_coherence 替代 incident，两者互斥。给出来源 source、类型
+kind（synthetic、calculated 或 measured）、波长及严格对应的外部通道顺序和
+参考面。在来源中说明模态、相位标定、采集条件及误差依据。C_W_m 为含相干
+均值的未中心化二阶矩 Cᵢⱼ = ⟨aᵢ aⱼ*⟩。absolute_error_W_m 为实对称非负矩阵，
+每项表示复差的硬上界，准确项填零，二者单位均为 W/m。标准差不能直接作为硬界。
+
+标称矩阵必须厄米，功率非负，零功率通道的整行须为零。归一化相关矩阵经选主元
+舒尔补检查半正定性，容差为通道数乘 64 倍机器精度，数值秩也按此尺度判定。
+即使误差宽也不接受非物理标称值。例如三通道单位功率、两两相关均为 −0.75，
+逐对可行但整体存在特征值 −0.5。计算不修正矩阵或反演输入。
+
+先检查 status。成功时 ensemble 保留 evidence，并报告输入总功率、各外部出射功率、
+各组件功率差、连接损耗、外部总功率差和标称守恒残差，无唯一内部复振幅。
+奇异反馈时仅保留输入证据和互相干诊断。标称值取 trace(MC)。区间对角项限制
+功率非负，非对角项按复差圆盘投影，并以两通道最大功率几何平均乘矩阵元素模值
+限制实部，计入共轭项后求和。忽略不同通道对的联合约束，外界可能不可达或延伸
+到负数。未含定向舍入、电路参数误差和光谱漂移。此处只有明确的匹配终端才按
+接收功率解释其功率差。
