@@ -68,7 +68,12 @@ def mask_bounds(*,frames,transfer,common_masks,source,alpha):
     return dict(status="bounded",source=source,alpha=alpha,energy=reports,pixel_masks=limits)
 
 
-def solve(*,source,readings,forward,backward,pilots,edges,alpha,matched,flat_bins,
+def solve(**case):
+    """All counts use ideal balanced quadratures and calibrated dimensionless units."""
+    return _solve(None,**case)
+
+
+def _solve(common, /, *,source,readings,forward,backward,pilots,edges,alpha,matched,flat_bins,
           ideal_steps,stationary,independent_poisson,shared_blank=True,field_margin=0.,
           annuli_deg=None,ramps=None,annular_power=None,legendre=(),drive=None,radial_envelope=None,
           pool_energy=False,pixel_masks=None,mask_monitor=None,**scan):
@@ -126,6 +131,8 @@ def solve(*,source,readings,forward,backward,pilots,edges,alpha,matched,flat_bin
         base["drive"] = beam
         if beam["status"]!="bounded":
             return dict(base,status=beam["status"],reason=beam["reason"])
+        if common is not None:
+            base["drive"] = beam = dict(beam,**common)
         scan.update(counter=beam["center"],counter_radius=beam["radius"])
     if radial_envelope is not None:
         if "amplitude_tail" in scan:

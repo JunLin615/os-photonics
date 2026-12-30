@@ -70,6 +70,10 @@ def solve(*,monitor,slit,alpha,symmetric=False,phase_cycle=False):
 
 def cycle(*,monitors,slit,alpha):
     """Separate incident monitors per nominal command, indexed by command name."""
+    return _cycle(None,monitors=monitors,slit=slit,alpha=alpha)
+
+
+def _cycle(common, /, *,monitors,slit,alpha):
     names = {1:"+1",-1:"-1",1j:"+i",-1j:"-i"}
     receiver = dict(slit["receiver"])
     rows = receiver["study"]["readings"]
@@ -93,6 +97,11 @@ def cycle(*,monitors,slit,alpha):
         reports[label] = q
         if q["status"]!="bounded":
             return dict(status="unresolved",monitors=reports)
+        if common is not None and z==target:
+            adjusted = complex(*common["center"])/z
+            if abs(adjusted)<=common["radius"]:
+                return dict(status="unresolved",reason="common drive may vanish")
+            reports[label] = q = dict(q,center=[adjusted.real,adjusted.imag],radius=common["radius"])
         ratios[label] = q["radius"]/abs(complex(*q["center"]))
     def update(row,z):
         v = z*complex(*reports[names[z]]["center"])
