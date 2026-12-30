@@ -570,3 +570,29 @@ enumeration of six-step duration vertices and every joining segment.
 47–73 和 44–75 nm。各自选择速率再取交集会把 47 nm 判作可行。
 同一时间分配下只保留 53–66 nm。profile.predictions 顺序与 ids
 一致。独立标准差是建模假设，实际通道共用标定偏差时需另行处理。
+
+### Spectral power share on a common footprint / 同一光斑配对的谱线占比
+
+Run `python examples/spot_counts.py`. Set `footprint.spot_marginals.share_nm`
+to one sampled wavelength. The returned `coupling.spectral_share.range`
+bounds that line's share of the requested power quantity over all
+angles and polarizations. This is an optical power ratio before detector
+weighting. A possible dark output leaves the share unresolved.
+
+For a lower endpoint use the lower target coefficients and upper
+complement coefficients, reversed for the upper endpoint. With S the
+line contribution and D the total, optimize S−uD over the same transport
+plan including any pickup constraint. Update u to the resulting S/D.
+The terminal transport dual bounds the signed residual per incident watt.
+Divide any adverse residual including numerical padding by the global
+lower bound on D per incident watt. The low/high flows use coefficient
+enclosures. A single thickness map need not attain their values.
+The 32-iteration limit and numerical guards can leave a result unresolved.
+No directed rounding or clipping correction beyond the modeled aperture.
+
+合成条带改查透射功率。600 nm 分量最小时，550 nm 分量取不到自己的
+最大值。独立拼接得下界 27.368%，同一配对得 27.778%–31.968%，
+可确认达到 27.5%。仅凭两组边缘分布不能确认达到 31%。加入上述
+高计数监测后再检查 31%，沿用其条件和单次统计覆盖范围。示例独立
+枚举一维可行线段的两个端点核对无监测解。占比按瓦计算，未换算成
+光子数或电子数。
