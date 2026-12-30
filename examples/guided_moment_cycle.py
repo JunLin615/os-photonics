@@ -6,7 +6,7 @@ from os_photonics.guided_periodic import _stack
 from os_photonics.guided_moment_cycle import moment_cycle
 
 
-def reference(spec, factor, reciprocal=False):
+def reference(spec, factor, reciprocal=False, profiles=False):
     m = np.arange(1025)
     edges = spec["edges"]
     columns = np.sinc(np.outer(m, np.diff(edges))/2)*np.cos(np.outer(m, (edges[:-1]+edges[1:])*np.pi/2))
@@ -43,6 +43,8 @@ def reference(spec, factor, reciprocal=False):
         new = 300.+np.fft.irfft(result[:, :8] @ columns, n=64, axis=0, norm="forward").transpose(0, 2, 1)
         assert 300. <= new.min() <= new.max() <= 320.
         if abs(new-t).max() <= 1e-10:
+            if profiles:
+                return dict(cosine_K=result[:, :8], support_W=result[:, 8])
             return new, result[:, 8]
         t = new
     raise RuntimeError("unresolved subcell feedback")

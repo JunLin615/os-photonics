@@ -1,7 +1,7 @@
 """Batched moments and uniform-depth limit of the strip feedback."""
 import numpy as np
 from os_photonics.guided_moment_cycle import moment_cycle, _profile
-from os_photonics.guided_lateral import lateral_cycle
+from os_photonics.guided_lateral import lateral_cycle, modal_bands, strip_bands
 from os_photonics.guided_absorption_shape import absorption_shape
 from os_photonics.guided_cycle import example
 
@@ -20,6 +20,15 @@ def check():
     uniform = moment_cycle(**spec, degree=None)
     ref = lateral_cycle(**spec)
     np.testing.assert_allclose(uniform["cosine_K"], ref["cosine_K"], atol=1e-13, rtol=0.)
+    read = {k: spec[k] for k in ("thermal", "length_m", "frequency_Hz", "bath_K")}
+    read.update(coating=data["coating"], mechanics=data["mechanics"], samples=32,
+                orders=[1, -1, 2, -2], midpoints=64)
+    bands = modal_bands(**read, cosine_K=uniform["cosine_K"], support_W=uniform["support_W"])
+    direct = strip_bands(**read, modes=16, edges=spec["edges"], power_W=ref["power_W"])
+    for name in ("total", "change", "common_total", "opd_m"):
+        np.testing.assert_allclose(bands[name], direct[name], atol=1e-14, rtol=0.)
+    with np.testing.assert_raises(ValueError):
+        modal_bands(**read, cosine_K=uniform["cosine_K"], support_W=uniform["support_W"][:, :-1])
     row = moment_cycle(**spec, degree=8)
     assert abs(row["cosine_K"]-ref["cosine_K"]).max() > 1e-6
     np.testing.assert_allclose(row["support_W"][0, 0], row["moments_W"][0, :, :, 0].sum(),
