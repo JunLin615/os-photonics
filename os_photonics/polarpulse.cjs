@@ -28,7 +28,7 @@ function recover([[a,b],[c,d]],out) {
 }
 
 module.exports = function polarpulse({solver,stack,omega0_rad_fs,domega_rad_fs,amplitudes,
-  gates_fs,substrate_edges_nm:edges,edge_fraction_limit=1e-4}) {
+  gates_fs,substrate_gates_fs,substrate_edges_nm:edges,edge_fraction_limit=1e-4}) {
   check(typeof solver==='string' && Object.hasOwn(solvers,solver) && stack &&
     stack.wavelength_nm===undefined && stack.polarization===undefined && stack.incident===undefined,
     'Choose anisotropic or oblique with a stack without fixed wavelength or polarization')
@@ -158,6 +158,10 @@ module.exports = function polarpulse({solver,stack,omega0_rad_fs,domega_rad_fs,a
     const tail=sum(bins.map(b=>b.substrate_J_m*Math.exp(-b.decay_per_nm*edges.at(-1))))
     substrate_depth={edges_nm:edges,slices_J_m:slices,tail_J_m:tail,
       closure_J_m:sum(slices)+tail-exitEnergy}
+  }
+  if(substrate_gates_fs!==undefined){
+    check(substrate_depth&&angle===0,'Substrate gates require normal incidence and depth edges')
+    substrate_depth.gates=require('./substrategates.cjs')(ns,bins,amplitudes,period_fs,edges,substrate_gates_fs)
   }
   if (loaded) for(const b of bins) delete b.t
   const planes = [0,layers.reduce((z,l) => z+l.thickness_nm,0)]

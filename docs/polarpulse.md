@@ -206,3 +206,34 @@ Beyond 300 nm the synthetic spectrum deposits 5.958% of substrate
 energy. Using only the center wavelength gives 4.321%. A stack of
 50, 100, 150 and 3200 nm absorbing slabs reproduces the depth partition
 within 1e−8 of total substrate energy for this pulse.
+
+### Damping during a time gate
+
+For normal incidence and a direct Lorentz substrate only, supply
+substrate_edges_nm and substrate_gates_fs. Each pair [start,end] lies
+in the same centered periodic time frame as the incident envelope.
+Use up to 128 gates and N² × (edge count + oscillator count) ≤ 2,000,000.
+The result in substrate_depth.gates is cycle-averaged irreversible
+oscillator damping, integrated in time and depth. It excludes reversible
+polarization energy, transport of heat and thermalization delay.
+
+For each oscillator with strength f, resonance ω₀ and damping γ, form
+the spectral velocity weighted by √(γ/(f ω₀² c)). Apart from a common
+phase this gives ωχE times that weight, where E is the electric field
+just inside the absorber. Integrate products of pairs i,j against
+exp[i(kᵢ−conj(kⱼ))z] and exp[−i(ωᵢ−ωⱼ)t] analytically. Sum independent
+oscillators and polarizations. Very small cancelling values are flagged.
+Finite-period wrap and frequency coverage still require the pulse warnings.
+
+For the preceding example add
+
+```python
+h = pi/q["domega_rad_fs"]
+q["substrate_gates_fs"] = [[-h,0],[0,h]]
+print(solve(q)["result"]["substrate_depth"]["gates"])
+```
+
+The first gate contains about 30.4% of the first 50 nm loss and 46.8%
+of the tail. Equal gate durations do not imply equal energy. The
+two-tone test independently evaluates E from incident plus reflected
+fields, then integrates squared velocity on two time-depth grids.
