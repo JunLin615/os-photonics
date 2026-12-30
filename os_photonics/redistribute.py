@@ -6,13 +6,20 @@ from fractions import Fraction
 
 def redistribute(layers, slopes, quantum_nm, max_ticks, moves):
     """Exchange at most moves ticks per material, at most max_ticks per site."""
-    if (not layers or len(slopes)!=len(layers) or not all(map(isfinite,slopes))
-            or not isfinite(quantum_nm) or quantum_nm<=0 or
+    grid = _grid(layers,quantum_nm,max_ticks,moves)
+    delta = _allocate(grid,slopes,moves)
+    return dict(layers=_apply(grid,layers,delta),delta_ticks=delta,
+                predicted_change=sum(d*s*quantum_nm for d,s in zip(delta,slopes)))
+
+
+def _grid(layers,quantum_nm,max_ticks,moves):
+    """Prepare exact tick limits once per physical starting stack."""
+    if (not layers or not isfinite(quantum_nm) or quantum_nm<=0 or
             any(type(v) is not int or v<0 for v in (max_ticks,moves))):
         raise ValueError("Invalid thickness redistribution controls")
     tick = Fraction(str(quantum_nm))
     groups = defaultdict(list)
-    capacity = []
+    capacity,depths = [],[]
     for i,layer in enumerate(layers):
         d = layer["thickness_nm"]
         lo,hi = layer["bounds_nm"]
@@ -22,8 +29,18 @@ def redistribute(layers, slopes, quantum_nm, max_ticks, moves):
             raise ValueError("Require identified materials and a feasible starting tick grid")
         groups[key].append(i)
         a,x,b = (Fraction(str(v)) for v in (lo,d,hi))
+        depths.append(x)
         capacity.append([min(max_ticks,(x-a)//tick),min(max_ticks,(b-x)//tick)])
-    delta = [0]*len(layers)
+    return tick,groups,capacity,depths
+
+
+def _allocate(grid,slopes,moves):
+    _,groups,limits,_ = grid
+    if len(slopes)!=len(limits) or not all(map(isfinite,slopes)):
+        raise ValueError("Invalid thickness slopes")
+    # Each mixture has its own independent material budget.
+    capacity = [pair.copy() for pair in limits]
+    delta = [0]*len(limits)
     for ids in groups.values():
         ranked = sorted(ids,key=slopes.__getitem__)
         # Remove at the largest slope and add at the smallest.
@@ -42,11 +59,15 @@ def redistribute(layers, slopes, quantum_nm, max_ticks, moves):
                 first += 1
             if not capacity[b][0]:
                 last -= 1
-    trial = [dict(l,thickness_nm=float(Fraction(str(l["thickness_nm"]))+v*tick)) for l,v in zip(layers,delta)]
+    return delta
+
+
+def _apply(grid,layers,delta):
+    tick,_,_,depths = grid
+    trial = [dict(l,thickness_nm=float(d+v*tick)) for l,d,v in zip(layers,depths,delta)]
     if not all(l["bounds_nm"][0]<=l["thickness_nm"]<=l["bounds_nm"][1] for l in trial):
         raise ValueError("Unresolved thickness rounding")
-    return dict(layers=trial,delta_ticks=delta,
-                predicted_change=sum(d*s*quantum_nm for d,s in zip(delta,slopes)))
+    return trial
 
 
 def minimax(layers, scenarios, quantum_nm, max_ticks, moves, mixtures):
@@ -55,6 +76,7 @@ def minimax(layers, scenarios, quantum_nm, max_ticks, moves, mixtures):
             len(s["slopes"])!=len(layers) or not isfinite(s["baseline"])
             or not all(map(isfinite,s["slopes"])) for s in scenarios):
         raise ValueError("Supply baseline and slopes for each scenario")
+    grid = _grid(layers,quantum_nm,max_ticks,moves)
     initial = [s["baseline"] for s in scenarios]
     best = dict(layers=layers,delta_ticks=[0]*len(layers),costs=initial,upper=max(initial))
     lower = -float("inf")
@@ -65,8 +87,7 @@ def minimax(layers, scenarios, quantum_nm, max_ticks, moves, mixtures):
         weights = [w/sum(mix) for w in mix]
         gradient = [sum(w*v for w,v in zip(weights,column))
                     for column in zip(*(s["slopes"] for s in scenarios))]
-        result = redistribute(layers,gradient,quantum_nm,max_ticks,moves)
-        ticks = result["delta_ticks"]
+        ticks = _allocate(grid,gradient,moves)
         costs = [s["baseline"]+sum(v*t*quantum_nm for v,t in zip(s["slopes"],ticks))
                  for s in scenarios]
         if not all(map(isfinite,costs)):
@@ -76,7 +97,7 @@ def minimax(layers, scenarios, quantum_nm, max_ticks, moves, mixtures):
         if value>lower:
             lower,witness = value,weights
         if max(costs)<best["upper"]:
-            best = dict(layers=result["layers"],delta_ticks=ticks,costs=costs,upper=max(costs))
+            best = dict(layers=_apply(grid,layers,ticks),delta_ticks=ticks,costs=costs,upper=max(costs))
     return dict(**best,lower=lower,lower_weights=witness)
 
 
