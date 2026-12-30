@@ -204,3 +204,47 @@ The remaining 108 bounds are insufficient for this decision.
 按名义导数选补测位置，逐分支与新增训练带相交。全部 16 项与单独
 第 2 项（从零编号）达标数相同，不能据此认定可行域相同。剩余
 108 项仍未决。新训练未使用原留出，不改变 M 的原训练歧义。
+
+## Independent calibration exposures / 独立校准曝光
+
+Save the N output as augment.jsonl. Run
+`python -I tests/thermal_standard.py` and
+`PYTHONPATH=$PHYSICS python examples/heat_standards.py augment.jsonl fit.jsonl < inscribed.jsonl`.
+[Registration O](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233680202)
+uses the selected pair of additional Q readings.
+
+The standard-library thermal_standard.scale divides a positive
+steady-rise interval by its predicted unit-multiplier interval.
+In this separate exposure the same optical heat pattern is held
+until steady. The full top eighth of the cube lies above every point
+source. The temperature rise is the depth moment divided by area
+and conductivity, 8.04312868e−6 K at unit multiplier. The thermal_slab
+kernel and the direct centroid agree within 1e−18 K.
+
+For two positive instantaneous rises on a separate unforced first-order
+standard, thermal_standard.clock uses τ log(early/late)/Δt − 1.
+The unknown initial amplitude cancels. Supply the nominal separation
+in seconds and an interval for the physical lifetime in seconds.
+Reject a None return (inconsistent decay) before calling intersect,
+where omitted constraints and None mean no calibration for that axis.
+The study uses nominal times .1 and 1.1 in diffusion units, nominal
+lifetime one, initial rise 1e−5 K times the power multiplier, and
+absolute reading bands 1e−12 K. Generate at the nominal lifetime.
+
+| Relative lifetime radius | No steady standard | With steady standard |
+|---|---|---|
+| no clock standard | 252 | 264 |
+| 0 | 360 | 360 |
+| 1e−6 | 276 | 276 |
+| 1e−5 | 252 | 264 |
+
+Entries count predictions entirely within the original accuracy budget
+out of 360. All eight configurations retain six true pairs and cover
+every target. These results assume a shared clock with a known model
+and stable heating between exposures. They do not establish actual
+reference lifetime accuracy.
+
+稳态独立曝光用上部八分之一全截面平均温升约束倍率，另用单指数
+自由冷却两次读数之比约束共同时间尺度。时间常数精确时可覆盖并
+满足全部 360 项预算，允许百万分之一不确定性时仅 276 项满足。
+合成真值均在名义时间常数处。不能据此推断实物校准能力。
