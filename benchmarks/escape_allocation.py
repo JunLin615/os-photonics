@@ -7,13 +7,18 @@ from os_photonics.plate_coupling import vertices
 from os_photonics.spot_shift import allocation
 
 
-def study():
+def sample(depths):
     scenarios = []
-    for depth in (500381.3,500000.,500100.):
+    for depth in depths:
         for rotate in (False,True):
             pairs = [[angular_returns((w,a,p,f,eta), depth,500.,panels=16,rotate=rotate)[0]
                       for f in (1.,0.)] for w,a,p,l,eta in LINES]
             scenarios.append(dict(depth_nm=depth,rotate=rotate,pairs=pairs))
+    return scenarios
+
+
+def study():
+    scenarios = sample((500381.3,500000.,500100.))
     weights = [F(str(eta))*w for w,a,p,l,eta in LINES]
     result = allocation(cases=[s["pairs"] for s in scenarios],weights=weights,
                         ceiling=".08",signal_floor=".70")

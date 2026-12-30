@@ -1456,3 +1456,28 @@ signal margin. Keep the full returned fractions for replay.
 固定两斑等功率时六个场景逐个均不满足信号要求。只在另允许改变
 总量时，左斑总份额增加约 .08477 才出现共同解。此计算将数值传输
 表当作精确输入，未证明采样误差、其他厚度或有限 y 孔径下仍有解。
+
+### Held marginal transfer / 左斑总量留出检验
+
+Run `python benchmarks/escape_transfer.py`. Freeze the six-case
+assignment and test both polarization conventions at 499650, 500050,
+500375 and 500425 nm. Seven of eight pass. The lowest mean signal
+is .6997504. Retain this failure before fitting all 14 scenarios.
+
+Optional error in spot_shift.allocation is an independent absolute
+transmission radius, intersected with [0,1]. The same endpoints
+(increase pump, decrease both signals) challenge both criteria.
+For each projected endpoint, add violated planes until a relaxed
+optimum satisfies every constraint or the relaxation becomes empty.
+Exact arithmetic applies to the supplied table, not optical propagation.
+
+| Assumed radius / 假定半径 | Minimum left increase / 左斑最小增量 |
+| --- | ---: |
+| 0 | .08663369 |
+| .00001 | .08670835 |
+| .001 | .09409995 |
+| .01 | .16129632 |
+
+原六组最小改动解在八个新工况中漏掉一项。重新合并拟合只能给出
+这 14 项的共同解，不能抵消留出失败。以上误差半径由假设指定，
+没有独立实测或角谱收敛保证。
