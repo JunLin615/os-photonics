@@ -2323,3 +2323,22 @@ for item,t in zip(solve(models),result["transmission"]):
 only = dict(direct_rows[0],R=.64,T=.36,abs_error_T=0)
 assert abs(bound(dict(record,rows=[only]),**limits)["transmission"][1]-1)<1e-12
 print("Power-only feedback",result["transmission"])
+
+import cmath
+for mu,expected in ((0.,(.072,.31004784689)),(.3,(.06601691641,.36396921157)),
+                    (.9,(.0324,.57303594982))):
+    envelope = bound(record,coherence=mu,**limits)
+    for name,known in zip(("minimum","maximum"),expected):
+        v = envelope[name]
+        assert abs(v["fraction"]-known)<2e-9
+        # Direct average of complex round trips on a wrapped-Cauchy phase grid.
+        drive = v["sections"][0]["S"]
+        a,t,b = drive[0][0][0],drive[0][1][0],drive[1][1][0]
+        assert (1-a*a-t*t)*(1-b*b-t*t)-t*t*(a+b)**2>=-1e-12
+        total = 0.
+        for j in range(512):
+            z = cmath.exp(2j*math.pi*j/512)
+            density = (1-mu*mu)/abs(1-mu*z)**2
+            total += density*abs(.6*t/(1-.8*z*b))**2/512
+        assert abs(total-v["fraction"])<1e-11
+    print("Partial return",mu,envelope["transmission"],envelope["minimum"]["back_R"])
