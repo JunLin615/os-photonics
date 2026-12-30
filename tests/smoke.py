@@ -1876,3 +1876,25 @@ for pol in ("TE","TM"):
     odd_heat.append(response["absorbed_W"])
 assert odd_heat[0]<1e-25 and 4.47e-6<odd_heat[1]<4.49e-6
 print("Odd pupil absorption W",odd_heat)
+
+from os_photonics.opposed import sample as sample_opposed, average as average_opposed
+from os_photonics.subcell import quarter_grid
+
+fixed = {"task":"linefocus","source":"synthetic","power_W":0.001,"length_y_m":0.000001,"center_m":[0,0,0],"device":{"wavelength_nm":532,"pitch_nm":30,"indices":[[[1.3,0.04]],[[1.2,0.01]]],"polarization":"TM","padding_cells":2,"pml_cells":5},"pupil":[{"range_deg":[-45,45],"amplitude":[1,0]}],"collection_deg":[-20,20],"opposed_pupil":[{"range_deg":[-45,45],"amplitude":[1,0]}]}
+packet = json.loads(json.dumps(sample_opposed(fixed),allow_nan=False))
+mean = average_opposed(packet,[.6,.4],source="synthetic 3:1 dwell")
+held = [r["result"] for r in solve([dict(fixed,opposed_pupil=[
+    dict(range_deg=[-45,45],amplitude=[.6,b])]) for b in (.8,-.8)])]
+for key in ("absorbed_W","collected_W","forward_out_W","backward_out_W"):
+    assert abs(mean[key]-(3*held[0][key]+held[1][key])/4)<1e-12
+densities = [quarter_grid(r["heat"])["grid"]["generation_W_m3"] for r in held]
+assert max(abs(v-(3*a+b)/4) for v,a,b in zip(
+    mean["grid"]["generation_W_m3"],*densities))*math.prod(mean["grid"]["spacing_m"])<1e-13
+assert mean["quadrature_mismatch_W"]<1e-12
+try:
+    average_opposed(packet,[1.,.01],source="invalid coherence")
+except ValueError:
+    pass
+else:
+    raise AssertionError("nonphysical phase moment")
+print("Opposed dwell W",mean["absorbed_W"],mean["collected_W"],mean["balance_error_W"])
