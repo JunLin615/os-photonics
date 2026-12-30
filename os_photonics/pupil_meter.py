@@ -28,7 +28,7 @@ def _ratio(pair,weights):
     return sum(x*w for x,w in zip(num,weights))/sum(y*w for y,w in zip(den,weights))
 
 
-def _compare(*,region=None,joint_constraints=(),collect=None,tail=None,extrema=False,source,kind,offsets_nm,mixture_axes,knot_fractions,scale_nm,anchor_nm,
+def _compare(*,region=None,joint_constraints=(),cut_reader=None,collect=None,tail=None,extrema=False,source,kind,offsets_nm,mixture_axes,knot_fractions,scale_nm,anchor_nm,
             compensation_nm,response_W,frames,risk,stationary,core_only,independent_poisson,
             stable_dark,simultaneous,unsaturated,balanced_gain,fixed_W=0,outside=None):
     """Predict held shares and test all frames at one common power allocation."""
@@ -154,6 +154,10 @@ def _compare(*,region=None,joint_constraints=(),collect=None,tail=None,extrema=F
             held.append((key,cut,v,w,pad))
         rows.append((key,values,net,v,w))
 
+    if cut_reader:
+        if not free or tail or len(weights)<=4:
+            raise ValueError("cut projection requires at least five free powers and fixed tails")
+        return cut_reader(fitted+[item[1] for item in held],external.joint if external else [])
     vertices = vertices_for(fitted)
     if not vertices:
         return dict(report,status="fit_mismatch")
