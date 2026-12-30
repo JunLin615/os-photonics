@@ -72,13 +72,16 @@ def _propagator(degree, t, Q, end, inner, outer, n):
 
 def solve(*, wavelength_nm, radius_nm, core, shell_index, counter=None, spin=None, waves=None,
           irradiance_W_m2, order, radial, polar, azimuth, tolerance=1e-12,
-          max_iterations=30, samples=False, probes_nm=None):
+          max_iterations=30, samples=False, probes_nm=None, expansion=None):
     """Solve a scalar-index shell under a common circular Jones pair.
 
     shell_index receives (radial, polar*azimuth, 3) coordinates divided by
     radius and must return one complex index per point. The returned complex
     far field in nm is in the local theta,phi basis at polar Gauss nodes and
     equidistant azimuths from zero. Inspect refinement separately.
+    expansion selects a finite index-contrast series for the tangential
+    state. Radial E uses the actual permittivity at that approximate state.
+    This bypasses iteration. No convergence or accuracy is implied.
     """
     if waves is not None:
         if counter is not None or spin is not None or len(waves) != 2:
@@ -155,21 +158,48 @@ def solve(*, wavelength_nm, radius_nm, core, shell_index, counter=None, spin=Non
         return out.reshape(len(l), radial+2, 4).transpose(1, 2, 0)
 
     state = propagate()
-    for iteration in range(1, max_iterations+1):
-        eu, ev, hu, hv = state[:radial].transpose(1, 0, 2)
-        change = (np.column_stack([eu, ev])@T*contrast)@project_t
+
+    def forcing(previous, tangential, reciprocal):
+        eu, ev, _, hv = previous[:radial].transpose(1, 0, 2)
+        change = (np.column_stack([eu, ev])@T*tangential)@project_t
         du, dv = np.split(change, 2, axis=1)
-        dr = (((hv*root)@Y*inverse)@project_r)*root/t[:, None]**2
+        dr = (((hv*root)@Y*reciprocal)@project_r)*root/t[:, None]**2
         source = np.stack([-1j*dr, np.zeros_like(dr), -1j*dv, 1j*du], axis=-1)
-        rhs[:, :4*radial] = source.transpose(1, 0, 2).reshape(len(l), -1)
-        updated = propagate()
-        size = np.linalg.norm(updated)
-        diff = np.linalg.norm(updated-state)/(size if size else 1.)
-        state = updated
-        if diff <= tolerance:
-            break
+        return source.transpose(1, 0, 2).reshape(len(l), -1)
+
+    if expansion is None:
+        for iteration in range(1, max_iterations+1):
+            rhs[:, :4*radial] = forcing(state, contrast, inverse)
+            updated = propagate()
+            size = np.linalg.norm(updated)
+            diff = np.linalg.norm(updated-state)/(size if size else 1.)
+            state = updated
+            if diff <= tolerance:
+                break
+        else:
+            raise ArithmeticError("shell iteration did not converge")
     else:
-        raise ArithmeticError("shell iteration did not converge")
+        # Formal parameter s in n = core + s*(n-core). Only the
+        # zeroth field has incident boundary data. Convolve all lower
+        # fields with coefficients of epsilon and its reciprocal.
+        if type(expansion) is not int or not 1 <= expansion <= 8:
+            raise ValueError("expected expansion order 1 to 8")
+        ratio = (n-core)/core
+        if np.any(abs(ratio) >= 1):
+            raise ValueError("reciprocal series outside unit disk")
+        rhs[:, -2:] = 0
+        terms = [state]
+        for degree in range(1, expansion+1):
+            rhs[:, :4*radial] = 0
+            for j in range(1, degree+1):
+                perm = (2 if j == 1 else 1)*core**2*ratio**j
+                tangential = np.tile(perm, (1, 2)) if j <= 2 else 0
+                reciprocal = (j+1)*(-ratio)**j/core**2
+                rhs[:, :4*radial] += forcing(terms[degree-j], tangential, reciprocal)
+            terms.append(propagate())
+        state = sum(terms)
+        iteration = 0
+        diff = None
 
     eu, ev, _, hv = state[:radial].transpose(1, 0, 2)
     et = np.column_stack([eu, ev])@T
@@ -231,6 +261,14 @@ def solve(*, wavelength_nm, radius_nm, core, shell_index, counter=None, spin=Non
                                  counter=counter, spin=spin, irradiance_W_m2=irradiance_W_m2,
                                  waves=None if waves is None else tuple(np.copy(v) for v in waves),
                                  U_nm=a, V_nm=b))
+    if expansion is not None:
+        result["expansion"] = expansion
+        result["last_term_relative"] = float(np.linalg.norm(terms[-1]) /
+                                              (np.linalg.norm(state) or 1.))
+        for key, component in (("U_terms_nm", 3), ("V_terms_nm", 1)):
+            amplitudes = np.stack([v[-1, component] for v in terms])
+            amplitudes[0] -= drive[:, component]
+            result[key] = amplitudes*far
     if probes_nm is not None:
         result["electric"] = _probe(probes_nm, k, inner, outer, core, shell_index,
                                     l, m, root, e, h, t, state)
