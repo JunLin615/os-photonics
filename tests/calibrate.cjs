@@ -107,3 +107,21 @@ for (const matrix of [[[1,0,0],[0,1,.5],[0,0,1]],[[1,.8,.8],[.8,1,-.8],[.8,-.8,1
   try { correlated(matrix,1) } catch(e) { rejected=e.message.includes("correlation") }
   if (!rejected) throw Error("invalid global correlation accepted")
 }
+
+// Opposite correlations straddle the uncorrelated minimum for a pair
+// differing in just one of the two probes. Endpoints alone overstate it.
+const segmentPlan = {count:2,max_sets:3,correlation:{order:["p2","p0","p1"],matrix:shared},
+  correlation_end:{order:["p0","p1","p2"],matrix:[[1,0,0],[0,1,-.6],[0,-.6,1]]}}
+const segmentCase={...threeFilms,probes:tagged,probe_plan:segmentPlan}
+const robust=solve(segmentCase).probe_plan
+near(robust.min_separation,pair.min_separation)
+near(robust.optimal_upper,pair.min_separation)
+near(robust.limiting.mixture,.5)
+if (solve({...segmentCase,probe_plan:{...segmentPlan,max_sets:2}}).probe_plan.status!=="over_budget")
+  throw Error("ignored segment enumeration budget")
+for (const bad of [{...segmentPlan,correlation:null},
+                   {...segmentPlan,correlation_end:{...segmentPlan.correlation_end,matrix:[[1]]}}]) {
+  let rejected=false
+  try { solve({...segmentCase,probe_plan:bad}) } catch (e) { rejected=e instanceof RangeError }
+  if (!rejected) throw Error("invalid segment accepted")
+}

@@ -8,7 +8,7 @@ function check(valid, reason) {
 
 // Whiten standardized residuals using a caller-supplied correlation matrix.
 // Resolve ids explicitly so that reordering input observations is harmless.
-function scoring(rows,spec) {
+function scoring(rows,spec,withInverse=false) {
   const ids = rows.map(r=>r.id);
   if (spec==null) return residuals=>residuals.length ?
     residuals.reduce((sum,r)=>sum+r.z*r.z,0) : null;
@@ -40,8 +40,34 @@ function scoring(rows,spec) {
       for (let j=0;j<i;j++) y[i] -= L[i][j]*y[j];
       y[i] /= L[i][i];
     }
-    return y.reduce((v,x)=>v+x*x,0);
+    const squared=y.reduce((v,x)=>v+x*x,0);
+    if (!withInverse) return squared;
+    for (let i=n-1;i>=0;i--) {
+      for (let j=i+1;j<n;j++) y[i]-=L[j][i]*y[j];
+      y[i]/=L[i][i];
+    }
+    return {squared, inverse:y};
   };
+}
+
+// Minimize zᵀC(t)⁻¹z along a positive definite segment. Its derivative
+// is -yᵀ(B-A)y with y=C(t)⁻¹z. A tangent bounds the minimum from below.
+function segmentScore(rows,A,B,residuals) {
+  const order=rows.map(p=>p.id)
+  let lo=0, hi=1, lower=0, upper=Infinity, mixture=null
+  for (let i=0;i<55;i++) {
+    const t=i===0 ? 0 : i===1 ? 1 : (lo+hi)/2
+    const matrix=A.map((r,j)=>r.map((a,k)=>(1-t)*a+t*B[j][k]))
+    const {squared,inverse:y}=scoring(rows,{order,matrix},true)(residuals)
+    const slope=A.reduce((v,r,j)=>v+r.reduce((w,a,k)=>w+y[j]*(a-B[j][k])*y[k],0),0)
+    check(Number.isFinite(squared) && Number.isFinite(slope),"unresolved probe segment")
+    if (squared<upper) { upper=squared; mixture=t }
+    lower=Math.max(lower,squared+Math.min((lo-t)*slope,(hi-t)*slope))
+    if (slope>=0) hi=t
+    else lo=t
+    if (Math.sqrt(upper)-Math.sqrt(lower)<=1e-11) break
+  }
+  return {lower:Math.sqrt(Math.min(lower,upper)),upper:Math.sqrt(upper),mixture}
 }
 
 // Choose a finite set of follow-up observations by their
@@ -53,6 +79,9 @@ function planProbes(plan,retained,probes,predicted) {
   check(probes.every(p=>Number.isFinite(p.sigma) && p.sigma>0),
     "every probe requires a positive standard uncertainty")
   const spec=plan.correlation
+  const other=plan.correlation_end
+  if (other!=null) check(spec!=null,"correlation_end requires a starting correlation")
+  let second
   let positions
   if (spec!=null) {
     check(probes.every(p=>typeof p.id==="string" && p.id.trim()),
@@ -62,6 +91,10 @@ function planProbes(plan,retained,probes,predicted) {
     scoring(probes,spec)
     const index=new Map(spec.order.map((id,i)=>[id,i]))
     positions=probes.map(p=>index.get(p.id))
+    if (other!=null) {
+      scoring(probes,other)
+      second=probes.map(p=>other.order.indexOf(p.id))
+    }
   }
   if (retained.length<2) return {status:"one_candidate",evaluated:0,selected:null}
   let sets=1
@@ -71,22 +104,34 @@ function planProbes(plan,retained,probes,predicted) {
       return {status:"over_budget",evaluated:0,selected:null}
   }
   let selected=null, weakest_pair=null, min_separation=-1
+  let bestUpper=0, witness=null
   const indices=Array.from({length:count},(_,i)=>i)
   for (let step=0;step<sets;step++) {
     let separation=Infinity, pair=null
-    let score
+    let score, segment, pairUpper=Infinity, limiting=null
     if (positions) {
       // Marginal covariance of this acquisition. Unselected probes
       // supply no conditioning data.
       const rows=indices.map(i=>probes[i])
       const matrix=indices.map(i=>indices.map(j=>spec.matrix[positions[i]][positions[j]]))
-      score=scoring(rows,{order:rows.map(p=>p.id),matrix})
+      if (second) {
+        const end=indices.map(i=>indices.map(j=>other.matrix[second[i]][second[j]]))
+        segment=residuals=>segmentScore(rows,matrix,end,residuals)
+      } else score=scoring(rows,{order:rows.map(p=>p.id),matrix})
     }
     for (let i=0;i<retained.length;i++) for (let j=0;j<i;j++) {
       let distance=0
-      if (score) {
-        distance=Math.sqrt(score(indices.map(k=>({id:probes[k].id,
-          z:(predicted[k][i]-predicted[k][j])/probes[k].sigma}))))
+      if (score || segment) {
+        const residuals=indices.map(k=>({id:probes[k].id,
+          z:(predicted[k][i]-predicted[k][j])/probes[k].sigma}))
+        if (segment) {
+          const range=segment(residuals)
+          distance=range.lower
+          if (range.upper<pairUpper) {
+            pairUpper=range.upper
+            limiting={pair:[retained[j],retained[i]],mixture:range.mixture,upper:pairUpper}
+          }
+        } else distance=Math.sqrt(score(residuals))
       } else for (const k of indices) distance=Math.hypot(distance,
         (predicted[k][i]-predicted[k][j])/probes[k].sigma)
       check(Number.isFinite(distance),"unresolved probe separation")
@@ -95,7 +140,9 @@ function planProbes(plan,retained,probes,predicted) {
         pair=[retained[j],retained[i]]
       }
     }
+    if (second) bestUpper=Math.max(bestUpper,pairUpper)
     if (separation>min_separation) {
+      witness=limiting
       selected=indices.slice()
       weakest_pair=pair
       min_separation=separation
@@ -107,7 +154,8 @@ function planProbes(plan,retained,probes,predicted) {
       for (let j=k+1;j<count;j++) indices[j]=indices[j-1]+1
     }
   }
-  return {status:"enumerated",evaluated:sets,selected,weakest_pair,min_separation,
+  const bounds=second ? {limiting:witness,optimal_upper:bestUpper} : {}
+  return {status:"enumerated",evaluated:sets,selected,weakest_pair,min_separation,...bounds,
     predictions:selected.map(k=>predicted[k])}
 }
 
