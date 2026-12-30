@@ -148,3 +148,32 @@ python -I benchmarks/jones_pilot.py <weights.jsonl >pilot.jsonl
 先对计时区间与原共同占比区间取交集，再检验各通道是否有共同解。
 合成导频的中心采用非转矩通道的真实占比，未加入随机噪声。
 计时通道本身无法证明各光学通道同步。
+
+### Pilot bias / 导频偏差
+
+The centered pilot excludes every opposite torque bias and swap at all
+four tested radii (0, 1/2048, 1/256 and 1/128) and retains all original
+pairs. An unknown pilot error requires a different test. Let t be the
+true fraction, w a candidate fraction and r the pilot error radius.
+Some reading can agree with both exactly when |w−t| ≤ 2r. Its midpoint
+(t+w)/2 gives a witness. This is a worst-case design test with a known
+synthetic t. Use the actual reading and the original radius when
+interpreting an instrument file.
+
+Run `python -I benchmarks/jones_pilot_bias.py <weights.jsonl` for
+[the registered test](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234189277).
+A compatible row gives one possible pilot reading, with no frequency
+or probability interpretation.
+
+导频居中时四档均能保留全部原例，排除全部反偏与交换。若允许
+导频中心偏移，真实占比与候选占比只需相距不超过两倍误差半径，
+即可共用两者的中点作为导频读数。这是已知合成真值的最坏情形
+设计检验。处理真实读数时应使用原误差半径。
+
+All five radii retain 16 original witnesses and exclude all 16 swaps.
+At 0, 1/2048 and 1/256 all 16 opposite biases are excluded. At 1/128
+and 1/64 the same seven as without a pilot have witnesses again.
+The centered result at 1/128 thus depends on the pilot realization.
+
+五档均保留 16 个原例并排除 16 个交换。半径为 0、1/2048 和 1/256
+时反偏全部排除，到 1/128 和 1/64 时原 7 个反偏共同解再次可行。
