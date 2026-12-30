@@ -294,10 +294,20 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit,shiftRange,sens
       d[1]+=factor*(u[1]*v[0]+u[0]*v[1])
       d[2]+=factor*(u[2]*v[0]+2*u[1]*v[1]+u[0]*v[2])
     }
-    term(C(x),C(y),1)
-    term(S(x),C(y),mag(g)*Math.abs(h))
-    term(C(x),S(y),mag(p)*Math.abs(k))
-    term(S(x),S(y),cross)
+    if(h===-k&&beta[0]===gamma[0]&&beta[1]===gamma[1]){
+      // D(f)=1+(p-g) C S-(beta^2+M) S^2 for a pure redistribution.
+      // Combine complex coefficients before taking absolute values.
+      const s=mul(beta,[Math.sin(a)*Math.cosh(b),Math.cos(a)*Math.sinh(b)])
+      const mixed=Math.abs(h)*Math.hypot(v[0]-z[0]+s[0],v[1]-z[1]+s[1])/(2-sinc(x))
+      d[0]=1
+      term(C(x),S(x),Math.abs(h)*Math.hypot(p[0]-g[0],p[1]-g[1]))
+      term(S(x),S(x),mixed)
+    }else{
+      term(C(x),C(y),1)
+      term(S(x),C(y),mag(g)*Math.abs(h))
+      term(C(x),S(y),mag(p)*Math.abs(k))
+      term(S(x),S(y),cross)
+    }
     const lower=2-d[0]
     if(!(lower>1e-8)){bounds.ok=false;return endpoint}
     const field=Math.hypot(row[0],row[1])/lower,rate=d[1]/lower

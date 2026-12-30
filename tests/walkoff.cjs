@@ -361,3 +361,13 @@ near(slitNormal.transmission.slit.passed/slitNormal.transmission.total,.68268949
     }
   }
 }
+
+{
+  // With no interface contrast the sum thickness is the only variable.
+  const q={"task":"walkoff","source":"synthetic","stack":{"wavelength_nm":532,"polarization":"p","angle_deg":45,"substrate_n":1.5,"substrate_thickness_nm":1000000,"coherence":1,"layers":[{"n":[2,0.03],"thickness_nm":80},{"n":1.45,"thickness_nm":93},{"n":[2,0.03],"thickness_nm":50}]},"waist_nm":300000,"slit_nm":[420000,750000],"angular_samples":64,"slit_layer_steps":[{"layer":0,"delta_nm":2,"partner":{"layer":2,"delta_nm":-2}},{"layer":0,"delta_nm":2},{"layer":2,"delta_nm":-2}]}
+  q.stack.layers.splice(1,1)
+  q.slit_layer_steps=[{layer:0,delta_nm:-30,partner:{layer:1,delta_nm:30}}]
+  const r=run(q).angular
+  near(r.slit_T,r.slit_step_T[0],1e-12)
+  check(r.step_error[0]!==null&&r.step_error[0]<1e-12)
+}

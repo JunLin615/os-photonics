@@ -871,14 +871,14 @@ Using the Python input above, compare endpoints to an interior witness.
 from os_photonics.redistribute import slit_floor
 transfer = dict(q)
 del transfer["slit_layer_steps"]
-result = slit_floor(transfer, 0, 2, 30, tolerance=.001, max_segments=32)
+result = slit_floor(transfer, 0, 2, 30, tolerance=.0001, max_segments=32)
 print(result["status"], result["minimum_T"], result["witness_nm"])
 ```
 
 Move a continuous amount between 0 and 30 nm from front layer 0 to
 layer 2. The two n specifications and optional material IDs must match.
 Check optional fabrication bounds_nm on both layers. Both endpoints
-exceed T=0.48. An interior transfer around 12.66 nm gives about 0.47651.
+exceed T=0.48. An interior transfer of 13.125 nm gives about 0.47652.
 Thus an endpoint-only test could accept the wrong recipe.
 
 For each segment bound the negative power by its chord plus the
@@ -902,7 +902,7 @@ for interior points. No rounding, process yield or other layers vary.
 lines = [dict(source="synthetic equal power", wavelength_nm=w,
               polarization="p", power_W=1e-6) for w in (450,800)]
 device = dict(transfer, angular_samples=32, waist_nm=450000, atol=1e-6)
-print(slit_floor(device,0,2,30,lines=lines,tolerance=.0015)["minimum_T"])
+print(slit_floor(device,0,2,30,lines=lines,tolerance=.00015)["minimum_T"])
 ```
 
 Supply 1–12 mutually incoherent components in incident watts. Each
@@ -921,3 +921,19 @@ The denser sample is a diagnostic at one thickness only.
 
 两条等功率谱线共用同一片膜，先加权再求最小值。按波长分别选择厚度会把同一个
 样品当成两个样品，可能导致错误的淘汰决定。这里的 0.408 仅为合成示例判据。
+
+For equal propagation constants and opposite changes, C′=C and S′=−S.
+Combine the complex terms before taking absolute values,
+
+    D = 1 + (p−g) C S − (β²+M) S².
+
+To bound the coefficient of S², add β sin(βh) to C(1)p−D(1,0)q
+before bounding the division by S(1). Use the same curvature procedure.
+For adjacent layers of identical material, redistribution preserves
+the entire transfer matrix. Both variable coefficients vanish. The
+synthetic absorbing example checks this limit to roundoff. Separating
+the layers with a different material restores the dependence on f.
+
+同材质等量反向变化时，先合并复数项再计算上界。两层直接相邻时，移动虚拟
+分界面不改变透射。夹有其他材料时，单谱线示例用六段得到约 0.476497–0.476522
+的最小值范围，仍只针对角谱离散模型。
