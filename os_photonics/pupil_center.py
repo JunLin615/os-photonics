@@ -27,6 +27,8 @@ def solve(*,spectrometer,center_panels=1,**kwargs):
             return dict(status=result["status"],panels=reports,reason="incomplete optical fit",detail=result)
         summary.update(residual_W=result["residual_W"],trial_center_nm=audit.get("trial_center_nm"),
                        count_status=audit["status"],joint_weights=audit["joint_weights"])
+        if "drift_panels" in audit:
+            summary.update(drift_panels=audit["drift_panels"],trial_drift=audit.get("trial_drift"))
         fits.append((summary,audit["holdout"]))
     if not fits:
         return dict(status="fit_mismatch",panels=reports)

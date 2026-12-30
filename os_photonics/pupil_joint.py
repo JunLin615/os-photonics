@@ -10,6 +10,7 @@ from .analyzer_swap import _Dark
 from .pupil_budget import _span
 from .pupil_color import _propagate
 from .pupil_counts import prepare
+from .pupil_drift import envelope
 from .pupil_guard import _band_columns, _pairs, _ratio
 from .pupil_profile import Profile
 from .pupil_spectrometer import _bounds, _cuts, _domain, _masses, _share
@@ -65,7 +66,7 @@ def _main(*, source, kind, offsets_nm, photon_anchor_nm=None, source_interval_nm
     return pairs,counts,len(indices)
 
 
-def compare(*, spectrometer, guard, main_risk, guard_risk, same_distribution,
+def _compare(*, spectrometer, guard, main_risk, guard_risk, same_distribution,gain,
             alignment=None, visibility=None, calibration_grid=(1,1)):
     """Fit component and band powers, then test all held rows together."""
     risk = _number(main_risk)+_number(guard_risk)
@@ -112,7 +113,7 @@ def compare(*, spectrometer, guard, main_risk, guard_risk, same_distribution,
 
     for key,split,minimum,maximum,limits in rows:
         lo,hi = expand(minimum),expand(maximum)
-        cuts,_ = _cuts(lo,hi,F(1),F(1),limits)
+        cuts,_ = _cuts(lo,hi,*gain("guard",key),limits)
         if split=="fit":
             fit.extend(cuts)
         else:
@@ -139,7 +140,8 @@ def compare(*, spectrometer, guard, main_risk, guard_risk, same_distribution,
         constraints = fit.copy()
         omitted = held.copy()
         for key,split,lo,hi,g,h,limits in group:
-            cuts,_ = _cuts(lo,hi,g,h,limits)
+            u,v = gain("main",key)
+            cuts,_ = _cuts(lo,hi,g*u,h*v,limits)
             if split=="fit":
                 constraints.extend(cuts)
             else:
@@ -187,8 +189,9 @@ def compare(*, spectrometer, guard, main_risk, guard_risk, same_distribution,
             trial["source_interval_nm"] = [midpoint,midpoint]
             report["trial_center_nm"] = midpoint
         check = _main(**trial,bands=bands,alpha=main_risk,share_bounds=fixed)
-        for _,_,lo,hi,g,h,limits in check[0]:
-            guard_cuts.extend(_cuts(lo,hi,g,h,limits)[0])
+        for key,_,lo,hi,g,h,limits in check[0]:
+            u,v = gain("main",key)
+            guard_cuts.extend(_cuts(lo,hi,g*u,h*v,limits)[0])
         witnesses = _masses(guard_cuts,size)
         status = "not_excluded"
         if not witnesses:
@@ -202,10 +205,21 @@ def compare(*, spectrometer, guard, main_risk, guard_risk, same_distribution,
                 fit_vertices=[list(map(str,v)) for v in vertices])
 
 
+def compare(*, spectrometer, guard, main_risk, guard_risk, same_distribution,
+            alignment=None, visibility=None, calibration_grid=(1,1),drift=None):
+    """Return pre-gain predictions with an optional common response drift."""
+    args = dict(spectrometer=spectrometer,guard=guard,main_risk=main_risk,guard_risk=guard_risk,
+                same_distribution=same_distribution,alignment=alignment,visibility=visibility,
+                calibration_grid=calibration_grid)
+    if drift is None:
+        return _compare(**args,gain=lambda name,key:(F(1),F(1)))
+    return envelope(_compare,drift,**args)
+
+
 def solve(*, spectrometer, guard, alpha, guard_risk, same_distribution, bands_nm,
           design, assessment, observation, common_geometry, band_panels=1,
           center_nm=None, scale_range=(1,1), subtiles=(1,1), segments=1,
-          alignment=None, visibility=None, calibration_grid=(1,1)):
+          alignment=None, visibility=None, calibration_grid=(1,1),drift=None):
     """Use the same incident powers for both count families and one pupil mask."""
     remaining = _number(alpha)-_number(guard_risk)
     if remaining<_number(2e-12) or _number(alpha)>=1:
@@ -215,7 +229,7 @@ def solve(*, spectrometer, guard, alpha, guard_risk, same_distribution, bands_nm
     risk = _span([remaining/2])[0]
     audit = compare(spectrometer=spectrometer,guard=guard,main_risk=risk,
                     guard_risk=guard_risk,same_distribution=same_distribution,
-                    alignment=alignment,visibility=visibility,calibration_grid=calibration_grid)
+                    alignment=alignment,visibility=visibility,calibration_grid=calibration_grid,drift=drift)
     report = dict(spectrum=audit,alpha=alpha,bands_nm=bands_nm,band_panels=band_panels)
     if "fit_vertices" not in audit:
         return dict(report,status=audit["status"])

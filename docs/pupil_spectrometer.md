@@ -871,3 +871,58 @@ For −36° the first two changes already move the lower estimate
 through zero from +3.350 mW. The original sign score stays 1/2.
 对 −36° 下界，从 +3.350 mW 出发前两项就已跨零。四个端点重建差
 小于 1e−12 W，原判号仍为 1/2。
+
+### Correlated response changes / 双仪器相关响应漂移
+
+Add drift to pupil_joint.compare or solve, for instance for two
+frames on each instrument
+
+```json
+{
+  "source":"synthetic linear calibration",
+  "coordinate":[-0.04,0.04],
+  "main":{"a":1,"b":-1},
+  "guard":{"c":-1,"d":1},
+  "panels":8,"shared":true
+}
+```
+
+Provide the hard range of one dimensionless coordinate d and a
+calibrated slope s for every open frame ID. Multiply expected net T
+counts by 1+s d, including outside light, before adding dark. The
+factor must be positive and multiplies any existing gain ratio.
+Keep C, pilot, alignment and any separate marker readings unchanged.
+This models a scalar response drift with known relative sensitivities.
+It cannot bound arbitrary color or intensity dependence. Held science
+shares and guard ratios remain **before** drift and flat gain.
+
+Split the range into equal intervals and relax the factors separately
+within each. Propagate the union of all fit-feasible power vertices.
+Test the same d at a panel midpoint across all frames for a joint
+witness. trial_drift gives its exact rational value. The outer_status
+in drift_panels refers only to the relaxed model. A missed midpoint
+without a proof of exclusion leaves an unresolved result. For a
+control use shared=false and panels=1 to allow each factor to change
+independently. This control gives no common drift witness.
+
+给定无量纲公共漂移 d 的硬界和每个开光帧的斜率 s，暗计数加入前将
+T 净计数期望乘以 1+s d，包括带外信号并保留原增益。C、辅助光、
+角标定和独立参考不变。留出仍报告漂移和增益前的量。不能由此约束
+任意谱响应或强度依赖。等分区间，在区间内放松各帧增益，传播全部
+拟合可行顶点。outer_status 仅指放松结果。仅公共中点可同时重放全部
+计数才报告见证 trial_drift。中点未命中不能判定失配。令 shared 为假、
+panels 为一可作逐帧独立的对照，此时没有共同漂移见证。
+
+Run `python benchmarks/pupil_drift.py` after installation for the
+[synthetic alternating-gain test](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225854363).
+At 2% outside power, a single panel gives the right conditional signs
+but no shared witness (0/2). Four and eight panels each give 2/2.
+At eight, the two intervals are [−10.645,−4.982] and [3.549,13.588]
+mW. The common witnesses at .015 and −.015 also pass direct net
+brightness checks using Gaussian quadrature. Fixed zero fails the
+blue fit and red held comparison. Free drift admits both.
+
+合成交替增益试验中带外占 2%。单段虽有正确条件符号，仍无共同见证，
+保留 0/2。四段和八段均 2/2。八段见证 .015、−.015 通过独立高斯积分
+和净亮度复核。固定零漂移时蓝线拟合失败、红线留出失败，逐帧放松
+则两例相容。
