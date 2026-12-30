@@ -2061,3 +2061,30 @@ generating states. This leaves the count-based cases unresolved.
 共 1920 项的端点均没有反号，也没有落入力门槛。由于力对 A 时间
 比例呈仿射关系，此固定真值下内部也无反号。计数模型原有 1363 项
 未决保持不变。
+
+### When timing alone can reverse a force / 时间误差导致反号的门槛
+
+Run `python -I benchmarks/line_time_floor.py < segments.jsonl`.
+This [extension](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234971098)
+uses the 20 distinct generating states, removing repeated draws and
+dose labels. For 0≤δ≤.45 s in the nominal one-second window the
+first-state fraction lies between .9−2δ and min(1,.9+2δ), with δ
+expressed in seconds. Its minimum uses the latest start, earliest
+central switch and latest stop. For the maximum use the earliest
+start and stop, moving the switch up to that stop if needed. The
+outer two internal boundaries can be chosen in order throughout.
+Each force is affine along either extreme until saturation.
+
+For four of 40 material-state combinations the signed force reaches
+the near side of the floor and later its far side as the fraction
+decreases. The earliest loss of the initial sign occurs near
+141.438302 ms. The opposite sign requires passing a second threshold
+near 141.451396 ms. All four occur at .2 rad half-span. Explicit
+timestamp witnesses give 0/20 reversing states at 100 ms and 4/20
+at 200, 400 and 450 ms. These timing tolerances are synthetic
+stress cases. The original count-based decisions are unchanged.
+
+去除重复抽样和光子档位后，共 20 个真实合成状态、40 个材料组合。
+其中四个材料组合会因目标时间误差反号。最早约 141.438302 ms
+丢失原判定，约 141.451396 ms 后才能严格判反号。这里单独固定
+光学真值，未改变计数区间的结论。
