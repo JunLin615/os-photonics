@@ -5,12 +5,15 @@ from .guided_patch import guided_patch
 from .film_loads import _finite, _vector
 
 
-def projected_return(*, patch, coating, probe_m, bath_K, heat_W, force_N, quadrature):
+def projected_return(*, patch, coating, probe_m, bath_K, heat_W, force_N, quadrature,
+                     peak_fractions=None):
     """Return raw and corrected first sidebands for a thermally loaded film.
 
     patch supplies guided_patch inputs except probe, force and heat. Thermal
     slices match the equal-thickness optical layers. Load pairs are DC and
-    peak cosine. The caller must check the unsampled temperature range.
+    peak cosine. peak_fractions can override the depth distribution at
+    the drive frequency only. The caller must check nonnegative generation
+    and the unsampled temperature range.
     """
     import numpy as np
 
@@ -31,6 +34,8 @@ def projected_return(*, patch, coating, probe_m, bath_K, heat_W, force_N, quadra
 
     def field(i, **probe):
         args = dict(patch, frequency_Hz=i*patch["frequency_Hz"])
+        if i and peak_fractions is not None:
+            args["thermal_cap"] = dict(cap, source_fractions=peak_fractions)
         r = guided_patch(**args, heat_W=heat_W[i], force_N=force_N[i], **probe)
         return np.asarray(r["coating_slices_K"]), np.asarray(r["joint"])
 

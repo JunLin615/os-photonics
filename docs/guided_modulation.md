@@ -1307,3 +1307,45 @@ no change to the prior unresolved case or guarantee for omitted modes.
 五个合成频率两侧共十项，固定横向阶数和层数，8²、16² 原始合量各过七、
 五项，膜项各过五、一项。校正后两档合量和分量均全过，单独增加吸收层数、
 读出层数或横向截断的变化也都在预算内。保留上次未决结论，不作余项保证。
+
+### What depth information survives? / 可辨识的吸收深度
+
+Set `peak_fractions` in `projected_return` to change only the cosine
+heat distribution, holding the DC field and optical derivatives fixed.
+`os_photonics.guided_depth.depth_intervals` fits the complex observations
+to H p + F g. Each column of H uses the total peak heat in one bin and
+zero peak force. These are mathematical basis responses. For a physical
+mixture require p ≥ 0, sum p = 1 and p ≤ `upper` from the available DC
+heat in each bin. Each column of F uses a unit real drive multiplier at
+zero peak heat. Bound g by `force_ranges` and each real and imaginary
+residual by the row's `error`. Preserve optical sideband signs as given.
+
+Linear programs minimize and maximize the exposed-half fraction and
+the mean bin-center depth divided by thickness. Return candidate endpoint
+profiles and drive coefficients. Dual bounds include the box minimum of
+the stationarity residual. Numerical checks require a scaled primal
+violation ≤1e−8 and primal-dual differences ≤1e−7. A failed fit returns
+`unresolved`. These are floating-point ranges conditional on the supplied
+response matrix. Changing the unknown DC distribution would also change
+that matrix.
+
+[Registered synthetic study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225754801).
+Run `python -I tests/guided_depth.py` and `python examples/guided_depth.py`
+in the same environment. Uniform DC and 80% peak modulation give eight
+caps of 0.15625. Each frequency has its own ±5% force multiplier. Three
+profiles share total power. The 64-order, 12² model covers all truths.
+For one positive side, one pair and three pairs respectively, the counts
+out of three at error 1e−9 are 1,2,2 for share width ≤0.10 and 3,3,3
+for mean depth width ≤0.05. At 2e−8 they are 0,0,0 and 1,1,3.
+All 72 endpoints replay in the fitted model within 1e−14 slack. On
+independent 128-order, 16² replay, only 0/36 and 2/36 meet the original
+boxes. Changes reach 2.44e−9. Even a small shift can lose a saturated
+endpoint. Account for model errors before interpreting extracted depths.
+
+只改变余弦热源分配，保持直流与读出导数固定。以上函数用各层单位峰值响应
+和逐频机械力响应组成复场矩阵，按实虚部分别限差。等厚层占比非负、和为一，
+各层峰值不能超过直流。线性规划求外半膜占比和平均相对深度范围，并返回
+端点的热源与力系数。以原始可行性与对偶差检查数值结果，失败记为未决。
+上述试验三个合成剖面总功率相同，三频双侧在 1e−9 时外半膜宽度过两例、
+平均深度过三例，2e−8 时各过零、三例。同模型回放全部通过，加密后仅
+0/36 和 2/36 保持原误差框。边界解对离散变化敏感，不外推为真实深度精度。
