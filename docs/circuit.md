@@ -248,3 +248,102 @@ kind（synthetic、calculated 或 measured）、波长及严格对应的外部�
 限制实部，计入共轭项后求和。忽略不同通道对的联合约束，外界可能不可达或延伸
 到负数。未含定向舍入、电路参数误差和光谱漂移。此处只有明确的匹配终端才按
 接收功率解释其功率差。
+
+## Two inputs with power monitors / 两输入与功率监测
+
+Use incident_coherence with exactly two external channels. Its C_W_m
+and absolute_error_W_m describe **prior** evidence. To leave the cross
+moment unknown, set its nominal value to zero and its error radius to
+at least the geometric mean of the two upper power bounds. The diagonal
+powers themselves can have hard errors. All measurements must describe
+the same stationary ensemble and circuit. This example has four
+simultaneous matched loads numbered 1–4 after the analyzer at index 0.
+
+仅用于两个外部通道。incident_coherence 中的 C_W_m 和 absolute_error_W_m
+给出监测前的先验。互相干量未知时标称值填零，半径至少为两路功率上限的
+几何平均。对角功率也可有硬误差。各次读数须对应同一平稳输入与同一电路。
+本合成示例中分析器索引为 0，四个同时接收的匹配负载索引为 1 到 4。
+
+```python
+from os_photonics import solve
+z, h = [0, 0], [.5, 0]
+v = [h, [-.5, 0], [0, .5], [0, -.5]]
+analyzer = dict(source="synthetic four-arm analyzer", channels=list("xyabcd"),
+    reference_planes_nm=[0]*6, S=[[z,z,h,h,h,h], [z,z,*v]] +
+    [[h,a,z,z,z,z] for a in v])
+loads = [dict(source="matched load "+s, channels=[s],
+              reference_planes_nm=[1], S=[[z]]) for s in "ABCD"]
+links = [dict(source="ideal lead", channels=[s,s.upper()],
+              through=[1,0]) for s in "abcd"]
+prior = dict(kind="synthetic", source="two inputs at 0.45 ± 0.05 W/m",
+    wavelength_nm=1000, channels=["x","y"], reference_planes_nm=[0,0],
+    C_W_m=[[[.45,0],z],[z,[.45,0]]], absolute_error_W_m=[[.05,.5],[.5,.05]])
+for band in [[.45,.45], [.40,.46]]:
+    prior["monitors"] = [dict(source="synthetic load A", saturated=False,
+        quantity="component_deficits", index=1, range_W_m=band)]
+    r = solve(dict(task="circuit", wavelength_nm=1000, components=[analyzer,*loads],
+                   links=links, incident_coherence=prior))["result"]
+    assert r["status"] == "solved"
+    post = r["ensemble"]["conditioned"]
+    assert post["status"] == "outer_only"
+    print(post["component_deficits"][3]["range_W_m"])
+```
+
+Use 1–8 sourced monitors with explicit saturated=false. Use zero-based
+index within outgoing, component_deficits or link_losses. A component
+deficit is comparable to an instrument reading only with independent
+evidence for the same observable. Gain can give signed deficits.
+Confirm the circuit solved and check ensemble.conditioned.status
+separately. Saturation or unknown clipping gives unresolved. Crossed
+bounds or a nonzero reading on an identically zero operator signal
+inconsistent_or_numerical_failure. Discard those ranges. outer_only
+neither proves joint feasibility nor promises attainable endpoints.
+The original ensemble values and ranges remain prior predictions.
+In particular a nominal input need not fit the monitors.
+
+Let P,Q be incident powers and Z=C₀₁. A Hermitian operator M gives
+aP+bQ+d Re Z+e Im Z with a,b its diagonal and d+ie=2M₀₁. To bound
+either sign of the target, subtract a real weighted sum of monitor
+operators. Add back the monitor upper endpoint for positive weights,
+lower endpoint for negative weights, multiplied by the respective
+weights. For the residual take the smaller of two upper bounds.
+
+1. Use the diagonal intervals and the given disk for Z independently.
+2. Keep positive semidefiniteness |Z|² ≤ PQ and drop the disk. Maximize
+   aP+bQ+hypot(d,e)√(PQ) over the diagonal rectangle. Homogeneity
+   permits a maximum on its boundary, including the origin when
+   allowed. Each edge is quadratic in one square root.
+
+Each positive or negative certificate gives upper_W_m for that sign
+and weights in monitor order. Two bounded coordinate sweeps seek
+tighter certificates. Even a suboptimal multiplier gives a bound in
+exact arithmetic. The small floating margin is heuristic. Device error
+and measurement biases outside the specified intervals are excluded.
+
+For the example, the powers are |x±y|²/4 and |x±i y|²/4 averaged over
+the input. With total t=P+Q in [0.8,1] and first reading 0.45, Re Z is
+0.9−t/2. Thus |Im Z|² ≤ (t/2)²−(0.9−t/2)² = 0.9t−0.81. The extreme
+third powers t/4 ± √(0.9t−0.81)/2 occur at t=1 and equal 0.10 and
+0.40 W/m. Both are achieved by x=1/√2, y=(0.8±0.6i)x. Widening the
+first reading to [0.40,0.46] raises the upper limit to 0.45 W/m.
+An illustrative 0.42 W/m limit can then no longer be confirmed.
+
+monitors 给出 1 到 8 个含来源和硬区间的读数。须明确 saturated=false，
+index 为 outgoing、component_deficits 或 link_losses 中从零起算的下标。
+组件功率差可因增益为负，须独立证明测量量与之相同。先检查电路已求解，
+再看 ensemble.conditioned.status。饱和或未知饱和状态返回 unresolved。
+上下界交叉或恒零算子对应非零读数时返回 inconsistent_or_numerical_failure，
+此时不可采用区间。outer_only 仅表示外界，不保证联合可行或端点可达。
+原 ensemble 数据仍为先验预测，标称输入未必符合监测读数。
+
+用 P、Q 表示输入功率，Z=C₀₁。目标正负两个方向分别减去监测算子的实加权和，
+再按权重符号乘相应区间端点补回。剩余响应取两种上界的较小值。一种保留给定
+复圆盘和对角区间，另一种仅保留对角区间与半正定条件 |Z|² ≤ PQ。后者利用
+齐次性在功率矩形四条边上求一元平方根变量的二次函数最大值。positive 和
+negative 分别记录对应符号的上界与按监测顺序排列的系数。两轮有限坐标搜索
+未必最优。浮点余量为经验值，未包含器件误差与区间外的测量偏差。
+
+合成例取总功率 t=P+Q。首臂读数 0.45 W/m 时，Re Z=0.9−t/2，
+于是 (Im Z)² ≤ 0.9t−0.81。第三臂极值在 t=1 取得，范围为
+[0.10,0.40] W/m，两端点可由上述相干输入独立复现。首臂读数范围扩大
+到 [0.40,0.46] 时，上界升到 0.45 W/m，无法再确认低于示例限值 0.42 W/m。
