@@ -21,6 +21,16 @@ def _records():
             frequency_Hz=[193000000000000,193370000000000,194000000000000,195000000000000],
             phase_turns=[.49,.119,.19,-.11], radius_turns=[.002]*4,
             delay_s=[-5e-12,5e-12], budget=1000)),
+        "touchstone": ("solve", "touchstone", dict(
+            components=[dict(source="synthetic section A", kind="simulated",
+                             channels=["L", "a"], reference_planes_nm=[0, 2000],
+                             basis="orthogonal_power_waves", phase="exp(+iwt)",
+                             text="# GHz S MA R 50\n193000 0 0 .8 -90 .8 -90 0 0\n194000 0 0 .8 0 .8 0 0 0"),
+                        dict(source="synthetic section B", kind="simulated",
+                             channels=["b", "R"], reference_planes_nm=[2000, 5000],
+                             basis="orthogonal_power_waves", phase="exp(-iwt)",
+                             text="# MHz S RI R 50\n193000000 0 0 .5 0 .5 0 0 0")],
+            links=[dict(source="ideal matched splice", channels=["a", "b"], through=[1, 0])])),
         "line_segments": ("solve", "coatedsphere", None),
         "line_report": ("solve", "coatedsphere", None),
         "shared_counts": ("solve", "coatedsphere", dict(
@@ -302,7 +312,7 @@ def guide(name=None):
     """List entry points or read one bundled guide and a synthetic input."""
     records = _records()
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
-                        requires_node=key in ("graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
+                        requires_node=key in ("touchstone","graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
     catalog["line_segments"]["requires_python_packages"] = ["python-flint"]
     catalog["line_report"]["requires_python_packages"] = ["python-flint"]
     catalog["contrast_report"]["requires_python_packages"] = ["numpy"]

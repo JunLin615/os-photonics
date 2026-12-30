@@ -426,6 +426,9 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Modes and ports / 模式与端口
 
+[Read two Touchstone .s2p files and connect their modes](docs/touchstone.md).
+安装后用 touchstone 示例复算复数双端口级联和缺测频点。
+
 - [rectband](docs/rectband.md) · Finite-band modal visibility / 有限谱宽模态可见度
 - [rectphase](docs/rectphase.md) · Rectangular waveguide phase and delay / 矩形波导相位与延迟
 - [rectbound](docs/rectbound.md) · Open-guide variational bounds / 开放波导变分界

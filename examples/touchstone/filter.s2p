@@ -1,0 +1,4 @@
+! Synthetic reflected sample under exp(+iwt).
+# GHz S MA R 50
+193000 .3 0 .6 -90 .6 -90 0 0
+195000 .3 180 .6 -90 .6 -90 0 0
