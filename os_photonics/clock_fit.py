@@ -69,3 +69,31 @@ def predict(*, model, boxes, padding_K=0.):
     if not np.isfinite(upper).all():
         raise ArithmeticError("unresolved upper temperature")
     return np.stack((lower, upper), axis=-1)
+
+
+def inner(*, model, boxes, bands_K, padding_K=0.):
+    """Return feasible multiplier ranges at branch midpoints, subject to rounding.
+
+    Pass bands shrunk to account for reference uncertainty. Here the
+    predicted rise interval must fit inside each supplied band.
+    """
+    values = np.asarray(bands_K, float)
+    if (values.shape != (*model["error_K"].shape, 2) or not np.isfinite(values).all()
+            or np.any(values[..., 0] > values[..., 1]) or not 0 <= padding_K < np.inf):
+        raise ValueError("invalid inner bands or padding")
+    points = []
+    for lo, hi, x, y in boxes:
+        if not -model["radius"] <= lo <= hi <= model["radius"] or not 0 <= x <= y < np.inf:
+            raise ValueError("box outside model")
+        mid = (lo+hi)/2
+        a, b = _range(model, mid, mid, padding_K)
+        if np.any(a*y < values[..., 0]) or np.any(b*x > values[..., 1]):
+            continue
+        x = max(x, float(np.max(values[..., 0][a > 0]/a[a > 0], initial=0.)))
+        y = min(y, float(np.min(values[..., 1][b > 0]/b[b > 0], initial=np.inf)))
+        # Round search endpoints inward and replay the constraints.
+        if x < y:
+            x, y = np.nextafter(x, y), np.nextafter(y, x)
+        if x <= y and np.all(a*x >= values[..., 0]) and np.all(b*y <= values[..., 1]):
+            points.append((mid, float(x), float(y)))
+    return points
