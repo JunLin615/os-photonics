@@ -675,3 +675,55 @@ overlap for a physical glass plate. A finite beam may need a field model.
 D510 裸背面在非相干假设下仍满足本例 8% 门槛。相干时，保持同一入射
 分配和面内厚度图，仅改变三条谱线共用的玻璃厚度即可跨过门槛。
 这是局部平面波的相位敏感性对照，未验证有限光束往返后的横向重合。
+
+### Finite strip with displaced returns / 有限条带走离
+
+Run `python examples/strip_return.py`. Use
+`os_photonics.strip_return.propagate` or pipe one JSON object into
+`python -m os_photonics.strip_return`. All lengths except the fractional
+slope are nm, incidence is in degrees. The center and edges are signed
+surface coordinates. Example:
+
+```json
+{"source":"synthetic","layers":[{"n":2,"thickness_nm":100}],
+ "substrate_n":1.52,"thickness_nm":500000,"wavelength_nm":532,
+ "angle_deg":45,"polarization":"s","edge_nm":[-1000000,1000000],
+ "center_nm":0,"waist_nm":300000,"slope_per_mm":0.01,"panels":4}
+```
+
+Use a transparent reciprocal front stack and bare glass back in air,
+positive x incidence. Multiply every coating thickness by
+1+slope_per_mm × x_mm. Normalize film transmission by flux, keeping
+its phase. For each coating encounter unitarity gives reverse reflection
+−conj(r)t/conj(t). Add the incident Gaussian and the delayed return
+through this local two-port. The rigid field envelope exp(−((x−center)/waist)²)
+advances by d tan θ_glass per crossing with carrier phase kz d, no
+additional translation phase. Side exits do not return. R, T, side and
+missed are fractions of uncut incident power per unit transverse length.
+No y clipping. A missed ray never enters. Side flux leaves after entering.
+
+Integrate independent paths starting over one round-trip displacement,
+splitting whenever the final surface changes. Each subinterval uses
+panels equal subdivisions and eight-point Gaussian integration.
+quadrature_error checks only incident normalization. balance_error checks
+flux bookkeeping. Neither estimates the output integration error. Refine
+panels and verify significant outputs. A wide uniform strip is checked
+against the analytic Gaussian overlaps of walkoff. For a strip narrower
+than a single displacement no light reaches the back face.
+
+每次回到前膜时使用该位置的实际厚度。有限边界按无回返的开口处理。
+本例分别核对边缘流出、未入射、反射、透射，前两者均不计作吸收。
+模型忽略传播衍射、涂层角度变化引起的包络变形、侧壁反射及边缘散射。
+面内梯度可改变局部相位，未追踪由此造成的新传播方向。仅作刚性包络
+假设下的相干对照，不能代替有限器件全波收敛检查。
+
+For D510 assume mutually incoherent spots and lines, with coherent
+returns within each spot. An independent Fresnel recursion integrating
+over rear-face positions gives pump electron fractions 10.11118% and
+10.52001% for 500.000 and 500.100 µm. Both now exceed 8%. In particular
+the 800 nm beam starts near the positive edge and loses substantial
+power through the side. This comparison changes both the overlap
+and the collecting geometry. It does not isolate either effect alone.
+
+D510 两个光斑彼此不相干，各斑内部往返相干。计入走离与条带侧边后，
+两种共用厚度的电子率占比都超过 8%。不能沿用无走离例对较薄基片的判断。
