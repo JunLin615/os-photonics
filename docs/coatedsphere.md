@@ -293,3 +293,26 @@ all 96 give opposite signs. These are fixed simulations.
 两臂总功率相等不能排除逐线失配。两端等权双线下，仅交换反向功率，
 宽带例就能出现同号力。逐线计数的高档在假定增益和零暗计数条件下
 可恢复反号判定，低档全未决。不能由这些读数推断实际相位或饱和情况。
+
+### Joint line and phase replay / 功率与相位联合回放
+
+With python-flint installed, replay four synthetic frames with
+`python -I -m os_photonics.line_force < examples/line_force.json`.
+Run `python -I benchmarks/line_force.py` for the 320 JSON records
+[registered here](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8231505618).
+Rows follow setup line order. Each line uses known forward irradiance,
+reverse/forward power ratio p and a separate synchronous unit phase monitor z
+in the pilot convention. Sum F_forward (1−p) + F_i sqrt(p) Im(z) across
+incoherent lines. Split alpha per frame equally between power and phase.
+Power requires zero dark counts, phase requires equal dark means.
+The pilot inversion is numerical. The force floor is 10⁻²⁸ N.
+
+At 10¹⁰ nominal power counts per arm per line, 32 frames resolve to
+equal signs and 128 remain unresolved. At 5×10¹¹, 68 give equal signs,
+64 opposite and 28 unresolved. Every resolved pair matches the simulated
+signs. Assuming z=i gives 96 incorrect high-count pairs out of 160.
+
+相位监测与功率计数逐线对齐，已知正向辐照度，功率零暗，导频与信号
+同转且各端口暗均值相等。四帧依次未决、反号、未决、同号。
+高计数档忽略相位会错判 96/160，联合反演仍有 28/160 未决。
+各帧风险单独分配，未验证真实相位传递、探测器校准或连续谱。

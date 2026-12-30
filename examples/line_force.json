@@ -1,0 +1,307 @@
+{
+  "setup": {
+    "radius_nm": "142.08",
+    "models": [
+      {
+        "core": [
+          "1.5008830704016133",
+          "0.010000047687049778"
+        ],
+        "edge": [
+          "1.4998830704016133",
+          "0.010000047687049778"
+        ]
+      },
+      {
+        "core": [
+          "1.5008890704016133",
+          "0.009999952312882011"
+        ],
+        "edge": [
+          "1.4998890704016133",
+          "0.009999952312882011"
+        ]
+      }
+    ],
+    "lines": [
+      {
+        "wavelength_nm": "531.95",
+        "irradiance_W_m2": 500
+      },
+      {
+        "wavelength_nm": "532.05",
+        "irradiance_W_m2": 500
+      }
+    ]
+  },
+  "frames": [
+    {
+      "kind": "synthetic",
+      "source": "two monitored lines",
+      "power": {
+        "counts": [
+          [
+            10000045086,
+            10000013707
+          ],
+          [
+            9999952465,
+            9999999578
+          ]
+        ],
+        "relative_gain": [
+          ".999999",
+          "1.000001"
+        ],
+        "zero_dark": true,
+        "independent_poisson": true,
+        "simultaneous": true,
+        "unsaturated": true,
+        "power_calibrated": true
+      },
+      "phase": {
+        "counts": [
+          [
+            9989888070,
+            10009837599,
+            5018,
+            20000041633
+          ],
+          [
+            10009966706,
+            9989994079,
+            4990,
+            19999923413
+          ]
+        ],
+        "photons": 10000000000,
+        "pilot_counts": [
+          [
+            20000010859,
+            5029,
+            9989920571,
+            10010116736
+          ],
+          [
+            19999952734,
+            4971,
+            10009819819,
+            9989986732
+          ]
+        ],
+        "pilot_photons": 10000000000,
+        "differential_rad": 0.0,
+        "unit": true,
+        "matched_phase": true,
+        "synchronous": true,
+        "balanced": true,
+        "poisson": true,
+        "unsaturated": true,
+        "equal_dark": true
+      },
+      "alpha": 0.005,
+      "floor_N": "1e-28"
+    },
+    {
+      "kind": "synthetic",
+      "source": "two monitored lines",
+      "power": {
+        "counts": [
+          [
+            499999918935,
+            500000609712
+          ],
+          [
+            499999107362,
+            500000864886
+          ]
+        ],
+        "relative_gain": [
+          ".999999",
+          "1.000001"
+        ],
+        "zero_dark": true,
+        "independent_poisson": true,
+        "simultaneous": true,
+        "unsaturated": true,
+        "power_calibrated": true
+      },
+      "phase": {
+        "counts": [
+          [
+            9989989013,
+            10009958735,
+            5036,
+            20000105656
+          ],
+          [
+            10010187227,
+            9990100647,
+            4960,
+            19999972493
+          ]
+        ],
+        "photons": 10000000000,
+        "pilot_counts": [
+          [
+            19999993786,
+            4991,
+            9990058369,
+            10010011368
+          ],
+          [
+            20000099287,
+            4817,
+            10010096646,
+            9990153500
+          ]
+        ],
+        "pilot_photons": 10000000000,
+        "differential_rad": 0.0,
+        "unit": true,
+        "matched_phase": true,
+        "synchronous": true,
+        "balanced": true,
+        "poisson": true,
+        "unsaturated": true,
+        "equal_dark": true
+      },
+      "alpha": 0.005,
+      "floor_N": "1e-28"
+    },
+    {
+      "kind": "synthetic",
+      "source": "two monitored lines",
+      "power": {
+        "counts": [
+          [
+            9999999494,
+            10000089676
+          ],
+          [
+            10000141513,
+            9999988596
+          ]
+        ],
+        "relative_gain": [
+          ".999999",
+          "1.000001"
+        ],
+        "zero_dark": true,
+        "independent_poisson": true,
+        "simultaneous": true,
+        "unsaturated": true,
+        "power_calibrated": true
+      },
+      "phase": {
+        "counts": [
+          [
+            7035052606,
+            12964572811,
+            449630678,
+            19550340231
+          ],
+          [
+            10010117201,
+            9990007332,
+            5129,
+            20000108499
+          ]
+        ],
+        "photons": 10000000000,
+        "pilot_counts": [
+          [
+            20000205838,
+            5118,
+            9990024811,
+            10010068861
+          ],
+          [
+            19999986005,
+            4915,
+            10010132013,
+            9989822789
+          ]
+        ],
+        "pilot_photons": 10000000000,
+        "differential_rad": 0.0,
+        "unit": true,
+        "matched_phase": true,
+        "synchronous": true,
+        "balanced": true,
+        "poisson": true,
+        "unsaturated": true,
+        "equal_dark": true
+      },
+      "alpha": 0.005,
+      "floor_N": "1e-28"
+    },
+    {
+      "kind": "synthetic",
+      "source": "two monitored lines",
+      "power": {
+        "counts": [
+          [
+            499999741424,
+            499999497927
+          ],
+          [
+            500000979872,
+            500000141848
+          ]
+        ],
+        "relative_gain": [
+          ".999999",
+          "1.000001"
+        ],
+        "zero_dark": true,
+        "independent_poisson": true,
+        "simultaneous": true,
+        "unsaturated": true,
+        "power_calibrated": true
+      },
+      "phase": {
+        "counts": [
+          [
+            7035153208,
+            12964564107,
+            449571886,
+            19550262145
+          ],
+          [
+            10009981171,
+            9990098238,
+            5053,
+            20000183732
+          ]
+        ],
+        "photons": 10000000000,
+        "pilot_counts": [
+          [
+            19999914236,
+            5029,
+            9990054899,
+            10009947838
+          ],
+          [
+            20000103417,
+            5007,
+            10009871348,
+            9989987544
+          ]
+        ],
+        "pilot_photons": 10000000000,
+        "differential_rad": 0.0,
+        "unit": true,
+        "matched_phase": true,
+        "synchronous": true,
+        "balanced": true,
+        "poisson": true,
+        "unsaturated": true,
+        "equal_dark": true
+      },
+      "alpha": 0.005,
+      "floor_N": "1e-28"
+    }
+  ]
+}
