@@ -11,7 +11,7 @@ from .slit_polar import _infer,nodes
 def solve(*,source,readings,axes,monitor,alpha,stationary,independent_poisson,
           wavelength_nm,irradiance_W_m2,half_deg,amplitude_tail,margin_N,gain_radius=0.,
           field_margin=0.,targets=(),response=None,power=None,phase_monitor=None,detector=None,
-          pointing_deg=0.,differential_deg=0.):
+          pointing_deg=0.,differential_deg=0.,spot=None):
     """Use an independent +i monitor and common calibrated quadratures."""
     nodes(len(readings)-1)
     knots = 1+int("end" in axes)+int("middle" in axes)
@@ -25,6 +25,8 @@ def solve(*,source,readings,axes,monitor,alpha,stationary,independent_poisson,
             raise ValueError("choose a response or matched detector pilots")
         extra = 2*(len(detector["pilots"])+1)
         allocations += extra
+    if spot is not None:
+        allocations += 4
     if not 1e-12*allocations<=_real(alpha)<1 or _real(field_margin)<0:
         raise ValueError("invalid risk or detector-field margin")
     if stationary is not True or independent_poisson is not True:
@@ -66,6 +68,16 @@ def solve(*,source,readings,axes,monitor,alpha,stationary,independent_poisson,
         if result["status"]!="bounded":
             return dict(base,status=result["status"],reason=result["reason"])
         response = result["response"]
+    center_deg = 0.
+    if spot is not None:
+        from .slit_spot import calibrate as locate
+        result = locate(**spot,prior_deg=pointing_deg,risk=risk)
+        base["spot"] = result
+        if result["status"]!="bounded":
+            return dict(base,status=result["status"],reason=result["reason"])
+        lo,hi = result["offset_deg"]
+        center_deg = (lo+hi)/2
+        pointing_deg = (hi-lo)/2
     transfer = shared_reader(read,report)
     shared = {"S1":[],"S2":[]}
     disks = []
@@ -81,7 +93,7 @@ def solve(*,source,readings,axes,monitor,alpha,stationary,independent_poisson,
             out[channel] = dict(center=[x.real,x.imag],radius=e+field_margin)
         disks.append(out)
     a,b = beam["center"]
-    settings = dict(pointing_deg=pointing_deg,differential_deg=differential_deg,
+    settings = dict(center_deg=center_deg,pointing_deg=pointing_deg,differential_deg=differential_deg,
                     gain_phase=base.get("gain_phase"),gain_power=base.get("gain_power"),source=source,wavelength_nm=wavelength_nm,irradiance_W_m2=irradiance_W_m2,
                     half_deg=half_deg,response=response,readings=disks,counter=[-b,a],counter_radius=beam["radius"],
                     amplitude_tail=amplitude_tail,margin_N=margin_N,gain_radius=gain_radius)
