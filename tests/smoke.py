@@ -1977,3 +1977,24 @@ for invalid in ([[0,.25],[1,.5]],[[0,.5],[0,.5]],[[0,1.1],[1,-.1]]):
     else:
         raise AssertionError("accepted invalid weights")
 print("Corner mapping W m",spread["moment_change_W_m"])
+
+from os_photonics.opposed import predict
+
+observed = [dict(source="synthetic held dwell",channel=key,value_W=mean[k],
+                 error_W=1e-9,saturated=False)
+            for key,k in [("forward_W","forward_out_W"),("backward_W","backward_out_W")]]
+lo1,hi1 = predict(packet,observed[:1],"absorbed_W")["range_W"]
+answer = predict(packet,observed,"absorbed_W")
+lo,hi = answer["range_W"]
+assert lo1<6e-7 and hi1>3.5e-6
+assert lo<=mean["absorbed_W"]<=hi and hi-lo<4e-9
+# The two-strip parallelogram is inside the disk. Invert its normals
+# independently to obtain the half-width for equal observation errors.
+_,bx,by = packet["forward_W"]
+_,cx,cy = packet["backward_W"]
+_,hx,hy = [math.fsum(t) for t in zip(*packet["cells_W"])]
+factor = (abs(hx*cy-hy*cx)+abs(hy*bx-hx*by))/abs(bx*cy-by*cx)
+assert abs((hi-lo)/2-1e-9*factor)<1e-15
+assert predict(packet,[dict(observed[0],saturated=True)],"absorbed_W")["status"]=="unresolved"
+assert predict(packet,[dict(observed[0],value_W=.01)],"absorbed_W")["status"]=="inconsistent"
+print("Opposed predicted absorption W",[lo1,hi1],[lo,hi])

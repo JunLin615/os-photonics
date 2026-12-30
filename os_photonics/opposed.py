@@ -225,3 +225,70 @@ def heat_history(packet, motion, times_s, node_centers_m, cell_nodes, *, source)
     return dict(status="mapped",source=source,device=packet["device"],motion=motion,grid=grid,cell_nodes=cell_nodes,
                 node_centers_m=node_centers_m,times_s=times_s,extra_power_W=loads,
                 moment_change_W_m=shifts,power_error_W=closure,energy_J=joules)
+
+
+def predict(packet, observations, channel):
+    """Bound a held optical reading for an unknown common phase distribution."""
+    from math import sqrt, ulp
+    def coefficients(key):
+        if key=="absorbed_W":
+            return [fsum(col) for col in zip(*packet["cells_W"])]
+        if key not in ("forward_W","backward_W","collected_W"):
+            raise ValueError("unknown optical channel")
+        return packet[key]
+    if not 1<=len(observations)<=16:
+        raise ValueError("expected 1–16 readings")
+    constraints = []
+    for obs in observations:
+        if not isinstance(obs["source"],str) or not obs["source"].strip():
+            raise ValueError("reading provenance required")
+        if obs.get("saturated") is not False:
+            return dict(status="unresolved",reason="saturation_or_unknown")
+        a,b,d = coefficients(obs["channel"])
+        value,e = obs["value_W"],obs["error_W"]
+        if not all(map(isfinite,(a,b,d,value,e))) or value<0 or e<0:
+            raise ValueError("expected nonnegative calibrated watts and absolute errors")
+        width = hypot(b,d)
+        pad = 64*ulp(max(abs(a),width,value,e))
+        if not isfinite(width+pad+e+value+abs(a)):
+            raise ValueError("unresolved power scale")
+        for sign in (-1,1):
+            limit = sign*(value-a)+e+pad
+            if limit < -width:
+                return dict(status="inconsistent")
+            if limit < width:
+                constraints.append((sign*b/width,sign*d/width,limit/width))
+    a,b,d = coefficients(channel)
+    scale = hypot(b,d)
+    candidates = []
+    def add(x,y):
+        if not isfinite(x+y) or hypot(x,y)>1+1e-12:
+            return
+        if all(p*x+q*y<=r+1e-12 for p,q,r in constraints):
+            candidates.append((a+b*x+d*y,x,y))
+    add(0.,0.)
+    if scale:
+        for sign in (-1,1):
+            add(sign*b/scale,sign*d/scale)
+    # Every other extremum is on a constraint chord. Clip its tangent
+    # coordinate first against the disk and then each half plane.
+    for p,q,r in constraints:
+        hi = sqrt(max(0.,(1-r)*(1+r)))
+        lo = -hi
+        for u,v,w in constraints:
+            slope = p*v-q*u
+            limit = w-r*(p*u+q*v)+1e-14
+            if slope>0:
+                hi = min(hi,limit/slope)
+            elif slope<0:
+                lo = max(lo,limit/slope)
+            elif limit<0:
+                lo,hi = 1.,-1.
+        if lo<=hi:
+            for t in (lo,hi):
+                add(p*r-q*t,q*r+p*t)
+    if not candidates:
+        return dict(status="inconsistent")
+    lower,upper = min(candidates),max(candidates)
+    return dict(status="compatible",observations=observations,channel=channel,
+                range_W=[lower[0],upper[0]],moments=[lower[1:],upper[1:]])
