@@ -8,7 +8,7 @@ from os_photonics.slit_flux import rectangles
 CASES = list(product((100000, 160000), (0, 5, 15)))
 
 
-def channel(line, depth, nx, ny):
+def spectrum(line, depth, nx, ny):
     wl, angle, pol, _, _ = line
     u0, h = np.sin(np.radians(angle)), np.cos(np.radians(angle))
     sigma = wl/(np.pi*5000)
@@ -27,6 +27,12 @@ def channel(line, depth, nx, ny):
     s = s*envelope*plate(u, v, wl, depth, "s")
     p = p*envelope*plate(u, v, wl, depth, "p")
     f = np.array([fields(a, v, b, c) for a,b,c in zip(u[:,0], s, p)])*(du*dv/wl)
+    return u[:,0], v, du, dv, f
+
+
+def channel(line, depth, nx, ny):
+    wl = line[0]
+    _, _, du, dv, f = spectrum(line, depth, nx, ny)
     return rectangles(wavelength_nm=wl, du=du, dv=dv, amplitudes=f,
                       centers_nm=[[265000, 0]]*len(CASES), sizes_nm=[[x,32000] for x,_ in CASES],
                       angles_rad=np.radians([a for _,a in CASES]))
