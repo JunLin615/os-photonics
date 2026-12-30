@@ -5,7 +5,7 @@ from slit_cycle import np,acquire,fields,WEIGHTS
 from os_photonics.slit_counter import solve,cycle
 
 
-def challenge(export,residual=False,exposure=None,joint=False,bracket=False):
+def challenge(export,residual=False,exposure=None,joint=False,bracket=False,first_gradient=None):
     from os_photonics.slit_exposure import frames
     compare = exposure is not None
     rng = np.random.default_rng(751182 if bracket else 751180 if joint else 741176 if compare else 741172 if residual else 741159)
@@ -26,7 +26,7 @@ def challenge(export,residual=False,exposure=None,joint=False,bracket=False):
         a,b = (.084,-.021,-.087,.031,-.018),(-.115,.017,.101,-.036,.023)
     if bracket:
         a,b = (.091,.018,-.097,.035,.016),(-.107,-.026,.088,-.033,-.019)
-    for optics,gradient in ((a,.001),(b,.001),(b,0)):
+    for optics,gradient in ((a,.001 if first_gradient is None else first_gradient),(b,.001),(b,0)):
         m,y,f,energy = fields(optics,gradient,48,beams=beams)
         delta = max(abs(y-fields(optics,gradient,32,beams=beams)[1]))
         choices = (10**13,exposure) if compare else (10**10,10**13)
@@ -44,6 +44,8 @@ def challenge(export,residual=False,exposure=None,joint=False,bracket=False):
                                      transfer=1e-6,matched=True,ideal_steps=True,stationary=True,
                                      independent_poisson=True,source="synthetic "+key,alpha=.00066666666666666 if bracket else .00072463768115942)
             case = dict(monitors=monitors,slit=slit,alpha=.05/6)
+            if first_gradient is not None:
+                return case,1j*beams[1j],f
             if residual:
                 slit["residual_phases"] = 64
             if export:

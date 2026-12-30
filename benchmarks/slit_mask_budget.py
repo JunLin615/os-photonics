@@ -3,8 +3,8 @@ from slit_pixel_energy import captures,np,ports
 from os_photonics.slit_exposure import mask_design
 
 
-def recordings():
-    rng = np.random.default_rng(761295)
+def recordings(paired=None,**options):
+    rng = np.random.default_rng(761295) if paired is None else paired
     def frame(v,N):
         raw = [[int(rng.poisson(N*abs(v+s*r)**2/2+d)) for s,d in ((1,40),(-1,70))]
                for r in (1,1j,-1,-1j)]
@@ -14,7 +14,7 @@ def recordings():
     u,w = np.polynomial.legendre.leggauss(6)
     t = np.array([-.75,-.25,.25,.75])[:,None]+u/4
     mask = np.stack([np.ones_like(t),t,(3*t*t-1)/2])+errors[:,None,None]
-    for args,pilots,radius,g,N,slope,n,good,E,x,force,weights in captures():
+    for args,pilots,radius,g,N,slope,n,good,E,x,force,weights in captures(paired,**options):
         if n!=4:
             continue
         moments = np.einsum("icj,mju,u->icm",weights,mask,(1+1j*slope*u)*w/2)

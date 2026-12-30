@@ -27,7 +27,7 @@ def annulus(radius,g,limits,L,n,ramp=False,counter=1j):
     return y@(w/2)
 
 
-def cases(annuli,ramp,energy=False,counter=1j):
+def cases(annuli,ramp,energy=False,counter=1j,paired=None):
     rng = np.random.default_rng(761276 if counter!=1j else 761273 if energy=="cubic" else 761269 if energy else 761265 if ramp else 761261 if annuli else 761255)
     settings = [(1,4),(4,10)] if ramp else [(0,1),(1,4),(4,10)] if annuli else [1,-1]
     gain = 1+8e-6*np.exp(1.1j)
@@ -42,8 +42,11 @@ def cases(annuli,ramp,energy=False,counter=1j):
     j,k = np.indices((n,2))
     factor = (1+.002*np.cos(.51*j+.77*k))*np.exp(.003j*np.sin(.87*j+.42*k))
     weights = actual[:,None,:]*factor[:,:,None]
-    for radius in (142.074,142.096):
-        for g in (-.001,0,.001):
+    if paired is not None:
+        rng = paired
+        settings = [(4,10)]
+    for radius in ((142.08,) if paired is not None else (142.074,142.096)):
+        for g in ((.001,0) if paired is not None else (-.001,0,.001)):
             task = dict(request(532,radius,g),max_order=8,force_tail=True)
             task["counter"] = dict(amplitude=[float(counter.real),float(counter.imag)])
             bound = solve(task)["result"]["standing"]["truncation"]
@@ -58,6 +61,8 @@ def cases(annuli,ramp,energy=False,counter=1j):
                     and abs(x-x0).max()<=1e-9)
             for N in (10**11,10**14):
                 forms = [("mixed",True),("even","even")] if energy else [("normal",ramp)]
+                if paired is not None:
+                    forms = [("mixed",True)]
                 if energy=="cubic":
                     forms = [("cubic","cubic")]
                 for setting,(name,shape) in [(s,f) for s in settings for f in forms]:

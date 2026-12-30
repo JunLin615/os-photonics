@@ -11,8 +11,8 @@ def integrate(angles,weights,slope,radius,g,counter,L,n):
     return np.einsum("ijuk,ikj,u->ik",y,weights,(1+1j*slope*u)*w/2)
 
 
-def captures():
-    rng = np.random.default_rng(761286)
+def captures(paired=None,**options):
+    rng = np.random.default_rng(761286) if paired is None else paired
     def frame(v,N):
         raw = [[int(rng.poisson(N*abs(v+s*r)**2/2+d)) for s,d in ((1,40),(-1,70))]
                for r in (1,1j,-1,-1j)]
@@ -21,7 +21,7 @@ def captures():
         return dict(count=int(rng.poisson(1e13*E+80)),dark=int(rng.poisson(800)),
                     duration_ratio=10,scale=[1e13,1e13],matched=True,unsaturated=True,
                     poisson=True,stable_dark=True)
-    for args,drive,ratio,radius,g,N,tag,name,x,force,ready in monitored():
+    for args,drive,ratio,radius,g,N,tag,name,x,force,ready in monitored(paired,**options):
         if tag!=10 or name!="mixed":
             continue
         del args["amplitude_tail"]
@@ -33,12 +33,12 @@ def captures():
         weights = actual[:,None,:]*(1+.002*np.cos(.51*j+.77*k))[:,:,None]*np.exp(
             .003j*np.sin(.87*j+.42*k))[:,:,None]
         gain = 1+8e-6*np.exp(1.1j)
-        for slope in (.35,.05):
+        for slope in ((.35,.05) if paired is None else (.35,)):
             y = integrate(angles,weights,slope,radius,g,ratio,16,24)
             check = integrate(angles,weights,slope,radius,g,ratio,14,16)
             good = ready and abs(y-check).max()<=1e-9
             E = 4*np.sum(abs(weights)**2,axis=2)*(1+slope**2/3)
-            for n in (4,16):
+            for n in ((4,16) if paired is None else (4,)):
                 repeat = n//4
                 centers = (2*np.arange(repeat)+1)/repeat-1
                 cells = (weights[:,:,:,None]*(1+1j*slope*centers)/repeat).reshape(len(angles),2,n)
