@@ -6666,3 +6666,31 @@ drops from 19.98845 to 19.89974 K. Both are unresolved. The 600 and
 位移。见证仍针对原门。附加读数误差减小未能改善温升下界，500
 时由 19.98845 降至 19.89974 K，均未决。留出 600 与 1000 也未决，
 默认仍为加性外包。
+
+### Partially overlapping shutters / 部分重叠门
+
+[Protocol 13M](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8235834113).
+Run `python -I tests/guided_ordered_shifts.py`.
+The function ordered_shifts in guided_gate_signed checks both edge
+orders for every shift and disjointness when the negative gate is
+farthest away. Under those hypotheses the far negative center remains
+worst even if some other shifts allow overlap.
+
+Reflect time to put N first, and hold P fixed. Then the signed CDF
+F=(1+a)P−aN is at most one. The cost to target t equals signed mean
+time minus t plus twice the integral of the positive part of F before t.
+Move N rightward by d from its far position. The mean term loses ad.
+The positive part can increase only on the overlap of length h, by at
+most a(1−N). The corresponding extra cost is at most ah²/v for negative
+width v. Since h≤v and h≤d this cannot exceed ad. Thus the earlier
+disjoint formulas at the far center suffice.
+
+All 5400 direct rational integrations passed. Dropping the ordering
+condition did not reverse the worst center in the first trial (unit
+widths, P at 1, N at ±2, t=4, a=1). At P center 1/8 it did reverse.
+
+正负门两端始终保持次序，且负门最远位置保证不交时，其余位置
+允许部分重叠。负门由最远处向内移 d，带符号均值项减少 ad。
+重叠长 h、负门宽 v 时正部积分项至多增加 ah²/v，不超过 ad。
+5400 个有理直接积分对照通过。破坏次序后，初试正门中心 1 未反转，
+改为 1/8 得到严格反例，两个对照均保留。
