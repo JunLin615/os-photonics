@@ -4125,3 +4125,45 @@ which is especially important for the large multiplier.
 倍率与 40 mW ×40 有增长实乘子。200 mW ×40 算子误差界大于
 数值主乘子，仍未决。±1% 框虽均包含加密实乘子，计入误差后
 两端能保反号的各仅 1、1、6 /7。此法会漏掉复共轭增长对。
+
+### Subperiod products / 分段算子误差
+
+[Protocol](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8232082742).
+Run `python -I examples/guided_subperiod.py` and
+`python -I tests/guided_subperiod.py`. The optional `blocks` argument
+of `period_bound` divides the midpoint steps evenly. Each block has
+its own dissipation estimate with the supplied margin. For nominal
+block matrices B₁ to Bₘ and error bounds e₁ to eₘ, let U₀=1.
+To enclose the product through block j, add up
+
+    ||Bⱼ … Bₖ₊₁|| eₖ Uₖ₋₁
+
+for k from 1 to j. The last suffix is the identity. This bounds
+the error by telescoping from the exact prefix to the nominal
+suffix. Add the result to the norm of the nominal product through
+j to get Uⱼ. The algorithm needs quadratically many suffix norms
+in the number of blocks. More blocks can increase the bound.
+
+Use 2048 steps and 1, 4, 16 and 64 blocks with margins of 40000/s
+times the block count. Among 32 brackets (±1% and ±40%) all contain
+their refined estimates but only 20 keep opposite signs. At .95
+only the first two block counts retain a contracting upper bound.
+At 40 mW ×40 only those two narrow brackets establish growth. The
+wider bracket includes one. At 200 mW ×40 the error decreases from
+1.19e39 to 5.55e38, still above the nominal multiplier.
+
+[Additional refinement](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8232108806)
+keeps 16 blocks at 200 mW ×40. At 4096 steps neither bracket
+retains opposite signs. At 8192 steps the ±40% bracket does.
+Its logarithms times the frequency place at least one real growth
+rate between 3500302 and 3533795 per second. The ±1% multiplier
+bracket remains unresolved. The rate interval requires the fixed
+discrete model and omits rounding. It neither identifies the
+dominant rate nor resolves the original spatial comparison.
+
+分块估算耗散界，保留名义后段乘积再递推前段误差。2048 步
+32 个实乘子框只有 20 个保反号，增加块数会使 .95 的收缩界
+失效。200 mW 人工 ×40 另取 16 块，4096 步仍未决，8192 步
+在 ±40% 框保反号，至少一个实增长率在每秒 3500302 至
+3533795 之间。±1% 框仍未决。只针对固定系统，未计舍入，
+没有锁定最大增长率或消除原空间偏差。
