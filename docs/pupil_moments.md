@@ -70,3 +70,61 @@ response_W 按结点和两偏振的顺序给出所有可用带内功率集中于
 独立膜系算例中，无红线时前三个矩相同仍可反号。加入精确三阶矩后
 四例均满足 .1 mW 宽度要求。若四个矩各容许 .002 误差，四例仍能判号，
 但宽度全部失败。此为有限基与假想先验下的合成比较。
+
+## Photon counting / 光子计数
+
+```sh
+python benchmarks/pupil_meter.py
+python benchmarks/pupil_meter.py --export | python -I -m os_photonics.pupil_meter
+```
+
+pupil_meter.compare replaces exact moment limits with fit and held
+two-port counts. Supply known knot fractions and states as above.
+Set anchor_nm and a scale giving |x| ≤ 1 throughout the core. Require
+stationary, core_only, independent_poisson, stable_dark, simultaneous,
+unsaturated and balanced_gain. Give kind, source and total risk.
+Each of 2–32 frames needs a distinct id, split, raw T,C and its
+own dark pair with id,T,C,duration_ratio, plus component, order and
+a calibrated visibility interval in (0,1]. The visibility may vary
+independently per frame.
+
+Assume passive efficiencies η(λ)(1 ± v xᵏ S)/2 where S is the
+selected normalized Stokes component, T uses + and C uses −.
+compensation_nm sets η(λ) to that constant divided by λ in nm.
+This cancels the photon conversion factor. For null use flat total
+efficiency. Then a count difference divided by the sum measures
+v times (anchor_nm Mₖ + scale_nm Mₖ₊₁)/(anchor_nm + scale_nm I₁)
+in expectation at the level of mean signals. M denotes the requested
+power moment. Orders 0–4 work with compensation, 0–3 with flat response.
+The denominator is known at fixed knot powers. Brightness can vary
+by exposure. These idealized spectral responses require independent
+validation. No filtering of outside light is inferred from counts.
+
+Use fit.residual_W and fit.width_W only after checking status.
+not_excluded requires the same power allocation across all frames.
+The replay gives rational values for a possible visibility, net T
+share and total expected net counts. A failed held frame has no effect
+on the fit-only interval. Held predictions include visibility bounds.
+
+[The synthetic replay](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226198317)
+uses the two endpoint spectra above, the film readout and no red
+line. At 10⁸ and 10⁹ expected net counts, fitting orders 0–2 never
+resolves sign. Adding order three resolves all four signs and gives
+3/4 complete passes. The negative case at 10⁸ misses .1 mW with
+width .10402 mW. Assuming flat efficiency on compensated data permits
+both lower-count four-order fits but **misses both true optical
+responses**. At higher counts it rejects both. A compatible held
+repeat alone cannot establish the detector response.
+
+以双端原始计数代替精确谱矩。要求稳定、仅带内光、独立泊松、暗场稳定、
+双端同步、无饱和、增益平衡。各帧独立暗场，给出偏振分量、阶次和
+可见度区间。确保带内 |x|≤1。假设端口效率为 η(λ)(1 ± v xᵏ S)/2，
+S 为归一斯托克斯分量。η 等于 compensation_nm 除以波长时抵消光子
+换算，可用 0 至 4 阶。给 null 则总效率平坦，须保留高一阶功率矩，
+支持 0 至 3 阶。需要独立标定和带外排除依据。
+
+先检查联合状态，再解释 fit 的响应。须同一组功率同时解释拟合和留出。
+replay 提供可见度、净 T 份额与总净计数期望见证。合成试验只用前三矩
+判号 0/4，加三阶后判号 4/4，完整通过 3/4。负余量低计数例宽度
+.10402 mW 超限。强制平坦效率时，低计数两例四阶次均相容却漏掉真实
+光学响应，高计数两例均被拒绝。单个重复留出无法确认真实探测响应。
