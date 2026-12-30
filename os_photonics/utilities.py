@@ -14,6 +14,7 @@ def _records():
         return dict(reading=[value,value],gain=[1,1],offset=[0,0])
     left,right = [dict(u=u,v=[-.04,.04]) for u in ([.62,.70],[.70,.78])]
     return {
+        "slit_replay": ("replay","radialsphere",_slit_example()),
         "complex_gain": ("compare","radialsphere",dict(
             source="synthetic receiver",gain_center=[1,0],gain_error=.01,
             readings=[dict(split=split,predicted=[0,1],observed=[0,value],error=.002)
@@ -84,7 +85,7 @@ def guide(name=None):
     """List entry points or read one bundled guide and a synthetic input."""
     records = _records()
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
-                        requires_node=key=="standing") for key,(fn,file,_) in records.items()}
+                        requires_node=key in ("standing","slit_replay")) for key,(fn,file,_) in records.items()}
     if name is None:
         return catalog
     if not isinstance(name,str) or name not in catalog:
@@ -95,3 +96,48 @@ def guide(name=None):
     except ModuleNotFoundError:
         page = Path(__file__).resolve().parents[1]/"docs"/filename
     return dict(catalog[name],example=records[name][2],markdown=page.read_text(encoding="utf8"))
+
+
+def _slit_example():
+    # Independent observations from benchmarks/slit_replay.py --example.
+    return dict(
+        source='synthetic DOP853 + 16-node slit, fixed uniform candidate',
+        layers=[{'outer_nm': 71.05000000000001, 'n': [1.5000199255447673, 0.010048359362453659]}, {'outer_nm': 142.10000000000002, 'n': [1.5000199255447673, 0.010048359362453659]}],
+        steps=256,
+        max_order=12,
+        force_irradiance_W_m2=1000,
+        slit_half_deg=0.5,
+        gain=[0.9995121939379903, -0.00041959506499841944],
+        gain_center=[1, 0],
+        gain_error=0.001,
+        offset_deg=0.002216872197165858,
+        offset_limit_deg=0.1,
+        drift_limit_deg=0,
+        amplitude_error=0.0001,
+        force_error_N=3e-22,
+        amplitude_margin=1e-07,
+        force_margin_N=1e-28,
+        exposures=[
+            dict(id='532/1j',split='fit',wavelength_nm=532,counter=[0.0, 1.0],drift_deg=0,force_N=-1.6444083834507765e-22,
+                 samples=[
+                     {'angle_deg': 90, 'S1': [1.0518583812753621, -0.14338617106761845], 'S2': [-0.015003118865004706, -0.4795910215607111]},
+                     {'angle_deg': 45, 'S1': [0.7716394845550676, -1.04975469665174], 'S2': [0.5603799932664828, -1.0031041080643794]},
+                     {'angle_deg': 135, 'S1': [1.5171693924715035, 0.5959821358228754], 'S2': [-1.1054587452833864, -0.6433853813849209]},
+                 ]),
+            dict(id='532/(-0-1j)',split='fit',wavelength_nm=532,counter=[-0.0, -1.0],drift_deg=0,
+                 samples=[
+                     {'angle_deg': 45, 'S1': [0.5959821358228754, -1.5171693924715037], 'S2': [0.643385381384921, -1.1054587452833864]},
+                     {'angle_deg': 135, 'S1': [-1.04975469665174, -0.7716394845550677], 'S2': [1.0031041080643797, 0.5603799932664828]},
+                 ]),
+            dict(id='488/1j',split='holdout',wavelength_nm=488,counter=[0.0, 1.0],drift_deg=0,force_N=-1.094441696784088e-19,
+                 samples=[
+                     {'angle_deg': 90, 'S1': [1.1086104962005034, -0.023211241122476325], 'S2': [0.22246962113445942, -0.7161851342882656]},
+                     {'angle_deg': 45, 'S1': [0.9484031758434018, -1.4236063332259925], 'S2': [0.8266531285769286, -1.4042307478744784]},
+                     {'angle_deg': 135, 'S1': [1.613836183659583, 1.079531185142971], 'S2': [-1.0810607436010424, -1.0889450805394962]},
+                 ]),
+            dict(id='488/(-0-1j)',split='holdout',wavelength_nm=488,counter=[-0.0, -1.0],drift_deg=0,
+                 samples=[
+                     {'angle_deg': 45, 'S1': [1.079531185142971, -1.613836183659583], 'S2': [1.0889450805394967, -1.0810607436010429]},
+                     {'angle_deg': 135, 'S1': [-1.4236063332259925, -0.9484031758434014], 'S2': [1.4042307478744787, 0.8266531285769286]},
+                 ]),
+        ])
