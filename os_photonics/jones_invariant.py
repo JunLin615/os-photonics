@@ -34,10 +34,7 @@ def _bounds(channel):
     return (diff[0]/upper if upper else 0, min(1, diff[1]/lower) if lower else 1)
 
 
-def screen(*, channels, plateau_weight, weight_radius, weight_pilot=None):
-    """Exclude inconsistent inputs or return unresolved with necessary (2w-1)² limits."""
-    if not channels or len({r["quantity"] for r in channels}) != len(channels):
-        raise ValueError("expected distinct channels")
+def _interval(plateau_weight, weight_radius, weight_pilot):
     center, radius = map(_number, (plateau_weight, weight_radius))
     lo, hi = center-radius, center+radius
     if not 0 <= lo <= hi <= 1:
@@ -47,6 +44,14 @@ def screen(*, channels, plateau_weight, weight_radius, weight_pilot=None):
         if error < 0:
             raise ValueError("negative pilot error")
         lo, hi = max(lo, value-error), min(hi, value+error)
+    return lo, hi
+
+
+def screen(*, channels, plateau_weight, weight_radius, weight_pilot=None):
+    """Exclude inconsistent inputs or return unresolved with necessary (2w-1)² limits."""
+    if not channels or len({r["quantity"] for r in channels}) != len(channels):
+        raise ValueError("expected distinct channels")
+    lo, hi = _interval(plateau_weight, weight_radius, weight_pilot)
     pairs = [_bounds(row) for row in channels]
     if lo > hi or None in pairs:
         return dict(status="incompatible")
@@ -56,3 +61,53 @@ def screen(*, channels, plateau_weight, weight_radius, weight_pilot=None):
     if lower > upper:
         return dict(status="incompatible")
     return dict(status="unresolved", squared_imbalance=[str(lower), str(upper)])
+
+
+def _add(a, b):
+    return a[0]+b[0], a[1]+b[1]
+
+
+def _subtract(a, b):
+    return a[0]-b[1], a[1]-b[0]
+
+
+def _multiply(a, b):
+    terms = [x*y for x in a for y in b]
+    return min(terms), max(terms)
+
+
+def _phase_box(channel, imbalance):
+    rows = list(_rows(channel, (1, 0)))
+    a, b, c, d = (limits for _, _, limits in rows[:4])
+    observed = {key: limits for key, _, limits in rows[4:]}
+    y, z = observed[1, 0], observed[0, 1]
+    ac, bd = _add(a, c), _add(b, d)
+    mean = max(ac[0], bd[0]), min(ac[1], bd[1])
+    total = _multiply(imbalance, _subtract(_add(y, z), mean))
+    difference = _subtract(y, z)
+    x, v = _subtract(a, c), _subtract(b, d)
+    plus, minus = _add(x, v), _subtract(x, v)
+    # (x,v)=(2A,2B). The first two coordinates represent
+    # 4(2w-1)(A²+B²) times the common phase vector.
+    return (_add(_multiply(plus, total), _multiply(minus, difference)),
+            _subtract(_multiply(plus, difference), _multiply(minus, total)),
+            _add(_square(*x), _square(*v)))
+
+
+def cross_screen(*, channels, plateau_weight, weight_radius, weight_pilot=None):
+    """Intersect squared-duty necessary conditions with shared-phase pair tests."""
+    from itertools import combinations
+
+    result = screen(channels=channels, plateau_weight=plateau_weight,
+                    weight_radius=weight_radius, weight_pilot=weight_pilot)
+    if result["status"] == "incompatible":
+        return result
+    lo, hi = _interval(plateau_weight, weight_radius, weight_pilot)
+    boxes = [_phase_box(row, (2*lo-1, 2*hi-1)) for row in channels]
+    for i, j in combinations(range(len(boxes)), 2):
+        left, right = boxes[i], boxes[j]
+        for k in (0, 1):
+            low, high = _subtract(_multiply(left[k], right[2]), _multiply(right[k], left[2]))
+            if low > 0 or high < 0:
+                return dict(status="incompatible", conflict=[i, j], coordinate=k)
+    return result

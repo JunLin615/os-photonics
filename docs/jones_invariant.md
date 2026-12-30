@@ -49,3 +49,27 @@ It excluded zero of 80 swaps. All are synthetic hard-error checks.
 
 已知 94 个共同见证无误排。最小三档各排除 16 个反偏，较宽两档各
 排除 5 个，临界下端排除 3/7，80 个交换均未决。仅限合成硬误差。
+
+## Cross-channel phase / 共同相位
+
+Use `cross_screen` with the same arguments to add a pairwise necessary
+test. With X=2A, V=2B, S=(2w−1)(y+z−2M), D=y−z, define
+
+    U = ((X+V)S + (X−V)D, (X+V)D − (X−V)S)
+    H = X²+V².
+
+Then U = H(2w−1)(cos φ, sin φ). For every pair of channels i and j,
+each component of Uᵢ Hⱼ − Uⱼ Hᵢ must contain zero. The test uses no
+division by contrast or gate imbalance. It can lose discrimination
+near equal weights or constant signals. On a conflict the returned
+indices and coordinate use zero-based order (cosine then sine).
+
+Run `python benchmarks/jones_cross.py <invariant.jsonl` with the
+output from the preceding study. This [comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234387744)
+excludes all 80 swaps while retaining the 94 witnesses as unresolved.
+Counts on opposite biases and threshold lower ends stay unchanged.
+
+cross_screen 增加相位向量的逐对一致性判据。两通道的向量与对方
+的谐波幅度平方交叉相乘，差的任一分量排零即可判冲突。相等曝光
+或常量信号不需作除数，但可能丧失判别力。80 个交换均排除，
+94 个已知见证均保留为未决，反偏与临界下界计数未变。
