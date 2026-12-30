@@ -14,6 +14,43 @@ def mesh(count,basis,radius=80):
                 cells=[dict(ijk=list(p),n=[1.5,.01]) for p in points])
 
 
+def radiation(fields,sites,k,nodes):
+    """Vacuum first moment of sampled polarization, direct far-field integral."""
+    from cmath import exp
+    from math import cos, sin, sqrt
+    dipoles = []
+    for field,site in zip(fields,sites):
+        factor = k*k/(4*pi)*((1.5+.01j)**2-1)*site["material_volume_nm3"]
+        dipoles.append((*field["point_nm"],*(factor*complex(*v) for v in field["E"])))
+    # Positive Gauss-Legendre nodes and weights on [-1,1].
+    rule = {8:[(.1834346424956498,.362683783378362),
+               (.525532409916329,.3137066458778873),
+               (.7966664774136267,.2223810344533745),
+               (.9602898564975363,.1012285362903763)],
+            12:[(.1252334085114689,.2491470458134028),
+                (.3678314989981802,.2334925365383548),
+                (.5873179542866175,.2031674267230659),
+                (.7699026741943047,.1600783285433462),
+                (.9041172563704749,.1069393259953184),
+                (.9815606342467192,.0471753363865118)]}[nodes]
+    first = 0.
+    for mu,w in rule:
+        rho = sqrt(1-mu*mu)
+        for uz in (-mu,mu):
+            for j in range(2*nodes):
+                phi = pi*j/nodes
+                ux,uy = rho*cos(phi),rho*sin(phi)
+                a = b = c = 0j
+                for x,y,z,px,py,pz in dipoles:
+                    phase = exp(-1j*k*(x*ux+y*uy+z*uz))
+                    a += phase*px
+                    b += phase*py
+                    c += phase*pz
+                transverse = abs(a)**2+abs(b)**2+abs(c)**2-abs(a*ux+b*uy+c*uz)**2
+                first += w*uz*transverse*pi/nodes
+    return first
+
+
 with session() as run:
     common = dict(wavelength_nm=532.,force_irradiance_W_m2=1000.)
     ref = run([dict(common,task="mie",radius_nm=80.,n=[1.5,.01])])[0]["result"]
@@ -235,6 +272,14 @@ with session() as run:
     print("Internal field quadrature",len(moments),heat,work,target_work)
 
 
+    # Two prescribed unit x sources at k separation 1, relative phase i.
+    from math import cos,sin
+    unit = 4*pi/(k*k*((1.5+.01j)**2-1))
+    fields = [dict(point_nm=[0,0,j/k],E=[[v.real,v.imag],[0,0],[0,0]])
+              for j,v in enumerate([unit,1j*unit])]
+    angular = radiation(fields,[dict(material_volume_nm3=1.)]*2,k,12)
+    assert abs(angular-2*pi*(8*cos(1)-4*sin(1)))<1e-12
+
     # Equal heat and opposite axial torque for opposite circular states.
     t = 2**-.5
     for sign in (-1,1):
@@ -275,6 +320,14 @@ with session() as run:
             assert abs(predicted/ref["longitudinal_N"]-1)<.02
         else:
             assert predicted<0<ref["longitudinal_N"]
+        coarse,fine = [radiation(calc["interior"],sites,k,j) for j in (8,12)]
+        assert abs(coarse-fine)<.1
+        sampled = (work-fine)*1e-15/299792458
+        quad = sampled-ref["longitudinal_N"]
+        field_change = predicted-sampled
+        assert abs(quad+field_change-(predicted-ref["longitudinal_N"]))<1e-32
+        print("Sphere source split",radius_nm,coarse,fine,split(ref)[1],
+              split(result["momentum"]),sampled,quad,field_change)
         print("Sixth moments",radius_nm,work,split(ref)[0],predicted,ref["longitudinal_N"])
 
 
