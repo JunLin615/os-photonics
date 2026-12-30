@@ -164,3 +164,26 @@ p fraction 0.68 fixes U=0 and gives 0.644 W. Run the same example
 for conflicting monitors, an impossible polarization degree and
 a circular analyzer check. 监测值是扣暗后相对入射功率的区间。
 用相同源基和时窗，保留未观测分量的不确定性。这里没有实测数据。
+
+### From ray directions / 从光线方向建立分析轴
+
+`angle_deg, axis = powercells.transported_p(k, inward)` takes unit
+vectors in the [cone](cone.md) laboratory convention, k forward and
+inward pointing through the front interface. Use axis as a p_axes
+entry. Pull the normal back through the inverse shortest rotation
+from +z to k, project it onto x,y and normalize to (a,b). The analyzer
+is (a²−b²,2ab,0). Reversing the projection leaves this unchanged.
+At normal incidence use transported x for p. This helper omits
+retarders, diattenuation and any additional relay rotation.
+
+Run `python examples/transported_pump.py`. The synthetic six-pair stack
+has a 1 W line at 532 nm, 45° tilt, 23° azimuth and 8° cone half-angle.
+Using independent unknown states for 16 rays gives 5.512–60.328 mW.
+One common unknown input gives 5.721–60.119 mW. Both endpoint states
+are replayed by the direct cone calculation. This tests transport
+and optimization with the same film engine. The point table and
+pupil quadrature cannot certify intermediate directions.
+
+合成 16 光线点表以局部 s、p 透射率为输入。共用源偏振态的上下端点
+均回代光锥求解器。两条路径共用膜系内核，只交叉核对坐标变换和
+极值，不代表实测值或连续光瞳的最坏情况。
