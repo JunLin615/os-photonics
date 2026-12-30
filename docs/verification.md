@@ -23,6 +23,32 @@ For an installed-package check outside the repository, invoke the scripts by abs
 | `python examples/film_depth.py` at fa7d7e7f3d3eada3076c544c81bb2bb6b53086bd with Physics c02eef56d1c519d8b876d8063dbd834e85165fa2 | [Verified pair](https://github.com/JunLin615/os-photonics/actions/runs/52700451105). Synthetic fixed thermal window. Check both 14 and 15 cells. |
 | `python examples/pulse_storage.py` at 2b6e0545261b01acee39bb88bc4e2f103f1fb50c | [Installed replay](https://github.com/JunLin615/os-photonics/actions/runs/52702721484). Synthetic fixed shutter, two frequency grids. |
 
+## When does the dichroic decision change? / 二向色镜何时改变判断？
+
+Use Photonics e3a49bab12b234fc7477193e6e6023748838f5ae for **all** commands below.
+Install this checkout once. The inputs are synthetic. Test an illustrative
+8% ceiling on the 532 nm share of rear-port primary electrons. Follow
+[the detailed assumptions](deposition.md#receiver-check-after-design--设计后的接收端检查).
+Compare the assumptions before comparing the numbers.
+
+| Run | What changes | What can be concluded |
+|---|---|---|
+| `python examples/robust_dichroic.py` | Two designs pass the original sampled screen. Add three lines on a graded coating and a detector. | D500 exceeds 8%. D510 stays below with a semi-infinite load. Both pass if evaluated just in watts. |
+| Same run, Common plate | D510 gains a bare glass back. Fixed linear film gradient and input association, local coherent stacks. | 500.000 and 500.100 µm give 6.144% and 9.015%. Even a single common thickness can reverse the decision. |
+| `python examples/strip_return.py` | Resolve displaced returns and side escape in x. The one-dimensional calculation drops y clipping. | For independent spots the same thicknesses give 10.111% and 10.520%. Varying the mutual coherence of the 650 nm pair still leaves both above 8%. |
+| `python examples/strip_diffraction.py` | Propagate in x between aperture masks. D510, 500.000 µm, independent spots. | [Four grid/window settings](https://github.com/JunLin615/os-photonics/actions/runs/52710895747) give 10.1106% to 10.1115% by midpoint sampling. All are above 8%. This spread is empirical. |
+
+The examples do not establish a manufacturing tolerance or an instrument
+specification. Distinguish power removed at a mask from coating absorption.
+The mask and open-side models do not include physical edge reflections.
+The finite-grid iteration bounds do not cover geometry or sampling.
+
+固定同一提交，按表中顺序运行。激发光在透射瓦数中的比例和它贡献的电子数
+比例不同。厚度改变会移动干涉相位，横向走离还会改变接收的各谱线权重。
+最后两项是一维横向模型，未覆盖有限 y 方向、侧壁反射或实验标定。
+`python examples/spot_counts.py` 是另一个双谱线的监测反演问题，
+勿将其中计数区间移用到本例。
+
 ## Reproducing coupled readings / 双仓读数复算
 
 Use benchmark scripts at Photonics b92494c4512e6f0c6417830e337124585699273e,
