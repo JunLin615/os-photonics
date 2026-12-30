@@ -3958,3 +3958,4 @@ subprocess.run([sys.executable,"-I",str(script.with_name("sphere_momentum.py"))]
 subprocess.run([sys.executable,"-I",str(script.with_name("standing.py"))],check=True)
 subprocess.run([sys.executable,"-I",str(script.with_name("alignment.py"))],check=True)
 subprocess.run([sys.executable,"-I",str(script.with_name("transported_pump.py"))],check=True)
+subprocess.run([sys.executable,"-I",str(script.with_name("partial_analyzer.py"))],check=True)

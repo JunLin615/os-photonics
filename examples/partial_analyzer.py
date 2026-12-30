@@ -1,0 +1,42 @@
+"""Analyzer-power bounds from six normalized entries. See docs/res2.md."""
+from math import sqrt
+from pathlib import Path
+
+from os_photonics.partial_mueller import analyzer_power
+
+h = sqrt(.5)
+p = [[1,0],[0,0]]
+diagonal = [[h,0],[h,0]]
+circular = [[h,0],[0,h]]
+
+
+def case(elements,incident=p,analyzer=diagonal):
+    return analyzer_power(source="synthetic exact",elements=elements,radius=0,
+                          incident=incident,analyzer=analyzer)["power_over_M11"]
+
+
+# Jones maps [[1,0],[±1,0]] up to common scale have identical exports.
+a,b = case([1,0,0,0,0,0])
+assert a==0 and abs(b-2)<1e-12
+# A maximizing completion can be interior to the crossed power interval.
+a,b = case([0]*6,analyzer=[[sqrt(.8),0],[sqrt(.2),0]])
+assert a<1e-13 and abs(b-1)<1e-12
+# Diagonal and antidiagonal quarter-wave examples. Both return (1,i).
+for entries in ([0,0,0,0,1,-1],[0,0,0,0,-1,-1]):
+    a,b = case(entries,diagonal,circular)
+    assert max(abs(1-a),abs(1-b))<1e-12
+    assert case(entries,diagonal,[[h,0],[0,-h]])[1]<1e-12
+
+# Munkhbat et al., Zenodo 6205431. Error radius is hypothetical.
+data = Path(__file__).with_name("res2_s5.txt").read_text(encoding="utf8")
+nm,*elements = map(float,data.splitlines()[1].split())
+assert nm==600
+query = dict(elements=elements,incident=p,analyzer=diagonal,
+             source="Zenodo 6205431 s5 o1 30 deg 600 nm, assumed L2 budget")
+assert analyzer_power(**query)["power_over_M11"] is None
+assert analyzer_power(**query,radius=0)["status"]=="incompatible"
+out = analyzer_power(**query,radius=.001)
+assert out["analyzer_bound"]=="outer_range"
+lo,hi = out["power_over_M11"]
+assert .4016<lo<.4017 and .4806<hi<.4807
+print("Conditional analyzer / M11",out["power_over_M11"])
