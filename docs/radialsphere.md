@@ -1992,3 +1992,41 @@ improve force precision.
 增加 4.5%。六例均覆盖，四例渐变球固定方向均条件判负，两例均匀球力
 均含真值。设计分配使两例渐变球排除零附加误差族，未排除原 1e−4 模型。
 仅力目标使用的 +i 监测降至最小曝光，判号精度可能下降。
+
+### Budget both observables / 兼顾力判号和误差辨识
+
+```sh
+python -I tests/slit_exposure.py
+python benchmarks/slit_joint_exposure.py
+```
+
+`slit_exposure.joint_design` takes a pilot and reference exposure map.
+Price each frame by its eight pilot counts summed per event scale.
+Estimate sensitivities separately for increasing the signed discrepancy
+bound and decreasing the original conditional force upper. Normalize each
+inverse-root noise proxy to its own reference value. To minimize their
+maximum, bisect the convex mixture weight using the difference between
+the two costs at each constrained minimum. Each mixture minimum bounds
+the optimum from below. Compare `dual` to the maximum returned ratio
+for a numerical gap on the proxy problem alone.
+
+[Registered synthetic comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225695498)
+had ratios .47461 and .59763 with dual .59763. The 18-frame pilot
+budget was 1.70359e15 counts. Full sampled totals include fixed frames.
+
+| Profile, gradient | Original → joint signed bound | Fixed upper (10⁻²³ N) | Full counts |
+|---|---:|---:|---:|
+| .084, .001 | −8.328e−6 → 2.581e−6 | −6.585 → −6.804 | 1775070620613053 → 1775175317062900 |
+| −.115, .001 | −1.257e−5 → 1.348e−6 | −6.582 → −6.814 | 1775056805217355 → 1775125461950703 |
+| −.115, 0 | −2.141e−5 → −1.647e−5 | 14.709 → 14.542 | 1775054523642969 → 1775139908283581 |
+
+All six acquisitions passed the previous coverage checks. Both graded
+pairs improved on both metrics and the joint design excluded zero extra
+discrepancy in both. The original 1e−4 model remains unresolved.
+The two uniform controls retained their true force. These six results
+do not estimate the probability of improvement.
+
+按各帧先导计数定价，将误差下界与力上界的噪声近似分别按基线归一化。
+二分混合权重以最小化较大者，对偶值仅检验该近似问题。预估预算相同，
+实际总计数相差小于万分之一。六组均覆盖，两组渐变球两项均改进，联合
+设计均排除零附加误差族，原 1e−4 未排除。两组均匀球均含真力。

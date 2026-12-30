@@ -22,3 +22,25 @@ for args in [([],1,1,2),([0],3,1,2),([1],1,0,2),([float("nan")],1,1,2),([-1],1,1
     except ValueError:
         continue
     raise AssertionError(args)
+
+from os_photonics.slit_exposure import minimax
+
+# For nonoverlapping objectives, minimizing the worst ratio forces both
+# reference scales to stay fixed, independently of the two rates.
+out = minimax([2,0],[0,30],[4,6],[3,2],1,8)
+assert abs(out["dual"]-1)<1e-12 and max(out["relative"])==1
+for a,b in [([1,0,2],[0,1,1]),([1,1,1],[4,4,4]),([1,0,0],[100,0,1])]:
+    rates = [1,2,3]
+    q = minimax(a,b,[2,3,4],rates,1,5)
+    assert abs(sum(r*x for r,x in zip(rates,q["exposure"]))-20)<1e-12
+    assert abs(max(q["relative"])-q["dual"])<1e-10
+    for row,proxy in zip((a,b),q["relative"]):
+        def direct(x):
+            return sum(v/sqrt(n) for n,v in zip(x,row))
+        assert abs(direct(q["exposure"])/direct([2,3,4])-proxy)<1e-12
+for rates in ([1], [1,0], [1,float("inf")]):
+    try:
+        allocate([1,1],5,1,5,rates=rates)
+    except ValueError:
+        continue
+    raise AssertionError(rates)

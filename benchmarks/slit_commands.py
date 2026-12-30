@@ -5,10 +5,10 @@ from slit_cycle import np,acquire,fields,WEIGHTS
 from os_photonics.slit_counter import solve,cycle
 
 
-def challenge(export,residual=False,exposure=None):
+def challenge(export,residual=False,exposure=None,joint=False):
     from os_photonics.slit_exposure import frames
     compare = exposure is not None
-    rng = np.random.default_rng(741176 if compare else 741172 if residual else 741159)
+    rng = np.random.default_rng(751180 if joint else 741176 if compare else 741172 if residual else 741159)
     def frame(y,N):
         counts = [[int(rng.poisson(N*abs(y+s*ref)**2/2+d)) for s,d in ((1,40),(-1,70))]
                   for ref in (2,2j,-2,-2j)]
@@ -22,6 +22,8 @@ def challenge(export,residual=False,exposure=None):
         a,b = (.113,-.018,.082,-.039,.016),(-.081,.024,-.094,.033,-.015)
     if compare:
         a,b = (.102,.026,-.092,.028,.02),(-.097,-.022,.083,-.032,-.017)
+    if joint:
+        a,b = (.084,-.021,-.087,.031,-.018),(-.115,.017,.101,-.036,.023)
     for optics,gradient in ((a,.001),(b,.001),(b,0)):
         m,y,f,energy = fields(optics,gradient,48,beams=beams)
         delta = max(abs(y-fields(optics,gradient,32,beams=beams)[1]))
@@ -64,7 +66,8 @@ def challenge(export,residual=False,exposure=None):
                     scales = frames(case)
                     if plan is not None:
                         assert {k:r["events_per_unit"] for k,r in scales.items()}==plan
-                    assert abs(sum(r["events_per_unit"] for r in scales.values())-88.2e12)<1
+                    if not joint:
+                        assert abs(sum(r["events_per_unit"] for r in scales.values())-88.2e12)<1
                     total = sum(sum(pair) for r in scales.values() for pair in r["counts"])
                     extra = [*slit["pilot"],slit["center"]["pilot"]]
                     full = total+sum(sum(pair) for r in extra for pair in r["counts"])
