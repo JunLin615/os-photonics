@@ -8,7 +8,7 @@ from os_photonics.line_gate_dose import sorted_replay
 from os_photonics.line_segments import replay
 
 
-def study(stream):
+def study(stream, selective=False, extra=False):
     bases = {}
     rng = np.random.default_rng(61551)
 
@@ -25,7 +25,7 @@ def study(stream):
         truth = list(map(arb, row["truth_N"]))
         floor = arb(frame["floor_N"])
         expected = [1 if v > floor else -1 if v < -floor else 0 for v in truth]
-        for ppm in (6, 8, 32):
+        for ppm in ((1, 2, 4) if extra else (6, 8, 32)):
             gates = []
             for p, sign in zip(frame["phases"], (-1, 1)):
                 side = np.array([sign, -sign])
@@ -38,9 +38,9 @@ def study(stream):
                 raw = [dict(p, counts=gates[i]["counts"], pilot_counts=gates[i]["pilot_counts"])
                        for p, i in zip(gates, order)]
                 out = sorted_replay(basis=basis, frame=dict(frame, phases=raw), dark=5, label_alpha=.001,
-                                    independent_arms=True, whole_records=True, independent_schedule=True)
+                                    selective=selective, independent_arms=True, whole_records=True, independent_schedule=True)
                 orders = [c["order"] for c in out["candidates"]]
-                controls = [replay(basis=basis, **dict(frame, phases=g, alpha=out["force_alpha"]))
+                controls = [] if selective else [replay(basis=basis, **dict(frame, phases=g, alpha=out["force_alpha"]))
                             for g in (raw, gates)]
                 for mode, result in zip(("sort", "locked", "truth"), [out]+controls):
                     covered = "force_N" in result and all(arb(x).contains(y)

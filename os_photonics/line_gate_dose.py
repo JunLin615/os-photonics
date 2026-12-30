@@ -81,8 +81,16 @@ def _combine(report, floor_N):
     return dict(report, status=status, force_N=text, signs=signs)
 
 
+def selective_order(high, low, difference, risk):
+    """Check a symmetric two-sided acceptance rule at the observed absolute gap."""
+    if not (high >= low > 0 and type(difference) is int and difference >= 0 and 0 < risk < 1):
+        raise ValueError("require positive ordered means, absolute integer gap and valid risk")
+    # At each nonzero gap k, wrong/right probability = (low/high)^k.
+    return difference > 0 and difference*(high/low).log() > ((1-risk)/risk).log()
+
+
 def sorted_replay(*, basis, frame, dark, label_alpha, independent_arms, whole_records,
-                  independent_schedule, bits=224):
+                  independent_schedule, bits=224, selective=False):
     """Use a calibrated high-then-low exposure schedule and whole-record swaps.
 
     Inputs retain photons and pilot_photons in physical order. Both count
@@ -93,7 +101,7 @@ def sorted_replay(*, basis, frame, dark, label_alpha, independent_arms, whole_re
 
     phases = frame["phases"]
     flags = ("synchronous", "unit", "matched_phase", "balanced", "poisson", "unsaturated", "equal_dark")
-    if (len(phases) != 2 or type(bits) is not int or not 96 <= bits <= 512
+    if (type(selective) is not bool or len(phases) != 2 or type(bits) is not int or not 96 <= bits <= 512
             or any(x is not True for x in (independent_arms, whole_records, independent_schedule))
             or any("backgrounds" in p or any(p.get(f) is not True for f in flags) for p in phases)
             or type(label_alpha) is not float or type(frame["alpha"]) is not float
@@ -114,11 +122,20 @@ def sorted_replay(*, basis, frame, dark, label_alpha, independent_arms, whole_re
         contrast = F(doses[0]-doses[1], sum(doses))
         _, upper = order_risk(photons=sum(doses)//2, arms=8*len(basis[0]), dark=dark, tag_ppm=10**6*contrast)
         options = [(0, 1), (1, 0)]
+        strategy = "both"
         if upper < arb(str(label_alpha)) and totals[0] != totals[1]:
+            strategy = "fixed"
+        elif selective and doses[0] > doses[1]:
+            high, low = [8*len(basis[0])*(n+arb(str(F(dark)))) for n in doses]
+            if selective_order(high, low, abs(totals[1]-totals[0]), arb(str(label_alpha))):
+                strategy = "selective"
+        if strategy != "both":
             options = [options[int(totals[1] > totals[0])]]
         report = dict(source=frame["source"], kind=frame["kind"], alpha=frame["alpha"],
                       label_alpha=label_alpha, force_alpha=remaining, totals=totals, candidates=[],
                       order_error_bound=upper.str(more=True))
+        if selective:
+            report["strategy"] = strategy
         for order in options:
             gates = [dict(p, counts=phases[i]["counts"], pilot_counts=phases[i]["pilot_counts"])
                      for p, i in zip(phases, order)]
