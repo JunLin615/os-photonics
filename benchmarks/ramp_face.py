@@ -8,6 +8,7 @@ from numpy.polynomial.legendre import leggauss
 from scipy.linalg import eigh
 from os_physics.solid_modes import _system
 from os_photonics import solve
+from os_photonics.phaseclock import balanced_shift
 from os_physics import mesh
 
 sys.path.insert(0,str(Path(sys.argv[1]).resolve()))
@@ -115,7 +116,7 @@ def run(n):
 
     # Independent product quadrature on each triangle, using the dense
     # mechanical trajectory directly instead of the knot interpolant.
-    def reference(order):
+    def reference(order, start=start, stop=stop):
         nodes, weights = leggauss(order)
         u, w = (nodes+1)/2, weights/2
         bary = np.array([[1-x,x*(1-y),x*y] for x in u for y in u])
@@ -143,6 +144,38 @@ def run(n):
         rows.append(dict(amplitude_allowance=allowance,expected_e=[a,b],rejected_e=m["rejected_e"],
                          quadrature_bound=r["time_error_bound"],motion_gap=float(gap)))
     assert quadrature<1e-7 and rows[-1]["motion_gap"]<rows[0]["motion_gap"]
+    # Shift both shutters together on the final interpolated history.
+    setup = requests[-1]
+    del setup["exposure"]["window_s"]
+    windows = [[.002,.003,1.],[.0035,.0045,-1.]]
+    options = dict(source="synthetic shared clock",offset_s=[-.0003,.0003],pieces=16)
+    a,b = [balanced_shift(setup,[w],**options)["balanced_e"] for w in windows]
+    joint = balanced_shift(setup,windows,**options)
+    low,high = joint["balanced_e"]
+    # Add a conservative between-sample allowance for every shifted
+    # window. Each expanded interval covers all its possible shutters.
+    budget = 0.
+    for l,r,weight in windows:
+        for left,right in zip(times,times[1:]):
+            begin = max(left,l+options["offset_s"][0])
+            finish = min(right,r+options["offset_s"][1])
+            if begin >= finish:
+                continue
+            j = np.searchsorted(knots,left,side="right")-1
+            M = acceleration[j][faces].mean()
+            budget += abs(weight)*(finish-begin)*M*(right-left)**2/8
+    budget *= 4*np.pi*1e9/633*1e6
+    check = []
+    for shift in (-.000216,.000051,.000273):
+        # New offsets strictly inside bins, dense trajectory and a
+        # separate spatial integral. theta=pi/2 selects -Im(mode).
+        value = -1e6*sum(w*(r-l)*reference(10,l+shift,r+shift)[1] for l,r,w in windows)
+        assert low-budget <= value <= high+budget
+        check.append(float(value))
+    assert high-low < a[1]-a[0]+b[1]-b[0]
+    print(json.dumps(dict(divisions=n,windows=windows,shared_e=[low,high],
+                          independent_e=[a[0]+b[0],a[1]+b[1]],
+                          held_out_e=check,motion_allowance_e=float(budget))))
     return dict(modal_opd_gap_nm=sampled_gap,divisions=n,triangles=len(faces),window_s=[start,stop],dense=exact.tolist(),
                 quadrature_gap=quadrature,history=rows)
 

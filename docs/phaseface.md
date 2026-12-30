@@ -132,7 +132,7 @@ spatial amplitude error from quadrature thus stays below 9e−15.
 
 ### Base reversal on a support / 支承换向与曝光
 
-Install Photonics 36e580203fcb6849f52b714a6f2b57bf9744f035 and
+Install Photonics f36c59a40684fe2df111e62cce0b5a831857f1d3 and
 Physics f4ec15c6d1d70a09b74d7668c99b73c2cf99751b from their checkouts.
 Run `OPENBLAS_NUM_THREADS=1 python benchmarks/ramp_face.py /path/to/physics-pin`
 from this checkout with both engines installed. The pinned Physics tree
@@ -226,3 +226,18 @@ This excludes spatial, timing model, shot noise and floating point errors.
 单个快门的差分读数从约 159.15 个电子变到零。相隔半个相位周期的两个
 快门共用钟差时理论和恒为零。八个偏移分段给出的保守范围约 ±0.767 个
 电子。各窗独立取极值会虚增范围。历史不完整或未规定采样间运动时返回未决。
+
+#### Support replay / 支承双窗读数
+
+The pinned ramp_face.py replay uses [2,3] and [3.5,4.5] ms shutters.
+Subtract the second balanced count from the first. A common offset lies
+in ±0.3 ms. Compare the shared interval to independently variable offsets.
+For checks at −216, +51 and +273 µs use the dense mechanical trajectory
+directly. Add a separate interpolation allowance by integrating each
+segment's maximum chord error over the union of possible times for each
+window. The allowance is in electrons and conditional on exact knots.
+These are simulated observations. No acquisition jitter law is inferred.
+
+按固定参考相位 π/2 对两个差分通道计数作差，偏移共用。三个未参与分段的钟差
+用力学密集输出及独立面积积分复查。另列精确样本条件下的运动插值余量。
+不同快门若有独立抖动，不能直接使用共同钟差范围。
