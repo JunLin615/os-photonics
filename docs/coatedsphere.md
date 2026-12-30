@@ -2821,3 +2821,26 @@ unique assignments were 0,2,80,80 per 80 and strict force decisions
 共同移动。每条可行边按对应物理标定重算，再对完整匹配取界。
 四档各 80 项全覆盖，严格判定 20、22、26、26。直接使用记录次序
 误判 2、1、3、0，另有 0、0、3、64 项无法给出力区间。
+
+### Uncertain count means / 计数均值不确定性
+
+In `conditional_labels`, set `relative_ppm` to apply an independent
+symmetric relative error to each nominal total mean. Subtract the
+midrange count rounded down from each exponent. The unknown row
+factors cancel in marginal ratios. Bound the remaining positive
+weights at their endpoints and run the subset sums twice. The
+returned normalizer now uses nominal sorted scaling and the extra
+row scaling. These intervals can be loose.
+
+Run `python -I benchmarks/line_four_labels.py >four.jsonl` and then
+`python -I benchmarks/line_mean_range.py <four.jsonl`.
+[Uncertain means](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8236130274)
+retained all 1600 true orders and overlapped known force pairs at
+each of 0,2,10 ppm uncertainty. Unique assignments fell from 663 to
+519 to zero. Strict decisions were 1447,1402,1280 respectively.
+The same counts are reused. Only label sensitivity is tested.
+
+按标称总均值的相对误差独立取区间，消去公共行因子后分别计算
+正权上下界。三档复用同一组计数，每档 1600 项均保留真序，
+力区间均重叠。唯一匹配为 663、519、0。只检验已知门力时的
+标签敏感性，不能保证未知剂量下的相位反演。

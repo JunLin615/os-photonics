@@ -3,7 +3,7 @@ from fractions import Fraction as F
 from flint import arb
 
 
-def conditional_labels(means, totals, risk, *, max_states=65536):
+def conditional_labels(means, totals, risk, *, max_states=65536, relative_ppm=0):
     """Rows are physical gates and columns are stored records.
 
     Assume independent Poisson totals with known strictly positive means.
@@ -29,6 +29,34 @@ def conditional_labels(means, totals, risk, *, max_states=65536):
     edges = [None]*n
     for j, i in enumerate(ranks):
         edges[i] = [((t-ordered[j])*logs[i]+column[j]-offsets[t]).exp() for t in totals]
+    error = F(relative_ppm)/10**6
+    if not 0 <= error < 1:
+        raise ValueError("relative mean error must be below one million ppm")
+    if error:
+        # Subtract one common count center from each exponent. The removed
+        # product of row factors cancels even when the true means vary.
+        center = (max(totals)+min(totals))//2
+        offsets = [(1+arb(str(sign*error))).log() for sign in (-1, 1)]
+        scales = [[((t-center)*offsets[side if t >= center else 1-side]).exp()
+                   for t in totals] for side in (0, 1)]
+        (zlo, lo), (zhi, hi) = [
+            _sums([[v*f for v, f in zip(row, scale)] for row in edges]) for scale in scales]
+        normalizer = zlo.union(zhi)
+        probabilities = [[(x/zhi).union(y/zlo).intersection(arb(".5", ".5"))
+                          for x, y in zip(a, b)] for a, b in zip(lo, hi)]
+    else:
+        normalizer, marginal = _sums(edges)
+        probabilities = [[v/normalizer for v in row] for row in marginal]
+    cutoff = arb(str(F(risk)/(n*n)))
+    possible = []
+    for row in probabilities:
+        kept = {t for t, probability in zip(totals, row) if not probability < cutoff}
+        possible.append([j for j, t in enumerate(totals) if t in kept])
+    return dict(normalizer=normalizer, probabilities=probabilities, possible=possible)
+
+
+def _sums(edges):
+    n = len(edges)
     size = 1 << n
     forward = [arb(0)]*size
     backward = [arb(0)]*size
@@ -47,13 +75,7 @@ def conditional_labels(means, totals, risk, *, max_states=65536):
     normalizer = forward[-1]
     if not normalizer > 0:
         raise ArithmeticError("increase working precision")
-    probabilities = [[v/normalizer for v in row] for row in marginal]
-    cutoff = arb(str(F(risk)/(n*n)))
-    possible = []
-    for row in probabilities:
-        kept = {t for t, probability in zip(totals, row) if not probability < cutoff}
-        possible.append([j for j, t in enumerate(totals) if t in kept])
-    return dict(normalizer=normalizer, probabilities=probabilities, possible=possible)
+    return normalizer, marginal
 
 
 def assignment_range(values, weights, possible, *, max_states=65536):
