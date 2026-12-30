@@ -1030,3 +1030,32 @@ Widening the K allowance to 0.001 leaves all three unresolved.
 曝光时长比。要求响应与暗均值率稳定、监视和接收期间两束光的振幅比
 恒定。交换可消除探测器增益比，不能消除取样通道的相对功率响应误差。
 三档合成计数仅最高档在窄响应范围下能判负。无实机或独立标定声明。
+
+### Joint log ratio / 对数比联合误差
+
+Use independent_log=true only for six independent Poisson totals.
+Reserve half the monitor risk for simultaneous mean intervals. Expand
+the log amplitude ratio (before the K correction) at the true means
+as a signed sum of four net log signals divided by four. The derivative
+of each net log with respect to its on mean is the reciprocal net
+mean. Combine both signed contributions of each blocked count before
+bounding its derivative. Over the mean box, bound the variance by the
+sum of each upper mean times its largest squared derivative. Apply the
+same two-sided Poisson projection inequality as for the four-step
+receiver with the remaining risk. For a net mean at least L and
+observed-to-mean distance at most D, charge D²/(8L²) per log term
+including its factor 1/4. Intersect with the mean box result from the
+same coverage event. Without strictly positive signal bounds the log
+calculation cannot resolve the ratio.
+
+Run `OPENBLAS_NUM_THREADS=1 python benchmarks/slit_monitor.py --log`.
+The old cases give 2/3 retrospectively. The prior 1/3 result used
+only separate count intervals. In the [new experiment](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8223661330)
+all three monitor intervals cover unity and the receiver covers its
+target. Upper forces at 2, 4 and 8 billion nominal events are
++1.8515, −1.2155 and −3.4932 ×10⁻²⁴ N. Only the last two resolve.
+One draw per setting cannot establish an exposure threshold.
+
+仅在六个总计数独立且服从泊松分布时开启。对数比在真实均值处展开，
+同一暗帧对两个亮帧的导数先合并再估计，另计二阶余量。原三档事后
+回放为 2/3，新增三档也为 2/3。一次抽样不代表最低曝光要求。
