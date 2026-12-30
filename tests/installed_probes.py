@@ -21,3 +21,23 @@ for name in ("stationary", "balanced", "unsaturated", "poisson", "orthonormal", 
     except ValueError:
         continue
     raise AssertionError("unsupported count model")
+
+monitor = dict(unit=True, synchronous=True, paired_rotation=True, differential_rad=.0001,
+               photons=10**6, counts=[[1000010, 1000010, 2000010, 10]]*2)
+case = dict(args, monitor=monitor, phase_error_rad=0)
+fit = calibrate(**case)
+assert fit["status"] == "outer_bound"
+assert abs(complex(*fit["probes"][0]["center"])-(.4+.3j)) < .001
+assert fit["probes"][0]["pilot_half_rad"] > 0
+assert json.loads(subprocess.check_output(
+    [sys.executable, "-I", "-m", "os_photonics.probe_counts"],
+    input=json.dumps(case), text=True)) == fit
+for key in ("unit", "synchronous", "paired_rotation"):
+    try:
+        calibrate(**dict(case, monitor=dict(monitor, **{key: False})))
+    except ValueError:
+        continue
+    raise AssertionError("unsupported monitor accepted")
+bad = dict(monitor, counts=[[0]*4]*2)
+assert calibrate(**dict(case, monitor=bad))["status"] == "incompatible"
+assert calibrate(**dict(case, monitor=dict(bad, photons=1)))["status"] == "unresolved"
