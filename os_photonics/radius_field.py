@@ -38,7 +38,7 @@ def prepare(*, radius_nm, half_nm, disk_nm, wavelength_nm, core, edge, counter,
         # For the Chebyshev nodal polynomial, |w| <= 2^(1-N) h^N
         # on the interval, |w| >= (d-h)^N on the complex circle.
         factor = d/(d-h)*(h/(d-h))**count/2**(count-1)
-        return dict(bits=bits, disk=disk, direct=direct, theta=theta, samples=samples,
+        return dict(bits=bits, wavelength_nm=wave, disk=disk, direct=direct, theta=theta, samples=samples,
                     tail=tail, factor=factor, order=order)
 
 
@@ -64,24 +64,89 @@ def project(*, model, cosines, weights):
                 for l, p in enumerate(basis):
                     factors[j][l] += w*p
 
-        def read(row):
-            return sum(w*z for axis, entries in zip(factors, row) for w, z in zip(axis, entries))
+        return _contract(model, factors, norm)
 
-        samples = list(map(read, model["samples"]))
-        n = len(samples)
-        coeff = [sum(y*(j*t).cos() for y, t in zip(samples, model["theta"]))
-                 *(1 if j == 0 else 2)/n for j in range(n)]
-        # |T_j| <= 1 for real normalized radii. Contract the angular
-        # spectrum first, retaining cancellation in each coefficient.
-        variation = sum(abs(c) for c in coeff[1:])
-        remainder = abs(read(model["disk"]))*model["factor"]
-        tail = model["tail"]*norm
-        direct = read(model["direct"])
-        err = arb(0, variation+remainder+tail)
-        raw = arb(0, tail)
-        fitted = coeff[0]+acb(err, err)
-        raw_field = direct+acb(raw, raw)
-        if not all(z.is_finite() for z in (fitted, raw_field)):
-            raise ArithmeticError("unresolved projected amplitude")
-        return dict(enclosure=fitted, direct=raw_field, variation=variation,
-                    interpolation_error=remainder, angular_tail=tail)
+
+def _contract(model, factors, norm):
+    def read(row):
+        return sum(w*z for axis, entries in zip(factors, row) for w, z in zip(axis, entries))
+    samples = list(map(read, model["samples"]))
+    n = len(samples)
+    coeff = [sum(y*(j*t).cos() for y, t in zip(samples, model["theta"]))
+             *(1 if j == 0 else 2)/n for j in range(n)]
+    # |T_j| <= 1 for real normalized radii. Contract the angular
+    # spectrum first, retaining cancellation in each coefficient.
+    variation = sum(abs(c) for c in coeff[1:])
+    remainder = abs(read(model["disk"]))*model["factor"]
+    tail = model["tail"]*norm
+    direct = read(model["direct"])
+    err = arb(0, variation+remainder+tail)
+    raw = arb(0, tail)
+    fitted = coeff[0]+acb(err, err)
+    raw_field = direct+acb(raw, raw)
+    if not all(z.is_finite() for z in (fitted, raw_field)):
+        raise ArithmeticError("unresolved projected amplitude")
+    return dict(enclosure=fitted, direct=raw_field, variation=variation,
+                interpolation_error=remainder, angular_tail=tail)
+
+
+def _moments(mid, half, degree):
+    """Rows are T_j(mid + half*x) in the ordinary P_l(x) basis."""
+    rows = [[arb(1)], [mid, half]]
+    for j in range(1, degree):
+        row = [arb(0)]*(j+2)
+        for l, value in enumerate(rows[-1]):
+            row[l] += 2*mid*value
+            step = 2*half*value/(2*l+1)
+            row[l+1] += (l+1)*step
+            if l:
+                row[l-1] += l*step
+        for l, value in enumerate(rows[-2]):
+            row[l] -= value
+        rows.append(row)
+    return rows
+
+
+def annulus(*, model, band_deg, receiver, irradiance_W_m2):
+    """Continuous full-azimuth projection for lab x, returned in sqrt(W).
+
+    receiver[l] gives binary64 complex (S1,S2) coefficients in orthonormal
+    Legendre modes on the band. Conjugation and unit normalization are internal.
+    Use decimal strings or integers for the angles and forward irradiance.
+    """
+    with ctx.workprec(model["bits"]):
+        lo, hi = map(_real, band_deg)
+        intensity = _real(irradiance_W_m2)
+        if not (0 <= lo < hi <= 180 and intensity > 0):
+            raise ValueError("expected an ordered polar band and positive irradiance")
+        if not len(receiver) or any(len(pair) != 2 for pair in receiver):
+            raise ValueError("expected Legendre coefficient pairs")
+        z = [[acb(complex(v).real, complex(v).imag) for v in pair] for pair in receiver]
+        length = sum(abs(v)**2 for pair in z for v in pair).sqrt()
+        if not (length.is_finite() and length > 0):
+            raise ValueError("expected a nonzero finite receiver")
+        high, low = [(theta*arb.pi()/180).cos() for theta in (lo, hi)]
+        half = (high-low)/2
+        if not half > 0:
+            raise ArithmeticError("unresolved band width")
+        rows = _moments((high+low)/2, half, model["order"])
+        scale = (arb.pi()*intensity*arb("1e-18")).sqrt()*model["wavelength_nm"]/(2*arb.pi())
+        # Integral of P_l against its unit-normalized version in d mu.
+        weights = [scale*(2*half/(2*l+1)).sqrt() for l in range(len(rows))]
+        factors = [[1j*sum(z[l][j].conjugate()*weights[l]*v
+                           for l, v in enumerate(row[:len(z)]))/length
+                    for row in rows] for j in range(2)]
+        # Cauchy-Schwarz for a uniform componentwise amplitude tail.
+        tail_norm = scale*(4*half).sqrt()
+        result = _contract(model, factors, tail_norm)
+        # Parseval on the truncated polynomial. Bound each mode across
+        # radius separately, then add the full tail once in L2.
+        power = arb(0)
+        for j in range(2):
+            for l, weight in enumerate(weights):
+                unit = [[acb(0)]*len(rows) for _ in range(2)]
+                unit[j] = [weight*row[l] if l < len(row) else arb(0) for row in rows]
+                amplitude = _contract(model, unit, arb(0))["enclosure"]
+                power += abs(amplitude).upper()**2
+        result["norm_upper"] = (power.sqrt()+tail_norm*model["tail"]).upper()
+        return result

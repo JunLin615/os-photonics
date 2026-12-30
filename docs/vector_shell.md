@@ -1334,3 +1334,40 @@ Receiver construction and counting estimates use floating point.
 100、1000 秒各有 4/24、9/24 的合成条件达到 5% 风险上界。
 这些结果未覆盖连续角积分、接收器制造与标定误差的全部来源，
 也未验证体素空间收敛或实测可辨性。
+
+### Continuous annular receiver / 连续环带接收
+
+Use the same model in `radius_field.annulus(model=model, band_deg=(30,60),
+receiver=[(1,0),(0,1j)], irradiance_W_m2=1000)`. The forward beam is
+lab x, with the same lab polarization for the counter beam. For polar
+cosine μ in the band with midpoint c and half-width h, row l multiplies
+P_l((μ−c)/h) √((2l+1)/(2h)) for S1 and S2. The two azimuthal factors
+are those of the scattered field (each has squared integral π).
+The binary64 receiver is normalized and conjugated internally. The
+returned enclosure in √W includes i/k, with k in inverse metres.
+
+Convert each T_j(μ) to this local polynomial basis by the three-term
+recurrence for multiplication by μ. Integrate via orthogonality before
+radius interpolation. A uniform componentwise tail contributes at most
+√(4h) times its magnitude before field scaling. For `norm_upper`, bound
+each finite coefficient across radius separately and apply Parseval,
+then add the tail once. A receiver perturbation of L2 norm δ adds at
+most δ times the incident field norm at that receiver, including gain
+and field uncertainties.
+
+Run `python -I tests/annular_port.py` and `python benchmarks/annular_port.py`.
+The 24-node design defines a degree-23 receiver through discrete Legendre
+projection. Orders 8 and 10 each covered 432/432 independent ODE checks
+(24 and 32 angular nodes, nine radii). Synthetic worst-case risk upper
+bounds ≤5% at 100 and 1000 s gave the following counts out of 24.
+
+| δ | 100 s | 1000 s |
+|---|---:|---:|
+| 0 | 4 | 9 |
+| 1e−6 | 4 | 9 |
+| 1e−5 | 2 | 4 |
+| 1e−4 | 0 | 0 |
+
+环带内按方向余弦展开两偏振接收模式，连续积分使用解析多项式矩和
+余项界。表中 δ 是假设的归一接收模式 L2 误差上限。模式设计和计数
+仍用浮点。没有独立仪器标定，风险上界超标时辨识能力未决。
