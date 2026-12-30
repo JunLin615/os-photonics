@@ -136,11 +136,11 @@ function diagnose(m,tol) {
 
 // Separate the entire ellipsoid from physical Mueller matrices when
 // possible. A projected, gain-limited matrix is an upper witness only.
-function physicalBudget(x,B,fit_chi2,observations,radius) {
+function physicalBudget(x,B,fit_chi2,observations,radius,steps) {
   const positive=module.exports.project(x);
   const gain=positive[0]+Math.hypot(...positive.slice(1,4));
   const trial=positive.map(v=>v/Math.max(1,gain));
-  const matrix=square(trial);
+  let matrix=square(trial);
   let upper=0;
   for(const {split,response,incident_W,power_W,sigma_W} of observations){
     if(split!=="fit")continue;
@@ -168,11 +168,57 @@ function physicalBudget(x,B,fit_chi2,observations,radius) {
   // c·z = 4 trace(H(c) H(z)), with H(z) positive, trace <= 1.
   const top=diagnose(square(c),0).coherency_eigenvalues[0];
   bound(c,4*Math.max(0,top)+1e-12*(1+Math.hypot(...x)),"coherency");
+  // Maximize c·x - t - |B^T c|²/2 with c the sum of a negative
+  // coherency normal and a first-row Lorentz-cone normal (t,u).
+  // Trial steps are never used as certificates without rechecking.
+  let iterations=0;
+  if(steps){
+    const scale=1/(2*B.reduce((s,row)=>s+dot(row,row),0));
+    function estimate(c){
+      const u=array(16,j=>dot(c,B.map(row=>row[j])));
+      return x.map((v,i)=>v-dot(B[i],u));
+    }
+    let p=zeros(16),q=zeros(16),y=p,z=q;
+    for(let k=1;k<=steps&&upper-lower>1e-8*Math.max(1,upper);k++){
+      const g=estimate(y.map((v,i)=>v+z[i]));
+      const raw=y.map((v,i)=>v+scale*g[i]);
+      const positivePart=module.exports.project(raw);
+      const a=raw.map((v,i)=>v-positivePart[i]);
+      const b=zeros(16);
+      for(let i=0;i<4;i++)b[i]=z[i]+scale*(g[i]-Number(i===0));
+      const norm=Math.hypot(...b.slice(1,4));
+      if(norm>b[0]){
+        b[0]=Math.max(0,(norm+b[0])/2);
+        for(let i=1;i<4;i++)b[i]*=norm?b[0]/norm:0;
+      }
+      const momentum=(k-1)/(k+2);
+      y=a.map((v,i)=>v+momentum*(v-p[i]));
+      z=b.map((v,i)=>v+momentum*(v-q[i]));
+      p=a;q=b;iterations=k;
+      if(k%8&&k!==steps)continue;
+      const normal=p.map((v,i)=>v+q[i]);
+      const leak=4*Math.max(0,diagnose(square(p),0).coherency_eigenvalues[0]);
+      const cost=Math.max(q[0],Math.hypot(...q.slice(1,4)));
+      bound(normal,leak+cost+1e-12*(1+Math.hypot(...normal)),"joint_support");
+      const estimateP=module.exports.project(estimate(normal));
+      const m=Math.max(1,estimateP[0]+Math.hypot(...estimateP.slice(1,4)));
+      const candidate=square(estimateP.map(v=>v/m));
+      let error=0;
+      for(const {split,response,incident_W,power_W,sigma_W} of observations){
+        if(split!=="fit")continue;
+        const pred=dot(response,candidate.map(row=>dot(row,incident_W)));
+        error=Math.hypot(error,(pred-power_W)/sigma_W);
+      }
+      if(error<upper&&diagnose(candidate,1e-11).status==="physical"){
+        matrix=candidate;upper=error;
+      }
+    }
+  }
   const pad=1e-10*Math.max(1,upper,lower);
   if(!Number.isFinite(pad)||lower>upper+pad||diagnose(matrix,1e-11).status!=="physical")
     return {status:"unresolved"};
   const status=lower>radius+pad?"excluded":upper<=radius?"witness":"unresolved";
-  return {status,reason,minimum:[Math.max(0,lower-pad),upper+pad],trial:matrix,trial_radius:upper};
+  return {status,reason,iterations,minimum:[Math.max(0,lower-pad),upper+pad],trial:matrix,trial_radius:upper};
 }
 
 // Distance of all held-out readings to the same fit ellipsoid.
@@ -254,7 +300,7 @@ function normalized(x,B,chi2,radius) {
     intervals:square(intervals),matrix_error};
 }
 
-module.exports=function mueller({source,instrument,specimen,kind,observations,fit_radius,
+module.exports=function mueller({source,instrument,specimen,kind,observations,fit_radius,physical_steps=0,
                                   rank_rtol=1e-12,physical_tol=1e-12}) {
   if (![source,instrument,specimen].every(named)||!["synthetic","measured"].includes(kind))
     throw Error("source, instrument, specimen and kind required");
@@ -263,6 +309,8 @@ module.exports=function mueller({source,instrument,specimen,kind,observations,fi
     throw Error("provide observations and valid tolerances");
   if(fit_radius!==undefined&&(!Number.isFinite(fit_radius)||fit_radius<0||fit_radius>1e100))
     throw Error("expected nonnegative fit radius");
+  if(!Number.isInteger(physical_steps)||physical_steps<0||physical_steps>512||
+     (physical_steps&&fit_radius===undefined))throw Error("specify fit radius and 0 to 512 physical steps");
   const ids=new Set(), cols=array(16,()=>[]), b=[];
   for (const {id,split,response:a,incident_W:s,power_W,sigma_W} of observations) {
     if (!named(id)||ids.has(id.trim())||!["fit","holdout"].includes(split)||
@@ -300,7 +348,7 @@ module.exports=function mueller({source,instrument,specimen,kind,observations,fi
   if(fit_radius!==undefined)
     diagnostics.normalized=normalized(coefficients,inverse,fit_chi2,fit_radius);
   if(fit_radius!==undefined)
-    diagnostics.physical_budget=physicalBudget(coefficients,inverse,fit_chi2,observations,fit_radius);
+    diagnostics.physical_budget=physicalBudget(coefficients,inverse,fit_chi2,observations,fit_radius,physical_steps);
   if(fit_radius!==undefined&&diagnostics.holdout_count&&fit_radius>=Math.sqrt(fit_chi2))
     diagnostics.holdout_test=challenge(observations,coefficients,inverse,
       Math.sqrt(Math.max(0,fit_radius**2-fit_chi2)));
