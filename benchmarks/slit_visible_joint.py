@@ -4,7 +4,7 @@ from slit_visible_witness import (np,minimize,profile,integrate,DRIVES,GAIN,visi
 from slit_uniform import fields,OPTICS,BEAMS,RATIOS,COMMANDS,quadrature,counts
 
 
-def run(g,cases,export=False,drive_radius=0.,frozen=False,visible_alpha=.025):
+def run(g,cases,export=False,drive_radius=0.,frozen=False,visible_alpha=.025,shared=False):
     case = cases[0]
     family = case["family"]
     study = family["slit"]["receiver"]["study"]
@@ -16,9 +16,24 @@ def run(g,cases,export=False,drive_radius=0.,frozen=False,visible_alpha=.025):
     weights = actual[:,None,:]*(1+.002*np.cos(.51*j+.77*k))[:,:,None]*np.exp(
         .003j*np.sin(.87*j+.42*k))[:,:,None]
     measured = np.array([integrate(angles,weights,.35,142.08,g,q,16,24) for q in DRIVES])/GAIN
+    if shared:
+        from slit_annular_witness import audit
+        from slit_pole_ports import gradient as slope
+        visible_alpha = .0125
     def endpoints(r,n,gradient):
+        if shared:
+            theta,W = annular_grid(24)
+            return np.array([(reference(532,r,gradient,counter=q,order=16,mean=n,
+                               angles_deg=theta.ravel())["amplitude"][:,0].reshape(theta.shape)*W).sum(axis=1)
+                             for q in DRIVES])
         return np.array([reference(532,r,gradient,counter=q,order=16,mean=n,
                                   angles_deg=[0,180])["amplitude"][:,0] for q in DRIVES])
+    def annular_grid(size):
+        u,w = np.polynomial.legendre.leggauss(size)
+        a,b = np.cos(np.deg2rad([4.,10.]))
+        x = (a+b+(a-b)*u)/2
+        W = np.array([1+slope(j)*u+.11j*(3*u*u-1)/2 for j in (0,1)])
+        return np.rad2deg(np.arccos([x,-x])),W*w/2
     base = 1.5+.01j
     poles = endpoints(142.08,base,g)
 
@@ -27,6 +42,10 @@ def run(g,cases,export=False,drive_radius=0.,frozen=False,visible_alpha=.025):
     def modes(theta):
         return np.cos(np.deg2rad(theta)[...,None]*np.arange(13))
     transform = np.linalg.inv(modes(roots))
+    operator = modes(np.array([0,180]))
+    if shared:
+        theta,W = annular_grid(16)
+        operator = (modes(theta)*W[...,None]).sum(axis=1)
     u,w = np.polynomial.legendre.leggauss(16)
     t = angles[:,None,None]+.5*(np.array([-.75,-.25,.25,.75])[:,None]+u/4)
     B = np.einsum("ijum,ikj,u->ikm",modes(t),weights,(1+.35j*u)*w/2)
@@ -51,14 +70,14 @@ def run(g,cases,export=False,drive_radius=0.,frozen=False,visible_alpha=.025):
         terms = np.stack([transform@predict(532,r,n,12,roots[:,None],np.zeros(13),[1],channel=key)
                           for key in ("S1","S2")])
         data = ((B*rev)*terms).sum(axis=-1)
-        poles_out = (terms[0]*rev[:,0,0])@modes(np.array([0,180])).T
+        poles_out = (terms[0]*rev[:,0,0])@operator.T
         A = (modes(rows+a)*(w/w.sum())[None,:,None]).sum(axis=1)
         slit = h*(A*(1+ratios(v)[:,None]*parity))@terms[0]
         return slit,poles_out,data
     def errors(v,results):
         r,n,h,a,b,c = unpack(v)
         slit,p,data = results
-        return [cycle-slit,poles/b-p,c*measured-data]
+        return [cycle-slit,(c*poles if shared else poles/b)-p,c*measured-data]
     pairs = (1,3,6,8,11,13,15) if drive_radius else (1,3,6,8)
     def slack(v):
         e = np.concatenate([abs(x).ravel() for x in errors(v,model(v))])
@@ -67,7 +86,8 @@ def run(g,cases,export=False,drive_radius=0.,frozen=False,visible_alpha=.025):
     start[10] = 10
     if frozen and not g:
         v = start.copy()
-        v[8:10] = [(GAIN.real-1)/.001,GAIN.imag/.001]
+        if not shared:
+            v[8:10] = [(GAIN.real-1)/.001,GAIN.imag/.001]
     elif frozen:
         assert g==.001 and drive_radius==2e-5
         v = start.copy()
@@ -107,6 +127,18 @@ def run(g,cases,export=False,drive_radius=0.,frozen=False,visible_alpha=.025):
              and max(abs(z-1) for z in (h,b,c))<=.001)
     held = counts(family,(check+residual[0])*m[0],energy,beams(v))
     calibrated = [raw(row["direct"],weights,(controls[2]+residual[2])/c,alpha=visible_alpha) for row in cases]
+    if shared:
+        from os_photonics.slit_fixed_gain import check as fixed
+        from slit_shared_detector import point
+        def rows_for(target,model):
+            return [dict(measured=point(t),model=point(x),error=.0000999)
+                    for t,x in zip(target.ravel(),model.ravel())]
+        rows = rows_for(measured,controls[2])+rows_for(poles,controls[1])
+        disk = fixed(source="synthetic",readings=rows,radius=.001)
+        disk.pop("radical",None)
+        coverage = [audit(row["direct"],(controls[1]+residual[1])/c) for row in cases]
+        print("annuli",coverage,disk)
+        legal &= all(x==y for x,y in coverage) and disk["status"]=="compatible"
     high = max(peaks)+study["margin"]
     force = reference(532,r,0,counter=DRIVES[0],order=16,mean=n)["force"]
     if drive_radius:
@@ -132,7 +164,10 @@ if __name__=="__main__":
         records.setdefault(g,[]).append(case)
     import sys
     for g,cases in records.items():
-        if "--frozen" in sys.argv:
+        if "--shared" in sys.argv:
+            for delta in (0.,2e-5):
+                run(g,cases,drive_radius=delta,frozen=not g,shared=True)
+        elif "--frozen" in sys.argv:
             if g:
                 run(g,cases,drive_radius=2e-5,frozen=True)
         elif "--drive" in sys.argv:
