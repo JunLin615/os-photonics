@@ -5,8 +5,8 @@ from slit_cycle import np,acquire,fields,WEIGHTS
 from os_photonics.slit_counter import solve,cycle
 
 
-def challenge(export):
-    rng = np.random.default_rng(741159)
+def challenge(export,residual=False):
+    rng = np.random.default_rng(741172 if residual else 741159)
     def frame(y,N):
         counts = [[int(rng.poisson(N*abs(y+s*ref)**2/2+d)) for s,d in ((1,40),(-1,70))]
                   for ref in (2,2j,-2,-2j)]
@@ -16,6 +16,8 @@ def challenge(export):
     beams = {z:(1+a)*np.exp(1j*np.deg2rad(t)) for z,_,a,t in specs}
     anchor = .87*np.exp(-.15j)
     a,b = (.079,.015,-.108,.044,.022),(-.119,-.021,.096,-.038,-.027)
+    if residual:
+        a,b = (.113,-.018,.082,-.039,.016),(-.081,.024,-.094,.033,-.015)
     for optics,gradient in ((a,.001),(b,.001),(b,0)):
         m,y,f,energy = fields(optics,gradient,48,beams=beams)
         delta = max(abs(y-fields(optics,gradient,32,beams=beams)[1]))
@@ -28,18 +30,31 @@ def challenge(export):
                                      transfer=1e-6,matched=True,ideal_steps=True,stationary=True,
                                      independent_poisson=True,source="synthetic "+key,alpha=.00072463768115942)
             case = dict(monitors=monitors,slit=slit,alpha=.05/6)
+            if residual:
+                slit["residual_phases"] = 64
             if export:
                 print(json.dumps(case,indent=2))
                 return
             report = cycle(**case)
             result = report["slit"]
-            invalid = solve(monitor=monitors["+i"],slit=slit,alpha=.05/6,phase_cycle=True)
-            miss = invalid["slit"]["receiver"].get("conditional_N")
+            invalid = None if residual else solve(monitor=monitors["+i"],slit=slit,alpha=.05/6,phase_cycle=True)
+            miss = None if residual else invalid["slit"]["receiver"].get("conditional_N")
             truth = [m[1]/m[0],m[2]/m[0],WEIGHTS@y/m[0]/sum(abs(WEIGHTS)),*beams.values()]
             disks = [result[k] for k in ("first","second","projection")]
             disks.extend(report["monitors"][k] for k in monitors)
             errors = [float(abs(v-complex(*d["center"]))/d["radius"]) for d,v in zip(disks,truth)]
             lo,hi = result["power"]["energy"]
+            if residual:
+                audit = result["residual"]
+                weights = np.array([complex(*w) for w in audit["weights"]])
+                truth = weights@y/m[0]/sum(abs(weights))
+                d = audit["projection"]
+                errors.append(float(abs(truth-complex(*d["center"]))/d["radius"]))
+                lower = audit["receiver"]["projection"]["lower"]
+                print(optics[0],gradient,N,"covered",max(errors)<=1 and lo<=energy<=hi,
+                      "lower",lower,"strict",lower>0,"original",lower>1e-4,
+                      "fixed",result["receiver"].get("conditional_N"))
+                continue
             bounds = result["receiver"].get("conditional_N")
             accepted = bounds and (bounds[1]<-1e-28 if gradient else bounds[0]<=f<=bounds[1])
             print(optics[0],gradient,N,delta,max(errors),lo<=energy<=hi,f,bounds,
@@ -48,4 +63,4 @@ def challenge(export):
 
 
 if __name__=="__main__":
-    challenge("--export" in sys.argv)
+    challenge("--export" in sys.argv,"--residual" in sys.argv)

@@ -1914,3 +1914,37 @@ bounds in both cases. No bound exceeded 1e−4.
 用成对反号系数消去常量偏差，保留相位与标定交叉项。另可在孔径求积中
 带符号合并共用多极系数和指向余项。新留出 2e−6 两例排除严格模型，
 5e−6 两例未决。原 2e−6 失败保留。所有误差下界均未超过 1e−4。
+
+### Select a discrepancy projection on channel disks / 逐通道误差盘与投影选择
+
+```sh
+python -I tests/slit_residual.py
+python benchmarks/slit_commands.py --residual
+python benchmarks/slit_commands.py --residual --export | python -I -m os_photonics.slit_counter
+```
+
+Set `residual_phases` (8–128, requires SciPy) on a slit_moments
+request with `axes`. A linear program on the adjusted channel centers
+proposes weights for separating the entire uniform family. The two-axis
+path provides simultaneous disks on all receiver fields. On this same
+event every projection is covered, so the proposal can use the observed
+centers. A single preselected projection without channel disks cannot
+justify this operation. The direction is replayed using full count,
+monitor, aperture, illumination and family costs. Zero-weight groups
+still consume risk. The original projection is retained. If either
+excludes the family, honor the overall status before reading any
+conditional force. Inspect `residual.receiver.projection.lower` for
+the additional absolute field discrepancy lower bound.
+
+[Fresh independent-monitor simulation](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225394107)
+covered all six selected projections and calibration quantities.
+At both 10¹⁰ and 10¹³ incident-monitor counts all six extra lower
+bounds were zero. No strict or original family was excluded. Both
+homogeneous controls included true force, and all four original graded
+projections retained negative conditional upper bounds. The earlier
+positive discrepancy tests used stronger calibration knowledge.
+
+只有逐通道同时误差盘成立时才允许根据同一组计数选择投影。重新计入
+全部标定、照明、孔径与模型误差。若任一方向排除全族，应先遵循总状态。
+新试验六例均覆盖但误差下界均为零，严格与原模型都未排除。原固定方向
+仍在四例渐变球上得到负条件上界。此前正下界使用了更强的标定信息。
