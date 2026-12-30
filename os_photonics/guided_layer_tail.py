@@ -5,7 +5,7 @@ from .guided_tail_modes import WEIGHTS
 
 
 @lru_cache(maxsize=16, typed=True)
-def layer_modes(bits, radius_ppm):
+def layer_modes(bits, radius_ppm, thickness_ppm=0):
     """Bound the residual on the film, relative to the actual front DC rise.
 
     Each layer's conductivity and volumetric heat capacity, and contact
@@ -16,9 +16,11 @@ def layer_modes(bits, radius_ppm):
         raise ValueError("supply current precision of at least 64 bits")
     if type(radius_ppm) is not int or not 0 <= radius_ppm < 10**6:
         raise ValueError("invalid radius")
+    from .guided_optical_phase import thickness_factor
+    depth = thickness_factor(thickness_ppm)
     scale = arb(1, arb(radius_ppm)/10**6)
-    rf = arb('101e-9')/(arb('1.5')*arb('1e-8')*scale)
-    cf = arb('101e-9')*arb('1e-8')*1700000*scale
+    rf = depth*arb('101e-9')/(arb('1.5')*arb('1e-8')*scale)
+    cf = depth*arb('101e-9')*arb('1e-8')*1700000*scale
     rs, cs, rc = 100/scale, arb('1e-6')*scale, 10/scale
     # At the support entrance the DC/front ratio is at most rs/(rs+rc).
     ratio = 100*scale.upper()/(100*scale.upper()+10*scale.lower())
@@ -59,10 +61,10 @@ def layer_modes(bits, radius_ppm):
     return tuple(entries)
 
 
-def layer_tail(elapsed, radius_ppm):
+def layer_tail(elapsed, radius_ppm, thickness_ppm=0):
     """Dimensionless residual ceiling. Elapsed time in seconds."""
     from flint import arb, ctx
     t = arb(elapsed)
     if not (t.is_finite() and t >= 0):
         raise ValueError("nonnegative finite elapsed time required")
-    return sum(a*(-rate*t).exp() for rate, a in layer_modes(ctx.prec, radius_ppm))
+    return sum(a*(-rate*t).exp() for rate, a in layer_modes(ctx.prec, radius_ppm, thickness_ppm))

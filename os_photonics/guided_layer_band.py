@@ -7,7 +7,7 @@ from .guided_scale_chord import _point
 
 
 def layer_band(max_ratio, *, radius_ppm, drift_mW=5, segments=256, steps=96, preheat=1, phase=False,
-               index_micro=None):
+               index_micro=None, thickness_ppm=0):
     """Exclude 300–320 K confinement conditional on an advance from the trough."""
     from flint import arb
     delta, floor = _settings(max_ratio, radius_ppm, False, drift_mW, segments, steps)
@@ -24,10 +24,12 @@ def layer_band(max_ratio, *, radius_ppm, drift_mW=5, segments=256, steps=96, pre
     end = (arb.pi()/4).cos()
     cosines = [(arb.pi()*(2*j*arc/steps-1)).cos().min(end) for j in range(steps)]
     powers = [floor]*preheat+[_drifting(c, delta, "box") for c in cosines]
-    return _series(report, powers, dt, segments, radius_ppm, preheat, period/preheat, phase, index_micro)
+    return _series(report, powers, dt, segments, radius_ppm, preheat, period/preheat,
+                   phase, index_micro, thickness_ppm)
 
 
-def layer_shutter(*, segments, bits, radius_ppm, phase=False, index_micro=None, **settings):
+def layer_shutter(*, segments, bits, radius_ppm, phase=False, index_micro=None,
+                  thickness_ppm=0, **settings):
     """Conditional exit time for finite gate readings, with no phase assumption."""
     from flint import arb, ctx
     from .guided_gate_floor import gate_bounds
@@ -41,10 +43,12 @@ def layer_shutter(*, segments, bits, radius_ppm, phase=False, index_micro=None, 
     with ctx.workprec(bits):
         powers = list(map(arb, report["suffix_W"]))
         dt = arb(settings["step_s"])
-        return _series(report, powers, dt, segments, radius_ppm, 0, dt, phase, index_micro)
+        return _series(report, powers, dt, segments, radius_ppm, 0, dt,
+                       phase, index_micro, thickness_ppm)
 
 
-def _series(report, powers, dt, segments, radius_ppm, preheat, warm_dt, phase, index_micro):
+def _series(report, powers, dt, segments, radius_ppm, preheat, warm_dt,
+            phase, index_micro, thickness_ppm):
     """Each supplied floor persists through all later steps."""
     from flint import arb, ctx
     if type(phase) is not bool:
@@ -59,14 +63,18 @@ def _series(report, powers, dt, segments, radius_ppm, preheat, warm_dt, phase, i
         report["optical"] = "first complex correction plus positive residual bound"
     steps = len(powers)-preheat
     try:
-        modes = layer_modes(ctx.prec, radius_ppm)
+        from .guided_optical_phase import thickness_factor
+        depth = thickness_factor(thickness_ppm)
+        if thickness_ppm:
+            report["thickness_ppm"] = thickness_ppm
+        modes = layer_modes(ctx.prec, radius_ppm, thickness_ppm)
     except ArithmeticError as exc:
         return dict(report, reason=str(exc))
     radius = arb(radius_ppm)/10**6
     lo, hi = 1-radius, 1+radius
     rf = arb('101e-9')/(arb('1.5')*arb('1e-8'))
     base = 10/hi
-    weights = [base+rf/hi*(2*j+1)/(2*segments) for j in range(segments)]
+    weights = [base+rf*depth.lower()/hi*(2*j+1)/(2*segments) for j in range(segments)]
 
     def residual(age, x):
         # The verified shape weights work everywhere. Re-evaluate each
@@ -89,7 +97,7 @@ def _series(report, powers, dt, segments, radius_ppm, preheat, warm_dt, phase, i
         prior_steps = min(i, preheat)
         try:
             source = _lower(rises[0], segments, refine=True, coupled=True, local=rises,
-                            phase=phase, index_micro=index_micro)
+                            phase=phase, index_micro=index_micro, thickness_ppm=thickness_ppm)
         except ArithmeticError as exc:
             return dict(report, reason=str(exc))
         current = [a.max((power*b/segments).lower()).lower() for a, b in zip(previous, source)]
@@ -125,7 +133,7 @@ def _series(report, powers, dt, segments, radius_ppm, preheat, warm_dt, phase, i
                 report.update(status="exit", step=i, limit_s=str(i*dt))
             break
         # At depth z subtract the largest possible front-to-z DC drop.
-        static = _depth_floor(current, arb(0), arb(0), rf/lo)
-        moment = sum(a*(2*i+1) for i, a in enumerate(current))*rf/(2*segments*lo)
+        static = _depth_floor(current, arb(0), arb(0), rf*depth.upper()/lo)
+        moment = sum(a*(2*i+1) for i, a in enumerate(current))*rf*depth.upper()/(2*segments*lo)
         rises = [old.max(front-moment+d).min(20).lower() for old, d in zip(rises, static)]
     return dict(report, comparison_rise_K=str(front))

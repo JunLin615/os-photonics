@@ -16,7 +16,7 @@ def example():
 
 
 def assess(*, source, settings, split, radius_ppm=None, rounding=None, phase=False, index_micro=None,
-           constant_fallback=False, affine_fallback=False):
+           constant_fallback=False, affine_fallback=False, thickness_ppm=0):
     """No exit claim unless one history has been independently rechecked."""
     if not isinstance(source, str) or not source.strip() or not isinstance(settings, dict):
         raise ValueError("provide provenance and gate settings")
@@ -38,6 +38,13 @@ def assess(*, source, settings, split, radius_ppm=None, rounding=None, phase=Fal
         report["input"]["constant_fallback"] = True
     if type(phase) is not bool or (phase and radius_ppm is None):
         raise ValueError("optical phase correction requires an explicit thermal radius")
+    if type(thickness_ppm) is not int or not 0 <= thickness_ppm < 10**6:
+        raise ValueError("invalid thickness radius")
+    if thickness_ppm:
+        if radius_ppm is None:
+            raise ValueError("use an explicit thermal radius for physical thickness")
+        report["input"]["thickness_ppm"] = thickness_ppm
+        report["model"] = "synthetic 532 nm, nominal 101 nm film, 300 K bath, normal vacuum illumination"
     if index_micro is not None:
         if not phase:
             raise ValueError("index radii require optical phase correction")
@@ -77,7 +84,7 @@ def assess(*, source, settings, split, radius_ppm=None, rounding=None, phase=Fal
         else:
             from .guided_layer_band import layer_shutter
             result = layer_shutter(radius_ppm=radius_ppm, phase=phase,
-                                   index_micro=index_micro, **settings)
+                                   index_micro=index_micro, thickness_ppm=thickness_ppm, **settings)
     except ModuleNotFoundError as exc:
         if exc.name not in ("numpy", "scipy", "flint"):
             raise
