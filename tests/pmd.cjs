@@ -87,3 +87,16 @@ for (const [i,state] of twisted.incident_states.entries()) {
   }
   near((phase(3)-phase(1))/twisted.step_rad_per_fs,twisted.delay_extrema_fs[i],2e-6)
 }
+
+// Synthetic Lorentz resonance. Differentiate log((1-n)/(1+n)) directly.
+const lossyCase={"solver":"oblique","wavelength_nm":600,"side":"R","relative_step":0.00001,"substrate_n":{"model":"lorentz","source":"synthetic","valid_nm":[500,700],"epsilon_inf":2,"terms":[[0.3,600,0.2]]}}
+const resonantReturn=pmd(lossyCase)
+check(resonantReturn.status==="sampled" && resonantReturn.samples.every(v=>v.exit_q2===null))
+const exactReturn=40.125/8.125/(2*Math.PI*299.792458/600)
+for(const delay of resonantReturn.delay_extrema_fs)near(delay,exactReturn,1e-8)
+near(resonantReturn.dgd_fs,0,1e-10)
+for(const bad of [{side:"T"},{solver:"anisotropic"},{substrate_n:[1.5,.5]}]){
+  let threw=false
+  try{pmd({...lossyCase,...bad})}catch(e){threw=true}
+  check(threw)
+}

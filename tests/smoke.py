@@ -3644,3 +3644,8 @@ thin = substrate_depth(**dict(depth_case,stack=dict(stack,layers=[],angle_deg=0)
 assert abs(thin["bins_W"][0]/thin["substrate_W"]-1e-14)<1e-26
 assert abs(thin["tail_W"]/thin["substrate_W"]-exp(-1))<1e-14
 print("Substrate loss",depth_out)
+
+delay_load = solve({"task":"pmd","solver":"oblique","wavelength_nm":600,"side":"R","relative_step":0.00001,"substrate_n":{"model":"lorentz","source":"synthetic","valid_nm":[500,700],"epsilon_inf":2,"terms":[[0.3,600,0.2]]}})["result"]
+assert delay_load["status"]=="sampled"
+assert all(abs(d-1.573049376276224)<1e-8 for d in delay_load["delay_extrema_fs"])
+print("Resonant substrate return",delay_load["delay_extrema_fs"])

@@ -74,9 +74,14 @@ module.exports = function pmd({
   const samples = wavelengths.map(wavelength_nm => {
     const [n0,a] = indexAt(incident_n,wavelength_nm)
     const [ns,b] = indexAt(substrate_n,wavelength_nm)
-    check(a===0 && b===0,'Require lossless exterior indices')
+    const loaded = solver==='oblique' && side==='R' && b>0
+    check(a===0 && (b===0 || loaded),'Require lossless propagating ports')
+    if (loaded) check(typeof substrate_n.source==='string' && substrate_n.source.trim(),
+                      'Supply a sourced dispersive absorbing load')
     const values = spectrum.resolve(wavelength_nm)
-    const model = kernel({wavelength_nm,angle_deg,incident_n:n0,substrate_n:ns,layers:values})
+    const exit = loaded ? [ns,b] : ns
+    const model = (loaded ? oblique.direct : kernel)({wavelength_nm,angle_deg,incident_n:n0,
+      substrate_n:exit,layers:values,source:substrate_n.source})
     const q2 = ns*ns-(n0*si)**2
     const reflection = side==='R'
     if (!reflection) check(q2>1e-14*ns*ns,'No propagating transmission throughout stencil')
@@ -84,8 +89,8 @@ module.exports = function pmd({
     const flux = Math.sqrt((reflection ? n0 : ns)*Math.abs(cz)/(n0*ci))
     const raw = reflection ? model.r : model.t
     const J = matrix((i,j) => scale(raw[i][j],flux*(j ? 1 : ci)/(i ? 1 : cz)))
-    return {wavelength_nm,incident_n:n0,substrate_n:ns,
-      indices:spectrum.report(values),J,gains:gains(J),exit_q2:q2}
+    return {wavelength_nm,incident_n:n0,substrate_n:exit,
+      indices:spectrum.report(values),J,gains:gains(J),exit_q2:loaded ? null : q2}
   })
   const center = samples[2].J
   const result = {solver,side,angle_deg,amplitude_floor,omega_rad_per_fs:omega,step_rad_per_fs:h,sources,
@@ -93,6 +98,8 @@ module.exports = function pmd({
   const knot = materials.some(spec => spec?.samples?.some(([x]) =>
     x>wavelengths[4] && x<wavelengths[0]))
   if (knot) return {...result,status:'material_knot'}
+  if (samples.some(v=>v.exit_q2===null) && samples.some(v=>v.exit_q2!==null))
+    return {...result,status:'load_transition'}
   if (samples.some(v => Math.sign(v.exit_q2)!==Math.sign(samples[2].exit_q2))) {
     return {...result,status:'exit_cutoff'}
   }
