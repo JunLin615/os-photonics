@@ -182,3 +182,55 @@ reject({...hybrid,components:[
   {source:'load',channels:['b'],reference_planes_nm:[0],S:[[z]]}],links:input.links,
   incident_coherence:{...evidence(),channels:['u','v','w'],reference_planes_nm:[0,0,0],
     C_W_m:[[o,neg,neg],[neg,o,neg],[neg,neg,o]],absolute_error_W_m:Array(3).fill([0,0,0])}});
+
+// Four matched outputs measure |x±y|²/4 and |x±i y|²/4.
+// Each nominal input power is 0.45 with hard uncertainty 0.05.
+// A 0.45 monitor on the first port forces Re C01=0.9-(P+Q)/2.
+const half=[.5,0],minus=[-.5,0],aI=[0,.5],bI=[0,-.5];
+const coeff=[half,minus,aI,bI];
+const quad={wavelength_nm:1000,components:[
+  {source:'synthetic four-arm analyzer',channels:['x','y','a','b','c','d'],
+    reference_planes_nm:Array(6).fill(0),S:[
+      [z,z,half,half,half,half],[z,z,...coeff],
+      ...coeff.map(v=>[half,v,z,z,z,z])]},
+  ...['A','B','C','D'].map(label=>({source:'matched load '+label,channels:[label],
+    reference_planes_nm:[1],S:[[z]]}))],
+  links:['a','b','c','d'].map(label=>({source:'ideal lead',channels:[label,label.toUpperCase()],through:o}))};
+const monitor=(index,lo,hi=lo)=>({source:'synthetic matched power',quantity:'component_deficits',
+  index,range_W_m:[lo,hi],saturated:false});
+const evidenceBox={...evidence(0,.5),C_W_m:[[[.45,0],z],[z,[.45,0]]],
+  absolute_error_W_m:[[.05,.5],[.5,.05]]};
+function predict(...monitors) {
+  return circuit({...quad,incident_coherence:{...evidenceBox,monitors}}).ensemble.conditioned;
+}
+const observed=predict(monitor(1,.45));
+check(observed.status==='outer_only');
+const third=observed.component_deficits[3];
+near(third.range_W_m[0],.1,1e-8);
+near(third.range_W_m[1],.4,1e-8);
+near(third.positive.weights[0],-4/3,1e-4);
+// Both endpoints are realized with P=Q=.5 and C01=.4±.3i.
+for(const sign of [-1,1]) {
+  const actual=circuit({...quad,incident:[[u,0],[.8*u,-sign*.6*u]]});
+  near(actual.component_deficits_W_m[1],.45);
+  near(actual.component_deficits_W_m[3],.25+sign*.15);
+}
+const wide=predict(monitor(1,.40,.46));
+near(wide.component_deficits[3].range_W_m[1],.45,1e-8);
+const second=predict(monitor(1,.45),monitor(3,.4));
+check(second.status==='outer_only');
+for(const endpoint of second.component_deficits[4].range_W_m) near(endpoint,.1,1e-8);
+check(predict(monitor(1,.45),monitor(3,.45)).status==='inconsistent_or_numerical_failure');
+check(predict({...monitor(1,.45),saturated:true}).status==='unresolved');
+check(predict({...monitor(1,.45),quantity:'link_losses'}).status==='inconsistent_or_numerical_failure');
+for (const bad of [{index:99},{range_W_m:[.5,.3]},{source:''},{quantity:'unknown'}])
+  reject({...quad,incident_coherence:{...evidenceBox,monitors:[{...monitor(1,.45),...bad}]}});
+
+// An ideal splice swaps the two drives. The output monitor limits
+// only the second power and thus the available total input power.
+const splice=circuit({...input,incident_coherence:{...evidenceBox,channels:result.channels,
+  reference_planes_nm:result.reference_planes_nm,
+  monitors:[{...monitor(0,.42,.43),quantity:'outgoing'}]}}).ensemble.conditioned;
+check(splice.status==='outer_only');
+near(splice.incident.range_W_m[0],.82,1e-8);
+near(splice.incident.range_W_m[1],.93,1e-8);
