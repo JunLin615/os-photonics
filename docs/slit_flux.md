@@ -126,3 +126,46 @@ These continuous tail estimates exclude quadrature and rounding errors.
 假定与柯西不等式保留干涉项。32 µm 窗口在十倍谱标准差下九组截断
 误差界均小于 1.47e−9。八倍时数值变化虽小，仍有四组界未达标。
 未包含保留角域积分误差或浮点舍入。
+
+## Retained angular interval / 保留角域
+
+Run `python benchmarks/escape_disks.py` with python-flint 0.9.0 and
+`python benchmarks/escape_gauss.py` with NumPy. See the
+[registration](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8236925626)
+and the [common denominator](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8236939706)
+follow-up. Only 500 µm glass, 5 µm waist, m=10 and the three specified
+input lines apply. Windows up to 32 µm wide and centers up to 5 µm
+from the axis have |y| ≤ 21 µm.
+
+On each angular panel extend v to a disk of three times its half-width.
+Complex balls covering the disk test square roots on the right half
+plane and denominators away from zero. The two signs use reflected
+disks with identical magnitude estimates. For the glass variant,
+write t=T/D and reverse=R/D before entering glass. With entry and exit
+reflections r and b and one-way delay p, the final denominator has
+modulus at least |D−rR|−|b(R−rD)| |p|². Evaluate |p| from the imaginary
+part of the longitudinal wave number. Only magnitudes enter the field
+bounds. This avoids enclosing rapidly changing real phase by a rectangle.
+
+For either vector field scaled by √λ, let M bound the angular integrand
+norm including the spatial phase throughout the disk. The Taylor tail
+after degree 31 is at most M 3⁻³²/(1−1/3) on the panel. Integrating
+this and bounding the positive 16-node Gauss sum costs twice that
+amount times the panel width. Sum before applying the same flux product
+bound as for omitted tails. The ideal retained integral has scaled norm
+at most √π by passivity. The two angular error bounds add.
+
+Both the recursive and common denominator methods resolve only 1/9.
+The glass variant resolves 7/9, with retained angular errors below
+2e−13. At 1024 panels 650 and 800 nm remain unresolved. Both finer
+grids resolve all three colors. Direct 64-node spatial integration
+compared with the midpoint spectrum and correlation integral agrees
+to 3.5e−14 across 54 samples. This numerical comparison covers neither
+all window positions nor implementation rounding. The analytic remainder
+concerns ideal angular quadrature, excluding floating-point evaluation
+and spatial quadrature.
+
+用复邻域排除平方根支路及分母零点。玻璃传播相位分离后，按折射波
+纵向波数的虚部估计模长。1024 分段两色未决，2048、4096 分段均
+三色达标。两种原递推各 1/9 给出上界。保留角域解析余项与截尾项
+可相加，均不包括实际浮点实现及空间积分误差。独立数值复核 54/54。
