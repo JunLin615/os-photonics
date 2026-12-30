@@ -21,7 +21,7 @@ absorbed = helper("guided_illuminated", "absorbed")
 period = 50000
 
 
-def trial(power, on, n, steps, limits, method, thermal=None):
+def trial(power, on, n, steps, limits, method, thermal=None, observations=None):
     matrix, capacity = network(n, [1.]*6) if thermal is None else thermal
     size = len(capacity)
     if method == "modes":
@@ -93,6 +93,9 @@ def trial(power, on, n, steps, limits, method, thermal=None):
     row["front_at_off_K"] = float(sample(on)[0])
     if thermal is not None:
         row["front_slice_K"] = float(np.mean(sample(on)[:n//16]))
+    if observations is not None:
+        observations.extend(temperature(mode) for mode in nodes)
+        observations.append(starts[-1])
     row["last_increment_K"] = norm(starts[-1]-starts[-2])
     count = limits[1]["sufficient_cycles"]
     row["startup_K"] = norm(starts[count]-starts[-1])

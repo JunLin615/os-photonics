@@ -7784,3 +7784,58 @@ the witnesses. These extrema use an imposed front heat current.
 脉冲列并关光。均有可实现输入。18 项升温、降温分别 9、10 项
 不超过 1 K，绝对差最大值等于最大升温。结论限线性规定热流，
 不能移用到带膜层光热反馈的情形。
+
+### Signed contact heat / 带符号接触热流
+
+[15K](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8238256422).
+Run `python -I tests/guided_pulse_contact.py` with python-flint and
+`python -I benchmarks/guided_pulse_contact.py` in the 15H environment.
+Call `guided_pulse_contact.compare` with the 15D period, width and peak.
+This refines the temperature bound for a certified periodic solution,
+without changing the initial test or inferring existence on its own.
+
+Let D bound rise everywhere. Write q for heat current from film to
+support and L for peak optical power times the integral of the static
+absorption envelope. In every interval of length u ≤ period T,
+
+    q ≤ Q = D / minimum_contact_resistance,
+    ∫ q dt ≤ L h + maximum_film_capacity D = E.
+
+The second inequality follows by integrating the film heat equation,
+including the possible drop in stored heat. The front is insulated.
+No positivity of q is required. Within each backward age window
+of length T every prefix integral is at most min(Qu,E). Thus for
+any decreasing positive exponential weight it is dominated by Q
+over the first min(T,E/Q) seconds of the window. Integrate by parts
+on each window and then sum positive modal weights. Bounded signed
+input gives absolute convergence by comparison with the DC response.
+Round Q up to whole mW, then round duration up to whole ns using that
+rounded power. A zero bound needs no pulse.
+
+Use 15I at switch-off. Its modal factors increase with resistance R
+and decrease with capacity C. Indeed R(1−exp(−a/R)) increases with R
+for positive a and the denominator decreases. The ratio
+(1−exp(−λh))/(1−exp(−λT)) increases with λ for h ≤ T since
+x/(exp(x)−1) decreases. Use 101 K/W and 994 nJ/K to include all
+15A support tolerances. The maximum principle bounds the entire
+support by its front bound S. In the film compare against constant
+rear support rise S and the static optical envelope. The steady
+solution is at most S + L(maximum_film_resistance + maximum_contact_resistance).
+This comparison holds from the infinite past by passive decay with
+the support temperature prescribed. Take the smaller bound and repeat.
+The rectangular comparison need not be an attainable contact history.
+
+At 256 optical segments and 600 mW, 100 ns, the initial 17.193 K bound
+drops below 7.076 K after one step and 5.078 K after eight. The support
+stays below 1.450 K. Three of six stack bounds improve. The three 10 ns
+cases keep their original bounds. Both precisions and resolutions pass
+the sampled 32/64 quadratic support checks with 32 film cells. Sampling
+uses the last illuminated nodes and following period boundary, including
+a half-cell extrapolation to the support face.
+
+返回 D 的周期解，保留固定材料误差。接触热流可反向，按膜能量
+平衡把可能释放的储热计入每个窗口前缀。以矩形比较热流限制支撑层
+表面，再以支撑温升和膜内静态热源包络限制全域，不主张比较波形
+可实现。256 格、600 mW、100 ns 的温升上界从 17.193 K 经一次、
+八次更新降至 7.076、5.078 K 以内，支撑层低于 1.450 K。
+三项 10 ns 组合的全域上界未收紧。仅细化已有周期解上界。
