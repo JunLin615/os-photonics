@@ -52,6 +52,25 @@ def solve(*,model,source,kind,frames,risk,gain,contrast_error,independent_respon
     error = _number(contrast_error)
     if g<=0 or error<0:
         raise ValueError("need positive gain bounds and a nonnegative contrast allowance")
+    summary,net = _pooled(frames,risk,g,h)
+    result.update(summary)
+    if not net:
+        return dict(result,status="count_mismatch")
+    a,b = net
+    moments = list(map(_value,model["moments"]))
+    core = moments[0]+moments[len(moments)//2]
+    l,r = max(-core,a-error),min(core,b+error)
+    if l>r:
+        return dict(result,status="contrast_mismatch")
+    scale = F(plan["scale_W"])
+    nominal = F(plan["nominal_contrast"])
+    residual = _number(model["residual_W"])
+    low,high = _interval(model["nominal_W"])
+    bounds = [low-residual+scale*(l-nominal),high+residual+scale*(r-nominal)]
+    return dict(result,status="outer_only",contrast=_span([l,r]),power_W=_span(bounds))
+
+
+def _pooled(frames,risk,g,h,maximum_count=10**12):
     seen = set()
     ratio = _number(frames[0]["dark"]["duration_ratio"])
     if not 1e-9<=ratio<=1e9:
@@ -64,7 +83,7 @@ def solve(*,model,source,kind,frames,risk,gain,contrast_error,independent_respon
         for record in (row,dark):
             key = record["id"]
             if (not isinstance(key,str) or not key.strip() or key in seen or
-                    any(type(record[k]) is not int or not 0<=record[k]<=10**12 for k in ("T","C"))):
+                    any(type(record[k]) is not int or not 0<=record[k]<=maximum_count for k in ("T","C"))):
                 raise ValueError("use distinct IDs and valid raw counts")
             seen.add(key)
     pooled = {k:sum(r[k] for r in frames) for k in ("T","C")}
@@ -73,21 +92,11 @@ def solve(*,model,source,kind,frames,risk,gain,contrast_error,independent_respon
     # bright total, and one eighth per blocked port.
     off = {k:tuple(F(v)/ratio for v in _mean_interval(n,log(16/risk))) for k,n in blocked.items()}
     p,q = _net_share(pooled,off,risk)
-    result.update(pooled=pooled,blocked=blocked)
+    result = dict(pooled=pooled,blocked=blocked)
     if p>1 or q<0:
-        return dict(result,status="count_mismatch")
+        return result,None
     a,b = 2*_share(max(F(0),p),h)-1,2*_share(min(F(1),q),g)-1
-    moments = list(map(_value,model["moments"]))
-    core = moments[0]+moments[len(moments)//2]
-    l,r = max(-core,a-error),min(core,b+error)
-    if l>r:
-        return dict(result,status="contrast_mismatch")
-    scale = F(plan["scale_W"])
-    nominal = F(plan["nominal_contrast"])
-    residual = _number(model["residual_W"])
-    low,high = _interval(model["nominal_W"])
-    bounds = [low-residual+scale*(l-nominal),high+residual+scale*(r-nominal)]
-    return dict(result,status="outer_only",contrast=_span([l,r]),power_W=_span(bounds))
+    return result,(a,b)
 
 
 if __name__=="__main__":

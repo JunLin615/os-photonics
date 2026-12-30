@@ -1656,3 +1656,47 @@ The ideal case ties the four passes of the separate conditional
 moment instrument. The two instruments use different Poisson draws.
 相同八次曝光预算下三档对比度误差分别 4、4、0 例通过（各八例）。
 理想条件未超过分路条件法。两路仪器的泊松样本不同。
+
+### Calibrating the dedicated channel / 专用通道标定
+
+Run `python benchmarks/pupil_channel_lines.py`. With
+pupil_channel_lines.solve give four fit lines and one held line
+per known state (0, 1) at distinct normalized offsets x, plus
+a single fit with state="tail" and x=null. Each row carries its
+own bright and blocked pair as for the matched channel. Use the
+same optical model, normalized reference moments and maximum
+source modulation. Confirm independent calibration, known input
+states, balanced total throughput and an actual cubic contrast
+per state. These assumptions require evidence beyond this test.
+A held point alone cannot establish a cubic over the band.
+
+Interpolate all corners of the four fitted intervals. Convexity
+bounds the worst deviation at these corners. uniform uses the
+largest Bernstein coefficient error or tail contrast. weighted
+uses each error polynomial’s nominal integral plus its uniform
+bound times maximum times nominal state power, and adds the
+fixed tail allowance. Both omit held data from fitting. Require
+outer_only before using either as contrast_error. Add the two
+risk budgets. A held conflict is diagnostic. Compatible boxes
+do not demonstrate one passive instrument or a shared gain.
+
+每态四条拟合线与一条留出线，另给一条尾谱标定。模型、名义矩及
+最大调制上限需一致。需另证总通量补偿、标定独立、偏振已知、实际
+对比响应为三次式。留出点不足以证明整个波段的函数族。逐角点插值，
+按凸性取 Bernstein 上界。加权界用各偏差多项式的名义积分绝对值，
+加最大调制乘该态功率和峰值误差，再加尾光误差。只有 outer_only
+时才传递误差，两个风险相加。未证明所有区间有同一被动仪器见证。
+
+Run `python benchmarks/pupil_channel_lines.py` for [the frozen study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8229094888).
+The 10⁸, 10¹⁰ and 10¹² expected net counts per standard yielded
+uniform errors 703, 80.6, 12.3 ppm and weighted errors 332, 33.9,
+5.39 ppm. Both methods resolved 4/6 synthetic cases under the
+original sign and width criteria. The lowest calibration budget
+failed at both science levels. The extra headroom for line counts
+(2×10¹² per port) accommodates random fluctuations near saturation
+of the contrast. The science input limit stays at 10¹² per port.
+
+三档独立标定计数下，全域误差约 703、80.6、12.3 ppm，加权误差
+约 332、33.9、5.39 ppm。两法均 4/6，最低标定档两种科学曝光
+均跨零。单端标定计数允许至 2×10¹²，以容纳接近单位对比度时
+的随机波动。科学帧仍限 10¹²。仅合成数据，未实测。
