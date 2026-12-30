@@ -3275,3 +3275,40 @@ alone remains unresolved.
 每批风险 .05。独立数值极点和力均覆盖。逐照明渐变球排除 7/8，
 四照明联合后两档都排除，均匀对照两档未决。新增极点约束不能重判原
 四通道，非正下界不证明存在共同解。
+
+### Uniform candidate for the original cycle / 原四通道的均匀球见证
+
+With SciPy and NumPy run `python benchmarks/slit_uniform.py`, then
+`python benchmarks/slit_uniform.py --frozen` to bypass the optimizer.
+Use `slit_uniform.predict` for S1 rows with one reverse ratio per row and
+common complex quadrature weights (including the slit response).
+The weights are normalized by their sum. Use `search` with known
+normalized observations, nodes in [−1,1] and the cycle study to propose
+a common radius, index, complex gain and offset. It fits no differential
+errors. Check bounds, truncation and residuals independently.
+
+[Registered synthetic test](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228215723)
+uses the known generating calibration and noiseless signals of the archived
+cycle. It keeps reference axes, actual slit, block centers, mask errors,
+drift and monitors fixed. Each allowed complex residual is applied to the
+normalized prediction before restoring throughput, block gain and drift.
+All 178 Poisson means per sample lay in simultaneous intervals
+(.025 risk each sample). This checks consistency with archived counts
+using known latent inputs. It does not estimate those inputs from data.
+
+SLSQP did not report convergence for the graded case. Its candidate gave
+2.365e−5 maximum error including 1e−7 margin. A separate rounded replay
+at 142.0999 nm, index 1.500029+.010108i, gain .999553−.000536i and
+zero offset gave row errors (1.9625,2.2014,2.9760,2.9773)×10⁻⁵.
+With margin the maximum 2.9874e−5 remains below 1e−4. The uniform
+control also passed. Closed Mie order 12 and DOP853 order 16 at 16,
+32 and 48 Gauss nodes per segment differed by less than 1e−13.
+The rounded candidate predicts −1.646e−22 N against −1.398e−22 N.
+No force or extra pole observations entered the fit. This is a numerical
+witness for the original synthetic cycle, with no optimality claim.
+
+使用原合成生成标定和无噪声场，逐行加入允许的复数偏差后还原计数均值，
+两样品各 178/178 在同时区间内。未从计数估计未知标定。渐变样例优化
+未报收敛，另固定舍入候选复算，含余量最大误差 2.9874e−5，满足原
+1e−4 要求。闭式与独立径向积分复算一致。原四通道可相容，仍有力值偏差。
+新增极点数据不在此次拟合内。无最优性、实测或连续误差证明。
