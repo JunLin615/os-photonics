@@ -332,6 +332,11 @@ def timed_ratios(*, calibration, alpha, bits=224, efficiency_error, **power):
     gates = "support_s" in calibration
     keys = {"before", "after", "curvature_s2", "balanced"}
     keys.update({"support_s", "proportional"} if gates else {"fixed_per_epoch"})
+    translated = gates and "translated_half_s" in calibration
+    if translated:
+        keys.update({"translated_half_s", "same_weights"})
+        if calibration.get("same_weights") is not True:
+            raise ValueError("require identical normalized forward count weights")
     if (set(calibration) != keys or calibration["balanced"] is not True
             or calibration["proportional" if gates else "fixed_per_epoch"] is not True
             or power.get("contrast") is not True or type(bits) is not int or not 96 <= bits <= 512):
@@ -350,6 +355,13 @@ def timed_ratios(*, calibration, alpha, bits=224, efficiency_error, **power):
             raise ValueError("invalid timing, curvature or risk")
         share = _signal_risk(alpha)
         if gates:
+            if translated:
+                width = _real(calibration["translated_half_s"])
+                if not width >= 0:
+                    raise ValueError("require a nonnegative translated half width")
+                # For H(t) = log integral exp(h(t+u)) dw(u),
+                # H'' = E_t[h''] + Var_t[h'] under the tilted weights.
+                bound += (bound*width)**2
             widths = list(map(_real, calibration["support_s"]))
             if len(widths) != 3 or not all(w >= 0 for w in widths):
                 raise ValueError("require three nonnegative gate half widths")
