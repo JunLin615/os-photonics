@@ -4699,3 +4699,61 @@ make transfer propagation ill-conditioned. No experimental data enter.
 两档恒载各 4/7 通过、3/7 排除。600 mW 恒载细档前表面夹在
 317.7968–318.0268 K，八组同平均功率调制仍未决。120 mW 调制对照
 通过。未计舍入，不说明自由稳定性。大衰减或高频传递可能病态。
+
+### Continuous phase residual / 连续相位残差
+
+[Protocol B](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8232902626).
+Run `python -I tests/guided_phase_trap.py` and
+`python -I examples/guided_phase_trap.py`. Call
+`guided_phase_trap.phase_trap` with the preceding depth settings and
+positive frequency. Set cells to a multiple of segments, samples for
+the proposal, phases for verification and order for its Fourier cutoff.
+
+Project each film temperature into the expanded depth box before
+computing the index. This gives an auxiliary map on all continuous
+periodic film temperatures. Projection can introduce jumps in the
+optical input at cell boundaries, which the bounded-profile Green
+estimate permits. Thermal integration restores continuity. Projection
+is nonexpansive, so the same derivative ratio bounds this map. Every
+in-range physical orbit must already lie in the box by the necessary
+intersections. For ratio below one, a trial profile with uniform
+residual R is within R/(1−ratio) of the unique projected fixed point.
+Only if the enclosure fits in the box is projection known to be
+inactive. Conversely, a sampled point necessarily outside the box
+excludes an in-range physical orbit. Both tests use guard_K.
+For excluded cases front_peak_K bounds the auxiliary solution only.
+
+A degree-12 Chebyshev iteration proposes a Fourier series of absorbed
+fraction per incident watt, constant on each verification cell.
+Multiply by mean plus cosine analytically including order+1. Propagate
+the resulting signed sources by splitting each coefficient into
+positive and negative real and imaginary parts. This defines the
+trial temperature continuously using the linear heat equation.
+Use edge temperatures and curvature error to bound depth variation,
+and π/phases times the sum of absolute derivative coefficients for
+the distance to the nearest phase node. At each node average the two
+edge values then project. Bound the exact optical absorption for
+this piecewise constant temperature. Add the depth-box sensitivity
+times the uniform temperature discrepancy within cells and phases,
+and include the variation of the proposed absorption series. These
+bounds enclose source error per watt, which propagates through the
+same sinusoidal thermal comparison to give R. Accuracy does not
+require convergence of the proposal or neglect of omitted harmonics.
+
+At 512 cells and 256 phases, 4/9 satisfy inclusion, 2/9 are excluded.
+At 2048 and 1024, the counts become 5 and 3. For 600 mW at 1.75 F0,
+20–45% among the tested fractions satisfy inclusion, 50% and 60%
+are excluded. At 45% the front peak lies in 319.7786–319.8874 K.
+At 50% the projected solution exceeds the limit by at least 0.00333 K.
+The 60% case at 0.5 F0 is also excluded. At 0.1 F0 the ratio 1.01812
+leaves both checks unresolved. All ten available numerical comparisons
+are covered. This concerns drive-periodic solutions under the stated
+model, without rounding enclosure or free stability assessment.
+
+先把光学输入投影到上节逐深度盒中，对该辅助映射用收缩比和
+全深度全相位残差限制误差。投影后定点严格在盒内才能据此
+确认物理解。若有一点必在盒外，则排除全程在材料范围内的
+同周期解。越界数值仅针对辅助定点。九组细档中五组满足包含、
+三组排除。600 mW、1.75 F0 下 45% 的前表面峰值为
+319.7786–319.8874 K，50% 和 60% 排除。0.1 F0、60% 仍未决。
+原离散判据失败保留。未包浮点误差，未检验自由稳定性。
