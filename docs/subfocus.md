@@ -190,3 +190,33 @@ diagnostics only. This does not bound either model's continuum error.
 运行 `python benchmarks/open_plate.py`。在 20 nm 和 10 nm 两个离散模型间
 找到吸收差最大的复角谱并分别重新求场。另用对角线相同、纯虚非对角差为
 ±0.2i 的解析矩阵检查。只比较各角区单独入射会漏掉 0.2 的最大功率份额差。
+
+### Two populated bins / 双角区部分相干
+
+For the example operator, with equal incident powers on the two outer
+bins, use the calibrated dark windows to bound the absorbed power.
+The middle input bin remains dark.
+
+```python
+from os_photonics.glass_response import constrain
+q = dict(source="synthetic", powers_W=[.0005,0,.0005], readings=[])
+for name, nW in [("glass_2",19.8738122),("glass_3",24.4159837)]:
+    q["readings"].append(dict(channel=name,saturated=False,
+        range_W=[(nW-.2)*1e-9,(nW+.2)*1e-9]))
+    print(constrain(model,q)["channels"]["absorbed"])
+```
+
+The constrain CLI takes model and request. With exactly two known positive
+input powers, all physical correlations γ=E[cᵢ* cⱼ]/√(PᵢPⱼ) fill the unit
+disk. A response changes from the incoherent sum by
+2√(PᵢPⱼ) Re(Hᵢⱼ γ). Each hard reading cuts out a strip. Enumerate disk
+supports, line-circle contacts and line intersections to get extrema and
+their γ witnesses. Membership tolerance 1e−12 in normalized coordinates.
+Unknown saturation or missing feasible witnesses can return unresolved.
+Treat near tangencies and weak sensitivity with caution.
+
+合成 γ=0.6+0.3i，吸收留出值约 102.425 nW。没有读数或只有一个暗窗时
+无法确认吸收不超过 110 nW。两个暗窗各给 ±0.2 nW 硬界后，吸收在
+101 至 104 nW 内。示例以两个互不相干的复驱动重放每个端点。只在给定的
+20 nm 离散模型和已知输入功率下成立，未计网格与材料误差。各输出极值可能
+对应不同相关系数。

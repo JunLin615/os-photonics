@@ -201,6 +201,70 @@ def compare(reference, candidate, channel):
     return dict(best,absolute_interval=[value,max(value,upper)+1e-12])
 
 
+def constrain(model, request):
+    """Bound outputs for two populated angular modes with unknown correlation."""
+    H,_ = _checked(model)
+    powers = request["powers_W"]
+    readings = request["readings"]
+    if not (isinstance(request["source"],str) and request["source"].strip()
+            and len(powers)==len(model["input"]["ranges_deg"])
+            and all(type(v) in (int,float) and isfinite(v) and v>=0 for v in powers)
+            and isfinite(sum(powers)) and sum(v>0 for v in powers)==2
+            and isinstance(readings,list) and len(readings)<=32):
+        raise ValueError("supply two positive mode powers and ≤32 readings")
+    i,j = [k for k,x in enumerate(powers) if x>0]
+    total = sum(powers)
+    p,q = powers[i]/total,powers[j]/total
+    # gamma = E[conj(c_i)*c_j]/sqrt(P_i P_j).
+    def affine(A):
+        z = 2*sqrt(p)*sqrt(q)*A[i][j]
+        return (p*A[i][i].real+q*A[j][j].real,z.real,-z.imag)
+
+    response = {name:affine(A) for name,A in H.items()}
+    cuts = []
+    impossible = False
+    for reading in readings:
+        if reading.get("saturated") is not False:
+            return dict(status="unresolved",reason="unknown or clipped response")
+        l,h = reading["range_W"]
+        if not (0 <= l <= h and isfinite(h)):
+            raise ValueError("expected hard power interval")
+        base,x,y = response[reading["channel"]]
+        length = abs(complex(x,y))
+        for a,b,c in [(x,y,h/total-base),(-x,-y,base-l/total)]:
+            if c < -length-1e-13:
+                impossible = True
+            elif c < length and length>0:
+                cuts.append((a/length,b/length,c/length))
+    if impossible:
+        return dict(status="incompatible")
+    # Candidate extrema on the disk: smooth supports, circle-line
+    # contacts and pairwise intersections. Include the origin for flats.
+    points = [(0.,0.),(1.,0.),(-1.,0.),(0.,1.),(0.,-1.)]
+    for _,x,y in response.values():
+        r = abs(complex(x,y))
+        if r:
+            points.extend([(x/r,y/r),(-x/r,-y/r)])
+    for index,(a,b,c) in enumerate(cuts):
+        t = sqrt(max(0.,1-c*c))
+        points.extend([(a*c-b*t,b*c+a*t),(a*c+b*t,b*c-a*t)])
+        for d,e,f in cuts[:index]:
+            det = a*e-b*d
+            if det:
+                points.append(((c*e-b*f)/det,(a*f-c*d)/det))
+    allowed = [(x,y) for x,y in points if x*x+y*y<=1+1e-12 and
+               all(a*x+b*y<=c+1e-12 for a,b,c in cuts)]
+    if not allowed:
+        return dict(status="unresolved",reason="no feasible witness at working precision")
+    def bounds(coeff):
+        base,u,v = coeff
+        pairs = [(total*(base+u*x+v*y),[x,y]) for x,y in allowed]
+        lo,hi = min(pairs),max(pairs)
+        return dict(range_W=[lo[0],hi[0]],gamma_at_limits=[lo[1],hi[1]])
+    return dict(status="bounded",indices=[i,j],source=request["source"],
+                channels={name:bounds(c) for name,c in response.items()})
+
+
 if __name__ == "__main__":
     import json
     import sys
@@ -209,8 +273,10 @@ if __name__ == "__main__":
         result = build(data)
     elif sys.argv[1:] == ["predict"]:
         result = predict(data["model"], data["modes"])
+    elif sys.argv[1:] == ["constrain"]:
+        result = constrain(data["model"],data["request"])
     elif sys.argv[1:] == ["compare"]:
         result = compare(data["reference"],data["candidate"],data["channel"])
     else:
-        raise SystemExit("choose build, predict or compare")
+        raise SystemExit("choose build, predict, compare or constrain")
     print(json.dumps(result,allow_nan=False))
