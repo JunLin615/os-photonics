@@ -865,3 +865,32 @@ interference. No resolution claim if the contrast disk includes zero.
 完全不变的样品只需改变复增益便可产生相同的两路科学读数。稳定
 参考可区分这两种解释。允许参考自身相对复场变化 0.004 时区间又
 包含零。这里未用真实漂移或噪声数据，独立通道增益变化会破坏模型。
+
+## Equal power and depth centroid / 同功率同重心的瞬态区别
+
+With [OS Physics at c02eef56](https://github.com/JunLin615/os-physics/tree/c02eef56d1c519d8b876d8063dbd834e85165fa2)
+and this package installed, run `python examples/transient_depth.py`.
+Use 532 nm steady absorption rates for a 5 ns rectangular drive. In
+a synthetic conducting column 20 nm square and 180 nm high, three 20 nm
+absorbers have centers z=30,90,150 nm. The glass surface is z=0.
+Compare a glass annulus of NA 1.02–1.15 with a mutually incoherent
+mixture of NA 0–0.55 and 1.37–1.49. Adjust incident powers to match
+10 nW total heat and its first depth moment. The incident powers
+differ. Absorption is converted to heat instantly in each full cube.
+Use 1 W/(m K), 2×10⁶ J/(m³ K), an ideal 300 K bath at z=0,
+initial equilibrium and all other faces insulated.
+
+Map density times volume to watts. Split each slab uniformly over
+1, 2 or 4 thermal cells with links kA/h and boundary link 2kA/h.
+Check 5×10⁻¹⁷ J delivered. Under continuous drive both profiles give
+the same steady surface rise Σ Pᵢ zᵢ/(kA). Compare transient mean
+temperature rise over 160–180 nm to an independent sine expansion.
+With b=(j+1/2)π/H, project the source and sensor using exact slab
+averages of sin(bz). Multiply their product by 2/(H A k b²). The
+temporal factor rises as 1−exp(−k b² t/C) then decays with the
+same rate after shutoff. Compare 256 and 512 terms.
+
+吸收重心约 67.86 nm。稳态顶面温升相同，5 ns 末端上层平均温升
+解析值约 0.20061 和 0.20995 K，15 ns 时两者顺序反转。只区分
+这两个设定的来源。热网格加密没有验证光学离散、材料数据、纳米
+尺度傅里叶传热或传感器带宽。未采用实测数据。
