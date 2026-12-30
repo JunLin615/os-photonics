@@ -359,3 +359,35 @@ with session() as run:
         result = run([dict(q,max_order=7,force_range=box)])[0]["result"]["standing"]["radius_bound"]
         assert (result["sign"]=="positive")== (delta==.00005)
         print("Joint sphere uncertainty",delta,result["force_N"],result["sign"])
+
+    # Preserve independently integrated Cartesian mixed moments even
+    # when the force direction is wrong. Larger meshes are opt-in.
+    import sys
+    for diameter in ((6,7,8) if "--eighth-grid" in sys.argv else (6,)):
+        geometry = dict(radius_nm=142,diameter_cells=diameter,n=[1.5,.01],
+                        match_eighth=True,linear_correction=True)
+        result = run([dict(beams,task="voxeliter",sphere=geometry,max_cells=512)])[0]["result"]
+        assert result["status"]=="converged"
+        sites = result["moments"]
+        volume = sum(m["material_volume_nm3"] for m in sites)
+        for powers,expected in [((8,0,0),1/33),((6,2,0),1/231),
+                                ((4,4,0),1/385),((4,2,2),1/1155)]:
+            moment = sum(m["material_volume_nm3"]*
+                         (m["center_nm"][0]/142)**powers[0]*
+                         (m["center_nm"][1]/142)**powers[1]*
+                         (m["center_nm"][2]/142)**powers[2] for m in sites)/volume
+            assert abs(moment-expected)<1e-12
+        fields = run([dict(data,radius_nm=142,
+                           interior_nm=[m["center_nm"] for m in sites])])[0]["result"]
+        first = radiation(fields["interior"],sites,k,12)
+        work = 0.
+        for field,m in zip(fields["interior"],sites):
+            phase = cmath.exp(1j*k*field["point_nm"][2])
+            delta = phase-1j*phase.conjugate()
+            current = ((1.5+.01j)**2-1)*complex(*field["E"][0])
+            work += k*m["material_volume_nm3"]*(delta.conjugate()*current).imag
+        sampled = (work-first)*1e-15/299792458
+        predicted = result["momentum"]["longitudinal_N"]
+        assert (predicted>0)==(diameter==8)
+        print("Eighth moments",diameter,work,first,sampled,predicted,
+              fields["standing"]["longitudinal_N"])
