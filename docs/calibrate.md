@@ -125,7 +125,7 @@ assert plan["selected"] == [1,2]
 For each subset of count distinct probe indices, compare every pair
 of retained candidates. Divide each predicted power difference by the
 probe's positive standard uncertainty sigma. Maximize the smallest
-Euclidean distance across pairs. This assumes independent errors for
+Euclidean distance across pairs. By default this assumes independent errors for
 future observations. It does not include correlated drift or unknown
 model discrepancy. Historical holdouts never enter the objective.
 Ties in floating-point scores keep the first subset in index order.
@@ -180,3 +180,36 @@ that passed finite substrate parameters to front-only calibration.
 有限基板按整片响应计算。使用 specimens 时，每个见证片或成品应单独列明
 基板和后膜，前膜沉积步骤映射不会自动继承成品背面。部分相干的椭偏观测
 需遵循 [ellipsometry](ellipsometry.md) 的显式定义。
+
+## Correlated follow-up probes / 追加测量的相关误差
+
+Give each probe a unique string id and set probe_plan.correlation.
+For the three probes in the example above, use the ids in this order:
+
+```json
+{"count":2,"max_sets":3,"correlation":{"order":["p600","p400","p900"],
+ "matrix":[[1,0,0],[0,1,0.6],[0,0.6,1]]}}
+```
+
+The full correlation matrix must be positive definite. For each
+subset use its principal submatrix C. Whiten the difference vector z
+already scaled by the marginal standard uncertainties. Maximize the
+minimum √(zᵀ C⁻¹ z) over pairs. This marginalizes unacquired probes.
+Conditioning on unobserved readings would overstate separation.
+Training and holdout correlations stay separate. This assumes a known
+common error model for the proposed readings. It does not estimate it
+or cover cross-correlations with the training data.
+
+Run `python -I examples/probe_correlation.py` with NumPy and Node.
+[Independent enumeration](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8232211024)
+uses an Airy formula and dense linear solves. With three possible
+films, three measurements and correlation 0.8 per index step,
+400, 460 and 510 nm give a weakest separation of 71.523. Planning
+as if independent selects 400, 720 and 900 nm and loses 19.161
+under that correlation. With the fourth 600 nm film and three
+measurements both plans select 400, 810 and 900 nm.
+
+追加探针可按唯一编号指定相关矩阵。每个组合只取实际测量的主子矩阵，
+逐对计算标准化差向量的马氏距离。合成案例枚举 336 个子集，另检验
+探针逆序和更换留出值。已知相关性可能改变最优组合，但分离度不等于
+分类正确率，也不含候选集外的工艺误差。

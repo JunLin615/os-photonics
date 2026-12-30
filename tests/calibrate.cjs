@@ -93,3 +93,17 @@ canonical.candidates[0].layers[0].material='other'
 let labelConflict=false
 try { solve(canonical) } catch (e) { labelConflict=e.message.includes('Conflicting') }
 if (!labelConflict) throw Error('conflicting material labels must fail')
+
+// Correlation order is by probe ID. Its selected submatrix is marginal.
+const tagged=options.map((p,i)=>({...p,id:"p"+i}))
+const correlated=(matrix,count=2)=>solve({...threeFilms,probes:tagged,
+  probe_plan:{count,max_sets:3,correlation:{order:["p2","p0","p1"],matrix}}}).probe_plan
+const shared=[[1,0,.6],[0,1,0],[.6,0,1]]
+near(correlated(shared).min_separation,pair.min_separation/.8)
+near(correlated(shared,1).min_separation,0)
+near(correlated([[1,0,0],[0,1,0],[0,0,1]]).min_separation,pair.min_separation)
+for (const matrix of [[[1,0,0],[0,1,.5],[0,0,1]],[[1,.8,.8],[.8,1,-.8],[.8,-.8,1]]]) {
+  let rejected=false
+  try { correlated(matrix,1) } catch(e) { rejected=e.message.includes("correlation") }
+  if (!rejected) throw Error("invalid global correlation accepted")
+}
