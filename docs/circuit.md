@@ -90,3 +90,76 @@ diagnostics apply to the external S only.
 组件功率差可能包含遗漏通道或增益。连接损耗按两端出射功率乘透射功率亏损
 计算。能量残差为外部功率差减各组件功率差和连接损耗。无源、互易及酉性
 诊断仅针对外部 S。
+
+## Reuse local power responses / 复用各处的功率响应
+
+```python
+from os_photonics import solve
+from math import sqrt
+z, o = [0, 0], [1, 0]
+t, c = [sqrt(.5), 0], [0, sqrt(.5)]
+q = dict(task="circuit", wavelength_nm=1000, power_operators=True,
+    components=[
+        dict(source="synthetic hybrid", channels=["x","y","a","b"],
+             reference_planes_nm=[0]*4, S=[[z,z,t,c],[z,z,c,t],[t,c,z,z],[c,t,z,z]]),
+        dict(source="load A", channels=["A"], reference_planes_nm=[1], S=[[z]]),
+        dict(source="load B", channels=["B"], reference_planes_nm=[1], S=[[z]])],
+    links=[dict(source="half power", channels=["a","A"], through=t),
+           dict(source="ideal", channels=["b","B"], through=o)])
+result = solve(q)["result"]
+ops = result["power_operators"]
+
+def power(matrix, a):
+    return sum(a[i].conjugate()*complex(*z)*a[j]
+               for i, row in enumerate(matrix) for j, z in enumerate(row)).real
+
+for sign in [-1, 1]:
+    a = [sqrt(.5), sign*1j*sqrt(.5)]
+    print([power(m, a) for m in ops["component_deficits"]],
+          [power(m, a) for m in ops["link_losses"]])
+```
+
+Set power_operators to true to export dimensionless Hermitian matrices
+for a solved circuit. The rows and columns follow the external channels
+at their stated reference planes. Both indices refer to **incident**
+waves. With column vector a in √(W/m), a†Ma gives W/m. For a stationary
+ensemble with known covariance C = ⟨aa†⟩ use trace(MC). The real diagonal
+alone suffices only for mutually incoherent inputs or vanishing cross
+terms. Keep the same wavelength, geometry, component matrices, links
+and phase basis for reuse. No frequency interpolation is implied.
+
+For each component, let F and G map external drives to its incident and
+outgoing waves, including feedback. Its component_deficits matrix is
+F†F − G†G. Each link_losses matrix uses G for its two attached outgoing
+waves and equals (1−|through|²)G†G. Lists preserve input order.
+external_deficit equals I−S†S up to rounding. balance_error_inf is the
+maximum absolute row sum of the difference between external_deficit
+and the sum of all local operators. Inspect inverse gain and residuals
+before using small differences of large circulating powers. No local
+passivity or thermalization is inferred. Unresolved circuits do not
+export these matrices.
+
+The synthetic hybrid sends (x+i y)/√2 into the first arm and
+(i x+y)/√2 into the second. For y=−i x the first arm receives 1 W/m,
+split equally between the link and load A. For y=i x only load B
+receives 1 W/m. External S is zero in both cases. Treating equal input
+powers as incoherent would predict 0.25 W/m each at load A and its
+link and 0.5 W/m at load B for both phases.
+
+已求解电路可设 power_operators 为真，导出无量纲厄米矩阵。行列均按外部
+入射通道及原参考面排列。复列向量 a 的单位为 √(W/m)，二次型 a†Ma 给出
+W/m。已知平稳输入二阶矩 C = ⟨aa†⟩ 时平均功率为 trace(MC)。只保留对角元
+要求输入互不相干或交叉项抵消。复用时须保持波长、几何、组件、连接和
+相位基准不变。
+
+含反馈的外部激励到器件入、出射振幅映射分别记为 F、G，按输入顺序导出
+组件功率差 F†F − G†G 与连接损耗 (1−|through|²)G†G，后者取连接两端
+出射振幅。external_deficit 对应 I−S†S。balance_error_inf 检查外部功率差
+矩阵与全部局部矩阵之和的最大绝对行和误差。强循环时须同时检查逆增益和
+残差，避免误读大数相减。未判定局部无源性，也未把功率差视为发热。
+未解出的电路不导出矩阵。
+
+合成正交混合器将 (x+i y)/√2 和 (i x+y)/√2 分别送入两臂。y=−i x 时第一臂
+获得 1 W/m，连接和负载 A 各占一半。y=i x 时仅负载 B 获得 1 W/m。
+两次外部 S 均为零。若只按非相干输入计算，则两次都会得到负载 A 和其
+连接各 0.25 W/m、负载 B 为 0.5 W/m。
