@@ -2105,3 +2105,39 @@ inverse solver alone cannot distinguish these pairs.
 在等宽分段常值子族上互换源与读出构建列，预算预留 0.1%，正向逐点复算
 全部 96 个端点。1 mK 下十二组的外半份额与平均深度分别有可行反例，
 间隔至少为 0.1628 和 0.0736。未找到见证仅记未决，不据此判空集。
+
+### Frequency-independent obstruction / 全频不可区分例
+
+`guided_ambiguity.pair_bound` tests two equal-power density profiles
+under a fixed set of equal-width cell thermometers. Their steady
+temperature difference U vanishes in the support and has zero jump
+at the contact since the difference in total power is zero. Integrate
+the piecewise quadratic film profile from the rear. For positive heat
+capacity C, let A be diffusion with the insulated front, fixed rear
+temperature and passive contact. The spatial energy form is symmetric
+and nonnegative, including squared contact jump divided by resistance
+(or continuity at zero resistance). The harmonic difference is
+(A+iωC)⁻¹ A U. In the capacity norm each spectral component of
+C⁻¹ᐟ² A C⁻¹ᐟ² is multiplied by λ/(λ+iω), of magnitude at most one.
+Cauchy-Schwarz therefore bounds each cell mean difference by
+sqrt(n ∫₀¹ |U|² dx) for n cells in a constant-capacity film.
+If this is at most twice the component error, both profiles agree
+with their midpoint data at every frequency. A larger bound leaves
+the test unresolved. This is a worst-case ambiguity, independent of
+the previous synthetic observations.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227297941).
+Run `python -I tests/guided_ambiguity.py` and `python examples/guided_ambiguity.py`.
+For eight cells and 1 mK errors, opposite redistributions around uniform
+heating give an outer-half gap 0.105 with ≤1.129 mK difference and
+a separate depth gap 0.0512 with ≤1.932 mK difference. Direct volume
+checks at DC and 37 frequencies from 1 Hz to 1 GHz give sampled peaks
+0.594 and 1.344 mK. The frequency span is a mathematical test of the
+synthetic diffusion model. Physical material dispersion is excluded.
+
+同功率两源的稳态温差在支承内为零，在膜内分段二次。热容范数下频率响应
+相对直流的各谱分量模不超过一，故 n 层任一层均温差不超过归一化膜深度
+上直流温差均方根乘 √n。八层、1 mK 分量容差下，外半份额差 0.105、
+深度差 0.0512 的两对热源，其全频温差界分别为 1.129、1.932 mK，
+均与各自中点观测相容。只说明此合成模型下的最坏情形，未假定实物材料
+在全频段均无色散。
