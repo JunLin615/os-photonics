@@ -176,3 +176,32 @@ near(normalBox.electric_j/normalBox.magnetic_j,1);
 near((normalBox.electric_j+normalBox.magnetic_j)/normalBox.outward_w.zmax[0]*
   299792458/(1.5*80e-9),1);
 rejects({ex:blank,ey:waveX,vector_flux:{...vector_flux,box_depth_nm:1}},'box requires');
+
+// Transparent oscillator with omega/omega0=1/2. The independent
+// oscillator kinetic + potential energy multiplies vacuum electric
+// energy by B(1+r²)/(1-r²)², while phase epsilon uses B/(1-r²).
+const host={model:'sellmeier',source:'synthetic transparent oscillator',
+  valid_nm:[500,700],terms:[[.75,90000]]};
+const boxOptions={...vector_flux,rectangle_nm:region,box_depth_nm:300};
+const hostCase={...base,z_nm:0,n:host,ex:[[[1,0]]],ey:[[[0,0]]],vector_flux:boxOptions};
+const inHost=waves(hostCase), box=inHost.vector_flux.box;
+const omegaRatio=.5, phaseEps=1+.75/(1-omegaRatio**2);
+const storedEps=1+.75*(1+omegaRatio**2)/(1-omegaRatio**2)**2;
+near(box.stored.electric_j/box.electric_j,storedEps/phaseEps);
+near(box.stored.total_j/box.outward_w.zmax[0]*299792458/300e-9,
+  (storedEps+phaseEps)/(2*Math.sqrt(phaseEps)));
+near(inHost.diagnostics.host.group_index,7/(3*Math.sqrt(2)));
+near(box.reactive_w/box.outward_w.zmax[0],0);
+
+// A purely evanescent TE wave has stored energy but no real axial
+// power. Its imaginary balance is unchanged at fixed phase index.
+const evCase={...hostCase,dx_nm:200/Math.sqrt(2),ex:blank,ey:waveX};
+const storedEv=waves(evCase).vector_flux.box;
+const fixedEv=waves({...evCase,n:Math.sqrt(2)}).vector_flux.box;
+near(storedEv.reactive_w/fixedEv.reactive_w,1);
+near(storedEv.net_w[1]/storedEv.reactive_w,1);
+near(storedEv.outward_w.zmin[0]/storedEv.reactive_w,0);
+near(storedEv.stored.correction_j/fixedEv.electric_j,1/3);
+rejects({...hostCase,n:{...host,terms:[[-.1,90000]]}},'nonnegative Sellmeier');
+rejects({...hostCase,n:{...host,valid_nm:[700,900]}},'valid wavelength range');
+rejects({...hostCase,n:{...host,terms:[[1,550**2]]}},'poles outside');
