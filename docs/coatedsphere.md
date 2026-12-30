@@ -1561,3 +1561,34 @@ would leave other feasible spectra untested.
 按亲和度给出上界，任意判别最坏侧误差另给下界。两界跨越目标时
 保持未决。次数指三通道各自重复同等光暗曝光，未考虑漂移，
 原力判据及未决记录不变。
+
+### Test near the force floor / 接近力门槛的两谱
+
+Run `python -I benchmarks/line_mixture.py --example` or pass
+line_paired output on stdin without the flag. The
+[mixture study](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234146285)
+holds dose, calibration, phase, broadening law and material fixed.
+For each reversing profile, mix the incident **powers** of the two
+spectra. The weights in each output row are fractions of the second
+spectrum, one fraction per new hypothesis. Use the indicated input
+row and candidate indices (zero based). The force and each light mean
+are affine in this weight. Every intermediate mean stays inside its
+original interval. Recompute the means independently from the
+interpolated moments with rational arithmetic. Round the weights
+toward a nearby binary64 value targeting twice the force floor on
+each side, clipping at the endpoints. Check the signed forces with
+Arb at 224 bits before evaluating statistical bounds.
+
+For the example, both mixtures contain about 92% of the second
+spectrum. The first profile gives about ±2×10⁻²⁸ N. After 65,536
+independent repetitions, any decision between these two fixed mixtures
+still has worst-side error at least 0.0822. The affinity upper bound
+reaches .005 at 580,165 repetitions. These are conditional bounds
+for a new pair, not a required acquisition time for the original
+generating spectrum.
+
+沿原反号两谱的非相干功率混合线段选择两点。原模型及标定固定时，
+力和读数均值均线性变化。用三矩和分光标定按有理数复核各均值，
+沿用原力门槛。示例中新两谱的判别难度远高于原端点，重复
+65536 次的最坏侧错误下界仍超过 8%。这是可行域内的合成反例，
+不代表生成谱实际接近零力。
