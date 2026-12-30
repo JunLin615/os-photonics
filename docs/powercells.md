@@ -102,7 +102,7 @@ for two rays in Python or in the standalone reader's request object
 
 All packets have the same normalized Stokes vector S=(Q,U,V) in one
 source basis. Q is x minus y power, U is +45° minus −45°, V uses
-(x+i y)/√2 as positive, all divided by total power. State the basis
+(x−i y)/√2 as positive, all divided by total power. State the basis
 and transport provenance in source. Give each packet a unit Stokes
 analyzer a for local p pulled back to that basis, constant throughout
 the packet. Its p fraction is (1+a·S)/2. A linear p axis at angle β
@@ -128,3 +128,39 @@ shared-state assumption the earlier 0.22–0.78 W remains applicable.
 须提供同一源基下的分析向量和来源，线偏振实际旋角在斯托克斯平面
 对应两倍角。合成示例分别核对共用状态、相同分析轴、偏振度上限
 和互相矛盾的总功率约束。不得由一条总功率记录推定共用偏振态。
+
+### Bounded analyzer readings / 检偏器读数区间
+
+Inside shared_stokes, optionally provide up to eight monitors, e.g.
+
+```json
+{"monitors":[
+  {"response":[0.5,0.5,0,0],"fraction":[0.8,0.8]},
+  {"response":[0.5,0,0,0.5],"fraction":[0.8,0.8]}
+]}
+```
+
+Use calibrated passive first Mueller rows with the [polarimetry](polarimetry.md)
+sign convention, V=2 Im⟨Ex Ey*⟩/I. The bounded quantity is dark-corrected
+monitor power divided by incident power at that monitor. Include
+normalization uncertainty when deriving hard intervals. Each row
+measures a₀+a·S on the same source state, basis and time window.
+Keep source and calibration attribution with the request. Standard
+deviations alone do not specify hard limits.
+
+Each interval cuts a slab. For each set of up to three independent
+active faces, project the origin onto their common affine space.
+Project the objective along the section of the ball in that space,
+and retain feasible extrema. Include the unconstrained ball. If
+the projected objective is flat, the nearest feasible point is on
+this section or a further face. Reject unresolved feasibility and
+ill-conditioned intersections. Redundant directions below 1e−14
+are treated as dependent. Feasibility permits 1e−13 in normalized
+coordinates. Avoid near-degenerate calibration for tight decisions.
+
+In the two-line example these monitor rows give Q=V=0.6 and
+|U|≤√0.28. Thus T lies at 0.644 ± 0.12√0.28 W. An additional local
+p fraction 0.68 fixes U=0 and gives 0.644 W. Run the same example
+for conflicting monitors, an impossible polarization degree and
+a circular analyzer check. 监测值是扣暗后相对入射功率的区间。
+用相同源基和时窗，保留未观测分量的不确定性。这里没有实测数据。
