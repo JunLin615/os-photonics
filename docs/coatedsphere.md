@@ -2888,3 +2888,24 @@ wrong nominal dose produced 640 incompatible results each.
 信号和导频可不同。计数差圆盘含原点则未决。三种标称剂量倍率
 结果完全相同，每档 640 组相位和力均覆盖、232 严格。强行锁定
 错误剂量的两档各 640 项不相容。计数与角度部分未包浮点舍入。
+
+### Joint calibration and label uncertainty / 联合剂量与门序误差
+
+In `line_gate_set.analyze` pass `pair_error_ppm=10` and set
+`direction_only=true` in each phase record to use pairwise label
+screening with independent ±10 ppm bounds on each gate's **total
+count mean**, including dark. Complete permutations are returned
+in `orders`. The default permutation budget is 40320. The exact
+exposure path remains available by omitting pair_error_ppm.
+
+Run `python -I benchmarks/line_gate_uncertainty.py <segments.jsonl`.
+[Four-gate synthetic replay](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8236216709)
+retained all 640 true orders and covered both forces. At tags 0,8,16,32
+ppm, strict decisions were 40,40,48,52 per 160. Known calibration and
+order gave 52 each. Locking the mean excluded 25 true orders and missed
+two force pairs at 8 ppm. No incorrect strict signs occurred.
+
+将每门含暗底的总计数均值误差设为 ±10 ppm，并以计数差方向恢复
+相位，640 项真序全保留、力全覆盖。四档各 160 项中严格判定
+40、40、48、52。锁死均值时共排除 25 项真序，8 ppm 漏两项力，
+未出现严格误判。
