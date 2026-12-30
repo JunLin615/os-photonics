@@ -2285,3 +2285,40 @@ and three preserves component signs but all eight tests separate.
 外包、分离或有限正谱见证。各目标频率的边界不一定能同时达到。解析片
 及三网格两档分段均有可行谱，24 个留出响应全部覆盖且各分量宽度低于
 参考模的 5%。调换第一、三阶后八项均不相容。异形传感或光程不适用。
+
+### Independent periodic time network / 独立周期时域热网络
+
+`guided_time.heat_cycle` builds a full-face finite-volume network with
+centered thermal capacities. Add half-cell resistances and any contact
+in series, with a half-cell path to the rear bath. Subdivide each
+optical cell uniformly. In capacity-normalized coordinates diagonalize
+the tridiagonal operator and share the inverse square root of each
+decay rate between source and observer. For x = rate × phase step
+in seconds and s = (1−exp(−x))/x, the modal update is
+
+    y_next = exp(−x)y + (s−exp(−x))q + (1−s)q_next
+
+This integrates a linear power ramp exactly in time for the discrete
+network. Propagate the forced increments through one cycle and divide
+by 1−exp(−N x) for the periodic initial condition. `time_cycle`
+iterates this response with right-looking scattering recursions for
+absorption, starting at the bath. The range test is on sampled cell
+means only. The network does not certify the optical model between
+samples, spatial convergence or transient stability.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227542493).
+With NumPy and SciPy run `python -I tests/guided_time.py` and
+`python examples/guided_time.py`. An augmented state exponential
+checks ramp propagation. At 1,2,4 subdivisions per optical layer,
+16,32,64 support cells and 64,128,256 phases, sampled temperature
+differences from the 12th-order model meet 0.01 K in 1,3,3 of three
+synthetic drives. First and second absorbed harmonics meet 1% plus
+1e−10 W in 3,3,3 and 1,3,3 respectively. Both high-frequency coarse
+cases miss the temperature and second-order tests. At 600 mW, 60%
+and 0.1 F0 both methods leave the allowed range during iteration.
+
+膜与支承采用守恒有限体积，热容归一化后逐模态精确推进相邻相位间
+线性功率，并求周期闭合初值。泵浦吸收由散射递推单独计算。
+三档同步加密，温度各过 1、3、3 项，吸热基波均过三项，二次项各过
+1、3、3 项。600 mW、60% 低频两法均越温区，保留未决。只核采样
+层均温，不保证采样间温区、连续空间误差或瞬态稳定性。
