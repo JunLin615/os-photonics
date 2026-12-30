@@ -218,3 +218,51 @@ on force calibration and symmetry, with no new measurement.
 每档误差 18 个配对输入中，6 项首帧轴力超过判定门槛。单帧均不能
 定号，双帧恢复这 6 项方向，其余 12 项未决。不同延迟重复使用了
 部分首帧，结果依赖标定与对称性。
+
+### Transfer the calibration / 换用体素标定
+
+Run `python benchmarks/jones_transfer.py <steps.jsonl` after installation,
+using the jones_steps file above. This
+[registered synthetic transfer](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8233684083)
+retains both held two-frame readings from the direct continuum shell at
+unit error, including torque, net and non-target power. No force exposure
+enters inference. Replace **all** calibration quadratures by the matched,
+allowed-channel or reflection-projected voxel prediction with a continuous
+uniform background. The reference force still scores the sign.
+
+For the ordered quantities Fz (N), Tz (N m), net (W) and other (W),
+the three independent absolute calibration error assumptions are
+
+| Label | Fz | Tz | Net | Other |
+|---|---:|---:|---:|---:|
+| shift | 1e−28 | 1e−33 | 1e−18 | 1e−20 |
+| cap | 3e−22 | 1e−32 | 3e−17 | 1e−17 |
+| study | 5e−29 | 2e−34 | 5e−19 | 5e−19 |
+
+Check whether the 16 calibration numbers cover the reference before
+using a phase fit. A feasible fit alone cannot establish calibration
+coverage. These assumptions do not change the prior endpoint scores
+or prove an error bound on new geometries.
+
+使用上述 steps.jsonl 中的连续参考留出读数，四相标定换为三种
+体素预测，仍需连续均匀球基值。每组标定 16 项先与参考对照，再
+看共同相位是否有解以及方向是否可辨。三种误差假设都不能改变原
+端点结果，也不构成其他几何的误差界。
+
+| Calibration | Budget | Covered / 14 | Compatible pairs / 28 | Resolved signs / 28 |
+|---|---|---:|---:|---:|
+| Matched | shift or study | 0 | 0 | 0 |
+| Matched | cap | 5 | 10 | 0 |
+| Allowed or mirror | shift | 4 | 8 | 0 |
+| Allowed or mirror | cap | 14 | 28 | 0 |
+| Allowed or mirror | study | 14 | 28 | 10 |
+
+Both projected methods miss ten shift-budget calibration checks on
+non-target power alone. Under the study budget each recovers all ten
+reference signs above the floor and leaves eighteen undecided. The
+chosen budgets draw on earlier synthetic cases and do not constitute
+blind calibration validation.
+
+投影后的两组按 shift 档均有十项标定仅在非目标功率失败。cap 档虽
+全部覆盖却无方向结论，study 档恢复十个高于门槛的方向，另十八个
+未决。预算参照已有合成案例，不是盲测标定。
