@@ -2,7 +2,7 @@
 import json
 from math import isclose, sqrt
 import sys
-from read_envelope import instrument, exposure
+from read_envelope import instrument, exposure, shot_limit
 
 
 def request():
@@ -41,4 +41,31 @@ if __name__ == "__main__":
     # Exact shot-noise limit with no nuisance background or readout.
     ideal = exposure([1e6]*2, [0., 0.], dict(settings, dark_e_s=0, read_rms_e=0))
     assert isclose(ideal["common_time_s"][0], 20**2/1e6)
-    print(json.dumps(dict(detector_window=e, unblocked=raw)))
+    # The first clipped count is inclusive. At one electron the tail is
+    # 1-exp(-mean). An almost exhausted blank budget can set the limit.
+    from math import log1p
+    assert isclose(shot_limit(1,.025),-log1p(-.025),rel_tol=2e-8)
+    risk = dict(first_clip_e=20000, max_probability=1e-6, signal_share=.8)
+    case["exposure"] = dict(settings, clipping=risk)
+    safe = instrument(envelope, case)["exposure"]
+    limits = safe["clipping"]
+    assert safe["common_time_s"][0]==start and safe["common_time_s"][1]<end
+    assert isclose(safe["charge_max_time_s"]*(high+p+200),limits["signal_mean_limit_e"])
+    assert safe["largest_robust_pump_delivery"][1]<limit[0]
+    # Independent high precision lower-tail recurrence from count zero.
+    from decimal import Decimal, localcontext
+    def overflow(mean):
+        with localcontext() as ctx:
+            ctx.prec = 42
+            mu = Decimal(mean)
+            term = total = (-mu).exp()
+            for count in range(1,20000):
+                term = term*mu/count
+                total += term
+            return float(1-total)
+    for key,target in [("signal_mean_limit_e",8e-7),("blank_mean_limit_e",5e-8)]:
+        assert .9999999*target < overflow(limits[key]) <= target
+    assert .5 < overflow(20000) < .502
+    background = exposure([1.]*2,[0.,0.],dict(settings,dark_e_s=1e6,clipping=risk))
+    assert isclose(background["charge_max_time_s"],limits["blank_mean_limit_e"]/1e6)
+    print(json.dumps(dict(detector_window=e, unblocked=raw, limited=safe)))

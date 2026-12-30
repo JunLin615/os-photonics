@@ -4,6 +4,36 @@ import math
 import sys
 
 
+def shot_limit(k, alpha):
+    """Largest mean with Pr(Poisson(mean) >= k) <= alpha, low-risk regime."""
+    if type(k) is not int or not 1 <= k <= 100000 or not 1e-15 <= alpha <= .25:
+        raise ValueError("unsupported electron threshold or per-frame risk")
+    # Below k the upper tail terms decrease. Bound all remaining terms
+    # by continuing with the largest remaining ratio. Avoid 1-CDF.
+    constant = math.lgamma(k+1)
+    def acceptable(mean):
+        term = total = 1.
+        j = k
+        while True:
+            ratio = mean/(j+1)
+            remainder = term*ratio/(1-ratio)
+            if remainder < total*1e-14:
+                break
+            term *= ratio
+            total += term
+            j += 1
+        log_tail = k*math.log(mean)-mean-constant+math.log(total+remainder)
+        return log_tail + 1e-8 <= math.log(alpha)
+    low, high = 0., float(k)
+    for _ in range(60):
+        mid = (low+high)/2
+        if acceptable(mid):
+            low = mid
+        else:
+            high = mid
+    return low
+
+
 def exposure(signal, pump, options):
     """One sensing element, one signal frame and independent matched blanks."""
     n = options["blanks"]
@@ -22,11 +52,26 @@ def exposure(signal, pump, options):
     s0, s1 = [x*delivery for x in signal]
     b = 1+1/n
 
+    risk = options.get("clipping")
+    budget = {}
+    signal_cap = blank_cap = cap
+    if risk is not None:
+        k, alpha, share = risk["first_clip_e"], risk["max_probability"], risk["signal_share"]
+        if not 0 < share < 1 or not 0 < alpha <= .25:
+            raise ValueError("specify a risk split and joint clipping probability")
+        signal_cap = min(cap, shot_limit(k, alpha*share))
+        blank_cap = min(cap, shot_limit(k, alpha*(1-share)/n))
+        budget["clipping"] = dict(first_clip_e=k, max_probability=alpha,
+                                  signal_share=share, signal_mean_limit_e=signal_cap,
+                                  blank_mean_limit_e=blank_cap, blanks=n)
+
     def bounds(x):
         # Lowest SNR at minimum signal and maximum background.
         # Highest charge at maximum signal and maximum background.
         rate = dark+x*pump[1]
-        upper = min(hi, cap/(s1+rate)) if s1+rate else hi
+        upper = min(hi, signal_cap/(s1+rate)) if s1+rate else hi
+        if rate:
+            upper = min(upper, blank_cap/rate)
         if not s0:
             return None, upper
         u = goal/s0
@@ -57,7 +102,7 @@ def exposure(signal, pump, options):
     return dict(source=options["source"], signal_e_s=[s0, s1],
                 pump_e_s=[residual*r for r in pump], snr_min_time_s=lower,
                 charge_max_time_s=upper, common_time_s=[lower, upper] if ok(residual) else None,
-                largest_robust_pump_delivery=envelope)
+                largest_robust_pump_delivery=envelope, **budget)
 
 
 def instrument(model, request):
