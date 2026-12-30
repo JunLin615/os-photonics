@@ -73,3 +73,39 @@ input_lines. The CSV contains only synthetic values.
 百分比输入下的 0.01 表示 0.01 个百分点，即绝对透射率误差 0.0001。
 输出包含原文件摘要、各记录终止行号、输入单位和统一后的波长。
 无该选项时保留原有点光谱导入行为。
+
+## Bounded point spectra / 点光谱绝对误差界
+
+```sh
+python -m os_photonics.spectra examples/bounded_plate.csv --passive-bounds \
+  --kind synthetic --wavelength-unit um --power-unit percent \
+  --source synthetic --specimen plate --instrument spec > spectrum.json
+```
+
+```python
+import json
+from os_photonics import solve
+with open("spectrum.json") as f:
+    table = json.load(f)
+rays = [dict(wavelength_nm=532,angle_deg=45,polarization=p,power_W=w,band="pump")
+        for p,w in (("s",3),("p",1))]
+print(solve(dict(task="beam",spectrum=table,rays=rays,source="synthetic"))["result"])
+```
+
+Use `read_spectrum(..., passive_bounds=True)` for the same importer.
+Include an abs_error_R or abs_error_T value for each reported coefficient
+in the declared power units. Zero asserts exact data. Repeated rows
+constrain one fixed response and must hold simultaneously. Keep the same
+instrument configuration. Pass the resulting table to [beam](beam.md)
+to check the joint constraints. Do not reinterpret a standard deviation
+as an absolute bound. This mode retains nonnegative readings whose lower
+bounds admit a passive response, even if the central sum exceeds one.
+
+For the exact synthetic row R=T=0.45 unpolarized, the two polarization
+remainders sum to 0.2. The 3 W and 1 W rays give 0.2 to 0.6 W
+unaccounted. Separate R and T intervals each span 0.9 to 2.7 W.
+Combining their minima would incorrectly permit 2.2 W unaccounted.
+
+限定同一试样与仪器条件，重复记录按区间交集使用，保留行号、原始文件摘要
+和输入单位。未计入反射和透射的功率可能包括漏收、散射或吸收。无法直接
+充当热源。普通点光谱模式仍要求条件唯一。

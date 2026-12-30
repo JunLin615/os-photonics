@@ -53,3 +53,11 @@ to the heavier channel. Reverse both choices for the maximum.
 只有平均值的条件即使已覆盖，仍可能存在较大的偏振不确定性。
 示例中 3 W 的 s 和 1 W 的 p 对应 0.18–0.66 W 透射。
 等功率入射时透射率为 0.09–0.11。不能据缺失功率推断相位或热源。
+
+For [bounded CSV input](spectra.md), `unaccounted_W` bounds the joint
+remainder 1−R−T. First tighten individual and sum limits for each
+polarization polygon. The polygon for collected R+T is their Minkowski
+sum. Its edge normals come from the same individual and sum directions,
+so add tightened support limits in each direction, then clip at unity
+per polarization. Optimize collected power before subtracting from
+incident watts. No attribution to heat or scattering is possible.

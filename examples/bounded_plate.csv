@@ -1,0 +1,4 @@
+wavelength,angle_deg,polarization,R,T,abs_error_R,abs_error_T
+0.532,45,unpolarized,45,45,1,1
+0.532,45,unpolarized,45,45,0,0
+0.580,45,s,,95,,2
