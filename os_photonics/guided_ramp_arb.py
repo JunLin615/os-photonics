@@ -126,9 +126,13 @@ def _pair():
     return result
 
 
-def check(n, ratio=None, stop=0, *, refine=False, paired=False):
+def check(n, ratio=None, stop=0, *, refine=False, paired=False, multiple=False, preheat=False):
     """24 equal steps from trough through stop/16 cycles after crest, or a constant floor."""
     from flint import arb
+    if type(multiple) is not bool or (multiple and not refine):
+        raise ValueError("multiple modes require refinement")
+    if type(preheat) is not bool or (preheat and (not multiple or ratio is None)):
+        raise ValueError("preheat requires multiple modes and a periodic drive")
     if type(paired) is not bool or (paired and not refine):
         raise ValueError("paired requires refinement")
     if type(refine) is not bool:
@@ -161,10 +165,24 @@ def check(n, ratio=None, stop=0, *, refine=False, paired=False):
                 for j in range(1, 25):
                     value = (base+rf)*(a*(-rate*dt*j).exp()+b*(-second*dt*j).exp())
                     tails[j-1] = tails[j-1].min(value)
+        if multiple:
+            from .guided_tail_modes import tail
+            for k in range(24):
+                tails[k] = tails[k].min((base+rf)*tail(dt*(k+1)))
         weighted = []
     previous = [arb(0)]*n
     increments = []
     rise = arb(0)
+    if preheat:
+        # This source is present for a full period before the trough
+        # and guaranteed to remain present through the complete ramp.
+        previous = [(arb('.24')*x/n).lower() for x in _lower(rise, n, refine=True)]
+        warm_power = sum(previous).lower()
+        warm_peak = ((base+rf)*sum(a*f for a, f in zip(previous, factors))).upper()
+        warm = [(base*warm_power-warm_peak*tail(period+j*dt)).max(0).lower() for j in range(25)]
+        rise = warm[0]
+        if not 0 <= rise < 20:
+            raise ArithmeticError("invalid preheat comparison")
     for j, power in enumerate(powers):
         q = _lower(rise, n, refine=refine)
         current = [old.max((power*x/n).lower()).lower() for old, x in zip(previous, q)]
@@ -177,6 +195,8 @@ def check(n, ratio=None, stop=0, *, refine=False, paired=False):
                         zip(reversed(increments), reversed(weighted), tails))
         else:
             trial = sum(a*b for a, b in zip(reversed(increments), kernel))
+        if preheat:
+            trial += warm[j+1]
         previous = current
         rise = rise.max(trial).lower()
         if rise > arb('20.00001') or not rise <= 20:
@@ -184,5 +204,7 @@ def check(n, ratio=None, stop=0, *, refine=False, paired=False):
     if not rise.is_finite():
         raise ArithmeticError("nonfinite lower bound")
     extra = dict(slow_percent=[m[0] for m in modes]) if paired else {}
+    if preheat:
+        extra.update(prior_s=str(period), total_s=str(period+dt*(j+1)))
     return dict(**extra, status="exit" if rise > arb('20.00001') else "unresolved",
                 step=j+1, elapsed_s=str(dt*(j+1)), comparison_rise_K=str(rise))
