@@ -28,7 +28,7 @@ function recover([[a,b],[c,d]],out) {
 }
 
 module.exports = function polarpulse({solver,stack,omega0_rad_fs,domega_rad_fs,amplitudes,
-  gates_fs,substrate_gates_fs,substrate_edges_nm:edges,edge_fraction_limit=1e-4}) {
+  gates_fs,layer_gates_fs,substrate_gates_fs,substrate_edges_nm:edges,edge_fraction_limit=1e-4}) {
   check(typeof solver==='string' && Object.hasOwn(solvers,solver) && stack &&
     stack.wavelength_nm===undefined && stack.polarization===undefined && stack.incident===undefined,
     'Choose anisotropic or oblique with a stack without fixed wavelength or polarization')
@@ -67,6 +67,9 @@ module.exports = function polarpulse({solver,stack,omega0_rad_fs,domega_rad_fs,a
     }
     return {wavelength_nm,index,values,suffix,...suffix(0)}
   }
+  const cuts=layer_gates_fs===undefined?null:Array.from({length:layers.length+1},()=>[[],[]])
+  if(cuts)check(angle===0&&layers.length>0&&N*N*cuts.length<=2e6,
+                'Layer gates require normal incidence and a small nonempty stack')
   const bins = amplitudes.map((a,k) => {
     const omega_rad_fs = omega0_rad_fs+(k-center)*domega_rad_fs
     check(Number.isFinite(omega_rad_fs) && omega_rad_fs>previous,
@@ -83,8 +86,28 @@ module.exports = function polarpulse({solver,stack,omega0_rad_fs,domega_rad_fs,a
         const delta = forward.map((v,j) => sub(v,a[j]))
         recovery_error = Math.max(recovery_error,Math.sqrt(power(delta)/power(a)))
       }
-      return power(forward)-power(apply(section.r,forward))
+      const backward=apply(section.r,forward)
+      if(cuts){
+        cuts[i][0].push(forward)
+        cuts[i][1].push(backward)
+      }
+      return power(forward)-power(backward)
     })
+    if(cuts){
+      // Match E,H at the exit to a zero-length section of the real
+      // entrance medium. Real exterior transmitted power is already
+      // represented by a single forward wave in its own fixed basis.
+      const [f,b]=cuts.at(-1)
+      if(loaded){
+        const E=out.map(z=>scale(z,1/Math.sqrt(index[0])))
+        const split=sign=>E.map(z=>scale(mul(z,[n+sign*index[0],sign*index[1]]),.5/Math.sqrt(n)))
+        f.push(split(1))
+        b.push(split(-1))
+      }else{
+        f.push(out)
+        b.push([[0,0],[0,0]])
+      }
+    }
     flux.push(power(out))
     const losses = layers.map((_,i) => flux[i]-flux[i+1])
     losses.forEach((v,i) => { layer_J_m[i] += v })
@@ -163,9 +186,22 @@ module.exports = function polarpulse({solver,stack,omega0_rad_fs,domega_rad_fs,a
     check(substrate_depth&&angle===0,'Substrate gates require normal incidence and depth edges')
     substrate_depth.gates=require('./substrategates.cjs')(ns,bins,amplitudes,period_fs,edges,substrate_gates_fs)
   }
+  let layer_gates
+  if(cuts){
+    const integrate=x=>require('./gates.cjs')(x,period_fs,layer_gates_fs,true)
+    const flows=cuts.map(([f,b])=>{
+      const F=integrate(f),B=integrate(b)
+      return F.map((v,i)=>v.energy_J_m-B[i].energy_J_m)
+    })
+    layer_gates=layer_gates_fs.map((range_fs,k)=>{
+      const flux_J_m=flows.map(x=>x[k])
+      const net_J_m=layers.map((_,i)=>flux_J_m[i]-flux_J_m[i+1])
+      return {range_fs,flux_J_m,net_J_m}
+    })
+  }
   if (loaded) for(const b of bins) delete b.t
   const planes = [0,layers.reduce((z,l) => z+l.thickness_nm,0)]
-  return {period_fs,dt_fs,time_fs,bins,substrate_depth,reference_planes_nm:planes,
+  return {period_fs,dt_fs,time_fs,bins,substrate_depth,layer_gates,reference_planes_nm:planes,
     basis:'fixed tangential x,y power waves',v_convention:'p_conj_s',
     ...(loaded?{substrate_source:ns.source,substrate_J_m:exitEnergy}:{}),
     rear_angle_deg:loaded?null:Math.asin(n*Math.sin(theta)/ns)*180/Math.PI,

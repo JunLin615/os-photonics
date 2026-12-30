@@ -256,3 +256,23 @@ In the bare example above the first half admits 5.01427e−16 J/m,
 dissipates 3.35935e−16 J/m and stores a further 1.65492e−16 J/m.
 Only for a bare boundary can one directly subtract same-window reflected
 energy from incident energy here. A finite coating can also store energy.
+
+### Signed energy across layer cuts
+
+At normal incidence, set layer_gates_fs to the desired windows in the
+centered period. For a nonempty stack with N² × (layers + 1) ≤ 2,000,000,
+layer_gates gives flux_J_m at successive cuts from the entrance to
+the substrate, positive toward +z. Each net_J_m entry subtracts the
+outgoing cut from the incoming cut. It includes the change in stored
+energy within the layer and can be negative. Do not convert it to heat.
+Full-period net energies recover layer_J_m. Inspect recovery_error
+and flux_unresolved for poorly conditioned transmission.
+
+At each internal cut the code resolves forward and backward power waves
+in a zero-length copy of the lossless entrance medium. Their difference
+in gated energies equals integrated Poynting flux. At an absorbing load
+these waves come from the continuous tangential E,H pair. The test
+compares this exit to the independently integrated substrate flux.
+Adding 800 and 1000 nm of vacuum in front of the broadband example stores
+about 4.29e−16 J/m in the first half-period and releases it in the second,
+with zero full-period loss.
