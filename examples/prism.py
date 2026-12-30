@@ -35,3 +35,10 @@ with session() as run:
     assert p_case["status"]=="sampled" and p_case["worst_bracket"][0]<.001
     print("Prism",angle,single["gap_nm"],joint["gap_nm"],joint["worst_bracket"],
           "holdouts",loss[4:6],loss[7:])
+
+    from os_photonics.prism import verify
+    narrow = verify(joint,range_deg=[angle-.01,angle],minimum=.76,run=run)
+    wide = verify(joint,range_deg=[angle-.01,angle+.005],minimum=.76,run=run)
+    assert narrow["status"]=="bounded" and wide["status"]=="violation"
+    print("Prism full range",[(v["gap_nm"],v["evaluations"],
+          max(i["max"] for i in v["intervals"])) for v in narrow["checks"]])

@@ -85,3 +85,35 @@ def optimize(stack, *, source, angles_deg, gap_n, bounds_nm, tolerance_nm=0., ru
     return dict(source=source,stack=stack,gap_n=gap_n,bounds_nm=bounds_nm,
                 tolerance_nm=tolerance_nm,status="sampled" if err<1e-9*floor else "unresolved",
                 rays=rays,gap_nm=best,worst_bracket=[floor,cap],checks=audit)
+
+
+def verify(design, *, range_deg, minimum, max_intervals=512, run=None):
+    """Check all angles and placement errors when no power exits the substrate."""
+    from math import sin
+    if run is None:
+        from . import solve as run
+    if design["status"]!="sampled":
+        return dict(status="unresolved")
+    stack = design["stack"]
+    a,b = range_deg
+    # Require plain real exterior indices. No normal transmission, so
+    # a reflection ceiling gives a coating absorption floor directly.
+    n,ns = stack["incident_n"],stack["substrate_n"]
+    if not (all(type(x) in (float,int) and isfinite(x) and x>0 for x in (n,ns))
+            and 0<a<b<90 and 0<minimum<1
+            and n*sin(radians(a))>max(design["gap_n"],ns)):
+        raise ValueError("require evanescent gap and exit throughout the angular range")
+    d,t = design["gap_nm"],design["tolerance_nm"]
+    queries = []
+    for gap in sorted({d-t,d+t}):
+        sample = dict(stack,layers=[dict(n=design["gap_n"],thickness_nm=gap),*stack["layers"]])
+        queries.append(dict(task="anglebound",method="homogeneous",stack=sample,
+                            wavelength_nm=stack["wavelength_nm"],polarization=stack["polarization"],
+                            quantity="R",range_deg=range_deg,limit=1-minimum,
+                            max_intervals=max_intervals))
+    checks = [dict(gap_nm=q["stack"]["layers"][0]["thickness_nm"],**r["result"])
+              for q,r in zip(queries,run(queries))]
+    statuses = {r["status"] for r in checks}
+    status = ("violation" if "violation" in statuses else
+              "bounded" if statuses=={"bounded"} else "unresolved")
+    return dict(status=status,checks=checks,minimum=minimum,source=design["source"])

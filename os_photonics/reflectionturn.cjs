@@ -50,6 +50,11 @@ module.exports=function turnCheck(media,thickness,k0,pol){
       s=rz/scale
       b=a
     }
+    if(detail==="power"){
+      const upper=mag(w)>s?(mag(v)+r)/(mag(w)-s):Infinity
+      const lower=Math.max(0,mag(v)-r)/(mag(w)+s)
+      return [lower**2,Math.min(1,upper**2)]
+    }
     const half=Math.asin(r/mag(v))+Math.asin(s/mag(w))
     if(!(half<Math.PI/4))return false
     return detail?{center:div(v,w),half}:true
