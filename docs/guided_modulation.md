@@ -5472,3 +5472,62 @@ in-phase case peaks within 319.8687–319.8778 K. At 50%, a constant
 −5 mW admits an orbit where the unperturbed drive does not.
 45% 的六个同频误差均有温区内周期解，含两个留出相位。50% 则
 可由恒偏 −5 mW 恢复温区内周期解。这些有限相位不能覆盖任意波形。
+
+### Finite confinement time / 有限保持时间
+
+[Protocol B](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8234115994).
+Run `python -I examples/guided_confinement.py` and
+`python -I tests/guided_confinement.py` after installation.
+The Python function `os_photonics.guided_confinement.confinement`
+takes the weighted example settings without source and method,
+plus a positive `tail_K` and a list `rates_per_s`.
+The film and support start anywhere in the declared material interval
+at any drive phase. Assume the one-dimensional heat equation remains
+applicable while the film stays in range. The fixed bath and contact
+maximum principle then keep the support in range too.
+
+Suppose a solution remains in range through the reported time.
+Compare it at every depth with the periodic responses to frozen
+lower and upper absorption bounds multiplied by the actual drive.
+At each restart the positive part of either adverse initial gap
+is at most the interval width plus the maximum DC rise from the
+full-interval upper source at maximum power. The support has no
+source. This same bound applies to the distance to a projected
+periodic solution because its source uses temperatures clipped
+to a subinterval. The homogeneous heat operator has sup norm
+at most 1/2 after twice the DC memory. Wait enough such steps
+to bring the gap below tail_K, then intersect the current depth
+ranges with the periodic comparison ranges padded by that tail.
+Repeat on the shortened horizon. A contradiction at a selected
+phase needs at most one additional period.
+
+After these rounds, consider the unique projected periodic solution
+when the weighted contraction check succeeds. If it lies outside
+the final expanded box by more than the guard, the surviving physical
+trajectory would have to stay separated from it at the offending
+phase. Apply the shifted heat comparison to their difference.
+At rate r with rτ < 1, the shifted homogeneous contribution is at
+most the initial gap divided by 1−rτ. With weight extrema m and M
+and shifted feedback ratio q < 1, the film distance is at most
+the initial gap times M exp(−rt)/[m(1−rτ)(1−q)] from the last
+restart. Wait until this falls to the excess less the guard,
+then allow another period to reach the offending phase. This
+contradicts confinement. An unresolved rate gives no time limit.
+
+假设初始膜和支撑温度都在材料区间，驱动初相任意。以两倍热记忆
+为一步压低比较解的初态残差，每轮用加余量的上下界缩小深度区间。
+若投影周期解越出最终盒，移位热响应将有限时域内仍留在盒中的
+轨道拉近该辅助解，再留一个周期到达矛盾相位。exit 表示不能
+一直留在有效温区，limit_s 只给上限。未求实际越界时刻、温区外
+温度或失效模式。未计浮点舍入、横向热流和实测误差。
+
+At 45% the 2048-cell limits for +4 and +5 mW are 57.491 and
+57.295 ms rounded up. The nominal and +3 mW controls have no
+such exclusion. At 50% the limits are 57.350 ms at zero bias
+and 57.613 ms at −1 mW. The 5000/s rate improves on 1000/s
+in all four exclusions. At 10000/s the shifted ratios exceed one.
+The depth comparisons alone consume about 55.415 ms of the bound.
+
+45% 调制加 4、5 mW 的细档上限分别为 57.491、57.295 ms。
+50% 调制零偏和留出 −1 mW 分别为 57.350、57.613 ms。
+四项在 10000/s 均未决。仅深度区间迭代已占约 55.415 ms。
