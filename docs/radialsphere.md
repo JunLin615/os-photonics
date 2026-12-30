@@ -1105,3 +1105,37 @@ in both cases, so a good fit cannot establish a flat response.
 斜率须同时使用正弦和余弦系数，镜像界只接受对称狭缝。两组独立数值
 对照中，共用斜率误差可判负，独立误差未决。误当均匀响应也存在相容
 候选，不能仅凭拟合确认狭缝的角响应。
+
+### Calibrate real slit weights / 实权重标定
+
+```sh
+OPENBLAS_NUM_THREADS=1 python benchmarks/slit_pilot.py
+python benchmarks/slit_pilot.py --export | python -m os_photonics.slit_pilot
+```
+
+Use slit_pilot.calibrate with a uniform pilot and equal angular halves
+split at the nominal receiver center. The pilot uses the slit_monitor
+input. In the direct exposure, detector 0 samples x<0 and detector 1
+samples x>0. Swap those paths for the second frame. Declare flat_phase
+and linear_amplitude only with independent grounds for these assumptions.
+For a real field weight 1+βx the two integrated powers are proportional
+to 1∓β+β²/3. Their normalized right-minus-left contrast β/(1+β²/3)
+is strictly increasing on [−1,1]. Intersect the observed amplitude ratio
+with [1/√7,√7] and invert. A disjoint interval is incompatible.
+
+Use slit_pilot.solve for the joint experiment. Require matched=true for
+the same response in pilot and coherent exposures. Transfer the slope
+interval as a common uncertainty, retaining separate photon budgets.
+No transfer occurs if a required assumption is missing.
+
+[Fixed synthetic cases](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8223816376)
+use two slope values and two pilot brightnesses each. All four intervals
+cover slope and field projection with negative conditional force upper
+limits. Six count families share risk 0.05. Opposite phase ramps
+exp(±0.02ix) leave the pilot powers identical yet change a complex reading
+by up to 0.001464 or 0.001182 for the two slopes.
+
+均匀标定光在狭缝两侧按功率积分，直接曝光先左后右分配到两路，下一帧
+交换。仅在相位平坦、振幅实线性且标定与实际接收对应时反演共用斜率。
+四组合成数据均通过，不能从两侧功率推断相位。相反相位斜坡使复振幅
+变化超过原预算，半狭缝功率却完全一致。
