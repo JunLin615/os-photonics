@@ -931,3 +931,19 @@ precision checks. Neither coherence nor the heat map need be unique.
 把温升两端对应的相干度送回原光学计算，重算实际透射与逐格吸收。
 饱和或错时不能收窄区间。单元独立极值相加可达 0.813903 K，
 但共用同一相干度时最高仅 0.696576 K。
+
+### Two full-port readings / 同步双端口读数
+
+Alternatively supply monitor as [transmission, reflection], both
+normalized to the same uncut power and taken under a common illumination.
+Two strips can meet entirely inside the coherence disk. Include line-line
+intersections in addition to the single-monitor candidates. Each accepted
+endpoint reports both monitor_fractions. A near-parallel unresolved
+intersection or lack of certified candidates can leave the answer
+unresolved. A single port outside its own attainable interval is enough
+to report incompatible. Boxed readings can overestimate possibilities
+when both share an uncertain reference.
+
+独立算术例令 γ=x+iy，两条读数分别把 x 限在 [0.1,0.2]，y 限在
+[−0.3,−0.2]。整个矩形都在圆盘内部。取响应 0.2+0.02x+0.03y，
+精确范围为 [0.193,0.198]。仅在单位圆上扫描相位会漏掉全部解。

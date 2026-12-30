@@ -126,42 +126,79 @@ def project_heat(result, *, weights, source, monitor=None):
                        range=[low["value"],high["value"]])
     if monitor is None:
         return result_info
-    if ("partner" not in result or not isinstance(monitor,dict)
-            or monitor.get("port") not in ("T","R")
-            or not isinstance(monitor.get("source"),str) or not monitor["source"].strip()):
-        raise ValueError("specify a sourced paired-beam monitor")
-    lower,upper = monitor["range"]
-    if (not all(type(v) in (int,float) and isfinite(v) for v in (lower,upper))
-            or not 0<=lower<=upper<=1):
-        raise ValueError("expected ordered power fractions")
+    meters = monitor if isinstance(monitor,list) else [monitor]
+    if ("partner" not in result or not 1<=len(meters)<=2 or any(
+            not isinstance(m,dict) or m.get("port") not in ("T","R") or
+            not isinstance(m.get("source"),str) or not m["source"].strip() for m in meters)
+            or len({m["port"] for m in meters})!=len(meters)):
+        raise ValueError("specify one or both paired-beam port monitors")
     info = dict(monitor=monitor,status="unresolved")
     result_info["conditioned"] = info
-    if monitor.get("simultaneous") is not True or monitor.get("saturated") is not False:
-        return result_info
-    observed = result["ports"][monitor["port"]]
     pad = 1e-11
-    if observed["range"][1]<lower-pad or observed["range"][0]>upper+pad:
-        info.update(status="incompatible")
-        return result_info
-
-    # A level v clips the disk along Re(gamma*(z-v*beta))=v-a.
-    # On that chord a second linear fraction has endpoint extrema.
-    p,q = observed["diagonal"],complex(*observed["cross"])
     candidates = [0j,complex(*low["gamma"]),complex(*high["gamma"])]
-    for v in (lower,upper):
-        normal = (q-v*beta).conjugate()
-        length = abs(normal)
-        if not length:
-            continue
-        distance = (v-p)/length
-        if abs(distance)<=radius+1e-13:
+    chords = []
+    for meter in meters:
+        lower,upper = meter["range"]
+        if (not all(type(v) in (int,float) and isfinite(v) for v in (lower,upper))
+                or not 0<=lower<=upper<=1):
+            raise ValueError("expected ordered power fractions")
+        if meter.get("simultaneous") is not True or meter.get("saturated") is not False:
+            return result_info
+    for meter in meters:
+        lower,upper = meter["range"]
+        observed = result["ports"][meter["port"]]
+        if observed["range"][1]<lower-pad or observed["range"][0]>upper+pad:
+            info.update(status="incompatible")
+            return result_info
+        p,q = observed["diagonal"],complex(*observed["cross"])
+        edges = []
+        for v in (lower,upper):
+            # Level v is the line Re(gamma*(q-v*beta))=v-p.
+            normal = (q-v*beta).conjugate()
+            length = abs(normal)
+            if not length:
+                continue
+            distance = (v-p)/length
+            if abs(distance)>radius+1e-13:
+                continue
+            unit = normal/length
+            edges.append((unit,distance))
             half = sqrt(max(0.,radius**2-distance**2))
-            candidates.extend((normal/length)*complex(distance,sign*half) for sign in (-1,1))
+            candidates.extend(unit*complex(distance,sign*half) for sign in (-1,1))
+        chords.append(edges)
+
+    # A clipped chord may now end on the second monitor before it
+    # reaches the circle. Retain interior corners as well.
+    if len(chords)==2:
+        for n1,d1 in chords[0]:
+            for n2,d2 in chords[1]:
+                product = n1.conjugate()*n2
+                if abs(product.imag)<1e-10:
+                    if abs(d2-product.real*d1)<1e-9:
+                        return result_info
+                    continue
+                y = (d2-product.real*d1)/product.imag
+                point = n1*complex(d1,y)
+                if abs(point)<=radius+1e-13:
+                    candidates.append(point)
     accepted = []
     for gamma in candidates:
-        power = (p+(gamma*q).real)/(1+beta*gamma.real)
-        if lower-pad<=power<=upper+pad:
-            accepted.append(dict(evaluate(gamma),monitor_fraction=power))
+        row = evaluate(gamma)
+        gamma = complex(*row["gamma"])
+        readings = {}
+        for meter in meters:
+            port = meter["port"]
+            observed = result["ports"][port]
+            power = (observed["diagonal"]+(gamma*complex(*observed["cross"])).real)/(1+beta*gamma.real)
+            lower,upper = meter["range"]
+            if not lower-pad<=power<=upper+pad:
+                break
+            readings[port] = power
+        else:
+            row["monitor_fractions"] = readings
+            if len(meters)==1:
+                row["monitor_fraction"] = power
+            accepted.append(row)
     if accepted:
         accepted.sort(key=lambda r:r["value"])
         info.update(status="bounded",minimum=accepted[0],maximum=accepted[-1],

@@ -95,3 +95,21 @@ with session() as run:
         q = probe["spatial"]["cell_layer_fractions"]
         assert abs(sum(w*sum(c) for w,c in zip(weights,q))-row["value"])<1e-10
     print("Monitor thermal interval",meter["range"],fit["range"])
+
+    reflected = dict(meter,port="R",source="synthetic reflected power",
+                     range=[paired["R"]-.0001,paired["R"]+.0001])
+    both = constrain([meter,reflected])
+    assert both["status"]=="bounded"
+    assert fit["range"][0]-1e-11<=both["range"][0]<=both["range"][1]<=fit["range"][1]+1e-11
+    print("Dual thermal interval",both["range"],both["maximum"]["monitor_fractions"])
+
+    # Pure arithmetic control: T=.25+.1x, R=.2+.1y,
+    # A=.2+.02x+.03y with gamma=x+iy. The two strips cut out
+    # an interior rectangle x=[.1,.2], y=[-.3,-.2].
+    control = dict(beta=0.,partner=dict(radius=.95),
+                   spatial=dict(cell_forms=[dict(diagonal=.2,cross=[.02,-.03])]),
+                   ports=dict(T=dict(diagonal=.25,cross=[.1,0],range=[.155,.345]),
+                              R=dict(diagonal=.2,cross=[0,-.1],range=[.105,.295])))
+    trial = project_heat(control,weights=[1],source="synthetic interior corners",
+                         monitor=[dict(meter,range=[.26,.27]),dict(reflected,range=[.17,.18])])
+    assert max(abs(v-w) for v,w in zip(trial["conditioned"]["range"],[.193,.198]))<1e-12
