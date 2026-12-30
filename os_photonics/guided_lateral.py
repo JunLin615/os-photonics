@@ -5,6 +5,14 @@ from .guided_feedback import thermal_matrix, pump_jacobian
 from .guided_time import _absorption
 
 
+def _cosines(modes, strips):
+    import numpy as np
+    m = np.arange(modes+1)
+    basis = np.cos(np.outer(m, (np.arange(strips)+.5)*np.pi/strips))*np.sinc(m[:, None]/(2*strips))
+    basis[(m != 0) & (m % strips == 0)] = 0.
+    return m, basis
+
+
 def strip_response(*, thermal, length_m, strips, modes, frequencies_Hz):
     """Return complex K/W arrays [frequency, strip, cell, source strip, source cell].
 
@@ -19,9 +27,7 @@ def strip_response(*, thermal, length_m, strips, modes, frequencies_Hz):
         raise ValueError("check strip dimensions, cosine orders and frequencies")
     thermal_matrix(**thermal, frequency_Hz=0.)
     n = thermal["count"]
-    m = np.arange(modes+1)
-    basis = np.cos(np.outer(m, (np.arange(strips)+.5)*np.pi/strips))*np.sinc(m[:, None]/(2*strips))
-    basis[(m != 0) & (m % strips == 0)] = 0.
+    m, basis = _cosines(modes, strips)
     h, k, c = (thermal[key] for key in ("height_m", "conductivity_W_mK", "capacity_J_m3K"))
     w = 2*np.pi*np.asarray(frequencies_Hz)[:, None]
     lateral = (np.pi*m/length_m)**2
@@ -92,3 +98,97 @@ def lateral_cycle(*, pump, thermal, length_m, incident_W, peak_W, frequency_Hz, 
     if interval[0] < lo or interval[1] > hi:
         return dict(info, status="unresolved_range", stage="harmonics")
     return dict(info, status="computed", power_W=q, temperature_rise_K=rise, interval_K=interval)
+
+
+def strip_opd(*, thermal, length_m, frequency_Hz, modes, power_W,
+              E_Pa, nu, density_kg_m3, mass_per_s, alpha_per_K):
+    """Return reflected support paths [harmonic, strip] in metres.
+
+    Input rows contain DC then positive Fourier orders of absorbed
+    watts per strip and layer. Use the constrained guided_patch solid.
+    """
+    import numpy as np
+    from .guided_patch import _transfer
+
+    q = np.asarray(power_W)
+    if (q.ndim != 3 or not q.size or q.shape[2] != thermal["count"]
+            or q.dtype.kind not in "fiuc" or not np.isfinite(q).all() or np.any(q[0].imag)
+            or type(modes) is not int or modes < 0 or not _finite(alpha_per_K)
+            or not _finite(nu) or not -1 < nu < .5
+            or not all(_finite(x) and x > 0 for x in
+                       (E_Pa, density_kg_m3, mass_per_s, length_m, frequency_Hz))):
+        raise ValueError("check Fourier powers, geometry, positive damping and elastic constants")
+    thermal_matrix(**thermal, frequency_Hz=0.)
+    h, k, c = (thermal[key] for key in ("height_m", "conductivity_W_mK", "capacity_J_m3K"))
+    m, basis = _cosines(modes, q.shape[1])
+    lateral = (np.pi*m/length_m)**2
+    mu = E_Pa/(2*(1+nu))
+    axial = 2*mu*(1-nu)/(1-2*nu)
+    scale = -2*h*h*alpha_per_K*(1+nu)/((1-nu)*k*thermal["area_m2"])
+    paths = []
+    for j, source in enumerate(q):
+        w = 2*np.pi*j*frequency_Hz
+        a = h*np.sqrt(lateral+1j*w*c/k)
+        b = h*np.sqrt((mu*lateral+density_kg_m3*(-w*w+1j*w*mass_per_s))/axial)
+        transfer, _ = _transfer(a, b)
+        flux = np.zeros(len(m), complex)
+        for p, column in zip(np.eye(q.shape[2]), (basis @ source).T):
+            r = cap_response(**thermal["cap"], support_argument=a, support_resistance=h/k,
+                             lateral_per_m2=lateral, omega=float(w), slices=None,
+                             source_fractions=p.tolist())
+            flux += r["flux_ratio"]*column
+        paths.append(scale*((1.+(m != 0))*transfer*flux) @ basis)
+    paths = np.asarray(paths)
+    if not np.isfinite(paths).all():
+        raise ValueError("unresolved strip support path")
+    return paths
+
+
+def strip_bands(*, thermal, length_m, frequency_Hz, modes, power_W, bath_K,
+                coating, mechanics, samples, orders):
+    """Local reflected fields for prescribed strip powers, before aperture weighting."""
+    import numpy as np
+    from .guided_periodic import _stack
+
+    paths = strip_opd(thermal=thermal, length_m=length_m, frequency_Hz=frequency_Hz,
+                      modes=modes, power_W=power_W, **mechanics)
+    count, strips = paths.shape
+    if (type(samples) is not int or samples <= 2*(count-1) or not _finite(bath_K)
+            or not isinstance(orders, (tuple, list)) or not orders
+            or any(type(j) is not int or abs(j)*2 >= samples for j in orders)
+            or len(coating["layers"]) != 1 or not _finite(coating["reference_K"])
+            or not all(_finite(coating[k]) and coating[k] > 0 for k in ("substrate_n", "wavelength_nm"))):
+        raise ValueError("check phase sampling, orders and optical constants")
+    layer = coating["layers"][0]
+    lo, hi = coating["valid_K"]
+    if (layer["expansion_per_K"] != 0 or not _finite(lo) or not _finite(hi)
+            or not 0 < lo <= coating["reference_K"] <= hi
+            or not all(_finite(layer[k]) for k in ("thickness_nm", "n", "dn_dK"))
+            or not np.isclose(layer["thickness_nm"]*1e-9, thermal["cap"]["thickness_m"], atol=0, rtol=1e-12)
+            or min(layer["n"]+layer["dn_dK"]*(t-coating["reference_K"]) for t in (lo, hi)) <= 0):
+        raise ValueError("require matched fixed thickness and a positive probe index")
+    freq = [j*frequency_Hz for j in range(count)]
+    g = strip_response(thermal=thermal, length_m=length_m, strips=strips, modes=modes, frequencies_Hz=freq)
+    rise = np.einsum("fiajb,fjb->fia", g, power_W)
+    center = bath_K+rise[0].real
+    variation = 2*abs(rise[1:]).sum(axis=0)
+    if (center-variation).min() < lo or (center+variation).max() > hi:
+        return dict(status="unresolved_range")
+    def sample(x):
+        return np.fft.irfft(x, n=samples, axis=0, norm="forward")
+    temp = bath_K+sample(rise)
+    index = layer["n"]+layer["dn_dK"]*(temp-coating["reference_K"])
+    wavelength = coating["wavelength_nm"]
+    phase = 2*np.pi*layer["thickness_nm"]/(wavelength*thermal["count"])
+    r, _ = _stack(index.reshape(samples*strips, -1), coating["substrate_n"], phase)
+    reflection = r.reshape(samples, strips)
+    def bands(x):
+        return np.fft.fft(x, axis=0, norm="forward")[list(orders)]
+    fixed = bands(reflection)
+    path = sample(paths)*(2j*np.pi*1e9/wavelength)
+    change = bands(reflection*np.expm1(path))
+    common = bands(reflection*np.expm1(path.mean(axis=1, keepdims=True)))
+    if not np.isfinite([fixed, change, common]).all():
+        raise ValueError("nonfinite strip fields")
+    return dict(status="computed", orders=list(orders), opd_m=paths, fixed=fixed,
+                change=change, total=fixed+change, common_change=common, common_total=fixed+common)
