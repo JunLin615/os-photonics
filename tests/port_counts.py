@@ -79,3 +79,16 @@ for args in (dict(gain_slopes=[1.]), dict(gain_slopes=[.1], witness=True),
     except ValueError:
         continue
     raise AssertionError(args)
+
+# A coarse outer box is compatible but its midpoint is impossible.
+assert infer(**paired, gain_slopes=[.3, .3], midpoints=True)["midpoints"]["status"] == "unresolved"
+points = infer(**paired, gain_slopes=[-.3, .3], segments=8, midpoints=True)
+sample = points["midpoints"]
+assert sample["status"] == "witnessed"
+for side in ("lower", "upper"):
+    c, = sample[side]["calibrations"]
+    assert c["segment"] in sample["indices"] and abs(c["eta"]) <= 1
+    for i, slope in enumerate([-.3, .3]):
+        actual = (c["means"][i+2]-c["dark"])/c["gain"]
+        assert abs(actual-c["nominal"]*(1+slope*c["eta"])) < 1e-12
+assert min(sample["gaps"]) >= 0

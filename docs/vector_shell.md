@@ -844,3 +844,16 @@ gain_slopes 令每行标称信号乘 1+cη，再加基线漂移与独立误差�
 未知参数等分后，在每段内放松成逐行独立乘数。outer_bound 仅为外包，
 剩余段和端点光态都不能证明存在真正共同增益。1、4、16 段均覆盖
 24/24 且达到宽度要求，忽略增益变化则 14/24 不相容。
+
+### 共同增益可行点 / Feasible common gains
+
+在 `gain_slopes` 下用 `midpoints=True` 逐段固定中点，按同一增益和漂移严格求解。
+外包仍为 `outer_bound`。若中点无解，子结果为 `unresolved`，不能据此排除整段。
+`python benchmarks/gain_witness.py` 回代 16 段、24 组合成计数的两端见证，
+24/24 保留真实增益所在段且两侧间距均 ≤0.05 nW，最大 0.013841 nW。
+
+With gain slopes, the optional midpoint search uses exact rational constraints
+before rounding each witness for JSON. The nested `midpoints.gaps` bound the
+remaining distances to the outer endpoints in objective units including the
+objective error. Feasibility at sampled gains does not certify whole segments.
+See #7 comment 8226567203 for the fixed synthetic replay.

@@ -6,7 +6,7 @@ from shell_focus import LIGHT
 from spatial_counts import trials
 
 
-def experiment():
+def experiment(requests_only=False):
     slopes = np.arange(1, 5)*.0005
     gains = 1-.75*slopes
     for key, end, case, temp, objective, heat in trials(seed=16478, gains=gains):
@@ -25,6 +25,9 @@ def experiment():
                            drift=[case["drift"][i] for i in indices], alpha=.05*5/6, steps=24)
             if isinstance(model, int):
                 request.update(gain_slopes=slopes[indices].tolist(), segments=model)
+            if requests_only:
+                yield dict(key=key[:3], end=end, model=model, request=request)
+                continue
             result = infer(**request)
             record = dict(key=key[:3], end=end, model=model, request=request, heat_W=heat, result=result)
             if "interval" in result:
