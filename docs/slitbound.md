@@ -210,3 +210,34 @@ residual errors on its own axis. An absolute probe uses W=1.
 留下 9 格，覆盖生成点及其 550 nm 独立留出读数 0.91202。
 这些格只代表未被排除。材料表和谱线形状是假定已知的合成输入，
 不能据此推断实际仪器波长误差或真实薄膜厚度。
+
+## Construct a compatible spectrum / 构造读数相容谱
+
+```python
+q = solve({"task":"examples"})["slitbound"]
+r = solve(dict(q,witness=True))["result"]
+print(r["mean_T"], r["spectra"])
+```
+
+For one reading with a fixed response and fixed target, no coating prior
+and no profile uncertainty, request two inner witnesses. For each part
+set transmission to one on the union of intervals_nm, zero elsewhere.
+Take the weighted sum, then subtract from one if complement is true.
+Compare reading_T with the input interval. error reports any numerical
+excess. gap is the distance from target_T to its corresponding outer
+bound. The outer certificate remains separate. In particular at zero
+reading the finite dual search cap can leave an appreciable gap.
+
+At fixed measured integral, prefer wavelengths with largest ratio of
+target weight to measured weight. Threshold (1−z) target − z reading
+on every linear segment. Bisect z between zero and one and mix the two
+bracketing masks to handle ties. For a lower witness maximize the
+complement. A weighted threshold selects an optimum because swapping
+equal amounts of measured integral toward higher ratios never decreases
+the target. Finite bisection and rounded endpoints need not attain it.
+
+合成三角响应 530–534 nm 在 532 nm 达峰。令 530 nm 起连续宽度
+d 全透，其余全黑，读数为 d²/8。取 d=√0.08 nm 时读数 0.01，
+在 530–530.4 nm 内平均透射率为 1/√2。把透射移出目标带也可以
+得到相同读数。安装测试按两种响应的原函数积分复核两个构造谱。
+不假定可制造性、膜层平滑性或额外校准信息。
