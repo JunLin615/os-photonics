@@ -88,3 +88,24 @@ def force_band(*, radius_nm, radius_half_nm, wavelength_nm, wavelength_half_nm,
                 raise ArithmeticError("unresolved mean force")
             result.update(centered_N=scale*exact, centroid_N=scale*uncertain)
         return result
+
+
+def phase_bounds(*, support_N, average_N, error_rad, bits=224):
+    """Bound an equal-amplitude drive i*exp(i*delta), |delta| <= error_rad.
+
+    Use pointwise and averaged Arb force bounds for reverse amplitude i.
+    Both inputs must cover the same sphere and normalized incoherent spectrum.
+    """
+    if not (type(bits) is int and 96 <= bits <= 512
+            and all(isinstance(v, arb) and v.is_finite() for v in (support_N, average_N))
+            and support_N.overlaps(average_N)):
+        raise ValueError("expected overlapping finite force intervals")
+    with ctx.workprec(bits):
+        error = _real(error_rad)
+        if not error >= 0:
+            raise ValueError("negative phase error")
+        low = error.cos() if error < arb.pi() else arb(-1)
+        common = low.union(arb(1))*average_N
+        middle = (1+low)/2
+        arbitrary = middle*average_N+arb(0, (1-low)*abs(support_N)/2)
+        return dict(common_N=common, varying_N=arbitrary)
