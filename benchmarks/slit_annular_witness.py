@@ -18,7 +18,7 @@ def model(r,n,q,size,ode):
     return predict(532,r,n,12,angles,[q,q],weights,normalize=False)
 
 
-def audit(scans,data):
+def audit(scans,data,alpha=.0125):
     means = []
     def frame(item,y):
         for pair,ref in zip(item["counts"],[1,1j,-1,-1j]):
@@ -41,7 +41,7 @@ def audit(scans,data):
             means.extend([(meter["count"],rate*abs(h)**2*energy+80),(meter["dark"],800)])
     passed = 0
     for c,mu in means:
-        a,b = _mean_interval(c,log(2*len(means)/.0125))
+        a,b = _mean_interval(c,log(2*len(means)/alpha))
         passed += int(a<=mu<=b)
     return passed,len(means)
 

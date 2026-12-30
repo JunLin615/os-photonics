@@ -3843,3 +3843,61 @@ actual instrument stability or establish a common witness.
 三个几何档均在第 5、6、7 区留下共四块未决。独立径向与角向
 积分覆盖 32 项扰动。这里不改变原四通道共同见证，也不能据此
 判定低计数、实际标定或真实受力。
+
+### A common point in region 7 / 第七区的共同见证
+
+Run `python benchmarks/slit_edge_witness.py` for the
+[registered replay](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8229479668)
+and [joint corner check](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8229510594).
+Reuse the frozen 532 nm sphere, cycle calibration and changed −i,
++1 and −1 commands from the drive comparison. Both −1 rows share a
+command. In region 7 child 4 the radius is 142.09999999980002 nm
+and the index is 1.500011353667883 + 0.010032754932892525i.
+The four direct scans use the same counterbeam for both detectors
+per scan. The second is the negative of the first. Neither is the
+independently calibrated −i cycle command.
+
+Both readout gains multiply observations. The frozen visible gain
+is 1.000499857554043 + 0.0003994622701961923i. Inverting the earlier
+annular transfer gives 1.0004794816691236 + 0.0003519056592650652i,
+inside its own 0.001 disk. At the high synthetic count scale the
+cycle, visible and annular raw means pass 178/178, 2536/2536 and
+336/336. Each group uses risk 0.05/6, divided equally among its
+means. This rechecks the original generating means with bounded
+complex discrepancies. The response profiles are fixed in normalized
+coordinates. The cycle and visible peaks before the 1e−7 margin
+are both about 9.829e−5. DOP853 and closed fields agree within 6e−15.
+
+At nominal edges the annular peak is 9.52835e−5. With the frozen gain
+the 0.001° corners pass 16/16 but the 0.01° corners only 2/16
+(maximum 1.09916e−4). Each corner separately admits an annular gain.
+Forcing the same gain on both detectors conflicts in rows 63 and 72
+at every tested graded corner for this candidate. The uniform control
+passes all 33 geometries. Disk intersections treat the input decimal
+fields as exact. Numerical integration and actual calibration errors
+are outside that exact arithmetic.
+
+For the graded case at 0.01°, requiring one annular gain across
+all 16 geometries fails even with independent visible gain. Rows
+1 and 27 conflict (zero-based corner-major order, then drive and
+port). At 0.001° the same test passes. The approximate gain returned
+at a 9.99e−5 disk boundary can exceed the budget by about 1e−16
+on floating-point replay, also at nominal edges. The script prints
+False for those replays. Solving again at 9.98e−5 gives a rounded
+gain passing the original budget. No continuous guarantee follows.
+
+At 1000 W/m² forward irradiance the graded and uniform-candidate
+forces are −1.39825 and −1.43025 in units of 1e−22 N on the first
+drive, +1.89018 and +1.92288 on the reversed drive. Both other
+drives give positive forces for both spheres. Orders 14 and 16
+differ by less than 1e−28 N. This witness shows a magnitude ambiguity.
+The force sign changes with illumination, with no same-drive sign
+reversal in this comparison.
+
+第七区第 4 子块的均匀球可同时解释渐变样品的原四通道、可见和
+环带合成计数。两路读出增益独立，冻结环带增益在 0.001° 的
+16 个角点全过，在 0.01° 仅过 2 项。后者逐角点另选环带增益
+都可行，但要求 16 组几何共用一个增益时第 1 和 27 行冲突。
+较小档十进制边界解转浮点后可能微超，另留 1e−7 后回代通过。
+两种球在同一照明下的力值不同、方向相同，前两束反向驱动使
+两球一起反号。限于该候选和离散几何，不代表真实测量。
