@@ -1840,3 +1840,37 @@ positive second sideband magnitude is 6.38e−7.
 遗漏频率。200 mW 下基波与二次项各十二项均分辨。600 mW、20% 的
 0.1 F0 及 60% 的两个频率迭代离开材料区间，均保留未决。分辨点的一阶
 近似均通过基波预算。未证明非线性稳定性。
+
+### Continuous film range / 膜内连续温区
+
+Pass the periodic result's `power_W` to `guided_range.film_range` with
+the same thermal model, bath and frequency. For a prescribed series this
+covers all film depths and phases. The symmetric heat operator lets a
+unit sheet at the observation depth replace the observer, integrated
+over each uniform source cell. A positive impulse response bounds each
+temperature coefficient by the top DC temperature rise due to absolute
+cell powers. Apply the heat equation to bound depth curvature by
+(C Σ |mΩ T_m| + Σ |q_m|)/k, with volumetric generation q and both
+frequency signs. Use Σ m² |T_m| at depth nodes for phase curvature.
+For each coordinate the linear interpolation error is at most the
+curvature bound times step squared divided by eight. Add the two errors
+since interpolation uses convex weights and subdivisions respect all
+source boundaries. A sample beyond the valid range gives `outside`,
+a contained envelope gives `inside`, otherwise `unresolved`. These
+bounds exclude rounding, missing harmonics and model errors.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226842315).
+After installation with NumPy and SciPy run `python -I tests/guided_range.py`
+and `python examples/guided_range.py`. The DC parabola and independent
+forced transfer matrices check the kernel. All nine computed synthetic
+12th-order sources stay within 300–320 K. Maximum interpolation margins
+are 0.004216 K and 0.000264 K at 1 and 4 subdivisions with 64 and
+256 phases respectively. Three 600 mW cases remain unresolved.
+
+将周期解的各层功率系数传入上述函数，沿用相同热模型、浴温和频率。
+以热互易的薄片积分求节点温升，以各阶功率绝对值的直流表面响应约束
+温升模，再按热方程约束每层内的深度二阶导数。节点相位二阶导数由
+傅里叶系数直接约束。两个方向分别取二阶导数界乘步长平方除八再相加。
+采样越限、包络全在温区内、其余未决分别报告。只覆盖给定谐波，不含
+舍入、遗漏频率和模型误差。九组合成截断热源全在温区内，粗细两档
+最大余量分别为 0.004216、0.000264 K。600 mW 三项仍未决。
