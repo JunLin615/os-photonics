@@ -480,3 +480,20 @@ rise and the discrete source first moment separately test the mapping
 and the heat solve. The finite grid conserves in-window heat but moves
 the centroid deeper, underestimating the rise by about 128, 32 and
 8 µK at 4, 8 and 16 cells.
+
+### Choosing depth resolution for the specified thermal window
+
+For a uniform grid the exact centroid shift within every cell of depth h
+is h × [1/2 − 1/u + 1/expm1(u)], u=αh. The expression in brackets grows
+monotonically from 0 to 1/2 since 2 sinh(u/2) > u for u>0. Replacing the
+continuous source by cell averages shifts the centroid away from the
+insulated entrance. Multiply by mapped_heat_W / (k × area) for the
+entrance temperature underestimate. This holds for uniform conductivity,
+one fixed temperature plane and the exponential source above.
+
+`plan(window,k_W_mK=1.,tolerance_K=1e-5)` in substrate_depth uses this
+monotonicity to find the first passing cell count up to 4096. The example
+predicts 10.477 µK at 14 and 9.127 µK at 15. Run the pinned thermal replay
+to test both. The budget covers only source averaging in the stated model.
+It excludes uncertainty in conductivity, optical inputs, thermal yield,
+solver roundoff and any temperature contribution beyond the window.
