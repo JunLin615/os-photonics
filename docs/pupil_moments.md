@@ -2733,3 +2733,29 @@ efficiencies invalidate the common-scale assumption.
 份额。以两个倒数变量作有理多边形裁剪。两色相互独立，参考份额
 半宽 .002。192 项均覆盖 +2 µW，仅最高计数档 64/64 判正。不可用于
 独立效率问题，参考净计数下界不为正时该接口不支持。
+
+### Reference drift / 参考尺度漂移
+
+Use os_photonics.paired_scale.average with two sample boxes, the same
+reference, reference_share and gain inputs, and a positive interval
+reference_scale for t=N_ref/N. Sample shares may now differ. Only
+the two samples must share N. The gain remains common within each color.
+For reference box [A,B] × [C,D] and share [a,b], the unknown scaled
+positive fraction tq lies in [Ay,By], [t−Dx,t−Cx] and [ta,tb].
+Hence t must exceed or equal each of Ay+Cx, Ay/b and Cx/(1−a) and
+be no greater than any of By+Dx, By/a and Dx/(1−b). Intersect all
+lower-to-upper inequalities including the supplied scale bounds. Split
+the resulting polygon at both samples' switches before optimizing their
+average. The method applies to positive scales and reference lower counts.
+
+Run `python benchmarks/scale_drift.py` for the
+[registered sensitivity test](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8237181849).
+All 960 reports cover +2 µW and the 3840 individual endpoints agree
+with independent six-variable LPs to within 1e−9. Only the 10¹⁰ dose
+with t fixed to one resolves a positive contrast (64/64). Allowing
+even ±0.0005 leaves none of these 64 resolved. This sensitivity does
+not by itself prove identical count laws.
+
+两个样品份额独立，同色样品共用尺度，参考与样品尺度比允许漂移。
+960 项均覆盖真值。最高计数档等尺度 64/64 判正，允许 ±0.0005 后
+0/64 判正。未决本身不能证明存在同分布反号。
