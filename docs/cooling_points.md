@@ -837,3 +837,5 @@ reaches only 1/24 and 0/24 at 64 on the two sets.
 恒温面奇反射，其余面偶反射。折回得到的是模态响应的等效体元权重，
 与逐点抵消瓦数合计才等于输入功率。恰在恒温面时取内部点的极限。
 此分解不能作为实际热沉积或浴面瞬时热流。对照沿用原温升目标。
+
+[Calibrate detector lifetime from a separate step / 独立阶跃标定](step_decay.md)
