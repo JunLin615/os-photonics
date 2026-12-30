@@ -109,5 +109,10 @@ def smooth_bound(*, thermal, length_m, frequency_Hz, modes, power_W, edges, pump
         info[key] = dict(status="local" if ok else "unresolved", gain=gain[j],
                          mean_K=mean[j], variation_K=variation[j], residual_K=residual,
                          error_K=residual/(1-gain[j]) if ok else None)
-    return dict(info, status="local" if any(info[k]["status"] == "local"
-                                          for k in ("uniform", "spatial")) else "unresolved")
+    accepted = [info[k]["error_K"] for k in ("uniform", "spatial") if info[k]["status"] == "local"]
+    if not accepted:
+        return dict(info, status="unresolved")
+    error = min(accepted)
+    power = np.asarray(defects)+extra+error*derivatives
+    rms = np.sqrt(widths @ (power**2))
+    return dict(info, status="local", error_K=error, rms_W=rms.tolist())
