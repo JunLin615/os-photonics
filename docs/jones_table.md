@@ -42,3 +42,40 @@ difference from order 13.
 绝对容差和共同的分束比容差。对偶间隙或分束误差超限时该量范围
 为空。其余加上模型与数值预算，仍依赖调用者提供的误差依据。
 算例直接用两截断阶的矩阵差作预算，只验证该差的传播。
+
+## Calibration at fixed total power / 定总功率标定
+
+Use `jones_probe.states(squared_norm=2)` for the 16 rows in input
+order. First excite each component separately. Then for each pair
+(i,j), i<j in lexicographic order, use equal powers with the second
+component at phase 0 then +π/2 relative to the first. Keep the same
+total incident irradiance throughout. For one observable call
+
+```python
+from os_photonics.jones_probe import recover
+estimate = recover(squared_norm=2, readings=readings, errors=errors)
+```
+
+Repeat for the four observable keys. Supply each matrix and
+operator_error to jones_table.export. Readings and absolute errors
+must be in the same units as the exported quantity. Each input is
+assumed exact. Divide by the squared norm and subtract the mean
+of the two corresponding diagonal readings to obtain the real and
+negative imaginary off-diagonal entries. Sum absolute error bounds
+and include coefficient conversion to floating point. The largest
+row sum bounds the Hermitian operator norm. This conservative bound
+requires no statistical independence, but cannot detect a common
+unknown bias from the 16 readings alone. No positivity is imposed.
+
+Run `python -I tests/jones_probe.py` and `python benchmarks/jones_probe.py`.
+In the [registered test](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234843044)
+the declared cases cover 48/48 matrices, 96/96 held readings and 144/144
+extremum pairs. With a common offset of 32 times the declared error
+the counts fall to 0/16, 0/32 and 0/48. These synthetic inputs use
+the same finite multipole model throughout.
+
+保持总功率固定，先分别只激励一个分量，再对字典序各对分量等功率
+激励，第二分量依次同相和超前四分之一周期。按量输入 16 个读数和
+硬误差，返回矩阵和谱范数误差上界，含系数转成浮点数时的舍入。
+假定入射态准确，不要求独立误差。合成对照中声明误差内全部覆盖，
+公共偏置达到声明误差 32 倍时全部漏覆盖。仍需独立校准偏置。
