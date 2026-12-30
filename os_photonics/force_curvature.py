@@ -86,7 +86,7 @@ def cubic(*, outer, inner, half_width, disk, analytic_force_N, minimum_N):
                 variation_N=variation/h, derivative_tail_N=derivative_tail/h)
 
 
-def derivative(*, nodes, values, half_width, disk, analytic_force_N):
+def derivative(*, nodes, values, half_width, disk, analytic_force_N, method="direct"):
     """Enclose the derivative of a real analytic function on the target interval.
 
     Give distinct scaled nodes in [-1,1] and Arb values at center+h*node.
@@ -107,7 +107,29 @@ def derivative(*, nodes, values, half_width, disk, analytic_force_N):
         u = abs(t)*q
         matrix.append([arb(1)]+[t**j for j in range(1, n)])
         rhs.append([value+arb(0, M*u**n/(1-u))])
-    coefficients = arb_mat(matrix).solve(arb_mat(rhs))
+    V = arb_mat(matrix)
+    direct = V.solve(arb_mat(rhs))
+    coefficients = direct
+    if method in ("inverse", "shared"):
+        inv = V.inv()
+        coefficients = inv*arb_mat(rhs)
+        if method == "shared":
+            if n > 20:
+                raise ValueError("use at most 20 nodes for shared powers")
+            data = []
+            for t, value in zip(nodes, values):
+                u = abs(t)*q
+                data.append([value+arb(0, M*u**20/(1-u))])
+            coefficients = inv*arb_mat(data)
+            # Each omitted power has one coefficient across all observations.
+            for degree in range(n, 20):
+                column = inv*arb_mat([[t**degree] for t in nodes])
+                for i in range(n):
+                    coefficients[i, 0] += arb(0, M*q**degree*abs(column[i, 0]))
+        if not all(coefficients[j, 0].overlaps(direct[j, 0]) for j in range(n)):
+            raise ArithmeticError("disjoint derivative enclosures")
+    elif method != "direct":
+        raise ValueError("unknown enclosure method")
     tail = M*q**n*(n-(n-1)*q)/(1-q)**2
     variation = tail+sum(j*abs(coefficients[j, 0]) for j in range(2, n))
     slope = coefficients[1, 0]
