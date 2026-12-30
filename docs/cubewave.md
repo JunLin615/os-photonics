@@ -611,3 +611,36 @@ mixture](shellgrid.md) at R=150 nm, 64 → 184 physical cells (16 → 46
 independent) give −4.1682 → −4.9523 × 10⁻²⁰ N. Relative errors against
 the sphere are still 48% and 38%. 输入完整几何，按材料张量和入射
 偏振校验对称性，求解后检查全部方程。网格误差仍大。
+
+### Axial torque / 轴向光力矩
+
+With vacuum force enabled, set `axial_torque:true` for a single ±z
+plane wave and at least six polar nodes. The axis is laboratory +z
+through coordinate zero, even for incidence from +z toward −z.
+Moving the object in x or y with origin_nm changes the lever arm.
+The new output is `momentum.axial_torque`.
+
+For exp(−iωt), replace the tested incident field E in the extinction
+functional by i ẑ × E, the generator of rotations acting on this
+plane wave. The resulting signed area is `extinction_nm2` inside the
+torque record. Expand scattered components in the rotating local
+θ,φ basis in exp(i m φ). Each channel carries total axial angular
+momentum m times its power divided by ω. The basis already rotates,
+so adding a separate spin recoil would double count. Integrate by
+the same polar rule as scattered power. `scattering_by_m_nm2` starts
+at `first_m` and increases by one. `scattered_nm2` is its m-weighted sum.
+Multiply the signed extinction minus this sum by I × 10⁻¹⁸ / ω for
+`torque_N_m`. Only the total object response is determined.
+
+The angular indicator adds the coarse/fine signed difference and
+Nyquist-weighted outer-bin powers at both resolutions. It contributes
+to the numerical status. It cannot exclude aliasing, especially for
+large lateral offsets, or bound shape errors. Check larger angular
+orders, grid refinement and changes of origin independently.
+
+Run `node tests/cubewave.cjs`. For one synthetic 20 nm cell with index
+1.5+0.01i at 532 nm and 1000 W/m², (x ± i y)/√2 gives opposite
+±4.00925 × 10⁻³¹ N m, matching ±absorbed power/ω in this discretization.
+For a dissimilar pair moved by +80 nm in y, check Δτz=−80 nm Fx.
+这两项分别检查圆偏振符号和力臂。结果依赖场离散，不能推断局部载荷，
+也不表示实际仪器表现。

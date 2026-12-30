@@ -309,3 +309,24 @@ for(let h=0;h<2;h++) {
     check(bad,'invalid mirror sector')
   }
 }
+
+{
+  const q={wavelength_nm:532,force_irradiance_W_m2:1000,axial_torque:true,pitch_nm:20,
+    polarization:[[1,0],[0,1],0],cells:[{ijk:[0,0,0],n:[1.5,.01]}]}
+  for(const sign of [-1,1]){
+    const r=wave({...q,polarization:[[1,0],[0,sign],0]})
+    const a=r.momentum.axial_torque
+    check(r.status==='computed','circular torque')
+    near(a.extinction_nm2,sign*r.extinction_nm2,1e-12)
+    near(a.scattering_by_m_nm2.reduce((s,v)=>s+v,0),r.scattering_nm2,1e-14)
+    near(a.scattering_by_m_nm2[sign-a.first_m],r.scattering_nm2,1e-14)
+    const omega=2*Math.PI*299792458/532e-9
+    near(a.torque_N_m*omega/(1e-15*r.absorption_nm2),sign,1e-11)
+  }
+  const pair={...q,pitch_nm:55,polar_nodes:16,
+    cells:[{ijk:[0,0,0],n:1.5},{ijk:[1,0,0],n:[2,.05]}]}
+  const a=wave(pair),b=wave({...pair,origin_nm:[0,80,0]})
+  check(a.status==='computed'&&b.status==='computed','translated torque')
+  const shift=b.momentum.axial_torque.torque_N_m-a.momentum.axial_torque.torque_N_m
+  near(shift/(-80e-9*a.momentum.force_N[0]),1,1e-9)
+}
