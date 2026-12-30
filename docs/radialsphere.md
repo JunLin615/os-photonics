@@ -596,3 +596,41 @@ errors. Both budgets give the same counts.
 须用实际权重再算下界。固定权重留出为 0/4，迁移后旧数据回放和新留出
 各 2/4，均未达整组要求。新留出在扩展预算下 385、390 nm 下界分别为
 0.00022322、0.00020630，420、425 nm 为零。零下界不能证明存在相容解。
+
+### Paired polarization design / 成对偏振设计
+
+```sh
+python -m os_photonics --python-example slit_pairs | python -m os_photonics.slit_pairs
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python benchmarks/slit_pairs.py
+```
+
+Use `os_photonics.slit_pairs.directions(**request)`. The geometry and
+uniform family follow slit_family. Supply pairs of counter and nominal
+angle_deg. Each produces weights in S1,S2 order. For nominal complex
+fields (x,y), start from (y,−x) normalized by |x|+|y|. Their dot product
+without conjugation vanishes for any common gain. Rotate the weights
+so their dot product with the pointing derivative is imaginary. Take
+the real projection. If the derivative projection vanishes use the
+initial direction. If both fields vanish the pair is unresolved.
+Real mixtures of these directions preserve first-order cancellation.
+The index entry is a complex coefficient to multiply by a unit disk
+variable before taking the real part. Radius is a real coefficient
+for a normalized interval. Always pass the final weighted observations
+through slit_family.bound to account for nonlinear and differential terms.
+
+The [synthetic design](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8222894274)
+uses simulated gradient 0.001, ±i and 15° increments. A linear program
+selects up to four pairs using a box around the complex index disk.
+A separate radial solver supplies observations after selection.
+The smaller 0.0008 gradient tests sensitivity to a design mismatch.
+Neither comparison is a measurement.
+
+按每个角度的均匀球标称复振幅构造权重，使共用增益项为零，并把指向
+一阶变化转到虚轴后取实部。全零场未决。混合权重应为实数，最终仍须
+用实际读数复算下界。程序以引擎模拟设计，独立径向传播作数值对照。
+
+Both gradients exclude **0/4** at 430, 435, 440 and 445 nm. The largest
+lower bound among these lines is 0.00002259, below 0.0001. The 420 and
+425 nm diagnostics are also unresolved. All solver differences stay
+below 4.78e−11 in this check. 两种梯度均未通过整组要求，数值对照
+吻合并不能证明可区分，亦未构造出相容解。
