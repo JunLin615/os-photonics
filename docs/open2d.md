@@ -505,3 +505,35 @@ resolution. With fill the previously unresolved 5 nm case converges in
 
 即使线性系统已收敛，TE 散射宽度的两法差异相较 10 nm 反而增大。
 TM 吸收宽度差降至约 0.00253 nm。仍需独立判断边界截断与格距误差。
+
+### Outgoing lattice channels / 离散半空间出射谱
+
+With substrate_n, set escape_panels to a positive integer (e.g. 3) for
+the optional escape result. It uses the solved contrast sources but
+evaluates their radiation on an infinite lattice with a bare interface.
+This is independent of the contour-flux readout. Any PML feedback already
+present in the contrast sources remains. Require substrate wavenumber
+times pitch below 2. Use the same benchmark command as above.
+
+For receiver medium ratio m define q=2 sin(ξ/2)/(k h) and
+ζ=2 asin(k h √(m²−q²)/2). Test the source against reciprocal unit
+incidence from that medium at −ξ. In the upper evanescent region
+use the decaying exponential. The outgoing discrete Green factor is
+i/(2s sin ζ), and a unit outgoing plane wave carries s sin ζ in bond
+flux. Thus a source overlap F contributes
+|F|² dξ/(8πk s sin ζ). Split the integral at |q|=1. On each sign use
+|q|=sin θ below 1, and |q|=√(1+(m²−1)sin²θ) above it. These are lattice
+coordinates. The supercritical part propagates only in the substrate.
+change_nm compares one and two times the requested panel count.
+
+For a unit point source on a matched infinite square lattice the imaginary
+part of the on-site Green function below the first saddle is
+1/[4 AGM(1,1−(k h)²/4)]. The independent arithmetic-geometric mean
+test at k h=0.8 gives 0.27225501139, compared with k times the integrated
+width. A continuum factor of 1/4 would miss this check.
+
+在 20 nm 合成条纹上仅把 PML 从 10 格增加到 15 格，出射积分减去轮廓通量的
+绝对差，TE 从 0.000218 降至 0.000017 nm，TM 从 0.000188 降至 0.000017 nm。
+10 nm 时 TE 的上方、下方普通和超临界截面约为 0.05339、0.10327、0.08477 nm，
+与独立积分方程各差不到 0.0002 nm。TM 最大差仍约 0.00237 nm。出射积分与
+轮廓的差异用于诊断截断影响，不能作为连续解误差上界。

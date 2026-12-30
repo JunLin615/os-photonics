@@ -7,13 +7,18 @@ def case(n, pol, gap=0):
                 wavelength_nm=532, polarization=pol, gap_nm=gap)
 
 with session() as run:
+    spectrum = {}
     def lattice(n, pol, gap=0, pml=10, pad=5, **changes):
-        q = dict(case(n,pol,gap),task="open2d",pml_cells=pml*n,padding_cells=pad*n)
+        q = dict(case(n,pol,gap),task="open2d",escape_panels=3,pml_cells=pml*n,padding_cells=pad*n)
         q.update(changes)
         result = run(q)["result"]
         assert result["status"] == "converged", result
         assert abs(result["background"]["balance_error"]) < 1e-12
         assert abs(result["flux_balance_error_nm"]) < 1e-7
+        branch = result["escape"]
+        assert branch["change_nm"] < 1e-8
+        if not gap and pad == 5 and "indices" not in changes:
+            spectrum[n,pml] = branch
         if changes.get("extra_fill"):
             print("Extra band",pol,20/n,result["iterations"],result["relative_residual"])
         return result["flux_scattering_nm"], result["absorption_nm"]
@@ -24,6 +29,13 @@ with session() as run:
             q["tm_cell"] = "square"
         ref = run(q)["result"]
         assert ref["status"] == "computed"
+        if not gap:
+            widths = spectrum[n,10]
+            diff = max(abs(widths[key]-ref[key])
+                       for key in ["upper_nm","ordinary_nm","supercritical_nm"])
+            print("Branches",pol,20/n,widths,diff)
+            if n == 2:
+                assert diff < (.0002 if pol == "TE" else .0025)
         return ref["scattering_nm"], ref["absorption_nm"]
 
     for pol in ("TE","TM"):
@@ -41,6 +53,7 @@ with session() as run:
         print("Supported fine",pol,fine,independent)
         assert max(abs(a-b) for a,b in zip(fine,independent)) < .006
         wide = lattice(1,pol,pml=15)
+        assert abs(spectrum[1,15]["minus_flux_nm"]) < .1*abs(spectrum[1,10]["minus_flux_nm"])
         padded = lattice(1,pol,pad=9)
         print("Boundary checks",pol,lattice(1,pol),wide,padded)
         bare = lattice(1,pol,indices=[[1,1,1]])
