@@ -1826,3 +1826,62 @@ span zero. Numerical synthetic tests only.
 15 项名义对照。另设周期偏差，在所有标定和留出线恰为零，却违反
 1.25 的曲率上界。两种积分核对偏移 −444.354 ppm，较高两档
 n≥64 时共 6/15 反号，其余跨零。合成反例，未证仪器曲率或曝光可行性。
+
+### Independent finite bandwidth / 独立有限带宽标定
+
+```sh
+python benchmarks/pupil_channel_band.py
+python benchmarks/pupil_channel_band.py --export | python -m os_photonics.pupil_channel_hats
+```
+
+The [registered comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8229726419)
+uses the same synthetic periodic error and science counts as above.
+One experiment measures rectangular line averages over widths
+of 1/16, 1/2, 1 and 4 periods (one period is 0.046875 nm). For each
+state center seven lines on multiples of 1/4 from −0.75 to 0.75,
+and keep x=33/512 separate. A conflict means a marginal count
+interval excludes the nominal **band average**. This test can
+reject a specified response without estimating a correction.
+For both experiments check 16-node Gauss quadrature on panels
+at most one period long against integration by parts at 60 digits.
+
+The second experiment uses four known hat spectra on each state,
+spanning 16 nm at the ends and 32 nm inside, plus a tail standard.
+Each experiment divides its own expected net calibration budget
+evenly among its pairs. Use pupil_channel_hats.solve with the smooth
+input format, omitting curvature. Set matched_hats only for known
+normalized piecewise linear hats on the given knots after throughput
+compensation. Replace x and split by hat (zero-based knot index or
+null for the fixed tail). Supply peak_error as an independent bound
+on absolute core contrast error or null for the passive limit 2.
+The nominal source is exactly a weighted sum of the standards.
+Weight their count intervals by the corresponding nominal masses,
+subtract the designed nominal contrast, and allow maximum times
+peak_error times core mass for source modulation. No curvature
+bound enters. Use contrast_error only for outer_only and add the
+two risks. A consistent average cannot establish a peak bound.
+
+At 10⁸ total none of the rectangular standards detected the comb.
+At 10¹⁰ the four widths gave 0, 10, 15, 15 conflicts out of 16
+core lines including 0, 1, 2, 2 of two held. At 10¹² these became
+0, 16, 16, 16 with 0, 2, 2, 2 held. All nominal controls remained
+compatible. All 12 hat intervals covered the true synthetic error
+and power. Only 10¹² with the 0.002 peak assumption resolved both
+signs correctly (positive for both nominal and comb cases). The
+comb result was +1.04 to +24.70 µW. With only passivity, all
+intervals crossed zero. Ideal independent spectra, accurate
+wavelengths and known compensation remain unverified.
+
+沿用周期盲区合成例。矩形线按 1/16、1/2、1、4 个周期的满宽积分，
+一周期 0.046875 nm。与名义带内平均值冲突的核心线共 16 条中，
+总净计数 10⁸ 全部未检出，10¹⁰ 各 0、10、15、15 条，10¹² 各
+0、16、16、16 条。名义对照均未误报。这一步仅检验失配。
+
+另用两态各四条已知归一帽形谱和一条尾线。沿用平滑输入，删除
+curvature，以 hat 取代 x 和 split，填从零计的结点索引，尾线为 null。
+确认独立补偿后与名义帽函数匹配才给 matched_hats=true。按名义质量
+加权对比度区间，减去设计对比度，加上最大调制乘核心质量乘峰值偏差。
+peak_error 未知时给 null，采用被动上限 2。仅在 outer_only 时传递
+有符号偏差并累加两项风险。12 项全覆盖，只有 10¹² 且另证 0.002
+峰值界时两组均判正，周期例约 +1.04 至 +24.70 µW。仅被动时全跨零。
+未验证实际谱形、波长、补偿和峰值上限。
