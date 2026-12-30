@@ -50,6 +50,42 @@ def absorption(*, source, incident_W, jones, stack, edges_nm):
                 closure_W=fsum([returned,coating,*bins,tail,-incident_W]))
 
 
+def _shift(alpha, size):
+    # Conditional exponential centroid inside any cell, subtracted
+    # from its midpoint. Series avoids subtracting two large terms.
+    u = alpha*size
+    if u<.05:
+        return size*u*(1/12-u*u*(1/720-u*u/30240))
+    return size*(.5-1/u+(1/expm1(u) if u<50 else 0.))
+
+
+def plan(window, *, k_W_mK, tolerance_K):
+    """Choose a grid for the 1D insulated entrance / fixed exit temperature model."""
+    if not all(type(v) in (float,int) and isfinite(v) and v>0 for v in (k_W_mK,tolerance_K)):
+        raise ValueError("positive conductivity and temperature error budget required")
+    grid = window["grid"]
+    x,y,dz = grid["spacing_m"]
+    length = dz*grid["shape"][2]
+    alpha = window["optical"]["decay_per_nm"]*1e9
+    slope = window["mapped_heat_W"]/(k_W_mK*x*y)
+    if not isfinite(slope*length):
+        raise ValueError("unresolved temperature scale")
+    def bias(n):
+        return slope*_shift(alpha,length/n)
+    lo,hi = 0,4096
+    if bias(hi)>tolerance_K:
+        return dict(status="unresolved",limit_cells=hi,bias_K=bias(hi))
+    while hi-lo>1:
+        mid = (lo+hi)//2
+        if bias(mid)<=tolerance_K:
+            hi = mid
+        else:
+            lo = mid
+    return dict(status="resolved",cells=hi,bias_K=bias(hi),
+                previous_bias_K=bias(lo) if lo else None,
+                entrance_rise_K=slope*(length/2+_shift(alpha,length)))
+
+
 def slab(case, *, width_m, depth_nm, cells, heat_fraction, conversion_source):
     """Uniform square patch, specified fraction thermalized inside the window only."""
     if not (type(cells) is int and 1<=cells<=4096 and
@@ -69,7 +105,8 @@ def slab(case, *, width_m, depth_nm, cells, heat_fraction, conversion_source):
     grid = dict(frame="bench",origin_m=[0.,0.,0.],shape=[1,1,cells],
                 spacing_m=[width_m,width_m,dz],generation_W_m3=loads)
     covered = fsum(out["bins_W"])
-    return dict(optical=out,conversion_source=conversion_source,heat_fraction=heat_fraction,
+    shift = _shift(out["decay_per_nm"]*1e9,dz)
+    return dict(centroid_shift_m=shift if covered*heat_fraction else None,optical=out,conversion_source=conversion_source,heat_fraction=heat_fraction,
                 mapped_heat_W=covered*heat_fraction,other_in_window_W=covered*(1-heat_fraction),
                 grid=grid)
 

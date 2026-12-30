@@ -227,3 +227,19 @@ for count in [4,8,16]:
 assert abs(exact-.0115557818224)<1e-11 and 0<errors[-1]<8.1e-6
 assert all(3.9<a/b<4.1 for a,b in zip(errors,errors[1:]))
 print("Substrate thermal window",window["mapped_heat_W"],loss["tail_W"],exact,errors)
+
+# Predict a grid from the known source distribution, then independently
+# solve the two neighboring choices on either side of the budget.
+from os_photonics.substrate_depth import plan
+choice = plan(window,k_W_mK=1.,tolerance_K=1e-5)
+assert choice["cells"]==15 and abs(choice["entrance_rise_K"]-exact)<1e-13
+for n,key in [(14,"previous_bias_K"),(15,"bias_K")]:
+    candidate = slab(sub_case,width_m=1e-4,depth_nm=500,cells=n,
+                     heat_fraction=1.,conversion_source="synthetic complete local thermalization")
+    field = physics(dict(kind="thermal",grid=dict(candidate["grid"],k_W_mK=1.,
+                         faces={"z+":{"temperature_K":300.}})))
+    observed = exact-(field["temperature_K"][0]-300)
+    assert abs(observed-choice[key])<1e-10
+    assert (observed<=1e-5)==(n==15)
+assert plan(window,k_W_mK=1.,tolerance_K=1e-15)["status"]=="unresolved"
+print("Window plan",choice)
