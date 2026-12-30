@@ -93,3 +93,23 @@ fails({...request,stack:{...stack,angle_deg:60,incident_n:2}});
     fails({...q,fan:{...q.fan,rays}});
   }
 }
+
+{
+  const q={"task":"pulse","stack":{"substrate_n":1,"polarization":"s"},"omega0_rad_fs":3,"domega_rad_fs":0.07853981633974483,"amplitudes":[[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0]],"gates_fs":[[17.5,22.5]],"fan":{"source":"synthetic ±1","x_nm":250,"rays":[{"kx_rad_um":6.283185307179586,"weight":1},{"kx_rad_um":-6.283185307179586,"weight":1}]}};
+  const fraction=r=>r.fan.received.energy_J_m/r.incident.energy_J_m;
+  const dark=pulse(q);
+  if(dark.fan.status!=="dark_or_unresolved")throw Error("unresolved null");
+  near(fraction(dark),0,1e-28);
+  const shifted=pulse({...q,fan:{...q.fan,x_nm:251}});
+  near(fraction(shifted),Math.sin(2*Math.PI/1000)**2);
+  const a=Math.asin(2*Math.PI*299.792458/3000)*180/Math.PI;
+  const rays=[a,-a].map(angle_deg=>({angle_deg,weight:1}));
+  const fixed=pulse({...q,fan:{...q.fan,rays}});
+  let expected=0;
+  for(let k=-8;k<8;k++)expected+=Math.sin(k*Math.PI**2/240)**2/16;
+  near(fraction(fixed),expected);
+  for(const bad of [[rays[0],q.fan.rays[0]],[{...rays[0],kx_rad_um:1}],
+                    [{weight:1,kx_rad_um:9}]]){
+    fails({...q,fan:{...q.fan,rays:bad}});
+  }
+}

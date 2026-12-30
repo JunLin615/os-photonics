@@ -2077,3 +2077,13 @@ fan = plane["fan"]
 assert plane["transmitted"]["peak_time_fs"]==5 and fan["received"]["peak_time_fs"]==20
 assert abs(fan["received"]["energy_J_m"]/plane["incident"]["energy_J_m"]-.625)<1e-12
 print("Translated angular mode",fan["received"]["peak_time_fs"],fan["received"]["gates"])
+
+grating_fan = {"task":"pulse","stack":{"substrate_n":1,"polarization":"s"},"omega0_rad_fs":3,"domega_rad_fs":0.07853981633974483,"amplitudes":[[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0]],"gates_fs":[[17.5,22.5]],"fan":{"source":"synthetic ±1","x_nm":250,"rays":[{"kx_rad_um":6.283185307179586,"weight":1},{"kx_rad_um":-6.283185307179586,"weight":1}]}}
+null = solve(grating_fan)["result"]
+assert null["fan"]["status"]=="dark_or_unresolved"
+center_angle = math.degrees(math.asin(2*math.pi*299.792458/3000))
+rays = [dict(angle_deg=a,weight=1) for a in (center_angle,-center_angle)]
+frozen = solve(dict(grating_fan,fan=dict(grating_fan["fan"],rays=rays)))["result"]
+leak = frozen["fan"]["received"]["energy_J_m"]/frozen["incident"]["energy_J_m"]
+assert abs(leak-.03556647680363)<1e-12
+print("Frozen angle leakage",leak)
