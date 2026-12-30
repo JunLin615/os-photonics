@@ -53,12 +53,13 @@ def _energy(port,power,risk,source,moments):
 def solve(*,source,readings,forward,backward,pilots,edges,alpha,matched,flat_bins,
           ideal_steps,stationary,independent_poisson,shared_blank=True,field_margin=0.,
           annuli_deg=None,ramps=None,annular_power=None,legendre=(),drive=None,radial_envelope=None,
-          pool_energy=False,**scan):
+          pool_energy=False,pixel_masks=None,**scan):
     """All counts use ideal balanced quadratures and calibrated dimensionless units."""
     if type(shared_blank) is not bool or _real(field_margin)<0:
         raise ValueError("expected shared_blank boolean and nonnegative field margin")
     n = len(readings)
-    cells = 4*n*(len(edges)-1+int(not flat_bins))
+    count = len(pixel_masks) if pixel_masks is not None else len(edges)-1
+    cells = 4*n*(count+int(not flat_bins))
     if ramps is not None and (annuli_deg is None or set(ramps)!={"forward","backward"}
                               or "annular_moments" in scan):
         raise ValueError("expected two independent annular ramp frames")
@@ -80,7 +81,7 @@ def solve(*,source,readings,forward,backward,pilots,edges,alpha,matched,flat_bin
     result = calibrate_pixels(source=source,edges=edges,pilots=pilots,alpha=cells*risk,
                               ideal_steps=ideal_steps,stationary=stationary,
                               independent_poisson=independent_poisson,matched=matched,
-                              flat_bins=flat_bins,pool_energy=pool_energy)
+                              flat_bins=flat_bins,pool_energy=pool_energy,pixel_masks=pixel_masks)
     if result["status"]!="bounded":
         return result
     base = dict(source=source,alpha=alpha,allocations=allocations,calibration=result)

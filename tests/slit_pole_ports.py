@@ -107,12 +107,12 @@ w = [.2955242247147529,.2692667193099963,.219086362515982,
 disks = [dict(center=[.1,0],radius=0.),dict(center=[0,.04],radius=0.)]
 for sign in (-1,1):
     row,errors = _basis(7,[15,64],sign,disks,1.1)
-    a,b = cos(radians(15)),cos(radians(64))
+    left,right = cos(radians(15)),cos(radians(64))
     for m,v in enumerate(row):
         z = 0j
         for x,t in zip(u,w):
             for r in (x,-x):
-                arg = sign*(a+b+(a-b)*r)/2
+                arg = sign*(left+right+(left-right)*r)/2
                 H = 1+.3*r+.2j*(3*r*r-1)/2+.5j*(5*r**3-3*r)/2
                 z += t*H*cos(m*acos(arg))/2
         assert abs(v-z)<=errors[m]+2e-14
@@ -159,3 +159,28 @@ assert lo<=truth<=hi
 assert solve(**dict(case,flat_bins=False))["status"]=="unresolved"
 measured[1]["S2_power"] = power(1,.9)
 assert solve(**test)["status"]=="incompatible"
+
+# A full-slit linear response has Legendre moments 1, s/3, 0.
+for count in (2,3):
+    rows = []
+    frames = []
+    h = radians(3.)
+    from math import sin
+    for i,t in enumerate(nodes(3)):
+        row,pilot = dict(angle_deg=t),dict(angle_deg=t)
+        for j,key in enumerate(("S1","S2")):
+            s = .2j*(-1)**(i+j)
+            mu = cos(radians(t))*sin(h)/h+s*sin(radians(t))*(cos(h)-sin(h)/h)/h
+            row[key] = frame(a+b*mu if j==0 else b+a*mu)
+            pilot[key] = [frame(v) for v in (1,s/3,0)[:count]]
+            pilot[key+"_power"] = power(1,1+abs(s)**2/3)
+        rows.append(row)
+        frames.append(pilot)
+    q = dict(case,flat_bins=False,pilots=frames,edges=None,readings=rows,
+             pixel_masks=[0.]*count,half_deg=3.)
+    out = solve(**q)
+    lo,hi = out["force"]["conditional_N"]
+    assert lo<=truth<=hi
+    assert abs(out["force"]["center_N"]-truth)<hi-lo
+    wider = solve(**dict(q,pixel_masks=[.001]*count))["force"]["conditional_N"]
+    assert wider[0]<=lo<=hi<=wider[1]

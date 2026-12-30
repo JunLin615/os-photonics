@@ -39,9 +39,49 @@ def calibrate(*,source,angles,edges,pilots,power,alpha,ideal_steps,stationary,in
                 response=dict(edges=edges,weights=[weights for _ in angles],bin_errors=errors,energy_upper=upper))
 
 
+def _polynomial(angles,half_deg,motion,n,weights,errors,caps):
+    """Propagate full-slit Legendre pilots using a Taylor remainder in L2."""
+    if (errors is None or len(errors) not in (2,3) or any(_real(v)<0 for v in errors)
+            or len(weights)!=len(angles) or any(len(w)!=len(errors) for w in weights)):
+        raise ValueError("expected two or three slit moments per pixel")
+    upper = caps if isinstance(caps,list) else [caps]*len(angles)
+    if len(upper)!=len(angles) or any(_real(v)<0 for v in upper):
+        raise ValueError("expected one energy cap per pixel")
+    B = []
+    costs = [0.]*n
+    for t,row,E in zip(angles,weights,upper):
+        values = [complex(*_pair(w)) for w in row]
+        if _projected(values,errors)>E:
+            raise ValueError("pixel moments exceed energy")
+        basis = []
+        for m in range(n):
+            u,v = radians(m*t),radians(m*half_deg)
+            factors = [cos(u),-v*sin(u)]
+            rem = v*v/(2*sqrt(5))
+            if len(errors)==3:
+                factors[0] *= 1-v*v/6
+                factors.append(-v*v*cos(u)/3)
+                rem = v**3/(6*sqrt(7))
+            basis.append(sum(f*w for f,w in zip(factors,values)))
+            cost = fsum(abs(f)*e for f,e in zip(factors,errors))+sqrt(E)*rem
+            costs[m] = max(costs[m],cost)
+        B.append(basis)
+    mass = sqrt(max(upper))
+    angular = [e+radians(m*motion)*mass for m,e in enumerate(costs)]
+    return B,dict(mass_bound=mass,radius=None,mode_errors=angular,kernel_errors=costs)
+
+
+def _projected(values,errors):
+    return fsum((2*j+1)*max(0.,abs(v)-e)**2 for j,(v,e) in enumerate(zip(values,errors)))
+
+
 def _operator(angles,half_deg,motion,order,/,*,edges,weights,radius=None,bin_errors=None,energy_upper=None,flat_bins=False):
     """Return the nominal angular response and per-mode error bounds."""
     n = len(angles) if order is None else order+1
+    if edges is None:
+        if flat_bins is not False or radius is not None or energy_upper is None:
+            raise ValueError("full-slit moments require energy only")
+        return _polynomial(angles,half_deg,motion,n,weights,bin_errors,energy_upper)
     if (not 2<=len(edges)<=257 or edges[0]!=-1 or edges[-1]!=1
             or any(_real(a)>=_real(b) for a,b in zip(edges,edges[1:]))
             or len(weights)!=len(angles)
@@ -208,14 +248,22 @@ def _pointing(angles,terms,growth,calibration,edges,weights,h,common,individual)
 
 
 def calibrate_pixels(*,source,edges,pilots,alpha,ideal_steps,stationary,
-                     independent_poisson,matched,flat_bins,pilot_margin=0.,pool_energy=False):
+                     independent_poisson,matched,flat_bins,pilot_margin=0.,pool_energy=False,pixel_masks=None):
     """Per-angle and polarization calibration, with flat bins or local energy."""
     from .slit_energy import monitor
     from .slit_reference import _disk
-    bins = len(edges)-1
+    if pixel_masks is not None:
+        if (edges is not None or flat_bins or len(pixel_masks) not in (2,3)
+                or any(_real(v)<0 for v in pixel_masks)):
+            raise ValueError("use full-slit mask errors with energy and no edges")
+        bins = len(pixel_masks)
+    else:
+        if edges is None or not 2<=len(edges)<=257 or edges[0]!=-1 or edges[-1]!=1 or any(
+                _real(a)>=_real(b) for a,b in zip(edges,edges[1:])):
+            raise ValueError("invalid pixel edges")
+        bins = len(edges)-1
     n = len(pilots)
-    if (not 1<=bins<=256 or not 2<=n<=65 or edges[0]!=-1 or edges[-1]!=1
-            or any(_real(a)>=_real(b) for a,b in zip(edges,edges[1:]))
+    if (not 2<=n<=65
             or not 4*n*bins*1e-12<=_real(alpha)<1 or _real(pilot_margin)<0):
         raise ValueError("invalid detector grid, margin or risk")
     angles = [row["angle_deg"] for row in pilots]
@@ -253,7 +301,13 @@ def calibrate_pixels(*,source,edges,pilots,alpha,ideal_steps,stationary,
                     return meter
                 energy[channel].append(meter["energy"])
                 local = [e+pilot_margin for z,e in disks]
-                if _energy(edges,weights[-1],local,meter["energy"][1])<0:
+                cap = meter["energy"][1]
+                if pixel_masks is not None:
+                    local = [e+sqrt(cap)*a for e,a in zip(local,pixel_masks)]
+                    residual = cap-_projected([z for z,e in disks],local)
+                else:
+                    residual = _energy(edges,weights[-1],local,cap)
+                if residual<0:
                     return dict(status="incompatible",reason="pixel means exceed measured power")
                 errors = [max(x,y) for x,y in zip(errors,local)]
         if flat_bins:

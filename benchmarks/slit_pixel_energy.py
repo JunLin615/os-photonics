@@ -11,7 +11,7 @@ def integrate(angles,weights,slope,radius,g,counter,L,n):
     return np.einsum("ijuk,ikj,u->ik",y,weights,(1+1j*slope*u)*w/2)
 
 
-def challenge():
+def captures():
     rng = np.random.default_rng(761286)
     def frame(v,N):
         raw = [[int(rng.poisson(N*abs(v+s*r)**2/2+d)) for s,d in ((1,40),(-1,70))]
@@ -52,25 +52,30 @@ def challenge():
                     pilots.append(pilot)
                     rows.append(row)
                 args.update(readings=rows,edges=np.linspace(-1,1,n+1).tolist())
-                for mode in ("flat","pooled","local"):
-                    frames = pilots
-                    if mode=="flat":
-                        frames = [{k:v for k,v in r.items() if not k.endswith("_power")} for r in pilots]
-                    result = ports(**dict(args,pilots=frames,flat_bins=mode=="flat",pool_energy=mode=="pooled"))
-                    energy = result["calibration"].get("energy")
-                    calibrated = False if not energy else all(
-                        lo<=E[i,c]<=hi for c,key in enumerate(("S1","S2"))
-                        for i,(lo,hi) in enumerate(energy[key]))
-                    out = result["force"]
-                    poles = out.get("point_disks")
-                    covered = bool(poles) and all(abs(complex(*poles[key]["center"])-v)<=poles[key]["radius"]
-                                                  for key,v in zip(("forward","backward"),x))
-                    if "conditional_N" not in out:
-                        print(radius,g,N,slope,n,mode,good,calibrated,covered,out["status"],out["reason"])
-                        continue
-                    lo,hi = out["conditional_N"]
-                    print(radius,g,N,slope,n,mode,good,calibrated,covered,lo<=force<=hi,
-                          hi< -1e-28 or lo>1e-28,hi-lo,lo,hi,force)
+                yield args,pilots,radius,g,N,slope,n,good,E,x,force,weights
+
+
+def challenge():
+    for args,pilots,radius,g,N,slope,n,good,E,x,force,weights in captures():
+        for mode in ("flat","pooled","local"):
+            frames = pilots
+            if mode=="flat":
+                frames = [{k:v for k,v in r.items() if not k.endswith("_power")} for r in pilots]
+            result = ports(**dict(args,pilots=frames,flat_bins=mode=="flat",pool_energy=mode=="pooled"))
+            energy = result["calibration"].get("energy")
+            calibrated = False if not energy else all(
+                lo<=E[i,c]<=hi for c,key in enumerate(("S1","S2"))
+                for i,(lo,hi) in enumerate(energy[key]))
+            out = result["force"]
+            poles = out.get("point_disks")
+            covered = bool(poles) and all(abs(complex(*poles[key]["center"])-v)<=poles[key]["radius"]
+                                          for key,v in zip(("forward","backward"),x))
+            if "conditional_N" not in out:
+                print(radius,g,N,slope,n,mode,good,calibrated,covered,out["status"],out["reason"])
+                continue
+            lo,hi = out["conditional_N"]
+            print(radius,g,N,slope,n,mode,good,calibrated,covered,lo<=force<=hi,
+                  hi< -1e-28 or lo>1e-28,hi-lo,lo,hi,force)
 
 
 if __name__=="__main__":
