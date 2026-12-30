@@ -949,3 +949,44 @@ The uncorrected control is descriptive only.
 剩平均响应。相同标签共用平均响应和参考零偏，按组分配风险，复投影区间
 旋转后再除以正增益。不能用于相移间距误差、响应漂移或饱和。合成两档
 共用校准时均通过方向判据，允许四路独立校准时均未决。
+
+### Counter-beam amplitude imbalance / 反向振幅失配
+
+Both slit_direction and slit_counts accept common_amplitude_error A in
+[0,1), default zero. Multiply every counter amplitude including the force
+trial by (1+a) exp(iφ), |a| ≤ A and |φ| ≤ common_phase_deg converted to
+radians. For a nonzero allowance use nominal force counter ±i. This is
+an electric amplitude tolerance. The power ratio is (1+a)².
+
+Write F₀ for the forward-only force and Fq for nominal quadrature force.
+The exact signed force becomes
+
+    [1−(1+a)²] F₀ + (1+a) cos(φ) Fq.
+
+The same normalized a enters the slit projection and the force. Retain
+its signed first-order terms in the conditional bound. Charge the
+products with material variation, the quadratic imbalance and phase
+remainder to illumination_N. The reported phase_cost includes the
+amplitude-phase cross term and amplitude times field uncertainty.
+
+[Fixed projection test](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8223528118).
+Run `OPENBLAS_NUM_THREADS=1 python benchmarks/slit_imbalance.py`.
+Nominal observations give negative conditional upper limits for A=1e−5
+with either zero or 0.01° phase allowance. At 1e−4 and 1e−3 all four
+limits cross zero. The additional synthetic observations from a=−3e−5
+and φ=+0.005° admit a uniform candidate but leave direction unresolved
+at A=1e−4 and 0.01°. Independent force decomposition differs by less
+than 1.41e−34 N in this check.
+
+[Additional witness search](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8223556944).
+Run `OPENBLAS_NUM_THREADS=1 python benchmarks/slit_bias.py`.
+For the original four readings and a=−0.001, even a shared angle
+offset of +0.0157276° allows a uniform candidate with **positive**
++4.78754e−23 N and largest amplitude error 6.339e−5 or less.
+At −0.0001 the proposed positive witness misses the amplitude threshold.
+No minimum imbalance is established.
+
+共用振幅误差也改变力，不能只作接收标定。反向振幅相对容差 1e−5 时
+标称两组均能判负，1e−4 和 1e−3 时未决。新合成留出有相容候选但未能
+判负。事后反号搜索在 −0.001 找到正力候选，−0.0001 的候选振幅超限。
+仅涉及四项振幅读数，不把力当成拟合数据。
