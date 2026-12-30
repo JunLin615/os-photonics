@@ -254,3 +254,25 @@ print(solve(dict(sample,integral=True))["result"]["volume"]["total_W"])
 总吸收率约 0.2464684。单振子退化为单轴介质，反转振子方向或将其
 拆分成两个同频半强度振子不改变复振幅。执行 `node tests/oblique.cjs`
 及安装后的 `python tests/smoke.py`。没有真实光谱拟合或域外外推。
+
+For `oblique`, set both `excitation.integral` and
+`excitation.oscillator_integrals` true. In every oriented layer
+`profile.layers[i].oscillator_A` gives incident power fractions in term
+order. `partition_error` subtracts volume_A from their sum. Project the
+field of the **complete stack** onto one oscillator at a time before forming
+the dissipated power and doubling the segment. Deleting oscillators would
+also change the internal field. This decomposition depends on the supplied
+material model. Coincident axes and resonances can share strength without
+affecting external scattering.
+
+```python
+for wl in (532, 620):
+    result = solve(dict(sample["stack"], task="oblique", wavelength_nm=wl,
+        angle_deg=35, excitation=dict(source="synthetic", jones=[[1,0],[0,0]],
+        intervals=8, integral=True, oscillator_integrals=True)))["result"]
+    print(wl, result["profile"]["layers"][0]["oscillator_A"])
+```
+
+沿用上例，532 nm 时第一项吸收约占入射功率的 16.981%，620 nm 时
+第二项占 14.752%。安装检查另用 128 段辛普森求积核对每项。
+分量依据给定模型定义，不表示仅从反射和透射就能辨识各微观损耗。
