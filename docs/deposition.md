@@ -1181,3 +1181,28 @@ point error and are not machine certificates.
 
 解析余项仅约束精确算术下的积分离散误差。实算差异已超过部分极小的
 余项，不能将其当作包含舍入的保证。仍采用局部平面波和固定光斑配对。
+
+### Unknown association at common depth / 共用厚度下的未知配对
+
+`plate_coupling.compare` accepts up to eight line pairs, each prepared
+for the full incident power of that line at the left and right spots
+separately. The first is the target. powers and left_power are incident
+marginals in the same units. left_bounds are per-line fractions. Supply
+exact decimals as strings when an equality is significant.
+
+At a vertex, at most one left fraction can be away from its endpoints,
+since two free fractions could trade power. With a positive denominator
+the share at fixed depth lies between the vertex shares. Retain both
+assignment indices for panels with opposing decisions throughout.
+An index of −1 denotes missing evidence.
+
+Run `python examples/plate_coupling.py`. Of 100 nm, 60.107421875 nm
+meets .08 for all six vertex assignments at 2048 panels. For another
+39.84375 nm the original locked allocation exceeds the ceiling but a
+different allocation meets it at the same depth. No panel forces failure
+for every assignment. The remaining .048828125 nm is unresolved.
+A separate 0.1-step fraction grid at 11 depths stays inside the bounds.
+
+每条线的两种光斑响应各自按该线全部功率计算，再按同一组比例合成
+分子和分母。固定配对下超限的 39.84375 nm，在未知配对时存在同厚度
+相反结论。逐段见证不保证所有厚度都由同一个配对达到极值。
