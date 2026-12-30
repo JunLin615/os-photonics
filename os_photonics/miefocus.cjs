@@ -7,16 +7,21 @@ const tau=2*Math.PI
 // function. A meridional pupil excites electric multipoles, an azimuthal
 // pupil magnetic ones. The sharp pupil edge stays in the direct field.
 module.exports=function miefocus({wavelength_nm,radius_nm,n,background_n=1,source,power_W,
-  na,basis='radial',max_order,nodes=32,matched=false,interior_nodes}) {
+  na,basis='radial',max_order,nodes=32,matched=false,axial_scan_nm,interior_nodes}) {
   if (!(typeof matched==='boolean'&&typeof source==='string'&&source.trim()&&Number.isFinite(power_W)&&power_W>0&&
     Number.isFinite(na)&&na>0&&na<=background_n&&['radial','azimuthal'].includes(basis)&&
     Number.isInteger(nodes)&&nodes>=4&&nodes<=192)) throw Error('Invalid focused sphere')
   const {terms,estimated_order}=mie({wavelength_nm,radius_nm,n,background_n,max_order,angles_deg:[]})
   const end=Math.asin(na/background_n),omega=2*tau*Math.sin(end/2)**2
   const norm=1/Math.sqrt(omega)
+  const scan=axial_scan_nm!==undefined
+  if(scan&&!(background_n===1&&Array.isArray(axial_scan_nm)&&axial_scan_nm.length>0&&
+    axial_scan_nm.length<=64&&axial_scan_nm.every(z=>Number.isFinite(z)&&Math.abs(z/wavelength_nm)<=20)))
+    throw Error('axial scan requires vacuum and 1 to 64 positions within 20 wavelengths')
+  const orders=scan?[...terms,{l:terms.length+1}]:terms
   function at(theta) {
     let prev=0,p=1
-    return terms.map(({l})=>{
+    return orders.map(({l})=>{
       const value=Math.sin(theta)*p*Math.sqrt((2*l+1)/(2*tau*l*(l+1)))
       const next=((2*l+1)*Math.cos(theta)*p-(l+1)*prev)/l
       prev=p
@@ -28,7 +33,7 @@ module.exports=function miefocus({wavelength_nm,radius_nm,n,background_n=1,sourc
   function zone(a,b) {
     return q.map(({mu,weight})=>{
       const theta=a+(mu+1)*(b-a)/2
-      return {functions:at(theta),solid:tau*weight*(b-a)/2*Math.sin(theta)}
+      return {cosine:Math.cos(theta),functions:at(theta),solid:tau*weight*(b-a)/2*Math.sin(theta)}
     })
   }
   const pupil=zone(0,end)
@@ -72,7 +77,43 @@ module.exports=function miefocus({wavelength_nm,radius_nm,n,background_n=1,sourc
     },0))
     reception=require('./focusMode.cjs')(power_W,extinction_W,projection(false),projection(true))
   }
-  return {...(matched?{matched:reception}:{}),...(inside?{inside}:{}),source,basis,power_W,nodes,estimated_order,max_order:terms.length,modes,
+  let axial
+  if(scan) {
+    const rest=zone(end,Math.PI)
+    const re=([x,y],[a,b])=>x*a+y*b
+    // Multiplication by cos(theta) connects only adjacent m=0 orders.
+    const link=l=>Math.sqrt(l*(l+2)/((2*l+1)*(2*l+3)))
+    axial=axial_scan_nm.map(z_nm=>{
+      const beam=pupil.map(({cosine})=>{
+        const phase=tau*(z_nm/wavelength_nm)*cosine
+        return [norm*Math.cos(phase),norm*Math.sin(phase)]
+      })
+      const C=orders.map((_,l)=>pupil.reduce((sum,v,i)=>
+        add(sum,scale(beam[i],v.solid*v.functions[l])),[0,0]))
+      let absorbed=0,removed=0,recoil=0
+      const scattered=terms.map((m,i)=>{
+        const electric=basis==='radial'
+        absorbed+=4*norm2(C[i])*(electric?m.electric_loss:m.magnetic_loss)
+        const f=scale(mul(C[i],electric?m.a:m.b),-2)
+        const moment=add(scale(C[i+1],link(i+1)),i?scale(C[i-1],link(i)):[0,0])
+        removed-=2*re(moment,f)
+        return f
+      })
+      for(let i=1;i<scattered.length;i++)recoil+=2*link(i)*re(scattered[i-1],scattered[i])
+      let balance=absorbed,direct=0
+      for(const region of [pupil,rest])region.forEach((v,i)=>{
+        const f=scattered.reduce((sum,b,j)=>add(sum,scale(b,v.functions[j])),[0,0])
+        const change=v.solid*(norm2(f)+(region===pupil?2*re(beam[i],f):0))
+        balance+=change
+        direct-=v.cosine*change
+      })
+      const unit=power_W/299792458
+      return {z_nm,absorbed_W:power_W*absorbed,extinction_first_W:power_W*removed,
+        scattering_first_W:power_W*recoil,force_N:unit*(removed-recoil),
+        angular_force_N:unit*direct,balance_error_W:balance*power_W}
+    })
+  }
+  return {...(scan?{axial}:{}),...(matched?{matched:reception}:{}),...(inside?{inside}:{}),source,basis,power_W,nodes,estimated_order,max_order:terms.length,modes,
     reflected_W,collected_W,transmitted_W,scattered_W,absorbed_W,extinction_W,
     balance_error_W:power_W-transmitted_W-reflected_W-absorbed_W,
     modal_error_W:extinction_W-scattered_W-absorbed_W}
