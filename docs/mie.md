@@ -440,3 +440,36 @@ Run `node tests/mie.cjs` and see [two-line inversion](radialsphere.md).
 真空双束计算可返回随半径与复折射率变化的一阶相关形式及余项圆盘。
 各阶共用同一无量纲实半径增量和复材料增量。单束振幅尾界需按反向
 振幅放大。若分母界含零则未决。未计浮点误差。
+
+### Finite contrast increments / 有限梯度增量
+
+Run `python benchmarks/finite_increment.py` after installation with NumPy
+and SciPy. The [registered experiment](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8230637949)
+uses vacuum, spin +1 in a common lab basis, counter amplitude i at
+the center, 1000 W/m² per wave, and the half-core index profile of
+[the force study](graded_spatial.md#homogeneous-force-anchor--均匀球力基值).
+For each scalar J, compute Mie(0) + voxel(d) − voxel(0). Use a matched
+corrected grid for both full solves. This subtracts observable biases,
+whereas graded_contrast.py subtracts complex amplitudes. No local
+derivative enters this prediction. Only the symmetric sphere references
+use absorption divided by angular frequency for axial torque.
+
+The four columns of each JSON array are force (N), torque (Nm), net
+inward power (W), and scattered power outside m=1 (W). Keep that last
+power at its actual target value in both scores. Refinement compares
+orders 12/16 for Mie and the graded ODE, and polar nodes and azimuthal
+cutoffs 12/16 for the lattice. The increment score also checks the
+two discrete inputs before subtraction.
+
+| group | method | force | torque | net | other | all four |
+|---|---|---:|---:|---:|---:|---:|
+| 32 cases from the force study | direct | 18 | 1 | 1 | 27 | 1 |
+| same | increment | 31 | 13 | 13 | 27 | 11 |
+| 8 held cases | direct | 3 | 0 | 0 | 6 | 0 |
+| same | increment | 8 | 0 | 0 | 6 | 0 |
+
+新留出取轴 [3,−1,2]，横向 [1,3,0]，七格，半径 136、153 nm，
+波长 473、578 nm，梯度 ±0.015。两次全解做标量差后，留出轴向力
+全过，净功率和轴向力矩仍全败。原 32 项中，159 nm 半径、594 nm、
+−0.025、六格的力误差 −1.2475e−22 N，仍超过 5%。合成结果未检验
+任意材料、角分布修正或实测力矩。
