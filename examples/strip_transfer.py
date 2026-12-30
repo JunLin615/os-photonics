@@ -151,3 +151,32 @@ with session() as run:
             assert abs(delta)<=transfer["moment_allowance_W_m"]
             print("Diffractive heat",count,n,transfer["total_W"],rise,delta/area,
                   transfer["moment_allowance_W_m"]/area)
+
+    # A full y- bath with insulated remaining faces makes the x-averaged
+    # y+ rise depend on the first source moment measured from the bath.
+    from os_photonics.strip_diffraction import heat_rectangle
+    area = .001*250e-6
+    for nx,ny in [(7,5),(13,9)]:
+        rises = []
+        for cy in (-200000.,200000.):
+            field = diffract(**plate,run=run,cells=32,sampling="cell",
+                             y_aperture=dict(edge_nm=[-300000.,300000.],cells=16,
+                                             waist_nm=140000.,center_nm=cy))
+            rect = heat_rectangle(field,incident_W=.001,cells_x=nx,cells_y=ny)
+            dx,dy = rect["spacing_m"]
+            grid = dict(frame="bench",origin_m=rect["origin_m"]+[0.],
+                        shape=[nx,ny,1],spacing_m=[dx,dy,250e-6],k_W_mK=1.,
+                        faces={"y-":{"temperature_K":300.}},
+                        generation_W_m3=[v/(dx*dy*250e-6) for v in rect["cell_W"]])
+            thermal = solve(dict(kind="thermal",grid=grid))
+            actual = sum(thermal["temperature_K"][-nx:])/nx-300.
+            original = (.001*sum(field["spatial"]["first_y_moment_nm"])*1e-9
+                        +rect["total_W"]*300e-6)/area
+            mapped = sum(p*(i//nx+.5)*dy for i,p in enumerate(rect["cell_W"]))/area
+            assert abs(sum(thermal["environment_W"])-rect["total_W"])<1e-9
+            assert abs(actual-mapped)<1e-7
+            assert abs(mapped-original)<=rect["moment_allowance_W_m"][1]/area+1e-12
+            rises.append(actual)
+            print("Rectangle bath",nx,ny,cy,rect["total_W"],original,mapped,actual)
+        assert rises[1]>2*rises[0]
+        assert abs(sum(rises)-rect["total_W"]*600e-6/area)<2e-7

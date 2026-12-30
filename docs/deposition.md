@@ -968,7 +968,7 @@ bounds the summed absolute changes in cell and layer powers by
 δ(2√A+δ), reported as iteration_error_A_l1 with tiny negative powers
 counted by magnitude. This covers iteration alone. Refine x and padding
 separately. Interfaces still use the central angle and the glass is
-transparent. No y diffraction or thermalization model is included.
+transparent. The default strip omits y diffraction. See rectangular stops below.
 
 宽光束正入射时，用把整块玻璃并入膜系的独立场积分核对每层吸收。
 斜入射另验截边损失、迭代误差及能量收支。每格返回场和入射场相干，
@@ -1032,3 +1032,14 @@ changes in W m. For each axis the centroid displacement from replacing
 uniform optical cells by target centres is bounded by half the target
 pitch. This accounts only for remapping. No temperature, depth profile
 or underlying continuum accuracy follows from that bound.
+
+The pinned `python examples/strip_transfer.py` replay also maps a
+32 × 16 optical grid to 7 × 5 and 13 × 9 thermal grids. Assume 1 mW
+incident, complete local conversion of front absorption, uniform
+extrusion through 250 µm and k = 1 W/(m K). Only y− is held at 300 K.
+Averaging across x cancels internal lateral fluxes. Consequently the
+mean rise on the insulated y+ edge equals Σ Pᵢ(yᵢ−y_min)/(k A), where
+A = 1 mm × 250 µm. Compare this moment before and after remapping to
+the computed edge mean. Mirroring the spot leaves total heat unchanged
+and the two rises must sum to total heat times 600 µm divided by k A.
+This tests transfer and conduction under imposed synthetic assumptions.
