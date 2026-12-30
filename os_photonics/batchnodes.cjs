@@ -5,6 +5,8 @@ function means(grid,centers,w,half) {
   const left=grid[0],length=grid.at(-1)-left
   return grid.slice(1).map((b,i)=>{
     const a=grid[i],l=(a-left)/length,h=(b-left)/length
+    // Unknown width: the conditional mean remains inside the cell.
+    if(Array.isArray(w))return {l,h,low:l,high:h}
     function bound(c,sign) {
       const u=Math.SQRT2*((a-c)/w),v=Math.SQRT2*((b-c)/w)
       const mass=half(v)-half(u)
