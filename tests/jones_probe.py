@@ -80,3 +80,12 @@ weights = _functional(v)
 assert abs(sum(weights[i]*readings[i]/2 for i in range(16))-np.vdot(v, matrix@v).real) < 1e-12
 exact = segmented(**settings, anchors=anchors, curvature=0, inputs=[v, np.zeros(4)])
 assert exact["predictions"] == [dict(value=5.3125, error=0), dict(value=0, error=0)]
+
+for coherence in ((0, 0), (Fraction(3, 5), Fraction(4, 5)), (.5, -.25)):
+    row = _functional(v, coherence)
+    z = complex(*coherence)
+    c = v[:2].conj()@matrix[:2, 2:]@v[2:]
+    expected = np.vdot(v, matrix@v).real+2*((z-1)*c).real
+    assert abs(sum(row[i]*readings[i]/2 for i in range(16))-expected) < 1e-12
+with np.testing.assert_raises(ValueError):
+    _functional(v, (1, .01))

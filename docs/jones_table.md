@@ -271,3 +271,26 @@ all possible polarizations.
 两个椭圆留出态各量共 216 项，两种方法均覆盖全部 864 个读数。
 侧带排零从统一矩阵预算的 35 项增至 82 项。只限指定输入，不能
 外推至任意偏振。重叠协议仍不可用。
+
+### Mean relative phase / 相对相位的复均值
+
+For fixed arm magnitudes and polarizations, pass the real and imaginary
+parts of the known mean of exp(iφ) to `segmented(..., inputs=held,
+coherence=(Fraction(3, 5), Fraction(4, 5)))`. Only the reverse arm of
+the query acquires exp(iφ). The calibration probes retain their specified
+phases. The default is (1, 0). The unit disk check uses exact fractions,
+so binary floats (.6, .8) fall slightly outside. No allowance is made
+for uncertainty in this mean or for amplitude drift.
+
+Run `python benchmarks/jones_coherent.py <shutter.jsonl` to compare
+three means against direct mixtures of two opposite phases. Each of the
+four observables has 648/648 covered cases with the known mean. Assuming
+(1, 0) throughout covers 0/648 each for axial force, torque and net power
+and 491/648 for the sidebands. Neither method reports a wrong sign here.
+Two overlapping schedules remain unusable.
+
+两臂振幅和偏振固定时，指定留出态反向臂的相对相位因子复均值，
+只改变跨臂项。单位圆边界宜用精确分数。校准相位不变，均值误差、
+振幅漂移未计入。三种均值与对跖相位直接混合对照，四量各覆盖
+648/648。忽略相位变化时轴力、转矩、净功率各覆盖 0/648，侧带
+491/648。两法均未见错误判号，两项曝光重叠仍不可用。
