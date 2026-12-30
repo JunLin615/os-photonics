@@ -5433,3 +5433,42 @@ cells per material. They test the thermal response only.
 调制下，单移位原项 7/9、滑动项 9/12，双移位 8/9 和 12/12。
 持续 5 mW 仍未决，50% 无温区内参考轨道。单位板解析级数和接触
 双层有限体积矩阵指数仅复核热响应。未包数值舍入或实测误差。
+
+### Constant and oscillating errors / 恒定和振荡偏差
+
+[Protocol A](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8234100623).
+Use a fresh JSONL file with the installed package.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -I examples/guided_sustained.py > sustained.jsonl
+python -I benchmarks/guided_sustained.py < sustained.jsonl
+```
+
+Superpose b + x cos θ + y sin θ watts on 0.6 + A cos θ.
+For a periodic response only, a time translation gives the same
+temperature extrema at mean 0.6+b and amplitude hypot(A+x,y).
+The tests retain the signed coefficients, including two held phases.
+All perturbations have magnitude at most 5 mW at every instant.
+A constant error and a harmonic error are tested separately.
+
+At A = 0.27 W, 1.75 F0, the 512-cell calculation leaves +3 mW
+undecided. At 2048 cells it gives a front peak from 319.9821 to
+319.9912 K. Both resolutions exclude an in-range periodic solution
+at +4 and +5 mW. This counterexample rules out universal periodic
+existence under the 5 mW bound. It gives neither the first invalid
+bias nor a time of exit. The original disturbance check remains
+inconclusive for persistent 5 mW. The auxiliary temperature beyond
+the validity interval has no physical interpretation here.
+
+恒偏与同频误差各自满足逐时 5 mW 限制。45% 调制下，+3 mW 恒偏
+粗档未决，细档周期峰值 319.9821–319.9912 K。+4 和 +5 mW
+两档都排除温区内周期解。未定位首个失效点，不能据此推算启动
+过程或温区外实温。保留原持续扰动界未决。仅一维合成，忽略舍入。
+
+In contrast, both grids admit each of six equal-frequency errors
+at 45%, including phases π/4 and 3π/4 held separately. The finest
+in-phase case peaks within 319.8687–319.8778 K. At 50%, a constant
+−5 mW admits an orbit where the unperturbed drive does not.
+45% 的六个同频误差均有温区内周期解，含两个留出相位。50% 则
+可由恒偏 −5 mW 恢复温区内周期解。这些有限相位不能覆盖任意波形。
