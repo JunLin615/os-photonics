@@ -26,7 +26,7 @@ def _compare(prediction, probe, tolerance):
                 absolute_m=_interval(least, worst))
 
 
-def solve(*, pump, probes, alpha, tolerance_m, readout, registered):
+def solve(*, pump, probes, alpha, tolerance_m, readout, registered, references=None, drift=None):
     """Compare each independent probe reconstruction against the same prediction.
 
     readout identifies the ordered differential paths and phase baseline.
@@ -40,7 +40,13 @@ def solve(*, pump, probes, alpha, tolerance_m, readout, registered):
             or not probes or not all(isinstance(k, str) and k.strip() for k in probes)
             or "alpha" in pump["monitor"] or any("alpha" in row for row in probes.values())):
         raise ValueError("supply a named OPD comparison, one risk and named probe groups")
-    each = -_upper(-Q(alpha)/(2*len(probes)))
+    if references is None:
+        references = {}
+    if (not isinstance(references, dict) or set(references).intersection(probes)
+            or any(not isinstance(k, str) or not k.strip() or "alpha" in v for k, v in references.items())):
+        raise ValueError("provide separately named reference groups without alpha")
+    groups = {**probes, **references}
+    each = -_upper(-Q(alpha)/(2*len(groups)))
     if each < 1e-12:
         raise ValueError("risk too small for the individual count inversions")
     report = dict(readout=readout, alpha=alpha, tolerance_m=tolerance_m,
@@ -50,9 +56,17 @@ def solve(*, pump, probes, alpha, tolerance_m, readout, registered):
 
     # Reconstruct before predicting. No predicted sign, range or alias
     # enters the inverse, even for a repeated exposure.
-    reconstructed = {key: invert(**row, alpha=each) for key, row in probes.items()}
+    reconstructed = {key: invert(**row, alpha=each) for key, row in groups.items()}
     prediction = predict(**dict(pump, monitor=dict(pump["monitor"], alpha=alpha/2)))
-    checks = {key: _compare(prediction, probe, Q(tolerance_m)) for key, probe in reconstructed.items()}
+    selected = reconstructed
+    if drift is not None:
+        from .patch_drift import _condition
+        report["drift"] = _condition(groups, reconstructed, **drift)
+        if report["drift"]["status"] != "conditioned":
+            return dict(report, status=report["drift"]["status"], pump=prediction,
+                        probes=reconstructed, comparisons=None)
+        selected = report["drift"]["groups"]
+    checks = {key: _compare(prediction, selected[key], Q(tolerance_m)) for key in probes}
     status = "unresolved" if any(v["status"] == "unresolved" for v in checks.values()) else "compared"
     return dict(report, status=status, pump=prediction, probes=reconstructed, comparisons=checks)
 
