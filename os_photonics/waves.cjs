@@ -90,7 +90,7 @@ function direction(j, count, step, lambda) {
 
 // Mean of exp(i (kx_i-kx_j) x) over an interval. Keep signed order
 // differences, which can exceed the Nyquist order of the sampled field.
-function interval(n, pitch, center, size) {
+function interval(n, pitch, center, size, side = 0) {
   const period = n * pitch;
   if (!Number.isFinite(period) || !(size > 0 && size <= period) || !Number.isFinite(center)) {
     throw Error('rectangle must have finite center and positive size within one period');
@@ -99,10 +99,10 @@ function interval(n, pitch, center, size) {
   return grid(n,n,(j,i) => {
     const delta = order(i)-order(j);
     if (!delta) return [1,0];
-    if (size === period) return [0,0];
+    if (!side && size === period) return [0,0];
     const a = Math.PI * delta * (size/period);
-    const b = tau * delta * ((center%period)/period);
-    const sinc = a ? Math.sin(a)/a : 1;
+    const b = tau * delta * ((center%period)/period) + side*a;
+    const sinc = !side && a ? Math.sin(a)/a : 1;
     return [sinc*Math.cos(b),sinc*Math.sin(b)];
   });
 }
@@ -126,10 +126,80 @@ function average(E,H,X,Y) {
   return total;
 }
 
+// Mean of exp((-a + i b) z) from z=0 to 1 and its endpoint.
+// expm1 and the half-angle identity avoid loss for short boxes.
+function axial(a,b) {
+  const decay = Math.exp(-a);
+  const end = [decay*Math.cos(b),decay*Math.sin(b)];
+  const scale = Math.hypot(a,b);
+  if (!scale) return [[1,0],end];
+  const re = Math.expm1(-a)-2*decay*Math.sin(b/2)**2;
+  return [product([re/scale,end[1]/scale],[-a/scale,-b/scale]),end];
+}
+
+// Integrate each E_i x H_j* and the two energy densities independently.
+// The coefficients are already propagated to the lower z face.
+function boxFlux(depth,rect,X,Y,E,H,unit,lambda,n,dx,dy) {
+  const h = E[0].length, w = E[0][0].length;
+  const [sx,sy] = rect.size;
+  const walls = (count,pitch,i) => [-1,1].map(side =>
+    interval(count,pitch,rect.center[i],rect.size[i],side));
+  const sides = [walls(w,dx,0),walls(h,dy,1)];
+  const bins = grid(h,w,(y,x) => {
+    const u = direction(x,w,dx,lambda), v = direction(y,h,dy,lambda);
+    const q = 1-u*u-v*v;
+    const t = Math.abs(q)<1e-14 ? 0 : Math.sqrt(Math.abs(q));
+    return {x,y,prop:q>0?t:0,decay:q<0?t:0,
+      e:E.map(z=>times(z[y][x],unit)),h:H.map(z=>z[y][x])};
+  }).flat();
+  const length = tau*depth/lambda;
+  const face = Array.from({length:6},()=>[0,0]);
+  let electric = 0, magnetic = 0;
+  for (const i of bins) for (const j of bins) {
+    const x = X[j.x][i.x], y = Y[j.y][i.y], xy = product(x,y);
+    const [z,end] = axial(length*(i.decay+j.decay),length*(i.prop-j.prop));
+    const volume = product(xy,z);
+    for (let k=0;k<3;k++) {
+      const a = (k+1)%3, b = (k+2)%3;
+      const p = minus(correlation(i.e[a],j.h[b]),correlation(i.e[b],j.h[a]));
+      electric += product(volume,correlation(i.e[k],j.e[k]))[0];
+      magnetic += product(volume,correlation(i.h[k],j.h[k]))[0];
+      const weighted = product(p,k===2 ? xy : product(k===0?y:x,z));
+      if (k===2) {
+        face[4] = minus(face[4],weighted);
+        face[5] = plus(face[5],product(weighted,end));
+      } else {
+        const m = k===0 ? j.x : j.y, l = k===0 ? i.x : i.y;
+        face[2*k] = minus(face[2*k],product(weighted,sides[k][0][m][l]));
+        face[2*k+1] = plus(face[2*k+1],product(weighted,sides[k][1][m][l]));
+      }
+    }
+  }
+  const areas = [sy*depth,sx*depth,sx*sy];
+  const outward = face.map((z,i)=>times(z,areas[i>>1]*.5e-18));
+  const net_w = outward.reduce(plus,[0,0]);
+  const c0 = 299792458, Z0 = 376.730313;
+  const volume_m3 = sx*sy*depth*1e-27;
+  const electric_j = electric*n*n*volume_m3/(4*c0*Z0);
+  const magnetic_j = magnetic*Z0*volume_m3/(4*c0);
+  const omega = tau*c0*1e9/(lambda*n);
+  const reactive_w = 2*omega*(magnetic_j-electric_j);
+  const closure_w = minus(net_w,[0,reactive_w]);
+  if (![...outward.flat(),electric_j,magnetic_j,...closure_w].every(Number.isFinite)) {
+    throw Error('box flux overflow');
+  }
+  const [xmin,xmax,ymin,ymax,zmin,zmax] = outward;
+  return {outward_w:{xmin,xmax,ymin,ymax,zmin,zmax},net_w,
+    electric_j,magnetic_j,reactive_w,closure_w};
+}
+
 function vectorFlux(options, spectra, result, lambda, n, dx, dy, flux) {
-  const {field_unit_v_m:unit, rectangle_nm:rect} = options ?? {};
+  const {field_unit_v_m:unit, rectangle_nm:rect, box_depth_nm:depth} = options ?? {};
   if (!(Number.isFinite(unit) && unit>0)) throw Error('positive field_unit_v_m required');
   const [a,b,c] = spectra, h = a.length, w = a[0].length;
+  if (depth !== undefined && (!rect || !(Number.isFinite(depth) && depth>0) || w*h>256)) {
+    throw Error('box requires rectangle_nm, positive box_depth_nm and at most 256 samples');
+  }
   const admittance = n / 376.730313;
   const magnetic = [0,1,2].map(() => grid(h,w,() => [0,0]));
   for (let y=0;y<h;y++) for (let x=0;x<w;x++) {
@@ -167,6 +237,7 @@ function vectorFlux(options, spectra, result, lambda, n, dx, dy, flux) {
     }
     const X = interval(w,dx,center[0],size[0]);
     const Y = interval(h,dy,center[1],size[1]);
+    if (depth !== undefined) out.box = boxFlux(depth,rect,X,Y,spectra,magnetic,unit,lambda,n,dx,dy);
     out.rectangle_flux_w = times(minus(average(a,magnetic[1],X,Y),average(b,magnetic[0],X,Y)),
       unit*size[0]*size[1]*1e-18/2);
   }
