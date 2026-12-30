@@ -809,3 +809,58 @@ does not establish achievable temperature, deformation or detector noise.
 按 1% 加绝对 1e−7 的暗端占比预算，直接采用两臂平均光程时直流与基频
 均为 6/6，二次与三次谐波均为 1/6。仅为常物性线性合成对照，未验证
 实际温度、形变可行性或探测器噪声。
+
+### Peak temperature over a cycle / 周期温升峰值
+
+```python
+from os_photonics.guided_temperature import guided_temperature
+r = guided_temperature(size_m=[1e-4]*3, pump_m=[[9e-6,44e-6],[15e-6,61e-6]],
+                       dc_W=.0075, peak_W=.006, frequency_Hz=80000,
+                       conductivity_W_mK=100, capacity_J_m3K=1e6,
+                       order=64, divisions=256)
+print(r["peak_rise_K"])
+```
+
+For the same homogeneous box with fixed rear temperature, use absorbed
+power dc_W + peak_W cos(Ωt) ≥0 and positive modulation frequency.
+`front_dc_K` and `front_peak_K` are NumPy arrays of mean and complex
+peak rise in kelvin at (iX/d,jY/d), d=divisions, endpoints included.
+The periodic maximum principle with insulated sides puts the maximum
+on the loaded face. A uniform steady flux equal to the maximum local
+flux bounds it above. The peak of the spatial mean gives a lower bound.
+
+For each transverse cosine multiply the flux by H tanh(a)/(K a), using
+the continuous limit at zero. To bound omitted terms, sum first where
+n>N dominates the other index m≤n. For fractional widths p,q the
+normalized source factors are at most C/n, D/m for positive indices,
+C=4/(πp), D=4/(πq), and one for zero. A uniform axis has zero positive
+orders. The transfer factor has magnitude at most
+H coth(πH(N+1)/X)/(K nπH/X). Summing over m contributes at most
+1+D(1+log n). Bound the remaining decreasing series by integrating
+from N, then repeat with axes exchanged. This bounds DC and AC errors
+uniformly. Add the bilinear interpolation bound for the truncated
+series using each absolute term times π²(n²+m²)/(8d²). These analytic
+estimates omit roundoff and model uncertainty.
+
+[Plan](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224845694).
+Run `python -I tests/guided_temperature.py` and
+`python examples/guided_temperature.py` in the same installed environment.
+The full-face solution and 64/128 order consistency checks pass. At
+64 orders and 256 divisions, the synthetic fringe case above exceeds
+an illustrative 25 K rise budget at all six drives, even at 0.1 times
+the loads. The 0.001 multiplier meets it throughout. At 0.01 all six
+remain unresolved under the registered 64-order rule. The 128-order
+control gives upper estimates below 25 K for that multiplier. The
+original fringe calculation tests a mathematical readout only.
+
+沿用后面恒温的均质长方体，输入吸收功率均值与余弦峰值，总功率始终非负。
+返回按 [x,y] 排列的前表面温升均值与复峰值数组，含两端。周期最大值原理
+将全域峰值限制在前表面。取全表面均匀施加最大局部热流的稳态解作上界，
+取面平均温升峰值作下界。按较大的余弦阶次分两区，以矩形系数衰减和
+热传递因子界估计截断误差。另用二阶导数界估计双线性插值误差。
+未计舍入和模型误差。
+
+按上述命令复算。原空间干涉例的六个频点即便缩至十分之一功率，也全部
+超过本例假定的 25 K 温升预算。千分之一功率全部满足。百分之一功率按
+登记的 64 阶规则均未决，128 阶对照上界均低于 25 K。该预算仅为示例，
+原干涉结果仅检验数学读出，未给出真实材料适用范围。
