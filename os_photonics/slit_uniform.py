@@ -2,21 +2,25 @@
 from math import isfinite, pi
 
 
-def predict(wavelength_nm, radius_nm, index, order, angles_deg, ratios, weights):
-    """Uniform sphere in vacuum, +z lab x, each row one weighted S1 slit."""
+def predict(wavelength_nm, radius_nm, index, order, angles_deg, ratios, weights, *,
+            channel="S1", normalize=True):
+    """Uniform sphere in vacuum, +z lab x, one polarization at a time."""
     import numpy as np
     from scipy.special import spherical_jn as j, spherical_yn as y
     if (not all(isfinite(v) and v>0 for v in (wavelength_nm,radius_nm,index.real))
             or not isfinite(index.imag) or index.imag<0 or type(order) is not int or order<1):
         raise ValueError("require positive scales and passive index")
+    if channel not in ("S1","S2") or type(normalize) is not bool:
+        raise ValueError("choose S1 or S2 and boolean normalization")
     angles = np.asarray(angles_deg,float)
     z = np.asarray(ratios,complex)
     w = np.asarray(weights,complex)
     if (angles.ndim!=2 or not angles.size or z.shape!=(len(angles),)
-            or w.shape!=(angles.shape[1],) or not abs(w.sum()) or
+            or w.shape not in ((angles.shape[1],),angles.shape) or
+            (normalize and np.any(w.sum(axis=-1)==0)) or
             not all(np.isfinite(x).all() for x in (angles,z,w)) or
             angles.min()<0 or angles.max()>180):
-        raise ValueError("require polar rows with a common nonzero finite slit")
+        raise ValueError("require polar rows with finite slit weights")
     x = 2*pi*radius_nm/wavelength_nm
     m = np.arange(1,order+1)
     # Riccati logarithmic derivative, time factor exp(-i wt).
@@ -34,9 +38,12 @@ def predict(wavelength_nm, radius_nm, index, order, angles_deg, ratios, weights)
     for l,A,B in zip(m,electric,magnetic):
         tau = l*mu*p-(l+1)*prev
         h = (-1)**(int(l)+1)*z[:,None]
-        field += (2*l+1)/(l*(l+1))*(A*(1+h)*p+B*(1-h)*tau)
+        first,second = (p,tau) if channel=="S1" else (tau,p)
+        field += (2*l+1)/(l*(l+1))*(A*(1+h)*first+B*(1-h)*second)
         prev,p = p,((2*l+1)*mu*p-(l+1)*prev)/l
-    result = field@(w/w.sum())
+    if normalize:
+        w = w/w.sum(axis=-1,keepdims=True)
+    result = field@w if w.ndim==1 else (field*w).sum(axis=-1)
     if not np.isfinite(result).all():
         raise ArithmeticError("nonfinite Mie field")
     return result

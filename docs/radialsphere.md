@@ -3486,3 +3486,37 @@ New visible constraints leave the original four-channel witness intact.
 无需力、极点或角谱反演。合成读数 288/288 覆盖，1e−5 增益半径时
 任一偏振都能排除两档渐变，.001 时均未决。均匀对照始终未决。
 新增可见角约束不改变原四通道见证。
+
+### A failed joint fit across 84 complex readings / 84 个复读数联合拟合失败
+
+`slit_uniform.predict` accepts `channel="S2"` for the meridional
+component and a distinct quadrature row for each angle. Use
+`normalize=False` for absolute integrated amplitudes, including
+zero-throughput masks. Default S1 rows still divide by their weight sum.
+
+[Registered synthetic joint trial](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228603815)
+via `python benchmarks/slit_visible_witness.py` keeps the earlier
+cycle and pole candidate fixed. Its fitted visible gain leaves
+1.9368e−4 worst error including margin. Then
+`python benchmarks/slit_visible_joint.py` fits common sphere parameters
+to the original four, eight post-inversion poles and 72 visible fields,
+using separate gain disks of radius .001 for the three instruments.
+The graded trial converged numerically with maximum residuals
+1.03073e−4, 9.9754e−5 and 1.03073e−4 before margin. Including 1e−7,
+the maximum 1.03173e−4 still fails the 1e−4 target. This does not
+exclude the family. The uniform control met the target despite SLSQP
+not reporting convergence. Independent DOP853 and closed fields
+differed by less than 1e−13.
+
+Replay of the generating nuisance parameters retained the 178/178 cycle
+means and 2536/2536 visible scan means per sample and scale. Use risk
+.025 for each set, per combination. Only the retained signal, pixel
+calibration, mask monitor and drive frames enter the additional count.
+This mean coverage holds even for a discrepancy above tolerance and
+therefore cannot establish a fit. No raw annular data or force was fitted.
+
+原见证固定球参数后，可见狭缝最坏误差含余量 1.9368e−4。重拟合
+84 个复数，三路各自共用 .001 增益盘。渐变样品最坏值含余量
+1.03173e−4，超过原 1e−4。优化失败不判空，均匀样品优化未报
+收敛但复算通过。已知生成标定下两组计数均值都覆盖，不能据此认定
+误差达标。仅极点使用降维数据，未拟合原始环带或力。
