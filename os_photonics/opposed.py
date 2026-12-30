@@ -108,3 +108,39 @@ def shutter(packet, motion):
         response["ranges_W"].update(absorbed_W=bounds(total),
                                     cells_W=[bounds(row) for row in packet["cells_W"]])
     return response
+
+
+def linear_readout(packet, motion, *, source, forward=0., backward=0., collected=0.,
+                   cells=None):
+    """Project a signed sum in watts onto one common mirror history."""
+    from math import atan2
+    from . import solve
+    if motion.get("task")!="piston" or (
+            motion["wavelength_nm"]!=packet["device"]["device"]["wavelength_nm"]):
+        raise ValueError("expected a piston at the optical wavelength")
+    n = len(packet["cells_W"])
+    if cells is None:
+        cells = [0.]*n
+    if (not isinstance(source,str) or not source.strip() or len(cells)!=n or
+            not all(map(isfinite,[forward,backward,collected,*cells]))):
+        raise ValueError("expected finite signed coefficients and output provenance")
+    # Form the weighted cross term before optimizing a timing offset.
+    a,b,d = [fsum([forward*packet["forward_W"][j],backward*packet["backward_W"][j],
+                   collected*packet["collected_W"][j],
+                   *(w*r[j] for w,r in zip(cells,packet["cells_W"]))]) for j in range(3)]
+    r = hypot(b,d)
+    phi = motion["theta_rad"]-atan2(d,b)
+    if not isfinite(r) or abs(phi)>1e8:
+        raise ValueError("unresolved projection")
+    out = solve(dict(motion,theta_rad=phi))["result"]
+    if out["status"]=="unresolved":
+        return out
+    # The piston returns the positive-port fraction (1+cos)/2.
+    values = out["fractions"][0]
+    if out["status"]=="integrated":
+        values = [values,values]
+    interval = [a+r*(2*x-1) for x in values]
+    if not all(map(isfinite,interval)):
+        raise ValueError("unresolved response")
+    return dict(source=source,coefficients_W=[a,b,d],range_W=interval,
+                status=out["status"],linear_extrema_s=out.get("extrema_s"))

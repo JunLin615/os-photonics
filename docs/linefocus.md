@@ -230,3 +230,31 @@ map as the physical time history for transient thermal calculations.
 只在反向光路的上游施加正入射活塞相位，另加固定参考相位。未知采样间运动
 或覆盖不足时保留未决。时钟区间用两个正交相位的外包构造复平面圆盘。
 总吸收先求和再取模。若快门只作用于探测器，加权热源图不能代替实际加热历程。
+
+### Common-clock weighted readings / 同钟差加权读数
+
+`linear_readout(packet, motion, source=..., forward=1, backward=-1)`
+from os_photonics.opposed bounds the difference of outgoing powers.
+Optional dimensionless collected and cells coefficients weight the
++z collector and quarter-cell powers, with x varying fastest. Use
+zero for excluded channels. The collector overlaps the +z hemisphere.
+Adding both powers would double-count that aperture. For a uniform
+thermal column with equal end temperatures, weighting cells by their
+fractional depth instead yields heat to the +z contact.
+
+Sum the coefficients to obtain a + b cos φ + d sin φ. Rotate the
+piston phase by −atan2(d,b) and scale the scalar mean cosine by
+hypot(b,d). This permits a single offset shared by all contributions.
+linear_extrema_s, when available, applies to the piecewise linear
+nominal motion. Motion allowances need not attain their own extrema
+at those offsets. range_W can include negative values.
+
+In tests/smoke.py an imposed 532 nm full phase turn in 1 s and a
+quarter-second exposure have mean phasor magnitude sinc(π/4), with
+sinc(x)=sin(x)/x. Center the ±0.125 s clock interval on maximum
+output difference. The difference spans approximately 12.620–17.850 µW.
+Independently shifting the outputs would admit 11.507–17.919 µW.
+
+有符号权重先作用于各通道的常数和正余弦系数，再按同一活塞运动求极值。
+接收窗是正向出射的一部分，应避免重复计功率。示例用整周匀速相位的解析积分
+核对区间内部的极大值，分别对两侧取极值会引入无法同时达到的读数组合。

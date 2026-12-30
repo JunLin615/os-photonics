@@ -1922,3 +1922,23 @@ for shift in (-.05,.012,.05):
     held = shutter(packet,dict(ramp,window_s=[.1+shift,.9+shift]))
     lo,hi = clocked["ranges_W"]["absorbed_W"]
     assert lo<=held["nominal"]["absorbed_W"]<=hi
+
+from os_photonics.opposed import linear_readout
+
+# A constant-speed phase, clock interval centered on the maximum.
+# Mean phasor amplitude is sinc(pi/4). Shift by ±1/8 turn from peak.
+f = packet["forward_W"]
+b = packet["backward_W"]
+u,v,w = [x-y for x,y in zip(f,b)]
+clock = dict(triangle,history_s_nm=[[0,0],[1,266]],window_s=[.375,.625],
+             theta_rad=math.atan2(w,v)-math.pi,
+             clock_offset=dict(source="synthetic shift",range_s=[-.125,.125]))
+def meter(x,y):
+    return linear_readout(packet,clock,source="synthetic output difference",
+                          forward=x,backward=y)["range_W"]
+low,high = meter(1.,-1.)
+amp = math.hypot(v,w)*math.sin(math.pi/4)/(math.pi/4)
+assert abs(high-u-amp)<1e-15 and abs(low-u-amp/math.sqrt(2))<1e-15
+p,q = meter(1.,0.),meter(0.,1.)
+assert high-low < p[1]-p[0]+q[1]-q[0]
+print("Opposed shared timing W",[low,high],[p[0]-q[1],p[1]-q[0]])
