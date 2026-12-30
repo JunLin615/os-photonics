@@ -960,3 +960,41 @@ The old incorrect translation control still misses 111 and 92 high force
 pairs per 160 on the distorted signals. Pilot timing remains separate.
 畸变留出在质心误差 2 ms 时高档判定 88 和 89/160，力和功率比均
 覆盖。误用同形的旧失败仍在。相位监测仍另计时，未验证实验精度。
+
+### Phase readout during the power exposure / 共窗相位读出
+
+For a **constant** unit optical phasor per line with a drifting readout
+reference, replace phase.timing in line_force by e.g.
+
+```json
+{"common_quadrature_weights":true,"weight_distance_s":0.002,"max_rate_rad_s":2}
+```
+
+All four channels of a given exposure must use the same normalized time
+weights for their interference term. The pilot uses its own set. Bound
+the mean absolute time difference under a coupling of the two weight
+distributions by weight_distance_s (an upper bound on Wasserstein-1).
+With rate R and distance D, the averaged unit readout factors differ by
+at most RD plus differential_rad. For a true unit line phasor u and complex
+signal and pilot disk centers z and a with radii e and r, this gives
+|z − ua| ≤ e + r + RD + differential_rad. Divide by |a| to bound the
+error about z/a. The average pilot may be attenuated. A pilot disk
+touching zero leaves the result unresolved. The existing risk split
+and proportional-power requirements apply. Drift of the optical
+phase driving the force itself is outside this model.
+
+Run `python -I benchmarks/line_common.py` for the
+[synthetic comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8232885171).
+The 640 distorted power frames with 2 ms centroid uncertainty and
+15 ppm prior share 90/10 endpoint weights with the phase readout.
+Independent phase supports resolve zero cases. With 90/10 and 89/11
+pilot weights, the coupled bounds resolve respectively 88/91 and 85/91
+high cases per 160 by shift and 32/160 low cases each. The 50/50 pilot
+at D=80 ms leaves all unresolved. Both valid methods cover all power
+ratios, imaginary components and forces. Incorrectly setting D=0 for the
+two mismatched pilots makes all 1280 of those comparisons incompatible.
+
+曝光期间仅允许读出参考相位漂移。每组四通道须共用干涉权重。
+以两组归一化时间权重的最小平均搬移距离上界限制导频失配。
+合成共窗信号对 89/11 导频高档判定 85 和 91/160，误用完全匹配
+则全不相容。50/50 导频即使给出正确失配界也全未决。
