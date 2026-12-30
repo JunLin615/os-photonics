@@ -108,3 +108,31 @@ def robust_pairs(rows, gain_max, offset_max, slew):
                     continue
                 floor = ((1+a)*(y-e)-a*(z+f)-offset_max)/gain_max
                 yield ends, away, a, floor-slew*((1+a)*dp+a*dn)
+
+
+def joint_pairs(rows, gain_max, offset_max, slew):
+    """Continuous weights chosen separately for each possible disjoint shift."""
+    if not slew:
+        return
+    ordered = sorted(rows)
+    for left, right in zip(ordered, ordered[1:]):
+        if 2*(right[0]-left[0]) < left[1]+right[1]:
+            continue
+        for positive, negative in ((left, right), (right, left)):
+            x, w, _, y, e = positive
+            b, _, _, z, f = negative
+            ends, away, dp, dn = corners(positive[:3], negative[:3])
+            direction = 1 if x > b else -1
+            lo, hi = (end[0] for end in ends)
+            # r = direction*(actual center - origin)/w.
+            origin = away[0]+direction*((y-e-z-f)/(gain_max*slew)-dp-dn)
+            if min(direction*(c-origin) for c in (lo, hi)) < w:
+                yield lo, hi, w, direction, origin, (y-e-offset_max)/gain_max-slew*dp
+
+
+def joint_floor(t, lo, hi, w, direction, origin, floor, slew):
+    """Minimize the optimized floor over the remaining center interval."""
+    # Breakpoints q=0,1, r=0 and possible exterior minimum r=1/4.
+    points = [lo, hi, t-w/2, t+w/2, origin, origin+direction*w/4]
+    return min(optimal(t, c, w, direction, max(Fraction(0), direction*(c-origin)/w), floor, slew)
+               for c in points if lo <= c <= hi)
