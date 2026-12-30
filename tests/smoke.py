@@ -3345,3 +3345,14 @@ for fraction in (0,1):
     assert sheet["status"]=="projected"
     assert abs(sheet["heat"]["total_W"]-fraction*part["absorbed_W"])<1e-21
 print("Cube energy W",part["absorbed_W"],mapped["total_W"],part["total_other_W"])
+
+split_case = dict(source="synthetic two-cell control",absorbed_W=[1,1],total_W=1,
+                  rise_K_per_W=[[4,1],[1,4]],probes=[dict(index=0,rise_K=[2,3],saturated=False)])
+bounds = json.loads(subprocess.check_output([sys.executable,"-m","os_photonics.heat_split"],
+                                             input=json.dumps(split_case),text=True))
+assert bounds["minimum"]["peak_K"]==2.5 and bounds["maximum"]["peak_K"]==3.
+from os_photonics.heat_split import peak
+assert peak(dict(split_case,total_W=3))["status"]=="incompatible"
+assert peak(dict(split_case,probes=[dict(saturated=True)]))["status"]=="unresolved"
+flat = peak(dict(split_case,rise_K_per_W=[[2,2,1],[2,2,0]]))
+assert flat["minimum"]["peak_K"]==flat["maximum"]["peak_K"]==2
