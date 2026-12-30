@@ -4314,3 +4314,41 @@ or claim about temperatures of a physical film follows.
 原八项拒绝的离散固定点必要区间均在七轮内分离，最小间隙约
 0.01506 K。十项收敛对照均在 1e−7 K 内覆盖，末轮约 6e−14 K
 间隙不能据以排除。未计浮点误差，不能推到连续方程或实物超温。
+
+### Discrete fixed-point inclusion / 离散固定点自映射
+
+[Protocol](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8232312332).
+Run `python -I tests/guided_fixed_point.py` and
+`python -I examples/guided_fixed_point.py`. After the preceding
+necessary intersections, `guided_orbit_box.fixed_point` expands
+each surviving interval by `expansion_K` at both ends. This larger
+box must remain in the material domain. Check that its image lies
+inside with slack above `inclusion_K` and that the maximum row sum
+of the absolute derivative bound is below `max_ratio` < 1. In exact
+arithmetic this gives a unique fixed point in the enlarged box.
+Every in-range sampled solution must have survived the intersections
+and hence lies in it. This is a property of the iteration map,
+independent of the growth or decay of free thermal perturbations.
+
+The image gives a center and radii for the fixed-point samples.
+Bound each Fourier coefficient error at each depth by the temporal
+mean radius, then apply the absolute Chebyshev transform. Sum across
+depth modes and both signs of all retained frequencies. Add this
+error to the curvature enclosure of the image center when checking
+the interpolated temperature against `range_guard_K`. All reported
+conditions exclude floating-point and model truncation errors.
+
+After 20 rounds, with 10 µK expansion, 0.01 µK minimum slack and
+ratio limit .99, eight of the ten converged controls satisfy inclusion
+and the interpolated range test. For held 45% at 600 mW, the finer
+ratio is .42616 or less and the upper temperature is below 319.834 K.
+Eight exclusions stand. The two 200 mW controls reach a 5.7e−14 K
+gap at round 19, unresolved. An
+[earlier check](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8232334878)
+after 12 rounds satisfies both criteria for these two cases.
+
+在必要条件盒外各扩 10 µK，核对图像严格内含和绝对导数行和。
+十项收敛对照中八项满足离散固定点唯一和插值温区检查，八项
+排除不变。600 mW 的 45% 留出细档上界低于 319.834 K。
+200 mW 两档第 19 轮出现微小间隙，仍记未决，另取第 12 轮
+均满足条件。未计舍入和截断误差。迭代收缩不能替代动态稳定检查。
