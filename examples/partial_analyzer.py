@@ -59,3 +59,16 @@ total = total_return(elements=elements,source=query["source"],stokes_quv=[0,1,0]
 a,b = total["total_over_M11"]
 assert .9642<a<.9643 and 1.0357<b<1.0358
 print("Conditional return / M11",a,b)
+
+# Full input passivity clips an ellipse to a disk, even when the
+# selected incident state alone would not reveal the offending axis.
+for stokes,want in (([0,1,0],.8),([0,0,1],.6),([0,h,h],h*(sqrt(.4375)+.45))):
+    test = total_return(elements=[0,0,.8,0,0,0],source="synthetic calibrated M11",
+                        radius=0,stokes_quv=stokes,unpolarized_return=5/9)
+    lo,hi = test["power_fraction"]
+    assert abs(lo-(1-want)*5/9)<1e-12 and abs(hi-(1+want)*5/9)<1e-12
+    print("Passive return",stokes,lo,hi)
+incompatible = total_return(elements=[.3,0,0,0,0,0],source="synthetic",
+                            radius=0,stokes_quv=[0,0,0],unpolarized_return=.8)
+assert incompatible["status"]=="incompatible_passivity"
+assert incompatible["power_fraction"] is None
