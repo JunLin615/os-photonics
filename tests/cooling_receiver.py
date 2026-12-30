@@ -53,3 +53,18 @@ for drift in (-.05, -.01, .03, .05):
 for bad_radius in (-1., 1., np.nan):
     with np.testing.assert_raises(ValueError):
         response(**args, time_s=t, clock_radius=bad_radius)
+
+# Integrate the Gaussian images over time separately.
+nodes, weights = np.polynomial.legendre.leggauss(16)
+errors = []
+for delay in (.004, .012, .032):
+    for width in (.001, .008, .024):
+        readings = response(**args, time_s=delay*1e6*length**2, duration_s=width*1e6*length**2)
+        for rec, result in zip(receivers/length, readings["response_K_W"][:, 0]):
+            expected = sum(w*images(delay+(1+x)*width/2, .3, .55, *rec[2])
+                           for x, w in zip(nodes, weights))/(2*length)
+            errors.append(abs(result-expected))
+            assert errors[-1] <= max(1e-7, 1e-8*abs(expected))
+print("Exposure image difference K/W", max(errors))
+with np.testing.assert_raises(ValueError):
+    response(**args, time_s=t, duration_s=-1.)

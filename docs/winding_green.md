@@ -1013,3 +1013,27 @@ zero separately but their midpoint is identically zero.
 原移动预算。两档时钟漂移均排除八个端点的反号和弱值，含十二格留出
 四个端点。权重取决于标称观测，未给出适用于任意源的统一读出器。
 若未找到共同权重，不能据此推断存在反号。
+
+### Finite exposure / 有限曝光
+
+Use the installed [cooling receiver](cooling_receiver.md) and rerun
+`python examples/heat_exposure.py < inscribed.jsonl` from the checkout.
+Registration 8232022158 uses the three earlier delays as start times
+with no clock error. Widths use the same dimensionless time units.
+Require all twelve readings within 1e−12 K for each endpoint.
+
+| Width | Start worst error K | Midpoint worst error K | Integrated signs /8 |
+|---|---|---|---|
+| .001 | 8.584e−9 | 3.450e−11 | 8 |
+| .008 | 6.972e−8 | 2.573e−9 | 8 |
+| .024 | 2.131e−7 | 1.558e−8 | 8 |
+
+Start and midpoint each cover 0/8 at all three widths. The table rounds
+worst absolute discrepancies up, including both series tails. The 40-term
+recheck of reference readings differs from the 32-term result by less
+than 9e−22 K including tails. A separate 27-case slab check integrating
+Gaussian images over time agrees within 1.75e−9 K/W.
+
+起点和中点代替整窗平均均为 0/24。按各模衰减率积分后，重新反演
+三个时窗共用的热源，固定表上排除反号与弱值 24/24。仅适用于已知
+开窗时间、矩形曝光和给定热参量，未校验真实读出链。
