@@ -332,3 +332,26 @@ the actual thermal discretization.
 每格也可指定最多八个互异节点的非负分配比例。四角双线性分配能同时
 保持总功率和三轴一阶矩。节点必须与实际热离散一致，仅靠矩守恒不能
 推出局部温度或非均匀介质中的热流精度。
+
+### Resolving a temperature difference / 端点温差
+
+The second half of phase_history.py uses a linear thermal element
+spanning z = −30 to +30 nm. Assign half the previous capacity and bath
+conductance to each end. Link them by 1 µW/K. Distribute cell loads
+with weights 1−u and u where u is fractional depth. Repeat after
+replacing each quarter cell's depth with its optical layer center.
+The temperature mean obeys the single-mass equation in both cases.
+The signed difference T(+)−T(−) instead has capacity C/2,
+conductance G/2 plus twice the link conductance, and is driven by
+the sum of (2u−1) times the cell powers.
+
+For the two mirror directions the continuous-time convolutions of
+the quarter-cell source give approximately −0.02549 and −0.17222 K.
+Compare to the 32-interval maps and the deliberately lumped depth
+control. Exactness refers to the specified two-node equations with
+the discrete optical source. It does not cover internal temperature
+peaks, curved material interfaces or a real support geometry.
+
+两端各分一半热容与环境热导，中间由 1 µW/K 的热导连接。直接按深度线性分配
+与先合并到各层中心这两种做法的平均终温一致。端点温差由热源一阶矩驱动，
+因而能检出总能量检查遗漏的位置误差。该对照只适用于给定的双节点模型。
