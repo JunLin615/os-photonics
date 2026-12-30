@@ -73,3 +73,31 @@ cross_screen 增加相位向量的逐对一致性判据。两通道的向量与�
 的谐波幅度平方交叉相乘，差的任一分量排零即可判冲突。相等曝光
 或常量信号不需作除数，但可能丧失判别力。80 个交换均排除，
 94 个已知见证均保留为未决，反偏与临界下界计数未变。
+
+## Joint report / 联合报告
+
+```sh
+python -m os_photonics --python-example jones_invariant | python -m os_photonics.jones_invariant
+```
+
+Call `os_photonics.jones_invariant.solve(**request)` with the same JSON
+fields. Supply source, channels, plateau_weight, weight_radius and
+depth. Use [jones_affine](jones_affine.md) timing pilot and search
+limits. The report includes squared and shared necessary tests and
+the original phase and duty search. Incompatible requires a necessary
+test to fail or the search to exclude all boxes. Compatible requires
+an actual search witness. In the installed synthetic case the phase
+can be zero with weight 3/4. Reversing only the second channel's gate
+readings yields a conflict. Interpret the data as hard intervals for
+two constant-amplitude inputs separated between plateaus by a quarter
+period. Include calibration, model and readout uncertainties yourself.
+
+For the [joint comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234431392)
+run `python -I benchmarks/jones_gate_report.py <cross.jsonl`, using
+the previous comparison's output. This rechecks the worst-case design
+question. Use the original pilot radius for actual observations.
+
+安装入口返回两种必要条件以及完整相位和占比搜索。必要条件冲突
+或搜索全部判空才排除，必须有实际见证才判相容。安装示例允许
+零相位和 3/4 占比，单独反转第二通道两帧后产生冲突。模型假设两束
+幅度固定，平台间相移为四分之一周期。需自行计入标定、模型和读数误差。
