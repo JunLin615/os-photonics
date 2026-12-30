@@ -80,3 +80,6 @@ U 为正负 45° 之差，V 为 x 乘 y 共轭的虚部两倍，均按总功率�
 
 See [direct transmission intervals](pupil_matrix.md) for a post-hoc
 comparison. 事后复核见[透射区间](pupil_matrix.md)。
+
+For raw target and pilot pairs see [Poisson counts](pupil_poisson.md).
+两组原始计数见[泊松模型](pupil_poisson.md)。

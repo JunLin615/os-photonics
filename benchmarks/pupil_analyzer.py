@@ -55,45 +55,45 @@ def reference(q, u, n):
     return .95*(total/norm/n/n-.04)
 
 
-parser = argparse.ArgumentParser()
-parser.add_argument("--matrix", action="store_true", help="post-hoc alternative spectral calculation")
-matrix_mode = parser.parse_args().matrix
-if matrix_mode:
-    budget["transfer_method"] = "matrix"
-
-names = SharedMonitor(**design).recipe()["codes"]
-frames = [frame("clear", 2000000, 1)]+[frame(name, 1000000, .95) for name in names]
-observation = dict(config, frames=frames)
-analyzer = dict(source="synthetic lab x,y", full_T=[990,1010], full_C=[790,810],
-                dark_T=[5,7], dark_C=[8,10])
-args = dict(design=design, observation=observation, assessment=assessment, budget=budget,
-            common_lab_state=True)
-
-
 def exposure(state, axis, split):
     f = (1+sum(x*y for x,y in zip(state,axis)))/2
     t, c = round(6+1000*f), round(9+800*(1-f))
     return dict(analyzer_quv=axis, T=[t-1,t+1], C=[c-1,c+1], saturated=False, split=split), f
 
 
-for state in ((-.7,-.5,.3), (.7,.5,-.3), (.2,.1,.8)):
-    fit = [exposure(state, axis, "fit")[0] for axis in ([.6,.8,0],[0,0,1])]
-    held, true = exposure(state, [.8,-.6,0], "holdout")
-    report = solve(**args, analyzer=dict(analyzer, readings=fit+[held]))
-    bad = dict(held, T=[t+100 for t in held["T"]])
-    negative = solve(**args, analyzer=dict(analyzer, readings=fit+[bad]))
-    result = report["analyzer"]["audit"]
-    share = result["holdout"][0]["share"]
-    coarse, fine = [reference(*state[:2], n) for n in (5,10)]
-    print(state, share, true, coarse, fine, result["status"], negative["status"])
-    for method in ("box","joint"):
-        row = report[method]["budget"]["shared_all"]
-        print(method, row)
-        assert row["residual_W"][0] <= fine <= row["residual_W"][1]
-        assert report[method] == negative[method]
-    assert negative["status"] == "holdout_mismatch"
-    assert share == negative["analyzer"]["audit"]["holdout"][0]["share"]
-    assert result["status"] == "not_excluded" and share[0] <= true <= share[1]
-    expected = "above" if matrix_mode else "unresolved"
-    assert report["status"] == (expected if state[0] == .7 else "below")
-    assert report["box"]["status"] == ("below" if state[0] < 0 else "unresolved")
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--matrix", action="store_true", help="post-hoc alternative spectral calculation")
+    matrix_mode = parser.parse_args().matrix
+    if matrix_mode:
+        budget["transfer_method"] = "matrix"
+
+    names = SharedMonitor(**design).recipe()["codes"]
+    frames = [frame("clear", 2000000, 1)]+[frame(name, 1000000, .95) for name in names]
+    observation = dict(config, frames=frames)
+    analyzer = dict(source="synthetic lab x,y", full_T=[990,1010], full_C=[790,810],
+                    dark_T=[5,7], dark_C=[8,10])
+    args = dict(design=design, observation=observation, assessment=assessment, budget=budget,
+                common_lab_state=True)
+
+    for state in ((-.7,-.5,.3), (.7,.5,-.3), (.2,.1,.8)):
+        fit = [exposure(state, axis, "fit")[0] for axis in ([.6,.8,0],[0,0,1])]
+        held, true = exposure(state, [.8,-.6,0], "holdout")
+        report = solve(**args, analyzer=dict(analyzer, readings=fit+[held]))
+        bad = dict(held, T=[t+100 for t in held["T"]])
+        negative = solve(**args, analyzer=dict(analyzer, readings=fit+[bad]))
+        result = report["analyzer"]["audit"]
+        share = result["holdout"][0]["share"]
+        coarse, fine = [reference(*state[:2], n) for n in (5,10)]
+        print(state, share, true, coarse, fine, result["status"], negative["status"])
+        for method in ("box","joint"):
+            row = report[method]["budget"]["shared_all"]
+            print(method, row)
+            assert row["residual_W"][0] <= fine <= row["residual_W"][1]
+            assert report[method] == negative[method]
+        assert negative["status"] == "holdout_mismatch"
+        assert share == negative["analyzer"]["audit"]["holdout"][0]["share"]
+        assert result["status"] == "not_excluded" and share[0] <= true <= share[1]
+        expected = "above" if matrix_mode else "unresolved"
+        assert report["status"] == (expected if state[0] == .7 else "below")
+        assert report["box"]["status"] == ("below" if state[0] < 0 else "unresolved")
