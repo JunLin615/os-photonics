@@ -8,7 +8,7 @@ HELD = [[0, 0, 1], [0, 2, 0], [1, 0, 1], [0, 1, 1], [2, 1, 0], [1, 1, 1]]
 ALL = dict(BOX, modes=MODES+HELD)
 
 
-def trial(pair, weights):
+def trial(pair, weights, audit=None):
     solutions = [optical(pair, weights, i) for i in (0, 1)]
     for axis, frame in (("z", np.eye(3)), ("x", np.eye(3)[[2, 0, 1]])):
         volumes = [point_heat(out, source="synthetic", axes_bench=frame) for out in solutions]
@@ -31,6 +31,10 @@ def trial(pair, weights):
             valid = (abs(truth) > 1e-12) & (abs(low[-len(HELD):]-truth) <= 1e-4*abs(truth))
             bands = truth[:, None]+abs(truth[:, None])*np.array([-.01, .01])
             for limit in ([None, fit["relative_l1"]+1e-7] if "relative_l1" in fit else [None]):
+                if audit is not None:
+                    yield audit(pair, weights, axis, n, source, centers, out["power_W"],
+                                obs[valid], bands[valid], limit)
+                    continue
                 result = envelope(**source, **BOX, centers_m=centers, deposited_W=out["power_W"],
                                   observations=obs[valid], bands=bands[valid], l1_limit=limit)
 
