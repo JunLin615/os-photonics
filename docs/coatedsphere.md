@@ -470,3 +470,33 @@ This checks the weighted sums, without estimating measurement precision.
 四组留出都存在同号双线反例。功率质心偏移 −0.0002 nm、绕中心均方根
 0.0243393 nm 时两力均负。更窄的 16 项虽反号，不能推出所有均方根宽度
 不超过 0.020 nm 的谱反号。独立同心层计算仅复核合成加权力。
+
+### Quadratic envelopes / 二次包络
+
+Call `averages(..., polynomial=True)` to retain coefficients_N and
+remainder_N. Pass these together to `os_photonics.line_band.hermite`
+with mean_limit and rms_limit normalized by the support half width.
+Both limits refer to deviations from the prescribed center. Keep the
+coefficients and error from the same calculation. The method needs
+0 ≤ mean_limit < rms_limit < 1 and may return unresolved.
+
+Bound the interpolating polynomial's third derivative using 24 times
+the cubic coefficient and the sum of absolute higher coefficients
+times j²(j²−1)(j²−4)/15 (Markov's third derivative bound). A fixed
+sign makes the Hermite quadratic through endpoint s=±1 and tangent
+at x a one-sided bound by the sign of (t−s)(t−x)². Add the uniform
+residual separately. For candidate centroid m and second moment u,
+choose x=(m−su)/(1−sm). The two-point spectrum at s and x with
+endpoint weight (m−x)/(s−x) saturates both moments.
+
+Run `python -I benchmarks/line_hermite.py` for the
+[registered test](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8231957657).
+With the same 0.0002 nm centroid constraint all four synthetic model
+pairs at 6 rad/nm have opposite signs for RMS limits 0.018, 0.019 and
+0.020 nm. Each held 0.021 nm case admits a same-sign example with
+s=1 and m=−0.004. These results bracket a change without identifying
+the exact threshold. Witnesses use the same polynomial and residual.
+
+质心偏差仍不超过 0.0002 nm，6 rad/nm 的四组在均方根上限
+0.018、0.019、0.020 nm 时均反号。留出 0.021 nm 四组均有同号反例。
+二次包络使用插值多项式三阶导数的符号，余项另加。尚未定位精确临界值。
