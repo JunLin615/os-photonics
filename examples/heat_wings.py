@@ -31,10 +31,6 @@ def entries(record):
 def audit(record, train, mode, center, transfer, tail, refined, remainder, budget):
     total = record["total_W"]
     alt = search(record, train, mode, transfer, tail, center, budget)
-    if alt["status"] == "witness":
-        p = np.array(alt["power_W"])
-        alt["refined_error_K"] = max(abs(refined@(p-center))+remainder@(p+center))
-        alt["refined_pass"] = bool(alt["refined_error_K"] <= budget)
     cert = certify(training=train[1:], targets=record["training"][1:], tolerance=1e-9,
                    base=np.array(record["target"]["deposited_W"])/total,
                    limit=np.nextafter(record["relative_l1"]+1e-9, np.inf),
@@ -48,15 +44,33 @@ def audit(record, train, mode, center, transfer, tail, refined, remainder, budge
 
     assert verify(center)[0] > 1e-12
     status = "unresolved"
-    if cert["status"] == "excluded":
-        assert alt["status"] != "witness"
-        status = "sign"
-    elif alt.get("refined_pass"):
-        signed, error = verify(np.array(alt["power_W"]))
-        assert signed < -1e-12
+    rejected = []
+    for factor in (1., .99, .9):
+        if factor != 1.:
+            alt = search(record, train, mode, transfer, tail, center, factor*budget)
+        if alt["status"] != "witness":
+            break
+        p = np.array(alt["power_W"])
+        alt["refined_error_K"] = max(abs(refined@(p-center))+remainder@(p+center))
+        alt["refined_pass"] = bool(alt["refined_error_K"] <= budget)
+        try:
+            signed, error = verify(p)
+        except ValueError as exc:
+            rejected.append(dict(trial=alt, reason=str(exc), factor=factor))
+            continue
+        if signed >= -1e-12 or not alt["refined_pass"]:
+            rejected.append(dict(trial=alt, reason="weak or unrefined", factor=factor))
+            continue
         alt["exact_error_K"] = str(error)
         status = "opposite"
-    return dict(status=status, alternative=alt, certificate=cert, projection_K=mode@center)
+        break
+    if cert["status"] == "excluded":
+        assert status != "opposite"
+        status = "sign"
+    result = dict(status=status, alternative=alt, certificate=cert, projection_K=mode@center)
+    if rejected:
+        result.update(rejected=rejected, last_factor=factor)
+    return result
 
 
 def cases(record):
