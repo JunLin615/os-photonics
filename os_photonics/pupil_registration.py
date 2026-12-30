@@ -59,8 +59,52 @@ def _fit(period,blocked,origin,rows,shift,unit):
     return cells
 
 
+def _fiducial(*,source,kind,frames,alpha,width_u,zero_u,unit_ratio,shift,
+              same_translation,linear_poisson,simultaneous,shared_ratio,unsaturated):
+    if not all(x is True for x in (same_translation,simultaneous,shared_ratio,unsaturated)):
+        return dict(status="unresolved",reason="confirm common translation and reference"),None
+    width = _number(width_u)
+    a,b = _interval(zero_u)
+    if width<=0 or shift[0]+a < -width/2 or shift[1]+b > width/2:
+        raise ValueError("stay within the calibrated linear edge range")
+    g,h = _interval(unit_ratio)
+    if g<=0 or len(frames)!=2 or {r["pattern"] for r in frames}!={"clear","edge"}:
+        raise ValueError("use one clear and one edge frame with a positive gain")
+    raw = []
+    for frame in frames:
+        row = dict(frame)
+        del row["pattern"]
+        if "unit_ratio" in row or "stable_background" not in row:
+            raise ValueError("give separate dark pairs and one shared fiducial gain")
+        raw.append(dict(row,unit_ratio=unit_ratio))
+    audit = count_limits(source=source,kind=kind,frames=raw,alpha=alpha,
+                         linear_poisson=linear_poisson)
+    report = dict(counts=audit,status="incompatible")
+    if audit["status"]!="bounded":
+        return report,None
+    products = {frame["pattern"]:tuple(map(_number,_ratio(row,float(h))))
+                for frame,row in zip(frames,audit["rows"])}
+    c,d = products["clear"]
+    e,f = products["edge"]
+    g,h = max(c,e,g),min(d,h)
+    if g>h or e>f:
+        return report,None
+    # The clear and edge gains are common. Their joint rectangle
+    # projects to one survival interval. Invert the calibrated ramp
+    # and subtract the unknown zero before intersecting pilot shifts.
+    low,high = e/h,min(F(1),f/g)
+    x,y = (low-F(1,2))*width-b,(high-F(1,2))*width-a
+    report.update(edge_fraction=_span([low,high]),inferred_shift_u=_span([x,y]))
+    l,r = max(x,shift[0]),min(y,shift[1])
+    if l>r:
+        return report,None
+    report.update(status="not_excluded",shift_u=_span([l,r]),shift_exact=list(map(str,(l,r))))
+    return report,(l,r)
+
+
 def solve(*,source,kind,frames,alpha,period_u,blocked_u,shift_u,unit_ratio,
-          weight_error,chromatic_error,linear_poisson,simultaneous,shared_ratio,unsaturated):
+          weight_error,chromatic_error,linear_poisson,simultaneous,shared_ratio,unsaturated,
+          fiducial=None):
     """Test low- and high-edge opaque stripes in each repeated period."""
     if not all(x is True for x in (simultaneous,shared_ratio,unsaturated)):
         return dict(status="unresolved",reason="confirm timing, common gain and saturation")
@@ -72,6 +116,17 @@ def solve(*,source,kind,frames,alpha,period_u,blocked_u,shift_u,unit_ratio,
         raise ValueError("require passive geometry, positive gain and fractional errors")
     if not -p<=shift[0]<=shift[1]<=p:
         raise ValueError("express registration within one period on either side")
+    metadata = {}
+    if fiducial is not None:
+        risk = _number(alpha)+_number(fiducial["alpha"])
+        if risk>=1 or fiducial["kind"]!=kind:
+            raise ValueError("require matching provenance and total risk below one")
+        marker,allowed = _fiducial(**fiducial,shift=shift)
+        metadata.update(fiducial=marker,combined_risk=_span([risk])[1],
+                        original_alias=shift[1]-shift[0]>=min(w,p-w))
+        if not allowed:
+            return dict(metadata,status=marker["status"])
+        shift = allowed
     probes,raw = [],[]
     for frame in frames:
         row = dict(frame)
@@ -85,12 +140,12 @@ def solve(*,source,kind,frames,alpha,period_u,blocked_u,shift_u,unit_ratio,
     audit = count_limits(source=source,kind=kind,frames=raw,alpha=alpha,
                          linear_poisson=linear_poisson)
     if audit["status"]!="bounded":
-        return dict(status="incompatible",counts=audit)
+        return dict(metadata,status="incompatible",counts=audit)
     rows = []
     for probe,row in zip(probes,audit["rows"]):
         lo,hi = map(_number,_ratio(row,float(h)))
         if lo>hi:
-            return dict(status="incompatible",counts=audit)
+            return dict(metadata,status="incompatible",counts=audit)
         g = max(g,lo)
         if probe is None:
             h = min(h,hi)
@@ -107,7 +162,7 @@ def solve(*,source,kind,frames,alpha,period_u,blocked_u,shift_u,unit_ratio,
     # pilot code. The two unknown shifts can differ by w modulo p.
     gap = min(w,p-w)
     alias = shift[1]-shift[0]>=gap
-    return dict(status="not_excluded" if compatible else "incompatible",counts=audit,
+    return dict(metadata,status="not_excluded" if compatible else "incompatible",counts=audit,
                 compatible=compatible,cells=alternatives,geometric_alias=alias,
                 minimum_alias_separation_u=_span([gap]))
 

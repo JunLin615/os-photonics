@@ -39,3 +39,28 @@ for change in (dict(frames=[clear]),dict(unit_ratio=[0,1]),dict(blocked_u=.001))
         continue
     raise AssertionError(change)
 print("Periodic pilot registration checks passed")
+
+# The independent marker moves with the stop. A tight zero calibration
+# identifies the low shutter even though both generated the same probes.
+def marker(key,power):
+    row = frame("f"+key,None,power)
+    del row["probe_u"]
+    return dict(row,pattern=key)
+
+sensor = dict(source="synthetic",kind="synthetic",alpha=.01,width_u=.0004,
+              zero_u=[0,0],same_translation=True,linear_poisson=True,simultaneous=True,
+              shared_ratio=True,unsaturated=True,unit_ratio=[.9,1.1],
+              frames=[marker("clear",1),marker("edge",.4375)])
+case = dict(request,shift_u=[-.0001,.0001])
+calibrated = solve(**case,fiducial=sensor)
+assert calibrated["combined_risk"]==.03 and calibrated["compatible"]==["low"]
+assert calibrated["original_alias"] and not calibrated["geometric_alias"]
+assert solve(**case,fiducial=dict(sensor,same_translation=False))["status"]=="unresolved"
+assert solve(**case,fiducial=dict(sensor,zero_u=[-.00006,.00006]))["compatible"]==["low","high"]
+for change in (dict(width_u=.0001),dict(alpha=.99),dict(kind="measured")):
+    try:
+        solve(**case,fiducial=dict(sensor,**change))
+    except ValueError:
+        continue
+    raise AssertionError(change)
+print("Independent marker checks passed")
