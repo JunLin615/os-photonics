@@ -2024,3 +2024,37 @@ empirical multipliers.
 以小球误差与格差之比的峰值作倍率后，直接、径向、混合、镜射
 分别覆盖 18、39、39、42 窗。镜射仍漏 6 个侧带，轴力倍率超过
 1350，失去全部方向。倍率不构成收敛证明。
+
+### Two new geometries / 新几何留出
+
+Run `python benchmarks/jones_voxel_holdout.py <paired.jsonl`.
+The [registered comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234518991)
+keeps β=−0.2+0.3i and radial coefficient −0.25+0.25i. It takes the
+peak absolute errors over both previous geometries, either directly
+or after dividing by area and, for torque, wavelength. Apply the
+corresponding scale on the new sphere. Each result includes both
+budget comparisons and the original accuracy tests.
+
+| Radius / wavelength (nm) | Method | Joint accuracy / 36 | Fixed coverage | Scaled coverage |
+|---|---|---|---|---|
+|154 / 510|Direct|0|36|36|
+|154 / 510|Radial|10|36|36|
+|154 / 510|Hybrid|23|36|36|
+|154 / 510|Mirror|36|36|36|
+|175 / 480|Direct|0|0|0|
+|175 / 480|Radial|14|30|32|
+|175 / 480|Hybrid|15|25|31|
+|175 / 480|Mirror|36|14|30|
+
+Direct force reversals number five and eight before budgets. Both
+budgets still give two reversed directions in the second geometry
+and assert six signs on windows with unresolved reference directions.
+The mirror variant retains 24 correct force signs per geometry.
+The test concerns one angular family. Changing radius and wavelength
+together cannot identify either effect alone.
+
+表中分别检验原准确度及两种经验预算覆盖。插值组直接体素联合
+准确度为零但预算全部覆盖。外推组镜射联合准确度全过而固定预算
+仅覆盖 14 窗。直接体素加入任一预算仍有两例轴力反号及六例参考
+未决时给出方向。镜射每组可辨 24 个轴力方向。同一角向族下半径与
+波长同时改变，不足以单独判别两种影响。
