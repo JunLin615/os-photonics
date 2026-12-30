@@ -37,10 +37,11 @@ def _response(l, t, n, magnetic, source, lower, upper, weights):
     right = (left*_det(outside, b)[:, None]+irregular*_det(a, outside)[:, None])/_det(a, b)[:, None]
     lft, rgt = left[:-1], right[:-1]
     det = _det(lft, rgt)
-    regular = -upper@(_det(source, rgt)/det)
+    inward = _det(source, rgt)/det
+    regular = -upper@inward
     outgoing = _det(lft, source)/det
     state = lft*regular[..., None]+rgt*(lower@outgoing)[..., None]
-    return state, (weights@outgoing)*(-1j)**(l+1)
+    return state, (weights@outgoing)*(-1j)**(l+1), -weights@inward
 
 
 def _setup(wavelength_nm, radius_nm, core, counter, spin, order, radial, polar, degrees, cosines):
@@ -79,9 +80,9 @@ def _setup(wavelength_nm, radius_nm, core, counter, spin, order, radial, polar, 
         pu, pv = [np.einsum("tuc,luc,u->tl", p[..., 1:], v.conj(), w)*t[:, None]
                   for v in (a, b)]
         args = np.r_[t, outer]
-        tm, f = _response(l, args, core, False, np.stack([-pr*root/core**2, 1j*pu], -1),
+        tm, f, electric_core = _response(l, args, core, False, np.stack([-pr*root/core**2, 1j*pu], -1),
                           lower, upper, weights)
-        te, g = _response(l, args, core, True, np.stack([0*pv, -1j*pv], -1),
+        te, g, magnetic_core = _response(l, args, core, True, np.stack([0*pv, -1j*pv], -1),
                           lower, upper, weights)
         # The local polarization term includes the longitudinal l=0 component.
         er = (-1j*((tm[..., 1]*root)@y)/t[:, None]**2-p[..., 0])/core**2
@@ -89,7 +90,7 @@ def _setup(wavelength_nm, radius_nm, core, counter, spin, order, radial, polar, 
               np.einsum("tl,luc->tuc", te[..., 0], b))/t[:, None, None]
         _, grad, curl = _basis(l, m, mu)
         far = np.sum(f[:, None, None]*grad+g[:, None, None]*curl, axis=0)/k
-        return np.concatenate([er[..., None], et], axis=-1), far
+        return np.concatenate([er[..., None], et], axis=-1), far, (electric_core, magnetic_core)
 
     return emit, incident, points, frame, t/outer, u
 
@@ -123,7 +124,7 @@ def solve(*, wavelength_nm, radius_nm, core, counter, spin, winding, delta_index
         p = (2*core*dn)[..., None]*fields[-1]
         if i:
             p += (dn*dn)[..., None]*fields[-2]
-        response, outgoing = emit(m, p)
+        response, outgoing, _ = emit(m, p)
         # A prescribed field replaces only the source for later orders.
         # Keep the outgoing coefficient computed from the current source.
         if i+1 in fixed:
@@ -188,21 +189,22 @@ def spectrum(*, wavelength_nm, radius_nm, core, counter, spin, harmonics,
         raise ValueError("passivity not established by the harmonic triangle bound")
     square = _product(dn, dn)
     fields = [{spin: incident}]
-    far = []
+    far, regular = [], []
     for i in range(degrees):
         sources = {m: 2*core*p for m, p in _product(dn, fields[-1]).items()}
         if i:
             for m, p in _product(square, fields[-2]).items():
                 if m in active[i+1]:
                     sources[m] += p
-        states, outgoing = {}, {}
+        states, outgoing, inner = {}, {}, {}
         for m in active[i+1]:
             p = sources[m]
-            states[m], outgoing[m] = emit(m, p)
+            states[m], outgoing[m], inner[m] = emit(m, p)
             if not (np.isfinite(states[m]).all() and np.isfinite(outgoing[m]).all()):
                 raise ArithmeticError("nonfinite harmonic response")
         fields.append(states)
+        regular.append(inner)
         far.append({m: f for m, f in outgoing.items() if requested is None or m in requested})
-    return dict(far_terms_nm=far, points_nm=points, active=active,
+    return dict(far_terms_nm=far, points_nm=points, active=active, regular=regular,
                 electric_terms=[{m: np.einsum("tub,ubc->tuc", v, frame) for m, v in row.items()}
                                 for row in fields])
