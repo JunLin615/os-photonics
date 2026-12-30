@@ -48,6 +48,7 @@ const kernels = {
   pupilmix: () => require("./pupilmix.cjs"),
   physicalfit: () => require("./physicalfit.cjs"),
   crystalports: () => require("./crystalports.cjs"),
+  dwellcover: () => require("./dwellcover.cjs"),
   growthcover: () => require("./growthcover.cjs"),
   growth: () => require("./growth.cjs"),
   pairtemp: () => require("./pairtemp.cjs"),
