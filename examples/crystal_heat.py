@@ -188,3 +188,25 @@ recovered = infer(**dict(inputs,independent_K=surface_at(0,0),real_K=surface_at(
 assert recovered["real"][0]<.3<recovered["real"][1]
 assert recovered["imaginary"][0]<.6<recovered["imaginary"][1]
 print("Direct surface",direct["mean_K"],values[0]-values[8],recovered)
+
+# Translate the actual probe apertures by four positions. The second
+# order minus the first is -1. Each scan has its own additive zero.
+from os_photonics.thermal_fringe import registered
+
+reference = surface_at(1,0)
+def shifted(row,bias):
+    return [(i,row[(i+4)%16]+bias,.0002) for i in (0,4,8,12)]
+
+registration = dict(source="synthetic displaced array",independent_K=surface_at(0,0),
+                    real_K=reference,imaginary_K=surface_at(0,1),readings_K=shifted(values,.075),
+                    holdout=2,period_nm=probe["period_nm"],order_difference=-1)
+free = registered(**registration)
+assert free["real"][0]<-.66 and free["real"][1]>.66
+assert free["apparent"]["real"][0]>.59 and free["apparent"]["imaginary"][1]<-.29
+fixed = registered(**registration,reference_K=shifted(reference,-.032))
+offset, = fixed["offset_nm"]
+assert offset[0]<probe["period_nm"]/4<offset[1] and offset[1]-offset[0]<.5
+for key,v in (("real",.3),("imaginary",.6)):
+    lo,hi = fixed[key]
+    assert lo<v<hi and hi-lo<.006
+print("Thermal registration nm",offset,fixed["real"],fixed["imaginary"])

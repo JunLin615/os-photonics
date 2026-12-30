@@ -263,3 +263,31 @@ This particular agreement does not bound general model error.
 光学交叉项的横向频率已知，直接对深度导热核积分后再按探测宽度取平均。
 固定网格热源和连续光学热源可以分别回放。相干度范围重新包含生成值仅是
 此合成例的结果，不构成通用离散误差界。
+
+### Registration ambiguity / 横向定位与相位混淆
+
+For one pair of orders a lateral sensor displacement δ toward +x
+multiplies the apparent degree by exp(i 2π (m₂−m₁) δ/P) relative to
+the optical degree. This assumes a periodic translation-invariant
+linear thermal system, fixed probe shape and the same displacement
+for all probes. A temperature scan alone does not distinguish these
+two phases. Use `thermal_fringe.registered` with the same arguments
+as infer, plus period_nm, signed order_difference and optional
+reference_K readings at known complex degree +1. Each scan may
+have a different additive zero. Report displacement modulo one
+fringe centered at zero. Calibration half-planes cut the unit circle
+into allowed arcs. Rotate the apparent feasible set back over those
+arcs. Component extrema occur at angular endpoints, boundary
+alignments or a feasible unit direction. The apparent holdout is
+for the displaced array.
+
+In the example the second order minus the first is −1. Shift all
+16 surface probes by four places. A true 0.3+0.6i looks like
+0.6−0.3i. A second scan with known +1 degree and ±0.2 mK reading
+errors selects a displacement interval narrower than 0.5 nm around
+P/4. This is conditional on exact model calibration and probe pitch.
+It does not establish physical positioning precision.
+
+横向平移和两束光的相对相位在单次读数中不可区分。增加已知复相干度
+为 +1 的参考扫描，允许两轮有不同零偏。位置只在一个条纹周期内辨识。
+示例中的窄区间以固定且准确的光热模型为条件。
