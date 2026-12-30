@@ -981,3 +981,35 @@ charged too. Positive gaps exclude all weak and reversed projections.
 1e−18 K 比较容差内。固定表排除不包含该舍入误差。未能排除时仍
 未决，未证明存在反号。仅标称参考、固定权重，不含读出积分时间、
 未知触发零点和热源关断过渡。
+
+### Refit across clock scales / 联合重求分离器
+
+Run `python examples/heat_clock_hull.py < inscribed.jsonl` for
+registration 8231961857. Refit the separating weights separately for
+each reference and radius. For either radius (1e−4, 1e−3) and either
+clock model all eight endpoints now exclude weak or opposite signals
+on the given tables. Keep the earlier 7/8 and 1/8 fixed-weight counts.
+The reference readings still use the nominal delays.
+
+`source_hull.separate(vertices, bands, base, limit)` takes keyword
+arguments. Each vertex is a full matrix with one row per constraint
+and one column per source. For the affine part of clock uncertainty,
+the vertices correspond to the two extreme common offsets or the eight
+combinations of independent extreme offsets. Inflate the detector bands
+by the same quadratic and earliest-time tail bounds as above plus
+rounding of the affine corner matrices and a 1e−18 K sensitivity margin.
+This margin does not certify floating point evaluation.
+
+Let y be one row of separating weights. For each vertex A, use
+source_separator.verify to show y A x is strictly below the minimum
+weighted reading allowed by the bands, for all unit-mass nonnegative x
+satisfying the L1 limit. The auxiliary movement adjustment can vary
+across vertices. With y fixed, the inequality survives every convex
+combination. Using unrelated weights would fail for a one-row example
+with vertices [−1,−2] and [1,2] and reading zero. Both vertices exclude
+zero separately but their midpoint is identically zero.
+
+逐顶点使用同一组权重并有理复核。允许移动的热源仍须满足训练带和
+原移动预算。两档时钟漂移均排除八个端点的反号和弱值，含十二格留出
+四个端点。权重取决于标称观测，未给出适用于任意源的统一读出器。
+若未找到共同权重，不能据此推断存在反号。
