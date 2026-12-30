@@ -844,6 +844,43 @@ reaches only 1/24 and 0/24 at 64 on the two sets.
 
 For an interior steady harmonic receiver only, see
 [positive six-point deposition](top_moment.md#positive-six-point-deposition--非负六点分配).
-The gaussian5 weights are available in deposit. The time-dependent
+The gaussian5 weights are available in deposit. The two-grid
 spatial_error and folded rules do not use them.
-六点分配的高阶余项限稳态调和读数，不能用于瞬态误差或边界折回。
+六点分配的稳态调和余项不能直接用于瞬态误差或边界折回。
+
+### Transient three-grid recovery / 瞬态三网格读数恢复
+
+The earlier restriction on spatial_error is lifted for three positive
+gaussian5 grids with interior support. Use method="gaussian5" for
+both deposit and spatial_error and call
+`cell_recovery.weights((1,2,4), even=True)` for the readout coefficients
+(1,−20,64)/45. Keep the deposits positive and extrapolate only the
+readings. The folded option still uses its own cubic rule.
+
+Adding an independent uniform displacement in each receiving cell to
+the six-point displacement gives variance 7/12, fourth moment 81/80
+and zero odd moments through degree five. The sixth moment is at most
+83/40 + 15(3/4)/12 + 15(1/2)/80 + 1/448 < 25/8. Independence and the
+bounds 81/80 ≤ 3(7/12)² and 15(7/12)³ ≤ 25/8 give the same sixth
+moment limit along every unit direction. The second and fourth terms
+scale as N⁻² and N⁻⁴ even at differing subcell phases. Cancel them by
+interpolating at zero in inverse grid size squared. For a modal wave
+vector of dimensionless norm k, bound the residual on each grid by
+(25/8)(k/N)⁶/6!, then sum with absolute extrapolation coefficients.
+Add all modal tails separately.
+
+Run `python -I benchmarks/gaussian_recovery.py` for the
+[transient comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8238392377).
+Both point sets meet 1 pK on 24/24 readings at finest N=64 with
+either rule. The old cubic bound gives 11/24 and the six-point
+bound 23/24 on each. At 5 ns the last unresolved upper bound is
+1.416 pK rounded up. Both rules bound all readings at finest
+128 and 256. These are continuous volume-kernel evaluations at fixed
+finest resolution, with different costs. No transient network error
+is included.
+
+三档 gaussian5 正体元只在读数上外推，消去二阶和四阶。各轴再加
+均匀体元位移，六阶方向矩统一不超过 25/8。最细 64 格时两点集各
+24 项数值均通过，余项界各由三次双网格 11 项增至 23 项。最细 128
+和 256 格时均能界定全部读数。此处未计热网络离散误差或严格舍入，
+同最细分辨率也不代表等计算量。

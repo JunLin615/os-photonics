@@ -25,3 +25,13 @@ for x in (2.5, 2.501, 5.76, 7.5):
     assert min(row["power_W"])>=0 and abs(row["power_error_W"])<1e-14
     assert np.max(abs(row["centroid_shift_m"]))<1e-13
     assert np.all((row["points_m"]>=.5)&(row["points_m"]<=9.5))
+
+from os_photonics.cell_recovery import weights
+
+for factors in ((1,2,4),(5,3,12),(3,1,2)):
+    coeff = weights(factors,even=True)
+    assert sum(coeff)==1
+    for power in (2,4):
+        assert sum(w/r**power for r,w in zip(factors,coeff))==0
+assert weights((1,2,4),even=True)==[F(1,45),F(-20,45),F(64,45)]
+assert F(83,40)+15*F(3,4)/12+15*F(1,2)/80+F(1,448)<F(25,8)
