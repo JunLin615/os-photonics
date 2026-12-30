@@ -85,7 +85,62 @@ def allocate(rows, budget, high):
     return value,powers
 
 
-def read(table, rays, weights=None, p_fraction=None):
+def common_support(model, rays, budget):
+    """One normalized Stokes ball intersected with a total p power slab."""
+    if (not isinstance(model,dict) or set(model)-{"source","p_axes","degree_max"} or
+            not isinstance(model.get("source"),str) or not model["source"].strip() or
+            any(r["polarization"]!="unknown" for r in rays)):
+        raise ValueError("supply sourced common polarization for unknown rays only")
+    axes = model.get("p_axes")
+    radius = model.get("degree_max",1.)
+    if (not isinstance(axes,list) or len(axes)!=len(rays) or not number(radius) or
+            not 0<=radius<=1 or any(not isinstance(a,list) or len(a)!=3 or
+            not all(map(number,a)) or abs(math.hypot(*a)-1)>1e-12 for a in axes)):
+        raise ValueError("expected unit p analyzer per ray and degree limit in [0,1]")
+    axes = [[v/math.hypot(*a) for v in a] for a in axes]
+    power = [ray["power_W"] for ray in rays]
+    total = math.fsum(power)
+
+    def combine(weights):
+        return [math.fsum(w*a[j] for w,a in zip(weights,axes)) for j in range(3)]
+
+    def dot(a,b):
+        return math.fsum(x*y for x,y in zip(a,b))
+
+    normal = combine(power)
+    length = math.hypot(*normal)
+    # The p allocation is (total + normal dot Stokes)/2.
+    low,high = (2*w-total for w in budget)
+    if low>radius*length or high < -radius*length:
+        raise ValueError("p budget incompatible with shared Stokes vector")
+
+    def extreme(rows, maximize):
+        sign = 1 if maximize else -1
+        gradient = combine([sign*w*(p-s) for w,s,p in rows])
+        norm = math.hypot(*gradient)
+        state = [radius*x/norm if norm else 0. for x in gradient]
+        u = dot(normal,state)
+        if length and not low<=u<=high:
+            # Active cap. Optimize on the circular cross section.
+            axis = [x/length for x in normal]
+            z = min(radius,max(-radius,(low if u<low else high)/length))
+            tangent = [x-dot(gradient,axis)*n for x,n in zip(gradient,axis)]
+            size = math.hypot(*tangent)
+            reach = math.sqrt(max(0.,(radius-z)*(radius+z)))
+            if size<=1e-14*norm:
+                state = [z*n for n in axis]
+            else:
+                # Reproject to reduce drift for nearly parallel gradients.
+                tangent = [x-dot(tangent,axis)*n for x,n in zip(tangent,axis)]
+                size = math.hypot(*tangent)
+                state = [z*n+reach*x/size for n,x in zip(axis,tangent)]
+        watts = [w*min(1.,max(0.,(1+dot(a,state))/2)) for w,a in zip(power,axes)]
+        value = math.fsum((w-x)*s+x*p for x,(w,s,p) in zip(watts,rows))
+        return value,watts,state
+    return extreme
+
+
+def read(table, rays, weights=None, p_fraction=None, shared_stokes=None):
     """Compute separate marginal bounds and a signed weighted sum in W."""
     if table.get("format")!="front-film-rta-1" or not table.get("source") or not table.get("cells"):
         raise ValueError("expected sourced front-film table")
@@ -148,11 +203,17 @@ def read(table, rays, weights=None, p_fraction=None):
     budget = [max(0.,lo*total-known-eps),min(free,hi*total-known+eps)]
     if budget[0]>budget[1]:
         raise ValueError("polarization budget contradicts ray powers")
-    result = {}
+    common = common_support(shared_stokes,rays,budget) if shared_stokes is not None else None
+    result = {"shared_stokes":shared_stokes} if common else {}
     for name,pair in samples.items():
         bounds = []
         for k,rows in enumerate(pair):
-            value,power = allocate(rows,budget,k==1)
+            if common:
+                value,power,state = common(rows,k==1)
+                if name=="merit":
+                    result["upper_stokes" if k else "lower_stokes"] = state
+            else:
+                value,power = allocate(rows,budget,k==1)
             value += math.fsum(ray["power_W"]*rows[i][1] for i,ray in enumerate(rays)
                                if ray["polarization"]!="unknown")
             bounds.append(value)
