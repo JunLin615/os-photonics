@@ -1,0 +1,10 @@
+{
+  "components": [
+    {"source": "synthetic input", "kind": "synthetic", "channels": ["L", "a"],
+     "reference_planes_nm": [0, 2000], "phase": "exp(-iwt)", "basis": "orthogonal_power_waves"},
+    {"source": "synthetic filter", "kind": "synthetic", "channels": ["b", "R"],
+     "reference_planes_nm": [2000, 5000], "phase": "exp(+iwt)", "basis": "orthogonal_power_waves"}
+  ],
+  "links": [{"source": "ideal splice", "channels": ["a", "b"], "through": [1, 0]}],
+  "incident": [[1, 0], [0, 0]]
+}
