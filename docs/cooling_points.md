@@ -362,3 +362,34 @@ Without NumPy expect missing_dependency.
 排列，留出预测格式相同。两个参数的单独范围不能任意组合。
 预算耗尽仍保留待查分支，未找到可行点不代表矛盾。缺 NumPy 时
 不返回预测。未包含未知材料、光源形状变化或严格舍入界。
+
+### Material and timing transfer / 材料与异钟预测
+
+Run `python examples/heat_material.py < inscribed.jsonl` with the same
+53-angle source as the clock study. The Q fit uses the first four
+receivers, additional boxes 2 and 6 at the first proposed gate, a
+steady slab and two decay readings with free common initial amplitude.
+The last eight Q receivers share the training clock. Every P time,
+including pulse edges and offsets, uses an exact external clock.
+
+`os_photonics.material_clock.project` takes fitted boxes and positive
+factor intervals relative to nominal conductivity k, volumetric
+capacity C, power p, clock f and lifetime tau. Supply decay as the
+ratio f/tau from the separate reference. The fit radius must cover
+the full allowed fk/C minus one and the fitted amplitude must bound
+p/k. For this study the steady reading already constrains p/k.
+Each returned index points back to an input box.
+
+The six nodes 1, k, C, p, C/f and C tau/f encode each constraint
+as a bound on a ratio. Multiply bounds along paths and take minima.
+A cycle below one excludes a box. Otherwise the closed distances to
+any fixed node give feasible node values after normalizing by the
+first value, attaining each ratio bound separately. Closure uses
+rational arithmetic on supplied endpoints. Only final projections
+are rounded outward. A joint corner of these projections may be
+unattainable. Training, mode sums and forecasts remain floating point.
+
+输入为各正量相对标称值的范围，衰减观测约束时钟与寿命之比。
+逐框收紧共同速率、独立速率和幅度。坐标投影不能随意组合成见证。
+合成对照中 Q 留出与训练共钟，P 全部独立计时。两者使用同一
+固定空间分布、同一材料和功率。未达整区间预算时仍记未决。
