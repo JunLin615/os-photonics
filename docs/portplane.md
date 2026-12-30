@@ -1,5 +1,14 @@
 # Two-port reference-plane recovery / 双端口参考面位置辨识
 
+Run the installed example / 安装后复算
+
+```python
+from os_photonics import solve
+request = solve({"task":"examples"})["portplane"]
+response = solve(request)["result"]
+print(response["validated"]["regions"])
+```
+
 ```js
 const portplane=require('./os_photonics/portplane.cjs');
 const z=[0,0],o=[1,0],p=t=>[Math.cos(t),Math.sin(t)];
