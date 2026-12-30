@@ -63,3 +63,55 @@ for (const options of [{outward_sign:[1,0]},{S:[[0,1],[1,0]]},{alpha_power_m_inv
   try { portdata({...base,...options}); } catch(e) { failed = e instanceof TypeError || e instanceof RangeError; }
   check(failed);
 }
+
+// External reflection = 0.6 + (0.8i)^2 * D/(1 - 0.6 D).
+// A device reflector D=0.5 therefore looks like 1/7 at the probe.
+const probe={wavelength_nm:1000,source:'synthetic probe',propagation_source:'fixture calibration',
+  channels:['P'],outward_sign:[-1],reference_planes_nm:[-10],target_planes_nm:[0],
+  S:[[[1/7,0]]],absolute_error:.001,fixtures:[{source:'synthetic mirror',channel:'P',
+    wavelength_nm:1000,reference_planes_nm:[-10,0],S:base.S,absolute_error:0}]};
+const recovered=portdata(probe);
+check(recovered.status==='solved'&&recovered.after.passive);
+near(recovered.S[0][0][0],.5);
+near(recovered.S[0][0][1],0);
+for (const sign of [-1,1]) {
+  const m=1/7+sign*.001;
+  const d=(.6-m)/(1-.6*m);
+  check(Math.abs(d-.5)<=recovered.S_error_frobenius_bound+1e-14);
+}
+
+// Distinct asymmetric probes around a two-port, using the independent
+// star product in left-to-right order. Reverse both right probe indices.
+const left=[[[.12,.03],[.5,.1]],[[.43,-.2],[-.1,.2]]];
+const right=[[[.08,-.1],[.34,.4]],[[.25,.3],[.17,.06]]];
+const device=[[[.18,.03],[.4,-.2]],[[.43,.14],[-.21,.04]]];
+function instrument(l,d,r) {
+  return ports({basis:'TE',wavelength_nm:1000,
+    sections:[l,d,r].map(S=>({source:'synthetic independent cascade',S}))}).S;
+}
+const reflected={...probe,channels:['L','R'],reference_planes_nm:[-10,40],
+  target_planes_nm:[0,30],outward_sign:[-1,1],S:instrument(left,device,right),
+  fixtures:[{...probe.fixtures[0],channel:'L',S:left,absolute_error:.0005},
+    {...probe.fixtures[0],channel:'R',reference_planes_nm:[40,30],
+     S:right.slice().reverse().map(row=>row.slice().reverse()),absolute_error:.0005}]};
+const two=portdata(reflected);
+check(two.status==='solved'&&two.after.passive&&!two.after.reciprocal);
+two.S.flat(2).forEach((v,i)=>near(v,device.flat(2)[i]));
+const perturb=M=>M.map(row=>row.map(([x,y])=>[x+.0003,y-.0004]));
+const biased=portdata({...reflected,S:perturb(reflected.S),
+  fixtures:reflected.fixtures.map(f=>({...f,S:perturb(f.S)}))});
+const error=Math.hypot(...biased.S.flat(2).map((v,i)=>v-device.flat(2)[i]));
+check(error>.001&&error<biased.S_error_frobenius_bound);
+
+// A nearly opaque fixture can hide a zero device launch inside the
+// measurement error, even with a finite transmission calibration.
+const weak={...probe.fixtures[0],S:[[zero,[.1,0]],[[.1,0],[.5,0]]]};
+const hidden=portdata({...probe,S:[[[-.0199,0]]],fixtures:[weak]});
+check(hidden.status==='unresolved'&&hidden.S===null&&hidden.launch_error_bound>hidden.min_launch_singular_value);
+check(portdata({...probe,fixtures:[{...weak,absolute_error:.1}]}).status==='unresolved');
+for (const patch of [{absolute_error:-1},{beta_rad_m:[1]},{fixtures:[]},
+    {fixtures:[{...weak,wavelength_nm:999}]},{fixtures:[{...weak,reference_planes_nm:[0,-10]}]}]) {
+  let failed=false;
+  try {portdata({...probe,...patch});} catch {failed=true;}
+  check(failed);
+}
