@@ -3068,3 +3068,27 @@ or exclude different widths across centers.
 该求积对三次多项式精确，端点权重由非负多项式的期望决定。
 返回正权字典或无解 None。28 项与独立矩阵判定一致，两种形状均在
 所测 h≤.02 可行，所测 h≥.05 无解。未判力符号或各中心半宽不同的情形。
+
+### Lipschitz incident spectra / 有限斜率入射谱
+
+Use `line_triangle.vertices(points, target, half_width)` on a fixed
+candidate set of at least four centers with 0<h<1. It restores the
+original moments by accounting for the difference in centered variance
+between uniform and triangular components. Each positive mixture has
+a continuous density with Lipschitz bound 1/h² in normalized coordinates.
+Pass a `line_uniform.response` pair to `line_triangle.average(pair, t,
+half_width, transition)` for one component. Add the force remainder
+after taking the positive weighted average.
+
+Run `python -I benchmarks/line_triangle.py`.
+[All 288 component checks](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8236640467)
+overlapped direct 12×12 integration. Among 42 feasible cases five
+had opposite signs, all for material one. In particular h=.0005,
+g=.001 admits opposite signs with both a continuous incident density
+and continuous target ramp at the original monitor moments. Material
+two stayed negative. Six cases at h=.05 were infeasible.
+
+固定候选中心，用三角密度恢复原监视矩。分段原函数与独立二维求积
+288 项相容。42 项可行中首材料 5 项有反号见证，包括 h=.0005、
+g=.001，入射密度和目标斜坡均连续，归一入射密度的斜率绝对值至多
+4×10⁶。第二材料均负。h=.05 六项无解。结论限本合成模型。
