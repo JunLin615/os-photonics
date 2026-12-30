@@ -6645,3 +6645,24 @@ and stays unresolved. This bound does not optimize a full waveform.
 12210 项位移对照。六门 48/192 步优于 13J。原 13F 的 .04 F0
 在 100 纳秒及 100 微瓦时现可排除，留出 500 仍未决。未证明全波形
 最优。
+
+### Narrower equivalent shutters / 窄门等效外包
+
+[Protocol 13L](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8235803792).
+In the rounding object set `"shift":true`. Run
+`python -I tests/guided_round_shift.py` and pipe the 13K output to
+`python -I examples/guided_round_shift.py`. Add the center radius C to
+jitter and reduce the proxy width by 2C, requiring a positive result.
+For nominal width w, stored proxy width v and width radius W, use
+(|w−v|+W)/4 as the mean displacement allowance at the same actual center.
+The witness still uses the original gates. The proxy is only an outer
+constraint. Its smaller added reading allowance does not necessarily
+improve the final result. At .04 F0 and 500 ns, 500 µW, the comparison
+drops from 19.98845 to 19.89974 K. Both are unresolved. The 600 and
+1000 holdouts are also unresolved. Keep the additive default.
+
+在 rounding 中设置 shift 为真，将中心半宽 C 计入抖动，等效门宽缩短
+2C 并保持正值。按存储后宽度差及宽度半宽之和的四分之一计平均
+位移。见证仍针对原门。附加读数误差减小未能改善温升下界，500
+时由 19.98845 降至 19.89974 K，均未决。留出 600 与 1000 也未决，
+默认仍为加性外包。

@@ -38,6 +38,8 @@ def assess(*, source, settings, split, radius_ppm=None, rounding=None):
         outer = expanded(gate, **rounding)
         report["input"]["rounding"] = rounding
         report["outer_error_W"] = [r[-1] for r in outer]
+        if rounding.get("shift"):
+            report["outer_readings"] = outer
         settings = dict(settings, readings=outer)
     try:
         fit = gate_fit(**gate, split=split)
