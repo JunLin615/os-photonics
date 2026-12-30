@@ -331,3 +331,49 @@ replacing the sphere by dipoles.
 
 截断界只针对指定球体和保留项精确的假设。对消光与散射动量分别
 估计遗漏项，不能把该结果当作离散几何、浮点计算或材料误差的保证。
+
+
+### Force over a continuous radius interval / 连续半径公差
+
+```python
+from os_photonics import solve
+q = dict(task="mie", wavelength_nm=532, radius_nm=142, n=[1.5,.01],
+         counter=dict(amplitude=[0,1]), force_irradiance_W_m2=1000,
+         max_order=7, force_range=dict(radius_nm=[141.98,142.02], panels=64))
+print(solve(q)["result"]["standing"]["radius_bound"])
+```
+
+Read radius_bound under standing if the pair is present, otherwise
+under momentum. Nominal radius_nm still controls the ordinary output
+and default retained order. Only the radius varies. Require vacuum,
+both size parameters ≤4 throughout the requested interval, at most
+16 retained orders and 1–256 equal panels. No material, position or
+wavelength uncertainty is inferred. As for force_tail, formulas use
+real arithmetic. No directed rounding or bound on platform errors.
+
+In each panel enclose x=kR by a complex disk about its midpoint.
+Evaluate normalized regular and irregular Riccati series through
+index 32 with disk products. With the notation of the truncation
+bound, subsequent term ratios are at most 16/(66×33)<1/64. Pad the
+function by the last absolute term bound divided by 63. For the
+normalized derivative use twice that term, since the omitted factors
+are at most 1+2p and Σ(1+2p)/64^(p−32)<2 over p≥33.
+For coefficient A/D at a retained order and midpoint reference c,
+bound |A/D−c| by sup|A−cD|/inf|D|. If the denominator disk includes
+zero, return unresolved. Recompute the omitted-order estimate at the
+largest panel radius.
+
+Use the coefficient errors in the forward and backward amplitude sums
+for extinction. By orthogonality the squared scattered error norm is
+bounded by summing 2π(2l+1)(1+|q|)²/k² times the two squared coefficient
+errors. Use this norm to widen the first moment and the retained norm
+entering the tail estimate. Return the hull over panels. max_error_N is
+the largest single panel allowance around its own central value.
+
+At 142±0.02 nm one panel cannot resolve the sign. With 64 panels the
+enclosure is inside [2.38,13.69] × 10⁻²² N. At ±0.10 nm opposite signs
+occur at 142 and 142.1 nm. An interval containing zero alone does not
+establish a sign change. Evaluate witnesses separately.
+
+每个区间同时包络保留系数的变化和遗漏项。若界过宽可加密区间，
+不能用离散样点替代连续包络。±0.10 nm 情况另有实际异号计算点。

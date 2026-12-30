@@ -288,3 +288,14 @@ with session() as run:
     assert tail["sign"]=="positive" and tail["force_N"]<9e-25
     assert abs(high["longitudinal_N"]-mid["longitudinal_N"])<=tail["force_N"]
     print("Sphere pressure tail",mid["longitudinal_N"],tail["force_N"],high["longitudinal_N"])
+
+
+    for half,panels in ((.02,1),(.02,64),(.1,32)):
+        box = dict(radius_nm=[142-half,142+half],panels=panels)
+        req = dict(q,max_order=7,force_range=box)
+        result = run([req])[0]["result"]["standing"]["radius_bound"]
+        assert result["status"]=="bounded"
+        assert (result["sign"]=="positive")== (panels==64)
+        print("Radius interval",box,result["force_N"],result["sign"])
+    opposite = run([dict(q,radius_nm=142.1,max_order=15)])[0]["result"]["standing"]
+    assert opposite["longitudinal_N"]<0<high["longitudinal_N"]

@@ -191,3 +191,21 @@ for (const bad of [{radius_nm:0},{n:[1,-0.1]},{max_order:0},{angles_deg:[181]},
   const symmetric=run({...q,counter:{amplitude:[1,0]},max_order:6})
   if(symmetric.standing.truncation.sign!=='unresolved')throw Error('zero pressure')
 }
+
+{
+  const q={radius_nm:142,n:[1.5,.01],counter:{amplitude:[0,1]},
+    force_irradiance_W_m2:1000,max_order:7}
+  const radius_nm=[141.98,142.02]
+  const covered=run({...q,force_range:{radius_nm,panels:64}}).standing.radius_bound
+  const coarse=run({...q,force_range:{radius_nm,panels:1}}).standing.radius_bound
+  if(covered.sign!=='positive'||coarse.sign!=='unresolved')throw Error('radius sign')
+  for(const r of [141.98,141.991,142.003,142.02]){
+    const f=run({...q,radius_nm:r,max_order:15}).standing.longitudinal_N
+    if(!(covered.force_N[0]<f&&f<covered.force_N[1]))throw Error('radius coverage')
+  }
+  const wider=run({...q,force_range:{radius_nm:[141.9,142.1],panels:32}}).standing.radius_bound
+  const end=run({...q,radius_nm:142.1,max_order:15}).standing.longitudinal_N
+  if(!(wider.sign==='unresolved'&&wider.force_N[0]<=end&&end<0))throw Error('missed crossing')
+  const one=run({force_irradiance_W_m2:1000,force_range:{radius_nm:[149.9,150.1],panels:4}})
+  if(one.momentum.radius_bound.sign!=='positive')throw Error('single beam')
+}
