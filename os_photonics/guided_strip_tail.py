@@ -77,7 +77,7 @@ def strip_tail(*, thermal, length_m, frequency_Hz, modes, power_W, E_Pa, nu,
 
 
 def lateral_bound(*, thermal, length_m, frequency_Hz, modes, power_W, mechanics, pump,
-                  incident_W, peak_W, bath_K, radius_K, phases, pump_strip, continuous=None):
+                  incident_W, peak_W, bath_K, radius_K, phases, pump_strip, continuous=None, integral=False):
     """Test local periodic feedback in the strip-mean model with untruncated diffusion.
 
     The temperature center uses 'modes' lateral orders and the supplied
@@ -95,7 +95,8 @@ def lateral_bound(*, thermal, length_m, frequency_Hz, modes, power_W, mechanics,
     q = np.asarray(power_W, complex)
     count, strips, cells = q.shape
     dc, ac = map(np.asarray, (incident_W, peak_W))
-    if (not all(a.shape == (strips,) and a.dtype.kind in "fiu" and np.isfinite(a).all() for a in (dc, ac))
+    if (type(integral) is not bool
+            or not all(a.shape == (strips,) and a.dtype.kind in "fiu" and np.isfinite(a).all() for a in (dc, ac))
             or np.any(dc < abs(ac.astype(float))) or type(phases) is not int or phases <= 2*(count-1)
             or not _finite(bath_K) or not all(_finite(x) and x > 0 for x in (radius_K, pump_strip))
             or not np.isclose(thermal["cap"]["thickness_m"], pump["thickness_nm"]*1e-9, atol=0, rtol=1e-12)):
@@ -126,7 +127,7 @@ def lateral_bound(*, thermal, length_m, frequency_Hz, modes, power_W, mechanics,
     rows = []
     for j in range(strips):
         v = _power_defect(pump, t[:, j], q[:, j], bath_K, float(dc[j]), float(ac[j]),
-                          phases, radius_K, pump_strip)
+                          phases, radius_K, pump_strip, integral)
         if v["status"] != "bounded":
             return dict(info, status=v["status"], strip=j)
         rows.append(v)
