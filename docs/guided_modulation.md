@@ -5531,3 +5531,72 @@ The depth comparisons alone consume about 55.415 ms of the bound.
 45% 调制加 4、5 mW 的细档上限分别为 57.491、57.295 ms。
 50% 调制零偏和留出 −1 mW 分别为 57.350、57.613 ms。
 四项在 10000/s 均未决。仅深度区间迭代已占约 55.415 ms。
+
+### Sustained power floor / 持续功率下限
+
+[Protocol C](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8234225722)
+and [floor settings](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8234237217).
+
+```sh
+python -I examples/guided_low_confinement.py
+python -I examples/guided_plateau.py
+python -I tests/guided_plateau.py
+```
+
+For a nonnegative power history, consider an uninterrupted interval
+above floor_W. At its start require both layers at or above bath,
+and film within range. This follows by comparison throughout an
+in-range run from the bath. The function
+`os_photonics.guided_plateau.plateau` bounds how long the film can
+remain in range in that interval. The inputs include the time step
+step_s and a finite list rates_per_s of positive shifts r with rτ < 1.
+If no contradiction is found, the duration remains unresolved.
+
+Start from the bath as a lower bound. At each step enclose absorption
+throughout the interval from the running lower bound up to the
+material ceiling in each cell. Retain the largest **lower** source
+so far per cell. Every increment is guaranteed for all remaining
+times under the confinement hypothesis. No monotonicity of optical
+absorption with temperature is assumed.
+
+For one such increment q, write u for its steady rise and S(t) for
+homogeneous evolution. After duration d the rise is u−S(d)u.
+With thermal operator A in heat-capacity units and shifted solution
+w=(A−rI)⁻¹q, positivity gives w ≥ u and S(d)u ≤ exp(−rd)w.
+Indeed exp(−rt)w is a supersolution with extra source exp(−rt)q.
+The shifted solution is nonnegative by rτ < 1 and a geometric
+series. Its flux increases from zero since the effective source
+is q+rw, so its maximum is at the front. Use the smaller DC edge
+value per cell, subtract the smallest available front tail estimate
+and clamp the lower bound at zero. Sum over increments. The response
+to each positive step is nondecreasing, validating the next restart.
+An independent homogeneous slab series checks six durations.
+
+For 600 mW mean, 60% modulation, 1.75 F0 replaced by the ratios
+below, the finite time checks give these results. A dash means
+unresolved. Times are upper limits in ms rounded up.
+
+| frequency / F0 | 512 cells | 2048 cells | floor comparison, 256 segments |
+|---|---:|---:|---|
+| .08 | 61.778 | 61.526 | — |
+| .05 | 63.308 | 62.457 | — |
+| .04 | — | 63.343 | — |
+| .03 | — | 66.691 | — |
+| .02 | — | — | — |
+| .01, .005, .001 | — | — | exit during a full plateau |
+
+The depth moment check at .04 F0 now excludes a periodic solution
+even on the coarse mesh where the earlier check was unresolved,
+although its shifted rate test remains unresolved. The 800 mW floor
+gives a 0.327 ms upper limit from the **start of the plateau**.
+Compare to arccos((floor_W−0.6)/0.36)/(πf) seconds of continuous
+coverage. An arbitrary initial phase may require up to one period
+of waiting before such a plateau. The result does not give an
+actual temperature outside the model or include rounding.
+
+从浴温或以上出发，利用各段吸收下界随时间可保留的正增量，逐次
+叠加阶跃响应下界。以实移位热方程的正解限制尚未达到的稳态温升。
+600 mW、60% 调制，0.04 F0 的粗档周期解已排除，有限保持时限
+仍未决。低至 0.01、0.005、0.001 F0 时，完整的 800 mW 平台
+可独立排除持续保持。细档从平台开始计上限 0.327 ms，任意初相
+还须考虑等待下一完整平台。0.02 F0 未决。仅一维合成，忽略舍入。
