@@ -1569,3 +1569,42 @@ homogeneous controls. These are conditional bounds on uniform spheres.
 估计调整命令中心，再传递相对误差盘。六例合成数据全部覆盖。两档计数
 下正偏差均判负，负偏差均未决。另用标称中心对称包络仅 0/4，均匀球
 对照均含真值。
+
+### Replay arbitrary slit quadrature / 任意狭缝求积的候选复算
+
+```sh
+python -I tests/slit_samples.py
+python benchmarks/slit_counter_witness.py
+python benchmarks/slit_counter_witness.py --scan
+python benchmarks/slit_counter_witness.py --scan --export | python -I -m os_photonics.slit_samples
+```
+
+Use `slit_samples.check` with a slit_solve study and candidate. Omit
+parametric aperture shape keys. Supply `samples` with real normalized
+coordinates x in [−1,1] and complex `weight` pairs including integration
+weights and the detector field. Divide by their complex sum to compare
+normalized amplitudes. The optional search uses SciPy. Installed replay
+requires only Python and Node. The supplied `force_counter` and
+`irradiance_W_m2` define the force case independently of the readings.
+The margin must account for numerical error. This is a discrete replay
+and users must check quadrature refinement for a continuum claim.
+
+[Initial search](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224779772)
+on the two graded truths above missed the tolerance in both cases.
+Maximum errors including margin were 1.7101e−4 and 1.0040e−4.
+[Post hoc search](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224806141)
+at −0.00012 and −0.009° changed only the proposed force window.
+All three positive proposals and one negative proposal met the same
+1e−4 limit including 1e−7 margin. For example, the radii 142.0763003
+and 142.0907670 nm give +1.0070e−25 and −1.0004e−22 N, with residuals
+including margin 9.9254e−5 or less and 2.941e−7 or less. The benchmark
+prints the full index, complex group gains, shared pointing and residuals.
+Order-12 Mie and order-14 independent radial fields using 32 and 48
+nodes per segment agreed within 1.2e−15 in amplitude and 3e−34 N.
+The ambiguity pertains to noiseless synthetic amplitudes with the exact
+beam ratio and pupil. No likelihood fit to counts is implied.
+
+输入求积节点及含积分因子的复电场权重，按权重复数和归一。数值误差需
+另行验证。首次两例未过，事后只调整搜索目标。在已知入射复比例与有
+跳变的孔径下，三组正力和一组负力均匀球均与同一组合成真值相容。
+仍要求最大残差含 1e−7 余量不超过 1e−4。无噪声真值对照不代表计数拟合。
