@@ -7,6 +7,7 @@ from math import pi
 
 import numpy as np
 from numpy.polynomial.legendre import leggauss, legvander, legint, legval
+from .shell_beams import incident as plane_fields
 from scipy.special import sph_harm_y, spherical_jn, spherical_yn
 
 
@@ -68,7 +69,7 @@ def _propagator(degree, t, Q, end, inner, outer, n):
     return evaluate@np.linalg.inv(matrix), out, (-1j)**(degree+1)/h
 
 
-def solve(*, wavelength_nm, radius_nm, core, shell_index, counter, spin,
+def solve(*, wavelength_nm, radius_nm, core, shell_index, counter=None, spin=None, waves=None,
           irradiance_W_m2, order, radial, polar, azimuth, tolerance=1e-12,
           max_iterations=30, samples=False):
     """Solve a scalar-index shell under a common circular Jones pair.
@@ -78,6 +79,12 @@ def solve(*, wavelength_nm, radius_nm, core, shell_index, counter, spin,
     far field in nm is in the local theta,phi basis at polar Gauss nodes and
     equidistant azimuths from zero. Inspect refinement separately.
     """
+    if waves is not None:
+        if counter is not None or spin is not None or len(waves) != 2:
+            raise ValueError("choose a circular pair or general plane waves")
+        counter, spin = 0j, 1
+    if spin is None or counter is None:
+        raise ValueError("specify spin and counter for circular illumination")
     if type(samples) is not bool:
         raise ValueError("samples must be boolean")
     if (not all(np.isfinite(v) for v in (wavelength_nm, radius_nm, core, counter,
@@ -116,8 +123,20 @@ def solve(*, wavelength_nm, radius_nm, core, shell_index, counter, spin,
         tang = np.r_[e*u, e*1j*spin]@project_t
         return np.column_stack(np.split(tang, 2)+np.split(-1j*spin*sign*tang, 2))
 
-    plus, minus = incident(1), counter*incident(-1)
-    drive = plus+minus
+    if waves is None:
+        plus, minus = incident(1), counter*incident(-1)
+        drive = plus+minus
+        weighted = [np.zeros_like(drive), np.zeros_like(drive), plus-minus]
+    else:
+        east = np.column_stack([-np.sin(phi), np.cos(phi), np.zeros_like(phi)])
+        south = np.cross(east, rays)
+
+        def project(fields):
+            tang = np.hstack([np.sum(fields*v, axis=2) for v in (south, east)])
+            return np.split((outer*tang)@project_t, 2, axis=1)
+
+        E, H = plane_fields(waves, outer*rays, moments=True)
+        drive, *weighted = np.stack(project(E)+project(H), axis=2)
     rhs = np.zeros((len(l), 4*(radial+1)), complex)
     maps = []
     far = np.empty(len(l), complex)
@@ -143,7 +162,8 @@ def solve(*, wavelength_nm, radius_nm, core, shell_index, counter, spin,
         source = np.stack([-1j*dr, np.zeros_like(dr), -1j*dv, 1j*du], axis=-1)
         rhs[:, :4*radial] = source.transpose(1, 0, 2).reshape(len(l), -1)
         updated = propagate()
-        diff = np.linalg.norm(updated-state)/np.linalg.norm(updated)
+        size = np.linalg.norm(updated)
+        diff = np.linalg.norm(updated-state)/(size if size else 1.)
         state = updated
         if diff <= tolerance:
             break
@@ -167,21 +187,22 @@ def solve(*, wavelength_nm, radius_nm, core, shell_index, counter, spin,
         return np.sum(a[:, 0]*b[:, 3].conj()-a[:, 1]*b[:, 2].conj()).real
 
     scale = irradiance_W_m2*1e-18
-    ext = -scale/k**2*np.array([cross(a, scattered)+cross(scattered, a) for a in (plus, minus)])
+    def extinct(a):
+        return -scale/k**2*(cross(a, scattered)+cross(scattered, a))
+
+    extinction = extinct(drive)
+    removed = np.array([extinct(v) for v in weighted])
     # Outgoing H_V tends to E_U. Both V components use t h_l^(1)(t).
     a, b = scattered[:, 3]*far, scattered[:, 1]*far
     F = np.column_stack(np.split(np.r_[a, b]@T, 2))
-    first = scale*((w*u)@np.sum(abs(F)**2, axis=1))
+    first = scale*((w*np.sum(abs(F)**2, axis=1))@rays)
     orders = np.arange(-order, order+1)
     power = scale*np.bincount(m+order, weights=abs(a)**2+abs(b)**2, minlength=len(orders))
-    values = np.array([(ext[0]-ext[1]-first)/299792458,
-                       (spin*ext.sum()-orders@power)/(299792458*k*1e9),
-                       ext.sum()-power.sum(), scale*(core_heat+shell_heat)/k**2])
-    if not np.isfinite(values).all() or not np.isfinite(F).all():
+    force = (removed-first)/299792458
+    net = extinction-power.sum()
+    heat = scale*(core_heat+shell_heat)/k**2
+    if not np.isfinite([net, heat]).all() or not np.isfinite(F).all():
         raise ArithmeticError("nonfinite shell solution")
-    result = dict(axial_N=values[0], torque_Nm=values[1], net_W=values[2], heat_W=values[3],
-                m=orders, power_W=power, far_nm=F.reshape(polar, azimuth, 2),
-                iterations=iteration, relative_change=diff)
     # The regular and outgoing U,V channels transform with the same
     # angular momentum matrices. Act on the scattered state before taking
     # the bilinear interference flux with the incident field.
@@ -197,14 +218,17 @@ def solve(*, wavelength_nm, radius_nm, core, shell_index, counter, spin,
         carried = np.vdot(a, rotated[:, 3]*far)+np.vdot(b, rotated[:, 1]*far)
         return scale*(removed-carried.real)/(299792458*k*1e9)
 
-    torque = np.array([transfer((up+down)/2), transfer((up-down)/(2j)), values[1]])
-    force = -scale/299792458*((w*np.sum(abs(F)**2, axis=1))@rays)
-    force[2] = values[0]
+    torque = np.array([transfer((up+down)/2), transfer((up-down)/(2j)),
+                       transfer(m[:, None]*scattered)])
+    result = dict(axial_N=force[2], torque_Nm=torque[2], net_W=net, heat_W=heat,
+                  m=orders, power_W=power, far_nm=F.reshape(polar, azimuth, 2),
+                  iterations=iteration, relative_change=diff)
     if not np.isfinite(torque).all() or not np.isfinite(force).all():
         raise ArithmeticError("nonfinite momentum")
     result.update(force_N=force, torque_vector_Nm=torque,
                   radiation=dict(order=order, radius_nm=radius_nm, wavelength_nm=wavelength_nm,
                                  counter=counter, spin=spin, irradiance_W_m2=irradiance_W_m2,
+                                 waves=None if waves is None else tuple(np.copy(v) for v in waves),
                                  U_nm=a, V_nm=b))
     if samples:
         # Regular core coefficients, then concatenate core and shell in
@@ -257,6 +281,9 @@ def surface_stress(*, radiation, surface_nm, polar, azimuth):
     pol = np.array([1, 1j*spin, 0])/np.sqrt(2)
     E = (wave+z*wave.conj())*pol
     H = -1j*spin*(wave-z*wave.conj())*pol
+
+    if radiation.get("waves") is not None:
+        E, H = plane_fields(radiation["waves"], q*rays)
 
     def traction(f):
         return (f*np.sum(f.conj()*rays, axis=1)[:, None]).real-.5*rays*np.sum(
