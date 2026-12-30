@@ -2648,3 +2648,27 @@ schedule above does not satisfy this counterexample's assumptions.
 和 .1 加权。.02 弧度 20 项同号，.2 弧度 4 项反号、16 项同号。
 对每一反号对，强制二选一的最坏侧错误至少一半，允许保留未决。
 此前独立不等曝光表的结论仍保留。
+
+### Dose separation / 曝光差异
+
+Run `python -I benchmarks/line_label_risk.py` for the four equal-dose
+reversals above with a known physical dose tag ±d ppm and 16 arms per
+gate. Only the two whole-record permutations compete. For independent
+Poisson observations without dark counts, affinity is exp(−(√a−√b)²)
+where a,b are the two total light means. Adding identical independent
+dark counts cannot improve the optimal decision. Use the affinity to
+bound total variation and hence worst-side error from below. For an
+upper bound compare raw totals using the Chernoff exponent with dark
+counts included.
+
+[Coarse bounds](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8235881928)
+at .001 risk exclude d below 5.87497 ppm and suffice above 9.29232 ppm.
+At .005 these limits are 4.94786 and 8.13813. Absolute calibration error
+±2 ppm of nominal photons adds two ppm to each. At d≤2 the allowed
+doses then overlap and minimax error equals .5. These limits concern
+the label game alone, with no guarantee for unknown optical parameters.
+
+按两门各 16 臂、整条换序、独立泊松和已知暗底计算标签判别风险。
+.001 风险下 5.87497 ppm 以下排除、9.29232 ppm 以上充分，中间未决。
+每门相对标称剂量的独立绝对误差为 ±2 ppm 时两界各加 2 ppm，
+d≤2 可完全同分布。不能据此认定未知光学力的符号。
