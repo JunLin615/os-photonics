@@ -1,0 +1,51 @@
+# Complementary gate invariant / 互补曝光不变量
+
+Use `os_photonics.jones_invariant.screen(channels=channels,
+plateau_weight=.75, weight_radius=1/64, weight_pilot=[.757, .001])`
+with [jones_affine](jones_affine.md) channel records. The pilot is
+optional. Each channel needs one reading per gate, labels 0 and 1.
+Only the Python standard library is required.
+
+Write the two instantaneous responses as M+f and M+g, with
+f=A cos φ+B sin φ and g=−A sin φ+B cos φ. Their weighted readings
+y and z satisfy
+
+    (y−z)² = (2w−1)² [2(A²+B²)−(y+z−2M)²].
+
+This follows by adding and subtracting the complementary mixtures.
+Intersect opposite calibration sums to bound 2M, and difference
+opposite readings to bound 2A and 2B. Bound each square separately,
+keeping zero when the input crosses zero. Divide only by strictly
+positive endpoints of the nonnegative bracket. This retains equal
+weights and constant signals. Intersect the resulting outer intervals
+for (2w−1)² across channels and with the specified timing limits.
+The arithmetic uses exact fractions of the input numbers.
+
+An empty intersection excludes the common model. Otherwise the
+result is unresolved with a necessary squared_imbalance interval as
+fraction strings. This test discards the phase, sign of the imbalance,
+and some calibration correlations. Use the full solver for witnesses.
+
+互补曝光读数的差平方满足上式，用相对的两项标定值之和约束两倍
+均值，用差约束两倍谐波系数。区间跨零时平方下界取零，仅在端点
+严格为正时作除数。各通道与导频的必要区间取交集，空交集可排除，
+否则仍未决。相位、占比偏离一半的方向和部分标定相依信息已丢失。
+
+For the [registered comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234341432),
+generate weights.jsonl as in the linked guide and use the checkout
+including the threshold script from #1628.
+
+```sh
+python -I tests/jones_invariant.py
+python -I benchmarks/jones_pilot_bias.py <weights.jsonl >bias.jsonl
+python benchmarks/jones_pilot_threshold.py <weights.jsonl >threshold.jsonl
+cat bias.jsonl threshold.jsonl | python -I benchmarks/jones_invariant.py
+```
+
+None of 94 known witnesses was excluded. The necessary test excluded
+16/16 opposite biases at each of the three smallest pilot radii,
+5/16 at each of 1/128 and 1/64, and 3/7 at the threshold lower ends.
+It excluded zero of 80 swaps. All are synthetic hard-error checks.
+
+已知 94 个共同见证无误排。最小三档各排除 16 个反偏，较宽两档各
+排除 5 个，临界下端排除 3/7，80 个交换均未决。仅限合成硬误差。

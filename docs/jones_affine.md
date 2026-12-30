@@ -90,6 +90,9 @@ adds 24 matches including a gate with zero mean.
 不包含触发偏差或非线性探测。两种合成曝光各 12 个原始输入相容，
 各 12 个转矩互换排除；若误作瞬时读数，全部原始输入都被错排。
 
+See also [an independent necessary test](jones_invariant.md) for paired gates.
+互补曝光还可用[独立必要条件](jones_invariant.md)快速排除。
+
 ## Uncertain complementary gates / 互补曝光的权重不确定性
 
 Set plateau_weight to the nominal fraction w and weight_radius to
