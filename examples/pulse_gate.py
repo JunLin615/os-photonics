@@ -96,3 +96,20 @@ with session() as run:
     assert max(abs(r-3**.5) for r in (upper,lower))<1e-12
     upper,lower,_ = _median([[0,0,0],[0,0,0],[1,1,0]],[.3,.4,.3])
     assert max(abs(r-.3*2**.5) for r in (upper,lower))<1e-12
+
+    from math import cos, sin
+    monitor = dict(axis=[cos(.3*pi),sin(.3*pi),0.],power=[.95,.05],
+                   gate_fs=[2,18],reading=.3926,error=.005)
+    def observed(**changes):
+        return orthogonal_pair(**source,monitor=dict(monitor,**changes),run=run)
+    measured = observed()
+    loose = observed(error=.02)
+    assert .809<measured["range"][0]<.811 and loose["range"][0]<.8
+    assert observed(reading=.5)["status"]=="infeasible"
+    reverse = observed(gate_fs=[-18,-2],reading=.03054)
+    assert reverse["monitor"]["gain"]<0 and reverse["range"][0]>.8
+    blind = observed(gate_fs=[-12,12],reading=.25,error=.25)
+    assert max(abs(a-b) for a,b in zip(blind["range"],pair["range"]))<1e-11
+    across = observed(axis=[0.,0.,1.],reading=.21157)
+    assert across["range"][0]<.021 and across["range"][1]>.82
+    print("Incident monitor",measured["range"],loose["range"],reverse["range"])
