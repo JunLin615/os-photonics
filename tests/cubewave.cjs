@@ -245,3 +245,23 @@ for(let h=0;h<2;h++) {
     (v,i)=>near(a.momentum.scattered_first_nm2[i],v,1e-9))
   check(a.diagnostics.blocks===5,"signed carrier permutation")
 }
+
+// Counterpropagating beams have equal irradiance but a signed gradient.
+{
+  const q={"wavelength_nm":640,"pitch_nm":4,"force_irradiance_W_m2":1000,"cells":[{"ijk":[0,0,0],"n":1.6}],"polarization":[0,1,0],"counter":{"amplitude":[0,1]}}
+  const f=wave(q),m=f.momentum
+  const chi=1.6**2-1
+  const staticForce=2*(2*Math.PI/640)*4**3*chi/(1+chi/3)*1e-15/299792458
+  near(m.longitudinal_N/staticForce,1,5e-5)
+  const [a,b]=m.extinction_by_wave_nm2
+  check(a>0&&b<0,"directional extinction sign")
+  near((a+b)/f.scattering_nm2,1,1e-8)
+  const at=z=>wave({...q,origin_nm:[0,0,z]}).momentum.longitudinal_N
+  near(at(160)/m.longitudinal_N,-1,1e-11)
+  near(at(80)/m.longitudinal_N,0,1e-11)
+  const orth=wave({...q,counter:{amplitude:[0,1],polarization:[1,0,0]}})
+  near(orth.momentum.longitudinal_N/m.longitudinal_N,0,1e-11)
+  let rejected=false
+  try{wave({...q,counter:{amplitude:[-1,0]}})}catch(e){rejected=/cancellation/.test(e.message)}
+  check(rejected,"dark cell average")
+}
