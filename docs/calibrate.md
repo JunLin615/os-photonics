@@ -293,3 +293,44 @@ more than 1e−7 in 12 of 16 selections. For four films with endpoints
 未知因子。不同解释可用不同值。按合成仪器读数规划，不裁剪偏移后
 读数，也不修改物理反射率。独立最小二乘复算发现忽略偏差有 12/16
 组损失。零距离附近须考虑数值误差，不据此推断真实仪器精度。
+
+## Transfer the fitted offset / 留出时沿用拟合偏差
+
+Set top-level observation_bias with order and coefficients as above,
+listing each observation once, including holdouts. The bias coefficient
+is in reading units before sigma scaling. It may differ across channels.
+One unknown factor in [−1,1] is shared across all observations. Use
+correlations separately within each split as usual. There is no
+automatic link to a future probe_plan.shared_bias.
+
+For each candidate, scores[].bias.fit_best minimizes fit_chi2, using
+zero if the profile is flat. residuals[].predicted and z remain raw.
+For retained candidates bias.compatible gives the interval with
+training score at most the best overall training score plus delta_chi2.
+The endpoints use numerical bisection, without outward rounding.
+The holdout_chi2 field uses the training optimum unchanged. If held
+data exist, bias.holdout also reports the smallest and largest joint
+held scores (min, max) over the compatible interval and the factor
+best giving the minimum. These are sensitivity checks. Neither held
+score changes selection or narrows the training interval.
+
+Run `node tests/calibrate.cjs` and `python examples/probe_transfer.py`
+after installation with NumPy and SciPy. The
+[registered synthetic study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233327031)
+uses the two bias profiles above, no random draw and delta_chi2=4.
+Independent Airy values, dense solves and scalar roots agree within
+6.51e−10. All 120 training cases retain the true film and factor.
+The joint held minimum stays ≤4 in all unchanged cases. A +.25 factor
+shift raises the true candidate's minimum above 4 in only 40/120.
+At starting factor 1 the challenge extends outside the assumed range.
+
+| Fit wavelengths nm | Unique film / 40 | Truth lost ignoring bias / 40 | Shift detected / 40 |
+|---|---|---|---|
+| 510, 810 | 38 | 5 | 24 |
+| 400, 565 | 40 | 0 | 8 |
+| 600 | 0 | 0 | 8 |
+
+训练与留出共用一个有界偏差因子。compatible 仅由训练分数决定。
+留出同时报告沿用训练最优值的分数及整个相容区间上的联合极值。
+400、565 nm 可区分本组合成膜厚，但留出漂移仅检出 8/40。
+强分离度不能保证识别仪器漂移。这些离散结果没有给出统计检出率。
