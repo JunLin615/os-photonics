@@ -2,12 +2,15 @@
 from fractions import Fraction as F
 
 
-def system(*, colors, reference_scale, normalizer):
+def system(*, colors, reference_scale, normalizer, scale_gap=0):
     """Return (inequalities with RHS last, objective, upper caps), variables nonnegative."""
     low, high = map(F, reference_scale)
     norm = F(normalizer)
     if not colors or not 0 < low <= high or norm <= 0:
         raise ValueError("need colors, positive ratio bounds and positive normalizer")
+    gap = F(scale_gap)
+    if gap < 0:
+        raise ValueError("negative ratio gap")
     n = 6*len(colors)+1
     rows, cost, caps = [], [], []
 
@@ -26,10 +29,19 @@ def system(*, colors, reference_scale, normalizer):
         # Variables x=N0/N, y=N0/(Ng), p1,p2, tq,t(1-q).
         add(i, [1, -h, 0, 0, 0, 0])
         add(i, [-1, g, 0, 0, 0, 0])
-        add(i, [0, 0, 0, 0, 1, 1], ratio=-1)
-        add(i, [0, 0, 0, 0, -1, -1], ratio=1)
-        add(i, [0, 0, 0, 0, 1, 0], ratio=-b)
-        add(i, [0, 0, 0, 0, -1, 0], ratio=a)
+        if index and gap:
+            # The two scaled reference arms sum to the local ratio.
+            add(i, [0,0,0,0,1,1], gap, -1)
+            add(i, [0,0,0,0,-1,-1], gap, 1)
+            add(i, [0,0,0,0,1,1], high)
+            add(i, [0,0,0,0,-1,-1], -low)
+            add(i, [0,0,0,0,1-b,-b])
+            add(i, [0,0,0,0,a-1,a])
+        else:
+            add(i, [0, 0, 0, 0, 1, 1], ratio=-1)
+            add(i, [0, 0, 0, 0, -1, -1], ratio=1)
+            add(i, [0, 0, 0, 0, 1, 0], ratio=-b)
+            add(i, [0, 0, 0, 0, -1, 0], ratio=a)
         for j, pair in enumerate([case["reference"], *case["samples"]]):
             (A, B), (C, D) = [[F(v)/norm for v in arm] for arm in pair]
             if not 0 <= A <= B or not 0 <= C <= D:
