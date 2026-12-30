@@ -15,3 +15,14 @@ for bad in (dict(photons=0), dict(timing={}), dict(differential_rad=-1)):
     except ValueError:
         continue
     raise AssertionError(bad)
+
+wide = directions(**args, arm_errors=dict(efficiency_ppm=100, dark_difference=100))
+assert wide["errors"][0] > out["errors"][0]
+for bad in (dict(efficiency_ppm=10**6, dark_difference=0),
+            dict(efficiency_ppm=0, dark_difference=-1), {}):
+    try:
+        directions(**args, arm_errors=bad)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError(bad)

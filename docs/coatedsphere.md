@@ -2944,3 +2944,26 @@ preserved the force pair.
 保留原 CSV 和带散列的读取记录。返回的逐门拟合映射用从零开始的
 字符串索引。安装后命令行与函数一致，交换存储次序后唯一匹配
 相反、力不变。缺 python-flint 时明确报告缺依赖。
+
+### Differential detector errors / 探测臂差异
+
+For synchronous direction-only phase records, set `equal_dark=false`
+and add `"arm_errors":{"efficiency_ppm":1000,"dark_difference":1000000}`
+to each record. The optical splitter stays balanced. Each detector
+multiplies the ideal light mean by 1±e before an additive nonnegative
+dark mean. Opposed arms can differ in mean dark counts by at most D.
+For observed mean upper bounds U,V the difference error is bounded
+by e(U+V)/(1−e)+D. Use both pair bounds to enlarge the direction disk.
+This option does not calibrate dose labels.
+
+Run `python -I benchmarks/line_arm_errors.py <segments.jsonl`.
+[Four synthetic settings](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8236284503)
+covered all 1280 phase and force pairs with 118,118,112,58 strict
+decisions per 320. Ignoring the errors missed every phase pair at
+1000 and 10000 ppm, but no force pairs. The power uncertainty can
+mask phase failures.
+
+在同步方向法中声明探测臂效率误差和每对暗均值差上限，光学分光
+仍平衡。四档 1280 组相位和力均覆盖，各判定 118、118、112、58。
+忽略误差在后两档相位各漏 320，力仍全覆盖。力覆盖不能证明
+相位无偏。
