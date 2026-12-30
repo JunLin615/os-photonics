@@ -63,3 +63,46 @@ absolute caps 3e−22 N, 1e−32 N m, 3e−17 W, 1e−17 W.
 每种误差档与镜射设定均覆盖全部 72 个合成区间。表中每项分母 18。
 轴力没有一个区间同时满足两端的绝对与相对误差要求。定号、覆盖和
 端点精度分开判断。额外两个相位复算了连续场，不代表真实仪器校准。
+
+## One phase for several observables / 多项共同相位
+
+Run `python -m os_photonics --python-example jones_common | python -m os_photonics.jones_common`.
+The standard-library API is `os_photonics.jones_common.solve(**case)`.
+Supply source, depth, optional max_boxes (default 4096) and channels.
+Each channel has a distinct quantity and its own values, errors and
+optional parity as above. Add a reading and absolute error for a new
+exposure with an unknown phase shared by all channels. Assume independent
+coefficient errors between channels and the same phase origin.
+
+For signs s=±1 and −1≤t≤1, write (cos φ, sin φ) as
+s (1−t², 2t)/(1+t²). Each coefficient corner must be tested against
+the reading interval. At fixed t a channel can fit if **some** corner
+lies at or below the upper endpoint and **some** corner lies at or above
+the lower endpoint. The two corners may differ because the coefficient
+set is convex. Multiplying by 1+t² leaves quadratic inequalities.
+A box is excluded when all alternatives for one inequality have strictly
+positive Bernstein coefficients. A compatible result supplies a rational
+cosine and sine witness as strings. Incompatible means no boxes remain.
+Depth or box limits with possible boxes left return unresolved. Exact
+binary input values are used throughout. A single feasible irrational t
+need never be sampled. No tolerance is inferred from the solver grid.
+
+各项分别给定四相读数和硬误差，再加本次读数 reading 与误差 error。
+各项系数独立，本次相位必须相同。用两个有理参数半圆覆盖全部角度，
+在每段用二次多项式的 Bernstein 系数判空，端点和中点直接检查。
+相容时给出有理余弦和正弦。深度或盒数用尽后仍可能相容则返回未决，
+不能把未决计为排除或通过。
+
+Run `python -I tests/jones_common.py` or, with NumPy and SciPy ≥1.15,
+`python benchmarks/jones_common.py` for the
+[shared-phase study](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8233409475).
+The six held readings at 0.37 and 1.61 rad across three synthetic shells
+all admit a common phase. Swapping just their torque readings still fits
+every quantity separately. At unit error the joint check excludes 6/6
+swaps. At ten times that error it excludes 4/6 and finds actual witnesses
+for the two remaining swaps. Both depths and both mirror options agree.
+
+三个合成壳层、两个留出相位均有共同相位见证。仅交换两相位的转矩
+读数后，逐项仍全部相容。基本误差档共同判定排除全部六个交换，
+十倍误差档只排除四个，另两个确有共同解。两档深度和两种镜射设定
+结论相同，不能由逐项通过推断共同相位。
