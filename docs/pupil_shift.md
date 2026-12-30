@@ -126,3 +126,7 @@ This checks the masking calculation only.
 有效。上述例子在精确配准下可判定低于 4%，加入二维偏移后已有可行
 配置超过 4%。加密网格不能消除未知遮挡，也不能涵盖角度采样、膜系、
 相干性或仪器误差。所有数据均为合成。
+
+When the film response varies across a target cell, use
+[continuous coating bounds](pupil_film.md).
+像素内透射率随角度变化时可用[连续膜系界](pupil_film.md)。

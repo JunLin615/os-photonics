@@ -86,7 +86,7 @@ def _endpoint(groups, density, response, sign):
             return None
         value = sum(w*t for w, t in zip(weight, response))/power
         if value == ratio:
-            return value, power, witness
+            return value, power, witness, weight
         ratio = value
 
 
@@ -103,6 +103,14 @@ def _samples(pair, count):
 def bounds(*, source, target_nm, pilot_nm, target, pilot, shift_u, shift_v,
            chromatic_error, panels=4):
     """Bound target transmitted / surviving watts for pixel-averaged pilot data."""
+    return _solve(targets=_cells(target), watts=[_number(row["incident_W"]) for row in target],
+                  trans=[_number(row["T"]) for row in target], source=source, target_nm=target_nm,
+                  pilot_nm=pilot_nm, pilot=pilot, shift_u=shift_u, shift_v=shift_v,
+                  chromatic_error=chromatic_error, panels=panels)
+
+
+def _solve(*, targets, watts, trans, source, target_nm, pilot_nm, pilot, shift_u, shift_v,
+           chromatic_error, panels, response_bounds=None):
     if not isinstance(source, str) or not source.strip():
         raise ValueError("declare model and calibration provenance")
     if min(_number(target_nm), _number(pilot_nm)) <= 0:
@@ -114,9 +122,7 @@ def bounds(*, source, target_nm, pilot_nm, target, pilot, shift_u, shift_v,
         raise ValueError("expected absolute keep error in [0,1]")
     xs, rx = _samples(shift_u, panels)
     ys, ry = _samples(shift_v, panels)
-    targets, pilots = _cells(target), _cells(pilot)
-    watts = [_number(row["incident_W"]) for row in target]
-    trans = [_number(row["T"]) for row in target]
+    pilots = _cells(pilot)
     if min(watts) <= 0 or min(trans) < 0 or max(trans) > 1:
         raise ValueError("expected positive watts and passive transmission")
     density = [w/_area(cell) for w, cell in zip(watts, targets)] + [0]
@@ -141,13 +147,19 @@ def bounds(*, source, target_nm, pilot_nm, target, pilot, shift_u, shift_v,
                 result = _endpoint(groups, density, trans+[0], sign)
                 bound = max(sign*t for t in trans)
                 if result:
-                    value, power, witness = result
+                    value, power, witness, weight = result
                     if minimum > 0 or not any(errors):
                         residual = sum(e*abs(t-value) for e, t in zip(errors, trans))
                         bound = min(bound, sign*value+(residual/minimum if residual else 0))
                     if name not in extrema or sign*value > extrema[name][0]:
                         point = dict(fraction=float(value), retained=float(power/sum(watts)),
                                      shift=[float(x), float(y)], keep=witness)
+                        if response_bounds is not None:
+                            # Replay this same feasible mask against both film envelopes.
+                            point.pop("fraction")
+                            point["fraction_range"] = [
+                                math.nextafter(float(sum(w*t for w, t in zip(weight, row))/power), side)
+                                for side, row in enumerate(response_bounds)]
                         extrema[name] = sign*value, point
                 elif not any(errors):
                     continue
