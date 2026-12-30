@@ -165,3 +165,48 @@ An independent small-particle limit for radius a gives pressure area
 力反号。对比 19 格和 32 格的有限体积近似，较大球体在 32 格时甚至
 预测错方向。该差异同时含有阶梯几何和内部场离散误差，不能靠功率
 平衡判定可靠。仅球体位于真空、同偏振相干平面波。
+
+
+## Internal complex fields / 球内复电场
+
+```python
+from os_photonics import solve
+q = dict(task="mie", wavelength_nm=532, radius_nm=150, n=[1.5,.01],
+         interior_nm=[[0,0,0],[30,-60,120]], force_irradiance_W_m2=1000,
+         counter=dict(amplitude=[0,1]))
+print(solve(q)["result"]["interior"])
+```
+
+Use 1–4096 Cartesian points in nm relative to the center. Require
+both external and absolute internal size parameters ≤8. Points on
+the surface use the material-side limit. The unit incident field is
+x polarized, exp(ikz), k the host wavenumber. The optional counter
+uses the same x axis and exp(−ikz) times its specified amplitude.
+Return E as three complex pairs relative to the forward electric
+amplitude. Multiply absorption_per_nm by nm³ to integrate an absorption
+cross section in nm² relative to forward irradiance.
+
+Use regular vector spherical harmonics with azimuthal order one.
+The magnetic angular factors along θ,φ are (cosφ π_l,−sinφ τ_l)
+and the electric ones are (cosφ τ_l,−sinφ π_l). Use i^l and i^(l−1)
+respectively and (2l+1)/(l(l+1)). Obtain both internal transmission
+coefficients by the Riccati Wronskian, sharing radial functions with
+[miefocus](miefocus.md). Reflect z and the z field component for
+the opposite wave. Density equals k Im(m²)|E|² for relative index m.
+Refine multipole order for the requested points separately.
+
+Run `node tests/mie.cjs` to integrate both extinction contributions and
+absorption against the independent boundary sums. With x illumination
+the density and x projection have only constant and second azimuthal
+harmonics of cosine type, so two orthogonal meridians suffice.
+Run `python examples/sphere_momentum.py` for a quadrature check using
+the 6-cell-diameter sphere from [voxeliter](voxeliter.md). Sampling
+the multipole field at the 184 shifted sites gives absorption 10922.77
+vs 10894.28 nm² and signed extinction difference −38732.64 vs
+−35380.73 nm². The self-consistent dipoles give −36908.70 nm².
+Some field and integration errors cancel in the latter result.
+These are synthetic samples, with no claim of an error bound.
+
+球面取材料内侧极限。两束光同用实验室 x 偏振和前向电场归一化。
+将多极解代入另一算法的积分点可隔离空间积分偏差。吸收积分接近
+并不能说明有符号消光差或力也同样准确。

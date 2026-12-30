@@ -155,7 +155,7 @@ function pair(terms,k,I,z,nodes,angles_deg) {
 }
 
 module.exports = function mie({
-  wavelength_nm,radius_nm,n,background_n=1,force_irradiance_W_m2:I,counter,angles_deg=[0,90,180],max_order,polar_nodes
+  wavelength_nm,radius_nm,n,background_n=1,force_irradiance_W_m2:I,counter,interior_nm,angles_deg=[0,90,180],max_order,polar_nodes
 }) {
   check([wavelength_nm,radius_nm,background_n].every(v => Number.isFinite(v) && v>0),
     'Positive vacuum wavelength, radius and real background index required')
@@ -217,9 +217,78 @@ module.exports = function mie({
       "use counter.amplitude for same laboratory polarization with vacuum force")
     standing=pair(terms,k,I,counter.amplitude,nodes,angles_deg)
   }
-  return {...(standing?{standing}:{}),...(momentum?{momentum}:{}),size_parameter:x,estimated_order:estimate,max_order:L,polar_nodes:nodes,
+  const interior=interior_nm===undefined?undefined:
+    interiorFields(interior_nm,radius_nm,k,x,m,L,counter?.amplitude)
+  return {...(interior?{interior}:{}),...(standing?{standing}:{}),...(momentum?{momentum}:{}),size_parameter:x,estimated_order:estimate,max_order:L,polar_nodes:nodes,
     Qext,Qsca,Qabs,extinction_nm2,scattering_nm2,absorption_nm2,balance_error_nm2,
     integrated_nm2,angular_error_nm2,angular,terms}
 }
 
 module.exports.external=external
+
+function regular(z,l) {
+  let term=[1/3,0]
+  for(let j=2;j<=l;j++) term=scale(mul(term,z),1/(2*j+1))
+  let ratio=term,tangent=scale(term,l+1)
+  const z2=mul(z,z)
+  for(let j=1;j<=40;j++) {
+    term=scale(mul(z2,term),-1/(2*j*(2*l+2*j+1)))
+    ratio=add(ratio,term)
+    tangent=add(tangent,scale(term,l+1+2*j))
+  }
+  return {ratio,tangent,j:mul(ratio,z)}
+}
+module.exports.regular=regular
+
+function internalCoefficient(l,electric,x,z,m,psi,chi){
+  const xi=l=>[psi[l],-chi[l]]
+  const {j,tangent}=regular(z,l)
+  const P=mul(z,j),D=mul(z,tangent)
+  const dxi=add(xi(l-1),scale(xi(l),-l/x))
+  const den=add(mul(electric?mul(m,P):P,dxi),scale(mul(electric?D:mul(m,D),xi(l)),-1))
+  const c=scale(mul(m,[den[1],den[0]]),1/abs2(den))
+  return c
+}
+module.exports.internalCoefficient=internalCoefficient
+
+function interiorFields(points,R,k,x,m,L,counter){
+  const z=scale(m,x)
+  check(x<=8&&Math.hypot(...z)<=8&&Array.isArray(points)&&points.length>0&&points.length<=4096,
+    'Require internal and external sizes <=8 and 1..4096 points')
+  const {psi,chi}=external(x,L)
+  const modes=array(L,i=>{
+    const l=i+1,factor=(2*l+1)/(l*(l+1))
+    const phase=[[1,0],[0,1],[-1,0],[0,-1]]
+    const weight=e=>scale(mul(phase[(e?l-1:l)%4],internalCoefficient(l,e,x,z,m,psi,chi)),factor)
+    return {l,M:weight(false),N:weight(true)}
+  })
+  return points.map(point_nm=>{
+    check(Array.isArray(point_nm)&&point_nm.length===3&&point_nm.every(Number.isFinite)&&
+      Math.hypot(...point_nm)<=R,'Expected points within the sphere')
+    const [X,Y,Z]=point_nm,h=Math.hypot(X,Y),r=Math.hypot(X,Y,Z)
+    const c=h?X/h:1,s=h?Y/h:0,t=r?h/r:0
+    const radial=modes.map(({l})=>regular(scale(m,k*r),l))
+    function wave(sign){
+      const u=r?sign*Z/r:1
+      let prev=0,p=1,Er=[0,0],Et=[0,0],Ep=[0,0]
+      for(const [i,{l,M,N}] of modes.entries()){
+        const {ratio,tangent,j}=radial[i],tau=l*u*p-(l+1)*prev
+        const v=mul(M,j),w=mul(N,tangent)
+        Er=add(Er,scale(mul(N,ratio),c*l*(l+1)*t*p))
+        Et=add(Et,scale(add(scale(v,p),scale(w,tau)),c))
+        Ep=add(Ep,scale(add(scale(v,tau),scale(w,p)),-s))
+        const next=((2*l+1)*u*p-(l+1)*prev)/l
+        prev=p
+        p=next
+      }
+      const horizontal=add(scale(Er,t),scale(Et,u))
+      return [sub(scale(horizontal,c),scale(Ep,s)),add(scale(horizontal,s),scale(Ep,c)),
+        scale(sub(scale(Er,u),scale(Et,t)),sign)]
+    }
+    const E=wave(1)
+    if(counter)wave(-1).forEach((v,j)=>E[j]=add(E[j],mul(counter,v)))
+    const absorption_per_nm=2*k*m[0]*m[1]*E.reduce((a,b)=>a+abs2(b),0)
+    check(Number.isFinite(absorption_per_nm),'Unresolved internal field')
+    return {point_nm,E,absorption_per_nm}
+  })
+}
