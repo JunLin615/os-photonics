@@ -2812,3 +2812,32 @@ not an independent experiment or proof of joint physical feasibility.
 当两色共用参考与样品尺度比时，同时分片，逐片放宽两色比例。80 个
 算例每档都覆盖真值。高计数档 1、8、32 片分别为 0、0、64 项判正，
 联合线性规划也为 64 项。低计数两档各仅选 8 例，均未决。
+
+### Rational check of the shared ratio / 共同比例有理复核
+
+Use scale_dual.system with the same colors and ratio interval as common.
+A positive normalizer rescales counts for numerical conditioning. For
+each color the six nonnegative variables are normalizer/N,
+normalizer/(Ng), both sample shares, tq and t(1−q). The last two sum
+to the common variable t. Positive reference lower signals give finite
+upper caps on the inverse scales.
+
+For Ax≤b, 0≤x≤U, propose nonpositive multipliers y with SciPy.
+For sign s equal to +1 or −1, certify uses exact fractions to bound
+s cᵀx from below by yᵀb plus Σ min(0,(s c−Aᵀy)ⱼ) Uⱼ. The returned
+quantity includes the final sign flip for upper bounds. A weak or
+failed proposal may give only trivial bounds. These are implications
+of the count boxes, with no guarantee of feasibility. The statistical
+inversion supplying the boxes still uses floating point.
+
+Run `python benchmarks/scale_dual.py` for the
+[registered comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8237270898).
+All 80 bounds contain +2 µW in each of three tests. Unrounded proposals
+give endpoint differences below 1.54e−18 W against the numerical LP.
+The 64 high-dose positive decisions fall to 42 with three-decimal
+multipliers and zero with zero multipliers. The 16 lower-dose controls
+remain unresolved.
+
+用有理数代回原不等式，把对偶残差按变量上限扣除。三种提议各有
+80/80 覆盖真值，原精度、三位小数和零乘子分别判正 64、42、0 项。
+这只核对给定计数区间的推论，未证明计数反演舍入或物理解存在。
