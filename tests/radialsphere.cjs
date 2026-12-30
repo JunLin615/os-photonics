@@ -42,3 +42,18 @@ near(fine.layer_absorbed_W.reduce((s,w)=>s+w,0),fine.standing.absorption_nm2*1e-
 const weak=radial({...q,layers:[{outer_nm:60,n:1.4},{outer_nm:130,n:[1.5,1e-16]}]})
 near(weak.layer_absorption_nm2[0],0,0)
 if(!(weak.layer_absorbed_W[1]>0))throw Error('Expected positive shell heat')
+
+const angles_deg=[135,45,135,0]
+const off=radial({...q,angles_deg,steps:64})
+const analytic=mie({...q,radius_nm:142.08,n:[1.5,.01],angles_deg}).standing
+for(const [i,row] of off.standing.angular.entries()){
+  near(row.angle_deg,angles_deg[i],0)
+  for(const key of ['S1','S2'])for(let j=0;j<2;j++)
+    near(row[key][j],analytic.angular[i][key][j],1e-8)
+}
+near(off.standing.longitudinal_N,b.longitudinal_N,0)
+for(const bad of [null,45,[-1],[181],[NaN]]){
+  let rejected=false
+  try{radial({...q,angles_deg:bad})}catch{rejected=true}
+  if(!rejected)throw Error('Invalid polar angle')
+}

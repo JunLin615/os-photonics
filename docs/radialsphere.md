@@ -177,3 +177,36 @@ One common gain leaves two. Reversing the relative phase from i to
 .02 nm 的均匀球。未计偏振串扰、加性零偏与相位漂移，不能直接用
 功率读数代替复振幅。运行 `python tests/complex_gain.py` 检查切点、
 零预测和联合矛盾。
+
+## Off-axis receiver / 离轴接收
+
+Set angles_deg to an ordered list of polar angles from 0 to 180 degrees
+relative to +z. The default remains [0,90,180]. Each standing.angular
+entry gives the driven S1 and S2 in the [Mie convention](mie.md).
+These are point amplitudes. The list does not set momentum quadrature.
+
+Run `python benchmarks/radial_angles.py` with NumPy and SciPy.
+At 90° the two incident beams give factors 1+z and 1−z for S1 and
+S2 respectively, where z is the backward amplitude. Changing i to
+−i preserves both magnitudes, explaining the redundant test above.
+The [next protocol](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8221601155)
+keeps z=i and holds out both channels at 45° and 135°. The maximum
+complex difference between independent and JS solvers over both
+models and all three angles is below 7e−12.
+
+Each of four held readings by itself agrees with the 90° training
+constraints for **both** spheres. Jointly only the graded sphere passes.
+For predicted a,b and observed u,v, eliminating the common gain g gives
+
+    max(|ga−u|, |gb−v|) ≥ |av−bu| / (|a|+|b|).
+
+For the larger homogeneous sphere the two held S1 readings alone
+give 0.000109770, above the fixed 0.0001 limit. This is a lower
+bound on required error, independent of the gain prior. The gap is
+small. The study assumes no directional gain change or finite aperture.
+
+用 angles_deg 指定相对 +z 的极角列表，返回顺序与输入一致，不影响
+力积分。532 nm、反向振幅 i，保持 90° 训练条件不变。留出的 45°
+和 135° 两个通道逐一检验都不能排除大 .02 nm 的均匀球，要求各方向
+共用复增益后才能排除。两个 S1 读数给出的误差下界仅比预定值高约
+9.77e−6，角度、孔径或增益漂移均可能影响结论。这是合成离散反例。

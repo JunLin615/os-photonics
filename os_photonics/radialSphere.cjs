@@ -56,9 +56,10 @@ function channel(shells,k,l,electric,steps,psi,chi){
   check(c.every(Number.isFinite)&&loss>=-1e-10,'Unresolved radial channel')
   return {c,loss,parts:parts.map(value=>value*x/norm(denom))}
 }
-module.exports=function radialSphere({source,wavelength_nm,layers,max_order:L=9,
+module.exports=function radialSphere({source,wavelength_nm,layers,max_order:L=9,angles_deg=[0,90,180],
     steps=32,force_irradiance_W_m2:I,counter={amplitude:[0,0]},task,...other}){
   check(!Object.keys(other).length&&typeof source==='string'&&source.trim()&&
+    Array.isArray(angles_deg)&&angles_deg.every(x=>Number.isFinite(x)&&x>=0&&x<=180)&&
     Number.isFinite(wavelength_nm)&&wavelength_nm>0&&Number.isFinite(I)&&I>0&&
     Array.isArray(layers)&&layers.length>=1&&layers.length<=12&&
     Number.isInteger(L)&&L>=1&&L<=16&&Number.isInteger(steps)&&steps>=16&&steps<=256&&
@@ -90,7 +91,7 @@ module.exports=function radialSphere({source,wavelength_nm,layers,max_order:L=9,
       layer_absorption_nm2[j]+=2*Math.PI*(2*l+1)/k**2*(e*A.parts[j]+m*B.parts[j])
     return {l,a:A.c,b:B.c,electric_loss:A.loss,magnetic_loss:B.loss}
   })
-  const standing=mie.pair(terms,k,I,counter.amplitude,2*L+4,[0,90,180])
+  const standing=mie.pair(terms,k,I,counter.amplitude,2*L+4,angles_deg)
   const integrated=layer_absorption_nm2.reduce((s,a)=>s+a,0)
   check(Number.isFinite(integrated),'Unresolved radial loss integral')
   return {source,radius_nm:radius,max_order:L,steps,terms,standing,layer_absorption_nm2,

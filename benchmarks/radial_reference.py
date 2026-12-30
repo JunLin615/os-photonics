@@ -6,7 +6,8 @@ from scipy.integrate import solve_ivp
 from scipy.special import spherical_jn, spherical_yn
 
 
-def reference(wavelength_nm, radius_nm, gradient, counter=1j, order=12, tol=2e-12):
+def reference(wavelength_nm, radius_nm, gradient, counter=1j, order=12, tol=2e-12,
+              angles_deg=(0, 90, 180)):
     """Fixed half-core model, vacuum, lab x, +z irradiance 1000 W/m²."""
     k = 2*pi/wavelength_nm
     x = k*radius_nm
@@ -61,8 +62,12 @@ def reference(wavelength_nm, radius_nm, gradient, counter=1j, order=12, tol=2e-1
     # Integrate polynomial intensity by Legendre orthogonality.
     density = (s1*Legendre(s1.coef.conj()) + s2*Legendre(s2.coef.conj()))*(pi/k**2)
     first = 2*(mu*density).coef[0].real
-    return dict(amplitude=np.array([s1(np.array([1., 0., -1.])),
-                                    s2(np.array([1., 0., -1.]))]).T,
+    angles = np.asarray(angles_deg, dtype=float)
+    if angles.ndim != 1 or not np.all((angles >= 0) & (angles <= 180)):
+        raise ValueError("expected polar angles from 0 to 180 degrees")
+    cosines = np.cos(np.deg2rad(angles))
+    cosines[angles == 90] = 0
+    return dict(amplitude=np.array([s1(cosines), s2(cosines)]).T,
                 ext=ext, first=first, absorption=ext.sum()-2*density.coef[0].real,
                 force=(ext[0]-ext[1]-first)*1e-15/299792458)
 
