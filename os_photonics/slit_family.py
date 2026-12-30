@@ -48,21 +48,82 @@ def _field(report, counter, angle, component, half, offset, gain):
     return center,radius,index,pointing,gain*center,rem
 
 
+def _coefficients(wavelength_nm,radius_nm,n,max_order,radius_error_nm,index_radius):
+    case = dict(task="mie",wavelength_nm=wavelength_nm,radius_nm=radius_nm,n=n,
+                max_order=max_order,counter=dict(amplitude=[0,1]),force_irradiance_W_m2=1,
+                coefficient_range=dict(radius_error_nm=radius_error_nm,index_radius=index_radius))
+    return solve(case)["result"]["standing"]["coefficient_range"]
+
+
+def transport(*, wavelength_nm, radius_nm, n, max_order, radius_error_nm, index_radius,
+              slit_half_deg, offset_limit_deg, design):
+    """Project prior weights away from first-order index and pointing variation."""
+    if not design or _real(slit_half_deg)<0 or _real(offset_limit_deg)<0:
+        raise ValueError("expected nonempty design and nonnegative slit and offset")
+    report = _coefficients(wavelength_nm,radius_nm,n,max_order,radius_error_nm,index_radius)
+    if report["status"] != "bounded":
+        return dict(status="unresolved",reason="coefficient_range")
+    index = []
+    pointing = {}
+    seed = []
+    for i,row in enumerate(design):
+        if set(row) != {"group","counter","angle_deg","channel","weight"}:
+            raise ValueError("use design rows without observations")
+        t,group = row["angle_deg"],row["group"]
+        edge = _real(slit_half_deg)+_real(offset_limit_deg)
+        if not edge <= _real(t) <= 180-edge or row["channel"] not in ("S1","S2"):
+            raise ValueError("invalid angle or component")
+        if not isinstance(group,str) or not group.strip():
+            raise ValueError("expected named groups")
+        z = complex(*_pair(row["counter"]))
+        _,_,d,a,_,_ = _field(report,z,t,int(row["channel"]=="S2"),slit_half_deg,offset_limit_deg,0)
+        index.append(d.conjugate())
+        # Real dot product of complex vectors uses conjugation on the normal.
+        pointing.setdefault(group,[0j]*len(design))[i] = a.conjugate()
+        seed.append(complex(*_pair(row["weight"])))
+
+    def dot(x,y):
+        return sum((a.conjugate()*b).real for a,b in zip(x,y))
+
+    basis = []
+    def remove(v):
+        for _ in range(2):
+            for unit in basis:
+                factor = dot(v,unit)
+                v = [x-factor*y for x,y in zip(v,unit)]
+        return v
+
+    for normal in (*pointing.values(),index,[1j*x for x in index]):
+        v = remove(normal)
+        length = dot(v,v)**.5
+        if length > 1e-12*dot(normal,normal)**.5:
+            basis.append([x/length for x in v])
+    v = remove(seed)
+    if not dot(v,v) > 1e-24*dot(seed,seed):
+        return dict(status="unresolved",reason="vanishing_projection")
+    return dict(status="computed",rank=len(basis),weights=[[x.real,x.imag] for x in v])
+
+
 def bound(*, source, wavelength_nm, radius_nm, radius_error_nm, n, index_radius,
-          max_order, slit_half_deg, offset_limit_deg, gain_error, readings, margin, error):
+          max_order, slit_half_deg, offset_limit_deg, gain_error, readings, margin, error,
+          observation_error=0, differential_gain=0, differential_offset_deg=0):
     """One wavelength. Each group shares a gain disk and pointing interval."""
     if not isinstance(source,str) or not source.strip() or not readings:
         raise ValueError("expected a source and weighted readings")
-    for v in (slit_half_deg,offset_limit_deg,gain_error,margin,error):
+    for v in (slit_half_deg,offset_limit_deg,gain_error,margin,error,
+              observation_error,differential_gain,differential_offset_deg):
         if _real(v)<0:
             raise ValueError("negative width, prior or error")
+    motion = _real(offset_limit_deg)+_real(differential_offset_deg)
+    fraction = float(_real(differential_offset_deg)/motion) if motion else 0.
+    clearance = _real(slit_half_deg)+motion
     rows = []
     norm = 0.
     for row in readings:
         if set(row) != {"group","counter","angle_deg","channel","observed","weight"}:
             raise ValueError("unexpected reading format")
         t = row["angle_deg"]
-        if not _real(slit_half_deg)+_real(offset_limit_deg) <= _real(t) <= 180-_real(slit_half_deg)-_real(offset_limit_deg):
+        if not clearance <= _real(t) <= 180-clearance:
             raise ValueError("shifted slit leaves polar range")
         group = row["group"]
         if not isinstance(group,str) or not group.strip() or row["channel"] not in ("S1","S2"):
@@ -72,26 +133,29 @@ def bound(*, source, wavelength_nm, radius_nm, radius_error_nm, n, index_radius,
         rows.append((group,z,t,int(row["channel"]=="S2"),y,w))
     if not isfinite(norm) or not norm:
         raise ValueError("expected finite nonzero weight norm")
-    case = dict(task="mie",wavelength_nm=wavelength_nm,radius_nm=radius_nm,n=n,
-                max_order=max_order,counter=dict(amplitude=[0,1]),force_irradiance_W_m2=1,
-                coefficient_range=dict(radius_error_nm=radius_error_nm,index_radius=index_radius))
-    report = solve(case)["result"]["standing"]["coefficient_range"]
+    report = _coefficients(wavelength_nm,radius_nm,n,max_order,radius_error_nm,index_radius)
     if report["status"] != "bounded":
         return dict(source=source,status="unresolved",reason="coefficient_range")
-    signal = radius = rem = 0.
+    signal = radius = rem = drift = scale = 0.
     index = 0j
     angles,gains = {},{}
     for group,z,t,j,y,w in rows:
         w /= norm
-        c,r,d,a,g,e = _field(report,z,t,j,slit_half_deg,offset_limit_deg,gain_error)
+        c,r,d,a,g,e = _field(report,z,t,j,slit_half_deg,float(motion),gain_error)
+        # Expand about the full angular interval, then partition the
+        # derivative into shared and component-specific real shifts.
+        drift += abs((w*a).real)*fraction
+        cap = abs(c)+abs(r)+abs(d)+abs(a)+abs(g)+e
+        scale += abs(w)*differential_gain*cap
         signal += (w*(y-c)).real
         radius += (w*r).real
         index += w*d
-        angles[group] = angles.get(group,0.)+(w*a).real
+        angles[group] = angles.get(group,0.)+(w*a).real*(1-fraction)
         gains[group] = gains.get(group,0j)+w*g
         rem += abs(w)*e
     cost = dict(radius=abs(radius),index=abs(index),offset=sum(map(abs,angles.values())),
-                gain=sum(map(abs,gains.values())),remainder=rem)
+                gain=sum(map(abs,gains.values())),remainder=rem,
+                observation=observation_error,differential_gain=scale,differential_offset=drift)
     floor = signal-sum(cost.values())-margin
     if not isfinite(floor):
         raise ArithmeticError("nonfinite projection")
@@ -100,4 +164,6 @@ def bound(*, source, wavelength_nm, radius_nm, radius_error_nm, n, index_radius,
 
 
 if __name__ == "__main__":
-    json.dump(bound(**json.load(sys.stdin)),sys.stdout,allow_nan=False)
+    request = json.load(sys.stdin)
+    fn = transport if "design" in request else bound
+    json.dump(fn(**request),sys.stdout,allow_nan=False)

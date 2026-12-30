@@ -557,3 +557,42 @@ remainder. It samples the enclosure and cannot certify roundoff.
 最大变化、余项与指定余量，得到最大振幅残差下界。仅 405 nm 在逐角分组
 下仍能排除此族，532、488、594、780 nm 未决。权重由事后分析选出，不能
 当作新留出验证。未作向外舍入，未证明梯度唯一，也不含实测噪声。
+
+### Transfer weights without seeing the target / 不读取目标的权重迁移
+
+Supply optional nonnegative observation_error (additive disk on each
+observed amplitude), differential_gain (disk about one multiplying each
+group prediction independently) and differential_offset_deg (extra symmetric
+angle interval per component). Defaults are zero. Expand the angular
+remainder over the sum of the two pointing limits. Sum shared signed
+slopes before taking absolute values and charge independent slopes separately.
+The multiplicative perturbation uses the full field cap including remainders.
+
+Use `transport(**settings, design=rows)` in os_photonics.slit_family or
+pipe that input including design to the same module. Keep only wavelength_nm,
+radius_nm, n, max_order, radius_error_nm, index_radius, slit_half_deg and
+offset_limit_deg in settings. Use reading rows with observed removed.
+Replace each weight in order with the returned pair before measuring.
+Two passes of real Gram–Schmidt project the initial complex vector away
+from the group pointing and complex index derivatives. Near-dependent
+normals below relative 1e−12 are skipped. A vanishing result is unresolved.
+Always call bound on the actual weights. It charges remaining first-order
+terms, gain, radius and nonlinear changes even if the projection is inaccurate.
+
+Run `OPENBLAS_NUM_THREADS=1 python benchmarks/slit_band.py` and repeat
+with --transport. Both compare 12 orders and 16 slit nodes with 15 orders
+and 24 nodes, changing synthetic targets by less than 3e−15. The second
+budget adds 2e−6 observation, 1e−6 gain and 0.00002° differential pointing
+errors. Both budgets give the same counts.
+
+| Prespecified synthetic check | Excludes | Unresolved wavelengths (nm) |
+| --- | ---: | --- |
+| [Fixed 405 nm weights](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8222831678) | 0/4 | 395, 400, 410, 415 |
+| Transport on these same lines, retrospective | 2/4 | 410, 415 |
+| [Transport to new lines](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8222850239) | 2/4 | 420, 425 |
+
+新增三项独立误差默认零，分别作用于复观测、分组增益后的振幅和实际指向。
+迁移只用初始权重、几何与均匀族模型，去掉分组指向和折射率的一阶变化方向。
+须用实际权重再算下界。固定权重留出为 0/4，迁移后旧数据回放和新留出
+各 2/4，均未达整组要求。新留出在扩展预算下 385、390 nm 下界分别为
+0.00022322、0.00020630，420、425 nm 为零。零下界不能证明存在相容解。
