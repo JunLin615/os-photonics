@@ -354,3 +354,50 @@ remain.
 径向迁移计入球芯折射率随参数的变化，用独立径向常微分方程内场导数。
 原始、均匀匹配和纯线性各 0/48，原余项复现两次超限。混合修正后原
 36 例和 [235] 新 12 例均通过，不代表背景内场与原始力矩问题已经解决。
+
+## Complex rotated index profiles / 复折射率角剖面
+
+`os_photonics.shell_profile.perturbation(points, terms)` evaluates the
+index slope g on Cartesian points divided by R. Each tuple is (positive
+integer j, angle in degrees, complex weight). Multiply the real rotated
+harmonic Re[((x+iy)/R)^j exp(−ij angle)] by the complex weight, sum,
+then multiply by max(0,2r/R−1). Check passivity of N+d g separately.
+For example, on a uniform reference with index N,
+
+```python
+from os_photonics.shell_profile import response
+m, mu, weights, parts, slope = response(
+    terms=[(1, 17, 1), (1, 107, -.8j)], core=1.5+.01j,
+    radius_nm=142.08, wavelength_nm=532, counter=1j, spin=1,
+    radial=10, polar=12, azimuth=21, outgoing=20)
+```
+
+slope contains complex outgoing amplitude derivatives in nm, indexed
+by polar node, signed m and tangent polarization. parts has an extra
+leading term axis. The phase factor is exp[−i(m−spin) angle], with the
+angle converted to radians. Both signed harmonics use the same complex
+material weight. Combine fields before computing intensities. Intensities
+of derivatives alone are leading coefficients only in unoccupied modes.
+
+Run `python -I tests/shell_profile.py` and
+`OPENBLAS_NUM_THREADS=1 python benchmarks/shell_interference.py`.
+[Prospective comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8226122393).
+For profile B above, the m=0 and 2 integrated squared derivatives are
+23876.95 and 143.75 nm². Summing the separate powers would give
+12085.86 and 5893.79 nm². Disjoint signed modes in A and C have no
+such cross term in their integrated powers.
+
+每个角项由正阶次、角度与复权重组成。先旋转实谐波，再乘复权重。
+同阶分量按复振幅叠加。上例若直接加功率，m=2 的一阶导数模方积分会
+从约 144 变成 5894 nm²。该系数并非有限扰动下的实测功率。需另查
+介质被动性和数值收敛。
+
+The reciprocal derivative agrees with the first-order shell amplitude
+within 5.56e−13 relative L2. For 54 synthetic rows across three profiles
+and three orientations the joint counts were raw 0, matched 18, linear
+18, remainder 54 and mixed 54. For held C the peak modal L1 increased
+from 3.309 to 3.473 in 1e−18 W after mixed replacement (rounded up).
+Improvement on the original profile does not guarantee monotone error.
+
+54 例原始 0、匹配与纯线性各 18、余项和混合修正均 54 通过。留出 C
+的混合修正反而增大峰值逐模误差，仍在原限内。不能假定修正总能改善。

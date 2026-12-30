@@ -10,7 +10,7 @@ from shell_probe import geometries
 from vector_shell import BASE, COARSE, FINE, N, R, ramp
 
 
-def study(worker, sources, bg, degree, j):
+def study(worker, sources, bg, degree, j, custom=None):
     def profile(r):
         return ramp(r)**degree
 
@@ -21,8 +21,11 @@ def study(worker, sources, bg, degree, j):
         return solve(**BASE, **settings, irradiance_W_m2=1000,
                      shell_index=lambda p: index(p, d, harmonic), **kwargs)
 
+    if custom is not None:
+        index, slopes = custom
+    else:
+        slopes = {i: gradients(i, profile, (j,)) for i in bg}
     targets = {(j, d): reference(d, j, shell) for d in (-.003, .003)}
-    slopes = {i: gradients(i, profile, (j,)) for i in bg}
     points = np.vstack([p@frame.T for _, _, frame, _, _, _, p, _ in sources])
     cuts = np.cumsum([len(g[-1]) for g in sources])[:-1]
     steps = (1e-4, 5e-5)
