@@ -61,3 +61,54 @@ sum. Its edge normals come from the same individual and sum directions,
 so add tightened support limits in each direction, then clip at unity
 per polarization. Optimize collected power before subtracting from
 incident watts. No attribution to heat or scattering is possible.
+
+### Shared thermal pulses / 共用热脉冲
+
+With Photonics installed, python-flint 0.9.0 and a clean OS Physics
+source checkout at the pinned revision, run from the Photonics root.
+
+```sh
+export PHYSICS=../os-physics
+test "$(git -C "$PHYSICS" rev-parse HEAD)" = e336002fc5dfa9262f8a07110fe727767bd56f8b || exit 1
+export PYTHONPATH="$PHYSICS" PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python examples/beam_pulse_check.py
+python examples/beam_pulse_check.py --events | python "$PHYSICS/benchmarks/beam_bounds.py"
+```
+
+[Registered study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8229515427)
+uses Physics studies/beam.json with summary false. Synthetic 532 nm
+s and p rays at 45° deposit 0.3848402492 mJ in total for 1 ms
+equivalent exposure each. The independent clock assigns half-second
+supports [0,0.5] and [0.5,1], midpoint centroids and 4/s maximum
+normalized density. Linear instantaneous heating, cold independent
+nodes, C=0.002 J/K, K=0.004 W/K. Integrate exp((t−1)K/C)/C and
+(1−exp((t−1)K/C))/K separately over powered windows with 160-bit
+Acb quadrature, using the recorded binary64 joules. The 1e−18 J
+projection check is separate. For thermal endpoints require full
+containment, report disjoint balls as misses and partial overlap as
+unresolved. Ordinary spans missed 4/8 (centered end rises and
+edge integrals) and 5/8 after moving the rays from the vertices to
+0.25 and 0.75 mm on the edge. Physics diagonal_reference covered
+8/8 in each. These checks exclude optical and timing uncertainty.
+
+For each ray the endpoint kernel is convex. Subtract the chord
+through the two switching points. Its integral against the pulse
+is fixed for the affine part, so filling the negative middle or
+positive edges to the ceiling gives the extrema. The integrated
+kernel reverses their order. Each ray contributes a common schedule
+to both nodes. For the node difference use the signed difference
+of its projected joules. The four schedules therefore attain both
+limits for each observable. After splitting, the end difference
+width is 3.23072 mK versus 6.46143 mK for independent boxes.
+At one node the two maxima would require more energy than delivered
+(maxima_excess_J), since C times end rise plus K times integrated
+rise equals deposited heat. No joint or coupled-network guarantee.
+
+按上列固定版本复算合成 532 nm、45° 两束光，等效曝光各 1 ms，总吸热
+约 0.3848402492 mJ。独立给定前后半秒照明窗、窗中心重心和每秒 4 的
+归一密度上限。按已记录焦耳数分别积分末温升和累计温升响应核，严格
+检查包含、分离或未决。原浮点结果漏掉两个居中末温升和两个两端照明
+积分，移至边上 0.25 与 0.75 mm 后漏 5/8，两例对角参照各覆盖 8/8。
+每束光对两个节点共用时程，分摊后的末温差宽度为 3.23072 mK，独立
+边际盒为 6.46143 mK。同一节点两项均取最大所需热量超过输入。仅限
+初始冷态独立等参节点，不证明耦合热网、光学输入或实际时程准确。
