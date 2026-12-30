@@ -8,7 +8,7 @@ from math import nextafter
 import re
 import sys
 
-from .guided_gate_fit import gate_fit, constant_fit, affine_fit
+from .guided_gate_fit import gate_fit, constant_fit, affine_fit, shifted_fit
 from .guided_gate_rounding import _upper
 from .guided_trace_report import assess, example as trace_example
 
@@ -58,7 +58,7 @@ def _budgets(rows, slope):
 
 
 def margins(rows, fit):
-    """Check zero-jitter means directly, extending the endpoint powers constantly."""
+    """Check shifted means directly, extending the endpoint powers constantly."""
     times = list(map(Fraction, fit["time_s"]))
     power = list(map(Fraction, fit["power_W"]))
     gain, offset = Fraction(fit["gain"]), Fraction(fit["offset_W"])
@@ -74,7 +74,9 @@ def margins(rows, fit):
                 return area
         return area+power[-1]*(t-times[-1])
 
-    for x, w, _, y, e in rows:
+    shifts = fit.get("jitter_s") or [0]*len(rows)
+    for (x, w, _, y, e), shift in zip(rows, shifts, strict=True):
+        x += Fraction(shift)
         mean = (integral(x+w/2)-integral(x-w/2))/w
         yield e-abs(gain*mean+offset-y)
 
@@ -103,6 +105,9 @@ def evaluate(*, gates_csv, settings, source, split, **options):
         line = affine_fit(rows, gate["gain"], gate["offset_W"], Fraction(gate["slew_W_s"]), end)
         if line is not None:
             yield line
+        shifted = shifted_fit(rows, gate["gain"], gate["offset_W"], Fraction(gate["slew_W_s"]), end)
+        if shifted is not None:
+            yield shifted
         try:
             yield gate_fit(**gate, readings=inner, split=split)
         except ModuleNotFoundError as exc:
@@ -111,6 +116,9 @@ def evaluate(*, gates_csv, settings, source, split, **options):
 
     for fit in candidates():
         if fit["status"] == "witness":
+            shifts = fit["jitter_s"] or [0]*len(rows)
+            if any(abs(Fraction(d)) > row[2] for d, row in zip(shifts, rows, strict=True)):
+                continue
             slack = list(margins(rows, fit))
             if min(slack) >= 0:
                 comparison = result["conditional"]

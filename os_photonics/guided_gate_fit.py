@@ -67,12 +67,26 @@ def constant_fit(rows, gain, offset_W, end):
 
 def affine_fit(rows, gain, offset_W, slew, end):
     """Exact zero-jitter affine fit on the gate hull, constant outside it."""
+    return _line(rows, gain, offset_W, slew, end, 0)
+
+
+def shifted_fit(rows, gain, offset_W, slew, end):
+    """Affine throughout the entire possible exposure hull, allowing independent shifts."""
+    for sign in (1, -1):
+        result = _line(rows, gain, offset_W, slew, end, sign)
+        if result is not None:
+            return result
+    return None
+
+
+def _line(rows, gain, offset_W, slew, end, sign):
     g, offset = Fraction(gain[1]), Fraction(offset_W[0])
-    left = min(x-w/2 for x, w, *_ in rows)
-    right = max(x+w/2 for x, w, *_ in rows)
-    lower = [(x, y-e) for x, _, _, y, e in rows]+[(left, offset), (right, offset)]
-    upper = [(x, y+e) for x, _, _, y, e in rows]
-    lo, hi = -g*slew, g*slew
+    left = min(x-w/2-abs(sign)*j for x, w, j, *_ in rows)
+    right = max(x+w/2+abs(sign)*j for x, w, j, *_ in rows)
+    lower = [(x+sign*j, y-e) for x, _, j, y, e in rows]+[(left, offset), (right, offset)]
+    upper = [(x-sign*j, y+e) for x, _, j, y, e in rows]
+    lo = Fraction(0) if sign > 0 else -g*slew
+    hi = Fraction(0) if sign < 0 else g*slew
     # Eliminate the common intercept. Each lower line must be
     # no higher than every upper line at the chosen slope.
     for x, a in lower:
@@ -87,18 +101,27 @@ def affine_fit(rows, gain, offset_W, slew, end):
         return None
     slope = min(hi, max(Fraction(0), lo))
     intercept = max(a-slope*x for x, a in lower)
-    times = _grid(rows, end, 1)
+    shifts = []
+    adjusted = []
+    for x, w, j, y, e in rows:
+        shift = Fraction(0)
+        if sign and slope:
+            shift = min(j, max(-j, (y-intercept)/slope-x))
+        shifts.append(shift)
+        adjusted.append((x+shift, w, j, y, e))
+    times = sorted(set(_grid(adjusted, end, 1)) | {left, right})
     power = [(intercept-offset+slope*max(left, min(t, right)))/g for t in times]
-    if not _verify(rows, times, power, g, offset, slew):
+    if not _verify(adjusted, times, power, g, offset, slew):
         raise ArithmeticError("affine witness failed verification")
-    return dict(status="witness", method="affine", gain=str(g), offset_W=str(offset),
-                jitter_s=0, time_s=list(map(str, times)), power_W=list(map(str, power)),
+    return dict(status="witness", method="shifted_affine" if sign else "affine",
+                gain=str(g), offset_W=str(offset), jitter_s=list(map(str, shifts)) if sign else 0,
+                time_s=list(map(str, times)), power_W=list(map(str, power)),
                 reading_slope_W_s=[str(lo), str(hi)])
 
 
 def gate_fit(*, readings, gain, offset_W, slew_W_s, rounds, step_s, split, constant_fallback=False,
              affine_fallback=False):
-    """Seek a zero-jitter witness. An unsuccessful search leaves compatibility open."""
+    """Seek a witness, using zero jitter for the numerical search. An unsuccessful search leaves compatibility open."""
     rows = _readings(readings, gain, offset_W, slew_W_s, rounds, step_s)
     if type(split) is not int or split < 1:
         raise ValueError("use positive integer subdivisions")
@@ -117,6 +140,8 @@ def gate_fit(*, readings, gain, offset_W, slew_W_s, rounds, step_s, split, const
                 return witness
         if affine_fallback and exc.name in ("numpy", "scipy"):
             witness = affine_fit(rows, gain, offset_W, slew, Fraction(step_s)*rounds)
+            if witness is None:
+                witness = shifted_fit(rows, gain, offset_W, slew, Fraction(step_s)*rounds)
             if witness is not None:
                 return witness
         raise
