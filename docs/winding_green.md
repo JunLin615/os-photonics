@@ -1680,3 +1680,33 @@ voxel failures stand and the hybrid remains untested.
 向上取整为轴力 8.82e−30 N、转矩 1.75e−35 N m、净功率 3.91e−20 W、
 侧带 4.94e−25 W。两档 ±17 合计功率均低于 2.22e−51 W。网格对照
 未给出严格余项界，原直接体素失败保留，混合待测。
+
+### Fourfold hybrid / 四重混合
+
+[Follow-up B](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8236673723).
+Run `python benchmarks/jones_fourfold_hybrid.py >hybrid.jsonl`.
+Keep the two central modes of the full second-degree Green expansion,
+including return paths. At identical sites subtract complex dipoles
+for the zero winding profile from the full profile. Retain only
+m = ±1 + 4k with nonzero integer k in that difference, at 12 and 20
+nodes and matching cutoffs. Combine each with both central grids and
+all three flux evaluations. The reported omitted power is the maximum
+over four phase samples and two grids inside the cutoff. It includes
+the discarded central modes. Grid changes are separate from the shift
+test.
+
+二阶 Green 仅保留含返回路径的中心两模。同格复偶极矩扣除只含零绕向
+扰动的背景，取 m = ±1 + 4k 的非中心项，12 和 20 节点同截断，
+分别与两档中心网格的三种通量交叉。另报四个相位采样和两档积分中
+截断内未取功率最大值，含舍弃的中心项。格间差不计入漂移检查。
+
+All 36 synthetic windows clear the internal checks and meet the
+force, torque and net power limits. Sideband and joint passes by
+grid 6/7/8 are 3/2/2 along z and 6/4/4 on the tilted axis. The
+largest relative endpoint error reaches 9.42% rounded up, so the
+original 5% target remains open. No resolved sign reversals occur.
+No claim of grid convergence.
+
+36 窗均过内部检查、轴力、转矩、净功率。侧带和联合仅 21/36，
+沿 z 三格依次 3、2、2，斜向 6、4、4。最大端点相对误差向上取整
+为 9.42%，未满足原 5% 目标。无已定号反转，未证网格收敛。

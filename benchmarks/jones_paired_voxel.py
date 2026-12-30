@@ -40,7 +40,7 @@ def center_rows(channels, radius_nm):
     return rows
 
 
-def sidebands(data, bg, wavelength):
+def sidebands(data, bg, wavelength, *, winding=3):
     np.testing.assert_array_equal(data["points"], bg["points"])
     plus = data["plus"]-bg["plus"]
     minus = data["minus"]-bg["minus"]
@@ -52,7 +52,7 @@ def sidebands(data, bg, wavelength):
                    for r, v in zip(data["points"], p)]
         row = winding_increment(difference_moments=moments, direction=data["direction"],
                                 wavelength_nm=wavelength, irradiance_W_m2=1000,
-                                winding=3, paired=True, nodes=count, cutoff=count)
+                                winding=winding, paired=True, nodes=count, cutoff=count)
         ignored.append(row["omitted_W"])
         return [row[k] for k in ("axial_N", "torque_Nm", "net_W", "other_W")]
 
