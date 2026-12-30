@@ -30,3 +30,15 @@ for value in (0, True, 9, 1.2):
         evaluate(d, value)
 with np.testing.assert_raises(ValueError):
     solve(**args, shell_index=lambda p: np.full(p.shape[:2], 4.), expansion=2)
+
+# Replaying a negative-spin object rotation must include the incident
+# phase reference. Changing the contrast sign is a 90 degree rotation
+# for this order-two profile.
+from os_photonics.vector_shell import replay
+r = replay(series=a["series"], scale=.5, angle_deg=90)
+for key in ("far_nm", "force_N", "torque_vector_Nm", "power_W"):
+    x, y = r[key], b[key]
+    assert np.linalg.norm(x-y) <= 1e-11*np.linalg.norm(y)
+assert "heat_W" not in r
+with np.testing.assert_raises(ValueError):
+    replay(series=a["series"], scale=1j, angle_deg=0)

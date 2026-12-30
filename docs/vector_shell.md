@@ -737,3 +737,34 @@ computed maximum was checked against 65 radii and 1024 phases.
 方向和通用谱范数界。三档角误差预算均覆盖正确窗口且排除错用另一端
 温升的情形。本次保持合成数据的真实失调为零，只考察误差预算余量。
 不含额外透过率损耗和增益漂移。
+
+## Rotate and rescale a contrast series / 旋转与缩放
+
+For circular standing waves, call
+`vector_shell.replay(series=out["series"], scale=s, angle_deg=angle)`
+on a solution with expansion enabled. The new profile is
+N+s(n(R⁻¹p)−N) for an active rotation R about +z and core index N.
+For a fixed incident spin σ, multiply each outgoing mode m by
+exp[−i(m−σ)angle] with angle converted to radians. Evaluate the
+boundary state polynomial before computing interference, power,
+force and torque. No new interior solve is required. The returned
+net_W is an exterior flux. There is no independent local heat field
+in this replay. Arbitrary coherent illumination lacks the single
+incident angular order required here. Check passivity and contrast
+range on the rotated profile before reuse.
+
+Run `python -I tests/shell_series.py` and
+`OPENBLAS_NUM_THREADS=1 python benchmarks/shell_rotation.py`.
+[Registered four cases](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8226260236).
+The fourth-degree series at .003 and 17° reproduced the full shell
+solution for both winding signs at .004, −36° and .007, 83° within
+the prescribed limits. Relative errors across the first three signed
+sidebands stayed below 3.35e−8. Net versus directly integrated heat
+differed by less than 6.31e−26 W. The exterior stress integral and
+rigid rotation checks passed. The two optical paths share a basis.
+These results do not establish accuracy at intermediate contrasts.
+
+圆偏振驻波可对展开结果绕 +z 主动旋转并按实数缩放折射率差。先重建
+边界复场，再计算干涉和通量。仅返回外场净功率，不提供独立体热源。
+两种角谐波方向共四例通过完整重求、应力积分与刚体旋转比较。对其他
+剖面、缩放范围和中间工况仍需另行验证。
