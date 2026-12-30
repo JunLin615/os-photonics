@@ -333,3 +333,39 @@ separation. This still allows independent intensity extrema.
 M44 在 [−0.58,0.58] 时两个相关项的单独最小值均为零。但 M33 至多为
 2√(0.75×0.05)+2√(0.05×0.15)≈0.560503，无法同时满足。
 仅六项和 20% 占比可取 M21=0.48、M44=0.35，故排除来自分量读数。
+
+### A forward control with all 16 entries / 十六项正向对照
+
+Run `python examples/reflected_mueller.py`. Use
+`os_photonics.reflected_mueller.average` or
+`python -m os_photonics.reflected_mueller` with JSON input like
+
+```json
+{"source":"synthetic","reflected_p":"tangential","minimum_return":1e-12,
+ "samples":[{"weight":1,"stack":{"source":"synthetic","substrate_n":[3.7,0.12],
+ "wavelength_nm":600,"angle_deg":30,"layers":[{"axis":[1,1,0],
+ "n_o":1.5,"n_e":2,"thickness_nm":120}]}}]}
+```
+
+Supply incoherent positive incident power weights with the same
+registered input and output p,s frames, analyzer response and input
+polarization across the ensemble. For each sample compute reflected
+Stokes watts under unit unpolarized, +Q, +U and +V inputs. Subtract
+the unpolarized column from each of the last three. With exp(−iωt),
+V=2 Im(p conj(s)), use positive tangential x for reflected p or
+"reversed" to change only that output axis (negate U,V output rows).
+Form the weighted matrix before dividing by M11. If M11 is at or below
+the chosen return floor, omit the normalized response. For equal
+incident watts at normal and Brewster incidence on n=1.5, the reflected
+M12/M11 is about −0.649, whereas averaging normalized values gives −0.5.
+
+Synthetic opposite optic axes [1,±1,0] over a lossy half-space have
+identical six exported entries. Combining equal areas cancels both
+cross blocks while preserving a converted fraction near 0.5684.
+The code reports both quantities from the complete forward response.
+These are not recovered observations of ReS₂.
+
+两个取向的合成区域共有六个相同的归一化元素。等权混合后交叉块
+相消，转换功率比例依然约 56.84%。程序先按入射权重累计反射功率，
+再归一化。输出 p 轴反号会改变 U、V 两行符号。示例没有给公开数据
+补齐缺失项，也没有使用实测样片的膜厚、张量或氧化层假设。
