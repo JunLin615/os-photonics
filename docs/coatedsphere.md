@@ -1074,3 +1074,39 @@ unchanged model covers 0 and 64 high pairs respectively and predicts
 the wrong sign pair in 64 of 128 high cases at each setting.
 展宽参数 0.25 时误用原谱在两档校准下均错判 64/128 高计数帧。
 搬移界可覆盖全部真值，参数 0.05 和 0.25 仍全未决。
+
+### Calibrated broadening / 标定展宽核
+
+With all three channels, a frame can specify e.g.
+`"mixing_range":[".249",".251"]` for a fraction q fixed across the
+spectrum. Choose this or normalized_distance. This model needs
+independent evidence that t′=(1−q)t+qU with U independent of t,
+supported in [−1,1] and with raw moments 0, 1/3, 0. Uniform U is one
+example. Total irradiance and all material parameters stay fixed.
+Use extra_phase_rad for additional phase error at the target wavelengths.
+
+For monitor moments m, v, w and a=1−q the target raw moments are
+am, a²v+q²/3 and a³w+aq²m. The output keeps limits for the monitor
+and adds target_limits for the broadened spectrum. A wide range of q
+can leave large overestimates because interval products lose dependence.
+Run `python -I tests/line_kernel.py` for analytic uniform integrals and
+`python -I benchmarks/line_kernel.py` for the
+[registered study](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8233065241).
+The checks use Arb Gauss-Legendre averages of the nominal polynomial
+with its uniform residual and the ratio of displaced to nominal cosine.
+The latter makes the integrand nonpolynomial at nonzero phase shift.
+Agreement of 16 and 32 nodes is a sensitivity check there.
+
+展宽系数在全谱固定，须另行标定。按三阶矩传递到目标谱，再估计
+相位偏差。目标扰动取整体相位平移作对照，非零偏移的高斯积分阶次
+一致只检验灵敏度。原监测谱与目标谱分别保留。
+
+All 9216 synthetic comparisons cover the sampled targets, both integration
+orders overlap and no resolved signs disagree. Combining both calibration
+settings, q=0.25 with ±0.01 uncertainty and 0.005 rad phase error resolves
+256/256 high and 137/256 low cases. At q=0.05 the same limits resolve
+192 and 128 per 256. Even exact q=0.05 and zero additional phase leave
+32 high cases unresolved. The earlier 64/128 high errors for each
+calibration when ignoring broadening at q=0.25 remain a separate failure.
+在展宽系数 0.25±0.01、相位额外偏差 0.005 rad 时，高档判定
+256/256、低档 137/256。若不具备展宽核标定条件，不能套用此结果。

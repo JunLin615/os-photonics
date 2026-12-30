@@ -61,15 +61,44 @@ def transport_cost(*, coefficients_N, normalized_distance):
                for j, c in enumerate(coefficients_N))
 
 
-def replay(*, basis, floor_N, bits=224, extra_phase_rad=None, normalized_distance=None, **frame):
+def blurred_moments(limits, mixing_range):
+    """Moments of (1-q)t+qU for independent U with uniform first three moments."""
+    if "third" not in limits or len(mixing_range) != 2:
+        raise ValueError("require three moment channels and two mixing bounds")
+    start, end = map(_real, mixing_range)
+    if not (start >= 0 and end <= 1 and Decimal(mixing_range[0]) <= Decimal(mixing_range[1])):
+        raise ValueError("require ordered mixing fractions in [0,1]")
+    m, v, w = [arb(lo).union(arb(hi)) for lo, hi in
+               (limits["normalized_mean"], limits["second"], limits["third"])]
+    q = start.union(end)
+    a = 1-q
+
+    def endpoints(ball):
+        return [max(-1., nextafter(float(ball.lower()), -inf)),
+                min(1., nextafter(float(ball.upper()), inf))]
+
+    mean = endpoints(a*m)
+    second = endpoints(a**2*v+q**2/3)
+    second[0] = max(0., second[0])
+    third = endpoints(a**3*w+a*q**2*m)
+    return dict(status="bounded", normalized_mean=mean, mean_limit=max(map(abs, mean)),
+                second=second, third=third, rms_limit=min(1., nextafter(sqrt(second[1]), inf)))
+
+
+def replay(*, basis, floor_N, bits=224, extra_phase_rad=None, normalized_distance=None,
+           mixing_range=None, **frame):
     if len(basis) != 2 or type(bits) is not int or not 96 <= bits <= 512:
         raise ValueError("require two profiles and supported precision")
-    if normalized_distance is not None and extra_phase_rad is not None:
-        raise ValueError("phase uncertainty requires target spectrum moments")
+    if normalized_distance is not None and (extra_phase_rad is not None or mixing_range is not None):
+        raise ValueError("use one transport model and target moments for phase uncertainty")
     limits = moments(**frame)
     out = dict(source=frame["source"], kind=frame["kind"], alpha=frame["alpha"], limits=limits)
     if limits["status"] != "bounded":
         return dict(out, status=limits["status"])
+    if mixing_range is not None:
+        with ctx.workprec(bits):
+            limits = blurred_moments(limits, mixing_range)
+        out["target_limits"] = limits
     if not limits["mean_limit"] < limits["rms_limit"] < 1:
         return dict(out, status="unresolved", reason="moment domain")
     with ctx.workprec(bits):
