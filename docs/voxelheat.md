@@ -309,3 +309,27 @@ eight explicit half-pitch cells with different losses.
 9 个光学自由位置。未加密格回读前两个热层的均温，加密格各自回读
 所在热层温度。脚本独立核对每格索引、吸收功率和温度配对。局部
 迭代残差不能证明稳态唯一性或网格收敛。
+
+### Local conversion by resonance / 分振子局部转热
+
+Default conversion remains unity. On a cubewave device, optional
+`local_conversion` requires source and fractions. Supply one row per
+parent in device.cells order. An isotropic cell takes one value.
+An oriented cell takes one value per oriented_lorentz term in input
+order. Every number in [0,1] denotes a **fraction of absorbed energy**
+turned into local heat. All children inherit their parent coefficients.
+Prescribe them for this wavelength, source and specimen. This interface
+does not infer bulk material properties from a film calibration.
+
+Optical balance uses conversion.absorbed_W. Volumetric and sheet powers
+contain local heat only. conversion.absorbed_by_term_W and other_W are
+in transfer-cell order before spatial projection. The unassigned part
+does not automatically heat a nearby cell. No secondary transport,
+delayed conversion or reabsorption is included.
+
+`python -m os_photonics < examples/cube_conversion.json` 复算三维合成例。
+532 nm，入射辐照度 10⁸ W/m²。第一格按四振子分别取
+[0.8,0.2,0.2,0.2]，第二格取 0.5。吸收 14.0732 nW，进入
+20 nm 网格的热功率 6.9621 nW，其余 7.1111 nW。位置和体积按
+bench 坐标，以米计。沿用上述半格映射，整格平均与分格积分的
+热功率一致，但热源重心不同。数值可复算，未经实物校准。

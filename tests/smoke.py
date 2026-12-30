@@ -3327,3 +3327,21 @@ change = complex(*coarse_mode["mode_goal"]["change_sqrt_W"])
 assert abs(change)>5e-10
 assert abs(complex(*fine_mode["mode_sqrt_W"])-complex(*coarse_mode["mode_sqrt_W"])-change)<1e-20
 print("Tensor cube objectives",spatial["estimated_relative_floor"],spatial["goal"],change)
+
+sample_grid = json.loads((CasePath(__file__).resolve().parents[1]/"examples"/"cube_conversion.json").read_text())
+mapped = solve(sample_grid)["result"]
+assert mapped["status"]=="mapped" and max(map(abs,mapped["shift_m"]))<1e-21
+part = mapped["conversion"]
+assert abs(mapped["mapped_W"]-6.962088175e-9)<1e-17
+assert abs(part["absorbed_W"]-mapped["total_W"]-part["total_other_W"])<1e-21
+for i,(pieces,power) in enumerate(zip(part["absorbed_by_term_W"],mapped["source_power_W"])):
+    fractions = part["fractions"][i//8]
+    assert abs(sum(f*q for f,q in zip(fractions,pieces))-power)<1e-22
+    assert abs(sum(pieces)-power-part["other_W"][i])<1e-22
+for fraction in (0,1):
+    conversion = dict(source="synthetic limits",fractions=[[fraction]*4,[fraction]])
+    opt = dict(sample_grid["optical"],local_conversion=conversion,sheet_z_m=0)
+    sheet = solve(opt)["result"]
+    assert sheet["status"]=="projected"
+    assert abs(sheet["heat"]["total_W"]-fraction*part["absorbed_W"])<1e-21
+print("Cube energy W",part["absorbed_W"],mapped["total_W"],part["total_other_W"])
