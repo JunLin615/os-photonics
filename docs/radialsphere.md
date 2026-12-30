@@ -3957,3 +3957,66 @@ bound under the specified radial and response assumptions.
 约束即可排除。均匀对照在 0.01° 内通过。此结论仅对该球、
 响应函数和环带条件成立，未重新包络原四通道、可见读出和
 真实标定误差。
+
+### Continuous visible pixel geometry / 可见像素的连续几何误差
+
+Run `python benchmarks/slit_pixel_range.py` for the
+[registered comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8229727314).
+Use the preceding dependencies, single thread and radial settings.
+Read the same nine angles from the installed slit_visible example.
+For each of four drives, use S1 and S2 at each angle. The synthetic
+target is the nominal integrated field divided by
+1 + 8e−6 exp(1.1i). The four bin weights per channel are the decimal
+renderings of the synthetic pixel calibration used for the count
+generator. Keep those weights fixed in normalized coordinates when
+the candidate center and half-width each vary continuously by ±δ
+degrees. The nominal half-width is 0.5°. Require one complex gain
+within 0.001 of unity over all 72 fields and every allowed geometry.
+
+`os_photonics.slit_edge_range.pixel` accepts the radial result,
+channel, center, half-width, their two error budgets in degrees,
+integrated complex weights and a complex profile slope. Each equal
+bin uses the normalized linear response 1 + slope u, −1 ≤ u ≤ 1.
+For harmonic m, let x and t be m times bin half-width and center in
+radians. Its exact factor is cos(t) sinc(x) − slope sin(t)
+(sinc(x)−cos(x))/x, with sinc(x) = sin(x)/x. Each pure second
+derivative in total pixel center or half-width is bounded by m²
+times the response mass. The implementation returns four corner
+balls and the extra disk radius from bilinear interpolation, with
+the angular tail included. As for the annular comparison, the gain
+is checked on those balls with interpolation error included. A
+failed sufficient test alone cannot rule out a gain.
+
+The graded case gives these brackets on maximum δ, with the same
+9.99e−5 complex budget. The left endpoints cover the full continuous
+box. Each right endpoint already fails on a finite selection.
+
+|Visible gain|Covered δ (°)|Excluded δ (°)|First failing or conflicting corner rows|
+|---|---:|---:|---|
+|Frozen #1399|0.00013671875|0.00013916015625|255|
+|One gain selected for the box|0.00017333984375|0.00017578125|219, 255, 280|
+
+For the second row the lower endpoint uses
+1.000499990519462 + 0.00040024846658602803i. Indices are zero-based
+in drive, pixel, channel, center sign and half-width sign order,
+negative first. All three conflicts occur at the fourth drive.
+They involve S1 at the first and last angles and S2 at the middle.
+The independent DOP853 integral at 16 orders and 24 points per bin
+agreed within 1.53e−14 over 1296 fields on the 3×3 sample at 0.001°
+for the two spheres, including the Arb uncertainty.
+
+Even the uniform control cannot use one gain across arbitrary
+geometries at 0.01°. With the generating gain or one selected gain
+its maximum δ is in [0.0035009765625°, 0.003505859375°). This
+criterion requires coverage for every allowed geometry. Failing
+it leaves open compatibility at individual geometries. The separate
+annular condition, original cycle, count uncertainty and actual
+instrument calibration are unchanged.
+
+每个可见像素中心与半宽分别允许连续偏移 ±δ。合成渐变样品沿用
+冻结增益时，最大 δ 位于 [0.00013671875°, 0.00013916015625°)。
+允许为全范围选择一个共同增益后，位于 [0.00017333984375°,
+0.00017578125°)。上端冲突均来自第四束照明。均匀对照在 0.01°
+也无法覆盖整个连续范围，但在 0.001° 通过。此处要求同一增益
+适应所有几何，不能从失败推断某个未知固定几何下无解。环带
+增益仍独立，不外推到原四通道或真实仪器。
