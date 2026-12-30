@@ -6165,3 +6165,35 @@ No waveform staying in range is established by a failed test.
 可能由区间内部取得最低功率，不能只取相位端点。5 mW 盒排除
 3/8 个频率上限，二范数球排除 6/8。0.08 F0 的三项盒仍未决，
 原两项和三维球均排除推进 13/8 周期。未决不保证存在温区内轨道。
+
+### Depth-dependent loss floors / 随深度变化的损耗下界
+
+[Protocol S](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8235015221).
+Run `python -I examples/guided_local_rise.py` and
+`python -I tests/guided_local_rise.py`. With local=True in
+slow_band the homogeneous optical reference and Green perturbation
+still use the uniform temperature range. Only the local absorption
+factor uses the narrower cellwise interval.
+
+For accumulated guaranteed power density q(y) in rear-based
+fractional coordinates, the steady rise at x is the integral
+of (110+Rfilm min(x,y))q(y). It increases toward the front,
+so use each cell's rearward edge. Compute all these values with
+a running first moment and remaining watts. Subtract the sum
+of the uniform transient tails, including preheat. Each lower
+estimate persists for later times by positivity of the step
+responses. Intersect with earlier and uniform lower estimates.
+The front contradiction remains separate.
+
+At 64 and 256 cells, respectively, four and seven of nine
+frequency ceilings exclude confinement for the three independent
+5 mW coefficient errors. At .08 F0 the fine result now gives
+1243/768 cycles. The .0815 held case yields 13/8 cycles, while
+.0825 and held .083 remain unresolved. These bounds require
+the fixed synthetic thermal and optical parameters.
+
+逐格取靠支撑侧的稳态温升，扣除全膜共同的瞬态余量，再与先前
+下界取交。只将逐格结果用于局部吸收因子，光场扰动仍用全膜
+区间。三项各 ±5 mW 的粗细档排除 4/9 和 7/9 个频率上限。
+0.08 F0 细档排除推进 1243/768 周期，0.0825 和留出 0.083 F0
+仍未决。未计材料或实测偏差。
