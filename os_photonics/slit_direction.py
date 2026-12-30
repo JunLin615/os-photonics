@@ -76,12 +76,13 @@ def _upper(center,r,d,b,p,q,e,h,v):
     return min((evaluate(x),x) for x in (0.,left,right))
 
 
-def _illumination(study,report,delta,A,disk=0.):
+def _illumination(study,report,delta,A,disk=0.,groups=None):
     # Under reversal, S1 samples the complementary angle and S2 also
     # flips sign. The angle uncertainty is symmetric, including drift.
     slope = 0j
     residual = norm = 0.
-    for row in study["readings"]:
+    linked = {}
+    for i,row in enumerate(study["readings"]):
         w = complex(*row["weight"])
         norm += abs(w)
         j = int(row["channel"]=="S2")
@@ -99,15 +100,21 @@ def _illumination(study,report,delta,A,disk=0.):
         if study.get("phase_error_rad",0):
             width += study["phase_error_rad"]*_peak(report,0,j)*(1+study["gain_error"])/2
         width += study.get("differential_gain",0)*(abs(c)+width)
+        if groups is not None:
+            label = groups["labels"][i]
+            disk = groups["radii"][label]
+            linked[label] = linked.get(label,0j)+v*c
         slope += v*c
         residual += abs(v)*(abs(c)*(delta**2/2+A*delta)+width*(A+delta+disk))
+    if groups is not None:
+        return 0.,(sum(abs(v)*groups["radii"][k] for k,v in linked.items())+residual)/norm
     if disk:
         return 0.,(abs(slope)*disk+residual)/norm
     return A*slope.real/norm,(abs(slope.imag)*delta+residual)/norm
 
 
 def interval(*, study, counter, irradiance_W_m2, common_phase_deg=0, common_amplitude_error=0,
-             common_complex_error=0):
+             common_complex_error=0, beam_groups=None):
     """Study uses slit_family weights. The result does not imply feasibility."""
     z = complex(*_pair(counter))
     if _real(irradiance_W_m2)<=0:
@@ -120,14 +127,23 @@ def interval(*, study, counter, irradiance_W_m2, common_phase_deg=0, common_ampl
     disk = common_complex_error
     if not 0<=_real(disk)<1 or (disk and (A or common_phase_deg)):
         raise ValueError("choose a relative complex disk below one or amplitude/phase errors")
+    if beam_groups is not None:
+        if (A or common_phase_deg or set(beam_groups)!={"labels","radii"}
+                or not isinstance(beam_groups["labels"],list)
+                or len(beam_groups["labels"])!=len(study["readings"])
+                or not all(isinstance(k,str) and k.strip() for k in beam_groups["labels"])
+                or set(beam_groups["labels"])!=set(beam_groups["radii"])
+                or not all(0<=_real(v)<1 for v in beam_groups["radii"].values())):
+            raise ValueError("assign a complex disk to each reading group")
     delta = radians(common_phase_deg)
     projection = bound(**study)
     if "lower" not in projection:
         return dict(status="unresolved",reason="coefficient_range")
     report = _coefficients(**{k:study[k] for k in ("wavelength_nm","radius_nm","n",
                                                   "max_order","radius_error_nm","index_radius")})
-    v,cost_phase = _illumination(study,report,delta,A,disk) if delta or A or disk else (0.,0.)
-    if delta or A or disk:
+    v,cost_phase = 0.,0.
+    if delta or A or disk or beam_groups is not None:
+        v,cost_phase = _illumination(study,report,delta,A,disk,beam_groups)
         # The amplitude slope is an independent support only for the
         # preliminary exclusion. Keep it signed in the force calculation.
         projection = bound(**dict(study,margin=study["margin"]+cost_phase+abs(v)))

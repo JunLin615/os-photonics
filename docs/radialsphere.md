@@ -1782,3 +1782,40 @@ the question unresolved.
 以相位条带求归一复场误差盘，选投影后再按带符号的共用参数和余项
 独立计算误差下界。高计数共增益两例均排除零附加差异的严格模型，
 低计数与独立增益均未决。原 1e−4 容差没有排除任何组。
+
+### Monitor each illumination command / 逐命令监测反向光
+
+```sh
+python benchmarks/slit_commands.py
+python benchmarks/slit_commands.py --export | python -I -m os_photonics.slit_counter
+```
+
+Use `slit_counter.cycle` with a `monitors` map instead of one shared
+`monitor` when phase cycling has uncertain relative gain or phase.
+Give one monitor per command used by the readings or force, named
+`+i`, `-i`, `+1` or `-1`. Each reverse frame measures its actual
+command at the sphere center. Use matched, stable, calibrated ideal
+phase steps within each monitor. The unknown gain can differ between
+monitors. Cover all monitor and slit risks with the combined alpha.
+Missing commands leave the result unresolved.
+
+For direct `slit_direction.interval` calls with `beam_groups`, supply
+one entry in `labels` per reading and a map `radii` of relative complex
+disk radii by label. Keep the signed sum within a label, then add
+supports across labels. The force command then uses its own relative
+disk `common_complex_error`. The detector slit and gain links remain
+independent of these illumination groups.
+
+[Registered test](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225162664)
+used four different command perturbations. Six synthetic trials
+covered all beam ratios, both moments, energy and projected fields.
+Conditional upper forces were negative for both graded profiles and
+both monitor scales (−6.595 to −3.188 ×10⁻²³ N). Both homogeneous
+controls included the positive force. Reusing only the +i monitor
+gave negative limits too, but overstated the negative margin by
+about 1.8–3.7 ×10⁻²³ N. Sign agreement does not validate that shortcut.
+
+按每个实际使用的命令提供一对相干监测帧，缺失命令时未决。照明分组
+与接收增益分组独立。同一命令先带符号合并，再累加各命令误差。六例
+合成测量均覆盖，四例渐变球均判负。误用 +i 监测替代所有命令也得到
+负号，但夸大了可用余量。
