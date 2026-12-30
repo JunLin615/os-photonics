@@ -14,6 +14,11 @@ def _records():
         return dict(reading=[value,value],gain=[1,1],offset=[0,0])
     left,right = [dict(u=u,v=[-.04,.04]) for u in ([.62,.70],[.70,.78])]
     return {
+        "slit_pairs": ("directions","radialsphere",dict(
+            wavelength_nm=420,radius_nm=142.08,n=[1.5,.01],max_order=12,
+            radius_error_nm=.02,index_radius=.0001414213562373095,
+            slit_half_deg=.5,offset_limit_deg=.1,gain_error=.001,
+            pairs=[dict(counter=[0,s],angle_deg=t) for s,t in ((-1,75),(-1,135),(1,75))])),
         "slit_family": ("bound","radialsphere",_family_example()),
         "slit_fit": ("fit","radialsphere",_fit_example()),
         "slit_replay": ("replay","radialsphere",_slit_example()),
@@ -87,7 +92,7 @@ def guide(name=None):
     """List entry points or read one bundled guide and a synthetic input."""
     records = _records()
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
-                        requires_node=key in ("standing","slit_replay","slit_fit","slit_family")) for key,(fn,file,_) in records.items()}
+                        requires_node=key in ("standing","slit_replay","slit_fit","slit_family","slit_pairs")) for key,(fn,file,_) in records.items()}
     if name is None:
         return catalog
     if not isinstance(name,str) or name not in catalog:
