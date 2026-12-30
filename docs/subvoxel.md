@@ -828,3 +828,40 @@ underlying beam and port checks. No shot noise or reference drift.
 约 −30.5966 nW，合成变化约 −29.8555 nW。改接收 NA 至 0–0.7
 后与照明环带不重叠，理想空背景为零。匹配介质、接收模式完全
 匹配入射模式时，单模干涉项应等于整个透射半球干涉项。
+
+## Did the specimen change? / 参考通道与复增益漂移
+
+Run `python examples/coherent_pilot.py`. Pass the printed request field
+to `python -m os_photonics.coherent_pilot` or call
+`os_photonics.coherent_pilot.infer(**request)`. Supply two stationary
+states blank and sample. Each has simultaneous science and pilot
+[phase stepping](phasefit.md) frames on the named clock. Give matched
+window_s in seconds and calibrated complementary plus_W and minus_W.
+error_W bounds the difference error after dark correction. Keep a
+fixed reference convention across the two states in each channel.
+Each sequence may have a different constant offset. Stationarity and
+the calibrated upper bound cross_limit_W must be supplied independently.
+
+Assume a common nonzero complex transfer per state affecting both
+cross terms. Fixed channel-specific scale factors cancel. The four
+cross terms B,U,S,V (blank science and pilot, sample science and pilot)
+obey
+
+    1 + contrast = (S/B)(U/V)(1 + ε),
+
+where contrast is the relative complex science field change and ε the
+fractional change of the pilot field before the common transfer.
+pilot_change_radius bounds |ε|. The example uses ε=0. Enclose each
+phasefit rectangle in a complex disk. For numerator x±r, denominator
+y±s use center x/y and radius (r+|x/y|s)/(|y|−s). Multiply disks with
+all first and second order terms. A disk containing zero cannot serve
+as a divisor. Unverified transfer sharing, unsynchronized windows,
+saturation and unknown pilot drift leave the inference unresolved.
+The relative power interval concerns the coupled signal before reference
+interference. No resolution claim if the contrast disk includes zero.
+
+合成照明模型给出相对场变化约 −0.000208+0.003167i，功率相对变化
+约 −0.000406。样品阶段另乘 1.003 exp(0.007i)。没有同步参考时，
+完全不变的样品只需改变复增益便可产生相同的两路科学读数。稳定
+参考可区分这两种解释。允许参考自身相对复场变化 0.004 时区间又
+包含零。这里未用真实漂移或噪声数据，独立通道增益变化会破坏模型。
