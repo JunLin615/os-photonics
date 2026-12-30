@@ -326,3 +326,18 @@ QE 0.5 and dark mean [4,6] electrons. Rounded counts 333023 and
 忽略串光会将吸收估至约 121 nW。使用合成标定矩阵后，区间包含
 102.425 nW 且上界低于 110 nW。此处假定串光比例已知。另以无条纹、
 全反射、理想暗窗复核零信号，不能把一秒内 100 个无暗背景电子视为相容。
+
+### Independent pickup intervals / 串光系数的独立误差
+
+A pickup entry may also be [low,high]. Require the sum of upper fractions
+in each original channel to be at most one, so all combinations are
+passive. Do not use this as an exact model for coupled calibration errors.
+For fixed coherence, write the detector's achievable power range [Lᵢ,Uᵢ]
+using the respective pickup limits. Before applying efficiency, every
+intermediate value is attainable by linear interpolation. Replace the
+pairwise tests by lᵢ Lⱼ ≤ hⱼ Uᵢ. Recheck all intervals with the same
+efficiency at each reported endpoint.
+
+把两行中的 0.00001 依次改为 [0.000008,0.000012] 和 [0.000005,0.000015]。
+其余观测固定。较窄的串光标定给出约 98.276–106.575 nW，较宽标定给出
+92.784–112.067 nW。只有前者能在所用置信区间和模型下支持 110 nW 限值。
