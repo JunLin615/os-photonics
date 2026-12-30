@@ -93,3 +93,17 @@ if __name__=="__main__":
             interval = limited["prediction"]["range_W"]
             assert max(abs(x-y) for x,y in zip(interval,expected))<1e-6
             print("Rank-one receiver",state,interval)
+
+        target = dict(id="p",incident_W=[1,1,0,0],response=[1,0,0,0])
+        for state,gain in [([1,0,0,0],1.),([1,-1,0,0],-1.)]:
+            probe = dict(target,id="extra",incident_W=state,gain=gain,
+                         error_W=.01,source="synthetic meter")
+            design = dict(task="physicalfit",source="synthetic",instrument="ideal",
+                          specimen="same sample",observations=[mean],kind="synthetic",
+                          receiver=target,control=probe,fit_radius=1)
+            plan = run(design)["result"]["prediction"]["control"]
+            if gain<0:
+                assert plan["maximum_width_W"]<.060001
+            else:
+                assert plan["unresolved_width_W"]>.6199
+            print("Planned measurement",state,plan["maximum_width_W"],plan["unresolved_width_W"])

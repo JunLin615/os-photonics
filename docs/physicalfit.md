@@ -91,3 +91,39 @@ Bounds are numerical with no directed rounding.
 只测非偏振功率时无法唯一恢复矩阵。此例对 p 入射的预测为 0–0.62 W，
 重复非偏振则为 0.29–0.31 W。预测只使用留出端口的已知几何和偏振态，
 不使用留出功率。上下端给出不同的可行矩阵，不能作为同一个器件同时使用。
+
+### Choose a measurement before taking it / 预选追加观测
+
+With the mean defined above, supply a prospective receiver directly
+instead of predict_id. Neither prospective port needs a power reading.
+
+```python
+target = dict(id="p",incident_W=[1,1,0,0],response=[1,0,0,0])
+probe = dict(target,id="s",incident_W=[1,-1,0,0],gain=-1.,
+             error_W=.01,source="synthetic absolute meter error")
+design = dict(task="physicalfit",source="synthetic",instrument="ideal",
+              specimen="same sample",observations=[mean],kind="synthetic",
+              receiver=target,control=probe,fit_radius=1)
+print(solve(design)["result"]["prediction"]["control"])
+```
+
+For any future control reading y with absolute error ≤error_W the target
+lies in gain × y + offset_W, intersected with the original range_W.
+Compute the signed residual target−gain × control over the same admissible
+matrix and expand by |gain| error_W. The gain is a chosen coefficient,
+not necessarily optimal. maximum_width_W is an upper bound independent
+of the reading. A nonempty intersection alone need not prove compatibility.
+witness_overlap means at least one future reading cannot distinguish the
+two stored target witnesses. Then unresolved_width_W lower-bounds the
+worst remaining width. A zero lower bound does not certify uniqueness.
+
+Here p+s=2 mean. At an s reading of .20 W the inferred p range is
+about [.37,.43] W. Every possible s reading leaves width at most
+.060001 W. A repeat of the unpolarized input with ±.01 W error can
+still leave almost the full .62 W width. A direct p measurement has
+width at most .02 W. All three assume unchanged calibration and specimen.
+
+按同一个未知样品计算各次读数。计划测 s 时，系数 −1 保留 p+s 的
+已知约束。追加测量即使尚未进行，也能比较最坏区间宽度。
+重复测非偏振时两组不同器件仍可能产生同一读数。这里的绝对功率误差
+是人为设置的界，未宣称真实仪器可达到。
