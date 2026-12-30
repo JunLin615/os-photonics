@@ -424,3 +424,38 @@ not determine the minimum imbalance for a sign change.
 1e−5 时两种相位预算都能判负。原先 −1e−4 的正力候选仍超限，而
 −1e−3 的候选满足四路振幅约束且力严格为正。结合零偏移时的负力
 候选，后一范围内确有异号解。没有得出最小失配值。
+
+### Weight design / 权重设计
+
+Use `os_photonics.force_projection.propose` with the same study,
+counter, irradiance and common amplitude and phase limits. It requires
+NumPy, SciPy and python-flint. This is a **post hoc** design tool.
+It returns complex weights in input order and a nonnegative multiplier
+for conditional_force.upper. Recompute the full bound before making
+a sign decision.
+
+Use the unnormalized product of the multiplier and the complex weights
+as optimization variables. Scale force by 1e−22 N and amplitude by
+1e−4 for conditioning. The linearized support costs are absolute values
+for real intervals and moduli for complex disks. Each modulus is
+approximated by the largest real projection on a regular polygon
+(default 64 directions). Bound each projection by an auxiliary linear
+program variable. Minimize the sum of the resulting costs plus the
+signed centre. This approximation misses curvature, omitted modes and
+higher order gain products. It proposes weights only. Normalize them
+by the sum of their magnitudes and recover the multiplier from this
+sum. Different optimizers may choose different weights.
+
+Run `python -I benchmarks/directional_design.py --propose` for the
+[registered design](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8223683874)
+at amplitude width 1e−4 and phase width 0.01°. Without --propose the
+script replays [fixed weights](https://github.com/JunLin615/os-photonics/commit/90f708a)
+with full numerical enclosures. At amplitude width 5e−5 the conditional
+upper force is below −6.126e−24 N for zero phase bias and below
+−5.710e−24 N for ±0.01°. At the design width the upper limits are
++4.192e−24 and +4.608e−24 N (rounded up). Direction stays unresolved
+there and at 2e−4 and 1e−3. The earlier four weights are unchanged.
+
+事后用线性规划选择新权重与乘子，圆盘用 64 个方向近似。该近似只生成
+候选，必须再用完整区间传播核验。冻结权重在振幅相对容差 5e−5 时
+两组相位预算下均判负，设计点 1e−4 与更宽容差仍未决。未替换原记录。
