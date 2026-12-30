@@ -4558,3 +4558,45 @@ trajectory exists. The material violations above stand.
 35/42、36/42。600 mW 60% 在全温区原细档 +201.32/s 未决，
 追加网格 7/9 过，最细约 −359.89/s。必须预先保证全时全深度
 温度均不出界，未证明存在这样的轨迹，旧越温项不变。
+
+### A sufficient temperature envelope / 温区保持的充分条件
+
+[Protocol](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8232591526).
+Run `python -I tests/guided_invariance.py` and
+`python -I examples/guided_invariance.py`. In
+`guided_invariance.invariant` choose a constant bath, material
+ceiling and an upper limit for nonnegative incident watts.
+Over that temperature interval, multiply the larger real and
+imaginary index components separately to bound loss. Combine
+this with the segment field bounds and peak load to get a
+piecewise constant upper source. Integrate the steady heat flux
+and temperature for this source. The front is hottest. The film
+profile is quadratic within each segment, and the support
+temperature falls linearly from `support_front_K` to the bath.
+
+While the temperature lies in range, the actual heat source lies
+between zero and this fixed upper source. Heat comparison with
+the same interface resistance therefore preserves initial ordering
+between the bath and the stationary upper profile, including the
+support. A positive guard below the chosen ceiling rules out a
+first crossing for continuous solutions starting in this order
+interval. The bath initial state is one such case. A uniform
+initial temperature at the chosen ceiling generally is not.
+An unsuccessful test leaves the operating point unresolved.
+
+For ceilings 305, 310, 315 and 320 K above a 300 K bath, each
+depth grid accepts 3/28 modulated and 12/28 constant-power cases.
+All 112 comparisons cover the sampled uniform-index Fresnel
+calculations. At 200 mW and 60% modulation, a 310 K ceiling and
+64 segments give 308.732 K or less and relative source below .401.
+The 200 mW steady shot and previously screened periodic maximum
+fall below this envelope. No 600 mW load passes, and the earlier
+temperature rejections stand. This continuous-model comparison
+assumes instantaneous optics and constant thermal properties.
+No rounding allowance or experimental calibration is included.
+
+由区间光场上界和入射功率峰值得到分段恒定的吸热上界，积分
+稳态温度剖面。初态须在浴温和该剖面之间，含支承。200 mW、
+60% 调制从 300 K 浴温开始，取 310 K 限值时细档给出最高
+308.732 K。两档各通过调制 3/28、恒载 12/28，所有 600 mW
+仍未决。未计舍入、材料偏差或真实仪器效应。
