@@ -6612,3 +6612,36 @@ All 8910 shift checks fit the corner bounds. Relative to 13I,
 80/576 floors improve by up to 16.934 mW, with the same time limits.
 8910 个抖动离散检查均在角点界内。相比 13I，提高 80/576 步，
 最大约 16.934 mW，时间上限不变。
+
+### Weights conditional on actual shifts / 依实际门位置选权重
+
+[Protocol 13K](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8235761034).
+Use `"signed":"joint"`. Run `python -I tests/guided_joint_shifts.py`
+and pipe the 13J output to `python -I examples/guided_joint_shifts.py`.
+For each possible pair of shifts, first optimize the nonnegative weight
+as in 13I. Keep the 13J treatment of excess shifts. The most distant
+negative center maximizes the penalty r. At fixed target t vary the
+positive center x. Before clipping, q = 1/2+(t−x)/w and r = (x−origin)/w
+in reflected coordinates. Their sum c is constant.
+
+Check both center endpoints and the breakpoints q=0, q=1 and r=0.
+On the active part with 0<q<1 and r>0, the derivative in q of the
+normalized floor is −2+(3−2q)/sqrt((1−q)²+r), of constant sign given by
+5/4−c. The inactive distance is concave and joins with equal derivative.
+For q>1 the active derivative is −2+1/sqrt(r), so also check r=1/4.
+Clipping r to zero gives linear pieces. Each fixed shift still yields
+a concave floor in t, so minimize at target interval endpoints.
+The tests include an interior minimum strictly below both center corners
+and 12210 shift comparisons.
+
+With six gates, 48/192 nominal steps improve over 13J by up to 5.302 mW.
+At .04 F0, the 100 ns, 100 µW case unresolved in 13F now excludes
+confinement. The held 500 case reaches only 19.98845 K in comparison
+and stays unresolved. This bound does not optimize a full waveform.
+
+每组实际门位置分别优化权重，再对未知位置取下界。反向坐标下未
+截断的 q 与 r 之和恒定。除两端与 q=0、q=1、r=0 分界点，还需
+检查 r=1/4 的内部最小值。测试含角点严格漏掉内部最小值的例子和
+12210 项位移对照。六门 48/192 步优于 13J。原 13F 的 .04 F0
+在 100 纳秒及 100 微瓦时现可排除，留出 500 仍未决。未证明全波形
+最优。

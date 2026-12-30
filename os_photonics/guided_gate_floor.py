@@ -43,21 +43,25 @@ def gate_bounds(*, readings, gain, offset_W, slew_W_s, rounds, step_s, subdivisi
             if abs(y-d) > e+f+g*slew*separation:
                 return dict(report, conflict=[k, i])
     means = [(x, w, j, (y-e-upper_offset)/g) for x, w, j, y, e in rows]
-    if type(signed) is not bool and signed not in ("continuous", "corners"):
-        raise ValueError("use boolean signed, continuous or corners")
-    pairs, curves, robust = [], [], []
+    if type(signed) is not bool and signed not in ("continuous", "corners", "joint"):
+        raise ValueError("use boolean signed, continuous, corners or joint")
+    pairs, curves, robust, joint = [], [], [], []
     if signed:
         from .guided_gate_signed import candidates, signed_cost
         pairs = list(candidates(rows, g, upper_offset, slew))
         report["pair_candidates"] = len(pairs)
-        if signed in ("continuous", "corners"):
+        if signed in ("continuous", "corners", "joint"):
             from .guided_gate_signed import envelopes, optimal
             curves = list(envelopes(rows, g, upper_offset, slew))
             report["envelopes"] = len(curves)
-        if signed == "corners":
+        if signed in ("corners", "joint"):
             from .guided_gate_signed import robust_pairs
             robust = list(robust_pairs(rows, g, upper_offset, slew))
             report["corner_candidates"] = len(robust)
+        if signed == "joint":
+            from .guided_gate_signed import joint_pairs, joint_floor
+            joint = list(joint_pairs(rows, g, upper_offset, slew))
+            report["joint_candidates"] = len(joint)
     width = step/subdivisions
 
     def piece(i):
@@ -83,6 +87,9 @@ def gate_bounds(*, readings, gain, offset_W, slew_W_s, rounds, step_s, subdivisi
                 else:
                     cost = max(signed_cost(end, away, (a, b), weight) for end in ends)
                     best = max(best, floor-slew*cost)
+        for curve in joint:
+            if curve[-1]+slew*curve[2] > best:
+                best = max(best, min(joint_floor(a, *curve, slew), joint_floor(b, *curve, slew)))
         return best
 
     floors = []
