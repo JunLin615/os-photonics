@@ -1911,3 +1911,32 @@ voxel result remains 0/36.
 通过内部检查。仅侧带未达到端点目标。沿 z 最后漂移不到
 1.24e−30 W，仍有较大偏差。连续场采样的角向改善无法迁移
 到这组体素场。原直接体素仍为 0/36。
+
+### Two grid axes / 两条网格轴
+
+[Registration](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8238109131).
+Run `python benchmarks/jones_cubic.py` with the same installation.
+On the unit sphere the mean sum of fourth powers of Cartesian
+coordinates is 3/5. The z and oblique directions give 1 and 1/2,
+so take weights 1/5 and 4/5 before forming radiated power from the
+preceding difference sources. The benchmark checks all 35 monomials
+through degree four on their signed permutation orbits. The sixth
+x moment exceeds 1/7 by about 0.000972. Only the two representative
+axes enter the field solve. Exact moment matching on the orbits does
+not imply exact integration of the rolled electromagnetic response.
+
+单位球面三坐标四次幂之和平均为 3/5。沿 z 和斜轴该和分别为
+1 与 1/2，故在计算辐射功率前将上述差源按 1/5 和 4/5 加权。
+逐一核对带符号置换轨道上四次以内 35 个单项式。x 六次矩超过
+1/7 约 0.000972。场只取两个代表轴，轨道矩精确不保证旋转
+后的电磁响应积分精确。
+
+All 24 records pass the internal checks, yet only 2/6 windows pass
+jointly at each count. Maximum sideband errors at 1, 4, 8 and 16
+angles are 8.32%, 10.93%, 11.17% and 9.03%. Final drift is below
+8.03e−21 W. The finest rule gives a larger worst error than the
+oblique grid alone.
+
+24 项内部检查通过，每档联合仅 2/6。1、4、8、16 角最差侧带
+误差依次为 8.32%、10.93%、11.17%、9.03%。末档漂移低于
+8.03e−21 W，最差误差仍高于单用斜轴。
