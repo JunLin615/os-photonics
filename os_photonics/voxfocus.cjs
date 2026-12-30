@@ -105,8 +105,8 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,
     transmitted_W,reflected_W,collected_W:power.cone,
     balance_error_W:power_W-absorbed_W-transmitted_W-reflected_W,
     source_balance_error_W:balance_error_nm2*fraction,scattering_grid_change_W:scatter-scattered_W,
-    cells:moments.map(({ijk,center_nm,absorption_nm2,exciting})=>({ijk,center_nm,
-      power_W:absorption_nm2*fraction,...(fields?{exciting}:{})})),...(fields?{angular}:{})}
+    cells:moments.map(({ijk,center_nm,absorption_nm2,exciting,moment_nm3})=>({ijk,center_nm,
+      power_W:absorption_nm2*fraction,...(fields?{exciting,moment_nm3}:{})})),...(fields?{angular}:{})}
   if(matched){
     const forward=[0,0],reverse=[0,0]
     const scale=k*k/lambda
@@ -151,6 +151,8 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,
         return [x,y,-k*dot(u,port.scan.half_span_nm)]
       })
       result.receiver.scan=require('./receivescan.cjs')(port.scan,terms,power_W)
+      const scan=result.receiver.scan
+      scan.continuous_pupil=require('./receivecone.cjs')(port,probe,moments,k,lambda,n,radial,azimuth,power_W,scan)
     }
   }
   return raw?{out,result}:result
