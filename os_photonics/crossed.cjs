@@ -316,7 +316,7 @@ function staggered(rows,orders,nx,ny,dx,dy) {
 }
 
 module.exports=function crossed(request) {
-  const {staggered_grid:grid,staggered_audit:audit=false,nearfield,receiver,beam,coherent,static_cell,...base}=request
+  const {mirror_harmonics:mirror,staggered_grid:grid,staggered_audit:audit=false,nearfield,receiver,beam,coherent,static_cell,...base}=request
   check(typeof audit==='boolean' && (!audit || grid!==undefined),'Audit needs a staggered grid')
   if (base.longitudinal_harmonics!==undefined)
     check(grid===undefined && beam===undefined,'Use longitudinal enrichment without staggered_grid or beam')
@@ -344,6 +344,11 @@ module.exports=function crossed(request) {
       'Require one slab, both first orders and aligned material_count from grid size to 128')
   }
   const result=run({...base,nearfield,coherent})
+  if (mirror!==undefined) {
+    check([grid,nearfield,beam,receiver,static_cell,coherent].every(v=>v===undefined),
+      'Use mirror_harmonics separately from other diagnostics')
+    result.mirror=mirrorSlab(base,mirror)
+  }
   if (static_cell!==undefined)
     result.static_cell=require('./crossedstatic.cjs')(static_cell,base,result)
   if (beam!==undefined) result.beam=require('./crossedbeam.cjs')(beam,base,result,run)
@@ -1120,4 +1125,97 @@ module.exports.exitSpectrum=function(request,column){
     request.coherent===undefined&&(column===0||column===1),"Use a single Cartesian incidence")
   const output={column},result=run(request,undefined,undefined,output)
   return {orders:output.orders,T:result.T[column]}
+}
+
+// Single symmetric slab. Recenter the pixel mirrors before restricting
+// to the two invariant subspaces excited by the normal-incidence ports.
+function mirrorSlab(base,h) {
+  const {wavelength_nm:w,period_nm:px,period_y_nm:py=px,thickness_nm:d,
+    incident_n:index=1,substrate_n:ns=1,angle_deg:angle=0,azimuth_deg:phi=0}=base
+  check(Number.isInteger(h) && h>=(base.harmonics??1) && h<=5 &&
+    !angle && !phi && index===ns && !base.layers && base.longitudinal_harmonics===undefined &&
+    base.factorization!=='dual_mean','Use normal incidence at zero azimuth, equal ports, a single flat crossed profile and H <= mirror_harmonics <= 5')
+  const rows=base.indices.map(row=>row.map(permittivity))
+  check(rows.every(row=>row.every(z=>z[1]===0)),'Mirror control requires a lossless slab')
+  function center(lines) {
+    const n=lines[0].length
+    for (let k=0;k<n;k++)
+      if (lines.every(row=>row.every((z,i)=>z[0]===row[(k-i+n)%n][0])))
+        return 0.5-(k+1)/(2*n)
+    throw new RangeError('Need both pixel mirrors')
+  }
+  const dx=center(rows),dy=center(rows[0].map((_,i)=>rows.map(row=>row[i])))
+  const size=2*h+1,N=size**2
+  const orders=array(N,i=>{
+    const m=i%size-h,n=Math.floor(i/size)-h
+    return {m,n,K:[m*w/px,n*w/py]}
+  })
+  const full=medium(rows,orders,h,dx,dy,false)
+  const load=exterior(index,orders).Y
+  const count=(h+1)**2+h*h
+  const channels=array(2,j=>{
+    // Driven component even in both coordinates, other component odd in both.
+    const basis=[]
+    for (let odd=0;odd<=1;odd++) for (let a=odd;a<=h;a++) for (let b=odd;b<=h;b++) {
+      const col=[]
+      const weight=1/Math.sqrt((a?2:1)*(b?2:1))
+      for (const m of a?[a,-a]:[0]) for (const n of b?[b,-b]:[0])
+        col.push([(j^odd)*N+(n+h)*size+m+h,odd?Math.sign(m*n)*weight:weight])
+      basis.push(col)
+    }
+    function restrict(M) {
+      const out=matrix(count)
+      basis.forEach((col,i)=>basis.forEach((row,k)=>{
+        for (const [p,x] of col) for (const [q,y] of row) {
+          out[i][2*k]+=x*y*M[p][2*q]
+          out[i][2*k+1]+=x*y*M[p][2*q+1]
+        }
+      }))
+      return out
+    }
+    const A=restrict(full.A),B=restrict(full.B),Y=restrict(load)
+    // At the midplane start either E or g at I, the other at zero.
+    // Alternate the Maxwell blocks in a direct half-depth Taylor series.
+    function advance(X,Z) {
+      let even=eye(count),odd=matrix(count),term=even,previous=Infinity
+      for (let k=1;k<=64;k++) {
+        term=product(k%2?X:Z,term)
+        const f=pi*d/(w*k)
+        for (const row of term) for (let i=0;i<row.length;i+=2) {
+          const t=row[i]
+          row[i]=-f*row[i+1]
+          row[i+1]=f*t
+        }
+        if (k%2) odd=combine(odd,term)
+        else even=combine(even,term)
+        const magnitude=norm(term)
+        check(magnitude<1e6,'Excessive mirror series growth')
+        if (k>2 && Math.max(previous,magnitude)<2e-14) return {even,odd,k}
+        previous=magnitude
+      }
+      throw new RangeError('Unresolved mirror series')
+    }
+    const {even:C,odd:D,k:k1}=advance(B,A),{even:G,odd:F,k:k2}=advance(A,B)
+    // Y E + g = 2Y u at entry, Y E - g = 0 at exit.
+    const u=matrix(count,1)
+    u[0][0]=1
+    const rhs=product(Y,u)
+    let residual=0
+    function match(M) {
+      const x=solve(M,rhs)
+      residual=Math.max(residual,norm(combine(product(M,x),rhs,-1))/index)
+      check(residual<1e-9,'Unresolved mirror port match')
+      return x
+    }
+    const even=product(C,match(combine(product(Y,C),D,-1)))
+    const odd=product(F,match(combine(G,product(Y,F),-1)))
+    const t=combine(even,odd),r=combine(combine(even,odd,-1),u,-1)
+    const power=v=>product(Y,v).reduce((z,[x,y],i)=>z+x*v[i][0]+y*v[i][1],0)/index
+    const R=power(r),T=power(t),T0=abs2(t[0])
+    check(Math.abs(R+T-1)<1e-8 && T0<=T+1e-8,'Mirror flux mismatch')
+    return {polarization:j?'s':'p',r:scale(read(r[0],0),j?1:-1),t:read(t[0],0),
+      R,T,T0,port_residual:residual,terms:Math.max(k1,k2)}
+  })
+  return {harmonics:h,block_size:count,reference_planes_nm:[0,d],channels,
+    T0_unpolarized:(channels[0].T0+channels[1].T0)/2}
 }
