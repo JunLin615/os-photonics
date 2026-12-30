@@ -18,7 +18,7 @@ def _share(p,gain):
     return p/(p+(1-p)*gain)
 
 
-def _net_share(row,dark,alpha):
+def _net_share(row,off,alpha):
     # Conditional binomial share of the two total Poisson counts.
     # Use a separate interval for the total mean. The raw share
     # includes background and needs the blocked means subtracted.
@@ -27,10 +27,10 @@ def _net_share(row,dark,alpha):
         return F(0),F(1)
     raw = _conditional(t,c,log(4/alpha))
     mean = _mean_interval(t+c,log(8/alpha))
-    if F(mean[0])<=sum(interval[1] for interval in dark.off.values()):
+    if F(mean[0])<=sum(interval[1] for interval in off.values()):
         return F(0),F(1)
     values = [(F(p)*F(m)-a)/(F(m)-a-b)
-              for p in raw for m in mean for a in dark.off["T"] for b in dark.off["C"]]
+              for p in raw for m in mean for a in off["T"] for b in off["C"]]
     return min(values),max(values)
 
 
@@ -76,7 +76,7 @@ def solve(*,source,kind,risk,frames,independent_response,balanced_kernel,station
             return dict(result,status="count_mismatch")
         p,q = dark.probability(net)
         if conditional:
-            l,h2 = _net_share(row,dark,alpha)
+            l,h2 = _net_share(row,dark.off,alpha)
             p,q = max(p,l),min(q,h2)
             if p>q:
                 return dict(result,status="count_mismatch")

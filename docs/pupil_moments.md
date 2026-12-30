@@ -1615,3 +1615,44 @@ conditional=true 时单帧风险一半用于给定总计数的原始份额，四
 2.16–21.58 µW。另按三档设计矩误差优化并用 Arb 校验连续残差，
 条件法各 4、4、3 例通过。两种风险分配分别适用，不能看完数据后
 任选一种仍按其单独风险计算。
+
+### A single dual channel / 一路对偶读出
+
+```sh
+python benchmarks/pupil_moment_channel.py
+python benchmarks/pupil_moment_channel.py --export | python -I -m os_photonics.pupil_moment_channel
+```
+
+pupil_moment_channel.design uses the same model as pupil_moment_counts.
+Combine each state’s moment coefficients into a polynomial of x.
+Use their joint Bernstein hull over 64 panels to subtract one
+offset and divide by one positive scale. Send light to complementary
+ports with fractions (1 ± polynomial)/2, splitting the tail equally.
+The removed offset contributes no change because core power stays
+fixed. The calibrated response must be independent of the detector
+whose uncertainty motivated the ambiguity. This setting targets
+one optical functional. The individual moments are no longer read.
+
+Record 1–32 independent stationary pairs at this setting, each
+with its own blocked pair and the same duration ratio. Pool counts
+and use the conditional calculation with half the risk allocated
+to the share, a quarter to the total and a quarter to both darks.
+gain bounds the T/C gain ratio, contrast_error bounds the absolute
+error of the incident-power normalized contrast including the tail.
+The model allowance and the channel error add in watts.
+
+共用上节 model。两态的矩系数组成多项式，按共同 Bernstein 包络
+平移、缩放后作为两端对比度，尾谱等分。因带内总量固定，平移不改变
+差分。需要独立标定的功率补偿响应，只读一个系统量，无法恢复各矩。
+同一设置的 1–32 帧配独立暗场，明暗时长比一致，合池计算。gain 为
+T/C 增益比，contrast_error 为含尾谱总入射功率归一化的绝对对比误差。
+
+The [equal-budget synthetic study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8229047818)
+keeps eight exposures. With contrast allowances 0, 10⁻⁴ and 10⁻³
+the sign and width test passes in 4, 4 and 0 of eight settings.
+At 10¹⁰ expected counts per frame, 10 ppm gain tolerance and
+10⁻⁴ contrast allowance, the lower bound is only +0.436 µW.
+The ideal case ties the four passes of the separate conditional
+moment instrument. The two instruments use different Poisson draws.
+相同八次曝光预算下三档对比度误差分别 4、4、0 例通过（各八例）。
+理想条件未超过分路条件法。两路仪器的泊松样本不同。
