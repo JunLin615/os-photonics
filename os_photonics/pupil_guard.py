@@ -5,7 +5,8 @@ import sys
 
 from .analyzer_swap import _Dark
 from .pupil_budget import _span
-from .pupil_color import solve as _color
+from .pupil_color import _solve as _color
+from .pupil_matrix import paired
 from .pupil_spectrometer import _cuts, _domain, _masses
 from .sector_pupil import _interval, _number
 
@@ -77,12 +78,50 @@ def compare(*, source, kind, bands, frames, alpha, simultaneous, independent_poi
     witnesses = _masses(joint,n)
     return dict(report,status="not_excluded" if witnesses else "holdout_mismatch",
                 joint_weights=list(map(float,witnesses[0])) if witnesses else None,
+                fit_vertices=[[str(v) for v in point] for point in points],
                 outside_fraction=_span([1-p[0] for p in points]),
                 band_fractions=[_span([p[i] for p in points]) for i in range(n)],
                 holdout=predictions)
 
 
-def solve(*, guard, spectrometer, alpha, guard_risk, blind_outside, same_distribution, **kwargs):
+def _transfer(result, bands_nm, panels, core):
+    if type(panels) is not int or panels<1 or set(bands_nm)!=set(result["bands"][1:]):
+        raise ValueError("supply one wavelength interval per outside band and positive panel count")
+    windows = [_interval(bands_nm[key]) for key in result["bands"][1:]]
+    ordered = sorted([core,*windows])
+    if ordered[0][0]<=0 or any(b>=c for (_,b),(c,_) in zip(ordered,ordered[1:])):
+        raise ValueError("require positive disjoint spectral supports")
+
+    def prepare(optics, angles, scale):
+        limit = _number(optics._metadata["limit"])
+        def band(low,high):
+            edges = [low+(high-low)*i/panels for i in range(panels+1)]
+            table = {}
+            for angle in dict.fromkeys(angles):
+                values = [paired(stack=optics._stack,polarization=pol,angle_deg=angle,
+                                 center_nm=_span([a,b]),excursion_nm=0,scale_range=scale,
+                                 panels=optics._metadata["angle_panels"])
+                          for pol in ("s","p") for a,b in zip(edges,edges[1:])]
+                table[angle] = (_number(min(a for a,b in values)),_number(max(b for a,b in values)))
+            return [[row[0]*(table[angle][i]-limit) for row,angle in zip(optics._film,angles)]
+                    for i in (0,1)]
+        bounds = [band(a,b) for a,b in windows]
+        terms = []
+        for vertex in result["fit_vertices"]:
+            fraction,*weights = map(F,vertex)
+            outside = [[sum(w*x for w,x in zip(weights,values))
+                        for values in zip(*(pair[j] for pair in bounds))] for j in (0,1)]
+            terms.append((fraction,outside))
+
+        def mixes(envelopes):
+            for fraction,outside in terms:
+                yield [[fraction*x+y for x,y in zip(a,b)] for a,b in zip(envelopes,outside)]
+        return mixes
+    return prepare
+
+
+def solve(*, guard, spectrometer, alpha, guard_risk, blind_outside, same_distribution,
+          bands_nm=None, band_panels=1, **kwargs):
     """Apply the guard upper bound to a spectrometer blind outside the core."""
     if blind_outside is not True or same_distribution is not True:
         return dict(status="unresolved",reason="guard and spectrometer support")
@@ -103,7 +142,17 @@ def solve(*, guard, spectrometer, alpha, guard_risk, blind_outside, same_distrib
     outside = dict(max_fraction=upper,max_lambda_efficiency_nm=0)
     # Blind pairs have arbitrary brightness. Any nonzero core fraction
     # rescales brightness without changing their mean ratios.
-    pupil = _color(**kwargs,alpha=_span([remainder])[0],
+    transfer = None
+    if bands_nm is not None:
+        center = kwargs.get("center_nm")
+        if center is None:
+            center = [spectrometer["photon_anchor_nm"]]*2
+        low,high = _interval(center)
+        offsets = spectrometer["offsets_nm"]
+        core = (low+_number(offsets[0]),high+_number(offsets[-1]))
+        transfer = _transfer(result,bands_nm,band_panels,core)
+        report.update(bands_nm=bands_nm,band_panels=band_panels)
+    pupil = _color(**kwargs,guard_transfer=transfer,alpha=_span([remainder])[0],
                    spectrometer=dict(spectrometer,outside=outside))
     status = pupil["status"] if result["status"]=="not_excluded" else result["status"]
     audit = pupil.get("spectrum",{})

@@ -1,5 +1,7 @@
 """Blind spectral support and three independent guard settings, #7 comment 8223991010."""
 import numpy as np
+import argparse
+from pupil_analyzer import matrix
 from scipy.optimize import linprog
 from pupil_outside import inputs, offsets, oracle, residual, simulate
 from os_photonics.pupil_guard import compare,solve
@@ -40,7 +42,20 @@ def check_fit(frames,report):
             assert fit.success and abs(sign*fit.fun-value)<1e-8
 
 
-rng = np.random.default_rng(7103)
+def unpolarized(wl,n):
+    x,w = np.polynomial.legendre.leggauss(n)
+    value = 0.
+    for i,a in zip(x,w):
+        for j,b in zip(x,w):
+            h = (.735+.001*i)**2+(.001*j)**2
+            value += a*b*sum(matrix(wl,1,h,p) for p in ("s","p"))/8
+    return .95*(value-.04)
+
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--bands",action="store_true",help="issue #7 comment 8224080314")
+bands = parser.parse_args().bands
+rng = np.random.default_rng(7107 if bands else 7103)
 frames,_ = simulate(-1)
 frames[-1]["split"] = "holdout"
 spec = dict(source="blind synthetic",kind="synthetic",photon_anchor_nm=532,
@@ -48,10 +63,10 @@ spec = dict(source="blind synthetic",kind="synthetic",photon_anchor_nm=532,
             independent_dark_free=True,unsaturated=True,fixed_shape=True,
             complete_support=False,frames=frames)
 core = oracle(16,5)[1]
-for f in (.001,.01):
+for index,f in ((1,.02),(2,.02)) if bands else ((2,.001),(2,.01)):
     rows = []
     for k,response in enumerate(([.0005,.8,0],[.0005,0,.7],[.0005,.3,.5])):
-        ratio = (1-f)*response[0]+f*response[2]
+        ratio = (1-f)*response[0]+f*response[index]
         T,C,t,c = map(int,rng.poisson([1e7*ratio+300,1e7+500,3000,5000]))
         rows.append(dict(id=str(k),split="fit" if k<2 else "holdout",T=T,C=C,
                          dark=dict(id="off"+str(k),T=t,C=c,duration_ratio=10),
@@ -61,12 +76,25 @@ for f in (.001,.01):
     case = dict(inputs,spectrometer=spec,guard=guard,guard_risk=.01,
                 blind_outside=True,same_distribution=True)
     result = solve(**case)
+    if bands:
+        assert result["status"]=="unresolved"
+        case.update(bands_nm=dict(blue=[479,481],red=[689,691]),band_panels=8)
+        result = solve(**case)
     witness = result["joint_power_fractions"]
     assert abs(sum(witness["core_components"]+witness["outside_bands"])-1)<1e-12
     report = result["guard"]
     check_fit(rows,report)
     a,b = report["holdout"][0]["ratio"]
-    truth = (1-f)*core+f*residual(8)
+    if bands:
+        wl = 480 if index==1 else 690
+        line = unpolarized(wl,8)
+        assert abs(line-unpolarized(wl,4))<1e-10
+        assert b-a<=.003
+        for i,(x,y) in enumerate(report["band_fractions"]):
+            assert x<=(1-f if i==0 else f if i==index else 0)<=y
+    else:
+        line = residual(8)
+    truth = (1-f)*core+f*line
     lo,hi = result["pupil"]["residual_W"]
     lower,upper = report["outside_fraction"]
     print(f,lower,upper,ratio,a,b,truth,lo,hi,result["status"])
@@ -76,6 +104,10 @@ for f in (.001,.01):
     corrupt = rows[:-1]+[dict(rows[-1],T=rows[-1]["T"]+100000)]
     bad = compare(**dict(guard,frames=corrupt),alpha=.01)
     assert bad["status"]=="holdout_mismatch" and bad["outside_fraction"]==[lower,upper]
+    if bands:
+        changed = solve(**dict(case,guard=dict(guard,frames=corrupt)))
+        assert changed["status"]=="holdout_mismatch" and changed["pupil"]["residual_W"]==[lo,hi]
+        assert result["status"]==("below" if index==1 else "above")
     assert solve(**dict(case,same_distribution=False))["status"]=="unresolved"
     for i in (0,1):
         limited = solve(**dict(case,guard=dict(guard,frames=[rows[i],rows[-1]])))
