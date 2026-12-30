@@ -1023,6 +1023,32 @@ assert edge["status"] == "outer_only"
 assert 2**-.5 <= edge["mean_T"][1] < 2**-.5 + 1e-8
 
 slit = examples["slitbound"]
+def spectrum_controls():
+    q = dict(slit,witness=True)
+    row = q["readings"][0]
+    triangle = row["response"]
+    result,tied = [v["result"]["spectra"] for v in run_case(
+        [q,dict(q,target=triangle)])]
+    def triangle_area(x):
+        return (x-530)**2/8 if x<=532 else 1-(534-x)**2/8
+    def uniform_area(x):
+        return min(1,(x-530)/.4)
+    def integrate(r,primitive):
+        value = sum(p["weight"]*sum(primitive(b)-primitive(a) for a,b in p["intervals_nm"])
+                    for p in r["parts"])
+        return 1-value if r["complement"] else value
+    for r in result.values():
+        assert abs(integrate(r,triangle_area)-.01)<1e-12
+        assert abs(integrate(r,uniform_area)-r["target_T"])<1e-12
+        assert abs(r["gap"])<4e-9
+    assert abs(result["high"]["target_T"]-2**-.5)<1e-11
+    assert abs(result["low"]["target_T"])<1e-12
+    for r in tied.values():
+        assert abs(integrate(r,triangle_area)-.01)<1e-12
+        assert abs(r["target_T"]-.01)<1e-12
+    print("Response witnesses",result)
+
+spectrum_controls()
 response = slit["readings"][0]["response"]
 response["calibration"] = dict(source="synthetic", offset_radius_nm=.004, unknown_fraction=.1)
 wide = run_case(slit)["result"]

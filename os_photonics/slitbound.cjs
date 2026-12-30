@@ -51,7 +51,7 @@ function positive(a,b){
 }
 const integral=(a,b,l,h)=>(h-l)*(a+(b-a)*(l+h)/2)
 module.exports=function slitbound({source,kind,instrument,specimen,polarization,angle_deg,
-  readings,target,sweeps=5,scale_cover}){
+  readings,target,sweeps=5,scale_cover,witness=false}){
   ok([source,instrument,specimen].every(label)&&["synthetic","measured","calculated"].includes(kind)&&
     ["s","p","unpolarized"].includes(polarization)&&Number.isFinite(angle_deg)&&Math.abs(angle_deg)<90,
     "Supply one common channel with provenance")
@@ -172,9 +172,13 @@ module.exports=function slitbound({source,kind,instrument,specimen,polarization,
   const {padding:r,unknown_fraction:h}=goal.budget
   const low=Math.max(0,-negative.upper),high=Math.min(1,upper.upper)
   const a=(1-h)*Math.max(0,low-r),b=h+(1-h)*Math.min(1,high+r)
+  ok(typeof witness==="boolean"&&(!witness||(readings.length===1&&
+    scale_cover===undefined&&[goal,...forms].every(f=>!f.budget.padding&&!f.budget.unknown_fraction))),
+    "Spectrum witness needs one fixed calibrated reading and target without a coating prior")
+  const spectra=witness&&low<=high?require("./slitwitness.cjs")(axis,t,k[0],readings[0],[a,b]):undefined
   const cover=scale_cover===undefined?undefined:
     infer(scale_cover,readings,effective,angle_deg,polarization)
-  return {cover,source,kind,instrument,specimen,polarization,angle_deg,ids:[...ids],
+  return {cover,spectra,source,kind,instrument,specimen,polarization,angle_deg,ids:[...ids],
     status:low>high?"inconsistent":"outer_only",mean_T:low>high?null:[a,b],
     calibration:{target:goal.budget,readings:forms.map(f=>f.budget),effective},
     upper,negative,segments:t.length}
