@@ -358,3 +358,47 @@ loss errors from 0.160 to 0.376% rounded. Both absolute projections had
 两类角扰动共 24 例的内场及局部吸收相对误差均低于 0.5%，但直接通量
 联合通过 0/24。均匀背景差分后一次和三次扰动的连续参考采样分别通过
 9/12、6/12，替换为体素内场后降为 7/12、4/12。
+
+## Helical receivers / 螺旋相位接收
+
+Use os_photonics.shell_ports.collect to resolve radiation into an ideal
+free-space receiver sharing the input cone. For example, with index from
+the first example above
+
+```python
+from os_photonics.shell_ports import collect
+beam = dict(wavelength_nm=532, power_W=.001, na=.8, basis="radial",
+            charge=1, focus_nm=[25, -12, 40], radial=12, azimuth=33)
+particle = dict(radius_nm=142.08, core=1.5+.01j, shell_index=index,
+                order=10, radial=14, polar=22, azimuth=45)
+out = collect(beam=beam, particle=particle, charges=range(-4, 5),
+              polar=18, azimuth=43)
+rear = out["reverse"]
+print(rear["hemisphere_W"], rear["collected_W"], rear["unprojected_W"])
+print(.001*abs(rear["amplitudes"]["radial", 1])**2)
+```
+
+The forward angular field is the direct beam plus i F/λ. For reverse
+reception evaluate i F(−u)/λ and use the complex conjugate of the
+launch test field at u as receiver. At the antipode the θ basis remains
+the same while the φ basis changes sign. Both polarization families and
+all selected integer windings use the same focus. The amplitudes are
+dimensionless. Multiply squared modulus by input watts. The unprojected
+power is the in-cone remainder after subtracting all selected orthogonal
+ports. It is sensitive to quadrature and excludes power outside the cone.
+Increasing the winding range does not supply missing radial basis functions.
+
+Run `python -I tests/shell_ports.py` and
+`OPENBLAS_NUM_THREADS=1 python benchmarks/shell_ports.py`.
+[Fixed comparisons](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8225240367)
+passed 9/9, including homogeneous Mie and a centred radial charge-one
+control with third harmonic material. Threefold symmetry separates +1
+from the −1 time-reversed mode. Its reverse amplitude magnitude was
+3.62e−17 while rear-hemisphere power was 19.89 µW. Displacement breaks
+that cancellation. Finite apertures and modal overlaps assume no loading.
+
+分别输出前后半球功率、锥内功率和正交端口投影后的剩余功率。反向
+接收采用入射模式的时间反演，复振幅模方乘入射瓦数才是端口功率。
+整数绕数不能补齐径向模式。九组合成对照均达标，其中中心对准的三次
+角扰动球壳在一次绕数径向照明下，后半球约 19.89 微瓦，但由于三重
+对称性，时间反演匹配端口近零。偏心照明会破坏这种相消。
