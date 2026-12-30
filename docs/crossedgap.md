@@ -814,3 +814,88 @@ x=111 nm 时，H=1 选级满足 5 µW 预算，但相对 H=2 未筛选参照的�
 矢量投影对照两种相反的输入相位。结果是每周期单元的离散布洛赫模式
 重叠，不提供有限焦斑或聚焦光学系统模型。光栅位移应采用数值积分，
 因为解析平移方法仅能在同一级内部消去出射相位。
+
+## Scanning the receiver during exposure / 接收模式横扫曝光
+
+Use the same aperture.json and mode.json from the preceding sections.
+Run `node tests/crossedgap.cjs --installed-exposure` for the 1.5-period
+case or use the installed Python interface. 沿用前两节的两个输入文件，
+可选择上述命令复算 1.5 周期样例，或使用以下 Python 入口。
+
+```python
+import json
+from os_photonics import solve
+with open("aperture.json") as f:
+    q = json.load(f)
+with open("mode.json") as f:
+    mode = json.load(f)
+q["select"]["pair"].update(coherence=[0,1], radius=0)
+q["select"]["analyzer"]["mode"] = mode
+for speed in (1080000, 720000, 0):
+    mode["exposure"] = dict(duration_s=0.001, velocity_nm_s=[speed,0])
+    if speed != 1080000:
+        q["select"].pop("compare_harmonics", None)
+    s = solve(q)["result"]["selection"]
+    r = s["pair"]["reference"]
+    print(speed, r["nominal_W"], r["exposure"]["interference_W"],
+          r["exposure"]["energy_J"])
+    if "refinement" in s:
+        print(s["refinement"]["combined"]["worst_W"])
+```
+
+A rectangular exposure of positive duration T is centered at the specified
+center_nm. The receiver moves laterally with constant velocity v in nm/s.
+The device, mode polarization and shape, axial plane, monochromatic source
+and input coherence remain fixed. This is a quasistatic power average.
+Do not combine it with grating drift. The model omits detector dynamics,
+frequency conversion, read noise and finite footprint effects.
+
+在 center_nm 位置对称开启时长 T 的矩形曝光，接收模式沿横向以恒定速度
+v（nm/s）移动。器件、模式偏振与形状、轴向平面、单色光源和输入相干度
+保持固定。采用准静态功率平均，不可同时指定光栅漂移。不包括探测器动态
+响应、频率转换、读出噪声和有限光斑效应。
+
+First sum the two polarization contributions to the mode amplitude
+within each order. For distinct orders i,j the shared Bloch carrier
+cancels. Multiply their power cross term by
+
+    cycles = (m_j−m_i) v_x T / P_x + (n_j−n_i) v_y T / P_y
+    factor = sin(π cycles) / (π cycles)
+
+Use factor=1 at zero, including motion perpendicular to the order
+difference. Its sign matters. The result in selection.analyzer.mode.exposure
+lists beat pairs by zero-based position in the admitted order list.
+No displaced scattering solves are required.
+
+先在各级内部相干合成两个偏振分量对模式的贡献。不同级之间的公共布洛赫
+载波抵消，功率交叉项乘以上式的有符号因子。零周期时取 1，包括运动方向
+垂直于级次波矢差的情况。selection.analyzer.mode.exposure 按入选级列表
+从零编号，列出级对与拍频周期数，无需额外位移全波求解。
+
+nominal_W and range_W now refer to exposure-averaged powers. The same
+averaging enters order selection and H=2 comparisons. The exposure
+record contains midpoint with the instantaneous coupling coefficients,
+diagonal for the sum of individual mode contributions without cross-order
+interference, signed interference_W at nominal coherence and energy_J
+per cell over T. The diagonal retains the mode weights. The separate
+resolved sum measures all aperture power after analysis.
+
+nominal_W 与 range_W 报告曝光平均功率，选级和 H=2 对照也使用该平均量。
+exposure 内的 midpoint 含曝光中点瞬时耦合振幅。diagonal 仅去掉级间干涉，
+保留模式权重。interference_W 为名义相干度下的有符号干涉功率，energy_J
+为每个周期单元在曝光时间内的接收能量。resolved 另给出检偏后全部孔径功率。
+
+| Travel in periods / 扫过周期数 | Mean µW / 均值 | Interference µW / 干涉项 |
+|---:|---:|---:|
+| 0 | 65.072 | −22.754 |
+| 1 | 87.826 | 0 |
+| 1.5 | 92.654 | +4.829 |
+
+In this synthetic example H=1 at 1.5 periods gives 92.654 nJ. The chosen
+approximation differs from the H=2 mean by 0.575 µW. The test reuses the
+Fresnel fields and directly samples 2048 times at two incident phases,
+including transverse motion that contributes only common phase.
+
+合成样例在 1.5 周期位移、H=1 下得到 92.654 nJ。所选近似与 H=2 平均值
+相差 0.575 µW。测试复用菲涅耳场，在两种入射相位下直接采样 2048 个
+时刻，并包含仅产生公共相位的横向运动。
