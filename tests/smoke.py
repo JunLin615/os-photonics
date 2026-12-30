@@ -1850,3 +1850,18 @@ for order in (mixtures,mixtures[::-1],mixtures*2):
     assert costs[tuple(plan["delta_ticks"])]==min(costs.values())
     assert [v["thickness_nm"] for v in plan["layers"]]==[1+.1*t for t in plan["delta_ticks"]]
 assert all(v["thickness_nm"]==1. for v in tiny)
+
+from os_photonics.transfer_readout import read_transfer
+response = dict(source="synthetic interpolation",restart=dict(
+    device=dict(layers=[dict(n=1.5,material_id="same")]*3),
+    challenge=dict(original=dict(angle_deg=45,signal_nm=600,baseline=-1e-9)),
+    redistribution=dict(status="sampled",donor=0,amount_nm=.25,nominal_W=-1e-9,
+        steps=[dict(layer=0,delta_nm=-.25,partner=dict(layer=i,delta_nm=.25)) for i in [1,2]],
+        cost_W=[1e-9,-1e-9],error_W=[0.,2e-9])))
+assert read_transfer(response,[.25,.25],1)["status"]=="exceeds"
+assert read_transfer(response,[.25,.25],1,1e-9)["status"]=="unresolved"
+assert read_transfer(response,[.25,.25],2)["status"]=="within"
+assert read_transfer(response,[.25,.25])["status"]=="unresolved"
+assert read_transfer(response,[.25,.26])["reason"]=="outside_transfer"
+extremes = read_transfer(response,[0,.25],2)["ranges"][0]["cost_W"]
+assert abs(extremes[0]+3e-9)<1e-20 and abs(extremes[1]-1e-9)<1e-20
