@@ -3260,3 +3260,28 @@ for key,expected in (("min",3.82412671),("max",5.98395416)):
     powers = solve(direct)["result"]["profile"]["layers"][0]["oscillator_A"]
     assert abs(1e-4*(x*powers[0]+y*sum(powers[1:]))-end["heat_W"])<1e-16
 print("All polarization limits",scan["polarization"])
+
+def capped(nominal,limit):
+    trial = heat_limits(dict(cal,readings=[mixed_pol,s_pol],jones=nominal,
+                             max_orthogonal_fraction=limit))
+    for key in ("min","max"):
+        endpoint = trial["polarization"][key]
+        state = endpoint["jones"]
+        overlap = sum(complex(*a).conjugate()*complex(*b) for a,b in zip(nominal,state))
+        assert abs(1-abs(overlap)**2-endpoint["orthogonal_fraction"])<1e-12
+        assert endpoint["orthogonal_fraction"]<=limit+1e-14
+        x,y = endpoint["fractions"]
+        direct = dict(cal["stack"],task="oblique",wavelength_nm=580,
+                      excitation=dict(source="synthetic",jones=state,intervals=16,
+                                      integral=True,oscillator_integrals=True))
+        powers = solve(direct)["result"]["profile"]["layers"][0]["oscillator_A"]
+        assert abs(1e-4*(x*powers[0]+y*sum(powers[1:]))-endpoint["heat_W"])<1e-16
+    return trial["polarization"]["max"]["heat_W"]
+
+tight = capped(cal["jones"],.0001)
+wide = capped(cal["jones"],.001)
+assert tight<5.96e-6<wide
+assert abs(wide*1e6-5.96058122)<1e-7
+ellipse = [[.6,0],[0,.8]]
+assert capped(ellipse,0)<capped(ellipse,.01)
+print("Orthogonal fraction",tight,wide)

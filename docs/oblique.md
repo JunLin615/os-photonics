@@ -370,3 +370,21 @@ s 的上界不超过 4.068 µW。未知偏振时热功率为 3.824–5.984 µW�
 只检查 p、s 会错误确认 5.96 µW 上限。可用
 `bound(dict(case, readings=[s,mix], all_polarizations=True))["polarization"]`
 取出对应状态。安装测试直接以两个极值态重新求解完整膜内场。
+
+### Orthogonal leakage / 正交偏振泄漏
+
+Instead of all_polarizations, set `max_orthogonal_fraction` in [0,1].
+For a unit nominal Jones state a, this limits 1−|a†v|² in the unknown
+unit target state v. The fraction is a **power** ratio to total incident
+power. Rotate the heat form into [a, orthogonal]. If the unconstrained
+eigenvector is outside the allowed region, use the maximum permitted
+orthogonal power and align its relative phase with the cross term for
+the maximum, opposite for the minimum. These extremes also cover
+mixtures with the same average leakage bound: in Stokes space the cut
+unit ball has pure extreme points. The calibration observations still
+use their stated exact Jones states.
+
+上例名义 p 偏振，令 `max_orthogonal_fraction=0.0001`，最坏发热
+约 5.949941 µW。上限放宽至 0.001，最坏发热约 5.960581 µW，
+超过 5.96 µW。只按泄漏功率混合 p、s 两个热读数会漏掉交叉项。
+安装复算还覆盖椭圆名义态、零泄漏以及两个极值态的直接场求解。
