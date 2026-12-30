@@ -2087,3 +2087,9 @@ frozen = solve(dict(grating_fan,fan=dict(grating_fan["fan"],rays=rays)))["result
 leak = frozen["fan"]["received"]["energy_J_m"]/frozen["incident"]["energy_J_m"]
 assert abs(leak-.03556647680363)<1e-12
 print("Frozen angle leakage",leak)
+
+
+gauge = by_name["portgauge"]
+assert gauge["status"]=="compatible" and gauge["max_residual"]<1e-12
+assert gauge["phase_product_identifiable"]==[[False,True],[True,False]]
+assert gauge["components"][0]["freedom"]=="continuous"

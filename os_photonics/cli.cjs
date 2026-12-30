@@ -8,6 +8,7 @@ const kernels = {
   cubereceiver: () => require("./cubereceiver.cjs"),
   cubewave: () => require("./cubewave.cjs"),
   crossedports: () => require("./crossedports.cjs"),
+  portgauge: () => require("./portgauge.cjs"),
   porttrack: () => require("./porttrack.cjs"),
   fiberbounds: () => require("./fiberbounds.cjs"),
   fringes: () => require("./fringes.cjs"),
