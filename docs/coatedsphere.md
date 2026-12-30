@@ -2465,3 +2465,36 @@ the same monitor draws.
 每种可行顺序单独求力后再取并包。计数风险不覆盖外部校准假设。
 合成 15360 项全部覆盖，无误判。三档各 2560 项中唯一顺序判定
 928、828、0，顺序有歧义时判定 640、568、0。换序和反向共用原计数。
+
+### Unknown center width / 未知中心半宽
+
+In `examples/line_equal.json` add the following object as
+`alternatives.kernel_challenge`. Pass the resulting JSON to
+`python -I -m os_photonics.line_report`.
+
+```json
+{"bias_range":["-.051","-.049"],"mixing_range":[".249",".251"],
+ "slope":".001","width_range":[".001",".002"]}
+```
+
+Supply both optional fields together as exact strings or integers.
+The same half-width g, mixing and bounded slope profile apply to both
+spectra in the shared force difference. For fixed calibration the
+force between adjacent positive |t| knots is affine in 1/g and is
+constant below the first knot. Thus checking both endpoints and
+every interior knot suffices, including g = 0.
+
+After saving line_slope output to slope.jsonl, run
+`python -I benchmarks/line_width.py <slope.jsonl`.
+[Registered synthetic checks](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8235616991)
+matched all eight fixed-width profiles and enclosed direct interior
+samples including the shared difference. On [0,.001], [.001,.002],
+[.002,.01], [0,.25], the first material gave (−,+), (?,+), (+,+),
+(?,+). The second gave (−,−) throughout. The shared difference was
+strictly positive on the first three intervals, unresolved on the last.
+
+在原请求的附加核对照中同时指定斜率和宽度区间，原始标定不变。
+逐段对半宽倒数为仿射函数，检查端点与内部节点即可。八组定宽
+对照一致，直接计算的内部样本均在界内。首材料四档依次为反号、
+首谱未决、同正、首谱未决。第二材料均同负。最大宽度范围的
+共享力差未决。

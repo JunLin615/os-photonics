@@ -61,8 +61,16 @@ def _compare(*, frame, basis, bits, limits, nominal_counts, mixing, bias, spectr
     report = dict(status="reversal" if flipped else "not_demonstrated", shared_calibration=calibration,
                   fixed_pair_likelihood=likelihood, reversed_profiles=flipped, candidates=results)
     if kernel_challenge is not None:
-        if not isinstance(kernel_challenge, dict) or set(kernel_challenge) != {"bias_range", "mixing_range"}:
+        if not isinstance(kernel_challenge, dict) or set(kernel_challenge) not in (
+                {"bias_range", "mixing_range"}, {"bias_range", "mixing_range", "slope", "width_range"}):
             raise ValueError("require separate challenge bounds for both mixing and bias")
+        if "slope" in kernel_challenge:
+            widths = kernel_challenge["width_range"]
+            if (not isinstance(widths, (tuple, list)) or len(widths) != 2
+                    or any(type(x) not in (int, str) for x in [*widths, kernel_challenge["slope"]])
+                    or not 0 <= Fraction(widths[0]) <= Fraction(widths[1])
+                    or Fraction(kernel_challenge["slope"]) < 0):
+                raise ValueError("require exact nonnegative slope and ordered width endpoints")
         if calibration["status"] == "compatible" and all(r["status"] == "compatible" for r in results):
             from .line_kernel_box import challenge
             with ctx.workprec(bits):

@@ -104,27 +104,38 @@ def bias_vertices(points, bias_range, slope):
     return sorted(tails(0))
 
 
-def challenge(*, basis, spectra, floor, bias_range, mixing_range):
+def challenge(*, basis, spectra, floor, bias_range, mixing_range, slope=None, width_range=None):
     """Sensitivity of two already checked spectra. Keep the original monitor fit."""
     from .line_metamer import spectrum
     from .line_readback import render_force
 
     if any(not isinstance(r, (list, tuple)) or len(r) != 2 for r in (bias_range, mixing_range)):
         raise ValueError("require two endpoints for each challenge range")
+    if (slope is None) != (width_range is None):
+        raise ValueError("supply both slope and width range")
     first, second = [spectrum(item["positions"], item["masses"]) for item in spectra]
     points = sorted(set(first) | set(second))
     diff = {t: second.get(t, 0)-first.get(t, 0) for t in points}
     profiles = []
     for model in basis:
-        kernel = curves(model, points, bias_range)
-        a, b, shared = [envelope(kernel, s, mixing_range, model["remainder_N"])
-                        for s in (first, second, diff)]
+        if slope is None:
+            kernel = curves(model, points, bias_range)
+            a, b, shared = [envelope(kernel, s, mixing_range, model["remainder_N"])
+                            for s in (first, second, diff)]
+        else:
+            table = slope_table(model, points, mixing_range)
+            a, b, shared = [width_envelope(table, s, model["remainder_N"], bias_range=bias_range,
+                                           slope=slope, width_range=width_range)
+                            for s in (first, second, diff)]
         text, signs = render_force([a, b], floor)
         status = "unresolved" if 0 in signs else "opposite" if signs[0] != signs[1] else "same"
         profiles.append(dict(status=status, signs=signs, force_N=text,
                              shared_difference_N=shared.str(more=True),
                              independent_difference_N=(b-a).str(more=True)))
-    return dict(status="bounded", bias_range=bias_range, mixing_range=mixing_range, profiles=profiles)
+    report = dict(status="bounded", bias_range=bias_range, mixing_range=mixing_range, profiles=profiles)
+    if slope is not None:
+        report.update(slope=slope, width_range=width_range)
+    return report
 
 
 def slope_table(model, points, mixing_range):
@@ -171,3 +182,19 @@ def slope_envelope(table, weights, remainder_N, *, bias_range, slope, half_width
         value = base+arb(str(lower)).union(arb(str(upper)))+arb(0, error)
         hull = value if hull is None else hull.union(value)
     return hull+arb(0, sum(map(abs, mass))*remainder_N)
+
+def width_envelope(table, weights, remainder_N, *, bias_range, slope, width_range):
+    """Allow an unknown common center-response half-width on a closed interval."""
+    low, high = map(Fraction, width_range)
+    if not 0 <= low <= high:
+        raise ValueError("require ordered nonnegative widths")
+    # For fixed q and b, between support knots each mass contributes
+    # either a constant or an affine function of 1/g. The first segment
+    # starting at g=0 is constant, including the zero-wavelength-offset atom.
+    knots = {low, high} | {abs(t) for t in table if low < abs(t) < high}
+    hull = None
+    for width in sorted(knots):
+        value = slope_envelope(table, weights, remainder_N, bias_range=bias_range,
+                               slope=slope, half_width=width)
+        hull = value if hull is None else hull.union(value)
+    return hull

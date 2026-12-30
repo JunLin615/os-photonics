@@ -26,7 +26,12 @@ with ctx.workprec(224):
         assert arb(a["independent_difference_N"]).contains(arb(a["shared_difference_N"]))
     fixed = dict(bias_range=["-.05"]*2, mixing_range=[".249"]*2)
     assert _compare(**args, kernel_challenge=fixed)["kernel_challenge"]["status"] == "bounded"
-    for bad in (dict(bias_range=["-.5", ".2"]), dict(mixing_range=[".2", ".1"]),
+    finite = dict(setting, slope=".001", mixing_range=[".249", ".251"], width_range=["0", ".001"])
+    report = _compare(**args, kernel_challenge=finite)
+    assert report.pop("kernel_challenge")["profiles"][0]["signs"] == [-1, 1]
+    assert report == original
+    for bad in (dict(slope=None, width_range=None), dict(slope=1, width_range="01"),
+                dict(slope="-.1", width_range=[0, 1]), dict(bias_range=["-.5", ".2"]), dict(mixing_range=[".2", ".1"]),
                 dict(mixing_range=[1, 2]), dict(bias_range=[0]), dict(unknown=True)):
         try:
             _compare(**args, kernel_challenge=dict(setting, **bad))
