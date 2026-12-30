@@ -3575,3 +3575,30 @@ The annular raw frames remain outside this comparison.
 相对变化允许到 2e−5 时最大误差含余量 9.83878e−5。监测盘、计数
 均值区间均相容。均匀对照三次优化未报收敛，独立复算均通过。
 此见证使用不同标定，不推翻固定标定下的排除，仍不含环带原始帧。
+
+### Raw annulus replay / 原始环带读数复算
+
+Run `python benchmarks/slit_annular_witness.py` with the frozen
+candidate above. [Registered comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228804758)
+checks the actual 4–10° weighted annular fields. Count the blank, pilot,
+signal, first two Legendre probes, energy and dark. The combined risk
+per sample and scale is .05, allocated .025 to the cycle and .0125
+each to visible and annular frames. Each instrument has a separate
+absolute error limit of 1e−4 with 1e−7 margin.
+
+With exact sample-to-pilot transfer the graded candidate misses the
+annular requirement at 1.18924e−3. Under the separate hypothesis
+that one extra multiplier within .001 of unity maps the sample field
+including its discrepancy to pilot units, the frozen pole multiplier
+gives 9.53835e−5. Independent DOP853 and closed annular fields differ
+by less than 4e−15. The original, visible and annular means respectively
+cover 178/178, 2536/2536 and 336/336 per group. The mean replay adds
+the actual residual before checking the count intervals, even when
+the residual is too large. Only the second transfer hypothesis admits
+this graded witness. The homogeneous control passes both.
+
+直接复算环带原始帧，按样品和计数档分别分配总风险 .05。环带样品
+与先导严格同标定时，渐变候选误差 1.18924e−3，超限。另假定有
+共用 .001 复传递盘，冻结乘子得到 9.53835e−5。原、可见、环带均值
+分别覆盖 178、2536、336 项，但加入超限残差后覆盖不能算通过。
+均匀对照两种假设都通过。

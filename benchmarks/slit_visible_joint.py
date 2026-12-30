@@ -4,7 +4,7 @@ from slit_visible_witness import (np,minimize,profile,integrate,DRIVES,GAIN,visi
 from slit_uniform import fields,OPTICS,BEAMS,RATIOS,COMMANDS,quadrature,counts
 
 
-def run(g,cases,export=False,drive_radius=0.,frozen=False):
+def run(g,cases,export=False,drive_radius=0.,frozen=False,visible_alpha=.025):
     case = cases[0]
     family = case["family"]
     study = family["slit"]["receiver"]["study"]
@@ -65,7 +65,10 @@ def run(g,cases,export=False,drive_radius=0.,frozen=False):
         return np.r_[[1-v[i:i+2]@v[i:i+2] for i in pairs],v[10]-1e4*e]
     start = np.zeros(17 if drive_radius else 11)
     start[10] = 10
-    if frozen:
+    if frozen and not g:
+        v = start.copy()
+        v[8:10] = [(GAIN.real-1)/.001,GAIN.imag/.001]
+    elif frozen:
         assert g==.001 and drive_radius==2e-5
         v = start.copy()
         v[0] = .99999999
@@ -103,7 +106,7 @@ def run(g,cases,export=False,drive_radius=0.,frozen=False):
     legal = (abs(r-142.08)<=.02 and abs(n-base)<=study["index_radius"] and abs(a)<=.1
              and max(abs(z-1) for z in (h,b,c))<=.001)
     held = counts(family,(check+residual[0])*m[0],energy,beams(v))
-    calibrated = [raw(row["direct"],weights,(controls[2]+residual[2])/c) for row in cases]
+    calibrated = [raw(row["direct"],weights,(controls[2]+residual[2])/c,alpha=visible_alpha) for row in cases]
     high = max(peaks)+study["margin"]
     force = reference(532,r,0,counter=DRIVES[0],order=16,mean=n)["force"]
     if drive_radius:
@@ -117,9 +120,10 @@ def run(g,cases,export=False,drive_radius=0.,frozen=False):
         shift = max(abs(changed[q]/BEAMS[q]-1) for q in BEAMS)
         print("monitors",drive_radius,changed,shift,scores)
         legal &= shift<=drive_radius and max(scores)<=1
-    print(g,"frozen" if frozen else fit.success,unpack(v),legal,held,calibrated,truth,force,gap,peaks,high,
-          bool(legal and gap<1e-9 and high<=study["error"] and
-               all(x==y for x,y in [held,*calibrated])))
+    valid = bool(legal and gap<1e-9 and high<=study["error"] and
+                 all(x==y for x,y in [held,*calibrated]))
+    print(g,"frozen" if frozen else fit.success,unpack(v),legal,held,calibrated,truth,force,gap,peaks,high,valid)
+    return valid,r,n,b
 
 
 if __name__=="__main__":
