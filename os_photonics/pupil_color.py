@@ -36,11 +36,6 @@ def _solve(*, design, assessment, spectrometer, observation, alpha, common_geome
     if center_nm is None:
         center_nm = [spectrometer["photon_anchor_nm"]]*2
     model = Profile(**audit["profile"], center_nm=center_nm, segments=segments)
-    monitor = SharedMonitor(**design)
-    cells,angles,keys = monitor._geometry(subtiles)
-    table = {key:model.components(stack=design["stack"], polarization=key[0], angle_deg=key[1:],
-                                  scale_range=scale_range, panels=design.get("angle_panels",16))
-             for key in keys}
     if "mixture_axes" in spectrometer:
         states = [(i,state) for i in range(len(model.hats)) for state in spectrometer["mixture_axes"]]
         vertices = []
@@ -51,6 +46,18 @@ def _solve(*, design, assessment, spectrometer, observation, alpha, common_geome
     else:
         states = list(enumerate(spectrometer["basis_stokes"]))
         vertices = model.vertices
+    return _propagate(report,model,states,vertices,design,assessment,subtiles,scale_range,
+                      center_nm,segments,guard_transfer=guard_transfer)
+
+
+def _propagate(report, model, states, vertices, design, assessment, subtiles, scale_range,
+               center_nm, segments, guard_transfer=None, outside_columns=None):
+    audit,prepared = report["spectrum"],report["pilot"]
+    monitor = SharedMonitor(**design)
+    cells,angles,keys = monitor._geometry(subtiles)
+    table = {key:model.components(stack=design["stack"], polarization=key[0], angle_deg=key[1:],
+                                  scale_range=scale_range, panels=design.get("angle_panels",16))
+             for key in keys}
     # Prepare fitted mask constraints once on the original design.
     feasible = []
     for readings in prepared["reading_family"]:
@@ -76,6 +83,8 @@ def _solve(*, design, assessment, spectrometer, observation, alpha, common_geome
 
     if guard_transfer is not None:
         mixes = guard_transfer(optics,angles,scale_range)
+    if outside_columns is not None:
+        components.extend(outside_columns(optics,angles,scale_range))
     rows = []
     for vertex in vertices:
         # Every fixed mask gives a linear functional on the same mass

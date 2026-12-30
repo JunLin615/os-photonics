@@ -25,15 +25,14 @@ def _ratio(curves, weights):
     return t/c
 
 
-def compare(*, source, kind, bands, frames, alpha, simultaneous, independent_poisson,
+def _pairs(*, source, kind, bands, frames, alpha, simultaneous, independent_poisson,
             unsaturated, fixed_distribution):
-    """Return fit-only power bounds and held guard-to-reference ratios."""
     if (not isinstance(source,str) or not source.strip() or kind not in ("synthetic","measured")
             or not 1e-12<=_number(alpha)<1):
         raise ValueError("declare provenance, kind and family risk")
     report = dict(source=source,kind=kind,bands=bands,alpha=alpha)
     if not all(x is True for x in (simultaneous,independent_poisson,unsaturated,fixed_distribution)):
-        return dict(report,status="unresolved",reason="guard count or illumination assumptions")
+        return dict(report,status="unresolved",reason="guard count or illumination assumptions"), None
     n = len(bands)
     if (not isinstance(bands,list) or not 2<=n<=4 or bands[0]!="core"
             or any(not isinstance(b,str) or not b.strip() for b in bands) or len(set(bands))!=n):
@@ -42,7 +41,7 @@ def compare(*, source, kind, bands, frames, alpha, simultaneous, independent_poi
             or {r["split"] for r in frames}!={"fit","holdout"}):
         raise ValueError("require 2–32 fit and held pairs")
     seen = set()
-    fit,held = _domain(n),[]
+    pairs = []
     raw = {}
     for row in frames:
         if set(row)!={"id","T","C","dark","split","signal","reference"}:
@@ -60,12 +59,27 @@ def compare(*, source, kind, bands, frames, alpha, simultaneous, independent_poi
         # Intersect using the bounded probability T/(T+C) even if
         # the reference mean can vanish. Report T/C for the held rows.
         limits = dark.probability(net) if net else None
+        pairs.append((key,row["split"],low,high,limits))
+    report["counts"] = raw
+    return report,pairs
+
+
+def compare(*, source, kind, bands, frames, alpha, simultaneous, independent_poisson,
+            unsaturated, fixed_distribution):
+    """Return fit-only power bounds and held guard-to-reference ratios."""
+    report,pairs = _pairs(source=source,kind=kind,bands=bands,frames=frames,alpha=alpha,
+                          simultaneous=simultaneous,independent_poisson=independent_poisson,
+                          unsaturated=unsaturated,fixed_distribution=fixed_distribution)
+    if pairs is None:
+        return report
+    n = len(bands)
+    fit,held = _domain(n),[]
+    for key,split,low,high,limits in pairs:
         cuts,_ = _cuts(low,high,F(1),F(1),limits)
-        if row["split"]=="fit":
+        if split=="fit":
             fit.extend(cuts)
         else:
             held.append((key,low,high,cuts))
-    report["counts"] = raw
     points = _masses(fit,n)
     if not points:
         return dict(report,status="fit_mismatch")
@@ -84,7 +98,7 @@ def compare(*, source, kind, bands, frames, alpha, simultaneous, independent_poi
                 holdout=predictions)
 
 
-def _transfer(result, bands_nm, panels, core):
+def _band_columns(result, bands_nm, panels, core):
     if type(panels) is not int or panels<1 or set(bands_nm)!=set(result["bands"][1:]):
         raise ValueError("supply one wavelength interval per outside band and positive panel count")
     windows = [_interval(bands_nm[key]) for key in result["bands"][1:]]
@@ -105,7 +119,14 @@ def _transfer(result, bands_nm, panels, core):
                 table[angle] = (_number(min(a for a,b in values)),_number(max(b for a,b in values)))
             return [[row[0]*(table[angle][i]-limit) for row,angle in zip(optics._film,angles)]
                     for i in (0,1)]
-        bounds = [band(a,b) for a,b in windows]
+        return [band(a,b) for a,b in windows]
+    return prepare
+
+
+def _transfer(result, bands_nm, panels, core):
+    columns = _band_columns(result,bands_nm,panels,core)
+    def prepare(optics, angles, scale):
+        bounds = columns(optics,angles,scale)
         terms = []
         for vertex in result["fit_vertices"]:
             fraction,*weights = map(F,vertex)
