@@ -532,3 +532,32 @@ def gain_witness(*, readings, anchor_readings, power_ratio, gain_radius, squared
     return dict(status="witness", signal=list(map(str, ideal)), gain=str(gain),
                 anchor_gains=list(map(str, anchors)), bias=str(bias),
                 signed_lower=str(min(margins)/power), predictions=list(map(str, values)))
+
+
+def nonnegative_response(*, signals):
+    """Exact PSD check of a Hermitian response from 16 ideal equal-power probes.
+
+    The common positive normalization does not affect the result.
+    """
+    y = list(map(Fraction, signals))
+    if len(y) != 16:
+        raise ValueError("expected sixteen ideal signals")
+    # Realification [[A, -B], [B, A]] of A+iB, ordered real then imaginary.
+    a = [[Fraction(0)]*8 for _ in range(8)]
+    for i in range(4):
+        a[i][i] = a[i+4][i+4] = y[i]
+    for k, (i, j) in enumerate(combinations(range(4), 2)):
+        mean = (y[i]+y[j])/2
+        real, imag = y[4+2*k]-mean, mean-y[5+2*k]
+        a[i][j] = a[j][i] = a[i+4][j+4] = a[j+4][i+4] = real
+        a[i+4][j] = a[j][i+4] = imag
+        a[i][j+4] = a[j+4][i] = -imag
+    for i in range(8):
+        pivot = a[i][i]
+        if pivot < 0 or (not pivot and any(a[i][i+1:])):
+            return False
+        if pivot:
+            for j in range(i+1, 8):
+                for k in range(i+1, 8):
+                    a[j][k] -= a[j][i]*a[i][k]/pivot
+    return True

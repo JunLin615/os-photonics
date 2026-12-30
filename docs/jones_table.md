@@ -560,3 +560,30 @@ realizability, energy constraints or any material model.
 48 个解，轴力和转矩在两留出态均可反号，功率只取正分支。
 各量分开构造，未施加共同增益、能量约束或材料模型，不能据此
 声称存在对应的真实光学器件。
+
+### Shared gains across observables / 四量共用增益
+
+Run `python benchmarks/jones_shared_gain.py <shutter.jsonl`.
+Starting from the synthetic schedule, multiply each first ideal
+signal by λ and subtract q(λ−1) times its original value from that
+channel's additive baseline. Replace the first main gain g by
+(g + q(λ−1))/λ and every anchor gain h by (h + q(λ−1)/r)/λ.
+Adjust the other fifteen signals to keep the measured values fixed.
+The gains are shared across all four channels. Their additive
+baselines may differ. This preserves the curvature and noise bounds.
+
+At λ = 1, 2, 100 and 10000 all eight schedules fit the observed
+readings with both power matrices positive semidefinite. Use
+`nonnegative_response(signals=ideal)` for an exact rational
+Schur-complement check on sixteen ideal signals. Against λ = 1,
+each other factor reverses 8 of 16 held axial signs and none of
+the torque signs. No sign is indeterminate at these sampled factors.
+The absence of a torque reversal here does not prove identification.
+Positivity alone does not enforce energy conservation or Maxwell's
+equations. No absolute bound on the additive offsets is imposed.
+
+四量共用增益，各自允许常偏。将首信号乘 λ，按上式同时改变
+首探针和锚点增益，保持曲率和噪声预算。四个 λ 下八组读数均
+相容，两个功率矩阵经有理数 Schur 补检验均半正定。相对 λ=1，
+其余三档各有 8/16 个留出轴力反号，转矩未见反号。未证明转矩
+可辨识，未施加绝对偏移上界、能量守恒或 Maxwell 可实现性。
