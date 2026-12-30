@@ -6,7 +6,7 @@ from jones_odd import models, polar_index, GAIN, N
 from jones_paired_voxel import center_rows, sidebands, session, voxel, AXES, SHIFT, CAP, phase_bounds
 
 
-def trial(worker, r, w, rows):
+def trial(worker, r, w, rows, *, axes=AXES):
     base = dict(radius_nm=r, wavelength_nm=w, core=N, irradiance_W_m2=1000)
     center = []
     for i in (0, 1):
@@ -17,10 +17,11 @@ def trial(worker, r, w, rows):
         slope = np.maximum(0, 2*np.linalg.norm(p, axis=-1)-1)
         return N+.001*slope*GAIN[0]*(1+.75*p[..., 2])
 
-    for axis, x in AXES:
+    for axis, x in axes:
         for n in (6, 7, 8):
             refs = [a for a in rows if (a["radius_nm"], a["wavelength_nm"], a["axis"], a["n"])
-                    == (r, w, axis, n) and a["method"] == "direct"]
+                    == (r, w, axis, n) and a["method"] == "direct" and a["transverse"] == x
+                    and a["gradient"] == .75]
             if len(refs) != 6:
                 raise ValueError("expected six direct windows")
 

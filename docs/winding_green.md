@@ -1581,3 +1581,20 @@ sideband power. This does not establish convergence with grid size.
 轴对称基线场再求功率。原场、减均匀球、减仅保留零绕向的壳层
 联合各通过 27、68、69 窗，均无负侧带下界。最后一法余下 3 项
 侧带未达标。该混合法仍依赖独立中心响应，未证明网格收敛。
+
+### Two oblique frames / 两个斜向坐标系
+
+Run `python benchmarks/jones_odd_holdout.py >oblique.jsonl` for
+[the 178/473 nm holdout](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8235783740).
+The direct voxel calculation meets none of 36 windows. It reverses
+six axial force signs and six torque signs. Keeping the nested center
+and adding raw voxel sidebands also gives zero joint passes.
+Subtracting the uniform and zero-winding fields gives 32/36 and
+31/36 respectively. Both pass all 24 windows at diameter counts
+7 and 8. This observation applies to the two chosen orientations
+and does not give a general grid criterion.
+
+半径 178 nm、波长 473 nm 双斜向留出。直接体素 36 窗均未通过，
+轴力和转矩各 6 项反号。中心用球谐配体素原场也无联合通过。
+减均匀场与减零绕向场分别通过 32、31 窗，其中网格 7、8 各法均
+通过全部 24 窗。不能据此保证其他方向或几何的网格精度。
