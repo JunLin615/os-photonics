@@ -132,7 +132,7 @@ spatial amplitude error from quadrature thus stays below 9e−15.
 
 ### Base reversal on a support / 支承换向与曝光
 
-Install Photonics 71757a5417880e471e823f020d71b560d5d64b06 and
+Install Photonics 91acaa11263912c3aacb09893f0a392636669f63 and
 Physics f4ec15c6d1d70a09b74d7668c99b73c2cf99751b from their checkouts.
 Run `OPENBLAS_NUM_THREADS=1 python benchmarks/ramp_face.py /path/to/physics-pin`
 from this checkout with both engines installed. The pinned Physics tree
@@ -350,3 +350,12 @@ when all the original readings were covered.
 将未参与拟合的曝光窗传给 predict_window_s，按每个可行时段保留 prediction_e。
 联合投影考虑增益、偏置、钟差之间的约束，预测额外的读出噪声要单独计入。
 测试用恒定相位速度解析积分检查留出窗与时间覆盖不足的情况。
+
+The moving-support replay compares both projections on the same
+withheld window. Add the 0.1 electron tolerance plus the temporal
+interpolation allowance to the joint bounds. Check the dense-trajectory
+reading against the union before comparing its hull width to the
+independent difference bounds. Neither projection estimates mesh error.
+
+同一条力学轨迹上同时输出逐窗作差的范围和联合投影范围。对留出窗加入相同的读数与
+插值余量后检查区间并集是否覆盖独立积分，再比较总包络宽度。
