@@ -28,6 +28,14 @@ if __name__=="__main__":
     assert blocked["status"]=="incompatible" and blocked["reason"]=="AD"
     assert blocked["maximum_squared"]<1e-10 and blocked["minimum_squared"]==.25
     print("Correlation rejected",blocked)
+    # |M33| cannot exceed the sum of both correlation capacities.
+    trial = example(reverse=.05)
+    trial["fit"]["entry_box"][2:4] = [[.58,.58],[-.58,.58]]
+    trial["fit"]["elements"][2:4] = [.58,.35]
+    same = compare(**trial)
+    assert same["status"]=="ratio_overlap"
+    assert same["power_screen"]["reason"]=="shared correlations"
+    print("Shared correlations",same["power_screen"])
     # A row swap changes M12 even though total crossed power is unchanged.
     swapped = example()
     h = swapped["holdout"]

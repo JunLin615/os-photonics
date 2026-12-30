@@ -2,7 +2,7 @@
 from itertools import product
 from math import isfinite
 
-from .partial_mueller import conversion
+from .partial_mueller import conversion, _project_pairs
 
 
 def _interval(v):
@@ -44,7 +44,25 @@ def _screen(box,p,s,leak,pad):
         if required>available+1e-13:
             return dict(report,status="incompatible",reason="AD" if sign==1 else "BC",
                         minimum_squared=required,maximum_squared=available)
-    return dict(report,status="not_excluded")
+    # The same four entries must support both correlations.
+    ucap = 2*(spans[0][1]*spans[3][1])**.5
+    vcap = 2*(spans[1][1]*spans[2][1])**.5
+    pairs = [(box[2],box[3]),(box[4],(-box[5][1],-box[5][0]))]
+    lo,hi = 0.,1.
+    for _ in range(48):
+        t = (lo+hi)/2
+        U,V,a,b,L = _project_pairs(pairs,t)
+        cap = a*ucap+b*vcap
+        if L>cap+1e-13:
+            return dict(report,status="incompatible",reason="shared correlations",
+                        weight=t,minimum_support=L,maximum_support=cap)
+        if U<=ucap and V<=vcap:
+            return dict(report,status="not_excluded")
+        if U>ucap:
+            lo = t
+        else:
+            hi = t
+    return dict(report,status="unresolved")
 
 
 def compare(*, fit, holdout):
