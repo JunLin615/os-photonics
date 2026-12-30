@@ -63,6 +63,8 @@ def _planes(report, config, result, directions, pole_error, force_error, scale, 
         for w in directions:
             extra = [(labels[key],gain*w*c)] if gain else []
             field.append(((w*offset).real-abs(w)*noise,(w*r).real,w*d,*extra))
+    if gain:
+        return field,[]
     def force(counter):
         return _force(report,config["study"]["wavelength_nm"],counter,config["irradiance_W_m2"])
     def peak(counter):

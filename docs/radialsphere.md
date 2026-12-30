@@ -3393,3 +3393,31 @@ pole problem only. The two groups reuse the same cycle data.
 当作上界。合成渐变数据在低、高计数档分别排除至 .00021289、
 .00041015。另用合成真值构造共同见证，给出 .00048612 上界。
 均匀对照可以单位传递相容。仅适用于降维后的原四通道和极点盘。
+
+### Independent phase reference for pole transfer / 极点独立相位参考
+
+Use `slit_registration.solve` or run
+`python benchmarks/slit_registration_monitor.py --export | python -I -m os_photonics.slit_registration`.
+This reduced interface takes the original `family`, a list of `scans`
+(source, wavelength_nm, irradiance_W_m2, alpha, drive, forward, backward)
+and one `monitor` in slit_counter format with unit command implied.
+Supply absolute disks for the reverse drive and both extracted S1 poles.
+The monitor maps model poles to the observed convention. Divide both
+pole disks by the measured complex ratio center. Keep the relative
+radius as a shared disk. Require `matched=true` for stationary common
+transfer, source conditions and specimen. Supply combined `alpha` and
+absolute `pole_error` including margin. No force comparison is made.
+
+[Registered synthetic comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228457917)
+via `python benchmarks/slit_registration_monitor.py` multiplies the
+extracted disks by 1.00045 exp(.00053i). Independent reference counts
+cover this ratio 12/12. The 1e8 scale left both graded cases unresolved.
+At 1e10 and 1e12 both were excluded, and all homogeneous controls
+remained unresolved. Reusing the forward reference as the reverse
+reference missed the ratio 4/4, falsely excluded both controls and
+missed both graded exclusions. Risk .05 applies per group only.
+
+在反演后给极点盘加入共同的相位、幅度偏移，独立监测盘 12/12
+覆盖。低标度未能判别，中、高标度都排除两档渐变，均匀对照未决。
+错误复用正向参考使两档均匀球都被误排，还漏掉两档渐变。每组单独
+解释风险，不把参考监控等同原始环带标定。
