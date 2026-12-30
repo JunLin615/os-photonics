@@ -165,6 +165,17 @@ def check(n, ratio=None, stop=0, *, refine=False, paired=False, multiple=False, 
         end = (arb.pi()*stop/8).cos()
         cosines = [(arb.pi()*(2*j*length/steps-1)).cos().min(end) for j in range(steps)]
         powers = [arb('.6')+arb('.36')*c-delta*(1+abs(c)) for c in cosines]
+    return _propagate(n, dt, powers, rate, base, peak, refine=refine, paired=paired,
+                      multiple=multiple, coupled=coupled, front=front,
+                      period=period if preheat else None, delta=delta)
+
+
+def _propagate(n, dt, powers, rate, base, peak, *, refine, paired, multiple, coupled,
+               front, period=None, delta=None):
+    """Each power floor must persist from its step through the remaining horizon."""
+    from flint import arb
+    preheat = period is not None
+    steps = len(powers)
     kernel = [(base-peak*(-rate*dt*j).exp()).max(0).lower() for j in range(1, steps+1)]
     if refine:
         rf = arb('101e-9')/(arb('1.5')*arb('1e-8'))
@@ -255,3 +266,25 @@ def slow_band(max_ratio, drift_mW, *, segments=256, steps=96):
                 segments=segments, steps=steps, limit_s=None,
                 limit_cycles=str(phase) if result["status"] == "exit" else None,
                 fastest_reference=result)
+
+
+def shutter(*, segments, bits, **settings):
+    """Fixed synthetic film only. Interpret parsed readings as exact nominal inputs."""
+    from flint import arb, ctx
+    from .guided_gate_floor import gate_bounds
+    if type(segments) is not int or segments <= 0 or type(bits) is not int or bits < 64:
+        raise ValueError("use positive depth count and at least 64 bits")
+    report = gate_bounds(**settings)
+    report.update(model="synthetic 532 nm film only", bits=bits, segments=segments,
+                  initial="film and support in [300,320] K at gate timeline origin")
+    if report["status"] == "inconsistent":
+        return report
+    with ctx.workprec(bits):
+        dt = arb(settings["step_s"])
+        floors = list(map(arb, report["suffix_W"]))
+        result = _propagate(segments, dt, floors, *_mode()[1:], refine=True, paired=False,
+                            multiple=True, coupled=True, front=True)
+        report.update(status=result["status"], comparison=result)
+        if result["status"] == "exit":
+            report["limit_s"] = result["elapsed_s"]
+    return report
