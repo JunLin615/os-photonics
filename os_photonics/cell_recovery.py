@@ -7,14 +7,17 @@ from .cooling_receiver import _basis
 from .thermal_receiver import _intervals
 
 
-def weights(factors):
-    """Cancel quadratic error, and optionally cubic error, in the cell size."""
+def weights(factors, *, even=False):
+    """Cancel quadratic and, on three grids, cubic or (even=True) quartic error."""
     if len(factors) not in (2, 3) or len(set(factors)) != len(factors) or any(
             type(r) is not int or r < 1 for r in factors):
         raise ValueError("need two or three distinct positive integer refinements")
     a, b, *rest = (F(1, r) for r in factors)
     if not rest:
         return [b*b/(b*b-a*a), a*a/(a*a-b*b)]
+    if even:
+        xs = [F(1,r*r) for r in factors]
+        return [y*z/((x-y)*(x-z)) for x,y,z in (xs,xs[1:]+xs[:1],xs[2:]+xs[:2])]
     c, = rest
     raw = [(b-c)/a**2, (c-a)/b**2, (a-b)/c**2]
     return [w/sum(raw) for w in raw]
@@ -28,14 +31,16 @@ def spatial_error(*, fractions, power_W, cells, factors, length_m, conductivity_
     Use exact rational source positions relative to the cube side. Geometry,
     pulses and gates must already be validated by cooling_points.track.
     """
-    coeff = weights(factors)
+    coeff = weights(factors, even=method=="gaussian5")
     x = [[F(v) for v in row] for row in fractions]
     if (type(cells) is not int or cells <= 0 or len(x) != len(power_W)
             or any(len(row) != 3 for row in x) or any(w < 0 for w in power_W)):
         raise ValueError("invalid source fractions or base grid")
-    if method not in ("linear", "cubic", "folded") or (method != "linear" and len(factors) != 2):
-        raise ValueError("use two factors for cubic or two to three for linear")
-    margin = 1 if method == "cubic" else 0
+    if (method not in ("linear", "cubic", "folded", "gaussian5")
+            or (method in ("cubic","folded") and len(factors)!=2)
+            or (method=="gaussian5" and len(factors)!=3)):
+        raise ValueError("use three factors for gaussian5, two for cubic/folded, two or three for linear")
+    margin = {"cubic":1,"gaussian5":2}.get(method,0)
     for row in x:
         for v in row:
             if method == "folded":
@@ -51,7 +56,13 @@ def spatial_error(*, fractions, power_W, cells, factors, length_m, conductivity_
     # Each axis is at most 1.5 cell widths from the generating point.
     remainder = sum(abs(float(w))*(1.5*np.sqrt(3)/(cells*r))**degree
                     for w,r in zip(coeff, factors))/factorial(degree)
-    if method != "linear":
+    if method == "gaussian5":
+        # Uniform cell volume plus the center displacement has sixth
+        # directional moment <= 25/8 and constant moments through five.
+        degree = 6
+        remainder = sum(abs(float(w))*(25/8)/(cells*r)**6
+                        for w,r in zip(coeff, factors))/factorial(6)
+    elif method != "linear":
         # The fourth moment along any unit direction is at most
         # 3*(5/12)^2, since each axis has fourth moment <= 41/80.
         degree = 4
