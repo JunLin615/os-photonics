@@ -319,3 +319,41 @@ broken rotational symmetry and discretization.
 
 独立角域积分不改变照明采样。沿出射方向选取局部子午和方位基，
 分别积分后求和等于总功率。固定方向的实验室检偏器另需光路映射。
+
+
+### Polarization after ideal collimation / 理想准直后的偏振
+
+```python
+from os_photonics import solve
+q = solve({"task":"examples"})["voxfocus"]
+for charge in (0, 2, -2):
+    d = solve(dict(q, basis="x", charge=charge, radial=14,
+                   detector=dict(side="backward", na=1)))["result"]["detector"]
+    print(charge, d["local_stokes_W"], d["collimated_stokes_W"])
+```
+
+Both arrays use I,Q,U,V with V=2 Im(A B*) and exp(−iωt). Integrate
+Stokes vectors with ray power weights. For local_stokes_W take A,B
+along eθ,eφ. For collimated_stokes_W rotate each ray about eφ onto
+σz, σ=+1 forward or −1 backward. Express fields on x,σy to preserve
+handedness. Thus the transported pair is
+
+    (σ cosφ A − sinφ B, sinφ A + σ cosφ B).
+
+A uniform ideal x analyzer after collimation reads (I+Q)/2 using
+the transported array. This assumes lossless meridional rotation,
+no retardance, and integration over the complete accepted pupil.
+It does not describe coherent recombination into one spatial mode.
+
+Check an isolated isotropic site at the origin, full backward hemisphere.
+For x illumination without winding, let t=|cosθ|. The local dipole
+components are proportional to (−t cosφ,−sinφ). Azimuthal averages
+give I=(1+t²)/2, local Q=(t²−1)/2 and transported Q=(1+t)²/4.
+Integrate t from 0 to 1 to obtain Q/I=−1/2 locally and +7/8 after
+collimation. Winding ±2 instead drives an on-axis dipole proportional
+to (1,±i,0). Local fields are proportional to (−t,±i) up to phase.
+Integrating V=±2t against I=1+t² gives V/I=±3/4 in both bases.
+The transported Q and U then vanish by rotational symmetry.
+
+反向准直后用 x 和 −y 保持右手系。两种坐标下圆偏振分量相同，
+线偏振分量须在逐方向旋转后再积分。此处没有引入镜片相位差。

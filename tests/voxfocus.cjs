@@ -84,3 +84,19 @@ close(first.balance_error_W,0,1e-14)
     else close(d.direct_W,input.power_W*(Math.sqrt(.84)-.8)/(Math.sqrt(.84)-.6),1e-16)
   }
 }
+
+// One isotropic site at the focus. Opposite charge-2 drives give
+// conjugate circular dipoles up to the common complex material factor.
+for(const charge of [0,2,-2]){
+  const q={...input,basis:'x',charge,radial:14,detector:{side:'backward',na:1}}
+  const d=solve(q).detector
+  const local=d.local_stokes_W.map(v=>v/d.power_W)
+  const exit=d.collimated_stokes_W.map(v=>v/d.power_W)
+  for(const v of [local,exit]){
+    close(v[0],1,1e-13)
+    close(v[2],0,1e-13)
+    close(v[3],charge*3/8,1e-13)
+  }
+  close(local[1],-.5,1e-13)
+  close(exit[1],charge?0:7/8,1e-13)
+}
