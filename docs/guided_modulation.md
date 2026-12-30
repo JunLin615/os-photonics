@@ -6447,3 +6447,36 @@ for generation or instrument errors beyond the stated budgets.
 报告时间上限。96 位排除 17/24，.055 F0 仍全未决，含 160 位复核
 共 32 条均有有理见证。旧 16/24 使用不同吸收界，继续保留。
 只覆盖解析后的输入与给定预算，不含未声明的舍入或仪器误差。
+
+### Rounding the shutter inputs / 有限门舍入误差
+
+[Protocol 13F](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8235588630).
+Run `python -I tests/guided_gate_rounding.py` and
+`python -I examples/guided_shutter.py --layers | python -I examples/guided_gate_rounding.py`.
+Pass an optional top-level `rounding` object to guided_trace_report,
+e.g. `{"center_ns":100,"width_ns":100,"reading_uW":100}`. Each integer
+is a separate absolute half-width around each parsed value. Require all
+possible widths to be positive. Keep the time grid and other budgets fixed.
+
+In SI units let C, W and Y be the three radii. For a uniform quantile
+u in [−1/2,1/2], its time shift at fixed jitter is bounded by C+|u|W.
+Add Y plus the maximum gain times the slew bound times (C+W/4)
+to each gate error using rational arithmetic and round outwards.
+A verified nominal history still works at zero additional shifts.
+A witness for the enlarged errors alone is insufficient. A nominal
+contradiction can therefore become unresolved.
+
+可在 guided_trace_report 顶层加入 rounding 对象，各项为相对已解析
+门中心、门宽及读数的独立整数半宽，单位纳秒、纳秒、微瓦。所有
+可能门宽须为正，其余预算和分析时间轴固定。均匀分位的平均移动
+距离至多为中心半宽加门宽半宽的四分之一，以最大增益和功率斜率
+换算并向外舍入。零附加误差下的见证有效，仅放宽后的见证不足。
+
+Setting all three integers to 0, 1, 100 and 500 gives 17, 17, 16
+and 16 exclusions among 24 cases. The six-gate .04 F0 comparison
+becomes unresolved at 100 and remains so at the held 500. These
+allowances are hypothetical. All zero-radius comparisons agree with 13E.
+
+三个整数同时取 0、1、100 和留出 500，24 项分别排除 17、17、
+16、16 项。.04 F0 六门在 100 与 500 时未决。均为假定半宽，
+不代表仪器实测。零半径逐项还原 13E。

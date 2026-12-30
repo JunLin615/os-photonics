@@ -15,7 +15,7 @@ def example():
     return dict(source=case["source"], settings=settings, split=1)
 
 
-def assess(*, source, settings, split, radius_ppm=None):
+def assess(*, source, settings, split, radius_ppm=None, rounding=None):
     """No exit claim unless one history has been independently rechecked."""
     if not isinstance(source, str) or not source.strip() or not isinstance(settings, dict):
         raise ValueError("provide provenance and gate settings")
@@ -33,8 +33,22 @@ def assess(*, source, settings, split, radius_ppm=None):
         report["input"]["radius_ppm"] = radius_ppm
         report["thermal"] = "independent film/support conductivity and capacity, contact conductance"
     gate = {k: settings[k] for k in required-{"bits", "segments"}}
+    if rounding is not None:
+        from .guided_gate_rounding import expanded
+        outer = expanded(gate, **rounding)
+        report["input"]["rounding"] = rounding
+        report["outer_error_W"] = [r[-1] for r in outer]
+        settings = dict(settings, readings=outer)
     try:
         fit = gate_fit(**gate, split=split)
+        if rounding is not None and fit["status"] == "inconsistent":
+            # Contradictory nominal gates may become compatible. Feasibility
+            # of the relaxation alone never provides a physical witness.
+            outer_fit = gate_fit(**dict(gate, readings=outer), split=split)
+            if outer_fit["status"] == "inconsistent":
+                fit = outer_fit
+            else:
+                fit = dict(status="unresolved", nominal_conflict=fit["conflict"])
         report["compatibility"] = fit
         if fit["status"] == "inconsistent":
             return dict(report, status="inconsistent")
