@@ -41,3 +41,22 @@ lower,upper = read(**dict(pooled,contrast_error=.01))["power_W"]
 assert abs((lo-lower)-.01)<1e-12 and abs((upper-hi)-.01)<1e-12
 assert read(**dict(pooled,independent_response=False))["status"]=="unresolved"
 print("Calibrated polynomial and pooled high-count totals checked")
+
+from os_photonics.pupil_channel_lines import solve as lines
+standards = []
+for state in (0,1,"tail"):
+    for x in ([None] if state=="tail" else [-1,-.5,.5,1,0]):
+        value = 0 if x is None else (1-2*state)*x*x
+        key = str(len(standards))
+        standards.append(dict(state=state,x=x,id=key,T=int(5e7*(1+value)),C=int(5e7*(1-value)),
+                              dark=dict(id="d"+key,T=0,C=0,duration_ratio=10),
+                              split="holdout" if x==0 else "fit"))
+example = dict(pooled,frames=standards,known_states=True,cubic=True,maximum=.05,
+               model=dict(polynomial,moments=[.5,0,0,0,.5,0,0,0],multipliers_W=[1,0,1,0,1,0,-1,0]))
+del example["contrast_error"]
+assert lines(**dict(example,cubic=False))["status"]=="unresolved"
+reply = lines(**example)
+assert reply["status"]=="outer_only" and 0<reply["weighted"]<=reply["uniform"]
+standards[4]["T"] = 0
+assert lines(**example)["status"]=="holdout_mismatch"
+print("Known polynomial, held corruption and missing cubic assumption checked")
