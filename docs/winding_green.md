@@ -1940,3 +1940,30 @@ oblique grid alone.
 24 项内部检查通过，每档联合仅 2/6。1、4、8、16 角最差侧带
 误差依次为 8.32%、10.93%、11.17%、9.03%。末档漂移低于
 8.03e−21 W，最差误差仍高于单用斜轴。
+
+### Any common weight / 任意共同权重
+
+[Registration](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8238143977).
+Run `python benchmarks/jones_mix_limit.py`. At 16 rolls per axis each
+phase quadrature is quadratic in the z weight w. Use endpoint
+values and the halfway mixture, checking w = 0.2 by direct summation.
+Use [endpoint boxes](contrast_phase.md) to bound errors over every
+piece before taking the largest ratio to the smaller of the absolute
+and relative budgets. Check actual values at the partition boundaries
+for an upper bound on the best attainable ratio.
+
+For both 32 and 1024 pieces the minimum worst ratio is about 1.58582
+at w = 0. The coarse Green flux and reference with 12-node sideband
+quadrature and the fine stress and reference with 20 nodes agree on
+this exclusion. The w = 0.2 check differs by less than 2e−34 W.
+No common convex weight can pass even before imposing the roll drift
+test. The original unresolved oblique window still stands. This
+calculation excludes only this two-axis rule under the numerical
+model and omits rounding error.
+
+每轴 16 角，以纯轴和各半结果重建 z 权重的二次函数，在权重
+0.2 独立核对，功率差低于 2e−34 W。每片分别限制相位上下端点
+误差，用绝对和相对预算中较小者归一，分片边界实算给出可达
+上界。32 和 1024 片及两档参考和预测均在 z 权重为零时得到最小
+最大比约 1.58582。即使先不加角向漂移门也已全部排除。斜轴原窗
+仍未决。仅限此两轴规则和数值模型，不计浮点舍入。
