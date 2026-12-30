@@ -455,3 +455,36 @@ inconsistent sign conventions can change the interpretation.
 组成的两列数组必须共线。求得的是满足这一必要条件最少需改变多少，
 没有把联合阈值当作仪器误差或显著性。它不能恢复交叉块、确定厚度
 或判定各向异性。原始数据与署名见本页开头。
+
+### Common-angle diagonal witnesses / 双轴偏差下的对角模型见证
+
+Add axis_limit_deg to axis_test or its CLI input. Assume each
+mechanical offset has magnitude at most this angle (<45°, avoid the
+singular endpoint). Write x=cos 2α, y=cos 2β and h=sin 2α sin 2β.
+A physical mixture of diagonal Jones reflectors has intrinsic
+coordinates D,F,R with D²+F²+R²≤1. This follows from the positive
+two-channel coherency matrix with diagonal (1+D,1−D) and off-diagonal
+R+iF, up to conjugation. A normalized response omits the absolute
+power scale. The six predictions in file order are
+
+    D x, D y, h + R x y, R, F y, −F x.
+
+The cosine limit bounds y/x, tightening the rank lower bound. At
+fixed angles, intersect the intervals for each of D,F,R and test
+the closest point of the box to zero. The upper bound uses actual
+replayed models. Search both sine-product signs along the rank
+direction and include zero offsets. Search gaps can remain. Only
+use diagonal_entry as a bracket, including its numerical guard.
+There is no spectral regularity assumption on D,F,R.
+
+On the measured extract with hypothetical limits 0°, 1° and 5° the
+maximum per-element correction thresholds are approximately
+0.000812000, 0.000797931 and 0.000766673. The example applies the
+two full Stokes rotations to every witness independently.
+These are distances under specified models, with no measured
+calibration limit or likelihood assigned.
+
+给定两端各自的偏差上限，所有波长共用同一对角度。见证按每个波长
+单独允许对角琼斯矩阵的非相干混合。示例中上下界接近，其他输入
+可能留有间隙。假设的 ±1°、±5° 不是仪器规格。不能从见证反推
+真实仪器偏差或晶轴，也不表示实测样品就是对角混合物。

@@ -2,7 +2,7 @@
 from math import hypot, isfinite, sqrt
 
 
-def axis_test(*, spectra, source):
+def axis_test(*, spectra, source, axis_limit_deg=None):
     """Necessary rank condition for diagonal optics with fixed port rotations."""
     if (not isinstance(source,str) or not source.strip() or not 1<=len(spectra)<=4096 or
             any(len(row)!=6 or not all(type(x) in (int,float) and isfinite(x)
@@ -21,10 +21,19 @@ def axis_test(*, spectra, source):
     phi = .5*atan2(2*xy,xx-yy)
     l2 = hypot(*(x*sin(phi)-y*cos(phi) for x,y in pairs))
 
+    constrained = axis_limit_deg is not None
+    if constrained:
+        from math import cos, radians
+        if (type(axis_limit_deg) not in (int,float) or not 0<=axis_limit_deg<45
+                or len(spectra)>128):
+            raise ValueError("use 0 to below 45 degrees and at most 128 wavelengths")
+        bound = cos(radians(2*axis_limit_deg))
+        if bound<1e-6:
+            raise ValueError("poorly conditioned near 45 degrees")
     def feasible(error):
         # Directions (1-t,sign*t) include the vertical and both slope signs.
-        for sign in (1,-1):
-            low,high = 0.,1.
+        for sign in ((1,) if constrained else (1,-1)):
+            low,high = (bound/(1+bound),1/(1+bound)) if constrained else (0.,1.)
             for x,y in pairs:
                 slope = y+sign*x
                 if not slope:
@@ -47,9 +56,66 @@ def axis_test(*, spectra, source):
         else:
             hi = mid
     direction = feasible(hi)
+    extra = {}
+    if constrained:
+        extra = _axis_witness(spectra,direction,bound,lo,hi)
+        extra["axis_limit_deg"] = axis_limit_deg
     return dict(source=source,determinants=determinants,rank_l2=l2,
                 rank_entry=[lo,hi],direction=direction,
-                scope="necessary_only",instrument_error="unknown")
+                scope="rank_and_witness" if constrained else "necessary_only",
+                instrument_error="unknown",**extra)
+
+
+def _axis_witness(rows,direction,bound,lo,hi):
+    """Test exact fixed angles. Direction search gives an upper bound only."""
+    from math import acos, degrees
+    ratio = direction[1]/direction[0]
+    start,end = max(bound,bound/ratio),min(1.,1/ratio)
+    best = None
+
+    def fit(x,y,h,error):
+        # Intersect the two intervals in each intrinsic coordinate,
+        # then take the point nearest the origin in the resulting box.
+        models = []
+        for a,b,c,d,e,f in rows:
+            lower = [max((a-error)/x,(b-error)/y),
+                     max((-f-error)/x,(e-error)/y),max(d-error,(c-h-error)/(x*y))]
+            upper = [min((a+error)/x,(b+error)/y),
+                     min((-f+error)/x,(e+error)/y),min(d+error,(c-h+error)/(x*y))]
+            if any(i>j for i,j in zip(lower,upper)):
+                return None
+            p,q,r = [max(i,min(j,0.)) for i,j in zip(lower,upper)]
+            if hypot(p,q,r)>1:
+                return None
+            models.append(dict(diagonal=[p,q,r],elements=[p*x,p*y,h+r*x*y,r,q*y,-q*x]))
+        return models
+
+    candidates = [(1.,1.,1)]
+    for i in range(33):
+        x = min(1.,max(bound,start+(end-start)*i/32))
+        y = min(1.,max(bound,x*ratio))
+        candidates.extend([(x,y,-1),(x,y,1)])
+    for x,y,sign in candidates:
+        h = sign*sqrt((1-x*x)*(1-y*y))
+        bottom = lo
+        top = best["error"] if best else max(abs(z) for r in rows for z in r)+2
+        if fit(x,y,h,top) is None:
+            continue
+        for _ in range(46):
+            mid = (bottom+top)/2
+            if fit(x,y,h,mid) is None:
+                bottom = mid
+            else:
+                top = mid
+        models = fit(x,y,h,top)
+        error = max(abs(a-b) for r,m in zip(rows,models)
+                    for a,b in zip(r,m["elements"]))
+        if not best or error<best["error"]:
+            best = dict(error=error,angles_deg=[degrees(acos(x))/2,sign*degrees(acos(y))/2],
+                        models=models)
+        if best["error"]<=hi+1e-12:
+            break
+    return dict(diagonal_entry=[max(0.,lo-1e-12),best["error"]+1e-12],witness=best)
 
 
 def consistency(a,b,c,d,e,f):
