@@ -5,15 +5,16 @@ import sys
 
 from .analyzer_swap import _Dark
 from .pupil_budget import _span
+from .pupil_meter_lines import Outside
 from .pupil_moments import _inputs,_moment,_report,_rows,_vertices
 from .pupil_spectrometer import _domain,_masses,_plane
 from .sector_pupil import _interval,_number
 
 
-def _free_vertices(n,conditions):
+def _free_vertices(n,conditions,extra):
     # For each signed inequality, componentwise minima over detector
     # vertices give a necessary cut. At fixed calibration it is exact.
-    faces = _domain(n)
+    faces = _domain(n)+extra
     for curves,lo,hi in conditions:
         for sign,limit in ((1,hi),(-1,lo)):
             vectors = [[sign*(x-limit*y) for x,y in zip(num,den)] for num,den in curves]
@@ -28,30 +29,45 @@ def _ratio(pair,weights):
 
 def _compare(*,region=None,source,kind,offsets_nm,mixture_axes,knot_fractions,scale_nm,anchor_nm,
             compensation_nm,response_W,frames,risk,stationary,core_only,independent_poisson,
-            stable_dark,simultaneous,unsaturated,balanced_gain,fixed_W=0):
+            stable_dark,simultaneous,unsaturated,balanced_gain,fixed_W=0,outside=None):
     """Predict held shares and test all frames at one common power allocation."""
     if (kind not in ("synthetic","measured") or not 1e-12<=_number(risk)<1 or
             not 2<=len(frames)<=32 or {r["split"] for r in frames}!={"fit","holdout"}):
         raise ValueError("require kind, family risk and fitted and held counts")
     report = dict(source=source,kind=kind,risk=risk,counts={})
-    if not all(x is True for x in (stationary,core_only,independent_poisson,stable_dark,simultaneous,unsaturated,balanced_gain)):
+    if outside is not None and (core_only is not False or knot_fractions is not None or compensation_nm is None):
+        raise ValueError("specify outside lines with free powers and compensated efficiency")
+    if not all(x is True for x in (stationary,core_only is True or outside is not None,independent_poisson,stable_dark,simultaneous,unsaturated,balanced_gain)):
         return dict(report,status="unresolved",reason="unconfirmed meter assumptions")
+    external = None
     free = knot_fractions is None
     if free:
         weights = list(map(_number,response_W))
         if len(weights)!=2*len(offsets_nm):
             raise ValueError("provide two signed responses per knot")
-        def vertices_for(rows):
-            return _free_vertices(len(weights),rows)
+        def vertices_for(rows,joint=False):
+            extra = (external.joint if joint else external.fit) if external else []
+            return _free_vertices(len(weights),rows,extra)
     else:
         fractions,weights = _inputs(offsets_nm,knot_fractions,response_W)
-        def vertices_for(rows):
+        def vertices_for(rows,joint=False):
             return _vertices(fractions,rows)
     anchor,scale = _number(anchor_nm),_number(scale_nm)
     z = list(map(_number,offsets_nm))
     if (anchor+min(z)<=0 or max(map(abs,z))>scale or scale<=0 or
             region is None and compensation_nm is not None and not 0<_number(compensation_nm)<=anchor+min(z)):
         raise ValueError("require positive wavelengths and passive compensated efficiencies")
+    if outside is not None:
+        total = _number(risk)+_number(outside["guard_risk"])
+        if total>=1:
+            raise ValueError("reserve independent guard risk")
+        external = Outside(**outside,kind=kind,floor=anchor+min(z),ceiling=anchor+max(z),
+                           normalization=_number(compensation_nm),settings=[row["id"] for row in frames],
+                           size=len(weights))
+        report.update(guard=external.report,combined_risk=_span([total])[1])
+        if not external.valid:
+            return dict(report,status="unresolved",reason="unconfirmed guard assumptions")
+        weights.extend(external.weights)
     nodes = [x/scale for x in z]
     def coefficients(row):
         k = row["order"]
@@ -70,6 +86,10 @@ def _compare(*,region=None,source,kind,offsets_nm,mixture_axes,knot_fractions,sc
                 num = [x+d*y+c*z for x,y,z in zip(base,extra,quad)]
                 den = [1+d*_moment(nodes,i,1)+c*_moment(nodes,i,2)
                        for i in range(len(nodes)) for _ in range(2)]
+                if external:
+                    u,v = external.curves[row["id"]]
+                    num.extend(u)
+                    den.extend(v)
                 curves.append((num,den))
             return curves,F(0)
         if region is not None:
@@ -122,7 +142,10 @@ def _compare(*,region=None,source,kind,offsets_nm,mixture_axes,knot_fractions,sc
         return dict(report,status="fit_mismatch")
     prediction = _report(source,vertices,[] if free else fitted,weights,_number(fixed_W))
     if free:
-        report["knot_bounds"] = [_span([p[i]+p[i+1] for p in vertices]) for i in range(0,len(weights),2)]
+        report["knot_bounds"] = [_span([p[i]+p[i+1] for p in vertices]) for i in range(0,2*len(z),2)]
+        if external:
+            report["guard_holdout"] = external.predict(vertices)
+            report["outside_bounds"] = [_span([p[i] for p in vertices]) for i in range(2*len(z),len(weights))]
         for key in ("minimum","maximum"):
             del prediction[key]["moments"]
     def dot(values,point):
@@ -136,7 +159,7 @@ def _compare(*,region=None,source,kind,offsets_nm,mixture_axes,knot_fractions,sc
         shares = [(1+c*r)/2 for r in readings for c in (v,w)]
         forecasts.append(dict(id=key,share=_span([max(F(0),min(shares)-pad*w/2),
                                                   min(F(1),max(shares)+pad*w/2)])))
-    joint = vertices_for(fitted+[item[1] for item in held])
+    joint = vertices_for(fitted+[item[1] for item in held],joint=True)
     report.update(fit=prediction,holdout=forecasts)
     if region is not None and len(region)>1:
         return dict(report,status="unresolved" if joint else "holdout_mismatch")

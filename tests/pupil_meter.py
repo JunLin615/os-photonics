@@ -52,3 +52,35 @@ assert solve(meter=free,calibration=calibration)["knot_bounds"]==unlocalized["kn
 intensity = dict(frame("i","fit"),component="I",order=1,T=500000,C=500000,visibility=[1,1])
 localized = compare(**dict(free,frames=free["frames"]+[intensity]))
 assert all(.48<a<=.5<=b<.52 for a,b in localized["knot_bounds"])
+
+# A separate response ratio constrains tail power even when its
+# differential share is identical to the science reading.
+guard = dict(source="synthetic",kind="synthetic",bands=["core","red"],
+             simultaneous=True,independent_poisson=True,unsaturated=True,fixed_distribution=True,
+             frames=[dict(frame(key,split),T=10000,C=1000000,signal=[[0,0],[1,1]],
+                          reference=[[1,1],[1,1]]) for key,split in (("g","fit"),("h","holdout"))])
+for row in guard["frames"]:
+    for field in ("visibility","component","order"):
+        del row[field]
+outside = dict(guard=guard,guard_risk=.01,lines=dict(red=dict(wavelength_nm=600,response_W=10)),
+               responses={k:dict(red=[.4,1]) for k in "ab"},same_distribution=True)
+line_model = dict(free,core_only=False,outside=outside)
+monitored = solve(meter=line_model,calibration=calibration)
+assert monitored["status"]=="above" and monitored["combined_risk"]==.03
+lo,hi = monitored["outside_bounds"][0]
+assert .009<lo<=.01<=hi<.011
+assert solve(meter=dict(line_model,outside=dict(outside,same_distribution=False)),
+             calibration=calibration)["status"]=="unresolved"
+guard["frames"][1]["T"] = 300000
+invalid = solve(meter=line_model,calibration=calibration)
+assert invalid["status"]=="holdout_mismatch" and invalid["outside_bounds"]==monitored["outside_bounds"]
+
+from subprocess import check_output
+import sys
+import json
+
+cli = [sys.executable,"-I","-m"]
+sample = check_output(cli+["os_photonics","--python-example","pupil_standard"])
+out = json.loads(check_output(cli+["os_photonics.pupil_standard"],input=sample))
+assert out==solve(**json.loads(sample)) and out["status"]=="above"
+print("Example",out["outside_bounds"],out["residual_W"])

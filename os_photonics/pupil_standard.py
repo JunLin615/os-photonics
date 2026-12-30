@@ -109,6 +109,8 @@ def _trial(points,planes):
 def solve(*,calibration,meter,panels=1):
     """Propagate fit-only response bounds, require joint calibration and meter witness."""
     risk = _number(calibration["risk"])+_number(meter["risk"])
+    if meter.get("outside") is not None:
+        risk += _number(meter["outside"]["guard_risk"])
     if type(panels) is not int or panels<1 or risk>=1 or calibration["kind"]!=meter["kind"]:
         raise ValueError("require positive subdivision count, matching kind and combined risk below one")
     anchor,scale,factor = map(_number,(meter["anchor_nm"],meter["scale_nm"],meter["compensation_nm"]))
@@ -149,6 +151,13 @@ def solve(*,calibration,meter,panels=1):
     if "knot_bounds" in fits[0]:
         report["knot_bounds"] = [[min(p[0] for p in group),max(p[1] for p in group)]
                                  for group in zip(*(r["knot_bounds"] for r in fits))]
+    if "guard_holdout" in fits[0]:
+        report["guard"] = fits[0]["guard"]
+        report["guard_holdout"] = [
+            dict(id=rows[0]["id"],ratio=[min(row["ratio"][0] for row in rows),max(row["ratio"][1] for row in rows)])
+            for rows in zip(*(r["guard_holdout"] for r in fits))]
+        report["outside_bounds"] = [[min(p[0] for p in group),max(p[1] for p in group)]
+                                    for group in zip(*(r["outside_bounds"] for r in fits))]
     status = "above" if residual[0]>0 else "below" if residual[1]<0 else "unresolved"
     if not witness:
         status = "unresolved" if possible else "holdout_mismatch"

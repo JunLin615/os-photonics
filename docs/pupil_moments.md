@@ -264,3 +264,58 @@ floating linear program within 1e−9.
 合成试验中仅 Q 两例均跨零。加三种强度设置后，已知响应时两例通过，
 各结点极值及有符号功率与独立浮点线性规划差小于 1e−9。采用三条拟合
 标定线时单格正例仍跨零，3×3 两例能判号，宽度均超过 .1 mW。
+
+### Outside lines with independent counts / 带外谱线与独立监控
+
+```sh
+python -I -m os_photonics --python-example pupil_standard | python -I -m os_photonics.pupil_standard
+python benchmarks/pupil_meter_lines.py
+python benchmarks/pupil_meter_lines.py --export | python -I -m os_photonics.pupil_standard
+```
+
+In the installed two-knot example, the out-of-band signal has the
+same differential share as one core state. Only the independent
+guard directly constrains the red power to [.00958,.01043]. The
+signed response is [3.704,4.449] mW.
+
+For monitored lines set core_only to false, knot_fractions to null
+and use a positive compensation_nm. Supply meter.outside with
+same_distribution, [guard paired counts](pupil_spectrometer.md),
+guard_risk, lines and responses. Use 1–3 distinct known wavelengths
+strictly outside the core. Map every noncore guard band to a line
+with wavelength_nm and signed response_W for **all** incident
+power on that line. Likewise each core response now refers to all
+incident power. For each science frame ID list every line as
+[total detection efficiency, signed contrast before visibility].
+The T and C probabilities are efficiency times (1 ± visibility ×
+contrast)/2. Multiply by line wavelength and divide by compensation_nm
+to express the two contributions on the core photon scale. These line
+responses must be calibrated separately. Do not extrapolate the core
+quadratic or apply this discrete model to an unknown continuum.
+
+The guard acts on the same power fractions. Its reference response
+must have a positive lower bound in every band. Keep guard_holdout
+separate from meter shares. In the witness, powers list core states
+then outside lines in guard band order. knot_bounds and outside_bounds
+are shares of total power. Add guard_risk to both other risks.
+
+In the [synthetic test](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226493822)
+the 690 nm line carries .05% or .2%. At known detector response the
+two intervals in mW are [.4848,.5555] and [−.0801,−.0055]. Ignoring
+the line still gives the expected signs but misses both references
+(+.52256 and −.03782 mW). With one fitted calibration cell and guard,
+the bounds widen to [.4033,.6370] and [−.1629,.0739]. Both exceed
+the .1 mW budget and the latter crosses zero.
+
+使用安装样例的两结点算例中，带外光与一个带内态的差分份额相同。
+独立监控将红光功率份额约束到 [.00958,.01043]。令 core_only 为假、
+knot_fractions 为 null，设正的 compensation_nm。给出一至三条已知
+带外谱线、独立监控计数和额外风险，声明共同入射分布。所有响应系数
+均按全部入射功率集中于单个分量定义。逐帧逐线给出总效率和可见度
+作用前的有符号对比度，乘谱线波长并除以 compensation_nm 后与带内
+光子响应同尺度。谱线须单独标定，不能外推带内二次曲线。该离散模型
+不覆盖未知连续谱。见证先列带内各态，随后按监控带顺序列带外功率。
+
+合成算例中已知探测响应时两例均通过。若忽略红线，虽仍能判对符号，
+两例均漏掉真实余量。用单格拟合探测响应并保留独立监控时两例均覆盖，
+但宽度超限，第二例跨零。
