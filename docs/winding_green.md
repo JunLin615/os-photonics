@@ -1825,3 +1825,39 @@ correction and leave subcell integration open.
 最大差低于 8.05e−27 W。两项都换后原集通过数上升，最差相对误差
 也从 9.42% 升至 10.61%（向上取整）。留出仅换重分布项在网格 6
 失败一窗，误差 5.22%。没有普适修正，仍需检验格内空间积分。
+
+### Rotating the quadrature / 旋转积分网格
+
+[Registration](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8237045856).
+Run `python benchmarks/jones_fourfold_roll.py >roll.jsonl` in the
+same installed environment. Focus on the 176/461 nm synthetic case
+along z at grid 6. Keep material and incident waves fixed in the lab.
+Rotate only the site coordinates through jπ/16 for j = 0,…,7 over
+one quarter turn. Evaluate the profile and iterative field anew
+at each site. The four-grid rule joins even j with quarter weights.
+The eight-grid rule joins all sites with eighth weights. Both average
+complex sources before computing power. Only the eight-grid result
+also includes drift from the four-grid rule. The single angles test
+sensitivity. They provide no angular convergence certificate.
+
+固定原 176/461 nm 合成材料与照明，只转动沿 z 的网格 6。每转
+π/16 重新计算采样点处的材料和迭代场。四角取偶数序号，八角
+取全部，复数源等权叠加后再求功率。八角漂移检查还含四角到八角
+的变化。单角用于灵敏度检查，不证明角向收敛。
+
+Single-angle joint passes in order are 0, 0, 0, 6, 2, 4, 4 and 3
+out of six. The largest sideband endpoint error reaches 41.31%
+rounded up. Four and eight angles both pass 6/6 with maximum errors
+below 2.57% and 2.56%. For the original worst upper endpoint
+(π/2 ± 0.4 rad), the reference is 6.20600e−19 W. Original minus
+eight angles is −7.92249e−20 W and eight minus reference is
++1.34111e−20 W, giving the observed −6.58137e−20 W after rounding.
+This split depends on the chosen quadrature. It tests the sampling
+of continuum fields, leaving voxel internal-field error open.
+
+八个单角依次通过 0、0、0、6、2、4、4、3 窗，最差侧带端点
+相对误差向上取整为 41.31%。四角和八角均过全部六窗，最差
+低于 2.57% 和 2.56%。原最差窗 π/2 ± 0.4 rad 上端参考
+6.20600e−19 W，原角减八角约 −7.92249e−20 W，八角减参考
+约 +1.34111e−20 W，总差约 −6.58137e−20 W。拆解依赖所选
+积分规则，只检验连续场采样，体素内场误差仍未解决。
