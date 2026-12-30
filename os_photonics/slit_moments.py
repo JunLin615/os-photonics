@@ -6,6 +6,7 @@ from math import cos, sin, radians, isfinite, sqrt, fsum
 from .complex_gain import _real, _pair
 from .slit_reference import _disk
 from .slit_axes import calibrate, shared_radius
+from .slit_masks import cells
 from .slit_counts import project
 from .slit_family import _basis, _coefficients
 from .slit_direction import interval
@@ -107,7 +108,7 @@ def _readout(rows,channels,settings,zero,noise,drift,center,read,individual):
 
 
 def solve(*, pilot, receiver, alpha, matched, drift, modulus_cap, center=None, axes=None,
-          shared_axes=False):
+          shared_axes=False, masks=None):
     """Pilot frames use fixed real amplitude masks 1, x and x² on [-1,1]."""
     if (not 8e-12<=_real(alpha)<1 or not 0<=_real(drift)<1
             or _real(modulus_cap)<=0 or len(pilot)!=3):
@@ -152,6 +153,10 @@ def solve(*, pilot, receiver, alpha, matched, drift, modulus_cap, center=None, a
     variation = modulus_cap/(abs(zero)-noise)
     if variation<1:
         return dict(base,status="incompatible",reason="pilot exceeds modulus cap")
+    if masks is not None:
+        report = cells(**masks,modulus_cap=modulus_cap)
+        base["masks"] = {k:v for k,v in report.items() if k!="amplitudes"}
+        disks[1:] = [(v,e+d) for (v,e),d in zip(disks[1:],report["total"])]
     first,second = [_ratio(v,e,zero,noise) for v,e in disks[1:]]
     if any(abs(complex(*m["center"]))>variation+m["radius"] for m in (first,second)):
         return dict(base,status="incompatible",reason="moment exceeds modulus cap")
