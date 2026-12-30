@@ -353,6 +353,8 @@ function open2d({wavelength_nm,pitch_nm:h,disk,indices,background_n:nb=1,
     if(incidence_side!=='substrate'||angle_deg!==0)
       throw Error('Use substrate incidence without a separate angle for glass_pupil');
     const beam=require('./latticepupil.cjs')(glass_pupil,ns/nb,step,h,tm,height,gap,(width+2)*(height+2),incidence_coordinate);
+    if(beam.bins&&escape_panels===undefined)throw Error('Glass bins require escape_panels');
+    plate.bins=beam.bins;
     plate.incident=beam.field;
     plate.illumination=beam.rays;
     plate.background=beam.background;
@@ -503,7 +505,7 @@ function open2d({wavelength_nm,pitch_nm:h,disk,indices,background_n:nb=1,
   if (!Number.isFinite(flux_balance_error_nm)||(!plate&&!Number.isFinite(balance_error_nm)))
     throw Error("unresolved flux");
   if(plate&&escape_panels!==undefined) {
-    const escape=require('./plateescape.cjs')(list,step,k,ns/nb,tm,height,gap,escape_panels,plate.illumination);
+    const escape=require('./plateescape.cjs')(list,step,k,ns/nb,tm,height,gap,escape_panels,plate.illumination,plate.bins);
     diagnostics.escape={...escape,minus_flux_nm:escape.scattering_nm-flux_scattering_nm};
   }
   if(glass_pupil!==undefined) {
@@ -518,6 +520,12 @@ function open2d({wavelength_nm,pitch_nm:h,disk,indices,background_n:nb=1,
         scattered_W:scattered*factor,interference_W:P*cross,total_W:P*(background+cross)+factor*scattered});
       const upper=side(1-plate.background.bare_reflected,e.upper_nm,e.interference.upper);
       const lower=side(plate.background.bare_reflected,e.ordinary_nm+e.supercritical_nm,e.interference.lower);
+      if(plate.bins) {
+        const bins=plate.bins.map(b=>({range_deg:b.range_deg,...side(b.direct,b.scattered,b.cross),
+          scattering_change_W:factor*b.change}));
+        diagnostics.beam.glass_bins=bins;
+        diagnostics.beam.glass_minus_lower_W=bins.reduce((sum,b)=>sum+b.total_W,0)-lower.total_W;
+      }
       diagnostics.beam.ports={upper,lower,balance_W:P-upper.total_W-lower.total_W-absorbed_W,
         optical_theorem_W:extinction_nm*factor+upper.interference_W+lower.interference_W};
     }

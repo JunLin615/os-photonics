@@ -8,7 +8,7 @@ const one=[1,0]
 
 // Infinite lattice outgoing spectrum of the finite contrast sources.
 // Test every source against incidence from the receiving half space.
-module.exports=function escape(list,step,k,m,tm,height,gap,count,illumination) {
+module.exports=function escape(list,step,k,m,tm,height,gap,count,illumination,bins) {
   if(!(m*step<2&&Number.isInteger(count)&&count>=1&&count<=64&&
     count*list.length<=2e5)) throw Error('Unresolved substrate radiation lattice or panel count')
   const s=tm?1/(m*m):1
@@ -56,13 +56,35 @@ module.exports=function escape(list,step,k,m,tm,height,gap,count,illumination) {
     // Direct spectral field has a Jacobian inverse. In the cross term
     // it cancels against d xi, and bond flux cancels the outgoing pole.
     let upper=0,lower=0
-    for(const {q,d,r,t} of illumination) {
+    for(const {q,d,r,t,bin} of illumination) {
       const cross=(coefficient,F)=>{
         const [x,y]=mul(d,coefficient)
         return -Math.sqrt(m/s)*(x*F[1]-y*F[0])/(2*Math.PI)
       }
-      lower+=cross(r,node(q,false,true))
+      const term=cross(r,node(q,false,true))
+      lower+=term
+      if(bins)bins[bin].cross+=term
       if(Math.abs(q)<1)upper+=cross(t,node(q,true,true))
+    }
+    if(bins) {
+      if((bins.length+2)*count*list.length>6e5)throw Error('Excess glass detector work')
+      const {quadrature}=require('./latticepupil.cjs')
+      const edge=Math.asin(1/m)
+      for(const bin of bins) {
+        const [l,h]=bin.range_deg.map(t=>t*Math.PI/180)
+        const cuts=[l,...[-edge,edge].filter(t=>t>l&&t<h),h]
+        function collect(n) {
+          let sum=0
+          for(let i=1;i<cuts.length;i++) {
+            quadrature(cuts[i-1],cuts[i]-cuts[i-1],n,(t,w)=>{
+              sum+=w*node(m*Math.sin(t),false)
+            })
+          }
+          return sum
+        }
+        bin.scattered=collect(2*count)
+        bin.change=Math.abs(bin.scattered-collect(count))
+      }
     }
     fine.interference={upper,lower}
   }
