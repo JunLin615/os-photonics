@@ -84,3 +84,43 @@ At least one entry must therefore change by at least excess/√6, about
 This lower bound concerns the exported numbers under the stated convention.
 It gives no instrument error distribution or attribution. In particular
 do **not** read the printed cross value as converted power for these rows.
+
+## Which conversion fractions are compatible?
+
+After installation run
+
+```sh
+echo '{"source":"synthetic identity, joint L2 bound","elements":[0,0,1,1,0,0],"radius":0.01}' | python -m os_photonics.partial_mueller
+```
+
+Supply the six normalized entries in the exact order above. The radius is
+an absolute Euclidean bound across all six entries together, after
+normalization. It is neither a per-entry limit nor a standard deviation.
+Omitting it returns only the required minimum correction. The identity
+example allows a crossed fraction of the unpolarized return from 0 to
+0.00707107. This is relative to returned power, not incident power.
+
+For any candidate fraction x, the two three-vectors must lie inside
+balls of radii 1−x and x. This condition is sufficient for *some*
+incoherent Jones mixture. A diagonal Jones pair A,D can generate any
+unit direction by choosing their squared magnitudes (1±first coordinate)/2
+and relative phase for the other two coordinates. Likewise use C,B for
+the crossed sector. Mix opposite directions to shorten either vector,
+then weight the sectors by 1−x and x. Overall attenuation can always
+reduce the absolute response without affecting these six ratios.
+
+Radial projection in each ball gives the squared minimum correction
+
+    2 (max(0, co−1+x)² + max(0, cross−x)²).
+
+It is convex with a minimizer at (1+cross−co)/2 clipped to [0,1].
+Bisect either side to get the feasible interval. Values within 1e−13
+of tangency for positive budgets are unresolved. Exact zero budget uses
+the closed interval [cross,1−co] when ordered. This is a numerical test,
+without directed rounding. Keep a margin when comparing thresholds.
+
+Even exact conversion does not recover the cross blocks. A coherent
+symmetric Jones matrix with real diagonal √3/2 and imaginary off-diagonal
+i/2 gives the same six entries (0,0,1,0.5,0,0) as a 75:25 mixture of
+identity and a p,s exchange. Both have x = 0.25. The first mixes Q,V with
+magnitude √3/2, while the second has zero cross blocks.
