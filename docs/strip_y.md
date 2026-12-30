@@ -208,3 +208,28 @@ and spatial quadratures at twice the panel density.
 输出依次为全平面透射比例和窗内带符号通量比例，均以全入射功率归一。
 它没有描述物理光阑散射、玻璃内多次反射或实际探测器。独立改变入射
 裁剪和接收孔径还需给定相应边界，不能由全 y 功率推断狭缝读数。
+
+### Same angular power with different phases / 同功率角谱的相位对照
+
+Before the front coating multiply the incident field by a unit phase.
+With b=√(1.52²−u²), the exact glass compensation is
+exp[i k d (b−√(b²−v²))]. The quadratic version uses v²/(2b) in
+place of the difference. These numerical inputs represent no particular
+hardware. They change the entrance intensity profile. Neither compensates
+the coating response or an actual mask. Full-plane power stays fixed.
+
+An independent characteristic-matrix check multiplies the 16 matrices
+with rows [cos δ, i sin δ/Y] and [i Y sin δ, cos δ], using the complex
+conjugate of the resulting transmission for the exp(−iωt) convention.
+Include the forward glass phase and the one-pass rear transmission.
+Use uniform midpoints for signed v (16384 samples) and y (64 samples).
+Its approximate fractions of incident power are
+
+| basis | full plane | flat phase window | quadratic window | exact glass window |
+|---|---:|---:|---:|---:|
+| p | 0.074619 | 0.000636 | 0.043451 | 0.073600 |
+| s | 0.001047 | 0.000013 | 0.000827 | 0.001046 |
+
+首程全平面功率无法区分这三组入射。相位改变了入射面光斑，因此这些输入
+不能同时声称具有同一入射面强度。二次相位在这里也不能完全消除玻璃
+角谱传播相位。脚本的独立参考是中点积分近似，未作为误差上界。
