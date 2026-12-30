@@ -385,3 +385,39 @@ in every direction.
 可用归一化复数对设置照明或接收测试场。接收模式由正向测试场
 时间反演得到。四种入射态在同一几何、曝光和功率下重建归一化
 穆勒矩阵。此处偏振度降低来自角度积分，未假定样品随机变化。
+
+
+### Detector coating before collimation / 准直前的探测膜系
+
+Attach coating to detector with source, layers in encounter order
+([film](film.md) n and thickness_nm), and a real constant substrate_n
+at least as large as the host index. Up to 256 layers. The planar
+normal into the substrate is +z forward or −z backward. The angular
+stop is specified on the incident side. Assume a remote planar filter
+accepting every ray in this stop, a semi-infinite exit, no multiple
+returns to the device, and an ideal collimator in the exit medium.
+The incident geometry and wavelength come from the device. Optical
+constants must cover this wavelength. Refine radial quadrature across
+coating resonances. Unsupported cutoff or unresolved films may fail.
+
+Unfiltered detector readings remain available. detector.filtered
+reports reflected_W, absorbed_W, transmitted_W, balance_error_W and
+the local and collimated transmitted Stokes arrays. Use the complex
+film transmission phase and magnitude √T for flux-normalized ray
+amplitudes. Local meridional and azimuthal components multiply p and s
+respectively. The tangential p projections on both sides have the same
+sign. Weight by incident solid angle throughout. No additional exit
+Jacobian applies to the transported ray powers. Filter heat is separate
+from absorption in device cells.
+
+The installed focused_sphere benchmark uses a radial drive at a single
+site. The resulting axial dipole emits p polarization with sin²θ intensity,
+so its backward 40–50° annulus weights T_p by sin³θ dθ. Use eight
+(2.15,1.45) pairs quarter-wave along z at 45° and 500 nm on n=1.52.
+At 532 and 600 nm the transmitted fractions of the intercepted power
+are 0.044944 and 0.908290. Evaluating just 45° gives 0.038034 and
+0.934195. These are synthetic two-line controls. Node tests separately
+check signed U and V against a one-layer characteristic matrix.
+
+按实际接收角和偏振逐方向计算复透射，透射功率归一到光阑内滤光前
+功率。探测膜的吸收与散射样品的吸收分列。未模拟基底背面或反馈。

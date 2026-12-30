@@ -128,3 +128,19 @@ for i,ideal in enumerate([1,7/8,-7/8,-3/4]):
     for j,value in enumerate(matrix[i]):
         assert abs(value/factor-(ideal if i==j else 0))<1e-12
 print("Collimated Mueller",factor,[[v/factor for v in row] for row in matrix])
+
+
+# Dipole-weighted detector leakage through an idealized dichroic.
+import math
+layers = [dict(n=n,thickness_nm=500/(4*math.sqrt(n*n-.5))) for n in [2.15,1.45]*8]
+coating = dict(source="synthetic dichroic",layers=layers,substrate_n=1.52)
+detector = dict(side="backward",inner_na=math.sin(math.radians(40)),
+                na=math.sin(math.radians(50)),coating=coating)
+for wavelength,target in [(532,.04494387735),(600,.90829032402)]:
+    device = dict(site["device"],wavelength_nm=wavelength)
+    d = solve(dict(site,device=device,detector=detector,basis="radial",radial=16))["result"]["detector"]
+    through = d["filtered"]["transmitted_W"]/d["power_W"]
+    center = solve(dict(task="film",layers=layers,substrate_n=1.52,polarization="p",
+                        angle_deg=45,wavelength_nm=wavelength))["result"]["T"]
+    assert abs(through-target)<1e-8 and abs(center-through)>.006
+    print("Dipole dichroic",wavelength,through,center)
