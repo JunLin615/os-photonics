@@ -908,3 +908,39 @@ stays fixed. Read the outer status for the exact-table conclusion.
 1e−10 K 时仍有三个反号，增加稳态读数也未消除。两个单时刻未决项
 保留。模型假设瞬时关断、无曝光展宽、热参量和时钟已知，不含实测，
 也不保证任意热源形状。尾界不计浮点舍入。
+
+### Resolving the two individual delays / 单时刻未决复核
+
+Run `python examples/heat_minimum.py < inscribed.jsonl` (registration
+8231848495). Keep the original tables and limits. Search all training
+bands and the movement tolerance together, instead of asking the
+primal solver to hit the central training values. The six cases use
+the same two positive 211 endpoints and their adjacent budgets.
+
+`source_minimum.minimize(**problem)` minimizes the final row c of a
+readout_sign table over the other rows A. The final band's endpoints
+are ignored. The returned fractions are tentative. To replay the lower
+bound call `source_minimum.lower(**problem, weights=w, adjustment=z)`.
+Fix w = (y,−1). For every feasible unit-mass x with base b and L1
+limit d, the minimum possible y·Ax over the measurement bands minus
+
+    max_j (y·A[:,j] − c[j] − z[j]) + z·b + d max_j |z[j]|
+
+is a lower bound on c·x. The existing exact separator verifies this
+expression by setting the last band to [0,0]. Any y,z work for validity.
+The numerical solver supplies a useful choice. For upper bounds clip
+negative fractions to zero, then use readout_sign.replay to normalize
+and check both actual tails. Each first trial exceeded movement after
+normalization. Shrinking search bands by a fraction 1e−6 and reserving
+1e−11 of L1 movement gave six feasible trials. All original constraints
+remain in force. The largest bracket width is below 9.44e−17 K.
+
+| θ | Limit (K) | Outward rounded minimum bracket (K) |
+|---|---|---|
+| .004 | 1e−10 | [−2.479538, −2.479536] × 10⁻¹⁰ |
+| .032 | 1e−12 | [−3.38448, −3.38432] × 10⁻¹³ |
+
+第一项出现强反号。第二项存在负值，但其绝对值达不到 1e−12 K。
+可排除超过该阈值的反号，不能确认正号。四项相邻预算复验与旧判据
+一致。保留原两项未决记录。结论仅适用于固定表和所列热源支撑，
+不包含构表舍入或真实测量误差。
