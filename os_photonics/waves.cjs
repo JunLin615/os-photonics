@@ -88,6 +88,94 @@ function direction(j, count, step, lambda) {
   return order / count * (lambda / step);
 }
 
+// Mean of exp(i (kx_i-kx_j) x) over an interval. Keep signed order
+// differences, which can exceed the Nyquist order of the sampled field.
+function interval(n, pitch, center, size) {
+  const period = n * pitch;
+  if (!Number.isFinite(period) || !(size > 0 && size <= period) || !Number.isFinite(center)) {
+    throw Error('rectangle must have finite center and positive size within one period');
+  }
+  const order = j => 2*j < n ? j : j-n;
+  return grid(n,n,(j,i) => {
+    const delta = order(i)-order(j);
+    if (!delta) return [1,0];
+    if (size === period) return [0,0];
+    const a = Math.PI * delta * (size/period);
+    const b = tau * delta * ((center%period)/period);
+    const sinc = a ? Math.sin(a)/a : 1;
+    return [sinc*Math.cos(b),sinc*Math.sin(b)];
+  });
+}
+
+const plus = ([a,b],[c,d]) => [a+c,b+d];
+const minus = ([a,b],[c,d]) => [a-c,b-d];
+const times = ([a,b],s) => [a*s,b*s];
+const correlation = (e,[a,b]) => product(e,[a,-b]);
+
+// Apply the separable window to one electric component before pairing
+// with the conjugated magnetic spectrum. No sampled intensity products.
+function average(E,H,X,Y) {
+  const h = E.length, w = E[0].length;
+  const across = grid(h,w,(y,x) =>
+    X[x].reduce((s,v,i) => plus(s,product(v,E[y][i])),[0,0]));
+  let total = [0,0];
+  for (let y=0;y<h;y++) for (let x=0;x<w;x++) {
+    const value = Y[y].reduce((s,v,j) => plus(s,product(v,across[j][x])),[0,0]);
+    total = plus(total,correlation(value,H[y][x]));
+  }
+  return total;
+}
+
+function vectorFlux(options, spectra, result, lambda, n, dx, dy, flux) {
+  const {field_unit_v_m:unit, rectangle_nm:rect} = options ?? {};
+  if (!(Number.isFinite(unit) && unit>0)) throw Error('positive field_unit_v_m required');
+  const [a,b,c] = spectra, h = a.length, w = a[0].length;
+  const admittance = n / 376.730313;
+  const magnetic = [0,1,2].map(() => grid(h,w,() => [0,0]));
+  for (let y=0;y<h;y++) for (let x=0;x<w;x++) {
+    const u = direction(x,w,dx,lambda), v = direction(y,h,dy,lambda);
+    const q = 1-u*u-v*v;
+    const s = Math.abs(q)<1e-14 ? 0 : Math.sqrt(Math.abs(q));
+    const kz = q<0 ? [0,s] : [s,0];
+    const ex = a[y][x], ey = b[y][x], ez = c[y][x];
+    // H = (n/Z0) khat x E, including complex kz for evanescent bins.
+    magnetic[0][y][x] = times(minus(times(ez,v),product(kz,ey)),unit*admittance);
+    magnetic[1][y][x] = times(minus(product(kz,ex),times(ez,u)),unit*admittance);
+    magnetic[2][y][x] = times(minus(times(ey,u),times(ex,v)),unit*admittance);
+  }
+  const E = [result.ex,result.ey,result.ez], H = magnetic.map(z => transform(z,true));
+  for (const values of H) checkGrid(values,h,w);
+  const h_a_m = grid(h,w,(y,x) => H.map(component => component[y][x]));
+  let sum = [0,0];
+  const complex_flux_w_m2 = grid(h,w,(y,x) => [0,1,2].map(l => {
+    const j = (l+1)%3, k = (l+2)%3;
+    const term = (a,b) => correlation(E[a][y][x],H[b][y][x]);
+    const z = times(minus(term(j,k),term(k,j)),unit/2);
+    if (!z.every(Number.isFinite)) throw Error('flux overflow');
+    if (l===2) sum = plus(sum,z);
+    return z;
+  }));
+  const area = dx*dy*1e-18;
+  const cell_flux_w = times(sum,area);
+  const forward_w = unit*unit*admittance*flux*area*w*h/2;
+  const closure_w = cell_flux_w[0]-forward_w;
+  const out = {h_a_m,complex_flux_w_m2,cell_flux_w,forward_w,closure_w};
+  if (rect !== undefined) {
+    const {center,size} = rect ?? {};
+    if (![center,size].every(v=>Array.isArray(v)&&v.length===2&&v.every(Number.isFinite))) {
+      throw Error('rectangle_nm needs center and size pairs');
+    }
+    const X = interval(w,dx,center[0],size[0]);
+    const Y = interval(h,dy,center[1],size[1]);
+    out.rectangle_flux_w = times(minus(average(a,magnetic[1],X,Y),average(b,magnetic[0],X,Y)),
+      unit*size[0]*size[1]*1e-18/2);
+  }
+  if (![...cell_flux_w,forward_w,closure_w,...(out.rectangle_flux_w??[])].every(Number.isFinite)) {
+    throw Error('integrated flux overflow');
+  }
+  return out;
+}
+
 module.exports = function waves(input) {
   const {wavelength_nm, n = 1, dx_nm, dy_nm, z_nm, field, ex, ey} = input;
   if (![wavelength_nm, n, dx_nm, dy_nm].every(v => Number.isFinite(v) && v > 0)
@@ -158,5 +246,9 @@ module.exports = function waves(input) {
   const result = vector ? {ex: transform(a, true), ey: transform(b, true), ez: transform(c, true)}
     : {field: transform(a, true)};
   for (const values of Object.values(result)) checkGrid(values, h, w);
+  if (input.vector_flux !== undefined) {
+    if (!vector) throw Error('vector_flux requires ex and ey');
+    result.vector_flux = vectorFlux(input.vector_flux,[a,b,c],result,lambda,n,dx_nm,dy_nm,flux);
+  }
   return {...result, diagnostics};
 };
