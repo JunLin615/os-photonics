@@ -446,3 +446,18 @@ a fixed finite point source, not a spatial continuum certificate.
 独立钟 P 的 216 项中，105 项有严格分离见证，99 项整区间达标，
 余下 12 项仍未决。数组从零开始编号。有限扫描找不到反例不能
 推出可辨识性。
+
+Run `python examples/heat_material_pairs.py < inscribed.jsonl > pairs.jsonl`
+then `python examples/heat_joint_hull.py pairs.jsonl < inscribed.jsonl`.
+The same training and retained parameter boxes give tighter forecasts
+using clock_hull.forecast. Apply the Bernstein ratio enclosure before
+scaling by the amplitude range in each box. This preserves the common
+offset in the numerator and finite gate denominator. One and eight
+panels both give 111/216 P within budget and 105 separated. The old
+99/216 Horner result remains reproducible. Q improves from 120/144 to
+132/144 with 12 unresolved. All targets stay covered. No separation
+bound exceeds its corresponding outer width. Rounding remains empirical.
+
+同框内按相同参数计算分子分母的 Bernstein 系数比，独立钟 P
+先前余下的 12 项全部收紧至预算内。共钟 Q 仍有 12 项未决。
+一段与八段计数相同，未作浮点严格证明。
