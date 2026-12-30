@@ -783,3 +783,33 @@ models, with no sign errors or coverage misses at either level.
 误用汇总互易也会使 640 项全不相容。逐对反演高档判定 67 和 64/160，
 已知亮度后加权判定 104 和 101，亮度误差界 10 ppm 时又各降至 32。
 权重须事先给定，未处理由同一计数估计权重引入的相关性。
+
+### Transfer of brightness error / 亮度偏差的传递
+
+Choose method="split_bound" before collecting data. It uses the same
+inputs as weighted. Write r for one original optical power ratio and
+δ for the relative error in its exchange brightness factor. After
+nominal brightness correction the optical ratio is
+(r+1+δ)/(1+(1+δ)r), so its departure from unity is bounded by
+
+    brightness_error |1−r| / (1+(1−brightness_error) r).
+
+Use lower and upper Poisson mean bounds for each reference observation,
+halving the per-tail risk to preserve the variance budget. Subtract
+dark intervals and divide by the gain prior to bound each r on this
+same event. The largest departure bounds the positive weighted mixture.
+Keep the original split-independent limit if the ratios cannot be
+bounded. Neither the weights nor the method are fitted from the counts.
+See `python -I benchmarks/line_transfer.py` for the
+[registered comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8232507559).
+
+At 10 ppm brightness uncertainty on the original draws, high decisions
+increase from 32 each to 104 and 101 of 160. With a new alternating
+1% brightness deviation they reach 100 and 99. At 10% both methods
+resolve 32 high and 31 low. All 3840 comparisons cover both force and
+power ratios with no resolved sign errors. These are repeated analyses
+of shared synthetic observations.
+
+用同次参考计数给分光比加双尾界，亮度误差界 10 ppm 时高档从各
+32 增至 104、101/160。交替实际偏差 1% 时高档为 100、99；
+10% 时两法高档各 32，低档各 31。全部为合成计数，未验证交换精度。
