@@ -5803,3 +5803,27 @@ unresolved here.
 800 mW 平台的比较时限缩至 112.938 µs。预热前后阶梯分别排除
 23/65、26/65，频率都是 9/13。0.07、0.0725、0.075、0.08 F0
 仍未决。仅固定十进数输入，未计实测和材料参数偏差。
+
+### Temporal refinement / 阶梯加密
+
+[Protocol I](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8234548729).
+Run `python -I tests/guided_timegrid_arb.py` and
+`python -I examples/guided_timegrid_arb.py`.
+The optional coupled flag bounds the product of real index and
+extinction coefficient at the **same** temperature. This product
+is concave in rise, so the smaller endpoint value suffices.
+For the sinusoid, steps divides the trough-to-stop interval.
+For the constant floor the step size remains τ/4.
+
+At 256 cells the coupled preheated ramp ending 1/8 cycle past
+crest excludes one of six frequencies at 24 steps and three at
+48 and 96 steps. At 64 cells only two are excluded at 48 steps.
+The finer 96-step comparison gives exits at steps 91, 93 and 95
+for .07, .0725 and .075 F0. The .08 case and both held .085 and
+.09 F0 remain unresolved. The time check compares elapsed_s to
+the reported fraction of the period independently.
+
+折射率实部与消光系数取同一温度，利用乘积对温升的凹性求下界。
+256 段预热后截至峰后 1/8 周期，24 步排除 1/6，48 和 96 步
+各排除 3/6。0.08 F0 以及两项留出 0.085、0.09 F0 仍未决。
+不推算越界后的实温，未计实测或材料参数误差。
