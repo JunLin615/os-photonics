@@ -1,5 +1,5 @@
 """Sphere force with an independent absolute forward/backward field pair."""
-from math import pi,fsum,isfinite
+from math import pi,fsum,isfinite,cos,radians
 from .slit_polar import nodes,_moment
 from .slit_response_matrix import _operator,_left
 from .complex_gain import _real,_pair
@@ -32,8 +32,10 @@ def _disk(d):
 
 def infer(*,source,wavelength_nm,irradiance_W_m2,counter,half_deg,readings,order,
           response,amplitude_tail,margin_N,forward,backward,gain_radius=0.,
-          residual_margin=0.):
+          residual_margin=0.,refinement="local"):
     """Point S1 poles in absolute units. Exact drive, fixed centers, sphere symmetry."""
+    if refinement not in ("uniform","modal","local"):
+        raise ValueError("expected uniform, modal or local response propagation")
     nodes(order)
     nodes(len(readings)-1)
     angles = [r["angle_deg"] for r in readings]
@@ -88,6 +90,31 @@ def infer(*,source,wavelength_nm,irradiance_W_m2,counter,half_deg,readings,order
         e = [r+variation for r in noise]+e[-2:]
         rem = defect*cap
         dc = [budget(w)+rem for w in D]
+        steps = 0
+        if refinement!="uniform":
+            # Every iterate is an outer bound. Stop even without convergence.
+            # The L1 error multiplies a single trigonometric polynomial
+            # on each slit. Bound that polynomial by its midpoint plus
+            # a derivative remainder, retaining a disk per coefficient.
+            local = []
+            if refinement=="local" and info["radius"] is not None:
+                lip = radians(half_deg)*fsum(m*abs(v) for m,v in enumerate(c))
+                local = [abs(sum(v*cos(radians(m*t)) for m,v in enumerate(c)))+lip
+                         for t in angles]
+            for steps in range(1,17):
+                modes_bound = [min(cap,abs(v)+d) for v,d in zip(c,dc)]
+                error = fsum(x*y for x,y in zip(modes_bound,info["mode_errors"]))
+                if local:
+                    spread = fsum(dc)
+                    proposed = [r+min(error,info["radius"]*(v+spread))
+                                for r,v in zip(noise,local)]
+                else:
+                    proposed = [r+error for r in noise]
+                updated = [min(x,y) for x,y in zip(e,proposed)]+e[-2:]
+                if updated==e:
+                    break
+                e = updated
+                dc = [budget(w)+rem for w in D]
         # Project the data into the left nullspace. For finite defect
         # (I-BD) B c_true is bounded by the row mass times defect*cap.
         excess = []
@@ -97,7 +124,8 @@ def infer(*,source,wavelength_nm,irradiance_W_m2,counter,half_deg,readings,order
         if not all(map(isfinite,excess)):
             raise ArithmeticError("unresolved projection")
         report[channel] = dict(inverse_defect=defect,visible_norm=norm,contraction=contraction,
-                               residual_excess=max(excess))
+                               residual_excess=max(excess),steps=steps,
+                               max_response_error=max(x-y for x,y in zip(e,noise)))
         if max(excess)>residual_margin:
             return dict(status="incompatible",channel=channel,reason="angular residual",
                         source=source,response=report)

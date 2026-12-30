@@ -2709,3 +2709,30 @@ all missed truth.
 覆盖 72/72。替换两角保持总角位数，仍需独立绝对通道，未匹配总光子数。
 前端点实部加 0.02 时拒绝 30/36，重遮挡低标度六例全漏真值，区间仍以
 数据相容为前提。
+
+Use `python benchmarks/slit_pixels.py --refine` to replay the
+[registered contraction study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227051089).
+The original pole comparisons above explicitly use `refinement="uniform"`.
+The new default `"local"` iterates up to 16 times. Each pass takes the
+smaller of the existing and updated outer bounds. For each L1 detector
+error, multiply its radius by a bound on the field over that slit.
+Use the nominal polynomial at the center, a half-width times a derivative
+bound and the sum of coefficient errors. Without an L1 radius use
+`"modal"` propagation, summing individual mode errors times coefficient
+bounds. Neither option requires convergence for validity.
+
+| Method | Force coverage | Sign | Max width (N) | Reject +0.02 | Reject ±0.005 real or imaginary |
+|---|---:|---:|---:|---:|---:|
+| uniform | 36/36 | 34/36 | 1.94e-22 | 30/36 | 0/24 |
+| modal | 36/36 | 36/36 | 5.03e-23 | 36/36 | 0/24 |
+| local | 36/36 | 36/36 | 2.59e-23 | 36/36 | 24/24 |
+
+The smaller offsets apply to the lowest pilot scale with four missing
+angles per side. All surviving biased intervals missed the independent
+truth. This tests specific offsets only. A passing residual test still
+does not establish feasibility.
+
+上表为附加两极时的同批合成复算。默认局部界用缝中心名义场、导数界和
+各系数误差之和限制整缝场幅，再乘响应 L1 误差。最多 16 轮，每次只保留
+更紧的有效外界。无 L1 半径时按逐模界传播。小偏移仅检验低标度重遮挡
+档，所有未拒绝的有偏区间均漏真值。特定偏移下拒绝成功不能证明相容性。
