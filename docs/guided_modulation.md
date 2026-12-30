@@ -7479,9 +7479,9 @@ impulse bound was exceeded at these samples.
 ### Rectangular pulse trains / 周期脉冲列
 
 [15D](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8237904742).
-Run `python -I examples/guided_periodic.py` and
-`python -I tests/guided_periodic.py` in the 15B environment.
-Use `guided_periodic.cycle` with the same material and bath as 15A.
+Run `python -I examples/guided_pulse_cycle.py` and
+`python -I tests/guided_pulse_cycle.py` in the 15B environment.
+Use `guided_pulse_cycle.cycle` with the same material and bath as 15A.
 The power is peak_mW over the first on_ns of each period_ns and
 zero otherwise. Compare periodic temperatures shifted by lag_ns
 (integer, either sign) and separately compare bath startup to the
