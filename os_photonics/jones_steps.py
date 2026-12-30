@@ -89,6 +89,13 @@ def _channel(row, chart, lag=Fraction(0), slack=0):
 def solve(*, source, channels, depth, max_boxes=4096, step_tangent_radius=0,
           lag_depth=16, max_lag_boxes=128):
     """Opposed x and y, equal magnitude, z mirror and rotation order >=3."""
+    return _solve(source=source, channels=channels, depth=depth, max_boxes=max_boxes,
+                  step_tangent_radius=step_tangent_radius, lag_depth=lag_depth,
+                  max_lag_boxes=max_lag_boxes)
+
+
+def _solve(*, source, channels, depth, max_boxes=4096, step_tangent_radius=0,
+           lag_depth=16, max_lag_boxes=128, extra=None):
     if (not isinstance(source, str) or not source.strip() or not channels
             or type(depth) is not int or depth < 0 or type(max_boxes) is not int or max_boxes < 1
             or len({r["quantity"] for r in channels}) != len(channels)):
@@ -101,6 +108,9 @@ def solve(*, source, channels, depth, max_boxes=4096, step_tangent_radius=0,
     def search(t, slack=0):
         charts = {s: [g for row in channels for g in _channel(row, s, t, slack)]
                   for s in (1, -1)}
+        if extra is not None:
+            for sign, groups in charts.items():
+                groups.extend(extra(sign))
         return _search(charts, source, depth, max_boxes)
 
     if not radius:
@@ -124,6 +134,49 @@ def solve(*, source, channels, depth, max_boxes=4096, step_tangent_radius=0,
     pending += len(stack)
     return dict(source=source, status="unresolved" if pending else "incompatible",
                 lag_boxes=count, pending_lag=pending)
+
+
+def force_sign(*, source, channels, force_values, force_errors, resolution_N, **limits):
+    """Infer the first exposure force direction without using its observed force.
+
+    Requires independently calibrated odd force and the other mirror
+    observables. Certification needs a joint witness and exclusion of
+    every force at or beyond the opposite side of the resolution band.
+    """
+    if any(r["quantity"] == "axial_N" for r in channels):
+        raise ValueError("hold out the force observations")
+    threshold = _number(resolution_N)
+    if threshold < 0 or len(force_values) != 4 or len(force_errors) != 4:
+        raise ValueError("need four quadratures and a nonnegative force floor")
+    coeff = []
+    for i, (y, e) in enumerate(zip(force_values, force_errors)):
+        value, radius = _number(y), _number(e)
+        if radius < 0:
+            raise ValueError("negative force calibration error")
+        if i % 2:
+            if abs(value) > radius:
+                return dict(source=source, status="incompatible", sign=None)
+        else:
+            center = value if i == 0 else -value
+            coeff.append((center-radius, center+radius))
+    lo, hi = max(x[0] for x in coeff), min(x[1] for x in coeff)
+    if lo > hi:
+        return dict(source=source, status="incompatible", sign=None)
+    result = solve(source=source, channels=channels, **limits)
+    if result["status"] != "compatible":
+        return dict(result, sign=None)
+    candidate = 1 if Fraction(result["cosine"])*lo > 0 else -1
+    cosine = Fraction(result["cosine"])
+    if min(candidate*cosine*v for v in (lo, hi)) <= threshold:
+        return dict(result, sign=0, reason="witness_inside_opposite_half_line")
+    # For each phase the minimum of signed A*cos(phi) over the
+    # calibrated A interval occurs at one endpoint.
+    def extra(s):
+        return [tuple(_scaled(-threshold, candidate*s*v, 0) for v in (lo, hi))]
+
+    opposite = _solve(source=source, channels=channels, extra=extra, **limits)
+    return dict(result, sign=candidate if opposite["status"] == "incompatible" else 0,
+                opposite=opposite)
 
 
 if __name__ == "__main__":

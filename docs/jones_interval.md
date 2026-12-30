@@ -179,3 +179,42 @@ No conclusion about actual clock or detector performance follows.
 两个合成延迟下，忽略偏差会误排全部 24 个原始输入。允许 r=1/64 后
 全部有解。双帧交换转矩时基本档排除 12/12，十倍档 8/12，另四个
 j=4 交换仍有共同解。未确认真实时钟或探测器精度。
+
+### Hidden first-frame force / 留出首帧轴力
+
+Use `os_photonics.jones_steps.force_sign` with the solve arguments
+except that channels must exclude axial_N. Supply force_values and
+force_errors for the four calibration phases, plus resolution_N. The
+force model is A cos φ. Intersect the 0 and reversed π readings and
+check that both remaining intervals contain zero. If a compatible
+phase witness and the amplitude interval imply a sign at that phase,
+search the entire phase and delay domain again for the opposite closed
+half-line, including the resolution band. Its exclusion is required
+to return a nonzero sign. The returned status refers to compatibility.
+A zero sign leaves direction undecided even for a compatible input.
+A null sign means no initial witness. This inference requires independent
+calibration errors and all mirror assumptions of jones_steps.
+
+首帧轴力模型为 A cos φ。只用四相轴力标定和其他通道的曝光读数，
+先求共同相位见证，再排除相反方向及零附近的整个闭半区。相容不
+代表方向唯一。方向 0 表示未决，空值表示未取得初始见证。
+
+Run `python -I tests/jones_hidden.py` and, after producing the two
+[input streams](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8233607253),
+run the final step with the standard library alone.
+
+```sh
+python benchmarks/jones_steps.py >steps.jsonl
+python benchmarks/jones_lag.py >lag.jsonl
+cat steps.jsonl lag.jsonl | python -I benchmarks/jones_hidden.py
+```
+
+At each error level 18 paired exposures include six first-frame forces
+above 1e−28 N. One frame resolves none. Two frames recover all six
+signs without calling the remaining twelve. These include repeated
+first phases across different delays. A correct sign here is conditional
+on force calibration and symmetry, with no new measurement.
+
+每档误差 18 个配对输入中，6 项首帧轴力超过判定门槛。单帧均不能
+定号，双帧恢复这 6 项方向，其余 12 项未决。不同延迟重复使用了
+部分首帧，结果依赖标定与对称性。
