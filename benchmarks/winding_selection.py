@@ -10,11 +10,11 @@ from voxel_jones import AXES, LIGHT, PHASE, SHIFT, continuum, voxel, score
 STUDY = [(3, -21), (4, 13)]
 
 
-def reference():
+def reference(study=STUDY):
     uniform = []
     refs = {0: continuum(0, 0, spectra=uniform)}
     gaps = {}
-    for j, angle in STUDY:
+    for j, angle in study:
         spectrum = []
         refs[j] = continuum(j, angle, spectra=spectrum)
         changes, omitted = [], []

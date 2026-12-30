@@ -1823,3 +1823,38 @@ Small forbidden power alone cannot check extinction phase.
 斜向网格的轴力。j=3 的 24 个可辨轴力方向全部相符，j=4 的轴力
 方向全未决。参考转矩分别仅 12、8 项能定号。原直接和匹配联合
 仍全败。禁戒通道功率小不能单独证明消光相位正确。
+
+### Reflection constraints / 相位镜射约束
+
+Use `os_photonics.green_jones.mirror_quadratures(samples, parity)` on
+the four phase rows before phase_bounds. For equal opposed x and
+exp(iφ)y inputs at the origin, reflecting z swaps propagation directions.
+Rotating both fields by 90 degrees and removing a common phase maps φ
+to π−φ. For rotation order ≥3 about z, the quadratic axial observables
+are invariant to this polarization rotation. Also require the material
+itself to be symmetric under z reflection. Axial force reverses sign.
+Axial torque is a pseudovector and keeps its axial component. Inward
+watts and summed power outside m=±1 are unchanged. Supply parity
+[-1, 1, 1, 1] in that order. This projects a model using supplied
+symmetry assumptions and cannot establish them from measured data.
+
+相同幅度的正向 x 和反向 exp(iφ)y 入射经 z 镜射互换传播方向，
+再把两束偏振同时旋转 90° 并去掉公共相位，等效于 φ→π−φ。
+要求材料关于 z=0 镜像对称并有至少三重轴向旋转对称。轴力变号，
+轴向力矩、净功率与非目标总功率不变。应在求区间前投影四相读数，
+不能凭投影后的吻合判断真实材料具有这两种对称性。
+
+Run `python -I tests/jones_reflection.py` for the negative control and
+`python benchmarks/jones_reflection.py` for the
+[registered check](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8233181634).
+
+The prior j=3,4 rows agree field by field on all 60 common records.
+With reflection their endpoint passes rise from 33/36 and 23/24 to
+36/36 and 24/24. Held j=−3 at 27° improves from 22/24 to 24/24.
+Only 24, 0 and 16 reference force signs resolve, respectively.
+This uses the same conditional one-sided projection and continuum
+uniform baseline. Direct dipole failures remain.
+
+原有 60 行共同字段全部一致，镜射后 j=3、4 端点分别通过 36/36、
+24/24。留出 j=−3 从 22/24 到 24/24。轴力方向分别只有 24、0、
+16 个可辨，仍依赖单向选择与连续基值，原体素失败不变。

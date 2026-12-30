@@ -20,14 +20,16 @@ CASES = [(0, 0), (1, 0), (2, 37), (3, -21)]
 def profile(p, j, angle):
     radius = np.linalg.norm(p, axis=-1)
     scale = .003*np.exp(-1j*j*np.deg2rad(angle)) if j else 0
+    if j < 0:
+        return N+scale*np.maximum(0, 2*radius-1)*(p[..., 0]-1j*p[..., 1])**abs(j)
     return N+scale*np.maximum(0, 2*radius-1)*(p[..., 0]+1j*p[..., 1])**j
 
 
-def continuum(j, angle, *, spectra=None):
+def continuum(j, angle, *, spectra=None, phases=PHASE):
     values, gap = [], []
-    for i, order in enumerate((13, 15) if j >= 3 else (10, 12)):
+    for i, order in enumerate((13, 15) if abs(j) >= 3 else (10, 12)):
         values.append([])
-        for phi in PHASE:
+        for phi in phases:
             waves = ([[0, 0, 1], [0, 0, -1]], [[1, 0, 0], [0, np.exp(1j*phi), 0]])
             a = solve(**LIGHT, order=order, polar=22+4*i, azimuth=45+8*i, radial=14+2*i,
                       shell_index=lambda p: profile(p, j, angle), radius_nm=R, core=N,
