@@ -14,6 +14,8 @@ with session() as run:
         assert result["status"] == "converged", result
         assert abs(result["background"]["balance_error"]) < 1e-12
         assert abs(result["flux_balance_error_nm"]) < 1e-7
+        if changes.get("extra_fill"):
+            print("Extra band",pol,20/n,result["iterations"],result["relative_residual"])
         return result["flux_scattering_nm"], result["absorption_nm"]
 
     def integral(n, pol, gap=0):
@@ -32,6 +34,12 @@ with session() as run:
             print("Supported strip",pol,20/n,fd,vi)
         assert differences[1] < differences[0]
         assert differences[1] < (.0002 if pol=="TE" else .009)
+        check = lattice(2,pol,extra_fill=True)
+        assert max(abs(a-b) for a,b in zip(check,fd)) < 1e-7
+        fine = lattice(4,pol,extra_fill=True)
+        independent = integral(4,pol)
+        print("Supported fine",pol,fine,independent)
+        assert max(abs(a-b) for a,b in zip(fine,independent)) < .006
         wide = lattice(1,pol,pml=15)
         padded = lattice(1,pol,pad=9)
         print("Boundary checks",pol,lattice(1,pol),wide,padded)

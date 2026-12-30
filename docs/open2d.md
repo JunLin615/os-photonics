@@ -482,3 +482,26 @@ with the square TM rule.
 和留白。TM 细网格吸收宽度仍相差约 0.00789 nm。5 nm 网格的两种偏振在
 默认 500 次迭代内均未达标，不能据此推断连续极限。空基底的散射与吸收应
 为零。条纹与基底相隔 30 nm 时再核对镜面对称入射。以上均为合成算例。
+
+### Optional factor fill / 可选预条件器
+
+Set `extra_fill=True` in Python (`true` in JSON) to retain one additional
+band in the complex symmetric incomplete LDLᵀ factor. Eliminating a cell
+connects its right and lower neighbors. Keep this coupling and its
+subsequent updates to the horizontal band. The original five-point matrix
+is unchanged. BiCGStab tests the final residual against that original
+matrix. The option uses two extra complex arrays over the grid and may
+still encounter small pivots or fail to converge.
+
+For the touching strip the 10 nm check compares both choices at fixed
+resolution. With fill the previously unresolved 5 nm case converges in
+212 TE and 183 TM iterations in the V8 replay (relative residuals below
+1e−8). The widths in nm are
+
+| Wave | Finite differences S, A | Integral equation S, A |
+|---|---|---|
+| TE | 0.240269, 0.179883 | 0.240603, 0.179836 |
+| TM | 0.130092, 0.132220 | 0.128112, 0.129688 |
+
+即使线性系统已收敛，TE 散射宽度的两法差异相较 10 nm 反而增大。
+TM 吸收宽度差降至约 0.00253 nm。仍需独立判断边界截断与格距误差。
