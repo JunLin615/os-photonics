@@ -6,7 +6,7 @@ from os_photonics.thermal_modes import _matrix
 from os_photonics.source_margin import bracket
 
 
-def audit(pair, weights, axis, n, source, centers, deposited, obs, bands, limit, valid):
+def audit(pair, weights, axis, n, source, centers, deposited, obs, bands, limit, valid, replay=None):
     if limit is not None or n == 4:
         return None
     p = np.asarray(deposited)
@@ -30,6 +30,8 @@ def audit(pair, weights, axis, n, source, centers, deposited, obs, bands, limit,
             out = physics(dict(kind="thermal", grid=grid))
             basis = project(**dict(BOX, modes=HELD), points_m=centers, power_W=p)["basis"]
             actual = (np.array(out["temperature_K"])-BATH)@basis[:, use]/len(p)
+            if replay is not None:
+                row["replay"] = replay(grid, out, truth[use], use, basis[:, use], actual)
             row.update(physics_K=actual.tolist(), physics_error=max(abs(actual/truth[use]-1)))
         result[name] = row
     return dict(pair=pair, weights=[[c.real, c.imag] for c in weights], axis=axis, n=n,
