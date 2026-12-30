@@ -6,6 +6,7 @@ const kernels = {
   portmesh: () => require("./portmesh.cjs"),
   crossedgap: () => require("./crossedgap.cjs"),
   cubereceiver: () => require("./cubereceiver.cjs"),
+  array_patch: () => require("./array_patch.cjs"),
   cubewave: () => require("./cubewave.cjs"),
   crossedports: () => require("./crossedports.cjs"),
   portplane: () => require("./portplane.cjs"),

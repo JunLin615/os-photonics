@@ -381,6 +381,11 @@ module.exports = {
     "description": "Finite coherent receiver for full cubes / 完整立方格远区相干接收",
     "guide": "docs/cubereceiver.md"
   },
+  "array_patch": {
+    "group": "Scattering / 散射",
+    "description": "Finite patch and periodic absorption / 有限阵列与周期单元吸收",
+    "guide": "docs/array_patch.md"
+  },
   "cubewave": {
     "group": "Scattering / 散射",
     "description": "Galerkin scattering by complete cubes / 完整立方格体积分散射",
