@@ -3016,3 +3016,37 @@ These are synthetic diagnostics, without a yield estimate.
 每组额外参考净剂量固定，按已知响应系数绝对值预选四帧，平局取原顺序。
 96 项均覆盖真值，按权重、偶数时刻和全部减半剂量分别 30、28、16 项
 同时达标。暗场采集次数不同，信号剂量相同不代表耗时相同。
+
+### Relative pilot transfer / 参考与样品相对增益
+
+Each gain_guard standard may specify gain_factor=[l,h] with
+0 < l ≤ h. This constrains the pilot gain divided by the concurrent
+science gain. The simultaneous_gain flag asserts the stated relationship,
+with unity assumed when gain_factor is omitted. If the measured odds
+and share specification bound the pilot gain by [a,b], intersect
+[a/h,b/l] with the science gain prior. Different pilots can take
+different factors. These are external calibration conditions with
+no extra count budget.
+
+Run `python benchmarks/guard_factor.py` for the
+[registered replay](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8237577324).
+Reuse the 96 synthetic observations above. Each entry gives the number
+of positive lower bounds with width below 100 µW out of 32, followed by
+the largest width in µW across those 32 cases.
+
+| Factor radius (ppm) | Weight | Even | All |
+|---|---|---|---|
+| 0 | 30 / 31.05 | 28 / 89.14 | 16 / 22.54 |
+| 10 | 22 / 31.79 | 24 / 89.38 | 16 / 23.36 |
+| 100 | 0 / 38.51 | 16 / 91.59 | 16 / 30.72 |
+| 1000 | 0 / 105.73 | 0 / 113.65 | 0 / 104.43 |
+
+All 384 moment boxes cover the synthetic truth and the power intervals
+nest as the radius grows. Only the allowed uncertainty changes. The
+generated pilot and science gains remain equal.
+
+每项参考的 gain_factor 是同时刻参考与样品增益之比，默认取 1。
+表中每格为 32 项中联合达标数和最大区间宽度（µW）。仅放宽外部标定
+条件，复用原计数。半径 10 ppm 时偶数时刻方案达标数已超过权重方案，
+100 ppm 时权重方案虽全部满足宽度要求，却无一能确认为正。此处未模拟
+真实增益差的分布，也没有实测标定或等时长比较。

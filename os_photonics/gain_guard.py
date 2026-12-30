@@ -46,13 +46,20 @@ def solve(*, measurement, standards, simultaneous_gain, independent_standards):
         lo, hi = _interval(by_id[key]["gain"])
         if p == 1 or q == 0:
             return dict(status="gain_mismatch", frame_id=key)
-        lo = max(lo, p*(1-b)/((1-p)*b))
+        # Pilot ratio gain is the concurrent science gain times a
+        # separately bounded transfer factor. It may vary across rows.
+        left, right = _interval(pilot.get("gain_factor", [1, 1]))
+        if left <= 0:
+            raise ValueError("standard transfer factors must be positive")
+        lo = max(lo, p*(1-b)/((1-p)*b*right))
         if q < 1:
-            hi = min(hi, q*(1-a)/((1-q)*a))
+            hi = min(hi, q*(1-a)/((1-q)*a*left))
         if lo > hi:
             return dict(status="gain_mismatch", frame_id=key)
         by_id[key]["gain"] = _span([lo, hi])
         checked[key] = dict(id=pilot["id"], gain=by_id[key]["gain"], counts=dark.describe())
+        if "gain_factor" in pilot:
+            checked[key]["gain_factor"] = pilot["gain_factor"]
     # Use a downward-rounded family allocation for the main frames.
     main = _span([risk/2])[0]
     result = moments(**dict(measurement, frames=list(by_id.values()), risk=main))
