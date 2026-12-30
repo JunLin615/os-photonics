@@ -1592,3 +1592,32 @@ generating spectrum.
 沿用原力门槛。示例中新两谱的判别难度远高于原端点，重复
 65536 次的最坏侧错误下界仍超过 8%。这是可行域内的合成反例，
 不代表生成谱实际接近零力。
+
+### Spectra with exactly equal moments / 严格等矩的光谱
+
+Run `python -I tests/line_metamer.py` then
+`python -I benchmarks/line_metamer.py < paired.jsonl > equal.jsonl`.
+The [registered search](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234200537)
+uses the same paired stream as the mixture study. For each reversing
+profile choose a power mixture near its force zero. On any five
+distinct normalized wavelengths tᵢ change their masses in proportion
+to 1/∏ⱼ≠ᵢ(tᵢ−tⱼ). These coefficients annihilate every polynomial
+through degree three by the leading coefficient of the Lagrange
+interpolant. Take each feasible step up to the first zero mass.
+`os_photonics.line_metamer.alternatives` yields the input and such
+endpoints with exact rational checks, here adding ±.001 as optional
+positions. No lower bound on spectral line spacing is assumed.
+
+The benchmark checks both extrema against the same six mean signals
+before adding the identical backgrounds. Thus independent Poisson
+counts have identical joint laws at every dose multiplier under this
+monitor model. Evaluate each atom with the same broadened kernel and
+224-bit force enclosure as before. The first example spans
+−2.11×10⁻³⁰ to +4.86×10⁻²⁵ N. The low end misses the negative
+threshold. These extrema cover only the enumerated steps. A failed
+search cannot exclude other pairs.
+
+在五个不同波长上按拉格朗日插值最高次系数调整功率，保持零到
+三阶矩严格不变。共用同一标定时，六臂信号和暗场均值分别相同。
+只对枚举的可行步长比较力。第一例负端仍未达原阈值，不能据此
+排除其他反号谱对。
