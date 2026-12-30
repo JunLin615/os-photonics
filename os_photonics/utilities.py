@@ -17,6 +17,14 @@ def _records():
     force = json.loads(resources.files("os_photonics").joinpath(
         "slit_force_example.json").read_text(encoding="utf8"))
     return {
+        "shell_study": ("compare","vector_shell",dict(
+            source="synthetic non-axisymmetric shell", radius_nm=142.08, wavelength_nm=532,
+            core=[1.5,.01], harmonics=[dict(order=1,amplitude=[.003,0],angle_deg=0)],
+            beam=dict(spin=1,counter=[0,1],irradiance_W_m2=1000),
+            coarse=dict(order=8,radial=10,polar=16,azimuth=33),
+            fine=dict(order=10,radial=14,polar=22,azimuth=45),
+            limits=dict(force_N=1e-28,torque_Nm=1e-33,net_W=1e-18,heat_W=1e-18,
+                        mode_l1_W=1e-20,balance_W=1e-18))),
         "slit_reference": ("calibrate","radialsphere",_reference_example()),
         "slit_monitor": ("solve","radialsphere",_monitor_example(force["study"])),
         "slit_counts": ("infer","radialsphere",_counts_example(force["study"])),
@@ -101,6 +109,7 @@ def guide(name=None):
     records = _records()
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
                         requires_node=key in ("standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor")) for key,(fn,file,_) in records.items()}
+    catalog["shell_study"]["requires_python_packages"] = ["numpy", "scipy>=1.15"]
     if name is None:
         return catalog
     if not isinstance(name,str) or name not in catalog:

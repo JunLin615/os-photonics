@@ -146,7 +146,7 @@ or [pixel shifts](docs/pupil_shift.md), [analyzer counts and shared
 Stokes state](docs/res2.md), or [complex receiver calibration](docs/radialsphere.md).
 
 ```sh
-for name in sector_pupil pupil_shift analyzer_counts analyzer_state complex_gain slit_replay
+for name in sector_pupil pupil_shift analyzer_counts analyzer_state complex_gain slit_replay shell_study
 do
     python -m os_photonics --python-example "$name" | python -m "os_photonics.$name"
 done
