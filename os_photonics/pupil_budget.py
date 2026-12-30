@@ -36,7 +36,7 @@ def _merge(rows):
 
 def compare(*, design, assessment, source, common, independent, fwhm_nm=(0, 0),
             panels=1, spectral_panels=4, cutoff_sigma=4, reading_family=None,
-            transfer_method="disk"):
+            transfer_method="disk", subtiles=(1,1)):
     """One common factor in [-1,1], plus independent symmetric radii."""
     if not isinstance(source, str) or not source.strip() or type(panels) is not int or panels < 1:
         raise ValueError("declare calibration provenance and a positive panel count")
@@ -76,7 +76,8 @@ def compare(*, design, assessment, source, common, independent, fwhm_nm=(0, 0),
         if key not in cache:
             cache[key] = monitor.transfer(source=source, center_nm=band, fwhm_nm=linewidth,
                                           scale_range=scales, spectral_panels=spectral_panels,
-                                          cutoff_sigma=cutoff_sigma, transfer_method=transfer_method)
+                                          cutoff_sigma=cutoff_sigma, transfer_method=transfer_method,
+                                          subtiles=subtiles)
         return cache[key]
 
     def registration(interval, coupled):

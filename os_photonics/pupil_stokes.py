@@ -1,5 +1,5 @@
 """Common lab-frame Stokes constraints across a partially monitored high-NA pupil."""
-from copy import deepcopy
+from copy import copy, deepcopy
 from fractions import Fraction as F
 import json
 import math
@@ -104,12 +104,15 @@ class SharedMonitor(_Monitor):
             cells, watts, bounds, _ = _prepare(stack, rows, target_nm, tiles, angle_panels)
             pair.append(bounds)
         self._film = list(zip(watts, *pair[0], *pair[1]))
+        self._watts = watts
+        self._analysis_cells = cells
+        self._parts = 1
         # Choose patterns once without any knowledge of source state.
         unpolarized = [[(s+p)/2 for s, p in zip(a, b)] for a, b in zip(*pair)]
         return cells, watts, unpolarized
 
     def transfer(self, *, source, center_nm, fwhm_nm, scale_range=(1, 1),
-                 spectral_panels=8, cutoff_sigma=4, transfer_method="disk"):
+                 spectral_panels=8, cutoff_sigma=4, transfer_method="disk", subtiles=(1,1)):
         """Reuse the same monitor commands across a Gaussian wavelength distribution."""
         if not isinstance(source, str) or not source.strip():
             raise ValueError("declare the line shape and coating assumptions")
@@ -119,7 +122,16 @@ class SharedMonitor(_Monitor):
         leftover = 1-sum(w for _, _, w in bins)
         if not bins or not 0 <= leftover < 1:
             raise ValueError("unresolved Gaussian weights")
-        angles = [_angles(rect) for rect in self._cells]
+        if (not isinstance(subtiles,(list,tuple)) or len(subtiles) != 2 or
+                any(type(n) is not int or n < 1 for n in subtiles)):
+            raise ValueError("expected two positive target refinement factors")
+        nx,ny = subtiles
+        cells = []
+        for a,b,c,d in self._cells:
+            dx,dy = (b-a)/nx,(d-c)/ny
+            cells.extend((a+i*dx,a+(i+1)*dx,c+j*dy,c+(j+1)*dy)
+                         for j in range(ny) for i in range(nx))
+        angles = [_angles(rect) for rect in cells]
         keys = dict.fromkeys((pol, *pair) for pair in angles for pol in ("s", "p"))
         table = {key: [F(0), leftover] for key in keys}
         for lo, hi, mass in bins:
@@ -139,13 +151,18 @@ class SharedMonitor(_Monitor):
         # Sum s and p enclosures before projecting the single common
         # source state and optimizing the single shared stop.
         other = deepcopy(self)
-        other._film = [(row[0], *table[("s", *pair)], *table[("p", *pair)])
-                       for row, pair in zip(self._film, angles)]
+        other._parts = nx*ny
+        other._analysis_cells = cells
+        other._film = [(self._watts[i//other._parts]/other._parts,
+                        *table[("s", *pair)], *table[("p", *pair)])
+                       for i,pair in enumerate(angles)]
         other._metadata["transfer"] = dict(
             source=source, center_nm=tuple(center_nm), fwhm_nm=tuple(fwhm_nm),
             scale_range=tuple(scale_range), cutoff_sigma=cutoff_sigma,
             spectral_panels=spectral_panels, unassigned_fraction=float(leftover),
             core_nm=[bins[0][0], bins[-1][1]])
+        if other._parts > 1:
+            other._metadata["transfer"]["subtiles"] = tuple(subtiles)
         if transfer_method != "disk":
             other._metadata["transfer"]["transfer_method"] = transfer_method
         return other
@@ -154,12 +171,25 @@ class SharedMonitor(_Monitor):
         q, u = map(float, state)
         limit = _number(self._metadata["limit"])
         low, high = [], []
-        for cell, (w, s0, s1, p0, p1) in zip(self._cells, self._film):
+        for cell, (w, s0, s1, p0, p1) in zip(self._analysis_cells, self._film):
             values = [w*((1-f)*s+f*p-limit) for f in _p_fraction(cell, q, u)
                       for s in (s0, s1) for p in (p0, p1)]
             low.append(min(values))
             high.append(max(values))
         return low, high
+
+    def _estimate(self, envelopes, constraints, rx, ry, *, allocate=False):
+        if self._parts == 1:
+            return super()._estimate(envelopes, constraints, rx, ry, allocate=allocate)
+        # Design tiles retain their physical duty code. Only the power
+        # integration and jump bounds use the finer target partition.
+        model = copy(self)
+        model._cells = self._analysis_cells
+        def expand(values):
+            return [v/self._parts for v in values for _ in range(self._parts)]
+        model._areas = expand(self._areas)
+        finer = [(expand(capacities),lo,hi) for capacities,lo,hi in constraints]
+        return _Monitor._estimate(model,envelopes,finer,rx,ry,allocate=allocate)
 
     def known_mask(self, *, Q, U, keep):
         """Independently replay fixed tile means in target coordinates."""
@@ -170,8 +200,19 @@ class SharedMonitor(_Monitor):
         if len(means) != len(self._cells) or min(means) < 0 or max(means) > 1:
             raise ValueError("require one survival fraction per target tile")
         ranges = self._responses((q, u))
-        result = [_outward(sum(a*b for a, b in zip(side, means)), sign)
-                  for side, sign in zip(ranges, (-1, 1))]
+        result = []
+        for side,sign in zip(ranges,(-1,1)):
+            total = F(0)
+            for i,mean in enumerate(means):
+                # The known mean is for the original tile. An arbitrary
+                # mask may preferentially keep the most extreme subtiles.
+                ranked = sorted(side[i*self._parts:(i+1)*self._parts], reverse=sign > 0)
+                count = mean*self._parts
+                whole = int(count)
+                total += sum(ranked[:whole])
+                if whole < self._parts:
+                    total += (count-whole)*ranked[whole]
+            result.append(_outward(total,sign))
         return dict(self._metadata, Q=Q, U=U, residual_W=result)
 
     def assess(self, *, readings, calibration_source, chromatic_error, weight_error,

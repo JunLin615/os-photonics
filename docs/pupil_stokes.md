@@ -230,3 +230,53 @@ information that the pilot reading alone does not provide.
 
 For common calibration changes, see [registration budgets](pupil_budget.md).
 共模变化和额外配准误差分配参见[校准预算](pupil_budget.md)。
+
+## Refine the target without changing exposures / 固定曝光后细分目标
+
+Pass subtiles=[2,2] to SharedMonitor.transfer or the
+[calibration budget](pupil_budget.md) in Python or JSON. The two
+positive integers split each original rectangle along u and v.
+The default is [1,1]. Transfer always starts from the original
+recipe, including when called on an already transferred monitor.
+
+Keep each duty code, reading, weight tolerance and active pattern
+unchanged. Split area, incident power and weighted area capacity
+equally among that cell's children. Bound film power and local p
+share on each smaller rectangle. Optimize mask survival on those
+rectangles subject to the same total pilot observations, then bound
+translation using all fine edges. A known_mask input remains a mean
+for each **original** rectangle. For an upper bound sort its children
+by decreasing upper residual and fill that mean, taking one last
+fractional child if needed. Reverse the ordering for the lower
+bound. The mask need not be uniform within any parent.
+
+Run `python benchmarks/pupil_subtiles.py` with NumPy and Node.
+This revisits the unresolved [35° synthetic case](pupil_roll.md).
+Values are upper residuals in mW. Known fixes the actual Stokes
+state and the 95% mean in each tile. Aligned and shifted keep the
+full fitted region and monitor uncertainty, first with zero shift,
+then ±0.0001 along each axis. The monochromatic control uses nominal
+wavelength with zero linewidth. The other rows keep the full shared
+effective center and linewidth ranges.
+
+| Subtiles | Spectral bins | Known | Aligned | Shifted |
+|---|---:|---:|---:|---:|
+| 1×1 | mono | −.378 | +.660 | +.719 |
+| 1×1 | 2 | +2.354 | +3.469 | +3.541 |
+| 1×1 | 8 | +.878 | +1.951 | +2.014 |
+| 2×2 | mono | −1.282 | −.297 | −.232 |
+| 2×2 | 2 | +1.347 | +2.401 | +2.475 |
+| 2×2 | 8 | −.071 | +.944 | +1.012 |
+
+The shifted spectral decision remains unresolved. The changes in
+outer bounds are diagnostic and need not add linearly. Two 50%
+survival masks keeping opposite halves of every parent give
+−1.324 and −1.037 mW by direct monochromatic integration on a
+32×32 grid. The common parent-mean calculation encloses both
+in [−1.911,−.415] mW.
+
+subtiles 沿 u,v 等分原图案格子，不改变曝光或重选权值。子格平分
+面积、功率和监视容量，分别计算膜系、偏振与边界跳变。known_mask
+仍输入原格均值，在格内按余量排序分配可通过的面积。两种半格遮挡
+具有同一均值但光学功率不同。对 35° 例的事后复算显示，单色对照
+细分后可判，保留原光谱与全部拟合误差仍未决。原 2/3 结论不变。
