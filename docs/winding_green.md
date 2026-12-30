@@ -1531,6 +1531,23 @@ leave the Cartesian voxel errors unresolved.
 漏掉梯度时两个功率量仍全通过，轴力和转矩全失败，其中轴力
 4 窗反号。两种算法均使用球谐展开，不能据此消除体素法的误差。
 
+### Reference audit / 参考截断复核
+
+Generate oblique.jsonl using the two-oblique-frame benchmark below.
+Run `python benchmarks/jones_odd_audit.py <oblique.jsonl`.
+At 178/473 nm, raising the collocation order from 15 to 17
+(radial 18, polar 30, azimuth 61 at the higher order) changes
+extrema by at most 5.17e−34 N, 2.15e−41 Nm, 1.49e−25 W and
+3.05e−30 W. Vacuum integration at 2.4R with 32 by 65 nodes
+agrees for force, torque and net power within 5.75e−34 N,
+7.34e−41 Nm and 2.39e−24 W. The traction calculation uses
+the same solved fields and does not check individual sidebands.
+All 144 method-window outcomes remain unchanged.
+
+178/473 nm 留出将球壳迭代从 15 阶提到 17 阶，再以 2.4R 应力面
+复核轴力、转矩、净功率。应力面积分使用同一组已求场，不能
+独立验证各侧带。144 项判定未变，原反号仍存在。
+
 ### Polar gradient on Cartesian sites / 体素中的极向梯度
 
 [Endpoint transfer / 端点迁移](jones_gradient.md)
