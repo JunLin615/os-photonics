@@ -23,3 +23,9 @@ candidate = out["candidate"]
 assert abs(candidate["gain"]-1)<=.001 and abs(candidate["index"]-args[2])<=study["index_radius"]
 assert abs(candidate["radius_nm"]-142.08)<=.02 and abs(candidate["offset_deg"])<=.1
 assert max(out["residual"])<1e-5
+
+# At the forward pole S2 = S1, at the backward pole S2 = -S1.
+y = predict(*args,[[0],[180]],[1j,-1j],[[1],[2]],channel="S2",normalize=False)
+assert max(abs(y-[p[0]+1j*p[1],-2*(p[1]-1j*p[0])]))<1e-13
+null = predict(*args,[[30,30],[90,90]],[.5,.3j],[1,-1],normalize=False)
+assert max(abs(null))<1e-13
