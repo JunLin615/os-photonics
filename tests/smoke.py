@@ -1549,6 +1549,21 @@ weak["angle_deg"] = 37
 lossless = run_case(weak)["result"]["profile"]["layers"][0]
 assert all(v["absorption_per_nm"]==0 for v in lossless["planes"])
 
+weak["angle_deg"] = 0
+weak["layers"] = [dict(axis=[1,0,0], n_o=[2,1e-20], n_e=[2,1e-20], thickness_nm=2400)]
+weak["excitation"].update(integral=True, intervals=4)
+aliased = run_case(weak)["result"]["profile"]["layers"][0]
+assert abs(aliased["volume_A"]/(5*target)-1)<1e-10
+assert abs(aliased["depth_change"])<1e-10*target
+assert abs(aliased["integrated"]/aliased["volume_A"]-1.6)<1e-10
+print("Crystal standing wave",aliased["volume_A"],aliased["integrated"])
+tilt = json.loads('{"task":"oblique","wavelength_nm":600,"substrate_n":1,"layers":[{"bias_axis":[1,2,-3],"n_plus":[1.6,0.01],"n_minus":[1.5,0.04],"n_parallel":1.55,"thickness_nm":1425},{"axis":[1,-3,2],"n_e":1.5,"n_o":[1.6,0.05],"thickness_nm":500}],"excitation":{"source":"synthetic","fields":true,"intervals":16,"jones":[[0.7071067811865476,0],[0,0.7071067811865476]],"integral":true},"angle_deg":43}')
+for n in (4,64):
+    tilt["excitation"]["intervals"] = n
+    rows = run_case(tilt)["result"]["profile"]["layers"]
+    assert max(abs(row["volume_A"]-row["A"]) for row in rows)<1e-10
+    assert all(len(row["panel_A"])==n and min(row["panel_A"])>0 for row in rows)
+
 _worker_scope.close()
 
 from os_photonics.cubepolar import build, replay

@@ -195,3 +195,35 @@ numerical cancellation only.
 弱损耗时，先沿材料本征偏振投影电场，再对各分量的耗散求和。
 净通量相减得到的 A 可能受舍入误差支配。体积分仍受场求解与深度采样
 误差影响，尤其要检查强吸收分量中的微小串扰。
+
+### Standing waves between sampling planes / 采样面之间的驻波
+
+Set `excitation.integral=true` to add `panel_A` (fractions in each
+successive depth interval), their sum `volume_A`, and
+`simpson_error = integrated − volume_A` per profile layer. These are
+for one prescribed incident Jones vector. The sampled plane values
+are unchanged.
+
+On a short step with scaled generator infinity norm at most 1/2, map
+the four incoming port amplitudes to the loss channels at eight
+Gauss–Legendre nodes. Sum weighted conjugate products into a Hermitian
+form H. If L and R map the external incoming waves to the incoming
+waves of the left and right halves, doubling sends H to
+L† H L + R† H R. Evaluate the resulting form with the actual left
+forward and right backward waves of each panel. This avoids long
+transfer products. It adds fixed-size matrix operations per doubling.
+The short-step quadrature and floating-point propagator have finite
+accuracy. Check segmentation and independent flux where resolvable.
+Roundoff may affect a nearly null quadratic form.
+
+In air at 600 nm take 2400 nm of isotropic n=2+i 10⁻²⁰ at normal
+incidence. To leading order the internal fields are 3/4 forward and
+1/4 backward. Mean squared field is 5/8, while all five planes on a
+four-panel grid see unity. Both Simpson grids agree at 1.6 times the
+analytic fraction 20π 10⁻²⁰. The accumulated form gives 6.2831853
+× 10⁻¹⁹. A second installed check uses a tilted biased layer on an
+absorbing uniaxial layer at 43° and compares each integral with flux.
+
+取四个等宽区间，等距采样恰好全部落在驻波波腹，减半采样数也看不出
+误差。开启积分选项后，短段内先积耗散，再按散射组合关系逐段累积。
+返回各段吸收与总和。合成厚膜例中原采样结果高估 60%。

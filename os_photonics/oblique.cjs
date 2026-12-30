@@ -129,7 +129,31 @@ function inverse2([[a,b],[c,d]]) {
 
 // Virtual ports share a real admittance Y, so each artificial interface
 // cancels. Propagate the full tangential state only across a short step.
-function scattering(G,Y,diag) {
+const adjoint=A=>matrix(A[0].length,A.length,(i,j)=>[A[j][i][0],-A[j][i][1]])
+const pull=(H,B)=>mul(adjoint(B),mul(H,B))
+const zero2=matrix(2,2,()=>Z)
+const blocks=(A,B,C,D)=>[...A,...C].map((row,i)=>row.concat([...B,...D][i]))
+
+// Integral quadratic form on [left+,right-]. Eight-point Gauss on
+// ||step|| <= 1/2, then transport both inputs through every doubling.
+function shortLoss(step,X,{modes,ez,length,w}) {
+  const projection=modes.map(({weight,u})=>u.map(([a,b])=>scale([a,-b],Math.sqrt(weight))))
+  const E=mul(projection,[[O,Z,Z,Z],[Z,O,Z,Z],ez])
+  let H=matrix(4,4,()=>Z)
+  for(const [x,b] of [[.1834346424956498,.362683783378362],
+                      [.525532409916329,.3137066458778873],
+                      [.7966664774136267,.2223810344533745],
+                      [.9602898564975363,.1012285362903763]]) {
+    for(const sign of [-1,1]) {
+      const U=shortExp(map(step,z=>scale(z,(1+sign*x)/2)))
+      const V=mul(E,mul(U,X))
+      H=sum(H,map(mul(adjoint(V),V),z=>scale(z,Math.PI*b*length/w)))
+    }
+  }
+  return H
+}
+
+function scattering(G,Y,diag,loss) {
   const count=Math.max(0,Math.ceil(Math.log2(2*norm(G))));
   if (!(count<=32)) throw Error('unresolved phase scale');
   diag.layer_doublings.push(count);
@@ -147,11 +171,18 @@ function scattering(G,Y,diag) {
   let tb=inverse2(D);
   diag.max_feedback_condition=Math.max(diag.max_feedback_condition,condition(D,tb));
   let r=map(mul(tb,C),z=>scale(z,-1)), rb=mul(B,tb), t=sum(A,mul(B,r));
+  let form=loss&&shortLoss(step,mul(W,blocks(I,zero2,r,tb)),
+                           {...loss,length:loss.length*2**(-count)})
   for (let j=0;j<count;j++) {
     // Join identical two-ports. P and Q map left and right illumination
     // respectively to the forward wave at their common interface.
     const H=feedback(rb,r,diag);
     const P=mul(H,t), Q=mul(H,mul(rb,tb));
+    if(form) {
+      const left=blocks(I,zero2,mul(r,P),sum(tb,mul(r,Q)))
+      const right=blocks(P,Q,zero2,I)
+      form=sum(pull(form,left),pull(form,right))
+    }
     const nextR=sum(r,mul(tb,mul(r,P)));
     const nextTb=mul(tb,sum(tb,mul(r,Q)));
     rb=sum(rb,mul(t,Q));
@@ -159,7 +190,7 @@ function scattering(G,Y,diag) {
     r=nextR;
     tb=nextTb;
   }
-  return {r,rb,t,tb};
+  return {r,rb,t,tb,form};
 }
 
 function feedback(rb,r,diag) {
@@ -229,8 +260,8 @@ function oblique({wavelength_nm:w, angle_deg:angle=0, incident_n:n=1,
 
 // Unit incident normal power. Keep phase between the two incident
 // polarization columns throughout the backward and forward sweeps.
-function profile({source,jones,intervals:N=16,fields=false},{layers,w,incident,states,rho,diagnostics}) {
-  if(!(typeof fields==='boolean'&&typeof source==='string'&&source.trim()&&Array.isArray(jones)&&jones.length===2&&
+function profile({source,jones,intervals:N=16,fields=false,integral=false},{layers,w,incident,states,rho,diagnostics}) {
+  if(!(typeof fields==='boolean'&&typeof integral==='boolean'&&typeof source==='string'&&source.trim()&&Array.isArray(jones)&&jones.length===2&&
     jones.every(z=>Array.isArray(z)&&z.length===2&&z.every(Number.isFinite))&&
     Math.abs(jones.reduce((v,z)=>v+abs(z)**2,0)-1)<=1e-12&&
     Number.isInteger(N)&&N>=4&&N<=256&&N%4===0&&layers.length*N<=4096))
@@ -241,17 +272,21 @@ function profile({source,jones,intervals:N=16,fields=false},{layers,w,incident,s
   let top=0
   const rows=states.map(({G,ez},i)=>{
     const d=layers[i].thickness_nm
-    const step=scattering(map(G,z=>scale(z,1/N)),incident,{...diagnostics,layer_doublings:[]})
+    const modes=channels(layers[i],w)
+    const step=scattering(map(G,z=>scale(z,1/N)),incident,{...diagnostics,layer_doublings:[]},
+      integral?{modes,ez,length:d/N,w}:undefined)
     const load=[],forward=[]
     load[N]=rho[i+1]
     for(let j=N-1;j>=0;j--) {
       forward[j]=mul(feedback(step.rb,load[j+1],diagnostics),step.t)
       load[j]=sum(step.r,mul(step.tb,mul(load[j+1],forward[j])))
     }
-    const modes=channels(layers[i],w)
+    const panels=[]
     const planes=array(N+1,j=>{
+      const left=f
       if(j) f=mul(forward[j-1],f)
       const b=mul(load[j],f),xy=sum(f,b),g=mul(incident,minus(f,b))
+      if(j&&integral)panels.push(pull(step.form,[...left,...b])[0][0][0])
       const E=[...xy,...mul([ez],[...xy,...g])]
       let q=0
       const loss_field=[Z,Z,Z],loss_channels=[]
@@ -270,7 +305,10 @@ function profile({source,jones,intervals:N=16,fields=false},{layers,w,incident,s
       v+p.absorption_per_nm*(j===0||j===N?1:(j/stride)%2?4:2),0)*stride*d/(3*N)
     const integrated=integrate(1),A=planes[0].net-planes[N].net
     if(![integrated,A].every(Number.isFinite))throw Error('Unresolved layer profile')
-    return {planes,A,integrated,volume_error:integrated-A,depth_change:integrated-integrate(2),
+    const total=panels.reduce((a,b)=>a+b,0)
+    if(!Number.isFinite(total))throw Error('Unresolved integral')
+    const resolved=integral?{panel_A:panels,volume_A:total,simpson_error:integrated-total}:{}
+    return {...resolved,planes,A,integrated,volume_error:integrated-A,depth_change:integrated-integrate(2),
       load_error:norm(minus(load[0],rho[i]))}
   })
   const A=rows.reduce((s,v)=>s+v.A,0),T=power(f)-power(mul(rho.at(-1),f))
