@@ -64,20 +64,39 @@ def balanced_shift(device, windows, offset_s, *, source, pieces=16):
         rows.append(dict(shift_s=s,balanced_e=fsum(counts),quadrature_e=fsum(errors)))
     slopes = [tau/device["wavelength_nm"]*max(abs(x-y) for x,y in zip(left,right))/(b-a)
               for a,b,left,right in zip(times,times[1:],opd,opd[1:])]
-    bounds = []
+    bounds, chord = [], []
     for left,right in zip(rows,rows[1:]):
         l,r = left["shift_s"],right["shift_s"]
         def speed(t):
             return max((v for a,b,v in zip(times,times[1:],slopes)
                         if b>t+l and a<t+r), default=0.)
         gap = rate*(r-l)**2/8*fsum(abs(w)*speed(t) for t,w in edges.items())
+        chord.append(gap+max(left['quadrature_e'],right['quadrature_e']))
         bounds.append([min(q["balanced_e"]-q["quadrature_e"] for q in (left,right))-gap,
                        max(q["balanced_e"]+q["quadrature_e"] for q in (left,right))+gap])
     if not all(isfinite(v) for pair in bounds for v in pair):
         raise ValueError("unresolved count scale")
     return dict(status="bounded",source=source,clock=exposure["clock"],windows=windows,
-                offset_s=offset_s,samples=rows,bin_bounds_e=bounds,
+                offset_s=offset_s,samples=rows,bin_bounds_e=bounds,chord_error_e=chord,
                 balanced_e=[min(a for a,b in bounds),max(b for a,b in bounds)])
+
+
+def _clip_clock(vertices, x, y, limit):
+    """Clip (gain, gain * fraction) against x*g+y*g*f <= limit."""
+    result = []
+    if not vertices:
+        return result
+    for a,b in zip(vertices[-1:]+vertices[:-1],vertices):
+        va = x*a[0]+y*a[1]-limit
+        vb = x*b[0]+y*b[1]-limit
+        if not all(map(isfinite,(va,vb,va-vb))):
+            raise ValueError("unresolved calibration scale")
+        if (va>0) != (vb>0):
+            t = va/(va-vb)
+            result.append(((1-t)*a[0]+t*b[0],(1-t)*a[1]+t*b[1]))
+        if vb<=0:
+            result.append(b)
+    return result
 
 
 def clock_candidates(device, frames, offset_s, *, gain, bias_e, source, pieces=16):
@@ -109,31 +128,29 @@ def clock_candidates(device, frames, offset_s, *, gain, bias_e, source, pieces=1
     kept = []
     samples = predictions[0]["samples"]
     for k in range(pieces):
-        # b must exceed all lower lines and lie below all upper lines.
-        # For g positive and X in [L,H], y-e-gH <= b <= y+e-gL.
-        lower,upper = [(b0,0.)],[(b1,0.)]
+        # Let f be the shared fractional shift within this bin.
+        # A count lies within d of A + f*D. With u=g*f the common
+        # bias lies above y-e-g*(A+d)-u*D and below y+e-g*(A-d)-u*D.
+        lower,upper = [(b0,0.,0.)],[(b1,0.,0.)]
         for item,frame in zip(predictions,frames):
-            L,H = item["bin_bounds_e"][k]
+            left,right = item["samples"][k:k+2]
+            A = left["balanced_e"]
+            D = right["balanced_e"]-A
+            d = item["chord_error_e"][k]
             y,e = frame["balanced_e"],frame["error_e"]
-            lower.append((y-e,H))
-            upper.append((y+e,L))
-        lo,hi = g0,g1
-        for a,h in lower:
-            for b,l in upper:
-                rhs,coef = b-a,l-h
-                scale = max(1.,abs(a),abs(b),g1*abs(l),g1*abs(h))
-                if not all(map(isfinite,(rhs,coef,scale))):
-                    raise ValueError("unresolved calibration scale")
-                rhs += 1e-12*scale
-                if coef>0:
-                    hi = min(hi,rhs/coef)
-                elif coef<0:
-                    lo = max(lo,rhs/coef)
-                elif rhs<0:
-                    hi = 0.
-        if lo<=hi:
-            kept.append(dict(offset_s=[samples[k]["shift_s"],samples[k+1]["shift_s"]],
-                             gain=[lo,hi]))
+            lower.append((y-e,A+d,D))
+            upper.append((y+e,A-d,D))
+        region = [(g0,0.),(g1,0.),(g1,g1),(g0,g0)]
+        for a,h,m in lower:
+            for b,l,n in upper:
+                scale = max(1.,abs(a),abs(b),g1*abs(l),g1*abs(h),g1*abs(m),g1*abs(n))
+                region = _clip_clock(region,l-h,n-m,b-a+1e-12*scale)
+        if region:
+            left,right = samples[k]["shift_s"],samples[k+1]["shift_s"]
+            shifts = [left+(right-left)*(u/g) for g,u in region]
+            gains = [g for g,u in region]
+            kept.append(dict(bin_index=k,offset_s=[min(shifts),max(shifts)],
+                             gain=[min(gains),max(gains)]))
     return dict(status="possible" if kept else "inconsistent",source=source,
                 clock=device["exposure"]["clock"],frames=frames,gain=gain,bias_e=bias_e,
                 offset_s=offset_s,candidates=kept,

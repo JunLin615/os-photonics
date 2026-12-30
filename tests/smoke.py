@@ -1743,3 +1743,16 @@ bad = [frames[0],dict(frames[0],balanced_e=frames[0]["balanced_e"]+100.)]
 assert clock_candidates(timed,bad,**cal)["status"]=="inconsistent"
 assert clock_candidates(timed,[frames[0],dict(frames[1],saturated=True)],**cal)["status"]=="unresolved"
 print("Clock and gain",joint["candidates"])
+
+# Opposite shutters must cancel. Give them different within-bin
+# offsets. Each observation separately lies in its full bin range.
+mismatch = []
+for t,s in [(0,.062),(.5,.088)]:
+    y = 1000*(math.sin(math.tau*(t+.125+s))-math.sin(math.tau*(t+s)))/math.tau
+    mismatch.append(dict(window_s=[t,t+.125],balanced_e=y,error_e=.01,saturated=False))
+cross = clock_candidates(timed,mismatch,[.06,.09],source="synthetic independent clocks",
+                         gain=[1,1],bias_e=[0,0],pieces=1)
+for record,intervals in zip(mismatch,cross["predicted_e"]):
+    assert intervals[0][0]<record["balanced_e"]<intervals[0][1]
+assert cross["status"]=="inconsistent"
+assert max(a["offset_s"][1]-a["offset_s"][0] for a in joint["candidates"])<.01
