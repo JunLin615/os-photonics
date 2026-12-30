@@ -876,3 +876,32 @@ pairs covered per 160. No resolved sign error occurred.
 判定 30 与 25、高档各 32。仅按 ±0.03 s 在本样本也覆盖，却未包含
 真实曝光端点。完全忽略时刻偏差时，参考正向延后的一组高档力漏
 104/160。要求两臂输入功率成比例，未模拟相位监测的额外漂移。
+
+### Repeating the same gate / 同形曝光平移
+
+For a common translated gate supply translated_half_s=w and
+same_weights=true. Here support_s bounds uncertainty in **gate centers**.
+The normalized forward count weights including source variation and
+detector gain must have identical shape after translation in each line.
+The instantaneous log gain curvature bound C must cover the entire
+time interval including all shifted supports. The signal gain prior
+still applies at the effective exposure level.
+
+For log gain h, effective log gain H(t)=log ∫exp(h(t+u)) dP(u).
+Under weights tilted by exp(h), H″ is the average of h″ plus the
+variance of h′. The derivative h′ spans at most 2Cw, so its variance
+is at most C²w². Use C+C²w² in the center interpolation. This keeps
+log-linear gains log-linear for any fixed translated shape.
+Run `python -I benchmarks/line_translated.py` for the
+[registered comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8232642358).
+
+On the original draws, using recorded centers with ±0.001 s
+uncertainty and a common translated shape resolves 89 and 88 of 160
+high frames versus 32 each using the full support. On the distorted
+signal holdout, falsely assuming translation covers only 49 and 68
+high force pairs with either gain prior. The support model covers all.
+No resolved sign errors occurred despite the interval misses.
+
+相同的归一化正臂计数权重仅平移时，时刻记录误差 ±0.001 s 下高档
+判定 89 和 88/160。信号端点权重改为 0.9 和 0.1 后误用平移假设，
+高档力覆盖仅 49 和 68/160；保留全部支撑则均覆盖。

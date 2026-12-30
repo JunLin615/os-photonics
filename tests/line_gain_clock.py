@@ -35,3 +35,15 @@ for bad in (dict(support_s=[0, 1, 0]), dict(proportional=False), dict(fixed_per_
     except ValueError:
         continue
     raise AssertionError(bad)
+
+# Exactly log-linear gain keeps the same effective slope for any
+# common translated exposure, even when the exposure itself is long.
+shift = dict(gated, same_weights=True, translated_half_s=10)
+common, = timed_ratios(**args, calibration=shift)["ratios"]
+assert common.overlaps(z) and .9999 < common < 1.0001
+for bad in (dict(same_weights=False), dict(translated_half_s=-1)):
+    try:
+        timed_ratios(**args, calibration=dict(shift, **bad))
+    except ValueError:
+        continue
+    raise AssertionError(bad)
