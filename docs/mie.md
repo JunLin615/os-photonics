@@ -769,3 +769,64 @@ alone says nothing about uniqueness in the continuum model.
 导出两档力、力矩及功率的切比雪夫系数。插值多项式本身可证单调，
 但三节点估计在较窄邻域只有一组真实模型端点反号，且十端的力
 都未通过联合判据。此处检查解析模型，不涉及实测弱力。
+
+### Local continuum monotonicity / 连续模型局部单调性
+
+Run `python -I benchmarks/gradient_zero.py > zeros.jsonl` then
+`python -I benchmarks/gradient_secant.py < zeros.jsonl`. Use python-flint
+in a single thread. The API `os_photonics.force_curvature.bound`
+takes decimal strings or integers and returns Arb bounds. It assumes
+a passive isotropic sphere in vacuum, nonmagnetic material, a unit
+common lab polarization and reverse amplitude i. The force is axial.
+
+Let the complex index be n₀+d g with n₀=a+ib, |g|≤G=17/32 real.
+Take a complex d disk of radius r around any real point with |d|≤D.
+Write δ=G(D+r). Require a>δ and b>Gr. Then the permittivity has
+imaginary part at least η=2(a−δ)(b−Gr) and the susceptibility has
+magnitude at most C=(|n₀−1|+δ)(|n₀+1|+δ).
+
+The incident field and the same field with the reverse sign flipped
+both have squared L² norm 2V in the sphere of volume V. Their
+interference terms are odd along the beam axis. At every complex
+parameter in this disk the medium is still passive. With k in inverse
+nm and field normalized to unit incident amplitude, the optical
+theorem bounds absorption by extinction, hence
+
+    k η ‖E‖² ≤ k C √(2V) ‖E‖.
+
+Both the ordinary and the sign-flipped extinction integrals are
+therefore bounded in modulus by A=2kVC²/η in nm², even before
+taking the imaginary part. The latter integral gives the difference
+of the two extinction contributions. Scattering is at most A too.
+
+The field depends holomorphically on d. Locally the strictly lossy
+reference problem has a bounded outgoing inverse for polarization
+sources by the same work estimate. A sufficiently small change of
+permittivity gives a convergent Neumann series. Uniqueness joins these
+neighborhoods throughout the disk. Continue the real-axis imaginary
+part of an analytic function f by (f(z)−conj(f(conj(z))))/(2i).
+In the scattered first moment replace each squared modulus by
+f(z)conj(f(conj(z))). Cauchy–Schwarz and |cos θ|≤1 bound that
+continued moment by A. For forward irradiance I in W/m² this gives
+an analytic force bound M=2 A I 10⁻¹⁸/c. Cauchy's derivative estimate
+on the disk yields |F″|≤2M/r².
+
+For the secant over an interval of half-width h, the derivative
+differs from its interval average by at most h sup |F″|. This follows
+by averaging distances from any point to the interval. A larger
+absolute secant slope proves strict monotonicity. Also require both
+endpoint enclosures to exclude the weak range and have opposite
+signs for a unique interior zero.
+
+[Five frozen radii](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8232327106).
+Use D=0.004, r=0.012. Center each bracket on the nine-node prediction
+rounded to 12 places. Endpoint radial enclosures at orders 10 and 12
+overlap and exclude |F|≤1e−28 N for all 30 endpoints. All brackets
+have opposite signs. For h=1e−6 none of the five secants establishes
+uniqueness. At h=1e−8 and 1e−9 all five do. These are local results.
+Additional zeros outside the certified brackets have not been excluded.
+
+耗散上界约束复梯度圆盘内的散射和两束消光差，再由柯西估计得到
+实梯度力的二阶导数界。对五个半径，半宽 1e−6 虽有反号但割线无法
+证唯一。缩至 1e−8 和 1e−9 后各五个区间都能判局部唯一。仅对
+指定连续球模型成立，不能转为试验精度或一般体素误差界。
