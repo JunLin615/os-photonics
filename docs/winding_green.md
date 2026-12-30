@@ -1119,3 +1119,27 @@ The single-box 7/8 and earlier 2/8 results remain unchanged.
 只复核原未决正端及其负端对照。局部二阶展开各自限制备选时间参数，
 不移动标称读数。两端各四个子块全排除反号及弱值。该复核是针对已知
 难例的后续分析，并非新的盲测。原有支撑和固定表限制仍适用。
+
+### Internal profiles / 支撑内部密度
+
+Run `python examples/heat_profile.py < inscribed.jsonl` for registration
+8232254685. Keep each nominal reading on the original uniform support
+with width .008 in dimensionless time. A competing source may place
+a common fraction of every cube's power in a concentric cube with
+half the original side length, leaving the rest uniform on the full
+cube. Keep the L1 limit on total powers per site. This does not
+penalize rearrangement within a site.
+
+The training, detector and projection columns are affine in the common
+fraction. Test their two endpoint matrices with a single separator,
+retaining both 32-term tails. With training alone the other original
+endpoint still gives an opposite witness in all eight cases. With
+the twelve measurements and a 1e−12 K budget all eight exclude weak
+and opposite projections, including four twelve-cell holdouts. No
+additional witness search was needed. Directly shrinking the nominal
+sources without changing powers misses training and readout in all
+eight cases. Peak readout discrepancies are 2.34e−9 to 3.68e−9 K.
+
+各格热功率不变时，缩小均匀热源会改变观测。允许重新分配功率和改变
+全体格子共用的混合比例，仍能排除八个端点的反号及弱值。此处固定时钟，
+不覆盖各格独立混合、连续变化的立方体宽度或任意密度。
