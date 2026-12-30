@@ -171,3 +171,36 @@ joint passes overall. Its fixed-field control passed 0/30 jointly.
 四次矩在原方向从 12/18 增至 14/18，留出方向从 8/12 降至 6/12，
 梯度绝对值 .002 的六例全部失败。六次矩的实部最多越界 0.04616，
 即使保持被动也不能把数值参数当作实际配方。
+
+## Translation and nonzero sidebands / 横移与非零角模
+
+After installation run `python -I tests/modal_translation.py` and
+`OPENBLAS_NUM_THREADS=1 python benchmarks/graded_offset.py`.
+[Fixed settings](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8224554953).
+The same transverse displacement applies to the particle and grid. The
+illumination origin stays fixed. Both waves are uniform transversely, so
+multiply the full scattered field by exp(−ik s·offset) in direction s.
+Extinction at the two poles is unchanged. In the continuum the force is
+axial, giving no extra axial lever torque.
+
+For a single initial harmonic h, the Jacobi–Anger expansion gives a
+fraction J_(m−h)(k |offset| sin θ)² of each polar ring in mode m.
+Call os_photonics.modal_translation.translated_power with incident_order=h,
+distinct integer orders, wavelength_nm, transverse pair offset_nm,
+polar_cosines and ring_power_W including both quadrature weights.
+Orders outside the list are omitted. Multiple coherent initial modes
+need complex interference terms. Adding shifted powers would lose them.
+
+The independent radial solution supplies the ring powers. Both the R/2
+and held (0.6R,0.8R) shifts resolved on both orientations, gradients and
+all grids. For each shift the matched estimate passed 12/12 force,
+10/12 torque and 8/12 inward power absolute caps. Both voxel and matched
+predictions failed every summed non-target and modal L1 absolute cap,
+so joint passes were zero. Peak matched modal L1 was 2.99e−15 W rounded
+up. This is an origin effect on a symmetric body, without angular index
+variation.
+
+整体横移后，轴向力和轴向力矩的连续参考不变，非目标角模功率则不再为零。
+对单一初始角模用贝塞尔函数平方独立分配各极角环的功率。多个相干初始模态
+需要保留复数干涉。两组位移下，原体素和均匀背景差分的非目标总功率误差
+及逐模绝对误差和均为 0/12 达标，不能从轴向力表现推断角谱精度。
