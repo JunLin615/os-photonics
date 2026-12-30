@@ -3,6 +3,7 @@ import json
 import sys
 from flint import arb, ctx
 from os_photonics.line_segments import weight_box
+from os_photonics.line_readback import render_force
 from os_photonics.line_force import prepare
 
 
@@ -33,9 +34,9 @@ def study(stream):
 
             values = hull("force_N")
             imag = hull("imaginary")
-            signs = [1 if v > floor else -1 if v < -floor else 0 for v in values]
+            formatted, signs = render_force(values, floor)
             yield dict(pair=row["pair"], delta=row["delta"], draw=row["draw"], n=row["n"],
-                       half=row["half"], bounds=bounds, signs=signs, force_N=values, imaginary=imag,
+                       half=row["half"], bounds=bounds, signs=signs, force_N=formatted, imaginary=imag,
                        covered=all(v.contains(arb(t)) for v, t in zip(values, row["truth_N"])),
                        phase_covered=all(v.contains(arb(t)) for v, t in zip(imag, row["imaginary"])),
                        includes_swapped=all(v.contains(t) for v, t in zip(values, reverse)))

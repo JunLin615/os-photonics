@@ -3,6 +3,7 @@ import json
 from math import isfinite, ulp
 import sys
 from flint import arb, ctx
+from .line_readback import render_force
 from .probe_counts import pilot, infer
 from .standing_lines import dark_ratios, power_ratios, referenced_ratios, timed_ratios
 from .radial_enclosure import _real, enclose
@@ -165,9 +166,10 @@ def replay(*, basis, source, kind, power, phase, alpha, floor_N, bits=224, unit_
                           for (a, b), p, s in zip(row, ratios, factors)) for row in basis]
             if not all(v.is_finite() for v in values):
                 raise ArithmeticError("unresolved forces")
-            signs = [1 if v > floor else -1 if v < -floor else 0 for v in values]
+            more = unit_projection or fit is not power_ratios or "timing" in phase
+            formatted, signs = render_force(values, floor, more)
             status = "unresolved" if 0 in signs else "same" if signs[0] == signs[1] else "opposite"
-            return dict(status=status, signs=signs, force_N=render(values))
+            return dict(status=status, signs=signs, force_N=formatted)
 
         return dict(out, **evaluate(sine), assumed_i=evaluate([arb(1)]*len(sine)),
                     power_ratio=render(ratios), imaginary=render(sine))
