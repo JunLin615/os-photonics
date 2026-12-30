@@ -3,7 +3,7 @@ from cmath import exp
 from math import pi, sqrt
 
 from os_photonics import session
-from os_photonics.strip_diffraction import diffract, _hop, _rect_hop, heat_grid, heat_rectangle
+from os_photonics.strip_diffraction import diffract, _hop, _rect_hop, heat_grid, heat_rectangle, receive
 from os_photonics.strip_return import propagate
 
 
@@ -130,3 +130,33 @@ if __name__=="__main__":
                      for i,p in enumerate(grid["cell_W"]))/grid["total_W"]
             assert cy*(-1 if r is first else 1)>1e5
             print("Rectangular heat",grid["total_W"],cy,grid["moment_change_W_m"])
+
+        # Equal uncut watts at three wavelengths. Move only the pump in y.
+        stack = [dict(n=dict(source="synthetic D510",samples=[
+                     [500,n+.005,0],[550,n,0],[900,n-.02,0]]),
+                      thickness_nm=510/4/sqrt(n*n-.5)) for n in (2.15,1.45)*8]
+        plate = dict(source="synthetic D510",layers=stack,substrate_n=1.52,
+                     edge_nm=[-1e6,1e6],thickness_nm=500000.,slope_per_mm=.01,
+                     y_aperture=dict(edge_nm=[-300000.,300000.],cells=16,
+                                     waist_nm=140000.,center_nm=0.),
+                     cells=32,returns=6,sampling="cell")
+        rays = [dict(wavelength_nm=w,angle_deg=a,polarization=p,center_nm=c,
+                     waist_nm=300000.,power_W=power,qe=qe)
+                for w,a,p,c,power,qe in [(532,50,"p",-700000,1e-3,.8),
+                    (650,40,"s",-700000,.5e-3,.4),(650,40,"s",700000,.5e-3,.4),
+                    (800,45,"p",700000,1e-3,.2)]]
+        for nx,ny,pad in [(32,16,2),(64,16,2),(32,32,2),(32,16,4)]:
+            geometry = dict(plate,cells=nx,padding=pad,
+                            y_aperture=dict(plate["y_aperture"],cells=ny))
+            for offset in (0.,300000.):
+                report = receive(plate=geometry,run=run,target_nm=532,
+                                 detector_source="synthetic QE",
+                                 rays=[dict(rays[0],center_y_nm=offset)]+rays[1:])
+                lo,hi = report["primary_share"]["range"]
+                weights = [r["power_W"]*r["qe"]*r["wavelength_nm"]*row["response"]["T"]
+                           for r,row in zip(rays,report["rows"])]
+                assert lo<=weights[0]/sum(weights)<=hi
+                assert (hi<.08 if offset else lo>.08)
+                assert geometry["y_aperture"]["center_nm"]==0.
+                print("D510 rectangle",nx,ny,pad,offset,lo,hi,
+                      report["rows"][0]["response"]["missed"])
