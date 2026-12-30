@@ -41,6 +41,7 @@ def _records():
                         mode_l1_W=1e-20,balance_W=1e-18))),
         "slit_polar": ("infer","radialsphere",None),
         "slit_polar_counts": ("solve","radialsphere",None),
+        "slit_visible": ("compare","radialsphere",None),
         "slit_pair_force": ("compare","radialsphere",None),
         "slit_pole_ports": ("solve","radialsphere",None),
         "slit_counter": ("cycle","radialsphere",None),
@@ -169,7 +170,7 @@ def guide(name=None):
     """List entry points or read one bundled guide and a synthetic input."""
     records = _records()
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
-                        requires_node=key in ("standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force")) for key,(fn,file,_) in records.items()}
+                        requires_node=key in ("standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
     catalog["shell_study"]["requires_python_packages"] = ["numpy", "scipy>=1.15"]
     catalog["guided_return"]["requires_python_packages"] = ["numpy", "scipy"]
     if name is None:
@@ -189,6 +190,18 @@ def guide(name=None):
         if name=="slit_pair_force":
             example["family"] = json.loads(resources.files("os_photonics").joinpath(
                 "slit_counter_example.json").read_text(encoding="utf8"))
+    if name=="slit_visible":
+        pair = guide("slit_pair_force")["example"]
+        raw = pair["direct"]
+        visible = ("source","wavelength_nm","irradiance_W_m2","readings","pilots",
+                   "mask_monitor","drive","matched","stationary","ideal_steps",
+                   "independent_poisson","field_margin","half_deg")
+        annular = ("forward","backward","annuli_deg","ramps","legendre",
+                   "annular_power","field_margin")
+        def part(fields):
+            return dict(alpha=raw["alpha"]/2,**{k:raw[k] for k in fields})
+        example = dict(family=pair["family"],scans=[part(visible)],annuli=[part(annular)],
+                       alpha=.05,matched=True,gain_radius=.001,annular_radius=0.,error=.0001001)
     return dict(catalog[name],example=example,markdown=page.read_text(encoding="utf8"))
 
 

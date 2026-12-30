@@ -11,24 +11,90 @@ from .slit_family import _coefficients, _field
 from .slit_pole_ports import solve as read
 
 
+def _mixture(rows):
+    """Propose convex weights without SciPy. Always recheck original rows."""
+    def score(row):
+        b,p,q = row
+        return b-abs(p)-fsum(map(abs,q))
+    best = max(range(len(rows)),key=lambda i:score(rows[i]))
+    weights = [float(i==best) for i in range(len(rows))]
+    current = rows[best]
+    for _ in range(12):
+        b,p,q = current
+        x = 1 if p>0 else -1 if p<0 else 0
+        u = [v.conjugate()/abs(v) if v else 0j for v in q]
+        def linear(i):
+            a,r,d = rows[i]
+            return a-x*r-sum((w*v).real for w,v in zip(u,d))
+        k = max(range(len(rows)),key=linear)
+        a,r,d = rows[k]
+        def combine(t):
+            s = 1-t
+            return s*b+t*a,s*p+t*r,[s*y+t*z for y,z in zip(q,d)]
+        lo,hi = 0.,1.
+        for j in range(40):
+            l,h = (2*lo+hi)/3,(lo+2*hi)/3
+            if score(combine(l))>score(combine(h)):
+                hi = h
+            else:
+                lo = l
+        t = max((0.,.5,lo,hi,1.),key=lambda v:score(combine(v)))
+        if not t:
+            break
+        weights = [(1-t)*v for v in weights]
+        weights[k] += t
+        current = combine(t)
+    return weights
+
+
+def _votes(rows):
+    """Small problems can also average worst rows of projected subgradient steps."""
+    steps = 512
+    limit = max(abs(p)+sum(map(abs,q)) for b,p,q in rows)
+    h = (1+len(rows[0][2]))**.5/(steps**.5*limit) if limit else 0.
+    x = 0.
+    u = [0j]*len(rows[0][2])
+    weights = [0]*len(rows)
+    def violation(i):
+        b,p,q = rows[i]
+        return b-p*x-sum((w*v).real for w,v in zip(q,u))
+    for _ in range(steps):
+        k = max(range(len(rows)),key=violation)
+        weights[k] += 1
+        b,p,q = rows[k]
+        x = min(1.,max(-1.,x+h*p))
+        for i,w in enumerate(q):
+            u[i] += h*w.conjugate()
+            u[i] /= max(1.,abs(u[i]))
+    return weights
+
+
 def _bound(rows, phases):
     """Minimize max(b - p*x - Re(q*u)), |x|, |u| <= 1."""
-    from scipy.optimize import linprog
     # Each complex variable has its own unit disk. Keep sparse group tags
     # until the LP so unrelated transfers can vary independently.
     tags = sorted({tag for b,p,q,*extra in rows for tag in dict(extra)})
     rows = [(b,p,[q]+[dict(extra).get(tag,0j) for tag in tags]) for b,p,q,*extra in rows]
-    facets = [exp(2j*pi*i/phases) for i in range(phases)]
-    size = 2+2*(1+len(tags))
-    A = [[-p,*[t for z in q for t in (z.imag,-z.real)],-1] for b,p,q in rows]
-    for i in range(1,size-1,2):
-        for v in facets:
-            row = [0]*size
-            row[i:i+2] = [v.imag,v.real]
-            A.append(row)
-    result = linprog([0]*(size-1)+[1],A_ub=A,
-                     b_ub=[-b for b,p,q in rows]+[1]*(len(A)-len(rows)),
-                     bounds=[(-1,1)]+[(None,None)]*(size-1))
+    try:
+        from scipy.optimize import linprog
+    except ImportError:
+        weights = _mixture(rows)
+        success = False
+    else:
+        facets = [exp(2j*pi*i/phases) for i in range(phases)]
+        size = 2+2*(1+len(tags))
+        A = [[-p,*[t for z in q for t in (z.imag,-z.real)],-1] for b,p,q in rows]
+        for i in range(1,size-1,2):
+            for v in facets:
+                row = [0]*size
+                row[i:i+2] = [v.imag,v.real]
+                A.append(row)
+        result = linprog([0]*(size-1)+[1],A_ub=A,
+                         b_ub=[-b for b,p,q in rows]+[1]*(len(A)-len(rows)),
+                         bounds=[(-1,1)]+[(None,None)]*(size-1))
+        success = bool(result.success)
+        weights = ([max(0.,-float(w)) for w in result.ineqlin.marginals[:len(rows)]]
+                   if success else [])
     def replay(weights):
         def total(f):
             return fsum(w*f(b,p,q) for w,(b,p,q) in zip(weights,rows))
@@ -37,14 +103,14 @@ def _bound(rows, phases):
             score -= hypot(total(lambda b,p,q:q[i].real),total(lambda b,p,q:q[i].imag))
         return score/fsum(weights)
     lower = max(b-abs(p)-fsum(map(abs,q)) for b,p,q in rows)
-    if result.success:
-        weights = [max(0.,-float(w)) for w in result.ineqlin.marginals[:len(rows)]]
-        if any(weights):
-            lower = max(lower,replay(weights))
+    if any(weights):
+        lower = max(lower,replay(weights))
+    if not success and len(rows)<=128:
+        lower = max(lower,replay(_votes(rows)))
     if not isfinite(lower):
         raise ArithmeticError("invalid combined bound")
     return dict(status="excluded" if lower>0 else "unresolved",
-                signed_lower=lower,proposal=bool(result.success))
+                signed_lower=lower,proposal=success)
 
 
 def _planes(report, config, result, directions, pole_error, force_error, scale, gain=0., labels=None):

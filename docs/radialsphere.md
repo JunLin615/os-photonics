@@ -3631,3 +3631,32 @@ results under the chosen absolute normalization.
 无需反演极点。可见误差盘 .001 时两档渐变仅用可见数据都未决；
 环带样品传递严格或半径 .0001 时均可排除，.001 时联合未决。
 均匀对照均未排除。
+
+### Installed detector replay / 安装后探测器联合复算
+
+```sh
+python -I -m os_photonics --python-example slit_visible | python -I -m os_photonics.slit_visible
+python -I tests/slit_visible_installed.py
+```
+
+The [installed synthetic example](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228887748)
+reuses one high-scale graded acquisition from slit_pair_force. It
+requires Node. SciPy is optional for the common-sphere support tests.
+When SciPy is unavailable, the standard library proposes convex mixtures
+by line searches and also averages worst rows of projected steps on
+sets of up to 128 rows. Recompute support on the original disks for
+every proposal. `proposal` indicates success of the optional LP only.
+Different searches can produce different valid lower bounds. Read
+all subset scores because the search can be weaker on larger sets.
+
+At .001 visible gain radius both implementations left the visible
+pair unresolved and excluded the family using the exact-transfer
+annular data. The annular excess was 2.3783e−4 without SciPy and
+2.4489e−4 with SciPy. The raw data and physical error budget are
+identical. The separate fitting and synthetic generation scripts
+still require NumPy and SciPy.
+
+安装示例复用一组高档渐变球，需 Node。无 SciPy 时用标准库凸组合
+搜索，并在较小问题上加投影迭代；每组乘子都回到原盘复核。proposal
+只表示可选线性规划是否成功。两种实现仅可见角均未决，严格标定环带
+均排除。不同搜索下界可不同，应同时查看各子集。
