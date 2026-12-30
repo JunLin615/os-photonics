@@ -1998,3 +1998,25 @@ assert abs((hi-lo)/2-1e-9*factor)<1e-15
 assert predict(packet,[dict(observed[0],saturated=True)],"absorbed_W")["status"]=="unresolved"
 assert predict(packet,[dict(observed[0],value_W=.01)],"absorbed_W")["status"]=="inconsistent"
 print("Opposed predicted absorption W",[lo1,hi1],[lo,hi])
+
+from os_photonics.opposed import grid_change
+
+other = sample_opposed(dict(fixed,device=dict(fixed["device"],pml_cells=8)))
+full = grid_change(packet,other,"backward_W")
+conditional = grid_change(packet,other,"backward_W",observed)
+assert 2.72e-9<full["peak_absolute_W"]<2.74e-9
+low,high = conditional["change_W"]
+assert 1e-9<low<=1.15104e-9 and 1.15102e-9<=high<1.2e-9
+phase = full["moments"][1]
+device = dict(fixed,device=dict(fixed["device"],pml_cells=8))
+def at_peak(q):
+    return solve(dict(q,opposed_pupil=[dict(range_deg=[-45,45],amplitude=phase)]))["result"]
+witness = at_peak(device)["backward_out_W"]-at_peak(fixed)["backward_out_W"]
+assert abs(witness-full["peak_absolute_W"])<1e-13
+try:
+    grid_change(packet,dict(other,device=dict(device,power_W=2.)),"forward_W")
+except ValueError:
+    pass
+else:
+    raise AssertionError("different illumination for grid comparison")
+print("PML receiver change W",full["change_W"],conditional["change_W"])
