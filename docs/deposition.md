@@ -273,6 +273,30 @@ giving 86.510–86.729 mW. Both have the same spatial and spectral
 marginals. A wavelength-resolved image or equivalent independent
 information could distinguish them. Equal integrated power cannot.
 
+### Wavelength-selective pickup
+
+To constrain the preceding association, put this monitor inside spot_marginals:
+
+```json
+{"source":"synthetic calibrated image","wavelength_nm":600,"response":[0.9,0.1],
+ "range_W":[0.03,0.04],"simultaneous":true,"saturated":false}
+```
+
+Use calibrated equivalent watts for a reference upstream of the coating.
+The pickup responds only to the indicated line. Each response is the
+fixed collected fraction for one template, independent of polarization
+and angle at that line. Account for any splitting or gain in converting
+the readout to the beam's power scale. The pickup does not subtract
+power from the specified illumination. Out-of-band leakage or unknown
+spot-dependent gains would require new calibration bounds.
+
+If t is the power fraction of the 600 nm line on spot one, the reference
+is (0.1/3 + 0.8t) W in the 1 W example. At 30–40 mW, second-layer loss
+is at most 80.514 mW. At 290–300 mW it is at least 86.271 mW.
+400–420 mW exceeds even the attainable pickup maximum and returns
+incompatible. Inspect status before using a range. An unresolved
+transport optimization gives no conclusion.
+
 ### Surface loads / 表面节点载荷
 
 With both packages installed (Physics
