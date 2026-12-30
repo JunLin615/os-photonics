@@ -2448,3 +2448,108 @@ These bounds exclude feedback changes and strip averaging errors.
 体源峰值和支承衰减控制空间尾项。固定十六条带热源，两个频率的光程
 界从 32 阶起满足 1e−16 m，温度界在 32、64、128 阶均超过 0.01 K，
 256 阶最大 0.001691 K。未含反馈改变与条带平均误差。
+
+### Lateral periodic residual / 横向周期余量
+
+`guided_strip_tail.lateral_bound` compares a truncated center with
+the full periodic thermal map at fixed strip and layer counts. Sum
+the spatial tail for the prescribed power and the pump defect about
+the center propagated by the **full** thermal map. In each layer
+extend the largest strip error density uniformly to the whole face.
+The untruncated thermal impulse response is positive, so this uniform
+DC calculation bounds every strip. Apply the same majorization to
+the optical derivative row sums for a local contraction test. The
+returned path tail still refers only to the original power.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227797526).
+Run `python -I tests/guided_strip_tail.py` and
+`python examples/guided_lateral_bound.py`. At 16 strips, 512 residual
+phases and a 0.01 K radius both 128-mode trials remain unresolved
+despite a pump-only contribution below 1e−8 K. The 256-mode centers
+give bounds of 0.002565 and 0.002546 K. Refining to 512 modes and
+16 temporal orders changes sampled means by 0.000614 and 0.000610 K
+rounded up. The bounds cover all thermal cosine orders and temporal
+harmonics in the local strip model. They exclude rounding and variation
+within each optical cell.
+
+固定条带和光学层数，对给定热源的空间尾界加全热算子传播的泵浦残差。
+逐层用条带最大误差密度铺满口径，以正热核求增益和余量。两频率
+128 阶均未决，256 阶温差界分别为 0.002565、0.002546 K。覆盖模型内
+全部热余弦阶及时间谐波，不含舍入与条带层内变化。光程尾界仍只对固定源。
+
+### Inside each strip / 条带内部
+
+`guided_strip_tail.strip_variation` bounds each depth cell mean
+continuously in x and time for fixed prescribed powers. Compare to the
+strip means at `mean_modes`, evaluating both adjacent means at a shared
+edge. Point evaluation removes the final strip averaging factor in the
+tail, so the volume comparison now sums inverse cubes. At retained
+orders the absolute sums weighted by squared spatial and temporal
+frequencies bound curvature. Add the two interpolation allowances.
+The sampled maximum difference minus the point tail is a lower bound.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227841395).
+Run `python -I tests/guided_strip_tail.py` and `python examples/guided_variation.py`.
+Independent rectangular point samples include both sides of each edge.
+At both drive frequencies all layer means fit in 300–320 K. At 256
+and 1024 modes the 0.01 K deviation limit fails. The finer maximum
+deviation intervals from the original strip means are [0.458,0.489]
+and [0.448,0.478] K rounded outward. These are variations at fixed
+power, separate from the feedback test of strip means.
+
+在各条带公共边界同时比较两侧均值。横向点读出少一个平均因子，体源
+尾界改用三次倒数和。固定热源下两频率各层连续横向均温均在 300–320 K，
+但相对原条带均值的 0.01 K 限值两档均失败。细档最大差区间外取整为
+[0.458,0.489]、[0.448,0.478] K。此项不含连续横向反馈重解。
+
+### Continuous lateral feedback / 连续横向反馈
+
+In `lateral_bound` supply `continuous=dict(modes=1024, subdivisions=64,
+phases=256)` to change the target to local absorption at every x.
+The incident profile is still piecewise uniform. The center is the
+original discontinuous strip-mean temperature. Use the upper bound
+on the continuous fixed-source deviation in place of the strip tail.
+The optical derivative bounds apply throughout the ball about this
+center. Since lateral diffusion from bounded volume sources produces
+continuous temperatures, at each edge at least one adjacent error
+is at least half the jump. A sampled half jump above the radius gives
+`excluded_radius` for that center, regardless of contraction.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227888801).
+Run `python -I tests/guided_strip_tail.py` and
+`python examples/guided_continuous_lateral.py`. The worst-case errors
+must exceed 0.463 and 0.453 K for the two frequencies. A 0.01 K
+uniform target is excluded. At radii 0.75, 1 and 1.5 K all six tubes
+remain inside the material range, but none meet the local feedback
+test. The gain bound exceeds one at 1.5 K. The narrower bounds for
+the original strip-mean model still refer to that different target.
+
+对连续横向局部吸收，用固定热源点温差界代替条带均温截断界。连续解在
+公共边缘只有一个温度，因此与任一分段常值近似的最大差至少是相邻跳变
+的一半。两频率下界分别超过 0.463、0.453 K，排除全域 0.01 K 目标。
+三档较大半径温区均合法，但六项回路检验皆未决。原条带均温结论保留。
+
+### Integrated layer loss / 层内耗散积分
+
+Set `integral=True` in `lateral_bound` to evaluate the real temperature
+derivative disks from electric loss. For forward and backward waves A,B
+at layer center, index n+iκ and vacuum phase thickness u, the absorbed
+flux in unit vacuum admittance is
+
+    2 n sinh(uκ)(|A|²+|B|²) + 4 κ sin(un) Re(A conjugate(B)).
+
+Divide by incident flux. This avoids subtracting two separately bounded
+interface fluxes. The complex phase strip still uses the earlier method.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227928803).
+Run `python -I tests/guided_residual.py` and
+`python examples/guided_continuous_lateral.py --integral`.
+Independent scattering derivatives check both enclosures. The 0.75 K
+tests remain unresolved with gain bounds 0.4172 and 0.4169 rounded up.
+At 1 K the gains are below 0.450 with errors bounded by 0.886 and
+0.867 K. Both 1.5 K tests also pass with gains below 0.523. The
+continuity obstruction to 0.01 K and original six misses remain.
+
+以层中心正反行波的电场耗散积分计算实温度导数界，复相位条带仍按原法。
+0.75 K 两项未决，1 K 与 1.5 K 各过两项，1 K 温差界为 0.886、0.867 K。
+保留原法六项未决及 0.01 K 的边缘下界失败。

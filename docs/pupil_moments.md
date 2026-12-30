@@ -890,3 +890,142 @@ Poisson counts. It provides no detector feasibility evidence.
 [6.439,13.189] µW。两档低计数和全部端点、仅带内对照均跨零。
 红线对比度达到 +1，假定响应精确标定、增益平衡、计数泊松且不饱和。
 未证实实际探测器能满足这些条件。
+
+### Matched power from exchanged outputs / 交换两路后的匹配功率读出
+
+```sh
+python -I tests/pupil_swap_power.py
+python benchmarks/pupil_swap_box.py
+python benchmarks/pupil_swap_power.py
+python benchmarks/pupil_swap_power.py --export | python -I -m os_photonics.pupil_swap_power
+```
+
+pupil_swap_power.solve is a standalone check on a stationary matched
+analyzer. Exchange its two optical outputs before the same detectors.
+Supply both signs (+1 normal, −1 exchanged) in fit and holdout. Each
+frame needs a unique id, split, sign, raw T,C, separate dark pair
+and a positive multiplicative drift interval on the common gain_ratio.
+Use independent fixed count windows with strictly positive net
+intervals. Declare simultaneous paired counts, stable backgrounds,
+unsaturated response, stationary illumination and symmetric_swap.
+The visibility interval is common. Supply scale_per_W from match,
+a positive normalized photon_total interval and a signed-power error
+allowance error_W including analyzer rounding and model error.
+Add separate calibration risks externally if needed.
+
+For ideal optical odds u and gain g the forward and swapped net
+ratios before drift are x=g u and y=g/u. Intersect the count rectangle
+with bounds on xy (gain squared) and x/y (odds squared, limited by
+visibility). The joint_odds_endpoints include exact squared values,
+drift and net reference means for replay. These are count witnesses.
+No particular spectrum is reconstructed. Convert (u−1)/(u+1) to
+watts using the supplied scale, visibility and photon bounds. Use
+fit-only data to predict the observed held shares after gain.
+
+同一对探测器前交换光学输出。拟合和留出均给正向 +1、交换 −1
+两种帧，逐帧给编号、分组、T/C 原始计数、独立暗场及相对公共增益
+的乘性漂移区间。采用固定独立计数窗，净计数下界须为正。声明同步、
+暗场稳定、不饱和、照明稳定与对称交换，给出共同可见度区间、匹配比例
+scale_per_W、归一化总光子响应区间 photon_total 及含舍入和模型误差
+的功率裕量 error_W。独立标定风险另计。
+
+去漂移后两比值 x=g u、y=g/u，其中 g 是增益，u 是光学功率比。
+用增益平方与光学比平方的约束裁剪矩形，后者受可见度限制。联合端点
+给出精确平方值、漂移和净参考均值用于复算计数，未重建具体谱形。
+按 (u−1)/(u+1) 和给定标定换算瓦特。仅拟合帧参与留出预测。
+
+In the [synthetic swap](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227748246)
+with unknown gain 1.03, only the stable 10¹² case resolves the
+positive sign [1.66,27.27] µW. At the same budget with reverse
+drift up to 40 ppm, [−12.95,26.57] µW includes zero. Ignoring the
+drift gives an upper endpoint of 11.42 µW, missing 12.81 µW. Both
+10¹⁰ cases remain unresolved. These totals are simulated.
+未知增益 1.03 的合成交换仅稳定 10¹² 计数例判正。反向漂移上界
+40 ppm 时区间跨零。忽略漂移后上界 11.42 µW，漏掉参考 12.81 µW。
+两组 10¹⁰ 均未判号。
+
+### Passive attenuation at fixed difference / 固定差分下的被动衰减
+
+```sh
+python -I tests/pupil_contrast.py
+python benchmarks/pupil_attenuation.py
+python benchmarks/pupil_attenuation.py --design | python -I -m os_photonics.pupil_attenuation
+```
+
+pupil_attenuation.design takes the same inputs as match and an
+optional normalized throughput floor (default zero). At each knot
+or outside component set the sum S=max(floor,|d|) at the fixed
+matched difference d. The ideal complementary channel weights
+are (S±d)/2. This is the smallest passive sum at the knots.
+Interpolate the weights separately, multiply by the calibrated
+detector efficiency, and apply visibility to the difference
+only. Do not use d as a contrast with unchanged total efficiency.
+The module reports rational per-state photon totals and intervals
+for arbitrary nonnegative unit-sum powers. A zero lower endpoint
+admits darkness and requires more evidence for the swap reader.
+
+输入与 match 相同，可加归一化总响应下限 floor，默认零。匹配差分 d
+不变，逐结点或带外分量取总量 S=max(floor,|d|)，理想两路权重为
+(S±d)/2。这是结点上满足非负性的最小总量。分别插值两个权重并乘
+标定效率，可见度仅作用于差分。不能在保持总效率不变时把 d 当成
+对比度。输出各态精确光子总量和任意归一化功率的包络。下界为零时
+尚不能排除暗态，交换读出需要另给依据。
+
+In the [synthetic comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227829601)
+the attenuator retains 2.809% of the nominal detected flux. Each
+incident budget is unchanged between designs. At 10¹² both
+attenuated cases resolve positive signs with the full power-set
+bounds, but widths exceed .1 mW. Only the stable unattenuated
+case passes all gates (1/12). Supplying the true photon total
+would give 3/12, a diagnostic using unavailable information.
+合成对照固定入射预算，衰减后探测总量保留 2.809%。10¹² 档两个衰减例
+能判正但宽度超限。仅稳定且未衰减的一例完整通过（1/12）。代入真实
+光子总量可到 3/12，仅作诊断。
+
+### Detector calibration in the matched readout / 匹配读出的探测器标定
+
+```sh
+python -I tests/pupil_swap_power.py
+python benchmarks/pupil_conditioned.py
+python benchmarks/pupil_conditioned.py --export | python -I -m os_photonics.pupil_conditioned
+```
+
+pupil_conditioned.solve takes the calibrated free-power meter and
+calibration inputs without externally assigned responses. Provide
+analyzer with the attenuation design parameters except offsets_nm,
+scale_nm and mixture_axes, inherited from meter. The design slope
+and curvature define fixed commands. The reference counts constrain
+the actual detector. Supply swap as in pupil_swap_power without
+photon_total or scale_per_W and with only **additional** error_W.
+Confirm common_distribution and common_response. The outside
+responses must already be calibrated on the same photon scale.
+Study reuses the spectral fit for multiple designs and readouts.
+
+At every fit-only outer power vertex and every projected calibration
+vertex, evaluate the detected total and differential error relative
+to the supplied optical target. The product of both sets is an
+outer bound, since we drop their correlation. The swap converts
+its counts using the resulting ranges. The combined risk includes
+the spectral meter, guard, core standards and swap. The assumed
+shutter is fixed here. Add other risks separately. Individual
+count witnesses need not share the same spectrum. Check
+common_witness_checked before interpreting a sign as joint evidence.
+
+输入自由功率计与标定数据，去掉外部余量。analyzer 沿用衰减设计，
+结点、尺度与偏振轴从 meter 继承。设计斜率和曲率只确定固定指令，
+实际探测器受独立标定计数约束。swap 中省去总响应和比例，error_W
+仅给附加误差。确认共同光源与探测响应。带外响应仍需按同一光子尺度
+独立标定。逐拟合功率顶点与标定顶点组合计算总响应、差分相对目标的
+误差，忽略两集合的相关性给出外包。风险包含光谱计、监控、带内标准
+及交换读数。这里假定光阑已知。分开可行不保证两组读数共享同一光谱，
+解释符号时须检查 common_witness_checked。
+
+The [synthetic repeat](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227873933)
+uses the same 12 readings. With known calibration, 408 fit vertices
+recover three sign and width passes without the true photon total.
+Fitting calibration leaves 456 vertices and an equivalent mismatch
+[−10.94,12.15] µW. None passes. The earlier unrestricted-mixture
+control remains 1/12.
+同一组 12 个合成读数中，已知标定的 408 个拟合顶点给出 3 次判号
+及宽度通过，无需代入真实总量。拟合标定后 456 个顶点，等效误差
+[−10.94,12.15] µW，0/12。原任意混合对照仍为 1/12。

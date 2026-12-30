@@ -68,7 +68,29 @@ class _Jet:
                     (self.g*h.v.conj()+self.v*h.g.conj()).real())
 
 
-def _loss(pump, temperature, radius):
+def _integral(e, h, n, step):
+    """Power lost in a layer by integrating the two traveling waves.
+
+    e and h are at the rear interface. step is i*k0*d. For real
+    temperature inputs project the complex index disk onto both axes
+    and retain the respective real and imaginary temperature slopes.
+    """
+    half = _Jet(_Disk(.5))
+    minus_i = _Jet(_Disk(-1j))
+    phase = step*n*half
+    a = half*(e+h*n.inverse())*(-phase).exponential()
+    b = half*(e+-(h*n.inverse()))*phase.exponential()
+    nr = _Jet(n.v.real(), n.g.real())
+    ni = _Jet((minus_i*n).v.real(), (minus_i*n).g.real())
+    x, y = step*nr, step*minus_i*ni
+    two_sinh = y.exponential()+-(-y).exponential()
+    two_sin = minus_i*(x.exponential()+-(-x).exponential())
+    direct = nr*two_sinh*(a.flux(a)+b.flux(b))
+    cross = _Jet(_Disk(2.))*ni*two_sin*a.flux(b)
+    return direct+cross
+
+
+def _loss(pump, temperature, radius, integral=False):
     """Vacuum-side absorption and derivatives over real temperature boxes."""
     import numpy as np
     count = temperature.shape[1]
@@ -82,13 +104,16 @@ def _loss(pump, temperature, radius):
     layers = []
     for j in reversed(range(count)):
         n = _Jet(_Disk(index[:, j:j+1], abs(dn)*radius[:, j:j+1]), _Disk(basis[j]))
+        if integral:
+            layers.append(_integral(e, h, n, step))
         p = step*n
         left, right = (-p).exponential(), p.exponential()
         c, s = half*(left+right), half*(left+-right)
         e, h = c*e+s*n.inverse()*h, c*h+s*n*e
-        flux = e.flux(h)
-        layers.append(flux+-last)
-        last = flux
+        if not integral:
+            flux = e.flux(h)
+            layers.append(flux+-last)
+            last = flux
     incident = half*(e+h)
     normalization = incident.flux(incident).inverse()
     return [layer*normalization for layer in reversed(layers)]
@@ -119,9 +144,29 @@ def feedback_bound(*, thermal, power_W, frequency_Hz, bath_K, pump, incident_W, 
     p = np.asarray(power_W, complex)
     # Reuse the passive pump validation independently of the disk arithmetic.
     pump_jacobian(**pump, temperature_K=np.full(p.shape[1], pump["reference_K"]))
-    modes = np.arange(len(p), dtype=float)[:, None]
     g = np.array([thermal_matrix(**thermal, frequency_Hz=j*frequency_Hz)[0] for j in range(len(p))])
     t = np.einsum("ijk,ik->ij", g, p)
+    bounds = _power_defect(pump, t, p, bath_K, incident_W, peak_W, phases, radius_K, pump_strip)
+    if bounds["status"] != "bounded":
+        return bounds
+    defects, derivatives = bounds["power_error_W"], bounds["row_sum_W_K"]
+    # Positive thermal convolution has the DC row sums as L-infinity gains.
+    # The DC top row dominates every point for nonnegative layer inputs.
+    top = thermal_matrix(**thermal, frequency_Hz=0.)[1].real
+    gain, residual = float(top @ derivatives), float(top @ defects)
+    if not np.isfinite([gain, residual]).all():
+        return dict(status="unresolved_disk")
+    ok = gain < 1 and residual <= (1-gain)*radius_K
+    return dict(status="local" if ok else "unresolved", gain=gain, residual_K=residual,
+                power_error_W=np.array(defects), row_sum_W_K=np.array(derivatives),
+                error_K=residual/(1-gain) if ok else None)
+
+
+def _power_defect(pump, t, p, bath_K, incident_W, peak_W, phases, radius_K, pump_strip, integral=False):
+    """Bound pump power residuals around supplied mean temperature series."""
+    import numpy as np
+
+    modes = np.arange(len(p), dtype=float)[:, None]
     half = np.pi/phases
 
     def series(a):
@@ -135,7 +180,7 @@ def feedback_bound(*, thermal, power_W, frequency_Hz, bath_K, pump, incident_W, 
     # The global envelope independently confines temperatures. Restrict
     # the domain of the real mean-value argument to this valid segment.
     try:
-        layers = _loss(pump, bath_K+temp, window)
+        layers = _loss(pump, bath_K+temp, window, integral)
     except ArithmeticError:
         return dict(status="unresolved_disk")
     angles = np.arange(phases)*2*half
@@ -170,13 +215,4 @@ def feedback_bound(*, thermal, power_W, frequency_Hz, bath_K, pump, incident_W, 
         sampled = np.fft.fft(nodes, axis=1, norm="forward")
         defects = abs(sampled).sum(axis=1)+tail
 
-    # Positive thermal convolution has the DC row sums as L-infinity gains.
-    # The DC top row dominates every point for nonnegative layer inputs.
-    top = thermal_matrix(**thermal, frequency_Hz=0.)[1].real
-    gain, residual = float(top @ derivatives), float(top @ defects)
-    if not np.isfinite([gain, residual]).all():
-        return dict(status="unresolved_disk")
-    ok = gain < 1 and residual <= (1-gain)*radius_K
-    return dict(status="local" if ok else "unresolved", gain=gain, residual_K=residual,
-                power_error_W=np.array(defects), row_sum_W_K=np.array(derivatives),
-                error_K=residual/(1-gain) if ok else None)
+    return dict(status="bounded", power_error_W=np.asarray(defects), row_sum_W_K=np.asarray(derivatives))

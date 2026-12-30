@@ -7,8 +7,28 @@ from os_photonics.utilities import guide
 from os_photonics.slit_pair_force import compare
 
 
-def challenge(export=False):
+def paired(case,force,ratio,prefix):
+    for link in (False,True):
+        result = compare(**case,common_drive=link)
+        if "conditional_N" not in result:
+            print(*prefix,link,result["status"],result["reason"])
+            continue
+        report = result.get("common_drive",result["direct"]["drive"])
+        valid = abs(complex(*report["center"])-ratio)<=report["radius"]
+        a,b = result["family"]["slit"]["receiver"]["conditional_N"]
+        c,d = result["direct"]["force"]["conditional_N"]
+        e,f = result["conditional_N"]
+        print(*prefix,link,result["status"],valid,e<=force<=f,
+              b-a,d-c,f-e,b<0 or a>0,d<0 or c>0,f<0 or e>0)
+
+
+def challenge(export=False,archive=False,common=False):
     rng = np.random.default_rng(761301)
+    low = np.random.default_rng(761308)
+    def frame(v):
+        raw = [[int(low.poisson(1e8*abs(v+s*r)**2/2+d)) for s,d in ((1,40),(-1,70))]
+               for r in (1,1j,-1,-1j)]
+        return dict(reference=1,events_per_unit=1e8,counts=raw,saturated=False)
     fixed,ratio,f = cycle(False,first_gradient=.001)
     control,z,f0 = cycle(False,first_gradient=0)
     record = guide("slit_counter")["example"]
@@ -30,6 +50,19 @@ def challenge(export=False):
                            source="synthetic difference ports")
             case = dict(family=record if g else control,direct=dict(args,alpha=.05/12,mask_monitor=monitor),
                         alpha=.0125,matched=True,force_error_N=0)
+            if common:
+                paired(case,force,sign*ratio,(sign,g,N,"base"))
+                if sign==1:
+                    anchor = .87*np.exp(-.15j)
+                    args["drive"].update(forward=frame(anchor),reverse=frame(anchor*ratio))
+                    paired(case,force,ratio,(sign,g,N,"weak"))
+                continue
+            if archive:
+                if N==10**14 and g==.001 and sign==1:
+                    del case["family"]
+                    print(json.dumps(case,separators=(",",":")))
+                    return
+                continue
             if export:
                 print(json.dumps(case))
                 return
@@ -41,4 +74,4 @@ def challenge(export=False):
 
 
 if __name__=="__main__":
-    challenge("--export" in sys.argv)
+    challenge("--export" in sys.argv,"--archive" in sys.argv,"--common" in sys.argv)

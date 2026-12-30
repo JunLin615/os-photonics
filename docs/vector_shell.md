@@ -1263,6 +1263,44 @@ No exposure duration is chosen from data.
 找到同一接收复振幅，可造成该端口两个输出的计数分布相同。此结论
 限于允许各候选有独立误差的单端口模型，未判定全场可辨性。
 
+### Robust field projection / 复场投影间距
+
+`os_photonics.port_margin.design(first=..., second=..., reject=...,
+gain_error=..., field_error=..., iterations=256, corrective=True)`
+takes two nonempty arrays of complex field vectors in √W and one nominal
+field to null exactly. Each vector f allows an independent unknown complex
+multiplier within gain_error of unity and an additive ball of radius
+field_error times its original norm. For unit receiver v use Re(v†f).
+The lower bound uses the smallest second-family projection minus the
+largest first-family projection over the uncertainty sets. A positive
+result returns the receiver. Otherwise no receiver is reported.
+
+Project both families off the complex span of reject. A convex mixture
+of second-minus-first differences bounds every receiver's minimum gap
+above by its norm. Start at the difference of the two nominal centroids.
+For the current unit direction, obtain the worst difference by explicit
+disk and ball supports. Step toward that difference or, with corrective
+enabled, minimize the norm over active points, dropping vertices when
+a weight reaches zero. Inspect upper−lower in √W. The lower bound
+allows the zero receiver when no positive margin is found. The search
+uses floating point and an iteration cap. Convex mixtures need not be
+physical fields. The objective does not directly optimize count risk.
+
+Run `python -I tests/port_margin.py` and
+`OPENBLAS_NUM_THREADS=1 python benchmarks/port_margin.py` with and
+without `--corrective`. Use the dark_port conditions and the common
+reference bound above. Train on three radii and challenge the same
+receiver on a seven-point set including offsets ±.005 and ±.015 nm.
+Reported gaps are normalized by nominal uniform amplitude. One design
+can occur in two wavelength tests.
+
+在 24 个设计与检验组合中，两点线搜索 7 个未找到正间距，活跃点
+修正后 5 个。最大归一化上下界间距从 7.51×10⁻⁶ 降到 9.38×10⁻¹³。
+三半径与七半径的共用阈值检查结论一致。仅消标称场在 100、1000 秒
+均 0/24，加消半径导数为 4/24、9/24。两种间距优化也均为 4/24、
+9/24。未找到正间距计入未通过，不代表这些不确定输入可由实物实现。
+未证明连续半径覆盖。
+
 ### Continuous radius, fixed receiver
 
 Use one thread with python-flint (tested on 0.9.0). In

@@ -3153,3 +3153,53 @@ The original 1e−4 discrepancy family remains unexcluded.
 同球力的联合假设。四组匹配合成都在两个区间内覆盖独立力，高档直接读出
 能判别渐变负力和均匀正力，低档均跨零。故意反向的四组在比较力前均被
 识别。区间相交未证明存在解，原 1e−4 族仍未排除。
+
+### Installed paired replay / 安装后双路复算
+
+```sh
+python -I -m os_photonics --python-guide slit_pair_force
+python -I -m os_photonics --python-example slit_pair_force | python -I -m os_photonics.slit_pair_force
+```
+
+Use the installed Python package and Node. The archived synthetic
+example pairs the original `slit_counter` input with the high-scale
+graded scan above, selected after the experiment. The direct half
+alone also runs through `slit_pole_ports` without Node. Inspect
+`drive_gap` in dimensionless complex amplitude units, `gap_N` in
+newtons and both input-specific diagnostics. Here the common interval
+is negative, but status remains unresolved because two outer intervals
+overlap. Regenerate the supplemental input in the source checkout
+with `python benchmarks/slit_pair_force.py --archive`.
+
+离线样例复用原四通道先导计数，并补充实验后选取的高标度渐变球环带
+原始读出。双路复算需要 Node，单独复算直接力只需 Python 标准库。
+先读反向比盘间距，再读力间距及分支诊断。共同力区间为负，两个外包
+相交仍未证明存在相容球，状态为未决。
+
+### One common incident ratio / 单一共用反向比
+
+With `common_drive=True`, require a single fixed complex ratio in the
+two matched acquisitions. Map both disks to the same incident phase
+convention. For centers a,b and radii r,s, enclose their intersection
+at ta+(1−t)b with squared radius tr²+(1−t)s²−t(1−t)|a−b|².
+Minimize over 0≤t≤1 and charge center rounding. Replay both chains
+on this disk, including the family force command and any readings
+that use it. The raw risk allocations stay fixed. The returned
+`drive_gap` refers to original disks, while the two nested reports
+use the shared disk. The enclosed intersection need not equal a disk.
+
+Run `python -I tests/slit_pair_force.py` and
+`python benchmarks/slit_pair_force.py --common`.
+[Registered synthetic replays](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227837123)
+kept all four original signs of the joint intervals (three decisions,
+one unresolved) and rejected all four reversed drives. Replacing
+the direct monitor alone with scale 1e8 gave four further matched
+cases. Their direct signs increased from 0/4 to 2/4, joint signs
+from 2/4 to 3/4. Both treatments covered the drive and joint force
+in all eight matched cases. The extra cases reuse signal data and
+are interpreted per pair.
+
+同一固定反向比时，先将监测盘变到同一相位约定，再将交集的外包盘送回
+两路重算，保留原始风险分配。原四组联合判号数保持 3/4，错配四组均
+拒绝。仅将直接监控降至 1e8 的附加四组，直接判号 0/4 增至 2/4，
+联合判号 2/4 增至 3/4。复用信号帧，仅逐对解释。

@@ -12,9 +12,16 @@ def check():
                 thickness_nm=120., n=[2.1, .08], dn_dK=-.003, dk_dK=.004)
     center = np.array([[303., 304., 306.], [308., 309., 310.]])
     disks = _loss(pump, center, np.full_like(center, .2))
+    integral = _loss(pump, center, np.full_like(center, .2), integral=True)
+    for x, y in zip(disks, integral):
+        np.testing.assert_allclose(x.v.c, y.v.c, atol=1e-14, rtol=0.)
+        np.testing.assert_allclose(x.g.c, y.g.c, atol=1e-14, rtol=0.)
     for i, point in enumerate(center):
         for delta in product((-.2, 0., .2), repeat=3):
             a, j = pump_jacobian(**pump, temperature_K=point+delta)
+            for k, loss in enumerate(integral):
+                assert abs(a[k]-loss.v.c[i, 0]) <= loss.v.r[i, 0]
+                assert np.all(abs(j[k]-loss.g.c[i]) <= loss.g.r[i])
             for k, disk in enumerate(disks):
                 assert abs(a[k]-disk.v.c[i, 0]) <= disk.v.r[i, 0]
                 assert np.all(abs(j[k]-disk.g.c[i]) <= disk.g.r[i])
