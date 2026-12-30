@@ -116,6 +116,11 @@ def replay(*, basis, source, kind, power, phase, alpha, floor_N, bits=224, unit_
             raise ValueError("optical motion requires an integrated pilot")
         data["motion"] = phase["motion"]
     recover = integrated_pilot if integrated else pilot
+    if "direction_only" in phase:
+        from .line_phase_direction import directions
+        if phase["direction_only"] is not True or "timing" in phase or use_blanks:
+            raise ValueError("direction-only readout requires synchronous balanced pairs")
+        recover = directions
     angles = recover(**data, alpha=alpha/2, timing=timing)
     if angles["status"] != "outer_bound":
         return dict(out, status=angles["status"], reason="pilot")
