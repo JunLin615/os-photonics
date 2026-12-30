@@ -2662,3 +2662,66 @@ at the finest sampling. These comparisons concern finite predictions.
 先求复场再相干加权。两频率、两口径、总场与运动增量、正负一二阶
 交叉加密均满足分辨条件。原 32 条带及 16、64 段光滑中心各过 32/32。
 统一光程两项全口径各 8/8，半差各 0/8。仅为有限离散比较。
+
+### Continuous aperture errors / 连续口径误差
+
+`guided_aperture_bound.aperture_bound` takes the smooth feedback
+settings plus probe, mechanics, analytic phase half-width `strip`,
+complex temperature radius `analytic_K` for a Cauchy estimate, even
+midpoint count, time samples and signed orders. On success, `field`
+has axes [total or motion increment, full or differential, order].
+Absolute `error` has axes [observable, order] and applies separately
+to either aperture. This concerns the local periodic solution above.
+
+* `smooth_bound` adds per-layer RMS source errors in equivalent full
+  area watts. Combine segment bounds in quadrature by width, after
+  adding the temperature error times the derivative. By Parseval,
+  for each layer the largest OPD transfer bounds the RMS gain.
+  Film heat flux transfer has modulus at most one. Its denominator
+  is cosh of the film argument times (1 + base impedance times
+  film admittance). The argument has real part at least its imaginary
+  part. The impedance and admittance lie in the fourth and first
+  quadrants respectively, by the diffusion energy identity.
+* For support arguments a,b as in `guided_patch`, the strain overlap
+  is bounded by 1/(|a| Re(a) tanh(Re(b))). Integrate
+  cosh(Re(a)z)/sinh(Re(a)) over unit depth and bound the mechanical
+  profile by coth(Re(b)). At higher frequencies Re(b) increases at
+  zero lateral order and adding lateral stiffness increases it further.
+  At retained frequencies use the evanescent margin from the first
+  omitted lateral mode. Apply that spatial gain separately to the
+  prescribed source for `path_tail`. An unavailable evanescent estimate
+  returns unresolved. Multiply both OPD bounds by the vacuum probe
+  wavenumber. Unit reflection and unit RMS receiver weights bound each
+  complex Fourier coefficient by the resulting RMS error.
+* Bound index error by the disk derivative times temperature error.
+  For the motion increment also multiply by the smaller of two and
+  the maximum absolute nominal path phase bound. For spatial midpoint
+  error take absolute derivative sums of the cosine expansion.
+  Bound the directional second derivative of reflection by the first
+  derivative on enlarged disks divided by `analytic_K`. Apply the
+  product rule to both fields and divide the curvature by 24 N².
+  The split is exactly on a cell boundary. Integrate in time using
+  both analytic alias tails as for the full face, allowing exp(|Im
+  phase|)+1 for the increment. Complex disks only bound analytic
+  extensions of the formulas. Material validity is checked on real
+  temperatures.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228297501).
+Run `python -I tests/guided_aperture_bound.py` and
+`python examples/guided_aperture_bound.py`. At 8192 midpoints, 128
+phases, 0.35 rad and 20 K analytic radii, the bounds meet 1% of the
+computed magnitude + 1e−11 in **0/32** cases. For frequency ratios
+0.1 and 0.5 the total errors are bounded by 6.520e−7 and 5.953e−7,
+the increment errors by 6.339e−8 and 4.228e−8. Index error dominates
+the former and source-driven motion the latter. The prescribed path
+tail contributes below 7.463e−13. No actual mismatch follows from a
+wide bound. These estimates exclude floating point and physical model
+errors.
+
+由各段源残差与温差乘导数之和按段宽求均方根。以帕塞瓦尔等式和
+各阶支承传递最大模控制运动，另计给定源舍弃空间阶。折射率项用
+反射导数，运动增量另乘标称相位差因子。横向中点用二阶导数界，
+时间别名用复条带界。返回复场依次为总场或运动增量、全口径或
+左右半差、带符号阶。两口径共用同一误差界。原加密比较虽通过，
+连续模型 1% 加 1e−11 目标仍为 0/32 可确认。总场主要受折射率界
+限制，增量主要受运动界限制。均属未决，不含舍入和模型偏差。
