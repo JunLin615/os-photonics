@@ -16,3 +16,12 @@ assert json.loads(proc) == result
 # require incompatible intercepts.
 assert solve(**dict(args, delay_s=[0,0], phase_turns=[0,.1,-.1],
                     radius_turns=[.1,0,0]))["status"] == "excluded"
+
+from os_photonics.utilities import guide
+page = guide("delay_alias")
+example = page["example"]
+out = solve(**example)
+assert len(out["branches"]) == 1
+from fractions import Fraction as F
+lo,hi = map(F,out["branches"][0]["delay_s"])
+assert lo <= F("1.7e-12") <= hi

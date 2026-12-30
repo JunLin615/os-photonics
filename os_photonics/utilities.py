@@ -17,6 +17,10 @@ def _records():
     force = json.loads(resources.files("os_photonics").joinpath(
         "slit_force_example.json").read_text(encoding="utf8"))
     return {
+        "delay_alias": ("solve", "delay", dict(
+            frequency_Hz=[193000000000000,193370000000000,194000000000000,195000000000000],
+            phase_turns=[.49,.119,.19,-.11], radius_turns=[.002]*4,
+            delay_s=[-5e-12,5e-12], budget=1000)),
         "line_segments": ("solve", "coatedsphere", None),
         "line_report": ("solve", "coatedsphere", None),
         "jones_affine": ("solve","jones_affine",dict(
