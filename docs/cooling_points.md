@@ -914,3 +914,41 @@ at 1 pK, with maximum total pads below 0.757 and 0.620 pK respectively.
 在相同逻辑格数上限下，单按六阶余项系数和允许的误差放大选取三档
 分辨率。放大限值 3 时选 19、40、61，限值 6 时选 23、45、58。
 两点集共 48 项均满足 1 pK，仍需另计实际求解器偏差与舍入。
+
+### Pulse ages to a Physics grid / 脉冲年龄转瞬态网格
+
+With NumPy call `os_photonics.cooling_exchange.request` after deposit.
+Pass the common length_m, conductivity_W_mK, capacity_J_m3K, cells per
+axis, deposited points_m and power_W, receivers_m, offsets_s, history,
+positive ends_s, bath_K and load multiplier scale. For the mixed cube
+the bottom is at bath_K and the remaining faces are insulated. The
+linear model starts at bath temperature at the oldest pulse onset.
+If T is the oldest age, pulse [a,b] contributes on [T−b,T−a).
+Overlaps add. Read each receiver at T plus the requested elapsed time
+and its own offset. This gives instantaneous temperatures. No detector
+lag or activation reset is applied.
+
+Send the returned request field to Physics solve. indices[i][j]
+selects the saved time for end i and receiver j. From grid_probes[str(j)]
+subtract bath_K from history_K then divide by scale. For grid_modal
+history_rise_K simply divide by scale. Both are on the same cell grid.
+The bench frame uses x fastest and integrated watts per cell. The
+pulse format and the point-power exchange remain unchanged.
+
+With [Physics e56c8ce5](https://github.com/JunLin615/os-physics/tree/e56c8ce5cee9358d5b5127a432731490cf533161)
+run `python -I tests/cooling_exchange.py` and
+`python -I benchmarks/cooling_exchange.py` for the
+[network check](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8238475666).
+Use 300 K bath and scale 1e8. At 4, 17 and 32 ns plus receiver offsets,
+sparse exponential agrees with the Physics mixed-grid transform within
+1.20e−21 K across all 54 readings. None reaches 1 pK against the
+order 32 continuous point series. Worst differences are 15.54,
+6.84 and 3.88 nK rounded up at 8,12,16 cells per axis. At 16 cells
+the continuous volume-source discrepancy reaches 5.17 nK. Changes from
+source spreading and the network can partially cancel.
+
+以最早一次脉冲开始为时间零点，将各段年龄倒序映射到物理时间，
+重叠功率相加，按各接收器偏移插入独立读数时刻。原点与留出两点集
+各三接收器、三瞬时读数、三网格。离散两解 54/54 一致，对连续点源
+0/54 达 1 pK。体元扩散误差与格网误差可能抵消。此处未加探测器
+滤波，不能替代连续跨门结果。
