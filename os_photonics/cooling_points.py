@@ -13,9 +13,11 @@ def reset_weight(decay, span):
 
 
 def observe(*, points_m, power_W, receivers_m, gates, length_m,
-            capacity_J_m3K, conductivity_W_mK, order, history=None, offsets_s=None, reset_tau_s=None):
+            capacity_J_m3K, conductivity_W_mK, order, history=None, offsets_s=None, reset_tau_s=None,
+            widths_m=None):
     """Return gate-by-receiver arrays in K for point samples in [0,L]^3.
 
+    Optional widths_m turns each point into a centered uniform box of the same power.
     As in cooling_receiver, start at steady state and switch off all
     powers at time zero. gates has rows (start, duration) in seconds.
     Alternatively history rows (near_s, far_s, multiplier) apply the
@@ -36,6 +38,11 @@ def observe(*, points_m, power_W, receivers_m, gates, length_m,
             or t.ndim != 2 or not len(t) or t.shape[1] != 2 or not np.isfinite(t).all()
             or np.any(t[:, 0] <= 0) or np.any(t[:, 1] < 0)):
         raise ValueError("expected covered points, powers and positive-start gates")
+    if widths_m is not None:
+        widths = np.asarray(widths_m, float)
+        if (widths.shape != p.shape or not np.all((widths > 0) & (widths <= length_m))
+                or np.any(p < widths/2) or np.any(p+widths/2 > np.nextafter(length_m, np.inf))):
+            raise ValueError("expected positive widths for covered source boxes")
     if reset_tau_s is not None and not 0 < reset_tau_s < np.inf:
         raise ValueError("expected positive detector time constant")
     rec = _intervals(receivers_m, length_m)
@@ -57,8 +64,14 @@ def observe(*, points_m, power_W, receivers_m, gates, length_m,
     for first in range(0, len(p), 256):
         sample = slice(first, first+256)
         x, y, z = (p[sample]/length_m).T[..., None]*wave[:, None, :]
-        xy = np.cos(x)[:, :, None]*np.cos(y)[:, None, :]
-        moments += xy.reshape(len(x), -1).T@(w[sample, None]*np.sin(z))
+        fx, fy, fz = np.cos(x), np.cos(y), np.sin(z)
+        if widths_m is not None:
+            sx, sy, sz = np.sinc((widths[sample]/length_m).T[..., None]*wave[:, None, :]/(2*np.pi))
+            fx *= sx
+            fy *= sy
+            fz *= sz
+        xy = fx[:, :, None]*fy[:, None, :]
+        moments += xy.reshape(len(x), -1).T@(w[sample, None]*fz)
     q2 = wave**2
     q = q2[0, :, None, None]+q2[1, None, :, None]+q2[2]
     # Independent interval integrals via endpoint antiderivatives.
@@ -166,6 +179,8 @@ def solve(*, source, points_m, power_W, gates, tracking=None, **geometry):
                  rise_K=y.tolist(), tail_K=t.tolist())
             for start, gate, y, t in zip(starts, gates, out["rise_K"], out["tail_K"])]
     result = dict(status="computed", source=source, total_W=float(total), energy_J=energy, gates=rows)
+    if geometry.get("widths_m") is not None:
+        result["source_shape"] = "uniform_boxes"
     if geometry.get("reset_tau_s") is not None:
         result["reset_tau_s"] = geometry["reset_tau_s"]
     if tracking is not None:
