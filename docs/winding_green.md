@@ -1298,3 +1298,31 @@ accuracy guarantee follows from small inter-order differences.
 均无法解释光学积分点产生的十四个合成读数。原端点可分不表示该
 支撑能替代光学热源。不能将排除全部候选算成符号可辨。仍需分离
 支撑限制、移动预算、训练和数值误差。
+
+### Separate the restrictions / 分离不相容来源
+
+Repeat the preceding command with `--controls` appended to the script
+name (registration 8232568169). Each control keeps unit mass, the two
+profile blocks and all fourteen measurements. To omit the movement
+constraint use a radius covering the entire simplex. To omit training
+remove the centroid and modal bands. Compare against the original
+problem included in each output record.
+
+| Axis and grid | Original (K) | No movement cap (K) | No training (K) | Neither (K) |
+|---|---|---|---|---|
+| z, 8 | 1.737e−9 | 1.722e−9 | 5.069e−10 | 2.352e−10 |
+| z, 12 | 2.823e−10 | ≤5e−21 | 8.801e−11 | ≤8e−21 |
+| x, 8 | 1.370e−8 | 1.040e−9 | 1.022e−9 | 1.932e−10 |
+| x, 12 | 8.734e−11 | ≤5e−21 | ≤8e−21 | ≤8e−21 |
+
+Entries show approximate minimum discrepancies or feasible upper
+bounds in kelvin. The largest bracket width is below 1.37e−17 K.
+Without training or movement, even the best eight-cell mixture misses
+the budget on both axes. The twelve-cell x case admits a witness
+when removing either restriction separately. The twelve-cell z
+case still fails when only training is removed.
+
+八格即使只保留总量和支撑也达不到 1e−12 K。十二格单独去掉移动
+限制后两个方向均有可行见证。单独去掉训练时只有 x 向可行。
+这些结果用于解释冲突，原联合条件仍为 0/4。分组采用各自的重新
+优化解，不说明某一解能同时满足各组条件。
