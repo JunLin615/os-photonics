@@ -70,7 +70,8 @@ def feedback_bands(*, coating, mechanics, samples, orders, midpoints, strips=Non
 
 
 def _read(test, settings, coating, mechanics, samples, orders, midpoints, strips,
-          extra_peak=0., extra_rms=0., extra_motion=0., signed_tail=None, motion_projection=None):
+          extra_peak=0., extra_rms=0., extra_motion=0., signed_tail=None, motion_projection=None,
+          temperature_projection=None):
     import numpy as np
     row = test["cycle"]
     coeff = row["cosine_K"]
@@ -152,6 +153,15 @@ def _read(test, settings, coating, mechanics, samples, orders, midpoints, strips
                 nonmotion = index*np.array([1., phase])-saved+weighted+t
                 out[label+"_projection"] = dict(linear_phase=linear_motion, remainder=remainder,
                                                   motion=refined, error=nonmotion[:, None, None]+refined)
+                if temperature_projection is not None:
+                    # Constant derivative times delta T at unit phase. The
+                    # disk radius and nominal phase variation keep full RMS.
+                    linear_index = temperature_projection @ abs(disk.c)
+                    variation = (disk.r+phase*abs(disk.c)) @ rms
+                    reduced = nonmotion[:, None, None]+refined
+                    reduced[0] = np.minimum(reduced[0], linear_index+variation+weighted[0]+t[0]+refined)
+                    out[label+"_temperature"] = dict(linear=linear_index, variation=variation,
+                                                       error=reduced)
         values = np.array([weights @ result[prefix+k].T for k in ("total", "change")])
         if not np.isfinite(error).all():
             return dict(status="unresolved_numerical")

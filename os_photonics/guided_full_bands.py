@@ -24,6 +24,25 @@ def _project_motion(transfer, orders, global_gain):
     return result/np.sqrt(np.where(np.asarray(orders) == 0, 1., 2.))
 
 
+def _project_temperature(depth, orders, feedback, scale):
+    """Layer-wise constant-derivative temperature errors by aperture and order."""
+    import numpy as np
+    modes = depth.shape[-1]-1
+    half = np.zeros(modes+1)
+    odd = np.arange(1, modes+1, 2)
+    half[odd] = 2/(np.pi*odd)
+    # Only odd cosines contribute to the half difference. Above cutoff
+    # use |coefficient| <= scale[j]/m³ and integrate m^-4 from modes.
+    full = depth[:, :, 0]
+    split = depth @ half+2*scale[:, None]/(3*np.pi*modes**3)
+    j = np.abs(orders)
+    result = np.zeros((2, len(j), depth.shape[1]))
+    inside = j < len(depth)
+    result[:, inside, :] = np.stack((full, split))[:, j[inside], :]
+    # Feedback and source time truncation share a real sup-norm bound.
+    return result+feedback/np.sqrt(np.where(j[:, None] == 0, 1., 2.))
+
+
 def full_bands(*, coating, mechanics, samples, orders, probes, **settings):
     """Evaluate several readout resolutions for a single feedback solution.
 
@@ -83,9 +102,12 @@ def full_bands(*, coating, mechanics, samples, orders, probes, **settings):
         projected = 2*test["temperature_scale_K"]/(3*np.pi*m**3)
         transfer = _opd_modes(thermal, length, freq, np.ones_like(fixed["cycle"]["support_W"]), **mechanics)
         projected_motion = wave*source.sum()*_project_motion(transfer, orders, gain)
+        temperature = _project_temperature(fixed["temperature_error_K"], orders, feedback,
+                                           test["harmonic_scale_K"])
         result = _read(fixed, settings, coating, mechanics, samples, orders, probe["midpoints"],
                        probe["strips"], feedback+peak_tail, feedback+rms_tail, source_motion+tail_motion,
-                       signed_tail=(rms_tail, projected), motion_projection=(projected_motion, tail_motion))
+                       signed_tail=(rms_tail, projected), motion_projection=(projected_motion, tail_motion),
+                       temperature_projection=temperature)
         result.update(source_K=feedback, spatial_rms_K=rms_tail, spatial_peak_K=peak_tail,
                       source_motion=source_motion, spatial_motion=tail_motion)
         rows.append(result)
