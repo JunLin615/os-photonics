@@ -184,29 +184,33 @@ with session() as run:
             assert abs(fine[side]["total_W"]-coarse[side]["total_W"])<1e-9
         print("Mixed lattice pupil",pol,fine)
 
-        # Split the glass hemisphere without assuming that added scatter
-        # increases a detector's integrated signal.
-        receiver = dict(case(1,pol,30),incidence_side="substrate")
-        del receiver["angle_deg"]
-        if pol=="TM":
-            receiver["tm_cell"]="square"
-        def ports(sign):
-            req = dict(task="subfocus",device=receiver,source="synthetic glass detector",
-                       power_W=.001,length_y_m=1e-5,focus_nm=[sign*20,-40],
-                       pupil=[dict(amplitude=[1,0],range_deg=sorted([sign*30,sign*58]))],
-                       glass_edges_deg=[-90,-58,-44,0,44,58,90])
-            r = run(req)["result"]
-            assert r["status"]=="computed"
-            for k in ["background","interference","scattered","total"]:
-                s = sum(row[k+"_W"] for row in r["glass_bins"])
-                assert abs(s-.001*r["lower"][k]) < 1e-12
-            return r["glass_bins"]
+# Export from installed Python, then replay without any field engine.
+import json
+from pathlib import Path
+import subprocess
+import sys
+from os_photonics.glass_response import predict
 
-        bins = ports(1)
-        for a,b in zip(bins,reversed(ports(-1))):
-            assert abs(a["total_W"]-b["total_W"])<1e-12
-        assert bins[1]["background_W"]==0 < bins[1]["total_W"]
-        bright = bins[4]
-        assert abs(bright["background_W"]-.0005)<1e-14
-        assert bright["total_W"] < .0005 and bright["scattered_W"] > 0
-        print("Glass bins",pol,bright)
+spec = Path(__file__).resolve().parents[1]/"examples"/"glass_response.json"
+cmd = [sys.executable,"-m","os_photonics.glass_response"]
+operator = json.loads(subprocess.check_output(cmd+["build"],text=True,input=spec.read_text()))
+held = operator["validation"]
+assert max(map(abs,held["error_fraction"].values())) < 1e-9
+x = [[.01,0],[0,.02],[0,0]]
+y = [[0,0],[0,0],[.01,0]]
+data = json.dumps(dict(model=operator,modes=[x,y]))
+response = json.loads(subprocess.check_output(cmd+["predict"],text=True,input=data))
+assert abs(response["incident_W"]-.0006)<1e-15
+assert abs(response["residual_W"])<1e-12
+# Relative phase reversal cancels the mutual terms in a two-mode average.
+plus,minus = [predict(operator,[[*x[:2],[a,0]]]) for a in (.01,-.01)]
+for name,v in response["outputs_W"].items():
+    assert abs((plus["outputs_W"][name]+minus["outputs_W"][name])/2-v)<1e-15
+print("Glass operator",held,response)
+operator["matrices"]["upper"][0][0][0] = -1
+try:
+    predict(operator,[x])
+except ValueError:
+    pass
+else:
+    raise AssertionError("negative detector operator")
