@@ -62,6 +62,7 @@ def _records():
             rings=[dict(angle_deg=45,target=[dict(end_deg=180,incident_W=.5,T=.005),
                                            dict(end_deg=360,incident_W=.5,T=.085)],
                         pilot=[dict(pilot(1),end_deg=180),dict(pilot(.7),end_deg=360)])])),
+        "pupil_standard": ("solve","pupil_moments",_meter_example()),
         "pupil_moments": ("enclose","pupil_moments",dict(
             source="synthetic signed differential power",offsets_nm=[-24,-8,8,24],
             scale_nm=24,mixture_axes=[[1,0,0],[-1,0,0]],knot_fractions=[.25]*4,
@@ -121,6 +122,31 @@ def _records():
             device=dict(task="cubewave",pitch_nm=4,wavelength_nm=640,
                         cells=[dict(ijk=[0,0,0],n=[1.6,.04])],force_irradiance_W_m2=1000.)))
     }
+
+
+def _meter_example():
+    """A red tail mimics the in-band differential signal."""
+    def pair(key,t,c,split="fit",**settings):
+        return dict(id=key,T=t,C=c,split=split,
+                    dark=dict(id="blocked"+key,T=0,C=0,duration_ratio=10),**settings)
+    base = dict(kind="synthetic",independent_poisson=True,simultaneous=True,unsaturated=True)
+    calibration = dict(base,source="synthetic power monitor",risk=.01,independent=True,
+        stable_response=True,power_monitor=True,stable_dark=True,slope=[-.03,.03],amplitude=[.7,.9],
+        frames=[pair("blue",800000,1000000,x=-1),pair("red",800000,1000000,x=1),
+                pair("center",800000,1000000,"holdout",x=0)])
+    guard = dict(base,source="synthetic line monitor",bands=["core","tail"],fixed_distribution=True,
+        frames=[pair("g",10000,1000000,signal=[[0,0],[1,1]],reference=[[1,1],[1,1]]),
+                pair("h",5000,1000000,"holdout",signal=[[0,0],[.5,.5]],reference=[[1,1],[1,1]])])
+    lines = dict(guard=guard,guard_risk=.01,same_distribution=True,
+        responses={key:dict(tail=[.4,1]) for key in ("a","b")},
+        lines=dict(tail=dict(wavelength_nm=690,response_W=.8)))
+    meter = dict(base,source="synthetic balanced two-port meter",risk=.01,stationary=True,
+        stable_dark=True,balanced_gain=True,core_only=False,outside=lines,
+        anchor_nm=532,scale_nm=24,offsets_nm=[-24,24],compensation_nm=450,
+        mixture_axes=[[1,0,0],[-1,0,0]],knot_fractions=None,response_W=[-.004,.01,-.004,.01],
+        frames=[pair(k,750000,250000,split,component="Q",order=0,visibility=[.5,.5])
+                for k,split in (("a","fit"),("b","holdout"))])
+    return dict(calibration=calibration,meter=meter)
 
 
 def guide(name=None):
