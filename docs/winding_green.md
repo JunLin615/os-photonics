@@ -1561,3 +1561,23 @@ retained. The sampling check alone cannot certify field accuracy.
 和均匀球补偿四量联合均为零。偶项补偿两几何各 2/36、9/36。
 均匀球补偿在较大球上有 9 个负侧带功率下界，7 窗明确反号。
 功率相减后相加未必保持非负性，保留非物理结果。
+
+### Subtracting fields before squaring / 先减场再求功率
+
+Run `python benchmarks/jones_odd_side.py <odd_voxel.jsonl`.
+Keep m = ±1 from the second-order nested solution. For the remaining
+m = ±1 + 3k with nonzero integer k, use voxel fields directly or
+subtract the field of an axisymmetric baseline at the same sites
+before squaring. Both the uniform sphere and the shell retaining
+only the zero winding have zero continuum amplitude in those modes.
+This is a hybrid estimate requiring a separate central response.
+
+Of 72 windows, the raw, uniform and zero-winding methods pass all
+four endpoint tests in 27, 68 and 69 windows. None yields negative
+sideband minima. All three remaining zero-winding failures concern
+sideband power. This does not establish convergence with grid size.
+
+中心 m = ±1 采用嵌套二阶解，其余允许角模直接取体素场或先减同格
+轴对称基线场再求功率。原场、减均匀球、减仅保留零绕向的壳层
+联合各通过 27、68、69 窗，均无负侧带下界。最后一法余下 3 项
+侧带未达标。该混合法仍依赖独立中心响应，未证明网格收敛。

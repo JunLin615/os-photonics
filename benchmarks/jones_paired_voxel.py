@@ -17,20 +17,27 @@ def central(base, saved, beta, offset):
         for expansion in saved:
             channels = radial_pair_weights(expansion=expansion,
                                            weights={3: gain, -3: gain*beta, 0: offset})
-            for ch in channels.values():
-                m = np.concatenate([np.arange(-l, l+1) for l in range(1, ch["order"]+1)])
-                ch["terms_nm"][:, :, abs(m) != 1] = 0
-            for radius, count in ((1.6, 24), (2.2, 28)):
-                rows.append([])
-                for phi in PHASE:
-                    a = illuminate(channels=channels, degree=2, forward=[1, 0],
-                                   reverse=[0, np.exp(1j*phi)])
-                    a.update(surface_stress(radiation=a["radiation"], energy=True,
-                                            surface_nm=radius*base["radius_nm"],
-                                            polar=count, azimuth=2*count+1))
-                    rows[-1].append(values(a))
+            rows.extend(center_rows(channels, base["radius_nm"]))
         result[name] = np.array(rows)
     return result
+
+
+def center_rows(channels, radius_nm):
+    """Zero noncentral terms in-place and evaluate two stress surfaces."""
+    rows = []
+    for ch in channels.values():
+        m = np.concatenate([np.arange(-l, l+1) for l in range(1, ch["order"]+1)])
+        ch["terms_nm"][:, :, abs(m) != 1] = 0
+    for radius, count in ((1.6, 24), (2.2, 28)):
+        rows.append([])
+        for phi in PHASE:
+            a = illuminate(channels=channels, degree=2, forward=[1, 0],
+                           reverse=[0, np.exp(1j*phi)])
+            a.update(surface_stress(radiation=a["radiation"], energy=True,
+                                    surface_nm=radius*radius_nm,
+                                    polar=count, azimuth=2*count+1))
+            rows[-1].append(values(a))
+    return rows
 
 
 def sidebands(data, bg, wavelength):
