@@ -1726,12 +1726,18 @@ def continuous_controls():
     assert abs(r["transmitted_fraction"]-(.36**2+.64**2))<1e-12
     assert abs(r["quasi_static"]["transmitted_fraction"]-(.36/1.64)**2)<1e-12
     # At each additional delay the old field is multiplied by -0.64.
+    import math
     expected = []
     for j in range(8):
         center = .36/1.64+(-.64)**j*(.36-.36/1.64)
-        expected.append(center**2+.64**(2*j+2))
+        amplitude = .64*(-.64)**j
+        fraction = .5 if j in (0,7) else 1.
+        # cos(pi*u) integrates to -1/pi on the second half and
+        # +1/pi on the first. The geometric coefficients differ.
+        cross = (-1 if j==0 else 1 if j==7 else 0)/math.pi
+        expected.append(fraction*(center**2+amplitude**2)+2*center*amplitude*cross)
     window = dict(q,window_s=[1.5*dt,8.5*dt])
-    expected = (sum(expected)-.5*(expected[0]+expected[-1]))/7
+    expected = sum(expected)/7
     exact = ramp(window,**opts)
     short = ramp(window,paths=5,**opts)
     assert abs(exact["transmitted_fraction"]-expected)<1e-12
