@@ -50,3 +50,25 @@ def request(*, length_m, conductivity_W_mK, capacity_J_m3K, cells, points_m,
                 extra_power_W=extra,integrator="sparse_exponential",grid_probes=probes)
     return dict(request=case, off_s=float(origin),scale=scale,bath_K=bath_K,
                 indices=np.searchsorted(times,samples).tolist())
+
+
+def activate(*, times_s, indicated_K, start, initial_rise_K, lag_s, scale,
+             baseline_K, radius_K=None):
+    """Replace a saved one-pole state. All values before start are discarded."""
+    times, values = np.asarray(times_s,float), np.asarray(indicated_K,float)
+    radius = np.zeros_like(values) if radius_K is None else np.asarray(radius_K,float)
+    if (type(start) is not int or times.ndim!=1 or not 0<=start<len(times)
+            or times.shape!=values.shape or times.shape!=radius.shape
+            or np.any(radius<0) or not np.all(np.diff(times)>0)
+            or not 0<lag_s<np.inf or not 0<scale<np.inf
+            or not all(np.isfinite(x).all() for x in
+                       (times,values,radius,baseline_K,initial_rise_K))):
+        raise ValueError("expected finite one-pole samples with a valid activation index")
+    carry = np.exp(-(times[start:]-times[start])/lag_s)
+    old = (values[start:]-baseline_K)/scale
+    signal = old+carry*(initial_rise_K-old[0])
+    error = (radius[start:]+carry*radius[start])/scale
+    signal[0], error[0] = initial_rise_K, 0.
+    if not np.isfinite(signal).all() or not np.isfinite(error).all():
+        raise ArithmeticError("unresolved detector transfer")
+    return dict(rise_K=signal,radius_K=error)

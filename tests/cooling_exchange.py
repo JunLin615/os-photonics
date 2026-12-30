@@ -17,3 +17,14 @@ for bad in (dict(history=[[0,0,1]]),dict(cells=3),dict(ends_s=[-1])):
     except ValueError:
         continue
     raise AssertionError
+
+from os_photonics.cooling_exchange import activate
+import numpy as np
+
+t = np.array([0.,1.,2.,5.])
+for init in (-10,0,3):
+    raw = 300+1e6*(2+(init-2)*np.exp(-t/3))
+    r = activate(times_s=t,indicated_K=raw,start=1,initial_rise_K=4,
+                 lag_s=3.,scale=1e6,baseline_K=300.,radius_K=[1.]*4)
+    assert np.allclose(r["rise_K"],2+2*np.exp(-(t[1:]-1)/3),rtol=1e-14,atol=0)
+    assert r["radius_K"][0]==0 and 1e-6<r["radius_K"][1]<2e-6
