@@ -159,8 +159,8 @@ def optimize_band(stack, *, source, range_deg, gap_n, bounds_nm,
                 range_deg=range_deg,optimum=[0.,upper])
 
 
-def exposure(design, *, source, ray_W, p_fraction, atol_W, max_intervals=256, run=None):
-    """Worst total coating watts for one gap and an integrated p budget."""
+def exposure(design, *, source, ray_W, p_fraction, atol_W, max_intervals=256, max_designs=None, run=None):
+    """Bound worst coating watts. Set max_designs to optimize the nominal gap."""
     from heapq import heappush, heappop
     from math import fsum, exp
     if run is None:
@@ -173,6 +173,8 @@ def exposure(design, *, source, ray_W, p_fraction, atol_W, max_intervals=256, ru
             and 0<=lo<=hi<=1 and isfinite(atol_W) and atol_W>0
             and type(max_intervals)==int and 1<=max_intervals<=4096):
         raise ValueError("expected s design, ray watts, total p fraction interval and absolute tolerance")
+    if max_designs is not None and not (type(max_designs)==int and 1<=max_designs<=1024):
+        raise ValueError("expected a positive design budget up to 1024")
     total = fsum(ray_W)
     stack = dict(design["stack"],polarization="p")
     other = optimize(stack,source=source,angles_deg=[r["angle_deg"] for r in rays],
@@ -202,26 +204,66 @@ def exposure(design, *, source, ray_W, p_fraction, atol_W, max_intervals=256, ru
                             for r in pair) for w,pair in zip(ray_W,pairs))
     if not isfinite(curvature):
         return dict(status="unresolved",reason="curvature")
-    heap = []
-    def add(a,b,left,right):
-        lower = max(0.,min(left,right)-curvature*(b-a)**2/8)
-        heappush(heap,(lower,a,b,left,right))
     center,tol = design["gap_nm"],design["tolerance_nm"]
-    a,b = center-tol,center+tol
-    left,right = evaluate(a)[0],evaluate(b)[0]
-    best,x = min((left,a),(right,b))
-    add(a,b,left,right)
-    while best-heap[0][0]>atol_W and len(heap)<max_intervals:
-        lower,a,b,left,right = heappop(heap)
-        mid = (a+b)/2
-        if not a<mid<b:
-            add(a,b,left,right)
-            break
-        v = evaluate(mid)[0]
-        best,x = min((best,x),(v,mid))
-        add(a,mid,left,v)
-        add(mid,b,v,right)
-    lower = heap[0][0]
+    def assess(center):
+        heap = []
+        def add(a,b,left,right):
+            lower = max(0.,min(left,right)-curvature*(b-a)**2/8)
+            heappush(heap,(lower,a,b,left,right))
+        a,b = center-tol,center+tol
+        left,right = evaluate(a)[0],evaluate(b)[0]
+        best,x = min((left,a),(right,b))
+        add(a,b,left,right)
+        while best-heap[0][0]>atol_W/2 and len(heap)<max_intervals:
+            lower,a,b,left,right = heappop(heap)
+            mid = (a+b)/2
+            if not a<mid<b:
+                add(a,b,left,right)
+                break
+            v = evaluate(mid)[0]
+            best,x = min((best,x),(v,mid))
+            add(a,mid,left,v)
+            add(mid,b,v,right)
+        lower = heap[0][0]
+        return lower,best,x,len(heap)
+
+    lower,best,x,intervals = assess(center)
+    designs = 1
+    upper = None
+    if max_designs is not None:
+        from math import copysign
+        queue = []
+        def slope(r,d):
+            u = (d-r["center_nm"])*r["rate_per_nm"]
+            t = exp(-abs(u))
+            den = (1-t)**2+r["h"]*t
+            return -copysign(value(r,d)*r["rate_per_nm"]*(1-t*t)/den,u)
+        def consider(a,b,c,trial):
+            nonlocal lower,best,x,intervals,center
+            if trial[0]>lower:
+                lower,best,x,intervals = trial
+                center = c
+            # Freeze the observed adverse placement offset and allocation.
+            # This gives an upper response for every nominal gap in [a,b].
+            _,witness,d,_ = trial
+            ys = evaluate(d)[1]
+            gradient = fsum((w-y)*slope(s,d)+y*slope(p,d)
+                            for w,y,(s,p) in zip(ray_W,ys,pairs))
+            cap = witness+max(gradient*h+curvature*h*h/2 for h in (a-c,b-c))
+            heappush(queue,(-min(total,cap),a,b))
+        start,stop = design["bounds_nm"]
+        consider(start+tol,stop-tol,center,(lower,best,x,intervals))
+        while -queue[0][0]-lower>atol_W and designs+2<=max_designs:
+            _,a,b = queue[0]
+            mid = (a+b)/2
+            if not a<mid<b:
+                break
+            heappop(queue)
+            for left,right in ((a,mid),(mid,b)):
+                c = (left+right)/2
+                consider(left,right,c,assess(c))
+            designs += 2
+        upper = max(best,-queue[0][0])
     allocation = evaluate(x)[1]
     cases = [dict(stack,task="film",angle_deg=r["angle_deg"],polarization=pol,
                   layers=[dict(n=design["gap_n"],thickness_nm=x),*stack["layers"]])
@@ -229,8 +271,11 @@ def exposure(design, *, source, ray_W, p_fraction, atol_W, max_intervals=256, ru
     powers = [v for w,y in zip(ray_W,allocation) for v in (w-y,y)]
     direct = fsum(w*r["result"]["A"] for w,r in zip(powers,run(cases)))
     error = abs(direct-best)
-    return dict(source=source,status="bounded" if best-lower<=atol_W and error<=atol_W else "unresolved",
+    cap = best if upper is None else upper
+    ok = lower<=best<=cap and cap-lower<=atol_W and error<=atol_W
+    return dict(source=source,status="bounded" if ok else "unresolved",
+                nominal_nm=center,designs=designs,optimum_W=None if upper is None else [lower,upper],
                 minimum_W=[lower,best],witness_gap_nm=x,ray_W=ray_W,ray_p_W=allocation,
                 angles_deg=[r["angle_deg"] for r in rays],p_fraction=p_fraction,
-                direct_W=direct,discrepancy_W=error,intervals=len(heap),
+                direct_W=direct,discrepancy_W=error,intervals=intervals,
                 curvature_W_nm2=curvature,atol_W=atol_W)
