@@ -27,3 +27,15 @@ from os_photonics.gain_guard import select
 
 assert select(model=model, frames=frames, count=1) == ["0"]
 assert select(model=dict(model, multipliers_W=[1, "-3/2"]), frames=frames, count=1) == ["1"]
+
+pilot = dict(ref, T=110000000)
+fixed = solve(**dict(args, standards=[pilot]))
+assert fixed["status"] in ("moment_mismatch", "gain_mismatch")
+restored = solve(**dict(args, standards=[dict(pilot, gain_factor=[1.1, 1.1])]))
+assert restored["status"] == "outer_only"
+try:
+    solve(**dict(args, standards=[dict(pilot, gain_factor=[0, 1])]))
+except ValueError:
+    pass
+else:
+    raise AssertionError
