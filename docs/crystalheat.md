@@ -80,8 +80,7 @@ The incident normal irradiance times period and y length sets watts.
 The optical centroid uses integrated moments. The receiver distributes
 each panel uniformly by overlap and uses cell centers. `shift_z_m`
 is mapped minus optical centroid. Resolve both grids. The flux tolerance
-does not constrain this shift. Multiple coherent orders require mixed
-terms and still use the sampled method.
+does not constrain this shift. For multiple orders see below.
 
 ```json
 {"task":"crystalheat","stack":{"layers":[{"bias_axis":[1,2,-3],"n_plus":[1.6,0.01],"n_minus":[1.5,0.04],"n_parallel":1.55,"thickness_nm":1425},{"axis":[1,-3,2],"n_e":1.5,"n_o":[1.6,0.05],"thickness_nm":500}],"substrate_n":1},"source":"synthetic","orders":[{"m":1,"normal_W_m2":100000000,"jones":[[0.7071067811865476,0],[0,0.7071067811865476]]}],"volume":{"center_m":[0,0,0],"shape":[2,8],"length_y_m":0.001,"loss_atol":1e-8},"period_nm":879.767511383775,"wavelength_nm":600,"integral":true,"intervals":4}
@@ -95,4 +94,29 @@ optical centroid near −163.0465 nm. The shift changes from +8.87 to
 
 单束时开启 integral，按光学小段的吸收和一阶矩计算光学重心。接收网格内
 按重叠长度分配小段功率，并用单元中心计算映射后的重心。示例中功率守恒
-仍有正向偏移。多束相干叠加保留深度采样，不能单独相加各束吸收。
+仍有正向偏移。多束相干叠加须保留交叉项。
+
+### Integrate coherent depth cross terms / 多方向相干体吸收
+
+With `integral=true` all rays use a common short step in each layer,
+sized for the largest scaled generator. For each order pair i,j take
+the weighted product Vᵢ† Vⱼ of their loss channel maps at the same
+Gauss nodes. Double with Lᵢ† Hᵢⱼ Lⱼ + Rᵢ† Hᵢⱼ Rⱼ, using each ray's own
+port transforms. Apply both actual input vectors and average over x
+as for sampled fields. The first moment over a complete period only
+needs diagonal terms. The transverse pattern retains every pair.
+The product of layer count and squared order count must be ≤256.
+Negative integrated stripe powers indicate unresolved cancellation.
+As above, a depth boundary cutting a panel assumes uniform deposition
+within that panel, so refine the panel grid for local cell powers.
+
+In the JSON above set shape to [8,1] and append
+`{"m":0,"normal_W_m2":70000000,"jones":[[1,0],[0,0]]}` to orders.
+The 97.461 mW total includes cells from 6.554 to 17.811 mW. Changing
+the added p amplitude to −1 translates the pattern by four cells.
+The installed test compares the reversed pattern with 256 sampled
+panels per layer at loss_atol 1e−5, within 0.3 nW per cell.
+
+同层所有方向使用共同短段，每对方向保留不同的端口变换。完整周期的
+总吸收与纵向一阶矩只需要对角项，各横向单元则需要相干交叉项。
+反转新增光束相位后图样平移半个周期，总吸收不变。

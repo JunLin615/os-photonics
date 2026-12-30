@@ -136,7 +136,7 @@ const blocks=(A,B,C,D)=>[...A,...C].map((row,i)=>row.concat([...B,...D][i]))
 
 // Integral quadratic form on [left+,right-]. Eight-point Gauss on
 // ||step|| <= 1/2, then transport both inputs through every doubling.
-function shortLoss(step,X,{modes,ez,length,w}) {
+function shortLoss(step,X,{modes,ez,length,w,record}) {
   const projection=modes.map(({weight,u})=>u.map(([a,b])=>scale([a,-b],Math.sqrt(weight))))
   const E=mul(projection,[[O,Z,Z,Z],[Z,O,Z,Z],ez])
   let H=matrix(4,4,()=>Z),J=H
@@ -147,6 +147,7 @@ function shortLoss(step,X,{modes,ez,length,w}) {
     for(const sign of [-1,1]) {
       const U=shortExp(map(step,z=>scale(z,(1+sign*x)/2)))
       const V=mul(E,mul(U,X))
+      if(record)record.nodes.push(map(V,z=>scale(z,Math.sqrt(Math.PI*b*length/w))))
       const A=map(mul(adjoint(V),V),z=>scale(z,Math.PI*b*length/w))
       H=sum(H,A)
       J=sum(J,map(A,z=>scale(z,sign*x/2)))
@@ -156,7 +157,7 @@ function shortLoss(step,X,{modes,ez,length,w}) {
 }
 
 function scattering(G,Y,diag,loss) {
-  const count=Math.max(0,Math.ceil(Math.log2(2*norm(G))));
+  const count=Math.max(loss?.record?.count??0,Math.ceil(Math.log2(2*norm(G))));
   if (!(count<=32)) throw Error('unresolved phase scale');
   diag.layer_doublings.push(count);
   const step=map(G,z=>scale(z,2**(-count)));
@@ -183,6 +184,7 @@ function scattering(G,Y,diag,loss) {
     if(form) {
       const left=blocks(I,zero2,mul(r,P),sum(tb,mul(r,Q)))
       const right=blocks(P,Q,zero2,I)
+      if(loss.record)loss.record.maps.push([left,right])
       const L=pull(form,left),R=pull(form,right)
       // Moment measured about center in units of the new segment length.
       moment=sum(map(sum(pull(moment,left),pull(moment,right)),z=>scale(z,.5)),
@@ -266,7 +268,8 @@ function oblique({wavelength_nm:w, angle_deg:angle=0, incident_n:n=1,
 
 // Unit incident normal power. Keep phase between the two incident
 // polarization columns throughout the backward and forward sweeps.
-function profile({source,jones,intervals:N=16,fields=false,integral=false},{layers,w,incident,states,rho,diagnostics}) {
+const trace=Symbol('common depth steps')
+function profile({[trace]:records,source,jones,intervals:N=16,fields=false,integral=false},{layers,w,incident,states,rho,diagnostics}) {
   if(!(typeof fields==='boolean'&&typeof integral==='boolean'&&typeof source==='string'&&source.trim()&&Array.isArray(jones)&&jones.length===2&&
     jones.every(z=>Array.isArray(z)&&z.length===2&&z.every(Number.isFinite))&&
     Math.abs(jones.reduce((v,z)=>v+abs(z)**2,0)-1)<=1e-12&&
@@ -279,8 +282,9 @@ function profile({source,jones,intervals:N=16,fields=false,integral=false},{laye
   const rows=states.map(({G,ez},i)=>{
     const d=layers[i].thickness_nm
     const modes=channels(layers[i],w)
+    const record=records?.[i]
     const step=scattering(map(G,z=>scale(z,1/N)),incident,{...diagnostics,layer_doublings:[]},
-      integral?{modes,ez,length:d/N,w}:undefined)
+      integral?{modes,ez,length:d/N,w,record}:undefined)
     const load=[],forward=[]
     load[N]=rho[i+1]
     for(let j=N-1;j>=0;j--) {
@@ -294,6 +298,7 @@ function profile({source,jones,intervals:N=16,fields=false,integral=false},{laye
       const b=mul(load[j],f),xy=sum(f,b),g=mul(incident,minus(f,b))
       if(j&&integral) {
         const incoming=[...left,...b]
+        if(record)record.inputs.push(incoming)
         panels.push(pull(step.form,incoming)[0][0][0])
         moments.push(pull(step.moment,incoming)[0][0][0]*d/N)
       }
@@ -330,4 +335,33 @@ module.exports=q=>oblique(q)
 module.exports.terminated=(q,gap)=>{
   if(gap===undefined)throw Error("Missing mirror spacing")
   return oblique(q,gap)
+}
+
+// Internal bridge for coherent rays on a common stack and depth grid.
+// The modal projection at each node uses the same lab material basis.
+module.exports.joint=function(models,gap) {
+  const {wavelength_nm:w,incident_n:n,layers,excitation:{intervals:N}}=models[0]
+  const counts=layers.map(layer=>Math.max(0,...models.map(({angle_deg})=>{
+    const s=n*Math.sin(angle_deg*Math.PI/180)
+    const {G}=generator(layer,s,w)
+    return Math.ceil(Math.log2(2*norm(map(G,z=>scale(z,1/N)))))
+  })))
+  return models.map(model=>{
+    const records=counts.map(count=>({count,nodes:[],maps:[],inputs:[]}))
+    const out=oblique({...model,excitation:{...model.excitation,[trace]:records}},gap)
+    return {records,profile:gap===undefined?out.profile:out}
+  })
+}
+
+module.exports.cross=function(a,b) {
+  const product=(x,y)=>mul(adjoint(x),y)
+  const mix=(u,H,v)=>product(u,mul(H,v))
+  if(a.maps.length!==b.maps.length)throw Error('Unaligned crystal depth')
+  let H=matrix(4,4,()=>Z)
+  a.nodes.forEach((V,i)=>{H=sum(H,product(V,b.nodes[i]))})
+  a.maps.forEach(([L,R],i)=>{
+    const [U,V]=b.maps[i]
+    H=sum(mix(L,H,U),mix(R,H,V))
+  })
+  return a.inputs.map((v,k)=>mix(v,H,b.inputs[k])[0][0])
 }
