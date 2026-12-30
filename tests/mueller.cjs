@@ -77,3 +77,20 @@ check(bounded(conflict,2).status==="incompatible");
 near(bounded(conflict,3).minimum,Math.sqrt(8));
 near(bounded(conflict,3).gain[0],.54-.02/Math.sqrt(2));
 near(bounded([...uniform,blind],1).matrix_error,box.matrix_error);
+
+// Each observation is explainable alone. The same direct reading
+// cannot move up and down at once. Identical positive deviations instead
+// have their optimum on the fit budget boundary.
+function joint(offsets){
+  const held=offsets.map((v,i)=>({...uniform[0],id:"held"+i,split:"holdout",power_W:.25+v*.01}));
+  const out=solve({...base,observations:[...uniform,...held],fit_radius:1});
+  near(out.matrix[0][0],.5);
+  const [a,b]=out.holdout_test.minimum;
+  check(b-a<1e-8);
+  return [a,b,out.holdout_test.witness[0][0]];
+}
+check(joint([.8])[1]<1e-8&&joint([-.8])[1]<1e-8);
+for(const [data,d,m] of [[[.8,-.8],Math.sqrt(1.28),.5],[[2,2],Math.sqrt(2),.52]]){
+  const [lo,hi,w]=joint(data);
+  check(lo<=d&&d<=hi&&Math.abs(w-m)<1e-9);
+}
