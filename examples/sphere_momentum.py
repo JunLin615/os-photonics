@@ -434,3 +434,26 @@ with session() as run:
         assert (predicted>0)==(diameter==8)
         print("Eighth moments",diameter,work,first,sampled,predicted,
               fields["standing"]["longitudinal_N"])
+
+    # Rotate the complete illumination relative to a fixed sphere grid.
+    # In the continuum the longitudinal force is invariant and transverse
+    # force vanishes. An exact discrete solve need not respect either.
+    radius = 142.08
+    reference = run([dict(beams,task="mie",radius_nm=radius,n=[1.5,.01],
+                          max_order=7,force_tail=True)])[0]["result"]["standing"]
+    target = reference["longitudinal_N"]
+    assert reference["truncation"]["sign"]=="positive"
+    geometry = dict(radius_nm=radius,n=[1.5,.01],diameter_cells=6,match_sixth=True,
+                    linear_correction=True,radial_correction=True)
+    for axis,pol in [([0,0,1],[1,0,0]),([1,1,1],[1,-1,0])]:
+        direction = [v/sum(x*x for x in axis)**.5 for v in axis]
+        trial = run([dict(beams,task="voxeliter",sphere=geometry,pair_cache_bytes=1048576,
+                          direction=direction,polarization=pol)])[0]["result"]
+        assert trial["status"]=="converged"
+        momentum = trial["momentum"]
+        along = sum(x*y for x,y in zip(direction,momentum["force_N"]))
+        lateral = sum((x-along*y)**2 for x,y in zip(momentum["force_N"],direction))**.5
+        assert abs(along-momentum["longitudinal_N"])<1e-32
+        assert (along>0)==bool(axis[0])
+        assert (lateral>1e-23 if axis[0] else lateral<1e-30)
+        print("Grid rotation",axis,pol,along,lateral,target,reference["truncation"]["force_N"])

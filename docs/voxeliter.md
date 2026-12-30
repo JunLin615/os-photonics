@@ -548,3 +548,25 @@ the force drops from +5.515 to +3.531 times 10⁻²² N, farther from the
 额外校正测试五种无迹二次函数，保持互易性和常数、径向、线性密度
 已有作用。直接射线积分另验标量卷积导出的张量。该例中校正后合力
 偏差增大，因此保留为默认关闭的敏感性对照。
+
+### Rotation control / 旋转对照
+
+Inspect Grid rotation in the same example. Set radius 142.08 nm.
+Keep six cells with sixth-degree sites and linear plus radial correction.
+Rotate both incident directions and their common laboratory electric
+polarization together, keeping amplitude i for the counter beam at the
+sphere centre. Compare +z with x polarization to (1,1,1)/√3 with
+(1,−1,0)/√2. A homogeneous sphere has no preferred orientation.
+The exact axial force is unchanged, and reflection in the two beam
+symmetry planes requires zero transverse force.
+
+In the discrete solve the axial values are about −2.184 and +6.095
+in 10⁻²² N, against a multipole value +0.366. Print transverse magnitude
+and the order-seven reference tail allowance separately. This synthetic
+radius was selected to expose orientation dependence. The observed
+spread over two orientations neither bounds all directions nor estimates
+physical anisotropy. The multipole tail excludes rounding.
+
+旋转两束光和偏振方向，保持相对相位与球心不变。两个方向在解析球
+上等价，立方网格却给出相反符号。此半径专为暴露误差而选。不能将
+数值方向依赖解释为材料各向异性或用两个方向的范围包络所有方向。
