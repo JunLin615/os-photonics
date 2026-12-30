@@ -2672,3 +2672,42 @@ the label game alone, with no guarantee for unknown optical parameters.
 .001 风险下 5.87497 ppm 以下排除、9.29232 ppm 以上充分，中间未决。
 每门相对标称剂量的独立绝对误差为 ±2 ppm 时两界各加 2 ppm，
 d≤2 可完全同分布。不能据此认定未知光学力的符号。
+
+### Tight order bounds / 排序风险细界
+
+Add `--tight` to line_label_risk. In the ideal no-dark experiment
+the likelihood ratio depends only on the two totals, since each
+stored arm has the same shape under both orders. Sorting with random
+tie breaking attains equal errors and is Bayes optimal at equal prior.
+This gives the lower bound after dark addition. Sorting the actual
+noisy totals gives an upper bound. Both use the closest admissible
+doses, since raising the high Poisson mean or lowering the low mean
+can only help sorting.
+
+For high and low means a,b, put m=√(ab), t=log(a/b)/2, D=(√a−√b)².
+Exponential tilting to two independent means m gives error
+exp(−D) E[exp(−t|X−Y|)]/2. The Fourier series of exp(−t|k|) turns
+the expectation into the average on [0,π] of
+
+```text
+exp(−m z) 2 sinh(t)/(4 sinh²(t/2)+z),    z = 2(1−cos x).
+```
+
+Through h=min(3,8/√m), bound z between c x² and x² with c=1−h²/12.
+Extending the x² integral to infinity gives cosh(t/2) erfc(√D)/2
+including the prefactor, by integrating the Gaussian against the
+rational kernel. Substitution scales the other bound by 1/√c.
+Subtract the extended tail on the lower side and add the actual
+tail on the upper side, each using the remaining kernel mass bound.
+
+[Registered refinement](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8235906503)
+enclosed three independent finite sums. At .001 risk the ideal
+lower and noisy upper crossings both lie in [7.72558069,7.72558094]
+ppm. At .005 the bracket is [6.43957304,6.43957329] ppm. Add two
+ppm for the ±2 ppm case. The original coarse comparison is unchanged.
+
+无暗底时总数是判别这两种顺序的充分统计量，平局随机排序得到
+最优最坏侧错误。加暗后以实际总数排序给上界，原最优值给下界。
+两泊松均值倾斜到几何平均数后，以余弦二次界包围积分并计入尾项，
+三组独立有限和均被包含。.001 风险临界约 7.725581 ppm，.005
+约 6.439573 ppm。校准误差 ±2 ppm 时两者各加 2 ppm。粗界保留。
