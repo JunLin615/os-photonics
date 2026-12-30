@@ -160,3 +160,19 @@ if __name__=="__main__":
                 assert geometry["y_aperture"]["center_nm"]==0.
                 print("D510 rectangle",nx,ny,pad,offset,lo,hi,
                       report["rows"][0]["response"]["missed"])
+
+        from os_photonics.strip_diffraction import _translated
+        # cos(alpha)=.8, sin(alpha)=.6. The upper bound is attained
+        # by a two-coordinate power projection at amplitude .6.
+        from math import log
+        low,high = _translated([.36,.36],sqrt(-2*log(.8)))
+        assert low<1e-25 and abs(high-.96**2)<1e-14
+        assert _translated([0.,1.],100.)==[0.,1.]
+        for radius in (100.,14000.):
+            result = receive(plate=plate,run=run,target_nm=532,
+                             detector_source="synthetic QE",
+                             rays=[dict(rays[0],center_y_nm=300000.,
+                                        center_y_radius_nm=radius)]+rays[1:])
+            lo,hi = result["primary_share"]["range"]
+            assert (hi<.08 if radius==100 else lo<.08<hi)
+            print("D510 y uncertainty",radius,lo,hi)
