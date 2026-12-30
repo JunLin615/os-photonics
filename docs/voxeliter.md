@@ -1067,3 +1067,11 @@ for real offset, imaginary offset and radial slope respectively.
 The corrected interaction passes all three on 18/18. Freezing the
 internal fields passes none and gets the real-offset sign wrong
 throughout. Good derivatives do not remove a bias in the force itself.
+
+### Power and torque derivatives / 功率与力矩导数
+
+With `flux_gradients=True`, `pair_recoil.integrate` returns gradient_W_nm3 and gradient_Nm_nm3 for δJ = Re vdot(g, δP), P = 4π times the moments. The axial angular momentum derivative rotates both source positions and polarization vectors. `site_sensitivity.axial` returns net_W, torque_Nm and their site derivatives real_W, imag_W, real_Nm, imag_Nm at fixed geometry via separate adjoints.
+
+Run `python benchmarks/flux_gradient.py`. For common real index, common imaginary index and radial contrast, all 36 slopes per direction have resolved signs matching the radial ODE (orders 12/16, two centered steps). At 5%, net power and axial torque each pass 0/18, 18/18, 6/18 raw and 18/18, 18/18, 8/18 corrected. Only the symmetric continuum reference uses absorbed power divided by angular frequency. Identical pass counts do not imply identical lattice observables.
+
+净功率与轴向力矩分别求导。均匀实部、均匀虚部和径向梯度方向均同号，但修正后的径向导数仍各仅 8/18。离散导数复核不代表连续值准确，既有力矩 0/24 和力与力矩联合 0/18 保留。
