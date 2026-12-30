@@ -233,3 +233,20 @@ with session() as run:
     assert .094<work/target_work-1<.096
     assert abs(work-target_work)>abs(split(out["momentum"])[0]-target_work)
     print("Internal field quadrature",len(moments),heat,work,target_work)
+
+
+    # Equal heat and opposite axial torque for opposite circular states.
+    t = 2**-.5
+    for sign in (-1,1):
+        q = dict(data,incident_xy=[[t,0],[0,sign*t]],absorption_nodes=10)
+        del q["interior_nm"]
+        result = run([q])[0]["result"]
+        heat = result["heating"]
+        torque = result["standing"]["axial_torque_N_m"]
+        assert abs(heat["absorbed_W"]-exact["absorption_nm2"]*1e-15)<1e-22
+        assert abs(sign*torque/3.07687287358e-27-1)<1e-9
+        assert all(r["cos2"]==r["sin2"]==0 for r in heat["rings"])
+        print("Circular torque",sign,heat["absorbed_W"],torque)
+    diagonal = run([dict(q,incident_xy=[[t,0],[t,0]])])[0]["result"]
+    assert abs(diagonal["heating"]["cross_xy_nm2"]-362.8)<.001
+    assert diagonal["standing"]["axial_torque_N_m"]==0
