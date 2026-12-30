@@ -640,3 +640,31 @@ remainder still fails the non-target power limit in seven cases.
 二阶两法力矩和净功率各 56/56，但力未分辨分别有 15 和 16 项。
 表内为四量联合数。保留单独体素失败。径向基值及各阶导数依赖球
 对称，不能从这里推出非球形散射体的精度。
+
+### Step extrapolation / 步长外推
+
+```sh
+python benchmarks/radial_steps.py < probes.jsonl > steps.jsonl
+python -I benchmarks/radial_response.py --extrapolate < steps.jsonl
+python -I tests/symmetric_response.py
+```
+
+[Additional comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8231863086).
+Use `os_photonics.symmetric_response.terms(value=F(0), inner=[F(-h), F(h)],
+outer=[F(-2*h), F(2*h)], step=h, offset=d)` on real scalars or equal
+shaped arrays. Sum along axis 0 for the quadratic estimate. Combine
+each nonconstant term as (4 inner − outer)/3 to cancel the leading
+even step error for smooth responses. Large offsets amplify roundoff
+and the higher powers of d remain unbounded.
+
+On the same 56 synthetic cases use h=0.001 then 0.00025. Linear joint
+counts are 14 without and 39 with the lattice remainder. Quadratic
+joint counts become 56 and 47. Pure radial non-target power vanishes
+by construction. With the remainder seven sideband failures persist
+and both signs at 153 nm radius, 578 nm wavelength, grid 7 miss the
+force resolution threshold (up to 1.31e−28 N). The earlier unextrapolated
+scores above stand.
+
+同一组试验另用两对互不重合的步长外推。纯径向二阶联合 56/56，
+加体素余项 47/56。七项非目标模态超限，两项力仍未分辨。跨档差
+不包含未知高阶项，不能用于承诺其他梯度的误差界。
