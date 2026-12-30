@@ -1,0 +1,68 @@
+"""One spectral mass vector with a calibrated Stokes state per basis function."""
+import json
+import sys
+
+from .pupil_counts import prepare
+from .pupil_profile import Profile
+from .pupil_spectrometer import compare
+from .pupil_stokes import SharedMonitor
+from .sector_pupil import _number
+
+
+def solve(*, design, assessment, spectrometer, observation, alpha, common_geometry,
+          center_nm=None, scale_range=(1,1), subtiles=(1,1)):
+    """Propagate fit-only source masses to a pilot-constrained signed power residual."""
+    if common_geometry is not True:
+        return dict(status="unresolved", reason="unconfirmed common pupil and reference axes")
+    if "alpha" in observation or "alpha" in spectrometer or not 2e-12 <= _number(alpha) < 1:
+        raise ValueError("use one family risk in [2e-12,1)")
+    if "basis_stokes" not in spectrometer or "photon_anchor_nm" not in spectrometer:
+        raise ValueError("supply spectral states and photon response calibration")
+    audit = compare(**spectrometer, alpha=alpha/2)
+    prepared = prepare(**observation, alpha=alpha/2)
+    report = dict(spectrum=audit, pilot=prepared, alpha=alpha)
+    if "profile" not in audit:
+        return dict(report, status=audit["status"])
+    if prepared["status"] != "prepared":
+        return dict(report, status=prepared["status"])
+    if center_nm is None:
+        center_nm = [spectrometer["photon_anchor_nm"]]*2
+    model = Profile(**audit["profile"], center_nm=center_nm)
+    monitor = SharedMonitor(**design)
+    cells,angles,keys = monitor._geometry(subtiles)
+    table = {key:model.components(stack=design["stack"], polarization=key[0], angle_deg=key[1:],
+                                  scale_range=scale_range, panels=design.get("angle_panels",16))
+             for key in keys}
+    states = spectrometer["basis_stokes"]
+    # Prepare fitted mask constraints once on the original design.
+    feasible = []
+    for readings in prepared["reading_family"]:
+        _, args = monitor._constraints(readings=readings, **assessment)
+        if args is not None:
+            feasible.append(args)
+    if not feasible:
+        return dict(report,status="incompatible",reason="pilot")
+    components = []
+    for i,(q,u,_) in enumerate(states):
+        selected = {key:(side[0][i],side[1][i]) for key,side in table.items()}
+        optics = monitor._with_transfer(subtiles,cells,angles,selected,{})
+        components.append(optics._responses((q,u)))
+
+    rows = []
+    for vertex in model.vertices:
+        # Every fixed mask gives a linear functional on the same mass
+        # polytope. Sum colors before optimizing the stop.
+        envelopes = [[sum(w*t for w,t in zip(vertex,values))
+                      for values in zip(*(pair[j] for pair in components))] for j in (0,1)]
+        estimates = [optics._estimate(envelopes,*args)["residual_W"] for args in feasible]
+        rows.append([min(a for a,b in estimates),max(b for a,b in estimates)])
+    lo,hi = min(a for a,b in rows),max(b for a,b in rows)
+    decision = "below" if hi < 0 else "above" if lo > 0 else "unresolved"
+    status = decision if audit["status"]=="not_excluded" else audit["status"]
+    return dict(report,status=status,conditional_decision=decision,residual_W=[lo,hi],
+                vertex_residual_W=rows,recipe=monitor.recipe(),center_nm=center_nm,
+                scale_range=scale_range,subtiles=subtiles)
+
+
+if __name__=="__main__":
+    print(json.dumps(solve(**json.load(sys.stdin)),allow_nan=False))

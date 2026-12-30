@@ -152,3 +152,6 @@ contribution alone. These are synthetic detectors.
 增益比仅代表其余光谱平坦的相对检出率。源仍按功率归一，计数积分
 要乘真空波长，输出份额指额外增益前的检出光子比例。三组合成例均
 通过，强行当作理想互补分光会两例拟合失配、一例留出失配。
+
+For calibrated spectral Stokes components see [pupil color](pupil_color.md).
+颜色相关偏振见[联合泄漏](pupil_color.md)。
