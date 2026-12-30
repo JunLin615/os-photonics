@@ -2020,3 +2020,17 @@ except ValueError:
 else:
     raise AssertionError("different illumination for grid comparison")
 print("PML receiver change W",full["change_W"],conditional["change_W"])
+
+# Preserve the physical padding and PML widths. Refit the two readings,
+# reserving the forward aperture as a third observation.
+fine_case = {"task":"linefocus","source":"synthetic","power_W":0.001,"length_y_m":0.000001,"center_m":[0,0,0],"device":{"wavelength_nm":532,"pitch_nm":15,"indices":[[[1.3,0.04],[1.3,0.04]],[[1.3,0.04],[1.3,0.04]],[[1.2,0.01],[1.2,0.01]],[[1.2,0.01],[1.2,0.01]]],"polarization":"TM","padding_cells":4,"pml_cells":10},"pupil":[{"range_deg":[-45,45],"amplitude":[1,0]}],"collection_deg":[-20,20],"opposed_pupil":[{"range_deg":[-45,45],"amplitude":[1,0]}]}
+refined = sample_opposed(fine_case)
+same = grid_change(packet,refined,"absorbed_W",observed)
+assert -130e-9<same["change_W"][0]<=-123.6e-9<=same["change_W"][1]<-120e-9
+refit = predict(refined,observed,"collected_W")
+assert refit["range_W"][0]>mean["collected_W"]+3e-9
+third = dict(source="synthetic withheld aperture",channel="collected_W",
+             value_W=mean["collected_W"],error_W=1e-9,saturated=False)
+assert predict(packet,observed+[third],"absorbed_W")["status"]=="compatible"
+assert predict(refined,observed+[third],"absorbed_W")["status"]=="inconsistent"
+print("Spatial comparison W",same["change_W"],refit["range_W"],third["value_W"])

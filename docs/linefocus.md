@@ -405,7 +405,8 @@ print(grid_change(packet,other,"backward_W",observations))
 Subtract the two coefficient vectors before optimizing over the unit
 disk. change_W is signed (other minus packet) and moments gives the
 extremizers. Hold all inputs fixed except panels, padding_cells,
-pml_cells, rtol or max_iterations. Optional readings constrain the
+pml_cells, pml_strength, rtol or max_iterations, or the uniform cell
+replication described below. Optional readings constrain the
 first packet only. This asks how much a prediction would change at
 moments admitted by the original calibration. It does not refit the
 second model or enclose the continuum value.
@@ -418,3 +419,33 @@ assumed 1 nW instrument error. Keep the two error sources distinct.
 比较两个模型时保持同一相位分布。给定校验读数时，先由第一种设置约束相位矩，
 再求第二种设置相对第一种的有符号差值范围。这里没有重新拟合第二个模型。
 开放边界变化的影响可能超过合成读数误差，仍不能由两种设置的差值推出连续解误差。
+
+### Separating refitting and mesh changes / 区分重新拟合与网格误差
+
+For explicit indices, grid_change also accepts a finer mesh obtained
+by replacing every cell by an identical square block and dividing the
+pitch by the same integer factor. No shifted boundaries, material changes
+or disk approximations are allowed. Double both the padding and PML cell
+counts here to keep their physical widths unchanged.
+
+```python
+fine = dict(case["device"], pitch_nm=15, padding_cells=4, pml_cells=10,
+            indices=[[n,n] for [n] in case["device"]["indices"] for _ in range(2)])
+refined = sample(dict(case,device=fine))
+print(grid_change(packet,refined,"absorbed_W",observations)["change_W"])
+print(predict(refined, observations, "collected_W")["range_W"])
+```
+
+At the true synthetic phase moment (0.6,0.4), refining the spatial mesh
+changes the predicted absorption by about −123.60 nW. Fitting the same
+two outgoing readings on the fine grid instead shifts the central phase
+moment to approximately (0.52534,0.40655). Both fit those observations,
+but the fine-grid fit misses the synthetic ±20° aperture reading by
+about 3.94 nW at the center. With the ±1 nW reading tolerance the
+third constraint rejects it. These data were generated **on the coarse
+mesh**. The result exposes model error absorbed by fitting. It gives
+no reason to prefer a coarse mesh for an actual instrument.
+
+固定几何和边界层物理宽度，分别检查原相位下的吸收变化和再拟合后的孔径读数。
+合成读数来自粗网格，细网格重拟合能匹配前两项却未通过第三项。这个对照说明
+模型误差可能被拟合参数吸收，不能用合成留出结果断言实际器件应选粗网格。

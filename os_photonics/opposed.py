@@ -307,10 +307,25 @@ def grid_change(packet, other, channel, observations=()):
     def fixed(q):
         device = q["device"]
         optics = {k:v for k,v in device["device"].items()
-                  if k not in ("padding_cells","pml_cells","rtol","max_iterations")}
+                  if k not in ("padding_cells","pml_cells","pml_strength","rtol","max_iterations")}
         return dict({k:v for k,v in device.items() if k!="panels"},device=optics)
-    if fixed(packet)!=fixed(other):
-        raise ValueError("hold illumination, device grid and receiver fixed")
+    left,right = fixed(packet),fixed(other)
+    coarse,fine = left["device"],right["device"]
+    if coarse["pitch_nm"]<fine["pitch_nm"]:
+        coarse,fine = fine,coarse
+    if coarse["pitch_nm"]!=fine["pitch_nm"]:
+        if "indices" not in coarse or "indices" not in fine or "disk" in coarse or "disk" in fine:
+            raise ValueError("mesh comparison requires repeated square cells")
+        a,b = coarse["indices"],fine["indices"]
+        factor = len(b)//len(a)
+        if (factor<2 or factor*len(a)!=len(b) or factor*len(a[0])!=len(b[0])
+                or not abs(factor*fine["pitch_nm"]/coarse["pitch_nm"]-1)<1e-14
+                or any(n!=a[z//factor][x//factor] for z,row in enumerate(b)
+                       for x,n in enumerate(row))):
+            raise ValueError("expected uniform replication of every optical cell")
+        fine.update(indices=a,pitch_nm=coarse["pitch_nm"])
+    if left!=right:
+        raise ValueError("hold illumination, physical structure and receiver fixed")
     delta = [v-u for u,v in zip(_coefficients(packet,channel),_coefficients(other,channel))]
     result = _range(packet,observations,delta,channel)
     if "range_W" in result:
