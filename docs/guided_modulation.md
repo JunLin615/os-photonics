@@ -3295,3 +3295,47 @@ differential comparisons at each resolution.
 正负二阶仍未决。两档都在 12/16 半差比较中排除统一运动。
 仅针对合成 200 mW 条带、光层均温反馈，不含连续深度折射率、
 舍入或真实材料误差，600 mW 越温结果不变。
+
+### Continuous depth index at steady state / 稳态连续深度折射率
+
+Install NumPy and SciPy. Run `python -I examples/guided_depth_index.py`
+and `python -I tests/guided_depth_index.py`. The callable
+`os_photonics.guided_depth_index.depth_index` takes the same pump,
+thermal data, bath and incident watts as `operating_point`. Thermal
+count and capacities are unused. Supply initial `nodes`, `max_nodes`
+and `tolerance` for the normalized ODE residual in SciPy solve_bvp.
+The returned residual is the largest interval RMS relative residual,
+not a bound on the error in K or W.
+
+With x from 0 to 1 across physical thickness d, b = 2πd/λ and complex
+index N(T), the electric and vacuum-impedance-scaled magnetic fields
+satisfy E′ = i b H, H′ = i b N² E for exp(−iωt). The vacuum wave has
+unit incident amplitude, E + H = 2 at the front. The rear has only
+the outgoing wave, H = n_sub E. The conducted fraction f satisfies
+f′ = b Im(N²)|E|² and f(0) = 0. For incident P watts, area A and
+film conductivity k, T′ = −Pd f/(Ak). Contact and support resistances
+in series set the rear temperature above the bath using P f(1).
+All absorbed power becomes local heat. Search iterates use clipped
+temperatures for N. If the final temperature spline leaves the material
+range at any endpoint or interior extremum, `unresolved_range` returns
+no physical solution. Mesh or solver failure gives `unresolved`.
+
+[Registered study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8229465501).
+The 17/33 initial meshes use tolerances 1e−6/1e−9 with 2049 nodes
+maximum. At 40 and 200 mW they agree to 1 µK and 1 nW. The 600 mW
+DC power difference is 1.646 nW, so the comparison is unresolved.
+Against the finer mesh at 40 and 200 mW the single-cell model misses
+both 10 µK and 100 nW. Eight cells at 200 mW give +7.470 µK but
++245.3 nW. The other eight-cell case and all 16/32/128-cell cases
+at those two drives meet both thresholds. The cell comparison changes
+both index and heat deposition. The test separately integrates a cold
+fixed-index Airy field with a static heat kernel. No uniqueness,
+stability, modulated or laterally varying response follows.
+
+真空正入射，膜内复折射率随当地温度变化，联立一维 Maxwell 方程和
+稳态热传导，前端绝热，后端经接触和支承导热至恒温浴。温度样条含
+内部极值越界即不返回物理解。合成 40、200 mW 两档网格差达到
+1 µK 和 1 nW 要求，600 mW 稳态功率差 1.646 nW，未作模型比较。
+200 mW 八格均温和均匀热源近似顶温差 +7.470 µK 过 10 µK，吸收
+差 +245.3 nW 超过 100 nW。两种近似同时改变。未验证唯一性、
+稳定性和横向变化，原三项 600 mW 调制越温仍未决。
