@@ -1,7 +1,7 @@
 """Independent optical field with two unequal heat densities."""
 import numpy as np
 from os_photonics import solve
-from os_photonics.guided_replay import replay
+from os_photonics.guided_replay import replay, motion_bands
 
 
 def check():
@@ -13,6 +13,18 @@ def check():
                 E_Pa=1e6, nu=0., density_kg_m3=1000., mass_per_s=2e4, alpha_per_K=1e-8)
     result = replay(**spec, power_W=[[.01, .02], [.003j, .007]])
     assert result["status"] == "computed"
+    heat = result["support_W"]
+    np.testing.assert_allclose(heat[0], .03, atol=1e-15, rtol=0.)
+    ac = np.fft.rfft(result["temperature_K"], axis=0, norm="forward")[1].mean()
+    storage = 2j*np.pi*5e4*120e-9*1e-8*1.7e6*ac
+    np.testing.assert_allclose(heat[1]+storage, .003j+.007, atol=1e-14, rtol=0.)
+    orders = [0, 1, -1, 2, -2]
+    bands = motion_bands(reflection=result["reflection"], opd_m=result["opd_m"],
+                         wavelength_nm=633., orders=orders)
+    ref = np.fft.fft(result["field"], norm="forward")[orders]
+    np.testing.assert_allclose(bands["total"], ref, atol=1e-15, rtol=0.)
+    with np.testing.assert_raises(ValueError):
+        motion_bands(reflection=[1.]*8, opd_m=[1j], wavelength_nm=633., orders=[1])
     requests = [dict(task="filmports", polarization="s", angle_deg=0., incident_n=1., substrate_n=1.52,
                      wavelength_nm=633., incident=[[1, 0], [0, 0]],
                      layers=[dict(n=[1.8+.0001*(t-300.), 0.], thickness_nm=60.) for t in row])

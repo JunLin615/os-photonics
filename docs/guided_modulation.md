@@ -2181,3 +2181,34 @@ The 600 mW, 60% case remains unresolved without a sideband comparison.
 误差，门槛含细网格幅值误差。区间重叠记未决。四个复阶在 4、8 层对照中
 均满足 1% 加 1e−11，均未满足 0.01% 加 1e−11。600 mW、60% 保留未决，
 不输出侧带比较。此项不含浮点、材料及连续空间误差。
+
+### Periodic support exchange / 周期支承交换
+
+`replay` returns `support_W` in the same DC and complex harmonic
+convention as input power. Subtract film storage i m Ω C times
+volume-integrated temperature from absorbed watts to recover this
+interface flux integral. Transfer a positive unit shape in the bench
+frame, then scale its linear support responses locally by these complex
+coefficients. `motion_bands` accepts the resulting reflected OPD series
+in metres. Its `change` uses expm1 to retain small motion increments
+relative to zero path. Keep the optical temperature calculation fixed
+when testing only the support replacement.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227386522).
+Run `python -I tests/guided_replay.py` and
+`PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$PHYSICS" python examples/guided_periodic_bridge.py`
+with read-only OS Physics 04d7ae0e2aff75b1bdc44a3e0a9fa0701ca58a95.
+At 200 mW and 60% modulation, 0.5 and 1.75 F0, consistent mass
+4×4 supports at 8, 16, 32 depths give the following synthetic counts.
+OPD uses DC and orders 1,2 at 5% plus 1e−20 m. Fields use both signed
+orders at 1% plus 1e−11. The 0.5 F0 drive puts the second order at
+the undamped axial fundamental.
+
+| Drive / 驱动 | OPD / 6 | Motion change / 8 | Total / 8 |
+| --- | --- | --- | --- |
+| Transmitted / 膜底通量 | 4,6,6 | 4,6,8 | 8,8,8 |
+| Absorbed / 吸收总量 | 4,5,5 | 0,0,0 | 6,8,8 |
+
+用正的单位热源形状交换，在光子端乘复热通量系数。吸收总量扣除膜内储热
+即得膜底通量。固定膜温只替换支承反射光程，另报相对零光程的运动增量。
+总场通过时仍可能漏掉运动误差。上述比较未回传有限元温度给泵浦。
