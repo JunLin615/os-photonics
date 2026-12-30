@@ -5827,3 +5827,41 @@ the reported fraction of the period independently.
 256 段预热后截至峰后 1/8 周期，24 步排除 1/6，48 和 96 步
 各排除 3/6。0.08 F0 以及两项留出 0.085、0.09 F0 仍未决。
 不推算越界后的实温，未计实测或材料参数误差。
+
+### Installed finite-time reports / 安装后检查保持时间
+
+[Protocol J](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8234605812).
+The installed module can generate and consume these three inputs
+without any checkout or network. Keep the input and installed commit.
+
+```sh
+for name in confinement plateau ramp_arb
+do
+    python -I -m os_photonics.guided_thermal_report --example "$name" |
+        python -I -m os_photonics.guided_thermal_report
+done
+```
+
+* confinement uses NumPy. The example tests 45% modulation with
+  persistent +5 mW bias from an arbitrary in-range start.
+* plateau uses NumPy. The 800 mW example accepts a floor in W
+  covering every instant. A list must be nondecreasing, one floor
+  per step. Point samples or gate means alone do not supply these
+  lower bounds.
+* ramp_arb requires python-flint. Keep the fixed synthetic source.
+  Provide a positive decimal frequency ratio string and stop in
+  sixteenths of a cycle past crest. The .08 F0 example is unresolved.
+  To test the constant 800 mW floor use ratio=null and preheat=false.
+  Only the fixed synthetic comparison includes rounding control.
+
+Use assess(**example(name)) in Python. For an exit the first two
+methods give comparison.limit_s. For the third use comparison.total_s
+with preheating and comparison.elapsed_s otherwise. An unresolved
+comparison has no valid exit bound, even if it records elapsed time.
+None of these returns a physical peak temperature. A missing package
+gives missing_dependency.
+
+安装后，前两项用 NumPy 检验偏置启动与持续下限，第三项需
+python-flint，固定合成输入，频率比使用十进数字符串。只有
+exit 才有保持时限意义。未决时的已算时长不代表能保持这么久。
+不能直接把门平均功率当成全时段下限。三项均不输出实际峰温。

@@ -9,9 +9,13 @@ from .guided_phase_weight import weighted_trap
 from .guided_recovery import recovery, weighted_recovery
 from .guided_disturbance import disturbance
 from .guided_drive_region import region
+from .guided_confinement import confinement
+from .guided_plateau import plateau
 
 
-_METHODS = ("steady", "weighted", "region", "recovery", "shifted", "disturbance")
+_METHODS = ("steady", "weighted", "region", "recovery", "shifted", "disturbance",
+            "confinement", "plateau", "ramp_arb")
+_SYNTHETIC = "Synthetic 532 nm film, fixed decimal ramp comparison"
 
 
 def example(method="recovery"):
@@ -21,9 +25,24 @@ def example(method="recovery"):
                   method=method, bath_K=300., incident_W=.6,
                   pump=data["pump"], thermal={k: v for k, v in data["thermal"].items() if k != "count"},
                   segments=64, rounds=24, guard_K=1e-5, expansion_K=.01)
+    if method == "ramp_arb":
+        return dict(method=method, source=_SYNTHETIC, segments=64, ratio=".08", stop=2,
+                    steps=24, bits=96, refine=True, multiple=True, preheat=True, coupled=True)
+    if method == "plateau":
+        from .guided_recovery import _memory
+        tau = _memory(common["thermal"])
+        return dict(method=method, source="Synthetic sustained 800 mW floor, normal vacuum incidence",
+                    pump=common["pump"], thermal=common["thermal"], segments=64, rounds=24,
+                    bath_K=300., floor_W=.8, step_s=tau/4, guard_K=1e-5,
+                    rates_per_s=[r/tau for r in (.25, .5, .75, .95)],
+                    mode_rates_per_s=[r/tau for r in (.75, 1., 1.1, 1.2, 1.23, 1.25)])
     if method == "steady":
         return dict(common, peak_W=0., frequency_Hz=0.)
     common.update(cells=512, phases=256, samples=64, order=12, frequency_Hz=data["frequency_Hz"])
+    if method == "confinement":
+        return dict(common, source="Synthetic 600 mW pump plus 5 mW bias, normal vacuum incidence",
+                    incident_W=.605, peak_W=.27, iterations=60, tail_K=1e-5,
+                    rates_per_s=[1000., 5000., 10000.])
     if method == "weighted":
         return dict(common, peak_W=.36, iterations=60)
     if method == "region":
@@ -38,6 +57,32 @@ def example(method="recovery"):
     raise ValueError("unknown thermal method")
 
 
+def _ramp(report, *, segments, ratio, stop, bits, **options):
+    """Fixed synthetic data only. Do not label an Arb lower comparison as a temperature."""
+    from decimal import Decimal, InvalidOperation
+    if report["input"]["source"] != _SYNTHETIC or type(bits) is not int or bits < 32:
+        raise ValueError("use the fixed synthetic source and at least 32 bits")
+    if ratio is not None:
+        try:
+            if not isinstance(ratio, str) or not Decimal(ratio).is_finite() or Decimal(ratio) <= 0:
+                raise ValueError("use a positive decimal ratio string or null for the 800 mW floor")
+        except InvalidOperation as exc:
+            raise ValueError("invalid frequency ratio") from exc
+    report.update(scope="finite, synthetic decimal input only",
+                  excludes="material uncertainty, measurement error and lateral or mechanical effects",
+                  initial="film and support in [300, 320] K, fixed 300 K bath")
+    try:
+        import flint
+    except ModuleNotFoundError as exc:
+        if exc.name != "flint":
+            raise
+        return dict(report, status="missing_dependency", dependency="python-flint")
+    from .guided_ramp_arb import check
+    with flint.ctx.workprec(bits):
+        result = check(segments, ratio, stop, **options)
+    return dict(report, status=result["status"], comparison=result, flint_version=flint.__version__)
+
+
 def assess(*, source, method, **settings):
     """Separate physical temperature estimates, exclusions and unavailable checks."""
     if not isinstance(source, str) or not source.strip() or method not in _METHODS:
@@ -49,12 +94,22 @@ def assess(*, source, method, **settings):
                   scope="steady" if method == "steady" else "drive-periodic",
                   excludes="rounding, lateral variations, mechanical feedback and measurement uncertainty",
                   physical_front_peak_K=None, recovery=None)
+    if method == "ramp_arb":
+        return _ramp(report, **settings)
+    if method in ("confinement", "plateau"):
+        initial = ("film and support in pump.valid_K, arbitrary phase" if method == "confinement"
+                   else "film in pump.valid_K, film and support at or above bath")
+        report.update(scope="finite", initial=initial)
     try:
         import numpy as np
     except ModuleNotFoundError as exc:
         if exc.name != "numpy":
             raise
         return dict(report, status="missing_dependency", dependency="numpy")
+    if method in ("confinement", "plateau"):
+        run = confinement if method == "confinement" else plateau
+        result = run(**settings)
+        return dict(report, status=result["status"], comparison=result, numpy_version=np.__version__)
     if method == "steady":
         row = depth_trap(**settings)
     elif method == "region":
