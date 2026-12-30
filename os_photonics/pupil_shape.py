@@ -39,18 +39,21 @@ class Study(Common):
             x = _number(row["x"])
             if sum(v*x**i for i,v in enumerate(shape)):
                 raise ValueError("perturbation must vanish at every standard")
+        if not self._passive(d,c,shape):
+            return "unresolved",None
+        return "valid",(a,d,c,shape)
+
+    def _passive(self,d,c,shape):
         # Conservative bound on the normalized photon response for |x|<=1.
         # Its ratio to wavelength gives the efficiency up to compensation_nm.
-        response = shape.copy()
+        response = list(shape)
         response[0] += 1
         response[1] += d
         response[2] += c
         pad = sum(i*abs(v) for i,v in enumerate(response))/64
         values = [sum(v*F(x,32)**i for i,v in enumerate(response)) for x in range(-32,33)]
         minimum = _number(self._meter["anchor_nm"])-_number(self.scale)
-        if min(values)<=pad or (max(values)+pad)*_number(self._meter["compensation_nm"])>minimum:
-            return "unresolved",None
-        return "valid",(a,d,c,shape)
+        return min(values)>pad and (max(values)+pad)*_number(self._meter["compensation_nm"])<=minimum
 
 
 def solve(*,meter,calibration,panels=1,**options):

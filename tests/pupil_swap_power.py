@@ -117,3 +117,15 @@ if "scipy" in globals():
     assert -.04<l<0<h<.04
     assert result["status"]=="outer_only" and result["combined_risk"]==.05
     print("Continuous response coefficient and held reference checked")
+
+from os_photonics.pupil_shape_fit import Study as Fitted, _box_vertices
+vertices = _box_vertices([(F(-1),F(1))]*4,[((F(1),)*4,F(-3))])
+assert len(vertices)==5 and all(sum(v)<=-3 for v in vertices)
+assert _box_vertices([(F(0),F(0))]*4,[((F(0),)*4,F(-1))])==[]
+if "scipy" in globals():
+    options.pop("point")
+    fitted = Fitted(**sample).enclose(**options)
+    assert fitted["status"]=="outer_only"
+    l,h = fitted["lines"]["joint_scale"]
+    assert l<0<h
+    print("Joint response and reciprocal amplitude bounds checked")
