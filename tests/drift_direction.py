@@ -16,3 +16,15 @@ cov = repeated(covariance=np.eye(4), training=2, repeats=[2, 8], shared=[.5, 1.]
 np.testing.assert_array_equal(cov, np.diag([.75, .75, 1., 1.]))
 with np.testing.assert_raises(ValueError):
     repeated(covariance=np.ones((4, 4)), training=2, repeats=[1, 2], shared=[0., 0.])
+
+from os_photonics.drift_direction import equal_budget
+
+def plan(distance, shared):
+    r = dict(training_distance=distance, drift_lower=distance, drift_upper=distance)
+    return equal_budget(report=r, shared=shared, radius=1., tolerance=1e-7)
+
+
+assert plan(1.1, 0.)["repeats"] == 4
+assert plan(1.1, .5)["status"] == "overlap_at_limit"
+assert plan(2., 1.)["status"] == "unresolved"
+assert plan(3., 1.)["repeats"] == 1
