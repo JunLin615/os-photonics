@@ -165,3 +165,36 @@ Optical far-field residuals and spatial grid dependence remain separate.
 正负四分之一周期相移使两端热流互换，总吸收相同。光学间隙也采用相同导热率。
 对照两端半步热阻、热源深度一阶矩和总功率。输入为合成的全局 Ey 或 Hy，
 两种偏振的同号相移不代表电场在反向传播时具有同一相对相位。
+
+### Averaging relative phase / 相位驻留与部分相干
+
+```python
+from os_photonics.opposed import sample, average
+case = {"task":"linefocus","source":"synthetic","power_W":0.001,"length_y_m":0.000001,"center_m":[0,0,0],"device":{"wavelength_nm":532,"pitch_nm":30,"indices":[[[1.3,0.04]],[[1.2,0.01]]],"polarization":"TM","padding_cells":2,"pml_cells":5},"pupil":[{"range_deg":[-45,45],"amplitude":[1,0]}],"collection_deg":[-20,20],"opposed_pupil":[{"range_deg":[-45,45],"amplitude":[1,0]}]}
+packet = sample(case)
+out = average(packet,[.6,.4],source="synthetic 3:1 dwell")
+print(out["absorbed_W"],out["collected_W"],out["grid"])
+```
+
+Keep both pupils, relative powers, detector and medium fixed. Multiply
+the opposing pupil by exp(iφ). In a linear system each power has form
+a + b cos φ + d sin φ. Four solves at 0, π/2, π and 3π/2 recover these
+coefficients in watts. Save the packet as JSON. Its device field contains
+the original setup. The reader uses only the standard library and
+requires the moment [mean cos φ, mean sin φ] inside the unit disk.
+Use exposure-weighted **intensities**. No detector saturation, material
+feedback, amplitude fluctuations or nonstationary optical transients.
+The result includes a quarter-cell thermal grid in W/m³ and the optical
+power residual. quadrature_mismatch_W sums absolute differences of
+opposite-pair sums divided by four over channels and cells. It checks
+linearity consistency, not angular or spatial convergence.
+
+The example dwells three quarters at a phasor 0.6+0.8i and one quarter
+at 0.6−0.8i. Neither phase was used for the four solves. Compare the
+weighted direct solutions for each outgoing side, collector and every
+heat cell. The example uses a small absorbing boundary for a consistency
+test only. Unknown phase histories do not determine a unique moment.
+
+固定双向入瞳和功率，反向入瞳统一附加相位。四次求场得到各通道和各热源格的
+常数、余弦、正弦系数。输入曝光权重下的平均余弦和平均正弦。示例两相驻留
+比例 3 比 1，另用两次独立全场求解核对，未由平均相位重构运动。
