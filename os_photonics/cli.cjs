@@ -188,6 +188,7 @@ const kernels = {
   anisotropic: () => require("./anisotropic.cjs"),
   finite: () => require("./finite.cjs"),
   calibrate: () => require("./calibrate.cjs"),
+  wavebeat: () => require("./wavebeat.cjs"),
   waves: () => require("./waves.cjs"),
   modes: () => require("./modes.cjs"),
   grating: () => require("./grating.cjs"),

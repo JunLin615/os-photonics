@@ -193,7 +193,7 @@ function boxFlux(depth,rect,X,Y,E,H,unit,lambda,n,dx,dy) {
     electric_j,magnetic_j,reactive_w,closure_w};
 }
 
-function vectorFlux(options, spectra, result, lambda, n, dx, dy, flux) {
+function vectorFlux(options, spectra, result, lambda, n, dx, dy, flux, raw) {
   const {field_unit_v_m:unit, rectangle_nm:rect, box_depth_nm:depth} = options ?? {};
   if (!(Number.isFinite(unit) && unit>0)) throw Error('positive field_unit_v_m required');
   const [a,b,c] = spectra, h = a.length, w = a[0].length;
@@ -212,6 +212,16 @@ function vectorFlux(options, spectra, result, lambda, n, dx, dy, flux) {
     magnetic[0][y][x] = times(minus(times(ez,v),product(kz,ey)),unit*admittance);
     magnetic[1][y][x] = times(minus(product(kz,ex),times(ez,u)),unit*admittance);
     magnetic[2][y][x] = times(minus(times(ey,u),times(ex,v)),unit*admittance);
+  }
+  if(raw){
+    raw.bins=grid(h,w,(y,x)=>{
+      const u=direction(x,w,dx,lambda),v=direction(y,h,dy,lambda)
+      const q=1-u*u-v*v
+      const k=Math.abs(q)<1e-14?0:tau*Math.sqrt(Math.abs(q))/lambda
+      return {E:spectra.map(g=>times(g[y][x],unit)),H:magnetic.map(g=>g[y][x]),
+        beta:q>=0?k:0,decay:q<0?k:0}
+    }).flat()
+    raw.n=n
   }
   const E = [result.ex,result.ey,result.ez], H = magnetic.map(z => transform(z,true));
   for (const values of H) checkGrid(values,h,w);
@@ -274,7 +284,7 @@ function storedEnergy(box,host) {
   return {electric_j,magnetic_j:box.magnetic_j,correction_j,total_j};
 }
 
-module.exports = function waves(input) {
+function waves(input,raw) {
   const {wavelength_nm, n:spec = 1, dx_nm, dy_nm, z_nm, field, ex, ey} = input;
   const host = transparentHost(spec,wavelength_nm);
   const n = host ? host.phase_index : spec;
@@ -349,9 +359,17 @@ module.exports = function waves(input) {
   for (const values of Object.values(result)) checkGrid(values, h, w);
   if (input.vector_flux !== undefined) {
     if (!vector) throw Error('vector_flux requires ex and ey');
-    result.vector_flux = vectorFlux(input.vector_flux,[a,b,c],result,lambda,n,dx_nm,dy_nm,flux);
+    result.vector_flux = vectorFlux(input.vector_flux,[a,b,c],result,lambda,n,dx_nm,dy_nm,flux,raw);
     const box = result.vector_flux.box;
     if (box && host) box.stored = storedEnergy(box,host);
   }
   return {...result, diagnostics};
 };
+
+module.exports=input=>waves(input)
+module.exports.bins=input=>{
+  const raw={}
+  raw.diagnostics=waves(input,raw).diagnostics
+  return raw
+}
+module.exports.axial=axial

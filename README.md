@@ -278,6 +278,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [psf](docs/psf.md) · Point spread and Strehl from sampled OPD / 采样光程差的点扩散函数及斯特列尔比
 - [zernike](docs/zernike.md) · Weighted Zernike fit on irregular pupils / 不规则瞳面加权泽尼克拟合
 - [retrieval](docs/retrieval.md) · multi-plane phase retrieval / 多平面相位恢复
+- [wavebeat](docs/wavebeat.md) · Gated beat energy / 拍频曝光能量
 - [waves](docs/waves.md) · scalar or vector angular spectrum / 标量或矢量角谱
 - [pupil](docs/pupil.md) · coherent vector beam through films / 矢量光束过膜
 - [farfield](docs/farfield.md) · Fraunhofer pattern / 远场衍射

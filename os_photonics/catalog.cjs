@@ -236,6 +236,11 @@ module.exports = {
     "description": "Two-line reference identifiability / 双谱线参考通道辨识",
     "guide": "docs/lineref.md"
   },
+  "wavebeat": {
+    "group": "Free-space fields / 自由空间场",
+    "description": "Coherent beat energy / 相干拍频能量",
+    "guide": "docs/wavebeat.md"
+  },
   "waves": {
     "group": "Free-space fields / 自由空间场",
     "description": "scalar or vector angular spectrum / 标量或矢量角谱",
