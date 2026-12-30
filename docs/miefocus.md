@@ -21,7 +21,7 @@ radial polarization and −2 b_l for azimuthal. Each mode scatters four
 times its projected power times the squared modulus of the Mie coefficient.
 Use the separate Wronskian loss terms for absorption. Retain the incident
 top hat exactly when integrating outgoing power, including its interference
-with the scattered field. collected_W refers to the illumination cone.
+with the scattered field. collected_W refers to the illuminated part of the cone.
 Compare modal_error_W to the independently integrated balance_error_W.
 Increase nodes and max_order separately. Too few modes can satisfy both
 power checks. The first-mode projection and hemisphere split have closed
@@ -286,3 +286,29 @@ the example sphere and incident field.
 
 逐阶系数上界配合正交投影限制全部余项，不能把某两阶的差值当作
 截断上界。仅当剩余分母下界为正、端点和斜率留有余量时给出区间。
+
+
+### Central stop / 环形光瞳
+
+Set inner_na between zero (default) and na, excluding na. Use uniform
+angular amplitude over [a,b] with a=asin(inner_na/background_n) and
+b=asin(na/background_n). Specify power_W **after** the stop. The solid
+angle is 2π(cos a−cos b). Both matched modes use the annulus. At focus
+central_W counts scattered power entering the forward disk below a.
+It is included in transmitted_W and excluded from collected_W. The
+unilluminated disk also contributes to the angular momentum-flux integral
+for axial force. Use b−a for the integration span in the pupil error.
+There is no mask interaction with the sphere or returning light.
+
+In the installed benchmark the radial pupil at 1 mW, NA 0.8, 532 nm,
+radius 60 nm and index 1.5+0.01i gives −0.605 fN at z=500 nm. An inner
+NA of 0.4 at the same delivered power gives +0.712 fN. Over [0,800] nm
+the four-order full-series axial root bounds are inside [439.05,439.46]
+and [586.22,586.75] nm respectively. The second case sends about
+11.37 nW into the central disk at focus. For a single dipole the
+disk fraction of all scattering is (2−3 cos a+cos³ a)/4, independently
+of the annulus normalization. This checks the separate forward disk.
+No transverse stability or physical instrument performance is inferred.
+
+固定遮挡后的功率，环形光瞳改变不同入射角的相对权重。中心暗区仍可
+接收散射，必须计入前向总功率和轴向动量。这里没有模拟光阑反射。

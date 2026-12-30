@@ -7,12 +7,14 @@ const tau=2*Math.PI
 // function. A meridional pupil excites electric multipoles, an azimuthal
 // pupil magnetic ones. The sharp pupil edge stays in the direct field.
 module.exports=function miefocus({wavelength_nm,radius_nm,n,background_n=1,source,power_W,
-  na,basis='radial',max_order,nodes=32,matched=false,axial_bracket_nm,axial_scan_nm,interior_nodes}) {
+  na,inner_na=0,basis='radial',max_order,nodes=32,matched=false,axial_bracket_nm,axial_scan_nm,interior_nodes}) {
   if (!(typeof matched==='boolean'&&typeof source==='string'&&source.trim()&&Number.isFinite(power_W)&&power_W>0&&
-    Number.isFinite(na)&&na>0&&na<=background_n&&['radial','azimuthal'].includes(basis)&&
+    Number.isFinite(na)&&na>0&&na<=background_n&&Number.isFinite(inner_na)&&inner_na>=0&&inner_na<na&&['radial','azimuthal'].includes(basis)&&
     Number.isInteger(nodes)&&nodes>=4&&nodes<=192)) throw Error('Invalid focused sphere')
   const {terms,estimated_order}=mie({wavelength_nm,radius_nm,n,background_n,max_order,angles_deg:[]})
-  const end=Math.asin(na/background_n),omega=2*tau*Math.sin(end/2)**2
+  const start=Math.asin(inner_na/background_n),end=Math.asin(na/background_n)
+  const omega=2*tau*Math.sin((end+start)/2)*Math.sin((end-start)/2)
+  if(!(omega>0&&Number.isFinite(1/omega)))throw Error('unresolved pupil width')
   const norm=1/Math.sqrt(omega)
   const scan=axial_scan_nm!==undefined
   if(axial_bracket_nm!==undefined&&background_n!==1)throw Error('vacuum bracket only')
@@ -37,7 +39,7 @@ module.exports=function miefocus({wavelength_nm,radius_nm,n,background_n=1,sourc
       return {cosine:Math.cos(theta),functions:at(theta),solid:tau*weight*(b-a)/2*Math.sin(theta)}
     })
   }
-  const pupil=zone(0,end)
+  const pupil=zone(start,end),hole=start?zone(0,start):[]
   let scattered_W=0,absorbed_W=0,extinction_W=0
   const modes=terms.map((term,j)=>{
     const coefficient=pupil.reduce((s,v)=>s+v.functions[j]*v.solid*norm,0)
@@ -64,7 +66,8 @@ module.exports=function miefocus({wavelength_nm,radius_nm,n,background_n=1,sourc
   }
   const reflected_W=power(zone(Math.PI/2,Math.PI),0)
   const collected_W=power(pupil,norm)
-  const transmitted_W=collected_W+power(zone(end,Math.PI/2),0)
+  const central_W=power(hole,0)
+  const transmitted_W=collected_W+central_W+power(zone(end,Math.PI/2),0)
   let inside
   if(interior_nodes!==undefined) {
     inside=interior({wavelength_nm,radius_nm,n,background_n,power_W,basis,modes,count:interior_nodes})
@@ -82,7 +85,7 @@ module.exports=function miefocus({wavelength_nm,radius_nm,n,background_n=1,sourc
   if(scan) {
     if(interior_nodes!==undefined&&axial_scan_nm.length*interior_nodes**2>8192)
       throw Error("reduce positions or interior nodes to at most 8192 scan rings")
-    const rest=zone(end,Math.PI)
+    const rest=hole.concat(zone(end,Math.PI))
     const re=([x,y],[a,b])=>x*a+y*b
     // Multiplication by cos(theta) connects only adjacent m=0 orders.
     const link=l=>Math.sqrt(l*(l+2)/((2*l+1)*(2*l+3)))
@@ -132,9 +135,9 @@ module.exports=function miefocus({wavelength_nm,radius_nm,n,background_n=1,sourc
         angular_force_N:unit*direct,balance_error_W:balance*power_W}
     })
   }
-  const root=axial_bracket_nm===undefined?null:bracket(axial_bracket_nm,pupil,norm,terms,basis,wavelength_nm,power_W,end,radius_nm,n)
+  const root=axial_bracket_nm===undefined?null:bracket(axial_bracket_nm,pupil,norm,terms,basis,wavelength_nm,power_W,end-start,radius_nm,n)
   return {...(root?{axial_bracket:root}:{}),...(scan?{axial}:{}),...(matched?{matched:reception}:{}),...(inside?{inside}:{}),source,basis,power_W,nodes,estimated_order,max_order:terms.length,modes,
-    reflected_W,collected_W,transmitted_W,scattered_W,absorbed_W,extinction_W,
+    inner_na,central_W,reflected_W,collected_W,transmitted_W,scattered_W,absorbed_W,extinction_W,
     balance_error_W:power_W-transmitted_W-reflected_W-absorbed_W,
     modal_error_W:extinction_W-scattered_W-absorbed_W}
 }
