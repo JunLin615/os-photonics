@@ -1700,3 +1700,32 @@ of the contrast. The science input limit stays at 10¹² per port.
 约 332、33.9、5.39 ppm。两法均 4/6，最低标定档两种科学曝光
 均跨零。单端标定计数允许至 2×10¹²，以容纳接近单位对比度时
 的随机波动。科学帧仍限 10¹²。仅合成数据，未实测。
+
+### Five-line blind response / 五线盲区
+
+Run `python benchmarks/pupil_channel_blind.py` for the
+[registered counterexample](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8229206167).
+Keep the nominal 1 W source and balanced tail. For each state's
+designed contrast q use q + a(1−q²)h² with h = x(x²−1)(x²−1/4)
+and x = (wavelength_nm−532)/24. All five core standards stay
+identical, including the holdout. The Bernstein check gives |q|≤1.
+Since |h|≤1 and |a|≤1/2, the change is bounded by 1−|q| throughout
+the core. Compare exact rational hat moments against ten-node
+Gauss integration per segment. The science contrast shifts by
+about 1770.37 a ppm. Only the analyzer changes.
+
+Use the preceding line and science generators at 10¹² per frame,
+10 ppm gain allowance and risk 0.005 each. Deliberately ignore
+the noncubic term during inference. Both methods cover the
++12.80681 µW nominal residual for the control and ±0.01 and miss
+it for ±0.1 and ±0.5. At −0.1 both intervals cross zero. At −0.5
+the weighted result is −64.11 to −57.90 µW. The wrong sign despite
+a narrow interval invalidates reliance on these lines alone.
+The risk interpretation assumes a correct model.
+
+两态在每条标定和留出线上与名义三次响应完全一致，带内其余位置可有
+被动偏差。用精确多项式矩及逐段独立数值积分核对合成科学帧。沿用原
+计数生成规则、种子和最高曝光档，忽略失配时两法均只在对照和 ±0.01
+覆盖原真值，±0.1 与 ±0.5 全漏。−0.1 跨零，−0.5 全域法给出
+−64.69 至 −57.33 µW，加权法给出 −64.11 至 −57.90 µW，均与
+实际合成残差 +12.81 µW 反号。失配时原风险预算失效。没有实测。
