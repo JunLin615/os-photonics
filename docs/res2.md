@@ -998,3 +998,60 @@ ReS₂ sample.
 标度跨帧共用。每帧两个检偏口必须对应同一真实监视读数。合成例中，
 固定占比一半时，双路分别需要 240 和 160，虽都落在监视区间内，
 联合仍然失败。这里未估计真实仪器增益或时间误差。
+
+### Optical reference for analyzer zero / 独立光学参考与检偏零位
+
+Use `os_photonics.analyzer_axis.compare` or its JSON CLI
+`python -m os_photonics.analyzer_axis`. See `python examples/partial_analyzer.py`
+and the independent Cartesian replay `python benchmarks/analyzer_axis.py`.
+
+Send a separate reference beam directly to a trace-one linear analyzer.
+Record source, a common contrast interval in [0,1], and 2–16 readings.
+Each reading gives analyzer_deg and reference_deg (commanded azimuths
+within ±360°, increasing from +x toward +y), a calibrated T share
+interval and split "fit" or "holdout". Both splits are required.
+Use one spectral band, aperture, propagation direction and polarization
+basis. Correct gain and darks independently. If starting from correlated
+count bounds, separate share intervals relax those correlations. Do not
+interpret compatibility as a joint calibration of the raw counts.
+
+Let analyzer and reference have constant additive angle errors δ and γ.
+Only d=δ−γ enters the T share at commands A and B,
+
+    f = (1 + k cos(2(A−B+d))) / 2.
+
+Here k is the product of the reference's linear polarization degree
+and the analyzer's linear diattenuation. These factors cannot be
+separated from these measurements. A common rotation leaves every
+reading unchanged. Without independent information about γ the full
+half turn remains possible for δ, even with exact relative angles.
+Supply reference_roll_deg as a separately calibrated γ interval in
+[−90°,90°] to translate relative_deg into absolute_deg. Both are lists
+of closed arcs modulo 180° with the two endpoints of the domain
+representing the same angle. The same reference zero applies to fit
+and holdout.
+
+For k>0 and a share interval [l,h], the cosine lies between (2l−1)/k
+and (2h−1)/k. Compare every lower bound on 1/k to every upper bound,
+including the contrast prior. The resulting linear inequalities in
+cos(2d), sin(2d) give angular arcs by inverse cosine. If k=0 is allowed
+and all shares include half, every relative angle works. Find the
+fit-only contrast_hull and held share_hull by 34 bisections per end.
+These numerical envelopes exclude roundoff. Membership of a held
+interval is tested separately on all branches, then jointly for all
+held rows. No point estimate is chosen from disconnected arcs.
+
+With synthetic k=0.8 and f=0.7 at equal commands, d can be ±30°.
+At A−B=45° the only predictions are about 0.15359 and 0.84641.
+A held 0.5 is rejected despite falling between them. A second synthetic
+example gives k=1 and d=26.56505°. With γ independently known to ±2°,
+δ spans 24.56505–28.56505°. These references supply no laboratory
+calibration of the public ReS₂ spectra.
+
+固定光谱、孔径与偏振基，令独立参考光直接进入检偏器。输入两端
+指令方位及已校正的检偏占比区间，调制度为参考光线偏振度与检偏器
+线性二向衰减量之积。只能约束二者乘积和相对零位。若没有独立的
+实验室参考方位标定，两端同时旋转不改变读数，绝对零位仍可遍及
+半圈。已知参考零位区间时再按 180° 周期相加。单行预测包络内部
+可能存在空隙，必须检查实际角弧及所有留出行的共同解。合成例未
+提供公开样片的角度标定，也未更改 45° 原留出判据。

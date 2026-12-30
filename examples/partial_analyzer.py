@@ -265,3 +265,47 @@ dark_rows = [monitor_frame(frame([1,0,0],200,0),100,100),
 pure = monitored(**dict(optical,gain_ratio=2),readings=dark_rows)
 assert pure["joint_witness"]["stokes_quv"]==[1,0,0]
 assert pure["joint_witness"]["monitor_per_T"]==.5
+
+# Independent linear optical reference. A single cosine measurement
+# leaves two distinct relative angle branches. The middle of their
+# predicted power hull can be impossible.
+from os_photonics.analyzer_axis import compare as roll_test
+
+
+def reference(angle,value,split="fit"):
+    return dict(analyzer_deg=angle,reference_deg=0,share=[value,value],split=split)
+
+
+single = dict(source="synthetic rotating linear reference",contrast=[.8,.8],
+              readings=[reference(0,.7),reference(45,.5,"holdout")])
+ambiguous = json.loads(subprocess.check_output(
+    [sys.executable,"-I","-m","os_photonics.analyzer_axis"],
+    input=json.dumps(single),text=True))
+assert ambiguous["status"]=="holdout_mismatch"
+assert ambiguous["absolute_deg"]==[[-90,90]]
+assert len(ambiguous["relative_deg"])==2
+for region,expected in zip(ambiguous["relative_deg"],(-30,30)):
+    assert max(abs(angle-expected) for angle in region)<1e-10
+prediction = ambiguous["holdout"][0]
+assert not prediction["not_excluded"]
+assert max(abs(x-(.5+s*sqrt(3)/5)) for x,s in zip(prediction["share_hull"],(-1,1)))<1e-9
+print("Relative zero branches",ambiguous["relative_deg"],prediction)
+
+# Two distinct settings identify contrast and relative roll. The
+# independent laboratory uncertainty is still present in the answer.
+pair = dict(source=single["source"],contrast=[0,1],
+            readings=[reference(0,.8),reference(45,.1),reference(90,.2,"holdout")])
+free = roll_test(**pair)
+known = roll_test(**pair,reference_roll_deg=[-2,2])
+assert known["status"]=="not_excluded" and known["contrast_hull"][0]>1-1e-9
+assert free["relative_deg"]==known["relative_deg"] and free["absolute_deg"]==[[-90,90]]
+from math import atan2,degrees
+center = degrees(atan2(.8,.6))/2
+assert max(abs(x-(center+d)) for x,d in zip(known["absolute_deg"][0],(-2,2)))<1e-10
+wrapped = roll_test(**pair,reference_roll_deg=[61,65])
+assert len(wrapped["absolute_deg"])==2
+assert wrapped["absolute_deg"][0][0]==-90 and wrapped["absolute_deg"][1][1]==90
+flat = roll_test(**dict(pair,readings=[reference(0,.5),reference(45,.5),
+                                      reference(90,.5,"holdout")]))
+assert flat["relative_deg"]==[[-90,90]] and flat["contrast_hull"][1]<1e-9
+print("Relative and absolute zero",known["relative_deg"],known["absolute_deg"])
