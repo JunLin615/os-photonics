@@ -1,0 +1,176 @@
+"""Independent blocked two-port tracking of one narrow wavelength marker."""
+import json
+import sys
+
+from .analyzer_swap import _Dark
+from .pupil_budget import _span
+from .pupil_center import solve as _center
+from .sector_pupil import _interval, _number
+
+
+def _union(intervals):
+    merged = []
+    for a,b in sorted(intervals):
+        if a>b:
+            continue
+        if merged and a<=merged[-1][1]:
+            merged[-1] = merged[-1][0],max(b,merged[-1][1])
+        else:
+            merged.append((a,b))
+    return merged
+
+
+def _intersect(left,right):
+    return _union((max(a,x),min(b,y)) for a,b in left for x,y in right)
+
+
+def _segments(table,domain):
+    samples = []
+    for wl,t,c in table:
+        x = _number(wl)
+        a,b = _interval(t)
+        d,e = _interval(c)
+        if (x<=0 or samples and x<=samples[-1][0] or min(a,d)<0 or a+d<=0 or b+e>1):
+            raise ValueError("use increasing wavelengths and passive positive total efficiencies")
+        samples.append((x,(a,e,b,d)))
+    if len(samples)<2 or samples[0][0]>domain[0] or samples[-1][0]<domain[1]:
+        raise ValueError("calibrate across all marker wavelengths")
+    return list(zip(samples,samples[1:]))
+
+
+def _admitted(segments,limits,gain):
+    if limits is None:
+        return []
+    g,h = gain
+    a,b = limits
+    # Test the minimum possible T share against b and maximum against a.
+    def residuals(t0,c1,t1,c0):
+        return ((1-b)*g*t0-b*c1,a*c0-(1-a)*h*t1)
+    intervals = []
+    for (x,left),(y,right) in segments:
+        lo,hi = x,y
+        for u,v in zip(residuals(*left),residuals(*right)):
+            if min(u,v)>0:
+                break
+            if u>0:
+                lo = max(lo,x+(y-x)*u/(u-v))
+            if v>0:
+                hi = min(hi,x+(y-x)*u/(u-v))
+        else:
+            intervals.append((lo,hi))
+    return _union(intervals)
+
+
+def _prediction(segments,support):
+    values = []
+    for (x,left),(y,right) in segments:
+        for lo,hi in _intersect([(x,y)],support):
+            for wl in (lo,hi):
+                t0,c1,t1,c0 = [(a*(y-wl)+b*(wl-x))/(y-x) for a,b in zip(left,right)]
+                values.extend((t0/(t0+c1),t1/(t1+c0)))
+    return _span(values)
+
+
+def _fit(*,source,kind,marker_nm,frames,risk,stationary_line,independent_poisson,
+         simultaneous,unsaturated,stable_dark):
+    if (not isinstance(source,str) or not source.strip() or kind not in ("synthetic","measured")
+            or not 1e-12<=_number(risk)<1 or not 2<=len(frames)<=32
+            or {x["split"] for x in frames}!={"fit","holdout"}):
+        raise ValueError("require provenance, family risk and fixed fit and held pairs")
+    domain = _interval(marker_nm)
+    if domain[0]<=0:
+        raise ValueError("use positive marker wavelength")
+    report = dict(source=source,kind=kind,risk=risk,marker_nm=marker_nm)
+    if not all(flag is True for flag in (stationary_line,independent_poisson,simultaneous,unsaturated,stable_dark)):
+        return dict(report,status="unresolved",reason="marker assumptions"),[],[]
+    fit = [domain]
+    held,seen,counts = [],set(),{}
+    for row in frames:
+        key = row["id"]
+        gain = _interval(row["gain_ratio"])
+        blocked = _Dark(row["dark"],1,risk/len(frames))
+        if (gain[0]<=0 or not isinstance(key,str) or not key.strip() or key in seen or blocked.key in seen
+                or set(row)!={"id","split","T","C","dark","gain_ratio","table"}):
+            raise ValueError("provide distinct IDs, positive gain and raw calibrated pairs")
+        seen.update((key,blocked.key))
+        net = blocked.add(row)
+        counts[key] = blocked.describe()
+        segments = _segments(row["table"],domain)
+        support = _admitted(segments,blocked.probability(net) if net else None,gain)
+        if row["split"]=="fit":
+            fit = _intersect(fit,support)
+        else:
+            held.append((key,segments,support))
+    report["counts"] = counts
+    if not fit:
+        return dict(report,status="fit_mismatch"),[],[]
+    joint = fit
+    predictions = []
+    for key,segments,support in held:
+        predictions.append(dict(id=key,share=_prediction(segments,fit)))
+        joint = _intersect(joint,support)
+    report.update(status="not_excluded" if joint else "holdout_mismatch",fit_nm=list(map(_span,fit)),
+                  joint_nm=list(map(_span,joint)),holdout=predictions)
+    return report,fit,joint
+
+
+def compare(**marker):
+    """Return fit-only marker intervals and held T shares before flat gain."""
+    return _fit(**marker)[0]
+
+
+def solve(*,marker,marker_minus_center_nm,independent_marker,spectrometer,alpha,**kwargs):
+    """Add marker risk to the original count risk. Keep all fit-feasible intervals."""
+    risk = _number(alpha)+_number(marker["risk"])
+    if risk>=1:
+        raise ValueError("reserve a separate marker risk")
+    if independent_marker is not True:
+        return dict(status="unresolved",reason="independent marker required")
+    audit,fit,joint = _fit(**marker)
+    report = dict(marker=audit,combined_risk=_span([risk])[1],marker_minus_center_nm=marker_minus_center_nm)
+    if not fit:
+        return dict(report,status=audit["status"])
+    prior = [_interval(spectrometer["source_interval_nm"])]
+    a,b = _interval(marker_minus_center_nm)
+
+    def transfer(intervals):
+        return _intersect(prior,[(x-b,y-a) for x,y in intervals])
+
+    branches = []
+    possible = []
+    consistent = transfer(joint)
+    witness = None
+    for interval in transfer(fit):
+        spec = dict(spectrometer,source_interval_nm=_span(interval))
+        result = _center(spectrometer=spec,alpha=alpha,**kwargs)
+        branches.append(result)
+        if result["status"]=="fit_mismatch":
+            continue
+        if "residual_W" not in result:
+            return dict(report,status=result["status"],branches=branches)
+        possible.append(result)
+        for panel in result["panels"]:
+            if panel.get("joint_weights"):
+                center = _number(panel["trial_center_nm"])
+                if witness is None and any(x<=center<=y for x,y in consistent):
+                    segment = _intersect(joint,[(center+a,center+b)])[0]
+                    line = sum(segment)/2
+                    witness = dict(center_nm=str(center),marker_nm=str(line),
+                                   marker_minus_center_nm=str(line-center),
+                                   powers=panel["joint_weights"])
+    if not possible:
+        return dict(report,status="fit_mismatch",branches=branches)
+    low = min(r["residual_W"][0] for r in possible)
+    high = max(r["residual_W"][1] for r in possible)
+    status = "above" if low>0 else "below" if high<0 else "unresolved"
+    if witness is None:
+        status = ("holdout_mismatch" if not consistent or all(r["status"]=="holdout_mismatch" for r in possible)
+                  else "unresolved")
+    return dict(report,status=status,branches=branches,residual_W=[low,high],
+                matched=witness is not None,joint_witness=witness)
+
+
+if __name__=="__main__":
+    request = json.load(sys.stdin)
+    run = solve if "marker" in request else compare
+    print(json.dumps(run(**request),allow_nan=False))

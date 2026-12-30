@@ -294,3 +294,69 @@ center_nm。中心波长分段后每段内同时拟合所有计数并传递至�
 四段的拟合区间全部保留。主留出宽度分别约 .11720 和 .08124，
 均超过 .05，两档均未通过全部目标。误固定 532 nm 也能判负，
 说明符号符合不足以验证锚点。
+
+## Narrow independent marker / 独立窄线参考
+
+Run `python benchmarks/pupil_marker.py` or export a joint example.
+
+```sh
+python benchmarks/pupil_marker.py --export | python -I -m os_photonics.pupil_marker
+python -I tests/pupil_marker.py
+```
+
+Use pupil_marker.compare for the marker alone. Provide source, kind,
+positive marker_nm interval, separate risk, stationary_line,
+independent_poisson, simultaneous, unsaturated, stable_dark and 2–32
+frames, including fit and holdout. Each needs id, split, raw T,C,
+a distinct dark pair (id,T,C,duration_ratio), positive T/C gain_ratio
+interval and a table over the full wavelength range. For example
+
+```json
+{
+  "id":"f","split":"fit","T":500000,"C":750000,
+  "dark":{"id":"blocked","T":0,"C":0,"duration_ratio":20},
+  "gain_ratio":[2,2],
+  "table":[[500,[0,0],[1,1]],[501,[1,1],[0,0]],[502,[0,0],[1,1]]]
+}
+```
+
+Treat one fixed marker as monochromatic. Interpolate T and C detection
+probabilities in absolute vacuum nm. Require the two upper efficiencies
+to sum to at most one and the lower sum to be positive. At one wavelength
+the photon factor cancels. Intersect the net count probability interval
+with the achievable gain-scaled T share. Cross multiplication gives two
+linear inequalities per segment. Keep every connected component.
+Predict held optical shares before gain from the fit set only.
+
+Use pupil_marker.solve with the shared-center request plus marker,
+independent_marker and the hard interval marker_minus_center_nm.
+A valid independent transfer calibration is essential. An unrelated
+line cannot fix a spectral center. Shift the fit union to the science
+source and intersect with the prior before film prediction. Acceptance
+requires a joint science witness at a center consistent with all marker
+observations. joint_witness reports rational strings for a possible
+marker wavelength, science center, offset and power fractions. A
+failed held marker cannot narrow the film result. The marker and
+original family risks add. Neither covers systematic calibration error.
+
+将单条稳定窄线视作单色。给出独立风险、标定表、同步双路原始计数和
+每帧独立遮光。逐段线性插值探测概率，单色光子换算系数相消。净计数
+概率与含增益份额交叉相乘后，每段仅需两条线性不等式。保留全部连通
+区间，增益前留出预测只用拟合区间。联合计算须有独立依据的参考波长
+减源中心波长硬界，不能用无关谱线。拟合并集映射到源中心后再约束
+膜系。接受时须存在同一个计数见证兼容参考留出。原风险与新增风险
+相加，不包含系统性标定错误。
+
+In the [post-hoc synthetic test](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225333475),
+a single fit curve allows two branches. Two fit curves leave
+[534.37402,534.37542] nm and predict held share [.34983,.35040].
+Both fits match a 10001-point direct check. A changed held T rejects
+with unchanged prediction. The science support becomes approximately
+[532.36902,532.38042] nm. With one calibration box the sign is negative
+but the main holdout width .06957 fails. A 4×2 roll and visibility
+grid gives [−8.566,−2.711] mW and width .02801, passing. This adds a
+hypothetical observation to the prior 0/2. Its original score remains.
+
+事后新增合成参考。第一条曲线保留两支，第二条缩至约
+[534.37402,534.37542] nm。10001 点复核一致。单标定区间仍超留出
+宽度预算；4×2 分箱判负且宽度达标。原 0/2 不变。
