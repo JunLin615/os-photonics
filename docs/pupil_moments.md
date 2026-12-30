@@ -1979,3 +1979,46 @@ frame_risk 等分给科学帧，总风险须涵盖标定、汇总和逐帧三项
 逐帧区间与汇总无交集则拒绝。交集为标定修正前的必要条件，不能
 证明联合可行。仅在 outer_only 时取 science.power_W。两档合成复算
 仍跨零，等量反向调换两帧端口计数后汇总不变，联读两档都检出矛盾。
+
+### Independent tilt counts / 独立谱形计数
+
+Run `python benchmarks/pupil_channel_spectrum.py --export | python -I -m os_photonics.pupil_channel_spectrum`
+after installation. For each state (0 or 1) and hat (zero-based),
+provide paired T,C and dark counts for two independent splitter
+settings. For moment k=1,2 their normalized signed responses must
+be x and x² respectively, with flat total efficiency. Use the same
+normalized hats and coordinate x as above. Set verified_split only
+with independent evidence for these responses and matched_hats
+only for a common tilt in prior, strictly inside (−1,1). The model
+excludes wavelength-dependent total efficiency and differential drift.
+
+For nominal hat moments m, the predicted count contrast is
+(m_k+s m_{k+1})/(1+s m_1). The positive denominator turns both count
+limits into linear constraints. Intersect all k=1 constraints to fit s,
+then require the fitted interval to intersect the joint k=2 interval.
+A holdout_mismatch suppresses slope. With outer_only, pass slope
+to pupil_channel_hats with shared_slope=true if unchanged between
+runs. The holdout never tightens that interval. Include the monitor
+risk in the joint budget. The fit uses numerical count intervals and
+cannot exclude shapes preserving both moments.
+
+两态各帽谱独立测量 x 和 x² 两种分光对比度，要求总效率平坦，归一帽谱
+共用倾斜，坐标与标定一致。第一矩拟合，第二矩只检验共同交集。
+仅在 outer_only 且转移条件成立时将 slope 作为公共斜率输入帽谱标定。
+总风险须另计监测分配。保持这两个矩的其他谱形无法排除。
+
+The [registered comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8230473227)
+without --export adds 16 independent exposures with total expected
+signal matching the hat budget (additional risk 0.005, total 0.015
+per case). Both ±0.1 and count-constrained results cover all 24.
+The latter passes 0/12 at 10⁸ and 4/12 at 10¹² versus zero for the
+prior. At 10¹², periodic +0.05 narrows to [−4.05,29.91] µW
+(rounded out), still crossing zero. Adding 0.15 x² to 1+s x before
+normalization conflicts already at the first moment in all 12
+unique monitor trials. The same monitor is reused across detectors.
+This retains the hypothetical peak bound 0.002.
+
+新增同预算独立监测，逐例总风险 .015。两种区间均覆盖全部 24 项，
+按原正号及宽度门槛，先验全部未过，计数约束低档 0/12、高档 4/12。
+归一前加 .15 x² 的 12 个独立设置均在第一矩冲突，两种探测器复用
+相同监测。仍假定 .002 峰限，保留旧低计数反号及盲区。

@@ -24,7 +24,7 @@ def moments(plan):
             yield j,i,value
 
 
-def main():
+def cases():
     with ctx.workprec(112):
         model = calibration()
     plan = design(**model)
@@ -46,33 +46,39 @@ def main():
                 value = u+tilt*v
                 rows.append((j,i,value[1:]/value[0]))
             rows.append(("tail",None,[0.,0.]))
-            slope = [-abs(tilt),abs(tilt)]
             for budget in (10**8,10**12):
                 frames = [dict(r,state=j,hat=i) for r,(j,i,_) in zip(counts(rows,budget,truth),rows)]
-                if "--paired" in sys.argv:
-                    if truth and tilt==.05:
-                        response = dict(id="synthetic low shutter analyzer",anchor_nm=532,scale_nm=24,
-                                        tail_nm=690,states=["+Q","-Q"],maximum=.05)
-                        cal = dict(base,frames=frames,slope=slope,shared_slope=True,panels=256)
-                        print(json.dumps(dict(calibration=dict(cal,response=response),
-                                              science=dict(science,response=response),
-                                              stable_transfer=True,frame_risk=.005,risk=.015)))
-                    continue
-                for method,config in (("omit",{}),("independent",dict(slope=slope)),
-                                      ("common128",dict(slope=slope,shared_slope=True)),
-                                      ("common256",dict(slope=slope,shared_slope=True,panels=256))):
-                    fit = solve(**base,frames=frames,**config)
-                    row = dict(comb=truth,tilt=tilt,budget=budget,method=method,status=fit["status"])
-                    if fit["status"]=="outer_only":
-                        error = fit["contrast_error"]
-                        lo,hi = read(**science,contrast_error=error)["power_W"]
-                        row.update(error=error,power_W=[lo,hi],negative=hi<0,passes=lo>0 and hi-lo<1e-4,
-                                   covers=lo<=model["nominal_W"][0] and model["nominal_W"][1]<=hi,
-                                   encloses=error[0]<=truth*shift<=error[1])
-                        if "slope_hull" in fit:
-                            a,b = fit["slope_hull"]
-                            row.update(hull=[a,b],retained=fit["retained"],contains=a<=tilt<=b)
-                    print(json.dumps(row),flush=True)
+                yield truth,shift,tilt,budget,dict(base,frames=frames),science
+
+
+def main():
+    for truth,shift,tilt,budget,base,science in cases():
+        model = base["model"]
+        slope = [-abs(tilt),abs(tilt)]
+        if "--paired" in sys.argv:
+            if truth and tilt==.05:
+                response = dict(id="synthetic low shutter analyzer",anchor_nm=532,scale_nm=24,
+                                tail_nm=690,states=["+Q","-Q"],maximum=.05)
+                cal = dict(base,slope=slope,shared_slope=True,panels=256)
+                print(json.dumps(dict(calibration=dict(cal,response=response),
+                                      science=dict(science,response=response),
+                                      stable_transfer=True,frame_risk=.005,risk=.015)))
+            continue
+        for method,config in (("omit",{}),("independent",dict(slope=slope)),
+                              ("common128",dict(slope=slope,shared_slope=True)),
+                              ("common256",dict(slope=slope,shared_slope=True,panels=256))):
+            fit = solve(**base,**config)
+            row = dict(comb=truth,tilt=tilt,budget=budget,method=method,status=fit["status"])
+            if fit["status"]=="outer_only":
+                error = fit["contrast_error"]
+                lo,hi = read(**science,contrast_error=error)["power_W"]
+                row.update(error=error,power_W=[lo,hi],negative=hi<0,passes=lo>0 and hi-lo<1e-4,
+                           covers=lo<=model["nominal_W"][0] and model["nominal_W"][1]<=hi,
+                           encloses=error[0]<=truth*shift<=error[1])
+                if "slope_hull" in fit:
+                    a,b = fit["slope_hull"]
+                    row.update(hull=[a,b],retained=fit["retained"],contains=a<=tilt<=b)
+            print(json.dumps(row),flush=True)
 
 
 if __name__=="__main__":
