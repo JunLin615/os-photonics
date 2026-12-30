@@ -162,3 +162,34 @@ with absolute numerical tolerance 1e−11.
 合成共轭映射保留所有偏振长度，仍然不满足完全正性。对 16 条读数、
 每条 0.01 W 的尺度，所需加权残差二范数至少约 33.33，已有物理候选
 约 57.74。处于两者之间的预算可能未决。程序不把修正候选冒充原拟合。
+
+### Optional joint refinement / 联合收紧物理修正界
+
+With fit_radius set, physical_steps from 1 to 512 enables refinement
+(default 0). Write c=p+q, with H(p) negative semidefinite and q zero
+outside the first row (t,u), t≥||u||. For physical z, c·z≤t.
+Seek a strong separator by increasing
+
+    c·x − t − ||Bᵀc||²/2.
+
+Use accelerated projected gradient steps, projecting p by removing the
+positive coherency part and q onto its second-order cone. The step
+1/(2||B||F²) uses the sum of the two normals. Every eight steps and
+at the last step, recheck support using the actual maximum eigenvalue
+and the first-row norm. Project x−BBᵀc to a positive mixture, rescale
+for unit gain, and recompute its residual from original fit readings.
+Keep the strongest lower bound and best checked trial so far. The method
+can leave a gap. It does not require convergence to discard a candidate
+below a verified lower bound. Physicality still excludes generator errors
+and does not identify a particular layer structure.
+
+At 128 steps the conjugation control tightens to [42.9786,43.1174]
+(rounded outward). A budget of 41 fails, 44 admits a physical trial.
+For all readings 0.75 W the exact minimum is 50. Each of four readings
+through an unpolarized half-throughput analyzer is at least 0.25 W
+too high. A channel returning Stokes (1,.5,.5,.5) W for each 1 W
+input attains the bound and matches all twelve polarized readings.
+
+可选联合迭代对同一拟合同时施加完全正性与增益约束。合成共轭例从
+33.33–57.74 收紧至 42.9786–43.1174。每次都在原拟合读数上复核
+候选，核对支撑不等式。留出组不参与物理候选搜索。

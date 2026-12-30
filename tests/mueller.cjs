@@ -105,3 +105,18 @@ const anti=rows([[.5,.5,.5,.5],[.5,1,.5,.5],[.5,.5,1,.5],[.5,.5,.5,0]]);
 const bound=classify(anti,1);
 check(bound.reason==="coherency"&&bound.status==="excluded");
 check(classify(anti,bound.trial_radius+.1).status==="witness");
+
+function refineFit(observations,fit_radius,physical_steps=128) {
+  return solve({...base,observations,fit_radius,physical_steps}).physical_budget;
+}
+// Four unpolarized analyzer readings cannot exceed .5 W. A channel
+// returning (1,.5,.5,.5) for every generator attains that lower bound.
+const exactFit=refineFit(tooBright,48);
+check(exactFit.minimum[0]<=50&&exactFit.minimum[1]>=50&&exactFit.minimum[0]>49.99);
+check(exactFit.status==="excluded");
+check(classify(anti,41).status==="unresolved");
+check(refineFit(anti,41).status==="excluded");
+const accepted=refineFit(anti,44);
+check(accepted.status==="witness"&&accepted.minimum[1]-accepted.minimum[0]<.2);
+const fitWithBlind=refineFit([...anti,blind],44);
+near(fitWithBlind.trial_radius,accepted.trial_radius);
