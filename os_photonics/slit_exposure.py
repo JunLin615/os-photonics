@@ -128,3 +128,41 @@ def joint_design(pilot, reference, minimum, maximum):
     out["exposure"] = dict(zip(costs,out["exposure"]))
     return dict(out,signed_lower=initial[0],upper_N=-initial[1],rates=rates,
                 coefficients=costs,force_coefficients_N=force)
+
+
+def mask_design(*,source,pilots,edges,order,half_deg,fraction,minimum,maximum):
+    """Price three full-slit injections from a separate segmented pilot."""
+    from math import radians
+    from .slit_reference import _disk
+    from .complex_gain import _real
+    from .slit_polar import nodes
+    nodes(order)
+    if (not 2<=len(pilots)<=65 or not 2<=len(edges)<=257 or edges[0]!=-1 or edges[-1]!=1
+            or any(_real(a)>=_real(b) for a,b in zip(edges,edges[1:]))
+            or _real(fraction)<=0 or not 0<=_real(half_deg)<=90):
+        raise ValueError("invalid segmented pilot, budget fraction or angular width")
+    # Average 1, x and P2 in each bin. Sub-bin structure is omitted
+    # only when estimating expected costs, never when bounding forces.
+    masks = [(1.,(a+b)/2,(a*a+a*b+b*b-1)/2) for a,b in zip(edges,edges[1:])]
+    rates = [0.]*3
+    peaks = [0.]*3
+    total = 0
+    for row in pilots:
+        for key in ("S1","S2"):
+            frames = row[key]
+            if len(frames)!=len(masks):
+                raise ValueError("expected one pilot per bin")
+            # Only point estimates enter planning, no risk claim.
+            fields = [_disk(f,.05,source)[0] for f in frames]
+            total += sum(sum(pair) for f in frames for pair in f["counts"])
+            for j in range(3):
+                value = sum(v*w[j] for v,w in zip(fields,masks))
+                rate = 4*(1+abs(value)**2)
+                rates[j] += rate
+                peaks[j] = max(peaks[j],rate)
+    v = radians(half_deg*order)
+    costs = [w*sqrt(p) for w,p in zip((1.,v,v*v/3),peaks)]
+    budget = total*fraction
+    chosen = allocate(costs,budget,minimum,maximum,rates=rates)
+    return dict(source=source,budget=budget,counts=total,rates=rates,coefficients=costs,
+                equal=[budget/sum(rates)]*3,designed=chosen)

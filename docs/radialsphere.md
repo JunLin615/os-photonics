@@ -3060,3 +3060,32 @@ forces. Actual injections were ideal in these simulations.
 总功率。按掩模数截断角函数泰勒式，传播余项及测量误差。在同先导总标度
 下，二、三掩模判号 5/24、20/24，但先导实际计数增加约 41.15%、25.46%。
 对每个理想输入放宽 0.001 后均为 0/24。四种处理均覆盖合成能量、端点和力。
+
+### Pricing three full-slit masks / 三掩模计数定价
+
+Use `slit_exposure.mask_design` with an independent segmented pilot,
+its edges, angular order, slit half width, budget fraction and scale
+limits. It estimates each full-slit field from the bin means, prices
+the four balanced steps at unit reference and sets one exposure per
+mask for all visible pixels. With v = order × half width in radians,
+weight the worst square-root count rates by 1, v, v²/3. Compare
+`equal` and `designed` at the same estimated count cost. The inverse
+square-root objective is a proxy. The actual budget can differ.
+Acquire fresh full-slit frames for inference.
+
+Run `python -I tests/slit_exposure.py` and
+`python benchmarks/slit_mask_budget.py`.
+[Registered synthetic comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227640002)
+used mask error limits 2e−7, 1e−4, 1e−3, with constant complex
+perturbations at 80% of each limit. Equal and designed exposures
+covered all 24 point pairs and forces, decided 18 and 20 signs and
+reached widths up to 3.18e−22 and 3.11e−22 N. Mask pilot counts
+were 98.008–98.073% and 98.002–98.027% of the segmented pilot
+counts. This excludes the planning acquisition. Using 0.001 for
+all three limits gave no signs. Ignoring the perturbations still
+happened to cover both sets, with 20 signs in each.
+
+以独立分段先导预估三掩模各自的计数率，按近似灵敏度分配曝光，须用
+新计数推断。三掩模误差界分别为 2e−7、1e−4、1e−3 时，等曝光和优化
+分配均覆盖 24 例两极和力，分别判号 18、20 例。新先导实际计数约为原
+分段先导的 98%，不含前期定价采集。放宽到统一 0.001 后均未决。
