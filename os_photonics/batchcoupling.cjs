@@ -92,6 +92,48 @@ module.exports=function couple(spec,rows,total,coefficients) {
   const lower=optimize(0),upper=optimize(1)
   if(lower.status||upper.status)return {source,quantity,power_W:P,
     status:lower.status===upper.status?lower.status:'unresolved'}
-  return {source,quantity,status:'bounded',monitor:spec.monitor,power_W:P,spot_fractions:p,sample_fractions:q,coefficients,
+  // Bound the requested wavelength's share of the received power.
+  // For each endpoint take opposite coefficient bounds for the
+  // wavelength and its complement. Both use the same assignment.
+  function share(wavelength_nm){
+    const target=rows.map(r=>r.wavelength_nm===wavelength_nm)
+    if(!Number.isFinite(wavelength_nm)||wavelength_nm<=0||!target.some(Boolean))
+      throw Error('Select a sampled wavelength for power share')
+    const floor=lower.bound_W/P
+    if(!(floor>1e-10))return {wavelength_nm,status:'unresolved'}
+    function endpoint(side){
+      const sign=side?-1:1
+      const response=coefficients.map(r=>r.map((c,j)=>c[target[j]?side:1-side]))
+      let fraction=.5
+      for(let step=0;step<32;step++){
+        const cost=response.map(r=>r.map((c,j)=>c*(Number(target[j])-fraction)))
+        const result=transport(options,p,q,cost,M)
+        const model=M?result.conditioned:result
+        if(M&&model.status!=='bounded')return null
+        const {flow,dual}=side?model.maximum:model.minimum
+        let signal=0,other=0
+        flow.forEach((r,i)=>r.forEach((f,j)=>{
+          if(target[j])signal+=f*response[i][j]
+          else other+=f*response[i][j]
+        }))
+        const value=signal/(signal+other)
+        if(!valid(value))return null
+        if(Math.abs(value-fraction)<1e-11){
+          // sign*(S-fraction*D) >= sign*dual-pad. Divide a
+          // negative residual by a global lower bound on D.
+          const slack=Math.max(0,(M?1e-9:1e-10)-sign*dual)/floor
+          return {flow,signal_W:P*signal,other_W:P*other,value,dual,trial:fraction,
+                  bound:Math.max(0,Math.min(1,fraction-sign*slack))}
+        }
+        fraction=value
+      }
+      return null
+    }
+    const low=endpoint(0),high=endpoint(1)
+    if(!low||!high||low.bound>high.bound)return {wavelength_nm,status:'unresolved'}
+    return {wavelength_nm,status:'bounded',range:[low.bound,high.bound],low,high}
+  }
+  const spectral_share=spec.share_nm===undefined?undefined:share(spec.share_nm)
+  return {source,quantity,spectral_share,status:'bounded',monitor:spec.monitor,power_W:P,spot_fractions:p,sample_fractions:q,coefficients,
           range_W:[lower.bound_W,upper.bound_W],lower,upper}
 }

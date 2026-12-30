@@ -27,7 +27,34 @@ def simulate(n, dark=(0,0)):
     return prepare(case,observation=observation)
 
 
+def transmission_share():
+    case = simulate(250000)["request"]
+    joint = case["footprint"]["spot_marginals"]
+    joint.update(quantity="T",share_nm=600)
+    measured = solve(case)["result"]["scenarios"][0]["footprint"]["coupling"]
+    del joint["monitor"]
+    free = solve(case)["result"]["scenarios"][0]["footprint"]["coupling"]
+    # All feasible assignments are parameterized by first-spot 600 nm
+    # power t in [0,1/3] W. A ratio of affine functions with positive
+    # denominator has extrema at endpoints (or is constant).
+    left,right = free["coefficients"]
+    def bands(t,k):
+        return (t*left[0][k]+(1/3-t)*right[0][k],
+                (.5-t)*left[1][1-k]+(1/6+t)*right[1][1-k])
+    vertices = [bands(t,k) for t in (0,1/3) for k in (0,1)]
+    lo,hi = free["spectral_share"]["range"]
+    ratios = [s/(s+b) for s,b in vertices]
+    assert 0<=min(ratios)-lo<1e-8 and 0<=hi-max(ratios)<1e-8
+    signal = min(s for s,b in vertices)
+    separate = signal/(signal+max(b for s,b in vertices))
+    assert separate<.275<lo<.31<hi
+    constrained = measured["spectral_share"]["range"]
+    assert .31<constrained[0]<=constrained[1]<=hi+1e-8
+    print("Transmission share",separate,[lo,hi],constrained)
+
+
 if __name__=="__main__":
+    transmission_share()
     prepared = [simulate(n) for n in [2500,250000]]
     reports = solve([r["request"] for r in prepared])
     small,large = [r["result"]["scenarios"][0]["footprint"]["coupling"] for r in reports]
