@@ -6991,3 +6991,29 @@ Increasing the larger mean by one floating-point step is rejected.
 13W 正反两例的 9999 纳秒预算下，首尾门超 2 微瓦，任意满足
 斜率的波形都无法解释。旧 d+v/4 未排除该对。10000 纳秒仍有
 精确见证。嵌套门达界保留，较大均值提高一个浮点步即排除。
+
+### Multi-gate necessary contrasts / 多门必要条件
+
+[Protocol 13Y](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8236268248).
+Run `python -I tests/guided_gate_contrast.py`. In Python call
+`os_photonics.guided_gate_contrast.contrast` with readings, gain,
+offset_W and slew_W_s from the gate settings and an integer weight
+per gate. Use a nonzero vector with zero sum to cancel common offset.
+The absolute weighted reading must be bounded by the weighted absolute
+errors plus maximum gain times slew times the sum of two time costs.
+One is the integral of the absolute weighted cumulative gate mass,
+obtained by sweeping all exposure edges and splitting at sign changes.
+The other is the sum of absolute weights times jitter allowances.
+A positive excess_W proves incompatibility. Otherwise this condition
+alone is unresolved.
+
+At unit slew take equal .25 s outer exposures centered at ±1 s and a
+2 s central exposure. Power 2−|t| on their hull yields 1, 1.5, 1 W.
+Weights [1,−2,1] give exact contact. Increasing the central reading by
+1 µW yields 2 µW excess although all pair tests stay unresolved.
+
+非零整数权重和为零时共同偏置抵消。将加权累计门质量的绝对值
+在端点和变号处逐段积分，另计各抖动的绝对权重和。仅严格超量
+判矛盾。单位斜率、±1 秒处 .25 秒宽外门与 2 秒宽中央门的
+[1,−2,1] 对照，中央读数由 1.5 瓦增加 1 微瓦即超界 2 微瓦，
+所有逐对检查仍未决。
