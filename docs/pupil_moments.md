@@ -1540,3 +1540,48 @@ p 尾光。两段开放光阑按方向余弦面积均匀积分。角向三点 Ga
 因此在固定原始光谱、光阑、尾谱和材料下，任意共同可测乘子偏离
 不超过 5% 且保留各态这些矩时都不会反号。该结论不含实测矩的
 误差、任意偏振变化或其他膜系。
+
+### Independent moment counts / 独立矩计数
+
+```sh
+python -I tests/pupil_moment_counts.py
+python benchmarks/pupil_moment_counts.py
+python benchmarks/pupil_moment_counts.py --export | python -I -m os_photonics.pupil_moment_counts
+```
+
+Each independent balanced measurement has ideal port fractions
+(1 ± M)/2. M is the moment of one core state divided by incident
+power including the tail. Within that state the signed contrast
+is xᵏ. Other light splits equally. This assumes an independently
+calibrated, power-compensated response across the entire band.
+One ratio gain interval per frame multiplies the first port odds.
+Both ports have blocked counts under the same background means
+scaled by duration_ratio. The family risk covers this acquisition
+only. The Poisson mean interval inversion uses floating point.
+
+Give both state blocks in increasing order starting at zero.
+model supplies reference moments, signed coefficients in watts
+per normalized moment, nominal power bounds and a uniform residual
+in watts. This evidence must match the same source family and
+aperture. Keep total core power fixed. The solver projects the
+intervals under that equality and the state-power bounds on each
+moment. It relaxes other moment correlations. A zero crossing
+does not demonstrate feasible opposite signs.
+
+独立平衡读出两端理论份额为 (1 ± M)/2。M 为该态带内幂矩除以
+含尾谱的总入射功率。该态使用 xᵏ 对比度，其余光等分。需独立
+标定的功率补偿响应。逐帧给增益比与暗场，分态由零阶升序排列。
+风险只含本组计数，泊松区间用浮点反演。model 中名义功率、矩、
+系数和残差须共同对应同一光源族与光阑。固定带内总功率，约束各矩
+不超过该态功率，其他矩相关性放宽。跨零不证明异号可行。
+
+The [synthetic eight frames](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228957844)
+reuse the 192-panel multipliers. Exact moments give 10.5328–15.08082
+µW. With 10⁶, 10⁸ or 10¹⁰ expected net counts per frame, neither
+known gain nor independent ±10 ppm bounds determine the sign
+on these draws. At 10¹² both pass. The latter gives 8.61–16.75 µW.
+All eight settings cover the true moments. No budget guarantee
+or absolute instrument accuracy is inferred.
+八帧合成测量，每帧 10⁶、10⁸ 和 10¹⁰ 净期望时两档增益条件均
+无法判号。每帧 10¹² 时两档均通过，±10 ppm 下为 8.61–16.75 µW。
+八组均覆盖真实矩，不能据此保证实验所需光子数。

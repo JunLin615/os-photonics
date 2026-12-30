@@ -124,7 +124,7 @@ def enclose(point,grid,studies,n):
     return nominal,[nominal-v for v in shift],[b.upper() for b in bounds]
 
 
-def main():
+def prepare():
     standards = [-1,1,.5,0,-.5,-.75]
     nodes = {F(j,96)-1 for j in range(193)}
     nodes.update(y for x in standards for d in (-1,1)
@@ -149,6 +149,11 @@ def main():
     # An odd coefficient with wavelength-dependent error can contribute
     # as much as the integral of |t|, even though a constant one cancels.
     assert mean(S([0,B(0,1)])).contains(B(".5"))
+    return data,point,numeric,grid,studies,result["multipliers"]
+
+
+def main():
+    data,point,numeric,grid,studies,_ = prepare()
     for n in (96,192):
         nominal,low,bounds = enclose(point,grid,studies,n)
         print(n,nominal,low,bounds,flush=True)
