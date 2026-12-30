@@ -499,3 +499,37 @@ all 24 agree. Uniform gates meet 10⁻¹² K only at zero width.
 八节点积分在最快探测器和留出时间常数下分别只有 2/6 与 4/6
 符合对照要求。24 节点全部符合。错用均匀曝光时所有非零门均
 超出预算。求积比较不属于严格积分误差证明。
+
+### Continuous detector bounds / 连续时间常数
+
+Use `reset_band.enclose` on a cooling_clock.prepare table with the
+finite history, gates, offsets_s, positive tau_s endpoints in seconds,
+panel count and optional padding_K. The resulting arrays are indexed
+by gate and receiver. They bound separate readouts, without asserting
+that different extrema can occur together.
+
+For fractional elapsed time t in [0,1], the normalized detector
+weight is proportional to exp(z t), z = duration / tau. The second
+derivative of the weighted temperature with respect to z is the
+covariance of temperature with (t−E[t])². Cauchy-Schwarz bounds
+this by a quarter of the temperature range since the squared
+deviation lies in [0,1]. Bound the range by summing the absolute
+change of each grouped exponential over the gate. Linear interpolation
+on a z panel of width d therefore costs at most d²/32 times that sum.
+Apply this to the finite series before adding the earliest shell tail.
+A zero-width gate has no interpolation cost.
+
+在门宽与时间常数的比值上等分。对有限模态求加权温升的二阶导界，
+把插值误差与截断尾项分别返回。各门和接收器单独取界，不保证
+各极值能共用同一时间常数。未含舍入严格证明。
+
+Run `python -I tests/reset_band.py` and
+`python -I benchmarks/reset_band.py`. For the four synthetic time
+constants above, a ±1% range gives 12 of 24 within a 10⁻¹² K radius
+using one panel, 14 with 16 panels. Ten have two readings separated
+by more than twice the budget including reference errors. At relative
+radii 10⁻⁴ and 10⁻⁶ all 24 meet the budget. Five ungrouped evaluations
+per interval at order 40 are consistent throughout.
+
+相对半径 1% 时，单段有两项未决，十六段后 14 项达标，
+10 项有分离见证。相对半径万分之一与百万分之一均全数达标。
