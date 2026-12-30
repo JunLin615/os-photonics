@@ -1455,3 +1455,35 @@ b across wavelengths previously gave 24 and 28 exclusions.
 全谱共用偏差时，34 帧中总量未知排除 28、精确曝光排除 30，
 其余 6 和 4 帧在 −0.051 端点有反号见证。仅限所列合成输入与
 各通道标定假设，未证明真实仪器分辨率。
+
+### Replay two candidate spectra / 两个候选谱的安装复算
+
+After installing with python-flint, run
+
+```sh
+python -I -m os_photonics.line_report < examples/line_alternatives.json
+```
+
+This [synthetic example](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8233804134)
+uses the first exact-dose reversal from the joint search.
+In continuous mode, add alternatives to a three-channel frame request
+at the same level as frame, with nominal_counts per monitor, mixing
+and bias as decimal strings inside the calibration ranges and two
+spectra. Each has positions in normalized t (including rational strings)
+and masses as positive relative decimals or integers. Use the nominal
+phase law without extra phase uncertainty. This rechecks supplied
+candidates without searching or requiring SciPy.
+
+The main status stays unresolved. The alternatives status is reversal
+with reversed_profiles=[0]. The first model changes from about
++4.80×10⁻²⁵ to −4.07×10⁻²⁶ N while the second stays negative.
+The alternatives share nominal counts and kernel parameters. The
+calibration and background witnesses can differ within their intervals.
+At double the nominal counts both candidates are incompatible.
+A not_demonstrated result cannot exclude other spectra. The diagnostic
+uses frame.floor_N, separately from instrument_floor_N for the main
+force intervals. Neither magnitude is a measured instrument limit.
+
+三通道使用相同的名义光子数和展宽核参数。两个候选在原始光暗
+均值区间内均可行，但各自允许使用不同的校准偏差。全谱结果仍未决，
+第一个模型有反号见证。此处不搜索新候选，也不证明实验可分辨。
