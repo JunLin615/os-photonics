@@ -1800,6 +1800,31 @@ def reciprocity_controls():
     direct_peak = run_case([dict(base,**a,fields=False,radial=16,azimuth=32,
         receiver=dict(b,focus_nm=[-11+300*peak["t"],50,-80]))])[0]["result"]["receiver"]
     assert abs(complex(*direct_peak["amplitude"])-complex(*peak["amplitude"]))<1e-13
+    assert fine["continuous_pupil"]["amplitude_error"]<1e-15
+    assert coarse["continuous_pupil"]["amplitude_error"]<7e-10
+    # Independent composite Simpson on the same fixed dipoles at the coarse peak.
+    check = run_case(dict(request(10),fields=True))["result"]
+    t = coarse["maximum"]["t"]
+    def simpson(m):
+        result = 0j
+        k = 2*math.pi/532
+        for i in range(m+1):
+            theta = math.pi*i/(2*m)
+            s,c = math.sin(theta),math.cos(theta)
+            weight = 1 if i in (0,m) else (4 if i%2 else 2)
+            for j in range(40):
+                phi = (j+.5)*math.pi/20
+                x,y = math.cos(phi),math.sin(phi)
+                for cell in check["cells"]:
+                    X,Y,Z = cell["center_nm"]
+                    phase = k*(s*x*(X+11-300*t)+s*y*(Y-50)+c*(Z+80))-phi
+                    projection = sum(p*complex(*z) for p,z in zip(
+                        (c*x,c*y,-s),cell["moment_nm3"]))
+                    result += weight*s*cmath.exp(1j*phase)*projection
+        return result*1j*k*k/532*math.pi/(6*m)*math.sqrt(2*math.pi)/40
+    ref = simpson(128)
+    assert abs(ref-simpson(64))<1e-10
+    assert abs(ref-complex(*coarse["maximum"]["amplitude"]))<coarse["continuous_pupil"]["amplitude_error"]
     print("Receive scan",fine)
     print("Reciprocal focused modes",z,ab["receiver"]["power_W"])
 

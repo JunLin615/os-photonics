@@ -143,3 +143,38 @@ angular or voxel discretization error is included.
 t≈0.576 得到约 74.995 pW 的内部峰值。中心只有 26.404 pW。
 另在峰值处重新构建接收光瞳对照复振幅。此界仅约束离散角谱的位置搜索，
 不包含镜头误差、波前标定或真实仪器性能。
+
+### Continuous receive cone for fixed moments
+
+`receiver.scan.continuous_pupil` widens both watt brackets for receive
+quadrature using a uniform absolute complex-amplitude bound. With
+`fields=true`, cells include the solved complex vector `moment_nm3`
+for independent integration. The excitation, dipole solution and voxel
+geometry stay discrete. This is an exact-arithmetic estimate, with no
+floating-point guarantee even when the analytic remainder is tiny.
+
+Let L be the cone half angle, Ω the cone solid angle, D the largest
+cell-to-focus distance over both scan ends and Dxy its lateral counterpart.
+Convexity covers all intermediate positions. Factor out
+k² sqrt(Ω) Σ||moment|| / λmedium. First integrate azimuth exactly.
+For an ellipse of radius exp(h) on the mapped polar interval,
+|Im θ| ≤ y = L sinh(h)/2. The sine weight and rotated unit polarization
+each grow at most exp(y), and the plane phase grows at most
+exp(k D sinh(y)). Truncating the Chebyshev series after degree 2N−1
+gives sup error ≤ 2 exp(2y+k D sinh(y)−(2N−1)h)/(exp(h)−1).
+Both integration and positive N-point Gauss weights have mass L,
+so multiply by 2L and by 2π/Ω.
+
+At the real polar nodes, shift azimuth by ±ih. Two rotations and
+the vortex increase the norm by at most exp((2+|charge|)h).
+The phase factor is bounded by exp(k Dxy sinh(h)). Only nonzero
+multiples of the azimuth count alias into the mean. Sum their
+geometric bound in both directions and multiply by the discrete
+solid angle ratio B. Renormalization adds |B−sqrt(B)|.
+Minimize each analytic bound over trial h, retaining trivial mass
+bounds when smaller. Apply triangle inequalities to amplitude
+before converting back to watts.
+
+此处只对固定离散偶极矩的连续接收锥积分给界。入射积分、材料模型、
+体素离散、求解残差与浮点误差仍须另查。独立对照使用偏移方位网格
+和极角复合 Simpson 积分重算复振幅。
