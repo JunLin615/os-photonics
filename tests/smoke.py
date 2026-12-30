@@ -1756,3 +1756,10 @@ for record,intervals in zip(mismatch,cross["predicted_e"]):
     assert intervals[0][0]<record["balanced_e"]<intervals[0][1]
 assert cross["status"]=="inconsistent"
 assert max(a["offset_s"][1]-a["offset_s"][0] for a in joint["candidates"])<.01
+
+future = clock_candidates(timed,frames,predict_window_s=[.125,.25],**cal)
+assert any(c["prediction_e"][0]<=1.17*fringe(.125)-23<=c["prediction_e"][1]
+           for c in future["candidates"])
+assert max(c["prediction_e"][1]-c["prediction_e"][0] for c in future["candidates"]) < 6
+assert clock_candidates(timed,frames,predict_window_s=[1,1.25],**cal)["reason"]=="time_coverage"
+print("Withheld quadrature",future["candidates"])
