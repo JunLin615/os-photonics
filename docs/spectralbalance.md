@@ -51,3 +51,31 @@ absorbing band realizes the maximum uniform mean A of 2/√3−1.
 和 0.50，完全收集时吸收率为 0.20，有限收集时只能限制在
 0 到 0.20。此时未检出的 0.20 包含吸收与未收集的出射光，
 缺少独立证据时不能全部作为热源。
+
+## Two-site calorimetry / 两位置量热与留出照明
+
+Install [OS Physics at c02eef5](https://github.com/JunLin615/os-physics/tree/c02eef56d1c519d8b876d8063dbd834e85165fa2)
+alongside this package, then run `python examples/calorimetry.py`.
+The final study reuses the independent [two-site](calorimetry.md)
+calibrations. Each 100 µW shot lasts 10 s and starts in equilibrium.
+The prescribed fractions are R=0.9(1−x), T=0.9x, specimen absorption
+0.04(1+x), mount heating 0.02 and escape 0.04(1−x). Here U includes
+light leaving the specimen that later heats the mount. Each shot has
+its own synthetic matched missing-power observation of 0.1000±0.0001
+as a fraction. The thermal detector supplies readings at 1 and 10 s.
+Check cooling at 15 s separately. Assume complete local thermalization,
+a linear invariant fixture and no temperature feedback into the spectrum.
+
+The falling and rising optical profiles each report 0.60 for R and T
+respectively. Normalize only specimen watts by known incident watts.
+Feed the flat and falling absorption intervals back into spectralbalance.
+The rising response is exactly twice the flat minus the falling response.
+To find such identities the solver orthogonalizes the channel differences
+at the response knots, then evaluates the resulting certificate on the
+whole axis. Poor conditioning can lose tightness. No dependence on a
+linear absorption law is needed for the identity.
+
+同一合成夹具下分别使用平坦、偏蓝、偏红照明。只把前两次的样品吸收
+区间用于偏红预测，支架发热及逸出光分开记账。偏红照明真值为 1/15，
+另以第三次量热回放核对。每次缺失功率都按该次照明独立给出，
+不能从异谱反射和透射直接相减得到。无真实测量与硬件性能推断。
