@@ -72,3 +72,31 @@ if __name__=="__main__":
     impossible = axis_bias(**dict(params,entry_error=.0005),bias_limit=1.)
     assert impossible["pair_12_21"]["minimum_bias"] is None
     print("Shared offset sensitivity",large["pair_12_21"],large["pair_34_43"])
+
+    from os_photonics.partial_mueller import physical_bias
+    from os_photonics.reflected_mueller import rotate
+    from math import hypot
+    for budget,expected in [(.0005,"excluded"),(.0008,"witness")]:
+        out = physical_bias(**params,bias_limit=budget)
+        assert out["status"]==expected
+        offset = out["witness"]["offsets"]
+        assert max(map(abs,offset))<=budget
+        def prediction(d,f,r):
+            m = rotate([[1,d,0,0],[d,1,0,0],[0,0,r,f],[0,0,-f,r]],*angles)
+            return [m[0][1],m[1][0],m[2][2],m[3][3],m[2][3],m[3][2]]
+        for z,row in zip(out["witness"]["diagonal"],combined):
+            assert hypot(*z)<=1+1e-12
+            assert max(abs(a-b-c) for a,b,c in zip(row,prediction(*z),offset))<=out["physical_entry"][1]
+        if expected=="excluded":
+            # Evaluate the dual with independent full-matrix rotation probes.
+            base = prediction(0,0,0)
+            probes = [prediction(1,0,0),prediction(0,1,0),prediction(0,0,1)]
+            dual = out["dual"]
+            assert abs(sum(abs(x) for line in dual for x in line)-1)<1e-10
+            margin = -budget*sum(abs(sum(col)) for col in zip(*dual))
+            for row,coeff in zip(combined,dual):
+                def linear(v):
+                    return sum(c*(w-b) for c,w,b in zip(coeff,v,base))
+                margin += linear(row)-hypot(*map(linear,probes))
+            assert margin>error
+        print("Physical bias",budget,out["status"],out["physical_entry"],offset)

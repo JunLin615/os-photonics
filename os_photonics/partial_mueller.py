@@ -141,6 +141,73 @@ def _axis_witness(rows,direction,bound,lo,hi,pure=False):
     return dict(diagonal_entry=[max(0.,lo-1e-12),best["error"]+1e-12],witness=best)
 
 
+def physical_bias(*, spectra, source, frozen_deg, entry_error, bias_limit, steps=768):
+    """A common six-element additive bias and independent diagonal mixtures."""
+    from math import cos, radians, sin
+    if type(steps)!=int or not 1<=steps<=4096 or len(spectra)*steps>65536:
+        raise ValueError("use a bounded iteration count and a small spectral slice")
+    paired = axis_bias(spectra=spectra,source=source,frozen_deg=frozen_deg,
+                       entry_error=entry_error,bias_limit=bias_limit)
+    a,b = [radians(2*v) for v in frozen_deg]
+    x,y,h = cos(a),cos(b),sin(a)*sin(b)
+    data = [[u,v,w-h,r,e,f] for u,v,w,r,e,f in spectra]
+
+    def apply(z):
+        d,f,r = z
+        return [x*d,y*d,x*y*r,r,y*f,-x*f]
+
+    def adjoint(p):
+        u,v,w,r,e,f = p
+        return [x*u+y*v,y*e-x*f,x*y*w+r]
+
+    def ball(z):
+        scale = max(1.,hypot(*z))
+        return [v/scale for v in z]
+
+    norm = [x*x+y*y,x*x+y*y,1+(x*y)**2]
+    states = [ball([v/n for v,n in zip(adjoint(row),norm)]) for row in data]
+    bias = [0.]*6
+    low,high = 0.,float("inf")
+    certificate = None
+    for k in range(steps):
+        net = [0.]*6
+        loss = support = peak = 0.
+        dual,grad = [],[]
+        for row,z in zip(data,states):
+            p = []
+            for j,v in enumerate(apply(z)):
+                residual = row[j]-v-bias[j]
+                peak = max(peak,abs(residual))
+                delta = max(0.,abs(residual)-.995*entry_error)
+                value = delta if residual>0 else -delta
+                net[j] += value
+                loss += delta
+                p.append(value)
+            g = adjoint(p)
+            grad.append(g)
+            dual.append(p)
+            support += sum(i*j for i,j in zip(row,p))-hypot(*g)
+        if peak<high:
+            high = peak
+            witness = dict(offsets=bias,diagonal=states)
+        if loss>0:
+            lower = (support-bias_limit*sum(map(abs,net)))/loss
+            if lower>low:
+                low = lower
+                certificate = [[v/loss for v in p] for p in dual]
+        if high<entry_error-1e-11 or low>entry_error+1e-11:
+            break
+        states = [ball([v+d/3 for v,d in zip(z,g)]) for z,g in zip(states,grad)]
+        bias = [min(bias_limit,max(-bias_limit,v+d/(3*len(data))))
+                for v,d in zip(bias,net)]
+    low,high = max(0.,low-1e-11),high+1e-11
+    status = ("excluded" if low>entry_error else
+              "witness" if high<=entry_error else "unresolved")
+    return dict(source=source,frozen_deg=frozen_deg,entry_error=entry_error,
+                bias_limit=bias_limit,paired=paired,status=status,iterations=k+1,
+                physical_entry=[low,high],witness=witness,dual=certificate)
+
+
 def axis_bias(*, spectra, source, frozen_deg, entry_error, bias_limit):
     """Fixed axes and per-element zero offsets shared by all rows."""
     from math import cos, radians
@@ -483,5 +550,5 @@ if __name__=="__main__":
     if "predictors" in data:
         method = axis_bands
     if "bias_limit" in data:
-        method = axis_bias
+        method = physical_bias if "steps" in data else axis_bias
     print(json.dumps(method(**data),allow_nan=False))

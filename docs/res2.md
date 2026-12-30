@@ -607,3 +607,32 @@ pair test leaves M33, M44 and joint physicality to check separately.
 该对读数仍需至少 0.000507326 的逐项误差。程序回放假设额度 0.0004
 和 0.0005，后者使两对关系均不再排斥此误差模型。偏差用两组数据
 共同求得，不能当作独立校准、实际仪器规格或新留出验证。
+
+### Six shared offsets with physicality / 六项共同偏差的物理约束
+
+Use physical_bias with the same parameters, or add steps=768 to
+the axis_bias JSON request. Keep both frame angles frozen. Write a
+row after subtracting the fixed M33 term h as yᵢ. Its model is
+P zᵢ+b with |zᵢ|₂≤1, zᵢ=(D,F,R), and one common vector |b|∞≤B.
+The three columns of P are the linear coefficients given above.
+A witness supplies the offsets and all intrinsic coordinates.
+Its maximum entry residual bounds the minimum from above. For any
+dual rows pᵢ whose total absolute entry sum is one, a lower bound is
+
+    Σ (pᵢ·yᵢ − |Pᵀpᵢ|₂) − B |Σ pᵢ|₁.
+
+The sign follows by bounding the contribution of each diagonal ball
+and then the one common bias box. To search, minimize squared distance
+of residuals to the box with half width 0.995 times the requested error.
+Use the excess residuals for dual candidates and projected gradient
+updates. Scaling b by √N for N rows gives a squared operator norm at
+most three, hence a step of 1/3. Only the replay bounds with a 1e−11
+guard determine the status. Inspect the interval if unresolved.
+This is a normalized additive-bias model, without gain, cross-talk,
+phase offset or common material dispersion constraints.
+
+固定轴角及原训练容差，十行读数各用一个可实现的对角混合模型。
+即使前述成对关系在 0.0005 偏差额度下不排斥，联合六项仍排斥。
+放宽至 0.0008 可以直接回放一组共同偏差和十个模型。示例用完整
+矩阵旋转重算上界和对偶下界。此处只说明假设改变如何影响解释，
+没有估计仪器实际偏差。
