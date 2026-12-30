@@ -210,3 +210,40 @@ These are synthetic samples, with no claim of an error bound.
 球面取材料内侧极限。两束光同用实验室 x 偏振和前向电场归一化。
 将多极解代入另一算法的积分点可隔离空间积分偏差。吸收积分接近
 并不能说明有符号消光差或力也同样准确。
+
+
+### Polarized absorption to a thermal grid / 偏振吸收与热网格
+
+Set absorption_nodes to 2–32 with vacuum force_irradiance_W_m2.
+Use the same size limits as for interior_nm. The heating object
+contains a radial and polar Gauss product, the independently computed
+absorbed_W, total_W from quadrature, error_W (total minus reference),
+centroid_z_nm and the two power-weighted raw second_xy_nm2 moments.
+Centroid and second moments are null for zero total power.
+
+Each ring has radius rho_nm, axial coordinate z_nm, quadrature
+volume_nm3, integrated watts and cos2 coefficient β. Local +x defines
+zero azimuth. The x-polarized internal field has meridional components
+proportional to cosφ and azimuthal component proportional to sinφ.
+For meridian densities a,b at 0 and π/2, β=(a−b)/(a+b), set to zero
+for a dark ring. The arc density in W/rad is therefore
+watts × (1+β cos(2φ))/(2π). Dropping β can preserve total power and
+centroid while losing the x,y second moment difference.
+
+Use [map_rings](miefocus.md) with heating.rings, heating.absorbed_W
+and explicit bench axes, center, source and grid. Missing cos2 defaults
+to zero. The arc integral on an angular span h centered on m is
+watts × [h+β cos(2m) sin h]/(2π). Keep optical error separate from
+lost coverage and centroid shifts due to receiver discretization.
+
+Run `python examples/focused_volume.py` with the pinned Physics package.
+A synthetic 150 nm sphere sees 532 nm waves with relative amplitudes ±i
+and 1000 W/m² per wave. Both deposit 10.8943 pW with z centroids
+±13.9848 nm and second moments 4187.12 and 3461.52 nm². The thermal
+example assumes a uniform cube with k=0.01 W/(m K), rear 300 K bath
+and adiabatic sides and front. Compare front mean rise with
+P(R+z_mean)/(4R²k) using the mapped centroid. No material transport,
+interface resistance or nanoscale experimental inference is implied.
+
+每个环保留二阶方位谐波，局部 x 沿入射电场。按网格面交点裁剪圆弧，
+解析积分每段热功率。总热量、热源质心和横向二阶矩分别核对。

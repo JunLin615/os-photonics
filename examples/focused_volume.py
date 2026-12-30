@@ -76,3 +76,36 @@ for row in scan:
         assert abs(rise-moved)<1e-8 and (rise>1)==(row["z_nm"]<0)
         assert abs(rise-reference)<(.001 if n==4 else .0002)
         print("Ring heating",row["z_nm"],n,watts,z,reference,rise,rise-reference)
+
+
+# A linearly polarized standing pair. Integrate the azimuthal harmonic
+# analytically before sending the source to the synthetic thermal cube.
+R = 150e-9
+conductivity = .01
+for sign in (-1,1):
+    query = dict(task="mie",radius_nm=150,n=[1.5,.01],wavelength_nm=532,
+                 force_irradiance_W_m2=1000,counter=dict(amplitude=[0,sign]))
+    heat = solve(dict(query,absorption_nodes=16))["result"]["heating"]
+    power = heat["absorbed_W"]
+    assert abs(heat["error_W"]/power)<1e-11
+    assert abs(heat["centroid_z_nm"]-sign*13.98478081)<1e-7
+    assert heat["second_xy_nm2"][0]-heat["second_xy_nm2"][1]>700
+    n = 8
+    step = 2*R/n
+    cell_grid = dict(frame="bench",origin_m=[-R]*3,shape=[n]*3,spacing_m=[step]*3)
+    transfer = map_rings(source="synthetic x polarized standing pair",rings=heat["rings"],
+                         center_m=[0]*3,grid=cell_grid,absorbed_W=power,
+                         axes_bench=[[1,0,0],[0,1,0],[0,0,1]])
+    assert transfer["status"]=="mapped" and abs(transfer["mapped_W"]/power-1)<1e-11
+    generation = transfer["grid"]["generation_W_m3"]
+    anisotropy = sum(v*((i%n-3.5)**2-((i//n)%n-3.5)**2)
+                     for i,v in enumerate(generation))*step**5/power
+    assert anisotropy>0
+    field = thermal(dict(kind="thermal",grid=dict(transfer["grid"],k_W_mK=conductivity,
+                                                   faces={"z-":{"temperature_K":bath}})))
+    rise = sum(v-bath for v in field["temperature_K"][-n*n:])/(n*n)
+    factor = power/((2*R)**2*conductivity)
+    predicted = factor*(R+transfer["mapped_centroid_m"][2])
+    assert abs(rise-predicted)<1e-8 and (rise>factor*R)==(sign>0)
+    print("Standing heat",sign,power,anisotropy*1e18,heat["centroid_z_nm"],
+          transfer["mapped_centroid_m"][2]*1e9,rise,predicted)

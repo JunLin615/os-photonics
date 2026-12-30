@@ -155,7 +155,7 @@ function pair(terms,k,I,z,nodes,angles_deg) {
 }
 
 module.exports = function mie({
-  wavelength_nm,radius_nm,n,background_n=1,force_irradiance_W_m2:I,counter,interior_nm,angles_deg=[0,90,180],max_order,polar_nodes
+  wavelength_nm,radius_nm,n,background_n=1,force_irradiance_W_m2:I,counter,absorption_nodes,interior_nm,angles_deg=[0,90,180],max_order,polar_nodes
 }) {
   check([wavelength_nm,radius_nm,background_n].every(v => Number.isFinite(v) && v>0),
     'Positive vacuum wavelength, radius and real background index required')
@@ -219,7 +219,14 @@ module.exports = function mie({
   }
   const interior=interior_nm===undefined?undefined:
     interiorFields(interior_nm,radius_nm,k,x,m,L,counter?.amplitude)
-  return {...(interior?{interior}:{}),...(standing?{standing}:{}),...(momentum?{momentum}:{}),size_parameter:x,estimated_order:estimate,max_order:L,polar_nodes:nodes,
+  let heating
+  if(absorption_nodes!==undefined){
+    check(momentum&&Number.isInteger(absorption_nodes)&&absorption_nodes>=2&&absorption_nodes<=32,
+      'Use vacuum irradiance and absorption_nodes 2..32')
+    const target=(standing??{absorption_nm2}).absorption_nm2*I*1e-18
+    heating=heatRings(absorption_nodes,radius_nm,k,x,m,L,counter?.amplitude,I,target)
+  }
+  return {...(heating?{heating}:{}),...(interior?{interior}:{}),...(standing?{standing}:{}),...(momentum?{momentum}:{}),size_parameter:x,estimated_order:estimate,max_order:L,polar_nodes:nodes,
     Qext,Qsca,Qabs,extinction_nm2,scattering_nm2,absorption_nm2,balance_error_nm2,
     integrated_nm2,angular_error_nm2,angular,terms}
 }
@@ -291,4 +298,31 @@ function interiorFields(points,R,k,x,m,L,counter){
     check(Number.isFinite(absorption_per_nm),'Unresolved internal field')
     return {point_nm,E,absorption_per_nm}
   })
+}
+
+// For x linear polarization all azimuthal structure of |E|² is
+// constant plus cos(2φ), including counterpropagating illumination.
+function heatRings(count,R,k,x,m,L,counter,I,target){
+  const q=quadrature(count),points=[],rings=[]
+  for(const a of q)for(const b of q){
+    const r=R*(1+a.mu)/2,rho_nm=r*Math.sqrt(1-b.mu*b.mu),z_nm=r*b.mu
+    const volume_nm3=pi*R*a.weight*b.weight*r*r
+    points.push([rho_nm,0,z_nm],[0,rho_nm,z_nm])
+    rings.push({rho_nm,z_nm,volume_nm3})
+  }
+  const samples=interiorFields(points,R,k,x,m,L,counter)
+  let total_W=0,z=0,xx=0,yy=0
+  rings.forEach((v,i)=>{
+    const a=samples[2*i].absorption_per_nm,b=samples[2*i+1].absorption_per_nm
+    v.cos2=a+b?(a-b)/(a+b):0
+    v.watts=(a+b)/2*v.volume_nm3*I*1e-18
+    total_W+=v.watts
+    z+=v.watts*v.z_nm
+    xx+=v.watts*v.rho_nm**2*(.5+.25*v.cos2)
+    yy+=v.watts*v.rho_nm**2*(.5-.25*v.cos2)
+  })
+  check([total_W,z,xx,yy,target].every(Number.isFinite),'Unresolved sphere heat')
+  return {rings,total_W,absorbed_W:target,error_W:total_W-target,
+    centroid_z_nm:total_W?z/total_W:null,
+    second_xy_nm2:total_W?[xx/total_W,yy/total_W]:null}
 }

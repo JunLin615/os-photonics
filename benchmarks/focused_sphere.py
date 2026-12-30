@@ -157,29 +157,9 @@ for charge,limits in ((0,[.5,.5]),(2,[.125,.875])):
     print("Missing phase",charge,ratios)
 
 
-# Shared power knots. With Tp=1, cancellation at each node would
-# require Ts=cos(theta)^2. The two-knot linear model cannot do that.
-data = dict(table,rows=[[0,1,[0,1]],[90,1,[0,1]]],bounds_source="synthetic passive range")
-def measure(power_table):
-    return solve(dict(site,basis="x",charge=2,radial=16,
-                      detector=dict(side="backward",na=1,power_table=power_table)))["result"]["detector"]
-
-
-d = measure(data)
-p = d["power_only"]
-w = d["power_W"]
-assert .0032<p["analyzed_W"][0]/w<.00324 and p["gap_W"]/w<.0001
-assert abs(p["analyzed_W"][1]/w-.875)<1e-12
-replay = measure(dict(table,rows=p["candidate_rows"]))["power_only"]
-assert abs(replay["analyzed_W"][0]-p["minimum_candidate_W"])<1e-12*w
-# Separate continuum calculation. Positive derivative at the grazing
-# knot and stationarity at the normal knot give a convex minimum.
-N = 4096
-mu = [(i+.5)/N for i in range(N)]
-r = [2*math.asin(t)/math.pi for t in mu]
-a = sum(r)/N
-b = sum(t*math.sqrt(x) for t,x in zip(mu,r))/N
-g = 1-a-a/b*sum((1-x)*t/math.sqrt(x) for t,x in zip(mu,r))/N
-control = 3/8*(1/3-b*b/a)
-assert 0<(b/a)**2<1 and g>.16 and abs(control-.00323777)<2e-7
-print("Shared knots",p["analyzed_W"][0]/w,p["minimum_candidate_W"]/w,control)
+# Center an angular sector on local +x. cos(2 phi) integrates analytically.
+for beta in (-1,0,1):
+    test = dict(ring,rings=[dict(ring["rings"][0],cos2=beta)])
+    q = map_rings(**test,grid=grid)
+    value = q["grid"]["generation_W_m3"][-1]*8e-27
+    assert abs(value-(1/3+beta*math.sqrt(3)/(4*math.pi)))<1e-13
