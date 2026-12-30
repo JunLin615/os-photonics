@@ -5315,3 +5315,60 @@ thermal properties, without rounding or equipment calibration.
 再使用恢复率。600 mW、初温误差 1 mK 下，20% 过 9/9，45%
 过 6/9。45% 的持续 1 mW 偏差未决，累计 100 ns 可接受。
 50% 无温区内参照解。不含舍入及仪器标定。
+
+### Sliding duration limits / 滑动时长限制
+
+[Protocol O](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233727066).
+Run `python -I examples/guided_rolling.py` and
+`python -I tests/guided_disturbance.py`. An error triple
+[absolute W, on-time s, window s] limits the total time with
+nonzero power error in **every** interval of the specified length.
+A schedule checked only on disjoint clock bins may violate this
+condition across bin boundaries. For example add the following
+settings to the installed disturbance request.
+
+```python
+from os_photonics.guided_thermal_report import assess, example
+case = dict(example("disturbance"), paired=True,
+            errors=[[.005, 1e-8, 2e-4], [.001, None]])
+print(assess(**case)["disturbance"]["checks"])
+```
+
+Let S(t) denote the positive homogeneous thermal evolution.
+The response S(t)1 decreases by comparison and the semigroup law.
+Its integral is the steady profile under unit heating rate, bounded
+by τ = memory_s. Thus the uniform norm of S(t) is at most τ/t.
+For windows of length W group m = ceil(2τ/W) windows together.
+The error source during each group contributes at most m times
+the on-time times the heating rate limit. Earlier groups are
+attenuated by successive powers of τ/(mW). Sum this series and
+take the smaller of this bound and the persistent DC estimate.
+The history is never restarted at a window boundary.
+
+With paired=True, iterate a weight driven by a unit constant
+thermal allowance and the front feedback response. For the
+uniform sum of initial and forcing bounds use max(weight) divided
+by the minimum interval gap between the weight lower bound and
+the derivative response upper bound. This retains their relative
+phase. Free recovery after cessation uses its own derivative weight.
+
+At 600 mW, 45%, 1.75 F0 the paired criterion accepts 7/9 prior
+cases, including persistent 1 mW with a 0.14108 K allowance.
+The original 6/9 stands. Of 12 rolling cases, eight satisfy
+the bound. For 5 mW errors lasting up to 10 ns per window, 50 µs
+is unresolved and 200 and 1000 µs pass. At 20% all 21 pass.
+No 50% reference orbit is available.
+
+For a unit homogeneous slab with heat on the first 40%, a 0.01 s
+pulse at the start of each period gives end-of-pulse rises
+0.0216221, 0.0106773 and 0.00999234 K at periods 0.2, 1 and 10 s.
+All are within the upper estimate. The initial expectation that
+each exceeds the single adiabatic pulse of 0.01 K fails at 10 s.
+Conduction during heating outweighs residual heat at that spacing.
+The analytic series gives 0.00999234 K for an isolated pulse.
+
+滑动窗口约束适用于每一个起点。按热演化算子衰减上界累加历史
+各组贡献，不能在窗口边界清零。45% 的原扰动判据为 6/9，配对
+后 7/9，持续 1 mW 可接受。滑动窗口过 8/12。独立单位板三项
+解析上界均满足，但三项均超过单脉冲绝热温升的假设只过 2/3，
+10 秒间隔时加热过程的热损失更大。未计舍入与实测误差。

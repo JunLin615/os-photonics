@@ -1,6 +1,6 @@
 """Analytic uniform-slab heat response and transient power-error decisions."""
 import numpy as np
-from os_photonics.guided_disturbance import _forcing
+from os_photonics.guided_disturbance import _forcing, _rolling
 from os_photonics.guided_thermal_report import assess, example
 
 
@@ -18,6 +18,19 @@ def check():
         assert 0 < temp <= min(dc, t*speed)+1e-10
     np.testing.assert_allclose(temp, dc, rtol=1e-9)
 
+    # Repeated pulses at the duty limit, including the entire remote past.
+    single = np.sum(-2*np.sin(.4*k)/k**3*np.expm1(-k*k*.01))
+    exceeds_adiabatic_pulse = []
+    for window in (.2, 1., 10.):
+        response = np.sum(2*np.sin(.4*k)/k**3*np.expm1(-k*k*.01)/np.expm1(-k*k*window))
+        allowance = _rolling(dc, speed, .5, .01, window)
+        assert single <= response <= allowance+1e-10
+        exceeds_adiabatic_pulse.append(.01 < response)
+    # At the longest period heat leakage outweighs accumulation. Preserve
+    # the failed hypothesis that every peak exceeds the adiabatic pulse.
+    assert exceeds_adiabatic_pulse == [True, True, False]
+    assert _rolling(dc, speed, .5, 0., .01) == 0.
+
     case = example("disturbance")
     case.update(pump=dict(case["pump"], thickness_nm=4e8, wavelength_nm=532*4e8/101,
                           dn_dK=0., dk_dK=0.), thermal=board, frequency_Hz=.1,
@@ -30,7 +43,10 @@ def check():
     assert .0001 < bounds[0] < bounds[1] <= bounds[2]
     for c in result["checks"]:
         assert [r["status"] for r in c["after_stop"]] == ["decay_after_stop", "unresolved_memory"]
-    for pair in ([.1, .1], [.001, -1.], [True, None]):
+    repeated = assess(**dict(case, paired=True, errors=[[.001, .01, .2]]))["disturbance"]["checks"][0]
+    assert repeated["window_s"] == .2 and repeated["on_s"] == .01
+    assert bounds[0] < repeated["conditional_bound_K"] <= bounds[-1]
+    for pair in ([.1, .1], [.001, -1.], [True, None], [.001, None, .1], [.001, .2, .1]):
         with np.testing.assert_raises(ValueError):
             assess(**dict(case, errors=[pair]))
 
