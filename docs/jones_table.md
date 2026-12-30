@@ -662,3 +662,25 @@ unit response, while the midpoint selection gives a positive bound.
 不能据搜索停滞断言可行。侧带排零由 6/128 增至 14/128，净功率
 仍为 112/128。零权项若固定取下端，解析例中真量为 1 而算法
 停在 0。取中点可改善该例，未保证一般最优。
+
+### Joint nonnegative directions / 多方向联合约束
+
+With SciPy installed, pass `joint=True, steps=12` to positive_lower().
+Each iteration proposes a direction from the smallest eigenvalue of
+a trial matrix. A linear program chooses weights for all directions
+seen so far. The code clips the weights to nonnegative values and
+evaluates the resulting lower bound using rational arithmetic on
+the original intervals. Neither an LP failure nor finding no negative
+eigenvalue numerically proves feasibility or optimality.
+
+Run `python benchmarks/jones_positive.py --joint <shutter.jsonl`.
+The sideband count rises from 6 to 14 after four steps and 19 after
+twelve, out of 128. Net power stays at 112/128. Across all 256 queries
+147 runs reached the step limit and 109 stopped at a numerically
+nonnegative trial spectrum. All returned bounds cover the reference
+within tolerance. Different LP tie choices can change the cut sequence.
+
+用线性规划为已有方向联合选权，截去负权重，再用原始区间和有理数
+复算。侧带排零由 6/128 增至四轮 14/128、十二轮 19/128。净功率
+仍为 112/128。147 项触及轮数上限，109 项数值上未见负特征值。
+求解器对并列解的选择可影响路径，未证明可行性或最优性。

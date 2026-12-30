@@ -202,3 +202,16 @@ lo = positive_lower(intervals=pairs, squared_norm=1, vector=[1, 1, 0, 0])
 assert 0 < Fraction(lo["lower"]) <= 1 and lo["history"][0] == "0"
 assert positive_lower(intervals=[(-1, -1)]*16, squared_norm=1,
                       vector=[1, 0, 0, 0])["status"] == "incompatible"
+
+try:
+    import scipy.optimize
+except ImportError:
+    pass
+else:
+    joint_lo = positive_lower(intervals=pairs, squared_norm=1, vector=[1, 1, 0, 0],
+                              joint=True, steps=12)
+    assert 0 <= Fraction(joint_lo["lower"]) <= 1
+    # Avoid relying on how an LP solver resolves a degenerate optimum.
+    pairs[5:10] = [(.5, .5)]*5
+    unique = positive_lower(intervals=pairs, squared_norm=1, vector=[1, 1, 0, 0], joint=True)
+    assert 0 < Fraction(unique["lower"]) <= 1
