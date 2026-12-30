@@ -94,6 +94,17 @@ def _records():
             center_m=[0,0,0],axes_bench=ideal,absorbed_W=.001,
             grid=dict(frame="bench",shape=[2,2,1],origin_m=[-2e-9,-2e-9,0],
                       spacing_m=[2e-9,2e-9,1e-9]))),
+        "guided_return": ("compare","guided_return",dict(
+            source="synthetic weak pump, differential thermal and support phasors",
+            size_m=[1e-4]*3,pump_m=[[9e-6,44e-6],[15e-6,61e-6]],
+            probe_m=[[13e-6,36e-6],[20e-6,47e-6]],frequency_Hz=138349.64763236657,
+            heat_W=[.0075,.006],force_N=[.0225/299792458,.018/299792458],bath_K=300.,
+            material=dict(E_Pa=1e6,nu=0.,alpha_per_K=1.5e-8,density_kg_m3=1000.,
+                          mass_per_s=19869.176531592202,conductivity_W_mK=100.,capacity_J_m3K=1e6),
+            coating=dict(wavelength_nm=633.,substrate_n=1.52,reference_K=300.,valid_K=[290.,310.],
+                         layers=[dict(n=1.9,thickness_nm=101.,dn_dK=1.5e-4,expansion_per_K=2e-5)]),
+            coarse=dict(thermal_order=64,divisions=128,path_order=128,quadrature=8),
+            limits=dict(absolute=1e-9,relative=.01))),
         "additivity": ("solve","additivity",dict(
             source="synthetic",reference="relative flux",wavelength_nm=525,
             equal_incoherent=True,unsaturated=True,knots=[[1,.005,0]],apparent_T=[.5])),
@@ -110,6 +121,7 @@ def guide(name=None):
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
                         requires_node=key in ("standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor")) for key,(fn,file,_) in records.items()}
     catalog["shell_study"]["requires_python_packages"] = ["numpy", "scipy>=1.15"]
+    catalog["guided_return"]["requires_python_packages"] = ["numpy", "scipy"]
     if name is None:
         return catalog
     if not isinstance(name,str) or name not in catalog:
