@@ -5,7 +5,8 @@ from .green_stress import series, radiation
 
 def basis(**settings):
     """Four standing-wave Green series at unit field, same origin and lab axes."""
-    return {(s, t): series(spin=s, counter=t, **settings)
+    return {(s, t): dict(series(spin=s, counter=t, **settings),
+                         windings=tuple(settings["harmonics"]))
             for s in (-1, 1) for t in (-1, 1)}
 
 
@@ -70,3 +71,33 @@ def mirror_quadratures(samples, parity):
             or signs.shape != a.shape[1:] or not np.isin(signs, [-1, 1]).all()):
         raise ValueError("expected four phase rows and one parity sign per observable")
     return .5*a+.5*signs*a[[2, 1, 0, 3]]
+
+
+def reweight(*, channels, weights):
+    """Scale two independent signed index profiles before Jones illumination.
+
+    Supply weights keyed by the two integer windings passed to basis().
+    Values multiply the original harmonics. Verify passivity and series
+    convergence at the requested weights separately.
+    """
+    if (not isinstance(weights, dict) or len(weights) != 2
+            or any(type(k) is not int or not np.isfinite(complex(v)) for k, v in weights.items())
+            or set(channels) != {(-1, -1), (-1, 1), (1, -1), (1, 1)}):
+        raise ValueError("expected four standing waves and two finite winding weights")
+    a, b = weights
+    x, y = complex(weights[a]), complex(weights[b])
+    result = {}
+    for key, data in channels.items():
+        if set(data["windings"]) != {a, b} or (data["spin"], data["counter"]) != key:
+            raise ValueError("incompatible Green expansion")
+        modes = np.concatenate([np.arange(-l, l+1) for l in range(1, data["order"]+1)])
+        terms = np.zeros_like(data["terms_nm"])
+        for k, row in enumerate(data["terms_nm"]):
+            # Distinct winding numbers identify the multiplicities uniquely.
+            for i in range(k+1):
+                pick = modes == key[0]+i*a+(k-i)*b
+                terms[k][:, pick] = row[:, pick]*(x**i*y**(k-i))
+        if not np.isfinite(terms).all():
+            raise ArithmeticError("nonfinite scaled series")
+        result[key] = dict(data, terms_nm=terms)
+    return result

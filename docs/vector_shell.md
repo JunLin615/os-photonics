@@ -1858,3 +1858,44 @@ uniform baseline. Direct dipole failures remain.
 原有 60 行共同字段全部一致，镜射后 j=3、4 端点分别通过 36/36、
 24/24。留出 j=−3 从 22/24 到 24/24。轴力方向分别只有 24、0、
 16 个可辨，仍依赖单向选择与连续基值，原体素失败不变。
+
+### Two signed windings in opposed beams / 反向照明和双绕向扰动
+
+Use `green_jones.reweight(channels=channels, weights={3:1, -3:1j})`
+on a two-harmonic result of basis() before illuminate(). Each weight
+multiplies the original signed profile. For windings a and b, degree k
+and incident spin s, each final order m satisfies
+m−s=i a+(k−i)b. The integer i uniquely counts factors from a, so the
+series coefficient is multiplied by the two weights to powers i and k−i.
+Recheck the new profile for passivity and the output for convergence.
+Use `python -I tests/jones_reweight.py` after installation.
+For [12 reuse checks](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8233264845)
+the largest per-channel, per-degree Frobenius mismatch against fresh
+integration was below 1.08e−17 nm.
+
+Run `python benchmarks/jones_mixed.py` for the
+[synthetic two-winding study](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8233223584).
+The index perturbation is 0.003(2r−1)(u³+β conj(u)³) in the shell, with
+u=(x+i y) exp(i 21°), normalized by radius. Separate adds independent
+continuum increments relative to one common uniform sphere. First and
+second use complete Green series through those degrees. Opposite signs
+can return radiation to the incident channel at degree two. At |β|=1,
+a vertical mirror plane is also present after rotation, removing axial
+force for the opposed orthogonal pair. The original relative criterion
+is retained even there. Use the resolution floor for sign decisions.
+
+两个绕向允许二次耦合回入射角模。可按每阶终态 m 与入射自旋之差
+恢复两种权重的幂次，重用四个驻波通道。权重改变后需另查被动性和
+收敛性。独立积分与复用展开的吻合不验证截断误差。|β|=1 时还有
+纵向镜面，正交反向入射轴力为对称零，仍保留原相对误差判据。
+
+Separate and first each pass jointly on 22/36 phase windows. Second
+passes 24/36, including all net and torque endpoints. For held β=i,
+separate misses all six net windows (peak error 7.18e−17 W) and four
+torque windows. For held β=−0.2+0.3i, separate misses two torque
+windows. The twelve second-degree misses are near-zero forces at
+β=1 and i, with errors below 9e−34 N. No direction is assigned there.
+
+独立叠加与一阶各联合通过 22/36，二阶 24/36。留出 β=i 时独立叠加
+的六个净项和四个转矩失败。β=−0.2+0.3i 时另有两个转矩失败。二阶
+净项和转矩全部达标，β=1、i 的轴力十二项仍未达相对要求，不判方向。
