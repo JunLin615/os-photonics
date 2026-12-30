@@ -97,3 +97,44 @@ do not establish transfer accuracy.
 离散变换计算通量。要求波矢单位为弧度每纳米，返回积分单位为密度乘立方
 纳米及加权矩阵条件数。六次拟合在原 18 例及新留出 6 例均恢复力方向，
 但修正内场或连续内场采样的力矩均为 0/24，不能据此判定整体精度。
+
+## Subtracting a uniform sphere / 均匀球差分
+
+Run `python -I tests/ball_contrast.py` and
+`OPENBLAS_NUM_THREADS=1 python benchmarks/graded_contrast.py`.
+[Protocol](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8224433687).
+The baseline index is 1.5+0.01i at the same radius, polarization and beam
+phase. Use os_photonics.ball_contrast.contrast for the Fourier integral of
+
+    [(ε−1)E − (ε₀−1)E₀] / (4π)
+
+with both ε values relative to vacuum. Pass a complex permittivity and
+a complex electric triple per site per state. Coordinates are in nm, volumes
+in nm³, wavevectors in rad/nm. The default is a direct weighted sum.
+With degree=6 the difference density is reconstructed on the full sphere.
+Multiply the result by k², project transverse to each outgoing direction and
+add the homogeneous Mie amplitude **before** taking squared moduli.
+For spin +1 its θ,φ components are i exp(iφ) (S2,i S1)/(k√2).
+The installed test checks complex components against a separate volume
+integral on two meridians. Extinction is linear. For local heat add the
+difference of the two site sums to baseline Mie absorption. Neither step
+forces inward flux to equal local heat.
+
+This estimator assumes matched sites and a known uniform reference.
+Interpolation and solve errors can cancel. A better net force does not
+establish improved internal fields. The sampled rows use continuous fields
+in both states and still approximate the volume integral by sites.
+
+On 24 previous cases and six held gradients the direct corrected estimate
+passed all force signs and non-target caps. Torque passed 18/24 and 4/6.
+Inward power and joint passed 16/24 and 4/6. All ten joint misses were
+six-cell grids. Both the direct continuum samples and degree-six corrected
+estimate missed every torque cap. The [2,−3,1] axis is a signed permutation
+of [1,2,3] on this cubic grid. It tests symmetry, with limited independent
+orientation information. The larger held gradient is a separate change.
+
+同一批格点分别求均匀和渐变球，先计算复极化密度差的傅里叶积分，
+投影至横向后加回均匀球米氏复振幅，再计算辐射通量。直接体积求和
+配合修正内场在原 24 例和新梯度 6 例中分别联合通过 16 和 4 例。
+全部十例联合失败都在六格。连续内场取样后直接差分仍为力矩 0/30，
+说明离散误差可能相消。两组斜向互为立方格符号置换，方向独立性有限。
