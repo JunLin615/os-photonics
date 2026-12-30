@@ -3344,3 +3344,42 @@ of different ramps or exhaustive search over continuous centers.
 排除反号，扩展集混合却在前三阶矩和红端份额完全相同时仍能反号，
 且共同相位偏差覆盖 ±.001 rad。十五对均以 224、320 位重算。
 r=.001 仍未决。未同时匹配不同斜坡，未穷尽连续中心。
+
+### Continuous support at a fixed monitor reading / 固定读数的连续支持界
+
+Use `line_ramp_dual.certify` with python-flint. Supply a polynomial pair
+A,B from `line_uniform.response`, an absolute force remainder, positive
+transition g and monitor ramp r, exact raw moments 0 to 3 including unit
+mass, exact red fraction, panel count and five rational coefficients.
+The last coefficient multiplies the red fraction, the others the moments.
+The expectation of this combination is known. Subtract its integrand
+from A(x)+clip(x/g,−1,1)B(x), splitting panels at ±g and ±r. Recenter
+the polynomial on each panel and enclose the residual by interval
+evaluation. Adding back the known combination and absolute remainder
+covers any input probability law on [−1,1] sharing those readings.
+It assumes consistency. It cannot prove the readings are attainable.
+The benchmark uses SciPy only to propose coefficients and intersects
+two enclosures per quadrature.
+
+Run `python -I benchmarks/line_ramp_dual.py`. For the
+[previously unresolved .001 ramp](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8237977530),
+keep the preceding material, h, g, phase and floor. At each original
+vertex's exact reading, even arbitrary input laws give the same sign
+as that vertex. Both 256 and 1024 panels give +,+,−,− at nominal
+phase and throughout ±.001 rad. These statements require all three
+moments and red fraction to be exact.
+
+A different reading changes the answer. Add the quarter-step grid
+from −1 through 1 to the expanded centers above, yielding 108 vertices.
+At red fraction about .79973300656 (use the exact output for replay),
+two triangular mixtures with the original moments give forces near
++2.3114 and −2.2964 × 10⁻²⁸ N at nominal phase. Both clear the original
+floor. Opposite signs throughout ±.001 rad remain unresolved.
+
+用前三阶原始矩、单位质量及精确红端份额的线性组合逼近力核。在目标
+斜坡和监视斜坡的折点切开每格，移至局部中心，用区间多项式包住残差，
+再加已知组合和力余项。只要读数相容，适用任意连续或离散入射概率律。
+线性规划只提议系数。r=.001 原四顶点各自的精确读数，在 256 和 1024
+格均可定号，覆盖 ±.001 rad。扩展中心再加步长 .25 格点得到 108 个
+顶点，另一个读数约 .79973300656 却在名义相位允许严格反号，±.001 rad
+仍未决。不能把四个特定读数的保证推广到全部读数。
