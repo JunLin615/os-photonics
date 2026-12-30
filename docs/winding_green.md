@@ -605,3 +605,44 @@ includes the nonzero powers to identify the actual witness.
 下训练全过，离散热核下新留出仅过一项。改变温度数值基准没有改变通过
 数。仅检验一种分片常密度及一次最小移动量求解，不能排除其他连续分布，
 也不能把非唯一解的选择当成物理预测。
+
+### Slab averages and truncation / 分层平均与热核截断
+
+After installation run `PYTHONPATH=$PHYSICS python examples/heat_slab.py`
+with the heat_support pin and inputs. Registration 8230557932 uses three
+slabs at fractional depths [.30,.44], [.43,.57], [.56,.70] and first
+minus third. All pass the optical refinement check. None enters fitting.
+
+`os_photonics.thermal_slab.observe` averages over the whole cross section
+of area A. With conductivity k, integration of the insulated side flux
+gives the 1D Green function min(z,s)/(k A), where z is receiver and s is
+source depth above the bath. Integrate over both extents. A point load
+is permitted. The formula cannot recover a local hot spot.
+
+For height H and total power P the sine series in normalized depths has
+prefactor 2 P H/(k A) and denominator q² with q = π(j+1/2). A receiver
+of fractional width d contributes at most 2/(q d) in absolute value.
+The sum of (j+1/2)⁻³ from j=N is bounded by the integral of x⁻³ from N
+by convexity. Thus the absolute tail is bounded by
+2 P H/(k A π³ d N²) K. Add both bounds for the difference. This covers
+series truncation only. No observed absolute discrepancy exceeded the
+bound. Worst 4, 16, 64 term discrepancies relative to the optical
+reference were below 3.30%, 0.108%, 0.00538% respectively.
+
+Independent discrete replay applies min(z,s) to the cell centers and
+averages piecewise constant temperatures with fractional slab overlap.
+The largest discrepancy from 3D Physics at 300 K was below 2.89e−15 K.
+Each matched configuration passed all 24 individual slab means in the
+direct continuum and discrete evaluations. Difference passes at 1% were
+
+| Cells | Source | Continuum | Four terms | Physics at 300 K and 1 K |
+|---|---|---|---|---|
+| 8 | point | 4/8 | 0/8 | 4/8 |
+| 8 | uniform | 4/8 | 0/8 | 0/8 |
+| 12 | point | 8/8 | 0/8 | 8/8 |
+| 12 | uniform | 8/8 | 0/8 | 8/8 |
+
+独立整截面观测显示各层均值达标时层差仍可能失准。四项正弦展开使所有
+层差失败，十六和六十四项的层差通过数与解析积分相同。尾界只含模式截断，
+没有覆盖浮点、光源、横向非均匀边界或测量误差。离散复算将格内温度视为
+常量，均匀源的八格解析层差与离散结果仍有明显差别。
