@@ -153,9 +153,10 @@ function gmres(apply,b,rtol,max_iterations,restart) {
 // Apply G(r) = exp(ikr)/r³ [(t²−1+it)I + (3−t²−3it) uuᵀ], t=kr.
 // Work in pitch units with moments divided by pitch³. Pair symmetry
 // shares the interaction tensor without storing a table of pair blocks.
-function operator(sites,kd,diameter,linear,radial,harmonic,cacheBytes) {
+function operator(sites,kd,diameter,linear,radial,harmonic,cubic,cacheBytes) {
   const cache=new Float64Array(cacheBytes/8)
   let filled=false
+  const third=cubic?require('./sphereCubic.cjs')(sites,kd,diameter):null
   const project=harmonic?require("./sphereHarmonic.cjs")(sites,kd,diameter):null
   const extra=radial?require('./sphereRadial.cjs')(sites,kd,diameter):null
   const update=linear?require('./sphereLinear.cjs')(sites,kd,diameter):null
@@ -201,6 +202,7 @@ function operator(sites,kd,diameter,linear,radial,harmonic,cacheBytes) {
     if(update)update(p,y)
     if(extra)extra(p,y)
     if(project)project(p,y)
+    if(third)third(p,y)
     correction.forEach((t,i)=>{
       if (!t) return
       for (let a=0;a<3;a++) for (let b=0;b<3;b++) {
@@ -381,6 +383,13 @@ function voxeliter({
         'Linear correction requires a homogeneous sphere with kR <= 4')
       grid.geometry.linear_correction=sphere.linear_correction
     }
+    if(sphere.cubic_correction!==undefined){
+      check(typeof sphere.cubic_correction==='boolean'&&(!sphere.cubic_correction||
+        (sphere.linear_correction&&(sphere.match_sixth||sphere.match_eighth)&&
+         2*pi*background_n*sphere.radius_nm/wavelength_nm>=.25)),
+        'Cubic harmonics require linear correction, matched sixth or eighth moments and kR >= 0.25')
+      grid.geometry.cubic_correction=sphere.cubic_correction
+    }
     cells=grid.cells
     if(sphere.site_indices!==undefined) {
       check(Array.isArray(sphere.site_indices)&&sphere.site_indices.length===cells.length,
@@ -460,7 +469,7 @@ function voxeliter({
     return {r,ijk,alpha,loss,E,point,fill,internal:geometry?divide([3,0],denom):null,eps}
   })
   const apply=interaction==='fft'?require('./fftgreen.cjs')(particles,kd,budget):
-    operator(particles,kd,geometry?.diameter_cells,geometry?.linear_correction,geometry?.radial_correction,geometry?.harmonic_correction,budget.pair_cache_bytes)
+    operator(particles,kd,geometry?.diameter_cells,geometry?.linear_correction,geometry?.radial_correction,geometry?.harmonic_correction,geometry?.cubic_correction,budget.pair_cache_bytes)
   if(!apply) return {status:'over_budget',budget,iterations:0,matvecs:0,residual:null}
   const {x:solution,...info} = gmres(apply,rhs,rtol,max_iterations,restart)
   const summary = {method:'matrix-free cubic dipoles / restarted GMRES',budget,...info,
