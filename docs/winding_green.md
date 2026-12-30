@@ -342,3 +342,28 @@ formula on every resolved row.
 四格均为数值不可行，未给出严格空集证书。八格与十二格训练映射
 均达标，但原有误差抵消消失，合成温升通过数下降，八格留出甚至
 为零。留出结果与最优解的选择有关，尚无全体最优解的保证。
+
+### Separating the held winding errors / 留出绕数误差分解
+
+Run `python benchmarks/winding_split.py` after installing. For the
+same 64 synthetic cases as #1363, let R be the collocation amplitude
+and F the frozen first-order prediction. Insert the full Green result
+and a hybrid using collocation samples at exactly the voxel sites.
+For each successive field difference D, report its norm and
+2π × 10⁻¹⁵ Re ⟨F+R,D⟩ in W, using Gauss weights in cosine. Signed
+terms sum to the power change. The independent linear plus quadratic
+split uses 2 Re ⟨R,F−R⟩ and ‖F−R‖² with the same factor.
+
+The sampled hybrid passes both tests on all 60 resolved rows. At −2
+reconstruction dominates 12/16 by either absolute contribution, and
+voxel substitution dominates 4/16. The frozen amplitude error is only
+3.48–4.33% but the linear term removes 6.70–8.10% of reference power
+and the quadratic term restores under 0.19%. At +2 voxel substitution
+dominates all 12, with 6.15–10.02% amplitude error. The budget depends
+on substitution order. No independent voxel stress or experimental
+validation follows.
+
+原冻结一阶复幅与功率仍为 48/60 和 32/60。负二绕数的功率下降主要来自
+与参考同向的振幅损失，正二绕数各项均由体素替换误差主导。532 nm、
+正二绕数、0.003 的四项仍低于 10⁻³⁶ W，仅给绝对量。旧力矩与跨波长
+失败不变。见 #1110 登记 8229376772。
