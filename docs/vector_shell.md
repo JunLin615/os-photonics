@@ -1228,3 +1228,37 @@ reference has 10⁻¹⁵ W. Only radius rejection passes any cases.
 不能证明实际共同误差下不可辨。三种离散半径共用判据，未包络其间
 连续半径。532 nm 设计直接用于 488 nm 无一过关，重新设计能改善
 部分环带。原 488 nm 振幅 2/10 不改判，未采用实测计数。
+
+### Common reference uncertainty / 共同参考光误差
+
+`os_photonics.shared_reference.assess` takes first and second,
+two lists of (complex center, radius) disks in √W for one coherent
+receiver. Supply wavelength_nm, reference_W, reference_error (relative
+amplitude radius), efficiency, seconds and dark_s per counter.
+Use coincidence(first, second) to recover a common amplitude when
+possible. This witness allows separate nuisance parameters under
+the two hypotheses. One common reference then gives identical means
+on both outputs. A missing witness proves no separation guarantee.
+
+For signal a and real reference r, radii e and h, the sum of the
+output powers is at most (|a|+e)²+(r+h)². Their difference lies
+within 2(er+h(|a|+e)) of 2r Re a. With total and difference count
+means S and D, the log moment generating function of the count
+difference is S(cosh t−1)+D sinh t. For a right tail, bound both
+terms above at positive t. For a left tail negate the difference.
+The integer decision threshold uses the midpoint between the two
+closest worst-case difference means. The bound allows a fallback
+guess (risk 0.5). Calculations use floating point.
+
+Run `python -I tests/shared_reference.py` for sampled independent
+Skellam controls and `python benchmarks/shared_reference.py` for
+the dark_port cases. Each bound uses its own fixed threshold. Choose
+the smaller of the two design bounds before collecting any counts.
+No exposure duration is chosen from data.
+
+同一参考光照射两个输出端时，利用总和与差值的联合结构，100 秒仍
+4/72，1000 秒从 7/72 提高至 9/72。新增通过项为 532 nm 的
+30–60° 无附加场误差，及 488 nm 重新设计的 120–180°、附加
+相对场误差 10⁻⁵。三种设计与测试波长组合依次有 14、21、12 /24
+找到同一接收复振幅，可造成该端口两个输出的计数分布相同。此结论
+限于允许各候选有独立误差的单端口模型，未判定全场可辨性。
