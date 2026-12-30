@@ -483,3 +483,31 @@ field interference in three and sampling interference in two. The
 absolute sum of all terms exceeded the magnitude of their signed sum
 by a factor of about 9 to 960. 原始和修正均为 0/18 联合通过，修正力矩
 各项绝对值之和有约 89.0% 至 99.90% 被抵消。
+
+### Full vector recoil / 矢量反冲
+
+Run `python benchmarks/graded_recoil.py` for #1110 comment 8229910019.
+Use direct volume Fourier integration for all vector components. For
+a matched control add the discrete change in polarization to a
+separately integrated uniform sphere. The sampled control takes the
+change from continuous internal fields on the same sites. Matched
+fluxes have no corresponding local heating solution. Transverse
+force and torque norms must additionally satisfy the original
+absolute caps and shifts for full_pass.
+
+| Method | Force sign | Axial joint | Full |
+|---|---|---|---|
+| Raw | 9/18 | 0/18 | 0/18 |
+| Corrected | 11/18 | 0/18 | 0/18 |
+| Matched raw | 18/18 | 5/18 | 3/18 |
+| Matched corrected | 18/18 | 12/18 | 8/18 |
+| Matched sampled | 18/18 | 0/18 | 0/18 |
+
+The raw and corrected axial readings agree with the cylindrical
+calculation within the refinement budgets. Agreement does not
+establish physical accuracy. The largest raw transverse torque
+component exceeds 6e−28 N m despite the radial continuum symmetry.
+
+均匀球背景单独积分，再叠加体素扰动差。修正匹配法的十二项轴向联合
+通过中仅八项同时满足横向要求。用同点连续内场替换扰动差后甚至没有
+轴向联合通过项，说明原匹配结果可能依赖误差抵消。原始力矩失败保留。
