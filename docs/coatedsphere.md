@@ -3643,3 +3643,39 @@ apply in true coordinates.
 和 −.75 的三角混合谱在名义相位、真实偏移 ±6.8191 × 10⁻⁸
 时严格反号，折合 ±3.40955 × 10⁻⁹ nm。前一搜索点和整个相位
 区间均未决。未加独立波长参考或真实坐标下的额外矩约束。
+
+### Local wavelength standards / 局部波长标准
+
+Use `line_registration.standards` with the same model as slope.
+Provide ordered anchor coordinates including −1 and 1, an absolute
+coordinate error limit e at every anchor, and a bound B on the
+absolute second derivative of coordinate error with respect to
+apparent normalized coordinate. Between anchors a,b, interpolation
+bounds the coordinate error at u by e+B(u−a)(b−u)/2. Take the maximum
+on each apparent panel and expand that panel by the resulting shift
+on both sides. The local force estimate uses all derivative bounds
+intersecting this expanded interval inside the band. This covers
+transport across a ramp boundary. Compare local_N and global_N
+to the floor. The latter combines the largest shift and steepest
+slope anywhere. Both estimates assume identical apparent spectra
+and a shared phase as above. The example assumes monotone maps.
+The calculation only uses the error bounds and in-band support.
+
+按表观归一坐标提供含两端点的递增标准位置。每点的绝对误差限为 e，
+误差函数二阶导绝对值限为 B。相邻标准 a、b 间，位置 u 的偏移上限
+为 e+B(u−a)(b−u)/2。逐格求偏移上限，在两边扩格后取真实坐标区间
+内的最大力导数，覆盖平移越过斜坡折点的情况。local_N 为局部组合，
+global_N 直接组合全域最大偏移和最大导数。仍需完整表观谱相同，
+两谱真实坐标留在建模带宽中，且相位相同。
+
+Run `python -I benchmarks/line_standards.py` for
+[three synthetic layouts](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8238411879).
+At both 256 and 1024 panels, 5/36 global and 9/36 local bounds excluded
+strict reversal. With endpoints only the local bound passed once in
+twelve. Adding the center brought this to four. Adding ±.01 as two
+further anchors still gave four. No tested layout passed for e=10⁻⁷
+or for B≥10⁻⁵. Unresolved outcomes need not be physical failures.
+
+256 和 1024 格分类一致，36 项中全域方法 5 项、局部方法 9 项排除
+严格反号。仅两端点时局部法 1/12，增加中心点后 4/12，再增 ±.01
+两点仍为 4/12。e=10⁻⁷ 或 B≥10⁻⁵ 时三种布局均未决。
