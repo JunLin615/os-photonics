@@ -9,12 +9,12 @@ D = np.arange(12)*.0002*TIME
 H = np.array(HISTORY["Q"])*[TIME, TIME, 1.]
 
 
-def direct(table, factor, pulses=H):
+def direct(table, factor, pulses=H, gates=G, delays=D):
     rates = table["rates"]*factor
     pulse = sum(level*np.exp(-a*rates)*(-np.expm1(-(b-a)*rates)) for a, b, level in pulses)
-    data = table["rows"]*np.exp(-D[:, None]*rates)*pulse
+    data = table["rows"]*np.exp(-delays[:, None]*rates)*pulse
     values, tails = [], []
-    for t, w in G:
+    for t, w in gates:
         window = -np.expm1(-w*rates)/(w*rates) if w else 1.
         values.append(data@(np.exp(-t*rates)*window))
         z = np.pi**2*t*factor/TIME

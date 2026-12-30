@@ -172,3 +172,35 @@ extremizing witnesses may differ across held readings.
 限，不能当作可行见证。另在训练带内预留 1e−17 K 后，仍按原限值
 复算。192 项逐项都有两种相容解释，差超过两倍预算。不同读数的
 最坏参数可不同，不说明同一参数会导致全部超差。
+
+## Choose additional receivers / 补充读数设计
+
+With the L fit.jsonl run
+`PYTHONPATH=$PHYSICS python examples/heat_augment.py fit.jsonl < inscribed.jsonl`.
+[Registration N](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233620895).
+Keep the original 53-angle training and held data. Add Q receivers
+with side 1/8 centered at all eight triples of 3/8 and 5/8 in cube
+units. Consider simultaneous gates starting at .002 or .012 with
+duration .002 in diffusion times. Flatten gate first, then x, y, z
+with z fastest.
+
+clock_fit.choose_pair scores pairs of proposed readings using the
+existing and proposed clock expansions. At nominal power and time
+scale take columns for power multiplier and clock offset. For finite
+gates differentiate the denominator too. For equal noise scales,
+maximize the determinant of the two-column Gram matrix using a sum
+of squared two-row minors. No held readings are used. Apply
+clock_fit.restrict to intersect existing outer boxes with additional
+training bands. This is a local design criterion. It does not
+guarantee the smallest nonlinear prediction error.
+
+All four designs retain all six true parameter pairs and cover
+360/360 reference values. With no supplement 168/360 predictions
+fit the full 1e−12 K budget. The first two candidates give 240/360.
+The selected pair (indices 2 and 6), index 2 alone, and all sixteen
+each reach 252/360, comprising 108/144 Q and 144/216 P predictions.
+The remaining 108 bounds are insufficient for this decision.
+
+按名义导数选补测位置，逐分支与新增训练带相交。全部 16 项与单独
+第 2 项（从零编号）达标数相同，不能据此认定可行域相同。剩余
+108 项仍未决。新训练未使用原留出，不改变 M 的原训练歧义。
