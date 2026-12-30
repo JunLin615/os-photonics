@@ -1297,3 +1297,38 @@ force in 248 frames (128 positive-bias, 120 negative-bias). The other
 28 negative-bias searches remain unresolved.
 低档未决 276 帧中，248 帧有反号证据，余下 28 帧均属负偏置，
 尚未找到反例。此处仅对矩区间模型下结论。
+
+### Same nominal counts across monitors / 三通道共同曝光量
+
+Use `os_photonics.split_exposure.fit` with channels (linear, quadratic,
+cubic dictionaries in order), red_fractions ((1+m)/2, v, (1+w)/2),
+the total alpha and optionally nominal_range in positive expected counts.
+This model requires equal nominal photon scale N across channels.
+Each channel has its own red gain, efficiency and splitting biases.
+The function returns rational strings for a feasible N, split fractions,
+gains, efficiency factors and light and dark means. Arithmetic is rational
+relative to the binary64 Poisson confidence endpoints. The returned
+closure may touch zero even though the witness uses N>0.
+
+After subtracting the possible backgrounds and dividing out gain factors,
+write [a,b] and [c,d] for the two nominal arm count intervals. With
+[l,u] the red fraction interval including split error, require a common
+point in [l,u], [a/N,b/N], [1−d/N,1−c/N]. Pairwise intersection gives
+a+c ≤ N ≤ b+d, a ≤ uN, c ≤ (1−l)N, lN ≤ b and (1−u)N ≤ d.
+Intersect across all channels, construct the individual nuisance values
+and check each predicted mean. See `python -I tests/split_exposure.py`.
+
+Run `python -I benchmarks/line_exposure.py < alternatives.jsonl` for
+the [registered check](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8233517634).
+All 512 original spectra admit witnesses for a common scale of 10⁶.
+None of the 552 fixed alternatives admit **any** common scale, hence
+none pass at 10⁶ or within 0.1% or 1% either. A separate linear program
+with one variable per red arm plus N also found zero jointly feasible
+and 552 feasible when the scales are independent. This rejects those
+specific alternatives. It leaves open reoptimization under the extra
+constraint. Feasibility here concerns confidence intervals for means,
+without equating likelihoods.
+
+原 512 帧真值均与共同名义光子数 10⁶ 相容。552 个原候选在每通道
+单独定标时均相容，但要求同一名义总量时全部失败。原三矩反号
+证据仅针对放宽后的区间模型，不能代替共同曝光约束下的重新搜索。
