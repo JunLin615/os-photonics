@@ -7692,3 +7692,48 @@ estimate or transfer to other materials follows.
 32 至 64、64 至 128 格均有 6/6 通过。128 格均匀与二次分布的
 最大差小于 0.003751 K。54 个离散算例通过采样核对，加密差
 不等于连续误差界。
+
+### Prescribed support heating / 支撑层规定热流
+
+[15I](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8238144626).
+Run `python -I tests/guided_pulse_admittance.py` with python-flint and
+`python -I benchmarks/guided_pulse_admittance.py` with NumPy and SciPy.
+Call `guided_pulse_admittance.surface` with positive integer resistance_K_W,
+capacity_nJ_K, period_ns and modes. Give nonnegative integer peak_mW,
+on_ns and after_ns, with on_ns + after_ns ≤ period_ns. The homogeneous
+support receives prescribed **thermal** power at the front for the
+first h seconds of each period T. Its rear stays at bath temperature.
+Report periodic surface rise at age t after switch-off, including
+the two edges of the dark interval.
+
+For thermal resistance R, capacity C, peak P and normalized depth x,
+the homogeneous decay modes cos(αx) have α = (j+1/2)π, j ≥ 0.
+Their squared norm is 1/2 and the front value is one. The surface
+response per mode is
+
+    2RP/α² exp(−λt) (1−exp(−λh))/(1−exp(−λT)),   λ = α²/(RC).
+
+The DC modal weights sum to RP by the steady linear solution. At t=0
+subtract the complementary sum from RP, using
+exp(−λh)(1−exp(−λ(T−h)))/(1−exp(−λT)). Both ratios after extracting
+the exponential are at most one. Bound the omitted sum by RP times
+the first omitted exponential with age t or, at switch-off, h.
+The reported ball adds that tail symmetrically to the Arb sum.
+
+Use R=100 K/W, C=1 µJ/K, P=1 W, T=50 µs, h=10,50,100 ns and ages
+0,1,5 ns and T−h. At 512 modes all 12 ball widths are below 1.11 nK
+at 96 and 160 bits. An independent floating image series uses 33
+pulses and 40 rear reflections, with differences below 1 nK. Apply
+the prescribed flux through half a cell at switch-off from the left,
+then zero in the dark. With 32, 64 and 128 support cells, uniform
+grids give 3/12 within 0.01 K at each resolution. Quadratic grids
+give 9, 12 and 12. At 128 cells maximum errors are about 0.139 and
+0.001525 K. These are floating network comparisons with a continuous
+support reference. The film, contact and feedback of 15H are absent.
+
+单独支撑层前端规定矩形热流，后端恒温。半整数余弦模求周期响应，
+关光瞬间从稳态总量扣去互补级数以控制尾项。512 模两精度
+12 项区间宽均小于 1.11 nK，独立镜像法差小于 1 nK。
+关光取左极限，按半格热阻外推。32、64、128 格均匀分布各
+3/12 达到 0.01 K；二次分布分别 9、12、12 项。此处无膜层、
+接触和光热反馈，不能替代非线性材料问题。
