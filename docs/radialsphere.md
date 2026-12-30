@@ -3367,3 +3367,29 @@ cannot establish compatibility with all the raw measurements.
 的偏差，与逐照明独立求解相符。渐变球十二个复读数最大误差含余量
 2.524e−5。证据限于原四通道和反演后无噪声极点，未拟合完整极角
 计数或力。
+
+### Minimum shared transfer radius / 共用传递所需的最小半径
+
+Call `slit_common.registration_limit` with the same inputs and a
+positive `steps` count, or add `steps` to the module JSON. Set the
+largest search radius in `pole_transfer`. Inspect `history`.
+`excluded_through` is the largest sampled positive radius with a
+positive recomputed lower bound, or null. Exclusion extends downwards
+by nesting. Bisection can miss stronger exclusions. No unresolved
+trial gives a feasible upper bound.
+
+[Registered numerical example](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228409119)
+via `python benchmarks/slit_registration.py` starts from .001 and
+bisects ten times. With 32 and 64 angular supports the graded data
+excluded through .00021289 and .00041015 at low and high scale
+respectively. A separate constrained fit against the synthetic true
+values gave an upper bound .00048612 in both cases, including 1e−7
+margin in the maximum residual 9.991e−5 or less. The inferred drive and
+pole disks contained the reference values. The uniform controls admitted
+unit transfer. These numerical bounds apply to the reduced cycle and
+pole problem only. The two groups reuse the same cycle data.
+
+以传递半径的嵌套性，把正下界对应的排除向下延伸。二分未排除点不能
+当作上界。合成渐变数据在低、高计数档分别排除至 .00021289、
+.00041015。另用合成真值构造共同见证，给出 .00048612 上界。
+均匀对照可以单位传递相容。仅适用于降维后的原四通道和极点盘。
