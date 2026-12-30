@@ -39,3 +39,18 @@ for row in study["readings"]:
         return _field(report,z,90+offset+.5*t,component,0,0,0)[0]
     direct = gain*sum((v/sum(a)-u)*angle(t) for t,v,u in zip(x,a,w))
     assert abs(direct-shift)<error<abs(direct)
+
+# A zero reference in any one group must not silently select common mode.
+bright = dict(frame,counts=[[4500000000000,500000000000],[2500000000000]*2,
+                            [500000000000,4500000000000],[2500000000000]*2])
+case.update(pilot=[bright,frame,frame])
+center = dict(pilot=bright,stable=True,blocks={"5":bright,"16":frame})
+assert solve(**case,center=center)["reason"]=="center reference may vanish"
+assert solve(**case,center=dict(center,blocks={"5":bright}))["status"]=="unresolved"
+assert solve(**case,center=dict(center,stable=False))["status"]=="unresolved"
+center["blocks"]["16"] = bright
+assert solve(**case,center=dict(center,pilot=frame))["reason"]=="center reference may vanish"
+a = solve(**case,center=center)["projection"]
+b = solve(**case)["projection"]
+assert abs(complex(*a["center"])-complex(*b["center"]))<1e-14
+assert a["radius"]>b["radius"]>0
