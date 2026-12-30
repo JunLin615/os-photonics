@@ -1,0 +1,13 @@
+source,kind,gate_id,wavelength_nm,channel,c1,c2,c3,c4
+two lines with shuttered repeats,synthetic,late,532.05,pilot,2178107770,21932756,1318564907,881446907
+two lines with shuttered repeats,synthetic,late,531.95,pilot,2178052195,21925596,881437757,1318520391
+two lines with shuttered repeats,synthetic,late,532.05,signal,1389371304,610590614,78928709,1921030926
+two lines with shuttered repeats,synthetic,late,531.95,signal,610567046,1389379731,78927790,1921044893
+two lines with shuttered repeats,synthetic,early,532.05,pilot,17622628303,177404257,7131685703,10668291397
+two lines with shuttered repeats,synthetic,early,531.95,pilot,17622443978,177413199,10668094327,7131749509
+two lines with shuttered repeats,synthetic,early,532.05,signal,5495219818,12504863408,710468047,17289640795
+two lines with shuttered repeats,synthetic,early,531.95,signal,12504882561,5495217256,710490418,17289515573
+two lines with shuttered repeats,synthetic,,532.05,power_dark,99996369,150001046,,
+two lines with shuttered repeats,synthetic,,531.95,power_dark,100004854,150007768,,
+two lines with shuttered repeats,synthetic,,532.05,power,500101578157,500148994546,,
+two lines with shuttered repeats,synthetic,,531.95,power,500099921532,500149428503,,

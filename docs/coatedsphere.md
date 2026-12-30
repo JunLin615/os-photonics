@@ -2239,3 +2239,46 @@ negative on both spectra.
 见证及其似然。先检查 kernel_challenge 的状态，再读取各材料的
 符号与第二谱减第一谱的力差。共用参数允许偏差逐波长变化，未
 施加斜率限制。示例第一材料未决，第二材料两谱同负。
+
+### Import time-tagged gate counts / 导入分时计数
+
+Read a local UTF-8 CSV with a separate, count-free calibration template.
+The [synthetic interchange check](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8235200285)
+uses rows in reverse order. Run after installation from the checkout.
+
+```python
+import json
+from pathlib import Path
+from os_photonics.line_gate_csv import read_gates
+from os_photonics.line_segments import solve
+record = read_gates("examples/line_gate.csv",
+    template=json.loads(Path("examples/line_gate_template.json").read_text()),
+    gate_ids=["early", "late"], instrument="synthetic balanced receiver")
+print(record["sha256"], solve(**record["request"])["status"])
+```
+
+Use the unique columns source, kind, gate_id, wavelength_nm, channel,
+c1, c2, c3, c4. Source and kind must match the frame. Gate IDs are
+listed in the order of the phase calibrations and weights. Vacuum
+wavelengths in nm match setup.lines by decimal value. Each required
+gate, wavelength and channel combination occurs once. Counts are
+unsigned decimal integers up to 10¹⁵, at most 16 digits. The solver
+checks model-specific limits separately.
+
+* For signal and pilot enter 0+, 0−, 90+, 90− in that order.
+  With phase backgrounds include signal_dark and pilot_dark rows
+  with the same arm order.
+* With empty gate_id supply the common power monitor as power, forward
+  then counter, leaving c3 and c4 empty. Add power_dark unless
+  zero_dark=true. Separate power reference acquisitions are unsupported.
+
+Save the raw file and the returned record together. It contains the
+raw byte digest, instrument label, gate order, source-line assignments
+and reconstructed request. The reader does not infer gate alignment,
+phase calibration, timing or dark stability. It cannot detect a wrong
+assignment of otherwise valid gate labels.
+
+按校准模板中的门序传入 gate_ids，波长为真空纳米值。信号与导频
+按 0+、0−、90+、90− 填四臂，共用功率按正向、反向填前两臂。
+原始计数不得混入模板。保留原文件和带散列、行号与门序的结果。
+标签填写本身错误仍可能通过格式检查。此例是合成计数。

@@ -1,0 +1,85 @@
+{
+  "setup": {
+    "radius_nm": "142.08",
+    "models": [
+      {
+        "core": [
+          "1.5008830704016133",
+          "0.010000047687049778"
+        ],
+        "edge": [
+          "1.4998830704016133",
+          "0.010000047687049778"
+        ]
+      },
+      {
+        "core": [
+          "1.5008890704016133",
+          "0.009999952312882011"
+        ],
+        "edge": [
+          "1.4998890704016133",
+          "0.009999952312882011"
+        ]
+      }
+    ],
+    "lines": [
+      {
+        "wavelength_nm": "531.95",
+        "irradiance_W_m2": 500
+      },
+      {
+        "wavelength_nm": "532.05",
+        "irradiance_W_m2": 500
+      }
+    ]
+  },
+  "frame": {
+    "kind": "synthetic",
+    "source": "two lines with shuttered repeats",
+    "power": {
+      "efficiency_error": "1e-6",
+      "stable_dark": true,
+      "equal_exposure": true,
+      "independent_poisson": true,
+      "simultaneous": true,
+      "unsaturated": true,
+      "power_calibrated": true
+    },
+    "alpha": 0.005,
+    "floor_N": "1e-28",
+    "unit_projection": true,
+    "phases": [
+      {
+        "photons": 9000000000,
+        "pilot_photons": 8900000000,
+        "differential_rad": 0.0,
+        "unit": true,
+        "matched_phase": true,
+        "balanced": true,
+        "poisson": true,
+        "unsaturated": true,
+        "equal_dark": true,
+        "synchronous": true
+      },
+      {
+        "photons": 1000000000,
+        "pilot_photons": 1100000000,
+        "differential_rad": 0.0,
+        "unit": true,
+        "matched_phase": true,
+        "balanced": true,
+        "poisson": true,
+        "unsaturated": true,
+        "equal_dark": true,
+        "synchronous": true
+      }
+    ],
+    "weights": [
+      9,
+      1
+    ],
+    "constant_power_ratio": true,
+    "matched_force_weights": true
+  }
+}
