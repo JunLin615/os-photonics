@@ -730,3 +730,30 @@ rigorous image, quadrature or floating-point error enclosure is implied.
 用镜像高斯积分独立核对混合边界的真实点源。第三接收区仅覆盖各轴一部分。
 两重时间积分每轴 8 节点时仍有 6 项超差，24 和 64 节点均 24/24 达标。
 这是数值对照，未验证网格沉积或真实仪器。
+
+### Deposited volume / 体元沉积
+
+`cooling_cells.deposit` returns points_m, power_W and widths_m for
+cooling_points, plus centroid_shift_m and power_error_W to retain
+separately. With positive widths per axis, the point coordinates become
+box centers. Each power is spread uniformly in that box, multiplying
+each source factor by sinc of half the phase across the box. The upper
+face check allows one floating-point step. Without widths the original
+point model applies. Nearest deposition uses the containing cell,
+breaking exact interior ties toward larger indices. Linear deposition
+uses weights on neighboring centers and rejects extrapolation.
+
+Run `python -I benchmarks/cooling_cells.py`. Compare the same 24 states
+as the image study to the original point targets at 1e−12 K.
+At 8 cells per axis, integrating each deposited volume with 4 and 8
+Gauss nodes per axis differs from the analytic box by at most 1.58e−17
+and 8e−23 K. This integration check does not bound deposition error.
+
+| Cells per axis / 每轴格数 | 8 | 16 | 32 | 64 | 128 | 256 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Nearest / 最近 | 0 | 0 | 0 | 0 | 0 | 1 |
+| Linear / 三线性 | 0 | 0 | 0 | 2 | 6 | 12 |
+
+表中为每 24 项达标数，其余均有超过目标的数值差。三线性分配保持
+总功率和质心，256 格时最大温升差仍约 7.29e−12 K。最近体元的误差
+随网格加密并不单调。体元内部是均匀体热源，不能等同于真点源。
