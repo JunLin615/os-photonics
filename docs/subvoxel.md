@@ -16,7 +16,7 @@ grid with center_nm. All lengths including vacuum wavelength are in nm.
 Transparent background_n defaults to 1. The half-space z≤0 has real
 substrate_n from one to four times the host index. Cubes and spheres
 must lie strictly above it. Use passive absolute indices n or [n,κ].
-Normal incidence from above along −z, polarization "x" (default),
+Default incidence from above along −z, polarization "x" (default),
 "y" or a complex Jones pair, unit field referenced to z=0, exp(−iωt). Cross sections refer to
 incident irradiance. Multiply by irradiance in W/m² and 10⁻¹⁸ for W.
 Scattered channels exclude the specular beam. Per-site absorption and
@@ -25,7 +25,7 @@ moments follow voxeliter. Shift the incident phase when comparing with
 
 采用 voxeliter 的整立方体列表或含 center_nm 的部分体积球网格。长度与真空波长均用
 nm。上方折射率默认 1，下方透明半空间占 z≤0，折射率为上方的 1 至 4 倍。两种几何
-均须整个物体在界面以上。材料用被动绝对折射率 n 或 [n,κ]。入射沿 −z，偏振 x、
+均须整个物体在界面以上。材料用被动绝对折射率 n 或 [n,κ]。默认入射沿 −z，偏振 x、
 y 或复 Jones 矢量，界面原点处入射前向场为单位幅值。截面乘入射辐照度和 10⁻¹⁸ 得 W。散射通道
 不含镜面背景。与 interfacebody 对照复场时注意该模块以粒子中心为相位参考点。
 
@@ -229,7 +229,7 @@ The reference is a separate mutually coherent wave at the same wavelength,
 in the same output mode. No incident or specular wave enters the signal.
 No detector gain, exposure, noise or saturation is assumed.
 
-在 collection 内提供 receive，并显式设置 analyzer。参数包括来源、正入射辐照度、
+在 collection 内提供 receive，并显式设置 analyzer。参数包括来源、垂直于光束的辐照度、
 参考振幅 [实部,虚部]（√W）及 1 至 48 个弧度相位。理想接收端口只取偏振传输后
 在该扇区内按立体角归一化的均匀模式。正交空间模式不进入平衡探测器。参考光独立、
 同波长、互相干并与输出模式重合。信号不含入射与镜面光，未模拟增益、曝光、噪声或饱和。
@@ -664,3 +664,32 @@ The regression includes 68° and 165° sectors and a full turn.
 方位节点的零相移差分约 10.25 pW，48 点约 0.449 pW。24 点的
 方位误差界已低于 0.003 pW。积分误差应与接收信号本身比较，
 散射总功率收敛不足以判断暗端读数。
+
+## Oblique illumination / 斜入射
+
+```python
+from os_photonics import solve
+q = dict(task="subvoxel", wavelength_nm=532, substrate_n=1.5,
+         origin_nm=[0,0,32], pitch_nm=20, angle_deg=56,
+         cells=[dict(ijk=[0,0,0], n=[1.5,.02])])
+for pol in ["x","y"]:
+    v = solve(dict(q,polarization=pol))["result"]
+    print(v["illumination"], v["absorption_nm2"])
+```
+
+Take θ=angle_deg in [0,90), measured from −z, and
+φ=incident_azimuth_deg in [−360,360], from x toward y. Both default
+to zero. For a=cos φ, b=sin φ, use unit direction
+(sin θ a,sin θ b,−cos θ) and unit incident p=(cos θ a,cos θ b,sin θ),
+s=(−b,a,0). Rotate the input Jones pair (X,Y) from the normal frame to
+p,s coefficients (aX+bY,−bX+aY). Thus x means p only at φ=0 modulo a
+sign. Use these same transported input axes for basis and incident Stokes.
+Output analyzer axes and azimuth sectors keep their previous definitions.
+Reflected p reverses both transverse components and retains its z component.
+illumination.rs and rp use this vector basis. Field phase zero at (0,0,0).
+Use irradiance perpendicular to propagation for heat and coherent receive.
+
+上述合成单体素在 56°、方位角零时，x、y 偏振的吸收截面分别约
+2.840625、1.271343 nm²。与等体积独立点偶极模型核对时，需换算中心
+相位。试样及接收参考点同时横向平移 Δ 时，复接收振幅仍应乘以
+exp(i k∥·Δ)。此处未验证有限光束、下侧入射或真实颗粒离散精度。

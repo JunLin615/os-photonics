@@ -352,3 +352,32 @@ for(const span_deg of [360,165,68]) {
     check(rows[1].diagnostics.azimuth_bound.balanced_W<3e-15);
   }
 }
+
+// Tilted drive. Point normalization is at the center, voxel phase at origin.
+for(const polarization of ["x","y"]) {
+  const q={...single,angle_deg:56,polarization};
+  const body=solve(q),dipole=point({...q,semiaxes_nm:[R,R,R],n:sphere.n,height_nm:32,
+    polarization:polarization==="x"?"p":"s"});
+  check(body.status==="computed"&&dipole.status==="computed");
+  for(const key of ["absorption_nm2","supercritical_nm2","upper_nm2","scattering_nm2"])
+    near(body[key],dipole[key]);
+  const phi=-a*Math.cos(56*Math.PI/180);
+  dipole.moment_nm3.forEach(([re,im],i)=>{
+    const [u,v]=body.moments[0].moment_nm3[i];
+    near(u,re*Math.cos(phi)-im*Math.sin(phi),1e-7);
+    near(v,re*Math.sin(phi)+im*Math.cos(phi),1e-7);
+  });
+}
+const tilt={"wavelength_nm":532,"substrate_n":1.5,"pitch_nm":20,"origin_nm":[0,0,48],"cells":[{"ijk":[0,0,0],"n":[1.5,0.02]},{"ijk":[2,1,1],"n":[1.7,0.03]}],"feedback_rtol":1e-10,"collection":{"na":1.48,"inner_na":0.5,"analyzer":[0,0,1],"receive":{"source":"synthetic","irradiance_W_m2":1000000,"origin_xy_nm":[0,0],"reference_sqrt_W":[0.001,0],"phase_rad":[0,1]}},"angle_deg":43,"incident_azimuth_deg":27,"polarization":[[1,0],[0,1]],"basis":true,"heat":{"irradiance_W_m2":1000000,"source":"synthetic"}};
+const tilted=solve(tilt),offset=[71,-19];
+const shiftedBody=solve({...tilt,origin_nm:[...offset,48],collection:{...tilt.collection,
+  receive:{...tilt.collection.receive,origin_xy_nm:offset}}});
+check(tilted.basis.receive.status==="computed"&&shiftedBody.basis.receive.status==="computed");
+near(tilted.absorption_nm2,shiftedBody.absorption_nm2);
+const waveShift=offset.reduce((sum,d,i)=>sum+d*tilted.illumination.direction[i],0)*2*Math.PI/532;
+{
+  const [x,y]=tilted.collection.receive.amplitude_nm;
+  const [u,v]=shiftedBody.collection.receive.amplitude_nm;
+  near(u,x*Math.cos(waveShift)-y*Math.sin(waveShift));
+  near(v,x*Math.sin(waveShift)+y*Math.cos(waveShift));
+}
