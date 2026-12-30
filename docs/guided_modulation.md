@@ -5688,3 +5688,36 @@ in the physical parameters is included.
 64 段排除 9/16 频率，256 段排除 11/16。细档四项新增留出中
 0.0425 F0 未决，0.04 F0 也仍未决。800 mW 平台的细档上限
 188.230 µs。没有给原浮点算法补上舍入保证，未计材料或测量误差。
+
+### Local Green kernel in ball arithmetic / 球算术分片核
+
+[Protocol F](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8234408668).
+Run `python -I examples/guided_kernel_arb.py` and
+`python -I tests/guided_kernel_arb.py`. With refine=True the same
+check function improves both the optical error and the front tail.
+
+For each cell with normalized half width h, bound the modulus of the
+linear tangent by expanding its square. Use ±2h|Re(conj(v)v′)|
+around |v|² and include h²|v′|² on the upper side. The amplitude
+remainder is at most B|wh|²/2. Denote the resulting upper envelopes
+for the left and right outgoing solutions by L and R, both indexed
+from the rear. The Green modulus on cells i,j is bounded by
+R[min(i,j)]L[max(i,j)]/W, including the diagonal. Multiply by
+b²δ(2|N|+δ)/n to get the positive perturbation matrix K after
+removing the common incident field scale. Given an existing error
+bound e, intersect it with K(R+e). Four iterations are performed
+without assuming convergence. A prefix and a suffix sum suffice.
+
+For each uniform cell source increment use its exact DC front
+resistance 110 + Rfilm(j+1/2)/n K/W, with zero-based rear index j.
+This tightens the single-mode tail. The new 256-cell check excludes
+seven of nine frequencies, including both held .0375 and .0475 F0.
+The 64-cell check misses the latter. At .05 and .08 F0 neither
+resolution gives exclusion. The 800 mW plateau limit is 11 steps,
+138.036 µs rounded up on the fine mesh.
+
+按膜深以切线和二阶余量限制光场，再以正核收紧扰动上界。前缀和
+与后缀和分别处理两侧，含同格项。每格新增热功率采用本格稳态
+前表面热阻。256 段排除 7/9 频率，两个留出均可。64 段漏
+0.0475 F0。两档均未排除 0.05 和 0.08 F0。只对固定合成参数
+包住算术舍入，不支持温区外温度推断。
