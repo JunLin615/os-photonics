@@ -130,3 +130,7 @@ floating-point film enclosures. No device calibration is implied.
 中的 u、v 是分别单独增加的配准半径，不能同时使用。equal 才是两个轴
 同时可增加的相同半径。应严格小于给定值，跨过外界只能说明无法继续
 判定。所有输入均为合成假设，未替换原预登记的留出结果。
+
+For raw paired counts and a shared response calibration, see
+[split-reference counts](pupil_counts.md).
+原始亮暗帧及公共增益见[分光计数](pupil_counts.md)。

@@ -35,7 +35,7 @@ def _merge(rows):
 
 
 def compare(*, design, assessment, source, common, independent, fwhm_nm=(0, 0),
-            panels=1, spectral_panels=4, cutoff_sigma=4):
+            panels=1, spectral_panels=4, cutoff_sigma=4, reading_family=None):
     """One common factor in [-1,1], plus independent symmetric radii."""
     if not isinstance(source, str) or not source.strip() or type(panels) is not int or panels < 1:
         raise ValueError("declare calibration provenance and a positive panel count")
@@ -89,8 +89,21 @@ def compare(*, design, assessment, source, common, independent, fwhm_nm=(0, 0),
                   recipe=monitor.recipe(), effective_wavelength=ratio, fwhm_nm=fwhm_nm,
                   independent_shift=box, independent_transfer=separate.recipe()["transfer"])
 
+    if reading_family is None:
+        reading_family = [assessment["readings"]]
+    elif not isinstance(reading_family, list) or not reading_family or "readings" in assessment:
+        raise ValueError("supply readings or a nonempty family of calibration alternatives")
+
     def measure(model, shift):
-        return model.assess(**assessment, shift_u=shift[0], shift_v=shift[1], allocate=True)
+        cases = []
+        for readings in reading_family:
+            config = dict(assessment, readings=readings, shift_u=shift[0], shift_v=shift[1])
+            result = model.assess(**config, allocate=True)
+            if result["status"] != "incompatible":
+                cases.append(result)
+        if not cases:
+            return dict(status="incompatible", reason="no compatible calibration alternative")
+        return dict(_merge(cases), transfer=cases[0]["transfer"])
 
     baseline = measure(separate, box)
     if baseline["status"] == "incompatible":
