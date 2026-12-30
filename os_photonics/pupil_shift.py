@@ -117,6 +117,30 @@ def _endpoint(groups, density, response, sign, total=None):
         ratio = value
 
 
+def _variation(cells, values, rx, ry):
+    # Translation of a signed density preserves its integral. A [0,1]
+    # mask can pick up at most half the L1 difference. Integrate the
+    # absolute jump after combining all incident edges on each line.
+    total = Fraction(0)
+    for start, side, radius in ((0, 2, rx), (2, 0, ry)):
+        if not radius:
+            continue
+        lines = {}
+        for rect, value in zip(cells, values):
+            a, b = rect[side:side+2]
+            for position, jump in ((rect[start], value), (rect[start+1], -value)):
+                events = lines.setdefault(position, {})
+                events[a] = events.get(a, 0)+jump
+                events[b] = events.get(b, 0)-jump
+        for events in lines.values():
+            previous = jump = 0
+            for point, change in sorted(events.items()):
+                total += radius*(point-previous)*abs(jump)
+                jump += change
+                previous = point
+    return total/2
+
+
 def _samples(pair, count):
     a, b = _interval(pair)
     if not -2 <= a <= b <= 2:
@@ -128,16 +152,16 @@ def _samples(pair, count):
 
 
 def bounds(*, source, target_nm, pilot_nm, target, pilot, shift_u, shift_v,
-           chromatic_error, panels=4):
+           chromatic_error, panels=4, combine_edges=False):
     """Bound target transmitted / surviving watts for pixel-averaged pilot data."""
     return _solve(targets=_cells(target), watts=[_number(row["incident_W"]) for row in target],
                   trans=[_number(row["T"]) for row in target], source=source, target_nm=target_nm,
                   pilot_nm=pilot_nm, pilot=pilot, shift_u=shift_u, shift_v=shift_v,
-                  chromatic_error=chromatic_error, panels=panels)
+                  chromatic_error=chromatic_error, panels=panels, combine_edges=combine_edges)
 
 
 def _solve(*, targets, watts, trans, source, target_nm, pilot_nm, pilot, shift_u, shift_v,
-           chromatic_error, panels, response_bounds=None, total=None):
+           chromatic_error, panels, response_bounds=None, total=None, combine_edges=False):
     if not isinstance(source, str) or not source.strip():
         raise ValueError("declare model and calibration provenance")
     if min(_number(target_nm), _number(pilot_nm)) <= 0:
@@ -176,12 +200,18 @@ def _solve(*, targets, watts, trans, source, target_nm, pilot_nm, pilot, shift_u
     # watts, even for a discontinuous mask taking values in [0,1].
     errors = [w-p*max(0, b-a-rx)*max(0, d-c-ry)
               for w, p, (a, b, c, d) in zip(watts, density, targets)]
+    if type(combine_edges) is not bool:
+        raise ValueError("expected a boolean combine_edges")
+    power_error = sum(errors)
+    if combine_edges:
+        report["combine_edges"] = True
+        power_error = min(power_error, _variation(targets, density, rx, ry))
     extrema, outer = {}, {}
     dark = False
     for x in xs:
         for y in ys:
             groups = list(_groups(targets, pilots, limits, x, y))
-            minimum = _fill(groups, [-p for p in density], density, total)[0]-sum(errors)
+            minimum = _fill(groups, [-p for p in density], density, total)[0]-power_error
             dark |= minimum <= 0
             for sign, name in ((-1, "low"), (1, "high")):
                 result = _endpoint(groups, density, trans+[0], sign, total)
@@ -190,6 +220,9 @@ def _solve(*, targets, watts, trans, source, target_nm, pilot_nm, pilot, shift_u
                     value, power, witness, weight = result
                     if minimum > 0 or not any(errors):
                         residual = sum(e*abs(t-value) for e, t in zip(errors, trans))
+                        if combine_edges:
+                            scores = [p*(t-value) for p, t in zip(density, trans)]
+                            residual = min(residual, _variation(targets, scores, rx, ry))
                         bound = min(bound, sign*value+(residual/minimum if residual else 0))
                     if name not in extrema or sign*value > extrema[name][0]:
                         point = dict(fraction=float(value), retained=float(power/sum(watts)),
