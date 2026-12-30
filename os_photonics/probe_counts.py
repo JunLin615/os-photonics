@@ -68,7 +68,8 @@ def pilot(*, counts, photons, pilot_counts, pilot_photons, alpha, differential_r
         errors.append(bound+32*ulp(max(1., bound, abs(z))))
         angles.append(angle)
     return dict(status="outer_bound", centers=centers, errors=errors,
-                pilot_half_rad=angles, alpha=alpha)
+                pilot_half_rad=angles, alpha=alpha, intervals=signal["intervals"],
+                monitor_intervals=monitor["intervals"])
 
 
 def common_phase(*, center, radius, half_rad):
@@ -92,7 +93,7 @@ def common_phase(*, center, radius, half_rad):
 
 def calibrate(*, source, kind, counts, photons, alpha, phase_error_rad,
               wavelength_nm, band_deg, stationary, balanced, unsaturated,
-              poisson, orthonormal, equal_dark):
+              poisson, orthonormal, equal_dark, monitor=None):
     """Calibrate a passive single port using ordered pairs of Legendre probes."""
     from math import fsum
     if (not isinstance(source, str) or not source.strip() or kind not in ("synthetic", "measured")
@@ -101,7 +102,20 @@ def calibrate(*, source, kind, counts, photons, alpha, phase_error_rad,
             or not all(x is True for x in (stationary, balanced, unsaturated,
                                              poisson, orthonormal, equal_dark))):
         raise ValueError("require provenance, paired probes and a declared balanced count model")
-    fit = infer(counts=counts, photons=photons, alpha=alpha, phase_error_rad=phase_error_rad)
+    metadata = {}
+    if monitor is None:
+        fit = infer(counts=counts, photons=photons, alpha=alpha, phase_error_rad=phase_error_rad)
+    else:
+        keys = {"counts", "photons", "differential_rad", "unit", "synchronous", "paired_rotation"}
+        if (not isinstance(monitor, dict) or set(monitor) != keys or phase_error_rad != 0
+                or not all(monitor[k] is True for k in ("unit", "synchronous", "paired_rotation"))):
+            raise ValueError("require synchronous unit pilot and common quadrature rotations")
+        fit = pilot(counts=counts, photons=photons, alpha=alpha, pilot_counts=monitor["counts"],
+                    pilot_photons=monitor["photons"], differential_rad=monitor["differential_rad"])
+        metadata = dict(differential_rad=monitor["differential_rad"], pilot_photons=monitor["photons"])
+        if fit["status"] != "outer_bound":
+            return dict(source=source, kind=kind, wavelength_nm=wavelength_nm, band_deg=band_deg,
+                        status=fit["status"], reason="unit_pilot", alpha=alpha, **metadata)
     lower = fsum(max(0., abs(z)-e)**2 for z, e in zip(fit["centers"], fit["errors"]))
     if not isfinite(lower):
         raise ArithmeticError("unresolved passive norm")
@@ -109,7 +123,11 @@ def calibrate(*, source, kind, counts, photons, alpha, phase_error_rad,
     rows = [dict(degree=i//2, component=("S1", "S2")[i % 2], center=[z.real, z.imag],
                  radius=fit["errors"][i], mean_intervals=list(map(list, fit["intervals"][i])))
             for i, z in enumerate(fit["centers"])]
-    return dict(source=source, kind=kind, wavelength_nm=wavelength_nm, band_deg=band_deg,
+    if monitor is not None:
+        for i, row in enumerate(rows):
+            row.update(pilot_half_rad=fit["pilot_half_rad"][i],
+                       pilot_intervals=list(map(list, fit["monitor_intervals"][i])))
+    return dict(source=source, kind=kind, wavelength_nm=wavelength_nm, band_deg=band_deg, **metadata,
                 status="incompatible" if lower > 1 else "outer_bound",
                 phase_error_rad=phase_error_rad, alpha=alpha, probes=rows,
                 minimum_power_lower=lower, spare_norm_upper=None if lower > 1 else sqrt(1-lower))

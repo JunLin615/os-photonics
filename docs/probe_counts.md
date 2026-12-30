@@ -36,3 +36,35 @@ included.
 响应约为 0.3+0.4i，返回接收系数约为 0.3−0.4i。需独立确认参考功率、
 相位原点、等暗均值、线性无饱和及正交归一。结果只适用于记录的
 波长和角带，未知模式仅受被动性约束。失覆盖概率按一组预定曝光分配。
+
+## Synchronous reference / 同步参考
+
+To remove a separate rotation on each probe, use the same command
+with phase_error_rad set to zero and supply monitor. For example,
+modify the installed synthetic example in Python.
+
+```python
+from os_photonics.probe_counts import calibrate
+from os_photonics.utilities import guide
+case = guide("probe_counts")["example"]
+case.update(phase_error_rad=0, monitor=dict(
+    photons=10**6, differential_rad=.0001,
+    unit=True, synchronous=True, paired_rotation=True,
+    counts=[[1000010, 1000010, 2000010, 10]]*2))
+print(calibrate(**case))
+```
+
+Both arrays use the same row order and detector assumptions. For each
+row the pilot response must be unity before rotation. Both quadratures
+share one rotation within each arm. Bound the difference between arms
+with differential_rad. The monitor consumes half of alpha. A disk
+excluding unit magnitude returns incompatible. One containing zero
+can leave the phase unresolved. For a successful outer bound inspect
+pilot_intervals and pilot_half_rad in each row. Keep raw arrays and
+independent evidence of synchronization. The example corrects the
+first coefficient to approximately 0.4+0.3i.
+
+每行导频与信号同步采集，各自的两相曝光共享旋转。臂间差模上限由调用者
+提供。导频计数无法自动证明该上限或排除探针失配。安装后用
+`python benchmarks/pilot_phase.py | python -I benchmarks/pilot_replay.py`
+可重放合成计数。
