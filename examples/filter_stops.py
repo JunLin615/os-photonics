@@ -59,3 +59,29 @@ l,h = out["holdout"][0]["predicted_B"]
 assert abs(min(lower)-l)<1e-4 and abs(max(upper)-h)<1e-4
 rows[-1]["B"] = .95
 assert solve(**trial,rows=rows)["holdout"][0]["predicted_B"] == [l,h]
+
+assert abs(rounded["joint_holdout"]["extra_B"]-rounded["holdout"][0]["gap"])<1e-13
+assert wide["joint_holdout"]["status"]=="compatible"
+
+# A fit anchor at the midpoint forces the sum of endpoint predictions
+# to equal 1. The two observations sum to 1.25, hence slack >= .125.
+def point(key,x,y,split="holdout"):
+    return dict(id=key,A=x,B=y,error_A=0,error_B=0,split=split)
+
+
+anchor = point("center",.5,.5,"fit")
+ends = [point("left",.25,.375),point("right",.75,.875)]
+check = solve(**trial,rows=[anchor,*ends])
+assert all(row["status"]=="overlap" for row in check["holdout"])
+joint = check["joint_holdout"]
+assert joint["status"]=="excluded" and joint["extra_B"]==.125
+assert joint["witness"]==dict(gain=1.,offset=0.)
+assert check["gain"]==[.5,1.5] and check["offset"]==[-.25,.25]
+print("Joint holdout",joint)
+# Both test rows share x. Increasing each half-width by half their
+# discrepancy allows them to touch at B=.3.
+tie = solve(**trial,rows=[anchor,point("one",.25,.2),point("two",.25,.4)])
+assert tie["joint_holdout"]["extra_B"]==.1
+passive = solve(**trial,rows=[point("a",.2,.4,"fit"),point("b",.4,.8,"fit"),
+                              point("c",.9,1.)])
+assert passive["joint_holdout"]==dict(status="no_passive_prediction",extra_B=None)
