@@ -151,21 +151,26 @@ def jones_flux(*, moments, wavelength_nm, direction, transverse, forward, revers
 
 
 def winding_increment(*, difference_moments, wavelength_nm, direction, irradiance_W_m2,
-                      nodes, cutoff, winding, first_only=False):
-    """Conditional axial transfer increment for one signed angular harmonic.
+                      nodes, cutoff, winding, first_only=False, paired=False):
+    """Conditional axial transfer increment for one or two signed angular harmonics.
 
-    Use a uniform sphere plus a perturbation with index proportional to
+    Use an axisymmetric baseline plus index perturbations proportional to
     exp(i*winding*phi) and convergent outgoing contrast series. Supply
-    complex perturbed-minus-uniform dipoles on identical sites. Both
-    incident plane waves must be axial. Does not infer the background.
+    complex perturbed-minus-baseline dipoles on identical sites. Both
+    incident plane waves must be axial. With paired=True include both
+    signed sidebands and supply the m=±1 response separately, including
+    any angular return paths. Does not infer the background.
     """
     if (type(winding) is not int or abs(winding) < 3 or type(first_only) is not bool
+            or type(paired) is not bool
             or type(cutoff) is not int or cutoff <= abs(winding)
             or not 0 < irradiance_W_m2 < np.inf):
         raise ValueError("expected resolved |winding| >= 3 and positive irradiance")
     m, mu, w, field = amplitudes(moments=difference_moments, wavelength_nm=wavelength_nm,
                                  direction=direction, nodes=nodes, cutoff=cutoff)
     order = np.arange(1, 2 if first_only else 1+(cutoff+1)//abs(winding))
+    if paired:
+        order = np.r_[order, -order]
     keep = np.isin(m, (order[:, None]*winding+np.array([-1, 1])).ravel())
     density = irradiance_W_m2*1e-18*np.sum(abs(field)**2, axis=2)
     raw = w@density
