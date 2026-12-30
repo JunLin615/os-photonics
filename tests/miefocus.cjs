@@ -123,3 +123,22 @@ for(const inner_na of [-.1,.8,.81,null]){
   try{mie({...example,inner_na})}catch{rejected=true}
   if(!rejected)throw Error('invalid central stop')
 }
+
+for(const basis of ['radial','azimuthal']){
+  const q={...example,inner_na:.4,basis,matched:true,axial_scan_nm:[-500,0,500]}
+  const take=(side,inner_na=0,na=1)=>mie({...q,detector:{side,inner_na,na}})
+  const forward=take('forward'),back=take('backward')
+  close(forward.detector.power_W,forward.transmitted_W,1e-16)
+  close(back.detector.power_W,back.reflected_W,1e-16)
+  close(take('forward',0,.4).detector.power_W,forward.central_W,1e-17)
+  const sliced=take('forward',.2,.6),receiver=take('backward',.4,.8)
+  const fraction=(Math.sqrt(.84)-.8)/(Math.sqrt(.84)-.6)
+  close(sliced.detector.direct_W,q.power_W*fraction,1e-16)
+  for(const [j,row] of forward.axial.entries()){
+    const a=row.detector,b=back.axial[j].detector,d=receiver.axial[j]
+    close(a.power_W+b.power_W+row.absorbed_W,q.power_W,1e-16)
+    close(a.interference_W,-row.absorbed_W-a.scattered_W-b.scattered_W,1e-16)
+    if(!(d.matched.reverse.power_W<d.detector.power_W&&d.detector.power_W<b.power_W))
+      throw Error('mode and angular collection')
+  }
+}

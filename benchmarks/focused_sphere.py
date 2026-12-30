@@ -99,3 +99,10 @@ for inner,sign in ((0,-1),(.4,1)):
     assert sign*force>5e-16 and sign*(root[0]-500)>50 and sign*(root[1]-500)>50
     assert (ann["central_W"]>1e-8)==bool(inner)
     print("Pupil stop",inner,ann["central_W"],force,root)
+
+bucket = solve(dict(example,inner_na=.4,matched=True,axial_scan_nm=[500],
+                    detector=dict(side="backward",inner_na=.4,na=.8)))["result"]["axial"][0]
+total = bucket["detector"]["power_W"]
+single = bucket["matched"]["reverse"]["power_W"]
+assert 119e-9<total<119.1e-9 and 86.7e-9<single<86.8e-9
+print("Annular return",total,single)

@@ -7,7 +7,7 @@ const tau=2*Math.PI
 // function. A meridional pupil excites electric multipoles, an azimuthal
 // pupil magnetic ones. The sharp pupil edge stays in the direct field.
 module.exports=function miefocus({wavelength_nm,radius_nm,n,background_n=1,source,power_W,
-  na,inner_na=0,basis='radial',max_order,nodes=32,matched=false,axial_bracket_nm,axial_scan_nm,interior_nodes}) {
+  na,inner_na=0,detector,basis='radial',max_order,nodes=32,matched=false,axial_bracket_nm,axial_scan_nm,interior_nodes}) {
   if (!(typeof matched==='boolean'&&typeof source==='string'&&source.trim()&&Number.isFinite(power_W)&&power_W>0&&
     Number.isFinite(na)&&na>0&&na<=background_n&&Number.isFinite(inner_na)&&inner_na>=0&&inner_na<na&&['radial','azimuthal'].includes(basis)&&
     Number.isInteger(nodes)&&nodes>=4&&nodes<=192)) throw Error('Invalid focused sphere')
@@ -81,6 +81,41 @@ module.exports=function miefocus({wavelength_nm,radius_nm,n,background_n=1,sourc
     },0))
     reception=require('./focusMode.cjs')(power_W,extinction_W,projection(false),projection(true))
   }
+  // Sum outgoing intensity over a detector annulus. Resolve both edges
+  // of the direct beam before integrating the interference term.
+  let collect
+  if(detector!==undefined){
+    const {side,na:outer,inner_na:inner=0}=detector??{}
+    if(!(['forward','backward'].includes(side)&&Number.isFinite(outer)&&
+      Number.isFinite(inner)&&inner>=0&&inner<outer&&outer<=background_n&&
+      Object.keys(detector).every(x=>['side','na','inner_na'].includes(x))))
+      throw Error('Invalid angular detector')
+    const a=Math.asin(inner/background_n),b=Math.asin(outer/background_n)
+    const edges=side==='forward'?[a,...[start,end].filter(t=>a<t&&t<b),b]:
+      [Math.PI-b,Math.PI-a]
+    const segments=edges.slice(1).map((right,i)=>{
+      const left=edges[i]
+      return {lit:side==='forward'&&left>=start&&right<=end,nodes:zone(left,right)}
+    })
+    collect=(scattered,z)=>{
+      let direct=0,scatteredPower=0,cross=0,total=0
+      for(const segment of segments)for(const v of segment.nodes){
+        const phase=tau*z*v.cosine/wavelength_nm
+        const u=segment.lit?norm*Math.cos(phase):0,w=segment.lit?norm*Math.sin(phase):0
+        let x=0,y=0
+        for(let j=0;j<scattered.length;j++){
+          x+=v.functions[j]*scattered[j][0]
+          y+=v.functions[j]*scattered[j][1]
+        }
+        direct+=v.solid*(u*u+w*w)
+        scatteredPower+=v.solid*(x*x+y*y)
+        cross+=2*v.solid*(u*x+w*y)
+        total+=v.solid*((x+u)**2+(y+w)**2)
+      }
+      return {side,na:outer,inner_na:inner,direct_W:power_W*direct,
+        scattered_W:power_W*scatteredPower,interference_W:power_W*cross,power_W:power_W*total}
+    }
+  }
   let axial
   if(scan) {
     if(interior_nodes!==undefined&&axial_scan_nm.length*interior_nodes**2>8192)
@@ -114,7 +149,7 @@ module.exports=function miefocus({wavelength_nm,radius_nm,n,background_n=1,sourc
         direct-=v.cosine*change
       })
       const unit=power_W/299792458
-      const extra={}
+      const extra=collect?{detector:collect(scattered,z_nm)}:{}
       if(matched){
         const overlap=reverse=>scattered.reduce((sum,b,i)=>{
           const [x,y]=C[i]
@@ -136,7 +171,7 @@ module.exports=function miefocus({wavelength_nm,radius_nm,n,background_n=1,sourc
     })
   }
   const root=axial_bracket_nm===undefined?null:bracket(axial_bracket_nm,pupil,norm,terms,basis,wavelength_nm,power_W,end-start,radius_nm,n)
-  return {...(root?{axial_bracket:root}:{}),...(scan?{axial}:{}),...(matched?{matched:reception}:{}),...(inside?{inside}:{}),source,basis,power_W,nodes,estimated_order,max_order:terms.length,modes,
+  return {...(collect?{detector:collect(modes.map(m=>m.scattered),0)}:{}),...(root?{axial_bracket:root}:{}),...(scan?{axial}:{}),...(matched?{matched:reception}:{}),...(inside?{inside}:{}),source,basis,power_W,nodes,estimated_order,max_order:terms.length,modes,
     inner_na,central_W,reflected_W,collected_W,transmitted_W,scattered_W,absorbed_W,extinction_W,
     balance_error_W:power_W-transmitted_W-reflected_W-absorbed_W,
     modal_error_W:extinction_W-scattered_W-absorbed_W}
