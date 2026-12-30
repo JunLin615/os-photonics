@@ -48,16 +48,16 @@ def _project(axes, tangents, projection):
 
 
 def solve(*, design, observation, assessment, analyzer, common_lab_state, budget=None,
-          tangents=4):
+          tangents=4, alignment=None):
     """Compare correlated and independent Q,U uncertainty on the same pilot frames."""
     if common_lab_state is not True:
         return dict(status="unresolved", reason="no common target Stokes calibration")
     state = project(**analyzer, tangents=tangents)
     return _evaluate(state=state, design=design, observation=observation, assessment=assessment,
-                     common_lab_state=common_lab_state, budget=budget)
+                     common_lab_state=common_lab_state, budget=budget, alignment=alignment)
 
 
-def _evaluate(*, state, design, observation, assessment, common_lab_state, budget=None):
+def _evaluate(*, state, design, observation, assessment, common_lab_state, budget=None, alignment=None):
     if common_lab_state is not True:
         return dict(status="unresolved", reason="no common target Stokes calibration")
     if {"Q", "U", "degree_max", "projections", "tangents"} & assessment.keys():
@@ -68,6 +68,15 @@ def _evaluate(*, state, design, observation, assessment, common_lab_state, budge
     report = dict(analyzer=state, status=state["audit"]["status"])
     if "projections" not in state:
         return report
+    if alignment is not None:
+        from .pupil_roll import transport
+        state = transport(Q=state["Q"], U=state["U"], projections=state["projections"],
+                          tangents=tangents, alignment=alignment)
+        report["lab"] = state
+        if report["status"] == "not_excluded":
+            report["status"] = state["status"]
+        if "projections" not in state:
+            return report
     args = dict(design=design, observation=observation, budget=budget)
     box = dict(assessment, Q=state["Q"], U=state["U"], tangents=tangents)
     report["box"] = leakage(**args, assessment=box)
