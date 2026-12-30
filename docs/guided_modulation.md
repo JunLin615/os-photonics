@@ -7066,3 +7066,26 @@ between runs, so compare excess only after common normalization.
 线性下界在当前权重取等，加入候选规划。仅有理复核超量为正时
 排除。中央增加 1 微瓦八例均在八轮内排除，含时反与两种留出
 门宽。原八例此检验均未决。权重尺度可能不同，超量须归一后比较。
+
+### Physical deposition thickness / 沉积实厚
+
+[Protocol 13AB](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8236383985).
+Run `python -I tests/guided_thickness_box.py` and
+`python -I examples/guided_index_box.py --thickness`. Scale the actual
+101 nm thickness by a constant factor in 1±thickness_ppm/10⁶.
+Depth cells remain fractions of the actual thickness. Change b in
+the vacuum phase, Green perturbation and absorption per normalized
+depth together. Keep the index offsets separate at [100,100].
+
+At 256 cells and zero minimum rise, the integrated lower comparison
+changes from .130312 to .128313 and .120538 for 0, 1000 and 5000 ppm.
+The held 2500 ppm bound is .125371. All 829440 direct field samples
+across 48 comparisons stay above the floors. The zero-radius 13Q
+output replays byte for byte. These optical comparisons alone do not
+include thermal thickness dependence.
+
+101 纳米名义沉积厚度乘固定倍率，深度格仍按实际厚度归一化。
+真空相位、格林扰动和单位归一深度吸收同时改变，独立折射率偏差
+保持 [100,100]。256 格、最低温升零时，0、1000、5000 ppm 积分
+下界约 .130312、.128313、.120538。留出 2500 ppm 约 .125371。
+48 组共 829440 次浮点传输采样均在下界以上。尚未据此推温升。

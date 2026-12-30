@@ -51,10 +51,12 @@ def _depth_floor(current, tail, base, rf):
         moment += power*(2*j+1)/(2*n)
 
 
-def _lower(rise, n, *, refine=False, coupled=False, local=None, phase=False, index_micro=None):
+def _lower(rise, n, *, refine=False, coupled=False, local=None, phase=False, index_micro=None,
+           thickness_ppm=0):
     """Pointwise fractional absorption per unit normalized depth in each cell."""
     from flint import acb, arb
-    b = 2*arb.pi()*101/532
+    from .guided_optical_phase import thickness_factor
+    b = 2*arb.pi()*101/532*thickness_factor(thickness_ppm)
     slope = acb('-.003', '.004')
     index = acb('2.1', '.08')+slope*((rise+20)/2)
     delta = abs(slope)*((20-rise)/2)
