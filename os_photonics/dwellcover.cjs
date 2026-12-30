@@ -5,7 +5,7 @@ const named=x=>typeof x==="string"&&x.trim()
 const positive=x=>Number.isFinite(x)&&x>0
 
 module.exports=function dwellcover({source,kind,instrument,specimen,base,layer,
-    rate_nm_s,duration_s:t,limit_nm:L,panels:N=256,directions:D=64,observations,trial_nm=[],segments=256}){
+    rate_nm_s,duration_s:t,limit_nm:L,panels:N=256,directions:D=64,observations,trial_nm=[],segments=256,export_panels=false}){
   check([source,instrument,specimen].every(named)&&["measured","synthetic"].includes(kind)&&
     positive(t)&&positive(L)&&Number.isInteger(N)&&N>0&&N<=2048&&Number.isInteger(D)&&
     D>=4&&D<=512&&D%4===0&&Array.isArray(rate_nm_s)&&rate_nm_s.length===2&&
@@ -85,6 +85,12 @@ module.exports=function dwellcover({source,kind,instrument,specimen,base,layer,
     if(ranges_nm.length&&ranges_nm.at(-1)[1]===a)ranges_nm.at(-1)[1]=b
     else ranges_nm.push([a,b])
   }
+  check(typeof export_panels==="boolean","Expected boolean export_panels")
+  const endpoints=rows.filter(o=>o.split==="probe")
+  const export_rows=export_panels?[...possible].map(i=>({
+    range_nm:[Math.max(i*h,slow*t),Math.min((i+1)*h,fast*t,L)],
+    bounds:endpoints.map(o=>o.ranges[i])
+  })).filter(row=>row.range_nm[0]<=row.range_nm[1]):undefined
   const probes=rows.filter(o=>o.split==="probe").map(o=>{
     const r=[...possible].map(i=>o.ranges[i])
     return {id:o.id,range:r.length?[Math.min(...r.map(x=>x[0])),Math.max(...r.map(x=>x[1]))]:null}
@@ -96,6 +102,6 @@ module.exports=function dwellcover({source,kind,instrument,specimen,base,layer,
   const trials=trial_nm.map(d=>require("./dwellwitness.cjs")(stack,rows,fit,t,rate_nm_s,d,segments))
   check(trials.every(v=>v.status!=="witness"||ranges_nm.some(([l,h])=>l<=v.endpoint_nm&&v.endpoint_nm<=h)),
     "Witness outside endpoint enclosure")
-  return {source,kind,instrument,specimen,trials,status:ranges_nm.length?"possible":"excluded",
+  return {source,kind,instrument,specimen,trials,...(export_panels?{endpoint_panels:export_rows}:{}),status:ranges_nm.length?"possible":"excluded",
     fit_ids:fit.map(o=>o.id),step_nm:h,ranges_nm,probes,rejected}
 }
