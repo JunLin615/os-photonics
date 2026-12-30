@@ -379,6 +379,26 @@ for frame,key in zip(data["frames"],["glass_1","glass_4"]):
 correct = count(operator,data)["channels"]["absorbed"]["range_W"]
 assert correct[0] < observed["absorbed"] < correct[1] < 110e-9 < wrong[0]
 print("Angular spill",wrong,correct)
+def spill_span(radius):
+    test = deepcopy(data)
+    for f,k in zip(test["frames"],["glass_1","glass_4"]):
+        f["pickup"][k] = [1e-5-radius,1e-5+radius]
+    bounds = count(operator,test)
+    absorbed = bounds["channels"]["absorbed"]
+    for gamma,qe in zip(absorbed["gamma_at_limits"],absorbed["qe_at_limits"]):
+        out = predict(operator,mixture(*gamma))["outputs_W"]
+        for f,k in zip(test["frames"],["glass_1","glass_4"]):
+            key = f["channel"]
+            l,h = bounds["qe_weighted_W"][key]
+            assert qe*(out[key]+(1e-5-radius)*out[k]) <= h+1e-16
+            assert qe*(out[key]+(1e-5+radius)*out[k]) >= l-1e-16
+    return absorbed["range_W"]
+
+tight = spill_span(2e-6)
+broad = spill_span(5e-6)
+assert broad[0] < tight[0] < correct[0] < correct[1] < tight[1] < 110e-9 < broad[1]
+assert abs(tight[1]*1e9-106.57458)<.001 and abs(broad[1]*1e9-112.0664)<.001
+print("Spill intervals",tight,broad)
 data["frames"][1]["pickup"]["glass_2"] = .01
 try:
     count(operator,data)

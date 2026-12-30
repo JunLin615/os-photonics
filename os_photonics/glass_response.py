@@ -210,8 +210,8 @@ def constrain(model, request):
             and len(powers)==len(model["input"]["ranges_deg"])
             and all(type(v) in (int,float) and isfinite(v) and v>=0 for v in powers)
             and isfinite(sum(powers)) and sum(v>0 for v in powers)==2
-            and isinstance(readings,list) and len(readings)<=36):
-        raise ValueError("supply two positive mode powers and ≤36 readings")
+            and isinstance(readings,list) and len(readings)<=42):
+        raise ValueError("supply two positive mode powers and ≤42 readings")
     i,j = [k for k,x in enumerate(powers) if x>0]
     total = sum(powers)
     p,q = powers[i]/total,powers[j]/total
@@ -224,7 +224,7 @@ def constrain(model, request):
     # Combine detector responses before imposing measurements or taking
     # extrema. All channels share a single unknown complex correlation.
     combinations = request.get("readouts",{})
-    if not isinstance(combinations,dict) or len(combinations)>36:
+    if not isinstance(combinations,dict) or len(combinations)>42:
         raise ValueError("expected named linear readouts")
     for name,weights in combinations.items():
         if (not name or name in H or not isinstance(weights,dict) or not weights
@@ -371,11 +371,16 @@ def count(model,request):
         if key in intervals or key=="absorbed" or key not in model["matrices"]:
             raise ValueError("expected distinct optical channels")
         row = f.get("pickup",{key:1.})
-        if not isinstance(row,dict) or not row or any(
-                k not in model["matrices"] or k=="absorbed" or type(w) not in (int,float)
-                or not 0<=w<=1 for k,w in row.items()):
-            raise ValueError("supply nonnegative optical pickup fractions")
-        pickup[key] = row
+        if not isinstance(row,dict) or not row:
+            raise ValueError("empty pickup")
+        pairs = {}
+        for k,w in row.items():
+            span = w if isinstance(w,list) else [w,w]
+            if (k not in model["matrices"] or k=="absorbed" or len(span)!=2 or
+                    not all(type(v) in (float,int) for v in span) or not 0<=span[0]<=span[1]<=1):
+                raise ValueError("supply optical pickup fractions or ordered intervals")
+            pairs[k] = span
+        pickup[key] = pairs
         interval = signal(f)
         if interval is None:
             return dict(status="incompatible",reason="dark mean exceeds count interval")
@@ -383,20 +388,26 @@ def count(model,request):
     # For P_i >= 0 and l_i <= QE P_i <= h_i, a common QE exists iff
     # each interval meets the specified QE range and all pairs intersect.
     for channel in model["matrices"]:
-        if sum(row.get(channel,0) for row in pickup.values()) > 1+1e-14:
+        if sum(row.get(channel,[0,0])[1] for row in pickup.values()) > 1+1e-14:
             raise ValueError("duplicate collection of optical power")
     if calibrated:
         evidence.update(pickup=pickup,pickup_source=request["pickup_source"])
-    weights = {"pickup_"+k:row for k,row in pickup.items()}
-    readings = [dict(channel="pickup_"+k,range_W=[a/high,b/low],saturated=False)
-                for k,(a,b) in intervals.items()]
+    weights,readings = {},[]
+    total = sum(request["powers_W"])
+    for key,(a,b) in intervals.items():
+        # Independent intervals give a continuous range of incident powers
+        # at each detector. Require intersection with its count interval.
+        for j,limits in enumerate(([0.,b/low],[a/high,max(total*2,a/high)])):
+            tag = f"pickup_{j}_{key}"
+            weights[tag] = {k:v[j] for k,v in pickup[key].items()}
+            readings.append(dict(channel=tag,range_W=limits,saturated=False))
     for i,(li,_) in intervals.items():
         for j,(_,hj) in intervals.items():
             if i==j or li==0:
                 continue
             name = "pair_"+str(len(weights))
             scale = max(li,hj)
-            weights[name] = {k:(li/scale)*pickup[j].get(k,0)-(hj/scale)*pickup[i].get(k,0)
+            weights[name] = {k:(li/scale)*pickup[j].get(k,[0,0])[0]-(hj/scale)*pickup[i].get(k,[0,0])[1]
                              for k in set(pickup[i])|set(pickup[j])}
             readings.append(dict(channel=name,range_W=[-2*sum(request["powers_W"]),0.],
                                  saturated=False))
@@ -415,16 +426,21 @@ def count(model,request):
             for x,y in output["gamma_at_limits"]:
                 lower,upper = low,high
                 for key,(a,b) in intervals.items():
-                    watts = 0.
-                    for channel,fraction in pickup[key].items():
+                    small,large = 0.,0.
+                    for channel,(l,h) in pickup[key].items():
                         A = H[channel]
-                        watts += fraction*(p*A[i][i].real+q*A[j][j].real+
-                                           2*sqrt(p)*sqrt(q)*(A[i][j]*complex(x,y)).real)
-                    if watts<=0:
-                        if a>0 or watts<0:
-                            return dict(status="unresolved",reason="dark channel at endpoint")
-                        continue
-                    lower,upper = max(lower,a/watts),min(upper,b/watts)
+                        watts = (p*A[i][i].real+q*A[j][j].real+
+                                 2*sqrt(p)*sqrt(q)*(A[i][j]*complex(x,y)).real)
+                        if watts<0:
+                            return dict(status="unresolved",reason="negative channel at endpoint")
+                        small += l*watts
+                        large += h*watts
+                    if large:
+                        lower = max(lower,a/large)
+                    elif a>0:
+                        return dict(status="unresolved",reason="dark channel at endpoint")
+                    if small:
+                        upper = min(upper,b/small)
                 if lower>upper+1e-10:
                     return dict(status="unresolved",reason="no common QE at endpoint")
                 output["qe_at_limits"].append((lower+upper)/2)
