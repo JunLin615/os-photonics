@@ -196,7 +196,7 @@ def run(n,histories):
         frames = [dict(window_s=[l,r],balanced_e=reading(l,r),saturated=False,
                        error_e=.1+limits["gain"][1]*allowance(l,r))
                   for l,r in schedule[:-1]]
-        fit = clock_candidates(setup,frames,**limits,**options)
+        fit = clock_candidates(setup,frames,predict_window_s=schedule[-1],**limits,**options)
         kept = fit["candidates"]
         assert any(c["offset_s"][0]<=shift<=c["offset_s"][1] and
                    c["gain"][0]<=gain<=c["gain"][1] for c in kept)
@@ -218,11 +218,17 @@ def run(n,histories):
                 upper.append(y+e+max(g*(hi-a) for g in c["gain"])+margin)
             if max(lower)<=min(upper):
                 ranges.append([max(lower),min(upper)])
+        joint_ranges = [[c["prediction_e"][0]-margin,c["prediction_e"][1]+margin]
+                        for c in kept]
+        def width(intervals):
+            return max(b for a,b in intervals)-min(a for a,b in intervals)
         held = reading(l,r)
+        assert any(a<=held<=b for a,b in joint_ranges)
+        assert width(joint_ranges)<width(ranges)
         assert any(a<=held<=b for a,b in ranges)
         print(json.dumps(dict(calibration=frames,candidates=kept,
                               withheld_window_s=[l,r],predicted_e=ranges,
-                              withheld_e=held,held_margin_e=margin)))
+                              joint_prediction_e=joint_ranges,withheld_e=held,held_margin_e=margin)))
     return dict(modal_opd_gap_nm=sampled_gap,divisions=n,triangles=len(faces),window_s=[start,stop],dense=exact.tolist(),
                 quadrature_gap=quadrature,history=rows)
 
