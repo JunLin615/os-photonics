@@ -532,3 +532,58 @@ other spatial bases.
 2/6。八例合并不相容，半宽响应乘 47 减八分之一宽响应乘 128 的
 模型与目标区间已严格分离。此处仅排除指定粗网格和灵敏度盒，
 不能单凭这个合成对照判定实际误差来源。
+
+### Unrestricted spatial basis / 不限幅的空间基底
+
+Use `from os_photonics.patch_basis import patch_basis` followed by
+`patch_basis(sensitivity=sensitivity, observations=observations, max_subsets=28)`.
+Keep the same inputs as patch_influence. This separate diagnostic
+ignores all limits on coefficients. It asks whether the chosen linear
+triangles could represent the observations even with arbitrary real
+coefficients. Never substitute this test for the original calibration
+limits.
+
+Let A contain the m load rows and let [l,h] be the product of target
+intervals. Find the least t≥0 such that the column space of A
+intersects [l−t,h+t]. In a direction w with Aᵀw=0 the model gives
+zero. The projected interval expands on each side by t Σ|wᵢ|. Thus
+each direction requires at least the distance from zero to its
+projected interval divided by Σ|wᵢ|. The maximum suffices since
+a disjoint compact box and closed subspace admit strict separation.
+
+Compute d=m−rank(A) exact row relations by elimination. For d>0
+the ratio is piecewise linear on Σ|wᵢ|=1 within each orthant.
+At an extremum one can impose d−1 independent zero coordinates.
+Enumerate the binomial(m,d−1) subsets and skip dependent restrictions.
+max_subsets controls this combinatorial stage. Missing sensitivity
+or exceeding the budget returns unresolved. minimum_expansion is an
+outward interval in the readout unit. Incompatible results include
+separator_integer_strings in observation order. Parse each as an
+arbitrary-precision integer. Rounding them can break exact cancellation.
+Expressible includes unconstrained coefficients of any magnitude.
+Exact rank of the supplied binary geometry gives no conditioning test.
+
+The [eight-strip check](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8222912012)
+runs with `python examples/patch_basis.py`. Keep the same targets.
+The two-division mesh has rank 5. Even unrestricted coefficients
+require additional uniform half-width 0.28495456 pm. Independently,
+integrating the continuous piecewise linear sensitivity along y
+gives a continuous piecewise quadratic in x. Its cumulative response
+is a continuously differentiable cubic on either side of W/2.
+The returned separator cancels x, x², x³ and the positive-part
+powers (x−W/2)²₊, (x−W/2)³₊ at the supplied strip boundaries.
+Both four and eight divisions have rank 8. These checks leave the
+original box and held-out failures unchanged.
+
+沿用前节观测输入，单独研究允许任意实系数时空间基底的表达能力。
+在载荷矩阵左零空间的任一方向上，模型投影恒为零。目标区间投影到
+零的距离除以方向向量的一范数，给出必须增加的公共半宽。若列空间
+与目标盒不交则存在严格分离方向，因此所有方向的最大值也充分。
+在 d 维左零空间内逐一枚举 d−1 个独立零坐标，使用有理数消元。
+超过组合预算或灵敏度覆盖不全时未决。分离权重为十进制整数字符串，
+复核时需用任意精度整数。
+
+八个固定条带在二分网格上只有五个独立载荷方向。取消系数限制后，
+各目标区间还需额外扩展约 0.284955 pm 半宽才能共同相容。按分片
+三次响应的五个基函数另行核对分离权重。四分、八分网格均满行秩，
+这只检验给定几何的表达能力，不保证条件数、系数物理可行性或预测精度。
