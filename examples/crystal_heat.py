@@ -95,3 +95,25 @@ for nz in (4,8):
     mapped = ideal-heat["shift_z_m"]*heat["total_W"]*resistance
     assert abs(mapped-rise)<1e-6
     print("Aligned crystal",nz,heat["total_W"],heat["shift_z_m"],rise,ideal,residual)
+
+# A time average with degree +0.6i. Compare against an independent
+# mixture of quadrature and opposite-quadrature illumination states.
+pair["volume"]["shape"] = [8,4]
+def temperatures(request):
+    result = solve(request)["result"]
+    heat = result["volume"]
+    problem = periodic_strip(heat,k_W_mK=10.,bath_K=300.)["problem"]
+    return heat["power_W"], thermal(problem)["temperature_K"]
+
+partial = dict(pair,coherence=dict(source="synthetic modal factors",
+                                   amplitudes=[[[1,0],[0,0]],[[0,.6],[.8,0]]]))
+mixed = temperatures(partial)
+pair["orders"][1]["jones"][0] = [0,1]
+plus = temperatures(pair)
+pair["orders"][1]["jones"][0] = [0,-1]
+minus = temperatures(pair)
+for x,y,z,eps in zip(mixed,plus,minus,[1e-13,1e-6]):
+    assert max(abs(a-.8*b-.2*c) for a,b,c in zip(x,y,z))<eps
+a = mixed[0][:8]
+assert .003891<max(a)-min(a)<.003893
+print("Partial coherence",max(a)-min(a),max(mixed[1]))

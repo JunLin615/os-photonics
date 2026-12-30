@@ -12,7 +12,7 @@ illuminates the stack in the xz plane with distinct propagating integer
 orders m. Each has kx=2πm/period_nm, specified **normal** incident irradiance
 normal_W_m2 and a unit power Jones vector [p,s] of complex pairs. Include
 relative phases in the vector at x=z=0. The stack is invariant in x and y.
-This model assumes the orders are mutually coherent.
+By default the orders are mutually coherent. For partial coherence see below.
 
 Optional excitation.fields=true on oblique exposes the internal E and
 loss_field = Im(ε)E in the unit normal flux convention. Physical peak V/m
@@ -146,3 +146,27 @@ mean. This identity does not check the peak temperature.
 先沿接收网格边界拆分均匀材料，再解相干光场并恢复原始层功率。
 示例中粗细网格的单元功率可相互核对，重心误差仍会影响前表面平均温升。
 仅适用于这里的均匀导热、周期侧边与背面恒温条件。
+
+### Partial spatial coherence / 部分空间相干
+
+Supply an optional top-level object, for example
+`"coherence":{"source":"synthetic","amplitudes":[[[1,0],[0,0]],[[0,0.6],[0.8,0]]]}`.
+Row i gives complex amplitudes aᵢₖ in independent modes k multiplying
+the entire Jones field of order i. Use one unit row per order with
+1–64 common columns. This leaves normal irradiances unchanged. The
+returned degree matrix Γᵢⱼ = Σ conj(aᵢₖ) aⱼₖ multiplies the corresponding
+cross term before lateral averaging. Both sampled and integrated
+depth paths use it. The factored representation enforces positive
+semidefiniteness. Independent modes are averaged in intensity. The
+polarization within any one order remains fixed.
+
+For the aligned two-order example above Γ₀₁=+0.6i. This equals an
+80:20 mixture of states with the second field multiplied by +i and
+−i. Across the first eight cells the power range drops from 6.487 mW
+for +i to 3.892 mW. The exchange test checks each cell and each
+steady temperature against the mixture. Temperature superposition
+assumes linear conduction with unchanged boundary conditions.
+
+独立模式的复系数按入射方向逐行提供，每行平方模之和等于一。
+相干度的虚部决定条纹移动方向，不能仅保留模长。用正负四分之一周期
+相位的两次独立计算按 8∶2 混合，核对每个热单元与稳态温度。

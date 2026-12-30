@@ -52,6 +52,34 @@ function aligned(request) {
   return {...result,layers:rows,depth_segments:cuts,volume:{...result.volume,layer_W:power}}
 }
 
+// amplitudes[order][mode] multiplies the supplied Jones field.
+// Unit row norms preserve measured marginal irradiances. Independent
+// mode powers add, so the pair matrix is positive semidefinite.
+function correlations(coherence,n) {
+  if(coherence===undefined)return null
+  const {source,amplitudes:A}=coherence??{}
+  const rank=A?.[0]?.length
+  check(typeof source==='string'&&source.trim()&&Array.isArray(A)&&A.length===n&&
+    rank>=1&&rank<=64&&A.every(row=>Array.isArray(row)&&row.length===rank&&
+      row.every(z=>Array.isArray(z)&&z.length===2&&z.every(Number.isFinite))&&
+      Math.abs(row.reduce((s,[x,y])=>s+x*x+y*y,0)-1)<1e-12),
+    'Use one labeled unit vector of modal amplitudes per order')
+  const normalized=A.map(row=>{
+    const norm=Math.hypot(...row.flat())
+    return row.map(([x,y])=>[x/norm,y/norm])
+  })
+  return {source,degree:normalized.map((row,i)=>normalized.map((other,j)=>{
+    if(i===j)return [1,0]
+    let re=0,im=0
+    row.forEach(([a,b],k)=>{
+      const [x,y]=other[k]
+      re+=a*x+b*y
+      im+=a*y-b*x
+    })
+    return [re,im]
+  }))}
+}
+
 function crystalheat(request) {
   const {align_depth=false,stack,source,wavelength_nm:w,period_nm:P,orders,volume,integral=false,intervals=16,mirror_gap_nm:gap}=request
   const {incident_n:n=1,substrate_n,layers}=stack
@@ -64,6 +92,7 @@ function crystalheat(request) {
         'Reduce integrated order pairs or layer count')
   check(typeof align_depth==='boolean','Use boolean align_depth')
   if(align_depth)return aligned(request)
+  const coherence=correlations(request.coherence,orders.length)
   const irradiance=orders.reduce((s,o)=>s+o.normal_W_m2,0)
   const receiver=transfer(volume,{P,profiles:layers,incident:irradiance,source,nz:intervals})
   const X=volume.shape[0]
@@ -85,9 +114,11 @@ function crystalheat(request) {
   for(let i=0;i<beams.length;i++) for(let j=i;j<beams.length;j++) {
     const a=beams[i],b=beams[j],h=Math.PI*(b.m-a.m)/X
     const factor=(i===j?1:2*Math.sin(h)/h)*Math.sqrt(a.I)*Math.sqrt(b.I)
+    const [u,v]=coherence?coherence.degree[i][j]:[1,0]
     const phases=Array.from({length:X},(_,k)=>{
       const phi=h*(2*k+1-X)
-      return [factor*Math.cos(phi),-factor*Math.sin(phi)]
+      const c=factor*Math.cos(phi),s=factor*Math.sin(phi)
+      return [c*u-s*v,-s*u-c*v]
     })
     pairs.push({i,j,phases})
   }
@@ -136,7 +167,7 @@ function crystalheat(request) {
     return {volume_A,flux_A,volume_error:volume_A-flux_A,clipped,depth_change:mean('depth_change')}
   })
   const rays=beams.map(({m,angle_deg,profile:{R,T,A,balance_error}})=>({m,angle_deg,R,T,A,balance_error}))
-  return {...(gap===undefined?{}:{mirror_gap_nm:gap}),rays,layers:report,volume:receiver.finish(report)}
+  return {...(gap===undefined?{}:{mirror_gap_nm:gap}),...(coherence?{coherence}:{}),rays,layers:report,volume:receiver.finish(report)}
 }
 
 module.exports=crystalheat
