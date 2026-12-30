@@ -5752,3 +5752,54 @@ All five held .055 through .075 F0 and .08 F0 remain unresolved.
 接触匹配且后端保持非负。慢项权重 .95 和 1 可用，.8、.85、.9
 未过。256 段在 0.05 F0 延至峰后 1/8 周期时可排除温区内持续
 保持。五个留出和 0.08 F0 未决。未计实测或材料误差。
+
+### Verified thermal mode weights / 多项余热比较
+
+[Protocol H](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8234494042).
+
+```sh
+python -I examples/guided_mode_weights.py
+python -I tests/guided_ten_modes.py
+python -I examples/guided_ten_modes.py
+```
+
+Only the proposal script needs a linear program. It minimizes
+the front value at τ/8 using SciPy and a 1024-interval support
+mesh. The stored integers specify weights in units of 10⁻⁸.
+The installed check independently verifies them with Arb.
+For j = 0 to 9 use support angle (2j+1)π/2 multiplied by
+0.997 for even j. Check the rear sign of every term and sum
+the film minima. For a steady nonnegative film source the
+support starts at 100 K/W times the total source power. The front
+rise is at least 110 K/W times this power. Thus the normalized
+initial target on the support is (100/110)(1−x). Verify the
+weighted sum over all 4096 closed support intervals against the
+largest target value in each one. No eigenvalue fit is required.
+
+Pass multiple=True with refine=True. For a sinusoidal drive only,
+preheat=True includes one preceding period under the guaranteed
+240 mW floor. Keep the initial source increment and evolve it
+through that period **and** through every later ramp step. Only
+the remaining increments start within the ramp. Output elapsed_s
+starts at the trough. With preheating total_s includes the prior
+period too. From an arbitrary starting phase allow up to one more
+period to reach the chosen start. These time limits apply only
+when an exit is established.
+
+十项系数以线性规划提议，安装包使用固定整数，另以 Arb 在全膜和
+支撑 4096 个闭区间核查覆盖。支撑初温上界按接触热阻与支撑热阻
+之和归一。预热允许先经历一个完整周期，保留 240 mW 功率下限
+所保证的热响应直到阶梯结束。elapsed_s 从谷计，total_s 连同
+前一周期。起始相位未知还须另计对齐时间。
+
+At 256 cells the 800 mW plateau comparison needs nine steps,
+112.938 µs rounded up. A trough start excludes confinement
+for 23/65 ramps. Adding the prior period raises this to 26/65,
+with the same 9/13 frequencies represented. At .065 F0 one
+ramp suffices without preheating and two suffice with it.
+The four frequencies .07, .0725, .075 and .08 F0 remain
+unresolved here.
+
+800 mW 平台的比较时限缩至 112.938 µs。预热前后阶梯分别排除
+23/65、26/65，频率都是 9/13。0.07、0.0725、0.075、0.08 F0
+仍未决。仅固定十进数输入，未计实测和材料参数偏差。
