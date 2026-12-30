@@ -2448,3 +2448,31 @@ These bounds exclude feedback changes and strip averaging errors.
 体源峰值和支承衰减控制空间尾项。固定十六条带热源，两个频率的光程
 界从 32 阶起满足 1e−16 m，温度界在 32、64、128 阶均超过 0.01 K，
 256 阶最大 0.001691 K。未含反馈改变与条带平均误差。
+
+### Lateral periodic residual / 横向周期余量
+
+`guided_strip_tail.lateral_bound` compares a truncated center with
+the full periodic thermal map at fixed strip and layer counts. Sum
+the spatial tail for the prescribed power and the pump defect about
+the center propagated by the **full** thermal map. In each layer
+extend the largest strip error density uniformly to the whole face.
+The untruncated thermal impulse response is positive, so this uniform
+DC calculation bounds every strip. Apply the same majorization to
+the optical derivative row sums for a local contraction test. The
+returned path tail still refers only to the original power.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227797526).
+Run `python -I tests/guided_strip_tail.py` and
+`python examples/guided_lateral_bound.py`. At 16 strips, 512 residual
+phases and a 0.01 K radius both 128-mode trials remain unresolved
+despite a pump-only contribution below 1e−8 K. The 256-mode centers
+give bounds of 0.002565 and 0.002546 K. Refining to 512 modes and
+16 temporal orders changes sampled means by 0.000614 and 0.000610 K
+rounded up. The bounds cover all thermal cosine orders and temporal
+harmonics in the local strip model. They exclude rounding and variation
+within each optical cell.
+
+固定条带和光学层数，对给定热源的空间尾界加全热算子传播的泵浦残差。
+逐层用条带最大误差密度铺满口径，以正热核求增益和余量。两频率
+128 阶均未决，256 阶温差界分别为 0.002565、0.002546 K。覆盖模型内
+全部热余弦阶及时间谐波，不含舍入与条带层内变化。光程尾界仍只对固定源。

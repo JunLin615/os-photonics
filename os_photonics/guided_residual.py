@@ -119,9 +119,29 @@ def feedback_bound(*, thermal, power_W, frequency_Hz, bath_K, pump, incident_W, 
     p = np.asarray(power_W, complex)
     # Reuse the passive pump validation independently of the disk arithmetic.
     pump_jacobian(**pump, temperature_K=np.full(p.shape[1], pump["reference_K"]))
-    modes = np.arange(len(p), dtype=float)[:, None]
     g = np.array([thermal_matrix(**thermal, frequency_Hz=j*frequency_Hz)[0] for j in range(len(p))])
     t = np.einsum("ijk,ik->ij", g, p)
+    bounds = _power_defect(pump, t, p, bath_K, incident_W, peak_W, phases, radius_K, pump_strip)
+    if bounds["status"] != "bounded":
+        return bounds
+    defects, derivatives = bounds["power_error_W"], bounds["row_sum_W_K"]
+    # Positive thermal convolution has the DC row sums as L-infinity gains.
+    # The DC top row dominates every point for nonnegative layer inputs.
+    top = thermal_matrix(**thermal, frequency_Hz=0.)[1].real
+    gain, residual = float(top @ derivatives), float(top @ defects)
+    if not np.isfinite([gain, residual]).all():
+        return dict(status="unresolved_disk")
+    ok = gain < 1 and residual <= (1-gain)*radius_K
+    return dict(status="local" if ok else "unresolved", gain=gain, residual_K=residual,
+                power_error_W=np.array(defects), row_sum_W_K=np.array(derivatives),
+                error_K=residual/(1-gain) if ok else None)
+
+
+def _power_defect(pump, t, p, bath_K, incident_W, peak_W, phases, radius_K, pump_strip):
+    """Bound pump power residuals around supplied mean temperature series."""
+    import numpy as np
+
+    modes = np.arange(len(p), dtype=float)[:, None]
     half = np.pi/phases
 
     def series(a):
@@ -170,13 +190,4 @@ def feedback_bound(*, thermal, power_W, frequency_Hz, bath_K, pump, incident_W, 
         sampled = np.fft.fft(nodes, axis=1, norm="forward")
         defects = abs(sampled).sum(axis=1)+tail
 
-    # Positive thermal convolution has the DC row sums as L-infinity gains.
-    # The DC top row dominates every point for nonnegative layer inputs.
-    top = thermal_matrix(**thermal, frequency_Hz=0.)[1].real
-    gain, residual = float(top @ derivatives), float(top @ defects)
-    if not np.isfinite([gain, residual]).all():
-        return dict(status="unresolved_disk")
-    ok = gain < 1 and residual <= (1-gain)*radius_K
-    return dict(status="local" if ok else "unresolved", gain=gain, residual_K=residual,
-                power_error_W=np.array(defects), row_sum_W_K=np.array(derivatives),
-                error_K=residual/(1-gain) if ok else None)
+    return dict(status="bounded", power_error_W=np.asarray(defects), row_sum_W_K=np.asarray(derivatives))
