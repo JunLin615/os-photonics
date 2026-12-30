@@ -560,6 +560,83 @@ T₀ 是非偏振零级透射率。515 nm 时，单独修正第一对级次使 T
 四分之一以下。留出值共用同一修正，只能说明 Ny 敏感性，电子率仍未收敛。
 测试还交换几何与探测轴，并用外介质解析公式核验衰减常数。
 
+## Thin slab mirror control / 薄层镜面对称对照
+
+Run `node tests/crossed.cjs --mirror-receiver` separately. This synthetic
+NA 0.30 axial receiver admits only transmission order (0,0) at both lines.
+It uses the preceding source powers and QE intervals. To reproduce H=5
+from the installed package, run
+
+单独运行上述可选检验。合成轴向接收器 NA 为 0.30，两条谱线都只收透射
+零级，功率与量子效率区间沿用上例。安装后可用下列代码复算 H=5。
+
+```python
+from os_photonics import solve
+rate = [0., 0.]
+for w, power_uW in [(515, 1), (585, 2.85)]:
+    q = dict(task="crossed", wavelength_nm=w, period_nm=720, period_y_nm=480,
+             thickness_nm=90, indices=[[2.3, 1], [1, 1]], mirror_harmonics=5)
+    t = solve(q)["result"]["mirror"]["T0_unpolarized"]
+    print(w, t)
+    for j, qe in enumerate([.15, .17]):
+        rate[j] += power_uW * w * 1e-15 * t * (qe + .0065*(w-500)) / (6.62607015e-34 * 299792458)
+print(rate)
+```
+
+| H | Block / 块维数 | T₀ 515 nm | T₀ 585 nm | Rate / 电子率 (10¹²/s) |
+|---|---|---|---|---|
+| 1 | 5 | 0.51658 | 0.70645 | 4.497–4.642 |
+| 2 | 13 | 0.70215 | 0.64130 | 4.232–4.376 |
+| 3 | 25 | 0.75578 | 0.63647 | 4.238–4.384 |
+| 4 | 41 | 0.76592 | 0.63222 | 4.219–4.365 |
+| 5 | 61 | 0.77196 | 0.63061 | 4.214–4.359 |
+
+H=2→3 moves the lower rate by just 0.14% because the line contributions
+change by +34.41 and −28.51 billion electrons/s. H=2 through 5 and the
+previous corrected Ny=8 finite difference case all miss 4.4×10¹²/s.
+Yet H=5 differs from that case by −0.10312 and +0.03512 in line power
+fraction. The decision agrees here, but neither the line errors nor the
+continuum decision are bounded by the last H increment.
+
+H=2 到 3 时，两条谱线对下限的贡献分别变化 +344.1、−285.1 亿电子/秒，
+合计仅变 0.14%。H=2 至 5 及上节修正后的 Ny=8 差分结果都未达到
+4.4×10¹²/s。H=5 与该差分结果的分谱功率占比仍差 −0.10312、+0.03512。
+最后两阶的差不能界定谱线误差或保证连续问题的判定。
+
+Set integer `mirror_harmonics` from nominal H to 5, alone. The ordinary
+output remains at nominal H, which must cover all propagating orders.
+Use one lossless flat profile with x and y pixel mirrors, zero incidence
+and azimuth, identical exterior indices and default crossed factorization.
+After translating to the mirror axes, the driven tangential component is
+even in both axes and the other is odd in both. A normalized sign sum over
+each orbit reduces each Maxwell block to (H+1)²+H² per polarization.
+A direct Taylor expansion from the axial midpoint matches even and odd
+solutions to the two ports. This changes axial propagation independently
+of the usual doubling algorithm while sharing transverse Fourier operators.
+Reject growing or unresolved series, large port residuals or flux defects.
+Use only for thin layers away from grazing and ill-conditioned resonances.
+
+`mirror_harmonics` 单独设置为常规 H 至 5 的整数。原输出仍按常规 H
+计算，须覆盖所有传播级。限单个无损平层、两个方向都有像素镜面对称、
+正入射、零方位角、两端相同介质和默认 crossed 分解。平移到对称轴后，
+受驱切向分量双偶，另一个分量双奇。按符号归一合并对称级次，每个偏振
+的块维数降至 (H+1)²+H²。沿厚度从中面作泰勒展开，以奇偶解匹配两端，
+独立于常规倍增算法，横向算子仍共用。级数增长过大、未收敛、端口残差
+或通量偏差过大时拒绝。限薄层，避开掠射和病态共振。
+
+In `mirror.channels`, p and s have zero-order complex `r,t` at the two
+slab faces in the usual local basis (reflected p points toward −x).
+Translation leaves these coefficients invariant. R,T sum all open orders,
+T0 is zero-order transmitted power fraction. The optional test compares
+the complex coefficients and total powers at H=1,2 and checks a uniform
+film. `port_residual` is the maximum port equation residual divided by
+the exterior index.
+
+`mirror.channels` 中 p、s 的复数 `r,t` 为前后表面局部基底下的零级振幅
+（反射 p 朝 −x），不受平移影响。R、T 汇总所有传播级，T0 为透射零级
+功率占比。可选测试对比 H=1、2 的复振幅及总功率，另核验均匀膜。
+`port_residual` 为端口方程最大残差除以外部折射率。
+
 ## Attribution on common orders / 同阶对照
 
 ```json
