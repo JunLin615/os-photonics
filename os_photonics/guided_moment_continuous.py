@@ -8,7 +8,7 @@ from .guided_feedback import thermal_matrix
 from .film_loads import _finite
 
 
-def _residual(spec, t, modes):
+def _residual(spec, t, modes, profiles=None):
     import numpy as np
     n = spec["thermal"]["count"]
     samples = spec["phases"]
@@ -29,6 +29,8 @@ def _residual(spec, t, modes):
         kernel = _kernel(spec["thermal"], spec["length_m"], list(range(modes+1)), j*spec["frequency_Hz"])
         source = (drive @ layer.reshape(len(basis.T), -1)).reshape(modes+1, n, -1)
         v = _evaluate(kernel, source, variation)
+        if profiles is not None:
+            profiles.append(v)
         depths.append(abs(basis.T) @ v["temperature_tail_K"])
         differences.append(basis.T @ v["temperature_K"]-t[j])
     factor = np.where(np.arange(len(t)) == 0, 1., 2.)
@@ -133,7 +135,13 @@ def continuous_feedback(*, expansion, radius_K, strip, corrections=0, depth_degr
     status = "local" if ok else "unresolved"
     if lower > (1+gain)*radius_K:
         status = "excluded_radius"
-    info = dict(temperature_rise_K=t) if return_center else {}
+    info = {}
+    if return_center:
+        info["temperature_rise_K"] = t
+        if ok:
+            source = (light[:, None]*derivative).max(axis=0)*residual/(1-gain)
+            source += 4*np.exp(-len(t)*strip)/(-np.expm1(-strip))*level
+            info.update(source_error_W=source, jump_W=jumps, temperature_scale_K=scale)
     return dict(info, status=status, gain=gain, residual_K=residual, residual_floor_K=lower, defects_K=history,
                 temporal_K=temporal, spatial_K=float(spatial.max()), depth_K=float(depth.max()),
                 difference_K=float(difference.max()), error_K=residual/(1-gain) if ok else None)

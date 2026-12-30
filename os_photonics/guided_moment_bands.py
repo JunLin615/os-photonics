@@ -55,6 +55,12 @@ def feedback_bands(*, coating, mechanics, samples, orders, midpoints, strips=Non
     test = moment_feedback(**settings, modal_errors=True)
     if test["status"] != "local":
         return dict(status="unresolved_feedback", feedback=test)
+    return _read(test, settings, coating, mechanics, samples, orders, midpoints, strips)
+
+
+def _read(test, settings, coating, mechanics, samples, orders, midpoints, strips,
+          extra_peak=0., extra_rms=0., extra_motion=0.):
+    import numpy as np
     row = test["cycle"]
     coeff = row["cosine_K"]
     thermal = settings["thermal"]
@@ -68,7 +74,7 @@ def feedback_bands(*, coating, mechanics, samples, orders, midpoints, strips=Non
     temporal = np.where(np.arange(len(coeff)) == 0, 1., 2.)
     spatial = np.where(np.arange(coeff.shape[2]) == 0, 1., .5)
     temperature = test["temperature_error_K"]
-    peak = temporal @ temperature.sum(axis=2)
+    peak = temporal @ temperature.sum(axis=2)+extra_peak
     if strips is not None:
         # Even reflection supplies the neighboring midpoint outside
         # each endpoint, so linear interpolation covers the entire span.
@@ -86,7 +92,7 @@ def feedback_bands(*, coating, mechanics, samples, orders, midpoints, strips=Non
     except ArithmeticError:
         return dict(status="unresolved_disk")
     # Discrete cosine and temporal harmonics are orthogonal on these grids.
-    rms = np.sqrt(np.einsum("f,fjm,m->j", temporal, temperature**2, spatial))
+    rms = np.sqrt(np.einsum("f,fjm,m->j", temporal, temperature**2, spatial))+extra_rms
     index = derivative @ rms
     wave = 2*np.pi*1e9/coating["wavelength_nm"]
     paths = wave*_opd_modes(thermal, length, frequency, row["support_W"], **mechanics)
@@ -97,6 +103,7 @@ def feedback_bands(*, coating, mechanics, samples, orders, midpoints, strips=Non
     out = dict(status="bounded", temperature_rms_K=rms, index_error=index)
     for label, prefix, count in (("local", "", len(spatial)), ("common", "common_", 1)):
         motion = np.sqrt(temporal @ (path_error[:, :count]**2) @ spatial[:count])
+        motion += extra_motion
         phase = min(2., temporal @ abs(paths[:, :count]).sum(axis=1))
         error = motion+index*np.array([1., phase])
         if strips is not None:
