@@ -62,3 +62,38 @@ the torque cap on 17/18. Improving volume fractions alone looks insufficient.
 差对力矩的影响远小于格点采样误差。留出方向六例中修正后仅一例力矩达标，
 四例力方向正确，联合判据无一通过。历史体素自旋力矩 0/24、等价旋转和
 六七格反号、独立的 488 nm 振幅 2/10 均保留。没有新增实测验证。
+
+## Integrating reconstructed densities / 连续密度积分
+
+Run `python -I tests/ball_spectrum.py` and
+`OPENBLAS_NUM_THREADS=1 python benchmarks/graded_spectrum.py` after installation.
+[Prospective protocol](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8224363210).
+Use `os_photonics.ball_spectrum.spectrum` with N×3 interior points in nm,
+radius in nm, N positive weights, N×B complex densities, M×3 wavevectors
+in radians/nm and total degree 0–10. Returns M×B integrals and the weighted
+design condition number. The sphere is centered at zero. The polynomial
+fit is global. Check sensitivity to degree and sampling before using it
+across jumps. The implementation rejects deficient rank or condition above
+1e8. This numerical guard supplies no error bound.
+
+For u = r/R, q = kR, the unit ball transform is 4π j₁(|q|)/|q|.
+Apply i∂/∂q for each factor of u. Each unpaired derivative brings down
+−i q and advances the spherical Bessel ratio jₙ(t)/tⁿ to order n+1.
+Same-axis pairs differentiate a q factor. Multiply by R³ to integrate
+the fitted physical density. The test checks all monomials through degree
+six by independent product quadrature. The benchmark fits (ε−1)E/(4π),
+projects transverse radiation and uses azimuthal FFTs. Local heat retains
+the original site rule. Check net_minus_heat_W for inconsistency.
+
+On corrected voxel fields the primary sixth-degree model recovered force
+signs on 18/18 previous and 6/6 new [2,−3,1] cases. All 24 met the force
+and non-target absolute caps. No torque, inward power or joint pass.
+Peak torque error was 9.54e−30 N m. Degree four got 14/18 and 5/6 signs,
+also zero torque passes. All angular comparisons resolved. With continuous
+field samples, degree six still failed every torque cap. The signs alone
+do not establish transfer accuracy.
+
+用体积加权拟合球内极化密度，解析积分各单项式的傅里叶变换，再以角向
+离散变换计算通量。要求波矢单位为弧度每纳米，返回积分单位为密度乘立方
+纳米及加权矩阵条件数。六次拟合在原 18 例及新留出 6 例均恢复力方向，
+但修正内场或连续内场采样的力矩均为 0/24，不能据此判定整体精度。

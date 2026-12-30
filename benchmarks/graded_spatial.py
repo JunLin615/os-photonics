@@ -64,6 +64,10 @@ def record(moments, frame, heat, ref):
 
     y, result = flux(20)
     shift = y-flux(12)[0]
+    return score(y, shift, result["power_W"], heat, ref)
+
+
+def score(y, shift, modes, heat, ref):
     delta = y-ref
     absolute = abs(delta) <= CAP
     signs = np.where(np.minimum(abs(y[:2]), abs(ref[:2])) <= SHIFT[:2], 0,
@@ -72,11 +76,11 @@ def record(moments, frame, heat, ref):
     joint = resolved and absolute.all() and (signs == 1).all() and (
         abs(delta[:3]) <= .05*abs(ref[:3])).all()
     return dict(values=y.tolist(), residual=delta.tolist(), shift=shift.tolist(),
-                heat_W=heat, mode_W=result["power_W"], absolute=absolute.tolist(),
+                heat_W=heat, mode_W=modes, absolute=absolute.tolist(),
                 signs=signs.tolist(), resolved=resolved, joint=bool(joint))
 
 
-def trial(run, n, d, axis, transverse):
+def prepare(run, n, d, axis, transverse):
     z = np.array(axis)/np.linalg.norm(axis)
     x = np.array(transverse)/np.linalg.norm(transverse)
     frame = np.stack([x, np.cross(z, x), z])
@@ -100,8 +104,15 @@ def trial(run, n, d, axis, transverse):
     sphere["site_indices"] = [dict(ijk=s["ijk"], n=v) for s, v in zip(sites, indices)]
     eps = np.array([complex(*v)**2 for v in indices])
     field = sample(points@frame.T, d)@frame
-    v = independent(n, sites)
     u = np.array([s["material_volume_nm3"] for s in sites])
+
+    return frame, ref, shift, sphere, solve, sites, points, eps, field, u
+
+
+def trial(run, n, d, axis, transverse):
+    frame, ref, shift, sphere, solve, sites, points, eps, field, u = prepare(
+        run, n, d, axis, transverse)
+    v = independent(n, sites)
 
     def project(vol):
         p = field*(vol*(eps-1)/(4*pi))[:, None]
