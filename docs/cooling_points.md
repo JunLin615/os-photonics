@@ -533,3 +533,24 @@ per interval at order 40 are consistent throughout.
 
 相对半径 1% 时，单段有两项未决，十六段后 14 项达标，
 10 项有分离见证。相对半径万分之一与百万分之一均全数达标。
+
+### Transferring stored witnesses / 复用留出见证
+
+Run `python examples/heat_multigate.py pairs.jsonl < inscribed.jsonl`
+using the unedited heat_material_pairs output from the same source.
+Indices refer to its parameters array in each truth record. No
+parameters are refitted. Q retains its training clock. P, R and S
+use the independent nominal clock with the same source and materials.
+Pulse rows for R and S are in PROTOCOLS, times in units of C L²/k
+using nominal values. The output compares order 56 readings including
+tail and rounding allowances.
+
+The original P gaps reproduce exactly here. The remaining 12 Q
+readings now have separating witnesses at gate index 2 and original
+receiver indices 10 and 11. Of 216 values per new protocol, 108 R
+and 84 S have separating pairs. Absence of such a pair alone gives
+no upper bound on the full range.
+
+六组真值保持同一批拟合见证，Q 最后两列末门均有严格分离。
+独立时标新协议 R 和留出 S 各有 108 与 84 个分离见证。
+未找到见证不等于满足精度要求，需另求外界。
