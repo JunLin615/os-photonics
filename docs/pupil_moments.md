@@ -486,3 +486,43 @@ with eight subdivisions, [.14197,.84534] and [−.35338,.28589] mW
 cover the two references. Only one sign resolves. Neither meets
 the .1 mW width budget.
 全角合成复算八分时两例均覆盖参考，只有一例判号，均超 .1 mW。
+
+### Angular transfer of a finite tail / 有限带宽的角度传递
+
+```sh
+python -I tests/pupil_finite.py
+python benchmarks/pupil_finite.py
+python benchmarks/pupil_finite.py --export | python -I -m os_photonics.pupil_radiometry
+```
+
+With finite outside bands retain the wavelength and density arrays
+and omit response_W. The default outside_segments=null uses the
+whole support envelope for each band. For a positive integer n,
+divide each knot interval into n equal parts and weight each power
+envelope by the exact trapezoidal mass. Compute the envelope over
+both s and p before averaging so the outside polarization may vary
+with wavelength. The detector and guard must remain calibrated for
+that illumination. The pupil, common stop and known power density
+assumptions still apply.
+
+有限带外谱保留波长与功率密度数组，省去 response_W。默认
+outside_segments=null 时整带取包络。给定正整数 n 时，每个结点间隔
+等分为 n 段，按梯形精确面积加权各段功率包络。先对两偏振取包络再
+平均，允许带外偏振随波长改变。探测器与独立监控须适用于这些照明条件，
+仍假定共用瞳面、光阑和给定功率谱形。
+
+The [synthetic study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227059299)
+keeps the same counts and quadratic core transfer for each row.
+All residuals in mW cover the two independent references. Only one
+sign resolves. All widths exceed .1 mW. The lower endpoint's outside
+contribution falls in magnitude from .4225 to .0361 mW in the first
+case and 1.6763 to .1448 mW in the second.
+合成对照固定计数与二阶带内传递。余量均覆盖参考，仅一项判号，
+宽度全部超限。下界分解中带外项绝对值分别从 .4225、1.6763 mW
+降至 .0361、.1448 mW。
+
+| Segments / 段数 | .05% tail (mW) | .2% tail (mW) |
+|---|---:|---:|
+| Whole / 整带 | [−.27236,.87041] | [−2.21767,.36226] |
+| 4 | [−.11675,.87041] | [−1.47255,.36226] |
+| 16 | [.08061,.84224] | [−.61743,.27834] |
