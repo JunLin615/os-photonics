@@ -33,3 +33,17 @@ except ValueError:
     pass
 else:
     raise AssertionError("missing combined allocation")
+
+# An independently shared annular transfer cannot use the visible calibration.
+ring_keys = ("forward","backward","annuli_deg","ramps","legendre","annular_power","field_margin")
+ring = dict(alpha=raw["alpha"],**{k:raw[k] for k in ring_keys})
+full = dict(args,annuli=[ring],gain_radius=.001,annular_radius=0.)
+direct = compare(**full)
+assert direct["scores"]["annular"]["signed_lower"]>1e-4
+assert len(direct["annuli"][0])==2
+try:
+    compare(**dict(full,alpha=.014))
+except ValueError:
+    pass
+else:
+    raise AssertionError("missing annular allocation")

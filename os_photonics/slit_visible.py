@@ -7,7 +7,8 @@ from .complex_gain import _real
 from .slit_counter import calibrate,cycle
 from .slit_common import _bound
 from .slit_family import _basis,_coefficients
-from .slit_pole_ports import mask_bounds
+from .slit_pole_ports import mask_bounds,_pole,_energy
+from .slit_annuli import _basis as annular_basis,_geometry
 from .slit_reference import _disk
 from .slit_response_matrix import _operator,calibrate_pixels
 
@@ -84,12 +85,53 @@ def _planes(scan,report,j,directions,gain_radius,error):
             yield ((w*(y-c)).real-abs(w)*width,(w*r).real,w*d,("gain",-gain_radius*w*y))
 
 
-def compare(*,family,scans,alpha,matched,error,gain_radius,phases=32):
+def _annular(scan,report,directions,radius,error,*,forward,backward,annuli_deg,ramps,
+             legendre,annular_power,field_margin,alpha,annular_edge_deg=((0,0),(0,0))):
+    """Coherent annular means in pilot units, retaining one sample transfer."""
+    order = len(report["terms"])
+    source = scan["source"]
+    risk = alpha/(4*(5+len(legendre)))
+    if (not 1e-12<=risk<1 or not 0<=len(legendre)<=63 or _real(field_margin)<0
+            or len(annuli_deg)!=2 or len(annular_edge_deg)!=2):
+        raise ValueError("invalid annular geometry, margin or risk")
+    planes = []
+    disks = []
+    for j,(key,port) in enumerate((("forward",forward),("backward",backward))):
+        field = _pole(port,risk,source,True)
+        if field is None:
+            return None
+        field["radius"] += field_margin
+        series = [_pole(dict(port,signal=p[key]),risk,source,True) for p in [ramps,*legendre]]
+        meter = _energy(port,annular_power[key],risk,source,series)
+        if meter["status"]!="bounded":
+            return None
+        response = annular_basis(order,annuli_deg[j],(-1)**j,series,meter["energy"][1])
+        if response is None:
+            return None
+        B,E = response
+        shift = _geometry(annuli_deg[j],annular_edge_deg[j],meter["l1"])
+        costs = [e+m*m*shift for m,e in enumerate(E)]
+        c,r,d,e = _pixel(report,B,costs,1+meter["l1"],0,complex(*scan["drive"]["center"]),
+                         scan["drive"]["radius"])
+        # Observed = (1+transfer) * (model + discrepancy).
+        width = field["radius"]+(1+radius)*(e+error)+radius*(abs(r)+abs(d))
+        y = complex(*field["center"])
+        for w in directions:
+            planes.append(((w*(y-c)).real-abs(w)*width,(w*r).real,w*d,("annulus",radius*w*c)))
+        disks.append(dict(observed=field,moments=series,energy=meter))
+    return planes,disks
+
+
+def compare(*,family,scans,alpha,matched,error,gain_radius,phases=32,annuli=None,annular_radius=None):
     """One fixed specimen and gain across all scans. No force or pole data."""
     if not isinstance(scans,list) or not scans or type(phases) is not int or phases<4:
         raise ValueError("require nonempty pixel scans and at least four phases")
+    if (annuli is None)!=(annular_radius is None) or (annuli is not None and
+            (len(annuli)!=len(scans) or not 0<=_real(annular_radius)<1)):
+        raise ValueError("require a transfer radius and one annular pair per scan")
+    extra = sum(_real(a["alpha"]) for a in annuli) if annuli is not None else 0
     if (not 0<_real(alpha)<1 or _real(error)<0 or not 0<=_real(gain_radius)<1 or
-            _real(family["alpha"])+sum(_real(s["alpha"]) for s in scans)>_real(alpha)):
+            extra+_real(family["alpha"])+sum(_real(s["alpha"]) for s in scans)>_real(alpha)):
         raise ValueError("invalid risk, gain or discrepancy")
     config = family["slit"]["receiver"]
     study = config["study"]
@@ -110,6 +152,18 @@ def compare(*,family,scans,alpha,matched,error,gain_radius,phases=32):
     b,p,u,v = plane
     scores = dict(S1=_bound(one,phases),S2=_bound(two,phases),both=_bound(one+two,phases),
                   joint=_bound(one+two+[(b,p,complex(u,v))],phases))
+    if annuli is not None:
+        ring = []
+        base["annuli"] = []
+        for scan,case in zip(rows,annuli):
+            result = _annular(scan,report,directions,annular_radius,error,**case)
+            if result is None:
+                return dict(base,status="unresolved",reason="require bounded annular calibration",
+                            scores=scores)
+            ring.extend(result[0])
+            base["annuli"].append(result[1])
+        scores.update(annular=_bound(ring,phases),detectors=_bound(one+two+ring,phases),
+                      all=_bound(one+two+ring+[(b,p,complex(u,v))],phases))
     excluded = any(r["status"]=="excluded" for r in scores.values())
     return dict(base,status="excluded" if excluded else "unresolved",scores=scores)
 
