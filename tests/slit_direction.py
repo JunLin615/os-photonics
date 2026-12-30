@@ -19,3 +19,17 @@ for counter in ([0,0],[.2,-.7],[-1,.3],[0,-1]):
     lo,hi = trial["conditional_N"]
     a,b = trial["prior_N"]
     assert a-1e-34<=lo<=hi<=b+1e-34
+
+from math import cos,sin,radians
+assert interval(**q,common_phase_deg=.01)["sign"]=="negative"
+assert interval(**q,common_phase_deg=.1)["sign"]=="unresolved"
+for phase in (-.1,15,90):
+    t = radians(phase)
+    out = solve(dict(model,counter=dict(amplitude=[-sin(t),cos(t)])))["result"]["standing"]
+    assert abs(out["longitudinal_N"]-r["center_N"]*cos(t))<1e-30
+try:
+    interval(**dict(q,counter=[1,0]),common_phase_deg=.1)
+except ValueError:
+    pass
+else:
+    raise AssertionError("unexpected phase normalization")

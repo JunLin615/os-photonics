@@ -834,3 +834,31 @@ Independent sampled force deviations from the affine model reach
 保留多极余项。未使用力读数。只共用指向时，±i 照明下 90° 的四个复分量
 即可使此均匀球族的条件轴力上界为负。各角独立标定时仍跨零。权重来自
 事后分析。条件界不能保证存在相容候选，也不能推广到任意径向分布。
+
+### Common counter-beam phase / 反向光共用零偏
+
+In slit_direction supply common_phase_deg from 0 to 90. A positive
+limit requires the force counter to be +i or −i. Each slit counter and
+the force counter acquire the same phase error. At equal intensities
+only Im(counter) contributes to the signed extinction and axial first
+moment. Multiply the nominal force by the cosine of the error. For
+amplitudes, sum the projected phase derivatives of the reversed beam
+before charging the phase interval. Bound the exponential remainder
+by half the squared phase in radians. Include its first-order change
+times the entire reverse-field variation including differential errors.
+phase_cost reports the amount charged to the projection.
+
+[Registered numerical test](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8223365347)
+with `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python benchmarks/slit_phase.py`.
+With fixed 90° weights, nominal upper forces for ±0.001°, ±0.01° and
+±0.1° are −1.048e−23, −6.978e−24 and +2.853e−23 N. The last interval
+crosses zero. With ±0.01° allowed, independent synthetic observations
+at +0.005° and −0.007° yield upper forces −5.204e−24 and −9.461e−24 N.
+Both have uniform witnesses when replayed at the generating offset,
+with amplitude solver differences below 1.23e−11. This checks existence.
+The bound itself receives no generating offset.
+
+允许所有反向光共用有界相位零偏。力读出要求标称反向振幅为 ±i。
+保持四个投影权重，±0.01° 预算下两组新合成振幅均能限制指定均匀球族
+的力方向，且另有相容见证。±0.1° 预算下标称读数仍未决。未包含相对
+光强漂移或实测标定。
