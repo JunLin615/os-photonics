@@ -121,3 +121,24 @@ It does not bound nonlinear film reflectance from their component limits.
 0–0.495497 之间。增加第一轴标定后，留出预测范围缩至
 0.098753–0.099347。即使已知最小二乘解，预测区间仍可能比单条观测
 误差宽。安装检查将各端点代回复介电常数的实部、虚部。
+
+### Signed cross observations / 带符号交叉观测
+
+Within projected_epsilon, an optional real field_axis v changes a row
+to uᵀ εᵣ v, with u from projection. Both lab vectors are normalized.
+The background is ε∞ u·v. Each line contributes (u·aⱼ)(v·aⱼ) χⱼ.
+An off-diagonal imaginary component may be negative in a passive
+material. Nonnegative strength caps are taken only from inequalities
+with a nonnegative normal. Without such caps the auxiliary bounds can
+be unresolved even when a fit succeeds. Exchanging the two axes is
+equivalent here because this model is reciprocal.
+
+用下列行替换 directional_fit.json 的第三条观测，保留原留出行。
+对应 −εₓᵧ，虚部 −0.3 等于 −(0.08−0.02)/(2×0.1)。
+若忽略方向改成 +0.3，两项强度交换，留出不通过。两个假设的
+法向交叉偏振反射功率相同，复振幅符号相反。不能从强度读数
+凭空赋予符号。
+
+```json
+{"wavelength_nm":550,"projection":[-1,0,0],"epsilon":[0,-0.3],"sigma":[0.0001,0.0001],"split":"fit","field_axis":[0,1,0]}
+```
