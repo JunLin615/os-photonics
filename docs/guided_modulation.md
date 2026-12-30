@@ -6827,3 +6827,28 @@ in status at 160 bits. No inferred material or acquisition tolerances.
 未决。.04 F0 六门未增加舍入时六种光学半宽均排除温区保持，增加
 1000 ns 与 1000 µW 后仅 [0,0]、[100,100] 排除。[1000,100] 比较
 19.91700 K，仍未决。160 位留出复核四项一致。均为合成假设。
+
+### Thermal regrouping / 相同功率分段的热推进
+
+[Protocol 13S](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8236050671).
+Run `python -I tests/guided_trace_refine.py`, and pipe the 13R output into
+`python -I examples/guided_trace_refine.py`. For a standalone example use
+`python -I -m os_photonics.guided_trace_refine --example | python -I -m os_photonics.guided_trace_refine`.
+The Python function refine takes a guided_trace_report case and an
+integer factor. The shorter step must be exactly representable and the
+factor must divide the original number of power subdivisions. Recompute
+both reports and check identical compatibility results and exact recovery
+of each old step minimum by grouping finer minima. Incompatible data and
+missing numerical dependencies cannot yield a refined exit claim.
+
+For 13R with 1000 ns and 1000 µW, keep all 384 power subintervals
+and change the grouping from 24×16 to 48×8. The four unresolved cases
+now exclude confinement through 158.114 µs. For [0,0], [100,100] and
+[1000,100] the refined time is at most 154.820 µs. Both held 160-bit
+repeats agree. Time limits rounded up. The 24-step results are retained.
+
+保持 384 个功率小段与原始门不变，从 24×16 改为 48×8。
+逐项确认共用历程核对结果相同且原步下界等于对应细步最小值。
+13R 的 1000 ns 与 1000 µW 四个未决项现均排除保持 158.114 微秒。
+[0,0]、[100,100]、[1000,100] 的细档时间上限为 154.820 微秒。
+上限均向上取整，两个 160 位留出复核一致。旧 24 步结果保留。
