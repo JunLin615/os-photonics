@@ -2356,3 +2356,33 @@ apply to cell means in the finite heat network and exclude rounding.
 九项均满足含 0.01 K 半径的温区，最大连线余量 0.001393 K，但三档
 局部检验仅过 0、1、3 项。细档温差界最大 0.005865 K。仍不含舍入及
 空间误差，600 mW 低频 60% 仍未决。
+
+### Lateral feedback / 横向热反馈
+
+`guided_lateral.strip_response` maps watts per strip and layer to mean
+temperature rises. Strips of equal x width span y. Project both the
+uniform generation and the readout onto insulated cosine modes up to
+the stated inclusive index, then solve through thickness separately
+for each mode. `lateral_cycle` iterates the pump at each strip mean,
+starting at the bath. Give DC and cosine amplitude in watts per strip.
+Set `modes=0` to impose a common temperature, or `independent=True`
+to remove inter-strip diffusion. Temperature checks cover sampled
+iterations and the final retained series of cell means. The optical
+model uses local normal incidence without lateral optical propagation.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227639199).
+Run `python -I tests/guided_lateral.py` and `python examples/guided_lateral.py`.
+Reciprocity, rectangular loads, the uniform limit and reflection symmetry
+check the construction. At 200 mW, 20%, 0.1 F0 and 3:1 left/right
+illumination, 4/8/16 strips with 32/64/128 modes each meet 0.5% plus
+1e−10 W in four of four first and second order absorbed sums and
+differences against 16 strips and 256 modes. Uniform illumination,
+common temperature and independent columns each meet 1% plus 1e−10 W
+in zero of four. The final mean temperature envelopes for coupled
+and independent cases reach 305.748 K and 307.424 K rounded up.
+The 600 mW cases leave the permitted range.
+
+沿 x 等宽分条，每条沿 y 均匀。绝热侧壁余弦展开同时投影热源与均温读出，
+以各层均温更新局部正入射吸热。200 mW、20%、0.1 F0、左右功率 3:1，
+三组网格的一二阶吸热和与差各过 4/4，均匀照明、统一温度及独立列近似
+各过 0/4。600 mW 均越温区未决。仅核层均温，未计横向光波传播。
