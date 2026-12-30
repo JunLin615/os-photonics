@@ -83,3 +83,35 @@ except ValueError:
 else:
     raise AssertionError("ignored known p power")
 print(json.dumps(limits))
+
+# Incoherent packets, one common normalized source state. The second
+# analyzer is at 45 degrees in the source's linear basis.
+shared = dict(source="synthetic basis transport",p_axes=[[1,0,0],[0,1,0]])
+request = dict(rays=packets,shared_stokes=shared,p_fraction=[.5,.5])
+coupled = powercells.read(ideal,**request)
+for k,tag in enumerate(("lower","upper")):
+    q,u,v = coupled[tag+"_stokes"]
+    assert abs(.6*q+.4*u)<1e-12 and abs(math.hypot(q,u,v)-1)<1e-12
+    assert abs(coupled["T_W"][k]-(.5+.24*q-.12*u))<1e-12
+    assert abs(coupled["T_W"][k]-(.5+(2*k-1)*.168/math.sqrt(.52)))<1e-12
+    assert abs(sum(coupled[tag+"_p_W"])-.5)<1e-12
+for radius in (0.,.5,1.):
+    r = powercells.read(ideal,packets,shared_stokes=dict(shared,degree_max=radius))
+    assert abs(r["T_W"][1]-.5-radius*math.hypot(.24,.12))<1e-12
+aligned = dict(shared,p_axes=[[1,0,0],[1,0,0]])
+same = powercells.read(ideal,packets,p_fraction=[.5,.5],shared_stokes=aligned)
+assert max(abs(v-.5) for v in same["T_W"])<1e-12
+for invalid in (shared,dict(shared,p_axes=[[0,0,0],[1,0,0]])):
+    try:
+        powercells.read(ideal,packets,p_fraction=[1.,1.],shared_stokes=invalid)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("impossible shared polarization")
+with TemporaryDirectory() as tmp:
+    target = Path(tmp)/"shared.json"
+    target.write_text(json.dumps(ideal),encoding="utf8")
+    raw = subprocess.check_output([sys.executable,"-I",powercells.__file__,str(target)],
+                                  input=json.dumps(request),text=True)
+    assert json.loads(raw)==coupled
+print("Shared Stokes",coupled["T_W"])

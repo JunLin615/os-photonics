@@ -89,3 +89,42 @@ touching gaps before applying any budget, not an inferred missing fraction.
 0.5 W，可行范围为 0.22–0.78 W。分别在每条谱线上平分 s 和 p
 会得到 0.5 W，漏掉两端。极值对应的各线 p 功率为 [0.1,0.4] W
 和 [0.5,0] W。已知 p 入射超过预算时拒绝计算。
+
+## Common source polarization / 共用入射偏振态
+
+Optional `shared_stokes` applies to an all-unknown packet list. Example
+for two rays in Python or in the standalone reader's request object
+
+```json
+{"source":"synthetic source basis transport","degree_max":1,
+ "p_axes":[[1,0,0],[0,1,0]]}
+```
+
+All packets have the same normalized Stokes vector S=(Q,U,V) in one
+source basis. Q is x minus y power, U is +45° minus −45°, V uses
+(x+i y)/√2 as positive, all divided by total power. State the basis
+and transport provenance in source. Give each packet a unit Stokes
+analyzer a for local p pulled back to that basis, constant throughout
+the packet. Its p fraction is (1+a·S)/2. A linear p axis at angle β
+has a=(cos 2β,sin 2β,0). This assumes known lossless polarization
+transport and state-independent ray weights. Common polarization
+does not imply coherence. Omit the model when these assumptions fail.
+
+Each endpoint merit is affine in S. Optimize over the ball of radius
+degree_max (default 1). If p_fraction cuts off the extremum, project
+the gradient onto the active plane and maximize along that disk.
+The common constraint concerns total local p power as before.
+lower_stokes and upper_stokes correspond to merit and the enclosing
+cell endpoints. They do not guarantee one realizable coating at all
+wavelengths. Floating-point results have no directed rounding.
+
+Run `python examples/oxide_rays.py`. In the synthetic two-line case
+above, T in watts is 0.5+0.24Q−0.12U. A total p fraction 0.5 imposes
+0.6Q+0.4U=0. The shared-state interval is 0.267026–0.732974 W.
+For identical p axes that interval collapses to 0.5 W. Without the
+shared-state assumption the earlier 0.22–0.78 W remains applicable.
+
+共用归一化入射偏振态时，每条光线在局部 p 基上的投影仍可不同。
+须提供同一源基下的分析向量和来源，线偏振实际旋角在斯托克斯平面
+对应两倍角。合成示例分别核对共用状态、相同分析轴、偏振度上限
+和互相矛盾的总功率约束。不得由一条总功率记录推定共用偏振态。
