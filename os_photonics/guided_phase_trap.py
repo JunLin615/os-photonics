@@ -64,7 +64,7 @@ def _variation(coeff, phases):
     return 2*np.pi/phases*(np.arange(len(coeff)) @ abs(coeff))
 
 
-def _audit(data, q, low, high, sensitivity, phases):
+def _audit(data, q, low, high, sensitivity, phases, *, details=False):
     import numpy as np
     mean, peak = data["incident_W"], data["peak_W"]
     # Multiply by the drive without circular wraparound, retaining order+1.
@@ -98,19 +98,27 @@ def _audit(data, q, low, high, sensitivity, phases):
     lower = np.minimum(low_edge[:-1], low_edge[1:])
     upper = np.maximum(high_edge[:-1], high_edge[1:])
     margin = np.minimum(lower-a, z-upper)
-    return dict(residual_K=float(residual), sampled_margin_K=float(min(margin)),
+    row = dict(residual_K=float(residual), sampled_margin_K=float(min(margin)),
                 inner_margin_K=float(min(margin-slack)), front_K=float(high_edge[0]),
                 phase_error_K=float(delta[0]), sample_radius_K=float(width))
+
+    if details:
+        return row, err, temps, slack
+    return row
+
+
+def _setup(data, cells, phases, order, samples):
+    if (not all(type(v) is int and v > 0 for v in (cells, phases, order, samples, data["segments"]))
+            or cells % data["segments"] or phases <= 2*(order+1) or samples <= 2*order
+            or data["frequency_Hz"] <= 0):
+        raise ValueError("need aligned depth cells and resolved harmonic orders at positive frequency")
+    return depth_trap(**data)
 
 
 def phase_trap(*, cells, phases, order, samples, **data):
     """Apply contraction to a projected thermal map, checking projection separately."""
     import numpy as np
-    if (not all(type(v) is int and v > 0 for v in (cells, phases, order, samples, data["segments"]))
-            or cells % data["segments"] or phases <= 2*(order+1) or samples <= 2*order
-            or data["frequency_Hz"] <= 0):
-        raise ValueError("need aligned depth cells and resolved harmonic orders at positive frequency")
-    box = depth_trap(**data)
+    box = _setup(data, cells, phases, order, samples)
     if "image" not in box:
         return dict(status=box["status"], stage="depth", depth=box)
     ratio = float(box["image"]["ratio"])
