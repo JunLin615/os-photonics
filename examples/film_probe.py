@@ -4,6 +4,7 @@ from os_physics import solve
 from os_photonics import session
 from os_photonics.film_loads import film_loads
 from os_photonics.film_probe import film_probe
+from os_photonics.pupil_overlap import pupil_difference
 from os_photonics.triangle_pupil import pupil_rule, triangle_pupil
 
 
@@ -87,7 +88,83 @@ def separate(run, args, wave, common, reference, previous):
     return quadrature, field, difference(analytic), paths, change
 
 
+def crossed():
+    # Opposite diagonal creases |x-y| and |x+y-1| on the unit square.
+    a = dict(nodes_m=[[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]],
+             triangles=[[0, 1, 2], [0, 2, 3]], observe=list(range(4)), opd_m=[0, 1, 0, 1])
+    b = dict(a, triangles=[[0, 1, 3], [1, 3, 2]], opd_m=[1, 0, 1, 0])
+    full = pupil_difference(a, b)
+    assert full["status"] == "full" and full["common_m2"] == 1
+    assert abs(full["difference"]["plane_removed_rms_m"]-sqrt(1/6)) < 1e-14
+    def shift(dx):
+        moved = dict(b, nodes_m=[[x+dx, y, z] for x, y, z in b["nodes_m"]])
+        return pupil_difference(a, moved)
+    half = shift(.5)
+    assert half["status"] == "partial" and half["common_m2"] == .5
+    assert half["a"]["uncovered_by_face_m2"] == [.125, .375]
+    assert half["b"]["uncovered_m2"] == .5
+    assert abs(half["difference"]["rms_m"]-.25) < 1e-14
+    empty = shift(1)
+    assert empty["status"] == "disjoint" and empty["difference"] is None
+    # Only one pupil is missing coverage. The affine difference x+2y
+    # has its area mean at the centroid (1/3,1/3) of the common half.
+    small = dict(b, triangles=[[0, 1, 3]], opd_m=[0, 1, 3, 2])
+    partial = pupil_difference(small, dict(a, opd_m=[0]*4))
+    assert partial["status"] == "partial" and not partial["a"]["uncovered_faces"]
+    assert partial["b"]["uncovered_m2"] == .5
+    assert abs(partial["difference"]["piston_m"]-1) < 1e-14
+    gx, gy = partial["difference"]["gradient"]
+    assert hypot(gx-1, gy-2) < 1e-14
+    assert shift(2**-40)["status"] == "partial"
+    # Detect a local overlap even though total input areas match.
+    try:
+        pupil_difference(a, dict(b, triangles=[[0, 1, 2], [0, 1, 3]]))
+    except ValueError as exc:
+        assert "overlap within b" in str(exc)
+    else:
+        raise AssertionError("accepted overlapping triangles")
+
+
+def nonmatching(run, fine_args, fine_result):
+    def field(model, result):
+        return dict(nodes_m=model["structure"]["nodes_m"], triangles=model["triangles"],
+                    observe=model["observe"], opd_m=result["wavefront"]["joint"]["opd_m"])
+    patches, args = fixture(3)
+    loads = film_loads(source="synthetic checkerboard", patches=patches, run=run)
+    a = field(args, film_probe(loads, **args, run=run))
+    b = field(fine_args, fine_result)
+    report = pupil_difference(a, b)
+    assert report["status"] == "full"
+    difference = report["difference"]
+    # Independent Physics clipping and positive three-point quadrature.
+    # Reverse B only to match the opposing-face overlap convention.
+    def compact(pupil, sign):
+        ids = {node: i for i, node in enumerate(pupil["observe"])}
+        return dict(nodes_m=[pupil["nodes_m"][i] for i in ids],
+                    triangles=[[ids[i] for i in face[::sign]] for face in pupil["triangles"]])
+    left, right = compact(a, 1), compact(b, -1)
+    common = solve(dict(kind="overlap", frame="bench", a=left, b=right, samples=True))
+    assert isclose(common["area_m2"], report["common_m2"], rel_tol=1e-12)
+    points, weights, displacements = [], [], []
+    for sample in common["samples"]:
+        ia = left["triangles"][sample["a_face"]]
+        ib = right["triangles"][sample["b_face"]]
+        for u, v in zip(sample["a_shape"], sample["b_shape"]):
+            pa = fsum(a["opd_m"][i]*w for i, w in zip(ia, u))
+            pb = fsum(b["opd_m"][i]*w for i, w in zip(ib, v))
+            points.append([fsum(left["nodes_m"][i][j]*w for i, w in zip(ia, u)) for j in range(3)])
+            weights.append(sample["weight_m2"])
+            displacements.append([0, 0, (pa-pb)/2])
+    wave = run(dict(task="wavefront", source="nonmatching synthetic grids", frame="bench",
+                    wavelength_nm=633, points_m=points, area_m2=weights,
+                    displacement_m=displacements))["result"]
+    assert abs(hypot(wave["piston_m"], wave["piston_removed"]["rms_m"])-difference["rms_m"]) < 1e-23
+    assert abs(wave["plane_removed"]["rms_m"]-difference["plane_removed_rms_m"]) < 1e-23
+    print("3 vs 4, overlap m2", report["common_m2"], "OPD difference", difference)
+
+
 if __name__ == "__main__":
+    crossed()
     crease()
     # Opaque-limit normal-incidence reflectance |(1-n)/(1+n)|² = 1/2.
     # For a 1 W tile, area-averaged double-pass OPD. Positive is into the support.
@@ -140,6 +217,7 @@ if __name__ == "__main__":
                 assert error < coarse/50
                 assert error > 1e-14
 
+        nonmatching(run, args, report)
         for wrong in (dict(loads, target_normals=[[0, 0, 1]]*len(patches)),
                       dict(loads, force=dict(loads["force"], source="different exposure"))):
             try:

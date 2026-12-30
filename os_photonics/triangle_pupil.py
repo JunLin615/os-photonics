@@ -44,8 +44,7 @@ def pupil_rule(*, nodes_m, triangles):
     return dict(points_m=points, area_m2=areas)
 
 
-def triangle_pupil(*, nodes_m, triangles, observe, opd_m, points_m=()):
-    """Integrate plane-removed RMS and optionally sample the fixed OPD field."""
+def _field(*, nodes_m, triangles, observe, opd_m):
     if (len(observe) != len(opd_m) or not all(map(_finite, opd_m)) or
             any(type(i) is not int or not 0 <= i < len(nodes_m) for i in observe)
             or len(set(observe)) != len(observe)):
@@ -54,34 +53,49 @@ def triangle_pupil(*, nodes_m, triangles, observe, opd_m, points_m=()):
     faces = list(_faces(nodes_m, triangles))
     if any(i not in data for face, _, _ in faces for i in face):
         raise ValueError("missing pupil vertex path")
-    areas = [abs(e[-1])/2 for _, _, e in faces]
+    return faces, data
+
+
+def _metrics(nodes_m, triangles, data, areas):
     area = fsum(areas)
 
     # Center coordinates before accumulating products. For linear basis
     # functions the local mass matrix is A/12 times (I + 11ᵀ).
     def center(values):
-        avg = fsum(w*fsum(values[i] for i in face) for w, (face, _, _) in zip(areas, faces))/(3*area)
+        avg = fsum(w*fsum(values[i] for i in face) for w, face in zip(areas, triangles))/(3*area)
         return avg, {i: v-avg for i, v in values.items()}
 
     def product(u, v):
         def local(face):
             return (fsum(u[i] for i in face)*fsum(v[i] for i in face)
                     + fsum(u[i]*v[i] for i in face))
-        return fsum(w*local(face) for w, (face, _, _) in zip(areas, faces))/(12*area)
+        return fsum(w*local(face) for w, face in zip(areas, triangles))/(12*area)
 
-    ids = {i for face, _, _ in faces for i in face}
-    anchor = faces[0][1][0]
+    ids = {i for face in triangles for i in face}
+    anchor = nodes_m[triangles[0][0]]
     _, x = center({i: nodes_m[i][0]-anchor[0] for i in ids})
     _, y = center({i: nodes_m[i][1]-anchor[1] for i in ids})
     piston, z = center({i: data[i] for i in ids})
     xx, xy, yy = product(x, x), product(x, y), product(y, y)
     xz, yz = product(x, z), product(y, z)
     det = xx*yy-xy*xy
+    report = dict(area_m2=area, piston_m=piston, piston_removed_rms_m=sqrt(product(z, z)))
     if det <= 1e-12*(xx+yy)**2:
-        raise ValueError("unresolved pupil span")
+        return dict(report, gradient=None, plane_removed_rms_m=None)
     gx, gy = (yy*xz-xy*yz)/det, (xx*yz-xy*xz)/det
     residual = {i: z[i]-gx*x[i]-gy*y[i] for i in ids}
 
+    return dict(report, gradient=[gx, gy], plane_removed_rms_m=sqrt(product(residual, residual)))
+
+
+def triangle_pupil(*, nodes_m, triangles, observe, opd_m, points_m=()):
+    """Integrate plane-removed RMS and optionally sample the fixed OPD field."""
+    faces, data = _field(nodes_m=nodes_m, triangles=triangles, observe=observe, opd_m=opd_m)
+    areas = [abs(e[-1])/2 for _, _, e in faces]
+    report = _metrics(nodes_m, [face for face, _, _ in faces], data, areas)
+    if report["gradient"] is None:
+        raise ValueError("unresolved pupil span")
+    anchor = faces[0][1][0]
     samples = []
     for p in points_m:
         if len(p) != 3 or not all(map(_finite, p)) or p[2] != anchor[2]:
@@ -97,6 +111,4 @@ def triangle_pupil(*, nodes_m, triangles, observe, opd_m, points_m=()):
         if not hits or len({s for s, _ in hits}) != 1:
             raise ValueError("uncovered or ambiguous pupil sample")
         samples.append(hits[0][1])
-    return dict(area_m2=area, piston_m=piston, gradient=[gx, gy],
-                piston_removed_rms_m=sqrt(product(z, z)),
-                plane_removed_rms_m=sqrt(product(residual, residual)), sample_opd_m=samples)
+    return dict(report, sample_opd_m=samples)

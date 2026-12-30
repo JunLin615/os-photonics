@@ -172,3 +172,65 @@ The small bias in an aggregate does not bound the field distance.
 计算相对解析场及相邻网格的均方根距离。汇总指标接近仍会掩盖局部误差。
 各面采用全局节点编号，调用方需保证无重叠。拒绝重复面和缺失或有歧义的
 采样点，共边须共享节点编号。重心坐标容差为 10⁻¹²。
+
+## Nonmatching pupils / 非嵌套三角瞳
+
+```python
+from os_photonics.pupil_overlap import pupil_difference
+a = dict(nodes_m=[[0,0,0],[1,0,0],[1,1,0],[0,1,0]],
+         triangles=[[0,1,2],[0,2,3]], observe=list(range(4)), opd_m=[0,1,0,1])
+b = dict(a, triangles=[[0,1,3],[1,3,2]], opd_m=[1,0,1,0])
+comparison = pupil_difference(a, b)
+print(comparison["status"], comparison["common_m2"], comparison["difference"])
+```
+
+Compare two independent linear triangulations in the same registered
+bench xy plane. Inputs have the same fields as triangle_pupil without
+points_m. Each may use its own node numbering, connectivity and winding.
+Check status first. full means both supplied domains coincide up to
+zero-area boundaries. partial restricts every reported OPD statistic to
+the intersection. Inspect a and b separately for uncovered_m2 and
+zero-based uncovered_faces. Disjoint domains including edge-only contact
+return disjoint and difference=None. A hole absent from **both** inputs
+needs an external aperture reference. No extension or zero filling.
+
+Within each input reject positive-area overlap, including a duplicated
+region balanced by a gap elsewhere. For each pair of triangles find
+the convex hull of all contained vertices and proper edge crossings.
+Use exact rational geometry for the supplied binary coordinates after
+the original input conditioning checks. This preserves even small
+registration gaps. Over each intersection polygon fan, evaluate OPD
+a−b at its vertices, then integrate the affine field and its square.
+Metrics and output areas use floating point. rms_m retains piston,
+piston_removed_rms_m removes it, and plane_removed_rms_m subtracts
+the best fit plane on the common area. An ill-conditioned plane fit
+returns null gradient and plane-removed RMS. Geometry comparisons are
+quadratic in face counts with bounding box rejection. Use small grids.
+
+The snippet is an arithmetic control in SI units. On the unit square,
+u=x−y and v=x+y−1 range over |u|+|v|≤1. Difference |u|−|v| has
+zero mean and tilt by symmetry. Its mean square is twice the integral
+of (u−v)² over the positive quadrant triangle, giving 1/6. Shift b
+by +0.5 in x. Common area drops to 0.5 m² and raw RMS to 0.25 m.
+These scale choices have no instrument meaning.
+
+Run `python examples/film_probe.py`. For the synthetic checkerboard
+with three and four divisions, the common area is 4×10⁻⁸ m². The raw
+OPD difference RMS is 0.476229 pm and the plane-removed value is
+0.461526 pm. The independent Physics overlap calculation clips by
+half planes, then a three-point rule and JavaScript wavefront fit
+reproduce both within 10⁻²³ m. This checks the field comparison on
+these meshes. It does not establish convergence of either field.
+
+两套网格须在同一个已配准的 bench 平面，可分别编号和绕序。
+先检查状态。full 表示两套输入的覆盖区域在面积意义下相同，
+partial 仅比较交集，disjoint 无公共面积且不给光程差。分别读取
+两侧遗漏面积及逐面遗漏信息。两套输入都没有的区域需外部口径参照。
+同一网格内有正面积重叠就拒绝，即使另有相同面积的空洞也不抵消。
+
+将输入的二进制坐标转为有理数，对双方包含的顶点和相交边交点求凸包。
+在交叠多边形上计算 a 减 b 的光程差，分别给出原始、去活塞和去平面
+均方根。面积输出与积分使用浮点数，病态平面拟合返回空值。面片对数
+随网格规模平方增长，适用于小网格。示例用相反对角线的折面核对解析
+均方值 1/6，另验半幅错位和局部重叠。三、四等分的合成联算结果与
+独立 Physics 半平面裁剪和三点求积相符，不能据此认定场已收敛。
