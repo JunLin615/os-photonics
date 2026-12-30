@@ -394,3 +394,33 @@ a positive-force witness at that width.
 界的相容集合非空。将反向波共用相位偏移加入受限变量，按同一组权重
 和乘子计算。允许 ±0.01° 时上界仍负，±0.1° 时此界无法判向。正的
 上界不等于存在正力见证。
+
+### Shared amplitude imbalance / 共用振幅失配
+
+Use common_amplitude_error=A with 0≤A<1 to multiply every reverse
+amplitude, including the force drive, by a shared (1+a) with |a|≤A.
+This parameter is a **field** tolerance. Include its signed derivative
+and Taylor products in the same objective as the phase bias. For the
+omitted multipoles use the largest reverse magnitude 1+A. In
+`tests/conditional_force.py` the force coefficients are checked
+against the forward-only force F₀ and quadrature force Fq. The first
+coefficient in a is Fq−2F₀ and the second is −F₀ at zero phase error.
+
+Run `python -I benchmarks/imbalance_enclosure.py` for the
+[fixed replay](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8223629661).
+With A=1e−5 the conditional upper bounds are below −1.4182e−23 N
+at zero phase error and −1.0231e−23 N at ±0.01°. For A=1e−4 and
+1e−3 both phase budgets leave this projection unresolved.
+
+With a fixed a=−1e−4 the previous positive proposal's maximum
+amplitude residual is 0.0001064531353 ± 4.89e−14. It still fails.
+At a=−1e−3 the second proposal has maximum residual
+6.33825891e−5 ± 4.16e−14 before the 1e−7 margin. Its force is
+4.787544060e−23 ± 7.48e−33 N. Together with the negative candidate
+at a=0 this proves ambiguity over the latter allowance. This does
+not determine the minimum imbalance for a sign change.
+
+共用反向电场幅度误差同时进入力与读数，遗漏阶按允许的最大幅度估计。
+1e−5 时两种相位预算都能判负。原先 −1e−4 的正力候选仍超限，而
+−1e−3 的候选满足四路振幅约束且力严格为正。结合零偏移时的负力
+候选，后一范围内确有异号解。没有得出最小失配值。
