@@ -1,0 +1,7 @@
+id,acquisition,trigger_ns,instrument,wavelength_nm,exposure_us,setting,T,C,sat_T,sat_C,synchronous
+d1,background,1000000,demo-1,600,1000,dark,5,10,false,false,true
+d2,background,2000000,demo-1,600,1000,dark,7,8,false,false,true
+a,scan-A,3000000,demo-1,600,1000,p,156,49,false,false,true
+b,scan-A,4000000,demo-1,600,1000,s,56,129,false,false,true
+c,scan-A,5000000,demo-1,600,1000,diag,146,57,false,false,true
+d,scan-B,6000000,demo-1,600,1000,circ,136,65,false,false,true

@@ -1257,3 +1257,7 @@ instrument accuracy is inferred.
 601 nm 的内禀功率约束更强。表中最后一行只保留原冻结双轴的相对角
 信息，未固定两个绝对角。这是事后诊断，未更改原 45° 留出仅五行
 中一行达标的结论，也没有将所需修正当成仪器误差实测值。
+
+For an offline count audit and end-to-end synthetic replay see
+[complementary acquisition records](analyzer_records.md). 该入口保留
+原始双路记录、校准摘要及采集分组，不为公开样片补充任何实测数据。

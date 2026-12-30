@@ -76,3 +76,9 @@ synthetic 或 measured。各次独立读数使用唯一 id，预先划分 fit �
 物理余量为 I 减偏振向量长度。边界带以两者绝对值较大者乘 64 倍机器精度计算，
 仅处理数值舍入。超出该带的负余量标为非物理，保留原值以便排查。偏振度可能大于一，
 I≤0 时无定义。
+
+For raw simultaneous complementary counts with blocked frames, a
+separate calibration and a fixed split plan, see the
+[offline acquisition audit](analyzer_records.md). It checks shared
+bounded offsets under the stationary-beam model. 原始双路检偏计数、
+暗场与独立标定可由该入口审计，不能直接当作已校准的瓦特读数。
