@@ -18,6 +18,10 @@ def _records():
         "slit_force_example.json").read_text(encoding="utf8"))
     return {
         "line_report": ("solve", "coatedsphere", None),
+        "jones_interval": ("solve","jones_interval",dict(
+            source="synthetic orthogonal axial pair", quantity="axial_N", parity="odd",
+            values=[1e-25,0,-1.01e-25,0], errors=[2e-27]*4,
+            center_rad=.1, half_width_rad=.2, resolution=1e-28)),
         "cooling_points": ("solve","cooling_points",dict(
             source="synthetic pulsed point powers", length_m=1e-6, conductivity_W_mK=1.,
             capacity_J_m3K=1e6, order=32, points_m=[[3e-7,5e-7,4e-7],[7e-7,5e-7,6e-7]],
