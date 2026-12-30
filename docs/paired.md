@@ -184,3 +184,41 @@ for transfer and exhaustively searches four finite command grids.
 不超过 0.1%，100 步无法保证，1000 步中只有 432 步给高读数一侧
 可保证。放宽读数误差后，某组读数可能恰好配平与全部允许读数均有
 保证是不同结论。这里没有实测切换时序、指定波长或实际叠片的证据。
+
+## Three-window curvature / 三个读数窗的曲率
+
+```sh
+python -m os_photonics --python-example paired_curvature | python -m os_photonics.paired_curvature
+python examples/filter_curvature.py
+```
+
+Use three pairs with independent absolute reading errors. Clip each
+window to [0,1] and require strictly separated A windows in ascending
+order. Assume one twice differentiable nondecreasing B=f(A) with
+values in [0,1] over the full span of those windows. The code bounds
+sup |f″| for dimensionless fractions. This diagnostic uses all three
+rows, including the previously held reading. It leaves the earlier
+affine prediction unchanged.
+
+Given A=[a,b] and B=[c,d], the curve intersects the box exactly when
+f(a) ≤ d and f(b) ≥ c. The second divided difference at three ordered
+abscissas has signs +,−,+ in the ordinates. Select the lower, upper,
+lower constraints to bound it below and reverse those choices for
+an upper bound at another triple. Twice each divided difference
+equals f″ somewhere in that triple's span. Keep the larger necessary
+magnitude, or zero when neither excludes a line.
+
+The solver checks a quadratic through the active corners, or a feasible
+line of nonnegative slope when the bound is zero (the intercept
+may be negative). It verifies endpoint derivatives, passive range and
+all six inequalities using rational arithmetic on decimal inputs.
+attained gives the sharp value lower_exact and coefficients [h,g,c]
+for h+gA+cA² as rational strings. unresolved gives only a lower
+bound. An ordered decrease forced by the B windows gives
+excluded_monotone. No extrapolation outside domain_A.
+
+对上文表 2 的三个已见读数对作事后分析。假设误差半宽分别为 0、
+0.000005、0.0005，最大绝对二阶导数的最小值约为 0.0252703、
+0.0245813、0。前两项有单调凹二次式见证，第三项可用直线。
+三个窗口不足以确定响应曲线或偏差来源。原实验未给出这些误差界，
+不能把所求曲率当作实测探测器参数。

@@ -17,6 +17,9 @@ def _records():
     force = json.loads(resources.files("os_photonics").joinpath(
         "slit_force_example.json").read_text(encoding="utf8"))
     return {
+        "paired_curvature": ("solve","paired",dict(
+            kind="synthetic",source="square law",budget_source="exact fractions",
+            rows=[dict(A=x,B=x*x,error_A=0,error_B=0) for x in (.25,.5,.75)])),
         "probe_counts": ("calibrate","probe_counts",dict(
             source="synthetic constant Legendre pair",kind="synthetic",wavelength_nm=532,
             band_deg=[60,120],photons=10**6,alpha=.005,phase_error_rad=1e-5,
