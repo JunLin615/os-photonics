@@ -23,22 +23,31 @@ def transfer(wl,h,pol):
     return 4*air*glass/abs(air*a+air*glass*b+c+glass*d)**2
 
 
-def columns(n,size,point,method):
+def sample(n,point,method,z):
     g,w = np.polynomial.legendre.leggauss(n)
     u = np.concatenate([start+.00005+.000475*(g+1) for start in (.734,.735)])
     h = u[:,None]**2+(.001*g)**2
     fraction = u[:,None]**2/h
     area = np.tile(w,2)[:,None]*w/8
-    z = (24*(2*np.arange(size)[:,None]+1+g)/size-24).ravel()
     source = densities(z,point)
     throughput = []
-    for block in np.array_split(z+532,size//8):
+    for block in np.array_split(z+532,max(1,len(z)//96)):
         s,p = [method(block[:,None,None],h,pol) for pol in ("s","p")]
         throughput.extend(np.stack([np.sum((s+(p-s)*fraction)*area,axis=(1,2)),
                                     np.sum((p+(s-p)*fraction)*area,axis=(1,2))],axis=1))
-    target = .95*np.sum(source*(np.array(throughput)-.04),axis=1)
+    return source,.95*(np.array(throughput)-.04)
+
+
+def columns(n,size,point,method,grid=None):
+    g,w = np.polynomial.legendre.leggauss(n)
+    if grid is None:
+        grid = np.linspace(-1,1,size+1)
+    delta = np.diff(grid)[:,None]*12
+    z = (24*grid[:-1,None]+delta*(1+g)).ravel()
+    source,response = sample(n,point,method,z)
+    target = np.sum(source*response,axis=1)
     def integrate(values):
-        weights = values.reshape(size,n)*w*(24/size)
+        weights = values.reshape(size,n)*w*delta
         return np.r_[weights@((1-g)/2),0]+np.r_[0,weights@((1+g)/2)]
     moments = [integrate(row*(z/24)**k) for row in source.T for k in range(4)]
     return integrate(target),np.array(moments)

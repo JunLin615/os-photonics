@@ -64,8 +64,8 @@ def _project(rows,point):
 
 
 def solve(*,offsets_nm,scale_nm,anchor_nm,compensation_nm,slope,curvature,powers_by_state,
-          standards_x,order,maximum,response_W):
-    """response_W is the change per unit modulation hat on the uniform grid."""
+          standards_x,order,maximum,response_W,grid_x=None):
+    """response_W is the change per unit modulation hat on the modulation grid."""
     import numpy as np
     from scipy.optimize import linprog
 
@@ -83,6 +83,11 @@ def solve(*,offsets_nm,scale_nm,anchor_nm,compensation_nm,slope,curvature,powers
         return dict(status=status,reason="passivity not established")
     knots,_,_,cap = prepared
     grid = [F(2*i,size)-1 for i in range(size+1)]
+    if grid_x is not None:
+        grid = [F(x) if isinstance(x,str) else _number(x) for x in grid_x]
+        if (len(grid)!=size+1 or grid[0]!=-1 or grid[-1]!=1
+                or any(x>=y for x,y in zip(grid,grid[1:]))):
+            raise ValueError("match response_W on an increasing grid from −1 to 1")
     fixed = set(map(_number,standards_x))
     if not fixed.issubset(grid):
         raise ValueError("place every standard on a modulation knot")
@@ -115,7 +120,8 @@ def solve(*,offsets_nm,scale_nm,anchor_nm,compensation_nm,slope,curvature,powers
                 for x,column in zip(weights,zip(*rows)))
     if bound<abs(value):
         raise ArithmeticError("dual below witness")
-    return dict(status="bounded",modulation=list(map(str,modulation)),
+    slope = max(abs((b-a)/(y-x)) for a,b,x,y in zip(modulation,modulation[1:],grid,grid[1:]))
+    return dict(status="bounded",max_slope_per_nm=str(slope/_number(scale_nm)),modulation=list(map(str,modulation)),
                 multipliers=list(map(str,dual)),change_W=_span([cap*abs(value),cap*bound]))
 
 

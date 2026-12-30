@@ -1455,3 +1455,36 @@ not enclose optical discretization or unrestricted functions.
 仍均可反号。保留至二阶时 5% 最细网格余量只剩 +0.783 µW。
 优化间隙小于 10⁻¹⁸ W。8 阶特征矩阵与 12 阶散射递推输入列的一范数
 差小于 1 nW，不提供光学离散误差或任意函数的严格保证。
+
+### Transition widths at the standards / 标准点附近的过渡宽度
+
+Pass grid_x to pupil_gauge_spline.solve to replace the uniform grid
+by strictly increasing normalized offsets from −1 to 1. Rational
+strings are accepted. Include each standard exactly. The result
+max_slope_per_nm concerns the source multiplier. It does not bound
+the derivative of the reciprocal detector efficiency.
+
+The [nonuniform study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228825988)
+runs with `python benchmarks/pupil_gauge_knots.py`. For the same 5%
+cap and exact independent moments through second order, place knots
+either 0.025 or 0.0025 nm away from each standard on both sides
+where possible. At 192 uniform panels the lowest deviation shifts
+from +0.275 to −0.153 and −0.196 µW respectively. Maximum absolute
+slopes change from 0.4 to 2 and 20 per nm. Narrow spectral features
+can reverse the sign even with exact second moments.
+
+For any moment multipliers, subtract the corresponding combination
+of incident density times xᵏ from the signed power response density.
+The integral of the absolute residual times the cap bounds a change
+even for nonspline modulations. At 192 panels with narrow transitions
+the two numerical estimates of this bound are about 13.03 µW
+through second moments and 2.17 µW through third. The latter would
+leave positive margin but the quadrature is not a verified enclosure.
+The finite-grid dual remains conditional on its numerical columns.
+
+grid_x 可改为严格递增、包含全部标准及两端的非均匀结点。返回的最大
+斜率指光源乘子。192 格、5% 幅度、精确保留至二阶偏振矩，距标准
+0.025 或 0.0025 nm 加点可使最坏偏差从 +0.275 变为 −0.153 或
+−0.196 µW，最大斜率从每 nm 0.4 变为 2 或 20。对偶残差绝对值的
+连续积分乘以幅度上限可约束任意扰动。二、三阶的数值估计分别约
+13.03、2.17 µW，尚无严格求积保证。
