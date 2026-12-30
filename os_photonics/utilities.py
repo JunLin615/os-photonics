@@ -39,6 +39,9 @@ def _records():
                 dict(coefficients=[.5,0,0,0],error=.001,count=50000100,slope=.1)]),
                     dict(dark=150,full=200000150,signals=[
                 dict(coefficients=[.5,.5,0,0],error=0,count=120000150,slope=-.1)])])),
+        "radial_forecast": ("predict","mie",dict(
+            radius_nm=121,wavelength_nm=486,mean_index=[1.5,.01],gradients=[.009,.08],
+            spin=1,counter=[0,1],irradiance_W_m2=1000,angles_deg=[0,17,45,83,90,129,164,180])),
         "graded_increment": ("compare","mie",dict(
             radius_nm=127,wavelength_nm=505,diameter_cells=6,axis=[-1,2,2],transverse=[2,1,0],
             gradients=[-.006],sampling="matched",relative=.05,
@@ -187,6 +190,7 @@ def guide(name=None):
     records = _records()
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
                         requires_node=key in ("graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
+    catalog["radial_forecast"]["requires_python_packages"] = ["numpy"]
     catalog["graded_increment"]["requires_python_packages"] = ["numpy", "scipy"]
     catalog["shell_study"]["requires_python_packages"] = ["numpy", "scipy>=1.15"]
     catalog["guided_return"]["requires_python_packages"] = ["numpy", "scipy"]

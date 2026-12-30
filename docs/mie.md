@@ -668,3 +668,49 @@ scores above stand.
 同一组试验另用两对互不重合的步长外推。纯径向二阶联合 56/56，
 加体素余项 47/56。七项非目标模态超限，两项力仍未分辨。跨档差
 不包含未知高阶项，不能用于承诺其他梯度的误差界。
+
+### Predicting a new gradient / 新梯度预报
+
+```sh
+python -m os_photonics --python-example radial_forecast | python -m os_photonics.radial_forecast
+python -I tests/radial_forecast.py
+python benchmarks/radial_forecast.py
+```
+
+Use `os_photonics.radial_forecast.predict(**case)` with NumPy. Only
+the last comparison also needs SciPy. Supply a complex mean_index
+as [real, imaginary], replacing 1.5+0.01i in the half-core ramp above.
+All real gradients share one set of layer solves. Use vacuum wavelength
+and radius in nm, 0.5 ≤ kR ≤ 3 and |d| ≤ 0.1. At both profile endpoints
+and probe steps require Re n ≥ 1, Im n ≥ 0 and kR |n| ≤ 4.
+Use exp(−iωt), forward +z and the same (x+i spin y)/√2 unit vector
+for both waves. Set spin to ±1 and counter to the reverse amplitude
+[real, imaginary] at the center. Irradiance is forward only in W/m².
+
+Each level returns the three additive terms and their sum in keys
+order, together with the separately expanded S1,S2 as [real, imaginary]
+at each polar angle in degrees. The from_field array recomputes fluxes
+from the quadratic amplitudes on the full quadrature. The closure array
+subtracts the quadratic observables from those fluxes. Squaring a
+quadratic amplitude introduces third and fourth powers of d. A small
+step shift cannot control this discrepancy. computed only records
+evaluation. Use separate budgets for each quantity.
+
+[Independent ODE comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8231912461)
+with the same four flux gates and separate eight-angle gate as above.
+Each cell is the number passing out of 16. Closure requires both levels
+within 3e−17 W net and 1e−32 Nm torque.
+
+| Mean index | abs(d) | Flux polynomial | From field | Angles | Closure |
+|---|---:|---:|---:|---:|---:|
+| 1.5+0.01i | .009 | 16 | 16 | 16 | 16 |
+| same | .035 | 16 | 8 | 16 | 8 |
+| same | .08 | 0 | 0 | 12 | 2 |
+| 1.61+0.025i | .009 | 16 | 16 | 16 | 16 |
+| same | .035 | 10 | 6 | 16 | 9 |
+| same | .08 | 0 | 0 | 12 | 0 |
+
+安装接口只需 NumPy。输入体积平均复折射率和实梯度，返回力、力矩、
+净功率和非目标功率的二阶预报，并从复幅另算通量。收敛检查与物理
+准确性需分别判断。96 项合成输入中，18 项直接展开力未分辨，37 项
+八角通过却未闭合。最大梯度两种通量预测均为 0/32 联合通过。
