@@ -3203,3 +3203,31 @@ are interpreted per pair.
 两路重算，保留原始风险分配。原四组联合判号数保持 3/4，错配四组均
 拒绝。仅将直接监控降至 1e8 的附加四组，直接判号 0/4 增至 2/4，
 联合判号 2/4 增至 3/4。复用信号帧，仅逐对解释。
+
+### Predict under a second illumination / 跨照明预测
+
+Set `predict_drive=True` in `slit_pair_force` only when the second
+drive may differ. Keep the same sphere, wavelength, phase convention,
+basis and forward irradiance (`matched=True`). Leave the four reading
+groups and their monitor errors intact. Evaluate the family force
+under the direct monitor disk using the reversal law
+F(z) = (1−|z|²)F(0) + Im(z)F(i). The original `drive_gap` is diagnostic.
+This mode excludes `common_drive=True`. A force gap tests only a joint
+model with the specified transfer discrepancy.
+
+[Registered synthetic check](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227908669)
+via `python benchmarks/slit_pair_force.py --predict` prints grouped
+intervals in N. The two additional ratios .6+.3i and −.4−.6i gave
+8/8 positive intervals for both paths, four graded and four uniform.
+Reusing the old force missed all eight. The original and reversed
+ratios gave 4/4 graded and 1/4 uniform joint signs. Across these
+16 cases each path covered all reference forces after transfer and
+no intervals separated. The .05 budget covers each block of eight
+separately with two phase cycles at .05/6 each and eight direct
+scans at .05/12 each.
+
+允许第二照明改变时，显式开启预测，保留同球、波长、相位、基底及正向
+辐照度，原四路读数和误差不动，仅用第二路监控盘计算力，不可同时启用
+共盘。原盘距只作诊断。新增两复比下渐变和均匀球各四项，两路均判正，
+沿用原预测八项全漏。原复比及反向组联合判号渐变 4/4、均匀 1/4。
+预测后两路各覆盖 16/16，无分离。两批各八项分别按 .05 风险解释。

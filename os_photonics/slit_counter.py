@@ -73,7 +73,7 @@ def cycle(*,monitors,slit,alpha):
     return _cycle(None,monitors=monitors,slit=slit,alpha=alpha)
 
 
-def _cycle(common, /, *,monitors,slit,alpha):
+def _cycle(common, /, *,monitors,slit,alpha,prediction=None):
     names = {1:"+1",-1:"-1",1j:"+i",-1j:"-i"}
     receiver = dict(slit["receiver"])
     rows = receiver["study"]["readings"]
@@ -109,6 +109,14 @@ def _cycle(common, /, *,monitors,slit,alpha):
     receiver = update(receiver,target)
     receiver["study"] = dict(receiver["study"],readings=[update(r,z) for r,z in zip(rows,commands)])
     receiver["common_complex_error"] = ratios[names[target]]
+    if prediction is not None:
+        # Only the force uses the independent illumination. The reading
+        # groups below still use their original command-specific monitors.
+        amplitude = abs(complex(*prediction["center"]))
+        if amplitude<=prediction["radius"]:
+            return dict(status="unresolved",reason="prediction drive may vanish",monitors=reports)
+        receiver.update(counter=prediction["center"],
+                        common_complex_error=prediction["radius"]/amplitude)
     receiver["beam_groups"] = dict(labels=[names[z] for z in commands],
                                    radii={names[z]:ratios[names[z]] for z in commands})
     result = moments(**dict(slit,receiver=receiver))

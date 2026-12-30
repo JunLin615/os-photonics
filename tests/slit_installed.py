@@ -50,3 +50,15 @@ for pair in request["direct"]["drive"]["reverse"]["counts"]:
 wrong = fn(**request)
 assert wrong["status"]=="incompatible" and wrong["drive_gap"]>1.9
 assert "conditional_N" not in wrong
+predicted = fn(**request,predict_drive=True)
+assert predicted["drive_gap"]==wrong["drive_gap"]
+assert predicted["prediction_drive"]==wrong["direct"]["drive"]
+assert predicted["family"]["monitors"]==wrong["family"]["monitors"]
+assert predicted["family"]["slit"]["receiver"]["projection"]==wrong["family"]["slit"]["receiver"]["projection"]
+assert predicted["family"]["slit"]["receiver"]["conditional_N"][0]>0
+try:
+    fn(**request,predict_drive=True,common_drive=True)
+except ValueError:
+    pass
+else:
+    raise AssertionError("conflicting drive assumptions")

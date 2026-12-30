@@ -22,7 +22,7 @@ def paired(case,force,ratio,prefix):
               b-a,d-c,f-e,b<0 or a>0,d<0 or c>0,f<0 or e>0)
 
 
-def challenge(export=False,archive=False,common=False):
+def challenge(export=False,archive=False,common=False,predict=False):
     rng = np.random.default_rng(761301)
     low = np.random.default_rng(761308)
     def frame(v):
@@ -33,8 +33,14 @@ def challenge(export=False,archive=False,common=False):
     control,z,f0 = cycle(False,first_gradient=0)
     record = guide("slit_counter")["example"]
     assert z==ratio and fixed==record
-    for sign in (1,-1):
-        for args,bounds,method,tag,good,counts,x,force in recordings(rng,ratio=sign*ratio):
+    drives = [ratio,-ratio]
+    if predict:
+        drives.extend([.6+.3j,-.4-.6j])
+    for index,actual in enumerate(drives):
+        sign = (1,-1,None,None)[index]
+        if index==2:
+            rng = np.random.default_rng(761313)
+        for args,bounds,method,tag,good,counts,x,force in recordings(rng,ratio=actual):
             if method!="designed":
                 continue
             radius,g,N,slope,_ = tag
@@ -50,6 +56,16 @@ def challenge(export=False,archive=False,common=False):
                            source="synthetic difference ports")
             case = dict(family=record if g else control,direct=dict(args,alpha=.05/12,mask_monitor=monitor),
                         alpha=.0125,matched=True,force_error_N=0)
+            if predict:
+                old = compare(**case)
+                new = compare(**case,predict_drive=True)
+                print(index,g,N,good,old["status"],new["status"],force,end=" ")
+                for branch in (old,new):
+                    a,b = branch["family"]["slit"]["receiver"]["conditional_N"]
+                    print(a,b,a<=force<=b,b<0 or a>0,end=" ")
+                c,d = new["direct"]["force"]["conditional_N"]
+                print(c,d,c<=force<=d,d<0 or c>0,new.get("gap_N"),new.get("conditional_N"))
+                continue
             if common:
                 paired(case,force,sign*ratio,(sign,g,N,"base"))
                 if sign==1:
@@ -74,4 +90,4 @@ def challenge(export=False,archive=False,common=False):
 
 
 if __name__=="__main__":
-    challenge("--export" in sys.argv,"--archive" in sys.argv,"--common" in sys.argv)
+    challenge("--export" in sys.argv,"--archive" in sys.argv,"--common" in sys.argv,"--predict" in sys.argv)
