@@ -32,3 +32,23 @@ for change in (dict(powers=[[0,0]]*2),dict(frames=[frames[1]]+frames[1:])):
         continue
     raise AssertionError("accepted unmatched masses or a duplicate frame")
 print("Broad standards, modulation, unsupported response and invalid inputs checked")
+
+
+def tilted(signs):
+    # On a rising hat E[x]=1/3, E[x²]=1/3 and E[x³]=1/5.
+    for row in frames[:-1]:
+        side = 2*row["hat"]-1
+        s = .2*signs[row["state"]]
+        y = (1-2*row["state"])*(1/3+s*side/5)/(1+s*side/3)
+        row.update(T=round(3e9*(1+y)),C=round(3e9*(1-y)))
+
+
+tilted([1,1])
+tilt_case = dict(case,peak_error=0,slope=[-.2,.2],shared_slope=True)
+fit = solve(**tilt_case)
+assert fit["status"]=="outer_only" and fit["slope_hull"][0]>.19
+assert fit["slope_hull"][1]==.2 and fit["contrast_error"][0]<0<fit["contrast_error"][1]
+tilted([1,-1])
+assert solve(**tilt_case)["status"]=="slope_mismatch"
+assert solve(**dict(tilt_case,shared_slope=False))["status"]=="outer_only"
+print("Normalized slopes, shared conflict and independent alternative checked")
