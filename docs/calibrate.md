@@ -478,3 +478,32 @@ transfer to arbitrary acquisition schedules.
 单靠增加次数无法解决。占比 .2 的 26 次曝光方案只通过四种
 验证顺序，900 nm 放在中间的两种都失败。这些结论依赖固定的
 噪声半径和跨次相关模型。
+
+### Adding a stable reference / 加入稳定参考片
+
+Run `python examples/probe_standards.py`. Use all five training
+wavelengths in ascending order and require separation for every
+held ordering. In both stages append readings of a synthetic
+reflectance 0.5 flat at one or two of the training wavelengths.
+Its readings have independent 0.01 noise scales across wavelengths,
+independent of the sample, with the same .5 shared fraction across
+repeats. They see the same additive instrument factors as the sample.
+
+Compare an exact reference with using only its held minus training
+differences. The latter cancels a fixed reference error (checked at
+±.005) and also discards reference information on the initial bias.
+Use drift_coefficients in drift_direction.compare to specify a
+different sensitivity to drift than to initial bias. The difference
+row has zero initial sensitivity, the original shift sensitivity,
+and double the one-stage variance. It enters only the drift test.
+
+Both designs choose 400 and 600 nm by minimum total readings then
+largest worst-order distance. Two repeats of 12 readings suffice.
+The worst single-repeat distance is 1.88616 for exact levels and
+1.83150 with differences. At 810 nm alone even unlimited repeats
+cannot resolve all orders. Reference changes between stages are
+not covered.
+
+两阶段分别加入同一基准平片的读数。绝对水平准确或只用阶段差值，
+两种条件均选 400 与 600 nm，共 24 项读数。差分消去基准自身的
+固定偏差，方差增至两倍。尚未包含平片本身的时变漂移。

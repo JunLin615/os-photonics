@@ -17,7 +17,7 @@ def _nearest(a, z):
     return min(candidates, key=lambda pair: pair[0])
 
 
-def compare(*, predictions, covariance, coefficients, training, shift, radius, tolerance):
+def compare(*, predictions, covariance, coefficients, training, shift, radius, tolerance, drift_coefficients=None):
     """Uniform joint separation over drift directions of specified length."""
     p, cov, b = [np.asarray(x, float) for x in (predictions, covariance, coefficients)]
     if (p.ndim != 2 or len(p) < 2 or type(training) is not int or not 0 < training < p.shape[1]
@@ -34,8 +34,13 @@ def compare(*, predictions, covariance, coefficients, training, shift, radius, t
         rows.append(dict(pair=[i, j], distance=distance, first_factor=(d/2).tolist(),
                          midpoint=((p[i, :training]+p[j, :training])/2).tolist()))
     train = min(r["distance"] for r in rows)
-    change = b.copy()
-    change[:training] = 0.
+    if drift_coefficients is None:
+        change = b.copy()
+        change[:training] = 0.
+    else:
+        change = np.asarray(drift_coefficients, float)
+        if change.shape != b.shape or not np.isfinite(change).all() or np.any(change[:training]):
+            raise ValueError("drift must vanish on training rows")
     h = np.linalg.solve(root, change)
     remove = np.linalg.lstsq(a, h, rcond=None)[0]
     _, singular, vh = np.linalg.svd(h-a@remove, full_matrices=False)
