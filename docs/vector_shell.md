@@ -481,3 +481,33 @@ integrated eigenstate mixture. This assumes repeatable calibrated exposures.
 示例的功率以入射功率为单位。仅两个输出功率时区间宽度目标通过 1/4，
 增加两组相干合束读数后通过 4/4。全部覆盖独立本征态混合的吸热结果。
 这是采用假设误差限的合成对照，未验证仪器标定精度。
+
+### Shared count calibration / 共享计数标定
+
+[Fixed design](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225396819).
+Use one stable linear unsaturated detector with equal durations for dark, unit
+reference and four successive projections of the same stationary ensemble.
+For each Poisson mean interval [L,U], the uncertain power fraction p must
+satisfy L t ≤ z+p ≤ U t, with t = 1/gain and z = dark/gain. Eliminate z by
+pairing all lower and upper endpoints, then separate conflicting bounds on
+t with rational half-spaces. Separated calibration ensures t > 0. Overlap of
+the dark and reference intervals leaves calibration unresolved. The 95%
+simultaneous guarantee concerns the six means in one fixed set, conditional
+on the counting model. Matrix error budgets are assumptions.
+
+合成计数固定 PCG64 种子 7521，两类壳层、两种混合态及三档标称增益。
+暗场、单位参考和四个投影共用稳定线性探测器和曝光时长。六项泊松均值按单组
+同时 95% 处理，不跨组承诺覆盖。以增益倒数和归一化暗场消元，标定区间重叠
+时不判定。响应及目标矩阵误差各假设为 1e−9。共享或逐投影放松同一标定区间，
+各 12/12 覆盖直接积分的本征态加权吸热且宽度均低于 1 nW。无实测验证。
+
+Both shared and relaxed calibrations covered the eigenstate heat replay
+within the 1 nW width target in 12/12 synthetic sets each. Maximum shared
+widths were 0.103, 0.0121 and 0.00301 nW (rounded upward) at nominal
+10⁸, 10¹⁰ and 10¹². These examples do not establish empirical coverage.
+
+```sh
+python -I tests/port_counts.py
+python benchmarks/port_counts.py
+python benchmarks/port_counts.py --export | python -I -m os_photonics.port_counts
+```

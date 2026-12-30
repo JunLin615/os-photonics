@@ -58,8 +58,12 @@ def bounds(*, observations, objective, steps=48):
         if low > high:
             raise ValueError("unordered observation interval")
         cuts.extend([(u, high+e-a), (tuple(-v for v in u), a+e-low)])
+    return _optimize(lambda extra: _nearest(cuts+extra), objective, steps)
+
+
+def _optimize(feasible, objective, steps):
     a, u, e = _form(objective)
-    initial = _nearest(cuts)
+    initial = feasible([])
     if initial is None:
         return dict(status="incompatible")
 
@@ -72,7 +76,7 @@ def bounds(*, observations, objective, steps=48):
         hi = sum(map(abs, u))
         for _ in range(steps):
             mid = (lo+hi)/2
-            trial = _nearest(cuts+[(normal, -mid)])
+            trial = feasible([(normal, -mid)])
             if trial is None:
                 hi = mid
             else:
