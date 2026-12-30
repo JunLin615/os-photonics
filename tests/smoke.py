@@ -3624,3 +3624,23 @@ assert abs(limits["single"]-1)<1e-14 and limits["diagonal_single"]==2**.5
 swapped = conversion([0,0,1,-1,0,0],source="synthetic")["thresholds_l2"]
 assert swapped["single"]==0 and abs(swapped["diagonal_single"]-2)<1e-14
 print("Hypothesis distances",diagonal)
+
+from os_photonics.substrate_depth import absorption as substrate_depth
+from math import exp
+depth_case = {"source":"synthetic","incident_W":0.001,"jones":[[0.6,0],[0,0.8]],"stack":{"substrate_n":[3.7,0.12],"angle_deg":56,"wavelength_nm":600,"layers":[{"thickness_nm":200,"oriented_lorentz":{"source":"synthetic two directions","epsilon_inf":2.25,"valid_nm":[500,620],"terms":[{"axis":[1,1,0],"term":[0.08,550,0.1]},{"axis":[1,-1,0],"term":[0.02,550,0.1]}]}}]},"edges_nm":[0,50,200,500]}
+depth_out = substrate_depth(**depth_case)
+assert abs(depth_out["tail_W"]-145.32020278518627e-6)<1e-13
+assert abs(depth_out["closure_W"])<1e-14
+stack = depth_case["stack"]
+slices = [dict(backing,thickness_nm=d) for d in [50,150,300,20000]]
+ref = solve(dict(stack,task="oblique",substrate_n=1,layers=stack["layers"]+slices,
+                 excitation=dict(source="synthetic",jones=depth_case["jones"])))["result"]["profile"]
+for observed,slab in zip(depth_out["bins_W"]+[depth_out["tail_W"]],ref["layers"][1:]):
+    assert abs(observed-.001*slab["A"])<1e-13
+# Normal incidence, exact penetration length. Preserve very thin intervals.
+length = 600/(4*pi*.12)
+thin = substrate_depth(**dict(depth_case,stack=dict(stack,layers=[],angle_deg=0),
+                       edges_nm=[0,1e-14*length,length]))
+assert abs(thin["bins_W"][0]/thin["substrate_W"]-1e-14)<1e-26
+assert abs(thin["tail_W"]/thin["substrate_W"]-exp(-1))<1e-14
+print("Substrate loss",depth_out)

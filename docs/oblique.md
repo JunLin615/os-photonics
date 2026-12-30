@@ -435,3 +435,27 @@ complex Fresnel amplitudes including a weak absorber beyond the lossless
 critical angle. With a tilted anisotropic coating the same exit also agrees
 in all four complex reflections and deposited powers with a 20 µm backing
 whose residual transmission is below 1e−20.
+
+### Optical power by substrate depth
+
+```sh
+python -m os_photonics.substrate_depth < examples/substrate_depth.json
+```
+
+Specify the stack, unit incident power Jones pair in positive tangential
+p,s coordinates, normal power incident on the footprint in W, and bin
+edges in nm from the coating exit along +z. For a plane wave in an
+isotropic semi-infinite absorber the normal flux decays as exp(−αz),
+α = 4π Im(q)/λ. Integrate each bin with expm1, keeping the residual
+tail_W beyond the final depth. The independent electric loss check uses
+k₀ Im(ε) |E|² integrated to infinity, including Ez = −s Ex/q. Compare
+bins_W plus tail_W to substrate_W, and add coating_W and reflected_W
+once to recover incident_W.
+
+The synthetic 1 mW coated example at 56° leaves 145.3202 µW of optical
+loss beyond 500 nm. The test replaces the half-space with matching
+finite slabs split at all three boundaries, then a 20 µm backing.
+No heat yield, lateral footprint, backend reflection or temperature
+is assumed. Do not assign the tail to the last finite cell. A real
+thermal handoff needs a lateral map, material-specific conversion
+and treatment of any uncovered volume.
