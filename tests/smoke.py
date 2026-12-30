@@ -283,6 +283,36 @@ else:
     raise AssertionError("Impossible thickness gradient accepted")
 relaxed = batch_area(slope_nm_per_mm=[37, 0], error_nm=[1, 0])
 assert relaxed["unresolved_fraction"] > area["unresolved_fraction"]
+from math import erf, exp, sin, sqrt
+def beam_strip(x0, x1):
+    beam = dict(center_x_mm=[x0,x1], center_y_mm=[0,0], radius_mm=[.5,.001], power_W=1)
+    return batch_area(gaussian=beam)["gaussian"]
+
+def strip_reference(center):
+    # Independent midpoint integral for one feasible linear thickness field.
+    dy_mass = erf(sqrt(2))
+    caught = dy_mass*(erf(sqrt(2)*(2-center)/.5)+erf(sqrt(2)*center/.5))/2
+    reflected = 0
+    for i in range(4096):
+        x = (i+.5)/2048
+        v = 9*sin(pi*x/4)**2
+        reflected += sqrt(2/pi)/.5*exp(-2*((x-center)/.5)**2)*v/(16+v)
+    return caught, reflected*dy_mass/2048
+
+for left, right in [(0,0), (2,2), (0,.05), (0,2)]:
+    beam_power = beam_strip(left,right)
+    for center in [left, (left+right)/2, right]:
+        caught, reflected = strip_reference(center)
+        for key, value in [("intercepted_W", caught), ("outside_W", 1-caught),
+                           ("reflected_W", reflected), ("transmitted_W", caught-reflected)]:
+            lo, hi = beam_power[key]
+            assert lo <= value <= hi, (center,key,value,lo,hi)
+assert beam_strip(0,0)["reflected_W"][1] < .010
+assert beam_strip(0,.05)["reflected_W"][1] > .010
+assert strip_reference(.05)[1] > .010
+assert beam_strip(2,2)["reflected_W"][0] > .16
+assert beam_strip(2,2)["on_passing_area_W"][1] < 1e-8
+print("Gaussian registration", beam_strip(0,.05))
 assert len(imported["provenance"]["constants_sha256"]) == 64
 with TemporaryDirectory() as tmp:
     partial = Path(tmp) / "partial.csv"

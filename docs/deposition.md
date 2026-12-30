@@ -54,6 +54,37 @@ The R≤0.1 threshold comes before the thickness cutoff and gives area
 fraction 2 asin(4/9)/π up to power tolerance. The example encloses these
 values in [0.19857,0.20145] and [0.28906,0.29688] respectively.
 
+### Clipped Gaussian / 偏心与裁剪
+
+Continue the strip calculation with a separable Gaussian incident on the
+coating plane. The two radii are 1/e² **intensity** radii in surface mm.
+
+```python
+for cx in ([0,0], [0,.05], [2,2]):
+    q["footprint"]["gaussian"] = dict(center_x_mm=cx, center_y_mm=[0,0],
+        radius_mm=[.5,.001], power_W=1)
+    print(solve(q)["result"]["scenarios"][0]["footprint"]["gaussian"])
+```
+
+At either edge about 0.477250 W reaches the rectangle. Moving the center
+from x=0 to x=2 mm changes the reflected bounds from 8.966–9.890 mW
+to 167.338–167.792 mW. At x=0 a 10 mW ceiling holds under the stated
+assumptions. With x anywhere in [0,0.05] mm the upper bound rises to
+13.282 mW. The linear H profile at 0.05 mm actually exceeds 10 mW by
+independent midpoint integration in the installed smoke check.
+
+Each cell receives the product of two erf differences divided by four.
+Each axis attains maximum mass at the allowed center nearest the cell
+midpoint and minimum at a far endpoint. Bound the aperture separately and
+intersect complementary powers using that common captured mass. Intervals
+can widen when different cells favor different center positions. Numerical
+pads of 5e−14 per axis and 1e−11 in summed power fractions limit tail
+resolution. No formal rounding guarantee. Area statistics are unchanged.
+
+总入射功率定义在整个平面。口径外功率去向未知，不计作膜吸收。
+on_passing_area_W 是落在合格区域的入射功率。各通道区间端点不能任意拼接。
+假定所有光学样本共享给定光斑，忽略相干衍射和探测器截光。
+
 ## Time history / 时间历程
 
 ```python
