@@ -211,3 +211,37 @@ p_fraction 要求两偏振光谱形状相同。p_measure_fraction 只约束无�
 参考电子率中的 p 占比，允许逐波长重分配。每个角区间保存 33 组
 [m,下界,上界]，限制 Y−mf。压缩只会放宽范围。若整个角支持无法
 由同一组数据覆盖，保持未覆盖。不能把宽带光功率比例直接当成电子率比例。
+
+## Coherent return between filters / 两片滤光器之间的相干回光
+
+Run `python examples/relay_return.py envelope.json` on the same exported
+example. Replace the matched, single-pass relay of blocking_pairs by an
+ideal matched directional element transmitting unity forward and at
+most ρ in **amplitude** backward. This can represent an idealized
+isolating path with unused ports terminated. Assume steady state, one
+return mode per ray and polarization, no conversion or inter-ray
+coupling. Retain the signal plate phase ensemble as an average over
+static coherent realizations. Allow arbitrary loop phase for each.
+Dynamic modulation during a round trip is outside this model.
+
+For lossless plates of power transmissions x,y, sum returned fields.
+The largest transmission is xy/(1−ρ√((1−x)(1−y)))². Assign the
+smaller pump ceiling to y. At fixed y the derivative in x changes sign
+at x=1−ρ²(1−y). Clip that point to the larger ceiling. The optimum
+increases weakly with y since the chosen x is at least y, and the
+derivative in y stays nonnegative up to 1−ρ²(1−x). Check both signs
+of the loop with explicit two-port matrices. With unrestricted return,
+matching the two transmissions gives unity on resonance even if both
+are small. These witnesses satisfy the power boxes alone. The fixed
+coatings may have no such matching point or phase.
+
+For the signal, use (1+u)⁻² ≥ 1−2u for u=ρ√((1−x)(1−y)).
+Under the normalized unfiltered electron measure E, E[x]≥L and
+E[1−y]≤D from the single-pass calculation. Cauchy-Schwarz gives
+a lower bound L−D−2ρ√((1−L)D). Upper bound by passivity. The exposure
+uses the one-acquisition clipping budget above. No claim of a tight bound.
+
+合成算例使用 144、160 对二级膜。ρ 是反向场幅度上限，正向取一，
+不能直接代入双向衰减器的功率透射率。回光未受限时，功率区间允许
+两片透射匹配且相位共振，无法保证共同曝光。实际膜系要另核对反向
+复振幅、光路损耗和相位。此处未验证真实隔离器或实物滤光器。
