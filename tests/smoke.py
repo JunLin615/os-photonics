@@ -2274,3 +2274,20 @@ with TemporaryDirectory() as tmp:
             continue
         raise AssertionError("invalid bounded table")
 print("Supplier power remainder",bounded["bands"]["pump"]["unaccounted_W"])
+
+comparison = dict(numerator="pump",denominator="other",channel="T")
+shared = dict(table,comparison=comparison)
+two = rays[:2]+[dict(r,band="other",power_W=w) for r,w in zip(rays,(2.5,1.5))]
+def compare_beams(test):
+    return solve(dict(task="beam",source="synthetic",spectrum=shared,rays=test))["result"]["comparison"]
+
+result = compare_beams(two)
+assert max(abs(v-w) for v,w in zip(result["ratio"],(2/3,1.2)))<1e-12
+assert result["min"]["witness"][0]["sp"]==[0,.9]
+assert compare_beams(two[:2]+[dict(two[2],wavelength_nm=900)])["ratio"] is None
+both = two+[dict(rays[2],band=band,power_W=w) for band,w in (("pump",.1),("other",.8))]
+expected = [(.9+2*x+.1*y)/(1.35+x+.8*y) for x in (0,.9) for y in (.93,.97)]
+answer = compare_beams(both)
+assert abs(answer["min"]["value"]-min(expected))<1e-12
+assert abs(answer["max"]["value"]-max(expected))<1e-12
+print("Shared response ratios",result["ratio"],answer["ratio"])

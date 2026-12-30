@@ -109,3 +109,37 @@ Combining their minima would incorrectly permit 2.2 W unaccounted.
 限定同一试样与仪器条件，重复记录按区间交集使用，保留行号、原始文件摘要
 和输入单位。未计入反射和透射的功率可能包括漏收、散射或吸收。无法直接
 充当热源。普通点光谱模式仍要求条件唯一。
+
+### Compare beams through the same plate / 共用一片器件的光束比较
+
+Continue the preceding example.
+
+```python
+table["comparison"] = dict(numerator="pump",denominator="other",channel="T")
+other = [dict(r,band="other",power_W=w) for r,w in zip(rays,(2.5,1.5))]
+q = dict(task="beam",spectrum=table,rays=rays+other,source="synthetic")
+print(solve(q)["result"]["comparison"])
+```
+
+Request the ratio of two **output powers** using channel T or R.
+For a trial ratio t minimize or maximize N−tD, summing the signed
+linear objectives over the projected response polygons. Evaluate
+each polygon at its vertices. Responses at equal wavelength and
+signed angle are identical for the two beams, even at unrecorded
+conditions where the full square is available. Different settings
+may vary independently. Bisect 61 times. Without summary mode the
+min and max records include a feasible s,p coefficient pair per
+condition. Brackets describe floating-point search resolution.
+If the lower denominator is at most 10⁻¹⁰ of its incident watts the
+ratio remains unresolved. No interpolation or gain calibration is
+implied.
+
+At 532 nm the two output intervals are [0.9,2.7] and [1.35,2.25] W.
+Separate extremes suggest [0.4,2]. With the same unknown Tₛ=x and
+Tₚ=0.9−x, the ratio (0.9+2x)/(1.35+x) ranges from 2/3 to 1.2.
+The installed test also adds the 580 nm row and checks all four
+corners against the returned extrema.
+
+同一波长、角度复用相同的 s 和 p 功率系数。返回两束输出瓦数之比。
+两个输入总功率不同时，如需比较透射率还要乘以分母束与分子束的
+入射功率比。分母可能为零时保留未定状态。
