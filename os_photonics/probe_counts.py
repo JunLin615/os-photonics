@@ -39,6 +39,38 @@ def infer(*, counts, photons, alpha, phase_error_rad=0.):
     return dict(centers=centers, errors=errors, intervals=intervals, alpha=alpha)
 
 
+def pilot(*, counts, photons, pilot_counts, pilot_photons, alpha, differential_rad):
+    """Remove one shared phase per probe using simultaneous unit pilot rows.
+
+    Pilot and signal must undergo the same rotation up to differential_rad.
+    Both count matrices use infer conventions, including balanced dark means.
+    The confidence budget is split equally. No Gaussian phase approximation.
+    """
+    from math import asin
+
+    if (len(counts) != len(pilot_counts) or not 0 < alpha < 1
+            or not 0 <= differential_rad < float("inf")):
+        raise ValueError("expected aligned pilot rows and a phase mismatch bound")
+    signal = infer(counts=counts, photons=photons, alpha=alpha/2)
+    monitor = infer(counts=pilot_counts, photons=pilot_photons, alpha=alpha/2)
+    if any(abs(abs(z)-1) > e for z, e in zip(monitor["centers"], monitor["errors"])):
+        return dict(status="incompatible")
+    if any(abs(z) <= e for z, e in zip(monitor["centers"], monitor["errors"])):
+        return dict(status="unresolved")
+    centers, errors, angles = [], [], []
+    for z, e, a, r in zip(signal["centers"], signal["errors"],
+                          monitor["centers"], monitor["errors"]):
+        # Tangents from zero to the pilot disk bound its argument.
+        angle = asin(min(1., r/abs(a)))
+        corrected = z*(a.conjugate()/abs(a))
+        _, bound = common_phase(center=corrected, radius=e, half_rad=angle+differential_rad)
+        centers.append(corrected)
+        errors.append(bound+32*ulp(max(1., bound, abs(z))))
+        angles.append(angle)
+    return dict(status="outer_bound", centers=centers, errors=errors,
+                pilot_half_rad=angles, alpha=alpha)
+
+
 def common_phase(*, center, radius, half_rad):
     """Move one projected disk through a common unknown phase in ±half_rad.
 

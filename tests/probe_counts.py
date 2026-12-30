@@ -38,3 +38,23 @@ for half in (0., .01, 1., 3.14, 10.):
 z, r = common_phase(center=.5-.5, radius=0, half_rad=.01)
 assert z == 0 and r == 0
 assert abs(.5*exp(.01j)-.5*exp(-.01j)) > .0099
+
+from os_photonics.probe_counts import pilot
+
+
+def balanced(z, photons):
+    return [[round(photons*abs(z.conjugate()+v)**2/2)+10 for v in (1, -1, 1j, -1j)]]
+
+
+n = 10**12
+target = .3-.4j
+for angle in (-3.14, -.001, 0., .2, 3.14):
+    a = exp(1j*angle)
+    args = dict(counts=balanced(a*target*exp(.001j), n), photons=n,
+                pilot_counts=balanced(a, n), pilot_photons=n, alpha=.005, differential_rad=.001)
+    fit = pilot(**args)
+    assert abs(fit["centers"][0]-target) <= fit["errors"][0] < .00055
+    wrong = pilot(**dict(args, differential_rad=0))
+    assert abs(wrong["centers"][0]-target) > wrong["errors"][0]
+assert pilot(**dict(args, pilot_counts=balanced(.5, n)))["status"] == "incompatible"
+assert pilot(**dict(args, pilot_counts=[[0]*4], pilot_photons=1))["status"] == "unresolved"
