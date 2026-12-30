@@ -500,3 +500,38 @@ the exact threshold. Witnesses use the same polynomial and residual.
 质心偏差仍不超过 0.0002 nm，6 rad/nm 的四组在均方根上限
 0.018、0.019、0.020 nm 时均反号。留出 0.021 nm 四组均有同号反例。
 二次包络使用插值多项式三阶导数的符号，余项另加。尚未定位精确临界值。
+
+### Force bounds from two spectral monitors / 两组谱计数
+
+Run `python -I benchmarks/line_monitor.py > monitor.jsonl` for the
+[synthetic count study](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8231996748).
+Replay an acquisition through the installed JSON interface with
+
+```sh
+sed -n '33p' monitor.jsonl | python -c 'import json,sys; r=json.load(sys.stdin); print(json.dumps(dict(setup=r["setup"],frames=[r["frame"]])))' | python -I -m os_photonics.line_monitor
+```
+
+The same stationary power spectrum on the declared band feeds both
+complementary splitters. For t the normalized offset, first-port power
+fractions are (1+t)/2 and t² respectively. Apply spectral_centroid
+to t and 2t²−1, with half the frame risk per splitter. In both channels
+red_gain refers to the first port and split_error is an absolute
+fraction. The resulting centroid interval gives an absolute mean limit.
+The upper second moment gives an RMS limit. These numerical count
+bounds feed the Hermite envelopes for a single prescribed phase slope.
+They cannot check the support, the assumed spectral response functions,
+the phase law or the incident irradiance. Reusing a frame for multiple
+models adds no independent observations.
+
+All 768 model and calibration comparisons on 96 raw frames cover both
+moments (mean interval and RMS upper limit) and both forces. With exact
+calibration at 10⁶ nominal counts 42/192 resolve to opposite signs.
+With 0.001 efficiency and gain uncertainties and 0.0001 split error
+none resolve at that level. At 10⁹ counts both calibration settings
+resolve all 128 symmetric cases each, with all 64 asymmetric holdouts
+per setting unresolved. No resolved pair has the wrong sign.
+
+两组互补分光分别按 (1+t)/2 和 t² 响应，读数给出质心与绕中心均方根界。
+96 帧合成读数复用到四组模型和两套误差假设。低档精确校准 42/192 已决，
+放宽校准误差后全未决。高档两套分别判定 128/192，偏斜留出各 64 项
+全未决。仍需已知支撑、功率响应与相位变化规律，未证实验可行。
