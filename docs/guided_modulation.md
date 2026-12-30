@@ -6752,3 +6752,26 @@ per normalized depth. The independent samples use floating point.
 最低温升为零时，均匀包络积分下界提高约 .002679，非均匀留出
 提高约 .005100。96 和 160 位共 48 组，逐格左中右 23040 次
 独立浮点传输矩阵对照，最小差约 .00030085。仅限合成光学计算。
+
+### Complex optical feedback in gate tests / 门检验中的复场反馈
+
+[Protocol 13P](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8235931137).
+Set top-level `"phase":true` with an explicit thermal radius in
+guided_trace_report, or pass `phase=True` to layer_band.
+This selects the first complex correction in 13O at every optical
+update. It does not change the assumed incident timing.
+Run `python -I tests/guided_phase_trace.py` and pipe the 13K output
+into `python -I examples/guided_phase_trace.py`.
+
+At .04 F0 all six synthetic rounding levels now exclude confinement
+through 158.114 µs (rounded up), including the 600 and 1000 cases
+unresolved in 13N. At .0425 F0 without added rounding the comparison
+reaches 20.02352 K. At .045 F0 it reaches only 19.47770 K, unresolved.
+All eight outcomes agree at 96 and 160 bits. The comparison assumes
+the fixed index law and says nothing about temperatures after exit.
+
+在顶层指定热参数半径并设 phase 为真，或给 layer_band 传入
+phase=True，每次光热更新使用 13O 复场界，不改变入射时序。
+.04 F0 六档假定舍入均排除全程保持 158.114 微秒，包括 13N 未决的
+600、1000。无新增舍入时 .0425 F0 达 20.02352 K，.045 F0 仅
+19.47770 K 仍未决。96、160 位八项一致。尚未包折射率定律误差。
