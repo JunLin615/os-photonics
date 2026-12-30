@@ -2435,3 +2435,33 @@ pairs and gave 64 incorrect decisions per configuration.
 保留歧义，即使力符号相同也不能据此确定标签。合成六档各 1280 项
 均覆盖，四档唯一匹配各判定 464，另两档标签有歧义各判定 320。
 直接相信输入顺序每档漏 160、误判 64。时间戳与计数脱配仍待查。
+
+### Joint raw replay / 联合原始计数回放
+
+For two gates with fixed centers and weights, retain the entire raw
+`setup` and `frame` from line_segments. Supply the affine calibration
+above and the variable-power declarations as shown in
+`tests/line_tagged_power.py`. After installation, one JSON object is
+accepted on stdin by `python -I -m os_photonics.line_tagged_power`.
+The equivalent API is `line_tagged_power.solve(**request)`.
+It applies the sharp two-moment bound separately to each feasible
+record order before enclosing forces across orders. The clock
+constraints are deterministic. The count risk applies to the true
+order and does not certify the timing bounds or the power limit.
+Keep the input with the result.
+
+```sh
+python -I benchmarks/line_power_motion.py --sharp <segments.jsonl >power.jsonl
+python -I benchmarks/line_tagged_power.py power.jsonl <segments.jsonl
+```
+
+[Joint study](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8235593752)
+covered 15360/15360 synthetic cases with zero wrong signs. At d=.01,
+.1,1 the unique order decided 928,828,0 cases per 2560, and uncertain
+order decided 640,568,0. Each direction and its swapped copy reuse
+the same monitor draws.
+
+两门固定权重时，可按上述命令联合处理原始计数、功率变化和标签。
+每种可行顺序单独求力后再取并包。计数风险不覆盖外部校准假设。
+合成 15360 项全部覆盖，无误判。三档各 2560 项中唯一顺序判定
+928、828、0，顺序有歧义时判定 640、568、0。换序和反向共用原计数。
