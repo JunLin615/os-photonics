@@ -29,10 +29,16 @@ module.exports=function axis(spec,knots,dist,target){
     if(result.length>512)throw Error("Unresolved polygon")
     return result
   }
+  let anchor_guard_nm=0
   for(const {indicated_nm:w,physical_nm:r} of anchors){
     if(!Number.isFinite(w)||w<=0||!pair(r)||r[0]<=0)throw Error("Invalid anchor")
-    poly=clip(poly,(x,y)=>(w-r[0])+(w-p)*x+y)
-    poly=clip(poly,(x,y)=>(r[1]-w)-(w-p)*x-y)
+    // Outward slack on both faces preserves a zero-width strip when
+    // its first interpolated intersection rounds to the wrong side.
+    const pad=128*Number.EPSILON*Math.max(Math.abs(w-r[0]),Math.abs(w-r[1]),
+      Math.abs((w-p)*a),Math.abs((w-p)*b),Math.abs(l),Math.abs(h),1)
+    anchor_guard_nm=Math.max(anchor_guard_nm,pad)
+    poly=clip(poly,(x,y)=>(w-r[0])+(w-p)*x+y+pad)
+    poly=clip(poly,(x,y)=>(r[1]-w)-(w-p)*x-y+pad)
     if(!poly.length)throw Error("Inconsistent wavelength anchors or numerical precision")
   }
   let cells=[poly]
@@ -74,7 +80,7 @@ module.exports=function axis(spec,knots,dist,target){
     return {lower,upper,gain:1+witness[0],offset_nm:witness[1]}
   }
   const hi=maxPath(...target),lo=maxPath(target[1],target[0])
-  return {source,cells:cells.length,mean_T:[-lo.upper/width,hi.upper/width],
+  return {source,anchor_guard_nm,cells:cells.length,mean_T:[-lo.upper/width,hi.upper/width],
     low:{gain:lo.gain,offset_nm:lo.offset_nm,witness_T:-lo.lower/width},
     high:{gain:hi.gain,offset_nm:hi.offset_nm,witness_T:hi.lower/width}}
 }
