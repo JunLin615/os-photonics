@@ -634,3 +634,48 @@ lower bound among these lines is 0.00002259, below 0.0001. The 420 and
 425 nm diagnostics are also unresolved. All solver differences stay
 below 4.78e−11 in this check. 两种梯度均未通过整组要求，数值对照
 吻合并不能证明可区分，亦未构造出相容解。
+
+### Search both sides of the comparison / 同时寻找相容解和排除证据
+
+```python
+from os_photonics.utilities import guide
+from os_photonics.slit_solve import compare, check
+q = guide("slit_family")["example"]
+for row in q["readings"]:
+    del row["weight"]
+r = compare(study=q)
+if "candidate" in r:
+    print(check(study=q,candidate=r["candidate"]))
+print(r["status"])
+```
+
+Pass the same keyword object as JSON on stdin to
+`python -m os_photonics.slit_solve`. Search needs NumPy, SciPy with
+HiGHS and Node. Candidate replay uses just Python and Node. Use 1–64
+unweighted complex readings and [real,imaginary] for n. A candidate
+specifies radius_nm, n and a groups object with gain and offset_deg per
+label. Every setting must be within its original prior.
+
+The LP fits the linear model with polygonal residuals, index and gain
+disks (phases 8–128, default 32). The fitted point and dual multipliers
+only propose a witness and weights. The direct 256-step radial solve
+checks all components at the candidate with differential and observational
+perturbations set to zero. Its maximum residual plus margin at or below
+error gives not_excluded. The independent projection calculation uses
+the entire uncertainty set including perturbations and subtracts margin.
+A lower bound strictly above error gives excluded. Otherwise the result
+can remain unresolved. Numerical margins require separate justification.
+
+[Retrospective comparison](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8222960843)
+with `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python benchmarks/slit_solve.py`.
+Both gradients and both sets of angles at 430, 435, 440 and 445 nm
+give concrete uniform witnesses in all 16 trials. With gradient 0.001,
+even 22 pairs have upper residuals 7.916, 6.321, 5.122 and 3.983 ×10⁻⁵
+or less. Independent radial replay differs by less than 1.29e−10.
+Each wavelength and angle set is a separate experiment. These are
+amplitude-only checks with independent calibration per pair.
+
+输入同上但去掉权重。线性规划仅提议候选与投影，最终用实际非线性
+响应检查候选、用全误差包络检查排除。各角的两个偏振分量共用校准。
+事后两种梯度、四个波长、两种角度集合共 16 次均找到相容解。
+各波长分别求解，未要求共用半径或光谱模型，未用力作为约束。
