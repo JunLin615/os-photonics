@@ -2243,3 +2243,43 @@ errors in these broad intervals.
 允许标定与样品分点不同，须提供绝对偏移上限。忽略 .001 偏移会漏掉
 159/192 个真实分点，尽管最终积分区间都覆盖。正确联合标定也仅在
 无偏移最高档排零 1/32。各档均保留未决，不能推断实测可辨。
+
+### Predict the other two windows / 右窗留出
+
+Run `python -I tests/ramp_shape.py`, then
+
+```sh
+python benchmarks/pupil_split_standard.py > standards.jsonl
+python benchmarks/pupil_ramp_holdout.py < standards.jsonl
+```
+
+The [conditional study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233087203)
+uses the previous 384 sets. Assume the local response is p(t)+αq(t)+r(t)
+with the nominal p, the original hidden polynomial q, −2 ≤ α ≤ 2
+and |r| ≤ e. No such prior was used in the preceding study.
+
+Pass ascending power coefficients and split limits to ramp_shape.ramps.
+After t=su on the left or t=1−(1−s)u on the right, the falling and
+rising moments of u^j are 2/((j+1)(j+2)) and 2/(j+2). Swap directions
+on the right. Enclose each polynomial in split by its Bernstein hull.
+Call infer with these two four-row tables, the two left measurement
+intervals, amplitude limits and residual e. It intersects linear
+inequalities separately for positive and negative amplitudes. None
+means infeasible. The returned hull and right windows may be loose.
+For the source integral multiply the amplitude by the exact integral
+of q against the source and pad by e times the source mass.
+
+At each e all 384 generating amplitudes and shifts are covered, no
+empty fits, no false rejections. All 768 right means are covered and
+their predicted intervals intersect their respective measurement
+intervals. At e=0, 1e−6 and 1e−5, 64/64 perturbed sets exclude zero
+at each budget. At 1e−4 all are unresolved. A separate step of .001
+on t≥1/2 leaves the left data identical. Both right means reject this
+model at both exact splits and both amplitudes for all four tolerances.
+The step check uses exact means. It does not establish rejection power
+with counting noise.
+
+这里只用两标准及左窗约束已知形状的幅度，右窗单独留出。每档右窗
+768 项均覆盖。余项上界 1e−5 时各预算均可排零，放至 1e−4 即全未决。
+额外右半区阶跃的精确读数均能揭示失配。上述可辨结论依赖形状先验，
+不取代任意有界响应的结果。
