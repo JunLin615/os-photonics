@@ -1332,3 +1332,40 @@ without equating likelihoods.
 原 512 帧真值均与共同名义光子数 10⁶ 相容。552 个原候选在每通道
 单独定标时均相容，但要求同一名义总量时全部失败。原三矩反号
 证据仅针对放宽后的区间模型，不能代替共同曝光约束下的重新搜索。
+
+### Refit the spectra and dose together / 共同曝光下重求候选谱
+
+With the same alternatives.jsonl as above, run
+
+```sh
+python -I benchmarks/line_exposure_lp.py < alternatives.jsonl
+python -I benchmarks/line_shared.py < alternatives.jsonl > joint.jsonl
+```
+
+The first command checks each fixed alternative with one red-arm variable
+per monitor and a common nominal count. The second [registered search](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8233572058)
+changes the spectral weights. For scale reference n=10⁶, introduce
+z=n/N. For each monitor add a red fraction r within the allowed split
+error of the spectral average. Impose az/n ≤ r ≤ bz/n and
+cz/n ≤ 1−r ≤ dz/n in the notation above. Atom masses are nonnegative
+and sum to one. The classifier minimizes one signed force at a time,
+using 10⁻⁸ inner padding on the arm bounds to propose witnesses.
+It checks rational count feasibility and the original Arb moment and
+force conditions independently. Check the shared field for new candidates,
+including their light and shutter means. The earlier trials remain as
+a control. No failure to find a candidate is a uniqueness test.
+
+优化中加入共同曝光倒数及每通道实际红臂分光比例，沿用原网格。
+新的 shared 字段保留逐项光暗计数均值和力区间，原 trials 字段
+只作对照。核偏差固定在合成真值，校准偏差允许在原界内各自取值。
+
+All 2208 proposals passed both checks. Of 276 unresolved low frames,
+248 admit reversals with an unknown common scale. The same 248 have
+reversals with ±0.1% or ±1% limits. For exactly 10⁶, 242 have reversals.
+No new frame was found outside the earlier 248 moment-box reversals.
+After refitting, the reversed spectra satisfy simultaneous light and
+dark mean intervals. They need not have equal likelihood to the
+generating spectra.
+重新优化后 2208 个候选均通过复核，276 帧中共同曝光未知、
+±0.1% 或 ±1% 均有 248 帧可反号。精确给定 10⁶ 时仍有 242 帧。
+这与固定候选全部失败并存。剩余未找到的帧未定。

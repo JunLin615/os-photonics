@@ -25,3 +25,16 @@ for bad in (dict(red_fractions=[2]), dict(nominal_range=[1, 0]), dict(channels=[
     except ValueError:
         continue
     raise AssertionError(bad)
+
+# Recover the signal means with independent gain and efficiency biases,
+# including a nonzero split offset. Verify the raw arm equations.
+cal = dict(base, counts=[61000000, 40000000], red_gain=[.995, 1.005],
+           efficiency_error=.02, split_error=.015)
+case = fit(channels=[cal], red_fractions=["59/100"], alpha=.005, nominal_range=[n]*2)
+channel, = case["channels"]
+red = Fraction(channel["red_fraction"])
+assert red-Fraction("59/100") == Fraction(channel["split_shift"])
+assert abs(Fraction(channel["split_shift"])) <= Fraction(cal["split_error"])
+for part, arm in zip((red, 1-red), channel["arms"]):
+    net = n*part*Fraction(arm["gain"])*Fraction(arm["efficiency"])
+    assert net+Fraction(arm["dark_mean"])/10 == Fraction(arm["light_mean"])
