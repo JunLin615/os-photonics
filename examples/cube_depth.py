@@ -160,3 +160,61 @@ else:
     raise AssertionError("lost child materials")
 print(json.dumps(dict(heterogeneous_W=a["mapping"]["total_W"],
                       carrier_temperatures_K=a["thermal_temperature_K"])))
+
+
+# Nonuniform material conversion on a homogeneous thermal block.
+# Verify every FV cell by independent separable Laplacian eigenfunctions.
+def discrete_block(mesh):
+    from math import cos, sin, pi
+    nx,ny,nz = mesh["shape"]
+    h = mesh["spacing_m"][0]
+    rhs = [g*h*h for g in mesh["generation_W_m3"]]  # k = 1 W/(m K)
+    out = [0.]*len(rhs)
+    for i in range(nx):
+        for j in range(ny):
+            for l in range(nz):
+                a,b,c = pi*i/nx,pi*j/ny,pi*(l+.5)/nz
+                lam = 6-2*(cos(a)+cos(b)+cos(c))
+                # Odd reflection about the fixed-temperature z- face.
+                # Even reflection about all five insulated faces.
+                basis = [cos(a*(x+.5))*cos(b*(y+.5))*sin(c*(z+.5))
+                         for z in range(nz) for y in range(ny) for x in range(nx)]
+                alpha = sum(u*v for u,v in zip(basis,rhs))/(lam*sum(u*u for u in basis))
+                out = [v+alpha*u for v,u in zip(out,basis)]
+    return out
+
+
+def check_tensor_heat(split,refine,unity=False):
+    from pathlib import Path
+    data = json.loads(Path(__file__).with_name("cube_conversion.json").read_text())
+    data["optical"]["octant_heat"] = split
+    if unity:
+        del data["optical"]["local_conversion"]
+    if refine:
+        data["grid"].update(shape=[8,8,4],spacing_m=[1e-8]*3)
+    mapped = solve(data)["result"]
+    assert mapped["status"]=="mapped"
+    mesh = mapped["grid"]
+    power = mapped["mapped_W"]
+    thermal = physics(dict(kind="thermal",grid=dict(mesh,k_W_mK=1.,
+                           faces={"z-":{"temperature_K":300.}})))
+    T = [v-300 for v in thermal["temperature_K"]]
+    reference = discrete_block(mesh)
+    error = max(abs(v-u) for v,u in zip(T,reference))
+    assert len(T)==len(reference) and error<1e-8
+    assert abs(sum(thermal["environment_W"])/power-1)<1e-6
+    count = mesh["shape"][0]*mesh["shape"][1]
+    mean = sum(T[-count:])/count
+    moment = power*(mapped["mapped_centroid_m"][2]-mesh["origin_m"][2])
+    assert abs(mean-moment/(80e-9)**2)<1e-8
+    print("Tensor temperature",split,refine,unity,power,max(T),mean,error)
+    return power,max(T),mean
+
+parent = check_tensor_heat(False,False)
+children = check_tensor_heat(True,False)
+finer = check_tensor_heat(True,True)
+all_heat = check_tensor_heat(True,False,True)
+assert abs(parent[0]-children[0])+abs(finer[0]-children[0])<1e-20
+assert abs(finer[2]-children[2])<1e-8
+assert children[1]<.0508<min(parent[1],finer[1])
+assert all_heat[1]>.1
