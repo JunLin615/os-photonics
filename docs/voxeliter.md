@@ -446,3 +446,25 @@ sign on the last grid does not establish convergence.
 八次约束只改变光学积分点。按独立笛卡尔混合矩检验几何，另算解析场
 采样和自洽求解的合力。前两种网格仍然反号，不能据此规则的阶数判定
 近零合力。较大两组网格由可选参数启用。
+
+### Which field change matters? / 哪种场误差影响合力？
+
+For the sixth-degree sites, Sphere parity change uses the same origin
+and laboratory components. Form the difference D between voxel material
+field and sampled internal field. Split each component into
+(D(r)+D(−r))/2 and (D(r)−D(−r))/2. Hold the actual incident drive fixed.
+Report force changes in N on adding each part separately to the sampled
+field, the remaining mixed term and the force with both parts restored.
+Only the last must reproduce the discrete solve. Check that via angular
+integration against the analytic dipole pair sum. Mixed fields are
+algebraic diagnostics without an independent Maxwell solution.
+
+For the 142 nm example the multipole, sampled and solved axial forces
+are +8.038, +2.263 and −0.233 in units of 10⁻²² N. For 150 nm the
+corresponding values are −7.997, −8.097 and −8.141 in 10⁻²⁰ N.
+At 142 nm both spatial sampling and the field change contribute to
+the sign error.
+
+保持实际驱动不变，按原点反演配对积分点。在实验室坐标下逐分量
+拆开场偏差的偶部和奇部，分别加回解析采样场，再单列二者的交叉项。
+这些替换仅用于误差分析。全量恢复时核对两种独立散射动量算法。

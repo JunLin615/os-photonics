@@ -51,6 +51,30 @@ def radiation(fields,sites,k,nodes):
     return first
 
 
+def parity_change(fields,sites,k):
+    """Replace even and odd components of the sampled field independently."""
+    from cmath import exp
+    lookup = {tuple(site["ijk"]):i for i,site in enumerate(sites)}
+    last = max(i[0] for i in lookup)
+    diff = [[complex(*u)-complex(*v) for u,v in zip(site["material_field"],field["E"])]
+            for site,field in zip(sites,fields)]
+
+    def force(even,odd):
+        work = 0.
+        trial = []
+        for i,(field,site) in enumerate(zip(fields,sites)):
+            j = lookup[tuple(last-v for v in site["ijk"])]
+            assert max(abs(a+b) for a,b in zip(site["center_nm"],sites[j]["center_nm"]))<1e-7
+            values = [complex(*v)+even*(a+b)/2+odd*(a-b)/2
+                      for v,a,b in zip(field["E"],diff[i],diff[j])]
+            trial.append(dict(point_nm=site["center_nm"],E=[[v.real,v.imag] for v in values]))
+            phase = exp(1j*k*site["center_nm"][2])
+            current = ((1.5+.01j)**2-1)*values[0]
+            work += k*site["material_volume_nm3"]*((phase.conjugate()+1j*phase)*current).imag
+        return (work-radiation(trial,sites,k,12))*1e-15/299792458
+    return force(1,0),force(0,1),force(1,1)
+
+
 with session() as run:
     common = dict(wavelength_nm=532.,force_irradiance_W_m2=1000.)
     ref = run([dict(common,task="mie",radius_nm=80.,n=[1.5,.01])])[0]["result"]
@@ -326,6 +350,10 @@ with session() as run:
         quad = sampled-ref["longitudinal_N"]
         field_change = predicted-sampled
         assert abs(quad+field_change-(predicted-ref["longitudinal_N"]))<1e-32
+        even,odd,both = parity_change(calc["interior"],sites,k)
+        assert abs(both-predicted)<1e-29
+        print("Sphere parity change",radius_nm,even-sampled,odd-sampled,
+              both-even-odd+sampled,both)
         print("Sphere source split",radius_nm,coarse,fine,split(ref)[1],
               split(result["momentum"]),sampled,quad,field_change)
         print("Sixth moments",radius_nm,work,split(ref)[0],predicted,ref["longitudinal_N"])
