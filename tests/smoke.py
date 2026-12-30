@@ -1825,13 +1825,25 @@ def beat_controls():
         return .001**.5*E*r/(1-r*r-.002j*r)
     def weight(i,n):
         return 1 if i==0 or i==n else 4 if i%2 else 2
-    amount = 0.
+    amounts = [0.]*8
     for i in range(513):
         a,b = [velocity(row,w,3000*i/512) for row,w in zip(lines,(600,606))]
         for j in range(33):
             v = a+b*cmath.exp(2j*math.pi*j*duration/(32*period))
-            amount += weight(i,512)*weight(j,32)*abs(v)**2
-    energy = amount*duration*2*math.pi*10*.75*.002/(9*512*32)
+            term = weight(j,32)*abs(v)**2
+            if i<512:
+                amounts[i//64] += term*weight(i%64,64)
+            if i and i%64==0:
+                amounts[i//64-1] += term
+    energies = [value*duration*2*math.pi*10*.75*.002/(9*512*32) for value in amounts]
+    energy = sum(energies)
+    depth = run_case(dict(q,cells_per_layer=8))["result"]
+    assert depth["status"]=="balanced" and depth["profile"]["max_error_J"]<1e-29
+    cells = depth["profile"]["cells"]
+    assert cells[0]["left_J"]<cells[0]["right_J"]
+    assert len(cells)==16 and all(row["dissipated_J"]==0 for row in cells[8:])
+    assert max(abs(v/row["dissipated_J"]-1) for v,row in zip(energies,cells))<2e-6
+    print("Depth gate",cells[0],depth["profile"]["max_error_J"])
     assert abs(energy/partial["dissipated_J"]-1)<1e-6
     print("Film gate",partial,energy)
     print("Beat gate",r["lower_forward_J"],r["upper_forward_J"],r["closure_J"])

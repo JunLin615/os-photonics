@@ -47,3 +47,30 @@ Do not infer temperature or a microscopic thermalization time here.
 膜内储能减少约 6.0483 aJ。负差值来自储能释放。安装测试另对振子
 速度平方在深度及时间上作复合 Simpson 积分，并以整拍周期核对
 稳态吸收和分窗可加性。不涉及真实材料、样机或超短脉冲开启瞬态。
+
+### Local energy ledger / 深度分区能量
+
+```python
+q = solve({"task":"examples"})["filmbeat"]
+r = solve(dict(q,cells_per_layer=8))["result"]
+print(r["status"], r["profile"]["max_error_J"])
+print(r["profile"]["cells"][0])
+```
+
+Set cells_per_layer to an integer from 1 to 256. The default 0 omits
+the profile. The squared line count times layers times (1+cells_per_layer)
+must not exceed 100000. Each layer uses equal physical widths. layer
+is zero-based. range_nm starts at the stack entrance and increases
+toward the substrate. Both left_J and right_J are signed **forward**
+energies through the indicated faces, evaluated from total E and H
+including interference. Re-reference forward waves at the left and
+backward waves at the right of each interval, then integrate oscillator
+loss and storage directly there. Do not distribute total loss uniformly.
+max_error_J covers cell balances, shared and exterior face mismatches
+and the difference between the cell and stack dissipation sums.
+The relative test uses the stack scale and can mask error in weak cells.
+
+在 8 等分示例中，前 375 nm 耗散约 0.39335 aJ，右端净正向能量
+仍大于左端。透明层每一格都可交换储能，但其耗散为零。安装测试把
+每一格的耗散与独立时空积分比较。结果为给定时间窗的焦耳数，未假设
+微观热化速率、横向光斑形状或温度边界条件。
