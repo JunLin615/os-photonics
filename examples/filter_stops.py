@@ -85,3 +85,22 @@ assert tie["joint_holdout"]["extra_B"]==.1
 passive = solve(**trial,rows=[point("a",.2,.4,"fit"),point("b",.4,.8,"fit"),
                               point("c",.9,1.)])
 assert passive["joint_holdout"]==dict(status="no_passive_prediction",extra_B=None)
+
+# With one held-out row, the published signed residual interval follows
+# by subtracting the frozen prediction interval from the reading interval.
+record = rounded["holdout"][0]
+p0,p1 = record["predicted_B"]
+o0,o1 = record["observed_B"]
+drift = rounded["joint_holdout"]["common_B_drift"]
+assert abs(drift["range"][0]-(o0-p1))<1e-14
+assert abs(drift["range"][1]-(o1-p0))<1e-14
+assert abs(drift["nearest_zero"]+record["gap"])<1e-14
+assert wide["joint_holdout"]["common_B_drift"]["nearest_zero"]==0.
+assert joint["common_B_drift"]==dict(range=[.125,.125],nearest_zero=.125,
+                                      witness=dict(gain=1.,offset=0.))
+assert tie["joint_holdout"]["common_B_drift"] is None
+# A drift cannot put the corrected held-out reading outside [0,1].
+bounded = solve(**trial,rows=[anchor,point("end",1.,.1)])
+d = bounded["joint_holdout"]["common_B_drift"]
+assert d["range"]==[-.9,-.65]
+print("Signed readout drift",drift)
