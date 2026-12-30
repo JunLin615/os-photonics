@@ -1743,3 +1743,27 @@ A physical spectrometer or target may smooth both responses.
 两组前四阶矩相同，所有半宽至少 .001 的中心线性斜坡读数也相同。
 原不连续展宽核下第一材料反号。此处允许极窄线距，不能据此推断
 真实展宽核在中心有跳变。
+
+### Finite transition in the target / 目标响应也有过渡带
+
+Run `python -I benchmarks/line_smoothed.py < clusters.json`.
+This [sensitivity test](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234449175)
+keeps the same two incident spectra. Replace sign(t) in the **target**
+broadening density with clip(t/g,−1,1). The monitor laws stay fixed.
+At each atom interpolate the zero-bias and signed-bias forces with
+weight min(1,|t|/g). Between successive absolute support values the
+force is affine in 1/g. Include all such knots up to .25 and solve
+the first loss of the initial (+,−) classification at ±10⁻²⁸ N.
+
+On the first profile, g=10⁻⁵ preserves the initial reversal. The
+first loss is near 1.632485×10⁻⁵ (normalized width, uncertainty below
+4×10⁻¹¹ in this calculation). At 2×10⁻⁵ the forces are opposite in
+the **reverse** order, about ∓7.96×10⁻²⁸ N. At 3×10⁻⁵, .0001 and
+.001 both are unresolved. At .01 and .25 both are positive. The
+second profile stays negative in all sampled cases. A first crossing
+cannot establish a monotonic transition.
+
+只改变目标条件展宽核的符号过渡半宽，保持输入和监测器不变。
+两力在相邻折点之间对半宽倒数呈仿射关系。第一材料最初的
+正负顺序在约 1.632485×10⁻⁵ 首次失效，2×10⁻⁵ 时变为负正，
+随后又有未决和同正样本。第二材料各样本仍同负。
