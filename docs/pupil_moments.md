@@ -2488,3 +2488,37 @@ coverage for all allowed responses or establish actual detector noise.
 曲率取 100，按九种分格各生成 256 帧。十亿光子时，共用偏差下
 等分与加权分配分别有 986 和 1277 帧严格判正。允许独立偏差后
 全部未决。没有漏覆盖不代表可忽略置信风险。
+
+### Installed two-port reader / 双输出仪器读数接入
+
+```sh
+python -I -m os_photonics --python-example ramp_read | python -I -m os_photonics.ramp_read
+```
+
+Use `os_photonics.ramp_read.solve(**request)` for the same report.
+Save the request, raw counts, calibration provenance and commit.
+Use kind measured only for actual data. Each state has a known
+piecewise linear **power** density in W per nm at knots_nm over
+exactly the range of edges_nm. Wavelengths are in vacuum nm.
+Sum the signed contributions of mutually incoherent states. No
+unlisted wavelengths contribute. The target is integrated power
+times port contrast, in W. Interpreting it as a difference of
+physical outputs additionally assumes all power reaches the pair.
+
+In each cell, use distinct exposure IDs and [plus, minus] counts
+under normalized falling and rising **photon** densities linear in
+vacuum wavelength. Verify these illumination shapes independently,
+including photon conversion and common spectral efficiency.
+curvature_per_nm2 bounds the absolute second derivative of the
+full contrast in nm⁻². Each bias vector follows input state order,
+then increasing cells, then falling before rising. Supply dimensionless
+contrast shifts. The two-port gain, dark, independence, stationarity
+and saturation flags are explicit assumptions. A missing guarantee
+expressed as false gives unresolved. Raw spectra, spectral response,
+source density uncertainty and gain calibration are not inferred here.
+
+离线示例为合成三角功率谱。各状态按非相干方式求和，波长单位为
+真空纳米，功率密度为瓦每纳米。标定斜坡指探测光子分布，需独立
+确认波长响应与光子转换。二阶导约束此处针对完整对比度，单位为
+每平方纳米。偏差向量按状态、分格、下降和上升顺序排列。每次曝光
+记录唯一编号及正负端计数。未声明波段之外的功率不进入结果。
