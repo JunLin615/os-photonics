@@ -43,25 +43,29 @@ def gate_bounds(*, readings, gain, offset_W, slew_W_s, rounds, step_s, subdivisi
             if abs(y-d) > e+f+g*slew*separation:
                 return dict(report, conflict=[k, i])
     means = [(x, w, j, (y-e-upper_offset)/g) for x, w, j, y, e in rows]
-    if type(signed) is not bool and signed not in ("continuous", "corners", "joint"):
-        raise ValueError("use boolean signed, continuous, corners or joint")
+    if type(signed) is not bool and signed not in ("continuous", "corners", "joint", "ordered"):
+        raise ValueError("use boolean signed, continuous, corners, joint or ordered")
     pairs, curves, robust, joint = [], [], [], []
     if signed:
         from .guided_gate_signed import candidates, signed_cost
         pairs = list(candidates(rows, g, upper_offset, slew))
         report["pair_candidates"] = len(pairs)
-        if signed in ("continuous", "corners", "joint"):
+        if signed in ("continuous", "corners", "joint", "ordered"):
             from .guided_gate_signed import envelopes, optimal
             curves = list(envelopes(rows, g, upper_offset, slew))
             report["envelopes"] = len(curves)
-        if signed in ("corners", "joint"):
+        if signed in ("corners", "joint", "ordered"):
             from .guided_gate_signed import robust_pairs
             robust = list(robust_pairs(rows, g, upper_offset, slew))
             report["corner_candidates"] = len(robust)
-        if signed == "joint":
+        if signed in ("joint", "ordered"):
             from .guided_gate_signed import joint_pairs, joint_floor
             joint = list(joint_pairs(rows, g, upper_offset, slew))
             report["joint_candidates"] = len(joint)
+            if signed == "ordered":
+                extra = list(joint_pairs(rows, g, upper_offset, slew, ordered_only=True))
+                report["ordered_candidates"] = len(extra)
+                joint.extend(extra)
     width = step/subdivisions
 
     def piece(i):
