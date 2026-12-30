@@ -303,3 +303,35 @@ calibration bounds and validity of the optical assumptions.
 按预先选定的帧族同时控制计数误差。输入原始整数，暗计数和满量程计数
 给出均值范围。统计覆盖不能当作硬件保证。示例只对新增的两帧应用
 联合置信区间，原先的膜系功率测量仍使用给定绝对误差。
+
+### Noisy simultaneous monitor / 同步参考也有计数噪声
+
+For a paired acquisition the frame itself can instead be
+
+```json
+{"id":"comparison","count":100,"reference_count":4,
+ "unit_ratio":[50,50],"independent_dark_free":true}
+```
+
+Require simultaneous independent raw Poisson channels, negligible
+background, linear operation, common flux and one known interval for
+g, the expected signal/reference ratio at unit optical throughput.
+These assumptions must hold before conditioning. A common incident
+scale λ may differ by frame. The means are λ g F and λ. Conditional
+on total count m the signal is binomial with p=gF/(1+gF). Invert the
+same two-tail budget using the sum of Poisson deviances at mp and
+m(1−p). This equals m times the binary relative entropy. Transform
+the probability endpoints as odds divided by g, considering both
+calibration extremes. With m=0 retain [0,1]. A zero reference count
+alone does not license division by zero or automatic rejection.
+
+At family error 0.05 for this one synthetic frame the throughput range
+is about [0.1584,1]. Replacing the reference count 4 by a known mean
+of 4 would falsely exclude 0.7 under the paired assumptions. The script
+checks conditional coverage by exact binomial probability sums at two
+small totals. This is a conservative inversion. The stated coverage
+does not include calibration failure or unknown detector background.
+
+参考读数含噪声时，按总计数条件化以消去共同强度。无计数的帧没有
+透射率信息。若暗背景不可忽略、两路计数不独立或曝光错时，不能套用
+这项条件模型。标定区间是外部条件，不从这两个观测反推。
