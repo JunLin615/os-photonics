@@ -3753,3 +3753,5 @@ for values,minimum,diagonal_limit in [
         low,high=thresholds[name]
         assert low<=high and max(abs(low-expected),abs(high-expected))<1e-9
     print("Uniform error thresholds",thresholds)
+
+subprocess.run([sys.executable,"-I",str(script.with_name("beam_transfer.py"))],check=True)

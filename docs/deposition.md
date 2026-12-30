@@ -169,6 +169,25 @@ This conclusion assumes a separable Gaussian and the supplied geometry,
 thickness slope and power. A saturated or inconsistent slit cannot
 supply this calibration.
 
+### Reference image transfer
+
+Run `python examples/beam_transfer.py`. The synthetic example reads the
+original two CSV files and batch metadata. Optional reference_offset_mm
+in gaussian contains source and signed x,y intervals. Both pickup sensors
+share a single image. After mapping to surface units and axes, the
+convention is **reference center = coating center + offset**.
+A missing offset assumes exact alignment. The split constraint is
+applied in the image plane, then the slit, before projecting the
+retained center back to the coating. Radii are common to both planes.
+No magnification uncertainty, rotated ellipse or defocus is modeled.
+
+The same centered pickup and 0.5 mm radius are compatible with x=0
+and offset 0, or x=0.05 mm and offset −0.05 mm. The two linear-profile
+witnesses lie on opposite sides of 10 mW. Even precise width and split
+measurements cannot remove this geometric ambiguity. The application
+checks the known-offset limit and both witnesses against the returned
+intervals.
+
 ### Absorbing layers / 分层吸收
 
 Use `footprint.method="taylor"` with transparent, propagating exterior
