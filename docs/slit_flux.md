@@ -169,3 +169,30 @@ and spatial quadrature.
 纵向波数的虚部估计模长。1024 分段两色未决，2048、4096 分段均
 三色达标。两种原递推各 1/9 给出上界。保留角域解析余项与截尾项
 可相加，均不包括实际浮点实现及空间积分误差。独立数值复核 54/54。
+
+## Spatial integration / 空间求积
+
+Run `python benchmarks/escape_spatial.py` for the
+[spatial extension](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8236976173)
+with 2048 angular panels as above. Let c be the angular cutoff,
+w_min=√(1−u²−c²), and N² the incident Gaussian flux integral before
+normalization. For either tangential field the sum of coefficient norms
+is at most B=2c/(N√(λ w_min)). This follows from the positive angular
+weights summing to 2c, incident amplitude at most 1/N, and passivity.
+In the flux product the phase variation from a spatial segment midpoint
+is at most z=k₀ c W/J for J equal segments. The real-axis Taylor
+remainder for each exponential after degree 2n−1 gives a composite
+n-node Gauss error at most 2W B² z^(2n)/(2n)!.
+
+At 28, 30 and 32 µm, both tested centers and all three wavelengths,
+four segments with 48 nodes give a spatial bound below 2.09e−32.
+Adding the earlier two angular bounds still gives less than 1e−5.
+Two segments with 48 nodes resolve only 12/18, one with 64 resolves
+none. Yet the single 64-node and four 48-node numerical outputs differ
+by less than 1.1e−15. These bounds exclude rounding of nodes, weights,
+field evaluation and accumulation. They do not apply to midpoint sums.
+
+有限角谱的各平面波对沿空间方向为指数项，按实轴泰勒余项和高斯
+求积正权控制积分误差。四段各 48 点，18 项均有足够小的空间界。
+单段 64 点即使数值相符，当前界仍全部未决。三项合计不含实际浮点
+舍入，也不适用于中点求积。
