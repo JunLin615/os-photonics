@@ -197,3 +197,52 @@ def nested_weights(*, expansion, weights):
             raise ArithmeticError("nonfinite scaled series")
         result[key] = dict(channel, terms_nm=terms)
     return result
+
+
+def axial_flux(*, radiation):
+    """Flux from illuminate() outgoing modes and its axial Jones pair.
+
+    Analytic pole extinction and adjacent-order recoil in vacuum. Pass
+    the unchanged radiation object, including both xy incident fields.
+    """
+    n = radiation["order"]
+    direction, fields = radiation["waves"]
+    a, b = (np.asarray(radiation[key], complex) for key in ("U_nm", "V_nm"))
+    irradiance = radiation["irradiance_W_m2"]
+    wave = radiation["wavelength_nm"]
+    if (type(n) is not int or n < 1 or a.shape != (n*(n+2),) or b.shape != a.shape
+            or not np.array_equal(direction, [[0, 0, 1], [0, 0, -1]])
+            or np.shape(fields) != (2, 3) or np.any(np.asarray(fields)[:, 2] != 0)
+            or not 0 < irradiance < np.inf or not 0 < wave < np.inf):
+        raise ValueError("expected an axial Jones radiation record")
+    k = 2*np.pi/wave
+    scale = irradiance*1e-18
+    c = 299792458
+    l, m = np.array([(i, j) for i in range(1, n+1) for j in range(-i, i+1)]).T
+    power = scale*(abs(a)**2+abs(b)**2)
+    pole = abs(m) == 1
+    order, spin = l[pole], m[pole]
+    ext, angular = [], []
+    for sign, (x, y, _) in zip((1, -1), fields):
+        # U at the poles is proportional to (1, i*m), V = r cross U.
+        u = -spin*np.sqrt((2*order+1)/(16*np.pi))*sign**(order+1)
+        scattered = u*(a[pole]-1j*spin*sign*b[pole])
+        removed = 4*np.pi*scale/k*((np.conj(x)+1j*spin*np.conj(y))*scattered).imag
+        ext.append(removed.sum())
+        angular.append(spin@removed)
+
+    # cos(theta) connects neighboring l at fixed m for equal families
+    # and the same l for U,V interference.
+    j = np.flatnonzero(l < n)
+    h = l[j]+1
+    upper = j+2*h
+    link = np.sqrt((h*h-1)*(h*h-m[j]**2)/(h*h*(4*h*h-1)))
+    same = link@(a[j].conj()*a[upper]+b[j].conj()*b[upper]).real
+    mixed = (m/(l*(l+1)))@(a.conj()*b).imag
+    recoil = 2*scale*(same+mixed)
+    values = [(ext[0]-ext[1]-recoil)/c, (sum(angular)-m@power)/(c*k*1e9),
+              sum(ext)-power.sum(), power[~pole].sum()]
+    if not np.isfinite(values).all():
+        raise ArithmeticError("nonfinite multipole flux")
+    return dict(zip(("axial_N", "torque_Nm", "net_W", "other_W"), map(float, values)),
+                extinction_W=list(map(float, ext)), recoil_W=float(recoil))

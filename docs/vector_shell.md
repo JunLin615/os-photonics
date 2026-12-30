@@ -1861,6 +1861,8 @@ uniform baseline. Direct dipole failures remain.
 
 ### Two signed windings in opposed beams / 反向照明和双绕向扰动
 
+See [analytic axial flux / 解析轴向通量](jones_axial_flux.md) for a direct modal sum.
+
 Use `green_jones.reweight(channels=channels, weights={3:1, -3:1j})`
 on a two-harmonic result of basis() before illuminate(). Each weight
 multiplies the original signed profile. For windings a and b, degree k
