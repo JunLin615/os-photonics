@@ -1684,3 +1684,53 @@ and the j=3 supplement. For j=3 both degrees meet the endpoint budgets,
 but force direction resolves in four windows and torque in two.
 三组四阶区间端点各通过 6/6。j=3 增补组一阶也通过，轴力与力矩
 分别仅 4/6 和 2/6 可辨方向。
+
+### Jones flux from dipoles / 反向偏振下的体素通量
+
+Use `os_photonics.cylindrical_recoil.jones_flux` (NumPy and SciPy)
+as for circular_flux, replacing spin and counter by complex xy pairs
+forward and reverse. Both pairs refer to the same transverse and
+direction × transverse axes through the origin. Supply moments solved
+for both waves together, or sum the separate complex dipoles first.
+A field of squared norm one carries irradiance_W_m2 in vacuum.
+For each propagation direction project the moments against the incident
+plane wave for extinction. For angular momentum replace that incident
+polarization by i times its cross product **with z on the left**, where
+z is direction. Subtract outgoing power weighted by m and divide by
+angular frequency for axial torque. other_W excludes both incident
+orders ±1. The returned torque includes the incident contribution
+even when the two incident polarizations differ.
+
+Run `python -I tests/jones_flux.py` and `python -I benchmarks/voxel_jones.py`
+after installation. [Protocol](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8232898720).
+Each of the three synthetic profiles above uses six phase windows, two
+orientations and three grids (6, 7, 8 cells across). Grid changes are
+reported separately from flux quadrature changes. The matched diagnostic
+subtracts the voxel result for a uniform sphere and adds the uniform
+continuum value **before** finding extrema. This observable substitution
+has no corresponding solved internal field or guaranteed positivity.
+The profile is sampled at cell centers including extrapolation outside
+the radius for partially filled boundary cells.
+
+先叠加两束波的复偶极矩。用同一实验室基下的入射偏振和 i(z×E)
+分别求消光和角动量，扣除出射贡献。非目标功率排除 m=±1。部分填充
+格沿用中心外推。匹配法只在观测量上减去同格均匀球并加回连续均匀球；
+不保证功率非负，也未修正内部场。网格变化单列，不能用外场积分
+稳定性代替空间收敛。
+
+| Endpoint checks / 端点核对 | Fz | Tz | Net | Other | All four |
+|---|---:|---:|---:|---:|---:|
+| Direct / 直接 | 40/108 | 0/108 | 2/108 | 62/108 | 0/108 |
+| Matched / 匹配 | 55/108 | 55/108 | 79/108 | 81/108 | 26/108 |
+
+Of 96 intervals with resolved reference force sign, direct predicts
+17 opposite signs and matched 16. All 16 matched reversals occur
+for j=3. The 36 resolved reference torque signs agree in both methods,
+despite direct torque missing the endpoint criterion in every case.
+All 18 aligned j=1 matched rows pass jointly, but none survive rotation.
+The two six-cell exterior stress checks differ from the Fourier–Bessel
+result by at most 8.33e−35 N, 1.58e−40 N m and 4.04e−24 W.
+
+参考轴力可定号的 96 个区间中，直接与匹配分别错判 17、16 个；
+匹配反号全在 j=3。参考转矩能定号的 36 项同号，直接转矩精度仍
+全败。j=1 匹配沿网格轴联合通过 18 项，转动后零项。
