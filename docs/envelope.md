@@ -245,3 +245,31 @@ uses the one-acquisition clipping budget above. No claim of a tight bound.
 不能直接代入双向衰减器的功率透射率。回光未受限时，功率区间允许
 两片透射匹配且相位共振，无法保证共同曝光。实际膜系要另核对反向
 复振幅、光路损耗和相位。此处未验证真实隔离器或实物滤光器。
+
+### Fixed recipe and relay phase / 固定配方的危险相位区间
+
+Run `python examples/relay_phase.py envelope.json`. Rebuild the 36-layer
+plate from the exported stack, applying 1.01 to both coatings, zero
+individual offsets and no scaling to the 1 mm substrate. Use coherent
+532 nm light at 46° from air and 160 unscaled secondary pairs at normal
+incidence between index 1.45 ports. An **ideal** reciprocal matched relay
+maps those specific power-normalized modes with no polarization mixing.
+Phase φ covers the relay round trip from the last plate interface to
+the first blocker interface and back. It excludes coating phases.
+Use a separate illustrative pump ceiling of 1e−5 on the combined power
+transmission.
+
+Let g exp(−iφ₀) be the product of plate rear and blocker front reflection
+amplitudes. For single-pass power P, the response is
+P/[(1−g)²+4g sin²((φ−φ₀)/2)]. Solve for the open interval exceeding
+the ceiling about φ₀ modulo 2π. At a ceiling equal to the minimum,
+only the antiresonance passes. For uniform static phases the average
+is P/(1−g²), by summing powers of the round trips. This phase measure
+does not imply that any given apparatus samples phases uniformly.
+Verify both crossing phases, interior, exterior and extrema by cascading
+the two optical scattering matrices with an explicit relay.
+
+两偏振的单程泄漏都低于 10⁻⁵，但共振峰均超过该值。均匀相位平均时
+s 低于限值，p 仍超限。返回的 failing_fraction 是一周内超限相位
+所占比例。给定相位时应直接比较具体区间。此处只检查固定配方的一个
+单色角点，未包含光谱带宽、装调漂移或回光失配。
