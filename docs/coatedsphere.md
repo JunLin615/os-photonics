@@ -623,3 +623,36 @@ relation, so the unresolved cases require further investigation.
 在 line_monitor 每帧给出 extra_phase_rad 十进制字符串，即可按相位的
 均方根与名义力的均方根共同约束附加偏差。0.02 rad 高档两套校准分别
 判定 128、96/128。留出 0.04 rad 时高档各半未决，四角没有变号反例。
+
+### Known spectral lines / 已知离散谱线
+
+For fixed spectral powers, `os_photonics.line_extrema.extrema` accepts
+one pair of Arb force quadratures in N per line. Include each power
+weight once. At extra phase x each pair contributes A cos x+B sin x
+where A and B refer to x=0 and π/2 respectively. This uses the radial
+sphere and equal-amplitude counter beam. Set error_rad below π/2.
+A phase interval shorter than π has at most one stationary point per
+nonconstant sinusoid. Check both endpoints and include the signed
+amplitude if endpoint derivatives allow a stationary point. Sum the
+quadratures before taking extrema for a common phase, or sum the
+individual intervals for independent phase changes.
+
+Run `python -I benchmarks/line_extrema.py` for the
+[known-spectrum comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8232256323).
+Each bisection reports the last resolved and first unresolved phase
+half widths in radians to within 10⁻⁶ rad. A null upper value denotes
+resolution through 0.2 rad. These bracket decisions at the original
+force floor, without proving the exact zero. The same phase choices
+apply to both models in each explicit witness.
+
+With known line locations and powers all eight cases retain their
+nominal relation at 0.04 rad, including the negative pairs unresolved
+by the count bounds. At 0.05 rad independent errors admit two relation
+changes while a common error retains all eight. At 0.08 rad a common
+−0.08 rad shift gives opposite forces for all four nominally negative
+pairs. Their independent-error decision thresholds lie between
+0.04454 and 0.05150 rad. Count uncertainty remains a separate limit.
+
+给定准确谱线和权重，0.04 rad 时八项均保持原关系，不能据此改判有限
+计数的未决项。0.05 rad 时独立偏差可改变两项关系，共同漂移仍全部
+保持。留出 0.08 rad 时共同偏移 −0.08 rad 使四项原双负均转为反号。
