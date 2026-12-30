@@ -327,3 +327,38 @@ individual temperature readings is assumed.
 验证不能统一达标的情形。两种材料半径均为百万分之一时，20 项
 可达精度，16 项有分离见证。只计谱尾和指定数值余量，不保证
 一般反演、舍入或真实材料容差。
+
+## Installed fit and transfer / 离线联合反演
+
+```sh
+python -m os_photonics --python-example clock_report | python -m os_photonics.clock_report
+```
+
+With NumPy, call clock_report.solve with the same JSON fields.
+geometry contains the shared cube, sources and receivers. Each of
+training and forecast provides history, gates and offsets_s with the
+units above. Supply absolute rise intervals bands_K indexed by
+training gate, receiver and endpoint. radius and resolution refer
+to the fractional time offset. The unknown multiplier scales all
+point powers. Both factors transfer unchanged to the forecast.
+padding_K is an additional allowance per unit multiplier. Keep the
+request with the result. The model uses grouped modes and the
+degree-five common-clock expansion.
+
+The synthetic example uses two gates to constrain a two-pulse load.
+It predicts a new one-pulse gate at the same two boxes with different
+delays. The first rise is about 2.58398e−8 to 2.58446e−8 K. Read
+prediction_K by forecast gate, receiver, then low and high. The
+offset and multiplier ranges are separate projections. To preserve
+their dependence set include_boxes to true and read the joint boxes.
+A witness is one midpoint-based feasible pair under the stated bands,
+subject to floating-point error. Null means none was obtained.
+Status budget includes untested boxes, outer means search completed
+to the requested resolution, incompatible returns no prediction.
+Without NumPy expect missing_dependency.
+
+训练和预测各自给出脉冲、时间窗与延迟。假设两个协议共用光学
+空间分布、功率倍率和时标。训练区间按时间窗、接收区、上下端
+排列，留出预测格式相同。两个参数的单独范围不能任意组合。
+预算耗尽仍保留待查分支，未找到可行点不代表矛盾。缺 NumPy 时
+不返回预测。未包含未知材料、光源形状变化或严格舍入界。
