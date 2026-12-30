@@ -370,3 +370,85 @@ coefficients need not correspond to any realizable solid.
 25% 误差半宽时，共用结果仍为负。放宽到 75% 的压力测试中，
 每项减去其模值的 74% 即得正值。这只证明误差盒内可反号，不保证
 存在对应的实体结构或标定数据。
+
+## Independent guided-strip reference / 独立导向条带参考
+
+```python
+from os_photonics.guided_strip import guided_strip
+L = 1e-4
+result = guided_strip(width_m=L, depth_m=L, strip_m=[0, 5*L/8], probe_m=[0, L],
+                      flux_W_m2=.25/L**2, pressure_Pa=.75/299792458/L**2,
+                      conductivity_W_mK=100, E_Pa=1e6, alpha_per_K=1.5e-8,
+                      modes=50000)
+print(result["opd_m"], result["tail_m"])
+```
+
+Use a homogeneous isotropic slab of width W along x, depth H along z,
+zero Poisson ratio and vanishing lateral motion throughout. At the
+front z=0, supply a uniform absorbed heat flux q and signed pressure
+p along +z over an x interval [a,b] spanning all y. The rear is fixed
+at the reference temperature and zero displacement. Side faces have
+zero heat flux and axial shear. Read twice the front displacement
+at the second probe minus the first, without tilt removal. Superpose
+adjacent strips by adding OPDs and adding absolute tail estimates.
+
+Expand in cos(kx), k=nπ/W. The constant term cancels. Multiply each
+modal surface displacement below by 2[cos(k x₂)−cos(k x₁)] and
+by the indicator coefficient 2[sin(k b)−sin(k a)]/(nπ).
+For unit indicator coefficient and s=H−z, conductivity κ, r=k/√2,
+
+    T(z) = q sinh(k s)/(κ k cosh(k H))
+    v(z) = sinh(r s)/(r cosh(r H))
+    u(0) = (p/E) v(0) + α ∫₀ᴴ T(z) v′(z) dz
+
+Here v is the elastic test field with v(H)=0 and v′(0)=−1. In the
+weak form its shear term uses μ/E=1/2, giving the factor r. The
+temperature term is negative for heating with positive expansion.
+Integrate sinh(k s) cosh(r s) by the half sum of sinh((k±r)s).
+Use scaled exponentials for large kH and expm1 for small kH.
+This route uses no discrete loads, displacement elements or fitted
+influences.
+
+For J interior strip edges the absolute optical multiplier is bounded
+by 8J/(nπ). Use |v(0)| ≤ √2/k and |v′| ≤ 1, so the thermal integral
+is bounded by q/(κ k²). Sum tails beyond N modes by integrating
+n⁻² and n⁻³ from N to infinity. These are truncation estimates in
+exact arithmetic. They exclude input, floating-point, model and
+probe placement errors.
+
+Run `OPENBLAS_NUM_THREADS=1 python examples/guided_strip.py` with
+SciPy, Node and the same pinned Physics. Check the thermal integral
+by direct quadrature over six kH values and compare the two masks
+above with mirrored tetrahedra. Follow the
+[fixed 5% criterion](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8222755437).
+Each column gives the larger relative error upper estimate over
+the two masks, including the 50000-mode tail. Count both masks
+separately in all three components.
+
+| Divisions / 分段 | Heat / 热 | Force / 力 | Joint / 联合 | Pass / 通过 |
+|---:|---:|---:|---:|---:|
+| 2 | 40.19% | 17.08% | 10.95% | 0/6 |
+| 4 | 13.38% | 4.31% | 1.89% | 4/6 |
+| 6 | 6.35% | 1.90% | 0.72% | 4/6 |
+| 8 | 3.70% | 1.09% | 0.40% | 6/6 |
+
+Continuum joint paths are −19.37383 and −19.92080 pm with truncation
+below 0.000574 pm each. The shared zero-bias port difference over
+gain 0.9–1.1 lies in [−6.420, −4.279] ×10⁻¹⁰ including those tails.
+Both paths individually and the port interval fit the two-division
+25% influence bounds, as do all listed meshes. Separate containment
+does not establish one common fitting coefficient vector. Coverage
+of these two masks gives no general spatial error guarantee.
+
+均匀各向同性平板的泊松比为零，横向位移处处锁定，背面恒温且固定。
+侧面绝热、轴向剪应力为零。前表面的吸收热流与沿 +z 的有符号压力
+在贯穿 y 的条带内均匀。返回第二探测点减第一点的双程光程。展开成
+横向余弦级数后，常数项抵消。上式由温度解和轴向弹性虚功给出表面
+位移，热项通过双曲函数积求积。用条带内部边界数和模态衰减率求
+绝对尾和，未计入浮点误差与模型误差。
+
+两种掩模的连续模型联合光程约为 −19.37383 和 −19.92080 pm，
+各自级数截断小于 0.000574 pm。表中每列取两掩模中较大的相对误差
+上估计。按预登记的 5% 目标，四分和六分网格仍有两项热响应失败。
+零偏置端口差和两个联合光程各自落在二分网格的 25% 灵敏度范围内，
+这不能证明存在同一组系数拟合全部结果，亦非通用网格精度保证。

@@ -38,8 +38,8 @@ def control():
     print("Analytic omission", miss)
 
 
-def guided_model(run):
-    length, n = 1e-4, 2
+def guided_model(run, n=2):
+    length = 1e-4
     area = length**2
     mesh = solve(dict(kind="mesh", frame="bench", size_m=[length]*3, shape=[n]*3, mirror_axes="xy"))
     nodes, cells = mesh["nodes_m"], mesh["tetrahedra"]
@@ -48,8 +48,9 @@ def guided_model(run):
     fixed = [3*i+j for i in range(len(nodes)) for j in (0, 1)]+[3*i+2 for i in bath]
     structure = dict(frame="bench", nodes_m=nodes, tetrahedra=cells, material_ids=[0]*len(cells),
                      materials=[dict(E_Pa=1e6, nu=0, alpha_per_K=1.5e-8)], fixed=fixed)
-    left = nodes.index([0, length/2, 0])
-    right = nodes.index([length, length/2, 0])
+    def edge(x):
+        return next(i for i in top if isclose(nodes[i][0], x) and isclose(nodes[i][1], length/2))
+    left, right = edge(0), edge(length)
     model = dict(structure=structure, triangles=triangles, conductivity_W_mK=[100],
                  bath_nodes=bath, reference_K=300, observe=top, area_m2=[area/len(top)]*len(top),
                  wavelength_nm=633, tolerance_m=1e-12, max_angle_deg=.1, run=run)

@@ -26,8 +26,8 @@ def check():
         raise AssertionError(bad)
 
 
-def compare(run):
-    model, length, left, right = guided_model(run)
+def forward(run, n):
+    model, length, left, right = guided_model(run, n)
     area = length**2
     top = model["observe"]
 
@@ -45,6 +45,11 @@ def compare(run):
             return d[top.index(right)]-d[top.index(left)]
         return {k: difference(w) for k, w in probe["wavefront"].items()}
 
+    return direct
+
+
+def compare(run):
+    direct = forward(run, 2)
     widths = (5/8, 9/16)
     full, retained = [direct(w, 1) for w in widths]
     print("Differential OPD (m)", full, retained)
