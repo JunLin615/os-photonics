@@ -1252,3 +1252,34 @@ These are absolute fractions of each line, not relative errors.
 固定两斑总功率与各线功率，左斑分配比例的独立偏差受同一半径约束。
 厚度区间扩大后允许半径下降。两端之间仍未决。输入功率、材料常数和
 量子效率按给定值，结果未包含额外制造误差或浮点舍入。
+
+### Installed plate budget / 安装后复算
+
+```sh
+python -I -m os_photonics --python-example plate_report | python -I -m os_photonics.plate_report
+```
+
+Requires NumPy. The synthetic D510 example supplies 1 mW equally
+split among three lines. Set target to one line ID. For each line
+give incident power_W before clipping, vacuum wavelength_nm, angle_deg
+from normal, polarization s or p, primary quantum efficiency qe,
+nominal left fraction, and real indices from incident air to the
+substrate (listed film layers only, substrate_n separately).
+The bare exit is air. All channels must propagate. Responses are
+coherent locally and mutually incoherent across lines and positions.
+
+The film thickness at lateral x in mm is nominal_nm + slope_nm_mm
+times x. Both spots share 1/e² radii radius_mm and radius_y_mm.
+Their x centers are in centers_mm, y centers zero. The aperture is
+x_mm by ±half_height_mm. Use the same thickness_nm substrate interval
+for every channel. Keep the original request with the report. Read
+fractions and powers given as rational strings using Fraction.
+line_order puts the target first. The score is the QE-weighted
+power-wavelength excess over the ceiling times weighted total.
+It omits the common photon conversion factor. A bounded report
+brackets the allocation tolerance. An unresolved one does not
+decide the threshold.
+
+安装示例使用三线等功率、同一裸背玻璃厚度。各光斑功率在切边前给出，
+左斑比例按输入功率约束。膜层从空气侧依序给出各线实折射率。输出按
+目标线优先排列，功率与分配比例可用分数字符串。仅限局部相干模型。

@@ -33,6 +33,13 @@ for item in solve([dict(case, polarization=p) for p in ("s","p")]):
 
 ## From coating design to a system model / 从膜系到整机
 
+[Replay the D510 strip allocation tolerance](docs/deposition.md#installed-plate-budget--安装后复算)
+with NumPy. 安装后用 plate_report 检验共用玻璃厚度与光斑配对误差。
+
+```sh
+python -I -m os_photonics --python-example plate_report | python -I -m os_photonics.plate_report
+```
+
 [Check a 4% pump leakage limit](docs/voxfocus.md#pump-leakage)
 with a synthetic dipole source. Run `python benchmarks/focused_sphere.py`.
 The central ray gives 3.80% transmission, the 40–50° pupil 4.49%.

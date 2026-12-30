@@ -63,6 +63,7 @@ def _records():
                              key:dict(id=key, ports=[1450000,825000],
                                       dark=dict(id="off-"+key, ports=[2800000,2000000], duration_ratio=4))
                              for key in ("falling", "rising")}])])),
+        "plate_report": ("solve", "deposition", _plate_example()),
         "port_scan": ("solve", "port_measurements", dict(
             request=[dict(task="portfit", phase="exp(-iwt)", wave_unit="sqrt(W/m)", wavelength_nm=w,
                           source="synthetic phase step", channels=["A","B"], reference_planes_nm=[0,0],
@@ -280,6 +281,7 @@ def guide(name=None):
     catalog["line_report"]["requires_python_packages"] = ["python-flint"]
     catalog["jones_table"]["requires_python_packages"] = ["numpy"]
     catalog["drift_read"]["requires_python_packages"] = ["numpy", "scipy"]
+    catalog["plate_report"]["requires_python_packages"] = ["numpy"]
     catalog["port_scan"]["requires_python_packages"] = ["numpy"]
     catalog["port_report"]["requires_python_packages"] = ["numpy"]
     catalog["clock_report"]["requires_python_packages"] = ["numpy"]
@@ -487,3 +489,20 @@ def _drift_example():
                 drift_coefficients=[[0., 0.]]*5+b[5:]+[b[0], b[3]],
                 reference_changes=[[0., 0.]]*8+[[.0005, 0.], [0., .0005]],
                 radius=1., tolerance=1e-7)
+
+
+def _plate_example():
+    from math import sqrt
+    indices = [2.15,1.45]*8
+    d = [510/4/sqrt(n*n-.5) for n in indices]
+    lines = []
+    for w,a,pol,eta,f in ((532,50,"p",.8,0),(650,40,"s",.4,.5),(800,45,"p",.2,1)):
+        delta = .0001*(550-w) if w < 550 else .02*(550-w)/350
+        lines.append(dict(id=str(w),wavelength_nm=w,angle_deg=a,polarization=pol,
+                          qe=eta,power_W="1/3000",left=f,substrate_n=1.52,
+                          indices=[n+delta for n in indices]))
+    return dict(source="synthetic D510 strip",lines=lines,target="532",
+                nominal_nm=d,slope_nm_mm=[.01*x for x in d],centers_mm=[-.7,.7],
+                radius_mm=.3,x_mm=[-1,1],half_height_mm=.001,radius_y_mm=.0005,
+                thickness_nm=[499500,500500],spatial_panels=64,order=8,
+                depth_panels=2048,steps=24,ceiling=.08)
