@@ -29,12 +29,16 @@ def layer_band(max_ratio, *, radius_ppm, drift_mW=5, segments=256, steps=96, pre
 
 
 def layer_shutter(*, segments, bits, radius_ppm, phase=False, index_micro=None,
-                  thickness_ppm=0, **settings):
+                  thickness_ppm=0, thickness_parts=1, **settings):
     """Conditional exit time for finite gate readings, with no phase assumption."""
     from flint import arb, ctx
     from .guided_gate_floor import gate_bounds
     if type(segments) is not int or segments < 1 or type(bits) is not int or bits < 64:
         raise ValueError("positive depth count and at least 64 bits required")
+    if type(thickness_parts) is not int or thickness_parts < 1:
+        raise ValueError("positive integer thickness_parts required")
+    if thickness_parts > 1 and (type(thickness_ppm) is not int or not 0 < thickness_ppm < 10**6):
+        raise ValueError("splitting requires a positive integer thickness radius below one million")
     report = gate_bounds(**settings)
     report.update(model="synthetic 532 nm film, independent thermal factors",
                   bits=bits, segments=segments, radius_ppm=radius_ppm)
@@ -43,8 +47,27 @@ def layer_shutter(*, segments, bits, radius_ppm, phase=False, index_micro=None,
     with ctx.workprec(bits):
         powers = list(map(arb, report["suffix_W"]))
         dt = arb(settings["step_s"])
-        return _series(report, powers, dt, segments, radius_ppm, 0, dt,
-                       phase, index_micro, thickness_ppm)
+        def trial(row, thickness):
+            return _series(row, powers, dt, segments, radius_ppm, 0, dt,
+                           phase, index_micro, thickness)
+        if thickness_parts == 1:
+            return trial(report, thickness_ppm)
+        # Partition a single time-independent thickness error. Bounds
+        # on the gate history are independent of this partition.
+        from .guided_optical_phase import _Slab
+        slabs = []
+        for i in range(thickness_parts):
+            a = Fraction((2*i-thickness_parts)*thickness_ppm, thickness_parts)
+            b = a+Fraction(2*thickness_ppm, thickness_parts)
+            row = trial(dict(status="unresolved", limit_s=None), _Slab(a, b))
+            row["thickness_ppm"] = [str(a), str(b)]
+            slabs.append(row)
+        report.update(thickness_ppm=thickness_ppm, thickness_parts=thickness_parts,
+                      slabs=slabs)
+        if all(row["status"] == "exit" for row in slabs):
+            step = max(row["step"] for row in slabs)
+            report.update(status="exit", step=step, limit_s=str(step*dt))
+        return report
 
 
 def _series(report, powers, dt, segments, radius_ppm, preheat, warm_dt,
