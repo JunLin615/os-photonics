@@ -7017,3 +7017,28 @@ Weights [1,−2,1] give exact contact. Increasing the central reading by
 判矛盾。单位斜率、±1 秒处 .25 秒宽外门与 2 秒宽中央门的
 [1,−2,1] 对照，中央读数由 1.5 瓦增加 1 微瓦即超界 2 微瓦，
 所有逐对检查仍未决。
+
+### Contrast search / 自动门权重搜索
+
+[Protocol 13Z](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8236294495).
+Run `python -I tests/guided_contrast_search.py` and
+`python -I examples/guided_contrast_search.py`.
+Use `os_photonics.guided_gate_contrast.search_csv` on small integer
+shutter records with gain, offset_W, slew_W_s and pieces. Split every
+interval between exposure edges into this many equal parts. A dense
+linear program uses trapezoidal upper estimates of the integrated
+absolute weighted cumulative mass and a unit absolute weight budget.
+Round candidate weights to billionths, restore exact zero sum and
+recheck the integral and excess as rational numbers. An unsuccessful
+search says nothing about feasibility.
+
+For the 1 µW perturbation in 13Y, pieces 2, 4 and 8 find [−1,2,−1].
+One and thirteen remain unresolved. With right width .5 s and readings
+1.5, 1.375001, .5 W, only thirteen finds [−1,4,−3] and a 4 µW excess.
+For the latter unperturbed data 2−|t+.5| is a compatible profile.
+A denser nonnested grid can miss a sign change.
+
+小规模稠密线性规划以梯形上界找候选，整数化后按原 CSV 精确核验。
+对称例 2、4、8 段找到矛盾，1、13 段未决。非对称例仅 13 段找到
+[−1,4,−3] 和 4 微瓦矛盾。非嵌套细网格仍会漏掉变号点，未找到
+不等于相容。

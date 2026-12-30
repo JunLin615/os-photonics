@@ -45,3 +45,60 @@ def check(rows, weights, gain_slew):
     return dict(status="inconsistent" if excess > 0 else "unresolved",
                 weights=list(weights), cost_s=str(cost), jitter_s=str(jitter),
                 observed_W=str(observed), error_W=str(error), excess_W=str(excess))
+
+
+def search(rows, gain_slew, *, pieces=2):
+    """Seek a strict conflict. Only the exact contrast can reject the data."""
+    from math import gcd
+    if type(pieces) is not int or pieces < 1:
+        raise ValueError("positive integer quadrature count required")
+    try:
+        import numpy as np
+        from scipy.optimize import linprog
+    except ModuleNotFoundError as exc:
+        if exc.name not in ("numpy", "scipy"):
+            raise
+        return dict(status="missing_dependency", dependency=exc.name)
+    edges = sorted({x+s*w/2 for x, w, *_ in rows for s in (-1, 1)})
+    grid = [a+(b-a)*j/pieces for a, b in zip(edges, edges[1:]) for j in range(pieces)]
+    grid.append(edges[-1])
+    # Nonnegative weights on absolute cumulative mass give an upper
+    # trapezoid estimate. A grid can miss a useful sign change.
+    n, m = len(rows), len(grid)-2
+    costs = np.zeros(2*n+m)
+    equality = np.zeros_like(costs)
+    equality[:n], equality[n:2*n] = 1, -1
+    matrix = np.zeros((2*m+1, len(costs)))
+    matrix[-1, :2*n] = 1
+    rhs = np.zeros(2*m+1)
+    rhs[-1] = 1
+    for i, (x, w, j, y, e) in enumerate(rows):
+        penalty = e+gain_slew*j
+        costs[i], costs[n+i] = float(penalty-y), float(penalty+y)
+    for i, t in enumerate(grid[1:-1]):
+        costs[2*n+i] = float(gain_slew*(grid[i+2]-grid[i])/2)
+        for j, (x, w, *_rest) in enumerate(rows):
+            cdf = float(max(0, min(1, (t-x)/w+Fraction(1, 2))))
+            matrix[2*i, j], matrix[2*i, n+j] = cdf, -cdf
+            matrix[2*i+1, j], matrix[2*i+1, n+j] = -cdf, cdf
+        matrix[2*i:2*i+2, 2*n+i] = -1
+    result = linprog(costs, matrix, rhs, equality[None, :], [0.])
+    report = dict(status="unresolved", pieces=pieces, solver_status=int(result.status))
+    if not result.success:
+        return report
+    approximate = result.x[:n]-result.x[n:2*n]
+    pivot = int(np.argmax(abs(approximate)))
+    vector = [round(float(a)*10**9) for a in approximate]
+    vector[pivot] -= sum(vector)
+    scale = gcd(*vector)
+    if scale:
+        verified = check(rows, [a//scale for a in vector], gain_slew)
+        report.update(status=verified["status"], verified=verified)
+    return report
+
+
+def search_csv(*, gates_csv, gain, offset_W, slew_W_s, pieces=2):
+    """Search integer shutters with gain and slew treated as parsed numbers."""
+    from .guided_trace_csv import parse
+    _readings([[0, 1, 0, 0, 0]], gain, offset_W, slew_W_s, 1, 1)
+    return search(parse(gates_csv), Fraction(gain[1])*Fraction(slew_W_s), pieces=pieces)
