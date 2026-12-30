@@ -4,10 +4,11 @@ from .graded_sensitivity import quadrature, kernel
 
 
 def derivative(*, radius_nm, wavelength_nm, core, edge, counter, spin,
-               harmonics, radial, polar, azimuth, outgoing, order=12):
+               harmonics, radial, polar, azimuth, outgoing, order=12, radial_profile=None):
     """Return m, outgoing cosines and weights, and dF/dd in nm.
 
     For each positive j use n = n_base + d Re[((x+i y)/R)^j].
+    Optional radial_profile(r/R) multiplies the real perturbation.
     Columns in m and field are ordered -j,+j for each input j.
     Field axes are outgoing node, channel, theta/phi polarization.
     """
@@ -24,6 +25,12 @@ def derivative(*, radius_nm, wavelength_nm, core, edge, counter, spin,
     # the 2 in dε/dd. Integrate each separately in the φ=0 meridian.
     powers = h[None, :]**j[:, None]
     modes = np.stack([powers.conj(), powers], axis=1).reshape(-1, len(h))*(w*n)
+    if radial_profile is not None:
+        envelope = np.asarray(radial_profile(np.linalg.norm(points, axis=1)/radius_nm))
+        if (envelope.shape != w.shape or not np.isrealobj(envelope)
+                or not np.isfinite(envelope).all()):
+            raise ValueError("expected one real envelope value per site")
+        modes *= envelope
     m = spin+np.outer(j.astype(int), [-1, 1]).ravel()
     mu, weights = np.polynomial.legendre.leggauss(outgoing)
     field = np.empty((outgoing, len(m), 2), complex)
