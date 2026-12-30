@@ -17,15 +17,15 @@ def draw(rng,key,t,c):
     return dict(id=key,T=T,C=C,dark=dict(id="off"+key,T=a,C=b,duration_ratio=10))
 
 
-def generate(rng,name,analyze=lambda q:(1+q)/2):
+def generate(rng,name,analyze=lambda q:(1+q)/2,fraction=.02):
     wl,left,right = outside[name]
     frames,_ = simulate(-1)
     for k,(row,curve) in enumerate(zip(frames,filters)):
-        t,c = .02*wl*left/532,.02*wl*right/532
+        t,c = fraction*wl*left/532,fraction*wl*right/532
         for w,m,q,i,y in samples(16,-1):
             eff = curve[i]*(1-y)+curve[i+1]*y
-            t += .98*m*w/532*(eff if k<4 else eff*analyze(q))
-            c += .98*m*w/532*(1-eff if k<4 else eff*(1-analyze(q)))
+            t += (1-fraction)*m*w/532*(eff if k<4 else eff*analyze(q))
+            c += (1-fraction)*m*w/532*(1-eff if k<4 else eff*(1-analyze(q)))
         row.update(draw(rng,str(k),t,c))
         row["outside_nm"] = {band:[[.99*w*x,1.01*w*x] for x in (a,b)]
                              for band,(w,a,b) in outside.items()}
@@ -35,7 +35,7 @@ def generate(rng,name,analyze=lambda q:(1+q)/2):
                 mixture_axes=[[1,0,0],[-1,0,0]],offsets_nm=offsets,fixed_shape=True)
     rows = []
     for k,response in enumerate(([.0005,.8,0],[.0005,0,.7],[.0005,.3,.5])):
-        ratio = .98*response[0]+.02*response[1 if name=="blue" else 2]
+        ratio = (1-fraction)*response[0]+fraction*response[1 if name=="blue" else 2]
         rows.append(dict(draw(rng,"g"+str(k),ratio,1),split="fit" if k<2 else "holdout",
                          signal=[[.98*x,1.02*x] for x in response],reference=[[.99,1.01]]*3))
     guard = dict(meta,source="guard",bands=["core","blue","red"],frames=rows,fixed_distribution=True)
