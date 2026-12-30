@@ -91,3 +91,30 @@ def spatial_error(*, fractions, power_W, cells, factors, length_m, conductivity_
     if not np.isfinite(result).all():
         raise ArithmeticError("unresolved spatial remainder")
     return result
+
+
+def allocate(*, candidates, max_cells, max_amplification=None):
+    """Minimize the sixth-order coefficient for three distinct cubic grids."""
+    from itertools import combinations
+    cap = None if max_amplification is None else F(str(max_amplification))
+    if (type(max_cells) is not int or max_cells<=0 or len(candidates)<3
+            or any(type(n) is not int or n<6 for n in candidates)
+            or len(set(candidates))!=len(candidates) or (cap is not None and cap<1)):
+        raise ValueError("provide distinct grid sizes, total cell and amplification limits")
+    best = None
+    for grids in combinations(sorted(candidates),3):
+        cost = sum(n**3 for n in grids)
+        if cost > max_cells:
+            continue
+        coeff = weights(grids,even=True)
+        amplification = sum(map(abs,coeff))
+        if cap is not None and amplification>cap:
+            continue
+        scale = sum(abs(w)/n**6 for w,n in zip(coeff,grids))
+        item = (scale,amplification,cost,grids)
+        if best is None or item < best:
+            best = item
+    if best is None:
+        return None
+    scale,amp,cost,grids = best
+    return dict(grids=grids,scale=scale,amplification=amp,cells=cost,coeff=weights(grids,even=True))

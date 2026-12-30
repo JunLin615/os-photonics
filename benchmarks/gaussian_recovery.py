@@ -8,7 +8,7 @@ from os_photonics.cooling_points import track
 from os_photonics.utilities import guide
 
 
-def study():
+def study(plans=None):
     case = guide("cooling_points")["example"]
     case.pop("source")
     case.pop("points_m")
@@ -24,33 +24,32 @@ def study():
                 return track(**case, **sources, tau_s=tau, initial_K=[0.]*3)
 
             point = evaluate(points_m=points, power_W=power)
-            for method in ("cubic", "gaussian5"):
-                factors = (1,2,4) if method=="gaussian5" else (1,2)
+            default = [(method, n//max(f), f) for method,f in
+                       (("cubic",(1,2)), ("gaussian5",(1,2,4))) for n in (64,128,256)]
+            data = {}
+            for method, base, factors in default if plans is None else plans:
                 coeff = [float(w) for w in weights(factors,even=True)]
-                data = {}
-                for count in (16,32,64,128,256):
-                    if count==16 and method=="cubic":
+                for factor in factors:
+                    count = base*factor
+                    if (method,count) in data:
                         continue
                     boxes = deposit(points_m=points,power_W=power,length_m=length,
                                     cells=count,method=method)
                     assert np.linalg.norm(boxes.pop("centroid_shift_m")) < 1e-20
                     assert abs(boxes.pop("power_error_W")) < 1e-26
-                    data[count] = evaluate(**boxes)
-                    if count<64:
-                        continue
-                    base = count//max(factors)
-                    runs = [data[base*r] for r in factors]
-                    y = sum(w*r["rise_K"] for w,r in zip(coeff,runs))
-                    pad = sum(abs(w)*(r["tail_K"]+1e-18) for w,r in zip(coeff,runs))
-                    pad += point["tail_K"]+1e-18
-                    delta = abs(y-point["rise_K"])
-                    limit = spatial_error(**case,method=method,cells=base,factors=factors,
-                                          tau_s=tau,fractions=fractions,power_W=power)+pad
-                    assert (delta<=limit).all()
-                    yield dict(held=held,tau_s=tau,method=method,finest=count,
-                               within=int((delta+pad<=1e-12).sum()),
-                               bounded=int((limit<=1e-12).sum()),difference_K=delta.tolist(),
-                               pad_K=pad.tolist(),limit_K=limit.tolist())
+                    data[method,count] = evaluate(**boxes)
+                runs = [data[method,base*r] for r in factors]
+                y = sum(w*r["rise_K"] for w,r in zip(coeff,runs))
+                pad = sum(abs(w)*(r["tail_K"]+1e-18) for w,r in zip(coeff,runs))
+                pad += point["tail_K"]+1e-18
+                delta = abs(y-point["rise_K"])
+                limit = spatial_error(**case,method=method,cells=base,factors=factors,
+                                      tau_s=tau,fractions=fractions,power_W=power)+pad
+                assert (delta<=limit).all()
+                yield dict(held=held,tau_s=tau,method=method,finest=base*max(factors),
+                           within=int((delta+pad<=1e-12).sum()),
+                           bounded=int((limit<=1e-12).sum()),difference_K=delta.tolist(),
+                           pad_K=pad.tolist(),limit_K=limit.tolist())
 
 
 if __name__ == "__main__":

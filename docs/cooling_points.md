@@ -850,8 +850,8 @@ spatial_error and folded rules do not use them.
 
 ### Transient three-grid recovery / 瞬态三网格读数恢复
 
-The earlier restriction on spatial_error is lifted for three positive
-gaussian5 grids with interior support. Use method="gaussian5" for
+For three positive grids with interior support, spatial_error also
+handles transient gaussian5 recovery. Use method="gaussian5" for
 both deposit and spatial_error and call
 `cell_recovery.weights((1,2,4), even=True)` for the readout coefficients
 (1,−20,64)/45. Keep the deposits positive and extrapolate only the
@@ -884,3 +884,33 @@ is included.
 24 项数值均通过，余项界各由三次双网格 11 项增至 23 项。最细 128
 和 256 格时均能界定全部读数。此处未计热网络离散误差或严格舍入，
 同最细分辨率也不代表等计算量。
+
+### Choosing grid sizes / 选择三档分辨率
+
+```python
+from os_photonics.cell_recovery import allocate
+plan = allocate(candidates=range(16,65), max_cells=16**3+32**3+64**3,
+                max_amplification=3)
+print(plan["grids"], plan["coeff"])
+```
+
+Pass cells=1 and factors=plan["grids"] to spatial_error for these
+absolute grid sizes. Check source support against the smallest grid.
+Enumerate triples from the finite list, minimizing Σ|w|/N⁶ with a
+cap on Σ|w| for additive errors. Break ties by amplification, then
+cell count, then lexicographically. None means no admissible triple.
+This objective controls only the spatial term. Check all other pads
+on the chosen grids. Cost counts logical cells, independent of
+implementation, sparsity and caching.
+
+Run `python benchmarks/grid_budget.py` for the
+[fixed budget comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8238424606).
+Before looking at receiver values, limiting amplification to 3 selects
+19,40,61 with 297840 cells and amplification 2.949 rounded up.
+A limit of 6 and the unrestricted search both select 23,45,58 with
+298404 cells and amplification 5.095 rounded up. Each bounds 48/48
+at 1 pK, with maximum total pads below 0.757 and 0.620 pK respectively.
+
+在相同逻辑格数上限下，单按六阶余项系数和允许的误差放大选取三档
+分辨率。放大限值 3 时选 19、40、61，限值 6 时选 23、45、58。
+两点集共 48 项均满足 1 pK，仍需另计实际求解器偏差与舍入。
