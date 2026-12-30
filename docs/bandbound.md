@@ -508,3 +508,19 @@ use the nominal optical constants. Large errors can give [0,1].
 合成绝对误差 0.00001，前四层吸收下界约 7.06%，仍高于余层
 上界约 6.78%。放宽至 0.00005，区间重叠。这里只检查两组
 假想输入，未推断临界误差，也未从文献中取得误差条。
+
+### Repeated sample checks / 重复采样检查
+
+For T with transparent propagating layers and reflection or affine
+enclosures, a prepared scalar recurrence can check sampled wavelengths
+without building internal fields. At each interface multiply transmitted
+power by 4Y₁Y₂/(Y₁+Y₂)² divided by the squared feedback denominator.
+Compute reflection independently and check R+T. For incoherent plates
+combine the two power responses with the geometric return sum, using
+lossless reciprocity. Evanescence, near cutoff, large phase, poor
+balance or coherent rear feedback use the full solver. The interval
+enclosures are unchanged. The sample shortcut alone gives no evidence
+for wavelengths between samples.
+
+透明传播层的样本检查使用功率递推。前后表面非相干时可用无损互易性
+省去反向重复求解。区间包络保留原计算，样本本身无法保证连续波段。
