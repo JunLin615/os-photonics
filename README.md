@@ -521,6 +521,10 @@ With both packages installed, `python examples/reflected_probe.py` transfers abs
 equally spaced step readings with unknown gain and dark offset.
 安装后以 step_decay 或 step_train 示例核对独立时基对寿命范围的影响。
 
+[Check a two-color contrast](docs/color_report.md) under a common
+reference drift with the installed color_report example.
+双色明暗计数示例用精确风险分配和有理端点，基本功能仅需标准库。
+
 After installation replay four synthetic instrument checks offline.
 
 ```sh

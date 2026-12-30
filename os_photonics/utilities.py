@@ -78,6 +78,7 @@ def _records():
                          trials=[dict(id="a", incident=[[1,0],[0,0]], outgoing=[[1,0],[0,0]])],
                          holdout=[dict(id="b", incident=[[0,0],[1,0]], outgoing=[[1,0],[0,0]])]),
             calibration="synthetic", radii=dict(a=[0,0], b=[0,0]), modes=[], margin=1e-10)),
+        "color_report": ("solve", "color_report", _color_example()),
         "step_decay": ("solve", "step_decay", dict(
             readings_K=[3e-7, 3.5e-7, 3.75e-7], errors_K=[1e-12]*3,
             interval_s=5e-9, clock_radius=.001)),
@@ -512,3 +513,18 @@ def _plate_example():
                 radius_mm=.3,x_mm=[-1,1],half_height_mm=.001,radius_y_mm=.0005,
                 thickness_nm=[499500,500500],spatial_panels=64,order=8,
                 depth_panels=2048,steps=24,ceiling=.08)
+
+def _color_example():
+    def row(name, ports):
+        return dict(id=name, ports=list(ports), dark=dict(id="dark-"+name, duration_ratio=4,
+                                                         ports=[800000000, 1200000000]))
+
+    colors = [dict(samples=[row(name+str(i), sample) for i in range(2)],
+                   reference=row(name+"-reference", [standard, 5300000000]),
+                   reference_share=[.498, .502], gain=[.86, 1.14])
+              for name, sample, standard in (("A", [7480000000, 3800000000], 5800000000),
+                                              ("B", [3288800000, 6790000000], 4600000000))]
+    return dict(source="synthetic expected counts at fixed dose", kind="synthetic",
+                colors=colors, risk=.01, power_W=.001, reference_scale=[.995, 1.005],
+                independent=True, stationary=True, linear_poisson=True, unsaturated=True,
+                shared_ratio=True, matched_samples=True, shared_gain=True, panels=32)
