@@ -473,3 +473,51 @@ core analyzer axes. The original blind 1% result remains unresolved.
 两组合成泊松抽样沿用原舍入辅助光。独立求积和线性规划复核全部
 12 个功率端点，差小于 1e−8。分别增加两台仪器留出 T 一百万计数，
 四次均拒绝，拟合顶点不变。带内检偏轴在此视为精确，原 1% 盲测仍未决。
+
+### Science analyzer calibration / 科学光检偏标定
+
+Optionally pass both `alignment` (see [roll](pupil_roll.md)) and
+`visibility=[.975,.985]` to pupil_joint.compare or solve. The reference
+contrast and science visibility are separate. Supply laboratory
+mixture_axes and **instrument** analyzer_quv. Use the same roll and
+scalar science visibility over all core settings. The outside_nm boxes
+must already cover both effects. Without these options the analyzer is
+given in lab coordinates with no additional contrast loss.
+
+At each absolute roll θ from the reference fit, rotate the analyzer
+Q,U components by +2θ and leave V unchanged. The T probability before
+port efficiencies is (1 + visibility × rotated axis · state)/2.
+Sweep endpoints and stationary points over all fit arcs, include both
+visibility endpoints and pad each share by 1e−11. Relax correlations
+for outer bounds only. Apply complementary shares to C before mixing
+with the outside responses. The angle sweep uses floating point.
+
+For a consistency check, use the midpoint of the first joint relative
+arc plus the reference angle midpoint (zero if absent) and midpoint
+science visibility. Refit all science and guard rows at this fixed
+setting. Missing that one witness does not exclude every calibration.
+An outer fit admitting the held rows then remains unresolved. An
+incompatible held reference blocks acceptance. Never use the joint
+angles to tighten the fit predictions.
+
+可选同时给出独立参考 alignment 和科学光可见度 visibility。混合偏振
+态按实验室坐标给出，科学检偏轴按仪器坐标给出。所有带内设置共用
+方位和可见度，另给的带外响应区间须覆盖这两种变化。将轴 Q,U 按
+正两倍方位角旋转，V 不变，再将轴乘科学光可见度。对拟合角弧端点、
+驻点及可见度两端取极值，按 1e−11 扩宽份额，C 用互补份额。角度
+采用浮点数。独立放宽只用于外界。另在首个联合相对角弧中点、参考
+绝对角中点（缺省为零）、可见度中点检查共同见证。若外界允许但未找到
+该见证则保留未决。参考留出失配会阻止接受，留出不收紧预测。
+
+Run `python benchmarks/pupil_visibility.py` with NumPy, SciPy and Node.
+The [new synthetic cases](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224402048)
+use .98 visibility and independent Malus calculations. At +7° the
+480 nm case gives −7.287 mW in [−10.167,−4.547]. At −12° the 690 nm
+case gives +10.483 in [+5.852,+14.527]. Held main widths .0332 and
+.0479 (rounded up) pass the .05 budget. Both altered reference holds
+reject with unchanged fits. Assuming perfect +Q also passes both count
+checks, so the counts alone cannot validate registration.
+
+新合成数据采用独立马吕斯定律求积，可见度 .98。+7° 蓝与 −12° 红
+两例均判对，主留出宽度小于 .05。分别污染参考留出后均拒绝，拟合不变。
+误设为理想 +Q 同样能解释两组计数，因此计数本身不足以验证配准。

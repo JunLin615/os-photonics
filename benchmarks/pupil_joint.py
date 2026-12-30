@@ -17,15 +17,15 @@ def draw(rng,key,t,c):
     return dict(id=key,T=T,C=C,dark=dict(id="off"+key,T=a,C=b,duration_ratio=10))
 
 
-def generate(rng,name):
+def generate(rng,name,analyze=lambda q:(1+q)/2):
     wl,left,right = outside[name]
     frames,_ = simulate(-1)
     for k,(row,curve) in enumerate(zip(frames,filters)):
         t,c = .02*wl*left/532,.02*wl*right/532
         for w,m,q,i,y in samples(16,-1):
             eff = curve[i]*(1-y)+curve[i+1]*y
-            t += .98*m*w/532*(eff if k<4 else eff*(1+q)/2)
-            c += .98*m*w/532*(1-eff if k<4 else eff*(1-q)/2)
+            t += .98*m*w/532*(eff if k<4 else eff*analyze(q))
+            c += .98*m*w/532*(1-eff if k<4 else eff*(1-analyze(q)))
         row.update(draw(rng,str(k),t,c))
         row["outside_nm"] = {band:[[.99*w*x,1.01*w*x] for x in (a,b)]
                              for band,(w,a,b) in outside.items()}
