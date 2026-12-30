@@ -1861,3 +1861,52 @@ of continuum fields, leaving voxel internal-field error open.
 6.20600e−19 W，原角减八角约 −7.92249e−20 W，八角减参考
 约 +1.34111e−20 W，总差约 −6.58137e−20 W。拆解依赖所选
 积分规则，只检验连续场采样，体素内场误差仍未解决。
+
+### Re-solving the rotating grids / 重求旋转网格
+
+[Registration](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8237762489).
+Run `python benchmarks/jones_fourfold_grid.py >grid.jsonl` after installation.
+Keep the preceding synthetic 176/461 nm shell and grid 6. For a grid
+rotation α use beam axes x cos α − (z × x) sin α and z in grid
+coordinates, with x and z normalized. Recompute the two incident arms
+and both index profiles at every angle. Transform both sites and
+complex moments back to beam coordinates. Add the full minus background
+moments with equal weights before squaring the radiation field.
+This changes only the hybrid sidebands. Keep the Green central terms
+and the two iterative continuum references. Sample from zero with
+the end excluded. The z grid repeats after π/2 by cubic symmetry.
+Use 2π for the oblique grid. For 8 and 16 angles include the preceding
+rule in the internal drift check. The signed change compares predicted
+endpoints at successive counts.
+
+保持原合成壳层和网格 6。在网格坐标内让光束横轴转 −α，每角重新
+求两种材料、两臂的体素偶极。坐标和偶极同时转回光束坐标，在场
+层面等权相加材料差源。仅改混合模型侧带，沿用中心 Green 项及
+两阶迭代参考。沿 z 周期 π/2，斜轴扫 2π，等分含零不含终点。
+8 和 16 角漂移计入前一档。change 为相邻两档端点之差。
+
+| Axis / 轴 | Count / 角数 | Joint / 联合通过 | Worst sideband error / 最差侧带误差 |
+|---|---:|---:|---:|
+| z | 1 | 3/6 | 7.48% |
+| z | 4 | 0/6 | 14.14% |
+| z | 8 | 0/6 | 14.13% |
+| z | 16 | 0/6 | 14.13% |
+| (2,−1,3) | 1 | 2/6 | 11.27% |
+| (2,−1,3) | 4 | 2/6 | 10.47% |
+| (2,−1,3) | 8 | 2/6 | 10.70% |
+| (2,−1,3) | 16 | 2/6 | 7.93% |
+
+The oblique transverse axis starts at (1,2,0). Its 16-angle
+π ± 0.4 rad sideband window is unresolved with drift 1.01584e−20 W
+above 1e−20 W. It contributes to the displayed error maxima.
+The remaining 47 records pass the internal checks. Only the sidebands
+miss endpoint targets. Along z the final drift is below 1.24e−30 W
+despite the large bias. The angular improvement for sampled continuum
+fields does not transfer to these voxel fields. The original direct
+voxel result remains 0/36.
+
+斜轴初始横向为 (1,2,0)。16 角的 π ± 0.4 rad 侧带漂移
+1.01584e−20 W 超出 1e−20 W，未决且计入误差统计。另 47 条
+通过内部检查。仅侧带未达到端点目标。沿 z 最后漂移不到
+1.24e−30 W，仍有较大偏差。连续场采样的角向改善无法迁移
+到这组体素场。原直接体素仍为 0/36。
