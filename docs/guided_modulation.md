@@ -5968,3 +5968,30 @@ The earlier six-gate .03 F0 thermal check stays unresolved.
 搜索可行解，再用有理数逐门核对。18 条原合成输入和 6 条留出
 在两档都找到共同波形。不能据此判断唯一性或把旧温区未决改成
 通过。无分片见证且未直接反证时仍未决。
+
+### Local contradiction at the front / 前表面局部反证
+
+[Protocol M](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8234766950).
+Run `python -I examples/guided_front_arb.py` and
+`python -I tests/guided_front_arb.py`.
+With front=True and refine=True, compute the full DC front rise
+of each guaranteed step, including that of any prior period.
+Subtract the same upper bound on the remaining tail. A front
+contradiction alone suffices for exclusion. Keep using only the
+uniform lower rise for absorption. Both comparisons use positive
+increments, and their running maxima apply at all later times
+of the tested interval under the confinement hypothesis.
+
+At .08 F0 the 256-cell comparison exits at step 94, with a
+uniform lower comparison of 19.2816 K and a front comparison
+above 20.0670 K. The total duration from the preceding trough
+is bounded by 254.877 µs. The previous uniform check remains
+unresolved. Of ten frequencies, five are excluded at 64 cells
+and six at 256 cells. The latter include held .0775 and .0825 F0.
+Both meshes remain undecided at .085, .0875, .09 and .0925 F0.
+
+只用全膜温升下界迭代光吸收，单独核对前表面是否已经产生矛盾。
+0.08 F0 细档第 94 步即可排除，从前一个谷开始不超过 254.877 µs。
+比较值超出材料范围只用于反证。粗细档分别排除 5/10、6/10 个
+频率。0.085、0.0875、0.09、0.0925 F0 仍未决。未计实测或
+参数偏差。

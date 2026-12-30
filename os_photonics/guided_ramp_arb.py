@@ -132,9 +132,11 @@ def _pair():
 
 
 def check(n, ratio=None, stop=0, *, refine=False, paired=False, multiple=False, preheat=False,
-          coupled=False, steps=24):
+          coupled=False, steps=24, front=False):
     """Equal steps from trough through stop/16 cycles after crest, or a constant floor."""
     from flint import arb
+    if type(front) is not bool or (front and not refine):
+        raise ValueError("front bound requires refinement")
     if type(steps) is not int or steps <= 0 or type(coupled) is not bool:
         raise ValueError("use positive integer steps and a boolean coupled flag")
     if type(multiple) is not bool or (multiple and not refine):
@@ -178,6 +180,8 @@ def check(n, ratio=None, stop=0, *, refine=False, paired=False, multiple=False, 
             for k in range(steps):
                 tails[k] = tails[k].min((base+rf)*tail(dt*(k+1)))
         weighted = []
+        front_dc = []
+        front_rise = arb(0)
     previous = [arb(0)]*n
     increments = []
     rise = arb(0)
@@ -186,7 +190,8 @@ def check(n, ratio=None, stop=0, *, refine=False, paired=False, multiple=False, 
         # and guaranteed to remain present through the complete ramp.
         previous = [(arb('.24')*x/n).lower() for x in _lower(rise, n, refine=True, coupled=coupled)]
         warm_power = sum(previous).lower()
-        warm_peak = ((base+rf)*sum(a*f for a, f in zip(previous, factors))).upper()
+        warm_dc = (base+rf)*sum(a*f for a, f in zip(previous, factors))
+        warm_peak = warm_dc.upper()
         warm = [(base*warm_power-warm_peak*tail(period+j*dt)).max(0).lower() for j in range(steps+1)]
         rise = warm[0]
         if not 0 <= rise < 20:
@@ -198,7 +203,15 @@ def check(n, ratio=None, stop=0, *, refine=False, paired=False, multiple=False, 
             raise ArithmeticError("source increment sign undecided")
         increments.append(sum(a-b for a, b in zip(current, previous)).max(0).lower())
         if refine:
-            weighted.append(sum((a-b)*f for a, b, f in zip(current, previous, factors)).upper())
+            scaled = sum((a-b)*f for a, b, f in zip(current, previous, factors))
+            weighted.append(scaled.upper())
+            if front:
+                front_dc.append((scaled*(base+rf)).lower())
+                sample = sum((d-w*t).max(0) for d, w, t in
+                             zip(reversed(front_dc), reversed(weighted), tails))
+                if preheat:
+                    sample += (warm_dc-warm_peak*tail(period+(j+1)*dt)).max(0)
+                front_rise = front_rise.max(sample).lower()
             trial = sum((p*base-w*t).max(0) for p, w, t in
                         zip(reversed(increments), reversed(weighted), tails))
         else:
@@ -207,12 +220,15 @@ def check(n, ratio=None, stop=0, *, refine=False, paired=False, multiple=False, 
             trial += warm[j+1]
         previous = current
         rise = rise.max(trial).lower()
-        if rise > arb('20.00001') or not rise <= 20:
+        comparison = rise.max(front_rise).lower() if front else rise
+        if comparison > arb('20.00001') or not rise <= 20:
             break
-    if not rise.is_finite():
+    if not rise.is_finite() or not comparison.is_finite():
         raise ArithmeticError("nonfinite lower bound")
     extra = dict(slow_percent=[m[0] for m in modes]) if paired else {}
     if preheat:
         extra.update(prior_s=str(period), total_s=str(period+dt*(j+1)))
-    return dict(**extra, status="exit" if rise > arb('20.00001') else "unresolved",
-                step=j+1, elapsed_s=str(dt*(j+1)), comparison_rise_K=str(rise))
+    if front:
+        extra.update(uniform_rise_K=str(rise), front_rise_K=str(front_rise))
+    return dict(**extra, status="exit" if comparison > arb('20.00001') else "unresolved",
+                step=j+1, elapsed_s=str(dt*(j+1)), comparison_rise_K=str(comparison))
