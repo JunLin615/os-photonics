@@ -385,3 +385,19 @@ heating or uncertain templates without separate error analysis.
 （x 最快，坐标索引 [0,3,1]）的 4.360523 mK 合成读数，
 误差 ±0.2 mK 或 ±2 mK 时上界分别约 4.561 或 6.414 mK。
 仅前者支持该离散模型的 5 mK 上限。每个极值都重新求解光场和温场。
+
+### Bounded total local heat / 总热功率误差
+
+total_W can also be a positive ordered interval [low,high] in watts.
+Keep the two powers as separate variables and intersect the total,
+capacity and probe strips. Nonnegative responses make the peak
+nondecreasing in either variable. Both extremes can be attained on
+the boundary of the feasible polygon. Parameterize each boundary,
+clip to all constraints and check its affine upper envelope. Searching
+only at the reported total endpoints may miss the entire feasible set.
+Reported first_share is the range of the first heat divided by the sum.
+
+保持第 28 号单元读数误差 ±0.2 mK，总功率 1 nW 的相对误差由
+±5% 放宽至 ±10% 后，最坏温升从约 4.996 增到 5.439 mK。
+前者距示例限值仅约 0.004 mK，远小于已观察到的网格效应量级。
+这里只判断给定热响应矩阵，不能据此判定真实最高温度。
