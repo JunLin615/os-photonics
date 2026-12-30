@@ -3258,3 +3258,43 @@ out of 100. The old 242-frame bound is unchanged.
 同组 2400 项均与六排列线性规划一致。标签已知和未知时可同分布数
 分别从 890 和 1669 降至 480 和 648。10⁶ 档、1000 ppm、无暗漂
 为 20 和 27 对（各 100 对）。保留原 242 帧下界。
+
+### Shared calibration on finite records / 有限读数共用标定
+
+Use `from os_photonics.shared_counts import fit`, then
+`fit(red_fractions=a, counts=rows, alpha=".01", **settings)` with the
+settings above. Provide measured pairs of red and blue counts in rows.
+Dark means are known baselines per gate. For a fixed Poisson design,
+count_decimal.interval allocates alpha equally across all entries
+(each count 0 to 10¹² and each share at least 10⁻¹⁵). Use the same
+boxes across all candidate schedules and label permutations. Optional
+unknown_labels=True enumerates orders until one succeeds, factorial
+in the worst case. The returned order maps each scheduled gate to a
+zero-based input row. signal_counts gives the two full-arm signals
+before splitting, including gain and efficiency. Compatible means the
+intervals admit common scales and backgrounds. It does not identify
+the schedule.
+
+For reciprocal full-arm signals u,v and scaled backgrounds X,Y, the
+actual red fraction must lie in its split limits and in uR−X and
+1+Y−vB, where R,B are count-mean intervals. Pairwise intersection of
+these three intervals gives bounds on X, Y and X+Y. Include background
+limits, then require the sum of the first two intervals to intersect
+the third. This clips a two-dimensional rectangle by rational half-planes.
+
+Run `python -I benchmarks/line_triangle_finite.py <red.jsonl` with
+NumPy and SciPy. The [synthetic subset](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8237815767)
+uses every fifth pair starting at index zero and seed 1592.
+All 80 generated records covered the true six means. All 320 fits
+agreed with independent linear programs. With known labels, 10/40
+opposite candidates remained compatible at 10⁶ counts and 6/40 at
+10⁸. With unknown labels the figures were 40/40 and 15/40. These
+frequencies describe this subset only.
+
+输入逐门红蓝计数，已知每门暗底基线，亮时背景允许有界偏移。
+每项均分风险，用外扩的泊松区间，对所有候选复用。对两臂满量程
+信号取倒数，连同按倒数缩放的背景，把实际分光限制写成三个区间求交。
+消去两背景后用有理半平面裁剪。默认保留标签，未知时最坏枚举阶乘个
+排列。返回的 order 从计划门映射到读数行。80 组合成读数均覆盖真均值，
+320 次判定与独立线性规划一致。标签已知时两剂量各留反号 10、6 对，
+未知时 40、15 对（各 40 对）。相容不证明可辨识，抽样比例仅限该子集。
