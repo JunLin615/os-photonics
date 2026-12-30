@@ -23,14 +23,16 @@ function inspect(S,channels,wavelength_nm,source,tolerance) {
 // Each fixture uses local order [instrument, device], including the
 // right-hand fixture. Recover device-side launches before fitting S.
 function removeFixtures(input,common,vector) {
-  const {fixtures,S:M,channels,wavelength_nm:w,absolute_error:e,source,tolerance}=input;
+  const {fixtures,coupled_fixture:joint,S:M,channels,wavelength_nm:w,absolute_error:e,source,tolerance}=input;
   const n=channels.length;
   const pair=v=>Array.isArray(v)&&v.length===2;
   if (input.samples!==undefined||!positive(w)||!nonnegative(e)||
       !vector(M,row=>vector(row,complex))||
       ['beta_rad_m','alpha_power_m_inv','beta_error_rad_m','alpha_error_power_m_inv',
-        'extension_error_nm'].some(k=>input[k]!==undefined)||
-      !vector(fixtures,(f,i)=>named(f?.source)&&f.channel===channels[i]&&f.wavelength_nm===w&&
+        'extension_error_nm'].some(k=>input[k]!==undefined))
+    throw new TypeError('need single S and hard measurement error without matched-line parameters');
+  if (joint!==undefined) return removeCoupled(input,common);
+  if (!vector(fixtures,(f,i)=>named(f?.source)&&f.channel===channels[i]&&f.wavelength_nm===w&&
         nonnegative(f.absolute_error)&&pair(f.reference_planes_nm)&&
         f.reference_planes_nm[0]===common.original_planes_nm[i]&&
         f.reference_planes_nm[1]===common.reference_planes_nm[i]&&
@@ -65,11 +67,18 @@ function removeFixtures(input,common,vector) {
   const matrix=k=>waves.map(row=>row.map(z=>z[k]));
   const A=matrix('A'),B=matrix('B');
   const dA=Math.hypot(...matrix('dA').flat()),dB=Math.hypot(...matrix('dB').flat());
+  return recover(info,A,B,dA,dB);
+}
+
+function recover(info,A,B,dA,dB) {
+  const {channels,wavelength_nm:w,source,tolerance}=info;
+  const n=channels.length;
+  if (!finite(dA)||!finite(dB)) throw new RangeError('unresolved wave error scale');
   const design=inspect(A,channels,w,source,tolerance);
   const min=Math.sqrt(design.min_power_gain),max=Math.sqrt(design.max_power_gain);
   Object.assign(info,{min_launch_singular_value:min,launch_error_bound:dA,return_error_bound:dB});
   if (!(min>dA+64*n*Number.EPSILON*Math.max(1,max)))
-    return unresolved('device launches not resolved within error');
+    return {...info,status:'unresolved',S:null,reason:'device launches not resolved within error'};
   const trials=channels.map((_,j)=>({incident:A.map(row=>row[j]),outgoing:B.map(row=>row[j])}));
   const fit=multiport({channels,wavelength_nm:w,source,tolerance,trials});
   const after=inspect(fit.S,channels,w,source,tolerance);
@@ -79,6 +88,52 @@ function removeFixtures(input,common,vector) {
   if (!finite(error)) throw new RangeError('unresolved fixture error bound');
   return {...info,status:'solved',S:fit.S,after,condition_number:fit.condition_number,
     fit_residual_frobenius:residual,S_error_frobenius_bound:error};
+}
+
+// Full calibrated joint fixture with instrument channels first and
+// device channels second. One instrument channel per device channel.
+function removeCoupled(input,common) {
+  const {coupled_fixture:f,S:M,wavelength_nm:w,absolute_error:e,channels:old,source,tolerance}=input;
+  const n=old.length,planes=common.original_planes_nm.concat(common.reference_planes_nm);
+  const full=(v,test)=>Array.isArray(v)&&v.length===2*n&&v.every(test);
+  if (n>16||input.fixtures!==undefined||!named(f?.source)||f.wavelength_nm!==w||
+      !nonnegative(f.absolute_error)||!full(f.channels,named)||new Set(f.channels).size!==2*n||
+      old.some((v,j)=>f.channels[j]!==v)||!full(f.reference_planes_nm,(v,j)=>v===planes[j])||
+      !full(f.S,row=>full(row,complex)))
+    throw new TypeError('need one sourced coupled fixture with two ordered blocks of 1..16 ports');
+  const channels=f.channels.slice(n);
+  const block=(i,j)=>f.S.slice(i,i+n).map(row=>row.slice(j,j+n));
+  const R=block(0,0),G=block(0,n),F=block(n,0),L=block(n,n);
+  const singular=X=>{
+    const {max_power_gain,min_power_gain}=inspect(X,old,w,source,tolerance);
+    return {min:Math.sqrt(min_power_gain),max:Math.sqrt(max_power_gain)};
+  };
+  const back=singular(G),forward=singular(F),d=n*f.absolute_error;
+  const info={...common,method:'coupled-fixture-removal',channels,original_channels:old,
+    coupled_fixture:f,wavelength_nm:w,measured_S:M,absolute_error:e,
+    before:inspect(M,old,w,source,tolerance),fixture_diagnostics:inspect(f.S,f.channels,w,f.source,tolerance),
+    forward_singular_values:forward,reverse_singular_values:back,block_error_bound:d};
+  if (![back,forward].every(s=>s.min>d+64*n*Number.EPSILON*Math.max(1,s.max)))
+    return {...info,status:'unresolved',reason:'fixture transmission subspace not resolved',S:null};
+  // G B = M - R. multiport fits Y = X S^T on rows, hence the
+  // transpose here is intentional and must not conjugate the phases.
+  const trials=G.map((row,i)=>({incident:row,outgoing:M[i].map(([x,y],j)=>
+    [x-R[i][j][0],y-R[i][j][1]])}));
+  const fit=multiport({channels,source,wavelength_nm:w,tolerance,trials});
+  const B=fit.S.map((_,i)=>fit.S.map(row=>row[i]));
+  const A=F.map((row,i)=>row.map(([x,y],j)=>{
+    for (let k=0;k<n;k++) {
+      const [a,b]=L[i][k],[u,v]=B[k][j];
+      x+=a*u-b*v;
+      y+=a*v+b*u;
+    }
+    return [x,y];
+  }));
+  const bNorm=Math.hypot(...B.flat(2));
+  const residual=Math.sqrt(fit.residual_W_m);
+  const dB=(residual+n*e+d+d*bNorm)/(back.min-d);
+  const dA=d+singular(L).max*dB+d*(bNorm+dB);
+  return recover({...info,reverse_fit_residual_frobenius:residual},A,B,dA,dB);
 }
 
 module.exports = function portdata(input) {
@@ -101,7 +156,7 @@ module.exports = function portdata(input) {
     input_kind:input.kind ?? input.input_kind ?? null,
     original_planes_nm:old,reference_planes_nm:target,outward_sign:sign,extension_nm,tolerance};
 
-  if (input.fixtures!==undefined) return removeFixtures(input,common,vector);
+  if (input.fixtures!==undefined||input.coupled_fixture!==undefined) return removeFixtures(input,common,vector);
 
   function shift(row,j) {
     const {S,wavelength_nm} = row;

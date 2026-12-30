@@ -219,3 +219,114 @@ B = S A，自然包含往返反射。若任一方向的夹具透射可能为零�
 读到 1/7 时恢复 D=0.5，标称功率反射率从仪器端 1/49 变为器件端 1/4。
 本例振幅误差界约为 0.001423。测试还以不同非对称夹具的独立级联检验方向
 约定、测量与标定联合扰动及无法辨识的情况。
+
+## Calibrated crosstalk / 已标定的夹具串扰
+
+```js
+const portdata=require('./os_photonics/portdata.cjs');
+const o=[0,0],a=[.8,0],b=[.6,0],c=[-.6,0];
+const joint={source:'synthetic rotation',wavelength_nm:1000,absolute_error:0,
+  channels:['p','q','L','R'],reference_planes_nm:[-10,40,0,30],
+  S:[[o,o,a,b],[o,o,c,a],[a,c,o,o],[b,a,o,o]]};
+const q={source:'synthetic return',propagation_source:'joint probe calibration',
+  wavelength_nm:1000,channels:['p','q'],outward_sign:[-1,1],
+  reference_planes_nm:[-10,40],target_planes_nm:[0,30],
+  S:[[[.416,0],[.288,0]],[[.288,0],[.584,0]]],absolute_error:.001,
+  coupled_fixture:joint};
+const result=portdata(q);
+console.log(result.status,result.channels,result.S,result.S_error_frobenius_bound);
+```
+
+```python
+from os_photonics import solve
+o,a,b,c = [0,0],[.8,0],[.6,0],[-.6,0]
+f = dict(source="synthetic rotation", wavelength_nm=1000, absolute_error=0,
+         channels=["p","q","L","R"], reference_planes_nm=[-10,40,0,30],
+         S=[[o,o,a,b],[o,o,c,a],[a,c,o,o],[b,a,o,o]])
+q = dict(task="portdata", source="synthetic return", propagation_source="joint calibration",
+         wavelength_nm=1000, channels=["p","q"], outward_sign=[-1,1],
+         reference_planes_nm=[-10,40], target_planes_nm=[0,30],
+         S=[[[.416,0],[.288,0]],[[.288,0],[.584,0]]], absolute_error=.001,
+         coupled_fixture=f)
+r = solve(q)["result"]
+if r["status"] == "solved":
+    print(r["channels"], r["S"], r["S_error_frobenius_bound"])
+else:
+    print(r["reason"])
+```
+
+If the calibration includes inter-channel leakage, supply one
+coupled_fixture at the measurement wavelength instead of fixtures.
+Use 1–16 instrument and equally many device modes. Its square S has
+all instrument ports first and all device ports second on both axes.
+Supply 2n distinct channel labels and plane coordinates in this order.
+The first labels must match the measured channels. The second labels
+are the returned channels. Both blocks of planes must match the
+request. outward_sign still describes coordinate directions, without
+any independent propagation correction. Use matched power-wave bases
+on each shared interface. Preserve calibration provenance, polarization
+directions, phase conventions and uncertainty evidence. A full
+calibration is required. Do not replace missing entries with zeros.
+
+Write the joint fixture in block rows [R,G] and [F,L]. For unit
+instrument launches, measured M and device S satisfy
+
+    G B = M − R
+    A = F + L B
+    S A = B
+
+Here B goes out of the device and A into it. The first and last
+equations use the multiport solver, with ordinary transpose for the
+first solve. The fixture may mix modes, be nonreciprocal and return
+waves repeatedly. Inspect fixture_diagnostics and the singular values
+of both transmission blocks. Neither a passive whole fixture nor
+nonzero diagonal transmissions imply a complete observable mode basis.
+
+Let e be the per-entry measurement radius and d = n times the
+fixture per-entry radius. Every block perturbation has Frobenius
+norm at most d. If the minimum singular value of either G or F
+cannot be distinguished from d within numerical resolution, return
+unresolved with null S. Otherwise use
+
+    ΔB = (‖G B − (M−R)‖F + n e + d + d ‖B‖F)/(σmin(G) − d)
+    ΔA = d + ‖L‖₂ ΔB + d (‖B‖F + ΔB).
+
+These upper bounds replace ‖b‖F and ‖a‖F in the final device
+reconstruction above. The same launch-rank check applies. The
+uncertainty estimate assumes complete, synchronous calibration
+and excludes missing modes and unmodeled near-field coupling.
+
+The example uses a real rotation U with rows [0.8,−0.6] and [0.6,0.8].
+The synthetic device D = diag(0.2,0.8) returns M = Uᵀ D U. Ignoring
+cross terms in U and removing two independent 0.8 probes would infer
+a false device amplitude 0.288/0.8² = 0.45. The joint model recovers
+the diagonal D with a Frobenius error bound of 0.002. In a separate
+test both transmission blocks equal the projector onto [1,1]/√2.
+The orthogonal projector and a zero-return device then have identical
+external responses. Even exact measurements cannot recover that
+unseen difference. Run `node tests/portdata.cjs` for both cases and
+a separate reflective, complex [circuit](circuit.md) comparison.
+
+存在已标定的串扰时，在单波长请求中用 coupled_fixture 代替 fixtures。
+仪器侧与器件侧各有相同数量的模式，每侧 1 至 16 个。矩阵两轴均先列全部
+仪器端，再列全部器件端。按此顺序给出 2n 个互异标签和对应坐标。前半标签
+必须匹配测量通道，后半标签作为恢复结果的通道。两组坐标须与输入平面和目标
+平面相符。outward_sign 描述坐标方向，不再附加传播。相接处功率波基须匹配，
+须保留标定来源、偏振方向、相位和误差证据。缺失矩阵项不能直接填零。
+
+联合夹具块矩阵的两行分别为 [R,G] 和 [F,L]，单位仪器激励下由上述三式
+恢复器件出射波 B、入射波 A 和器件 S。首式用普通转置，不做复共轭。
+模型包含夹具混模、非互易传输和反复回波。夹具整体无源、各对角透射非零
+仍不足以保证每个模式都可观测。请检查夹具诊断和双向透射块的奇异值。
+
+e 为测量复数逐项误差半径，d 为夹具逐项半径乘 n。任一透射块的最小奇异值
+在数值精度下不能与 d 区分时返回 unresolved 和空 S。否则用上式计算出射
+与入射误差界，再沿用独立夹具的入射秩检查和器件误差公式。假设同步标定完整，
+未含遗漏模式及未建模近场耦合。
+
+合成旋转矩阵 U 的两行为 [0.8,−0.6] 和 [0.6,0.8]。器件 D = diag(0.2,0.8)
+的测量值为 Uᵀ D U。若忽略串扰并按两个透射振幅 0.8 的独立夹具反嵌，
+会误报交叉振幅 0.45。联合标定恢复对角 D，Frobenius 误差界约为 0.002。
+另一测试将双向透射块均设为同相模式投影，此时反相模式完全反射和零反射
+两种器件的外部测量完全相同，即使测量准确也无法恢复差异。测试还用独立
+电路级联核对含回波的复数非对称夹具。
