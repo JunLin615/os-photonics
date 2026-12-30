@@ -91,6 +91,9 @@ def integrated_pilot(*, counts, photons, pilot_counts, pilot_photons, alpha, dif
 def replay(*, basis, source, kind, power, phase, alpha, floor_N, bits=224, unit_projection=False):
     """One risk budget per acquisition. Keep the originating request with the result."""
     use_blanks = "backgrounds" in phase
+    imbalance = "arm_errors" in phase
+    if imbalance and (phase.get("direction_only") is not True or phase["arm_errors"] is None):
+        raise ValueError("arm errors require direction-only phase monitoring")
     if (kind not in ("synthetic", "measured") or not isinstance(source, str) or not source.strip()
             or type(bits) is not int or not 96 <= bits <= 512 or not 1e-12 <= alpha < 1
             or len(basis) != 2 or any(len(y) != len(power["counts"]) for y in basis)
@@ -98,7 +101,7 @@ def replay(*, basis, source, kind, power, phase, alpha, floor_N, bits=224, unit_
             or type(unit_projection) is not bool
             or (phase.get("synchronous") is not True if "timing" not in phase else
                 "synchronous" in phase or phase["timing"] is None)
-            or phase.get("equal_dark") is not (False if use_blanks else True)
+            or phase.get("equal_dark") is not (not use_blanks and not imbalance)
             or not all(phase.get(k) is True for k in ("unit", "matched_phase",
                                                    "balanced", "poisson", "unsaturated"))):
         raise ValueError("require aligned calibrated line observations")
@@ -120,6 +123,8 @@ def replay(*, basis, source, kind, power, phase, alpha, floor_N, bits=224, unit_
         from .line_phase_direction import directions
         if phase["direction_only"] is not True or "timing" in phase or use_blanks:
             raise ValueError("direction-only readout requires synchronous balanced pairs")
+        if imbalance:
+            data["arm_errors"] = phase["arm_errors"]
         recover = directions
     angles = recover(**data, alpha=alpha/2, timing=timing)
     if angles["status"] != "outer_bound":
