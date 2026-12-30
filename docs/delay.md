@@ -154,3 +154,36 @@ for each. All ten sets match independent enumeration and contain truth.
 秒区间和中点见证。预算耗尽时不给不完整列表。五个合成真值在
 等频率间隔下各有 10 或 11 支，加留出频率后均仅余一支。该仿射
 延迟不能直接当作色散器件的局部群延迟。
+
+### Transfer to hidden port drives / 转入未测端口约束
+
+With python-flint and NumPy use
+`os_photonics.delay_links.exclude(calibration=report, parent=0, child=1, port=port)`.
+Pass the complete delay_alias report and the frequency-tagged Python
+[port exclusion](port_measurements.md) arguments including hidden_input
+caps, without hidden_links. This assumes an independently calibrated
+common path. The hidden vector changes only by a unit phase factor
+exp(2πi Δf τ) between the two drives, with a possible additional
+absolute phase error extra_turns. Any amplitude change needs separate
+modeling. Use fixed reference planes, channels and polarization basis.
+
+For each alias the disk center uses the midpoint delay. The chord
+distance is bounded by the angular change in radians. Multiply by
+the parent amplitude cap, including center rounding and frequency
+conversion differences. The Arb disk encloses that transfer. The
+subsequent port test still uses floating point and a supplied margin.
+Exclude only when all aliases exclude. An empty or unfinished
+calibration leaves the port unresolved.
+
+Run `python benchmarks/alias_links.py`. In this
+[synthetic unit swap](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8238147165)
+at 0.23 THz spacing, choosing the alias nearest zero falsely excludes
+3/5 forward cases before the held reading. Keeping every alias leaves
+all forward cases unresolved and excludes all five reversed records,
+both before and after the held reading. Independent caps alone exclude
+none. The device matrix is assumed frequency independent here.
+
+以独立标定得到的全部延迟分支逐支生成复倍率与误差半径，只有各支均
+排除时才排除。此处未测输入只改变相位，器件矩阵固定。只取绝对值
+最小的延迟会误排 3/5 正向合成记录。增加留出频率后该误排消失。
+未计真实频率计误差或输入振幅变化。
