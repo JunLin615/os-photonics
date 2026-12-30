@@ -549,3 +549,41 @@ the comparison. No claim is made about the full signal band.
 统计区间针对同一角域的泵浦透射比例，分母是分光前截获的泵浦功率。
 短曝光无法判定，长曝光排除示例阈值。未测量仪器性能，也没有用两个
 波长代表整个通带。
+
+
+### Unknown radial vignetting / 未知径向渐晕
+
+For detector.coating add a sibling
+`vignetting={"source":"synthetic","max_lost_fraction":0.2}`.
+Assume a scalar pupil attenuation before the splitter common to
+both paths, constant around each polar ring. The loss allowance
+applies to intercepted optical power before filtering. It specifies
+neither an area nor the fraction of angular nodes removed. No diffraction
+from the stop, polarization dependence or spatially coherent mixing
+is included.
+
+Read detector.filtered.vignetting. The rows record full-ring
+incident_W and transmitted_W. The low and high objects each contain
+a keep array in the same order. Multiply both columns by these weights
+and sum separately, then divide transmitted by incident. status dark
+means the denominator vanished before attenuation. Existing unmasked
+readings are unchanged.
+
+For fixed retained incident power, exchanging equal watts from a
+higher-transmission band to a lower one decreases the ratio. Thus fill
+in ascending order for the minimum, descending for the maximum. Retain
+the minimum required watts, partially filling one boundary band as
+needed. Uniform rescaling can always reduce a larger accepted power to
+that floor without changing the ratio. A separate five-ring test
+enumerates every vertex. The extrema apply only to the stated discrete
+rings and independent radial weights.
+
+At 32 polar nodes the 532 nm example gives 4.1350–4.7473% with at most
+10% lost and 3.8087–5.0213% with at most 20% lost. The first interval
+still excludes the 4% limit. The second permits both outcomes. At 48
+nodes the 20% interval is 3.8079–5.0218%. These ranges describe
+different possible measurements before observing any counts. Do not
+reuse the unmasked synthetic counts to infer which mask was present.
+
+两通道共用光阑仍可能改变谱线透射比例。若仅知道总损失，按各环透射率
+排序求两端并返回可复算的保留系数。不能据此推断实际遮挡位置。
