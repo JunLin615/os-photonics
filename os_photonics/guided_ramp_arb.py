@@ -38,7 +38,20 @@ def _kernel(left, right, values):
     return out
 
 
-def _lower(rise, n, *, refine=False, coupled=False):
+def _depth_floor(current, tail, base, rf):
+    """DC at rearward edges less a common transient bound on the entire film."""
+    from flint import arb
+    n = len(current)
+    remaining = sum(current)
+    moment = arb(0)
+    total = base*remaining
+    for j, power in enumerate(current):
+        yield (total+rf*(moment+remaining*j/n)-tail).lower()
+        remaining -= power
+        moment += power*(2*j+1)/(2*n)
+
+
+def _lower(rise, n, *, refine=False, coupled=False, local=None):
     """Pointwise fractional absorption per unit normalized depth in each cell."""
     from flint import acb, arb
     b = 2*arb.pi()*101/532
@@ -74,6 +87,13 @@ def _lower(rise, n, *, refine=False, coupled=False):
         for _ in range(4):
             response = _kernel(l, r, [a+e for a, e in zip(r, error)])
             error = [old.min(coeff*x).upper() for old, x in zip(error, response)]
+        if local is not None:
+            scale = b*2*(2*b/wronskian)**2
+            def absorption(t):
+                value = (arb("2.1")-arb(".003")*t)*(arb(".08")+arb(".004")*t)
+                return scale*value.min(arb("2.04")*arb(".16"))
+            return [(absorption(t)*(a-e).max(0)**2).lower()
+                    for a, e, t in zip(lower, error, local)]
         return [(factor*(a-e).max(0)**2).lower() for a, e in zip(lower, error)]
     return [(factor*(abs(value(arb(2*j+1)/(2*n)))-defect).max(0)**2).lower() for j in range(n)]
 
@@ -151,7 +171,7 @@ def _drifting(c, delta, shape):
 
 
 def check(n, ratio=None, stop=0, *, refine=False, paired=False, multiple=False, preheat=False,
-          coupled=False, steps=24, front=False, drift_mW=0, drift_shape="mean_cosine"):
+          coupled=False, steps=24, front=False, drift_mW=0, drift_shape="mean_cosine", local=False):
     """Equal steps from trough through stop/16 cycles after crest, or a constant floor."""
     from flint import arb
     if type(drift_mW) is not int or not 0 <= drift_mW < 120 or (drift_mW and ratio is None):
@@ -162,6 +182,8 @@ def check(n, ratio=None, stop=0, *, refine=False, paired=False, multiple=False, 
     floor = arb(".24")-2*delta if drift_shape == "mean_cosine" else _drifting(arb(-1), delta, drift_shape)
     if not floor > 0:
         raise ValueError("drift must preserve positive power")
+    if type(local) is not bool or (local and not (front and coupled)):
+        raise ValueError("local bounds require front and coupled checks")
     if type(front) is not bool or (front and not refine):
         raise ValueError("front bound requires refinement")
     if type(steps) is not int or steps <= 0 or type(coupled) is not bool:
@@ -191,11 +213,11 @@ def check(n, ratio=None, stop=0, *, refine=False, paired=False, multiple=False, 
         powers = [_drifting(c, delta, drift_shape) for c in cosines]
     return _propagate(n, dt, powers, rate, base, peak, refine=refine, paired=paired,
                       multiple=multiple, coupled=coupled, front=front,
-                      period=period if preheat else None, floor=floor)
+                      period=period if preheat else None, floor=floor, local=local)
 
 
 def _propagate(n, dt, powers, rate, base, peak, *, refine, paired, multiple, coupled,
-               front, period=None, floor=None):
+               front, period=None, floor=None, local=False):
     """Each power floor must persist from its step through the remaining horizon."""
     from flint import arb
     preheat = period is not None
@@ -235,8 +257,9 @@ def _propagate(n, dt, powers, rate, base, peak, *, refine, paired, multiple, cou
         rise = warm[0]
         if not 0 <= rise < 20:
             raise ArithmeticError("invalid preheat comparison")
+    temperatures = [rise]*n if local else None
     for j, power in enumerate(powers):
-        q = _lower(rise, n, refine=refine, coupled=coupled)
+        q = _lower(rise, n, refine=refine, coupled=coupled, local=temperatures)
         current = [old.max((power*x/n).lower()).lower() for old, x in zip(previous, q)]
         if not all(a >= b for a, b in zip(current, previous)):
             raise ArithmeticError("source increment sign undecided")
@@ -259,6 +282,13 @@ def _propagate(n, dt, powers, rate, base, peak, *, refine, paired, multiple, cou
             trial += warm[j+1]
         previous = current
         rise = rise.max(trial).lower()
+        if local:
+            transient = sum(w*t for w, t in zip(reversed(weighted), tails))
+            if preheat:
+                transient += warm_peak*tail(period+(j+1)*dt)
+            updated = _depth_floor(current, transient.upper(), base, rf)
+            temperatures = [old.max(rise).max(x).min(20).lower()
+                            for old, x in zip(temperatures, updated)]
         comparison = rise.max(front_rise).lower() if front else rise
         if comparison > arb('20.00001') or not rise <= 20:
             break
@@ -273,7 +303,7 @@ def _propagate(n, dt, powers, rate, base, peak, *, refine, paired, multiple, cou
                 step=j+1, elapsed_s=str(dt*(j+1)), comparison_rise_K=str(comparison))
 
 
-def slow_band(max_ratio, drift_mW, *, segments=256, steps=96, drift_shape="mean_cosine"):
+def slow_band(max_ratio, drift_mW, *, segments=256, steps=96, drift_shape="mean_cosine", local=False):
     """Sufficient phase-advance limit for all slower nondecreasing drives.
 
     One preceding cycle, followed by a trough-to-crest ramp plus 1/8 cycle.
@@ -283,9 +313,12 @@ def slow_band(max_ratio, drift_mW, *, segments=256, steps=96, drift_shape="mean_
     if not isinstance(max_ratio, str):
         raise ValueError("supply the maximum ratio as a positive decimal string")
     result = check(segments, max_ratio, 2, refine=True, multiple=True, coupled=True,
-                   front=True, preheat=True, steps=steps, drift_mW=drift_mW, drift_shape=drift_shape)
+                   front=True, preheat=True, steps=steps, drift_mW=drift_mW, drift_shape=drift_shape,
+                   local=local)
     phase = 1+Fraction(5*result["step"], 8*steps)
     extra = {} if drift_shape == "mean_cosine" else dict(drift_shape=drift_shape)
+    if local:
+        extra.update(local=True)
     return dict(**extra, status=result["status"], max_ratio=max_ratio, drift_mW=drift_mW,
                 segments=segments, steps=steps, limit_s=None,
                 limit_cycles=str(phase) if result["status"] == "exit" else None,
