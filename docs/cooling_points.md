@@ -707,3 +707,26 @@ One of the previous three unresolved readings meets the target at
 
 按物理参数保留共同变化后，原未决三项在 16 段解决一项，128 段全部
 达标。共 15/128 达标，余下 113 项仍有分离见证，未改精度判据。
+
+### Independent heat kernel / 独立镜像核
+
+Run `python -I benchmarks/cooling_images.py` with NumPy and SciPy.
+`cooling_images.probabilities` integrates a unit point impulse over a
+rectangular receiver at each positive age. Each axis has image centers
+2jL ± x. Use equal signs laterally and alternating periods with odd
+reflection in depth. Integrate Gaussian mass with variance twice the
+diffusivity times age. Multiply the three masses and integrate first
+over the source pulse, then over the detector history. Divide deposited
+joules by receiver volume and volumetric heat capacity.
+
+Add a third box spanning [.21,.64] × [.36,.84] × [.28,.69] times L
+with a 1 ns delay. At either ±1 or ±3 image periods, 8 nodes per time
+axis meet 1e−12 K in 18/24 later states. Both 24 and 64 nodes meet it
+in 24/24. The largest difference including modal tail and 1e−18 K
+padding at 64 nodes and ±3 periods is below 1.01e−18 K. This checks a
+separate numerical representation of the same point problem. No
+rigorous image, quadrature or floating-point error enclosure is implied.
+
+用镜像高斯积分独立核对混合边界的真实点源。第三接收区仅覆盖各轴一部分。
+两重时间积分每轴 8 节点时仍有 6 项超差，24 和 64 节点均 24/24 达标。
+这是数值对照，未验证网格沉积或真实仪器。
