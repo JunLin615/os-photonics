@@ -210,3 +210,56 @@ small. The study assumes no directional gain change or finite aperture.
 和 135° 两个通道逐一检验都不能排除大 .02 nm 的均匀球，要求各方向
 共用复增益后才能排除。两个 S1 读数给出的误差下界仅比预定值高约
 9.77e−6，角度、孔径或增益漂移均可能影响结论。这是合成离散反例。
+
+## Finite polar slit / 有限接收角与指向
+
+Set angles_deg to [90,45,135] and slit_half_deg to 0.5 in a
+radialsphere request. Each slit must fit within [0°,180°]. Read
+standing.slit.angular for mean complex S1 and S2 over each symmetric
+polar interval. The original point amplitudes remain in standing.angular.
+Use a coherent meridional receiver with constant electric weight per
+degree and a common local polarization convention, with known phase at
+the sphere center. This is neither a solid-angle power integral nor an
+imaging model. For cutoff L both amplitudes are polynomials of degree
+at most L in cos θ. Sample L+1 Chebyshev roots and transform to cosine
+harmonics. Averaging multiplies harmonic m by sinc(mh) = sin(mh)/(mh)
+for h in radians. standing.slit.cosine contains the filtered coefficients
+starting at zero, with the constant term already fully weighted.
+
+```python
+from os_photonics.slit_gain import search
+from os_photonics import solve
+q = solve({"task":"examples"})["radialsphere"]
+r = solve(dict(q, angles_deg=[90,45,135], slit_half_deg=.5))["result"]
+slit = r["standing"]["slit"]
+channels = [dict(angle_deg=row["angle_deg"], channel=key,
+                 observed=row[key], error=.0001)
+            for row in slit["angular"] for key in ("S1","S2")]
+print(search(slit=slit, channels=channels, gain_center=[1,0],
+             gain_error=.001, offset_deg=[-.01,.01]))
+```
+
+search accepts 1–32 channels. At each offset interval midpoint intersect
+the shared gain disks above. Return one compatible offset and an averaged
+gain witness if found. To exclude an interval of half-width b radians,
+enlarge each residual disk by b (|center|+gain_error) Σ m |coefficient_m|.
+The derivative bound covers every pointing in that interval. A failed
+relaxation excludes it. Otherwise bisect. If budget (default 512
+intervals) runs out, unresolved lists untested intervals. Exclusion
+assumes exact coefficients and arithmetic. Floating-point trigonometry,
+coefficient and truncation errors are outside this model.
+
+[Protocol](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8221659615).
+Run `python benchmarks/radial_slit.py`. SciPy fields and a 16-point
+Gauss rule agree with JS within 7e−12 at nominal angles. The homogeneous
+alternative still fails at zero offset. Allowing ±.01° admits −.0025°
+with independent maximum residual 9.609e−5. Allowing ±.1° also admits
+−.0015625° at 9.077e−5. An initial disk boundary witness replayed at
+.000100000004392, just outside the fixed .0001 criterion. Averaging
+feasible gains at the same offsets avoids that boundary here.
+
+指定 slit_half_deg 后按极角均匀平均复振幅。search 在全部通道共享
+一个指向零偏与复增益的假设下求相容点，预算不足返回未决。合成半宽
+.5° 时，零偏固定为零仍能排除均匀球，允许 ±.01° 后不能排除。
+边界解跨算法复算曾略超限，未放宽阈值，改用可行增益的平均值后独立
+复算通过。只返回一组见证，不代表零偏唯一或仪器已完成标定。
