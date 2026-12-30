@@ -4087,3 +4087,41 @@ of some input, insufficient alone for asymptotic growth.
 内。人工 .95 的 128、512 段上界未决，2048 段降至 0.99592，
 说明固定离散模型可以半周期放大却整周期收缩。.98 的细档下界
 超过 1.015，单次放大不能独立证明渐近增长。不含浮点或截断误差。
+
+### Growth with map error / 算子误差下的增长
+
+[Protocol](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8232038623).
+Run `python -I tests/guided_growth.py` and
+`python -I examples/guided_growth.py`. For a real one-period matrix M,
+pass M and its absolute induced 2-norm error to `guided_growth.growth`.
+Use the same capacity coordinates for both. If the smallest singular
+value of λI−M exceeds the error, every real matrix inside the error
+ball has the same determinant sign at that λ. Along the line to any
+such matrix, a sign change would require singularity. With negative
+sign at 1+margin, eventual positivity for large positive λ implies
+a real multiplier exceeding 1+margin. Contraction requires a map norm
+upper bound below 1−margin. Other cases are unresolved. A separate
+bracket can witness a real root between the supplied shifts without
+establishing its uniqueness or dominance.
+
+A complex conjugate pair of modulus 1.2 can evade this sign test.
+For the upper triangular matrix with diagonal (.5,1.2) and upper
+entry 1000, a lower entry of −.00012 changes both eigenvalues
+to below one. The nominal growing eigenvalue alone is unreliable.
+
+For 128, 512 and 2048 segments with margin .0001 the classifications
+resolve 2, 5 and 6 of seven cases. At 2048, the held point and .95
+control contract. The three higher near-critical gains and 40 mW ×40
+have a growing real multiplier. At 200 mW ×40 the error 1.19e39
+exceeds even the numerical leading multiplier 4.78e38. The ±1%
+bracket around each largest positive real midpoint eigenvalue
+contains the doubled-mesh counterpart 21/21 times. Only 1, 1 and
+6 of seven brackets respectively retain opposite signs under the
+error allowance. This remains a fixed-model test excluding rounding,
+which is especially important for the large multiplier.
+
+用最小奇异值与误差半径比较，检验实轴移位行列式是否保号。三档
+分类已决 2、5、6 /7。最细档留出与 .95 收缩，三个更高近临界
+倍率与 40 mW ×40 有增长实乘子。200 mW ×40 算子误差界大于
+数值主乘子，仍未决。±1% 框虽均包含加密实乘子，计入误差后
+两端能保反号的各仅 1、1、6 /7。此法会漏掉复共轭增长对。
