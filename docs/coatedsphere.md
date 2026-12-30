@@ -3607,3 +3607,39 @@ implementation has been established.
 误差半宽 0 或 10⁻⁸。首材料、512 格、.001 rad、10⁻⁸ 时，允许的
 充分偏移量 3.852 × 10⁻⁸ 在半带宽 .05 nm 下仅为 1.926 × 10⁻⁹ nm。
 这是计算充分条件，未验证标定可达性。
+
+### A common wavelength zero point / 共用波长零点
+
+Call `line_registration.slope` for the two quadrature polynomial pairs,
+common ramp half-width transition, remainder_N, radius_rad and panel
+count. Suppose two candidates have the same entire apparent input
+spectrum. Their true coordinates can differ from apparent coordinates
+by up to d each, remaining within the modeled band. At the same phase,
+half the force difference is at most d times slope_N plus residual_N.
+The piecewise derivative bound splits at both ramp corners and uses
+continuity across them. The uniform force tail enters without taking
+its derivative. This assumption of identical apparent spectra is
+stronger than equality on just two power monitors.
+
+两解在仪器波长坐标中的完整入射谱相同，真实坐标各自偏离至多 d，
+且留在建模波段内。相位相同时，力半差不超过 d 乘 slope_N 再加
+residual_N。在斜坡折点分段求导并利用连续性，不对原力余项求导。
+仅两路功率读数相同不足以使用此界。
+
+Run `python -I benchmarks/line_registration.py` for
+[material one at g=.001](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8238363732).
+Both 256 and 1024 panels exclude strict reversal for d≤6.6809 × 10⁻⁸
+at nominal phase and d≤6.6802 × 10⁻⁸ throughout ±.001 rad.
+A triangular mixture at apparent centers .0004 and −.75 with h=.0005
+has strict opposite forces at nominal phase for true shifts
+±6.8191 × 10⁻⁸, equivalent to ±3.40955 × 10⁻⁹ nm. The search did not
+certify a witness at 6.8190 × 10⁻⁸ or for this mixture across the
+phase interval. These bounds leave a gap. An independent wavelength
+reference would change the inference. No extra moment constraints
+apply in true coordinates.
+
+首材料 g=.001，在名义相位时 d≤6.6809 × 10⁻⁸ 可排严格反号，
+共同偏差 ±.001 rad 时 d≤6.6802 × 10⁻⁸ 可排除。表观中心 .0004
+和 −.75 的三角混合谱在名义相位、真实偏移 ±6.8191 × 10⁻⁸
+时严格反号，折合 ±3.40955 × 10⁻⁹ nm。前一搜索点和整个相位
+区间均未决。未加独立波长参考或真实坐标下的额外矩约束。
