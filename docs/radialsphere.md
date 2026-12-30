@@ -4162,3 +4162,43 @@ jointly. Indices start at zero. No inference about drift frequencies.
 在第三个非中心合成见证上固定复读数与计数，逐次曝光允许两路独立复增益漂移，
 同时改变可见中心和各环带边缘。ρ=1e−5 时三项 S1 单独受任一扰动均合格，
 合并扰动却有反例。反例不排除标称解，也不改变四通道共同见证。
+
+### Reoptimizing gains under drift / 漂移下重新选择增益
+
+With NumPy, SciPy 1.17 and python-flint 0.9 run
+`python -I benchmarks/slit_disks.py`. Use the same synthetic readings,
+exposure order, geometry and drift model as above. Refit only nominal
+gains. Test all readings together, visible versus annular, four separate
+channels (S1, S2, forward, backward), then four per exposure.
+
+For field y and corner prediction z a necessary disk for g has center
+z/y and radius 0.0000999/|y| − ρ. Intersect with the disk of radius
+0.001 − ρ around unity. Subtract the angular interpolation pad divided
+by |y| from each optical radius for a sufficient test. A numerical
+optimizer proposes a common point. Recheck with 224-bit balls. For
+exclusion use a negative radius, two disjoint necessary disks, or a
+positive minimum of a nonnegative weighted sum of squared distances
+minus squared radii. An inconclusive search gives unresolved.
+Certificate keys index exposure, channel, pixel (0 for rings) and corner.
+
+[Registered study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8231981843).
+Counts below are certified robust groups. Every group must pass for the
+whole configuration. The others are excluded for these fixed readings.
+
+| ρ | one | two | four | sixteen |
+|---|---:|---:|---:|---:|
+| 0 | 0 | 2 | 4 | 16 |
+| 1e−6 | 0 | 1 | 4 | 16 |
+| 1e−5 | 0 | 1 | 2 | 14 |
+| 2e−5 held | 0 | 0 | 0 | 10 |
+| 3e−5 | 0 | 0 | 0 | 9 |
+| 4e−5 held | 0 | 0 | 0 | 8 |
+| 5e−5 | 0 | 0 | 0 | 5 |
+
+Even without drift, the fourth exposure's fifth S2 pixel and forward
+ring require gains separated by a disk gap above 2.99e−5.
+
+保持原读数、半宽和几何见证，仅重选复增益。零漂移时单一增益已经
+不相容，但可见与环带分开即可。ρ=1e−6 时四路分开仍能满足全部
+约束。ρ=1e−5 时逐曝光独立也有两组失败。这里不重估计数均值，
+不能据此排除其他几何或改变四通道歧义。
