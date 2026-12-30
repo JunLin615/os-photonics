@@ -567,3 +567,41 @@ The minimum-error controls still give 0/8 and 8/8 on eight and twelve cells.
 仅对常导热和单一恒温边界比较数值基准。零基准被接口拒绝。十二格
 最少移动量方案在 300 K 下仍有六组超限，主要误差位于离散方程残差项。
 不把改变数值基准后的结果当作原失败已修复，也不外推至温变材料。
+
+### Uniform cell sources / 格内连续热源
+
+Run `PYTHONPATH=$PHYSICS python examples/heat_support.py` for #7
+registration 8230479387 and Physics e336002fc5dfa9262f8a07110fe727767bd56f8b.
+For a box of full widths d, each separable mode at its center is
+multiplied by the product of sin(kᵢ dᵢ/2)/(kᵢ dᵢ/2), with limit one.
+Use `thermal_modes.project(..., widths_m=[dx,dy,dz])` for the continuum
+or supply one triple per point. power_W is integrated watts per box.
+In match and envelope widths apply to receiving centers only. Use
+consistent observations when calling envelope. Allow eight length ulps
+of face contact roundoff. The discrete operator still takes total cell
+powers. Box support may extend outside the optical sphere.
+
+Fit only power, centroid and the six original modes on the deposited
+support. The four-cell fits are numerically infeasible. The table gives
+1% passes for continuum source / Physics at 300 K. The new modes are
+003, 021, 201, 220, 121, 211. Absolute signals ≤1e−12 K or relative
+optical shifts above 1e−4 are excluded. No held value enters fitting.
+
+| Cells per side | Source | Training /46 | Old held /46 | New held /48 |
+|---|---|---|---|---|
+| 8 | point | 46 / 8 | 11 / 0 | 8 / 4 |
+| 8 | uniform | 46 / 8 | 5 / 4 | 8 / 1 |
+| 12 | point | 46 / 30 | 10 / 12 | 9 / 16 |
+| 12 | uniform | 46 / 24 | 11 / 8 | 8 / 3 |
+
+The signed errors map, smear, operator and solve sum to the discrepancy
+at 300 K. They cover redistribution, replacing boxes by centers, changing
+the Laplacian and numerical replay. Offset separately compares the 300 K
+and 1 K solves. Both solves and the analytic discrete projection give the
+same pass counts. HiGHS may choose different tied L1 minima. Each row
+includes the nonzero powers to identify the actual witness.
+
+合成算例在正沉积格内拟合常密度热源，允许支撑超出球面。八格在连续热核
+下训练全过，离散热核下新留出仅过一项。改变温度数值基准没有改变通过
+数。仅检验一种分片常密度及一次最小移动量求解，不能排除其他连续分布，
+也不能把非唯一解的选择当成物理预测。
