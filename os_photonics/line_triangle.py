@@ -41,3 +41,24 @@ def average(pair, t, half_width, transition):
             primitive = ((a+rho*b)*density).integral()
             total += primitive(arb(str(v)))-primitive(arb(str(u)))
     return total
+
+
+def quadratures(model, spectra, half_width, transition, mixing, bias):
+    """Cosine and sine force bounds for positive triangular spectra at a common phase.
+
+    Use a line_band.averages model with polynomial and quadrature enabled.
+    Each pair includes the common uniform remainder for each component.
+    """
+    from .line_uniform import response
+
+    distributions = list(spectra)
+    for s in distributions:
+        broaden(s, half_width, "triangle")  # check unit mass and support
+    points = {t for s in distributions for t in s}
+    columns = []
+    for key in ("coefficients_N", "quadrature_N"):
+        kernel = response(model[key], mixing, bias)
+        table = {t: average(kernel, t, half_width, transition) for t in points}
+        columns.append([sum(arb(str(F(p)))*table[t] for t, p in s.items())
+                        +arb(0, model["remainder_N"]) for s in distributions])
+    return list(zip(*columns))
