@@ -468,3 +468,39 @@ the sign error.
 保持实际驱动不变，按原点反演配对积分点。在实验室坐标下逐分量
 拆开场偏差的偶部和奇部，分别加回解析采样场，再单列二者的交叉项。
 这些替换仅用于误差分析。全量恢复时核对两种独立散射动量算法。
+
+### Radial density control / 径向二次密度对照
+
+For a homogeneous sphere with diameter at least four pitches and
+0.05 ≤ K=kR ≤ 4, set sphere.radial_correction=true. This independent
+option acts only on the real principal-value interaction. The lower
+cutoff avoids cancellation in the scalar convolution. No new field
+unknowns. As in the linear correction use pitch units.
+
+For density |r′|² the real scalar convolution is
+
+    4π/k⁴ [ (K²(P+2 cos K)−6P) j₀(q) − q² + 6 ]
+
+where q=k|r| and P=cos K+K sin K. The polynomial term solves the
+inhomogeneous Helmholtz equation and integration at the origin fixes
+the regular solution. Apply k²I+Hessian, then subtract |r|² times the
+constant-density dyadic. Contact terms cancel. The resulting integral
+of the density difference is
+
+    4π/k² [ F ((j₀−j₁/q) I + j₂ r̂r̂ᵀ) + 4 I ]
+    F = (K²−q²)P + 2K² cos K − 6P.
+
+Form three columns Y of discrete minus continuum differences. Remove
+their fill-weighted means to preserve the constant-density correction.
+Use the same symmetric low-rank formula as for linear density with
+X = fill times the centred squared radius and dual equal to centred
+squared radius divided by its fill-weighted squared norm, one per
+component. Cubic symmetry makes XᵀY scalar on components. Odd densities
+do not couple. Only projected differences are matched, since the
+removed constant may be nonzero. The two-shell test checks this
+difference directly by radial quadrature and tests zero change on
+constant density.
+
+径向校正保留常密度和奇密度作用。对六次矩网格和线性校正同时开启的
+合成球，运行 `python examples/sphere_momentum.py` 比较 142 和 150 nm。
+前者恢复正号但仍偏低约 31%。该选项不保证一般场或其他网格的精度。

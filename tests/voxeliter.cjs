@@ -126,3 +126,46 @@ for (const key of ['extinction_nm2','scattering_nm2','absorption_nm2']) {
     near(value,want,1e-12)
   }
 }
+
+// For two symmetric shells, the constant projection cancels when
+// comparing two sites. Integrate the nonsingular density difference
+// along rays to the actual sphere surface, independently of the series.
+{
+  const k=1.42,f=Math.PI/12,sites=[]
+  for(const a of [.12,.35])for(let i=0;i<8;i++)
+    sites.push({point:[0,1,2].map(j=>.5+((i>>j)&1?a:-a)),fill:f})
+  const H=require('../os_photonics/sphereRadial.cjs')(sites,k,2)
+  const polar=iterate.quadrature(24),radial=iterate.quadrature(10)
+  const A=t=>(t*t-1)*Math.cos(t)-t*Math.sin(t)
+  const B=t=>(3-t*t)*Math.cos(t)+3*t*Math.sin(t)
+  const p=new Float64Array(96),y=p.slice(),constant=p.slice()
+  sites.forEach(({point},i)=>{
+    p[6*i]=f*point.reduce((s,x)=>s+(x-.5)**2,0)
+    constant[6*i]=f
+  })
+  H(constant,y)
+  for(const v of y)near(v,0,1e-12)
+  H(p,y)
+  function error(i,m){
+    const v=sites[i].point.map(x=>x-.5)
+    let exact=0,discrete=0
+    sites.forEach(({point},j)=>{
+      if(i===j)return
+      const u=point.map((x,l)=>x-.5-v[l]),r=Math.hypot(...u)
+      discrete+=(p[6*j]-p[6*i])*(A(k*r)*(m===0)+B(k*r)*u[m]*u[0]/(r*r))/r**3
+    })
+    for(const {mu,weight} of polar)for(let j=0;j<48;j++){
+      const s=Math.sqrt(1-mu*mu),phi=2*Math.PI*j/48
+      const u=[s*Math.cos(phi),s*Math.sin(phi),mu]
+      const b=v.reduce((sum,x,l)=>sum+x*u[l],0)
+      const length=Math.sqrt(b*b+1-Math.hypot(...v)**2)-b
+      for(const node of radial){
+        const r=length*(node.mu+1)/2
+        exact+=weight*2*Math.PI/48*node.weight*length/2*(2*b+r)*
+          (A(k*r)*(m===0)+B(k*r)*u[m]*u[0])
+      }
+    }
+    return discrete-y[6*i+2*m]-exact
+  }
+  for(const m of [0,1])near(error(0,m),error(8,m),1e-10)
+}
