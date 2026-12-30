@@ -15,13 +15,15 @@ function pair(a,b) {
   }
   return [x,y]
 }
-module.exports=function crystalheat({stack,source,wavelength_nm:w,period_nm:P,orders,volume,intervals=16,mirror_gap_nm:gap}) {
+module.exports=function crystalheat({stack,source,wavelength_nm:w,period_nm:P,orders,volume,integral=false,intervals=16,mirror_gap_nm:gap}) {
   const {incident_n:n=1,substrate_n,layers}=stack
   check(typeof source==='string'&&source.trim()&&positive(w)&&positive(P)&&positive(n)&&
     Array.isArray(orders)&&orders.length>0&&orders.length<=32&&
     new Set(orders.map(o=>o.m)).size===orders.length&&Array.isArray(layers)&&layers.length&&
     layers.every(l=>positive(l.thickness_nm))&&Number.isInteger(intervals)&&
     intervals>=4&&intervals<=256&&intervals%4===0,'Invalid crystal or source sampling')
+  check(typeof integral==='boolean'&&(!integral||orders.length===1),
+        'Integrated depth requires one plane wave')
   const irradiance=orders.reduce((s,o)=>s+o.normal_W_m2,0)
   const receiver=transfer(volume,{P,profiles:layers,incident:irradiance,source,nz:intervals})
   const X=volume.shape[0]
@@ -32,7 +34,7 @@ module.exports=function crystalheat({stack,source,wavelength_nm:w,period_nm:P,or
       'Expected propagating integer orders and normal irradiance')
     const angle_deg=Math.asin(s)*360/tau
     const model={incident_n:n,substrate_n,layers,angle_deg,wavelength_nm:w,
-      excitation:{source,jones,intervals,fields:true}}
+      excitation:{source,jones,intervals,integral,fields:!integral}}
     const profile=gap===undefined?solve(model).profile:solve.terminated(model,gap)
     return {m,angle_deg,I,profile}
   })
@@ -51,6 +53,12 @@ module.exports=function crystalheat({stack,source,wavelength_nm:w,period_nm:P,or
     const tile=receiver.layer(top,d)
     const data=beams.map(b=>b.profile.layers[l])
     const mean=key=>data.reduce((s,row,i)=>s+beams[i].I*row[key],0)/irradiance
+    if(integral) {
+      const {panel_A,panel_centered_nm,volume_A,A,simpson_error,depth_change}=data[0]
+      tile.uniform(panel_A,panel_centered_nm)
+      top+=d
+      return {volume_A,flux_A:A,volume_error:volume_A-A,clipped:0,depth_change,simpson_error}
+    }
     let clipped=0
     for(let z=0;z<=intervals;z++) {
       const density=Array(X).fill(0)

@@ -64,3 +64,35 @@ Compare 8, 16 and 32 depth cells. No self-heating feedback on the indices.
 +12.63 和 −26.60 nm，前表面温升约为 2.00 和 2.39 K。功率相同
 仍需保留深度分布。总瓦数、层间通量差、网格映射质心偏移与热端
 能量平衡分别检查。理想镜面不代表实际散热构件。
+
+### Integrate a single plane wave / 单束积分与热源重心
+
+Set top-level `integral: true` with a single order to use the
+[scattering integral](oblique.md) on each optical panel. In addition
+to absorbed power H, accumulate the first moment J about the center
+in units of the segment length. Combining two halves after transforming
+their incoming amplitudes gives J = (J₁+J₂)/2 + (H₂−H₁)/4.
+In oblique, `panel_centered_nm` gives these moments multiplied by the
+panel length. `centered_nm` refers to the layer midpoint. Both use
+incident power normalization. Positive z points into the stack.
+
+The incident normal irradiance times period and y length sets watts.
+The optical centroid uses integrated moments. The receiver distributes
+each panel uniformly by overlap and uses cell centers. `shift_z_m`
+is mapped minus optical centroid. Resolve both grids. The flux tolerance
+does not constrain this shift. Multiple coherent orders require mixed
+terms and still use the sampled method.
+
+```json
+{"task":"crystalheat","stack":{"layers":[{"bias_axis":[1,2,-3],"n_plus":[1.6,0.01],"n_minus":[1.5,0.04],"n_parallel":1.55,"thickness_nm":1425},{"axis":[1,-3,2],"n_e":1.5,"n_o":[1.6,0.05],"thickness_nm":500}],"substrate_n":1},"source":"synthetic","orders":[{"m":1,"normal_W_m2":100000000,"jones":[[0.7071067811865476,0],[0,0.7071067811865476]]}],"volume":{"center_m":[0,0,0],"shape":[2,8],"length_y_m":0.001,"loss_atol":1e-8},"period_nm":879.767511383775,"wavelength_nm":600,"integral":true,"intervals":4}
+```
+
+Synthetic input for `python -m os_photonics < request.json`. From 4
+to 64 intervals per layer, total power stays near 0.05937719 W and
+optical centroid near −163.0465 nm. The shift changes from +8.87 to
++4.84 nm. A separate 256-panel Simpson calculation with loss_atol
+1e−5 agrees in optical centroid within 3e−15 m.
+
+单束时开启 integral，按光学小段的吸收和一阶矩计算光学重心。接收网格内
+按重叠长度分配小段功率，并用单元中心计算映射后的重心。示例中功率守恒
+仍有正向偏移。多束相干叠加保留深度采样，不能单独相加各束吸收。
