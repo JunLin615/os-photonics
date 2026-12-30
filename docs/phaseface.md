@@ -189,3 +189,40 @@ ramp. The mean mode power on four and sixteen triangles differed by
 每个节点的加速度上界。对快门与各时间段的交集积分线性插值余项，再按面元
 权重平均。振幅界针对给定离散力学系统的精确样本，功率误差最多为其两倍。
 原机械积分器、特征分解和网格误差仍须单独评估。
+
+### Common shutter clock / 多窗共享钟差
+
+```python
+from os_photonics.phaseclock import balanced_shift
+
+clock_case = dict(task="phaseface",source="synthetic constant phase rate",wavelength_nm=633,
+    orders=[[0,0]],receiver_uv=dict(vertices=[[0,0],[1,0],[1,1],[0,1]],
+                                  triangles=[[0,1,2],[0,2,3]]),
+    opd_nm=[[0]*4,[633]*4],exposure=dict(times_s=[0,1],interpolation="linear",
+                 rate_e_s=1000,theta_rad=0.,clock="synthetic exposure"))
+params = dict(source="synthetic common shutter",offset_s=[0,.125],pieces=8)
+first = balanced_shift(clock_case,[[0,.25,1]],**params)
+coupled = balanced_shift(clock_case,[[0,.25,1],[.5,.75,1]],**params)
+
+print(first["balanced_e"], coupled["balanced_e"])
+```
+
+Provide an exposure without window_s on a complete P1 triangular pupil
+with one order. Each row [a,b,w] contributes w times the difference of
+the two expected electron counts for [a+s,b+s] seconds. One unknown s
+applies to **all** edges. The offset_s range requires full time coverage.
+Only prescribed linear histories are accepted. Use up to four windows
+and 64 shift bins. The sample counts and bounds have electron units.
+
+Integrate each subinterval of the union of shifted edges once. The
+derivative with respect to s is the weighted sum of instantaneous
+endpoint rates. Combine coincident edges. Bound the slope of each rate
+by rate_e_s times the largest vertex phase speed in the swept interval.
+That bounds the curvature of the total, even for a piecewise linear
+continuous phase with rate jumps. Pad the chord by curvature times
+squared bin width divided by eight, plus endpoint time quadrature bounds.
+This excludes spatial, timing model, shot noise and floating point errors.
+
+单个快门的差分读数从约 159.15 个电子变到零。相隔半个相位周期的两个
+快门共用钟差时理论和恒为零。八个偏移分段给出的保守范围约 ±0.767 个
+电子。各窗独立取极值会虚增范围。历史不完整或未规定采样间运动时返回未决。

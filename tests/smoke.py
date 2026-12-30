@@ -1702,3 +1702,22 @@ faces = solve({"task":"backside","wavelength_nm":532,"polarization":"p","angle_d
 assert max(map(abs, faces["layer_closure"])) < 1e-12
 assert abs(faces["back_layers_A"][1]-.068449252865)<1e-10
 print("Mixed plate layers",faces["front_layers_A"],faces["substrate_A"],faces["back_layers_A"])
+
+from os_photonics.phaseclock import balanced_shift
+
+clock_case = dict(task="phaseface",source="synthetic constant phase rate",wavelength_nm=633,
+    orders=[[0,0]],receiver_uv=dict(vertices=[[0,0],[1,0],[1,1],[0,1]],
+                                  triangles=[[0,1,2],[0,2,3]]),
+    opd_nm=[[0]*4,[633]*4],exposure=dict(times_s=[0,1],interpolation="linear",
+                 rate_e_s=1000,theta_rad=0.,clock="synthetic exposure"))
+params = dict(source="synthetic common shutter",offset_s=[0,.125],pieces=8)
+first = balanced_shift(clock_case,[[0,.25,1]],**params)
+coupled = balanced_shift(clock_case,[[0,.25,1],[.5,.75,1]],**params)
+for row in first["samples"]:
+    a = math.tau*row["shift_s"]
+    assert abs(row["balanced_e"]-1000*(math.cos(a)-math.sin(a))/math.tau)<1e-9
+assert first["balanced_e"][1]>159
+assert max(abs(v) for v in coupled["balanced_e"])<.77
+assert all(abs(row["balanced_e"])<1e-9 for row in coupled["samples"])
+assert balanced_shift(clock_case,[[.9,1.,1]],**params)["reason"]=="time_coverage"
+print("Shared shutter e",first["balanced_e"],coupled["balanced_e"])
