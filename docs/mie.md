@@ -473,3 +473,45 @@ two discrete inputs before subtraction.
 全过，净功率和轴向力矩仍全败。原 32 项中，159 nm 半径、594 nm、
 −0.025、六格的力误差 −1.2475e−22 N，仍超过 5%。合成结果未检验
 任意材料、角分布修正或实测力矩。
+
+### Installed increment study / 安装包增量对照
+
+```sh
+python -m os_photonics --python-example graded_increment | python -m os_photonics.graded_increment
+python -I tests/graded_increment.py
+python benchmarks/matched_increment.py
+```
+
+With NumPy, SciPy and Node installed, call
+`os_photonics.graded_increment.compare(**case)`. Supply one target pair
+per gradient, coarse then fine in the four SI columns above. Save the
+request with the result. The example contains the first radial ODE pair
+from the benchmark. Targets are caller inputs and are never fitted.
+Supply orthogonal axis and transverse triples (normalized internally).
+In vacuum at radius R, the material is 1.5+0.01i + d(max(0,2r/R−1)−17/32),
+|d| ≤ 0.1. Use the beam convention above with the corrected
+match_sixth sphere. Choose point, shell or matched
+[radial sampling](voxeliter.md#radial-sampling-at-zero-contrast--均匀基点的径向取样).
+
+Each column has an absolute cap and resolution floor. Test both
+reference and prediction refinement, including the individual terms
+of the increment. The first three require each magnitude above its
+floor, equal signs, and a relative error at most relative as well as
+the absolute cap. The last has zero reference and only an absolute cap.
+An unresolved column fails. computed indicates execution, not joint
+acceptance. A failed moment fit returns unresolved_sampling and no rows.
+Changing grid spacing requires a new call. Order refinement alone
+cannot bound grid error.
+
+On the [registered matched ramp](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8230768436)
+the increments pass force in all 32+8+12 cases. In the first 32,
+torque, net, other and joint pass 7, 5, 27 and 5. This loses six
+joint passes compared with point sampling. Both held groups fail
+every torque and net test. The last group uses axis [1,1,1],
+transverse [1,−1,0], R=142.08 nm, 532 nm, grids 6/7/8 and
+d=±0.004, ±0.012.
+
+接口按梯度接收两档外部参照和四项预算。前三项需分辨、同号且同时
+满足绝对与相对误差。非目标功率直接检查绝对上限。单调矩匹配的
+轴向力增量估计 52/52，但原 32 项联合仅 5/32，另两组力矩及净功率
+均为零项通过。内置首例力矩合格而净功率失败，仍判联合失败。
