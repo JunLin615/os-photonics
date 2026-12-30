@@ -440,6 +440,26 @@ for centers in [(0,0),(0,2),(2,0)]:
             assert lo<=value<=hi
 assert color_results[2][1]<color_results[0][0]<=color_results[0][1]<.085<color_results[1][0]
 print("Chromatic beam overlay",color_results)
+
+def joint_reading(allowed):
+    fp = dict(loss_test["footprint"])
+    base_spot = fp.pop("gaussian")
+    fp["spot_marginals"]=dict(source="synthetic two-mode illumination",quantity="selected_A",
+        power_W=1,allowed=allowed,spots=[dict(weight=1,center_x_mm=[c,c],
+        center_y_mm=[0,0],radius_mm=base_spot["radius_mm"]) for c in (0,2)])
+    return run_case(dict(loss_test,footprint=fp))["result"]["scenarios"][0]["footprint"]["coupling"]
+
+joint = joint_reading([[True,True],[True,True]])
+assert joint["lower"]["range_W"][1]<.085<joint["upper"]["range_W"][0]
+# All couplings parameterized by first-spot, first-line weight t.
+for t in [0,1/6,1/3]:
+    flow = [[t,.5-t],[1/3-t,1/6+t]]
+    for k in (0,1):
+        value = sum(flow[i][j]*joint["coefficients"][i][j][k] for i in (0,1) for j in (0,1))
+        assert joint["range_W"][0]<=value<=joint["range_W"][1]
+assert joint_reading([[False,True],[True,True]])["range_W"][1]<.085
+assert joint_reading([[True,True],[False,True]])["range_W"][0]>.085
+print("Spot marginals",joint["range_W"])
 assert len(imported["provenance"]["constants_sha256"]) == 64
 with TemporaryDirectory() as tmp:
     partial = Path(tmp) / "partial.csv"

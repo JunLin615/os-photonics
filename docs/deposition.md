@@ -240,6 +240,39 @@ Second-layer absorption runs about 84.52–84.78, 87.17–87.39 and
 an 85 mW limit even though **total** absorption falls. See colored_strip
 in the installed test for the spectral and spatial quadrature check.
 
+### Known incident spot and spectral marginals
+
+If the association is unknown, replace ray_beams by
+footprint.spot_marginals. Supply source, total uncut power_W,
+quantity (R, T, A or selected_A with layer_span), and spots. Each spot
+has positive weight, center_x_mm, center_y_mm and radius_mm. These are
+known Gaussian templates in the coating plane. Their relative weights
+and the optical samples weights are separate marginals of the incident
+power. An optional allowed matrix (spot rows, sample columns) excludes
+only independently ruled-out associations. No independence assumption.
+
+The coupling result gives fraction intervals per template/sample pair,
+the outer range_W over transport plans, and lower and upper assignments.
+Each assignment includes its own re-evaluated power interval. The
+transport dual bounds apply to the interval costs. A common thickness
+map may prevent simultaneous attainment of several cell extremes.
+Use the individual flow intervals to check whether different admissible
+joint distributions actually change the decision.
+
+Example with equal spot weights and the two samples above:
+
+```json
+{"source":"synthetic","quantity":"selected_A","power_W":1,
+ "spots":[{"weight":1,"center_x_mm":[0,0],"center_y_mm":[0,0],"radius_mm":[0.5,0.001]},
+          {"weight":1,"center_x_mm":[2,2],"center_y_mm":[0,0],"radius_mm":[0.5,0.001]}]}
+```
+
+One assignment places the entire 600 nm sample on the second spot,
+giving 80.148–80.355 mW in layer two. The other places it on the first,
+giving 86.510–86.729 mW. Both have the same spatial and spectral
+marginals. A wavelength-resolved image or equivalent independent
+information could distinguish them. Equal integrated power cannot.
+
 ### Surface loads / 表面节点载荷
 
 With both packages installed (Physics
