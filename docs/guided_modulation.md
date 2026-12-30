@@ -43,8 +43,8 @@ mf(1−exp(−i2π/m)), the backward Euler symbol for right-end loads.
 This gives the periodic discrete response. Startup transients are
 absent. The result includes shift_per_s as [real,imaginary].
 
-Use constant coefficients, steady periodic conduction and quasistatic
-elasticity. Mechanical inertia, resonances, damping, thermally
+Use constant coefficients and steady periodic conduction. Mechanics
+is quasistatic by default. See the inertial extension below. Thermally
 dependent absorption, film stiffness, thermalization delays and
 probe heating are outside this model. Frequency limits for an
 actual specimen require independent evidence.
@@ -110,7 +110,7 @@ the time-step effect. Both paths share the spatial discretization.
 ## 中文说明
 
 沿用静态导向伴随的结构与读出设定，增加各材料体积热容量和调制
-频率。按 exp(+iΩt) 处理慢调制峰值，机械响应采用准静态近似。
+频率。按 exp(+iΩt) 处理慢调制峰值，机械响应默认采用准静态近似。
 每个频率返回实虚两组灵敏度，可分别积分实载荷，或按复数双线性
 叠加节点载荷。可选择集中或一致热容量矩阵。指定每周期步数时，
 给出后向欧拉在步末加载下的稳态周期响应，不含起始瞬态。
@@ -121,3 +121,80 @@ the time-step effect. Both paths share the spatial discretization.
 离散算子目标，64 步通过。事后增加一个周期后离散算子差大幅下降，
 同网格连续时间差依然存在。结果限于合成支承，没有验证机械共振、
 薄膜热化延迟或实机频率范围。
+
+## Axial inertia and damping / 轴向惯性与阻尼
+
+```python
+result = guided_modulation(**static, capacity_J_m3K=[1e6], capacity="consistent",
+                           frequencies_Hz=[1000,10000,79056.9415],
+                           inertia=dict(density_kg_m3=[1000],
+                                        mass_per_s=19869.18, stiffness_s=0))
+```
+
+For each material specify positive density separately from volumetric
+heat capacity. Supply nonnegative Rayleigh coefficients a=mass_per_s
+and b=stiffness_s. Use a consistent tetrahedral mass matrix M even
+when thermal capacity is lumped. At angular frequency Ω replace
+the elastic stiffness for both load paths with
+
+    Z = K − Ω² M + i Ω (a M + b K)
+    Zᵀ v = 2 w                 (H+sC)ᵀ h = Bᵀ v
+
+The thermal expansion load uses the elastic modulus. Damping acts on
+actual motion. No thermal source from damping or feedback from strain
+enters the heat equation. The optional backward Euler setting only
+changes heat storage. The mechanical response stays in continuous
+time. The solver does not establish adequate conditioning or frequency
+resolution at poles. Avoid interpreting an undamped or poorly resolved
+resonant solve as a finite physical amplitude.
+
+### Modal and continuum comparisons / 模态和连续解对照
+
+Run `OPENBLAS_NUM_THREADS=1 python examples/guided_inertia.py` with the
+same Physics checkout. Use the [declared protocol](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8223827097).
+The unit tetrahedron control at three frequencies leaves one axial
+displacement and one temperature active. Stiffness 4 N/m, mass 1 kg,
+conductance 1 W/K and thermal storage 1 or 2.5 J/K give a scalar
+check of both complex paths with nonzero a and b.
+
+The earlier cube example now has ρ=1000 kg/m³,
+f₀=√(E/ρ)/(4L)≈79056.94 Hz, a=0.04×2πf₀ and b=0.
+Use consistent heat capacity. For distance s from the rear and
+q²=ρ(Ω²−iΩa)/E, the independent axial solution gives
+
+    OPD_force = 2 F tan(qL)/(A E q)
+    T(s) = Q sinh(k s)/(A κ k cosh(k L))
+    OPD_heat = −2 α ∫₀ᴸ T(s) cos(q s)/cos(q L) ds
+
+Here k²=iΩc/κ as above. Integrate the real and imaginary parts by
+adaptive quadrature. On the two-division grid independently sum
+all 18 free Physics modes under the same uniform pressure. For
+mass-normalized modes with area average uⱼ, the contribution is
+2 F uⱼ²/(ωⱼ²−Ω²+iΩa). The pressure discrepancy stays below
+3×10⁻²³ m in this run. That grid's first mode is 80555.26 Hz.
+Agreement on this mesh does not establish the resonance position.
+
+Compare 1 kHz, 10 kHz, 0.9 f₀, f₀ and 1.1 f₀ separately. For each
+row the pass count is the same for heat, force and joint response.
+
+| Divisions / 分段 | Pass per path at 5% / 各项通过 | Heat error at f₀ / 热 | Force error / 力 | Joint error / 联合 |
+|---:|---:|---:|---:|---:|
+| 2 | 2/5 | 94.19% | 69.23% | 69.58% |
+| 4 | 3/5 | 33.86% | 27.05% | 27.13% |
+| 8 | 4/5 | 10.04% | 7.64% | 7.66% |
+
+All grids miss all three checks at f₀. Even with continuum spatial
+resolution the quasistatic joint approximation differs by about
+1.44% at 10 kHz and 100.18% at f₀. These are synthetic comparisons
+under prescribed damping, without measured bandwidth evidence.
+
+设置 inertia 时，逐材料指定正密度，另给质量和刚度比例阻尼系数。
+力学使用一致质量矩阵。阻尼作用于运动，热膨胀耦合仍用弹性模量。
+未计入阻尼生热或应变反馈。可选后向欧拉步长仅作用于热算子。
+未自动判定共振附近的病态程度或扫频充分性。
+
+先用单自由度四面体核验实虚部，再对立方体用一维波动解和自适应
+热积分核对。二分网格与固定 Physics 的 18 个自由模态叠加高度一致，
+但其第一频率约为 80555.26 Hz，高于连续解的 79056.94 Hz。
+在连续第一频率上，三种网格的热、力和联合光程均未满足 5% 目标。
+给定阻尼仅供合成研究，不能由此推断真实带宽。

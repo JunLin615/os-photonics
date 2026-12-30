@@ -21,11 +21,12 @@ def guided_adjoint(*, source, structure, triangles, conductivity_W_mK, bath_node
 
 def guided_modulation(*, source, structure, triangles, conductivity_W_mK, bath_nodes,
                       observe, opd_weights, capacity_J_m3K, frequencies_Hz, capacity,
-                      steps_per_cycle=None):
+                      steps_per_cycle=None, inertia=None):
     """Return complex reflected OPD sensitivities for exp(+i Omega t).
 
     Real and imaginary parts are separate signed sensitivity meshes.
-    Mechanics remains quasistatic. steps_per_cycle selects the end-step
+    Optional inertia uses consistent mass and Rayleigh damping.
+    steps_per_cycle selects the end-step
     backward Euler response instead of continuous-time thermal storage.
     """
     from math import pi, sin
@@ -37,17 +38,25 @@ def guided_modulation(*, source, structure, triangles, conductivity_W_mK, bath_n
             or (steps_per_cycle is not None and
                 (type(steps_per_cycle) is not int or steps_per_cycle < 3))):
         raise ValueError("need positive capacities, storage rule and nonnegative frequencies")
+    if inertia is not None:
+        if (set(inertia) != {"density_kg_m3", "mass_per_s", "stiffness_s"}
+                or not _vector(inertia["density_kg_m3"], len(structure["materials"]))
+                or min(inertia["density_kg_m3"]) <= 0
+                or not all(_finite(inertia[k]) and inertia[k] >= 0
+                           for k in ("mass_per_s", "stiffness_s"))):
+            raise ValueError("need positive densities and nonnegative Rayleigh coefficients")
+
     def shift(f):
         if steps_per_cycle is None:
             return 2j*pi*f
         theta = 2*pi/steps_per_cycle
         return f*steps_per_cycle*complex(2*sin(theta/2)**2, sin(theta))
 
-    dynamic = capacity_J_m3K, capacity, [(f, shift(f)) for f in frequencies_Hz]
+    dynamic = capacity_J_m3K, capacity, [(f, shift(f)) for f in frequencies_Hz], inertia
     rows = _adjoint(source=source, structure=structure, triangles=triangles,
                     conductivity_W_mK=conductivity_W_mK, bath_nodes=bath_nodes,
                     observe=observe, opd_weights=opd_weights, dynamic=dynamic)
-    return dict(capacity=capacity, steps_per_cycle=steps_per_cycle,
+    return dict(capacity=capacity, steps_per_cycle=steps_per_cycle, inertia=inertia,
                 convention="exp(+i Omega t)", rows=rows)
 
 
@@ -138,29 +147,47 @@ def _adjoint(*, source, structure, triangles, conductivity_W_mK, bath_nodes,
     probe = np.zeros(n)
     probe[list(observe)] = 2*np.asarray(opd_weights, float)
     axial = [i//3 for i in fixed if i % 3 == 2]
-    force = solve(*operator(np.asarray(stiffness)[list(ids)], axial), probe)
-    # Transpose of thermal virtual work. Linear temperature averages
-    # exactly over each cell, with one quarter at each vertex.
-    strain = np.sum(force[conn]*grad[:, :, 2], axis=1)
-    coupling = strain*np.asarray(expansion)[list(ids)]*volume/4
-    rhs = np.bincount(conn.ravel(), np.repeat(coupling, 4), minlength=n)
+    K, movable = operator(np.asarray(stiffness)[list(ids)], axial)
     H, free = operator(np.asarray(conductivity_W_mK)[ids, None], list(bath_nodes))
+
+    def coupling(force):
+        # Each linear shape integrates to a quarter of the cell volume.
+        strain = np.sum(force[conn]*grad[:, :, 2], axis=1)
+        values = strain*np.asarray(expansion)[list(ids)]*volume/4
+        rhs = np.zeros(n, dtype=values.dtype)
+        np.add.at(rhs, conn.ravel(), np.repeat(values, 4))
+        return rhs
 
     def grid(h, f):
         return dict(sensor, heat_per_W=h[list(observe)].tolist(),
                     force_per_N=[[0, 0, float(f[i])] for i in observe])
-    if dynamic is None:
-        return grid(solve(H, free, rhs), force)
 
-    capacities, rule, frequencies = dynamic
-    base = np.eye(4)/4 if rule == "lumped" else (np.eye(4)+1)/20
-    data = ((volume*np.asarray(capacities)[list(ids)])[:, None, None]*base).ravel()
-    C = coo_matrix((data, (rows, columns)), shape=(n, n)).tocsr()
+    if dynamic is None:
+        force = solve(K, movable, probe)
+        return grid(solve(H, free, coupling(force)), force)
+
+    def storage(densities, lumped=False):
+        base = np.eye(4)/4 if lumped else (np.eye(4)+1)/20
+        data = ((volume*np.asarray(densities)[list(ids)])[:, None, None]*base).ravel()
+        return coo_matrix((data, (rows, columns)), shape=(n, n)).tocsr()
+
+    capacities, rule, frequencies, inertia = dynamic
+    C = storage(capacities, rule == "lumped")
+    if inertia is None:
+        force = solve(K, movable, probe)
+        rhs = coupling(force)
+    else:
+        M = storage(inertia["density_kg_m3"])
+        D = inertia["mass_per_s"]*M+inertia["stiffness_s"]*K
     results = []
     for frequency, shift in frequencies:
-        # Use the ordinary transpose for this bilinear transfer.
-        # The force response has no inertial phase here.
+        # The mechanical dynamic stiffness is complex symmetric. Apply
+        # its ordinary transpose, preserving the delay of the phasor.
+        if inertia is not None:
+            omega = 2*np.pi*frequency
+            force = solve(K-omega**2*M+1j*omega*D, movable, probe)
+            rhs = coupling(force)
         heat = solve(H+shift*C, free, rhs)
         results.append(dict(frequency_Hz=frequency, shift_per_s=[shift.real, shift.imag],
-                            real=grid(heat.real, force), imag=grid(heat.imag, np.zeros(n))))
+                            real=grid(heat.real, force.real), imag=grid(heat.imag, force.imag)))
     return results
