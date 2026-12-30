@@ -340,3 +340,25 @@ independent Airy sum with 1024 time midpoints.
 固定同一输入偏振，不能逐频点重新挑选。快慢轴在总透射能量与门内能量
 中的贡献不同。合成例同时检查通量下限和曝光占比。输出保留各端点的
 琼斯向量及边缘警告。仅限给定周期和谱宽，不把窄带群延迟当作门内能量。
+
+### Trigger tolerance at a fixed setting
+
+Optional positive `trigger_fs` shifts both gate edges together by any
+offset in ±trigger_fs. Positive offsets open later. Each nominal endpoint
+keeps its own input Jones vector throughout. Inspect its trigger.status
+separately. The returned fractions are evaluated at the listed offsets
+(1 to 254 equal intervals, default 32). Keep every gate inside the period.
+Cancellation-limited samples leave the trigger calculation unresolved.
+
+For gate duration divided by period w and spectral lag d, let C_d be
+the complex correlation of the two output components summed over bins,
+divided by full output energy. A bound on the second derivative in fs⁻² is
+K = 2 Σ_{d>0} |C_d sin(πdw)/(πd)| (d Δω)². On an interval of length h
+the fraction differs from linear interpolation by at most K h²/8.
+The outer range includes this allowance and a 1e−11 numerical guard.
+This finite-series estimate ignores material uncertainty and floating
+point certification. It does not optimize the worst case over new states.
+
+合成例中标称最优偏振在 ±1 fs 内仍满足 80% 收集要求，±4 fs 内已有
+反例。保持谱强度不变，谱相位增加 100 fs² × (ω−ω₀)²/2 后，最佳占比
+约 56.13%。两条等幅谱线另验网格漏掉的峰值和曲率。
