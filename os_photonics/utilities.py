@@ -14,6 +14,7 @@ def _records():
         return dict(reading=[value,value],gain=[1,1],offset=[0,0])
     left,right = [dict(u=u,v=[-.04,.04]) for u in ([.62,.70],[.70,.78])]
     return {
+        "slit_family": ("bound","radialsphere",_family_example()),
         "slit_fit": ("fit","radialsphere",_fit_example()),
         "slit_replay": ("replay","radialsphere",_slit_example()),
         "complex_gain": ("compare","radialsphere",dict(
@@ -86,7 +87,7 @@ def guide(name=None):
     """List entry points or read one bundled guide and a synthetic input."""
     records = _records()
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
-                        requires_node=key in ("standing","slit_replay","slit_fit")) for key,(fn,file,_) in records.items()}
+                        requires_node=key in ("standing","slit_replay","slit_fit","slit_family")) for key,(fn,file,_) in records.items()}
     if name is None:
         return catalog
     if not isinstance(name,str) or name not in catalog:
@@ -152,3 +153,26 @@ def _fit_example():
     q["exposures"] = q["exposures"][:1]
     del q["exposures"][0]["force_N"]
     return q
+
+
+def _family_example():
+    # Nonzero projections from benchmarks/slit_family.py --example.
+    return dict(
+        wavelength_nm=405,
+        radius_nm=142.08,
+        n=[1.5, 0.01],
+        max_order=12,
+        radius_error_nm=0.02,
+        index_radius=0.0001414213562373095,
+        source='synthetic graded target, independent radial propagation',
+        slit_half_deg=0.5,
+        offset_limit_deg=0.1,
+        gain_error=0.001,
+        margin=1e-07,
+        error=0.0001,
+        readings=[
+            {'group': '0', 'angle_deg': 90, 'channel': 'S1', 'counter': [0, 1.0], 'observed': [0.8332950100915016, 0.4397747737515125], 'weight': [-0.45467525247265805, 0.026078628801990227]},
+            {'group': '0', 'angle_deg': 90, 'channel': 'S2', 'counter': [0, 1.0], 'observed': [1.2132374191002118, -0.47205661730801235], 'weight': [0.07554615323798973, 0.1764212326967896]},
+            {'group': '3', 'angle_deg': 45, 'channel': 'S1', 'counter': [0, -1.0], 'observed': [2.0865529203288773, -1.3641808075147486], 'weight': [-0.14092079493010112, 0.029614722822882862]},
+            {'group': '3', 'angle_deg': 45, 'channel': 'S2', 'counter': [0, -1.0], 'observed': [1.62221642575025, -0.6343948120704392], 'weight': [0.1887351371320179, -0.08282160990437827]},
+        ])
