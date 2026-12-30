@@ -2254,3 +2254,51 @@ command. The +1 controls included zero in every case.
 相反。源误差盘覆盖 ±1 任一值时，不作反演。目标指令假定精确。两种
 误差传播均覆盖九十个预测，低计数非零力判号 26/36 和 18/36，高计数
 均 36/36。+1 对称对照始终含零。外推共用原始数据及置信事件。
+
+### Finite detector response and angular order / 有限探测响应与角阶
+
+```sh
+python -I tests/slit_polar.py
+python -I tests/slit_polar_counts.py
+python benchmarks/slit_polar_response.py
+```
+
+Both polar interfaces accept `response={edges,weights,radius}`.
+Specify edges on [−1,1] in slit coordinates. Each angular row gives
+one **integrated complex field weight** per bin, in [real,imag] form,
+identical for the two polarizations. Assume constant density inside
+each bin. No normalization is applied. The radius bounds the integral
+of absolute response error per slit, including sub-bin variation.
+Intensity responsivity alone cannot determine these complex weights.
+
+Integrate each cosine against the bins to form B. For the approximate
+inverse D, report the infinity norms of D and I−DB. Each entry of
+the true matrix can differ by at most the response radius. With n
+samples, require ||I−DB|| + n radius ||D|| < 1. Otherwise inference
+is unresolved. Bound the maximum retained coefficient from this
+contraction, propagate response error on every input, and retain the
+inverse residual in both orders of force error. Include the absolute
+response mass in the angular-tail charge. Floating arithmetic and
+bin calibration still need independent budgets.
+
+[Registered synthetic detector](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226106471)
+used four complex bins, 1e−6 integrated uncertainty, an independent
+radial solution and quadrature. The three orders also change the
+number of readings. This comparison does not isolate order alone.
+
+| Order | Coverage | Decided | Maximum width (N) |
+|---:|---:|---:|---:|
+| 5 | 6/6 | 0/6 | 8.811e−22 |
+| 8 | 6/6 | 6/6 | 4.027e−23 |
+| 12 | 6/6 | 6/6 | 6.086e−23 |
+
+Ignoring detector structure lost coverage in all 18 cases and reversed
+nine signs. Dropping the tail happened to cover all cases, but falsely
+removed the unresolved status of all six order-five tests. At order
+12 the conservative response charge outweighed the extra tail reduction.
+
+按狭缝归一化位置分段，输入各段复电场积分权重及每条缝响应误差的绝对
+积分上界，两偏振共用。强度响应无法给出复权重。反演不满足收缩条件则
+未决。合成十八例均覆盖。五阶含尾界时六例均未决，八、十二阶均判号，
+阶数和读数个数同时改变。错误假设平坦响应覆盖 0/18，九例反号。去掉
+尾界碰巧覆盖全部，却让五阶对照看似均可判号。

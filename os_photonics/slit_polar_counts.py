@@ -9,7 +9,7 @@ from .slit_polar import _infer,nodes
 
 def solve(*,source,readings,axes,monitor,alpha,stationary,independent_poisson,
           wavelength_nm,irradiance_W_m2,half_deg,amplitude_tail,margin_N,gain_radius=0.,
-          field_margin=0.,targets=()):
+          field_margin=0.,targets=(),response=None):
     """Use an independent +i monitor and common calibrated quadratures."""
     nodes(len(readings)-1)
     knots = 1+int("end" in axes)+int("middle" in axes)
@@ -43,12 +43,15 @@ def solve(*,source,readings,axes,monitor,alpha,stationary,independent_poisson,
         disks.append(out)
     a,b = beam["center"]
     settings = dict(source=source,wavelength_nm=wavelength_nm,irradiance_W_m2=irradiance_W_m2,
-                    half_deg=half_deg,readings=disks,counter=[-b,a],counter_radius=beam["radius"],
+                    half_deg=half_deg,response=response,readings=disks,counter=[-b,a],counter_radius=beam["radius"],
                     amplitude_tail=amplitude_tail,margin_N=margin_N,gain_radius=gain_radius)
+    independent = _infer(None,**settings)
+    if independent.get("status")=="unresolved":
+        return dict(base,readings=disks,**independent)
     if targets:
         base["predictions"] = [dict(target=t,independent=_infer(None,**settings,target=t),
                                     shared=_infer(shared,**settings,target=t)) for t in targets]
-    return dict(base,status="bounded",readings=disks,independent=_infer(None,**settings),
+    return dict(base,status="bounded",readings=disks,independent=independent,
                 shared=_infer(shared,**settings))
 
 

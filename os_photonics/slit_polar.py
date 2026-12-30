@@ -30,7 +30,7 @@ def retune(*,target,**case):
 
 
 def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,readings,
-          amplitude_tail,margin_N,gain_radius=0.,counter_radius=0.,target=None):
+          amplitude_tail,margin_N,gain_radius=0.,counter_radius=0.,target=None,response=None):
     """Condition on a uniform cosine-series tail and absolute complex calibration."""
     if not isinstance(source,str) or not source.strip():
         raise ValueError("require data provenance")
@@ -50,10 +50,17 @@ def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,re
         h = radians(m*half_deg)
         return ((2 if m else 1)/len(angles))*cos(radians(m*t))*(h/sin(h) if h else 1.)
     D = [[weight(m,t) for t in angles] for m in modes]
+    calibration = None
+    if response is not None:
+        from .slit_response_matrix import inverse
+        solution = inverse(angles,half_deg,**response)
+        if solution is None:
+            return dict(status="unresolved",reason="uncertain angular response inverse")
+        D,calibration = solution
     M = [[_moment(j,k) for k in modes] for j in modes]
     scale = pi*(wavelength_nm/(2*pi))**2*irradiance_W_m2*1e-18/299792458
     extinction = 0j
-    recoil = linear = quadratic = cross = beam = 0.
+    recoil = linear = quadratic = cross = beam = inverse_error = 0.
     measured = z
     output_tail = amplitude_tail
     ratio_derivative = 0j
@@ -73,14 +80,27 @@ def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,re
             raise ValueError("expected complex field disks")
         y = [complex(*_pair(d["center"])) for d in data]
         # The actual observations also include the omitted angular tail.
-        e = [growth*d["radius"]+amplitude_tail for d in data]
+        omitted = amplitude_tail
+        remainder = 0.
+        if calibration is not None:
+            # c_true = D (g*y + g*noise - tail - Delta B c_true) + (I-D B)c_true.
+            # The infinity norm of Delta B is at most n times the L1 kernel error.
+            omitted *= calibration["mass_bound"]
+            central = max(abs(sum(w*v for w,v in zip(row,y))) for row in D)
+            noise = growth*max(d["radius"] for d in data)+omitted
+            cap = (growth*central+calibration["inverse_norm"]*noise)/(1-calibration["contraction"])
+            omitted += len(angles)*calibration["radius"]*cap
+            remainder = calibration["inverse_defect"]*cap
+        e = [growth*d["radius"]+omitted for d in data]
         parity = [(1 if channel=="S1" else -1)*(-1)**m for m in modes]
         factors = [(1+s*z)/(1+s*measured) if target is not None else 1. for s in parity]
         transform = [[a*w for w in row] for a,row in zip(factors,D)]
         c = [sum(w*v for w,v in zip(row,y)) for row in transform]
-        dc = [fsum(abs(w)*r for w,r in zip(row,e)) for row in transform]
+        dc = [fsum(abs(w)*r for w,r in zip(row,e))+abs(a)*remainder
+              for a,row in zip(factors,transform)]
         p = [4*(1-(-1)**m*z.conjugate()) if channel=="S1" else 0j for m in modes]
         q = [sum(w*v.conjugate() for w,v in zip(row,c)) for row in M]
+        inverse_error += remainder*fsum(abs(a*(u-2*v)) for a,u,v in zip(factors,p,q))
         extinction += sum(w*v for w,v in zip(p,c))
         if target is not None:
             for j,s in enumerate(parity):
@@ -103,9 +123,9 @@ def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,re
         if shared is not None:
             for i,w in enumerate(slopes):
                 step = shared[channel][i].scale(w)
-                step.rem += abs(w)*amplitude_tail
+                step.rem += abs(w)*omitted
                 combined = step if combined is None else combined+step
-        if target is None:
+        if target is None and calibration is None:
             cross += 2*gain_radius*fsum(e[i]*abs(sum(q[j]*D[j][i] for j in modes)) for i in modes)
         else:
             cross += 2*gain_radius*fsum(abs(v)*r for v,r in zip(q,dc))
@@ -119,6 +139,8 @@ def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,re
     if target is not None:
         beam = growth*abs(ratio_derivative)*counter_radius+ratio_remainder
     cost = dict(linear=scale*linear,quadratic=scale*quadratic,tail=scale*tail,numerical=margin_N)
+    if calibration is not None:
+        cost["inverse"] = scale*inverse_error
     if gain_radius:
         cost["gain_cross"] = scale*cross
     if counter_radius:
@@ -136,7 +158,7 @@ def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,re
     lo,hi = center-radius+gain[0],center+radius+gain[1]
     if not isfinite(lo) or not isfinite(hi) or scale<=0:
         raise ArithmeticError("unresolved force arithmetic")
-    return dict(source=source,target=target,order=len(angles)-1,extinction_N=scale*ext,recoil_N=scale*recoil,
+    return dict(source=source,target=target,response=calibration,order=len(angles)-1,extinction_N=scale*ext,recoil_N=scale*recoil,
                 center_N=center,cost_N=cost,gain_shift_N=gain,conditional_N=[lo,hi],
                 sign="positive" if lo>0 else "negative" if hi<0 else "unresolved")
 
