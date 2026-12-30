@@ -89,3 +89,15 @@ for coherence in ((0, 0), (Fraction(3, 5), Fraction(4, 5)), (.5, -.25)):
     assert abs(sum(row[i]*readings[i]/2 for i in range(16))-expected) < 1e-12
 with np.testing.assert_raises(ValueError):
     _functional(v, (1, .01))
+
+# M02 = 3-4i. The disk gradient is (6, 8), of norm ten.
+disk = dict(settings, readings=[0]*6+[6, 8]+[0]*8, anchors=[[0, 0, 0], [17, 0, 0]],
+            curvature=0, inputs=[[1, 0, 1, 0]], power_ratio=0)
+assert segmented(**disk, coherence=(.5, 0), coherence_radius=.5)["predictions"] == [
+    dict(value=3, error=5)]
+for radius in (-1, .51):
+    with np.testing.assert_raises(ValueError):
+        segmented(**disk, coherence=(.5, 0), coherence_radius=radius)
+
+# Out of order, repeated times and a sign change between knots.
+assert _peano([2, 0, 1, 3, 1], [3, 1, -1, -1, -2]) == Fraction(3, 2)

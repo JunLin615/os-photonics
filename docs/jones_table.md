@@ -294,3 +294,33 @@ Two overlapping schedules remain unusable.
 振幅漂移未计入。三种均值与对跖相位直接混合对照，四量各覆盖
 648/648。忽略相位变化时轴力、转矩、净功率各覆盖 0/648，侧带
 491/648。两法均未见错误判号，两项曝光重叠仍不可用。
+
+### Unknown coherence / 未知相干均值
+
+Use `segmented(..., inputs=held, coherence=(.5, -.25), coherence_radius=.25)`
+to allow any mean in that closed disk. The entire disk must lie in the
+unit disk. For a completely unknown mean set the center to (0, 0)
+and radius to 1. The extra absolute error is the radius times an
+upper bound on the Euclidean norm of the two real slopes. Each slope
+uses the difference of probe weights before applying noise and drift
+limits. The piecewise linear drift kernel is integrated in a single
+right-to-left pass over sorted times. Different slopes and different
+observables may take their worst errors at different points. These are
+marginal enclosures. Simultaneous attainability is unknown.
+
+传入圆心和半径，整个闭圆盘须在单位圆内。完全未知时用原点和
+半径 1。相干均值的实部、虚部各对应一个斜率，先做探针权重差，
+再传播噪声及漂移。用两斜率的模上界乘半径追加误差。各量最坏
+误差不一定同时达到。两臂幅值及校准相位仍假定已知。
+
+Run `python benchmarks/jones_disk.py <shutter.jsonl`. For radii 1,
+1/4 and 1/1024 the four direct phase readings give exact support
+of the fitted affine response up to numerical precision. Each observable
+has 648/648 covered intervals. For each of the larger two disks,
+fixing the center falsely excludes a possible opposite axial force
+sign in 54/216 cases. The disk bound leaves these undecided. The two
+overlapping schedules still fail the timing check.
+
+四相位直接通量给出仿射响应在圆盘上的极值。三半径合计每量
+648/648 覆盖。半径 1 和 1/4 的两组各有 54/216 项，固定圆心会
+漏掉可能反号的轴力。圆盘法保留这些未决。两项重叠协议仍不可用。
