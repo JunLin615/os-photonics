@@ -239,7 +239,9 @@ same(offEmpty.evanescent.S,offEmpty.S)
 {
   const inputs=[{side:'rear',m:0,n:0,polarization:'s',power_W:.0005},
     {side:'rear',m:-1,n:0,polarization:'p',power_W:.0005}]
-  const analyzer={axis:[0,0,-1],na:.8,lab_axis:[Math.SQRT1_2,Math.SQRT1_2,0],pass:.9,reject:.03}
+  const mode={outward_nm:170,center_nm:[111,37],coefficients:[
+    {m:0,n:0,jones:[[Math.SQRT1_2,0],[0,0]]},{m:-1,n:0,jones:[[0,.5],[.5,0]]}]}
+  const analyzer={axis:[0,0,-1],na:.8,lab_axis:[Math.SQRT1_2,Math.SQRT1_2,0],pass:.9,reject:.03,mode}
   const select={metric:'pair_power',tolerance:1e-6,compare_harmonics:2,
     pair:{inputs,coherence:[0,0],radius:1},analyzer}
   const y=solve({...input,incident:[],select,gap_nm:10,device:{...device,
@@ -253,6 +255,7 @@ same(offEmpty.evanescent.S,offEmpty.S)
   const filtered=y.selection.analyzer.orders
   check(filtered.length===3 && filtered.every(o=>o.accepted===(o.m<=0)),'NA blocks +1')
   let expected=0
+  const coupling=[]
   inputs.forEach(({m,polarization},j)=>{
     const k=Math.sin(4*Math.PI/180),az=12*Math.PI/180
     const u=(k*Math.cos(az)+m*600/720)**2+(k*Math.sin(az))**2
@@ -269,7 +272,15 @@ same(offEmpty.evanescent.S,offEmpty.S)
     const order=filtered.find(o=>o.m===m)
     near(order.projection_norm,Math.sqrt(proj2))
     near(order.transverse[0]*X+order.transverse[1]*Yt-order.transverse[2]*q,0)
-    near(r.pair.reference.by_order.find(o=>o.m===m).nominal_W,expectedOrder,1e-12)
+    near(r.pair.reference.resolved.by_order.find(o=>o.m===m).nominal_W,expectedOrder,1e-12)
+    // Independent lab projections on a and k cross a. The m=-1 input
+    // uses the reversed transverse order axis. Include 150 nm of air
+    // inside the stack and another 170 nm to the front receiver.
+    const scale=t/Math.sqrt(2*u*proj2)
+    const re=m===0?scale*(X-Yt)*Math.sqrt(.9/2):-scale*(X-Yt)*Math.sqrt(.03)/2
+    const im=m===0?0:scale*q*(X+Yt)*Math.sqrt(.9)/2
+    const angle=2*Math.PI/600*(q*320+X*111+Yt*37)
+    coupling.push([re*Math.cos(angle)-im*Math.sin(angle),im*Math.cos(angle)+re*Math.sin(angle)])
     y.ports.forEach((p,i)=>{
       const same=p.m===m && p.n===0 && p.polarization===polarization
       const reflected=p.side==='rear'
@@ -277,8 +288,18 @@ same(offEmpty.evanescent.S,offEmpty.S)
       near(columns[i][j][1],!same || reflected?0:t*Math.sin(phase))
     })
   })
-  near(y.selection.pair.reference.nominal_W,expected,1e-12)
-  near(r.pair.reference.nominal_W,expected,1e-12)
+  near(y.selection.pair.reference.resolved.nominal_W,expected,1e-12)
+  near(r.pair.reference.resolved.nominal_W,expected,1e-12)
+  near(y.selection.analyzer.mode.plane_z_nm,-170)
+  const [[a,b],[c,d]]=coupling
+  const ref=r.pair.reference
+  coupling.forEach((z,j)=>z.forEach((v,i)=>near(ref.coupling[j][i],v)))
+  for (const sign of [-1,1]) {
+    const power=.0005*((a-sign*d)**2+(b+sign*c)**2)
+    near(.001*(ref.base-sign*ref.fringe[1]),power,1e-12)
+    check(power<expected,'unit mode is a contraction')
+  }
+  near(ref.range_W[1],.0005*(Math.hypot(a,b)+Math.hypot(c,d))**2,1e-12)
 }
 
 // A uniform front layer leaves only one translated pattern. Coherent
@@ -389,7 +410,8 @@ same(offEmpty.evanescent.S,offEmpty.S)
   const lab={axis:[0,0,-1],na:0,lab_axis:[0,0,1]}
   const empty=solve({...air,select:{...select,analyzer:{...lab,axis:[.6,0,-.8]}}}).selection
   check(empty.analyzer.empty && empty.pair.reference.nominal_W===0,'exclude before projecting')
-  for (const bad of [{analyzer:lab},{analyzer:{...lab,lab_axis:[1e-10,0,1]}},
+  const invalidMode={outward_nm:10,center_nm:[0,0],coefficients:[{m:0,n:0,jones:[[1,0],[0,1]]}]}
+  for (const bad of [{analyzer:{...lab,lab_axis:[1,0,0],mode:invalidMode}},{analyzer:lab},{analyzer:{...lab,lab_axis:[1e-10,0,1]}},
     {analyzer:{...analyzer,reject:.9}},
     {analyzer:{...analyzer,jones:[[1,0],[0,1]]}},{outputs:inputs}]) {
     let refused=false
@@ -400,11 +422,18 @@ same(offEmpty.evanescent.S,offEmpty.S)
 
 // Opt-in installed Python replay. Extract data only from the documentation.
 // Run in an empty directory so the checkout cannot shadow the installation.
-if (typeof process!=='undefined' && process.argv.includes('--installed-aperture')) {
+if (typeof process!=='undefined' &&
+    process.argv.some(x=>['--installed-aperture','--installed-mode'].includes(x))) {
   const fs=require('node:fs'),path=require('node:path')
   const doc=fs.readFileSync(path.join(__dirname,'../docs/crossedgap.md'),'utf8')
   const payload=doc.split('<!-- installed-aperture -->')[1].split('```json')[1].split('```')[0]
   const request=JSON.parse(payload)
+  const mode=process.argv.includes('--installed-mode')
+  if (mode) {
+    const patch=doc.split('<!-- installed-mode -->')[1].split('```json')[1].split('```')[0]
+    request.select.analyzer.mode=JSON.parse(patch)
+    Object.assign(request.select.pair,{coherence:[0,1],radius:0})
+  }
   const tmp=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'gap-aperture-'))
   try {
     const script='import json, sys, os_photonics as op\n'+
@@ -413,9 +442,16 @@ if (typeof process!=='undefined' && process.argv.includes('--installed-aperture'
     const stdout=require('node:child_process').execFileSync(process.env.PYTHON||'python3',
       ['-I','-c',script],{cwd:tmp,input:JSON.stringify(request),encoding:'utf8'})
     const s=JSON.parse(stdout)
-    near(s.pair.reference.nominal_W,255.88253e-6,1e-11)
-    near(s.refinement.combined.worst_W,2.44401e-6,1e-11)
-    check(s.chosen.retained.length===1 && s.refinement.status==='within_tolerance',
-      'installed inclined aperture selection')
+    if (mode) {
+      near(s.pair.reference.nominal_W,65.071557e-6,1e-11)
+      near(s.pair.reference.resolved.nominal_W,253.584652e-6,1e-11)
+      near(s.refinement.combined.worst_W,6.912776e-6,1e-11)
+      check(s.refinement.status==='unresolved','installed coherent receiver')
+    } else {
+      near(s.pair.reference.nominal_W,255.88253e-6,1e-11)
+      near(s.refinement.combined.worst_W,2.44401e-6,1e-11)
+      check(s.chosen.retained.length===1 && s.refinement.status==='within_tolerance',
+        'installed inclined aperture selection')
+    }
   } finally { fs.rmdirSync(tmp) }
 }
