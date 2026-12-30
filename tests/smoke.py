@@ -1974,6 +1974,28 @@ def beat_controls():
         assert abs(v["neglected_J"]-w["energy_J"])<1e-29
     limited = run_case(dict(grating,phase_span_rad=[0,.2]))["result"]["phase_error"]
     assert limited["high"]["phase_rad"]==0 and limited["low"]["phase_rad"]==.2
+    import runpy
+    from os_photonics.beat_calibration import infer as calibrate
+    example = Path(__file__).resolve().parents[1]/"examples"/"beat_readback.py"
+    packets = runpy.run_path(str(example))["experiment"]()
+    for i,pkt in enumerate(packets):
+        result = json.loads(subprocess.check_output(
+            [sys.executable,"-m","os_photonics.beat_calibration"],
+            input=json.dumps(pkt),text=True))
+        assert result["status"]=="fit_compatible"
+        assert any(a<=.55<=b for a,b in result["phase_rad"])
+        assert result["joint_compatible"]==(i==0)
+        print("Beat readback",i,result)
+    # A common offset fitted once cannot be changed between held gates.
+    def datum(name,value):
+        return dict(id=name,coefficients_J=[0,1,0],saturated=False,reading_J=value)
+    twin = dict(source="synthetic",clock="same",gain=[1,1],offset_J=[-.1,.1],
+                fit=[datum("fit",[-.2,.2])],holdout=[datum("a",[.05,.05]),datum("b",[-.05,-.05])])
+    check = calibrate(**twin)
+    assert len(check["phase_rad"])==2
+    assert all(v["compatible"] for v in check["holdout"]) and not check["joint_compatible"]
+    twin["fit"][0]["saturated"] = True
+    assert calibrate(**twin)["status"]=="unresolved"
     print("Crossed beat",near["neglected_J"],finer["neglected_J"],far["neglected_J"])
     print("Beat gate",r["lower_forward_J"],r["upper_forward_J"],r["closure_J"])
 beat_controls()
