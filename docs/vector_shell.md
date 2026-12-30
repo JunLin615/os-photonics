@@ -1561,3 +1561,36 @@ At [001], six cells, positive winding, the degree-four fit on continuous
 samples gave 0.188% amplitude error. With voxel fields this rose to
 4.68%, with a worst case across the grid of 10.83%.
 四次重建在连续内场样本上通过全部工况，体素解仍有 14 项复场失败。
+
+### Shared frame triggers / 公共触发时移
+
+Use `os_photonics.paired_time.infer` (NumPy and SciPy) with the
+timed_gain inputs. Supply at least two frames per channel and align
+their indices by trigger. Start times and durations can differ.
+The common shift is limited by the smallest allowance within each
+trigger group. Pairing is a physical synchronization assumption.
+
+Within a search box, linearize each complex multiplier and frame
+phase about the center. For multiplier center c, gain g, respective
+radii r and q and phase half-width h, bound omitted terms by
+
+    r q + (g r + q (|c| + r)) h + |g c| h²/2
+
+times the magnitude of the finite-exposure phasor. Eliminate
+each channel's DC by comparing every lower endpoint against every
+upper endpoint. A linear program proposes a trial or separating
+weights. Check the trial against nonlinear exposures, or test the
+nonnegative weighted inequalities against the box with remainder
+allowances before exclusion. This is a floating numerical test.
+A failed optimization alone cannot exclude a box.
+
+Run `python examples/paired_time.py` with the same read-only Physics
+as timed_gain. Among 192 synthetic rows the largest search used 587
+boxes. With and without calibration, 24/24 true hypotheses had
+witnesses and 24/24 swapped hypotheses were excluded. Both hypotheses
+remain possible for every full-period pair. Calibration reversal
+still excludes both on calibration data alone.
+
+同一触发序号的各通道必须有共同曝光偏移，各自仍有独立直流偏置。
+两个相同信号通道若出现反向时移，独立拟合有解但公共触发可判空。
+见 `python -I tests/paired_time.py`。未决盒表示尚未完成判定。
