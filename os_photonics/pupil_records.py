@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from .analyzer_records import _json, _named
-from .pupil_joint import compare
+from .pupil_joint import compare, solve
 
 
 _COLUMNS = "id,acquisition,instrument,setting,clock,blocked,T,C,start_T_ns,start_C_ns,duration_T_ns,duration_C_ns,sat_T,sat_C"
@@ -23,11 +23,13 @@ def _schedule(plan, calibration):
     groups = calibration["acquisitions"]
     if not isinstance(groups,list) or not groups or not all(map(_named,groups)):
         raise ValueError("identify independent calibration acquisitions")
-    if set(plan["pairs"])!=set(_ROLES) or set(calibration["instruments"])!=set(_ROLES):
+    roles = plan["pairs"].keys()
+    if (set(roles) not in (set(_ROLES),set(_ROLES)|{"pilot"})
+            or set(calibration["instruments"])!=set(roles)):
         raise ValueError("plan a spectrometer and a guard")
     schedule = {}
     instruments = set()
-    for role in _ROLES:
+    for role in roles:
         instrument = calibration["instruments"][role]
         name = instrument["name"]
         if not _named(name) or name in instruments:
@@ -36,7 +38,10 @@ def _schedule(plan, calibration):
         if any(type(v) is not int or v<1 for v in (instrument["clip_T"],instrument["clip_C"])):
             raise ValueError("specify first invalid high codes")
         rows = plan["pairs"][role]
-        if not 2<=len(rows)<=32 or {r["split"] for r in rows}!={"fit","holdout"}:
+        if role=="pilot":
+            if not rows or any(r["split"]!="fit" for r in rows):
+                raise ValueError("use all planned pilot rows for mask inference")
+        elif not 2<=len(rows)<=32 or {r["split"] for r in rows}!={"fit","holdout"}:
             raise ValueError("assign fit and held pairs per instrument")
         for row in rows:
             if not _named(row["setting"]) or row["setting"] not in instrument["settings"]:
@@ -57,6 +62,7 @@ def audit(plan_path, calibration_path, counts_path):
     data = [Path(p).read_bytes() for p in (plan_path,calibration_path,counts_path)]
     plan,cal = map(_json,data[:2])
     schedule = _schedule(plan,cal)
+    optical = "pilot" in plan["pairs"]
     hashes = dict(zip(("plan","calibration","counts"),[sha256(x).hexdigest() for x in data]))
     issues,records = [],[]
     report = dict(status="unresolved",issues=issues,records=records,plan=plan,
@@ -73,6 +79,10 @@ def audit(plan_path, calibration_path, counts_path):
     for key in ("same_distribution","independent_poisson","stable_dark","common_clock"):
         if plan.get(key) is not True:
             flag(key)
+    if optical:
+        for key in ("common_geometry","shared_ratio","linear_poisson"):
+            if plan.get(key) is not True:
+                flag(key)
     table = csv.DictReader(io.StringIO(data[2].decode("utf-8-sig"),newline=""),strict=True)
     if sorted(table.fieldnames or [])!=sorted(_COLUMNS.split(",")):
         raise ValueError("unexpected or duplicate capture columns")
@@ -138,8 +148,19 @@ def audit(plan_path, calibration_path, counts_path):
     if issues:
         return report
 
-    request = dict(main_risk=plan["main_risk"],guard_risk=plan["guard_risk"],same_distribution=True)
-    for role in _ROLES:
+    request = dict(guard_risk=plan["guard_risk"],same_distribution=True)
+    if optical:
+        if "main_risk" in plan:
+            raise ValueError("provide alpha instead of main_risk for the pilot path")
+        model = cal["optics"]
+        supported = {"design","assessment","bands_nm","band_panels","segments",
+                     "calibration_grid","center_nm","scale_range","subtiles"}
+        if set(model)-supported:
+            raise ValueError("unsupported optical inputs")
+        request.update(model,alpha=plan["alpha"],common_geometry=True)
+    else:
+        request["main_risk"] = plan["main_risk"]
+    for role in plan["pairs"]:
         instrument = cal["instruments"][role]
         frames = []
         for row in plan["pairs"][role]:
@@ -147,8 +168,21 @@ def audit(plan_path, calibration_path, counts_path):
             setting = instrument["settings"][row["setting"]]
             if set(setting)&{"id","dark","split","T","C"}:
                 raise ValueError("calibration cannot supply counts or assignments")
+            if role=="pilot":
+                if set(setting)!={"pattern"}:
+                    raise ValueError("map pilot settings to recipe patterns")
+                frames.append(dict(id=row["id"],pattern=setting["pattern"],
+                    count=on["T"],reference_count=on["C"],stable_background=True,
+                    signal_dark=dict(count=off["T"],duration_ratio=row["dark_multiple"]),
+                    reference_dark=dict(count=off["C"],duration_ratio=row["dark_multiple"])))
+                continue
             dark = dict(id=row["dark_id"],T=off["T"],C=off["C"],duration_ratio=row["dark_multiple"])
             frames.append(dict(setting,id=row["id"],T=on["T"],C=on["C"],dark=dark,split=row["split"]))
+        if role=="pilot":
+            request["observation"] = dict(source=plan["source"],kind=plan["kind"],frames=frames,
+                linear_poisson=True,simultaneous=True,unsaturated=True,shared_ratio=True,
+                unit_ratio=instrument["unit_ratio"],panels=instrument.get("panels",1))
+            continue
         common = dict(source=plan["source"],kind=plan["kind"],simultaneous=True,
                       independent_poisson=True,unsaturated=True,frames=frames)
         if role=="guard":
@@ -160,8 +194,8 @@ def audit(plan_path, calibration_path, counts_path):
     for key in ("alignment","visibility"):
         if key in cal:
             request[key] = cal[key]
-    result = compare(**request)
-    return dict(report,request=request,result=result,status=result["status"])
+    result = solve(**request) if optical else compare(**request)
+    return dict(report,entry="solve" if optical else "compare",request=request,result=result,status=result["status"])
 
 
 if __name__=="__main__":
