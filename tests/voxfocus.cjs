@@ -100,3 +100,23 @@ for(const charge of [0,2,-2]){
   close(local[1],-.5,1e-13)
   close(exit[1],charge?0:7/8,1e-13)
 }
+
+{
+  const t=Math.SQRT1_2
+  const a=[[t,0],[0,-t]],b=[[.6,0],[0,.8]]
+  const source={na:.72,basis:a,focus_nm:[21,-19,37],source:'synthetic'}
+  const probe={na:.69,basis:b,focus_nm:[-33,1,2],source:'synthetic'}
+  const read=(x,y)=>solve({...input,device,...x,receiver:y,radial:12}).receiver.amplitude
+  const u=read(source,probe),v=read(probe,source)
+  const w=read({...source,basis:[[0,t],[t,0]]},probe)
+  if(Math.hypot(...u)<1e-7)throw Error('unresolved complex overlap')
+  close(u[0],v[0],1e-12)
+  close(u[1],v[1],1e-12)
+  close(w[0],-u[1],1e-12)
+  close(w[1],u[0],1e-12)
+  for(const basis of [[[1,0],[1,0]],[[0,0],[0,0]],[1,0]]){
+    let rejected=false
+    try{solve({...input,basis})}catch{rejected=true}
+    if(!rejected)throw Error('invalid Jones pair')
+  }
+}

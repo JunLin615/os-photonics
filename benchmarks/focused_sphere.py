@@ -106,3 +106,25 @@ total = bucket["detector"]["power_W"]
 single = bucket["matched"]["reverse"]["power_W"]
 assert 119e-9<total<119.1e-9 and 86.7e-9<single<86.8e-9
 print("Annular return",total,single)
+
+
+# Pupil polarimetry. One isotropic site, four prepared Jones states.
+site = solve(dict(task="examples"))["voxfocus"]
+t = 2**-.5
+states = ["x","y",[[t,0],[t,0]],[[t,0],[0,-t]]]
+columns = []
+for basis in states:
+    r = solve(dict(site,basis=basis,radial=12,matched=True,
+                   detector=dict(side="backward",na=1)))["result"]
+    columns.append(r["detector"]["collimated_stokes_W"])
+assert r["matched"]["reverse"]["power_W"]<1e-30
+matrix = []
+for x,y,d,c in zip(*columns):
+    avg = (x+y)/2
+    matrix.append([avg,(x-y)/2,d-avg,c-avg])
+factor = matrix[0][0]
+assert factor>0
+for i,ideal in enumerate([1,7/8,-7/8,-3/4]):
+    for j,value in enumerate(matrix[i]):
+        assert abs(value/factor-(ideal if i==j else 0))<1e-12
+print("Collimated Mueller",factor,[[v/factor for v in row] for row in matrix])
