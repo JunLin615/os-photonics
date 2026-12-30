@@ -1527,3 +1527,49 @@ to Physics.
 过 6/6，但总误差与剩余项热、力及合量分别仅过 1、3、3 项。最低热流密度
 为负。非负替代的节点功率绝对偏差和达 0.0210 W，泵浦项各过 4/6。
 两种诊断均未改变实际传给 Physics 的载荷。
+
+### Interior coupling error / 体内耦合误差
+
+Request `field_power_W` in front observation order from
+`guided_modulation`. Each row's `fields` gives the forward temperature
+rise (K) and mechanical adjoint (m/N) in whole-mesh node order, as
+pairs of real and imaginary lists. The latter already includes the
+reflected path factor two. This option adds one thermal solve per drive.
+
+For the homogeneous bare support, `guided_interior.interior_fields`
+evaluates continuous temperature and axial adjoint at the same nodes
+using power and probe columns of the cosine moments. Each through-depth
+factor is sinh(a(1−z/h))/(a cosh a) with dimensionless argument a
+for diffusion or guided elasticity, including its static limit.
+`interior_budget` takes these interpolants T,V and the discrete fields
+T+δT,V+δV. Its force input spans the whole mesh, with zeros away from
+loaded nodes. Reference and mapped paths each contain [heat, force]
+in metres. Use identical mass damping, fixed rear, insulated and
+shear-free sides, continuous time and consistent capacity for the
+comparison below.
+
+The thermal work B(T,V) integrates Eα T ∂zV/(1−2ν) exactly for the
+linear tetrahedral interpolants. The frequency-domain pairing uses no
+conjugation. After the surface mapping term, report the interpolation
+difference against the mapped continuous paths, B(δT,V), B(T,δV) and
+B(δT,δV). The adjoint term also includes force work against δV.
+Each array gives heat, force and joint values. These diagnostic
+increments depend on the chosen interpolants.
+
+[Trial](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226175823).
+Run `python -I tests/guided_interior.py` and
+`PYTHONPATH="$PHYSICS" python examples/guided_interior.py` with the same
+pin as above. The signed consistent trace is retained. Four drives
+resolve at all three grids on 96 to 144 lateral orders. Forward thermal
+work agrees with the discrete adjoint. At 12²×16, the heat mapping,
+interpolation, temperature, adjoint and mixed increments pass 4,2,4,2,4
+of four at 5% plus 1e−22 m. The total heat error passes none, force and
+joint errors one each. The force and joint adjoint terms pass one each.
+
+向 `guided_modulation` 传入观测顺序的节点功率，即可取全网格温升及机械
+伴随场的实虚部。用连续余弦模态计算同一组节点值，逐四面体精确积分线性
+温度和虚位移的耦合项，复振幅不取共轭。分别报告表面映射、双场插值、
+仅换温度、仅换虚位移及交叉作用。轴向力按全网格顺序输入，虚位移项包含
+力的虚功。保留一致面质量的有符号诊断。三个网格和四个频率均通过截断
+变化核对，前向温度的热虚功与离散伴随一致。12²×16 时上述五个热分项
+分别过 4、2、4、2、4 次，但总热误差 0/4，力与合量各 1/4。
