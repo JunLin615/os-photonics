@@ -56,3 +56,34 @@ of shared systematic errors or estimate of confidence is implied.
 
 For the separate detector additivity experiment see [equal apertures](additivity.md).
 探测器非线性单独校验，不从孔径配置对比中直接推断。
+
+## Joint holdout discrepancy / 联合留出误差
+
+For a compatible training set with holdouts, joint_holdout checks
+whether a **single** gain and offset can explain all rows. The earlier
+gain, offset and per-row predictions still use training alone. The
+joint witness uses held-out data for diagnosis only. Never use it
+as a new independent calibration.
+
+Let δ≥0 enlarge only the held-out B intervals, after their original
+passive clipping. Keep all A intervals, fit constraints and the
+passive range [0,1] fixed. A holdout adds lower offset lines
+−gh and u−gh−δ, upper lines 1−gl and v−gl+δ. Compare every
+lower line to every upper. A comparison independent of δ restricts
+gain. Otherwise it supplies a lower bound on δ affine in gain, with
+divisor one or two. Minimize their upper envelope including zero at
+endpoints and line switches. The exact rational minimum before float
+conversion determines compatible versus excluded. If even unlimited
+B slack cannot meet passivity, return no_passive_prediction and null
+extra_B. No holdouts gives null joint_holdout.
+
+Run the same script. The published row alone has the same minimum
+additional B half-width as its previous gap in the two sensitivity
+checks. In a separate synthetic control the fit passes (0.5,0.5).
+Each of (0.25,0.375) and (0.75,0.875) is individually possible.
+The two predictions must sum to 1 and the observations sum to 1.25.
+Hence extra_B≥0.125, attained by unit gain and zero offset.
+
+分别落入预测区间的两个留出点可能需要不同增益。联合检验保持训练
+区间固定，只放宽留出 B 读数的绝对半宽。共同见证参数仅供复核，
+不能用作独立预测。历史数据和假设误差预算均未改动。
