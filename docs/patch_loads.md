@@ -161,3 +161,97 @@ synthetic material law establishes accuracy for an actual support.
 温度和恒压引起的仿射压缩，但线性位移单元仍有热弹性离散误差。
 固定两处质心集中加载后，加密网格反而使面形偏差增大。表中比较的是
 同一光斑模型的离散差异，不代表实际仪器精度。
+
+## Omitted load in a linear readout / 遗漏载荷的读出影响
+
+```python
+from os_photonics.patch_observable import patch_observable
+# Use source and target from the first example. Constant response of
+# 2 K/W with no force sensitivity, tabulated on a separate diagonal.
+s = dict(source, triangles=[[0,3,1],[1,3,2]], source="synthetic", unit="K",
+         heat_per_W=[2]*4, force_per_N=[[0,0,0]]*4)
+r = patch_observable(source="synthetic", footprint=source, retained=target,
+                     flux_W_m2=[0,2,2,0], traction_Pa=[[0,0,z] for z in (-1,-1,1,1)],
+                     sensitivity=s)
+print(r["omitted"]["power_W"], r["omitted"]["value"])  # 0.4375 W, 0.875 K
+```
+
+Use three registered, independently triangulated bench xy surfaces.
+footprint describes the entire potential load. retained is a mask
+selecting which part was applied. Keep the body, supports, thermal
+boundary conditions and observation fixed. The sensitivity mesh gives
+one signed scalar response per watt and an xyz response per newton
+at each of its vertices, all for one named scalar readout unit. These
+can be influence coefficients from unit-load solves, adjoint weights
+or an explicitly calibrated linear model. Use zero coefficients only
+for known insensitive directions. The calculation itself needs no
+Physics installation.
+
+For source basis functions Nᵢ and sensitivity functions Bⱼ integrate
+their products over the common area. Clip these intersections again
+against the mask to form the retained matrix. Subtraction gives the
+omitted matrix M. With heat flux q, traction t and coefficients h,g,
+the signed missing response (full minus retained) is
+
+    Δ = Σ Mᵢⱼ (qᵢ hⱼ + tᵢ · gⱼ)
+
+Each region reports power_W and force_N independently of the
+sensitivity. If any positive area in that region lacks sensitivity,
+value is null with status unresolved. The other regions are evaluated
+separately. Check each status. In the output unit, heat and force_xyz
+separate the contributions. absolute_contribution_bound sums absolute
+terms by axis before cancellation using nominal coefficients.
+
+Optional sensitivity.absolute_error has heat_per_W and force_per_N
+arrays with the same shapes and nonnegative absolute half-widths.
+The independent box interval first combines all incident contributions
+to each sensitivity vertex and component. For a coefficient multiplying
+a net weight w with half-width e, add |w|e to coefficient_radius.
+Interpolate one common coefficient per node. Intervals for different
+regions need not attain their extrema together. Bounds use rational
+products of supplied inputs with outward rounding of interval endpoints.
+No error allowance is inferred for omitted physics, interpolation,
+calibration bias outside the given limits or changes of operating point.
+A linear OPD prediction cannot directly stand in for coupled intensity.
+
+### Independent forward replay / 独立正向回放
+
+Run `python examples/patch_observable.py` with the same pinned Physics
+checkout. The unit-square polynomial control retains x≤1/2. For q=2x,
+t_z=2y−1, h=x and g_z=y, integration gives 7/12+1/12=2/3 K omitted.
+A synthetic ±0.1 K/W limit on each h gives ±0.075 K. Removing the
+right half of the sensitivity mesh retains the known 0.75 W omission
+but makes its temperature effect unresolved.
+
+The guided cube uses two divisions and mirrored xy tetrahedral splits.
+Read twice the right-minus-left displacement along z at the front edge
+midpoints with the 633 nm probe. Compute heat and axial force influence
+at nine front vertices by separate 0.1 W and 1 nN responses divided
+by their loads. The transverse directions are constrained. For the
+same uniform 0.5 W pump, remove either the left or right 3/8 strip
+without changing the support. Compare the matrix prediction with
+direct full and retained patch_probe solves. Both routes share the
+linear Physics discretization. Forward projection uses point loads
+instead of applying the response coefficients.
+
+| Omitted side / 遗漏侧 | Power / W | Heat / pm | Force / pm | Total / pm |
+|---|---:|---:|---:|---:|
+| right / 右 | 0.09375 | −3.0891 | +20.3425 | +17.2534 |
+| left / 左 | 0.09375 | +3.0891 | −20.3425 | −17.2534 |
+
+Both signed components agree within 10⁻²¹ m in this synthetic replay.
+This checks the discrete linear surrogate. It gives no continuum,
+instrument resolution or measured accuracy guarantee.
+
+面源、保留掩模和读出灵敏度可分别划分共面三角形。保留掩模只改变
+加载区域，结构与边界必须固定。各灵敏度顶点给出每瓦和每牛顿三分量
+对同一标量读出的有符号响应。由源与灵敏度形函数乘积积分后再裁剪，
+获得全部、保留及遗漏部分。遗漏读出按全部减保留计。各区域独立检查
+覆盖，缺少灵敏度时仍报功率与力，读出为未决。可指定各节点各分量的
+绝对误差半宽，先按共享节点合并权重，再按独立区间求读出范围。
+此范围不含网格、配准或未建模的标定偏差。
+
+原导向立方体在左右前边中点读取双程光程差，采用九个节点的分次热源
+和力响应作为离散灵敏度，与整面和截断加载的正向联算分别核对。
+左右遗漏功率相同，表中热和力的贡献却分别反号。两条路径共用线性
+物理离散模型，不能由此推断连续解、实测精度或非线性相干功率误差。

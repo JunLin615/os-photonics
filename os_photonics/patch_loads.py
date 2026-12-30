@@ -58,17 +58,14 @@ def _shapes(triangle, p):
     return [_orient(b, c, p)/det, _orient(c, a, p)/det, _orient(a, b, p)/det]
 
 
-def _reference(tri, area, src, dst, flux, traction, nodal):
+def _mixed(tri, area, src, dst):
     # Integrate linear field × receiver basis directly from the three
     # vertices. This path does not use the point rule or a projected hit.
     source_shape = [_shapes(src[0], p) for p in tri]
     target_shape = [_shapes(dst[0], p) for p in tri]
     for i, u in zip(src[2], zip(*source_shape)):
         for j, v in zip(dst[2], zip(*target_shape)):
-            weight = area*(sum(u)*sum(v)+sum(x*y for x, y in zip(u, v)))/12
-            nodal[j][0] += weight*flux[i]
-            for k in range(3):
-                nodal[j][1+k] += weight*traction[i][k]
+            yield i, j, area*(sum(u)*sum(v)+sum(x*y for x, y in zip(u, v)))/12
 
 
 def patch_loads(*, source, footprint, receiver, flux_W_m2, traction_Pa, normal_z, origin_m):
@@ -100,7 +97,10 @@ def patch_loads(*, source, footprint, receiver, flux_W_m2, traction_Pa, normal_z
         for k in range(2, len(poly)):
             tri = (poly[0], poly[k-1], poly[k])
             area = _orient(*tri)/2
-            _reference(tri, area, left[i], right[j], flux, traction, nodal)
+            for m, r, weight in _mixed(tri, area, left[i], right[j]):
+                nodal[r][0] += weight*flux[m]
+                for d in range(3):
+                    nodal[r][1+d] += weight*traction[m][d]
             ca[i] += area
             cb[j] += area
             # A three-point rule integrates both source times target

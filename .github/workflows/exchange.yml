@@ -21,6 +21,8 @@ on:
       - "examples/film_loads.py"
       - "examples/film_probe.py"
       - "examples/patch_loads.py"
+      - "examples/patch_observable.py"
+      - "os_photonics/patch_observable.py"
       - "os_photonics/patch_loads.py"
       - "os_photonics/film_probe.py"
       - "os_photonics/triangle_pupil.py"
@@ -142,3 +144,4 @@ jobs:
           python "$GITHUB_WORKSPACE/examples/film_loads.py"
           python "$GITHUB_WORKSPACE/examples/film_probe.py"
           python "$GITHUB_WORKSPACE/examples/patch_loads.py"
+          python "$GITHUB_WORKSPACE/examples/patch_observable.py"
