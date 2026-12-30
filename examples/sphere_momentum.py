@@ -4,11 +4,11 @@ from math import pi
 from os_photonics import session
 
 
-def mesh(count,basis):
+def mesh(count,basis,radius=80):
     center = (count-1)/2
     points = [p for p in product(range(count),repeat=3)
               if sum((x-center)**2 for x in p)<=(count/2)**2]
-    pitch = 80*(4*pi/(3*len(points)))**(1/3)
+    pitch = radius*(4*pi/(3*len(points)))**(1/3)
     return dict(task="cubewave",basis=basis,nodes=4,pitch_nm=pitch,
                 origin_nm=[-center*pitch]*3,
                 cells=[dict(ijk=list(p),n=[1.5,.01]) for p in points])
@@ -54,3 +54,23 @@ with session() as run:
     assert values[0]>values[1]>0>values[2]
     assert abs(values[2]+.001540434)<1e-7
     assert abs(values[2]+transverse(4,s))<1e-10
+
+    # Keep the same fields and compare force sign as size increases.
+    beams = dict(common,counter=dict(amplitude=[0.,1.]))
+    for radius in (80,150):
+        query = dict(beams,task="mie",radius_nm=radius,n=[1.5,.01])
+        exact,more = [r["result"]["standing"] for r in run([query,dict(query,max_order=14)])]
+        target = exact["longitudinal_N"]
+        assert abs(target/more["longitudinal_N"]-1)<1e-8
+        assert (target>0)==(radius==80)
+        for count in (3,4):
+            case = dict(beams,**mesh(count,"constant",radius))
+            approx = run([case])[0]["result"]
+            assert approx["status"]=="computed"
+            actual = approx["momentum"]["longitudinal_N"]
+            if radius==80:
+                assert abs(actual/target-1)<.03
+            elif count==4:
+                assert actual>0>target
+            print("Standing sphere",radius,count,target,actual,
+                  approx["absorption_nm2"]/exact["absorption_nm2"]-1)
