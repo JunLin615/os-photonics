@@ -56,11 +56,14 @@ def guided_modulation(*, source, structure, triangles, conductivity_W_mK, bath_n
         return f*steps_per_cycle*complex(2*sin(theta/2)**2, sin(theta))
 
     dynamic = capacity_J_m3K, capacity, [(f, shift(f)) for f in frequencies_Hz], inertia, first_mode
-    rows = _adjoint(source=source, structure=structure, triangles=triangles,
-                    conductivity_W_mK=conductivity_W_mK, bath_nodes=bath_nodes,
-                    observe=observe, opd_weights=opd_weights, dynamic=dynamic)
-    return dict(capacity=capacity, steps_per_cycle=steps_per_cycle, inertia=inertia,
-                convention="exp(+i Omega t)", rows=rows)
+    rows, kernel = _adjoint(source=source, structure=structure, triangles=triangles,
+                            conductivity_W_mK=conductivity_W_mK, bath_nodes=bath_nodes,
+                            observe=observe, opd_weights=opd_weights, dynamic=dynamic)
+    result = dict(capacity=capacity, steps_per_cycle=steps_per_cycle, inertia=inertia,
+                  convention="exp(+i Omega t)", rows=rows)
+    if first_mode:
+        result["first_thermal_numerator_m_per_K_s2"] = kernel
+    return result
 
 
 def _adjoint(*, source, structure, triangles, conductivity_W_mK, bath_nodes,
@@ -153,10 +156,13 @@ def _adjoint(*, source, structure, triangles, conductivity_W_mK, bath_nodes,
     K, movable = operator(np.asarray(stiffness)[list(ids)], axial)
     H, free = operator(np.asarray(conductivity_W_mK)[ids, None], list(bath_nodes))
 
-    def coupling(force):
+    def cell_kernel(force):
         # Each linear shape integrates to a quarter of the cell volume.
         strain = np.sum(force[conn]*grad[:, :, 2], axis=1)
-        values = strain*np.asarray(expansion)[list(ids)]*volume/4
+        return strain*np.asarray(expansion)[list(ids)]*volume
+
+    def coupling(force):
+        values = cell_kernel(force)/4
         rhs = np.zeros(n, dtype=values.dtype)
         np.add.at(rhs, conn.ravel(), np.repeat(values, 4))
         return rhs
@@ -223,4 +229,4 @@ def _adjoint(*, source, structure, triangles, conductivity_W_mK, bath_nodes,
                 denominator_per_s2=[float(denominator.real), float(denominator.imag)],
                 real=grid(modal_heat.real, modal_force.real),
                 imag=grid(modal_heat.imag, modal_force.imag))
-    return results
+    return results, cell_kernel(numerator).tolist() if first_mode else None

@@ -289,3 +289,45 @@ The coarser pair still fails all heat tests.
 上表为六个新合成驱动频点热、压力和联合读出复相对误差不超过 5% 的次数，
 最后一列是最大联合误差。两种外推在 4→8 格均过全部频点，但 2→4 格的热通道
 全部未过。解析频率沿用来设置驱动与阻尼，预测未使用连续体响应。
+
+### Thermal error cancellation
+
+With `first_mode=True`, the top-level
+`first_thermal_numerator_m_per_K_s2` gives one weight per input tetrahedron,
+in m/(K s²). Multiply each by the complex cell-average temperature rise in K
+and sum to form the thermal numerator. Divide by the modal denominator to
+recover reflected path in metres. Each weight is the axial strain of the
+probe-scaled mode times Eα/(1−2ν) and cell volume. This applies to prescribed
+temperature fields too. It does not include feedback from strain to heat.
+
+Run `python examples/guided_thermal_split.py`
+([plan](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224023234)).
+For two-depth tetrahedra, a uniform volume point has normalized depth with
+beta distribution (k,4−k), k the number of high-z vertices. Integrate the
+analytic temperature against it (A). Repeat with nodal interpolation (B),
+then the computed temperature via the original adjoint (C). For continuum
+numerator R, print (A−R, B−A, C−B)/R as complex numbers. These ordered
+differences isolate modal strain and readout, temperature interpolation and
+discrete nodal field error. Changing the order can reassign interaction terms.
+Uniform temperature agrees with the end-face displacement identity to 1e−10
+relative. 12 and 24 node Gauss rules agree within 1e−9 times |R|.
+
+At 0.9, 1 and 1.1 times the first frequency and 2/4/8 divisions, **0 of 27**
+individual magnitudes reach ≤5%. Yet the eight-division combined error at
+resonance is 1.63%, from 5.84%, 6.51% and 10.87% terms with opposing phases.
+The synthetic aggregate agreement depends on cancellation.
+
+### 热误差抵消
+
+开启首阶分解时，顶层 `first_thermal_numerator_m_per_K_s2` 按输入四面体顺序给出
+权重，单位 m/(K s²)。权重为探针缩放后的模态轴向应变乘以 Eα/(1−2ν) 和体积。
+乘每个单元的复平均温升再求和，除以首阶分母得到反射光程（米）。也可接入
+外给温度场，未计应变对热场的反馈。
+
+运行上方脚本。两层顶点的四面体有 k 个高处顶点时，均匀体积点的归一化深度
+服从 Beta(k,4−k)。以此积分解析温度得到 A，用解析节点插值得 B，原离散求解得 C。
+以连续体分子 R 归一化后，依次输出模态与读出、温度插值、节点场的复误差
+(A−R, B−A, C−B)/R。更换拆分顺序可能改变交互项归属。均匀温升与端面位移
+恒等式相对差小于 1e−10，12 和 24 点积分差不超过参考模的 1e−9。
+三档网格三频点共 27 个分项均未达 5%，八格共振处 5.84%、6.51%、10.87%
+三个分项却因相位抵消合成 1.63%。
