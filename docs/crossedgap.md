@@ -432,7 +432,7 @@ print(s["status"], d["quadrature_status"], d["frozen_status"])
 print(d["mean"]["nominal_W"], d["std_W"], d["frozen"]["worst_W"])
 ```
 
-Use pair_power and H=1. The rear pattern moves by t × half_span_nm
+For numerical drift use pair_power and H=1. The rear pattern moves by t × half_span_nm
 relative to its specified (shift_x_nm, shift_y_nm), with one uniform
 random variable t in [−1,1]. The front slab, laboratory axes, reference
 planes and illumination statistics stay fixed. This describes quasistatic
@@ -440,7 +440,7 @@ time averaging or an ensemble of rigid offsets along one line. It excludes
 rotation, independent x and y jitter, Doppler effects and optical phase
 changes in the source. The user supplies the displacement law parameters.
 
-仅用于 pair_power 和 H=1。第二片光栅相对指定的 (shift_x_nm, shift_y_nm)
+数值积分仅用于 pair_power 和 H=1。第二片光栅相对指定的 (shift_x_nm, shift_y_nm)
 再移动 t × half_span_nm，两坐标共用同一均匀随机数 t∈[−1,1]。第一片、
 实验室坐标、参考面及入射统计不变。适用于准静态时间平均或直线方向
 刚性装调误差的样本平均。未包括旋转、独立双轴抖动、多普勒效应或
@@ -490,3 +490,66 @@ exp(i 2π Δx / period), giving independent sinc formulas for both moments.
 标准差 35.28 µW，固定模型最坏偏差 25.49 µW。改为两段后均值变化
 0.030 nW。测试采用均匀首层和两个入射级。第二层平移给干涉项带来
 exp(i 2π Δx / 周期) 因子，可以用 sinc 公式独立核对一阶和二阶矩。
+
+## Exact displacement moments for orthogonal stripes / 正交条纹的解析位移统计
+
+```python
+from os_photonics import solve
+device = dict(wavelength_nm=600, period_nm=700, period_y_nm=400, layers=[
+    dict(indices=[[1.5], [1]], thickness_nm=70),
+    dict(indices=[[1, 2]], thickness_nm=70, shift_x_nm=335)])
+inputs = [dict(side="front", m=m, n=0, polarization="s", power_W=0.0005)
+          for m in (0, 1)]
+select = dict(metric="pair_power", tolerance=0.005, compare_harmonics=2,
+              outputs=[dict(side="rear", m=0, n=0, polarization="s")],
+              pair=dict(inputs=inputs, coherence=[0, 0.6], radius=0.4),
+              drift=dict(method="translation", half_span_nm=[350, 30]))
+request = dict(task="crossedgap", source="synthetic", device=device,
+               gap_nm=50, atol=0.001, select=select)
+s = solve(request)["result"]["selection"]
+r = s["drift"]["refinement"]
+print(s["refinement"]["status"], r["status"])
+print(r["mean"]["nominal_W"], r["std_W"], r["combined"]["worst_W"])
+```
+
+Use translation when at least one layer has constant index along each
+moving axis, verified across the supplied pixel grid. A component along
+the rear grooves is immaterial. A component along the front grooves
+translates the whole stack equivalently. This gives the effective
+half-span D. The incident phases stay fixed in the laboratory.
+With inputs a,b the interference coefficient is multiplied by exp(iut),
+where u = 2π [(m_b−m_a) D_x/P_x + (n_b−n_a) D_y/P_y]. The outgoing
+order phase cancels within each power measurement. For t uniform on
+[−1,1], the average factor is sinc(u) = sin(u)/u. The second cosine
+and sine moments are (1 ± sinc(2u))/2 and their mixed moment vanishes.
+This handles whole periods without quadrature, including the optional
+H=2 reference. evaluations counts extra displaced solves, always zero.
+
+在每个有位移的坐标轴上，至少有一层沿该方向的折射率不变才可选
+translation，程序逐像素检查。沿后片条纹的位移无影响，沿前片条纹的
+位移等价于整体平移，得到有效半跨度 D。实验室入射相位固定。每个输出
+通道内部的相位差抵消了出射级次项，入射级差使干涉系数乘以上式的
+exp(iut)。t 在 [−1,1] 上均匀分布时，平均因子为 sinc(u)，余弦和正弦
+二阶矩分别为 (1 ± sinc(2u))/2，混合矩为零。可直接处理整周期位移，
+选配的 H=2 对照也无需额外位移求解。此模式不使用 panels 和 atol_W。
+
+drift.refinement.harmonic compares the two displaced means.
+combined compares the centered selected approximation to the H=2
+mean. Its parent status checks both errors and the H=1 frozen test
+against the fractional tolerance. std_change_W is diagnostic only.
+In the example the center passes 5 µW. Over the motion, the H=2
+nominal power changes from 473.184 to 417.813 µW with a 98.846 µW
+standard deviation. The worst frozen error reaches 149.663 µW.
+Three H=2 phases separated by 120° reproduce both moments independently.
+The translation identity is exact within each finite basis. Agreement
+between bases still cannot certify convergence. When both layers vary
+along a moving axis use numerical drift instead.
+
+drift.refinement.harmonic 比较两种截断下的位移均值，combined 比较
+固定在中心的选定模型和 H=2 均值。其上层 status 要求两项差异及 H=1
+固定模型检查均满足归一化容差。std_change_W 仅作诊断。本例中心位置
+满足 5 µW 预算，但 H=2 圆心相干度下的接收功率从中心的 473.184 µW
+变为均值 417.813 µW，标准差 98.846 µW。固定模型最坏误差达
+149.663 µW。用间隔 120° 的三个 H=2 相位直接复算得到相同的前两阶矩。
+解析式在各自截断内成立，无法证明谐波收敛。若两片沿同一运动方向
+均有折射率变化，应采用数值积分。
