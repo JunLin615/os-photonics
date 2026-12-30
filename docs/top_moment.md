@@ -79,3 +79,50 @@ the analytic discrete formula. The comparison uses point truth throughout.
 公式推导二阶差分偏差，只校正读数。16 格时 Physics 解经校正从
 4/12 提升到 11/12。24 格以上仅用独立差分公式，未运行对应大网格
 求解。保留线性对照。以上是数值误差研究，不含严格高阶余项。
+
+## Position-uniform remainder / 连续位置余项
+
+After installation with python-flint, call
+`os_photonics.top_remainder.bounds(length_m=1e-6, conductivity_W_mK=1.,
+total_W=3e-12, cells=64, mode=(1,1))`. For positive point loads inside
+[1.5/N,1−1.5/N]³ in unit coordinates, these are absolute K bounds
+for the exact cubic deposition rule and mixed cube above. The center
+result evaluates the continuous test function at deposited centers.
+It also equals the ideal network reading after subtracting the full
+discrete-minus-continuous response on the deposited loads. No original
+point locations enter this correction. This differs from subtracting
+only the leading bias. Solver residuals, floating load construction,
+uncertain parameters and cell volume averaging are outside the bounds.
+
+Write a=πm, b=πn, q=hypot(a,b). In cell units each cubic axis has
+mean displacement zero, variance 1/3, third moment zero and fourth
+moment 1/3−t²(1−t)² for fractional index t. The product rule cancels
+degrees one to three in Taylor expansion about the source since the
+kernel is harmonic. For displacements X,Y,Z in cells, decompose the
+cosines and sinh into exponentials. Their absolute coefficients
+including exponentials along the segment sum to at most 1/q after
+division by q cosh q. For either sign, U=aX±bY has fourth moment at
+most q⁴/3. Independence gives E[(U²+q²Z²)²] ≤ 8q⁴/9. Thus the
+fourth order remainder is at most q³/(27N⁴) before scaling by
+total_W/(kL).
+
+For the stencil, let s=hypot(sin(a/2N),sin(b/2N)), g=2N asinh s.
+The factor sinh(gz)/cosh g lies in [0,1] and its g derivative is
+a difference of two terms in [0,1]. Changing the denominator scale
+and then g gives the bound 1/(2Ns)−1/q+(q−g)/q, applied to
+nonnegative deposited weights. Add both bounds for the raw network.
+The mean mode preserves the first depth moment exactly.
+
+Run `python -I benchmarks/top_remainder.py` with NumPy for the
+[held geometry](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8237812389).
+At 12, 16, 24, 32 and 64 cells per axis the analytic network passes
+1/8 at each size against 1 pK. Center substitution passes 7,8,8,8,8.
+The uniform bounds suffice for only 1,1,1,1,4 center modes and just
+the mean on every raw grid. Numerical comparisons allow 1e−20 K
+roundoff separately. No new Physics solve was used.
+
+正三次沉积在离边界至少 1.5 格的区域保持各轴相同方差，调和核的
+三阶以内非恒定项均抵消。按总瓦数给出沉积、差分和两者合计的绝对
+温度误差界。格心值等于扣除完整差分偏差，仍需计入沉积余项。
+独立三点留出在 16 格时格心替换达 8/8，整个允许位置域仅能保证
+均值，64 格也只保证 4/8。未覆盖实际求解和沉积舍入、脉冲或体平均。
