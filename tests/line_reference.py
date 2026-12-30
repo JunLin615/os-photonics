@@ -37,3 +37,16 @@ reversal = dict(stable_gain=True, exact_exchange=True, counts=swapped["counts"],
 for settings in [dict(method="paired"), dict(method="weighted", brightness=[".5"], brightness_error=0)]:
     q, = referenced_ratios(**dict(args, reference=dict(reversal, **settings)))["ratios"]
     assert q.contains(1) and .9999 < q < 1.0001
+
+# A 1% brightness error in a nearly balanced reference need not
+# produce a 1% gain error. Equal original arms cancel it exactly.
+equal = dict(stable_gain=True, exact_exchange=True, counts=[light], dark_counts=[blank],
+             swapped_counts=[[[101000000000, 111100000000]]], swapped_dark_counts=[blank],
+             brightness=[1], brightness_error=".01")
+bounds = []
+for method in ("weighted", "split_bound"):
+    q, = referenced_ratios(**dict(args, efficiency_error=".05",
+                                   reference=dict(equal, method=method)))["ratios"]
+    assert q.contains(1)
+    bounds.append(q)
+assert bounds[1].rad() < bounds[0].rad()/5

@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from line_dark import rows
 
 
-def study():
+def study(error=None):
     rng = np.random.default_rng(61536)
     sign = (-1.)**np.arange(8)
     ratio = 1+2e-4*sign
@@ -25,7 +25,16 @@ def study():
         a, b = acquire(np.ones(8), ratio)
         for drift in (1, -1):
             factor = 1+.5*sign*drift
-            c, d = acquire(factor*ratio, factor)
+            actual = factor if error is None or error == "1e-5" else factor*(1+sign*float(error))
+            c, d = acquire(actual*ratio, actual)
+            if error is not None:
+                for method in ("weighted", "split_bound"):
+                    ref = dict(stable_gain=True, counts=a, dark_counts=b, swapped_counts=c,
+                               swapped_dark_counts=d, exact_exchange=True, method=method,
+                               brightness=list(map(str, factor)), brightness_error=error)
+                    power = dict(frame["power"], contrast=True, efficiency_error="1e-5", reference=ref)
+                    yield method+str(drift), dict(frame, power=power)
+                continue
             common = dict(stable_gain=True, counts=a, dark_counts=b, swapped_counts=c,
                           swapped_dark_counts=d)
             for mode in ("aggregate", "paired", "weighted", "uncertain"):

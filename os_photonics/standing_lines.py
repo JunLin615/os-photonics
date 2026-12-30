@@ -159,7 +159,7 @@ def referenced_ratios(*, reference, alpha, bits=224, efficiency_error, **power):
     before and after a swap. Use stable arm gains for all repeats.
     """
     method = reference.get("method")
-    if method not in (None, "paired", "weighted"):
+    if method not in (None, "paired", "weighted", "split_bound"):
         raise ValueError("unknown reference pairing method")
     swapped = "reciprocity_error" in reference or method is not None
     keys = {"counts", "dark_counts", "stable_gain"}
@@ -168,7 +168,7 @@ def referenced_ratios(*, reference, alpha, bits=224, efficiency_error, **power):
     if method:
         keys.remove("reciprocity_error")
         keys.update({"method", "exact_exchange"})
-        if method == "weighted":
+        if method in ("weighted", "split_bound"):
             keys.update({"brightness", "brightness_error"})
     if (set(reference) != keys or reference["stable_gain"] is not True
             or power.get("contrast") is not True or type(bits) is not int or not 96 <= bits <= 512):
@@ -265,7 +265,8 @@ def _paired_gain(ref, exposures, i, count, risk, prior, error):
         raise ValueError("require one positive swapped brightness per pair")
     # Normalize deterministic inverse brightness weights to at most one.
     scale = min([arb(1)]+[v.lower() for v in factors])
-    cost = (320*n*count/risk).log()
+    tighten = ref["method"] == "split_bound"
+    cost = ((640 if tighten else 320)*n*count/risk).log()
     net = [arb(0), arb(0)]
     variance = [arb(0), arb(0)]
     for side, (light, dark) in enumerate(exposures):
@@ -282,4 +283,32 @@ def _paired_gain(ref, exposures, i, count, risk, prior, error):
     # from one to between 1-error and 1/(1-error), regardless of split.
     if ratio is None:
         return None
-    return ratio*(1-error).union(1/(1-error))
+    correction = (1-error).union(1/(1-error))
+    if tighten:
+        # At nominal inverse brightness weight the physical ratio of
+        # each pair is (r+1+delta)/(1+(1+delta)r). Enclose r from
+        # the same simultaneous count event used for the variances.
+        light, dark = exposures[0]
+        maximum = arb(0)
+
+        def mean(k):
+            upper = k+cost+(2*k*cost+cost**2).sqrt()
+            return (k-(2*k*cost).sqrt()).union(upper).nonnegative_part()
+
+        for j in range(n):
+            a, b = [mean(x)-mean(y) for x, y in zip(light[j][i], dark[j][i])]
+            if not (a > 0 and b >= 0 and prior > 0):
+                break
+            r = b/a/prior
+            denominator = 1+(1-error)*r.lower()
+            if not denominator > 0:
+                break
+            deviation = (error*abs(1-r)/denominator).upper()
+            if deviation > maximum:
+                maximum = deviation
+        else:
+            if maximum < 1:
+                refined = arb(1)+arb(0, maximum)
+                if refined > 0:
+                    correction = correction.intersection(1/refined)
+    return ratio*correction
