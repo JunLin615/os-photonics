@@ -116,14 +116,15 @@ def diffract(*, source, layers, substrate_n, thickness_nm, wavelength_nm,
     if y_aperture is None:
         advance = _hop(cells,padding,dx,kx,n,d,wavelength_nm)
     else:
-        if (layer_absorption or not isinstance(y_aperture,dict) or
+        if (not isinstance(y_aperture,dict) or
                 set(y_aperture)!={"edge_nm","center_nm","waist_nm","cells"}):
-            raise ValueError("supply y edge_nm, center_nm, waist_nm and cells for a lossless plate")
+            raise ValueError("supply y edge_nm, center_nm, waist_nm and cells")
         lo,hi = y_aperture["edge_nm"]
         cy,wy,ny = (y_aperture[k] for k in ("center_nm","waist_nm","cells"))
         size = cells*ny*padding**2 if type(ny)==int else 0
         if (not all(type(t) in (int,float) and isfinite(t) for t in (lo,hi,cy,wy))
                 or not (lo<hi and wy>0) or type(ny)!=int or ny<8 or ny&(ny-1)
+                or (layer_absorption and cells*ny*(1+len(layers))>65536)
                 or size>65536 or size*(returns+1)>524288):
             raise ValueError("expected bounded rectangular grid with power-of-two y cells")
         dy = (hi-lo)/ny
@@ -163,6 +164,7 @@ def diffract(*, source, layers, substrate_n, thickness_nm, wavelength_nm,
         projected = [u*v for v in py for u in projected]
         g = [u*v for v in gy for u in g]
         ports *= ny
+        forms *= ny
 
     def power(field):
         return sum(abs(v)**2 for v in field)
@@ -198,6 +200,8 @@ def diffract(*, source, layers, substrate_n, thickness_nm, wavelength_nm,
         totals = [sum(col) for col in zip(*heat)]
         absorption = sum(totals)
         positions = [a+(j+.5)*dx for j in range(cells)]
+        if y_aperture is not None:
+            positions *= ny
         moment = [sum(x*p for x,p in zip(positions,col)) for col in zip(*heat)]
         if min(min(row) for row in heat)<-1e-10:
             raise ValueError("unresolved negative heat")
@@ -208,6 +212,11 @@ def diffract(*, source, layers, substrate_n, thickness_nm, wavelength_nm,
                                                            for p in row))+delta),
                      spatial=dict(edge_nm=[a,b],cell_layer_fractions=heat,
                                   first_moment_nm=moment))
+        if y_aperture is not None:
+            ys = [lo+(i//cells+.5)*dy for i in range(len(heat))]
+            extra["spatial"].update(
+                shape_xy=[cells,ny],y_edge_nm=[lo,hi],
+                first_y_moment_nm=[sum(y*p for y,p in zip(ys,col)) for col in zip(*heat)])
     return dict(source=source,R=R,T=T,mask_loss=lost,missed=1-exact,**extra,
                 sampling=sampling,sampled_incident=incident,
                 projection_loss=omitted,input_l2_error=sqrt(omitted+difference),
@@ -223,6 +232,8 @@ def heat_grid(result, *, incident_W, cells):
             or type(cells)!=int or not 1<=cells<=1024):
         raise ValueError("supply positive incident watts and 1–1024 thermal cells")
     data = result["spatial"]
+    if "shape_xy" in data:
+        raise ValueError("use heat_rectangle for two spatial dimensions")
     a,b = data["edge_nm"]
     rows = data["cell_layer_fractions"]
     n = len(rows)
@@ -249,6 +260,55 @@ def heat_grid(result, *, incident_W, cells):
                 balance_error_W=total-incident_W*result["A"],
                 moment_change_W_m=after-before,
                 moment_allowance_W_m=total*(h+(b-a)*1e-9/n)/2)
+
+
+def heat_rectangle(result, *, incident_W, cells_x, cells_y):
+    """Map uniform optical rectangles by area overlap, x fastest on both grids."""
+    data = result["spatial"]
+    rows = data["cell_layer_fractions"]
+    nx,ny = data["shape_xy"]
+    mx,my = cells_x,cells_y
+    layers = len(result["absorption_by_layer"])
+    if (type(incident_W) not in (int,float) or not isfinite(incident_W) or incident_W<=0
+            or any(type(m)!=int or not 1<=m<=1024 for m in (mx,my,nx,ny))
+            or not layers or max(nx*ny,mx*my)*layers>65536 or len(rows)!=nx*ny
+            or any(len(r)!=layers or any(not isfinite(p) or p<0 for p in r) for r in rows)
+            or not isfinite(result["A"]) or abs(sum(map(sum,rows))-result["A"])>1e-10
+            or any(not isfinite(a) or abs(sum(col)-a)>1e-10
+                   for col,a in zip(zip(*rows),result["absorption_by_layer"]))):
+        raise ValueError("need positive watts, bounded grids and consistent layer absorption")
+
+    def overlap(i,n,m):
+        left,right = i*m,(i+1)*m
+        for j in range(left//n,(right-1)//n+1):
+            yield j,(min(right,(j+1)*n)-max(left,j*n))/m
+
+    watts = [[0.]*layers for _ in range(mx*my)]
+    for i,row in enumerate(rows):
+        for y,fy in overlap(i//nx,ny,my):
+            for x,fx in overlap(i%nx,nx,mx):
+                target = watts[x+mx*y]
+                for k,f in enumerate(row):
+                    target[k] += incident_W*f*fx*fy
+    power = [sum(r) for r in watts]
+    total = sum(power)
+    origin,spacing,changes,allowances = [],[],[],[]
+    for axis,(edges,n,m,key) in enumerate([
+            (data["edge_nm"],nx,mx,"first_moment_nm"),
+            (data["y_edge_nm"],ny,my,"first_y_moment_nm")]):
+        low,high = edges
+        h = (high-low)*1e-9/m
+        origin.append(low*1e-9)
+        spacing.append(h)
+        before = incident_W*sum(data[key])*1e-9
+        after = sum(p*(origin[-1]+((i%mx if axis==0 else i//mx)+.5)*h)
+                    for i,p in enumerate(power))
+        changes.append(after-before)
+        allowances.append(total*h/2)  # piecewise uniform input, snapped to target centres
+    return dict(source=result["source"],origin_m=origin,spacing_m=spacing,
+                shape_xy=[mx,my],cell_W=power,cell_layer_W=watts,total_W=total,
+                balance_error_W=total-incident_W*result["A"],
+                moment_change_W_m=changes,moment_allowance_W_m=allowances)
 
 
 def receive(*, plate, rays, target_nm, detector_source, run=solve):
