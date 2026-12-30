@@ -2893,3 +2893,32 @@ inversion paths still use their original floating-point evaluation.
 标准库入口以定向十进制运算检查浮点提议，用有理数返回端点。
 同一批 76 个端点各向外移动一个原浮点间距即可，最大不足 1.87e−9
 计数。160 位独立对照另含 28 个控制端点。原有接口保持原算法。
+
+### Common gain across moment frames / 谱矩帧共同增益
+
+In pupil_moment_counts.solve, common_gain=true asserts a single
+relative gain across all moment frames. Intersect all supplied gain
+intervals. Corrected zeroth moments decrease with gain, so their
+lower sum cannot exceed known core power and their upper sum cannot
+fall below it. Bisect each inequality 48 times with rational arithmetic
+and retain the outer endpoints. Empty intersections return gain_mismatch.
+The subsequent moment projection relaxes gain dependence within this
+narrower interval. Use outward=true to check each raw mean with
+count_decimal at risk divided by four times the frame count. This
+option excludes the separate conditional binomial refinement.
+
+Run `python benchmarks/pupil_gain.py` for the
+[registered high-NA comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8237410396).
+The original and outward count inversions give identical classifications.
+At 10¹² counts per frame, 3/4 independent gain settings and 4/4 common
+settings give strictly positive lower bounds and width below 100 µW.
+At ±1000 ppm the independent range is about −72.38 to 97.81 µW.
+The common gain is confined to about 0.9999881–1.0000146 and the
+range becomes 8.24–16.95 µW. No lower dose passes. All 64 moment
+projections agree with the numerical LP within 1e−12 W at both endpoints.
+The fixed response envelope and constant common gain are assumptions.
+
+各帧共享同一倍率时，用两个零阶矩之和等于已知带内功率收紧增益。
+可另选标准库端点外包，不能同时使用条件二项式细化。最高计数档
+±1000 ppm 独立增益未决，共同增益下为正且宽度达标。更低三档均
+未达标。仅限所给响应与共同增益条件。
