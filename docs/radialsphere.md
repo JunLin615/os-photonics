@@ -3786,3 +3786,60 @@ does not resolve the lower count scale or independent gains.
 高计数组原始计数在共用增益、固定几何条件下，剩余两区再分的
 16 块均排除。包含生成点的均匀对照八块全未排除。低计数组、
 分开增益和原四通道问题仍需分别判断。
+
+### Common annulus geometry / 共用环带几何
+
+With NumPy, SciPy and Node, run `python benchmarks/slit_edge_gain.py`
+and `python benchmarks/slit_edge_check.py` for the
+[registered test](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8229378857).
+In `os_photonics.slit_visible.compare` set `shared_edges=True` only
+when each annular edge stays fixed between scans. Supply identical
+`annuli_deg` and `annular_edge_deg` in each annular record. Each is a
+pair of [inner, outer] pairs for forward and backward receivers in
+degrees. Use `annular_gain="separate"` for independent visible and
+annular complex readout gains or `"shared"` for one common gain.
+The visible pixel geometry stays fixed in this study.
+
+At normalized solid-angle coordinate u, a change to one edge cosine
+has weight (1 ± u)/2. Keep its real signed displacement across all
+illuminations. Multiply the Chebyshev derivative at the nominal
+midpoint by the calibrated average of this weight. For a cosine
+half-width d and maximum cosine shift h, bound the integrated
+derivative variation by m²(m²−1)(d+h/2)/3 times the edge shift
+bound and the absolute weight integral (at most 1/2 plus the L1
+response error). Also charge first moment errors and products with
+drive and sphere variations. The same normalized coordinate must
+apply to both calibration and science exposures.
+
+The script prints gradient, edge budget, gain mode, shared edges,
+parent region and signed lower scores (detectors, with cycle).
+Each unresolved parent of the graded case contributes eight children
+in the same sign order as above. The table counts unresolved leaves
+over all final leaves at 10¹⁴, with both gain radii 0.001. Parent
+partitions differ between rows. The minimum is over the stronger
+score per leaf. The zero-error case uses the original calculation.
+
+|Edge budget|Gain|Row-wise unresolved|Minimum|Common edges unresolved|Minimum|
+|---|---|---:|---:|---:|---:|
+|0°|separate|4/29|−1.546e−5|same|same|
+|0°|shared|0/22|1.046e−6|same|same|
+|0.001°|separate|4/29|−1.546e−5|4/29|−1.546e−5|
+|0.001°|shared|2/22|−9.777e−7|0/22|7.537e−7|
+|0.01°|separate|4/36|−1.546e−5|4/36|−1.546e−5|
+|0.01°|shared|4/36|−1.546e−5|2/22|−1.046e−6|
+
+A separate DOP853 radial calculation with 24-point angular
+quadrature checked both signs of both edge offsets, two drive
+ratios and both ports of the uniform sphere. All 32 complex
+changes were covered, with largest residual 0.216 times the
+geometry allowance. All 80 uniform leaves containing the generating
+point remained unresolved across the ten comparisons. These
+floating-point tests do not validate
+actual instrument stability or establish a common witness.
+
+四次照明各自有计数和标定误差。假定环带在照明间不动时，可用
+同一组实数余弦偏移和响应首矩约束几何误差。0.001° 共用增益
+的两块未决区均被排除，但 0.01° 仍有两块。两路独立增益下，
+三个几何档均在第 5、6、7 区留下共四块未决。独立径向与角向
+积分覆盖 32 项扰动。这里不改变原四通道共同见证，也不能据此
+判定低计数、实际标定或真实受力。

@@ -78,3 +78,35 @@ for i in range(100):
             assert abs(b-p*a-(q*z).real-(.1-.4*x-((.3+.8j)*u).real))<1e-11
     assert covered
 assert _children(dict(study,n=[1.5,0])) is None
+
+# Real edge variables are common across illuminations. Readout gains
+# can still be independent. Reject mismatched physical edges.
+ring = dict(ring,annular_edge_deg=[[.01,.01]]*2)
+separate = dict(full,annuli=[ring],annular_gain="separate",annular_radius=.001,
+                shared_edges=True)
+result = compare(**separate)
+assert "all" in result["scores"]
+for change in (dict(annular_gain="transfer"),
+               dict(scans=[scan,scan],annuli=[ring,dict(ring,annular_edge_deg=[[.001,.01]]*2)])):
+    try:
+        compare(**dict(separate,**change))
+    except ValueError as exc:
+        assert "shared edges" in str(exc)
+    else:
+        raise AssertionError("incompatible shared edge model")
+
+# A pure l=1 magnetic term gives S1 = 1.5 cos(theta). Its edge
+# displacement is exactly linear in cosine even at the backward port.
+from math import sin
+from os_photonics.slit_visible import _edges
+
+zero = dict(center=[0,0],radius=[0,0],index=[0,0],error=0.)
+dipole = dict(amplitude_tail=0.,terms=[dict(l=1,a=zero,b=dict(zero,center=[1,0]))])
+for sign in (-1,1):
+    moment = dict(center=[.1,.2],radius=0.)
+    shifts = list(_edges(dipole,[4,10],[.001,.01],sign,moment,.5,0j,0.))
+    assert len(shifts)==2
+    for (tag,c,cost),t,dt,side in zip(shifts,(4,10),(.001,.01),(1,-1)):
+        cap = radians(dt)*sin(radians(t+dt))
+        assert tag==f"edge_{sign}_{side}"
+        assert abs(c/cap-.75*sign*(1+side*(.1+.2j)))<1e-14 and cost==0.

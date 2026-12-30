@@ -2,7 +2,7 @@
 import json
 import sys
 from cmath import exp
-from math import pi,ulp,sqrt,nextafter,inf
+from math import pi,ulp,sqrt,nextafter,inf,cos,sin,radians
 from itertools import product
 from . import solve as batch
 from .complex_gain import _real
@@ -87,7 +87,34 @@ def _planes(scan,report,j,directions,gain_radius,error):
             yield ((w*(y-c)).real-abs(w)*width,(w*r).real,w*d,("gain",-gain_radius*w*y))
 
 
-def _annular(scan,report,directions,radius,error,mode,*,forward,backward,annuli_deg,ramps,
+def _edges(report,limits,errors,sign,moment,l1,z,dz):
+    """Shared real unit offsets in cosine, one for each annulus edge."""
+    a,b = [cos(radians(t)) for t in limits]
+    x,d = sign*(a+b)/2,(a-b)/2
+    shifts = [radians(e)*sin(radians(t+e)) for t,e in zip(limits,errors)]
+    u = complex(*moment["center"])
+    drift = d+max(shifts)/2
+    for side,shift in zip((1,-1),shifts):
+        if not shift:
+            continue
+        # Linearize T_m at x. Each displacement interpolates with
+        # (1+side*u_coord)/2. Its average absolute response <= .5+l1.
+        row,cost = [0.],[0.]
+        prev,v = 0.,1.
+        for m in range(1,len(report["terms"])+1):
+            slope = sign*shift*m*v
+            row.append(slope*(1+side*u)/2)
+            curvature = m*m*(m*m-1)/3
+            cost.append(abs(slope)*moment["radius"]/2+
+                        shift*curvature*drift*(.5+l1))
+            prev,v = v,2*x*v-prev
+        # High orders already covered at the actual geometry in the
+        # nominal pixel tail. Charge all cross terms with sphere and drive.
+        c,r,n,e = _pixel(report,row,cost,0.,0,z,dz)
+        yield f"edge_{sign}_{side}",c,abs(r)+abs(n)+e
+
+
+def _annular(scan,report,directions,radius,error,mode,*,shared_edges=False,forward,backward,annuli_deg,ramps,
              legendre,annular_power,field_margin,alpha,annular_edge_deg=((0,0),(0,0))):
     """Coherent annular means in pilot units, retaining one sample transfer."""
     order = len(report["terms"])
@@ -112,9 +139,15 @@ def _annular(scan,report,directions,radius,error,mode,*,forward,backward,annuli_
             return None
         B,E = response
         shift = _geometry(annuli_deg[j],annular_edge_deg[j],meter["l1"])
+        edges = []
+        if shared_edges:
+            edges = list(_edges(report,annuli_deg[j],annular_edge_deg[j],(-1)**j,series[0],
+                                meter["l1"],complex(*scan["drive"]["center"]),scan["drive"]["radius"]))
+            shift = 0.
         costs = [e+m*m*shift for m,e in enumerate(E)]
         c,r,d,e = _pixel(report,B,costs,1+meter["l1"],0,complex(*scan["drive"]["center"]),
                          scan["drive"]["radius"])
+        e += sum(cost for _,_,cost in edges)
         y = complex(*field["center"])
         if mode=="transfer":
             # Observed = (1+transfer) * (model + discrepancy).
@@ -126,7 +159,8 @@ def _annular(scan,report,directions,radius,error,mode,*,forward,backward,annuli_
             coefficient = -radius*y
         label = "gain" if mode=="shared" else "annulus"
         for w in directions:
-            planes.append(((w*(y-c)).real-abs(w)*width,(w*r).real,w*d,(label,w*coefficient)))
+            offsets = [(tag,(w*t).real) for tag,t,_ in edges]
+            planes.append(((w*(y-c)).real-abs(w)*width,(w*r).real,w*d,(label,w*coefficient),*offsets))
         disks.append(dict(observed=field,moments=series,energy=meter))
     return planes,disks
 
@@ -166,7 +200,7 @@ def _local(study,case,plane):
 
 
 def compare(*,family,scans,alpha,matched,error,gain_radius,phases=32,annuli=None,annular_radius=None,
-            annular_gain="transfer",refine=False):
+            annular_gain="transfer",refine=False,shared_edges=False):
     """One fixed specimen and gain across all scans. No force or pole data."""
     if type(refine) is not bool:
         raise ValueError("require boolean refine")
@@ -179,6 +213,11 @@ def compare(*,family,scans,alpha,matched,error,gain_radius,phases=32,annuli=None
             or annular_gain!="transfer" and annuli is None
             or annular_gain=="shared" and annular_radius!=gain_radius):
         raise ValueError("shared readout gain requires equal visible and annular radii")
+    if type(shared_edges) is not bool or shared_edges and (
+            annuli is None or annular_gain=="transfer"
+            or any(a["annuli_deg"]!=annuli[0]["annuli_deg"] or
+                   a.get("annular_edge_deg")!=annuli[0].get("annular_edge_deg") for a in annuli)):
+        raise ValueError("shared edges require matching annuli and readout gain mode")
     extra = sum(_real(a["alpha"]) for a in annuli) if annuli is not None else 0
     if (not 0<_real(alpha)<1 or _real(error)<0 or not 0<=_real(gain_radius)<1 or
             extra+_real(family["alpha"])+sum(_real(s["alpha"]) for s in scans)>_real(alpha)):
@@ -206,7 +245,7 @@ def compare(*,family,scans,alpha,matched,error,gain_radius,phases=32,annuli=None
         ring = []
         base["annuli"] = []
         for scan,case in zip(rows,annuli):
-            result = _annular(scan,report,directions,annular_radius,error,annular_gain,**case)
+            result = _annular(scan,report,directions,annular_radius,error,annular_gain,shared_edges=shared_edges,**case)
             if result is None:
                 return dict(base,status="unresolved",reason="require bounded annular calibration",
                             scores=scores)
@@ -231,7 +270,7 @@ def compare(*,family,scans,alpha,matched,error,gain_radius,phases=32,annuli=None
                           for r in _planes(s,sub,j,directions,gain_radius,error)]
                 if annuli is not None:
                     for scan,entry in zip(rows,annuli):
-                        extra,_ = _annular(scan,sub,directions,annular_radius,error,annular_gain,**entry)
+                        extra,_ = _annular(scan,sub,directions,annular_radius,error,annular_gain,shared_edges=shared_edges,**entry)
                         planes.extend(extra)
                 detectors = _bound(planes,phases)
                 joint = _bound(planes+[_local(study,case,plane)],phases)
