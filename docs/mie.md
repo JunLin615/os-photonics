@@ -918,3 +918,38 @@ none. No claim is made outside those brackets.
 先包住矩阵逆，再乘含余量的取值向量。另一种做法让各取样点共用
 同一高阶系数，先按列求和再放宽。两法在七、九次各通过五组，
 四次仍未决。原直接消元失败不变。只证明合成模型区间内的唯一性。
+
+### Torque at the force zero / 零轴向力处的力矩
+
+```sh
+python -I benchmarks/zero_power.py < zeros.jsonl > power.jsonl
+python -I benchmarks/zero_torque.py < power.jsonl
+```
+
+Use unchanged inputs from gradient_zero.py. The
+[registered trial](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8232496621)
+checks opposite strong signs at the two endpoints a distance 1e−9
+from the rounded prediction. For this spherical spin +1 model all
+scattered power has m=1, so the torque at any zero inside is the
+net power there divided by angular frequency.
+
+For net power use ordinary extinction minus scattering. The same
+analytic modulus estimate applies as for force times c, since the
+angular weight now equals one and the incident norm is unchanged.
+Enclose the power on the entire bracket by the hull of the endpoint
+powers enlarged by half the squared half-width times a second
+derivative bound. Use either the disk estimate or the shared Taylor
+coefficients from ten points on the wider interval. In the latter
+method bound the omitted second derivative by differentiating
+M qⁿ/(1−q) twice in q and dividing by r². The derivative function
+returns curvature_N in the units of the supplied observable per
+squared gradient. In this application that observable is in W.
+
+All five brackets meet the power and torque resolution budgets with
+either method. At their fixed centers the 3, 5 and 9 node predictions
+meet the absolute and relative power and torque gates against each
+whole enclosure. No signed force decision is scored at zero.
+
+球对称模型零轴向力附近仍有吸收力矩。用端点净功率及二阶导数界
+覆盖整个根区间，再与中心插值比较。两个包络均在五组通过，力矩
+结论仅适用于同一实验室圆偏振和指定连续模型。此处不作力方向判定。

@@ -68,3 +68,7 @@ with ctx.workprec(224):
             result = derivative(**dict(params, values=data), method=method)
             assert result["slope_N"].contains(1)
             assert result["variation_N"] >= degree*h**(degree-1)
+            assert result["curvature_N"] >= degree*(degree-1)*h**(degree-2)
+    for method in ("direct", "inverse", "shared"):
+        cap = derivative(**params, method=method)["curvature_N"]
+        assert cap >= 2/(1-h)**3
