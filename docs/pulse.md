@@ -364,3 +364,34 @@ timing, spectral weights, fabrication and numerical approximation.
 两个快门分别设置入射总能量 1.735% 与 1.575% 的上限。允许定位误差 ±2.5 nm 时，
 48 切片与无厚度切片模型仍给出不同判断。区间只在各自离散模型内成立，
 不能据此选定真实位置。跨越周期零点时先按定位误差收缩圆弧再拆分。
+
+### Continuous trigger offset / 连续快门钟差
+
+Use order_gates.clock_positions with the same two spectra, gates_fs,
+a list limits_J_m aligned to those gates, tolerance_nm, offset_fs=[lo,hi]
+and panels. All shifted windows must fit inside the centered period.
+The setting must satisfy **every** gate at **every** common offset.
+The outer settings pass a grid of trigger offsets. For inner settings
+reduce each upper limit by a uniform interpolation allowance before
+intersecting the periodic arcs.
+
+Let S be the sum over bins of (|plus|+|minus|)/√2, B the maximum angular
+frequency difference and T the comb period in fs. Each intensity derivative
+is bounded by B S²/T using the beat frequencies. A window energy has second
+derivative equal to a difference of two intensity derivatives. The error
+of linear interpolation on spacing h is therefore at most
+(2 B S²/T) h²/8 J/m. This covers any receiver position in the discrete
+comb model in exact arithmetic. An empty inner set alone is inconclusive.
+
+With the preceding ±2.5 nm placement allowance, 96 TE slices at H=4 admit
+a setting for ±0.001 fs offsets but none for ±0.004 fs. The H=4 conical
+calculation also excludes the wider range. Increasing the conical cutoff
+to H=6 restores an inner interval of roughly 388.08…388.73 nm for
+±0.004 fs. Eight panels give an interpolation allowance below 1.3e−9 of
+the incident energy, falling fourfold at sixteen. **The decision still
+depends on the lateral truncation.** The offsets are synthetic sensitivity
+probes, with no claim about achievable timing or placement.
+
+全部快门共用一个时间偏移，要求在整个偏移范围内同时满足上限。外集只检查节点，
+内集还扣除节点间线性插值余量。外集为空才能据此排除，内集非空才有可用位置。
+横向谐波数改变会翻转判断，不能由时间插值误差小推断光场误差小。

@@ -69,11 +69,13 @@ def benchmark(run):
 
 def delayed(run):
     from os_photonics.order_gates import gates, complementary, positions
-    inputs = [dict(DEVICE,task="conical",harmonics=4,shift_nm=30,
+    def conical(h):
+        inputs = [dict(DEVICE,task="conical",harmonics=h,shift_nm=30,
                    wavelength_nm=2*pi*299.792458/w) for w in OMEGA]
-    vector = [{o["m"]:o["s_axis"][1]*complex(*o["jones"][1][1])
+        return [{o["m"]:o["s_axis"][1]*complex(*o["jones"][1][1])
                for o in item["result"]["orders"] if o["side"]=="T" and abs(o["m"])==1}
               for item in run(inputs)]
+    vector = conical(4)
     total = len(OMEGA)*BIN_J_M
     windows = [[-40,40],[-5,5],[5,15]]
     def solve_pair(fields,delay=10):
@@ -109,6 +111,30 @@ def delayed(run):
     assert len(arcs)==2 and max(abs(x-y) for pair,exact in zip(arcs,[(0,100),(400,500)])
                                 for x,y in zip(pair,exact))<1e-10
     assert positions(control,{0:2.},tolerance_nm=300.)["status"]=="compatible"
+    from os_photonics.order_gates import clock_positions
+    def placements(fields,span,panels=8):
+        def order(m):
+            return [sqrt(BIN_J_M)*pair[m] for pair in fields]
+        return clock_positions(order(1),order(-1),period_nm=1000,omega0_rad_fs=3,
+                    domega_rad_fs=pi/40,delay_fs=10,gates_fs=windows[1:],
+                    source="synthetic opposite orders",run=run,tolerance_nm=2.5,
+                    offset_fs=[-span,span],panels=panels,limits_J_m=list(limits.values()))
+    dense = response(run,4,96,30)["fields"]
+    narrow = placements(dense,.001)
+    assert narrow["status"]=="compatible"
+    assert placements(dense,.004)["status"]=="infeasible"
+    h4 = placements(vector,.004)
+    assert h4["status"]=="infeasible"
+    high = conical(6)
+    h6 = placements(high,.004)
+    assert h6["status"]=="compatible"
+    lo,hi = h6["inner"]["intervals_nm"][0]
+    assert 388.07<lo<388.09 and 388.72<hi<388.74
+    check = placements(high,.004,16)
+    assert abs(h6["interpolation_J_m"]/check["interpolation_J_m"]-4)<1e-10
+    assert check["inner"]["intervals_nm"][0][0]<=lo
+    print("Common clock nm",narrow["inner"]["intervals_nm"],[lo,hi],
+          h6["interpolation_J_m"]/total)
     print("Joint receiver nm",coarse_fine,robust["intervals_nm"])
     assert errors[1]<.05<errors[0]
     full,early,late = [r["minimum_x_nm"] for r in reference["gates"]]
