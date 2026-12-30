@@ -7415,3 +7415,63 @@ This test probes the comparison profile, not actual transient growth.
 核对通过；有限体积点源栏通过，但单位浴温稳态比较函数在每层
 8、16、32、64 格分别有 68、60、16、0 项超过连续界（各 320 项），
 8 格最坏约 1.2243%。不将连续界直接套用到离散解或据此判定发散。
+
+### Sliding illumination limit / 滑窗照明约束
+
+[15C](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8237858201).
+Call `guided_burst.recovery` as in 15B with two extra integer arguments.
+Run `python -I examples/guided_burst.py` and
+`python -I tests/guided_burst.py` in the 15B environment. The common
+drive is bounded by peak power P and integrates to at most P h over
+**every** window of W seconds (on_ns and window_ns in ns). Use the
+same hypotheses as 15A. Zero-extend the drive before initialization.
+
+For either absorption or absolute derivative envelopes let L be the
+maximum rate per unit drive and B the integrated source per unit drive.
+For desired shift r < 22000/s, including r=0 for the temperature check,
+bound contributions at age t in seconds by either of
+
+    L exp(−(24000−r)t)/cos(u₂₄)
+    B G exp(−(22000−r)t)/(e t).
+
+The first follows from the 24000/s mode of 15B, which is at least
+cos(u₂₄) in the film. For the second let A be the positive heat operator
+in capacity-weighted L² and Q = A − 22000 I. Positivity follows from
+the faster comparison mode (the heat semigroup decays at least as fast
+on bounded data, including the first eigenfunction). The 15B Green
+formula gives G = base + slope at 22000/s bounding every diagonal of
+the inverse of Q. In the support the rear mode is at most Rs sinc(v).
+Consequently point evaluation has norm at most √G in the Q form norm.
+Between two such evaluations the heat kernel is bounded in magnitude
+by G times the L² operator norm of Q exp(−tQ), at most G/(e t)
+by maximizing λ exp(−tλ) on positive λ. This yields the second bound
+for every positive age, including nonuniform deposition.
+
+Integrate the first decreasing majorant over ages 0 to h for the newest
+window. For each older window j ≥ 1 use h times the second at age jW.
+Summing over j gives the tail
+
+    −B G h log(1−exp(−(22000−r)W))/(e W).
+
+The latest pulse maximizes the recent majorant. Older terms charge all
+energy at a window endpoint, overestimating even that pulse train.
+No claim is made about the waveform maximizing actual temperature.
+Take the smaller of this calculation and the peak-only gain separately
+for temperature and contraction. Apply 15A's clipped solution argument
+and 15B's initial factor as before.
+
+At W = 50 µs, h = 10, 50, 100, 500 or 50000 ns, peak 0.6, 1 or
+2 W, and r = 10000 or 20000/s, peak-only yields 0/30 joint bounds
+for each initial range. The sliding condition gives 12/30 for 1 K
+and 10/30 for 5 K. In the latter set two conditional contractions
+lack a temperature guarantee. All 64/256 segment and 96/160 bit
+classifications agree. A separate 16-cell-per-layer finite-volume
+check covers 64 corners and 29 ages from 0.1 ns to 1 ms. Neither
+impulse bound was exceeded at these samples.
+
+规定任意 50 µs 滑窗内等效全功率时间，前一窗按膜内最大热源率，
+更早各窗按移位热核的能量界累加。只极大化近期指数上界，
+未求真实最坏波形。初升温上限 1、5 K 时，单用峰值均为 0/30，
+加滑窗后分别 12/30、10/30 同时满足温区、存在唯一及共同照明
+下收缩；后者另两组仅满足条件收缩。每层 16 格有限体积核对
+64 个参数角点和 29 个脉冲龄期，未超界。限合成一维模型。
