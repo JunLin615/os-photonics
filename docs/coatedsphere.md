@@ -2737,3 +2737,26 @@ the theoretical error probability.
 整条记录的信号与导频必须共同移动。三档各 1280 组全覆盖，
 严格判定 316、462、462。8 ppm 错排两次，来自同一原始计数的
 两个副本，此处力符号未误判。直接相信存档顺序误判 64、64、52。
+
+### Selective ordering / 选择性排序
+
+For the same exact, independent and equal-dark model, set
+`selective=True` in `sorted_replay`. If the fixed-dose risk test
+fails, the observed absolute gap k can sometimes resolve the order.
+For two Poisson totals with means a>b, conditional on the absolute
+gap, the ratio of incorrect to correct ordering probabilities is
+(b/a)^k. Assign one order only when this ratio is strictly below
+label_alpha/(1−label_alpha). Otherwise retain both. The conditional
+statement is about label risk for this fallback. Force coverage still
+uses an unconditional union bound.
+
+Run `python -I benchmarks/line_selective.py segments.jsonl`.
+[At 6 ppm](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8235988418)
+1072 of 1280 orders were selected and strict decisions rose from 316
+to 436. At 1,2,4 ppm the selections were 0,0,350 with 316,316,364
+decisions respectively. At 8 and 32 ppm results stayed unchanged,
+including the two wrong orders at 8. All force pairs were covered.
+
+若固定剂量差不足，按观测总数差的绝对值有条件筛序。6 ppm 时
+1280 项选定 1072 项，严格判定从 316 到 436。六档力全覆盖，
+8 ppm 两次错序仍保留。仅标签的补充筛选有条件风险保证。
