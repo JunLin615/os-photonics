@@ -587,3 +587,28 @@ equations. No absolute bound on the additive offsets is imposed.
 相容，两个功率矩阵经有理数 Schur 补检验均半正定。相对 λ=1，
 其余三档各有 8/16 个留出轴力反号，转矩未见反号。未证明转矩
 可辨识，未施加绝对偏移上界、能量守恒或 Maxwell 可实现性。
+
+### Independent background interval / 独立背景区间
+
+Pass `first_background=(low, high)` to either gain calculation to
+bound the additive drift at the center of the first full-power probe
+(index zero, regardless of time order). The first reading then bounds
+its ideal signal directly after subtraction and division by its
+positive gain interval. A disjoint intersection with the anchor
+bounds gives an incompatibility. The original reading error still
+needs the finite exposure allowance.
+
+Run `python benchmarks/jones_gain_ratio.py --background <shutter.jsonl`
+and repeat with `--all`. On the 32 previously unresolved equal-ratio
+cases, assume a separate background interval centered at 37e, with
+e the nominal reading error before exposure adjustment. At half-widths
+of 1, 100, 10000 and 1000000 times e each method covers every matrix
+and all 64 held values. Known-state zero exclusions are 34, 32, 32, 6
+locally and 42, 40, 40, 16 across all pairs. No false signs occur.
+These assumed intervals do not follow from the measurements.
+
+在首个主探针的门中心给出独立背景区间，可直接用该项约束信号。
+若与参考界不相交则报冲突。假定背景半宽为基础误差的 1、100、
+10000、1000000 倍，原先未决的 32 个矩阵和 64 个留出各档均覆盖。
+局部插值各排零 34、32、32、6 项，全部参考对各为 42、40、40、
+16 项。没有反号。该背景界不能由原读数直接推出。

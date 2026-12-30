@@ -176,3 +176,9 @@ assert nonnegative_response(signals=[0]*16)
 assert nonnegative_response(signals=[1]*5+[0]+[1]*10)  # imaginary off-diagonal at the PSD limit
 assert not nonnegative_response(signals=[1]*5+[3]+[1]*10)
 assert not nonnegative_response(signals=[0]*4+[1]+[0]*11)
+
+# An absolute additive reading can break the scale ambiguity.
+singular = dict(gain_case, anchors=[[0, 34, 0], [17, 102, 0]], anchor_gains=[[2, 2]]*2)
+assert gain_intervals(**singular)["status"] == "unresolved"
+assert gain_intervals(**singular, first_background=(36, 36))["intervals"] == [["2", "2"]]*16
+assert gain_intervals(**gain_case, first_background=(40, 41))["status"] == "incompatible"

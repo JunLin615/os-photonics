@@ -6,12 +6,14 @@ import numpy as np
 from jones_gain import setup, disturbed, KEYS, SHIFT, gain_intervals, gain_predictions
 
 
-def trial(row, data, all_pairs=False):
+def trial(row, data, all_pairs=False, background=False):
     true, held, refs, probes = data
     original = row["ratio"]
     base = [original]*9
     schedules = {"old": base, "first_half": [.5]+base[1:], "first_dark": [0]+base[1:],
                  "last_dark": base[:-1]+[0], "all_dark": [0]*9}
+    if background:
+        schedules = {width: base for width in (1, 100, 10000, 1000000)}
     for key, tol in zip(KEYS, SHIFT):
         args = disturbed(row, key, held, probes, .07, None)
         del args["inputs"]
@@ -23,6 +25,9 @@ def trial(row, data, all_pairs=False):
                 anchors.append((t, y+gain*(ratios[i]-original)*probes[0][key], e))
             config = dict(args, gains=[box]*16, anchor_gains=[box]*9, anchors=anchors,
                           power_ratio=ratios, all_pairs=all_pairs)
+            if background:
+                e = Fraction(row["checks"][key]["error"])
+                config["first_background"] = (e*(37-name), e*(37+name))
             out = gain_intervals(**config)
             pred = gain_predictions(**config, inputs=held)
             record = dict(radius_nm=row["table"]["radius_nm"], scale=row["scale"], fixed=row["fixed"],
@@ -43,13 +48,15 @@ def trial(row, data, all_pairs=False):
                                        uniform=uniform, uniform_wrong=uniform*value < -t,
                                        uniform_covered=bool(abs(z-ref[key]) <= width+tol)))
                 record.update(difference=delta, error=bound, matrix=bool(delta <= bound), checks=checks)
+            if background:
+                record["all_pairs"] = all_pairs
             yield record
 
 
 if __name__ == "__main__":
-    # #1110 comment 8235918667
-    if sys.argv[1:] not in ([], ["--all"]):
-        sys.exit("expected --all or no argument")
+    # #1110 comments 8235918667 and 8236018287
+    if any(a not in ("--all", "--background") for a in sys.argv[1:]):
+        sys.exit("expected --all and/or --background")
     cache = {}
     for line in sys.stdin:
         item = json.loads(line)
@@ -58,5 +65,6 @@ if __name__ == "__main__":
             r, w = (item["table"][k] for k in ("radius_nm", "wavelength_nm"))
             if (r, w) not in cache:
                 cache[r, w] = setup(r, w)
-            for record in trial(item, cache[r, w], all_pairs=bool(sys.argv[1:])):
+            for record in trial(item, cache[r, w], all_pairs="--all" in sys.argv,
+                                background="--background" in sys.argv):
                 print(json.dumps(record, allow_nan=False))

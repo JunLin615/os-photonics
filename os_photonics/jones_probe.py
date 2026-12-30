@@ -325,7 +325,8 @@ def _deltas(readings, errors, times_s, power_ratio, anchors, curvature):
 
 
 def gain_intervals(*, squared_norm, readings, errors, times_s, power_ratio,
-                   anchors, curvature, gains, anchor_gains, gain_offset=(0, 0), all_pairs=False):
+                   anchors, curvature, gains, anchor_gains, gain_offset=(0, 0), all_pairs=False,
+                   first_background=None):
     """Recover a matrix with per-exposure positive signal gain intervals.
 
     Each gain multiplies only the optical term. Each anchor has an
@@ -333,6 +334,7 @@ def gain_intervals(*, squared_norm, readings, errors, times_s, power_ratio,
     A list or tuple specifies one ratio per anchor.
     One common gain_offset is added to every specified gain.
     all_pairs intersects necessary bounds from all bracketing anchors.
+    first_background bounds additive drift at the first full-power probe.
     """
     if isinstance(power_ratio, (list, tuple)):
         ratios = list(map(Fraction, power_ratio))
@@ -396,6 +398,13 @@ def gain_intervals(*, squared_norm, readings, errors, times_s, power_ratio,
             candidates.append(hull(d/g for d in differences for g in denominator))
     if all_pairs:
         info["usable_pairs"] = len(candidates)
+    if first_background is not None:
+        a, b = map(Fraction, first_background)
+        if a > b:
+            raise ValueError("expected ordered background interval")
+        y, e = Fraction(readings[0]), Fraction(errors[0])
+        candidates.append(hull(d/g for d in (y-e-b, y+e-a)
+                               for g in (probes[0][0]+low, probes[0][1]+high)))
     if not candidates:
         return dict(info, status="unresolved")
     zero = intersect(candidates)
