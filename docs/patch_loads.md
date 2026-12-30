@@ -735,3 +735,71 @@ comparison with the original discretization, load law and box.
 各自内界内。按 5% 目标，标称与全族保证均只通过 5/7，1/16 和
 15/16 两例失败。事后把全部十五例共同拟合则不相容，上述七项整数
 加权和即可分离。逐项见证不一定能由同一组系数实现。
+
+## Changing the heat-to-force ratio / 改变热力比
+
+Use `from os_photonics.patch_span import patch_span`, then
+`patch_span(sensitivity=sensor, observations=train, forecast=row)`
+for a single unlabeled load. This operation checks linear dependence
+on the given triangular basis with unrestricted coefficients. Check
+training consistency separately. spanned gives one exact relation
+g = Σ wᵢ Aᵢ between the new and training load rows and the corresponding
+outer interval. Dependent training rows may allow tighter combinations.
+unspanned gives a sparse shift satisfying A δ = 0 and g δ = 1.
+Each node index refers to the sensitivity mesh. heat increments have
+readout units per watt, x, y, z increments per newton. Parse weights
+and increments as rational strings, for instance with fractions.Fraction.
+Scaling the shift preserves every training readout with arbitrary
+change to the new prediction, **before** any coefficient bounds.
+The unit shift can be much larger than a physically plausible change.
+Missing coverage leaves status unresolved. Registration and geometry
+are taken as exact.
+
+### A third wavelength / 第三个波长
+
+Run `OPENBLAS_NUM_THREADS=1 python examples/patch_pumps_check.py`.
+Keep the eight 532 nm calibration strips, the eight-division model,
+unit gain and the 25% box. Add one 450 nm left-half strip. Predict
+the 700 nm left-half response before and after the addition.
+See the [protocol](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8223154310)
+and [frozen ranges](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8223177794).
+
+At each wavelength use normal front s polarization, 0.25 W over
+half the cube and vacuum ports. A synthetic 2 µm film has index
+1+iκ with κ=0.5, 2, 4 at 450, 532, 700 nm respectively. No interpolation
+or measured dispersion is assumed. At each wavelength, film_loads
+agrees with the opaque heat and axial force within 8.45×10⁻¹³
+relative in this run. Use the opaque limit in the transfer model:
+
+    R = κ²/(4+κ²)     Q = P(1−R)     Fz = P(1+R)/c
+
+All 532 nm strips have the same force-to-heat ratio. Arbitrary
+spatial sampling with this ratio cannot separate heat and pressure
+sensitivities. With the additional pump the 700 nm load follows
+from 1.68 times the 532 nm half-strip minus 0.68 times the 450 nm
+half-strip, since both Q and Fz are affine in reflectance. The
+script checks this independently against exact load-row elimination
+and the bounded forecast.
+
+| Training / 训练 | Outer OPD / 光程外界 (pm) | Worst relative error upper estimate / 相对误差上估计 |
+|---|---:|---:|
+| 532 nm | [−29.42104, −27.29917] | 4.285% |
+| +450 nm | [−28.52185, −28.51936] | 0.00676% |
+
+The independent continuum target [−28.52130, −28.51991] pm
+is covered in both cases. The nominal −28.27224 pm and both
+families meet the 5% check. The outer width shrinks by a factor
+of about 856. The synthetic comparison fixes the mechanics and
+spatial shape, omits film stress, and uses no device measurements.
+
+对一个无目标标签的新载荷检查线性张成关系。需另行确认训练相容性。
+若张成，给出有理系数和加权区间。否则返回一组节点灵敏度增量，
+使训练输出不变且新输出增加一个单位。该方向不受原系数盒约束，
+不代表真实器件能实现如此大的扰动。请按有理字符串读取权重和增量。
+
+合成泵浦使用同一正入射功率密度和三个离散折射率。有限薄膜计算先
+核对不透明极限的吸热和轴力。单一波长改变条带宽度仍不能分离热力
+灵敏度。补充 450 nm 左半条带后，700 nm 载荷可由同位置 532 nm
+载荷的 1.68 倍减去 450 nm 的 0.68 倍。冻结后再核对连续留出响应，
+两种训练均满足 5% 判据，预测区间宽度约缩小 856 倍。未计入膜厚
+机械效应、测量误差或实际材料色散不确定度。
