@@ -9,7 +9,7 @@ from .pupil_moments import _inputs,_moment,_report,_rows,_vertices
 from .sector_pupil import _interval,_number
 
 
-def compare(*,source,kind,offsets_nm,mixture_axes,knot_fractions,scale_nm,anchor_nm,
+def _compare(*,slope=None,source,kind,offsets_nm,mixture_axes,knot_fractions,scale_nm,anchor_nm,
             compensation_nm,response_W,frames,risk,stationary,core_only,independent_poisson,
             stable_dark,simultaneous,unsaturated,balanced_gain,fixed_W=0):
     """Predict held shares and test all frames at one common power allocation."""
@@ -23,7 +23,7 @@ def compare(*,source,kind,offsets_nm,mixture_axes,knot_fractions,scale_nm,anchor
     anchor,scale = _number(anchor_nm),_number(scale_nm)
     z = list(map(_number,offsets_nm))
     if (anchor+min(z)<=0 or max(map(abs,z))>scale or scale<=0 or
-            compensation_nm is not None and not 0<_number(compensation_nm)<=anchor+min(z)):
+            slope is None and compensation_nm is not None and not 0<_number(compensation_nm)<=anchor+min(z)):
         raise ValueError("require positive wavelengths and passive compensated efficiencies")
     nodes = [x/scale for x in z]
     def coefficients(row):
@@ -33,11 +33,22 @@ def compare(*,source,kind,offsets_nm,mixture_axes,knot_fractions,scale_nm,anchor
             return next(_rows(offsets_nm,mixture_axes,source=source,scale_nm=scale_nm,
                               limits=[dict(item,order=order)]))[0]
         base = vector(k)
+        if slope is not None:
+            mean = sum(m*_moment(nodes,i,1) for i,m in enumerate(fractions))
+            extra = vector(k+1)
+            def shifted(d):
+                return [(x+d*y)/(1+d*mean) for x,y in zip(base,extra)]
+            center = shifted(sum(slope)/2)
+            # Each coefficient is monotone in d. The fixed knot
+            # powers limit the change of the mixed moment.
+            pad = max(sum(m*max(abs(c[j]-center[j]) for j in (2*i,2*i+1))
+                          for i,m in enumerate(fractions)) for c in map(shifted,slope))
+            return center,pad
         if compensation_nm is not None:
-            return base
+            return base,F(0)
         # Flat total efficiency gives photon rather than power moments.
         denominator = anchor+scale*sum(m*_moment(nodes,i,1) for i,m in enumerate(fractions))
-        return [(anchor*x+scale*y)/denominator for x,y in zip(base,vector(k+1))]
+        return [(anchor*x+scale*y)/denominator for x,y in zip(base,vector(k+1))],F(0)
 
     seen = set()
     fitted,held = [],[]
@@ -52,18 +63,18 @@ def compare(*,source,kind,offsets_nm,mixture_axes,knot_fractions,scale_nm,anchor
         seen.update((key,dark.key))
         net = dark.add(row)
         report["counts"][key] = dark.describe()
-        values = coefficients(row)
+        values,pad = coefficients(row)
         if net:
             a,b = dark.probability(net)
             possible = [(2*p-1)/factor for p in (a,b) for factor in (v,w)]
-            lo,hi = min(possible),max(possible)
+            lo,hi = min(possible)-pad,max(possible)+pad
         else:
             lo,hi = F(1),F(-1)
         cut = values,lo,hi
         if row["split"]=="fit":
             fitted.append(cut)
         else:
-            held.append((key,cut,v,w))
+            held.append((key,cut,v,w,pad))
         rows.append((key,values,net,v,w))
 
     vertices = _vertices(fractions,fitted)
@@ -73,11 +84,14 @@ def compare(*,source,kind,offsets_nm,mixture_axes,knot_fractions,scale_nm,anchor
     def dot(values,point):
         return sum(x*y for x,y in zip(values,point))
     forecasts = []
-    for key,(values,_,_),v,w in held:
+    for key,(values,_,_),v,w,pad in held:
         shares = [(1+c*dot(values,point))/2 for c in (v,w) for point in vertices]
-        forecasts.append(dict(id=key,share=_span(shares)))
+        forecasts.append(dict(id=key,share=_span([max(F(0),min(shares)-pad*w/2),
+                                                  min(F(1),max(shares)+pad*w/2)])))
     joint = _vertices(fractions,fitted+[item[1] for item in held])
     report.update(fit=prediction,holdout=forecasts)
+    if slope is not None and slope[0]!=slope[1]:
+        return dict(report,status="unresolved" if joint else "holdout_mismatch")
     if not joint:
         return dict(report,status="holdout_mismatch")
     point = joint[0]
@@ -95,6 +109,11 @@ def compare(*,source,kind,offsets_nm,mixture_axes,knot_fractions,scale_nm,anchor
             raise ArithmeticError("invalid count witness")
         replay[key] = dict(visibility=str(contrast),share=str(p),brightness=str((low+high)/2))
     return dict(report,status="not_excluded",joint_weights=list(map(str,point)),replay=replay)
+
+
+def compare(**kwargs):
+    """Fit one idealized compensated or flat detector model."""
+    return _compare(slope=None,**kwargs)
 
 
 if __name__=="__main__":
