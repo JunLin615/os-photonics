@@ -1206,3 +1206,28 @@ A separate 0.1-step fraction grid at 11 depths stays inside the bounds.
 每条线的两种光斑响应各自按该线全部功率计算，再按同一组比例合成
 分子和分母。固定配对下超限的 39.84375 nm，在未知配对时存在同厚度
 相反结论。逐段见证不保证所有厚度都由同一个配对达到极值。
+
+### Choose one association / 固定配对的最坏情况
+
+`plate_minimax.minimax` takes the same line pairs and incident marginals
+with a depth interval, panels and optional iteration count. Requires
+SciPy. For a trial share it minimizes the maximum target count minus
+that share times total count on a grid. Use the LP only to suggest
+weights. Recheck the normalized vertex mixture over the full interval
+by bounding pump above and other counts below. Conversely a nonnegative
+weighted sum over depth nodes gives a lower bound on the maximum share
+by dividing weighted pump by weighted total. Minimize that ratio over
+the assignment vertices to bound every mixture. The reported dual
+lists depth in nm and normalized weight. No convergence assumption is
+needed for these bounds, which still omit floating-point rounding.
+
+Run `python examples/plate_minimax.py`. The fixed left assignment
+(0,.5,1) has a worst primary share below .069445 on 500000–500100 nm
+and below .075453 on 499500–500500 nm at 2048 panels. Lower bounds on
+the respective optima are .06944453 and .07544900. The original
+(1,.5,0) counterexample remains. A separate opposite-fringe test needs
+an interior mixture to improve on both extreme assignments.
+
+选择固定左斑比例 (0,.5,1) 时，两段共用厚度范围均可满足 8% 上限。
+这是按已知线功率设计入射关联的结果，不能替代对未知配对的检查。
+独立的深度权重提供下界，固定配对给出全区间上界。
