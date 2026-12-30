@@ -366,6 +366,11 @@ module.exports = {
     "description": "small spheres / 电偶极球簇",
     "guide": "docs/dipoles.md"
   },
+  "radialsphere": {
+    "group": "Scattering / 散射",
+    "description": "Radially graded sphere / 径向渐变球",
+    "guide": "docs/radialsphere.md"
+  },
   "mie": {
     "group": "Scattering / 散射",
     "description": "single sphere / 单球多极散射",

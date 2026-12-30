@@ -391,6 +391,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [convergence](docs/convergence.md) · compare grating grids / 光栅收敛检查
 - [finite](docs/finite.md) · 2D TE/TM volume integral / 二维有限结构体积分
 - [dipoles](docs/dipoles.md) · small spheres / 电偶极球簇
+- [radialsphere](docs/radialsphere.md) · Radially graded sphere / 径向渐变球
 - [mie](docs/mie.md) · single sphere / 单球多极散射
 - [cubereceiver](docs/cubereceiver.md) · Finite coherent receiver for full cubes / 完整立方格远区相干接收
 - [cubewave](docs/cubewave.md) · Galerkin scattering by complete cubes / 完整立方格体积分散射
