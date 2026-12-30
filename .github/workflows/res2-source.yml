@@ -12,36 +12,73 @@ jobs:
     steps:
       - shell: python
         run: |
-          import urllib.request as u, json, io, zipfile,hashlib
-          url="https://zenodo.org/records/6205431/files/zenodo-dataset.zip?download=1"
-          class Remote(io.BytesIO):
-              def read(self,n=-1):
-                  a=self.tell()
-                  b=min(92260386,a+n if n>=0 else 92260386)
-                  if a>=b: return b""
-                  if a>=92260386-131072: return super().read(n)
-                  if not (getattr(self,'low',-1)<=a and b<=getattr(self,'high',-1)):
-                      self.low=a
-                      self.chunk=fetch(a,min(92260386,max(a+1000000,b)))
-                      self.high=a+len(self.chunk)
-                  chunk=self.chunk[a-self.low:b-self.low]
-                  self.seek(a+len(chunk[:n] if n>=0 else chunk))
-                  return chunk[:n] if n>=0 else chunk
-          def fetch(a,b):
-              req=u.Request(url,headers={"Range":f"bytes={a}-{b-1}"})
-              with u.urlopen(req,timeout=20) as f:
-                  print("OUT",f.status,f.headers.get("Content-Range"))
-                  assert f.status==206
-                  return f.read(b-a)
-          remote=Remote()
-          remote.seek(92260386-131072)
-          remote.write(fetch(remote.tell(),92260386))
-          z=zipfile.ZipFile(remote)
+          import urllib.request as u, json
+          def get(url, limit=2000000):
+              with u.urlopen(url,timeout=25) as f:
+                  return f.read(limit)
+          import io,zipfile,hashlib,subprocess,shutil
+          raw=get("https://zenodo.org/api/records/6205431/files/zenodo-dataset.zip/content",92260387)
+          assert hashlib.md5(raw).hexdigest()=="d42f136733be2c9ce7be5924b893904f"
+          z=zipfile.ZipFile(io.BytesIO(raw))
+          """Measured ReS2 sample 5, o1. Credit and limits in docs/res2.md."""
+          from math import isfinite
+          
+          HEADER = b"nm M12 M21 M33 M44 M34 M43"
+          
+          
+          def select(data):
+              import hashlib
+              if hashlib.sha256(data).hexdigest()!="d0829e8971b75d19952972b26315212ac9cdc7e72f3c714fc62c3567059648c4":
+                  raise ValueError("unexpected sample or revision")
+              lines = data.splitlines()
+              labels = lines[1].decode().split("\t")
+              if labels[1:13:2]!=[name+" (30.00°)" for name in HEADER.decode().split()[1:]]:
+                  raise ValueError("unexpected incidence or element order")
+              rows = [HEADER]
+              for line in lines[2:]:
+                  cells = line.split(b"\t")
+                  if 600<=float(cells[0])<=604:
+                      rows.append(b" ".join([cells[0],*cells[1:13:2]]))
+              return b"\n".join(rows)+b"\n"
+          
+          
+          def replay(data):
+              header,*rows = data.splitlines()
+              if header!=HEADER or len(rows)!=5:
+                  raise ValueError("expected five measured rows")
+              for nm,row in enumerate(rows,600):
+                  w,a,b,c,d,e,f = map(float,row.split())
+                  if w!=nm or not all(isfinite(x) for x in (a,b,c,d,e,f)):
+                      raise ValueError("unexpected wavelength or invalid reading")
+                  yield w,a-b,c-d,e+f
+          
+          
+          def extract(path):
+              import hashlib
+              from zipfile import ZipFile
+              raw = path.read_bytes()
+              if hashlib.md5(raw).hexdigest()!="d42f136733be2c9ce7be5924b893904f":
+                  raise ValueError("expected the original Zenodo 6205431 archive")
+              from io import BytesIO
+              with ZipFile(BytesIO(raw)) as archive:
+                  data = archive.read("zenodo-dataset/ReS2/ReS2-data/1-s5-o1-mm.txt")
+              return select(data)
+          
+          
           for n in z.namelist():
               if "plot_mm" in n:
-                  print("OUT",repr(z.read(n)[:1800]))
+                  print("OUT",repr(z.read(n)[:2100]))
               if "ReS2-data/" in n and n.endswith("txt"):
                   d=z.read(n)
                   print("OUT",n,sorted(set(__import__("re").findall(rb"M\d\d",d))),d.count(b"Wavelength"))
                   if b"M13" in d: print("OUT",repr(d.splitlines()[1][:430]))
+          fixture=select(z.read("zenodo-dataset/ReS2/ReS2-data/1-s5-o1-mm.txt"))
+          assert fixture==b"""nm M12 M21 M33 M44 M34 M43
+          600.000000 -0.118507 -0.119546 -0.991623 -0.992363 0.046003 -0.046418
+          601.000000 -0.118210 -0.119510 -0.991506 -0.991989 0.045616 -0.045949
+          602.000000 -0.117925 -0.118895 -0.991838 -0.991766 0.045330 -0.046426
+          603.000000 -0.117376 -0.117496 -0.992220 -0.991611 0.045364 -0.046988
+          604.000000 -0.116897 -0.118181 -0.991528 -0.991236 0.045461 -0.046016
+          """
+          print("OUT",list(replay(fixture)))
           
