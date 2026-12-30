@@ -300,12 +300,14 @@ H=2 stack to the H=1 calculation. It uses the same exterior channel
 ordering, directions, polarization bases and reference planes. It is
 available for all three selection metrics at normal incidence with
 only the zero order propagating in both exteriors, within the existing
-crossedports evaluation limit.
+crossedports evaluation limit. For tilt or more exterior orders, use
+pair_power as described below.
 
 在前述 Python 样例基础上增加一次未经倏逝级筛选的 H=2 全栈求解。
 检查两次计算的外部通道顺序、方向、偏振基和参考面一致。三种选级指标
 均可使用。受 crossedports 工作量限制，仅支持从 H=1 起算，正入射且
-两外侧均只有零级传播的情形。
+两外侧均只有零级传播的情形可比较完整矩阵。斜入射或更多传播级次时，
+使用下述 pair_power 两列对照。
 
 ```python
 request["select"].update(compare_harmonics=2, tolerance=0.004)
@@ -351,3 +353,61 @@ transmission amplitude.
 改为 0.3 和 0.7 mW，容差改为 0.005，保留 H=1 全部八个倏逝级后仍有
 5.621 µW 谐波差异。测试用相位扫描复核两例，并验证均匀半波厚度结构
 反射为零且透射振幅为 −1。
+
+## Tilted and multiple-order receivers / 斜入射与多级次接收
+
+```python
+from os_photonics import solve
+device = dict(wavelength_nm=600, period_nm=720, period_y_nm=420,
+              substrate_n=1.15, angle_deg=4, azimuth_deg=12,
+              layers=[dict(indices=[[2, 1], [1, 1]], thickness_nm=70),
+                      dict(indices=[[1, 2], [1, 1]], thickness_nm=70)])
+front = dict(side="front", m=0, n=0, polarization="p")
+rear = dict(side="rear", m=-1, n=0, polarization="s")
+pair = dict(inputs=[dict(p, power_W=0.0005) for p in (front, rear)],
+            coherence=[0, 0], radius=1)
+select = dict(metric="pair_power", outputs=[rear], pair=pair,
+              compare_harmonics=2, tolerance=0.005)
+s = solve(dict(task="crossedgap", source="synthetic", device=device, select=select,
+               gap_nm=1500, gap_n=1.2, atol=0.001))["result"]["selection"]
+r = s["refinement"]
+print(s["status"], r["status"], r["harmonic"]["worst_W"])
+```
+
+For tilted incidence or multiple exterior orders the H=2 reference
+uses only the two specified incident columns, with every propagating
+output. Each solve uses the same Bloch vector. Back illumination
+reverses the stack and adjusts the angle in the substrate. Incoming and
+outgoing s axes are aligned to the H=1 ports, including the reflected
+p sign for the tangential field convention. The low-support solve must
+already cover every open exterior order and fit the existing budget.
+
+For this path refinement.reference_columns replaces reference_S.
+Its columns array has shape [output port][input 0 or 1][real, imaginary].
+input_indices gives the two port indices in pair order. evaluations
+counts one or two H=2 stack solves. max_power_gain is the larger eigenvalue
+of the two-column Gram matrix. reference_passive applies only to this
+input subspace. No full H=2 reciprocity or passivity assertion follows.
+
+The synthetic example has 12 open exterior channels. Omission of all
+evanescent coupling at H=1 changes the received power by at most 6.53 pW.
+The unfiltered H=1 and H=2 references differ by 8.42 µW, exceeding
+the 5 µW allowance. A separate rear-illumination test checks all output
+coefficients against Fresnel amplitudes and propagation through 150 nm
+of air, including a nonzero p-polarized order.
+
+斜入射或外部多传播级时，H=2 仅计算指定的两个入射列，保留全部开放输出。
+背面照明反转膜序，换算基底内角度，保持布洛赫波矢。对齐 H=1 的输入输出
+s 轴，反射 p 分量按切向场约定换号。H=1 须已覆盖全部对外传播级，原有
+计算量限制仍生效。
+
+此路径返回 refinement.reference_columns，取代完整 reference_S。columns
+依次按输出端口、两路输入、实虚部排列。input_indices 按 pair 顺序给出
+端口号。evaluations 为一或两次 H=2 求解。max_power_gain 为两列格拉姆
+矩阵的最大特征值。reference_passive 仅对该输入子空间有效，未检验完整
+高阶矩阵的互易性或无源性。
+
+合成例有 12 个对外开放通道。H=1 时忽略全部倏逝耦合的接收误差至多
+6.53 pW，未筛选的 H=1 与 H=2 却相差 8.42 µW，超过 5 µW 预算。
+另用背面照明的单界面菲涅耳振幅及 150 nm 空气传播相位核验全部输出
+复系数，包含非零级 p 偏振输入。
