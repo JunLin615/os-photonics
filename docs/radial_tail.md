@@ -469,3 +469,39 @@ model before applying a sign result.
 上述球算术证明限于均匀狭缝。非零斜率或其不确定度不能沿用原证明，
 条件力与权重设计入口均拒绝此类输入。斜率和误差均为零时，共享标记
 不影响结论。
+
+### Testing concrete calibration disks / 具体校准误差盘
+
+Use os_photonics.receiver_witness.replay with the shared-pointing
+study loaded using json.loads(..., parse_float=str), nominal counter
+and irradiance, plus a specific uniform radius, index n, group gains,
+offset_deg, differential_offsets_deg in reading order, amplitude_change
+and common_amplitude_error. Use decimal strings or integers for all
+numeric inputs. The model assumes a uniform slit, quadrature ±i with a
+real common imbalance and zero phase bias.
+
+Let P_i be the prediction including the group gain and both angular
+offsets. The independent relative gain disk of radius d_i becomes
+a disk of radius d_i |P_i|. Together with an independent observation
+disk of radius o_i, these changes can absorb up to d_i |P_i|+o_i
+of residual in any direction. Thus slack for this specific candidate
+is error−margin+o_i+d_i |P_i|−|P_i−y_i|. All lower endpoints must
+be nonnegative for compatibility. A negative upper endpoint excludes
+this candidate. If neither condition holds the result is unresolved.
+Exclusion does not extend to other choices of the offsets or gains.
+
+Run `python -I benchmarks/receiver_proposal.py` with SciPy to generate
+local proposals and `python -I benchmarks/receiver_witness.py` with
+python-flint to check the stored decimals. The
+[post hoc search](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8223736107)
+fixes a=−0.0001. The optimizer uses an extra 1e−9 amplitude reserve.
+The original budgets are used in the replay. Without observation
+or differential errors the compatible proposed force is
+−3.75826201e−24 ± 3.55e−33 N. With the allowed errors the compatible
+proposal gives −1.48473340e−24 ± 5.15e−33 N. Neither is a positive
+witness. A local optimum cannot rule one out.
+
+固定反向电场振幅偏移 −0.0001，单独逐路指向误差显式给出。独立相对
+增益盘和观测误差盘的半径相加可严格消去这两项。两种误差预算下的
+局部候选均满足振幅限制，但力均负，未找到正力见证。该判别只对
+指定候选有效，搜索未找到不能证明不存在。
