@@ -531,3 +531,37 @@ and eight subcells give 4.33203×10⁻²⁴ N.
 产生的力。沿 z 移动四分之一波长后力变号，在八分之一波长处为零。
 两束消光贡献要按传播方向分别计入，不能把它们当作独立功率相加。
 相位参考在坐标原点，未对热运动、时间漂移或支撑受力建模。
+
+### Force conditional on absorption / 吸收读数约束下的受力
+
+Run `python examples/standing.py` or pass JSON to
+`python -m os_photonics.standing`. Use source and a cubewave device
+with force irradiance but no counter. Give the signed unit force
+projection axis, ratio of backward to forward **irradiance**, visibility
+(maximum modulus of the mean relative phasor, default one) and optional
+heat_interval_W, an absolute absorbed power interval in watts.
+The waves have the same fixed laboratory polarization. Their powers
+are constant. Only relative phase varies across realizations. A heat
+reading requires a calibrated link to this same absorption and exposure.
+
+Each power or force projection is affine in Re γ and Im γ, where γ
+is the phase ensemble mean. Four quadrature phases starting at π/4
+recover [constant,real coefficient,imaginary coefficient]. Use the
+same γ in both. Rotate coordinates on the coherence disk to align
+the first with absorption. Clip the unconstrained extremizer in that
+coordinate and take the appropriate sign on the circle. A 1e−12
+relative roundoff guard expands the observation interval. The returned
+coherence is a mean phasor. For modulus below one, realize it as a
+mixture of phases, without changing either beam's power.
+
+For the centered synthetic absorbing cell the heat law is A₀(1+Re γ)
+and axial force is F₀ Im γ. The example independently replays both
+endpoints using the field solver and tests half visibility with a
+two-phase ensemble. Computed limits concern this discretized model.
+Resolve mesh, angular accuracy and phase statistics separately.
+
+中心吸收格在相位相差 ±π/2 时吸收同为 6.96268×10⁻¹⁷ W，但轴向力
+分别为 ±4.30574×10⁻²⁴ N。读数介于 1.8 和 1.9 倍基准吸收时，
+受力绝对值至多为峰值的 60%，仍不能判定方向。若平均相量的模
+最多为 0.5，该读数与模型不相容。假定光学吸收与共同曝光一致，
+未把实际温度直接当作吸收功率。
