@@ -97,3 +97,35 @@ if __name__ == "__main__":
         assert "Incompatible" in str(error)
     else:
         raise AssertionError("marginals incompatible with allowed pairs")
+
+    # Synthetic monitor with independently known common ray registration.
+    def condition(case, interval):
+        monitor = dict(source="synthetic synchronized line", quantity="T",
+                       wavelength_nm=560, range=interval)
+        data = solve(dict(case,transport=dict(coupling,monitor=monitor)))
+        return data["result"]["scenarios"][0]["transport"]["conditioned"]
+
+    observed = condition(study,[.29,.30])
+    assert observed["status"] == "bounded"
+    assert observed["target_range"][1] < .054
+    assert condition(study,[.39,.40])["status"] == "incompatible"
+    print("560 nm monitor", observed)
+    band = [.25,.255]
+    observed = condition(test,band)
+    # Extreme points of the unconstrained 4x4 assignment polytope project
+    # to a polygon. Enumerate every chord crossing either monitor edge.
+    def projected(matrix,order):
+        return sum(matrix[i][j] for i,j in zip(ids,order))/4
+
+    hull = [(projected(observed["monitor_response"],order), y)
+            for order,y in zip(permutations(ids),possibilities)]
+    values = [y for x,y in hull if band[0] <= x <= band[1]]
+    for x,y in hull:
+        for u,v in hull:
+            for edge in band:
+                if x < edge < u:
+                    values.append(y+(v-y)*(edge-x)/(u-x))
+    for endpoint,goal in [("minimum",min(values)),("maximum",max(values))]:
+        point = observed[endpoint]
+        assert abs(point["y"]-goal)<1e-10 and abs(point["dual"]-goal)<1e-10
+        assert band[0]-1e-12 <= point["x"] <= band[1]+1e-12

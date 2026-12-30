@@ -67,7 +67,7 @@ function minimize(C,p,q,allowed,sign) {
   return {value,flow,residual,dual:sign*dual,sites:u.map(a=>sign*a),rays:v.map(a=>sign*a)}
 }
 
-module.exports=function transport({source,quantity,allowed},p,q,C) {
+module.exports=function transport({source,quantity,allowed,monitor},p,q,C,M) {
   check(typeof source==='string'&&source.trim()&&['R','T','A'].includes(quantity),
     'Specify transport source and quantity')
   check([...p,...q].every(x=>x>1e-12),'Unresolved marginal fraction')
@@ -76,6 +76,9 @@ module.exports=function transport({source,quantity,allowed},p,q,C) {
     Array.isArray(row)&&row.length===q.length&&row.some(Boolean)&&row.every(a=>typeof a==='boolean'))&&
     q.every((_,j)=>support.some(r=>r[j])),'Invalid transport support')
   const minimum=minimize(C,p,q,support,1),maximum=minimize(C,p,q,support,-1)
-  return {source,quantity,site_fractions:p,ray_fractions:q,response:C,minimum,maximum,
+  const result={source,quantity,site_fractions:p,ray_fractions:q,response:C,minimum,maximum,
     range:[Math.max(0,minimum.dual-1e-10),Math.min(1,maximum.dual+1e-10)]}
+  if(monitor!==undefined) result.conditioned=require('./raycondition.cjs')(
+    monitor,M,C,result,(cost,sign)=>minimize(cost,p,q,support,sign))
+  return result
 }

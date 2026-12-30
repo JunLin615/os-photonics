@@ -85,7 +85,15 @@ module.exports = function tolerance(input) {
     for(const {wavelength_nm,angle_deg,polarization,weight,coherence=input.coherence} of rows) {
       const value=run({...stack,wavelength_nm,angle_deg,polarization,coherence})
       check(Math.abs(value.balance_error)<1e-8,'Power imbalance')
-      if(record) record.push(value[input.transport.quantity])
+      if(record) {
+        record.values.push(value[input.transport.quantity])
+        const m=input.transport.monitor
+        if(m!==undefined) {
+          const probe=run({...stack,wavelength_nm:m.wavelength_nm,angle_deg,polarization,coherence})
+          check(Math.abs(probe.balance_error)<1e-8,'Monitor imbalance')
+          record.probe.push(probe[m.quantity])
+        }
+      }
       for(const k of channels) mean[k]+=value[k]*(weight/totalWeight)
     }
     return mean
@@ -140,7 +148,7 @@ module.exports = function tolerance(input) {
     const shared = offsets(s)
     const {points=[{x_mm:0,y_mm:0}]} = s
     check(Array.isArray(points) && points.length>0, 'Expected nonempty points')
-    const matrix=input.transport?points.map(()=>[]):null
+    const matrix=input.transport?points.map(()=>({values:[],probe:[]})):null
     const samples = points.map((p,i) => {
       const {x_mm,y_mm,weight=1} = p
       check([x_mm,y_mm,weight].every(Number.isFinite) && weight>0, 'Invalid coordinate or weight')
@@ -157,7 +165,7 @@ module.exports = function tolerance(input) {
     const area=input.footprint===undefined?{}:{
       footprint:require('./batchfootprint.cjs')(input,layers,rows,totalWeight,samples,power_atol)}
     if(matrix) area.transport=require('./raytransport.cjs')(input.transport,
-      samples.map(p=>p.weight/total),rows.map(r=>r.weight/totalWeight),matrix)
+      samples.map(p=>p.weight/total),rows.map(r=>r.weight/totalWeight),matrix.map(r=>r.values),matrix.map(r=>r.probe))
     return {...area,id:s.id,mean,minimum,maximum,pass_fraction,pass:samples.every(p => p.pass),samples}
   })
   let challenges
