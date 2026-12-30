@@ -426,3 +426,28 @@ in 63 and 83 respectively.
 原高档从 94 提至 119/160 已决。新留出把两线暗偏差改成同向，高档
 111/160 已决，错设零暗同步时 115 帧至少一项符号出错，其中 83 帧
 同反号关系出错。10 ppm 两组高档均仅判定 32 帧。仅限合成数据。
+
+### Spectral second moment / 光谱二阶矩
+
+Pass `rms_nm` to line_band.averages for two further bounds. With
+t=x/w and u=E[t²], coupled_N uses only 0≤u≤1 and rms_N also uses
+u≤(rms_nm/w)². This is RMS deviation about the specified central
+wavelength. A standard deviation about an unknown mean cannot replace it.
+
+Use E[T₂]=2u−1. Expand T₃ as −3t+4t³ and also as t−4t(1−t²).
+The last terms average to at most 4u and 4(1−u) in magnitude.
+For each expansion both signed bounds are affine in u, so evaluate
+both ends of its interval and intersect the resulting envelopes.
+Orders four and above keep their original bounds.
+
+Run `python -I benchmarks/line_moments.py` for the
+[registered synthetic comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8231884655).
+Coupling moments alone increases opposite signs from 8 to 12 of 16
+cases. With rms_nm=".025" the same four 6 rad/nm holdouts remain
+unresolved. Moving three quarters of power from endpoints into the
+center changes all eight shifted-centroid holdout examples from same
+to opposite. Other distributions may give different signs.
+
+二三阶矩共用同一功率谱，反号从 8/16 增至 12/16。绕 532 nm 的均方根
+宽度限制在 0.025 nm，四项留出仍未决。把两端总权重从 1 降到 1/4，
+其余放中心并保持质心偏移，八项留出示例均从同号转为反号。

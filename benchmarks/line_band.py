@@ -26,7 +26,7 @@ def control(args, offset):
     return enclose(**inputs)["force_N"]
 
 
-def rows():
+def rows(rms_nm=None):
     path = Path(__file__).resolve().parents[1]/"examples/isopower.json"
     for i, pair in enumerate(json.loads(path.read_text())):
         for dispersive in (False, True):
@@ -35,6 +35,8 @@ def rows():
                           edge_per_nm=["-.00015", "-.00001"] if dispersive else [0, 0],
                           offset_rad=".1", slopes_rad_nm=[0, 2, -2, 6], count=16)
             del config["counter"]
+            if rms_nm is not None:
+                config["rms_nm"] = rms_nm
             inputs = [dict(config, **model) for model in pair["models"]]
             bounds = [averages(**args) for args in inputs]
             offsets = ["-.05", "0", ".05"]
