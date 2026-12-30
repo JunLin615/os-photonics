@@ -449,3 +449,39 @@ no reason to prefer a coarse mesh for an actual instrument.
 固定几何和边界层物理宽度，分别检查原相位下的吸收变化和再拟合后的孔径读数。
 合成读数来自粗网格，细网格重拟合能匹配前两项却未通过第三项。这个对照说明
 模型误差可能被拟合参数吸收，不能用合成留出结果断言实际器件应选粗网格。
+
+### Shared incident monitor / 同一曝光的入射功率校准
+
+```python
+from os_photonics.opposed import efficiency
+monitor = dict(source="synthetic total incident monitor",value_W=.001,
+               error_W=1e-7,saturated=False)
+print(efficiency(packet, observations, "absorbed_W", monitor))
+```
+
+Use simultaneous, linear, dark-corrected powers with positive lower
+limits. The monitor measures total incoming watts. Both pupils scale
+together with a fixed relative intensity. The moment must describe
+the same exposure for all channels (power weighted if needed).
+A saturated reading or one consistent with zero leaves this routine
+unresolved. Separate channel drift and unknown pupil imbalance require
+additional modelling.
+
+Write t = nominal incident watts / actual incident watts. For each
+affine nominal prediction P and reading v ± e, the permissible t lies
+between P/(v+e) and P/(v−e). Require every lower limit to be below
+every upper limit, including those from the incident monitor. These
+are linear constraints on the same phase disk. Project the nominal
+response and divide by nominal incident power to obtain **fraction**.
+The two incident_W values are witnesses at the extrema, not a power
+interval. Numerical padding and the precision cautions above apply.
+
+In the previous example ±100 ppm on 1 mW widens the two-reading
+absorption fraction to approximately 0.001024–0.001227. With the
+withheld aperture included, both meshes now admit a fit. Tightening
+the monitor to ±10 ppm excludes the finer mesh for this synthetic
+dataset. This conclusion remains conditional on the discrete responses.
+
+同一次曝光共用一个入射功率，把每路给出的功率比上下限两两比较，再求吸收率范围。
+两个端点分别返回能解释读数的入射功率。示例中校准误差从 10 ppm 放宽到 100 ppm
+会改变第三路留出能否排除细网格的结论。两束的相对强度必须已知且保持不变。

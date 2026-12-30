@@ -2034,3 +2034,36 @@ third = dict(source="synthetic withheld aperture",channel="collected_W",
 assert predict(packet,observed+[third],"absorbed_W")["status"]=="compatible"
 assert predict(refined,observed+[third],"absorbed_W")["status"]=="inconsistent"
 print("Spatial comparison W",same["change_W"],refit["range_W"],third["value_W"])
+
+
+from os_photonics.opposed import efficiency
+
+monitor = dict(source="synthetic incident monitor",value_W=.001,error_W=1e-7,saturated=False)
+fit = efficiency(packet,observed,"absorbed_W",monitor)
+# At each corner invert both outgoing readings and the incident monitor.
+# All eight solutions lie inside the disk. The fraction is multi-affine
+# in reciprocal incident power and in the two outgoing readings.
+corners = []
+for scale in (.9999,1.0001):
+    for p in (-1,1):
+        for q in (-1,1):
+            f = (observed[0]["value_W"]+p*1e-9)/scale-packet["forward_W"][0]
+            b = (observed[1]["value_W"]+q*1e-9)/scale-packet["backward_W"][0]
+            det = bx*cy-by*cx
+            x,y = (cy*f-by*b)/det,(bx*b-cx*f)/det
+            assert math.hypot(x,y)<1
+            corners.append(average_opposed(packet,[x,y],source="corner")["absorbed_W"]/.001)
+assert max(abs(a-b) for a,b in zip(fit["fraction"],[min(corners),max(corners)]))<1e-12
+held = observed+[third]
+for model in (packet,refined):
+    ans = efficiency(model,held,"absorbed_W",monitor)
+    for moment,w in zip(ans["moments"],ans["incident_W"]):
+        check = average_opposed(model,moment,source="witness")
+        assert abs(w-.001)<=1e-7+1e-15
+        for obs,k in zip(held,["forward_out_W","backward_out_W","collected_W"]):
+            assert abs(check[k]*w/.001-obs["value_W"])<1.00001e-9
+assert efficiency(refined,held,"absorbed_W",dict(monitor,error_W=1e-8))["status"]=="inconsistent"
+assert efficiency(packet,held,"absorbed_W",dict(monitor,value_W=0))["status"]=="unresolved"
+conflict = [observed[0],dict(observed[0],value_W=observed[0]["value_W"]+5e-9)]
+assert efficiency(packet,conflict,"absorbed_W",monitor)["status"]=="inconsistent"
+print("Shared monitor fractions",fit["fraction"],ans["fraction"],ans["incident_W"])
