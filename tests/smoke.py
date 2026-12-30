@@ -314,12 +314,15 @@ assert beam_strip(2,2)["reflected_W"][0] > .16
 assert beam_strip(2,2)["on_passing_area_W"][1] < 1e-8
 print("Gaussian registration", beam_strip(0,.05))
 
-def split_strip(radius=.5,**changes):
+def split_strip(radius=.5,slit=None,**changes):
     sensor = dict(axis="x",source="synthetic pickup",edges_mm=[-.3,0,.3],
                   left_e=[9999,10001],right_e=[9999,10001],saturated=False,simultaneous=True)
     sensor.update(changes)
-    return batch_area(gaussian=dict(center_x_mm=[0,.05],center_y_mm=[0,0],
-                      radius_mm=[radius,.001],power_W=1,split_sensor=sensor))["gaussian"]
+    beam = dict(center_x_mm=[0,.05],center_y_mm=[0,0],
+                radius_mm=[radius,.001],power_W=1,split_sensor=sensor)
+    if slit is not None:
+        beam["slit_sensor"]=slit
+    return batch_area(gaussian=beam)["gaussian"]
 
 balanced = split_strip()
 xlo,xhi = balanced["registration"]["center_mm"]
@@ -355,6 +358,21 @@ def aperture(r):
 assert max(aperture(1),aperture(5))+.02 < aperture(sqrt(6/log(2)))
 assert abs(outside["intercepted_W"][1]-aperture(sqrt(6/log(2))))<1e-11
 print("Variable beam radii",uncertain,narrow,wide)
+
+slit_control = dict(axis="x",source="synthetic aperture",edges_mm=[-.25,.25],
+                    incident_fraction=[.68268,.68270],simultaneous=True,saturated=False)
+resolved = split_strip([.46,.54],slit_control)
+r0,r1 = resolved["width_readout"]["radius_mm"]
+assert .49998<r0<=.5<=r1<.50002 and resolved["reflected_W"][1]<.010
+assert erf(sqrt(2)*.25/.54)<.68268<erf(sqrt(2)*.25/.5)<.68270
+for bad in [dict(saturated=True),dict(incident_fraction=[.1,.2]),dict(edges_mm=[.1,.3])]:
+    try:
+        split_strip([.46,.54],dict(slit_control,**bad))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid slit accepted")
+print("Width monitor",resolved)
 
 # Synthetic replacement indices. Back-propagate the exit fields through
 # characteristic matrices and compare the net flux drop in the rear film.
