@@ -4,7 +4,7 @@ import numpy as np
 
 
 def exclude(*, incident, outgoing, input_radius, output_radius, modes, margin,
-            frequency_Hz=None, slope_per_Hz=0., local_pairs=False):
+            frequency_Hz=None, slope_per_Hz=0., local_pairs=False, hidden_input=None):
     """Columns are drives. Each (input,output) mode has a real coefficient in [-1,1]."""
     x, y = np.asarray(incident, complex), np.asarray(outgoing, complex)
     a, b = np.asarray(input_radius, float), np.asarray(output_radius, float)
@@ -12,6 +12,11 @@ def exclude(*, incident, outgoing, input_radius, output_radius, modes, margin,
             or a.shape != (x.shape[1],) or a.shape != b.shape or np.any(a < 0) or np.any(b < 0)
             or not all(np.isfinite(v).all() for v in (x, y, a, b)) or not 0 <= margin < np.inf):
         raise ValueError("invalid waves, uncertainty or numerical margin")
+    hidden = None
+    if hidden_input is not None:
+        hidden = np.asarray(hidden_input, float)
+        if hidden.shape != a.shape or not np.all((hidden >= 0) & (hidden < np.inf)):
+            raise ValueError("expected an unseen orthogonal input norm bound per drive")
     varying = frequency_Hz is not None
     if not 0 <= slope_per_Hz < np.inf or (slope_per_Hz and not varying):
         raise ValueError("expected nonnegative slope and corresponding frequency data")
@@ -40,6 +45,9 @@ def exclude(*, incident, outgoing, input_radius, output_radius, modes, margin,
             dx = np.array([u for u, v in shifts])
             sizes = np.column_stack([np.linalg.norm(x[:, j]+signs@dx[:, :, j], axis=1)
                                      for j in range(len(a))])
+        if hidden is not None:
+            sizes = np.hypot(sizes, hidden)
+
     def candidates():
         yield from vectors.T
         yield from vh.conj()
@@ -59,12 +67,13 @@ def exclude(*, incident, outgoing, input_radius, output_radius, modes, margin,
         if norm == 0:
             continue
         axis = v/norm
-        raw = norm-np.linalg.norm(u)
+        missing = 0. if hidden is None else hidden@abs(z)
+        raw = norm-np.hypot(np.linalg.norm(u), missing)
         values = np.array([raw])
         if shifts:
             inputs = np.array([dx@z for dx, dy in shifts])
             projected = np.array([np.vdot(axis, dy@z).real for dx, dy in shifts])
-            values = norm+signs@projected-np.linalg.norm(u+signs@inputs, axis=1)
+            values = norm+signs@projected-np.hypot(np.linalg.norm(u+signs@inputs, axis=1), missing)
         independent = (a+b)@abs(z)
         if varying:
             # For any single fixed anchor the margin is concave in the
