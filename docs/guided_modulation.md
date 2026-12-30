@@ -5639,3 +5639,52 @@ The prior phase calculation there still gives a finite limit.
 逐步提高下限。0.04 F0 从谷至峰已经足够，0.05 F0 延长到
 峰后 1/16 周期也足够。0.08 F0 阶梯法未决，保留原相位法的排除。
 均未覆盖浮点舍入或实测。
+
+### Rounded input arithmetic / 舍入覆盖
+
+[Protocol E](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8234334290).
+Install python-flint (tested with 0.9.0) and run
+`python -I examples/guided_ramp_arb.py`. For separate optical
+controls run `python -I tests/guided_ramp_arb.py` with NumPy too.
+This comparison uses decimal strings or integers in Arb and Acb
+for the synthetic 532 nm case only. It uses the single mode
+λτ = 1.2 and a **uniform** lower rise across the film. The earlier
+binary floating point results retain their original limitations.
+
+For a lower rise L in kelvin, center the refractive index N at
+rise (L+20)/2 and let δ be the maximum index deviation. Write
+b = 2π·101/532 and w = bN. For exterior index p, the fundamental
+solution into the film from the respective face is
+v(z) = cos(wz) − i(p/N)sin(wz) in fractional depth z.
+Its exponential expansion bounds both |v| and |v′/w| by
+B(p) = (|1−p/N| + |1+p/N|)exp(Im w)/2.
+With v from the rear, set W = |ibv(1)−v′(1)|.
+The Green kernel of the homogeneous reference gives an operator
+norm bound κ = b²B(1)B(1.52)δ(2|N|+δ)/W.
+Require κ < 1. At each cell center subtract
+B(1.52)[κ/(1−κ)+|w|/(2n)] from |v| for index and depth
+uncertainty. Clamp at zero and scale by 2b/W for the field
+lower bound. Use Re N_actual ≥ 2.04 and Im N_actual ≥ .08+.004L.
+The internal cell order here starts at the substrate.
+
+For each guaranteed source increment, the minimum DC film rise per
+watt is at least 110 K/W. Its front rise is at most 110 K/W plus
+the full film resistance per watt. Apply the positive mode comparison
+above to this latter bound. Keep lower endpoints after summing
+increment responses. Require a comparison rise above 20.00001 K.
+Such a value contradicts staying in range. It is **not** a physical
+temperature prediction. Times are from the trough or plateau start.
+
+Both 96 and 160 bits give 9/16 frequencies excluded at 64 cells
+and 11/16 at 256 cells, with 30/80 and 38/80 individual ramps.
+At 256 cells the held .0125, .0225, .0325 F0 admit exclusions,
+.0425 F0 remains unresolved alongside .04, .045, .05 and .08 F0.
+The 800 mW plateau takes 17 and 15 steps respectively, giving
+upper limits of 213.328 and 188.230 µs rounded up. No uncertainty
+in the physical parameters is included.
+
+按合成十进数输入，以 Arb 和 Acb 单独包住计算舍入。均匀温升
+下界和单个正余弦上解更保守。96 和 160 位的退出步数相同，
+64 段排除 9/16 频率，256 段排除 11/16。细档四项新增留出中
+0.0425 F0 未决，0.04 F0 也仍未决。800 mW 平台的细档上限
+188.230 µs。没有给原浮点算法补上舍入保证，未计材料或测量误差。
