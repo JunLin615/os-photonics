@@ -1,6 +1,6 @@
 """Build and replay a finite glass-pupil power operator (standard library)."""
 from copy import deepcopy
-from math import isfinite, radians, sqrt
+from math import isfinite, radians, sqrt, sin, cos, pi
 
 FORMAT = "os-photonics/glass-pupil-power"
 TOL = 1e-8
@@ -245,6 +245,12 @@ def constrain(model, request):
                 and (name in combinations or l >= 0)):
             raise ValueError("expected hard power interval")
         base,x,y = response[reading["channel"]]
+        phase = reading.get("phase_rad",0)
+        if not (type(phase) in (int,float) and abs(phase)<=2*pi):
+            raise ValueError("expected a known relative phase in [-2pi,2pi]")
+        # The higher-index coefficient is multiplied by exp(+i phase).
+        # Rotate the constraint back into the common, unstepped disk.
+        x,y = x*cos(phase)+y*sin(phase),y*cos(phase)-x*sin(phase)
         length = abs(complex(x,y))
         for a,b,c in [(x,y,h/total-base),(-x,-y,base-l/total)]:
             if c < -length-1e-13:
@@ -349,7 +355,8 @@ def register(model, request):
                     continue
                 name = f"window_{len(readings)}"
                 readouts[name] = {f"glass_{r}":1 for r in range(l,h)}
-                readings.append(dict(channel=name,range_W=[L,U],saturated=False))
+                readings.append(dict(channel=name,range_W=[L,U],saturated=False,
+                                     phase_rad=w.get("phase_rad",0)))
         return constrain(model,dict(common,readouts=readouts,readings=readings))
 
     cells,witnesses,excluded = [],[],[]

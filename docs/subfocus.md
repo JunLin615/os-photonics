@@ -396,3 +396,20 @@ If the resulting right side is below −hypot(a,b), no correlation in
 the unit disk can satisfy the joint readings. A single impossible plane
 can still exclude a cell directly. Absence of a proof preserves the
 unconstrained outer bound.
+
+### Phase diversity / 相移复测
+
+For `constrain` readings or `register` windows, `phase_rad` defaults to
+zero. It is an exactly known phase step in [−2π,2π] on the higher-index
+populated input. The multiplying field phasor is exp(+i phase_rad).
+All records share the same initial correlation, incident powers and
+receiver position. Rotate each linear constraint back before intersecting
+the disk. Outputs and witnesses refer to the original **unstepped** state.
+No unknown step error, motion or source drift is fitted.
+
+再用两个暗窗曝光一次，去掉亮区参考窗。第二次给高序号入射区
+加 π/2，相干系数由 0.6+0.3i 转到 −0.3+0.6i。读数变为
+40.985953 和 19.642134 nW。仍按各 ±0.2 nW 和同一 ±0.0002°
+安装偏移，原始吸收外界约 101.703–103.152 nW。若把相移记成
+−π/2，四个读数联合不相容。用 `python benchmarks/open_plate.py`
+复算，两个方向的符号由显式改变输入场的独立回放检查。
