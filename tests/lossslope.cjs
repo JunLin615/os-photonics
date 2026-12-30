@@ -25,3 +25,25 @@ const targets=[{id:'T',quantity:'T',limit:.8,direction:'max',weight:1,reduction:
 const request={...example.refine,stack,targets,scenarios:[{id:'thick',relative:.01}]}
 const result=refine(request)
 check(result.quantized.training.binding.score>result.initial.binding.score+.005)
+
+
+// Extremely weak heater. Check the derivative of the adjacent lossless
+// spacer as well as the film carrying dissipation.
+for(const polarization of ["s","p"]){
+  const sample={wavelength_nm:600,angle_deg:0,polarization}
+  const weak={substrate_n:1,layers:[{n:[1,1e-18]}]}
+  const direct=compile(weak,sample,"A")([600])
+  check(Math.abs(direct.value/(4*Math.PI*1e-18)-1)<1e-12)
+  check(Math.abs(direct.gradient[0]*600/direct.value-1)<1e-12)
+  const cavity={substrate_n:1.6,layers:[{n:1.9},{n:[1.3,1e-18]},{n:2.2}]}
+  sample.angle_deg=37
+  const d=[45,78,24]
+  const answer=compile(cavity,sample,"A")(d)
+  const at=(i,h)=>film({...cavity,...sample,layers:cavity.layers.map((l,j)=>
+    ({...l,thickness_nm:d[j]+(i===j?h:0)}))}).A
+  check(Math.abs(answer.value/at(0,0)-1)<1e-12)
+  answer.gradient.forEach((v,i)=>{
+    const numeric=(at(i,.001)-at(i,-.001))/.002
+    check(Math.abs(v-numeric)<1e-9*answer.value/100)
+  })
+}

@@ -72,8 +72,17 @@ r,t, write z=p²r, D=1+az. The new amplitudes are (a+z)/D and (1+a)pt/D.
 Differentiate p using i k_z p, retain the local complex derivatives, then
 carry two adjoints from the incident side. For a power |u|² use 2 conjugate(u)
 and take the real part after the chain rule. Transmission includes the
-admittance ratio. Differentiate A=1−R−T. The ordinary film audit instead
-sums flux differences across the layers. No division by the total reflection
+admittance ratio. For finite layers differentiate the integrated electric
+dissipation from [film](film.md) directly. For unit incident field
+at the current interface, let u be the forward entrance factor,
+p the one-way propagation factor and r the downstream reflection.
+The loss recursion is |u|² times the sum of the layer integral
+with incident fields (1,p r) and |p|² times downstream loss.
+Carry the adjoints of downstream reflection and real loss, including
+the variation of u and both layer entrance fields. Divide by the
+external incident admittance once. Even transparent spacers can
+alter heating of adjacent layers. This avoids computing A and
+its derivatives by subtracting nearly equal outgoing powers. No division by the total reflection
 or transmission is necessary. Exact cutoff remains unsupported.
 
 See `node tests/lossslope.cjs` and `python tests/smoke.py`. Starting with
@@ -152,3 +161,8 @@ corner. Check continuous parameter ranges independently.
 示例对 ±4 nm 偏差检查全部 16 个角点。第一轮从灵敏度找到 [+4,−4,−4,−4] nm，
 追加后再次优化并按 0.25 nm 取整。全部角点复核仍不能排除内部极值。
 分数是最小加权余量，不能解读成透射率或批次良率。
+
+弱吸收时，有限层的吸收梯度直接对层内耗散积分和递推场求导。即使某层无损，
+改变其厚度也可能改变其他膜层的吸收。单层近似真空、正入射、消光系数
+1e−18、波长和厚度均为 600 nm 时，合成吸收对厚度的导数约为
+2.0944e−20 /nm。上述数值对照限于单侧入射有限膜系，不涉及背面部分相干模型。
