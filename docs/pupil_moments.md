@@ -850,3 +850,43 @@ targets. None of the six fitted ranges resolves the sign.
 合成试验冻结正余量见证，枚举 256 个图案核实最大份额差 .00047843。
 两基态均为外侧结点 −1、内侧 +1。百亿计数时区间为 [−49.54,13.19] µW，
 六例新留出均覆盖，仍无一判号。
+
+### Matching a signed optical response / 匹配带符号光学响应
+
+```sh
+python benchmarks/pupil_contrast.py --matched --design | python -I -m os_photonics.pupil_contrast --match
+python benchmarks/pupil_contrast.py --matched
+```
+
+pupil_contrast.match replaces the two points in select with a
+nonzero response_W vector. Set an optional absolute contrast limit
+in (0,1]. Use one common scale for all channels. The core response
+matrix integrates products of adjacent hats against the positive
+detector weight and divides each row by its hat area. Solve for
+the contrasts with rational arithmetic. For each outside band use
+its signed response divided by its positive normalized photon total.
+Set the largest magnitude to limit. The resulting differential
+numerator before visibility equals scale_per_W times signed power,
+up to rounding_W in equivalent watts. This estimate covers command
+rounding only. Feed the returned floating values back to the meter.
+For finite bands with constant contrast, repeat each returned
+outside_contrast across all of that band's knots.
+
+match 将 select 的两组功率换成非零余量向量。可给对比度绝对上限
+limit，取值 (0,1]。逐行积分两个三角基和正探测权重的乘积，再除以
+对应基面积，以有理数求解对比度。各带外余量除以该带归一化光子总量。
+全通道统一缩放至最大幅值为 limit。施加可见度前，差分分子与带符号
+功率成正比。rounding_W 仅估算指令舍入，实际反演使用舍入后数值。
+有限带中若对比度恒定，将该带对比度逐结点重复。
+
+In the [synthetic retest](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227690877)
+one of nine settings resolves the positive margin. Full matching
+at 10¹² expected total counts per extra frame gives [6.439,13.189]
+µW. Both lower counts and all endpoint and core-only controls
+span zero. The red contrast reaches +1. This assumes perfectly
+calibrated spectral responses, balanced gain and unsaturated
+Poisson counts. It provides no detector feasibility evidence.
+九组合成补测仅一组判正。全匹配且每个新增帧期望总计数 10¹² 时为
+[6.439,13.189] µW。两档低计数和全部端点、仅带内对照均跨零。
+红线对比度达到 +1，假定响应精确标定、增益平衡、计数泊松且不饱和。
+未证实实际探测器能满足这些条件。

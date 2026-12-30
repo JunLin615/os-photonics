@@ -35,3 +35,19 @@ for row in contrast["frames"]:
     row.update(component="contrast",contrast=[1,-1,1,-1])
 assert compare(**meter)==compare(**contrast)
 print("Complementary analyzer checks passed")
+
+from os_photonics.pupil_contrast import match
+unit = dict(offsets_nm=[-4,8],scale_nm=8,mixture_axes=axes,slope=0,curvature=0)
+ideal = match(**unit,response_W=[2,-2,2,-2,1],outside_totals=["1/2"],limit=.5)
+assert ideal["contrast"]==[.5,-.5,.5,-.5] and ideal["outside_contrast"]==[.5]
+assert F(ideal["scale_per_W"])==F(1,4) and ideal["rounding_W"]==0
+# Analytic linear interpolation solution on two hats.
+ramp = match(**unit,response_W=[0,0,1,-1])
+assert ramp["contrast"]==[-.5,.5,1,-1] and F(ramp["scale_per_W"])==F(1,2)
+for issue in (dict(response_W=[0]*4),dict(limit=1.1),dict(outside_totals=[0])):
+    try:
+        match(**dict(dict(unit,response_W=[1]*4),**issue))
+    except ValueError:
+        continue
+    raise AssertionError(issue)
+print("Power-matched analyzer checked")
