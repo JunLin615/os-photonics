@@ -1,9 +1,10 @@
 """Linear and quadratic complementary power monitors for dispersive force bounds."""
+from decimal import Decimal, Inexact, localcontext
 import json
 from math import inf, nextafter, sqrt
 import sys
 from flint import arb, ctx
-from .line_band import averages, hermite
+from .line_band import averages, hermite, affine_cost
 from .radial_enclosure import _real
 from .spectral_centroid import infer
 
@@ -42,11 +43,15 @@ def prepare(*, models, band):
     """One prescribed phase slope, one pair of radial profiles."""
     if len(models) != 2 or len(band["slopes_rad_nm"]) != 1:
         raise ValueError("require two models and one phase slope")
-    return [averages(**band, **m, centroid_half_nm=band["half_nm"], polynomial=True)[0]
+    with localcontext() as ctx_decimal:
+        ctx_decimal.traps[Inexact] = True
+        excursion = Decimal(band["half_nm"])*Decimal(band["slopes_rad_nm"][0])
+    return [dict(averages(**band, **m, centroid_half_nm=band["half_nm"], polynomial=True)[0],
+                 offset_rad=band["offset_rad"], excursion_rad=str(excursion))
             for m in models]
 
 
-def replay(*, basis, floor_N, bits=224, **frame):
+def replay(*, basis, floor_N, bits=224, extra_phase_rad=None, **frame):
     if len(basis) != 2 or type(bits) is not int or not 96 <= bits <= 512:
         raise ValueError("require two profiles and supported precision")
     limits = moments(**frame)
@@ -76,6 +81,14 @@ def replay(*, basis, floor_N, bits=224, **frame):
                 if not value.overlaps(measured):
                     return dict(out, status="incompatible", reason="force bounds disjoint")
                 value = value.intersection(measured)
+            if extra_phase_rad is not None:
+                cost = affine_cost(coefficients_N=row["coefficients_N"], remainder_N=row["remainder_N"],
+                                   offset_rad=row["offset_rad"], excursion_rad=row["excursion_rad"],
+                                   error_rad=extra_phase_rad, bits=bits,
+                                   mean_interval=list(map(str, limits["normalized_mean"])),
+                                   rms_limit=str(limits["rms_limit"]))
+                out.setdefault("phase_cost_N", []).append(cost.str(more=True))
+                value += arb(0, cost)
             values.append(value)
         signs = [1 if v > floor else -1 if v < -floor else 0 for v in values]
         status = "unresolved" if 0 in signs else "same" if signs[0] == signs[1] else "opposite"

@@ -1,4 +1,5 @@
 """Incoherent power averages with affine dispersion and phase in vacuum."""
+from decimal import Decimal
 from flint import arb, acb, ctx
 from .radial_band import _partial
 from .radial_enclosure import _real, _complex, _tail
@@ -172,3 +173,35 @@ def phase_cost(*, coefficients_N, remainder_N, max_offset_rad, error_rad, rms_li
         a, b, *tail = coefficients_N
         average = abs(a)+abs(b)*rms+sum(abs(v) for v in tail)+remainder_N
         return average*(error**2/2+error*offset.tan())
+
+
+def affine_cost(*, coefficients_N, remainder_N, offset_rad, excursion_rad, error_rad,
+                mean_interval, rms_limit, bits=224):
+    """Additional force cost for nominal phase offset+excursion*t relative to i.
+
+    Supply an interval for E[t] and upper bound for sqrt(E[t²]).
+    """
+    if len(mean_interval) != 2 or type(bits) is not int or not 96 <= bits <= 512:
+        raise ValueError("expected normalized centroid interval and supported precision")
+    with ctx.workprec(bits):
+        start, end = map(_real, mean_interval)
+        if not (start >= -1 and end <= 1 and Decimal(mean_interval[0]) <= Decimal(mean_interval[1])):
+            raise ValueError("invalid normalized centroid interval")
+        offset, slope, error, rms = map(_real, (offset_rad, excursion_rad, error_rad, rms_limit))
+        limit = abs(offset)+abs(slope)
+        if not (limit < arb.pi()/2 and 0 <= rms <= 1 and error >= 0
+                and len(coefficients_N) >= 2 and all(isinstance(c, arb) and c.is_finite()
+                                                     for c in coefficients_N)
+                and isinstance(remainder_N, arb) and remainder_N.is_finite() and remainder_N >= 0):
+            raise ValueError("invalid nominal phase, polynomial or error")
+        square = offset**2+2*offset*slope*start.union(end)+(slope*rms)**2
+        if square < 0:
+            raise ValueError("inconsistent first and second moments")
+        ratio = arb(1) if limit.is_zero() else limit.tan()/limit
+        a, b, *tail = coefficients_N
+        scale = abs(a)+abs(b)*rms+sum(abs(c) for c in tail)+remainder_N
+        # The same scale bounds the RMS of nominal force by Minkowski.
+        cost = scale*(error**2/2+error*ratio*square.upper().sqrt())
+        if not cost.is_finite():
+            raise ArithmeticError("unresolved phase uncertainty")
+        return cost

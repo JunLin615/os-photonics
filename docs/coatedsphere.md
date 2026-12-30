@@ -595,3 +595,31 @@ a same-data ambiguity.
 相位附加偏差 0.005 rad 时，高计数且含校准误差一组按支撑界判定
 77/128，加入均方根界后 128/128。留出 0.02 rad 时两法高档各套仅
 64/128 已决。四角偏差均未改变真实符号关系，未决不等于已有反例。
+
+### Affine phase and power moments / 仿射相位与功率矩
+
+In line_monitor frames supply optional `extra_phase_rad` as a decimal
+string. The corresponding phase_cost_N values are additive force
+uncertainties already included in force_N. Omission retains the
+prescribed phase law without extra error. Use
+`python -I benchmarks/line_affine.py` for the
+[registered comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8232190690).
+
+For φ=a+bt with |φ|≤H=|a|+|b|<π/2, bound |tan φ| by |φ|tan(H)/H
+(using limit one at zero). The measured moments directly bound
+E[φ²]=a²+2ab E[t]+b² E[t²]. Apply Cauchy–Schwarz to the mean of
+|F tan φ|. The sum of absolute coefficients with the linear coefficient
+weighted by the RMS limit also bounds the RMS of F by the triangle
+inequality in the spectral L² norm. This uses the same frame for both
+bounds under the original risk allocation.
+
+For 0.02 rad additional phase error the 10⁹ count setting resolves
+128/128 with exact calibration and 96/128 with uncertainty. The
+held 0.04 rad setting leaves 64/128 unresolved in each high-count
+case. At low counts 62 and 34 resolve there. All four phase corners
+are covered in each of 2048 comparisons. No corner changed the sign
+relation, so the unresolved cases require further investigation.
+
+在 line_monitor 每帧给出 extra_phase_rad 十进制字符串，即可按相位的
+均方根与名义力的均方根共同约束附加偏差。0.02 rad 高档两套校准分别
+判定 128、96/128。留出 0.04 rad 时高档各半未决，四角没有变号反例。
