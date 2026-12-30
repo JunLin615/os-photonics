@@ -1806,6 +1806,11 @@ trial = [dict(l,thickness_nm=l["thickness_nm"]+sweep["witness_nm"]*(i-1))
          for i,l in enumerate(transfer["stack"]["layers"])]
 direct = solve(dict(transfer,stack=dict(transfer["stack"],layers=trial)))["result"]
 assert abs(direct["angular"]["slit_T"]-hi)<1e-12
+grid_sweep = slit_floor(transfer,0,2,30,tolerance=.0001,grid_tolerance=.001)
+assert sweep["grid_gap"]>.001>=grid_sweep["grid_gap"]
+assert grid_sweep["status"]=="bounded_grid"
+assert len(grid_sweep["segments"])>len(segments)
+print("Slit gap on transfer",sweep["grid_gap"],grid_sweep["grid_gap"])
 print("Slit floor",len(segments),sweep["witness_nm"],sweep["minimum_T"])
 
 source_lines = [dict(source="synthetic equal power",wavelength_nm=w,polarization="p",power_W=1e-6)
