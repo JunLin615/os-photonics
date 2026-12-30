@@ -3309,3 +3309,21 @@ for selection,expected in (([],136.398090975),([[0,0,0]],140.732334519),
     assert abs(sum(cell["oscillator_nm2"])-cell["absorption_nm2"])<1e-10
     assert abs(result["absorption_nm2"]-expected)<1e-6
     print("3D oriented loss",selection,result["absorption_nm2"],cell["oscillator_nm2"])
+
+refined_A = result["absorption_nm2"]
+screen = solve(dict(cubes,spatial_check=True,absorption_goal=True))["result"]
+spatial = screen["diagnostics"]["spatial"]
+assert spatial["status"]=="exceeds_tolerance"
+assert spatial["goal"]["linear_solve_resolved"]
+assert abs(spatial["goal"]["delta_nm2"]+screen["absorption_nm2"]-refined_A)<1e-9
+assert abs(spatial["goal"]["closure_nm2"])<1e-10
+port = dict(task="cubereceiver",axis=[0,0,1],x_axis=[1,0,0],distance_m=.001,
+            size_m=[.0006,.0004],irradiance_W_m2=1000,reference_W=1e-12,nodes=4)
+coarse_mode = solve(dict(port,device=dict(cubes,spatial_check=True,spatial_rtol=.2),
+                         mode_goal=True))["result"]
+fine_mode = solve(dict(port,device=dict(cubes,refine_ijk=[[0,0,0],[1,-1,0]])))["result"]
+assert coarse_mode["status"]==fine_mode["status"]=="computed"
+change = complex(*coarse_mode["mode_goal"]["change_sqrt_W"])
+assert abs(change)>5e-10
+assert abs(complex(*fine_mode["mode_sqrt_W"])-complex(*coarse_mode["mode_sqrt_W"])-change)<1e-20
+print("Tensor cube objectives",spatial["estimated_relative_floor"],spatial["goal"],change)
