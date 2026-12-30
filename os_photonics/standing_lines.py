@@ -84,13 +84,13 @@ def force(*, basis, ratios, bits=224):
 
 def dark_ratios(*, counts, dark_counts, efficiency_error, alpha, equal_exposure,
                 independent_poisson, simultaneous, unsaturated, power_calibrated,
-                stable_dark, bits=224):
+                stable_dark, bits=224, contrast=False):
     """Equal-duration shuttered repeats and independent relative arm errors.
 
     Signal means scale with power by the same nominal factor per line,
     times independent factors in [1-error, 1+error].
     """
-    if (not counts or len(counts) != len(dark_counts)
+    if (type(contrast) is not bool or not counts or len(counts) != len(dark_counts)
             or any(len(pair) != 2 or any(type(n) is not int or not 0 <= n <= 10**12
                                          for n in pair) for data in (counts, dark_counts)
                    for pair in data)
@@ -111,8 +111,36 @@ def dark_ratios(*, counts, dark_counts, efficiency_error, alpha, equal_exposure,
 
         result = []
         for light, dark in zip(counts, dark_counts):
+            if contrast:
+                q = _contrast(light, dark, (40*len(counts)/risk).log(),
+                              (20*len(counts)/(9*risk)).log())
+                if q is None:
+                    return dict(status="unresolved", ratios=[])
+                result.append(q*gain.union(1/gain))
+                continue
             a, b = [mean(k)-mean(d) for k, d in zip(light, dark)]
             if not a > 0 or b < 0:
                 return dict(status="unresolved", ratios=[])
             result.append(b.nonnegative_part()/a*gain.union(1/gain))
         return dict(status="bounded", ratios=result)
+
+
+def _contrast(light, dark, upper_cost, cost):
+    # At the fixed true count ratio q, B - q A is centered. Bound each
+    # variance by the sum of light and dark mean upper bounds.
+    def variance(k, d):
+        return sum(x+upper_cost+(2*x*upper_cost+upper_cost**2).sqrt() for x in (k, d))
+
+    a, b = [x-y for x, y in zip(light, dark)]
+    if a <= 0:
+        return None
+    va, vb = [variance(x, y) for x, y in zip(light, dark)]
+    q0 = arb(b)/a
+    # sqrt(vb+q^2 va) has Lipschitz constant sqrt(va).
+    # Bound the largest weight by 1+|q0|+|q-q0|.
+    denominator = a-(2*cost*va).sqrt()-cost/3
+    if not denominator > 0:
+        return None
+    width = ((2*cost*(vb+q0*q0*va)).sqrt()+cost*(1+abs(q0))/3)/denominator
+    interval = q0+arb(0, width)
+    return None if interval < 0 else interval.nonnegative_part()

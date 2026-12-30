@@ -6,7 +6,7 @@ from flint import arb, ctx
 from os_photonics.line_force import prepare, replay
 
 
-def shots(rng, delta, n, j):
+def shots(rng, delta, n, j, aligned=False):
     def quadratures(signal):
         means = 10+10**10*abs(signal.conj()[:, None]+[1, -1, 1j, -1j])**2/2
         return rng.poisson(means).tolist()
@@ -16,6 +16,8 @@ def shots(rng, delta, n, j):
     port = 1j*common*np.exp(1j*np.array(delta))
     monitor = common*np.exp(1j*.001*sign*(-1)**j)
     background = n*np.array([[2, 3], [3, 2]])*1e-4
+    if aligned:
+        background[1] = background[0]
     means = n*np.array([[1, 1.000001], [1, .999999]])+background
     power = dict(counts=rng.poisson(means).tolist(), dark_counts=rng.poisson(background).tolist(),
                  efficiency_error="1e-6", stable_dark=True, equal_exposure=True,
@@ -40,9 +42,9 @@ def variants(frame):
     yield "naive", dict(frame, phase=phase, power=power)
 
 
-def rows():
+def rows(aligned=False, modes=variants):
     path = Path(__file__).resolve().parents[1]/"examples/isopower.json"
-    rng = np.random.default_rng(61530)
+    rng = np.random.default_rng(61531 if aligned else 61530)
     for i, pair in enumerate(json.loads(path.read_text())):
         setup = dict(radius_nm="142.08", models=pair["models"],
                      lines=[dict(wavelength_nm=w, irradiance_W_m2=500) for w in ("531.95", "532.05")])
@@ -53,7 +55,7 @@ def rows():
             signs = [1 if v > 0 else -1 for v in truth]
             for n in (10**10, 5*10**11):
                 for j in range(16):
-                    for mode, frame in variants(shots(rng, delta, n, j)):
+                    for mode, frame in modes(shots(rng, delta, n, j, aligned)):
                         out = replay(basis=basis, **frame)
                         covered = "force_N" in out and all(
                             arb(x).contains(y) for x, y in zip(out["force_N"], truth))

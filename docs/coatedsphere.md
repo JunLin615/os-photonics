@@ -390,3 +390,39 @@ The assumed local index slopes have no measured or global causal fit.
 0.0002 nm。质心约束下无色散反号 6/8，有色散 2/8。留出相位斜率
 6 rad/nm 时，两端等重的四项均同号。±2 rad/nm 加色散时两端均值
 反号仍不能保证所有容许谱反号。未验证实测色散或计数可行性。
+
+### Two-arm contrast / 双臂计数差
+
+Set `power.contrast` to true with shuttered counts to bound the ratio
+directly. Run `python -I benchmarks/line_contrast.py` for the
+[registered comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8231820328).
+Let A and B be observed forward and reverse counts after dark subtraction.
+At the true signal count ratio q, B−qA is centered. Use 10% of power risk
+r for upper bounds on the 4L Poisson means, replacing t in the preceding
+upper endpoint by log(40L/r). Let V_A and V_B bound the sums of the two
+means in each difference. With u = log(20L/(9r)), the two-sided Poisson
+Bernstein inequality yields
+
+    |B−qA| ≤ √(2u(V_B + q² V_A)) + max(1,q) u/3
+
+on the joint event. This uses independent counts, since each centered
+Poisson contribution with weight c has log MGF bounded by
+μ(ct)²/(2(1−|ct|/3)) for |ct| < 3. Use q₀=B/A for A positive and
+the triangle inequality on the square root. Move all terms containing
+|q−q₀| to the left. A nonpositive coefficient gives unresolved. Finally
+apply arm efficiency uncertainty. Choose the procedure before sampling.
+
+With 1 ppm uncertainty, low and high decisions rise from 21 and 94 to
+32 and 119 per 160 frames, including 14/32 high second-line shifts.
+For a new seed and aligned background offsets the contrast resolves 32
+and 111, including 8/32 high shifts. No resolved sign errors occurred
+with the calibrated models. With 10 ppm both high sets resolve only 32.
+The naive synchronous zero-dark control on aligned offsets misses
+the total force pair in all 320 draws and gets at least one sign wrong
+in 71 low and 115 high frames. Same versus opposite alone is wrong
+in 63 and 83 respectively.
+
+在采样前指定计数差法，先界定双臂扣暗后的加权差，再按独立效率界传播。
+原高档从 94 提至 119/160 已决。新留出把两线暗偏差改成同向，高档
+111/160 已决，错设零暗同步时 115 帧至少一项符号出错，其中 83 帧
+同反号关系出错。10 ppm 两组高档均仅判定 32 帧。仅限合成数据。

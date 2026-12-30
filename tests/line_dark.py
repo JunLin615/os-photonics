@@ -18,3 +18,13 @@ with ctx.workprec(224):
         except ValueError:
             continue
         raise AssertionError(bad)
+
+with ctx.workprec(224):
+    q, = dark_ratios(**args, contrast=True)["ratios"]
+    assert q.contains(arb(202)/99) and q.contains(arb(198)/101)
+    assert q.rad() < p.rad()
+    empty = dict(args, contrast=True, counts=args["dark_counts"])
+    assert dark_ratios(**empty)["status"] == "unresolved"
+    reverse_zero = dict(args, contrast=True, dark_counts=[[0, 0]], counts=[[10**6, 0]])
+    z, = dark_ratios(**reverse_zero)["ratios"]
+    assert z.contains(0) and z < .001
