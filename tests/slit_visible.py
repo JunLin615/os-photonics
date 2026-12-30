@@ -56,3 +56,25 @@ else:
     raise AssertionError("accepted unequal radii for a shared multiplier")
 shared = compare(**dict(full,annular_gain="shared",annular_radius=.001))
 assert shared["status"]=="unresolved"
+
+from os_photonics.slit_visible import _children,_local
+from cmath import exp
+
+children = _children(study)
+assert len(children)==8
+R,N = study["radius_nm"],complex(*study["n"])
+dr,dn = study["radius_error_nm"],study["index_radius"]
+for i in range(100):
+    x,u = 2*i/99-1,exp(.37j*i)
+    r,n = R+dr*x,N+dn*u
+    covered = False
+    for child in children:
+        local = child["coefficient_range"]
+        a = (r-child["radius_nm"])/local["radius_error_nm"]
+        z = (n-complex(*child["n"]))/local["index_radius"]
+        if abs(a)<=1 and abs(z)<=1:
+            covered = True
+            b,p,q = _local(study,child,[.1,.4,.3,.8])
+            assert abs(b-p*a-(q*z).real-(.1-.4*x-((.3+.8j)*u).real))<1e-11
+    assert covered
+assert _children(dict(study,n=[1.5,0])) is None

@@ -3741,3 +3741,28 @@ count uncertainty still leaves the comparison unresolved.
 仅可见和环带已足够。加入原四通道后，固定和可变反向比条件下的
 最小超额分别约 9.42e−6 与 4.48e−6。分开两路增益各排除五区。
 均匀对照无排除，原始计数不确定性仍未解决。
+
+### Raw count subregions / 原始计数的参数分区
+
+Run `python benchmarks/slit_detector_boxes.py` for the
+[registered comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8229108116).
+Use `refine=True` to recompute the coefficient bounds over radius
+halves and disks enclosing the four index quadrants. The original
+cycle plane is transformed to each local coordinate system. An
+incomplete or nonpassive cover cannot establish exclusion by
+refinement. Region numbers use the sign of radius, real and imaginary
+index offsets, respectively, with the last varying fastest.
+
+At 32 directions with a 0.001 gain radius and the original 1e−4
+discrepancy plus 1e−7 margin, the graded low scale leaves regions
+4–7 open under either gain assumption. At high scale separate gains
+leave 5–7 open and shared gain leaves 5 and 7. With 64 directions
+both shared results remain unresolved (minimum high-scale score
+−3.6855e−7). Adding the cycle projection leaves the minima unchanged.
+Uniform controls leave all eight regions open. Open regions may
+contain no physical witness. The noiseless exclusions above do not
+transfer to these count bounds.
+
+回到原始计数和标定不确定性后，共用增益的高计数组仍有第 5、7
+区未决，增加投影方向和原四通道约束未能判空。低计数组仍有
+四区未决，均匀对照八区均未排除。不能由未排除推断存在解。
