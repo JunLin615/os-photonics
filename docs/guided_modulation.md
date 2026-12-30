@@ -919,3 +919,54 @@ power and linear unsaturated counting. No measured data.
 时不能排除平均光程模型。1e12 时仅暗端仍有共同区间，联合未耦合端
 可在六频点中的五个排除，0.95 倍基频仍未决。假设未耦合模全部收集，
 加性漏光不超过探针总功率的 1e−10，响应线性且未饱和，无实测数据。
+
+### Single-mode homodyne readout / 单模零差读出
+
+```python
+from os_photonics.guided_fringe import guided_homodyne
+r = guided_homodyne(arm=a, analyzer=[1.,-1.], local_field=.01j,
+                    wavelength_nm=633., sidebands=12)
+print(r["bright"]["dc"], r["dark"]["peak"])
+```
+
+Use the two-sample arm A above or any normalized probe quadrature.
+Provide complex analyzer samples relative to the incoming mode, with
+unit weighted squared norm. Conjugate them in the projection to obtain
+field E. The stationary oscillator L is specified relative to the
+input probe amplitude. `bright` and `dark` now give |E±L|²/2 relative
+to input **probe alone**, so values can exceed one. Both include the
+full retained power spectrum for `gate_means`. If δ bounds the omitted
+field, the per-port power allowance is δ(1+|L|+δ/2) by the unit projection
+norm. Unobserved spatial modes need separate treatment.
+
+[Plan](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224988832).
+Run `python -I tests/guided_homodyne.py` and
+`python examples/guided_homodyne.py`. At 0.001× loads use A alone
+and the first odd x polynomial, with coherent fundamental leakage
+amplitude |c|≤0.001 and L=0.01i. Under a spatially uniform path, the
+projection is c times a phase factor. With peak phase β, its field
+changes by at most 2|c|min(1,β). Only the cross term varies at the
+port. Thus the largest difference of any two gate means is bounded
+by 2|L||c|min(1,β), independent of timing. Include a 1e−7 rad allowance
+in β. For a shared count scale within ±1% and common additive background,
+compare this scaled limit with the largest lower count-mean endpoint
+minus the smallest upper endpoint. Stable background cancels. Use
+simultaneous Poisson limits across 288 synthetic on/off counts at
+5% family risk. The blocked observations check coverage separately.
+
+All generated means are covered. At 1e10, 1e12 and 1e14 unit counts
+per gate, 0/6, 4/6 and 6/6 sweeps exclude the uniform hypothesis.
+At 1e12 the 0.95 and 2.97 F0 drives remain unresolved. This test
+requires stationary coherent leakage and oscillator, fixed calibrated
+gain across gates, linear counting and no saturation. The input unit
+count scale is separate from detected port counts.
+
+采用上方双采样 A 臂或其他归一化探针。分析模取相对于入射模的复样值，
+加权模方和为一，投影时取共轭。静止本振 L 相对入射探针振幅给定。
+两端口以探针自身功率归一，可超过一。上方命令复算时保留全部功率谐波。
+千分之一功率下只收集 A 臂的一阶横向奇模，基模相干泄漏振幅上限 0.001。
+均匀光程假设下只有本振交叉项随时间变化，两门占比差上界见上式。
+同一扫描内共同背景消去，增益范围 ±1%。288 个合成开关计数共用
+5% 风险，全部真均值被覆盖。三档分别排除均匀模型 0、4、6 次，每档六例。
+中档 0.95 和 2.97 倍基频仍未决。依赖跨门串扰、本振与增益稳定，
+计数线性且无饱和。
