@@ -57,3 +57,21 @@ for limits in ((-1.,1.),(1.,1.),(0.,91.)):
     except ValueError:
         continue
     raise AssertionError("invalid annulus")
+
+# A linear response perturbation in normalized cosine u changes the
+# dipole mean by the first moment times half the cosine span.
+for slope in (.3,.25j,-.24+.1j):
+    x = cos(radians(25.))
+    y = (1+x)/2+(1-x)*slope/6
+    finite = dict(case,forward=port(a+b*y,.7+.1j),backward=port(a-b*y,.4+.7j),
+                  annuli_deg=[[0,25]]*2,annular_l1=[.16,.16],order=1)
+    ramps = dict(forward=frame(.2+.4j+(.7+.1j)*slope/3),
+                 backward=frame(.2+.4j+(.4+.7j)*slope/3))
+    bounded = solve(**finite)["force"]
+    result = solve(**finite,ramps=ramps)
+    assert result["allocations"]==48
+    out = result["force"]
+    assert abs(out["center_N"]-truth)<1e-30
+    assert out["conditional_N"][0]<=truth<=out["conditional_N"][1]
+    assert out["conditional_N"][0]>bounded["conditional_N"][0]
+    assert solve(**dict(finite,annular_l1=[0,0]),ramps=ramps)["status"]=="incompatible"

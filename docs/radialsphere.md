@@ -2812,3 +2812,34 @@ force only in the six low-scale 0–1° cases.
 中的点场盘由解析环带矩和可见场恢复。最终力界放宽点场与可见狭缝的
 相关性。表中为六例判号数和最大宽度（N）。合成两极点场及力均覆盖
 36/36。误作点场时两极联合覆盖 0/36，拒绝 12 例，力仅覆盖 6 例。
+
+### Nonuniform annular receivers / 非均匀环带响应
+
+For each pole write μ = x + d u, where μ is the cosine of angular
+offset, x is the midpoint of its range, d its positive half span,
+and u runs from −1 to 1. The complex response H is normalized so
+its mean under du/2 is one. Set `annular_l1` to two external bounds
+on the mean of |H−1|. To measure the mean of uH, supply `ramps` with
+`forward` and `backward` four-step frames for an injected field u using
+the same blank, gain and pilot. Calibrated disks can instead be passed
+as `annular_moments` to the annular solver.
+
+For mode m, multiply the L1 bound by d m². With a first moment, also
+bound the Taylor remainder using d² m²(m²−1)/6 times the L1 bound,
+plus the linear measurement error. Choose the tighter representation
+per mode and account for response mass in the tail.
+
+Run `python benchmarks/slit_pole_ports.py --ramp` and
+`python -I tests/slit_pole_ports.py`.
+[Registered synthetic scans](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227223074)
+with L1 bound 0.31 covered both point fields and force 24/24, with
+or without the ramp. Signs went from 0/24 to 19/24 with the extra
+frame per pole. All 24 moment pairs covered. Maximum widths decreased
+from 6.11e−21 to 3.13e−22 N. Assuming uniform response missed the
+pair in all 24, covered force only 6/24 and triggered no rejections.
+
+令 u 为距极点角的余弦在环带内线性归一到 [−1,1] 的坐标。外部给定两极
+归一化复响应相对均匀的 L1 差界，可再注入 u 测首矩，使用相同空白和
+复增益。逐模选择直接界和首矩加泰勒余项界。合成数据中 L1 界 0.31
+时两种方法均覆盖 24/24，两极各加一次标定后判号由 0/24 增至 19/24。
+误设均匀时力只覆盖 6/24，未触发残差拒绝。

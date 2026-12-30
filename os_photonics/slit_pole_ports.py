@@ -29,13 +29,16 @@ def _pole(port,risk,source,shared):
 
 def solve(*,source,readings,forward,backward,pilots,edges,alpha,matched,flat_bins,
           ideal_steps,stationary,independent_poisson,shared_blank=True,field_margin=0.,
-          annuli_deg=None,**scan):
+          annuli_deg=None,ramps=None,**scan):
     """All counts use ideal balanced quadratures and calibrated dimensionless units."""
     if type(shared_blank) is not bool or _real(field_margin)<0:
         raise ValueError("expected shared_blank boolean and nonnegative field margin")
     n = len(readings)
     cells = 4*n*(len(edges)-1)
-    allocations = 4*n+12+cells
+    if ramps is not None and (annuli_deg is None or set(ramps)!={"forward","backward"}
+                              or "annular_moments" in scan):
+        raise ValueError("expected two independent annular ramp frames")
+    allocations = 4*n+12+cells+(4 if ramps is not None else 0)
     if len(pilots)!=n or not 1e-12*allocations<=_real(alpha)<1:
         raise ValueError("invalid pilot count or family risk")
     risk = alpha/allocations
@@ -46,12 +49,17 @@ def solve(*,source,readings,forward,backward,pilots,edges,alpha,matched,flat_bin
     if result["status"]!="bounded":
         return result
     base = dict(source=source,alpha=alpha,allocations=allocations,calibration=result)
+    moments = []
     for key,port in (("forward",forward),("backward",backward)):
         disk = _pole(port,risk,source,shared_blank)
         if disk is None:
             return dict(base,status="unresolved",reason="pole response may vanish")
         disk["radius"] += field_margin
         base[key] = disk
+        if ramps is not None:
+            moments.append(_pole(dict(port,signal=ramps[key]),risk,source,shared_blank))
+    if ramps is not None:
+        scan["annular_moments"] = base["annular_moments"] = moments
     rows = []
     for row in readings:
         if set(row)!={"angle_deg","S1","S2"}:
