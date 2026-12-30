@@ -61,6 +61,23 @@ def _weights(study,samples,force_counter,irradiance_W_m2):
     return weights,total
 
 
+def _operator(study,report,samples,weights,total,motion):
+    def linearize(row):
+        edge = study["slit_half_deg"]+motion
+        if not edge<=row["angle_deg"]<=180-edge or row["channel"] not in ("S1","S2"):
+            raise ValueError("invalid angular sample")
+        v = [0j]*5
+        error = 0.
+        for sample,w in zip(samples,weights):
+            t = row["angle_deg"]+study["slit_half_deg"]*sample["x"]
+            terms = _field(report,complex(*row["counter"]),t,int(row["channel"]=="S2"),
+                           0,motion,study["gain_error"])
+            v = [a+(w/total)*b for a,b in zip(v,terms)]
+            error += abs(w/total)*terms[-1]
+        return (*v,error)
+    return linearize
+
+
 def propose(*,study,samples,force_counter,irradiance_W_m2,phases=32,force_window_N=None):
     """Propose a uniform sphere near an optional force window and replay its exact samples."""
     _validate(study)
@@ -80,19 +97,7 @@ def propose(*,study,samples,force_counter,irradiance_W_m2,phases=32,force_window
         scale = max(abs(c),abs(r),abs(d),abs(lo),abs(hi),1e-300)
         window = ([r/scale,d.real/scale,-d.imag/scale],(lo-c)/scale,(hi-c)/scale)
 
-    def linearize(row):
-        motion = study["offset_limit_deg"]
-        edge = study["slit_half_deg"]+motion
-        if not edge<=row["angle_deg"]<=180-edge or row["channel"] not in ("S1","S2"):
-            raise ValueError("invalid angular sample")
-        v = [0j]*5
-        for sample,w in zip(samples,weights):
-            t = row["angle_deg"]+study["slit_half_deg"]*sample["x"]
-            terms = _field(report,complex(*row["counter"]),t,int(row["channel"]=="S2"),
-                           0,motion,study["gain_error"])
-            v = [a+(w/total)*b for a,b in zip(v,terms)]
-        return (*v,None)
-
+    linearize = _operator(study,report,samples,weights,total,study["offset_limit_deg"])
     result = _proposal(study,phases,window,linearize)
     if "candidate" not in result:
         return result
