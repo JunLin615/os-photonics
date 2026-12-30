@@ -3,7 +3,7 @@ import numpy as np
 from scipy.special import spherical_jn
 
 
-def integrate(*, points_nm, polarization_nm3, wavelength_nm, irradiance_W_m2, counter, spin):
+def integrate(*, points_nm, polarization_nm3, wavelength_nm, irradiance_W_m2, counter, spin, axial_gradient=False):
     """Sum ordered pairs with volume_recoil drive and polarization conventions."""
     r, p = np.asarray(points_nm, float), np.asarray(polarization_nm3, complex)
     if (r.ndim != 2 or not len(r) or r.shape[1] != 3 or p.shape != r.shape
@@ -18,6 +18,8 @@ def integrate(*, points_nm, polarization_nm3, wavelength_nm, irradiance_W_m2, co
     phase = np.exp(1j*x[:, 2])
     e = (phase+counter*phase.conj())[:, None]*pol
     axial = k*((phase.conj()-np.conj(counter)*phase)*(p@pol.conj())).imag
+    if axial_gradient:
+        gradient = 1j*k*(phase-counter*phase.conj())[:, None]*pol
     removed = k*np.vdot(e, p).imag
     incoming = np.zeros_like(r)
     incoming[:, 2] = axial
@@ -46,6 +48,14 @@ def integrate(*, points_nm, polarization_nm3, wavelength_nm, irradiance_W_m2, co
         h = b/safe
         radial = (-j1+h)*c+(j1-5*h)*s*t
         grad = radial[..., None]*u+h[..., None]*(t[..., None]*left+s[..., None]*p)
+        if axial_gradient:
+            # Differentiate the ordered-pair mean with respect to p_i*.
+            # Hermitian symmetry supplies the second equal real variation.
+            uz = u[..., 2]
+            deriv = ((-j1+h)*uz)[..., None]*p
+            deriv += ((j1-5*h)*uz*t+h*p[:, 2])[..., None]*u
+            deriv[..., 2] += h*t
+            gradient[start:start+32] += 2j*constant*deriv.sum(axis=1)
         first = grad.imag.sum(axis=0)
         momentum -= constant*first.sum(axis=0)
         projected = a[..., None]*left+(b*s)[..., None]*u
@@ -56,4 +66,12 @@ def integrate(*, points_nm, polarization_nm3, wavelength_nm, irradiance_W_m2, co
     net = scale*(removed-scattered)
     if not np.isfinite(np.r_[force, torque, net]).all():
         raise ArithmeticError("unresolved pair integral")
-    return dict(force_N=force, torque_vector_Nm=torque, net_W=net, scattering_W=scale*scattered)
+    result = dict(force_N=force, torque_vector_Nm=torque, net_W=net, scattering_W=scale*scattered)
+    if axial_gradient:
+        result["gradient_N_nm3"] = scale*gradient/299792458
+        # |n_z| <= 1. Each transverse ray projector has norm one,
+        # and its angular integral is 8π/3 times the identity.
+        result["quadratic_N_nm6"] = scale*k**4*len(p)/(6*np.pi*299792458)
+        if not (np.isfinite(result["gradient_N_nm3"]).all() and np.isfinite(result["quadratic_N_nm6"])):
+            raise ArithmeticError("unresolved sensitivity")
+    return result

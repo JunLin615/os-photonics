@@ -538,3 +538,33 @@ All 36 raw and corrected rows agree with the volume Fourier readout
 within the registered shifts. Peak absolute component differences
 stay below 4.38e−34 N and 6.21e−41 N m. Axial force signs still match
 on 9/18 and 11/18. Both joint counts remain zero.
+
+### Sensitivity to prescribed polarization / 给定极化扰动灵敏度
+
+Set axial_gradient=True in pair_recoil.integrate. For a Cartesian
+complex volume polarization change D (nm³), the first variation of
+axial force in N is
+
+    np.vdot(result["gradient_N_nm3"], D).real
+
+and the quadratic term has magnitude at most
+`result["quadratic_N_nm6"] * np.linalg.norm(D)**2`. Extinction is
+linear. For the scattered part use |n_z| ≤ 1 and Cauchy–Schwarz on
+the sum over sites. The sphere integral of the transverse projector
+is (8π/3) I. Thus for N samples the quadratic coefficient is bounded
+by irradiance × 10⁻¹⁸ k⁴ N / (6π c), using k in rad/nm.
+
+Run `python benchmarks/force_radius.py` for #1110 comment 8230054010.
+Follow the signed adverse gradient and check that candidate using two
+far-field grids. The disk is in sample space, without constitutive
+or self-consistency constraints. These floating calculations test
+sensitivity of a prediction. The true continuum force may already
+have the opposite sign at zero perturbation.
+
+扰动范数按所有复体积极化样本一起计算，未限制其能否由实际材料产生。
+解析二次余量不含浮点误差。反号见证仅用于检查读出对指定输入的敏感度。
+
+At relative radii 1e−8 and 1e−6 all 36 predictions keep their sign,
+including 16 that disagree with the radial reference. At 1e−4,
+29 keep their sign and seven have opposite-sign witnesses. At 1e−2
+all 36 have witnesses. The weak band is ±1e−28 N throughout.
