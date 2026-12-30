@@ -332,3 +332,25 @@ are essential. The angular shell correction and full solver share a basis.
 差分导数之差修正偶极矩。完整球壳解只用于比较。每组 12 例，修正后
 共 48/48，原始体素仍为 0/48。新增迁移检验 j=1 曾用于其他方法，
 并非新实测。依赖已知球形背景和扰动，不能据此推断局部热源精度。
+
+### Radial transfer / 径向迁移
+
+Run `OPENBLAS_NUM_THREADS=1 python benchmarks/radial_mixed.py`.
+[Registered study](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8225971668).
+For a radial profile include the core shift in g, and obtain E′ by
+differencing the independent radial ODE field on the same points.
+The rows labelled 10 and 12 use those angular orders. The latter checks
+their difference. The full radial solution and Bessel translation still
+supply the reference.
+
+Raw, matched and linear controls each passed 0/48. Unmodified remainder
+passed 34/36 known and 12/12 additional [235] trials. The mixed
+replacement passed 36/36 and 12/12. The two original [125] six-cell
+d=−.003 failures reproduce at 1.00573 and 1.00531 times 1e−17 W.
+Their new modal L1 values are 1.87944e−18 and 1.90875e−18 W rounded up.
+The spatial approximation in the base field and the raw torque problem
+remain.
+
+径向迁移计入球芯折射率随参数的变化，用独立径向常微分方程内场导数。
+原始、均匀匹配和纯线性各 0/48，原余项复现两次超限。混合修正后原
+36 例和 [235] 新 12 例均通过，不代表背景内场与原始力矩问题已经解决。
