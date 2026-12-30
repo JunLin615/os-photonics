@@ -2498,3 +2498,37 @@ strictly positive on the first three intervals, unresolved on the last.
 对照一致，直接计算的内部样本均在界内。首材料四档依次为反号、
 首谱未决、同正、首谱未决。第二材料均同负。最大宽度范围的
 共享力差未决。
+
+### Force ordering reversal / 力差逆序
+
+Run `python -I benchmarks/line_order_witness.py --refine`.
+For the same spectra, mixing and bias bounds, both materials have
+F₂−F₁ > 10⁻²⁸ N through g=.1. At .2 the [direct witnesses](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8235674557)
+at q=.249,.25,.251 each give F₂−F₁ < −10⁻²⁸ N. Per-atom response
+is recomputed with the original quadrature, using affine extrapolation
+from bias zero and .25 with the full error balls. The reported samples
+minimize a midpoint objective at fixed q. They need not minimize
+the complete uncertain model.
+
+The coarse chord and witness crossings put the first loss of the
+10⁻²⁸ N margin between .1172 and .1184 and first loss of strict
+ordering between .1408 and .1420 for either material. The interval
+[.1,.2] contains no support knot, so positivity at both ends of a
+subinterval implies positivity throughout for every common law.
+
+[Refinement](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8235694488)
+checks a full-domain lower bound on the left and a feasible witness
+on the right. All four brackets are narrower than 2×10⁻⁶. The final
+margin bracket for material two stopped at an unresolved midpoint.
+These widths concern a force difference, independent of individual
+force sign decisions.
+
+| Material / 材料 | Loss of 10⁻²⁸ N margin / 失余量 | First zero / 首次过零 |
+| --- | --- | --- |
+| 1 | [.11758346,.11758385] | [.14194068,.14194108] |
+| 2 | [.11757507,.11757584] | [.14190063,.14190102] |
+
+同一标定下两谱之力差，在半宽 .1 以内均超过原门槛，在 .2 有
+小于负门槛的直接见证。以全域下界和可行路径二分，第二材料的
+余量区间遇到中点未决，保留当时两端。上表针对力差，个体力符号
+仍按原结果。直接法逐原子用原求积并计入偏差仿射外推的误差球。
