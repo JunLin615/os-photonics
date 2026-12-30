@@ -118,3 +118,49 @@ that difference. At μ=1 the interval reduces to the coherent case.
 同为零一阶相干度，等概率的 ±1 与 ±i 回程相位具有相反的二阶矩。
 只有假定均匀相位时才能直接使用完全非相干的功率求和。仅指定一阶矩时，
 用凸函数下界和端点弦上界，并输出各自可实现的两点相位分布。
+
+## Exact complex moments with known ports / 已知端口与复相干矩
+
+When both complex port matrices are known, use the installed Python
+function below. It accepts up to twelve consecutive exact complex
+moments of one stationary round-trip phasor z. It does not fit noise
+or treat each pass as an independent draw.
+
+```python
+from os_photonics.phase_moments import transmission
+def mirror(r):
+    return dict(source="synthetic",S=[[[r,0],[.6,0]],[[.6,0],[-r,0]]])
+args = dict(basis="s",wavelength_nm=532,source="synthetic phase law",
+            sections=[mirror(-.8),mirror(.8)])
+for moments in ([[0,0]], [[0,0],[1,0]], [[0,0],[-1,0]]):
+    print(transmission(**args,moments=moments)["transmission"])
+```
+
+For loop coefficient w = S₁₂₂ S₂₁₁ (rear reflection of the first
+section times front reflection of the second), define
+F(w)=E[(1+wz)/(1−wz)]. Its real part is the mean intensity enhancement
+times 1−|w|². The constant term is one and the j-th Taylor coefficient
+is twice E[zʲ]. A positive-real analytic F with F(0)=1 represents such
+a probability distribution by the Herglotz representation. The map
+S=(F−1)/(w(F+1)) takes values in the unit disk by Schwarz's lemma.
+Remove each known constant g by replacing S with
+(S−g)/(w(1−conj(g)S)). A unit g forces a constant remainder.
+Larger magnitudes contradict passivity of the moment sequence.
+
+The unknown final function can take any disk value at the requested
+w, as witnessed by a constant. Compose the inverse fractional maps.
+For (a x+b)/(c x+d) the image has center
+(b conj(d)−a conj(c))/(|d|²−|c|²) and radius
+|ad−bc|/(|d|²−|c|²). Project on the real axis and multiply by the
+single pass fraction divided by 1−|w|². This yields sharp bounds
+conditional on the model and arithmetic. Near-singular series and
+high feedback may be unresolved. Singular consistency is checked to
+10⁻¹⁰ in the transformed coefficients.
+
+The first moment zero allows [0.091941,0.524093]. A second moment
+of +1 fixes the upper endpoint, −1 the lower. The test also uses a
+three-phase distribution withheld from the calculation.
+
+已知两片器件的复散射矩阵时，可按阶输入同一个回程相位的复矩。
+零一阶矩仍允许很宽的透射区间，二阶矩为 +1 与 −1 时分别恢复上下端点。
+不相容的矩序列会报错，接近奇异的情况可能未定。此方法不含测量误差。
