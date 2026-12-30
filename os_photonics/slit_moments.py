@@ -5,7 +5,7 @@ from math import cos, sin, radians, isfinite, sqrt, fsum
 
 from .complex_gain import _real, _pair
 from .slit_reference import _disk
-from .slit_axes import calibrate
+from .slit_axes import calibrate, shared_radius
 from .slit_counts import project
 from .slit_family import _basis, _coefficients
 from .slit_direction import interval
@@ -106,7 +106,8 @@ def _readout(rows,channels,settings,zero,noise,drift,center,read,individual):
                   drift if center is None else 0.)
 
 
-def solve(*, pilot, receiver, alpha, matched, drift, modulus_cap, center=None, axes=None):
+def solve(*, pilot, receiver, alpha, matched, drift, modulus_cap, center=None, axes=None,
+          shared_axes=False):
     """Pilot frames use fixed real amplitude masks 1, x and x² on [-1,1]."""
     if (not 8e-12<=_real(alpha)<1 or not 0<=_real(drift)<1
             or _real(modulus_cap)<=0 or len(pilot)!=3):
@@ -125,6 +126,8 @@ def solve(*, pilot, receiver, alpha, matched, drift, modulus_cap, center=None, a
                 or set(center["blocks"])!=groups):
             return dict(status="unresolved",reason="require stable centers for all groups")
         allocation += 4*len(groups)
+    if type(shared_axes) is not bool or (shared_axes and axes is None):
+        raise ValueError("shared axes require calibration frames")
     diagnostics = {}
     if axes is not None:
         if receiver["stationary"] is not True or receiver["independent_poisson"] is not True:
@@ -168,6 +171,12 @@ def solve(*, pilot, receiver, alpha, matched, drift, modulus_cap, center=None, a
     projection = _readout(rows,channels,settings,zero,noise,drift,center,read,axes is not None)
     if projection is None:
         return dict(base,status="unresolved",reason="center reference may vanish")
+    if shared_axes:
+        radius = shared_radius(read,diagnostics,pilot,center,rows,channels,drift,
+                               complex(*projection["center"]))
+        diagnostics.update(channelwise_radius=projection["radius"],shared_radius=radius)
+        if radius is not None:
+            projection["radius"] = min(radius,projection["radius"])
     base.update(first=first,second=second,projection=projection,variation=variation)
     report = _coefficients(**{k:study[k] for k in ("wavelength_nm","radius_nm","n",
                                                    "max_order","radius_error_nm","index_radius")})

@@ -1373,3 +1373,35 @@ projection by 286–289 disk radii in all six cases.
 增益相等，各帧内参考振幅和暗场稳定。最小奇异值不超过算子误差时
 未决。先对每通道求逆再作复投影。六组均覆盖，渐变球低档计数判号
 0/2，高档 2/2。均匀球两组包含真值。误用理想相移时投影覆盖 0/6。
+
+### Shared quadrature uncertainty / 共用双轴误差
+
+```sh
+python benchmarks/slit_centers.py --shared
+python benchmarks/slit_centers.py --held
+python benchmarks/slit_centers.py --held --export | python -I -m os_photonics.slit_moments
+```
+
+Set `shared_axes=true` with the axes frames to track two common
+calibration errors in the complex projection. For each recovered field
+x retain the two column perturbations of −A⁻¹ ΔA x as shared complex
+disks, scaled by Re x and Im x. Bound the remaining error by (r+E e)/s,
+where e is the channelwise radius above. Sum disk coefficients before
+taking magnitudes. Charge products of full radii and independent errors
+separately. For X/Y with nominal ratio q, propagate (X−qY)/Y using a
+positive lower modulus for Y. Fall back to the ordinary radius if the
+shared denominator bound reaches zero. Both calculations use the same
+simultaneous count event. Moment disks still use channelwise radii.
+
+[New synthetic holdouts](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224443450)
+with `--held` at 10¹⁰ and 10¹¹ retained 15.7–30.4% of the previous
+projection radius. All six passed the 25% reduction and coverage tests.
+Four graded upper bounds were negative (−3.905 to −2.582 ×10⁻²⁴ N).
+Two homogeneous intervals included the true force. Replaying the older
+data with `--shared` recovered both low-count signs post hoc, while
+all three 10¹³ radii fell by only about 21%, short of 25%.
+
+传入 shared_axes 保留两列共用误差，一阶项带符号合并，乘积、商和
+独立误差另计余项。分母可能过零时沿用原逐通道界。新留出六例均覆盖，
+投影半径缩小约 70–84%，四例渐变球均判负，均匀球包含真值。旧数据
+事后复算低档两例判负，原 0/2 保留，高档三例半径降幅均未达 25%。
