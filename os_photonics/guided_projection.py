@@ -1,0 +1,54 @@
+"""Coherent readout with exact rectangular averages of the linear response."""
+
+from .guided_coating import guided_coating
+from .guided_patch import guided_patch
+from .film_loads import _finite, _vector
+
+
+def projected_return(*, patch, coating, probe_m, bath_K, heat_W, force_N, quadrature):
+    """Return raw and corrected first sidebands for a thermally loaded film.
+
+    patch supplies guided_patch inputs except probe, force and heat. Thermal
+    slices match the equal-thickness optical layers. Load pairs are DC and
+    peak cosine. The caller must check the unsampled temperature range.
+    """
+    import numpy as np
+
+    if (not _vector(heat_W, 2) or not _vector(force_N, 2) or not _finite(bath_K)
+            or type(quadrature) is not int or quadrature < 1
+            or not isinstance(patch, dict) or not isinstance(coating, dict)
+            or not isinstance(patch.get("thermal_cap"), dict)
+            or not _finite(patch.get("frequency_Hz")) or patch["frequency_Hz"] <= 0):
+        raise ValueError("supply positive frequency, thermal cap, DC and peak loads and quadrature")
+    cap = patch["thermal_cap"]
+    n = cap.get("slices")
+    if (type(n) is not int or n < 1 or not _finite(cap.get("thickness_m"))
+            or len(coating["layers"]) != n
+            or any(not _finite(layer["thickness_nm"]) or not np.isclose(
+                n*layer["thickness_nm"]*1e-9, cap["thickness_m"], rtol=1e-12, atol=0)
+                   for layer in coating["layers"])):
+        raise ValueError("match equal optical layers to thermal slices")
+
+    def field(i, **probe):
+        args = dict(patch, frequency_Hz=i*patch["frequency_Hz"])
+        r = guided_patch(**args, heat_W=heat_W[i], force_N=force_N[i], **probe)
+        return np.asarray(r["coating_slices_K"]), np.asarray(r["joint"])
+
+    mean, motion = field(1, probe_m=probe_m)
+    nodes, w = np.polynomial.legendre.leggauss(quadrature)
+    xy = np.stack(np.meshgrid(*[a+(b-a)*(nodes+1)/2 for a, b in probe_m]), axis=-1)
+    samples = xy.reshape(-1, 2).tolist()
+    dc, path = field(0, sample_xy_m=samples)
+    ac, peak = field(1, sample_xy_m=samples)
+    weights = np.outer(w, w).ravel()/4
+    raw = guided_coating(**coating, weights=weights, temperature_K=bath_K+dc.real,
+                         temperature_peak_K=ac, opd_m=path.real, opd_peak_m=peak)
+    # Constant carrier and transfer derivatives commute with spatial averaging.
+    # Use one evaluation at the difference of the two linear functionals.
+    delta = guided_coating(**coating, weights=[1.], temperature_K=np.full((n, 1), bath_K),
+                           temperature_peak_K=(mean-ac @ weights)[:, None],
+                           opd_m=[0.], opd_peak_m=[motion-peak @ weights])
+    corrected = {}
+    for sign in ("positive", "negative"):
+        corrected[sign] = {key: raw[sign][key]+value for key, value in delta[sign].items()}
+    return dict(raw=raw, corrected=corrected)

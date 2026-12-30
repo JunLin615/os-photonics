@@ -1268,3 +1268,42 @@ in the total. These refinement changes are empirical.
 633 nm 两侧带中，3.03 F0 负侧加密后变化超过预算，保留未决。其余五项中，
 单层均匀体热源在 1.75 F0 负侧失败，4、8、16 层全部通过，等总功率外表面
 热源全部失败。体热源的支承与膜层分量各自六项均过，合量仍有相消风险。
+
+### Projecting the lateral modes / 横向模态投影
+
+`os_photonics.guided_projection.projected_return` takes the slab
+`patch` (including a thermal cap and frequency), the optical `coating`,
+`probe_m`, `bath_K`, DC and peak cosine pairs `heat_W`, `force_N` and
+Gauss order `quadrature` per axis. The optical layers must coincide
+with equal thermal slices at the reference temperature. Supply an
+independent temperature range check over the whole film. The bath and
+the artificial oscillation used for the correction must also fit
+`valid_K`. Returns the sampled `raw` carrier and sidebands and the
+`corrected` sidebands. Only the latter receive a correction.
+
+Write D for the local linear operator from temperature and support
+motion phasors u to a sideband. D0 uses the uniform bath and zero
+path. For quadrature Q and normalized rectangular integral I, compute
+Q(Du)+D0(Iu−Qu). The finite cosine series gives Iu analytically. The
+remaining quadrature error comes from (D−D0)u. Check both refinement
+and individual field terms, especially near a cancellation.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225703406).
+Run `python -I tests/guided_projection.py` and
+`python examples/guided_projection.py` as above. On five synthetic
+drives, the 48² raw reference at fixed 128 orders and 32 source and
+readout bins resolves both sides against 64² at 0.05% plus 1e−9.
+At 0.1% plus 1e−9 raw totals pass 7/10 at 8² and 5/10 at 16², coating
+terms 5/10 and 1/10. Corrected totals and both components pass 10/10
+on each grid. Separately raising the heat bins to 64, readout bins to
+64 or cutoff to 192 moves the 16² corrected result within this budget
+for each component and sum. This diagnoses sampling sensitivity, with
+no change to the prior unresolved case or guarantee for omitted modes.
+
+上述函数输入支承和热膜参数、读出膜系、矩形探针、浴温、直流与余弦峰值
+热功率及力、单轴高斯阶数。光学层与热读出等厚分层对应。另行核对全局
+温度，校正时浴温和虚拟差值振幅也要落在指定区间。以浴温平面载波处
+的响应算子乘以余弦模态矩形积分与采样均值之差，加回原侧带。载波不校正。
+五个合成频率两侧共十项，固定横向阶数和层数，8²、16² 原始合量各过七、
+五项，膜项各过五、一项。校正后两档合量和分量均全过，单独增加吸收层数、
+读出层数或横向截断的变化也都在预算内。保留上次未决结论，不作余项保证。
