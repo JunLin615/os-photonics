@@ -1,11 +1,11 @@
 'use strict';
 
+const layerLoss = require('./layerloss.cjs');
 const film = require('./film.cjs');
 const add = ([a,b],[c,d]) => [a+c,b+d];
 const mul = ([a,b],[c,d]) => [a*c-b*d,a*d+b*c];
 const scale = ([a,b],x) => [a*x,b*x];
 const norm = ([a,b]) => a*a+b*b;
-const realInner = ([a,b],[c,d]) => a*c+b*d;
 
 // Average over a common random round-trip phase Z with E[Z^m] = coherence^|m|.
 // Coatings and matched attenuation are fixed across the phase distribution.
@@ -66,9 +66,17 @@ function backside(input,moments=false) {
   const ratio = polarization === 's'
     ? ns*cosS / (n0*Math.cos(angle))
     : ns*Math.cos(angle) / (n0*cosS);
-  const cross = realInner(front.r,mul(reverse.t,incomingMean))
-    + ratio * realInner(front.t,mul(reverse.r,incomingMean));
-  const front_A = front.A + reverse.A*returningPower - 2*cross;
+  const h=polarization==='s'?n0*Math.cos(angle):n0/Math.cos(angle);
+  const sx=n0*Math.sin(angle);
+  const residualPower=ratio*norm(firstReturn)*variance;
+  const front_layers_A=front.fields.map((f,i)=>{
+    const b=reverse.fields[layers.length-1-i];
+    const plus=add(f.forward_left,mul(incomingMean,b.backward_right));
+    const minus=add(f.backward_right,mul(incomingMean,b.forward_left));
+    return layerLoss(front.indices[i+1],f.q,2*Math.PI*layers[i].thickness_nm/wavelength_nm,
+      plus,minus,sx,polarization)/h+residualPower*b.A;
+  });
+  const front_A=front_layers_A.reduce((a,b)=>a+b,0);
   const A = front_A + substrate_A + back_A;
   if (![R,T,A,forwardPower,returningPower].every(Number.isFinite)) {
     throw new RangeError('unresolved substrate power');
@@ -79,25 +87,13 @@ function backside(input,moments=false) {
   if(input.layer_absorption!==undefined&&typeof input.layer_absorption!=='boolean')
     throw new RangeError('expected boolean layer_absorption');
   if(input.layer_absorption||input.depth_cells!==undefined){
-    // Mean coherent field plus an uncorrelated reverse illumination.
-    const h=polarization==='s'?n0*Math.cos(angle):n0/Math.cos(angle);
-    const residualPower=ratio*norm(firstReturn)*variance;
-    const front_layers_A=front.fields.map((f,i)=>{
-      const b=reverse.fields[layers.length-1-i], q=f.q;
-      const n=front.indices[i+1];
-      const y=polarization==='s'?q:scale(mul(mul(n,n),[q[0],-q[1]]),1/norm(q));
-      function flux(side,other){
-        const plus=add(f['forward_'+side],mul(incomingMean,b['backward_'+other]));
-        const minus=add(f['backward_'+side],mul(incomingMean,b['forward_'+other]));
-        return realInner(add(plus,minus),mul(y,add(plus,scale(minus,-1))))/h;
-      }
-      return flux('left','right')-flux('right','left')+residualPower*b.A;
-    });
     const back_layers_A=back.fields.map(f=>f.A*forwardPower*P);
     const sum=v=>v.reduce((a,b)=>a+b,0);
     const closure=[sum(front_layers_A)-front_A,sum(back_layers_A)-back_A];
     if(!closure.every(Number.isFinite))throw new RangeError('nonfinite layer heat');
-    Object.assign(extra,{front_layers_A,back_layers_A,layer_closure:closure});
+    Object.assign(extra,{front_layers_A,back_layers_A,layer_closure:closure,
+      face_balance_error:[1+returningPower-R-forwardPower-front_A,
+                          P*forwardPower*(1-back.R)-T-back_A]});
     if(input.depth_cells!==undefined){
       const count=input.depth_cells;
       if(!Number.isInteger(count)||count<1||count>4096)throw new RangeError("require 1 to 4096 depth cells");
@@ -131,13 +127,11 @@ function backside(input,moments=false) {
         stack.fields.forEach((f,i)=>{
           const length=films[i].thickness_nm,q=f.q,n=stack.indices[i+1];
           if(!n[1]||length===0){record(length,0,0);return deposit(length,()=>0);}
-          const y=polarization==='s'?q:scale(mul(mul(n,n),[q[0],-q[1]]),1/norm(q));
           const b=reverseStack?.fields[films.length-1-i];
           const phase=x=>{
             const t=2*Math.PI*x/wavelength_nm;
             return scale([Math.cos(q[0]*t),Math.sin(q[0]*t)],Math.exp(-q[1]*t));
           };
-          const work=(plus,minus)=>realInner(add(plus,minus),mul(y,add(plus,scale(minus,-1))))/h;
           function combine(left,right,work){
             const u=mul(f.forward_left,left),v=mul(f.backward_right,right);
             if(!b)return entry*work(u,v)/ratio;
@@ -145,22 +139,14 @@ function backside(input,moments=false) {
             return work(add(u,mul(incomingMean,a)),add(v,mul(incomingMean,c)))+
               residualPower*work(a,c)/ratio;
           }
-          const flux=x=>combine(phase(x),phase(length-x),work);
-          // Integrate normal flux analytically. Traveling terms decay
-          // exponentially. Mixed terms oscillate about the film center.
-          function near(l,r){
-            const t=2*Math.PI*(r-l)/wavelength_nm,a=t*q[0],z=t*q[1];
-            const decay=z?-Math.expm1(-2*z)/(2*z):1;
-            const crossWeight=Math.exp(-z)*(a?Math.sin(a)/a:1);
-            const mean=combine(phase(l),phase(length-r),(u,v)=>{
-              const direct=work(u,[0,0])+work([0,0],v);
-              return decay*direct+crossWeight*(work(u,v)-direct);
-            });
-            return flux(l)-mean;
+          function absorbed(l,r,near=false){
+            const kd=2*Math.PI*(r-l)/wavelength_nm;
+            return combine(phase(l),phase(length-r),(u,v)=>
+              layerLoss(n,q,kd,u,v,sx,polarization,near)/h);
           }
-          const initial=flux(0);
-          record(length,initial-flux(length),near(0,length));
-          deposit(length,(l,r)=>flux(l)-flux(r),near);
+          const near=(l,r)=>absorbed(l,r,true);
+          record(length,absorbed(0,length),near(0,length));
+          deposit(length,absorbed,near);
         });
       }
       face(front,layers,1,reverse);

@@ -112,3 +112,25 @@ for(const polarization of ['s','p']) {
     if(!(errors[2]<errors[0]/4&&errors[2]<2e-4))throw Error("heat moment")
   }
 }
+
+// Matched 600 nm layer, first order in extinction. Rear Fresnel
+// r=-.2 and quarter-turn round trip give 1.04-.24 sin(4π z/600).
+{
+  const q={"wavelength_nm":600,"substrate_n":1,"exit_n":1.5,"polarization":"s","layers":[{"n":[1,1e-18],"thickness_nm":600}],"substrate_thickness_nm":75,"coherence":0.6,"depth_cells":9,"depth_sections":true};
+  const unit=4*Math.PI*1e-18;
+  for(const polarization of ["s","p"]){
+    const r=backside({...q,polarization});
+    near(r.front_A/unit,1.04);
+    near(r.depth.moment_nm/unit,375*1.04-.24*600/(4*Math.PI));
+    const cells=r.depth.elements[0].sections;
+    for(const [j,{nodal}] of cells.entries()){
+      const integral=1.04/8+.24/(4*Math.PI)*
+        (Math.cos((j+1)*Math.PI/2)-Math.cos(j*Math.PI/2));
+      near(r.depth.fractions[j]/unit,integral);
+      near((nodal[0]+nodal[1])/unit,integral);
+    }
+    const moment=cells.reduce((a,{nodal:[x,y]},j)=>a+x*(675-75*j)+y*(600-75*j),0);
+    near(moment/unit,r.depth.moment_nm/unit);
+    r.face_balance_error.forEach(v=>near(v,0));
+  }
+}

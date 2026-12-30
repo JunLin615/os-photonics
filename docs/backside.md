@@ -89,8 +89,8 @@ respective face totals. Keep small signed roundoff residuals visible.
 
 The front coating sees its incident illumination plus the mean returning
 wave. Reverse the field order and interchange traveling directions before
-adding the returning field. Subtract the mean-field normal Poynting fluxes
-on each layer's boundaries. Add the layer's reverse absorptance times the
+adding the returning field. Integrate the [electric dissipation](film.md)
+of that coherent mean field. Add the layer's reverse absorptance times the
 incoherent remainder of the returning power, using the incident-to-substrate
 admittance conversion. The back coating sees one-sided illumination with
 the expected single-pass transmitted power. A separate test averages full
@@ -100,7 +100,7 @@ The synthetic example gives 0.0537885 and zero on the front, 0.1642582
 in the matched attenuator, and 0.0363957 and 0.0684493 at the back.
 These are depth-integrated fractions under plane-wave illumination.
 
-前膜叠加反向返回波的平均复场，按界面法向能流差计算各层耗散，再加入
+前膜叠加反向返回波的平均复场，积分电场耗散，再加入
 返回功率中的非相干余项。后膜按到达后表面的平均功率缩放。前后列表均按
 输入顺序，基底单独列出，全部以外部入射功率归一化。此结果未给层内或横向
 热源分布，基底仍采用阻抗匹配衰减模型。
@@ -114,8 +114,8 @@ times spacing_nm. Multiply by incident watts and divide by actual bin
 volume in m³ for W/m³. The signed closure is the sum minus A. Check
 nonnegativity, closure and balance before thermal use. Use 1–4096 bins.
 
-Inside a film evaluate normal flux at each slice boundary with traveling
-waves anchored at the entering faces, including the reverse variance.
+Inside a film integrate the electric dissipation with traveling waves
+anchored at the slice entrance faces, including the reverse variance.
 Use exponential attenuation in each propagation direction inside the
 matched spacer. Intersect each bin with every material it crosses.
 These integrated powers do not assume uniform absorption within a film.
@@ -131,7 +131,7 @@ location bound covers deposition at bin centers for known bin powers.
 It excludes model uncertainty and lateral transport.
 
 按前表面到后表面的顺序返回等厚分格吸收比例。交接给后表面为 z=0 的
-热网格时要反转。膜内按格界实际法向能流差积分，基底按双向指数衰减积分。
+热网格时要反转。膜内按格界电场积分耗散，基底按双向指数衰减积分。
 合成例以 4、8、16、32 格比较热平衡与一阶矩。格内位置误差上界只适用于
 给定功率和均匀热导率的一维模型。假设耗散全部转热，不含横向扩散和界面热阻。
 
@@ -146,9 +146,10 @@ front and isothermal rear, divide by area times conductivity for the
 predicted front rise above the rear.
 
 Within a layer of thickness L, local contribution about its exit plane
-is L times the difference between entering and average normal flux.
-Integrate each traveling intensity with (1−exp(−2b))/(2b) and the mixed
-terms with exp(−b) sinc(a) where a+ib is the complex single-pass phase.
+is the dissipation integrated with weight L−z. Use the layer integral
+and the odd part about the midpoint. The latter depends on the difference
+of the traveling intensities and on the derivative of sinc for their
+interference. Series expansions resolve small phases.
 Add the downstream distance times that layer's absorbed fraction.
 For the spacer integrate both Beer attenuation profiles. This avoids
 subdividing the optical films to approximate their first moment.
@@ -156,7 +157,7 @@ subdividing the optical films to approximate their first moment.
 合成镀膜例中解析积分为 138263.82 nm，32 格中心近似为 139057.20 nm。
 入射 1 µW、面积 10⁻⁸ m²、热导率 1 W/(m K) 时，格中心近似高估前端
 温升约 79.34 µK。此处深度坐标从冷端向前取正，与分格列表顺序相反。
-比较前先核对功率及界面方向。很弱损耗时注意能流相减的舍入误差。
+比较前先核对功率及界面方向。很弱损耗时应另查边界能流残差的舍入误差。
 
 ### Interfaces and thermal contacts / 界面温度与接触热阻
 
@@ -252,3 +253,22 @@ transmission of a reflective probe stack.
 须在探测波长单独提供。先按厚度平均温升，再用含符号的一阶光程系数；
 用峰温替代均温会改变结果。示例还核对系数完全抵消的情形。区间仅反映
 上述热剖面上下界，不覆盖光学系数误差或非线性项。
+
+### Weak absorption with rear reflection / 背面回波与微弱吸收
+
+layer_closure checks aggregation. In particular the reported front
+loss now uses the layer sum itself. Use face_balance_error for an
+independent net flux comparison on each coating, front then back.
+That residual can exceed the loss for very small extinction.
+
+In tests/backside.cjs a 600 nm synthetic film of index 1 + i 10⁻¹⁸
+at λ = 600 nm precedes a 75 nm vacuum spacer and n = 1.5 exit.
+At coherence 0.6 the leading intensity is 1.04 − 0.24 sin(4π z/600)
+for z in nm. The integrated absorption is 1.04 × 4π × 10⁻¹⁸.
+Eight equal film sections reproduce this integral and its first
+moment about the plate exit, 4.75688e−15 nm per unit incident power.
+This is an arithmetic control only.
+
+前膜总吸收由逐层结果求和，独立校验应查看两面的净能流残差。
+测试用微弱消光极限的正弦驻波分别核对各小段热源、节点总和及关于出射面的
+一阶矩。边界能流残差可能大于极小吸收本身。
