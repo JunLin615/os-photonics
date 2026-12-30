@@ -2607,3 +2607,30 @@ misses 13 truths with exact standards despite unchanged sign counts.
 参考和样品共用风险预算及两个增益参数。假定参考半宽依次为 0、
 .0005、.002 时，各覆盖 192/192，能判正的分别有 124、64、0。
 交换参考标签后零半宽漏掉 13 项。未使用实测精度。
+
+### Identical count laws / 相同计数分布
+
+Run `python -I benchmarks/ramp_floor.py` for exact rational witnesses.
+Assume equal color powers, constant shares within each color, fixed
+labels, a free positive overall scale per exposure and the reference
+study's nominal means. The smaller nominal gain 1−a can grow by at most
+δ=(1−a)4h/(1−2h) for reference share half-width h, by the plus/minus
+odds ratio. The other gain cannot exceed this maximum plus 2a.
+Both maxima are attained by shifting the baseline by δ while keeping
+the mode at its original endpoint, provided this baseline is allowed.
+The function rejects wider cases. Each inferred share decreases with
+gain, so this gives the exact minimum contrast in this model.
+
+For nominal share p and gain G the alternative exposure scale is
+1−p+pG/(G+δ). Its minus share is (1−p) divided by that scale. Both
+signal means are unchanged, and all bright backgrounds and blocked
+means can stay fixed. At h=.002 both signs of the mode admit a true
+difference below −4.50 µW instead of +2 µW with identical independent
+Poisson laws. A forced binary sign decision thus has worst-case error
+at least one half. At h=.0005 the minima exceed +.373 µW. The first
+zero lies between .00061490854527 and .00061490854621 for both modes.
+Equality alone gives no strict sign reversal.
+
+在各次总效率可独立变化且两色内部份额恒定时，调整基增益和参考份额
+可保持明暗两端全部均值。半宽 .002 有严格反号的同分布对，增加计数
+不能消除歧义。此结论依赖未知效率，不适用于已独立锁定绝对尺度的仪器。
