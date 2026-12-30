@@ -1336,3 +1336,40 @@ by center distances of 3.60–6.33 disk radii despite bounded outputs.
 各自受限。逐组除以参考，再合并并乘以标定参考。缺组或参考盘含零
 则未决。六组合成测试均覆盖，四组渐变球条件判负，两组均匀球包含
 真值但方向未决。误用单一共漂移模型时六组投影全部失去覆盖。
+
+### Calibrated phase steps / 非理想相移标定
+
+```sh
+python benchmarks/slit_centers.py --axes
+python benchmarks/slit_centers.py --axes --export | python -I -m os_photonics.slit_moments
+```
+
+When four commanded phase settings are imperfect, supply `axes.real`
+and `axes.imag` frames from known inputs 1 and i. Set `axes.stable` only
+when every frame uses the same actual phase steps. Require exact scales,
+constant reference magnitude within each frame, equal port gains and
+stationary dark backgrounds. Otherwise a common linear map or the
+quadrature variance bound can fail. Without axes, exact steps are assumed.
+
+Each balanced difference pair measures a real linear combination of the
+two field quadratures. The two calibration disks give columns of a real
+matrix A with operator error E bounded by the root sum of squared radii.
+If its least singular value s ≤ E, return unresolved. For measured center
+y and radius r solve A x = y and charge (r+E |x|)/(s−E) per channel.
+Apply this before complex weighting, since conjugate leakage does not
+commute with the weights. Use two risk allocations per frame including
+both calibration frames. Count noise and calibration uncertainty are
+bounded separately in each channel, losing common-mode cancellation.
+
+[Registered synthetic tests](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224391872)
+used 0.4°, 89.1°, 181.3°, 270.7°. All six corrected trials covered the
+moments and projection. At 10¹⁰ calibration events per unit both graded
+cases failed to resolve sign (upper +1.383 and +1.329 ×10⁻²³ N).
+At 10¹³ both passed (−3.489 and −4.078 ×10⁻²⁴ N). Both homogeneous
+controls contained the positive force. Assuming ideal axes missed the
+projection by 286–289 disk radii in all six cases.
+
+以已知电场 1 和 i 逐列标定实矩阵，须全程共用同一组实际相移，端口
+增益相等，各帧内参考振幅和暗场稳定。最小奇异值不超过算子误差时
+未决。先对每通道求逆再作复投影。六组均覆盖，渐变球低档计数判号
+0/2，高档 2/2。均匀球两组包含真值。误用理想相移时投影覆盖 0/6。
