@@ -2039,3 +2039,25 @@ one-second nominal window. Direct endpoint checks agree for all cases.
 给出名义时间窗后，实测首尾可各有区间，按每组实际时长归一。
 各门可为空，总时长必须为正。所有时刻统一平移不改变观测权重，
 允许各自移动时，本例 30 ms 高档大相位跨度仅判定 68/160。
+
+### Timing-only sign witnesses / 仅时刻变化的反号检验
+
+Run `python -I benchmarks/line_time_witness.py segments.jsonl < window.jsonl`
+on the time-tagged output and the preceding line_window stream.
+For this [timing control](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234948546)
+the optical states are fixed at their generating phases and unit power
+ratios. Only the target state durations change. The output lists
+feasible timestamps at both extreme A fractions and checks each force
+against the observed-data interval.
+
+At 10, 30 and 80 ms, respectively, 422, 468 and 473 of 640 independent
+timing cases were unresolved using the measured-count model with
+synthetic inputs. None of the 1920 fixed-truth comparisons produced
+an opposite sign or a force at the floor. Each force is affine in the
+A fraction, so its sign is also fixed between those endpoints for the
+generating states. This leaves the count-based cases unresolved.
+
+固定两门合成真值，仅在时刻允许范围内改变目标持续时长。三个时限
+共 1920 项的端点均没有反号，也没有落入力门槛。由于力对 A 时间
+比例呈仿射关系，此固定真值下内部也无反号。计数模型原有 1363 项
+未决保持不变。
