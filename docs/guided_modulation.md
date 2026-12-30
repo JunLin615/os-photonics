@@ -6888,3 +6888,31 @@ No claim about actual instrument calibration.
 积分，端部常值延长，余量单位瓦。四门合成例排除保持 125.487
 微秒。中心为零、宽 1 纳秒、800000 微瓦且误差零的单门插值搜索
 未决，分割矛盾例被拒绝。无实测标定。
+
+### Constant shutter witnesses / 恒值门见证
+
+[Protocol 13U](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8236121697).
+Run `python -I tests/guided_constant_gate.py`.
+For a constant optical history the predicted reading is the same
+at every gate. Intersect all reading intervals with the half-line
+starting at minimum offset. If nonempty, choose the lowest feasible
+reading, minimum offset and maximum gain. This gives a nonnegative
+power, checked by exact integration. The CSV path uses this check
+on original rational inputs when the first interpolation is insufficient.
+With python-flint alone, the CSV path can still test compatible constant
+traces. Ordinary guided_trace_report requires explicit
+`"constant_fallback":true` for this dependency fallback.
+A failed constant test does not rule out variable power.
+
+The 1 ns, 800000 µW zero-error case unresolved by interpolation now
+has zero exact margin and excludes confinement through 138.036 µs.
+The initial two-gate test assumed zero margin for any witness.
+A varying history can fit with positive slack, so only the constant
+witness in that case is checked for exact contact.
+
+各门读数区间与最低偏置以上的半直线求交。若非空，取最低可行
+读数、最低偏置和最高增益，构造恒功率并按原门精确积分。仅安装
+python-flint 的 CSV 路径也能核对恒值相容情况。恒值失败不能排除
+变化波形。原 1 纳秒、800000 微瓦零误差例的恒值见证余量为零，
+排除保持 138.036 微秒。初测误认为双门任意见证余量必为零，
+变功率见证可有正余量，已分别核验。

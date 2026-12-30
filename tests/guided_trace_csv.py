@@ -23,7 +23,7 @@ def run():
     fit = dict(time_s=["0", "1"], power_W=["0", "2"], gain="1", offset_W="0")
     data = HEADER+"\n-1,1,0,0,0\n500000000,1000000000,0,1000000,0\n1000000001,1,0,2000000,0"
     assert list(margins(parse(data), fit)) == [0, 0, 0]
-    if any(find_spec(x) is None for x in ("numpy", "scipy", "flint")):
+    if find_spec("flint") is None:
         assert row["status"] == "missing_dependency"
         return
     assert row["status"] == "exit" and min(map(F, row["gate_margin_W"])) >= 0
