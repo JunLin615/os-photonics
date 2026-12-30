@@ -127,6 +127,8 @@ module.exports = function tolerance(input) {
   }
 
   check(Array.isArray(scenarios), 'Expected scenarios array')
+  if(input.footprint!==undefined) check(scenarios.length&&scenarios.every(s=>s.points!==undefined),
+    'Footprint requires explicit sites')
   const ids = new Set()
   const results = scenarios.map(s => {
     check(named(s.id) && !ids.has(s.id), 'Expected unique scenario id')
@@ -147,7 +149,9 @@ module.exports = function tolerance(input) {
     const minimum = powers(k => samples.reduce((v,p) => Math.min(v,p[k]),Infinity))
     const maximum = powers(k => samples.reduce((v,p) => Math.max(v,p[k]),-Infinity))
     const pass_fraction = samples.reduce((s,p) => s+(p.pass ? p.weight/total : 0),0)
-    return {id:s.id,mean,minimum,maximum,pass_fraction,pass:samples.every(p => p.pass),samples}
+    const area=input.footprint===undefined?{}:{
+      footprint:require('./batchfootprint.cjs')(input,layers,rows,totalWeight,samples,power_atol)}
+    return {...area,id:s.id,mean,minimum,maximum,pass_fraction,pass:samples.every(p => p.pass),samples}
   })
   let challenges
   if (layer_radius_nm!==undefined) {
