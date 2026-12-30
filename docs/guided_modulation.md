@@ -2141,3 +2141,43 @@ synthetic diffusion model. Physical material dispersion is excluded.
 深度差 0.0512 的两对热源，其全频温差界分别为 1.129、1.932 mK，
 均与各自中点观测相容。只说明此合成模型下的最坏情形，未假定实物材料
 在全频段均无色散。
+
+### Installed cycle comparison / 安装版周期回传
+
+Install with NumPy, then run from any directory. Keep the input beside
+the result for reproducibility.
+
+```sh
+python -I -m os_photonics.guided_cycle --example > cycle.json
+python -I -m os_photonics.guided_cycle < cycle.json > comparison.json
+```
+
+Edit the synthetic source label and materials together. `incident_W` is
+DC power, `peak_W` the cosine amplitude at `frequency_Hz`. Both beams
+enter from vacuum at normal incidence. `solve` sets the retained order
+and iteration phases. `bound` sets the pump phase partition, temperature
+radius in K, depth subdivisions, probe sample count, analytic strip
+half-widths in radians and signed orders. Keep the same fixed thickness
+and temperature range in both optical models. Use positive mass damping.
+
+The grid count doubles on the second solve. Each field pair is real and
+imaginary reflected electric amplitude relative to incident amplitude.
+For each signed order the absolute difference interval includes both
+periodic error bounds. The threshold interval uses the fine magnitude
+with its error, multiplied by `relative` then shifted by `absolute`.
+Separated intervals give `within` or `different`, overlap is unresolved.
+Any separated failure makes the comparison different. A missing local
+bound stops the comparison with a diagnostic grid record. This excludes
+roundoff, material uncertainties and continuum spatial error.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227338312).
+Run `python -I tests/guided_cycle.py` from the checkout. The installed
+subprocess runs elsewhere. All four signed orders meet 1% plus 1e−11
+on 4 versus 8 cells and exceed 0.01% plus 1e−11 with identical fields.
+The 600 mW, 60% case remains unresolved without a sideband comparison.
+
+在仓外运行上述命令，保留输入与结果。真空正入射，输入直流与余弦峰值
+功率，输出复反射场实虚部。两次求解膜层网格数加倍，差值区间含两端周期
+误差，门槛含细网格幅值误差。区间重叠记未决。四个复阶在 4、8 层对照中
+均满足 1% 加 1e−11，均未满足 0.01% 加 1e−11。600 mW、60% 保留未决，
+不输出侧带比较。此项不含浮点、材料及连续空间误差。
