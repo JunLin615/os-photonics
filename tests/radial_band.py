@@ -26,3 +26,22 @@ with ctx.workprec(192):
         except ValueError:
             continue
         raise AssertionError(bad)
+
+with ctx.workprec(192):
+    # Check two unequal off-center lines with a known centroid.
+    study = dict(interval, radius_half_nm=0, wavelength_half_nm=".001",
+                 centroid_half_nm=".0005")
+    result = force_band(**case, **study)
+    left, right = [enclose(**dict(case, wavelength_nm=w))["force_N"]
+                   for w in ("531.999", "532.001")]
+    assert result["centered_N"].contains((left+right)/2)
+    assert result["centroid_N"].contains((3*left+right)/4)
+    assert result["centroid_N"].contains((left+3*right)/4)
+    assert result["centered_N"].rad() < result["centroid_N"].rad() < result["force_N"].rad()
+    for bad in (dict(centroid_half_nm=-1), dict(radius_half_nm=".0001"),
+                dict(wavelength_half_nm=0)):
+        try:
+            force_band(**case, **dict(study, **bad))
+        except ValueError:
+            continue
+        raise AssertionError(bad)
