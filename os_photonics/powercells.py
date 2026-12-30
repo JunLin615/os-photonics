@@ -86,8 +86,8 @@ def allocate(rows, budget, high):
 
 
 def common_support(model, rays, budget):
-    """One normalized Stokes ball intersected with a total p power slab."""
-    if (not isinstance(model,dict) or set(model)-{"source","p_axes","degree_max"} or
+    """Normalized Stokes ball clipped by calibrated linear readings."""
+    if (not isinstance(model,dict) or set(model)-{"source","p_axes","degree_max","monitors"} or
             not isinstance(model.get("source"),str) or not model["source"].strip() or
             any(r["polarization"]!="unknown" for r in rays)):
         raise ValueError("supply sourced common polarization for unknown rays only")
@@ -114,26 +114,77 @@ def common_support(model, rays, budget):
     if low>radius*length or high < -radius*length:
         raise ValueError("p budget incompatible with shared Stokes vector")
 
+    cuts = []
+    if length:
+        cuts.append(([v/length for v in normal],low/length,high/length))
+    monitors = model.get("monitors",[])
+    if not isinstance(monitors,list) or len(monitors)>8:
+        raise ValueError("supply up to eight monitor rows")
+    for m in monitors:
+        if not isinstance(m,dict) or set(m)!={"response","fraction"}:
+            raise ValueError("expected calibrated response and throughput interval")
+        row = m["response"]
+        if not isinstance(row,list) or len(row)!=4 or not all(map(number,row)):
+            raise ValueError("expected finite first Mueller row")
+        size = math.hypot(*row[1:])
+        a,b = interval(m["fraction"])
+        if row[0]-size < -1e-13 or row[0]+size > 1+1e-13 or not 0<=a<=b<=1:
+            raise ValueError("expected passive monitor and fractional transmission")
+        if not size:
+            if not a<=row[0]<=b:
+                raise ValueError("incompatible constant monitor")
+            continue
+        cuts.append(([x/size for x in row[1:]],(a-row[0])/size,(b-row[0])/size))
+
+    def project(v,basis):
+        for _ in range(2):
+            for axis in basis:
+                c = dot(v,axis)
+                v = [x-c*y for x,y in zip(v,axis)]
+        return v
+
+    def sections(start,center,basis):
+        # The projection of the origin onto each active affine space
+        # is the center of its intersection with the Stokes ball.
+        distance = math.hypot(*center)
+        if distance>radius+1e-13:
+            return
+        yield center,basis,math.sqrt(max(0.,(radius-distance)*(radius+distance)))
+        if len(basis)==3:
+            return
+        for i in range(start,len(cuts)):
+            n,a,b = cuts[i]
+            v = project(n,basis)
+            size = math.hypot(*v)
+            if size<1e-14:
+                continue
+            if size<1e-8:
+                raise ValueError("poorly conditioned monitor intersection")
+            axis = [x/size for x in v]
+            for bound in sorted({a,b}):
+                if abs(bound)>radius+1e-13:
+                    continue
+                step = (bound-dot(n,center))/size
+                point = [x+step*y for x,y in zip(center,axis)]
+                yield from sections(i+1,point,basis+[axis])
+
+    disks = list(sections(0,[0.,0.,0.],[]))
+
     def extreme(rows, maximize):
         sign = 1 if maximize else -1
         gradient = combine([sign*w*(p-s) for w,s,p in rows])
-        norm = math.hypot(*gradient)
-        state = [radius*x/norm if norm else 0. for x in gradient]
-        u = dot(normal,state)
-        if length and not low<=u<=high:
-            # Active cap. Optimize on the circular cross section.
-            axis = [x/length for x in normal]
-            z = min(radius,max(-radius,(low if u<low else high)/length))
-            tangent = [x-dot(gradient,axis)*n for x,n in zip(gradient,axis)]
-            size = math.hypot(*tangent)
-            reach = math.sqrt(max(0.,(radius-z)*(radius+z)))
-            if size<=1e-14*norm:
-                state = [z*n for n in axis]
-            else:
-                # Reproject to reduce drift for nearly parallel gradients.
-                tangent = [x-dot(tangent,axis)*n for x,n in zip(tangent,axis)]
-                size = math.hypot(*tangent)
-                state = [z*n+reach*x/size for n,x in zip(axis,tangent)]
+        state = None
+        for center,basis,reach in disks:
+            v = project(gradient,basis)
+            size = math.hypot(*v)
+            point = center
+            if len(basis)<3 and size>1e-14*math.hypot(*gradient):
+                point = [x+reach*y/size for x,y in zip(center,v)]
+            if all(a-1e-13<=dot(n,point)<=b+1e-13 for n,a,b in cuts):
+                if state is None or dot(point,gradient)>dot(state,gradient):
+                    state = point
+        if state is None:
+            raise ValueError("no resolved common Stokes state")
         watts = [w*min(1.,max(0.,(1+dot(a,state))/2)) for w,a in zip(power,axes)]
         value = math.fsum((w-x)*s+x*p for x,(w,s,p) in zip(watts,rows))
         return value,watts,state

@@ -115,3 +115,25 @@ with TemporaryDirectory() as tmp:
                                   input=json.dumps(request),text=True)
     assert json.loads(raw)==coupled
 print("Shared Stokes",coupled["T_W"])
+
+# Independent source monitors constrain Q and V but leave U unresolved.
+mq = dict(response=[.5,.5,0,0],fraction=[.8,.8])
+mv = dict(response=[.5,0,0,.5],fraction=[.8,.8])
+observed = dict(shared,monitors=[mq,mv])
+two = powercells.read(ideal,packets,shared_stokes=observed)
+for k in (0,1):
+    assert abs(two["T_W"][k]-(.644+(2*k-1)*.12*math.sqrt(.28)))<1e-12
+three = powercells.read(ideal,packets,shared_stokes=observed,p_fraction=[.68,.68])
+assert max(abs(x-.644) for x in three["T_W"])<1e-12
+circular = dict(observed,p_axes=[[0,0,1],[0,0,1]])
+assert max(abs(x-.572) for x in powercells.read(
+    ideal,packets,shared_stokes=circular)["T_W"])<1e-12
+for bad in ([mq,dict(mq,fraction=[.1,.2])],[mq,dict(mv,fraction=[.99,1.])],
+            [dict(mq,response=[.5,.6,0,0])]):
+    try:
+        powercells.read(ideal,packets,shared_stokes=dict(shared,monitors=bad))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid or incompatible monitor")
+print("Analyzer intervals",two["T_W"],three["T_W"])
