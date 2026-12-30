@@ -5,6 +5,7 @@ import sys
 
 from .analyzer_swap import _Dark
 from .pupil_budget import _span
+from .pupil_contrast import _basis
 from .pupil_meter_lines import Outside, _ratios
 from .pupil_moments import _inputs,_moment,_report,_rows,_vertices
 from .pupil_spectrometer import _domain,_masses,_plane
@@ -84,10 +85,16 @@ def _compare(*,region=None,collect=None,tail=None,extrema=False,source,kind,offs
         def vector(order):
             return next(_rows(offsets_nm,mixture_axes,source=source,scale_nm=scale_nm,
                               limits=[dict(item,order=order)]))[0]
-        base = vector(k)
+        if row["component"]=="contrast":
+            if not free or k!=0 or not isinstance(source,str) or not source.strip():
+                raise ValueError("use free powers, a source and order zero for contrast")
+            base,extra,quad = zip(*_basis(nodes,mixture_axes,row["contrast"]))
+        else:
+            base = vector(k)
+            if free:
+                extra = vector(k+1)
+                quad = vector(k+2) if region else [0]*len(base)
         if free:
-            extra = vector(k+1)
-            quad = vector(k+2) if region else [0]*len(base)
             curves = []
             for d,c in region or [(scale/anchor if compensation_nm is None else F(0),F(0))]:
                 num = [x+d*y+c*z for x,y,z in zip(base,extra,quad)]
@@ -124,8 +131,11 @@ def _compare(*,region=None,collect=None,tail=None,extrema=False,source,kind,offs
         key = row["id"]
         dark = _Dark(row["dark"],1,risk/len(frames))
         v,w = _interval(row["visibility"])
+        fields = {"id","split","T","C","dark","visibility","component","order"}
+        if row["component"]=="contrast":
+            fields.add("contrast")
         if (not isinstance(key,str) or not key.strip() or key in seen or dark.key in seen or v<=0 or w>1
-                or set(row)!={"id","split","T","C","dark","visibility","component","order"}):
+                or set(row)!=fields):
             raise ValueError("need unique calibrated pairs, positive visibility and balanced gains")
         seen.update((key,dark.key))
         net = dark.add(row)
