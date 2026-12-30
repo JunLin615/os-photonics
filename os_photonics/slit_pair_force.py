@@ -35,10 +35,12 @@ def _lens(a,r,b,s):
     return dict(center=rounded,radius=radius)
 
 
-def compare(*,family,direct,matched,alpha,force_error_N,common_drive=False):
+def compare(*,family,direct,matched,alpha,force_error_N,common_drive=False,
+            predict_drive=False):
     """Necessary consistency under a stated axial-force model discrepancy."""
-    if type(common_drive) is not bool:
-        raise ValueError("common_drive must be boolean")
+    if type(common_drive) is not bool or type(predict_drive) is not bool or (
+            common_drive and predict_drive):
+        raise ValueError("choose at most one boolean drive mode")
     if not 0<_real(alpha)<1 or _real(force_error_N)<0 or (
             _real(family["alpha"])+_real(direct["alpha"])>_real(alpha)):
         raise ValueError("require joint risk and nonnegative force discrepancy")
@@ -46,7 +48,7 @@ def compare(*,family,direct,matched,alpha,force_error_N,common_drive=False):
     if (matched is not True or "drive" not in direct
             or _real(config["study"]["wavelength_nm"])!=_real(direct["wavelength_nm"])
             or _real(config["irradiance_W_m2"])!=_real(direct["irradiance_W_m2"])):
-        return dict(status="unresolved",reason="require matched sample, drive, basis and scale")
+        return dict(status="unresolved",reason="require matched sample, basis and scale with a monitored drive")
     result = cycle(**family)
     observed = read(**direct)
     base = dict(alpha=alpha,family=result,direct=observed,force_error_N=force_error_N)
@@ -60,7 +62,11 @@ def compare(*,family,direct,matched,alpha,force_error_N,common_drive=False):
     base["drive_gap"] = separation-target["radius"]-drive["radius"]
     lens = _lens(command*complex(*target["center"]),target["radius"],
                  complex(*drive["center"]),drive["radius"])
-    if lens is None:
+    if predict_drive:
+        from .slit_counter import _cycle
+        result = _cycle(None,prediction=drive,**family)
+        base.update(prediction_drive=drive,family=result)
+    elif lens is None:
         return dict(base,status="incompatible",reason="drive disks disjoint")
     if common_drive:
         # Keep the same raw confidence events, including drive allocations.
