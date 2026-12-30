@@ -1967,3 +1967,53 @@ model and omits rounding error.
 上界。32 和 1024 片及两档参考和预测均在 z 权重为零时得到最小
 最大比约 1.58582。即使先不加角向漂移门也已全部排除。斜轴原窗
 仍未决。仅限此两轴规则和数值模型，不计浮点舍入。
+
+### Reusing radiation amplitudes / 复用辐射振幅
+
+Use `os_photonics.sideband_forms.forms` with NumPy and SciPy to
+evaluate many real source mixtures without repeating the cylindrical
+projection. Each source is a tuple of arrays with shape (site count, 3).
+Give real Cartesian positions in nm and two complex dipole difference
+arrays in nm³ for forward and reverse unit drives. All sources must
+share the same origin, axes, phase reference, background subtraction
+convention and incident field normalization. Site counts can differ.
+
+```python
+import numpy as np
+from os_photonics.sideband_forms import forms
+
+r = np.array([[32., 1., 2.]])
+p = np.array([[1j, 0., 0.]])
+a = forms(sources=[(r, p, p), (-r, p, -p)], direction=[0, 0, 1],
+          wavelength_nm=461, irradiance_W_m2=1000, winding=4, nodes=12, cutoff=12)
+weights = np.array([.2, .8])
+print(weights @ a @ weights)
+```
+
+Each of the four phase rows (0, π/2, π, 3π/2) contains axial force
+in N, axial torque in N m, net inward power in W and outgoing sideband
+power in W. These are increments only. The paired winding selection
+retains m = ±1 + k times the winding for nonzero integers k, excluding
+the two central modes. Add the central contribution separately.
+Build the real symmetric forms by taking real parts of complex Gram
+matrices of the radiated amplitudes. Signed axial weights make force
+and torque indefinite. Outgoing power is nonnegative in exact
+arithmetic. Numerical near-zero eigenvalues can be negative.
+
+输入每个差源的笛卡尔坐标（nm）及两臂单位驱动的复偶极差
+（nm³）。采样点数可不同，原点、坐标轴、相位、背景相减约定和
+归一必须相同。实系数混合在振幅层面完成。返回四相位各自的
+轴向力、轴向力矩、净入射与出射侧带功率增量，单位 N、N m、W、
+W。中心模需另加。轴向有符号权重使力和力矩不要求非负。侧带
+出射功率精确运算下非负，数值零附近可能出现负特征值。
+
+[Registered comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8238182742).
+Run `python -I tests/sideband_forms.py` and
+`python benchmarks/jones_gram.py`. All 13 mixtures agree with
+direct summation within 1e−6 times the drift limits. Power differences
+stay below 2.89e−34 W. The power matrix eigenvalues span approximately
+−3.03e−33 to 2.05e−17 W. No eigenvalues are clipped.
+
+13 种组合与直接求和的差均小于漂移阈值的百万分之一。功率差
+小于 2.89e−34 W，功率矩阵特征值约为 −3.03e−33 至 2.05e−17 W，
+未裁去微小负值。
