@@ -671,7 +671,7 @@ def mixed_analyzer(*,elements,source,stokes_quv,analyzer_quv,radius=None):
                 analyzer_bound="outer_range" if radius else "exact_range")
 
 
-def reflected_share(*,elements,source,stokes_quv,analyzer_quv,radius=None):
+def reflected_share(*,elements,source,stokes_quv,analyzer_quv,radius=None,unpolarized_return=None):
     """Trace-one analyzer power divided by total reflected power for this same state."""
     rho,H = _state(stokes_quv),_state(analyzer_quv)
     out = conversion(elements,source=source,radius=radius)
@@ -680,6 +680,22 @@ def reflected_share(*,elements,source,stokes_quv,analyzer_quv,radius=None):
         return out
     half = _mixed_support(elements,radius,out,rho,_state([0,0,0]))
     lower = max(0.,-2*half(-1))
+    calibrated = []
+    if unpolarized_return is not None:
+        total = total_return(elements=elements,source=source,stokes_quv=stokes_quv,
+                             radius=radius,unpolarized_return=unpolarized_return)
+        out["unpolarized_return"] = unpolarized_return
+        if total["status"]!="compatible":
+            return dict(out,status=total["status"])
+        floor,ceiling = total["total_over_M11"]
+        lower = max(lower,floor)
+        if lower>ceiling+1e-10:
+            return dict(out,status="incompatible_passivity")
+        # Other tangent slopes also constrain the power difference.
+        for h in (0.,.5,1.):
+            shifted = [[H[0][0]-h,H[0][1]],[H[1][0],H[1][1]-h]]
+            support = _mixed_support(elements,radius,out,rho,shifted)
+            calibrated.append((h,{-1:support(-1),1:support(1)}))
     out["total_lower_over_M11"] = lower
     if lower<=1e-11:
         return dict(out,share_bound="unresolved_denominator")
@@ -691,6 +707,9 @@ def reflected_share(*,elements,source,stokes_quv,analyzer_quv,radius=None):
             t = (left+right)/2
             check = [[H[0][0]-t,H[0][1]],[H[1][0],H[1][1]-t]]
             upper = _mixed_support(elements,radius,out,rho,check)(sign)
+            for h,values in calibrated:
+                slope = sign*(h-t)
+                upper = min(upper,values[sign]+slope*(ceiling if slope>0 else lower))
             if (upper>0)==(sign>0):
                 left = t
             else:
@@ -783,4 +802,6 @@ if __name__=="__main__":
         method = analyzer_power
     if "stokes_quv" in data:
         method = mixed_analyzer if "analyzer_quv" in data else total_return
+    if data.pop("reflected_share",False):
+        method = reflected_share
     print(json.dumps(method(**data),allow_nan=False))
