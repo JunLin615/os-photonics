@@ -5,7 +5,7 @@ from .guided_lateral import _segments
 from .guided_residual import _Disk, _Jet
 
 
-def _density_slope(pump, temperature, radius):
+def _density_slope(pump, temperature, radius, analytic=False):
     """Integral of the absolute loss-density derivative row sum in each cell."""
     import numpy as np
     count = temperature.shape[-1]
@@ -26,16 +26,19 @@ def _density_slope(pump, temperature, radius):
         c, s = half*(left+right), half*(left+-right)
         e, h = c*e+s*n.inverse()*h, c*h+s*n*e
     inverse = (half*(e+h)).inverse()
-    rows = []
+    rows, intensity = [], []
     for n, a, b in reversed(waves):
         a, b = a*inverse, b*inverse
         nr = n.v.c.real+abs(dn.real)*radius
         ni = n.v.c.imag+abs(dn.imag)*radius
-        scale = np.exp(.5*step*ni)
+        scale = np.exp(.5*step*(n.v.c.imag+abs(dn)*radius if analytic else ni))
         field = scale*(a.v.upper()+b.v.upper())
         grad = scale*(a.g.upper()+b.g.upper()).sum(axis=1, keepdims=True)+field*.5*step*abs(dn)
         slope = (nr*abs(dn.imag)+ni*abs(dn.real))*field**2+2*nr*ni*field*grad
         rows.append(2*step*slope[:, 0])
+        intensity.append(2*step*(nr*ni*field**2)[:, 0])
+    if analytic:
+        return np.array(rows).T, np.array(intensity).T
     return np.array(rows).T
 
 
