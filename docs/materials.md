@@ -42,3 +42,5 @@ A new request takes a fresh snapshot, including inside a Python session.
 材料批量求值、候选比较和谱带积分在单次计算内复用已校验的表格副本。
 同一会话下一次请求仍读取当前输入。越界波长、无序表格或负消光系数
 仍会被拒绝。复用不改变材料来源、适用波长范围或插值模型。
+
+Use [screens film_map](screens.md) for patterned stacks with a common phase plane. 分区膜系共用相位参考面见该例。
