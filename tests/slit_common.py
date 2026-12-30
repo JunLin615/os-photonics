@@ -1,0 +1,33 @@
+"""Exercise cancellation, index support and an archived synthetic pole exclusion."""
+from os_photonics.slit_common import _bound, compare
+from os_photonics.utilities import guide
+from random import Random
+from cmath import exp
+
+# Each row individually satisfiable, but radius or index changes sign.
+for p,q in ((1,0j),(0,1j),(0,1+2j)):
+    rows = [(.1,p,q),(.1,-p,-q)]
+    assert abs(_bound(rows,32)["signed_lower"]-.1)<1e-10
+    assert all(_bound([r],32)["status"]=="unresolved" for r in rows)
+rng = Random(771318)
+for _ in range(20):
+    x,u = rng.uniform(-1,1),exp(6.28j*rng.random())
+    rows = []
+    for i in range(16):
+        p = rng.uniform(-1,1)
+        q = complex(rng.uniform(-1,1),rng.uniform(-1,1))
+        rows.append((x*p+(q*u).real-1e-6,p,q))
+    assert _bound(rows,32)["signed_lower"]<0
+
+case = guide("slit_pair_force")["example"]
+case.update(direct=[case["direct"]],pole_error=.0001001,force_scale_per_N=1e18)
+out = compare(**case)
+assert out["status"]=="excluded" and out["poles"]["signed_lower"]>2e-4
+assert out["family"]["status"]=="bounded"
+assert compare(**dict(case,matched=False))["status"]=="unresolved"
+try:
+    compare(**dict(case,direct=case["direct"]*2))
+except ValueError:
+    pass
+else:
+    raise AssertionError("missed combined risk")

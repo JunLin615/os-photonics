@@ -3231,3 +3231,47 @@ scans at .05/12 each.
 共盘。原盘距只作诊断。新增两复比下渐变和均匀球各四项，两路均判正，
 沿用原预测八项全漏。原复比及反向组联合判号渐变 4/4、均匀 1/4。
 预测后两路各覆盖 16/16，无分离。两批各八项分别按 .05 风险解释。
+
+### One sphere across polar scans / 跨照明共用球参数
+
+After installation with Node, SciPy and NumPy, run
+`python -I tests/slit_common.py` and `python benchmarks/slit_common.py`.
+Pipe the latter with `--export` into `python -I -m os_photonics.slit_common`
+to replay one group. Use a single phase cycle in `family`, an array of
+monitored annular scans in `direct`, and a total risk `alpha`. Count
+the cycle once. Require `matched=true` for one sphere, vacuum wavelength,
+lab basis, phase origin, absolute S1 normalization and forward irradiance.
+Reverse ratios may differ. Supply absolute `pole_error` including margin,
+`force_error_N` and a positive conversion `force_scale_per_N` for the
+force residual only.
+
+The cycle returns a necessary plane [b,p,Re q,Im q] for normalized radius
+x and complex index perturbation u, with p x + Re(q u) ≥ b. Compare
+forward and backward complex pole disks with Mie coefficient enclosures,
+charging drive radius times the opposite single-beam pole bound. Project
+each residual onto `phases` directions. Add the cycle plane and then both
+force limits at each drive. A linear program proposes nonnegative weights.
+For weights normalized to sum to one the lower bound on the largest
+violation is weighted b minus absolute weighted p and modulus of weighted q.
+The support is recomputed on the full index disk. A positive value in
+any subset excludes the joint assumptions, while a nonpositive value
+cannot establish feasibility. Ordinary floating point applies.
+
+[Registered synthetic trial](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228143857)
+kept the two earlier batches of eight (risk .05 per batch, not pooled).
+All 16 independent numerical endpoint pairs and forces were covered.
+At pole error 1e−4 plus 1e−7 margin, 32 directions, zero force allowance
+and scale 1e18/N, single-drive poles excluded the uniform model in
+7/8 graded cases. Low-scale −.4−.6i remained unresolved.
+Four drives together gave pole lower bounds 1.3463e−4 and 2.7088e−4
+above allowance at low and high scale. Adding the cycle raised the first
+to 1.4085e−4. Adding force changed neither. Both uniform controls stayed
+unresolved. This relies on new absolute pole data. The original cycle
+alone remains unresolved.
+
+共用半径、复折射率、正向辐照度、基底和相位参考，分别使用各次反向比监测。
+极点复振幅另要求绝对误差不超过 1e−4，计入 1e−7 余量。数值优化仅提议
+乘子，在完整折射率盘上重算最大违反量下界。原两批合成数据各八项，
+每批风险 .05。独立数值极点和力均覆盖。逐照明渐变球排除 7/8，
+四照明联合后两档都排除，均匀对照两档未决。新增极点约束不能重判原
+四通道，非正下界不证明存在共同解。

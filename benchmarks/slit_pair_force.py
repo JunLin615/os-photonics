@@ -22,7 +22,7 @@ def paired(case,force,ratio,prefix):
               b-a,d-c,f-e,b<0 or a>0,d<0 or c>0,f<0 or e>0)
 
 
-def challenge(export=False,archive=False,common=False,predict=False):
+def challenge(export=False,archive=False,common=False,predict=False,collect=None):
     rng = np.random.default_rng(761301)
     low = np.random.default_rng(761308)
     def frame(v):
@@ -56,6 +56,9 @@ def challenge(export=False,archive=False,common=False,predict=False):
                            source="synthetic difference ports")
             case = dict(family=record if g else control,direct=dict(args,alpha=.05/12,mask_monitor=monitor),
                         alpha=.0125,matched=True,force_error_N=0)
+            if collect is not None:
+                collect(index,g,N,good,x,force,case)
+                continue
             if predict:
                 old = compare(**case)
                 new = compare(**case,predict_drive=True)
