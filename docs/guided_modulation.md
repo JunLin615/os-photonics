@@ -4797,3 +4797,57 @@ claim or rounding enclosure is implied.
 0.1、0.5、1.75 和留出 0.2 的温区内同周期解。0.1 细档比值
 降到 0.83231 以下。留出 0.05 两档虽收缩，仍不能判断是否
 在温区内。无自由稳定、舍入包络或温区外实际温度结论。
+
+### Free thermal recovery / 自由热扰动恢复
+
+[Protocol D](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233033839).
+Run `python -I tests/guided_recovery.py` and
+`python -I examples/guided_recovery.py`.
+Use `guided_recovery.recovery` with the unweighted phase settings,
+initial_K bounding the initial temperature error throughout both
+film and support, and a list rates_per_s of positive trial rates.
+Start at any phase relative to a verified drive-periodic orbit,
+keep the prescribed drive and bath fixed and use compatible initial
+conditions. Only checks marked decay give the envelope
+`envelope_K * exp(-rate_per_s * elapsed_seconds)`.
+Unavailable indicates no verified orbit from that phase test.
+
+Let z be the signed temperature difference times exp(rate t).
+The heat equation for z gains a source rate times heat capacity
+times z. Up to any time before leaving the depth box, let M be
+the maximum absolute z over the whole stack and elapsed time.
+Thermal comparison bounds the homogeneous contribution by initial_K.
+For the extra source use the steady solution to unit heating in K/s
+throughout both layers. Its front rise in seconds is memory_s,
+the integral of heat capacity times resistance to the bath.
+The extra term therefore contributes at most rate × memory_s × M.
+
+The exponentially scaled optical difference is bounded by M times
+the same derivative profile times instantaneous power as in the
+unweighted phase test. The response from zero initial data is
+dominated by the positive periodic comparison solution driven from
+the remote past. Its maximum in the film is at most ratio times M.
+The support has no optical heating and cannot exceed that maximum
+by comparison with the constant film bound and the fixed bath.
+Thus M ≤ initial_K + shifted_ratio × M. Require shifted_ratio below
+one and the resulting envelope strictly inside the spare box margin
+after guard_K. Continuity then rules out a first exit. This controls
+finite free thermal errors, including those with no drive periodicity,
+in the instantaneous one-dimensional model. It does not address
+mechanical modes, active drive feedback or lateral variations.
+
+With initial error at most 1 mK, coarse and fine grids respectively
+allow 11/16 and 13/20 tested rates on verified orbits. Both give two
+successes at 5000/s and one at 10000/s. At 600 mW, 1.75 F0 and
+45% modulation, the fine test bounds temperature error by
+0.006259 K times exp(−1000 t) for t in seconds. 5000/s and
+10000/s are unresolved there. The control slab has no optical
+feedback and exact slowest decay π²/4 per second. The sufficient
+criterion stops below 2/s. There is no rounding enclosure.
+
+只在无权相位法确认周期解后，对薄膜与支承全域的任意相容初温
+误差乘指数，利用热比较原理控制新增的容量源及光反馈项。固定
+浴温及驱动，允许任意起始相位。初误差至多 1 mK 时，粗细档
+衰减判据各过 11/16、13/20。600 mW、1.75 F0、45% 的细档
+给出误差不超过 0.006259 exp(−1000 t) K，t 以秒计，更快
+两档未决。仅含一维瞬时光热模型，未计横向、力学及舍入效应。
