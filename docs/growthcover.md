@@ -335,3 +335,44 @@ does not include calibration failure or unknown detector background.
 参考读数含噪声时，按总计数条件化以消去共同强度。无计数的帧没有
 透射率信息。若暗背景不可忽略、两路计数不独立或曝光错时，不能套用
 这项条件模型。标定区间是外部条件，不从这两个观测反推。
+
+
+### Two finite dark acquisitions / 有限暗场曝光
+
+Run `python -m os_photonics.count_limits` with this stdin object.
+
+```json
+{"source":"synthetic on/off control","kind":"synthetic","alpha":0.05,
+ "linear_poisson":true,"frames":[
+ {"id":"raw","count":15000,"reference_count":11000,"unit_ratio":[1,1],
+  "stable_background":true,
+  "signal_dark":{"count":1000000,"duration_ratio":100},
+  "reference_dark":{"count":100000,"duration_ratio":100}}]}
+```
+
+Both light exposures must share the same flux history. Each shuttered
+exposure has its own known duration divided by its channel's light
+duration (supported ratios 1e−9 through 1e9). Its dark rate must also
+apply during illumination. Keep raw integer counts. The four marginal
+Poisson means in signal on, reference on, signal off, reference off order
+are λgF+D, λ+B, tD, uB. Here t and u are the two duration ratios.
+Use log(8N/α) for each inversion in a family of N frames. A union bound
+covers all four intervals per frame without requiring independent draws.
+Subtract each rescaled dark interval from its on interval with opposite
+endpoints, then intersect with nonnegative means. For net ranges [a,b]
+and [c,d] use [a/d/g_max,b/c/g_min] intersected with [0,1]. When c=0
+there is no upper restriction. If d=0, a positive signal lower bound
+is incompatible and otherwise all fractions remain possible at λ=0.
+Empty intersections flag incompatibility at this budget.
+
+The example uses synthetic counts at the means for λ=10000 and F=0.5.
+At 95% family coverage the conservative interval [0.44274,0.56169]
+excludes 0.7. With dark counts 100 and 10 over 0.01 times the on
+duration it becomes [0.09786,0.95171]. These are separate fixed designs.
+Longer dark integrations only help under the assumed stability. Source
+stray light absent from shuttered exposures, gain drift, saturation
+and read noise need other models.
+
+两路分别记录原始暗场计数和暗场时长与亮场时长之比。直接相减的
+计数差不满足此处的泊松假设。若暗电流随时间漂移，延长暗场曝光
+也无法保证上述覆盖率。

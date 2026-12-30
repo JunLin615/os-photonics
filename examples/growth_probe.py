@@ -169,3 +169,37 @@ for size in (5,25):
         coverage = sum(math.comb(size,j)*prob**j*(1-prob)**(size-j)
                        for j,r in enumerate(limits) if r and r[0]<=true<=r[1])
         assert coverage>=.95
+
+
+# Synthetic raw counts at the expected values, with different dark rates.
+def exposed(t):
+    return dict(id="raw",count=15000,reference_count=11000,unit_ratio=[1,1],
+                stable_background=True,
+                signal_dark=dict(count=round(10000*t),duration_ratio=t),
+                reference_dark=dict(count=round(1000*t),duration_ratio=t))
+
+
+short,long = [family([exposed(t)])["rows"][0]["fraction"] for t in (.01,100)]
+assert .09785<short[0]<.09787 and .95170<short[1]<.95172
+assert .44273<long[0]<.44275 and .56168<long[1]<.56170
+print("On/off monitor",short,long)
+# Equal duration and all-zero exposures have upper mean log(8/alpha).
+dark_zero = dict(count=0,duration_ratio=1)
+blank = dict(exposed(1),count=0,reference_count=0,
+             signal_dark=dark_zero,reference_dark=dark_zero)
+row = family([blank])["rows"][0]
+assert row["fraction"]==[0.,1.] and abs(row["signal"]["net"][1]-math.log(160))<1e-13
+assert family([dict(blank,signal_dark=dict(count=100,duration_ratio=1))])["status"]=="incompatible"
+assert family([dict(blank,count=1000)])["status"]=="incompatible"
+# Different clocks for the two dark runs and a bounded gain calibration.
+mixed = dict(exposed(100),reference_dark=exposed(.01)["reference_dark"],unit_ratio=[.9,1.1])
+a,b = family([mixed])["rows"][0]["fraction"]
+assert abs(a-4581.28369334/11039.05202156/1.1)<1e-10
+assert abs(b-5425.41548522/8669.22843862/.9)<1e-10
+for bad in (dict(blank,independent_dark_free=True),dict(blank,stable_background=False),
+            dict(blank,signal_dark=dict(count=-1,duration_ratio=1))):
+    try:
+        family([bad])
+    except ValueError:
+        continue
+    raise AssertionError("unsafe background declaration")

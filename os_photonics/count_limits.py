@@ -45,6 +45,40 @@ def _conditional(signal,reference,threshold):
     return tuple(_edge(signal/total,x,threshold,cost) for x in (0.,1.))
 
 
+def _on_off(frame,threshold):
+    required = {"id","count","reference_count","unit_ratio","stable_background",
+                "signal_dark","reference_dark"}
+    if set(frame)!=required or frame["stable_background"] is not True:
+        raise ValueError("declare stable background and two raw dark exposures")
+    threshold += math.log(4)
+
+    def channel(n,off):
+        if not isinstance(off,dict) or set(off)!={"count","duration_ratio"}:
+            raise ValueError("expected raw dark count and off/on duration ratio")
+        d,t = off["count"],off["duration_ratio"]
+        if (type(d)!=int or not 0<=d<=10**12 or type(t) not in (int,float)
+                or not 1e-9<=t<=1e9):
+            raise ValueError("invalid raw dark count or duration ratio")
+        a,b = _mean_interval(n,threshold)
+        c,e = _mean_interval(d,threshold)
+        low,high = max(0.,a-e/t),b-c/t
+        return dict(on=[a,b],dark_on_scale=[c/t,e/t],
+                    net=[low,high] if low<=high else None)
+
+    signal = channel(frame["count"],frame["signal_dark"])
+    reference = channel(frame["reference_count"],frame["reference_dark"])
+    fraction = None
+    if signal["net"] and reference["net"]:
+        a,b = signal["net"]
+        c,d = reference["net"]
+        g,h = frame["unit_ratio"]
+        low = a/d/h if d else (math.inf if a else 0.)
+        high = min(1.,b/c/g) if c else 1.
+        if low<=high:
+            fraction = [low,high]
+    return dict(frame=frame,signal=signal,reference=reference,fraction=fraction)
+
+
 def solve(*,source,kind,frames,alpha,linear_poisson):
     """Bound F in E[count]=dark+scale*F using a fixed family of frames."""
     def number(x):
@@ -68,9 +102,13 @@ def solve(*,source,kind,frames,alpha,linear_poisson):
         used.add(key)
         if "reference_count" in frame:
             ref,g = frame["reference_count"],frame.get("unit_ratio")
+            if type(ref)!=int or not 0<=ref<=10**12 or not pair(g) or not g[0]>0:
+                raise ValueError("expected raw reference count and positive unit ratio")
+            if "stable_background" in frame:
+                result.append(_on_off(frame,threshold))
+                continue
             if (set(frame)!={"id","count","reference_count","unit_ratio","independent_dark_free"}
-                    or frame["independent_dark_free"] is not True or type(ref)!=int
-                    or not 0<=ref<=10**12 or not pair(g) or not g[0]>0):
+                    or frame["independent_dark_free"] is not True):
                 raise ValueError("require simultaneous independent dark-free counts and positive unit ratio")
             a,b = _conditional(n,ref,threshold)
             low = a/(1-a)/g[1] if a<1 else math.inf
@@ -79,7 +117,7 @@ def solve(*,source,kind,frames,alpha,linear_poisson):
                                fraction=[low,high] if low<=high else None))
             continue
         scale,dark = frame.get("scale_counts"),frame.get("dark_counts")
-        if not pair(scale) or not scale[0]>0 or not pair(dark):
+        if set(frame)!={"id","count","scale_counts","dark_counts"} or not pair(scale) or not scale[0]>0 or not pair(dark):
             raise ValueError("expected positive scale and nonnegative dark means")
         a,b = _mean_interval(n,threshold)
         low = max(0.,(a-dark[1])/scale[1])
