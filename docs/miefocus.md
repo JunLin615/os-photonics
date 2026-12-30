@@ -131,3 +131,39 @@ differences only.
 
 球心坐标和内部吸收环坐标不能相加两次。接收相位参考固定在照明光学系，
 反向接收投影保留往返相位。两位置吸收相同，但质心和复振幅均不同。
+
+### Cartesian heat transfer / 吸收环映射
+
+Use `from os_photonics.ringgrid import map_rings` or pass its keyword
+object on stdin to `python -m os_photonics.ringgrid`. See the rotated
+circle in `benchmarks/focused_sphere.py` and the two-package example
+`python examples/focused_volume.py` with [Physics at c02eef5](https://github.com/JunLin615/os-physics/tree/c02eef56d1c519d8b876d8063dbd834e85165fa2).
+
+Give source, absorbed_W (independent optical reference), inside.rings,
+center_m (sphere center in bench coordinates), axes_bench (local x,y,z
+as right-handed orthonormal vectors in bench coordinates) and grid.
+The bench origin_m is the lower corner. Supply shape and spacing_m in
+xyz order. Each ring has rho_nm, z_nm relative to the sphere, and
+integrated watts, uniform in azimuth. Transform its circle to the grid.
+For each coordinate solve c+a cos φ+b sin φ equal to each grid plane.
+Classify the open arcs by midpoint and deposit by angular length.
+Internal seams belong to the higher bin and the last face is included.
+A missing arc returns its index, lost fraction and watts, with null grid.
+No renormalization. Output generation_W_m3 is x fastest. The mapped
+centroid uses thermal cell centers. The optical error compares total ring
+watts with absorption. The balance error also accounts for lost watts.
+Arc integration does not remove radial or polar quadrature error.
+
+Keep the material at bench zero and move the focus. Use a synthetic
+120 nm homogeneous cube with k=1 W/(m K), fixed 300 K at z−, other
+faces insulated. There is no spherical thermal interface. For top-face
+mean rise the one-dimensional integrated heat equation gives
+P(60 nm + z_centroid)/(area k). Compare this independently with the
+optical and mapped centroids. At sphere offsets −700 and +700 nm
+the predicted rises are 1.00582 and 0.95508 K. A 1 K illustrative
+threshold separates them despite equal watts. This is a mathematical
+continuum control at nanometre scale, without a transport validity claim.
+
+球心固定，移动焦点。以同一组三维热网格分别检查吸收功率、缺失弧段、
+源质心和热面均温。此例采用均匀导热方块，未描述真实纳米界面。
+倾斜圆环恰有三分之一落在分界面上方，裁去对应网格后拒绝输出热源场。

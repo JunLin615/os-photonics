@@ -1,6 +1,7 @@
 """Power, geometry and temperature errors for a synthetic focused inclusion."""
 import json
 from os_photonics import solve
+from os_photonics.ringgrid import map_rings
 from os_physics import solve as thermal
 
 radius, bath, k = 60e-9, 300, 1
@@ -48,3 +49,30 @@ for basis in ("radial", "azimuthal"):
                                   optical_relative=error, mean_rise_K=rise, map_bias_K=bias,
                                   analytic_K=analytic_rise, power_bias_K=scale_bias,
                                   spatial_bias_K=spatial_bias, moment_residual_K=rise-ref-bias)))
+
+# Keep the material at bench zero. Move the optical focus by -z_nm.
+shifted = "synthetic 532 nm radial pupil, fixed sphere, two focal positions"
+scan = solve(dict(task="miefocus",source=shifted,wavelength_nm=532,**sphere,
+                  basis="radial",na=.8,power_W=.001,interior_nodes=16,
+                  axial_scan_nm=[-700,700]))["result"]["axial"]
+assert abs(scan[0]["absorbed_W"]/scan[1]["absorbed_W"]-1)<1e-12
+for row in scan:
+    light = row["inside"]
+    watts = row["absorbed_W"]
+    z = light["centroid_z_nm"]*1e-9
+    reference = (radius+z)*watts/(area*k)
+    for n in (4,8):
+        step = 2*radius/n
+        grid = dict(frame="bench",origin_m=[-radius]*3,shape=[n]*3,spacing_m=[step]*3)
+        m = map_rings(source=shifted,rings=light["rings"],center_m=[0]*3,grid=grid,
+                      axes_bench=[[1,0,0],[0,1,0],[0,0,1]],absorbed_W=watts)
+        assert m["status"]=="mapped" and abs(m["mapped_W"]/watts-1)<1e-11
+        assert abs(m["balance_error_W"])<1e-18 and abs(m["centroid_m"][2]-z)<1e-19
+        t = thermal(dict(kind="thermal",grid=dict(m["grid"],k_W_mK=k,
+                                                 faces={"z-":{"temperature_K":bath}})))
+        assert abs(sum(t["environment_W"])/watts-1)<1e-5
+        rise = sum(x-bath for x in t["temperature_K"][-n*n:])/(n*n)
+        moved = (radius+m["mapped_centroid_m"][2])*m["mapped_W"]/(area*k)
+        assert abs(rise-moved)<1e-8 and (rise>1)==(row["z_nm"]<0)
+        assert abs(rise-reference)<(.001 if n==4 else .0002)
+        print("Ring heating",row["z_nm"],n,watts,z,reference,rise,rise-reference)

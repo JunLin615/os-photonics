@@ -66,3 +66,16 @@ for basis in ("radial", "azimuthal"):
         assert amplitudes[1]<amplitudes[0] and amplitudes[1]<.03
         print("Matched return",basis,row["z_nm"],target_z,reference,centroids,amplitudes)
         assert errors[1]<errors[0] and errors[1]<(.006 if basis=="radial" else .04)
+
+# A tilted ring spans y=cos(phi) nm, z=sin(phi) nm and x=.25 nm.
+# Exactly 1/3 of the power lies above the y=.5 nm receiver seam.
+from os_photonics.ringgrid import map_rings
+grid = dict(frame="bench",origin_m=[-1e-9,-1.5e-9,-2e-9],
+            spacing_m=[1e-9,2e-9,4e-9],shape=[2,2,1])
+ring = dict(source="synthetic tilted circle",center_m=[0]*3,absorbed_W=1.,
+            axes_bench=[[0,1,0],[0,0,1],[1,0,0]],rings=[dict(rho_nm=1,z_nm=.25,watts=1)])
+mapped = map_rings(**ring,grid=grid)
+for v,w in zip(mapped["grid"]["generation_W_m3"],[0,2/3,0,1/3]):
+    assert abs(v*8e-27-w)<1e-13
+clipped = map_rings(**ring,grid=dict(grid,shape=[2,1,1]))
+assert clipped["grid"] is None and abs(clipped["unmapped_W"]-1/3)<1e-13
