@@ -43,3 +43,39 @@ passes this target. These results concern steady synthetic data only.
 300 K，在线性模型内先放大源再还原温升与功率。离散互验 72/72，
 对连续点源仅 24/72 达标，其中 12 项均值，12 项由对称性为零。没有
 非零空间对比项达标。不能据此推断脉冲、温变材料或实测精度。
+
+## Stencil bias / 差分偏差
+
+Run `python benchmarks/top_bias.py` with both packages for
+[the registered comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8236855317).
+Use os_photonics.top_bias.split on cell loads with the same arguments
+as response, including cells=N. Subtract leading_K from the numerical
+top reading. This changes neither source powers nor the solved field.
+
+Let A=aπ, B=bπ, u=z/L. The discrete denominator 2Ns equals
+q+d/N²+O(N⁻⁴) where d=−(A⁴+B⁴)/(24q). The depth argument coefficient
+2N asinh(s) instead has correction c=d−q³/24. The relative leading
+change for each center is [c(u coth(qu)−tanh(q))−d/q]/N².
+The zero mode needs no correction. A uniform box gives an additional
+factor sinc(a/(2N)) sinc(b/(2N)) sinh(r)/r over its center response,
+where r=q/(2N) and sinc uses π. Equal axis variances in cubic deposition
+cancel the second-order source term because the test function is
+harmonic. Linear deposition generally lacks that cancellation.
+
+Counts out of 12 per rule include two means and two symmetry zeros.
+Only N up to 16 uses the installed Physics solve. Larger grids use
+the analytic discrete formula. The comparison uses point truth throughout.
+
+| N | Raw cubic | Corrected cubic | Continuous cubic boxes | Corrected linear |
+|---|---|---|---|---|
+|8|4|4|4|4|
+|12|4|4|8|4|
+|16|4|11|11|4|
+|24, 32|4|12|12|4|
+|64|4|12|12|6|
+|128|4|12|12|8|
+
+三次分配各轴方差相同，调和测试函数的二阶源项相消。另从离散互易
+公式推导二阶差分偏差，只校正读数。16 格时 Physics 解经校正从
+4/12 提升到 11/12。24 格以上仅用独立差分公式，未运行对应大网格
+求解。保留线性对照。以上是数值误差研究，不含严格高阶余项。
