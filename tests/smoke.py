@@ -3679,3 +3679,5 @@ for maps in [[((3**.5,1j),(1j,3**.5))],[((1,0),(1,0)),((0,1),(0,-1))]]:
     subset2,zero = partial_check(maps+opposite)
     assert subset==subset2 and zero<1e-12
     print("Missing Mueller blocks",subset,interval)
+
+subprocess.run([sys.executable,"-I",str(script.with_name("pulse_storage.py"))],check=True)

@@ -26,13 +26,12 @@ console.log(r.layer_J_m,r.balance_error_J_m)
 Choose the [anisotropic](anisotropic.md) normal-incidence kernel or
 [oblique](oblique.md) tilted uniaxial kernel. stack contains up to 16
 layers, fixed angle_deg and (for two propagating ports) positive real constant incident_n and
-substrate_n (default 1). Both exterior waves must propagate. Layer
+substrate_n (default 1). For the two-port case both exterior waves must propagate. Layer
 principal indices accept [materials](materials.md) specifications.
 Keep source and validity data with the spectral and geometry inputs.
 
 选择 [anisotropic](anisotropic.md) 正入射或 [oblique](oblique.md)
-倾斜单轴求解器。stack 含至多 16 层，固定入射角 angle_deg，外介质
-双传播端口的 incident_n、substrate_n 为正实常数（默认 1）。两侧均需为传播波。
+倾斜单轴求解器。stack 含至多 16 层，固定入射角 angle_deg，双传播端口的 incident_n、substrate_n 为正实常数（默认 1）。有损半空间只提供反射端口。
 层内主折射率可用 [materials](materials.md) 材料模型。应保存来源与
 适用波段，配套记录频谱和几何输入。
 
@@ -276,3 +275,16 @@ compares this exit to the independently integrated substrate flux.
 Adding 800 and 1000 nm of vacuum in front of the broadband example stores
 about 4.29e−16 J/m in the first half-period and releases it in the second,
 with zero full-period loss.
+
+### Is damping below 5 × 10⁻¹⁷ J/m in the first shutter?
+
+Run `python examples/pulse_storage.py` after installation. This synthetic
+test fixes the vacuum spacers, frequency band and [−40,0] fs shutter
+before refining from 81 to 161 bins. In units of 10⁻¹⁷ J/m, net energy
+through the entrance is 53.1482, of which 42.8961 remains in the spacers,
+5.5270 increases electromagnetic and oscillator storage in the load and
+4.7251 is dissipated there. Only the last term answers the question.
+It falls below 5 for this specified model. Check the adjacent [0,40] fs
+window and their union separately. This is a discretization comparison
+at fixed bandwidth. It gives no bound on omitted frequencies, model
+errors, unknown shutter timing or material thermalization.
