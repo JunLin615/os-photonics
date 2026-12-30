@@ -247,8 +247,37 @@ function vectorFlux(options, spectra, result, lambda, n, dx, dy, flux) {
   return out;
 }
 
+// In a transparent interval use the same analytic model for phase
+// propagation and for d(omega epsilon)/d omega. Require the passive
+// undamped oscillator subset, with any poles outside the validity band.
+function transparentHost(spec, wavelength_nm) {
+  if (spec?.model !== 'sellmeier') return null;
+  const sample = require('./materials.cjs').analytic(spec,wavelength_nm);
+  const [phase_index,loss] = sample.index;
+  if (loss!==0 || !spec.terms.every(([B,C])=>B>=0 && C>=0)
+      || !Number.isFinite(sample.group_index) || sample.group_index<phase_index) {
+    throw Error('transparent host needs nonnegative Sellmeier terms and finite group index');
+  }
+  return {model:spec.model,source:spec.source,valid_nm:spec.valid_nm.slice(),
+    wavelength_nm,phase_index,group_index:sample.group_index,dn_per_nm:sample.dn_per_nm};
+}
+
+function storedEnergy(box,host) {
+  // Electric and magnetic terms in the monochromatic Poynting identity
+  // must remain at the phase index. Add the slope correction separately.
+  const correction_j = -2*host.wavelength_nm*host.dn_per_nm/host.phase_index*box.electric_j;
+  const electric_j = box.electric_j+correction_j;
+  const total_j = electric_j+box.magnetic_j;
+  if (!Number.isFinite(total_j) || box.electric_j<0 || box.magnetic_j<0) {
+    throw Error('unresolved dispersive energy integral');
+  }
+  return {electric_j,magnetic_j:box.magnetic_j,correction_j,total_j};
+}
+
 module.exports = function waves(input) {
-  const {wavelength_nm, n = 1, dx_nm, dy_nm, z_nm, field, ex, ey} = input;
+  const {wavelength_nm, n:spec = 1, dx_nm, dy_nm, z_nm, field, ex, ey} = input;
+  const host = transparentHost(spec,wavelength_nm);
+  const n = host ? host.phase_index : spec;
   if (![wavelength_nm, n, dx_nm, dy_nm].every(v => Number.isFinite(v) && v > 0)
       || !Number.isFinite(z_nm) || z_nm < 0) {
     throw Error('positive wavelength, index, pitches and nonnegative distance required');
@@ -307,6 +336,7 @@ module.exports = function waves(input) {
   if (![inputNorm, outputNorm, flux].every(Number.isFinite)) throw Error('field overflow');
   if (grazingResidual > 1e-24 * inputNorm) throw Error('incompatible grazing vector bin');
   const diagnostics = {
+    ...(host ? {host} : {}),
     input_transverse_mean_square: inputNorm,
     output_transverse_mean_square: outputNorm,
     evanescent_fraction: inputNorm ? evanescent / inputNorm : null,
@@ -320,6 +350,8 @@ module.exports = function waves(input) {
   if (input.vector_flux !== undefined) {
     if (!vector) throw Error('vector_flux requires ex and ey');
     result.vector_flux = vectorFlux(input.vector_flux,[a,b,c],result,lambda,n,dx_nm,dy_nm,flux);
+    const box = result.vector_flux.box;
+    if (box && host) box.stored = storedEnergy(box,host);
   }
   return {...result, diagnostics};
 };
