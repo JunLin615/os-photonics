@@ -394,3 +394,52 @@ const unknown=circuit({...spectral(.5),readout:{...unitMode,channels:['L','R'],r
 check(unknown.readout.selected.status==='unresolved'&&unknown.readout.selected.range_W_m===null);
 for (const bad of [{channels:['X','X']},{channels:['a','Y']},{mode:[o,o]},
     {reference_planes_nm:[1,3]},{source:''}]) reject({...cavity,readout:{...unitMode,...bad}});
+
+// Fixed synthetic spacer. A single phase calibration shifts both
+// complementary outputs and leaves the upstream pair energy unchanged.
+const fixedCavity={...cavity,links:[{source:'known gap',channels:['a','b'],through:[.9,0]},cavity.links[1]]};
+function calibrated(request,lo,hi) {
+  return circuit({...request,readout:{...request.readout,
+    phase_calibration:{source:'synthetic hard offset',offset_rad:[lo,hi]}}}).readout;
+}
+const narrow=calibrated(cavity,-.1,.1),broadCal=calibrated(cavity,-.3,.3);
+const wrapped=calibrated(fixedCavity,5.9,6.5);
+const total=transmit(.9)**2;
+check(narrow.rejected.range_W_m[1]<.01&&broadCal.rejected.range_W_m[1]>.01);
+check(broadCal.rejected.range_W_m[0]===0&&total*Math.sin(.15)**2>.01);
+compare(narrow.pair_power.range_W_m,broadCal.pair_power.range_W_m);
+near(narrow.balance_error_W_m,0);
+near(wrapped.rejected.nominal_phase_extrema[0].offset_rad,2*Math.PI);
+check(wrapped.rejected.range_W_m[0]===0);
+near(wrapped.rejected.range_W_m[1],total*Math.sin(5.9/2)**2);
+const interior=calibrated(fixedCavity,2.8,3.3);
+near(interior.rejected.nominal_phase_extrema[1].offset_rad,Math.PI);
+near(interior.rejected.range_W_m[1],total);
+near(interior.selected.range_W_m[1]+interior.rejected.range_W_m[0],total);
+for(const x of [.87,.9,.93]) for(const d of [-.3,-.11,.23,.3]) {
+  const leakage=transmit(x)**2*Math.sin(d/2)**2;
+  contains(broadCal.rejected.range_W_m,leakage);
+  contains(broadCal.selected.range_W_m,transmit(x)**2-leakage);
+  contains(broadCal.pair_power.range_W_m,transmit(x)**2);
+}
+// A baseline offset of +0.6 and calibration offsets of -0.7 to -0.4
+// include a dark state. Reversing the offset sign would miss it.
+const shiftedAnalyzer={...fixedCavity,readout:rotated.readout.evidence};
+const corrected=calibrated(shiftedAnalyzer,-.7,-.4);
+near(corrected.rejected.nominal_phase_extrema[0].offset_rad,-.6);
+near(corrected.rejected.range_W_m[1],total*Math.sin(.1)**2);
+// Identity splice swaps its two inputs. The analyzer sums the outputs.
+// For C01=-0.3i, C_out,01=+0.3i, so selected power is 0.5-0.3 sin d.
+const mixedAnalyzer={...input,incident_coherence:{...evidence(-.3,.01),channels:result.channels,
+  reference_planes_nm:result.reference_planes_nm},
+  readout:{...unitMode,channels:result.channels,reference_planes_nm:result.reference_planes_nm,mode:[t,t]}};
+const statCal=calibrated(mixedAnalyzer,1,2);
+near(statCal.selected.nominal_phase_extrema[0].offset_rad,Math.PI/2);
+near(statCal.selected.nominal_phase_extrema[0].value_W_m,.2);
+near(statCal.selected.range_W_m[0],.19);
+near(statCal.rejected.range_W_m[1],.81);
+compare(statCal.pair_power.range_W_m,[1,1]);
+const notBounded=calibrated({...spectral(.5),readout:unknown.readout.evidence},-.1,.1);
+check(notBounded.rejected.range_W_m===null&&notBounded.pair_power.range_W_m===null);
+for (const invalid of [[1,-1],[1],[0,Infinity]]) reject({...cavity,readout:{...unitMode,
+  phase_calibration:{source:'synthetic',offset_rad:invalid}}});
