@@ -696,3 +696,31 @@ endpoint witnesses near −3.167e−10 and +1.710e−11 K.
 球内缩格后，层差通过并不保证新模式的符号可靠。原两类支撑作独立对照。
 近最优解的差异只证明容差内存在不同见证，没有证明严格最小值并列。无
 见证时不作排除结论。层差与六项均按连续热核复算，不代替三维离散检验。
+
+### Exact ties on a fixed support / 固定支撑上的严格并列解
+
+Run `python -I examples/heat_twins.py` after installation for registration
+8230720184. This separate synthetic control uses 1 pW in 16 equal cubes
+of side R/8 inside the sphere. Their centers have x,z = ±R/4 and
+y = ±R/4 or ±R/2. Fractions below are in units of 1/32. Start each
+cube at 2. Set the lower eight to 1 and upper eight to 3. The new
+centroid is R/8 above the center. Since |z|=R/4 on these centers,
+the fractional L1 change must be at least (R/8)/(R/4) = 1/2.
+
+On the upper eight add sign(x) on the inner y pair and subtract it
+on the outer pair, or reverse both changes. Each upper weight remains
+at least 2. Both alternatives still attain the lower bound. For the
+six training modes, even x orders cancel by x symmetry. Mode 100
+cancels between y radii and 110 cancels by y symmetry. The same
+symmetries preserve the first moments. The z distribution is unchanged.
+Identical cube widths give the same integration factor at all sites.
+
+Mode 121 instead acquires a factor proportional to
+±sin(π/16) [cos(π/8) − cos(π/4)] sin(27π/32).
+The predicted rises are ±6.1100e−11 K. Mode 211 remains zero and
+the slab contrast stays at −2.8353e−7 K. The sign concerns a signed
+projection of positive temperature rises.
+
+固定十六个等宽球内热源时，质心给出严格移动量下界。两组分配都取到
+下界且满足完全相同的训练约束，仍允许 121 投影反号。211 与层差不能
+区分它们。这是另造的解析对照，原光学拟合仅有数值并列证据。
