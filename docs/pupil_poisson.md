@@ -86,3 +86,6 @@ The share ranges remain broad. These checks leave the previous
 确定响应为正则未决。三组分别按 .05 计算，目标计数为合成泊松抽样，
 辅助光为期望值取整。三组可决且负控均拒绝，但份额区间仍宽，不能
 推断实测性能或覆盖多次事后挑选的结果。
+
+For unknown per-exposure flux and dark-free channels see
+[analyzer swaps](analyzer_swap.md)。无暗变亮度见[检偏交换](analyzer_swap.md)。
