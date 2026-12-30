@@ -93,3 +93,35 @@ def positions(packet, limits_J_m, *, tolerance_nm=0.):
             return dict(status="infeasible",intervals_nm=[])
     return dict(status="compatible",intervals_nm=allowed,repeat_nm=period,
                 tolerance_nm=tolerance_nm,limits_J_m=limits_J_m)
+
+
+def clock_positions(plus, minus, *, limits_J_m, tolerance_nm, offset_fs, panels,
+                    gates_fs, **kwargs):
+    """Bracket acceptable settings over a continuous common shutter offset."""
+    lo,hi = offset_fs
+    if not (isfinite(hi-lo) and lo<hi and type(panels)==int and 1<=panels<=128
+            and 1<=len(gates_fs)==len(limits_J_m) and len(gates_fs)*(panels+1)<=256):
+        raise ValueError("expected finite clock interval, panels and one limit per gate")
+    nodes = [lo+(hi-lo)*j/panels for j in range(panels)]+[hi]
+    if any(x>=y for x,y in zip(nodes,nodes[1:])):
+        raise ValueError("clock grid below floating point resolution")
+    windows = [[a+t,b+t] for a,b in gates_fs for t in nodes]
+    packet = gates(plus,minus,gates_fs=windows,**kwargs)
+    limits = {j:limits_J_m[j//len(nodes)] for j in range(len(windows))}
+    outer = positions(packet,limits,tolerance_nm=tolerance_nm)
+    # Bound the derivative of intensity using frequency differences.
+    # Each gate's second derivative is a difference at its two ends.
+    dw = packet["domega_rad_fs"]
+    bandwidth = (len(plus)-1)*dw
+    cap = sum(abs(p)+abs(m) for p,m in zip(plus,minus))/2**.5
+    h = max(y-x for x,y in zip(nodes,nodes[1:]))
+    margin = 2*bandwidth*cap**2*(dw/(2*pi))*h**2/8
+    if not isfinite(margin):
+        raise ValueError("unresolved shutter interpolation")
+    inner = (positions(packet,{j:v-margin for j,v in limits.items()},tolerance_nm=tolerance_nm)
+             if min(limits.values())>=margin else dict(status="unresolved"))
+    status = ("infeasible" if outer["status"]=="infeasible" else
+              "compatible" if inner["status"]=="compatible" else "unresolved")
+    return dict(status=status,inner=inner,outer=outer,interpolation_J_m=margin,
+                offset_fs=offset_fs,panels=panels,source=packet["source"],gates_fs=gates_fs,
+                tolerance_nm=tolerance_nm,limits_J_m=limits_J_m)
