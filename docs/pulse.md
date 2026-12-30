@@ -302,3 +302,34 @@ time-resolved heat density is inferred.
 这里直接使用光栅出射面的复振幅，保留两级之间和谱线之间的相位。
 光栅向正方向移动 30 nm，暗端也同向移动。表中快门、接收、吸收与两级总量
 都除以整周期入射能量。能量守恒虽好，厚度切片和谐波加密仍会改变结果。
+
+### Order delay and shutter position / 级间延迟与接收位置
+
+The same benchmark uses `os_photonics.order_gates.gates`. Supply two
+complex arrays plus and minus in √(J/m), at the grating exit, for the
+same TE polarization and normal incidence. They are already
+power-normalized. Use the pulse frequency layout above and choose a
+positive delay_fs to retard +1. This retains exp(i ω delay), including
+the carrier. No grating, path dispersion or time interpolation is
+inferred from intensities. Use data only over the centered comb period.
+
+The two incident components of polarpulse serve as mathematical order
+slots. Integrate I = |p|²+|m|² and U+iV = 2p conj(m) in the chosen
+gate after applying the delay. At position x the even combiner energy
+is (I + U cos φ − V sin φ)/2 with φ = 4π x/P. The odd output gets
+the remainder. Use `complementary(packet,index,x_nm)` to read both.
+Minimum positions repeat every P/2. Flat beats do not resolve a
+position. Treat cancellation-limited minima as numerical nulls.
+
+For a 10 fs differential delay the H=4 conical calculation gives
+minimum positions 289.628 nm over the period, 370.421 nm in −5…5 fs,
+and 398.522 nm in 5…15 fs. Using the full-period setting for the
+early shutter raises the collected fraction from about 0.01730 to
+0.01804. The TE slice solver differs in position by up to 0.169 nm
+at 24 slices and 0.043 nm at 48, at the same Fourier cutoff.
+The methods share the lateral truncation. The difference tests axial
+discretization only. Input is a periodic comb, not an isolated pulse.
+
+两级使用同一种偏振，以双通道积分复用快门算子。+1 级延迟 10 fs 后，
+整周期最暗位置与两个短快门的最暗位置不同。位置以半个光栅周期为模，
+无干涉调制时无法定位。固定谐波阶数下的两种方法对照仅检查厚度离散影响。
