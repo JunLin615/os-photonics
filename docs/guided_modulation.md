@@ -6852,3 +6852,39 @@ repeats agree. Time limits rounded up. The 24-step results are retained.
 13R 的 1000 ns 与 1000 µW 四个未决项现均排除保持 158.114 微秒。
 [0,0]、[100,100]、[1000,100] 的细档时间上限为 154.820 微秒。
 上限均向上取整，两个 160 位留出复核一致。旧 24 步结果保留。
+
+### Integer shutter CSV / 整数快门 CSV
+
+[Protocol 13T](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8236083183).
+Run `python -I tests/guided_trace_csv.py` and
+`python -I -m os_photonics.guided_trace_csv --example | python -I -m os_photonics.guided_trace_csv`.
+Call `os_photonics.guided_trace_csv.evaluate(**case)` with a trace
+case that replaces settings.readings with a top-level gates_csv string.
+Use the exact header below. One example row is shown.
+
+```csv
+center_ns,width_ns,jitter_ns,reading_uW,error_uW
+18000,28800,3600,800000,1000
+```
+
+Center times are signed relative to the thermal start. Widths must
+be positive. Supply all allowed timing jitter and reading errors
+in the CSV. Other settings are fixed as parsed. The outer comparison
+increases reading tolerances for binary conversion of mean, center
+and width and rounds jitter upward. To verify a witness, integrate
+the rational linear interpolant over the exact CSV intervals at zero
+jitter with constant end extensions. If necessary also seek a witness
+with smaller reading tolerances. Only verified nonnegative margins
+in watts allow a top-level exclusion.
+
+The four synthetic shutters exclude confinement through 125.487 µs.
+A single 1 ns gate at zero with 800000 µW and zero error left the
+interpolation search unresolved. A contradictory partition is rejected.
+No claim about actual instrument calibration.
+
+以 gates_csv 字符串替换 settings 内的 readings，门中心相对热分析
+起点可带符号，宽度须为正。抖动和读数误差在 CSV 内给定。其他
+设置按解析值固定。外包计入二进制转换误差，见证按原整数门精确
+积分，端部常值延长，余量单位瓦。四门合成例排除保持 125.487
+微秒。中心为零、宽 1 纳秒、800000 微瓦且误差零的单门插值搜索
+未决，分割矛盾例被拒绝。无实测标定。
