@@ -1,6 +1,6 @@
 """Continuous moments with a saturated density cap and an exact DC kernel."""
 import numpy as np
-from os_photonics.guided_continuous import continuous_depth, sheet_grid
+from os_photonics.guided_continuous import continuous_depth, sheet_grid, depth_witnesses
 
 
 def check():
@@ -23,6 +23,19 @@ def check():
     uniform = continuous_depth(**dict(args, density_cap=1.))
     np.testing.assert_allclose(uniform["depth"]["interval"], [.5, .5])
     assert continuous_depth(**dict(args, observed_K=[[10.]]))["status"] == "incompatible"
+    args.pop("tangents")
+    inner = depth_witnesses(**args, reserve=.001)
+    assert inner["status"] == "witnessed"
+    np.testing.assert_allclose(inner["depth"]["interval"], [.4, .6])
+    np.testing.assert_allclose(inner["outer_half"]["interval"], [.375, .625])
+    for row in inner["depth"]["witnesses"]:
+        dc = np.array(row["fractions"]) @ ((exact(x[1:])+exact(x[:-1])+4*exact(x[:-1]+.05))/6)
+        np.testing.assert_allclose(abs(dc-.45), row["max_error_K"], atol=1e-14, rtol=0.)
+    one = depth_witnesses(**dict(args, density_cap=1., segments=6), reserve=.001)
+    np.testing.assert_allclose(one["depth"]["interval"], [.5, .5])
+    missing = depth_witnesses(**dict(args, observed_K=[[10.]]), reserve=.001)
+    assert missing["status"] == "unresolved"
+    args["tangents"] = 8
     for bad in (dict(density_cap=.9), dict(tangents=0), dict(segments=3)):
         with np.testing.assert_raises(ValueError):
             continuous_depth(**dict(args, **bad))

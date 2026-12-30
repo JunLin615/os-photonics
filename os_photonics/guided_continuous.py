@@ -86,3 +86,77 @@ def continuous_depth(*, source, thermal, peak_W, frequencies_Hz, observed_K, err
             r[name].pop("witnesses")
         r["status"] = "outer"
     return dict(r, interpolation_K=margin.tolist())
+
+
+def depth_witnesses(*, source, thermal, peak_W, frequencies_Hz, observed_K, error_K,
+                    density_cap, segments, reserve):
+    """Find admissible piecewise constant profiles by reciprocal volume loads.
+
+    Reserve a fraction of each component budget for candidate replay.
+    Missing candidates never imply infeasibility of the continuous family.
+    """
+    import numpy as np
+    from .guided_depth import depth_intervals
+
+    y, eps = np.asarray(observed_K), np.asarray(error_K)
+    if (not isinstance(source, str) or not source.strip()
+            or not isinstance(frequencies_Hz, (tuple, list)) or not frequencies_Hz
+            or not all(_finite(f) and f >= 0 for f in frequencies_Hz)
+            or y.shape != (len(frequencies_Hz), thermal["count"]) or y.dtype.kind not in "fiuc"
+            or eps.shape != y.shape or eps.dtype.kind not in "fiu" or np.any(eps < 0)
+            or not np.isfinite(y).all() or not np.isfinite(eps).all()
+            or not _finite(density_cap) or density_cap < 1 or type(segments) is not int
+            or segments < 2 or segments % 2 or not _finite(peak_W) or peak_W <= 0
+            or not _finite(reserve) or not 0 <= reserve < 1):
+        raise ValueError("check source, observations, peak heat, frequency list, cap, grid and reserve")
+    count = thermal["count"]
+    thermal_matrix(**thermal, frequency_Hz=0.)
+    h, k, c = (thermal[key] for key in ("height_m", "conductivity_W_mK", "capacity_J_m3K"))
+
+    def response(f, powers, slices):
+        w = 2*float(np.pi)*f
+        r = cap_response(**thermal["cap"], support_argument=h*np.sqrt(1j*w*c/k),
+                         support_resistance=h/k, lateral_per_m2=0., omega=w,
+                         source_fractions=powers.tolist(), slices=slices)
+        return peak_W/thermal["area_m2"]*np.array(list(r["slices_m2K_W"]))
+
+    heat = np.array([response(f, p, segments) for f in frequencies_Hz for p in np.eye(count)])
+    cap = min(1., density_cap/segments)
+    if density_cap == 1.:
+        # A saturated unit cap leaves just the uniform profile.
+        candidate = dict(fractions=[cap]*segments)
+        lp = {key: dict(witnesses=[candidate, candidate]) for key in ("outer_half", "depth")}
+    else:
+        lp = depth_intervals(source=source, observed=y.ravel(), heat=heat,
+                             force=np.empty((y.size, 0)), force_ranges=np.empty((0, 2)),
+                             upper=[cap]*segments, error=(1-reserve)*eps.ravel())
+        if lp["status"] != "bounded":
+            return dict(source=source, status="unresolved")
+
+    def replay(candidate):
+        p = np.clip(candidate["fractions"], 0., cap)
+        # Restore any lost unit mass using room at the least-loaded cell.
+        delta = 1.-p.sum()
+        j = p.argmin() if delta > 0 else p.argmax()
+        if density_cap > 1.:
+            p[j] += delta
+        if min(p) < 0 or max(p) > cap or abs(p.sum()-1) > 1e-13:
+            return None
+        predicted = np.array([response(f, p, count) for f in frequencies_Hz])
+        diff = predicted-y
+        error = np.maximum(abs(diff.real), abs(diff.imag))
+        if not np.isfinite(error).all() or np.any(error > eps):
+            return None
+        return dict(fractions=p.tolist(), outer_half=float(p[:segments//2].sum()),
+                    depth=float(p @ ((np.arange(segments)+.5)/segments)),
+                    max_error_K=float(error.max()))
+
+    result = dict(source=source, status="witnessed")
+    for name in ("outer_half", "depth"):
+        pair = [replay(candidate) for candidate in lp[name]["witnesses"]]
+        if any(r is None for r in pair):
+            result["status"] = "unresolved"
+        else:
+            pair.sort(key=lambda row: row[name])
+            result[name] = dict(interval=[r[name] for r in pair], witnesses=pair)
+    return result
