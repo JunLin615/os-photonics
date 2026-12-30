@@ -2449,3 +2449,42 @@ which leaves the question open under these added constraints.
 曲率上限为 100 时，八格已有平滑反号见证。更高两档另有十六格
 反例。64、128 格仍适用前节有界响应正号结论。留出二十格的
 原有跳变反例不满足新条件，平滑试探未能判定。
+
+### Conditional ramp counts / 双输出计数
+
+Use `os_photonics.ramp_counts.interval` with a flat vector of
+preselected falling and rising sensitivities, one [plus, minus]
+integer pair per entry, and the sum of the cell curvature remainders.
+For each systematic error supply a vector in bias_modes multiplied by
+one unknown coefficient in [−1,1]. A common vector with alternating
+signs models one offset that reverses with the ramp. A diagonal matrix
+allows separate errors. The bound sums absolute projections of these
+vectors. Zero total in a channel with nonzero weight returns unresolved.
+
+Conditional on fixed totals N, photons are independent ±1 observations.
+For weights w, the two-sided Hoeffding radius for one fixed statistic
+is sqrt(2 log(2/risk) sum(w²/N)). The confidence level applies per
+frame. Choose weights before seeing the counts. At fixed total,
+Cauchy-Schwarz gives continuous optimum N proportional to |w|.
+allocate reserves one count per channel and uses largest remainders
+for the balance. It does not optimize integer rounding exactly.
+
+本例假定各通道光子独立、已知相同增益、无暗计数。先选权重，
+再按每个斜坡的固定总光子数，计算双输出差值的加权和。共用加偏在
+升降斜坡间反向，独立误差则逐项取最坏值。置信水平逐帧适用，
+不保证跨帧同时覆盖。计数为零且权重非零时返回未决。
+
+Run `python -I benchmarks/pupil_ramp_counts.py` with NumPy 2.3.5.
+The synthetic analyzer uses its nominal response with alternating
+contrast offsets ±0.0002. Both analyses allow curvature 100.
+At 10⁸, 10⁹, 10¹⁰ and 10¹¹ counts, uniform allocation with a
+shared offset gives 2, 986, 1673 and 1792 strictly positive nominal
+inferences out of 2304 each. Weighted allocation gives 0, 1277,
+1731 and 1792. With independent offsets none resolves positive.
+Both analyses reuse each frame. No nominal contrast missed its
+99% interval in 36864 evaluations. The experiment does not test
+coverage for all allowed responses or establish actual detector noise.
+
+曲率取 100，按九种分格各生成 256 帧。十亿光子时，共用偏差下
+等分与加权分配分别有 986 和 1277 帧严格判正。允许独立偏差后
+全部未决。没有漏覆盖不代表可忽略置信风险。
