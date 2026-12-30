@@ -3356,3 +3356,11 @@ assert peak(dict(split_case,total_W=3))["status"]=="incompatible"
 assert peak(dict(split_case,probes=[dict(saturated=True)]))["status"]=="unresolved"
 flat = peak(dict(split_case,rise_K_per_W=[[2,2,1],[2,2,0]]))
 assert flat["minimum"]["peak_K"]==flat["maximum"]["peak_K"]==2
+
+# A local reading can force the total away from BOTH nominal endpoints.
+inside = dict(source="synthetic",absorbed_W=[1,1],total_W=[.5,1.5],
+              rise_K_per_W=[[4,1,2],[1,4,2]],
+              probes=[dict(index=2,rise_K=[2,2],saturated=False)])
+interior = peak(inside)
+assert interior["minimum"]["peak_K"]==2.5 and interior["maximum"]["peak_K"]==4
+assert all(peak(dict(inside,total_W=t))["status"]=="incompatible" for t in inside["total_W"])

@@ -254,3 +254,16 @@ for error,expected in ((None,.00792739),(.0002,.00456052),(.002,.00641379)):
         if error is not None:
             assert abs(T[28]-.00436052267)<error+1e-8
     print("Thermal split",error,limits)
+
+# Keep probe precision fixed while changing the calorimeter error.
+for radius,expected in ((.05,.00499598),(.1,.00543866)):
+    probes = [dict(index=28,saturated=False,rise_K=[.00416052267,.00456052267])]
+    limits = peak(dict(inverse,total_W=[(1-radius)*1e-9,(1+radius)*1e-9],probes=probes))
+    assert abs(limits["maximum"]["peak_K"]-expected)<1e-8
+    for key in ("minimum","maximum"):
+        end = limits[key]
+        p,T = cube_rise(*end["fractions"])
+        assert abs(p/1e-9-1)<=radius+1e-9
+        assert abs(max(T)-end["peak_K"])<1e-8
+        assert abs(T[28]-.00436052267)<=.00020001
+    print("Calorimeter interval",radius,limits)
