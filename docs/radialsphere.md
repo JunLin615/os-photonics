@@ -3450,3 +3450,39 @@ error levels, and all homogeneous groups remained unresolved.
 下的标定响应，按各阶导数界将几何误差带入反演。两档误差下极点和
 力均覆盖 16/16，判号 12、11。漏计 .01° 时八组高档极点全部漏失，
 力却全部覆盖。不含极轴倾斜。
+
+### Direct visible-slit constraints / 直接使用可见狭缝
+
+Run `python benchmarks/slit_visible.py` or pipe it with `--export` to
+`python -I -m os_photonics.slit_visible`. The installed `compare` takes
+the original cycle as `family`, a list of visible `scans`, total risk
+`alpha`, common complex `gain_radius`, absolute `error` including
+margin and `matched=true`. Require one stationary sphere in vacuum,
+forward irradiance, wavelength, lab basis and common gain across
+polarizations and illuminations. Use independent drive monitors,
+fixed angles with finite slit width, full-slit mask monitors, energy
+readings and coherent pixel pilots in the format of slit_pole_ports.
+Omit all pole and force inputs. Reallocate risk to the remaining counts.
+
+Apply the detector response matrix directly to the Mie angular modes.
+For each visible S1 or S2 row, compare the integrated field against the
+measured amplitude times the common gain. Include mask, profile, drive,
+gain-times-count, coefficient and angular-tail uncertainties. Test
+each polarization separately, both jointly and then with the cycle
+projection. The model discrepancy refers to the integrated output
+in absolute amplitude units. The test does not invert the angular
+response or require the actual sample to have a specified modal tail.
+
+[Registered synthetic comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228551411)
+covered all 288 noiseless detector values across the four groups. With
+1e−4 absolute discrepancy plus 1e−7 margin and 1e−5 gain radius,
+either polarization excluded the uniform family in both graded groups.
+Joint lower bounds above allowance were 2.3533e−4 and 2.7163e−4.
+The cycle projection left them unchanged. At .001 gain radius both
+were unresolved. All homogeneous controls remained unresolved.
+New visible constraints leave the original four-channel witness intact.
+
+将有限狭缝响应直接作用于球模，对两个偏振的复振幅共同约束增益，
+无需力、极点或角谱反演。合成读数 288/288 覆盖，1e−5 增益半径时
+任一偏振都能排除两档渐变，.001 时均未决。均匀对照始终未决。
+新增可见角约束不改变原四通道见证。
