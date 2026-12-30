@@ -1435,3 +1435,24 @@ a continuous tolerance with diffraction.
 横向腰半径 500 nm 时，两种偏振处理在三个厚度均未达到 .70 信号目标。
 这说明刚性包络下的公差不能直接移用。沿 y 无限收集，未计算原 2 µm
 有限窗口的效率，也未补回截去的非传播成分。
+
+### Shift the spot marginal / 改变左斑总量
+
+Run `python benchmarks/escape_allocation.py`. At the 500 nm waist
+no assignment with equal spot totals meets the signal target at any
+of the six depth and polarization cases. The largest signal among
+the six vertices at any case is below .692. This failure holds
+for their convex hull.
+
+`spot_shift.allocation` treats tabulated transmissions as exact and
+uses rational intersections of triples of bounding planes. Positive
+signal floor ensures a nonzero denominator. Project onto the total
+left fraction and interpolate between endpoint witnesses. If changing
+the marginal is allowed, the common feasible interval for these six
+numerical cases is about [.58477011,.80930383]. The closest point
+to equal totals has left allocations (0,.75431032,1) and no remaining
+signal margin. Keep the full returned fractions for replay.
+
+固定两斑等功率时六个场景逐个均不满足信号要求。只在另允许改变
+总量时，左斑总份额增加约 .08477 才出现共同解。此计算将数值传输
+表当作精确输入，未证明采样误差、其他厚度或有限 y 孔径下仍有解。
