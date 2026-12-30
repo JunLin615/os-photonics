@@ -1028,3 +1028,33 @@ bound. Overlap does not establish indistinguishability.
 体平均与背面平均温升复比覆盖 24/24，圆盘分离 10/12。沿 x 轴的
 两例最低频仍重叠。整周期曝光 24/24 未决。未验证实际带宽、材料
 频率适用性、热化时间或仪器响应。
+
+### Joint timing witnesses / 逐帧定时相容性
+
+Use `os_photonics.heat_windows.infer` for fixed-duration averages of
+DC + Re[M Z exp(i2πft)]. Supply frequency_Hz, channels, real and imag
+intervals for one common complex M, and a positive box budget. Each
+channel has a separate unknown DC, phasor_K=[Re Z,Im Z], and frames
+[start_s,end_s,mean_K,error_K,shift_s]. A frame can move both ends
+together by any offset within ±shift_s, independently of other frames.
+Reading errors are independent bounded allowances.
+
+The sinc-weighted tone attains extrema at endpoints or stationary phases.
+Intersect the resulting DC intervals after expanding by each tone's
+magnitude times the multiplier box radius. An empty intersection
+rejects that box. At the center, require strict slack and recover timing
+shifts by bisection. Inspect witnessed shifts and residuals or the
+unresolved pending count. Only exhaustion by exclusion gives incompatible.
+The 128-ulp margin is numerical padding, without directed rounding.
+Use local timestamps near the phase origin. Very large cycle counts,
+uncertain durations and model errors are outside this check.
+
+Run `python -I tests/heat_windows.py` and `python examples/heat_windows.py`
+with the same Physics checkout as heat_tone. The example independently
+reintegrates every recovered exposure by 18-point Gauss quadrature.
+
+沿上节合成输入，倍率实部 [0.95,1.05]、虚部 [−0.05,0.05]，每个
+通道有独立未知直流量。正确候选 24/24 找到逐帧证据，调换候选
+24/24 排除，最多访问 37 个盒。固定倍率为 1 时各 24/24。整周期
+盲窗两类候选各 24/24 相容。直接使用帧数据可区分本例的两个低频
+候选，原复比圆盘仍有重叠。没有证明连续状态可辨识或测量可行。

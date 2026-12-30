@@ -81,7 +81,7 @@ def trial(j):
                 a, b, radius = fit["ac_ratio"]
                 center = complex(a, b)
                 disks.append((center, radius))
-                checks.append(dict(ratio=fit["ac_ratio"], blind=blind["status"],
+                checks.append(dict(dc_K=dc.tolist(), ratio=fit["ac_ratio"], blind=blind["status"],
                                    covered=bool(abs(phasor[0]/phasor[1]-center) <= radius)))
             gap = abs(disks[0][0]-disks[1][0])-sum(r for _, r in disks)
             rows = {}
