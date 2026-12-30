@@ -1265,3 +1265,43 @@ rounded outward. This uses holdouts and one specific shape family.
 四次联合诊断依次 0、0、2、3 例判正且满足宽度（各四例），并已
 加入 1 nW 余量。最高档仍有全通量漂移一例跨零。结果使用了留出，
 只支持所设一维四次响应族。
+
+### Fitted baseline and shape / 同时拟合背景与形状
+
+Run `python benchmarks/pupil_shape_fit.py`. Pass the pupil_shape_line
+inputs to pupil_shape_fit.solve, omitting point and requiring lines.
+The shape must vanish at every original standard. Extra lines
+can be anywhere on the same calibrated interval. Both groups must
+use the same reference scale. The returned fit_vertices and
+joint_vertices under lines have coordinates (1/A,d,c,t) with
+amplitude A, slope d, curvature c and shape scale t. For each
+ratio interval [l,h] at x impose
+
+    l/A ≤ 1 + d x + c x² + t f(x) ≤ h/A.
+
+Clip a four-dimensional box by these linear constraints with exact
+rationals. Evaluate passivity at joint vertices using wavelength
+derivative bounds. Pair the calibration vertices with a separately
+relaxed power hull as in the fixed study. The extra held line ratio
+uses calibration fit counts alone. Power bounds include all held
+counts and exclude additional optical allowances.
+
+原标准线上的扰动函数必须为零。附加标准需与原标准共用参考尺度。
+输入与固定形状族相同，去掉已知点并要求附加读数。用幅度倒数、
+斜率、曲率和形状系数建立四维线性约束，有理数裁剪。逐顶点检查
+被动性，结合放宽的功率集合求外包。新增留出标准预测只用标定拟合
+计数。功率外包包含全部留出，不含额外光学误差。
+
+With the [registered synthetic lines](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228588321)
+at 10⁸ and 10¹⁰ each, the joint hulls have 20 and 27 vertices.
+The scale spans widen to [−.002118,.002271] and [−.000433,.000391].
+Both fit and joint coordinate extrema agree with independent LPs
+in (A,Ad,Ac,At) within 10⁻¹⁰. Positive and narrow power bounds
+remain 2/4 and 3/4, respectively. The original fitted quadratic
+study with 10¹⁰ primary counts alone had 3/4. Full throughput
+with drift still admits both signs. At 10⁸ the full throughput
+stable case crosses zero in the outer bound only in this check.
+拟合背景后两档联合多面体有 20 和 27 个顶点。独立线性规划换用
+(A,Ad,Ac,At) 坐标复核各轴极值。功率诊断仍为 2/4、3/4。
+原纯二次模型只用主标准每线 10¹⁰ 时为 3/4。全通量有漂移仍有
+异号见证，10⁸ 档全通量稳定例则只见外包跨零，未决。
