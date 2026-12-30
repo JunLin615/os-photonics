@@ -622,3 +622,106 @@ angular averaging, inter-order mixing and analyzer back-reflection.
 总反射，请用包含前侧零级 p 和 s 的 outputs 替换 analyzer。测试用
 空气与玻璃单界面菲涅耳反射和透射，以及图案器件实验室坐标系的斯托克斯
 I、V 核验。此单级次模型不含角度平均、不同级次间的混合或检偏器反射。
+
+## Fixed laboratory axis and angular aperture / 实验室固定轴与角孔径
+
+Save this request as `aperture.json` or use the opt-in replay below.
+将下列输入保存为 `aperture.json`，也可直接运行下方的可选回放。
+
+<!-- installed-aperture -->
+```json
+{
+  "task": "crossedgap", "source": "synthetic", "gap_nm": 50, "atol": 0.001,
+  "device": {
+    "wavelength_nm": 600, "period_nm": 720, "period_y_nm": 420,
+    "angle_deg": 4, "azimuth_deg": 12, "substrate_n": 1.15,
+    "layers": [
+      {"indices": [[2,1],[1,1]], "thickness_nm": 70},
+      {"indices": [[1,2],[1,1]], "thickness_nm": 70}
+    ]
+  },
+  "select": {
+    "metric": "pair_power", "tolerance": 0.005, "compare_harmonics": 2,
+    "pair": {
+      "inputs": [
+        {"side":"rear","m":0,"n":0,"polarization":"s","power_W":0.0005},
+        {"side":"rear","m":-1,"n":0,"polarization":"p","power_W":0.0005}
+      ],
+      "coherence": [0,0], "radius": 1
+    },
+    "analyzer": {
+      "axis": [0,0,-1], "na": 0.8,
+      "lab_axis": [0.7071067811865476,0.7071067811865476,0],
+      "pass": 0.9, "reject": 0.03
+    }
+  }
+}
+```
+
+```python
+import json
+from os_photonics import solve
+with open("aperture.json") as f:
+    s = solve(json.load(f))["result"]["selection"]
+print(s["analyzer"]["orders"], s["pair"]["reference"]["by_order"])
+print(s["pair"]["reference"]["range_W"], s["refinement"]["combined"]["worst_W"])
+```
+
+After installing into a virtual environment, run
+`node tests/crossedgap.cjs --installed-aperture` from the checkout.
+It runs the tests and replays the JSON above with python3 in isolated
+mode. Set PYTHON to the interpreter path if necessary. The default test
+does not start Python.
+
+Use this analyzer instead of a single-order Jones analyzer. The unit
+axis points outwards with nonzero z. Its z sign selects front (−) or rear
+(+). In that exterior of index n, 0 ≤ na ≤ n defines the half angle
+asin(na/n). orders reports signed margin_rad for every open order on
+that side. Margins ≥ −10⁻¹⁴ rad pass, including the boundary. An empty
+aperture returns zero with empty=true.
+
+For each admitted direction k, project the real unit laboratory vector
+a = lab_axis onto its transverse plane and normalize. The transmitted
+axis is (a − k(k·a))/‖a − k(k·a)‖. The implementation evaluates it in
+orthogonal electric port axes. It rejects projection_norm ≤ 10⁻⁸ on
+accepted rays, where no reliable axis remains. No fallback polarization
+is inferred. A rejected ray imposes no such requirement.
+
+pass and reject are power transmissions on this unit axis and its
+orthogonal complement. This ideal model has no extra projection loss.
+Power waves already measure flux across a z plane in W per period cell.
+Do not apply another obliquity factor. Project complex p,s amplitudes
+coherently within each order, then sum **powers** over orders. The
+input coherence is shared. Summing separate by_order range endpoints
+can overstate the range. This models resolved angular channels, excluding
+coherent refocusing, finite footprint diffraction, angular variation of
+the material transmission and back-reflection.
+
+安装到虚拟环境后在仓库运行 `node tests/crossedgap.cjs --installed-aperture`。
+测试会从本文读取 JSON，在临时目录以隔离模式调用 python3。可用 PYTHON
+指定解释器路径。默认测试不启动 Python。
+
+此检偏器替代单级次琼斯检偏器。出射单位轴 axis 的 z 分量须非零，负值
+选前侧，正值选后侧。半角为 asin(na/n)，n 为所选外侧介质折射率。
+orders 按传播级列出角裕量 margin_rad，≥ −10⁻¹⁴ rad 的级进入孔径。
+空孔径返回零并标明 empty=true。
+
+把实验室实单位向量 lab_axis 投影到每条获选光线的横向平面并归一化。
+计算用端口正交电场基，当投影长度 projection_norm ≤ 10⁻⁸ 时拒绝求解，
+防止近乎平行的方向产生不可靠检偏轴。孔径外的级不参与此判定。
+pass 和 reject 是沿所得单位轴及其正交轴的功率透过率，无额外投影损耗。
+功率波已按每周期单元穿过 z 平面的功率归一，单位 W，无需另乘倾斜因子。
+同级内先相干投影复振幅，跨级相加功率。各级共享同一输入互相干度，
+直接相加各级范围端点可能高估总范围。不含相干再聚焦、有限光斑衍射、
+材料透过率的角度变化或反射反馈。
+
+The example collects (−1,0) and (0,0), excluding (+1,0). H=1 gives
+123.185 and 132.698 µW at zero coherence, with combined range
+251.849–259.916 µW. One retained gap order brings the worst difference
+against H=2 to 2.444 µW. The test uses an independent tilted Fresnel
+interface and Malus law for the two accepted orders.
+
+本例收集 (−1,0) 与 (0,0)，排除 (+1,0)。H=1、零互相干度下分别为
+123.185 和 132.698 µW，总功率在整个相干圆盘内为 251.849 至
+259.916 µW。保留一个倏逝级后，相对 H=2 的最坏差异为 2.444 µW。
+测试对两个入选级独立核对斜入射菲涅耳界面和马吕斯定律。

@@ -239,8 +239,9 @@ same(offEmpty.evanescent.S,offEmpty.S)
 {
   const inputs=[{side:'rear',m:0,n:0,polarization:'s',power_W:.0005},
     {side:'rear',m:-1,n:0,polarization:'p',power_W:.0005}]
+  const analyzer={axis:[0,0,-1],na:.8,lab_axis:[Math.SQRT1_2,Math.SQRT1_2,0],pass:.9,reject:.03}
   const select={metric:'pair_power',tolerance:1e-6,compare_harmonics:2,
-    pair:{inputs,coherence:[0,0],radius:1}}
+    pair:{inputs,coherence:[0,0],radius:1},analyzer}
   const y=solve({...input,incident:[],select,gap_nm:10,device:{...device,
     period_nm:720,period_y_nm:420,angle_deg:4,azimuth_deg:12,substrate_n:1.15,
     layers:device.layers.map(l=>({...l,indices:[[1]]}))}})
@@ -249,6 +250,9 @@ same(offEmpty.evanescent.S,offEmpty.S)
   check(evaluations===1 && columns.length===12 && r.status==='within_tolerance',
     'pair-only refinement')
   near(max_power_gain,1)
+  const filtered=y.selection.analyzer.orders
+  check(filtered.length===3 && filtered.every(o=>o.accepted===(o.m<=0)),'NA blocks +1')
+  let expected=0
   inputs.forEach(({m,polarization},j)=>{
     const k=Math.sin(4*Math.PI/180),az=12*Math.PI/180
     const u=(k*Math.cos(az)+m*600/720)**2+(k*Math.sin(az))**2
@@ -256,6 +260,16 @@ same(offEmpty.evanescent.S,offEmpty.S)
     const Y=(n,z)=>polarization==='s'?z:n*n/z
     const A=Y(1.15,v),B=Y(1,q)
     const t=2*Math.sqrt(A*B)/(A+B),phase=2*Math.PI*q*150/600
+    // Malus law from the interface ray, independent of stored port axes.
+    const X=k*Math.cos(az)+m*600/720,Yt=k*Math.sin(az)
+    const proj2=1-(X+Yt)**2/2
+    const ratio=(polarization==='s'?X-Yt:q*(X+Yt))**2/(2*u*proj2)
+    const expectedOrder=.0005*t*t*(.03+.87*ratio)
+    expected+=expectedOrder
+    const order=filtered.find(o=>o.m===m)
+    near(order.projection_norm,Math.sqrt(proj2))
+    near(order.transverse[0]*X+order.transverse[1]*Yt-order.transverse[2]*q,0)
+    near(r.pair.reference.by_order.find(o=>o.m===m).nominal_W,expectedOrder,1e-12)
     y.ports.forEach((p,i)=>{
       const same=p.m===m && p.n===0 && p.polarization===polarization
       const reflected=p.side==='rear'
@@ -263,6 +277,8 @@ same(offEmpty.evanescent.S,offEmpty.S)
       near(columns[i][j][1],!same || reflected?0:t*Math.sin(phase))
     })
   })
+  near(y.selection.pair.reference.nominal_W,expected,1e-12)
+  near(r.pair.reference.nominal_W,expected,1e-12)
 }
 
 // A uniform front layer leaves only one translated pattern. Coherent
@@ -370,10 +386,36 @@ same(offEmpty.evanescent.S,offEmpty.S)
   near(s.trials[0].worst_W,Math.abs(detected(y.S)-detected(y.reference_S)),1e-12)
   check(s.chosen.retained.length===4 && s.trials[0].worst_W>50e-6,
     'polarized receiver resolves gap interference')
-  for (const bad of [{analyzer:{...analyzer,reject:.9}},
+  const lab={axis:[0,0,-1],na:0,lab_axis:[0,0,1]}
+  const empty=solve({...air,select:{...select,analyzer:{...lab,axis:[.6,0,-.8]}}}).selection
+  check(empty.analyzer.empty && empty.pair.reference.nominal_W===0,'exclude before projecting')
+  for (const bad of [{analyzer:lab},{analyzer:{...lab,lab_axis:[1e-10,0,1]}},
+    {analyzer:{...analyzer,reject:.9}},
     {analyzer:{...analyzer,jones:[[1,0],[0,1]]}},{outputs:inputs}]) {
     let refused=false
     try { solve({...air,select:{...select,...bad}}) } catch(e) { refused=e instanceof RangeError }
     check(refused,'invalid analyzer')
   }
+}
+
+// Opt-in installed Python replay. Extract data only from the documentation.
+// Run in an empty directory so the checkout cannot shadow the installation.
+if (typeof process!=='undefined' && process.argv.includes('--installed-aperture')) {
+  const fs=require('node:fs'),path=require('node:path')
+  const doc=fs.readFileSync(path.join(__dirname,'../docs/crossedgap.md'),'utf8')
+  const payload=doc.split('<!-- installed-aperture -->')[1].split('```json')[1].split('```')[0]
+  const request=JSON.parse(payload)
+  const tmp=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'gap-aperture-'))
+  try {
+    const script='import json, sys, os_photonics as op\n'+
+      's=op.solve(json.load(sys.stdin))["result"]["selection"]\n'+
+      'print(json.dumps(s))'
+    const stdout=require('node:child_process').execFileSync(process.env.PYTHON||'python3',
+      ['-I','-c',script],{cwd:tmp,input:JSON.stringify(request),encoding:'utf8'})
+    const s=JSON.parse(stdout)
+    near(s.pair.reference.nominal_W,255.88253e-6,1e-11)
+    near(s.refinement.combined.worst_W,2.44401e-6,1e-11)
+    check(s.chosen.retained.length===1 && s.refinement.status==='within_tolerance',
+      'installed inclined aperture selection')
+  } finally { fs.rmdirSync(tmp) }
 }
