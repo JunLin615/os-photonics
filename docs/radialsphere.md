@@ -1482,3 +1482,46 @@ with means and 2/2 with paired masks (upper −3.606 and −3.216
 上限。对仿射响应积分精确。16 格新留出在二阶导数上限 0.8 下，
 一阶矩离散误差界较原均值法及一阶导数上限 0.6 缩小 36 倍。两种
 方法均覆盖真值，均值法判负 0/2，成对法 2/2。旧失败保留。
+
+### Independent pupil intensity / 独立狭缝强度标定
+
+```sh
+python -I tests/slit_energy.py
+python benchmarks/slit_energy.py
+python benchmarks/slit_energy.py --export | python -I -m os_photonics.slit_moments
+```
+
+For mean masks, replace `modulus_cap` with `power` when independent
+measurements bound E = ∫ |W|² dx/2. The intensity measurement must
+sum **local intensities** with calibrated scale in the same units as
+the coherent pilot including its gain. A coherent zero-order port
+alone reports |M₀|². Use raw stationary Poisson `count` and `dark`,
+dark-to-on `duration_ratio`, positive `scale` interval in events per
+unit E, and confirm `matched`, `unsaturated`, `stable_dark` and `poisson`.
+Allocate two additional risk shares for intensity and dark. Subtract
+the scaled dark interval and divide by scale. The square root of the
+upper energy bound U supplies the integrated modulus cap.
+
+Let P be the span of the three ideal piecewise constant probe masks
+pⱼ. Their measured field integrals have centers yⱼ and disk radii rⱼ,
+including fabrication errors. For any complex c, the energy of the
+projection onto P is at least
+2 Σ (Re(conj(cⱼ) yⱼ) − |cⱼ| rⱼ) − ∫ |Σ cⱼ pⱼ|² dx/2.
+Use orthogonalization to propose c, then evaluate this bound L directly
+even if the probe basis is deficient. Each polynomial minus its cell
+mean is orthogonal to P. Its integral against W therefore costs at most
+its L² norm times √(U−L). This requires neither phase continuity nor
+a slope bound. Inconsistent lower and upper energies reject the input.
+
+[Six synthetic trials](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224633450)
+used phase jumps at x=0.25 with 64 and 256 cells. Refinements changed
+the fields by < 2.4e−16. Energy, both continuous moments and projection
+were covered throughout. Four graded conditional upper forces lay
+between −3.64 and −1.23 ×10⁻²⁴ N. The same modulus cap alone left
+all four unresolved. Both methods covered both homogeneous controls.
+
+均值掩模可改用独立的各点强度之和与暗场计数，要求同步匹配同一
+电场增益和量纲。零阶相干输出功率不能代替局部强度积分。扣除三种
+名义掩模已观测的能量下界后，按剩余能量约束连续角矩误差，无需光滑
+先验。六例相位跳变试验均覆盖。仅用总强度导出的模积分上限时判负
+0/4，计入正交余量后 4/4。均匀球两例均包含真值。
