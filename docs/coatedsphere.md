@@ -1899,3 +1899,18 @@ all 640 reversed-weight force targets were also covered.
 各门光子标定不变，目标积分权重在区间内且总和为一。逐坐标求极值，
 不要求不同极值同时实现。第一权重全未知时，原始与对调后的两组
 力真值分别在全部 640 帧均覆盖，半跨度 .2 rad 高档只判定 64/160。
+
+### Installed time-tag replay / 安装后直接复算
+
+```sh
+python -I -m os_photonics --python-example line_segments | python -I -m os_photonics.line_segments
+```
+
+The example contains both raw gate records. With python-flint it
+returns opposite with signs [1,−1]. Without that dependency the
+installed module and solve return missing_dependency. Use
+`python -I -m os_photonics --python-guide line_segments` to read this
+guide, including the assumption of shared power ratios.
+
+安装示例带两段原始计数，数值环境返回两力异号，缺少 python-flint
+时明确报告依赖缺失。该例的光子数和权重均为合成输入。
