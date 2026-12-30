@@ -28,7 +28,7 @@ def fields(optics,gradient,n,commands=COMMANDS,beams=None):
     return m,np.array(values),f,float(weight@abs(y)**2)
 
 
-def acquire(rng,optics,gradient,N,values,energy,*,allocation=None,bend=None):
+def acquire(rng,optics,gradient,N,values,energy,*,allocation=None,bend=None,cubic=None):
     if allocation is None:
         allocation = [N]*4+[10**12]*4+[10**11]*2
     ideal = [2,2j,-2,-2j]
@@ -40,7 +40,8 @@ def acquire(rng,optics,gradient,N,values,energy,*,allocation=None,bend=None):
             t = next(times) if endpoint is None else endpoint
             if endpoint is None:
                 metadata["time"] = t
-            phases = steps*np.exp(1j*(.002*t+bend*t*(1-t)))
+            angle = .002*t+bend*t*(1-t)+(cubic or 0)*t*(t-.5)*(t-1)
+            phases = steps*np.exp(1j*angle)
         counts = [[int(rng.poisson(scale*abs(y+s*ref)**2/2+d))
                    for s,d in ((1,40),(-1,70))] for ref in phases]
         return dict(reference=2,events_per_unit=scale,counts=counts,saturated=False,**metadata)
@@ -60,9 +61,15 @@ def acquire(rng,optics,gradient,N,values,energy,*,allocation=None,bend=None):
         study["readings"].append(dict(counter=_json(z),angle_deg=t,group=str(i),channel="S1",
                                       weight=_json(w),frame=frame(y,allocation[i])))
     def basis(t):
-        return dict(real=frame(1,allocation[8],endpoint=t),imag=frame(1j,allocation[9],endpoint=t))
+        scale = .5 if cubic is not None and t!=.5 else 1
+        return dict(real=frame(1,scale*allocation[8],endpoint=t),
+                    imag=frame(1j,scale*allocation[9],endpoint=t))
     axes = dict(basis(0),stable=True) if bend is None else dict(
         basis(0),end=basis(1),curvature=2*(2*abs(bend)+(.002+abs(bend))**2))
+    if cubic is not None:
+        d1,d2,d3 = .002+abs(bend)+abs(cubic),2*abs(bend)+3*abs(cubic),6*abs(cubic)
+        axes["curvature"] = 2*(d2+d1**2)
+        axes.update(middle=basis(.5),third=2*(d3+3*d1*d2+d1**3))
     power = dict(count=int(rng.poisson(1e12*(1+8e-6)*energy+80)),dark=int(rng.poisson(800)),
                  duration_ratio=10,scale=[1e12*(1-1e-5),1e12*(1+1e-5)],matched=True,
                  unsaturated=True,poisson=True,stable_dark=True)
