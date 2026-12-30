@@ -49,6 +49,42 @@ def vertices(lines,choose,g0,g1):
     m = hull[-1][1]
     yield g1,best[m]+m*g1
 
+def common_drift(low,high,g0,g1,holdout):
+    """Add one signed readout drift after passive held-out predictions."""
+    # At fixed gain the training offset and the shifted test offset
+    # each occupy an interval. Project their difference onto the drift axis.
+    floor,ceiling = [],[]
+    for u,v,i in low:
+        for x,y,j in high:
+            slope = v-y
+            if i>j:
+                floor.append((u-x,slope))
+            elif j>i:
+                ceiling.append((x-u,-slope))
+            elif slope>0:
+                g1 = min(g1,(x-u)/slope)
+            elif slope<0:
+                g0 = max(g0,(x-u)/slope)
+            elif u>x:
+                return None
+    if g0>g1:
+        return None
+    g_left,left = min(vertices(floor,max,g0,g1),key=lambda p:p[1])
+    g_right,right = max(vertices(ceiling,min,g0,g1),key=lambda p:p[1])
+    # A corrected observation must itself intersect [0,1].
+    lo = max(left,max(b-1 for _,a,h,b,k in holdout))
+    hi = min(right,min(k for _,a,h,b,k in holdout))
+    if lo>hi:
+        return None
+    target = min(hi,max(lo,Fraction(0)))
+    weight = (target-left)/(right-left) if right>left else Fraction(0)
+    gain = g_left+weight*(g_right-g_left)
+    offset = max(u+v*gain-i*target for u,v,i in low)
+    assert offset<=min(x+y*gain-j*target for x,y,j in high)
+    return dict(range=[float(lo),float(hi)],nearest_zero=float(target),
+                witness=dict(gain=float(gain),offset=float(offset)))
+
+
 def joint_gap(lower,upper,g0,g1,holdout):
     """Minimum common extra held-out B half-width, with passivity retained."""
     if not holdout:
@@ -78,6 +114,7 @@ def joint_gap(lower,upper,g0,g1,holdout):
     offset = max(u+v*g-i*gap for u,v,i in low)
     assert offset<=min(x+y*g+j*gap for x,y,j in high)
     return dict(status="excluded" if gap else "compatible",extra_B=float(gap),
+                common_B_drift=common_drift(low,high,g0,g1,holdout),
                 witness=dict(gain=float(g),offset=float(offset)))
 
 

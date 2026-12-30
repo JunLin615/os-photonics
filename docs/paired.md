@@ -87,3 +87,27 @@ Hence extra_B≥0.125, attained by unit gain and zero offset.
 分别落入预测区间的两个留出点可能需要不同增益。联合检验保持训练
 区间固定，只放宽留出 B 读数的绝对半宽。共同见证参数仅供复核，
 不能用作独立预测。历史数据和假设误差预算均未改动。
+
+### One shared readout shift / 单一共同偏移
+
+For a passive joint prediction, common_B_drift tests the alternative
+B_observed = g A + b + d for every holdout, keeping training at d=0.
+Use the original observation boxes. The predicted g A + b must stay
+in [0,1]. At fixed gain form the allowed intervals of b (training
+and passive predictions) and b+d (held-out observations). Clip gain
+where either interval is empty. The possible d are their differences.
+Minimize the lower envelope boundary and maximize the upper boundary.
+Convexity gives every intermediate shift. Also require each corrected
+observation interval to intersect [0,1]. These pairwise intersections
+of three intervals ensure a common predicted B per row.
+The witness interpolates feasible gains to realize the nearest shift
+to zero. Null excludes this explanation under the stated assumptions.
+
+The midpoint example requires d=+0.125. Two observations at A=0.25
+with B=0.2 and 0.4 permit independent extra half-width 0.1 but no
+common shift. For the historical single holdout and assumed ±0.000005
+radius, d ranges from about −0.001742 to −0.001649. One row cannot
+establish drift or distinguish it from model inadequacy.
+
+偏移定义为留出读数减去被动预测。共同偏移仅用于考察一种可能解释，
+与各点独立放宽误差分开报告。原文读数和训练模型保持不变。
