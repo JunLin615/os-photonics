@@ -4040,3 +4040,50 @@ continuum error allowance is included.
 人工增益虽有瞬时放大，整周期平均上界为负。.9 粗档和 .95
 最细档平均界仍未决。只针对固定截断模型，未计浮点、基态误差
 或连续厚度误差，不扩大温区。
+
+### One-period operator error / 单周期算子误差
+
+[Protocol](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8231990339).
+On the same installation run `python -I tests/guided_period_bound.py`
+and `python -I examples/guided_period_bound.py`. Use one BLAS thread.
+`guided_period_bound.period_bound` takes the contraction settings
+and a positive `margin_per_s`. It bounds the error of the midpoint
+matrix product from power maximum to the next maximum for the fixed
+Galerkin system with a continuous phase argument. The norm is the
+induced capacity norm. The bounds exclude floating-point errors.
+
+Write A for the continuously varying generator and B for its
+piecewise midpoint approximation. With P the projected penalty from
+the preceding section, Cauchy–Schwarz on the weighted nodal pairs
+bounds |yᵀ(A−B)x| by 2√[(yᵀPy)(xᵀPx)]. On each segment set α equal
+to its logarithmic norm bound plus the requested margin. Then
+L = αI−sym(B)−P is positive definite and lies below both dissipation
+matrices αI−sym(A) and αI−sym(B). Compute the largest generalized
+eigenvalue of (P,L) across all segments, η.
+
+Shift both generators by −αI. For a forward solution x of the shifted
+B equation with unit initial vector, integrating the derivative of
+its squared norm gives ∫ xᵀLx dt ≤ 1/2. The shifted A adjoint propagated
+backward from a unit final vector has the same estimate for y.
+Integrating yᵀ(A−B)x and applying Cauchy–Schwarz in time thus bounds
+the shifted map error by η. Restoring the shift gives
+`error` = η exp(∫ α dt). Add and subtract this from the midpoint
+map norm to estimate the gain interval, clipping the lower end at
+zero. A large upper bound is inconclusive.
+
+At a margin of 40000/s, all 15 doubled-mesh differences fit the
+sum of both error estimates plus 1e−7. With 128, 512 and 2048
+segments, 2, 3 and 4 of the five controls have upper gain below
+0.9999. In the .95 artificial case the upper bounds are 1.06149,
+1.00869 and 0.99592. This last estimate resolves full-cycle
+contraction in the discrete model despite the positive average
+bound above and the observed half-cycle amplification. The held
+upper bound is 0.38028 or less on the finest mesh. At .98 the
+finest lower bound exceeds 1.015. This shows one-period amplification
+of some input, insufficient alone for asymptotic growth.
+
+对精确相位生成元与分段中点生成元作相同平移，以正向和伴随
+耗散积分限制单周期算子误差。15 项加密差均在两误差和加 1e−7
+内。人工 .95 的 128、512 段上界未决，2048 段降至 0.99592，
+说明固定离散模型可以半周期放大却整周期收缩。.98 的细档下界
+超过 1.015，单次放大不能独立证明渐近增长。不含浮点或截断误差。

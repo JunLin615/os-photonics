@@ -44,15 +44,8 @@ def _variation(pump, d, temperature, width, power, swing):
     return b*(swing[:, None, None]*nominal+(abs(power)+swing)[:, None, None]*change)
 
 
-def contraction(*, segments, **settings):
-    """Bound log norm by phase segment, excluding rounding and omitted modes."""
+def _segment_bounds(base, mid, segments, settings):
     import numpy as np
-    if type(segments) is not int or segments < 1:
-        raise ValueError("need positive segment count")
-    base = _prepare(**settings)
-    if base["status"] != "computed":
-        return dict(status=base["status"], stage="base")
-    mid = (np.arange(segments)+.5)/segments
     angle = 2*np.pi*mid
     gain = abs(settings.get("multiplier", 1.))
     rise = base["rise"]
@@ -78,4 +71,21 @@ def contraction(*, segments, **settings):
     if not np.isfinite(upper).all():
         return dict(status="unresolved_numerical")
     return dict(status="computed", mid_per_s=center, upper_per_s=upper,
+                generators=a, sym=sym, penalty=penalty)
+
+
+def contraction(*, segments, **settings):
+    """Bound log norm by phase segment, excluding rounding and omitted modes."""
+    import numpy as np
+    if type(segments) is not int or segments < 1:
+        raise ValueError("need positive segment count")
+    base = _prepare(**settings)
+    if base["status"] != "computed":
+        return dict(status=base["status"], stage="base")
+    mid = (np.arange(segments)+.5)/segments
+    row = _segment_bounds(base, mid, segments, settings)
+    if row["status"] != "computed":
+        return row
+    upper = row["upper_per_s"]
+    return dict(status="computed", mid_per_s=row["mid_per_s"], upper_per_s=upper,
                 average_upper_per_s=float(upper.mean()), matrices=base["matrices"])
