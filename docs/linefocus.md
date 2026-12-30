@@ -113,3 +113,30 @@ control, with no continuum accuracy claim.
 共用相位原点和焦点。相加的是相干场。TE 用全局 Ey，TM 用全局 Hy。
 反向传播时相同的 Hy 在正入射下对应相反的电场。输出按传播方向区分两侧，
 接收角仍在 +z 侧。单格算例仅检查奇偶性和功率账目，不能据此确定连续介质吸收。
+
+### Finite disk under a standing wave / 驻波中有限半径圆柱
+
+Reproduce with `python benchmarks/line_focus.py`. A pupil rotated by π
+multiplies angular moment m by (−1)^m. Multiply the original moments by
+(1 ± (−1)^m)/√2, including the incident term in forward collection
+with amplitude reduced by √2. Integrate the harmonic reference over
+the ±20° detector with 256 and 512 midpoint pairs. Their difference
+is below 1e−7 of incident power.
+
+| Mode and sign | Harmonic absorbed fraction | 8 × 8 disk | Harmonic collected fraction | 8 × 8 disk |
+|---|---:|---:|---:|---:|
+| TE + | .100525 | .100273 | .119818 | .119377 |
+| TE − | .041326 | .042085 | .211193 | .210892 |
+| TM + | .028354 | .027459 | .214500 | .214746 |
+| TM − | .044246 | .045113 | .207040 | .206352 |
+
+Radius 80 nm, n=1.5+0.04i at 532 nm in air. Opposed odd TE illumination
+has a zero at the center but deposits energy elsewhere. The parity
+average recovers single-sided absorption and scattering, not generally
+one-sided collected power. These errors compare two models for the
+specified example. In particular, small flux residuals do not imply
+agreement with the cylindrical boundary solution.
+
+相向两束取同号时只激发偶数阶，反号时只激发奇数阶。有限半径的圆柱跨越波节，
+即使 TE 中心场为零，也有约 4.13% 的吸收。分别核对全空间散射、吸收和有限
+接收角功率。以上使用空气背景与合成折射率。
