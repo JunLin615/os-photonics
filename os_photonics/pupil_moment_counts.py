@@ -34,36 +34,47 @@ def _net_share(row,off,alpha):
     return min(values),max(values)
 
 
-def _common(rows, m, total):
-    """Use only the two zero orders to trim a common gain, rounding outward."""
-    lower, upper = max(t[2] for t in rows), min(t[3] for t in rows)
-
-    def moment_sum(gain, index):
-        return sum(2*_share(rows[i][index], gain)-1 for i in (0, m))
-
-    if lower > upper or moment_sum(upper, 0) > total or moment_sum(lower, 1) < total:
+def _drift(rows, m, total, times, rate):
+    """Project the two zero orders and gain Lipschitz constraints onto every frame."""
+    distance = [[rate*abs(t-u) for u in times] for t in times]
+    lows = [max(row[2]-d for row, d in zip(rows, ds)) for ds in distance]
+    highs = [min(row[3]+d for row, d in zip(rows, ds)) for ds in distance]
+    if any(a > b for a, b in zip(lows, highs)):
         return None
-    lo, hi = lower, upper
-    for _ in range(48):
-        mid = (lo+hi)/2
-        if moment_sum(mid, 0) > total:
-            lo = mid
-        else:
-            hi = mid
-    left = lo
-    lo, hi = lower, upper
-    for _ in range(48):
-        mid = (lo+hi)/2
-        if moment_sum(mid, 1) < total:
-            hi = mid
-        else:
-            lo = mid
-    return left, hi
+    bounds = []
+    for lower, upper, ds in zip(lows, highs, distance):
+        def moment_sum(gain, index):
+            # Use the greatest allowed gains for the smallest moment sum.
+            def extreme(i):
+                return max(lows[i], gain-ds[i]) if index else min(highs[i], gain+ds[i])
+            return sum(2*_share(rows[i][index], extreme(i))-1 for i in (0, m))
+
+        if moment_sum(upper, 0) > total or moment_sum(lower, 1) < total:
+            return None
+        lo, hi = lower, upper
+        for _ in range(48):
+            mid = (lo+hi)/2
+            if moment_sum(mid, 0) > total:
+                lo = mid
+            else:
+                hi = mid
+        left = lo
+        lo, hi = lower, upper
+        for _ in range(48):
+            mid = (lo+hi)/2
+            if moment_sum(mid, 1) < total:
+                hi = mid
+            else:
+                lo = mid
+        bounds.append((left, hi))
+        if not rate:
+            return bounds*len(rows)
+    return bounds
 
 
 def solve(*,source,kind,risk,frames,independent_response,balanced_kernel,stationary,
           stable_dark,simultaneous,independent_poisson,unsaturated,model,conditional=False,
-          common_gain=False, outward=False):
+          common_gain=False, outward=False, times_s=None, gain_rate_per_s=None):
     """Inputs are normalized by the known incident power including the fixed tail."""
     if (not isinstance(source,str) or not source.strip() or kind not in ("synthetic","measured")
             or not 1e-12<=_number(risk)<1 or not 2<=len(frames)<=10 or len(frames)%2):
@@ -114,12 +125,26 @@ def solve(*,source,kind,risk,frames,independent_response,balanced_kernel,station
             if p>q:
                 return dict(result,status="count_mismatch")
         rows.append((p,q,g,h))
-    if common_gain:
-        gain = _common(rows, m, ref[0]+ref[m])
-        if gain is None:
+    if times_s is not None or gain_rate_per_s is not None or common_gain:
+        if common_gain:
+            if times_s is not None or gain_rate_per_s is not None:
+                raise ValueError("choose either common gain or a time model")
+            times, rate = [F(0)]*len(rows), F(0)
+        else:
+            if not isinstance(times_s, dict) or set(times_s) != {f["id"] for f in frames}:
+                raise ValueError("supply a time for each bright frame ID")
+            times = [_number(times_s[f["id"]]) for f in frames]
+            rate = _number(gain_rate_per_s)
+            if rate < 0:
+                raise ValueError("gain slope must be nonnegative")
+        gains = _drift(rows, m, ref[0]+ref[m], times, rate)
+        if gains is None:
             return dict(result, status="gain_mismatch")
-        result["common_gain"] = _span(gain)
-        rows = [(p, q, *gain) for p, q, _, _ in rows]
+        if common_gain:
+            result["common_gain"] = _span(gains[0])
+        else:
+            result["gain_bounds"] = {f["id"]: _span(g) for f, g in zip(frames, gains)}
+        rows = [(row[0], row[1], *gain) for row, gain in zip(rows, gains)]
     intervals = [(2*_share(p,h)-1,2*_share(q,g)-1) for p,q,g,h in rows]
     result["observed"] = [_span(row) for row in intervals]
     # Fixed core total leaves one variable for the two zero-order powers.

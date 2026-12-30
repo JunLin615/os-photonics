@@ -68,3 +68,8 @@ g, h = result["common_gain"]
 assert .95 < g <= 1 <= h < 1.05
 assert solve(**dict(shared, frames=[dict(frames[0], gain=[.8, .9]), frames[1]]))["status"] == "gain_mismatch"
 assert solve(**dict(shared, frames=blank))["common_gain"] == [1., 1.]
+
+timed = dict(shared, frames=gain_frames, common_gain=False, times_s={"0": 0, "1": 1})
+assert solve(**timed, gain_rate_per_s=0)["power_W"] == result["power_W"]
+assert solve(**timed, gain_rate_per_s=1)["power_W"] == solve(**dict(args, frames=gain_frames, outward=True))["power_W"]
+assert solve(**dict(timed, times_s={"0": 1, "1": 1}), gain_rate_per_s=10)["power_W"] == result["power_W"]
