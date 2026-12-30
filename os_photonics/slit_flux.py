@@ -88,3 +88,31 @@ def offset_model(*, freq, weights, width_nm):
         return value
 
     return flux, curvature
+
+
+def rectangles(*, wavelength_nm, du, dv, amplitudes, centers_nm, sizes_nm, angles_rad):
+    """Signed air-side z flux over rotated rectangles on one plane, grid [u,v,field]."""
+    f = np.asarray(amplitudes, complex)
+    centers, sizes, angles = (np.asarray(x, float) for x in (centers_nm, sizes_nm, angles_rad))
+    if (f.ndim != 3 or min(f.shape) < 1 or f.shape[2] != 4
+            or not 0 < wavelength_nm < np.inf or not 0 < du < 2 or not 0 < dv < 2
+            or (f.shape[0]-1)*du >= 2 or (f.shape[1]-1)*dv >= 2
+            or angles.ndim != 1 or not angles.size or centers.shape != (len(angles), 2)
+            or sizes.shape != centers.shape or np.any(sizes <= 0)
+            or not all(np.isfinite(x).all() for x in (f, centers, sizes, angles))):
+        raise ValueError("invalid angular array, spacing or rectangle")
+    shape = tuple(2*n for n in f.shape[:2])
+    ex, ey, hx, hy = (np.fft.fft2(v, s=shape, axes=(0,1)) for v in np.moveaxis(f, 2, 0))
+    spectrum = np.fft.ifft2(ex*hy.conj()-ey*hx.conj())
+    # Both signed lags are retained. Nyquist rows are zero by construction.
+    x = np.fft.fftfreq(shape[0])[:, None]*(shape[0]*du/wavelength_nm)
+    y = np.fft.fftfreq(shape[1])[None, :]*(shape[1]*dv/wavelength_nm)
+    values = []
+    for (cx, cy), (width, height), angle in zip(centers, sizes, angles):
+        c, s = np.cos(angle), np.sin(angle)
+        kernel = np.sinc(width*(c*x+s*y))*np.sinc(height*(c*y-s*x))
+        phase = np.exp(2j*np.pi*(cx*x+cy*y))
+        values.append(width*height*np.sum(spectrum*phase*kernel).real)
+    if not np.isfinite(values).all():
+        raise ArithmeticError("unresolved rectangle flux")
+    return np.array(values)
