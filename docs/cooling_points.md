@@ -841,3 +841,9 @@ reaches only 1/24 and 0/24 at 64 on the two sets.
 [Calibrate detector lifetime from a separate step / 独立阶跃标定](step_decay.md)
 
 [Steady top contrasts with Physics / 稳态顶面空间对照](top_moment.md)
+
+For an interior steady harmonic receiver only, see
+[positive six-point deposition](top_moment.md#positive-six-point-deposition--非负六点分配).
+The gaussian5 weights are available in deposit. The time-dependent
+spatial_error and folded rules do not use them.
+六点分配的高阶余项限稳态调和读数，不能用于瞬态误差或边界折回。

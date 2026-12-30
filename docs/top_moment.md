@@ -126,3 +126,45 @@ roundoff separately. No new Physics solve was used.
 温度误差界。格心值等于扣除完整差分偏差，仍需计入沉积余项。
 独立三点留出在 16 格时格心替换达 8/8，整个允许位置域仅能保证
 均值，64 格也只保证 4/8。未覆盖实际求解和沉积舍入、脉冲或体平均。
+
+## Positive six-point deposition / 非负六点分配
+
+Use method="gaussian5" in cooling_cells.deposit and top_remainder.bounds
+for N≥6, with every coordinate between 2.5 and N−2.5 cell widths.
+In each axis take the six neighboring centers −2 through 3 relative
+to the left center. At fractional index t the weights are expectations
+of the degree-five Lagrange basis under a normal variable of mean t
+and variance 1/2. Store them as degree-five Bernstein polynomials
+over [0,1]. The nonnegative integer coefficients divided by 2400
+in cooling_cells ensure positivity (zeros allowed). The product has
+at most 216 recipients per point. It preserves total watts and centroid.
+
+In cell units the central moments through five are 1,0,1/2,0,3/4,0.
+The harmonic test kernel cancels all terms through degree five beyond
+the constant: Gaussian averaging multiplies the degree-two and
+degree-four contractions by the Laplacian and its square. The sixth
+central moment has Bernstein coefficients 7/4,15/8,119/60,83/40 and
+their reflection. For U=aX±bY as above the sixth moment is bounded
+by (83/40)q⁶, since the Gaussian coefficient 15/8 is smaller.
+Thus E[(U²+q²Z²)³] ≤ (2×83/40+6×3/4×1/2)q⁶. The sixth derivative
+remainder including 1/q and 1/6! costs at most 2q⁵/(225N⁶)
+times total_W/(kL). This replaces only the deposition term. Neither
+the raw network nor uniform volume averages inherit sixth order.
+
+Run `python -I tests/gaussian_cells.py` for exact polynomial checks,
+then `python -I benchmarks/gaussian_cells.py` with python-flint, NumPy
+and Physics e56c8ce5 for the
+[three-source replay](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8238350419).
+At N=16,24,32,64 all eight center substitutions pass 1 pK on the
+held geometry. The uniform deposition bounds suffice for 3,4,5,8
+modes. At 16 the Physics comparison differs from the discrete
+prediction by less than 7.16e−20 K, with bath imbalance below
+1.27e−25 W. Subtracting the full stencil bias leaves at most
+1.65e−14 K discrepancy on the eight readings. No larger Physics
+network was run.
+
+每轴六格，以五次 Bernstein 非负系数匹配方差半格平方的高斯分布前
+五阶矩。只适用于离边界至少 2.5 格的点。总瓦数与质心保持，调和核
+的四阶项也抵消。16 格跨仓复核八项扣除完整差分偏差后均过 1 pK，
+整个内区只保证三项；64 格可保证八项沉积余项。此结论不适用于未经
+校正的原始网络读数、体平均或瞬态热核，仍未计程序浮点误差。

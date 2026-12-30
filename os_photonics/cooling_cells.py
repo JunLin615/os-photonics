@@ -8,11 +8,22 @@ def _spline(t):
     return np.array([(1-t)**3, 4-6*t*t+3*t**3, 1+3*t+3*t*t-3*t**3, t**3])/6
 
 
+_HALF = ((25,4,3,2,1,0), (500,305,150,75,40,25), (1350,1340,1210,960,710,500))
+
+
+def _gaussian(t):
+    """Six nonnegative weights matching Gaussian moments through degree five."""
+    from math import comb
+    table = np.array(_HALF)
+    basis = np.array([comb(5,k)*t**k*(1-t)**(5-k) for k in range(6)])
+    return np.vstack([table, table[::-1,::-1]])@basis/2400
+
+
 def deposit(*, points_m, power_W, length_m, cells, method):
     """Return uniform source boxes plus centroid diagnostics, no boundary extrapolation."""
     x, w = np.asarray(points_m, float), np.asarray(power_W, float)
     if (type(cells) is not int or cells < 1 or not 0 < length_m < np.inf
-            or method not in ("nearest", "linear", "cubic") or not w.size or x.shape != (w.size, 3)
+            or method not in ("nearest", "linear", "cubic", "gaussian5") or not w.size or x.shape != (w.size, 3)
             or w.ndim != 1 or not np.all((x >= 0) & (x <= length_m))
             or not np.all(w >= 0) or not 0 < w.sum() < np.inf):
         raise ValueError("invalid point powers, cube or deposition rule")
@@ -28,12 +39,14 @@ def deposit(*, points_m, power_W, length_m, cells, method):
             index = tuple(np.minimum(cells-1, np.floor(local+.5)).astype(int))
             loads[index] = loads.get(index, 0.)+power
             continue
-        margin = 1 if method == "cubic" else 0
+        margin = {"linear":0, "cubic":1, "gaussian5":2}[method]
         if np.any(local < margin) or np.any(local > cells-1-margin):
             raise ValueError("source outside the cell-center hull")
         base = np.floor(local).astype(int)
         t = local-base
-        if method == "cubic":
+        if method == "gaussian5":
+            table, offsets = _gaussian(t), range(-2,4)
+        elif method == "cubic":
             table, offsets = _spline(t), (-1,0,1,2)
         else:
             table, offsets = np.array([1-t,t]), (0,1)
