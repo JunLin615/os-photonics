@@ -26,7 +26,7 @@ def _ratio(bounds, values, sign):
 class Profile:
     """A continuous radiance density represented by linear hat functions."""
 
-    def __init__(self, *, source, kind, knots, missing_fraction, center_nm, offset_scale=(1,1)):
+    def __init__(self, *, source, kind, knots, missing_fraction, center_nm, offset_scale=(1,1), mass_rays=None):
         if (not isinstance(source,str) or not source.strip() or kind not in ("synthetic","measured")
                 or not isinstance(knots,list) or len(knots)<2):
             raise ValueError("provide source provenance, kind and at least two knots")
@@ -43,6 +43,20 @@ class Profile:
         if (not 0 <= self.missing <= 1 or not any(hi for _,hi in limits) or scales[0] <= 0
                 or min(c+x*s for c in centers for x in offsets for s in scales) <= 0):
             raise ValueError("require a positive in-band normalization, wavelengths and offset scale")
+        self.vertices = []
+        if mass_rays is not None:
+            if (not isinstance(mass_rays,list) or not mass_rays or
+                    any(pair != (0,1) for pair in limits)):
+                raise ValueError("normalized mass rays use [0,1] knot placeholders")
+            for ray in mass_rays:
+                if (not isinstance(ray,list) or len(ray) != len(knots) or
+                        not all(isinstance(x,str) and x.isascii() and x.isdecimal() for x in ray)):
+                    raise ValueError("use one nonnegative integer string per knot")
+                masses = list(map(int,ray))
+                total = sum(masses)
+                if not total:
+                    raise ValueError("zero spectral mass ray")
+                self.vertices.append(tuple(F(x,total) for x in masses))
         self.weights, self.hats = [], []
         for i,x in enumerate(offsets):
             # A knot contributes a triangular basis on each adjacent segment.
@@ -75,8 +89,12 @@ class Profile:
                     b += mass*_number(hi)
             low.append(a)
             high.append(b)
-        return ((1-self.missing)*_ratio(self.weights,low,-1),
-                self.missing+(1-self.missing)*_ratio(self.weights,high,1))
+        if self.vertices:
+            a = min(sum(w*x for w,x in zip(v,low)) for v in self.vertices)
+            b = max(sum(w*x for w,x in zip(v,high)) for v in self.vertices)
+        else:
+            a,b = _ratio(self.weights,low,-1),_ratio(self.weights,high,1)
+        return (1-self.missing)*a, self.missing+(1-self.missing)*b
 
 
 def enclose(*, profile, center_nm, offset_scale=(1,1), **optics):

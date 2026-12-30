@@ -83,3 +83,6 @@ This reuses previous synthetic analyzer counts. The unresolved
 35° case fails the criterion, giving 2/3. No measured spectrum
 was used. 沿用既有合成检偏计数，改用非对称谱形。35° 仍未决，
 按原定判据仅两例成功，无新实测。
+
+For simultaneous filter counts see [spectrometer calibration](pupil_spectrometer.md).
+互补计数见[谱形标定](pupil_spectrometer.md)。
