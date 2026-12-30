@@ -70,3 +70,19 @@ output = propagate(**data,tail_standard=standard,design=design,assessment=assess
 assert output["status"]=="above" and output["alpha"]==.05
 assert all(len(p)==5 and sum(map(F,p))==1 for p in output["spectrum"]["fit_vertices"])
 print("Physical powers and aggregate risk checked after transfer")
+
+# Conditional joint extrema keep fitted predictions intact.
+details = solve(**example,tail_standard=standard,joint_extrema=True)
+edges = details.pop("joint_at_witness")
+assert details==joint
+lo,hi = joint["residual_W"]
+a,b = [F(row["residual_W"]) for row in edges]
+assert F(str(lo))<=a<=b<=F(str(hi))
+for row in edges:
+    powers = list(map(F,row["powers"]))
+    assert len(powers)==5 and sum(powers)==1
+    assert start<=F(row["tail_scale"])<=end
+    weights = example["meter"]["response_W"]+[.8]
+    assert sum(p*F(str(w)) for p,w in zip(powers,weights))==F(row["residual_W"])
+assert "joint_at_witness" not in solve(**example,tail_standard=bad,joint_extrema=True)
+print("Joint endpoint replay and unchanged fit checked")

@@ -27,7 +27,7 @@ def _ratio(pair,weights):
     return sum(x*w for x,w in zip(num,weights))/sum(y*w for y,w in zip(den,weights))
 
 
-def _compare(*,region=None,collect=None,tail=None,source,kind,offsets_nm,mixture_axes,knot_fractions,scale_nm,anchor_nm,
+def _compare(*,region=None,collect=None,tail=None,extrema=False,source,kind,offsets_nm,mixture_axes,knot_fractions,scale_nm,anchor_nm,
             compensation_nm,response_W,frames,risk,stationary,core_only,independent_poisson,
             stable_dark,simultaneous,unsaturated,balanced_gain,fixed_W=0,outside=None):
     """Predict held shares and test all frames at one common power allocation."""
@@ -178,27 +178,38 @@ def _compare(*,region=None,collect=None,tail=None,source,kind,offsets_nm,mixture
         return dict(report,status="unresolved" if joint else "holdout_mismatch")
     if not joint:
         return dict(report,status="holdout_mismatch")
-    point = joint[0]
-    replay = {}
-    for key,values,net,v,w in rows:
-        q = _ratio(values[0],point) if free else dot(values,point)
-        if q:
-            low,high = sorted((2*p-1)/q for p in _Dark.probability(net))
-            v,w = max(v,low),min(w,high)
-        contrast = (v+w)/2
-        p = (1+contrast*q)/2
-        limits = [(a/r,b/r) for r,(a,b) in zip((p,1-p),net) if r]
-        low,high = max(a for a,b in limits),min(b for a,b in limits)
-        if low>high or v>w:
-            raise ArithmeticError("invalid count witness")
-        brightness = round((low+high)/2,12)
-        if not low<=brightness<=high:
-            brightness = min((low,high),key=lambda x:x.denominator.bit_length())
-        replay[key] = dict(visibility=str(contrast),share=str(p),brightness=str(brightness))
-    if tail:
-        report["tail_scale"] = tail.witness(point)
-        point = tail.project(point)
-    return dict(report,status="not_excluded",joint_weights=list(map(str,point)),replay=replay)
+    def trace(point):
+        outcome = {}
+        replay = {}
+        for key,values,net,v,w in rows:
+            q = _ratio(values[0],point) if free else dot(values,point)
+            if q:
+                low,high = sorted((2*p-1)/q for p in _Dark.probability(net))
+                v,w = max(v,low),min(w,high)
+            contrast = (v+w)/2
+            p = (1+contrast*q)/2
+            limits = [(a/r,b/r) for r,(a,b) in zip((p,1-p),net) if r]
+            low,high = max(a for a,b in limits),min(b for a,b in limits)
+            if low>high or v>w:
+                raise ArithmeticError("invalid count witness")
+            brightness = round((low+high)/2,12)
+            if not low<=brightness<=high:
+                brightness = min((low,high),key=lambda x:x.denominator.bit_length())
+            replay[key] = dict(visibility=str(contrast),share=str(p),brightness=str(brightness))
+        if tail:
+            outcome["tail_scale"] = tail.witness(point)
+            point = tail.project(point)
+        return dict(outcome,powers=list(map(str,point)),replay=replay)
+    if extrema:
+        # Optical weights on the two scale endpoints coincide. This is
+        # an inner evidence set at this specific core calibration.
+        def watts(point):
+            return _number(fixed_W)+dot(weights,point)
+        edges = [select(joint,key=watts) for select in (min,max)]
+        report["joint_extrema"] = [dict(trace(p),residual_W=str(watts(p))) for p in edges]
+    sample = trace(joint[0])
+    sample["joint_weights"] = sample.pop("powers")
+    return dict(report,status="not_excluded",**sample)
 
 
 def compare(**kwargs):
