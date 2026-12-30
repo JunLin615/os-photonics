@@ -7089,3 +7089,30 @@ include thermal thickness dependence.
 保持 [100,100]。256 格、最低温升零时，0、1000、5000 ppm 积分
 下界约 .130312、.128313、.120538。留出 2500 ppm 约 .125371。
 48 组共 829440 次浮点传输采样均在下界以上。尚未据此推温升。
+
+### Thickness and thermal feedback / 实厚与热反馈
+
+[Protocol 13AC](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8236407285).
+Run `python -I tests/guided_thickness_trace.py` and pipe the 13R output
+to `python -I examples/guided_thickness_trace.py`.
+Pass `thickness_ppm` alongside an explicit thermal radius to
+guided_trace_report or layer_band. This is a constant geometric
+thickness uncertainty. Scale film resistance and capacity by the same
+factor and recheck the continuous mode comparison. Use the minimum
+thickness for the front steady gain, maximum for the depth drop, and
+the full interval for optical updates. This interval calculation can
+lose correlations, so its margins do not measure physical sensitivity.
+
+At .04 F0 with six gates, [100,100] index radii and 5000 ppm thermal
+factors, the 24-step comparison without additional shutter rounding
+excludes confinement at 0 and 1000 ppm thickness uncertainty.
+The held 2500 and 5000 ppm cases are unresolved. With 1000 ns and
+1000 µW only the nominal thickness gives an exclusion. All eight
+outcomes agree at 96 and 160 bits.
+
+在门报告或 layer_band 里同时给出热参数半径和 thickness_ppm。
+实际厚度同比改变膜热阻、膜热容和光学计算，重新验证连续模态。
+前表面稳态增益按最小厚度，深度温差扣最大厚度，区间保守度不能
+当成物理灵敏度。.04 F0 六门、折射率 [100,100]、热参数 5000 ppm，
+24 步无附加舍入时 0、1000 ppm 排除，留出 2500 和 5000 未决。
+加 1000 ns 与 1000 µW 后仅标称厚度排除。两档位数八项一致。
