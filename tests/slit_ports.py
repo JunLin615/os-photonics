@@ -26,3 +26,22 @@ except ValueError:
     pass
 else:
     raise AssertionError("saturation not rejected")
+
+# Inject all five calibration errors at once, near their declared limits.
+e = .0008
+uncertainty = dict(transfer=e,gain=e,reference=e,step_rad=e,dark=3)
+counts = []
+for j,t in enumerate(angles):
+    ref = 2*(1+e)*exp(1j*(radians(t)+(-1)**j*e))
+    counts.append([round(g*(1-s*e)*1e12*abs(transfer*(1+1j*e)*field+s*ref)**2/2+d+s*3)
+                   for g,s,d in zip(gains,(1,-1),dark)])
+case.update(uncertainty=uncertainty,frame=dict(frame,counts=counts))
+u,a = disk(**case)
+v,b = disk(**case,all_steps=True)
+assert abs(field-u)<=a and abs(field-v)<=b<=a
+try:
+    disk(**dict(case,uncertainty=dict(uncertainty,transfer=1)))
+except ValueError:
+    pass
+else:
+    raise AssertionError("accepted possibly vanishing gain")
