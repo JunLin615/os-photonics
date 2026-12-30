@@ -246,3 +246,28 @@ usable schedules preserve matrix, held and extreme-value coverage.
 曲率限制覆盖首尾完整曝光。固定 0.1 秒在 16 段发生重叠。按最近
 中心间距八成且上限 0.5 秒调整后全部可排，但 16 段最坏预算略宽于
 8 段。误差随时长平方根反比是假设，未经实测。
+
+### Known Jones inputs / 已知入射态
+
+To predict only particular states, pass `inputs=[v1, v2]` to
+segmented(). Each v lists the four complex incident components in
+the same normalization as the probes. The predictions list gives
+a value and an absolute error for each vector. The scalar functional
+combines calibration weights before applying absolute errors and
+the common drift integral. Input vectors are treated as known.
+For a new total intensity check linearity independently.
+
+Generate shutter.jsonl with the preceding benchmark and run
+`python benchmarks/jones_specific.py <shutter.jsonl` for
+[the held-state comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8235094125).
+Two specific elliptical inputs give 216 checks per observable.
+Both bounds cover all 864 readings. State-specific propagation
+excludes zero in 82/216 sideband readings compared with 35/216
+for the operator budget. The two overlapping schedules remain
+unusable. These counts are distinct from zero exclusions over
+all possible polarizations.
+
+已知入射态时可逐一组合校准权重，直接传播该标量的不确定度。
+两个椭圆留出态各量共 216 项，两种方法均覆盖全部 864 个读数。
+侧带排零从统一矩阵预算的 35 项增至 82 项。只限指定输入，不能
+外推至任意偏振。重叠协议仍不可用。
