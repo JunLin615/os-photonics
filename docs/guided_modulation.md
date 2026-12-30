@@ -7958,3 +7958,50 @@ ceilings on the same solutions, not estimates of their maxima.
 整数上限中均未新增保证。2 W、100 ns 在 64 格与 256 格的
 最小通过上限分别为 15 和 14 K。仅子区唯一不能排除其他解，
 需结合原全域唯一性才可收紧同一周期解的温区。
+
+### Constant illumination on the whole time axis / 全时域恒定照明
+
+[15O](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8238434623).
+Run `python -I tests/guided_pulse_steady.py` and
+`python -I examples/guided_pulse_steady.py` with python-flint.
+Call `guided_pulse_steady.envelope` with constant peak_mW under the
+same fixed offsets and independent material uncertainties as 15D.
+Here the drive has been on for the entire past. There is no prescribed
+initial state.
+
+Start with a zero film rise floor. For any hypothetical bounded
+whole-line solution in range use the phase-corrected 13AC absorption
+lower bound from that floor to 20 K. Its static heat response bounds
+the solution from below by heat positivity and passive decay from
+the infinite past. For integrated cell lower powers pⱼ numbered
+from the rear starting at zero, lower-bound the film rear by
+
+    (Rs + Rc) ∑ pⱼ
+
+and the front by adding Rf ∑ j pⱼ / segments. Use minimum resistances.
+If the front exceeds 20 K there is no such whole-line solution.
+Otherwise round the rear down to mK and repeat when it improves.
+
+Each new film floor is also preserved by the heat map on profiles
+satisfying it, since those profiles satisfy the preceding floor.
+The support keeps its zero lower bound. Center the optical derivative
+calculation on the remaining film interval and test the upper bound
+and contraction. If both pass the unique bounded in-range solution
+is steady by time translation. An exclusion gives neither an exit
+time from bath startup nor an out-of-range temperature.
+
+At both precisions, constant 1 and 2 W from 15D are excluded in
+two and one steps, respectively. Constant 600 mW is unresolved.
+The 400 and 500 mW holdouts have a unique steady solution, 800 and
+900 mW are excluded. For 700 mW, 64 segments remain unresolved
+and 256 exclude at step 9 with front lower bound above 20.001 K.
+Additional 160-bit calculations at 128 and 512 segments respectively
+remain unresolved and exclude with a lower bound above 20.046 K.
+These are comparisons conditional on staying within the material law.
+
+恒定照明持续整个过去，膜内温升下限逐次抬高。由最小热阻与逐深
+吸收下界推得前端必超 20 K 时排除此类全时域解。否则在剩余
+温区检验上界和收缩。原 1、2 W 分别两步和一步排除，600 mW
+未决。留出 400、500 mW 唯一稳态，800、900 mW 排除。
+700 mW 用 64、128 格未决，256、512 格排除。不能据此预测
+从浴温启动的越界时间、温区外温度或发散。
