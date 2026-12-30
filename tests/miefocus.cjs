@@ -89,7 +89,7 @@ for(const basis of ['radial','azimuthal']){
     throw Error('single multipole overclaim')
   if(mie({...q,radius_nm:110}).axial_bracket.full_series.tail!==null)
     throw Error('tail out of domain')
-  const terms=require('./mie.cjs')({...example,max_order:10}).terms
+  const terms=require('../os_photonics/mie.cjs')({...example,max_order:10}).terms
   for(const term of terms.slice(4)){
     if(Math.hypot(...(basis==='radial'?term.a:term.b))>low.tail.coefficient)
       throw Error('coefficient outside tail')
