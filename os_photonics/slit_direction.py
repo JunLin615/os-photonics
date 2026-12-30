@@ -76,7 +76,7 @@ def _upper(center,r,d,b,p,q,e,h,v):
     return min((evaluate(x),x) for x in (0.,left,right))
 
 
-def _illumination(study,report,delta,A):
+def _illumination(study,report,delta,A,disk=0.):
     # Under reversal, S1 samples the complementary angle and S2 also
     # flips sign. The angle uncertainty is symmetric, including drift.
     slope = 0j
@@ -100,11 +100,14 @@ def _illumination(study,report,delta,A):
             width += study["phase_error_rad"]*_peak(report,0,j)*(1+study["gain_error"])/2
         width += study.get("differential_gain",0)*(abs(c)+width)
         slope += v*c
-        residual += abs(v)*(abs(c)*(delta**2/2+A*delta)+width*(A+delta))
+        residual += abs(v)*(abs(c)*(delta**2/2+A*delta)+width*(A+delta+disk))
+    if disk:
+        return 0.,(abs(slope)*disk+residual)/norm
     return A*slope.real/norm,(abs(slope.imag)*delta+residual)/norm
 
 
-def interval(*, study, counter, irradiance_W_m2, common_phase_deg=0, common_amplitude_error=0):
+def interval(*, study, counter, irradiance_W_m2, common_phase_deg=0, common_amplitude_error=0,
+             common_complex_error=0):
     """Study uses slit_family weights. The result does not imply feasibility."""
     z = complex(*_pair(counter))
     if _real(irradiance_W_m2)<=0:
@@ -114,14 +117,17 @@ def interval(*, study, counter, irradiance_W_m2, common_phase_deg=0, common_ampl
         raise ValueError("expected relative amplitude uncertainty in [0,1)")
     if not 0<=_real(common_phase_deg)<=90 or ((common_phase_deg or A) and z not in (1j,-1j)):
         raise ValueError("phase uncertainty requires quadrature force illumination and 0–90 degrees")
+    disk = common_complex_error
+    if not 0<=_real(disk)<1 or (disk and (A or common_phase_deg)):
+        raise ValueError("choose a relative complex disk below one or amplitude/phase errors")
     delta = radians(common_phase_deg)
     projection = bound(**study)
     if "lower" not in projection:
         return dict(status="unresolved",reason="coefficient_range")
     report = _coefficients(**{k:study[k] for k in ("wavelength_nm","radius_nm","n",
                                                   "max_order","radius_error_nm","index_radius")})
-    v,cost_phase = _illumination(study,report,delta,A) if delta or A else (0.,0.)
-    if delta or A:
+    v,cost_phase = _illumination(study,report,delta,A,disk) if delta or A or disk else (0.,0.)
+    if delta or A or disk:
         # The amplitude slope is an independent support only for the
         # preliminary exclusion. Keep it signed in the force calculation.
         projection = bound(**dict(study,margin=study["margin"]+cost_phase+abs(v)))
@@ -136,6 +142,12 @@ def interval(*, study, counter, irradiance_W_m2, common_phase_deg=0, common_ampl
         h = A*(c-2*single)
         expenses["illumination_N"] = (A*change+A*A*abs(single)+(2*A+A*A)*single_change
                                       +(1+A)*delta**2/2*(abs(c)+change))
+    if disk:
+        # F(z) = (1-|z|²) F(0) + Im(z) F(i) by reversal symmetry.
+        def peak(counter):
+            base,x,y,rest = _force(report,study["wavelength_nm"],counter,irradiance_W_m2)
+            return abs(base)+abs(x)+abs(y)+sum(rest.values())
+        expenses["illumination_N"] = disk*abs(z)*((2+disk)*abs(z)*peak(0)+peak(1j))
     e = sum(expenses.values())
     p = q = 0j
     norm = sum(abs(complex(*row["weight"])) for row in study["readings"])

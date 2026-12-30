@@ -205,7 +205,8 @@ def solve(*, pilot, receiver, alpha, matched, drift, modulus_cap=None, center=No
                                                    "max_order","radius_error_nm","index_radius")})
     if report["status"]!="bounded":
         return dict(base,status="unresolved",reason="coefficient_range")
-    beam = (abs(options.get("common_amplitude_error",0))
+    beam = (abs(options.get("common_complex_error",0))
+            +abs(options.get("common_amplitude_error",0))
             +abs(radians(options.get("common_phase_deg",0))))
     norm = fsum(abs(complex(*r["weight"])) for r in rows)
     remainder = 0.
