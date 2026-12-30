@@ -1594,3 +1594,38 @@ still excludes both on calibration data alone.
 同一触发序号的各通道必须有共同曝光偏移，各自仍有独立直流偏置。
 两个相同信号通道若出现反向时移，独立拟合有解但公共触发可判空。
 见 `python -I tests/paired_time.py`。未决盒表示尚未完成判定。
+
+### Synchronous unit pilot / 同步单位导频
+
+Use `probe_counts.pilot` on matched signal and unit pilot rows, each
+ordered as in infer. Each pair of quadratures must share the same
+rotation, with the signal and pilot rotations differing by at most
+differential_rad. Split alpha equally between the two count arrays.
+A pilot disk missing the unit circle is incompatible. If it includes
+zero, return unresolved. Otherwise rotate the signal by the negative
+pilot argument. Its phase uncertainty includes the tangent half-angle
+asin(radius/|center|) plus the mismatch bound. These are floating
+outer estimates conditional on the declared calibration model.
+
+Run `python benchmarks/pilot_phase.py` for #1110 registration 8229562314.
+Seeds 71043, 80122, 80123 reproduce the original signal, unrotated
+pilots and alternating ±0.001 rad injections. Each cell counts the
+100 / 1000 s passes out of 24 at 0.045 conditional risk after reserving
+0.005 for calibration. Counts agree for both injected settings and
+both orders. Each design uses eight more four-count rows.
+
+| Signal photons | Pilot photons | matched | 1e−5 rad mismatch allowance |
+|---|---|---|---|
+| 1e12 | 1e12 | 1 / 3 | 0 / 1 |
+| 1e12 | 1e14 | 2 / 4 | 1 / 2 |
+| 1e14 | 1e12 | 3 / 6 | 1 / 3 |
+| 1e14 | 1e14 | 4 / 9 | 2 / 4 |
+
+Either exposure at 1e10 gives zero passes. The synthetic injections
+share rotation exactly. The mismatch column enlarges uncertainty.
+A missing differential allowance can lose coverage even at high
+counts, as tested with a separate 0.001 rad mismatch.
+
+逐探针增加同步单位导频，允许不同探针相位不同。两相读数须共享同一
+旋转。任一曝光降至 10¹⁰ 都没有通过项。最高档能恢复理想通过数依赖
+单位导频、照度和同步假设。未确认真实相位相关、饱和、漂移或曝光能力。
