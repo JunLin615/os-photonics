@@ -248,3 +248,45 @@ reference lifetime accuracy.
 自由冷却两次读数之比约束共同时间尺度。时间常数精确时可覆盖并
 满足全部 360 项预算，允许百万分之一不确定性时仅 276 项满足。
 合成真值均在名义时间常数处。不能据此推断实物校准能力。
+
+## Which scales can the data separate? / 可辨尺度
+
+In a linear cube with known length, all time intervals scaled by f,
+fixed spatial pattern and power multiplier P, the temperatures depend
+on P/k and kf/C for conductivity k and volumetric capacity C. An
+independent exponential standard with unknown initial rise and lifetime
+τ adds f/τ. A steady temperature gives no further combination.
+Relative to any fixed model, the ratios of clock and lifetime can thus
+both equal x, power and conductivity both y, and capacity xy. This
+constructs an equivalent family. It need not be the full inverse set.
+
+Use heat_similarity.equivalent with positive ratio intervals expressed
+as exact fractions or decimal strings. In log coordinates the constraints
+are a rectangle intersected with a strip on the sum. Enumerate its
+corners by rational products and quotients without evaluating logarithms.
+The result gives coordinate ranges and attaining vertices. Incompatible
+means this particular family misses the input intervals.
+
+Run `python -I tests/heat_similarity.py` and
+`PYTHONPATH=$PHYSICS python examples/heat_similarity_study.py < inscribed.jsonl`.
+[Registration P](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233731017).
+Hold the initial rise of the independent standard at 1e−5 K across
+explanations. It is not a second power meter. With 53 angles, compare
+all 72 P and Q readings at order 48 plus the steady and decay standards.
+Clock and lifetime have relative radii .01, power .005. The largest
+common-clock change is 5.09e−21 K or less. Now drive **all** times
+in P from a separate exact time base. Count gates with a vertex pair
+differing by more than 2e−12 K after order-56 tails and numerical pads.
+
+| k radius | C radius | Separated pairs found, out of 36 readings |
+|---|---|---|
+| .005 | .012 | 36 |
+| .005 | 1e−6 | 36 |
+| 1e−6 | .012 | 36 |
+| 1e−6 | 1e−6 | 16 |
+| 0 | 0 | 0 |
+
+电热模型中可观测的是倍率与热导率之比、热扩散率与时标的乘积。
+单指数参考另约束时标与寿命之比。各输入同时缩放可保留全部共钟
+读数，独立时基下却出现不同预测。表中仅查等效族顶点，未发现
+分离不证明达标。热导率和热容都精确时该族退化为一点。
