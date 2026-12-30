@@ -16,7 +16,7 @@ zero), positive depth_nm and a rectangular window_s in seconds on that
 clock. Up to 64 lines and 200000 sample-line pairs counting both line
 indices. Keep phases moderate. Inspect per-line sampling diagnostics.
 
-Integrate over one whole transverse period. Only equal spatial orders
+By default integrate over one whole transverse period. Only equal spatial orders
 pair and opposite lateral faces cancel. lower_forward_J and
 upper_forward_J are signed energies in the +z direction. Keep difference
 frequencies of the analytic fields and omit sum frequencies. This is
@@ -44,4 +44,30 @@ absolute_scale_J sums magnitudes for cancellation diagnostics.
 不相干相加只得到约 1.8004×10⁻²⁹ J 流出。整拍周期内交叉项消失。
 安装测试另按时间中点积分核对入口，并以两条倏逝波验证短窗可有
 反向能量交换，整拍周期平均法向功率仍为零。边界处场已给定，
-不含光源反作用、材料损耗、有限孔径或实际探测器响应。
+不含光源反作用、材料损耗或实际探测器响应。
+
+## Finite observation box / 有限观察盒
+
+```python
+q = solve({"task":"examples"})["wavebeat"]
+q.update(depth_nm=300, rectangle_nm=dict(center=[80,0],size=[180,200]))
+for j,line in enumerate(q["lines"]):
+    line["ex"] = [[[0,0]]*4]
+    line["ey"] = [[[1,0],[0,1],[-1,0],[0,-1]] if j else [[1,0]]*4]
+r = solve(q)["result"]
+print(r["walls_J"],r["upper_forward_J"],r["closure_J"])
+```
+
+A rectangular integration window, specified in nm from the first sample,
+admits beats between different transverse Fourier orders. Pair all orders
+and lines, limited to 200000 ordered pairs. Integrate transverse phase
+differences over the top and bottom with interval sinc factors. For
+each side fix the normal coordinate at the wall, integrating the other
+two analytically. walls_J uses outward signs. Subtract side_outward_J
+in the closure equation. This window does not change propagation.
+The field remains spatially periodic. It is not a diffracting stop.
+
+两个颜色分别沿法向和倾斜方向传播。全周期接收时不同横向级次的交叉项
+抵消，有限观察窗则保留。30 fs 内上表面通过约 6.8341×10⁻³⁰ J，
+侧面净流入约 1.4711×10⁻³⁰ J。安装测试独立计算两束 TE 波的拍频相位、
+横向及时间平均系数和上表面通量。不能把侧面输运解释为放大或热耗散。
