@@ -65,3 +65,10 @@ for points in (quadratic, [quadratic[0], [8, 129, 0], quadratic[1]]):
     if len(points) == 2:
         assert local["operator_error"] == out["operator_error"]
         np.testing.assert_array_equal(local["matrix"], out["matrix"])
+
+from os_photonics.jones_probe import shutter_errors
+
+assert shutter_errors(times_s=[2, 0], widths_s=[2, 2], errors=[0, 1], curvature=2) == [
+    Fraction(1, 3), Fraction(4, 3)]
+with np.testing.assert_raises(ValueError):
+    shutter_errors(times_s=[2, 0], widths_s=[3, 2], errors=[0, 1], curvature=2)
