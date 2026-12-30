@@ -1750,3 +1750,56 @@ new assumptions and leave the finite-band study unchanged.
 帕塞瓦尔关系限制遗漏模态，叠加两项半径。未证明给定峰值一定可行。原矩形
 含参考尾界均被覆盖，前述两种正重建均超过两档峰值。96 阶、12² 时，真实
 峰值下三个通道直径各过 2/4，放宽一倍后热过 0/4、力和合量过 1/4。
+
+### Temperature-dependent pump absorption / 温度相关的泵浦吸收
+
+For a fixed-thickness absorbing film on the full front, use
+`guided_feedback.pump_jacobian` with one temperature per equal
+thickness cell in order from vacuum toward the support. The normal s pump has one
+incident wave, real substrate index and linear index slopes dn_dK,
+dk_dK over valid_K. Forward propagation exp(iknd) uses positive
+extinction. Differentiate every interface, propagation and normal flux
+with respect to every cell temperature. The result is an absorption
+vector A and its dense Jacobian J in K⁻¹. Cancellation in the flux
+difference limits very weak absorption.
+
+`thermal_matrix` applies unit absorbed watts in each cell of the full
+area. The support rear is at the bath. Use its temperature matrix G,
+top-face row and transmitted heat fractions. `operating_point` iterates
+T=bath+G(0) P A(T) from the bath at incident DC watts P. It reports
+the fixed-point residual and distinguishes an iterate outside the
+allowed interval from an out-of-range steady top temperature. A
+`local` result requires the spectral radius of P G(0)|J| below one.
+Positive diffusion impulse responses bound every transfer magnitude
+in the closed right half-plane by its DC value. The nonnegative
+matrix condition suffices for local linear feedback stability. Failure
+of this sufficient condition leaves stability unresolved. This does
+not prove global uniqueness or nonlinear stability for finite drives.
+
+At that operating point `harmonic` solves
+(I−P J G(Ω)) q = A δP for the complex absorbed power vector. Use its
+temperature and support OPD with `guided_coating`. Check all-depth
+temperature coverage and peak size independently. No pressure,
+moving pump interfaces, strain-dependent index or lateral modulation
+is included here.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226534445).
+Run `python -I tests/guided_feedback.py` and
+`python -I examples/guided_feedback.py`. Independent filmports losses
+and centered temperature differences check A and J. Small DC power
+perturbations check the zero-frequency limit. For synthetic 40, 200
+and 600 mW pumps with 1% modulation, 32-cell DC surface temperatures
+are 300.710, 304.052 and 317.911 K. The loop bounds are 0.0383, 0.192
+and 0.573. All eight sidebands resolve per power under 16 to 32 cell
+refinement at 0.5% plus 1e−11. At 1% plus 1e−11 the eight-cell model
+passes all, suppressing J after the DC solve passes 6/8, 0/8 and 0/8,
+and freezing absorption at the bath passes none.
+
+全表面均匀泵浦，固定膜厚的等厚分层各自按平均温度更新复折射率。逐界面
+和传播因子求导得到各层吸收及所有交叉导数。直流从浴温迭代，检查温度
+残差、表面温度和上述非负矩阵谱半径。扩散脉冲响应非负，直流传递可限制
+右半平面的频率响应模。小于一是局部线性稳定的充分条件，未通过只记未决。
+按上式联立求解调制热功率，再传给探针。独立核对温区和小信号条件，不含
+压力、泵浦界面运动及横向变化。用上述命令核对独立分层损耗、温度导数
+和零频斜率。三档功率各八个侧带均可分辨，仅保留直流反馈各过 6、0、0 次，
+冻结在浴温的吸收全部失败。未证明非线性全局唯一性。
