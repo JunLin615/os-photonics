@@ -117,3 +117,32 @@ amplitude error 10.03%. The hybrid therefore has limited transfer.
 原格点混合方法 36/36 未迁移到双绕数。负二绕数复幅通过不能保证
 功率通过。正二绕数有四项低于预定功率下限，另十二项两项均失败。
 新 488 nm 工况与冻结径向振幅检验不同，后者仍为 2/10。
+
+## Sparse angular spectra / 稀疏角谱卷积
+
+Call `winding_green.spectrum` with the same illumination and grid,
+replacing winding and delta_index by `harmonics={j: function, ...}`.
+Each function returns the meridian coefficient of exp(i j φ) on the
+full broadcast grid. A radial or axisymmetric term uses j=0. At each
+node the sum of absolute nonzero coefficients must fit inside the
+imaginary part of the shifted index and below its real part. This
+sufficient passivity check can reject physically admissible profiles.
+
+Convolve signed orders before applying the Green function, including
+the full square of the index increment. Paths ending at the same m
+add coherently. A pair of opposite windings can return to the incident
+order at degree two. Each entry in far_terms_nm[k−1] maps a signed
+order to its degree-k perturbation. The background scattering is
+absent. electric_terms starts at degree zero. Every generated order
+must fit the multipole cutoff.
+
+Run `python benchmarks/sparse_green.py`. Among 132 synthetic mode
+comparisons, 43 were below the 1e−36 W reference floor. At first
+and third order, respectively 27 and 88 of 89 passed both 5% limits.
+For windings +1 and −2 with weights .5−.5i and 1+.3i, m=−4 had
+2.5054e−36 W but no path through third order. Its first possible
+path from m=1 has three −2 steps and one +1.
+
+各阶按有符号角模卷积，材料平方项包含交叉项。输出远场只含扰动，
+不含均匀背景。三阶漏掉一项可由四次作用到达的角模。低于预定功率
+下限的 43 项仍未决。数值截断与真实可测性须分开判断。
