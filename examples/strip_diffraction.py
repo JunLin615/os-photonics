@@ -3,7 +3,7 @@ from cmath import exp
 from math import pi, sqrt
 
 from os_photonics import session
-from os_photonics.strip_diffraction import diffract, _hop
+from os_photonics.strip_diffraction import diffract, _hop, receive
 from os_photonics.strip_return import propagate
 
 
@@ -45,3 +45,31 @@ if __name__=="__main__":
         for port in ("T","R"):
             key = "iteration_error_"+port
             assert abs(long[port]-short[port])<=short[key]+long[key]+1e-12
+
+        # Four independent beam inputs, with the 650 nm line split equally.
+        stack = []
+        for n in (2.15,1.45)*8:
+            material = dict(source="synthetic",samples=[[450,n+.01,0],[550,n,0],[900,n-.02,0]])
+            stack.append(dict(n=material,thickness_nm=510/4/sqrt(n*n-.5)))
+        rays = [dict(wavelength_nm=w,polarization=p,angle_deg=a,center_nm=x*700000,
+                     power_W=weight*.001/3,waist_nm=300000,qe=qe)
+                for w,a,p,x,weight,qe in [(532,50,"p",-1,1,.8),(650,40,"s",-1,.5,.4),
+                                          (650,40,"s",1,.5,.4),(800,45,"p",1,1,.2)]]
+        for cells,padding in [(128,2),(256,2),(256,4),(512,4)]:
+            plate = dict(source="synthetic D510",layers=stack,thickness_nm=500000,
+                         substrate_n=1.52,slope_per_mm=.01,edge_nm=[-1e6,1e6],
+                         cells=cells,padding=padding,returns=6)
+            out = receive(plate=plate,rays=rays,target_nm=532,detector_source="synthetic",run=run)
+            line = out["primary_share"]["range"]
+            t = [row["response"]["T"] for row in out["rows"]]
+            scaled = [t[0]*532*.8,(t[1]+t[2])*650*.2,t[3]*800*.2]
+            assert line[0]-1e-14<=scaled[0]/sum(scaled)<=line[1]+1e-14
+            print("Diffracted electrons",cells,padding,line,t)
+
+        # A missing response cannot be silently assigned zero.
+        unknown = dict(rays[0])
+        del unknown["qe"]
+        gap = receive(plate=dict(plate,cells=32,padding=2),rays=[unknown],target_nm=532,
+                      detector_source="synthetic gap",run=run)
+        assert gap["uncalibrated_W"]==gap["transmitted_W"]
+        assert gap["primary_e_s"][0]==0 and gap["primary_share"]["status"]=="unresolved"

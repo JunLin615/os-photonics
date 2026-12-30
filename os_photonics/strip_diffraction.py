@@ -114,7 +114,45 @@ def diffract(*, source, layers, substrate_n, thickness_nm, wavelength_nm,
                 cells=cells,padding=padding,returns=returns)
 
 
+def receive(*, plate, rays, target_nm, detector_source, run=solve):
+    """Full rear collection, incoherent rays, one common grid and plate."""
+    if (not isinstance(detector_source,str) or not detector_source.strip() or
+            not isinstance(rays,list) or not 1<=len(rays)<=32 or
+            not any(r["wavelength_nm"]==target_nm for r in rays)):
+        raise ValueError("supply a calibrated detector and sampled target line")
+    rows = []
+    for ray in rays:
+        kw = dict(ray)
+        P = kw.pop("power_W")
+        qe = kw.pop("qe",None)
+        if (not {"wavelength_nm","polarization","center_nm","waist_nm","angle_deg"}==kw.keys()
+                or not (type(P) in (float,int) and isfinite(P) and P>0)
+                or (qe is not None and not (type(qe) in (float,int) and 0<=qe<=1))):
+            raise ValueError("expected positive incident watts and optional primary QE")
+        r = diffract(**plate,**kw,run=run)
+        error = r["iteration_error_T"]
+        watts = [P*max(0.,r["T"]-error),P*(r["T"]+error)]
+        rate = [v*kw["wavelength_nm"]*1e-9*eff/(6.62607015e-34*299792458)
+                for v,eff in zip(watts,[0.,1.] if qe is None else [qe,qe])]
+        rows.append(dict(ray=ray,response=r,transmitted_W=watts,primary_e_s=rate))
+    def total(key,selected):
+        return [sum(row[key][i] for row in rows if selected(row["ray"])) for i in (0,1)]
+    def share(key):
+        a,b = total(key,lambda r:r["wavelength_nm"]==target_nm)
+        c,d = total(key,lambda r:r["wavelength_nm"]!=target_nm)
+        if a+c<=0:
+            return dict(status="unresolved")
+        return dict(status="bounded",range=[a/(a+d),b/(b+c)])
+    return dict(detector_source=detector_source,target_nm=target_nm,rows=rows,
+                transmitted_W=total("transmitted_W",lambda r:True),
+                primary_e_s=total("primary_e_s",lambda r:True),
+                uncalibrated_W=total("transmitted_W",lambda r:r.get("qe") is None),
+                optical_share=share("transmitted_W"),primary_share=share("primary_e_s"))
+
+
 if __name__=="__main__":
     import json
     import sys
-    print(json.dumps(diffract(**json.load(sys.stdin)),allow_nan=False))
+    case = json.load(sys.stdin)
+    result = receive(**case) if "rays" in case else diffract(**case)
+    print(json.dumps(result,allow_nan=False))
