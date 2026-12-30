@@ -4,9 +4,27 @@ from .radial_band import _partial
 from .radial_enclosure import _real, _complex, _tail
 
 
+def _moments(coeff, mean, second, error):
+    """Use either decomposition of T3 at both endpoints of the second moment."""
+    a, b, c, d = coeff[:4]
+    remainder = sum(abs(v) for v in coeff[4:])+error
+
+    def at(u, endpoint):
+        # T3 = -3t+4t³ = t-4t(1-t²). For |t|<=1, the residual
+        # expectations are bounded by 4u and 4(1-u) respectively.
+        linear = b+d if endpoint else b-3*d
+        slack = 1-u if endpoint else u
+        return a+c*(2*u-1)+arb(0, abs(linear)*mean+4*abs(d)*slack+remainder)
+
+    # For either decomposition both one-sided limits are affine in u.
+    center = at(0, False).union(at(second, False))
+    edge = at(0, True).union(at(second, True))
+    return center.intersection(edge)
+
+
 def averages(*, radius_nm, wavelength_nm, core, edge, irradiance_W_m2, core_per_nm,
              edge_per_nm, offset_rad, slopes_rad_nm, half_nm, centroid_half_nm,
-             disk_nm, count=16, bits=224, order=10, steps=20, degree=64):
+             disk_nm, count=16, bits=224, order=10, steps=20, degree=64, rms_nm=None):
     """Return support and centroid bounds in N, one per phase slope.
 
     Counter amplitude i exp(i(offset+slope*(wavelength-center))) at origin.
@@ -23,6 +41,13 @@ def averages(*, radius_nm, wavelength_nm, core, edge, irradiance_W_m2, core_per_
         n, e, dn, de = map(_complex, (core, edge, core_per_nm, edge_per_nm))
         if not (wave > disk > width > 0 and r > 0 and light > 0 and mean >= 0):
             raise ValueError("invalid band, source or radius")
+        if rms_nm is not None:
+            rms = _real(rms_nm)
+            if count < 4 or not rms >= 0:
+                raise ValueError("require at least four nodes and nonnegative RMS")
+            second = (rms/width)**2
+            if not second < 1:
+                second = arb(1)
         k = 2*arb.pi()/wave
         z = acb(0, 1)
 
@@ -57,6 +82,10 @@ def averages(*, radius_nm, wavelength_nm, core, edge, irradiance_W_m2, core_per_
             result = dict(support_N=scale*(coeff[0]+arb(0, high+abs(coeff[1]))),
                           centroid_N=scale*(coeff[0]+arb(0, high+abs(coeff[1])*mean/width)),
                           interpolation_N=scale*residual, tail_N=scale*tail)
+            if rms_nm is not None:
+                for key, limit in (("coupled_N", arb(1)), ("rms_N", second)):
+                    value = scale*_moments(coeff, mean/width, limit, residual+tail)
+                    result[key] = value.intersection(result["centroid_N"])
             if not all(v.is_finite() for v in result.values()):
                 raise ArithmeticError("unresolved spectrum")
             return result
