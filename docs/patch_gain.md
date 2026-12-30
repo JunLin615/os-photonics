@@ -164,3 +164,84 @@ power synchronization or responsivity calibration was tested.
 ±3% 范围。无相对信息时存在超出 5% 的见证。给定 610/532 的
 ±1% 比值约束后全族通过，追加 532/450 比值后范围继续缩小。
 全部目标均落在各自内界内。此处没有实测标定或硬件同步证据。
+
+## Counted relative powers / 由计数约束相对功率
+
+```python
+from os_photonics.patch_monitor_counts import solve
+# Use sensor, row and training from the first example.
+frames = [dict(gain_group=k, count=20100, dark_count=1000, duration_ratio=10,
+               response=[19960,20040]) for k in ("a","b")]
+monitor = dict(source="fixed synthetic on/off totals", kind="synthetic",
+               alpha=.05, frames=frames, simultaneous=True, unsaturated=True,
+               stable_background=True, linear_poisson=True, common_scale=True)
+request = dict(sensitivity=sensor, observations=training, forecast=dict(row, gain_group="b"),
+               gain_limits={"a":[.5,2], "b":[1,3]}, monitor=monitor)
+result = solve(**request)
+if result["status"] == "computed":
+    print(result["prediction"]["outer"])
+```
+
+Send the same request as JSON with
+`python -I -m os_photonics.patch_monitor_counts < request.json`.
+For only the joint count constraints use
+`from os_photonics.patch_monitor_counts import prepare` and
+`prepare(gain_limits=request["gain_limits"], **monitor)`.
+
+Use one fixed on/off pair per gain group. Keep raw nonnegative integer
+counts up to 10¹². duration_ratio is dark exposure time divided by
+illuminated time. Declare synthetic or measured provenance. Require
+synchronized illuminated monitoring with constant gain for the
+corresponding loads, linear unsaturated Poisson counts, stationary
+background and one common unknown positive scale s. Unverified flags
+leave the prediction unresolved. Flag declarations alone give no
+evidence of measurement quality.
+
+For channel i let dᵢ be the background mean during illumination.
+The on mean is dᵢ + s gᵢ rᵢ and the dark mean is duration_ratio × dᵢ.
+response bounds rᵢ in counts at nominal gain and unit scale, including
+nominal exposure, wavelength, split ratio and detector response.
+Allow an independent interval per channel. Any calibration uncertainty
+outside these limits needs its own error budget.
+
+Use the existing Poisson Chernoff inversion with threshold
+log(4m/alpha) for each of m on/off pairs. The union bound covers the
+two tails of each of the 2m means. This is a fixed family without
+optional stopping. Subtract the time-scaled dark interval and divide
+by the positive response interval to get [aᵢ,bᵢ] for s gᵢ. Given
+positive gains, a common positive s exists if the intervals
+[aᵢ/gᵢ,bᵢ/gᵢ] have positive upper endpoints and intersect pairwise.
+Thus require aᵢ/bⱼ ≤ gᵢ/gⱼ ≤ bᵢ/aⱼ, omitting the upper restriction
+when aⱼ=0. Intersect with the original gain limits. No ratio is
+clipped at one. Count inversion is numerical. Subsequent constraints
+use exact rational arithmetic on those floating endpoints. Each
+forecast witness includes a compatible monitor_scale.
+
+Run `OPENBLAS_NUM_THREADS=1 python examples/patch_monitor_counts.py`.
+The [fixed count study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8223376236)
+uses the known 610 nm target. Each of the three channels has on count
+N+100, dark count 1000, duration ratio 10 and response N with the
+listed fractional half-width. Use alpha=0.05 separately per design.
+
+| N | Response / 响应 | Gain ratio / 增益比 | Relative upper estimate / 相对误差上估计 |
+|---:|---:|---:|---:|
+| 200 | ±0.2% | [0.94174,1.06186] | 6.193% |
+| 20 000 | ±0.2% | [0.94934,1.05337] | 5.344% |
+| 2 000 000 | ±0.2% | [0.99134,1.00874] | 0.880% |
+| 2 000 000 | ±3% | [0.94174,1.06186] | 6.193% |
+
+Only the third case meets 5% over the whole compatible family. Each
+other case admits a witness above 5%. These are synthetic integer
+examples, with no statistical power study or simultaneous confidence
+claim across designs.
+
+每个增益组给出一对预先固定的原始亮暗计数。暗场时长比为暗场曝光
+除以亮场曝光。要求亮场同步、增益适用于对应加载、未饱和、背景稳定、
+线性泊松及共用未知正尺度。缺少任一前提时未决。响应区间需含波长、
+分光、探测器及标称曝光差异。用联合风险约束全部亮暗均值，扣除暗场
+后换算成增益乘共用尺度的区间。由各路尺度区间两两相交得到成对
+增益比范围。净下界为零时不强行相除，结果也不截断至一。
+
+已知 610 nm 目标上按表中固定合成读数复算。各设计单独使用 0.05
+风险。只有第三组全族满足 5% 要求。最高计数下若相对响应半宽为
+3%，仍存在超限见证。没有实测、统计功效或跨设计联合覆盖率证据。
