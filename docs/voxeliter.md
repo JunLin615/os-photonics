@@ -1033,3 +1033,37 @@ forward index series. At real perturbation radius 0.001 the adverse
 first-order pattern reverses the three corrected predictions after
 a full solve. None reverse at 0.0001. No conclusion about all
 admissible perturbations follows from testing one direction.
+
+### Axial force derivative / 轴向力导数
+
+With NumPy, SciPy and Node, use a session for the forward and reciprocal
+calculations. The field solve is repeated when the gradient is supplied.
+
+```python
+from os_photonics import session
+from os_photonics.site_sensitivity import axial
+with session() as run:
+    out = axial(run, sphere=dict(radius_nm=142.08, diameter_cells=6, n=[1.5,.01]),
+                wavelength_nm=532, irradiance_W_m2=1000,
+                direction=[0,0,1], transverse=[1,0,0], spin=1, counter=1j)
+print(out["axial_N"], out["real_N"].sum(), out["imag_N"].sum())
+```
+
+Use two real orthogonal unit axes. Both waves use the laboratory
+vector (transverse + i spin direction × transverse)/√2 and counter
+is the complex reverse amplitude at the origin. The derivative arrays
+follow ijk order, in N per unit index. Their sums give common real and
+imaginary offsets. gradient_N_nm3 acts on 4π times the moment in lab
+coordinates. See [pair integration](graded_spatial.md) for the kernel.
+
+返回轴向力、各点折射率实部与虚部导数、固定极化样本梯度。逐点折射率
+导数含多次散射，不能直接用冻结场代替。偏心负自旋核对见
+`python -I tests/axial_gradient.py`。径向参考对照运行
+`python benchmarks/gradient_transfer.py`。
+
+For #1110 registration 8230153373, the raw interaction derivatives
+meet the 5% radial-reference gate for 18, 0 and 10 of 18 cases
+for real offset, imaginary offset and radial slope respectively.
+The corrected interaction passes all three on 18/18. Freezing the
+internal fields passes none and gets the real-offset sign wrong
+throughout. Good derivatives do not remove a bias in the force itself.
