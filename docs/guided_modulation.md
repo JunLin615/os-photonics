@@ -2019,3 +2019,31 @@ and spatial errors. Three 600 mW drives remain unresolved.
 加两倍双侧遗漏尾界，分别覆盖遗漏本身和混叠。回路增益仍按相位区间
 约束。半宽 0.1、泵浦 512 和 1024 点、探针 512 点，各项界一二阶均
 通过 18/18。原方法二阶 0/18、600 mW 三项未决保留。仍不含浮点和空间误差。
+
+### Nonlinear depth refinement / 非线性深度加密
+
+`guided_split.split_power` divides each pump cell into equal children
+at the parent temperature. Supply absolute temperature coefficients
+including the bath in DC. Normalize the children’s optical dissipation
+at each phase to the given parent watts and transform back to the
+original band. Check the returned maximum parent defect in watts.
+The largest discarded sampled coefficient does not bound aliasing.
+Use `replay` to recheck the retained power and continuous temperature.
+The split itself has no feedback update.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227131822).
+Run `python -I tests/guided_split.py` and `python examples/guided_split.py`.
+From 4 to 8 to 16 to 32 cells, first read the uniformly divided power
+on the finer grid, then apply the optical split, finally re-solve
+the nonlinear feedback. These ordered complex differences telescope.
+The 200 mW 60% cases at 0.1 and 1.75 F0 and the 600 mW 20% case at
+1.75 F0 give 12/12 signed first and second orders resolved at 16
+versus 32 cells (0.5% plus 1e−11), and 12/12 within 1% plus 1e−11
+at both 4 and 8 versus 32 cells. Peak parent imbalance is below
+1.83e−18 W. This tests discrete depth refinement only.
+
+输入含浴温的绝对温度级数，固定母层均温，用细分层光学耗散逐相分配
+母层功率，再截回原频带。需另核非负与温区。示例依次替换细层读出、
+吸热深度、非线性反馈，三项复差闭合。三个合成激励的双侧一二阶，
+16 与 32 层对照 12/12 分辨，4、8 层分别对 32 层均过 12/12，最大
+母层功率偏差低于 1.83e−18 W。加密结果不保证连续空间误差。
