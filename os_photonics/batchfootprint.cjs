@@ -28,6 +28,7 @@ module.exports=function footprint(input,layers,rows,totalWeight,sites,atol) {
   const forbidden=input.allowed_materials&&layers.some(l=>!input.allowed_materials.includes(l.material_id))
   const step=(a,n)=>Array.from({length:n+1},(_,i)=>i===n?a[1]:a[0]+(a[1]-a[0])*(i/n))
   const X=step(x,nx),Y=step(y,ny)
+  const beam=input.footprint.gaussian===undefined?null:require('./batchbeam.cjs')(input.footprint,X,Y)
   let pass=0,fail=0,lower=0,upper=0
   for(let i=0;i<nx;i++) for(let j=0;j<ny;j++) {
     check(X[i+1]>X[i]&&Y[j+1]>Y[j],'Unresolved footprint grid')
@@ -59,11 +60,12 @@ module.exports=function footprint(input,layers,rows,totalWeight,sites,atol) {
     check(Number.isFinite(a+b)&&a<=b,'Unresolved optical interval')
     const power={R:[a,b],T:[1-b,1-a],A:[0,0]}
     for(const [key,limit] of Object.entries(input.limits??{})) assess(...power[key],limit,atol)
+    if(beam) beam.add(i,j,a,b,inside,outside)
     if(inside) pass++
     if(outside) fail++
     lower+=a/count
     upper+=b/count
   }
-  return {source,shape,mean:{R:[lower,upper],T:[1-upper,1-lower],A:[0,0]},
+  return {source,shape,...(beam?{gaussian:beam.result()}:{}),mean:{R:[lower,upper],T:[1-upper,1-lower],A:[0,0]},
     pass_fraction:[pass/count,(count-fail)/count],unresolved_fraction:(count-pass-fail)/count}
 }
