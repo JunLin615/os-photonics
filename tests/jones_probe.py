@@ -169,3 +169,10 @@ for signal in (2, -2):
     witness = gain_witness(**case, first=signal)
     assert witness["signed_lower"] == "1" and witness["predictions"] == [str(signal//2)]
 assert gain_witness(**dict(case, gain_radius=.06), first=2)["status"] == "unresolved"
+
+from os_photonics.jones_probe import nonnegative_response
+
+assert nonnegative_response(signals=[0]*16)
+assert nonnegative_response(signals=[1]*5+[0]+[1]*10)  # imaginary off-diagonal at the PSD limit
+assert not nonnegative_response(signals=[1]*5+[3]+[1]*10)
+assert not nonnegative_response(signals=[0]*4+[1]+[0]*11)
