@@ -1971,3 +1971,31 @@ sizes separately. This does not repair the dipole internal field.
 二阶场补入完整的 m=±1 通道，径向对照则在这两项忽略角向扰动。
 镜射投影另需相应对称性。保留未修正体素与相邻网格差，不把混合
 方法的表现归给体素内部场。
+
+### Transferring error budgets / 误差预算迁移
+
+In the preceding paired comparison each geometry supplies 72 windows.
+For 142.08/532 and 161/488 nm respectively, the direct, radial, hybrid
+and mirror methods pass jointly on 0, 20, 25 and 36 windows for the
+smaller sphere and 0, 20, 22 and 36 for the larger. The two
+hybrid variants meet all torque, net and sideband limits. The mirror
+variant misses all 72 relative force tests at the symmetry zero β=i.
+Of the other 72, only 48 give force signs.
+
+Run `python benchmarks/jones_paired_transfer.py <paired.jsonl` for
+the [retrospective test](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234471224).
+Use each method's four peak absolute endpoint errors on the smaller
+sphere as budgets for the larger. Compare fixed budgets, scaling by
+area (and wavelength for torque), and multiplying that second rule
+by the square of the size parameter ratio. Even this third guess
+covers just 6/72 hybrid windows and zero mirror windows jointly.
+All three rules leave every mirror sideband outside budget, despite
+meeting the original accuracy limits. With fixed budgets the hybrid
+reports a force direction at 24 symmetry zeros. Mirror avoids these
+false directions. No empirical rule here certifies unseen cases.
+
+两组各 72 窗，镜射混合在两组均联合通过 36 窗。β=i 对称零力仍
+未过相对要求。以小球每量最大端点误差回顾性预测大球误差，比较
+原值、按面积缩放（转矩再乘波长比）和另乘尺寸参数比的平方。
+三种预算下镜射侧带均为 0/72 覆盖，但原准确度判据均通过。
+原值预算使未镜射的混合方法在 24 个对称零力给出错误方向。
