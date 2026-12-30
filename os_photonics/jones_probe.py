@@ -496,3 +496,39 @@ def gain_predictions(*, inputs, gains, anchor_gains, gain_offset=(0, 0),
         values = [x/f for x in ends for f in factors]
         predictions.append([str(min(values)), str(max(values))])
     return dict(info, predictions=predictions)
+
+
+def gain_witness(*, readings, anchor_readings, power_ratio, gain_radius, squared_norm,
+                 first, product, inputs=()):
+    """Exact single-observable witness with a free constant additive offset.
+
+    Assumes ideal probe states, common relative anchor power and
+    independent per-exposure gain intervals centered at unity.
+    No restrictions from a device model or other channels are imposed.
+    """
+    f, q, r, radius, power = map(Fraction, (first, product, power_ratio, gain_radius, squared_norm))
+    y, z = list(map(Fraction, readings)), list(map(Fraction, anchor_readings))
+    if len(y) != 16 or not z or not f or not 0 < r < 1 or not 0 <= radius < 1 or power <= 0:
+        raise ValueError("expected 16 probes, anchors, nonzero first signal and valid scales")
+    bias = -q*f
+    gain = q+y[0]/f
+    anchors = [(q+v/f)/r for v in z]
+    if any(abs(g-1) > radius for g in [gain, *anchors]):
+        return dict(status="unresolved")
+    ideal = [(v-bias)/gain for v in y]
+    assert ideal[0] == f
+    assert all(gain*v+bias == a for v, a in zip(ideal, y))
+    assert all(g*r*f+bias == a for g, a in zip(anchors, z))
+
+    # For H or -H bound each off-diagonal magnitude by |Re|+|Im|.
+    sign = 1 if f > 0 else -1
+    margins = [sign*v for v in ideal[:4]]
+    for k, (i, j) in enumerate(combinations(range(4), 2)):
+        mean = (ideal[i]+ideal[j])/2
+        size = abs(ideal[4+2*k]-mean)+abs(mean-ideal[5+2*k])
+        margins[i] -= size
+        margins[j] -= size
+    values = [sum(ideal[i]*w for i, w in _functional(v).items())/power for v in inputs]
+    return dict(status="witness", signal=list(map(str, ideal)), gain=str(gain),
+                anchor_gains=list(map(str, anchors)), bias=str(bias),
+                signed_lower=str(min(margins)/power), predictions=list(map(str, values)))

@@ -159,3 +159,13 @@ assert gain_intervals(**far)["status"] == "unresolved"
 assert gain_intervals(**far, all_pairs=True)["intervals"] == [["2", "2"]]*16
 far["anchors"][1][1] += 1
 assert gain_intervals(**far, all_pairs=True)["status"] == "incompatible"
+
+from os_photonics.jones_probe import gain_witness
+
+case = dict(readings=[0]*16, anchor_readings=[0, 0], power_ratio=Fraction(7, 8),
+            gain_radius=Fraction(1, 15), squared_norm=2, product=Fraction(14, 15),
+            inputs=[[1, 0, 0, 0]])
+for signal in (2, -2):
+    witness = gain_witness(**case, first=signal)
+    assert witness["signed_lower"] == "1" and witness["predictions"] == [str(signal//2)]
+assert gain_witness(**dict(case, gain_radius=.06), first=2)["status"] == "unresolved"
