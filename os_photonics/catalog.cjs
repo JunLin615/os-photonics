@@ -781,6 +781,11 @@ module.exports = {
     "description": "Vector mode launch / 全矢量模激励",
     "guide": "docs/vectorlaunch.md"
   },
+  "portgauge": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Port phase consistency / 端口相位一致性",
+    "guide": "docs/portgauge.md"
+  },
   "porttrack": {
     "group": "Modes and ports / 模式与端口",
     "description": "Mode assignment under complex field uncertainty / 复场误差下的端口追踪",
