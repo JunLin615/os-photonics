@@ -2634,3 +2634,27 @@ Equality alone gives no strict sign reversal.
 在各次总效率可独立变化且两色内部份额恒定时，调整基增益和参考份额
 可保持明暗两端全部均值。半宽 .002 有严格反号的同分布对，增加计数
 不能消除歧义。此结论依赖未知效率，不适用于已独立锁定绝对尺度的仪器。
+
+### Independent scale limits / 独立效率约束
+
+Supply sample_radius and/or reference_radius to ramp_floor.alternative.
+For a relative scale in [1−r,1+r] the preserved minus mean requires
+G′ ≤ Gp/(p−r) if r<p. Combine these bounds with reference odds.
+Each gain also cannot exceed the other's cap plus twice the mode
+amplitude. Taking both tightened caps together attains the minimum
+contrast when their mean does not exceed the baseline limit.
+The mode may move off the endpoint. Larger gains require scales at
+most one, so the upper scale bounds hold automatically.
+
+Run `python -I benchmarks/ramp_monitor_floor.py`. At reference share
+half-width .002 the first zero as scale radius increases is as follows.
+
+| Scales constrained / 约束范围 | t=−1 | t=+1 |
+| --- | ---: | ---: |
+| Sample / 样品 | .00159679845 | .001 |
+| Reference / 参考 | .00122830650 | .00122830650 |
+| Both / 两者 | .00159679845 | .00124003401 |
+
+在正端点只监测样品，半径 .001 时恰能得到零差值，同时约束参考后仍严格
+为正。表中为相同均值下首次可为零的近似半径，脚本输出有理数区间。
+各曝光效率围绕原合成真值独立变化，未含有限计数误差。
