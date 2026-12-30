@@ -23,6 +23,7 @@ on:
       - "os_photonics/subvoxel.cjs"
       - "os_photonics/glasspupil.cjs"
       - "examples/transient_depth.py"
+      - "os_photonics/thermal_gates.py"
       - "os_photonics/crossed.cjs"
       - "examples/crystal_heat.py"
       - "os_photonics/crystalheat.cjs"
