@@ -1870,6 +1870,27 @@ def beat_controls():
                                 for i,v in enumerate(phases))
         assert abs(front-angled["profile"]["cells"][0]["left_J"])<2e-24
         print("Oblique gate",pol,front,angled["interference_J"])
+    # A 45 degree vacuum plane wave has equal x and z flux.
+    # Integrate the two lateral faces independently over z and t.
+    tau = 2*math.pi/period
+    alpha = tau/299792458/2**.5
+    def wall(x):
+        return (.002*duration*3*sinc(tau*duration/2)*sinc(alpha*1.5e-6)
+                *math.cos(tau*duration/2-alpha*(1.5e-6+x)))
+    expected = wall(.5e-6)-wall(-.5e-6)
+    for pol in ("s","p"):
+        strip = dict(q,angle_deg=45,polarization=pol,aperture_x_nm=[-500,500],cells_per_layer=4)
+        vacuum = dict(strip,layers=[dict(n=1,thickness_nm=3000)],substrate_n=1)
+        offset = 10e-6/299792458/2**.5
+        moved = dict(strip,aperture_x_nm=[9500,10500],window_s=[offset,offset+duration])
+        vac,central,shifted = [v["result"] for v in run_case([vacuum,strip,moved])]
+        assert abs(vac["side_outward_J"]/expected-1)<1e-11
+        assert abs(vac["side_outward_J"]+vac["deficit_J"])<1e-29
+        assert central["side_outward_J"]>1.5e-18
+        for name in ("incident_J","transmitted_J","dissipated_J","side_outward_J"):
+            assert abs(central[name]-shifted[name])<1e-29
+        assert central["status"]==shifted["status"]=="balanced"
+        print("Tilted beat aperture",pol,central["side_outward_J"],central["dissipated_J"])
     print("Film gate",partial,energy)
     print("Beat gate",r["lower_forward_J"],r["upper_forward_J"],r["closure_J"])
 beat_controls()

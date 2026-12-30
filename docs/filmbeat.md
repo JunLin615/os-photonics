@@ -91,8 +91,7 @@ Specify a common transverse wave number kx_rad_m (default zero),
 ky=0 and one polarization s (default) or p. All colors must propagate
 in both exterior half spaces. Internal evanescent layers are allowed
 away from exact cutoff. angles_deg follows the input line order.
-A common kx makes the beat uniform across the layer plane. A fixed
-oblique direction across wavelengths would need lateral flux accounting.
+A common kx makes the beat uniform across the layer plane. For a common oblique direction use the finite strip below.
 power_W is normal power crossing the same illuminated area.
 
 For s the transverse admittance Y in vacuum units is q=kz/k₀.
@@ -108,4 +107,36 @@ integrals are signed in the respective propagation directions.
 上例两色在 180 nm 空气隙中均为倏逝场，隙内可交换储能而无耗散。
 30 fs 曝光时，入口交叉项 s、p 分别约 0.351 和 0.355 aJ。
 安装测试直接叠加入射与反射的切向电磁场并按时间积分，
-再与第一格左端通量比较。该算例不适用于各色共用固定斜入射方向。
+再与第一格左端通量比较。各色共用固定斜入射方向时使用下面的有限观察窗。
+
+### Common incidence angle and finite strip / 固定角度与有限观察窗
+
+```python
+q = solve({"task":"examples"})["filmbeat"]
+q.update(angle_deg=45, polarization="p", aperture_x_nm=[-500,500],
+         cells_per_layer=4)
+r = solve(q)["result"]
+print(r["side_outward_J"],r["dissipated_J"],r["profile"]["max_error_J"])
+```
+
+Use angle_deg and an increasing pair of x coordinates in nm instead of
+kx_rad_m. The aperture is a passive observation strip at every depth,
+uniform along y. The incident fields are infinite plane waves. Supply
+normal watts per line over the selected illuminated area, phases at
+x=z=t=0. Moving the strip laterally by Δx changes the local beat clock
+by n₀ sin(θ) Δx/c. Width changes require updating power_W to keep the
+same irradiance. Neither edge diffraction nor finite-beam walkoff is
+modeled.
+
+Each cross term is multiplied by the mean of exp(i Δkx x) over the
+strip. The difference of the two side phases divided by width is
+i Δkx times this mean. Integrate the lateral Poynting component
+Eᵧ H_z* for s or −E_z Hᵧ* for p through the depth. Positive
+side_outward_J leaves the strip. Subtract this from the axial
+deficit_J before comparing with dissipation plus storage change.
+A common kx always gives zero net lateral flow.
+
+45° 合成 p 光在 1 µm 宽观察条带内，30 fs 侧向净流出约 1.659 aJ，
+振子耗散约 3.823 aJ。安装验证以真空中两侧面的独立积分作对照，
+并将观察窗平移 10 µm、快门同步延迟约 23.59 fs，逐项核对
+两种偏振的入射、透射、侧向净流出和耗散。
