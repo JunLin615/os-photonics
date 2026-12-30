@@ -28,3 +28,18 @@ out = solve(**scan,radial_envelope=dict(prior,radius_max_nm=145))
 lo,hi = out["force"]["conditional_N"]
 assert lo<=2.9506239991809035e-22<=hi
 assert solve(**scan,radial_envelope=dict(prior,radius_max_nm=300))["status"]=="unresolved"
+
+# The prefix argument retains terms that increase both coefficients
+# of the interior boundary data. The original unresolved result stays.
+broad = dict(q,real_min=1.1,imag_max=.2,abs_max=2.,order=8)
+assert bound(**dict(broad,radius_max_nm=245))["reason"]=="interior_energy"
+assert bound(**dict(broad,radius_max_nm=365,prefix=True))["reason"]=="irregular_series"
+last = 0.
+for R in (100,145,170,205,245,300):
+    test = dict(broad,radius_max_nm=R)
+    baseline = bound(**test)
+    improved = bound(**test,prefix=True)
+    assert improved["status"]=="bounded" and improved["amplitude"]>last
+    if baseline["status"]=="bounded":
+        assert improved["amplitude"]<baseline["amplitude"]
+    last = improved["amplitude"]

@@ -2971,3 +2971,34 @@ At 245 nm all 48 failed the interior sufficient test.
 检验内场条件，以驱动盘最大模和有理外界求两通道尾项，未涵盖读出过程
 其他浮点误差。八阶合成盲算中半径上限 145、170、205 nm 各覆盖 48/48，
 判号 35、35、32 例。245 nm 全部未决，不能由此判定物理失效。
+
+### Stronger sufficient tail test / 更紧的尾界充分条件
+
+Pass `prefix=True` in the radial envelope. With a=real_min, b=imag_max
+and N=abs_max use Re(1/ε) ≥ (a²−b²)/(N² min(N²,a²+b²)) when a>b.
+This follows by bounding cos(2 arg n) and |n| independently and
+keeping the stronger of that and the original estimate.
+
+For omitted j≥l, the irregular residual term of index p is proportional
+to v+(j−2p)u. Through p=⌊l/2⌋ the series coefficients are positive
+and both multipliers are nonnegative. Their sum cannot decrease the
+leading lower bound because Re(conj(u)v)≥0. For later p through l
+propagate absolute term ratios x²/[2p(2l−2p+1)] and charge each term
+with weight 1+2p/l. For p=l+k, k≥1, bound the remaining sum relative
+to term l by h(3D+2D²/l), summing hᵏ(3+2k/l). Still require h<1.
+
+Run `python benchmarks/slit_annular_drive.py --prefix` and
+`python benchmarks/slit_annular_drive.py --independent`.
+[Registered replay](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227463724)
+at order 8 covered all 48 forces per group at 205, 245 and 300 nm,
+deciding 32, 30 and 0 signs. At 365 nm the series test failed in
+all 48. At 245 nm order 10 covered 48 but decided only 14 signs
+despite a smaller tail. Independent radial integrations at actual
+205/245 nm passed 16/16 angular comparisons over 257 angles against
+order 16, allowing 1e−12 rounding. The earlier default 245 nm test
+still fails the interior criterion.
+
+启用新选项后，将折射率相角和模长分开估计，并保留不规则级数前段
+对边界量的非负贡献。八阶时 205、245、300 nm 三档各覆盖 48/48，
+判号 32、30、0 例，365 nm 全部未决。245 nm 十阶虽减小尾界，却仅
+判号 14 例。独立高阶对照 16/16 通过，原默认 245 nm 条件仍未通过。
