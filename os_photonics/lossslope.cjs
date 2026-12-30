@@ -28,8 +28,15 @@ module.exports=function compile(stack,{wavelength_nm:w,polarization,angle_deg},q
   const interfaces=modes.slice(1).map(({y},i)=>div(sub(modes[i].y,y),add(modes[i].y,y)))
   const rates=layers.map((_,i)=>mul([0,2*Math.PI/w],modes[i+1].q))
   const N=rates.length
-  return d=>{
-    let r=interfaces[N],t=add(one,r)
+  return (d,termination)=>{
+    let r=interfaces[N],t=add(one,r),terminal
+    if(quantity==='A'&&termination!==undefined){
+      // Mean reflection seen from the substrate side of the final
+      // interface. Only finite layers contribute to this loss.
+      const den=add(one,mul(r,termination))
+      terminal=div(sub(one,mul(r,r)),mul(den,den))
+      r=div(add(r,termination),den)
+    }
     const tape=[]
     let loss=0
     for (let i=N-1;i>=0;i--) {
@@ -74,7 +81,7 @@ module.exports=function compile(stack,{wavelength_nm:w,polarization,angle_deg},q
       }
       if(!(value>=0&&value<=1+1e-9&&gradient.every(Number.isFinite)))
         throw new RangeError('Unresolved absorption gradient')
-      return {value,gradient}
+      return terminal?{value,gradient,load_slope:mul(ar,terminal)}:{value,gradient}
     }
     const R=norm(r),T=norm(t)*flux
     if (quantity==='amplitudes') {

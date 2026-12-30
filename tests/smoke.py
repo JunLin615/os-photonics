@@ -2093,3 +2093,10 @@ gauge = by_name["portgauge"]
 assert gauge["status"]=="compatible" and gauge["max_residual"]<1e-12
 assert gauge["phase_product_identifiable"]==[[False,True],[True,False]]
 assert gauge["components"][0]["freedom"]=="continuous"
+
+
+weak_plate = {"wavelength_nm":600,"substrate_n":1,"exit_n":1.5,"polarization":"s","layers":[{"n":[1,1e-18],"thickness_nm":600}],"substrate_thickness_nm":75,"coherence":0.6,"depth_cells":9,"depth_sections":True,"task":"backside"}
+weak = solve(weak_plate)["result"]
+assert abs(weak["front_A"]/(4*math.pi*1e-18)-1.04)<1e-12
+assert abs(weak["depth"]["moment_nm"]/(4*math.pi*1e-18)-(390-.24*600/(4*math.pi)))<1e-9
+print("Weak plate absorption and first moment nm",weak["front_A"],weak["depth"]["moment_nm"])

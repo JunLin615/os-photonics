@@ -166,3 +166,28 @@ corner. Check continuous parameter ranges independently.
 改变其厚度也可能改变其他膜层的吸收。单层近似真空、正入射、消光系数
 1e−18、波长和厚度均为 600 nm 时，合成吸收对厚度的导数约为
 2.0944e−20 /nm。上述数值对照限于单侧入射有限膜系，不涉及背面部分相干模型。
+
+### Partial coherence and weak heating / 部分相干与微弱发热
+
+The finite plate A objective also uses direct dissipation. Terminate
+the front stack with μ times the complex rear return (including the
+substrate round trip) to get its mean-field loss. Propagate the
+derivative with respect to this complex termination as well as all
+front thicknesses. Add the reverse illumination variance times the
+one-sided reverse absorptance. Differentiate that product, spacer
+attenuation and back coating loss, including the feedback factors
+in all terms. Use −expm1 of the power exponent for weak attenuation.
+The plate thickness and coherence are fixed during this search.
+
+Run `node tests/plateslope.cjs`. With 532 nm, 49° s, μ=0.4 and only
+the first front layer carrying extinction 1e−18, the synthetic plate
+absorbs a fraction 1.43156e−18. The last rear thickness derivative is
++5.78781e−21 /nm even though both rear films are transparent.
+Subtracting outgoing powers can instead give −1.11e−16 for the
+absorption. Test front-only, rear-only and substrate-only heating
+against thickness perturbations. Physical process and material
+uncertainty can be much larger than these arithmetic controls.
+
+有限基底的吸收目标同时计入前膜平均场、反向非相干余量、基底双向衰减和背膜耗散。
+求导保留背膜反射对前膜场的影响。示例中两层背膜均透明，调整末层厚度仍会改变前膜
+发热。测试分别改变前膜、背膜和基底的损耗来源，固定基底厚度与相干度。
