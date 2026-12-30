@@ -77,7 +77,7 @@ def solve(*, source, kind, states, risk, bias_modes, independent, stationary,
         if not isinstance(row["id"], str) or not row["id"].strip() or row["id"] in ids:
             raise ValueError("need distinct reference frame IDs")
         ids.add(row["id"])
-    shares = []
+    shares, calibrated = [], []
     for frame in frames+list(references):
         dark = frame["dark"]
         name, ratio = dark["id"], F(dark["duration_ratio"])
@@ -92,7 +92,20 @@ def solve(*, source, kind, states, risk, bias_modes, independent, stationary,
         for key, x in zip(("T", "C"), dark["ports"]):
             lo, hi = _mean_interval(x, log(16/alpha))
             off[key] = (F(lo)*a/ratio, F(hi)*b/ratio)
-        p, q = _net_share(dict(zip(("T", "C"), frame["ports"])), off, alpha)
+        monitored = "signal_mean" in frame
+        budget = alpha/2 if monitored else alpha
+        p, q = _net_share(dict(zip(("T", "C"), frame["ports"])), off, budget)
+        if monitored:
+            low, high = map(F, frame["signal_mean"])
+            if not 0 < low <= high:
+                raise ValueError("expected positive calibrated signal means")
+            # No extra dark event is required. Reuse its simultaneous
+            # interval to bound the fraction in the minus channel.
+            left, right = _mean_interval(frame["ports"][1], log(4/alpha))
+            net_low, net_high = F(left)-off["C"][1], F(right)-off["C"][0]
+            calibrated.append((1-net_high/low, 1-max(F(0), net_low)/high))
+        else:
+            calibrated.append((F(0), F(1)))
         shares.append((max(p, F(0)), min(q, F(1))))
     bias = F(0)
     for mode in bias_modes:
@@ -101,10 +114,19 @@ def solve(*, source, kind, states, risk, bias_modes, independent, stationary,
         bias += abs(sum(w*F(x) for w, x in zip(weights, mode)))
     if any(p > q for p, q in shares):
         return dict(result, status="count_mismatch")
-    if any(w and p == 0 and q == 1 for w, (p, q) in zip(weights, shares)):
+    if any(w and p == 0 and q == 1 and l <= 0 and r >= 1
+           for w, (p, q), (l, r) in zip(weights, shares, calibrated)):
         return dict(result, reason="net share unconstrained")
     if references:
-        region = _gain_region(g, h, references, shares[len(frames):])
+        standards = []
+        for row, (l, r) in zip(references, calibrated[len(frames):]):
+            u, v = map(F, row["plus_share"])
+            if not 0 < u <= v < 1:
+                raise ValueError("invalid reference share")
+            if max(l,u) > min(r,v):
+                return dict(result, status="reference_mismatch")
+            standards.append(dict(row, plus_share=(max(l,u), min(r,v))))
+        region = _gain_region(g, h, standards, shares[len(frames):])
         if region is None:
             return dict(result, status="reference_mismatch")
         result["mode_interval"] = list(map(float, region[:2]))
@@ -121,17 +143,23 @@ def solve(*, source, kind, states, risk, bias_modes, independent, stationary,
             left, right = g+(h-g)*i/panels, g+(h-g)*(i+1)/panels
         t = F(2*i, panels)-1
         low, high = -bias-rem, bias+rem
-        for w, (p, q), s in zip(weights, shares, slopes):
+        for w, (p, q), s, (a, b) in zip(weights, shares, slopes, calibrated):
             if references:
                 l = min(c+s*z for z,c,d in vertices)
                 r = max(d+s*z for z,c,d in vertices)
             else:
                 u, v = s*t, s*(t+F(2, panels))
                 l, r = left+min(u,v), right+max(u,v)
-            x, y = w*(2*_share(p, r)-1), w*(2*_share(q, l)-1)
+            bottom, top = max(a, _share(p, r)), min(b, _share(q, l))
+            if bottom > top:
+                break
+            x, y = w*(2*bottom-1), w*(2*top-1)
             low += min(x, y)
             high += max(x, y)
-        bounds.append((low, high))
+        else:
+            bounds.append((low, high))
+    if not bounds:
+        return dict(result, status="count_mismatch")
     return dict(result, status="outer", bias_W=float(bias), curvature_W=float(rem),
                 difference_W=[float(min(x for x, y in bounds)), float(max(y for x, y in bounds))])
 

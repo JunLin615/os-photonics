@@ -2658,3 +2658,27 @@ half-width .002 the first zero as scale radius increases is as follows.
 在正端点只监测样品，半径 .001 时恰能得到零差值，同时约束参考后仍严格
 为正。表中为相同均值下首次可为零的近似半径，脚本输出有理数区间。
 各曝光效率围绕原合成真值独立变化，未含有限计数误差。
+
+### Expected signal scale / 信号计数尺度
+
+Each bright sample or reference may supply signal_mean, a positive
+interval for its expected signal count before relative gain and
+background. It is an independent calibration input. With true plus
+share p and scale N the expected minus signal is N(1−p).
+Use half this exposure's risk for the existing net-share interval
+and its two blocked means, and half for the bright minus mean.
+Reuse the same blocked interval for subtraction. Intersect the
+resulting share interval with the reference specification or the
+gain-corrected sample interval. Skip inconsistent panels.
+
+Run `python benchmarks/ramp_monitor.py`. At .002 reference uncertainty
+all 2880 synthetic reports cover +2 µW. At 10¹⁰ and .001 scale radius,
+calibrating only the samples resolves 0/64 signs, only references
+64/64 and both 64/64. At .002 scale radius none resolves. At 10⁶
+even exact scales leave all signs unresolved. The sample-only outer
+bound does not exploit every joint implication of its own calibration.
+
+可选 signal_mean 是各次应用相对增益前、不含背景的期望信号计数区间。
+固定风险预算下，用负端读数约束正端份额。高计数档半径 .001 时只校准
+样品仍无法判定符号，而只校准参考或两者均校准时各 64 项均判正。
+未测量实际仪器的绝对效率。
