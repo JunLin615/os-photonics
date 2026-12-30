@@ -34,3 +34,11 @@ t, x, y = inner(model=wide, boxes=fixed, bands_K=bands)[0]
 assert t == 0. and x*.9 >= 1. and y*1.1 <= 2.
 np.testing.assert_allclose([x, y], [1/.9, 2/1.1])
 assert not inner(model=wide, boxes=fixed, bands_K=case["bands_K"])
+
+from os_photonics.clock_fit import choose_pair, restrict
+assert choose_pair(baseline=m, proposed=finite)["selected"] == (0, 1)
+assert choose_pair(baseline=zero, proposed=zero)["selected"] is None
+outer = [(0., .1, 1., 3.), (.1, .2, 1., 3.)]
+tight = restrict(model=m, boxes=outer, bands_K=case["bands_K"])
+assert tight == [[.1, .2, 2., 2.]]
+assert restrict(model=finite, boxes=outer, bands_K=[[[0, 5], [0, 5]]]) == [list(v) for v in outer]

@@ -8,12 +8,12 @@ def _range(model, lo, hi, pad):
     for c in np.moveaxis(model["coeff"][..., -2::-1], -1, 0):
         products = np.stack((lo*a, lo*b, hi*a, hi*b))
         a, b = c+products.min(axis=0), c+products.max(axis=0)
-    flag = model["divided"]
-    a[flag] = np.minimum(a[flag]/(1+lo), a[flag]/(1+hi))
-    b[flag] = np.maximum(b[flag]/(1+lo), b[flag]/(1+hi))
+    flag = model["divided"][:, None]
+    a = np.where(flag, np.minimum(a/(1+lo), a/(1+hi)), a)
+    b = np.where(flag, np.maximum(b/(1+lo), b/(1+hi)), b)
     # Passive sources with nonnegative pulse levels start at the bath.
     err = model["error_K"]+pad
-    if not np.isfinite([a, b, err]).all() or np.any(b+err < 0):
+    if not all(np.isfinite(v).all() for v in (a, b, err)) or np.any(b+err < 0):
         raise ArithmeticError("unresolved temperature interval")
     return np.maximum(0., a-err), b+err
 
@@ -97,3 +97,56 @@ def inner(*, model, boxes, bands_K, padding_K=0.):
         if x <= y and np.all(a*x >= values[..., 0]) and np.all(b*y <= values[..., 1]):
             points.append((mid, float(x), float(y)))
     return points
+
+
+def choose_pair(*, baseline, proposed):
+    """Maximize the local two-parameter information determinant for equal noise.
+
+    Return flat indices into proposed (gate first, receiver second).
+    Do not pass validation rows. This ranking is not a confidence set.
+    """
+    from itertools import combinations
+
+    def jacobian(model):
+        x = model["coeff"][..., 0]
+        y = model["coeff"][..., 1]-model["divided"][:, None]*x
+        return np.column_stack((x.ravel(), y.ravel()))
+
+    old = jacobian(baseline)
+    new = jacobian(proposed)
+    if len(new) < 2:
+        raise ValueError("need two or more proposed readings")
+    scores = []
+    for pair in combinations(range(len(new)), 2):
+        x, y = np.vstack((old, new[list(pair)])).T
+        # Cauchy-Binet avoids cancellation of large diagonal products.
+        value = np.sum(np.triu(np.outer(x, y)-np.outer(y, x), 1)**2)
+        if not np.isfinite(value):
+            raise ArithmeticError("unresolved information scale")
+        scores.append((pair, float(value)))
+    pair, score = max(scores, key=lambda v: v[1])
+    return dict(selected=pair if score else None, scores=scores)
+
+
+def restrict(*, model, boxes, bands_K, padding_K=0.):
+    """Intersect an existing outer cover with extra training gates in batches."""
+    bands = np.asarray(bands_K, float)
+    if (bands.shape != (*model["error_K"].shape, 2) or not np.isfinite(bands).all()
+            or np.any(bands[..., 0] > bands[..., 1]) or not 0 <= padding_K < np.inf):
+        raise ValueError("invalid extra bands or padding")
+    result = []
+    for start in range(0, len(boxes), 256):
+        block = np.array(boxes[start:start+256], float, copy=True)
+        lo, hi, x, y = block.T
+        if (not np.isfinite(block).all() or np.any(lo > hi) or np.any(x > y)
+                or np.any(x < 0) or np.max(abs(block[:, :2])) > model["radius"]):
+            raise ValueError("invalid boxes")
+        a, b = _range(model, lo[:, None, None], hi[:, None, None], padding_K)
+        possible = np.all((a*x[:, None, None] <= bands[..., 1])
+                          & (b*y[:, None, None] >= bands[..., 0]), axis=(1, 2))
+        left = np.divide(bands[..., 0], b, out=np.zeros_like(b), where=b > 0)
+        right = np.divide(bands[..., 1], a, out=np.full_like(a, np.inf), where=a > 0)
+        block[:, 2] = np.maximum(x, left.max(axis=(1, 2)))
+        block[:, 3] = np.minimum(y, right.min(axis=(1, 2)))
+        result.extend(block[possible & (block[:, 2] <= block[:, 3])].tolist())
+    return result
