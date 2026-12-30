@@ -2,10 +2,12 @@
 import numpy as np
 
 
-def project(*, points_m, power_W, origin_m, lengths_m, conductivity_W_mK, modes, shape=None):
+def project(*, points_m, power_W, origin_m, lengths_m, conductivity_W_mK, modes, shape=None, widths_m=None):
     """Volume mean temperature rise times mixed cosine/sine test functions.
 
     Prescribe zero rise at z-min and zero flux on the other five faces.
+    Optional widths_m gives the full side lengths of uniform source boxes
+    about the points, one triple or one per point. Zero means a delta.
     With shape, use the cell-centered finite-volume operator and centers.
     """
     p, power = np.asarray(points_m, float), np.asarray(power_W, float)
@@ -24,6 +26,15 @@ def project(*, points_m, power_W, origin_m, lengths_m, conductivity_W_mK, modes,
     wave = np.pi*(indices+[0, 0, .5])/length
     argument = x[:, None, :]*wave
     basis = np.cos(argument[:, :, :2]).prod(axis=2)*np.sin(argument[:, :, 2])
+    if widths_m is not None:
+        width = np.asarray(widths_m, float)
+        if (shape is not None or width.shape not in ((3,), p.shape)
+                or not np.isfinite(width).all() or np.any(width < 0)):
+            raise ValueError("use nonnegative finite source widths in continuum only")
+        # A center constructed as origin + (i+.5)*step may miss a face by ulps.
+        if np.any(width/2 > np.minimum(x, length-x)+8*np.spacing(length)):
+            raise ValueError("uncovered source box")
+        basis *= np.sinc(width[..., None, :]*wave/(2*np.pi)).prod(axis=-1)
     if shape is not None:
         size = np.asarray(shape)
         if (size.shape != (3,) or size.dtype.kind not in "iu" or not np.all(size >= 2)
@@ -49,16 +60,17 @@ def _matrix(points, power, box):
     return np.column_stack((np.ones(len(points)), xyz, basis)).T
 
 
-def match(*, points_m, power_W, centers_m, deposited_W, **box):
+def match(*, points_m, power_W, centers_m, deposited_W, widths_m=None, **box):
     """Minimize fractional L1 redistribution on the positive support (SciPy).
 
+    Target points are deltas. widths_m applies only to receiving centers.
     Preserve power, centroid and the requested source moments. HiGHS
     status 2 is numerical evidence only. No fallback power on failure.
     """
     from scipy.optimize import linprog
 
     original = _matrix(points_m, power_W, box)
-    grid = _matrix(centers_m, deposited_W, box)
+    grid = _matrix(centers_m, deposited_W, dict(box, widths_m=widths_m))
     total = np.sum(power_W, dtype=float)
     p = np.asarray(deposited_W, float)
     if not 0 < total < np.inf or not np.isclose(p.sum(), total, atol=0, rtol=1e-10):
@@ -84,7 +96,7 @@ def match(*, points_m, power_W, centers_m, deposited_W, **box):
 
 
 def envelope(*, points_m, power_W, centers_m, deposited_W, observations, l1_limit=None,
-             bands=None, **box):
+             bands=None, widths_m=None, **box):
     """Optimize linear observations over the training constraints of match.
 
     Each row of observations acts on power fractions. Optional bands are
@@ -95,7 +107,7 @@ def envelope(*, points_m, power_W, centers_m, deposited_W, observations, l1_limi
     from scipy.sparse import eye, hstack, vstack, csr_matrix
 
     total = np.sum(power_W, dtype=float)
-    grid = _matrix(centers_m, deposited_W, box)
+    grid = _matrix(centers_m, deposited_W, dict(box, widths_m=widths_m))
     source = _matrix(points_m, power_W, box)
     p = np.asarray(deposited_W, float)
     c = np.asarray(observations, float)

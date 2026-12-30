@@ -30,3 +30,30 @@ except ValueError:
     pass
 else:
     raise AssertionError("off-center source")
+
+# Unequal rectangular source extents against independent tensor quadrature.
+from numpy.polynomial.legendre import leggauss
+from os_photonics.thermal_modes import match
+
+nodes, weights = leggauss(18)
+offset = np.stack(np.meshgrid(nodes, nodes, nodes), axis=-1).reshape(-1, 3)/2
+mass = np.prod(np.meshgrid(weights, weights, weights), axis=0).ravel()/8
+centers = np.array([[1., 2., 2.5], [2., 1., 3.5]])
+width = np.array([[2., 4., 5.], [.25, 0., 1.]])
+fine = (centers[:, None]+offset*width[:, None]).reshape(-1, 3)
+data = dict(args, points_m=fine, power_W=np.r_[mass, 2*mass])
+q = project(**data)
+wide = dict(args, points_m=centers, power_W=[1., 2.], widths_m=width)
+np.testing.assert_allclose(project(**wide)["projection_K"], q["projection_K"],
+                           atol=1e-16, rtol=1e-12)
+np.testing.assert_allclose(project(**dict(wide, widths_m=width[0], points_m=centers[:1],
+                                          power_W=[1.]))["basis"][0],
+                           mass@q["basis"][:len(mass)], atol=1e-14)
+for bad in ([-1, 0, 0], [3, 0, 0], [1, 1], [0, 0, np.nan]):
+    try:
+        project(**dict(wide, widths_m=bad))
+    except ValueError:
+        continue
+    raise AssertionError("invalid extent")
+fit = match(**data, centers_m=centers, deposited_W=[1.5, 1.5], widths_m=width)
+np.testing.assert_allclose(fit["power_W"], [1, 2], atol=1e-10)
