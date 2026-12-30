@@ -45,3 +45,30 @@ def amplitudes(*, moments, wavelength_nm, direction, nodes, cutoff):
     if not np.isfinite(field).all():
         raise ArithmeticError("nonfinite cylindrical amplitudes")
     return m[1:-1, 0], mu, weights*(2*pi), field
+
+
+def first_moment(m, mu, weights, left, right):
+    """Integrate n Re(left* · right) over the sphere in nm².
+
+    Use common integer orders m, outgoing polar cosines mu, weights
+    including 2π, and two (nodes, orders, 2) tangent amplitudes in nm.
+    The result is in the frame defining the common azimuthal origin.
+    """
+    modes = np.asarray(m)
+    u = np.asarray(mu, dtype=float)
+    w = np.asarray(weights, dtype=float)
+    a, b = np.asarray(left, complex), np.asarray(right, complex)
+    if (modes.ndim != 1 or modes.dtype.kind not in "iu" or not len(modes)
+            or len(np.unique(modes)) != len(modes) or u.ndim != 1 or not len(u)
+            or w.shape != u.shape or not np.all(abs(u) <= 1) or not np.all(w > 0)
+            or a.shape != (len(u), len(modes), 2) or b.shape != a.shape
+            or not all(np.isfinite(v).all() for v in (w, a, b))):
+        raise ValueError("expected distinct integer modes, polar quadrature and tangent fields")
+    z = (w*u)@np.sum((a.conj()*b).real, axis=(1, 2))
+    # x+i y introduces exp(+iφ), coupling the left mode to its predecessor.
+    index = {int(value): i for i, value in enumerate(modes)}
+    hi = [index[t] for t in index if t-1 in index]
+    lo = [index[t-1] for t in index if t-1 in index]
+    overlap = (a[:, hi].conj()*b[:, lo]+b[:, hi].conj()*a[:, lo])/2
+    xy = (w*np.sqrt(1-u*u))@overlap.sum(axis=(1, 2))
+    return np.array([xy.real, xy.imag, z])

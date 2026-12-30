@@ -284,3 +284,46 @@ for the finite perturbation.
 四次项仅通过 2/6。六格时四次项与方格背景同阶，改变扰动符号会改变
 干涉项符号。即使总功率的绝对容差全部通过，也可能无法分辨微弱信号。
 本比较限于合成扰动，未独立求解有限扰动的全部高阶项。
+
+### Transverse force / 横向力
+
+Use os_photonics.cylindrical_recoil.first_moment(m, mu, weights, A, B)
+for the vector integral of n Re(A* · B) over outgoing directions n.
+Use a common azimuthal frame. Pass integer orders without duplicates
+and two tangent fields in nm on the same grid, with zero padding for
+missing orders. The weights include 2π. The output unit is nm².
+For A=B the z component uses only equal orders. The x+i y component
+integrates sin θ exp(iφ), giving the sum of conj(A_m) · A_(m−1)
+weighted by sin θ. The mixed expression averages the two assignments
+of A and B in this sum. For A the base field and B its change,
+double this mixed result for the linearized scattered moment.
+
+Both incident plane waves propagate along z or −z. Hence transverse
+force is minus the scattered transverse moment times forward
+irradiance and 1e−18/c. Axial force also requires signed extinction.
+Use the same azimuthal origin as the desired force frame. For the
++z cylindrical dipole expansion above multiply each amplitude by i^m
+to change from −y to the lab +x azimuthal origin.
+
+Run `python -I tests/modal_moment.py` for direct angular integration
+of sparse complex fields. Run
+`OPENBLAS_NUM_THREADS=1 python benchmarks/transverse_force.py`
+for the [fixed comparison](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8223048650).
+
+For the synthetic x/R index tilt, R=142.08 nm, n=1.5+.01i at the
+centre, λ=532 nm and reverse amplitude i, the continuous first-order
+prediction at d=.001 is (−6.308, s 18.364) ×10⁻²⁴ N. This uses the
+SciPy radial reference and adjacent angular derivatives at 1000 W/m².
+Refinement changes the vector by less than 2.5e−34 N. Compare half
+the difference of the two corrected grid forces at ±.001. The two
+spins, two transverse components and three grids give 12/12 correct
+signs and 12/12 within both 5% and 3e−22 N. The x error falls from
+1.91% to 0.93% and the y error from 0.254% to 0.042%. The same
+dipoles give pair and modal recoil within 3.6e−34 N. The odd
+difference removes an even background. It cannot validate the
+absolute force on a single object or the near-zero axial sign.
+
+一阶横向反冲来自相邻方位阶的干涉。对横向 x/R 折射率扰动，连续参考
+的 y 分量随自旋反号，x 分量不变。两种自旋、三种网格、两个横向分量
+取正负扰动的半差后均在 5% 以内。半差消除了偶对称背景，不能据此
+认定单个样品的总力准确，也未解决近零轴向力反号。
