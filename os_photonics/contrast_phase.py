@@ -51,7 +51,7 @@ def _pieces(samples, depth):
             rows.append(.5*a[:, :-1]+.5*a[:, 1:])
         left = np.stack([a[:, 0] for a in rows], axis=1)
         right = np.stack([a[:, -1] for a in reversed(rows)], axis=1)
-        controls = np.concatenate([left, right])
+        controls = np.stack([left, right], axis=1).reshape((-1,)+left.shape[1:])
     return controls
 
 
@@ -76,3 +76,21 @@ def paired_bounds(samples, center_rad, half_width_rad, *, depth):
     inner = np.stack([lo[:, ::4, :, ::4].min(axis=axes),
                       hi[:, ::4, :, ::4].max(axis=axes)])
     return dict(outer=outer, inner=inner, pieces=len(first)*len(second))
+
+
+def endpoint_boxes(samples, center_rad, half_width_rad, *, depth):
+    """Bound each phase minimum and maximum separately on each material piece.
+
+    Return normalized [low, high] fractions and arrays with axes
+    (piece, phase endpoint, ...). Same assumptions as bounds().
+    """
+    controls = _pieces(samples, depth)
+    # Bound changes from the left endpoint at the SAME phase. Each
+    # pointwise inequality is preserved by taking either min or max.
+    anchor = phase_bounds(np.moveaxis(controls[:, 0], 1, 0), center_rad, half_width_rad)
+    low, high = phase_bounds(np.moveaxis(controls-controls[:, :1], 2, 0),
+                             center_rad, half_width_rad)
+    edges = np.linspace(0, 1, len(controls)+1)
+    return dict(fractions=np.column_stack([edges[:-1], edges[1:]]),
+                lower=np.moveaxis(anchor+low.min(axis=1), 0, 1),
+                upper=np.moveaxis(anchor+high.max(axis=1), 0, 1))
