@@ -19,13 +19,32 @@ def _corners(rows):
                 yield x
 
 
-def allocation(*, cases, weights, ceiling, signal_floor, left_fraction=F(1,2)):
+def _endpoint(rows, choose):
+    """Add violated conditions until the relaxed optimum works for all rows."""
+    active = rows[:6]
+    while True:
+        vertex = choose(_corners(active),key=sum,default=None)
+        if vertex is None:
+            return None
+        def excess(row):
+            normal, rhs = row
+            return sum(c*v for c,v in zip(normal,vertex))-rhs
+        worst = max(rows,key=excess)
+        if excess(worst) <= 0:
+            return vertex
+        active.append(worst)
+
+
+def allocation(*, cases, weights, ceiling, signal_floor, left_fraction=F(1,2), error=0):
     """Return a common left vector, treating the input transmissions as exact."""
     w = list(map(F,weights))
     cap, floor, target = map(F,(ceiling,signal_floor,left_fraction))
     if (len(w) != 3 or min(w) <= 0 or not cases or not 0 < cap < 1
             or not 0 < floor <= 1 or not 0 <= target <= 1):
         raise ValueError("expected three lines, positive weights and physical limits")
+    error = F(error)
+    if not 0 <= error <= 1:
+        raise ValueError("need absolute transmission error in [0,1]")
     rows = []
     for i in range(3):
         for sign in (-1,1):
@@ -36,12 +55,18 @@ def allocation(*, cases, weights, ceiling, signal_floor, left_fraction=F(1,2)):
         a,b = [list(map(F,v)) for v in zip(*case)]
         if not all(0 <= v <= 1 for v in a+b):
             raise ValueError("invalid transmission")
+        # Independent absolute radii: the same adversary minimizes
+        # throughput and maximizes the primary fraction.
+        for side in (a,b):
+            side[0] = min(F(1),side[0]+error)
+            for j in (1,2):
+                side[j] = max(F(0),side[j]-error)
         for k,limit in (([w[0]*(1-cap),-w[1]*cap,-w[2]*cap],0),([0,-1,-1],-2*floor)):
             rows.append(([s*(x-y) for s,x,y in zip(k,a,b)],limit-sum(s*y for s,y in zip(k,b))))
-    corners = list(_corners(rows))
-    if not corners:
+    lo = _endpoint(rows,min)
+    if lo is None:
         return dict(status="infeasible")
-    lo,hi = min(corners,key=sum),max(corners,key=sum)
+    hi = _endpoint(rows,max)
     lower,upper = sum(lo)/3,sum(hi)/3
     closest = max(lower,min(upper,target))
     u = (closest-lower)/(upper-lower) if lower < upper else F(0)
