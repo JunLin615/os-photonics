@@ -55,10 +55,14 @@ def _pairs(left, right):
 
 def _mesh(request, name):
     faces, data = _field(**request)
+    return _geometry(faces, {i: Fraction(v) for i, v in data.items()}, name)
+
+
+def _geometry(faces, data, name):
     mesh = []
     for ids, xyz, _ in faces:
         xy = [(Fraction(x), Fraction(y)) for x, y, _ in xyz]
-        values = [Fraction(data[i]) for i in ids]
+        values = [data[i] for i in ids]
         if _orient(*xy) < 0:
             xy.reverse()
             values.reverse()

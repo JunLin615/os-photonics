@@ -20,6 +20,8 @@ on:
       - "os_photonics/strip_return.py"
       - "examples/film_loads.py"
       - "examples/film_probe.py"
+      - "examples/patch_loads.py"
+      - "os_photonics/patch_loads.py"
       - "os_photonics/film_probe.py"
       - "os_photonics/triangle_pupil.py"
       - "os_photonics/pupil_overlap.py"
@@ -139,3 +141,4 @@ jobs:
           python "$GITHUB_WORKSPACE/examples/sheet_mean.py"
           python "$GITHUB_WORKSPACE/examples/film_loads.py"
           python "$GITHUB_WORKSPACE/examples/film_probe.py"
+          python "$GITHUB_WORKSPACE/examples/patch_loads.py"
