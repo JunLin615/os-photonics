@@ -200,3 +200,39 @@ to prove monotonicity need not indicate multiple roots.
 区间只控制给定离散模型中采样点之间的变化。根区间宽度不包含光瞳
 离散、多极截断、材料或几何误差。轴向负斜率不能推出横向稳定性、
 动态稳定性或实际位置精度。
+
+### Continuous pupil at fixed multipole order / 固定多极阶数的连续光瞳
+
+Inspect axial_bracket.continuous_pupil separately. The interval
+argument above controls position. To extend it to the exact uniform
+pupil integral, bound the L+1 projection errors and their derivatives.
+For a Bernstein ellipse of parameter ρ in the mapped integration
+variable, |Im θ|≤a=θ₀(ρ−ρ⁻¹)/4. Then sin and cos have magnitude
+at most h=cosh a. Bound the harmonic derivative polynomials by the
+absolute-value Legendre recurrence at h. Include sin²θ from basis
+and measure and exp(k max|z| sinh a) for the phase. If M bounds the
+norm of the vector integrand, the Chebyshev tail beyond degree 2N−1
+is at most 2Mρ^(1−2N)/(ρ−1). The exact integral and positive Gauss
+rule agree through that degree, giving error e at most twice the span
+times the tail. A derivative in z adds at most kh, so put d=he for
+the derivative error divided by k.
+
+Exact normalized projections and their derivatives divided by k have
+norm at most one. Multiplication by μ is contractive. Write m for
+twice the largest retained absolute scattering coefficient, and
+B=(2m+m²)P/c. The quadratic force error is at most B e(2+e).
+Differentiating both factors gives 2Bk(e+d+ed) for the slope error.
+Require both endpoint signs and the slope margin to survive the errors
+and numerical guard. Enlarge the root bracket by force uncertainty
+divided by the surviving minimum slope magnitude.
+
+At 8 nodes both discrete crossings pass while the pupil check remains
+unresolved. At 12 nodes the continuous radial root lies in
+439.253–439.262 nm and the azimuthal one in 175.718–175.732 nm
+at the same retained orders. See `node tests/miefocus.cjs` for the
+48-node comparison. The quadrature formula assumes real arithmetic.
+A very small analytic tail does not estimate floating-point errors,
+errors in Mie coefficients, or omitted multipoles.
+
+附加区间只处理连续角积分。若返回 unresolved，不应将离散光瞳区间
+直接当作连续结果。假设实数运算，数值保护量并非严格舍入证明。

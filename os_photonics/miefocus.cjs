@@ -132,7 +132,7 @@ module.exports=function miefocus({wavelength_nm,radius_nm,n,background_n=1,sourc
         angular_force_N:unit*direct,balance_error_W:balance*power_W}
     })
   }
-  const root=axial_bracket_nm===undefined?null:bracket(axial_bracket_nm,pupil,norm,terms,basis,wavelength_nm,power_W)
+  const root=axial_bracket_nm===undefined?null:bracket(axial_bracket_nm,pupil,norm,terms,basis,wavelength_nm,power_W,end)
   return {...(root?{axial_bracket:root}:{}),...(scan?{axial}:{}),...(matched?{matched:reception}:{}),...(inside?{inside}:{}),source,basis,power_W,nodes,estimated_order,max_order:terms.length,modes,
     reflected_W,collected_W,transmitted_W,scattered_W,absorbed_W,extinction_W,
     balance_error_W:power_W-transmitted_W-reflected_W-absorbed_W,
@@ -213,7 +213,7 @@ function interior({wavelength_nm,radius_nm:R,n,background_n:bg,power_W,basis,mod
 
 // Expand F(z) in phase differences of discrete pupil directions. This
 // certification only concerns interpolation within that fixed model.
-function bracket(interval,pupil,norm,terms,basis,wavelength,power) {
+function bracket(interval,pupil,norm,terms,basis,wavelength,power,end) {
   if(!Array.isArray(interval)||interval.length!==2||!interval.every(z=>
     Number.isFinite(z)&&Math.abs(z/wavelength)<=20)||interval[0]>=interval[1]||
     pupil.length**2*terms.length>1e6)throw Error('invalid axial bracket or excessive modal pairs')
@@ -258,6 +258,8 @@ function bracket(interval,pupil,norm,terms,basis,wavelength,power) {
   const result={range_nm:interval,endpoint_N:ends,curvature_N_nm2:curvature,
     force_guard_N:guard,status:'unresolved'}
   if(![...ends,guard,curvature].every(Number.isFinite))throw Error('nonfinite bracket')
+  const error=pupilError(end,norm,pupil.length,terms,basis,tau/wavelength,interval,power)
+  result.continuous_pupil={status:'unresolved',error}
   const dir=ends[1]>ends[0]?1:-1
   if(!(dir*ends[0]<-guard&&dir*ends[1]>guard))return result
   for(let panels=1;panels<=64;panels*=2){
@@ -283,8 +285,45 @@ function bracket(interval,pupil,norm,terms,basis,wavelength,power) {
       if(value>0)hi=mid
       else lo=mid
     }
+    if(error&&ends.every(x=>Math.abs(x)>guard+error.force_N)){
+      const margin=(dir===1?lower:-upper)-guard*tau/wavelength-error.slope_N_nm
+      if(margin>0){
+        const pad=(error.force_N+guard)/margin
+        result.continuous_pupil={status:'unique_fixed_order',error,
+          slope_N_nm:[lower-error.slope_N_nm-guard*tau/wavelength,
+            upper+error.slope_N_nm+guard*tau/wavelength],
+          root_nm:[Math.max(interval[0],lo-pad),Math.min(interval[1],hi+pad)]}
+      }
+    }
     return {...result,status:'unique_discrete',root_nm:[lo,hi],restoring:dir<0}
   }
   return result
 }
 
+
+// Positive Gauss weights and exactness through degree 2N-1 bound
+// integration error by twice the aperture span times uniform error.
+// Use a Bernstein ellipse for the polar-angle integrands, including
+// one extra order for the cosine moment and one factor mu for d/dz.
+function pupilError(end,norm,N,terms,basis,k,range,power) {
+  const span=k*Math.max(...range.map(Math.abs))
+  const m=2*Math.max(...terms.map(t=>Math.hypot(...(basis==='radial'?t.a:t.b))))
+  let best=null
+  for(const rho of [1.1,1.25,1.5,2,2.5,3,4,5,6,8]){
+    const a=end*(rho-1/rho)/4,h=Math.cosh(a)
+    let prev=0,p=1,sum=0
+    for(let l=1;l<=terms.length+1;l++){
+      sum=Math.hypot(sum,p*Math.sqrt((2*l+1)/(2*tau*l*(l+1))))
+      const next=((2*l+1)*h*p+(l+1)*prev)/l
+      prev=p
+      p=next
+    }
+    const e=4*end*tau*norm*h*h*sum*Math.exp(span*Math.sinh(a)+(1-2*N)*Math.log(rho))/(rho-1)
+    const d=e*h
+    const unit=power/299792458*(2*m+m*m)
+    const force_N=unit*e*(2+e),slope_N_nm=2*unit*k*(e+d+e*d)
+    if(e>0&&Number.isFinite(force_N+slope_N_nm)&&(!best||slope_N_nm<best.slope_N_nm))
+      best={rho,projection:e,force_N,slope_N_nm}
+  }
+  return best
+}

@@ -65,3 +65,16 @@ for(const basis of ['radial','azimuthal']){
   if(!(slope>=b.slope_N_nm[0]&&slope<=b.slope_N_nm[1]))throw Error('slope range')
   if(mie({...q,n:1}).axial_bracket.status!=='unresolved')throw Error('dark object')
 }
+
+for(const basis of ['radial','azimuthal']){
+  const q={...example,basis,axial_bracket_nm:[0,500]}
+  const coarse=mie({...q,nodes:8}).axial_bracket
+  const mid=mie({...q,nodes:12}).axial_bracket
+  const high=mie({...q,nodes:48}).axial_bracket
+  if(coarse.status!=='unique_discrete'||coarse.continuous_pupil.status!=='unresolved')
+    throw Error('coarse pupil overclaim')
+  const b=mid.continuous_pupil
+  if(b.status!=='unique_fixed_order'||!(b.slope_N_nm[1]<0&&b.root_nm[0]<high.root_nm[0]&&
+    b.root_nm[1]>high.root_nm[1]))throw Error('continuous pupil bracket')
+  mid.endpoint_N.forEach((v,j)=>close(v,high.endpoint_N[j],b.error.force_N))
+}
