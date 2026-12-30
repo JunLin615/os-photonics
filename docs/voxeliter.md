@@ -747,3 +747,58 @@ homogeneous sign and spin failures remain separate cases.
 均下降，自身热功率换算的力矩和非目标功率各 12/12 通过。相对独立
 连续球的力矩仍然 0/12。轴向力绝对误差 6/12 通过，方向正确 7/12。
 八格时等价旋转仍可反号，即使两者都在指定绝对误差内。
+
+## Reciprocal sensitivity / 互易场灵敏度
+
+Use the installed SciPy functions to separate an observable's local
+response to index changes from its absolute value. For example
+
+```python
+import numpy as np
+from os_photonics.graded_sensitivity import quadrature, kernel
+R, n = 142.08, 1.5+.01j
+points, weights = quadrature(R, 10, 12, 21)
+K = kernel(points_nm=points, wavelength_nm=532, radius_nm=R, core=n, edge=n,
+           direction=[1,0,0], analyzer=[0,0,-1], jones=[1,0], counter=1j)
+print(K @ (weights*2*n*points[:,0]/R))  # -0.048339+0.160387j
+```
+
+The reference is the [continuous half-core sphere](vacuum_stress.md)
+with exp(−iωt), vacuum, forward +z and a common lab Jones pair for
+both beams. Use a unit observation direction u and a unit complex
+Cartesian analyzer c normal to u. For outgoing E = F exp(ikr)/r
+the observable S = −ik c†F is dimensionless. A localized variation
+of the relative permittivity induces the source δε E. By Lorentz
+reciprocity the projection of its radiation in this medium equals
+its overlap with the field from a unit plane wave travelling along
+−u with polarization conj(c), in the same lossy medium. Thus
+
+    δS = ∫ K δε dV
+    K = −i k³ E_forward · E_reverse / (4π).
+
+Do not conjugate either field in this product. K has units nm⁻³.
+Multiply by 2n for an index perturbation. The quadrature uses the
+requested radial Gauss count in **each** half, a polar cosine Gauss
+rule and uniform azimuths. Refine these counts for the actual
+perturbation. This derivative assumes fixed support. It gives no
+finite-change error bound or interface shape derivative.
+
+Run `python -I tests/graded_sensitivity.py` for vacuum and an imaginary
+edge-index perturbation in a lossy shell. Run
+`OPENBLAS_NUM_THREADS=1 python benchmarks/graded_slope.py` for the
+[fixed comparison](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8222818658).
+With the illumination above compare S2 slopes at 45°, 90° and 135°
+in the xz plane for a radial ramp or a transverse tilt x/R. Changing
+quadrature counts gives differences below 4e−15. The radial slope
+agrees with an external radial central difference to 8e−10. For
+corrected voxel differences at step 0.0001 the absolute slope error
+limit 0.01 passes 0/3, 2/3 and 3/3 radial channels at 6, 7 and 8
+cells respectively. The tilt passes all nine. Individual errors need
+not decrease monotonically. These are synthetic local comparisons.
+
+在固定球形支撑上，入射场与接收方向反向入射的互易场做不取共轭的
+点积。复检偏向量应先取共轭作为反向偏振。灵敏度核按相对介电常数
+定义，折射率变化需乘 2n。径向节点数指内外两段各自的高斯点数。
+合成例中半径斜坡的三路导数在六、七、八格分别通过 0、2、3 路，
+横向斜坡共 9 路全过。此比较不限制有限变化的高阶余项，也不能用来
+推断力的方向。
