@@ -68,3 +68,49 @@ for 2.2R. A separate displaced dipole checks torque and optical work.
 模型仍共用原系数或偶极矩。1.6R 的 16 点体素对照未通过，增加角度
 节点后复现原力，包括等价旋转反号。因此没有验证空间收敛。包围面
 积分不提供真实物体上的载荷分布。
+
+## Spin transfer / 自旋与散射力矩
+
+For a common lab polarization, pass jones as two complex pairs of
+unit combined norm. The first axis is polarization, the second is
+direction × polarization. Both beams use this same basis. For the
+sphere rotate the scattered x solution by a quarter turn, rotating
+the observation point back as well. For dipoles solve for the selected
+incident polarization first. Changing jones alone leaves the supplied
+dipole moments unchanged and gives an inconsistent flux.
+
+Run `OPENBLAS_NUM_THREADS=1 python benchmarks/spin_stress.py` with NumPy.
+The [fixed test](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8222325235)
+compares stress torque at 2.2R with s P_abs/ω, using each solver's
+own absorbed power. Here s is +1 for (x+i y)/√2, −1 for (x−i y)/√2,
+even for the reverse beam. Both 24 and 40 polar nodes give the same
+pass counts at 1e−32 N m tolerance. All four continuous sphere cases
+pass. All 24 voxel cases fail this continuous-symmetry test. For +1
+and the six-cell lossless sphere the grid gives 2.095e−31 N m on axis
+and 3.828e−31 N m on the body diagonal. At eight cells these are
+7.922e−32 and 1.472e−31 N m. Reversing spin reverses torque.
+
+For an independent check, call azimuthal_recoil with moments, wavelength_nm,
+irradiance_W_m2, spin, direction, nodes and an odd number of azimuths.
+Supply plane-wave excitation through the origin with the same lab
+circular component on both sides. The far field in the rotating polar
+and azimuthal basis transforms under axial rotation by an argument
+shift. Each Fourier mode exp(i m φ) therefore carries m units of
+**total** axial angular momentum per photon. Write P_m for its power
+from scattering_nm2 times forward irradiance and 1e−18. Since the
+incident field has index s, extinction removes s units per photon.
+Energy balance gives
+
+    torque = [s P_abs + Σ (s−m) P_m] / ω.
+
+The sum divided by ω is excess_torque_Nm. For the six-cell absorbing
+case and s=+1, the dominant other mode on axis is −3 (0.18420 nm²),
+on the diagonal −2 (0.45199 nm²). Fourfold and threefold rotations
+allow these channels. Repeat with more azimuths to check aliasing.
+The test compares 25 and 41 azimuths and uses 16 polar nodes.
+
+圆偏振沿正反两束共用实验室坐标，正负自旋分别测试。连续球只有吸收
+带来的轴向力矩，离散球还能将功率转到其他方位阶数。无吸收时体素
+模型也得到非零力矩。远场傅里叶分解与近场应力积分使用同一组偶极矩，
+可交叉检查角动量通量，不能证明体素球具有连续旋转对称性。方位采样
+不足可能将高阶折叠到低阶。
