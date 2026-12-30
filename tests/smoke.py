@@ -1907,6 +1907,21 @@ def beat_controls():
         return 1+sum(f/(1-(l/w)**2-1j*g*l/w) for f,(_,l,g) in zip(s,terms))
     for w in (600,606):
         assert abs(eps(a["strengths"],w)-eps(b["strengths"],w))<1e-12
+    def probe(**box):
+        reading = dict(source="synthetic hard intervals",kind="synthetic",**box)
+        return dict(family,strength_path=dict(layer=0,probe_nm=602.95,reading=reading))
+    double,one,none = [v["result"]["strength_path"]["conditioned"] for v in run_case(
+        [probe(n=[.992,.994]),probe(n=[.992,.994],k=[.20,.27]),probe(n=[1.1,1.2])])]
+    assert len(double["regions"])==2 and len(one["regions"])==1
+    assert none["status"]=="excluded"
+    for j in range(501):
+        mix = j/500
+        strengths = [(1-mix)*x+mix*y for x,y in zip(a["strengths"],b["strengths"])]
+        nk = cmath.sqrt(eps(strengths,602.95))
+        for test,condition in [(double,True),(one,.20<=nk.imag<=.27)]:
+            accepted = any(r["mix"][0]<=mix<=r["mix"][1] for r in test["regions"])
+            assert accepted==(.992<=nk.real<=.994 and condition)
+    print("Conditional heat",double,one)
     middle = [[(x+y)/2,l,g] for x,y,(_,l,g) in zip(a["strengths"],b["strengths"],terms)]
     family["layers"][0]["n"]["terms"] = middle
     del family["strength_path"]
