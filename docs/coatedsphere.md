@@ -2304,3 +2304,36 @@ Arithmetic cost is quadratic in the number of samples, ignoring bit growth.
 按严格递增的归一波长传入系数、偏差范围和单位归一波长上的斜率上限。
 函数返回精确最大值和一组可行偏差。逐段线性插值并在两端常值延拓即可
 覆盖全波段。合成小谱与原枚举 2916 项、长谱与解析界 4 项完全一致。
+
+### Joint slope and center width / 有限斜率与中心过渡
+
+In `line_kernel_box`, build `table = slope_table(model, points, mixing_range)`
+once per prepared material and mixing interval. Pass
+`slope_envelope(table, weights, model["remainder_N"], bias_range=box, slope=L, half_width=g)`
+with rational signed masses keyed by normalized wavelength. Use a fixed
+Arb precision throughout. For g > 0 the kernel replaces sign(t) by
+clip(t/g, −1, 1). At each Bernstein control the slope recursion bounds
+the midpoint objective, adding the bias-scaled coefficient radii
+and the total absolute mass times the uniform tail.
+
+```sh
+python -I benchmarks/line_bias_vertices.py >vertices.jsonl
+python -I benchmarks/line_slope.py <vertices.jsonl
+python -I benchmarks/line_clusters.py >clusters.json
+python -I benchmarks/line_smoothed.py <clusters.json >smoothed.json
+python -I benchmarks/line_slope.py clusters.json <smoothed.json
+```
+
+[Registered synthetic study](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8235429013)
+at 224 bits matched signs and overlapped force bounds for all 20
+vertex comparisons and 18 cluster comparisons. For line_equal at
+g = 0 and .001 separately, material one retained opposite signs in
+4/10 boxes, with six unresolved. At .002 and .01 both spectra were
+strictly positive in every box. Material two remained negative.
+This sensitivity test assumes the kernel and leaves monitor counts unchanged.
+
+归一宽度 g 控制中心线性过渡，斜率仍约束乘过渡因子之前的偏差。
+逐控制量优化精确中点并计入系数半径和原尾界。合成对照 38 项均
+符号相同、区间重叠。原谱对首材料在 g 为 0 和 .001 时各 4 组
+稳健反号、6 组未决，在 .002 和 .01 时各 10 组同正。第二材料
+始终同负。此处只改变目标核，不改变监视计数或替代真实标定。

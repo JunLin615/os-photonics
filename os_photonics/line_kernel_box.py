@@ -125,3 +125,49 @@ def challenge(*, basis, spectra, floor, bias_range, mixing_range):
                              shared_difference_N=shared.str(more=True),
                              independent_difference_N=(b-a).str(more=True)))
     return dict(status="bounded", bias_range=bias_range, mixing_range=mixing_range, profiles=profiles)
+
+
+def slope_table(model, points, mixing_range):
+    """Bernstein controls for intercept and signed response per unit bias."""
+    t = sorted(map(Fraction, points))
+    lo, hi = map(Fraction, mixing_range)
+    if not 0 <= lo <= hi <= 1 or len(set(t)) != len(t):
+        raise ValueError("require distinct points and a physical mixing interval")
+    degree = len(model["coefficients_N"])-1
+    kernel = curves(model, t, [0, ".25"])
+
+    def row(p):
+        return controls(p, arb(str(lo)), arb(str(hi)), degree)
+
+    return {x: (row(a), row(4*(b-a))) for x, (a, b) in kernel.items()}
+
+
+def slope_envelope(table, weights, remainder_N, *, bias_range, slope, half_width=0):
+    """Bound force for signed masses, common q and a Lipschitz bias profile.
+
+    half_width g replaces sign(t) by clip(t/g, -1, 1) for positive g.
+    The slope bound is on b before multiplication by that factor.
+    """
+    from .line_support import maximize_bias
+
+    g = Fraction(half_width)
+    lo, hi = map(Fraction, bias_range)
+    if not table or not g >= 0 or not remainder_N >= 0 or not weights.keys() <= table.keys():
+        raise ValueError("require complete controls, nonnegative width and tail")
+    points = sorted(table)
+    mass = [arb(str(weights.get(t, 0))) for t in points]
+    scale = [m*arb(str(min(1, abs(t)/g))) if g else m for t, m in zip(points, mass)]
+    bound = arb(str(max(abs(lo), abs(hi))))
+    hull = None
+    for i in range(len(table[points[0]][0])):
+        base = sum(m*table[t][0][i] for t, m in zip(points, mass))
+        costs = [s*table[t][1][i] for t, s in zip(points, scale)]
+        # Optimize exact dyadic midpoints. Charge the full radius of each
+        # discarded coefficient against its largest possible bias magnitude.
+        mid = [Fraction(str(c.mid().fmpq())) for c in costs]
+        error = bound*sum(c.rad() for c in costs)
+        upper = maximize_bias(points, mid, (lo, hi), slope)[0]
+        lower = -maximize_bias(points, [-m for m in mid], (lo, hi), slope)[0]
+        value = base+arb(str(lower)).union(arb(str(upper)))+arb(0, error)
+        hull = value if hull is None else hull.union(value)
+    return hull+arb(0, sum(map(abs, mass))*remainder_N)
