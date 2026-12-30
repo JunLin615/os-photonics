@@ -20,9 +20,11 @@ def _profile_bound(data, watts, phases, *, magnitude=False):
 
 
 def weighted_trap(*, iterations, cells, phases, order, samples, phase_residual=False,
-                  drive_errors_W=None, align_peak=False, **data):
+                  drive_errors_W=None, align_peak=False, interpolate=False, **data):
     """Check a depth box after weighting time by iterated front responses."""
     import numpy as np
+    if type(interpolate) is not bool or (interpolate and not phase_residual):
+        raise ValueError("interpolation requires phase_residual")
     if type(align_peak) is not bool or (align_peak and drive_errors_W is None):
         raise ValueError("align_peak requires drive errors")
     if type(phase_residual) is not bool:
@@ -48,10 +50,10 @@ def weighted_trap(*, iterations, cells, phases, order, samples, phase_residual=F
     if "image" not in box:
         return dict(status=box["status"], stage="depth", depth=box, power_error_W=power_error)
     low, high = box["low_K"], box["high_K"]
-    _, upper, derivative = _source(data["pump"], low, high)
+    _, upper, derivative, *extra_terms = _source(data["pump"], low, high, second=interpolate)
     trial = None
     if phase_residual:
-        trial = _trial(data, order, samples, cells, low, high, derivative, phases, aligned)
+        trial = _trial(data, order, samples, cells, low, high, derivative, phases, aligned, *extra_terms)
         if power_error and not align_peak:
             # A constant forcing bounds the extra absorption due to the
             # drive difference at the same projected trial temperature.
@@ -94,10 +96,10 @@ def _front_weight(data, derivative, iterations, phases):
     return weight
 
 
-def _trial(data, order, samples, cells, low, high, derivative, phases, aligned=None):
+def _trial(data, order, samples, cells, low, high, derivative, phases, aligned=None, curvature=None):
     import numpy as np
     q = _candidate(data, order, samples, cells, low, high)
-    row, err, temps, slack = _audit(data, q, low, high, derivative, phases, details=True)
+    row, err, temps, slack = _audit(data, q, low, high, derivative, phases, details=True, curvature=curvature)
     drive = data if aligned is None else dict(data, incident_W=data["incident_W"]+sum(aligned))
     bound, front = _majorant(drive, err, np.array([1.+0j]), phases)
     if aligned:

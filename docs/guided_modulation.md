@@ -5069,3 +5069,46 @@ All comparisons have the same phase and rounding limitations as above.
 各 ±1 mW、45% 调制按两轴各二分，四块全包含，峰值区间
 319.6827–319.9841 K。50% 低端仍未决。各 ±5 mW 时两种
 调制比例都有相反见证。不推断单调性、固定触发相位或实测性能。
+
+### Chords between projected temperatures / 投影温度之间的插值
+
+[Protocol J](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233376271).
+Run `python -I examples/guided_drive_chords.py` and
+`python -I tests/guided_drive_chords.py`. For the weighted report
+set interpolate=True to use this alternative residual estimate.
+It also works with the region method. The original pointwise
+allowance remains the default.
+
+Between adjacent phases compare the trial temperature with the
+chord of the two cell averages of edge values. Bound the error by
+the depth curvature allowance, half the sampled edge difference and
+the phase second derivative bound times squared spacing divided by
+eight. Projection is nonexpansive but does not commute with linear
+interpolation. Check both clipping thresholds to bound the difference
+between a projected chord and the chord of projected values.
+
+Apply the first absorption sensitivity to this temperature allowance.
+For the remaining nonlinearity, let D be the largest projected
+temperature difference between adjacent phases. Bound the absorption
+curvature along any unit temperature direction throughout the box.
+Use the same optical inverse with forcing bounded by the sum of
+the second permittivity derivative times field magnitude and twice
+the first derivative times the field derivative bound. Differentiate
+the loss times squared field magnitude twice. Multiply the resulting
+bound by D²/8. Finally include the chord error for the proposed
+absorption series. This replaces only the source residual estimate.
+Other thermal and weight interpolation margins remain unchanged.
+
+At 600 mW and 1.75 F0 the 45% coarse case now satisfies inclusion.
+The fine peak interval is 319.8116–319.8544 K. All eight paired
+peak intervals overlap the previous method and all four independent
+controls fit. The 599 mW mean and 299 mW amplitude corner remains
+unresolved. The unpartitioned 45% ±1 mW drive box covers both earlier
+corner intervals but remains unresolved even on the fine mesh.
+The four-piece result above still applies. No rounding is enclosed.
+
+逐相位投影与线性插值的次序会影响结果。分别检查两个截断折点，
+并对光场方程二次求导估计吸收插值余项。600 mW、45% 粗档新增
+包含，细档峰值 319.8116–319.8544 K。八项旧区间均相交。599 mW
+均值、299 mW 振幅仍未决。45% 各 ±1 mW 不分块时也未决，保留
+此前四分块的覆盖结果。未计舍入。
