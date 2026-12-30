@@ -264,3 +264,7 @@ soft 的上界低于 4%，opposite 的下界高于 4%。对于 interrupted，
 比例都精确为 50% 和 37.5%，但连续角度界与独立特征矩阵积分均使两者
 分处门槛两侧。用已知开口单独核对假设时没有把开口信息加入原观测。
 这说明即使消除电子读数误差，这两个读数仍不足以支持该项判定。
+
+For mask-independent exposure design using a signed power residual,
+see [weighted patterns](pupil_weighted.md).
+可直接针对功率差设计[两次非负加权曝光](pupil_weighted.md)。
