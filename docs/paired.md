@@ -222,3 +222,38 @@ excluded_monotone. No extrapolation outside domain_A.
 0.0245813、0。前两项有单调凹二次式见证，第三项可用直线。
 三个窗口不足以确定响应曲线或偏差来源。原实验未给出这些误差界，
 不能把所求曲率当作实测探测器参数。
+
+## Passive fractional transfer / 全域无源分式迁移
+
+Run `python examples/filter_fraction.py` with SciPy. Send any request
+to `python -m os_photonics.paired_fraction` for standard-library
+replay. Use independent reading windows with exactly one holdout.
+The empirical model on [0,1] is
+
+    B(x) = [a (1−x) + b x] / [(1−x) + k x].
+
+Supply ordered endpoint intervals black for a and clear for b/k,
+and a positive denominator ratio interval for k. This enforces
+monotonicity and passive range. A training box [l,h] × [u,v]
+requires B(l) ≤ v and B(h) ≥ u. Clearing denominators gives linear
+inequalities in a,b,k. Enumerate exact rational vertices from triples
+of planes including endpoint and ratio bounds. Each held endpoint
+extremum is attained at a vertex. Continuity over the connected
+feasible set fills the interval. The result reports the two extremal
+[a,b,k] vectors separately. training_excluded gives no prediction.
+This small-dimensional diagnostic is limited to 20 pairs.
+
+The same Table 2 readings and hypothetical independent half widths
+give the following results with k in [0.5,2]. Using the first two
+pairs to train, both endpoint conventions exclude training at zero
+and 0.000005. At 0.0005, fixing black and clear to 0 and 1 predicts
+[0.5864813,0.5897362] rounded outward, above the held upper bound
+0.58638. Allowing [0,.05] and [.95,1] gives [0.5782744,0.5897362],
+which overlaps. All 18 tests including rotated holdouts agree with
+a separate linear program normalized at each held endpoint. These
+post-hoc tests leave the original affine failure unchanged.
+
+使用原表已见读数，不新增测量。对全域单调且无源的分式模型，
+固定黑白端点时，即使假定半宽 0.0005，第三项仍与预测不相容。
+端点也允许有限变化后才有交集。半宽 0.000005 时，原前两项
+训练已经失败。区间只表达假设，不代表仪器实际精度或偏差机理。
