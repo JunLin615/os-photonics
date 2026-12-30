@@ -707,6 +707,62 @@ below 10⁻⁴ at N=6, 585 nm for all three quadratures.
 给出的透射 ±1 级合计功率如上式，L=k₀d，q 为离散轴向波数除以 k₀。
 N=6、585 nm 时三种积分与这一阶预测的相对差均小于 10⁻⁴。
 
+### Separating curl and material errors / 分离旋度与材料误差
+
+Use `node tests/crossed.cjs --edge-curl`. In the same Python receiver
+example choose `mirror_elements=dict(size=8, consistent=1, spectral_curl="y")`.
+The optional `spectral_curl` selects `x`, `y` or `xy`. Replace the edge
+derivative by the continuum symbol 2πm/period on selected axes throughout
+the layer and both port loads, retaining the signed staggered Nyquist mode.
+All edge shapes and normalized permittivity integrals stay fixed. This
+hybrid changes homogeneous dispersion, leaving interface representation and
+finite support errors. Open-order coverage checks still apply. Omitting
+this option preserves the original edge discretization.
+
+运行上述可选检验。上节 Python 例中采用
+`mirror_elements=dict(size=8, consistent=1, spectral_curl="y")`。
+可选 `x`、`y` 或 `xy`，仅将所选方向的导数替换为连续符号 2πm/周期，
+层内与两端口同步处理并保留交错网格带符号的奈奎斯特模。边元形函数和
+归一化介电积分固定。该混合方法修正均匀介质色散，界面表示和截断误差
+仍在。仍检查开放级覆盖。省略此项沿用原边元方法。
+
+At 515 nm with six elements per period, set `indices=[[2.3],[1]]`
+and β=1. This stripe varies only along y, with no open nonzero y order.
+Correcting x alone has no effect. Rotating to the x-periodic 1D
+[conical](conical.md) solver interchanges p and s.
+
+515 nm、每周期六个单元，取 `indices=[[2.3],[1]]`、β=1。条纹仅沿 y
+变化，非零 y 级均倏逝。单改 x 不影响结果。转为一维 x 周期独立求解时
+p、s 互换。表中均已换回原基底。
+
+| Method / 方法 | T₀ p | T₀ s |
+|---|---|---|
+| Edge / 边元 | .58036 | .96035 |
+| Spectral y / 修正 y | .91464 | .65946 |
+| 1D H=4 | .92908 | .65801 |
+| 1D H=6 | .93212 | .65630 |
+
+A separate weak x stripe opens ±1. For p, the edge-normal source has
+C=1/(N sin(π/N)) and its Born power uses q/2 in place of 1/(2q) in
+the preceding s formula. With spectral x, q=√(1−(515/720)²). The
+relative difference is below 10⁻⁴ at N=6, δε=10⁻⁴.
+
+另用弱 x 条纹打开 ±1 级。p 的源沿介质界面法向，投影系数
+C=1/(N sin(π/N))。上节 s 的一阶功率公式中将 1/(2q) 换成 q/2，
+修正 x 后 q=√(1−(515/720)²)。N=6、δε=10⁻⁴ 时相对差小于 10⁻⁴。
+
+For the original two-dimensional receiver at N=8, correcting y changes
+515 nm p transmission from .37987 to .71231 (β=1) and from .83148 to
+.81292 (β=.5). The two-line upper QE rates become 4.176 and 4.204
+trillion electrons/s, both below the H=5 Fourier value 4.359. The
+reduced spread isolates sensitivity to y dispersion. It cannot bound
+the residual material and truncation bias shared by both edge runs.
+
+恢复原二维接收器，N=8 时修正 y 使 515 nm 的 p 透射率分别从 .37987
+变为 .71231（β=1）、从 .83148 变为 .81292（β=.5）。双谱线电子率
+上端为 4.176、4.204 万亿/秒，均低于傅里叶 H=5 的 4.359。分歧缩小
+说明结果对 y 色散敏感，仍不能界定两种边元共有的材料及截断偏差。
+
 ## Attribution on common orders / 同阶对照
 
 ```json

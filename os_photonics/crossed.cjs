@@ -349,12 +349,13 @@ module.exports=function crossed(request) {
     check([grid,nearfield,beam,receiver,static_cell,coherent].every(v=>v===undefined),
       'Use the mirror control separately from other diagnostics')
     if (elements!==undefined) {
-      const {size,consistent=1}=elements??{}
+      const {size,consistent=1,spectral_curl}=elements??{}
       check(Number.isInteger(size) && size%2===0 && size>=4 && size<=12 &&
         Number.isFinite(consistent) && consistent>=0 && consistent<=1 &&
-        Object.keys(elements).every(k=>['size','consistent'].includes(k)),
-        'Use mirror_elements with even size 4..12 and consistent mass fraction in [0,1]')
-      result.mirror=mirrorSlab(base,size/2,{size,consistent})
+        (spectral_curl===undefined || ['x','y','xy'].includes(spectral_curl)) &&
+        Object.keys(elements).every(k=>['size','consistent','spectral_curl'].includes(k)),
+        'Use mirror_elements with even size 4..12 and consistent mass fraction in [0,1], optional spectral_curl x, y or xy')
+      result.mirror=mirrorSlab(base,size/2,{size,consistent,...(spectral_curl?{spectral_curl}:{})})
     } else result.mirror=mirrorSlab(base,mirror)
   }
   if (static_cell!==undefined)
@@ -1155,10 +1156,14 @@ function mirrorSlab(base,h,fe) {
   const dx=center(rows),dy=center(rows[0].map((_,i)=>rows.map(row=>row[i])))
   const size=fe?fe.size:2*h+1,N=size**2
   const mass=m=>1-(fe?.consistent??0)*2/3*Math.sin(pi*m/size)**2
-  const wave=(m,p)=>fe?w/p*size/pi*Math.sin(pi*m/size)/Math.sqrt(mass(m)):m*w/p
+  // Hybrid control: retain the normalized edge material integrals but
+  // remove homogeneous dispersion along the selected axes in both curls
+  // and both exterior loads. Keep the signed staggered Nyquist mode.
+  const wave=(m,p,axis)=>!fe || fe.spectral_curl?.includes(axis)?
+    m*w/p:w/p*size/pi*Math.sin(pi*m/size)/Math.sqrt(mass(m))
   const orders=array(N,i=>{
     const m=i%size-h,n=Math.floor(i/size)-h
-    return {m,n,K:[wave(m,px),wave(n,py)]}
+    return {m,n,K:[wave(m,px,'x'),wave(n,py,'y')]}
   })
   if (fe) {
     check(size%rows.length===0 && size%rows[0].length===0,'Align element boundaries to the pixels')
