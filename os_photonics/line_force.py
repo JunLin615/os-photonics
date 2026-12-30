@@ -1,9 +1,9 @@
 """Replay one power/phase calibration against two specified radial models."""
 import json
-from math import isfinite
+from math import isfinite, ulp
 import sys
 from flint import arb, ctx
-from .probe_counts import pilot
+from .probe_counts import pilot, infer
 from .standing_lines import dark_ratios, power_ratios, referenced_ratios, timed_ratios
 from .radial_enclosure import _real, enclose
 
@@ -23,6 +23,43 @@ def prepare(*, radius_nm, models, lines, bits=224):
     return tuple(tuple(pair(m, line) for line in lines) for m in models)
 
 
+def integrated_pilot(*, counts, photons, pilot_counts, pilot_photons, alpha, differential_rad,
+                     timing):
+    """Recover constant unit line phasors with a drifting readout reference.
+
+    Both quadratures must share the normalized weights within each exposure.
+    The pilot may have different weights within the declared transport budget.
+    """
+    if (not isinstance(timing, dict) or set(timing) != {"weight_distance_s", "max_rate_rad_s",
+                                                        "common_quadrature_weights"}
+            or timing["common_quadrature_weights"] is not True
+            or len(counts) != len(pilot_counts) or not 0 < alpha < 1):
+        raise ValueError("require aligned integrated pilot exposures")
+    rate, distance = timing["max_rate_rad_s"], timing["weight_distance_s"]
+    if not all(type(x) in (float, int) and 0 <= x < float("inf")
+               for x in (rate, distance, differential_rad)):
+        raise ValueError("require finite nonnegative drift and weight mismatch bounds")
+    mismatch = min(2., rate*distance+differential_rad)
+    signal = infer(counts=counts, photons=photons, alpha=alpha/2)
+    monitor = infer(counts=pilot_counts, photons=pilot_photons, alpha=alpha/2)
+    centers, errors = [], []
+    for z, e, a, r in zip(signal["centers"], signal["errors"],
+                          monitor["centers"], monitor["errors"]):
+        if abs(a) > 1+r or abs(z) > 1+e:
+            return dict(status="incompatible")
+        if abs(a) <= r:
+            return dict(status="unresolved")
+        # For the true unit phasor u, |z - u*a| <= e + r + mismatch.
+        # Do not normalize the pilot to unit magnitude after averaging.
+        center = z/a
+        error = (e+r+mismatch+32*ulp(max(1., mismatch)))/abs(a)
+        if not isfinite(abs(center)+error):
+            return dict(status="unresolved")
+        centers.append(center)
+        errors.append(error+32*ulp(max(1., abs(center), error)))
+    return dict(status="outer_bound", centers=centers, errors=errors)
+
+
 def replay(*, basis, source, kind, power, phase, alpha, floor_N, bits=224, unit_projection=False):
     """One risk budget per acquisition. Keep the originating request with the result."""
     if (kind not in ("synthetic", "measured") or not isinstance(source, str) or not source.strip()
@@ -38,7 +75,10 @@ def replay(*, basis, source, kind, power, phase, alpha, floor_N, bits=224, unit_
     data = {k: phase[k] for k in ("counts", "photons", "pilot_counts", "pilot_photons",
                                   "differential_rad")}
     out = dict(source=source, kind=kind, alpha=alpha)
-    angles = pilot(**data, alpha=alpha/2, timing=phase.get("timing"))
+    timing = phase.get("timing")
+    integrated = isinstance(timing, dict) and "weight_distance_s" in timing
+    recover = integrated_pilot if integrated else pilot
+    angles = recover(**data, alpha=alpha/2, timing=timing)
     if angles["status"] != "outer_bound":
         return dict(out, status=angles["status"], reason="pilot")
     with ctx.workprec(bits):

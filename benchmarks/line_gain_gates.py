@@ -9,10 +9,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from line_dark import rows
 
 
-def study(translation=False, skew=False):
+def study(translation=False, skew=False, variants=None):
     rng = np.random.default_rng(61539 if skew else 61538)
 
-    def modes(frame, n):
+    def modes(frame, n, delta=None):
         dark = n*np.array([[2, 3], [2, 3]])*1e-4
 
         def gain(t):
@@ -37,6 +37,9 @@ def study(translation=False, skew=False):
             if translation:
                 for t, epoch in zip((-1, 1), epochs):
                     epoch["time_s"] = str(t+sign*.06)
+                if variants is not None:
+                    yield from variants(frame, power, sign, epochs, delta)
+                    continue
                 for e in (("1e-5", "1.5e-5") if skew else ("1e-5",)):
                     for name, half in (("support", ".101"), ("translated", ".001")):
                         fit = dict(before=epochs[0], after=epochs[1], curvature_s2="4e-6",
@@ -51,7 +54,7 @@ def study(translation=False, skew=False):
                            balanced=True, proportional=True, support_s=[width]*3)
                 yield width+"/"+str(sign), dict(frame, power=dict(power, calibration=fit))
 
-    yield from rows(True, modes, with_level=True)
+    yield from rows(True, modes, with_level=True, with_delta=variants is not None)
 
 
 if __name__ == "__main__":
