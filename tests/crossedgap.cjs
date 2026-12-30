@@ -244,6 +244,7 @@ same(offEmpty.evanescent.S,offEmpty.S)
     {m:0,n:0,jones:[[Math.SQRT1_2,0],[0,0]]},{m:-1,n:0,jones:[[0,.5],[.5,0]]}]}
   const analyzer={axis:[0,0,-1],na:.8,lab_axis:[Math.SQRT1_2,Math.SQRT1_2,0],pass:.9,reject:.03,mode}
   const select={metric:'pair_power',tolerance:1e-6,compare_harmonics:2,
+    domain:{wavelength_nm:[390,630],angle_deg:[0,12]},
     pair:{inputs,coherence:[0,0],radius:1},analyzer}
   const y=solve({...input,incident:[],select,gap_nm:10,device:{...device,
     period_nm:720,period_y_nm:420,angle_deg:4,azimuth_deg:12,substrate_n:1.15,
@@ -253,6 +254,8 @@ same(offEmpty.evanescent.S,offEmpty.S)
   check(evaluations===1 && columns.length===12 && r.status==='within_tolerance',
     'pair-only refinement')
   near(max_power_gain,1)
+  check(y.selection.domain.issues.some(o=>o.m===-2 && o.n===0 && o.side==='front' &&
+    o.reason==='outside_basis'),'missing orders at the blue end')
   const filtered=y.selection.analyzer.orders
   check(filtered.length===3 && filtered.every(o=>o.accepted===(o.m<=0)),'NA blocks +1')
   let expected=0
@@ -435,14 +438,51 @@ same(offEmpty.evanescent.S,offEmpty.S)
   }
 }
 
+// The -1 order hits the cone axis strictly inside the band/angle box.
+// All four corners and the actual operating point miss. Compare
+// witnesses with the direct incident and grating momentum formula.
+{
+  const device={angle_deg:5,azimuth_deg:12,period_nm:720,period_y_nm:420,
+    wavelength_nm:590,substrate_n:1.15,layers:[0,1].map(()=>({indices:[[1]],thickness_nm:70}))}
+  const ray=(w,t)=>{
+    const s=Math.sin(t*Math.PI/180),a=Math.PI/15
+    const x=s*Math.cos(a)-w/720,y=s*Math.sin(a)
+    return [x,y,-Math.sqrt(1-x*x-y*y)]
+  }
+  const axis=ray(600,4)
+  const analyzer={axis,na:.005,lab_axis:[0,1,0]}
+  const inputs=['p','s'].map(polarization=>({side:'rear',m:-1,n:0,polarization,power_W:.0005}))
+  const domain={wavelength_nm:[580,620],angle_deg:[2,6]}
+  const select={metric:'pair_power',tolerance:1e-6,pair:{inputs,coherence:[0,0]},analyzer,domain}
+  const s=solve({...input,device,incident:[],select}).selection
+  check(s.analyzer.empty && s.domain.status==='unresolved','nominal empty aperture is insufficient')
+  const m=s.domain.orders.find(o=>o.m===-1 && !o.n).aperture
+  near(m.best.wavelength_nm,600)
+  near(m.best.angle_deg,4)
+  near(m.best.margin_rad,Math.asin(.005))
+  for (const w of domain.wavelength_nm) for (const a of domain.angle_deg) {
+    const chord=Math.hypot(...ray(w,a).map((v,i)=>v-axis[i]))
+    check(2*Math.asin(chord/2)>Math.asin(.005),'corner rejects -1')
+  }
+  check(m.corner_margins_rad.every(v=>v<0),'corner margins')
+}
+
 // Opt-in installed Python replay. Extract data only from the documentation.
 // Run in an empty directory so the checkout cannot shadow the installation.
 if (typeof process!=='undefined' &&
-    process.argv.some(x=>['--installed-aperture','--installed-mode','--installed-exposure'].includes(x))) {
+    process.argv.some(x=>['--installed-aperture','--installed-mode','--installed-exposure','--installed-domain'].includes(x))) {
   const fs=require('node:fs'),path=require('node:path')
   const doc=fs.readFileSync(path.join(__dirname,'../docs/crossedgap.md'),'utf8')
   const payload=doc.split('<!-- installed-aperture -->')[1].split('```json')[1].split('```')[0]
   const request=JSON.parse(payload)
+  const domain=process.argv.includes('--installed-domain')
+  if (domain) {
+    Object.assign(request.device,{wavelength_nm:590,angle_deg:5})
+    delete request.select.compare_harmonics
+    request.select.domain={wavelength_nm:[580,620],angle_deg:[2,6]}
+    Object.assign(request.select.analyzer,{na:.005,
+      axis:[-.7651012059048665,.014503186401625725,-.6437466911038213]})
+  }
   const exposure=process.argv.includes('--installed-exposure')
   const mode=exposure || process.argv.includes('--installed-mode')
   if (mode) {
@@ -459,7 +499,10 @@ if (typeof process!=='undefined' &&
     const stdout=require('node:child_process').execFileSync(process.env.PYTHON||'python3',
       ['-I','-c',script],{cwd:tmp,input:JSON.stringify(request),encoding:'utf8'})
     const s=JSON.parse(stdout)
-    if (exposure) {
+    if (domain) {
+      check(s.analyzer.empty && s.domain.status==='unresolved','installed interior aperture event')
+      near(s.domain.orders.find(o=>o.m===-1 && !o.n).aperture.best.wavelength_nm,600)
+    } else if (exposure) {
       near(s.pair.reference.nominal_W,92.654359e-6,1e-11)
       near(s.pair.reference.exposure.interference_W,4.828593e-6,1e-11)
       near(s.refinement.combined.worst_W,.57533e-6,1e-11)
