@@ -438,3 +438,57 @@ over frequencies and columns are shown below. No measured validation.
 首行为原误差，后四行依次替换共振分母、探针投影、广义载荷后取前减后，
 最后为其余模态残差。固定 16 层，三个横向网格各五频点，三列原误差
 均未达 5%。表列跨频点与通道的峰值。仅为合成对照。
+
+### Separate spacing corrections / 横向与厚度分别外推
+
+`os_photonics.guided_refine.refine_axes(fine=F, coarse_xy=X, coarse_z=Z,
+coarse_both=B)` uses the same triples and output fields as `refine_response`.
+Keep the physical drive, readout, phasor convention, frequency and isolated
+modal branch fixed. X doubles both lateral spacings, Z doubles axial spacing
+and B doubles all three. For each component (total, background, pole
+numerator and denominator), apply
+
+    F + (F-X)/3 + (F-Z)/3 + (F-X-Z+B)/9
+
+Omit B for the additive estimate without the final term. The tensor estimate
+removes quadratic errors in each spacing and their product. First order,
+non-smooth and higher order errors need not cancel. `direct` extrapolates
+the total path. `projected` recombines extrapolated pole and background.
+Neither returns an error bound.
+
+[Trial](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224354625)
+and [frozen prediction](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224371968).
+Use the transverse example environment above.
+
+```sh
+python examples/guided_axes.py | python examples/guided_axes_check.py
+```
+
+The new held ratios are 0.94, 0.98, 0.995, 1.005, 1.02 and 1.06.
+Count frequencies with heat, force and joint complex errors all ≤5%.
+For projected methods the same counts also hold when requiring all
+denominator, numerator and remaining-mode contributions ≤5% separately.
+The diagonal method uses only B and F. Direct uses all four meshes.
+The checker prints all complex residuals in that column order, total
+error first followed by the three contributions for projected methods.
+
+| fine | raw | direct | diagonal | additive | tensor |
+|---|---:|---:|---:|---:|---:|
+| 8×8×16 | 0/6 | 0/6 | 2/6 | 3/6 | 3/6 |
+| 12×12×16 | 0/6 | 1/6 | 4/6 | 5/6 | 6/6 |
+
+Peak tensor error drops from 18.81% to 4.59%. This is a synthetic
+frequency holdout for a single spatial harmonic and damping value.
+The original 0/15 remains unchanged.
+
+上述函数沿用单极点三元组及输出。固定物理激励、读出、相量约定、频率与
+孤立模态分支。以 F 为细网格，X 横向两轴间距加倍，Z 厚度间距加倍，
+B 三轴都加倍。按上式分别外推总量、背景、分子和分母。省略 B 时舍掉
+乘积项。直接外推取总量，极点外推重组背景和分式。非光滑或非二阶误差
+可能保留，结果不提供误差上界。
+
+上表按新留出频率统计热、力和联合复误差均不超过 5% 的次数。对角外推只用
+B 与 F，直接外推用四档。三种极点外推同时要求分母、分子及余模各项也通过时
+计数不变。程序逐频输出三列相对复误差，首行总误差，极点法随后输出三分项。
+四网格极点外推最大误差由 18.81% 降至 4.59%。仅检验一个空间谐波和阻尼
+下的合成新频点，原 0/15 不变。
