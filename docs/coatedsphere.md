@@ -2984,3 +2984,31 @@ All 1280 truths and previous strict signs remained covered.
 与 arm_errors 同时启用 arm_box，可用两对均值差的极值矩形进一步
 约束方向。逐坐标极值可达，未要求四臂同时达到。各档严格判定
 118、118、114、60，保留原严格结果和全部真值。
+
+### Continuous incident spectra / 连续入射谱
+
+Replace each incident t by X=(1−h)t+hU, U uniform on [−1,1].
+This leaves support inside the band and produces an ordinary density
+for every h>0. In `line_uniform`, `transferred` updates the first
+four raw moments exactly. The two transformed spectra still agree
+through order three. They need not retain the original moments.
+Use `response(coefficients_N, mixing, bias)` and
+`average(pair, t, h, g)` for the polynomial force per component
+before adding the original uniform tail. The target broadening
+coordinate is independent of U conditional on X, with signed
+density bias multiplied by the center ramp evaluated at X.
+
+Run `python -I benchmarks/line_uniform.py`.
+[54 synthetic comparisons](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8236382773)
+matched direct 12×12 quadrature on each piece, including the force
+difference. At h=.0001 the original common calibration remained
+compatible and material one retained strict opposite signs for g=0
+and .001. Thus discrete input lines are unnecessary for this ambiguity.
+At h=.0005 and larger tested widths the original observed intervals
+were incompatible even when a sign reversal remained.
+
+用均匀成分替代每条离散谱线，h>0 时得到连续分布。两谱前三矩
+仍相同，但不一定保持原值。分段原函数与直接求积 54 项相容。
+h=.0001 时原共享标定仍可行，第一材料在 g=0、.001 严格反号。
+h=.0005 及以上测试档与原观测不相容，保留反号也不能当作原观测
+的反例。
