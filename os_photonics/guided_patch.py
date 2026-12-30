@@ -66,7 +66,7 @@ def _tail(size, pump, probe, orders, mu, axial, inertia, heat_scale, force_scale
 
 def guided_patch(*, size_m, pump_m, probe_m=None, sample_xy_m=None, heat_W, force_N, conductivity_W_mK,
                  capacity_J_m3K, E_Pa, nu, alpha_per_K, density_kg_m3, mass_per_s,
-                 frequency_Hz, orders, tail=False, thermal_cap=None):
+                 frequency_Hz, orders, tail=False, thermal_cap=None, mechanical_cap=None):
     """Return complex reflected heat, force and joint paths (m), exp(+i Omega t).
 
     Use [[x0,x1],[y0,y1]] rectangles on the z=0 face, normalized total
@@ -171,6 +171,22 @@ def guided_patch(*, size_m, pump_m, probe_m=None, sample_xy_m=None, heat_W, forc
             if not np.isfinite(slices).all():
                 raise ValueError("nonfinite coating slices")
             temperatures["coating_slices_K"] = slices.tolist()
+    if mechanical_cap is not None:
+        from .guided_bond import bond
+
+        if (tail or not isinstance(mechanical_cap, dict) or thermal_cap is None
+                or "slices" not in thermal_cap or "thickness_m" in mechanical_cap):
+            raise ValueError("mechanical loading requires homogeneous thermal slices without tail")
+        th, pr, extensions = bond(lateral=k2, omega=omega, support_m_Pa=compliance*h/axial,
+                                  thickness_m=thermal_cap["thickness_m"], **mechanical_cap)
+        thermal *= th
+        compliance *= pr
+        base = (heat_scale*thermal+force_scale*compliance)/2
+        changes = np.asarray([evaluate(m) for m in extensions(
+            base, force_N/(x*y), thermal_cap["slices"])])
+        if not np.isfinite(changes).all():
+            raise ValueError("nonfinite layer extension")
+        temperatures["extensions_m"] = changes.tolist()
     heat = heat_scale*evaluate(thermal)
     force = force_scale*evaluate(compliance)
     if not np.isfinite([heat, force, heat+force]).all():
