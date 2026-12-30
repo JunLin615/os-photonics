@@ -101,3 +101,14 @@ for radius in (-1, .51):
 
 # Out of order, repeated times and a sign change between knots.
 assert _peano([2, 0, 1, 3, 1], [3, 1, -1, -1, -2]) == Fraction(3, 2)
+
+# (x-y)^2 is minimized inside an edge rather than at a vertex.
+box = dict(disk, readings=[2, 0, 2, 0, 1, 1, 0, 2]+[0]*8)
+result = segmented(**box, arm_amplitudes=((0, 2), (1, 1)))
+assert result["predictions"] == [dict(value=.5, error=.5)]
+result = segmented(**disk, coherence=(0, 0), coherence_radius=1,
+                   arm_amplitudes=((0, 2), (1, 3)))
+assert result["predictions"] == [dict(value=0, error=60)]
+for bad in (((2, 1), (1, 3)), ((1, 1), (-1, 3))):
+    with np.testing.assert_raises(ValueError):
+        segmented(**disk, arm_amplitudes=bad)

@@ -16,15 +16,19 @@ def reference(r, w):
     return held, samples
 
 
+def settings(row, key, inputs):
+    info = row["checks"][key]
+    return dict(squared_norm=2, times_s=row["times_s"][:16],
+                anchors=[(t, y, Fraction(e)) for t, y, e in info["anchors"]],
+                power_ratio=row["ratio"], readings=info["readings"],
+                errors=list(map(Fraction, info["errors"])), curvature=2*info["error"],
+                inputs=inputs)
+
+
 def trial(row, data):
     inputs, samples = data
     for key, tol in zip(KEYS, SHIFT):
-        info = row["checks"][key]
-        args = dict(squared_norm=2, times_s=row["times_s"][:16],
-                    anchors=[(t, y, Fraction(e)) for t, y, e in info["anchors"]],
-                    power_ratio=row["ratio"], readings=info["readings"],
-                    errors=list(map(Fraction, info["errors"])), curvature=2*info["error"],
-                    inputs=inputs)
+        args = settings(row, key, inputs)
         for center, radius in DISKS:
             for method, size in (("disk", radius), ("center", 0)):
                 result = segmented(**args, coherence=(center.real, center.imag),
