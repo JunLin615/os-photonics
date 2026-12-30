@@ -558,3 +558,28 @@ M34 预测 M21、M43，比较时允许预测输入及被预测读数同时有误
 冻结的轴偏差未能让五行都维持 30° 训练误差水平。联合六项检查
 另允许每行重新选择复振幅，不属于材料谱预测。不能由此排除所有
 可能标定、认定晶体各向异性或声称统计显著。
+
+### Sensitivity to nonunique training offsets / 训练轴偏差不唯一时的外界
+
+This follow-up uses the same data after inspecting the holdout.
+It is a sensitivity analysis. Supply training (six entries per row),
+predictors ([M12,M34] only), axis_limit_deg, training_error and source
+to axis_bands or the module CLI. No held M21 or M43 enters the API.
+Use the same assumed absolute tolerance e on all entries. The positive
+ratio r=cos 2β / cos 2α must obey |y−rx|≤e(1+r) for every training pair
+(x,y)=(M12,M21) or (−M43,M34). Intersect these linear inequalities with
+the angle limit. A 1e−13 numerical guard expands e. Multiply held M12±e
+by this ratio interval, and −M34±e by its reciprocal, then expand
+each result by ±e to cover the observed targets. The bounds omit
+physicality and two measured elements. Falling inside is inconclusive.
+
+At the frozen training benchmark the ratio lies between 0.9980387171
+and 0.9980387173. Four held M21 observations remain outside even these
+outer bands. At a hypothetical 0.0008 two remain outside, at 0.00085
+none. M43 stays inside throughout. These exploratory tolerances do
+not estimate measurement error or establish a physical model.
+
+只给留出行的两个预测输入，不给目标读数。对所有满足训练约束的
+轴偏差取外界，原训练基准下仍有四个 M21 超界。这一结果依赖两端
+轴偏差跨波长、跨入射角保持不变。放宽容差后的变化是事后敏感性
+分析，不能把不再超界当作通过完整六项物理校验。

@@ -36,3 +36,19 @@ if __name__=="__main__":
     expected = [.001189928070,.001297208468,.000674641904,.000876543860,.001113478697]
     for row,value in zip(test["rows"],expected):
         assert abs(row["jones_entry"][1]-value)<2e-12
+
+    from os_photonics.partial_mueller import axis_bands
+    inputs = [[r[0],r[4]] for r in holdout]
+    q = dict(training=measured(30),predictors=inputs,source=source,axis_limit_deg=5.)
+    for eps,outside in [(error,[600,601,603,604]),(.0008,[600,604]),(.00085,[])]:
+        bands = axis_bands(**q,training_error=eps)
+        def missed(key,j):
+            return [i for i,(row,b) in enumerate(zip(holdout,bands["rows"]),600)
+                    if not b[key][0]<=row[j]<=b[key][1]]
+        assert missed("M21",1)==outside and not missed("M43",5)
+        print("Training-only bands",eps,bands["ratio"],outside)
+    assert axis_bands(**q,training_error=.0005)["status"]=="incompatible_training"
+    unconstrained = axis_bands(training=[[0.]*6],predictors=[[.5,-.5]],source="zero",
+                               axis_limit_deg=30.,training_error=0.)
+    for limits in unconstrained["rows"][0].values():
+        assert abs(limits[0]-.25)<1e-11 and abs(limits[1]-1)<1e-11

@@ -141,6 +141,41 @@ def _axis_witness(rows,direction,bound,lo,hi,pure=False):
     return dict(diagonal_entry=[max(0.,lo-1e-12),best["error"]+1e-12],witness=best)
 
 
+def axis_bands(*, training, predictors, source, axis_limit_deg, training_error):
+    """Predict observed M21,M43 intervals without using either target."""
+    from math import cos,radians
+    if (not isinstance(source,str) or not source.strip() or
+            type(axis_limit_deg) not in (int,float) or not 0<=axis_limit_deg<=44.9 or
+            type(training_error) not in (int,float) or not isfinite(training_error)
+            or training_error<0 or not 1<=len(training)<=4096 or not 1<=len(predictors)<=4096):
+        raise ValueError("use sourced training spectra, predictor pairs and fixed bounds")
+    for rows,n in ((training,6),(predictors,2)):
+        if any(len(row)!=n or not all(type(x) in (float,int) and isfinite(x)
+                                      for x in row) for row in rows):
+            raise ValueError("expected six training elements and two holdout predictors per row")
+    bound = cos(radians(2*axis_limit_deg))
+    low,high = bound,1/bound
+    info = dict(source=source,axis_limit_deg=axis_limit_deg,training_error=training_error)
+    error = training_error+1e-13
+    for a,b,c,d,e,f in training:
+        for x,y in ((a,b),(-f,e)):
+            # (x-error) r <= y+error and -(x+error) r <= error-y.
+            for slope,rhs in ((x-error,y+error),(-x-error,error-y)):
+                if slope>0:
+                    high = min(high,rhs/slope)
+                elif slope<0:
+                    low = max(low,rhs/slope)
+                elif rhs<0:
+                    return dict(info,status="incompatible_training")
+    if low>high:
+        return dict(info,status="incompatible_training")
+    def band(value,start,end):
+        limits = [(value+sign*error)*r for r in (start,end) for sign in (-1,1)]
+        return [min(limits)-error,max(limits)+error]
+    return dict(info,status="outer",ratio=[low,high],rows=[
+        dict(M21=band(a,low,high),M43=band(-e,1/high,1/low)) for a,e in predictors])
+
+
 def axis_holdout(*, spectra, source, frozen_deg, training_error):
     """Use two fixed frame offsets without refitting them on the holdout."""
     from math import cos, radians, sin
@@ -411,4 +446,6 @@ if __name__=="__main__":
     import sys
     data = json.load(sys.stdin)
     method = axis_holdout if "frozen_deg" in data else (axis_test if "spectra" in data else conversion)
+    if "predictors" in data:
+        method = axis_bands
     print(json.dumps(method(**data),allow_nan=False))
