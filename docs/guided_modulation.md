@@ -1941,3 +1941,51 @@ The three previously unresolved 600 mW cases remain so.
 球内周期解唯一，温差不超过 b/(1−g)。不含舍入、瞬态稳定性、深度离散
 及机械读出误差。合成算例 r 为 0.01 K，128 和 1024 段分别通过 7/9 和
 9/9，细分最大温差界为 0.000905 K，原 600 mW 三项仍未决。
+
+### Complex sideband bounds / 复侧带误差界
+
+`guided_sideband_bound.sideband_bound` combines the two preceding
+calculations. Use positive mass damping and signed integer orders.
+Let ε be the local temperature bound. A disk Jacobian over the real
+cycle enlarged by ε bounds the reflection change by ε times its
+absolute row sum. The periodic power change in each cell is bounded by
+its defect plus ε times the pump derivative row sum. Parseval then
+bounds RMS path error by the sum of those cell bounds times their
+maximum absolute path responses. Multiply by the vacuum wavenumber
+for a field coefficient bound since the probe is passive and
+|exp(ix)−exp(iy)| ≤ |x−y| on real phases.
+
+For harmonics above the supplied band, the film passes at most unit
+flux magnitude to the support. Indeed |cosh((1+i)t)| increases for t ≥ 0,
+and the contact plus support impedance has argument in [−π/2,0]
+while the film input admittance has argument in [0,π/2]. Both sector
+claims follow by multiplying diffusion by conjugate temperature and
+integrating by parts. Thus |1+ZY| ≥ 1 in the sheet flux formula.
+For support arguments a,b as above, integrate the thermal overlap
+using |sinh(as)| ≤ cosh(Re(a)s) and |cosh(a)| ≥ sinh(Re(a)).
+The result is bounded by coth(Re b)/(|a| Re a). Re b increases with
+frequency since its square is proportional to the squared damping
+divided by 1+sqrt(1+(damping/ω)²). Evaluate at the first omitted order.
+
+For phase strip half-width u, the real temperature series continued
+to complex phase stays within 2 Σ |T_m| cosh(mu) of DC, summing positive
+orders. The imaginary path magnitude uses sinh instead. Enclose the
+analytic reflection by disk transfer, requiring invertible denominators.
+For resulting field bound M the N-sample alias error at order k is
+at most 2M exp(−(N−|k|)u)/(1−exp(−Nu)) by contour shift and geometric
+summation. This extension is a mathematical bound on sampling error.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227030850).
+Run `python -I tests/guided_sideband_bound.py` and
+`python examples/guided_sideband_bound.py`. At 256 and 512 samples
+with u = 0.1, alias bounds meet 1% plus 1e−11 for both orders, 18/18
+each. Index, motion and total bounds each meet it for 18/18 first and
+0/18 second sidebands. This leaves second orders unresolved even where
+two sampled solutions agree. Three 600 mW cases still lack a local
+solution here. Excludes rounding, spatial errors and material uncertainty.
+
+温度界乘探针反射导数行和给出热光误差，功率误差经 Parseval 与全频有阻尼
+支承响应上界得到运动项。由复相位条带上的解析场模界及几何级数约束混叠。
+合成算例在 256、512 点各阶混叠均通过 18/18，热光、运动、总界各自对
+一阶通过 18/18、二阶 0/18。此处二阶未决，600 mW 原三项未决。不含
+舍入、空间误差和材料不确定度。
