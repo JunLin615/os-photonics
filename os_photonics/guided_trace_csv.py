@@ -8,7 +8,7 @@ from math import nextafter
 import re
 import sys
 
-from .guided_gate_fit import gate_fit, constant_fit
+from .guided_gate_fit import gate_fit, constant_fit, affine_fit
 from .guided_gate_rounding import _upper
 from .guided_trace_report import assess, example as trace_example
 
@@ -87,7 +87,7 @@ def evaluate(*, gates_csv, settings, source, split, **options):
     slope = Fraction(settings["gain"][1])*Fraction(settings["slew_W_s"])
     outer, inner = _budgets(rows, slope)
     result = assess(source=source, split=split, settings=dict(settings, readings=outer),
-                    constant_fallback=True, **options)
+                    constant_fallback=True, affine_fallback=True, **options)
     result["input"] = dict(settings=settings, gates_csv=gates_csv, source=source, split=split, **options)
     result["outer_readings"] = outer
     if result["status"] in ("inconsistent", "missing_dependency"):
@@ -100,6 +100,9 @@ def evaluate(*, gates_csv, settings, source, split, **options):
         steady = constant_fit(rows, gate["gain"], gate["offset_W"], end)
         if steady is not None:
             yield steady
+        line = affine_fit(rows, gate["gain"], gate["offset_W"], Fraction(gate["slew_W_s"]), end)
+        if line is not None:
+            yield line
         try:
             yield gate_fit(**gate, readings=inner, split=split)
         except ModuleNotFoundError as exc:

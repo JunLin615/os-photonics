@@ -26,7 +26,7 @@ def run():
     rows = parse(case["gates_csv"])
     assert constant_fit(rows, [1., 1.], [-.002, .002], F(1)) is None
     report = evaluate(**case)
-    if all(find_spec(pkg) is not None for pkg in ("flint", "scipy", "numpy")):
+    if find_spec("flint") is not None:
         assert report["compatibility"]["status"] == "witness"
     else:
         assert report["status"] == "missing_dependency"

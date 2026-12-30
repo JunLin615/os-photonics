@@ -16,7 +16,7 @@ def example():
 
 
 def assess(*, source, settings, split, radius_ppm=None, rounding=None, phase=False, index_micro=None,
-           constant_fallback=False):
+           constant_fallback=False, affine_fallback=False):
     """No exit claim unless one history has been independently rechecked."""
     if not isinstance(source, str) or not source.strip() or not isinstance(settings, dict):
         raise ValueError("provide provenance and gate settings")
@@ -28,6 +28,10 @@ def assess(*, source, settings, split, radius_ppm=None, rounding=None, phase=Fal
                   initial="film and support in [300,320] K at time zero",
                   scope="parsed gate inputs, no acquisition or material errors beyond supplied budgets",
                   physical_front_peak_K=None, limit_s=None)
+    if type(affine_fallback) is not bool:
+        raise ValueError("affine_fallback must be boolean")
+    if affine_fallback:
+        report["input"]["affine_fallback"] = True
     if type(constant_fallback) is not bool:
         raise ValueError("constant_fallback must be boolean")
     if constant_fallback:
@@ -55,12 +59,12 @@ def assess(*, source, settings, split, radius_ppm=None, rounding=None, phase=Fal
             report["outer_readings"] = outer
         settings = dict(settings, readings=outer)
     try:
-        fit = gate_fit(**gate, split=split, constant_fallback=constant_fallback)
+        fallback = dict(constant_fallback=constant_fallback, affine_fallback=affine_fallback)
+        fit = gate_fit(**gate, split=split, **fallback)
         if rounding is not None and fit["status"] == "inconsistent":
             # Contradictory nominal gates may become compatible. Feasibility
             # of the relaxation alone never provides a physical witness.
-            outer_fit = gate_fit(**dict(gate, readings=outer), split=split,
-                                 constant_fallback=constant_fallback)
+            outer_fit = gate_fit(**dict(gate, readings=outer), split=split, **fallback)
             if outer_fit["status"] == "inconsistent":
                 fit = outer_fit
             else:
