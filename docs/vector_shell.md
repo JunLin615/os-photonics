@@ -206,3 +206,35 @@ force_N 和 torque_vector_Nm 为光学坐标系的三分量合力与绕球心力
 另用旋转算符作用于出射球模验证。两种方法共用同一散射解，不能据此
 推断材料表面的局部载荷。四组合成例通过两半径、加密和 37° 旋转对照。
 三次扰动的横向分量在数值误差内与零相容，不判方向。
+
+## Rigid support loads / 刚体等效载荷
+
+For a rigid support choose at least three noncollinear attachment points.
+Call os_photonics.rigid_loads.distribute with force_N and torque_Nm
+about center_m in the optical frame, axes_bench as above, a source string
+and points_m already in bench coordinates. The transfer entry is ready
+for the Physics force contract. This method minimizes the sum of squared
+point forces subject to the specified resultant and moment. It moves the
+moment to the attachment centroid and scales lever arms by their RMS
+length before solving. Inspect condition, span_m and both residuals.
+Small arms can require large cancelling forces even for a good condition
+number. Use audit on the receiving nodal loads to reject missing or
+ambiguous samples and compare work for three unit translations and three
+unit rotations. Check error components at both the centre and bench origin.
+
+Use this representation for rigid motion only. Self-equilibrated loads
+can change strain without changing any of the six work tests. A deformable
+support requires independent evidence for the physical load distribution.
+
+Run `python -I tests/rigid_loads.py` and, with the same pinned Physics
+as above, `python examples/shell_loads.py`.
+[Fixed transfer](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224987030).
+A translated 37° frame, four synthetic angular profiles and two support
+layouts give eight transfers. The largest component errors were below
+3.12e−36 N and 1.36e−41 N m. Removing one patch failed coverage as expected.
+These are mapping residuals, independent of optical prediction error.
+
+把光学坐标系下绕球心的力矩和总力映射到至少三个不共线的台架点。
+最小平方范数解保持刚体平移和转动的虚功。需检查支承跨度、条件数、
+漏映射和双原点力矩误差。八组合成传递通过，移除一个接收面后检测到
+遗漏。等效点力不能用于预测柔性变形或局部应力。
