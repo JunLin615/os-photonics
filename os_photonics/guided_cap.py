@@ -4,12 +4,15 @@ from .film_loads import _finite
 
 
 def cap_response(*, support_argument, support_resistance, lateral_per_m2, omega, thickness_m,
-                 conductivity_W_mK, capacity_J_m3K, contact_m2K_W, slices=None, source_depth_m=0.):
+                 conductivity_W_mK, capacity_J_m3K, contact_m2K_W, slices=None, source_depth_m=0.,
+                 source_fractions=None):
     """Return per-incident-flux thermal responses of lateral cosine orders.
 
     support_argument is the complex diffusion wavenumber times height,
     support_resistance the support height divided by conductivity.
     The heat sheet lies source_depth_m inward from the exposed face.
+    Alternatively source_fractions gives fractions of total heat in equal
+    thickness cells from the exposed face, each with uniform generation.
     Optional slice means are yielded from the exposed side inward.
     """
     import numpy as np
@@ -32,6 +35,15 @@ def cap_response(*, support_argument, support_resistance, lateral_per_m2, omega,
     base = z+contact_m2K_W
     resistance = thickness_m/conductivity_W_mK
     b = thickness_m*np.sqrt(lateral+1j*omega*capacity_J_m3K/conductivity_W_mK)
+    if slices is not None and (type(slices) is not int or slices < 1):
+        raise ValueError("need a positive integer number of thermal slices")
+    if source_fractions is not None:
+        if (source_depth_m != 0. or not isinstance(source_fractions, (tuple, list))
+                or not all(_finite(p) and p >= 0 for p in source_fractions)
+                or abs(sum(source_fractions)-1) > 1e-12):
+            raise ValueError("supply normalized cell powers without a buried sheet")
+        return _volume(z, base, resistance, b, slices, source_fractions, tanhc)
+
     # Use homogeneous solutions scaled by the growing exponential
     # from the contact (left) and the insulated face (right).
     def scaled_sinhc(v):
@@ -69,7 +81,57 @@ def cap_response(*, support_argument, support_resistance, lateral_per_m2, omega,
     if not all(np.isfinite(x).all() for x in result.values()):
         raise ValueError("nonfinite cap response")
     if slices is not None:
-        if type(slices) is not int or slices < 1:
-            raise ValueError("need a positive integer number of thermal slices")
         result["slices_m2K_W"] = (cell((i-1)/slices, i/slices) for i in range(slices, 0, -1))
+    return result
+
+
+def _volume(z, base, resistance, b, slices, powers, tanhc):
+    """Condense from the support outward, recover fluxes from the insulated face."""
+    import numpy as np
+
+    count, layers = len(powers), slices or 1
+    # Union of both depth partitions in integer ticks, including non-nested grids.
+    ticks = sorted(set(range(0, count*layers+1, count)) | set(range(0, count*layers+1, layers)))
+
+    def factors(width):
+        x, r = b*width, resistance*width
+        decay = np.exp(-x)
+        sech = 2*decay/(1+decay**2)
+        t, half = tanhc(x), tanhc(x/2)
+        # Mean of the zero-Dirichlet particular solution, in units of p*r.
+        small = abs(x) < .01
+        m = np.divide(1-half, x*x, out=np.zeros_like(x), where=~small)
+        u = np.where(small, x*x, 0.)
+        return sech, t, x*x*t/r, half, r, np.where(small, 1/12-u/120+17*u*u/20160, m)
+
+    impedance, offset = base, 0.
+    history = []
+    cache = {}
+    for lo, hi in reversed(list(zip(ticks, ticks[1:]))):
+        span = hi-lo
+        if span not in cache:
+            cache[span] = factors(span/(count*layers))
+        sech, t, g, half, r, _ = cache[span]
+        p = powers[lo//layers]*span/layers
+        # T = impedance*q + offset at each cut, q positive toward support.
+        den = 1+g*impedance
+        history.append((lo//count, span, p, impedance, offset))
+        offset = (sech*offset+p*t*(impedance+r*half/2))/den
+        impedance = (impedance+r*t)/den
+
+    top = temp = offset
+    flux = 0.
+    means = [0.]*layers
+    for j, span, p, impedance, offset in reversed(history):
+        sech, t, g, half, r, m = cache[span]
+        flux = (sech*flux+p*t-g*offset)/(1+g*impedance)
+        bottom = impedance*flux+offset
+        means[j] = means[j]+(span/count)*((temp+bottom)*half/2+p*r*m)
+        temp = bottom
+    result = dict(flux_ratio=flux, mean_m2K_W=sum(means)/layers,
+                  top_m2K_W=top, support_m2K_W=z*flux)
+    if not all(np.isfinite(x).all() for x in (*result.values(), *means)):
+        raise ValueError("nonfinite volume response")
+    if slices is not None:
+        result["slices_m2K_W"] = iter(means)
     return result
