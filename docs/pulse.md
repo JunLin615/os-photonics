@@ -207,7 +207,7 @@ The ordinary output still refers to the single stack angle at x=0.
 The separate fan result describes the **same incident pulse energy**
 distributed coherently over distinct, mutually orthogonal power ports.
 Do not add the two results. Supply positive relative power weights and
-signed external angles fixed across frequency. For each frequency,
+signed external angles fixed across frequency (or fixed transverse wave numbers below). For each frequency,
 project onto a copy of the input angular mode at the exit translated
 by x_nm along the interface. The resulting multiplier is the weighted
 mean of t exp(i kx x), using each direction's power-normalized
@@ -236,3 +236,35 @@ of the energy. Its gate receives approximately 7.002e−16 J/m.
 各方向先乘横向相位再相干相加。顶层保留固定 x 的单角度对照，两组结果不能相加。
 真空例中主峰由 5 fs 移到 20 fs，正入射分量在 10 fs 到达。未被接收的
 3/8 能量仍在透射侧。合成例未模拟有限孔径和真实探测器。
+
+### Fixed transverse wave number / 固定横向波数
+
+```python
+# Reuse q from the translated mode example
+q["stack"] = dict(substrate_n=1,polarization="s")
+q["fan"] = dict(source="synthetic ±1", x_nm=250,
+                rays=[dict(kx_rad_um=j*2*pi,weight=1) for j in (-1,1)])
+print(solve(q)["result"]["fan"]["status"])
+```
+
+Each direction takes exactly one of angle_deg or kx_rad_um. In the
+latter case sin(angle) = kx λ/(2π n_inc) with vacuum wavelength in µm.
+Both ports must propagate. Angles closer than 1e−10 degrees in any bin
+are rejected as unresolved duplicates. There is no cutoff extrapolation.
+
+These imposed modes have the directions of opposite first orders of a
+1 µm period at normal incidence in vacuum. Their powers are prescribed,
+with no grating efficiency calculation. At x = 250 nm the translation
+phases are ±π/2 throughout the spectrum. The matched output vanishes.
+At 251 nm the fraction is sin²(2π/1000). If the center-frequency angles
+are incorrectly used in every bin, the nominal null leaks **3.55665%**
+of incident energy for this uniform comb.
+
+Fan status dark_or_unresolved flags received energies at most 1e−24
+of total transmitted energy. Treat peak times and gate readings there
+as unresolved. The threshold is a numerical warning only. Larger results
+can also be sensitive to phase and angular errors.
+
+固定横向波数时，每个频点按入射介质色散换算方向。两束合成一级光在四分之一周期
+位置相消。冻结为中心频点方向会误报约 3.56% 的能量。暗端的峰值时间和快门
+读数不具备可解释的精度。这里没有计算光栅本身的效率。

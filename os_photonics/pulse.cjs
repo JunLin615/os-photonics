@@ -127,8 +127,9 @@ function projectFan(spec,stack,bins,amplitudes,channel) {
   if(typeof source!=="string"||!source.trim()||!Number.isFinite(x_nm)||
      !Array.isArray(rays)||!rays.length||rays.length>64||
      bins.length*rays.length*Math.max(1,stack.layers?.length??0)>16384||
-     rays.some(r=>!Number.isFinite(r?.angle_deg)||Math.abs(r.angle_deg)>=90||!positive(r.weight))||
-     new Set(rays.map(r=>r.angle_deg)).size!==rays.length)
+     rays.some(r=>!positive(r?.weight)||!(r.angle_deg===undefined?
+       Number.isFinite(r.kx_rad_um):r.kx_rad_um===undefined&&
+       Number.isFinite(r.angle_deg)&&Math.abs(r.angle_deg)<90)))
     throw Error("provide a sourced bounded fan of distinct directions and positive power weights");
   const norm=sum(rays.map(r=>r.weight));
   if(!positive(norm))throw Error("unresolved angular weights");
@@ -137,9 +138,20 @@ function projectFan(spec,stack,bins,amplitudes,channel) {
   let reflected_J_m=0, transmitted_J_m=0, orthogonal_J_m=0;
   for(const [k,{wavelength_nm}] of bins.entries()){
     const energy=abs2(amplitudes[k]);
-    const fields=rays.map(({angle_deg},i)=>{
+    const ni=require("./materials.cjs").indexAt(stack.incident_n??1,wavelength_nm)[0];
+    const directions=rays.map(({angle_deg,kx_rad_um})=>{
+      if(angle_deg!==undefined)return angle_deg;
+      const sine=kx_rad_um*wavelength_nm/(1000*tau*ni);
+      if(!(Math.abs(sine)<1))throw Error("nonpropagating angular input");
+      return Math.asin(sine)*180/Math.PI;
+    });
+    const ordered=directions.slice().sort((a,b)=>a-b);
+    if(ordered.some((x,i)=>i&&x-ordered[i-1]<1e-10))
+      throw Error("unresolved duplicate angular ports");
+    const fields=directions.map((angle_deg,i)=>{
       const p=filmports({...stack,wavelength_nm,angle_deg});
-      const phase=tau*p.kx_over_k0*x_nm/wavelength_nm;
+      const phase=rays[i].kx_rad_um===undefined?tau*p.kx_over_k0*x_nm/wavelength_nm:
+        rays[i].kx_rad_um*(x_nm/1000);
       if(!(Math.abs(phase)<1e8))throw Error("unresolved lateral phase");
       const e=energy*weights[i];
       reflected_J_m+=e*abs2(p.S[0][0]);
@@ -157,6 +169,7 @@ function projectFan(spec,stack,bins,amplitudes,channel) {
   const balance_error_J_m=sum(amplitudes.map(abs2))-reflected_J_m-transmitted_J_m-sum(layer_J_m);
   const projection_error_J_m=transmitted_J_m-received.energy_J_m-orthogonal_J_m;
   if(!Number.isFinite(balance_error_J_m+projection_error_J_m))throw Error("unresolved angular energies");
-  return {source,rays,x_nm,weights,received,orthogonal_J_m,reflected_J_m,transmitted_J_m,
+  const status=received.energy_J_m<=1e-24*transmitted_J_m?"dark_or_unresolved":"sampled";
+  return {source,rays,x_nm,weights,status,received,orthogonal_J_m,reflected_J_m,transmitted_J_m,
     layer_J_m,balance_error_J_m,projection_error_J_m};
 }
