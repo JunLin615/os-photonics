@@ -20,8 +20,8 @@ def expanded(gate, *, center_ns, width_ns, reading_uW, shift=False):
     """Use additive errors, or narrower surrogate gates with explicit center shifts."""
     if any(type(x) is not int or x < 0 for x in (center_ns, width_ns, reading_uW)):
         raise ValueError("supply nonnegative integer rounding radii")
-    if type(shift) is not bool:
-        raise ValueError("shift must be boolean")
+    if type(shift) is not bool and shift != "center":
+        raise ValueError("choose boolean shift or center")
     rows = _readings(**gate)
     center, width = Fraction(center_ns, 10**9), Fraction(width_ns, 10**9)
     slope = Fraction(gate["gain"][1])*Fraction(gate["slew_W_s"])
@@ -31,7 +31,10 @@ def expanded(gate, *, center_ns, width_ns, reading_uW, shift=False):
             raise ValueError("rounded widths must stay positive")
         row = list(original)
         distance = center+width/4
-        if shift:
+        if shift == "center":
+            row[2] = _upper(j+center)
+            distance = width/4
+        elif shift:
             if w <= 2*center:
                 raise ValueError("not enough width for the narrower proxy")
             row[1] = _upper(w-2*center)

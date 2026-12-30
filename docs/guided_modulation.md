@@ -6694,3 +6694,28 @@ widths, P at 1, N at ±2, t=4, a=1). At P center 1/8 it did reverse.
 重叠长 h、负门宽 v 时正部积分项至多增加 ah²/v，不超过 ad。
 5400 个有理直接积分对照通过。破坏次序后，初试正门中心 1 未反转，
 改为 1/8 得到严格反例，两个对照均保留。
+
+### Explicit center rounding / 中心舍入直接计时
+
+[Protocol 13N](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8235858952).
+Use `"signed":"ordered"` in settings and `"shift":"center"` in rounding.
+Run `python -I tests/guided_ordered_trace.py` and pipe the 13K output
+to `python -I examples/guided_round_shift.py --ordered`. Keep nominal
+widths and add center radii to jitter. Only the width radii divided by
+four need transfer into the reading error via maximum gain and slew.
+Apply 13M to eligible pairs before the continuous weight optimization
+in 13K. Keep earlier pairwise bounds on these same proxy inputs.
+
+For unit-width gates the shifted tent witness attains the last-quarter
+power floor at both tested ordered shifts. At .04 F0 with six shutters,
+500 ns and 500 µW, the comparison improves to 20.04327 K, excluding
+confinement where the additive and narrow proxies stayed unresolved.
+The held 600 and 1000 remain unresolved. No measured instrument budget
+or physical temperature above the validity interval is inferred.
+
+在 settings 中设 signed 为 ordered，在 rounding 中设 shift 为
+center。门宽保持标称，中心舍入全入抖动，仅将宽度半宽的四分之一
+按最大增益及斜率折算。符合 13M 的门对使用完整抖动与连续权重。
+平移折线达到两个有序工况的末段下界。.04 F0 六门，500 ns 与
+500 µW 的温升比较提高至 20.04327 K，可排除温区保持。此前
+加性和窄门结果仍未决，留出 600、1000 在新方法下也未决。

@@ -110,7 +110,7 @@ def robust_pairs(rows, gain_max, offset_max, slew):
                 yield ends, away, a, floor-slew*((1+a)*dp+a*dn)
 
 
-def joint_pairs(rows, gain_max, offset_max, slew):
+def joint_pairs(rows, gain_max, offset_max, slew, *, ordered_only=False):
     """Continuous weights chosen separately for each possible disjoint shift."""
     if not slew:
         return
@@ -121,7 +121,14 @@ def joint_pairs(rows, gain_max, offset_max, slew):
         for positive, negative in ((left, right), (right, left)):
             x, w, _, y, e = positive
             b, _, _, z, f = negative
-            ends, away, dp, dn = corners(positive[:3], negative[:3])
+            if ordered_only:
+                shifts = ordered_shifts(positive[:3], negative[:3])
+                if shifts is None or abs(x-b) >= (w+negative[1])/2+positive[2]+negative[2]:
+                    continue
+                ends, away = shifts
+                dp = dn = Fraction(0)
+            else:
+                ends, away, dp, dn = corners(positive[:3], negative[:3])
             direction = 1 if x > b else -1
             lo, hi = (end[0] for end in ends)
             # r = direction*(actual center - origin)/w.
