@@ -73,7 +73,7 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,
   let port,probe
   if(receiver!==undefined){
     if(!receiver||typeof receiver.source!=='string'||!receiver.source.trim()||
-       !Object.keys(receiver).every(key=>['source','focus_nm','na','charge','basis'].includes(key)))
+       !Object.keys(receiver).every(key=>['source','focus_nm','na','charge','basis','scan'].includes(key)))
       throw Error("Use labeled receiver pupil with shared angular sampling")
     port={focus_nm:[0,0,0],charge:0,...receiver}
     probe=pupilField(port,false)
@@ -137,6 +137,21 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,
     const watts=power_W*Math.hypot(...amplitude)**2
     if(!Number.isFinite(watts))throw Error("Unresolved receive power")
     result.receiver={...port,amplitude,power_W:watts,incident_norm_error:probe.incident_norm-1}
+    if(port.scan!==undefined){
+      if(!Array.isArray(port.scan?.half_span_nm))throw Error("Expected receive scan span")
+      const terms=probe.points.map(({u,A,weight_sr})=>{
+        const sum=unit()
+        for(const m of moments)accumulate(sum,m.moment_nm3,k*dot(u,m.center_nm),k*k/lambda)
+        let x=0,y=0
+        for(let j=0;j<3;j++){
+          const [a,b]=A[j],[c,d]=sum[j]
+          x-=weight_sr*(a*d+b*c)
+          y+=weight_sr*(a*c-b*d)
+        }
+        return [x,y,-k*dot(u,port.scan.half_span_nm)]
+      })
+      result.receiver.scan=require('./receivescan.cjs')(port.scan,terms,power_W)
+    }
   }
   return raw?{out,result}:result
 }

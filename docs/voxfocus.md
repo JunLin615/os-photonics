@@ -121,3 +121,25 @@ host. It does not include detector backaction.
 
 接收模式为第二个入射瞳的时间反演。交换照明和接收后，单模复振幅应
 保持一致，但后半球总功率可明显改变。示例还独立积分远场矢量复核相位。
+
+### Continuous receiver alignment
+
+Add `"scan":{"half_span_nm":[300,0,0],"atol_W":1e-15,"max_intervals":256}`
+inside receiver. Only its focus moves by t times the signed vector for
+−1 ≤ t ≤ 1. The sample, driving beam and induced moments stay fixed.
+Each pupil contribution c acquires exp(iβt), β = −k u·half_span.
+Expanding the squared modulus gives a power second derivative bounded by
+2 P Σ|c| Σ|c|(β−mean)² with magnitude-weighted mean β.
+Each chord over length h therefore encloses the curve within M h²/8
+for that curvature bound M. Bisect the largest outstanding gap.
+The two extrema return watt brackets with complex witnesses.
+`bounded_grid` means both gaps meet tolerance for this angular grid.
+`unresolved` keeps the brackets at exhaustion (default 256 intervals,
+at most 2048 and two million node-interval pairs). No roundoff,
+angular or voxel discretization error is included.
+
+合成双单元对照见 tests/smoke.py 的 reciprocity_controls。
+接收焦点沿 x 平移 ±300 nm，10×20 和 16×32 角网格都在
+t≈0.576 得到约 74.995 pW 的内部峰值。中心只有 26.404 pW。
+另在峰值处重新构建接收光瞳对照复振幅。此界仅约束离散角谱的位置搜索，
+不包含镜头误差、波前标定或真实仪器性能。
