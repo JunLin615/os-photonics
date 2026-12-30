@@ -45,7 +45,7 @@ def independent():
                     print(R,n,g,L,delta<=out["amplitude"]+1e-12,delta,out["amplitude"])
 
 
-def challenge(blind=False,prefix=False):
+def monitored():
     ratio = 1j*(1+.0003*np.exp(.61j))
     anchor = .87*np.exp(-.15j)
     for args,radius,g,N,tag,name,x,force,ready,rng in cases(True,True,True,ratio):
@@ -66,6 +66,11 @@ def challenge(blind=False,prefix=False):
         drive = dict(forward=frame(anchor),reverse=frame(anchor*ratio),source="synthetic drive",
                      matched=True,stationary=True,ideal_steps=True,independent_poisson=True,
                      transfer=1e-6)
+        yield args,drive,ratio,radius,g,N,tag,name,x,force,ready
+
+
+def challenge(blind=False,prefix=False):
+    for args,drive,ratio,radius,g,N,tag,name,x,force,ready in monitored():
         if blind:
             envelope(args,drive,ratio,radius,g,N,tag,name,force,ready,prefix)
             continue

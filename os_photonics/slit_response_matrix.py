@@ -63,14 +63,17 @@ def _operator(angles,half_deg,motion,order,/,*,edges,weights,radius=None,bin_err
     else:
         if bin_errors is None or energy_upper is None:
             raise ValueError("require both bin errors and energy")
-        residuals = [_energy(edges,row,bin_errors,energy_upper) for row in weights]
+        caps = energy_upper if isinstance(energy_upper,list) else [energy_upper]*len(weights)
+        if len(caps)!=len(weights):
+            raise ValueError("expected one energy bound per angle")
+        residuals = [_energy(edges,row,bin_errors,upper) for row,upper in zip(weights,caps)]
         energy = max(residuals)
         if min(residuals)<0:
             raise ValueError("bin means exceed total energy")
         # For Lipschitz f, Var(f(X)) <= Lip² Var(X) by independent copies.
         variance = fsum((b-a)**3/24 for a,b in zip(edges,edges[1:]))
         errors = [fsum(bin_errors)+sqrt(energy*variance)*radians(m*half_deg) for m in range(n)]
-        mass = sqrt(energy_upper)
+        mass = sqrt(max(caps))
     def entry(t,row,m):
         total = 0j
         for a,b,w in zip(edges,edges[1:],row):
@@ -147,7 +150,8 @@ def common_cost(response,angles,half_deg,terms,growth,calibration,pointing,diffe
     edges = response["edges"]
     errors = response["bin_errors"]
     weights = response["weights"][0]
-    residual = _energy(edges,weights,errors,response["energy_upper"])
+    cap = response["energy_upper"]
+    residual = _energy(edges,weights,errors,min(cap) if isinstance(cap,list) else cap)
     # The same response error multiplies Q(x) = sum_i w_i F_i(x).
     # Reduce Q to sine and cosine harmonics before bounding its derivative.
     n = len(calibration["mode_errors"])
@@ -204,8 +208,9 @@ def _pointing(angles,terms,growth,calibration,edges,weights,h,common,individual)
 
 
 def calibrate_pixels(*,source,edges,pilots,alpha,ideal_steps,stationary,
-                     independent_poisson,matched,flat_bins,pilot_margin=0.):
-    """Independent four-step calibration per angle, polarization and flat bin."""
+                     independent_poisson,matched,flat_bins,pilot_margin=0.,pool_energy=False):
+    """Per-angle and polarization calibration, with flat bins or local energy."""
+    from .slit_energy import monitor
     from .slit_reference import _disk
     bins = len(edges)-1
     n = len(pilots)
@@ -217,18 +222,47 @@ def calibrate_pixels(*,source,edges,pilots,alpha,ideal_steps,stationary,
     if (not 0<=_real(angles[0]) or not _real(angles[-1])<=180
             or any(_real(a)>=_real(b) for a,b in zip(angles,angles[1:]))):
         raise ValueError("expected ordered polar calibration angles")
-    if not all(v is True for v in (ideal_steps,stationary,independent_poisson,matched,flat_bins)):
-        return dict(status="unresolved",reason="need matched, flat, ideal independent calibration")
-    risk = alpha/(4*n*bins)
+    if type(flat_bins) is not bool or type(pool_energy) is not bool:
+        raise ValueError("expected boolean pixel model choices")
+    if not all(v is True for v in (ideal_steps,stationary,independent_poisson,matched)):
+        return dict(status="unresolved",reason="need matched ideal independent calibration")
+    keys = {"angle_deg","S1","S2"}
+    if not flat_bins:
+        keys.update(("S1_power","S2_power"))
+        if any(not keys<=set(row) for row in pilots):
+            return dict(status="unresolved",reason="nonflat pixels need matched power")
+    risk = alpha/(4*n*(bins+int(not flat_bins)))
+    if risk<1e-12:
+        raise ValueError("insufficient pixel risk allocation")
+    energy = {}
     response = dict(angles=angles)
     for channel in ("S1","S2"):
         weights = []
         radius = 0.
+        errors = [0.]*bins
+        energy[channel] = []
         for row in pilots:
-            if set(row)!={"angle_deg","S1","S2"} or len(row[channel])!=bins:
+            if set(row)!=keys or len(row[channel])!=bins:
                 raise ValueError("expected a pilot for every angle, channel and bin")
             disks = [_disk(frame,risk,source) for frame in row[channel]]
             weights.append([[z.real,z.imag] for z,e in disks])
             radius = max(radius,fsum(e+pilot_margin for z,e in disks))
-        response[channel] = dict(edges=edges,weights=weights,radius=radius)
-    return dict(status="bounded",source=source,alpha=alpha,response=response)
+            if not flat_bins:
+                meter = monitor(**row[channel+"_power"],risk=risk)
+                if meter["status"]!="bounded":
+                    return meter
+                energy[channel].append(meter["energy"])
+                local = [e+pilot_margin for z,e in disks]
+                if _energy(edges,weights[-1],local,meter["energy"][1])<0:
+                    return dict(status="incompatible",reason="pixel means exceed measured power")
+                errors = [max(x,y) for x,y in zip(errors,local)]
+        if flat_bins:
+            response[channel] = dict(edges=edges,weights=weights,radius=radius)
+        else:
+            caps = [hi for lo,hi in energy[channel]]
+            response[channel] = dict(edges=edges,weights=weights,bin_errors=errors,
+                                     energy_upper=max(caps) if pool_energy else caps)
+    result = dict(status="bounded",source=source,alpha=alpha,response=response)
+    if not flat_bins:
+        result["energy"] = energy
+    return result
