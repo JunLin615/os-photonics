@@ -1257,3 +1257,43 @@ still resolves none.
 独立标定 b 误差 ±0.001，原三通道双向高档各判定 256/256，
 低档分别 128 和 108。原无方向界仍全未决。六通道同预算对照
 使用另一组计数，未将两套区间联合收紧。
+
+### Opposite signs in a moment box / 矩区间内的反号证据
+
+Run the following after installation with python-flint, NumPy and
+SciPy. Keep the first output as input to the second.
+
+```sh
+python -I benchmarks/line_dual.py > sides.jsonl
+python -I benchmarks/line_witness.py < sides.jsonl > alternatives.jsonl
+```
+
+For the [registered search](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8233456905),
+each unresolved low frame supplies a box for the three incident
+moments and a pair of known target signs. At the true signed bias,
+minimize each projected force times its true sign over nonnegative
+weights on the same band. The grid contains multiples of 0.01, the
+two interior points and ±0.001. The LP uses an inward 10⁻⁸ margin
+only to propose candidates. `os_photonics.line_witness.certify`
+accepts relative positive masses, rational or decimal normalized
+positions, the limits dictionary and a matching line_monitor basis.
+It checks normalized moments against the original box and integrates
+each conditional polynomial with Arb Gauss-Legendre weights by Clenshaw
+evaluation, adding the uniform force remainder. A reversal requires at
+least one opposite force beyond the original 10⁻²⁸ N floor.
+
+This demonstrates ambiguity after reduction to three marginal intervals.
+The witness need not reproduce the raw Poisson likelihood or the same
+nuisance calibrations. A failed search on a finite grid cannot establish
+uniqueness. Run `python -I tests/line_witness.py` for an analytic check.
+
+对未决低计数帧，在原三矩区间内寻找另一组入射权重。线性规划只提名，
+用原区间和含余项的独立求积复核。若反号成立，说明压缩为矩区间后
+存在歧义，未要求原计数似然相同。有限网格未找到反例不能推断唯一。
+
+Of 512 low frames, 236 already resolved. Of the remaining 276, all 552
+candidate spectra passed the moment checks. At least one reversed a
+force in 248 frames (128 positive-bias, 120 negative-bias). The other
+28 negative-bias searches remain unresolved.
+低档未决 276 帧中，248 帧有反号证据，余下 28 帧均属负偏置，
+尚未找到反例。此处仅对矩区间模型下结论。
