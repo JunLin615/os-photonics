@@ -403,3 +403,24 @@ convergence independently.
 
 仅调整光学积分点，单元内材料体积及其质心保持不变。六次矩残差
 不能作为电磁场或合力误差上界。142 nm 的反号例子仍未消除。
+
+### Isolating source sampling / 分离辐射源积分误差
+
+Run `python examples/sphere_momentum.py` and inspect Sphere source split.
+At the same adjusted sites replace the solved fields by analytic sphere
+internal E. In vacuum sum k²/(4π) times (n²−1) E ΔV exp(−ik u·r) and
+remove the component along unit observation direction u. Integrate
+u_z times squared norm using 8 × 16 and 12 × 24 polar and azimuthal
+nodes. An independent two-source test with relative phase i and kΔz=1
+gives 2π times the integral of μ(1+μ²)sin μ on [−1,1].
+
+Report the two scattered first moments, multipole reference and solved
+(extinction difference, scattered moment) in nm², then the sampled
+force, sampled minus multipole force and solved minus sampled force
+in N. This last difference includes the field model at fixed sites.
+Neither difference is a bound. Angular refinement checks radiation
+integration alone. The total error can be small through cancellation.
+
+在同一组光学积分点用球内解析场替换求解场，重新积分散射轴向一阶矩。
+前一差值反映固定解析场下的体积分误差，后一差值包含离散场的变化。
+两项可能抵消。角度加密不检验源体积分或场方程精度。
