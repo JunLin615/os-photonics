@@ -394,6 +394,38 @@ function firstDefect(rows,particles,coefficients,kd,rhs,apply,solve) {
   return result
 }
 
+// The interaction is complex symmetric in moment coordinates. For
+// dJ = Re(g† dP), P = 4π moment_nm3, drive the same system by conj(g).
+function indexGradient(rows,particles,cells,moments,solve){
+  check(Array.isArray(rows)&&rows.length===particles.length,'Expected one polarization gradient per site')
+  const map=new Map()
+  for(const {ijk,gradient} of rows){
+    check(vector(ijk)&&ijk.every(Number.isSafeInteger)&&Array.isArray(gradient)&&gradient.length===3&&
+      gradient.every(z=>Array.isArray(z)&&z.length===2&&z.every(Number.isFinite)),
+      'Invalid polarization gradient')
+    map.set(ijk.join(','),gradient)
+  }
+  const drive=new Float64Array(6*particles.length)
+  particles.forEach(({ijk},i)=>{
+    const row=map.get(ijk.join(','))
+    check(row,'Missing or duplicate gradient site')
+    row.forEach((v,j)=>drive.set(conj(v),6*i+2*j))
+  })
+  const {x,...report}=solve(drive)
+  if(report.status==='converged'){
+    report.sites=particles.map(({ijk,internal},i)=>{
+      const reverse=array(3,j=>mul(internal,[x[6*i+2*j],x[6*i+2*j+1]]))
+      const forward=moments[i].material_field
+      const n=cells[i].n
+      const value=scale(mul(Number.isFinite(n)?[n,0]:n,forward.reduce((s,v,j)=>add(s,mul(v,reverse[j])),[0,0])),
+                        2*moments[i].material_volume_nm3)
+      check(value.every(Number.isFinite),'Nonfinite index derivative')
+      return {ijk,d_real:value[0],d_imag:-value[1]}
+    })
+  }
+  return report
+}
+
 // Hold geometry and incidence fixed. In material-field coordinates the
 // diagonal is 1+(1-i radiation)(epsilon-1)/3. Its contrast derivative
 // and the interaction of the lower-order polarization are both sources.
@@ -458,13 +490,15 @@ module.exports.focus = (input,drive)=>voxeliter(input,drive)
 module.exports.quadrature = quadrature
 function voxeliter({
   wavelength_nm,pitch_nm,cells,origin_nm,sphere,counter,force_irradiance_W_m2:I,interaction='pairs',background_n=1,pair_cache_bytes=0,
-  index_series,defect_probe,direction=[0,0,1],polarization=[1,0,0],polar_nodes=12,azimuth_nodes=24,fields=false,
+  index_series,index_gradient,defect_probe,direction=[0,0,1],polarization=[1,0,0],polar_nodes=12,azimuth_nodes=24,fields=false,
   rtol=1e-10,balance_rtol=1e-7,max_iterations=80,restart=12,max_cells=256
 },drive) {
   check(['pairs','fft'].includes(interaction)&&!(interaction==='fft'&&sphere!==undefined),
     'FFT requires explicit cubic cells, use pairs for shifted sphere sites')
   if(index_series!==undefined)check(sphere&&index_series&&!drive,
     'Index expansion requires plane-wave sphere sites')
+  if(index_gradient!==undefined)check(sphere&&!drive&&background_n===1,
+    'Index gradient requires a plane-wave sphere in vacuum')
   let geometry
   if (sphere!==undefined) {
     check(sphere&&cells===undefined&&pitch_nm===undefined&&origin_nm===undefined,
@@ -651,6 +685,10 @@ function voxeliter({
       'Unresolved sphere absorption integral')
     Object.assign(geometry,{integrated_absorption_nm2:integrated,
       integration_error_nm2:integrated-absorption_nm2,cell_l1_error_nm2})
+  }
+  if(index_gradient!==undefined){
+    summary.index_gradient=indexGradient(index_gradient,particles,cells,moments,
+      b=>gmres(apply,b,rtol,max_iterations,restart))
   }
   if(index_series!==undefined){
     summary.index_series=indexSeries(index_series,particles,cells,background_n,kd,volume,
