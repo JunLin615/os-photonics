@@ -25,14 +25,14 @@ Choose [anisotropic](anisotropic.md) for normal incidence with n_u,n_v
 or [oblique](oblique.md) for n_o,n_e and a 3D axis. Use side R or T.
 All indices accept [materials](materials.md) constants, sourced tables
 or analytic models. Exterior indices default to one and must be real
-and positive throughout the stencil. sources lists the entrance and exit
+and positive throughout the stencil except for the absorbing load below. sources lists the entrance and exit
 sources, then each layer in index_keys order. Keep original material
 parameters and validity ranges alongside results.
 
 正入射平面主轴选 [anisotropic](anisotropic.md) 的 n_u,n_v，三维轴向
 选 [oblique](oblique.md) 的 n_o,n_e。side 选择 R 或 T。各折射率都可
 使用 [materials](materials.md) 常数、附来源的表格或解析模型。外介质
-默认折射率为 1，在全部采样点均须为正实数。sources 依次记录入口、
+默认折射率为 1，传播端口在全部采样点均须为正实数，反射侧可按下文使用有损负载。sources 依次记录入口、
 出口和各层按 index_keys 排列的来源。另行保留材料参数及有效范围。
 
 Hold the incident angle fixed as angular frequency ω varies. Use exp(−iωt),
@@ -161,3 +161,24 @@ print(solve(case)["result"]["delay_extrema_fs"])
 透射相位对角频率的导数为 (1+n²)d/(2c)，对应约 2.001385 和 3.252250 fs。
 [脉冲测试](../tests/polarpulse.cjs) 对两个入射态分别用有限带宽包络质心复核。
 该解析式仅用于当前无色散共振点。
+
+### Dispersive absorbing substrate
+
+```sh
+echo '{"task":"pmd","solver":"oblique","wavelength_nm":600,"side":"R","relative_step":0.00001,"substrate_n":{"model":"lorentz","source":"synthetic","valid_nm":[500,700],"epsilon_inf":2,"terms":[[0.3,600,0.2]]}}' | python -m os_photonics
+```
+
+For oblique reflection only, a sourced index table or analytic model
+may have positive extinction throughout the stencil. Each sample then
+reports substrate_n as [n,k] and exit_q2 as null. A transition between
+absorbing and lossless samples stops the estimate (load_transition or
+material_knot). The returning beam propagates in the real incident medium.
+This is a phase slope of the reflected signal at the entrance. No delay
+is assigned to a transmitted beam at infinity.
+
+In the synthetic normal-incidence example, writing x = ω/ω₀,
+ε = 2 + 0.3/(1−x²−0.2ix). At x=1 the index is 1.5+0.5i and
+dε/dx = −15−1.5i. The derivative of log r is (dε/dx)/(n(ε−1)),
+independent of reflected p sign. Its imaginary part divided by ω₀ is
+1.573049376 fs for both axes. The example uses an analytic oscillator
+and makes no claim about any specific substrate.
