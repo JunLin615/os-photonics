@@ -10,10 +10,11 @@ def _upper(x):
     return y
 
 
-def bounds(*, length_m, conductivity_W_mK, total_W, cells, mode):
-    """Exact-model absolute errors for interior positive cubic deposition, in K."""
+def bounds(*, length_m, conductivity_W_mK, total_W, cells, mode, method="cubic"):
+    """Exact-model absolute errors for interior positive deposition, in K."""
     from flint import arb
-    if (type(cells) is not int or cells < 4 or len(mode) != 2 or
+    if (method not in ("cubic","gaussian5") or type(cells) is not int
+            or cells < (6 if method == "gaussian5" else 4) or len(mode) != 2 or
             any(type(i) is not int or not 0 <= i < cells for i in mode)):
         raise ValueError("need two mode orders below the grid size and N >= 4")
     def positive(value):
@@ -33,6 +34,8 @@ def bounds(*, length_m, conductivity_W_mK, total_W, cells, mode):
     # The cubic product measure has isotropic covariance, zero third
     # moments and fourth moments <= 1/3 along each unit direction.
     deposition = scale*q**3/(27*cells**4)
+    if method == "gaussian5":
+        deposition = scale*2*q**5/(225*cells**6)
     stencil = scale*(1/(2*cells*s)-1/q+(q-grid)/q)
     return dict(deposition_K=_upper(deposition), stencil_K=_upper(stencil),
                 combined_K=_upper(deposition+stencil))
