@@ -113,3 +113,16 @@ for (const key of ['extinction_nm2','scattering_nm2','absorption_nm2']) {
     near(discrete-y[2*m],exact,1e-11)
   }
 }
+
+// Check individual Cartesian moments independently of the six
+// symmetric invariants used in the site adjustment.
+{
+  const s=iterate({wavelength_nm:532,sphere:{diameter_cells:6,radius_nm:1,n:1,match_sixth:true}})
+  const volume=s.sphere.occupied_nm3
+  for(const [a,b,c,want] of [[2,0,0,1/5],[2,2,0,1/35],[0,0,4,3/35],
+    [6,0,0,1/21],[4,2,0,1/105],[2,2,2,1/315],[1,2,3,0]]){
+    const value=s.moments.reduce((sum,{center_nm:[x,y,z],material_volume_nm3:v})=>
+      sum+v*x**a*y**b*z**c,0)/volume
+    near(value,want,1e-12)
+  }
+}

@@ -250,3 +250,29 @@ with session() as run:
     diagonal = run([dict(q,incident_xy=[[t,0],[t,0]])])[0]["result"]
     assert abs(diagonal["heating"]["cross_xy_nm2"]-362.8)<.001
     assert diagonal["standing"]["axial_torque_N_m"]==0
+
+
+    # Fixed material volumes. A geometric moment adjustment alone does
+    # not certify the sign near a force crossing.
+    for radius_nm in (150,142):
+        geometry = dict(radius_nm=radius_nm,diameter_cells=6,n=[1.5,.01],
+                        match_sixth=True,linear_correction=True)
+        result = run([dict(beams,task="voxeliter",sphere=geometry)])[0]["result"]
+        assert result["status"]=="converged"
+        sites = result["moments"]
+        calc = run([dict(data,radius_nm=radius_nm,
+                         interior_nm=[m["center_nm"] for m in sites])])[0]["result"]
+        ref = calc["standing"]
+        work = 0.
+        for field,moment in zip(calc["interior"],sites):
+            phase = cmath.exp(1j*k*field["point_nm"][2])
+            delta = phase-1j*phase.conjugate()
+            current = ((1.5+.01j)**2-1)*complex(*field["E"][0])
+            work += k*moment["material_volume_nm3"]*(delta.conjugate()*current).imag
+        predicted = result["momentum"]["longitudinal_N"]
+        if radius_nm==150:
+            assert abs(work/split(ref)[0]-1)<.01
+            assert abs(predicted/ref["longitudinal_N"]-1)<.02
+        else:
+            assert predicted<0<ref["longitudinal_N"]
+        print("Sixth moments",radius_nm,work,split(ref)[0],predicted,ref["longitudinal_N"])
