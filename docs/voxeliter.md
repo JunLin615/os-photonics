@@ -648,3 +648,46 @@ object. No unique separation of shape and interaction errors follows.
 此处用采样的球内多极场构成试探场。八次矩八格按残差位置分解时两项
 均与按响应位置分解时反号。残差涉及所有格点的耦合，不能把它解释成
 单个体素形状误差。六、七格仍反号。
+
+## Cubic polarization densities / 三次密度校正
+
+Optional sphere.cubic_correction requires linear_correction and one
+of match_sixth or match_eighth, a uniform sphere and 0.25 ≤ kR ≤ 4.
+The lower cutoff avoids cancellation in the trace terms. This is a
+diagnostic variation of the real interaction. The default remains off.
+
+In pitch units take the seven solid harmonic cubics and three
+x_i (r²−s) with s = Σ fill x²r² / Σ fill x². The matched moments
+make these mutually orthogonal and orthogonal to all lower degrees.
+For a harmonic H of order three, write J_l(q)=j_l(q)/q^l, q=kr and
+K=kR. The real scalar convolution divided by 4π/k² is
+
+    H [−K⁵ y₄(K) J₃(q) − 1].
+
+Here y_l is the spherical Neumann function. For the remaining cubics
+use the Laplacian of x_i r², which is 10 x_i. The corresponding
+scalar function is
+
+    x_i [Q J₁(q) − r² + s + 10/k²]
+    Q = −(R²−s−10/k²) K³ y₂(K) − 2 R² K² y₁(K).
+
+These follow by matching a regular homogeneous term plus a polynomial
+particular solution to the exterior Neumann solution at R. Apply
+k²I plus the Hessian and subtract the constant-density response times
+the local polynomial value. Remove the linear projection of the
+discrete minus analytic difference, then use the same symmetric update
+as for quadratic terms. Reciprocity constrains which residual components
+can be corrected. No claim of exact action on all polynomials.
+
+Run `node tests/sphere_cubic.cjs` to compare all tensors with independent
+ray integration at K=.25, 1.42 and 4, and check reciprocity and lower
+degree action. Run `python benchmarks/rotation_fields.py --cubic --defect`
+after installation with NumPy. The 142 nm eighth-moment axial forces
+for 6/7/8 cells become −13.742, −2.284, +8.414 in 1e−22 N. The 142.08 nm
+sixth-moment axis and diagonal forces at eight cells become −2.031 and
+−7.178 against +.366. That case gets worse in both directions.
+
+三次项包括七个实调和多项式和三个扣除线性投影的径向项。只变更实部，
+单独检查球内射线积分与互易性。八次矩六、七格反号依旧，八格误差
+变小却未证明收敛。六次矩八格轴向和体对角方向均变差，同号仍是错误
+方向。保留原选项及其旋转反例。

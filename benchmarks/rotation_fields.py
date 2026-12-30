@@ -39,7 +39,7 @@ def components(points, volumes, sampled, solved, nodes, responses=None):
     return np.array(rows)*1e-15/299792458
 
 
-def audit(run, diameter, diagonal, eighth, probe=False):
+def audit(run, diameter, diagonal, eighth, probe=False, cubic=False):
     z = np.array([1.,1.,1.])/np.sqrt(3) if diagonal else np.array([0.,0.,1.])
     x = np.array([1.,-1.,0.])/np.sqrt(2) if diagonal else np.array([1.,0.,0.])
     frame = np.stack((x,np.cross(z,x),z))
@@ -47,6 +47,7 @@ def audit(run, diameter, diagonal, eighth, probe=False):
     common = dict(wavelength_nm=532, force_irradiance_W_m2=1000, counter=dict(amplitude=[0,1]))
     sphere = dict(radius_nm=radius, n=[1.5,.01], diameter_cells=diameter, linear_correction=True)
     sphere.update(dict(match_eighth=True) if eighth else dict(match_sixth=True,radial_correction=True))
+    sphere["cubic_correction"] = cubic
     case = dict(common, task="voxeliter", max_cells=512, sphere=sphere,
                 pair_cache_bytes=1048576, direction=z.tolist(), polarization=x.tolist())
     if probe:
@@ -88,9 +89,11 @@ def audit(run, diameter, diagonal, eighth, probe=False):
 if __name__ == "__main__":
     import sys
     probe = "--defect" in sys.argv
+    cubic = "--cubic" in sys.argv
+    print("Cubic harmonics", cubic)
     print("Grouped by", "defect source" if probe else "field location")
     with session() as run:
         for diameter in (6,7,8):
             for diagonal in (False, True):
-                audit(run, diameter, diagonal, False, probe)
-            audit(run, diameter, False, True, probe)
+                audit(run, diameter, diagonal, False, probe, cubic)
+            audit(run, diameter, False, True, probe, cubic)
