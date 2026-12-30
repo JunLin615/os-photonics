@@ -4,7 +4,7 @@ from fractions import Fraction as F
 import json
 import sys
 
-from .pupil_budget import _span
+from .pupil_budget import _span, _rounded
 from .pupil_channel_lines import _value_at
 from .pupil_moment_channel import _pooled, design
 from .pupil_moment_counts import _value
@@ -49,15 +49,51 @@ def _peak(xs,rows,M):
     return min(F(2),best)
 
 
+def _windows(bands,fit,plan,seen,risk,g,h,M):
+    checks = []
+    floor = F(0)
+    for row in bands:
+        info = dict(row)
+        j = info.pop("state")
+        a,b = _interval(info.pop("window"))
+        if type(j) is not int or j not in (0,1) or a>=b or a not in fit[j] or b not in fit[j]:
+            raise ValueError("match window endpoints to distinct ordered fit lines in that state")
+        for key in (info["id"],info["dark"]["id"]):
+            if key in seen:
+                raise ValueError("require unique line and window frame IDs")
+            seen.add(key)
+        _,pair = _pooled([info],risk,g,h,maximum_count=2*10**12)
+        if pair is None:
+            return dict(status="count_mismatch",window=info["id"])
+        nominal = sum(F(c)*(b**k-a**k)/(k*(b-a))
+                      for k,c in enumerate(plan["coefficients"][j],1))
+        l,r = (v-nominal for v in pair)
+        u,v = ((x+y)/2 for x,y in zip(fit[j][a],fit[j][b]))
+        # Integrate the pointwise chord remainder M(x-a)(b-x)/2.
+        factor = (b-a)**2/12
+        bound = max(F(0),l-v,u-r)/factor
+        floor = max(floor,bound)
+        checks.append(dict(id=info["id"],observed=_span([l,r]),
+                           prediction=_span([u-M*factor,v+M*factor]),
+                           curvature_min=_rounded(bound,False),conflict=bound>M))
+    return dict(bands=checks,curvature_min=_rounded(floor,False),
+                status="window_mismatch" if floor>M else "outer_only")
+
+
 def solve(*,source,kind,risk,frames,gain,model,maximum,curvature,knots,powers,
           known_states,independent_response,balanced_kernel,stationary,stable_dark,
-          simultaneous,independent_poisson,unsaturated):
+          simultaneous,independent_poisson,unsaturated,bands=(),uniform_windows=False):
     """Calibrate actual minus designed contrast, with one held line per state."""
     if (kind not in ("synthetic","measured") or not isinstance(source,str) or not source.strip()
             or not 1e-12<=_number(risk)<1 or not 7<=len(frames)<=1027 or len(powers)!=2):
         raise ValueError("give provenance, risk, 7–1027 reference pairs and two spectra")
     plan = design(**model)
     result = dict(source=source,kind=kind,risk=risk,plan=plan,counts={},holdout=[])
+    if not isinstance(bands,(list,tuple)) or len(bands)>1024:
+        raise ValueError("give at most 1024 independent window frames")
+    if bands and uniform_windows is not True:
+        return dict(result,status="unresolved")
+    frame_risk = risk/(len(frames)+len(bands))
     if curvature is None or not all(v is True for v in (
             known_states,independent_response,balanced_kernel,stationary,stable_dark,
             simultaneous,independent_poisson,unsaturated)):
@@ -79,7 +115,7 @@ def solve(*,source,kind,risk,frames,gain,model,maximum,curvature,knots,powers,
         if key in seen or dark in seen:
             raise ValueError("require unique calibration frame IDs")
         seen.update((key,dark))
-        _,limits = _pooled([info],risk/len(frames),g,h,maximum_count=2*10**12)
+        _,limits = _pooled([info],frame_risk,g,h,maximum_count=2*10**12)
         if limits is None:
             return dict(result,status="count_mismatch")
         result["counts"][key] = _span(limits)
@@ -131,6 +167,12 @@ def solve(*,source,kind,risk,frames,gain,model,maximum,curvature,knots,powers,
         radius += (1+cap)*remainder*sum(p)
         for i,s in enumerate((-1,1)):
             bounds[i] += sum(w*rows[t][i] for w,t in zip(weights,xs))+s*radius
+    if bands:
+        checks = _windows(bands,fit,plan,seen,frame_risk,g,h,M)
+        check_status = checks.pop("status")
+        result.update(checks)
+        if status=="outer_only":
+            status = check_status
     result["status"] = status
     if status=="outer_only":
         result["contrast_error"] = _span(bounds)
