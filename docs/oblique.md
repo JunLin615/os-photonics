@@ -171,3 +171,27 @@ For dispersive pulses see [polarization delay](pmd.md) and [polarpulse](polarpul
 0.085718 与 0.311023。[测试](../tests/biased.cjs) 比较两个独立标量膜系的复振幅和
 体热源，另验翻转偏置、倾斜偏置、圆偏振折射率相等时退化为单轴层。
 例中偏置及材料数值均为合成，未建立外场强度至材料参数的标定。
+
+### Weak loss / 弱吸收
+
+For the supported normal permittivity tensors use orthonormal material
+eigenvectors uⱼ and ηⱼ = 2 Re(nⱼ) Im(nⱼ). The density is
+(2π/λ) Σ ηⱼ |uⱼ†E|². With fields enabled, `loss_channels` gives
+√ηⱼ uⱼ†E for interference between rays in the same material frame.
+Only take inner products in a common basis. The transverse basis of
+a degenerate ordinary subspace is arbitrary. Crystal heating uses
+these amplitudes for cross terms. The field solver remains unchanged.
+
+At normal incidence in air, take one 600 nm layer at λ=600 nm with
+bias +z, n₊=1+i 10⁻²⁰, n₋=1.7 and axial index 1.6. Launch (x+i y)/√2.
+Reflection is second order in extinction in power. The first-order
+absorbed fraction 4π 10⁻²⁰ agrees with `profile.layers[0].integrated`.
+Flux subtraction A can have either sign at roundoff. Inspect both
+depth refinement and field convergence before using an integral.
+A computed field leaking into a strongly absorbing eigenmode may
+still dominate a nearly dark signal. These synthetic numbers test
+numerical cancellation only.
+
+弱损耗时，先沿材料本征偏振投影电场，再对各分量的耗散求和。
+净通量相减得到的 A 可能受舍入误差支配。体积分仍受场求解与深度采样
+误差影响，尤其要检查强吸收分量中的微小串扰。

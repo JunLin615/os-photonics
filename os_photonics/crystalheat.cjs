@@ -9,7 +9,7 @@ const check=(ok,msg)=>{if(!ok)throw Error(msg)}
 function pair(a,b) {
   let x=0,y=0
   for(let k=0;k<3;k++) {
-    const [u,v]=a.E[k],[s,t]=b.loss_field[k]
+    const [u,v]=a.loss_channels[k],[s,t]=b.loss_channels[k]
     x+=u*s+v*t
     y+=u*t-v*s
   }
