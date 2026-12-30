@@ -1,0 +1,35 @@
+"""Point limit, reversal, detector uncertainty and raw-cycle integration."""
+from math import cos,radians
+from os_photonics.slit_visible import _pixel,_coefficients,compare
+from os_photonics.slit_family import _field
+from os_photonics.utilities import guide
+
+pair = guide("slit_pair_force")["example"]
+study = pair["family"]["slit"]["receiver"]["study"]
+report = _coefficients(**{k:study[k] for k in ("wavelength_nm","radius_nm","n",
+                                              "max_order","radius_error_nm","index_radius")})
+for t in (0.,37.5,90.,180.):
+    row = [cos(radians(m*t)) for m in range(13)]
+    for j in (0,1):
+        z = -.4+.61j
+        center,r,d,e = _pixel(report,row,[0.]*13,1.,j,z,0.)
+        ref = _field(report,z,t,j,0,0,0)
+        assert max(abs(x-y) for x,y in zip((center,r,d),ref))<1e-13
+        perturbed = _pixel(report,row,[.001]*13,1.001,j,z,.003)
+        actual = _field(report,z+.003j,t,j,0,0,0)
+        assert abs(1.001*actual[0]-center)<perturbed[-1]
+raw = pair["direct"]
+keys = ("source","wavelength_nm","irradiance_W_m2","readings","pilots","mask_monitor","drive",
+        "alpha","matched","stationary","ideal_steps","independent_poisson","field_margin","half_deg")
+scan = {k:raw[k] for k in keys}
+args = dict(family=pair["family"],matched=True,alpha=.05,error=.0001001,
+            scans=[scan],gain_radius=1e-5)
+out = compare(**args)
+assert set(out["scores"])=={"S1","S2","both","joint"}
+assert compare(**dict(args,matched=False))["status"]=="unresolved"
+try:
+    compare(**dict(args,alpha=.01))
+except ValueError:
+    pass
+else:
+    raise AssertionError("missing combined allocation")
