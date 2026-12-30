@@ -6,7 +6,7 @@ import numpy as np
 from jones_gain import setup, disturbed, KEYS, SHIFT, gain_intervals, gain_predictions
 
 
-def trial(row, data, all_pairs=False, background=False):
+def trial(row, data, all_pairs=False, background=False, slope=None):
     true, held, refs, probes = data
     original = row["ratio"]
     base = [original]*9
@@ -28,6 +28,8 @@ def trial(row, data, all_pairs=False, background=False):
             if background:
                 e = Fraction(row["checks"][key]["error"])
                 config["first_background"] = (e*(37-name), e*(37+name))
+                if slope is not None:
+                    config["first_slope"] = (e*(6-slope), e*(6+slope))
             out = gain_intervals(**config)
             pred = gain_predictions(**config, inputs=held)
             record = dict(radius_nm=row["table"]["radius_nm"], scale=row["scale"], fixed=row["fixed"],
@@ -50,13 +52,15 @@ def trial(row, data, all_pairs=False, background=False):
                 record.update(difference=delta, error=bound, matrix=bool(delta <= bound), checks=checks)
             if background:
                 record["all_pairs"] = all_pairs
+            if slope is not None:
+                record["slope"] = slope
             yield record
 
 
 if __name__ == "__main__":
-    # #1110 comments 8235918667 and 8236018287
-    if any(a not in ("--all", "--background") for a in sys.argv[1:]):
-        sys.exit("expected --all and/or --background")
+    # #1110 comments 8235918667, 8236018287, 8236040329
+    if any(a not in ("--all", "--background", "--slope") for a in sys.argv[1:]):
+        sys.exit("expected --all, --background or --slope")
     cache = {}
     for line in sys.stdin:
         item = json.loads(line)
@@ -65,6 +69,8 @@ if __name__ == "__main__":
             r, w = (item["table"][k] for k in ("radius_nm", "wavelength_nm"))
             if (r, w) not in cache:
                 cache[r, w] = setup(r, w)
-            for record in trial(item, cache[r, w], all_pairs="--all" in sys.argv,
-                                background="--background" in sys.argv):
-                print(json.dumps(record, allow_nan=False))
+            for slope in ((1, 100) if "--slope" in sys.argv else (None,)):
+                for record in trial(item, cache[r, w], all_pairs="--all" in sys.argv,
+                                    background="--background" in sys.argv or slope is not None,
+                                    slope=slope):
+                    print(json.dumps(record, allow_nan=False))

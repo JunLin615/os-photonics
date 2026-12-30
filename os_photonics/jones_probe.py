@@ -326,7 +326,7 @@ def _deltas(readings, errors, times_s, power_ratio, anchors, curvature):
 
 def gain_intervals(*, squared_norm, readings, errors, times_s, power_ratio,
                    anchors, curvature, gains, anchor_gains, gain_offset=(0, 0), all_pairs=False,
-                   first_background=None):
+                   first_background=None, first_slope=None):
     """Recover a matrix with per-exposure positive signal gain intervals.
 
     Each gain multiplies only the optical term. Each anchor has an
@@ -335,6 +335,7 @@ def gain_intervals(*, squared_norm, readings, errors, times_s, power_ratio,
     One common gain_offset is added to every specified gain.
     all_pairs intersects necessary bounds from all bracketing anchors.
     first_background bounds additive drift at the first full-power probe.
+    first_slope bounds its time derivative there in reading units per second.
     """
     if isinstance(power_ratio, (list, tuple)):
         ratios = list(map(Fraction, power_ratio))
@@ -398,13 +399,34 @@ def gain_intervals(*, squared_norm, readings, errors, times_s, power_ratio,
             candidates.append(hull(d/g for d in differences for g in denominator))
     if all_pairs:
         info["usable_pairs"] = len(candidates)
+    if first_slope is not None and first_background is None:
+        raise ValueError("a slope requires a first background interval")
     if first_background is not None:
-        a, b = map(Fraction, first_background)
-        if a > b:
+        dark_low, dark_high = map(Fraction, first_background)
+        if dark_low > dark_high:
             raise ValueError("expected ordered background interval")
         y, e = Fraction(readings[0]), Fraction(errors[0])
-        candidates.append(hull(d/g for d in (y-e-b, y+e-a)
+        candidates.append(hull(d/g for d in (y-e-dark_high, y+e-dark_low)
                                for g in (probes[0][0]+low, probes[0][1]+high)))
+    if first_slope is not None:
+        start, stop = map(Fraction, first_slope)
+        if start > stop:
+            raise ValueError("expected ordered background derivative interval")
+
+        def signal(t, reading, error):
+            dt = t-times[0]
+            slopes = (dt*start, dt*stop)
+            width = Fraction(error)+curvature*dt*dt/2
+            return (Fraction(reading)-dark_high-max(slopes)-width,
+                    Fraction(reading)-dark_low-min(slopes)+width)
+
+        for j, (t, ratio) in enumerate(zip(knots, ratios)):
+            bounds = signal(t, anchors[j][1], widths[j])
+            if ratio:
+                candidates.append(hull(d/(ratio*g) for d in bounds
+                                       for g in (pilots[j][0]+low, pilots[j][1]+high)))
+            elif not bounds[0] <= 0 <= bounds[1]:
+                return dict(info, status="incompatible", anchor=j)
     if not candidates:
         return dict(info, status="unresolved")
     zero = intersect(candidates)
@@ -417,6 +439,10 @@ def gain_intervals(*, squared_norm, readings, errors, times_s, power_ratio,
             candidates.append(hull((d+(w+common*c)*z)/(g+c)
                                    for d in differences for w in weights
                                    for z in zero for g in probes[i] for c in {low, high}))
+        if first_slope is not None:
+            bounds = signal(times[i], readings[i], errors[i])
+            candidates.append(hull(d/g for d in bounds
+                                   for g in (probes[i][0]+low, probes[i][1]+high)))
         intervals.append(intersect(candidates))
     for i, (a, b) in enumerate(intervals):
         if a > b:

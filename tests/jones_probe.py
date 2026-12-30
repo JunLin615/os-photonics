@@ -182,3 +182,10 @@ singular = dict(gain_case, anchors=[[0, 34, 0], [17, 102, 0]], anchor_gains=[[2,
 assert gain_intervals(**singular)["status"] == "unresolved"
 assert gain_intervals(**singular, first_background=(36, 36))["intervals"] == [["2", "2"]]*16
 assert gain_intervals(**gain_case, first_background=(40, 41))["status"] == "incompatible"
+
+slope = dict(singular, first_background=(36, 36), first_slope=(4, 4))
+assert gain_intervals(**slope)["intervals"] == [["2", "2"]]*16
+assert gain_intervals(**dict(slope, first_slope=(5, 5)))["status"] == "incompatible"
+assert gain_intervals(**dict(slope, power_ratio=0))["status"] == "incompatible"
+with np.testing.assert_raises(ValueError):
+    gain_intervals(**singular, first_slope=(4, 4))

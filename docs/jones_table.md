@@ -612,3 +612,24 @@ These assumed intervals do not follow from the measurements.
 10000、1000000 倍，原先未决的 32 个矩阵和 64 个留出各档均覆盖。
 局部插值各排零 34、32、32、6 项，全部参考对各为 42、40、40、
 16 项。没有反号。该背景界不能由原读数直接推出。
+
+### Background derivative / 背景变化率
+
+A separate `first_slope=(low, high)` bound in reading units per
+second propagates first_background to all main and anchor times.
+Allow for curvature K by adding K Δt²/2 in both directions at each
+center. A zero-power anchor can now reject the background directly.
+Bounds on each average exposure still require the shutter allowance.
+
+Run `python benchmarks/jones_gain_ratio.py --slope <shutter.jsonl`.
+With local interpolation, adding a slope bound centered at 6e per
+second and half-width e per second gives 48, 44, 44 and 20 known-state
+zero exclusions for the preceding four background widths. At 100e per
+second the counts are 46, 44, 44 and 20. All eight variants cover 32/32
+matrices and 64/64 held values each, without a sign reversal. Both
+the slope and the absolute reading are independent assumptions.
+
+另给首时刻背景变化率区间，以曲率余量 K Δt²/2 推到每一门中心，
+暗参考可直接排除矛盾。沿用四档绝对背景区间，斜率半宽每秒 e
+时已知态各排零 48、44、44、20 项，每秒 100e 时各排零 46、44、
+44、20 项。各档矩阵和留出全部覆盖。两类硬界均是假设。
