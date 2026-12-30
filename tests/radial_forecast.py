@@ -33,3 +33,11 @@ for change in (dict(mean_index=[1.5, -.01]), dict(gradients=[.11]), dict(spin=0)
                dict(angles_deg=[]), dict(radius_nm=0)):
     with np.testing.assert_raises(ValueError):
         predict(**dict(q, **change))
+
+for nodes in (3, 5, 9):
+    report = predict(**case, nodes=nodes)
+    last = report["rows"][0]["levels"][-1]
+    assert last["samples"][nodes//2] == 0 and len(last["terms"]) == nodes
+    np.testing.assert_allclose(last["values"], expected, rtol=1e-11, atol=0)
+with np.testing.assert_raises(ValueError):
+    predict(**case, nodes=4)

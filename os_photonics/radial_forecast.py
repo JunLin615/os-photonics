@@ -1,10 +1,10 @@
-"""Synthetic quadratic response for a half-core sphere, no reference inputs."""
+"""Synthetic polynomial response for a half-core sphere, no reference inputs."""
 import json
 import sys
 
 
 def predict(*, radius_nm, wavelength_nm, mean_index, gradients, counter, spin,
-            irradiance_W_m2, angles_deg):
+            irradiance_W_m2, angles_deg, nodes=None):
     """Return two polynomial levels and independent fluxes from expanded amplitudes."""
     try:
         import numpy as np
@@ -25,7 +25,10 @@ def predict(*, radius_nm, wavelength_nm, mean_index, gradients, counter, spin,
             or not 0 < irradiance_W_m2 < np.inf or spin not in (-1, 1)):
         raise ValueError("expected finite drive, indices, angles and |gradient| <= 0.1")
     k = 2*np.pi/wavelength_nm
-    endpoints = n+np.outer(np.r_[ds, -.002, .002], [-17/32, 15/32])
+    if nodes is not None and (type(nodes) is not int or nodes not in (3, 5, 9)):
+        raise ValueError("use 3, 5 or 9 interpolation nodes")
+    extent = .002 if nodes is None else .1
+    endpoints = n+np.outer(np.r_[ds, -extent, extent], [-17/32, 15/32])
     if (not .5 <= k*radius_nm <= 3 or n.imag < 0 or np.min(endpoints.real) < 1
             or k*radius_nm*np.max(abs(endpoints)) > 4):
         raise ValueError("require passive n, Re n >= 1, kR in [.5,3] and kR |n| <= 4")
@@ -46,11 +49,20 @@ def predict(*, radius_nm, wavelength_nm, mean_index, gradients, counter, spin,
                              np.stack([s.real, s.imag], axis=2).ravel()]
             return (4*solve(2*layers)-solve(layers))/3
 
-        base = sample(0.)
-        inner = [sample(-h), sample(h)]
-        outer = [sample(-2*h), sample(2*h)]
+        if nodes is None:
+            base = sample(0.)
+            inner = [sample(-h), sample(h)]
+            outer = [sample(-2*h), sample(2*h)]
+        else:
+            x = np.cos(np.linspace(0., np.pi, nodes))
+            x[nodes//2] = 0.
+            basis = np.polynomial.chebyshev.chebvander
+            coef = np.linalg.solve(basis(x, nodes-1), np.array([sample(.1*t) for t in x]))
         for row in rows:
-            contributions = terms(value=base, inner=inner, outer=outer, step=h, offset=row["d"])
+            if nodes is None:
+                contributions = terms(value=base, inner=inner, outer=outer, step=h, offset=row["d"])
+            else:
+                contributions = basis([row["d"]/.1], nodes-1).T*coef
             y = contributions.sum(axis=0)
             a = y[4:].reshape(-1, 2, 2)
             field = a@np.array([1, 1j])
@@ -60,7 +72,8 @@ def predict(*, radius_nm, wavelength_nm, mean_index, gradients, counter, spin,
             flux = [(ext[0]-ext[1]-mu@density)/299792458, spin*net/(k*299792458e9), net, 0.]
             if not np.isfinite(y).all() or not np.isfinite(flux).all():
                 raise ArithmeticError("nonfinite prediction")
-            row["levels"].append(dict(order=order, layers=layers, step=h,
+            settings = dict(step=h) if nodes is None else dict(nodes=nodes, samples=(.1*x).tolist())
+            row["levels"].append(dict(order=order, layers=layers, **settings,
                                       terms=contributions[:, :4].tolist(), values=y[:4].tolist(),
                                       amplitude=a[-len(angles):].tolist(), from_field=flux,
                                       closure=(flux-y[:4]).tolist()))
