@@ -5995,3 +5995,44 @@ Both meshes remain undecided at .085, .0875, .09 and .0925 F0.
 比较值超出材料范围只用于反证。粗细档分别排除 5/10、6/10 个
 频率。0.085、0.0875、0.09、0.0925 F0 仍未决。未计实测或
 参数偏差。
+
+### Continuous phase-speed band / 连续相位速度区间
+
+[Protocol N](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8234805880).
+Run `python -I examples/guided_slow_band.py` and
+`python -I tests/guided_slow_band.py`. In Python call
+`os_photonics.guided_ramp_arb.slow_band(".08", 5)` within
+`flint.ctx.workprec(96)`. Start at the trough and include a
+full cycle before the comparison ramp. Take an absolutely
+continuous nondecreasing phase, with instantaneous frequency
+at most max_ratio times F0. The drive in watts is M+A cos θ.
+Allow arbitrary drift of M around 0.6 and A around 0.36,
+each by at most d = drift_mW/1000. This covers integer budgets
+0 through 119 mW and assumes no additional quadrature term.
+
+For each remaining phase interval take the smaller endpoint
+cosine c. The function 0.6+0.36c−d(1+|c|) increases with c,
+giving a lower floor. Use 0.24−2d in the prior period.
+At a slower phase speed every guaranteed nonnegative source
+increment has persisted for at least the time used at the
+reference frequency. A positive step response is nondecreasing
+pointwise. By induction the very same increments remain valid
+for all such slower histories, regardless of optical monotonicity.
+
+An exit means the model cannot remain in range through the stated
+phase advance in cycles. Pauses can take arbitrarily long.
+The seconds inside fastest_reference apply only to the constant
+maximum frequency. No wall-time limit follows for the full band.
+
+At 256 segments and 96 steps the frequency ceilings tested give
+5/8 exclusions at zero drift, 4/8 at 1 mW and 2/8 at 5 mW.
+The .08 F0 ceiling with 5 mW drift excludes confinement through
+13/8 cycles. The held .081 F0 does not settle at 5 mW, .083 only
+settles at zero drift, and .084 stays unresolved at all three.
+
+相位绝对连续、单调不减且瞬时频率不超过上限时，各段耗时只会
+延长。利用保证的非负热源增量和单调阶跃响应，同一比较适用于
+所有慢速历程。均值与余弦系数可各自随时间漂移。0.08 F0 上限、
+两项各 ±5 mW 时不能在温区内推进 13/8 周期。停顿可任意延长，
+因此相位上限不能直接换算为总秒数。零、1、5 mW 三档分别排除
+5/8、4/8、2/8 个上限。未覆盖材料或实测偏差。
