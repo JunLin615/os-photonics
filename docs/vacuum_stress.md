@@ -230,3 +230,57 @@ still includes the effect of discretized geometry on interaction.
 模功率却有 12/12 通过。改用离散求解场后，非目标功率还含正负均可能
 的干涉项。连续场取样不必满足离散能量守恒。这里分离了取样投影误差，
 格点几何通过相互作用影响内场的部分仍包含在场变化中。
+
+## Breaking axial symmetry / 打破轴对称性
+
+For a continuous radial base index use the
+[reciprocal gradient](voxeliter.md#reciprocal-sensitivity--互易场灵敏度)
+to predict the onset of angular scattering. With the installed package
+and SciPy run
+
+```python
+import numpy as np
+from os_photonics.graded_sidebands import derivative
+m, mu, w, F = derivative(radius_nm=142.08, wavelength_nm=532,
+    core=1.5+.01j, edge=1.5+.01j, counter=1j, spin=1, harmonics=[1,4],
+    radial=8, polar=10, azimuth=19, outgoing=12)
+P = 1e-15*(w @ np.sum(abs(F)**2, axis=2))
+print(m, P)  # 0, 2, -3, 5 and power coefficients at 1000 W/m²
+```
+
+Each positive integer j in harmonics (1–32) is a separate synthetic
+index perturbation d Re[((x+i y)/R)^j]. The incident laboratory Jones
+pair is (1,i s)/√2 with s=spin for both beams. In the rotating tangent
+basis the base field transforms with exp(i s φ). The two index terms
+transform with exp(±i j φ), so the two first derivatives have orders
+m=s−j and s+j. Integrate their complex sources separately with the
+receiver at zero azimuth. F contains dF/dd in nm (polar node, channel,
+tangent component), referenced to lab +x. The quadrature weights w
+include 2π. Increase angular counts with j and check convergence.
+P represents the leading coefficient of power in W, to multiply by
+d². The corresponding recoil coefficient is Σ(s−m)P_m/ω, excluding
+any change in heat torque.
+
+Run `python -I tests/graded_sidebands.py` for an analytic Born check
+with both spins in vacuum. Run
+`OPENBLAS_NUM_THREADS=1 python benchmarks/graded_sidebands.py` for
+the [fixed trial](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8222873686).
+The continuum power coefficients change by less than 3.1e−6 relative
+on refinement. Against those values the 6, 7 and 8 cell corrected
+differences pass the 5% test in 6/6 channels for j=1 and **2/6** for
+j=4 (both at eight cells). Recoil coefficients are positive throughout.
+
+All twelve direct power comparisons at d=±0.001 pass the 1e−17 W
+absolute test. Yet for j=4 at six cells the continuous quadratic term
+is only 1.123e−20 W. The unperturbed grid contributes 5.038e−20 W.
+Interference with the central field difference contributes ∓3.050e−20 W.
+Total power at positive and negative d is 2.930 and 9.030 in the same
+units. The residual after subtracting the three terms includes higher
+orders and discretization. The derivative does not establish a bound
+for the finite perturbation.
+
+圆偏振入射下，连续球的横向 j 阶折射率扰动一阶只激发 s±j 两个角模。
+输出为复场导数，换算功率时需乘扰动幅度的平方。上例一次项通过 6/6，
+四次项仅通过 2/6。六格时四次项与方格背景同阶，改变扰动符号会改变
+干涉项符号。即使总功率的绝对容差全部通过，也可能无法分辨微弱信号。
+本比较限于合成扰动，未独立求解有限扰动的全部高阶项。
