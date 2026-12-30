@@ -15,9 +15,9 @@ ALPHA = 1.5e-8
 POWERS = [.75, .25, .25, .75]
 
 
-def fixture(n):
+def fixture(n, powers=POWERS):
     nodes, cells, faces, bath, patches, groups = [], [], [], [], [], []
-    for j, watts in enumerate(POWERS):
+    for j, watts in enumerate(powers):
         tile = solve(dict(kind="mesh", frame="bench", size_m=[L]*3, shape=[n]*3,
                           origin_m=[2*L*(j%2), 2*L*(j//2), 0]))
         offset = len(nodes)
@@ -208,7 +208,95 @@ def coherent():
     assert half["power"] == 1 and half["coupled_fraction"] == .25
 
 
+def face_weights():
+    # Different diagonals. Each face of A overlaps each face of B in
+    # a quarter square. Their amplitude patterns are [1,3] and [2,1].
+    a = dict(nodes_m=[[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]],
+             triangles=[[0, 1, 2], [0, 2, 3]], observe=list(range(4)), opd_m=[0]*4)
+    b = dict(a, triangles=[[0, 1, 3], [1, 3, 2]])
+    def evaluate(other, left, right):
+        return pupil_difference(a, other, wavelength_nm=633,
+                                irradiance_a_W_m2=left, irradiance_b_W_m2=right)
+    for scale in (1, 1e-9):
+        response = evaluate(b, [1, 9], [4*scale, scale])
+        assert isclose(response["a"]["power_W"], 5)
+        assert isclose(response["b"]["power_W"], 2.5*scale)
+        assert isclose(response["coherent"]["coupled_fraction"], 9/12.5)
+    half = evaluate(dict(a, triangles=[[0, 1, 2]]), [1, 9], [1])
+    assert half["a"]["uncovered_W"] == 4.5
+    assert isclose(half["coherent"]["mode_factor"], .1)
+    dark = evaluate(a, [0, 1], [1, 0])
+    assert dark["status"] == "full"
+    assert dark["coherent"]["coupled_fraction"] == 0 and dark["coherent"]["loss"] is None
+    eps = 2**-32
+    tiny = evaluate(a, [1+eps, 1-eps], [1, 1])["coherent"]
+    assert tiny["coupled_fraction"] == 1
+    assert isclose(tiny["total_loss"], eps**2/4, rel_tol=1e-12)
+    for invalid in ([0, 0], [1, -1], [1], None):
+        try:
+            evaluate(a, invalid, [1, 1])
+        except ValueError:
+            continue
+        raise AssertionError("invalid illumination")
+
+
+def illumination(run, n, model, diagonal, expected):
+    # Fixed 2 W pump, source shape independently changed in a weak
+    # 1 nW probe. The receiver is flat on a separate one-brick mesh.
+    uniform = [.5]*4
+    patches, args = fixture(n, uniform)
+    loads = film_loads(source="synthetic uniform control", patches=patches, run=run)
+    baseline = film_probe(loads, **args, run=run)
+    _, receiver = fixture(1)
+    flat = dict(nodes_m=receiver["structure"]["nodes_m"], triangles=receiver["triangles"],
+                observe=receiver["observe"], opd_m=[0]*len(receiver["observe"]))
+    def intensity(powers, count):
+        return [p*5e-10/L**2 for p in powers for _ in range(2*count*count)]
+    rule = pupil_rule(nodes_m=model["structure"]["nodes_m"], triangles=model["triangles"])
+    results = []
+    for solution, watts in ((baseline, uniform), (diagonal, POWERS)):
+        source = dict(nodes_m=model["structure"]["nodes_m"], triangles=model["triangles"],
+                      observe=model["observe"], opd_m=solution["wavefront"]["joint"]["opd_m"])
+        # Independently total both mapped loads at each tile.
+        count = (n+1)**3
+        for j, p in enumerate(watts):
+            section = slice(j*count, (j+1)*count)
+            q = solution["power_projection"]["nodal_power_W"][section]
+            f = solution["force_projection"]["loads_N"][section]
+            assert isclose(fsum(q), p/2, rel_tol=1e-12)
+            assert isclose(fsum(v[2] for v in f), 1.5*p/299792458, rel_tol=1e-12)
+        paths = triangle_pupil(**source, points_m=rule["points_m"])["sample_opd_m"]
+        row = []
+        for incident, receive in ((uniform, uniform), (POWERS, POWERS), (POWERS, uniform)):
+            response = pupil_difference(source, flat, wavelength_nm=633,
+                                        irradiance_a_W_m2=intensity(incident, n),
+                                        irradiance_b_W_m2=intensity(receive, 1))
+            assert response["status"] == "full"
+            assert isclose(response["a"]["power_W"], 1e-9, rel_tol=1e-12)
+            mode = response["coherent"]
+            # Independent physical-area quadrature. Each tile contains
+            # the same number of equal-area nodes in this rule.
+            weight = [sqrt(x*y)/2 for x, y in zip(incident, receive)]
+            assert isclose(mode["mode_factor"], fsum(weight)**2, rel_tol=1e-13)
+            assert abs(mode["total_loss"]+mode["coupled_fraction"]-1) < 1e-14
+            samples = [w for w in weight for _ in range(6*n*n)]
+            z = [complex(-2*sin(pi*d/633e-9)**2, sin(2*pi*d/633e-9)) for d in paths]
+            mean = sum(w*a for w, a in zip(samples, z))/fsum(samples)
+            loss = fsum(w*abs(a-mean)**2 for w, a in zip(samples, z))/fsum(samples)
+            assert isclose(loss, mode["loss"], rel_tol=1e-7)
+            row.append(mode)
+        results.append(row)
+        print(n, "pump", watts, "matched U,D losses", row[0]["loss"], row[1]["loss"],
+              "fixed U receiver D input fraction", row[2]["coupled_fraction"])
+    # The continuum checkerboard has just two phases. Keeping the
+    # matched receiver changes the relative phasor weights to 3:1.
+    ideal = sin(pi*.5*expected/633e-9)**2
+    return [results[i][j]["loss"]-target for i, j, target in
+            ((0, 0, 0), (0, 1, 0), (1, 0, ideal), (1, 1, .75*ideal))]
+
+
 if __name__ == "__main__":
+    face_weights()
     coherent()
     crossed()
     crease()
@@ -254,6 +342,13 @@ if __name__ == "__main__":
             print(n, "integration bias m", q, "field bias m", f,
                   "field distance m", distance, "change m", change)
             previous = paths
+            if n in (2, 4):
+                err = illumination(run, n, args, report, expected["joint"])
+                print(n, "continuum loss differences", err)
+                if n == 2:
+                    earlier = err
+                else:
+                    assert all(abs(x) < abs(y) for x, y in zip(err, earlier))
             if n == 1:
                 assert q > f > 0
                 coarse = error

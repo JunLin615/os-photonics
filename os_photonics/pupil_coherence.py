@@ -1,4 +1,4 @@
-"""Analytic overlap of two uniform-amplitude, linear-phase triangle fields."""
+"""Analytic overlap of two piecewise constant-amplitude, linear-phase triangle fields."""
 from fractions import Fraction
 from math import cos, fsum, pi, sin, ulp
 
@@ -49,9 +49,20 @@ def _triangle(a, b, c):
     return mean, mean-1, 1-abs(local)**2
 
 
-def _coherent(paths, faces, areas, wavelength_nm, aperture_factor):
+def _coherent(paths, faces, areas, wavelength_nm, aperture_factor, mode_loss, weights=None):
+    if weights is None:
+        factor = aperture_factor
+    else:
+        active = [(f, w) for f, w in zip(faces, weights) if w]
+        if not active:
+            return dict(aperture_factor=aperture_factor, mode_factor=0., mode_loss=1.,
+                        coupled_fraction=0., total_loss=1.,
+                        coupled_amplitude=[0., 0.], amplitude=None, power=None, loss=None,
+                        near_null=None, wavelength_nm=wavelength_nm)
+        faces, areas = zip(*active)
+        factor = 1-mode_loss if mode_loss < .5 else fsum(areas)**2
     wavelength = Fraction(wavelength_nm)/10**9
-    anchor = paths[0]/wavelength
+    anchor = paths[faces[0][0]]/wavelength
     turns = [p/wavelength-anchor for p in paths]
     cells = [_triangle(*sorted(turns[i] for i in face)) for face in faces]
     area = fsum(areas)
@@ -70,7 +81,10 @@ def _coherent(paths, faces, areas, wavelength_nm, aperture_factor):
         loss = 1-power
     else:
         power = 1-loss
+    coupled = amplitude*factor**.5
     return dict(amplitude=[amplitude.real, amplitude.imag], power=power,
                 loss=loss, aperture_factor=aperture_factor,
-                coupled_fraction=aperture_factor*power,
+                mode_factor=factor, mode_loss=mode_loss, coupled_fraction=factor*power,
+                total_loss=mode_loss+factor*loss,
+                coupled_amplitude=[coupled.real, coupled.imag],
                 near_null=abs(mean) <= 128*ulp(1.), wavelength_nm=wavelength_nm)
