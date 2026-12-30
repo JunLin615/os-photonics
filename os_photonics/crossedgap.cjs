@@ -147,6 +147,8 @@ function choose(spec,closed,full,filtered,w,H) {
     aperture(spec.analyzer,full):receiver(spec.analyzer,full.ports)
   const rows=analyzer?analyzer.rows:outputs===undefined?channels.map((_,i)=>i):outputs.map(o=>
     full.ports.findIndex(p=>p.side===o.side && p.m===o.m && p.n===o.n && p.polarization===o.polarization))
+  check(!analyzer?.mode || spec.drift?.method!=='translation',
+    'Inter-order phases require numerical drift')
   check(!rows.includes(-1) && new Set(rows).size===rows.length,'Unknown or duplicate output')
   const pair=pairMode?pairResponse(spec.pair,full,rows,analyzer):null
   const levels=[1]
@@ -236,10 +238,21 @@ function pairResponse(pair,full,rows,analyzer) {
   // P / total = base + Re(coherence * fringe), coherence = <a* b>/sqrt(Pa Pb).
   const filters=analyzer?.orders?.filter(o=>o.accepted)??(analyzer?[analyzer]:null)
   function receive(S,filtersUsed=filters) {
-    let base=0,fringe=[0,0]
     const coefficients=filtersUsed?filtersUsed.flatMap(({rows:[i,j],projections})=>
       projections.map(([u,v])=>[a,b].map(k=>sum(product(u,S[i][k]),product(v,S[j][k]))))):
       rows.map(i=>[S[i][a],S[i][b]])
+    if (!analyzer?.mode || filtersUsed!==filters) return measure(coefficients)
+    const resolved=measure(coefficients)
+    const coupling=[0,1].map(j=>coefficients.reduce((z,row,i)=>
+      sum(z,product(analyzer.mode.projection[i],row[j])),[0,0]))
+    const modal=measure([coupling])
+    // A unit detector vector is a contraction for every input coherence.
+    check(modal.base+norm(difference(modal.fringe,resolved.fringe))<=resolved.base+1e-10,
+      'Modal power exceeds aperture power')
+    return {...modal,coupling,resolved}
+  }
+  function measure(coefficients) {
+    let base=0,fringe=[0,0]
     for (const [x,y] of coefficients) {
       base+=p*dot(x,x)+q*dot(y,y)
       fringe=sum(fringe,scale(product([x[0],-x[1]],y),2*Math.sqrt(p)*Math.sqrt(q)))
@@ -253,7 +266,7 @@ function pairResponse(pair,full,rows,analyzer) {
     return {base,fringe,nominal_W,range_W:[nominal_W-span,nominal_W+span]}
   }
   const reference=receive(full.S)
-  if (analyzer?.orders) reference.by_order=filters.map(o=>({
+  if (analyzer?.orders) (reference.resolved??reference).by_order=filters.map(o=>({
     m:o.m,n:o.n,...receive(full.S,[o])}))
   return {
     info:{input_indices:[a,b],incident_W:total,coherence,radius,reference},
@@ -516,11 +529,11 @@ function receiver(spec,ports) {
 // Project a real laboratory axis into each accepted transverse plane.
 // Use orthonormal electric port axes to avoid subtracting nearly parallel
 // vectors. The output ports are already normalized to z-plane power.
-function aperture(spec,{ports,device}) {
+function aperture(spec,{ports,device,reference_planes_nm}) {
   const {axis,na,lab_axis,pass=1,reject=0}=spec
   const unit=v=>Array.isArray(v) && v.length===3 && v.every(Number.isFinite) &&
     Math.abs(Math.hypot(...v)-1)<1e-12
-  check(Object.keys(spec).every(k=>['axis','na','lab_axis','pass','reject'].includes(k)) &&
+  check(Object.keys(spec).every(k=>['axis','na','lab_axis','pass','reject','mode'].includes(k)) &&
     unit(axis) && axis[2]!==0 && unit(lab_axis) && Number.isFinite(pass) &&
     Number.isFinite(reject) && pass>0 && pass<=1 && reject>=0 && reject<=pass,
     'Use unit receiver and laboratory axes, nonzero receiver z and valid power transmissions')
@@ -545,10 +558,49 @@ function aperture(spec,{ports,device}) {
     const a=x/length,b=y/length
     const transverse=p.map((v,h)=>a*v+b*s[h])
     check(Math.abs(dot(k,transverse))<1e-10 && unit(transverse),'Unresolved transverse axis')
+    // Second transverse direction = k cross transverse. Its sign
+    // matters when another order is combined in the same mode.
+    const h=side==='front'?-1:1
     const projections=[[[a*Math.sqrt(pass),0],[b*Math.sqrt(pass),0]],
-      [[-b*Math.sqrt(reject),0],[a*Math.sqrt(reject),0]]]
+      [[-h*b*Math.sqrt(reject),0],[h*a*Math.sqrt(reject),0]]]
     Object.assign(order,{rows:[i,j],projection_norm:length,transverse,projections})
   })
   const rows=orders.flatMap(o=>o.rows??[])
-  return {side,axis,lab_axis,pass,reject,index,na,half_angle_rad,orders,rows,empty:!rows.length}
+  const result={side,axis,lab_axis,pass,reject,index,na,half_angle_rad,orders,rows,empty:!rows.length}
+  if (spec.mode!==undefined) result.mode=refocus(spec.mode,result,reference_planes_nm,device.wavelength_nm)
+  return result
+}
+
+// Analyzer channels at the surface -> one power-normalized outgoing
+// mode at an outward reference plane. Lateral displacement of the mode
+// contributes +k_parallel dot center to the conjugated overlap.
+function refocus(spec,{orders,index,side},planes,w) {
+  const {outward_nm:d,center_nm:center,coefficients}=spec??{}
+  const accepted=orders.filter(o=>o.accepted)
+  check(spec && Object.keys(spec).every(k=>['outward_nm','center_nm','coefficients'].includes(k)) &&
+    Number.isFinite(d) && d>=0 && Array.isArray(center) && center.length===2 &&
+    center.every(Number.isFinite) && Array.isArray(coefficients) && coefficients.length>0 &&
+    coefficients.length<=accepted.length,'Supply mode plane, center and admitted coefficients')
+  const used=new Set(),projection=accepted.flatMap(()=>[[0,0],[0,0]])
+  const entries=coefficients.map(c=>{
+    const {m,n,jones}=c??{}
+    const i=accepted.findIndex(o=>o.m===m && o.n===n)
+    check(c && Object.keys(c).every(k=>['m','n','jones'].includes(k)) &&
+      i>=0 && !used.has(i) && Array.isArray(jones) && jones.length===2 &&
+      jones.every(z=>Array.isArray(z) && z.length===2 && z.every(Number.isFinite)),
+      'Use distinct admitted orders with two complex mode coefficients each')
+    used.add(i)
+    const [x,y,z]=accepted[i].direction
+    const phase=2*pi*index/w
+    const terms=[x*center[0],y*center[1],Math.abs(z)*d].map(v=>phase*v)
+    check(terms.every(v=>Math.abs(v)<1e7),'Unresolved mode propagation phase')
+    const phi=terms.reduce((a,b)=>a+b)
+    const factor=[Math.cos(phi),Math.sin(phi)]
+    jones.forEach(([r,t],u)=>{ projection[2*i+u]=product([r,-t],factor) })
+    return {m,n,jones,phase_rad:phi}
+  })
+  check(Math.abs(norm(projection)-1)<1e-12,'Use unit total mode power over all coefficients')
+  const plane_z_nm=side==='front'?planes[0]-d:planes[1]+d
+  check(Number.isFinite(plane_z_nm),'Unresolved mode plane')
+  return {outward_nm:d,center_nm:center,plane_z_nm,coefficients:entries,projection}
 }
