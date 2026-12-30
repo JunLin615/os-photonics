@@ -7475,3 +7475,57 @@ impulse bound was exceeded at these samples.
 加滑窗后分别 12/30、10/30 同时满足温区、存在唯一及共同照明
 下收缩；后者另两组仅满足条件收缩。每层 16 格有限体积核对
 64 个参数角点和 29 个脉冲龄期，未超界。限合成一维模型。
+
+### Rectangular pulse trains / 周期脉冲列
+
+[15D](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8237904742).
+Run `python -I examples/guided_periodic.py` and
+`python -I tests/guided_periodic.py` in the 15B environment.
+Use `guided_periodic.cycle` with the same material and bath as 15A.
+The power is peak_mW over the first on_ns of each period_ns and
+zero otherwise. Compare periodic temperatures shifted by lag_ns
+(integer, either sign) and separately compare bath startup to the
+unshifted periodic state. Use positive integer target_uK and rate_per_s
+for startup. The trial rate must be below 22000/s for the exponential
+test. A null cycle count leaves startup unresolved.
+
+On bounded periodic profiles clip the optical input as in 15A. Map
+each profile to the heat response integrated from the infinite past.
+The exponentially decaying heat kernel gives convergence, periodicity
+and the 15C rise bound with zero initial term. Its derivative estimate
+at shift zero gives a contraction ratio q. For q < 1 and rise below
+20 K the fixed point is a unique periodic mild solution in range.
+Every such solution has the infinite-past representation because
+the contribution of bounded initial data vanishes. The zero initial
+rise in this argument does not constrain the periodic temperature
+at a pulse edge. Bath startup also stays in range. Compare it with
+the periodic solution using the shifted test of 15C, starting with
+at most the rise bound. Round sufficient_cycles up to guarantee the
+startup target at **all** times from that cycle boundary onward.
+
+For phases separated by lag d modulo period T, each pulse of length
+h has an unmatched portion of length min(d,T−d,h,T−h). Split the
+source difference into thermal feedback with the first drive and
+the drive difference at the second temperature. Positive and negative
+drive mismatches each obey the sliding limit with this unmatched
+length. By positivity their responses subtract and cost at most
+one such rise bound in absolute value. Divide by 1−q and cap by the
+full rise bound to get phase_K, a uniform bound including pulse edges.
+
+For the 15C powers, widths and 50 µs period, 6/15 combinations have
+certified periodic solutions. The 20000/s test gives 10–13 periods
+to 1 mK. The 10000/s test gives 17–24 at 64 segments and 17–23
+at 256. At lags 0, 1, 5, 25 and 250 ns the bounds certify ≤1 K
+for 6, 6, 1, 0 and 0 combinations. At 5 ns only 600 mW and 10 ns
+succeed. The other bounds leave actual differences unknown. Both
+precisions agree. An independent 16-cell-per-layer modal calculation
+checks pulse edges and selected interior times for constant bath-index
+absorption, omitting thermo-optical feedback.
+
+单矩形脉冲列，按无穷过去起算的热响应检验周期不动点。泵光相移
+引起的正负差分开取滑窗界，再用热响应正性合并。周期 50 µs，
+15 个功率与脉宽组合中 6 个可证存在唯一温区内周期解。自浴温
+启动用 20000/s 试率需 10–13 周期即可保证以后温差不超过 1 mK。
+相移 0、1、5、25、250 ns 下分别 6、6、1、0、0 项可保证周期解
+全程温差不超过 1 K。仅 600 mW 和 10 ns 组合通过 5 ns 限值。
+其他项未决。独立分层热模对照只用常温吸收，不含光热反馈。

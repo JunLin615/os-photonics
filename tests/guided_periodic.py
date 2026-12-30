@@ -1,40 +1,61 @@
-"""Optical transfer control and a decoupled pump with exact first thermal harmonic."""
+"""Constant-absorption pulse comparison for the synthetic thermal column."""
+from itertools import product
+from pathlib import Path
+from runpy import run_path
+from flint import arb
 import numpy as np
-from os_photonics import solve
-from os_photonics.guided_periodic import periodic, _stack
-from os_photonics.guided_feedback import thermal_matrix
+from os_photonics.guided_periodic import cycle
 
 
-def check():
-    index = np.array([[2+.1j, 1.8+.07j], [1.3+.03j, 1.6+.06j]])
-    requests = [dict(task="filmports", polarization="s", angle_deg=0., incident_n=1., substrate_n=1.52,
-                     wavelength_nm=532., incident=[[1, 0], [0, 0]],
-                     layers=[dict(n=[x.real, x.imag], thickness_nm=60.) for x in row]) for row in index]
-    r, a = _stack(index, 1.52, 2*np.pi*60/532)
-    for i, item in enumerate(solve(requests)):
-        ref = item["result"]
-        np.testing.assert_allclose(r[i], complex(*ref["outgoing"][0]), atol=1e-14, rtol=0.)
-        np.testing.assert_allclose(a[i], ref["layer_W_m"], atol=1e-14, rtol=0.)
+def helper(file, name):
+    return run_path(str(Path(__file__).with_name(file+".py")))[name]
 
-    cap = dict(thickness_m=120e-9, conductivity_W_mK=1.5, capacity_J_m3K=1.7e6, contact_m2K_W=1e-7)
-    thermal = dict(area_m2=1e-8, height_m=1e-4, conductivity_W_mK=100., capacity_J_m3K=1e6, cap=cap, count=2)
-    optical = dict(reference_K=300., valid_K=[300., 320.], substrate_n=1.52)
-    pump = dict(optical, n=[2., .1], dn_dK=0., dk_dK=0., wavelength_nm=532., thickness_nm=120.)
-    probe = dict(optical, layers=[dict(n=1.8, thickness_nm=120., expansion_per_K=0., dn_dK=.0001)],
-                 wavelength_nm=633.)
-    case = dict(thermal=thermal, pump=pump, coating=probe, incident_W=.05, frequency_Hz=5e4,
-                bath_K=300., tolerance_K=1e-11, steps=20, order=5, phases=24,
-                E_Pa=1e6, nu=0., density_kg_m3=1000., mass_per_s=2e4, alpha_per_K=1e-8)
-    result = periodic(**case, peak_W=.03)
-    assert result["status"] == "computed"
-    g, _, _ = thermal_matrix(**thermal, frequency_Hz=5e4)
-    np.testing.assert_allclose(result["power_W"][1], .3*result["power_W"][0], atol=1e-14)
-    np.testing.assert_allclose(result["temperature_rise_K"][1], g @ result["power_W"][1], atol=1e-14)
-    np.testing.assert_allclose(result["temperature_rise_K"][2:], 0., atol=1e-14)
-    steady = periodic(**case, peak_W=0.)
-    np.testing.assert_allclose(steady["positive"], 0., atol=1e-14)
-    np.testing.assert_allclose(steady["negative"], 0., atol=1e-14)
+
+def run():
+    n = 16
+    matrix, capacity = helper("guided_shift", "network")(n, [1.]*6)
+    root = np.sqrt(capacity)
+    rates, modes = np.linalg.eigh(matrix/root[:, None]/root)
+    flux = helper("guided_illuminated", "absorbed")([0.]*n, 1., [0j]*n)
+    source = modes.T @ (np.r_[flux[::-1], np.zeros(n)]/root)/rates
+    output = modes/root[:, None]
+    period = 50000
+
+    def decay(ns):
+        return np.exp(-rates*(ns*1e-9))
+
+    for power, on in product((600, 1000, 2000), (10, 50, 100, 500, 50000)):
+        steady = power*.001*source
+        end = steady*(-np.expm1(-rates*on*1e-9))/(-np.expm1(-rates*period*1e-9))
+        start = end*decay(period-on)
+
+        def temperature(t):
+            t %= period
+            if t < on:
+                return output @ (steady+(start-steady)*decay(t))
+            return output @ (end*decay(t-on))
+
+        for rate, lag in product((10000, 20000), (0, 1, 5, 25, 250)):
+            case = dict(period_ns=period, peak_mW=power, on_ns=on, lag_ns=lag,
+                        rate_per_s=rate, target_uK=1000)
+            row = cycle(**case)
+            assert cycle(**dict(case, lag_ns=-lag)) == row
+            if row["status"] != "unique_periodic":
+                assert row["sufficient_cycles"] is None
+                continue
+            assert max(output @ end) <= float(arb(row["rise_K"]))
+            for t in (0, on, lag, lag+on, on//2, period//2):
+                diff = max(abs(temperature(t)-temperature(t-lag)))
+                assert diff <= float(arb(row["phase_K"]))+1e-10
+            count = row["sufficient_cycles"]
+            if count is not None:
+                assert max(abs(output @ (start*decay(count*period)))) <= .001
+    idle = cycle(**dict(case, on_ns=0))
+    assert idle["sufficient_cycles"] == 0
+    const = cycle(**dict(case, peak_mW=50))
+    assert float(arb(const["phase_K"])) == 0
+    assert cycle(**dict(case, peak_mW=50, rate_per_s=22000))["sufficient_cycles"] is None
 
 
 if __name__ == "__main__":
-    check()
+    run()
