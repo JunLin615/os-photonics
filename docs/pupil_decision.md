@@ -496,3 +496,41 @@ their counts rejects without changing their predicted intervals.
 分给四对，新帧按给定旧数据处理。仅高计数例达到预期读数精度，两例
 位置极差均超 .005 nm，完整通过 0/2。留出均相容，篡改留出使联合
 检验拒绝，预测区间不变。
+
+### Two complementary settings / 双通道设计
+
+Set paired=true in pupil_choice.rank for a **common width budget
+per observation**. For each candidate, two wavelength boxes can
+survive the same reading when their predicted share intervals are
+at most width apart. Intersect these pairwise compatibility masks
+for the two settings. Take the widest surviving pair of boxes,
+including pairs with themselves. The selected pair minimizes this
+upper bound. Within a box the two readings may use different
+mixtures in this relaxation. Refit actual counts with a common
+mixture. To refine the bound set mixture.box_nm to a maximum box
+width at least tolerance_nm *before* fitting. This subdivides even
+certified wavelength intervals and increases runtime.
+
+Run `python benchmarks/pupil_edges.py` for the [fixed photon comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225815199).
+The two selected edges split the expected 10⁸ net counts equally,
+with T/C gains in [.9998,1.0002]. The two best individual settings
+serve as a control using the same random seeds. Direct pairwise
+overlap checks match all 36 bounds at both box resolutions.
+
+| Initial counts | Edges (nm) | Coarse bound (nm) | .0005 nm boxes | Actual diameter (nm) | Control diameter (nm) |
+|---|---|---:|---:|---:|---:|
+| 10⁷ | 534.295, 534.435 | .020625 | .009688 | .000771 | .000946 |
+| 10⁶ | 534.295, 534.355 | .038750 | .011875 | .005818 | .003738 |
+
+Both pairs meet the .001 per-reading precision and .01 held-share
+budgets with a joint witness. The low-count case misses .005 nm.
+The control passes twice. Ranking conservative diameters gives no
+guarantee of the best outcome on realized counts.
+
+令 paired 为真，为两读数指定相同精度预算。每个候选设置分别求
+可能保留的区间对，两个设置取交，选择最坏极差上界最小的组合。
+在同一位置小段内两设置可放松为不同占比，实际复算仍共用同一占比。
+拟合前可设 mixture.box_nm 限制小段宽度，不能小于 tolerance_nm。
+合成试验固定总光子预算等分两帧，逐对复核全部 36 项。低计数位置
+极差超限，组合通过 1/2，取单项前两名的对照通过 2/2。最坏上界
+的排序不能保证具体抽样结果的优劣。

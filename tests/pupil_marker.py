@@ -52,3 +52,7 @@ assert decision["selected"]=="slope" and decision["scores"][1]["diameter_nm"]==0
 assert decision["scores"][0]["diameter_nm"]==10
 slope.update(gain_ratio=[.001,1000])
 assert rank(fit=design,candidates=[flat,slope],width=.01)["selected"]=="flat"
+slope.update(gain_ratio=[1,1])
+two = rank(fit=design,candidates=[flat,dict(flat,id="two"),slope],width=.01,paired=True)
+assert two["pair"]==["flat","slope"]
+assert [r["diameter_nm"] for r in two["pairs"]]==[10,0,0]

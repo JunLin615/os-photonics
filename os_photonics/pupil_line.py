@@ -104,10 +104,13 @@ def _clip(interval, pairs):
 class Mixture:
     """One stationary power fraction shared across all marker exposures."""
 
-    def __init__(self, first, second, fraction, tolerance_nm, domain):
+    def __init__(self, first, second, fraction, tolerance_nm, domain, box_nm=None):
         self.shapes = [Profile(**s,tolerance_nm=tolerance_nm,domain=domain) for s in (first,second)]
         self.support = min(s.support[0] for s in self.shapes),max(s.support[1] for s in self.shapes)
         self.tolerance = self.shapes[0].tolerance
+        self.box = _number(box_nm) if box_nm is not None else None
+        if self.box is not None and self.box<self.tolerance:
+            raise ValueError("box width must be at least tolerance_nm")
         self.fraction = _interval(fraction)
         if self.fraction[0]<0 or self.fraction[1]>1:
             raise ValueError("second power fraction must be in [0,1]")
@@ -147,7 +150,7 @@ class Mixture:
                 if allowed is None:
                     continue
                 certain = _clip(allowed,(pair for u,v in terms for pair in zip(u,v)))
-                if certain or hi-lo<=self.tolerance:
+                if (certain and (self.box is None or hi-lo<=self.box)) or hi-lo<=self.tolerance:
                     outer.append((lo,hi,*allowed))
                     if certain:
                         inner.append((lo,hi,*certain))
