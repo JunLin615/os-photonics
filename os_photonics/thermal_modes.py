@@ -176,3 +176,32 @@ def envelope(*, points_m, power_W, centers_m, deposited_W, observations, l1_limi
             if retry["status"] == "witness":
                 result["joint"] = retry
     return result
+
+
+def inscribe(*, centers_m, deposited_W, center_m, radius_m, side_m):
+    """Keep strictly interior centers and shrink their cubes inside a sphere.
+
+    Preserve the total by proportionally redistributing omitted watts.
+    This reference distribution need not retain the original centroid.
+    """
+    c, p, origin = [np.asarray(a, float) for a in (centers_m, deposited_W, center_m)]
+    if (p.ndim != 1 or c.shape != (len(p), 3) or origin.shape != (3,)
+            or not all(np.isfinite(a).all() for a in (c, p, origin))
+            or not 0 < radius_m < np.inf or not 0 < side_m < np.inf
+            or np.any(p < 0) or not np.isfinite(p.sum())):
+        raise ValueError("invalid sphere or cells")
+    d = np.abs(c-origin)/radius_m
+    gap = 1.-np.sum(d*d, axis=1)
+    kept = (gap > 0) & (p > 0)
+    if not np.any(kept):
+        raise ValueError("no positive interior support")
+    d, gap = d[kept], gap[kept]
+    # Positive root of 3h² + 2 sum(d) h = 1 - d·d in radius units.
+    s = d.sum(axis=1)
+    h = gap/(s+np.sqrt(s*s+3*gap))
+    width = np.minimum(side_m, 2*(1-32*np.finfo(float).eps)*h*radius_m)
+    if np.any(width <= 0) or np.any(np.sum((d+width[:, None]/radius_m/2)**2, axis=1) > 1):
+        raise ArithmeticError("unresolved inscribed width")
+    return dict(centers_m=c[kept], deposited_W=p[kept]/p[kept].sum()*p.sum(),
+                widths_m=np.repeat(width[:, None], 3, axis=1), indices=np.flatnonzero(kept),
+                omitted_W=p[~kept].sum())

@@ -591,6 +591,27 @@ Absence of reversal along one direction gives no robustness bound.
 
 ### Homogeneous force anchor / 均匀球力基值
 
-Run `python benchmarks/anchored_force.py` (84 JSON rows). Use the radial ODE sphere at zero contrast as a known baseline and add the contrast times the self-consistent lattice slope **at the target**. At the joint sign, 5% and 3e−22 N gate, raw/corrected direct forces pass 0/0 of 18 and 0/8 of 24 held cases. Anchored estimates pass 10/18 and 18/18, then 20/24 and 24/24 on the held [2,−3,1] axis across 488/532/561 nm, ±0.003 and ±0.01, grids 6 and 8. The shared homogeneous baseline limits independence. This does not validate torque, arbitrary profiles or the frozen 488 nm amplitude (still 2/10).
+Run `python benchmarks/anchored_force.py --legacy` (84 JSON rows). Use the radial ODE sphere at zero contrast as a known baseline and add the contrast times the self-consistent lattice slope **at the target**. At the joint sign, 5% and 3e−22 N gate, raw/corrected direct forces pass 0/0 of 18 and 0/8 of 24 held cases. Anchored estimates pass 10/18 and 18/18, then 20/24 and 24/24 on the held [2,−3,1] axis across 488/532/561 nm, ±0.003 and ±0.01, grids 6 and 8. The shared homogeneous baseline limits independence. This does not validate torque, arbitrary profiles or the frozen 488 nm amplitude (still 2/10).
 
 均匀球基值取自同一径向参照族，叠加目标点自洽导数乘以折射率梯度。原组直接力两法均 0/18，锚定后原始与修正分别 10/18、18/18，三波长留出由 0/24、8/24 到 20/24、24/24。只检验此合成径向族的轴向力，不能推及力矩或一般材料。
+
+Run `python benchmarks/anchored_force.py` for the
+[independent baseline](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8230470514)
+(148 JSON rows). Only the graded reference and its derivative use the
+SciPy ODE. The uniform force uses the JS Mie recurrence and multipole
+first moment at orders 12 and 16. Both beams share a lab circular
+polarization, spin +1, reverse amplitude i at the center, forward
+irradiance 1000 W/m² in vacuum. Changing common polarization to linear
+leaves the isotropic reference axial force invariant.
+
+The earlier two groups retain their pass counts. On the new [−1,2,2]
+axis with transverse [2,1,0], radii 127/159 nm, wavelengths 505/594 nm,
+grids 6/8 and d = ±0.006, ±0.025, direct raw/corrected pass 1/32 and
+18/32. Uniform alone passes zero. Both anchored estimates pass 29/32,
+with different failures. At 159 nm and −0.025 the corrected estimate
+misses the absolute cap at 505 nm on grid 6 and the relative cap at
+594 nm on both grids. The slope itself passes 20/32 and 28/32.
+
+独立递推基值保留旧组结果，新组两法均为 29/32，但失败项不同。
+修正法 159 nm 半径、负梯度 −0.025 下三项同号仍超差。
+基值阶数变化不足 4e−34 N，不能代替梯度近似与离散误差检验。

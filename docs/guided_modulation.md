@@ -3650,3 +3650,102 @@ nonlinear stability, finite-amplitude response or device validation.
 200 mW 标称右圆粗档相位步超限。另加密至 512、1024 点时均为
 零圈，仍不能排除漏采、圆外模态或有限振幅不稳定。倍率 40 仅为
 人为增长对照，不对应实测，不外推 600 mW 调制越温工况。
+
+### Finite modulation through the film / 有限幅度周期解
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8230641164).
+After installation run `python examples/guided_depth_cycle.py` and
+`python -I tests/guided_depth_cycle.py` with NumPy and SciPy.
+Use `guided_depth_cycle.depth_cycle` on a uniform film, taking pump
+and thermal data from `guided_cycle.example()`. The input watts are
+`incident_W + peak_W cos(2π frequency_Hz t)`. The front temperature
+in K, absorption and support heat in W are arrays from zero to
+`order`. Element zero is the mean. The others are **peak** phasors
+multiplying exp(+i j Ω t) before taking the real part.
+
+At each of `phases` equidistant times solve E″ + b² n² E = 0 on
+Chebyshev–Lobatto nodes in normalized depth using differentiation
+matrices of degree `degree`. Impose E′ + i b E = 2 i b at the
+front, E′ = i b n_sub E at the rear. This assumes unit incident
+electric amplitude referenced to the vacuum surface, optical
+exp(−i ω t), b = 2π thickness / vacuum wavelength. Multiply
+b Im(n²)|E|² by instantaneous input watts. For each retained Fourier
+coefficient solve θ′ = −R F, F′ = loss − i j Ω C θ for film resistance
+R and heat capacity C, with insulated front and contact plus support
+diffusion impedance at the rear. Compare integrated absorption with
+incident minus outgoing powers, and with rear heat plus storage.
+
+Start at bath and stop within `steps` when the absolute coefficient
+sum of the temperature update is within `tolerance_K`. The same norm
+around the real constant term screens the full polynomial for material
+range. A range failure can reflect a loose bound or an intermediate
+iterate. Neither convergence nor this range test controls omitted modes,
+aliasing, rounding, branch stability or lateral nonuniformity.
+
+For 40 and 200 mW at ratios .1, .5, 1.75 and modulation fractions
+.01, .2 and held .6, the first harmonics pass all 54 refinement checks
+from 12/32/8 to 20/64/16 (degree/phases/order) at 0.1 µK and 1 nW.
+All 54 agree with the small-signal calculation within those limits
+plus 1% of the respective linear amplitude. The held fixed-index Airy
+and thermal matrix exponential checks pass 18/18 at the absolute limits.
+At 200 mW, .1 and .6 the surface mean shifts up 52.8 mK from the
+steady shot and the second harmonic reaches 22.9 mK. The first harmonic
+test does not cover either. At 600 mW, 1.75 and .6 both grids return
+`unresolved_range` with an upper estimate of 320.188 K.
+
+在深度 Chebyshev 节点上逐相求瞬时全波场，再按热谐波求温度和
+热流。返回均值和各正阶峰值相量。两功率、三频、三振幅的一阶
+网格及小信号比较各过 54/54，但 200 mW 低频 60% 调制使均温
+上移约 52.8 mK，二阶达 22.9 mK。600 mW 的两档温区检查均未过。
+判据只覆盖截断多项式，不证明实际越温、稳定性或设备性能。
+
+### Two shooting directions for a periodic film / 周期膜双向射击
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8230680819).
+Run `python examples/guided_cycle_shoot.py` and
+`python -I tests/guided_cycle_shoot.py` after installation.
+`guided_cycle_shoot.cycle_shoot` uses the same physical inputs,
+Fourier convention and units as `depth_cycle`. Here `steps` controls
+the number of depth intervals and `iterations` limits feedback updates.
+
+Start with unit outgoing electric amplitude at the substrate and
+integrate the wave equation backwards by RK4 for every pump phase.
+Normalize the flux Im(E* E′)/b by the squared incident amplitude.
+The difference from the front flux gives cumulative absorption A(x)
+in watts after multiplying by instantaneous incident power. For each
+harmonic integrate temperature rise θ and cumulative storage rate S
+forward from zero with
+
+    θ′ = −R (A − S),   S′ = i j Ω C θ.
+
+Add the homogeneous solution (cosh(μx), μ sinh(μx)/R), μ² = i j Ω C R,
+times the front temperature rise that enforces the rear impedance.
+Cubic Hermite midpoint values couple the two integrations. Check the
+temporal amplitude sum on all Bernstein controls of every updated
+temperature cubic for the material range. The update stopping test
+uses only endpoints and midpoints. The comparison with spectral
+collocation changes the optical normalization, heat source evaluation,
+depth method and Fourier grid. Both assume the same instantaneous
+optics, linear support impedance and periodic fixed point.
+
+For 60% modulation at the original six power-frequency pairs, plus
+120 mW at .3 and 40% held separately, compare the mean and first
+two peak phasors in K and W against 0.1 µK and 1 nW. The 48-phase,
+12-order shot at 128 steps agrees with all 63 spectral values.
+The change from 64 steps passes only 44/63. All three held means
+miss refinement, as do all 200 mW means.
+[Additional refinement](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8230746443)
+to 256 steps passes 63/63 against 128 and 63/63 against collocation.
+At 128 steps ignore the shift relative to steady collocation or
+ignore the second harmonic separately. With an extra 1% of each
+fundamental magnitude the respective scores are only 13/21 and 16/21.
+Even the held temperature shift of 4.85 mK exceeds this budget.
+These comparisons do not establish stability or accuracy between
+tested inputs, and the 600 mW temperature limitation remains.
+
+从背面反向积分光场并归一化，以通量差求累计吸收，再从正面
+积分温度与累计储热率，独立检查平均值、一阶和二阶。64 到 128 步
+仅过 44/63，128 到 256 步及两细档对谱配点均过 63/63。允许一次项
+幅值的 1% 加原绝对限，忽略均值漂移和忽略二阶分别仅过 13/21、
+16/21。留出 120 mW 表温均值漂移 4.85 mK 也超限。没有实际测量
+或稳定性结论，600 mW 越温项仍保留。

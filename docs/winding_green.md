@@ -646,3 +646,81 @@ direct continuum and discrete evaluations. Difference passes at 1% were
 层差失败，十六和六十四项的层差通过数与解析积分相同。尾界只含模式截断，
 没有覆盖浮点、光源、横向非均匀边界或测量误差。离散复算将格内温度视为
 常量，均匀源的八格解析层差与离散结果仍有明显差别。
+
+### Inside the sphere / 球内支撑
+
+Use the heat_support pin. Registration 8230636176 adds a third receiver
+to the eight and twelve cell fits. After installation, use a fresh file.
+
+```sh
+PYTHONPATH=$PHYSICS python examples/heat_inscribed.py > inscribed.jsonl
+python -I examples/check_inscribed.py < inscribed.jsonl
+```
+
+`thermal_modes.inscribe` retains positive centers strictly inside a ball.
+It redistributes omitted watts proportionally. For absolute center offsets
+d in radius units, solve 3h²+2h∑dᵢ=1−d·d for positive h. This places
+the farthest cube corner on the sphere. Shrink slightly and cap by the
+original cell size. The reference changes, so L1 costs are only comparable
+within a receiver. The resulting density need not fill the sphere.
+
+Read each record in order of the first minus third slab contrast, then
+003, 021, 201, 220, 121, 211. The NumPy reader recomputes moments by
+factored Gauss integration. For slabs it integrates the product of the
+two survival functions to obtain mean min(z,s). It checks training,
+movement, reported values and decisions on the serialized witnesses.
+It cannot verify the optical targets or certify LP optimality.
+
+The table counts 1% passes for the initially selected continuum fit,
+then modes with both passing and failing witnesses, and modes with
+witnesses on opposite sides of ±1e−12 K. The last two columns use the
+computed L1 minimum with numerical allowance 1e−9. Adding 1e−7 to that
+budget gave the same counts. Intermediate witnesses can interpolate the
+reference. Such witnesses use the held value and are not predictions.
+
+| Cells | Support | Contrast /8 | Modes /48 | Mixed /48 | Opposite /48 |
+|---|---|---|---|---|---|
+| 8 | point | 4 | 8 | 16 | 10 |
+| 8 | full cube | 4 | 8 | 24 | 11 |
+| 8 | interior | 8 | 9 | 11 | 2 |
+| 12 | point | 8 | 9 | 20 | 7 |
+| 12 | full cube | 8 | 8 | 16 | 9 |
+| 12 | interior | 8 | 12 | 10 | 2 |
+
+No mixed contrast witnesses were found at those budgets. With no
+movement limit, all eight twelve-cell interior contrasts have both
+outcomes. For the first harmonic set with second weights, x orientation
+and eight cells, interior 121 has reference −1.272e−10 K and numerical
+endpoint witnesses near −3.167e−10 and +1.710e−11 K.
+
+球内缩格后，层差通过并不保证新模式的符号可靠。原两类支撑作独立对照。
+近最优解的差异只证明容差内存在不同见证，没有证明严格最小值并列。无
+见证时不作排除结论。层差与六项均按连续热核复算，不代替三维离散检验。
+
+### Exact ties on a fixed support / 固定支撑上的严格并列解
+
+Run `python -I examples/heat_twins.py` after installation for registration
+8230720184. This separate synthetic control uses 1 pW in 16 equal cubes
+of side R/8 inside the sphere. Their centers have x,z = ±R/4 and
+y = ±R/4 or ±R/2. Fractions below are in units of 1/32. Start each
+cube at 2. Set the lower eight to 1 and upper eight to 3. The new
+centroid is R/8 above the center. Since |z|=R/4 on these centers,
+the fractional L1 change must be at least (R/8)/(R/4) = 1/2.
+
+On the upper eight add sign(x) on the inner y pair and subtract it
+on the outer pair, or reverse both changes. Each upper weight remains
+at least 2. Both alternatives still attain the lower bound. For the
+six training modes, even x orders cancel by x symmetry. Mode 100
+cancels between y radii and 110 cancels by y symmetry. The same
+symmetries preserve the first moments. The z distribution is unchanged.
+Identical cube widths give the same integration factor at all sites.
+
+Mode 121 instead acquires a factor proportional to
+±sin(π/16) [cos(π/8) − cos(π/4)] sin(27π/32).
+The predicted rises are ±6.1100e−11 K. Mode 211 remains zero and
+the slab contrast stays at −2.8353e−7 K. The sign concerns a signed
+projection of positive temperature rises.
+
+固定十六个等宽球内热源时，质心给出严格移动量下界。两组分配都取到
+下界且满足完全相同的训练约束，仍允许 121 投影反号。211 与层差不能
+区分它们。这是另造的解析对照，原光学拟合仅有数值并列证据。

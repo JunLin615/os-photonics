@@ -1076,6 +1076,24 @@ Run `python benchmarks/flux_gradient.py`. For common real index, common imaginar
 
 净功率与轴向力矩分别求导。均匀实部、均匀虚部和径向梯度方向均同号，但修正后的径向导数仍各仅 8/18。离散导数复核不代表连续值准确，既有力矩 0/24 和力与力矩联合 0/18 保留。
 
+Run `python benchmarks/torque_split.py` for the
+[radial derivative split](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8230490990).
+Each of 36 JSON rows includes centered solves at ±1e−5 and ±5e−6
+about d, with Fourier–Bessel angular integration at 12 and 16 nodes
+and matching |m| cutoffs. For spin +1, ωτ′ = net′ + Σ(1−m)P′ₘ.
+The angular check uses the same discrete forward model but neither
+the pair kernel nor its adjoint. The largest differences from the
+adjoint were 1.82e−20 W and 5.13e−36 Nm or less per unit contrast.
+All 36 net slope errors exceed their corresponding mode terms in
+magnitude. Opposite signs partially cancel in 10 raw and 2 corrected
+cases. The corrected mode term is at most 1.91% of the net error.
+This leaves the corrected torque slope at 8/18 and historical
+absolute torque at 0/24.
+
+对径向梯度作双步长扰动并逐角模态积分，36 项均由净功率斜率误差主导。
+原始与修正分别有 10、2 项部分抵消。此对照独立于成对积分和伴随，
+仍共享体素前向解，不证明连续绝对力矩准确。
+
 ### Radial sampling at zero contrast / 均匀基点的径向取样
 
 Use `os_photonics.radial_sampling.directions` with NumPy and SciPy.
