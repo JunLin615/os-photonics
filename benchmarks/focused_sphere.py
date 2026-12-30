@@ -34,6 +34,7 @@ for basis in ("radial", "azimuthal"):
     scan,hold = main["axial"],fine["axial"]
     for row in (main,fine):
         root = row["axial_bracket"]
+        assert root["continuous_pupil"]["status"]=="unique_fixed_order"
         assert root["status"]=="unique_discrete" and root["restoring"]
         lo,hi = root["root_nm"]
         assert hi-lo<1e-5 and abs(lo-(439.25747 if basis=="radial" else 175.72516))<1e-4
