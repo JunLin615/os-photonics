@@ -58,13 +58,13 @@ def _clock(sample,period,offsets):
                 outer=[max(0.,min(values)-pad),min(1.,max(values)+pad)])
 
 
-def _observer(solver,stack,omega0_rad_fs,domega_rad_fs,spectrum,port,gate_fs,run,offsets=()):
+def _observer(solver,stack,omega0_rad_fs,domega_rad_fs,spectrum,port,gate_fs,run,offsets=(),monitor=None):
     def request(pair,timing):
         def scale(a):
             return [[x*a[0]-y*a[1],y*a[0]+x*a[1]] for x,y in pair]
         return dict(task="polarpulse",solver=solver,stack=stack,omega0_rad_fs=omega0_rad_fs,
                     domega_rad_fs=domega_rad_fs,amplitudes=[scale(a) for a in spectrum],
-                    gates_fs=[gate_fs]+([[a+d for a in gate_fs] for d in offsets] if timing else []))
+                    gates_fs=[gate_fs]+([monitor["gate_fs"]] if monitor is not None else [])+([[a+d for a in gate_fs] for d in offsets] if timing else []))
 
     def observe(states,timing=False,bins=False):
         out = []
@@ -82,6 +82,11 @@ def _observer(solver,stack,omega0_rad_fs,domega_rad_fs,spectrum,port,gate_fs,run
                             gated=gate["energy_J_m"]/incident,gate_status=gate["status"],
                             warnings=result["warnings"],time_edge=sample["time_edge"],
                             frequency_edge=sample["frequency_edge"]))
+            if monitor is not None:
+                m = result["incident"]["gates"][1]
+                if m["status"]!="integrated":
+                    raise ValueError("unresolved incident monitor gate")
+                out[-1]["monitor_gate"] = m["energy_J_m"]/incident
             if bins:
                 slots = sample["gates"][1:]
                 if any(g["status"]=="numerical_failure" for g in slots):
@@ -159,8 +164,39 @@ def bounds(*, solver, stack, source, omega0_rad_fs, domega_rad_fs, spectrum,
                 range=[r["fraction"] for r in rows])
 
 
+def _monitor(monitor,checks,gradient):
+    axis = monitor["axis"]
+    power = monitor["power"]
+    reading,error = monitor["reading"],monitor["error"]
+    if (len(axis)!=3 or len(power)!=2 or any(type(x) not in (int,float) or
+            not isfinite(x) for x in [*axis,*power,reading,error])
+            or abs(hypot(*axis)-1)>1e-10 or not 0<=power[1]<=power[0]<=1 or error<0):
+        raise ValueError("use a unit Stokes axis, pass/stop powers and absolute error")
+    axis = [x/hypot(*axis) for x in axis]
+    a,b = [r["monitor_gate"] for r in checks[0]["components"]]
+    base = (a+b)*sum(power)/4
+    gain = (a-b)*(power[0]-power[1])/4
+    details = dict(monitor,axis=axis,input_fractions=[a,b],base=base,gain=gain)
+    if abs(reading-base)>abs(gain)+error+1e-11:
+        return details,None
+    if abs(gain)<1e-12:
+        lo,hi = -1.,1.
+    else:
+        x,y = sorted((reading-base+s*(error+1e-11) for s in (-1,1)))
+        lo,hi = max(-1.,min(x/gain,y/gain)),min(1.,max(x/gain,y/gain))
+    details["projection"] = [lo,hi]
+
+    def choose(sign):
+        cost = [sign*x for x in gradient]
+        state = _direction(cost,axis,lo)
+        if _dot(state,axis)>hi:
+            state = _direction(cost,[-x for x in axis],-hi)
+        return state
+    return details,[choose(-1),choose(1)]
+
+
 def orthogonal_pair(*, solver, stack, source, omega0_rad_fs, domega_rad_fs,
-                    spectrum, port, gate_fs, delays_fs, run=solve):
+                    spectrum, port, gate_fs, delays_fs, monitor=None, run=solve):
     """Equal incoherent weights, common envelope, antipodal Stokes states."""
     from cmath import exp
 
@@ -174,7 +210,7 @@ def orthogonal_pair(*, solver, stack, source, omega0_rad_fs, domega_rad_fs,
             z = complex(*a)*exp(1j*(k-len(spectrum)//2)*domega_rad_fs*delay)
             shifted.append([z.real,z.imag])
         return _observer(solver,stack,omega0_rad_fs,domega_rad_fs,shifted,
-                         port,gate_fs,run)
+                         port,gate_fs,run,monitor=monitor)
     one,two = map(launch,delays_fs)
     def observe(states):
         first = [_jones(s) for s in states]
@@ -193,12 +229,22 @@ def orthogonal_pair(*, solver, stack, source, omega0_rad_fs, domega_rad_fs,
     gradient = [(p-s)/2,u-mean,v-mean]
     radius = hypot(*gradient)
     direction = [x/radius for x in gradient] if radius else [1.,0.,0.]
-    ends = observe([[-x for x in direction],direction])
+    states = [[-x for x in direction],direction]
+    if monitor is not None:
+        details,states = _monitor(monitor,checks,gradient)
+        result["monitor"] = details
+        if states is None:
+            return dict(result,status="infeasible")
+    ends = observe(states)
     if any(abs(row["throughput"]-total)>1e-10*total for row in checks+ends):
         return result
-    for row,sign in zip(ends,(-1,1)):
+    for row,state in zip(ends,states):
+        if monitor is not None:
+            row["reading"] = details["base"]+details["gain"]*_dot(state,details["axis"])
+            if abs(row["reading"]-monitor["reading"])>monitor["error"]+2e-10:
+                return result
         row["fraction"] = row["gated"]/total
-        if abs(row["gated"]-mean-sign*radius)>1e-9*total:
+        if abs(row["gated"]-mean-_dot(gradient,state))>1e-9*total:
             return result
     return dict(result,status="computed",minimum=ends[0],maximum=ends[1],
                 independent_fraction=mean/total,range=[r["fraction"] for r in ends])

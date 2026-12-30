@@ -413,3 +413,29 @@ floating point calculation conditional on the supplied histogram.
 权重为 40%、40%、20% 时，即使选最有利的偏振关联也无法收集 80%。
 若只有前两个时刻且各占一半，程序与独立的两脉冲相位平移算法对照。
 这些范围只覆盖给定的互不相干脉冲集合。
+
+### An incident timing measurement / 入射时间门偏振读数
+
+For orthogonal_pair only, supply e.g.
+
+```json
+{"monitor":{"axis":[0.5877852522924731,0.8090169943749475,0],
+            "power":[0.95,0.05],"gate_fs":[2,18],"reading":0.3926,"error":0.005}}
+```
+
+This synchronous calibrated input tap is normalized to full incident
+pair energy, after dark subtraction and tap scaling. The unit analyzer
+axis uses input Q,U,V. Its pass and stop power factors are constant
+across the band. Let a,b denote the incident gate fractions of the
+first and second pulse and P,L the pass and stop factors. The reading
+is (a+b)(P+L)/4 + (a−b)(P−L) axis·s/4 for the first pulse's Stokes
+direction s. An absolute error bound restricts that projection to a
+slab (1e−11 guard). Optimize over the unit sphere between both planes.
+The independent_fraction reference remains unconditional and may be
+excluded. Inspect the projection and the predicted endpoint readings.
+A symmetric gate with a=b provides no discrimination.
+
+合成监测支路在入射面取样，偏振方向与板快轴对齐，门宽 16 fs。
+读数 0.3926 是扣暗及校正取样比例后相对整对入射能量的占比。
+绝对误差 ±0.005 能支持 80% 判断，±0.02 不能。提前开门时增益变号。
+假定同步、分析器响应与归一化已标定，未涵盖饱和或频率相关消光。
