@@ -10,7 +10,7 @@ from guided_bridge import A, B, PUMP, F0, L, mapped, combine, build
 DRIVES = [F0*r for r in (.92, 1.65, 1.75, 2.18, 2.28, 2.95, 3.05)]
 
 
-def solve_mesh(n, depth):
+def solve_mesh(n, depth, drives=DRIVES):
     data = build(n, depth)[0]
     weights = mapped(data, B)-mapped(data, A)
     powers, forces = mapped(data, PUMP, True)
@@ -19,7 +19,7 @@ def solve_mesh(n, depth):
     landmarks = [(np.cos(i*x)*np.cos(j*y)*np.cos((k+.5)*z)).tolist()
                  for i, j, k in ((0,0,0), (1,0,0), (0,1,0), (1,1,0), (2,0,0), (0,2,0), (0,0,1))]
     request = dict(power_W=powers.tolist(), force_z_N=forces[:, 2].tolist(), landmarks=landmarks)
-    result = guided_modulation(**data, frequencies_Hz=DRIVES, mode_band=(1, 7), band_drive=request)
+    result = guided_modulation(**data, frequencies_Hz=drives, mode_band=(1, 7), band_drive=request)
     print(n, depth, result["rows"][0]["band"]["drive"]["principal_cosines"], file=sys.stderr)
     for row in result["rows"]:
         drive = row["band"]["drive"]

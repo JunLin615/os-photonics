@@ -1573,3 +1573,48 @@ joint errors one each. The force and joint adjoint terms pass one each.
 力的虚功。保留一致面质量的有符号诊断。三个网格和四个频率均通过截断
 变化核对，前向温度的热虚功与离散伴随一致。12²×16 时上述五个热分项
 分别过 4、2、4、2、4 次，但总热误差 0/4，力与合量各 1/4。
+
+### Continuous mechanical band / 连续机械模态带
+
+`guided_band.continuous_band` takes real unnormalized surface cosine
+moments (power, axial force and signed readout) for each selected
+(i,j,k). Use the same lateral moments for modes sharing (i,j).
+The axial shape is cos(Bz/h) with B=(k+1/2)π. Readout excludes the
+factor two. The API returns modal mass, natural frequency, complex
+denominator, equivalent thermal force and both reflected paths.
+For the diffusion argument a used above, the overlap of the axial
+temperature shape with sin(Bz/h) on normalized depth is
+(B tanhc(a) − (−1)^k sech(a))/(a²+B²). This follows by integrating
+the difference of their second derivative equations. Multiply by
+−B times the thermoelastic coefficient, support thermal resistance
+per area and the power moment for the generalized thermal load.
+
+`guided_band.replace_band` takes this result plus the four mesh inputs
+of `refine_subspace`. Match the physical load, readout and complete
+mode cluster, including all degeneracies. Supply a minimum principal
+cosine to check landmark overlap. Subtract the discrete band from
+each complete response before extrapolating the residual with
+(16,−4,−4,1)/9 weights. Return analytical band alone, band plus fine
+residual and band plus extrapolated residual. This is a homogeneous
+support study. Neither band completeness nor residual convergence
+follows from overlap alone.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226247278).
+Run `python -I tests/guided_band.py` and
+`PYTHONPATH="$PHYSICS" python examples/guided_band.py` with the same
+Physics checkout. Independent quadrature checks axial heating and an
+analytic pressure tail checks static mass normalization. On both sets
+of seven drives the raw solution, analytical band alone and replacement
+with the fine residual each pass 0/7 jointly against the 256-order
+reference including its tail at 5% plus 1e−22 m. Replacement with the
+extrapolated residual passes 7/7 on each. At 1.75 F0 its heat error
+is (−1.764+2.184i)e−14 m. The earlier projected operator method
+still misses that case and passes the seven additional drives.
+
+按每个模态的横向余弦矩输入功率、轴向力和有符号探针，探针不含反射
+倍数。上式给出温度与轴向正弦的重叠积分，返回广义热力和两项光程。
+选择完整简并簇，核对相同载荷和读出，在四个网格上分别扣除对应离散
+模态带，仅对余项分轴外推，再加回解析带。主角余弦用于核对选带，不能
+证明外推可信。按上述命令可核对独立深度积分和静力尾项。原组与留出组
+各七频，原始、仅解析带、加回最细离散余项均联合过 0/7，加回外推余项
+两组各过 7/7。原算子投影的 1.75 F0 热失败保留。
