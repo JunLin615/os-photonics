@@ -27,7 +27,7 @@ def _ratio(pair,weights):
     return sum(x*w for x,w in zip(num,weights))/sum(y*w for y,w in zip(den,weights))
 
 
-def _compare(*,region=None,source,kind,offsets_nm,mixture_axes,knot_fractions,scale_nm,anchor_nm,
+def _compare(*,region=None,collect=None,source,kind,offsets_nm,mixture_axes,knot_fractions,scale_nm,anchor_nm,
             compensation_nm,response_W,frames,risk,stationary,core_only,independent_poisson,
             stable_dark,simultaneous,unsaturated,balanced_gain,fixed_W=0,outside=None):
     """Predict held shares and test all frames at one common power allocation."""
@@ -140,14 +140,19 @@ def _compare(*,region=None,source,kind,offsets_nm,mixture_axes,knot_fractions,sc
     vertices = vertices_for(fitted)
     if not vertices:
         return dict(report,status="fit_mismatch")
-    prediction = _report(source,vertices,[] if free else fitted,weights,_number(fixed_W))
+    if collect is not None:
+        collect.update(vertices)
+        prediction = None
+    else:
+        prediction = _report(source,vertices,[] if free else fitted,weights,_number(fixed_W))
     if free:
         report["knot_bounds"] = [_span([p[i]+p[i+1] for p in vertices]) for i in range(0,2*len(z),2)]
         if external:
             report["guard_holdout"] = external.predict(vertices)
             report["outside_bounds"] = [_span([p[i] for p in vertices]) for i in range(2*len(z),len(weights))]
-        for key in ("minimum","maximum"):
-            del prediction[key]["moments"]
+        if prediction is not None:
+            for key in ("minimum","maximum"):
+                del prediction[key]["moments"]
     def dot(values,point):
         return sum(x*y for x,y in zip(values,point))
     forecasts = []
