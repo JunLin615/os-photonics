@@ -56,7 +56,7 @@ def _cell(x,dx,w):
 
 def diffract(*, source, layers, substrate_n, thickness_nm, wavelength_nm,
              angle_deg, polarization, edge_nm, center_nm, waist_nm,
-             slope_per_mm=0., cells=256, padding=2, returns=8, sampling="midpoint", run=solve):
+             slope_per_mm=0., cells=256, padding=2, returns=8, sampling="midpoint", layer_absorption=False, run=solve):
     """Propagate a coherent Gaussian between equal absorbing aperture masks."""
     a,b = edge_nm
     n,d,w = substrate_n,thickness_nm,waist_nm
@@ -71,6 +71,10 @@ def diffract(*, source, layers, substrate_n, thickness_nm, wavelength_nm,
             or cells*(1+len(layers))>65536
             or min(1+x*1e-6*slope_per_mm for x in (a,b))<=0):
         raise ValueError("expected transparent strip, power-of-two cells and bounded grid")
+    if type(layer_absorption)!=bool or (layer_absorption and
+            (not layers or cells*(1+len(layers))>16384)):
+        raise ValueError("layer absorption requires a coating on a bounded grid")
+    forms = []
     dx = (b-a)/cells
     kx = sin(radians(angle_deg))
     q = sqrt(n*n-kx*kx)
@@ -95,10 +99,16 @@ def diffract(*, source, layers, substrate_n, thickness_nm, wavelength_nm,
             batch.append(dict(task="film",layers=local,substrate_n=n,
                               angle_deg=angle_deg,wavelength_nm=wavelength_nm,
                               polarization=polarization))
+        if layer_absorption:
+            from .strip_return import _absorbing_ports
+            for r,t,s,loss in _absorbing_ports(batch,run):
+                ports.append((r,t,s))
+                forms.append(loss)
+            continue
         for row in run(batch):
             f = row["result"]
             if any(k!=0 for _,k in f["indices"]) or f["T"]<1e-16:
-                raise ValueError("need lossless coating and resolved transmission")
+                raise ValueError("use layer_absorption for loss or unresolved transmission")
             r,t = complex(*f["r"]),complex(*f["t"])
             t = t/abs(t)*sqrt(f["T"])
             ports.append((r,t,-r.conjugate()*t/t.conjugate()))
@@ -126,12 +136,31 @@ def diffract(*, source, layers, substrate_n, thickness_nm, wavelength_nm,
     # deviation due to midpoint sampling, even for a subcell waist.
     omitted = max(0.,exact-power(projected))
     difference = power([u-v for u,v in zip(g,projected)])
-    return dict(source=source,R=R,T=T,mask_loss=lost,missed=1-exact,
+    extra = {}
+    absorption = 0.
+    if layer_absorption:
+        # Power-normalized two-sided excitation at each front cell.
+        heat = [[x*abs(u)**2+y*abs(v)**2+2*(z*u.conjugate()*v).real
+                 for x,y,z in form] for form,u,v in zip(forms,g,inward)]
+        totals = [sum(col) for col in zip(*heat)]
+        absorption = sum(totals)
+        positions = [a+(j+.5)*dx for j in range(cells)]
+        moment = [sum(x*p for x,p in zip(positions,col)) for col in zip(*heat)]
+        if min(min(row) for row in heat)<-1e-10:
+            raise ValueError("unresolved negative heat")
+        # The passive map into all absorption channels has norm <= 1.
+        delta = abs(rear)*tail
+        extra = dict(A=absorption,absorption_by_layer=totals,
+                     iteration_error_A_l1=delta*(2*sqrt(sum(abs(p) for row in heat
+                                                           for p in row))+delta),
+                     spatial=dict(edge_nm=[a,b],cell_layer_fractions=heat,
+                                  first_moment_nm=moment))
+    return dict(source=source,R=R,T=T,mask_loss=lost,missed=1-exact,**extra,
                 sampling=sampling,sampled_incident=incident,
                 projection_loss=omitted,input_l2_error=sqrt(omitted+difference),
                 iteration_error_T=tail*(2*sqrt(T)+tail),
                 iteration_error_R=tail*(2*sqrt(R)+tail),
-                balance_error=incident-R-T-lost,quadrature_error=incident-exact,
+                balance_error=incident-R-T-lost-absorption,quadrature_error=incident-exact,
                 cells=cells,padding=padding,returns=returns)
 
 

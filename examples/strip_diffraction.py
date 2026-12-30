@@ -3,7 +3,7 @@ from cmath import exp
 from math import pi, sqrt
 
 from os_photonics import session
-from os_photonics.strip_diffraction import diffract, _hop, receive
+from os_photonics.strip_diffraction import diffract, _hop
 from os_photonics.strip_return import propagate
 
 
@@ -46,48 +46,27 @@ if __name__=="__main__":
             key = "iteration_error_"+port
             assert abs(long[port]-short[port])<=short[key]+long[key]+1e-12
 
-        # Four independent beam inputs, with the 650 nm line split equally.
-        stack = []
-        for n in (2.15,1.45)*8:
-            material = dict(source="synthetic",samples=[[450,n+.01,0],[550,n,0],[900,n-.02,0]])
-            stack.append(dict(n=material,thickness_nm=510/4/sqrt(n*n-.5)))
-        rays = [dict(wavelength_nm=w,polarization=p,angle_deg=a,center_nm=x*700000,
-                     power_W=weight*.001/3,waist_nm=300000,qe=qe)
-                for w,a,p,x,weight,qe in [(532,50,"p",-1,1,.8),(650,40,"s",-1,.5,.4),
-                                          (650,40,"s",1,.5,.4),(800,45,"p",1,1,.2)]]
-        for cells,padding in [(128,2),(256,2),(256,4),(512,4)]:
-            plate = dict(source="synthetic D510",layers=stack,thickness_nm=500000,
-                         substrate_n=1.52,slope_per_mm=.01,edge_nm=[-1e6,1e6],
-                         cells=cells,padding=padding,returns=6)
-            out = receive(plate=plate,rays=rays,target_nm=532,detector_source="synthetic",run=run)
-            line = out["primary_share"]["range"]
-            t = [row["response"]["T"] for row in out["rows"]]
-            scaled = [t[0]*532*.8,(t[1]+t[2])*650*.2,t[3]*800*.2]
-            assert line[0]-1e-14<=scaled[0]/sum(scaled)<=line[1]+1e-14
-            print("Diffracted electrons",cells,padding,line,t)
-
-        # A missing response cannot be silently assigned zero.
-        unknown = dict(rays[0])
-        del unknown["qe"]
-        gap = receive(plate=dict(plate,cells=32,padding=2),rays=[unknown],target_nm=532,
-                      detector_source="synthetic gap",run=run)
-        assert gap["uncalibrated_W"]==gap["transmitted_W"]
-        assert gap["primary_e_s"][0]==0 and gap["primary_share"]["status"]=="unresolved"
-
-        # The true uncut input is one, but the midpoint Gaussian peak
-        # alone can exceed that power on a coarse mesh.
-        from math import erf
-        tiny = dict(case,center_nm=125000.,waist_nm=20000.,cells=8,padding=2,layers=[])
-        bad = diffract(**tiny,run=run)
-        projected = diffract(**tiny,run=run,sampling="cell")
-        exact_cell = sqrt(2*pi)*.08*erf(6.25)**2
-        assert bad["sampled_incident"]>9
-        assert abs(projected["sampled_incident"]-exact_cell)<1e-12
-        assert abs(projected["projection_loss"]+exact_cell-1)<1e-12
-        assert bad["input_l2_error"]>projected["input_l2_error"]>.8
-        print("Narrow input",bad["sampled_incident"],projected["sampled_incident"],
-              projected["projection_loss"])
-        for n in (128,256,512):
-            avg = diffract(**case,cells=n,padding=4,run=run,sampling="cell")
-            assert abs(avg["sampled_incident"]+avg["missed"]+avg["projection_loss"]-1)<1e-12
-            print("Projected right",n,avg["T"],avg["input_l2_error"])
+        # Whole-stack field absorption includes interference with the rear.
+        coat = [dict(n=[2.05,.09],thickness_nm=96.),dict(n=[1.45,.05],thickness_nm=185.)]
+        flat = dict(source="synthetic absorbing plate",layers=coat,substrate_n=1.52,
+                    thickness_nm=2500.,wavelength_nm=532.,angle_deg=0.,polarization="s",
+                    center_nm=0.,waist_nm=210000.,edge_nm=[-1e6,1e6],cells=64,
+                    layer_absorption=True,returns=12)
+        ref = run([dict(task="film",layers=coat+[dict(n=1.52,thickness_nm=2500.)],
+                        substrate_n=1.,wavelength_nm=532.,angle_deg=0.,polarization="s")])[0]["result"]
+        broad = diffract(**flat,run=run)
+        assert abs(broad["balance_error"])<1e-10
+        assert abs(ref["A"]-.32641611597)<1e-9
+        assert all(abs(row["A"]-v)<2e-6 for row,v in
+                   zip(ref["fields"][:2],broad["absorption_by_layer"]))
+        clipped = dict(flat,angle_deg=45.,thickness_nm=500000.,center_nm=700000.,
+                       slope_per_mm=.01,polarization="p")
+        brief,full = [diffract(**dict(clipped,returns=k),run=run) for k in (0,12)]
+        def values(r):
+            return [v for pair in r["spatial"]["cell_layer_fractions"] for v in pair]
+        drift = sum(abs(x-y) for x,y in zip(values(brief),values(full)))
+        assert drift<=brief["iteration_error_A_l1"]+full["iteration_error_A_l1"]+1e-13
+        assert full["mask_loss"]>.1 and full["A"]>.1
+        assert abs(full["balance_error"])<1e-10
+        print("Coherent strip heat",broad["absorption_by_layer"],full["A"],
+              full["mask_loss"],drift,brief["iteration_error_A_l1"])

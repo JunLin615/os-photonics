@@ -947,3 +947,29 @@ when both share an uncertain reference.
 独立算术例令 γ=x+iy，两条读数分别把 x 限在 [0.1,0.2]，y 限在
 [−0.3,−0.2]。整个矩形都在圆盘内部。取响应 0.2+0.02x+0.03y，
 精确范围为 [0.193,0.198]。仅在单位圆上扫描相位会漏掉全部解。
+
+### Diffraction and coating heat / 衍射与前表面吸热
+
+Run `python examples/strip_diffraction.py` or provide the same plate
+parameters with `"layer_absorption":true` to
+`python -m os_photonics.strip_diffraction`. For every front-surface
+x cell the four filmports probes recover a Hermitian absorption form
+in incident and returning power waves. Keep their interference term.
+The resulting A, absorption_by_layer (in physical layer order), and
+spatial.cell_layer_fractions (in increasing x, then layer) all use
+uncut incident power. Multiply by incident watts for cell watts.
+The first moments use cell centers in nm. The balance subtracts mask_loss
+separately. Unintercepted power and aperture loss have no assigned heat.
+
+For a passive coating, the linear map to all dissipative channels is a
+contraction. With forward iteration residual bound e in field norm,
+the returning field error is at most δ=|r_rear| e. Cauchy–Schwarz
+bounds the summed absolute changes in cell and layer powers by
+δ(2√A+δ), reported as iteration_error_A_l1 with tiny negative powers
+counted by magnitude. This covers iteration alone. Refine x and padding
+separately. Interfaces still use the central angle and the glass is
+transparent. No y diffraction or thermalization model is included.
+
+宽光束正入射时，用把整块玻璃并入膜系的独立场积分核对每层吸收。
+斜入射另验截边损失、迭代误差及能量收支。每格返回场和入射场相干，
+不能把二者的单侧吸收直接相加。侧逸能量不能当作薄膜吸热。
