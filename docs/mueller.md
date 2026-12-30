@@ -81,3 +81,32 @@ Jones 矩阵 diag(1,i) 给出 U′=V、V′=−U。异号约定须同时转换�
 M00 为正时，退偏指数为其余 15 元素的二范数除以 √3 M00。对物理可实现的变换，
 零代表完全退偏，一代表不退偏。复共轭只翻转 V，保持所有偏振长度，但 H 最小特征值为 −0.5。
 解读退偏指数前应先核查物理性。
+
+## Shared fit uncertainty after normalization / 归一化后的联合误差
+
+Add `fit_radius` for a **hard** upper limit on the Euclidean norm of
+the fit power residuals divided by their individual sigma_W values.
+The user must justify this budget. It is not automatically a confidence
+level. Run `python examples/reflected_mueller.py` for a synthetic
+full-rank replay from analyzer powers through frame calibration.
+
+With pivoted QR write the response vector as x+B u. Here x is the
+least-squares estimate and B is the inverse triangular factor with rows
+restored to the original order. By orthogonality the remaining Euclidean
+radius r for u is sqrt(fit_radius²−fit_chi2). Holdouts never consume the
+budget. An insufficient budget is incompatible up to numerical tolerance.
+If M11 can approach zero, normalization is unresolved.
+
+For component i let m=xᵢ/x₀, g=r B₀/x₀, h=r(Bᵢ−m B₀)/x₀.
+The ratio m+t is attainable iff |t|≤||h−t g||. Solve the quadratic to
+get normalized.intervals. No physicality constraints are imposed on this
+ellipsoid. The individual endpoints need not occur together. Combining
+the maximum absolute deviations in quadrature gives a conservative
+Frobenius matrix_error around normalized.matrix. Inspect the QR condition
+and physical diagnostics separately. Generator and analyzer errors,
+model discrepancy and numerical roundoff are outside this budget.
+
+fit_radius 是对拟合读数的加权残差二范数给出的硬界，留出读数不参与。
+归一化分子和分母共用同一误差向量。增益可能为零时不输出归一化估计。
+这些区间没有施加无源性或完全正性约束。若额外施加这些物理约束，
+实际可行范围可能缩小甚至为空。

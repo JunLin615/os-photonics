@@ -54,19 +54,21 @@ function leastSquares(cols,b,tol) {
     return x;
   }
   const x=solve(b), coefficients=zeros(n), sigma=zeros(n);
+  const inverse=array(n,()=>zeros(n));
   const rowSums=zeros(n), inverseSums=zeros(n);
   for (let i=0;i<n;i++) {
     coefficients[order[i]]=x[i];
     for (let j=i;j<n;j++) rowSums[i]+=Math.abs(cols[j][i]);
     const column=solve(array(n,j=>Number(i===j)));
     for (let j=0;j<n;j++) {
+      inverse[order[j]][i]=column[j];
       inverseSums[j]+=Math.abs(column[j]);
       sigma[order[j]]=Math.hypot(sigma[order[j]],column[j]);
     }
   }
   const condition_inf_R=Math.max(...rowSums)*Math.max(...inverseSums);
   if (![...coefficients,...sigma,condition_inf_R].every(Number.isFinite)) throw Error('unresolved fit');
-  return {...diagnostics,status:'full_rank',coefficients,sigma,condition_inf_R};
+  return {...diagnostics,status:'full_rank',coefficients,sigma,condition_inf_R,inverse};
 }
 
 // Hermitian H represented by [[Re H,-Im H],[Im H,Re H]].
@@ -132,13 +134,43 @@ function diagnose(m,tol) {
       "physical" : "nonphysical"};
 }
 
-module.exports=function mueller({source,instrument,specimen,kind,observations,
+// Hard whitened L2 budget for fit readings, without imposing passivity.
+function normalized(x,B,chi2,radius) {
+  const minimum=Math.sqrt(chi2);
+  const meta={fit_radius:radius,minimum};
+  if(minimum>radius+1e-10*Math.max(1,minimum))return {...meta,status:"incompatible"};
+  if(minimum>radius)return {...meta,status:"unresolved"};
+  const free=Math.sqrt((radius-minimum)*(radius+minimum));
+  const a=x[0],width=free*Math.hypot(...B[0]);
+  const gain=[a-width,a+width];
+  if(!(gain[0]>Math.max(0,a*1e-10)))return {...meta,gain,status:"unresolved"};
+  const g=B[0].map(v=>free*v/a);
+  const k=1-dot(g,g);
+  const deviations=[];
+  const intervals=x.map((b,i)=>{
+    const m=b/a;
+    const h=B[i].map((v,j)=>free*(v-m*B[0][j])/a);
+    // A level m+t is reachable iff |t| <= norm(h-t*g).
+    const center=-dot(h,g)/k;
+    const half=Math.hypot(center,Math.hypot(...h)/Math.sqrt(k));
+    deviations.push(Math.abs(center)+half);
+    return [m+center-half,m+center+half];
+  });
+  const matrix_error=Math.hypot(...deviations);
+  if(!Number.isFinite(matrix_error))throw Error("unresolved normalization");
+  return {...meta,status:"bounded",gain,matrix:square(x.map(v=>v/a)),
+    intervals:square(intervals),matrix_error};
+}
+
+module.exports=function mueller({source,instrument,specimen,kind,observations,fit_radius,
                                   rank_rtol=1e-12,physical_tol=1e-12}) {
   if (![source,instrument,specimen].every(named)||!["synthetic","measured"].includes(kind))
     throw Error("source, instrument, specimen and kind required");
   if (!Array.isArray(observations)||!positive(rank_rtol)||rank_rtol>=1||
       !Number.isFinite(physical_tol)||physical_tol<0)
     throw Error("provide observations and valid tolerances");
+  if(fit_radius!==undefined&&(!Number.isFinite(fit_radius)||fit_radius<0||fit_radius>1e100))
+    throw Error("expected nonnegative fit radius");
   const ids=new Set(), cols=array(16,()=>[]), b=[];
   for (const {id,split,response:a,incident_W:s,power_W,sigma_W} of observations) {
     if (!named(id)||ids.has(id.trim())||!["fit","holdout"].includes(split)||
@@ -156,7 +188,7 @@ module.exports=function mueller({source,instrument,specimen,kind,observations,
   }
   if (!b.length||!b.every(Number.isFinite)||!cols.every(c=>c.every(Number.isFinite)))
     throw Error("missing fit rows or unresolved weights");
-  const {coefficients,sigma,status,...qr}=leastSquares(cols,b,rank_rtol);
+  const {coefficients,sigma,status,inverse,...qr}=leastSquares(cols,b,rank_rtol);
   const diagnostics={...qr,rank_rtol,fit_count:b.length,holdout_count:observations.length-b.length};
   if (!coefficients) return {...diagnostics,status,matrix:null,sigma_matrix:null,
     fit_chi2:null,holdout_chi2:null,residuals:null};
@@ -173,6 +205,8 @@ module.exports=function mueller({source,instrument,specimen,kind,observations,
   if (![fit_chi2,holdout_chi2,...physics.coherency_eigenvalues,physics.min_gain,
         physics.max_gain,physics.depolarization_index??0].every(Number.isFinite))
     throw Error("unresolved reconstruction");
+  if(fit_radius!==undefined)
+    diagnostics.normalized=normalized(coefficients,inverse,fit_chi2,fit_radius);
   return {...diagnostics,...physics,matrix,sigma_matrix,residuals,fit_chi2,
     fit_dof:b.length-16,holdout_chi2:diagnostics.holdout_count?holdout_chi2:null};
 };
