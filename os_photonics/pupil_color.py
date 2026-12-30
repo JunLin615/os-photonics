@@ -51,12 +51,14 @@ def _solve(*, design, assessment, spectrometer, observation, alpha, common_geome
 
 
 def _propagate(report, model, states, vertices, design, assessment, subtiles, scale_range,
-               center_nm, segments, guard_transfer=None, outside_columns=None):
+               center_nm, segments, guard_transfer=None, outside_columns=None, core_angle_panels=None):
     audit,prepared = report["spectrum"],report["pilot"]
     monitor = SharedMonitor(**design)
     cells,angles,keys = monitor._geometry(subtiles)
+    if core_angle_panels is None:
+        core_angle_panels = design.get("angle_panels",16)
     table = {key:model.components(stack=design["stack"], polarization=key[0], angle_deg=key[1:],
-                                  scale_range=scale_range, panels=design.get("angle_panels",16))
+                                  scale_range=scale_range, panels=core_angle_panels)
              for key in keys}
     # Prepare fitted mask constraints once on the original design.
     feasible = []
