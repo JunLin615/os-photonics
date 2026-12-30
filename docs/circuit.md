@@ -411,7 +411,7 @@ value and squaring gives power_gain_upper. passivity_bound_met is a
 sufficient check at the queried frequency. False is inconclusive.
 If g approaches or exceeds one the error test returns unresolved even
 when the nominal circuit is solved. No bound on continuous-band passivity,
-temporal stability, component errors or internal powers follows. Arithmetic
+temporal stability or component errors follows. Arithmetic
 uses ordinary floating point. All existing incident and ensemble results
 are nominal. Monitor conditioning with nonzero spectral link error is
 rejected because it assumes fixed operators.
@@ -440,8 +440,7 @@ K |f−f₀| |f−f₁| / 2。精确节点只有节点误差。索引和右端�
 重复排列。反馈因子 g 小于 1 时给出各外部 S 元素误差界及其 Frobenius 范数，
 再由标称最大奇异值计算功率增益上界。passivity_bound_met 为真仅说明查询点
 满足充分条件，为假无法判定。g 接近或达到 1 时，名义电路即使求解成功，
-误差仍可为 unresolved。未验证连续频带无源性、时域稳定性、组件误差或内部
-功率界。采用普通浮点运算。激励和统计功率仍按标称值计算；连接表误差非零时
+误差仍可为 unresolved。未验证连续频带无源性、时域稳定性或组件误差。采用普通浮点运算。激励和统计功率仍按标称值计算；连接表误差非零时
 不接受假设算子固定的监测约束。
 
 合成环路直通系数为 0.8，往返振幅 z 对应 1 ps 延迟。独立求和得外部透射
@@ -449,3 +448,94 @@ K |f−f₀| |f−f₁| / 2。精确节点只有节点误差。索引和右端�
 插值得 0.97561，g 约为 1.93。改为 ±0.05 THz 后振幅为 0.100057，
 单项误差上界为 0.100957。改为 ±0.01 THz 后上界小于 0.004372。
 测试还用 300.017 和 299.971 THz 两个未入表频点复核。
+
+## Circulating power under link uncertainty / 连接误差与循环功率
+
+A low external transmission can coexist with large internal power.
+Run the installed example below without adding its query frequency
+to either table. It compares the returned interval to an independent
+geometric sum. The 2.5 W/m limit is illustrative.
+
+外部透射低时，回路内仍可能有较大功率。安装后运行下例，查询频率未列入
+任一张表。示例用几何级数求和独立核对区间。2.5 W/m 仅为演示限值。
+
+```python
+from math import cos, sin, pi
+from os_photonics import solve
+z, t, c = [0,0], [.8,0], [0,.6]
+bus = dict(source="synthetic lossless bus", channels=["L","a","R","b"],
+           reference_planes_nm=[0]*4,
+           S=[[z,z,t,c],[z,z,c,t],[t,c,z,z],[c,t,z,z]])
+def node(offset):
+    return dict(wavelength_nm=299792.458/(300+offset), absolute_error=0,
+                through=[.8*cos(2*pi*offset),.8*sin(2*pi*offset)])
+for step in [.05, .01]:
+    link = dict(source="synthetic delay", channels=["a","b"],
+        through_table=dict(kind="synthetic", bound_source="analytic 1 ps",
+            curvature_per_THz2=.8*(2*pi)**2, samples=[node(step),node(-step)]))
+    r = solve(dict(task="circuit", wavelength_nm=299792.458/300,
+                   components=[bus], links=[link]))["result"]
+    assert r["status"] == "solved"
+    u = r["link_uncertainty"]
+    assert u["status"] == "bounded"
+    p = u["power_ranges"]
+    lo, hi = p["internal"][1]["outgoing_W_m"]
+    assert lo <= (.6/(1-.8*.8))**2 <= hi
+    print(r["internal"][1]["outgoing_W_m"], [lo,hi], p["link_losses_W_m"][0])
+```
+
+For 1 W/m input the outgoing wave at b is 0.6i/(1−0.8z), where z is
+the round-trip transfer. At 300 THz, z=0.8, so b carries 25/9 W/m,
+16/9 W/m returns at a and the link loses 1 W/m. External transmission
+vanishes. With ±0.05 THz spacing the nominal circulation is 2.351 W/m,
+but the interval is approximately [1.9562,2.7818] W/m. This cannot
+settle the 2.5 W/m decision. At ±0.01 THz, [2.7391,2.7778] W/m
+establishes an exceedance under the supplied bounds. Tests repeat at
+300.017 and 299.971 THz, reverse the drive and check two uncertain links
+in a separate reflecting cascade.
+
+Read link_uncertainty.power_ranges only after a solved circuit and
+bounded link status. internal follows internal_channels order.
+incident_W_m denotes the wave entering a component after crossing the
+link. outgoing_W_m leaves that component before the crossing. Each
+pair is [lower,upper]. link_losses_W_m follows link order and includes
+both directions once. The top-level internal powers, when present,
+remain nominal. For mode ensemble, the ranges apply to **mean** powers
+including the stated input coherence errors. Assume one fixed uncertain
+circuit during integration. No instantaneous peak or temperature bound
+follows.
+
+For coherent mode take ordinary magnitudes. For ensemble mode take RMS
+amplitudes using the nominal basis responses and prior moment bounds.
+Write [lᵢ,hᵢ] for these amplitude intervals. With B=|T_II A⁻¹|D
+(entrywise magnitude), an upper envelope u for the true outgoing
+amplitudes bounds the perturbation by δᵢ = Σⱼ Bᵢⱼ u_mate(j).
+The mate permutation matters because the link carries each outgoing
+wave to its opposite end. Start with max(h)/(1−g) and repeat
+uᵢ ← min(uᵢ,hᵢ+δᵢ) sixteen times. The triangle inequality preserves
+the enclosure after each step. Recompute δ and square the interval
+[max(0,lᵢ−δᵢ),uᵢ]. The incoming power follows by multiplying the mate's
+outgoing range by [max(0,|z|−r)²,(|z|+r)²] for link radius r. Bound
+the signed power deficit by interval multiplication with 1−|z|².
+The disk may permit gain. A negative lower bound then cannot establish
+gain. Ignoring correlations can also give a loss upper bound larger
+than incident power. There is no spatial heat allocation.
+
+单位输入 1 W/m 时，b 端出射振幅为 0.6i/(1−0.8z)。在 300 THz 处，往返
+系数 z 为 0.8，b 出射 25/9 W/m，a 返回 16/9 W/m，连接损耗为 1 W/m，
+外部透射为零。取 ±0.05 THz 两节点时，标称循环功率仅为 2.351 W/m，
+区间约 [1.9562,2.7818] W/m，尚不能判断是否超过 2.5 W/m。改用 ±0.01 THz
+后区间约 [2.7391,2.7778] W/m，在给定误差假设下确认超过限值。
+
+先检查电路 solved 且连接误差 bounded。link_uncertainty.power_ranges 中
+internal 依内部通道排列，incident_W_m 为经过连接后入射组件的功率，
+outgoing_W_m 为进入连接前的组件出射功率，均为上下界。link_losses_W_m
+按连接次序合计两个方向。原有顶层功率仍表示标称值。ensemble 模式按输入
+二阶矩范围计算平均功率界，假设积分期间电路固定，不能推断瞬间峰值或温度。
+
+按上式对相干振幅取模，对统计输入取均方根。先用反馈因子给出统一上界，
+再按每个节点实际连接方向及扰动权重收紧 16 次。每步用三角不等式保留外界，
+不依赖迭代收敛。返回功率由另一端出射功率与连接功率透射率区间相乘得到。
+双向出射功率之和乘功率亏损率区间给出连接损耗界。误差圆盘可能允许增益，
+此时负下界不能证明有增益；忽略相关性也可能使损耗上界超过总输入。未分配
+空间热源。
