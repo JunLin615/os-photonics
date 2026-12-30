@@ -1761,6 +1761,30 @@ def collection_controls():
     assert vortex["reflected_W"]>8e-10 and vortex["matched"]["reverse"]["power_W"]<1e-32
 
 collection_controls()
+
+def reciprocity_controls():
+    import math,cmath
+    base,a,b = json.loads('[{"task":"voxfocus","device":{"wavelength_nm":532,"pitch_nm":30,"cells":[{"ijk":[0,0,0],"n":[1.5,0.02]},{"ijk":[1,0,1],"n":[1.2,0.01]}]},"source":"synthetic","power_W":0.001,"na":0.8,"radial":10,"fields":true},{"source":"synthetic illumination","basis":"x","charge":1,"na":0.71,"focus_nm":[20,-30,70]},{"source":"synthetic receive","basis":"radial","charge":-1,"na":1,"focus_nm":[-11,50,-80]}]')
+    ab,ba = [v["result"] for v in run_case([dict(base,**x,receiver=y) for x,y in ((a,b),(b,a))])]
+    z = complex(*ab["receiver"]["amplitude"])
+    assert abs(z-complex(*ba["receiver"]["amplitude"]))<1e-13
+    assert 26e-12<ab["receiver"]["power_W"]<27e-12
+    assert ba["reflected_W"]>7*ab["reflected_W"]
+    # Independent field projection using the full backward hemisphere.
+    direct = 0j
+    for point in ab["angular"]:
+        x,y,w = point["direction"]
+        if w>=0:
+            continue
+        phi = math.atan2(-y,-x)
+        phase = -phi+2*math.pi*(-11*x+50*y-80*w)/532
+        p = [-w*math.cos(phi),-w*math.sin(phi),-math.hypot(x,y)]
+        dot = sum(v*complex(*u) for v,u in zip(p,point["outgoing"]))
+        direct += point["weight_sr"]*cmath.exp(1j*phase)*dot
+    assert abs(direct/math.sqrt(2*math.pi)-z)<1e-13
+    print("Reciprocal focused modes",z,ab["receiver"]["power_W"])
+
+reciprocity_controls()
 _worker_scope.close()
 
 from os_photonics.cubepolar import build, replay
