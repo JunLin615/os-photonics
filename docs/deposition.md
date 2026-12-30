@@ -649,3 +649,29 @@ check each spot/ray coefficient. This does not prove interval tightness.
 都低于 8%。按激发光贡献的初级电子占比判断，仅 D510 满足此例上限。
 该结论只覆盖指定离散照明、合成材料、半无限基底和标定条件。
 没有覆盖连续波段、真实批次或探测器饱和。
+
+### Can one glass thickness cross the limit? / 共用基片厚度
+
+Continue the same D510 replay with a bare back surface in air. At zero
+round-trip coherence, the predicted primary fraction at 532 nm is
+5.87–7.60%. With full coherence and unrestricted phase the enclosure
+is 4.36–9.91%. Independent extremes of three phases may be unreachable.
+
+Use the linear map above and assign fractions (1, 1/2, 0) of the
+532, 650, 800 nm inputs respectively to the left spot. This satisfies
+both marginals. Include the same glass layer in every characteristic
+matrix, replacing the semi-infinite glass load by air. A uniform
+500.000 µm glass plate gives 6.14416%, 500.100 µm gives 9.01481%.
+Changing integration from 128 to 256 midpoints moves either fraction
+by less than 2×10⁻⁷. These are examples within the phase envelope,
+not extrema or a guarantee for a nominal plate with unknown thickness.
+
+This is a local plane-wave test, coherent within each stack, incoherent
+between spatial samples and lines. It omits lateral walk-off, diffraction,
+surface wedge and any finite spectral linewidth in the coherent examples.
+The mm footprints weight local responses. They do not establish return
+overlap for a physical glass plate. A finite beam may need a field model.
+
+D510 裸背面在非相干假设下仍满足本例 8% 门槛。相干时，保持同一入射
+分配和面内厚度图，仅改变三条谱线共用的玻璃厚度即可跨过门槛。
+这是局部平面波的相位敏感性对照，未验证有限光束往返后的横向重合。

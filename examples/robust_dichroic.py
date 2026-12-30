@@ -242,7 +242,7 @@ def receiver_case(center, cells):
                 scenarios=[dict(id="strip",points=points)])
 
 
-def integrated_power(center, ray, spot):
+def integrated_power(center, ray, spot, plate_nm=None, nodes=512):
     # A realizable map. Integrate a characteristic-matrix solution of
     # eight identical pairs at a common linear thickness gradient.
     from math import sin, cos, pi, radians, erf, exp
@@ -259,14 +259,20 @@ def integrated_power(center, ray, spot):
         pair.append((phase,admittance(index)))
     def local(x):
         e,h = 1,back
+        exit_y = back
+        if plate_nm is not None:
+            exit_y = front
+            phase = 2*pi*plate_nm*sqrt(1.52**2-transverse**2)/w
+            c,s = cos(phase),1j*sin(phase)
+            e,h = c+s*front/back,c*front+s*back
         for phase,y in pair[::-1]*8:
             angle = phase*(1+.01*x)
             c,s = cos(angle),1j*sin(angle)
             e,h = c*e+s*h/y,c*h+s*y*e
-        return 4*front*back/abs(front*e+h)**2
-    step = 2/512
+        return 4*front*exit_y/abs(front*e+h)**2
+    step = 2/nodes
     integral = 0.
-    for tick in range(512):
+    for tick in range(nodes):
         x = -1+(tick+.5)*step
         integral += exp(-2*((x-spot)/.3)**2)*local(x)
     return step*sqrt(2/pi)/.3*erf(2*sqrt(2))*integral
@@ -285,3 +291,25 @@ if __name__=="__main__":
             low,high = box["detector"]["spectral_share"]["range"]
             assert (low>.08 if center==500 else high<.08)
         print("Strip detector",center,fine["spectral_share"]["range"],[low,high])
+
+    # Bare back face. Bounds cover unknown round-trip phase. Test
+    # realizability separately with a single common plate thickness.
+    plate = dict(receiver_case(510,64),substrate_thickness_nm=500000)
+    mu_cases = [dict(plate,coherence=m) for m in (0,1)]
+    averaged,envelope = [r["result"]["scenarios"][0]["footprint"]["coupling"]
+                         ["detector"]["spectral_share"]["range"] for r in solve(mu_cases)]
+    assert averaged[1]<.08 and envelope[0]<.08<envelope[1]
+
+    def common_sheet(h,nodes):
+        weights = []
+        for ray,eta,left in zip(plate["samples"],(.8,.4,.2),(1,.5,0)):
+            power = (left*integrated_power(510,ray,-.7,h,nodes)+
+                     (1-left)*integrated_power(510,ray,.7,h,nodes))
+            weights.append(power*eta*ray["wavelength_nm"])
+        return weights[0]/sum(weights)
+
+    for h,expected in [(500000,.0614416),(500100,.0901481)]:
+        coarse,fine = [common_sheet(h,n) for n in (128,256)]
+        assert abs(coarse-fine)<2e-7 and abs(fine-expected)<1e-7
+        assert envelope[0]<fine<envelope[1]
+        print("Common plate",h,coarse,fine,averaged,envelope)
