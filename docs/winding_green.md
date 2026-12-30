@@ -1100,3 +1100,22 @@ construction numerically, without certifying the floating-point table.
 原一阶最宽档 2/8（十二格 0/4）不变。二阶共同分离达到 7/8，十二格
 4/4。八格第一组谐波第二组权重 121 正端仍未决。差异说明原余项过宽
 可能影响判别，并未证明未决端点存在反号。
+
+### Subdivide the remaining timing box / 未决时窗分块
+
+Run `python examples/heat_subdivide.py < inscribed.jsonl` for
+registration 8232217824. This targets only the eight-cell x-axis 121
+pair from the first harmonic set with the second weights. Bisect the
+trigger and width intervals about zero, keeping the full union. For
+each subrectangle, recenter the competing response and its derivatives
+and remainder at the new local timing. Keep the reference readings
+at the original nominal delays and width. Check the local center at
+40 terms. All four local separators must succeed per endpoint.
+
+Both the positive endpoint left unresolved above and its negative
+control pass all four subrectangles. This is a targeted follow-up.
+The single-box 7/8 and earlier 2/8 results remain unchanged.
+
+只复核原未决正端及其负端对照。局部二阶展开各自限制备选时间参数，
+不移动标称读数。两端各四个子块全排除反号及弱值。该复核是针对已知
+难例的后续分析，并非新的盲测。原有支撑和固定表限制仍适用。
