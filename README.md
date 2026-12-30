@@ -431,6 +431,11 @@ With both packages installed, `python examples/reflected_probe.py` transfers abs
 
 ## Laboratory data / 光谱接入
 
+Use [bounded point spectra](docs/spectra.md) for hard power errors, shared
+calibration and beam ratios. For a coherent return path with a known
+lossless coupler, [bound transmission without inventing a phase](docs/power_feedback.md).
+仅有功率时，按接收模式与相干条件选择模型。
+
 [Deposition files / 沉积材料与厚度图](docs/deposition.md) link material samples and site thicknesses to process checks. 按实测或合成来源保留批次、原始数据摘要、材料和测点坐标。
 
 Run `python examples/index_witness.py` for [index CSV, witness thickness and beam uncertainty](docs/oscfit.md). 合成折射率和见证片透射数据分别留出验证。
