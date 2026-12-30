@@ -55,3 +55,18 @@ def phase_bounds(samples, center_rad, half_width_rad):
     if not np.isfinite([lo, hi]).all():
         raise ArithmeticError("nonfinite phase bounds")
     return np.stack([lo, hi])
+
+
+def mirror_quadratures(samples, parity):
+    """Project samples at phases 0, pi/2, pi, 3pi/2 onto f(pi-phi)=parity*f(phi).
+
+    For opposed equal x,y inputs, a z-reflection symmetric target and
+    rotation order >=3. Supply -1 for axial force and +1 for axial torque,
+    net power and total power outside m=±1. No symmetry detection.
+    """
+    a = np.asarray(samples, float)
+    signs = np.asarray(parity, float)
+    if (not a.ndim or len(a) != 4 or not np.isfinite(a).all()
+            or signs.shape != a.shape[1:] or not np.isin(signs, [-1, 1]).all()):
+        raise ValueError("expected four phase rows and one parity sign per observable")
+    return .5*a+.5*signs*a[[2, 1, 0, 3]]
