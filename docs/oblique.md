@@ -415,8 +415,7 @@ echo '{"task":"oblique","source":"synthetic","substrate_n":[3.7,0.12],"wavelengt
 
 The direct Python/JSON oblique task additionally accepts substrate_n
 as [n,k] with both entries strictly positive and a nonempty source.
-Give an index valid at this specific vacuum wavelength. Other port
-models still require real indices. With exp(−iωt), choose the outgoing
+For a fixed complex pair give an index valid at this specific vacuum wavelength. The incident port remains real. With exp(−iωt), choose the outgoing
 q = sqrt((n+ik)²−s²) with positive real and imaginary parts for conserved
 tangential wave number s in vacuum units. Use admittances q+s²/q and q
 for tangential Ex and Ey. Keep the same positive x direction for reflected
@@ -481,19 +480,28 @@ and the heat solve. The finite grid conserves in-window heat but moves
 the centroid deeper, underestimating the rise by about 128, 32 and
 8 µK at 4, 8 and 16 cells.
 
-### Choosing depth resolution for the specified thermal window
+### Sourced substrate spectra
 
-For a uniform grid the exact centroid shift within every cell of depth h
-is h × [1/2 − 1/u + 1/expm1(u)], u=αh. The expression in brackets grows
-monotonically from 0 to 1/2 since 2 sinh(u/2) > u for u>0. Replacing the
-continuous source by cell averages shifts the centroid away from the
-insulated entrance. Multiply by mapped_heat_W / (k × area) for the
-entrance temperature underestimate. This holds for uniform conductivity,
-one fixed temperature plane and the exponential source above.
+Direct oblique, reflected polarchain and pupilmix, crystal_analyzer and
+substrate_depth can also take a sourced [material](materials.md) object
+as substrate_n. Resolve it separately at each requested vacuum wavelength.
+The direct response reports exit_index as [n,k] for the model. For k=0,
+T denotes power in the lossless exit and substrate_depth refuses to
+allocate absorption. Keep the source and validity interval with the input.
 
-`plan(window,k_W_mK=1.,tolerance_K=1e-5)` in substrate_depth uses this
-monotonicity to find the first passing cell count up to 4096. The example
-predicts 10.477 µK at 14 and 9.127 µK at 15. Run the pinned thermal replay
-to test both. The budget covers only source averaging in the stated model.
-It excludes uncertainty in conductivity, optical inputs, thermal yield,
-solver roundoff and any temperature contribution beyond the window.
+```python
+from os_photonics import solve
+material = dict(source="synthetic", model="lorentz", epsilon_inf=2,
+                terms=[[.3,600,.2]], valid_nm=[500,700])
+device = dict(task="oblique", layers=[], substrate_n=material)
+rays = [dict(angle_deg=0, azimuth_deg=0, wavelength_nm=w, weight=1)
+        for w in (550,600,650)]
+print(solve(dict(task="pupilmix", device=device, source="synthetic",
+                 side="R", rays=rays))["result"]["matrix"][0][0])
+```
+
+For this bare return the equal-power mean reflectance is 0.061286,
+while substituting the 600 nm index throughout gives 0.076923.
+The independent complex Fresnel check also covers analyzer readings
+and the penetration coefficient at each line. No silicon or oxide
+data are implied.

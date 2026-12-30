@@ -375,11 +375,18 @@ function profile({[trace]:records,source,jones,intervals:N=16,fields=false,integ
 module.exports=q=>oblique(q)
 // Keep downstream real-port kernels on their original domain.
 module.exports.direct=q=>{
+  const s=q.substrate_n
+  if(s&&typeof s==='object'&&!Array.isArray(s)){
+    if(typeof s.source!=='string'||!s.source.trim())throw Error('Supply substrate model provenance')
+    const [n,k]=require('./materials.cjs').indexAt(s,q.wavelength_nm)
+    if(k===0)return {...oblique({...q,substrate_n:n}),exit_index:[n,k],exit_kind:"lossless"}
+    q={...q,substrate_n:[n,k],source:s.source}
+  }
   if (!Array.isArray(q.substrate_n)) return oblique(q)
   if (typeof q.source!=="string"||!q.source.trim())
     throw Error("supply provenance for complex substrate index")
   const out=oblique(q,undefined,true)
-  return {...out,substrate_A:out.T,exit_kind:"absorbing_halfspace"}
+  return {...out,exit_index:q.substrate_n,substrate_A:out.T,exit_kind:"absorbing_halfspace"}
 }
 module.exports.terminated=(q,gap)=>{
   if(gap===undefined)throw Error("Missing mirror spacing")
