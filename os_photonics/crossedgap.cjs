@@ -99,14 +99,15 @@ module.exports=function crossedgap({source,device,gap_nm:d,gap_n:g=1,atol,incide
     check(refine===undefined || (refine===2 && H===1 && (!restricted || select.metric==='pair_power')),
       'Compare H=1 to H=2. Tilted or multiple-order refinement requires pair_power')
     info.selection=choose(select,closed,full,filtered,w,H)
-    if (select.drift!==undefined)
-      info.selection.drift=averageDrift(select,info.selection,source,complete,full)
     if (refine!==undefined) {
       const profile={...complete,harmonics:refine}
       const high=restricted?pairColumns(source,profile,full,info.selection.pair.input_indices):
         ports({source,device:profile})
       info.selection.refinement=compareSupports(select,info.selection,full,high,w)
     }
+    if (select.drift!==undefined) info.selection.drift=select.drift?.method==='translation'?
+      translationDrift(select,info.selection,complete,full):
+      averageDrift(select,info.selection,source,complete,full)
   }
   if (!network.S) return {...info,status:'unresolved',S:null}
   const S=network.S.map((row,i)=>row.map((z,j)=>scale(z,signs[i]*signs[j])))
@@ -416,4 +417,63 @@ function averageDrift(spec,selection,source,device,full) {
     quadrature_status:resolved?'within_tolerance':'unresolved',
     frozen_status:resolved && frozen && frozen.worst<=selection.tolerance?'within_tolerance':'unresolved',
     warnings:['uniform_line_displacement','fixed_coherence','same_harmonic_cutoff','quadrature_difference_only']}
+}
+
+// The rear displacement on an axis translates the entire stack if
+// the front is invariant there, and has no effect if the rear is.
+// In each receiver row the outgoing phase cancels, leaving the same
+// difference of incident reciprocal vectors for every interference term.
+function translationDrift(spec,selection,device,full) {
+  const {half_span_nm:v}=spec.drift
+  const {period_nm:px,period_y_nm:py=px,layers}=device
+  check(Array.isArray(v) && v.length===2 && v.every(Number.isFinite) && Math.hypot(...v)>0 &&
+    Object.keys(spec.drift).every(k=>['method','half_span_nm'].includes(k)),
+    'Translation drift takes only method and nonzero half_span_nm')
+  function invariant({indices},axis) {
+    return indices.every(row=>row.every((z,x)=>{
+      const ref=axis===0?row[0]:indices[0][x]
+      const [n,k]=Array.isArray(z)?z:[z,0]
+      const [m,h]=Array.isArray(ref)?ref:[ref,0]
+      return n===m && k===h
+    }))
+  }
+  const effective=v.map((d,i)=>{
+    if (d===0 || invariant(layers[2],i)) return 0
+    check(invariant(layers[0],i),'Both gratings vary along a moving axis. Use numerical drift')
+    return d
+  })
+  const pair=pairResponse(spec.pair,full,selection.output_indices)
+  const {input_indices,incident_W,coherence,reference}=pair.info
+  const [a,b]=input_indices.map(i=>full.ports[i])
+  const u=2*pi*((b.m-a.m)*(effective[0]/px)+(b.n-a.n)*(effective[1]/py))
+  check(Math.abs(u)<=1e6,'Translation phase outside numerical range')
+  const sinc=x=>x===0?1:Math.sin(x)/x
+  const factor=sinc(u),x=u*u
+  // Avoid subtracting two nearly equal unit moments for small excursions.
+  const vc=x<1e-4?x*x*(1/45-x/315):Math.max(0,(1+sinc(2*u))/2-factor*factor)
+  const vs=x<1e-4?x*(1/3-x/15+2*x*x/315):(1-sinc(2*u))/2
+  function moments(r) {
+    const [c,s]=product(coherence,r.fringe)
+    return {mean:pair.response(r.base,scale(r.fringe,factor)),
+      std_W:incident_W*Math.hypot(c*Math.sqrt(vc),s*Math.sqrt(vs))}
+  }
+  const low=moments(reference)
+  const chosen=selection.chosen?selection.trials.at(-1).candidate:null
+  const frozen=chosen?pair.compareMeans(chosen,low.mean):null
+  const ok=frozen && frozen.worst<=selection.tolerance
+  const result={method:'translation',half_span_nm:v,effective_translation_nm:effective,
+    phase_half_span_rad:u,fringe_factor:factor,evaluations:0,...low,
+    physical:pair.compareMeans(low.mean,reference),frozen,
+    frozen_status:ok?'within_tolerance':'unresolved',
+    warnings:['uniform_line_displacement','fixed_coherence','finite_harmonic_support']}
+  if (selection.refinement) {
+    const r=selection.refinement,high=moments(r.pair.reference)
+    const harmonic=pair.compareMeans(low.mean,high.mean)
+    const combined=chosen?pair.compareMeans(chosen,high.mean):null
+    result.refinement={harmonics:r.harmonics,...high,harmonic,combined,
+      std_change_W:Math.abs(high.std_W-low.std_W),
+      status:ok && r.reference_passive && harmonic.worst<=selection.tolerance &&
+        combined.worst<=selection.tolerance?'within_tolerance':'unresolved'}
+  }
+  return result
 }
