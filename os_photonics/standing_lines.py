@@ -144,3 +144,55 @@ def _contrast(light, dark, upper_cost, cost):
     width = ((2*cost*(vb+q0*q0*va)).sqrt()+cost*(1+abs(q0))/3)/denominator
     interval = q0+arb(0, width)
     return None if interval < 0 else interval.nonnegative_part()
+
+
+def referenced_ratios(*, reference, alpha, bits=224, efficiency_error, **power):
+    """Calibrate each reverse/forward gain from repeated shuttered reference pairs.
+
+    Reference repeats use the signal's statistical and exposure assumptions.
+    Their absolute fluxes may differ, but every true reverse/forward ratio
+    must be within ratio_error of one. Use stable arm gains for all repeats.
+    """
+    if (set(reference) != {"counts", "dark_counts", "stable_gain", "ratio_error"}
+            or reference["stable_gain"] is not True or power.get("contrast") is not True
+            or type(bits) is not int or not 96 <= bits <= 512):
+        raise ValueError("require stable gain and independent Poisson contrast data")
+    count = len(power["counts"])
+    light, dark = reference["counts"], reference["dark_counts"]
+    if (not 1 <= len(light) <= 64 or len(light) != len(dark)
+            or any(len(matrix) != count for data in (light, dark) for matrix in data)
+            or any(len(row) != 2 or any(type(v) is not int or not 0 <= v <= 10**12 for v in row)
+                   for data in (light, dark) for matrix in data for row in matrix)):
+        raise ValueError("require aligned reference light and dark repeats")
+    with ctx.workprec(bits):
+        risk, e, d = map(_real, (alpha, efficiency_error, reference["ratio_error"]))
+        if not (0 < risk < 1 and 0 <= e < 1 and 0 <= d < 1):
+            raise ValueError("invalid risk or calibration uncertainty")
+        # Compute the decimal share exactly before the standard contrast fit.
+        from decimal import localcontext, Inexact
+        with localcontext() as context:
+            context.traps[Inexact] = True
+            share = str(Decimal(alpha)*3/4)
+        measured = dark_ratios(**power, alpha=share, efficiency_error=0, bits=bits)
+        if measured["status"] != "bounded":
+            return measured
+        gain = (1+e)/(1-e)
+        prior = gain.union(1/gain)
+        result = []
+        for i, value in enumerate(measured["ratios"]):
+            pairs = [[sum(column) for column in zip(*(matrix[i] for matrix in data))]
+                     for data in (light, dark)]
+            q = _contrast(*pairs, (160*count/risk).log(), (80*count/(9*risk)).log())
+            if q is None:
+                return dict(status="unresolved", ratios=[])
+            denominator = arb(1)+arb(0, d)
+            if not denominator > 0:
+                return dict(status="unresolved", ratios=[])
+            calibrated = q/denominator
+            if not calibrated.overlaps(prior):
+                return dict(status="incompatible", ratios=[])
+            inferred = calibrated.intersection(prior)
+            if not inferred > 0:
+                return dict(status="unresolved", ratios=[])
+            result.append(value/inferred)
+        return dict(status="bounded", ratios=result)

@@ -4,7 +4,7 @@ from math import isfinite
 import sys
 from flint import arb, ctx
 from .probe_counts import pilot
-from .standing_lines import dark_ratios, power_ratios
+from .standing_lines import dark_ratios, power_ratios, referenced_ratios
 from .radial_enclosure import _real, enclose
 
 
@@ -46,9 +46,11 @@ def replay(*, basis, source, kind, power, phase, alpha, floor_N, bits=224, unit_
         if not floor >= 0:
             raise ValueError("require a nonnegative force floor")
         fit = dark_ratios if "dark_counts" in power else power_ratios
+        if "reference" in power:
+            fit = referenced_ratios
         power_fit = fit(**power, alpha=str(alpha/2), bits=bits)
         if power_fit["status"] != "bounded":
-            return dict(out, status="unresolved", reason="power")
+            return dict(out, status=power_fit["status"], reason="power")
         sine = []
         for z, e in zip(angles["centers"], angles["errors"]):
             if not isfinite(abs(z)+e):
@@ -69,7 +71,7 @@ def replay(*, basis, source, kind, power, phase, alpha, floor_N, bits=224, unit_
         ratios = power_fit["ratios"]
 
         def render(values):
-            if unit_projection or fit is dark_ratios or "timing" in phase:
+            if unit_projection or fit is not power_ratios or "timing" in phase:
                 return [v.str(more=True) for v in values]
             return list(map(str, values))
 
