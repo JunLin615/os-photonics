@@ -24,12 +24,20 @@ module.exports=function footprint(input,layers,rows,totalWeight,sites,atol) {
         2*e[k]+L[k]*r,'Conflicting footprint thickness constraints'))
     }
   })
-  const models=rows.map(row=>({bound:compile(input,row),weight:row.weight/totalWeight}))
+  const {method='reflection',layer_span:span}=input.footprint
+  check(['taylor','reflection'].includes(method),'Unknown footprint method')
+  if(span!==undefined) check(method==='taylor'&&Array.isArray(span)&&span.length===2&&
+    span.every(Number.isInteger)&&span[0]>=0&&span[0]<span[1]&&span[1]<=layers.length,
+    'Invalid half-open layer span')
+  const direct=method==='taylor'?require('./batchloss.cjs')(input,rows,totalWeight,span):null
+  const models=direct?[]:rows.map(row=>({bound:compile(input,row),weight:row.weight/totalWeight}))
   const forbidden=input.allowed_materials&&layers.some(l=>!input.allowed_materials.includes(l.material_id))
   const step=(a,n)=>Array.from({length:n+1},(_,i)=>i===n?a[1]:a[0]+(a[1]-a[0])*(i/n))
   const X=step(x,nx),Y=step(y,ny)
   const beam=input.footprint.gaussian===undefined?null:require('./batchbeam.cjs')(input.footprint,X,Y)
-  let pass=0,fail=0,lower=0,upper=0
+  let pass=0,fail=0
+  const mean={R:[0,0],T:[0,0],A:[0,0]}
+  if(span) mean.selected_A=[0,0]
   for(let i=0;i<nx;i++) for(let j=0;j<ny;j++) {
     check(X[i+1]>X[i]&&Y[j+1]>Y[j],'Unresolved footprint grid')
     let inside=!forbidden, outside=!!forbidden
@@ -40,7 +48,7 @@ module.exports=function footprint(input,layers,rows,totalWeight,sites,atol) {
     const distances=sites.map(s=>Math.hypot(
       Math.max(Math.abs(X[i]-s.x_mm),Math.abs(X[i+1]-s.x_mm)),
       Math.max(Math.abs(Y[j]-s.y_mm),Math.abs(Y[j+1]-s.y_mm))))
-    const offsets=layers.map((layer,k)=>{
+    const boxes=layers.map((layer,k)=>{
       let lo=0,hi=Infinity
       sites.forEach((s,m)=>{
         const radius=e[k]+L[k]*distances[m]
@@ -49,8 +57,9 @@ module.exports=function footprint(input,layers,rows,totalWeight,sites,atol) {
       })
       check(lo<=hi&&Number.isFinite(hi),'Unresolved thickness interval')
       if(layer.bounds_nm) assess(lo,hi,layer.bounds_nm)
-      return [lo-layer.thickness_nm,hi-layer.thickness_nm]
+      return [lo,hi]
     })
+    const offsets=direct?null:boxes.map((box,k)=>box.map(v=>v-layers[k].thickness_nm))
     let a=0,b=0
     for(const {bound,weight} of models) {
       const [l,h]=bound([[1,1],...offsets])
@@ -58,14 +67,17 @@ module.exports=function footprint(input,layers,rows,totalWeight,sites,atol) {
       b+=h*weight
     }
     check(Number.isFinite(a+b)&&a<=b,'Unresolved optical interval')
-    const power={R:[a,b],T:[1-b,1-a],A:[0,0]}
+    const power=direct?direct(boxes):{R:[a,b],T:[1-b,1-a],A:[0,0]}
     for(const [key,limit] of Object.entries(input.limits??{})) assess(...power[key],limit,atol)
-    if(beam) beam.add(i,j,a,b,inside,outside)
+    if(beam) beam.add(i,j,power,inside,outside)
     if(inside) pass++
     if(outside) fail++
-    lower+=a/count
-    upper+=b/count
+    for(const [key,[l,h]] of Object.entries(power)) {
+      check(l<=h&&Number.isFinite(l+h),'Inconsistent footprint bounds')
+      mean[key][0]+=l/count
+      mean[key][1]+=h/count
+    }
   }
-  return {source,shape,...(beam?{gaussian:beam.result()}:{}),mean:{R:[lower,upper],T:[1-upper,1-lower],A:[0,0]},
+  return {source,shape,...(beam?{gaussian:beam.result()}:{}),method,mean,
     pass_fraction:[pass/count,(count-fail)/count],unresolved_fraction:(count-pass-fail)/count}
 }

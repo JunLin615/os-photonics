@@ -85,6 +85,33 @@ resolution. No formal rounding guarantee. Area statistics are unchanged.
 on_passing_area_W 是落在合格区域的入射功率。各通道区间端点不能任意拼接。
 假定所有光学样本共享给定光斑，忽略相干衍射和探测器截光。
 
+### Absorbing layers / 分层吸收
+
+Use `footprint.method="taylor"` with transparent, propagating exterior
+media and front coatings only. Pass `layer_span=[1,2]` for the second
+film (zero-based, end excluded). The footprint reports total A and
+selected_A separately. The optional Gaussian block also reports absorbed_W
+and selected_absorbed_W. A power limit on A still applies to the whole stack.
+
+At each sampled wavelength evaluate the indices, then apply complex Taylor
+bounds for the two widest thickness coordinates, carrying the remaining
+uncertainties in the disk remainder. Sum signed slopes across rays sharing
+the same thickness before bounding them. Intersect R,T,A with energy
+balance. Selected absorption uses net normal flux through both cuts,
+including interference inside lossy media. See [band bounds](bandbound.md).
+Large thickness ranges can give trivial bounds. Refine the grid and check
+the effect of site errors separately.
+
+The [installed test](../tests/smoke.py) (search for loss_reference) replaces
+H,L by synthetic constants 2+0.1i and 1.5+0.06i. With a 1 W beam at x=0,
+one third 600 nm 30° s and two thirds 550 nm 45° p, absorbed power lies
+in [223.66,224.44] mW, of which [84.54,84.75] mW reaches the second film
+as absorption. An independent characteristic matrix propagates the fields
+back from unit transmitted E along a feasible linear thickness map.
+
+分层吸收是指定膜段两侧净通量之差。口径外功率、膜内吸收、转化为热的比例和
+热源的空间分布需分别记录。这里没有假定热化效率或温升。
+
 ## Time history / 时间历程
 
 ```python
