@@ -96,3 +96,29 @@ for item in out["annular_energy"].values():
 assert solve(**finite,ramps=ramps,annular_power=strengths(1.01))["status"]=="incompatible"
 assert solve(**finite,annular_power=strengths(1.01))["status"]=="bounded"
 assert solve(**finite,annular_power=strengths(.9))["status"]=="incompatible"
+
+# Independent Gauss rule for exact polynomial response through order 7.
+from os_photonics.slit_annuli import _basis
+from math import acos
+u = [.1488743389816312,.4333953941292472,.6794095682990244,
+     .8650633666889845,.9739065285171717]
+w = [.2955242247147529,.2692667193099963,.219086362515982,
+     .1494513491505806,.0666713443086881]
+disks = [dict(center=[.1,0],radius=0.),dict(center=[0,.04],radius=0.)]
+for sign in (-1,1):
+    row,errors = _basis(7,[15,64],sign,disks,1.1)
+    a,b = cos(radians(15)),cos(radians(64))
+    for m,v in enumerate(row):
+        z = 0j
+        for x,t in zip(u,w):
+            for r in (x,-x):
+                arg = sign*(a+b+(a-b)*r)/2
+                H = 1+.3*r+.2j*(3*r*r-1)/2+.5j*(5*r**3-3*r)/2
+                z += t*H*cos(m*acos(arg))/2
+        assert abs(v-z)<=errors[m]+2e-14
+        if m<=2:
+            assert errors[m]==0
+assert _basis(7,[15,64],1,disks,1.02) is None
+pilot2 = {key:frame(.2+.4j) for key in ("forward","backward")}
+out = solve(**finite,ramps=ramps,annular_power=strengths(energy),legendre=[pilot2])
+assert out["status"]=="bounded" and out["allocations"]==56

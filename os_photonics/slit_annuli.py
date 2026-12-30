@@ -1,5 +1,5 @@
 """Recover absolute point-pole S1 disks from coherent solid-angle means."""
-from math import radians,sin,fsum,isfinite,cos
+from math import radians,sin,fsum,isfinite,cos,sqrt
 from .slit_anchors import _disk,infer,nodes
 from .slit_response_matrix import _operator,_left
 from .complex_gain import _real
@@ -43,7 +43,39 @@ def _response(order,limits,sign,radius,moment):
     return row,errors
 
 
-def solve(*,annuli_deg,forward,backward,annular_l1=(0.,0.),annular_moments=(None,None),**scan):
+def _basis(order,limits,sign,disks,energy):
+    """Legendre expansion of T_m(x+d*u) and a Bessel residual bound."""
+    _mean(order,limits,sign)
+    a,b = [cos(radians(t)) for t in limits]
+    x,d = sign*(a+b)/2,sign*(a-b)/2
+    if not 1<=len(disks)<=64 or _real(energy)<1:
+        raise ValueError("expected up to 64 calibrated moments and normalized energy")
+    values = [(1.,0.)]+[_disk(disk) for disk in disks]
+    lower = fsum((2*j+1)*max(0.,abs(v)-e)**2 for j,(v,e) in enumerate(values))
+    if energy<lower:
+        return None
+    row,errors = [],[]
+    prev,poly = [],[1.]
+    for m in range(order+1):
+        row.append(sum(w*v for w,(v,e) in zip(poly,values)))
+        noise = fsum(abs(w)*e for w,(v,e) in zip(poly,values))
+        tail = fsum(poly[j]**2/(2*j+1) for j in range(len(values),m+1))
+        errors.append(noise+sqrt((energy-lower)*tail))
+        # u P_j = ((j+1) P_(j+1) + j P_(j-1))/(2j+1).
+        nxt = [0.]*(m+2)
+        for j,w in enumerate(poly):
+            nxt[j] += x*w
+            nxt[j+1] += d*w*(j+1)/(2*j+1)
+            if j:
+                nxt[j-1] += d*w*j/(2*j+1)
+        if m:
+            nxt = [2*w-(prev[j] if j<len(prev) else 0.) for j,w in enumerate(nxt)]
+        prev,poly = poly,nxt
+    return row,errors
+
+
+def solve(*,annuli_deg,forward,backward,annular_l1=(0.,0.),annular_moments=(None,None),
+          annular_basis=None,**scan):
     """Absolute S1 on normalized annular receivers, visible fields in scan units."""
     f,b = annuli_deg
     order = scan["order"]
@@ -67,10 +99,17 @@ def solve(*,annuli_deg,forward,backward,annular_l1=(0.,0.),annular_moments=(None
     if len(annular_l1)!=2 or len(annular_moments)!=2:
         raise ValueError("require two annular calibration records")
     pole_errors = []
+    if annular_basis is not None:
+        if len(annular_basis)!=2 or any(v is not None for v in annular_moments):
+            raise ValueError("expected two orthogonal calibration records only")
+        annular_l1 = [sqrt(max(0.,item["energy"]-1)) for item in annular_basis]
     for j,(limits,sign) in enumerate(((f,1),(b,-1))):
-        pair = _response(order,limits,sign,annular_l1[j],annular_moments[j])
+        if annular_basis is None:
+            pair = _response(order,limits,sign,annular_l1[j],annular_moments[j])
+        else:
+            pair = _basis(order,limits,sign,**annular_basis[j])
         if pair is None:
-            return dict(status="incompatible",reason="annular moment outside L1 bound")
+            return dict(status="incompatible",reason="inconsistent annular moment bound")
         B.append(pair[0])
         pole_errors.append(pair[1])
     modes = range(order+1)
