@@ -2008,3 +2008,34 @@ the direct result using only the central edge.
 实际时刻必须有序。例中 A、B 门的观测分别复用两次，未增加计数。
 半跨度 .2 rad 高档、30 ms 时限下，共用边界判定 110/160，
 独立时长盒为 64/160。此处状态响应不随门长变化。
+
+### Moving gate endpoints / 首尾时刻不确定
+
+Add `"nominal_window_s":[0,1]` to the time-edge frame to permit
+uncertainty in the first and last timestamps. For example use
+`"boundary_ranges_s":[["-.005",".005"],[".895",".905"],[".995","1.005"]]`.
+The nominal times implied by the window and the weights must lie
+inside the declared ranges. Normalize by **actual** duration for each
+ordered sequence. Individual empty gates are permitted, a total
+duration of zero is excluded.
+
+Use `time_box(values, ranges_s, variable_window=True)` directly for
+another response. A feasible point is a convex combination of vertices.
+Its average is a convex combination of the positive-duration vertex
+averages, reweighted by duration. A zero-duration vertex contributes
+neither numerator nor denominator. For each possible start knot, track
+the best integral ending at each knot before normalizing. This costs
+cubic time in the gate count in the worst case.
+
+Run `python -I benchmarks/line_window.py < segments.jsonl` for the
+[window study](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234898850).
+In the preceding A,A,B,B example a common translation changes no
+durations and resolves 128/160 high-count, .2 rad cases at all
+three tolerances. Independent shifts at all five edges resolve
+114, 68 and 64 for 10, 30 and 80 ms. The first-state fraction ranges
+from .9−2δ to min(1,.9+2δ) for these tolerances δ in seconds on a
+one-second nominal window. Direct endpoint checks agree for all cases.
+
+给出名义时间窗后，实测首尾可各有区间，按每组实际时长归一。
+各门可为空，总时长必须为正。所有时刻统一平移不改变观测权重，
+允许各自移动时，本例 30 ms 高档大相位跨度仅判定 68/160。
