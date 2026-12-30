@@ -3511,3 +3511,49 @@ sin d，其中 d 为两解相位差的一半。传入 separation_rad 用全差�
 可到 2976 nrad。取固定 h=.0005、原前三阶矩的同一三角混合谱，
 d=17537 nrad 可在相反偏差下严格反号，17536 nrad 未决。所有
 与相位无关的光谱功率读数都相同。两界之间仍有空隙，未包含相位参考。
+
+### Correlated phase derivative / 相位导数与力的相关性
+
+Call `line_phase_dual.budget` with the arguments of half_gap, a
+positive transition g for ρ=clip(x/g,−1,1), panel count and rational
+multiplier λ. Optionally supply exact common raw moments 0..3 as
+target and two triples of coefficients as slopes. In each quadrature
+subtract the indicated linear combination of xʲ−E[xʲ] (j=1..3)
+from F′−λF. Its expectation is unchanged. Bound the residual by
+piecewise interval polynomials. The optional SciPy search in the
+benchmark only proposes these coefficients.
+
+Pass the result to `line_phase_dual.excludes` with decimal strings
+half_separation_rad d and floor_N. Both offsets must still respect the
+original phase radius. Let C and K bound the half differences of F
+and F′ at the midpoint, R bound |F′−λF|, M denote the mean of the two
+forces at their actual phases and H their half difference. The mean
+force at midpoint phase has magnitude at most (|M|+K sin d)/cos d.
+Consequently, with t=|λ|tan d,
+
+    |H| ≤ C + (R + t K) sin d + t |M|.
+
+For t≤1, bounding the first two terms together by the floor excludes
+strict reversal since that would require |H|>floor+|M|. False remains
+unresolved. This applies to harmonic dependence on one phase offset
+per spectrum and a common material.
+
+对 F′−λF 用区间多项式求界。可另以两谱已知且相同的原始矩消去
+中心化幂次项。令 M 为实际相位下两力平均，H 为半差。严格反号
+要求 |H| 超过原阈值加 |M|。当 |λ|tan d 不超过一时，可用上式
+消去未知 M。d 是相位差上限的一半，另保留各自的偏差上限。
+要求同一材料且相位以正弦余弦进入力，未通过仅表示未决。
+
+Run `python -I benchmarks/line_phase_dual.py` for
+[the same phase study](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8238241565).
+At both 256 and 1024 panels, m=7,k=5 with exact monitor agreement
+excludes reversal through d=4600 nrad, increasing to 17517 nrad if
+each spectrum has the original first three moments exactly. The
+17537 nrad same-spectrum witness above also has those moments.
+With normalized half-error 10⁻⁸, the limits become 4553 and 17338
+nrad, keeping the extra moment condition exact in the latter case.
+
+两种分格在 m=7、k=5、监视矩完全一致时，均可保证 d≤4600 nrad
+不严格反号。若各谱另有原前三阶矩精确约束，可到 17517 nrad，
+与 17537 nrad 同谱见证之间相差 20 nrad。归一误差半宽 10⁻⁸
+时相应为 4553 和 17338 nrad，后一项仍要求前三阶矩精确。
