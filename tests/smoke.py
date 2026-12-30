@@ -2067,3 +2067,13 @@ assert efficiency(packet,held,"absorbed_W",dict(monitor,value_W=0))["status"]=="
 conflict = [observed[0],dict(observed[0],value_W=observed[0]["value_W"]+5e-9)]
 assert efficiency(packet,conflict,"absorbed_W",monitor)["status"]=="inconsistent"
 print("Shared monitor fractions",fit["fraction"],ans["fraction"],ans["incident_W"])
+
+fan_case = {"task":"pulse","stack":{"angle_deg":60,"substrate_n":1,"polarization":"s","layers":[{"n":1,"thickness_nm":2997.92458}]},"omega0_rad_fs":3,"domega_rad_fs":0.07853981633974483,"amplitudes":[[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0],[1e-8,0]],"gates_fs":[[17.5,22.5]],"fan":{"source":"synthetic","rays":[{"angle_deg":60,"weight":3},{"angle_deg":0,"weight":1}],"x_nm":5192.557689819587}}
+fan_result = solve(fan_case)
+assert json.loads(subprocess.check_output([sys.executable,"-m","os_photonics"],
+                  input=json.dumps(fan_case),text=True))==fan_result
+plane = fan_result["result"]
+fan = plane["fan"]
+assert plane["transmitted"]["peak_time_fs"]==5 and fan["received"]["peak_time_fs"]==20
+assert abs(fan["received"]["energy_J_m"]/plane["incident"]["energy_J_m"]-.625)<1e-12
+print("Translated angular mode",fan["received"]["peak_time_fs"],fan["received"]["gates"])
