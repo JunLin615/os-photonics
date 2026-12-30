@@ -21,7 +21,8 @@ def guided_adjoint(*, source, structure, triangles, conductivity_W_mK, bath_node
 
 def guided_modulation(*, source, structure, triangles, conductivity_W_mK, bath_nodes,
                       observe, opd_weights, capacity_J_m3K, frequencies_Hz, capacity,
-                      steps_per_cycle=None, inertia=None, first_mode=False, mode_rank=None, mode_band=None):
+                      steps_per_cycle=None, inertia=None, first_mode=False, mode_rank=None, mode_band=None,
+                      band_drive=None):
     """Return complex reflected OPD sensitivities for exp(+i Omega t).
 
     Real and imaginary parts are separate signed sensitivity meshes.
@@ -31,6 +32,8 @@ def guided_modulation(*, source, structure, triangles, conductivity_W_mK, bath_n
     instead, including its mass-normalized front shape and probe response.
     mode_band=(lo, hi) returns the combined contribution of an inclusive
     range of ranks. The range must contain whole eigenvalue clusters.
+    band_drive projects specified real surface loads onto the modal band
+    and aligns the factors to full-mesh landmark shapes.
     steps_per_cycle selects the end-step
     backward Euler response instead of continuous-time thermal storage.
     """
@@ -53,6 +56,15 @@ def guided_modulation(*, source, structure, triangles, conductivity_W_mK, bath_n
                 or any(type(r) is not int for r in mode_band) or not 1 <= mode_band[0] <= mode_band[1]
                 or first_mode or mode_rank is not None or inertia is None):
             raise ValueError("mode_band requires inertia and an exclusive positive rank interval")
+    if band_drive is not None:
+        if (not mode_band or not isinstance(band_drive, dict)
+                or set(band_drive) != {"power_W", "force_z_N", "landmarks"}
+                or not _vector(band_drive["power_W"], len(observe))
+                or not _vector(band_drive["force_z_N"], len(observe))
+                or not isinstance(band_drive["landmarks"], (list, tuple))
+                or len(band_drive["landmarks"]) != mode_band[1]-mode_band[0]+1
+                or any(not _vector(v, len(structure["nodes_m"])) for v in band_drive["landmarks"])):
+            raise ValueError("band_drive needs power, axial force and one landmark per rank")
     if inertia is not None:
         if (set(inertia) != {"density_kg_m3", "mass_per_s", "stiffness_s"}
                 or not _vector(inertia["density_kg_m3"], len(structure["materials"]))
@@ -68,7 +80,7 @@ def guided_modulation(*, source, structure, triangles, conductivity_W_mK, bath_n
         return f*steps_per_cycle*complex(2*sin(theta/2)**2, sin(theta))
 
     dynamic = (capacity_J_m3K, capacity, [(f, shift(f)) for f in frequencies_Hz],
-               inertia, first_mode, mode_rank, mode_band)
+               inertia, first_mode, mode_rank, mode_band, band_drive)
     rows, kernel = _adjoint(source=source, structure=structure, triangles=triangles,
                             conductivity_W_mK=conductivity_W_mK, bath_nodes=bath_nodes,
                             observe=observe, opd_weights=opd_weights, dynamic=dynamic)
@@ -195,7 +207,7 @@ def _adjoint(*, source, structure, triangles, conductivity_W_mK, bath_nodes,
         data = ((volume*np.asarray(densities)[list(ids)])[:, None, None]*base).ravel()
         return coo_matrix((data, (rows, columns)), shape=(n, n)).tocsr()
 
-    capacities, rule, frequencies, inertia, first_mode, mode_rank, mode_band = dynamic
+    capacities, rule, frequencies, inertia, first_mode, mode_rank, mode_band, band_drive = dynamic
     C = storage(capacities, rule == "lumped")
     if inertia is None:
         force = solve(K, movable, probe)
@@ -226,6 +238,15 @@ def _adjoint(*, source, structure, triangles, conductivity_W_mK, bath_nodes,
         basis = np.zeros((n, len(eigenvalues)))
         basis[movable] = vectors[:, low-1:rank]
         if mode_band:
+            if band_drive is not None:
+                from .guided_subspace import alignment
+
+                landmarks = np.asarray(band_drive["landmarks"], float).T
+                rotation, cosines = alignment(basis[movable], m, landmarks[movable])
+                power = np.zeros(n)
+                power[list(observe)] = band_drive["power_W"]
+                pressure = np.asarray(band_drive["force_z_N"]) @ basis[list(observe)]
+                thermal = np.array([cell_kernel(v) for v in basis.T])
             projections = probe @ basis
             decays = inertia["mass_per_s"]+inertia["stiffness_s"]*eigenvalues
         else:
@@ -260,6 +281,16 @@ def _adjoint(*, source, structure, triangles, conductivity_W_mK, bath_nodes,
                 denominator_per_s2=[[float(d.real), float(d.imag)] for d in denominators],
                 real=grid(band_heat.real, band_force.real),
                 imag=grid(band_heat.imag, band_force.imag))
+            if band_drive is not None:
+                temperature = solve(H+shift*C, free, power)
+                loads = np.column_stack((thermal @ temperature[conn].mean(axis=1), pressure))
+                aligned = rotation.T @ loads
+                matrix = rotation.T @ (denominators[:, None]*rotation)
+                results[-1]["band"]["drive"] = dict(
+                    principal_cosines=cosines.tolist(),
+                    readout_per_sqrt_kg=(projections @ rotation).tolist(),
+                    load_N_per_sqrt_kg=[aligned.real.tolist(), aligned.imag.tolist()],
+                    matrix_per_s2=[matrix.real.tolist(), matrix.imag.tolist()])
         if first_mode or mode_rank:
             denominator = eigenvalue-omega**2+1j*omega*decay
             modal_force = numerator/denominator
