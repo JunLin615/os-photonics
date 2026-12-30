@@ -1076,3 +1076,45 @@ for both calibrations (known −13.08 to +12.81 µW, fitted witness
 合成 8 组均有共同谱，交换读数改为 5% 差分的 8 组负控均排除。
 独立求积和线性规划复核到 10⁻¹⁰ W。无衰减、漂移 40 ppm 时两类标定
 均有异号见证。使用留出后的见证不改变拟合预测 0/12。
+
+### Outer bounds across calibrations / 跨标定外包
+
+```sh
+python benchmarks/pupil_outer.py
+python benchmarks/pupil_outer.py --export | python -I -m os_photonics.pupil_outer
+```
+
+pupil_outer.solve adds outer to the common report for at least
+five free components. Requires NumPy and SciPy for multiplier
+selection. All meter, guard and swap cuts include holdouts.
+separate minimizes each signed coefficient independently over
+joint calibration vertices. shared takes all pairs of a fit power
+vertex and a joint calibration vertex. For one common spectrum
+and response, products of their convex coordinates give feasible
+pair weights because every cut is bilinear in the two coordinates.
+Allowing any mixture of pairs gives an outer bound.
+
+For minimization of c·p under cuts A p ≤ 0, any nonnegative λ
+gives a lower bound from the smallest component of c + Aᵀλ
+on the pair simplex. Evaluate exactly with rational multipliers
+and repeat for −c. Keep the strongest bounds so far, including
+the fit hull alone if no multipliers are available. residual_W
+uses the declared response weights, excluding additional errors.
+A zero crossing in the enclosure does not prove a sign reversal.
+
+至少五个自由功率分量，使用 NumPy 和 SciPy 选择乘子。所有留出参与
+联合约束。基准逐系数独立放宽，共享模型则枚举拟合功率顶点与联合
+标定顶点的组合。同一光谱与标定的凸坐标乘积必在该单纯形中。
+允许任意组合形成外包。用非负乘子对约束加权，逐顶点作有理复核，
+正反向保留已有最紧界。未取到乘子时保留先前外包。余量只用光学
+权重，不含附加误差。外包跨零不足以判定存在异号见证。
+
+The [synthetic study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228214992)
+covers all 16 fixed witness ends. Known calibration agrees within
+2×10⁻¹⁸ W on this run (3/4 positive). Fitted calibration widths
+drop from 69.7–102.8 to 24.4–48.8 µW. All four still include zero.
+The attenuated lower bounds are −0.695 and −1.306 µW, about
+12.84 µW below the respective fixed witness minima.
+合成 16 个固定见证端点均被覆盖。已知标定 3/4 判正。拟合标定
+4 例宽度均缩小，外包仍全部跨零，衰减例下端比固定点内界低约
+12.84 µW。此为联合诊断，不改变独立预测。

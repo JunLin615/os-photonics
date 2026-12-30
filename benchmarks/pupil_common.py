@@ -64,7 +64,7 @@ def check(data,cal,rays,model,args,result):
     return endpoints
 
 
-if __name__=="__main__":
+def cases(study_type,controls=True):
     data,rays,point,_,_,_ = request()
     weights = data["optics"]["response_W"]["low"]
     inputs = dict(slope=.012,curvature=-.025,response_W=weights,outside_totals=["46/75"])
@@ -72,12 +72,12 @@ if __name__=="__main__":
     reference = sum(point@integrate(rays,design(**template,floor=1)))
     for fixed,cal in ((True,data["calibration"]),(False,references())):
         setup = dict(meter=data["meter"],calibration=cal)
-        study = Study(**setup)
+        study = study_type(**setup)
         for j,floor in enumerate((1,0)):
             model = design(**template,floor=floor)
             a,b = point@integrate(rays,model)
             for k,drift in enumerate((1,1.00004)):
-                for negative in (False,True):
+                for negative in ((False,True) if controls else (False,)):
                     diff = (a+b)*.05 if negative else a-b
                     case,_ = capture(11100+10*j+k,10**12,drift,a+b,reference,diff,model)
                     del case["photon_total"],case["scale_per_W"]
@@ -88,10 +88,15 @@ if __name__=="__main__":
                             print(json.dumps(dict(setup,**args)))
                             raise SystemExit
                         continue
-                    result = study.joint(**args)
-                    limits = check(data,cal,rays,model,args,result)
-                    print(fixed,floor,drift,negative,result["status"],limits,flush=True)
-                    if negative:
-                        assert result["status"]=="common_mismatch"
-                    elif fixed:
-                        assert limits[0]<=weights@point<=limits[1]
+                    yield study,data,cal,rays,model,args,fixed,floor,drift,negative,weights@point
+
+
+if __name__=="__main__":
+    for study,data,cal,rays,model,args,fixed,floor,drift,negative,truth in cases(Study):
+        result = study.joint(**args)
+        limits = check(data,cal,rays,model,args,result)
+        print(fixed,floor,drift,negative,result["status"],limits,flush=True)
+        if negative:
+            assert result["status"]=="common_mismatch"
+        elif fixed:
+            assert limits[0]<=truth<=limits[1]
