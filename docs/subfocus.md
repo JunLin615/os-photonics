@@ -341,3 +341,31 @@ efficiency at each reported endpoint.
 把两行中的 0.00001 依次改为 [0.000008,0.000012] 和 [0.000005,0.000015]。
 其余观测固定。较窄的串光标定给出约 98.276–106.575 nW，较宽标定给出
 92.784–112.067 nW。只有前者能在所用置信区间和模型下支持 110 nW 限值。
+
+### Shared angular registration / 两窗口共用角度零点
+
+Use `python -m os_photonics.glass_response register < registration.json`
+with `{"model": ..., "request": ...}`. The request has `source`, `powers_W`
+(two populated bins), `offsets_deg` (2–65 increasing nodes covering the
+continuous offset interval), and up to 16 simultaneous `windows`, each e.g.
+`{"range_deg":[-44,0],"range_W":[1.96738e-8,2.00738e-8],"saturated":false}`.
+Build the model with **every** nominal endpoint plus each grid offset
+included in glass_edges_deg. Positive offset moves both limits toward +x.
+Require a common source state, absolute hard power bounds and ideal angular
+windows. This models a receiver moving relative to a fixed pupil.
+
+For each offset cell [u,v] and window [a,b], [a+v,b+u] is always collected
+(if nonempty), [a+u,b+v] always covers the collected rays. Nonnegative
+angular intensity makes the former power no larger than the measurement
+upper bound and the latter no smaller than the lower bound. Intersect these
+necessary inequalities for all windows using one complex coherence.
+If a relaxation is numerically unresolved, keep the unconstrained range.
+Grid nodes use the exact shifted windows and return replayable witnesses.
+`outer_W` covers absorption over the continuous offsets, conditional on
+the model and floating point tolerance. Relaxed endpoints may be unattainable.
+No witness alone does not rule out a solution between nodes.
+
+安装后运行 `python benchmarks/open_plate.py`。沿用两个暗窗读数，零点误差
+±0.0002°。对比两格与八格的外界，并逐一复算节点两端的相关系数及
+实收功率。若只在节点搜索，可能漏掉中间位置。未合并网格离散误差、
+探测器串光、光源漂移或统计噪声。
