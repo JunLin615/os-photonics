@@ -951,3 +951,43 @@ count complex and power passes separately at 5% after reciprocal readout.
 复误差从 7.32% 增至三次斜坡六次矩的 11.22%。加入八次矩后，
 三次斜坡在六至八格均触及倍率上限，最大矩残差 3.83%。这些权重
 不能作为通用体积或吸热权重。原始、匹配、线性与直接三阶结果同上。
+
+### Meridian probes for a single winding / 单向谐波的子午面读出
+
+Use `os_photonics.shell_meridian` with an unperturbed uniform sphere
+and an index change g(r,θ) exp(i j φ) confined to its outer half in
+radius. Use a circular incident pair of common lab spin σ and axial
+directions. The kth source has angular mode m=σ+kj. Its Cartesian
+components away from φ=0 must rotate with the basis as well as acquire
+the phase exp(i m φ). A mixture of windings needs separate components.
+
+1. Call `points, weights = grid(radius_nm, radial, polar)`.
+   Pass points as probes_nm in vector_shell.solve with expansion=L,
+   shell_index returning the full perturbed index at **all** azimuths.
+2. Build `receiver(points_nm=points, weights_nm3=weights, radius_nm=...,
+   wavelength_nm=..., core=..., cosines=..., azimuth=..., order=...)`.
+   This kernel includes volume and k²/(4π), for the same uniform core
+   index and vacuum wavelength. Reuse it only at those settings. Its
+   complex array stores two polarizations × outgoing nodes × azimuths
+   × probe count × three Cartesian components. Keep order within
+   graded_interior limits and refine all quadratures.
+3. Call `readout(kernel=..., core=..., spin=..., winding=j,
+   delta_index=..., electric_terms=result["electric_terms"][:L])`.
+   Supply the index change on the meridian, including its step size.
+   Get signed modes and coefficients (degree 1 through L, outgoing
+   node, θ/φ) in nm. Each includes its step power. A minimum azimuth
+   sample check alone cannot establish convergence.
+
+Run `python -I tests/shell_meridian.py` for a full volume derivative
+comparison and `OPENBLAS_NUM_THREADS=1 python benchmarks/shell_meridian.py`
+for synthetic signed windings ±1 and ±2, spins ±1 and two step sizes.
+The 120 fine meridian probes replace 2520 shell probes of a 10×12×21
+full volume rule. Reverse analyzer fields still sample full azimuth.
+The shell solver keeps its own full angular discretization.
+
+合成算例按同一组级数系数缩放至 .003、.006，不是两次独立求解。
+逐阶复场和功率各 16/16 在 5% 内。最大粗细相对变化 0.13442%，
+细网格与边界级数的复场相对差最大 2.73×10⁻⁷，另在 0.713 弧度
+直接求内场复核旋转，最大相对差 1.24×10⁻¹³。正向内场与边界级数
+共享同一矢量壳求解，反向场另用径向常微分方程。仅限单向角谐波，
+未改变上面的体素误差与验收结果。
