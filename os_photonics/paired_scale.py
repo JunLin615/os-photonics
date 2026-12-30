@@ -109,3 +109,26 @@ def average(*, samples, reference, reference_share, gain, reference_scale):
         return (min if lower else max)(value(x, y) for p in regions for x, y in p)
 
     return extremum(True), extremum(False)
+
+
+def common(*, colors, reference_scale, panels):
+    """Outer interval for the sum of per-color mean shares under one scale ratio."""
+    low, high = map(F, reference_scale)
+    if not colors or not 0 < low <= high or type(panels) is not int or panels < 1:
+        raise ValueError("need colors, positive scale limits and panel count")
+    step = (high-low)/panels
+    limits = []
+    for j in range(panels):
+        interval = low+j*step, low+(j+1)*step
+        left = right = F(0)
+        for case in colors:
+            bound = average(**case, reference_scale=interval)
+            if bound is None:
+                break
+            left += bound[0]
+            right += bound[1]
+        else:
+            limits.append((left, right))
+    if not limits:
+        return None
+    return min(x for x, _ in limits), max(y for _, y in limits)
