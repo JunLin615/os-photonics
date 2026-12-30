@@ -4939,3 +4939,49 @@ does not establish accuracy against measurements.
 0.05 F0 两档排除，留出 0.04 F0 粗档未决。20% 对照均满足
 包含，45% 仅细档满足。16 项可比辅助峰值区间均相交。
 未计舍入，不预测温区外实际峰值。
+
+### Uncertain incident modulation / 调制功率误差
+
+[Protocol G](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233194752).
+Run `python -I examples/guided_drive_box.py` and
+`python -I tests/guided_drive_box.py`. For example, use the
+installed weighted report with three nonnegative absolute errors
+in W on the mean, cosine and sine coefficients.
+
+```python
+from os_photonics.guided_thermal_report import assess, example
+data = example("weighted")
+data.update(peak_W=.27, drive_errors_W=[.0001]*3, cells=2048, phases=1024)
+print(assess(**data)["physical_front_peak_K"])
+```
+
+The nominal drive is mean plus peak times cosine, with zero sine
+coefficient. For errors [a,b,c], the instantaneous power error is
+at most D = a + hypot(b,c). Require mean minus D at least peak.
+This constant allowance covers every phase and every simultaneous
+choice in the box. The periodic test uses phase_residual=True.
+Compute the necessary depth intersections with the lower and upper
+drives shifted down and up by D. At the projected trial profile, the
+extra absolute heat source is bounded by D times the depth-dependent
+upper absorption profile. Add its steady front rise to the residual
+response and use the upper drive for the sensitivity. Inclusion gives
+one solution per drive in the box. Exclusion rules out an in-range
+solution for every such drive. Overlap alone does not show whether
+different drives lead to different classifications.
+
+At 600 mW, 1.75 F0, each error is 0.1 or 1 mW. Of eight combinations
+per mesh the coarse check includes two and excludes one, the fine
+check includes three and excludes two. The fine 45% case with
+0.1 mW errors gives 319.7545–319.9115 K. At 1 mW it remains
+unresolved. All 50% combinations remain unresolved despite the
+earlier nominal exclusion. All eight available nominal control
+peaks are covered. An independent 20% control also checks the
+positive corner after shifting its phase origin. There are no
+rounding, stability or measured error claims.
+
+分别指定均值、余弦与正弦的绝对误差，单位瓦。以均值误差加
+两个正交误差的二范数约束任意相位功率偏差，将稳态附加热响应
+计入残差。各误差取 0.1 或 1 mW，八项中细档包含三项、排除
+两项。45% 调制小误差细档峰值 319.7545–319.9115 K，大误差
+未决。原标称 50% 排除不能推广，四种含误差检验均未决。
+未计舍入，无自由稳定或真实仪器误差结论。

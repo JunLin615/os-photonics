@@ -1,6 +1,8 @@
 """Positive periodic weight for uniform thermal contraction and posterior error."""
 from .guided_phase_trap import _audit, _candidate, _response, _setup, _variation
 from .guided_depth_trap import _source
+from .guided_thermal_trap import _surface
+from .film_loads import _vector
 
 
 def _drive(mean, peak, weight):
@@ -24,7 +26,8 @@ def _majorant(data, source, weight, phases):
     return (np.maximum(edge[:, 1:], edge[:, :-1])+error).max(axis=1), coeff[:, 0]
 
 
-def weighted_trap(*, iterations, cells, phases, order, samples, phase_residual=False, **data):
+def weighted_trap(*, iterations, cells, phases, order, samples, phase_residual=False,
+                  drive_errors_W=None, **data):
     """Check a depth box after weighting time by iterated front responses."""
     import numpy as np
     if type(phase_residual) is not bool:
@@ -32,14 +35,27 @@ def weighted_trap(*, iterations, cells, phases, order, samples, phase_residual=F
     if (type(iterations) is not int or iterations < 0 or type(phases) is not int
             or (not phase_residual and phases <= 2*(iterations+1))):
         raise ValueError("need nonnegative weight iterations and enough phases")
-    box = _setup(data, cells, phases, order, samples)
+    power_error = 0.
+    if drive_errors_W is not None:
+        if not phase_residual or not _vector(drive_errors_W, 3) or min(drive_errors_W) < 0:
+            raise ValueError("need phase_residual and nonnegative mean, cosine, sine errors in watts")
+        power_error = drive_errors_W[0]+float(np.hypot(*drive_errors_W[1:]))
+    box = _setup(data, cells, phases, order, samples, power_error)
     if "image" not in box:
-        return dict(status=box["status"], stage="depth", depth=box)
+        return dict(status=box["status"], stage="depth", depth=box, power_error_W=power_error)
     low, high = box["low_K"], box["high_K"]
-    derivative = _source(data["pump"], low, high)[2]
+    _, upper, derivative = _source(data["pump"], low, high)
     trial = None
     if phase_residual:
         trial = _trial(data, order, samples, cells, low, high, derivative, phases)
+        if power_error:
+            # A constant forcing bounds the extra absorption due to the
+            # drive difference at the same projected trial temperature.
+            extra = _surface(data["thermal"], power_error*upper, 0.)[0]
+            bound, coeff = trial[1]
+            bound += extra
+            coeff[0] += extra
+            data = dict(data, incident_W=data["incident_W"]+power_error)
         front = trial[1][1]
         drive, _ = _response(data["thermal"], np.tile(derivative, (order+1, 1)), data["frequency_Hz"])
         weight = np.pad(front, (0, order-1))
@@ -53,7 +69,10 @@ def weighted_trap(*, iterations, cells, phases, order, samples, phase_residual=F
         weight = weight/weight[0].real
     else:
         weight = _front_weight(data, derivative, iterations, phases)
-    return _check(data, box, derivative, weight, cells, phases, order, samples, trial)
+    checked = _check(data, box, derivative, weight, cells, phases, order, samples, trial)
+    if drive_errors_W is not None:
+        checked["power_error_W"] = power_error
+    return checked
 
 
 def _front_weight(data, derivative, iterations, phases):
