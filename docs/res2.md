@@ -844,3 +844,58 @@ This illustrative R is independent of the ReS₂ measurement.
 同一无源端口的两个正交输入反射率之和为 2R。R 已知且大于一半时
 可排除全暗分母。结果以共同曝光、标定有效为条件，不能把示例中的
 绝对反射率套用到未测 M11 的材料数据上。
+
+### Complementary analyzer counts / 互补检偏双路计数
+
+Use `os_photonics.analyzer_counts.compare` or send its keyword arguments
+as JSON to `python -m os_photonics.analyzer_counts`. Run
+`python examples/partial_analyzer.py` for synthetic controls. For an
+optional independent numerical comparison run `python benchmarks/analyzer_counts.py`
+with SciPy (checked with 1.17.0). The main calculation uses the standard library.
+
+Take simultaneous counts T and C for the analyzer H and its lossless
+complement I−H on the same reflected beam. The gains absorb fixed
+downstream efficiencies. Assume linear response, fixed exposure and
+a single calibration across rows at the same wavelength. The total
+flux can vary freely. Supply a nonempty source describing the standards,
+geometry, polarization convention, count provenance and error budgets.
+Give closed intervals for gain_ratio (positive T gain divided by C gain),
+dark_T and dark_C (additive counts). Each of 2–32 readings has T and C
+count intervals, a dimensionless share interval, split "fit" or "holdout"
+(both required), and saturated false. Clipping, unknown saturation or a
+channel possibly at dark under the prior leaves the comparison unresolved.
+
+With r the gain ratio, a the T dark and b equal to r times the C dark,
+the implied T share is (T−a)/(T−a+rC−b). Over the independent count box
+its minimum uses low T and high C, its maximum the opposite corners.
+For each fit row require this interval to overlap the specified share.
+The two inequalities and prior bounds define a bounded polytope in
+(r,a,b). The fraction on any segment is between its endpoint values,
+since its denominator stays positive. Enumerate triples of planes to
+test every vertex, including fixed calibrations. Calculations use the
+decimal spelling of parsed inputs as rationals, with rounded float output.
+
+Each holdout reports its inferred_share and endpoint calibrations using
+only fit constraints. Then intersect all constraints for a joint test.
+fit_mismatch and holdout_mismatch distinguish the two failures.
+not_excluded gives one common calibration under the interval assumptions.
+With outer share bounds from reflected_share this does not prove a
+common Mueller completion exists. It also ignores correlations between
+rows beyond gain and dark. Unresolved model shares must stay unresolved.
+
+For synthetic half-share counts, a fit allows r in [0.8,1.2]. Two held
+pairs (80,100) and (120,100) give [0.4,0.5] and [0.5,0.6] with zero
+darks. Each allows half, but no gain works for both. A separate synthetic
+test with uncertain darks and three standards gives [0.49254,0.50784]
+for the held reading. This overlaps the conditional 600 nm, 30° ReS₂
+outer range [0.47122,0.52878] above. **All detector counts are synthetic.**
+The original frozen 45° check still meets its criterion only at 602 nm
+out of five wavelengths.
+
+检偏口 T 与互补口 C 同时接收同一反射束。假定无损分束、固定曝光、
+两路各有恒定增益和暗偏差。不同帧的总通量可变。用 fit 行校准，
+逐行报告留出计数对应的占比区间及端点处标定，再检查是否存在一组
+可供所有行共用的标定。未知饱和状态、削顶或扣暗后信号可能非正时
+不作判断。输入占比可用 reflected_share 的条件外界，重叠仅表示尚未
+排除，不能证明多行用了同一物理响应。本例探测器计数均为合成，
+30° 公开样品的误差额度仍是假设，45° 原留出仍仅五行中一行达标。
