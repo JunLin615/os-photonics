@@ -36,14 +36,49 @@ function range(x,y,diagonal) {
     [f(x.low,y.low),chord(x.high,y.high)]
 }
 
+// Signed influence of four node loads on the same optical path difference.
+// The mixed term is the weight of node 2 for either triangulation.
+function response({source,opd_m_per_W:k},diagonal,P) {
+  if(typeof source!=='string'||!source.trim()||!Array.isArray(k)||k.length!==4||
+    !k.every(Number.isFinite)) throw Error('Specify four OPD influences and source')
+  const low=Math.min(0,...k),high=Math.max(0,...k)
+  const mixed=k[0]-k[1]+k[2]-k[3]
+  let lower=0,upper=0
+  return {
+    add(x,y,[u,v],[a,b]) {
+      let l=k[0],h=k[0]
+      function term(c,[s,t]) {
+        l+=Math.min(c*s,c*t)
+        h+=Math.max(c*s,c*t)
+      }
+      term(k[1]-k[0],[x.low,x.high])
+      term(k[3]-k[0],[y.low,y.high])
+      term(mixed,range(x,y,diagonal==='02'))
+      // Baseline a is constant within this cell. The remaining absorption
+      // may vary with position and correlate with either sign of the OPD.
+      lower+=a*Math.min(l*u,l*v)+low*(b-a)*v
+      upper+=a*Math.max(h*u,h*v)+high*(b-a)*v
+    },
+    result() {
+      const pad=1e-10*Math.max(-low,high)
+      const opd_m=[P*(lower-pad),P*(upper+pad)]
+      if(!opd_m.every(Number.isFinite)||opd_m[0]>opd_m[1])throw Error('Unresolved OPD')
+      return {source,opd_m}
+    }
+  }
+}
+
 module.exports=function loads(g,X,Y,half) {
   const {diagonal,center_x_mm,center_y_mm,radius_mm,power_W}=g
   if(!['02','13'].includes(diagonal)) throw Error('Choose receiver diagonal 02 or 13')
   const xs=means(X,center_x_mm,radius_mm[0],half)
   const ys=means(Y,center_y_mm,radius_mm[1],half)
+  const influence=g.influence===undefined?null:response(g.influence,diagonal,power_W)
   const sums=Array.from({length:4},()=>[0,0])
   return {
-    add(i,j,[a,b]) {
+    add(i,j,mass,loss) {
+      const a=mass[0]*loss[0],b=mass[1]*loss[1]
+      if(influence) influence.add(xs[i],ys[j],mass,loss)
       const x=xs[i],y=ys[j],pairs=[[flip(x),flip(y)],[x,flip(y)],[x,y],[flip(x),y]]
       pairs.forEach(([p,q],k)=>{
         const [l,h]=range(p,q,diagonal.includes(String(k)))
@@ -53,7 +88,7 @@ module.exports=function loads(g,X,Y,half) {
       })
     },
     result() {
-      return {diagonal,nodal_absorbed_W:sums.map(([l,h])=>[
+      return {diagonal,...(influence?{influence:influence.result()}:{}),nodal_absorbed_W:sums.map(([l,h])=>[
         power_W*Math.max(0,l-1e-11),power_W*Math.min(1,h+1e-11)])}
     }
   }

@@ -63,3 +63,34 @@ for diagonal, triangles in [("02",[[0,2,1],[0,3,2]]), ("13",[[0,3,1],[1,3,2]])]:
         if size == 1:
             assert bias > .01
     assert width < .00034 and bias < .0003
+
+    # Prescribed OPD at a fixed interferometer reference plane per absorbed
+    # watt, positive for a longer sample path. No further double pass.
+    from math import exp as real_exp
+    influence = dict(source="synthetic linear OPD model",
+                     opd_m_per_W=[-1e-6,1e-6,1e-6,-1e-6])
+    def evaluate(cx, coefficients=influence):
+        beam = dict(spot, center_x_mm=cx, influence=coefficients)
+        request = dict(q, footprint=dict(footprint, gaussian=beam, shape=[1,1]))
+        return solve(request)["result"]["scenarios"][0]["footprint"]["gaussian"]
+
+    nominal = evaluate([1.05,1.05])
+    low,high = nominal["influence"]["opd_m"]
+    # Truncated first moment in surface mm by integration by parts.
+    def oracle(c):
+        fraction = (erf(sqrt(2)*(2-c))+erf(sqrt(2)*c))/2
+        boundary = (real_exp(-2*c*c)-real_exp(-2*(2-c)**2))/sqrt(8*pi)
+        return A*captured*((c-1)*fraction+boundary)*1e-6
+
+    assert 10e-9 < low <= oracle(1.05) <= high
+    marginal = nominal["nodal_absorbed_W"]
+    assert sum(min(a*k,b*k) for (a,b),k in zip(marginal,influence["opd_m_per_W"])) < 0
+    low,high = evaluate([1.04,1.06])["influence"]["opd_m"]
+    assert low <= oracle(1.04) < 10e-9 < oracle(1.06) <= high
+    mirror = evaluate([.95,.95])["influence"]["opd_m"]
+    assert mirror[0] <= -oracle(1.05) <= mirror[1]
+    # A nonzero mixed term exercises the chosen triangulation.
+    single = dict(influence, opd_m_per_W=[0,0,1e-6,0])
+    a,b = evaluate([1,1],single)["influence"]["opd_m"]
+    assert a <= expected[2]*1e-6 <= b
+    print("Prescribed OPD", diagonal, oracle(1.05), low, high)

@@ -34,12 +34,13 @@ module.exports=function beam({x_mm:x,y_mm:y,gaussian:g,layer_span:span},X,Y) {
   const spans=(grid,c,w)=>grid.slice(1).map((b,i)=>mass(grid[i],b,c,w))
   const xs=spans(X,cx,wx),ys=spans(Y,cy,wy)
   const [lo,hi]=product(mass(...x,cx,wx),mass(...y,cy,wy))
+  check(g.influence===undefined||g.diagonal!==undefined)
   const loads=g.diagonal===undefined?null:require('./batchnodes.cjs')(g,X,Y,half)
   const sums=Array.from({length:6},()=>[0,0])
   return {
     add(i,j,{R,T,A,selected_A},pass,fail) {
       const [u,v]=product(xs[i],ys[j])
-      if(loads) loads.add(i,j,product([u,v],selected_A??A))
+      if(loads) loads.add(i,j,[u,v],selected_A??A)
       const ranges=[R,T,[+pass,+!fail],[+fail,+!pass],A,selected_A??[0,0]]
       ranges.forEach(([p,q],k)=>{
         sums[k][0]+=p*u

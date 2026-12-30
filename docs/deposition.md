@@ -141,6 +141,28 @@ by a cellwise uniform heat flux in Physics.
 若整片均匀分布则为 93.14 mW。总功率守恒不足以验证节点分配。
 16×16 网格的节点区间宽度小于 0.34 mW。这里只验证表面投影，未求温度或体内热扩散。
 
+### Signed path sensitivity / 带符号光程响应
+
+In the same example set `gaussian.influence` to a source string and four
+`opd_m_per_W` values in the same node order, as a JSON object. Each
+coefficient is a prescribed linear change in sample minus reference
+optical path per absorbed watt, including any double pass and conversion
+factors. Hold reference planes and conditions fixed. The response is
+`gaussian.influence.opd_m` in the result. No mechanical calibration or
+transient heat solution is implied.
+
+For normalized x,y coordinates u,v the interpolated response is
+k₀+(k₁−k₀)u+(k₃−k₀)v+(k₀−k₁+k₂−k₃)N₂. Here N₂ is min(u,v) on 02 and
+max(0,u+v−1) on 13. Use this expression for the common cell absorption
+floor and allow any remaining absorption to correlate with the extreme
+signed influences. This preserves exact cancellation of the diagonal term
+for a linear ramp. Multiplying an uncertain signed mean by the total
+absorption can miss correlations within a cell.
+
+合成系数 [−1,1,1,−1] µm/W。固定横坐标 1.05 mm 时，尽管单格各节点独立
+上下界组合无法判别符号，截断高斯一阶矩给出 +10.7891 nm。镜像位置反号。
+横坐标只知在 [1.04,1.06] mm 时，两端可行解分居 10 nm 两侧，不能确认达标。
+
 ## Time history / 时间历程
 
 ```python
