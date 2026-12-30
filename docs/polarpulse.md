@@ -178,3 +178,31 @@ absorption time history. The [tests](../tests/polarpulse.cjs) use the
 0.0002 rad/fs and Gaussian amplitude width six bins. The reflected
 centroid approaches 1.573049 fs. At 35° a rotated coating over a
 3.5 µm backing checks the energy partition against a finite stack.
+
+### Full-period depth allocation
+
+Optional substrate_edges_nm starts at zero at the coating exit. Positive
+depth is along the surface normal into the load. For each frequency use
+α = 2ω Im(q)/c (nm⁻¹). Integrate the difference of exponential fluxes
+over each interval and sum energies. Report substrate_depth.slices_J_m,
+tail_J_m beyond the last edge and closure_J_m. This allocation is valid
+over the whole represented pulse period. A partial gate retains cross
+terms between frequencies and cannot be applied as a scalar multiplier.
+
+```python
+from math import exp, pi
+from os_photonics import solve
+load = dict(source="synthetic", model="lorentz", epsilon_inf=2,
+            terms=[[.3,600,.2]], valid_nm=[400,1000])
+q = dict(task="polarpulse", solver="oblique", stack=dict(substrate_n=load,layers=[]),
+         omega0_rad_fs=2*pi*299.792458/600, domega_rad_fs=.025,
+         amplitudes=[[[1e-8*exp(-j*j/72),0],[0,0]] for j in range(-40,41)],
+         substrate_edges_nm=[0,50,150,300])
+r = solve(q)["result"]
+print(r["substrate_depth"]["tail_J_m"]/r["substrate_J_m"], exp(-pi))
+```
+
+Beyond 300 nm the synthetic spectrum deposits 5.958% of substrate
+energy. Using only the center wavelength gives 4.321%. A stack of
+50, 100, 150 and 3200 nm absorbing slabs reproduces the depth partition
+within 1e−8 of total substrate energy for this pulse.

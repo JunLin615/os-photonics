@@ -28,7 +28,7 @@ function recover([[a,b],[c,d]],out) {
 }
 
 module.exports = function polarpulse({solver,stack,omega0_rad_fs,domega_rad_fs,amplitudes,
-  gates_fs,edge_fraction_limit=1e-4}) {
+  gates_fs,substrate_edges_nm:edges,edge_fraction_limit=1e-4}) {
   check(typeof solver==='string' && Object.hasOwn(solvers,solver) && stack &&
     stack.wavelength_nm===undefined && stack.polarization===undefined && stack.incident===undefined,
     'Choose anisotropic or oblique with a stack without fixed wavelength or polarization')
@@ -45,6 +45,9 @@ module.exports = function polarpulse({solver,stack,omega0_rad_fs,domega_rad_fs,a
   const q = n*Math.cos(theta), q2 = loaded?1:ns*ns-(n*Math.sin(theta))**2
   check(loaded||q2>1e-14*ns*ns,'Both exterior channels must propagate')
   const qs = Math.sqrt(q2), front = [n*n/q,q], back = loaded?null:[ns*ns/qs,qs]
+  if(edges!==undefined)check(loaded&&Array.isArray(edges)&&edges.length>=2&&
+    edges.length<=1025&&edges[0]===0&&edges.every((v,i)=>!i||(positive(v)&&v>edges[i-1])),
+    'Depth edges require an absorbing load and increasing nm from zero')
   const N = amplitudes.length, center = Math.floor(N/2)
   const period_fs = tau/domega_rad_fs, dt_fs = period_fs/N, period_s = period_fs*1e-15
   check(positive(period_s/N),'Unresolved temporal sampling')
@@ -60,7 +63,7 @@ module.exports = function polarpulse({solver,stack,omega0_rad_fs,domega_rad_fs,a
     function suffix(i) {
       const data = (loaded?solvers.oblique.direct:solvers[solver])({wavelength_nm,angle_deg:angle,incident_n:n,
         substrate_n:index,source:ns.source,layers:values.slice(i)})
-      return {r:normalize(data.r,front),t:normalize(data.t,loaded?data.exit_flux_weights:back)}
+      return {alpha:loaded?2*omega*data.exit_q[1]/c:undefined,r:normalize(data.r,front),t:normalize(data.t,loaded?data.exit_flux_weights:back)}
     }
     return {wavelength_nm,index,values,suffix,...suffix(0)}
   }
@@ -69,7 +72,7 @@ module.exports = function polarpulse({solver,stack,omega0_rad_fs,domega_rad_fs,a
     check(Number.isFinite(omega_rad_fs) && omega_rad_fs>previous,
       'Expected increasing positive frequencies')
     previous = omega_rad_fs
-    const {wavelength_nm,index,values,suffix,r,t} = model(omega_rad_fs)
+    const {wavelength_nm,index,values,suffix,r,t,alpha} = model(omega_rad_fs)
     const out = apply(t,a)
     // At each cut insert a zero-length port identical to the incident
     // medium. Invert its suffix transmission and recover the backward wave.
@@ -86,7 +89,7 @@ module.exports = function polarpulse({solver,stack,omega0_rad_fs,domega_rad_fs,a
     const losses = layers.map((_,i) => flux[i]-flux[i+1])
     losses.forEach((v,i) => { layer_J_m[i] += v })
     return {omega_rad_fs,wavelength_nm,r,t,layer_J_m:losses,
-      ...(loaded?{substrate_n:index,substrate_J_m:power(out)}:{}),
+      ...(loaded?{substrate_n:index,substrate_J_m:power(out),decay_per_nm:alpha}:{}),
       indices:spectrum.report(values)}
   })
 
@@ -146,9 +149,19 @@ module.exports = function polarpulse({solver,stack,omega0_rad_fs,domega_rad_fs,a
     const excursion = Math.hypot(...initial.map((x,i) => x-shifted[i]))
     if (excursion>0.7) warnings.push(key+'_frequency_step')
   }
+  let substrate_depth
+  if(edges!==undefined){
+    // Period integration cancels interference between different bins.
+    const slices=edges.slice(1).map((z,i)=>sum(bins.map(b=>
+      b.substrate_J_m*Math.exp(-b.decay_per_nm*edges[i])*
+      -Math.expm1(-b.decay_per_nm*(z-edges[i])))))
+    const tail=sum(bins.map(b=>b.substrate_J_m*Math.exp(-b.decay_per_nm*edges.at(-1))))
+    substrate_depth={edges_nm:edges,slices_J_m:slices,tail_J_m:tail,
+      closure_J_m:sum(slices)+tail-exitEnergy}
+  }
   if (loaded) for(const b of bins) delete b.t
   const planes = [0,layers.reduce((z,l) => z+l.thickness_nm,0)]
-  return {period_fs,dt_fs,time_fs,bins,reference_planes_nm:planes,
+  return {period_fs,dt_fs,time_fs,bins,substrate_depth,reference_planes_nm:planes,
     basis:'fixed tangential x,y power waves',v_convention:'p_conj_s',
     ...(loaded?{substrate_source:ns.source,substrate_J_m:exitEnergy}:{}),
     rear_angle_deg:loaded?null:Math.asin(n*Math.sin(theta)/ns)*180/Math.PI,
