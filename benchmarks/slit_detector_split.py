@@ -14,7 +14,7 @@ def quarter(study,i):
                           index_radius=width))
 
 
-def scores(args,result,cases,phases=32):
+def scores(args,result,cases,phases=32,mode="shared",shared_edges=False):
     study = args["family"]["slit"]["receiver"]["study"]
     plane = result["family"]["slit"]["receiver"]["projection_plane"]
     directions = [exp(2j*pi*k/phases) for k in range(phases)]
@@ -25,7 +25,7 @@ def scores(args,result,cases,phases=32):
         for s,ring in zip(result["scans"],args["annuli"],strict=True):
             for j in (0,1):
                 rows.extend(_planes(s,report,j,directions,.001,args["error"]))
-            extra,_ = _annular(s,report,directions,.001,args["error"],"shared",**ring)
+            extra,_ = _annular(s,report,directions,.001,args["error"],mode,shared_edges=shared_edges,**ring)
             rows.extend(extra)
         yield (_bound(rows,phases)["signed_lower"],
                _bound(rows+[_local(study,case,plane)],phases)["signed_lower"])
