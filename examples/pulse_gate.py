@@ -43,3 +43,24 @@ with session() as run:
     assert abs(coarse["minimum"]["throughput"]-.9)<1e-10
     assert bounds(**dict(case(121),port="reflected"),run=run)["status"]=="infeasible"
     print("Pulse gate",coarse["range"],fine["range"],exact)
+
+    narrow,wide = [bounds(**case(121),trigger_fs=t,run=run)["maximum"]["trigger"]
+                   for t in (1,4)]
+    assert narrow["outer"][0]>.8 and min(wide["fractions"])<.73
+    q = case(121)
+    for i,pair in enumerate(q["spectrum"]):
+        z = pair[0]*exp(50j*((i-60)*.01)**2)
+        pair[:] = [z.real,z.imag]
+    chirped = bounds(**q,run=run)
+    assert abs(chirped["maximum"]["fraction"]-.56130245)<1e-7
+    assert max(abs(a-b) for a,b in zip(chirped["throughput_range"],
+                                      coarse["throughput_range"]))<1e-11
+    # Two adjacent equal bins through a transparent boundary. The exact
+    # peak at shift zero is missed by the odd number of intervals.
+    beat = dict(case(121),stack=dict(substrate_n=1,layers=[]),
+                spectrum=[[1.,0.],[1.,0.],[0.,0.]],domega_rad_fs=1.,
+                gate_fs=[-pi/2,pi/2],trigger_fs=1.,intervals=5)
+    check = bounds(**beat,run=run)["maximum"]["trigger"]
+    assert max(check["fractions"])<.5+1/pi<=check["outer"][1]
+    assert abs(check["curvature_per_fs2"]-1/pi)<1e-12
+    print("Trigger",narrow["outer"],wide["outer"],chirped["range"])

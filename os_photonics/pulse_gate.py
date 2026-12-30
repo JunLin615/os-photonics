@@ -1,5 +1,5 @@
 """Bound a pulse gate fraction over fixed Jones inputs at a throughput floor."""
-from math import isfinite, sqrt, hypot
+from math import isfinite, sqrt, hypot, sin, pi
 
 from . import solve
 
@@ -37,8 +37,29 @@ def _jones(s):
     return [[u/(2*b),v/(2*b)],[b,0]]
 
 
+def _clock(sample,period,offsets):
+    energy = sample["energy_J_m"]
+    gates = sample["gates"][1:]
+    if energy<=0 or any(g["status"]!="integrated" for g in gates):
+        return dict(status="unresolved")
+    a,b = sample["gates"][0]["range_fs"]
+    width = (b-a)/period
+    rows = [[complex(*z) for z in pair] for pair in sample["spectrum"]]
+    curvature = 0.
+    for d in range(1,len(rows)):
+        lag = sum(x*y.conjugate() for p,q in zip(rows[d:],rows)
+                  for x,y in zip(p,q))/energy
+        curvature += 2*abs(lag)*abs(sin(pi*d*width))/(pi*d)*(2*pi*d/period)**2
+    step = max(y-x for x,y in zip(offsets,offsets[1:]))
+    pad = curvature*step**2/8 + 1e-11
+    values = [g["energy_J_m"]/energy for g in gates]
+    return dict(status="computed",offsets_fs=offsets,fractions=values,
+                curvature_per_fs2=curvature,padding=pad,
+                outer=[max(0.,min(values)-pad),min(1.,max(values)+pad)])
+
+
 def bounds(*, solver, stack, source, omega0_rad_fs, domega_rad_fs, spectrum,
-           port, gate_fs, minimum_throughput, run=solve):
+           port, gate_fs, minimum_throughput, trigger_fs=None, intervals=32, run=solve):
     """A common complex spectral envelope and a frequency-independent spinor."""
     floor = minimum_throughput
     if (not isinstance(source,str) or not source.strip() or port not in ("reflected","transmitted")
@@ -46,16 +67,23 @@ def bounds(*, solver, stack, source, omega0_rad_fs, domega_rad_fs, spectrum,
             not 3<=len(spectrum)<=256 or any(len(a)!=2 or not all(type(x) in (int,float)
             and isfinite(x) for x in a) for a in spectrum)):
         raise ValueError("specify a sourced coherent spectrum, port and positive throughput floor")
-    def request(pair):
+    offsets = []
+    if trigger_fs is not None:
+        if (type(trigger_fs) not in (float,int) or not isfinite(trigger_fs)
+                or trigger_fs<=0 or type(intervals)!=int or not 1<=intervals<=254):
+            raise ValueError("use a positive trigger half range in fs and 1–254 intervals")
+        offsets = [trigger_fs*(2*i/intervals-1) for i in range(intervals+1)]
+
+    def request(pair,timing):
         def scale(a):
             return [[x*a[0]-y*a[1],y*a[0]+x*a[1]] for x,y in pair]
         return dict(task="polarpulse",solver=solver,stack=stack,omega0_rad_fs=omega0_rad_fs,
                     domega_rad_fs=domega_rad_fs,amplitudes=[scale(a) for a in spectrum],
-                    gates_fs=[gate_fs])
+                    gates_fs=[gate_fs]+([[a+d for a in gate_fs] for d in offsets] if timing else []))
 
-    def observe(states):
+    def observe(states,timing=False):
         out = []
-        for record in run([request(s) for s in states]):
+        for record in run([request(s,timing) for s in states]):
             result = record["result"]
             sample = result[port]
             if sample is None:
@@ -68,6 +96,8 @@ def bounds(*, solver, stack, source, omega0_rad_fs, domega_rad_fs, spectrum,
                             gated=gate["energy_J_m"]/incident,gate_status=gate["status"],
                             warnings=result["warnings"],time_edge=sample["time_edge"],
                             frequency_edge=sample["frequency_edge"]))
+            if timing and offsets:
+                out[-1]["trigger"] = _clock(sample,result["period_fs"],offsets)
         return out
 
     data = observe([_jones(s) for s in ([1,0,0],[-1,0,0],[0,1,0],[0,0,1])])
@@ -99,7 +129,7 @@ def bounds(*, solver, stack, source, omega0_rad_fs, domega_rad_fs, spectrum,
                 hi = target
         return (lo+hi)/2,_jones(s)
     trials = [endpoint(-1),endpoint(1)]
-    rows = observe([j for _,j in trials])
+    rows = observe([j for _,j in trials],timing=True)
     for (estimate,jones),record in zip(trials,rows):
         if record["throughput"]<floor-1e-11:
             return dict(common,status="unresolved")
