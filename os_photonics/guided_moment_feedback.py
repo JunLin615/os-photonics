@@ -70,6 +70,11 @@ def _gain_kernel(spec, degree=4):
             value *= (.5*args[:, None, None, :])**2/((start+1)*(start+2))
             start += 2
         ratio = (.5*abs(args))**2/((start+1)*(start+2))
+        while ratio.max() >= .8:
+            result += absolute_response(value)
+            value *= (.5*args[:, None, None, :])**2/((start+1)*(start+2))
+            start += 2
+            ratio = (.5*abs(args))**2/((start+1)*(start+2))
         tail = abs(value)/(1-ratio)[:, None, None, :]
         result += (tail[0]+2*tail[1:].sum(axis=0)) @ abs(pairs)
     return result.reshape(n, n, strips, strips).transpose(2, 0, 3, 1)

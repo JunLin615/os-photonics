@@ -57,7 +57,16 @@ def _evaluate(kernel, p, variation_W=None):
             while start < p.shape[2]:
                 term *= (.5*abs(u))**2/((start+1)*(start+2))
                 start += 2
-            return term/(1-(.5*abs(u))**2/((start+1)*(start+2)))
+            # At short spatial periods the first omitted ratio may
+            # exceed unity. Accumulate up to a decreasing geometric tail.
+            rest = 0.
+            ratio = (.5*abs(u))**2/((start+1)*(start+2))
+            while max(ratio) >= .8:
+                rest = rest+term
+                term *= ratio
+                start += 2
+                ratio = (.5*abs(u))**2/((start+1)*(start+2))
+            return rest+term/(1-ratio)
         r1, r2 = tail(1), tail(2)
         def remainder(diff, jump):
             term = abs(diff)*r1[:, None]+abs(jump)*r2[:, None]
@@ -83,7 +92,7 @@ def _kernel(thermal, length_m, modes, frequency_Hz):
     lateral = (np.pi*np.asarray(modes)/length_m)**2
     a = h*np.sqrt(lateral+1j*w*c/k)
     u = d*np.sqrt(lateral+1j*w*cap["capacity_J_m3K"]/cap["conductivity_W_mK"])
-    if max(abs(u)) > 2:
+    if max(abs(u)) > 16:
         raise ValueError("resolve cell diffusion length before a centered Taylor expansion")
     v = np.where(abs(u) < .01, 1., u)
     half = np.sinh(v/2)/(v/2)

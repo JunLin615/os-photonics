@@ -2823,7 +2823,7 @@ homogeneous diffusion equation and has zero slope at the exposed face.
 Both take the form W₀+B sinh(uy)/u+C(cosh(uy)−1)/u². Determine W₀
 from the known mean. Recover B and C from the face value difference
 and slope jump divided by sinhc(u/2). Use the zero-argument limits.
-For |u|≤2 sum odd and even degrees separately. Supply `variation_W`
+For |u|≤16 sum odd and even degrees separately. Supply `variation_W`
 as an upper bound on integrated absolute deposition per mode and layer
 to obtain truncation bounds. The first omitted term at |y|=1/2 times
 a geometric sum dominates each parity. A complex coefficient's modulus
@@ -3125,3 +3125,26 @@ finite grid misses this discrepancy.
 但折射率仍由各段各层均温决定。1024 阶残差求积 8 项未决，
 4096 阶下 10 mK 球 4 项均过，10 µK 球原先未决的 4 项由残差
 下界全部排除。有限迭代步差小不能代替全阶误差界。
+
+### Short lateral periods / 短横向周期
+
+At large |u| the first omitted even or odd term may grow. Both
+`moment_response` and the cyclic gain calculation now accumulate those
+terms until the next ratio is below 0.8. Then use the geometric
+bound. The present implementation supports |u|≤16. It uses the
+same moment convention at every resolution.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228994318).
+Run `python -I tests/guided_moment_transfer.py` and
+`python examples/guided_high_modes.py`. For equivalent 10 mW in
+the last layer, compare a sheet at 0.999 of that layer and a uniform
+source. At spatial orders 10240, 16384, 24576 and 32768, DC and
+474.342 kHz rounded, all degrees 8, 16, 24 enclose the direct
+responses within additional floating comparison tolerances of
+1e−12 K and 1e−15 W. Temperature bounds meet 10 µK in 16/16 at
+each degree. Support bounds meet 1 nW in 0, 8 and 16 of 16.
+
+短周期下首个舍弃项可能仍在增大。按奇偶各自累加至下一项比值
+低于 0.8 再用几何上界，现覆盖 |u|≤16。末层片源与均匀源、四个
+横向阶、两个时间频率下温差界各过 16/16，热流界随 8、16、
+24 阶分别过 0、8、16 项。

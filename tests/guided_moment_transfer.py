@@ -7,7 +7,7 @@ from os_photonics.guided_moment_transfer import moment_response
 
 def check():
     thermal = dict(example()["thermal"], count=4)
-    modes = [0, 13, 1024, 2048]
+    modes = [0, 13, 1024, 2048, 12288]
     lateral = (np.pi*np.array(modes)/1e-4)**2
     y = -.49
     cap = thermal["cap"]
