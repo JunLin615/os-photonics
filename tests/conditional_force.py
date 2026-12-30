@@ -48,3 +48,20 @@ for change in (dict(multiplier_N=-1), dict(study=dict(q["study"], offset_links=N
         pass
     else:
         raise AssertionError("accepted invalid projection")
+
+# At equal incident powers the force scales with cos(phase error).
+from os_photonics.conditional_force import calc
+from copy import deepcopy
+with ctx.workprec(192):
+    nominal = deepcopy(q)
+    nominal["common_phase_deg"] = ".01"
+    lam = arb(q["multiplier_N"])
+    raw = calc(nominal, lam, [4], False)[0][1].real
+    assert abs(raw) > arb("1e-30")
+    pure = calc(nominal, arb(0), [4], False)[0]
+    assert 0 in pure[1].real
+    assert pure[2].real.overlaps(-pure[0].real*(arb.pi()/18000)**2/2)
+    point = upper(**nominal)
+    nominal["common_phase_deg"] = 0
+    base = upper(**nominal)
+    assert point["terms_N"]["linear"].overlaps(base["terms_N"]["linear"]+abs(raw))

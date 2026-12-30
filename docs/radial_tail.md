@@ -365,3 +365,32 @@ calibration constraints.
 外接方盒。计入指向差、增益差、观测误差、原裕量和遗漏阶之后，给定
 非负乘子使条件力上界严格为负。未证明存在相容候选，不能推广至任意
 渐变球或独立指向标定。
+
+### Feasibility and phase bias / 存在性与相位偏差
+
+Run `python -I benchmarks/phase_enclosure.py` with python-flint for
+the [frozen follow-up](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8223577082).
+The four 90° readings admit the earlier nominal candidate from
+benchmarks/slit_phase.py at zero phase bias. Its radius is
+142.08445018053038 nm, its index is 1.5001382265279166 + 0.010026499672646544i,
+and both gain groups share one offset. The maximum residual including
+the margin is below 3.27044e−7. The +i force is
+−1.0239817829e−22 ± 3.85e−33 N. Thus the conditional bound applies
+to a nonempty synthetic family.
+
+Optional common_phase_deg in conditional_force.upper is a nonnegative
+angle up to 90°. Apply the same reverse-beam factor exp(iδ) to every
+counter, including the force trial, with |δ| within the given limit.
+At positive width add a fifth scaled real variable to the objective.
+Include the absolute linear coefficient and all new diagonal and
+mixed Taylor terms, including the phase derivative of grouped gains'
+response. Unit modulus leaves the omission bounds unchanged.
+At widths 0°, 0.001°, 0.01°, 0.1° the respective force upper bounds
+rounded up are −1.6596, −1.5922, −1.2647, +2.0542 ×10⁻²³ N.
+The final result leaves direction unresolved. There is no claim of
+a positive-force witness at that width.
+
+冻结的均匀球候选在零反向相位误差时通过原四路振幅约束，证明条件
+界的相容集合非空。将反向波共用相位偏移加入受限变量，按同一组权重
+和乘子计算。允许 ±0.01° 时上界仍负，±0.1° 时此界无法判向。正的
+上界不等于存在正力见证。

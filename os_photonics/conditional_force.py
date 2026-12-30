@@ -57,7 +57,7 @@ def force(rows, z, k, I):
     ext = jet(0)
     scatter = arb(0)
     for l, (a, b) in enumerate(terms, 1):
-        ext += (2*l+1)*((a+b)-(-1)**(l+1)*z.conjugate()*(a-b))/2
+        ext += (2*l+1)*((a+b)-(-1)**(l+1)*conjugate(z)*(a-b))/2
         moment += (2*l+1)*(a*conjugate(b))/(l*(l+1))
         if l < len(terms):
             c, d = terms[l]
@@ -95,7 +95,11 @@ def calc(q, lam, axes, wide):
     terms = coefficients(x, index, order)
     I = value(q["irradiance_W_m2"])
     z = pair(q["counter"])
-    f, scatter = force(terms,z,k,I)
+    limit = value(q["common_phase_deg"])*arb.pi()/180
+    angle_error = jet(arb(0, limit) if wide else 0, limit*int(4 in axes))
+    phasor = (acb(0, 1)*angle_error).exp()
+    f, scatter = force(terms, phasor*z, k, I)
+    # The phase is real. All counters retain unit modulus for the tail.
     tail, _, amp = _tail(k*r,k,n,n,z,order,scatter)
     rad = arb.pi()/180
     weights = [jet(1)]
@@ -108,7 +112,7 @@ def calc(q, lam, axes, wide):
     signal = jet(0)
     individual = []
     for row in readings:
-        series = _angular_series(drive(terms,pair(row["counter"])))
+        series = _angular_series(drive(terms, phasor*pair(row["counter"])))
         component = series[("S1","S2").index(row["channel"])]
         S = sum(c*w for c,w in zip(component,weights))
         w = pair(row["weight"])/norm
@@ -121,13 +125,13 @@ def calc(q, lam, axes, wide):
 
 def _budget(q, lam):
     s = q["study"]
-    dimensions = range(4)
+    dimensions = range(5 if value(q["common_phase_deg"]) > 0 else 4)
     nominal = [calc(q,lam,[j],False) for j in dimensions]
     ranges = [calc(q,lam,[j],True) for j in dimensions]
     base, groups, indiv, _, _ = nominal[0]
     _, _, _, tail, amp = ranges[0]
     gradient = [v[0][1].real for v in nominal]
-    linear = abs(gradient[0])+(gradient[1]**2+gradient[2]**2).sqrt()+abs(gradient[3])
+    linear = abs(gradient[0])+(gradient[1]**2+gradient[2]**2).sqrt()+sum(map(abs, gradient[3:]))
     diag = [v[0][2].real for v in ranges]
     curvature = sum(abs(c) for c in diag)
     for a in dimensions:
@@ -149,7 +153,7 @@ def _budget(q, lam):
                 force_tail=tail, receiver=lam*residual)
 
 
-def upper(*, study, counter, irradiance_W_m2, multiplier_N, bits=192):
+def upper(*, study, counter, irradiance_W_m2, multiplier_N, bits=192, common_phase_deg=0):
     """Conditional force upper bound for paired ±i measurements at 90°.
 
     Pass a slit_direction request decoded with parse_float=Decimal.
@@ -186,9 +190,11 @@ def upper(*, study, counter, irradiance_W_m2, multiplier_N, bits=192):
                                                    "differential_offset_deg")) <= 90
                 and type(s["max_order"]) is int and 1 <= s["max_order"] <= 16
                 and pair(counter) in (acb(0, 1), acb(0, -1))
+                and 0 <= value(common_phase_deg) <= 90
                 and value(multiplier_N) >= 0 and sum(abs(pair(r["weight"])) for r in rows) > 0):
             raise ValueError("invalid passive sphere, illumination, budgets or projection")
-        q = dict(study=s, counter=counter, irradiance_W_m2=irradiance_W_m2)
+        q = dict(study=s, counter=counter, irradiance_W_m2=irradiance_W_m2,
+                 common_phase_deg=common_phase_deg)
         parts = _budget(q, value(multiplier_N))
         bound = sum(parts.values())
         if not bound.is_finite():
