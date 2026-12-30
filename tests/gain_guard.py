@@ -39,3 +39,22 @@ except ValueError:
     pass
 else:
     raise AssertionError
+
+from os_photonics.gain_guard import timed
+
+delayed = dict(measurement=case, standards=[pilot], reference_times_s={"pilot": 12},
+               shared_drift=True, independent_standards=True)
+assert timed(**delayed)["status"] == "outer_only"
+assert timed(**dict(delayed, shared_drift=False))["status"] == "unresolved"
+assert timed(**dict(delayed, reference_times_s={"pilot": 0}))["status"] == fixed["status"]
+# Both pilots allow unity at the science times but disagree with each other.
+other = dict(ref, id="second", frame_id="1", dark=dict(ref["dark"], id="off2"))
+pair = dict(delayed, standards=[pilot, other], reference_times_s={"pilot": 12, "second": 12.1})
+assert timed(**pair)["status"] == "gain_mismatch"
+assert timed(**dict(pair, reference_times_s={"pilot": 12, "second": 23}))["status"] == "outer_only"
+try:
+    timed(**dict(pair, reference_times_s={"pilot": 12}))
+except ValueError:
+    pass
+else:
+    raise AssertionError

@@ -8,7 +8,19 @@ from .sector_pupil import _interval, _number
 
 def solve(*, measurement, standards, simultaneous_gain, independent_standards):
     """Standards use calibrated balanced shares. Reserve half the family risk for them."""
-    if simultaneous_gain is not True or independent_standards is not True:
+    return _solve(measurement, standards, simultaneous_gain, independent_standards, None)
+
+
+def timed(*, measurement, standards, reference_times_s, shared_drift, independent_standards):
+    """Use effective times keyed by standard ID and one Lipschitz gain history."""
+    if (not isinstance(reference_times_s, dict)
+            or set(reference_times_s) != {p["id"] for p in standards}):
+        raise ValueError("supply a time for every standard ID")
+    return _solve(measurement, standards, shared_drift, independent_standards, reference_times_s)
+
+
+def _solve(measurement, standards, confirmed, independent_standards, times):
+    if confirmed is not True or independent_standards is not True:
         return dict(status="unresolved", reason="unconfirmed reference conditions")
     flags = ("independent_response", "balanced_kernel", "stationary", "stable_dark",
              "simultaneous", "independent_poisson", "unsaturated")
@@ -17,7 +29,7 @@ def solve(*, measurement, standards, simultaneous_gain, independent_standards):
     frames = measurement["frames"]
     if (not standards or not measurement.get("outward") or measurement.get("conditional")
             or not measurement.get("times_s")):
-        raise ValueError("need timed outward measurement and simultaneous standards")
+        raise ValueError("need timed outward measurement and standards")
     risk = _number(measurement["risk"])
     if not F("2e-12") <= risk < 1:
         raise ValueError("unsupported simultaneous risk")
@@ -27,6 +39,11 @@ def solve(*, measurement, standards, simultaneous_gain, independent_standards):
         raise ValueError("nonunique exposure identifiers")
     alpha = risk/(2*len(standards))
     checked = {}
+    pilots = []
+    if times is not None:
+        rate = _number(measurement["gain_rate_per_s"])
+        if rate < 0:
+            raise ValueError("negative drift limit")
     for pilot in standards:
         key = pilot["frame_id"]
         if key not in by_id or key in checked:
@@ -51,7 +68,15 @@ def solve(*, measurement, standards, simultaneous_gain, independent_standards):
         left, right = _interval(pilot.get("gain_factor", [1, 1]))
         if left <= 0:
             raise ValueError("standard transfer factors must be positive")
-        lo = max(lo, p*(1-b)/((1-p)*b*right))
+        lower = p*(1-b)/((1-p)*b*right)
+        if times is not None:
+            time = _number(times[pilot["id"]])
+            upper = q*(1-a)/((1-q)*a*left) if q < 1 else None
+            pilots.append((key, time, lower, upper))
+            checked[key] = dict(id=pilot["id"], counts=dark.describe(),
+                                time_s=times[pilot["id"]], gain_factor=pilot.get("gain_factor", [1, 1]))
+            continue
+        lo = max(lo, lower)
         if q < 1:
             hi = min(hi, q*(1-a)/((1-q)*a*left))
         if lo > hi:
@@ -60,6 +85,25 @@ def solve(*, measurement, standards, simultaneous_gain, independent_standards):
         checked[key] = dict(id=pilot["id"], gain=by_id[key]["gain"], counts=dark.describe())
         if "gain_factor" in pilot:
             checked[key]["gain_factor"] = pilot["gain_factor"]
+    if pilots:
+        # Check reference-reference distances too. A close pair may disagree
+        # even when both allow the same gain at every science time.
+        for key, t, _, hi in pilots:
+            if hi is not None and any(a > hi+rate*abs(t-u) for _, u, a, _ in pilots):
+                return dict(status="gain_mismatch", frame_id=key)
+        for key, frame in by_id.items():
+            t = _number(measurement["times_s"][key])
+            lo, hi = _interval(frame["gain"])
+            if lo <= 0:
+                raise ValueError("expected positive science gains")
+            for _, u, a, b in pilots:
+                distance = rate*abs(t-u)
+                lo = max(lo, a-distance)
+                if b is not None:
+                    hi = min(hi, b+distance)
+            if lo > hi:
+                return dict(status="gain_mismatch", frame_id=key)
+            frame["gain"] = _span([lo, hi])
     # Use a downward-rounded family allocation for the main frames.
     main = _span([risk/2])[0]
     result = moments(**dict(measurement, frames=list(by_id.values()), risk=main))

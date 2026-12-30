@@ -3050,3 +3050,41 @@ generated pilot and science gains remain equal.
 条件，复用原计数。半径 10 ppm 时偶数时刻方案达标数已超过权重方案，
 100 ppm 时权重方案虽全部满足宽度要求，却无一能确认为正。此处未模拟
 真实增益差的分布，也没有实测标定或等时长比较。
+
+### Delayed gain standards / 非同步参考
+
+Use `os_photonics.gain_guard.timed` with the same measurement, standards
+and independent_standards arguments as solve. Replace simultaneous_gain
+with shared_drift=True and pass reference_times_s keyed by standard ID
+on the science clock. The frame ID still identifies the paired exposure.
+Within each exposure both ports remain simultaneous. Each gain_factor
+applies at the **standard** time. The underlying positive gain has the
+same absolute slope bound L throughout. For a corrected reference
+interval [a,b] at u, intersect every science prior at t with
+[a−L|t−u|, b+L|t−u|]. Check the corresponding inequalities among
+references too, then apply the science time and normalization constraints.
+An outer interval does not prove a jointly feasible spectrum.
+
+参考与样品共用同一时钟和有斜率上界的增益历程，倍率在参考时刻生效。
+按参考 ID 传入秒数，参考两两检查并向所有样品时刻传播约束。只适用于
+已知有效时刻的短门，门内变化与时钟误差需另计。风险分配沿用同步方案。
+
+Run `python benchmarks/guard_lag.py` for the
+[held orders](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8237758968).
+Both plans take eight science and four reference readings in 7.25 s,
+each with an independent pre-acquired dark. Alternate gains 0.9992
+and 1.0008 with linear ramps, and alternate ±100 ppm transfer by
+frame index. With 0.25 s lag and the stated transfer interval, both
+plans cover all 32 sets of true moments and nominal powers. Neither
+resolves the sign. Maximum widths are 94.07 µW (weight) and 110.09 µW
+(odd times), rounded up. Treating these readings as concurrent causes
+128/128 gain mismatches across both transfer assumptions. Keeping
+the lag but imposing unity gives one mismatch and only 45/64 moment
+covers, despite all 63 returned intervals containing the nominal power.
+No negative upper bound occurred. Counts are synthetic draws, not
+coverage probabilities.
+
+保留实际延迟和倍率范围时，两方案均覆盖全部真谱矩，均未定正。
+强设同步使全部读数出现增益矛盾。仅错设倍率为 1 时，63 个返回的
+功率区间均覆盖标称值，但其中 18 个漏掉真谱矩。固定总剂量、时间窗、
+读出与暗场次数，未计硬件切换开销。
