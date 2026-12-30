@@ -20,6 +20,11 @@ def _records():
         "paired_curvature": ("solve","paired",dict(
             kind="synthetic",source="square law",budget_source="exact fractions",
             rows=[dict(A=x,B=x*x,error_A=0,error_B=0) for x in (.25,.5,.75)])),
+        "spectral_centroid": ("infer","spectral_centroid",dict(
+            source="two synthetic complementary ports",kind="synthetic",center_nm=532,half_nm=.05,
+            counts=[500000023,500000031],dark_counts=[230,310],dark_duration_ratio=10,
+            red_gain=[.999,1.001],efficiency_error=.001,split_error=.0001,alpha=.005,
+            stable_dark=True,stationary=True,linear_poisson=True,unsaturated=True,power_response=True)),
         "probe_counts": ("calibrate","probe_counts",dict(
             source="synthetic constant Legendre pair",kind="synthetic",wavelength_nm=532,
             band_deg=[60,120],photons=10**6,alpha=.005,phase_error_rad=1e-5,
