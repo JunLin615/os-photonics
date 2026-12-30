@@ -4757,3 +4757,43 @@ model, without rounding enclosure or free stability assessment.
 三组排除。600 mW、1.75 F0 下 45% 的前表面峰值为
 319.7786–319.8874 K，50% 和 60% 排除。0.1 F0、60% 仍未决。
 原离散判据失败保留。未包浮点误差，未检验自由稳定性。
+
+### Positive phase weights / 正相位权
+
+[Protocol C](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8232974155).
+Run `python -I tests/guided_phase_weight.py` and
+`python -I examples/guided_phase_weight.py`.
+The optional refinement `guided_phase_weight.weighted_trap` accepts
+the phase inputs plus iterations. Start with a unit weight. Each
+iteration takes the front harmonics of the thermal response to the
+sensitivity source times drive times previous weight, then normalizes
+by its mean. The example takes six iterations. Only the last weight
+is used. Bound this polynomial above and below on every phase cell
+and require a strictly positive lower bound.
+
+Use the uniform norm of temperature divided by the weight. With a
+unit input in this norm, the absolute source difference is bounded
+by the same weighted derivative source. Bound the temperature response
+over every depth and phase using signed harmonic propagation, depth
+curvature and phase derivative allowances. Divide each cell upper
+limit by its weight lower bound. The largest quotient bounds the
+contraction ratio. Divide the response to the original absolute
+residual source by the same lower bounds. Multiply the resulting
+weighted error radius by the weight at each sample for exclusion
+or by its local upper bound for inclusion. All projected-map
+restrictions above remain in force.
+
+At 600 mW with 60% modulation both meshes exclude an in-range
+drive-periodic solution at 0.1, 0.5, 1.75 and held 0.2 F0. At
+0.1 F0 the unweighted 1.01812 falls to an upper bound of 0.83231
+on the fine mesh. The auxiliary fixed point necessarily crosses the
+material ceiling there. Held 0.05 F0 remains unresolved on both
+meshes despite contraction. Its fine weighted error radius exceeds
+5.23 K. No prediction of an out-of-range temperature, stability
+claim or rounding enclosure is implied.
+
+对温差除以正周期权再取上确界。导数源乘相位权，残差源保持原样，
+热响应按各相位权下界归一。600 mW、60% 下两档均排除频率比
+0.1、0.5、1.75 和留出 0.2 的温区内同周期解。0.1 细档比值
+降到 0.83231 以下。留出 0.05 两档虽收缩，仍不能判断是否
+在温区内。无自由稳定、舍入包络或温区外实际温度结论。
