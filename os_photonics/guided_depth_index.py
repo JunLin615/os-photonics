@@ -69,3 +69,50 @@ def depth_index(*, pump, thermal, incident_W, bath_K, nodes, tolerance, max_node
                 temperature_K=bath_K+temp, conducted_W=incident_W*flux,
                 top_K=float(bath_K+temp[0]), absorbed_W=float(incident_W*flux[-1]),
                 residual=float(max(result.rms_residuals)))
+
+
+def layer_index(*, pump, thermal, incident_W, bath_K, tolerance_K, steps):
+    """Iterate layer-mean indices with standing-wave deposition in each layer.
+
+    Use the static film Green function. tolerance_K controls the fixed
+    point residual, not the solution error or transient stability.
+    """
+    import numpy as np
+    from .guided_moment_cycle import _profile
+
+    n = thermal["count"]
+    cap = thermal["cap"]
+    area = thermal["area_m2"]
+    d = cap["thickness_m"]
+    contact = cap["contact_m2K_W"]
+    if (type(n) is not int or n < 1 or type(steps) is not int or steps < 1
+            or not all(_finite(v) and v > 0 for v in (area, d, cap["conductivity_W_mK"],
+                    thermal["height_m"], thermal["conductivity_W_mK"], incident_W, bath_K, tolerance_K))
+            or not _finite(contact) or contact < 0
+            or not np.isclose(pump["thickness_nm"]*1e-9, d, rtol=1e-12, atol=0)):
+        raise ValueError("check layer count, common film thickness, drive and iteration settings")
+    temperature = np.full(n, float(bath_K))
+    back = (contact+thermal["height_m"]/thermal["conductivity_W_mK"])/area
+    layer = d/(n*area*cap["conductivity_W_mK"])
+    for i in range(steps):
+        power = incident_W*pump_jacobian(**pump, temperature_K=temperature)[0]
+        moments = _profile(pump, temperature[None], 2)[0]
+        first = moments[:, 1]+.5
+        second = moments[:, 2]+moments[:, 1]+.25
+        incoming = np.r_[0., np.cumsum(power[:-1])]
+        # Front-to-rear drop and mean above rear, with depth s in [0,1].
+        # One unit deposited at s contributes (1-s) and (1-s²)/2.
+        drop = layer*(incoming+power*(1-first))
+        rear = bath_K+back*power.sum()+np.r_[np.cumsum(drop[:0:-1])[::-1], 0.]
+        updated = rear+.5*layer*(incoming+power*(1-second))
+        top = rear[0]+drop[0]
+        if not np.isfinite(updated).all() or not np.isfinite(top):
+            return dict(status="unresolved", steps=i+1)
+        if top > pump["valid_K"][1] or rear[-1] < pump["valid_K"][0]:
+            return dict(status="unresolved_range", steps=i+1)
+        residual = abs(updated-temperature).max()
+        if residual <= tolerance_K:
+            return dict(status="computed", top_K=float(top), absorbed_W=float(power.sum()),
+                        temperature_K=updated, steps=i+1, residual_K=float(residual))
+        temperature = updated
+    return dict(status="unresolved", steps=steps)

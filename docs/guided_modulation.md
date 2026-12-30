@@ -3339,3 +3339,34 @@ stability, modulated or laterally varying response follows.
 200 mW 八格均温和均匀热源近似顶温差 +7.470 µK 过 10 µK，吸收
 差 +245.3 nW 超过 100 nW。两种近似同时改变。未验证唯一性、
 稳定性和横向变化，原三项 600 mW 调制越温仍未决。
+
+### Separating steady depth errors / 拆分稳态深度误差
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8229527569).
+Run `python -I examples/guided_depth_split.py` and
+`python -I tests/guided_depth_split.py`. Compare three solutions.
+
+* A uses `operating_point` with layer-mean indices and uniform loss.
+* B uses `guided_depth_index.layer_index` with the same arguments and
+  indices evaluated at each layer's own updated mean temperature.
+  A watt deposited at fractional depth s contributes (1−s) times the
+  layer resistance to its temperature drop, and (1−s²)/2 times that
+  resistance to its mean above the rear. Two depth moments of the
+  standing-wave profile suffice. The residual tests iteration only.
+* C uses the continuous depth index above. The signed differences
+  A−B and B−C include the changed operating point at each substitution.
+  Cancellation is 1−|A−C|/(|A−B|+|B−C|) for nonzero denominator.
+
+At 200 mW with eight layers, A−B and B−C contribute −6.085 and
++13.555 µK at the front, cancelling 62%. Only A meets 10 µK.
+For absorption, +108.9 and +136.5 nW reinforce. Both miss 100 nW.
+Across ten cases at 40 and 200 mW, A meets the temperature and
+absorption targets in 8 and 7, B in 7 and 7. The periodic test at zero
+modulation uses another heat kernel with shared optical
+moments. DC 600 mW and the modulation failures remain unresolved.
+
+A 使用层均折射率和均匀沉积，B 保留层均折射率，按驻波耗散的
+一、二阶矩计算温度，C 连续深度反馈。200 mW 八格顶温误差
+−6.085 与 +13.555 µK 抵消约 62%，仅 A 达到 10 µK。吸收误差
++108.9 与 +136.5 nW 同向叠加，两法都超过 100 nW。对照零调制
+周期热核时共用光学矩，未验证动态稳定性。600 mW 未决项保留。
