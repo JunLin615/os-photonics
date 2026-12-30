@@ -3218,3 +3218,37 @@ This explains why increasing resolution need not improve every bound.
 分别控制。24576 模修正中心下，探测保留 1024 与 4096 模分别确认
 14/32、16/32，差分排除统一运动 8/16、12/16。固定采样数与模数
 之比时运动增量的求积界可能变宽。未计浮点、模型误差。
+
+### Signed spatial weights / 带符号空间权重
+
+`full_bands` keeps its original errors and returns
+`local_alternatives` and `common_alternatives` with three more
+absolute error pairs. All use the same fields and thresholds.
+
+* `weighted`: for an even N, mode N vanishes at the nodes and has
+  zero integral. For N<m<2N the midpoint alias is minus mode 2N−m.
+  Both full-aperture weights vanish. In the differential channel
+  the even terms vanish and the odd terms have weight error
+  (2/π)(1/(2N−m)−1/m). Sum this against the analytic coefficient
+  bounds, retaining the original geometric bound from 2N onward.
+* `signed`: split the reflection derivative into its constant disk
+  center and the remaining disk radius. The bare linear temperature
+  contribution above cutoff M vanishes in the full aperture and is
+  bounded by 2C/(3πM³) times the absolute derivative center sum in
+  the differential aperture. This follows from summing inverse
+  fourth powers. Use the original RMS tail for the disk radius and
+  the phase increment. Retain the better bound for the total.
+* `joint` applies both changes. Either aperture may use the shared
+  conservative error. These estimates still exclude roundoff.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8229139427).
+Run `python -I tests/guided_full_bands.py` and
+`python examples/guided_full_bands.py`. Full plus differential
+passes out of 32 for 1024 / 4096 modes are 14 / 16 originally,
+16 / 20 weighted, 18 / 20 signed, 20 / 25 jointly. Both joint
+comparisons exclude common motion in 12/16 differential tests.
+
+保留原误差。按余弦高阶与其折叠阶的真实半差权重求积；另将反射
+导数盘中心分离，利用高阶对全口径的线性贡献为零，半差权重随
+阶数衰减。相位增量与导数盘余量仍按均方根控制。1024 和 4096
+模联合界各确认 20/32、25/32，均排除统一运动差分 12/16。

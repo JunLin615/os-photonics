@@ -14,6 +14,17 @@ def _weights(size):
     return np.array([np.ones(size), 2*np.fft.ifft(coeff, norm="forward").real[:size]])/size
 
 
+def _alias_factor(size, width):
+    """Ratio to unweighted spatial tail for either normalized aperture."""
+    import numpy as np
+    # Even N. For N+j below 2N the midpoint alias is minus cos(N-j),
+    # with opposite signed half-aperture integrals before negation.
+    m = np.arange(size+1, 2*size, 2)
+    difference = (2/np.pi)*(1./(2*size-m)-1./m)
+    first = .5*(-np.expm1(-width))*(difference @ np.exp(-width*(m-size)))
+    return first+np.exp(-width*size)
+
+
 def _analytic(coating, low, high, coeff, path, orders, samples, midpoints, strips):
     """Spatial interpolation error at real phases and temporal alias at real x."""
     import numpy as np
@@ -59,7 +70,7 @@ def feedback_bands(*, coating, mechanics, samples, orders, midpoints, strips=Non
 
 
 def _read(test, settings, coating, mechanics, samples, orders, midpoints, strips,
-          extra_peak=0., extra_rms=0., extra_motion=0.):
+          extra_peak=0., extra_rms=0., extra_motion=0., signed_tail=None):
     import numpy as np
     row = test["cycle"]
     coeff = row["cosine_K"]
@@ -88,7 +99,8 @@ def _read(test, settings, coating, mechanics, samples, orders, midpoints, strips
     if low.min() < coating["valid_K"][0] or high.max() > coating["valid_K"][1]:
         return dict(status="unresolved_probe_range")
     try:
-        derivative = _probe_disk(coating, (low+high)/2, (high-low)/2).g.upper()
+        disk = _probe_disk(coating, (low+high)/2, (high-low)/2).g
+        derivative = disk.upper()
     except ArithmeticError:
         return dict(status="unresolved_disk")
     # Discrete cosine and temporal harmonics are orthogonal on these grids.
@@ -113,6 +125,16 @@ def _read(test, settings, coating, mechanics, samples, orders, midpoints, strips
                 return dict(status="unresolved_strip")
             error += x+t
             out[label+"_quadrature"] = dict(space=x, time=t)
+        if signed_tail is not None:
+            tail_rms, projected = signed_tail
+            # Only the total has an unsuppressed linear temperature term.
+            # Retain the full disk radius and the variation of nominal motion.
+            linear = abs(disk.c).sum()*max(0., (1-phase)*tail_rms-projected)
+            saved = np.array([linear, 0.])
+            weighted = _alias_factor(midpoints, strips[1])*x
+            base = motion+index*np.array([1., phase])
+            out[label+"_alternatives"] = dict(weighted=base+weighted+t, signed=error-saved,
+                                              joint=base-saved+weighted+t)
         values = np.array([weights @ result[prefix+k].T for k in ("total", "change")])
         if not np.isfinite(error).all():
             return dict(status="unresolved_numerical")
