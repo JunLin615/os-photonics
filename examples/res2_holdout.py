@@ -177,3 +177,48 @@ if __name__=="__main__":
     common = compatible(source="synthetic",spectra=[[.2,.2,.75,0,0,0]],
                         entry_error=0,crossed_reference=[0,0])
     assert common["status"]=="witness" and common["witness"]["product"]=="1/4"
+
+    # Quantify post-hoc transfer cost. Target data now enter the choice
+    # of frames. Keep the original test above separate and unchanged.
+    from os_photonics.frame_transfer import transfer
+    params = dict(source=source+" 30 to 45 deg, hypothetical crossed reference",
+                  training=training_rows,targets=holdout,training_error=error)
+    frozen = sin(radians(angles[0]-angles[1]))**2
+    # Independent two-pair certificate with no absolute angle assumption.
+    budget = Fraction(str(error))
+    cap = (Fraction(".045364")+budget)/(Fraction(".046988")-budget)
+    minimum = (Fraction(".286593")-cap*Fraction(".284774"))/(1+cap)
+    assert minimum>budget
+    # Additional direct contradiction at the pair floor. At 601 nm the
+    # stronger terms use M21 and M43 on different port projections.
+    ratio_min = (Fraction(".119510")-budget)/(Fraction(".118210")+budget)
+    b,d,f = (Fraction(z)-minimum for z in (".286167",".954276",".090419"))
+    assert (b*b/cap+ratio_min*f*f)/Fraction(".974")+d*d>1
+    for reference,target in [([0,1],None),([.005,.01],None),
+                             ([.026,.03],.0012192507),([frozen,frozen],.001297208468)]:
+        out = transfer(**params,crossed_reference=reference)
+        assert out["status"]=="bounded" and out["pair_driver"]==dict(index=0,pair="M12,M21")
+        lo,hi = map(Fraction,out["target_entry_exact"])
+        assert hi-lo<Fraction(1,10**10)
+        if target is None:
+            assert lo==hi==minimum and out["pair_floor"]>out["power_floor"]
+        else:
+            assert out["power_index"]==1 and out["power_floor"]>out["pair_floor"]
+            assert abs(float(lo)-target)<1e-10
+        w = out["witness"]
+        assert max(map(abs,w["angles_deg"]))<=5
+        r,t,p = (Fraction(w[k]) for k in ("ratio","crossed","product"))
+        assert Fraction(str(reference[0]))<=t<=Fraction(str(reference[1]))
+        h = 1-2*t-p
+        assert 0<p<=min(r,1/r) and h*h==(1-p/r)*(1-r*p)
+        assert len(w["models"])==len(combined)
+        for i,(sample,model) in enumerate(zip(combined,w["models"])):
+            a,b,z = map(Fraction,model["projected"])
+            assert r*(a*a+b*b)<=p*(1-z*z)
+            calculated = [a,r*a,h+p*z,z,r*b,-b]
+            residual = max(abs(x-Fraction(str(y))) for x,y in zip(calculated,sample))
+            assert residual<=(budget if i<len(training_rows) else hi)
+        print("Post-hoc transfer",reference,out["target_entry"],w["angles_deg"])
+    assert transfer(**params,crossed_reference=[0,0])["status"]=="training_excluded"
+    assert transfer(**params,crossed_reference=[0,1],boxes=1)["status"]=="training_unresolved"
+    assert sum(row["jones_entry"][1]<=error for row in test["rows"])==1
