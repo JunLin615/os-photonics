@@ -42,3 +42,13 @@ else:
     raise AssertionError("accepted observations")
 expanded = bound(**q,observation_error=2e-6,differential_gain=1e-6,differential_offset_deg=.00002)
 assert .00010338 < expanded["lower"] < .00010339
+
+shared = {row["group"]:"a" for row in q["readings"]}
+for key in ("gain_links","offset_links"):
+    result = bound(**q,**{key:shared})
+    assert result["lower"]+1e-15 >= r["lower"]
+    try:
+        bound(**q,**{key:{}})
+    except ValueError:
+        continue
+    raise AssertionError("accepted missing links")
