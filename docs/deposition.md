@@ -349,6 +349,31 @@ the above ratio gives (0.1/3+0.8t)/(0.4/3+0.6t)=0.9, hence t=1/3.
 An identical second channel and equal readings would leave all t
 possible. Scaling both count intervals equally cannot resolve that case.
 
+### Counting statistics before ratio formation
+
+Run `python examples/spot_counts.py`. For a local request use
+`os_photonics.spot_counts.prepare(case, observation=observation)`
+or pipe a JSON object with case and observation into
+`python -m os_photonics.spot_counts`. A prepared result includes a
+complete request to pass to solve. Preserve the original raw pair.
+
+This control uses one simultaneous pair of raw Poisson electron counts.
+Use mean dark bounds in electrons per exposure, exact linear common scale
+and no clipping. For a preselected pair, invert two one-sided Chernoff
+tails on each total mean at α/4 per tail, then subtract the dark intervals.
+With probability at least 1−α the rectangle contains both signal means
+under the model. This union bound does not require independent channels.
+It is not simultaneous across a series of adaptively chosen exposures.
+A reference interval reaching zero leaves the result unresolved.
+Read noise, dead time and uncertain relative spectral calibration require
+separate modeling.
+
+For synthetic observations 2250/2500 at α=0.05 the selected layer
+interval is about 84.47–86.73 mW, crossing 85 mW. A separate scenario
+with 225000/250000 at the same optical power but more counts has a
+lower bound of 86.25 mW. The raw ratio alone cannot express this
+difference. These are confidence-based constraints, not hard guarantees.
+
 ### Surface loads / 表面节点载荷
 
 With both packages installed (Physics

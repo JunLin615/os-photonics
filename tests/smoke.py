@@ -3895,3 +3895,5 @@ except ValueError:
 else:
     raise AssertionError("substrate extrapolated")
 print("Three-line substrate",response,bare_power(600))
+
+subprocess.run([sys.executable,"-I",str(script.with_name("spot_counts.py"))],check=True)
