@@ -396,3 +396,28 @@ This is a numerical enclosure, not a test of statistical significance.
 示例用另给的参考方向区间复核合成读数，校准后对角模型下界为零，
 旋转晶体仍有非零下界。两端轴偏差不同、偏振串扰或未归一化误差需
 独立标定。公开六项缺 M13 和其他元素，不能应用这个完整矩阵检验。
+
+### Separate generator and analyzer frames / 独立入射和反射偏振轴
+
+For a complete normalized matrix in the tangential convention,
+`rotate(matrix,input_deg,output_deg)` (second argument positional)
+applies R_out M R_inᵀ. Supply both output_qu=[M21,M31] and output_error
+to registered_norm or its JSON CLI in addition to the input reference
+pair [M12,M13]. Use a separate calibrated isotropic reference with
+nonzero diattenuation. Both errors are absolute disk radii. A disk
+including zero gives unresolved. Treat the two angle intervals as a
+rectangle with at most 256 subdivisions per side.
+
+On each rectangle bilinear interpolation stays in the convex hull
+of the four corner cross-block vectors. Their largest norm bounds it
+above. Projecting onto the normalized sum of corners gives a lower
+bound from the smallest signed projection, floored at zero. Each pure
+second derivative is at most 4 ||M||F. Interpolating one axis at a time
+adds at most ||M||F (Δin²+Δout²)/2 for radian cell widths. Expand by
+this and the matrix radius. Independent 90° ambiguities preserve the
+norm. Retardance and instrumental polarization require other controls.
+
+运行 python examples/reflected_mueller.py。合成布儒斯特角参考的入射轴
+偏 7°、反射轴偏 −11°。若误设两端偏差相同会得到大于 0.5 的假下界。
+分别标定后零值仍相容。旋转晶体在两端校正后仍给出正下界。公开导出
+缺 M13、M31 以及其他项，不能对其直接应用这个检验。
