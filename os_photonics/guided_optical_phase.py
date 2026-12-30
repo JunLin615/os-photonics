@@ -49,3 +49,14 @@ def index_box(index_micro):
     if not (real < arb("2.04") and loss < arb(".08")):
         raise ValueError("index and extinction must stay positive")
     return real, loss, acb(arb(0, real), arb(0, loss)) if any(index_micro) else None
+
+
+def thickness_factor(thickness_ppm):
+    """Physical 101 nm film thickness relative to nominal, constant across the device."""
+    from flint import arb
+    if type(thickness_ppm) is not int or not 0 <= thickness_ppm < 10**6:
+        raise ValueError("physical thickness radius must be integer ppm below one million")
+    factor = arb(1, arb(thickness_ppm)/10**6)
+    if not factor > 0:
+        raise ArithmeticError("positive thickness unresolved")
+    return factor
