@@ -327,3 +327,51 @@ absolute force on a single object or the near-zero axial sign.
 的 y 分量随自旋反号，x 分量不变。两种自旋、三种网格、两个横向分量
 取正负扰动的半差后均在 5% 以内。半差消除了偶对称背景，不能据此
 认定单个样品的总力准确，也未解决近零轴向力反号。
+
+### Oblique roll demodulation / 斜向旋转读出
+
+For fixed circular illumination, rotate a transverse index gradient
+about the beam by α, positive in the right-hand sense. Keep both
+force components in the same transverse frame. Call the NumPy
+function os_photonics.transverse_roll.fit with angles roll_deg,
+matching N×2 arrays force_xy_N and error_xy_N and optional predict_deg.
+It fits
+
+    Fx + i Fy = C0 + C+ exp(iα) + C− exp(−iα)
+
+by equal-weight least squares. Read coefficients_N as real and imaginary
+columns in order 0, +1, −1. The +1 term rotates with the gradient.
+The constant term includes any fixed offset. The −1 term allows a
+general linear map of the imposed tilt. Neither term identifies
+a unique physical cause. At least three independent angles are needed.
+Inspect condition and residual_N. Uniform four-angle sampling cannot
+distinguish +1 from −3. Use additional withheld angles.
+
+Independent symmetric error limits for each input axis propagate to
+coefficient_error_N and prediction_error_N via the linear maps from
+the original readings. For an output component sum each absolute
+real matrix entry times its input limit. These are marginal radii.
+They exclude model error and angular misregistration. Add the held
+reading error separately for comparison. Run
+`python -I tests/transverse_roll.py` for an irregular angle example
+and all 256 corners of an eight-coordinate uncertainty box.
+
+Run `OPENBLAS_NUM_THREADS=1 python benchmarks/oblique_roll.py` for
+the [fixed synthetic study](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8223104285).
+Use the preceding s=+1 tilt with the beam along (1,2,3)/√14,
+x=(2,−1,0)/√5 and y=z×x. Fit rolls 0°, 90°, 180° and 270°.
+All signs agree with the continuous linear prediction. The single
+0° reading passes 0/6 components at 5% relative tolerance. Both the
+0°/180° half-difference and the +1 coefficient pass 6/6. At six cells
+the single-frame x error is 89.6%, compared to 1.51% and 1.37%
+respectively. With 1e−25 N error per axis per frame the +1 bounds
+remain within 5%. Each 45° prediction residual is within 1e−24 N
+including the propagated and held reading errors. This does not test
+the accuracy of the fitted constant term against the continuum.
+
+沿 (1,2,3) 斜向照明，保持坐标轴固定，只旋转样品内折射率梯度。
+常量项可吸收固定偏差，正反向一阶项表示梯度的线性响应。单帧 0°
+在 5% 相对限值下 0/6 通过，半差和同向项均为 6/6。加入每轴每帧
+1e−25 N 读数误差后同向项仍通过，45° 留出残差也都在 1e−24 N 内。
+四角采样存在更高阶混叠，误差盒未包括角度误差与模型偏差。不能从
+留出结果推断固定偏差本身足够小。
