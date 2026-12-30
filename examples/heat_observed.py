@@ -42,8 +42,8 @@ def observed(record):
     return ref, tail, check, rest, abs(low-ref)+low_tail+tail, abs(check-ref)+rest+tail
 
 
-def estimate(record, readings):
-    ref, tail, check, rest, optical_gap, order_gap = readings
+def estimate(record, readings, controls=False):
+    ref, tail = readings[:2]
     total = record["total_W"]
     full = record["target"]
     half = dict(full, widths_m=np.array(full["widths_m"])/2)
@@ -70,12 +70,31 @@ def estimate(record, readings):
                    bands=np.vstack([np.nextafter(bands, [-np.inf, np.inf]), [0., 0.]]).tolist(),
                    base=(np.array(full["deposited_W"])/total).tolist(),
                    limit=np.nextafter(record["relative_l1"]+1e-9, np.inf))
+
+    def run(pr, n):
+        return fit_budget(record, readings, a, e, b, h, pr, n)
+
+    if not controls:
+        return run(problem, len(train))
+    # Sum of both masses bounds every movement between nonnegative
+    # vectors. Round outwards even if the baseline sums slightly off one.
+    free = np.nextafter(float(1+sum(map(q, problem["base"]))), np.inf)
+    without = dict(problem, matrix=problem["matrix"][len(train):],
+                   bands=problem["bands"][len(train):])
+    return dict(full=run(problem, len(train)),
+                no_movement=run(dict(problem, limit=free), len(train)),
+                no_training=run(without, 0),
+                support=run(dict(without, limit=free), 0))
+
+
+def fit_budget(record, readings, a, e, b, h, problem, rows):
+    ref, tail, check, rest, optical_gap, order_gap = readings
     trials = []
     lower = Fraction(0)
     upper = None
     for inset in (0., 1e-6, 1e-4, .01):
         reserve = min(inset*1e-5, 1e-9)
-        fit = search(problem=problem, profiles=2, rows=len(train), inset=inset,
+        fit = search(problem=problem, profiles=2, rows=rows, inset=inset,
                      reserve=reserve, guard=0.)
         trial = dict(fit=fit, inset=inset, reserve=reserve)
         trials.append(trial)
@@ -86,7 +105,7 @@ def estimate(record, readings):
         try:
             # Check normalized training and movement here. The reference
             # is external to this column space, so compare it below.
-            replay(problem=problem, fractions=p, profiles=2, rows=len(train),
+            replay(problem=problem, fractions=p, profiles=2, rows=rows,
                    reference=np.zeros_like(p), tails_K=e, budget_K=1.)
         except ValueError as exc:
             trial["reason"] = str(exc)
@@ -128,4 +147,5 @@ if __name__ == "__main__":
             continue
         if axis not in cache:
             cache[axis] = observed(record)
-        print(json.dumps(estimate(record, cache[axis]), allow_nan=False), flush=True)
+        result = estimate(record, cache[axis], controls=sys.argv[1:] == ["--controls"])
+        print(json.dumps(result, allow_nan=False), flush=True)
