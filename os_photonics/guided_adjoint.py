@@ -22,7 +22,7 @@ def guided_adjoint(*, source, structure, triangles, conductivity_W_mK, bath_node
 def guided_modulation(*, source, structure, triangles, conductivity_W_mK, bath_nodes,
                       observe, opd_weights, capacity_J_m3K, frequencies_Hz, capacity,
                       steps_per_cycle=None, inertia=None, first_mode=False, mode_rank=None, mode_band=None,
-                      band_drive=None):
+                      band_drive=None, field_power_W=None):
     """Return complex reflected OPD sensitivities for exp(+i Omega t).
 
     Real and imaginary parts are separate signed sensitivity meshes.
@@ -34,6 +34,8 @@ def guided_modulation(*, source, structure, triangles, conductivity_W_mK, bath_n
     range of ranks. The range must contain whole eigenvalue clusters.
     band_drive projects specified real surface loads onto the modal band
     and aligns the factors to full-mesh landmark shapes.
+    field_power_W in observe order requests whole-mesh forward temperature
+    and mechanical adjoint fields as [real, imaginary] lists.
     steps_per_cycle selects the end-step
     backward Euler response instead of continuous-time thermal storage.
     """
@@ -46,6 +48,8 @@ def guided_modulation(*, source, structure, triangles, conductivity_W_mK, bath_n
             or (steps_per_cycle is not None and
                 (type(steps_per_cycle) is not int or steps_per_cycle < 3))):
         raise ValueError("need positive capacities, storage rule and nonnegative frequencies")
+    if field_power_W is not None and not _vector(field_power_W, len(observe)):
+        raise ValueError("supply nodal power in observation order")
     if type(first_mode) is not bool or (first_mode and inertia is None):
         raise ValueError("first_mode requires mechanical inertia and a boolean flag")
     if mode_rank is not None and (type(mode_rank) is not int or mode_rank < 1
@@ -80,7 +84,7 @@ def guided_modulation(*, source, structure, triangles, conductivity_W_mK, bath_n
         return f*steps_per_cycle*complex(2*sin(theta/2)**2, sin(theta))
 
     dynamic = (capacity_J_m3K, capacity, [(f, shift(f)) for f in frequencies_Hz],
-               inertia, first_mode, mode_rank, mode_band, band_drive)
+               inertia, first_mode, mode_rank, mode_band, band_drive, field_power_W)
     rows, kernel = _adjoint(source=source, structure=structure, triangles=triangles,
                             conductivity_W_mK=conductivity_W_mK, bath_nodes=bath_nodes,
                             observe=observe, opd_weights=opd_weights, dynamic=dynamic)
@@ -207,7 +211,7 @@ def _adjoint(*, source, structure, triangles, conductivity_W_mK, bath_nodes,
         data = ((volume*np.asarray(densities)[list(ids)])[:, None, None]*base).ravel()
         return coo_matrix((data, (rows, columns)), shape=(n, n)).tocsr()
 
-    capacities, rule, frequencies, inertia, first_mode, mode_rank, mode_band, band_drive = dynamic
+    capacities, rule, frequencies, inertia, first_mode, mode_rank, mode_band, band_drive, field_power_W = dynamic
     C = storage(capacities, rule == "lumped")
     if inertia is None:
         force = solve(K, movable, probe)
@@ -268,6 +272,13 @@ def _adjoint(*, source, structure, triangles, conductivity_W_mK, bath_nodes,
         heat = solve(H+shift*C, free, rhs)
         results.append(dict(frequency_Hz=frequency, shift_per_s=[shift.real, shift.imag],
                             real=grid(heat.real, force.real), imag=grid(heat.imag, force.imag)))
+        if field_power_W is not None:
+            nodal = np.zeros(n)
+            nodal[list(observe)] = field_power_W
+            temperature = solve(H+shift*C, free, nodal)
+            results[-1]["fields"] = dict(
+                temperature_K=[temperature.real.tolist(), temperature.imag.tolist()],
+                axial_adjoint_m_N=[force.real.tolist(), force.imag.tolist()])
         if mode_band:
             denominators = eigenvalues-omega**2+1j*omega*decays
             if np.any(denominators == 0):
