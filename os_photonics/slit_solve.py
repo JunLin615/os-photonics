@@ -2,7 +2,7 @@
 import json
 import sys
 from . import solve
-from .slit_family import _coefficients, _field, bound
+from .slit_family import _coefficients, _field, _links, bound
 from .complex_gain import _pair, _real
 
 
@@ -14,7 +14,7 @@ def _validate(study):
     keys = {"source","wavelength_nm","radius_nm","radius_error_nm","n","index_radius",
             "max_order","slit_half_deg","offset_limit_deg","gain_error","readings","margin","error"}
     extra = {"observation_error","differential_gain","differential_offset_deg"}
-    if not keys <= set(study) <= keys|extra or not 1<=len(study["readings"])<=64:
+    if not keys <= set(study) <= keys|extra|{"gain_links","offset_links"} or not 1<=len(study["readings"])<=64:
         raise ValueError("supply a single family and 1–64 unweighted readings")
     for k in ("radius_error_nm","index_radius","slit_half_deg","offset_limit_deg",
               "gain_error","error","margin",*extra):
@@ -45,9 +45,15 @@ def check(*, study, candidate):
     disk(n,study["n"],study["index_radius"])
     if set(groups)!={r["group"] for r in study["readings"]} or not groups:
         raise ValueError("supply exactly the observed groups")
-    for g in groups.values():
+    linked = {}
+    for name,g in groups.items():
         if set(g)!={"gain","offset_deg"}:
             raise ValueError("unexpected calibration format")
+        for field,kind in (("gain","gain_links"),("offset_deg","offset_links")):
+            key = (kind,_links(groups,study.get(kind))[name])
+            value = _pair(g[field]) if field=="gain" else _real(g[field])
+            if linked.setdefault(key,value)!=value:
+                raise ValueError("candidate violates a shared calibration")
         disk(g["gain"],[1,0],study["gain_error"])
         if abs(_real(g["offset_deg"]))>_real(study["offset_limit_deg"]):
             raise ValueError("offset outside prior")
@@ -94,7 +100,13 @@ def compare(*, study, phases=32):
     report = _coefficients(**{k:study[k] for k in ("wavelength_nm","radius_nm","n",
                                                   "max_order","radius_error_nm","index_radius")})
     groups = list(dict.fromkeys(r["group"] for r in rows))
-    dim = 3+3*len(groups)
+    gain = _links(groups,study.get("gain_links"))
+    angle = _links(groups,study.get("offset_links"))
+    disks = list(dict.fromkeys(gain.values()))
+    shifts = list(dict.fromkeys(angle.values()))
+    dim = 3+2*len(disks)+len(shifts)
+    def indices(name):
+        return 3+2*disks.index(gain[name]),3+2*len(disks)+shifts.index(angle[name])
     A = np.zeros((len(rows),dim),complex)
     y = np.zeros(len(rows),complex)
     for i,row in enumerate(rows):
@@ -103,20 +115,21 @@ def compare(*, study, phases=32):
                              study["offset_limit_deg"],study["gain_error"])
         y[i] = complex(*row["observed"])-c
         A[i,:3] = r,d,1j*d
-        j = 3+3*groups.index(row["group"])
-        A[i,j:j+3] = a,g,1j*g
+        j,k = indices(row["group"])
+        A[i,j:j+2] = g,1j*g
+        A[i,k] = a
     u = np.exp(2j*np.pi*np.arange(phases)/phases)
     # Inscribed polygons keep the proposed index and gains inside their disks.
     angles = np.column_stack((u.real,u.imag))
     size = len(rows)*phases
-    M = np.zeros((size+(len(groups)+1)*phases,dim+1))
+    M = np.zeros((size+(len(disks)+1)*phases,dim+1))
     rhs = np.full(len(M),np.cos(np.pi/phases))
     M[:size,:dim] = -(A[:,None,:]*u[None,:,None]).real.reshape(size,dim)*1e4
     M[:size,-1] = -1
     rhs[:size] = -(y[:,None]*u).real.ravel()*1e4
-    for k in range(1+len(groups)):
+    for k in range(1+len(disks)):
         start = size+k*phases
-        M[start:start+phases,3*k+1:3*k+3] = angles
+        M[start:start+phases,2*k+1:2*k+3] = angles
     sol = linprog(np.r_[np.zeros(dim),1.],A_ub=M,b_ub=rhs,
                   bounds=[(-1,1)]*dim+[(0,None)],method="highs-ds")
     if not sol.success:
@@ -129,13 +142,14 @@ def compare(*, study, phases=32):
     # Leave a small relative cushion for conversion of a boundary point to JSON.
     x = np.clip(sol.x[:-1],-1,1)*(1-1e-9)
     def change(k):
-        z = complex(x[k+1],x[k+2])
+        z = complex(x[k],x[k+1])
         return z/max(1.,abs(z))
     candidate = dict(radius_nm=float(study["radius_nm"]+x[0]*study["radius_error_nm"]),
-                     n=_json(complex(*study["n"])+change(0)*study["index_radius"]),groups={})
-    for j,name in enumerate(groups,1):
-        candidate["groups"][name] = dict(offset_deg=float(x[3*j]*study["offset_limit_deg"]),
-                                         gain=_json(1+change(3*j)*study["gain_error"]))
+                     n=_json(complex(*study["n"])+change(1)*study["index_radius"]),groups={})
+    for name in groups:
+        j,k = indices(name)
+        candidate["groups"][name] = dict(offset_deg=float(x[k]*study["offset_limit_deg"]),
+                                         gain=_json(1+change(j)*study["gain_error"]))
     result = check(study=study,candidate=candidate)
     if lower["lower"]>result["upper"]:
         raise ArithmeticError("inconsistent bounds")

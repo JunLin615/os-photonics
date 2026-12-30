@@ -28,3 +28,18 @@ for bad in (dict(c,radius_nm=142.101),dict(c,n=[1.5,.009]),dict(c,groups={})):
     except ValueError:
         continue
     raise AssertionError("accepted invalid witness")
+
+shared = {name:"common" for name in c["groups"]}
+for field,key,bad in (("gain","gain_links",[1.0005,0]),("offset_deg","offset_links",.01)):
+    linked = dict(q,**{key:shared})
+    candidate = compare(study=linked)["candidate"]
+    groups = list(candidate["groups"].values())
+    assert groups[0][field] == groups[1][field]
+    groups[0][field] = bad
+    try:
+        check(study=linked,candidate=candidate)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("accepted broken link")
+    check(study=q,candidate=candidate)

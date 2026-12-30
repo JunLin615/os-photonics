@@ -104,9 +104,19 @@ def transport(*, wavelength_nm, radius_nm, n, max_order, radius_error_nm, index_
     return dict(status="computed",rank=len(basis),weights=[[x.real,x.imag] for x in v])
 
 
+def _links(groups, supplied):
+    if supplied is None:
+        return {g:g for g in groups}
+    if (not isinstance(supplied,dict) or set(supplied)!=set(groups)
+            or any(not isinstance(g,str) or not g.strip() for g in supplied.values())):
+        raise ValueError("link every group to a nonempty parameter name")
+    return supplied
+
+
 def bound(*, source, wavelength_nm, radius_nm, radius_error_nm, n, index_radius,
           max_order, slit_half_deg, offset_limit_deg, gain_error, readings, margin, error,
-          observation_error=0, differential_gain=0, differential_offset_deg=0):
+          observation_error=0, differential_gain=0, differential_offset_deg=0,
+          gain_links=None, offset_links=None):
     """One wavelength. Each group shares a gain disk and pointing interval."""
     if not isinstance(source,str) or not source.strip() or not readings:
         raise ValueError("expected a source and weighted readings")
@@ -131,6 +141,9 @@ def bound(*, source, wavelength_nm, radius_nm, radius_error_nm, n, index_radius,
         z,y,w = (complex(*_pair(row[k])) for k in ("counter","observed","weight"))
         norm += abs(w)
         rows.append((group,z,t,int(row["channel"]=="S2"),y,w))
+    names = {row[0] for row in rows}
+    gain_links = _links(names,gain_links)
+    offset_links = _links(names,offset_links)
     if not isfinite(norm) or not norm:
         raise ValueError("expected finite nonzero weight norm")
     report = _coefficients(wavelength_nm,radius_nm,n,max_order,radius_error_nm,index_radius)
@@ -150,8 +163,9 @@ def bound(*, source, wavelength_nm, radius_nm, radius_error_nm, n, index_radius,
         signal += (w*(y-c)).real
         radius += (w*r).real
         index += w*d
-        angles[group] = angles.get(group,0.)+(w*a).real*(1-fraction)
-        gains[group] = gains.get(group,0j)+w*g
+        p,h = offset_links[group],gain_links[group]
+        angles[p] = angles.get(p,0.)+(w*a).real*(1-fraction)
+        gains[h] = gains.get(h,0j)+w*g
         rem += abs(w)*e
     cost = dict(radius=abs(radius),index=abs(index),offset=sum(map(abs,angles.values())),
                 gain=sum(map(abs,gains.values())),remainder=rem,

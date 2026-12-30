@@ -679,3 +679,35 @@ amplitude-only checks with independent calibration per pair.
 响应检查候选、用全误差包络检查排除。各角的两个偏振分量共用校准。
 事后两种梯度、四个波长、两种角度集合共 16 次均找到相容解。
 各波长分别求解，未要求共用半径或光谱模型，未用力作为约束。
+
+### Separate gain and pointing groups / 增益与指向分组
+
+Supply optional gain_links and offset_links to slit_family.bound or in
+the slit_solve study. Each map must assign every observed group to a
+nonempty string. An omitted or null map uses the original labels.
+Example for a shared gain with distinct pointing for groups A and B
+is `gain_links={"A":"one","B":"one"}`. Map namespaces are independent.
+The direct checker requires identical values on linked groups. The
+projection combines terms by parameter before charging their absolute
+support. Independent component perturbations still apply separately.
+
+Run `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python benchmarks/slit_links.py`
+for the [registered synthetic check](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8223042186).
+Each line has 22 pairs and a separate uniform family. A common setting
+spans both illuminations. Per-pair settings keep S1 and S2 together.
+
+| Gain | Pointing | 430 nm diagnostic | 450 nm | 455 nm | 460 nm |
+| --- | --- | --- | --- | --- | --- |
+| Per pair | Per pair | Witness | Witness | Witness | Witness |
+| Per pair | Common | Excluded | Unresolved | Witness | Witness |
+| Common | Per pair | Excluded | Unresolved | Unresolved | Unresolved |
+| Common | Common | Excluded | Excluded | Excluded | Excluded |
+
+Only the last configuration excludes on all three new lines, with
+lower bounds 0.00022726, 0.00020760 and 0.00019024. Candidate discrepancies
+against the independent solver stay below 1.29e−10. The expectation
+that shared gain alone would suffice did not pass.
+
+增益和指向各用一张完整映射表。省略时沿用原组名。两者都共用时三条
+新线均能排除指定均匀球族，仅共用增益三条未决。两者均按角度和照明
+单独设置时三条都有相容见证。上述结论限于合成输入和指定误差。
