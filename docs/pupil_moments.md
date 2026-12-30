@@ -981,3 +981,51 @@ would give 3/12, a diagnostic using unavailable information.
 合成对照固定入射预算，衰减后探测总量保留 2.809%。10¹² 档两个衰减例
 能判正但宽度超限。仅稳定且未衰减的一例完整通过（1/12）。代入真实
 光子总量可到 3/12，仅作诊断。
+
+### Detector calibration in the matched readout / 匹配读出的探测器标定
+
+```sh
+python -I tests/pupil_swap_power.py
+python benchmarks/pupil_conditioned.py
+python benchmarks/pupil_conditioned.py --export | python -I -m os_photonics.pupil_conditioned
+```
+
+pupil_conditioned.solve takes the calibrated free-power meter and
+calibration inputs without externally assigned responses. Provide
+analyzer with the attenuation design parameters except offsets_nm,
+scale_nm and mixture_axes, inherited from meter. The design slope
+and curvature define fixed commands. The reference counts constrain
+the actual detector. Supply swap as in pupil_swap_power without
+photon_total or scale_per_W and with only **additional** error_W.
+Confirm common_distribution and common_response. The outside
+responses must already be calibrated on the same photon scale.
+Study reuses the spectral fit for multiple designs and readouts.
+
+At every fit-only outer power vertex and every projected calibration
+vertex, evaluate the detected total and differential error relative
+to the supplied optical target. The product of both sets is an
+outer bound, since we drop their correlation. The swap converts
+its counts using the resulting ranges. The combined risk includes
+the spectral meter, guard, core standards and swap. The assumed
+shutter is fixed here. Add other risks separately. Individual
+count witnesses need not share the same spectrum. Check
+common_witness_checked before interpreting a sign as joint evidence.
+
+输入自由功率计与标定数据，去掉外部余量。analyzer 沿用衰减设计，
+结点、尺度与偏振轴从 meter 继承。设计斜率和曲率只确定固定指令，
+实际探测器受独立标定计数约束。swap 中省去总响应和比例，error_W
+仅给附加误差。确认共同光源与探测响应。带外响应仍需按同一光子尺度
+独立标定。逐拟合功率顶点与标定顶点组合计算总响应、差分相对目标的
+误差，忽略两集合的相关性给出外包。风险包含光谱计、监控、带内标准
+及交换读数。这里假定光阑已知。分开可行不保证两组读数共享同一光谱，
+解释符号时须检查 common_witness_checked。
+
+The [synthetic repeat](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227873933)
+uses the same 12 readings. With known calibration, 408 fit vertices
+recover three sign and width passes without the true photon total.
+Fitting calibration leaves 456 vertices and an equivalent mismatch
+[−10.94,12.15] µW. None passes. The earlier unrestricted-mixture
+control remains 1/12.
+同一组 12 个合成读数中，已知标定的 408 个拟合顶点给出 3 次判号
+及宽度通过，无需代入真实总量。拟合标定后 456 个顶点，等效误差
+[−10.94,12.15] µW，0/12。原任意混合对照仍为 1/12。
