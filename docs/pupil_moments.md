@@ -2022,3 +2022,39 @@ This retains the hypothetical peak bound 0.002.
 按原正号及宽度门槛，先验全部未过，计数约束低档 0/12、高档 4/12。
 归一前加 .15 x² 的 12 个独立设置均在第一矩冲突，两种探测器复用
 相同监测。仍假定 .002 峰限，保留旧低计数反号及盲区。
+
+### Peak bounds from lines / 点线峰限
+
+With outer_only, pupil_channel_smooth now returns peak_error, a
+conditional upper bound on absolute core contrast deviation over
+both states. It uses the same line intervals and curvature M of the
+**deviation**, in normalized x. For each sign take endpoint upper
+bounds u,v on that signed error, then maximize
+u+(v−u)t+M(b−a)²t(1−t)/2 on 0≤t≤1 by clipping the vertex.
+Take the maximum across fit intervals [a,b] and signs, capped at 2
+for passive normalized ports. Holdout lines only check consistency.
+Transferring peak_error to pupil_channel_hats requires an unchanged
+response and optical model. Include the independent line risk.
+
+Run `python benchmarks/pupil_channel_peak.py` for the
+[registered comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8230560349).
+At ±0.05 use independent tilt, hat, line and science data (risk
+0.005 each). The first three each receive the indicated budget,
+science retains the original counts. Of 32 supported comparisons
+all cover, only two resolve positive power within 100 µW width.
+Both use the nominal detector, 10¹² and 128 intervals (M=1.25).
+At +0.05 this gives 7.89–17.92 µW rounded out. At 10⁸ more
+intervals worsen the peak bound from 0.00630 to 0.01188 rounded up.
+For the periodic detector all point means including the held line
+equal nominal. Deliberately reusing M=1.25 gives two broad
+incompatibilities (128, 10¹²) and six undetected assumption failures.
+With w=512π and derivative bounds A,B on design q, the second
+derivative magnitude of −(1−q²)sin²(wx)/500 is at most
+[2(A²+B)+4Aw+2w²]/500. Using M=20000 covers but never resolves.
+
+点线模块在 outer_only 下给出两态核心偏差的绝对峰值上界。在每格
+分别对正负偏差取端点上界的弦，加曲率余项，取格内最大值。留出
+只查冲突。迁移须另证响应与模型未变，联合风险包括独立点线。
+32 项条件有效比较全覆盖，仅名义响应高档 128 格的两项过原判据。
+周期扰动对全部点线不可见，误用 1.25 曲率时宽谱只查出 2/8，
+其余六项仍不能据此确认曲率。用 20000 后均覆盖且未能判正并满足宽度。

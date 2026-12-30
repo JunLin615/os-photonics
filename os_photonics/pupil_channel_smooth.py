@@ -36,6 +36,19 @@ def _band(a,b,x,left,right,M):
     return [(1-t)*left[i]+t*right[i]+s*e for i,s in enumerate((-1,1))]
 
 
+def _peak(xs,rows,M):
+    # Maximize the upper chord of each signed deviation plus the
+    # interpolation remainder. Clip the vertex to the current interval.
+    best = F(0)
+    for a,b in zip(xs,xs[1:]):
+        r = M*(b-a)**2/2
+        for i,sign in enumerate((-1,1)):
+            u,v = sign*rows[a][i],sign*rows[b][i]
+            t = min(1,max(0,(v-u+r)/(2*r))) if r else int(v>u)
+            best = max(best,u+(v-u)*t+r*t*(1-t))
+    return min(F(2),best)
+
+
 def solve(*,source,kind,risk,frames,gain,model,maximum,curvature,knots,powers,
           known_states,independent_response,balanced_kernel,stationary,stable_dark,
           simultaneous,independent_poisson,unsaturated):
@@ -89,6 +102,7 @@ def solve(*,source,kind,risk,frames,gain,model,maximum,curvature,knots,powers,
     ref = list(map(_value,model["moments"]))
     n = len(ref)//2
     bounds = [t*(1-ref[0]-ref[n]) for t in tail]
+    peaks = []
     status = "outer_only"
     for j,rows in enumerate(fit):
         xs = sorted(rows)
@@ -108,6 +122,7 @@ def solve(*,source,kind,risk,frames,gain,model,maximum,curvature,knots,powers,
         result["holdout"].append(dict(id=key,error=_span([lo,hi])))
         if (hi<observed[0] or lo>observed[1]) and status=="outer_only":
             status = "holdout_mismatch"
+        peaks.append(_peak(xs,rows,M))
         weights = _weights(xs,knots,p)
         remainder = M*max((b-a)**2 for a,b in zip(xs,xs[1:]))/8
         # Integrate a signed chord. For unknown modulation bound the
@@ -119,6 +134,7 @@ def solve(*,source,kind,risk,frames,gain,model,maximum,curvature,knots,powers,
     result["status"] = status
     if status=="outer_only":
         result["contrast_error"] = _span(bounds)
+        result["peak_error"] = _span(peaks)[1]
     return result
 
 
