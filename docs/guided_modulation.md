@@ -6480,3 +6480,38 @@ allowances are hypothetical. All zero-radius comparisons agree with 13E.
 三个整数同时取 0、1、100 和留出 500，24 项分别排除 17、17、
 16、16 项。.04 F0 六门在 100 与 500 时未决。均为假定半宽，
 不代表仪器实测。零半径逐项还原 13E。
+
+### Signed gate differences / 有符号门差
+
+[Protocol 13G](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8235628471).
+Run `python -I tests/guided_gate_signed.py`.
+For two nonoverlapping uniform gates P and N, call
+`os_photonics.guided_gate_signed.signed_cost(P, N, (left, right), a)`,
+using (center, width) pairs in seconds and a ≥ 0.
+The result times a slew bound L in W/s bounds
+(1+a)mean(P) − a mean(N) − power(t) for every t in the interval.
+Jitter and calibration still need separate allowances.
+
+Reflect time to put N first. If F is the cumulative signed mass of the
+pair, integration by parts gives the optimal unit-slew cost
+∫|F(x)−1[x≥t]| dx. The extremizer has slope opposite the integrand's
+signed argument and can be shifted upward to stay nonnegative.
+The cost derivative in t is |F(t)|−|F(t)−1|. It is −1 before P,
+then increases up to +1 on P and stays there. The maximum therefore
+occurs at an endpoint. Compared with the positive gate alone the
+cost adds a times the center separation, less twice the width of P
+times the integral of min(u,a(1−u)) from 0 to the clipped fraction
+of P before t. This expression also covers unequal widths.
+
+Unit-width adjacent gates, both orientations, five weights and 25
+targets give 250 exact piecewise linear witnesses. At the far end
+of P all ten positive-weight examples improve the single-gate floor.
+The first test accidentally evaluated an integer trapezoid in float.
+Using rational ordinates throughout restores exact equality.
+
+对不相交的均匀门 P、N 取权重 1+a、−a。以有符号累积质量减去
+目标时刻的单位阶跃，绝对值积分乘功率斜率上限，得到组合均值相对
+目标功率的最大差。反向取斜率可达到该界。时间区间最大代价在端点。
+单位宽相邻门、正反两向、五种权重、25 个目标均有精确折线见证，
+远端十项均优于单门。首次测试混入浮点梯形积分，改用有理数通过。
+抖动和标定须另包。
