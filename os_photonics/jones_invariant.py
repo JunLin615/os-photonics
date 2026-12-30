@@ -111,3 +111,31 @@ def cross_screen(*, channels, plateau_weight, weight_radius, weight_pilot=None):
             if low > 0 or high < 0:
                 return dict(status="incompatible", conflict=[i, j], coordinate=k)
     return result
+
+
+def solve(*, source, channels, plateau_weight, weight_radius, depth, weight_pilot=None,
+          max_boxes=4096, weight_depth=16, max_weight_boxes=128):
+    """Report both necessary tests and the full search with the same data."""
+    from .jones_affine import solve as fit
+
+    if plateau_weight is None:
+        raise ValueError("specify a nominal first gate weight")
+    args = dict(channels=channels, plateau_weight=plateau_weight,
+                weight_radius=weight_radius, weight_pilot=weight_pilot)
+    squared = screen(**args)
+    shared = cross_screen(**args)
+    full = fit(**args, source=source, depth=depth, max_boxes=max_boxes,
+               weight_depth=weight_depth, max_weight_boxes=max_weight_boxes)
+    status = full["status"]
+    if shared["status"] == "incompatible":
+        if status == "compatible":
+            raise ArithmeticError("necessary condition contradicts witness")
+        status = "incompatible"
+    return dict(source=source, status=status, squared=squared, shared=shared, search=full)
+
+
+if __name__ == "__main__":
+    import json
+    import sys
+
+    print(json.dumps(solve(**json.load(sys.stdin)), allow_nan=False))

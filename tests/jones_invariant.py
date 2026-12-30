@@ -30,3 +30,13 @@ args = dict(plateau_weight=.75, weight_radius=0)
 assert cross_screen(channels=[first, second], **args)["status"] == "unresolved"
 assert screen(channels=[first, swapped], **args)["status"] == "unresolved"
 assert cross_screen(channels=[first, swapped], **args)["status"] == "incompatible"
+
+from os_photonics.jones_invariant import solve
+from os_photonics.utilities import guide
+
+request = guide("jones_invariant")["example"]
+out = solve(**request)
+assert out["status"] == "compatible" and out["search"]["weight"] == "3/4"
+obs = request["channels"][1]["observations"]
+obs[0][1], obs[1][1] = obs[1][1], obs[0][1]
+assert solve(**request)["status"] == "incompatible"

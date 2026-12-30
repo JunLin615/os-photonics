@@ -22,6 +22,14 @@ def _records():
             source="synthetic simultaneous transfer", depth=24, channels=[
                 dict(quantity="net_W", values=[12,13,8,7], errors=[.01]*4,
                      observations=[[0,13.6,.01],[1,10.2,.01]])])),
+        "jones_invariant": ("solve","jones_invariant",dict(
+            source="synthetic timing pilot and complementary gates",
+            plateau_weight=.75, weight_radius=1/64, weight_pilot=[.75,1/256], depth=24,
+            channels=[
+                dict(quantity="net_W", values=[9,7,5,7], errors=[.001]*4,
+                     observations=[[0,8.5,.001],[1,7.5,.001]]),
+                dict(quantity="other_W", values=[5,6,5,4], errors=[.001]*4,
+                     observations=[[0,5.25,.001],[1,5.75,.001]])])),
         "jones_steps": ("solve","jones_interval",dict(
             source="synthetic mirror-symmetric transfer", depth=24, channels=[
                 dict(quantity="torque_Nm", values=[10,11,10,9], errors=[.1]*4,
