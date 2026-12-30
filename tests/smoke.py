@@ -3934,3 +3934,5 @@ for interval,left,right in [([0,.8],0.,.275),([.3,.5],.15,1-(.55**2+.25)**.5)]:
     assert max(abs(a-left),abs(b-right),a-low,high-b)<1e-8
     print("Boxed conversion",interval,[low,high],[a,b])
 assert with_box([0,.2])["status"]=="incompatible"
+
+subprocess.run([sys.executable,"-I",str(script.with_name("mueller_holdout.py"))],check=True)

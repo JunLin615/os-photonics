@@ -268,3 +268,29 @@ the outer interval can be loose or a boundary unresolved.
 sqrt((0.4+b/2)²+0.25)≤0.6+b/2，故 b≥0.25。
 可行转换功率占比从 0 到 27.5%。将 b 限在 [0,0.2] 则不相容。
 这些是假定校准边界，公开 ReS₂ 观测没有提供此类资料。
+
+### Held-out analyzer ratio / 独立检偏读数
+
+Run `python examples/mueller_holdout.py`. The example's example() returns
+a JSON-compatible request for `python -m os_photonics.mueller_holdout`.
+Use a fixed fit box, then independent dark-corrected watt intervals.
+matched requires a common linear instrument response, pure p and s inputs
+on the same sample area, incidence, wavelength, return aperture and p/s
+axes as the six entries, stable within each pair of complementary readings.
+Use the same leakage / parallel transmission ratio for both states.
+A scalar leakage model does not cover analyzer phase mixing or axis errors.
+
+Divide each co and crossed reading by its own incident power before
+summing over p,s inputs. For h the crossed portion of this normalized
+sum and l the leakage ratio, x=(h−l(1−h))/(1−l) and M22=1−2x. The common
+parallel gain cancels. Use the same two incident references for both
+sums. Endpoint enumeration follows by linear fractionality in each
+variable. ratio_overlap tests only this statistic. It discards absolute
+return and differences between the two incident states. Do not use it
+as evidence for a unique Mueller matrix or a measured cross-block norm.
+
+合成返回强度按 A,B,C,D 顺序为 0.7,0,0.2,0.1。可通过 C 的正负号
+等权混合消去其相干项，另使 AD* 的实部均值为 0.25。独立检偏采用
+1 和 0.25 mW 入射，平行透过率 0.9，串光比 0.05。正确转换占比
+20%，对应 M22=0.6，错误按等入射处理得到 21.62%。把转换占比换为
+40% 会被先前六项的 27.5% 上界排除。公开样品没有这些独立读数。
