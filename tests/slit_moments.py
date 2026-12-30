@@ -64,3 +64,24 @@ axes["imag"] = dict(bright,counts=bright["counts"][1:]+bright["counts"][:1])
 read,report = calibrate(axes,.001,"synthetic reflected Q")
 assert abs(report["sigma_min"]-1)<1e-14
 assert read(axes["imag"])[0]==1j and read(bright)[0]==1
+
+# Compare shared-column products and quotients against direct perturbations
+# with opposite independent residuals and the same two complex axes.
+from os_photonics.slit_axes import _Transfer
+x = _Transfer(.6+.3j,.05,.02j,.01)
+y = _Transfer(.5-.2j,.04,-.01j,.02)
+z = _Transfer(-.8j,-.05,.04j,.003)
+q = (x*y+z)/y
+for i in range(21):
+    for j in range(23):
+        a,b = cmath.exp(.3j*i),cmath.exp(.28j*j)
+        def exact(t,d):
+            return t.z+a*t.a+b*t.b+d*t.rem
+        u,v,w = exact(x,a*b),exact(y,-a),exact(z,b)
+        assert abs((u*v+w)/v-q.z)<=q.radius()
+try:
+    x/_Transfer(1,1)
+except ZeroDivisionError:
+    pass
+else:
+    raise AssertionError("unsafe denominator")
