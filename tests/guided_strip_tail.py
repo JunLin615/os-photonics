@@ -2,7 +2,7 @@
 import numpy as np
 from os_photonics.guided_cycle import example
 from os_photonics.guided_patch import guided_patch
-from os_photonics.guided_strip_tail import strip_tail, lateral_bound
+from os_photonics.guided_strip_tail import strip_tail, lateral_bound, strip_variation
 from os_photonics.guided_residual import feedback_bound
 from os_photonics.guided_feedback import pump_jacobian
 
@@ -30,6 +30,23 @@ def check():
     q[:, 1:] = 0.
     assert strip_tail(**dict(shared, frequency_Hz=2e5), power_W=q, modes=0)["cycle_m"] is None
     bound = strip_tail(**shared, power_W=q, modes=8)
+    variation = strip_variation(thermal=thermal, length_m=1e-4, frequency_Hz=1e5, power_W=q[:1],
+                                modes=128, mean_modes=8, mechanics=data["mechanics"], bath_K=300.,
+                                subdivisions=32, phases=1)
+    gap = 0.
+    for i in range(4):
+        points = [[float(x), 5e-5] for x in np.linspace(i*2.5e-5, (i+1)*2.5e-5, 97)]
+        common = dict(**data["mechanics"], size_m=[1e-4]*3, heat_W=1., force_N=0.,
+                      frequency_Hz=0., conductivity_W_mK=100., capacity_J_m3K=1e6,
+                      thermal_cap=dict(thermal["cap"], slices=1, source_fractions=[1.]),
+                      pump_m=[[0., 2.5e-5], [0., 1e-4]])
+        ref = guided_patch(**common, orders=[2048, 0], sample_xy_m=points)
+        mean = guided_patch(**common, orders=[8, 0], probe_m=[[i*2.5e-5, (i+1)*2.5e-5], [0., 1e-4]])
+        t = np.array(ref["coating_mean_K"]).real
+        gap = max(gap, abs(t-mean["coating_mean_K"]).max())
+        lo, hi = variation["strip_K"][i]
+        assert lo <= 300+t.min() and 300+t.max() <= hi
+    assert variation["max_deviation_K"][0] <= gap <= variation["max_deviation_K"][1]
     for j, hz in enumerate((0., 1e5)):
         def solve(n):
             return guided_patch(**data["mechanics"], size_m=[1e-4]*3, heat_W=1., force_N=0.,
