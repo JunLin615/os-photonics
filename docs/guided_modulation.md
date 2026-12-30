@@ -2047,3 +2047,39 @@ at both 4 and 8 versus 32 cells. Peak parent imbalance is below
 吸热深度、非线性反馈，三项复差闭合。三个合成激励的双侧一二阶，
 16 与 32 层对照 12/12 分辨，4、8 层分别对 32 层均过 12/12，最大
 母层功率偏差低于 1.83e−18 W。加密结果不保证连续空间误差。
+
+### Continuous source moments / 连续吸热深度矩
+
+`guided_continuous.continuous_depth` takes synthetic or calibrated
+complex cell-mean temperature rises (K, peak phasors), measured from
+the exposed side inward. Use the same nonnegative density on normalized
+depth [0,1] at every frequency, of unit integral and known upper bound.
+This full-face uniform film has no force channel. The DC bias must
+support the proposed modulation. Use NumPy and SciPy.
+
+By reciprocity the sheet kernel for a given cell is the temperature
+from a uniform source in that cell. Bound its curvature as for the
+continuous film range and partition at every interface. For a segment
+of capacity c integrate the density against the left and right linear
+interpolation weights, obtaining L and R. For mass m=L+R the minimum
+of either integral is m²/(2c) by filling next to its zero first.
+The LP uses tangents λm−cλ²/2 at equal λ from 0 to 1. The left and
+right half segments remain separate at their common face. Thus mass
+and mean depth are exact linear functionals, while data allowances
+include the maximum interpolation error. `outer` encloses the feasible
+values without claiming existence. `incompatible` uses the dual
+separation test, subject to numerical precision.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227183711).
+Run `python -I tests/guided_continuous.py` and `python examples/guided_continuous.py`.
+At 10 µK componentwise allowances the outer-half width meets 0.1 for
+0, 2 and 4 of four profiles on 8, 16 and 32 segments. Mean depth meets
+0.05 on all. At 1 mK neither width passes. All intervals cover the
+known moments. The older finite-patch endpoint failures remain open.
+
+全口径均质膜，沿深度的归一化非负密度各频共用，给定密度上限，以复温升
+峰值作输入。热互易与曲率界控制薄片核插值误差。每段用左右线性基函数
+的积分表达质量和深度矩，容量 c、质量 m 时两端积分均不低于 m²/(2c)，
+用切线给出外包。外包不表明可行。10 µK 分量容差下，8、16、32 段
+外半份额宽度通过 0、2、4 项，平均深度各过四项。1 mK 下两项均无通过。
+与原有限光斑深度反演的端点失败分列。
