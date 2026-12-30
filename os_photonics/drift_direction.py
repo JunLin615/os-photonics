@@ -54,3 +54,18 @@ def compare(*, predictions, covariance, coefficients, training, shift, radius, t
     return dict(status=status, training_distance=train, training_pairs=rows,
                 drift_lower=lower, drift_upper=upper, drift_vector=delta.tolist(),
                 first_factor=(d/2).tolist(), midpoint=midpoint.tolist())
+
+
+def repeated(*, covariance, training, repeats, shared):
+    """Covariance of two stage means for exchangeable repeated blocks."""
+    c = np.asarray(covariance, float)
+    if (c.ndim != 2 or c.shape[0] != c.shape[1] or not np.array_equal(c, c.T)
+            or not np.isfinite(c).all() or type(training) is not int or not 0 < training < len(c)
+            or np.any(c[:training, training:]) or len(repeats) != 2 or len(shared) != 2):
+        raise ValueError("need two independent covariance blocks")
+    result = c.copy()
+    for region, n, rho in zip((slice(training), slice(training, None)), repeats, shared):
+        if type(n) is not int or n < 1 or not 0 <= rho <= 1:
+            raise ValueError("invalid repeats or shared fraction")
+        result[region, region] *= rho+(1-rho)/n
+    return result
