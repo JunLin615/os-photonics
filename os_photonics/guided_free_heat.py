@@ -24,7 +24,7 @@ def _mesh(thermal, support_cells):
     return capacities, links
 
 
-def _spectrum(capacities, links, derivative):
+def _generator(capacities, links, derivative):
     import numpy as np
 
     conductance = 1/links
@@ -33,6 +33,13 @@ def _spectrum(capacities, links, derivative):
     n = len(derivative)
     matrix[:n, :n] += derivative
     matrix /= np.sqrt(np.outer(capacities, capacities))
+    return matrix
+
+
+def _spectrum(capacities, links, derivative):
+    import numpy as np
+
+    matrix = _generator(capacities, links, derivative)
     values, vectors = np.linalg.eig(matrix)
     i = np.argmax(values.real)
     rate, mode = values[i], vectors[:, i]

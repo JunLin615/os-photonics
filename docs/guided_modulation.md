@@ -3749,3 +3749,70 @@ tested inputs, and the 600 mW temperature limitation remains.
 幅值的 1% 加原绝对限，忽略均值漂移和忽略二阶分别仅过 13/21、
 16/21。留出 120 mW 表温均值漂移 4.85 mK 也超限。没有实际测量
 或稳定性结论，600 mW 越温项仍保留。
+
+### Driven thermal stability / 周期光热稳定性
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8230851386).
+Run `python -I examples/guided_floquet.py` and
+`python -I tests/guided_floquet.py` with NumPy and SciPy installed.
+The function `guided_floquet.floquet` uses the cell centers, capacities
+and resistances of [free heat](#free-thermal-modes--自由热模态).
+For incident watts P + p cos(2π f t), solve the periodic state first.
+At each iteration calculate absorbed cell watts over `phases` times
+and solve (K + i j 2π f C) θⱼ = qⱼ from DC through `order`.
+The stopping test is the largest cell sum of absolute coefficient
+changes including negative orders. Check film temperatures by the
+same sum around each mean. `rise_fourier_K` stores one copy of each
+nonnegative Fourier coefficient of temperature rise. Double nonzero
+terms before taking the real part.
+
+For a perturbation y = √C δT, propagate the same free-heat generator
+with the local absorbed-power derivative evaluated on this periodic
+trajectory. Multiply `steps` matrix exponentials evaluated at successive
+time midpoints, newest on the left. The `monodromy` matrix maps y from
+one drive maximum to the next. Its largest-modulus eigenvalue λ gives
+`rate_per_s` = f log |λ|. Negative values indicate asymptotic decay
+of the sampled linearization. The source iteration itself cannot
+establish that decay. `mode_K` has arbitrary phase and unit capacity
+norm. The multiplier changes only the perturbation derivative.
+A non-unit multiplier is an artificial numerical control.
+
+The seven drives of the preceding study give negative rates on
+4/32 and 8/64 film/support grids. At 8/64 and 64 time steps, the
+40 and 200 mW rates are about −24039 and −21831 per second.
+The held 120 mW drive gives −22938 per second. On its coarse grid,
+start direct nonlinear Radau integrations from equal and opposite
+leading perturbations with peak cell change 1 and 0.5 mK. Both centered
+one-period differences match the propagated vector to 1.05e−6 relative
+in capacity norm. This checks one direction and one operating point.
+With the two ×40 controls included, 32 to 64 time steps agree to
+0.1% in 18/18, and zero modulation agrees with the steady spectrum
+within 1e−5 relative in 9/9. Grid differences meet 1% in only 8/9.
+At 200 mW ×40 the difference is 5.54%, and still 1.41% on further
+refinement to 16/128. Both artificial controls indicate growth.
+
+[Additional control](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8230883735).
+Run `python -I examples/guided_floquet_gain.py`. At 200 mW the 8/64
+steady neutral derivative multiplier is about 6.77441611 by bisection.
+Freeze 98%, 99% and 99.5% of it. At frequency ratio .5 and modulation
+fraction .6 the driven rates on 16/128 with 128 time steps are
++775, +1150 and +1338 per second. Their steady counterparts are
+−668, −337 and −171. All three sign reversals persist at 8/64 and
+64 time steps. All three grid and six step changes meet the same
+1% and 0.1% criteria.
+[Independent integration](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8230905303)
+keeps the 8/64 base series, evaluates centered cell derivatives at
+±1 mK and propagates the variational equation by Radau. The propagated
+mode vectors differ by at most 8.52e−6 relative and the projected
+rates by at most 0.032%. This synthetic change in the linear equation
+illustrates how a steady calculation at mean power can miss growth.
+The nominal material has no such observed reversal. No continuous
+depth, nonlinear stability, omitted-frequency or rounding bound follows.
+
+沿有限体积周期基态逐相重算吸收导数，再以容量归一的单周期矩阵求
+主 Floquet 率。七组标称均衰减，留出点非线性积分复核两档扰动。
+原空间加密仅过 8/9，200 mW 人为微分 ×40 加密后仍差 1.41%。
+另取稳态临界倍率的 98%、99%、99.5%，平均功率稳态均衰减而
+周期扰动均增长，独立差分导数与 Radau 传播也支持反号。只改变
+线性化导数，不能据此断言真实材料失稳，亦未证明连续深度或
+非线性稳定性。原 600 mW 调制越温限制保留。
