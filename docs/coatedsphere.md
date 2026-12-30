@@ -1871,3 +1871,31 @@ gives 64 incorrect decisions at high counts and .2 rad.
 求平均。分段权重须与被测功率匹配，所有线使用相同归一化权重。
 半跨度 .2 rad 的高档判定从 0/160 升至 128/160，低档仍为零。
 错误交换时间标签而保留原权重会在该高档造成 64 个错误判定。
+
+### Uncertain target weights / 目标时间权重不确定
+
+In the line_segments frame, optionally add
+`"weight_ranges":[[".89",".91"],[".09",".11"]]` for a nominal 9:1
+pair. Provide integer or rational-string limits on normalized weights,
+including the normalized nominal vector. The unknown weights sum to
+one. Keep the photon scales in the individual phase observations fixed.
+For each force and imaginary coordinate start from the lower weight
+limits. Fill the remaining mass first at the smallest lower endpoint
+for a minimum, or largest upper endpoint for a maximum. Ordering and
+allocation use exact rationals on the directed Arb endpoints.
+Different extrema need not use the same weights. Printed Arb radii
+round outwards, so two formatted intervals need not be nested when
+their unformatted ranges are nested.
+
+Run `python -I benchmarks/line_gate_weights.py < segments.jsonl`
+with the preceding time-tagged benchmark output. On the
+[640 fixed cases](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234648949)
+all four ranges covered both force and imaginary targets. At .2 rad
+and high counts the first-weight ranges .9±.001, .9±.01, .9±.1 and
+[0,1] resolved 128, 121, 64 and 64 of 160 respectively. The low-count
+cases remained unresolved at that span. With unrestricted weights
+all 640 reversed-weight force targets were also covered.
+
+各门光子标定不变，目标积分权重在区间内且总和为一。逐坐标求极值，
+不要求不同极值同时实现。第一权重全未知时，原始与对调后的两组
+力真值分别在全部 640 帧均覆盖，半跨度 .2 rad 高档只判定 64/160。

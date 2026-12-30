@@ -1,4 +1,5 @@
 """Average two-model force bounds over time-tagged phase acquisitions."""
+from fractions import Fraction
 import json
 import sys
 from flint import arb, ctx
@@ -6,8 +7,35 @@ from .line_force import prepare, replay as gate
 from .radial_enclosure import _real
 
 
+def weight_box(values, bounds):
+    """Range of a weighted sum with coordinate bounds and sum of weights one."""
+    if not values or len(values) != len(bounds) or any(len(b) != 2 for b in bounds):
+        raise ValueError("require one normalized weight range per gate")
+    if any(type(x) not in (int, str) for b in bounds for x in b):
+        raise ValueError("use integer or rational-string weight endpoints")
+    limits = [tuple(map(Fraction, b)) for b in bounds]
+    if any(not 0 <= lo <= hi <= 1 for lo, hi in limits):
+        raise ValueError("require ordered normalized weights")
+    rest = 1-sum(lo for lo, hi in limits)
+    if rest < 0 or sum(hi for lo, hi in limits) < 1:
+        raise ValueError("no normalized weight vector")
+
+    def endpoint(upper):
+        # Directed binary endpoints are exact dyadic values. Fill from
+        # the lower allocation in order of marginal value.
+        coeff = [Fraction(str((v.upper() if upper else v.lower()).fmpq())) for v in values]
+        remaining, total = rest, Fraction(0)
+        for c, (lo, hi) in sorted(zip(coeff, limits), reverse=upper):
+            extra = min(hi-lo, remaining)
+            total += c*(lo+extra)
+            remaining -= extra
+        return arb(str(total))
+
+    return endpoint(False).union(endpoint(True))
+
+
 def replay(*, basis, source, kind, power, phases, weights, alpha, floor_N,
-           constant_power_ratio, matched_force_weights, bits=224, unit_projection=False):
+           constant_power_ratio, matched_force_weights, bits=224, unit_projection=False, weight_ranges=None):
     """One power monitor and common positive relative weights across lines."""
     if (not phases or len(weights) != len(phases) or constant_power_ratio is not True
             or matched_force_weights is not True or type(alpha) not in (float, int)
@@ -18,6 +46,12 @@ def replay(*, basis, source, kind, power, phases, weights, alpha, floor_N,
         if not all(x > 0 for x in w):
             raise ValueError("require positive relative weights")
         total = sum(w)
+        if weight_ranges is not None:
+            weight_box([arb(0)]*len(w), weight_ranges)
+            exact = list(map(Fraction, weights))
+            if not all(Fraction(lo) <= x/sum(exact) <= Fraction(hi)
+                       for x, (lo, hi) in zip(exact, weight_ranges)):
+                raise ValueError("nominal weight outside range")
         floor = _real(floor_N)
         results = [gate(basis=basis, source=source, kind=kind, power=power, phase=phase,
                         alpha=alpha/len(phases), floor_N=floor_N, bits=bits,
@@ -29,6 +63,9 @@ def replay(*, basis, source, kind, power, phases, weights, alpha, floor_N,
             return dict(report, status="unresolved")
 
         def combine(field):
+            if weight_ranges is not None:
+                return [weight_box(list(map(arb, row)), weight_ranges)
+                        for row in zip(*(r[field] for r in results))]
             return [sum(x*arb(y) for x, y in zip(w, row))/total
                     for row in zip(*(r[field] for r in results))]
 
