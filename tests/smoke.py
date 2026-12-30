@@ -3404,3 +3404,26 @@ r0,r1 = [complex(*v["r"]) for v in responses]
 assert abs(complex(*fit_plate["r"][0][1])-(r0-r1)/2)<1e-10
 assert abs(fit_plate["A"][0]-sum(v["A"] for v in responses)/2)<1e-10
 print("Directional fit",fit_axes["strengths"],fit_plate["r"][0][1],fit_plate["A"][0])
+
+def check_directional(data):
+    out = solve(data)["result"]
+    span = out["component_bounds"]["holdout"][0]["components"][1]
+    # Both calibration directions constrain the SUM at half strength.
+    for value,(x,y) in zip(span["range"],span["strengths"]):
+        for row in data["observations"]:
+            ratio = 550/row["wavelength_nm"]
+            line = 1/(1-ratio**2-.1j*ratio)
+            if row["split"]=="fit":
+                strength = x if row["projection"]==[1,1,0] else (x+y)/2
+                error = 2.25+strength*line-complex(*row["epsilon"])
+                assert max(abs(error.real),abs(error.imag))<=.000100000001
+            else:
+                assert abs(y*line.imag-value)<1e-12
+    return span["range"]
+blind_input = dict(axes_case,observations=[v for v in axes_case["observations"]
+                                          if v["projection"]!=[1,1,0]])
+blind_range = check_directional(blind_input)
+identified = check_directional(axes_case)
+assert blind_range[0]==0 and blind_range[1]>.49
+assert .0987<identified[0]<.09905<identified[1]<.0994
+print("Directional ambiguity",blind_range,identified)

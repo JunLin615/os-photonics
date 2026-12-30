@@ -89,3 +89,35 @@ The residual test alone cannot establish uniqueness or a noise model.
 0.005 的虚部会阻止输出材料，拟合强度不变。安装回放在空气中取
 200 nm 均匀板，法向入射，单独计算两个本征偏振的复反射系数，
 半差应等于交叉偏振反射振幅，约 −0.059752+0.007503i。
+
+### Two-line ambiguity / 双振子多解
+
+For two lines, component_bounds additionally treats each fit scale times
+max_fit_z as a **hard absolute** tolerance, conditional on the supplied
+directions, line shapes and background. Positive imaginary response
+bounds each visible strength from above. Clip the nonnegative box by
+all real and imaginary fit strips. Invisible terms or unsuccessful
+numerical clipping can return unresolved. This floating-point check
+is not an interval-arithmetic certificate. No probability coverage is
+implied. A deficient fit can return useful bounds without a material.
+
+```python
+from os_photonics import solve
+from pathlib import Path
+import json
+q = json.loads(Path("examples/directional_fit.json").read_text())
+for rows in (q["observations"][:2]+q["observations"][3:], q["observations"]):
+    result = solve(dict(q, observations=rows))["result"]
+    print(result["status"], result["component_bounds"]["holdout"][0]["components"][1])
+```
+
+Output components are real then imaginary. range gives the two extrema
+and strengths contains one pair of strengths for each. Different extrema
+may need different pairs. Holdout measurements do not constrain the box.
+The function evaluates holdout **directions and wavelengths** on its vertices.
+It does not bound nonlinear film reflectance from their component limits.
+
+仅 x、y 标定时，第二振子的 580 nm 方向观测虚部可在约
+0–0.495497 之间。增加第一轴标定后，留出预测范围缩至
+0.098753–0.099347。即使已知最小二乘解，预测区间仍可能比单条观测
+误差宽。安装检查将各端点代回复介电常数的实部、虚部。

@@ -155,7 +155,8 @@ function directional({source,kind,material_id,epsilon_inf,lines,observations,
     basis.forEach(([x,y],j)=>columns[j].push(x/sigma[0],y/sigma[1]))
   }
   const result=nonnegative(columns,rhs)
-  const meta={source,kind,material_id,valid_nm,epsilon_inf,lines,observable}
+  const meta={source,kind,material_id,valid_nm,epsilon_inf,lines,observable,
+    ...(lines.length===2?{component_bounds:twoLineBounds(rows,epsilon_inf,max_fit_z)}:{})}
   if(!result)return {...meta,status:'unresolved_basis',material:null}
   const {best,full}=result
   const residuals=rows.map(({basis,epsilon,sigma,...row})=>{
@@ -173,4 +174,54 @@ function directional({source,kind,material_id,epsilon_inf,lines,observations,
   return {...meta,status,fit_z,holdout_z,strengths:best.strength,chi2:best.chi2,
     min_relative_pivot:full.independence,residuals,material:status==='accepted'?
       {source,source_kind:kind,material_id,kind:'fitted',epsilon_inf,valid_nm,terms}:null}
+}
+
+// Fit-only polygon. Positive imaginary susceptibility bounds each
+// observed strength without an arbitrary upper prior.
+function twoLineBounds(rows,bg,limit) {
+  const cuts=[],top=[Infinity,Infinity]
+  const unresolved={status:'unresolved'}
+  for(const {split,basis,sigma,epsilon} of rows) if(split==='fit') {
+    for(const k of [0,1]) {
+      const a=basis[0][k],b=basis[1][k],target=epsilon[k]-(k?0:bg),tol=limit*sigma[k]
+      const upper=target+tol,lower=target-tol
+      if(![a,b,lower,upper].every(Number.isFinite)||!(tol>0))return unresolved
+      cuts.push([a,b,upper],[-a,-b,-lower])
+      if(k===1) {
+        if(upper<0)return {status:'incompatible'}
+        if(a>0)top[0]=Math.min(top[0],upper/a)
+        if(b>0)top[1]=Math.min(top[1],upper/b)
+      }
+    }
+  }
+  if(!top.every(Number.isFinite))return unresolved
+  let vertices=[[0,0],[top[0],0],top,[0,top[1]]]
+  for(const [a,b,c] of cuts) {
+    const next=[]
+    const gap=([x,y])=>a*x+b*y-c
+    for(let j=0;j<vertices.length;j++) {
+      const u=vertices[j],v=vertices[(j+1)%vertices.length],l=gap(u),r=gap(v)
+      if(!Number.isFinite(l)||!Number.isFinite(r))return unresolved
+      if(l<=0)next.push(u)
+      if((l<0&&r>0)||(l>0&&r<0)) {
+        const t=l/(l-r)
+        next.push(u.map((z,i)=>(1-t)*z+t*v[i]))
+      }
+    }
+    if(!next.length)return unresolved
+    vertices=next
+  }
+  if(vertices.some(([x,y])=>cuts.some(([a,b,c])=>
+      !(a*x+b*y-c<=1e-12*(1+Math.abs(c)+Math.abs(a*x)+Math.abs(b*y))))))return unresolved
+  const span=f=>{
+    const values=vertices.map(f)
+    const range=[Math.min(...values),Math.max(...values)]
+    check(range.every(Number.isFinite),'Unresolved directional interval')
+    return {range,strengths:range.map(z=>vertices[values.indexOf(z)])}
+  }
+  const holdout=rows.filter(r=>r.split==='holdout').map(({basis,projection,wavelength_nm})=>({
+    wavelength_nm,projection,components:[0,1].map(k=>span(([x,y])=>
+      (k?0:bg)+x*basis[0][k]+y*basis[1][k]))
+  }))
+  return {status:'bounded',strength:[span(v=>v[0]),span(v=>v[1])],holdout}
 }
