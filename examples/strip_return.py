@@ -72,3 +72,29 @@ if __name__=="__main__":
             expected = .10111176485 if plate==500000 else .10520009281
             assert abs(fine-expected)<1e-8
             print("Finite return",plate,coarse,fine,side)
+
+        # Loss at the coating comes from fields at both local ports.
+        for pol in ("s","p"):
+            layers = [dict(n=[2.05,.09],thickness_nm=96.),
+                      dict(n=[1.45,.05],thickness_nm=185.)]
+            args = dict(source="synthetic absorbing strip",layers=layers,
+                        substrate_n=1.52,wavelength_nm=532.,angle_deg=45.,polarization=pol)
+            stack = dict(args,substrate_thickness_nm=250000.,coherence=1.)
+            ref = run(dict(task="walkoff",source="synthetic",stack=stack,
+                           waist_nm=300000.))["result"]
+            beam = dict(args,run=run,layer_absorption=True,thickness_nm=250000.,
+                        waist_nm=300000.,center_nm=0.)
+            wide = propagate(**beam,edge_nm=[-3e6,3e6])
+            assert abs(wide["A"]-ref["residual"])<1e-8
+            assert abs(wide["balance_error"])<1e-10
+            narrow = propagate(**beam,edge_nm=[-50000,50000])
+            single = run(dict(args,task="filmports"))["result"]["layer_W_m"]
+            for layer,rate in zip(narrow["absorption_by_layer"],single):
+                assert abs(layer["value"]-rate*(1-narrow["missed"]))<1e-10
+            partner = dict(center_nm=265000.,weight=.4,gamma=[.3,.4],radius=1)
+            mixed = propagate(**beam,edge_nm=[-500000,500000],partner=partner,slope_per_mm=.01)
+            assert abs(mixed["balance_error"])<1e-10
+            assert mixed["side"]>0 and mixed["A"]>0
+            for layer in mixed["absorption_by_layer"]:
+                assert 0<=layer["range"][0]<=layer["value"]<=layer["range"][1]
+            print("Strip heat",pol,wide["A"],mixed["A"],mixed["side"],mixed["ports"]["A"]["range"])

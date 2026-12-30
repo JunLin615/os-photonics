@@ -1,8 +1,36 @@
-"""Rigid coherent beam on a finite lossless plate with a linear coating map."""
+"""Rigid coherent beam on a finite transparent substrate with a linear coating map."""
 from cmath import exp as phase
 from math import cos, erf, exp, isfinite, pi, radians, sin, sqrt
 
 from . import solve
+
+
+def _absorbing_ports(requests,run):
+    # Reconstruct layer heat forms from the integrated fields for four
+    # unit-flux excitations. Off-diagonal terms retain relative phase.
+    probes = (((1,0),(0,0)),((0,0),(1,0)),((1,0),(1,0)),((1,0),(0,1)))
+    for start in range(0,len(requests),32):
+        batch = [dict(q,task="filmports",incident=p)
+                 for q in requests[start:start+32] for p in probes]
+        rows = iter(run(batch))
+        for _ in range(len(batch)//4):
+            cases = [next(rows)["result"] for p in probes]
+            if max(abs(v["balance_error_W_m"]) for v in cases)>1e-8:
+                raise ValueError("unresolved local heat balance")
+            S = cases[0]["S"]
+            losses = [(a,b,complex(u-a-b,a+b-v)/2)
+                      for a,b,u,v in zip(*(f["layer_W_m"] for f in cases))]
+            yield complex(*S[0][0]),complex(*S[1][0]),complex(*S[1][1]),losses
+
+
+def _heating(terms,pair,inward):
+    x,y = pair
+    u,v = inward
+    for a,b,c in terms:
+        def form(g,h,i,j):
+            return (a*g.conjugate()*i+b*h.conjugate()*j+
+                    c*g.conjugate()*j+c.conjugate()*h.conjugate()*i)
+        yield form(x,u,x,u).real,form(y,v,y,v).real,form(x,u,y,v)
 
 
 def _paired_response(chains,values,incident,rear,hop,weight,gamma,radius,overlap):
@@ -11,6 +39,7 @@ def _paired_response(chains,values,incident,rear,hop,weight,gamma,radius,overlap
     blend = 2*sqrt(weight*(1-weight))
     ports = {name:[0.,0j] for name in ("R","T","side","intercepted")}
 
+    layers = []
     def accumulate(name,dx,x,y):
         ports[name][0] += dx*((1-weight)*abs(x)**2+weight*abs(y)**2)
         ports[name][1] += dx*blend*x.conjugate()*y
@@ -18,8 +47,13 @@ def _paired_response(chains,values,incident,rear,hop,weight,gamma,radius,overlap
     for dx,points in chains:
         inward = (0j,0j)
         for position,back_hit in points:
-            r,t,reverse = next(values)
+            r,t,reverse,losses = next(values)
             pair = incident(position)
+            for i,(left,right,cross) in enumerate(_heating(losses,pair,inward)):
+                if i==len(layers):
+                    layers.append([0.,0j])
+                layers[i][0] += dx*((1-weight)*left+weight*right)
+                layers[i][1] += dx*blend*cross
             accumulate("intercepted",dx,*pair)
             accumulate("R",dx,*(r*g+t*z for g,z in zip(pair,inward)))
             inward = tuple(t*g+reverse*z for g,z in zip(pair,inward))
@@ -42,12 +76,14 @@ def _paired_response(chains,values,incident,rear,hop,weight,gamma,radius,overlap
         span = radius*sqrt(h.real**2+k*h.imag**2)/k
         return dict(value=(a+(gamma*z).real)/denominator,
                     range=[center-span,center+span],diagonal=a,cross=[z.real,z.imag])
-    return {name:summarize(*v) for name,v in ports.items()},beta
+    if layers:
+        ports["A"] = [sum(v[k] for v in layers) for k in (0,1)]
+    return {name:summarize(*v) for name,v in ports.items()},beta,[summarize(*v) for v in layers]
 
 
 def propagate(*, source, layers, substrate_n, thickness_nm, wavelength_nm,
               angle_deg, polarization, edge_nm, center_nm, waist_nm,
-              slope_per_mm=0., panels=2, partner=None, run=solve):
+              slope_per_mm=0., panels=2, partner=None, layer_absorption=False, run=solve):
     """Fractions of an uncut one-dimensional Gaussian in air, positive x travel."""
     a,b = edge_nm
     n,d,w = substrate_n,thickness_nm,waist_nm
@@ -58,6 +94,8 @@ def propagate(*, source, layers, substrate_n, thickness_nm, wavelength_nm,
             or polarization not in ("s","p") or type(panels)!=int or not 1<=panels<=128
             or not min(1+x*1e-6*slope_per_mm for x in (a,b))>0):
         raise ValueError("expected a transparent air/glass strip and positive angle")
+    if type(layer_absorption)!=bool or (layer_absorption and not layers):
+        raise ValueError("layer absorption requires a coating")
     kx = sin(radians(angle_deg))
     q = sqrt(n*n-kx*kx)
     step = d*kx/q
@@ -99,13 +137,18 @@ def propagate(*, source, layers, substrate_n, thickness_nm, wavelength_nm,
                         u += period
                     chains.append((half*weight,points))
     def scattering():
+        if layer_absorption:
+            if len(requests)*(1+len(layers))>16384:
+                raise ValueError("reduce heat grid or layers")
+            yield from _absorbing_ports(requests,run)
+            return
         for row in run(requests):
             f = row["result"]
             if any(k!=0 for _,k in f["indices"]) or f["T"]<1e-16:
-                raise ValueError("require lossless coating with resolved transmission")
+                raise ValueError("use layer_absorption for loss or unresolved transmission")
             r,t = complex(*f["r"]),complex(*f["t"])
             t = t/abs(t)*sqrt(f["T"])
-            yield r,t,-r.conjugate()*t/t.conjugate()
+            yield r,t,-r.conjugate()*t/t.conjugate(),()
 
     other,weight,gamma,radius = center_nm,0.,0j,0.
     if partner is not None:
@@ -119,7 +162,7 @@ def propagate(*, source, layers, substrate_n, thickness_nm, wavelength_nm,
     def incident(x):
         return tuple((2/pi)**.25/sqrt(w)*exp(-((x-c)/w)**2) for c in (center_nm,other))
     overlap = exp(-.5*((center_nm-other)/w)**2)
-    ports,beta = _paired_response(chains,scattering(),incident,rear,hop,weight,gamma,radius,overlap)
+    ports,beta,heat = _paired_response(chains,scattering(),incident,rear,hop,weight,gamma,radius,overlap)
     def fraction(c):
         return (erf(sqrt(2)*(b-c)/w)-erf(sqrt(2)*(a-c)/w))/2
     exact = ((1-weight)*fraction(center_nm)+weight*fraction(other)+
@@ -127,6 +170,8 @@ def propagate(*, source, layers, substrate_n, thickness_nm, wavelength_nm,
     power = {k:v["value"] for k,v in ports.items()}
     intercepted = power.pop("intercepted")
     extra = {} if partner is None else dict(partner=partner,ports=ports,beta=beta)
+    if layer_absorption:
+        extra["absorption_by_layer"] = heat
     return dict(source=source,step_nm=step,samples=len(requests),**power,**extra,
                 missed=1-exact,quadrature_error=intercepted-exact,
                 balance_error=intercepted-sum(power.values()))
