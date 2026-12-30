@@ -33,3 +33,23 @@ if __name__=="__main__":
                for a,b,c,d,e,f in rows)
     print("Measured axis test",result)
     print("Independent frames by wavelength",[t["rank_entry"][1] for t in separate])
+
+    from math import hypot
+    for limit,target in [(0.,.000812),(1.,.000797931129),(5.,.000766673453)]:
+        fit = axis_test(spectra=rows,source=source,axis_limit_deg=limit)
+        low,high = fit["diagonal_entry"]
+        assert low<=target<=high and high-low<4e-12
+        witness = fit["witness"]
+        angles = witness["angles_deg"]
+        assert max(map(abs,angles))<=limit+1e-10
+        for model,row in zip(witness["models"],rows):
+            d,f,r = model["diagonal"]
+            assert hypot(d,f,r)<=1+1e-12
+            M = rotate([[1,d,0,0],[d,1,0,0],[0,0,r,f],[0,0,-f,r]],*angles)
+            observed = [M[0][1],M[1][0],M[2][2],M[3][3],M[2][3],M[3][2]]
+            assert max(abs(a-b) for a,b in zip(observed,row))<=high
+        print("Common rotated diagonal",limit,[low,high],angles)
+    # Rank alone allows this row, but M44 and M33 cannot both be correct.
+    conflict = axis_test(spectra=[[0,0,.8,-.8,0,0]],source="synthetic",axis_limit_deg=0)
+    assert conflict["diagonal_entry"][0]==0
+    assert abs(conflict["witness"]["error"]-.8)<1e-10
