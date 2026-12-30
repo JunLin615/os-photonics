@@ -1808,3 +1808,31 @@ model incompatible throughout. No dark drift is included.
 乘积的均值。motion 指定光学相位全跨度和时间全宽，各线功率比
 须恒定，力与信号权重须一致。输出为门平均量。光学半跨度 .2 rad
 时虽覆盖真值，所有判别仍未决。
+
+### Shutter drift during optical motion / 门内运动与暗率漂移
+
+In either phase.backgrounds.signal or phase.backgrounds.pilot set
+stable_dark=false and supply dark_change_counts. This is a common
+absolute limit per arm and per line on the shift in **expected**
+background counts for one light exposure. It excludes counting noise.
+If the shutter mean divided by the duration ratio lies in [a,b], the
+light background lies in [max(0,a−D),b+D] for D=dark_change_counts.
+The original stable_dark=true case takes no D. The separate beam
+power monitor retains its own background assumptions.
+
+```sh
+python -I benchmarks/line_motion.py > motion.jsonl
+python -I benchmarks/line_dark_motion.py < motion.jsonl
+```
+
+The [synthetic drift replay](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234550555)
+covers the paired imaginary means and both forces in 1280/1280
+bounded-drift cases. At optical half-span .02 rad, D=2×10⁷ gives
+7/160 low and 95/160 high decisions. For D=2×10⁸ these drop to
+0/160 and 68/160. Incorrectly assuming stable backgrounds gives
+320 incompatibilities at that larger drift. All .2 rad cases with
+declared drift remain unresolved.
+
+将暗场平均计数按曝光时长换算后，另加每臂每线的绝对漂移上界。
+此界以一次开门曝光的期望计数表示。光功率监测器的暗场假设另计。
+本例漂移变大时保留未决，错误假定暗率恒定出现 320 个不相容。

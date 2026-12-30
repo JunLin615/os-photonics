@@ -33,3 +33,18 @@ params = dict(counts=shot(1j), photons=n, pilot_counts=shot(1), pilot_photons=n,
 out = integrated_pilot(**params)
 assert abs(out["centers"][0]-1j) < out["errors"][0] < .001
 assert integrated_pilot(**dict(params, pilot_counts=shot(0)))["status"] == "unresolved"
+
+shift = n//100
+offset = [[a+b for a, b in zip(args["counts"][0], (shift, -shift, -shift, shift))]]
+drifting = dict(args, counts=offset, stable_dark=False, dark_change_counts=shift)
+corrected = infer(**drifting)
+wrong = infer(**dict(args, counts=offset))
+assert abs(corrected["centers"][0]-(.4+.2j)) <= corrected["errors"][0]
+assert abs(wrong["centers"][0]-(.4+.2j)) > wrong["errors"][0]
+for bad in (dict(stable_dark=True), dict(dark_change_counts=-1), dict(dark_change_counts=float("nan")),
+            dict(dark_change_counts=True)):
+    try:
+        infer(**dict(drifting, **bad))
+    except ValueError:
+        continue
+    raise AssertionError(bad)
