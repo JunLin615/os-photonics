@@ -41,3 +41,13 @@ for nodes in (3, 5, 9):
     np.testing.assert_allclose(last["values"], expected, rtol=1e-11, atol=0)
 with np.testing.assert_raises(ValueError):
     predict(**case, nodes=4)
+
+# The exported series uses x=10d and each column is one physical flux.
+for n in (3, 5, 9):
+    study = predict(**dict(q, nodes=n, gradients=[-.1, -.012, 0., .036, .1]))
+    for row in study["rows"]:
+        for model, level in zip(study["models"], row["levels"]):
+            assert model["order"] == level["order"]
+            result = np.polynomial.chebyshev.chebval(10*row["d"], np.array(model["coefficients"]))
+            np.testing.assert_allclose(result, level["values"], rtol=1e-12, atol=0)
+assert "models" not in example

@@ -34,6 +34,7 @@ def predict(*, radius_nm, wavelength_nm, mean_index, gradients, counter, spin,
         raise ValueError("require passive n, Re n >= 1, kR in [.5,3] and kR |n| <= 4")
     factor = irradiance_W_m2*1e-18*np.pi/k**2
     rows = [dict(d=d, levels=[]) for d in ds.tolist()]
+    models = []
     for layers, order, h in ((64, 12, .001), (128, 16, .00025)):
         mu, w = np.polynomial.legendre.leggauss(2*order)
         grid = np.r_[0, 180, np.rad2deg(np.arccos(mu)), angles]
@@ -58,6 +59,7 @@ def predict(*, radius_nm, wavelength_nm, mean_index, gradients, counter, spin,
             x[nodes//2] = 0.
             basis = np.polynomial.chebyshev.chebvander
             coef = np.linalg.solve(basis(x, nodes-1), np.array([sample(.1*t) for t in x]))
+            models.append(dict(order=order, coefficients=coef[:, :4].tolist()))
         for row in rows:
             if nodes is None:
                 contributions = terms(value=base, inner=inner, outer=outer, step=h, offset=row["d"])
@@ -78,7 +80,7 @@ def predict(*, radius_nm, wavelength_nm, mean_index, gradients, counter, spin,
                                       amplitude=a[-len(angles):].tolist(), from_field=flux,
                                       closure=(flux-y[:4]).tolist()))
     return dict(status="computed", keys=["axial_N", "torque_Nm", "net_W", "other_W"],
-                angles_deg=angles.tolist(), rows=rows)
+                angles_deg=angles.tolist(), rows=rows, **(dict(models=models) if models else {}))
 
 
 if __name__ == "__main__":

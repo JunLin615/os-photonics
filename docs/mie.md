@@ -738,3 +738,34 @@ both sets. None of these gradients is an interpolation node.
 三个节点的二次插值与零点附近二阶展开的误差不同。五、九节点
 各在 96 项及另 12 项留出通过，但测试点之间仍缺少误差界。以上
 仅适用于给定径向族，不改变体素绝对力矩判定。
+
+### Checking a predicted zero / 核对预测零点
+
+For interpolation, models contains the Chebyshev coefficients for
+the fluxes in keys order at both levels. At normalized argument 10d
+evaluate each column with numpy.polynomial.chebyshev.chebval.
+Coefficients are floating-point estimates.
+
+[Registered comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8232285654).
+Run `python -I benchmarks/gradient_zero.py` with NumPy and python-flint.
+At 532 nm, reverse amplitude i and spin +1, use radii 142.08, 142.10,
+142.12 and held 142.04, 142.16 nm. The rounded polynomials have
+one real zero each on [−0.1,0.1] by endpoint signs and exact rational
+Bernstein bounds on their derivatives. Round the fine zero to twelve
+decimal places. Check both neighboring gradients with the independent
+radial ODE and its multipole tail, requiring force above 1e−28 N in
+magnitude. Non-target power is zero by spherical symmetry.
+
+| Nodes | Opposite at ±1e−4 | Joint endpoints | Opposite at ±1e−6 | Joint endpoints |
+|---|---:|---:|---:|---:|
+| 3 | 5/5 | 8/10 | 1/5 | 0/10 |
+| 5 | 5/5 | 10/10 | 5/5 | 10/10 |
+| 9 | 5/5 | 10/10 | 5/5 | 10/10 |
+
+Torque and net power pass all 60 checks. Opposite signs imply a
+continuum zero in the bracket. Monotonicity of the fitted polynomial
+alone says nothing about uniqueness in the continuum model.
+
+导出两档力、力矩及功率的切比雪夫系数。插值多项式本身可证单调，
+但三节点估计在较窄邻域只有一组真实模型端点反号，且十端的力
+都未通过联合判据。此处检查解析模型，不涉及实测弱力。
