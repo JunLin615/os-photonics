@@ -1,0 +1,106 @@
+{
+  "kind": "synthetic",
+  "basis": "lab x y normalized QUV",
+  "source": "synthetic port calibrations",
+  "budget_source": "fixed illustrative coefficients",
+  "acquisitions": [
+    "bench-A"
+  ],
+  "instruments": {
+    "spectrometer": {
+      "name": "main",
+      "clip_T": 20000000,
+      "clip_C": 20000000,
+      "offsets_nm": [
+        -1,
+        1
+      ],
+      "photon_anchor_nm": 532,
+      "mixture_axes": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          0
+        ]
+      ],
+      "settings": {
+        "flat": {
+          "gain_ratio": [
+            1,
+            1
+          ],
+          "efficiency_T": [
+            [
+              0.5,
+              0.5
+            ],
+            [
+              0.5,
+              0.5
+            ]
+          ],
+          "efficiency_C": [
+            [
+              0.5,
+              0.5
+            ],
+            [
+              0.5,
+              0.5
+            ]
+          ],
+          "outside_nm": {
+            "red": [
+              [
+                100,
+                100
+              ],
+              [
+                100,
+                100
+              ]
+            ]
+          }
+        }
+      }
+    },
+    "guard": {
+      "name": "monitor",
+      "clip_T": 20000000,
+      "clip_C": 20000000,
+      "bands": [
+        "core",
+        "red"
+      ],
+      "settings": {
+        "red": {
+          "signal": [
+            [
+              0.001,
+              0.001
+            ],
+            [
+              0.5,
+              0.5
+            ]
+          ],
+          "reference": [
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    }
+  }
+}

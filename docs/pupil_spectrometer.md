@@ -582,3 +582,58 @@ without the reference also leaves [−12.018,+14.985] mW unresolved.
 理想检偏器下偏振减弱的光源分别给出 −2.593 和 +1.450 mW，主仪器和
 监测归一化均值最大差不超过 2.23e−16。独立参考排除理想配准，但两种
 解释各自的计数反演余量区间仍跨零。
+
+## Offline paired records / 双仪器离线原始记录
+
+Run the [synthetic intake study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224558523)
+after installation. No device, network or third-party packages needed.
+
+```sh
+p=examples/pupil_counts
+python -I -m os_photonics.pupil_records "$p/plan.json" "$p/calibration.json" "$p/frames.csv"
+python -I tests/pupil_records.py
+```
+
+Or use `pupil_records.audit(plan_path, calibration_path, counts_path)`.
+The report retains input byte digests, parsed plan, calibration and
+CSV records. It may contain private data. Keep originals offline.
+When accepted for analysis, replay via `pupil_joint.compare(**report["request"])`.
+This checks count compatibility only.
+
+1. Use the [calibration](../examples/pupil_counts/calibration.json)
+   format for both instruments, including names, first invalid codes
+   and settings in the joint model's units. Retain evidence for the
+   common spectrum, independent calibration acquisitions, detector
+   response bounds, illumination, clock and photon statistics.
+   Optional alignment and visibility belong at calibration top level.
+2. Before acquisition assign unique open and blocked IDs to each pair
+   in the [plan](../examples/pupil_counts/plan.json), with the same
+   setting, an integer science duration in ns and a positive integer
+   dark multiple. Pin the raw calibration file bytes with
+   `hashlib.sha256(Path(path).read_bytes()).hexdigest()`. The digest
+   detects changes against a retained plan. It cannot establish
+   authorization, chronology, independence or calibration accuracy.
+3. Preserve unsigned uncorrected T,C in the [CSV](../examples/pupil_counts/frames.csv).
+   Start and duration must match across ports, using one clock and
+   nonoverlapping integrations per instrument. Different instruments
+   may run concurrently. Equal recorded timestamps need independent
+   synchronization evidence. Use sat_T and sat_C false only if verified.
+   Keep related exposures in the same acquisition group. Groups must
+   not cross fit, held or calibration boundaries. Unknown backgrounds,
+   corrected analog levels or drifting spectral shape do not qualify.
+
+Malformed files or plans raise errors. Record defects block fitting
+with line numbers and unresolved status. Identical repeated counts
+with distinct timestamps may be genuine. Synthetic rounded means at
+2% outside yield [1.9714%,2.0288%], covering held main .5 and guard
+.01098. Adding 100000 to held guard T rejects with unchanged predictions.
+
+按上述命令离线读取计划、标定、原始计数。只检验计数模型。计划预先
+绑定标定文件字节摘要、独立遮光与科学帧 ID、设置、拟合或留出用途、
+整数纳秒曝光和正整数遮光倍数。两仪器使用同一时钟，每台仪器内曝光
+不可重叠，双路起始和时长相同。须另有同步、独立泊松计数、稳定暗场
+和固定谱形依据。保留未扣暗场的整数，确认未削顶才能填写 false。
+相关采集同组，禁止标定、拟合、留出间复用。报告保留原始字段和行号，
+可能含私有数据。摘要不能证明许可或独立性。结构错误抛异常，记录
+缺陷阻止拟合。合成 2% 带外功率得到 [1.9714%,2.0288%]，两项留出
+均覆盖。监测留出 T 增加十万后被拒，预测不变。
