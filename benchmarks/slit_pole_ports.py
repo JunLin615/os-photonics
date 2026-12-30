@@ -7,17 +7,25 @@ from os_photonics.slit_polar import lobatto
 from os_photonics.slit_pole_ports import solve as ports
 
 
-def annulus(radius,g,limits,L,n):
+def gradient(p):
+    return (.35+.12j)*(-1)**p
+
+
+def annulus(radius,g,limits,L,n,ramp=False):
     u,w = np.polynomial.legendre.leggauss(n)
     a,b = np.cos(np.deg2rad(limits))
     mu = (a+b+(a-b)*u)/2
     t = np.rad2deg(np.arccos(np.r_[mu,-mu]))
     ref = reference(532,radius,g,order=L,angles_deg=t)
-    return ref["amplitude"][:,0].reshape(2,n)@(w/2)
+    y = ref["amplitude"][:,0].reshape(2,n)
+    if ramp:
+        y *= np.array([1+gradient(p)*u+.11j*(3*u*u-1)/2 for p in (0,1)])
+    return y@(w/2)
 
 
-def challenge(export,annuli):
-    rng = np.random.default_rng(761261 if annuli else 761255)
+def challenge(export,annuli,ramp):
+    rng = np.random.default_rng(761265 if ramp else 761261 if annuli else 761255)
+    settings = [(1,4),(4,10)] if ramp else [(0,1),(1,4),(4,10)] if annuli else [1,-1]
     gain = 1+8e-6*np.exp(1.1j)
     labels = ("S1","S2")
     def frame(v,N):
@@ -44,13 +52,13 @@ def challenge(export,annuli):
             good = (abs(force-f0)<=1e-28 and abs((y-y0)*factor).max()<=1e-9
                     and abs(x-x0).max()<=1e-9)
             for N in (10**11,10**14):
-                for setting in ([(0,1),(1,4),(4,10)] if annuli else [1,-1]):
+                for setting in settings:
                     pilot = 1 if annuli else setting
                     signal = x
                     ready = good
                     if annuli:
-                        signal = annulus(radius,g,setting,16,24)
-                        ready = good and abs(signal-annulus(radius,g,setting,14,16)).max()<=1e-9
+                        signal = annulus(radius,g,setting,16,24,ramp)
+                        ready = good and abs(signal-annulus(radius,g,setting,14,16,ramp)).max()<=1e-9
                     pilots = [dict(angle_deg=t,**{
                         label:[frame(v,8e14/(8*n)) for v in weights[i,c]]
                         for c,label in enumerate(labels)}) for i,t in enumerate(angles)]
@@ -61,21 +69,30 @@ def challenge(export,annuli):
                                 irradiance_W_m2=1000,counter=[0,1],readings=rows,
                                 margin_N=1e-28,half_deg=.5,gain_radius=1e-5,order=8,
                                 amplitude_tail=bound["amplitude"],residual_margin=1e-10,
-                                pilots=pilots,edges=response["edges"],alpha=.05/(36 if annuli else 24),
+                                pilots=pilots,edges=response["edges"],alpha=.05/(36 if annuli and not ramp else 24),
                                 ideal_steps=True,stationary=True,independent_poisson=True,
                                 matched=True,flat_bins=True,field_margin=1.001e-9)
+                    if ramp:
+                        args.update(ramps={},annular_l1=[.31,.31])
                     for p,key in enumerate(("forward","backward")):
                         h = (.83+.04*p)*np.exp(1j*(.21-.35*p))
                         b = (.28+.02*p)*np.exp(1j*(.57+.83*p))
                         args[key] = dict(input=[pilot,0],blank=frame(b,N),
                                          pilot=frame(b+h*pilot,N),signal=frame(b+h*signal[p],N))
+                        if ramp:
+                            args["ramps"][key] = frame(b+h*gradient(p)/3,N)
                     if annuli:
                         args["annuli_deg"] = [setting,setting]
                     if export:
                         print(json.dumps(args))
                         return
-                    for mode in (("mean","point") if annuli else ("shared","separate","omit")):
+                    modes = ("mean","point") if annuli else ("shared","separate","omit")
+                    for mode in (("ignore","l1","moment") if ramp else modes):
                         case = deepcopy(args)
+                        if ramp and mode!="moment":
+                            del case["ramps"]
+                            if mode=="ignore":
+                                del case["annular_l1"]
                         if mode=="point":
                             del case["annuli_deg"]
                         if mode=="omit":
@@ -85,6 +102,9 @@ def challenge(export,annuli):
                                 for pair in case[key]["blank"]["counts"]:
                                     pair[:] = [sum(pair)//2]*2
                         result = ports(**case,shared_blank=mode!="separate")
+                        if mode=="moment":
+                            ready = ready and all(abs(complex(*d["center"])-gradient(p)/3)<=d["radius"]
+                                                  for p,d in enumerate(result["annular_moments"]))
                         recovered = result["force"].get("point_disks",result)
                         poles = [recovered[key] for key in ("forward","backward")]
                         tag = setting[1] if annuli else pilot
@@ -100,4 +120,5 @@ def challenge(export,annuli):
 
 
 if __name__=="__main__":
-    challenge("--export" in sys.argv,"--annuli" in sys.argv)
+    ramp = "--ramp" in sys.argv
+    challenge("--export" in sys.argv,ramp or "--annuli" in sys.argv,ramp)

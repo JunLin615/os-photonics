@@ -1,5 +1,5 @@
 """Recover absolute point-pole S1 disks from coherent solid-angle means."""
-from math import radians,sin,fsum,isfinite
+from math import radians,sin,fsum,isfinite,cos
 from .slit_anchors import _disk,infer,nodes
 from .slit_response_matrix import _operator,_left
 from .complex_gain import _real
@@ -19,8 +19,32 @@ def _mean(order,limits,sign):
     return [sign**m*(term(1+m)+term(1-m))/(2*term(1)) for m in range(order+1)]
 
 
-def solve(*,annuli_deg,forward,backward,**scan):
-    """Absolute S1 means on known uniform annuli, visible fields in scan units."""
+def _response(order,limits,sign,radius,moment):
+    row = _mean(order,limits,sign)
+    if _real(radius)<0:
+        raise ValueError("require nonnegative L1 response mismatch")
+    # mu = center + d*u. T_m derivatives have sup bounds m² and
+    # m²(m²-1)/3. The response perturbation integrates to zero.
+    a,b = [cos(radians(t)) for t in limits]
+    x,d = (a+b)/2,(a-b)/2
+    errors = [radius*d*m*m for m in range(order+1)]
+    if moment is not None:
+        value,e = _disk(moment)
+        if abs(value)>radius+e:
+            return None
+        u,v = 0.,1.
+        for m in range(1,order+1):
+            slope = sign**m*d*m*v
+            cost = abs(slope)*e+radius*d*d*m*m*(m*m-1)/6
+            if cost<errors[m]:
+                row[m] += value*slope
+                errors[m] = cost
+            u,v = v,2*x*v-u
+    return row,errors
+
+
+def solve(*,annuli_deg,forward,backward,annular_l1=(0.,0.),annular_moments=(None,None),**scan):
+    """Absolute S1 on normalized annular receivers, visible fields in scan units."""
     f,b = annuli_deg
     order = scan["order"]
     nodes(order)
@@ -40,7 +64,15 @@ def solve(*,annuli_deg,forward,backward,**scan):
             raise ValueError("unmatched pixel centers")
         model = model["S1"]
     B,info = _operator(angles,half,0.,order,**model)
-    B.extend([_mean(order,f,1),_mean(order,b,-1)])
+    if len(annular_l1)!=2 or len(annular_moments)!=2:
+        raise ValueError("require two annular calibration records")
+    pole_errors = []
+    for j,(limits,sign) in enumerate(((f,1),(b,-1))):
+        pair = _response(order,limits,sign,annular_l1[j],annular_moments[j])
+        if pair is None:
+            return dict(status="incompatible",reason="annular moment outside L1 bound")
+        B.append(pair[0])
+        pole_errors.append(pair[1])
     modes = range(order+1)
     if len(B)<len(modes):
         return dict(status="unresolved",reason="insufficient angular samples")
@@ -49,8 +81,10 @@ def solve(*,annuli_deg,forward,backward,**scan):
         return dict(status="unresolved",reason="singular annular response")
     defect = max(sum(abs((i==j)-sum(x*y for x,y in zip(w,col)))
                      for j,col in enumerate(zip(*B))) for i,w in enumerate(D))
-    norm = max(sum(map(abs,w[:-2])) for w in D)
-    contraction = defect+norm*fsum(info["mode_errors"])
+    err = [info["mode_errors"]]+pole_errors
+    factors = [fsum(row) for row in err]
+    contraction = defect+max(sum(map(abs,w[:-2]))*factors[0]+
+                             fsum(abs(x)*r for x,r in zip(w[-2:],factors[1:])) for w in D)
     if not isfinite(contraction) or contraction>=1:
         return dict(status="unresolved",reason="unstable annular inverse")
     data = [_disk(row["S1"]) for row in rows]
@@ -58,17 +92,17 @@ def solve(*,annuli_deg,forward,backward,**scan):
     y = [v for v,r in data+poles]
     c = [sum(w*v for w,v in zip(row,y)) for row in D]
     noise = [(1+gain)*r+tail*info["mass_bound"] for v,r in data]
-    ends = [r+tail for v,r in poles]
+    ends = [r+tail*(1+t) for (v,r),t in zip(poles,annular_l1)]
     def budget(w,e):
         return fsum(abs(u)*r for u,r in zip(w,e))+gain*abs(sum(u*v for u,v in zip(w[:-2],y)))
     cap = max(abs(v)+budget(w,noise+ends) for v,w in zip(c,D))/(1-contraction)
-    err = info["mode_errors"]
-    variation = fsum(err)*cap
+    variation = [r*cap for r in factors]
     for _ in range(16):
-        e = [r+variation for r in noise]+ends
+        e = [r+variation[0] for r in noise]+[r+t for r,t in zip(ends,variation[1:])]
         dc = [budget(w,e)+defect*cap for w in D]
-        update = fsum(r*min(cap,abs(v)+d) for r,v,d in zip(err,c,dc))
-        if update>=variation:
+        update = [min(old,fsum(r*min(cap,abs(v)+d) for r,v,d in zip(row,c,dc)))
+                  for row,old in zip(err,variation)]
+        if update==variation:
             break
         variation = update
     absolute = {}
