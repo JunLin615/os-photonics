@@ -203,3 +203,33 @@ for bad in (dict(blank,independent_dark_free=True),dict(blank,stable_background=
     except ValueError:
         continue
     raise AssertionError("unsafe background declaration")
+
+
+# One synthetic stable optical setting. Inspect cumulative totals repeatedly.
+def stream(k,m):
+    frame = dict(monitor,count=k,reference_count=m-k,unit_ratio=[1,1],
+                 constant_mark_stream=True)
+    return family([frame])["rows"][0]["fraction"]
+
+
+trace = [stream(k,3*k) for k in (10,100,1000)]
+assert all(r[0]<.5<r[1] for r in trace)
+assert trace[0][1]==1 and .74962<trace[1][1]<.74963 and .57634<trace[2][1]<.57635
+print("Sequential throughput",trace)
+# Exact first-crossing recursion over all channel-label paths up to 24 events.
+for true in (.2,.6,1.):
+    p = true/(1+true)
+    live = [1.]
+    for m in range(1,25):
+        nxt = [0.]*(m+1)
+        for k,mass in enumerate(live):
+            nxt[k] += mass*(1-p)
+            nxt[k+1] += mass*p
+        for k in range(m+1):
+            interval = stream(k,m)
+            if not interval or not interval[0]<=true<=interval[1]:
+                # Exact uniform mixture must also reject at every exclusion.
+                assert (m+1)*math.comb(m,k)*p**k*(1-p)**(m-k)<=.05+1e-12
+                nxt[k] = 0.
+        live = nxt
+    assert .95<=sum(live)<1
