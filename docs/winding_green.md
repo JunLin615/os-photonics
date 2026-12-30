@@ -1360,3 +1360,55 @@ does not enter any fit.
 移动预算，两个留出投影的定表外界均保留符号但整体落在参考值 1%
 范围之外。原联合 0/4 不改判。构表舍入、光学积分真误差和实际仪器
 性能不在这些界内。
+
+### Keep the optical position inside a cell / 保留格内光学位置
+
+Use the same inscribed.jsonl, Physics checkout and installation as above
+with NumPy. Registration [8232832490](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8232832490).
+
+```sh
+python -I tests/ring_heat.py
+PYTHONPATH=$PHYSICS python examples/heat_rings.py < inscribed.jsonl > rings.jsonl
+```
+
+Pass ring-major points_m and integrated power_W to
+`os_photonics.ring_heat.reduce_rings` with azimuth (odd samples per
+ring), count (new samples per ring) and method. Every block starts at
+its own zero and spans one turn without repeating its endpoint. The
+fourier rule evaluates the odd periodic interpolant at equally spaced
+angles. For a difference d in turns its weights are sinc(Nd)/sinc(d)
+with normalized sinc and N input angles. The nearest control takes
+the closest original samples. Both scale by N/count then restore total
+watts globally. Inspect raw_W before normalization. Nonpositive total
+or any negative resampled power returns unresolved. No clipping.
+Check the geometry separately, especially for irregular input. A
+trigonometric interpolant can overshoot and thinning can alias modes.
+
+The study changes the source representation. It keeps the optical
+points inside the sphere for all thermal integrals and compares
+trilinear deposits on **all** grid centers against the complete
+53-angle rule for the movement check. This differs from changing
+powers among the original inscribed boxes. Even the successful
+reductions deposit about 0.66–2.20 pW on centers outside the sphere.
+The grid is a mapping diagnostic only. None of these tests measures
+temperature accuracy after replacing the points by those centers.
+
+| Rule | Joint coverage of x,z on 8,12 | Largest gate discrepancy K including tails | Held 121 and 211 within 1% |
+|---|---|---|---|
+| nearest 9,17,27 | 0/12 | 4.54e−8 (upper rounding) | 0/6 |
+| fourier 9 | 0/4 | 7.01e−13 | 2/2 |
+| fourier 17 | 4/4 | 7.58e−18 | 2/2 |
+| fourier 27 | 4/4 | 3.95e−21 | 2/2 |
+
+The nine-angle Fourier rule misses normalized training by up to
+1.02e−7 against 1e−9 and exceeds both twelve-cell movement limits.
+The held modes and gates use point powers and do not depend on grid
+size. No fit uses the held values. These comparisons to a synthetic
+numerical reference give neither an inverse uniqueness result nor
+an optical quadrature error bound.
+
+按圆环顺序输入等角点，每点为积分瓦数。傅里叶方法同时插值位置和
+功率，按全体总量重新归一。负功率返回未决。17 和 27 点时保留点源
+位置可重现原十四窗与两个留出投影。9 点虽能满足窗读数，归一训练
+仍失败。三线性沉积检查全网格，含球外中心。不能据此认定格中心
+温度或原内接盒模型通过，原联合 0/4 保留。
