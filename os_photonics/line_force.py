@@ -24,7 +24,7 @@ def prepare(*, radius_nm, models, lines, bits=224):
 
 
 def integrated_pilot(*, counts, photons, pilot_counts, pilot_photons, alpha, differential_rad,
-                     timing):
+                     timing, backgrounds=None):
     """Recover constant unit line phasors with a drifting readout reference.
 
     Both quadratures must share the normalized weights within each exposure.
@@ -40,8 +40,18 @@ def integrated_pilot(*, counts, photons, pilot_counts, pilot_photons, alpha, dif
                for x in (rate, distance, differential_rad)):
         raise ValueError("require finite nonnegative drift and weight mismatch bounds")
     mismatch = min(2., rate*distance+differential_rad)
-    signal = infer(counts=counts, photons=photons, alpha=alpha/2)
-    monitor = infer(counts=pilot_counts, photons=pilot_photons, alpha=alpha/2)
+    if backgrounds is None:
+        signal = infer(counts=counts, photons=photons, alpha=alpha/2)
+        monitor = infer(counts=pilot_counts, photons=pilot_photons, alpha=alpha/2)
+    else:
+        from .quadrature_dark import infer as corrected
+        if set(backgrounds) != {"signal", "pilot"}:
+            raise ValueError("supply shuttered counts for signal and pilot")
+        signal = corrected(counts=counts, photons=photons, alpha=alpha/2, **backgrounds["signal"])
+        monitor = corrected(counts=pilot_counts, photons=pilot_photons, alpha=alpha/2,
+                            **backgrounds["pilot"])
+        if signal["status"] != "outer_bound" or monitor["status"] != "outer_bound":
+            return dict(status="incompatible")
     centers, errors = [], []
     for z, e, a, r in zip(signal["centers"], signal["errors"],
                           monitor["centers"], monitor["errors"]):
@@ -62,6 +72,7 @@ def integrated_pilot(*, counts, photons, pilot_counts, pilot_photons, alpha, dif
 
 def replay(*, basis, source, kind, power, phase, alpha, floor_N, bits=224, unit_projection=False):
     """One risk budget per acquisition. Keep the originating request with the result."""
+    use_blanks = "backgrounds" in phase
     if (kind not in ("synthetic", "measured") or not isinstance(source, str) or not source.strip()
             or type(bits) is not int or not 96 <= bits <= 512 or not 1e-12 <= alpha < 1
             or len(basis) != 2 or any(len(y) != len(power["counts"]) for y in basis)
@@ -69,14 +80,19 @@ def replay(*, basis, source, kind, power, phase, alpha, floor_N, bits=224, unit_
             or type(unit_projection) is not bool
             or (phase.get("synchronous") is not True if "timing" not in phase else
                 "synchronous" in phase or phase["timing"] is None)
+            or phase.get("equal_dark") is not (False if use_blanks else True)
             or not all(phase.get(k) is True for k in ("unit", "matched_phase",
-                                                   "balanced", "poisson", "unsaturated", "equal_dark"))):
+                                                   "balanced", "poisson", "unsaturated"))):
         raise ValueError("require aligned calibrated line observations")
     data = {k: phase[k] for k in ("counts", "photons", "pilot_counts", "pilot_photons",
                                   "differential_rad")}
     out = dict(source=source, kind=kind, alpha=alpha)
     timing = phase.get("timing")
     integrated = isinstance(timing, dict) and "weight_distance_s" in timing
+    if use_blanks:
+        if not integrated or not isinstance(phase["backgrounds"], dict):
+            raise ValueError("use shuttered quadratures with integrated pilot timing")
+        data["backgrounds"] = phase["backgrounds"]
     recover = integrated_pilot if integrated else pilot
     angles = recover(**data, alpha=alpha/2, timing=timing)
     if angles["status"] != "outer_bound":

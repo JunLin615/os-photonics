@@ -998,3 +998,36 @@ two mismatched pilots makes all 1280 of those comparisons incompatible.
 以两组归一化时间权重的最小平均搬移距离上界限制导频失配。
 合成共窗信号对 89/11 导频高档判定 85 和 91/160，误用完全匹配
 则全不相容。50/50 导频即使给出正确失配界也全未决。
+
+### Shuttered phase channels / 相位通道独立暗帧
+
+For integrated pilot timing, switch phase.equal_dark to false and
+supply phase.backgrounds with two entries named signal and pilot.
+Each entry needs dark_counts in the same row and column order as its
+light counts, dark_duration_ratio (shutter time divided by light time),
+stable_dark=true and efficiency_error in [0,1). The dark **rates**
+must be stable across these exposures but can differ by channel.
+The balanced optical model requires known photons N per quadrature
+and a unit instantaneous phasor before averaging. In the two channels
+of a pair the light means are N(1±x) times separate gains within
+1±efficiency_error plus the respective dark means. Here x is the real
+or negative imaginary part of the average phasor.
+
+Use both tails of all light and dark Poisson means in the existing
+phase risk allocation. Subtract the scaled dark intervals, divide by
+the possible gains and intersect both estimates of x. The resulting
+rectangle supplies a disk for the integrated pilot division. This
+uses floating point confidence endpoints, with no extra allowance
+for uncertain shutter duration or unmodeled detector nonlinearity.
+
+Run `python -I benchmarks/line_bias.py` for the
+[synthetic test](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8232936479).
+For channel errors of ±0.2%, a tenfold shutter duration and 2 ms pilot
+mismatch, high decisions are 85/86 per 160 by shift. Widening the
+efficiency uncertainty to 1% gives 73/77. Both retain 32 per 160 low
+decisions and cover every pair of phase components and forces.
+Ignoring both effects makes all 640 frames incompatible.
+
+相位信号与导频各提供四通道暗帧，假定各自暗率稳定，用时长比换算，
+再按独立效率范围约束同一正交分量。合成 0.2% 和 1% 校准界均覆盖，
+误用等暗且无效率偏差时 640 帧全不相容。实际曝光时长须另行校准。
