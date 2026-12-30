@@ -943,3 +943,41 @@ drift gives an upper endpoint of 11.42 µW, missing 12.81 µW. Both
 未知增益 1.03 的合成交换仅稳定 10¹² 计数例判正。反向漂移上界
 40 ppm 时区间跨零。忽略漂移后上界 11.42 µW，漏掉参考 12.81 µW。
 两组 10¹⁰ 均未判号。
+
+### Passive attenuation at fixed difference / 固定差分下的被动衰减
+
+```sh
+python -I tests/pupil_contrast.py
+python benchmarks/pupil_attenuation.py
+python benchmarks/pupil_attenuation.py --design | python -I -m os_photonics.pupil_attenuation
+```
+
+pupil_attenuation.design takes the same inputs as match and an
+optional normalized throughput floor (default zero). At each knot
+or outside component set the sum S=max(floor,|d|) at the fixed
+matched difference d. The ideal complementary channel weights
+are (S±d)/2. This is the smallest passive sum at the knots.
+Interpolate the weights separately, multiply by the calibrated
+detector efficiency, and apply visibility to the difference
+only. Do not use d as a contrast with unchanged total efficiency.
+The module reports rational per-state photon totals and intervals
+for arbitrary nonnegative unit-sum powers. A zero lower endpoint
+admits darkness and requires more evidence for the swap reader.
+
+输入与 match 相同，可加归一化总响应下限 floor，默认零。匹配差分 d
+不变，逐结点或带外分量取总量 S=max(floor,|d|)，理想两路权重为
+(S±d)/2。这是结点上满足非负性的最小总量。分别插值两个权重并乘
+标定效率，可见度仅作用于差分。不能在保持总效率不变时把 d 当成
+对比度。输出各态精确光子总量和任意归一化功率的包络。下界为零时
+尚不能排除暗态，交换读出需要另给依据。
+
+In the [synthetic comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227829601)
+the attenuator retains 2.809% of the nominal detected flux. Each
+incident budget is unchanged between designs. At 10¹² both
+attenuated cases resolve positive signs with the full power-set
+bounds, but widths exceed .1 mW. Only the stable unattenuated
+case passes all gates (1/12). Supplying the true photon total
+would give 3/12, a diagnostic using unavailable information.
+合成对照固定入射预算，衰减后探测总量保留 2.809%。10¹² 档两个衰减例
+能判正但宽度超限。仅稳定且未衰减的一例完整通过（1/12）。代入真实
+光子总量可到 3/12，仅作诊断。
