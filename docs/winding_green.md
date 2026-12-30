@@ -1205,3 +1205,25 @@ the discrepancy, which becomes the actual candidate budget.
 原负端在不到 2.59e−13 K 就可强反号，原正端需要超过 3.26e−11 K。
 仍采用 1e−12 K 判定上一节结果。这仅是同一合成算例的定向分析，
 不包含仪器误差或构表舍入。
+
+### One extra measurement / 单条补充读数
+
+Run `python examples/heat_single.py < inscribed.jsonl` (registration
+8232413271). Add only the fifth region from heat_wings.boxes, at
+the cold end on one lateral wing, with the same x,y exchange for
+211. Try a single extra reading at each of the three existing start
+times with the original width .008. For the old 211 opposite witness,
+the extra reading disagrees by 1.427e−10, 1.407e−10 or 1.129e−10 K
+respectively (rounded up with 40-term tails). All exceed 1e−12 K.
+
+After reoptimizing the independent profiles, every one-reading
+choice still admits a 211 reversal of about +1.26021e−11 K. The other
+seven endpoints keep their sign in each test. The recalculated
+alternatives match the thirteenth reading and the original twelve
+within budget. Each has its own source distribution. First trials
+missed movement 23 times and training once before retrying under
+tighter search limits. Maximum bracket width is below 1.43e−17 K.
+
+单次补测可排除旧见证，重新分配后每个起点仍有反号解。各自允许
+不同分配，不能推出三个新读数同时允许反号。旧失败保留，十二格
+仅三项排除。仅合成定表且已知难例，未作新的盲测。
