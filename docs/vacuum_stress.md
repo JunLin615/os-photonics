@@ -375,3 +375,6 @@ the accuracy of the fitted constant term against the continuum.
 1e−25 N 读数误差后同向项仍通过，45° 留出残差也都在 1e−24 N 内。
 四角采样存在更高阶混叠，误差盒未包括角度误差与模型偏差。不能从
 留出结果推断固定偏差本身足够小。
+
+For the continuous reference see [graded multipole tails](radial_tail.md).
+连续参考另见[渐变球多极尾界](radial_tail.md)。
