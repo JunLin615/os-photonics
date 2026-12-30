@@ -51,3 +51,9 @@ def solve(*, readings_K, errors_K, interval_s, clock_radius=None):
                 nominal_s=[_seconds(lo, step), _seconds(hi, step)],
                 lifetime_s=None if clock is None else
                 [_seconds(lo, step*(1-clock)), _seconds(hi, step*(1+clock))])
+
+
+if __name__ == "__main__":
+    import json
+    import sys
+    print(json.dumps(solve(**json.load(sys.stdin)), allow_nan=False))
