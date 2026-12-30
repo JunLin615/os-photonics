@@ -1865,3 +1865,14 @@ assert read_transfer(response,[.25,.25])["status"]=="unresolved"
 assert read_transfer(response,[.25,.26])["reason"]=="outside_transfer"
 extremes = read_transfer(response,[0,.25],2)["ranges"][0]["cost_W"]
 assert abs(extremes[0]+3e-9)<1e-20 and abs(extremes[1]-1e-9)<1e-20
+
+illumination = solve({"task":"examples"})["linefocus"]
+odd_heat = []
+for pol in ("TE","TM"):
+    device = dict(illumination["device"],polarization=pol,indices=[[[1.25,.05]]])
+    reverse = [dict(range_deg=[-45,45],amplitude=[-1,0])]
+    response = solve(dict(illumination,device=device,opposed_pupil=reverse))["result"]
+    assert abs(response["backward_in_W"]-.0005)<1e-16
+    odd_heat.append(response["absorbed_W"])
+assert odd_heat[0]<1e-25 and 4.47e-6<odd_heat[1]<4.49e-6
+print("Odd pupil absorption W",odd_heat)
