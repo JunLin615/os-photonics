@@ -65,3 +65,35 @@ These sampled results do not establish a minimum or monotonicity.
 重复，须检查加密。全宽 30 µm 时仅 1/18 同时达标，该例中心偏移
 5 µm 后信号从 0.72225 降至 0.68305。后三档各 10/18 同时达标，
 未证明单调性或连续区间保证。
+
+## Continuous displacement / 连续偏移
+
+Run `python benchmarks/escape_offset.py` for the
+[registered common-center test](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8236775266).
+Use correlations to separate the folded weights from window placement.
+For fixed width, offset_model returns a function of center and a bound
+on the absolute second derivative. Each sinusoid contributes at most
+its amplitude times its squared angular frequency. For a cell of length
+h, subtract h²/8 times the resulting bound from the smaller endpoint
+margin. Apply the same center to all lines before evaluating margins.
+Nonnegative powers and a positive signal permit cross multiplication
+of the share limit. Search outward from zero on both sides, subdividing
+uncertain cells without assuming monotonicity.
+
+For the 500 µm glass and 5 µm waist, both grids give the following
+symmetric offset radii. Direct 64-node spatial quadrature confirms all
+four below-limit probes to within 1e−10 per line.
+
+| Width (µm) | Covered radius (nm) | Failing center (nm) | Mean signal there |
+|---|---|---|---|
+|28|1645.5078125|−1646.1181640625|0.69999785|
+|30|3767.08984375|−3767.7001953125|0.69999912|
+|32|5000|untested beyond| |
+
+These interpolation bounds concern discrete angular sums only and omit
+roundoff. No claim applies to continuous angular discretization error.
+
+各色共用中心，以二阶导数界控制偏移插值余项。对 30 µm 窗口，
+两档网格均覆盖 ±3767.08984375 nm，直接积分在 −3767.7001953125 nm
+低于信号门槛。32 µm 留出覆盖整个 ±5 µm 区间。未计浮点舍入和
+角谱离散误差。

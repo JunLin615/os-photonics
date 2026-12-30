@@ -36,14 +36,12 @@ def integrate(*, wavelength_nm, v, amplitudes, center_nm, width_nm, order):
     return float(flux)
 
 
-def windows(*, wavelength_nm, dv, amplitudes, centers_nm, widths_nm):
-    """Analytic slit integrals of a finite uniformly spaced angular sum."""
+def correlations(*, wavelength_nm, dv, amplitudes):
+    """Return positive spatial frequencies (including zero) and folded flux weights."""
     f = np.asarray(amplitudes, complex)
-    c, w = np.asarray(centers_nm, float), np.asarray(widths_nm, float)
     if (not 0 < wavelength_nm < np.inf or not 0 < dv < 2
             or f.ndim != 2 or not len(f) or f.shape[1] != 4 or not np.isfinite(f).all()
-            or (len(f)-1)*dv >= 2 or c.ndim != 1 or not len(c) or w.shape != c.shape
-            or not np.isfinite(c).all() or not np.all((w > 0) & (w < np.inf))):
+            or (len(f)-1)*dv >= 2):
         raise ValueError("invalid uniform spectrum or window list")
     # Zero padding separates all linear lags. Negative lags contribute
     # their conjugates to the real part of the normal Poynting vector.
@@ -53,8 +51,40 @@ def windows(*, wavelength_nm, dv, amplitudes, centers_nm, widths_nm):
     weights = corr[:n].copy()
     weights[1:] += corr[:n:-1].conj()
     freq = np.arange(n)*(dv/wavelength_nm)
+    return freq, weights
+
+
+def windows(*, wavelength_nm, dv, amplitudes, centers_nm, widths_nm):
+    """Analytic slit integrals of a finite uniformly spaced angular sum."""
+    c, w = np.asarray(centers_nm, float), np.asarray(widths_nm, float)
+    if (c.ndim != 1 or not len(c) or w.shape != c.shape
+            or not np.isfinite(c).all() or not np.all((w > 0) & (w < np.inf))):
+        raise ValueError("invalid window list")
+    freq, weights = correlations(wavelength_nm=wavelength_nm, dv=dv, amplitudes=amplitudes)
     result = np.array([width*(weights@(np.sinc(freq*width) *
                       np.exp(2j*np.pi*freq*center))).real for center, width in zip(c, w)])
     if not np.isfinite(result).all():
         raise ArithmeticError("unresolved angular sum")
     return result
+
+
+def offset_model(*, freq, weights, width_nm):
+    """Return flux(center_nm) and a global absolute second derivative bound per nm²."""
+    freq, weights = np.asarray(freq, float), np.asarray(weights, complex)
+    if (freq.ndim != 1 or not len(freq) or weights.shape != freq.shape
+            or not np.isfinite(freq).all() or not np.isfinite(weights).all()
+            or not 0 < width_nm < np.inf):
+        raise ValueError("invalid correlation or width")
+    omega = 2*np.pi*freq
+    coeff = width_nm*np.sinc(freq*width_nm)*weights
+    curvature = float(abs(coeff)@(omega**2))
+    if not np.isfinite(curvature):
+        raise ArithmeticError("unresolved curvature")
+
+    def flux(center_nm):
+        value = float((coeff@np.exp(1j*omega*center_nm)).real)
+        if not np.isfinite(value):
+            raise ArithmeticError("unresolved flux")
+        return value
+
+    return flux, curvature

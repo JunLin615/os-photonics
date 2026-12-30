@@ -27,3 +27,11 @@ for n in (1, 2, 7):
                             centers_nm=[123, -700], widths_nm=[2000, 532/.11])
     assert abs(first-flux(v, f)) < 1e-8
     assert abs(period-532/.11*sum(np.arange(n)**2+2)) < 1e-8
+
+from os_photonics.slit_flux import correlations, offset_model
+
+freq, weights = correlations(wavelength_nm=532, dv=.11, amplitudes=f)
+g, curvature = offset_model(freq=freq, weights=weights, width_nm=2000)
+assert abs(g(123)-first) < 1e-9
+for h in (3, 30, 300):
+    assert abs((g(123-h)+g(123+h))/2-g(123)) <= curvature*h*h/2
