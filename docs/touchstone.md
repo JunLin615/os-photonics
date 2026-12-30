@@ -79,7 +79,7 @@ incident columns and increasing vacuum wavelength in nm. Exact rational
 frequency strings in Hz determine matches. No extrapolation or filling.
 
 Omit links for import only. Otherwise use globally distinct names and
-explicit frequency-independent reciprocal connections as in
+explicit reciprocal connections (fixed through or [slab](slab_path.md)) as in
 [circuit](circuit.md). The optional complex incident array follows
 external component order, defaulting to unit first-channel excitation.
 Each sample retains the circuit's own conditioning, power diagnostics,
@@ -97,6 +97,6 @@ prints errors to stderr with nonzero exit.
 一整行，频率严格递增。选项必须完整，支持 Hz 到 GHz、RI、MA 与
 DB，角度用度。正时间指数输入取共轭，输出负时间指数，矩阵行出列入，
 按真空波长递增。按有理频率精确匹配，缺点不插值。省略 links 仅导入。
-连接时用全局唯一通道名及显式的、与频率无关的互易连接。逐点查看
+连接时用全局唯一通道名及显式互易连接（固定值或平板导模）。逐点查看
 无源性、功率和病态诊断，未估计测量误差。关键字块、噪声数据、非 S
 参数、缺失选项和不同参考电阻直接级联等均不支持，命令行非零退出。

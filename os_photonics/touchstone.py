@@ -9,6 +9,7 @@ import re
 import sys
 
 from . import solve as kernel
+from .slab_path import solve as slab_path
 
 _UNITS = {"HZ": 1, "KHZ": 10**3, "MHZ": 10**6, "GHZ": 10**9}
 _NUMBER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
@@ -111,8 +112,9 @@ def solve(*, components, links=None, incident=None):
         raise ValueError("provide connections or omit links for import only")
     if len({t["reference_ohm"] for t in tables}) != 1:
         raise Unsupported("different reference resistances require explicit renormalization")
-    if any(set(link) != {"channels", "through", "source"} for link in links):
-        raise Unsupported("supply channels, through and source per frequency-independent connection")
+    if any(set(link) not in ({"channels", "through", "source"}, {"channels", "slab", "source"})
+           for link in links):
+        raise Unsupported("supply channels, source and either through or slab per connection")
     by_hz = [{r["frequency_Hz"]: r for r in t["samples"]} for t in tables]
     requests, missing, frequencies = [], [], []
     for hz in sorted(set().union(*by_hz), key=Fraction, reverse=True):
@@ -123,17 +125,38 @@ def solve(*, components, links=None, incident=None):
         blocks = [dict(source=t["source"], channels=t["channels"],
                        reference_planes_nm=t["reference_planes_nm"], S=rows[hz]["S"])
                   for t, rows in zip(tables, by_hz)]
-        req = dict(task="circuit", components=blocks, links=links, wavelength_nm=by_hz[0][hz]["wavelength_nm"])
+        req = dict(task="circuit", components=blocks, links=list(links), wavelength_nm=by_hz[0][hz]["wavelength_nm"])
         if incident is not None:
             req["incident"] = incident
         requests.append(req)
         frequencies.append(hz)
-    records = kernel(requests) if requests else []
-    samples = [dict(frequency_Hz=hz, **r["result"]) for hz, r in zip(frequencies, records)]
+    paths = []
+    missing_modes = [[] for req in requests]
+    for j, link in enumerate(links):
+        if "slab" not in link or not requests:
+            continue
+        path = slab_path(wavelengths_nm=[req["wavelength_nm"] for req in requests], **link["slab"])
+        paths.append(dict(link_index=j, source=link["source"], channels=link["channels"], **path))
+        for i, row in enumerate(path["samples"]):
+            if row["through"] is None:
+                missing_modes[i].append(dict(link_index=j, reason=row["status"]))
+            else:
+                requests[i]["links"][j] = dict(channels=link["channels"], source=link["source"],
+                                               through=row["through"])
+    valid = [req for req, errors in zip(requests, missing_modes) if not errors]
+    records = iter(kernel(valid) if valid else [])
+    samples = []
+    for hz, req, errors in zip(frequencies, requests, missing_modes):
+        if errors:
+            row = dict(status="unavailable_mode", wavelength_nm=req["wavelength_nm"], S=None,
+                       missing_modes=errors)
+        else:
+            row = next(records)["result"]
+        samples.append(dict(frequency_Hz=hz, **row))
     solved = sum(r["status"] == "solved" for r in samples)
     status = ("uncovered" if not samples else "unresolved" if not solved else
               "partial" if missing or solved < len(samples) else "solved")
-    return dict(status=status, tables=tables, samples=samples, uncovered=missing, solved=solved)
+    return dict(status=status, tables=tables, samples=samples, uncovered=missing, solved=solved, paths=paths)
 
 
 def main():

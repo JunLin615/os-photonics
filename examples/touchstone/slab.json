@@ -1,0 +1,12 @@
+{
+  "components": [
+    {"source": "synthetic input", "kind": "synthetic", "channels": ["L", "a"],
+     "reference_planes_nm": [0, 2000], "phase": "exp(-iwt)", "basis": "orthogonal_power_waves"},
+    {"source": "synthetic filter", "kind": "synthetic", "channels": ["b", "R"],
+     "reference_planes_nm": [12000, 15000], "phase": "exp(+iwt)", "basis": "orthogonal_power_waves"}
+  ],
+  "links": [{"source": "synthetic matched TE0 guide", "channels": ["a", "b"],
+    "slab": {"n_core": 2, "n_clad": 1.45, "thickness_nm": 500, "polarization": "TE",
+             "order": 0, "length_nm": 10000, "alpha_power_m_inv": 100}}],
+  "incident": [[1, 0], [0, 0]]
+}
