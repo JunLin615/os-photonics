@@ -15,7 +15,7 @@ def states(*, squared_norm):
     return np.vstack([basis*np.sqrt(squared_norm), pairs])
 
 
-def recover(*, squared_norm, readings, errors):
+def recover(*, squared_norm, readings, errors, repeat=None):
     """Return matrix and a row-sum operator error including coefficient rounding."""
     import numpy as np
     if (len(readings) != 16 or len(errors) != 16 or not 0 < squared_norm < np.inf
@@ -24,11 +24,21 @@ def recover(*, squared_norm, readings, errors):
     power = Fraction(squared_norm)
     y = [Fraction(v)/power for v in readings]
     e = [Fraction(v)/power for v in errors]
+    bias = radius = Fraction(0)
+    if repeat is not None:
+        ratio, value, error = map(Fraction, repeat)
+        if not 0 <= ratio < 1 or error < 0:
+            raise ValueError("expected [power ratio below one, reading, absolute error]")
+        bias = (value-ratio*Fraction(readings[0]))/(1-ratio)
+        radius = (error+ratio*Fraction(errors[0]))/(1-ratio)
     matrix = np.zeros((4, 4), complex)
     budget = [Fraction(0)]*4
     for i in range(4):
-        matrix[i, i] = float(y[i])
-        budget[i] = e[i]+abs(Fraction(matrix[i, i].real)-y[i])
+        # Shared bias shifts the diagonal only. Paired differences
+        # cancel it before any floating-point rounding.
+        diagonal = y[i]-bias/power
+        matrix[i, i] = float(diagonal)
+        budget[i] = e[i]+radius/power+abs(Fraction(matrix[i, i].real)-diagonal)
     for k, (i, j) in enumerate(combinations(range(4), 2)):
         r = 4+2*k
         mean = (y[i]+y[j])/2
@@ -46,4 +56,7 @@ def recover(*, squared_norm, readings, errors):
         limit = nextafter(limit, float("inf"))
     if not isfinite(limit):
         raise ArithmeticError("nonfinite operator budget")
-    return dict(matrix=matrix, operator_error=limit)
+    result = dict(matrix=matrix, operator_error=limit)
+    if repeat is not None:
+        result["bias_interval"] = [str(bias-radius), str(bias+radius)]
+    return result

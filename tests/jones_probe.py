@@ -15,3 +15,13 @@ assert exact["operator_error"] == 0
 for errors in ([0]*15, [-1]*16, [np.inf]*16):
     with np.testing.assert_raises(ValueError):
         recover(squared_norm=2, readings=readings, errors=errors)
+
+for ratio in (0, .25, .5, .875):
+    repeat = [ratio, 2*ratio+32, 0]
+    out = recover(squared_norm=2, readings=[34]*16, errors=[0]*16, repeat=repeat)
+    assert out["bias_interval"] == ["32", "32"]
+    assert out["operator_error"] == 0
+    np.testing.assert_array_equal(out["matrix"], np.eye(4))
+for repeat in ([1, 3, 0], [-1, 3, 0], [.25, 3, -1]):
+    with np.testing.assert_raises(ValueError):
+        recover(squared_norm=2, readings=[34]*16, errors=[0]*16, repeat=repeat)
