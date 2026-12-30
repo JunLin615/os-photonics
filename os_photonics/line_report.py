@@ -3,10 +3,11 @@ import json
 import sys
 
 
-def _compare(*, frame, basis, bits, limits, nominal_counts, mixing, bias, spectra):
+def _compare(*, frame, basis, bits, limits, nominal_counts, mixing, bias, spectra, independent_poisson=False):
     from fractions import Fraction
     from flint import ctx
     from .line_witness import certify
+    from .line_likelihood import paired_test
     from .radial_enclosure import _real
     from .split_exposure import fit, shared
 
@@ -50,7 +51,14 @@ def _compare(*, frame, basis, bits, limits, nominal_counts, mixing, bias, spectr
     calibration = shared(channels=[frame[k] for k in ("linear", "quadratic", "cubic")],
                          red_pairs=list(zip(*fractions)), alpha=frame["alpha"],
                          nominal_counts=nominal_counts)
+    likelihood = None
+    if type(independent_poisson) is not bool:
+        raise ValueError("require an explicit Boolean independence declaration")
+    if independent_poisson and calibration["status"] == "compatible":
+        likelihood = paired_test(channels=[frame[k] for k in ("linear", "quadratic", "cubic")],
+                                 paired=calibration, risk=frame["alpha"], repetitions=[1, 2, 4, 16])
     return dict(status="reversal" if flipped else "not_demonstrated", shared_calibration=calibration,
+                fixed_pair_likelihood=likelihood,
                 reversed_profiles=flipped, candidates=results)
 
 

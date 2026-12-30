@@ -133,6 +133,7 @@
   },
   "instrument_floor_N": "1e-22",
   "alternatives": {
+    "independent_poisson": true,
     "nominal_counts": 1000000,
     "mixing": ".25",
     "bias": "-.05",

@@ -1521,3 +1521,43 @@ still available. The new field provides a single simultaneous witness.
 逐通道的分光偏移、增益、效率和暗率要求在两个候选之间共用。
 精确曝光重求的 552 对均相容，保留 242/276 帧反号。两个光计数
 均值可以不同，只要求同在原置信区间内。未要求不同通道共用参数。
+
+### Likelihood of a fixed pair / 固定两谱的联合似然
+
+Set alternatives.independent_poisson=true in line_report only for
+independent Poisson light and shutter observations. With a compatible
+shared calibration the fixed_pair_likelihood field gives the natural
+log likelihood ratio (second over first) for the original counts.
+Equal dark means cancel. The spectra and calibration can depend on
+these counts, so the ratio is descriptive. For a separate study use
+`os_photonics.line_likelihood.compare(means=[[1,4]], counts=[2],
+risk=.005, repetitions=[1,16])` with one pair per observation.
+If a zero mean rules out positive counts the log ratio is null and
+impossible_indices identifies the zero-based hypothesis. Both
+impossible raises ValueError.
+
+For **new** independent exposures freeze both vectors a,b of expected
+counts including background. For k repetitions the product Poisson
+affinity is ρ=exp(−kD), D=Σ(√a−√b)²/2, from summing the geometric mean
+of the two mass functions. A likelihood ratio test at unity has each
+error ≤ρ by integrating that geometric mean on the error region.
+For any test the larger error is at least (1−√(1−ρ²))/2 from the
+equal-prior Bayes error and Cauchy–Schwarz on the difference of
+square roots times their sum. Compare both bounds with the same
+per-side target risk (frame.alpha). sufficient_repetitions is the
+smallest integer satisfying this upper bound, null for identical means.
+These binary64 diagnostics can underflow for large kD. A zero printed
+bound does not mean an error-free decision.
+
+Run `python -I benchmarks/line_likelihood.py < paired.jsonl` on
+line_paired output for the [fixed-pair comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234101635).
+A repetition uses the same nominal dose on **each** monitor with
+its dark exposure. No readout drift, saturation or unknown nuisance
+search is included. Even sufficient separation of every listed pair
+would leave other feasible spectra untested.
+
+仅独立 Poisson 光暗计数可启用 independent_poisson。原帧已用于选择
+候选及标定，似然比只作描述。固定两组均值后，新曝光的逐侧误差
+按亲和度给出上界，任意判别最坏侧误差另给下界。两界跨越目标时
+保持未决。次数指三通道各自重复同等光暗曝光，未考虑漂移，
+原力判据及未决记录不变。
