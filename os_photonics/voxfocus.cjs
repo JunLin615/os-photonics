@@ -152,7 +152,8 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,
       })
       result.receiver.scan=require('./receivescan.cjs')(port.scan,terms,power_W)
       const scan=result.receiver.scan
-      scan.continuous_pupil=require('./receivecone.cjs')(port,probe,moments,k,lambda,n,radial,azimuth,power_W,scan)
+      scan.continuous_pupil=require('./receivecone.cjs')(port,probe,moments,k,lambda,n,radial,azimuth,power_W,scan,
+        {na,basis,charge,focus_nm},{omega,incident_norm},device,out.residual)
     }
   }
   return raw?{out,result}:result

@@ -422,6 +422,7 @@ function voxeliter({
       extinction_nm2 += 4*pi*k*mul(conj(e),moment_nm3[l])[1]
     })
     const out={ijk,center_nm:r,exciting,moment_nm3,absorption_nm2:absorbed}
+    if(drive) out.alpha_nm3=scale(alpha,volume)
     if (geometry) {
       const {fill,centroid}=cells[i]
       const inside=exciting.map(z=>mul(particles[i].internal,z))

@@ -178,3 +178,28 @@ before converting back to watts.
 此处只对固定离散偶极矩的连续接收锥积分给界。入射积分、材料模型、
 体素离散、求解残差与浮点误差仍须另查。独立对照使用偏移方位网格
 和极角复合 Simpson 积分重算复振幅。
+
+### Incident field and iteration error
+
+For explicit pair interactions with ≤512 cells, `scan.coupled` includes
+incident cone integration and the recomputed GMRES residual. Take
+the maximum Euclidean three-field norm over cells. At separation r
+and t=kr the Green block has transverse and longitudinal singular
+values |t²−1+it|/r³ and 2|1−it|/r³. Sum the larger times each source
+polarizability magnitude in each row. For maximum row sum q < 1,
+the inverse norm is at most 1/(1−q). Otherwise report
+`no_contraction` without inferring divergence. Sphere corrections,
+FFT interactions and larger systems return `unsupported`.
+
+Use the incident cone bound at zero translation and the relative
+residual times sqrt(cell count × discrete incident solid angle).
+Multiply their sum by the inverse bound, summed polarizability
+magnitudes and k² sqrt(Ωreceive)/λmedium. Add to the fixed-moment
+amplitude error before squaring. This leaves the top-level power
+balance status unchanged. All bounds concern exact arithmetic on
+the specified dipole model. No spatial continuum limit is assumed.
+
+放宽 GMRES 容差至 0.02 后，合成对照出现功率不闭合，单算接收锥
+所得峰值区间漏掉精求解结果。加入激励及残差传播后得到约
+73.82–76.04 pW，覆盖约 74.995 pW。强耦合对照即使迭代收敛也不给出
+未经证明的收缩界。未计入体素化误差及浮点舍入。
