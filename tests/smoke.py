@@ -3375,3 +3375,14 @@ except ValueError:
     pass
 else:
     raise AssertionError("silent renormalization of uncovered sensor weight")
+
+from os_photonics.heat_split import footprint
+grid_box = dict(frame="bench",shape=[2,2,2],spacing_m=[2,1,1],origin_m=[-3,-1,0])
+weights_box = footprint(grid_box,[-1.5,-1,.5],[.5,0,1.5])
+assert weights_box==[[0,.125],[1,.375],[4,.125],[5,.375]]
+try:
+    footprint(grid_box,[-3.01,-1,0],[1,1,2])
+except ValueError:
+    pass
+else:
+    raise AssertionError("clipped footprint")
