@@ -29,7 +29,7 @@ in input receiver order. Increase order (terms per axis) to check
 the bound. Computed does not guarantee positive estimates or meet a
 particular accuracy budget. Save the input with the output.
 
-The source distribution stays fixed. No optical conversion, finite
+The source distribution stays fixed. By default no optical conversion, finite
 detector response, timing uncertainty, quadrature or floating-point
 error is included. See [independent checks](winding_green.md).
 
@@ -461,3 +461,41 @@ bound exceeds its corresponding outer width. Rounding remains empirical.
 同框内按相同参数计算分子分母的 Bernstein 系数比，独立钟 P
 先前余下的 12 项全部收紧至预算内。共钟 Q 仍有 12 项未决。
 一段与八段计数相同，未作浮点严格证明。
+
+### Reset detector / 重置探测器
+
+Pass a positive reset_tau_s to cooling_points for a first-order
+detector reset to zero rise at each gate start. Divide the final
+detector value by its response to a constant unit rise. This is a
+normalized measurement. A zero-duration gate reports the right
+limit. Omit the field for the original uniform mean.
+
+For a mode with decay rate λ and duration w, write x=λw and z=w/τ.
+The readout weight is exp(−min(x,z)) times
+[1−exp(−|x−z|)]/|x−z| times z/[1−exp(−z)].
+The middle factor is one at coincidence. This form avoids growing
+exponentials. The kernel is positive with unit mass, so the same
+earliest-time truncation bound applies. It assumes a new reset
+even for overlapping gates. No detector memory is carried across
+exposures. clock_report still assumes uniform gates.
+
+```python
+from os_photonics.utilities import guide
+from os_photonics.cooling_points import solve
+print(solve(**guide("cooling_points")["example"], reset_tau_s=1.7e-9))
+```
+
+每门开始将探测器温升置零，按相同门宽的单位常量响应归一化。
+零门宽取右极限。尾界使用最早时刻，对归一化正核仍成立。
+不含跨门记忆、读出噪声或时间常数误差。原共钟拟合仍用均匀门。
+
+Run `python -I tests/cooling_reset.py` and
+`python -I benchmarks/cooling_reset.py`. Order 32 compared with
+order 40 instantaneous samples integrated by eight Gauss nodes
+agrees within both tails plus 10⁻¹⁸ K for 2, 6, 6 and 4 of six
+readings at 0.5, 5, 50 and held 1.7 ns respectively. At 24 nodes
+all 24 agree. Uniform gates meet 10⁻¹² K only at zero width.
+
+八节点积分在最快探测器和留出时间常数下分别只有 2/6 与 4/6
+符合对照要求。24 节点全部符合。错用均匀曝光时所有非零门均
+超出预算。求积比较不属于严格积分误差证明。

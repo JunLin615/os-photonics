@@ -1,8 +1,19 @@
 """Aggregate optical quadrature powers before applying thermal gate kernels."""
 
 
+def reset_weight(decay, span):
+    """Normalized first-order reset readout. Inputs are rate*width and width/tau."""
+    import numpy as np
+    x = np.asarray(decay, float)
+    if not 0 < span < np.inf or not np.all((x >= 0) & (x < np.inf)):
+        raise ArithmeticError("unresolved detector scale")
+    delta = abs(x-span)
+    ratio = np.divide(-np.expm1(-delta), delta, out=np.ones_like(delta), where=delta != 0)
+    return np.exp(-np.minimum(x, span))*(ratio*(span/(-np.expm1(-span))))
+
+
 def observe(*, points_m, power_W, receivers_m, gates, length_m,
-            capacity_J_m3K, conductivity_W_mK, order, history=None, offsets_s=None):
+            capacity_J_m3K, conductivity_W_mK, order, history=None, offsets_s=None, reset_tau_s=None):
     """Return gate-by-receiver arrays in K for point samples in [0,L]^3.
 
     As in cooling_receiver, start at steady state and switch off all
@@ -10,6 +21,7 @@ def observe(*, points_m, power_W, receivers_m, gates, length_m,
     Alternatively history rows (near_s, far_s, multiplier) apply the
     source from -far_s to -near_s starting from the bath. Nonnegative
     offsets_s delay individual receivers relative to each gate start.
+    reset_tau_s optionally selects a normalized exponential gate.
     The shell bound excludes quadrature and floating point errors.
     """
     import numpy as np
@@ -24,6 +36,8 @@ def observe(*, points_m, power_W, receivers_m, gates, length_m,
             or t.ndim != 2 or not len(t) or t.shape[1] != 2 or not np.isfinite(t).all()
             or np.any(t[:, 0] <= 0) or np.any(t[:, 1] < 0)):
         raise ValueError("expected covered points, powers and positive-start gates")
+    if reset_tau_s is not None and not 0 < reset_tau_s < np.inf:
+        raise ValueError("expected positive detector time constant")
     rec = _intervals(receivers_m, length_m)
     if history is not None:
         pulses = np.asarray(history, float)
@@ -78,7 +92,9 @@ def observe(*, points_m, power_W, receivers_m, gates, length_m,
     scale = length_m*conductivity_W_mK
     for i, (start, width) in enumerate(theta):
         energy = moments.reshape(q.shape)*np.exp(-start*q)/(q*scale)
-        if width:
+        if width and reset_tau_s is not None:
+            energy *= reset_weight(width*q, t[i, 1]/reset_tau_s)
+        elif width:
             energy *= -np.expm1(-width*q)/(width*q)
         result[i] = np.einsum("ijk,ai,aj,ak->a", energy, lateral[:, 0], lateral[:, 1],
                               depth, optimize=True)
@@ -117,7 +133,10 @@ def solve(*, source, points_m, power_W, gates, **geometry):
     rows = [dict(start_s=start.tolist(), duration_s=float(gate[1]),
                  rise_K=y.tolist(), tail_K=t.tolist())
             for start, gate, y, t in zip(starts, gates, out["rise_K"], out["tail_K"])]
-    return dict(status="computed", source=source, total_W=float(total), energy_J=energy, gates=rows)
+    result = dict(status="computed", source=source, total_W=float(total), energy_J=energy, gates=rows)
+    if geometry.get("reset_tau_s") is not None:
+        result["reset_tau_s"] = geometry["reset_tau_s"]
+    return result
 
 
 if __name__ == "__main__":
