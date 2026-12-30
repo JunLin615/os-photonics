@@ -43,17 +43,21 @@ def gate_bounds(*, readings, gain, offset_W, slew_W_s, rounds, step_s, subdivisi
             if abs(y-d) > e+f+g*slew*separation:
                 return dict(report, conflict=[k, i])
     means = [(x, w, j, (y-e-upper_offset)/g) for x, w, j, y, e in rows]
-    if type(signed) is not bool and signed != "continuous":
-        raise ValueError("use boolean signed or continuous")
-    pairs, curves = [], []
+    if type(signed) is not bool and signed not in ("continuous", "corners"):
+        raise ValueError("use boolean signed, continuous or corners")
+    pairs, curves, robust = [], [], []
     if signed:
         from .guided_gate_signed import candidates, signed_cost
         pairs = list(candidates(rows, g, upper_offset, slew))
         report["pair_candidates"] = len(pairs)
-        if signed == "continuous":
+        if signed in ("continuous", "corners"):
             from .guided_gate_signed import envelopes, optimal
             curves = list(envelopes(rows, g, upper_offset, slew))
             report["envelopes"] = len(curves)
+        if signed == "corners":
+            from .guided_gate_signed import robust_pairs
+            robust = list(robust_pairs(rows, g, upper_offset, slew))
+            report["corner_candidates"] = len(robust)
     width = step/subdivisions
 
     def piece(i):
@@ -69,6 +73,16 @@ def gate_bounds(*, readings, gain, offset_W, slew_W_s, rounds, step_s, subdivisi
             # The exact optimized floor is concave in time.
             if curve[-1]+slew*curve[1] > best:
                 best = max(best, min(optimal(a, *curve, slew), optimal(b, *curve, slew)))
+        for ends, away, weight, floor in robust:
+            if floor > best:
+                for end in ends:
+                    # A unit ramp gives a cheap necessary cost.
+                    center = (1+weight)*end[0]-weight*away[0]
+                    if floor-slew*max(abs(a-center), abs(b-center)) <= best:
+                        break
+                else:
+                    cost = max(signed_cost(end, away, (a, b), weight) for end in ends)
+                    best = max(best, floor-slew*cost)
         return best
 
     floors = []

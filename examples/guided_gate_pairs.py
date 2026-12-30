@@ -8,14 +8,15 @@ from os_photonics.guided_trace_report import assess
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--continuous", action="store_true")
-    continuous = parser.parse_args().continuous
+    parser.add_argument("--corners", action="store_true")
+    args = parser.parse_args()
     for text in sys.stdin:
         row = json.loads(text)
         if row["result"]["input"]["settings"]["bits"] != 96:
             continue
         case = row["result"]["input"]
         old = row["result"]["conditional"]["lower_W"]
-        case["settings"]["signed"] = "continuous" if continuous else True
+        case["settings"]["signed"] = "corners" if args.corners else ("continuous" if args.continuous else True)
         report = assess(**case)
         new = report["conditional"]["lower_W"]
         gain = [a-b for a, b in zip(new, old, strict=True)]
