@@ -1055,3 +1055,21 @@ beam changes collection without changing the coating. Do not renormalize
 the input watts after clipping. The intervals cover return iteration on
 each grid. Doubling x, y and padding separately checks sensitivity, with
 no claim of a continuum bound or a measured detector response.
+
+A ray can supply `center_y_radius_nm` for a continuous symmetric
+registration interval under cell projection. The reported response
+is nominal. The watt and electron intervals include the displacement.
+For a shift of at most d at fixed y waist w, unit incident Gaussian
+fields overlap by at least c = exp(−d²/(2w²)). Projection, clipping
+and the converged passive cavity give a contraction K to the rear.
+Complete it with the complementary channel sqrt(I−K* K). Cauchy–Schwarz
+in these two channels gives
+
+    c ≤ sqrt(p q) + sqrt((1−p)(1−q))
+
+for nominal and shifted rear fractions p and q. Expand the interval
+of asin(sqrt(p)) by acos(c), clip to [0,π/2], and square its sine.
+This includes unsampled intermediate positions. Each ray may move
+independently. No beam tilt, focus change, material change or spatial
+discretization error is covered. A wide interval straddling 8% leaves
+the comparison open and does not establish a crossing.

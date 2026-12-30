@@ -1,6 +1,6 @@
 """One or two transverse dimensions, fixed-angle interfaces and diffractive glass hops."""
 from cmath import exp as phase
-from math import cos, erf, erfc, exp, isfinite, pi, radians, sin, sqrt
+from math import cos, erf, erfc, exp, expm1, isfinite, pi, radians, sin, sqrt
 
 from . import solve
 
@@ -311,6 +311,18 @@ def heat_rectangle(result, *, incident_W, cells_x, cells_y):
                 moment_change_W_m=changes,moment_allowance_W_m=allowances)
 
 
+def _translated(interval,relative):
+    """Binary power test on unit Gaussian inputs separated by at most relative waists."""
+    a,b = max(0.,interval[0]),min(1.,interval[1])
+    if not 0<=a<=b<=1:
+        raise ValueError("power bounds inconsistent with a passive receiver")
+    squared = relative*relative
+    c,s = exp(-.5*squared),sqrt(-expm1(-squared))
+    low = max(0.,sqrt(a)*c-sqrt(1-a)*s)**2
+    high = 1. if sqrt(b)>=c else (sqrt(b)*c+sqrt(1-b)*s)**2
+    return [low,min(1.,high)]
+
+
 def receive(*, plate, rays, target_nm, detector_source, run=solve):
     """Full rear collection, incoherent rays, one common grid and plate."""
     if (not isinstance(detector_source,str) or not detector_source.strip() or
@@ -329,6 +341,10 @@ def receive(*, plate, rays, target_nm, detector_source, run=solve):
                 if key+"_y_nm" in kw:
                     profile[key+"_nm"] = kw.pop(key+"_y_nm")
             geometry = dict(plate,y_aperture=profile)
+        radius = kw.pop("center_y_radius_nm",0.)
+        if (type(radius) not in (int,float) or not isfinite(radius) or radius<0 or
+                (radius and (geometry.get("y_aperture") is None or geometry.get("sampling")!="cell"))):
+            raise ValueError("positive y uncertainty requires a rectangular cell projection")
         P = kw.pop("power_W")
         qe = kw.pop("qe",None)
         if (not {"wavelength_nm","polarization","center_nm","waist_nm","angle_deg"}==kw.keys()
@@ -337,7 +353,10 @@ def receive(*, plate, rays, target_nm, detector_source, run=solve):
             raise ValueError("expected positive incident watts and optional primary QE")
         r = diffract(**geometry,**kw,run=run)
         error = r["iteration_error_T"]
-        watts = [P*max(0.,r["T"]-error),P*(r["T"]+error)]
+        interval = [max(0.,r["T"]-error),r["T"]+error]
+        if radius:
+            interval = _translated(interval,radius/geometry["y_aperture"]["waist_nm"])
+        watts = [P*t for t in interval]
         rate = [v*kw["wavelength_nm"]*1e-9*eff/(6.62607015e-34*299792458)
                 for v,eff in zip(watts,[0.,1.] if qe is None else [qe,qe])]
         rows.append(dict(ray=ray,response=r,transmitted_W=watts,primary_e_s=rate))
