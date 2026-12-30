@@ -595,13 +595,38 @@ def analyzer_power(*,elements,source,incident,analyzer,radius=None):
 
 
 
-def total_return(*,elements,source,stokes_quv,radius=None):
+def _disk_ellipse(aa,ab,bb,u,v,r):
+    """Support along (u,v) for a centered ellipse clipped by a disk."""
+    from math import atan2,cos,sin
+    gap = hypot(aa-bb,2*ab)
+    L = max(0.,(aa+bb+gap)/2)
+    S = max(0.,(aa+bb-gap)/2)
+    angle = atan2(2*ab,aa-bb)/2
+    x,y = abs(u*cos(angle)+v*sin(angle)),abs(v*cos(angle)-u*sin(angle))
+    if not S:
+        return x*min(r,sqrt(L))
+    norm = hypot(x,y)
+    whole = hypot(sqrt(L)*x,sqrt(S)*y)
+    if r*r>=L or not norm or hypot(L*x,S*y)<=r*whole:
+        return whole
+    if r*r<=S or r*hypot(x/sqrt(L),y/sqrt(S))<=norm:
+        return r*norm
+    # Both boundaries active, with signs chosen in the principal frame.
+    return x*sqrt(L*(r*r-S)/(L-S))+y*sqrt(S*(L-r*r)/(L-S))
+
+
+def total_return(*,elements,source,stokes_quv,radius=None,unpolarized_return=None):
     """All output polarizations for one prescribed normalized input Stokes state."""
     if (not isinstance(stokes_quv,(list,tuple)) or len(stokes_quv)!=3 or
             not all(type(v) in (int,float) and isfinite(v) for v in stokes_quv)
             or hypot(*stokes_quv)>1+1e-13):
         raise ValueError("expected a normalized physical Q,U,V triple")
     out = conversion(elements,source=source,radius=radius)
+    R = unpolarized_return
+    if R is not None:
+        if type(R) not in (int,float) or not 0<R<=1:
+            raise ValueError("absolute unpolarized power return required in (0,1]")
+        out.update(unpolarized_return=R,power_fraction=None)
     out.update(stokes_quv=stokes_quv,total_over_M11=None)
     if out["status"]!="compatible":
         return out
@@ -613,12 +638,28 @@ def total_return(*,elements,source,stokes_quv,radius=None):
     residual = max(0.,hypot(u*d-v*f,v*c-u*e)-h*radius)
     floor = max(0.,abs(a)-radius)
     width = sqrt(max(0.,h*h*(1-floor*floor)-residual*residual))
+    if R is not None:
+        # A passive collected port must be a contraction for *every*
+        # polarized input, not just this one.
+        limit = 1. if R<=.5 else (1-R)/R
+        if floor>limit+1e-13:
+            return dict(out,status="incompatible_passivity")
+        r = sqrt(max(0.,limit*limit-floor*floor))
+        if radius:
+            width = min(width,h*r)
+        elif R>.5:
+            width = _disk_ellipse(1-a*a-d*d-e*e,d*f+e*c,1-a*a-f*f-c*c,u,v,r)
     center = 1+a*q
     width += abs(q)*radius
     degree = min(1.,hypot(q,u,v))
     lo,hi = max(1-degree,center-width),min(1+degree,center+width)
     if lo>hi+1e-12:
         raise ArithmeticError("unresolved total return")
+    if R is not None:
+        hi = min(hi,1/R)
+        if lo>hi+1e-12:
+            return dict(out,status="incompatible_passivity")
+        out["power_fraction"] = [R*min(lo,hi),R*hi]
     return dict(out,total_over_M11=[min(lo,hi),hi],
                 total_bound="outer_range" if radius else "exact_range")
 

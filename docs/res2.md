@@ -712,3 +712,36 @@ relative phases of a Jones family and both input V signs.
 输入允许部分偏振。对精确且相容的六项，两个端点均可由某种
 琼斯矩阵混合实现。非零误差时分别放宽相关量，结果是保守外界。
 这里没有补出原样品的其他矩阵元，也没有测得绝对反射率。
+
+### Calibrated absolute return / 绝对返回功率标定
+
+Optional unpolarized_return is a separately known M11=R in (0,1],
+the exact fraction collected for unpolarized incidence under the same
+conditions. Include the calibration source. No such value is asserted
+for the ReS₂ extract. Read power_fraction for the incident state.
+Assume a passive linear map into unresolved orthogonal output modes,
+with summed Jones powers. No additional symmetry or material model
+is imposed.
+
+The preceding support function shows that the attainable (M13,M14)
+normalized by M11 fill a centered ellipse. This follows from convexity
+of covariance completions and their projection. Its shape matrix is
+
+    [[1−a²−d²−e², df+ec], [df+ec, 1−a²−f²−c²]].
+
+No input may return more than its incident power, so intersect with a
+disk of squared radius (1/R−1)²−a². Negative radius squared excludes
+the calibration. This enforces the summed Jones contraction condition.
+For exact elements test the ellipse support point, the disk support
+point and the intersections in principal coordinates. Nonzero L2
+error retains an outer bound using the disk and the previous interval.
+
+Synthetic control with c=0.8 alone and R=5/9 has semiaxes 1 and
+0.6, disk radius 0.8. For U=V=1/√2 the extreme point is at
+(√0.4375,0.45), where both constraints are active. Another case has
+a=0.3 and R=0.8. Unpolarized illumination alone looks passive, but
+p incidence would return 1.04, so the pair is rejected.
+
+绝对标定必须与六项归一化读数同一条件。即使当前入射态的返回功率
+小于入射功率，其他偏振态仍可能违反无源性。相容只说明存在满足
+总功率限制的线性输出模式组合，不保证特定薄膜可以实现。
