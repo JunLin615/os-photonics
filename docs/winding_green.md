@@ -447,3 +447,30 @@ less, while changing truncation moves the cubic field by 1.39e−14 nm.
 连续参考不依赖体素方向和网格。532 nm 弱项在四种体素设置中复用，
 不能算四个独立信号。分阶提取仍低于原功率下限。数值可分辨性不说明
 实际接收器可检测，未调整原判据。
+
+### Restoring the known radial term / 恢复一阶局域项
+
+Run `python benchmarks/local_winding.py` for #1110 registration
+8229611300. In a uniform background the first-order radial electric
+field includes −2 δn (E₀ · r̂) r̂ / n from dividing the displacement
+by permittivity. Compute E₀ independently with graded_interior,
+subtract that term at the sites, fit the remaining field with the
+same quartic basis, and restore the term on the Green grid. This
+uses the known index profile at both sets of points.
+
+| Inputs | Winding | Original frozen amplitude / power | With restoration |
+|---|---|---|---|
+| #1363 | −2 | 16 / 0 of 16 | 16 / 16 |
+| #1363 | +2 | 0 / 0 of 12 | 0 / 0 |
+| New 515 nm | −2 | 4 / 0 of 4 | 4 / 4 |
+| New 515 nm | +2 | 0 / 0 of 4 | 0 / 0 |
+
+Four weak rows remain excluded. For the new seven-cell axes [1,3,−2]
+and [−2,1,4], the worst restored power error is 3.09% at −2 and
+15.70% at +2. Collocation samples pass throughout even without
+restoration. This leaves an error in the positive-winding voxel
+samples that improving interpolation alone may not address.
+
+从电位移除以介电常数产生的一阶径向项可单独计算。负二绕数的旧组和
+新留出都有改善，正二绕数仍全部失败。此法依赖已知连续介质分布和均匀球
+背景，不会自动修正体素内场或改变原有力矩结论。
