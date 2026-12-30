@@ -587,3 +587,78 @@ original box and held-out failures unchanged.
 各目标区间还需额外扩展约 0.284955 pm 半宽才能共同相容。按分片
 三次响应的五个基函数另行核对分离权重。四分、八分网格均满行秩，
 这只检验给定几何的表达能力，不保证条件数、系数物理可行性或预测精度。
+
+## Guided thermoelastic adjoint / 导向热弹性伴随
+
+```python
+from os_photonics.guided_adjoint import guided_adjoint
+# Given the forward model and two front vertex indices
+keys = ("structure", "triangles", "observe", "bath_nodes", "conductivity_W_mK")
+sensor = guided_adjoint(source="synthetic right minus left",
+                        opd_weights=[(i == right)-(i == left) for i in model["observe"]],
+                        **{k: model[k] for k in keys})
+```
+
+Use NumPy and SciPy. Supply a conforming bench mesh of linear
+tetrahedra, constant isotropic materials with E_Pa, nu and alpha_per_K,
+one conductivity per material and the original zero displacement
+constraints. Fix both transverse components throughout. Each connected
+body must have axial and thermal constraints. Temperature increments
+at bath_nodes vanish. Other thermal boundaries are insulated apart
+from the incoming heat. Observe each vertex of the loaded exterior
+triangles on the lowest z plane exactly once. The output is a
+patch_observable sensitivity grid, with zero transverse force response.
+
+The scalar optical readout is twice the weighted sum of z displacements.
+The factor two assumes normal vacuum reflection from the −z side.
+Use dimensionless opd_weights in observe order. For an area average
+supply area fractions. For a difference include negative weights.
+The operation does not normalize these weights or account for local
+reflection phase. It computes derivatives on the given mesh without
+an OS Physics installation.
+
+For shape gradients G on a cell of volume V, let μ=E/[2(1+ν)] and
+M=2μ(1−ν)/(1−2ν). Assemble
+
+    K = Σ V G diag(μ,μ,M) Gᵀ       H = Σ κ V G Gᵀ
+    Bᵢⱼ = E α V (∂z Nᵢ) / [4(1−2ν)]    per cell
+
+Then K u = f + B T and H T = q for nodal axial force f and heat q.
+After eliminating fixed degrees, solve Kᵀ v = 2w and Hᵀ h = Bᵀv.
+Thus 2w·u = v·f + h·q. Two sparse solves give all coefficients for
+one readout. The nominal rows returned by patch_influence and
+verify_patch_influence split heat and force_xyz before any fitting.
+
+Run `OPENBLAS_NUM_THREADS=1 python examples/guided_adjoint.py` with
+the same pinned Physics. A uniform pressure and heat check uses ν=1/4.
+The mean reflected path on a guided cube is
+
+    2pL/M − [α(1+ν)/(1−ν)] qL²/κ
+
+On the zero-Poisson-ratio strip case, the largest differences from
+the nine separately loaded columns are below 4×10⁻²⁵ m/W and
+4×10⁻¹⁷ m/N in the recorded run. Forward path components for the
+two original widths agree within 10⁻²⁰ m. Both calculations share
+the mesh. Apply the [declared comparisons](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8222979171)
+against the independent continuum targets separately.
+
+| Divisions / 分段 | Nominal joint within 5% / 标称联合 | Largest relative error upper estimate / 最大相对误差上估计 | One 25% box / 共用盒 |
+|---:|---:|---:|---|
+| 2 | 0/8 | 25.05% | incompatible / 不相容 |
+| 4 | 6/8 | 8.76% | incompatible / 不相容 |
+| 8 | 8/8 | 2.84% | compatible / 相容 |
+
+The four-division failures are the 1/8 and 7/8 strips. The eight-division
+fit uses all eight observations. It supplies no independent prediction
+for another width and does not change the frozen two-division misses.
+
+使用一阶四面体，各材料给定常数弹性模量、泊松比、热膨胀系数与导热率。
+全域约束横向位移，每个连通体都需轴向和热约束。前表面节点按 observe
+顺序输入无量纲权重，自动计入真空正入射反射双程因子。按上式先求
+轴向虚位移，再用热弹性耦合的转置求温度伴随量。两次稀疏求解即可得到
+一项读出的全部节点灵敏度。未计入反射相位随温度变化等附加效应。
+
+泊松比 1/4 的均布载荷控制核验面积平均光程。原零泊松比条带模型另与
+固定 Physics 的逐点加载和正向读出核对。两者共用离散网格。独立连续
+目标下，四分网格虽满行秩，原系数盒仍不能共同拟合，标称的 1/8 与
+7/8 条带也未过 5% 目标。八分网格拟合使用全部八例，无新留出证据。

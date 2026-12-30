@@ -88,6 +88,12 @@ def _verify_or_fit(sensitivity, observations, *, linprog=None, certificate=None)
     if any(missing):
         return dict(report, status="unresolved", missing_sensitivity_m2=missing)
 
+    report["nominal"] = []
+    for row in rows:
+        heat = _dot(row[::4], nominal[::4])
+        force = [_dot(row[j::4], nominal[j::4]) for j in (1, 2, 3)]
+        report["nominal"].append(dict(heat=float(heat), force_xyz=list(map(float, force)),
+                                      value=float(heat+sum(force))))
     if certificate is not None:
         if certificate["status"] == "compatible":
             heat, forces = certificate["heat_per_W"], certificate["force_per_N"]
