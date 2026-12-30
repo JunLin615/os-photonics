@@ -313,6 +313,46 @@ assert strip_reference(.05)[1] > .010
 assert beam_strip(2,2)["reflected_W"][0] > .16
 assert beam_strip(2,2)["on_passing_area_W"][1] < 1e-8
 print("Gaussian registration", beam_strip(0,.05))
+
+# Synthetic replacement indices. Back-propagate the exit fields through
+# characteristic matrices and compare the net flux drop in the rear film.
+import cmath
+def loss_reference(x, wavelength, degrees, pol):
+    sx = sin(degrees*pi/180)
+    y = (1-sx*sx)**(.5 if pol == "s" else -.5)
+    E, H = 1, y
+    for n, d in [(1.5+.06j, 200), (2+.1j, 150-37.5*x)]:
+        q = cmath.sqrt(n*n-sx*sx)
+        adm = q if pol == "s" else n*n/q
+        phase = 2*pi*q*d/wavelength
+        c, s = cmath.cos(phase), -1j*cmath.sin(phase)
+        E, H = c*E+s*H/adm, s*adm*E+c*H
+        if d == 200:
+            rear = (E*H.conjugate()).real-y
+    scale = y*abs((E+H/y)/2)**2
+    return ((E*H.conjugate()).real-y)/scale, rear/scale
+
+loss_rays = [(600,30,"s",1),(550,45,"p",2)]
+loss_test = dict(imported, provenance={"source":"synthetic replacement"},
+                 layers=[dict(l,n=n) for l,n in zip(imported["layers"],[[2,.1],[1.5,.06]])],
+                 samples=[dict(wavelength_nm=w, angle_deg=a, polarization=p, weight=f)
+                          for w,a,p,f in loss_rays],
+                 footprint=dict(strip, method="taylor", layer_span=[1,2],
+                                gaussian=dict(center_x_mm=[0,0], center_y_mm=[0,0],
+                                              radius_mm=[.5,.001], power_W=1)))
+loss_box = run_case(loss_test)["result"]["scenarios"][0]["footprint"]["gaussian"]
+reference = [0.,0.]
+for i in range(1024):
+    x = (i+.5)/512
+    mass = erf(sqrt(2))*sqrt(2/pi)/.5*exp(-2*(x/.5)**2)/512
+    for w,a,p,f in loss_rays:
+        for k,v in enumerate(loss_reference(x,w,a,p)):
+            reference[k] += v*mass*f/3
+for key,value in zip(["absorbed_W","selected_absorbed_W"],reference):
+    lo,hi = loss_box[key]
+    assert lo <= value <= hi and hi-lo < .001, (key,value,lo,hi)
+assert loss_box["selected_absorbed_W"][1] < .085 < loss_box["absorbed_W"][0]
+print("Layer absorption on strip", reference, loss_box)
 assert len(imported["provenance"]["constants_sha256"]) == 64
 with TemporaryDirectory() as tmp:
     partial = Path(tmp) / "partial.csv"
