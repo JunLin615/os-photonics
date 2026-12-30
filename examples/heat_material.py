@@ -16,7 +16,7 @@ def band(x, r):
     return x-r, x+r
 
 
-def study(row):
+def setup_models(row):
     v = source(row, 1)
     points = v["points_m"]+L/2
     w = v["power_W"]
@@ -47,6 +47,11 @@ def study(row):
     common, q = setup(slice(4, 12), "Q", G, D[4:], .01001)
     external, p = setup(slice(12), "P", G, D, .000003)
 
+    return steady, train, base, aug, more, common, q, external, p
+
+
+def study(row):
+    steady, train, base, aug, more, common, q, external, p = setup_models(row)
     for shift, power in product((-.0037, 0., .0061), (.998, 1.002)):
         f = 1+shift
 
