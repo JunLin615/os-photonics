@@ -688,3 +688,33 @@ force, with no broadband power or angular agreement claim.
 
 留出波长半宽 0.0005 nm 与半径半宽 0.00005 nm 独立变化时，
 6、8 节点均确认两对全域反号。
+
+### Known power centroid / 已知功率谱重心
+
+At fixed radius and positive wavelength half width, set centroid_half_nm
+to a nonnegative bound on |E[λ]−λ₀| for a normalized incoherent
+**power** distribution supported inside the band. Read centroid_N.
+centered_N is the special case of zero mean offset. force_N still
+ignores the centroid. Do not apply this to wavelength-dependent
+indices or relative phases.
+
+Write u=λ/λ₀−1 and let c₀,c₁ be the first two Chebyshev coefficients
+of the pressure area at the equivalent radius. Their contribution
+after wavelength scaling is exactly
+
+    c₀ + (2c₀ − c₁R₀/h)u + (c₀ − c₁R₀/h)u².
+
+Use the supplied first moment bound and 0 ≤ E[u²] ≤ (Δλ/λ₀)².
+Enclose all higher terms, interpolation error and tails using the
+largest wavelength scale. Only the spectral average is constrained.
+
+Run `python -I benchmarks/isopower_centroid.py`. For the
+[registered comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8231241152)
+the two pairs at 532 nm both retain opposite **average** signs with
+centroid uncertainty ±0.0002 nm at support half widths 0.001, 0.01,
+0.05 nm. The support-only result resolves none. Both 8 and 12 nodes
+agree. Check balanced endpoint lines and the center line separately.
+
+固定半径，用功率谱的一阶矩限制恢复平均力反号。三档带宽的两对合成
+模型均通过，逐波长反号仍无保证。重心需独立标定，光子计数不能直接
+充当功率权重。

@@ -32,11 +32,12 @@ def _partial(radius, k, n, edge, z, order, steps, degree, majorant):
 
 def force_band(*, radius_nm, radius_half_nm, wavelength_nm, wavelength_half_nm,
                core, edge, counter, irradiance_W_m2, disk_nm, count=8, order=10,
-               steps=20, degree=64, bits=224):
+               steps=20, degree=64, bits=224, centroid_half_nm=None):
     """Force in N for all independent radius/wavelength combinations.
 
     Pass real decimal strings or integers and complex pairs. The two
     indices, drive ratio at the origin and irradiance are constant.
+    Optional centroid_half_nm bounds the mean wavelength offset at fixed radius.
     """
     if not all(type(v) is int and lo <= v <= hi for v, lo, hi in
                ((count, 2, 32), (order, 1, 16), (steps, 8, 128), (degree, 8, 128),
@@ -69,5 +70,21 @@ def force_band(*, radius_nm, radius_half_nm, wavelength_nm, wavelength_half_nm,
         force = scale*area*(1+arb(0, dw/wave))**2
         if not force.is_finite():
             raise ArithmeticError("unresolved band")
-        return dict(force_N=force, interpolation_N=scale*rem, tail_N=scale*tail,
-                    variation_N=scale*variation, effective_half_nm=half)
+        result = dict(force_N=force, interpolation_N=scale*rem, tail_N=scale*tail,
+                      variation_N=scale*variation, effective_half_nm=half)
+        if centroid_half_nm is not None:
+            mean = _real(centroid_half_nm)
+            if not (dr.is_zero() and dw > 0 and mean >= 0):
+                raise ValueError("centroid requires fixed radius, nonzero band and nonnegative error")
+            # u = (lambda-lambda0)/lambda0. Multiply by (1+u)^2
+            # before averaging the affine equivalent-radius dependence.
+            slope = coeff[1]*r/half
+            curvature = coeff[0]-slope
+            second = arb(0).union((dw/wave)**2)
+            high = sum(abs(c) for c in coeff[2:])+rem+tail
+            exact = coeff[0]+curvature*second+arb(0, high*(1+dw/wave)**2)
+            uncertain = exact+arb(0, abs(2*coeff[0]-slope)*mean/wave)
+            if not uncertain.is_finite():
+                raise ArithmeticError("unresolved mean force")
+            result.update(centered_N=scale*exact, centroid_N=scale*uncertain)
+        return result
