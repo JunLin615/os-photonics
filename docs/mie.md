@@ -515,3 +515,50 @@ d=±0.004, ±0.012.
 满足绝对与相对误差。非目标功率直接检查绝对上限。单调矩匹配的
 轴向力增量估计 52/52，但原 32 项联合仅 5/32，另两组力矩及净功率
 均为零项通过。内置首例力矩合格而净功率失败，仍判联合失败。
+
+### Heat error in the matched increment / 匹配增量的吸热误差
+
+After installing, from the checkout with NumPy, SciPy and Node:
+
+```sh
+python benchmarks/matched_increment.py > matched.jsonl
+python -I benchmarks/heat_increment.py < matched.jsonl
+python -I tests/heat_increment.py
+```
+
+For each synthetic case above, `os_photonics.heat_increment.split`
+decomposes the **signed** net power error in W. Use arrays of N volumes
+(nm³), complex absolute indices and N×3 complex peak fields divided by
+the forward electric amplitude. All fields share the same origin, phase,
+Cartesian axes and site order. For k in inverse nm and forward irradiance
+I in W/m², H(n,E) = 1e−18 I k Σ V Im(n²) |E|².
+
+Start with graded ODE power minus homogeneous Mie power. Difference the
+successive estimates below. A,B denote the homogeneous and graded
+continuum fields sampled at the sites, C,D the corresponding voxel
+fields. Indices h,p,f are homogeneous, point sampled and moment matched.
+
+1. H(p,B) − H(h,A) tests sampling, including the site volumes.
+2. H(f,B) − H(h,A) changes only the heat weights.
+3. H(f,C+B−A) − H(h,C) changes the base field in both terms.
+4. H(f,D) − H(h,C) replaces the complex field increment.
+
+This order assigns interaction terms to the later substitution.
+The mode contribution is the change in Σ(1−m)Pₘ/ω. Add it to the
+summed power errors divided by ω to recover the torque error. The
+control supplies exact reference net power while retaining this mode
+change, the estimated force and actual target sidebands. It requires
+the answer in advance and serves only to locate error.
+
+In [52 frozen comparisons](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8231708440)
+the largest absolute term is the weight change in 17/32, 6/8 and 8/12,
+and the field increment in the remaining 21. The control passes all
+four gates in 27/32, 6/8 and 12/12. Two torque failures persist even
+with exact net power. Maximum closure errors are 1.26e−22 W and
+3.38e−38 Nm.
+
+同点取连续场，逐步替换折射率热权、基场和复场增量。按此顺序，
+热权项在 31/52 项中绝对值最大，场增量项占其余 21 项。各项可相消。
+借用参照净功率的对照联合 45/52，仍有两项力矩失败。原方法联合
+5/52，旧体素绝对力矩 0/24 均保留。以上为合成归因，不能据此
+把外部动量通量当作局部吸热分布。
