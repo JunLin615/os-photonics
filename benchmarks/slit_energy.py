@@ -10,7 +10,7 @@ def response(optics,x):
     return .94*(1+b*x)*np.exp(1j*(.07+x*(t+x*(q+r*x))+p*np.sign(x-.25)))
 
 
-def continuous(optics,gradient,order):
+def continuous(optics,gradient,order,beam=(1+8e-6)*np.exp(-1j*np.deg2rad(.0008))):
     u,w = np.polynomial.legendre.leggauss(order)
     x = np.concatenate([.625*u-.375,.375*u+.625])
     weight = np.concatenate([.625*w,.375*w])/2
@@ -18,7 +18,7 @@ def continuous(optics,gradient,order):
     moments = np.array([(weight*field)@(x**j) for j in range(3)])
     obs = []
     for sign in (1,-1):
-        z = sign*1j*(1+8e-6)*np.exp(-1j*np.deg2rad(.0008))
+        z = sign*1j*beam
         ref = reference(532,142.08,gradient,counter=z,angles_deg=90+.5*x,order=14)
         obs.extend((weight*field)@ref["amplitude"])
         if sign==1:

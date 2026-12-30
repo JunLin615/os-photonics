@@ -1525,3 +1525,47 @@ all four unresolved. Both methods covered both homogeneous controls.
 名义掩模已观测的能量下界后，按剩余能量约束连续角矩误差，无需光滑
 先验。六例相位跳变试验均覆盖。仅用总强度导出的模积分上限时判负
 0/4，计入正交余量后 4/4。均匀球两例均包含真值。
+
+### Coherent incident-beam monitor / 相干入射光监测
+
+```sh
+python -I tests/slit_counter.py
+python benchmarks/slit_counter.py
+python benchmarks/slit_counter.py --export | python -I -m os_photonics.slit_counter
+```
+
+Use `slit_counter.solve` with an independent `monitor`, a `slit`
+request for slit_moments and a combined alpha. Use nominal ±i commands
+throughout and omit beam error parameters. Both commands and the
+requested force must share one multiplier q. Monitor the incident
+fields at the sphere center phase plane with matched polarization
+and a common unknown nonzero gain. Use balanced ideal four-step
+frames `forward`, `reverse` at the +i command with the same stable
+reference. Require a stationary independent Poisson design and the
+measured reverse/forward ratio i q (1+d), |d| ≤ `transfer` < 1.
+These steps are independent of any receiver-axis calibration. The
+forward irradiance for force normalization is still required.
+
+Use four equal risk shares for the two complex monitor disks. If either
+ratio endpoint field may vanish, leave the result unresolved. Multiply
+each nominal command by the estimated complex q and propagate the
+remaining relative disk D via `slit_direction.interval` argument
+`common_complex_error`. For the projection, sum the signed reverse
+field terms before charging D times their modulus, plus mixed errors.
+The sphere identity F(z) = (1−|z|²) F(0) + Im(z) F(i) gives a force
+cost D |z| [(2+D) |z| max |F(0)| + max |F(i)|]. Set `symmetric=true`
+to use the enclosing amplitude and phase box about nominal instead.
+
+[Registered synthetic comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224707404)
+used 10¹⁰ and 10¹³ monitor events per unit. All six trials covered
+q, both moments, energy and projection. At +0.00015 amplitude and
++0.013° phase bias both disk bounds were negative. At −0.00012 and
+−0.009° neither resolved sign, with upper +3.151 and +2.045 ×10⁻²³ N.
+The symmetric box gave 0/4 negative bounds. Both methods covered both
+homogeneous controls. These are conditional bounds on uniform spheres.
+
+独立监测入射场的正向光和 +i 反向光，共用球心相位参考。两种反向命令
+与目标力须共用同一复比例偏差，照明监测与接收端相移标定分开。按复比值
+估计调整命令中心，再传递相对误差盘。六例合成数据全部覆盖。两档计数
+下正偏差均判负，负偏差均未决。另用标称中心对称包络仅 0/4，均匀球
+对照均含真值。
