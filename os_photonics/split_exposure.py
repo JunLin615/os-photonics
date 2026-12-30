@@ -90,3 +90,60 @@ def fit(*, channels, red_fractions, alpha, nominal_range=None):
     value = _choose(interval)
     return dict(status="compatible", nominal=str(value), closure=list(map(str, interval)),
                 channels=[model(value) for _, model in models])
+
+
+def shared(*, channels, red_pairs, alpha, nominal_counts):
+    """Check two fixed spectra with the very same per-channel nuisance values."""
+    n = Fraction(nominal_counts)
+    if (not channels or len(channels) != len(red_pairs) or n <= 0
+            or type(alpha) not in (int, float) or not len(channels)*1e-12 <= alpha < 1):
+        raise ValueError("require positive nominal counts, channel pairs and valid risk")
+    risk = alpha/len(channels)
+    threshold = log(8/risk)
+    result = []
+    for channel, pair in zip(channels, red_pairs):
+        if len(pair) != 2 or not all(0 <= Fraction(x) <= 1 for x in pair):
+            raise ValueError("require two feasible fractions per monitor")
+        infer(**channel, center_nm=2, half_nm=1, source="paired spectra", kind="synthetic", alpha=risk)
+        duration = Fraction(channel["dark_duration_ratio"])
+        e, split = (Fraction(channel[k]) for k in ("efficiency_error", "split_error"))
+        red = list(map(Fraction, pair))
+        shifts, arms = [(-split, split)], []
+        for j, (count, blank, gain) in enumerate(zip(channel["counts"], channel["dark_counts"],
+                                                     (channel["red_gain"], (1, 1)))):
+            parts = [1-x if j else x for x in red]
+            lo, hi = min(parts), max(parts)
+            a, b = map(Fraction, _mean_interval(count, threshold))
+            c, d = map(Fraction, _mean_interval(blank, threshold))
+            g, h = map(Fraction, gain)
+            low, high = n*g*(1-e), n*h*(1+e)
+            # Both light means must fit with one common background.
+            if hi > lo:
+                high = min(high, (b-a)/(hi-lo))
+            left, right = max(Fraction(0), a-d/duration), b-c/duration
+            if low > high or right < 0:
+                return dict(status="incompatible")
+            shift = (left/high-lo, min(Fraction(1), right/low)-hi)
+            shifts.append((-shift[1], -shift[0]) if j else shift)
+            arms.append((parts, a, b, c, d, low, high, left, right, g, h))
+        interval = _intersect(*shifts)
+        if interval[0] > interval[1]:
+            return dict(status="incompatible")
+        delta = _choose(interval)
+        witnesses = []
+        for j, (parts, a, b, c, d, low, high, left, right, g, h) in enumerate(arms):
+            actual = [x+(-delta if j else delta) for x in parts]
+            lo, hi = min(actual), max(actual)
+            scale = _choose((max(low, left/lo) if lo else low,
+                             min(high, right/hi) if hi else high))
+            gain = _choose(_intersect((g, h), (scale/(n*(1+e)), scale/(n*(1-e)))))
+            efficiency = scale/(n*gain)
+            blank = _choose(_intersect((c, d), ((a-scale*lo)*duration, (b-scale*hi)*duration)))
+            light = [n*x*gain*efficiency+blank/duration for x in actual]
+            if not (0 <= lo <= hi <= 1 and abs(delta) <= split and g <= gain <= h
+                    and abs(efficiency-1) <= e and c <= blank <= d and all(a <= x <= b for x in light)):
+                raise ArithmeticError("paired witness verification failed")
+            witnesses.append(dict(gain=str(gain), efficiency=str(efficiency), dark_mean=str(blank),
+                                  light_means=list(map(str, light))))
+        result.append(dict(split_shift=str(delta), arms=witnesses))
+    return dict(status="compatible", nominal=str(n), channels=result)
