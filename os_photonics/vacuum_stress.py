@@ -77,7 +77,7 @@ def _particles(moments,k,points):
 
 
 def integrate(*,source,wavelength_nm,irradiance_W_m2,surface_nm,object_nm,counter,
-              nodes,terms=None,moments=None,direction=(0,0,1),polarization=(1,0,0)):
+              nodes,terms=None,moments=None,direction=(0,0,1),polarization=(1,0,0),jones=((1,0),(0,0))):
     """Return vector force and net absorption on a sphere centered at the origin."""
     if (not isinstance(source,str) or not source.strip() or (terms is None)==(moments is None)
             or not all(isfinite(x) and x>0 for x in
@@ -85,6 +85,11 @@ def integrate(*,source,wavelength_nm,irradiance_W_m2,surface_nm,object_nm,counte
             or surface_nm<=object_nm or type(nodes) is not int or not 2<=nodes<=128):
         raise ValueError("expected one source representation and an enclosing surface")
     axis,pol = _unit(direction),_unit(polarization)
+    amplitudes = _complex(jones)
+    if amplitudes.shape != (2,) or abs(np.linalg.norm(amplitudes)-1)>1e-12:
+        raise ValueError("expected a normalized transverse Jones pair")
+    X,Y = amplitudes/np.linalg.norm(amplitudes)
+    transverse = np.cross(axis,pol)
     z = _complex(counter)
     if z.ndim or abs(axis@pol)>1e-12:
         raise ValueError("expected transverse polarization and a complex counter amplitude")
@@ -97,13 +102,20 @@ def integrate(*,source,wavelength_nm,irradiance_W_m2,surface_nm,object_nm,counte
     area = np.repeat(w,2*nodes)*pi/nodes*surface_nm**2
     points = surface_nm*normal
     if terms is not None:
-        frame = np.stack([pol,np.cross(axis,pol),axis])
+        frame = np.stack([pol,transverse,axis])
         # Integrate in the beam frame, avoiding coordinate poles.
         E,H = _sphere(terms,k,surface_nm,normal,z)
+        E,H = X*E,X*H
+        if Y:
+            rotation = np.array([[0,1,0],[-1,0,0],[0,0,1]])
+            Ey,Hy = _sphere(terms,k,surface_nm,normal@rotation.T,z)
+            E += Y*(Ey@rotation)
+            H += Y*(Hy@rotation)
         E,H,normal,points = E@frame,H@frame,normal@frame,points@frame
     else:
         E,H = _particles(moments,k,points)
     wave = np.exp(1j*k*(points@axis))[:,None]
+    pol = X*pol+Y*transverse
     e = (wave+z*wave.conj())*pol
     h = (wave-z*wave.conj())*np.cross(axis,pol)
 
@@ -126,3 +138,47 @@ def integrate(*,source,wavelength_nm,irradiance_W_m2,surface_nm,object_nm,counte
     return dict(source=source,surface_nm=surface_nm,nodes=nodes,force_N=force.tolist(),
                 torque_Nm=torque.tolist(),
                 absorption_nm2=float(-total[3]),longitudinal_N=float(force@axis))
+
+
+def azimuthal_recoil(*, moments, wavelength_nm, irradiance_W_m2, spin,
+                     direction, nodes, azimuths):
+    """Outgoing integer angular momentum channels for a common circular drive.
+
+    Requires a centered beam axis through the origin, same lab spin ±1 for
+    both waves. Returns the axial torque in excess of spin times heat / omega.
+    """
+    if (type(spin) is not int or spin not in (-1,1) or type(nodes) is not int
+            or not 2 <= nodes <= 128 or type(azimuths) is not int
+            or not 3 <= azimuths <= 513 or azimuths%2 == 0
+            or not all(isfinite(x) and x>0 for x in (wavelength_nm,irradiance_W_m2))):
+        raise ValueError("use unit spin, positive illumination and odd azimuth count")
+    z = _unit(direction)
+    x = np.cross(np.eye(3)[np.argmin(abs(z))],z)
+    x /= np.linalg.norm(x)
+    frame = np.stack([x,np.cross(z,x),z])
+    r = np.asarray([s["center_nm"] for s in moments],dtype=float)@frame.T
+    p = _complex([s["moment_nm3"] for s in moments])@frame.T
+    if not len(r) or r.shape != p.shape or r.shape != (len(moments),3):
+        raise ValueError("expected electric dipole triples")
+    k = 2*pi/wavelength_nm
+    m = np.arange(-(azimuths//2),azimuths//2+1)
+    phi = np.arange(azimuths)*2*pi/azimuths
+    c,s = np.cos(phi),np.sin(phi)
+    az = np.stack([-s,c,np.zeros_like(c)],axis=1)
+    area = np.zeros(len(m))
+    for mu,w in zip(*np.polynomial.legendre.leggauss(nodes)):
+        rho = np.sqrt(1-mu*mu)
+        polar = np.stack([mu*c,mu*s,np.full_like(c,-rho)],axis=1)
+        ray = np.stack([rho*c,rho*s,np.full_like(c,mu)],axis=1)
+        far = np.exp(-1j*k*(ray@r.T))@(k*k*p)
+        # Local tangent components rotate with the observation direction.
+        # Their Fourier index includes both spin and orbital contributions.
+        for basis in (az,polar):
+            v = np.sum(basis*far,axis=1)
+            amp = np.fft.fftshift(np.fft.fft(v))/azimuths
+            area += 2*pi*w*abs(amp)**2
+    if not np.isfinite(area).all():
+        raise ArithmeticError("nonfinite angular power")
+    scale = irradiance_W_m2*1e-27/(k*299792458)
+    return dict(m=m.tolist(),scattering_nm2=area.tolist(),
+                excess_torque_Nm=float((spin-m)@area*scale))
