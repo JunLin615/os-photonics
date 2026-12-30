@@ -745,3 +745,48 @@ p incidence would return 1.04, so the pair is rejected.
 绝对标定必须与六项归一化读数同一条件。即使当前入射态的返回功率
 小于入射功率，其他偏振态仍可能违反无源性。相容只说明存在满足
 总功率限制的线性输出模式组合，不保证特定薄膜可以实现。
+
+
+### Partially polarized input and analyzer / 部分偏振与非理想检偏
+
+Use `mixed_analyzer` in os_photonics.partial_mueller or supply both
+stokes_quv and analyzer_quv to the module CLI. Both triples lie in the
+normalized Stokes ball. The analyzer has unit trace, principal power
+transmissions (1±degree)/2. Zero analyzer vector passes half of all
+power. Use total_return for collection of both polarizations. As for
+analyzer_power the answer is relative to M11, without an absolute
+passivity calibration.
+
+```python
+from os_photonics.partial_mueller import mixed_analyzer
+r = mixed_analyzer(elements=[0]*6, source="synthetic", radius=0,
+                   stokes_quv=[0,.6,0], analyzer_quv=[0,.8,0])
+print(r["power_over_M11"])  # [0.1,0.9] within numerical precision
+```
+
+Form trace-one coherency matrices ρ,H for the input and analyzer.
+Their upper right entries are (U+iV)/2. In Jones-entry order pp,ss,ps,sp
+the observable is the trace pairing with G=H⊗ρᵀ permuted into this
+order. At fixed crossed fraction x the diagonal covariance blocks
+P,S are known. A positive semidefinite completion has off-diagonal
+block √P K √S for a contraction K. For C the off-diagonal block of
+G, varying K gives a half-width twice the nuclear norm of √P C √S.
+Compute the squared norm as tr(P C S C†)+2|det C|√(det P det S).
+This uses a common completion across all incident and analyzed
+components. For the example P=(1−x)I and S=xI. C has singular values
+0.35 and 0.05. The largest width occurs at x=1/2.
+
+Each signed support is concave in x by convexity of the completion
+set. Search the compatible interval and bound the final bracket
+using its largest P and S separately. Exact ranges refer to the model
+in real arithmetic. At L2 radius r each block can grow by at most
+r/√2 in operator norm. Enlarge both by that times identity for the
+nuclear norm and allow the center to move by that amount, since G
+has unit trace. This is an outer range. No radius leaves error unknown.
+The published 600 nm example in `python examples/partial_analyzer.py`
+uses assumed Q=0.7 at input and U=0.8 at the analyzer. These states
+and the 0.001 radius are illustrative, with no measured analyzer value.
+
+对部分偏振入射和有限消光比检偏器，各分量必须共用同一组缺失矩阵
+元素。检偏器两主轴功率透射率之和约定为一。结果仍需乘以同条件下
+已知的 M11 才能换算绝对功率。公开数据的归属和适用限制见本页开头。

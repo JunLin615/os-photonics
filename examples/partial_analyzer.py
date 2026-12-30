@@ -72,3 +72,33 @@ incompatible = total_return(elements=[.3,0,0,0,0,0],source="synthetic",
                             radius=0,stokes_quv=[0,0,0],unpolarized_return=.8)
 assert incompatible["status"]=="incompatible_passivity"
 assert incompatible["power_fraction"] is None
+
+
+# A partially polarized source and imperfect analyzer must use
+# one common Mueller completion for all incoherent components.
+from os_photonics.partial_mueller import mixed_analyzer
+
+def mixed(row,incident_state,analyzer_state):
+    return mixed_analyzer(elements=row,source="synthetic",radius=0,
+                          stokes_quv=incident_state,analyzer_quv=analyzer_state)["power_over_M11"]
+
+
+for incident_state,analyzer_state,span in [
+        ([0,.6,0],[0,.8,0],.4),([0,.8,0],[0,.6,0],.4),
+        ([0,0,0],[0,0,0],0),([0,0,.6],[0,0,0],.3)]:
+    low,high = mixed([0]*6,incident_state,analyzer_state)
+    assert abs(low-(.5-span))<1e-10 and abs(high-(.5+span))<1e-10
+for row in ([0,0,0,0,1,-1],[0,0,0,0,-1,-1],[0]*6,[.2,-.1,.4,.15,.03,-.02]):
+    ends = mixed(row,[0,1,0],[0,0,-1])
+    pure = case(row,diagonal,circular)
+    assert max(abs(x-y) for x,y in zip(ends,pure))<1e-7
+    both = total_return(elements=row,source="synthetic",radius=0,stokes_quv=[.2,.3,-.4])
+    half = mixed(row,[.2,.3,-.4],[0,0,0])
+    assert max(abs(2*x-y) for x,y in zip(half,both["total_over_M11"]))<1e-8
+sample = dict(elements=elements,source=query["source"],stokes_quv=[.7,0,0],
+              analyzer_quv=[0,.8,0])
+assert mixed_analyzer(**sample)["status"]=="unknown_error"
+assert mixed_analyzer(**sample,radius=0)["status"]=="incompatible"
+conditional = mixed_analyzer(**sample,radius=.001)
+assert conditional["analyzer_bound"]=="outer_range"
+print("Mixed analyzer / M11",conditional["power_over_M11"])
