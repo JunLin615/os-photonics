@@ -59,12 +59,12 @@ def _regions(rows,gain):
     return arcs
 
 
-def infer(*,source,clock,gain,offset_J,fit,holdout):
+def infer(*,source,clock,gain,offset_J,fit,holdout=()):
     """Infer a common additive second-line phase from signed gate energies."""
     gain = _interval(gain)
     offset_J = _interval(offset_J)
     if (not all(isinstance(x,str) and x.strip() for x in (source,clock)) or
-            gain[0]<=0 or not 1<=len(fit)<=6 or not 1<=len(holdout)<=4):
+            gain[0]<=0 or not 1<=len(fit)<=6 or len(holdout)>4):
         raise ValueError("need source, common phase clock, positive gain and bounded gate counts")
     names = set()
     for row in [*fit,*holdout]:
@@ -119,7 +119,7 @@ def infer(*,source,clock,gain,offset_J,fit,holdout):
         predictions.append(prediction)
     return dict(status="fit_compatible",source=source,clock=clock,phase_rad=arcs,
                 guard_J=scale*1e-13,holdout=predictions,
-                joint_compatible=bool(_regions(joint,gain)) if len(joint)==len(rows)+len(holdout) else None)
+                joint_compatible=bool(_regions(joint,gain)) if holdout and len(joint)==len(rows)+len(holdout) else None)
 
 
 if __name__=="__main__":
