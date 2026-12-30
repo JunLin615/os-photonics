@@ -9,7 +9,7 @@ from .slit_axes import calibrate, shared_radius
 from .slit_masks import cells
 from .slit_energy import monitor, orthogonal
 from .slit_counts import project
-from .slit_family import _basis, _coefficients
+from .slit_family import _basis, _coefficients, _field
 from .slit_direction import interval
 
 
@@ -77,15 +77,15 @@ def _readout(rows,channels,settings,zero,noise,drift,center,read,individual):
     for name,indices in groups.items():
         subset = [channels[i] for i in indices]
         total = fsum(weights[i] for i in indices)
-        if not total:
+        if not total and not individual:
             raise ValueError("each center requires a nonzero projection")
         if individual:
             # An unknown real-linear map does not commute with complex
             # weights. Invert each channel before summing projections.
             disks = [read({k:v for k,v in r.items() if k!="weight"}) for r in subset]
             values = [v for v,e in disks]
-            point = sum(v*complex(*rows[i]["weight"]) for i,v in zip(indices,values))/total
-            radius = fsum(weights[i]*e for i,(_,e) in zip(indices,disks))/total
+            point = sum(v*complex(*rows[i]["weight"]) for i,v in zip(indices,values))/(total or 1)
+            radius = fsum(weights[i]*e for i,(_,e) in zip(indices,disks))/(total or 1)
         else:
             real = project(channels=subset,**settings)
             imag = project(channels=[dict(r,weight=[r["weight"][1],-r["weight"][0]])
@@ -109,7 +109,7 @@ def _readout(rows,channels,settings,zero,noise,drift,center,read,individual):
 
 
 def solve(*, pilot, receiver, alpha, matched, drift, modulus_cap=None, center=None, axes=None,
-          shared_axes=False, masks=None, power=None):
+          shared_axes=False, masks=None, power=None, residual_phases=None):
     """Pilot frames use fixed real amplitude masks 1, x and x² on [-1,1]."""
     if (not 8e-12<=_real(alpha)<1 or not 0<=_real(drift)<1
             or (power is None and _real(modulus_cap)<=0) or len(pilot)!=3):
@@ -132,6 +132,9 @@ def solve(*, pilot, receiver, alpha, matched, drift, modulus_cap=None, center=No
         allocation += 4*len(groups)
     if type(shared_axes) is not bool or (shared_axes and axes is None):
         raise ValueError("shared axes require calibration frames")
+    if residual_phases is not None and (axes is None or type(residual_phases) is not int
+                                       or not 8<=residual_phases<=128):
+        raise ValueError("adaptive projection needs calibrated channel disks and 8–128 phases")
     diagnostics = {}
     if axes is not None:
         if receiver["stationary"] is not True or receiver["independent_poisson"] is not True:
@@ -209,7 +212,7 @@ def solve(*, pilot, receiver, alpha, matched, drift, modulus_cap=None, center=No
             +abs(options.get("common_amplitude_error",0))
             +abs(radians(options.get("common_phase_deg",0))))
     norm = fsum(abs(complex(*r["weight"])) for r in rows)
-    remainder = 0.
+    costs = []
     groups = options.get("beam_groups")
     for i,row in enumerate(rows):
         if groups is not None:
@@ -217,10 +220,41 @@ def solve(*, pilot, receiver, alpha, matched, drift, modulus_cap=None, center=No
         shift,cost = _correction(study,row,report,first,second,variation,beam)
         adjusted = row.pop("estimate")-shift
         row["observed"] = [adjusted.real,adjusted.imag]
-        remainder += abs(complex(*row["weight"]))/norm*cost
+        costs.append(cost)
+    remainder = fsum(abs(complex(*r["weight"]))*e for r,e in zip(rows,costs))/norm
     margin = study["margin"]+projection["radius"]+remainder
     result = interval(study=dict(study,readings=rows,margin=margin),**options)
-    return dict(base,status=result["status"],receiver=result,shape_error=remainder)
+    out = dict(base,status=result["status"],receiver=result,shape_error=remainder)
+    if residual_phases is None:
+        return out
+    from .slit_solve import _proposal
+    def linearize(row):
+        return _field(report,complex(*row["counter"]),row["angle_deg"],int(row["channel"]=="S2"),
+                      study["slit_half_deg"],study["offset_limit_deg"],study["gain_error"])
+    # The LP sees adjusted channel centers but certifies nothing. Every
+    # count already has its own disk, independent of these new weights.
+    proposal = _proposal(dict(study,readings=rows),residual_phases,None,linearize)
+    if "weighted" not in proposal:
+        return dict(out,residual=proposal)
+    selected = proposal["weighted"]
+    weights = [r["weight"] for r in selected]
+    channels = [dict(r,weight=w) for r,w in zip(channels,weights)]
+    stats = _readout(selected,channels,settings,zero,noise,drift,center,read,True)
+    if shared_axes:
+        radius = shared_radius(read,diagnostics,pilot,center,selected,channels,drift,
+                               complex(*stats["center"]))
+        if radius is not None:
+            stats["radius"] = min(radius,stats["radius"])
+    for row in selected:
+        del row["estimate"]
+    norm = fsum(abs(complex(*w)) for w in weights)
+    shape = fsum(abs(complex(*w))*e for w,e in zip(weights,costs))/norm
+    budget = study["margin"]+stats["radius"]+shape
+    replay = interval(study=dict(study,readings=selected,margin=budget),**options)
+    audit = dict(weights=weights,projection=stats,shape_error=shape,receiver=replay)
+    if replay["status"]=="excluded":
+        out["status"] = "excluded"
+    return dict(out,residual=audit)
 
 
 if __name__=="__main__":
