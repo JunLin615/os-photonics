@@ -27,7 +27,7 @@ def _ratio(pair,weights):
     return sum(x*w for x,w in zip(num,weights))/sum(y*w for y,w in zip(den,weights))
 
 
-def _compare(*,region=None,collect=None,source,kind,offsets_nm,mixture_axes,knot_fractions,scale_nm,anchor_nm,
+def _compare(*,region=None,collect=None,tail=None,source,kind,offsets_nm,mixture_axes,knot_fractions,scale_nm,anchor_nm,
             compensation_nm,response_W,frames,risk,stationary,core_only,independent_poisson,
             stable_dark,simultaneous,unsaturated,balanced_gain,fixed_W=0,outside=None):
     """Predict held shares and test all frames at one common power allocation."""
@@ -67,6 +67,13 @@ def _compare(*,region=None,collect=None,source,kind,offsets_nm,mixture_axes,knot
         report.update(guard=external.report,combined_risk=_span([total])[1])
         if not external.valid:
             return dict(report,status="unresolved",reason="unconfirmed guard assumptions")
+        if tail:
+            for reading in outside["responses"].values():
+                efficiency = next(iter(reading.values()))[0]
+                peak = max(efficiency) if isinstance(efficiency,(tuple,list)) else efficiency
+                if _number(peak)*tail.peak>1:
+                    raise ValueError("nonpassive outside efficiency over scale prior")
+            tail.lift(external,len(weights))
         weights.extend(external.weights)
     nodes = [x/scale for x in z]
     def coefficients(row):
@@ -140,16 +147,17 @@ def _compare(*,region=None,collect=None,source,kind,offsets_nm,mixture_axes,knot
     vertices = vertices_for(fitted)
     if not vertices:
         return dict(report,status="fit_mismatch")
+    physical = [tail.project(p) for p in vertices] if tail else vertices
     if collect is not None:
-        collect.update(vertices)
+        collect.update(physical)
         prediction = None
     else:
-        prediction = _report(source,vertices,[] if free else fitted,weights,_number(fixed_W))
+        prediction = _report(source,physical,[] if free else fitted,weights[:-1] if tail else weights,_number(fixed_W))
     if free:
         report["knot_bounds"] = [_span([p[i]+p[i+1] for p in vertices]) for i in range(0,2*len(z),2)]
         if external:
             report["guard_holdout"] = external.predict(vertices)
-            report["outside_bounds"] = [_span([p[i] for p in vertices]) for i in range(2*len(z),len(weights))]
+            report["outside_bounds"] = [_span([p[i] for p in physical]) for i in range(2*len(z),len(physical[0]))]
         if prediction is not None:
             for key in ("minimum","maximum"):
                 del prediction[key]["moments"]
@@ -187,6 +195,9 @@ def _compare(*,region=None,collect=None,source,kind,offsets_nm,mixture_axes,knot
         if not low<=brightness<=high:
             brightness = min((low,high),key=lambda x:x.denominator.bit_length())
         replay[key] = dict(visibility=str(contrast),share=str(p),brightness=str(brightness))
+    if tail:
+        report["tail_scale"] = tail.witness(point)
+        point = tail.project(point)
     return dict(report,status="not_excluded",joint_weights=list(map(str,point)),replay=replay)
 
 

@@ -7,6 +7,7 @@ from .analyzer_counts import _vertices
 from .analyzer_swap import _Dark
 from .pupil_budget import _span
 from .pupil_meter import _compare
+from .pupil_tail import Scale
 from .sector_pupil import _interval,_number
 
 
@@ -106,11 +107,17 @@ def _trial(points,planes):
     return min(points,key=lambda p:sum(x.denominator.bit_length() for x in p))
 
 
-def _solve(*,calibration,meter,panels=1,collect=None):
+def _solve(*,calibration,meter,panels=1,collect=None,tail_standard=None):
     """Propagate fit-only response bounds, require joint calibration and meter witness."""
     risk = _number(calibration["risk"])+_number(meter["risk"])
     if meter.get("outside") is not None:
         risk += _number(meter["outside"]["guard_risk"])
+    tail = None
+    if tail_standard is not None:
+        if meter.get("outside") is None or tail_standard["kind"]!=meter["kind"]:
+            raise ValueError("require outside power and matching standard provenance")
+        risk += _number(tail_standard["risk"])
+        tail = Scale(**tail_standard)
     if type(panels) is not int or panels<1 or risk>=1 or calibration["kind"]!=meter["kind"]:
         raise ValueError("require positive subdivision count, matching kind and combined risk below one")
     anchor,scale,factor = map(_number,(meter["anchor_nm"],meter["scale_nm"],meter["compensation_nm"]))
@@ -121,13 +128,17 @@ def _solve(*,calibration,meter,panels=1,collect=None):
                 raise ValueError("require passive positive efficiency on the full reference band")
     audit,cuts,both = _calibrate(**calibration)
     report = dict(calibration=audit,combined_risk=_span([risk])[1],panels=panels)
+    if tail:
+        report["tail_standard"] = tail.report
+        if not tail.fit:
+            return dict(report,status=tail.report["status"])
     if not cuts:
         return dict(report,status=audit["status"])
     fits = []
     witness = None
     possible = False
     for region,trial in _panels(cuts,both,panels):
-        result = _compare(**meter,region=region,collect=collect)
+        result = _compare(**meter,region=region,collect=collect,tail=tail)
         if result["status"]=="fit_mismatch":
             continue
         if "fit" not in result:
@@ -139,10 +150,12 @@ def _solve(*,calibration,meter,panels=1,collect=None):
         if witness is None:
             amplitude,b,c = trial
             d,c = b/amplitude,c/amplitude
-            fixed = _compare(**meter,region=[(d,c)])
+            fixed = _compare(**meter,region=[(d,c)],tail=tail)
             if fixed["status"]=="not_excluded":
                 witness = dict(slope=str(d),curvature=str(c),amplitude=str(amplitude),
                                powers=fixed["joint_weights"],replay=fixed["replay"])
+                if tail:
+                    witness["tail_scale"] = fixed["tail_scale"]
     if not fits:
         return dict(report,status="fit_mismatch")
     residual = None if collect is not None else [min(r["fit"]["residual_W"][0] for r in fits),max(r["fit"]["residual_W"][1] for r in fits)]
@@ -164,9 +177,9 @@ def _solve(*,calibration,meter,panels=1,collect=None):
     return dict(report,status=status,residual_W=residual,holdout=holds,witness=witness,counts=fits[0]["counts"])
 
 
-def solve(*,calibration,meter,panels=1):
+def solve(*,calibration,meter,panels=1,tail_standard=None):
     """Calibrated meter for an externally supplied signed linear response."""
-    return _solve(calibration=calibration,meter=meter,panels=panels)
+    return _solve(calibration=calibration,meter=meter,panels=panels,tail_standard=tail_standard)
 
 
 if __name__=="__main__":
