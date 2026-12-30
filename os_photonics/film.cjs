@@ -5,6 +5,7 @@ const sub = ([a,b],[c,d]) => [a-c,b-d];
 const mul = ([a,b],[c,d]) => [a*c-b*d,a*d+b*c];
 const scale = ([a,b],x) => [a*x,b*x];
 const conj = ([a,b]) => [a,-b];
+const layerLoss = require("./layerloss.cjs");
 const norm = ([a,b]) => a*a+b*b;
 const div = (x,y) => scale(mul(x,conj(y)),1/norm(y));
 const one = [1,0];
@@ -56,17 +57,17 @@ function film({wavelength_nm:w, angle_deg:angle=0, polarization:pol,
     enter[i] = div(scale(a,2),mul(add(a,b),denom));
     returns[i] = back;
   }
-  const flux = (f,b,y) => mul(add(f,b),conj(mul(y,sub(f,b))))[0]/modes[0].y[0];
+
   let f = one;
   const fields = layers.map((layer,i)=>{
     const left = mul(f,enter[i]);
     const back = mul(left,returns[i]);
     f = mul(left,p[i]);
     const rightBack = mul(f,rho[i+1]);
-    const y = modes[i+1].y;
+    const kd = 2*Math.PI*layer.thickness_nm/w;
     return {forward_left:left, backward_left:back, forward_right:f,
       backward_right:rightBack, q:modes[i+1].q,
-      A:flux(left,back,y)-flux(f,rightBack,y)};
+      A:layerLoss(media[i+1],modes[i+1].q,kd,left,rightBack,sx,pol)/modes[0].y[0]};
   });
   const r = rho[0], t = mul(f,enter[count]);
   const R = norm(r), T = norm(t)*modes.at(-1).y[0]/modes[0].y[0];

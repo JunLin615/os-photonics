@@ -31,3 +31,28 @@ for (const polarization of ["s","p"]) {
   near(thick.A,1-1.04/9.04);
   near(thick.T,0);
 }
+
+// Power subtraction rounds to zero long before this synthetic
+// absorption can no longer be represented as a separate quantity.
+const ports = require("../os_photonics/filmports.cjs");
+for (const polarization of ["s","p"]) {
+  const q={...base,polarization,substrate_n:1,layers:[{n:[1,1e-18],thickness_nm:600}]};
+  near(solve(q).A/(4*Math.PI*1e-18),1,1e-12);
+  // At a node, |E|² ≈ 4 k0² (z-d/2)². Absorbed power is cubic in d.
+  const d=1e-4, k=1e-4, u=2*Math.PI*d/600;
+  const pair=ports({...q,layers:[{n:[1,k],thickness_nm:d}],incident:[[1,0],[-1,0]]});
+  near(pair.absorbed_W_m/(2*k*u**3/3),1,1e-9);
+  // Independent Poynting-flux check inside a lossy evanescent layer.
+  const film=solve({...q,incident_n:1.5,angle_deg:60,substrate_n:1.6,
+    layers:[{n:[1,.02],thickness_nm:90},{n:[2,.04],thickness_nm:100}]});
+  const field=film.fields[0], [x,y]=field.q, sx=1.5*Math.sin(Math.PI/3);
+  const v=polarization==="p"?sx*sx/(x*x+y*y):0;
+  const y0=polarization==="p"?3:.75;
+  function flux([a,b],[c,d]){
+    const hx=x*(1+v)*(a-c)-y*(1-v)*(b-d);
+    const hy=y*(1-v)*(a-c)+x*(1+v)*(b-d);
+    return ((a+c)*hx+(b+d)*hy)/y0;
+  }
+  near(field.A,flux(field.forward_left,field.backward_left)-
+    flux(field.forward_right,field.backward_right));
+}

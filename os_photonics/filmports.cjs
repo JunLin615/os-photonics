@@ -3,10 +3,9 @@
 const film = require("./film.cjs");
 const ports = require("./ports.cjs");
 const sum = ([a,b],[c,d])=>[a+c,b+d];
-const diff = ([a,b],[c,d])=>[a-c,b-d];
 const mul = ([a,b],[c,d])=>[a*c-b*d,a*d+b*c];
 const scale = ([a,b],s)=>[a*s,b*s];
-const conj = ([a,b])=>[a,-b];
+const layerLoss = require("./layerloss.cjs");
 const degrees = 180/Math.PI;
 
 module.exports = function filmports(input) {
@@ -32,14 +31,10 @@ module.exports = function filmports(input) {
   const layer_W_m = left.fields.map((front,i)=>{
     const back = right.fields.at(-1-i), q = front.q;
     // The backward problem references the opposite surface of each layer.
-    // For p waves Y = epsilon/q = q + sx²/q.
-    const y = polarization==="s" ? q : sum(q,scale(conj(q),sx*sx/mul(q,conj(q))[0]));
-    function flux(side,opposite) {
-      const plus = sum(mul(a,front["forward_"+side]),mul(b,back["backward_"+opposite]));
-      const minus = sum(mul(a,front["backward_"+side]),mul(b,back["forward_"+opposite]));
-      return mul(sum(plus,minus),conj(mul(y,diff(plus,minus))))[0];
-    }
-    return flux("left","right")-flux("right","left");
+    const plus = sum(mul(a,front.forward_left),mul(b,back.backward_right));
+    const minus = sum(mul(a,front.backward_right),mul(b,back.forward_left));
+    return layerLoss(left.indices[i+1],q,2*Math.PI*layers[i].thickness_nm/wavelength_nm,
+      plus,minus,sx,polarization);
   });
   const absorbed_W_m = layer_W_m.reduce((s,p)=>s+p,0);
   return {basis,rear_angle_deg,kx_over_k0:sx,
