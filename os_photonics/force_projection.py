@@ -9,7 +9,7 @@ from .conditional_force import calc, pair, value, upper
 
 
 def propose(*, study, counter, irradiance_W_m2, common_amplitude_error,
-            common_phase_deg, directions=64):
+            common_phase_deg, directions=64, inverse_gain=False):
     """First-order support LP with real coordinates for complex weights.
 
     Same study format as conditional_force.upper. Proposal only. No
@@ -40,9 +40,10 @@ def propose(*, study, counter, irradiance_W_m2, common_amplitude_error,
     objective = ((signal-observed)@weights).real*1e4
     grad = force[:, None]*unit[0]+(slopes@weights).real*1e4
     terms = [grad[0], grad[1]+1j*grad[2], *grad[3:]]
+    gain_center = observed if inverse_gain else signal
     for group in sorted({r["group"] for r in rows}):
         selected = [i for i, row in enumerate(rows) if row["group"] == group]
-        terms.append((signal[selected]@weights[selected])*float(s["gain_error"])*1e4)
+        terms.append((gain_center[selected]@weights[selected])*float(s["gain_error"])*1e4)
     drift = float(s["differential_offset_deg"])/float(s["offset_limit_deg"])
     scalar = sum(float(s[key]) for key in ("error", "margin", "observation_error"))
     for i, w in enumerate(weights):

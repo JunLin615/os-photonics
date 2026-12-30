@@ -77,6 +77,7 @@ def pair(data):
 
 
 def calc(q, lam, axes, wide):
+    velocity = axes if isinstance(axes, dict) else dict.fromkeys(axes, 1)
     s = q["study"]
     k = 2*arb.pi()/value(s["wavelength_nm"])
     dr = value(s["radius_error_nm"])
@@ -88,17 +89,17 @@ def calc(q, lam, axes, wide):
     if wide:
         r += arb(0, dr)
         n += acb(arb(0, dn), arb(0, dn))
-    x = jet(r*k, k*dr*int(0 in axes))
-    index = jet(n, dn*acb(int(1 in axes), int(2 in axes)))
-    angle = jet(arb(90, dt+extra) if wide else arb(90), dt*int(3 in axes))
+    x = jet(r*k, k*dr*velocity.get(0, 0))
+    index = jet(n, dn*acb(velocity.get(1, 0), velocity.get(2, 0)))
+    angle = jet(arb(90, dt+extra) if wide else arb(90), dt*velocity.get(3, 0))
     order = s["max_order"]
     terms = coefficients(x, index, order)
     I = value(q["irradiance_W_m2"])
     z = pair(q["counter"])
     limit = value(q["common_phase_deg"])*arb.pi()/180
-    angle_error = jet(arb(0, limit) if wide else 0, limit*int(4 in axes))
+    angle_error = jet(arb(0, limit) if wide else 0, limit*velocity.get(4, 0))
     amplitude = value(q["common_amplitude_error"])
-    ratio = jet(arb(1, amplitude) if wide else 1, amplitude*int(5 in axes))
+    ratio = jet(arb(1, amplitude) if wide else 1, amplitude*velocity.get(5, 0))
     phasor = ratio*(acb(0, 1)*angle_error).exp()
     f, scatter = force(terms, phasor*z, k, I)
     # Bound every omitted mode with the largest allowed reverse amplitude.

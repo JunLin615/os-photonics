@@ -1,0 +1,110 @@
+"""A shared-pointing constraint and inverse gain projection for quadrature data."""
+from copy import deepcopy
+from decimal import Decimal
+from itertools import combinations
+
+from flint import arb, ctx
+
+from .conditional_force import calc, pair, value, upper
+
+
+def _dimensions(q):
+    return [0, 1, 2, 3]+([4] if value(q["common_phase_deg"]) > 0 else [])+(
+        [5] if value(q["common_amplitude_error"]) > 0 else [])
+
+
+def _support(q, nominal, spans, amp):
+    """Charge errors after dividing each group by its calibration gain."""
+    s = q["study"]
+    G = value(s["gain_error"])
+    norm = sum(abs(pair(row["weight"])) for row in s["readings"])
+    grouped = {}
+    for row in s["readings"]:
+        key = row["group"]
+        v = pair(row["weight"])*pair(row["observed"])/norm
+        grouped[key] = grouped.get(key, 0)+v
+    costs = sum(value(s[key]) for key in ("error", "margin", "observation_error"))
+    inverse = (costs+G*sum(abs(v) for v in grouped.values()))/(1-G)
+    ratio = value(s["differential_offset_deg"])/value(s["offset_limit_deg"])
+    drift = ratio*sum(abs(v[1]) for v in spans[3][2])
+    cap = sum(abs(v[0])+sum(abs(r[2][i][1]) for r in spans.values())
+              for i, v in enumerate(nominal))
+    return inverse+drift+amp+value(s["differential_gain"])*(cap+drift+amp)
+
+
+def _pointing(q):
+    """Mirrored determinant contrast eliminates observed terms group by group."""
+    q = deepcopy(q)
+    rows = q["study"]["readings"]
+    for i, row in enumerate(rows):
+        sign = -1 if i in (1, 2) else 1
+        row["weight"] = [str(Decimal(str(v)).copy_negate()) if sign < 0 else v
+                         for v in rows[i ^ 1]["observed"]]
+    nominal = calc(q, arb(0), [], False)[2]
+    spans = {i: calc(q, arb(0), [i], True) for i in _dimensions(q)}
+    tolerance = _support(q, nominal, spans, spans[0][4])
+    slopes = {i: sum(v[1] for v in r[2]) for i, r in spans.items()}
+    lower = abs(slopes.pop(3)).lower()
+    if not lower > 0:
+        return arb(1)
+    cost = tolerance+abs(sum(v[0] for v in nominal))+sum(abs(v) for v in slopes.values())
+    return min(arb(1), (cost/lower).upper())
+
+
+def _quadratic(q, lam, spans):
+    """Absolute support of the second directional coefficient on a disk × box."""
+    def mag(v):
+        return abs(v).upper()
+
+    diag = {i: mag(r[0][2].real) for i, r in spans.items()}
+    cross = {}
+    for i, j in combinations(spans, 2):
+        plus = calc(q, lam, {i: 1, j: 1}, True)[0][2].real
+        minus = calc(q, lam, {i: 1, j: -1}, True)[0][2].real
+        cross[i, j] = mag((plus-minus)/2)
+    # Index components 1 and 2 obey u²+v² ≤ 1, hence |uv| ≤ 1/2.
+    cost = max(diag[1], diag[2])+cross.pop((1, 2))/2
+    for i in diag.keys()-{1, 2}:
+        a, b = (cross.pop(tuple(sorted((i, j)))) for j in (1, 2))
+        cost += diag[i]+(a*a+b*b).sqrt()
+    return cost+sum(cross.values())
+
+
+def bound(*, study, counter, irradiance_W_m2, multiplier_N, common_phase_deg=0,
+          common_amplitude_error=0):
+    """Use ordered S1,S2 at +i then S1,S2 at −i in two independent gain groups."""
+    q = dict(study=deepcopy(study), counter=counter, irradiance_W_m2=irradiance_W_m2,
+             common_phase_deg=common_phase_deg, common_amplitude_error=common_amplitude_error)
+    baseline = upper(**q, multiplier_N=multiplier_N)
+    rows = study["readings"]
+    with ctx.workprec(192):
+        if not (value(study["gain_error"]) < 1 and len(rows) == 4
+                and len({r["group"] for r in rows}) == 2
+                and all(r["group"] == rows[i ^ 1]["group"]
+                        and r["channel"] == ("S1", "S2")[i % 2]
+                        and pair(r["counter"]).imag == (1 if i < 2 else -1)
+                        and abs(pair(r["observed"])) > 0 for i, r in enumerate(rows))):
+            raise ValueError("expected two nonzero quadrature pairs and gain error below one")
+        fraction = _pointing(q)
+        width = value(study["offset_limit_deg"])*fraction
+        # Round upward to the next multiple of 10^-9 degrees.
+        units = max(1, int((width*10**9).upper().ceil().unique_fmpz()))
+        if arb(units)/10**9 < value(study["offset_limit_deg"]):
+            q["study"]["offset_limit_deg"] = str(units)+"e-9"
+        lam = value(multiplier_N)
+        dims = _dimensions(q)
+        nominal = {i: calc(q, lam, [i], False) for i in dims}
+        spans = {i: calc(q, lam, [i], True) for i in dims}
+        base, _, individual, _, _ = nominal[0]
+        _, _, _, tail, amp = spans[0]
+        gradient = {i: r[0][1].real for i, r in nominal.items()}
+        a, b = gradient.pop(1), gradient.pop(2)
+        linear = (a*a+b*b).sqrt()+sum(abs(v) for v in gradient.values())
+        curvature = _quadratic(q, lam, spans)
+        receiver = lam*_support(q, individual, spans, amp)
+        hi = (base[0].real+linear+curvature+tail+receiver).upper()
+        if not hi.is_finite():
+            raise ArithmeticError("unresolved inverse gain enclosure")
+        return dict(upper_N=hi, negative=bool(hi < 0), prior_projection_N=baseline["upper_N"],
+                    pointing_limit_deg=q["study"]["offset_limit_deg"],
+                    curvature_N=curvature, receiver_N=receiver)
