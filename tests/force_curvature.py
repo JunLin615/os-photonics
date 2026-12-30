@@ -18,3 +18,23 @@ with ctx.workprec(224):
     assert cubic["opposite"] and not cubic["monotone"] and not cubic["unique"]
     assert not bracket(**dict(params, minimum_N=arb(1)))["strong"]
     assert not bracket(**dict(params, right_N=arb(-2)))["unique"]
+
+from os_photonics.force_curvature import cubic
+
+with ctx.workprec(224):
+    # f(x) = x + 2x² + 3x³ + x⁴ on the unit disk, bounded there by 7.
+    def pair(t):
+        return [x+2*x*x+3*x**3+x**4 for x in (-t, t)]
+
+    h = arb(".01")
+    result = cubic(outer=pair(h), inner=pair(h/2), half_width=h,
+                   disk=arb(1), analytic_force_N=arb(7), minimum_N=arb(0))
+    assert result["unique"] and result["center_slope_N"].contains(1)
+    assert result["variation_N"].upper() >= 4*h+9*h*h+4*h**3
+    # An odd cubic with two additional roots has a zero in each half.
+    h = arb(".001")
+    inner = h/2
+    f = lambda x: x**3-h*h*x/4
+    result = cubic(outer=[f(-h), f(h)], inner=[f(-inner), f(inner)], half_width=h,
+                   disk=arb(1), analytic_force_N=arb(2), minimum_N=arb(0))
+    assert not result["unique"] and not result["monotone"]
