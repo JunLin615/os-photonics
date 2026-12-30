@@ -8,12 +8,12 @@ const one=[1,0]
 
 // Infinite lattice outgoing spectrum of the finite contrast sources.
 // Test every source against incidence from the receiving half space.
-module.exports=function escape(list,step,k,m,tm,height,gap,count) {
+module.exports=function escape(list,step,k,m,tm,height,gap,count,illumination) {
   if(!(m*step<2&&Number.isInteger(count)&&count>=1&&count<=64&&
     count*list.length<=2e5)) throw Error('Unresolved substrate radiation lattice or panel count')
   const s=tm?1/(m*m):1
   const terms=list.map(c=>({x:c.x/step,z:c.z/step-height/2-gap,F:c.source}))
-  function node(q,above) {
+  function node(q,above,complex=false) {
     const xi=2*Math.asin(step*q/2)
     const h=(1-q)*(1+q),b=2*Math.asin(step*Math.sqrt((m-q)*(m+q))/2)
     const a=h>=0?2*Math.asin(step*Math.sqrt(h)/2):2*Math.asinh(step*Math.sqrt(-h)/2)
@@ -30,6 +30,7 @@ module.exports=function escape(list,step,k,m,tm,height,gap,count) {
         mul(t,h>=0?phase(-a*z):[Math.exp(a*z),0])
       F=add(F,mul(source,mul(f,phase(-xi*x))))
     }
+    if(complex)return F
     return norm(F)/(8*Math.PI*k*Math.cos(xi/2)*(above?ca:s*cb))
   }
   function integrate(n) {
@@ -51,6 +52,20 @@ module.exports=function escape(list,step,k,m,tm,height,gap,count) {
       scattering_nm:upper+ordinary+supercritical}
   }
   const coarse=integrate(count),fine=integrate(count*2)
-  return {...fine,panels:count*2,change_nm:Math.max(...Object.keys(fine).map(
+  if(illumination) {
+    // Direct spectral field has a Jacobian inverse. In the cross term
+    // it cancels against d xi, and bond flux cancels the outgoing pole.
+    let upper=0,lower=0
+    for(const {q,d,r,t} of illumination) {
+      const cross=(coefficient,F)=>{
+        const [x,y]=mul(d,coefficient)
+        return -Math.sqrt(m/s)*(x*F[1]-y*F[0])/(2*Math.PI)
+      }
+      lower+=cross(r,node(q,false,true))
+      if(Math.abs(q)<1)upper+=cross(t,node(q,true,true))
+    }
+    fine.interference={upper,lower}
+  }
+  return {...fine,panels:count*2,change_nm:Math.max(...Object.keys(coarse).map(
     key=>Math.abs(coarse[key]-fine[key])))}
 }

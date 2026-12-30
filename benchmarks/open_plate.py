@@ -154,3 +154,32 @@ with session() as run:
                 sequence.append(focus((-58,-44,1),(44,58,-1))["absorbed_W"])
             assert 1.9e-9 < sequence[1] < sequence[2] < sequence[3] < 2.5e-9
             print("Resolved dark center",sequence)
+
+            for n in (2,4):
+                settings = dict(source="synthetic line", power_W=.001,
+                                pupil=[dict(range_deg=[-58,-44],amplitude=[1,0]),
+                                       dict(range_deg=[44,58],amplitude=[-1,0])])
+                data = case(n,pol,30)
+                del data["angle_deg"]
+                data.update(task="open2d",incidence_side="substrate",extra_fill=True,
+                            pml_cells=8*n,padding_cells=4*n,escape_panels=3)
+                independent = run(dict(data,glass_pupil=settings))["result"]
+                actual = independent["beam"]["absorbed_W"]
+                assert abs(actual/sequence[n-1]-1) < .006
+                print("Lattice dark center",20/n,actual,sequence[n-1])
+
+        data = case(2,pol,30)
+        del data["angle_deg"]
+        data.update(task="open2d",incidence_side="substrate",extra_fill=True,
+                    pml_cells=16,padding_cells=8,escape_panels=3)
+        def beam_ports(panels):
+            beam = dict(source="synthetic mixed angles",power_W=.001,
+                        pupil=[dict(range_deg=[30,58],amplitude=[1,0])],panels=panels)
+            return run(dict(data,glass_pupil=beam))["result"]["beam"]["ports"]
+
+        coarse,fine = beam_ports(3),beam_ports(6)
+        assert abs(fine["optical_theorem_W"]) < 1e-14
+        assert abs(fine["balance_W"]) < 1e-8
+        for side in ("upper","lower"):
+            assert abs(fine[side]["total_W"]-coarse[side]["total_W"])<1e-9
+        print("Mixed lattice pupil",pol,fine)
