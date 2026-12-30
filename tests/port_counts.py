@@ -33,3 +33,12 @@ for drift in ([], [True], [float("nan")]):
     except ValueError:
         continue
     raise AssertionError(drift)
+
+# The first count restricts x. Two independent absolute readings
+# of y and z each fit but their joint state lies outside the ball.
+extra = [dict(coefficients=c, interval=[.75, .8], error=0)
+         for c in ([0, 0, 1, 0], [0, 0, 0, 1])]
+for row in extra:
+    assert infer(**paired, drift=[-.2, .2], observations=[row])["status"] == "bounded"
+assert infer(**paired, drift=[-.2, .2], observations=extra)["status"] == "incompatible"
+assert infer(**case, observations=[dict(form, interval=[.8, .9])])["status"] == "incompatible"
