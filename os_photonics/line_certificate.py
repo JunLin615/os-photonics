@@ -66,3 +66,20 @@ def lower(*, grid, limits, direction, slopes_N):
     expectation = sum(coef*arb(lo).union(arb(hi)) for coef, (lo, hi) in zip(
         (a, b, c), (limits["normalized_mean"], limits["second"], limits["third"])))
     return (residual-cost-grid["remainder_N"]+expectation).lower()
+
+
+def fixed_bias(*, model, limits, mixing, segments, direction, proposals, floor_N):
+    """Recheck two endpoint proposals for one common bias over the full spectrum.
+
+    Supply pairs (bias, slopes_N) in either order. The coefficients
+    can differ at the endpoints because each is an independent lower bound.
+    """
+    floor = _real(floor_N)
+    if not floor >= 0 or len(proposals) != 2:
+        raise ValueError("require a nonnegative force floor and two endpoint proposals")
+    bounds = []
+    for bias, slopes in proposals:
+        grid = sample(model=model, mixing=mixing, bias_range=[bias]*2, segments=segments)
+        bounds.append(lower(grid=grid, limits=limits, direction=direction, slopes_N=slopes))
+    value = min(bounds)
+    return dict(lower_N=value, endpoints_N=bounds, status="excluded" if value > floor else "unresolved")

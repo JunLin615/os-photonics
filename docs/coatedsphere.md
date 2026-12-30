@@ -1410,3 +1410,48 @@ onto a single fitted bias is justified.
 两档网格一致。偏差固定真值时原矩界排除 28/34，精确曝光排除
 34/34。多出的六帧在共同光子总量未知时有反号见证。允许偏差
 ±0.001 时分别为 24 和 28，不能把固定真值结果当成校准范围结果。
+
+### Common versus wavelength-dependent bias / 全谱共同偏差
+
+Run `python -I benchmarks/line_endpoints.py < joint.jsonl` for the
+[fixed-bias check](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8233732983).
+The earlier grid construction encloses the worst bias at each
+wavelength separately. When one unknown value of b applies throughout
+the spectrum, each admissible measure has an average force affine in b.
+A lower bound at each endpoint thus suffices for the full segment,
+even if the two bounding polynomials differ. A change of sign between
+the generating spectrum and a candidate can now involve a change in b
+within its calibration range. The common photon scale remains one
+variable shared by all three monitors for that candidate.
+
+Recheck with `os_photonics.line_certificate.fixed_bias` using a prepared
+model and the saved row. Index i selects the force profile.
+
+```python
+from os_photonics.line_certificate import fixed_bias
+cases = row["endpoints"]
+proposals = [(b, data["checks"][i]["slopes_N"]) for b, data in cases.items()]
+direction = next(iter(cases.values()))["checks"][i]["sign"]
+check = fixed_bias(model=basis[i], limits=row["limits"], mixing=".25",
+                   segments=512, direction=direction, proposals=proposals,
+                   floor_N="1e-28")
+```
+
+The result excluded means every admissible force has the proposed
+sign beyond the supplied floor. It does not verify the inputs or the
+direction used as a reference. For an analytic example in
+`tests/line_certificate.py`, opposite unit endpoint masses cancel
+a common bias but can reverse sign when the bias varies with wavelength.
+
+当偏差在全谱固定时，平均力随偏差仿射变化，可分别用两个不同的
+三次式检查端点。候选反例允许在标定范围内更换偏差。方向和模型、
+矩限、计数条件须另行核对。随波长改变偏差时保留原逐点界。
+
+On these 34 frames, fixed b in [−0.051,−0.049] excludes reversal for
+28 with free common exposure and 30 with exact exposure. The other
+six and four respectively have verified reversals at −0.051, including
+four free-dose frames also reversing at −0.049. For comparison, varying
+b across wavelengths previously gave 24 and 28 exclusions.
+全谱共用偏差时，34 帧中总量未知排除 28、精确曝光排除 30，
+其余 6 和 4 帧在 −0.051 端点有反号见证。仅限所列合成输入与
+各通道标定假设，未证明真实仪器分辨率。

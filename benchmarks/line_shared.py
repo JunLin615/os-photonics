@@ -45,12 +45,15 @@ def constraints(channels, alpha, t, n):
     return np.array(A), np.array(rhs)
 
 
-def compare(stream):
+def compare(stream, bases=None, doses=None):
     atoms = grid()
     t = np.array(list(map(float, atoms)))
     nodes, weights = np.polynomial.legendre.leggauss(16)
     centers = (3*t[:, None]+nodes)/4
-    bases, objectives = {}, {}
+    bases = {} if bases is None else bases
+    objectives = {}
+    if doses is None:
+        doses = (("unknown", None), ("exact", 0), ("001", 1000), ("01", 10000))
     for row in map(json.loads, stream):
         if row["witness_status"] == "already_resolved":
             continue
@@ -68,7 +71,7 @@ def compare(stream):
         frame = row["frame"]
         channels = [frame[k] for k in ("linear", "quadratic", "cubic")]
         A, rhs = constraints(channels, frame["alpha"], t, n)
-        for mode, delta in (("unknown", None), ("exact", 0), ("001", 1000), ("01", 10000)):
+        for mode, delta in doses:
             nominal = None if delta is None else [n-delta, n+delta]
             bounds = (0, None) if delta is None else (n/(n+delta), n/(n-delta))
             trials = []
