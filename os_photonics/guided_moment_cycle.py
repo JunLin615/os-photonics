@@ -83,6 +83,7 @@ def moment_cycle(*, thermal, length_m, modes, edges, pump, frequency_Hz, inciden
         info = dict(steps=i+1, residual_K=residual)
         if not lo <= new.min() <= new.max() <= hi:
             return dict(info, status="unresolved_range")
+        previous = temp
         temp = new
         if residual <= tolerance_K:
             break
@@ -91,7 +92,7 @@ def moment_cycle(*, thermal, length_m, modes, edges, pump, frequency_Hz, inciden
     base, spread = bath_K+rise[0].real, 2*abs(rise[1:]).sum(axis=0)
     if (base-spread).min() < lo or (base+spread).max() > hi:
         return dict(info, status="unresolved_range")
-    return dict(info, status="computed", moments_W=q, temperature_rise_K=rise,
+    return dict(info, status="computed", input_K=previous, moments_W=q, temperature_rise_K=rise,
                 cosine_K=result[:, :-1], support_W=result[:, -1])
 
 
