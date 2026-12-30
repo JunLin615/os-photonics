@@ -2063,3 +2063,31 @@ numerical bound inversion is below 9.63e−35 W.
 参考 6.089%。上限不超过 50% 的 24 项全排除。放宽至 100% 时
 高出约 4.303%，自由权重高阶 64 片约为参考的 98.336% 至
 98.352%。后两档未证联合达标。最大数值倒置低于 9.63e−35 W。
+
+### Checking the low-power weights / 复核低功率权重
+
+[Registration](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8238285797).
+Run `python benchmarks/jones_weight_check.py`. Freeze the preceding
+20-node, 64-piece weights for 100% spread and free weights. Compare
+the original windows and four additional phase windows centered at
+−π/2 and π/4 with the same widths. Keep the object fixed. Add drift
+from the eight even rolls, then also from the odd rolls. Renormalize
+each subset globally. A missing subset leaves that stage unresolved.
+
+| Weights / 权重 | Windows / 窗 | Quadrature / 积分 | Add even / 加偶 | Add both / 加奇偶 |
+|---|---|---:|---:|---:|
+| 100% | Original / 原 | 4/6 | 2/6 | 2/6 |
+| 100% | Additional / 新 | 2/4 | 0/4 | 0/4 |
+| Free / 自由 | Original / 原 | 6/6 | 1/6 | 1/6 |
+| Free / 自由 | Additional / 新 | 3/4 | 1/4 | 0/4 |
+
+Direct source sums agree within 1.93e−34 W. With free weights the
+worst sideband error rises from 3.97% to 5.21% on the new windows.
+Passing the original endpoints under quadrature refinement alone
+does not give robustness to angular resampling.
+
+固定上一节 20 节点、64 片候选权重，新增中心 −π/2 和 π/4
+的四个同宽窗。偶数与奇数子集各自全局归一，依次纳入漂移。
+空子集按未决。直接求和功率差小于 1.93e−34 W。自由权重
+最差侧带误差从原窗 3.97% 增至新窗 5.21%，仅积分加密通过
+不能保证重新采样仍通过。相位留出沿用同一物体。
