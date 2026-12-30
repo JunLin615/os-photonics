@@ -203,3 +203,38 @@ the specified dipole model. No spatial continuum limit is assumed.
 所得峰值区间漏掉精求解结果。加入激励及残差传播后得到约
 73.82–76.04 pW，覆盖约 74.995 pW。强耦合对照即使迭代收敛也不给出
 未经证明的收缩界。未计入体素化误差及浮点舍入。
+
+### Finite exposure of a translating receiver
+
+Continue the two-cell exchange example with
+
+```python
+gate = dict(clock="common", source="synthetic stage", times_s=[0,1],
+            window_s=[.25,.625], interpolation="linear")
+scan = dict(half_span_nm=[300,0,0], atol_W=1e-15, exposure=gate)
+r = solve(dict(q, **a, fields=False, azimuth=20,
+               receiver=dict(b, scan=scan)))["result"]
+print(r["status"], r["receiver"]["scan"]["exposure"])
+```
+
+Under prescribed slow motion on a shared clock, the focus travels
+from minus to plus half-span relative to its nominal position over
+times_s. Only the receiver moves. No Doppler transport, path-dependent
+instrument phase or clock drift is modeled. A rectangular shutter
+selects window_s. For dimensionless midpoint m and half-duration h
+in scan coordinates, average each amplitude term with
+exp(iβm) sinc(βh) and each power cross term with the same expression
+at the difference frequency. Here sinc(x)=sin(x)/x. The coupled
+amplitude bound also bounds the change in RMS amplitude by the
+triangle inequality. Keep the underlying balance and scan statuses.
+At most 1536 directions are supported for pair integration.
+
+The full second gives 46.643 pW mean power versus 9.324 pW in the
+coherent mean field. The shorter shutter above receives 14.932 pJ.
+An independent time integral of the projected backward hemisphere
+is in the installed CLI controls. This is a synthetic linear stage,
+distinct from a [moving phase mirror](modeexposure.md).
+
+接收焦点按已知直线轨迹运动，散射体和入射场固定。矩形快门内先求瞬时
+模式功率再作时间积分。采样间运动未知、时间覆盖不足或超出方向对预算
+时不返回能量。仅用于准静态合成算例，未包含硬件标定与时钟偏差。
