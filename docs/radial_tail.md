@@ -636,3 +636,55 @@ p − δβ a/3，先扩大 p 的初始范围再用成对读数约束。余弦平
 子区后局部上界约 −1.321 × 10⁻²⁵ N，全局上界为向外舍入的 −2 × 10⁻²⁸ N。
 零斜率相容候选仍在该族内。标称均匀球的两端斜率与独立 24 点积分均相差不到
 6 × 10⁻¹⁶。
+
+## Force under radius and spectral uncertainty / 半径和波长不确定性
+
+Use `os_photonics.radial_band.force_band` with python-flint, the
+same decimal conventions as enclose, and one thread. Pass positive
+radius_nm and wavelength_nm and nonnegative half widths radius_half_nm,
+wavelength_half_nm, all in nm. Hold the indices, relative counter
+amplitude at the center, forward irradiance and ramp shape fixed.
+This assumes nondispersive material, including loss.
+
+With center wavelength λ₀ compute the equivalent radius Rλ₀/λ.
+The displacement from the nominal radius R₀ is bounded by
+(λ₀ ΔR + R₀ Δλ)/(λ₀−Δλ) = h. At fixed size parameter the force
+scales as λ². After bounding the whole equivalent interval multiply
+by the range of (λ/λ₀)². The returned force_N includes that factor.
+The three diagnostics ending in _N use the nominal wavelength.
+
+Choose a complex radius disk of radius d=disk_nm with h<d<R₀. Enclose
+the finite multipoles over its containing square. Interval divisions
+must resolve all matching denominators. To continue a conjugate
+factor f* off the real axis use conj(f(conj(r))). The disk is symmetric
+so the same modulus bound applies. Bound the modulus of the continued
+real part by the same triangle bound, summing extinction, adjacent
+orders and electric/magnetic cross terms in absolute value. For disk
+bound M and N=count Chebyshev roots the contour remainder is at most
+
+    M d/(d−h) (h/(d−h))^N / 2^(N−1).
+
+This uses the nodal product bound h^N / 2^(N−1) on the real interval
+and the lower bound (d−h)^N on the circle. Sum the absolute nonconstant
+Chebyshev coefficients for the variation. Add the earlier omitted-order
+bound over the real interval only, using a disk majorant for retained
+scattering. A wide result can remain inconclusive.
+
+Run `python -I tests/radial_band.py` and
+`python -I benchmarks/isopower_band.py` on the
+[fixed cases](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8231183582).
+The two [equal-power pairs](coatedsphere.md#equal-heating-and-opposite-force--等吸热与反向力)
+retain opposite force signs throughout 532±0.0007 nm at R=142.08 nm.
+At ±0.001 nm the continuous enclosure includes zero and separate
+point checks show the same sign for the two models at each endpoint.
+These point controls disprove a guarantee over all spectra. Integrate
+with nonnegative normalized incoherent weights only. This check covers
+force, with no broadband power or angular agreement claim.
+
+把半径与波长变化折算到标称波长下的等效半径，复圆盘只用于有限阶
+插值余项，实区间另计高阶尾项。两对合成模型在半宽 0.0007 nm 内
+保持反号，半宽 0.001 nm 两端各自同号。结论要求固定折射率、
+相对相位和功率归一，不能直接用于色散材料或相干拍频。
+
+留出波长半宽 0.0005 nm 与半径半宽 0.00005 nm 独立变化时，
+6、8 节点均确认两对全域反号。
