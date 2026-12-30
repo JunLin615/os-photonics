@@ -48,8 +48,26 @@ if __name__=="__main__":
             M = rotate([[1,d,0,0],[d,1,0,0],[0,0,r,f],[0,0,-f,r]],*angles)
             observed = [M[0][1],M[1][0],M[2][2],M[3][3],M[2][3],M[3][2]]
             assert max(abs(a-b) for a,b in zip(observed,row))<=high
+        pure = fit["jones_witness"]
+        lower,upper = fit["jones_entry"]
+        assert upper-lower<5e-12 and upper>=target
+        for model,row in zip(pure["models"],rows):
+            a,b = [complex(*v) for v in model["jones_ps"]]
+            assert abs(max(abs(a),abs(b))-1)<1e-12
+            power = (abs(a)**2+abs(b)**2)/2
+            d = (abs(a)**2-abs(b)**2)/(2*power)
+            z = a*b.conjugate()/power
+            M = rotate([[1,d,0,0],[d,1,0,0],[0,0,z.real,-z.imag],
+                        [0,0,z.imag,z.real]],*pure["angles_deg"])
+            observed = [M[0][1],M[1][0],M[2][2],M[3][3],M[2][3],M[3][2]]
+            assert max(abs(a-b) for a,b in zip(observed,row))<=upper
+        print("Jones replay",limit,fit["jones_entry"],pure["angles_deg"])
         print("Common rotated diagonal",limit,[low,high],angles)
     # Rank alone allows this row, but M44 and M33 cannot both be correct.
     conflict = axis_test(spectra=[[0,0,.8,-.8,0,0]],source="synthetic",axis_limit_deg=0)
     assert conflict["diagonal_entry"][0]==0
     assert abs(conflict["witness"]["error"]-.8)<1e-10
+
+    zero = axis_test(spectra=[[0.]*6],source="synthetic mixture",axis_limit_deg=0)
+    assert zero["witness"]["error"]<1e-12
+    assert abs(zero["jones_witness"]["error"]-1/3**.5)<1e-10

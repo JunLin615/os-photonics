@@ -488,3 +488,26 @@ calibration limit or likelihood assigned.
 单独允许对角琼斯矩阵的非相干混合。示例中上下界接近，其他输入
 可能留有间隙。假设的 ±1°、±5° 不是仪器规格。不能从见证反推
 真实仪器偏差或晶轴，也不表示实测样品就是对角混合物。
+
+### Can a single Jones pair also fit? / 每个波长只用一对复振幅
+
+With axis_limit_deg the same invocation gives jones_entry and
+jones_witness for independent diagonal complex amplitudes at each
+wavelength and one common frame pair. A single nondepolarizing
+diagonal response needs D²+F²+R²=1. At fixed angles the box must
+reach the unit sphere. Take the closest and farthest points and
+interpolate their squared coordinates to unit sum. Use the signs of
+the farthest coordinates, which agree with every nonzero closest
+coordinate. In jones_ps the larger amplitude is fixed at unity by
+choice of scale and global phase. With V=2 Im(Ep Es*), the normalized
+product p s* divided by unpolarized reflectance is R−iF.
+
+The six-zero synthetic row with aligned axes is compatible with a
+mixture. Its minimum max-entry correction for a single Jones pair is
+1/√3 by the unit-sphere condition. On the five attributed rows above,
+single-pair witnesses attain the same three thresholds to numerical
+precision. Missing absolute reflectance and cross blocks remain unknown.
+
+独立用 p、s 复振幅回算归一化矩阵并分别旋转两端。这里没有给定
+五个波长间的色散模型，构造出的幅值、相位只是可行解。不能据此
+认定样品无退偏、测得了相位，或预测新波长和新入射角。

@@ -59,6 +59,8 @@ def axis_test(*, spectra, source, axis_limit_deg=None):
     extra = {}
     if constrained:
         extra = _axis_witness(spectra,direction,bound,lo,hi)
+        pure = _axis_witness(spectra,direction,bound,lo,hi,pure=True)
+        extra.update(jones_entry=pure["diagonal_entry"],jones_witness=pure["witness"])
         extra["axis_limit_deg"] = axis_limit_deg
     return dict(source=source,determinants=determinants,rank_l2=l2,
                 rank_entry=[lo,hi],direction=direction,
@@ -66,7 +68,7 @@ def axis_test(*, spectra, source, axis_limit_deg=None):
                 instrument_error="unknown",**extra)
 
 
-def _axis_witness(rows,direction,bound,lo,hi):
+def _axis_witness(rows,direction,bound,lo,hi,pure=False):
     """Test exact fixed angles. Direction search gives an upper bound only."""
     from math import acos, degrees
     ratio = direction[1]/direction[0]
@@ -87,7 +89,25 @@ def _axis_witness(rows,direction,bound,lo,hi):
             p,q,r = [max(i,min(j,0.)) for i,j in zip(lower,upper)]
             if hypot(p,q,r)>1:
                 return None
-            models.append(dict(diagonal=[p,q,r],elements=[p*x,p*y,h+r*x*y,r,q*y,-q*x]))
+            extra = {}
+            if pure:
+                far = [max((i,j),key=abs) for i,j in zip(lower,upper)]
+                if hypot(*far)<1:
+                    return None
+                near = [p,q,r]
+                minimum = sum(v*v for v in near)
+                gap = sum(v*v for v in far)-minimum
+                t = min(1.,max(0.,(1-minimum)/gap)) if gap>0 else 0.
+                p,q,r = [(1 if b>=0 else -1)*hypot(sqrt(1-t)*a,sqrt(t)*b)
+                         for a,b in zip(near,far)]
+                # V = 2 Im(Ep Es*). Fix the larger amplitude to 1.
+                if p>=0:
+                    pair = [[1.,0.],[r/(1+p),q/(1+p)]]
+                else:
+                    pair = [[r/(1-p),-q/(1-p)],[1.,0.]]
+                extra["jones_ps"] = pair
+            models.append(dict(diagonal=[p,q,r],elements=[p*x,p*y,h+r*x*y,r,q*y,-q*x],
+                               **extra))
         return models
 
     candidates = [(1.,1.,1)]
