@@ -52,3 +52,23 @@ if __name__=="__main__":
                                axis_limit_deg=30.,training_error=0.)
     for limits in unconstrained["rows"][0].values():
         assert abs(limits[0]-.25)<1e-11 and abs(limits[1]-1)<1e-11
+
+    # Post-hoc systematic sensitivity. Never change the frozen angles.
+    from os_photonics.partial_mueller import axis_bias
+    from math import cos,radians
+    combined = measured(30)+holdout
+    params = dict(spectra=combined,source=source,frozen_deg=angles,entry_error=error)
+    small = axis_bias(**params,bias_limit=.0004)
+    large = axis_bias(**params,bias_limit=.0005)
+    assert small["status"]=="excluded" and large["status"]=="not_excluded"
+    assert abs(large["pair_12_21"]["minimum_bias"]-.000423254616)<1e-12
+    assert abs(large["pair_12_21"]["scatter_floor"]-.000507326211)<1e-12
+    x,y = [cos(radians(2*v)) for v in angles]
+    i,j,k,l = large["bias_12_21_34_43"]
+    assert max(map(abs,(i,j,k,l)))<=.0005
+    for a,b,c,d,e,f in combined:
+        assert abs((a-i)*y-(b-j)*x)<=(x+y)*error
+        assert abs((e-k)*x+(f-l)*y)<=(x+y)*error
+    impossible = axis_bias(**dict(params,entry_error=.0005),bias_limit=1.)
+    assert impossible["pair_12_21"]["minimum_bias"] is None
+    print("Shared offset sensitivity",large["pair_12_21"],large["pair_34_43"])

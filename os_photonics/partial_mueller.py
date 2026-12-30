@@ -141,6 +141,40 @@ def _axis_witness(rows,direction,bound,lo,hi,pure=False):
     return dict(diagonal_entry=[max(0.,lo-1e-12),best["error"]+1e-12],witness=best)
 
 
+def axis_bias(*, spectra, source, frozen_deg, entry_error, bias_limit):
+    """Fixed axes and per-element zero offsets shared by all rows."""
+    from math import cos, radians
+    if (not isinstance(source,str) or not source.strip() or len(frozen_deg)!=2 or
+            not all(type(v) in (int,float) and abs(v)<=44.9 for v in frozen_deg)
+            or not all(type(v) in (int,float) and isfinite(v) and v>=0
+                       for v in (entry_error,bias_limit))
+            or not 1<=len(spectra)<=4096 or any(len(row)!=6 or not all(
+                type(x) in (int,float) and isfinite(x) for x in row) for row in spectra)):
+        raise ValueError("supply fixed angles, sourced six-entry rows and nonnegative limits")
+    x,y = [cos(radians(2*v)) for v in frozen_deg]
+    t = y/(x+y)
+
+    def pair(values):
+        low,high = min(values),max(values)
+        spread = (high-low)/2
+        peak = max(abs(low),abs(high))
+        minimum = max(spread,peak-bias_limit)
+        offset = max(-bias_limit,min(bias_limit,(low+high)/2))
+        required = None if spread>entry_error+1e-13 else max(0.,peak-entry_error)
+        return dict(residual_range=[low,high],scatter_floor=spread,
+                    minimum_entry_error=minimum,minimum_bias=required,
+                    witness_offset=offset)
+    first = pair([(1-t)*b-t*a for a,b,_,_,_,_ in spectra])
+    second = pair([(1-t)*e+t*f for _,_,_,_,e,f in spectra])
+    u,v = first["witness_offset"],second["witness_offset"]
+    floor = max(first["minimum_entry_error"],second["minimum_entry_error"])
+    return dict(source=source,frozen_deg=frozen_deg,entry_error=entry_error,
+                bias_limit=bias_limit,pair_12_21=first,pair_34_43=second,
+                minimum_entry_error=floor,bias_12_21_34_43=[-u,u,v,v],
+                status="excluded" if floor>entry_error+1e-13 else "not_excluded",
+                scope="paired_equations_only")
+
+
 def axis_bands(*, training, predictors, source, axis_limit_deg, training_error):
     """Predict observed M21,M43 intervals without using either target."""
     from math import cos,radians
@@ -448,4 +482,6 @@ if __name__=="__main__":
     method = axis_holdout if "frozen_deg" in data else (axis_test if "spectra" in data else conversion)
     if "predictors" in data:
         method = axis_bands
+    if "bias_limit" in data:
+        method = axis_bias
     print(json.dumps(method(**data),allow_nan=False))
