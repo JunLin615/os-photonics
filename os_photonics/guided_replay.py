@@ -52,13 +52,14 @@ def replay(*, thermal, power_W, frequency_Hz, bath_K, subdivisions, phases, coat
     if envelope["status"] != "inside":
         return dict(info, status="outside_range" if envelope["status"] == "outside" else "unresolved_range")
 
-    rise, opd = [], []
+    rise, opd, transmitted = [], [], []
     for m, powers in enumerate(p):
         hz = m*frequency_Hz
         matrix, _, ratio = thermal_matrix(**thermal, frequency_Hz=hz)
         factor = _support_factor(thermal, hz, E_Pa, nu, density_kg_m3, mass_per_s, alpha_per_K)
         rise.append(matrix @ powers)
-        opd.append(factor*(ratio @ powers))
+        transmitted.append(ratio @ powers)
+        opd.append(factor*transmitted[-1])
     temperature = bath_K+sample(rise)
     if not valid[0] <= temperature.min() <= temperature.max() <= valid[1]:
         return dict(info, status="unresolved_range")
@@ -69,4 +70,31 @@ def replay(*, thermal, power_W, frequency_Hz, bath_K, subdivisions, phases, coat
     if not np.isfinite(motion).all():
         raise ValueError("nonfinite reflected path")
     return dict(info, status="computed", temperature_K=temperature, opd_m=np.asarray(opd),
-                reflection=reflection, motion=motion, field=reflection*motion)
+                reflection=reflection, motion=motion, field=reflection*motion,
+                support_W=np.asarray(transmitted))
+
+
+def motion_bands(*, reflection, opd_m, wavelength_nm, orders):
+    """Combine periodic film reflection with an independently calculated path.
+
+    reflection is sampled uniformly starting at zero phase. opd_m gives
+    DC and positive complex Fourier coefficients of reflected support OPD.
+    Return each signed order and its change from a fixed support at zero OPD.
+    """
+    import numpy as np
+
+    r, path = np.asarray(reflection), np.asarray(opd_m)
+    if (not all(a.dtype.kind in "fiuc" and a.ndim == 1 and a.size and np.isfinite(a).all()
+                for a in (r, path)) or not _finite(wavelength_nm) or wavelength_nm <= 0
+            or path[0].imag != 0 or len(r) <= 2*(len(path)-1)
+            or not isinstance(orders, (list, tuple)) or not orders
+            or any(type(m) is not int or abs(m)*2 >= len(r) for m in orders)):
+        raise ValueError("need sampled reflection, resolved real path and signed orders")
+    phase = (2j*np.pi*1e9/wavelength_nm)*np.fft.irfft(path, n=len(r), norm="forward")
+    if not np.isfinite(phase).all():
+        raise ValueError("nonfinite support phase")
+    def bands(x):
+        return np.fft.fft(x, norm="forward")[list(orders)]
+    fixed = bands(r)
+    change = bands(r*np.expm1(phase))
+    return dict(orders=list(orders), fixed=fixed, change=change, total=fixed+change)
