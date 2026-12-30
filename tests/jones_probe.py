@@ -112,3 +112,16 @@ assert result["predictions"] == [dict(value=0, error=60)]
 for bad in (((2, 1), (1, 3)), ((1, 1), (-1, 3))):
     with np.testing.assert_raises(ValueError):
         segmented(**disk, arm_amplitudes=bad)
+
+from os_photonics.jones_probe import gain_intervals
+
+gain_case = dict(settings, curvature=0, anchors=anchors,
+                 gains=[[1, 1]]*16, anchor_gains=[[1, 1]]*2)
+gain_result = gain_intervals(**gain_case)
+assert gain_result["intervals"] == [["2", "2"]]*16 and gain_result["operator_error"] == 0
+gain_case["anchor_gains"] = [[2, 3]]*2
+assert gain_intervals(**gain_case)["status"] == "unresolved"
+gain_case["anchor_gains"] = [[3, 3]]*2
+assert gain_intervals(**gain_case)["intervals"] == [["-2", "-2"]]*16
+with np.testing.assert_raises(ValueError):
+    gain_intervals(**dict(gain_case, gains=[[0, 1]]*16))

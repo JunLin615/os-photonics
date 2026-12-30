@@ -301,9 +301,7 @@ def _span(knots, t):
     return j, (t-knots[j])/(knots[j+1]-knots[j])
 
 
-def segmented(*, squared_norm, readings, errors, times_s, power_ratio, anchors, curvature,
-              inputs=(), coherence=(1, 0), coherence_radius=0, arm_amplitudes=None):
-    """Interpolate repeated lower-power probes on consecutive time intervals."""
+def _deltas(readings, errors, times_s, power_ratio, anchors, curvature):
     if len(times_s) != 16 or len(readings) != 16 or len(errors) != 16 or len(anchors) < 2:
         raise ValueError("expected 16 timed readings and at least two anchors")
     knots, values, widths = [list(map(Fraction, col)) for col in zip(*anchors)]
@@ -318,6 +316,57 @@ def segmented(*, squared_norm, readings, errors, times_s, power_ratio, anchors, 
         delta.append(Fraction(y)-(1-p)*values[j]-p*values[j+1])
         limits.append(Fraction(e)+(1-p)*widths[j]+p*widths[j+1]
                       +bound*(t-knots[j])*(knots[j+1]-t)/2)
+    return knots, widths, times, ratio, bound, delta, limits
+
+
+def gain_intervals(*, squared_norm, readings, errors, times_s, power_ratio,
+                   anchors, curvature, gains, anchor_gains):
+    """Recover a matrix with per-exposure positive signal gain intervals.
+
+    Each gain multiplies only the optical term. Each anchor has an
+    additional known power_ratio relative to ideal probe zero.
+    """
+    knots, _, times, ratio, _, delta, limits = _deltas(
+        readings, errors, times_s, power_ratio, anchors, curvature)
+    if len(gains) != 16 or len(anchor_gains) != len(knots) or not 0 < squared_norm < float("inf"):
+        raise ValueError("expected positive finite norm and one gain pair per exposure")
+
+    def positive(pair):
+        a, b = map(Fraction, pair)
+        if not 0 < a <= b:
+            raise ValueError("expected ordered positive gains")
+        return a, b
+
+    def hull(values):
+        values = list(values)
+        return min(values), max(values)
+
+    probes = list(map(positive, gains))
+    pilots = list(map(positive, anchor_gains))
+    weights = []
+    for t in times:
+        j, p = _span(knots, t)
+        weights.append([ratio*((1-p)*a+p*b) for a, b in zip(pilots[j], pilots[j+1])])
+    denominator = [probes[0][0]-weights[0][1], probes[0][1]-weights[0][0]]
+    info = dict(denominator=list(map(str, denominator)))
+    if denominator[0] <= 0 <= denominator[1]:
+        return dict(info, status="unresolved")
+    differences = [(d-e, d+e) for d, e in zip(delta, limits)]
+    zero = hull(d/g for d in differences[0] for g in denominator)
+    intervals = [zero]
+    for i in range(1, 16):
+        intervals.append(hull((d+w*z)/g for d in differences[i] for w in weights[i]
+                              for z in zero for g in probes[i]))
+    result = recover(squared_norm=squared_norm, readings=[(a+b)/2 for a, b in intervals],
+                     errors=[(b-a)/2 for a, b in intervals])
+    return dict(info, status="bounded", intervals=[[str(a), str(b)] for a, b in intervals], **result)
+
+
+def segmented(*, squared_norm, readings, errors, times_s, power_ratio, anchors, curvature,
+              inputs=(), coherence=(1, 0), coherence_radius=0, arm_amplitudes=None):
+    """Interpolate repeated lower-power probes on consecutive time intervals."""
+    knots, widths, times, ratio, bound, delta, limits = _deltas(
+        readings, errors, times_s, power_ratio, anchors, curvature)
     corrected = [d+delta[0]*ratio/(1-ratio) for d in delta]
     uncertainty = [u+limits[0]*ratio/(1-ratio) for u in limits]
     result = recover(squared_norm=squared_norm, readings=corrected, errors=uncertainty)
