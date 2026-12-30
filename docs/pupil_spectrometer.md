@@ -807,3 +807,65 @@ dark prevents inference in both.
 记录重建的输入与直接计数一致，独立特征矩阵参考细化差小于 1e−10 W。
 两例均覆盖三类留出且宽度达标。+32°、红线占 .4% 时判负，−36°、
 红线占 1.4% 时未决，判号仅 1/2。篡改辅助光暗场时钟均阻止拟合。
+
+### Where the residual interval comes from / 余量区间拆分
+
+A pupil_joint.solve result with optical endpoints now includes each
+extremizing power vertex index, the corresponding zero-translation
+mask bound and component responses before the stop. Use the **nested**
+result from pupil_records.audit when reading a three-instrument capture.
+
+```python
+from os_photonics.pupil_attribution import compare
+
+budget = compare(result=result,source="independent characteristic matrices",
+    kind="numerical",weights=reference_fractions,component_W=reference_watts,
+    survival=.95)
+print(budget["lower"]["increments_W"])
+```
+
+Supply decimal fractions totaling one with positive total core power
+and one signed residual in watts for each pure component at full
+incident power **before** masking. Use fit vertex order (two states
+per knot, then outside bands). The reference mask has the same
+spatially uniform survival at every wavelength. The helper accepts
+synthetic, analytical and numerical references and JSON on stdin via
+`python -m os_photonics.pupil_attribution`.
+
+At each endpoint start with this reference. Substitute the fitted
+band powers while preserving the reference proportions within the
+core. Next use the vertex core shape including polarization. Then
+replace the reference optical coefficients by their numerical bounds,
+first inside and then outside the knots. Replace uniform survival by
+the pilot-constrained bound at zero translation with the same power
+vertex. Finally restore the translation allowance including any passive
+cap. Re-optimize over pilot gain panels at the fixed vertex. The signed
+increments telescope to the reported endpoint. They depend on the
+order. They are neither independent uncertainty estimates nor evidence
+that any one film or mask attains the bound.
+
+从三仪器审计报告取内层 result。按每个结点两种偏振、再接带外波段
+的次序给出功率份额（十进制之和为一）、各纯态承受全部入射功率时
+遮挡前的余量（瓦）和统一存活率。在每个极值顶点先换各带总功率，
+保持带内相对分布，再换带内谱形与偏振，随后依次代入带内、带外光学
+界。固定该顶点，换为零平移的辅助光约束遮挡，再恢复平移与被动上限。
+各步有符号增量之和可重建端点。分解依赖顺序，不能当作独立方差或
+可由真实器件同时达到的误差。
+
+Run `python benchmarks/pupil_attribution.py transfer` on the export
+above for the [fixed analysis](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224885349).
+Every unit response changed by less than 1e−10 W on quadrature refinement.
+All four endpoints reconstruct to 1e−12 W. Signed increments below
+are rounded in mW.
+
+| Case | Bands | Core shape | Core optics | Outside optics | Mask | Registration |
+|---|---:|---:|---:|---:|---:|---:|
+| +32° low | −.211 | −2.388 | −.377 | −.022 | −.168 | −.273 |
+| +32° high | +.232 | +1.146 | +.439 | +.029 | +.078 | +.384 |
+| −36° low | −.558 | −3.042 | −.360 | −.075 | −.018 | −.018 |
+| −36° high | +.568 | +1.172 | +.440 | +.098 | +.113 | +.183 |
+
+For −36° the first two changes already move the lower estimate
+through zero from +3.350 mW. The original sign score stays 1/2.
+对 −36° 下界，从 +3.350 mW 出发前两项就已跨零。四个端点重建差
+小于 1e−12 W，原判号仍为 1/2。

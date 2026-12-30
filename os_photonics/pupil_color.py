@@ -85,12 +85,15 @@ def _propagate(report, model, states, vertices, design, assessment, subtiles, sc
         mixes = guard_transfer(optics,angles,scale_range)
     if outside_columns is not None:
         components.extend(outside_columns(optics,angles,scale_range))
-    rows = []
-    for vertex in vertices:
+    def mix(vertex):
         # Every fixed mask gives a linear functional on the same mass
         # polytope. Sum colors before optimizing the stop.
-        envelopes = [[sum(w*t for w,t in zip(vertex,values))
-                      for values in zip(*(pair[j] for pair in components))] for j in (0,1)]
+        return [[sum(w*t for w,t in zip(vertex,values))
+                 for values in zip(*(pair[j] for pair in components))] for j in (0,1)]
+
+    rows = []
+    for vertex in vertices:
+        envelopes = mix(vertex)
         # Fixed-stop powers are affine in the guard weights at any
         # core vertex. Optimize the same mask once per vertex pair.
         cases = [envelopes] if guard_transfer is None else mixes(envelopes)
@@ -98,6 +101,18 @@ def _propagate(report, model, states, vertices, design, assessment, subtiles, sc
                      for case in cases for args in feasible]
         rows.append([min(a for a,b in estimates),max(b for a,b in estimates)])
     lo,hi = min(a for a,b in rows),max(b for a,b in rows)
+    if outside_columns is not None:
+        # Condition on each extremizing power vertex before removing
+        # registration. Re-optimize over all feasible pilot panels.
+        endpoints = []
+        for side,extreme in enumerate((min,max)):
+            index = extreme(range(len(rows)),key=lambda i:rows[i][side])
+            envelope = mix(vertices[index])
+            aligned = extreme(optics._estimate(envelope,c,0,0)["residual_W"][side]
+                              for c,_,_ in feasible)
+            endpoints.append(dict(vertex=index,aligned_W=aligned,
+                                  component_W=[float(sum(pair[side])) for pair in components]))
+        report["endpoints"] = endpoints
     decision = "below" if hi < 0 else "above" if lo > 0 else "unresolved"
     status = decision if audit["status"]=="not_excluded" else audit["status"]
     return dict(report,status=status,conditional_decision=decision,residual_W=[lo,hi],
