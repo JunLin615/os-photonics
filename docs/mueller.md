@@ -110,3 +110,31 @@ fit_radius 是对拟合读数的加权残差二范数给出的硬界，留出读
 归一化分子和分母共用同一误差向量。增益可能为零时不输出归一化估计。
 这些区间没有施加无源性或完全正性约束。若额外施加这些物理约束，
 实际可行范围可能缩小甚至为空。
+
+## One fit for all held-out readings / 一组参数解释全部留出读数
+
+When fit_radius allows a full-rank fit and holdouts exist, inspect
+holdout_test.minimum. It brackets the smallest joint Euclidean norm
+of standardized holdout residuals compatible with the fit budget.
+The holdout-dependent witness is for diagnostics only. Keep using
+matrix and holdout_chi2 for the original fit and blind score.
+This extra calculation does not validate its own witness.
+
+Write the holdout residual as b−H u in the QR coordinates above.
+Search the regularized least-squares normal equations with a positive
+shift to obtain trial vectors. Project each to the radius r for an upper
+bound. For any unit direction v in reading space the minimum is at
+least v·b−r ||Hᵀv||. Use the current residual direction for this lower
+bound. A large gap, including from conditioning or numerical rank loss,
+should remain unresolved. Bounds have numerical padding without directed
+rounding. They exclude additional physical feasibility constraints.
+
+In the original uniform example, fit radius 1 allows the direct .25 W
+reading to move by .01 W. Two copies held out at .258 and .242 W are
+each explainable alone. Jointly the best residual norm is √1.28.
+Two .27 W holdouts instead give √2 with M11=.52 at the boundary.
+See `node tests/mueller.cjs`.
+
+留出组共用拟合预算内的同一个矩阵。逐条可解释不代表联合可解释。
+用区间下界检验是否排除整组拟合候选，上界对应的矩阵已看过留出数据，
+不可再将其成绩作为独立预测。原拟合矩阵与原留出得分不变。

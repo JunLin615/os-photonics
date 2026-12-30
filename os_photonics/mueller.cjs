@@ -134,6 +134,57 @@ function diagnose(m,tol) {
       "physical" : "nonphysical"};
 }
 
+// Distance of all held-out readings to the same fit ellipsoid.
+// Search for a witness with ridge regression. A residual direction
+// supplies an independent lower bound even for deficient holdout rank.
+function challenge(observations,x,B,free) {
+  const rows=observations.filter(r=>r.split==="holdout").map(r=>{
+    const a=r.response.flatMap(v=>r.incident_W.map(w=>v*w/r.sigma_W));
+    return {u:array(16,j=>dot(a,B.map(row=>row[j]))),
+            b:r.power_W/r.sigma_W-dot(a,x)};
+  });
+  const transpose=v=>array(16,i=>rows.reduce((s,row,k)=>s+row.u[i]*v[k],0));
+  const norm=v=>Math.sqrt(dot(v,v));
+  const g=transpose(rows.map(r=>r.b));
+  const H=array(16,i=>transpose(rows.map(r=>r.u[i])));
+  let lower=0,upper=Infinity,witness;
+  function test(v) {
+    const scale=norm(v)>free?free/norm(v):1;
+    const u=v.map(t=>t*scale);
+    const residual=rows.map(r=>r.b-dot(r.u,u));
+    const d=norm(residual);
+    if(d<upper){upper=d;witness=u}
+    if(d>0)lower=Math.max(lower,(dot(residual,rows.map(r=>r.b))-free*norm(transpose(residual)))/d);
+    return norm(v);
+  }
+  test(zeros(16));
+  if(free>0&&upper>0) {
+    let lo=0,hi=norm(g)/free;
+    for(let k=0;k<64&&upper-lower>1e-10*Math.max(1,upper);k++){
+      const lambda=(lo+hi)/2;
+      const L=array(16,()=>zeros(16));
+      let ok=true;
+      for(let i=0;i<16&&ok;i++)for(let j=0;j<=i;j++){
+        const v=H[i][j]-dot(L[i],L[j]);
+        if(i===j){
+          if(!(v+lambda>0)){ok=false;break}
+          L[i][j]=Math.sqrt(v+lambda);
+        }else L[i][j]=v/L[j][j];
+      }
+      if(!ok)break;
+      const z=zeros(16),u=zeros(16);
+      for(let i=0;i<16;i++)z[i]=(g[i]-dot(L[i],z))/L[i][i];
+      for(let j=15;j>=0;j--)u[j]=(z[j]-dot(L.map(r=>r[j]),u))/L[j][j];
+      if(test(u)>free)lo=lambda;else hi=lambda;
+    }
+  }
+  const pad=1e-10*Math.max(1,upper);
+  if(!witness||!Number.isFinite(upper+lower)||lower>upper+pad)
+    return {status:"unresolved"};
+  return {status:"bracketed",minimum:[Math.max(0,lower-pad),upper+pad],
+    witness:square(x.map((a,i)=>a+dot(B[i],witness))),used_radius:norm(witness)};
+}
+
 // Hard whitened L2 budget for fit readings, without imposing passivity.
 function normalized(x,B,chi2,radius) {
   const minimum=Math.sqrt(chi2);
@@ -207,6 +258,9 @@ module.exports=function mueller({source,instrument,specimen,kind,observations,fi
     throw Error("unresolved reconstruction");
   if(fit_radius!==undefined)
     diagnostics.normalized=normalized(coefficients,inverse,fit_chi2,fit_radius);
+  if(fit_radius!==undefined&&diagnostics.holdout_count&&fit_radius>=Math.sqrt(fit_chi2))
+    diagnostics.holdout_test=challenge(observations,coefficients,inverse,
+      Math.sqrt(Math.max(0,fit_radius**2-fit_chi2)));
   return {...diagnostics,...physics,matrix,sigma_matrix,residuals,fit_chi2,
     fit_dof:b.length-16,holdout_chi2:diagnostics.holdout_count?holdout_chi2:null};
 };
