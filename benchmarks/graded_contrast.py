@@ -36,6 +36,11 @@ def trial(run, bg, n, d, axis, x):
     fields = (field@frame.T, computed())
     del sphere["site_indices"]
     baseline = (sample(p, 0), computed())
+    rows = evaluate(bg, p, vol, eps, fields, baseline, ref)
+    return dict(axis=axis, n=n, d=d, keys=KEYS, ref=ref.tolist(), shift=shift.tolist(), rows=rows)
+
+
+def evaluate(bg, p, vol, eps, fields, baseline, ref, degrees=(None, 6)):
     base_eps = np.full_like(eps, (1.5+.01j)**2)
 
     def heat(e, perm):
@@ -44,7 +49,7 @@ def trial(run, bg, n, d, axis, x):
     local = [bg[20]["absorption_nm2"]*1e-15+heat(a, eps)-heat(b, base_eps)
              for a, b in zip(fields, baseline)]
     rows = {}
-    for degree in (None, 6):
+    for degree in degrees:
         def transform(k):
             columns = [contrast(points_nm=p, weights_nm3=vol, radius_nm=R,
                                 wavevectors_per_nm=k, material=eps, background=base_eps,
@@ -58,7 +63,7 @@ def trial(run, bg, n, d, axis, x):
         for i, key in enumerate(("sampled", "corrected")):
             row = block[key] = score(y[i], y[i]-coarse[i], power[i].tolist(), local[i], ref)
             row["net_minus_heat_W"] = y[i, 2]-local[i]
-    return dict(axis=axis, n=n, d=d, keys=KEYS, ref=ref.tolist(), shift=shift.tolist(), rows=rows)
+    return rows
 
 
 if __name__ == "__main__":

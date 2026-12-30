@@ -138,3 +138,36 @@ orientation information. The larger held gradient is a separate change.
 配合修正内场在原 24 例和新梯度 6 例中分别联合通过 16 和 4 例。
 全部十例联合失败都在六格。连续内场取样后直接差分仍为力矩 0/30，
 说明离散误差可能相消。两组斜向互为立方格符号置换，方向独立性有限。
+
+## Effective site permittivities / 等效格点介电常数
+
+Run `python -I tests/profile_projection.py` and
+`OPENBLAS_NUM_THREADS=1 python benchmarks/graded_material.py`.
+[Predeclared nonlinear comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8224510464).
+The passive_sites function in os_photonics.profile_projection takes
+complex indices at solver sites and quadrature points. It matches polynomial
+moments of relative permittivity minus host permittivity while minimizing
+the volume-weighted squared change from the site samples. It rejects
+effective roots with negative imaginary or nonpositive real parts.
+real_extrapolation measures distance outside the real range of supplied
+quadrature indices. The benchmark uses the full analytic range for
+real_excess. Treat these as numerical coefficients only.
+
+Each original, degree-four or degree-six case reruns the nonlinear solve
+under the same matched background. The sampled control holds the actual
+continuous field fixed even when changing site permittivities. It is a
+substitution diagnostic with no energy balance guarantee. Never use the
+resulting effective material values as a recovered physical recipe.
+
+Corrected joint passes on 18 existing and 12 held [125] cases were
+12 and 8 without projection, 14 and 6 at degree four, 3 and 2 at degree
+six. All six held |d|=.002 cases failed degree four. At degree six the
+maximum real overshoot was 0.04616 despite all roots being passive.
+No fourth-degree overshoot occurred. The largest quadrature shift in
+effective permittivity was below 3.2e−14. The primary model gained no
+joint passes overall. Its fixed-field control passed 0/30 jointly.
+
+用介电常数相对均匀背景的体积矩确定等效折射率，重新求解非线性响应。
+四次矩在原方向从 12/18 增至 14/18，留出方向从 8/12 降至 6/12，
+梯度绝对值 .002 的六例全部失败。六次矩的实部最多越界 0.04616，
+即使保持被动也不能把数值参数当作实际配方。
