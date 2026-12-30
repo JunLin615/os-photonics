@@ -55,13 +55,41 @@ def _strip_modes(thermal, length_m, strips, modes, frequencies_Hz):
     return m, basis, transfer
 
 
+def _segments(edges, strips, modes):
+    import numpy as np
+    x = np.asarray(edges)
+    if (x.shape != (strips+1,) or x.dtype.kind not in "fiu" or x[0] != 0 or x[-1] != 1
+            or not np.all(np.diff(x.astype(float)) > 0)):
+        raise ValueError("edges must increase from 0 to 1")
+    m = np.arange(modes+1)[:, None]
+    x = x.astype(float)
+    return np.cos(m*(x[1:]+x[:-1])*np.pi/2)*np.sinc(m*np.diff(x)/2)
+
+
+def _project(thermal, length_m, strips, modes, frequencies, edges):
+    import numpy as np
+    m, basis, transfer = _strip_modes(thermal, length_m, strips, modes, frequencies)
+    if edges is not None:
+        basis = _segments(edges, strips, modes)
+    kernel = transfer*(1.+(m != 0))/thermal["area_m2"]
+
+    def project(power):
+        source = power.transpose(0, 2, 1) @ basis.T
+        return np.einsum("fabm,fbm->fam", kernel, source)
+
+    return basis, project
+
+
 def lateral_cycle(*, pump, thermal, length_m, incident_W, peak_W, frequency_Hz, bath_K,
-                  modes, order, phases, steps, tolerance_K, independent=False):
+                  modes, order, phases, steps, tolerance_K, independent=False, edges=None):
     """Iterate piecewise uniform strip absorption at fixed thickness.
 
     incident_W and peak_W hold DC and cosine amplitudes in watts per
     strip. Temperature and absorbed power series use exp(+i m Omega t)
     without doubling. independent omits lateral diffusion between strips.
+    edges optionally supplies normalized strip boundaries from 0 to 1.
+    The returned cosine_K coefficients evaluate rise at normalized x
+    by multiplication with cos(pi*m*x), including the zero mode.
     """
     import numpy as np
     dc, ac = map(np.asarray, (incident_W, peak_W))
@@ -74,11 +102,13 @@ def lateral_cycle(*, pump, thermal, length_m, incident_W, peak_W, frequency_Hz, 
         raise ValueError("check nonnegative strip powers, common thickness, phases and iteration")
     strips, n = len(dc), thermal["count"]
     frequencies = [j*frequency_Hz for j in range(order+1)]
-    g = strip_response(thermal=thermal, length_m=length_m, strips=strips,
-                       modes=0 if independent else modes, frequencies_Hz=frequencies)
     if independent:
-        g *= strips*np.eye(strips)[None, :, None, :, None]
-    g = np.ascontiguousarray(g.reshape(order+1, strips*n, strips*n))
+        if edges is not None:
+            raise ValueError("independent columns require equal strips with edges omitted")
+        g = strip_response(thermal=thermal, length_m=length_m, strips=1, modes=0,
+                           frequencies_Hz=frequencies)[:, 0, :, 0, :]*strips
+    else:
+        basis, project = _project(thermal, length_m, strips, modes, frequencies, edges)
     temp = np.full((phases, strips, n), float(bath_K))
     pump_jacobian(**pump, temperature_K=temp[0, 0])
     light = dc+ac*np.cos(np.arange(phases)[:, None]*2*np.pi/phases)
@@ -88,7 +118,11 @@ def lateral_cycle(*, pump, thermal, length_m, incident_W, peak_W, frequency_Hz, 
         if not np.isfinite(absorption).all() or absorption.min() < 0 or absorption.sum(axis=2).max() > 1:
             return dict(status="unresolved_absorption")
         q = np.fft.rfft(light[:, :, None]*absorption, axis=0, norm="forward")[:order+1]
-        rise = (g @ q.reshape(order+1, -1, 1)).reshape(q.shape)
+        if independent:
+            rise = q @ g.transpose(0, 2, 1)
+        else:
+            coeff = project(q)
+            rise = (coeff @ basis).transpose(0, 2, 1)
         new = bath_K+np.fft.irfft(rise, n=phases, axis=0, norm="forward")
         residual = float(abs(new-temp).max())
         info = dict(steps=i+1, residual_K=residual)
@@ -104,7 +138,8 @@ def lateral_cycle(*, pump, thermal, length_m, incident_W, peak_W, frequency_Hz, 
     interval = [float((center-change).min()), float((center+change).max())]
     if interval[0] < lo or interval[1] > hi:
         return dict(info, status="unresolved_range", stage="harmonics")
-    return dict(info, status="computed", power_W=q, temperature_rise_K=rise, interval_K=interval)
+    return dict(info, status="computed", power_W=q, temperature_rise_K=rise, interval_K=interval,
+                cosine_K=None if independent else coeff)
 
 
 def strip_opd(*, thermal, length_m, frequency_Hz, modes, power_W,

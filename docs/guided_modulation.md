@@ -2553,3 +2553,33 @@ continuity obstruction to 0.01 K and original six misses remain.
 以层中心正反行波的电场耗散积分计算实温度导数界，复相位条带仍按原法。
 0.75 K 两项未决，1 K 与 1.5 K 各过两项，1 K 温差界为 0.886、0.867 K。
 保留原法六项未决及 0.01 K 的边缘下界失败。
+
+### Smooth lateral temperature center / 光滑横向温度中心
+
+Pass strictly increasing normalized strip edges from 0 to 1 to
+`guided_lateral.lateral_cycle(edges=...)`. Incident DC and peak watts
+are **integrated per strip**. The pump still sees each strip's mean.
+The finite heat response now returns `cosine_K[h,j,m]` for temporal
+order h, optical layer j and lateral order m. Multiply by cos(mπx/L)
+and sum all m once for the rise. Double the real contribution of
+positive temporal orders as usual. The interval in this solver covers
+strip means only. Independent columns require equal widths and have
+no cosine series. Other equal-strip utilities require equal widths too.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228137920).
+Run `python -I tests/guided_smooth.py` and `python examples/guided_smooth.py`.
+Check unequal widths against a fine uniform grid and integrate the
+series independently by Gauss quadrature. Sample 128 phases at 2049
+uniform points and every grid edge, comparing 1024 modes to 2048 with
+128 cubic strips. Maximum differences in mK rounded up follow. The
+largest errors are within 0.001 of midspan in normalized coordinates.
+
+|Frequency ratio|16 uniform|16 quadratic|16 cubic|64 uniform|64 quadratic|64 cubic|
+|---|---:|---:|---:|---:|---:|---:|
+|0.1|7.991|3.918|3.443|4.720|3.182|3.157|
+|0.5|7.780|3.880|3.403|4.662|3.161|3.136|
+
+条带边界归一化到 [0,1]，各段输入积分瓦数。吸收仍由条带均温计算。
+温升余弦系数按时间阶、光层、横向阶排列，零阶只计一次。独立列与
+其他等宽条带接口仍限等宽。按中线距离幂次加密，最大抽样差集中在
+中线附近。上表单位 mK，仅比较两组有限离散，尚未界定连续反馈误差。
