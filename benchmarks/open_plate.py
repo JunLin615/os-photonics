@@ -434,3 +434,34 @@ with session() as run:
         leak = coarse["beam"]["ports"]["upper"]["total_W"]
         assert leak>.00014
         print("Critical grid",pol,leak,coarse["background"])
+
+# Match the detector angles across two different exterior formulations.
+with session() as run:
+    pupil = dict(source="synthetic finite windows",power_W=.001,focus_nm=[20,-40],
+                 pupil=[dict(range_deg=[30,58],amplitude=[1,0])],panels=3,
+                 glass_edges_deg=[-90,-58,-44,0,44,58,90])
+    for pol in ("TE","TM"):
+        prev = [float("inf")]*3
+        for n in (1,2):
+            dev = dict(case(n,pol,20),incidence_side="substrate")
+            del dev["angle_deg"]
+            if pol=="TM":
+                dev["tm_cell"]="square"
+            ref = run(dict(pupil,task="subfocus",length_y_m=1e-5,
+                           device=dict(dev,task="substrate2d")))["result"]
+            fd = run(dict(dev,task="open2d",glass_pupil=pupil,incidence_coordinate="gradient",
+                          escape_panels=3,padding_cells=4*n,pml_cells=8*n,extra_fill=True))["result"]
+            assert fd["status"]=="converged" and ref["status"]=="computed"
+            assert abs(fd["beam"]["glass_minus_lower_W"])<1e-14
+            def readings(out):
+                dark,bright = out["glass_bins"][1],out["glass_bins"][4]
+                assert dark["interference_W"]==dark["background_W"]==0
+                assert abs(bright["background_W"]-.0005)<1e-15
+                assert bright["interference_W"]<-3e-6
+                return dark["total_W"],bright["interference_W"],bright["scattered_W"]
+            x,y = readings(ref),readings(fd["beam"])
+            diff = [abs(a-b) for a,b in zip(x,y)]
+            assert all(d<p for d,p in zip(diff,prev))
+            prev = diff
+            print("Glass detector W",pol,20/n,x,y)
+        assert all(d<p for d,p in zip(diff,[.4e-9,84e-9,3e-9]))

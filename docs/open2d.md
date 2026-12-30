@@ -629,3 +629,24 @@ bin overlap. Zero does not certify phase accuracy or a converged response.
 分别约 149.815 和 306.052 µW。10 nm 时临界角降到 41.840153°，
 误判消失。20 nm 按梯度匹配也能恢复全反射，仍需单独检查相位及格距。
 安装后执行 `python benchmarks/open_plate.py`。
+
+### 玻璃侧有限角窗口
+
+在 `glass_pupil` 内给出 `glass_edges_deg: [-90,-58,-44,0,44,58,90]`，
+顶层指定 `incidence_coordinate: "gradient"` 和 `escape_panels: 3`。
+要求 1–32 个连续窗口，覆盖 −90° 到 +90°，相邻边界差大于 1e−7°。
+角度以指向玻璃的法线为零，正向朝 +x，按离散梯度 q=m sin θ 定义，
+与格点色散下的群速度方向有差别。镜面项和相干交叉项在入瞳积分中
+按每个边界切段。另按 θ 积分散射密度，在两个临界角分段。
+
+`beam.glass_bins` 逐窗给出背景、散射、有符号干涉和总功率（W）。
+`scattering_change_W` 只比较散射角积分面板数翻倍的变化。
+`glass_minus_lower_W` 将窗口和与原全端口比较，两者共用入瞳求积。
+还应独立加密入瞳、格距和吸收边界。
+
+`python benchmarks/open_plate.py` 与 subfocus 对照同一合成条纹、
+20 nm 间隙、1 mW 均匀 30°–58° 入瞳、焦点 [20,−40] nm。
+TM 在 −58° 至 −44° 的暗窗，20 nm 格距下积分法和格点法分别为
+19.771 与 20.477 nW，10 nm 时为 19.537 与 19.896 nW。
+44°–58° 窗中背景均为 500 µW，10 nm 时干涉项约 −3.331 和
+−3.414 µW。分窗闭合不能保证两法在 20 nW 限值上判断一致。
