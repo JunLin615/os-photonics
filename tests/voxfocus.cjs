@@ -54,12 +54,33 @@ close(first.balance_error_W,0,1e-14)
   const fractions=[]
   for(const diameter_cells of [3,5]){
     const device={wavelength_nm:532,sphere:{diameter_cells,n:[1.5,.01],radius_nm:60}}
-    const r=solve({...input,...pupil,device,focus_nm:[0,0,-500],momentum:true,radial:14})
+    const r=solve({...input,...pupil,device,focus_nm:[0,0,-500],momentum:true,radial:14,matched:true,
+      detector:{side:'backward',inner_na,na:.8}})
     const target=require('../os_photonics/miefocus.cjs')({
       ...require('../os_photonics/examples.cjs').miefocus,...pupil,axial_scan_nm:[500]
     }).axial[0].force_N
     if(!(target>0&&r.momentum.recoil_grid_change_N<1e-26))throw Error('annular momentum')
+    close(r.detector.power_W,119.043e-9,7e-10)
+    close(r.matched.reverse.power_W,86.721e-9,5e-10)
+    if(r.detector.azimuthal_W>1e-17)throw Error('cross polarization')
     fractions.push(Math.abs(r.momentum.force_N[2]/target-1))
   }
   if(!(fractions[1]<fractions[0]&&fractions[1]<.01))throw Error('annular voxel refinement')
+}
+
+{
+  const q={...input,inner_na:.4,basis:'x',radial:12,device,charge:1,focus_nm}
+  const ref=solve(q)
+  for(const [inner_na,na] of [[0,1],[.2,.6],[.4,.8]]){
+    const r=solve({...q,detector:{side:'forward',inner_na,na}})
+    const d=r.detector
+    close(r.absorbed_W,ref.absorbed_W,1e-24)
+    close(d.meridional_W+d.azimuthal_W,d.power_W,1e-16)
+    close(d.direct_W+d.scattered_W+d.interference_W,d.power_W,1e-16)
+    if(na===1){
+      close(d.interference_W,-r.extinction_W,1e-16)
+      close(d.power_W,r.transmitted_W,1e-16)
+    }else if(na===.8)close(d.power_W,r.collected_W,1e-16)
+    else close(d.direct_W,input.power_W*(Math.sqrt(.84)-.8)/(Math.sqrt(.84)-.6),1e-16)
+  }
 }

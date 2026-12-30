@@ -296,3 +296,26 @@ dipole control. The two spacings provide no general discretization bound.
 
 光源与接收端各自设置内数值孔径，匹配端口沿用光源的环形范围。
 固定球时，焦点移动方向与球相对焦点的位移相反。
+
+
+### Independent angular detector / 独立角域探测器
+
+Use the same detector object as in [miefocus](miefocus.md). For
+example add `detector=dict(side="backward",inner_na=.4,na=.8)` to
+the request. The detector has its own quadrature split at source
+edges. Moving an edge leaves the incident field, induced moments and
+source normalization unchanged. The angular work limit includes the
+extra directions. Refine radial and azimuth separately.
+
+The integrated intensity power_W has two decompositions. One sums
+direct_W, scattered_W and signed interference_W. The other sums
+meridional_W and azimuthal_W in the local spherical tangent basis at
+each outgoing direction. These local analyzers vary across the pupil.
+They do not model a single fixed laboratory polarizer. For the +500 nm
+radial example, 5 cells across give 119.398 nW in the backward annulus
+and 86.985 nW matched. The sphere calculation gives 119.043 and
+86.721 nW. Tiny cross-polarized power on the voxel grid can reflect
+broken rotational symmetry and discretization.
+
+独立角域积分不改变照明采样。沿出射方向选取局部子午和方位基，
+分别积分后求和等于总功率。固定方向的实验室检偏器另需光路映射。
