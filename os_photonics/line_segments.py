@@ -33,11 +33,13 @@ def weight_box(values, bounds):
 
 
 def replay(*, basis, source, kind, power, phases, weights, alpha, floor_N,
-           constant_power_ratio, matched_force_weights, bits=224, unit_projection=False, weight_ranges=None):
+           constant_power_ratio, matched_force_weights, bits=224, unit_projection=False, weight_ranges=None,
+           boundary_ranges_s=None):
     """One power monitor and common positive relative weights across lines."""
     from flint import arb, ctx
     from .line_force import replay as gate
     from .line_readback import render_force
+    from .line_timing import boundaries, time_box
     from .radial_enclosure import _real
     if (not phases or len(weights) != len(phases) or constant_power_ratio is not True
             or matched_force_weights is not True or type(alpha) not in (float, int)
@@ -48,6 +50,17 @@ def replay(*, basis, source, kind, power, phases, weights, alpha, floor_N,
         if not all(x > 0 for x in w):
             raise ValueError("require positive relative weights")
         total = sum(w)
+        if boundary_ranges_s is not None:
+            if weight_ranges is not None:
+                raise ValueError("choose time boundaries or weight ranges")
+            bounds = boundaries(boundary_ranges_s, len(w))
+            start, stop = bounds[0][0], bounds[-1][0]
+            exact = list(map(Fraction, weights))
+            cumulative = Fraction(0)
+            for x, (lo, hi) in zip(exact, bounds[1:]):
+                cumulative += x
+                if not lo <= start+(stop-start)*cumulative/sum(exact) <= hi:
+                    raise ValueError("nominal boundary outside range")
         if weight_ranges is not None:
             weight_box([arb(0)]*len(w), weight_ranges)
             exact = list(map(Fraction, weights))
@@ -65,6 +78,9 @@ def replay(*, basis, source, kind, power, phases, weights, alpha, floor_N,
             return dict(report, status="unresolved")
 
         def combine(field):
+            if boundary_ranges_s is not None:
+                return [time_box(list(map(arb, row)), boundary_ranges_s)
+                        for row in zip(*(r[field] for r in results))]
             if weight_ranges is not None:
                 return [weight_box(list(map(arb, row)), weight_ranges)
                         for row in zip(*(r[field] for r in results))]
