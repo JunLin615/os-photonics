@@ -387,3 +387,12 @@ No witness alone does not rule out a solution between nodes.
 在 ±90° 之间插入 −65、−51、−44、0、44 各自加上所有偏移后的边界。
 三窗不重叠。安装回放按每个节点的相关系数重新求和全部三个窗口。
 这里的角度和功率精度只用于合成诊断，无仪器测量或精度保证。
+
+The installed three-window check initially retained six infeasible cells
+because a missing primal witness was inconclusive. For each excluded cell
+with a triple certificate, verify nonnegative weights summing to one.
+Sum the supplied normalized planes a x + b y ≤ c with these weights.
+If the resulting right side is below −hypot(a,b), no correlation in
+the unit disk can satisfy the joint readings. A single impossible plane
+can still exclude a cell directly. Absence of a proof preserves the
+unconstrained outer bound.
