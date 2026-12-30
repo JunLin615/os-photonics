@@ -2,13 +2,11 @@
 from fractions import Fraction
 import json
 import sys
-from flint import arb, ctx
-from .line_force import prepare, replay as gate
-from .radial_enclosure import _real
 
 
 def weight_box(values, bounds):
     """Range of a weighted sum with coordinate bounds and sum of weights one."""
+    from flint import arb
     if not values or len(values) != len(bounds) or any(len(b) != 2 for b in bounds):
         raise ValueError("require one normalized weight range per gate")
     if any(type(x) not in (int, str) for b in bounds for x in b):
@@ -37,6 +35,9 @@ def weight_box(values, bounds):
 def replay(*, basis, source, kind, power, phases, weights, alpha, floor_N,
            constant_power_ratio, matched_force_weights, bits=224, unit_projection=False, weight_ranges=None):
     """One power monitor and common positive relative weights across lines."""
+    from flint import arb, ctx
+    from .line_force import replay as gate
+    from .radial_enclosure import _real
     if (not phases or len(weights) != len(phases) or constant_power_ratio is not True
             or matched_force_weights is not True or type(alpha) not in (float, int)
             or not len(phases)*1e-12 <= alpha < 1 or type(bits) is not int or not 96 <= bits <= 512):
@@ -77,6 +78,12 @@ def replay(*, basis, source, kind, power, phases, weights, alpha, floor_N,
 
 
 def solve(*, setup, frame):
+    try:
+        from .line_force import prepare
+    except ModuleNotFoundError as exc:
+        if exc.name != "flint":
+            raise
+        return dict(status="missing_dependency", package="python-flint")
     return replay(basis=prepare(**setup), bits=setup.get("bits", 224), **frame)
 
 
