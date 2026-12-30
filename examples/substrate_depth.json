@@ -1,0 +1,67 @@
+{
+  "source": "synthetic",
+  "incident_W": 0.001,
+  "jones": [
+    [
+      0.6,
+      0
+    ],
+    [
+      0,
+      0.8
+    ]
+  ],
+  "stack": {
+    "substrate_n": [
+      3.7,
+      0.12
+    ],
+    "angle_deg": 56,
+    "wavelength_nm": 600,
+    "layers": [
+      {
+        "thickness_nm": 200,
+        "oriented_lorentz": {
+          "source": "synthetic two directions",
+          "epsilon_inf": 2.25,
+          "valid_nm": [
+            500,
+            620
+          ],
+          "terms": [
+            {
+              "axis": [
+                1,
+                1,
+                0
+              ],
+              "term": [
+                0.08,
+                550,
+                0.1
+              ]
+            },
+            {
+              "axis": [
+                1,
+                -1,
+                0
+              ],
+              "term": [
+                0.02,
+                550,
+                0.1
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "edges_nm": [
+    0,
+    50,
+    200,
+    500
+  ]
+}
