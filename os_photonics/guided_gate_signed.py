@@ -136,3 +136,21 @@ def joint_floor(t, lo, hi, w, direction, origin, floor, slew):
     points = [lo, hi, t-w/2, t+w/2, origin, origin+direction*w/4]
     return min(optimal(t, c, w, direction, max(Fraction(0), direction*(c-origin)/w), floor, slew)
                for c in points if lo <= c <= hi)
+
+
+def ordered_shifts(positive, negative):
+    """Full shifts if both edges remain ordered and the far gate is disjoint.
+
+    Reflect the time axis if needed. With the negative gate on the
+    left its most distant center must have a right edge no later than
+    the earliest possible left edge of the positive gate.
+    """
+    x, w, j = map(Fraction, positive)
+    y, v, k = map(Fraction, negative)
+    if min(w, v) <= 0 or min(j, k) < 0:
+        raise ValueError("positive widths and nonnegative shifts required")
+    distance = abs(x-y)
+    if distance-j-k < abs(w-v)/2 or distance-j+k < (w+v)/2:
+        return None
+    away = y-k if x > y else y+k
+    return ((x-j, w), (x+j, w)), (away, v)
