@@ -1055,3 +1055,75 @@ calibration of the public ReS₂ spectra.
 半圈。已知参考零位区间时再按 180° 周期相加。单行预测包络内部
 可能存在空隙，必须检查实际角弧及所有留出行的共同解。合成例未
 提供公开样片的角度标定，也未更改 45° 原留出判据。
+
+### Excluding a relative frame calibration / 仅用相对零位排查模型
+
+This is a **post-hoc** test on the same published six-entry rows.
+Run `python examples/res2_holdout.py` and the independent synthetic
+`python benchmarks/relative_frames.py`. Call `os_photonics.relative_frames.compare`
+or its module CLI with source, spectra (1–128 six-entry rows in the
+order above), entry_error (uniform absolute bound) and optionally
+relative_deg (closed relative calibration arcs in [−90°,90°]).
+
+The model is the diagonal mixture above with one pair of passive
+frame rotations α,β over the supplied spectrum. An independent optical
+reference may supply the **difference** β−α in relative_deg if both
+port conventions and the optical path through the instrument are
+registered. The incident reference must track the generator's zero.
+An extra unknown reference rotation relative to that generator would
+invalidate this transfer. No absolute mechanical angle limit is imposed.
+
+Write a,b,c,d,e,f for the six entries. The pairs (a,b) and (−f,e)
+constrain a common ratio r=y/x, where x=cos 2α and y=cos 2β. Intersect
+the linear inequalities for every pair of intervals to bound r.
+Require at least one pair strictly of the same sign to establish
+positive r. Otherwise report unresolved. Let t=sin²(β−α) and
+s=sin²(α+β). Direct substitution into the six predictions gives
+
+    xy = 1−t−s,   c−d = (1−d)s − (1+d)t,
+    K xy = s t,   K = (r−1)²/(4r).
+
+Eliminating s gives the necessary condition
+
+    K(1−c−2t) = t[c−d+(1+d)t].
+
+Here 1−c−2t=(1−d)xy≥0. Taking the smallest K, largest c and
+smallest d bounds t from below by the larger quadratic root in
+[0,1]. Reverse those choices for an upper bound. When K=0,
+nonnegative s excludes the smaller zero root if c<d. If c=d=−1
+and K=0 the identity imposes no restriction. Also require
+
+    ab−ef = (D²+F²)xy ≤ (1+d)(1−c−2t).
+
+Use the smallest nonnegative pair products and relax c down and d up
+to bound t. Intersect across rows. Decimal rational arithmetic and 64
+bisections precede the floating angle conversion. A 1e−10 degree guard
+is used only when checking calibration overlap. The resulting signed
+arcs are necessary outer ranges. The calculation relaxes correlations
+between limits, so overlap does not establish a physical solution.
+
+Reusing the original 30° training benchmark 0.0007666734540647964
+as a hypothetical entry bound and allowing each incidence its **own**
+pair of frame rotations gives the following outer ranges for the
+magnitude of the relative offset modulo 180°.
+
+| Incidence | Lower limit | Upper limit | Rows setting limits |
+|---|---:|---:|---|
+| 30° | 2.58709° | 11.71727° | 603 and 600 nm |
+| 45° | 1.48655° | 7.95549° | 600 and 601 nm |
+
+The example's **synthetic** relative reference constrains the difference
+to ±1° while leaving the absolute zero free. It excludes both combinations
+under these assumptions. The original 30° witness has a relative offset
+of about 9.67°. If instead both incidence sets must share the same two
+angles, the ratio intervals already disagree. The archive supplies no
+such calibration or error budget. This does not identify an instrument
+fault or a material mechanism. The frozen 45° result remains one row
+in five within the original six-entry threshold.
+
+这里重用已经看过的 30°、45° 公开读数和原训练基准，分别允许每种
+入射角自选一对跨波长恒定的坐标偏差。消去绝对角后，相对偏差幅值
+须分别落在上表外界内。假设有与入射零位对齐的独立参考，仅把两端
+相对偏差限制在 ±1°，即使完全不知道绝对零位，也会与这两组假设
+分别矛盾。真实档案没有此标定或误差保证，不能据此诊断仪器故障或
+材料特性。此项为事后敏感性检验，原 45° 留出仍为五行中一行达标。
