@@ -1154,3 +1154,30 @@ error, walk-off and diffraction are outside the thickness bound.
 以上范围只对固定空间离散和入射配对成立。128 与 256 个中点的差异另列。
 共同厚度扫描保持三条谱线相位的关联，未决区间未算作达标。阈值两侧
 的厚度长度不能直接解释为成品率。
+
+### Spatial quadrature bound / 空间积分余项
+
+Use `python examples/plate_space.py` for the same coherent share with
+Gaussian illumination and linear thickness gradients. For normalized
+lossless interfaces let M be the product of the larger of each
+adjacent admittance square-root ratio and its reciprocal. Let S sum
+the absolute layer phase slopes per mm. By expanding the propagation
+factors about real x, the transfer matrix changes by at most
+M(exp(Sr)−1) on a complex disk of radius r. Choose this below or
+equal to .9. The inverse transmission amplitude has modulus at least
+one on the real axis. Its analytic continuation and the conjugate
+continuation therefore each have modulus at least .1 on that disk.
+Multiply 100 by the Gaussian peak sum and exp(2r²/radius_mm²) to
+bound the analytic integrand by B.
+
+Cauchy's derivative estimate in the Gauss remainder gives error at most
+B times total length times (panel width/r)^(2n) divided by
+(2n+1) binom(2n,n)². Propagate separately into both counts, including
+the sampled endpoints. At 64, 256 and 1024 panels with eight nodes,
+the same 60.107421875 nm meets the ceiling and 39.84375 nm exceeds it.
+The 16-node control differs by up to 2.28e−13 in weighted counts,
+larger than several analytic remainders. These bounds omit floating
+point error and are not machine certificates.
+
+解析余项仅约束精确算术下的积分离散误差。实算差异已超过部分极小的
+余项，不能将其当作包含舍入的保证。仍采用局部平面波和固定光斑配对。
