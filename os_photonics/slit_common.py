@@ -14,19 +14,29 @@ from .slit_pole_ports import solve as read
 def _bound(rows, phases):
     """Minimize max(b - p*x - Re(q*u)), |x|, |u| <= 1."""
     from scipy.optimize import linprog
-    # Use circumscribed index facets for a proposal only.
+    # Each complex variable has its own unit disk. Keep sparse group tags
+    # until the LP so unrelated transfers can vary independently.
+    tags = sorted({tag for b,p,q,*extra in rows for tag in dict(extra)})
+    rows = [(b,p,[q]+[dict(extra).get(tag,0j) for tag in tags]) for b,p,q,*extra in rows]
     facets = [exp(2j*pi*i/phases) for i in range(phases)]
-    A = [[-p,q.imag,-q.real,-1] for b,p,q in rows]
-    A.extend([0,v.imag,v.real,0] for v in facets)
-    result = linprog([0,0,0,1],A_ub=A,b_ub=[-b for b,p,q in rows]+[1]*phases,
-                     bounds=[(-1,1)]+[(None,None)]*3)
+    size = 2+2*(1+len(tags))
+    A = [[-p,*[t for z in q for t in (z.imag,-z.real)],-1] for b,p,q in rows]
+    for i in range(1,size-1,2):
+        for v in facets:
+            row = [0]*size
+            row[i:i+2] = [v.imag,v.real]
+            A.append(row)
+    result = linprog([0]*(size-1)+[1],A_ub=A,
+                     b_ub=[-b for b,p,q in rows]+[1]*(len(A)-len(rows)),
+                     bounds=[(-1,1)]+[(None,None)]*(size-1))
     def replay(weights):
         def total(f):
             return fsum(w*f(b,p,q) for w,(b,p,q) in zip(weights,rows))
         score = total(lambda b,p,q:b)-abs(total(lambda b,p,q:p))
-        score -= hypot(total(lambda b,p,q:q.real),total(lambda b,p,q:q.imag))
+        for i in range(1+len(tags)):
+            score -= hypot(total(lambda b,p,q:q[i].real),total(lambda b,p,q:q[i].imag))
         return score/fsum(weights)
-    lower = max(b-abs(p)-abs(q) for b,p,q in rows)
+    lower = max(b-abs(p)-fsum(map(abs,q)) for b,p,q in rows)
     if result.success:
         weights = [max(0.,-float(w)) for w in result.ineqlin.marginals[:len(rows)]]
         if any(weights):
@@ -37,7 +47,7 @@ def _bound(rows, phases):
                 signed_lower=lower,proposal=bool(result.success))
 
 
-def _planes(report, config, result, directions, pole_error, force_error, scale):
+def _planes(report, config, result, directions, pole_error, force_error, scale, gain=0., labels=None):
     drive = result["drive"]
     z = complex(*drive["center"])
     radius = drive["radius"]
@@ -47,10 +57,12 @@ def _planes(report, config, result, directions, pole_error, force_error, scale):
         c,r,d,_,_,e = _field(report,z,angle,0,0,0,0)
         # S1 reversal exchanges the two poles.
         opposite = _field(report,0,180-angle,0,0,0,0)
-        noise = e+radius*sum(map(abs,opposite))+disk["radius"]+pole_error
+        width = e+radius*sum(map(abs,opposite))+pole_error
+        noise = width+disk["radius"]+gain*(abs(r)+abs(d)+width)
         offset = complex(*disk["center"])-c
         for w in directions:
-            field.append(((w*offset).real-abs(w)*noise,(w*r).real,w*d))
+            extra = [(labels[key],gain*w*c)] if gain else []
+            field.append(((w*offset).real-abs(w)*noise,(w*r).real,w*d,*extra))
     def force(counter):
         return _force(report,config["study"]["wavelength_nm"],counter,config["irradiance_W_m2"])
     def peak(counter):
@@ -65,7 +77,7 @@ def _planes(report, config, result, directions, pole_error, force_error, scale):
 
 
 def compare(*,family,direct,alpha,matched,pole_error,force_error_N,force_scale_per_N,
-            phases=32):
+            phases=32,pole_transfer=None):
     """Test a uniform sphere with common radius and index. No feasibility claim."""
     if not isinstance(direct,list) or not direct or type(phases) is not int or phases<4:
         raise ValueError("require scans and at least four support directions")
@@ -90,17 +102,40 @@ def compare(*,family,direct,alpha,matched,pole_error,force_error_N,force_scale_p
         return dict(base,status="unresolved",reason="require bounded force and poles")
     report = _coefficients(**{k:study[k] for k in ("wavelength_nm","radius_nm","n",
                                                   "max_order","radius_error_nm","index_radius")})
+    return _combine(base,report,config,scans,original,pole_error,force_error_N,
+                    force_scale_per_N,phases,pole_transfer)
+
+
+def _combine(base,report,config,scans,original,pole_error,force_error_N,
+             force_scale_per_N,phases,pole_transfer):
+    gain = 0.
+    labels = [None]*len(scans)
+    if pole_transfer is not None:
+        gain = pole_transfer["radius"]
+        labels = pole_transfer["labels"]
+        if (not 0<=_real(gain)<1 or len(labels)!=len(scans)
+                or any(set(row)!={"forward","backward"} or
+                       any(not isinstance(t,str) or not t.strip() for t in row.values())
+                       for row in labels)):
+            raise ValueError("require transfer radius below one and two labels per scan")
     b,p,u,v = original["projection_plane"]
     directions = [exp(2j*pi*i/phases) for i in range(phases)]
     poles,forces,individual = [],[],[]
-    for s in scans:
-        field,force = _planes(report,config,s,directions,pole_error,force_error_N,force_scale_per_N)
+    for s,pair in zip(scans,labels):
+        field,force = _planes(report,config,s,directions,pole_error,force_error_N,
+                              force_scale_per_N,gain,pair)
         individual.append(_bound(field,phases))
         poles.extend(field)
         forces.extend(force)
     together = _bound(poles,phases)
     poles.append((b,p,complex(u,v)))
     projected = _bound(poles,phases)
+    # The nominal force inversion relies on absolute pole calibration.
+    if gain:
+        excluded = any(row["status"]=="excluded" for row in individual+[together,projected])
+        return dict(base,status="excluded" if excluded else "unresolved",individual=individual,
+                    poles=together,with_projection=projected,pole_transfer=pole_transfer,
+                    force_used=False)
     full = _bound(poles+forces,phases)
     excluded = any(row["status"]=="excluded" for row in individual+[together,projected,full])
     return dict(base,status="excluded" if excluded else "unresolved",individual=individual,

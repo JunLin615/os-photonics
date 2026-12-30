@@ -3312,3 +3312,33 @@ witness for the original synthetic cycle, with no optimality claim.
 未报收敛，另固定舍入候选复算，含余量最大误差 2.9874e−5，满足原
 1e−4 要求。闭式与独立径向积分复算一致。原四通道可相容，仍有力值偏差。
 新增极点数据不在此次拟合内。无最优性、实测或连续误差证明。
+
+### Transfer of inferred pole pairs / 极点复标定
+
+In `slit_common.compare`, optional `pole_transfer` contains a common
+`radius` below one and `labels`, one dictionary per scan mapping
+`forward` and `backward` to nonempty strings. A label shares one complex
+multiplier within that radius of unity. This maps the model pole plus
+allowed discrepancy to the inferred pole convention. Charge the product
+of transfer radius with all field variation, drive motion and discrepancy.
+Retain the linear coefficient for each label when bounding projections.
+This tests additional registration **after** inversion. Errors in the
+raw annulus calibration or visible detector need their own propagation.
+A nonzero radius disables force comparisons because nominal absolute
+force calibration may no longer apply. The nested direct results are
+nominal diagnostics only.
+
+[Registered synthetic sensitivity](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228296873)
+via `python benchmarks/slit_pole_gain.py` reuses the original counts.
+At 1e−4 transfer radius, separate labels per point gave a low-scale
+graded pole bound −4.39e−6. Adding the original cycle yielded +5.39e−5.
+Sharing labels per pole, per drive or globally gave positive bounds
+even before adding the cycle. The high-scale graded case was excluded
+in all four groupings. At .001 and .01 all were unresolved, as were
+all uniform controls. No physical calibration precision is inferred.
+
+可用标签指定两极、各次照明之间共享的复增益，计入交叉误差。
+此项仅限反演完成后的基底传递，不替代原始环带和探测器误差。
+非零半径下不用名义力判别。合成低档渐变球在 1e−4、逐点独立时
+仅极点未决，加原投影后排除。其余三种共享方式仅极点即可排除。
+.001 和 .01 时均未决，均匀对照始终未决。

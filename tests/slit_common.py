@@ -31,3 +31,13 @@ except ValueError:
     pass
 else:
     raise AssertionError("missed combined risk")
+
+# One unknown complex transfer cannot explain two opposite offsets.
+rows = [(.25,0,0j,("a",1j)),(.25,0,0j,("a",-1j))]
+assert abs(_bound(rows,32)["signed_lower"]-.25)<1e-10
+rows[-1] = (.25,0,0j,("b",-1j))
+assert _bound(rows,32)["signed_lower"]<0
+labels = [dict(forward="x",backward="x")]
+linked = compare(**case,pole_transfer=dict(radius=.001,labels=labels))
+assert not linked["force_used"] and "with_force" not in linked
+assert linked["poles"]["signed_lower"]<=out["poles"]["signed_lower"]+1e-10
