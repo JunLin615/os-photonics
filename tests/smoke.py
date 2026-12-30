@@ -2100,3 +2100,9 @@ weak = solve(weak_plate)["result"]
 assert abs(weak["front_A"]/(4*math.pi*1e-18)-1.04)<1e-12
 assert abs(weak["depth"]["moment_nm"]/(4*math.pi*1e-18)-(390-.24*600/(4*math.pi)))<1e-9
 print("Weak plate absorption and first moment nm",weak["front_A"],weak["depth"]["moment_nm"])
+
+critical = solve(dict(task="film",wavelength_nm=600,incident_n=1.5,substrate_n=1,
+                angle_deg=math.degrees(math.asin(2/3)),polarization="p",critical_exit=True))["result"]
+assert critical["T"]==0 and critical["t_phase_rad"] is None
+assert abs(critical["grazing"]["Ez"][0]+9/math.sqrt(5))<1e-12
+print("Grazing exit",critical["grazing"])

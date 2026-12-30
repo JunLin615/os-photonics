@@ -56,3 +56,30 @@ for (const polarization of ["s","p"]) {
   near(field.A,flux(field.forward_left,field.backward_left)-
     flux(field.forward_right,field.backward_right));
 }
+
+// Exact grazing substrate: tangential-p vanishes but Ez does not.
+for(const polarization of ["s","p"]) for(const sign of [-1,1]){
+  const q={...base,polarization,incident_n:1.5,substrate_n:1,critical_exit:true,
+    angle_deg:sign*Math.asin(2/3)*180/Math.PI};
+  const r=solve(q),s=polarization==="s";
+  near(r.r[0],s?1:-1);
+  near(r.t[0],s?2:0);
+  near(r.grazing.Ez[0],s?0:-sign*9/Math.sqrt(5));
+  near(r.grazing.lateral_flux_ratio,sign*(s?8:18)/Math.sqrt(5));
+  const coated={...q,layers:[{n:[1.25,.03],thickness_nm:104}]};
+  const actual=solve(coated);
+  near(actual.T,0);
+  near(actual.R+actual.A,1);
+  for(const side of [-1,1]){
+    const gap=h=>{
+      const {r}=solve({...coated,critical_exit:false,angle_deg:q.angle_deg+side*h});
+      return Math.hypot(...r.map((x,i)=>x-actual.r[i]));
+    };
+    near(gap(1e-5)/gap(1e-7),10,.02);
+  }
+  for(const change of [{angle_deg:40},{substrate_n:[1,.001]},{transmission_sensitivity:true}]){
+    let rejected=false;
+    try{solve({...q,...change});}catch{rejected=true;}
+    if(!rejected)throw Error("invalid grazing request");
+  }
+}
