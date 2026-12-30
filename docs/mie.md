@@ -345,10 +345,9 @@ print(solve(q)["result"]["standing"]["radius_bound"])
 
 Read radius_bound under standing if the pair is present, otherwise
 under momentum. Nominal radius_nm still controls the ordinary output
-and default retained order. Only the radius varies. Require vacuum,
+and default retained order. By default only the radius varies. Require vacuum,
 both size parameters ≤4 throughout the requested interval, at most
-16 retained orders and 1–256 equal panels. No material, position or
-wavelength uncertainty is inferred. As for force_tail, formulas use
+16 retained orders and 1–256 equal panels. Position and wavelength are fixed. As for force_tail, formulas use
 real arithmetic. No directed rounding or bound on platform errors.
 
 In each panel enclose x=kR by a complex disk about its midpoint.
@@ -371,9 +370,40 @@ entering the tail estimate. Return the hull over panels. max_error_N is
 the largest single panel allowance around its own central value.
 
 At 142±0.02 nm one panel cannot resolve the sign. With 64 panels the
-enclosure is inside [2.38,13.69] × 10⁻²² N. At ±0.10 nm opposite signs
+enclosure is inside [5.88,10.20] × 10⁻²² N. At ±0.10 nm opposite signs
 occur at 142 and 142.1 nm. An interval containing zero alone does not
 establish a sign change. Evaluate witnesses separately.
 
 每个区间同时包络保留系数的变化和遗漏项。若界过宽可加密区间，
 不能用离散样点替代连续包络。±0.10 nm 情况另有实际异号计算点。
+
+
+### Joint material uncertainty / 折射率与半径联合变化
+
+Optionally add index_radius to force_range. Cover all passive indices
+within that dimensionless complex distance of nominal n. The radius
+must be smaller than the real part of n and the earlier size limits
+must hold for the full disk. No probability or dispersion is implied.
+
+Track a complex midpoint, one linear term in the normalized real
+radius deviation, one in the normalized complex index deviation and
+an absolute remainder. For a product keep both linear terms by the
+product rule. Bound the new remainder by midpoint magnitudes times
+the other remainders plus the product of the two total variation
+bounds. Convert to disks by summing coefficient magnitudes with the
+remainder only where a modulus bound is needed. This retains common
+first-order variations through the coefficient residual A−cD.
+For index allowance δ the omitted orders use (|m|+δ)² in place of
+|m|² and 2 Re(m)²−(|m|+δ)² as the lower bound for Re(m²), from
+|Δ(m²)|≤2|m|δ+δ².
+
+For the same 142±0.02 nm range and 64 panels, δ=0.00005 gives an
+enclosure inside [1.20,14.87] × 10⁻²² N. For δ=0.0001 this method
+is inconclusive. At δ=0.001 a separate calculation at 142.02 nm
+and n=1.501+0.01i gives −5.62×10⁻²³ N, opposite to the nominal sign.
+These allowances are synthetic. The 15-order boundary samples test
+containment without replacing the interval calculation.
+
+复折射率允许在以给定材料为中心的圆盘内变化，只解释其中无源的
+部分。半径与材料变化共同进入系数余量。结论依赖给定误差范围，
+没有材料标定或实验置信度含义。
