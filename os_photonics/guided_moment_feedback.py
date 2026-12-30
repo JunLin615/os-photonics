@@ -72,7 +72,7 @@ def _gain_kernel(spec, degree=4):
     return result.reshape(n, n, strips, strips).transpose(2, 0, 3, 1)
 
 
-def moment_feedback(*, radius_K, **spec):
+def moment_feedback(*, radius_K, modal_errors=False, **spec):
     """Test a local ball about the last input temperature samples.
 
     The target uses exact absorption depth in every strip and layer.
@@ -113,4 +113,16 @@ def moment_feedback(*, radius_K, **spec):
     # A nonnegative unit sheet transmits at most unit flux modulus.
     source_error = (drive @ source.sum(axis=1))*error
     support = bounds["support_W"]+source_error[None, :]
+    if modal_errors:
+        # Positive heat response at each spatial mode is bounded
+        # by static diffusion without lateral losses in the coating.
+        thermal = spec["thermal"]
+        cap = thermal["cap"]
+        k, h = thermal["conductivity_W_mK"], thermal["height_m"]
+        from .guided_cap import tanhc
+        wave = np.arange(len(basis))*np.pi/spec["length_m"]
+        resistance = h/k*tanhc(h*wave)+cap["contact_m2K_W"]+cap["thickness_m"]/cap["conductivity_W_mK"]
+        rise = resistance*source_error/thermal["area_m2"]
+        info.update(temperature_error_K=bounds["temperature_K"]+rise[None, None, :],
+                    support_mode_error_W=support, cycle=row)
     return dict(info, status="local", error_K=error, support_error_W=float(support.max()))
