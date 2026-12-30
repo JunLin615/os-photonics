@@ -51,9 +51,21 @@ def prepare(*, models, band):
             for m in models]
 
 
-def replay(*, basis, floor_N, bits=224, extra_phase_rad=None, **frame):
+def transport_cost(*, coefficients_N, normalized_distance):
+    """Bound the change of the polynomial average for W1 on [-1, 1]."""
+    distance = _real(normalized_distance)
+    if not 0 <= distance <= 2:
+        raise ValueError("require a normalized spectral transport bound in [0, 2]")
+    # Each T_j has range [-1,1] and |T'_j| <= j^2.
+    return sum(abs(c)*min(arb(2), (j*j*distance).upper())
+               for j, c in enumerate(coefficients_N))
+
+
+def replay(*, basis, floor_N, bits=224, extra_phase_rad=None, normalized_distance=None, **frame):
     if len(basis) != 2 or type(bits) is not int or not 96 <= bits <= 512:
         raise ValueError("require two profiles and supported precision")
+    if normalized_distance is not None and extra_phase_rad is not None:
+        raise ValueError("phase uncertainty requires target spectrum moments")
     limits = moments(**frame)
     out = dict(source=frame["source"], kind=frame["kind"], alpha=frame["alpha"], limits=limits)
     if limits["status"] != "bounded":
@@ -81,6 +93,14 @@ def replay(*, basis, floor_N, bits=224, extra_phase_rad=None, **frame):
                 if not value.overlaps(measured):
                     return dict(out, status="incompatible", reason="force bounds disjoint")
                 value = value.intersection(measured)
+            if normalized_distance is not None:
+                # The computed interval contains the monitor polynomial
+                # average expanded by one uniform remainder. Transfer
+                # that polynomial, reserving the remainder for the target.
+                cost = transport_cost(coefficients_N=row["coefficients_N"],
+                                      normalized_distance=normalized_distance)
+                out.setdefault("transport_cost_N", []).append(cost.str(more=True))
+                value += arb(0, cost)
             if extra_phase_rad is not None:
                 cost = affine_cost(coefficients_N=row["coefficients_N"], remainder_N=row["remainder_N"],
                                    offset_rad=row["offset_rad"], excursion_rad=row["excursion_rad"],
