@@ -205,5 +205,4 @@ print(solve(dict(stack, task="pmd", solver="oblique", side="T",
 For this synthetic orthogonal pair the extrema are 1.21294 and 1.53302
 fs. [Pulse tests](../tests/polarpulse.cjs) compare an equivalent model
 in principal coordinates and the centroids of 81-bin pulses along the
-two diagonals. General lossy extrema need not be orthogonal. Pulse
-propagation retains real constant exterior indices.
+two diagonals. General lossy extrema need not be orthogonal. The two-port pulse path uses real constant exterior indices. See [pulse returns](polarpulse.md) for an absorbing load.

@@ -33,7 +33,8 @@ module.exports = function polarpulse({solver,stack,omega0_rad_fs,domega_rad_fs,a
     stack.wavelength_nm===undefined && stack.polarization===undefined && stack.incident===undefined,
     'Choose anisotropic or oblique with a stack without fixed wavelength or polarization')
   const {layers=[],incident_n:n=1,substrate_n:ns=1,angle_deg:angle=0} = stack
-  check(Array.isArray(layers) && layers.length<=16 && [omega0_rad_fs,domega_rad_fs,n,ns]
+  const loaded = solver==='oblique' && typeof ns?.source==='string' && ns.source.trim().length>0
+  check(Array.isArray(layers) && layers.length<=16 && [omega0_rad_fs,domega_rad_fs,n,loaded?1:ns]
     .every(positive) && Number.isFinite(angle) && Math.abs(angle)<90,
     'Require up to 16 layers, real constant exterior indices and positive frequencies')
   check(Array.isArray(amplitudes) && amplitudes.length>=3 && amplitudes.length<=1024 &&
@@ -41,9 +42,9 @@ module.exports = function polarpulse({solver,stack,omega0_rad_fs,domega_rad_fs,a
     positive(sum(amplitudes.map(power))),'Expected 3 to 1024 nonempty coherent energy bins')
   check(positive(edge_fraction_limit) && edge_fraction_limit<=1,'Invalid edge_fraction_limit')
   const theta = angle*Math.PI/180
-  const q = n*Math.cos(theta), q2 = ns*ns-(n*Math.sin(theta))**2
-  check(q2>1e-14*ns*ns,'Both exterior channels must propagate')
-  const qs = Math.sqrt(q2), front = [n*n/q,q], back = [ns*ns/qs,qs]
+  const q = n*Math.cos(theta), q2 = loaded?1:ns*ns-(n*Math.sin(theta))**2
+  check(loaded||q2>1e-14*ns*ns,'Both exterior channels must propagate')
+  const qs = Math.sqrt(q2), front = [n*n/q,q], back = loaded?null:[ns*ns/qs,qs]
   const N = amplitudes.length, center = Math.floor(N/2)
   const period_fs = tau/domega_rad_fs, dt_fs = period_fs/N, period_s = period_fs*1e-15
   check(positive(period_s/N),'Unresolved temporal sampling')
@@ -55,19 +56,20 @@ module.exports = function polarpulse({solver,stack,omega0_rad_fs,domega_rad_fs,a
   const model = omega => {
     const wavelength_nm = tau*c/omega
     const values = spectrum.resolve(wavelength_nm)
+    const index = loaded ? require('./materials.cjs').indexAt(ns,wavelength_nm) : ns
     function suffix(i) {
-      const data = solvers[solver]({wavelength_nm,angle_deg:angle,incident_n:n,
-        substrate_n:ns,layers:values.slice(i)})
-      return {r:normalize(data.r,front),t:normalize(data.t,back)}
+      const data = (loaded?solvers.oblique.direct:solvers[solver])({wavelength_nm,angle_deg:angle,incident_n:n,
+        substrate_n:index,source:ns.source,layers:values.slice(i)})
+      return {r:normalize(data.r,front),t:normalize(data.t,loaded?data.exit_flux_weights:back)}
     }
-    return {wavelength_nm,values,suffix,...suffix(0)}
+    return {wavelength_nm,index,values,suffix,...suffix(0)}
   }
   const bins = amplitudes.map((a,k) => {
     const omega_rad_fs = omega0_rad_fs+(k-center)*domega_rad_fs
     check(Number.isFinite(omega_rad_fs) && omega_rad_fs>previous,
       'Expected increasing positive frequencies')
     previous = omega_rad_fs
-    const {wavelength_nm,values,suffix,r,t} = model(omega_rad_fs)
+    const {wavelength_nm,index,values,suffix,r,t} = model(omega_rad_fs)
     const out = apply(t,a)
     // At each cut insert a zero-length port identical to the incident
     // medium. Invert its suffix transmission and recover the backward wave.
@@ -84,6 +86,7 @@ module.exports = function polarpulse({solver,stack,omega0_rad_fs,domega_rad_fs,a
     const losses = layers.map((_,i) => flux[i]-flux[i+1])
     losses.forEach((v,i) => { layer_J_m[i] += v })
     return {omega_rad_fs,wavelength_nm,r,t,layer_J_m:losses,
+      ...(loaded?{substrate_n:index,substrate_J_m:power(out)}:{}),
       indices:spectrum.report(values)}
   })
 
@@ -126,9 +129,10 @@ module.exports = function polarpulse({solver,stack,omega0_rad_fs,domega_rad_fs,a
   }
   const incident = channel(amplitudes,'incident')
   const reflected = channel(bins.map((b,i) => apply(b.r,amplitudes[i])),'reflected')
-  const transmitted = channel(bins.map((b,i) => apply(b.t,amplitudes[i])),'transmitted')
+  const transmitted = loaded?null:channel(bins.map((b,i) => apply(b.t,amplitudes[i])),'transmitted')
   const absorbed_J_m = sum(layer_J_m)
-  const balance_error_J_m = incident.energy_J_m-reflected.energy_J_m-transmitted.energy_J_m-absorbed_J_m
+  const exitEnergy = loaded?sum(bins.map(b=>b.substrate_J_m)):transmitted.energy_J_m
+  const balance_error_J_m = incident.energy_J_m-reflected.energy_J_m-exitEnergy-absorbed_J_m
   const tolerance = incident.energy_J_m*1e-9
   check(Number.isFinite(balance_error_J_m) && Number.isFinite(recovery_error),'Unresolved pulse energy')
   if (recovery_error>1e-8 || Math.abs(balance_error_J_m)>tolerance ||
@@ -142,10 +146,12 @@ module.exports = function polarpulse({solver,stack,omega0_rad_fs,domega_rad_fs,a
     const excursion = Math.hypot(...initial.map((x,i) => x-shifted[i]))
     if (excursion>0.7) warnings.push(key+'_frequency_step')
   }
+  if (loaded) for(const b of bins) delete b.t
   const planes = [0,layers.reduce((z,l) => z+l.thickness_nm,0)]
   return {period_fs,dt_fs,time_fs,bins,reference_planes_nm:planes,
     basis:'fixed tangential x,y power waves',v_convention:'p_conj_s',
-    rear_angle_deg:Math.asin(n*Math.sin(theta)/ns)*180/Math.PI,
+    ...(loaded?{substrate_source:ns.source,substrate_J_m:exitEnergy}:{}),
+    rear_angle_deg:loaded?null:Math.asin(n*Math.sin(theta)/ns)*180/Math.PI,
     ...spectrum.layout,sources:spectrum.materials.map(row=>row.map(m=>m?.source??null)),
     incident,reflected,transmitted,layer_J_m,absorbed_J_m,balance_error_J_m,recovery_error,
     edge_fraction_limit,warnings}

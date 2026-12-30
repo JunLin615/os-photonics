@@ -139,3 +139,21 @@ check(knot.status==='material_knot'&&knot.sources[6]==='synthetic')
     check(trace.warnings.length===0)
   }
 }
+
+{
+  const load={"model":"lorentz","source":"synthetic","valid_nm":[500,700],"epsilon_inf":2,"terms":[[0.3,600,0.2]]}
+  const run={...base,solver:"oblique",stack:{substrate_n:load,layers:[]},domega_rad_fs:.0002}
+  const ret=solve(run)
+  check(!ret.warnings.length && ret.transmitted===null && ret.rear_angle_deg===null)
+  for(const gd of ret.reflected.centroid_fs)near(gd,1.5730493762762239,2e-5)
+  near(ret.substrate_J_m/ret.incident.energy_J_m,1-ret.reflected.energy_J_m/ret.incident.energy_J_m,1e-12)
+  const stack={...run.stack,angle_deg:35,layers:[{n_o:[1.6,.012],n_e:[1.95,.02],axis:[1,1,0],thickness_nm:82}]}
+  const loaded=solve({...run,stack})
+  const thick={n_o:load,n_e:load,axis:[0,0,1],thickness_nm:3500}
+  const reference=solve({...run,stack:{...stack,substrate_n:1,layers:[...stack.layers,thick]}})
+  check(!loaded.warnings.length && !reference.warnings.length)
+  const power=loaded.incident.energy_J_m
+  near(loaded.layer_J_m[0]/power,reference.layer_J_m[0]/power,1e-8)
+  near(loaded.substrate_J_m/power,reference.layer_J_m[1]/power,1e-8)
+  check(loaded.bins.every(b=>b.t===undefined && b.substrate_J_m>=0))
+}
