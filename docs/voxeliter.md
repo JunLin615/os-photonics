@@ -424,3 +424,25 @@ integration alone. The total error can be small through cancellation.
 在同一组光学积分点用球内解析场替换求解场，重新积分散射轴向一阶矩。
 前一差值反映固定解析场下的体积分误差，后一差值包含离散场的变化。
 两项可能抵消。角度加密不检验源体积分或场方程精度。
+
+### Eighth-degree sites / 八次矩积分点
+
+For a separate geometric control use sphere.match_eighth=true with
+at least six cells across and leave match_sixth off. This includes all
+six constraints above and adds s⁴, Σx⁸, s Σx⁶ and s² h with means
+3/11, 1/11, 9/77 and 9/55. Use damping d^(3/2) on even grids and d
+on odd grids, chosen to keep the sites inside on the geometric trials
+with 6, 7 and 8 cells. Reject invalid iterates and any final site
+outside its own cell. The result reports sphere.eighth. These adjustments
+change interactions. The material volumes and centroids stay fixed.
+
+Run `python examples/sphere_momentum.py` for six cells, optionally
+append `--eighth-grid` for the two additional sizes. Verify x⁸,
+x⁶y², x⁴y⁴ and x⁴y²z² separately. At 142 nm with the linear correction
+the axial forces in units of 10⁻²² N are about −29.78, −7.39 and
++8.99 respectively, versus +8.04 from multipoles. The agreement of
+sign on the last grid does not establish convergence.
+
+八次约束只改变光学积分点。按独立笛卡尔混合矩检验几何，另算解析场
+采样和自洽求解的合力。前两种网格仍然反号，不能据此规则的阶数判定
+近零合力。较大两组网格由可选参数启用。
