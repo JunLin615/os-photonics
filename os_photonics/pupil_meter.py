@@ -28,7 +28,7 @@ def _ratio(pair,weights):
     return sum(x*w for x,w in zip(num,weights))/sum(y*w for y,w in zip(den,weights))
 
 
-def _compare(*,region=None,collect=None,tail=None,extrema=False,source,kind,offsets_nm,mixture_axes,knot_fractions,scale_nm,anchor_nm,
+def _compare(*,region=None,joint_constraints=(),collect=None,tail=None,extrema=False,source,kind,offsets_nm,mixture_axes,knot_fractions,scale_nm,anchor_nm,
             compensation_nm,response_W,frames,risk,stationary,core_only,independent_poisson,
             stable_dark,simultaneous,unsaturated,balanced_gain,fixed_W=0,outside=None):
     """Predict held shares and test all frames at one common power allocation."""
@@ -182,7 +182,7 @@ def _compare(*,region=None,collect=None,tail=None,extrema=False,source,kind,offs
         shares = [(1+c*r)/2 for r in readings for c in (v,w)]
         forecasts.append(dict(id=key,share=_span([max(F(0),min(shares)-pad*w/2),
                                                   min(F(1),max(shares)+pad*w/2)])))
-    joint = vertices_for(fitted+[item[1] for item in held],joint=True)
+    joint = vertices_for(fitted+[item[1] for item in held]+list(joint_constraints),joint=True)
     report.update(fit=prediction,holdout=forecasts)
     if region is not None and len(region)>1:
         return dict(report,status="unresolved" if joint else "holdout_mismatch")
