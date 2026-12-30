@@ -431,3 +431,19 @@ spin signs separately check all components against finite-radius stress.
 用体积极化的傅里叶变换独立求动量，输入不除以 4π。位矢相对力矩
 原点，反向光沿用实验室偏振基。四个混合权重组达到原判据，纯径向组
 仍未决。该复算与球面法共享内部解，未验证体素场、任意网格或实际样品。
+
+### Weak seventh mode / 弱七阶角模
+
+Run `python benchmarks/weak_winding.py` for #1110 comment 8229541110.
+For a single +2 index winding and incident m=1, contrast degree three
+selects m=7. Extract that degree before adding the much larger background.
+For the 532 nm, 0.003 case, order 10 gives 6.73630e−37 W from collocation
+coefficients and Green propagation. Fourier analysis of the summed
+field gives 6.73342e−37 W. With no perturbation that FFT still returns
+3.77e−43 W. Its nonzero signal is a numerical control, not an error
+bound. The Green versus cubic amplitude difference is 1.40e−25 nm or
+less, while changing truncation moves the cubic field by 1.39e−14 nm.
+
+连续参考不依赖体素方向和网格。532 nm 弱项在四种体素设置中复用，
+不能算四个独立信号。分阶提取仍低于原功率下限。数值可分辨性不说明
+实际接收器可检测，未调整原判据。
