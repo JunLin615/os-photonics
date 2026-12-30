@@ -600,3 +600,43 @@ scalar increment. The 488 nm historical comparison remains separate.
 均匀解析解，八角双分量过关由 8/52 到 34/52，但相对标量增量法，
 52 项净功率和轴向力矩误差全部增大，联合仅 2/52。独立角积分仍共享
 同一批偶极矩，不能证明空间离散准确或恢复真实热源。
+
+### Response in signed gradient / 正负梯度响应
+
+[Registered inputs](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8231825434).
+Use the matched.jsonl file above. The first script adds four checks at
+147 nm radius, 499/621 nm, d=±0.03, grid 7 and beam axes [2,−3,1],
+[3,2,0]. Save its JSONL to reuse the discrete solves.
+
+```sh
+python benchmarks/radial_probes.py < matched.jsonl > probes.jsonl
+python -I benchmarks/radial_response.py < probes.jsonl
+```
+
+For each of the first three observables F, use the constant F(0),
+linear d[F(h)−F(−h)]/(2h) and quadratic d²[F(h)+F(−h)−2F(0)]/(2h²).
+Use h=0.0005 then 0.00025, orders 12 then 16. Build radial terms by
+midpoint layers in the outer half with 64/128 then 128/256 subdivisions,
+extrapolating (4 fine − coarse)/3. No graded reference enters prediction.
+The remainder variant adds the actual matched lattice solution minus its
+own polynomial, retaining its full non-target power. Pure radial terms
+have no such modes by symmetry. Include individual terms in the two-level
+resolution check. Changing multiple settings together only tests their
+combined shift. Report absolute estimates, target differences and
+per-channel decisions with the same budgets as the matched study.
+
+| Cases | Radial linear | With remainder | Radial quadratic | With remainder |
+|---|---:|---:|---:|---:|
+| 32 | 8 | 21 | 24 | 22 |
+| 8 | 0 | 4 | 4 | 3 |
+| 12 | 6 | 12 | 12 | 12 |
+| 4 | 0 | 0 | 1 | 1 |
+
+Both quadratic estimates pass torque and net power on 56/56. The
+force shift exceeds 1e−28 N in 15 pure and 16 remainder cases. The
+remainder still fails the non-target power limit in seven cases.
+
+同心分层球正负扰动给出一次、二次响应，另加同阶体素余项检验。
+二阶两法力矩和净功率各 56/56，但力未分辨分别有 15 和 16 项。
+表内为四量联合数。保留单独体素失败。径向基值及各阶导数依赖球
+对称，不能从这里推出非球形散射体的精度。
