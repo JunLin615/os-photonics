@@ -50,13 +50,20 @@ function firstMoment(moments,k) {
   return out.map(v=>4*tau*k**4*v)
 }
 
+function validBasis(basis){
+  if(['x','y','radial','azimuthal'].includes(basis))return true
+  return Array.isArray(basis)&&basis.length===2&&basis.every(z=>
+    Array.isArray(z)&&z.length===2&&z.every(Number.isFinite))&&
+    Math.abs(Math.hypot(...basis.flat())-1)<1e-12
+}
+
 module.exports=input=>voxfocus(input)
 module.exports.solution=input=>voxfocus(input,true)
 function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,inner_na=0,
   basis='x',charge=0,radial=6,azimuth=16,fields=false,matched=false,momentum=false,receiver,detector},raw=false) {
   const {wavelength_nm:w,background_n:n=1}=device
   if (!(typeof source==='string'&&source.trim()&&positive(power_W)&&positive(w)&&positive(n)&&
-    positive(na)&&na<=n&&['x','y','radial','azimuthal'].includes(basis)&&
+    positive(na)&&na<=n&&validBasis(basis)&&
     Number.isInteger(radial)&&radial>=2&&radial<=48&&Number.isInteger(azimuth)&&
     azimuth>=8&&azimuth<=192&&Number.isInteger(charge)&&2*Math.abs(charge)+4<azimuth&&
     Array.isArray(focus_nm)&&focus_nm.length===3&&focus_nm.every(Number.isFinite)&&
@@ -65,7 +72,7 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,inner_na=0,
     throw Error('Expected a finite angular pupil, labeled power and undriven voxeliter device')
   const lambda=w/n,k=tau/lambda
   function pupilField({na,inner_na=0,basis,charge,focus_nm},full){
-    if(!(positive(na)&&na<=n&&Number.isFinite(inner_na)&&inner_na>=0&&inner_na<na&&['x','y','radial','azimuthal'].includes(basis)&&
+    if(!(positive(na)&&na<=n&&Number.isFinite(inner_na)&&inner_na>=0&&inner_na<na&&validBasis(basis)&&
       Number.isInteger(charge)&&2*Math.abs(charge)+4<azimuth&&
       Array.isArray(focus_nm)&&focus_nm.length===3&&focus_nm.every(Number.isFinite)))
       throw Error("Invalid pupil or sampling")
@@ -86,8 +93,15 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,inner_na=0,
           const u=[st*x,st*y,mu],A=unit()
           if(name==='cone') {
             const er=[mu*x,mu*y,-st],et=[-y,x,0]
-            const [r,t]={x:[x,-y],y:[y,x],radial:[1,0],azimuthal:[0,1]}[basis]
-            const p=er.map((v,i)=>[r*v+t*et[i],0])
+            let p
+            if(Array.isArray(basis)){
+              const [a,b]=basis
+              p=er.map((v,i)=>a.map((h,j)=>
+                (x*h+y*b[j])*v+(x*b[j]-y*h)*et[i]))
+            }else{
+              const [r,t]={x:[x,-y],y:[y,x],radial:[1,0],azimuthal:[0,1]}[basis]
+              p=er.map((v,i)=>[r*v+t*et[i],0])
+            }
             accumulate(A,p,charge*phi-k*dot(u,focus_nm),1/Math.sqrt(omega))
           }
           output.push({u,A,weight_sr,name})

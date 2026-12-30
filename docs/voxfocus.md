@@ -357,3 +357,31 @@ The transported Q and U then vanish by rotational symmetry.
 
 反向准直后用 x 和 −y 保持右手系。两种坐标下圆偏振分量相同，
 线偏振分量须在逐方向旋转后再积分。此处没有引入镜片相位差。
+
+
+### Complex pupil states / 复振幅入瞳偏振
+
+For source or receiver, basis may also be a unit Jones pair
+[[Re X, Im X],[Re Y, Im Y]] on the incident x,y axes (norm tolerance
+1e−12). Rotate both components to each ray before applying the winding
+and focus phase. Preserve common phase. For a receiver specify the
+**forward** test state. Its time reverse is the accepted outgoing mode.
+Reciprocity uses a bilinear pairing between that forward test field and
+the induced moments, without an additional conjugation.
+
+Run `python benchmarks/focused_sphere.py` for a four-state experiment
+on the default isolated voxel. Prepare x, y, (x+y)/√2 and (x−iy)/√2.
+The last has positive incident V. Use the average of x and y output
+Stokes vectors for the intensity column and half their difference for
+Q. Subtract the average from the other two responses for U,V. The
+backward full hemisphere after collimation gives a Mueller matrix
+normalized to its first element of diag(1,7/8,−7/8,−3/4). The negative
+U and V signs follow from the signed exit axes. A circular dipole has
+zero overlap with its own time-reversed input in this control although
+the angular detector still receives power. The reduced polarization
+after angular integration is compatible with deterministic scattering
+in every direction.
+
+可用归一化复数对设置照明或接收测试场。接收模式由正向测试场
+时间反演得到。四种入射态在同一几何、曝光和功率下重建归一化
+穆勒矩阵。此处偏振度降低来自角度积分，未假定样品随机变化。
