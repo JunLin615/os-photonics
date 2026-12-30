@@ -6,7 +6,7 @@ from slit_counter_witness import nodes
 from os_photonics.slit_samples import propose
 
 
-def trial(optics,linked,export):
+def trial(optics,linked,export,return_fields=False):
     m,y,_,_ = fields(optics,.001,48)
     target = y/m[0]
     study = guide("slit_direction")["example"]["study"]
@@ -42,6 +42,10 @@ def trial(optics,linked,export):
     sign = -1 if linked else 1
     ok = (delta<1e-8 and gap<1e-28 and min(sign*force,sign*result["force_N"])>1e-28
           and max(residual,result["upper"])<=study["error"])
+    if return_fields:
+        if not ok:
+            raise ArithmeticError("witness did not replay")
+        return np.array(actual)
     print(optics[0],linked,c,force,"window",proposal["in_window"],"errors",result["errors"],
           "upper",residual,"delta",delta,gap,"witness",bool(ok))
 
