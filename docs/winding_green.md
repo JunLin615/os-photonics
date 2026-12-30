@@ -858,3 +858,53 @@ and worst discrepancy. Both nominal and opposite candidates are checked.
 1e−9。仅对给定二进制浮点表、单位质量和所给尾界作有理复核。构造表
 的舍入、材料与位置误差、真实仪器分辨率均未认证。原八格留出 0/46
 仍保留。
+
+### Delayed readings / 异时关断读出
+
+With the same inscribed.jsonl input run
+`python examples/heat_cooling.py < inscribed.jsonl`. Registration
+8231788117 keeps the four original regions. Turn steady heating off
+at zero and assume constant volumetric heat capacity C = 1e6 J/(m³ K).
+Use the same source fractions at every delay. Dimensionless time
+θ = k t/(C L²) uses conductivity k = 1 W/(m K) and side L = 568.32 nm.
+
+`os_photonics.cooling_receiver.response` takes the steady box geometry,
+capacity_J_m3K and positive time_s. For each triple i,j,l ≥ 0 use
+cosines laterally, sine at l+½ in depth, and the product of source
+and receiver box averages. The normalization is two per nonconstant
+axis. Multiply by exp(−θ Q)/(k L Q), Q = π²(i²+j²+(l+½)²). Shell
+max(i,j,l)=m ≥ 1 has at most 7m² terms and Q ≥ π²m². The tail starting
+at order N is bounded by
+
+    56 exp(−θ π² N²) / (π² k L (1−exp(−θ π² (2N+1)))).
+
+This permits overlapping regions at positive delay. At θ=0 use the
+previous depth-separated Green function. The cooling comparison uses
+32 terms per axis and rechecks alternatives at 40. The independent
+test propagates a full-width slab's steady mean-minimum profile by
+Gaussian images with odd and even boundary reflections. All nine
+means, including three with overlap, agree within 1.64e−9 K/W.
+
+Sign exclusions out of eight endpoints, per-reading budget in K
+
+| θ | 1e−14 | 1e−12 | 1e−10 | 1e−8 |
+|---|---|---|---|---|
+| 0 | 6 | 6 | 4 | 0 |
+| .004 | 6 | 6 | 4 | 0 |
+| .012 | 8 | 7 | 3 | 0 |
+| .032 | 2 | 1 | 1 | 0 |
+| three delays | 8 | 8 | 5 | 0 |
+| steady and three delays | 8 | 8 | 5 | 0 |
+
+Two single-delay rows each have one unresolved twelve-cell 211 case,
+at (.004,1e−10) and (.032,1e−12). All other non-exclusions have opposite
+witnesses. The joint twelve-cell holdouts give 4,4,2,0 signs. Numerical
+trial points can miss a limit after normalization. Keep the rejected
+trials (seven exact readout failures and one weak or unrefined trial)
+and retry with 99% and 90% of the search radius. The scoring budget
+stays fixed. Read the outer status for the exact-table conclusion.
+
+四区三时刻共享热源，1e−12 K 时八端点均排除反号与弱值。放宽至
+1e−10 K 时仍有三个反号，增加稳态读数也未消除。两个单时刻未决项
+保留。模型假设瞬时关断、无曝光展宽、热参量和时钟已知，不含实测，
+也不保证任意热源形状。尾界不计浮点舍入。
