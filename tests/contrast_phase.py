@@ -1,6 +1,6 @@
 """Extrema and off-node tests for a shared contrast and coherent phase."""
 import numpy as np
-from os_photonics.contrast_phase import bounds, evaluate, paired_bounds, endpoint_boxes, fit_extrema
+from os_photonics.contrast_phase import bounds, evaluate, paired_bounds, endpoint_boxes, fit_extrema, fit_frames
 
 
 def sample(t, phi):
@@ -70,3 +70,12 @@ assert abs(out["fraction"]-.3) < 1e-7
 assert not fit_extrema(*args, tolerance=1e-7, max_splits=0)["resolved"]
 with np.testing.assert_raises(ValueError):
     fit_extrema(*args[:-1], 0., tolerance=.01, max_splits=10)
+
+# Samples of t + sin(phi). Opposed frames determine both t and sin(offset).
+signal = line + [0., 1., 0., -1.]
+fit = fit_frames(signal, [0, np.pi], [.46, .26], 1., offset_rad=[-.3, .3],
+                 tolerance=1e-6, max_splits=256)
+assert fit["resolved"] and fit["upper"] <= 1e-6
+assert abs(fit["fraction"]-.36) < 1e-6 and abs(np.sin(fit["offset_rad"])-.1) < 1e-6
+with np.testing.assert_raises(ValueError):
+    fit_frames(signal, [0], [1], 1., offset_rad=[1, 0], tolerance=1., max_splits=0)

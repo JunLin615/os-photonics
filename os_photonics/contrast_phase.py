@@ -152,3 +152,72 @@ def fit_extrema(samples, windows, target, scale, *, tolerance, max_splits):
     lower = float(queue[0][0])
     return dict(lower=lower, upper=float(best), fraction=witness, splits=splits,
                 resolved=bool(0 <= best-lower <= tolerance))
+
+
+def fit_frames(samples, phases, target, scale, *, offset_rad, tolerance, max_splits):
+    """Fit one shared phase offset and one material fraction to finite readings.
+
+    offset_rad gives low and high in radians. Target has a leading frame
+    axis followed by the observable axes matching scale. Return an outer
+    lower limit and an attained upper limit on the minimax scaled error.
+    Assumptions and numerical limits as for fit_extrema.
+    """
+    import heapq
+    controls = _controls(samples)
+    readings = np.asarray(target, float)
+    unit = np.asarray(scale, float)
+    angles = np.asarray(phases, float)
+    offsets = np.asarray(offset_rad, float)
+    if (angles.ndim != 1 or not angles.size or offsets.shape != (2,)
+            or offsets[0] > offsets[1] or not np.all(unit > 0)
+            or unit.shape != controls.shape[2:] or readings.shape != angles.shape+unit.shape
+            or not all(np.isfinite(v).all() for v in (angles, offsets, readings, unit))
+            or not 0 <= tolerance < np.inf or type(max_splits) is not int or max_splits < 0):
+        raise ValueError("expected finite phases, offsets, readings, scales and budget")
+    queue = []
+    best = np.inf
+    witness = None
+
+    def add(left, right, start, end, block):
+        nonlocal best, witness
+        levels = [block]
+        for _ in range(4):
+            a = levels[-1]
+            levels.append(.5*a[:-1]+.5*a[1:])
+        center = .5*start+.5*end
+        width = .5*end-.5*start
+        phase_span, contrast_span, value, lower = 0., 0., 0., 0.
+        for angle, reading in zip(angles, readings):
+            lo, hi = phase_bounds(block.swapaxes(0, 1), center+angle, width)
+            lower = max(lower, np.max(np.maximum(lo.min(axis=0)-reading,
+                                                  reading-hi.max(axis=0))/unit))
+            mid = phase_bounds(levels[-1][0], center+angle, 0.)[0]
+            value = max(value, np.max(abs(mid-reading)/unit))
+            phase_span = max(phase_span, np.max((hi-lo)/unit))
+            contrast_span = max(contrast_span, np.max(np.ptp(lo, axis=0)/unit),
+                                np.max(np.ptp(hi, axis=0)/unit))
+        if not np.isfinite([lower, value, phase_span, contrast_span]).all():
+            raise ArithmeticError("nonfinite scaled error or span")
+        if value < best:
+            best, witness = value, (.5*(left+right), float(center))
+        heapq.heappush(queue, (lower, left, right, start, end, phase_span > contrast_span, levels))
+
+    add(0., 1., *offsets, controls)
+    splits = 0
+    while splits < max_splits and best-queue[0][0] > tolerance:
+        priority, a, b, start, end, phase, levels = queue[0]
+        mid, center = .5*(a+b), .5*start+.5*end
+        if phase and start < center < end:
+            heapq.heappop(queue)
+            add(a, b, start, center, levels[0])
+            add(a, b, center, end, levels[0])
+        elif a < mid < b:
+            heapq.heappop(queue)
+            add(a, mid, start, end, np.stack([row[0] for row in levels]))
+            add(mid, b, start, end, np.stack([row[-1] for row in reversed(levels)]))
+        else:
+            break
+        splits += 1
+    lower = float(queue[0][0])
+    return dict(lower=lower, upper=float(best), fraction=witness[0], offset_rad=witness[1],
+                splits=splits, resolved=bool(0 <= best-lower <= tolerance))
