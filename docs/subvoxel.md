@@ -766,3 +766,37 @@ includes the −i phase of supercritical collection. Run
 在临界角以上，两个体素合计吸收约 62.084 nW。折射率匹配且 NA 为
 0–0.85 时，独立 voxfocus 积分与本模型均得约 52.450 nW。未验证
 实际物镜的切趾、透过率、像差或体素材料的适用性。
+
+### Both outgoing hemispheres / 两侧总功率
+
+With glass_pupil, inspect `r["beam"]` from the same example.
+reflected_W covers the lower glass and transmitted_W the upper host.
+Each adds the empty-interface background, all scattered power in its
+hemisphere and the signed cross term with the background. The collection
+receiver still sees scattered light alone. Integrate the cross terms
+over the incident annulus with the illumination origin and phases.
+Positive cross power on one side is possible.
+
+Let λg be the wavelength in glass in nm and k the host wavenumber in
+rad/nm. For unit-normalized incident angular amplitudes, the outgoing
+scattered term contains i k²/λg times the radiating dipole sum. Express
+both overlap integrals per unit glass solid angle. Below the interface
+the scattered s,p sums carry √m times ts,tp of the upward drive, including
+for evanescent host waves. The background reflection coefficients in
+the downward radial and azimuthal bases are 1−tp/m and ts−1. Above
+the interface the background carries W/(√m V) times ts,tp and the
+solid angle ratio is mV/W. Only propagating host directions contribute
+to this background. interference_error_W checks the sum of the two
+cross terms plus the independently computed work on the dipoles.
+
+Check beam.status in addition to the source. Radial and azimuth changes
+compare the empty backgrounds and interference terms separately, using
+the same dipoles. The threshold uses quadrature_rtol times input power.
+This check can miss errors comparable to the change caused by a weak
+scatterer. Compare absolute diagnostics with your intended signal.
+
+混合光瞳例中，玻璃侧干涉项约 −231.48 nW，空气侧约 +166.72 nW。
+忽略干涉会同时误判两侧的通量变化。将照明与接收 NA 都设为
+1.1–1.45，空界面上方无传播功率，加入两个体素后上方约 0.335 nW。
+匹配介质时，用 voxfocus 独立核对反射和透射。结果只适用于给定
+合成离散模型，未计弱信号探测噪声。

@@ -416,7 +416,16 @@ function solve(input,cache) {
     (active.gradient?.after??0)>quadrature_rtol?"gradient_unresolved":
     Math.max(green_change,angular_change,active.consistency?.after??0)>quadrature_rtol?"quadrature_unresolved":
       balance>quadrature_rtol?"power_unresolved":"computed";
-  return {status,jones,illumination:focus?.diagnostics??illumination,history,work_nm2,absorption_nm2,...fine,balance_error_nm2,
+  const beam=focus?.flux(spectrum,sites[0],fine,absorption_nm2,work_nm2);
+  if(beam) {
+    const scale=input.glass_pupil.power_W;
+    const error=Math.max(beam.radial_change_W,beam.azimuth_change_W,
+      -beam.reflected_W,-beam.transmitted_W,Math.abs(beam.empty_balance_W),
+      Math.abs(beam.balance_error_W),Math.abs(beam.interference_error_W));
+    beam.status=status!=="computed"?"source_unresolved":
+      error>scale*quadrature_rtol?"flux_unresolved":"computed";
+  }
+  return {status,...(beam?{beam}:{}),jones,illumination:focus?.diagnostics??illumination,history,work_nm2,absorption_nm2,...fine,balance_error_nm2,
     diagnostics:{...result.diagnostics,sphere_feedback,consistency:active.consistency,gradient:active.gradient,
       grid_refinement_verified:false,azimuth_error_nm2,polar_increment_nm2,green_change,distinct_pairs,angular_change,balance,
       feedback_rtol:tol,feedback_threshold:threshold,quadrature_rtol,panels:2*N,azimuth_nodes:2*M},

@@ -983,6 +983,8 @@ assert through_glass["illumination"]["evanescent"]
 assert abs(through_glass["absorption_nm2"]-4.12787)<1e-5
 annulus = run_case({"task":"subvoxel","wavelength_nm":532,"substrate_n":1.5,"pitch_nm":20,"origin_nm":[0,0,32],"cells":[{"ijk":[0,0,0],"n":[1.5,0.02]},{"ijk":[2,1,1],"n":[1.7,0.03]}],"feedback_rtol":1e-10,"glass_pupil":{"na":1.4,"inner_na":0.8,"source":"synthetic","power_W":0.001,"origin_xy_nm":[9,15]},"collection":{"na":1.4,"inner_na":0.8,"analyzer":[1,0,0],"receive":{"source":"synthetic","origin_xy_nm":[9,15],"phase_rad":[0,1.57],"reference_sqrt_W":[0.0001,0]}}})["result"]
 assert annulus["collection"]["receive"]["status"]=="computed"
+assert annulus["beam"]["status"]=="computed"
+assert abs(annulus["beam"]["balance_error_W"])<1e-15
 assert abs(annulus["heat"]["power_W"]-6.20837836e-8)<1e-15
 grid_body = by_name["subvoxel"]
 assert grid_body["status"] == "computed"

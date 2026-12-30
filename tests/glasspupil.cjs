@@ -10,6 +10,14 @@ for(const [inner_na,na] of [[0,.95],[.8,1.4],[1.1,1.45]]) {
   const q={...example,collection:{...collection,na,inner_na},glass_pupil:{...glass_pupil,na,inner_na}};
   const r=solve(q);
   check(r.status==="computed"&&r.collection.receive.status==="computed");
+  const b0=r.beam;
+  check(b0.status==="computed"&&Math.abs(b0.interference_error_W)<1e-15);
+  check(Math.abs(b0.balance_error_W)<1e-15&&Math.abs(b0.absorbed_W-r.heat.power_W)<1e-20);
+  if(inner_na>1) {
+    check(b0.empty_transmitted_W===0&&b0.transmitted_cross_W===0&&b0.transmitted_W>0);
+    check(Math.abs(b0.transmitted_W-r.upper_nm2*r.illumination.reference_W_m2*1e-18)<1e-20);
+  }
+  if(inner_na===.8) check(b0.transmitted_cross_W>1e-7&&b0.reflected_cross_W< -2e-7);
   // Reciprocity: direct overlap with the reciprocal illumination,
   // without complex conjugation, against an independent far-field integral.
   const E=focus(prepare(q),r.jones,k,m);
@@ -28,5 +36,7 @@ const direct=independent({device,source:"synthetic",na:.85,power_W:.001,
   focus_nm:[9,15,0],radial:12,azimuth:32});
 check(matched.status==="computed"&&direct.status==="converged");
 check(Math.abs(matched.heat.power_W-direct.absorbed_W)<1e-16);
+for(const key of ["transmitted_W","reflected_W"])
+  check(Math.abs(matched.beam[key]-direct[key])<1e-15);
 const poor=solve({...example,glass_pupil:{...glass_pupil,origin_xy_nm:[700,100],radial:4,azimuth:6}});
-check(poor.status==="illumination_unresolved"&&poor.heat.status==="source_unresolved");
+check(poor.status==="illumination_unresolved"&&poor.heat.status==="source_unresolved"&&poor.beam.status==="source_unresolved");
