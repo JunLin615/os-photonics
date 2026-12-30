@@ -30,3 +30,22 @@ for(const o of q.observations){o.sigma_W=.01;o.power_W=.55}
 const gain=fit(q)
 near(gain.fit_chi2,400)
 near(gain.physics.max_gain,1)
+
+// One unpolarized flux datum constrains mean gain but not diattenuation.
+// At mean m<=.5 a passive polarizer can return any p power in [0,2m].
+const only={id:"mean",split:"fit",incident_W:[1,0,0,0],response:[1,0,0,0],sigma_W:.01,power_W:.3};
+function probe(s,y){
+  const held={...only,id:"receiver",split:"holdout",incident_W:s,power_W:y};
+  const data=fit({...q,observations:[only,held],fit_radius:1,predict_id:"receiver",max_steps:1500});
+  check(data.status==="rank_deficient"&&data.original.rank===1&&!data.matrix);
+  return data.prediction;
+}
+const p=probe([1,1,0,0],.45),unpolarized=probe([1,0,0,0],.30);
+near(p.range_W[0],0,1e-6);near(p.range_W[1],.62,1e-6);
+near(p.feasible_W[1],.62,1e-6);
+near(unpolarized.range_W[0],.29,1e-6);near(unpolarized.range_W[1],.31,1e-6);
+near(probe([1,1,0,0],0).range_W[1],p.range_W[1]);
+for(const side of [p.lower,p.upper]){
+  near(side.witness[0][0]+side.witness[0][1],side.feasible_W);
+  check(Math.abs(side.witness[0][0]-.30)<.01000001);
+}

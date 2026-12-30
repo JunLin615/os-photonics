@@ -81,3 +81,15 @@ if __name__=="__main__":
                                     reference_qu=pair,reference_error=.002,source="synthetic")
         assert corrected["range"][0]>1
         print("Power fit",fit["gain"],fit["matrix_error"],corrected["range"])
+
+        mean = dict(id="mean",split="fit",incident_W=[1,0,0,0],
+                    response=[1,0,0,0],sigma_W=.01,power_W=.30)
+        for state,expected in [([1,1,0,0],[0,.62]),([1,0,0,0],[.29,.31])]:
+            held = dict(mean,id="probe",split="holdout",incident_W=state,power_W=.45)
+            limited = run(dict(task="physicalfit",source="synthetic",instrument="ideal",
+                               specimen="unknown",kind="synthetic",observations=[mean,held],
+                               fit_radius=1,predict_id="probe"))["result"]
+            assert limited["status"]=="rank_deficient"
+            interval = limited["prediction"]["range_W"]
+            assert max(abs(x-y) for x,y in zip(interval,expected))<1e-6
+            print("Rank-one receiver",state,interval)

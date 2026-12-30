@@ -10,13 +10,76 @@ function cone([t,...v]){
   return [(n+t)/2,...v.map(x=>x*(n+t)/(2*n))]
 }
 
+// Support bounds for one receiver. A,b and radius have a common scale
+// giving ||A||<=1. Only the held-out geometry enters c.
+function predict(A,b,radius,c,seed,budget,tol){
+  const norm=x=>Math.sqrt(dot(x,x)),zero=Array(16).fill(0);
+  const transpose=v=>zero.map((_,j)=>A.reduce((s,r,i)=>s+r[j]*v[i],0));
+  const residual=x=>A.map((r,i)=>dot(r,x)-b[i]);
+  const normC=norm(c);
+  if(!Number.isFinite(normC)||!(normC>0))throw Error("Unresolved receiver");
+  function side(sign){
+    const cost=c.map(v=>sign*v/normC);
+    let x=seed,v=b.map(()=>0),u=[0,0,0,0],best=dot(cost,seed),witness=seed,upper=Infinity;
+    function direction(){
+      const adj=transpose(v);
+      return cost.map((z,i)=>z-adj[i]-(u[i]??0));
+    }
+    let steps=0;
+    for(;steps<budget;steps++){
+      const d=direction();
+      if(steps%8===0||steps===budget-1){
+        const top=raw.diagnose(matrix(d),0).coherency_eigenvalues[0];
+        upper=Math.min(upper,dot(b,v)+radius*norm(v)+u[0]+4*Math.max(0,top));
+        const scale=Math.max(1,x[0]+Math.hypot(...x.slice(1,4)));
+        const y=x.map(z=>z/scale);
+        if(dot(cost,y)>best){
+          // The seed and y are physical. Move along the segment up to
+          // the fitting ball without changing the original observations.
+          let lo=0,hi=1;
+          const r=residual(seed),s=residual(y);
+          if(norm(s)<=radius)lo=1;
+          else for(let k=0;k<44;k++){
+            const m=(lo+hi)/2;
+            if(norm(r.map((z,i)=>z+m*(s[i]-z)))<=radius)lo=m;
+            else hi=m;
+          }
+          const z=seed.map((a,i)=>a+lo*(y[i]-a));
+          if(dot(cost,z)>best){witness=z;best=dot(cost,z)}
+        }
+        if(upper-best<=tol)break;
+      }
+      const next=raw.project(x.map((a,i)=>a+.65*d[i]));
+      const extrap=next.map((a,i)=>2*a-x[i]);
+      const e=residual(extrap);
+      const temp=v.map((a,i)=>a+.65*e[i]);
+      const factor=Math.max(0,1-.65*radius/(norm(temp)||1));
+      v=temp.map(z=>z*factor);
+      u=cone(u.map((a,i)=>a+.65*(extrap[i]-Number(i===0))));
+      x=next;
+    }
+    if(!Number.isFinite(upper+best)||upper<best-1e-8||norm(residual(witness))>radius+1e-10||
+       raw.diagnose(matrix(witness),1e-10).status!=="physical")
+      throw Error("Unresolved physical receiver support");
+    return {steps,outer_W:sign*normC*(Math.max(upper,best)+1e-10),
+      feasible_W:sign*normC*best,witness:matrix(witness),gap_W:normC*Math.max(0,upper-best)};
+  }
+  const lower=side(-1),upper=side(1);
+  return {status:"bounded",lower,upper,range_W:[Math.max(0,lower.outer_W),upper.outer_W],
+          feasible_W:[lower.feasible_W,upper.feasible_W]};
+}
+
 module.exports=function physicalfit(q){
   const {observations,max_steps=2000,chi2_gap=.001}=q
   if(!(Number.isInteger(max_steps)&&max_steps>0&&max_steps<=10000&&
     Number.isFinite(chi2_gap)&&chi2_gap>0))throw Error("Invalid optimization budget")
   if(!Array.isArray(observations)||observations.length>4096)throw Error("Use up to 4096 readings")
   const original=raw(q)
-  if(!original.matrix)return {original,status:"rank_deficient"}
+  const requested=q.predict_id!==undefined;
+  const receiver=observations.find(o=>o.id===q.predict_id&&o.split==="holdout")
+  if(requested&&(!receiver||q.fit_radius===undefined||observations.length*max_steps>500000))
+    throw Error("Supply fit_radius and a held-out predict_id within the prediction budget")
+  if(!requested&&!original.matrix)return {original,status:"rank_deficient"}
   const fit=observations.filter(o=>o.split==="fit")
   const A=fit.map(o=>row(o).map(x=>x/o.sigma_W)),b=fit.map(o=>o.power_W/o.sigma_W)
   const zero=Array(16).fill(0)
@@ -26,7 +89,7 @@ module.exports=function physicalfit(q){
   if(!(L>0&&Number.isFinite(L)))throw Error("Unresolved weights")
   const grad=x=>G.map((r,i)=>(dot(r,x)-rhs[i])/L)
   const plus=(g,u)=>g.map((v,i)=>v+(u[i]??0))
-  let x=raw.project(original.matrix.flat()),u=[0,0,0,0]
+  let x=original.matrix?raw.project(original.matrix.flat()):zero,u=[0,0,0,0]
   let lower=0,best=null,steps=0
   function assess(){
     // PSD projection followed by positive scaling gives a feasible
@@ -59,7 +122,17 @@ module.exports=function physicalfit(q){
   const gap=best.cost-lower
   if(![gap,best.cost,holdout_chi2??0].every(Number.isFinite)||physics.status!=="physical"||
      gap< -1e-8*Math.max(1,best.cost))throw Error("Numerically unresolved passive estimate")
-  return {original,status:gap<=chi2_gap?"bounded":"budget",steps,matrix:M,physics,
+  let prediction;
+  if(requested){
+    const s=Math.sqrt(L);
+    prediction=lower>q.fit_radius**2+1e-9?{status:"incompatible"}:
+      best.cost>q.fit_radius**2?{status:"unresolved"}:
+      predict(A.map(r=>r.map(v=>v/s)),b.map(v=>v/s),q.fit_radius/s,
+              row(receiver),best.y,max_steps,1e-7);
+    prediction.id=receiver.id;
+    if(!original.matrix)return {original,status:"rank_deficient",prediction};
+  }
+  return {original,...(requested?{prediction}:{}),status:gap<=chi2_gap?"bounded":"budget",steps,matrix:M,physics,
     fit_chi2:best.cost,lower_chi2:Math.min(lower,best.cost),
     excess_chi2:best.cost-original.fit_chi2,holdout_chi2,residuals}
 }
