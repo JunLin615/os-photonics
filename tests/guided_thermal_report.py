@@ -12,7 +12,8 @@ def check():
     cmd = [sys.executable, "-I", "-m", "os_photonics.guided_thermal_report"]
     with TemporaryDirectory() as cwd:
         for method, status in (("steady", "unique_in_box"), ("weighted", "excluded"),
-                               ("recovery", "unique_in_box"), ("recovery", "unresolved_overlap")):
+                               ("recovery", "unique_in_box"), ("recovery", "unresolved_overlap"),
+                               ("region", "unique_per_drive")):
             data = json.loads(subprocess.check_output(cmd+["--example", method], cwd=cwd))
             assert data == example(method)
             if status == "unresolved_overlap":
@@ -24,7 +25,7 @@ def check():
                 assert result["status"] == "missing_dependency" and result["dependency"] == "numpy"
                 continue
             assert result["status"] == status
-            if status == "unique_in_box":
+            if status in ("unique_in_box", "unique_per_drive"):
                 assert result["physical_front_peak_K"][1] < 320.
             else:
                 assert result["physical_front_peak_K"] is None
