@@ -4,7 +4,7 @@ from pathlib import Path
 from runpy import run_path
 from flint import arb
 import numpy as np
-from os_photonics.guided_jitter import _durations, compare
+from os_photonics.guided_jitter import _durations, _prefixes, compare
 
 
 def windows():
@@ -12,6 +12,7 @@ def windows():
         for on in range(period+1):
             for jitter in range((period-on)//2+1):
                 occupied, lost, added = _durations(period, on, jitter)
+                blocks = _prefixes(period, on, jitter)
                 for shifts in product(range(-jitter, jitter+1), repeat=3):
                     active = {p*period+i+s for p, s in enumerate(shifts) for i in range(on)}
                     for k in range(period):
@@ -20,6 +21,11 @@ def windows():
                         assert len(active & times) <= occupied
                         assert len(nominal-active) <= lost
                         assert len((active & times)-nominal) <= added
+                        groups = (active & times, nominal-active, (active & times)-nominal)
+                        for group, (first, delay, second) in zip(groups, blocks):
+                            for u in range(1, period+1):
+                                prefix = sum(t >= k+period-u for t in group)
+                                assert prefix <= min(first, u)+min(second, max(0, u-delay))
 
 
 def run():
@@ -34,9 +40,10 @@ def run():
     output = modes/root[:, None]
     period = 50000
     cases = [(600, 10), (600, 50), (600, 100), (1000, 10), (1000, 50), (2000, 10)]
-    for (power, on), jitter, ppm in product(cases, (0, 1, 2, 5), (0, 10000, 100000)):
+    for (power, on), jitter, ppm, packed in product(
+            cases, (0, 1, 2, 5), (0, 10000, 100000), (False, True)):
         row = compare(period_ns=period, on_ns=on, peak_mW=power, jitter_ns=jitter,
-                      amplitude_ppm=ppm)
+                      amplitude_ppm=ppm, packed=packed)
         if row["status"] != "unique_bounded":
             assert row["difference_K"] is None
             continue
