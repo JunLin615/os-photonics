@@ -196,3 +196,33 @@ field evaluation and accumulation. They do not apply to midpoint sums.
 求积正权控制积分误差。四段各 48 点，18 项均有足够小的空间界。
 单段 64 点即使数值相符，当前界仍全部未决。三项合计不含实际浮点
 舍入，也不适用于中点求积。
+
+## Joint angular and position limits / 联合角谱与偏移
+
+Run `python benchmarks/escape_continuous.py` for
+[the joint test](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8237068591).
+Keep the same 2048 angular panels with 16 nodes, 500 µm glass, 5 µm
+waist and ten-sigma cutoff. On [−R,R] with R=21000 nm, interpolate
+the flux density at n Chebyshev roots. Its nth derivative has magnitude
+at most B² (2 k₀ c)ⁿ by the same coefficient bound as above. The monic
+node polynomial has maximum 2(R/2)ⁿ, giving an integrated error at most
+2W B² (R k₀ c)ⁿ/n! at any allowed center. Add the angular tail and
+retained integration errors. Integrate the polynomial exactly in the
+Chebyshev basis, then subtract endpoint values. The curvature of this
+approximate window function is bounded by twice the maximum absolute
+density derivative, using |T′ⱼ| ≤ j² on the unit interval.
+
+The two-center comparisons with four-segment direct quadrature all
+differ by less than 6e−16. With 128 roots the 28 and 30 µm failure
+locations remain unresolved at 1 nm resolution. With 192 roots the
+28 µm symmetric tolerance lies between 1645.5078125 and 1645.81298828125 nm.
+The 30 µm tolerance lies between 3767.39501953125 and 3767.7001953125 nm.
+In both cases a negative offset at the upper radius violates the signal
+limit even including the analytic errors. Both orders cover the whole
+±5000 nm range at width 32 µm. All statements exclude implementation
+roundoff, including polynomial construction and coefficient evaluation.
+
+以切比雪夫根插值法向通量，对每个子窗使用统一的空间积分余项，叠加
+连续角谱截尾和保留区间积分误差。128 点时两项边界仍未决。192 点时
+30 µm 窗首失效半径夹在 3767.3950 至 3767.7002 nm，32 µm 窗覆盖
+±5 µm。未包浮点舍入，不代表真实孔或有限 x 条带。
