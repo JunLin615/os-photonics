@@ -4,7 +4,7 @@ from ramp_standards import exposures
 from os_photonics.ramp_dark import solve
 
 
-def study():
+def study(shared=False):
     for n, sign, i, args, refs in exposures():
         frames = [frame for state in args["states"] for frame in state["cells"][0].values()]
         for row in refs:
@@ -16,7 +16,7 @@ def study():
                         row.pop("signal_mean", None)
                         if target in (key, "both"):
                             row["signal_mean"] = [n*(1-radius), n*(1+radius)]
-                result = solve(**args, references=refs)
+                result = solve(**args, references=refs, share_calibration=shared)
                 b = result["difference_W"]
                 yield dict(n=n, sign=sign, i=i, radius=radius, target=target, report=result,
                            covers=bool(b and b[0] <= 2e-6 <= b[1]),
@@ -24,5 +24,8 @@ def study():
 
 
 if __name__ == "__main__":
-    for row in study():
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--shared", action="store_true")
+    for row in study(parser.parse_args().shared):
         print(json.dumps(row, allow_nan=False))

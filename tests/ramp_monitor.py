@@ -17,3 +17,9 @@ except ValueError:
     pass
 else:
     raise AssertionError("reversed scale")
+
+frames[0]["signal_mean"] = [10**6]*2
+shared = solve(**case, share_calibration=True)
+a, b = shared["difference_W"]
+assert lo <= a <= .0003 <= b <= hi
+assert shared["mode_interval"] == [-1., 1.]
