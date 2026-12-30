@@ -105,6 +105,34 @@ def transport_cost(*, coefficients_N, normalized_distance):
                for j, c in enumerate(coefficients_N))
 
 
+def implied_sides(limits):
+    """Outer bounds for E[sign(t)t^k], k=0,1,2, from three ordinary moments."""
+    m, v, w = [arb(lo).union(arb(hi)) for lo, hi in
+               (limits["normalized_mean"], limits["second"], limits["third"])]
+    intervals = [arb(0, 1), arb(0).union(arb(1)), arb(0, 1)]
+    for side in (1, -1):
+        # z=side*t. Q=(1-z)(z+h)^2 bounds the residual of
+        # H_k=-z^k+2(z+h)^2/(1+h)^2 on each half of [-1,1].
+        mean = side*m
+        for j in range(8, 13):
+            h = arb(j)/40
+            square = v+2*h*mean+h*h
+            slack = square-side*w-2*h*v-h*h*mean
+            if slack < 0:
+                return None
+            factor = 2/(1+h)**2
+            ratios = [(-1, (1+2*h)/h**2), (-1, 1/(4*h*(1+h))), (-2, 0)]
+            for k, power in enumerate((arb(1), mean, v)):
+                lo, hi = ratios[k]
+                residual = arb(lo).union(arb(hi))*slack.nonnegative_part()
+                bound = side**(k+1)*(-power+factor*(square+residual))
+                if not intervals[k].overlaps(bound):
+                    return None
+                intervals[k] = intervals[k].intersection(bound)
+    return {key: [nextafter(float(a.lower()), -inf), nextafter(float(a.upper()), inf)]
+            for key, a in zip(sides_order, intervals)}
+
+
 def blurred_moments(limits, mixing_range, conditional_errors=None, bias_range=None):
     """Moments of (1-q)t+qU for bounded conditional raw moments of U."""
     if "third" not in limits or len(mixing_range) != 2:
@@ -158,7 +186,7 @@ def replay(*, basis, floor_N, bits=224, extra_phase_rad=None, normalized_distanc
         raise ValueError("require two profiles and supported precision")
     if normalized_distance is not None and (extra_phase_rad is not None or mixing_range is not None):
         raise ValueError("use one transport model and target moments for phase uncertainty")
-    if (bias_range is not None) != (frame.get("sides") is not None):
+    if bias_range is None and frame.get("sides") is not None:
         raise ValueError("supply both signed bias bounds and side channels")
     if (conditional_errors is not None or bias_range is not None) and mixing_range is None:
         raise ValueError("conditional moments require a mixing range")
@@ -168,6 +196,12 @@ def replay(*, basis, floor_N, bits=224, extra_phase_rad=None, normalized_distanc
         return dict(out, status=limits["status"])
     if mixing_range is not None:
         with ctx.workprec(bits):
+            if bias_range is not None and "sides" not in limits:
+                inferred = implied_sides(limits)
+                if inferred is None:
+                    return dict(out, status="incompatible", reason="side moments")
+                out["implied_sides"] = inferred
+                limits = dict(limits, sides=inferred)
             limits = blurred_moments(limits, mixing_range, conditional_errors, bias_range)
         out["target_limits"] = limits
     if not limits["mean_limit"] < limits["rms_limit"] < 1:

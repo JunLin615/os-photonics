@@ -1214,3 +1214,46 @@ the low force intervals cover. At r=0.4 all such frames are incompatible.
 有 0.23 空隙时三种过渡宽度的高档判定 512、512、384/512，
 无空隙信息仅 128、128、96。忽略 0.25 过渡时低档力区间虽覆盖，
 补测三矩的联合区间却全部漏掉真值。
+
+### Three-channel limits for signed broadening / 三通道推导两侧矩界
+
+Supply mixing_range and bias_range without sides or transition.
+The installed monitor will bound the unobserved signed moments from
+the three ordinary moment intervals alone and return implied_sides.
+This needs the same calibrated signed conditional law but no gap at
+the center. All wavelengths in [−1,1] remain admissible.
+
+For either z=t or z=−t and h=8/40 through 12/40 in steps of 1/40, write
+Q=(1−z)(z+h)² ≥ 0, C=2/(1+h)² and Hₖ=−zᵏ+C(z+h)².
+The difference sign(z)zᵏ−Hₖ lies between multiples of CQ.
+For z<0 its ratio to CQ is −1/(1−z) except at the joint zero.
+For z>0 the respective ratios for k=0,1,2 are
+
+* (1+z+2h)/(z+h)² ≤ (1+2h)/h²,
+* (z−h²)/(z+h)² in [−1,1/(4h(1+h))],
+* −(2hz+h²(1+z))/(z+h)² in [−2,0].
+
+The bounds extend to z=1 by continuity of the residual inequality
+and to z=0 by taking the mean of the one-sided limits. Integrate Hₖ
+and Q using the observed moments. Intersect the bounds from all
+directions and h after restoring the sign convention. These are
+polynomial inequalities, with no assumed number of spectral peaks.
+See `python -I tests/line_dual.py` and the
+[synthetic comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8233380228)
+in `python -I benchmarks/line_dual.py`.
+
+只给展宽范围和方向偏差范围，不给额外分光通道。用非负三次多项式
+控制符号函数及其一、二次加权值，只需原三矩，不预设谱峰数量
+或中心空隙。方向偏差的标定条件仍保留。
+
+At b=+0.05 and −0.05 with independent ±0.001 calibration, the three
+channels resolve 256/256 high per direction and respectively 128
+and 108 low. All 1024 side triples and target pairs are covered with
+no wrong decisions. For context the separate fixed-budget six-channel
+study with no gap at r=0.25 resolves 128/512 high and no low using
+direct side intervals alone. These studies share truths but use
+different draws. The original unsigned uncertainty model at |b|=0.05
+still resolves none.
+独立标定 b 误差 ±0.001，原三通道双向高档各判定 256/256，
+低档分别 128 和 108。原无方向界仍全未决。六通道同预算对照
+使用另一组计数，未将两套区间联合收紧。
