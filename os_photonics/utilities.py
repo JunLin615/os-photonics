@@ -17,6 +17,11 @@ def _records():
     force = json.loads(resources.files("os_photonics").joinpath(
         "slit_force_example.json").read_text(encoding="utf8"))
     return {
+        "probe_counts": ("calibrate","probe_counts",dict(
+            source="synthetic constant Legendre pair",kind="synthetic",wavelength_nm=532,
+            band_deg=[60,120],photons=10**6,alpha=.005,phase_error_rad=1e-5,
+            stationary=True,balanced=True,unsaturated=True,poisson=True,orthonormal=True,equal_dark=True,
+            counts=[[925010,325010,1025010,225010],[500010,500010,500010,500010]])),
         "port_groups": ("infer","port_groups",dict(
             source="two synthetic counters",kind="synthetic",alpha=.05,stationary=True,
             equal_duration=True,linear_poisson=True,unsaturated=True,segments=8,endpoints=True,

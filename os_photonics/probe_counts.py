@@ -56,3 +56,34 @@ def common_phase(*, center, radius, half_rad):
     if not isfinite(bound):
         raise ArithmeticError("unresolved phase radius")
     return z, bound
+
+
+def calibrate(*, source, kind, counts, photons, alpha, phase_error_rad,
+              wavelength_nm, band_deg, stationary, balanced, unsaturated,
+              poisson, orthonormal, equal_dark):
+    """Calibrate a passive single port using ordered pairs of Legendre probes."""
+    from math import fsum
+    if (not isinstance(source, str) or not source.strip() or kind not in ("synthetic", "measured")
+            or not 0 < wavelength_nm < float("inf") or len(band_deg) != 2
+            or not 0 <= band_deg[0] < band_deg[1] <= 180 or len(counts) % 2
+            or not all(x is True for x in (stationary, balanced, unsaturated,
+                                             poisson, orthonormal, equal_dark))):
+        raise ValueError("require provenance, paired probes and a declared balanced count model")
+    fit = infer(counts=counts, photons=photons, alpha=alpha, phase_error_rad=phase_error_rad)
+    lower = fsum(max(0., abs(z)-e)**2 for z, e in zip(fit["centers"], fit["errors"]))
+    if not isfinite(lower):
+        raise ArithmeticError("unresolved passive norm")
+    lower = max(0., lower-32*ulp(max(1., lower)))
+    rows = [dict(degree=i//2, component=("S1", "S2")[i % 2], center=[z.real, z.imag],
+                 radius=fit["errors"][i], mean_intervals=list(map(list, fit["intervals"][i])))
+            for i, z in enumerate(fit["centers"])]
+    return dict(source=source, kind=kind, wavelength_nm=wavelength_nm, band_deg=band_deg,
+                status="incompatible" if lower > 1 else "outer_bound",
+                phase_error_rad=phase_error_rad, alpha=alpha, probes=rows,
+                minimum_power_lower=lower, spare_norm_upper=None if lower > 1 else sqrt(1-lower))
+
+
+if __name__ == "__main__":
+    import json
+    import sys
+    print(json.dumps(calibrate(**json.load(sys.stdin)), allow_nan=False))
