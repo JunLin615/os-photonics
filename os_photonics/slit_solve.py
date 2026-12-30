@@ -30,8 +30,7 @@ def _validate(study):
             raise ValueError("expected unweighted readings in named groups")
 
 
-def check(*, study, candidate):
-    """Check a concrete witness with direct radial propagation. Use zero extra errors."""
+def _validate_candidate(study,candidate):
     _validate(study)
     if set(candidate)!={"radius_nm","n","groups"}:
         raise ValueError("unexpected candidate format")
@@ -70,6 +69,13 @@ def check(*, study, candidate):
         if row["channel"] not in ("S1","S2"):
             raise ValueError("unknown channel")
         jobs.setdefault(z,[]).append(t)
+    return jobs
+
+
+def check(*, study, candidate):
+    """Check a concrete witness with direct radial propagation. Use zero extra errors."""
+    jobs = _validate_candidate(study,candidate)
+    radius,n,groups = (candidate[k] for k in ("radius_nm","n","groups"))
     tasks = [dict(task="radialsphere",wavelength_nm=study["wavelength_nm"],source=study["source"],
                   layers=[dict(outer_nm=radius,n=n)],max_order=study["max_order"],steps=256,
                   counter=dict(amplitude=list(z)),angles_deg=angles,
