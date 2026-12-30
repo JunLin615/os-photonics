@@ -79,6 +79,8 @@ module.exports=function miefocus({wavelength_nm,radius_nm,n,background_n=1,sourc
   }
   let axial
   if(scan) {
+    if(interior_nodes!==undefined&&axial_scan_nm.length*interior_nodes**2>8192)
+      throw Error("reduce positions or interior nodes to at most 8192 scan rings")
     const rest=zone(end,Math.PI)
     const re=([x,y],[a,b])=>x*a+y*b
     // Multiplication by cos(theta) connects only adjacent m=0 orders.
@@ -108,7 +110,23 @@ module.exports=function miefocus({wavelength_nm,radius_nm,n,background_n=1,sourc
         direct-=v.cosine*change
       })
       const unit=power_W/299792458
-      return {z_nm,absorbed_W:power_W*absorbed,extinction_first_W:power_W*removed,
+      const extra={}
+      if(matched){
+        const overlap=reverse=>scattered.reduce((sum,b,i)=>{
+          const [x,y]=C[i]
+          const sign=reverse?(-1)**(i+(basis==='radial'?0:1)):1
+          return add(sum,scale(mul([x,reverse?y:-y],b),sign))
+        },[0,0])
+        const forward=overlap(false)
+        const extinction=scattered.reduce((s,b,i)=>s-2*re(C[i],b),0)
+        extra.matched=require('./focusMode.cjs')(power_W,power_W*extinction,forward,overlap(true))
+      }
+      if(interior_nodes!==undefined){
+        extra.inside=interior({wavelength_nm,radius_nm,n,background_n,power_W,basis,
+          modes:modes.map(({l},i)=>({l,coefficient:C[i]})),count:interior_nodes})
+        extra.inside.error_W=extra.inside.total_W-absorbed*power_W
+      }
+      return {...extra,z_nm,absorbed_W:power_W*absorbed,extinction_first_W:power_W*removed,
         scattering_first_W:power_W*recoil,force_N:unit*(removed-recoil),
         angular_force_N:unit*direct,balance_error_W:balance*power_W}
     })
@@ -152,7 +170,9 @@ function interior({wavelength_nm,radius_nm:R,n,background_n:bg,power_W,basis,mod
     const den=add(mul(electric?mul(m,P):P,dxi),scale(mul(electric?D:mul(m,D),xi(l)),-1))
     const c=scale(mul(m,[den[1],den[0]]),1/norm2(den))
     const phase=[[1,0],[0,1],[-1,0],[0,-1]][(electric?l-1:l)%4]
-    return scale(mul(phase,c),2*tau*coefficient)
+    const basisWeight=mul(phase,c)
+    return Array.isArray(coefficient)?scale(mul(basisWeight,coefficient),2*tau):
+      scale(basisWeight,2*tau*coefficient)
   })
   const factor=power_W/lambda**2*(2*tau/lambda)*m[0]*m[1]
   const q=quadrature(count),rings=[]
