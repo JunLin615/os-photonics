@@ -28,3 +28,8 @@ assert plan(1.1, 0.)["repeats"] == 4
 assert plan(1.1, .5)["status"] == "overlap_at_limit"
 assert plan(2., 1.)["status"] == "unresolved"
 assert plan(3., 1.)["repeats"] == 1
+
+explicit = np.vstack([np.zeros((2, 2)), np.eye(2)])
+assert compare(**case, radius=.25, drift_coefficients=explicit) == compare(**case, radius=.25)
+with np.testing.assert_raises(ValueError):
+    compare(**case, radius=.25, drift_coefficients=case["coefficients"])
