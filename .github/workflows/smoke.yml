@@ -31,8 +31,50 @@ jobs:
           # Keep both checks on this runner. Use separate Node caches and
           # preserve the JS exit status even if it finishes before Python.
           python --version
-          NODE_COMPILE_CACHE="$RUNNER_TEMP/photonics-test-cache" node tests/run-js.js tests/*.cjs &
-          js_pid=$!
+          (
+            set -eo pipefail
+            export NODE_COMPILE_CACHE="$RUNNER_TEMP/photonics-test-cache"
+            node tests/run-js.js tests/*.cjs
+            # Keep the plate and envelope files with all their consumers.
+            mkdir -p "$RUNNER_TEMP/plate-examples"
+            cd "$RUNNER_TEMP/plate-examples"
+            python "$GITHUB_WORKSPACE/benchmarks/guide_pair.py"
+            python "$GITHUB_WORKSPACE/examples/calibrated_dichroic.py"
+            python "$GITHUB_WORKSPACE/benchmarks/cavity_pole.py"
+            python "$GITHUB_WORKSPACE/examples/detector_redesign.py" --export plate.json
+            python -I "$GITHUB_WORKSPACE/examples/slit_plate.py" plate.json shifts.json directions.json
+            python -I "$GITHUB_WORKSPACE/examples/slit_search.py" plate.json search.json
+            python -I -S "$GITHUB_WORKSPACE/os_photonics/transfer_readout.py" search.json .25 .25 --recipient 30
+            python -I -S "$GITHUB_WORKSPACE/os_photonics/transfer_readout.py" search.json .25 .25 --recipient 30 --extra-W 2e-11
+            python -I "$GITHUB_WORKSPACE/os_photonics/slit_margin.py" directions.json --mean-deg 45 0
+            python -I "$GITHUB_WORKSPACE/os_photonics/slit_margin.py" shifts.json 15000
+            echo '[{"angle_deg":45,"polarization":"p","wavelength_nm":581.375,"power_W":1e-6}]' | python -I "$GITHUB_WORKSPACE/examples/read_plate.py" plate.json
+            python "$GITHUB_WORKSPACE/examples/multiangle.py" --export envelope.json
+            echo '{"signal_profile":"synthetic-counts-550-900","scale_range":[1.0099,1.01],"pump":[{"wavelength_nm":532,"angle_deg":46,"polarization":"unknown","power_W":0.001}],"signal":[{"angle_deg":44.91,"polarization":"p","power_W":5e-10},{"angle_deg":44.91,"polarization":"s","power_W":5e-10}]}' | python -I "$GITHUB_WORKSPACE/examples/read_envelope.py" envelope.json
+            python "$GITHUB_WORKSPACE/examples/receiver_noise.py" envelope.json
+            python "$GITHUB_WORKSPACE/examples/blocking_pairs.py" envelope.json
+            python "$GITHUB_WORKSPACE/examples/relay_return.py" envelope.json
+            python "$GITHUB_WORKSPACE/examples/relay_phase.py" envelope.json
+            python "$GITHUB_WORKSPACE/examples/cavity_pulse.py" envelope.json
+            python "$GITHUB_WORKSPACE/examples/relay_dispersion.py" envelope.json
+            python "$GITHUB_WORKSPACE/examples/cavity_moment.py" envelope.json
+            python "$GITHUB_WORKSPACE/examples/relay_angle.py" envelope.json
+            python "$GITHUB_WORKSPACE/examples/plate_map.py" envelope.json
+            python "$GITHUB_WORKSPACE/examples/plate_modes.py" envelope.json
+            python "$GITHUB_WORKSPACE/examples/window_probe.py" envelope.json
+            python "$GITHUB_WORKSPACE/examples/cylinder_channels.py"
+            python "$GITHUB_WORKSPACE/examples/index_witness.py"
+            python "$GITHUB_WORKSPACE/benchmarks/strip_array.py"
+            python "$GITHUB_WORKSPACE/benchmarks/line_focus.py"
+            python "$GITHUB_WORKSPACE/benchmarks/focused_sphere.py"
+            python "$GITHUB_WORKSPACE/examples/probe_plan.py"
+            python "$GITHUB_WORKSPACE/examples/error_exchange.py"
+            python "$GITHUB_WORKSPACE/examples/stage_receiver.py" envelope.json
+            python "$GITHUB_WORKSPACE/examples/bow_probe.py"
+            python "$GITHUB_WORKSPACE/examples/count_phase.py"
+            python -I "$GITHUB_WORKSPACE/examples/window_plan.py" envelope.json
+          ) &
+          plate_pid=$!
           cd "$RUNNER_TEMP"
           python "$GITHUB_WORKSPACE/tests/smoke.py"
           python "$GITHUB_WORKSPACE/examples/coherent_pilot.py"
@@ -57,42 +99,6 @@ jobs:
           python "$GITHUB_WORKSPACE/benchmarks/yee_strip.py"
           python "$GITHUB_WORKSPACE/benchmarks/open_cylinder.py"
           python "$GITHUB_WORKSPACE/benchmarks/open_plate.py"
-          wait "$js_pid"
-          python "$GITHUB_WORKSPACE/benchmarks/guide_pair.py"
-          python "$GITHUB_WORKSPACE/examples/calibrated_dichroic.py"
-          python "$GITHUB_WORKSPACE/benchmarks/cavity_pole.py"
-          python "$GITHUB_WORKSPACE/examples/detector_redesign.py" --export plate.json
-          python -I "$GITHUB_WORKSPACE/examples/slit_plate.py" plate.json shifts.json directions.json
-          python -I "$GITHUB_WORKSPACE/examples/slit_search.py" plate.json search.json
-          python -I -S "$GITHUB_WORKSPACE/os_photonics/transfer_readout.py" search.json .25 .25 --recipient 30
-          python -I -S "$GITHUB_WORKSPACE/os_photonics/transfer_readout.py" search.json .25 .25 --recipient 30 --extra-W 2e-11
-          python -I "$GITHUB_WORKSPACE/os_photonics/slit_margin.py" directions.json --mean-deg 45 0
-          python -I "$GITHUB_WORKSPACE/os_photonics/slit_margin.py" shifts.json 15000
-          echo '[{"angle_deg":45,"polarization":"p","wavelength_nm":581.375,"power_W":1e-6}]' | python -I "$GITHUB_WORKSPACE/examples/read_plate.py" plate.json
-          python "$GITHUB_WORKSPACE/examples/multiangle.py" --export envelope.json
-          echo '{"signal_profile":"synthetic-counts-550-900","scale_range":[1.0099,1.01],"pump":[{"wavelength_nm":532,"angle_deg":46,"polarization":"unknown","power_W":0.001}],"signal":[{"angle_deg":44.91,"polarization":"p","power_W":5e-10},{"angle_deg":44.91,"polarization":"s","power_W":5e-10}]}' | python -I "$GITHUB_WORKSPACE/examples/read_envelope.py" envelope.json
-          python "$GITHUB_WORKSPACE/examples/receiver_noise.py" envelope.json
-          python "$GITHUB_WORKSPACE/examples/blocking_pairs.py" envelope.json
-          python "$GITHUB_WORKSPACE/examples/relay_return.py" envelope.json
-          python "$GITHUB_WORKSPACE/examples/relay_phase.py" envelope.json
-          python "$GITHUB_WORKSPACE/examples/cavity_pulse.py" envelope.json
-          python "$GITHUB_WORKSPACE/examples/relay_dispersion.py" envelope.json
-          python "$GITHUB_WORKSPACE/examples/cavity_moment.py" envelope.json
-          python "$GITHUB_WORKSPACE/examples/relay_angle.py" envelope.json
-          python "$GITHUB_WORKSPACE/examples/plate_map.py" envelope.json
-          python "$GITHUB_WORKSPACE/examples/plate_modes.py" envelope.json
-          python "$GITHUB_WORKSPACE/examples/window_probe.py" envelope.json
-          python "$GITHUB_WORKSPACE/examples/cylinder_channels.py"
-          python "$GITHUB_WORKSPACE/examples/index_witness.py"
-          python "$GITHUB_WORKSPACE/benchmarks/strip_array.py"
-          python "$GITHUB_WORKSPACE/benchmarks/line_focus.py"
-          python "$GITHUB_WORKSPACE/benchmarks/focused_sphere.py"
-          python "$GITHUB_WORKSPACE/examples/probe_plan.py"
-          python "$GITHUB_WORKSPACE/examples/error_exchange.py"
-          python "$GITHUB_WORKSPACE/examples/stage_receiver.py" envelope.json
-          python "$GITHUB_WORKSPACE/examples/bow_probe.py"
-          python "$GITHUB_WORKSPACE/examples/count_phase.py"
-          python -I "$GITHUB_WORKSPACE/examples/window_plan.py" envelope.json
           python "$GITHUB_WORKSPACE/examples/jones_pair.py"
           python -I -m os_photonics.slits "$GITHUB_WORKSPACE/examples/paired_rates.csv" "$GITHUB_WORKSPACE/examples/slit_weights.csv" --kind synthetic --specimen plate --source synthetic --instrument slit --wavelength-unit um --matched | python -I -m os_photonics
           python "$GITHUB_WORKSPACE/examples/slit_candidates.py"
@@ -105,3 +111,4 @@ jobs:
           python "$GITHUB_WORKSPACE/examples/dwell_plan.py"
           python "$GITHUB_WORKSPACE/examples/growth_probe.py"
           python "$GITHUB_WORKSPACE/examples/oxide_witness.py"
+          wait "$plate_pid"
