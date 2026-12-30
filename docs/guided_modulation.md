@@ -6916,3 +6916,29 @@ python-flint 的 CSV 路径也能核对恒值相容情况。恒值失败不能�
 变化波形。原 1 纳秒、800000 微瓦零误差例的恒值见证余量为零，
 排除保持 138.036 微秒。初测误认为双门任意见证余量必为零，
 变功率见证可有正余量，已分别核验。
+
+### Affine shutter witnesses / 仿射门见证
+
+[Protocol 13V](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8236171840).
+Run `python -I tests/guided_affine_gate.py`. With zero jitter,
+assume power affine between the earliest gate edge and the latest,
+constant outside. Each exact mean is the value at the center.
+Use minimum offset and maximum gain. For predicted readings A+Bt,
+bound B by maximum gain times slew. A is bounded below by each
+lower reading minus B times center and by minimum offset minus B
+times either support endpoint. Each upper reading minus B times
+center bounds A above. Intersect the linear slope constraints
+obtained by comparing every lower bound with every upper bound.
+
+The CSV path tries the exact affine witness when earlier attempts
+do not fit. Set `"affine_fallback":true` for guided_trace_report
+to try the same family when numerical optimization is unavailable.
+The two signed 1000 W/s traces have zero exact margin on three
+unequal gates. Neither fits this family at 999.999 W/s. A tent
+example has no affine witness, but the piecewise search succeeds.
+
+门支撑总区间上用仿射功率，外侧常值。零抖动均值等于中心值。
+消去截距后，逐对上下界相交得到有理读数斜率区间，并检查两端
+非负。正负 1000 W/s 三门例均精确接触，999.999 W/s 无仿射见证。
+折线例无仿射见证但分段搜索通过。仅装 python-flint 的 CSV 路径
+亦可核对仿射相容，不把找不到仿射见证当成无解。

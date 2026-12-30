@@ -65,7 +65,39 @@ def constant_fit(rows, gain, offset_W, end):
                 jitter_s=0, time_s=list(map(str, times)), power_W=list(map(str, power)))
 
 
-def gate_fit(*, readings, gain, offset_W, slew_W_s, rounds, step_s, split, constant_fallback=False):
+def affine_fit(rows, gain, offset_W, slew, end):
+    """Exact zero-jitter affine fit on the gate hull, constant outside it."""
+    g, offset = Fraction(gain[1]), Fraction(offset_W[0])
+    left = min(x-w/2 for x, w, *_ in rows)
+    right = max(x+w/2 for x, w, *_ in rows)
+    lower = [(x, y-e) for x, _, _, y, e in rows]+[(left, offset), (right, offset)]
+    upper = [(x, y+e) for x, _, _, y, e in rows]
+    lo, hi = -g*slew, g*slew
+    # Eliminate the common intercept. Each lower line must be
+    # no higher than every upper line at the chosen slope.
+    for x, a in lower:
+        for z, b in upper:
+            if z > x:
+                hi = min(hi, (b-a)/(z-x))
+            elif z < x:
+                lo = max(lo, (b-a)/(z-x))
+            elif a > b:
+                return None
+    if lo > hi:
+        return None
+    slope = min(hi, max(Fraction(0), lo))
+    intercept = max(a-slope*x for x, a in lower)
+    times = _grid(rows, end, 1)
+    power = [(intercept-offset+slope*max(left, min(t, right)))/g for t in times]
+    if not _verify(rows, times, power, g, offset, slew):
+        raise ArithmeticError("affine witness failed verification")
+    return dict(status="witness", method="affine", gain=str(g), offset_W=str(offset),
+                jitter_s=0, time_s=list(map(str, times)), power_W=list(map(str, power)),
+                reading_slope_W_s=[str(lo), str(hi)])
+
+
+def gate_fit(*, readings, gain, offset_W, slew_W_s, rounds, step_s, split, constant_fallback=False,
+             affine_fallback=False):
     """Seek a zero-jitter witness. An unsuccessful search leaves compatibility open."""
     rows = _readings(readings, gain, offset_W, slew_W_s, rounds, step_s)
     if type(split) is not int or split < 1:
@@ -81,6 +113,10 @@ def gate_fit(*, readings, gain, offset_W, slew_W_s, rounds, step_s, split, const
     except ModuleNotFoundError as exc:
         if constant_fallback and exc.name in ("numpy", "scipy"):
             witness = constant_fit(rows, gain, offset_W, Fraction(step_s)*rounds)
+            if witness is not None:
+                return witness
+        if affine_fallback and exc.name in ("numpy", "scipy"):
+            witness = affine_fit(rows, gain, offset_W, slew, Fraction(step_s)*rounds)
             if witness is not None:
                 return witness
         raise
