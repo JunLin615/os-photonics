@@ -2401,3 +2401,51 @@ result does not establish physical realizability or count precision.
 12 和 24 格的边界包含两个源谱折点，故加权偏移严格为零。有限个
 孤立点值可另行赋值。未要求连续、光滑或峰值偏差上限，也未包含
 计数误差。这些反例不能替代实际分析器的可实现性检验。
+
+### Smooth response uncertainty / 光滑响应不确定度
+
+For normalized cell coordinate t, the two measured means use weights
+2(1−t) and 2t. Call ramp_curvature.coefficients with matching domains,
+strictly increasing edges and source knots, and density values at the
+knots. Multiply the first two entries in each row by the corresponding
+mean changes and sum. The remainder is bounded by the third entries
+times bounds on the absolute second derivative of the **response
+change**, taken in the original normalized band coordinate, before
+scaling each cell to unit length.
+
+To see this, project each source hinge (t−c)₊ onto affine functions
+in unweighted L². The residual has zero zeroth and first moments.
+Its double primitive vanishes with its derivative at both endpoints.
+On t ≤ c it equals (1−c)² t² [3c−(1+2c)t]/6, nonnegative there.
+On the right reflect t and c together. Integrating twice by parts
+therefore costs at most c²(1−c)²/24 times the curvature bound on the
+unit cell, attained by constant second derivative. Multiply by the
+absolute slope jump and the fourth power of cell length. Opposite
+jumps in one cell may make the sum conservative.
+
+Run `python -I tests/ramp_curvature.py` and
+`python -I benchmarks/pupil_curvature.py`. Each witness adds the
+reported rational amplitude times the second derivative of
+t⁵(1−t)⁵ in the indicated state and cell (zero-based). Both ramp
+moments vanish and the change joins zero with two continuous
+derivatives. Bernstein bounds on 16 subintervals cap the change
+at 0.5, the total magnitude at one and the curvature at the stated
+limit. These are sufficient tests. The polynomial need not achieve
+the worst possible offset.
+
+使用带内归一化坐标限制响应差的二阶导数，精确斜坡均值消去
+每格的仿射分量。反例在分格处保持二阶连续，用有理数重算
+加权积分。真实合成光学量保持正值。未计入光子噪声和波长误差。
+
+For limits 1, 100, 10000 and 1000000, curvature alone proves
+positivity for 9, 7, 4 and 2 of nine partitions. At 100 the
+eight-cell witness puts the nominal inference below −2.60 µW.
+At both higher limits the 16-cell witness also reverses it.
+The earlier bounded-response result still proves positivity at
+64 and 128 cells when this curvature test alone returns unresolved.
+The held 20-cell case at 10000 has witness upper end +2.20 µW,
+which leaves the question open under these added constraints.
+
+曲率上限为 100 时，八格已有平滑反号见证。更高两档另有十六格
+反例。64、128 格仍适用前节有界响应正号结论。留出二十格的
+原有跳变反例不满足新条件，平滑试探未能判定。
