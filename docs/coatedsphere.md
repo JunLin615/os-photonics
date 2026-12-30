@@ -2282,3 +2282,25 @@ assignment of otherwise valid gate labels.
 按 0+、0−、90+、90− 填四臂，共用功率按正向、反向填前两臂。
 原始计数不得混入模板。保留原文件和带散列、行号与门序的结果。
 标签填写本身错误仍可能通过格式检查。此例是合成计数。
+
+### Spectral bias support / 光谱偏差支持函数
+
+For sorted distinct normalized incident wavelengths, maximize a linear
+functional of the bias using rational inputs. The returned tuple gives
+the optimum and one attaining profile in the same order.
+
+```python
+from os_photonics.line_support import maximize_bias
+value, profile = maximize_bias([-1, 0, 1], [1, -2, 1], ["-.051", "-.049"], ".001")
+```
+
+The slope bound applies per unit normalized wavelength, before any signed
+broadening factor. Linear interpolation extends the witness to the whole
+band with constant end extensions. Run `python -I tests/line_support.py`
+after installation. [Synthetic checks](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8235399763)
+matched 2916 small vertex optima and four 257-point analytic bounds exactly.
+Arithmetic cost is quadratic in the number of samples, ignoring bit growth.
+
+按严格递增的归一波长传入系数、偏差范围和单位归一波长上的斜率上限。
+函数返回精确最大值和一组可行偏差。逐段线性插值并在两端常值延拓即可
+覆盖全波段。合成小谱与原枚举 2916 项、长谱与解析界 4 项完全一致。
