@@ -69,6 +69,29 @@ physical specimen. The mean limit gives no probabilistic clipping guarantee.
 可保证的最大残余比例约 6.677×10⁻⁵。实际滤光会同时影响信号，必须重新给出
 传递比例及不确定度。扩大共用厚度到 ±1% 时信号未覆盖，不能沿用该结论。
 
+### Shot-noise clipping risk / 满阱概率
+
+Add `"clipping":{"first_clip_e":20000,"max_probability":1e-6,"signal_share":0.8}`
+inside exposure. The threshold is the first unusable integer charge in
+one well before readout. Allocate 80% of the probability budget to one
+signal frame and divide the rest equally among the blanks. A union bound
+covers any clipped frame in this one acquisition. Independent Poisson
+counts and read noise still underlie the **unclipped** SNR calculation.
+No ADC clipping, gain fluctuations, persistence or other pixels are covered.
+
+For k in 1–100000 and per-frame risk in [1e−15,0.25], invert the Poisson
+upper tail starting at k. Below mean k, each successive term has a smaller
+ratio, so bound omitted terms by a geometric series. Bisect in [0,k]
+with a 1e−8 log-probability guard for floating point. This is a numerical
+estimate without directed rounding. Apply the tighter of the mean limit
+and each inferred cap to both the exposure window and the pump-delivery
+search. The risk split is fixed and may be conservative.
+
+平均值 20000 电子时，达到或超过 20000 的概率约为一半。运行上面的
+receiver_noise.py 可同时比较原始窗口与四帧空白、一次信号的合成风险预算。
+只限制一次采集，重复使用需重新分配。读出噪声进入信噪比，未加入阱内电荷。
+脚本另从零电子向上递推，以高精度核对两个上尾概率。
+
 ## Secondary blocking filter / 二级滤光
 
 `python examples/blocking_pairs.py envelope.json` uses the same plate,
