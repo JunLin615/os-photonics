@@ -1,0 +1,30 @@
+"""Rational product box and visibility-clipped boundary tests."""
+from fractions import Fraction as F
+from os_photonics.pupil_swap_power import _box,solve
+
+
+def rows(a,b,c,d):
+    return [(None,s,(F(l),F(h)),(F(1),F(1)),None) for s,l,h in ((1,a,b),(-1,c,d))]
+
+gain = F(1),F(2)
+assert _box(rows(5,6,1,2),gain,F(1)) is None
+assert _box(rows(3,4,1,2),gain,F(1,10)) is None
+box,points = _box(rows(1,9,F(1,4),2),gain,F(1,3))
+assert points[1][0]/points[1][1]==4
+assert box==((F(1),F(4)),(F(1,2),F(2)))
+for x,y in points:
+    assert 1<=x*y<=4
+
+frames = [dict(id=str(i),sign=s,T=t,C=10**6,drift=[1,1],split="fit" if i<2 else "holdout",
+               dark=dict(id="d"+str(i),T=0,C=0,duration_ratio=10))
+          for i,(s,t) in enumerate([(1,2000000),(-1,500000)]*2)]
+case = dict(source="synthetic",kind="synthetic",frames=frames,risk=.01,gain_ratio=[.8,1.2],
+            visibility=[1,1],photon_total=[1,1],scale_per_W="1/3",error_W=0,stationary=True,
+            symmetric_swap=True,independent_poisson=True,stable_dark=True,simultaneous=True,unsaturated=True)
+result = solve(**case)
+l,h = result["residual_W"]
+assert result["status"]=="above" and l<=1<=h
+assert solve(**dict(case,visibility=[.1,.1]))["status"]=="fit_mismatch"
+assert solve(**dict(case,symmetric_swap=False))["status"]=="unresolved"
+assert solve(**dict(case,frames=[dict(r,T=0) for r in frames]))["status"]=="unresolved"
+print("Swap geometry, calibration and positive-net checks passed")

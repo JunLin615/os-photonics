@@ -890,3 +890,56 @@ Poisson counts. It provides no detector feasibility evidence.
 [6.439,13.189] µW。两档低计数和全部端点、仅带内对照均跨零。
 红线对比度达到 +1，假定响应精确标定、增益平衡、计数泊松且不饱和。
 未证实实际探测器能满足这些条件。
+
+### Matched power from exchanged outputs / 交换两路后的匹配功率读出
+
+```sh
+python -I tests/pupil_swap_power.py
+python benchmarks/pupil_swap_box.py
+python benchmarks/pupil_swap_power.py
+python benchmarks/pupil_swap_power.py --export | python -I -m os_photonics.pupil_swap_power
+```
+
+pupil_swap_power.solve is a standalone check on a stationary matched
+analyzer. Exchange its two optical outputs before the same detectors.
+Supply both signs (+1 normal, −1 exchanged) in fit and holdout. Each
+frame needs a unique id, split, sign, raw T,C, separate dark pair
+and a positive multiplicative drift interval on the common gain_ratio.
+Use independent fixed count windows with strictly positive net
+intervals. Declare simultaneous paired counts, stable backgrounds,
+unsaturated response, stationary illumination and symmetric_swap.
+The visibility interval is common. Supply scale_per_W from match,
+a positive normalized photon_total interval and a signed-power error
+allowance error_W including analyzer rounding and model error.
+Add separate calibration risks externally if needed.
+
+For ideal optical odds u and gain g the forward and swapped net
+ratios before drift are x=g u and y=g/u. Intersect the count rectangle
+with bounds on xy (gain squared) and x/y (odds squared, limited by
+visibility). The joint_odds_endpoints include exact squared values,
+drift and net reference means for replay. These are count witnesses.
+No particular spectrum is reconstructed. Convert (u−1)/(u+1) to
+watts using the supplied scale, visibility and photon bounds. Use
+fit-only data to predict the observed held shares after gain.
+
+同一对探测器前交换光学输出。拟合和留出均给正向 +1、交换 −1
+两种帧，逐帧给编号、分组、T/C 原始计数、独立暗场及相对公共增益
+的乘性漂移区间。采用固定独立计数窗，净计数下界须为正。声明同步、
+暗场稳定、不饱和、照明稳定与对称交换，给出共同可见度区间、匹配比例
+scale_per_W、归一化总光子响应区间 photon_total 及含舍入和模型误差
+的功率裕量 error_W。独立标定风险另计。
+
+去漂移后两比值 x=g u、y=g/u，其中 g 是增益，u 是光学功率比。
+用增益平方与光学比平方的约束裁剪矩形，后者受可见度限制。联合端点
+给出精确平方值、漂移和净参考均值用于复算计数，未重建具体谱形。
+按 (u−1)/(u+1) 和给定标定换算瓦特。仅拟合帧参与留出预测。
+
+In the [synthetic swap](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227748246)
+with unknown gain 1.03, only the stable 10¹² case resolves the
+positive sign [1.66,27.27] µW. At the same budget with reverse
+drift up to 40 ppm, [−12.95,26.57] µW includes zero. Ignoring the
+drift gives an upper endpoint of 11.42 µW, missing 12.81 µW. Both
+10¹⁰ cases remain unresolved. These totals are simulated.
+未知增益 1.03 的合成交换仅稳定 10¹² 计数例判正。反向漂移上界
+40 ppm 时区间跨零。忽略漂移后上界 11.42 µW，漏掉参考 12.81 µW。
+两组 10¹⁰ 均未判号。
