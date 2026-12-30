@@ -1305,3 +1305,70 @@ stable case crosses zero in the outer bound only in this check.
 (A,Ad,Ac,At) 坐标复核各轴极值。功率诊断仍为 2/4、3/4。
 原纯二次模型只用主标准每线 10¹⁰ 时为 3/4。全通量有漂移仍有
 异号见证，10⁸ 档全通量稳定例则只见外包跨零，未决。
+
+### Identical ideal count means / 理想计数均值完全相同
+
+```sh
+python -I tests/pupil_gauge.py
+python benchmarks/pupil_gauge.py
+python benchmarks/pupil_gauge.py --export | python -I -m os_photonics.pupil_gauge
+```
+
+pupil_gauge.solve constructs a different source and detector with
+exactly the same expected counts. Its starting core spectrum is
+a sum of unit-area triangular hats, with one integrated power per
+knot in core_powers (sum over polarizations, optionally rational
+strings). x is offset from anchor_nm divided by scale_nm. The
+starting detector efficiency is compensation_nm times
+(1 + slope x + curvature x²) divided by vacuum wavelength in nm.
+The returned coefficients are ascending rational powers of x for
+a real modulation f. For either sign, multiply all core Stokes
+densities by 1 ± f and divide detector efficiency by the same
+factor, keeping outside light, gains, exposure and dark means fixed.
+
+Let h be the product of x minus each standard position. Let u and
+v be the exact integrals of h and xᵏh against total incident core
+power density. Use f proportional to h(u xᵏ − v), or to h if both
+moments vanish. Thus every reference response and integrated core
+power stay fixed. Subdivided Bernstein coefficients bound |f| by
+maximum and check passivity over |x| ≤ 1. All count kernels sharing
+this detector retain the identical density times efficiency, even
+under ideal wavelength resolution. The independent guard in this
+example sees only total core and outside powers. A spectrally resolved
+independent reference could distinguish the sources. The changed
+density and detector generally leave the original linear hat and
+polynomial detector families. This does not change those conditional
+inferences.
+
+光源由单位面积三角帽组成，每个结点给出偏振求和后的积分功率。
+x 为相对中心的波长偏移除以尺度。以所有标准点为根构造 h，分别对
+入射谱积分 h 与 xᵏh 得到 u 和 v，取扰动 f 正比于 h(u xᵏ−v)，
+两者同时为零时直接用 h。用分段 Bernstein 系数限制扰动及检查被动性。
+输出为 x 升幂有理系数。所有斯托克斯密度同乘 1 ± f，效率除以同一
+因子。带外、增益、曝光和暗场不变。原标准点响应、总功率以及共用
+效率的每一点期望计数均不变。独立监控只看带内外各自总量。独立的
+分光参考可能打破简并。扰动后的光谱和效率一般已超出旧模型范围。
+
+The [synthetic comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228647480)
+uses the low-edge shutter, 690 nm p tail, six standard offsets
+(−1, −.75, −.5, 0, .5, 1) and the same 1 W input. Power deviations
+in µW from the 4% limit are checked with characteristic matrices
+and recursive scattering at orders 10 and 14 (spread below 1 nW).
+
+| k | cap | +f (µW) | −f (µW) |
+|---|---|---:|---:|
+| 1 | 1% | 92.548 | −66.935 |
+| 1 | 5% | 411.514 | −385.900 |
+| 2 | 1% | 33.394 | −7.781 |
+| 2 | 5% | 115.744 | −90.131 |
+
+By linearity the numerical zero crossings along these directions
+require modulation caps about 0.161% and 0.622%. These are sufficient
+caps along two examples, with no claim of minimality. This is an
+analytic ambiguity in expected counts and a numerical optical
+comparison. No measured detector variation is implied.
+
+同一 1 W 输入、低端遮光与 690 nm 局部 p 尾光。特征矩阵与递推散射
+两法、10 和 14 阶求积，偏差差异小于 1 nW。沿两种方向跨零的扰动
+上限约为 0.161% 和 0.622%，未求全局最小。计数简并为解析结果，
+功率偏差为数值结果，不能推断实测探测器变化。
