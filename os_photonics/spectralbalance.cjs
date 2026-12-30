@@ -69,6 +69,17 @@ module.exports=function balance({source,kind,specimen,instrument,angle_deg,polar
     const coeff=dot(vectors[0],q)
     seed.forEach((x,j)=>seed[j]=x+coeff*b[j])
   }
+  // A and uncollected power (or other unresolved channels) can be
+  // indistinguishable to all readings. Try the whole class as well.
+  const same=forms[0].selected.map((_,i)=>forms[0].selected.some((active,j)=>
+    active&&forms.slice(1).every(r=>r.selected[i]===r.selected[j])))
+  const mean=same.filter(Boolean).length/channels.length
+  const group=same.flatMap(active=>weights[0].flat().map(x=>(Number(active)-mean)*x))
+  const pooled=readings.map(()=>0)
+  for(const [q,b] of basis){
+    const scale=dot(group,q)
+    pooled.forEach((x,j)=>pooled[j]=x+scale*b[j])
+  }
   function certify(sign){
     function evaluate(v){
       const coeff=[sign,...v.map(x=>-x)]
@@ -122,7 +133,7 @@ module.exports=function balance({source,kind,specimen,instrument,angle_deg,polar
       }
       if(previous-value<1e-11)break
     }
-    const candidates=[seed.map(x=>x*sign)]
+    const candidates=[seed.map(x=>x*sign),pooled.map(x=>x*sign)]
     for(let i=0;i<c.length;i++){
       const v=vectors[i+1],norm=dot(v,v)
       if(norm>1e-20)candidates.push(c.map((_,j)=>j===i?sign*dot(vectors[0],v)/norm:0))

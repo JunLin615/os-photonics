@@ -56,8 +56,9 @@ for error in [1e-5, 1e-4]:
 # Integrate each triangular lobe directly with a split at its peak.
 def triangular(center, n):
     jobs = [dict(plate, wavelength_nm=center+.01*((j+.5)/n-1)) for j in range(2*n)]
-    return sum((1-abs((j+.5)/n-1))*row["result"]["T"]/n
-               for j, row in enumerate(solve(jobs)))
+    result = solve(jobs)
+    return {key:sum((1-abs((j+.5)/n-1))*row["result"][key]/n
+                    for j,row in enumerate(result)) for key in ("R","T","A")}
 
 
 def curve(a, b):
@@ -66,9 +67,10 @@ def curve(a, b):
                       [532.19, 0], [532.2, b], [532.21, 0]])
 
 
-line, satellite = [triangular(w, 32) for w in (532, 532.2)]
+main_line,side_line = [triangular(w, 32) for w in (532, 532.2)]
+line,satellite = main_line["T"],side_line["T"]
 direct = .95*line+.05*satellite
-assert all(abs(triangular(w, 16)-value) < 1e-6
+assert all(abs(triangular(w, 16)["T"]-value) < 1e-6
            for w, value in ((532, line), (532.2, satellite)))
 slit = dict(task="slitbound", source=data["source"], kind="synthetic",
             instrument="two calibrated responses", specimen="nominal", angle_deg=50,
@@ -82,3 +84,33 @@ slit["readings"][1]["response"]["calibration"] = dict(source="synthetic budget",
 blur = solve(slit)["result"]["mean_T"]
 assert hi < .03 < blur[1]
 print(json.dumps(dict(triangular_T=direct, nominal_interval=[lo, hi], uncertain_interval=blur)))
+
+
+# An aperture misses 0.3% of reflected light. No detector feedback.
+R = .95*main_line["R"]+.05*side_line["R"]
+A = .95*main_line["A"]+.05*side_line["A"]
+U = .003*R
+assert abs(1-R-direct-A)<1e-10 and abs(A)<1e-9
+collected = R-U
+inputs = [dict(id=row["id"],quantity="T",response=response,
+               value=row["T"],abs_error=.0001) for row,response in
+          zip(slit["readings"],[curve(.25,.75),curve(0,1)])]
+inputs.append(dict(id="return",quantity="R",value=collected,abs_error=.0001,
+                   response=curve(.95,.05)))
+def audit(collection,quantity):
+    return dict(task="spectralbalance",source=data["source"],kind="synthetic",
+                angle_deg=50,polarization="p",specimen="nominal",
+                instrument="synthetic calibrated apertures",collection=collection,
+                readings=inputs,target=dict(quantity=quantity,response=curve(.95,.05)))
+requests = [audit("partial",q) for q in ("missing","A","U")]+[audit("complete","A")]
+missing,absorbed,escaped,wrong = [row["result"]["range"] for row in solve(requests)]
+# Reconstruct the target with signed profile coefficients and independent
+# absolute readout errors. The coating recipe never enters the inference.
+center = 1-collected-3.8*inputs[0]["value"]+2.8*inputs[1]["value"]
+for v,expected in zip(missing,[center-.00076,center+.00076]):
+    assert abs(v-expected)<1e-8
+assert missing[0]>0 and abs(center-U)<1e-9
+assert absorbed[0]==escaped[0]==0 and wrong[0]>.002
+assert all(abs(v[1]-missing[1])<1e-8 for v in (absorbed,escaped,wrong))
+print(json.dumps(dict(omitted_return=U,film_absorption=A,missing=missing,
+                      absorption=absorbed,uncollected=escaped,false_complete=wrong)))
