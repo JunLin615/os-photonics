@@ -4463,3 +4463,56 @@ not estimate interpolation or rounding error.
 热阻矩阵，用单项式解析积分复核。十个可用算例均满足耗散
 条件并覆盖分布源投影结果。八个基态排除项仍无动态结论。
 保留原离散光学，未界定插值和舍入误差。
+
+### Continuous optical derivative / 连续光场微分
+
+[Protocol](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8232496361).
+Run `python -I tests/guided_green_bound.py` and
+`python -I examples/guided_green_bound.py`. The function
+`guided_green_bound.green_bound` assumes the entire continuous film
+profile stays within `interval_K`. It requires no prescribed orbit.
+It uses the same normal-incidence optical model, fixed film thickness,
+linear complex index and insulated-to-bath thermal problem.
+
+Take uniform midpoint index n and write b = 2πd/λ. The left and
+right outgoing solutions are cos(b n z) − i a sin(b n z)/n with z
+the fractional distance from the respective face and a equal to
+1 or the rear substrate index. Their Wronskian W gives the driven
+field as 2 i b times the right solution divided by W. The Green
+kernel is the left solution at the smaller coordinate times the
+right solution at the larger, divided by W. Bound each absolute
+solution on equal segments by the larger endpoint magnitude of
+its midpoint linearization plus a second-derivative allowance.
+This also covers the two orderings within a diagonal segment.
+
+Let K bound the absolute kernel times b² and source segment
+length. If ε differs from n² by at most δ and the largest row sum
+of δK is below one, apply (I−δK)⁻¹ to the driven field envelope.
+For unit thermal dissipation, bound temperature variation by the
+square root of resistance to the bath at the front of each segment.
+Apply the same inverse to K acting on the product of this trace
+bound, the field envelope and the index-law bound on |dε/dT|.
+This bounds the field derivative. In the thermal form integrate
+the direct variation of Im(ε) and the variation of intensity with
+the temperature trace. The resulting `relative_source_per_W`
+times incident watts bounds the source relative to conduction.
+
+For 300–320 K the finer 64 segments give 1.47067/W, sufficient
+at the 320 mW peak of the 200 mW case. A constant 600 mW load
+also satisfies this conditional test. None of its tested peaks
+does on this full temperature interval. Including two narrower
+assumed temperature intervals, both segment counts and all drives,
+19/42 peak tests and 42/42 constant mean-load tests meet .9999.
+The latter do not establish cycle contraction when a peak test fails.
+All 18 uniform-index checks cover sampled Fresnel fields and
+the centered derivative of absorption for a uniform film change
+with linear return to the fixed bath in resistance distance.
+There is no proof of staying in range, existence of a solution,
+roundoff enclosure or measurement.
+
+以温区中值的均匀介质为参考，用连续 Helmholtz 格林函数与逆算子
+扰动界限制全场及其温度导数。假定所有深度温度均在 300–320 K，
+细档相对源上界约 1.47067/W。200 mW 调制峰值和 600 mW 恒载
+满足条件，后者的调制峰值均未决。含两子温区共 19/42 峰值通过，
+恒定均值载荷 42/42 不能代替周期判定。未证明温区不变或解存在，
+不包含舍入及实测保证。
