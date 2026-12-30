@@ -27,3 +27,13 @@ for basis in ("radial", "azimuthal"):
         assert abs(errors[1]) < .01
     else:
         assert -.07 < errors[1] < -.05
+
+    request = dict(example,basis=basis,axial_scan_nm=[-700.,0.,700.])
+    other = dict(request,nodes=48,max_order=ref["max_order"]+4)
+    scan,hold = [r["result"]["axial"] for r in solve([request,other])]
+    assert scan[0]["force_N"]>0>scan[-1]["force_N"]
+    assert abs(scan[0]["absorbed_W"]-scan[-1]["absorbed_W"])<1e-19
+    for row,test in zip(scan,hold):
+        assert abs(row["force_N"]-test["force_N"])<1e-26
+        assert abs(row["force_N"]-row["angular_force_N"])<1e-26
+        print("Axial",basis,row["z_nm"],row["absorbed_W"],row["force_N"])

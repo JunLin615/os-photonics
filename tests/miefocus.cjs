@@ -34,3 +34,21 @@ for(const basis of ['radial','azimuthal']) {
   close(tiny.rms_rho_nm/.1,Math.sqrt(basis==='radial'?2/5:4/7),1e-6)
   close(tiny.centroid_z_nm,0,1e-5)
 }
+
+for(const basis of ['radial','azimuthal']){
+  const input={...example,basis,axial_scan_nm:[-700,0,700]}
+  const dip=mie({...input,max_order:1})
+  close(dip.axial[1].scattering_first_W,0,1e-18)
+  close(dip.axial[1].extinction_first_W/dip.extinction_W,
+    2*.8**3/(3*(theta-.8*c)),1e-12)
+  const full=mie(input)
+  const fine=mie({...input,nodes:48,max_order:full.max_order+4})
+  close(full.axial[1].absorbed_W,full.absorbed_W,1e-19)
+  for(const [i,r] of full.axial.entries()){
+    close(r.force_N,r.angular_force_N,1e-26)
+    close(r.force_N,fine.axial[i].force_N,1e-26)
+    close(r.balance_error_W,0,1e-17)
+  }
+  close(full.axial[0].absorbed_W,full.axial[2].absorbed_W,1e-19)
+  if(!(full.axial[0].force_N>0&&full.axial[2].force_N<0))throw Error('axial phase sign')
+}

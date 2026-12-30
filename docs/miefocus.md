@@ -70,3 +70,36 @@ and multipole truncation before interpreting a dark mode.
 
 反向接收时，径向和方位偏振的符号因子相反。将各阶复振幅投影后再取
 模平方换算功率。前向结果含单位入射项，另列纯散射振幅。
+
+## Axial momentum scan / 轴向动量扫描
+
+Use vacuum and set `axial_scan_nm=[-700,0,700]` in the installed example.
+Read the axial array in input order. The sphere center is at z relative
+to a fixed focus, positive downstream. The top-level outputs, interior
+fields and matched receivers still refer to z=0. Maximum 64 positions
+within ±20 wavelengths. Results are sampled. Refine nodes and max_order,
+especially for large phase excursions. No stability claim is inferred.
+
+At each position multiply the normalized incoming top hat by exp(ikzμ),
+where μ=cos θ. Let C be its complex harmonic projections and S the
+scattered coefficients. Multiplication by μ has only adjacent entries
+J(l,l+1)=√[l(l+2)/((2l+1)(2l+3))]. To evaluate the incident interference
+term for l=L retain one extra incident order L+1. No additional
+scattered order is assumed. In units of incident power the extinction
+first moment is −2 Re⟨JC,S⟩ and the scattered one is Re⟨S,JS⟩.
+Subtract and divide the corresponding watts by c for force_N.
+Independently integrate the outgoing minus incoming angular intensity
+times −μ/c for angular_force_N. These checks share the illumination
+projection. At the centered electric or magnetic dipole truncation
+the scattered first moment vanishes and the extinction moment divided
+by extinction is 2 sin³θ₀ / [3(θ₀−sin θ₀ cos θ₀)].
+
+Run `python benchmarks/focused_sphere.py`. With radial polarization
+at z=−700 and +700 nm, absorbed power is 232.493 nW at either point.
+Forces are +6.874 and −1.900 fN. Absorption depends on |C|², even
+in z, while interference depends on relative phases. Use only the
+net axial force of this centered, axisymmetric synthetic model.
+
+球心沿光轴偏移时保留入射角谱的复相位。总吸收相同不能确定力的方向。
+扫描与焦点处的内部场、接收结果分开。角积分与相邻阶递推相互核对，
+仍需检查角谱采样和多极截断。没有横向稳定性或真实设备性能结论。
