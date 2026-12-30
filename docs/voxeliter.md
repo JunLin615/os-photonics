@@ -291,3 +291,38 @@ underlying dipole approximation.
 避免相对位移折回。格点间仍使用自由空间格林张量，原点自项仍为零。
 稀疏且跨度大的结构应检查补零开销。预算只列九个复数网格，不包括
 迭代向量及结果存储。部分体积球的移动积分点不适用此卷积。
+
+
+## Counterpropagating plane waves and force / 对向相干平面波与合力
+
+Add force_irradiance_W_m2 (positive forward irradiance) in vacuum for
+at most 512 sites. Optionally set `counter={"amplitude":[0,1]}`. The
+complex amplitude at the coordinate origin multiplies the same unit
+laboratory polarization for the opposite propagation direction. The
+example uses equal irradiances and a relative phase of π/2. A shift
+of the object by d along the beam needs the counter amplitude multiplied
+by exp(2ikd) to preserve that relative phase at the object. Cross sections
+refer to the forward irradiance alone. Only converged results report
+momentum. Do not combine this drive with a focused beam.
+
+Project induced moments on each individual incident wave to split
+extinction_by_wave_nm2. These signed contributions add to extinction.
+Multiply their difference by the forward unit vector, subtract
+scattered_first_nm2 and multiply by forward irradiance times 1e−18/c.
+Use the dipole-pair spherical Bessel first moment from [voxfocus](voxfocus.md)
+and separately integrate the far field for recoil_grid_change_N.
+The comparison checks angular integration at fixed moments. It gives
+no bound on spatial error or a local force distribution.
+
+Run `python examples/sphere_momentum.py`. At 532 nm in the synthetic
+150 nm radius sphere case of [shellgrid](shellgrid.md), centroid
+dipoles with the constant-density correction give −6.875, −8.208,
+−8.472 and −8.460 times 10⁻²⁰ N for 3 through 6 cells across. The
+multipole reference gives −7.9965 times 10⁻²⁰ N. This model recovers
+the sign even at 3 cells. The nonmonotonic magnitude errors and the
+differences in both field discretization and geometry preclude a
+general sign guarantee or attribution to a single correction.
+
+同一前向辐照度为两个方向消光项的归一化基准。两项按传播方向
+带符号相加，并扣除散射动量。解析偶极对与远场角积分使用同一组
+偶极矩，二者接近不能排除空间离散误差。

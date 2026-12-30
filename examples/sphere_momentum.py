@@ -180,3 +180,19 @@ with session() as run:
         error = max(abs(values[0]-sphere),abs(values[1]-projected))
         assert error<.3*chi
         print("Born check",chi,*values,error)
+
+
+    # Compare with centroid dipoles and constant-density row correction.
+    # Use the sphere geometry independently of the stepped cube model.
+    exact = run([dict(beams,task="mie",radius_nm=150,n=[1.5,.01])])[0]["result"]["standing"]
+    target = exact["longitudinal_N"]
+    for count in (3,4,5,6):
+        sphere = dict(radius_nm=150,n=[1.5,.01],diameter_cells=count)
+        out = run([dict(beams,task="voxeliter",sphere=sphere)])[0]["result"]
+        assert out["status"]=="converged"
+        force = out["momentum"]
+        actual = force["longitudinal_N"]
+        assert actual<0 and abs(actual/target-1)<(.15 if count==3 else .06)
+        assert force["recoil_grid_change_N"]<1e-30
+        print("Centroid force",count,target,actual,actual/target-1,
+              out["absorption_nm2"]/exact["absorption_nm2"]-1)
