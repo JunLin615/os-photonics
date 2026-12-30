@@ -50,12 +50,25 @@ def _validate(initial_K, rates_per_s):
 def weighted_recovery(*, initial_K, rates_per_s, cells, phases, order, samples, iterations,
                       weight_steps, drive_errors_W=None, **data):
     """Free recovery with a shifted heat response, for each allowed fixed drive."""
+    _validate(initial_K, rates_per_s)
+    orbit, state = _prepare(data, cells, phases, order, samples, iterations, weight_steps, drive_errors_W)
+    if state is None:
+        return _unavailable(orbit)
+    upper, weight, bottom, top, derivative, _ = state
+    return _rates(upper, weight, bottom, top, derivative, orbit, initial_K, rates_per_s)
+
+
+def _unavailable(orbit):
+    status = "unresolved_weight" if orbit["status"] == "unique_in_box" else "unavailable"
+    return dict(status=status, orbit=orbit, checks=[])
+
+
+def _prepare(data, cells, phases, order, samples, iterations, weight_steps, drive_errors_W):
     import numpy as np
     from .guided_phase_trap import _setup, _variation
     from .guided_depth_trap import _source
-    from .guided_phase_weight import weighted_trap, _front_weight, _majorant
+    from .guided_phase_weight import weighted_trap, _front_weight
 
-    _validate(initial_K, rates_per_s)
     if (type(weight_steps) is not int or weight_steps < 0 or type(phases) is not int
             or phases <= 2*(weight_steps+1)):
         raise ValueError("need nonnegative weight steps and resolved phase harmonics")
@@ -63,17 +76,24 @@ def weighted_recovery(*, initial_K, rates_per_s, cells, phases, order, samples, 
                           iterations=iterations, phase_residual=True, interpolate=True, moment=True,
                           drive_errors_W=drive_errors_W, align_peak=drive_errors_W is not None)
     if orbit["status"] != "unique_in_box":
-        return dict(status="unavailable", orbit=orbit, checks=[])
+        return orbit, None
     error = orbit.get("power_error_W", 0.)
     box = _setup(data, cells, phases, order, samples, error)
-    derivative = _source(data["pump"], box["low_K"], box["high_K"])[2]
+    _, absorption, derivative = _source(data["pump"], box["low_K"], box["high_K"])
     upper = dict(data, incident_W=data["incident_W"]+error)
     weight = _front_weight(upper, derivative, weight_steps, phases)
     values = np.fft.irfft(weight, n=phases, norm="forward")
     width = _variation(weight, phases)
     bottom, top = values-width, values+width
     if not min(bottom) > 0. or not np.isfinite(top).all():
-        return dict(status="unresolved_weight", orbit=orbit, checks=[])
+        return orbit, None
+    return orbit, (upper, weight, bottom, top, derivative, absorption)
+
+
+def _rates(data, weight, bottom, top, derivative, orbit, initial_K, rates_per_s):
+    import numpy as np
+    from .guided_phase_weight import _majorant
+
     memory = _memory(data["thermal"])
     available = orbit["inner_margin_K"]-data["guard_K"]
     checks = []
@@ -82,7 +102,7 @@ def weighted_recovery(*, initial_K, rates_per_s, cells, phases, order, samples, 
         if not margin > 0:
             checks.append(dict(rate_per_s=rate, status="unresolved_memory"))
             continue
-        response, _ = _majorant(upper, derivative, weight, phases, decay=rate)
+        response, _ = _majorant(data, derivative, weight, len(bottom), decay=rate)
         ratio = float(np.max(response/bottom))
         if not np.isfinite(ratio) or ratio < 0.:
             return dict(status="unresolved_numerical", orbit=orbit, checks=checks)

@@ -6,8 +6,12 @@ import sys
 from .guided_cycle import example as cycle_example
 from .guided_depth_trap import depth_trap
 from .guided_phase_weight import weighted_trap
-from .guided_recovery import recovery
+from .guided_recovery import recovery, weighted_recovery
+from .guided_disturbance import disturbance
 from .guided_drive_region import region
+
+
+_METHODS = ("steady", "weighted", "region", "recovery", "shifted", "disturbance")
 
 
 def example(method="recovery"):
@@ -26,12 +30,17 @@ def example(method="recovery"):
         return dict(common, peak_W=.12, iterations=60, drive_errors_W=[.001]*3, partitions=[1, 1])
     if method == "recovery":
         return dict(common, peak_W=.12, initial_K=.001, rates_per_s=[100, 1000, 5000, 10000])
-    raise ValueError("choose steady, weighted, region or recovery")
+    if method in ("shifted", "disturbance"):
+        common.update(peak_W=.12, initial_K=.001, rates_per_s=[1000., 5000.], iterations=60, weight_steps=6)
+        if method == "disturbance":
+            common["errors"] = [[.001, None], [.005, 1e-8]]
+        return common
+    raise ValueError("unknown thermal method")
 
 
 def assess(*, source, method, **settings):
     """Separate physical temperature estimates, exclusions and unavailable checks."""
-    if not isinstance(source, str) or not source.strip() or method not in ("steady", "weighted", "region", "recovery"):
+    if not isinstance(source, str) or not source.strip() or method not in _METHODS:
         raise ValueError("specify a source and a supported method")
     if method == "steady" and (settings["peak_W"] != 0 or settings["frequency_Hz"] != 0):
         raise ValueError("steady requires zero modulation and frequency")
@@ -53,9 +62,11 @@ def assess(*, source, method, **settings):
     elif method == "weighted":
         row = weighted_trap(**settings, phase_residual=True)
     else:
-        result = recovery(**settings)
+        run = {"recovery": recovery, "shifted": weighted_recovery, "disturbance": disturbance}[method]
+        result = run(**settings)
         row = result["orbit"]
-        report["recovery"] = {k: v for k, v in result.items() if k != "orbit"}
+        key = "disturbance" if method == "disturbance" else "recovery"
+        report[key] = {k: v for k, v in result.items() if k != "orbit"}
     report["status"] = row["status"]
     if "depth" in row:
         row = row["depth"]
@@ -81,7 +92,7 @@ def assess(*, source, method, **settings):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--example", choices=("steady", "weighted", "region", "recovery"))
+    parser.add_argument("--example", choices=_METHODS)
     args = parser.parse_args()
     try:
         result = example(args.example) if args.example else assess(**json.load(sys.stdin))

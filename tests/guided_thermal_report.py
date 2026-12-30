@@ -13,7 +13,8 @@ def check():
     with TemporaryDirectory() as cwd:
         for method, status in (("steady", "unique_in_box"), ("weighted", "excluded"),
                                ("recovery", "unique_in_box"), ("recovery", "unresolved_overlap"),
-                               ("region", "unique_per_drive")):
+                               ("region", "unique_per_drive"), ("shifted", "unique_in_box"),
+                               ("disturbance", "unique_in_box")):
             data = json.loads(subprocess.check_output(cmd+["--example", method], cwd=cwd))
             assert data == example(method)
             if status == "unresolved_overlap":
@@ -30,6 +31,10 @@ def check():
             else:
                 assert result["physical_front_peak_K"] is None
                 assert "projected_only_front_peak_K" in result
+            if method == "shifted":
+                assert result["recovery"]["independent_rates_per_s"] == [1000., 5000.]
+            if method == "disturbance":
+                assert [r["status"] for r in result["disturbance"]["checks"]] == ["in_box", "in_box"]
             if method == "recovery":
                 rates = result["recovery"]["checks"]
                 if status == "unique_in_box":

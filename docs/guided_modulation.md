@@ -5258,3 +5258,60 @@ the memory condition. No rounding or mechanical response included.
 ±1 mW 时，1000/s 可独立保证留在盒内，5000/s 单项因余量不足
 仍未决；前者已保证不越界后，可同时取后者的衰减界。联合共
 16/20。未计舍入，也不包含力学响应。
+
+### Time-varying incident errors / 时变入射偏差
+
+[Protocol N](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233654646).
+Run `python -I examples/guided_disturbance.py` and
+`python -I tests/guided_disturbance.py`. Installed examples for
+the previous shifted test and this disturbance test are available.
+
+```sh
+for mode in shifted disturbance
+do
+  python -I -m os_photonics.guided_thermal_report --example "$mode" |
+    python -I -m os_photonics.guided_thermal_report
+done
+```
+
+The top status and physical peak refer to the reference orbit.
+Check each row in disturbance.checks separately. Each errors entry
+is [maximum absolute power error in W, total duration in seconds].
+Null duration permits persistent error. A finite duration can be
+spread across disjoint intervals at arbitrary phases. Keep the
+nominal minimum power at least as large as the absolute error.
+No phase shift or periodicity of the error is assumed.
+
+Write P for the reference drive and f for absorption per watt.
+For actual and reference temperatures T and U, split the heating
+difference into P(f(T)−f(U)) and the power error times f(T).
+The first term retains the unshifted weighted derivative ratio k.
+Bound the second with the upper absorption profile on the box.
+Its temperature effect per watt is bounded by both the steady front
+rise and total duration times maximum heating rate. The latter
+follows by comparing with a spatially constant rise while heating,
+then a constant ceiling between pulses. Add the smaller allowance
+times the power error to initial_K. Multiply by max(w)/min(w)/(1−k)
+to get conditional_bound_K. The unheated support cannot exceed that
+bound. Require strict inclusion inside the spare margin before using
+this estimate globally. For in_box cases, if the error ends, start
+the shifted recovery test from this uniform bound. The established
+non-exit proof still applies. Measure elapsed time from the last
+error. No decay is asserted during a persistent disturbance.
+
+At 600 mW, 1.75 F0 and initial uncertainty 1 mK, the 20% case
+accepts all nine inputs and the 45% case six. At 45%, a 1 mW
+persistent error is unresolved (0.16446 K versus 0.16258 K).
+A 100 ns total at that level meets the criterion. All 15 accepted
+cases permit 1000/s and 5000/s decay after error cessation.
+Nominal 50% has no in-range reference orbit. The analytic slab
+check uses cosine eigenfunctions and step heating in the front
+40%. All conclusions assume instantaneous absorption and constant
+thermal properties, without rounding or equipment calibration.
+
+顶层温度和状态仅指参照周期解。每项指定偏差绝对值与累计持续
+秒数，允许任意相位与间隔，null 表示不限时。分解热源误差，
+将稳态上界与绝热升温界取小值。先确认不越界，偏差最终停止后
+再使用恢复率。600 mW、初温误差 1 mK 下，20% 过 9/9，45%
+过 6/9。45% 的持续 1 mW 偏差未决，累计 100 ns 可接受。
+50% 无温区内参照解。不含舍入及仪器标定。
