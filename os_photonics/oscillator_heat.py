@@ -75,20 +75,26 @@ def _trace(paths,goal,start):
             for w in sorted(points)]
 
 
-def _extremes(feasible,basis,paths,goal):
+def _extremes(feasible,basis,paths,goal,jones,cap):
+    a,b = map(lambda z: complex(*z),jones)
+    size = hypot(abs(a),abs(b))
+    a,b = a/size,b/size
+    c,d = -b.conjugate(),a.conjugate()
     # Each fixed input gives a linear objective on the heat polygon.
     # At a vertex the remaining optimization is a 2x2 Hermitian problem.
     best = {}
     for _,x,y in feasible:
-        p,s,d,r = [float(a*x+b*y) for a,b in basis]
+        p,s,diag,r = [float(g*x+h*y) for g,h in basis]
         mean = (p+s)/2
-        z = complex(d-mean,mean-r)
+        z = complex(diag-mean,mean-r)
+        # Rotate H into the nominal and orthogonal Jones basis.
+        h0,h1 = p*a+z*b,z.conjugate()*a+s*b
+        p0 = (a.conjugate()*h0+b.conjugate()*h1).real
+        cross = (c.conjugate()*h0+d.conjugate()*h1).conjugate()
+        p,s,z = p0,2*mean-p0,cross
         delta = (p-s)/2
         radius = hypot(delta,abs(z))
         for key,sign in (("min",-1),("max",1)):
-            value = mean+sign*radius
-            if key in best and sign*(best[key]["heat_W"]-value)>=0:
-                continue
             if not radius:
                 u,v = 1.,0j
             elif sign*delta>=0:
@@ -96,8 +102,16 @@ def _extremes(feasible,basis,paths,goal):
             else:
                 u,v = sign*z,radius-sign*delta
             scale = hypot(abs(u),abs(v))
-            state = [[c.real/scale,c.imag/scale] for c in (u,v)]
-            best[key] = dict(heat_W=value,jones=state,fractions=[float(x),float(y)],
+            u,v = u/scale,v/scale
+            if abs(v)**2>cap:
+                # Constrained optimum lies on the latitude boundary.
+                u = sqrt(1-cap)
+                v = sign*sqrt(cap)*(z.conjugate()/abs(z) if z else 1.)
+            value = p*abs(u)**2+s*abs(v)**2+2*(u.conjugate()*z*v).real
+            if key in best and sign*(best[key]["heat_W"]-value)>=0:
+                continue
+            state = [[t.real,t.imag] for t in (u*a+v*c,u*b+v*d)]
+            best[key] = dict(heat_W=value,jones=state,orthogonal_fraction=abs(v)**2,fractions=[float(x),float(y)],
                              profile=_trace(paths,goal,(x,y)))
     return best
 
@@ -158,6 +172,10 @@ def bound(case):
         scan = case.get("all_polarizations",False)
         if type(scan) is not bool:
             raise ValueError("expected boolean all_polarizations")
+        cap = _number(case.get("max_orthogonal_fraction",1))
+        if cap>1 or (scan and "max_orthogonal_fraction" in case):
+            raise ValueError("use either all_polarizations or max_orthogonal_fraction in [0,1]")
+        scan = scan or "max_orthogonal_fraction" in case
         if scan:
             t = sqrt(.5)
             basis = [absorbed(state,target,power) for state in (
@@ -171,7 +189,7 @@ def bound(case):
         return dict(status="incompatible",**context)
     lo,hi = min(feasible),max(feasible)
     if scan:
-        context["polarization"] = _extremes(feasible,basis,paths,goal)
+        context["polarization"] = _extremes(feasible,basis,paths,goal,case["jones"],float(cap))
     return dict(status="bounded",**context,
                 profiles_at_limits=[_trace(paths,goal,row[1:]) for row in (lo,hi)],
                 heat_W=[_outward(lo[0],-1),_outward(hi[0],1)],
