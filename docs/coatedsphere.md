@@ -3298,3 +3298,49 @@ frequencies describe this subset only.
 排列。返回的 order 从计划门映射到读数行。80 组合成读数均覆盖真均值，
 320 次判定与独立线性规划一致。标签已知时两剂量各留反号 10、6 对，
 未知时 40、15 对（各 40 对）。相容不证明可辨识，抽样比例仅限该子集。
+
+### Mixing vertices at one exact reading / 精确读数下的凸混合
+
+Use `line_slice.opposite(readings=p, bounds=force, floor=limit)` with
+a scalar monitor reading and a signed response interval per vertex.
+Both observables must mix linearly in the same weights. Use fractions
+or rational strings. The result gives a common reading and two maps
+from zero-based vertex indices to positive weights. To use this for
+additional monitors, all input vertices must already agree on them.
+
+For each sign, take the lower signed margin over the floor at each
+vertex. Intersect the convex hull in reading and margin with strictly
+positive margin. The projection endpoints of its closure come from
+positive vertices or crossings of segments to nonpositive vertices.
+At the midpoint of the overlapping closures, maximize each margin
+using at most two vertices (mass and reading fixed). Test strictness
+again because an isolated common endpoint might have zero margin.
+None leaves open stronger response estimates or a larger family.
+
+两种线性观测共用同一混合权重。对每种符号，求超出近零阈值的
+余量下界，在读数与余量平面取凸包。只保留余量严格为正的部分，
+由顶点和跨零线段求读数投影闭包。在重叠中点分别求最大余量，
+固定总权和读数只需两个顶点。单点交集仍须复核严格性。若还有
+其他监视通道，各输入顶点须已在这些通道一致。None 保留未决。
+
+Run `python -I benchmarks/line_triangle_slice.py`. The
+[synthetic comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8237906875)
+uses material one, h=.0005, g=.001 and the original 10⁻²⁸ N floor.
+Ramps .001, .002, .01, .1 and 1 are tested separately at .1 rad
+and over ±.001 rad. The original four vertices give seven opposite
+pairs in ten tests. Adding centers 0, ±.0005 and ±.002 gives fourteen
+vertices and eight pairs. At ramp .002 the old individual vertex
+comparisons excluded every tested opposite vertex. With mixed spectra
+on the expanded support the same red fraction (about .782693) and
+the same first three moments allow forces within [6.21,7.36] and
+[−2.57,−1.42] × 10⁻²⁶ N across the phase interval. All fifteen pairs
+were recomputed with 224 and 320 bits. Ramp .001 stays unresolved.
+These are separate pairs per ramp, without simultaneous matching
+of different ramps or exhaustive search over continuous centers.
+
+首材料三角谱固定 h=.0005、g=.001，沿用 10⁻²⁸ N 阈值。五种第四门
+斜坡各自比较名义相位和 ±.001 rad，原四顶点凸混合 7/10 反号，
+增设五中心后十四顶点混合 8/10 反号。r=.002 原单顶点测试全部
+排除反号，扩展集混合却在前三阶矩和红端份额完全相同时仍能反号，
+且共同相位偏差覆盖 ±.001 rad。十五对均以 224、320 位重算。
+r=.001 仍未决。未同时匹配不同斜坡，未穷尽连续中心。
