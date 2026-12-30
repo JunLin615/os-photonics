@@ -857,3 +857,22 @@ before rounding each witness for JSON. The nested `midpoints.gaps` bound the
 remaining distances to the outer endpoints in objective units including the
 objective error. Feasibility at sampled gains does not certify whole segments.
 See #7 comment 8226567203 for the fixed synthetic replay.
+
+### Probe coefficients / 探针级数
+
+With both `probes_nm` and `expansion=L`, `electric_terms[j,i,:]`
+is the Cartesian E coefficient of s^j at probe i for
+n(s) = core + s (shell_index − core), j = 0,…,L. The incident
+amplitude and phase are unchanged. Divide by d^j to obtain coefficients
+in physical step d when shell_index = core + d g. The shell radial
+component convolves the displacement coefficients with the Taylor
+series of 1/n(s)². Its finite sum can differ from `electric`, which
+divides the truncated displacement by the actual permittivity.
+The reciprocal expansion requires |n−core| < |core| at shell probes
+and integration nodes. Check multiple orders and grids separately.
+
+同时提供探针和展开阶数时，electric_terms 按零阶至 L 阶、探针序号和
+笛卡尔分量排列。每阶已包含实际折射率差的对应次幂。壳内径向电场按
+介电常数倒数逐阶卷积，有限项之和与直接除以实际介电常数的 electric
+可能有截断差。壳内探针与积分点均需满足上述收敛半径条件。
+用 `python tests/shell_probe.py` 复算合成复斜坡缩放与直接求解对照。
