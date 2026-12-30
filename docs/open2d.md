@@ -604,3 +604,28 @@ finite-boundary flux. The two diagnostics test different errors.
 运行 `python benchmarks/open_plate.py`。两侧反相 TE 照明下，10 nm 与 5 nm
 差分网格吸收为 1.969 和 2.449 nW，对应积分方程为 1.960 和 2.446 nW。
 有限宽度、入射相干性和数值离散均会影响暗区结果。两法差异不是误差界。
+
+### Near the critical angle / 临界角附近的网格误判
+
+With a substrate there are two choices for mapping a prescribed physical
+direction to the lattice. Write q=n_incident sin θ / n_host.
+
+* Default incidence_coordinate="phase" preserves the transverse phase
+  advance ξ=k h q. The discrete transverse derivative measures
+  q_d=2 sin(ξ/2)/(k h). Bare total reflection starts at |q_d|>1.
+* "gradient" preserves q_d=q by ξ=2 asin(k h q/2). The incident angular
+  Jacobian gains 1/cos(ξ/2). This places the light line at the continuum
+  angle but changes the transverse phase. Require m k h<2. Use the same
+  convention for both the incident pupil and its focus phase.
+
+Plane-wave background reports phase_q and gradient_q. For a glass pupil,
+background.light_line_mismatch gives the **incident power fraction** on
+which the lattice and continuum disagree about propagation, from exact
+bin overlap. Zero does not certify phase accuracy or a converged response.
+
+532 nm、玻璃折射率 1.5、无条纹。临界角约 41.810315°。
+1 mW 光瞳只占 41.85°–41.90°，连续模型无上方传播波。
+20 nm 网格按相位匹配得到 41.930320°，整段误判，TE、TM 上方功率
+分别约 149.815 和 306.052 µW。10 nm 时临界角降到 41.840153°，
+误判消失。20 nm 按梯度匹配也能恢复全反射，仍需单独检查相位及格距。
+安装后执行 `python benchmarks/open_plate.py`。

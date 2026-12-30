@@ -413,3 +413,24 @@ except ValueError:
     pass
 else:
     raise AssertionError("negative detector operator")
+
+# A near-critical bare interface has no propagating host power in the continuum.
+from math import asin, degrees
+with session() as run:
+    for pol in ("TE","TM"):
+        pupil = dict(source="synthetic near critical",power_W=.001,panels=3,
+                     pupil=[dict(range_deg=[41.85,41.90],amplitude=[1,0])])
+        def edge(h,mode):
+            data = dict(task="open2d",pitch_nm=h,indices=[[1]],wavelength_nm=532,
+                        incidence_side="substrate",substrate_n=1.5,polarization=pol,
+                        incidence_coordinate=mode,glass_pupil=pupil,escape_panels=2)
+            return run(data)["result"]
+        coarse,refined,aligned = edge(20,"phase"),edge(10,"phase"),edge(20,"gradient")
+        assert abs(aligned["background"]["critical_deg"]-degrees(asin(1/1.5)))<1e-12
+        assert abs(coarse["background"]["light_line_mismatch"]-1)<1e-12
+        for item in (refined,aligned):
+            assert item["background"]["light_line_mismatch"] == 0
+            assert abs(item["beam"]["ports"]["upper"]["total_W"])<1e-15
+        leak = coarse["beam"]["ports"]["upper"]["total_W"]
+        assert leak>.00014
+        print("Critical grid",pol,leak,coarse["background"])
