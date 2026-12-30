@@ -300,3 +300,35 @@ oppose. These substitutions require reference fields.
 背景场三项，各项单独扣去中心差分。原 j=3 六格 [125] 前两项同号，
 各自低于预算但合计可超限。留出 j=2 六格 [001] 前两项反号。
 只替换第一项或只替换混合项均 36/36 通过，但依赖完整参考场。
+
+## Correcting a mixed derivative / 修正混合二阶项
+
+[Protocol](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8225857269).
+Run `OPENBLAS_NUM_THREADS=1 python benchmarks/shell_mixed.py`.
+Replace only the mixed second-order product in the dipole remainder.
+With n=N+d g and V the material volume, add
+
+    V 2 N g d² [E′shell(0) − E′voxel(0)] / (4π)
+
+to each moment. The derivative is with respect to d at fixed sites.
+Use expansion=1 at both signs of h for shell fields. Full shell fields
+at d are used only for scoring. The slope is evaluated on the two
+shell grids and with two steps for both methods. mixed_10 requires
+the original flux, angular, step and modal limits plus the shell order
+check. The reconstructed far field has no associated local heat solve.
+
+| Ramp power, j | Raw | Matched | Linear | Remainder | Mixed | Peak mixed modal L1 (1e−18 W, up) |
+|---|---:|---:|---:|---:|---:|---:|
+| 1, 3 | 0 | 4 | 12 | 6 | 12 | 3.759 |
+| 2, 3 | 0 | 6 | 12 | 12 | 12 | 2.464 |
+| 2, 2 | 0 | 6 | 12 | 12 | 12 | 1.745 |
+| 1, 1 transfer | 0 | 7 | 0 | 12 | 12 | 0.388 |
+
+Each denominator is 12. The transfer cases were already studied with
+other methods. A known spherical reference and differentiable perturbation
+are essential. The angular shell correction and full solver share a basis.
+
+只替换介电变化与场变化的二阶乘积。用一阶球壳展开和体素内场的中心
+差分导数之差修正偶极矩。完整球壳解只用于比较。每组 12 例，修正后
+共 48/48，原始体素仍为 0/48。新增迁移检验 j=1 曾用于其他方法，
+并非新实测。依赖已知球形背景和扰动，不能据此推断局部热源精度。
