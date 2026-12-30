@@ -3247,3 +3247,16 @@ for value,(x,y) in zip(polar["heat_W"],polar["fractions_at_limits"]):
         l,h = obs["heat_W"]
         assert l-1e-16<=x*a+y*b<=h+1e-16
 print("Polarization control",duplicate["heat_W"],polar["heat_W"])
+
+scan = heat_limits(dict(cal,readings=[mixed_pol,s_pol],all_polarizations=True))
+assert scan["heat_W"][1]<5.96e-6<scan["polarization"]["max"]["heat_W"]
+for key,expected in (("min",3.82412671),("max",5.98395416)):
+    end = scan["polarization"][key]
+    assert abs(end["heat_W"]*1e6-expected)<1e-7
+    x,y = end["fractions"]
+    direct = dict(cal["stack"],task="oblique",wavelength_nm=580,
+                  excitation=dict(source="synthetic",jones=end["jones"],intervals=16,
+                                  integral=True,oscillator_integrals=True))
+    powers = solve(direct)["result"]["profile"]["layers"][0]["oscillator_A"]
+    assert abs(1e-4*(x*powers[0]+y*sum(powers[1:]))-end["heat_W"])<1e-16
+print("All polarization limits",scan["polarization"])
