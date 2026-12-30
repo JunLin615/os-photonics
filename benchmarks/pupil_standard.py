@@ -44,16 +44,17 @@ def grid_test(calibration,report):
 
 def witness(rays,calibration,meter,result):
     record = result["witness"]
+    c = float(F(record.get("curvature","0")))
     d,a = map(lambda x:float(F(x)),(record["slope"],record["amplitude"]))
     for row in calibration["frames"]:
         p,q = net(result["calibration"],row["id"],"T")
         r,s = net(result["calibration"],row["id"],"C")
-        assert p/s-1e-12<=a*(1+d*row["x"])<=q/r+1e-12
+        assert p/s-1e-12<=a*(1+d*row["x"]+c*row["x"]**2)<=q/r+1e-12
     z,w,_,_ = rays
     plus,minus = np.array([float(F(x)) for x in record["powers"]]).reshape(4,2).T/[8,16,16,8]
     density = np.interp(z,meter["offsets_nm"],plus+minus)
     q = np.interp(z,meter["offsets_nm"],plus-minus)/density
-    eta = 450*(1+d*z/24)/(532+z)
+    eta = 450*(1+d*z/24+c*(z/24)**2)/(532+z)
     photons = (532+z)*w*eta*density
     for row in meter["frames"]:
         key = row["id"]

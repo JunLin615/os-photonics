@@ -9,7 +9,7 @@ from .pupil_moments import _inputs,_moment,_report,_rows,_vertices
 from .sector_pupil import _interval,_number
 
 
-def _compare(*,slope=None,source,kind,offsets_nm,mixture_axes,knot_fractions,scale_nm,anchor_nm,
+def _compare(*,region=None,source,kind,offsets_nm,mixture_axes,knot_fractions,scale_nm,anchor_nm,
             compensation_nm,response_W,frames,risk,stationary,core_only,independent_poisson,
             stable_dark,simultaneous,unsaturated,balanced_gain,fixed_W=0):
     """Predict held shares and test all frames at one common power allocation."""
@@ -23,26 +23,29 @@ def _compare(*,slope=None,source,kind,offsets_nm,mixture_axes,knot_fractions,sca
     anchor,scale = _number(anchor_nm),_number(scale_nm)
     z = list(map(_number,offsets_nm))
     if (anchor+min(z)<=0 or max(map(abs,z))>scale or scale<=0 or
-            slope is None and compensation_nm is not None and not 0<_number(compensation_nm)<=anchor+min(z)):
+            region is None and compensation_nm is not None and not 0<_number(compensation_nm)<=anchor+min(z)):
         raise ValueError("require positive wavelengths and passive compensated efficiencies")
     nodes = [x/scale for x in z]
     def coefficients(row):
         k = row["order"]
+        if type(k) is not int or not 0<=k<=(3 if region or compensation_nm is None else 4):
+            raise ValueError("use orders 0–3 or up to 4 for ideal compensation")
         item = dict(order=k,component=row["component"],interval=[-1,1])
         def vector(order):
             return next(_rows(offsets_nm,mixture_axes,source=source,scale_nm=scale_nm,
                               limits=[dict(item,order=order)]))[0]
         base = vector(k)
-        if slope is not None:
-            mean = sum(m*_moment(nodes,i,1) for i,m in enumerate(fractions))
-            extra = vector(k+1)
-            def shifted(d):
-                return [(x+d*y)/(1+d*mean) for x,y in zip(base,extra)]
-            center = shifted(sum(slope)/2)
-            # Each coefficient is monotone in d. The fixed knot
-            # powers limit the change of the mixed moment.
+        if region is not None:
+            mean,second = [sum(m*_moment(nodes,i,order) for i,m in enumerate(fractions)) for order in (1,2)]
+            extra,quad = vector(k+1),vector(k+2)
+            def shifted(pair):
+                d,c = pair
+                return [(x+d*y+c*z)/(1+d*mean+c*second) for x,y,z in zip(base,extra,quad)]
+            center = shifted(tuple(sum(col)/len(region) for col in zip(*region)))
+            # Normalizing by a positive affine denominator writes every
+            # interior vector as a convex combination of vertex vectors.
             pad = max(sum(m*max(abs(c[j]-center[j]) for j in (2*i,2*i+1))
-                          for i,m in enumerate(fractions)) for c in map(shifted,slope))
+                          for i,m in enumerate(fractions)) for c in map(shifted,region))
             return center,pad
         if compensation_nm is not None:
             return base,F(0)
@@ -90,7 +93,7 @@ def _compare(*,slope=None,source,kind,offsets_nm,mixture_axes,knot_fractions,sca
                                                   min(F(1),max(shares)+pad*w/2)])))
     joint = _vertices(fractions,fitted+[item[1] for item in held])
     report.update(fit=prediction,holdout=forecasts)
-    if slope is not None and slope[0]!=slope[1]:
+    if region is not None and len(region)>1:
         return dict(report,status="unresolved" if joint else "holdout_mismatch")
     if not joint:
         return dict(report,status="holdout_mismatch")
@@ -113,7 +116,7 @@ def _compare(*,slope=None,source,kind,offsets_nm,mixture_axes,knot_fractions,sca
 
 def compare(**kwargs):
     """Fit one idealized compensated or flat detector model."""
-    return _compare(slope=None,**kwargs)
+    return _compare(region=None,**kwargs)
 
 
 if __name__=="__main__":

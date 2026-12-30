@@ -31,8 +31,8 @@ def _rows(offsets_nm,mixture_axes,*,source,scale_nm,limits):
         k = row["order"]
         component = row["component"]
         low,high = _interval(row["interval"])
-        if type(k) is not int or not 0<=k<=4 or component not in ("I","Q","U","V"):
-            raise ValueError("use Stokes I,Q,U,V and order 0 through 4")
+        if type(k) is not int or not 0<=k<=5 or component not in ("I","Q","U","V"):
+            raise ValueError("use Stokes I,Q,U,V and order 0 through 5")
         factors = [F(1),F(1)] if component=="I" else [axis["QUV".index(component)] for axis in axes]
         yield [_moment(nodes,i,k)*factor for i in range(len(nodes)) for factor in factors],low,high
 

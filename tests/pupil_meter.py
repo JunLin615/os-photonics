@@ -34,3 +34,12 @@ joint = solve(meter=model,calibration=calibration)
 assert joint["status"]=="above" and joint["residual_W"]==result["fit"]["residual_W"]
 assert joint["witness"]["slope"]=="0" and joint["witness"]["amplitude"]=="1"
 assert solve(meter=model,calibration=dict(calibration,independent=False))["status"]=="unresolved"
+
+# The efficiency can exceed one inside the band even when both
+# endpoints are passive.
+try:
+    solve(meter=dict(model,compensation_nm=501),calibration=dict(calibration,curvature=[-.1,-.1]))
+except ValueError:
+    pass
+else:
+    raise AssertionError("interior nonpassivity")
