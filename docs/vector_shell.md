@@ -916,3 +916,38 @@ These are numerical substitutions, with no independent experimental data.
 二阶场替换明显改善结果，但 [001] 六格正向两例替换两阶场后复场
 仍差约 7.32%，功率只差约 1.89%。分壳积分复用相同连续物理输入，
 不同方向与格数并非独立重复。此对照未修正原体素模型、力或力矩。
+
+### Fixed-site integration weights / 固定点积分权重
+
+`os_photonics.shell_weights.adjust` accepts grid-frame points_nm,
+volumes_nm3, radius_nm, degrees, power, cap and optional penalty.
+Use a reflection and permutation symmetric sphere rule. Points with
+identical sorted absolute unit coordinates rounded to 12 decimals
+share one factor between zero and cap. For u = x/R the moment target
+is the unit-ball integral of each monomial times max(0,2|u|−1)^power.
+The angular average follows the even double factorial formula. Expand
+(1+t)^(degree+2) after substituting t=2|u|−1 for the radial integral.
+Minimize the sum of squared relative residuals averaged over permutations
+before squaring, plus penalty² times the squared distance of the factors
+from unity. Inspect relative_residual over individual even monomials.
+Odd components assume symmetry. Zero weights can occur. Total volume
+and moments outside this family are unconstrained.
+
+Run `python -I tests/shell_weights.py` for tensor Gauss checks and
+`OPENBLAS_NUM_THREADS=1 python benchmarks/third_weights.py` for the
+same 36 synthetic inputs as third_mode. With cap 3, the results below
+count complex and power passes separately at 5% after reciprocal readout.
+
+| power / degrees | voxel fields, complex / power | continuous fields, complex / power |
+|---|---:|---:|
+| unchanged | 18 / 20 | 34 / 36 |
+| 1 / 6 | 18 / 22 | 32 / 36 |
+| 1 / 6,8 | 14 / 12 | 26 / 14 |
+| 3 / 6 | 18 / 24 | 28 / 20 |
+| 3 / 6,8 | 10 / 14 | 6 / 8 |
+
+用立方对称轨道调整读出体积，保持原求解场。六次矩最大相对残差
+1.34×10⁻¹²，仍不能纠正相位误差。正向 [001] 六格连续两阶场的
+复误差从 7.32% 增至三次斜坡六次矩的 11.22%。加入八次矩后，
+三次斜坡在六至八格均触及倍率上限，最大矩残差 3.83%。这些权重
+不能作为通用体积或吸热权重。原始、匹配、线性与直接三阶结果同上。
