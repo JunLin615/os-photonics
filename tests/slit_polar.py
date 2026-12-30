@@ -202,3 +202,18 @@ for mode in ("common","differential"):
             scan["pointing_deg" if mode=="common" else "differential_deg"] = .1
             lo,hi = infer(**scan)["conditional_N"]
             assert lo<=truth<=hi, (mode,direction,explicit,lo,truth,hi)
+
+from os_photonics.slit_polar import lobatto
+for count in (2,9,17,65):
+    grid = lobatto(count,11.,154.)
+    assert grid[0]==11 and grid[-1]==154 and len(grid)==count
+    assert all(x<y for x,y in zip(grid,grid[1:]))
+    for i,t in enumerate(grid):
+        x = (cos(radians(t))-cos(radians(154)))/(cos(radians(11))-cos(radians(154)))
+        assert abs(2*x-1-cos(i*pi/(count-1)))<1e-14
+for bad in [(1,0,180),(66,0,180),(4,0,181),(5,90,90),(3,0,1e-15)]:
+    try:
+        lobatto(*bad)
+    except (ValueError,ArithmeticError):
+        continue
+    raise AssertionError(bad)

@@ -2602,3 +2602,26 @@ already included this term.
 平坦狭缝和积分误差半径路径此前在传播观测误差时漏计指向项。两种路径
 若使用非零共用或独立指向误差，请重新计算。各阶增加阶数乘以弧度偏移界
 和响应质量界。解析偶极子覆盖从 0/8 改为 8/8，能量标定路径原已计入。
+
+### Reacquiring within a cap / 遮挡后重新布点
+
+Use `slit_polar.lobatto(count, first_deg, last_deg)` to place 2–65
+centers at Chebyshev extrema in the visible cosine interval. Reserve
+slit and pointing clearance in both endpoints. Reacquire at these
+centers and pass an explicit order. Run `python benchmarks/slit_polar_gaps.py --lobatto`.
+The [registered comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226835667)
+kept the endpoints, number of readings, error disks and detector indices.
+All 48 bounded results covered the independent reference and all sign
+counts were unchanged. Each cell gives the inverse norm and largest
+interval width in N across six synthetic spheres.
+
+| Order | Drop 0 | Drop 2 each | Drop 4 each |
+|---|---:|---:|---:|
+| 5 | 1.29, 8.29e-22 | 2.68, 1.67e-21 | 38.4, 1.22e-20 |
+| 8 | 1.28, 3.63e-23 | 9.65, 4.00e-22 | 390, 1.23e-20 |
+| 12 | 1.35, 5.78e-23 | 42.7, 3.00e-21 | unresolved |
+
+在可见极角余弦区间取切比雪夫极值点，端点预留缝宽和指向余量后重新采集。
+表内为逆范数和六个合成球的最大力区间宽度（N）。八阶重遮挡时逆范数
+从 1030 降至 390，轻遮挡时从 8.96 增至 9.65。各阶判号数均未改变，
+48 个有界结果覆盖独立参考，另六个仍因点数不足未决。
