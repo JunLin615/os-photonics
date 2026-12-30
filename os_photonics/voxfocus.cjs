@@ -52,7 +52,7 @@ function firstMoment(moments,k) {
 
 module.exports=input=>voxfocus(input)
 module.exports.solution=input=>voxfocus(input,true)
-function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,
+function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,inner_na=0,
   basis='x',charge=0,radial=6,azimuth=16,fields=false,matched=false,momentum=false,receiver},raw=false) {
   const {wavelength_nm:w,background_n:n=1}=device
   if (!(typeof source==='string'&&source.trim()&&positive(power_W)&&positive(w)&&positive(n)&&
@@ -64,13 +64,14 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,
     (device.task===undefined||device.task==='voxeliter')))
     throw Error('Expected a finite angular pupil, labeled power and undriven voxeliter device')
   const lambda=w/n,k=tau/lambda
-  function pupilField({na,basis,charge,focus_nm},full){
-    if(!(positive(na)&&na<=n&&['x','y','radial','azimuthal'].includes(basis)&&
+  function pupilField({na,inner_na=0,basis,charge,focus_nm},full){
+    if(!(positive(na)&&na<=n&&Number.isFinite(inner_na)&&inner_na>=0&&inner_na<na&&['x','y','radial','azimuthal'].includes(basis)&&
       Number.isInteger(charge)&&2*Math.abs(charge)+4<azimuth&&
       Array.isArray(focus_nm)&&focus_nm.length===3&&focus_nm.every(Number.isFinite)))
       throw Error("Invalid pupil or sampling")
     const cos=Math.sqrt(1-(na/n)**2)
-    const width=(na/n)**2/(1+cos),omega=tau*width
+    const top=Math.sqrt(1-(inner_na/n)**2)
+    const width=((na-inner_na)/n)*(na/n+inner_na/n)/(top+cos),omega=tau*width
     if (!(width>1e-12)) throw Error('Unresolved solid angle')
     const points=[]
     function zone(a,b,name) {
@@ -93,8 +94,8 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,
         }
       }
     }
-    zone(cos,1,'cone')
-    if(full){zone(0,cos,'outer');zone(-1,0,'back')}
+    zone(cos,top,'cone')
+    if(full){zone(top,1,'central');zone(0,cos,'outer');zone(-1,0,'back')}
     const pupil=points.filter(p=>p.name==='cone')
     const incident_norm=pupil.reduce((s,p)=>s+p.weight_sr*intensity(p.A),0)
     // Keep the discrete incident power fixed as angular nodes change.
@@ -106,11 +107,11 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,
     }
     return {points,drive,omega,incident_norm}
   }
-  const {points,drive,omega,incident_norm}=pupilField({na,basis,charge,focus_nm},true)
+  const {points,drive,omega,incident_norm}=pupilField({na,inner_na,basis,charge,focus_nm},true)
   let port,probe
   if(receiver!==undefined){
     if(!receiver||typeof receiver.source!=='string'||!receiver.source.trim()||
-       !Object.keys(receiver).every(key=>['source','focus_nm','na','charge','basis','scan'].includes(key)))
+       !Object.keys(receiver).every(key=>['source','focus_nm','na','inner_na','charge','basis','scan'].includes(key)))
       throw Error("Use labeled receiver pupil with shared angular sampling")
     port={focus_nm:[0,0,0],charge:0,...receiver}
     probe=pupilField(port,false)
@@ -123,7 +124,7 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,
   if(!out.moments) return raw?{out}:out
   const {moments,extinction_nm2,absorption_nm2,scattering_nm2,balance_error_nm2,...rest}=out
   const fraction=power_W/(lambda*lambda)
-  const angular=[],power={cone:0,outer:0,back:0}
+  const angular=[],power={central:0,cone:0,outer:0,back:0}
   const removed=[0,0,0],angularFirst=[0,0,0]
   let scatter=0
   for(const {u,A,weight_sr,name} of points) {
@@ -146,11 +147,11 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,
     if(fields) angular.push({direction:u,incident:A,outgoing:field,weight_sr,watts})
   }
   const absorbed_W=absorption_nm2*fraction,scattered_W=scattering_nm2*fraction
-  const transmitted_W=power.cone+power.outer,reflected_W=power.back
+  const transmitted_W=power.cone+power.central+power.outer,reflected_W=power.back
   const reference_W_m2=fraction*1e18
   const result={...rest,source,power_W,reference_W_m2,solid_angle_sr:omega,incident_norm_error:incident_norm-1,
     incident_origin:drive([0,0,0]),absorbed_W,scattered_W,extinction_W:extinction_nm2*fraction,
-    transmitted_W,reflected_W,collected_W:power.cone,
+    transmitted_W,reflected_W,collected_W:power.cone,central_W:power.central,inner_na,
     balance_error_W:power_W-absorbed_W-transmitted_W-reflected_W,
     source_balance_error_W:balance_error_nm2*fraction,scattering_grid_change_W:scatter-scattered_W,
     cells:moments.map(({ijk,center_nm,absorption_nm2,exciting,moment_nm3})=>({ijk,center_nm,
