@@ -29,8 +29,8 @@ function axpy(y,[a,b],x) {
 }
 
 // Complex symmetric five-point stencil, stored as diagonal and two upper bands.
-// The same off-diagonals form the incomplete LDL^T preconditioner with zero fill.
-function stencil(nx,nz,margin,pml,strength,k2,edges,face) {
+// The incomplete LDL^T factor can retain one extra band without changing apply().
+function stencil(nx,nz,margin,pml,strength,k2,edges,face,fill) {
   const stride=2*nx, n=stride*nz;
   const vector=()=>new Float64Array(n);
   const diag=vector(), right=vector(), down=vector();
@@ -87,22 +87,36 @@ function stencil(nx,nz,margin,pml,strength,k2,edges,face) {
     }
   }
 
-  const inverse=vector();
+  const inverse=vector(),cross=fill?vector():null;
+  const side=fill?right.slice():right,vertical=down;
+  const bands=fill?[[side,2],[cross,stride-2],[vertical,stride]]:[[right,2],[down,stride]];
   for (let i=0;i<n;i+=2) {
     let pivot=at(diag,i);
-    for (const [band,j] of [[right,i-2],[down,i-stride]]) if (j>=0) {
+    for (const [band,offset] of bands) if(i>=offset) {
+      const j=i-offset;
       const v=at(band,j);
       pivot=sub(pivot,mul(mul(v,v),at(inverse,j)));
     }
     if (!(Math.hypot(...pivot)>1e-13)) return {apply,vector,stride};
     put(inverse,i,div([1,0],pivot));
+    if(fill&&i+stride<n) {
+      // Eliminate i. Keep R-D (stride-2) and C-D (2), drop R-C.
+      const scaled=mul(at(vertical,i),at(inverse,i));
+      put(cross,i+2,sub(at(cross,i+2),mul(at(side,i),scaled)));
+      put(side,i+stride-2,sub(at(side,i+stride-2),mul(at(cross,i),scaled)));
+    }
   }
   function precondition(x,y) {
     for (let i=0;i<n;i+=2) {
       let a=x[i],b=x[i+1];
       if (i>0) {
-        a-=right[i-2]*y[i-2]-right[i-1]*y[i-1];
-        b-=right[i-2]*y[i-1]+right[i-1]*y[i-2];
+        a-=side[i-2]*y[i-2]-side[i-1]*y[i-1];
+        b-=side[i-2]*y[i-1]+side[i-1]*y[i-2];
+      }
+      if (cross&&i>=stride-2) {
+        const j=i-stride+2;
+        a-=cross[j]*y[j]-cross[j+1]*y[j+1];
+        b-=cross[j]*y[j+1]+cross[j+1]*y[j];
       }
       if (i>=stride) {
         const j=i-stride;
@@ -115,8 +129,13 @@ function stencil(nx,nz,margin,pml,strength,k2,edges,face) {
     for (let i=n-2;i>=0;i-=2) {
       let a=0,b=0;
       if (i+2<n) {
-        a+=right[i]*y[i+2]-right[i+1]*y[i+3];
-        b+=right[i]*y[i+3]+right[i+1]*y[i+2];
+        a+=side[i]*y[i+2]-side[i+1]*y[i+3];
+        b+=side[i]*y[i+3]+side[i+1]*y[i+2];
+      }
+      if (cross&&i+stride-2<n) {
+        const j=i+stride-2;
+        a+=cross[i]*y[j]-cross[i+1]*y[j+1];
+        b+=cross[i]*y[j+1]+cross[i+1]*y[j];
       }
       if (i+stride<n) {
         const j=i+stride;
@@ -297,7 +316,7 @@ module.exports.normalLattice=(input,readout)=>open2d(input,readout);
 module.exports.angular=(input,beam)=>open2d(input,null,beam);
 function open2d({wavelength_nm,pitch_nm:h,disk,indices,background_n:nb=1,
     angle_deg=0,polarization="TE",directions=128,padding_cells:pad=6,pml_cells:pml=12,
-    substrate_n:ns,gap_nm=0,absorption,pml_strength=3,rtol=1e-8,max_iterations=500},readout,beam) {
+    extra_fill=false,substrate_n:ns,gap_nm=0,absorption,pml_strength=3,rtol=1e-8,max_iterations=500},readout,beam) {
   if (absorption!==undefined && (typeof absorption?.source!=="string" ||
       !absorption.source.trim() || !positive(absorption.incident_W_m2) ||
       !positive(absorption.length_y_m) || !Array.isArray(absorption.center_m) ||
@@ -314,6 +333,7 @@ function open2d({wavelength_nm,pitch_nm:h,disk,indices,background_n:nb=1,
   const geometry=disk===undefined?null:diskGeometry(disk,h);
   if (geometry) indices=geometry.indices;
   const width=indices?.[0]?.length, height=indices?.length, margin=pad+pml;
+  if(typeof extra_fill!=='boolean')throw Error('Invalid extra_fill');
   const supported=ns!==undefined,gap=Math.round(gap_nm/h);
   if(!Number.isFinite(gap_nm)||gap_nm<0||!Number.isSafeInteger(gap)||Math.abs(gap_nm/h-gap)>1e-9||
      (!supported&&gap_nm!==0)||(supported&&(!positive(ns)||ns<nb||Math.abs(angle_deg)>=90||
@@ -390,7 +410,7 @@ function open2d({wavelength_nm,pitch_nm:h,disk,indices,background_n:nb=1,
     const cell=cells[z]?.[x];
     if(!tm&&plate&&!cell)return [background[0]*plate.index(z),0];
     return !tm&&cell?[background[0]+cell.V[0],cell.V[1]]:background;
-  },edges,tm&&plate?plate.face:null);
+  },edges,tm&&plate?plate.face:null,extra_fill);
   const rhs=system.vector(), list=box.flat();
   function incident(c,deg) {
     const a=deg*tau/360;
@@ -408,7 +428,7 @@ function open2d({wavelength_nm,pitch_nm:h,disk,indices,background_n:nb=1,
     }
   }
   const {x,...iteration}=solve(system,rhs,rtol,max_iterations);
-  const diagnostics={polarization,...iteration,rtol,max_iterations,grid_zx:[nz,nx],padding_cells:pad,
+  const diagnostics={polarization,extra_fill,...iteration,rtol,max_iterations,grid_zx:[nz,nx],padding_cells:pad,
     pml_cells:pml,pml_strength,pml_width_wavelengths:pml*step/tau,
     padding_wavelengths:pad*step/tau,min_cells_per_wavelength:wavelength_nm/(maxIndex*h)};
   if (geometry) {
