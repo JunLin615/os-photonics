@@ -862,3 +862,53 @@ The bound itself receives no generating offset.
 保持四个投影权重，±0.01° 预算下两组新合成振幅均能限制指定均匀球族
 的力方向，且另有相容见证。±0.1° 预算下标称读数仍未决。未包含相对
 光强漂移或实测标定。
+
+### Count a preselected projection / 固定投影的光子计数
+
+```sh
+python -m os_photonics --python-example slit_counts | python -m os_photonics.slit_counts
+OPENBLAS_NUM_THREADS=1 python benchmarks/slit_counts.py
+```
+
+Use `os_photonics.slit_counts.infer(**request)` with the same input.
+Replace observed on every weighted row with frame. For dimensionless
+signal y and known positive real reference R, give four [plus,minus]
+counts in order 0, π/2, π, 3π/2. Means must be
+N |y ± R exp(iθ)|²/2 + dark± with N=events_per_unit, a known conversion
+for each equal-duration frame. Require independent Poisson counts,
+unsaturated linear detection (0–10¹⁵ events per port), stationary signal,
+equal known conversion on both ports, exact phase steps and constant dark
+means. Opposite-step differences of port differences divided by 4RN
+estimate real and imaginary parts. Constant unequal dark means cancel.
+
+For counts alone call project with source, channels (each frame plus
+its weight), alpha, stationary and independent_poisson. Normalize complex
+weights by the sum of their moduli. The projected statistic is the real
+part of the sum of products without conjugation. Choose all weights,
+frames and exposures before observation. For m channels, invert the
+one-sided Poisson Chernoff bound on each total count with risk α/(2m).
+If U is that upper mean, each quadrature uses expected count at most
+U/2 because two-port sums have equal means across steps. Sum
+|w/(4RN)|² U/2 to obtain V. Let b be the maximum absolute single-event
+coefficient. For t = log(4/α) use radius √(2Vt)+bt/3. The centered
+Poisson sum has log MGF at most λ²Vtrue/[2(1−|λ|b/3)] by the exponential
+series. Combine its two tails at the true variance with the variance
+upper bounds by a union bound. No independence between estimates and
+variance bounds is needed. Only the single projection receives this
+confidence statement. The amplitudes are point estimates. No coverage
+conditional on reaching a sign decision is claimed.
+
+[Fixed synthetic trials](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8223419149).
+The three exposures share family risk 0.05 within each of two experiments.
+At N=10⁹ both signs remain unresolved. At 10¹¹ and 10¹² both experiments
+give negative upper forces, with all six projected intervals covering
+their generated targets. The second experiment uses seed 9031066 and
++0.005° common illumination offset with ±0.01° allowed. Use --export to
+regenerate the installed first experiment at 10¹². These idealized totals
+are synthetic and imply no equipment capability.
+
+四步参考相移双端计数，臂间偏置稳定时两端不同暗均值可消去。误差只覆盖
+预先选定的一个实投影，不能把返回的各复数当作同时置信区间。两组各三档
+合成抽样分别分配 0.05 风险，每单位功率 10⁹ 事件时均未决，10¹¹ 和
+10¹² 两档均判负。反向光的共用相位零偏与干涉参考相移误差不同，此处
+假设后者为零。

@@ -17,6 +17,7 @@ def _records():
     force = json.loads(resources.files("os_photonics").joinpath(
         "slit_force_example.json").read_text(encoding="utf8"))
     return {
+        "slit_counts": ("infer","radialsphere",_counts_example(force["study"])),
         "slit_direction": ("interval","radialsphere",_direction_example(force["study"])),
         "slit_force": ("assess","radialsphere",force),
         "slit_pairs": ("directions","radialsphere",dict(
@@ -97,7 +98,7 @@ def guide(name=None):
     """List entry points or read one bundled guide and a synthetic input."""
     records = _records()
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
-                        requires_node=key in ("standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction")) for key,(fn,file,_) in records.items()}
+                        requires_node=key in ("standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts")) for key,(fn,file,_) in records.items()}
     if name is None:
         return catalog
     if not isinstance(name,str) or name not in catalog:
@@ -199,3 +200,18 @@ def _direction_example(study):
     return dict(study=dict(study,readings=rows,correlated=True,
                            offset_links={row["group"]:"common" for row in rows}),
                 counter=[0,1],irradiance_W_m2=1000)
+
+
+def _counts_example(study):
+    # Fixed 10^12 counts-per-unit trial from benchmarks/slit_counts.py --export.
+    q = _direction_example(study)
+    counts = [
+        [[4667200843748, 459766507055], [2276710125578, 2850257077798], [459764204411, 4667196260596], [2850254668138, 2276710371807]],
+        [[2085109645687, 2145121540181], [1155934680166, 3074302639842], [2145122229568, 2085109729381], [3074297683290, 1155932774858]],
+        [[2276712112581, 2850253880909], [459765387448, 4667197349495], [2850257545759, 2276708849326], [4667202031960, 459766930388]],
+        [[3074299218228, 1155935161928], [2085109148201, 2145119752227], [1155934975886, 3074298186010], [2145123045148, 2085110282909]],
+    ]
+    for row,y in zip(q["study"]["readings"],counts):
+        del row["observed"]
+        row["frame"] = dict(reference=2,events_per_unit=10**12,counts=y,saturated=False)
+    return dict(q,alpha=.05/3,stationary=True,independent_poisson=True,common_phase_deg=0)
