@@ -18,7 +18,7 @@ def flux(points, density, weights, degree, count):
     return radiation(transform, count)
 
 
-def radiation(transform, count, background=None, offset=None):
+def radiation(transform, count, background=None, offset=None, added=None):
     """Beam frame, columns in triples, +i counter and positive lab spin."""
     u, w = np.polynomial.legendre.leggauss(count)
     phi = np.arange(2*count+1)*2*PI/(2*count+1)
@@ -37,6 +37,8 @@ def radiation(transform, count, background=None, offset=None):
         s = np.array([[complex(*v["S2"]), 1j*complex(*v["S1"])]
                       for v in background["angular"]])
         f += (1j/K/np.sqrt(2))*np.exp(1j*a[:, :, None, None])*s[:, None, None, :]
+    if added is not None:
+        f += added
     if offset is not None:
         f *= np.exp(-1j*K*(rays[:, :, :2]@offset))[:, :, None, None]
     modes = np.fft.fftshift(np.fft.fft(f, axis=1), axes=1)/len(phi)

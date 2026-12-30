@@ -80,3 +80,37 @@ Inspect independent refinements and balance for your own profile.
 功率及远场复振幅。上例非入射阶约为 9.867e−17 W。三次扰动为
 1.798e−18 W。六组合成加密对照通过，四个角模的一阶导数另用互易体积分核对。
 迭代停止不能替代角向、径向和多极阶数加密，也不构成实测验证。
+
+### Comparing voxel estimates / 体素对照
+
+Run `OPENBLAS_NUM_THREADS=1 python benchmarks/angular_shell.py` after
+installation. [Fixed cases](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8224809570).
+The input material is defined in the beam frame and rotated with it.
+The voxel row uses all four interaction corrections, matched subtracts
+the uniform voxel amplitude and restores the homogeneous Mie amplitude.
+Linear adds only the two first-order angular channels to the homogeneous
+Mie field. Remainder adds the nonlinear part of the voxel amplitude to
+linear, following the [radial comparison](graded_spatial.md). The new
+harmonics have vanishing first-order co-polar extinction by azimuthal
+orthogonality. For the control slope use the independent reciprocal
+product with the same radial envelope, without sampling the nonlinear
+vector-shell result. No tilt or radial amplitude was fitted.
+
+Read each JSON line in keys order. The mode arrays cover −20 to 20.
+The total absolute modal discrepancy includes m=1. The relative modal
+discrepancy excludes it and divides by nonincident power. Both must pass,
+including when the latter power is below the absolute cap. The local heat
+field is null for the two hybrid slope models.
+
+All 24 comparisons resolved. Joint passes for j=1 and j=3 respectively
+were voxel 0/12 and 0/12, matched 7/12 and 4/12, linear 0/12 and 12/12,
+remainder 12/12 and 6/12. The six remainder misses were all j=3 at six
+cells, plus seven cells on [125]. Relative nonincident errors passed, but
+the total modal L1 reached 1.245e−17 W. Adding an approximate nonlinear
+response can worsen the estimate.
+
+保持波束坐标系内的扰动不变，比较两种旋转、三个格数和正负扰动。
+一次与三次角向扰动分别联合通过：原体素 0/12、0/12，均匀背景差分
+7/12、4/12，只用连续一阶项 0/12、12/12，加回体素余项 12/12、6/12。
+后者的六个失败都在三次扰动，非目标阶相对误差达标，但含入射阶的
+逐模误差和超限。不能根据留出结果事后切换算法计分。
