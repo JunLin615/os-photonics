@@ -48,3 +48,39 @@ def bracket(*, left_N, right_N, half_width, curvature_N, minimum_N):
     monotone = abs(slope) > variation
     return dict(strong=strong, opposite=opposite, monotone=monotone,
                 unique=opposite and monotone, slope_N=slope, variation_N=variation)
+
+
+def cubic(*, outer, inner, half_width, disk, analytic_force_N, minimum_N):
+    """Cauchy derivative bound on a real segment from two symmetric pairs.
+
+    Use Arb balls in negative, positive order at ±half_width and
+    ±half_width/2 respectively. The analytic cap must cover the full
+    complex disk around the common center. variation_N encloses the
+    computed bound, so use its upper endpoint for a scalar cap.
+    """
+    h, r, M = half_width, disk, analytic_force_N
+    if not (0 < h < r and M >= 0 and minimum_N >= 0 and
+            len(outer) == len(inner) == 2 and all(v.is_finite() for v in
+            (h, r, M, minimum_N, *outer, *inner))):
+        raise ValueError("expected two signed pairs and a larger analytic disk")
+
+    def parts(pair, ratio):
+        remainder = M*ratio**4/(1-ratio)
+        left, right = [x+arb(0, remainder) for x in pair]
+        return (right-left)/2, (right+left)/2
+
+    q = h/r
+    odd, even = parts(outer, q)
+    half_odd, half_even = parts(inner, q/2)
+    # Scaled coefficients in t=(d-center)/h.
+    a1 = (8*half_odd-odd)/3
+    a2 = 4*(even-half_even)/3
+    a3 = 4*(odd-2*half_odd)/3
+    derivative_tail = M*q**4*(4-3*q)/(1-q)**2
+    variation = 2*abs(a2)+3*abs(a3)+derivative_tail
+    monotone = abs(a1) > variation
+    strong = all(abs(x) > minimum_N for x in (*outer, *inner))
+    opposite = strong and outer[0]*outer[1] < 0
+    return dict(strong=strong, opposite=opposite, monotone=monotone,
+                unique=opposite and monotone, center_slope_N=a1/h,
+                variation_N=variation/h, derivative_tail_N=derivative_tail/h)

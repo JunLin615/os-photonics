@@ -830,3 +830,32 @@ Additional zeros outside the certified brackets have not been excluded.
 实梯度力的二阶导数界。对五个半径，半宽 1e−6 虽有反号但割线无法
 证唯一。缩至 1e−8 和 1e−9 后各五个区间都能判局部唯一。仅对
 指定连续球模型成立，不能转为试验精度或一般体素误差界。
+
+### Two nested secants / 双尺度割线
+
+Run `python -I benchmarks/gradient_secant.py --cubic < zeros.jsonl`.
+Use D=0.005 and the same disk radius. Pass pairs in increasing
+gradient order to `os_photonics.force_curvature.cubic`. The outer
+pair spans ±h, the inner pair ±h/2. Bound the cubic Taylor polynomial
+at each of the four points by enlarging the force ball by M u⁴/(1−u)
+where u is distance from the center divided by r. Solve for the odd
+terms using half-differences and for the quadratic term using averages.
+
+Write the polynomial as Σ aⱼ tʲ with t the offset divided by h.
+The omitted terms in the t derivative are bounded by
+M q⁴(4−3q)/(1−q)² for q=h/r. If |a₁| exceeds this plus
+2|a₂|+3|a₃|, the derivative keeps its sign. The reported derivative
+bounds divide by h. Use the upper endpoint of variation_N as a cap.
+
+[Registered checks](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8232374084)
+require both ODE orders at all four points to overlap and clear
+the weak force floor. The output stores outer then inner pairs.
+
+All 60 paired evaluations pass these checks. The five local roots
+are unique for h=1e−6 and h=1e−4 by this criterion. At h=0.001 all
+five still have opposite endpoint signs but the derivative test is
+inconclusive. The original single-secant failures remain recorded.
+
+利用内外两对取值，先以解析余项包住三次多项式值，再控制导数。
+半宽 1e−6 和 1e−4 时五组均可证局部唯一。半宽 .001 时五组都
+仅证存在，三次界不能排除额外零点。
