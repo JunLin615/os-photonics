@@ -164,6 +164,10 @@ includes a standalone Python reader for fixed receiver settings.
 
 For forces and moments, choose the appropriate input.
 
+* [Opposite forces under the same synthetic observations](docs/radialsphere.md#same-observations-opposite-force--相同观测下的反向力).
+  Run `python -m os_photonics --python-example slit_force | python -m os_photonics.slit_force`.
+  相同振幅和力读数允许两个径向模型给出反向力。
+
 * `python examples/sphere_momentum.py` compares [finite-cell models](docs/shellgrid.md)
   with a sphere. A coarse model can predict the wrong force direction
   despite power balance. [Internal field samples](docs/mie.md) separate
