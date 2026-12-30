@@ -4275,3 +4275,42 @@ screen and its failures are unchanged.
 峰值约 319.830 K。含 200 mW 对照共 45 项网格差达标，其余
 八次拒绝都有越界点。不能由中途拒绝排除另一解法存在温区内解。
 原筛查及其失败不变。
+
+### Necessary ranges for a discrete periodic solution / 离散周期解必要条件
+
+[Protocol](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8232264770).
+Run `python -I examples/guided_orbit_box.py` and
+`python -I tests/guided_orbit_box.py`. The function
+`guided_orbit_box.orbit_box` begins with every sampled temperature
+independently in the full material range. Let H denote the dense
+map from sampled dissipation to sampled rise, using the inverse
+Fourier transform of the retained thermal transfer. At box center c
+evaluate the optical source q and derivative J. Bound derivative
+variation D on the box as in the phase calculation, with fixed
+incident power at each phase. For componentwise radius r, the
+image has center bath + H q(c) and radius bounded by
+
+    (|H J| + |H| D) r.
+
+Products precede the first absolute value. Intersect with the current
+box since a fixed point must belong to both. No optical calculation
+uses a rejected update. Storage for H grows quadratically with
+the number of phase and depth pairs. A gap above `guard_K` returns
+`excluded` with a node and two intervals. This calculation assumes
+exact arithmetic. A small gap, failed inverse bound or surviving
+intersection is unresolved.
+
+All eight previous rejections separate within seven rounds at a
+1e−6 K guard. At 600 mW and 60% modulation the fine-grid gaps
+are 2.25825, 0.67583 and 0.19130 K in increasing frequency order.
+At ratio 1.75 and 50% modulation the fine gap is 0.01506 K. These
+are incompatibilities of the discrete equations. All ten converged
+comparison arrays remain inside the retained boxes within 1e−7 K.
+The final intersections there develop gaps near 6e−14 K and remain
+unresolved. No floating-point enclosure, continuous-depth exclusion
+or claim about temperatures of a physical film follows.
+
+从每个节点完整温区出发，光热雅可比变化界给出映射包络，逐次求交。
+原八项拒绝的离散固定点必要区间均在七轮内分离，最小间隙约
+0.01506 K。十项收敛对照均在 1e−7 K 内覆盖，末轮约 6e−14 K
+间隙不能据以排除。未计浮点误差，不能推到连续方程或实物超温。
