@@ -59,8 +59,10 @@ def full_bands(*, coating, mechanics, samples, orders, probes, **settings):
         fixed = dict(cycle=dict(cosine_K=read("temperature_K").transpose(0, 2, 1), support_W=read("support_W")),
                      temperature_error_K=read("temperature_tail_K").transpose(0, 2, 1),
                      support_mode_error_W=read("support_tail_W"))
+        projected = 2*test["temperature_scale_K"]/(3*np.pi*m**3)
         result = _read(fixed, settings, coating, mechanics, samples, orders, probe["midpoints"],
-                       probe["strips"], feedback+peak_tail, feedback+rms_tail, source_motion+tail_motion)
+                       probe["strips"], feedback+peak_tail, feedback+rms_tail, source_motion+tail_motion,
+                       signed_tail=(rms_tail, projected))
         result.update(source_K=feedback, spatial_rms_K=rms_tail, spatial_peak_K=peak_tail,
                       source_motion=source_motion, spatial_motion=tail_motion)
         rows.append(result)

@@ -27,3 +27,7 @@ if __name__ == "__main__":
             margin = error+v["common"]["error"][:, None, None]
             print("common passes", (delta+margin <= limit).sum(axis=2),
                   "excluded", (delta-margin > limit).sum(axis=2), flush=True)
+            for name, alternative in v["local_alternatives"].items():
+                margin = alternative+v["common_alternatives"][name]
+                print(name, alternative, "passes", (alternative[:, None, None] <= limit).sum(axis=2),
+                      "excluded", (delta-margin[:, None, None] > limit).sum(axis=2), flush=True)
