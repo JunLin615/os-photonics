@@ -380,7 +380,7 @@ the full allowed fk/C minus one and the fitted amplitude must bound
 p/k. For this study the steady reading already constrains p/k.
 Each returned index points back to an input box.
 
-The six nodes 1, k, C, p, C/f and C tau/f encode each constraint
+The nodes 1, k, C, p, C/f, C tau/f and C/forecast_clock encode each constraint
 as a bound on a ratio. Multiply bounds along paths and take minima.
 A cycle below one excludes a box. Otherwise the closed distances to
 any fixed node give feasible node values after normalizing by the
@@ -393,3 +393,31 @@ unattainable. Training, mode sums and forecasts remain floating point.
 逐框收紧共同速率、独立速率和幅度。坐标投影不能随意组合成见证。
 合成对照中 Q 留出与训练共钟，P 全部独立计时。两者使用同一
 固定空间分布、同一材料和功率。未达整区间预算时仍记未决。
+
+Pass an optional material object to clock_report to predict with a
+separate time base. For example, after installation run
+
+```python
+from os_photonics.utilities import guide
+from os_photonics.clock_report import solve
+case = guide("clock_report")["example"]
+bounds = dict(conductivity=[.999, 1.001], capacity=[.999, 1.001],
+              power=[.995, 1.005], clock=[.995, 1.005],
+              lifetime=[.999, 1.001], decay=[.999, 1.001],
+              forecast_clock=[1.002, 1.003])
+result = solve(**case, material=bounds, include_boxes=True)
+print(result["status"], result["prediction_K"])
+```
+
+The same material object works in JSON. The independent forecast_clock
+defaults to [1,1] and scales every forecast time. A known shared clock
+requires the original common-clock mode with no material object.
+Radius and multiplier are additional hard priors on the effective
+training offset and amplitude. With include_boxes, projections reports
+the remaining boxes after intersection. External offsets of magnitude
+one or more are unsupported. No inner witness is sought in this mode.
+A budget result can still contain loose forecast bounds.
+
+安装版可传 material 对象，独立预测时钟默认精确，倍率作用于所有预测
+时间。训练半径与幅度仍是硬约束。外框保留不代表已找到联合可行解。
+若两个时钟实际共用，不能靠填写相同的范围来表达这种相关性。
