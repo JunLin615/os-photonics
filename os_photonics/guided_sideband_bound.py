@@ -39,7 +39,8 @@ def _tail(thermal, frequency_Hz, E_Pa, nu, density_kg_m3, mass_per_s, alpha_per_
 
 
 def sideband_bound(*, thermal, power_W, frequency_Hz, bath_K, pump, incident_W, peak_W,
-                   phases, radius_K, subdivisions, coating, mechanics, samples, strip, orders):
+                   phases, radius_K, subdivisions, coating, mechanics, samples, strip, orders,
+                   pump_strip=None):
     """Bound complex Fourier errors of a local full-face periodic solution.
 
     orders gives signed integer field orders, samples the probe DFT size,
@@ -55,7 +56,7 @@ def sideband_bound(*, thermal, power_W, frequency_Hz, bath_K, pump, incident_W, 
     shared = dict(thermal=thermal, power_W=power_W, frequency_Hz=frequency_Hz,
                   bath_K=bath_K, subdivisions=subdivisions)
     test = feedback_bound(**shared, pump=pump, incident_W=incident_W, peak_W=peak_W,
-                          phases=phases, radius_K=radius_K)
+                          phases=phases, radius_K=radius_K, pump_strip=pump_strip)
     if test["status"] != "local":
         return dict(status="unresolved_feedback", feedback=test)
     r = replay(**shared, phases=samples, coating=coating, **mechanics)

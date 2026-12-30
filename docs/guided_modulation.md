@@ -1989,3 +1989,33 @@ solution here. Excludes rounding, spatial errors and material uncertainty.
 合成算例在 256、512 点各阶混叠均通过 18/18，热光、运动、总界各自对
 一阶通过 18/18、二阶 0/18。此处二阶未决，600 mW 原三项未决。不含
 舍入、空间误差和材料不确定度。
+
+### Spectral pump defect / 频谱泵浦残差
+
+Set `pump_strip` in either bound function to a positive phase half-width
+u to replace the local derivative **defect** estimate. Retain the
+interval derivative test for feedback gain. Continue conjugated fields
+as f*(z) = conjugate(f(conjugate(z))) and real flux as (EH* + E*H)/2.
+Disks about DC have conjugate centers and equal radii for these two
+terms, so taking the real center and keeping the whole radius encloses
+the complex continuation. Failure to exclude a zero in the incident
+flux denominator leaves the test unresolved.
+
+With extended layer power bounded by M, add the absolute sum of the
+N-sample defect DFT to 4M exp(−ceil(N/2)u)/(1−exp(−u)). This counts
+the omitted positive and negative frequencies twice, once for the
+true tail and once for aliasing. The prescribed source has degree
+strictly below N/2. No extrapolated optical data are required.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227085130).
+Run `python examples/guided_sideband_bound.py --pump-strip` with
+the same installed tests. At u = 0.1, N = 512 and 1024 with 512 probe
+samples, each bound meets the same gate on 18/18 first and 18/18 second
+sidebands. The earlier 0/18 second-order result applies to the original
+estimate. As before, these are model bounds excluding floating-point
+and spatial errors. Three 600 mW drives remain unresolved.
+
+以解析共轭反射延拓实通量，泵浦功率误差取残差离散傅里叶系数绝对和，
+加两倍双侧遗漏尾界，分别覆盖遗漏本身和混叠。回路增益仍按相位区间
+约束。半宽 0.1、泵浦 512 和 1024 点、探针 512 点，各项界一二阶均
+通过 18/18。原方法二阶 0/18、600 mW 三项未决保留。仍不含浮点和空间误差。

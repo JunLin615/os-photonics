@@ -5,7 +5,7 @@ from os_photonics.guided_sideband_bound import sideband_bound
 from guided_feedback import DATA, case, MECH
 
 
-def study():
+def study(analytic=False):
     probe = dict(DATA["coating"], valid_K=[300., 320.],
                  layers=[dict(DATA["coating"]["layers"][0], expansion_per_K=0.)])
     for power in (.2, .6):
@@ -19,11 +19,12 @@ def study():
                 if result["status"] != "computed":
                     continue
                 pair = []
-                for n in (256, 512):
+                for n in ((512, 1024) if analytic else (256, 512)):
                     r = sideband_bound(thermal=spec["thermal"], power_W=result["power_W"],
                                        frequency_Hz=hz, bath_K=300., pump=spec["pump"],
                                        incident_W=power, peak_W=power*amplitude,
-                                       subdivisions=4, phases=1024, radius_K=.01, samples=n,
+                                       subdivisions=4, phases=n if analytic else 1024, radius_K=.01,
+                                       samples=512 if analytic else n, pump_strip=.1 if analytic else None,
                                        coating=probe, mechanics=MECH, strip=.1, orders=[1, -1, 2, -2])
                     print(n, r["status"])
                     if r["status"] != "bounded":
@@ -38,4 +39,7 @@ def study():
 
 
 if __name__ == "__main__":
-    print("counts", np.array(list(study())).sum(axis=(0, 4)))
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--pump-strip", action="store_true")
+    print("counts", np.array(list(study(parser.parse_args().pump_strip))).sum(axis=(0, 4)))
