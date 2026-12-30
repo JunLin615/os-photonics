@@ -539,3 +539,89 @@ outgoing_W_m 为进入连接前的组件出射功率，均为上下界。link_lo
 双向出射功率之和乘功率亏损率区间给出连接损耗界。误差圆盘可能允许增益，
 此时负下界不能证明有增益；忽略相关性也可能使损耗上界超过总输入。未分配
 空间热源。
+
+## Coherent output pair / 双通道相干读出
+
+```js
+const circuit=require('./os_photonics/circuit.cjs');
+const z=[0,0],o=[1,0],u=Math.SQRT1_2,t=[u,0],c=[0,u];
+const mirror=[[[.6,0],[0,.8]],[[0,.8],[.6,0]]];
+const splitter=[[z,z,t,c],[z,z,c,t],[t,c,z,z],[c,t,z,z]];
+const readout={source:'synthetic matched analyzer',channels:['X','Y'],
+  reference_planes_nm:[3,3],mode:[t,c]};
+const input={wavelength_nm:1000,readout,components:[
+  {source:'front',channels:['L','a'],reference_planes_nm:[0,0],S:mirror},
+  {source:'rear',channels:['b','d'],reference_planes_nm:[1,1],S:mirror},
+  {source:'splitter',channels:['e','idle','X','Y'],reference_planes_nm:[2,2,3,3],S:splitter}],
+  links:[{source:'calibrated gap',channels:['a','b'],through_table:{
+    kind:'synthetic',bound_source:'constant transfer',curvature_per_THz2:0,
+    samples:[900,1100].map(wavelength_nm=>({wavelength_nm,through:[.9,0],absolute_error:.03}))}},
+    {source:'splice',channels:['d','e'],through:o}]};
+for (const theta of [0,.6]) {
+  const mode=[t,[-u*Math.sin(theta),u*Math.cos(theta)]];
+  const r=circuit({...input,readout:{...readout,mode}});
+  console.log(r.readout.rejected.range_W_m,r.link_losses_W_m[0]);
+}
+```
+
+Use readout for an ideal, nonreflecting two-mode analyzer downstream
+of the solved circuit. Supply two distinct **external** channels, their
+reference_planes_nm in that order, source identifying calibration and
+phase convention, and a unit complex mode [u,v] in that power basis.
+The two waves must be coherently accessible. For a polarization analyzer
+use two orthogonal polarizations of the same spatial mode. Explicitly
+model any combining optics, loss or feedback not contained in this
+ideal basis change. The solver checks labels and coordinates but cannot
+check physical overlap. An unmeasured relative phase cannot be assumed.
+
+For outgoing amplitudes X,Y the selected wave is u*X + v*Y, the rejected
+wave −vX + uY. The two powers sum to the outgoing power of this pair.
+Each response is a complex row in external incident order. nominal
+contains the amplitude for a coherent drive and value_W_m for either
+drive type. With incident_coherence use the prior second moment and
+entry errors. Monitor conditioning is separate and does not narrow
+these readouts. Keep the same phase calibration when reusing a row.
+
+Check circuit status first, then selected.status and rejected.status.
+range_W_m on each projection includes spectral link errors if supplied.
+A failed feedback bound gives unresolved with null range. For analyzer
+row w on the external outputs compute w T_EI A⁻¹ **before** taking
+absolute values. Multiply the magnitude of each entry j by the link
+radius and the upper outgoing amplitude at its mate, then sum to bound
+the amplitude perturbation. Widen nominal magnitude or RMS bounds by
+this amount and square. This retains cancellation of common transfer
+errors that independent bounds on X and Y would lose. It does not
+include uncertainty of w or other component matrices. Independent
+extrema of selected and rejected may not occur together.
+
+The synthetic cavity above has equal mirrors with reflection 0.6 and
+transmission 0.8i. For real spacer transfer g, geometric summation gives
+T = −0.64g/(1−0.36g²), R = 0.6−0.384g²/(1−0.36g²). With 1 W/m input
+at L, g=0.9 gives 0.661132 W/m total pair power, 0.025897 W/m returned
+and 0.312971 W/m spacer loss. The pair is T(1,i)/√2. A mode matched
+to this ratio rejects zero power even for the whole spacer error disk.
+Changing the analyzer phase by θ routes |T|² sin²(θ/2) into the other
+output. At θ=0.6 rad this is 0.057738 W/m with range approximately
+[0.05069,0.06524] W/m. Neither return nor spacer loss changed.
+
+readout 表示理想无反射双模分析器。给定两个不同外部通道、对应参考面坐标、
+标定与相位约定来源，以及在功率基下归一的复模式 [u,v]。物理上必须可相干
+合束。偏振读出应使用同一空间模式的两个正交偏振，额外合束光学、损耗和反馈
+需显式建模。程序只能核对名称和坐标，不能确认空间重合或推知未知相位。
+
+对出射 X、Y，选中通道振幅为 u*X + v*Y，正交通道为 −vX + uY，两者功率之和
+等于该对通道总功率。response 是按外部入射顺序排列的复响应行。nominal 给出
+相干激励下的振幅和两种输入下的标称功率。统计输入采用先验二阶矩和逐项误差，
+不会使用监测条件进一步缩小此处区间。复用时保持相位标定不变。
+
+先检查电路求解状态，再读 selected 与 rejected 的状态。range_W_m 纳入连接表
+误差，若反馈界未决则为空。先复数合成分析器响应 w T_EI A⁻¹ 再逐项取模，
+乘对应连接误差半径及另一端出射幅度上界求和，按三角不等式扩展振幅或均方根
+幅度区间并平方。这保留了共用传递误差的相消。未含分析器或其他组件矩阵误差，
+两路区间端点也不一定能同时达到。
+
+合成双镜腔每面反射振幅 0.6、透射振幅 0.8i。由上述几何级数公式，单位输入
+1 W/m、间隔传递系数 0.9 时，输出对总功率为 0.661132 W/m，返回 0.025897 W/m，
+间隔层损耗 0.312971 W/m。输出对为 T(1,i)/√2，匹配读出时即使间隔系数在误差
+圆盘内变化，正交通道仍为零。分析器相位偏移 0.6 rad 后，正交通道标称功率为
+0.057738 W/m，范围约 [0.05069,0.06524] W/m，返回功率和间隔层损耗均不变。
