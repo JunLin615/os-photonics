@@ -3591,3 +3591,62 @@ continuous local pump indices or hotter drives follows.
 粗档仅 26/32。半差总场 ±2 在粗档两频仍未决。留出频率比
 0.3 的细档两法均过 16/16，半差排除统一运动 6/8。未计舍入，
 仍以分段分层均温驱动泵浦，不能外推连续深度反馈或 600 mW。
+
+### Continuous-depth characteristic function / 连续深度特征函数
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8230511357).
+With NumPy and SciPy, run `python -I examples/guided_depth_modes.py`
+and `python -I tests/guided_depth_modes.py`. The callable
+`guided_depth_modes.depth_modes` takes the steady `depth_index` inputs,
+a positive RK4 step count `steps` and a differential index `multiplier`.
+On success call `result["determinant"](rates_per_s)` on real or complex
+rates s for exp(s t). The determinant is a numerical residual in a
+fixed basis. Its magnitude alone cannot establish proximity to a mode.
+
+Use the steady collocation solution and the same instantaneous optical
+linearization as in `depth_harmonic`, with zero input modulation. At the
+insulated front use independent columns for reflected electric
+quadratures and temperature. Propagate through the film with storage
+rate s times heat capacity and direct differential dissipation. Match
+both outgoing optical quadratures at the rear. The third condition
+is zero temperature perturbation at the bath. For rear film temperature
+θ, conducted watts F, contact resistance R in K/W, support height H,
+conductivity k, volumetric capacity C and area A the residual is
+
+    cosh(u)(θ − R F) − sinh(u)/u · H F/(A k),   u² = s C H²/k.
+
+Both factors are entire in s. Using a tanh impedance would introduce
+poles into the argument count. The real-root scan brackets sign changes
+in [−10⁵, 2×10⁶] per second every 10⁴ per second. The two counterclockwise
+circles have center and radius (0, 10⁵) and (10⁶, 10⁶) per second.
+Double film steps and contour samples together from (64,128) to
+(128,256). Accept repeated counts only if neither contour hits zero,
+the largest principal phase step stays within π/2 and the turns agree
+with an integer to 1e−8. These are sampling diagnostics. They cannot
+exclude missed turns, tangencies or unstable rates outside the circles.
+
+| Input | Nominal real rate /s | Frozen /s | Artificial ×40 /s |
+|---|---:|---:|---:|
+| 40 mW | −24041.048 | −24589.455 | 7919.542 |
+| 200 mW | −21842.774 | −24589.455 | 1608534.432 |
+
+All six bracketed rates meet 1e−4 relative refinement and agree to
+1% with the independent 32/256 finite volumes (worst 0.0715%).
+A homogeneous frozen rod with zero contact resistance independently
+checks the normalized determinant against cosh for complex arguments
+and the first four real roots. The origin disk gives one turn except
+for 200 mW ×40, which gives zero. The right disk gives one turn under
+both artificial drives and zero for the resolved nominal and frozen
+cases. Only 11/12 comparisons pass. At nominal 200 mW the coarse right
+disk phase step reaches 1.5972 rad, leaving its count unresolved.
+[Additional samples](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8230593938)
+at 512 and 1024 on that disk with 128 film steps give zero turns,
+maximum steps 0.6281 and 0.3325 rad. No claim of global linear or
+nonlinear stability, finite-amplitude response or device validation.
+
+连续膜稳态配点后，联立光场实虚扰动、温度和热流，穿过接触与
+支承到恒温端，以三列边界行列式检验自由模态。两功率三种微分
+倍率的实根均与有限体积相差不足 1%。原两档圆周绕数仅过 11/12，
+200 mW 标称右圆粗档相位步超限。另加密至 512、1024 点时均为
+零圈，仍不能排除漏采、圆外模态或有限振幅不稳定。倍率 40 仅为
+人为增长对照，不对应实测，不外推 600 mW 调制越温工况。
