@@ -198,3 +198,25 @@ no intercomponent interference.
 为 0.4 + 35.6 sin²(2°) µW。若两条谱线各占一半功率且旋向
 相反，每条线均给定理想 π/2 延迟，总读数又为 18.2 µW。
 安装回放使用这些解析值核对相位和非相干求和。
+
+### One gain across the scan / 共用增益标定
+
+Optional `"shared_gain":[0.8,1.2]` permits one positive multiplier on
+all reported powers after dark subtraction. The gain multiplies the
+optical watts and does not change the stack energy balance. At most
+32 rows. Require a strictly positive minimum response for each
+sinusoid. A potentially dark channel returns unresolved. A changing
+gain or independent unknown gains require a different model.
+
+For powers fᵢ(θ) and intervals [lᵢ,hᵢ], one gain is feasible precisely
+when lᵢ fⱼ ≤ hⱼ fᵢ for all i,j, including a unit response with the gain
+prior. Each condition remains sinusoidal. A predicted reading at fixed
+offset lies between envelopes of scaled ratios of sinusoids. Check
+offset endpoints, crossings of gain limits, and all stationary ratios
+(their derivative numerator is again a first harmonic). Holdouts are
+jointly tested only after the predictions.
+
+给 crystal_analyzer.json 增加上述字段，45° 留出读数范围变为
+约 15.0285–15.4792 µW。输出两个端点各自对应的 gains 和
+offsets_deg，复算时保持配对。若偏移固定为零、前两次读数
+为 12–12.1 和 4–4.05 µW，各自存在可行增益，却没有共同增益。

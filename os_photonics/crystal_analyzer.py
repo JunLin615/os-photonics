@@ -97,6 +97,96 @@ def _range(form,intervals):
     return dict(range_W=[v for v,_ in ends],offsets_deg=[d for _,d in ends])
 
 
+def _vector(form):
+    b,r,a = form
+    return b,r*cos(a),-r*sin(a)
+
+
+def _trig(v):
+    b,u,w = v
+    return b,hypot(u,w),atan2(-w,u)
+
+
+def _diff(a,x,b,y):
+    vec = [a*f-b*g for f,g in zip(x,y)]
+    if not _finite(*vec):
+        raise ValueError("unresolved gain scale")
+    return _trig(vec)
+
+
+def _compatible(domain,limits):
+    # For positive powers one common gain exists precisely when every
+    # lower gain limit is no larger than every upper limit. Include a
+    # unit response to encode the calibrated gain bounds themselves.
+    for i,(f,l,_) in enumerate(limits):
+        for j,(g,_,h) in enumerate(limits):
+            if i!=j and l:
+                form = _diff(l,g,h,f)
+                domain = _intersect(domain,_angles(form,-float("inf"),0))
+                if not domain:
+                    return []
+    return domain
+
+
+def _gain_range(target,domain,limits):
+    # Each envelope branch is a scaled ratio of first harmonics.
+    # Its derivative numerator is also a first harmonic.
+    b,u,v = _vector(target)
+    candidates = {x for arc in domain for x in arc}
+
+    def roots(form):
+        if form[1]:
+            for l,h in _intersect(domain,_angles(form,0,0)):
+                candidates.add(l)
+                candidates.add(h)
+    for i,(f,lo,hi) in enumerate(limits):
+        a,s,t = f
+        roots(_trig([v*s-u*t,v*a-b*t,b*s-u*a]))
+        for g,l,h in limits[:i]:
+            roots(_diff(lo,g,l,f))
+            roots(_diff(hi,g,h,f))
+    values = []
+    for d in candidates:
+        low,high = 0.,float("inf")
+        for (a,s,t),l,h in limits:
+            value = a+s*cos(2*d)+t*sin(2*d)
+            if value<=0:
+                raise ValueError("unresolved dark calibration")
+            low,high = max(low,l/value),min(high,h/value)
+        if not _finite(low,high) or low-high>1e-10*high:
+            raise ValueError("unresolved calibration boundary")
+        values.extend((_value(target,d)*g,degrees(d),g) for g in (low,high))
+    ends = [min(values),max(values)]
+    return dict(range_W=[x[0] for x in ends],offsets_deg=[x[1] for x in ends],
+                gains=[x[2] for x in ends])
+
+
+def _shared(source,domain,records,gain):
+    a,b = gain
+    if not (_finite(a,b) and 0<a<=b and len(records)<=32):
+        raise ValueError("expected positive shared gain and at most 32 rows")
+    calibration = [((1.,0.,0.),a,b)]
+    held = []
+    for i,split,form,low,high in records:
+        # A blackout supplies no gain information. Refuse ill-conditioned
+        # denominators instead of assigning an arbitrary calibration.
+        if form[0]-form[1]<=1e-12*form[0]:
+            return dict(status="unresolved",reason="potentially dark response")
+        if split=="fit":
+            calibration.append((_vector(form),low,high))
+        else:
+            held.append((i,form,low,high))
+    accepted = _compatible(domain,calibration)
+    if not accepted:
+        return dict(status="fit_mismatch",source=source)
+    predictions = [dict(index=i,**_gain_range(f,accepted,calibration)) for i,f,l,h in held]
+    joint = _compatible(accepted,calibration+[(_vector(f),l,h) for i,f,l,h in held])
+    def deg(arcs):
+        return [[degrees(l),degrees(h)] for l,h in arcs]
+    return dict(status="compatible" if joint else "holdout_mismatch",source=source,
+                calibration_deg=deg(accepted),holdout=predictions,joint_deg=deg(joint))
+
+
 def compare(case):
     """Predict holdout readings without using them to determine the offset."""
     from os_photonics import session
@@ -113,18 +203,23 @@ def compare(case):
     if any(r.get("saturated") is not False for r in rows):
         return dict(status="unresolved",reason="unknown or clipped readings")
     accepted = [[radians(lo),radians(hi)]]
-    held = []
+    held,records = [],[]
     with session() as run:
         for i,row in enumerate(rows):
             low,high = row["range_W"]
             if not (_finite(low,high) and 0<=low<=high):
                 raise ValueError("expected a hard power interval in watts")
             form = _power(run,stack,row,parallel,leak)
+            if "shared_gain" in case:
+                records.append((i,row["split"],form,low,high))
+                continue
             mask = _angles(form,low,high)
             if row["split"]=="fit":
                 accepted = _intersect(accepted,mask)
             else:
                 held.append((i,form,mask))
+    if records:
+        return _shared(source,accepted,records,case["shared_gain"])
     if not accepted:
         return dict(status="fit_mismatch",source=source)
     joint = accepted

@@ -3499,3 +3499,28 @@ mix_plate = check_plate(pair,18.199,18.201)
 assert mix_plate["status"]=="compatible"
 assert all(abs(y-18.2e-6)<1e-16 for y in mix_plate["holdout"][0]["range_W"])
 print("Quarter wave return",dark_result["holdout"],mix_plate["holdout"])
+
+from math import cos
+calibrated = reflected_readings(dict(trial,shared_gain=[.8,1.2]))
+assert calibrated["status"]=="compatible"
+prediction = calibrated["holdout"][0]
+for value,expected,d,g in zip(prediction["range_W"],[15.02852,15.47920],
+                               prediction["offsets_deg"],prediction["gains"]):
+    assert abs(value*1e6-expected)<.0001 and .8<=g<=1.2
+    for j,row in enumerate(trial["readings"]):
+        t = (row["analyzer_deg"]+d)*pi/180
+        ex,ey = [complex(*r[0]) for r in fit_plate["r"]]
+        detected = .001*g*(.01*(abs(ex)**2+abs(ey)**2)+.89*abs(ex*cos(t)+ey*sin(t))**2)
+        if j==2:
+            assert abs(value-detected)<1e-16
+        else:
+            low,high = row["range_W"]
+            assert low-1e-16<=detected<=high+1e-16
+
+# Each of these observations alone could use its own gain.
+shared = json.loads(json.dumps(trial))
+shared.update(shared_gain=[.8,1.2],offset_deg=[0,0])
+shared["readings"][0]["range_W"]=[12e-6,12.1e-6]
+shared["readings"][1]["range_W"]=[4e-6,4.05e-6]
+assert reflected_readings(shared)["status"]=="fit_mismatch"
+print("Common analyzer gain",prediction)
