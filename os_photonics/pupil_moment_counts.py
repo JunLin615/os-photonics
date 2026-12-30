@@ -1,0 +1,94 @@
+"""Independent two-port spectral moments applied to a continuous power bound."""
+from fractions import Fraction as F
+import json
+import sys
+
+from .analyzer_swap import _Dark
+from .pupil_budget import _span
+from .sector_pupil import _interval, _number
+
+
+def _value(x):
+    return F(x) if isinstance(x,str) else _number(x)
+
+
+def _share(p,gain):
+    return p/(p+(1-p)*gain)
+
+
+def solve(*,source,kind,risk,frames,independent_response,balanced_kernel,stationary,
+          stable_dark,simultaneous,independent_poisson,unsaturated,model):
+    """Inputs are normalized by the known incident power including the fixed tail."""
+    if (not isinstance(source,str) or not source.strip() or kind not in ("synthetic","measured")
+            or not 1e-12<=_number(risk)<1 or not 2<=len(frames)<=10 or len(frames)%2):
+        raise ValueError("require source, kind, family risk and two equal sets of moments")
+    result = dict(source=source,kind=kind,risk=risk,status="unresolved",counts={})
+    if not all(x is True for x in (independent_response,balanced_kernel,stationary,stable_dark,
+                                    simultaneous,independent_poisson,unsaturated)):
+        return dict(result,reason="confirm acquisition and independent calibrated spectral kernels")
+    nominal = _interval(model["nominal_W"])
+    residual = _number(model["residual_W"])
+    y = list(map(_value,model["multipliers_W"]))
+    ref = list(map(_value,model["moments"]))
+    m = len(frames)//2
+    if (len(y)!=len(frames) or len(ref)!=len(y) or residual<0 or
+            not 0<ref[0]+ref[m]<=1 or min(ref[0],ref[m])<0 or
+            any(abs(v)>ref[i//m*m] for i,v in enumerate(ref)) or
+            not isinstance(model["source"],str) or not model["source"].strip()):
+        raise ValueError("provide the matched reference moments, dual coefficients and power bound")
+    result["model"] = model
+    intervals = []
+    seen = set()
+    for i,row in enumerate(frames):
+        key = row["id"]
+        dark = _Dark(row["dark"],1,risk/len(frames))
+        g,h = _interval(row["gain"])
+        if (set(row)!={"id","T","C","dark","gain","state","order"}
+                or not isinstance(key,str) or not key.strip() or key in seen or dark.key in seen
+                or g<=0 or type(row["state"]) is not int or type(row["order"]) is not int
+                or (row["state"],row["order"])!=divmod(i,m)):
+            raise ValueError("order rows by state then order, with unique IDs and positive gains")
+        seen.update((key,dark.key))
+        net = dark.add(row)
+        result["counts"][key] = dark.describe()
+        if net is None:
+            return dict(result,status="count_mismatch")
+        p,q = dark.probability(net)
+        intervals.append((2*_share(p,h)-1,2*_share(q,g)-1))
+    result["observed"] = [_span(row) for row in intervals]
+    # Fixed core total leaves one variable for the two zero-order powers.
+    total = ref[0]+ref[m]
+    l = max(F(0),intervals[0][0],total-intervals[m][1])
+    h = min(total,intervals[0][1],total-intervals[m][0])
+    for i,(a,b) in enumerate(intervals):
+        need = max(a,-b)
+        if i<m:
+            l = max(l,need)
+        else:
+            h = min(h,total-need)
+    if l>h:
+        return dict(result,status="moment_mismatch")
+    # Other moments lie between ± the corresponding state power.
+    # The objective is piecewise linear with breakpoints when a
+    # measured endpoint crosses that cap.
+    points = {l,h}
+    for i,(a,b) in enumerate(intervals):
+        for value in (-a,b):
+            x = value if i<m else total-value
+            if l<x<h:
+                points.add(x)
+    def project(x,select):
+        power = [x,total-x]
+        objective = sum((power[j]-ref[j*m])*y[j*m] for j in (0,1))
+        for i,(a,b) in enumerate(intervals):
+            if i%m:
+                r = power[i//m]
+                objective += select((v-ref[i])*y[i] for v in (max(-r,a),min(r,b)))
+        return objective
+    lo = nominal[0]-residual+min(project(x,min) for x in points)
+    hi = nominal[1]+residual+max(project(x,max) for x in points)
+    return dict(result,status="outer_only",state0=_span([l,h]),power_W=_span([lo,hi]))
+
+
+if __name__=="__main__":
+    print(json.dumps(solve(**json.load(sys.stdin)),allow_nan=False))
