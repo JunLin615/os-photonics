@@ -2101,3 +2101,40 @@ no small curvature assumption and establishes no power sign reversal.
 (b−a)²/12 得曲率下界。冲突时不交付峰限或对比偏差，相交不能证明光滑。
 同预算下仅 128 格、10¹² 检出周期曲率失配，低档下界为零。
 反对称反例保持全部校准帧分布，却改变源加权对比度，不能据此推断功率反号。
+
+### Tilted finite windows / 偏心谱窗
+
+Run `python benchmarks/pupil_channel_ramps.py --export | python -I -m os_photonics.pupil_channel_smooth`.
+Set affine_windows=true in place of uniform_windows only with
+independent evidence for the declared normalized detected densities.
+Give each window a tilt s in [−1,1], default zero. With local
+u=(x−a)/(b−a) the weight is (1+s(2u−1)) du. Its centroid is
+1/2+s/6. Use that coordinate for the endpoint chord and integrate
+the weighted design exactly. The curvature allowance stays unchanged
+because the linear tilt is odd about the center. This assumes
+known weights and no drift between acquisitions.
+
+The [registered comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8230850655)
+without --export uses 4n+5 frames with uniform or rising windows,
+6n+5 with both ramps, sharing the same total expected signal.
+In the affected window the previous antisymmetric bump shifts
+contrast by s/(63(64(b−a))²). At n=128 both ramp protocols exclude
+zero deviation at 10⁸ and 10¹². Only 10¹² contradicts M=1.25
+(lower bounds 768.84 rising alone and 767.98 with both).
+At n=16 only 10¹² excludes zero and neither contradicts M.
+Uniform windows see no change. All nominal controls remain compatible.
+The example does not establish an advantage for doubling the windows.
+
+On [21/64,22/64] add 20 t³(1−t)³((2t−1)²−1/9) in state 0,
+t=64x−21. Both zeroth and first moments vanish, so every tested
+ramp integral and every point reading is unchanged for any count
+budget. The nominal source has a slope change at x=1/3 inside
+this cell. Exact integration and split Gauss quadrature give
+a signed contrast change of −9.39968×10⁻⁸. Neither bump assumes
+small curvature. This ambiguity refers to these calibration data.
+
+确认独立校验的仿射探测权重后可设 affine_windows，逐窗给 tilt。
+按局部质心 1/2+s/6 加权端点，曲率余项不变。原反对称扰动在
+128 格两档计数下均由斜坡检出，仅高档能排除 M=1.25。16 格仅
+高档能排除名义值，均不能排除此曲率。新增跨源谱折点反例同时
+保持全部点线和仿射谱窗计数分布，源加权对比仍偏移约 −9.40×10⁻⁸。
