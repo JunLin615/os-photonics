@@ -56,3 +56,15 @@ with ctx.workprec(224):
         pass
     else:
         raise AssertionError("repeated node accepted")
+
+with ctx.workprec(224):
+    for method in ("inverse", "shared"):
+        result = derivative(**params, method=method)
+        assert result["monotone"] and result["slope_N"].contains(1)
+        assert result["variation_N"] >= 1/(1-h)**2-1
+        for degree in (5, 6, 19, 20):
+            # The extra power contributes no slope at the origin.
+            data = [t*h+(t*h)**degree for t in nodes]
+            result = derivative(**dict(params, values=data), method=method)
+            assert result["slope_N"].contains(1)
+            assert result["variation_N"] >= degree*h**(degree-1)

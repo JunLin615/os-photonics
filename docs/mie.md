@@ -887,3 +887,34 @@ degree 4, 7 and 9. The opposite endpoint signs remain valid.
 半宽 .001 时取十个位置及其子集。两档径向方程在 50 点均相容，
 但四、七、九次直接区间消元均未能证明单调性。不能由导数区间含零
 推断存在其他零点。
+
+### Reusing the same endpoint data / 复用同一批取值
+
+```sh
+python -I benchmarks/gradient_derivative.py < zeros.jsonl > values.jsonl
+python -I benchmarks/gradient_remainders.py < values.jsonl
+```
+
+Use only the matching, unchanged synthetic output. The second script
+reads back the printed Arb balls and rechecks the endpoint conditions.
+Pass method="inverse" to derivative to enclose the inverse matrix W
+before multiplying by the enlarged right hand side. The default
+method="direct" retains the previous interval solve.
+
+For method="shared" (n≤20), write vⱼ as the column of node powers
+tᵢʲ. The contribution from omitted order j to the inferred coefficients
+is one scalar times W vⱼ. For n≤j<20, add M qʲ times each absolute
+component of W vⱼ to the corresponding coefficient radius. This
+combines signed node weights before taking absolute values. At j≥20
+use the geometric remainder per node. Keep the full derivative tail
+starting at n. Each coefficient interval must overlap the direct one.
+
+[Registered comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8232448217).
+All three methods remain inconclusive at degree four. At degrees seven
+and nine both alternatives certify a unique continuous-model root on
+all five brackets of half-width 0.001. The direct method still certifies
+none. No claim is made outside those brackets.
+
+先包住矩阵逆，再乘含余量的取值向量。另一种做法让各取样点共用
+同一高阶系数，先按列求和再放宽。两法在七、九次各通过五组，
+四次仍未决。原直接消元失败不变。只证明合成模型区间内的唯一性。
