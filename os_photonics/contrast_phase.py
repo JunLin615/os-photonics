@@ -1,6 +1,26 @@
-"""Polynomial contrast and two-arm phase uncertainty. Requires NumPy and SciPy."""
+"""Polynomial contrast and two-arm phase uncertainty. Requires NumPy."""
 import numpy as np
-from .green_jones import phase_bounds
+
+
+def phase_bounds(samples, center_rad, half_width_rad):
+    """Component extrema for quadratic observables of E0 + exp(i phi) E1.
+
+    First axis samples phases 0, pi/2, pi, 3pi/2. Returns low and high.
+    """
+    values = np.asarray(samples, float)
+    if (not values.ndim or len(values) != 4 or not np.isfinite(values).all()
+            or not np.isfinite(center_rad) or not 0 <= half_width_rad < np.inf):
+        raise ValueError("expected finite quadratures, center and nonnegative width")
+    offset = values.mean(axis=0)
+    a, b = (values[:2]-values[2:])/2
+    amplitude = np.hypot(a, b)
+    delta = center_rad-np.arctan2(b, a)
+    d = np.abs(np.arctan2(np.sin(delta), np.cos(delta)))
+    lo = offset+amplitude*np.cos(np.minimum(np.pi, d+half_width_rad))
+    hi = offset+amplitude*np.cos(np.maximum(0, d-half_width_rad))
+    if not np.isfinite([lo, hi]).all():
+        raise ArithmeticError("nonfinite phase bounds")
+    return np.stack([lo, hi])
 
 
 def _basis(t):
