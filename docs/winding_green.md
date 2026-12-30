@@ -2125,3 +2125,44 @@ Agreement on the second sphere cannot clear the earlier failures.
 π/2 与 π/4 的两档半宽均发生轴向力反号。均匀斜轴混合模型因
 角向漂移未通过末档，自由权重最差侧带误差约 12.28%。混合源
 直接求和与矩阵结果差低于 1.45e−34 W。旧几何的失败仍保留。
+
+### Force sign on the oblique grid / 斜轴力的符号
+
+[Registration](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8238417727).
+Run `python benchmarks/jones_roll_stress.py`. For the 167/491 nm
+case at grid 6 and zero roll, solve the uniform core index throughout,
+the zero-winding background, then the full profile. Check each set
+of dipoles by independent Maxwell stress integration at radii 1.6R
+and 2.2R using 32 and 40 polar nodes. Compare force, torque and
+net power at phase endpoints to cylindrical projection with 12
+and 20 nodes. The surface check does not supply sideband power.
+
+A homogeneous sphere under these orthogonal equal drives has zero
+axial force. Reflection in a plane containing the beam axis and
+one polarization reverses the other polarization, eliminating the
+interference force. The individual axial forces cancel by symmetry.
+For a diagnostic subtract the uniform-grid axial force in each phase
+quadrature before finding extrema. Keep the other observables unchanged.
+
+在网格 6 零旋转下，用相同核心折射率的均匀球、仅零绕数背景、
+完整剖面依次求偶极。取半径 1.6R、2.2R 的应力积分核对力、
+矩及净功率。此法不核对侧带功率。均匀球在经过光轴和一条偏振
+方向的平面反射时另一偏振变号，轴向力不变，因此交叉项为零。
+两臂单独的力因对称性相消。诊断时逐相位减去均匀球体素轴向力
+后再求极值，其余观测量不变。
+
+All internal drifts stay below the original limits, including axial
+force spread below 2.26e−32 N. The uniform z-grid force stays below
+4.66e−34 N in magnitude. The uniform oblique result spans about
+−3.024e−22 to +2.645e−22 N across the windows. Removing it from
+the oblique full result changes axial force passes from 0 to 7/10
+and removes all four detected reversals. Three misses remain with
+worst error 6.86%. The z-grid force still misses 10/10. Neither
+grid passes jointly. Stress agreement checks integration of the
+same dipoles and does not establish their physical accuracy.
+
+内部漂移均在原限值内，轴向力跨度小于 2.26e−32 N。均匀球沿
+z 网格力绝对值小于 4.66e−34 N，斜轴各窗约为 −3.024e−22 至
++2.645e−22 N。逐相位减去后，斜轴力达标由 0 到 7/10，四窗
+反号消失，但仍有三窗失败，最坏误差 6.86%。沿 z 的力仍全部
+未达标。两轴均无联合通过。应力一致只核对同一组偶极的积分。
