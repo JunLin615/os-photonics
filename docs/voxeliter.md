@@ -612,3 +612,39 @@ target +0.36592. Eighth moments use linear only at 142 nm, target
 与参考场的干涉。不能据此将误差归因于同一位置的离散核，场解在全体
 格点间耦合。采样列仍含几何与积分误差。保留
 [#903](https://github.com/JunLin615/os-photonics/issues/903)。
+
+## Defect source / 按方程残差来源拆分
+
+Use `OPENBLAS_NUM_THREADS=1 python benchmarks/rotation_fields.py --defect`
+for the same nine cases, with rtol 1e−12. Supply optional top-level
+defect_probe for a sphere driven by plane waves. Include each occupied
+ijk exactly once, a Boolean selected, and E (three complex pairs of
+material electric field in lab coordinates, relative to the forward
+amplitude). Use the optical point center_nm and the same excitation,
+phase reference and geometry as for the probe field.
+
+For trial material field E₀ divide by the local internal factor D
+to recover the exciting field x₀. Let A be the same discrete operator
+and b the original incident field. Form r=b−Ax₀. Solve separately
+for selected rows of r and the complement, zeroing the other rows.
+Each converged response delta_E is D A⁻¹ applied to that masked
+residual, at **all** sites in moments order. Their sum reconstructs
+E_solved−E₀ within solve error. Each report has its own GMRES status,
+rhs_norm (Euclidean), history and matvecs. Add one defect_matvecs for
+forming r to the primary and two auxiliary counts. Each solve has the
+same separate iteration limit. Only use responses if all solves pass.
+These diagnostic sources are not new physical illuminations.
+
+For eighth moments, partial versus full residual rows contribute
++33.240/−71.314, +12.435/−28.023 and −9.386/+10.057 to the linear
+axial force change for 6, 7 and 8 cells, in 1e−22 N. On the last
+grid both signs reverse relative to grouping by output site. A large
+force change at the surface cannot be assigned to surface defects
+alone. Even a residual on a full cell depends on the entire discretized
+object. No unique separation of shape and interaction errors follows.
+
+按选中格点与其余格点分开求解同一个离散方程的残差响应，返回各自在
+所有光学点产生的材料场变化。需分别检查主解和两个辅助解的状态。
+此处用采样的球内多极场构成试探场。八次矩八格按残差位置分解时两项
+均与按响应位置分解时反号。残差涉及所有格点的耦合，不能把它解释成
+单个体素形状误差。六、七格仍反号。

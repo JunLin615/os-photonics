@@ -225,3 +225,28 @@ for(const bytes of [1,55,56,113,168,100000]){
   for(const key of ['history','moments','far_field'])
     check(JSON.stringify(trial[key])===JSON.stringify(solution[key]))
 }
+
+// A zero material trial reduces the defect to the incident field.
+// Masking a half-space then agrees with driving that half alone.
+{
+  const q={wavelength_nm:532,sphere:{radius_nm:70,n:[1.5,.01],diameter_cells:4},rtol:1e-12}
+  const base=iterate(q)
+  const rows=base.moments.map(({ijk})=>({ijk,E:[[0,0],[0,0],[0,0]],selected:ijk[0]<2}))
+  const result=iterate({...q,defect_probe:rows.slice().reverse()})
+  const {selected,complement}=result.defect_probe
+  check(selected.status==='converged'&&complement.status==='converged')
+  const masked=iterate.focus(q,([x,y,z])=>{
+    const t=2*Math.PI*z/532
+    return [x<0?[Math.cos(t),Math.sin(t)]:[0,0],[0,0],[0,0]]
+  })
+  for(const [i,m] of base.moments.entries()){
+    selected.delta_E[i].flat().forEach((v,j)=>{
+      near(v,masked.moments[i].material_field.flat()[j],1e-11)
+      near(v+complement.delta_E[i].flat()[j],m.material_field.flat()[j],1e-10)
+    })
+  }
+  near(result.extinction_nm2,base.extinction_nm2,0)
+  let rejected=false
+  try{iterate({...q,defect_probe:rows.map(()=>rows[0])})}catch{rejected=true}
+  check(rejected)
+}
