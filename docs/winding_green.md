@@ -1171,3 +1171,37 @@ eight signed brackets have width below 1.43e−17 K.
 一项有反号见证，复算差接近预算。此前共同混合的 8/8 不代表这里的
 可辨性。移动预算不约束格内密度，仍限于两个固定形状、已知时钟和
 给定数值表。未包括构表舍入。
+
+### Error budget needed for reversal / 反号所需预算
+
+Run `python examples/heat_budget.py < inscribed.jsonl` (registration
+8232361155). Keep both twelve-cell 211 endpoints of the preceding
+counterexample and the same independent profile model. Minimize the
+uniform absolute discrepancy required to admit a signed projection
+at or below each specified threshold. Orient the projection toward
+the reference endpoint first. The negative threshold tests reversal.
+
+Use `readout_budget.search` with a zero-budget table containing both
+tails and the final signed projection band. The LP adds one slack
+variable, in scaled temperature units, to every detector band.
+The detector weights' L1 norm multiplies each kelvin of additional
+budget in the separator. Thus a positive rational gap at zero budget,
+divided by this norm, gives a lower bound. Replay with
+`readout_budget.bound`. The upper bound requires a feasible source
+strictly below threshold. Normalize its nonnegative fractions exactly
+and take the larger discrepancy including tails from the 32- and
+40-term tables. A loose argument to replay permits reading back
+the discrepancy, which becomes the actual candidate budget.
+
+| Nominal sign | Threshold (K) | Outward rounded bracket (K) |
+|---|---|---|
+| negative | +1e−12 | [1.63996, 1.64041] × 10⁻¹³ |
+| negative | −1e−12 | [2.58938, 2.58987] × 10⁻¹³ |
+| positive | +1e−12 | [3.23741, 3.23743] × 10⁻¹¹ |
+| positive | −1e−12 | [3.26414, 3.26416] × 10⁻¹¹ |
+
+四个初次最优候选经归一化后都超出移动限制。缩小搜索域并在投影上
+预留余量后四项均有可行见证，最大上下界宽度低于 1.34e−16 K。
+原负端在不到 2.59e−13 K 就可强反号，原正端需要超过 3.26e−11 K。
+仍采用 1e−12 K 判定上一节结果。这仅是同一合成算例的定向分析，
+不包含仪器误差或构表舍入。
