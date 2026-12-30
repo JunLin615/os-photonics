@@ -1,11 +1,12 @@
 """Directional expense beyond first order for one uniform sphere."""
 from collections import defaultdict
-from math import cos, sin, radians
+from math import radians
+from .slit_kernel import harmonic
 from .slit_family import _basis
 
 
 def correlated_cost(report, rows, norm, half, motion, fraction, gain,
-                    gain_links, offset_links):
+                    gain_links, offset_links, slit_slope):
     """Upper bound Re sum w*(true-linear) using shared multipole errors."""
     coeff = defaultdict(complex)
     width = {}
@@ -28,13 +29,13 @@ def correlated_cost(report, rows, norm, half, motion, fraction, gain,
                 v = a = b = second = third = 0.
                 for m,y in enumerate(basis[k^j]):
                     u = radians(m*half)
-                    y *= sin(u)/u if u else 1
                     theta,dt = radians(m*t),radians(m*motion)
-                    v += y*cos(theta)
-                    a -= y*sin(theta)*dt
-                    b -= y*cos(theta)*dt**2/2
-                    second += abs(y)*dt**2/2
-                    third += abs(y)*dt**3/6
+                    value,derivative,cap = harmonic(u,theta,slit_slope)
+                    v += y*value
+                    a += y*derivative*dt
+                    b -= y*value*dt**2/2
+                    second += abs(y)*cap*dt**2/2
+                    third += abs(y)*cap*dt**3/6
                 # One complex coefficient defect for each (l, polarization).
                 coeff[l,k] += w*phase*v
                 width[l,k] = f["error"]

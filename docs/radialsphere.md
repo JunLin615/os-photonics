@@ -217,7 +217,7 @@ Set angles_deg to [90,45,135] and slit_half_deg to 0.5 in a
 radialsphere request. Each slit must fit within [0°,180°]. Read
 standing.slit.angular for mean complex S1 and S2 over each symmetric
 polar interval. The original point amplitudes remain in standing.angular.
-Use a coherent meridional receiver with constant electric weight per
+By default use a coherent meridional receiver with constant electric weight per
 degree and a common local polarization convention, with known phase at
 the sphere center. This is neither a solid-angle power integral nor an
 imaging model. For cutoff L both amplitudes are polynomials of degree
@@ -1059,3 +1059,49 @@ One draw per setting cannot establish an exposure threshold.
 仅在六个总计数独立且服从泊松分布时开启。对数比在真实均值处展开，
 同一暗帧对两个亮帧的导数先合并再估计，另计二阶余量。原三档事后
 回放为 2/3，新增三档也为 2/3。一次抽样不代表最低曝光要求。
+
+### Linear angular response / 狭缝内线性角响应
+
+With slit_half_deg present, set slit_slope β in [−1,1] (default 0).
+For nominal angle θ and half width h integrate the complex field at
+θ+hx against (1+βx) dx/2 from −1 to 1. These are normalized **electric**
+weights. The total weight is one and the mean angle shifts by βh/3.
+A shifted center alone does not reproduce all harmonics. In addition
+to the cosine response, harmonic m contributes
+
+    −β sin(mθ) [sin(u)/u − cos(u)]/u,   u = mh in radians.
+
+Use the continuous limit zero at u=0. Read standing.slit.sine along
+with cosine when slope is nonzero. slit_gain.search evaluates both.
+mirrored_floor requires a symmetric response and rejects such sine series.
+The reversed beam sees the opposite slope at the complementary angle.
+
+```python
+from os_photonics import solve
+q = solve({"task":"examples"})["radialsphere"]
+r = solve(dict(q,angles_deg=[90],slit_half_deg=.5,slit_slope=.1))
+print(r["result"]["standing"]["slit"]["angular"])
+```
+
+slit_fit and slit_replay accept the known slope. slit_family.bound
+also accepts slope_error, an absolute half range, with shared_slope=true
+by default. Require |β|+slope_error ≤ 1. Sum projected first angular
+moments before taking their absolute value for a common slope. For
+independent slopes sum absolute contributions instead. Include the
+products with field, pointing, differential and gain variations.
+slit_solve checks concrete candidates at nominal slope. Direction and
+count bounds use the full specified slope uncertainty.
+
+Run `OPENBLAS_NUM_THREADS=1 python benchmarks/slit_kernel.py` for the
+[registered comparison](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8223703416).
+At β=0.10 and the held −0.08, analytical and independent 24-node
+averages agree within 1.23e−11. Uniform candidates fit the observations
+at the known slope. With shared ±0.01 uncertainty the conditional upper
+forces are −1.0285e−23 and −1.0371e−23 N. With independent uncertainty
+they rise above zero. Assuming flat slits also admits fitted candidates
+in both cases, so a good fit cannot establish a flat response.
+
+按归一化位置 x 用 (1+βx)/2 加权复场，正斜率偏向较大极角。非零
+斜率须同时使用正弦和余弦系数，镜像界只接受对称狭缝。两组独立数值
+对照中，共用斜率误差可判负，独立误差未决。误当均匀响应也存在相容
+候选，不能仅凭拟合确认狭缝的角响应。
