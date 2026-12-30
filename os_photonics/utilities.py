@@ -36,6 +36,13 @@ def _records():
             source="synthetic orthogonal axial pair", quantity="axial_N", parity="odd",
             values=[1e-25,0,-1.01e-25,0], errors=[2e-27]*4,
             center_rad=.1, half_width_rad=.2, resolution=1e-28)),
+        "ramp_read": ("solve","pupil_moments",dict(
+            source="synthetic triangular spectrum", kind="synthetic", risk=.01,
+            independent=True, equal_gain=True, dark_free=True, stationary=True, unsaturated=True,
+            bias_modes=[[.001,-.001]], states=[dict(
+                edges_nm=[500,502], knots_nm=[500,501,502], density_W_nm=[0,.001,0],
+                curvature_per_nm2=.02, cells=[dict(falling=dict(id="F",ports=[65000,35000]),
+                                                  rising=dict(id="R",ports=[65000,35000]))])])),
         "clock_report": ("solve","cooling_points",dict(
             source="synthetic delayed readout and independent pulse forecast",
             geometry=dict(length_m=1e-6,conductivity_W_mK=1.,capacity_J_m3K=1e6,order=32,
