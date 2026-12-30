@@ -2,7 +2,27 @@
 from slit_annular_energy import extra_frames,cases,gradient,ports,np
 
 
-def challenge():
+def envelope(args,drive,ratio,radius,g,N,tag,name,force,ready):
+    from radial_reference import reference
+    settings = dict(args,drive=drive,source="synthetic blinded polar scan")
+    del settings["amplitude_tail"]
+    t = np.linspace(0,180,257)
+    y,u = [reference(532,radius,g,order=L,angles_deg=t,counter=ratio)["amplitude"]
+           for L in (16,8)]
+    delta = abs(y-u).max()
+    for R in (145,170,205,245):
+        prior = dict(radius_max_nm=R,real_min=1.1,imag_max=.2,abs_max=2,source="synthetic envelope")
+        result = ports(**settings,radial_envelope=prior)
+        if result["status"]!="bounded":
+            print(radius,g,N,tag,name,R,ready,result["status"],result.get("reason"))
+            continue
+        lo,hi = result["force"]["conditional_N"]
+        A = result["tail"]["amplitude"]
+        print(radius,g,N,tag,name,R,ready,delta<=A+1e-12,lo<=force<=hi,
+              hi< -1e-28 or lo>1e-28,hi-lo,A,delta,lo,hi,force)
+
+
+def challenge(blind=False):
     ratio = 1j*(1+.0003*np.exp(.61j))
     anchor = .87*np.exp(-.15j)
     for args,radius,g,N,tag,name,x,force,ready,rng in cases(True,True,True,ratio):
@@ -23,6 +43,9 @@ def challenge():
         drive = dict(forward=frame(anchor),reverse=frame(anchor*ratio),source="synthetic drive",
                      matched=True,stationary=True,ideal_steps=True,independent_poisson=True,
                      transfer=1e-6)
+        if blind:
+            envelope(args,drive,ratio,radius,g,N,tag,name,force,ready)
+            continue
         for mode,command in (("nominal",dict(counter=[0,1])),
                              ("prior",dict(counter=[0,1],counter_radius=.0004)),
                              ("monitor",dict(drive=drive))):
@@ -38,4 +61,5 @@ def challenge():
 
 
 if __name__=="__main__":
-    challenge()
+    import sys
+    challenge("--envelope" in sys.argv)
