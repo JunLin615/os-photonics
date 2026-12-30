@@ -33,3 +33,22 @@ else:
                 history=np.array(t["history"])*[f, f, 1.], gates=np.array(t["gates"])*f)
     lo, hi = np.moveaxis(case["bands_K"], -1, 0)
     assert np.all((lo <= v["rise_K"]*w["multiplier"]) & (v["rise_K"]*w["multiplier"] <= hi))
+
+    fixed = {key: [1., 1.] for key in ("conductivity", "capacity", "power", "clock",
+                                       "lifetime", "decay")}
+    for speed in (1., 1.003):
+        material = dict(fixed, forecast_clock=[speed, speed])
+        request = dict(case, material=material, include_boxes=True, max_nodes=1)
+        record = solve(**request)
+        cli = subprocess.check_output([sys.executable, "-I", "-m", "os_photonics.clock_report"],
+                                      input=json.dumps(request).encode())
+        assert json.loads(cli) == record and record["status"] == "budget"
+        t = case["forecast"]
+        v = observe(**case["geometry"], offsets_s=np.array(t["offsets_s"])*speed,
+                    history=np.array(t["history"])*[speed, speed, 1.], gates=np.array(t["gates"])*speed)
+        lo, hi = np.moveaxis(record["prediction_K"], -1, 0)
+        assert np.all((lo <= v["rise_K"]) & (v["rise_K"] <= hi))
+        assert record["projections"][0]["external"] == [speed-1, speed-1, 1., 1.]
+    assert solve(**case, material=fixed)["status"] == "outer"
+    assert solve(**case, material=dict(fixed, lifetime=[2., 2.]))["status"] == "incompatible"
+    assert solve(**case, material=dict(fixed, forecast_clock=[2., 2.]))["status"] == "unsupported"
