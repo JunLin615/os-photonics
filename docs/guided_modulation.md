@@ -7358,3 +7358,60 @@ Unresolved cases do not establish instability or nonexistence.
 时半收缩步长取整为 149 ns，非时间离散误差保证。两精度两格数
 下初升温上限 1 和 5 K 分别有 25/35、20/35 可保证存在唯一，
 其中 9 和 6 组未能保证指定指数率。其余未决，不能推断无解。
+
+### Shifted heat kernel / 带移位热核
+
+[15B](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8237796076)
+and [additional check](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8237824120).
+Run `python -I examples/guided_shift.py` with python-flint and
+`python -I tests/guided_shift.py` with NumPy and SciPy as well.
+Call `guided_shift.recovery` with the 15A inputs and assumptions. See
+`original` for the earlier estimates. The new test changes the decay
+estimate alone.
+
+For rate r let u² = r Rf Cf, v² = r Rs Cs, with f film, s support
+and Rc contact resistance. Require u,v in (0,π/2). The front unit
+temperature, zero flux mode w of the shifted heat operator has
+rear film flux J = u sin(u)/Rf. Its bath value is
+
+    D = (cos(u) − Rc J) cos(v) − Rs J sinc(v),
+
+where sinc(z) = sin(z)/z. Require D > 0. Then w decreases from 1
+to D. Comparison with w/D bounds the shifted initial contribution
+by 1/D times the initial supremum. For zero bath and positive steady
+sources the Green kernel is w at the point closer to the front times
+the rear solution at the other point divided by D. Indeed the rear
+solution has zero bath temperature and unit outgoing bath flux, so
+the conserved two-solution determinant is D, also across the contact.
+This positive steady response dominates the shifted transient from
+zero under any smaller nonnegative source by parabolic comparison.
+
+At normalized distance y from film rear toward front the rear solution is
+
+    (Rs sinc(v) + Rc cos(v)) cos(uy) + Rf cos(v) y sinc(uy).
+
+In the support it is bounded by Rs sinc(v). Thus for a film source
+at y the kernel to any point is bounded by
+(Rs sinc(v) + Rc cos(v) + Rf cos(v) y)/D. Use the frontmost y of
+each source cell and multiply by its integrated derivative envelope.
+Sum and multiply by peak watts to get the shifted ratio q. For q < 1
+and a certified temperature range the multiplier is 1/(D(1−q)).
+
+Both precisions and grids give 23/35 conditional contractions. The
+joint counts increase from 16 to 20 and 14 to 17 for 1 and 5 K.
+At 300 mW, 10000/s, 256 segments the multiplier drops from 41.128
+to below 6.507. Independent matrix exponentials at 64 parameter
+corners and five rates check the front factor and 16 point sources.
+Finite-volume impulse columns also stay within the bounds. However,
+unit-bath steady profiles exceed the continuous initial factor in
+68, 60, 16 and 0 of 320 comparisons at 8, 16, 32 and 64 cells per
+layer respectively. The largest excess at 8 is 1.225% rounded up.
+This test probes the comparison profile, not actual transient growth.
+
+同一时变照明、固定热参和实厚，分别从前端和浴端传播两个热模，
+以正分母 D 和逐深导数积分限制乘指数后的热响应。条件收缩
+23/35，初升温上限 1、5 K 联合各 20、17/35，其余未决。
+300 mW、10000/s、256 格时乘数降至 6.507 以下。独立矩阵指数
+核对通过；有限体积点源栏通过，但单位浴温稳态比较函数在每层
+8、16、32、64 格分别有 68、60、16、0 项超过连续界（各 320 项），
+8 格最坏约 1.2243%。不将连续界直接套用到离散解或据此判定发散。
