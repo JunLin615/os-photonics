@@ -57,3 +57,44 @@ def receiver(run, case, *, direction, analyzer):
     index = np.array([complex(*v) if isinstance(v, (list, tuple)) else complex(v) for v in n])
     return dict(ijk=sites, points_nm=points, volumes_nm3=volumes, S=signal,
                 dS_deps=deps, dS_dn=2*index*deps, forward=E, reverse=A)
+
+
+def axial(run, *, sphere, wavelength_nm, irradiance_W_m2, direction, transverse, counter,
+          spin, rtol=1e-12):
+    """Axial force and site index derivatives for a circular vacuum sphere drive."""
+    from .pair_recoil import integrate
+
+    z, x = np.asarray(direction, float), np.asarray(transverse, float)
+    if (z.shape != (3,) or x.shape != (3,) or spin not in (-1, 1)
+            or not abs(x@z) <= 1e-12 or not abs(x@x-1) <= 1e-12 or not abs(z@z-1) <= 1e-12):
+        raise ValueError("expected orthogonal unit vectors and circular spin")
+    frame = np.stack([x, np.cross(z, x), z])
+    case = dict(task="voxeliter", sphere=sphere, wavelength_nm=wavelength_nm,
+                force_irradiance_W_m2=irradiance_W_m2, direction=z.tolist(),
+                polarization=(frame[:2].T*[1, spin]/np.sqrt(2)).tolist(),
+                counter=dict(amplitude=[counter.real, counter.imag]),
+                max_cells=512, pair_cache_bytes=1048576, rtol=rtol)
+
+    def solve(**kw):
+        result = run(dict(case, **kw))["result"]
+        if result["status"] != "converged":
+            raise ArithmeticError(result["status"])
+        return result
+
+    sites = solve()["moments"]
+    points = np.array([s["center_nm"] for s in sites])
+    density = 4*np.pi*((np.array([s["moment_nm3"] for s in sites])@np.array([1, 1j]))@frame.T)
+    force = integrate(points_nm=points@frame.T, polarization_nm3=density, wavelength_nm=wavelength_nm,
+                      irradiance_W_m2=irradiance_W_m2, counter=counter, spin=spin, axial_gradient=True)
+    gradient = force["gradient_N_nm3"]@frame
+    rows = [dict(ijk=s["ijk"], gradient=np.column_stack([v.real, v.imag]).tolist())
+            for s, v in zip(sites, gradient)]
+    out = solve(index_gradient=rows)["index_gradient"]
+    if out["status"] != "converged":
+        raise ArithmeticError(out["status"])
+    ids = [s["ijk"] for s in sites]
+    if ids != [s["ijk"] for s in out["sites"]]:
+        raise ArithmeticError("mismatched site ordering")
+    return dict(ijk=ids, points_nm=points, axial_N=force["force_N"][2], gradient_N_nm3=gradient,
+                real_N=np.array([s["d_real"] for s in out["sites"]]),
+                imag_N=np.array([s["d_imag"] for s in out["sites"]]))
