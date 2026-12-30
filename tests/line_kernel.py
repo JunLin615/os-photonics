@@ -20,3 +20,19 @@ with ctx.workprec(224):
         except ValueError:
             continue
         raise AssertionError(bad)
+
+# t = ±1/2 with equal probabilities, U conditional on t restricted to
+# [0,1] or [-1,0], respectively. Third and first moments vanish after
+# pooling, but E[t U]=1/4 contributes to the second moment.
+with ctx.workprec(224):
+    symmetric = dict(normalized_mean=[0, 0], second=[.25]*2, third=[0, 0])
+    fit = blurred_moments(symmetric, [".5"]*2, [".5", 0, ".25"])
+    second = arb(1)/16 + arb(1)/12 + arb(1)/8
+    assert fit["second"][0] < second < fit["second"][1]
+    assert blurred_moments(symmetric, [".5"]*2)["second"][1] < second
+    for bad in ([0, 0], [0, "-.01", 0]):
+        try:
+            blurred_moments(symmetric, [".5"]*2, bad)
+        except ValueError:
+            continue
+        raise AssertionError(bad)
