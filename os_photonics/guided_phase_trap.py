@@ -75,7 +75,29 @@ def _drive(mean, peak, weight):
     return out
 
 
-def _audit(data, q, low, high, sensitivity, phases, *, details=False):
+def _linear_error(coeff, phases):
+    """Uniform chord error on each full phase interval."""
+    import numpy as np
+    return (np.pi/phases)**2*(np.arange(len(coeff))**2 @ abs(coeff))
+
+
+def _projection_gap(values, low, high):
+    """Difference between projecting a chord and joining its projections."""
+    import numpy as np
+    other = np.roll(values, -1, axis=0)
+    step = other-values
+    origin = np.clip(values, low, high)
+    change = np.roll(origin, -1, axis=0)-origin
+    # The difference is piecewise linear and vanishes at both endpoints.
+    gap = 0.
+    for knot in (low, high):
+        t = np.divide(knot-values, step, out=np.zeros_like(step), where=step != 0.)
+        error = abs(knot-(origin+t*change))
+        gap = max(gap, np.where((0. < t) & (t < 1.), error, 0.).max())
+    return gap, abs(change).max()
+
+
+def _audit(data, q, low, high, sensitivity, phases, *, details=False, curvature=None):
     import numpy as np
     mean, peak = data["incident_W"], data["peak_W"]
     # Multiply by the drive without circular wraparound, retaining order+1.
@@ -100,7 +122,16 @@ def _audit(data, q, low, high, sensitivity, phases, *, details=False):
         left, right = _optical(data["pump"], np.clip(center[block], a, z))
         mismatch = np.maximum(target[block]-left, right-target[block])
         err = np.maximum(err, mismatch.max(axis=0))
-    err += _variation(q, phases)+width*sensitivity.repeat(split)/split
+    if curvature is None:
+        err += _variation(q, phases)+width*sensitivity.repeat(split)/split
+    else:
+        # Linear interpolation is taken before the optical solve. Bound
+        # both the projection kink and the optical nonlinearity separately.
+        kink, change = _projection_gap(center, a, z)
+        chord = _linear_error(edges, phases)
+        width = kink+np.max(space+half+np.maximum(chord[:-1], chord[1:]))
+        nonlinear = width*sensitivity+change**2*curvature/8
+        err += _linear_error(q, phases)+nonlinear.repeat(split)/split
     residual = np.max(_range(data["thermal"], err, data["frequency_Hz"], mean, peak)[1])
     low_edge, high_edge = temps.min(axis=0), temps.max(axis=0)
     lower = np.minimum(low_edge[:-1], low_edge[1:])

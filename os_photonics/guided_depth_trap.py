@@ -27,7 +27,7 @@ def _waves(index, b, exterior):
     return value, slope, lower, upper
 
 
-def _source(pump, low, high):
+def _source(pump, low, high, *, second=False):
     """Per segment integrated fractions and absolute sensitivity per kelvin."""
     import numpy as np
     b = 2*np.pi*pump["thickness_nm"]/pump["wavelength_nm"]
@@ -57,7 +57,14 @@ def _source(pump, low, high):
     large = 2*(index.real+real)*(index.imag+imag)
     direct = abs((2*index*slope).imag)+2*span*abs(slope)
     sensitivity = direct*field**2+2*large*field*indirect
-    return b/n*np.array([small*lower**2, large*field**2, sensitivity])
+    out = [small*lower**2, large*field**2, sensitivity]
+    if second:
+        # Two differentiations of the Helmholtz equation along any
+        # temperature direction with uniform norm <= 1 K.
+        field2 = inverse @ (kernel @ (2*abs(slope)**2*field+2*mod*indirect))
+        out.append(abs((2*slope**2).imag)*field**2+4*direct*field*indirect
+                   +2*large*(indirect**2+field*field2))
+    return b/n*np.array(out)
 
 
 def _profile(thermal, source, frequency_Hz):
