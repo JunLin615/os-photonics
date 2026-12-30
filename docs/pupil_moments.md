@@ -1153,3 +1153,36 @@ means to every exposure.
 无衰减时为 −9.268 和 −25.133 µW，衰减时为 −0.695 和 −1.306 µW，
 最大偏差均为 +23.690 µW。8 个端点与外界的差小于 2×10⁻¹⁷ W。
 各见证与同一组计数区间相容，未要求每帧期望计数完全相同。
+
+### Calibration count budget / 标准计数预算
+
+Run `python benchmarks/pupil_calibration_budget.py` with NumPy and
+SciPy. The [three fixed exposures](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228373122)
+reuse the same synthetic meter, guard and 10¹² incident swap
+settings. Only the independent standard changes. Accumulate
+independent Poisson increments in both channels and both darks
+on four lines, with one line held out. The background-free
+reference expectations per line are 10⁸, 10⁹ and 10¹⁰, so total
+reference counts alone cost four times each number. The runs
+share observations. The .04 combined risk applies separately
+to each setting. No optional stopping or independent replication
+is assumed.
+
+在四个标准波长上对两路计数及各自暗场累积独立泊松增量，其中一线
+留出。每线参考净计数期望为 10⁸、10⁹、10¹⁰，单参考路共需四倍。
+原谱仪、监控及 10¹² 入射档的交换读数不变。各级共用部分观测，
+0.04 联合风险只适用于单项，未按结果提前停止。
+
+Positive fit-only intervals narrower than .1 mW rise from 0/4 to
+2/4 and 3/4. The tightened joint intervals classify the same cases.
+Every remaining case has two replayable signs. At 10¹⁰ only full
+throughput with 40 ppm drift fails. The fit interval is −14.88 to
+24.81 µW. All synthetic truths are covered and the 24 held swap
+shares fall inside predicted intervals no wider than .01. This
+assumes the quadratic response model between standards.
+
+拟合预测判正且宽度小于 0.1 mW 的例数依次为 0/4、2/4、3/4，
+留出后联合诊断分类相同。其他案例均有异号见证。10¹⁰ 档仍有
+无衰减、漂移 40 ppm 一例失败，拟合预测 −14.88 至 24.81 µW。
+合成真值均覆盖，24 个留出交换份额预测宽不超过 0.01。这里假设
+标准之间的响应满足二次模型。
