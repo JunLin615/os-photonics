@@ -2188,3 +2188,38 @@ Omitting gain happened to cover this grid with 8/9 and 7/9 signs.
 实际照明对应的尾界仍需给定。共增益引起的偏移上下界另列，和对称误差项
 一起计入力区间。两种有效分析均覆盖十八例。共用误差传播判号 8/9、6/9，
 逐通道独立放宽判号 6/9、2/9。忽略增益仅碰巧覆盖，不能据此增加判号。
+
+### Direct polar counts / 极角通道原始计数
+
+```sh
+python -I tests/slit_polar_counts.py
+python benchmarks/slit_polar_counts.py
+python benchmarks/slit_polar_counts.py --export | python -I -m os_photonics.slit_polar_counts
+```
+
+`slit_polar_counts.solve` accepts balanced four-step frames for every
+S1/S2 entry, known 1 and i calibration fields and an independent incident
+monitor with nominal +i command. The returned monitor disk describes the
+multiplier of +i. Use the stable or timed axes above. Require stationary
+independent unsaturated Poisson counts within each frame, known scales,
+equal reference magnitudes and step-independent dark rates per port.
+Reserve two risk allocations per complex frame. `field_margin` adds
+absolute detector-field uncertainty before the common gain.
+
+`independent` propagates full disks separately. `shared` also accumulates
+the signed force derivative against the common calibration columns across
+angles and both polarizations, keeping the better valid linear bound.
+All nonlinear costs retain the individual disks. Both share one event.
+
+[Registered synthetic ports](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225999043)
+gave 18/18 joint field, monitor and force coverage (.05 total risk).
+At scales 1e10 and 1e13 the shared calculation decided 6/9 and 9/9
+signs versus 3/9 and 9/9 individually. Maximum width ratios were
+.5972 and .6790. Low-scale shared failures were (142.07,.001),
+(142.08,0) and (142.09,0). Assuming ideal phase steps covered all
+fields in 0/18 acquisitions.
+
+每个复场使用四步平衡端口，另测正交轴和 +i 指令的入射复比。每帧
+分配两份风险。跨偏振及角度共用标定列误差，保留力的一阶带符号和。
+合成计数十八次均覆盖。低计数判号从 3/9 升至 6/9，高计数均 9/9。
+忽略相位步进误差时，全场覆盖 0/18。

@@ -1,0 +1,53 @@
+"""Raw four-step receiver and counter-wave frames to direct polar force."""
+import json
+import sys
+from .complex_gain import _real
+from .slit_axes import calibrate,shared_reader
+from .slit_counter import calibrate as incident
+from .slit_polar import _infer,nodes
+
+
+def solve(*,source,readings,axes,monitor,alpha,stationary,independent_poisson,
+          wavelength_nm,irradiance_W_m2,half_deg,amplitude_tail,margin_N,gain_radius=0.,
+          field_margin=0.):
+    """Use an independent +i monitor and common calibrated quadratures."""
+    nodes(len(readings)-1)
+    knots = 1+int("end" in axes)+int("middle" in axes)
+    allocations = 4*(len(readings)+knots+1)
+    if not 1e-12*allocations<=_real(alpha)<1 or _real(field_margin)<0:
+        raise ValueError("invalid risk or detector-field margin")
+    if stationary is not True or independent_poisson is not True:
+        return dict(status="unresolved",reason="require stationary independent Poisson frames")
+    risk = alpha/allocations
+    read,report = calibrate(axes,risk,source)
+    base = dict(source=source,alpha=alpha,allocations=allocations,axes=report)
+    if read is None:
+        return dict(base,status="unresolved",reason=report["reason"])
+    beam = incident(**monitor,alpha=4*risk,command=[0,1])
+    if beam["status"]!="bounded":
+        return dict(base,status="unresolved",reason=beam["reason"])
+    base["monitor"] = beam
+    transfer = shared_reader(read,report)
+    shared = {"S1":[],"S2":[]}
+    disks = []
+    for row in readings:
+        if set(row)!={"angle_deg","S1","S2"}:
+            raise ValueError("expected a pair of four-step fields per polar angle")
+        out = dict(angle_deg=row["angle_deg"])
+        for channel in shared:
+            x,e = read(row[channel])
+            term = transfer(row[channel])
+            term.rem += field_margin
+            shared[channel].append(term)
+            out[channel] = dict(center=[x.real,x.imag],radius=e+field_margin)
+        disks.append(out)
+    a,b = beam["center"]
+    settings = dict(source=source,wavelength_nm=wavelength_nm,irradiance_W_m2=irradiance_W_m2,
+                    half_deg=half_deg,readings=disks,counter=[-b,a],counter_radius=beam["radius"],
+                    amplitude_tail=amplitude_tail,margin_N=margin_N,gain_radius=gain_radius)
+    return dict(base,status="bounded",readings=disks,independent=_infer(None,**settings),
+                shared=_infer(shared,**settings))
+
+
+if __name__=="__main__":
+    json.dump(solve(**json.load(sys.stdin)),sys.stdout,allow_nan=False)
