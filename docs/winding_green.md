@@ -1071,3 +1071,32 @@ allowances. The six remaining wide-window cases are unresolved.
 时零与宽度分别变化但所有观测共享相同偏差。最大半宽下仅排除两个
 端点，十二格留出四个均未决。中点位置相同并不能替代窗宽信息。
 保留固定表和理想盒形曝光限制，不据此推断仪器分辨率。
+
+### Second-order joint gate uncertainty / 二阶联合时窗
+
+Run `python examples/heat_quadratic.py < inscribed.jsonl` for
+registration 8232129445. Keep the widest trigger and width box and
+the previous limits. For the rectangular mean A and instantaneous F,
+write e = T+W. The second derivatives are
+
+    A_TT = (F′(e) − F′(T))/W
+    A_TW = (F′(e) − A_T)/W
+    A_WW = (F′(e) − 2 A_W)/W.
+
+Transform the degree-two polynomial in the two scaled errors to
+tensor Bernstein coefficients. In one variable on [−1,1], the
+coefficients of x are (−1,0,1) and those of x² are (1,−1,1).
+The nine matrices enclose the polynomial in their convex hull.
+Use the same separation weights at all nine control points.
+
+For a decay rate Q spend h = (T−u)/4 of the earliest start on
+bounding Q exp(−h Q) by 1/(euler_number h). Use the previous
+quadratic bound evaluated with the start shifted earlier by h,
+multiply by (u+v)/(3 euler_number h) for the cubic remainder and
+charge the earlier omitted tail. The 40-term direct results at all
+four corners and (u/3,−v/2) fall within the bounds. This checks the
+construction numerically, without certifying the floating-point table.
+
+原一阶最宽档 2/8（十二格 0/4）不变。二阶共同分离达到 7/8，十二格
+4/4。八格第一组谐波第二组权重 121 正端仍未决。差异说明原余项过宽
+可能影响判别，并未证明未决端点存在反号。
