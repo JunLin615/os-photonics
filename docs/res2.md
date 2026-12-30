@@ -819,3 +819,28 @@ uses the same assumed error radius and states as above.
 分子和分母共用同一反射响应。总反射归一化下界不足时不返回比值。
 该比值只能消去共同正比例因子。不能据此推断未知的绝对反射功率，
 也未对公开样品增加检偏实测或仪器误差数据。
+
+### Calibrated denominator / 有绝对标定的分母
+
+For the same passive port supply unpolarized_return R in (0,1].
+The complementary orthogonal input also returns at most unit power.
+Their returns sum to 2R, so at R=0.8 each must return at least 0.6,
+or 0.75 in units of M11. Intersect with the total_return constraints.
+For analyzed A and total B in the same units, also bound A−tB as
+(A−hB)+(h−t)B for h=0, 1/2 and 1. Use the upper or lower B endpoint
+according to the coefficient sign. This is an outer calculation
+conditional on a consistent calibration.
+
+```sh
+echo '{"reflected_share":true,"elements":[0,0,0,0,0,0],"source":"synthetic","stokes_quv":[0,1,0],"analyzer_quv":[0.8,0,0],"radius":0,"unpolarized_return":0.8}' | python -m os_photonics.partial_mueller
+```
+
+For this synthetic pure U input the uncalibrated denominator may
+vanish. With the stated R the share spans [0.1,0.9]. Both extrema
+are possible by mapping the two orthogonal U inputs to opposite
+p,s outputs with equal efficiency and discarding their coherence.
+This illustrative R is independent of the ReS₂ measurement.
+
+同一无源端口的两个正交输入反射率之和为 2R。R 已知且大于一半时
+可排除全暗分母。结果以共同曝光、标定有效为条件，不能把示例中的
+绝对反射率套用到未测 M11 的材料数据上。

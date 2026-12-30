@@ -119,3 +119,18 @@ observed = reflected_share(**sample,radius=.001)
 assert observed["share_bound"]=="outer_range"
 print("Common reflected share",fraction["share"],observed["share"],
       observed["total_lower_over_M11"])
+
+# Absolute return can exclude a dark state. A passive single-port
+# response with unpolarized return .8 returns at least .6 for every state.
+import json
+import subprocess
+import sys
+command = dict(test,stokes_quv=[0,1,0],unpolarized_return=.8,reflected_share=True)
+bright = json.loads(subprocess.check_output(
+    [sys.executable,"-I","-m","os_photonics.partial_mueller"],
+    input=json.dumps(command),text=True))
+assert abs(bright["total_lower_over_M11"]-.75)<1e-10
+assert max(abs(a-b) for a,b in zip(bright["share"],[.1,.9]))<1e-8
+bad = reflected_share(**dict(test,elements=[1,0,0,0,0,0],unpolarized_return=.8))
+assert bad["status"]=="incompatible_passivity" and bad["share"] is None
+print("Calibrated reflected share",bright["total_lower_over_M11"],bright["share"])
