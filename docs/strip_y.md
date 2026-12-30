@@ -108,6 +108,22 @@ transport by a real pupil remain outside this comparison.
 
 另做一次穿越的独立对照，每个横向频率都更新局部 s 或 p 膜系、背面响应和
 x 走离。0.5 µm 光斑下，532 nm 单程透射率从 0.05779 变为 0.08538。
-即使相位积分数值收敛，冻结入射角仍有明显偏差。这里没有计算随角度改变膜系
-的全部往返，无法据此确认实际门槛。原有限 y 窗口会混合不同横向频率，还需
+即使相位积分数值收敛，冻结入射角仍有明显偏差。下节加入随角度改变的全部往返，
+仍无法据此确认实际门槛。原有限 y 窗口会混合不同横向频率，还需
 考虑 x 衍射、边缘散射、相位梯度偏折和真实瞳面的偏振传输。以上均为合成算例。
+
+### Full angular return series / 全部往返的角度响应
+
+The Angle returns rows give (coherent T, diagonal-only T) by line
+and the coherent primary share at both thicknesses. Recompute the
+local film and rear ports, x displacement and number of surviving
+paths at each interpolation point. Strip the glass phase from each
+path first. Interpolate the slowly varying complex lag coefficients
+with local cubics in s where v=cos(θ) sin(s). Restore the exact
+phase exp(2 i m k d √(b²−v²)) inside the angular integration.
+A vanished path contributes zero. The diagonal retains all paths
+without interference and must include at least the first pass.
+
+输出两种角度插值网格，另用 --refine 将网格加到 32 段并加密相位
+和 x 积分。每条光线的偏振按当地 s 或 p 定义。透射率均对完整 y
+范围积分，未裁剪到 ±1 µm，仍忽略 x 向衍射及矢量瞳面变换。
