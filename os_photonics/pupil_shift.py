@@ -58,11 +58,38 @@ def _groups(targets, pilots, limits, x, y):
             yield 0, area, [(i, area)]
 
 
-def _fill(groups, score, density):
+def _fill(groups, score, density, total=None):
     # Maximize a linear functional. Prefer illuminated pieces at ties
     # so a dark pupil cannot hide an equally optimal bright witness.
     weight = [0]*len(density)
     witness = []
+    if total is not None:
+        # The first group is a measured subset of the full monitor.
+        # Its best mandatory area is fixed. Merge the remaining allowed
+        # part with its complement and enforce the total open area.
+        lo, hi, pieces = groups[0]
+        used = 0
+        allocation, optional = {}, []
+        for i, area in sorted(pieces, key=lambda p: (score[p[0]], density[p[0]]), reverse=True):
+            mandatory = min(area, max(0, lo-used))
+            cap = min(area, max(0, hi-used))
+            allocation[0, i] = mandatory
+            optional.append((0, i, cap-mandatory))
+            used += area
+        optional.extend((1, i, area) for i, area in groups[1][2])
+        used = lo
+        for j, i, area in sorted(optional, key=lambda p: (score[p[1]], density[p[1]]), reverse=True):
+            amount = min(area, max(0, (total[1] if score[i] >= 0 else total[0])-used))
+            allocation[j, i] = allocation.get((j, i), 0)+amount
+            used += amount
+        for j, (_, _, pieces) in enumerate(groups[:2]):
+            shares = []
+            for i, area in pieces:
+                amount = allocation[j, i]
+                weight[i] += amount*density[i]
+                shares.append((i, float(amount/area)))
+            witness.append(shares)
+        groups = groups[2:]
     for lo, hi, pieces in groups:
         used = 0
         shares = []
@@ -75,13 +102,13 @@ def _fill(groups, score, density):
     return sum(weight), weight, witness
 
 
-def _endpoint(groups, density, response, sign):
+def _endpoint(groups, density, response, sign, total=None):
     # Start on the feasible side of the fractional optimum. The ratio
     # improves strictly until the residual is zero, with finite vertices.
     ratio = min(response[:-1]) if sign > 0 else max(response[:-1])
     while True:
         score = [sign*p*(t-ratio) for p, t in zip(density, response)]
-        power, weight, witness = _fill(groups, score, density)
+        power, weight, witness = _fill(groups, score, density, total)
         if not power:
             return None
         value = sum(w*t for w, t in zip(weight, response))/power
@@ -110,7 +137,7 @@ def bounds(*, source, target_nm, pilot_nm, target, pilot, shift_u, shift_v,
 
 
 def _solve(*, targets, watts, trans, source, target_nm, pilot_nm, pilot, shift_u, shift_v,
-           chromatic_error, panels, response_bounds=None):
+           chromatic_error, panels, response_bounds=None, total=None):
     if not isinstance(source, str) or not source.strip():
         raise ValueError("declare model and calibration provenance")
     if min(_number(target_nm), _number(pilot_nm)) <= 0:
@@ -132,6 +159,19 @@ def _solve(*, targets, watts, trans, source, target_nm, pilot_nm, pilot, shift_u
                   panels=panels)
     if None in limits:
         return dict(report, status="incompatible", pilot_index=limits.index(None))
+    if total is not None:
+        # Project the joint pilot constraints onto the total and subset
+        # before expanding for wavelength mismatch. Both are area units.
+        whole = _monitor(total, 0)
+        if whole is None:
+            return dict(report, status="incompatible")
+        a, b = map(_area, pilots)
+        lo, hi = [v*(a+b) for v in whole]
+        left, right = [v*a for v in _monitor(pilot[0], 0)]
+        if left > hi or lo > right+b:
+            return dict(report, status="incompatible")
+        limits[0] = max(0, max(left, lo-b)/a-delta), min(1, min(right, hi)/a+delta)
+        total = max(0, max(lo, left)-delta*(a+b)), min(a+b, min(hi, right+b)+delta*(a+b))
     # Translating a rectangle can replace at most this many incident
     # watts, even for a discontinuous mask taking values in [0,1].
     errors = [w-p*max(0, b-a-rx)*max(0, d-c-ry)
@@ -141,10 +181,10 @@ def _solve(*, targets, watts, trans, source, target_nm, pilot_nm, pilot, shift_u
     for x in xs:
         for y in ys:
             groups = list(_groups(targets, pilots, limits, x, y))
-            minimum = _fill(groups, [-p for p in density], density)[0]-sum(errors)
+            minimum = _fill(groups, [-p for p in density], density, total)[0]-sum(errors)
             dark |= minimum <= 0
             for sign, name in ((-1, "low"), (1, "high")):
-                result = _endpoint(groups, density, trans+[0], sign)
+                result = _endpoint(groups, density, trans+[0], sign, total)
                 bound = max(sign*t for t in trans)
                 if result:
                     value, power, witness, weight = result

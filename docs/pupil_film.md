@@ -113,3 +113,102 @@ high 是使透射下估较高的可行遮挡。各自的 fraction_range 由同�
 允许两组遮挡，其透射范围分居 4% 两侧。独立特征矩阵和二维中点积分复算
 得到 2.43033% 与 6.24555%。加细目标分区会增加参与位移外界的边数，
 应同步检查平移网格密度。浮点角度界未经形式化舍入证明，结果没有实测含义。
+
+## One additional exposure / 同一探测器补测一次
+
+Keep the same full monitor and target geometry. For a second exposure
+illuminate only the part of the monitor at or above edge along axis u
+or v. Normalize by the unmasked reading of **that part**. Assume a
+stationary scalar mask, uniform illumination on the chosen region, no
+diffraction at the illumination boundary, and the same registration
+in both acquisitions. The uncertainty intervals apply simultaneously.
+Gain, offset and readout errors can vary independently. Any cut-position
+uncertainty would need a separate allowance.
+
+Starting from the request above, compare two hypothetical readings
+for a design mask that passes only the lower half in u.
+
+```python
+from os_photonics.pupil_film import select
+cal = dict(gain=[.995,1.005], offset=[-.002,.002])
+study = dict(request, chromatic_error=.005,
+             pilot=[dict(cell, reading=[.497,.503], **cal)])
+options = [dict(axis="u", edge=.70, reading=[-.003,.003], **cal),
+           dict(axis="v", edge=0, reading=[.497,.503], **cal)]
+plan = select(**study, candidates=options)
+print(plan["selected"], [q.get("fraction") for q in plan["reports"]])
+trial = bounds(**study, followup=options[0])
+```
+
+The Python select function takes candidate predictions supplied by the
+caller. It chooses the smallest outer upper leakage bound among bounded
+results excluding darkness. Ties go to the first candidate. The result
+is a zero-based selected index or None if none qualifies. Each report
+uses only its own candidate alongside the original full reading. A
+different design mask, calibration or numerical resolution can change
+the choice. For new data call bounds with the actual followup or pass
+it in the CLI JSON. The first two keep groups now represent the measured
+part and its complement. Remaining groups still cover unmonitored areas.
+
+In open-area units, let [L,H] constrain the entire pilot, [a,b] its
+illuminated part, and c be the geometric area of the complement.
+The same mask requires 0 ≤ total − part ≤ c. Reject impossible pairs,
+then tighten to [max(L,a), min(H,b+c)] and [max(a,L−c), min(b,H)].
+Expand each range by chromatic_error times its own area for the target.
+This models errors in the **two measured means**. It places no separate
+chromatic error on the unmeasured complement. The projected bounds
+suffice because for any proposed target pair with physical difference,
+intersecting each pilot interval with the corresponding error box
+leaves two intervals whose differences meet [0,c]. This follows from
+the tightened endpoint inequalities and the target difference bounds.
+
+For the linear residual at a trial transmission, take the highest
+scoring mandatory open area of the part first. Keep the next best
+increments up to its maximum. Merge them with the complement's
+increments in descending score order and enforce the total interval.
+This maintains both area constraints even when maximizing conditions
+are different in the two regions. The same procedure bounds surviving
+power. The benchmark checks nine paired interval cases against all
+binary assignments of four equal tiles with unequal powers. Their
+integer area constraints give binary vertices.
+
+### Frozen design and holdout / 预登记与留出
+
+Run `python benchmarks/pupil_followup.py`. The
+[fixed study](https://github.com/JunLin615/os-photonics/blob/21e2bca36cc801dac0a791faa4213600bf748849/benchmarks/pupil_followup.json)
+uses the same optical model and numerical grid as the first example,
+with the calibration ranges in the snippet. The gain covers ±0.5%
+relative response. Normalized offset and readout uncertainty are 0.002
+and 0.003 in absolute units. Each measured mean may change by 0.005
+between wavelengths. All are synthetic assumptions.
+
+Total alone gives an upper bound of 7.69336%. Training upper bounds
+for u cuts 0.66, 0.68, 0.70, 0.72, 0.74 are 6.25271%, 5.07280%,
+3.39229%, 3.93773%, 4.71766%. Cutting at v=0 retains 7.69336%.
+Only the selected u=0.70 cut is applied on the three unseen masks.
+
+| Holdout | Leakage interval | Matrix 160 × 80 | Matrix 320 × 160 | 4% decision |
+|---|---:|---:|---:|---|
+| soft | 1.64782–4.25652% | 2.68582% | 2.68583% | unresolved |
+| interrupted | 1.96495–6.12680% | 3.60990% | 3.60992% | unresolved |
+| opposite | 3.61692–7.68176% | 5.95828% | 5.95833% | unresolved |
+
+**0 of 3 holdouts resolved.** All independent characteristic-matrix
+midpoint replays fall inside the predicted intervals. Their inputs
+include the hidden strip pattern and the true displacement, which
+are unavailable to the inference. Crossing the threshold with an
+outer interval alone cannot prove that both outcomes are feasible.
+
+保持原探测几何和光阑不动，另一次只照亮 u 或 v 大于等于指定切口的区域，
+按该区域无遮挡信号归一。两次曝光共用配准，允许各自的增益、零偏与读数
+误差，假定切口位置准确、区内均匀、忽略照明边缘衍射。先以整窗和局部的
+开放面积约束反推同一辅助光阑，按各自面积扩展跨波长误差。对未测补区
+不另设色差限制。先在局部区填入必须开放的最高分面积，再将可选部分
+和补区统一排序，满足整窗总量。keep 前两组依次为局部区和补区。
+
+select 按调用方给定的训练读数比较各次独立补测，取排除全暗且泄漏外界
+上端最小的方案，同分取首项，无可用方案时返回 None。实测条件下应以实际
+读数调用 bounds。预登记的六个候选中，训练遮挡选出 u ≥ 0.70，
+泄漏上界降至 3.39229%。留出遮挡固定用这一切口，三项均未能判定 4%
+门槛，成功 0/3。已知遮挡和位移的独立数值回放均落在区间内。不能用训练
+结果声称未知遮挡下能排除高泄漏，也不能从外界跨线断言两种情况均可达。
