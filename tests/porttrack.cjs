@@ -76,3 +76,57 @@ for (const bad of [{...target,reference_planes_nm:[0,1]}, {...target,spacing_nm:
   try {porttrack({reference,target:bad,error_source});} catch {failed=true;}
   check(failed);
 }
+
+// Fixed launch into the reciprocal splitter. At port a the waves
+// cancel exactly at nominal phase. If each input moves by <=d, the
+// largest dark power is 2 sin²(d), while total power stays at 2 W.
+const launch={source:'synthetic quadrature inputs',incident:[[1,0],[0,1]]};
+const split={reference:basis(0),target:basis(0,0.2),error_source};
+const dark=porttrack({...split,coherent:{...launch,receive_channels:['a']}}).coherent;
+near(dark.nominal_W,0);
+near(dark.interval_W[0],0);
+near(dark.interval_W[1],2*0.2**2);
+const total=porttrack({...split,coherent:launch}).coherent;
+near(total.interval_W[0],2);near(total.interval_W[1],2);
+// A common output rephasing never affects collected power.
+const only=porttrack({...split,coherent:{...launch,incident:[[0,0],[0,1]],
+  receive_channels:['a']}}).coherent;
+near(only.interval_W[0],0.5);near(only.interval_W[1],0.5);
+const bright=porttrack({...split,coherent:{...launch,incident:[[1,0],rotate([0,-1],0.1)],
+  receive_channels:['a']}}).coherent;
+near(bright.interval_W[1],2);
+check(bright.nominal_W<1.999&&bright.maximum.phase_rad.every(x=>Math.abs(x)<0.1));
+
+// Three equal phasors into a unitary Fourier combiner. For d<pi/4
+// the sum of pair cosines is concave throughout this cube, so a
+// minimum occurs at a corner with one phase opposite the other two.
+const triple=Array.from({length:3},(_,i)=>'p'+i);
+function tri(e) {
+  const seed=basis(0,e);
+  return {...seed,channels:triple,port_ids:triple,reference_planes_nm:[0,0,0],
+    modes:triple.map(()=>seed.modes[0]),
+    S:triple.map((_,i)=>triple.map((_,j)=>rotate([1/Math.sqrt(3),0],2*Math.PI*i*j/3)))};
+}
+const coherent={source:'synthetic coherent',incident:triple.map(()=>[1,0]),receive_channels:['p0']};
+const model={reference:tri(0),target:tri(0.3),error_source,coherent};
+const result=porttrack(model).coherent;
+const exact=3-8*0.3**2/3;
+near(result.minimum.power_W,exact);
+near(result.maximum.power_W,3);
+check(result.status==='bounded'&&result.interval_W[0]<=exact+1e-12&&
+  exact-result.interval_W[0]<=result.tolerance_W&&result.interval_W[1]>=3-1e-12);
+const coarse=porttrack({...model,coherent:{...coherent,max_boxes:1}}).coherent;
+check(coarse.status==='budget_limit'&&coarse.interval_W[0]<exact-0.1);
+for (const witness of [result.minimum,result.maximum]) {
+  const v=witness.phase_rad.map(t=>rotate([1/Math.sqrt(3),0],t));
+  near(v.reduce((s,z)=>s+z[0],0)**2+v.reduce((s,z)=>s+z[1],0)**2,witness.power_W);
+  check(witness.phase_rad.every(x=>Math.abs(x)<=Math.asin(0.3)+1e-12));
+}
+const uncertainLaunch=porttrack({...split,target:basis(45),coherent:launch});
+check(uncertainLaunch.coherent.interval_W===null);
+for (const bad of [{receive_channels:['a','a']},{receive_channels:['other']},
+    {incident:[[1,0]]},{source:''},{max_boxes:0},{tolerance_W:0}]) {
+  let failed=false;
+  try {porttrack({...split,coherent:{...launch,...bad}});} catch {failed=true;}
+  check(failed);
+}

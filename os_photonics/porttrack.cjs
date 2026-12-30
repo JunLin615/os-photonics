@@ -68,7 +68,101 @@ function compare(a,b) {
     align:r>err?scale(conj(z),1/r):null,phase_error_rad:r>err?Math.asin(err/r):null};
 }
 
-module.exports=function porttrack({reference:A,target:B,error_source,min_overlap=0.8}) {
+// Hold the physical launch fixed in the reference basis. For D S D
+// the output D cancels in a sum of orthogonal detected powers. The
+// same input phase must be used in every row and every pair term.
+function coherentPower(request,out) {
+  const {channels,S,matches}=out,n=channels.length;
+  const {source,incident,receive_channels=channels,max_boxes=256}=request??{};
+  if (!label(source)||!Array.isArray(incident)||incident.length!==n||!incident.every(pair)||
+      !Array.isArray(receive_channels)||!receive_channels.length||
+      new Set(receive_channels).size!==receive_channels.length||
+      !receive_channels.every(k=>channels.includes(k))||
+      !Number.isInteger(max_boxes)||max_boxes<1||max_boxes>2048)
+    throw new RangeError('need sourced incident waves, distinct receiver labels and 1..2048 boxes');
+  const incident_W=incident.reduce((s,z)=>s+mag(z)**2,0);
+  const {tolerance_W=1e-7*incident_W}=request;
+  if (!positive(incident_W)||!positive(tolerance_W)) throw new RangeError('invalid coherent power or tolerance');
+  const info={source,incident,incident_W,receive_channels,tolerance_W,max_boxes};
+  if (!S) return {...info,status:'unresolved_alignment',interval_W:null};
+  const rows=receive_channels.map(name=>S[channels.indexOf(name)].map((z,i)=>mul(z,incident[i])));
+  const limits=matches.map(m=>m.phase_error_rad);
+  const zero=limits.map(()=>0),phase=x=>[Math.cos(x),Math.sin(x)];
+  const power=theta=>rows.reduce((sum,row)=>sum+
+    mag(row.reduce((z,a,i)=>plus(z,mul(a,phase(theta[i]))),[0,0]))**2,0);
+  const nominal_W=power(zero);
+  const diag=rows.reduce((s,r)=>s+r.reduce((t,z)=>t+mag(z)**2,0),0);
+  const pairs=[],influence=zero.slice();
+  for (let i=0;i<n;i++) for (let j=i+1;j<n;j++) {
+    const c=rows.reduce((s,r)=>plus(s,mul(conj(r[i]),r[j])),[0,0]);
+    const a=2*mag(c);
+    if (!a) continue;
+    pairs.push({i,j,a,phi:Math.atan2(c[1],c[0])});
+    influence[i]+=a;influence[j]+=a;
+  }
+  if (![diag,nominal_W,...influence].every(Number.isFinite)) throw new RangeError('nonfinite power products');
+  let minimum={power_W:nominal_W,phase_rad:zero},maximum=minimum;
+  function probe(theta) {
+    const v={power_W:power(theta),phase_rad:theta};
+    if (!Number.isFinite(v.power_W)) throw new RangeError('unresolved coherent power');
+    if (v.power_W<minimum.power_W) minimum=v;
+    if (v.power_W>maximum.power_W) maximum=v;
+  }
+  // With one nonzero cross term, extrema occur at endpoints or
+  // stationary points of a single cosine over a relative phase arc.
+  if (pairs.length===1) {
+    const {i,j,phi}=pairs[0],r=limits[i]+limits[j];
+    if (r>0) for (const d of [-r,r,-phi,Math.PI-phi,-Math.PI-phi]) {
+      if (Math.abs(d)>r) continue;
+      const theta=zero.slice();
+      theta[i]=-limits[i]*(d/r);theta[j]=limits[j]*(d/r);
+      probe(theta);
+    }
+  }
+  if (pairs.length<=1) return {...info,status:'analytic',nominal_W,minimum,maximum,
+    interval_W:[minimum.power_W,maximum.power_W],gap_W:0,boxes:0};
+
+  function box(mid,r) {
+    probe(mid);
+    let lo=diag,hi=diag,rem=0;
+    const grad=zero.slice();
+    for (const {i,j,a,phi} of pairs) {
+      const t=phi+mid[j]-mid[i],w=r[i]+r[j];
+      const dist=Math.acos(Math.cos(t));
+      lo+=a*Math.cos(Math.min(Math.PI,dist+w));
+      hi+=a*Math.cos(Math.max(0,dist-w));
+      const g=a*Math.sin(t);
+      grad[i]+=g;grad[j]-=g;
+      rem+=a*w*w/2;
+    }
+    // The linearized terms share each phase. Bound the quadratic
+    // remainder by the global second derivative bound of each cosine.
+    const u=grad.map((g,i)=>Math.sign(g)*r[i]);
+    probe(mid.map((x,i)=>x+u[i]));probe(mid.map((x,i)=>x-u[i]));
+    const v=power(mid),spread=rem+grad.reduce((s,g,i)=>s+Math.abs(g)*r[i],0);
+    return {mid,r,lo:Math.max(0,lo,v-spread),hi:Math.min(hi,v+spread)};
+  }
+  const boxes=[box(zero,limits)];
+  for (;;) {
+    let k=0,lo=minimum.power_W,hi=maximum.power_W,gap=0;
+    boxes.forEach((b,i)=>{
+      lo=Math.min(lo,b.lo);hi=Math.max(hi,b.hi);
+      const g=Math.max(minimum.power_W-b.lo,b.hi-maximum.power_W);
+      if (g>gap) {k=i;gap=g;}
+    });
+    if (!Number.isFinite(lo+hi)) throw new RangeError('unresolved coherent interval');
+    if (gap<=tolerance_W||boxes.length>=max_boxes)
+      return {...info,status:gap<=tolerance_W?'bounded':'budget_limit',nominal_W,
+        minimum,maximum,interval_W:[lo,hi],gap_W:gap,boxes:boxes.length};
+    const {mid,r}=boxes[k];
+    const scores=r.map((v,i)=>v*influence[i]),j=scores.indexOf(Math.max(...scores));
+    const half=r.slice();half[j]/=2;
+    const child=sign=>box(mid.map((v,i)=>i===j?v+sign*half[j]:v),half);
+    boxes[k]=child(-1);boxes.push(child(1));
+  }
+}
+
+module.exports=function porttrack({reference:A,target:B,error_source,min_overlap=0.8,coherent}) {
   if (!label(error_source)||!Number.isFinite(min_overlap)||min_overlap<0||min_overlap>1)
     throw new RangeError('need error_source and min_overlap in [0,1]');
   const a=basis(A),b=basis(B),n=a.rows.length;
@@ -121,5 +215,6 @@ module.exports=function porttrack({reference:A,target:B,error_source,min_overlap
     if (!out.S.flat().every(pair)||!out.phase_only_error.flat().every(Number.isFinite))
       throw new RangeError('unresolved aligned matrix');
   }
+  if (coherent!==undefined) out.coherent=coherentPower(coherent,out);
   return out;
 };
