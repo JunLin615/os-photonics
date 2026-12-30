@@ -814,3 +814,47 @@ regions or different boundary conditions might distinguish these sources.
 已知成对候选的读数区间互斥时，重新搜索整个数值可行集仍能找到反号
 解。这里的误差限包括两个候选的级数截断界，不包含浮点与标定误差。
 不得把固定十六支撑的可辨识性推广到较大支撑。
+
+### Side regions and fixed-table certificates / 两翼读出与定表证明
+
+Run `python examples/heat_wings.py < inscribed.jsonl` after installation
+(NumPy and SciPy, registration 8231710207). Keep all four previous
+receivers. Add [0,.375] and [.625,1] on the short transverse coordinate
+of each receiver, with the same depths. All twelve readings use the
+same power vector. The twelve-cell cases were reserved for transfer.
+
+| Per-region limit (K) | Sign with 4 regions /8 | Sign with 12 regions /8 | Of those, twelve-cell signs /4 |
+|---|---|---|---|
+| 1e−14 | 6 | 8 | 4 |
+| 1e−12 | 6 | 8 | 4 |
+| 1e−10 | 4 | 7 | 4 |
+| 1e−8 | 0 | 0 | 0 |
+
+Every remaining endpoint admits an opposite sign larger than 1e−12 K
+in magnitude. The script retains the new powers, the 80-term numerical
+check, and the 64-term certificate table. For a separate check pass
+the table as keyword arguments to `source_separator.verify` along with
+the reported weights and adjustment. A positive rational gap excludes
+all signed projections ≤1e−12 K within the table constraints.
+
+`os_photonics.readout_sign.certify` takes dimensionless training rows,
+targets and tolerance, baseline fractions and L1 limit, a detector
+matrix in K for the entire power on each column, nonnegative truncation
+bounds in K, nominal reference fractions, per-reading difference budget,
+projection row oriented toward the desired sign and weak threshold in K.
+For normalized alternatives the maximum tail coefficient in each row
+bounds the unknown truncation. Add the nominal weighted tail and budget,
+round outwards, then search for a separating combination. A missing
+separator alone gives no conclusion. Check nonempty feasibility too.
+`replay` takes the table as problem, candidate fractions, training row
+count as rows, reference, tails_K and budget_K. It normalizes candidate
+mass exactly, checks training bands, movement and the sum of actual
+weighted tails plus discrepancy, and returns rational signed projection
+and worst discrepancy. Both nominal and opposite candidates are checked.
+
+合成十二区在 1e−12 K 时排除旧四区的两项反例。1e−10 K 时八格仍有
+一个反号解，1e−8 K 时全部歧义。读出预算约束两种预测之差，若两个
+独立预测各有测量误差，比较时需处理两边误差。训练和移动容差各
+1e−9。仅对给定二进制浮点表、单位质量和所给尾界作有理复核。构造表
+的舍入、材料与位置误差、真实仪器分辨率均未认证。原八格留出 0/46
+仍保留。
