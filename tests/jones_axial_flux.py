@@ -17,3 +17,12 @@ for n in (1, 4):
     assert np.all(difference <= [1e-28, 1e-33, 1e-18])
     with np.testing.assert_raises(ValueError):
         axial_flux(radiation=dict(data, waves=(waves[0][::-1], waves[1])))
+
+from os_photonics.green_jones import spin_budget
+
+budget = dict(spin=1, wavelength_nm=532, order=15, symmetry=3,
+              torque_Nm=0., net_W=16., other_W=1.)
+assert spin_budget(**budget)["status"] == "incompatible"
+assert spin_budget(**budget, errors=(0, 1, 0))["status"] == "unresolved"
+with np.testing.assert_raises(ValueError):
+    spin_budget(**dict(budget, symmetry=2))

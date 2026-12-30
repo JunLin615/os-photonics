@@ -287,3 +287,29 @@ def axial_extrema(*, forms, squared_norm):
             raise ArithmeticError("nonfinite extrema")
         result[name] = dict(bounds=bounds, inputs=np.sqrt(squared_norm)*vectors[:, [0, -1]].T)
     return result
+
+
+def spin_budget(*, spin, wavelength_nm, order, symmetry, torque_Nm, net_W, other_W,
+                errors=(0, 0, 0)):
+    """Necessary passive axial balance for common lab spin and rotational symmetry.
+
+    Both incident arms must have the same lab spin. Outgoing orders
+    satisfy |m| <= order and m = spin modulo symmetry. Errors are
+    absolute radii for torque, net power and noncentral power in SI.
+    """
+    et, en, eo = errors
+    if (type(spin) is not int or spin not in (-1, 1) or type(order) is not int or order < 1
+            or type(symmetry) is not int or symmetry < 3 or wavelength_nm <= 0
+            or not np.isfinite([wavelength_nm, torque_Nm, net_W, other_W, et, en, eo]).all()
+            or min(et, en, eo) < 0):
+        raise ValueError("expected lab spin ±1, finite SI readings and resolved angular orders")
+    omega = 2*np.pi*299792458e9/wavelength_nm
+    span = symmetry*((order+1)//symmetry)
+    residual = omega*torque_Nm-spin*net_W
+    excess = abs(residual)-span*other_W
+    error = omega*et+en+span*eo
+    if not np.isfinite([residual, excess, error, net_W+en, other_W+eo]).all():
+        raise ArithmeticError("nonfinite axial budget")
+    excluded = excess > error or net_W+en < 0 or other_W+eo < 0
+    return dict(status="incompatible" if excluded else "unresolved", span=span,
+                residual_W=float(residual), excess_W=float(excess), error_W=float(error))
