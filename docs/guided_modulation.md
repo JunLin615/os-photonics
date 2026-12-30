@@ -2322,3 +2322,37 @@ and 0.1 F0 both methods leave the allowed range during iteration.
 三档同步加密，温度各过 1、3、3 项，吸热基波均过三项，二次项各过
 1、3、3 项。600 mW、60% 低频两法均越温区，保留未决。只核采样
 层均温，不保证采样间温区、连续空间误差或瞬态稳定性。
+
+### Between time nodes / 相位节点之间
+
+Call the `heat_cycle` solver with `enclose=True`. Between nodes the
+difference of a mode from its endpoint chord is
+
+    y(s)−(1−s)y₀−s y₁ = [1−exp(−xs)−s(1−exp(−x))] [q₀−y₀−(q₁−q₀)/x]
+
+for fractional step s. The first factor is concave with a known
+stationary point. For small x use x²/8. Sum absolute contributions
+to obtain a margin for each optical cell mean. `network_bound`
+enlarges this interval by a supplied temperature radius and bounds
+the nonlinear power defect. Evaluate endpoint errors, then vary the
+optical response along the chord. For a complex derivative disk of
+radius R its deviation from the linear interpolant is at most
+2s(1−s)R ≤ R/2 by integration on each side of s. Add the power
+allowance from the thermal chord margin via the optical Jacobian.
+As for the continuum thermal operator, nonnegative network impulse
+responses permit a DC gain test of the periodic map.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227595087).
+Use the time network test and example above. Subdivision by eight
+checks chord coverage. All nine sampled solutions fit inside the
+temperature range with a 0.01 K radius. The largest chord allowance
+is 0.001393 K. The stronger local periodic test passes 0,1,3 of three
+on successive grids. Fine-grid errors are bounded by 0.005865 K.
+The 600 mW low-frequency 60% case remains unresolved. These statements
+apply to cell means in the finite heat network and exclude rounding.
+
+用热模态相对端点连线的解析偏差包围采样间均温。沿温度连线求光功率
+导数圆盘，加入偏离连线引起的误差，再以热网直流响应检验局部周期解。
+九项均满足含 0.01 K 半径的温区，最大连线余量 0.001393 K，但三档
+局部检验仅过 0、1、3 项。细档温差界最大 0.005865 K。仍不含舍入及
+空间误差，600 mW 低频 60% 仍未决。

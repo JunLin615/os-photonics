@@ -43,7 +43,7 @@ def heat_cycle(*, thermal, frequency_Hz, phases, subdivisions, support_cells):
     start = total-end
     weights = np.exp(-np.arange(phases-1, -1, -1)[:, None]*x)/(-np.expm1(-x*phases))
 
-    def response(power_W):
+    def response(power_W, *, enclose=False):
         q = np.asarray(power_W)
         if q.shape != (phases, n) or q.dtype.kind not in "fiu" or not np.isfinite(q).all():
             raise ValueError("supply finite real watts by phase and optical cell")
@@ -56,7 +56,19 @@ def heat_cycle(*, thermal, frequency_Hz, phases, subdivisions, support_cells):
         rise = state @ shape.T
         if not np.isfinite(rise).all():
             raise ValueError("nonfinite thermal response")
-        return rise
+        if not enclose:
+            return rise
+        # For normalized time s in [0,1], the modal difference from
+        # its chord is (1-exp(-xs)-s*(1-exp(-x))) times amplitude.
+        # Use the curvature bound when x is
+        # small enough to risk cancellation in the stationary value.
+        position = np.log(x/total)/x
+        peak = np.where(x < 1e-3, x*x/8, -np.expm1(-x*position)-position*total)
+        amplitude = drive-state-(np.roll(drive, -1, axis=0)-drive)/x
+        allowance = (abs(amplitude)*peak) @ abs(shape.T)
+        if not np.isfinite(allowance).all():
+            raise ValueError("nonfinite time enclosure")
+        return dict(rise_K=rise, margin_K=allowance, steady_K_W=shape @ shape.T)
     return response
 
 
@@ -120,3 +132,63 @@ def time_cycle(*, pump, thermal, incident_W, peak_W, frequency_Hz, bath_K, steps
             return dict(info, status="sampled", temperature_K=next_temp, power_W=power)
         temp = next_temp
     return dict(info, status="unresolved")
+
+
+def network_bound(*, thermal, pump, frequency_Hz, incident_W, peak_W, bath_K, power_W,
+                  subdivisions, support_cells, radius_K):
+    """Local periodic enclosure about the response to sampled power ramps."""
+    import numpy as np
+    from .guided_residual import _loss, _Disk
+
+    q = np.asarray(power_W)
+    if (q.ndim != 2 or len(q) < 3 or q.dtype.kind not in "fiu" or not np.isfinite(q).all()
+            or not all(_finite(x) for x in (incident_W, peak_W, bath_K, radius_K))
+            or radius_K <= 0 or incident_W < abs(peak_W) or q.min() < 0
+            or not np.isclose(thermal["cap"]["thickness_m"], pump["thickness_nm"]*1e-9, atol=0, rtol=1e-12)):
+        raise ValueError("check nonnegative watts, common thickness and temperature radius")
+    solver = heat_cycle(thermal=thermal, frequency_Hz=frequency_Hz, phases=len(q),
+                        subdivisions=subdivisions, support_cells=support_cells)
+    r = solver(q, enclose=True)
+    margin = r["margin_K"]
+    t = bath_K+r["rise_K"]
+    dt = np.roll(t, -1, axis=0)-t
+    center = t+dt/2
+    window = abs(dt)/2+margin+radius_K
+    limits = [float((center-window).min()), float((center+window).max())]
+    info = dict(tube_K=limits, margin_K=float(margin.max()))
+    if limits[0] < pump["valid_K"][0] or limits[1] > pump["valid_K"][1]:
+        return dict(info, status="unresolved_range")
+    pump_jacobian(**pump, temperature_K=t[0])
+    try:
+        layers = _loss(pump, center, window)
+    except ArithmeticError:
+        return dict(info, status="unresolved_disk")
+
+    step = 2*np.pi/len(q)
+    angles = np.arange(len(q))*step
+    incident = incident_W+peak_W*np.cos(angles)
+    defects = abs(incident[:, None]*_absorption(pump, t)-q)
+    mid = angles+step/2
+    light = _Disk(incident_W+peak_W*np.cos(mid), step*abs(peak_W)/2)
+    slope = _Disk(-step*peak_W*np.sin(mid), step**2*abs(peak_W)/2)
+    errors, jacobian = [], []
+    for j, layer in enumerate(layers):
+        # Differentiate the optical power along the straight chord.
+        # A derivative disk of radius R gives <= R/2 deviation from
+        # endpoint interpolation on the normalized time interval.
+        term = layer.g*_Disk(dt)
+        chain = _Disk(term.c.sum(axis=1), term.r.sum(axis=1))
+        derivative = slope*_Disk(layer.v.c[:, 0], layer.v.r[:, 0])+light*chain
+        gain = light.upper()[:, None]*layer.g.upper()
+        endpoints = np.maximum(defects[:, j], np.roll(defects[:, j], -1))
+        errors.append(np.max(endpoints+derivative.r/2+(gain*margin).sum(axis=1)))
+        jacobian.append(gain.sum(axis=1).max())
+
+    # A positive thermal network has nonnegative impulse responses.
+    dc = abs(r["steady_K_W"])
+    g, b = float(max(dc @ jacobian)), float(max(dc @ errors))
+    if not np.isfinite([g, b]).all():
+        return dict(info, status="unresolved_disk")
+    ok = g < 1 and b <= (1-g)*radius_K
+    return dict(info, status="local" if ok else "unresolved", gain=g, residual_K=b,
+                error_K=b/(1-g) if ok else None)
