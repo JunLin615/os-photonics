@@ -5,7 +5,7 @@ from passive_ports import run
 from os_photonics.port_exclusion import exclude
 
 
-def study(compare_pairs=False):
+def study(compare_pairs=False, include_case=False):
     rng = np.random.Generator(np.random.PCG64(615))
     for row in run(include_case=True):
         x = row["inputs"].copy()
@@ -43,6 +43,8 @@ def study(compare_pairs=False):
                     assert not (feasible and local["status"] == "excluded")
                     extra = dict(local_status=local["status"], rank_one_per_THz=required,
                                  rank_one_witness=bool(feasible), local_gap=local["witness"]["gap"])
+                if include_case:
+                    extra.update(args=args, x=x, y=truth, matrix=row["matrix"], offsets=f)
                 w = result["witness"]
                 yield dict(n=row["n"], i=row["i"], slope_per_THz=slope, reverse=reverse,
                            status=result["status"], gap=w["gap"], anchor_Hz=w["anchor_Hz"], **extra)
