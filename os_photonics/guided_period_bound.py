@@ -40,7 +40,7 @@ def period_bound(*, segments, margin_per_s, **settings):
             product = expm(dt*generator) @ product
         if not np.isfinite(product).all():
             return dict(status="unresolved_period")
-    error = np.exp(exponent)*eta
+    error = float(np.exp(exponent)*eta)
     if not np.isfinite(error):
         return dict(status="unresolved_error")
     gain = np.linalg.norm(product, 2)
