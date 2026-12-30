@@ -1621,3 +1621,37 @@ search cannot exclude other pairs.
 三阶矩严格不变。共用同一标定时，六臂信号和暗场均值分别相同。
 只对枚举的可行步长比较力。第一例负端仍未达原阈值，不能据此
 排除其他反号谱对。
+
+### Equal likelihood with opposite forces / 同似然与反向力
+
+```sh
+python -I benchmarks/line_offset.py paired.jsonl < equal.jsonl > offsets.jsonl
+python -I benchmarks/line_offset.py paired.jsonl --example < equal.jsonl > replay.json
+python -I -m os_photonics.line_report < examples/line_equal.json
+```
+
+The last command uses the first generated request directly. Retain
+the long integer masses exactly when parsing JSON. The
+[admixture check](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234267592)
+revisits only the failed equal-moment searches. Add the same power
+fraction of either original endpoint to both spectra. Their moments
+remain identical and both sets of light means stay within the original
+bounds by convexity. For each endpoint the smaller of the two signed
+margins is the minimum of two affine functions. Test the interval ends
+and an approximate crossing, then check the selected forces with Arb.
+This searches two segments per pair.
+
+For the first example, adding about 85.7% of the original candidate
+gives approximately −3.485×10⁻²⁶ and +3.485×10⁻²⁶ N on profile zero.
+A fresh installed replay constructs a shared calibration and recomputes
+both forces directly. All six light means and the dark means coincide.
+The log likelihood ratio is zero and no repetition can lower the
+worst-side error below one half under identical count laws. This
+applies to these alternatives at the fixed broadening parameters.
+The original generating spectrum and the full force interval remain
+separate diagnostics.
+
+只对前一步未过门槛的候选，向两谱加入相同比例的同一种光。
+第一例两谱零到三阶矩仍完全相同，第一材料力已严格反号。原三通道
+及相同响应条件下，单靠提高计数无法区分。复算请保留 JSON 中的
+大整数权重。固定展宽核下的合成反例不代表真实仪器误差。

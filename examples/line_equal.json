@@ -1,0 +1,177 @@
+{
+    "model": "continuous",
+    "setup": {
+        "models": [
+            {
+                "core": [
+                    "1.5008830704016133",
+                    "0.010000047687049778"
+                ],
+                "edge": [
+                    "1.4998830704016133",
+                    "0.010000047687049778"
+                ]
+            },
+            {
+                "core": [
+                    "1.5008890704016133",
+                    "0.009999952312882011"
+                ],
+                "edge": [
+                    "1.4998890704016133",
+                    "0.009999952312882011"
+                ]
+            }
+        ],
+        "band": {
+            "radius_nm": "142.08",
+            "wavelength_nm": "532",
+            "irradiance_W_m2": 1000,
+            "order": 10,
+            "steps": 20,
+            "degree": 64,
+            "bits": 224,
+            "half_nm": ".05",
+            "disk_nm": ".3",
+            "count": 16,
+            "core_per_nm": [
+                0,
+                0
+            ],
+            "edge_per_nm": [
+                0,
+                0
+            ],
+            "offset_rad": ".1",
+            "slopes_rad_nm": [
+                6
+            ]
+        }
+    },
+    "frame": {
+        "source": "synthetic spectral twins",
+        "kind": "synthetic",
+        "alpha": 0.005,
+        "same_spectrum": true,
+        "calibrated_support": true,
+        "linear": {
+            "counts": [
+                498407,
+                501050
+            ],
+            "dark_counts": [
+                214,
+                318
+            ],
+            "dark_duration_ratio": 10,
+            "efficiency_error": 0.001,
+            "red_gain": [
+                0.999,
+                1.001
+            ],
+            "split_error": 0.0001,
+            "stationary": true,
+            "stable_dark": true,
+            "linear_poisson": true,
+            "unsaturated": true,
+            "power_response": true
+        },
+        "quadratic": {
+            "counts": [
+                237809,
+                764718
+            ],
+            "dark_counts": [
+                221,
+                307
+            ],
+            "dark_duration_ratio": 10,
+            "efficiency_error": 0.001,
+            "red_gain": [
+                0.999,
+                1.001
+            ],
+            "split_error": 0.0001,
+            "stationary": true,
+            "stable_dark": true,
+            "linear_poisson": true,
+            "unsaturated": true,
+            "power_response": true
+        },
+        "cubic": {
+            "counts": [
+                409561,
+                591492
+            ],
+            "dark_counts": [
+                248,
+                322
+            ],
+            "dark_duration_ratio": 10,
+            "efficiency_error": 0.001,
+            "red_gain": [
+                0.999,
+                1.001
+            ],
+            "split_error": 0.0001,
+            "stationary": true,
+            "stable_dark": true,
+            "linear_poisson": true,
+            "unsaturated": true,
+            "power_response": true
+        },
+        "floor_N": "1e-28",
+        "mixing_range": [
+            ".25",
+            ".25"
+        ],
+        "conditional_errors": null,
+        "bias_range": [
+            "-0.051",
+            "-0.049"
+        ]
+    },
+    "instrument_floor_N": "1e-22",
+    "alternatives": {
+        "independent_poisson": true,
+        "nominal_counts": 1000000,
+        "mixing": ".25",
+        "bias": "-.05",
+        "spectra": [
+            {
+                "positions": [
+                    "-1",
+                    "1/1000",
+                    "1456/6225",
+                    "7/25",
+                    "29/100"
+                ],
+                "masses": [
+                    487093657017139353662759511167709021603802916759492958627943913,
+                    426841086603251266543610278057783636763886773276184861590937600,
+                    22564579848898151005217050412721267438754235971425315196604832,
+                    1619853644396497208995352951434016142408014082587638487057217655,
+                    15768539484707986157197211555269158210930047757676937352314880
+                ]
+            },
+            {
+                "positions": [
+                    "-1",
+                    "-1/1000",
+                    "1/1000",
+                    "1456/6225",
+                    "7/25",
+                    "29/100"
+                ],
+                "masses": [
+                    19023769720121027759208603514238348355807716885633537267256607759,
+                    2199172597565988777118613855262106707270549017632173513948279800,
+                    14440718603672856003702906566630752108724756064366387972695654400,
+                    987338287395278674825128249824113596281444427325877374878805884,
+                    63144307796831947231878879902765729912741519965693540997312668500,
+                    661569834638232365480719974928533169762163046208638654744868137
+                ]
+            }
+        ]
+    }
+}
