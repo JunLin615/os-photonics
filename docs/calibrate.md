@@ -537,3 +537,36 @@ has been inferred.
 两个标准对应的反射率变化可各自独立，初始固定误差已由差分消去。
 每个解释都允许 ±.0005 时六种次序均可分离。放宽至 ±.001
 时六种次序均有重叠见证。角度下界覆盖连续方向，未含严格舍入。
+
+### Reference stability thresholds / 参考稳定性临界值
+
+Set support=True in reference_change.bound for tighter lower bounds.
+Project the whitened difference on the normalized least residual at
+the panel center. Remove the initial factor space and subtract the
+support of the two allowed reference changes in this direction. Over
+a panel the remaining sinusoid has its minimum at an endpoint or an
+interior negative stationary value. Take the stronger of the resulting
+global bound and the chord bound. The angular_error field still
+reports the original chord allowance.
+
+Run `python examples/probe_reference_floor.py`. At 8192 panels the
+largest bracket width is below 8.75×10⁻⁹. The rounded-out intervals
+below contain the numerical brackets. Each lower end separates,
+and the upper side has two admissible explanations whose midpoint
+lies inside both noise balls. Reversal of the held sequence preserves
+the AR covariance and the threshold.
+
+| Middle held wavelength (nm) | Reference change per explanation |
+|---|---|
+| 460 | 0.000886840–0.000886849 |
+| 720 | 0.000904464–0.000904474 |
+| 900 | 0.000757949–0.000757958 |
+
+Six 4096-panel brackets overlap their finer counterparts. The chord
+test alone does not show separation at the tighter lower endpoints.
+This is a numerical stability requirement under the assumed
+covariance, without directed rounding or experimental validation.
+
+对角度面板内的投影取解析下界。8192 段下六种次序均取得小于
+8.75×10⁻⁹ 的临界区间宽度。若采集次序无法保证，应使用其中
+最严格的一档。上界一侧通过两套解释的共同中点检查。

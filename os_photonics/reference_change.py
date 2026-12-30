@@ -3,7 +3,7 @@ import numpy as np
 
 
 def bound(*, covariance, coefficients, drift_coefficients, shift, reference_error,
-          panels, radius, tolerance):
+          panels, radius, tolerance, support=False):
     """Same-film separation. Last two channels are independent reference differences."""
     cov, b, h = [np.asarray(x, float) for x in (covariance, coefficients, drift_coefficients)]
     if (b.ndim != 2 or b.shape[1] != 2 or len(b) < 3 or h.shape != b.shape
@@ -29,6 +29,21 @@ def bound(*, covariance, coefficients, drift_coefficients, shift, reference_erro
     # unbounded initial factor first, then cover each half grid step.
     cost = 2*shift*np.sin(np.pi/(2*panels))*np.linalg.norm(change-a@cancel, 2)
     lower = max(0., float(lower_grid.min()-cost))
+    chord_lower = lower
+    if support:
+        # The unit residual is orthogonal to the initial-factor space.
+        # Its projection bounds the distance throughout the angular cell.
+        axis = np.divide(residual+a@factors, lower_grid,
+                         out=np.zeros_like(residual), where=lower_grid > 0)
+        coeff = (change-a@cancel).T@axis
+        x = np.sum(coeff*drift, axis=0)
+        y = coeff[1]*drift[0]-coeff[0]*drift[1]
+        angle = np.pi/panels
+        endpoints = x*np.cos(angle)-abs(y)*np.sin(angle)
+        stationary = (x <= 0) & (abs(y)*np.cos(angle) <= -x*np.sin(angle))
+        smallest = np.where(stationary, -np.hypot(x, y), endpoints)
+        penalty = 2*reference_error*np.sum(abs(axis[-2:])/np.diag(root)[-2:, None], axis=0)
+        lower = max(lower, float(np.min(smallest-penalty)))
     i = upper_grid.argmin()
     upper = float(upper_grid[i])
     if not np.isfinite([lower, upper, cost]).all():
@@ -36,5 +51,6 @@ def bound(*, covariance, coefficients, drift_coefficients, shift, reference_erro
     status = ("separated" if lower > 2*radius+tolerance else
               "overlap" if upper < 2*radius-tolerance else "unresolved")
     return dict(status=status, lower=lower, upper=upper, angular_error=float(cost),
+                chord_lower=chord_lower,
                 first_factor=(clipped[:, i]/2).tolist(), first_reference=(errors[:, i]/2).tolist(),
                 drift=drift[:, i].tolist())
