@@ -1,0 +1,42 @@
+"""Synthetic, without any material or angle inference from a public sample."""
+from math import atan, degrees
+
+from os_photonics import session
+from os_photonics.reflected_mueller import average
+
+
+def crystal(sign):
+    layer = dict(axis=[1,sign,0],n_o=1.5,n_e=2.,thickness_nm=120.)
+    return dict(weight=1,stack=dict(source="synthetic",substrate_n=[3.7,.12],
+                                    wavelength_nm=600,angle_deg=30,layers=[layer]))
+
+
+if __name__=="__main__":
+    with session() as run:
+        def read(samples,basis="tangential"):
+            return average(samples=samples,source="synthetic",reflected_p=basis,
+                           minimum_return=1e-12,run=run)
+        angles = [0,degrees(atan(1.5))]
+        rays = [dict(weight=1,stack=dict(substrate_n=1.5,wavelength_nm=600,angle_deg=a))
+                for a in angles]
+        data = read(rays)
+        brewster = (1.25/3.25)**2/2
+        assert abs(data["elements"][0]+brewster/(.04+brewster))<1e-12
+        assert abs(data["elements"][0]+.5)>.1
+        assert read([dict(weight=1,stack=dict(substrate_n=1,wavelength_nm=600))])["status"]=="unresolved"
+        one = read([crystal(1)])
+        mixed = read([crystal(1),crystal(-1)])
+        assert max(abs(a-b) for a,b in zip(one["elements"],mixed["elements"]))<1e-12
+        assert one["cross_block_norm"]>1 and mixed["cross_block_norm"]<1e-12
+        assert abs(one["cross_power_fraction"]-mixed["cross_power_fraction"])<1e-12
+        # Independent conversion check using both crossed Jones entries.
+        raw = run(dict(crystal(1)["stack"],task="oblique"))["result"]["r"]
+        c = 3**.5/2
+        crossed = abs(complex(*raw[0][1])/c)**2+abs(complex(*raw[1][0])*c)**2
+        assert abs(crossed/(2*one["matrix"][0][0])-one["cross_power_fraction"])<1e-12
+        reversed_frame = read([crystal(1)],"reversed")
+        for i,(x,y) in enumerate(zip(one["elements"],reversed_frame["elements"])):
+            assert abs(x-(y if i<2 else -y))<1e-12
+        print("Returned weights",data["return_weights"],data["elements"][0])
+        print("Opposite axes",one["cross_block_norm"],mixed["cross_block_norm"],
+              mixed["cross_power_fraction"],mixed["elements"])
