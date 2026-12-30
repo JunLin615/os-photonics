@@ -128,3 +128,52 @@ replay 提供可见度、净 T 份额与总净计数期望见证。合成试验�
 判号 0/4，加三阶后判号 4/4，完整通过 3/4。负余量低计数例宽度
 .10402 mW 超限。强制平坦效率时，低计数两例四阶次均相容却漏掉真实
 光学响应，高计数两例均被拒绝。单个重复留出无法确认真实探测响应。
+
+### Independent slope calibration / 独立谱响应斜率标定
+
+```sh
+python benchmarks/pupil_standard.py
+python benchmarks/pupil_standard.py --export | python -I -m os_photonics.pupil_standard
+```
+
+pupil_standard.solve takes a meter request with non-null
+compensation_nm, orders 0–3, positive panels and an independent
+calibration. Assume total efficiency (compensation_nm/λ)(1+d x)
+for both science and reference. Require positive passive response
+on |x| ≤ 1. For known monochromatic lines with normalized offset x,
+record T for total signal and C for a simultaneous monitor proportional
+to optical power, plus blocked T,C. The expected net ratio is A(1+d x).
+Provide positive amplitude bounds, slope bounds strictly inside
+(−1,1), source, matching kind, independent, stable_response,
+power_monitor, stable_dark, simultaneous, unsaturated,
+independent_poisson and separate risk. Use distinct fit and holdout
+line records with id, x, split, raw T,C and dark as above.
+
+Fit a polygon in A and A d. Project to d by vertex ratios. Only
+fit standards narrow science predictions. For each slope panel, the
+normalized detected difference before visibility is
+(Mₖ+d Mₖ₊₁)/(1+d I₁). Enclose changes from the midpoint by the largest
+endpoint coefficient changes weighted by knot powers. Take the
+union of all surviving panel predictions. Acceptance requires a
+single slope in the joint polygon, a common amplitude and one
+power mixture. Missing a trial without proving exclusion is unresolved.
+The two family risks add. Neither covers departures from this
+assumed response function, such as spectral curvature.
+
+In the [synthetic study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226268304)
+the fitted range [−.000836,.000838] excludes flat efficiency at
+d=24/532. A 12001-point independent check intersects the amplitude
+ranges directly. The held ratio .8 lies in [.79928,.80063].
+One and eight panels give all four signs but only 2/4 complete
+passes each. At eight panels the two lower-count widths .10578
+and .11376 mW exceed .1 mW. Changing the held standard rejects
+without changing the predicted film intervals.
+
+以单色标准光配独立功率监控，T 为总信号，C 与光功率成正比。假定
+总效率为 (compensation_nm/λ)(1+d x)，净比值 A(1+d x)。给出 A 与 d
+的硬界和独立暗场。拟合 A、A d 的多边形，按顶点比值投影到 d。只用
+拟合标准约束科学预测，在每段以端点相对中点的系数差及结点功率给出
+外包。须同一斜率、幅度和功率分配兼容全部读数。找不到试点不等于失配。
+两组风险相加，不含响应曲率等模型偏差。合成标定排除了平坦效率。
+单段和八段判号均 4/4，完整通过均 2/4，低计数两例宽度仍超限。篡改
+标准留出会拒绝联合试验，光学预测区间不变。

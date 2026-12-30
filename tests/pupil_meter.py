@@ -22,3 +22,15 @@ for option in (dict(compensation_nm=500),dict(scale_nm=.99),
         continue
     raise AssertionError(option)
 print("Meter checks passed")
+
+from os_photonics.pupil_standard import solve
+def line(key,x,split):
+    return dict(id=key,x=x,split=split,T=1000000,C=1000000,
+                dark=dict(id="off"+key,T=0,C=0,duration_ratio=10))
+calibration = dict(source="synthetic",kind="synthetic",risk=.01,independent=True,power_monitor=True,
+                   stable_response=True,stable_dark=True,simultaneous=True,unsaturated=True,independent_poisson=True,
+                   slope=[0,0],amplitude=[1,1],frames=[line("x",0,"fit"),line("y",1,"holdout")])
+joint = solve(meter=model,calibration=calibration)
+assert joint["status"]=="above" and joint["residual_W"]==result["fit"]["residual_W"]
+assert joint["witness"]["slope"]=="0" and joint["witness"]["amplitude"]=="1"
+assert solve(meter=model,calibration=dict(calibration,independent=False))["status"]=="unresolved"
