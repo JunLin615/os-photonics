@@ -7,7 +7,7 @@ from os_photonics.drift_read import solve
 from probe_standards import design, predictions, WAVES
 
 
-def study():
+def study(direction=None):
     rng = np.random.default_rng(616)
     held = (460, 720, 900)
     lookup = {w: v for w, v in zip(WAVES+held, predictions(np.array(WAVES+held)).T)}
@@ -23,7 +23,8 @@ def study():
         lam, v = np.linalg.eigh(args["covariance"])
         white = v.T/np.sqrt(lam)[:, None]
         for i, shift in product(range(4), shifts):
-            noise = rng.normal(size=len(b))
+            noise = (rng.normal(size=len(b)) if direction is None
+                     else direction(root, b, h, e@[1., -1.]))
             y = (args["predictions"][i]+b@[.8, -.6]+h@shift+e@[1., -1.]
                  +root@noise*(.99/np.linalg.norm(noise)))
             for locked in (False, True):
