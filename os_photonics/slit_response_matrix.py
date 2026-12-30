@@ -194,3 +194,34 @@ def _pointing(angles,terms,growth,calibration,edges,weights,h,common,individual)
         cost += growth*sum(map(abs,slopes))*fsum(
             abs(c)*m*motion*(error[m]+m*motion*mass/2) for m,c in enumerate(coefficients))
     return cost+radians(common)*support(total)
+
+
+def calibrate_pixels(*,source,edges,pilots,alpha,ideal_steps,stationary,
+                     independent_poisson,matched,flat_bins,pilot_margin=0.):
+    """Independent four-step calibration per angle, polarization and flat bin."""
+    from .slit_reference import _disk
+    bins = len(edges)-1
+    n = len(pilots)
+    if (not 1<=bins<=256 or not 2<=n<=65 or edges[0]!=-1 or edges[-1]!=1
+            or any(_real(a)>=_real(b) for a,b in zip(edges,edges[1:]))
+            or not 4*n*bins*1e-12<=_real(alpha)<1 or _real(pilot_margin)<0):
+        raise ValueError("invalid detector grid, margin or risk")
+    angles = [row["angle_deg"] for row in pilots]
+    if (not 0<=_real(angles[0]) or not _real(angles[-1])<=180
+            or any(_real(a)>=_real(b) for a,b in zip(angles,angles[1:]))):
+        raise ValueError("expected ordered polar calibration angles")
+    if not all(v is True for v in (ideal_steps,stationary,independent_poisson,matched,flat_bins)):
+        return dict(status="unresolved",reason="need matched, flat, ideal independent calibration")
+    risk = alpha/(4*n*bins)
+    response = dict(angles=angles)
+    for channel in ("S1","S2"):
+        weights = []
+        radius = 0.
+        for row in pilots:
+            if set(row)!={"angle_deg","S1","S2"} or len(row[channel])!=bins:
+                raise ValueError("expected a pilot for every angle, channel and bin")
+            disks = [_disk(frame,risk,source) for frame in row[channel]]
+            weights.append([[z.real,z.imag] for z,e in disks])
+            radius = max(radius,fsum(e+pilot_margin for z,e in disks))
+        response[channel] = dict(edges=edges,weights=weights,radius=radius)
+    return dict(status="bounded",source=source,alpha=alpha,response=response)
