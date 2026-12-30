@@ -301,6 +301,32 @@ assert constrain(operator,extra)["status"]=="bounded"
 assert constrain(refined,extra)["status"]!="bounded"
 request["readings"][0]["saturated"] = True
 assert constrain(operator,request)["status"] == "unresolved"
+from os_photonics.glass_response import count, _poisson
+
+def photo(seconds,qe):
+    frames = [dict(channel=key,seconds=seconds,dark_mean_e=[4,6],saturated=False,
+                   electrons=round(5+observed[key]*seconds*.5*532e-9/(6.62607015e-34*299792458)))
+              for key in ("glass_2","glass_3")]
+    data = dict(source="rounded synthetic means",stationary=True,noise="poisson",
+                powers_W=[.0005,0,.0005],alpha=.05,shared_qe=qe,frames=frames)
+    box = count(operator,data)
+    for gamma in box["channels"]["absorbed"]["gamma_at_limits"]:
+        outputs = predict(operator,mixture(*gamma))["outputs_W"]
+        l,h = qe
+        for key,(a,b) in box["qe_weighted_W"].items():
+            l,h = max(l,a/outputs[key]),min(h,b/outputs[key])
+        assert l<=h+1e-9
+    frames[0]["saturated"]=True
+    assert count(operator,data)["status"]=="unresolved"
+    return box["channels"]["absorbed"]["range_W"]
+
+short = photo(1e-7,[.5,.5])
+long = photo(1e-5,[.5,.5])
+unknown = photo(1e-5,[.45,.55])
+assert _poisson(0,5)==[0,5]
+assert long[1] < short[1] < 110e-9 < unknown[1]
+assert all(a<=observed["absorbed"]<=b for a,b in [short,long,unknown])
+print("Poisson and calibration",short,long,unknown)
 operator["matrices"]["upper"][0][0][0] = -1
 try:
     predict(operator,[x])
