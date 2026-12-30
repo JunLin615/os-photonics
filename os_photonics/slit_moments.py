@@ -1,0 +1,122 @@
+"""Transfer coherent pilot moments for an arbitrary complex slit response."""
+import json
+import sys
+from math import cos, sin, radians, isfinite, sqrt, fsum
+
+from .complex_gain import _real, _pair
+from .slit_reference import _disk
+from .slit_counts import project
+from .slit_family import _basis, _coefficients
+from .slit_direction import interval
+
+
+def _ratio(value, error, zero, noise, drift=0.):
+    # True denominator is (zero+e)*(1+d), |e|<=noise, |d|<=drift.
+    point = value/zero
+    radius = (error+abs(point)*(noise+drift*(abs(zero)+noise)))/(
+        (abs(zero)-noise)*(1-drift))
+    if not isfinite(abs(point)+radius):
+        raise ArithmeticError("nonfinite moment ratio")
+    return dict(center=[point.real,point.imag],radius=radius)
+
+
+def _correction(study, row, report, first, second, variation, beam):
+    """Difference from a uniform slit, per channel, including gain and beam drift."""
+    half = study["slit_half_deg"]
+    shift = study["offset_limit_deg"]+study.get("differential_offset_deg",0)
+    z = complex(*_pair(row["counter"]))
+    component = int(row["channel"]=="S2")
+    m1 = complex(*first["center"])
+    m2 = complex(*second["center"])-1/3
+    d1,d2 = first["radius"],second["radius"]
+    center = 0j
+    cost = report["amplitude_tail"]*(1+abs(z)*(1+beam))*(variation+1)
+    for term,basis in zip(report["terms"],_basis(len(report["terms"]))):
+        for k,key in enumerate(("a","b")):
+            f = term[key]
+            c,r,d = (complex(*f[name]) for name in ("center","radius","index"))
+            phase = 1+(-1)**(term["l"]+1+k)*z
+            width = abs(r)+abs(d)+f["error"]
+            defect = abs(phase)*width+abs(z)*beam*(abs(c)+width)
+            value = 0j
+            error = 0.
+            for m,y in enumerate(basis[k^component]):
+                t = radians(m*row["angle_deg"])
+                h = radians(m*half)
+                motion = radians(m*shift)
+                # Expansion in aperture coordinate around the shifted center.
+                # Both measures have mass 1. Bound sine and cosine motion by
+                # |delta|, and the third derivative by 1 everywhere.
+                value -= y*(sin(t)*h*m1+cos(t)*h*h*m2/2)
+                error += abs(y)*(h*(d1+motion*abs(m1))
+                                 +h*h/2*(d2+motion*abs(m2))
+                                 +h**3/6*(variation+.25))
+            center += phase*c*value
+            cost += abs(phase*c)*error+defect*(abs(value)+error)
+    gain = (1+study["gain_error"])*(1+study.get("differential_gain",0))-1
+    return center,cost+gain*(abs(center)+cost)
+
+
+def solve(*, pilot, receiver, alpha, matched, drift, modulus_cap):
+    """Pilot frames use fixed real amplitude masks 1, x and x² on [-1,1]."""
+    if (not 8e-12<=_real(alpha)<1 or not 0<=_real(drift)<1
+            or _real(modulus_cap)<=0 or len(pilot)!=3):
+        raise ValueError("expected three masks, positive modulus cap, drift below one and risk")
+    if matched is not True:
+        return dict(status="unresolved",reason="require shared coherent calibration")
+    study = receiver["study"]
+    if {"slit_slope","slit_phase_rad","slope_error","phase_error_rad","shared_slope"} & set(study):
+        raise ValueError("pilot moments supply the entire angular weighting")
+    if _real(study["slit_half_deg"])<=0 or _real(study["margin"])<0:
+        raise ValueError("expected positive half-width and nonnegative margin")
+    risk = alpha/8
+    disks = [_disk(frame,risk,study["source"]) for frame in pilot]
+    zero,noise = disks[0]
+    base = dict(source=study["source"],alpha=alpha,throughput=[zero.real,zero.imag],noise=noise)
+    if abs(zero)<=noise:
+        return dict(base,status="unresolved",reason="pilot throughput may vanish")
+    variation = modulus_cap/(abs(zero)-noise)
+    if variation<1:
+        return dict(base,status="incompatible",reason="pilot exceeds modulus cap")
+    first,second = [_ratio(v,e,zero,noise) for v,e in disks[1:]]
+    if any(abs(complex(*m["center"]))>variation+m["radius"] for m in (first,second)):
+        return dict(base,status="incompatible",reason="moment exceeds modulus cap")
+    rows = []
+    channels = []
+    for reading in study["readings"]:
+        row = dict(reading)
+        frame = row.pop("frame")
+        if "weight" in frame or "observed" in row:
+            raise ValueError("expected fixed weights and raw counts")
+        channels.append(dict(frame,weight=row["weight"]))
+        rows.append(row)
+    options = dict(receiver)
+    del options["study"]
+    settings = dict(source=study["source"],alpha=risk,stationary=options.pop("stationary"),
+                    independent_poisson=options.pop("independent_poisson"))
+    real = project(channels=channels,**settings)
+    imag = project(channels=[dict(r,weight=[r["weight"][1],-r["weight"][0]])
+                             for r in channels],**settings)
+    projection = _ratio(complex(real["estimate"],imag["estimate"]),sqrt(2)*real["radius"],
+                        zero,noise,drift)
+    base.update(first=first,second=second,projection=projection,variation=variation)
+    report = _coefficients(**{k:study[k] for k in ("wavelength_nm","radius_nm","n",
+                                                   "max_order","radius_error_nm","index_radius")})
+    if report["status"]!="bounded":
+        return dict(base,status="unresolved",reason="coefficient_range")
+    beam = (abs(options.get("common_amplitude_error",0))
+            +abs(radians(options.get("common_phase_deg",0))))
+    norm = fsum(abs(complex(*r["weight"])) for r in rows)
+    remainder = 0.
+    for row,estimate in zip(rows,real["amplitudes"]):
+        shift,cost = _correction(study,row,report,first,second,variation,beam)
+        adjusted = complex(*estimate)/zero-shift
+        row["observed"] = [adjusted.real,adjusted.imag]
+        remainder += abs(complex(*row["weight"]))/norm*cost
+    margin = study["margin"]+projection["radius"]+remainder
+    result = interval(study=dict(study,readings=rows,margin=margin),**options)
+    return dict(base,status=result["status"],receiver=result,shape_error=remainder)
+
+
+if __name__=="__main__":
+    json.dump(solve(**json.load(sys.stdin)),sys.stdout,allow_nan=False)
