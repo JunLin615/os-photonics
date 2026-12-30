@@ -43,3 +43,12 @@ except ValueError:
     pass
 else:
     raise AssertionError("interior nonpassivity")
+
+# A zero-order polarization reading alone does not localize total power.
+free = dict(model,knot_fractions=None)
+unlocalized = compare(**free)
+assert unlocalized["knot_bounds"]==[[0.,1.],[0.,1.]]
+assert solve(meter=free,calibration=calibration)["knot_bounds"]==unlocalized["knot_bounds"]
+intensity = dict(frame("i","fit"),component="I",order=1,T=500000,C=500000,visibility=[1,1])
+localized = compare(**dict(free,frames=free["frames"]+[intensity]))
+assert all(.48<a<=.5<=b<.52 for a,b in localized["knot_bounds"])
