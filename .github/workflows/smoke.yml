@@ -68,6 +68,7 @@ jobs:
           python "$GITHUB_WORKSPACE/examples/blocking_pairs.py" envelope.json
           python "$GITHUB_WORKSPACE/examples/relay_return.py" envelope.json
           python "$GITHUB_WORKSPACE/examples/relay_phase.py" envelope.json
+          python "$GITHUB_WORKSPACE/examples/cavity_pulse.py" envelope.json
           python "$GITHUB_WORKSPACE/examples/relay_angle.py" envelope.json
           python "$GITHUB_WORKSPACE/examples/plate_map.py" envelope.json
           python "$GITHUB_WORKSPACE/examples/plate_modes.py" envelope.json

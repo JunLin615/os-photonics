@@ -273,3 +273,37 @@ the two optical scattering matrices with an explicit relay.
 s 低于限值，p 仍超限。返回的 failing_fraction 是一周内超限相位
 所占比例。给定相位时应直接比较具体区间。此处只检查固定配方的一个
 单色角点，未包含光谱带宽、装调漂移或回光失配。
+
+### Finite coherent pulses / 有限相干脉冲与余辉
+
+Run `python examples/cavity_pulse.py envelope.json` and send a printed
+packet object to `python -m os_photonics.cavity`. Python exposes
+`os_photonics.cavity.simulate(**packet)`. Supply two power transmissions
+x,y and a round-trip delay τ in seconds. Each segment has an integer
+number of round trips and a complex drive [real,imag] in √(W/m).
+The source starts with no circulating field. Assume two lossless
+frequency-independent mirrors, matched bidirectional propagation
+and a fixed round-trip detuning δ from resonance. Mirror phases are
+absorbed into δ and port references.
+
+For each tick, incident amplitude v and returning b give forward
+f=√x v+√(1−x)b, reflection −√(1−x)v+√x b, transmitted power y|f|²
+and next return exp(iδ)√(1−y)f. Reflection uses the entrance clock.
+Each transmitted segment arrives τ/2 later. return_J_m accounts for
+the next returning packet after that transmission, so these are
+retarded flux balances. It is not an instantaneous internal energy
+sample at a common laboratory time. Once the drive stops the next
+packet escapes in ratios x to (1−x)y, summed to infinite time.
+
+For constant drive, propagate the affine return map by binary doubling
+and sum quadratic output powers under composition. Cost per segment
+grows logarithmically with ticks. Cancellation can compromise very dark
+channels. Inspect absolute balance errors against the energy scale.
+Compare a phase-changing drive against direct stepping and a one-tick
+pulse including its tail against the incoherent geometric sum.
+
+合成例将上述 532 nm 的两个透射率固定，在各自共振处设往返 1 ns、
+驱动 1000 个往返。输出 gated 和 late 都相对入射总能量。前者从透射
+首达时刻起积分 1 μs，后者覆盖其后全部衰减。两偏振分别调谐。忽略
+膜系内部时延、色散、开关边沿的带宽及散射，不能当作真实短脉冲的
+宽带计算。

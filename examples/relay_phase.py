@@ -63,7 +63,8 @@ def replay(model, pol, pairs=160, ceiling=1e-5):
     if 0 < half < pi/2:
         assert all(isclose(v,ceiling,rel_tol=1e-8) for v in readings[2:4])
         assert readings[4]>ceiling>readings[5]
-    return dict(result,polarization=pol,offsets_rad=offsets,direct_port_power=readings)
+    return dict(result,power_T=[abs(complex(*s[1][0]))**2 for s in (first,second)],
+                polarization=pol,offsets_rad=offsets,direct_port_power=readings)
 
 
 if __name__=="__main__":
