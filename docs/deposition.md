@@ -1073,3 +1073,15 @@ This includes unsampled intermediate positions. Each ray may move
 independently. No beam tilt, focus change, material change or spatial
 discretization error is covered. A wide interval straddling 8% leaves
 the comparison open and does not establish a crossing.
+
+For tighter bounds supply `registration_panels` (1–16) on that ray.
+The normalized Gaussian g translated in y has second derivative with
+L² norm √3/w². On an interval of width h, the linear interpolant of
+K g therefore has amplitude error at most √3(h/w)²/8. The interpolated
+norm cannot exceed the larger endpoint norm. Apply this argument to
+the complementary channel too, converting its upper bound into a
+rear-power lower bound. Intersect with the overlap interval. Output
+records all sampled T values, iteration errors and amplitude allowance.
+This refinement assumes one fixed linear receiver for every shift.
+For the ±14 µm case the example reserves the two half-panel centres
+for separate checks.

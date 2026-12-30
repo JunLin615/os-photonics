@@ -345,6 +345,9 @@ def receive(*, plate, rays, target_nm, detector_source, run=solve):
         if (type(radius) not in (int,float) or not isfinite(radius) or radius<0 or
                 (radius and (geometry.get("y_aperture") is None or geometry.get("sampling")!="cell"))):
             raise ValueError("positive y uncertainty requires a rectangular cell projection")
+        panels = kw.pop("registration_panels",0)
+        if type(panels)!=int or not 0<=panels<=16 or (panels and not radius):
+            raise ValueError("registration panels require positive y radius and at most 16 panels")
         P = kw.pop("power_W")
         qe = kw.pop("qe",None)
         if (not {"wavelength_nm","polarization","center_nm","waist_nm","angle_deg"}==kw.keys()
@@ -356,10 +359,34 @@ def receive(*, plate, rays, target_nm, detector_source, run=solve):
         interval = [max(0.,r["T"]-error),r["T"]+error]
         if radius:
             interval = _translated(interval,radius/geometry["y_aperture"]["waist_nm"])
+        refinement = {}
+        if panels:
+            y = geometry["y_aperture"]
+            samples = []
+            for j in range(panels+1):
+                center = y["center_nm"]+radius*(2*j/panels-1)
+                moved = dict(geometry,y_aperture=dict(y,center_nm=center))
+                sample = r if center==y["center_nm"] else diffract(**moved,**kw,run=run)
+                t,e = sample["T"],sample["iteration_error_T"]
+                samples.append(dict(center_y_nm=center,T=t,iteration_error_T=e))
+            # The rear amplitude and its passive complement are contractions.
+            # Linear interpolation in either output has the same norm error.
+            step = max(b["center_y_nm"]-a["center_y_nm"] for a,b in zip(samples,samples[1:]))
+            if step<=0:
+                raise ValueError("registration shifts below coordinate resolution")
+            relative = max(step,2*radius/panels)/y["waist_nm"]
+            remainder = min(1.,sqrt(3)/8*relative*relative)
+            lower = min(s["T"]-s["iteration_error_T"] for s in samples)
+            upper = max(s["T"]+s["iteration_error_T"] for s in samples)
+            interval = [max(interval[0],1-(sqrt(max(0.,1-lower))+remainder)**2),
+                        min(interval[1],(sqrt(upper)+remainder)**2)]
+            if interval[0]>interval[1]:
+                raise ValueError("inconsistent registration enclosure")
+            refinement = dict(registration=dict(samples=samples,amplitude_remainder=remainder))
         watts = [P*t for t in interval]
         rate = [v*kw["wavelength_nm"]*1e-9*eff/(6.62607015e-34*299792458)
                 for v,eff in zip(watts,[0.,1.] if qe is None else [qe,qe])]
-        rows.append(dict(ray=ray,response=r,transmitted_W=watts,primary_e_s=rate))
+        rows.append(dict(ray=ray,response=r,transmitted_W=watts,primary_e_s=rate,**refinement))
     def total(key,selected):
         return [sum(row[key][i] for row in rows if selected(row["ray"])) for i in (0,1)]
     def share(key):
