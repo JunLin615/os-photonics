@@ -1,4 +1,4 @@
-"""Both installed polar paths work without the reference generator dependencies."""
+"""Installed polar paths work without the reference generator dependencies."""
 import json
 from importlib import import_module
 import subprocess
@@ -12,7 +12,7 @@ def run(module,*args,case=None):
 
 
 catalog = run("os_photonics","--python-guide")
-for name in ("slit_polar","slit_polar_counts"):
+for name in ("slit_polar","slit_polar_counts","slit_pole_ports"):
     info = guide(name)
     assert not catalog[name]["requires_node"] and name in info["markdown"]
     assert info==run("os_photonics","--python-guide",name)
@@ -21,6 +21,14 @@ for name in ("slit_polar","slit_polar_counts"):
     fn = getattr(import_module(info["module"]),info["function"])
     output = fn(**request)
     assert output==run(info["module"],case=request) and output["status"]=="bounded"
+    if name=="slit_pole_ports":
+        lo,hi = output["force"]["conditional_N"]
+        assert 0<lo<2.9506239991809035e-22<hi
+        assert output["allocations"]==192
+        assert output["force"]["annular_defect"]<1e-11
+        request["matched"] = False
+        assert fn(**request)["status"]=="unresolved"
+        continue
     if name=="slit_polar":
         lo,hi = output["conditional_N"]
         assert 0<lo<4.29361e-22<hi

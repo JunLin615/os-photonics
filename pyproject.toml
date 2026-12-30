@@ -12,6 +12,6 @@ packages = ["os_photonics", "os_photonics.guides"]
 package-dir = {"os_photonics.guides" = "docs"}
 
 [tool.setuptools.package-data]
-os_photonics = ["*.cjs", "slit_force_example.json", "slit_counter_example.json", "slit_polar_example.json", "slit_polar_counts_example.json"]
+os_photonics = ["*.cjs", "slit_force_example.json", "slit_counter_example.json", "slit_polar_example.json", "slit_polar_counts_example.json", "slit_pole_ports_example.json"]
 
 "os_photonics.guides" = ["*.md"]
