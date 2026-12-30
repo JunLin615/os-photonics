@@ -58,3 +58,34 @@ before interpreting line parameters. Holdout data do not enter this search.
 通过阻尼最小二乘调整给定区间中的参数。留出数据只用于最后校验。
 检查终止原因、落在边界的坐标和零强度振子。小步长或拟合通过均不能证明
 参数唯一，示例是合成数据。
+
+## Oriented resonances / 定向振子
+
+```sh
+python -m os_photonics < examples/directional_fit.json
+```
+
+For `observable: "projected_epsilon"` supply a real projection direction u
+on each row and a real axis aⱼ for each fixed line. Normalize both.
+The datum epsilon is the complex pair uᵀ εᵣ u with independent positive
+real and imaginary scales sigma. This requires a directional relative
+permittivity already obtained by an appropriate characterization model.
+It is **not** in general the square of a measured modal index or an
+ellipsometric ratio. All coordinates are laboratory Cartesian vectors.
+
+Fit nonnegative strengths to ε∞ + Σ (aⱼ·u)² χⱼ. Projected errors are
+linear in strengths. The same active-set QR solves the two spectral
+models. Only fit rows enter the solve and rank test. Fixed positions,
+widths and axes are assumptions. Holdout wavelengths stay within the
+fit range. The observable does not support line search. A deficient
+basis, no active line or a failed residual gate produces no material.
+On acceptance use result.material as oriented_lorentz in [oblique](oblique.md)
+or [cubewave](cubewave.md). Terms with zero strength are omitted.
+The residual test alone cannot establish uniqueness or a noise model.
+
+两项合成共振同在 550 nm，轴为 [1,1,0] 和 [1,−1,0]。只取 x、y
+方向，两列完全相同，无法分辨强度。增加沿第一轴的观测后得到
+0.08 和 0.02。沿第二轴的 580 nm 留出行只检查结果。人为增加
+0.005 的虚部会阻止输出材料，拟合强度不变。安装回放在空气中取
+200 nm 均匀板，法向入射，单独计算两个本征偏振的复反射系数，
+半差应等于交叉偏振反射振幅，约 −0.059752+0.007503i。

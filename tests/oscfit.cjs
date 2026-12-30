@@ -35,3 +35,16 @@ check(changed.status==='holdout_mismatch'&&changed.material===null&&
   JSON.stringify(changed.search)===JSON.stringify(varied.search))
 const early=fit({...searchInput,search:{...searchInput.search,max_iterations:1}})
 check(early.search.status==='iteration_limit'&&early.status==='fit_mismatch')
+
+{
+  const input={"task":"oscfit","observable":"projected_epsilon","kind":"synthetic","source":"synthetic two directions","material_id":"biaxial-demo","epsilon_inf":2.25,"max_fit_z":1,"max_holdout_z":1,"lines":[{"axis":[1,1,0],"resonance_nm":550,"gamma_over_omega0":0.1},{"axis":[1,-1,0],"resonance_nm":550,"gamma_over_omega0":0.1}],"observations":[{"wavelength_nm":500,"projection":[1,0,0],"epsilon":[2.0631672597864767,0.0978647686832739],"sigma":[0.0001,0.0001],"split":"fit"},{"wavelength_nm":620,"projection":[0,1,0],"epsilon":[2.450004319972759,0.08327408194225974],"sigma":[0.0001,0.0001],"split":"fit"},{"wavelength_nm":550,"projection":[1,1,0],"epsilon":[2.25,0.7999999999999998],"sigma":[0.0001,0.0001],"split":"fit"},{"wavelength_nm":580,"projection":[1,-1,0],"epsilon":[2.3552598739166153,0.09904985185663784],"sigma":[0.0001,0.0001],"split":"holdout"}]}
+  const result=fit(input)
+  check(result.status==='accepted'&&result.fit_z<1e-8&&result.holdout_z<1e-8)
+  check(Math.abs(result.strengths[0]-.08)<1e-12&&Math.abs(result.strengths[1]-.02)<1e-12)
+  const blind=fit({...input,observations:input.observations.filter((_,i)=>i!==2)})
+  check(blind.status==='unresolved_basis'&&blind.material===null)
+  input.observations[3].epsilon[1]+=.005
+  const rejected=fit(input)
+  check(rejected.status==='holdout_mismatch'&&rejected.material===null)
+  check(rejected.strengths.every((x,i)=>x===result.strengths[i]))
+}

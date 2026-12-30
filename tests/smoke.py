@@ -3386,3 +3386,21 @@ except ValueError:
     pass
 else:
     raise AssertionError("clipped footprint")
+
+# Projected permittivity is an independently supplied tensor quantity.
+from cmath import sqrt as csqrt
+axes_case = json.loads((CasePath(__file__).resolve().parents[1]/"examples"/"directional_fit.json").read_text())
+fit_axes = solve(axes_case)["result"]
+assert fit_axes["status"]=="accepted"
+fit_plate = solve(dict(task="oblique",wavelength_nm=580,substrate_n=1,
+                  layers=[dict(oriented_lorentz=fit_axes["material"],thickness_nm=200)]))["result"]
+# Independent scalar eigenpolarizations for the synthetic ±45 degree axes.
+responses = []
+for f in (.08,.02):
+    index = csqrt(2.25+f/(1-(550/580)**2-.1j*550/580))
+    responses.append(solve(dict(task="film",wavelength_nm=580,angle_deg=0,
+        polarization="s",substrate_n=1,layers=[dict(n=[index.real,index.imag],thickness_nm=200)]))["result"])
+r0,r1 = [complex(*v["r"]) for v in responses]
+assert abs(complex(*fit_plate["r"][0][1])-(r0-r1)/2)<1e-10
+assert abs(fit_plate["A"][0]-sum(v["A"] for v in responses)/2)<1e-10
+print("Directional fit",fit_axes["strengths"],fit_plate["r"][0][1],fit_plate["A"][0])
