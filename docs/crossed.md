@@ -386,6 +386,91 @@ reduces the reflected complex amplitude discrepancy from 0.02193 to
 求解器比较有电导的 TM 条纹，按切向 Ex 反射 p 反号转换后，网距从
 30 减到 15 nm，反射复振幅差由 0.02193 降至 0.00479。
 
+## Fourth-order transverse curl / 四阶横向旋度
+
+Use `node tests/crossed.cjs --stencil-receiver` to run only this study.
+The default tests skip these detector comparisons. This revisits the
+[common detector example](crossedlines.md#common-detector-under-harmonic-refinement--共用探测器的谐波对照)
+with the same geometry, calibration and optical input.
+
+仅运行本对照请使用 `node tests/crossed.cjs --stencil-receiver`。
+默认测试跳过该组计算。样例沿用 crossedlines 共用探测器对照中的
+几何、标定和入射参数。安装后也可逐点复算：
+
+```python
+from os_photonics import solve
+for order in (2, 4):
+    q = dict(task="crossed", wavelength_nm=515, period_nm=720, period_y_nm=480,
+             thickness_nm=90, indices=[[2.3, 1], [1, 1]],
+             receiver=dict(axis=[0, 0, 1], na=0.70),
+             staggered_grid=[6, 6], staggered_order=order)
+    r = solve(q)["result"]
+    print(r["staggered"]["max_direction_change"], r["receiver"]["staggered"]["switches"])
+```
+
+Set staggered_order to 2 (default) or 4 with staggered_grid.
+For a scalar sample f, define D_h f = [f(h/2)−f(−h/2)]/h.
+The alternative (9D_h−D_3h)/8 cancels the leading second-order
+truncation term. If u is the dimensionless transverse momentum and
+h the spacing, multiply the original curl symbol by
+1 + sin²(π h u / λ)/6. Both transverse curls and exterior admittances
+use the chosen symbol. staggered.curl_order reports it. staggered_audit
+also uses it on the discrete curl branch. The grid limits, dielectric
+site averages and axial Padé approximation are unchanged. Fourth order
+applies only to the derivative on smooth fields. Pixel discontinuities
+and missing high spatial frequencies can still dominate power errors.
+
+staggered_grid 可搭配 staggered_order=2（默认）或 4。D_h 是相距 h 的
+两点中心差分。(9D_h−D_3h)/8 消去二阶截断项，等价于原离散旋度符号
+乘以上述因子。两个横向旋度、外侧导纳和交错对照的离散旋度分支使用
+相同符号。staggered.curl_order 返回阶数。网格上限、介电常数节点平均
+及轴向帕德近似不变。四阶仅指光滑场的导数精度。像素跳变与缺失的高
+空间频率仍会影响功率。
+
+**Two different apertures.** At 515 nm and normal incidence the true
+first x orders have |sin θ| = 515/720 ≈ 0.7153. The 6×6 second-order
+model places both inside NA 0.70. Fourth order restores their exclusion.
+On 4×6 at 515 nm, the second-order stencil opens a spurious propagation
+channel. Fourth order restores the continuum propagation set there,
+but this coarse x grid still switches two orders at NA 0.70.
+
+The table uses the narrower NA 0.30, which passes only zero order in all
+listed cases. The maximum direction error is the Euclidean distance
+between corresponding unit directions at 515 nm. Rates include 515 nm
+at 1 µW and 585 nm at 2.85 µW, unpolarized. QE intervals [0.15,0.17]
+and [0.80,0.82] at 500 and 600 nm are interpolated linearly.
+
+**两个不同孔径。** 515 nm 正入射的 x 方向正负一级满足 |sin θ|≈0.7153。
+6×6 二阶模型把两级都错误地收入 NA 0.70 内，四阶恢复正确排除。
+4×6 二阶在 515 nm 多出传播级，四阶恢复正确的传播级集合，但这个较粗
+的 x 网格仍会在 NA 0.70 时误收两个级次。
+
+下表改用 NA 0.30，各行都只接收零级。最大方向差为 515 nm 下对应单位
+方向向量之差的欧氏范数。两条非偏振谱线分别为 515 nm、1 µW 和
+585 nm、2.85 µW。量子效率在 500 nm 和 600 nm 两处的区间分别是
+[0.15,0.17] 和 [0.80,0.82]，区间内按波长线性插值。
+
+| Grid / 网格 | Curl / 阶数 | Max direction error / 最大方向差 | Rate / 电子率 (10¹²/s) |
+|---|---:|---:|---:|
+| 6×6 | 2 | 0.04510 | 3.657–3.792 |
+| 6×6 | 4 | 0.00539 | 3.925–4.068 |
+| 6×4 | 4 | 0.00539 | 4.410–4.555 |
+| 4×6 | 4 | 0.02492 | 3.952–4.094 |
+| 4×8 | 4 | 0.02492 | 4.061–4.207 |
+
+At fixed Nx=6, changing Ny from 4 to 6 preserves the direction error
+yet reverses the decision at 4.4×10¹² electrons/s. The held 4×8 check
+also falls below that minimum. No asymptotic convergence or acceptance
+claim follows. The optional test differentiates a Fourier wave directly
+on half-cell sites and checks a tilted absorbing slab against film.
+At other periods and incidence angles, repeat the actual order-set and
+pupil tests.
+
+固定 Nx=6，Ny 从 4 改为 6 时方向差不变，但每秒 4.4×10¹² 个电子的
+门槛判定翻转。留出的 4×8 对照也低于门槛。不能据此认定收敛或通过
+验收。可选测试还在半格位置对傅里叶波直接差分，并用 film 对照斜入射
+吸收层。其他周期和入射方向应重新检查传播级与孔径归属。
+
 ## Attribution on common orders / 同阶对照
 
 ```json
