@@ -19,7 +19,7 @@ def gauss(a, b, panels):
                 yield a+(j+.5+sign*x/2)*step, w*step/2
 
 
-def paths(line, depth, v, panels, first_only=False):
+def paths(line, depth, v, panels, first_only=False, demodulate=False):
     """Rear-plane path correlations at a fixed v = ky/k0. x is in mm."""
     wavelength, angle, pol, left, _ = line
     u, k = sin(radians(angle)), 2*pi/wavelength
@@ -37,7 +37,7 @@ def paths(line, depth, v, panels, first_only=False):
     layers.append((glass, 0.))
     rear = (glass-air)/(glass+air)
     hop = depth*1e-6*u/z(1.52)
-    propagation = phasor(1j*k*depth*z(1.52))
+    propagation = 1. if demodulate else phasor(1j*k*depth*z(1.52))
 
     def film(x):
         # Cascade unit-flux Fresnel ports and phase delays from air to glass.
@@ -76,6 +76,47 @@ def paths(line, depth, v, panels, first_only=False):
                     overlap = left*l*ll+(1-left)*r*rr
                     coeff[i-m] += (1 if i == m else 2)*p*q.conjugate()*overlap*weight*sqrt(2/pi)/.3
     return coeff
+
+
+def angular_returns(line, depth, waist, panels=16, refinement=1):
+    """Integrate all path lags over the propagating angular spectrum."""
+    wavelength, angle, *_ = line
+    limit = cos(radians(angle))
+    k = 2*pi/wavelength
+    b = sqrt(1.52**2-sin(radians(angle))**2)
+    L = k*waist
+    end = asin(min(1.,9/(L*limit)))
+    retained = erf(L*limit*sin(end)/sqrt(2))
+    n = len(paths(line,depth,0.,3))
+    # Four interior interpolation points avoid the grazing endpoint.
+    nodes = (.125,.375,.625,.875)
+    total = diagonal = 0.
+    for j in range(panels):
+        width = end/panels
+        rows = []
+        for x in nodes:
+            v = limit*sin(width*(j+x))
+            row = paths(line,depth,v,3*refinement,demodulate=True)
+            rows.append(row+[0j]*(n-len(row)))
+        # Bound phase advance of the highest lag across each subpanel.
+        cap = limit*sin(width*(j+1))
+        slope = 2*(n-1)*k*depth*cap*limit*cos(width*j)/sqrt(b*b-cap*cap)
+        count = 1+ceil(width*slope/6)*refinement
+        for x,w in gauss(0.,1.,count):
+            s = width*(j+x)
+            v = limit*sin(s)
+            weight = w*width*L*limit*cos(s)*sqrt(2/pi)*exp(-.5*(v*L)**2)/retained
+            z = phasor(2j*k*depth*sqrt(b*b-v*v))
+            a = 4*x-.5
+            basis = [-(a-1)*(a-2)*(a-3)/6,a*(a-2)*(a-3)/2,
+                     -a*(a-1)*(a-3)/2,a*(a-1)*(a-2)/6]
+            for factor,row in zip(basis,rows):
+                value = 0j
+                for c in reversed(row):
+                    value = z*value+c
+                total += weight*factor*value.real
+                diagonal += weight*factor*row[0].real
+    return total,diagonal
 
 
 def line_result(line, depth, waist, refinement):
@@ -150,6 +191,20 @@ if __name__ == "__main__":
         print("synthetic depth_nm", depth, "waist_nm", waist, share)
         for line, row in zip(LINES, rows):
             print(line[0], row)
+        if waist == 500:
+            for panels in (8,16):
+                all_paths = [angular_returns(line,depth,waist,panels) for line in LINES]
+                rates = [line[0]*line[-1]*r[0] for line,r in zip(LINES,all_paths)]
+                ratio = rates[0]/sum(rates)
+                assert all(0<t<1 and 0<d<1 for t,d in all_paths)
+                assert all(d>=r["angular_first"]-2e-4 for (_,d),r in zip(all_paths,rows))
+                print("Angle returns",depth,panels,all_paths,ratio)
+                if panels==16:
+                    assert max(abs(t-u) for (t,_),(u,_) in zip(all_paths,coarse))<1e-3
+                coarse = all_paths
+            if args.refine:
+                resolved = [angular_returns(line,depth,waist,32,2) for line in LINES]
+                print("Angle refinement",depth,resolved)
         if args.refine:
             fine, updated = evaluate(depth, waist, 2)
             error = max(abs(a[k]-b[k]) for a, b in zip(rows, fine)
