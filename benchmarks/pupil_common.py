@@ -64,8 +64,8 @@ def check(data,cal,rays,model,args,result):
     return endpoints
 
 
-def cases(study_type,controls=True):
-    data,rays,point,_,_,_ = request()
+def cases(study_type,controls=True,include_truth=False):
+    data,rays,point,_,held,guard = request()
     weights = data["optics"]["response_W"]["low"]
     inputs = dict(slope=.012,curvature=-.025,response_W=weights,outside_totals=["46/75"])
     template = dict(inputs,offsets_nm=[-24,-8,8,24],scale_nm=24,mixture_axes=[[1,0,0],[-1,0,0]])
@@ -79,7 +79,7 @@ def cases(study_type,controls=True):
             for k,drift in enumerate((1,1.00004)):
                 for negative in ((False,True) if controls else (False,)):
                     diff = (a+b)*.05 if negative else a-b
-                    case,_ = capture(11100+10*j+k,10**12,drift,a+b,reference,diff,model)
+                    case,shares = capture(11100+10*j+k,10**12,drift,a+b,reference,diff,model)
                     del case["photon_total"],case["scale_per_W"]
                     args = dict(analyzer=dict(inputs,floor=floor),swap=case,
                                 common_distribution=True,common_response=True)
@@ -88,7 +88,8 @@ def cases(study_type,controls=True):
                             print(json.dumps(dict(setup,**args)))
                             raise SystemExit
                         continue
-                    yield study,data,cal,rays,model,args,fixed,floor,drift,negative,weights@point
+                    item = study,data,cal,rays,model,args,fixed,floor,drift,negative,weights@point
+                    yield item+(held,guard,shares) if include_truth else item
 
 
 if __name__=="__main__":
