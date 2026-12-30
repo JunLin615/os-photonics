@@ -394,7 +394,7 @@ The dissipated cross section of each term is k V Im χⱼ |aⱼ·E|² in nm².
 Read oscillator_nm2 in input order on this cell and any refined children.
 Here max_internal_kd uses the square root of an absolute row sum bound
 on relative permittivity. Use explicit refine_ijk for resolution checks.
-Do not use the scalar spatial_check or adjoint goals with tensor cells.
+A separate coarse solve can use spatial_check and the goals below.
 
 ```json
 {"task":"cubewave","wavelength_nm":532,"pitch_nm":40,"cells":[{"ijk":[0,0,0],"oriented_lorentz":{"source":"synthetic","valid_nm":[480,700],"epsilon_inf":2.25,"terms":[{"axis":[1,0,0],"term":[0.02,515,0.08]},{"axis":[1,1,0],"term":[0.04,620,0.12]},{"axis":[0,0,1],"term":[0.03,580,0.1]},{"axis":[1,-1,1],"term":[0.07,550,0.15]}]}},{"ijk":[1,-1,0],"n":[1.65,0.01]}]}
@@ -406,3 +406,20 @@ Do not use the scalar spatial_check or adjoint goals with tensor cells.
 `node tests/cubewave.cjs` 另用单格立方对称性核对秩一响应。
 背景匹配、轴向 [1,1,0]、x 偏振时各截面为对应各向同性单格的一半。
 正交态无散射，近零响应的相对误差指标可能无意义。
+
+#### Tensor refinement / 张量材料细分
+
+Set spatial_check and absorption_goal true on the unrefined device.
+The reciprocal χ is complex symmetric. Its largest absolute row sum
+bounds the spectral norm used in the field screen. In the absorption
+objective let B = Im χ and let u and w be the lifted and corrected fields.
+Use the real part of (w−u)†B(w+u) including all off-diagonal terms.
+A cubereceiver mode_goal instead contracts the complex receiver row
+with the tensor, without conjugating χ. Both goals predict the change
+to the specified child grid, with no extrapolation to zero pitch.
+
+上例场误差估计下限约 7.95%，超过 5% 示例容差。两格吸收贡献为
++4.423 和 +1.275 nm²，合计 +5.698 nm²。安装检查再取 1 mm 距离、
+0.6 × 0.4 mm 接收面、1000 W/m² 入射，直接细分的复振幅变化为
+(−0.94334−5.52893i) × 10⁻¹⁰ √W，与转置求解核对。接收复算采用
+0.2 的场筛查阈值，未排除更细网格仍会改变结果。

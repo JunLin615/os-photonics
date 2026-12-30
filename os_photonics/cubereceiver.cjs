@@ -113,10 +113,14 @@ module.exports=function cubereceiver({
         const localPhase=scale(path,weight*amplitude/Math.sqrt(area))
         const projection=ex.map((e,j)=>add(project(analyzer[0],[e,0]),project(analyzer[1],[ey[j],0])))
         const factor=scale(localPhase,form(d/2)*(d/2)**3/(4*Math.PI))
-        children.forEach(({center,bits,contrast},i)=>{
+        children.forEach(({center,bits,contrast,tensor},i)=>{
           const r=center.map((v,j)=>v+(bits[j]-.5)*d/2)
-          const p=mul(mul(phase(-k*dot(u,r)),factor),contrast)
-          projection.forEach((e,j)=>{row[3*i+j]=add(row[3*i+j],mul(p,e))})
+          const p=mul(phase(-k*dot(u,r)),factor)
+          projection.forEach((e,j)=>{
+            const source=tensor?projection.reduce((z,v,l)=>add(z,mul(v,tensor[l][j])),[0,0]):
+              mul(e,contrast)
+            row[3*i+j]=add(row[3*i+j],mul(p,source))
+          })
         })
       }
     }

@@ -185,9 +185,9 @@ for(let h=0;h<2;h++) {
   }
   const dark=wave({...drive,cells:[{ijk,oriented_lorentz:spec}],polarization:[1,-1,0]})
   check(dark.absorption_nm2<1e-20&&dark.scattering_nm2<1e-20,'null axis')
-  for(const args of [{spatial_check:true},{cells:[{ijk,oriented_lorentz:spec,n:1.2}]}]) {
+  for(const args of [{absorption_goal:true},{cells:[{ijk,oriented_lorentz:spec,n:1.2}]}]) {
     let failed=false
     try{wave({...drive,cells:[{ijk,oriented_lorentz:spec}],...args})}catch{failed=true}
-    check(failed,'ambiguous material or unsupported spatial check')
+    check(failed,'ambiguous material or missing spatial check')
   }
 }

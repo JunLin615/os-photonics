@@ -247,13 +247,13 @@ function spatial(sites,t,nodes,rhs,q,field,direction,spatial_rtol,rtol,goalScale
   if(sites.length>8) return {status:'over_budget',limit:'64 child cells'};
   const children=[],test=[],lifted=[],rotations=[];
   const half=q&&q.map(x=>x/2);
-  sites.forEach(({ijk,contrast},i)=>{
+  sites.forEach(({ijk,contrast,tensor},i)=>{
     for(const x of [-1,1]) for(const y of [-1,1]) for(const z of [-1,1]) {
       const signs=[x,y,z],phase=phasor(t*dot(direction,signs)/4);
       const shift=q?phase:one;
       const drive=q?phase:scale(phase,form(t/2,direction)/form(t,direction));
       rotations.push(conj(shift));
-      children.push({ijk:ijk.map((v,j)=>2*(v-sites[0].ijk[j])+(1+signs[j])/2),contrast});
+      children.push({ijk:ijk.map((v,j)=>2*(v-sites[0].ijk[j])+(1+signs[j])/2),contrast,tensor});
       for(let l=0;l<3;l++) {
         lifted.push(mul(field[3*i+l],shift));
         test.push(mul(rhs[3*i+l],drive));
@@ -266,7 +266,7 @@ function spatial(sites,t,nodes,rhs,q,field,direction,spatial_rtol,rtol,goalScale
     offsets.add(q?diff.join():diff.map(Math.abs).sort((x,y)=>x-y).join());
   }
   if(offsets.size>128) return {status:'over_budget',limit:'128 child blocks',blocks:offsets.size};
-  const evaluate=n=>children.every(({contrast})=>abs2(contrast)===0)
+  const evaluate=n=>children.every(({contrast,tensor})=>!tensor&&abs2(contrast)===0)
     ?test.map((v,i)=>sub(v,lifted[i])):assemble(children,t/2,n,test,half,lifted);
   let A;
   const coarse=evaluate(nodes),fine=(goalScale||retainMode)?
@@ -286,7 +286,11 @@ function spatial(sites,t,nodes,rhs,q,field,direction,spatial_rtol,rtol,goalScale
     return {ijk,residual_rms:Math.sqrt(norm2(residual)/8)};
   });
   const parent_rms=Math.sqrt(parent2/sites.length);
-  const max_chi=Math.max(...sites.map(s=>Math.sqrt(abs2(s.contrast))));
+  // Reciprocal tensors are complex symmetric. Their induced 1- and
+  // infinity-norms coincide, bounding the spectral norm.
+  const max_chi=Math.max(...sites.map(s=>s.tensor?
+    Math.max(...s.tensor.map(row=>row.reduce((a,z)=>a+Math.hypot(...z),0))):
+    Math.sqrt(abs2(s.contrast))));
   const kR=t*Math.cbrt(3*sites.length/(4*pi));
   // A = I - K chi. Static longitudinal projection has norm <= 1.
   // The regular remainder has norm <= 3(kR)^2/4 by the Schur test.
@@ -310,8 +314,8 @@ function residual(M,x,b) {
 // A receiver supplies a complex row on child polarizations. Apply the
 // transpose, since this row already includes conjugation of its analyzer.
 function modeWork(A,r,u,children,sites,kernel) {
-  const row=kernel(children.map(({contrast},i)=>({
-    contrast,center:sites[Math.floor(i/8)].center_nm,bits:octants[i%8]
+  const row=kernel(children.map(({contrast,tensor},i)=>({
+    contrast,tensor,center:sites[Math.floor(i/8)].center_nm,bits:octants[i%8]
   })));
   const transpose=A.map((_,i)=>A.map(a=>a[i]));
   const dual=solve(transpose.map(a=>a.slice()),row.slice()).field;
@@ -337,6 +341,18 @@ function absorptionGoal(A,r,u,children,cells,scale_nm2,rtol,weights) {
   const gradient=u.map((v,i)=>{
     const j=Math.floor(i/3);
     const factor=weights?weights[Math.floor(j/8)][j%8]:1;
+    const tensor=children[j].tensor;
+    if(tensor) {
+      // For real symmetric loss B, the exact finite difference is
+      // Re[(w-u)^H B(w+u)]. Keep all Cartesian cross terms.
+      const g=tensor[i%3].reduce((s,z,k)=>{
+        const idx=3*j+k;
+        return add(s,scale(add(scale(u[idx],2),correction[idx]),z[1]));
+      },zero());
+      const grad=scale(g,scale_nm2*factor);
+      delta_nm2+=mul(conj(correction[i]),grad)[0];
+      return grad;
+    }
     const weight=scale_nm2*children[j].contrast[1]*factor;
     const w=add(v,correction[i]);
     delta_nm2+=weight*(abs2(w)-abs2(v));
@@ -400,8 +416,8 @@ module.exports=function cubewave({
         "Use either n or eight indices on a refined cube");
     let tensor,modes,bound;
     if(L!==undefined) {
-      check(n===undefined&&n_octants===undefined&&!spatial_check,
-        "oriented_lorentz requires exclusive material and spatial_check off");
+      check(n===undefined&&n_octants===undefined,
+        "oriented_lorentz requires exclusive material");
       modes=require('./materials.cjs').resonances(L,wavelength_nm);
       tensor=array(3,i=>array(3,j=>modes.reduce((z,{a,chi})=>
         add(z,scale(chi,a[i]*a[j]/host**2)),[i===j?L.epsilon_inf/host**2-1:0,0])));
