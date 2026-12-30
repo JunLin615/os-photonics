@@ -27,7 +27,7 @@ def split(sample, voxel, target):
     return result
 
 
-def study(worker, sources, bg, degree, j):
+def study(worker, sources, bg, degree, j, decompose=None):
     def profile(r):
         return ramp(r)**degree
 
@@ -62,7 +62,8 @@ def study(worker, sources, bg, degree, j):
 
         shift = max(norm(a[i]-probes[d, 10][i])/norm(probes[d, 10][i])
                     for (d, order), a in probes.items() if order == 8)
-        for args in grid(worker, n, axis, frame[0], j, index):
+        fields = {} if decompose else None
+        for args in grid(worker, n, axis, frame[0], j, index, fields):
             d, coords = args[:2]
             np.testing.assert_allclose(coords, p@frame.T, atol=1e-12)
             result = compare(j, *args, targets, bg, slopes)
@@ -83,6 +84,11 @@ def study(worker, sources, bg, degree, j):
             ok = shift <= 1e-5 and low["resolved"] and np.all(abs(diff) <= SHIFT) and modal <= SHIFT[3]
             sample.update(field_shift=shift, order_shift=diff.tolist(), order_l1_W=modal,
                           resolved=bool(sample["resolved"] and ok), joint=bool(sample["joint"] and ok))
+            if decompose:
+                sampled_fields = {k: e[i] for k, e in probes.items()}
+                g = index(coords/R, 1., j)-N
+                result["terms"] = decompose(fields, sampled_fields, vol, g, steps, args,
+                                             targets, bg, slopes, j, rows, shift)
             yield dict(axis=axis, n=n, degree=degree, j=j, d=d, **result,
                        split=split(sample, rows["remainder"], targets[j, d]))
 

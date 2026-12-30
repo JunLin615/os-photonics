@@ -36,7 +36,7 @@ def gradients(count, profile=ramp, harmonics=(1, 3)):
                          np.exp(1j*np.outer(a, m[abs(m-1) == j]))) for j in harmonics}
 
 
-def grid(worker, n, axis, x, j, index=material):
+def grid(worker, n, axis, x, j, index=material, fields=None):
     frame, _, _, sphere, solve, sites, points, _, _, _ = prepare(worker, n, 0, axis, x)
     sphere.update(linear_correction=True, radial_correction=True,
                   harmonic_correction=True, cubic_correction=True)
@@ -48,6 +48,9 @@ def grid(worker, n, axis, x, j, index=material):
         out = solve()
         moments = out["moments"]
         np.testing.assert_array_equal(points, [s["center_nm"] for s in moments])
+        if fields is not None:
+            e = np.array([s["material_field"] for s in moments])@np.array([1, 1j])
+            fields[d] = e@frame.T
         a = (np.array([s["moment_nm3"] for s in moments])@np.array([1, 1j]))@frame.T
         return a, out["absorption_nm2"]*1e-15
 

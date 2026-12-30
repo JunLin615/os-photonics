@@ -271,3 +271,32 @@ control meets these particular criteria without a nonlinear correction.
 分别记录积分与换场的有符号增量。原斜坡七格 [001] 两个符号都因相消使
 总误差达标，换场项自身超限。留出二次斜坡 j=2 的积分误差峰值反而更大。
 本组纯线性均通过，不能推至其他剖面。原始体素全部失败。
+
+## Which field term moves the power? / 哪个场项改变功率
+
+Run `OPENBLAS_NUM_THREADS=1 python benchmarks/shell_terms.py` for the
+[registered substitutions](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8225819163).
+At each fixed cell write n=N+d g, D=E(d)−E(0). After removing the
+constant and linear terms in (n²−1)E, split the remainder using
+
+    (N²−1) D       (n²−N²) D       (d g)² E(0)
+
+Subtract the central difference times d **within each column**. This
+also removes the finite-step leakage of higher odd powers in the middle
+column. Compare with the original moments and, after replacing all
+fields, the sampled modal powers. Each step replaces the next column
+by its continuous-field value. mixed_only replaces only the middle one.
+The outputs include signed increments relative to the preceding stage.
+
+All 36 synthetic rows resolved and passed after the first replacement,
+and also when replacing the middle column alone. For the original j=3
+ramp, peak modal L1 changes by column were 3.924, 8.693 and 0.00360
+in units of 1e−18 W (rounded up). On six cells [125], the first two
+increments in m=1 are both positive. They can jointly exceed the budget
+even though each is smaller. For held j=2 on six cells [001] the signs
+oppose. These substitutions require reference fields.
+
+依次替换背景介电反差乘场变化、介电变化乘场变化、折射率扰动平方乘
+背景场三项，各项单独扣去中心差分。原 j=3 六格 [125] 前两项同号，
+各自低于预算但合计可超限。留出 j=2 六格 [001] 前两项反号。
+只替换第一项或只替换混合项均 36/36 通过，但依赖完整参考场。
