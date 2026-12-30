@@ -99,3 +99,52 @@ for (const bad of [{receiver:{axis,analyzer:axis,na:.1}},{lines:[[600,1],[599,2]
     check(rejected,'invalid finite spectrum')
   }
 }
+
+// Matched vacuum: minimal rotation takes p to lab x at azimuth 0.
+// A 45-degree azimuth with U=-1 is also pure laboratory x. Equal
+// wavelengths can have different directions and independent polarization.
+{
+  const device={period_nm:180,thickness_nm:70,indices:[[1]]}
+  const receiver={axis:[0,0,1],analyzer:[1,0,0],na:.15}
+  const detector={source:'synthetic',qe_bands:[
+    [[500,.2,.4],[600,.6,.8]],[[700,.9,.9],[750,.8,.8]]]}
+  const ray=(w,t,a,s)=>({wavelength_nm:w,incident_W:1e-6,angle_deg:t,azimuth_deg:a,stokes:s})
+  const p=[1,1,0,0]
+  const rays=[ray(550,5,0,p),ray(550,5,0,[1,-1,0,0]),ray(650,12,0,p),
+    ray(700,0,45,[1,0,-1,0]),ray(650,0,0,[1,0,0,1])]
+  const request={source:'synthetic',device,receiver,rays,detector}
+  const r=solve(request)
+  const scale=1e-15/(6.62607015e-34*299792458)
+  const bounds=[scale*(550*.4+700*.9),scale*(550*.6+700*.9+650*.5)]
+  ;[1,0,0,1,.5].forEach((v,i)=>near(r.by_ray[i].detected_W*1e6,v))
+  near(r.detector.photons_s/(scale*(550+700+650*.5)),1)
+  bounds.forEach((v,i)=>near(r.detector.bounds_e_s[i]/v,1))
+  check(r.detector.status==='incomplete' && r.by_ray[4].detector.band_index===null,
+    'a calibration gap cannot be interpolated')
+  near(r.detector.uncovered_W,5e-7,1e-15)
+  const flat=solve({source:'synthetic',device,receiver,detector,lines:[[500,1e-6]]})
+  check(flat.detector.status==='covered','covered calibration endpoint')
+  near(flat.detector.bounds_e_s[0]/(scale*50),1)
+  for (const change of [{lines:[[500,1]]},{rays:[ray(500,0,0,[1,1,1,0])]},
+    {detector:{...detector,qe_bands:[[[500,.1,1.1],[600,0,1]]]}}]) {
+    let rejected=false
+    try { solve({...request,...change}) } catch(e) { rejected=e instanceof RangeError }
+    check(rejected,'invalid angular rays or calibration')
+  }
+}
+
+// Optional installed replay of the public JSON. Read data only, and
+// isolate the interpreter from the checkout.
+if (typeof process!=='undefined' && process.argv.includes('--installed-rays')) {
+  const fs=require('node:fs'),path=require('node:path')
+  const doc=fs.readFileSync(path.join(__dirname,'../docs/crossedlines.md'),'utf8')
+  const payload=doc.split('<!-- installed-rays -->')[1].split('```json')[1].split('```')[0]
+  const code='import json,sys,os_photonics\n'+
+    'print(json.dumps(os_photonics.solve(json.load(sys.stdin))["result"]["detector"]))'
+  const text=require('node:child_process').execFileSync(process.env.PYTHON||'python3',
+    ['-I','-c',code],{cwd:require('node:os').tmpdir(),input:payload,encoding:'utf8'})
+  const result=JSON.parse(text)
+  check(result.status==='incomplete','installed QE gap')
+  near(result.uncovered_W,14.37073547e-9,1e-15)
+  near(result.bounds_e_s[1]/86775040055.58,1,1e-8)
+}
