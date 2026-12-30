@@ -40,6 +40,20 @@ def depth_intervals(*, source, observed, heat, force, force_ranges, upper, error
     lo, hi = np.r_[np.zeros(n), ranges[:, 0]], np.r_[cap, ranges[:, 1]]
     unit = np.r_[np.ones(n), np.zeros(f.shape[1])]
 
+    def separated():
+        # Seek a Farkas witness. For any feasible v, the dual bound for
+        # the identically zero objective cannot be strictly positive.
+        phase = linprog(np.r_[0*unit, 1.], np.column_stack((A, -np.ones(B.size))), B,
+                        np.r_[unit, 0.][None], [1.], bounds=[*zip(lo, hi), (0., None)],
+                        method="highs")
+        if not phase.success:
+            return False
+        p, q = np.minimum(0., phase.ineqlin.marginals), phase.eqlin.marginals[0]
+        r = -A.T @ p-q*unit
+        margin = B @ p+q+np.minimum(lo*r, hi*r).sum()
+        norm = 1+abs(B) @ abs(p)+abs(q)+np.maximum(abs(lo), abs(hi)) @ (abs(A).T @ abs(p)+abs(q)*unit)
+        return np.isfinite(margin) and margin > 1e-9*norm
+
     def endpoint(c):
         fit = linprog(c, A, B, unit[None], [1.], bounds=np.column_stack((lo, hi)),
                       method="highs", options=dict(primal_feasibility_tolerance=1e-10,
@@ -62,9 +76,70 @@ def depth_intervals(*, source, observed, heat, force, force_ranges, upper, error
         c = np.r_[weights, np.zeros(f.shape[1])]
         low, high = endpoint(c), endpoint(-c)
         if low is None or high is None:
-            return dict(source=source, status="unresolved")
+            return dict(source=source, status="incompatible" if separated() else "unresolved")
         interval = [low.pop("lower"), -high.pop("lower")]
         if interval[0] > interval[1]+1e-9:
             return dict(source=source, status="unresolved")
         result[name] = dict(interval=sorted(interval), witnesses=[low, high])
     return result
+
+
+def depth_models(*, source, observed, heat, force, force_ranges, upper, error):
+    """Compare a finite set and the common first-to-last interpolation.
+
+    heat and force have a leading model dimension. Results marked
+    independent and shared are outer relaxations of the interpolation
+    union. Their witnesses solve the relaxations only. The intersection
+    uses a single profile and drive vector for every interpolation.
+    """
+    import numpy as np
+
+    h, f = np.asarray(heat), np.asarray(force)
+    if h.ndim != 3 or f.ndim != 3 or len(h) != len(f) or len(h) < 2:
+        raise ValueError("supply two or more matched field models")
+
+    def fit(a, b, obs=observed, eps=error, ranges=force_ranges):
+        return depth_intervals(source=source, observed=obs, heat=a, force=b,
+                               force_ranges=ranges, upper=upper, error=eps)
+
+    rows = [fit(a, b) for a, b in zip(h, f)]
+    bounded = [r for r in rows if r["status"] == "bounded"]
+    if any(r["status"] == "unresolved" for r in rows):
+        finite = dict(status="unresolved")
+    elif not bounded:
+        finite = dict(status="incompatible")
+    else:
+        finite = dict(status="bounded")
+        for key in ("outer_half", "depth"):
+            ends = [r[key]["interval"] for r in bounded]
+            finite[key] = dict(interval=[min(x for x, y in ends), max(y for x, y in ends)])
+
+    h, f = h.astype(complex), f.astype(complex)
+    both = fit(np.vstack((h[0], h[-1])), np.vstack((f[0], f[-1])),
+               np.tile(observed, 2), np.tile(error, 2))
+    mid, drive = (h[0]+h[-1])/2, (f[0]+f[-1])/2
+    dh, df = (h[-1]-h[0])/2, (f[-1]-f[0])/2
+    lo, hi = np.asarray(force_ranges, float).T
+
+    def minimum(a, b):
+        # Capped simplex minimum via fractional knapsack, then force box.
+        order = np.argsort(a, axis=1)
+        cap = np.asarray(upper, float)[order]
+        mass = np.minimum(cap, np.maximum(0., 1.-(cap.cumsum(axis=1)-cap)))
+        return ((mass*np.take_along_axis(a, order, axis=1)).sum(axis=1)
+                +np.minimum(b*lo, b*hi).sum(axis=1))
+
+    a = np.stack([dh.real, dh.imag])
+    b = np.stack([df.real, df.imag])
+    bounds = [(minimum(u, v), -minimum(-u, -v)) for u, v in zip(a, b)]
+    lower, upper_delta = np.array(bounds).transpose(1, 0, 2)
+    center = (lower+upper_delta)/2
+    radius = (upper_delta-lower)/2
+    # One real t in [-1,1] multiplies the whole centered field shift.
+    # Only t times the remaining deviations is relaxed independently.
+    common = center[0]+1j*center[1]
+    independent = fit(mid, drive, eps=error+(abs(center)+radius).max(axis=0))
+    shared = fit(mid, np.column_stack((drive, common)), eps=error+radius.max(axis=0),
+                 ranges=[*force_ranges, [-1., 1.]])
+    return dict(source=source, models=rows, finite_hull=finite, intersection=both,
+                independent=independent, shared=shared)
