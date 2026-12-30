@@ -232,3 +232,35 @@ same(offEmpty.evanescent.S,offEmpty.S)
     near(im,0)
   }))
 }
+
+// Rear launch at two distinct tilted orders. The gap and layers are air,
+// so only the rear dielectric interface reflects. Check tangential p sign,
+// s phase, power-wave transmission and leakage into all other open orders.
+{
+  const inputs=[{side:'rear',m:0,n:0,polarization:'s',power_W:.0005},
+    {side:'rear',m:-1,n:0,polarization:'p',power_W:.0005}]
+  const select={metric:'pair_power',tolerance:1e-6,compare_harmonics:2,
+    pair:{inputs,coherence:[0,0],radius:1}}
+  const y=solve({...input,incident:[],select,gap_nm:10,device:{...device,
+    period_nm:720,period_y_nm:420,angle_deg:4,azimuth_deg:12,substrate_n:1.15,
+    layers:device.layers.map(l=>({...l,indices:[[1]]}))}})
+  const r=y.selection.refinement
+  const {columns,max_power_gain,evaluations}=r.reference_columns
+  check(evaluations===1 && columns.length===12 && r.status==='within_tolerance',
+    'pair-only refinement')
+  near(max_power_gain,1)
+  inputs.forEach(({m,polarization},j)=>{
+    const k=Math.sin(4*Math.PI/180),az=12*Math.PI/180
+    const u=(k*Math.cos(az)+m*600/720)**2+(k*Math.sin(az))**2
+    const q=Math.sqrt(1-u),v=Math.sqrt(1.15**2-u)
+    const Y=(n,z)=>polarization==='s'?z:n*n/z
+    const A=Y(1.15,v),B=Y(1,q)
+    const t=2*Math.sqrt(A*B)/(A+B),phase=2*Math.PI*q*150/600
+    y.ports.forEach((p,i)=>{
+      const same=p.m===m && p.n===0 && p.polarization===polarization
+      const reflected=p.side==='rear'
+      near(columns[i][j][0],!same?0:reflected?(A-B)/(A+B):t*Math.cos(phase))
+      near(columns[i][j][1],!same || reflected?0:t*Math.sin(phase))
+    })
+  })
+}
