@@ -49,11 +49,12 @@ def certify(**kwargs):
     return dict(table=problem, **separate(**problem))
 
 
-def replay(*, problem, fractions, rows, reference, tails_K, budget_K):
+def replay(*, problem, fractions, rows, reference, tails_K, budget_K, profiles=1):
     """Replay a normalized candidate exactly against the finite table.
 
     Return signed projection and largest discrepancy with both tails.
     Reject candidates violating the movement, training or readout bands.
+    For several profile blocks sum fractions per site before movement.
     Uses the original budget, not the expanded bands used in separation.
     """
     from fractions import Fraction
@@ -69,12 +70,14 @@ def replay(*, problem, fractions, rows, reference, tails_K, budget_K):
     a, b = problem["matrix"], problem["bands"]
     r = list(map(q, reference))
     n = len(x)
-    if (len(r) != n or len(problem["base"]) != n or len(b) != len(a)
+    if (type(profiles) is not int or profiles < 1 or len(r) != n
+            or len(problem["base"])*profiles != n or len(b) != len(a)
             or not 0 <= rows < len(a)-1 or len(tails_K) != len(a)-rows-1
             or any(len(row) != n for row in a) or any(len(row) != n for row in tails_K)
             or min(r) < 0 or any(min(row) < 0 for row in tails_K)):
         raise ValueError("inconsistent replay data")
-    if sum(abs(v-q(c)) for v, c in zip(x, problem["base"])) > q(problem["limit"]):
+    totals = [sum(x[i::n//profiles]) for i in range(n//profiles)]
+    if sum(abs(v-q(c)) for v, c in zip(totals, problem["base"])) > q(problem["limit"]):
         raise ValueError("movement exceeded")
 
     def dot(row, values):

@@ -46,7 +46,7 @@ def witness(vertices, problem, count, nominal, tail, fine, remainder, f):
                 signed_K=str(projection), error_K=str(error), refined_K=str(check))
 
 
-def cases(record):
+def cases(record, grouped=False):
     total = record["total_W"]
     for train, mode, j, pair in entries(record):
         full = record["target"]
@@ -78,6 +78,12 @@ def cases(record):
             vertices = np.array([problem["matrix"], np.vstack([small[1:], b, signed*obs[j]])])
             bands = np.array(problem["bands"])
             bands[-1, 0] = min(bands[-1, 0], vertices[:, -1].min())
+            if grouped:
+                joint = dict(matrix=np.hstack(vertices).tolist(), bands=bands.tolist(), **args)
+                yield dict(problem=joint, reference=np.r_[nominal, np.zeros_like(nominal)],
+                           tails_K=np.hstack([e, eb]), rows=len(train)-1, budget_K=BUDGET,
+                           profiles=2), np.hstack([c, d]), np.hstack([h, hd]), j, k
+                continue
             keep = [*range(len(train)-1), -1]
             blind = separate(vertices=vertices[:, keep], bands=bands[keep], **args)
             joint = separate(vertices=vertices, bands=bands, **args)
