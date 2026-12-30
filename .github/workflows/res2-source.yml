@@ -17,19 +17,40 @@ jobs:
               with u.urlopen(url,timeout=25) as f:
                   return f.read(limit)
           import io,zipfile,hashlib,subprocess,shutil
-          raw=get("https://zenodo.org/api/records/6205431/files/zenodo-dataset.zip/content",92260387)
-          assert hashlib.md5(raw).hexdigest()=="d42f136733be2c9ce7be5924b893904f"
-          z=zipfile.ZipFile(io.BytesIO(raw))
-          for n in z.namelist():
-              if "res2" in n.lower() or "read" in n.lower():
-                  print("OUT",repr(n),z.getinfo(n).file_size)
-                  if 'read' in n.lower() and n.lower().endswith('txt'):
-                      print("OUT",repr(z.read(n)[:2200]))
           pdf=get("https://ndownloader.figshare.com/files/35713108",5630067)
           assert hashlib.md5(pdf).hexdigest()=="9337d18cd5d07089bbb8c33e990d83b5"
           if not shutil.which("pdftotext"):
-              subprocess.run(["sudo","apt-get","install","-y","poppler-utils"],check=True)
-          s=subprocess.check_output(["pdftotext","-layout","-","-"],input=pdf).decode()
+              subprocess.run(["pip","install","pypdf"],check=True)
+          if not shutil.which("pdftotext"):
+              import pypdf
+              s="\n".join(p.extract_text() for p in pypdf.PdfReader(io.BytesIO(pdf)).pages)
+          else:
+              s=subprocess.check_output(["pdftotext","-layout","-","-"],input=pdf).decode()
           for i,line in enumerate(s.splitlines()):
-              if any(w in line.lower() for w in ["res2","s7.","s2.","afm"]):
-                  print("OUT",i,repr(line.strip()[:145]))
+              if 81<=i<=84 or 228<=i<=248: print("OUT",i,repr(line.strip()))
+          import urllib.request as u, json, io, zipfile,hashlib
+          url="https://zenodo.org/records/6205431/files/zenodo-dataset.zip?download=1"
+          class Remote(io.BytesIO):
+              def read(self,n=-1):
+                  a=self.tell()
+                  b=min(92260386,a+n if n>=0 else 92260386)
+                  if a>=b: return b""
+                  if a>=92260386-131072: return super().read(n)
+                  chunk=fetch(a,min(92260386,max(a+4096,b)))
+                  self.seek(a+len(chunk[:n] if n>=0 else chunk))
+                  return chunk[:n] if n>=0 else chunk
+          def fetch(a,b):
+              req=u.Request(url,headers={"Range":f"bytes={a}-{b-1}"})
+              with u.urlopen(req,timeout=20) as f:
+                  print("OUT",f.status,f.headers.get("Content-Range"))
+                  assert f.status==206
+                  return f.read(b-a)
+          remote=Remote()
+          remote.seek(92260386-131072)
+          remote.write(fetch(remote.tell(),92260386))
+          z=zipfile.ZipFile(remote)
+          print("OUT",repr(z.read("zenodo-dataset/README.md")))
+          data=z.read("zenodo-dataset/ReS2/ReS2-data/1-s5-o1-mm.txt")
+          print("OUT",hashlib.sha256(data).hexdigest(),repr(data[:1400]))
+          for line in data.splitlines():
+              if line.startswith((b'600.',b'601.',b'602.',b'603.',b'604.')): print("OUT",repr(line[:480]))
