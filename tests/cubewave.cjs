@@ -235,3 +235,13 @@ for(let h=0;h<2;h++) {
     v.momentum.scattered_first_nm2.forEach((a,i)=>near(a,expected[i],1e-9))
   }
 }
+
+{
+  const q={"wavelength_nm":532,"pitch_nm":48,"nodes":4,"force_irradiance_W_m2":1000,"basis":"incident","cells":[{"ijk":[0,0,0],"n":[1.8,0.03]},{"ijk":[1,-1,0],"n":[1.3,0.02]},{"ijk":[0,1,-1],"n":[1.7,0.02]}]}
+  const direction=[1,-1,1].map(x=>x/Math.sqrt(3)),polarization=[Math.SQRT1_2,Math.SQRT1_2,0]
+  const a=wave({...q,direction,polarization})
+  near(a.absorption_nm2,130.6245156878822,1e-9)
+  ;[8.580302127766002,-12.062262612860959,8.885650440906977].forEach(
+    (v,i)=>near(a.momentum.scattered_first_nm2[i],v,1e-9))
+  check(a.diagnostics.blocks===5,"signed carrier permutation")
+}

@@ -110,7 +110,7 @@ Within each cube at center R use E(x) = material_field exp(i k s·(x−R))
 for incident unit direction s. The testing function carries the conjugate
 phase. Replace T everywhere in K by T exp(−i t s·u), including all product
 derivatives. The right hand side becomes the incident field at R. The
-128-block budget keeps signed offsets on nonzero carrier axes. Axes with exactly zero carrier component admit reflections and mutual permutations.
+128-block budget keeps signed offsets on nonzero carrier axes. Zero components allow reflections. Equal absolute carrier components allow permutations with corresponding sign corrections.
 The dense system size is unchanged. Integration can cost substantially more.
 
 phase_coefficient_nm3 is χ material_field d³/(4π). moment_nm3 is its volume
@@ -130,7 +130,7 @@ constant cells give 2040.57 nm². Neither number certifies convergence.
 Use pitch refinement and compare both bases before interpreting resonances.
 
 默认 constant。弱反差粗网格可选 incident，在每格内沿入射方向保留背景介质中的
-传播相位，测试函数取共轭。载波非零的轴保留位移符号，载波严格为零的轴可翻转及互换，未知数个数不变，积分成本上升。
+传播相位，测试函数取共轭。载波非零的轴保留位移符号，零分量可翻转，绝对值相等的轴可配合符号互换，未知数个数不变，积分成本上升。
 material_field 为格心系数，moment_nm3 包含格内相位积分。远场须使用
 phase_coefficient_nm3 和出射方向减入射方向的形状因子。每格吸收密度仍为常数。
 示例相对一阶弱损耗极限的吸收比从 0.843428 改善为 0.99999956。强反差和共振时
@@ -474,3 +474,26 @@ No near-zero direction component is rounded to zero for this reuse.
 两种基函数的 32 格纵向力与球体解析值相差均小于 0.1%，但常量基函数
 散射一阶矩偏低 14.28%，入射载波基函数偏低 4.62%。消光与散射一阶矩
 的误差相抵。整体力接近解析值不能证明散射方向分布或形状已经收敛。
+
+### Orientation holdout / 斜入射留出
+
+A signed permutation S satisfying S q=q transforms the Green block as
+K(S Δ,q)=S K(Δ,q) Sᵀ. Group only exactly equal absolute components
+of q, ordering offsets after accounting for signs. Apply the inverse
+transform on both indices. For q parallel to (1,−1,1), this uses 43
+blocks for the 32-cell model, again within the 128-block budget.
+The test checks a nonsymmetric lossy cluster against uncompressed
+signed displacements to exercise the two negative sign changes.
+
+For the same volume-matched sphere benchmark, take (1,1,0)/√2 input
+polarization and project force onto (1,−1,−2)/√6. The exact sphere
+has zero transverse force. On the 8,19,32 cell shapes the signed
+component changes sign, reaching −0.15404% of the Mie axial force on
+the final grid. Switching to the perpendicular input polarization
+reverses it. Equal incoherent weights cancel the lateral error as
+required by threefold symmetry of the geometry around this direction.
+
+球体受力沿传播方向。阶梯化的几何在体对角线照明下仍可能出现横向力，
+换一组正交偏振后抵消。不能只看非偏振平均结果，也不能把离散外形
+引入的横向分量当作球体的真实响应。绝对值接近但不同的方向分量
+不共用这一对称性。
