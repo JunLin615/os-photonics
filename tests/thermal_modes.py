@@ -57,3 +57,20 @@ for bad in ([-1, 0, 0], [3, 0, 0], [1, 1], [0, 0, np.nan]):
     raise AssertionError("invalid extent")
 fit = match(**data, centers_m=centers, deposited_W=[1.5, 1.5], widths_m=width)
 np.testing.assert_allclose(fit["power_W"], [1, 2], atol=1e-10)
+
+from os_photonics.thermal_modes import inscribe
+
+# Interior support drops boundary centers and retains positive interior ratios.
+sphere = dict(centers_m=[[1., 2., 3.], [2., 3., 4.], [3., 2., 3.], [1., 2., 4.]],
+              deposited_W=[2., 1., 3., 0.], center_m=[1., 2., 3.], radius_m=2., side_m=1.)
+cubes = inscribe(**sphere)
+np.testing.assert_array_equal(cubes["indices"], [0, 1])
+np.testing.assert_allclose(cubes["widths_m"], [[1.]*3, [2*(2/np.sqrt(3)-1)]*3])
+np.testing.assert_allclose(cubes["deposited_W"], [4., 2.])
+assert cubes["omitted_W"] == 3
+for change in (dict(radius_m=0.), dict(side_m=0.), dict(deposited_W=[0., 0., 3., 0.])):
+    try:
+        inscribe(**dict(sphere, **change))
+    except ValueError:
+        continue
+    raise AssertionError(change)

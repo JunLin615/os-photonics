@@ -646,3 +646,53 @@ direct continuum and discrete evaluations. Difference passes at 1% were
 层差失败，十六和六十四项的层差通过数与解析积分相同。尾界只含模式截断，
 没有覆盖浮点、光源、横向非均匀边界或测量误差。离散复算将格内温度视为
 常量，均匀源的八格解析层差与离散结果仍有明显差别。
+
+### Inside the sphere / 球内支撑
+
+Use the heat_support pin. Registration 8230636176 adds a third receiver
+to the eight and twelve cell fits. After installation, use a fresh file.
+
+```sh
+PYTHONPATH=$PHYSICS python examples/heat_inscribed.py > inscribed.jsonl
+python -I examples/check_inscribed.py < inscribed.jsonl
+```
+
+`thermal_modes.inscribe` retains positive centers strictly inside a ball.
+It redistributes omitted watts proportionally. For absolute center offsets
+d in radius units, solve 3h²+2h∑dᵢ=1−d·d for positive h. This places
+the farthest cube corner on the sphere. Shrink slightly and cap by the
+original cell size. The reference changes, so L1 costs are only comparable
+within a receiver. The resulting density need not fill the sphere.
+
+Read each record in order of the first minus third slab contrast, then
+003, 021, 201, 220, 121, 211. The NumPy reader recomputes moments by
+factored Gauss integration. For slabs it integrates the product of the
+two survival functions to obtain mean min(z,s). It checks training,
+movement, reported values and decisions on the serialized witnesses.
+It cannot verify the optical targets or certify LP optimality.
+
+The table counts 1% passes for the initially selected continuum fit,
+then modes with both passing and failing witnesses, and modes with
+witnesses on opposite sides of ±1e−12 K. The last two columns use the
+computed L1 minimum with numerical allowance 1e−9. Adding 1e−7 to that
+budget gave the same counts. Intermediate witnesses can interpolate the
+reference. Such witnesses use the held value and are not predictions.
+
+| Cells | Support | Contrast /8 | Modes /48 | Mixed /48 | Opposite /48 |
+|---|---|---|---|---|---|
+| 8 | point | 4 | 8 | 16 | 10 |
+| 8 | full cube | 4 | 8 | 24 | 11 |
+| 8 | interior | 8 | 9 | 11 | 2 |
+| 12 | point | 8 | 9 | 20 | 7 |
+| 12 | full cube | 8 | 8 | 16 | 9 |
+| 12 | interior | 8 | 12 | 10 | 2 |
+
+No mixed contrast witnesses were found at those budgets. With no
+movement limit, all eight twelve-cell interior contrasts have both
+outcomes. For the first harmonic set with second weights, x orientation
+and eight cells, interior 121 has reference −1.272e−10 K and numerical
+endpoint witnesses near −3.167e−10 and +1.710e−11 K.
+
+球内缩格后，层差通过并不保证新模式的符号可靠。原两类支撑作独立对照。
+近最优解的差异只证明容差内存在不同见证，没有证明严格最小值并列。无
+见证时不作排除结论。层差与六项均按连续热核复算，不代替三维离散检验。
