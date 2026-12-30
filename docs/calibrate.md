@@ -623,3 +623,14 @@ These are constructed directions, not occurrence rates.
 噪声范数不变。正向对齐时锁死基准误差导致 24 个稳定样本误报漂移，
 正交余量方向则导致 216 项不相容，包含另 24 个稳定样本。
 两组反向对照没有这些错误。不能按此推断真实发生率。
+
+Use `python -I -m os_photonics --python-example drift_read` for the
+first aligned case, recomputed with the Airy formula for 150, 300,
+450 and 600 nm films. The first row generated the observations.
+The last two channels are reference differences. Replace
+reference_changes by ten empty rows to reproduce the false
+drift_required outcome. Input reflectance is dimensionless.
+Do not make this substitution when a flat may have changed.
+
+安装示例用 Airy 公式再现首个稳定样本。最后两项为参考片差值。
+把 reference_changes 改成十个空行可复现错误漂移结论。

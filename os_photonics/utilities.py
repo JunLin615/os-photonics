@@ -53,6 +53,22 @@ def _records():
                 edges_nm=[500,502], knots_nm=[500,501,502], density_W_nm=[0,.001,0],
                 curvature_per_nm2=.02, cells=[dict(falling=dict(id="F",ports=[65000,35000]),
                                                   rising=dict(id="R",ports=[65000,35000]))])])),
+        "drift_read": ("solve", "calibrate", _drift_example()),
+        "ramp_dark": ("solve", "pupil_moments", dict(
+            source="synthetic paired dark counts", kind="synthetic", risk=.01,
+            independent=True, linear_poisson=True, stationary=True, unsaturated=True,
+            gain_ratio=[1.09, 1.11], dark_factor=[.95, 1.05], bias_modes=[[.001, -.001]],
+            states=[dict(edges_nm=[500,502], knots_nm=[500,501,502], density_W_nm=[0,.001,0],
+                         curvature_per_nm2=.02, cells=[{
+                             key:dict(id=key, ports=[1450000,825000],
+                                      dark=dict(id="off-"+key, ports=[2800000,2000000], duration_ratio=4))
+                             for key in ("falling", "rising")}])])),
+        "port_report": ("solve", "port_measurements", dict(
+            request=dict(task="portfit", phase="exp(-iwt)", wave_unit="sqrt(W/m)", wavelength_nm=500,
+                         source="synthetic incompatible drives", channels=["L","R"], reference_planes_nm=[0,0],
+                         trials=[dict(id="a", incident=[[1,0],[0,0]], outgoing=[[1,0],[0,0]])],
+                         holdout=[dict(id="b", incident=[[0,0],[1,0]], outgoing=[[1,0],[0,0]])]),
+            calibration="synthetic", radii=dict(a=[0,0], b=[0,0]), modes=[], margin=1e-10)),
         "clock_report": ("solve","cooling_points",dict(
             source="synthetic delayed readout and independent pulse forecast",
             geometry=dict(length_m=1e-6,conductivity_W_mK=1.,capacity_J_m3K=1e6,order=32,
@@ -255,6 +271,8 @@ def guide(name=None):
     catalog["line_segments"]["requires_python_packages"] = ["python-flint"]
     catalog["line_report"]["requires_python_packages"] = ["python-flint"]
     catalog["jones_table"]["requires_python_packages"] = ["numpy"]
+    catalog["drift_read"]["requires_python_packages"] = ["numpy", "scipy"]
+    catalog["port_report"]["requires_python_packages"] = ["numpy"]
     catalog["clock_report"]["requires_python_packages"] = ["numpy"]
     catalog["cooling_points"]["requires_python_packages"] = ["numpy"]
     catalog["cooling_receiver"]["requires_python_packages"] = ["numpy"]
@@ -433,3 +451,30 @@ def _axial_example():
                  operator_error=dict.fromkeys(forms, 0))
     return dict(table=table, forward_fraction=[.49,.51], fraction_tolerance=1e-12,
                 tolerance=dict(axial_N=1e-28, torque_Nm=1e-33, net_W=1e-18, other_W=1e-20))
+
+
+def _drift_example():
+    """Independent Airy version of the first aligned-noise trial."""
+    from math import pi, sin, sqrt
+
+    wavelengths = [400, 510, 565, 600, 810, 460, 720, 900]
+    def reflectance(d, w):
+        x = 9/16*sin(4*pi*d/w)**2
+        return x/(1+x)
+
+    p = [[reflectance(d, w) for w in wavelengths]+[0., 0.] for d in (150, 300, 450, 600)]
+    b = [[.05, .12*(w-600)/300] for w in wavelengths]
+    covariance = [[0.]*10 for _ in range(10)]
+    for start, stop, rho in ((0, 5, .8), (5, 8, -.6)):
+        for i in range(start, stop):
+            for j in range(start, stop):
+                covariance[i][j] = .75e-4*rho**abs(i-j)
+    covariance[8][8] = covariance[9][9] = 1.5e-4
+    observed = [r+.8*x-.6*y for r, (x, y) in zip(p[0], b)]
+    change = .0005+.99*sqrt(.75e-4)
+    return dict(source="synthetic 150 nm film with stable instrument and changing standards",
+                kind="synthetic", predictions=p, observed=observed+[change, -change],
+                covariance=covariance, coefficients=b+[[0., 0.]]*2,
+                drift_coefficients=[[0., 0.]]*5+b[5:]+[b[0], b[3]],
+                reference_changes=[[0., 0.]]*8+[[.0005, 0.], [0., .0005]],
+                radius=1., tolerance=1e-7)
