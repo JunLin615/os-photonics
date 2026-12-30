@@ -112,3 +112,30 @@ rise equals deposited heat. No joint or coupled-network guarantee.
 每束光对两个节点共用时程，分摊后的末温差宽度为 3.23072 mK，独立
 边际盒为 6.46143 mK。同一节点两项均取最大所需热量超过输入。仅限
 初始冷态独立等参节点，不证明耦合热网、光学输入或实际时程准确。
+
+### Unequal decay rates / 异时间常数
+
+Run `PYTHONPATH=/path/to/os-physics python examples/beam_pulse_difference.py`
+with Physics e336002fc5dfa9262f8a07110fe727767bd56f8b, installed Photonics,
+SciPy and python-flint 0.9.0. Keep the split rays above. For the first two
+nodes use 0.002 J/K and conductances (0.016, 0.004) W/K, then hold out
+(0.012, 0.004). For each ray the final difference kernel is
+g(t) = Σᵢ (−1)ⁱ Qᵢ exp((t−1)Kᵢ/C)/C. Its curvature can change sign.
+
+Search over a filled interval and a right tail of length e, with total
+length 1/4 s and fixed mean. Check the two moments with fractions. For
+any affine line L, a feasible normalized density p satisfies
+∫pg ≤ L(mean) + 4∫max(g−L,0). On 4096 panels bound the linear
+interpolant's positive part by trapezoids and add max|g″| Δt²/8
+once, since p integrates to one. The complement 4−p on this support
+preserves both constraints and reverses the objective about a fixed
+midpoint. Thus gap_K bounds the distance from each feasible endpoint
+(low_K, high_K) to its optimum over **all** such clocks. Arb intervals
+use the supplied binary joules. Compare the scalar controls with
+Physics scalar_pulse rational endpoints and their sum with diagonal_reference.
+
+合成算例中，两束光对末温差上限的贡献分别比居中与两端照明中较大者高
+0.114、38.114 μK。留出第一束取两端，严格改善未决，第二束提高
+53.883 μK。两束合计每端最优差距分别小于 6.40、3.92 nK。
+每束在不同节点共享时程，两束之间独立。仅适用于此初始冷态对角热网，
+不包含光学误差、节点耦合或实测依据。
