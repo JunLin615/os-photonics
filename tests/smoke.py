@@ -3956,3 +3956,4 @@ subprocess.run([sys.executable,"-I",str(script.with_name("res2_holdout.py"))],ch
 subprocess.run([sys.executable,"-I",str(script.with_name("sphere_momentum.py"))],check=True)
 
 subprocess.run([sys.executable,"-I",str(script.with_name("standing.py"))],check=True)
+subprocess.run([sys.executable,"-I",str(script.with_name("alignment.py"))],check=True)

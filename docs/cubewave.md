@@ -644,3 +644,22 @@ Run `node tests/cubewave.cjs`. For one synthetic 20 nm cell with index
 For a dissimilar pair moved by +80 nm in y, check Δτz=−80 nm Fx.
 这两项分别检查圆偏振符号和力臂。结果依赖场离散，不能推断局部载荷，
 也不表示实际仪器表现。
+
+Run `python examples/alignment.py` for a lossless synthetic object in
+linearly polarized light. Its high-index axis lies at ±45° from x.
+At small kd in the single constant-cell model, cubic symmetry and
+the trace of the static self term give a depolarization factor 1/3
+in each direction. For relative permittivity ε the induced polarization
+in units of ε₀Einc is g=3(ε−1)/(ε+2). Thus the y dipole component is
+proportional to ±(g(4)−g(2.25))/2. The time-averaged dipole cross E
+gives the opposite sign for torque along z. Multiply by I V/c in SI.
+The script checks this limit as pitch shrinks. At 20 nm the torque
+is ∓8.31166 × 10⁻³⁰ N m with zero absorption. This verifies the
+single-cell limit only. The field inside a physical dielectric cube
+need not be uniform even in electrostatics.
+
+The dissimilar pair is also translated by +320 nm in y. The indicator
+rejects 6 and 8 base polar nodes. At 12 and 16 it accepts and the
+lever check gives 3.76429 × 10⁻²⁹ N m. The indicator is a sensitivity
+test, not an error bound. 线偏振照明下无损各向异性介质也会产生取向
+力矩。单格小尺寸极限检验不替代真实立方体边界的空间加密。
