@@ -22,14 +22,14 @@ def _angles(rect):
     return lo, hi
 
 
-def _envelopes(keys, stack, wavelength, count):
+def _envelopes(keys, stack, wavelength, count, **ranges):
     requests = []
     for pol, lo, hi in keys:
         edges = [lo]+[lo+(hi-lo)*i/count for i in range(1, count)]+[hi]
         for a, b in zip(edges, edges[1:]):
             requests.append(dict(task="anglebound", stack=stack, wavelength_nm=wavelength,
                                  range_deg=[a, b], polarization=pol, quantity="T",
-                                 limit=1, max_depth=0, max_intervals=1))
+                                 limit=1, max_depth=0, max_intervals=1, **ranges))
     values = []
     for start in range(0, len(requests), 256):
         for result in solve(requests[start:start+256]):

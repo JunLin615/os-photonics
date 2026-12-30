@@ -1,10 +1,11 @@
 """Common lab-frame Stokes constraints across a partially monitored high-NA pupil."""
+from copy import deepcopy
 from fractions import Fraction as F
 import json
 import math
 import sys
 
-from .pupil_film import _prepare
+from .pupil_film import _prepare, _angles, _envelopes
 from .pupil_weighted import Monitor as _Monitor, _outward
 from .sector_pupil import _interval, _number
 
@@ -62,12 +63,37 @@ def _p_fraction(rect, q, u):
     return F(str((1+lo)/2-1e-12)), F(str((1+hi)/2+1e-12))
 
 
+def _gaussian(center, fwhm, panels, cutoff):
+    """Lower weights of complete standard-normal bins on positive wavelengths."""
+    l, h = map(float, _interval(center))
+    a, b = map(float, _interval(fwhm))
+    k = float(_number(cutoff))
+    if l <= 0 or a < 0 or k <= 0 or type(panels) is not int or panels <= 0:
+        raise ValueError("positive center, cutoff and panels and nonnegative linewidth required")
+    if b == 0:
+        yield l, h, F(1)
+        return
+    conversion = 1/math.sqrt(8*math.log(2))
+    for i in range(panels):
+        x, y = (k*(2*j-panels)/panels for j in (i, i+1))
+        # Extremal wavelengths come from different width endpoints
+        # on opposite sides of line center.
+        lo = math.nextafter(l+x*(b if x < 0 else a)*conversion, -math.inf)
+        hi = math.nextafter(h+y*(b if y > 0 else a)*conversion, math.inf)
+        if not 0 < lo <= hi or not math.isfinite(hi):
+            raise ValueError("require a finite positive spectral core")
+        mass = (math.erf(y/math.sqrt(2))-math.erf(x/math.sqrt(2)))/2
+        if mass > 1e-15:
+            yield lo, hi, F(str(mass-1e-15))
+
+
 class SharedMonitor(_Monitor):
     """Shortest-rotation transport from +z and scalar obscuration."""
 
     def _optics(self, stack, target, target_nm, tiles, angle_panels):
         if any("polarization" in row for row in target):
             raise ValueError("omit local polarization for a shared source")
+        self._stack = deepcopy(stack)
         pair = []
         for pol in ("s", "p"):
             rows = [dict(row, polarization=pol) for row in target]
@@ -77,6 +103,38 @@ class SharedMonitor(_Monitor):
         # Choose patterns once without any knowledge of source state.
         unpolarized = [[(s+p)/2 for s, p in zip(a, b)] for a, b in zip(*pair)]
         return cells, watts, unpolarized
+
+    def transfer(self, *, source, center_nm, fwhm_nm, scale_range=(1, 1),
+                 spectral_panels=8, cutoff_sigma=4):
+        """Reuse the same monitor commands across a Gaussian wavelength distribution."""
+        if not isinstance(source, str) or not source.strip():
+            raise ValueError("declare the line shape and coating assumptions")
+        if _interval(scale_range)[0] <= 0:
+            raise ValueError("positive coating scale range required")
+        bins = list(_gaussian(center_nm, fwhm_nm, spectral_panels, cutoff_sigma))
+        leftover = 1-sum(w for _, _, w in bins)
+        if not bins or not 0 <= leftover < 1:
+            raise ValueError("unresolved Gaussian weights")
+        angles = [_angles(rect) for rect in self._cells]
+        keys = dict.fromkeys((pol, *pair) for pair in angles for pol in ("s", "p"))
+        table = {key: [F(0), leftover] for key in keys}
+        for lo, hi, mass in bins:
+            intervals = _envelopes(keys, self._stack, lo+(hi-lo)/2, self._metadata["angle_panels"],
+                                   wavelength_range_nm=[lo, hi], scale_range=scale_range)
+            for key, (lower, upper) in zip(keys, intervals):
+                table[key][0] += mass*_number(lower)
+                table[key][1] += mass*_number(upper)
+        # Sum s and p enclosures before projecting the single common
+        # source state and optimizing the single shared stop.
+        other = deepcopy(self)
+        other._film = [(row[0], *table[("s", *pair)], *table[("p", *pair)])
+                       for row, pair in zip(self._film, angles)]
+        other._metadata["transfer"] = dict(
+            source=source, center_nm=tuple(center_nm), fwhm_nm=tuple(fwhm_nm),
+            scale_range=tuple(scale_range), cutoff_sigma=cutoff_sigma,
+            spectral_panels=spectral_panels, unassigned_fraction=float(leftover),
+            core_nm=[bins[0][0], bins[-1][1]])
+        return other
 
     def _responses(self, state):
         q, u = map(float, state)
@@ -128,6 +186,8 @@ class SharedMonitor(_Monitor):
 if __name__ == "__main__":
     request = json.load(sys.stdin)
     monitor = SharedMonitor(**request["design"])
+    if "transfer" in request:
+        monitor = monitor.transfer(**request["transfer"])
     output = dict(recipe=monitor.recipe())
     if "assessment" in request:
         output["assessment"] = monitor.assess(**request["assessment"])

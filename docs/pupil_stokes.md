@@ -129,3 +129,101 @@ known_mask 用目标坐标中的逐块保留均值及给定 Q、U 复核具体�
 仍未决。50% 读数时，理想纯 x 入射下分别只放行两个瓣中的一个，读数相同
 而结论相反。若另有独立校准支持 Q 在 ±0.1 以内，则是不同的入射条件。
 所有对照均为合成，未改变原预登记 0/3 的结果。
+
+## Moving a fixed monitor to another spectral condition / 固定曝光的光谱迁移
+
+Reuse monitor and assessment from the first example.
+
+```python
+transfer = dict(source="synthetic power per nm and common coating variation",
+                center_nm=[531.8,532.2], fwhm_nm=[.4,.5],
+                scale_range=[.999,1.001], spectral_panels=4, cutoff_sigma=4)
+changed = monitor.transfer(**transfer)
+assert changed.recipe()["codes"] == monitor.recipe()["codes"]
+print(changed.assess(**assessment))
+```
+
+For the CLI add transfer alongside design and assessment. The returned
+object keeps target_nm as the **design** wavelength. The transfer fields
+describe the active target line. The original object and fixed pilot
+patterns are unchanged. Each call starts from the original stack.
+Use `python benchmarks/pupil_spectrum.py` for a separate dispersive
+example. Its synthetic n at wavelength λ in nm is 2.15−0.0002(λ−532)
+and 1.45−0.00008(λ−532), tabulated at 510, 532 and 555 nm. The first
+snippet on this page uses constant indices.
+
+Supply closed intervals for the center and full width at half maximum
+of a Gaussian **power density in vacuum wavelength** restricted to
+positive wavelengths, with the given total incident watts. A zero
+width represents a line. The common positive coating thickness
+multiplier scale_range defaults to [1,1]. It excludes substrate
+thickness. Use [anglebound](anglebound.md) transparent constants or
+piecewise linear tables covering the spectral core including its numerical
+padding. It includes interior material knots. The remaining wavelengths
+are assumed passive. Do not infer a Gaussian in wavelength from a
+Gaussian in frequency without converting the spectral density.
+
+The incident power pattern, source Stokes state, angular transport
+and target stop are the same across the spectrum. Use the same fixed
+pilot settings only if the stop and relevant illumination have remained
+stable and the registration and chromatic mean error assumptions
+still apply. A chromatic pupil shift within the line, depolarization,
+spectrometer response or wavelength-dependent detector weighting
+would require extra modeling.
+
+In standard deviation coordinates x, the wavelength is
+center + x FWHM / √(8 ln 2). Split ±cutoff_sigma (default 4)
+into spectral_panels (default 8) equal intervals. Compute the full
+wavelength range in each bin over the center and width box. Require
+a positive core. For every direction tile and s or p use continuous
+angle, scale and wavelength enclosures. Sum with standard normal
+bin probabilities reduced by 10⁻¹⁵ per bin. These are conservative
+weights because conditioning on positive wavelengths can only
+increase core probabilities. Assign unassigned_fraction, including
+tails and probability padding, transmission in [0,1]. The zero-width
+case needs no tails. Combine spectral powers before optimizing the
+one source polarization and one mask. The bounds permit different
+worst coating and wavelength parameters in different bins, so
+they may be loose. Ordinary floating-point estimates are used for
+the Gaussian integral and film. No rigorous rounding claim is made.
+
+### Retrospective numerical check / 事后数值核对
+
+Use the 0.95 monitor reading, ±0.0001 direction cosine registration,
+and unchanged 4% limit of the two-lobe example. The table gives upper
+bounds on transmitted watts minus 0.04 times surviving watts. Four
+spectral bins cover ±4σ, leaving about 0.00006334 unassigned.
+
+| Center nm | FWHM nm | Coating multiplier | Upper mW | Sign |
+|---|---|---|---:|---|
+| 532 | 0 | 1 | −5.628 | below |
+| 532 | 0.4–0.5 | 1 | −4.943 | below |
+| 532 ± 0.2 | 0.4–0.5 | 1 | −4.418 | below |
+| 532 ± 0.2 | 0.4–0.5 | 1 ± 0.001 | −3.320 | below |
+| 535 ± 0.2 | 0.4–0.5 | 1 ± 0.001 | +1.863 | unresolved |
+| 539 ± 0.2 | 0.4–0.5 | 1 ± 0.001 | +10.928 | unresolved |
+
+A separate check fixes uniform 95% survival and pure x polarization.
+Use FWHM 0.04–0.05 nm, fixed thickness, two spectral bins and a
+fixed center at 532 or 542 nm. The continuous residual enclosures
+are [−13.443,−8.769] and [+4.539,+11.517] mW. Independent characteristic
+matrices use the direct dispersion law and 0.045 nm FWHM. Swapping
+the axes of paired directions exchanges their p and s fractions.
+Midpoint sums over each lobe and ±3 FWHM, with 6 × 6 × 24 then
+12 × 12 × 48 samples, give −9.98163 to −9.97910 mW and +9.21614
+to +9.22156 mW respectively. The same monitor-only assessment at
+542 nm remains unresolved. The known-mask result uses additional
+information that the pilot reading alone does not provide.
+
+保持原探测器曝光和设计波长记录，另给真空波长上的高斯功率谱中心、
+半高全宽和共同膜厚倍率区间。光谱限制在正波长，零宽按单线处理。
+假定整条谱线共用入射功率图样、实验室偏振态、输运和目标遮挡。辅助
+读数只有在光阑、光照、配准和跨谱误差约束仍有效时才可复用。频率
+上的高斯谱不能直接套用。材料为透明常数或覆盖核心区的线性插值表。
+
+将标准正态核心分段，每段取中心和线宽变化下的全部波长范围。各块
+先积分连续角度、色散和膜厚界，再优化同一个偏振态和遮挡。核心外及
+权重余量只用无源界。不同分段的最坏参数可不一致，故外界可能偏宽。
+双瓣算例迁移到 535、539 nm 后只凭监测读数仍未决。另取窄谱、已知
+均匀 95% 保留与纯 x 入射，在 532 与 542 nm 的余量确有反号。后者的
+未知遮挡监测推断仍未决。均为合成诊断，不是新留出或实测标定。
