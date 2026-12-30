@@ -932,3 +932,19 @@ and a nonuniform direct finite difference at a tighter solve tolerance.
 按实参数 d 展开。每阶是幂级数系数，须连同零阶基准复场求和后再求功率。
 逐阶核对求解状态。每阶多一次已知源作用和一次原矩阵求解，零反差处
 无需除以极化率。线性方程收敛不能证明截断精度、空间精度或被动性。
+
+### 角模分阶核对 / Winding powers by order
+
+`python benchmarks/voxel_signed.py` 按 #1110 登记 8226480954 直接解体素
+四阶折射率级数。沿用 [四相循环](graded_spatial.md) 的 36 个合成输入。
+体积加权内场相对重建误差最大 5.55e−11，收紧迭代容差后各阶场与功率
+相对变化分别低于 7.39e−10 和 2.33e−10。直接取各阶允许模与投影后
+逐阶均通过 36、36、18 例。正向第三模全部失败，最差 21.39%。
+
+The direct column uses the isolated voxel coefficient at m=1±q. Projection
+retains the uniform carrier, uses a reciprocal first derivative and selects
+orders 2–4 from the voxel coefficients. Both aggregate and selection tests
+pass 36/36 under projection. At [001] with six cells, negative winding,
+the third power now misses by 4.958% versus 5.169% and 5.011% with phase
+cycling. Reconstructing the discrete field is an internal consistency check.
+The continuum discrepancy remains open.
