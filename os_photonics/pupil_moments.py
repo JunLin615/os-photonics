@@ -56,23 +56,36 @@ def cuts(spectrometer,outside,moments):
 
 def enclose(*,source,offsets_nm,mixture_axes,knot_fractions,scale_nm,limits,response_W,fixed_W=0):
     """Bound a signed linear readout at fixed normalized core knot powers."""
-    from .pupil_spectrometer import _domain,_masses,_plane
+    formulas = list(_rows(offsets_nm,mixture_axes,source=source,scale_nm=scale_nm,limits=limits))
+    fractions,weights = _inputs(offsets_nm,knot_fractions,response_W)
+    vertices = _vertices(fractions,formulas)
+    return _report(source,vertices,formulas,weights,_number(fixed_W))
 
+
+def _inputs(offsets_nm,knot_fractions,response_W):
     fractions = list(map(_number,knot_fractions))
     weights = list(map(_number,response_W))
-    baseline = _number(fixed_W)
-    n = 2*len(offsets_nm)
-    if (len(fractions)!=len(offsets_nm) or len(weights)!=n or sum(fractions)!=1 or min(fractions)<0):
+    if (len(fractions)!=len(offsets_nm) or len(weights)!=2*len(fractions)
+            or sum(fractions)!=1 or min(fractions)<0):
         raise ValueError("use nonnegative knot powers summing to one and two responses per knot")
+    return fractions,weights
+
+
+def _vertices(fractions,formulas):
+    from .pupil_spectrometer import _domain,_masses,_plane
+
+    n = 2*len(fractions)
     constraints = _domain(n)
     def impose(values,low,high):
         constraints.extend((_plane(values,high),_plane([-x for x in values],-low)))
     for i,target in enumerate(fractions):
         impose([F(j//2==i) for j in range(n)],target,target)
-    formulas = list(_rows(offsets_nm,mixture_axes,source=source,scale_nm=scale_nm,limits=limits))
     for values,low,high in formulas:
         impose(values,low,high)
-    vertices = _masses(constraints,n)
+    return _masses(constraints,n)
+
+
+def _report(source,vertices,formulas,weights,baseline):
     if not vertices:
         return dict(source=source,status="incompatible")
     def evaluate(values,v):
