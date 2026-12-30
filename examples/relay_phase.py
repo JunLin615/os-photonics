@@ -31,7 +31,7 @@ def arc(first, second, ceiling):
                 all_fail=ceiling<minimum)
 
 
-def replay(model, pol, pairs=160, ceiling=1e-5):
+def mirrors(model, pol, pairs=160):
     stack = model["stack"]
     # Front and rear coatings in the export are nominal, substrate fixed.
     def scaled(rows):
@@ -41,8 +41,12 @@ def replay(model, pol, pairs=160, ceiling=1e-5):
     ]+scaled(stack["back_layers"])
     pair = [dict(n=n,thickness_nm=532/(4*n)) for n in (LOW*RATIO,LOW)]
     base = dict(task="filmports",wavelength_nm=532,polarization=pol)
-    responses = solve([dict(base,incident_n=1,substrate_n=1,angle_deg=46,layers=layers),
-                       dict(base,incident_n=LOW,substrate_n=LOW,layers=pair*pairs)])
+    return [dict(base,incident_n=1,substrate_n=1,angle_deg=46,layers=layers),
+                       dict(base,incident_n=LOW,substrate_n=LOW,layers=pair*pairs)]
+
+
+def replay(model, pol, pairs=160, ceiling=1e-5):
+    responses = solve(mirrors(model,pol,pairs))
     first,second = [r["result"]["S"] for r in responses]
     assert isclose(abs(complex(*second[1][0]))**2,1/cosh(pairs*log(RATIO))**2,rel_tol=1e-9)
     result = arc(first,second,ceiling)

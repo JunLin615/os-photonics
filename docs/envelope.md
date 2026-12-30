@@ -307,3 +307,27 @@ pulse including its tail against the incoherent geometric sum.
 首达时刻起积分 1 μs，后者覆盖其后全部衰减。两偏振分别调谐。忽略
 膜系内部时延、色散、开关边沿的带宽及散射，不能当作真实短脉冲的
 宽带计算。
+
+### Where the frozen mirrors fail / 固定镜面系数的误差
+
+Run `python examples/relay_dispersion.py envelope.json`. Tune the same
+ideal relay separately for each polarization at 532 nm. Increase its
+round-trip phase by 2π Δf × 1 ns at frequency offset Δf. Recompute
+both coating scattering matrices with fixed incidence angles. Let G
+be the product of both internal reflection amplitudes. Seek a root of
+2π(Δf × 1 ns − 1)+arg[G(Δf)/G(0)] on 980–1000 MHz, assuming no branch
+crossing there. This identifies a phase resonance, without a claim of
+uniqueness or exact maximum power. Test direct complex feedback against
+the cascaded S matrix and power conservation.
+
+Estimate the extra delay from central phase differences at ±100 and
+±50 MHz. Compare the frozen spacing and first-order estimate with the
+root, then sample at ±0.9 and ±1.1 times the local half-width estimate
+(1−|G|)/(2π√|G| × total delay). These independent samples test whether
+the estimated width is locally useful.
+
+合成 s 光在邻近共振处对频差十分敏感。只按往返 1 ns 估计会得到
+1000 MHz，加入中心反射相位斜率后约 990.382 MHz，重新求场得到
+约 990.487 MHz。两者相差约 104 kHz，远大于约 1.24 kHz 的局部半宽。
+因而间距误差虽小，也不能据此预测窄线峰值。固定角度和输入参考面，
+未包含横向走离、光束发散和真实中继色散。
