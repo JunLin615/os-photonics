@@ -790,3 +790,24 @@ displacement only. Do not infer convergence from flux closure.
 另查网格与填零窗口。小网格以直接傅里叶求和核对传播相位。
 掩膜裁去的能量不计入吸收。迭代误差界不含空间采样、周期镜像、界面
 角度近似或真实侧壁效应，不能用其单独判定精度。
+
+### Receiver after propagation / 衍射后的接收量
+
+The same example calls `os_photonics.strip_diffraction.receive`. For
+JSON use the same module command with plate, rays, detector_source
+and target_nm. The common plate contains the geometry, layers, source
+and numerical settings. For each incoherent input supply wavelength_nm,
+angle_deg, polarization, center_nm, waist_nm, power_W (uncut) and
+optionally qe. Full rear collection. Equal wavelengths are grouped in
+the target share. Different entries, even at the same wavelength, are
+mutually incoherent. Each entry remains internally coherent.
+
+Intervals propagate finite-grid iteration errors and assign [0,1] to
+missing primary QE. A dark denominator leaves a share unresolved.
+The raw coefficients, sampled incident normalization errors and aperture
+losses remain in rows. Grid and padding differences are separate evidence,
+outside those intervals. Compare the four runs before drawing a conclusion.
+
+把同一基片的 532、650、800 nm 光分别传播，650 nm 两个入射位置按
+功率相加。先用瓦数记录入射与透射，再按波长和量子效率换算初级电子率。
+缺标定的光功率单列。数值区间不覆盖网格、有限窗口或材料模型误差。
