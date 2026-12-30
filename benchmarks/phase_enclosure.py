@@ -6,12 +6,14 @@ import sys
 
 from flint import acb, arb, ctx
 from os_photonics.conditional_force import upper
+from os_photonics.conditional_force import require_uniform_slit
 from os_photonics.radial_enclosure import enclose, slit
 
 
 def compatible(q):
     # Frozen nominal compare candidate of benchmarks/slit_phase.py, challenge(0).
     s = q["study"]
+    require_uniform_slit(s)
     radius = "142.08445018053038"
     index = ("1.5001382265279166", ".010026499672646544")
     gains = {"5": (".999375819732158", "-.0004222263495604391"),

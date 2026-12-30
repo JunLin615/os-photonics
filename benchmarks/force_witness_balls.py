@@ -5,6 +5,7 @@ import subprocess
 import sys
 
 from flint import arb, acb, ctx
+from os_photonics.conditional_force import require_uniform_slit
 from os_photonics.radial_enclosure import enclose, slit
 
 
@@ -15,6 +16,7 @@ def disk(value, center, radius):
 
 def audit(q, radius_error=Decimal(0), panels=1):
     study, candidate = q["study"], q["candidate"]
+    require_uniform_slit(study)
     layers = q["layers"]
     groups = candidate["groups"]
     rows = study["readings"]
