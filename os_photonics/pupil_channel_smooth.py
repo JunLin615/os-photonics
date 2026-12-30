@@ -56,6 +56,9 @@ def _windows(bands,fit,plan,seen,risk,g,h,M):
         info = dict(row)
         j = info.pop("state")
         a,b = _interval(info.pop("window"))
+        tilt = _number(info.pop("tilt",0))
+        if abs(tilt)>1:
+            raise ValueError("window tilt must stay in [-1,1]")
         if type(j) is not int or j not in (0,1) or a>=b or a not in fit[j] or b not in fit[j]:
             raise ValueError("match window endpoints to distinct ordered fit lines in that state")
         for key in (info["id"],info["dark"]["id"]):
@@ -65,10 +68,15 @@ def _windows(bands,fit,plan,seen,risk,g,h,M):
         _,pair = _pooled([info],risk,g,h,maximum_count=2*10**12)
         if pair is None:
             return dict(status="count_mismatch",window=info["id"])
-        nominal = sum(F(c)*(b**k-a**k)/(k*(b-a))
-                      for k,c in enumerate(plan["coefficients"][j],1))
+        # Normalized density (1 + tilt*(2*t-1)) dt, t=(x-a)/(b-a).
+        slope = 2*tilt/(b-a)
+        offset = 1-tilt-slope*a
+        nominal = sum(F(c)*(offset*(b**k-a**k)/k+slope*(b**(k+1)-a**(k+1))/(k+1))
+                      for k,c in enumerate(plan["coefficients"][j],1))/(b-a)
         l,r = (v-nominal for v in pair)
-        u,v = ((x+y)/2 for x,y in zip(fit[j][a],fit[j][b]))
+        t_mean = F(1,2)+tilt/6
+        u,v = (x+(y-x)*t_mean for x,y in zip(fit[j][a],fit[j][b]))
+        # The odd tilt integrates to zero against the even remainder.
         # Integrate the pointwise chord remainder M(x-a)(b-x)/2.
         factor = (b-a)**2/12
         bound = max(F(0),l-v,u-r)/factor
@@ -82,7 +90,7 @@ def _windows(bands,fit,plan,seen,risk,g,h,M):
 
 def solve(*,source,kind,risk,frames,gain,model,maximum,curvature,knots,powers,
           known_states,independent_response,balanced_kernel,stationary,stable_dark,
-          simultaneous,independent_poisson,unsaturated,bands=(),uniform_windows=False):
+          simultaneous,independent_poisson,unsaturated,bands=(),uniform_windows=False,affine_windows=False):
     """Calibrate actual minus designed contrast, with one held line per state."""
     if (kind not in ("synthetic","measured") or not isinstance(source,str) or not source.strip()
             or not 1e-12<=_number(risk)<1 or not 7<=len(frames)<=1027 or len(powers)!=2):
@@ -91,7 +99,8 @@ def solve(*,source,kind,risk,frames,gain,model,maximum,curvature,knots,powers,
     result = dict(source=source,kind=kind,risk=risk,plan=plan,counts={},holdout=[])
     if not isinstance(bands,(list,tuple)) or len(bands)>1024:
         raise ValueError("give at most 1024 independent window frames")
-    if bands and uniform_windows is not True:
+    if bands and affine_windows is not True and (
+            uniform_windows is not True or any("tilt" in row for row in bands)):
         return dict(result,status="unresolved")
     frame_risk = risk/(len(frames)+len(bands))
     if curvature is None or not all(v is True for v in (
