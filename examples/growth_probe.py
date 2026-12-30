@@ -180,8 +180,10 @@ def exposed(t):
 
 
 short,long = [family([exposed(t)])["rows"][0]["fraction"] for t in (.01,100)]
-assert .09785<short[0]<.09787 and .95170<short[1]<.95172
+assert .09785<short[0]<.09787 and .99421<short[1]<.99424
 assert .44273<long[0]<.44275 and .56168<long[1]<.56170
+off_upper = family([exposed(.01)])["rows"][0]["reference"]["dark_on_scale"][1]*.01
+assert off_upper>20 and abs(off_upper-10+10*math.log(10/off_upper)-math.log(160))<1e-12
 print("On/off monitor",short,long)
 # Equal duration and all-zero exposures have upper mean log(8/alpha).
 dark_zero = dict(count=0,duration_ratio=1)
@@ -195,7 +197,7 @@ assert family([dict(blank,count=1000)])["status"]=="incompatible"
 mixed = dict(exposed(100),reference_dark=exposed(.01)["reference_dark"],unit_ratio=[.9,1.1])
 a,b = family([mixed])["rows"][0]["fraction"]
 assert abs(a-4581.28369334/11039.05202156/1.1)<1e-10
-assert abs(b-5425.41548522/8669.22843862/.9)<1e-10
+assert abs(b-5425.41548522/8298.52385235/.9)<1e-10
 for bad in (dict(blank,independent_dark_free=True),dict(blank,stable_background=False),
             dict(blank,signal_dark=dict(count=-1,duration_ratio=1))):
     try:
