@@ -62,8 +62,11 @@ def _compare(*, frame, basis, bits, limits, nominal_counts, mixing, bias, spectr
                   fixed_pair_likelihood=likelihood, reversed_profiles=flipped, candidates=results)
     if kernel_challenge is not None:
         if not isinstance(kernel_challenge, dict) or set(kernel_challenge) not in (
-                {"bias_range", "mixing_range"}, {"bias_range", "mixing_range", "slope", "width_range"}):
+                {"bias_range", "mixing_range"}, {"bias_range", "mixing_range", "slope", "width_range"},
+                {"bias_range", "mixing_range", "slope", "width_range", "phase_radius_rad"}):
             raise ValueError("require separate challenge bounds for both mixing and bias")
+        if "phase_radius_rad" in kernel_challenge:
+            _real(kernel_challenge["phase_radius_rad"])
         if "slope" in kernel_challenge:
             widths = kernel_challenge["width_range"]
             if (not isinstance(widths, (tuple, list)) or len(widths) != 2
@@ -107,6 +110,9 @@ def solve(*, model, setup, frame, instrument_floor_N, alternatives=None):
                 raise ValueError("spectral witnesses require continuous mode")
             from .line_monitor import prepare, replay
             bits = setup["band"].get("bits", 224)
+            challenge = alternatives.get("kernel_challenge")
+            if isinstance(challenge, dict) and "phase_radius_rad" in challenge:
+                setup = dict(setup, band=dict(setup["band"], quadrature=True))
             basis = prepare(**setup)
             result = replay(basis=basis, bits=bits, **frame)
         out = dict(status=result["status"], model=model, sign_test=result,
