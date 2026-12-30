@@ -1170,3 +1170,41 @@ give conditional upper forces −1.0391 and −1.0359 ×10⁻²³ N. Forcing
 角响应乘以相对于狭缝中心的线性相位，整个狭缝相差 2τ。保留相干抵消，
 不再按复积分归一。两组已知斜坡都有相容候选并能判负。假设相位平坦
 也能拟合，但会改变力的条件上界，不能由相同符号确认相位标定。
+
+### Coherent half-slit pilot / 半狭缝共用相位参考
+
+```sh
+python -m os_photonics --python-example slit_reference | python -m os_photonics.slit_reference
+OPENBLAS_NUM_THREADS=1 python benchmarks/slit_reference.py
+```
+
+Use slit_reference.calibrate with left and right four-step counts
+as in slit_counts. Split the family risk over two quadratures on each
+half. Both halves require the same nonzero complex scale, including
+the mean detector response and reference phase. The calibration assumes
+a uniform coherent pilot, exact commanded phase increments and the
+linear amplitude and phase model above. Supply slope strictly inside
+[−1,1] and phase_rad within [−3.14,3.14] as two ordered endpoints each.
+
+The predicted mean field on each half is affine in slope at fixed
+phase. Eliminate the common complex factor by cross multiplication
+of the two field estimates with the opposite predicted means. Bound
+the residual with the two quadrature disks. On each phase interval
+add half-width times derivative caps from integrating |x|(1+βx).
+Intersect the resulting complex disk with the real slope line.
+Bisect phase until phase_resolution (default 1e−6 rad) or budget
+(default 4096 intervals). Return outer ranges. Pending intervals
+retain the full slope prior and force unresolved status. Feasibility
+does not follow from nonempty ranges. With separate unknown phase
+references a ramp and its conjugate can produce identical counts.
+
+[Registered trials](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8223957837)
+include one diagnostic and two held settings at each count scale.
+At 10⁸ the width limit 0.001 fails in all three cases, with widths
+between 0.001003 and 0.001010. At 10¹¹ both widths stay below
+0.000034 in all cases. All six enclosures cover their synthetic inputs
+and distinguish phase sign. Risk 0.05 is divided among the six trials.
+
+左右半狭缝分别做四步相干测量。要求共用未知复比例因子，先交叉相乘
+消去它，再按相位区间求振幅斜率外界。两个独立参考相位可以掩盖共轭
+相位斜坡。六组模拟均覆盖真值，低计数档三组宽度超限，高计数档均通过。
