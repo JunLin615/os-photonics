@@ -93,3 +93,88 @@ refit yields [+1.656,+5.903] mW. The old signed test remains 1/2.
 非正余量对应的份额外界为 [.49031,.53461]。新增合成计数按单独 .01
 风险得到 [.57593,.57873]。64 个端点均由独立线性规划复核。事后联合
 拟合为正，原试验仍为 1/2。
+
+## Follow-up with no nominal / 无名义源分布的新增计数
+
+Call `os_photonics.pupil_followup.plan` with a compatible unresolved
+joint result, a separate family risk for one future pair and candidate
+id,T,C as above, omitting nominal. Use hard response bounds that
+include gain. Preserve the plan before acquiring the follow-up.
+The JSON entry `python -m os_photonics.pupil_followup` selects decide
+when given a design and plan otherwise.
+
+```python
+from os_photonics.pupil_followup import plan, decide
+
+study = plan(result=result,candidates=candidates,risk=.01)
+if study["selected"]:
+    # Only after a fresh observation at this command and independent
+    # confirmation of the assumptions below.
+    answer = decide(design=study,setting=study["selected"]["id"],exposure=pair,
+        same_distribution=True, independent_poisson=True, simultaneous=True,
+        unsaturated=True, stable_dark=True, calibration_valid=True, fresh=True)
+```
+
+For each command project both nonpositive and nonnegative families.
+Subtract the two lower endpoints and the two upper endpoints in the
+same order. Use the smaller absolute displacement if both have the
+same sign. Otherwise there is no positive score. Choose the largest
+positive score or abstain. This favors two distinguishing tails.
+Shares in the overlap may remain unresolved at arbitrary brightness.
+
+Use one new independent raw pair with id, T, C and dark (id, T, C,
+duration_ratio), no subtraction. Exclude a sign family only if its
+projected interval is disjoint from the new net share interval.
+Excluding both reports incompatible. Keep the initial count bounds
+unchanged. The union risk adds the new conditional risk to the old
+family risk. This needs an independently acquired follow-up given
+the selected command, correct calibration boxes and a valid original
+family. It does not cover retries, untracked earlier selection or
+changing the plan after viewing new counts.
+
+无须输入名义分布。分别计算非正与非负余量的份额外界，按同一顺序
+计算两区间下端点之差和上端点之差。同号时取绝对值较小者评分，选
+最大正分，否则未决。重叠区域即使增加计数仍可能无法判号。固定计划
+后只做一次独立新观测，使用同步原始双路计数及独立遮光帧。新净份额
+区间与某一族完全分离才能排除它，两族都排除表示不相容。初始区间不
+重拟合。风险按原族和新增条件风险相加，不覆盖反复尝试及未记录的筛选。
+
+Alternatively, preselect goal="above" to maximize the larger extension
+of the nonnegative interval beyond the nonpositive interval. For
+goal="below" reverse the roles. These settings can work even when
+one family contains the other. This affects command selection only.
+The subsequent count test checks both families. It cannot guarantee a
+decisive result in advance.
+
+可另行预定 goal="above"，按非负族向非正族两端之外延伸的最大长度
+选择。goal="below" 交换两族。即使区间包含也可能选出候选。该策略
+只影响设置选择，后续计数仍检查两族，不能预先保证能判号。
+
+```sh
+python benchmarks/pupil_fresh.py old.json
+python benchmarks/pupil_fresh.py old.json --above
+```
+
+In the [two-sided synthetic study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225034615),
+all 4912 vertex upper endpoints are positive (minimum +.1852 mW).
+Only 170 lower bounds are negative. The nonnegative outer projection
+therefore includes every power vertex. All 32 candidates abstain and
+no new pair is drawn. This fails the target. Low-count and corruption
+controls use a separate three-vertex example in tests/pupil_decision.py.
+
+双向合成方案中 4912 个顶点上界均为正，仅 170 个下界为负。非负族
+投影包含所有功率顶点，32 个候选均未选中，未抽样，计为失败。低计数
+及污染对照另在三顶点样例运行。
+
+The [post-hoc positive-direction policy](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225097708)
+also selects command 9, now without nominal inputs. Its upper extension
+is .05993. The independent new draw gives [.57616,.57895], excluding
+the nonpositive interval [.49031,.53461]. Both sets of 64 endpoints
+match independent floating LP to 1e−8. The declared per-study union risk
+is .06 under the acquisition assumptions. This leaves the original
+two-sided failure and the 1/2 transfer score unchanged.
+
+事后单向策略不使用名义输入，也选中设置 9。新的独立抽样区间为
+[.57616,.57895]，排除非正族。两族 128 个端点均经独立线性规划复核。
+在给定采集假设下，本组初始与单次追加的合并风险为 .06。原双向失败
+和迁移判号 1/2 不变。
