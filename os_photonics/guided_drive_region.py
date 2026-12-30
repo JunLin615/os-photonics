@@ -23,7 +23,36 @@ def _split(interval, n):
     return [(a+(i+.5)*(b-a)/n, .5*(b-a)/n) for i in range(n)]
 
 
-def region(*, incident_W, peak_W, drive_errors_W, partitions, **settings):
+def _refine(blocks, run, budget, scale):
+    """Replace one undecided rectangle by its two closed halves per step."""
+    history = []
+    for _ in range(budget):
+        choices = []
+        for i, row in enumerate(blocks):
+            if row["status"] in ("unique_in_box", "excluded"):
+                continue
+            dm, da = row["half_width_W"]
+            if dm or da:
+                choices.append((max(dm, da*scale), i, dm >= da*scale))
+        if not choices:
+            break
+        _, i, by_mean = max(choices)
+        parent = blocks.pop(i)
+        history.append(parent)
+        m, a = parent["mean_W"], parent["amplitude_W"]
+        dm, da = parent["half_width_W"]
+        for sign in (-.5, .5):
+            if by_mean:
+                child = run(m+sign*dm, a, dm/2, da)
+            else:
+                child = run(m, a+sign*da, dm, da/2)
+            child["fraction"] = parent["fraction"]/2
+            blocks.append(child)
+    return history
+
+
+def region(*, incident_W, peak_W, drive_errors_W, partitions, bisections=0,
+           amplitude_scale=1., **settings):
     """Check opposite corners, then optionally cover the entire rectangle.
 
     partitions=[0,0] requests witnesses only. Each positive count specifies
@@ -33,6 +62,9 @@ def region(*, incident_W, peak_W, drive_errors_W, partitions, **settings):
             or any(type(j) is not int or j < 0 for j in partitions)
             or (0 in partitions and any(partitions))):
         raise ValueError("use two positive partition counts or two zeros")
+    if (type(bisections) is not int or bisections < 0 or (bisections and not any(partitions))
+            or not _finite(amplitude_scale) or amplitude_scale <= 0):
+        raise ValueError("check bisection budget, initial partitions and amplitude scale")
     means, amplitudes = _rectangle(incident_W, peak_W, drive_errors_W)
 
     def run(m, a, dm, da):
@@ -49,6 +81,10 @@ def region(*, incident_W, peak_W, drive_errors_W, partitions, **settings):
     if any(partitions):
         blocks = [run(m, a, dm, da) for m, dm in _split(means, partitions[0])
                   for a, da in _split(amplitudes, partitions[1])]
+        for row in blocks:
+            row["fraction"] = 1/len(blocks)
+    history = _refine(blocks, run, bisections, amplitude_scale)
+    unresolved = sum(row["fraction"] for row in blocks if row["status"] not in ("unique_in_box", "excluded"))
     status = "unresolved_region"
     peak = None
     observed = {r["status"] for r in corners+blocks}
@@ -62,4 +98,5 @@ def region(*, incident_W, peak_W, drive_errors_W, partitions, **settings):
     elif {r["status"] for r in corners} == {"excluded", "unique_in_box"}:
         status = "mixed_witnesses"
     return dict(status=status, physical_front_peak_K=peak, mean_W=means, amplitude_W=amplitudes,
-                corners=corners, blocks=blocks)
+                corners=corners, blocks=blocks, subdivided=history,
+                unresolved_fraction=unresolved if blocks else None)

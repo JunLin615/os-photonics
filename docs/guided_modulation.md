@@ -5154,3 +5154,44 @@ included in this estimate.
 数值峰值均被覆盖。45% 细档峰值 319.8285–319.8375 K。50%
 标称两档均排除。599 mW 均值、299 mW 振幅粗档仍未决，细档
 及 24 阶留出都排除。单角点不能推广到整个误差盒。未计舍入。
+
+### Adaptive drive cover / 驱动误差域自适应划分
+
+[Protocol L](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233497378).
+Run `python -I tests/guided_drive_refine.py` and
+`python -I examples/guided_drive_refine.py`. Combining moment=True
+and interpolate=True with uncertain coefficients requires peak
+alignment. For the signed depth moment, add the separate absolute
+harmonic budgets from the mean and amplitude perturbations. Their
+coefficients multiply the same slope and its cosine product. The
+amplitude bound applies after alignment only.
+
+In region requests set bisections to a nonnegative count of extra
+splits after the initial partition. Every split replaces one
+unresolved rectangle by its closed halves, at two additional solves.
+Choose the largest half-width among all unresolved coordinates,
+multiplying amplitude widths by amplitude_scale (default one)
+for the choice only. Completed parts remain in blocks. The parent
+records stay in subdivided. The unresolved_fraction field measures
+undecided area in the mean-amplitude rectangle. With one varying
+coordinate it measures length fraction. It is null for witness-only
+requests. A geometric fraction has no probability interpretation
+and is not a volume fraction in the three coefficient coordinates.
+
+For ±1 mW errors on all three coefficients, the weighted depth
+moment test includes 45% without a split, at 319.6765–319.9895 K.
+At 50%, after 12 splits, 12 of 13 final rectangles exclude and
+1/32 of the area remains unresolved. Run the
+[separately specified follow-up](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233548550)
+with `python -I examples/guided_drive_remaining.py`. In mW,
+this takes [599, 599.125] in mean and the lower half of
+[299, hypot(301, 1)] in amplitude. Two further splits exclude all
+three parts. Together these cover the 50% box. The reconstructed
+edges agree within 1e−15 W. Neither floating-point rounding nor
+actual drive error distributions are enclosed.
+
+各分量 ±1 mW，45% 加一次矩后不分块即包含。50% 在原预算
+12 次二分后 13 块中 12 排除、面积 1/32 未决。补充算例单取
+该低端区域再二分两次，三块均排除。合起来覆盖 50% 全域。
+重建边界差小于 1e−15 W，不含舍入保证。分块面积不能解释
+为概率或原三维系数体积比例。

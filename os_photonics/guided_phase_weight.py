@@ -23,8 +23,8 @@ def weighted_trap(*, iterations, cells, phases, order, samples, phase_residual=F
                   drive_errors_W=None, align_peak=False, interpolate=False, moment=False, **data):
     """Check a depth box after weighting time by iterated front responses."""
     import numpy as np
-    if type(moment) is not bool or (moment and (not interpolate or drive_errors_W is not None)):
-        raise ValueError("depth moment requires interpolation and a fixed drive")
+    if type(moment) is not bool or (moment and (not interpolate or (drive_errors_W is not None and not align_peak))):
+        raise ValueError("depth moment requires interpolation, with peak alignment for uncertain drives")
     if type(interpolate) is not bool or (interpolate and not phase_residual):
         raise ValueError("interpolation requires phase_residual")
     if type(align_peak) is not bool or (align_peak and drive_errors_W is None):
@@ -126,6 +126,15 @@ def _trial(data, order, samples, cells, low, high, derivative, phases, aligned=N
     if moment:
         watts = _drive(data["incident_W"], data["peak_W"], slope)
         allowance = _moment_limit(data["thermal"], watts, data["frequency_Hz"])
+        if aligned:
+            # The actual moment source uses the perturbed drive. Apply
+            # the same absolute harmonic limit to both extra terms.
+            mean, amplitude = aligned
+            if mean:
+                allowance += mean*_moment_limit(data["thermal"], slope, data["frequency_Hz"])
+            if amplitude:
+                wave = _drive(0., 1., slope)
+                allowance += amplitude*_moment_limit(data["thermal"], wave, data["frequency_Hz"])
         bound += allowance
         front[0] += allowance
     if aligned:
