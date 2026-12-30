@@ -286,7 +286,10 @@ function oblique({wavelength_nm:w, angle_deg:angle=0, incident_n:n=1,
   if (![...balance_error,...T,...R,...t.flat(2),...r.flat(2)].every(Number.isFinite))
     throw Error('unresolved response');
   const out={r,t,R,T,A:absorbed,layer_A,balance_error,diagnostics}
-  if(absorbing) out.exit_flux_weights=exit.map((row,i)=>row[i][0])
+  if(absorbing) {
+    out.exit_flux_weights=exit.map((row,i)=>row[i][0])
+    out.exit_q=exit[1][1]
+  }
   if(excitation!==undefined) out.profile=profile(excitation,{layers,w,incident,states,rho,diagnostics})
   return out
 };

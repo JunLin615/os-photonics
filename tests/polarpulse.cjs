@@ -157,3 +157,20 @@ check(knot.status==='material_knot'&&knot.sources[6]==='synthetic')
   near(loaded.substrate_J_m/power,reference.layer_J_m[1]/power,1e-8)
   check(loaded.bins.every(b=>b.t===undefined && b.substrate_J_m>=0))
 }
+
+{
+  const load={"model":"lorentz","source":"synthetic","valid_nm":[400,1000],"epsilon_inf":2,"terms":[[0.3,600,0.2]]}
+  const run={...base,solver:"oblique",stack:{substrate_n:load,layers:[]},
+    amplitudes:base.amplitudes.map(([[a]])=>[[a,0],[0,0]]),
+    domega_rad_fs:.025,substrate_edges_nm:[0,50,150,300]}
+  const ret=solve(run)
+  const thick=[50,100,150,3200].map(thickness_nm=>
+    ({axis:[0,0,1],n_o:load,n_e:load,thickness_nm}))
+  const ref=solve({...run,substrate_edges_nm:undefined,stack:{substrate_n:1,layers:thick}})
+  const depth=ret.substrate_depth,total=ret.substrate_J_m
+  check(!ret.warnings.length && !ref.warnings.length)
+  near(depth.closure_J_m/total,0,1e-12)
+  near(depth.tail_J_m/total,.05957902464657,1e-10)
+  near(Math.exp(-300*ret.bins[40].decay_per_nm),Math.exp(-Math.PI),1e-12)
+  ;[...depth.slices_J_m,depth.tail_J_m].forEach((v,i)=>near(v/total,ref.layer_J_m[i]/total,1e-8))
+}
