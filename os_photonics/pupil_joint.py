@@ -5,7 +5,7 @@ import sys
 
 from .analyzer_axis import compare as _align
 from .analyzer_state import _axis
-from .pupil_roll import _sweep
+from .pupil_response import _absolute, _shares
 from .analyzer_swap import _Dark
 from .pupil_budget import _span
 from .pupil_color import _propagate
@@ -16,25 +16,12 @@ from .pupil_spectrometer import _bounds, _cuts, _domain, _masses, _share
 from .sector_pupil import _interval, _number
 
 
-def _shares(arcs, visibility, pad):
-    # V does not rotate. Apply visibility to the whole analyzer vector.
-    def bounds(analyzer, states):
-        x,y,z = analyzer
-        lower,upper = [],[]
-        for q,u,v in states:
-            projections = [max(F(-1),min(F(1),_number(t)+z*v))
-                           for t in _sweep(x,y,q,u,arcs)]
-            values = [(c*t+1)/2 for t in projections for c in visibility]
-            lower.append(max(F(0),min(values)-pad))
-            upper.append(min(F(1),max(values)+pad))
-        return lower,upper
-    return bounds
-
-
-def _main(*, source, kind, offsets_nm, photon_anchor_nm, mixture_axes, frames,
+def _main(*, source, kind, offsets_nm, photon_anchor_nm=None, source_interval_nm=None, mixture_axes, frames,
           simultaneous, independent_poisson, fixed_shape, unsaturated, bands, alpha, share_bounds):
     offsets = list(map(_number,offsets_nm))
-    anchor = _number(photon_anchor_nm)
+    if (source_interval_nm is None)==(photon_anchor_nm is None):
+        raise ValueError("give a fixed photon anchor or a shared source interval")
+    anchor = _number(photon_anchor_nm) if source_interval_nm is None else _interval(source_interval_nm)[0]
     if (not isinstance(source,str) or not source.strip() or kind not in ("synthetic","measured")
             or not 2<=len(offsets)<=4 or any(a>=b for a,b in zip(offsets,offsets[1:]))
             or anchor<=0 or anchor+offsets[0]<=0 or len(mixture_axes)!=2):
@@ -54,7 +41,10 @@ def _main(*, source, kind, offsets_nm, photon_anchor_nm, mixture_axes, frames,
             raise ValueError("require unique main and blocked IDs")
         seen.update((key,dark.key))
         core = {k:v for k,v in row.items() if k not in ("dark","outside_nm")}
-        low,high,g,h,limits = _bounds(core,offsets,None,anchor,states,indices,dark,share_bounds)
+        if source_interval_nm is None:
+            low,high,g,h,limits = _bounds(core,offsets,None,anchor,states,indices,dark,share_bounds)
+        else:
+            low,high,g,h,limits = _absolute(core,offsets,source_interval_nm,states,dark,share_bounds)
         counts[key] = dark.describe()
         # Effective response after any analyzer but before flat detector gain.
         # Independent boxes are a relaxation of wavelength-dependent calibration.
@@ -107,7 +97,12 @@ def compare(*, spectrometer, guard, main_risk, guard_risk, same_distribution,
     pairs,counts,n = main
     report = dict(source=spectrometer["source"],kind=spectrometer["kind"],main_risk=main_risk,
                   counts=counts,guard=monitor,bands=bands,offsets_nm=spectrometer["offsets_nm"],
-                  mixture_axes=spectrometer["mixture_axes"],photon_anchor_nm=spectrometer["photon_anchor_nm"])
+                  mixture_axes=spectrometer["mixture_axes"])
+    interval = spectrometer.get("source_interval_nm")
+    if interval is not None:
+        report["source_interval_nm"] = interval
+    else:
+        report["photon_anchor_nm"] = spectrometer["photon_anchor_nm"]
     if calibration is not None:
         report.update(alignment=calibration,visibility=visibility)
     size = n+len(bands)-1
@@ -170,29 +165,36 @@ def compare(*, spectrometer, guard, main_risk, guard_risk, same_distribution,
     if not vertices:
         return dict(report,status="fit_mismatch")
     vertices = sorted(vertices)
-    if calibration is None:
+    if calibration is None and interval is None:
         witnesses = _masses(joint_families[0],size)
         status = "not_excluded" if witnesses else "holdout_mismatch"
-    elif calibration["status"]!="not_excluded":
+    elif calibration is not None and calibration["status"]!="not_excluded":
         witnesses,status = [],calibration["status"]
     else:
         # Do not use joint angles to narrow predictions. Test one fixed
         # angle and visibility for every analyzer, including held rows.
-        arc = calibration["joint_relative_deg"][0]
-        anchor = calibration["reference_roll_deg"] or [-90,90]
-        roll = (sum(arc)+sum(anchor))/2
-        contrast = (low+high)/2
-        fixed = _shares([[roll,roll]],(contrast,),F(0))
-        check = _main(**spectrometer,bands=bands,alpha=main_risk,share_bounds=fixed)
+        fixed = None
+        if calibration is not None:
+            arc = calibration["joint_relative_deg"][0]
+            anchor = calibration["reference_roll_deg"] or [-90,90]
+            roll = (sum(arc)+sum(anchor))/2
+            contrast = (low+high)/2
+            fixed = _shares([[roll,roll]],(contrast,),F(0))
+            report.update(trial_roll_deg=roll,trial_visibility=float(contrast))
+        trial = spectrometer.copy()
+        if interval is not None:
+            midpoint = float(sum(_interval(interval))/2)
+            trial["source_interval_nm"] = [midpoint,midpoint]
+            report["trial_center_nm"] = midpoint
+        check = _main(**trial,bands=bands,alpha=main_risk,share_bounds=fixed)
         for _,_,lo,hi,g,h,limits in check[0]:
             guard_cuts.extend(_cuts(lo,hi,g,h,limits)[0])
         witnesses = _masses(guard_cuts,size)
-        report.update(trial_roll_deg=roll,trial_visibility=float(contrast))
         status = "not_excluded"
         if not witnesses:
             compatible = any(_masses(family,size) for family in joint_families)
             status = "unresolved" if compatible else "holdout_mismatch"
-            report["reason"] = "no shared analyzer witness at trial calibration"
+            report["reason"] = "no shared witness at trial calibration"
     powers = [(sum(p[:n]),*p[n:]) for p in vertices]
     return dict(report,status=status,
                 holdout=predictions,band_fractions=[_span(v) for v in zip(*powers)],
@@ -221,7 +223,11 @@ def solve(*, spectrometer, guard, alpha, guard_risk, same_distribution, bands_nm
     report["pilot"] = pilot
     if pilot["status"]!="prepared":
         return dict(report,status=pilot["status"])
-    if center_nm is None:
+    if "source_interval_nm" in audit:
+        if center_nm is not None:
+            raise ValueError("shared source interval already fixes the optical support")
+        center_nm = audit["source_interval_nm"]
+    elif center_nm is None:
         center_nm = [audit["photon_anchor_nm"]]*2
     low,high = _interval(center_nm)
     offsets = audit["offsets_nm"]

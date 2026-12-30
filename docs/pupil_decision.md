@@ -240,3 +240,57 @@ candidate 沿用原拟合的偏振、配准和可见度假设，带外响应已�
 Bernstein 控制系数并取包络。501 个中心及全部交点的独立高斯积分
 复核中，四等分后的最大外扩为 .000344 nm。此处为光子响应系数误差，
 不是仪器的实测波长精度。
+
+## Shared wavelength uncertainty / 计数与膜系共用中心波长
+
+For a physical source center uncertain **during** calibration, use
+`os_photonics.pupil_center.solve` with the pupil_joint.solve request
+and a positive integer center_panels. Replace the spectrometer's
+photon_anchor_nm by source_interval_nm, a closed vacuum nm interval.
+Omit top-level center_nm. Replace every efficiency_T and efficiency_C
+by absolute T_curve and C_curve tables as above. For a channel without
+an analyzer use absolute detection efficiencies on a common knot
+grid, with the two upper limits summing to at most one at each knot.
+Outside response intervals must cover the same illumination conditions.
+The original fixed-anchor option still models shape transfer after
+calibration at one known wavelength.
+
+Each panel constrains all exposures and the film to the same center
+range. The solver computes photon bounds on that panel, fits counts
+and transfers its vertices only to that panel's film envelope.
+Within a panel the interval relaxation may lose correlations across
+ports, fitted masses and optical transfer. For acceptance at least
+one panel must admit a shared count witness at its center midpoint
+and the common analyzer trial if applicable. The witness applies to
+the effective response boxes. It does not enforce correlated errors
+of a detector table. Failure to find a trial alone is unresolved.
+Retain all fit-feasible panels for predictions even if their held
+checks fail. The result reports the fit interval union, held hulls,
+per-panel count status, trial weights and optical range. To inspect
+one panel's full result call pupil_joint.solve with its source_interval_nm.
+
+```sh
+python benchmarks/pupil_center.py
+python benchmarks/pupil_center.py --export | python -I -m os_photonics.pupil_center
+```
+
+In the [fixed synthetic study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225227393)
+the center is 532.375 nm in [531.5,532.5]. The independent film
+residual −4.882 mW lies inside [−17.398,+2.396] for one panel and
+[−15.474,−.568] for four. All four fit intervals survive. Four panels
+resolve the sign but held main widths .11720 and .08124 both exceed
+.05. **Neither resolution meets all targets.** Forcing 532 nm also
+predicts a negative sign, so sign agreement cannot validate that anchor.
+
+若标定期间源的中心波长也未知，则将 photon_anchor_nm 换为
+source_interval_nm，主仪器每行给出绝对波长 T_curve 和 C_curve。
+无检偏行使用同一结点网格，两路效率上界之和不超过一。省略顶层
+center_nm。中心波长分段后每段内同时拟合所有计数并传递至同段膜系，
+仍可能放宽段内相关性。至少一段要在中点及共用检偏试点找到联合见证，
+仅限有效响应区间模型。预测保留所有拟合有解的段，不用留出筛选。
+原单锚点接口仍用于已知标定波长后的谱形迁移。
+
+合成真值 532.375 nm，独立余量 −4.882 mW。单段未决，四段判负，
+四段的拟合区间全部保留。主留出宽度分别约 .11720 和 .08124，
+均超过 .05，两档均未通过全部目标。误固定 532 nm 也能判负，
+说明符号符合不足以验证锚点。
