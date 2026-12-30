@@ -853,3 +853,48 @@ the six-cell radial case at 135° the complex sampling error is
 有损球和复检偏向量检查。18 路导数与同一离散系统中心差分一致，但
 对连续参考，换用精确场取样并未改善通过数。六格 135° 径向导数
 在场替换之前已超差。
+
+### Profile moments / 扰动分布矩
+
+If a continuous index perturbation is known between sites, use
+os_photonics.profile_projection.project to estimate the sensitivity
+integral. The returned effective values are for contracting with
+dS_dn. The original dot product with unmodified point samples remains
+the derivative of the original discrete model.
+
+Pass sites_nm, volumes_nm3 and samples in ijk order from a receiver.
+Provide a separate volume integration rule points_nm, weights_nm3
+and its perturbation values. Scale coordinates relative to center_nm
+and radius_nm. For degree D (0 to 8), form B with all Cartesian
+monomials of total degree ≤ D at the sites. Let W be diagonal site
+volumes, g the sampled perturbation and t the vector of independently
+integrated moments. Find effective h by
+
+    minimize || sqrt(W) (h−g) ||₂ subject to Bᵀ W h = t.
+
+The minimum-norm solve uses Bᵀ sqrt(W), with a full row rank
+requirement. Inspect condition, rms_change, powers, target and
+achieved. Accuracy depends on the target integration and smoothness
+of the receiver kernel per unit volume. There is no sign or passivity
+constraint. Avoid treating h as a measured material profile.
+
+Run `python -I tests/profile_projection.py` for polynomial action,
+orthogonality and rank loss. With NumPy and SciPy run
+`OPENBLAS_NUM_THREADS=1 python benchmarks/profile_projection.py`
+for the [fixed degree-four trial](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8222984064).
+
+At 532 nm the radial derivative passes the absolute 0.01 test in 9/9
+channels after projection and 5/9 before. Eight errors decrease.
+At 8 cells and 45° the error rises from 0.00417 to 0.00430. For x/R
+the sixth-moment rule already integrates all required moments, leaving
+only roundoff changes. On the withheld 633 nm six-cell comparison
+both methods pass 6/6 for a ramp starting at 0.7R and the transverse
+quartic. Five errors decrease. For the quartic at 45° the error rises
+from 0.000270 to 0.000340. The continuous integral changes by less
+than 1.6e−14 on refinement. All results use synthetic perturbations.
+
+已知格点之间的连续扰动时，可在保持体积分矩的约束下最小化格点值
+的加权变化。返回的等效值用于估算导数，无符号、范围或无源约束。
+原离散模型的导数仍按原始点值收缩。固定四次投影后 532 nm 径向
+导数由 5/9 变成 9/9 通过，八格 45° 的误差变大。633 nm 留出
+两种方法都通过 6/6，逐路改善 5/6。未改动前向场和力的失败结果。
