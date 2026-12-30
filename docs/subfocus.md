@@ -300,3 +300,29 @@ endpoint subject to 1e−10 numerical tolerance.
 不相容时保留未决。每个端点重新计算所有通道的效率交集。两个功率份额
 均为 5e−14 的理想通道在 1 mW、1 s 下读到 25 和 100 电子时，所需效率
 区间不相交。两路都为 25 电子时存在共同效率。此项仅检查数值判定。
+
+### Incoherent detector pickup / 非相干串光
+
+In count, each frame can specify pickup, a dictionary of fractions of
+the **original optical powers** arriving at that detector. A frame named
+glass_2 defaults to {"glass_2":1}. Supply pickup_source on the request
+when specifying any pickup explicitly. Fractions in each original channel
+must sum to at most one across the simultaneously collecting detectors.
+Missing power is unobserved. Use this only for calibrated power mixing
+after angular separation. Coherent field leakage requires phase data.
+The shared efficiency applies after collection. Outputs retain the
+original optical channels.
+
+For the same synthetic pupil and correlation, use a 10 µs exposure,
+QE 0.5 and dark mean [4,6] electrons. Rounded counts 333023 and
+393943 come from the following rows.
+
+```json
+[{"channel":"glass_2","pickup":{"glass_2":1,"glass_1":0.00001}},
+ {"channel":"glass_3","pickup":{"glass_3":1,"glass_4":0.00001}}]
+```
+
+每个邻近亮窗约 0.5 mW，十万分之一的串光已相当于 5 nW。
+忽略串光会将吸收估至约 121 nW。使用合成标定矩阵后，区间包含
+102.425 nW 且上界低于 110 nW。此处假定串光比例已知。另以无条纹、
+全反射、理想暗窗复核零信号，不能把一秒内 100 个无暗背景电子视为相容。
