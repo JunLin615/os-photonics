@@ -290,3 +290,30 @@ alt = bounds(**two,pilot_weight_error=.2,weight_source="synthetic")
 for key,v,gain in zip(("low","high"),two["pilot_interval"],(1.5,2/3)):
     odds = (v-.2)/(.8-v)/(2*gain)
     assert abs(alt[key]["fraction"]-(.1+.8*odds/(1+odds)))<1e-11
+
+
+# Same radius, two incoherent equal-power sectors. The two pilot
+# readings are *before* the coating. A radial average loses their order.
+from fractions import Fraction as F
+for low,high in [(F(1),F(7,10)),(F(7,10),F(1))]:
+    pilot = (low+high)/2
+    original = (low*F(5,1000)+high*F(85,1000))/2
+    surviving = original/pilot
+    gain = F(7,3)
+    contrast = (high*gain-low*gain)/(high*gain+low*gain)
+    assert pilot==F(85,100) and surviving==F(45,1000)+F(4,100)*contrast
+    assert original==(F(3225,100000) if low>high else F(4425,100000))
+    assert (surviving<=F(4,100))==(low>high)
+    print("Sector pilot",float(pilot),float(original),float(surviving),float(contrast))
+for error in (2,3):
+    upper = F(45,1000)+F(4,100)*F(-15+error,100)
+    assert upper==F(398 if error==2 else 402,10000)
+    assert (upper<=F(4,100))==(error==2)
+    print("Sector contrast",error/100,float(upper))
+# Never encode azimuth sectors as duplicate polar rows in a radial model.
+try:
+    bounds(**dict(two,target=[dict(row,angle_deg=45) for row in two["target"]]))
+except ValueError:
+    pass
+else:
+    raise AssertionError("radial bins must be unique")
