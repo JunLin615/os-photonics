@@ -232,3 +232,28 @@ in each pair have the same sign. No material dispersion is inferred.
 复幅通道按给定阈值区分。定向零点搜索得到两对全角复幅差上界低于
 4.06e−5 的反号模型。半径偏移仍反号，波长偏移则同号。合成反例
 仅涉及极小的力，不能当作超出原绝对误差预算或实测可分辨的信号。
+
+### Reverse amplitude tolerance / 反向振幅容差
+
+Run `python -I benchmarks/drive_imbalance.py` for the
+[registered drive test](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8231403442)
+on the frozen pairs above. Write the axial force as
+A(1−|q|²)+B Im q, where q is the center reverse field ratio,
+A is the forward-only force and B the equal-amplitude force at i.
+This follows from exchanging the two beams in the Hermitian stress
+quadratic. basis lists A, B and the positive root of the force for
+q=iρ. With |arg(q)−π/2| ≤ 0.1, interval multiplication encloses the
+entire amplitude and phase range. The two edge witnesses instead
+use exactly q=i(1±e) for both spheres.
+
+Both pairs at R=142.08 nm switch signs at amplitude offsets near
+±9.75e−6. At that radius and the two held radii 142.0799 and
+142.0801 nm, all six pairs retain opposite signs for e=1e−7 and
+1e−6. At e=1e−5 every pair admits at least one same-sign edge.
+At e=1e−4 both edges give same-sign forces in each pair. Direct
+Arb solves at 0.99999i and 1.00001i overlap the predicted forces.
+
+固定前向辐照度和波长，两个模型共用相同的反向场误差。三种半径下
+振幅比偏差不超过 1e−6、相位偏差不超过 0.1 rad 时仍全域反号。
+振幅偏差 1e−5 时六对均有同号反例。这里是电场振幅比的合成容差，
+不是功率比或已证实的仪器精度。
