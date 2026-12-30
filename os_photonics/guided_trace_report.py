@@ -1,0 +1,64 @@
+"""Check finite gate compatibility before reporting a synthetic film exit limit."""
+import argparse
+import json
+import sys
+from .guided_gate_fit import gate_fit
+from .guided_ramp_arb import shutter
+
+
+def example():
+    """Four synthetic shutters on a constant source."""
+    from .guided_thermal_report import example as thermal_example
+    case = thermal_example("gate_floor")
+    settings = {k: case[k] for k in ("gain", "offset_W", "slew_W_s", "rounds", "step_s", "readings")}
+    settings.update(bits=96, segments=64, subdivisions=1)
+    return dict(source=case["source"], settings=settings, split=1)
+
+
+def assess(*, source, settings, split):
+    """No exit claim unless one history has been independently rechecked."""
+    if not isinstance(source, str) or not source.strip() or not isinstance(settings, dict):
+        raise ValueError("provide provenance and gate settings")
+    required = {"gain", "offset_W", "slew_W_s", "rounds", "step_s", "readings", "bits", "segments"}
+    if not required <= set(settings) <= required | {"subdivisions"}:
+        raise ValueError("supply gate settings for the fixed comparison film")
+    report = dict(input=dict(source=source, settings=settings, split=split),
+                  model="fixed synthetic 532 nm film, 300 K bath, normal vacuum illumination",
+                  initial="film and support in [300,320] K at time zero",
+                  scope="parsed gate inputs, no acquisition or material errors beyond supplied budgets",
+                  physical_front_peak_K=None, limit_s=None)
+    gate = {k: settings[k] for k in required-{"bits", "segments"}}
+    try:
+        fit = gate_fit(**gate, split=split)
+        report["compatibility"] = fit
+        if fit["status"] == "inconsistent":
+            return dict(report, status="inconsistent")
+        result = shutter(**settings)
+    except ModuleNotFoundError as exc:
+        if exc.name not in ("numpy", "scipy", "flint"):
+            raise
+        return dict(report, status="missing_dependency",
+                    dependency="python-flint" if exc.name == "flint" else exc.name)
+    report["conditional"] = result
+    if result["status"] == "inconsistent":
+        if fit["status"] == "witness":
+            raise ArithmeticError("verified history conflicts with a necessary condition")
+        return dict(report, status="inconsistent")
+    if fit["status"] != "witness":
+        return dict(report, status="unresolved_compatibility")
+    return dict(report, status=result["status"], limit_s=result["limit_s"])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--example", action="store_true")
+    args = parser.parse_args()
+    try:
+        out = example() if args.example else assess(**json.load(sys.stdin))
+        print(json.dumps(out, allow_nan=False))
+    except (KeyError, TypeError, ValueError, ArithmeticError) as exc:
+        parser.error(str(exc))
+
+
+if __name__ == "__main__":
+    main()
