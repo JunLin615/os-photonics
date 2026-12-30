@@ -233,3 +233,27 @@ Its approximate fractions of incident power are
 首程全平面功率无法区分这三组入射。相位改变了入射面光斑，因此这些输入
 不能同时声称具有同一入射面强度。二次相位在这里也不能完全消除玻璃
 角谱传播相位。脚本的独立参考是中点积分近似，未作为误差上界。
+
+### Coherent rear returns / 后表面相干返回
+
+The Pupil returns control changes the illumination. Restrict |v| to
+0.4 and renormalize the incident power after this angular cut. This
+keeps reflection away from the grazing singular limit. Compensate
+only the first forward glass phase for each tested thickness.
+The front network's reverse coefficient at the rear plane already
+contains two glass traversals. Divide the first transmission by
+1−r_reverse r_rear for the coherent result. The formula sums all
+returns. The harmonic settings only control angular quadrature density.
+
+As an independent check append the complete glass matrix to the 16
+coating matrices, terminate in air and use 16384 angular midpoints and
+96 observation midpoints. At 500.000 and 500.100 µm the p window
+fractions are about 0.065733 and 0.066532 respectively, and s gives
+0.001003 and 0.001086. These are absolute fractions of incident power.
+The corresponding compensated first-pass fields differ by a global
+phase only. Retain the second thickness without fitting.
+
+此处另设角谱硬截止，并按通过截止后的功率归一。两组厚度都单独补偿
+首程玻璃相位。首程观察窗功率不再依赖厚度，后表面返回仍改变干涉。
+均匀平板沿 x、y 无限延伸，无有限 x 条带走离损失，不可与有限条带
+收集率直接拼接。
