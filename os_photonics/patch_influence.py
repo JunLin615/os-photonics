@@ -81,8 +81,8 @@ def verify_patch_influence(*, sensitivity, observations, certificate):
     return _verify_or_fit(sensitivity, observations, certificate=certificate)
 
 
-def _verify_or_fit(sensitivity, observations, *, linprog=None, certificate=None):
-    rows, targets, nominal, widths, missing = _problem(sensitivity, observations)
+def _verify_or_fit(sensitivity, observations, *, linprog=None, certificate=None, problem=None):
+    rows, targets, nominal, widths, missing = problem or _problem(sensitivity, observations)
     report = dict(source=sensitivity["source"], unit=sensitivity["unit"],
                   observations=[v["source"] for v in observations])
     if any(missing):
