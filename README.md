@@ -111,6 +111,30 @@ echo '{"task":"guide","model":"film"}' | python -m os_photonics
 取 catalog 中的名称。说明中的源码和基准链接仍需相应版本的仓库，
 外部参考链接可能需要网络。
 
+Selected Python utilities have their own JSON inputs. List them, read
+an installed guide or pipe a complete synthetic request directly to
+the named module. No checkout is needed.
+
+```sh
+python -m os_photonics --python-guide
+python -m os_photonics --python-guide count_limits
+python -m os_photonics --python-example paired | python -m os_photonics.paired
+```
+
+```python
+from os_photonics.utilities import guide
+from os_photonics.count_limits import solve as count_limits
+page = guide("count_limits")
+print(count_limits(**page["example"]))
+```
+
+Use guide() for the list. The function field identifies the callable
+for that example. Check requires_node for its runtime. Embedded guides
+can also describe other models, datasets or scripts from a checkout.
+
+部分独立 Python 模块采用各自的输入格式。用 --python-guide 列出已收录模块，
+用 --python-example 生成对应命令的标准输入。示例均为合成数据。
+
 For a finite 3D scatterer, see the [mesh comparison](docs/cubewave.md)
 and [polarization response export](docs/cubereceiver.md). The latter
 includes a standalone Python reader for fixed receiver settings.
