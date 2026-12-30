@@ -1891,6 +1891,27 @@ def beat_controls():
             assert abs(central[name]-shifted[name])<1e-29
         assert central["status"]==shifted["status"]=="balanced"
         print("Tilted beat aperture",pol,central["side_outward_J"],central["dissipated_J"])
+    # Same complex susceptibility at both drive colors, different
+    # friction during the shutter. Probe data do not enter the search.
+    family = json.loads('{"task":"filmbeat","source":"synthetic","clock":"common","window_s":[0,3e-14],"substrate_n":1.52,"layers":[{"n":{"model":"lorentz","source":"synthetic","valid_nm":[500,700],"terms":[[0.0012,590,0.04],[0.00016,599,0.002],[0.00026,603,0.001],[0.00014,607,0.002],[0.001,620,0.04]]},"thickness_nm":120}],"lines":[{"wavelength_nm":600,"power_W":0.001,"phase_rad":0},{"wavelength_nm":606,"power_W":0.001,"phase_rad":0}],"strength_path":{"layer":0,"probe_nm":603}}')
+    base,cycle = [r["result"]["strength_path"] for r in run_case(
+        [family,dict(family,window_s=[0,period])])]
+    low,high = base["dissipated_J"]
+    assert 3.73e-18<low<3.75e-18 and 5.95e-18<high<5.97e-18
+    a,b = base["ends"]
+    assert abs(a["deficit_J"]-b["deficit_J"])<1e-29
+    assert abs(a["probe_index"][1]-b["probe_index"][1])>.23
+    assert abs(cycle["dissipated_J"][0]-cycle["dissipated_J"][1])<1e-29
+    terms = family["layers"][0]["n"]["terms"]
+    def eps(s,w):
+        return 1+sum(f/(1-(l/w)**2-1j*g*l/w) for f,(_,l,g) in zip(s,terms))
+    for w in (600,606):
+        assert abs(eps(a["strengths"],w)-eps(b["strengths"],w))<1e-12
+    middle = [[(x+y)/2,l,g] for x,y,(_,l,g) in zip(a["strengths"],b["strengths"],terms)]
+    family["layers"][0]["n"]["terms"] = middle
+    del family["strength_path"]
+    assert abs(run_case(family)["result"]["dissipated_J"]-(low+high)/2)<1e-29
+    print("Passive family",base)
     print("Film gate",partial,energy)
     print("Beat gate",r["lower_forward_J"],r["upper_forward_J"],r["closure_J"])
 beat_controls()

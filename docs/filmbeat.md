@@ -140,3 +140,35 @@ A common kx always gives zero net lateral flow.
 振子耗散约 3.823 aJ。安装验证以真空中两侧面的独立积分作对照，
 并将观察窗平移 10 µm、快门同步延迟约 23.59 fs，逐项核对
 两种偏振的入射、透射、侧向净流出和耗散。
+
+### Identical complex indices, different finite-gate loss
+
+```python
+import json
+from os_photonics import solve
+q = json.loads('{"task":"filmbeat","source":"synthetic","clock":"common","window_s":[0,3e-14],"substrate_n":1.52,"layers":[{"n":{"model":"lorentz","source":"synthetic","valid_nm":[500,700],"terms":[[0.0012,590,0.04],[0.00016,599,0.002],[0.00026,603,0.001],[0.00014,607,0.002],[0.001,620,0.04]]},"thickness_nm":120}],"lines":[{"wavelength_nm":600,"power_W":0.001,"phase_rad":0},{"wavelength_nm":606,"power_W":0.001,"phase_rad":0}],"strength_path":{"layer":0,"probe_nm":603}}')
+print(solve(q)["result"]["strength_path"])
+```
+
+Select one zero-based Lorentz layer with 2L+1 terms for L distinct
+illumination lines (L ≤ 8). Keep background permittivity, resonances
+and damping fixed. Vary only nonnegative strengths, preserving both
+components of the complex index at every drive wavelength. A distinct
+probe_nm inside the material domain is evaluated after the search.
+
+Each susceptibility is linear in strength. Form 2L real equations,
+scale rows by their largest absolute entries and use complete pivoting.
+At full row rank, intersect the one-dimensional solution with all
+nonnegativity constraints. Recompute both endpoints with the full
+solver. The fields are fixed along this segment, so the friction
+integral and stored energy vary affinely. Check min_pivot, max_index_error
+and both balances. Small pivots or failed checks give unresolved.
+The numerical rank test does not certify conditioning. This conditional
+model segment excludes experimental errors, alternative resonances
+and uncertainty in geometry. Zero-strength terms are omitted in replay.
+
+合成 120 nm 薄膜在 600、606 nm 上的复折射率相同，两个端点的
+反射、透射和 30 fs 净缺失能量也相同。耗散却可从 3.739 到
+5.963 aJ，差异由振子储能变化补足。整拍周期内两者耗散相同。
+603 nm 处消光系数分别约 0.254 和 0.0234，可用于区分这两个端点。
+补测没有参与拟合，不能据此宣称材料参数唯一或实验分辨率足够。
