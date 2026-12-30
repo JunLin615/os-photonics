@@ -93,3 +93,43 @@ def moment_cycle(*, thermal, length_m, modes, edges, pump, frequency_Hz, inciden
         return dict(info, status="unresolved_range")
     return dict(info, status="computed", moments_W=q, temperature_rise_K=rise,
                 cosine_K=result[:, :-1], support_W=result[:, -1])
+
+
+def cycle_tail(*, thermal, length_m, frequency_Hz, edges, modes, moments_W):
+    """Truncation of the depth Taylor kernel for fixed nonnegative sampled sources.
+
+    Accept the retained moments of moment_cycle with finite degree.
+    Assumes instantaneously nonnegative dissipation uniform laterally
+    per segment and a normalized time DFT. Excludes feedback changes,
+    temporal alias, lateral tails, moment input errors and roundoff.
+    """
+    import numpy as np
+    q = np.asarray(moments_W)
+    if (q.ndim != 4 or not q.size or q.shape[2] != thermal["count"]
+            or q.dtype.kind not in "fiuc" or not np.isfinite(q).all() or np.any(q[0].imag)
+            or type(modes) is not int or modes < 0 or q.shape[3] < 2
+            or not all(_finite(v) and v > 0 for v in (length_m, frequency_Hz))):
+        raise ValueError("check retained depth moments, geometry, mode count and frequency")
+    basis = _segments(edges, q.shape[1], modes)
+    drive = (1.+(np.arange(modes+1) != 0))[:, None]*basis
+    dc = q[0, :, :, 0].real
+    # Each temporal coefficient of the depth density is dominated by
+    # its DC. The integrated absolute modal density is therefore at
+    # most the sum of the DC watts times absolute segment projections.
+    if np.any(abs(q) > dc[None, :, :, None]*(.5**np.arange(q.shape[3]))):
+        raise ValueError("moments inconsistent with nonnegative periodic source")
+    variation = abs(drive) @ dc
+    source = (drive @ q.reshape(len(q), q.shape[1], -1)).reshape(len(q), modes+1, q.shape[2], -1)
+    temp, flux = [], []
+    for j, p in enumerate(source):
+        kernel = _kernel(thermal, length_m, list(range(modes+1)), j*frequency_Hz)
+        v = _evaluate(kernel, p, variation)
+        temp.append(v["temperature_tail_K"].T)
+        flux.append(v["support_tail_W"])
+    temp, flux = np.asarray(temp), np.asarray(flux)
+    time = np.where(np.arange(len(q)) == 0, 1., 2.)
+    if not np.isfinite(temp).all() or not np.isfinite(flux).all():
+        raise ValueError("unresolved depth remainder")
+    return dict(temperature_K=temp, support_W=flux, variation_W=variation,
+                point_K=time @ temp.sum(axis=2),
+                strip_K=np.einsum("f,fjm,ms->sj", time, temp, abs(basis)))

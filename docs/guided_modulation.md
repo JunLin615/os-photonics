@@ -2927,3 +2927,36 @@ observables for every model. Finite-grid results only.
 2048 中点、128 相位下，16 与 32 子片读出满足分辨线。按 1% 加
 1e−11 比较，均匀、二、四、八阶各过 32/32，不能从此推断均匀
 沉积的温度和热流准确。每种模型改用统一光程后差分均为 0/16。
+
+### Joint depth truncation / 联合深度截断
+
+`guided_moment_cycle.cycle_tail` accepts the retained strip moments
+for degree ≥1, normalized edges, maximum lateral mode and thermal
+settings. Assume a nonnegative depth profile at every input phase.
+The absolute value of each normalized time Fourier coefficient of
+this profile is bounded pointwise by its DC value. Multiply integrated
+DC powers by the absolute cosine projection per segment and sum.
+This bounds total variation for each mode even with complex phases.
+The input consistency check is necessary only. Apply the Taylor
+bounds to each thermal response. For a point sum all cosine errors,
+doubling positive temporal orders. For a strip include its absolute
+cosine means. These are fixed sample bounds on the depth kernel
+alone. Temporal alias, lateral truncation, feedback, moment errors
+and roundoff are outside them.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228719218).
+Run `python -I tests/guided_cycle_tail.py` and
+`python examples/guided_cycle_tail.py`. At both frequencies all
+individual temperature mode bounds meet 10 µK. Degree 2 gives
+synthesized strip and point bounds up to 2.263 and 4.047 mK,
+and support coefficients up to 46.0 nW. Those tests remain
+unresolved despite the finite comparison. At degree 4, strip and
+point bounds fall below 1.698 and 3.361 µK and support errors below
+0.093 nW. Degree 8 meets all targets too. Independent oscillating
+sheets check the mode bounds.
+
+假定各相位瞬时耗散密度非负，逐深度的时间系数模不超过直流项，
+再乘横向投影绝对值并按段求和，得到联合模总变差界。逐模温差界
+均过 10 µK。二阶合成条带、点温度及各模热流未决，四阶与八阶
+两频率均过。界只覆盖固定相位样本下的深度截断，不含时间别名、
+横向尾、反馈变化、输入矩误差及舍入。
