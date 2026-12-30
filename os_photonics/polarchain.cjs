@@ -79,7 +79,8 @@ function stage({device,side,frame_axes=xyz,m,n}) {
   const world = v => xyz.map((_,j) => dot(v,frame_axes.map(r => r[j])))
   const {task,wavelength_nm,angle_deg:theta=0,azimuth_deg:az=0,incident_n:n0=1,
     substrate_n:ns=1} = device
-  check(positive(n0) && positive(ns) && positive(wavelength_nm),'Require real positive exterior indices')
+  const load = task==='oblique' && side==='R' && Array.isArray(ns)
+  check(positive(n0) && (load||positive(ns)) && positive(wavelength_nm),'Require real positive propagating port indices')
   check(device.polarization===undefined && device.stokes===undefined &&
     device.stokes_W===undefined && device.cone===undefined,'Specify only source polarization and one port')
   check(task==='vectororders' || az===0,'Rotate the device frame to set azimuth')
@@ -112,7 +113,7 @@ function stage({device,side,frame_axes=xyz,m,n}) {
     const solve = polarization => film({...request,polarization})[tangential]
     raw = diag(solve('p'),solve('s'))
   } else {
-    raw = (task==='anisotropic' ? anisotropic : oblique)(request)[tangential]
+    raw = (task==='anisotropic' ? anisotropic : oblique.direct)(request)[tangential]
   }
   const sx = n0*si/index
   check(1-sx*sx>1e-14,'Evanescent or grazing exit')

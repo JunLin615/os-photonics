@@ -17,6 +17,10 @@ function ray(device,side,{wavelength_nm,angle_deg,azimuth_deg}){
   const rotate=([x,y,z])=>[c*x+s*y,-s*x+c*y,z]
   const layers=device.layers.map(l=>{
     if(device.task==="film")return l
+    if(l.oriented_lorentz){
+      const o=l.oriented_lorentz
+      return {...l,oriented_lorentz:{...o,terms:o.terms.map(t=>({...t,axis:rotate(t.axis)}))}}
+    }
     const axis=l.bias_axis?"bias_axis":"axis"
     return l.principal_axes?{...l,principal_axes:l.principal_axes.map(rotate)}:
       {...l,[axis]:rotate(l[axis])}
@@ -46,7 +50,7 @@ module.exports=function pupilmix({source,device,side,rays}){
     const {wavelength_nm:w,angle_deg:t,azimuth_deg:p,weight}=r
     if(![w,t,p,weight].every(Number.isFinite)||!(w>0&&t>=0&&t<90&&weight>0))
       throw Error("Invalid pupil sample")
-    const M=ray(device,side,r)
+    const M=ray({...device,source},side,r)
     if(!groups.has(w))groups.set(w,zeros())
     add(groups.get(w),M,weight)
     add(total,M,weight)
