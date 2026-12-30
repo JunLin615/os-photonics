@@ -392,3 +392,29 @@ alone is comparable to the assumed errors.
 要求各读数对应同一次相位分布和相同光学模型，按绝对功率误差与单位圆盘
 共同约束平均余弦和正弦。示例第二个方向使范围变窄。区间只表示模型内的
 相容性，不能唯一恢复运动史。远场数值残差已与假设的读数误差相当。
+
+### Comparing two discrete responses / 两种离散设置的共同相位
+
+```python
+from os_photonics.opposed import grid_change
+other = sample(dict(case,device=dict(case["device"],pml_cells=8)))
+print(grid_change(packet,other,"backward_W"))
+print(grid_change(packet,other,"backward_W",observations))
+```
+
+Subtract the two coefficient vectors before optimizing over the unit
+disk. change_W is signed (other minus packet) and moments gives the
+extremizers. Hold all inputs fixed except panels, padding_cells,
+pml_cells, rtol or max_iterations. Optional readings constrain the
+first packet only. This asks how much a prediction would change at
+moments admitted by the original calibration. It does not refit the
+second model or enclose the continuum value.
+
+With 5 versus 8 absorbing cells in the asymmetric TM example, changing
+the boundary alters the backward power by up to 2.73 nW. At the
+specified 3:1 dwell, the change is about +1.15 nW. This exceeds the
+assumed 1 nW instrument error. Keep the two error sources distinct.
+
+比较两个模型时保持同一相位分布。给定校验读数时，先由第一种设置约束相位矩，
+再求第二种设置相对第一种的有符号差值范围。这里没有重新拟合第二个模型。
+开放边界变化的影响可能超过合成读数误差，仍不能由两种设置的差值推出连续解误差。

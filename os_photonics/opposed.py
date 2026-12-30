@@ -229,22 +229,30 @@ def heat_history(packet, motion, times_s, node_centers_m, cell_nodes, *, source)
 
 def predict(packet, observations, channel):
     """Bound a held optical reading for an unknown common phase distribution."""
+    if not observations:
+        raise ValueError("expected at least one reading")
+    return _range(packet, observations, _coefficients(packet,channel), channel)
+
+
+def _coefficients(packet,key):
+    if key=="absorbed_W":
+        return [fsum(col) for col in zip(*packet["cells_W"])]
+    if key not in ("forward_W","backward_W","collected_W"):
+        raise ValueError("unknown optical channel")
+    return packet[key]
+
+
+def _range(packet, observations, objective, channel):
     from math import sqrt, ulp
-    def coefficients(key):
-        if key=="absorbed_W":
-            return [fsum(col) for col in zip(*packet["cells_W"])]
-        if key not in ("forward_W","backward_W","collected_W"):
-            raise ValueError("unknown optical channel")
-        return packet[key]
-    if not 1<=len(observations)<=16:
-        raise ValueError("expected 1–16 readings")
+    if len(observations)>16:
+        raise ValueError("expected at most 16 readings")
     constraints = []
     for obs in observations:
         if not isinstance(obs["source"],str) or not obs["source"].strip():
             raise ValueError("reading provenance required")
         if obs.get("saturated") is not False:
             return dict(status="unresolved",reason="saturation_or_unknown")
-        a,b,d = coefficients(obs["channel"])
+        a,b,d = _coefficients(packet,obs["channel"])
         value,e = obs["value_W"],obs["error_W"]
         if not all(map(isfinite,(a,b,d,value,e))) or value<0 or e<0:
             raise ValueError("expected nonnegative calibrated watts and absolute errors")
@@ -258,7 +266,7 @@ def predict(packet, observations, channel):
                 return dict(status="inconsistent")
             if limit < width:
                 constraints.append((sign*b/width,sign*d/width,limit/width))
-    a,b,d = coefficients(channel)
+    a,b,d = objective
     scale = hypot(b,d)
     candidates = []
     def add(x,y):
@@ -292,3 +300,20 @@ def predict(packet, observations, channel):
     lower,upper = min(candidates),max(candidates)
     return dict(status="compatible",observations=observations,channel=channel,
                 range_W=[lower[0],upper[0]],moments=[lower[1:],upper[1:]])
+
+
+def grid_change(packet, other, channel, observations=()):
+    """Bound other minus packet at the same phase moment on both grids."""
+    def fixed(q):
+        device = q["device"]
+        optics = {k:v for k,v in device["device"].items()
+                  if k not in ("padding_cells","pml_cells","rtol","max_iterations")}
+        return dict({k:v for k,v in device.items() if k!="panels"},device=optics)
+    if fixed(packet)!=fixed(other):
+        raise ValueError("hold illumination, device grid and receiver fixed")
+    delta = [v-u for u,v in zip(_coefficients(packet,channel),_coefficients(other,channel))]
+    result = _range(packet,observations,delta,channel)
+    if "range_W" in result:
+        result["change_W"] = result.pop("range_W")
+        result["peak_absolute_W"] = max(map(abs,result["change_W"]))
+    return result
