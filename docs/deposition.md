@@ -1390,3 +1390,27 @@ pump fractions stay below .038. No y diffraction or side returns.
 先扣除快速相位来限制慢变插值余项，再对恢复相位后的曲线求二阶上界。
 原 .001 左斑比例公差在连续厚度模型中达标，.005 有信号超差见证。
 上述小数是浮点求值的解析截断界，未证明包含机器舍入。
+
+### Joint allocation threshold / 双约束配对阈值
+
+For equal line powers, nominal (0,.5,1) and radius r ≤ .5, the four
+extreme allocations are (ur,.5+(v−u)r,1−vr) with u,v in {0,1}.
+`strip_budget.limit` checks both affine margins using the per-spot
+response errors. Solve for the first zero of each decreasing margin.
+Use spatial, slow-envelope and depth interpolation errors for the
+safe radius, and reverse only node errors to bound it from above.
+Equality at the threshold is allowed. The domain endpoint .5 limits
+the report when neither criterion crosses.
+
+Run `python benchmarks/escape_budget.py`. At .01 nm spacing the
+joint tolerance lies near .00108053 (computed interval
+.0010805296–.0010805303, without directed rounding). Mean signal
+binds near 500381.30 nm in direction (1,0,−1). Direct path replay
+1e−8 beyond the computed upper radius gives .6999999981 signal
+while the primary fraction remains near .03702. This threshold
+uses the rigid return and two-line throughput assumptions, distinct
+from the earlier local share-only study.
+
+联合半径取各配对方向、各深度两种判据先到达的零点。允许等号，
+超出上界再取实际见证。这里先触及的是信号目标，泵浦份额仍低。
+以上范围未包含衍射、制造及测量误差或严格机器舍入。
