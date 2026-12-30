@@ -109,7 +109,7 @@ class SharedMonitor(_Monitor):
         return cells, watts, unpolarized
 
     def transfer(self, *, source, center_nm, fwhm_nm, scale_range=(1, 1),
-                 spectral_panels=8, cutoff_sigma=4):
+                 spectral_panels=8, cutoff_sigma=4, transfer_method="disk"):
         """Reuse the same monitor commands across a Gaussian wavelength distribution."""
         if not isinstance(source, str) or not source.strip():
             raise ValueError("declare the line shape and coating assumptions")
@@ -123,8 +123,16 @@ class SharedMonitor(_Monitor):
         keys = dict.fromkeys((pol, *pair) for pair in angles for pol in ("s", "p"))
         table = {key: [F(0), leftover] for key in keys}
         for lo, hi, mass in bins:
-            intervals = _envelopes(keys, self._stack, lo+(hi-lo)/2, self._metadata["angle_panels"],
-                                   wavelength_range_nm=[lo, hi], scale_range=scale_range)
+            if transfer_method == "matrix":
+                from .pupil_matrix import enclose
+                intervals = (enclose(stack=self._stack, polarization=pol, angle_deg=[a, b],
+                                     wavelength_nm=[lo, hi], scale_range=scale_range,
+                                     panels=self._metadata["angle_panels"]) for pol, a, b in keys)
+            elif transfer_method == "disk":
+                intervals = _envelopes(keys, self._stack, lo+(hi-lo)/2, self._metadata["angle_panels"],
+                                       wavelength_range_nm=[lo, hi], scale_range=scale_range)
+            else:
+                raise ValueError("expected disk or matrix for spectral transfer")
             for key, (lower, upper) in zip(keys, intervals):
                 table[key][0] += mass*_number(lower)
                 table[key][1] += mass*_number(upper)
@@ -138,6 +146,8 @@ class SharedMonitor(_Monitor):
             scale_range=tuple(scale_range), cutoff_sigma=cutoff_sigma,
             spectral_panels=spectral_panels, unassigned_fraction=float(leftover),
             core_nm=[bins[0][0], bins[-1][1]])
+        if transfer_method != "disk":
+            other._metadata["transfer"]["transfer_method"] = transfer_method
         return other
 
     def _responses(self, state):

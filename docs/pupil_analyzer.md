@@ -77,3 +77,6 @@ U 为正负 45° 之差，V 为 x 乘 y 共轭的虚部两倍，均按总功率�
 可避免各坐标独立取极值。留出不参与收紧，若留出失配，报告中的光学
 预测仅供诊断。三组合成留出分别检查检偏份额和泄漏符号，第二组
 无法判定，计入失败。原六切 0/3 和 ReS₂ 45° 1/5 均未修改。
+
+See [direct transmission intervals](pupil_matrix.md) for a post-hoc
+comparison. 事后复核见[透射区间](pupil_matrix.md)。
