@@ -153,3 +153,65 @@ rectangle_nm 的 center 和 size 分别给出传播面中心 [x,y] 和宽高，�
 
 上例是两束正向平面波的合成计算。整周期净功率为 +2.4686094×10⁻¹⁶ W，
 局部矩形为 −4.2312276×10⁻¹⁹ W。负号表示局部能流反向，不能当作探测器读数。
+
+## Closed observation box / 闭合观察盒
+
+Reuse the vector power example above and add a depth in nm.
+
+```python
+case["vector_flux"]["box_depth_nm"] = 300
+box = solve(case)["result"]["vector_flux"]["box"]
+print(box["outward_w"], box["electric_j"], box["magnetic_j"], box["closure_w"])
+```
+
+The rectangle at z_nm is the lower face. Its upper face lies at z_nm
+plus box_depth_nm. Use finite positive depth, vector input, a rectangle
+and at most 256 samples in the entire transverse grid. This optional
+calculation costs O((H W)²) for the pairs of angular spectrum bins. It
+uses the propagated field at the lower face and only forward evolution.
+
+outward_w gives signed complex powers [real, imaginary] in W with **outward**
+normals at xmin, xmax, ymin, ymax, zmin and zmax. Thus zmin has the opposite
+sign from rectangle_flux_w. net_w sums all six. For peak electric and
+magnetic phasors and a source-free, lossless, nondispersive nonmagnetic host,
+
+    electric_j = ∫ ε |E|² dV / 4
+    magnetic_j = ∫ μ |H|² dV / 4
+    reactive_w = 2 ω (magnetic_j − electric_j)
+    closure_w = net_w − i reactive_w .
+
+Energies are cycle averages in joules, using c₀ = 299792458 m/s,
+ε = n²/(c₀ Z₀), μ = Z₀/c₀. The complex Poynting theorem for exp(−iωt)
+predicts zero real net power and the displayed imaginary term. No
+dispersive energy correction, surface loading, dissipated power or source
+inside the box is included. The imaginary flux is not an absorbed power.
+
+For each pair integrate the lateral Fourier factors as for the rectangle,
+substituting point phases on fixed-coordinate faces. Write
+g = i (kzᵢ − conj(kzⱼ)) depth using consistent length units. The axial
+average is (exp(g)−1)/g, with limit one. Evaluate it with a decaying
+exponential and a half-angle identity. Surface and volume terms come from
+separate field products. Compare the absolute closure to the individual
+face powers. Subtracting nearly equal fluxes or energies can lose relative
+accuracy. Good closure alone cannot detect missing input spatial orders.
+
+In the synthetic 300 nm box the lower and upper faces both carry positive
+outward real power, 4.23123×10⁻¹⁹ and 1.35154×10⁻¹⁷ W. The x faces supply
+the difference with combined outward power −1.39385×10⁻¹⁷ W. The net
+imaginary flux is 2.39809×10⁻¹⁷ W. Tests independently check a normal
+plane wave's energy against transit time and a TE evanescent wave against
+exponential integration.
+
+在上方矢量窗口算例中增加正值 box_depth_nm。下表面位于 z_nm，上表面位于
+z_nm 加盒深。该选项需要 rectangle_nm，横向网格总点数最多 256。每对角谱
+分量在横向使用解析傅里叶积分，沿 z 积分复指数，计算量与总点数的平方成正比。
+
+outward_w 的六个面均取外法向，单位 W，格式为 [实部,虚部]。因此 zmin 与原
+rectangle_flux_w 反号。net_w 对六面求和。electric_j 和 magnetic_j 为无源、
+无损、非色散、非磁介质盒内的周期平均电能和磁能，单位 J。按 exp(−iωt) 约定，
+总实功率应为零，虚部为两倍角频率乘磁能减电能的差。closure_w 返回两项残差。
+虚部不代表吸收。比较残差时应参考各面功率的绝对量级。近相消时相对误差可能
+较大，收支闭合也不能证明输入采样充分。
+
+示例的上、下表面均向外输运实功率，由两个 x 侧面合计约 1.39385×10⁻¹⁷ W 的
+流入补足。测试另用均匀玻璃中的渡越时间与倏逝场的指数衰减解析积分核对储能。
