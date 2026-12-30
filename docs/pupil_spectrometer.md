@@ -700,3 +700,54 @@ the calibrated film interval [−12.498,+.780] mW unresolved.
 上述合成试验在 12 个候选中选中滤光设置 5（从零编号）及 +U 轴。
 概率间距 .20461，风险 .01 时至少需 220 个计数。新抽样两次均判对。
 事后加入实际假设的新增拟合帧可排除理想模型，标定后膜系余量仍跨零。
+
+### Preserving shared calibration / 保留共享标定相关性
+
+With alignment and visibility, optionally set
+`calibration_grid=[4,2]` in pupil_joint.compare or solve. Divide
+each fitted roll arc into four parts and visibility into two.
+The default [1,1] keeps the original combined outer bound. Fix the
+grid before interpreting new results. Each subbox applies to **all**
+analyzer frames. Fit their power polytope together, retaining every
+nonempty fit box even if a held row later fails. Predict each held
+share within the same box as its power vertices, then take the hull.
+The film transfer uses all distinct vertices across the union. No
+single preferred box is selected. The fixed joint trial for acceptance
+is unchanged. The relaxation may still lose correlations inside each
+box and the angle step remains numerical.
+
+The same count intervals enter all boxes. This is a subdivision of a
+calibration uncertainty set, not repeated independent observations.
+The cost grows with the number of boxes and surviving vertices.
+For more than four components the clipper works on primitive integer
+rays, using incident vertices of common tight faces to identify edges.
+Only final rays are normalized to unit rational weights.
+
+有独立配准和科学可见度界时可选 calibration_grid=[4,2]，把每个拟合
+方位弧分四段、可见度分两段。缺省 [1,1] 保留原统一外界。每个子区间
+同时约束所有检偏设置，保留所有有解的拟合区域。留出按同一区间的
+顶点预测后再取包络，不能用留出筛选拟合区间。膜系采用全部不同
+顶点。仍以原固定共同试点检验接受条件，子区间内仍可能放宽相关性。
+各子区间复用同一计数区间，不增加独立观测次数。计算量随区间和
+顶点数增加。超过四个分量时用整数射线裁切，最后才归一为有理数。
+
+Run `python benchmarks/pupil_boxes.py` for the
+[fixed numerical comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224710088)
+on the same augmented 35° observation. This is a post-hoc analysis.
+
+| Roll × visibility | Residual mW / 余量 | Held main share / 主留出 |
+|---|---|---|
+| 1 × 1 | −12.498 to +.780 | .39933–.46448 |
+| 2 × 1 | −8.889 to −.008 | .41116–.45585 |
+| 4 × 1 | −6.566 to −.582 | .41955–.44840 |
+| 4 × 2 | −6.390 to −.663 | .42042–.44769 |
+
+Every interval covers −2.59346 mW and each held main range covers
+.43543. For three support directions per polytope, floating LP extrema
+agree within 1e−8. Separate active-set enumeration matches all exact
+vertices in the five-component degeneracy tests. The original 1 × 1
+decision remains unresolved.
+
+同一组 35° 增补数据的事后分析。逐步细分后各界均覆盖 −2.59346 mW
+和主留出份额 .43543。每个区域三个方向的浮点线性规划极值差小于
+1e−8，五分量退化测试与独立有理数枚举一致。原单区间判定仍为未决。
