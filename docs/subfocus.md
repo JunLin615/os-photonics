@@ -242,3 +242,35 @@ calibration. No such hardware precision or completeness is established.
 101.692–103.157 nW，10 nm 网格约 104.013–105.489 nW。两者都满足
 110 nW，若要求 104 nW 则判断相反。各自拟合时允许不同的相干系数。
 该例不能说明粗网格更准确，读数本来就来自粗网格。两次求解均未给出连续极限误差。
+
+### Raw photoelectron counts / 原始光电子计数
+
+```python
+from os_photonics.glass_response import count
+q = dict(source="synthetic rounded means",noise="poisson",stationary=True,
+         alpha=.05, powers_W=[.0005,0,.0005],shared_qe=[.45,.55],
+         frames=[dict(channel=c,electrons=k,seconds=1e-5,
+                      dark_mean_e=[4,6],saturated=False)
+                 for c,k in [("glass_2",266130),("glass_3",326953)]])
+print(count(model,q)["channels"]["absorbed"])
+```
+
+The count CLI accepts model and request. Use one raw count per optical
+channel, up to six. Assume stationary illumination and Poisson counts
+including independent Poisson dark events with a bounded mean per exposure.
+Supply a single quantum efficiency interval common to all detectors.
+Do not pass dark-subtracted counts, ADC levels or read-noise data.
+
+For n observed electrons invert μ−n+n log(n/μ) ≤ log(2 N/alpha)
+outwards for the mean (zero-count upper endpoint log(2 N/alpha)).
+Bonferroni gives simultaneous coverage at least 1−alpha for N preselected
+counts under the model. Subtract the dark mean interval and convert by
+photon energy over exposure time to [lᵢ,hᵢ] bounding QE·Pᵢ. A common QE
+requires lᵢ Pⱼ ≤ hⱼ Pᵢ for all pairs as well as compatibility with the
+calibration interval. Keep these linear constraints in the correlation
+disk. No posterior probability is assigned to individual solutions.
+
+合成计数由期望值取整，未随机采样。固定 20 nm 离散模型、已知量子效率
+0.5 时，0.1 µs 至 10 µs 的吸收区间明显缩小。若共同效率范围为
+[0.45,0.55]，10 µs 仍可超过 110 nW。统计覆盖假设不包含网格偏差、
+效率漂移、饱和与未知暗计数误差。饱和或未确认平稳时保留未决。

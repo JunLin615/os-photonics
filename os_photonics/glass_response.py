@@ -210,8 +210,8 @@ def constrain(model, request):
             and len(powers)==len(model["input"]["ranges_deg"])
             and all(type(v) in (int,float) and isfinite(v) and v>=0 for v in powers)
             and isfinite(sum(powers)) and sum(v>0 for v in powers)==2
-            and isinstance(readings,list) and len(readings)<=32):
-        raise ValueError("supply two positive mode powers and ≤32 readings")
+            and isinstance(readings,list) and len(readings)<=36):
+        raise ValueError("supply two positive mode powers and ≤36 readings")
     i,j = [k for k,x in enumerate(powers) if x>0]
     total = sum(powers)
     p,q = powers[i]/total,powers[j]/total
@@ -279,6 +279,80 @@ def constrain(model, request):
                 channels={name:bounds(c) for name,c in response.items()})
 
 
+def _poisson(k,t):
+    """Invert two one-sided Poisson Chernoff bounds outwards."""
+    from math import log1p
+    if type(k) is not int or not 0 <= k <= 10**9:
+        raise ValueError("expected a raw nonnegative photoelectron count")
+    if not k:
+        return [0.,t]
+    def excess(x):
+        return (x-k)-k*log1p((x-k)/k)-t
+    a,b = 0.,float(k)
+    c,d = float(k),2*(k+t)
+    while excess(d)<0:
+        d *= 2
+    for _ in range(64):
+        mid = (a+b)/2
+        if excess(mid)>0:
+            a = mid
+        else:
+            b = mid
+        mid = (c+d)/2
+        if excess(mid)>0:
+            d = mid
+        else:
+            c = mid
+    return [max(0.,a-k*1e-12),d+k*1e-12]
+
+
+def count(model,request):
+    """Two-bin inference with a common unknown quantum efficiency."""
+    from math import log
+    alpha = request["alpha"]
+    low,high = request["shared_qe"]
+    frames = request["frames"]
+    if not (1e-12<=alpha<1 and 0<low<=high<=1 and 1<=len(frames)<=6
+            and request["noise"]=="poisson"):
+        raise ValueError("expected Poisson counts with common QE bounds")
+    if request.get("stationary") is not True or any(
+            f.get("saturated") is not False for f in frames):
+        return dict(status="unresolved",reason="stationarity or clipping")
+    t = log(2*len(frames)/alpha)
+    energy = 6.62607015e-34*299792458/(model["input"]["device"]["wavelength_nm"]*1e-9)
+    intervals = {}
+    for f in frames:
+        key = f["channel"]
+        seconds = f["seconds"]
+        d0,d1 = f["dark_mean_e"]
+        if (key in intervals or key=="absorbed" or key not in model["matrices"] or
+                not (0<seconds and isfinite(seconds) and 0<=d0<=d1 and isfinite(d1))):
+            raise ValueError("check optical channels, exposure and dark mean")
+        l,h = _poisson(f["electrons"],t)
+        if h < d0:
+            return dict(status="incompatible",reason="dark mean exceeds count interval")
+        intervals[key] = (max(0.,l-d1)*energy/seconds,(h-d0)*energy/seconds)
+    # For P_i >= 0 and l_i <= QE P_i <= h_i, a common QE exists iff
+    # each interval meets the specified QE range and all pairs intersect.
+    readings = [dict(channel=k,range_W=[a/high,b/low],saturated=False)
+                for k,(a,b) in intervals.items()]
+    weights = {}
+    for i,(li,_) in intervals.items():
+        for j,(_,hj) in intervals.items():
+            if i==j or li==0:
+                continue
+            name = "pair_"+str(len(weights))
+            scale = max(li,hj)
+            weights[name] = {j:li/scale, i:-hj/scale}
+            readings.append(dict(channel=name,range_W=[-2*sum(request["powers_W"]),0.],
+                                 saturated=False))
+    result = constrain(model,dict(source=request["source"],powers_W=request["powers_W"],
+                                  readings=readings,readouts=weights))
+    for key in weights:
+        result.get("channels",{}).pop(key,None)
+    return dict(result,alpha=alpha,qe_weighted_W=intervals,shared_qe=[low,high])
+
+
 if __name__ == "__main__":
     import json
     import sys
@@ -287,10 +361,12 @@ if __name__ == "__main__":
         result = build(data)
     elif sys.argv[1:] == ["predict"]:
         result = predict(data["model"], data["modes"])
+    elif sys.argv[1:] == ["count"]:
+        result = count(data["model"],data["request"])
     elif sys.argv[1:] == ["constrain"]:
         result = constrain(data["model"],data["request"])
     elif sys.argv[1:] == ["compare"]:
         result = compare(data["reference"],data["candidate"],data["channel"])
     else:
-        raise SystemExit("choose build, predict, compare or constrain")
+        raise SystemExit("choose build, predict, compare, constrain or count")
     print(json.dumps(result,allow_nan=False))
