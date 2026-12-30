@@ -1676,3 +1676,34 @@ exists or that the direction transfers to arbitrary graded materials.
 目标力仍用 ±i 命令。逐组中心校正后剩余增益共用时，两种跳变孔径和
 两档接收计数均得负条件上界。各组剩余增益独立时判负 0/4。两组均匀
 球均含真值。结果未证明存在相容球，也不对任意渐变材料判号。
+
+### Search the sampled aperture family / 离散孔径的可行性搜索
+
+```sh
+python benchmarks/slit_cycle_witness.py
+python benchmarks/slit_cycle_witness.py --export | python -I -m os_photonics.slit_samples
+```
+
+Omit `candidate` to call `slit_samples.propose`. It linearizes the
+amplitude at every quadrature point, then integrates the signed
+derivatives before solving the SciPy linear program. An optional
+`force_window_N` gives a lower and upper axial force for the search.
+Check the actual force against that window and all sampled fields
+against their limits on replay. A failed proposal is unresolved.
+Pass the returned candidate back to `check` without proposal settings
+to replay without SciPy.
+
+[Post hoc deterministic check](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224979720)
+used the actual beam ratio and both synthetic graded profiles from
+the phase cycle. Each exact normalized field set admitted a uniform
+sphere at about −1.652 ×10⁻²² N with shared gain. Maximum residuals
+including margin stayed below 2.399e−5. Independent gains additionally
+admitted +2.706 and +2.682 ×10⁻²² N within 1.017e−6. Order-12 Mie
+against independent order-14 radial propagation agreed within 3.9e−15
+in field and 7.6e−34 N. This verifies noiseless witnesses, without
+fitting the random count realizations.
+
+省略候选后按离散孔径求积线性化，允许指定搜索力区间，仍以完整场和
+力复算判定。相位循环两组无噪声真值分别有共增益负力相容球。独立
+增益时还各有一个正力解，最大残差含余量小于 1.017e−6。未拟合随机
+计数样本，搜索失败仅表示未决。
