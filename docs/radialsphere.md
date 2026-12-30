@@ -3421,3 +3421,32 @@ missed both graded exclusions. Risk .05 applies per group only.
 覆盖。低标度未能判别，中、高标度都排除两档渐变，均匀对照未决。
 错误复用正向参考使两档均匀球都被误排，还漏掉两档渐变。每组单独
 解释风险，不把参考监控等同原始环带标定。
+
+### Uncertain annulus edges / 环带边界误差
+
+For annular receivers in `slit_pole_ports` supply `annular_edge_deg`
+as two [inner,outer] absolute error pairs in degrees, forward then
+backward. Every allowed annulus must remain ordered inside its hemisphere.
+The calibrated complex profile applies in normalized solid-angle
+coordinates at the actual edges. At fixed normalized coordinate the
+cosine shift interpolates the two edge shifts. Bound each by its angular
+error in radians times the largest sine on the edge interval. For a
+uniform receiver charge their mean, plus their maximum times the L1
+profile departure. Multiply by m² for Chebyshev mode m before propagating
+through the inverse. This does not handle an unknown axis tilt.
+
+Run `python -I tests/slit_pole_ports.py` and
+`python benchmarks/slit_geometry.py`.
+[Registered sensitivity](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228507125)
+kept the true 4–10° edges, shifting nominal inner and outer edges by
+.8 and 1 times the error with opposite signs at the two poles.
+At .001° and .01° the budgeted results covered 16/16 pole pairs and
+forces, settling 12 and 11 force signs. Omitting the .01° budget missed
+all eight high-scale pole pairs while covering every force. With the
+cycle projection and poles, both graded groups were excluded at both
+error levels, and all homogeneous groups remained unresolved.
+
+输入正反向内外缘角误差，各区间需严格有序。固定实际固角归一坐标
+下的标定响应，按各阶导数界将几何误差带入反演。两档误差下极点和
+力均覆盖 16/16，判号 12、11。漏计 .01° 时八组高档极点全部漏失，
+力却全部覆盖。不含极轴倾斜。

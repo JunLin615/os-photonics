@@ -204,3 +204,37 @@ except ValueError:
     pass
 else:
     raise AssertionError("ambiguous mask calibration")
+
+# Unknown annular edges, held fixed in normalized solid-angle coordinates.
+from os_photonics.slit_annuli import _geometry,_mean
+from fractions import Fraction
+
+
+def endpoint_means(limits,sign):
+    a,b = [sign*Fraction(cos(radians(t))) for t in limits]
+    prev,current = [0],[1]
+    for m in range(13):
+        yield float(sum(c*(a**(i+1)-b**(i+1))/(i+1)
+                        for i,c in enumerate(current))/(a-b))
+        updated = [0,1] if m==0 else [0]+[2*c for c in current]
+        for i,c in enumerate(prev):
+            updated[i] -= c
+        prev,current = current,updated
+
+
+limits = [4.,10.]
+edges = [.007,.01]
+drift = _geometry(limits,edges,0.)
+for sign in (-1,1):
+    nominal = _mean(12,limits,sign)
+    for i in (-1,1):
+        for j in (-1,1):
+            shifted = endpoint_means([4+i*edges[0],10+j*edges[1]],sign)
+            assert all(abs(x-y)<=m*m*drift+1e-14 for m,(x,y) in enumerate(zip(nominal,shifted)))
+for err in [[-1.,0.],[5.,0.],[0.,81.],[3.,3.]]:
+    try:
+        _geometry(limits,err,0.)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("accepted invalid annulus interval")
