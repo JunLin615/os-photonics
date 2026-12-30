@@ -65,7 +65,7 @@ def network(cells,m):
         power_W=off,extra_power_W=[on if t<stop else off for t in times[:-1]],
         links=[[i,i+1,g] for i in range(n-1)],capacity_J_K=[area*h*capacity]*n,
         convection=[[0,2*g,bath]],initial_K=[bath]*n))
-    delivered = fsum(fsum(row["input_J"]) for row in result["intervals"])
+    delivered = fsum(row["input_J"] for row in result["intervals"])
     assert isclose(delivered,power*stop,rel_tol=1e-8)
     return [fsum(t-bath for t in row[-m:])/m for row in result["history_K"]]
 
