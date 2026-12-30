@@ -32,3 +32,12 @@ response = dict(edges=[-1,1],weights=[[[1,0]]]*5,radius=1e-6)
 out = solve(**case,response=response)
 assert out["shared"]["conditional_N"][0]<=exact<=out["shared"]["conditional_N"][1]
 assert solve(**case,response=dict(response,radius=1))["status"]=="unresolved"
+
+def port(k):
+    return dict(count=k,dark=0,duration_ratio=10,scale=[1e9,1e9],matched=True,
+                unsaturated=True,poisson=True,stable_dark=True)
+power = dict(reference=port(10**9),detector=port(10**9),same_field=True)
+out = solve(**case,power=power)
+assert out["allocations"]==32 and out["gain_power"][0]<1<out["gain_power"][1]
+assert solve(**case,power=dict(power,detector=port(0)))["status"]=="unresolved"
+assert solve(**case,power=dict(power,reference=port(2*10**9)))["status"]=="incompatible"

@@ -19,6 +19,46 @@ def _moment(j,k):
     return sum(integral(j+s*k+t) for s in (-1,1) for t in (-1,1))/4
 
 
+def _gain_range(extinction,recoil,radius,power):
+    """Signed shift extrema on a unit-centered disk intersected with an annulus."""
+    from math import sqrt
+    slope = extinction-2*recoil
+    if power is None:
+        def support(sign):
+            bend = sign*recoil
+            r = min(radius,abs(slope)/(2*bend)) if bend>0 else radius
+            return r*(abs(slope)-bend*r)
+        return [-support(-1),support(1)]
+    a,b = power
+    if not 0<=_real(a)<=_real(b):
+        raise ValueError("expected nonnegative gain power bounds")
+    lo,hi = max(1-radius,sqrt(a)),min(1+radius,sqrt(b))
+    if lo>hi:
+        return None
+    # Enumerate a possible interior stationary point, the three boundary
+    # circles' stationary points, and ends of the feasible arcs.
+    values = []
+    def add(d):
+        if abs(d)<=radius+1e-14 and lo-1e-14<=abs(1+d)<=hi+1e-14:
+            values.append((d*slope).real-recoil*abs(d)**2)
+    if recoil:
+        add(slope.conjugate()/(2*recoil))
+    if abs(slope):
+        for s in (-1,1):
+            add(s*radius*slope.conjugate()/abs(slope))
+    for rho in (lo,hi):
+        add(rho-1)
+        if abs(extinction):
+            for s in (-1,1):
+                add(s*rho*extinction.conjugate()/abs(extinction)-1)
+        x = ((rho-1)*(rho+1)-radius**2)/2
+        if abs(x)<=radius+1e-14:
+            y = sqrt(max(0.,(radius-x)*(radius+x)))
+            add(complex(x,y))
+            add(complex(x,-y))
+    return [min(values),max(values)]
+
+
 def infer(**case):
     """Condition on a uniform cosine-series tail and absolute complex calibration."""
     return _infer(None,**case)
@@ -30,7 +70,7 @@ def retune(*,target,**case):
 
 
 def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,readings,
-          amplitude_tail,margin_N,gain_radius=0.,counter_radius=0.,target=None,response=None):
+          amplitude_tail,margin_N,gain_radius=0.,counter_radius=0.,target=None,response=None,gain_power=None):
     """Condition on a uniform cosine-series tail and absolute complex calibration."""
     if not isinstance(source,str) or not source.strip():
         raise ValueError("require data provenance")
@@ -149,12 +189,10 @@ def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,re
     center = scale*(ext-recoil)
     radius = fsum(cost.values())
     # Extremize Re[d*(extinction-2*recoil)] - |d|² recoil on the disk.
-    def support(sign):
-        slope = abs(extinction-2*recoil)
-        bend = sign*recoil
-        r = min(gain_radius,slope/(2*bend)) if bend>0 else gain_radius
-        return scale*r*(slope-bend*r)
-    gain = [-support(-1),support(1)]
+    shifts = _gain_range(extinction,recoil,gain_radius,gain_power)
+    if shifts is None:
+        return dict(status="incompatible",reason="power and field gain cannot agree")
+    gain = [scale*v for v in shifts]
     lo,hi = center-radius+gain[0],center+radius+gain[1]
     if not isfinite(lo) or not isfinite(hi) or scale<=0:
         raise ArithmeticError("unresolved force arithmetic")
