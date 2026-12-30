@@ -59,7 +59,19 @@ function restrict(modes,x,y){
   return modes.map(u=>({...propagate(u,u.sign>0?x:1-y),sign:u.sign,
     beta:u.beta*(y-x),decay:u.decay*(y-x)}))
 }
-module.exports=function filmbeat({source,clock,window_s,incident_n=1,substrate_n=1,layers,lines,cells_per_layer=0,
+module.exports=input=>{
+  const {strength_path,...base}=input
+  const result=filmbeat(base)
+  if(strength_path!==undefined){
+    if(!strength_path||Object.keys(strength_path).some(k=>!["layer","probe_nm"].includes(k)))
+      throw Error("Use a zero-based layer and probe_nm for the strength path")
+    result.strength_path=result.status==="balanced"?require("./oscpath.cjs")(
+      strength_path.layer,strength_path.probe_nm,base.layers,base.lines,
+      layers=>filmbeat({...base,layers})): {status:"unresolved"}
+  }
+  return result
+}
+function filmbeat({source,clock,window_s,incident_n=1,substrate_n=1,layers,lines,cells_per_layer=0,
   kx_rad_m,angle_deg:angle,aperture_x_nm:strip,polarization="s",...extra}){
   const fixed=angle!==undefined
   if(fixed){
