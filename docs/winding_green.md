@@ -1227,3 +1227,32 @@ tighter search limits. Maximum bracket width is below 1.43e−17 K.
 单次补测可排除旧见证，重新分配后每个起点仍有反号解。各自允许
 不同分配，不能推出三个新读数同时允许反号。旧失败保留，十二格
 仅三项排除。仅合成定表且已知难例，未作新的盲测。
+
+### Opposite wings / 镜面对称补测
+
+Run `python examples/heat_mirror.py < inscribed.jsonl` for registration
+8232452783. Refit one common source across the original twelve readings
+and all added measurements in each schedule. Focus on the twelve-cell
+211 pair from the preceding counterexample. Regions 5 and 9 are the
+two transverse wings on the same half of the cold end. Regions 6 and
+10 add the other half. Use one-based region numbers after the x,y
+exchange. The first start is .004 and all widths are .008.
+
+| Additional regions | Starts | Extra readings | Minimum oriented signal, negative endpoint (K, approximate) |
+|---|---|---|---|
+| 5 | all | 3 | −1.26021e−11 |
+| 5,9 | first | 2 | +4.65556e−11 |
+| 5,9 | all | 6 | +5.04873e−11 |
+| 5,6,9,10 | first | 4 | +4.70706e−11 |
+| 5,6,9,10 | all | 12 | +6.38206e−11 |
+| 5 through 12 | all | 24 | +7.74603e−11 |
+
+Three delays on one wing leave a feasible reversal. Adding two mirrored
+measurements at the first delay excludes it in this model. The positive
+control retains sign throughout. All twelve initial trials exceeded
+movement. After searching inside the limits, all bracket widths are
+below 1.40e−17 K with the same rational replay and 40-term checks.
+
+同一翼的三个时刻共用一个热源仍有反号见证。首时刻镜面对称两翼
+读数即可排除这个已知难例的反号和弱值。仅对冻结模型、独立格内
+混合、精确时钟与固定表成立，不声称全局最少测点或真实可测。

@@ -7,7 +7,10 @@ from heat_profile import boxes, L, DELAYS, response, table, cases
 from heat_grouped import audit
 
 
-def single(record):
+def single(record, combinations=None):
+    # Each schedule contains a list of (delay index, one-based region).
+    schedules = combinations or [[(i, 5)] for i in range(len(DELAYS))]
+    count = 8 if combinations else 1
     for entry in cases(record, grouped=True):
         args, fine, rem, j, k = entry
         problem = args["problem"]
@@ -20,7 +23,7 @@ def single(record):
 
             def matrices(order):
                 outputs = [response(length_m=L, conductivity_W_mK=1., capacity_J_m3K=1e6,
-                                    sources_m=src, receivers_m=regions[4:5], order=order,
+                                    sources_m=src, receivers_m=regions[4:4+count], order=order,
                                     time_s=t*1e6*L*L, duration_s=.008*1e6*L*L) for t in DELAYS]
                 return tuple(record["total_W"]*np.vstack([row[key] for row in outputs])
                              for key in ("response_K_W", "tail_K_W"))
@@ -38,7 +41,8 @@ def single(record):
             old = abs(refined@(x-ref))+more@(x+ref)
         r = args["rows"]
         a = np.array(problem["matrix"])
-        for i, t in enumerate(DELAYS):
+        for schedule in schedules:
+            i = [time*count+region-5 for time, region in schedule]
             new_tail = np.vstack([args["tails_K"], tails[i]])
             updated = table(training=a[:r], targets=record["training"][1:], tolerance=1e-9,
                             base=np.r_[problem["base"], np.zeros(len(ref)//2)],
@@ -46,12 +50,17 @@ def single(record):
                             tails_K=new_tail, reference=ref, budget_K=args["budget_K"],
                             signed_projection_K=a[-1], weak_K=1e-12)
             updated["base"] = problem["base"]
-            assert updated["bands"][:-2] == problem["bands"][:-1]
+            assert updated["bands"][:-len(i)-1] == problem["bands"][:-1]
             extended = (dict(args, problem=updated, tails_K=new_tail), np.vstack([fine, refined[i]]),
                         np.vstack([rem, more[i]]), j, k)
             result = next(audit(record, [extended]))
-            yield dict(time=t, original=original["status"],
-                       previous_error_K=None if old is None else old[i], **result)
+            if combinations:
+                yield dict(schedule=[(DELAYS[t], region) for t, region in schedule],
+                           original=original["status"],
+                           previous_error_K=None if old is None else old[i].tolist(), **result)
+            else:
+                yield dict(time=DELAYS[i[0]], original=original["status"],
+                           previous_error_K=None if old is None else old[i[0]], **result)
 
 
 if __name__ == "__main__":
