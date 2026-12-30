@@ -1093,3 +1093,35 @@ absolute torque at 0/24.
 对径向梯度作双步长扰动并逐角模态积分，36 项均由净功率斜率误差主导。
 原始与修正分别有 10、2 项部分抵消。此对照独立于成对积分和伴随，
 仍共享体素前向解，不证明连续绝对力矩准确。
+
+### Radial sampling at zero contrast / 均匀基点的径向取样
+
+Use `os_photonics.radial_sampling.directions` with NumPy and SciPy.
+Pass sphere-centered sites_nm, positive volumes_nm3, radius_nm and a
+dimensionless kink a in [0,1). The direction is max(0,t−a)/(1−a)
+minus its volume mean, where t=r/R. It perturbs the real index only.
+
+* point evaluates the direction at each site.
+* shell groups equal normalized radii rounded to 12 places. In increasing
+  order assign each group its share of total volume as a concentric
+  layer and integrate the ramp there. These layers are quadrature
+  assignments. They do not describe the clipped shape of a voxel.
+* matched minimizes the volume-weighted mean square change from shell,
+  enforcing monotonicity, the ramp range, and normalized moments against
+  1, t² and t⁴. The reported target integrates against 3t² dt.
+  Require solver success, moment errors ≤1e−10 and order slack ≤1e−12.
+  None means unresolved. Numerical feasibility gives no proof of
+  optimality or uniqueness of physical material.
+
+Run `python -I tests/radial_sampling.py` and
+`python benchmarks/radial_sampling.py`. Use the same corrected lattice
+adjoints at n=1.5+0.01i, radius 142.08 nm, a=0.5. For grids 6,7,8 at
+532 nm along +z, joint force, net and torque slopes pass 1,2,2 of 3 for
+point, shell, matched. The six held 517/607 nm cases along [2,1,−2]
+pass 4,5,6. At 532 nm on grid 6 matching still misses the 5% torque
+limit with about 5.28% error. At 607 nm on grid 8 the point torque
+error is smaller than either replacement.
+
+对同一均匀球伴随，分别代入点值、同心层平均和有界单调矩匹配。
+532 nm 六格时匹配法力矩斜率误差仍约 5.28%，留出六项联合通过
+也不代表逐项更优。仅考察零梯度处斜率，保留非零梯度及绝对量失败。
