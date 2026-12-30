@@ -225,3 +225,31 @@ for (const bad of [{radius_nm:0},{n:[1,-0.1]},{max_order:0},{angles_deg:[181]},
   const edge=run({...q,n:[1.501,.01],radius_nm:142.02,max_order:15}).standing.longitudinal_N
   if(!(edge<0&&envelope(.001).force_N[0]<edge))throw Error('index reversal')
 }
+
+{
+  const q={radius_nm:142.08,n:[1.5,.01],force_irradiance_W_m2:1000,
+    counter:{amplitude:[0,1]},max_order:7}
+  const range={radius_error_nm:.02,index_radius:.00015}
+  const model=run({...q,coefficient_range:range}).standing.coefficient_range
+  if(model.status!=='bounded')throw Error('Expected bounded channels')
+  for(const sign of [-1,1])for(let i=0;i<8;i++){
+    const c=Math.cos(i*pi/4),s=Math.sin(i*pi/4)
+    const v={...q,radius_nm:q.radius_nm+sign*range.radius_error_nm,
+      n:[1.5+c*range.index_radius,.01+s*range.index_radius]}
+    const coarse=run(v),fine=run({...v,max_order:15})
+    for(const row of model.terms)for(const key of ['a','b']){
+      const {center,radius,index,error}=row[key]
+      const [x,y]=coarse.terms[row.l-1][key]
+      const dr=x-center[0]-radius[0]*sign-index[0]*c+index[1]*s
+      const di=y-center[1]-radius[1]*sign-index[1]*c-index[0]*s
+      if(!(Math.hypot(dr,di)<=error))throw Error('Missed affine coefficient')
+    }
+    for(const [j,row] of coarse.standing.angular.entries())for(const key of ['S1','S2'])
+      for(let h=0;h<2;h++)near(row[key][h],fine.standing.angular[j][key][h],2*model.amplitude_tail)
+  }
+  for(const bad of [{},null,{...range,index_radius:.02},{...range,radius_error_nm:-1}]){
+    let rejected=false
+    try{run({...q,coefficient_range:bad})}catch{rejected=true}
+    if(!rejected)throw Error('Invalid coefficient uncertainty')
+  }
+}
