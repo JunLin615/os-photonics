@@ -2922,3 +2922,34 @@ The fixed response envelope and constant common gain are assumptions.
 可另选标准库端点外包，不能同时使用条件二项式细化。最高计数档
 ±1000 ppm 独立增益未决，共同增益下为正且宽度达标。更低三档均
 未达标。仅限所给响应与共同增益条件。
+
+### Time-dependent moment gains / 谱矩帧增益漂移
+
+Pass times_s keyed by bright frame ID and nonnegative gain_rate_per_s
+to pupil_moment_counts.solve instead of common_gain. The rate bounds
+the absolute change of dimensionless gain per second. Times must be
+known. At a proposed gain z in frame i, the greatest simultaneous
+allowed gain in frame j is the minimum of z+rate |tᵢ−tⱼ| and every
+upper prior propagated to j in the same way. These minima are jointly
+Lipschitz by the triangle inequality. Use maxima of lower cones for
+the smallest gains. Apply the same monotone zero-order sum test at
+each anchor. The later projection treats the narrowed ranges separately.
+
+Run `python benchmarks/pupil_gain_rate.py` for the
+[registered schedules](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8237445251).
+On the unchanged 10¹² draw with ±1000 ppm prior, both schedules pass
+the positive and width targets at 0, 1 and 10 ppm/s. Neither passes
+at 50, 100, 500 or 2000 ppm/s. No 10¹⁰ control passes. At the largest
+rate the result agrees with independent gains.
+
+A second synthetic input alternates 0.999 and 1.001 every second.
+Incorrectly fixing the gain across frames excludes the true moments
+at both doses in both schedules. With the two zero orders first and
+10¹² expected counts per frame, this gives about −59.27 to −50.57 µW
+despite a positive underlying signal. With the actual 2000 ppm/s limit
+the moments are covered and the sign remains unresolved.
+
+按亮帧编号提供时刻与增益的绝对变化速率上限。正确的高计数恒增益
+对照在 10 ppm/s 仍达标，50 ppm/s 已未决。实际增益每秒在 .999 和
+1.001 间交替时，错误假定共同增益会让重排后的两档读数误判负号。
+恢复真实变化上限后覆盖真值，仍不能判号。
