@@ -575,3 +575,29 @@ Removing witnesses does not establish prediction accuracy.
 独立时钟增加两个读数未能剔除原候选，增加八个后保留 1126 个。
 三种预测的整区间达标数都未提升。分离见证减少后，P 和 S
 分别有 9 和 24 项回到未决，R 仍有 108 项明确分离。
+
+### Supplementary instrument precision / 补充读数精度
+
+Add `--precision` to the heat_time_anchor command to vary only the
+eight extra training half widths. Use clock_hull.batch_forecast for
+one Bernstein panel per subdivided box. Original training and the
+forecast criterion stay at 10⁻¹² K. The totals below combine P, R
+and S over six truths. All 648 target intervals are covered in every
+setting. Retained counts refer to the 1472 stored alternatives.
+
+| Extra half width (K) | Retained | Within, 8 parts | Within, 64 parts | Separated |
+|---|---:|---:|---:|---:|
+| 1e−12 | 1126 | 351 | 369 | 264 |
+| 5e−13 | 484 | 360 | 504 | 72 |
+| 2.5e−13 | 252 | 384 | 648 | 0 |
+| 6.25e−14 | 8 | 420 | 648 | 0 |
+
+At 5e−13 K and 64 parts, 168 P, 120 R and 216 S meet the budget.
+Twelve P and 60 R readings have separating witnesses. The remaining
+72 are unresolved. Subdivision changes the outer cover alone. These
+synthetic half widths are assumptions, without evidence of achievable
+absolute precision.
+
+仅改变八个新增读数的假设精度，不改变原始训练和预测门槛。
+新增半宽为 2.5e−13 K 时，64 分段全数达标，8 分段仍有
+264 项未决。分段只影响外界，不代表实物仪器性能提升。
