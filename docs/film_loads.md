@@ -143,3 +143,6 @@ zero net moment even when both individually allow nonzero moments.
 computed 给出各极值直接重算的成对点热源和点力。查看重算残差和
 超出原热功率窗口的 heat_violation_W。最近零的边界解曾超出上限
 约 1.1×10⁻¹⁶ W。浮点一致性检查不构成物理误差界或工程合格判定。
+
+Use [film_probe](film_probe.md) to compare thermal, force and joint reflected paths.
+用[面形联算](film_probe.md)比较热、力及联合载荷下的反射光程。
