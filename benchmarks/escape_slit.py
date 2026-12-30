@@ -35,6 +35,12 @@ def spectrum(line, depth, waist, count):
     # Midpoints in v=ky/k0. Include the whole propagating interval.
     dv = 2*h/count
     v = -h+(np.arange(count)+.5)*dv
+    return angular_samples(line, depth, waist, v, dv)
+
+
+def angular_samples(line, depth, waist, v, dv, norm=None):
+    wavelength, angle, pol, _, _ = line
+    u, h = np.sin(np.radians(angle)), np.cos(np.radians(angle))
     w = np.sqrt(1-u*u-v*v)
     r = np.hypot(u, v)
     # Parallel transport the input from (u,0,h) along the shorter arc.
@@ -44,11 +50,14 @@ def spectrum(line, depth, waist, count):
     s, p = (-x*v+y*u)/r, (x*u+y*v)*w/r-z*r
     assert np.max(abs(s*s+p*p-1)) < 1e-12
     envelope = np.exp(-(np.pi*waist*v/wavelength)**2)
-    envelope /= np.sqrt(dv*(envelope@envelope))
+    envelope /= np.sqrt(dv*(envelope@envelope)) if norm is None else norm
     s = envelope*s*plate(u, v, wavelength, depth, "s")
     p = envelope*p*plate(u, v, wavelength, depth, "p")
-    total = float(dv*(np.vdot(s, s)+np.vdot(p, p)).real)
-    f = fields(u, v, s, p)*dv/np.sqrt(wavelength)
+    if norm is None:
+        total = float(dv*(np.vdot(s, s)+np.vdot(p, p)).real)
+    else:
+        total = float(dv@(abs(s)**2+abs(p)**2))
+    f = fields(u, v, s, p)*np.asarray(dv)[..., None]/np.sqrt(wavelength)
     return v, dv, f, total
 
 
