@@ -49,13 +49,15 @@ def _gains(segments, bits):
     rf, cf = depth*101/(15*scale), depth*arb("1.717e-9")*scale
     rs, cs, rc = 100/scale, arb("1e-6")*scale, 10/scale
     memory = cf*(rf/2+rc+rs)+cs*rs/2
-    heat, feedback = arb(0), arb(0)
+    heat, feedback, local = arb(0), arb(0), arb(0)
     for j, (f, q) in enumerate(zip(field, derivative)):
         # Rear-first normalized cells, largest resistance at front edge.
         weight = b*(rs+rc+rf*(j+1)/segments)/segments
         heat += weight*loss*f*f
-        feedback += weight*(loss_prime*f*f+2*loss*f*q)
-    return heat.upper(), feedback.upper(), memory.upper()
+        sensitivity = loss_prime*f*f+2*loss*f*q
+        feedback += weight*sensitivity
+        local = max(local, (b*sensitivity/cf).upper())
+    return heat.upper(), feedback.upper(), memory.upper(), local
 
 
 def recovery(*, initial_mK, peak_mW, rate_per_s, segments=64, bits=96):
@@ -69,7 +71,7 @@ def recovery(*, initial_mK, peak_mW, rate_per_s, segments=64, bits=96):
         gains = _gains(segments, bits)
         if gains is None:
             return dict(status="unresolved_optical")
-        heat, feedback, memory = gains
+        heat, feedback, memory, _ = gains
         power = arb(peak_mW)/1000
         rise = arb(initial_mK)/1000+power*heat
         ratio = power*feedback+rate_per_s*memory
@@ -82,3 +84,29 @@ def recovery(*, initial_mK, peak_mW, rate_per_s, segments=64, bits=96):
                     comparison_rise_K=str(rise.upper()), shifted_ratio=str(ratio.upper()),
                     heat_K_W=str(heat), feedback_per_W=str(feedback), memory_s=str(memory),
                     multiplier=str((1/(1-ratio)).upper()) if status == "decay" else None)
+
+
+def existence(*, initial_mK, peak_mW, rate_per_s, segments=64, bits=96):
+    """Sufficient global mild-solution and separate common-drive decay tests.
+
+    See docs/guided_modulation.md for initial, material and waveform regularity.
+    A missing Picard step means arbitrary duration for a zero source or a
+    sub-nanosecond rounding limit for a nonzero source.
+    """
+    from flint import arb, ctx
+    result = recovery(initial_mK=initial_mK, peak_mW=peak_mW, rate_per_s=rate_per_s,
+                      segments=segments, bits=bits)
+    if "in_box" not in result:
+        return dict(status=result["status"], recovery=result)
+    with ctx.workprec(bits):
+        local = _gains(segments, bits)[3]
+        lipschitz = (local*peak_mW/1000).upper()
+        if not lipschitz.is_finite():
+            return dict(status="unresolved_numerical", recovery=result)
+        step = None
+        if lipschitz > 0:
+            ns = int((arb(500000000)/lipschitz).lower().floor().unique_fmpz())
+            step = ns or None
+        return dict(status="unique_mild" if result["in_box"] else "unresolved",
+                    local_per_W_s=str(local), lipschitz_per_s=str(lipschitz),
+                    half_step_ns=step, recovery=result)
