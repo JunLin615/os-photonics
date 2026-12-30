@@ -999,3 +999,37 @@ the control order fixed. Check sensitivity across control orders too.
 只减去外侧方程残差的响应虽有改善，直接用低阶场也同样达到判据。
 不能据此认定体素混合有额外收益。新波长正二只有一项有效，负二两项
 原冻结也通过，未验证一般复杂几何、整体力矩或实物精度。
+
+### Index gradient of a real readout / 实读数的折射率导数
+
+For a vacuum sphere in voxeliter, supply index_gradient as one row
+per occupied site. Each row has ijk and gradient, a triple of complex
+pairs. For real objective J, specify g such that the variation is
+
+    δJ = Re Σ conj(g) · δP,    P = 4π moment_nm3.
+
+Use the laboratory frame and the same incident normalization as the
+solver. Check index_gradient.status before reading sites. For each
+site the linear prediction is d_real δRe(n) + d_imag δIm(n). This
+accounts for interaction changes at all sites. Any direct dependence
+of J on the index outside P must be differentiated separately.
+
+The moment equation is complex symmetric by reciprocity. Apply the
+same linear solver with incident vector conj(g). If E and A are
+the two material fields, the coefficient multiplying δn before taking
+the real part is 2 n V E·A, without further conjugation. The formula
+extends to zero contrast. Geometry, quadrature, wavelength, drive
+and discrete corrections remain fixed. A finite step still needs a
+new solve. A negative imaginary perturbation must respect passivity.
+
+用同一个求解器增加一次反向求解，即可得到所有格点的复折射率两分量
+导数。传入实验室坐标下对 4π 倍偶极矩的梯度，勿重复乘体积。只适用于
+固定网格、照明及校正选项，不能替代连续介质精度检验。运行
+`node tests/index_gradient.cjs` 和 `python benchmarks/index_gradient.py`。
+
+On the six synthetic [123] grids and models (#1110 comment 8230113712)
+the adjoint derivative agrees with both centered differences and the
+forward index series. At real perturbation radius 0.001 the adverse
+first-order pattern reverses the three corrected predictions after
+a full solve. None reverse at 0.0001. No conclusion about all
+admissible perturbations follows from testing one direction.
