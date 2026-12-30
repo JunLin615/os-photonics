@@ -41,3 +41,42 @@ def project(*, points_m, power_W, origin_m, lengths_m, conductivity_W_mK, modes,
         raise ArithmeticError("unresolved thermal modes")
     return dict(projection_K=temperatures, source_W=moments, eigenvalue_m2_inv=eigenvalues,
                 basis=basis)
+
+
+def match(*, points_m, power_W, centers_m, deposited_W, **box):
+    """Minimize fractional L1 redistribution on the positive support (SciPy).
+
+    Preserve power, centroid and the requested source moments. HiGHS
+    status 2 is numerical evidence only. No fallback power on failure.
+    """
+    from scipy.optimize import linprog
+
+    def matrix(points, power):
+        basis = project(points_m=points, power_W=power, **box)["basis"]
+        xyz = (np.asarray(points)-box["origin_m"])/box["lengths_m"]
+        return np.column_stack((np.ones(len(points)), xyz, basis)).T
+
+    original = matrix(points_m, power_W)
+    grid = matrix(centers_m, deposited_W)
+    total = np.sum(power_W, dtype=float)
+    p = np.asarray(deposited_W, float)
+    if not 0 < total < np.inf or not np.isclose(p.sum(), total, atol=0, rtol=1e-10):
+        raise ValueError("expected matching positive totals")
+    active = p > 0
+    base = p[active]/total
+    a = grid[:, active]
+    target = original@(np.asarray(power_W)/total)
+    fit = linprog(np.ones(2*len(base)), A_eq=np.hstack((a, -a)), b_eq=target-a@base,
+                  bounds=[(0, None)]*len(base)+[(0, b) for b in base],
+                  method="highs", options={"primal_feasibility_tolerance": 1e-10,
+                                          "dual_feasibility_tolerance": 1e-10})
+    if not fit.success:
+        return dict(status="infeasible_numeric" if fit.status == 2 else "unresolved")
+    plus, minus = np.split(fit.x, 2)
+    result = np.zeros_like(p)
+    result[active] = total*np.maximum(0, base+plus-minus)
+    residual = np.max(np.abs(grid@(result/total)-target))
+    if not residual <= 1e-9:
+        return dict(status="unresolved")
+    return dict(status="matched", power_W=result, residual=residual,
+                relative_l1=np.abs(result-p).sum()/total)

@@ -315,3 +315,30 @@ tests the implementation against its own discretization.
 相同总功率和质心不保证温升投影正确。映射误差先在连续热核下比较
 原体积分与格点功率，热离散误差再比较格点功率对应的连续解和离散解。
 两项相加可抵消。独立矩阵测试核对离散本征值，不代表连续温度精度。
+
+### Redistributing power on the same support
+
+With SciPy and read-only Physics, run
+`PYTHONPATH=$PHYSICS python examples/heat_transfer.py` after installation.
+In #7 comment 8229155256 the six projections above train a nonnegative
+minimum L1 redistribution preserving watts and centroid. The six extra
+modes 001, 020, 101, 011, 210 and 111 are held out. Each set has 46
+resolved observations of 48 per grid. Counts are mapping, thermal and
+combined passes at 1%, with the same continuous denominator.
+
+| Cells | Training baseline | Training matched | Held baseline | Held matched |
+|---|---|---|---|---|
+| 4 | 0 / 0 / 9 | infeasible | 0 / 0 / 12 | infeasible |
+| 8 | 9 / 8 / 39 | 46 / 8 / 8 | 0 / 0 / 17 | 11 / 2 / 0 |
+| 12 | 23 / 30 / 45 | 46 / 30 / 30 | 0 / 6 / 31 | 10 / 9 / 12 |
+
+HiGHS reports numerical infeasibility for all eight coarse grids.
+Both finer grids admit eight fits each. Maximum fractional L1 changes
+are 0.149 and 0.068 (rounded up). Optima may be nonunique, so held
+results describe the returned solutions. Physics matches the discrete
+formula on every resolved row.
+
+固定三线性映射的正功率支撑，保持总功率、质心与六个训练源矩。
+四格均为数值不可行，未给出严格空集证书。八格与十二格训练映射
+均达标，但原有误差抵消消失，合成温升通过数下降，八格留出甚至
+为零。留出结果与最优解的选择有关，尚无全体最优解的保证。
