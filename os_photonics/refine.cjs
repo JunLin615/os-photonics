@@ -173,5 +173,9 @@ function refine({stack,source,targets,scenarios=[],allowed_materials,
     source,memory,initial,training,holdout,quantized,stack:result,evaluations,trace,smoothing}
 }
 
-module.exports=input=>input.exchange===undefined?refine(input):
-  require('./exchange.cjs')(input,refine,compile)
+module.exports=input=>{
+  check((input.scenarios??[]).every(s=>s.material_relative===undefined),
+    'Use design for material_relative scenarios. Refinement assumes a common scale.')
+  return input.exchange===undefined?refine(input):
+    require('./exchange.cjs')(input,refine,compile)
+}

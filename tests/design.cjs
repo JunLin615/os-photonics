@@ -17,3 +17,24 @@ if (shifted.evaluated[1].process_compatible) throw Error("missed infeasible batc
 const blocked = solve({...input,targets:[{...input.targets[0],direction:"min",
   quantity:"R",limit:0.01}]});
 if (blocked.feasible.join()!=="D300") throw Error("wrong reflectance direction");
+
+const assert = require("node:assert/strict");
+assert.ok(!("products" in result));
+const exported = solve({...input,export_cases:true,targets:[{...input.targets[0],reduction:"worst"}],
+  scenarios:[{id:"shift",delta_nm:[60]}]});
+assert.equal(exported.products.length,3);
+assert.equal(exported.products[0].meets_limits,false);
+assert.deepEqual(exported.products.map(p=>JSON.parse(p.id)),
+  [["D150","nominal"],["D150","shift"],["D300","nominal"]]);
+const layer = input.candidates[0].stack.layers[0];
+const plate = {...input,export_cases:true,
+  candidates:[{id:"plate",stack:{substrate_n:1.5,substrate_thickness_nm:500000,coherence:0,
+    layers:[layer,{...layer,material_id:"L",n:1.45}],back_layers:[layer]}}],
+  allowed_materials:["H","L"],
+  scenarios:[{id:"run",relative:.1,material_relative:{H:-.1},delta_nm:[0,1,2]}]};
+const replay = solve(plate).products[1].stack;
+near(replay.layers[0].thickness_nm,148.5);
+near(replay.layers[1].thickness_nm,166);
+near(replay.back_layers[0].thickness_nm,150.5);
+assert.throws(()=>solve({...plate,scenarios:[{id:"bad",material_relative:{X:.1}}]}));
+assert.throws(()=>require("../os_photonics/refine.cjs")(plate),/material_relative/);
