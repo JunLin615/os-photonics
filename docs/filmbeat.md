@@ -199,3 +199,43 @@ rank and field checks. No directed rounding guarantee is made.
 约为 [3.739,3.943] 和 [4.924,5.210] aJ。再用消光系数
 [0.20,0.27] 只保留前者。直接线性插值折射率会漏掉第二支。
 验证以 501 个混合点重新计算复介电常数的平方根，检查两支和间隙。
+
+### Multiple free strengths / 多自由度材料范围
+
+```python
+import json
+from os_photonics.oscillator_hull import infer
+q = json.loads('{"case":{"task":"filmbeat","source":"synthetic","clock":"common","window_s":[0,3e-14],"substrate_n":1.52,"layers":[{"n":{"model":"lorentz","source":"synthetic","valid_nm":[500,700],"terms":[[0.0012,590,0.04],[0.00016,599,0.002],[0.00026,603,0.001],[0.00014,607,0.002],[0.001,620,0.04],[0.0003,605,0.006]]},"thickness_nm":120}],"lines":[{"wavelength_nm":600,"power_W":0.001,"phase_rad":0},{"wavelength_nm":606,"power_W":0.001,"phase_rad":0}]},"layer":0,"readings":[]}')
+print(infer(**q)["dissipated_J"])
+q["readings"] = [dict(source="synthetic", kind="synthetic", wavelength_nm=603,
+                      real=[.9795,.9815], imag=[.3071,.3091])]
+print(infer(**q)["dissipated_J"])
+```
+
+Pass the same JSON to `python -m os_photonics.oscillator_hull` on stdin.
+This optional Python analysis takes one filmbeat case without strength_path,
+one zero-based Lorentz layer, and hard boxes on **relative permittivity**.
+Supply real and/or imag for each supplemental observation. The drive
+permittivities remain exactly those of the specified model. All resonance
+centers, damping ratios, background and other layers remain fixed.
+
+Solve the linear drive constraints using rational arithmetic on decimal
+representations of parsed numbers. Add nonnegativity and both faces of
+each supplemental interval. Every oscillator contributes positively to
+the imaginary part, so the region is bounded. Enumerate sets of active
+constraints completing the rank, discard infeasible solutions and remove
+duplicate vertices. The fields remain fixed and dissipation is affine
+in strengths, so extrema occur at vertices. Recompute each vertex with
+the floating optical solver, recording the drive permittivity conversion
+error and change in external readings. The range is conditional on this
+model and numerical accuracy. It is not an interval proof of optical
+propagation. For replay, retain term order and remove zero-strength terms.
+
+At most six lines, ten terms, six follow-up readings, 1500 active sets
+and 128 vertices. Optical work also limits vertices × lines² × layers
+× (cells_per_layer+1) to 150000.
+
+合成六振子算例由四个独立约束留下两个自由度。五个顶点给出约
+5.407–7.583 aJ 的耗散范围。加入 603 nm 的复相对介电常数区间后，
+四个顶点给出约 6.464–6.531 aJ。补测已用于筛选，不能重复作为
+独立验证。区间不包括驱动谱线误差或未知共振中心的影响。

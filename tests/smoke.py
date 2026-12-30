@@ -1922,6 +1922,27 @@ def beat_controls():
             accepted = any(r["mix"][0]<=mix<=r["mix"][1] for r in test["regions"])
             assert accepted==(.992<=nk.real<=.994 and condition)
     print("Conditional heat",double,one)
+    from os_photonics.oscillator_hull import infer
+    hull = json.loads('{"case":{"task":"filmbeat","source":"synthetic","clock":"common","window_s":[0,3e-14],"substrate_n":1.52,"layers":[{"n":{"model":"lorentz","source":"synthetic","valid_nm":[500,700],"terms":[[0.0012,590,0.04],[0.00016,599,0.002],[0.00026,603,0.001],[0.00014,607,0.002],[0.001,620,0.04],[0.0003,605,0.006]]},"thickness_nm":120}],"lines":[{"wavelength_nm":600,"power_W":0.001,"phase_rad":0},{"wavelength_nm":606,"power_W":0.001,"phase_rad":0}]},"layer":0,"readings":[]}')
+    free = infer(**hull,run=run_case)
+    assert free["vertex_count"]==5 and free["dimension_before_readings"]==2
+    assert max(abs(x*1e18-y) for x,y in zip(free["dissipated_J"],[5.407018,7.583245]))<1e-5
+    row = dict(kind="synthetic",source="follow-up",wavelength_nm=603,
+               real=[.9795,.9815],imag=[.3071,.3091])
+    hull["readings"] = [row]
+    conditioned = json.loads(subprocess.check_output(
+        [sys.executable,"-m","os_photonics.oscillator_hull"],input=json.dumps(hull),text=True))
+    assert conditioned["vertex_count"]==4
+    assert max(abs(x*1e18-y) for x,y in zip(conditioned["dissipated_J"],[6.464129,6.530984]))<1e-5
+    terms6 = hull["case"]["layers"][0]["n"]["terms"]
+    for r in conditioned["vertices"]:
+        value = 1+sum(f/(1-(l/603)**2-1j*g*l/603) for f,(_,l,g)
+                      in zip(r["strengths"],terms6))
+        assert abs(abs(value.real-.9805)-.001)<1e-11
+        assert abs(abs(value.imag-.3081)-.001)<1e-11
+    bad = dict(hull,readings=[dict(row,imag=[-.1,-.01])])
+    assert infer(**bad,run=run_case)["status"]=="excluded"
+    print("Passive hull",free["dissipated_J"],conditioned["dissipated_J"])
     middle = [[(x+y)/2,l,g] for x,y,(_,l,g) in zip(a["strengths"],b["strengths"],terms)]
     family["layers"][0]["n"]["terms"] = middle
     del family["strength_path"]
