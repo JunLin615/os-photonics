@@ -894,3 +894,36 @@ same rate after shutoff. Compare 256 and 512 terms.
 解析值约 0.20061 和 0.20995 K，15 ns 时两者顺序反转。只区分
 这两个设定的来源。热网格加密没有验证光学离散、材料数据、纳米
 尺度傅里叶传热或传感器带宽。未采用实测数据。
+
+### Finite thermal exposures / 有限时间温度读数
+
+The same script exercises `python -m os_photonics.thermal_gates`
+and `os_photonics.thermal_gates.bound(**request)`. Use the script's
+settings and a profile's power_W in W per slab, indexed from the bath.
+All slabs have the same thickness d_m and cross-section area_m2.
+The sensor averages the final slab. Two rectangular windows_s in
+seconds can straddle switch-off. Offset is added to both intervals.
+Gain is a common positive scale on temperature rise. Independent
+residual errors are bounded by error_K after baseline subtraction.
+
+Average each temporal exponential exactly, splitting at switching
+times. The tail after N modes is bounded by
+
+    8 P H³ / (3 π⁴ A k d² N³),
+
+since each slab projection is at most 2/(bd) in magnitude, each
+temporal factor lies in [0,1], and the sum of (j+1/2)⁻⁴ for j≥N
+is bounded by the integral of x⁻⁴ from N by convexity. For each clock
+subinterval bound the average change per mode by half the interval
+width divided by gate duration, using the difference of its endpoint
+values. Sum with absolute modal coefficients. Form early/late ratios
+inside each clock panel after dividing out gain and inflating errors
+by the reciprocal minimum gain. Null ratio indicates insufficient
+positivity. These are numerical enclosures without directed rounding.
+
+合成窗口为 3–5、13–17 ns，共同增益 ±5%，每个读数误差限 0.2 mK。
+时钟偏移 ±50 ps 时，各窗口单独的区间均有重叠，联合比值区分两种
+指定分布。允许 ±200 ps 时，第二种分布取 −192.601 ps、增益
+1.000214，即可在给定误差内匹配第一种分布的标称两次读数。
+此歧义允许两种解释对应不同的未知时钟和增益。不能外推到已知
+同一时钟的配对实验。脚本用均匀加热的稳态抛物线作独立检查。

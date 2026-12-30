@@ -85,3 +85,38 @@ for key in ("series_K","network_K"):
     a,b = [r[key] if key=="series_K" else r[key][-1] for r in profiles]
     assert b[3]-a[3]>.008 and b[5]-a[5]<0
 print(json.dumps(dict(times_s=times,depth_m=depth[1],profiles=profiles)))
+
+# Two shutter averages over the same heating and cooling cycle.
+from os_photonics.thermal_gates import bound
+import subprocess
+import sys
+
+settings = dict(source="synthetic top slab mean",d_m=d,area_m2=area,k_W_mK=k,
+                capacity_J_m3K=capacity,stop_s=stop,windows_s=[[3e-9,5e-9],[13e-9,17e-9]],
+                offset_s=[-50e-12,50e-12],gain=[.95,1.05],error_K=.0002)
+requests = [dict(settings,power_W=r["power_W"]) for r in profiles]
+first,second = [json.loads(subprocess.check_output(
+    [sys.executable,"-m","os_photonics.thermal_gates"],input=json.dumps(q),text=True))
+    for q in requests]
+for a,b in zip(first["readings_K"],second["readings_K"]):
+    assert max(a[0],b[0]) < min(a[1],b[1])
+assert first["ratio"][1]<second["ratio"][0]
+
+# Explicit ambiguity at wider clock uncertainty. Even the full outer
+# ranges of these two fixed-clock predictions fit one common reading
+# per gate within the stated additive error.
+def fixed(q,t,g):
+    return bound(**dict(q,offset_s=[t,t],panels=1,gain=[g,g],error_K=0.))
+
+nominal = fixed(requests[0],0.,1.)
+mimic = fixed(requests[1],-192.601e-12,1.000214)
+for a,b in zip(nominal["readings_K"],mimic["readings_K"]):
+    assert max(a[1],b[1])-min(a[0],b[0]) < 2*settings["error_K"]
+# Long-on limit for a uniform last sensor slab: temperature at top
+# face less the parabolic drop averaged over the final slab.
+uniform = bound(**dict(requests[0],power_W=[power]*9,windows_s=[[1.,2.],[3.,4.]],
+                      stop_s=5.,offset_s=[0.,0.],gain=[1.,1.],error_K=0.,panels=1))
+limit = power/(area*d)*(height**2/2-d**2/6)/k
+for lo,hi in uniform["readings_K"]:
+    assert lo<limit<hi
+print(json.dumps(dict(gates=[first,second],nominal=nominal,mimic=mimic)))
