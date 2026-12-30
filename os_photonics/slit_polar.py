@@ -19,7 +19,12 @@ def _moment(j,k):
     return sum(integral(j+s*k+t) for s in (-1,1) for t in (-1,1))/4
 
 
-def infer(*,source,wavelength_nm,irradiance_W_m2,counter,half_deg,readings,
+def infer(**case):
+    """Condition on a uniform cosine-series tail and absolute complex calibration."""
+    return _infer(None,**case)
+
+
+def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,readings,
           amplitude_tail,margin_N,gain_radius=0.,counter_radius=0.):
     """Condition on a uniform cosine-series tail and absolute complex calibration."""
     if not isinstance(source,str) or not source.strip():
@@ -45,6 +50,7 @@ def infer(*,source,wavelength_nm,irradiance_W_m2,counter,half_deg,readings,
     extinction = 0j
     recoil = linear = quadratic = cross = beam = 0.
     tail = 4*(1+abs(z))*amplitude_tail
+    combined = None
     for channel in ("S1","S2"):
         data = [r[channel] for r in readings]
         if any(set(d)!={"center","radius"} or _real(d["radius"])<0 for d in data):
@@ -62,11 +68,21 @@ def infer(*,source,wavelength_nm,irradiance_W_m2,counter,half_deg,readings,
             beam = 4*counter_radius*(growth*abs(back)+sum(dc)+amplitude_tail)
         recoil += sum(w*v for w,v in zip(q,c)).real
         # Preserve signed extinction/recoil cancellation for each observation.
-        linear += fsum(e[i]*abs(sum((p[j]-2*q[j])*D[j][i] for j in modes)) for i in modes)
+        slopes = [sum((p[j]-2*q[j])*D[j][i] for j in modes) for i in modes]
+        linear += fsum(e[i]*abs(slopes[i]) for i in modes)
+        if shared is not None:
+            for i,w in enumerate(slopes):
+                step = shared[channel][i].scale(w)
+                step.rem += abs(w)*amplitude_tail
+                combined = step if combined is None else combined+step
         cross += 2*gain_radius*fsum(e[i]*abs(sum(q[j]*D[j][i] for j in modes)) for i in modes)
         quadratic += fsum(dc[i]*abs(M[i][j])*dc[j] for i in modes for j in modes)
         # Integral |mu| dmu = 1. Charge the omitted field again at output.
         tail += amplitude_tail*(2*(growth*sum(map(abs,c))+sum(dc))+amplitude_tail)
+    if combined is not None:
+        # Shared term is a perturbation of the input field in detector
+        # units. Growth also bounds its product with the common gain.
+        linear = min(linear,growth*combined.radius())
     cost = dict(linear=scale*linear,quadratic=scale*quadratic,tail=scale*tail,numerical=margin_N)
     if gain_radius:
         cost["gain_cross"] = scale*cross
