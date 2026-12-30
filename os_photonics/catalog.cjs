@@ -786,6 +786,11 @@ module.exports = {
     "description": "Vector mode launch / 全矢量模激励",
     "guide": "docs/vectorlaunch.md"
   },
+  "portplane": {
+    "group": "Modes and ports / 模式与端口",
+    "description": "Two-port reference-plane recovery / 双端口参考面位置辨识",
+    "guide": "docs/portplane.md"
+  },
   "portgauge": {
     "group": "Modes and ports / 模式与端口",
     "description": "Port phase consistency / 端口相位一致性",

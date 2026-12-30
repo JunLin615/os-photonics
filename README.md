@@ -361,6 +361,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [guidegdd](docs/guidegdd.md) · Guided channel delay and dispersion / 导波通道延迟与色散
 - [fibertol](docs/fibertol.md) · Fiber alignment tolerances / 光纤对准容差
 - [guideheat](docs/guideheat.md) · Dissipative guide sections / 有损波导段焦耳热
+- [portplane](docs/portplane.md) · Two-port reference-plane recovery / 双端口参考面位置辨识
 - [portgauge](docs/portgauge.md) · Port phase consistency / 端口相位一致性
 - [porttrack](docs/porttrack.md) · Mode assignment under complex field uncertainty / 复场误差下的端口追踪
 - [vectortrack](docs/vectortrack.md) · Vector mode subspaces and group index / 矢量模子空间与群折射率

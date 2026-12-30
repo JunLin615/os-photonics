@@ -1594,6 +1594,43 @@ control = run_case(grid_heat)["result"]["volume"]
 assert max(abs(a-b) for a,b in zip(control["power_W"],reverse["power_W"]))<3e-10
 print("Integrated interference W",stripe["total_W"],min(x),max(x))
 
+
+
+def receiver_controls():
+    device = dict(wavelength_nm=600, period_nm=595, layers=[
+        dict(indices=[[2, 1], [1, 1]], thickness_nm=70),
+        dict(indices=[[1, 2], [1, 1]], thickness_nm=70, shift_x_nm=60)])
+    rear = dict(side="rear", m=0, n=0, polarization="s")
+    inputs = [dict(rear, side=s, power_W=0.0005) for s in ("front", "rear")]
+    select = dict(metric="pair_power", outputs=[rear], tolerance=0.005,
+                  pair=dict(inputs=inputs, coherence=[0, 0.6], radius=0.4),
+                  drift=dict(half_span_nm=[80, 20], panels=1, atol_W=1e-7))
+    request = dict(task="crossedgap", source="synthetic", device=device,
+                   gap_nm=50, atol=0.001, select=select)
+    s = run_case(request)["result"]["selection"]
+    d = s["drift"]
+
+    assert abs(d["mean"]["nominal_W"]-377.157e-6)<1e-9
+    assert d["frozen"]["worst_W"]>25e-6 and d["std_W"]>35e-6
+    print("Continuous grating drift",d["mean"]["nominal_W"],d["std_W"],d["frozen"]["worst_W"])
+
+    import cmath, math
+
+
+    ey = [cmath.exp(2j * math.pi * j / 5) - 0.8 for j in range(5)]
+    case = dict(task="waves", wavelength_nm=600, dx_nm=150, dy_nm=200, z_nm=0,
+                ex=[[[0, 0]] * 5], ey=[[[e.real, e.imag] for e in ey]],
+                vector_flux=dict(field_unit_v_m=1,
+                                 rectangle_nm=dict(center=[0, 0], size=[60, 200])))
+    case["vector_flux"]["box_depth_nm"] = 300
+    flux = run_case(case)["result"]["vector_flux"]
+
+    box = flux["box"]
+    assert max(map(abs,box["closure_w"]))<1e-30
+    assert box["outward_w"]["zmin"][0]>0 and box["outward_w"]["zmax"][0]>0
+    print("Backflow box W",box["net_w"],box["closure_w"])
+
+receiver_controls()
 _worker_scope.close()
 
 from os_photonics.cubepolar import build, replay
@@ -2145,6 +2182,12 @@ leak = frozen["fan"]["received"]["energy_J_m"]/frozen["incident"]["energy_J_m"]
 assert abs(leak-.03556647680363)<1e-12
 print("Frozen angle leakage",leak)
 
+
+plane = by_name["portplane"]
+assert len(plane["fit"]["regions"])==2
+remaining, = plane["validated"]["regions"]
+assert max(abs(a-b) for a,b in zip(remaining["witness_nm"],[-200,1100]))<1e-5
+print("Port positions nm",remaining["witness_nm"])
 
 gauge = by_name["portgauge"]
 assert gauge["status"]=="compatible" and gauge["max_residual"]<1e-12
