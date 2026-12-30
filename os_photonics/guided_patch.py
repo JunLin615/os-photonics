@@ -66,7 +66,7 @@ def _tail(size, pump, probe, orders, mu, axial, inertia, heat_scale, force_scale
 
 def guided_patch(*, size_m, pump_m, probe_m=None, sample_xy_m=None, heat_W, force_N, conductivity_W_mK,
                  capacity_J_m3K, E_Pa, nu, alpha_per_K, density_kg_m3, mass_per_s,
-                 frequency_Hz, orders, tail=False):
+                 frequency_Hz, orders, tail=False, thermal_cap=None):
     """Return complex reflected heat, force and joint paths (m), exp(+i Omega t).
 
     Use [[x0,x1],[y0,y1]] rectangles on the z=0 face, normalized total
@@ -79,6 +79,8 @@ def guided_patch(*, size_m, pump_m, probe_m=None, sample_xy_m=None, heat_W, forc
     For a rectangular average, tail=True adds tail_m, a componentwise
     absolute truncation estimate or None if decay cannot be established.
     This excludes floating-point, geometry and model errors.
+    thermal_cap adds a conducting coating above the support, including
+    thermal storage and contact resistance but no mechanical loading.
     """
     import numpy as np
 
@@ -142,13 +144,29 @@ def guided_patch(*, size_m, pump_m, probe_m=None, sample_xy_m=None, heat_W, forc
     scale = 2*h/(x*y)
     heat_scale = -scale*alpha_per_K*(1+nu)/(1-nu)*heat_W*h/conductivity_W_mK
     force_scale = scale*force_N/axial
+    temperatures = {}
+    if thermal_cap is not None:
+        from .guided_cap import cap_response
+
+        if tail or not isinstance(thermal_cap, dict) or set(thermal_cap) != {
+                "thickness_m", "conductivity_W_mK", "capacity_J_m3K", "contact_m2K_W"}:
+            raise ValueError("supply a homogeneous thermal cap without a bare-support tail request")
+        cap = cap_response(support_argument=a, support_resistance=h/conductivity_W_mK,
+                           lateral_per_m2=k2, omega=omega, **thermal_cap)
+        thermal *= cap["flux_ratio"]
+        for key, name in (("mean_m2K_W", "coating_mean_K"), ("top_m2K_W", "coating_top_K"),
+                          ("support_m2K_W", "support_front_K")):
+            temp = (heat_W/(x*y))*evaluate(cap[key])
+            if not np.isfinite(temp).all():
+                raise ValueError("nonfinite coating temperature")
+            temperatures[name] = temp.tolist() if probe_m is None else complex(temp)
     heat = heat_scale*evaluate(thermal)
     force = force_scale*evaluate(compliance)
     if not np.isfinite([heat, force, heat+force]).all():
         raise ValueError("nonfinite guided response")
     if probe_m is None:
-        return dict(heat=heat.tolist(), force=force.tolist(), joint=(heat+force).tolist())
-    result = dict(heat=complex(heat), force=complex(force), joint=complex(heat+force))
+        return dict(heat=heat.tolist(), force=force.tolist(), joint=(heat+force).tolist(), **temperatures)
+    result = dict(heat=complex(heat), force=complex(force), joint=complex(heat+force), **temperatures)
     if tail:
         result["tail_m"] = _tail(size_m, pump_m, probe_m, orders, mu, axial,
                                  density_kg_m3*omega**2, heat_scale, force_scale)
