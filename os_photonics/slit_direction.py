@@ -1,0 +1,115 @@
+"""Conditional axial force intervals of a uniform sphere under slit observations."""
+import json
+import sys
+from math import pi, sqrt, isfinite
+from .complex_gain import _real, _pair
+from .slit_family import bound, _coefficients, _field
+
+
+def _force(report,wave,z,irradiance):
+    """Write F = center + radius*x + Re(index*u) + remainder in SI."""
+    entries = {}
+    derivative = {}
+    scatter = quadratic = recoil = 0.
+    for term in report["terms"]:
+        l = term["l"]
+        h = (2*l+1)/2
+        for j,key in enumerate(("a","b")):
+            phase = (-1)**(l+1+j)
+            drive = 1+phase*z
+            f = term[key]
+            c,r,d = (complex(*f[name]) for name in ("center","radius","index"))
+            width = abs(r)+abs(d)+f["error"]
+            entries[l,j] = (c,r,d,width,f["error"],drive)
+            # Signed extinction at the two incident directions.
+            derivative[l,j] = h*(1-abs(z)**2+phase*(z-z.conjugate()))
+            scatter += h*(abs(drive)*(abs(c)+width))**2
+    extinction = sum(v*entries[key][0] for key,v in derivative.items()).real
+    for (l,j),(c,_,_,width,_,drive) in entries.items():
+        partners = [((l+1,j),l*(l+2)/(l+1))]
+        if j==0:
+            partners.append(((l,1),(2*l+1)/(l*(l+1))))
+        for key,factor in partners:
+            if key not in entries:
+                continue
+            b,_,_,span,_,other = entries[key]
+            w = factor*drive*other.conjugate()
+            recoil += (w*c*b.conjugate()).real
+            derivative[l,j] -= w*b.conjugate()
+            derivative[key] -= w.conjugate()*c.conjugate()
+            quadratic += abs(w)*width*span
+    r = d = 0j
+    defect = 0.
+    for key,v in derivative.items():
+        _,x,u,_,error,_ = entries[key]
+        r += v*x
+        d += v*u
+        defect += abs(v)*error
+    # Normalized angular power of the omitted terms is at most tail².
+    tail = (1+abs(z))*report["amplitude_tail"]
+    omitted = tail*(1+abs(z)+2*sqrt(scatter)+tail)
+    factor = wave**2/pi*irradiance*1e-18/299792458
+    return ((extinction-recoil)*factor,r.real*factor,d*factor,
+            dict(coefficient_N=defect*factor,quadratic_N=quadratic*factor,tail_N=omitted*factor))
+
+
+def _upper(center,r,d,b,p,q,e):
+    # For any lambda >= 0, add lambda*(p*x+Re(q*u)-b) to the objective.
+    # Every iterate is a valid bound even if the minimizer is missed.
+    def evaluate(lam):
+        return center+abs(r+lam*p)+abs(d+lam*q)-lam*b+e
+    left = 0.
+    if not abs(p)+abs(q):
+        return evaluate(0),0.
+    right = 2*(abs(r)+abs(d))/(abs(p)+abs(q))
+    for _ in range(8):
+        if evaluate(right)>=evaluate(right/2):
+            break
+        right *= 2
+    for _ in range(64):
+        a = (2*left+right)/3
+        c = (left+2*right)/3
+        if evaluate(a)<=evaluate(c):
+            right = c
+        else:
+            left = a
+    return min((evaluate(x),x) for x in (0.,left,right))
+
+
+def interval(*, study, counter, irradiance_W_m2):
+    """Study uses slit_family weights. The result does not imply feasibility."""
+    z = complex(*_pair(counter))
+    if _real(irradiance_W_m2)<=0:
+        raise ValueError("expected positive forward irradiance")
+    projection = bound(**study)
+    if "lower" not in projection:
+        return dict(status="unresolved",reason="coefficient_range")
+    if projection["status"]=="excluded":
+        return dict(status="excluded",projection=projection)
+    report = _coefficients(**{k:study[k] for k in ("wavelength_nm","radius_nm","n",
+                                                  "max_order","radius_error_nm","index_radius")})
+    c,r,d,expenses = _force(report,study["wavelength_nm"],z,irradiance_W_m2)
+    e = sum(expenses.values())
+    p = q = 0j
+    norm = sum(abs(complex(*row["weight"])) for row in study["readings"])
+    for row in study["readings"]:
+        w = complex(*row["weight"])/norm
+        _,x,u,*_ = _field(report,complex(*row["counter"]),row["angle_deg"],
+                           int(row["channel"]=="S2"),study["slit_half_deg"],0,0)
+        p += w*x
+        q += w*u
+    cost = projection["cost"]
+    b = projection["projection"]-study["error"]-study["margin"]
+    b -= sum(v for k,v in cost.items() if k not in ("radius","index"))
+    hi,m = _upper(c,r,d,b,p.real,q,e)
+    neg,n = _upper(-c,-r,-d,b,p.real,q,e)
+    if not all(map(isfinite,(neg,hi,m,n))) or -neg>hi:
+        return dict(status="unresolved",reason="invalid interval")
+    span = abs(r)+abs(d)+e
+    return dict(status="bounded",source=study["source"],center_N=c,remainder=expenses,
+                prior_N=[c-span,c+span],conditional_N=[-neg,hi],multipliers_N=[n,m],
+                sign="positive" if neg<0 else "negative" if hi<0 else "unresolved")
+
+
+if __name__=="__main__":
+    json.dump(interval(**json.load(sys.stdin)),sys.stdout,allow_nan=False)
