@@ -7,7 +7,7 @@ from fractions import Fraction
 from .analyzer_state import _ZERO
 from .count_limits import _mean_interval
 from .port_counts import _group, _gain_box, _feasibility, _samples
-from .port_state import _form, _number, _observation_cuts, _optimize
+from .port_state import _form, _number, _observation_cuts, _optimize, _outward
 
 
 def _data(group, threshold):
@@ -49,8 +49,46 @@ def _test(data, lo, hi, planes):
     return separate, _feasibility(tests, planes)
 
 
+def _window(data):
+    """Exact eta projection of all state-independent exposures.
+
+    After eliminating each group's calibration variables, intersect
+    separating half-lines until both endpoints satisfy every group.
+    """
+    lo, hi = Fraction(-1), Fraction(1)
+    for _, intervals, forms, slopes, drift in data:
+        ids = [i for i, (_, u, _) in enumerate(forms) if u == _ZERO]
+        if len(ids) == 2:
+            continue
+
+        def affine(i, sign):
+            # (a ± e)(1+c eta) is affine because a is constant.
+            a, _, e = forms[i]
+            value = a+sign*e
+            return value, (value*slopes[i], *_ZERO[1:]), Fraction(0)
+
+        cuts = []
+        test = _group([intervals[i] for i in ids], [affine(i, 1) for i in ids], cuts,
+                      None if drift is None else [drift[i] for i in ids],
+                      [affine(i, -1) for i in ids])
+        while True:
+            for (c, _, _), b in cuts:
+                if c > 0:
+                    hi = min(hi, b/c)
+                elif c < 0:
+                    lo = max(lo, b/c)
+                elif b < 0:
+                    return None
+            if lo > hi:
+                return None
+            cuts = [cut for eta in (lo, hi) if (cut := test((eta, *_ZERO[1:]))) is not None]
+            if not cuts:
+                break
+    return lo, hi
+
+
 def infer(*, source, kind, groups, objective, alpha, stationary, equal_duration,
-          linear_poisson, unsaturated, observations=(), segments=16, steps=48, endpoints=False):
+          linear_poisson, unsaturated, observations=(), segments=16, steps=48, endpoints=False, calibrate=False):
     """One normalized port state and eta across all exposure groups.
 
     Each group has independent gain, dark and xi. Signal prediction in
@@ -60,7 +98,7 @@ def infer(*, source, kind, groups, objective, alpha, stationary, equal_duration,
     """
     if (not isinstance(source, str) or not source.strip() or kind not in ("synthetic", "measured")
             or not all(flag is True for flag in (stationary, equal_duration, linear_poisson, unsaturated))
-            or type(endpoints) is not bool or not 1e-12 <= alpha < 1 or type(segments) is not int or segments < 1
+            or type(calibrate) is not bool or type(endpoints) is not bool or not 1e-12 <= alpha < 1 or type(segments) is not int or segments < 1
             or type(steps) is not int or steps < 1 or not isinstance(groups, list) or not groups
             or any(not isinstance(g["signals"], list) or not g["signals"] for g in groups)):
         raise ValueError("declare stable counting conditions, risk, positive budgets and signal groups")
@@ -76,6 +114,13 @@ def infer(*, source, kind, groups, objective, alpha, stationary, equal_duration,
     if any(m[1][0] <= m[0][1] for m in means):
         return dict(report, status="unresolved", reason="unit and dark intervals overlap")
 
+    left, right = Fraction(-1), Fraction(1)
+    if calibrate:
+        window = _window(data)
+        if window is None:
+            return dict(report, status="incompatible", calibration_window=None, active=[])
+        left, right = window
+        report["calibration_window"] = [_outward(left, -1), _outward(right, 1)]
     active, checks, inner = [], [], []
     knots = {}
 
@@ -85,9 +130,9 @@ def infer(*, source, kind, groups, objective, alpha, stationary, equal_duration,
         if sample([]) is not None:
             target.append((i, eta, constraints, test, sample))
 
-    for i in range(segments):
-        lo = Fraction(2*i, segments)-1
-        hi = Fraction(2*(i+1), segments)-1
+    for i in range(segments if left < right else 1):
+        lo = left+(right-left)*i/segments
+        hi = left+(right-left)*(i+1)/segments
         _, check = _test(data, lo, hi, cuts.copy())
         if check([]) is None:
             continue

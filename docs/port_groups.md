@@ -106,3 +106,31 @@ calculation still uses floating point.
 计数区间先按浮点数计算，随后将约束化成整数，投影中保留公共分母。
 近切面、平行面和仿射极值并列均与原有理数实现逐项比较。加速只涉及
 求解过程，不扩大可行域或补齐未观测数据。
+
+### Independent gain window / 独立标定确定增益范围
+
+Set `calibrate=true` to project the dark, unit and all state-independent
+frames (three zero state coefficients) onto η before partitioning.
+For a constant response a with allowance e, both (a±e)(1+cη) are
+affine. Eliminate gain, dark and drift and intersect the resulting
+half-lines until both interval endpoints satisfy each group's
+constant rows. The projected interval is exact for this subset given
+the rationalized count bounds. calibration_window reports its endpoints
+rounded outward, or null on exclusion. A singleton uses segment zero.
+Without constant signals the interval stays [−1,1]. All exposures
+still enter the joint fit. Sampling the narrowed range can still miss
+solutions constrained by the remaining state-dependent frames.
+
+Run `OPENBLAS_NUM_THREADS=1 python benchmarks/gain_window.py`.
+With synthetic η=−.731 off the uniform grid, both 16-segment approaches
+cover all 24 heat inputs and reject all 24 reversed calibrations.
+The full range finds witnesses in 15 midpoint and 16 combined searches.
+The projected window gives 24 each. Its largest combined gap is
+0.00391 nW, while the largest outer width is 0.2890 nW. All 24 widths
+decrease in this test. Refining a different partition is not necessarily
+monotone for other data.
+
+用 calibrate=true 时，先将常量行的响应误差、独立增益与暗场共同
+消元，再在可行的 η 窗口内均分。窗口只约束标定行，全部帧仍须联合
+验证。合成真值偏离均匀格点时，中点与端点并集的可行证据从 16/24
+增至 24/24，反号标定的 24 例仍全部排除。未找到见证不等于判空。

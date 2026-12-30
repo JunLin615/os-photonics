@@ -59,3 +59,18 @@ assert json.loads(data) == request
 actual = json.loads(subprocess.check_output(cmd[:-1]+["os_photonics.port_groups"], input=data))
 assert actual == json.loads(json.dumps(infer(**request)))
 assert actual["samples"]["status"] == "witnessed"
+
+# F=(signal-dark)/(unit-dark) lies in [(.5-e)(1+c*eta),(.5+e)(1+c*eta)].
+for c in (-.3, .3):
+    g = group(10**10, 250, .5*(1+.132*c), c, constant)
+    out = infer(**base, groups=[g], calibrate=True)
+    (d, u, s), = out["mean_intervals"]
+    f0 = (s[0]-d[1])/(u[1]-d[1])
+    f1 = (s[1]-d[0])/(u[0]-d[0])
+    endpoints = sorted([(f0/.501-1)/c, (f1/.499-1)/c])
+    assert max(abs(x-y) for x, y in zip(endpoints, out["calibration_window"])) < 1e-14
+    assert out["midpoints"]["status"] == "witnessed"
+    g["signals"][0]["drift"] = .002
+    wide = infer(**base, groups=[g], calibrate=True)
+    assert wide["calibration_window"][0] < endpoints[0] < endpoints[1] < wide["calibration_window"][1]
+assert infer(**base, groups=groups, calibrate=True)["calibration_window"] == [-1., 1.]
