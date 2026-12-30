@@ -331,9 +331,57 @@ function readout(spec,channels,planes,S,incident,c,links,bounds,T,inverse,inside
   const estimate=c?powerEstimator(c):null;
   const conj=([x,y])=>[x,-y];
   const [u,v]=mode;
-  function project(weights) {
-    const combine=M=>M[ids[0]].map((x,j)=>add(mul(weights[0],x),mul(weights[1],M[ids[1]][j])));
-    const row=combine(S);
+  const calibration=spec.phase_calibration;
+  if (calibration!==undefined&&(!named(calibration?.source)||
+      !vector(calibration.offset_rad,2,x=>Number.isFinite(x)&&Math.abs(x)<=1e6)||
+      calibration.offset_rad[0]>calibration.offset_rad[1]))
+    throw new TypeError('supply a calibration source and ordered unwrapped phase offsets in radians');
+
+  // Extremize |A + exp(-i delta) B|² or its expectation. Both
+  // complementary outputs have this form up to an overall phase.
+  function candidates(cross) {
+    const [lo,hi]=calibration.offset_rad;
+    const points=[lo,hi];
+    const tau=2*Math.PI,phi=Math.atan2(cross[1],cross[0]);
+    for (const a of [phi,phi+Math.PI]) {
+      const d=a+tau*Math.ceil((lo-a)/tau);
+      if (d>=lo&&d<=hi) points.push(d);
+    }
+    return points;
+  }
+  const shifted=(a,b,d)=>add(a,mul([Math.cos(d),-Math.sin(d)],b));
+  const peak=(a,b)=>Math.max(...candidates(mul(conj(a),b)).map(d=>abs(shifted(a,b,d))));
+  function sweep(a,b) {
+    const cross=c?apply([b],apply(c.C_W_m,a.map(conj)))[0]:
+      mul(conj(apply([a],incident)[0]),apply([b],incident)[0]);
+    const values=candidates(cross).map(d=>{
+      const row=a.map((x,i)=>shifted(x,b[i],d));
+      const value=c?estimate(row.map(x=>row.map(y=>mul(conj(x),y)))).value_W_m:
+        power(apply([row],incident));
+      return {offset_rad:d,value_W_m:Math.max(0,value)};
+    });
+    values.sort((x,y)=>x.value_W_m-y.value_W_m);
+    const ends=[values[0],values.at(-1)];
+    // Entrywise hard bounds on the input moment. Maxima for separate
+    // entries need not occur at a common calibration offset.
+    let radius=0;
+    if (c) {
+      const h=a.map((x,i)=>peak(x,b[i]));
+      h.forEach((x,i)=>h.forEach((y,j)=>{radius+=x*y*c.absolute_error_W_m[i][j];}));
+    }
+    // A periodic null evaluated at 2*pi can leave a tiny nonzero
+    // residual. Pad relative to the pre-interference power scale.
+    const scale=a.reduce((s,x,i)=>s+(abs(x)+abs(b[i]))*
+      (c?Math.sqrt(c.C_W_m[i][i][0]+c.absolute_error_W_m[i][i]):abs(incident[i])),0);
+    const padding=64*Number.EPSILON*(1+Math.max(...calibration.offset_rad.map(Math.abs)))*scale**2;
+    const range=[Math.max(0,ends[0].value_W_m-radius-padding),ends[1].value_W_m+radius+padding];
+    if (!range.every(Number.isFinite)) throw new RangeError('unresolved phase sweep');
+    return {nominal_phase_extrema:ends,input_error_W_m:radius,roundoff_padding_W_m:padding,range};
+  }
+  function project(weights,vary=false) {
+    const scaled=(M,k)=>M[ids[k]].map(x=>mul(weights[k],x));
+    const a=scaled(S,0),b=scaled(S,1);
+    const row=a.map((x,i)=>add(x,b[i]));
     let nominal;
     if (c) {
       nominal=estimate(row.map(x=>row.map(y=>mul(conj(x),y))));
@@ -344,25 +392,44 @@ function readout(spec,channels,planes,S,incident,c,links,bounds,T,inverse,inside
       nominal={amplitude,value_W_m,range_W_m:[value_W_m,value_W_m]};
     }
     const result={response:row,nominal};
+    let interval=nominal.range_W_m;
+    if (vary) {
+      const {range,...extrema}=sweep(a,b);
+      Object.assign(result,extrema);
+      interval=range;
+    }
     if (bounds&&bounds.status!=='bounded') return {...result,status:'unresolved',range_W_m:null};
     let error=0;
     if (bounds) {
-      const projection=combine(outside.map(i=>T[i]));
+      const rows=outside.map(i=>T[i]);
+      const x=scaled(rows,0),y=scaled(rows,1);
       const outgoing=bounds.power_ranges.internal;
       for (let j=0;j<inside.length;j++) {
         const link=links[Math.floor(j/2)];
         if (!link.through_table) continue;
-        const z=inside.reduce((s,k,l)=>add(s,mul(projection[k],inverse[l][j])),zero);
-        error+=abs(z)*link.interpolation.radius*Math.sqrt(outgoing[j^1].outgoing_W_m[1]);
+        const transfer=r=>inside.reduce((s,k,l)=>add(s,mul(r[k],inverse[l][j])),zero);
+        const p=transfer(x),q=transfer(y);
+        const gain=vary?peak(p,q):abs(add(p,q));
+        error+=gain*link.interpolation.radius*Math.sqrt(outgoing[j^1].outgoing_W_m[1]);
       }
     }
-    const [lo,hi]=nominal.range_W_m.map(p=>Math.sqrt(Math.max(0,p)));
+    const [lo,hi]=interval.map(p=>Math.sqrt(Math.max(0,p)));
     const range_W_m=[Math.max(0,lo-error)**2,(hi+error)**2];
     if (!range_W_m.every(Number.isFinite)) throw new RangeError('unresolved readout bound');
     return {...result,status:'bounded',link_amplitude_error_sqrt_W_m:error,range_W_m};
   }
-  return {evidence:spec,selected:project([conj(u),conj(v)]),
-    rejected:project([[-v[0],-v[1]],u])};
+  const selected=project([conj(u),conj(v)],!!calibration);
+  const rejected=project([[-v[0],-v[1]],u],!!calibration);
+  const result={evidence:spec,selected,rejected};
+  if (!calibration) return result;
+  const one=[1,0],x=project([one,zero]),y=project([zero,one]);
+  const pairValue=x.nominal.value_W_m+y.nominal.value_W_m;
+  const pairRange=x.range_W_m?x.range_W_m.map((p,i)=>p+y.range_W_m[i]):null;
+  if (!Number.isFinite(pairValue)||pairRange?.some(p=>!Number.isFinite(p)))
+    throw new RangeError('unresolved analyzer total');
+  result.pair_power={value_W_m:pairValue,range_W_m:pairRange};
+  result.balance_error_W_m=selected.nominal.value_W_m+rejected.nominal.value_W_m-pairValue;
+  return result;
 }
 
 module.exports = function circuit(input) {
