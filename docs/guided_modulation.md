@@ -3957,3 +3957,39 @@ uniform error, global stability or measured result follows.
 主率约 +3520191/s，与细网格差 0.449%。两法均用指数中点时间步，
 仍保留原空间加密差 1.41%、谐波截断失败和频移缺失。不能据此
 推断真实材料增长、越温状态或全局稳定。
+
+### Growth during part of a period / 周期内的瞬态放大
+
+[Protocol](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8231898883).
+Run `python -I examples/guided_transient.py` and
+`python -I tests/guided_transient.py` on the same installation.
+`guided_transient.transient` takes the Galerkin settings with
+`divisions` in place of start phase. Divide the time steps equally
+into that many blocks. Each row of `gains` starts at the beginning
+of a block. Its columns give the largest singular value after one
+through all blocks, wrapping to the next period when needed.
+The norm is the square root of the capacity integral of squared
+temperature perturbation. `witness` gives a unit vector and its
+image at the largest sampled gain, in the transformed coordinates.
+For the generator A at each midpoint, `log_norm_per_s` is the
+maximum eigenvalue of (A+Aᵀ)/2, bounding the instantaneous derivative
+of log norm there. `radius` is the full-period spectral radius
+starting at the power maximum.
+
+On the quarter-cycle grid all seven nominal cases contract at
+every tested interval. At 200 mW with artificial multipliers
+6.77441611 times .8, .9 and .95 the radii are .87135, .94810
+and .99169. Starting three quarters of a period after maximum power,
+half-cycle gains reach 1.04743, 1.11929 and 1.16001. For both gain
+and radius together the changes meet 0.1% in 60/60 time comparisons
+and 1% in 30/30 spatial comparisons. Radau on the same continuous
+phase generator checks the selected final vector to 4.90e−7 relative
+for the held 120 mW point and 1.18e−4 for the .95 control. These
+are linear numerical perturbations on a fixed orbit. The sampled
+maximum need not be the maximum over all phases or all durations.
+
+四分之一周期网格上，七组标称工况在所查区间都衰减。三组人工增益
+整周期谱半径小于一，却可在跨越功率峰的半周期内放大，最大约
+16%。容量加权范数的时间复核 60/60、空间复核 30/30，另以
+Radau 核对留出与 .95 倍对照的末态向量。只适用于给定周期解
+的线性化和采样区间，未求连续相位最大值或实际器件响应。
