@@ -694,3 +694,109 @@ the model.
 不能相加两路各自的上界。balance_error_W_m 检查标称守恒残差。反馈未决时
 不提供联合区间。假定偏差恒定、模式分量模值固定，未含探测器增益、差分
 衰减、时变漂移或跨次实验的相位关联。
+
+## Finite-band receiver / 有限带宽接收
+
+```js
+const circuit=require('./os_photonics/circuit.cjs');
+const u=Math.SQRT1_2,z=[0,0],o=[1,0],t=[u,0],c=[0,u];
+function bin(f,width_THz,power) {
+  const a=2*Math.PI*(f-300);
+  return {source:'synthetic flat frequency band',width_THz,
+    differential_delay_ps:1,profile_error_W_m:0,
+    center:{wavelength_nm:299792.458/f,incident:[[Math.sqrt(power),0],z,z,z],
+      components:[
+        {source:'balanced hybrid',channels:['source','idle','X','a'],
+         reference_planes_nm:[0,0,0,0],S:[[z,z,t,c],[z,z,c,t],[t,c,z,z],[c,t,z,z]]},
+        {source:'ideal relay',channels:['b','Y'],reference_planes_nm:[0,0],S:[[z,o],[o,z]]}],
+      links:[{source:'1 ps path',channels:['a','b'],through:[Math.cos(a),Math.sin(a)]}],
+      readout:{source:'ideal analyzer',channels:['X','Y'],reference_planes_nm:[0,0],mode:[t,c]}}};
+}
+function measure(bins,offset_rad) {
+  const r=circuit({band_readout:{source:'synthetic receiver',bins,
+    phase_calibration:{source:'shared phase correction',offset_rad}}});
+  if (r.status==='bounded') console.log(r.selected.range_W_m,r.rejected.range_W_m);
+}
+measure([bin(300,1.5,1)],[0,0]);
+measure([bin(300,0,.5),bin(300.5,0,.5)],[0,2*Math.PI]);
+```
+
+Use task circuit with band_readout in place of the single-frequency
+fields. A slow detector adds powers across mutually incoherent
+frequencies. Within each frequency preserve coherence between the two
+outputs. The common analyzer error is static across all bins. Supply
+source, phase_calibration with source and ordered offset_rad endpoints
+and 1–32 disjoint bins in increasing ordinary frequency. Each bin needs
+a source and a complete center circuit including readout. Use the same
+output labels, order and planes throughout. Record basis conventions,
+dispersion evidence, spectral calibration and the reason for the stated
+profile error in the sources. Keep the original input for replay.
+
+- center.wavelength_nm is the vacuum wavelength at the frequency
+  midpoint. width_THz is the full rectangular width in frequency,
+  zero for a line. Supply incident or incident_coherence explicitly.
+  Drives represent **integrated bin powers** in W/m, so scale amplitudes
+  by the square root of power. No automatic spectral weights apply.
+- Within each bin assume the output pair and analyzer are constant
+  except that Y relative to X acquires exp(i 2π Δf τ), with Δf in THz
+  measured from the center and τ = differential_delay_ps. The center
+  calculation already includes the center phase. Keep any nominal
+  analyzer dispersion in the center mode. One shared offset interval
+  applies to all bins. No local phase_calibration or conditioning
+  monitors are accepted.
+- profile_error_W_m is a supplied nonnegative absolute bound **per
+  output** on the integrated discrepancy of that approximation,
+  uniform over allowed analyzer settings and center uncertainties.
+  Use zero only for an exact bin model. Near resonances, mode changes,
+  unequal losses or nonflat illumination, derive an independent bound
+  or refine bins using additional data. Center samples alone cannot
+  validate the assumed bandwidth or group delay.
+
+For each analyzer output write the mean power at offset δ as
+D + 2 Re(exp(−iδ) H). Flat-bin integration leaves D unchanged and
+multiplies H by sin(π width_THz τ)/(π width_THz τ), with limit one at
+zero. Sum these **power coefficients** across bins before finding extrema
+over the common offset. records retain each contribution. If center
+input errors contribute r W/m and the link amplitude error is e, the
+power error is at most r + 2e√(Pmax+r) + e² using a full-phase maximum
+Pmax. Add profile errors and numerical allowances. A failed center or
+feedback bound gives unresolved without dropping that bin. A bounded
+result is conditional on supplied errors. nominal_pair_W_m gives the
+sum before projection. balance_error_W_m bounds nominal pair imbalance
+over all phases. The two separate output maxima need not coincide.
+
+First example, with 1 W/m input, selected power at 300 THz is 1 W/m.
+Directly averaging cos²(π(f−300)) from 299.25 to 300.75 THz gives
+1/2−1/(3π) ≈ 0.393897 W/m. The other output gets 0.606103 W/m.
+The signed sinc matters here. Tests also split the band into four bins.
+In the second example each line alone can be extinguished, but their
+fringes are opposite. Their sum gives 0.5 W/m in each output for every
+common offset. Independent per-line maximization would miss this.
+
+调用 circuit 时以 band_readout 替代顶层单频字段。慢探测器对互不相干的各频率
+累加功率，同频两路仍保留相干项。给出来源 source、共用的 phase_calibration
+及按普通频率升序排列的 1 至 32 个互不重叠频段。每段写明来源，center 是含
+readout 的完整电路请求，各段使用相同分析通道、顺序和参考面。保留原始输入、
+基准约定、延迟与误差依据。
+
+center.wavelength_nm 对应频率中点的真空波长。width_THz 为频率矩形谱全宽，
+零表示单谱线。必须给 incident 或 incident_coherence，功率按每段积分结果
+W/m 输入，振幅按功率平方根缩放。段内假定两路及分析器恒定，仅 Y 相对 X
+增加 exp(i 2π Δf τ)，Δf 是相对中点的频率差（THz），τ 为 differential_delay_ps。
+中点相位已在单频电路中给出。标称分析器模式可随中点变化，校准偏差由所有频段
+共用。段内不接受单独相移校准或监测反演。
+
+profile_error_W_m 是每路积分功率相对上述近似的绝对误差上界，须覆盖全部校准
+设置和中点不确定性。仅在模型准确时设为零。共振附近、模式切换、两路衰减变化
+或非平坦谱需独立估计误差或补充数据细分，中点采样不能自行验证带宽或群延迟。
+
+均值功率写为 D + 2 Re(exp(−iδ) H)。积分对 H 乘上文带符号的 sinc 因子，
+各段功率系数相加后才对共用偏差求极值。输入和连接误差按整周最坏情况传播，
+再加谱段模型误差与数值余量。若任一中心求解或反馈界未决，整体返回 unresolved。
+nominal_pair_W_m 为投影前总功率，balance_error_W_m 检查各相位下的标称守恒。
+两路上界未必同时达到。
+
+第一例中心选中功率为 1 W/m，对 299.25 到 300.75 THz 的余弦平方独立积分后
+仅为 0.393897 W/m，另一路为 0.606103 W/m。拆成四段也得相同结果。第二例
+两条等功率谱线相差半个干涉周期，分别都可调暗，但共用静态偏差下两路总读数
+始终各为 0.5 W/m。逐谱线单独求最坏值会丢失这一约束。
