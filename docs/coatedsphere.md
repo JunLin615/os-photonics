@@ -535,3 +535,33 @@ per setting unresolved. No resolved pair has the wrong sign.
 96 帧合成读数复用到四组模型和两套误差假设。低档精确校准 42/192 已决，
 放宽校准误差后全未决。高档两套分别判定 128/192，偏斜留出各 64 项
 全未决。仍需已知支撑、功率响应与相位变化规律，未证实验可行。
+
+### Spectra sharing both monitors / 两矩等读数
+
+Run `python -I benchmarks/line_cubic.py` for the
+[registered comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8232056102).
+The two spectra have E[t]=−0.004 and E[t²]=0.23696 exactly by rational
+arithmetic. Use s=±1 and the two-point formula above. Hence both
+monitors in the preceding example have identical expected responses
+even with arbitrarily many photons. Equal count distributions do not
+imply identical draws.
+
+Supply an optional third channel `cubic` responding as (1+t³)/2.
+Split the risk equally among all three. With Chebyshev coefficients
+a,b,c,d the mean through order three is
+a+(b−3d)E[t]+c(2E[t²]−1)+4dE[t³]. Add all higher absolute coefficients
+and the uniform remainder as uncertainty, then intersect with the
+quadratic envelopes. This is an outer bound. It does not establish
+joint physical feasibility of arbitrary reported moment intervals.
+
+For s=−1 the pair is opposite and for s=1 both forces are negative
+in each of the four models. Independent concentric-layer calculations
+with 64/128/256 radial subdivisions agree within 1.89×10⁻³¹ N after
+extrapolation. For each calibration at low counts 64/128 comparisons
+resolve opposite and the rest remain unresolved. At high counts all
+128 resolve correctly. All 512 comparisons on 64 synthetic draws
+cover the three moments and force pairs under the declared phase law.
+
+两谱一二阶矩精确相同，四组均在 s=−1 时反号、s=1 时双负。新增
+(1+t³)/2 分光响应后，每套校准低档判定 64/128，高档 128/128，
+已决无误。512 项来自 64 帧合成计数，不能外推实际测量。
