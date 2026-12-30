@@ -209,6 +209,8 @@ def solve(*,marker,marker_minus_center_nm,independent_marker,spectrometer,alpha,
                     witness = dict(center_nm=str(center),marker_nm=str(line),
                                    marker_minus_center_nm=str(line-center),
                                    powers=panel["joint_weights"])
+                    if "trial_drift" in panel:
+                        witness["trial_drift"] = panel["trial_drift"]
                     if "joint_boxes" in audit:
                         for box in audit["joint_boxes"]:
                             lo,hi,u,v = map(Fraction,box)
