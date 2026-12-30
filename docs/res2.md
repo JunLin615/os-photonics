@@ -182,3 +182,31 @@ For the 25% conversion example the exact norm range is [0,√1.5].
 Even six zeros permit [0,1]: measure the input p,s intensities and
 return them incoherently in opposite diagonal polarizations. This maps
 Q into U with unit gain. Averaging with the swapped outputs erases it.
+
+### What if each reported entry has its own bounded error?
+
+uniform_error_brackets gives the smallest **common per-entry** tolerance
+for some physical mixture, then for some diagonal mixture. Entry errors
+can have arbitrary signs. This differs from sharing one Euclidean budget.
+At 600 nm both thresholds are approximately 0.0005313904. At 604 nm they
+are 0.0000384019 and 0.000642. These values describe requirements, without
+asserting any instrument accuracy.
+
+For the three pairs (a,b), (c,d), (e,−f), let p,q be the absolute half-sum
+and half-difference. A per-entry allowance h permits a combined change
+of at most h in each transformed pair's L1 norm. To minimize the sum of
+the two sector lengths, retain nonnegative magnitudes u,v with
+u+v = max(0,p+q−h), u≤p and v≤q. For diagonal mixtures require v=0,
+hence h≥max q. Otherwise minimize the sum of the two lengths via the
+equivalent squared objective
+
+    min over 0≤x≤1 of ||u||²/(1−x) + ||v||²/x.
+
+Use endpoint limits. For fixed x split each remaining pair in proportions
+1−x and x, clipped to the available magnitudes. This convex problem
+gives feasible upper bounds by substitution. For a lower bound, choose
+any nonnegative test vectors w,z with each length at most one. Physical
+consistency implies w·p + z·q ≤ 1 + h Σ max(wᵢ,zᵢ). The code uses the
+scaled quadratic gradients and reports a numerical bracket, not an
+instrument confidence interval. At zero required correction the upper
+endpoint can retain a small numerical allowance.
