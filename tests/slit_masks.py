@@ -20,3 +20,25 @@ for bad in ([-1,0,0,1],[-1,.2,0,1],[0,1]):
         pass
     else:
         raise AssertionError("invalid partition accepted")
+
+# Sharp odd/even defects on a symmetric pair. The true responses
+# W=t|t|/2 and W=t²/2 both have |W''|=1 a.e. and continuous slopes.
+pair = dict(layout="paired",curvature=1,error=[0,0],modulus_cap=1)
+q = cells(edges=[-1,0,1],**pair)
+left,right = q["amplitudes"]
+assert abs(1/8-(right[0]-left[0])/12-q["discretization"][0])<1e-15
+assert abs(1/10-(right[1]+left[1])/12-q["discretization"][1])<1e-15
+# Unequal pair widths still reproduce both moments of affine W=1+.2i x.
+edges = [-1,-.7,-.4,.3,1]
+q = cells(edges=edges,**dict(pair,curvature=0))
+for j,truth in enumerate((.2j/3,1/3)):
+    result = sum(v[j]*(b-a)*(1+.1j*(a+b))/2
+                 for v,a,b in zip(q["amplitudes"],edges,edges[1:]))
+    assert abs(result-truth)<1e-15
+for bad in ([-1,.01,1],[-1,1]):
+    try:
+        cells(edges=bad,**pair)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("mismatched pair")
