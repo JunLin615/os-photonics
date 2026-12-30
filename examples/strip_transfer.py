@@ -49,7 +49,7 @@ with session() as run:
 
     # A common coherence must govern all 16 cell loads. Same thermal fixture.
     n = 16
-    paired = propagate(run=run,source="synthetic pair",layer_absorption=True,
+    illumination = dict(run=run,source="synthetic pair",layer_absorption=True,
                        layers=[dict(n=[2.05,.09],thickness_nm=96.),
                                dict(n=[1.45,.05],thickness_nm=185.)],
                        substrate_n=1.52,wavelength_nm=532.,angle_deg=45.,
@@ -57,6 +57,7 @@ with session() as run:
                        waist_nm=240000.,slope_per_mm=.01,thickness_nm=250000.,
                        heat_cells=n,panels=1,
                        partner=dict(center_nm=140000.,weight=.5,gamma=[0.,0.],radius=.95))
+    paired = propagate(**illumination)
     h,area = .001/n,.001*.00025
     weights = [(i+.5)*h*.001/area for i in range(n)]
     response = project_heat(paired,weights=weights,source="insulated end rise K at 1 mW")
@@ -72,3 +73,25 @@ with session() as run:
         check = solve(dict(kind="thermal",grid=grid))["temperature_K"][-1]-300.
         assert abs(check-row["value"])<1e-8
     print("Common coherence K",response["range"],separate)
+
+    # Independent synthetic through-port calibration at gamma=0.
+    meter = dict(source="synthetic synchronized full transmission",port="T",
+                 simultaneous=True,saturated=False,
+                 range=[paired["T"]-.0001,paired["T"]+.0001])
+    def constrain(obs):
+        return project_heat(paired,weights=weights,source="temperature rise K",
+                            monitor=obs)["conditioned"]
+    fit = constrain(meter)
+    assert fit["status"]=="bounded"
+    assert constrain(dict(meter,saturated=True))["status"]=="unresolved"
+    assert constrain(dict(meter,range=[.99,1.]))["status"]=="incompatible"
+    assert response["range"][0]<=fit["range"][0]<fit["range"][1]<=response["range"][1]
+    # Replay actual extremizing phasors through the optical kernel rather
+    # than relying on linear coefficients exported for inverse use.
+    for endpoint in ("minimum","maximum"):
+        row = fit[endpoint]
+        probe = propagate(**dict(illumination,partner=dict(illumination["partner"],gamma=row["gamma"])))
+        assert abs(probe["T"]-row["monitor_fraction"])<1e-10
+        q = probe["spatial"]["cell_layer_fractions"]
+        assert abs(sum(w*sum(c) for w,c in zip(weights,q))-row["value"])<1e-10
+    print("Monitor thermal interval",meter["range"],fit["range"])

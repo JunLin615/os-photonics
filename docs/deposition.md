@@ -909,3 +909,25 @@ This bound is conditional on the chosen cell grid and optical quadrature.
 同一对光斑的相干度必须作用于全部单元。逐格分别最大化再相加会放大
 温升上界。实例按同一相干度生成完整热源并将两个端点送入 Physics。
 权重可换成其他线性响应，非线性材料或温度反馈需要另行处理。
+
+For the example with |γ|≤0.95, the common end-rise interval is
+0.575738–0.696576 K. Adding independent cell maxima gives 0.813903 K.
+The difference changes the result at a hypothetical 0.75 K ceiling.
+
+### Can a simultaneous meter shrink the range? / 同步功率约束
+
+Pass monitor to project_heat. Supply source, port ("T" or "R"), range
+(fraction of total uncut incident power), simultaneous=true and
+saturated=false. Only full-port readings under the modeled illumination
+and normalization apply. The optional conditioned result leaves the
+original limits intact. Each monitor boundary is a chord of the coherence
+disk since a ratio (p+Re(γq))/(1+β Re γ) equal to v is equivalent to
+Re(γ(q−vβ))=v−p. Test free optima and chord endpoints. Along a chord
+the thermal objective is monotone or constant. Check monitor fractions
+with a numerical tolerance 1e−11. Near-degenerate cases need separate
+precision checks. Neither coherence nor the heat map need be unique.
+
+示例按 γ=0 生成同步全透射读数，容许绝对功率比例误差 0.0001。
+把温升两端对应的相干度送回原光学计算，重算实际透射与逐格吸收。
+饱和或错时不能收窄区间。单元独立极值相加可达 0.813903 K，
+但共用同一相干度时最高仅 0.696576 K。
