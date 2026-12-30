@@ -2759,3 +2759,32 @@ not by itself prove identical count laws.
 两个样品份额独立，同色样品共用尺度，参考与样品尺度比允许漂移。
 960 项均覆盖真值。最高计数档等尺度 64/64 判正，允许 ±0.0005 后
 0/64 判正。未决本身不能证明存在同分布反号。
+
+### Same count laws with scale drift / 漂移下的同分布反号
+
+Use ratio_radius in ramp_floor.alternative for independent per-color
+bounds |t−1|≤r with t the reference/sample scale ratio. Retain the
+balanced reference truth, endpoint color mode and linked gains above.
+Write u=1−G/G′ for a gain increase and p for the true sample share.
+To reproduce both arm means the sample scale is 1−pu and the standard
+scale 1−u/2. Therefore |p−1/2| u ≤ r(1−pu). This gives another upper
+gain cap. As before the componentwise optimum must satisfy the baseline
+limit or the function declines to report it.
+
+Run `python -I benchmarks/scale_law.py` for the
+[registered exact comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8237218518).
+The first zero occurs near r=0.00036908130 for negative mode and
+0.00036635123 for positive mode. At 0.0005 the same expected bright
+and blocked counts permit about −0.7093 and −0.7300 µW respectively,
+against the original +2 µW. Independent Poisson counts then have the
+same distribution at any dose scaled jointly.
+
+If t must instead be identical across colors, elimination gives
+p′−p = −p(1−p)(t−1)/(p−1/2) for p≠1/2. The two slopes almost cancel.
+Even allowing |t−1|≤0.005 leaves a lower bound above +1.878 µW at
+these exact means. This is a necessary bound and need not be attained.
+It does not include finite-count uncertainty.
+
+各色独立漂移半径 .0005 时，两种模式都能保持明暗计数均值并反号。
+若参考与样品的尺度比必须跨色相同，两条斜率接近抵消，半径 .005 时
+同均值下界仍高于 +1.878 µW。后者仅为必要条件，未计有限计数波动。
