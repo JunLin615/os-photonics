@@ -876,3 +876,43 @@ and integration nodes. Check multiple orders and grids separately.
 介电常数倒数逐阶卷积，有限项之和与直接除以实际介电常数的 electric
 可能有截断差。壳内探针与积分点均需满足上述收敛半径条件。
 用 `python tests/shell_probe.py` 复算合成复斜坡缩放与直接求解对照。
+
+### Third winding mode / 第三允许模
+
+After installation, run `OPENBLAS_NUM_THREADS=1 python benchmarks/third_mode.py`.
+The synthetic study uses the same +z circular drive, +i counter, vacuum
+wavelength 532 nm and unit forward amplitude as voxel_signed. At the
+22 ascending Gauss cosines, ref_nm and residual_nm give complex θ, φ
+Fourier coefficients as real/imaginary pairs. Residual means prediction
+minus reference. Multiply squared norms by 2π times the Gauss weights
+and 10⁻¹⁵ W/nm² for 1000 W/m². overlap is the complex projection onto
+the reference divided by its squared norm.
+
+For n=N+dg with a single winding, the third allowed mode has m=1±3.
+The third polarization source relative to the uniform sphere is
+2Ng E₂ + g² E₁. Integrate its unconjugated product with the reverse
+unit analyzer field times k²/(4π), then multiply by d³. The reverse
+field uses a separate radial ODE. The continuum integral uses azimuth
+zero for the outgoing direction by rotational symmetry. The site rule
+projects the analyzer on the requested mode explicitly. Vary the ODE
+order 10→12, outgoing Fourier count 17→21 for sites, spherical volume
+rule (8,10,17)→(10,12,21), and shell order 8→10. The full boundary
+solution shares the shell formulation with the probe coefficients.
+These are numerical substitutions, with no independent experimental data.
+
+| 36 synthetic rows | complex L2 ≤5% | power ≤5% |
+|---|---:|---:|
+| raw / matched / linear | 6 / 6 / 0 | 6 / 6 / 0 |
+| direct voxel third moments | 18 | 18 |
+| reverse analyzer at sites | 18 | 20 |
+| reverse + continuous E₁ | 18 | 24 |
+| reverse + continuous E₂ | 34 | 36 |
+| reverse + both | 34 | 36 |
+| both + spherical integration | 36 | 36 |
+
+参考复振幅取完整壳解，表中按球面积分的复场相对误差与功率相对误差
+分别判定。两级参考和替换积分的变化均小于参考范数的 0.5%。
+原始、均匀匹配和线性基线只检查所列第三模。固定体素位置与体积，
+二阶场替换明显改善结果，但 [001] 六格正向两例替换两阶场后复场
+仍差约 7.32%，功率只差约 1.89%。分壳积分复用相同连续物理输入，
+不同方向与格数并非独立重复。此对照未修正原体素模型、力或力矩。
