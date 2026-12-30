@@ -495,7 +495,7 @@ with session() as run:
 
 # Registration uncertainty couples both detector windows to one translation.
 grid = [i*.00005 for i in range(-4,5)]
-edges = sorted({-90.,90.,*(v+d for v in (-44.,0.,44.) for d in grid)})
+edges = sorted({-90.,90.,*(v+d for v in (-65.,-51.,-44.,0.,44.) for d in grid)})
 cfg = json.loads(spec.read_text())
 dense = build(dict(cfg,glass_edges_deg=edges))
 windows = [dict(range_deg=span,saturated=False,
@@ -523,3 +523,29 @@ for w in report["witnesses"]:
             assert a-1e-15<=signal<=b+1e-15
 print("Shared registration",outer["outer_W"],report["outer_W"],
       [(x["offset_deg"],x["range_W"]) for x in report["witnesses"]])
+
+# A third, nonoverlapping aperture truncates a bright reflected band.
+assert abs(lo*1e9-88.615394)<.001 and abs(hi*1e9-103.157101)<.001
+assert min(w["range_W"][0] for w in report["witnesses"])<90e-9
+def additional(error):
+    center = 249672.003166e-9
+    extra = dict(range_deg=[-65,-51],saturated=False,range_W=[center-error,center+error])
+    result = register(dense,dict(alignment,windows=windows+[extra]))
+    assert result["status"]=="bracketed"
+    for node in result["witnesses"]:
+        for gamma in node["gamma_at_limits"]:
+            values = predict(dense,mixture(*gamma))["outputs_W"]
+            for item in windows+[extra]:
+                i,j = [edges.index(t+node["offset_deg"]) for t in item["range_deg"]]
+                watt = sum(values[f"glass_{k}"] for k in range(i,j))
+                a,b = item["range_W"]
+                assert a-1e-15<=watt<=b+1e-15
+    return result
+
+accurate,loose = additional(10e-9),additional(50e-9)
+assert accurate["outer_W"][0]>100e-9
+assert min(w["range_W"][0] for w in loose["witnesses"])<99e-9
+for item in (accurate,loose):
+    a,b = item["outer_W"]
+    assert lo<=a<observed["absorbed"]<b<=hi+1e-15
+print("Third aperture W",accurate["outer_W"],loose["outer_W"])
