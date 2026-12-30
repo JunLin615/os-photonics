@@ -17,7 +17,8 @@ if __name__=="__main__":
         return [list(map(float,r.split()[1:])) for r in data.splitlines()[1:]]
 
     source = "Tomasz J. Antosiewicz, Zenodo 6205431, sample 5 o1 600–604 nm"
-    training = axis_test(spectra=measured(30),source=source+" 30 deg",axis_limit_deg=5)
+    training_rows = measured(30)
+    training = axis_test(spectra=training_rows,source=source+" 30 deg",axis_limit_deg=5)
     angles = training["jones_witness"]["angles_deg"]
     error = training["jones_entry"][1]
     assert abs(error-.000766673454)<1e-11
@@ -39,7 +40,7 @@ if __name__=="__main__":
 
     from os_photonics.partial_mueller import axis_bands
     inputs = [[r[0],r[4]] for r in holdout]
-    q = dict(training=measured(30),predictors=inputs,source=source,axis_limit_deg=5.)
+    q = dict(training=training_rows,predictors=inputs,source=source,axis_limit_deg=5.)
     for eps,outside in [(error,[600,601,603,604]),(.0008,[600,604]),(.00085,[])]:
         bands = axis_bands(**q,training_error=eps)
         def missed(key,j):
@@ -56,7 +57,7 @@ if __name__=="__main__":
     # Post-hoc systematic sensitivity. Never change the frozen angles.
     from os_photonics.partial_mueller import axis_bias
     from math import cos,radians
-    combined = measured(30)+holdout
+    combined = training_rows+holdout
     params = dict(spectra=combined,source=source,frozen_deg=angles,entry_error=error)
     small = axis_bias(**params,bias_limit=.0004)
     large = axis_bias(**params,bias_limit=.0005)
@@ -100,3 +101,39 @@ if __name__=="__main__":
                 margin += linear(row)-hypot(*map(linear,probes))
             assert margin>error
         print("Physical bias",budget,out["status"],out["physical_entry"],offset)
+
+    # Post-hoc analysis of each incidence independently. No absolute
+    # registration prior. The ±1° reference below is entirely synthetic.
+    from math import sin
+    from os_photonics.analyzer_axis import compare as calibrate
+    from os_photonics.relative_frames import compare as screen
+    delta = sin(radians(2))/2
+    reference = calibrate(source="hypothetical linear reference",contrast=[1,1],readings=[
+        dict(analyzer_deg=0,reference_deg=0,share=[.99,1],split="fit"),
+        dict(analyzer_deg=45,reference_deg=0,share=[.5-delta,.5+delta],split="fit"),
+        dict(analyzer_deg=90,reference_deg=0,share=[0,.01],split="holdout")])
+    assert reference["status"]=="not_excluded" and reference["absolute_deg"]==[[-90,90]]
+    relative = reference["relative_deg"]
+    assert len(relative)==1 and max(abs(relative[0][i]-x) for i,x in enumerate((-1,1)))<1e-10
+    for angle,rows,expected in [(30,training_rows,(2.587090,11.717275)),
+                                (45,holdout,(1.486549,7.955487))]:
+        config = dict(source=source+f" {angle} deg, hypothetical relative calibration",
+                      spectra=rows,entry_error=error)
+        result = screen(**config,relative_deg=relative)
+        assert result["status"]=="excluded" and result["reason"]=="relative calibration"
+        assert screen(**config)["status"]=="not_excluded"
+        interval = result["relative_outer_deg"][1]
+        assert max(abs(a-b) for a,b in zip(interval,expected))<1e-6
+        if angle==30:
+            assert interval[0]<=abs(angles[0]-angles[1])<=interval[1]
+        print("Post-hoc relative roll",angle,result)
+    assert screen(source=source,spectra=combined,entry_error=error)["reason"]=="no common frame ratio"
+
+    # Exact arithmetic controls. Opposite rolls can leave a half-wave
+    # row identically unchanged. It must not force zero relative roll.
+    for sample,want in [([[.6,.3,.32,.64,.24,-.48]],30),
+                        ([[.4,.4,-.25,0,0,0],[0,0,-1,-1,0,0]],30)]:
+        trial = screen(source="synthetic",spectra=sample,entry_error=0)
+        assert trial["status"]=="not_excluded"
+        assert max(abs(x-want) for x in trial["relative_outer_deg"][1])<1e-9
+    assert screen(source="synthetic",spectra=[[0]*6],entry_error=0)["status"]=="unresolved"
