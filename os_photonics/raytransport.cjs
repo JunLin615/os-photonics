@@ -80,5 +80,8 @@ module.exports=function transport({source,quantity,allowed,monitor},p,q,C,M) {
     range:[Math.max(0,minimum.dual-1e-10),Math.min(1,maximum.dual+1e-10)]}
   if(monitor!==undefined) result.conditioned=require('./raycondition.cjs')(
     monitor,M,C,result,(cost,sign)=>minimize(cost,p,q,support,sign))
+  if(monitor?.max_tv!==undefined) {
+    result.registration=require('./rayshift.cjs')(monitor.max_tv,C,support,result,result.conditioned)
+  }
   return result
 }

@@ -199,3 +199,26 @@ outside the supplied interval.
 
 只有参考谱线与目标谱线共享归一化联合功率分布时才能收紧区间。参考读数
 与模型矛盾时应核查标定和配准。不能据此单独判断膜厚错误。
+
+### Uncertain chromatic registration / 两色配准偏差
+
+If both normalized marginals and the permitted pairs are unchanged but
+the pairing may drift, supply monitor.max_tv in [0,1]. This is an
+independent bound on half the sum of absolute differences of all joint
+fractions. It is dimensionless. A beam displacement alone does not supply
+this number. The original conditioned result assumes zero drift. With drift
+use transport.registration.range. Different site or ray marginals require
+a new model.
+
+For any site and ray offsets their contribution to the change is zero.
+Subtract these offsets from the target power matrix. Multiply the residual
+span over allowed pairs by max_tv to enclose the change from the shared
+solution. Bipartite difference constraints search for good offsets, then
+the code measures the actual residual span and intersects with the free
+range. Status outer allows slack. Verify lower_example and upper_example
+directly using their monitor and target flows. They are feasible mixtures,
+with no general claim of optimality.
+
+合成 D500 保持两组边际功率不变。若两波长的联合功率分配总变差至多 0.2，
+泄漏上界约 5.7541%。放宽到 0.4 后，存在符合参考读数且泄漏约 6.1205%
+的配对，超过 6% 限值。示例逐项复算两张分配表及其总变差。

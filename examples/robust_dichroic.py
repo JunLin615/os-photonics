@@ -129,3 +129,36 @@ if __name__ == "__main__":
         point = observed[endpoint]
         assert abs(point["y"]-goal)<1e-10 and abs(point["dual"]-goal)<1e-10
         assert band[0]-1e-12 <= point["x"] <= band[1]+1e-12
+
+    # Keep both marginals, but allow a bounded fraction to change pairing.
+    def registered(case, interval, tv):
+        monitor = dict(source="synthetic co-registration test", quantity="T",
+                       wavelength_nm=560, range=interval, max_tv=tv)
+        data = solve(dict(case,transport=dict(coupling,monitor=monitor)))
+        t = data["result"]["scenarios"][0]["transport"]
+        box = t["registration"]
+        for key in ["lower_example","upper_example"]:
+            record = box[key]
+            f,g = record["target"],record["monitor"]
+            for plan in (f,g):
+                for rows,weights in [(plan,t["site_fractions"]),(zip(*plan),t["ray_fractions"])]:
+                    assert all(abs(sum(row)-w)<1e-12 for row,w in zip(rows,weights))
+            dist = sum(abs(a-b) for u,v in zip(f,g) for a,b in zip(u,v))/2
+            assert abs(record["tv"]-dist)<1e-12 and dist <= tv+1e-12
+            def power(plan,response):
+                return sum(a*b for u,v in zip(plan,response) for a,b in zip(u,v))
+            reading = power(g,t["conditioned"]["monitor_response"])
+            assert interval[0]-1e-12 <= reading <= interval[1]+1e-12
+            actual = power(f,t["response"])
+            assert box["range"][0] <= actual <= box["range"][1]
+        return box
+
+    small = registered(study,[.29,.30],.2)
+    large = registered(study,[.29,.30],.4)
+    assert small["range"][1] < .06 < large["upper_example"]["value"]
+    # With two equal marginals the total variation distance is exactly
+    # the difference in fractions assigned to the off-diagonal plan.
+    span = box["maximum"]["value"]-box["minimum"]["value"]
+    assert abs(small["residual"]["span"]-span)<1e-9
+    registered(test,band,.1)
+    print("Color pairing",small["range"],large["upper_example"])
