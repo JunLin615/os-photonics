@@ -570,3 +570,39 @@ covariance, without directed rounding or experimental validation.
 对角度面板内的投影取解析下界。8192 段下六种次序均取得小于
 8.75×10⁻⁹ 的临界区间宽度。若采集次序无法保证，应使用其中
 最严格的一档。上界一侧通过两套解释的共同中点检查。
+
+## Fitting acquired readings / 读数反演
+
+Use `python -m os_photonics.drift_read` on JSON or call solve with
+the same keys. Supply source, kind (synthetic or measured), candidate
+predictions in rows, observed vector, covariance, two columns of
+coefficients for initial bias and two of drift_coefficients for held
+changes. Put zeros on training rows of the latter. reference_changes
+has one column per additive error mode, already scaled to its maximum
+magnitude. Use an empty row for each reading when no modes apply.
+Supply the joint whitened radius and a smaller numerical tolerance.
+Use consistent dimensionless readings and covariance in their squared
+units. Save the input with the candidate film recipes and acquisition
+order. NumPy and SciPy are required.
+
+Each initial and reference factor is in [−1,1]. Fit stable and free
+drift separately for each film. The free fit allows any two real
+drift coefficients. Orthogonally project out those directions, then
+solve bounded least squares. Replayed parameters give an upper bound.
+Projecting onto the residual direction and subtracting the support
+of the bounded error box gives a lower bound. A compatible stable
+fit gives stable_possible. drift_required needs all stable models
+excluded and a compatible free fit. Incompatible excludes even free
+fits. Near-boundary cases can remain unresolved.
+
+Run `python examples/probe_read.py`. With whitened noise norm .99
+and opposite .0005 reference changes, the 24 stable trials still
+allow stability. All 192 shifted trials require drift. The true film
+remains compatible under free drift throughout. Incorrectly locking
+both references happens to give the same classifications here.
+Separate trust-region least squares and witness replay agree within
+2.6×10⁻¹³. This random direction test is not worst-case coverage.
+
+每个候选膜分别检验稳定与自由漂移。给出重放参数的距离上界和
+残差投影下界。所有稳定解释都排除且自由解释相容才报告需要漂移。
+锁死基准变化在这批随机噪声下未改变判断，不能推广到所有误差方向。
