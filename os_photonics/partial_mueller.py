@@ -2,6 +2,56 @@
 from math import hypot, isfinite, sqrt
 
 
+def axis_test(*, spectra, source):
+    """Necessary rank condition for diagonal optics with fixed port rotations."""
+    if (not isinstance(source,str) or not source.strip() or not 1<=len(spectra)<=4096 or
+            any(len(row)!=6 or not all(type(x) in (int,float) and isfinite(x)
+                    for x in row) for row in spectra)):
+        raise ValueError("supply source and rows of six finite normalized measurements")
+    pairs = []
+    determinants = []
+    for a,b,c,d,e,f in spectra:
+        pairs.extend(((a,b),(-f,e)))
+        determinants.append(a*e+b*f)
+    # The least singular value is the minimum L2 change to rank <= 1.
+    from math import atan2, sin, cos, fsum
+    xx = fsum(x*x for x,y in pairs)
+    yy = fsum(y*y for x,y in pairs)
+    xy = fsum(x*y for x,y in pairs)
+    phi = .5*atan2(2*xy,xx-yy)
+    l2 = hypot(*(x*sin(phi)-y*cos(phi) for x,y in pairs))
+
+    def feasible(error):
+        # Directions (1-t,sign*t) include the vertical and both slope signs.
+        for sign in (1,-1):
+            low,high = 0.,1.
+            for x,y in pairs:
+                slope = y+sign*x
+                if not slope:
+                    if abs(y)>error:
+                        break
+                    continue
+                a,b = (y-error)/slope,(y+error)/slope
+                low,high = max(low,min(a,b)),min(high,max(a,b))
+                if low>high:
+                    break
+            else:
+                t = (low+high)/2
+                return [1-t,sign*t]
+
+    lo,hi = 0.,max(max(abs(x),abs(y)) for x,y in pairs)
+    for _ in range(56):
+        mid = (lo+hi)/2
+        if feasible(mid) is None:
+            lo = mid
+        else:
+            hi = mid
+    direction = feasible(hi)
+    return dict(source=source,determinants=determinants,rank_l2=l2,
+                rank_entry=[lo,hi],direction=direction,
+                scope="necessary_only",instrument_error="unknown")
+
+
 def consistency(a,b,c,d,e,f):
     """Lengths in the co and cross sectors plus correction lower bounds."""
     co = hypot(a+b,c+d,e-f)/2
@@ -235,4 +285,6 @@ def conversion(elements, *, source, radius=None, entry_box=None):
 if __name__=="__main__":
     import json
     import sys
-    print(json.dumps(conversion(**json.load(sys.stdin)),allow_nan=False))
+    data = json.load(sys.stdin)
+    method = axis_test if "spectra" in data else conversion
+    print(json.dumps(method(**data),allow_nan=False))
