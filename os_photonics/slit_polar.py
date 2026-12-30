@@ -91,7 +91,7 @@ def retune(*,target,**case):
 
 def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,readings,
           amplitude_tail,margin_N,gain_radius=0.,counter_radius=0.,target=None,response=None,gain_power=None,gain_phase=None,common_detector=False,
-          pointing_deg=0.,differential_deg=0.):
+          pointing_deg=0.,differential_deg=0.,center_deg=0.):
     """Condition on a uniform cosine-series tail and absolute complex calibration."""
     if not isinstance(source,str) or not source.strip():
         raise ValueError("require data provenance")
@@ -100,9 +100,9 @@ def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,re
             or _real(wavelength_nm)<=0 or _real(irradiance_W_m2)<=0):
         raise ValueError("invalid slit width, scales or budgets")
     motion = _real(pointing_deg)+_real(differential_deg)
-    if min(pointing_deg,differential_deg)<0 or motion+_real(half_deg)>_real(angles[0]):
+    if min(pointing_deg,differential_deg)<0 or motion+abs(_real(center_deg))+_real(half_deg)>_real(angles[0]):
         raise ValueError("expected nonnegative shifts inside the angular domain")
-    if motion and response is None:
+    if (motion or center_deg) and response is None:
         response = dict(edges=[-1,1],weights=[[[1,0]] for _ in angles],radius=0.)
     if not 0<=_real(gain_radius)<1 or _real(counter_radius)<0:
         raise ValueError("expected gain disk below one and nonnegative counter radius")
@@ -111,6 +111,7 @@ def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,re
     for row,t in zip(readings,angles):
         if set(row)!={"angle_deg","S1","S2"} or _real(row["angle_deg"])!=_real(t):
             raise ValueError("use the ordered polar centers returned by nodes")
+    angles = [t+center_deg for t in angles]
     modes = range(len(angles))
     def weight(m,t):
         h = radians(m*half_deg)

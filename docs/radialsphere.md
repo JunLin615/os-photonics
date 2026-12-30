@@ -2466,3 +2466,36 @@ Ignoring pointing at .01° covered 0/6 despite deciding all signs.
 导数，另计正弦响应误差、二阶余项及与系数误差的乘积。两种有效方法均
 覆盖十二例。共用 .001° 时均判号 6/6，.01° 时分别 3/6、2/6。后者忽略
 指向误差虽全部判号，覆盖却为 0/6。
+
+### Finite split pointing monitor / 有限分区指向监控
+
+```sh
+python -I tests/slit_spot.py
+python benchmarks/slit_polar_power.py --spot
+python benchmarks/slit_polar_power.py --spot --export | python -I -m os_photonics.slit_polar_counts
+```
+
+The count reader accepts `spot={left,right,sigma_deg,extent_deg,
+transfer_deg,matched:true}` with two independent calibrated light/dark
+records. Each half spans `extent_deg` from zero. Use null only for
+unbounded halves. Assume Gaussian intensity with known standard
+deviation and unknown positive flux. The absolute spot-to-slit angular
+difference must be bounded by `transfer_deg`. Restrict the search to
+±4 sigma and each half width to at least sigma/4. This path reserves
+four allocations. The right fraction of collected light is monotone
+because the derivative of log(right/left) is the difference of the two
+conditional means divided by the variance. Invert its interval and
+intersect the offset with the pointing prior. Shift the actual detector
+matrix to the interval midpoint and propagate its remaining half width.
+
+[Registered synthetic spot](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226448271)
+used 122 allocations per acquisition. At both 1e4 and 1e8 spot scales
+all six joint checks passed and the sign count increased from 2/6 to
+6/6. Maximum width ratios were .1610 and .0529 or less. An infinite
+detector model still covered all forces, but lost spot and registration
+coverage on all six high-scale cases.
+
+左右两区分别做亮暗标定。假定强度高斯宽度已知，总通量未知。由接收
+功率右侧占比反演光斑中心，计入光斑至缝中心的转换误差。用所得区间
+中点重算响应矩阵。两档合成试验均覆盖六例，判号从 2/6 升至 6/6。
+忽略有限口径虽仍覆盖力，高计数六例指向联合覆盖却为零。
