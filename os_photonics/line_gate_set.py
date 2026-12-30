@@ -1,17 +1,20 @@
 """A physical gate schedule with unknown whole-record correspondence."""
 from fractions import Fraction as F
 from math import nextafter
-from flint import arb, ctx
-
-from .line_force import replay
-from .line_label_set import conditional_labels, edge_range, pair_orders
-from .line_readback import render_force
-from .radial_enclosure import _real
+import json
+import sys
 
 
 def analyze(*, basis, frame, label_alpha, dark, independent_schedule,
             whole_records, independent_arms, bits=224, max_states=65536, pair_error_ppm=None, max_orders=40320):
     """Use known physical weights and doses, equal dark, fixed power ratio."""
+    from flint import arb, ctx
+
+    from .line_force import replay
+    from .line_label_set import conditional_labels, edge_range, pair_orders
+    from .line_readback import render_force
+    from .radial_enclosure import _real
+
     gates = frame["phases"]
     n = len(gates)
     flags = ("synchronous", "unit", "matched_phase", "balanced", "poisson", "unsaturated", "equal_dark")
@@ -75,3 +78,20 @@ def analyze(*, basis, frame, label_alpha, dark, independent_schedule,
         text, signs = render_force(forces, _real(frame["floor_N"]))
         status = "unresolved" if 0 in signs else "same" if signs[0] == signs[1] else "opposite"
         return dict(report, status=status, force_N=text, signs=signs)
+
+
+def solve(*, setup, **kwargs):
+    """Return a JSON-compatible replay. Record indices in fit maps are strings."""
+    try:
+        from .line_force import prepare
+    except ModuleNotFoundError as exc:
+        if exc.name != "flint":
+            raise
+        return dict(status="missing_dependency", package="python-flint")
+    result = analyze(basis=prepare(**setup), bits=setup.get("bits", 224), **kwargs)
+    result["fits"] = [{str(j): v for j, v in row.items()} for row in result["fits"]]
+    return result
+
+
+if __name__ == "__main__":
+    json.dump(solve(**json.load(sys.stdin)), sys.stdout, allow_nan=False)

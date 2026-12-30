@@ -2909,3 +2909,38 @@ two force pairs at 8 ppm. No incorrect strict signs occurred.
 相位，640 项真序全保留、力全覆盖。四档各 160 项中严格判定
 40、40、48、52。锁死均值时共排除 25 项真序，8 ppm 漏两项力，
 未出现严格误判。
+
+### Installed gate-set replay / 安装后门序回放
+
+After installation from the repository root, convert the local
+synthetic CSV to one JSON request.
+
+```python
+import json
+from pathlib import Path
+from os_photonics.line_gate_csv import read_gates
+
+template = json.loads(Path("examples/line_gate_template.json").read_text())
+for phase in template["frame"]["phases"]:
+    phase["direction_only"] = True
+template.update(label_alpha=.001, dark=5, independent_schedule=True,
+                whole_records=True, independent_arms=True, pair_error_ppm=10)
+record = read_gates("examples/line_gate.csv", template=template,
+                    gate_ids=["early", "late"], instrument="synthetic balanced receiver")
+Path("gate_request.json").write_text(json.dumps(record["request"]))
+```
+
+Run `python -I -m os_photonics.line_gate_set <gate_request.json`
+or call `os_photonics.line_gate_set.solve(**record["request"])`.
+This path treats gate_ids as the order of raw records. Template
+exposures and other settings remain in physical order. Save the CSV
+and record including its digest separately. Fit maps use zero-based
+string keys for raw record columns. [Installed checks](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8236247092)
+matched CLI and API, including missing_dependency without python-flint.
+Reversing only the record order reversed the unique assignment and
+preserved the force pair.
+
+此入口的 gate_ids 是存储记录顺序，模板曝光和标定保持物理次序。
+保留原 CSV 和带散列的读取记录。返回的逐门拟合映射用从零开始的
+字符串索引。安装后命令行与函数一致，交换存储次序后唯一匹配
+相反、力不变。缺 python-flint 时明确报告缺依赖。
