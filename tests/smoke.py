@@ -1789,3 +1789,20 @@ paired = solve(paired_step)["result"]["angular"]
 assert paired["status"]=="sampled"
 assert abs(paired["slit_step_T"][0]-.489432840367)<1e-10
 print("Paired deposition",paired["slit_step_T"],paired["step_error"])
+
+from os_photonics.redistribute import slit_floor
+
+transfer = dict(paired_step)
+del transfer["slit_layer_steps"]
+coarse = slit_floor(transfer,0,2,30,max_segments=1)
+assert coarse["status"]=="unresolved" and coarse["minimum_T"][0] is None
+sweep = slit_floor(transfer,0,2,30)
+lo,hi = sweep["minimum_T"]
+assert sweep["status"]=="bounded_grid" and .475<lo<=hi<.477
+segments = sweep["segments"]
+assert min(segments[0]["endpoint_T"][0],segments[-1]["endpoint_T"][1])>.48
+trial = [dict(l,thickness_nm=l["thickness_nm"]+sweep["witness_nm"]*(i-1))
+         for i,l in enumerate(transfer["stack"]["layers"])]
+direct = solve(dict(transfer,stack=dict(transfer["stack"],layers=trial)))["result"]
+assert abs(direct["angular"]["slit_T"]-hi)<1e-12
+print("Slit floor",len(segments),sweep["witness_nm"],sweep["minimum_T"])
