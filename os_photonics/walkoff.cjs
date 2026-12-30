@@ -48,11 +48,20 @@ module.exports=function walkoff({source,stack,waist_nm:w,reflection_x_nm:xr=0,
       !slit_nm||angular_samples===undefined||4*angular_samples**2*steps.length>8000000||
       slit_pair!==undefined||shiftRange!==undefined||radius!==undefined)
       throw Error("Layer steps need a nominal single-beam slit and bounded angular work")
+    if(steps.filter(item=>item?.partner!==undefined).length*angular_samples*
+       ((stack.layers?.length??0)+(stack.back_layers?.length??0)+1)>100000)
+      throw Error("Too many paired film steps")
     for(const item of steps){
       const i=item?.layer,delta=item?.delta_nm
       if(!Number.isInteger(i)||i<0||i>=(stack.layers?.length??0)||
         !Number.isFinite(delta)||stack.layers[i].thickness_nm+delta<0)
         throw Error("Expected a front layer and feasible thickness change")
+      if(item.partner!==undefined){
+        const j=item.partner?.layer,h=item.partner?.delta_nm
+        if(!Number.isInteger(j)||j===i||j<0||j>=stack.layers.length||
+           !Number.isFinite(h)||stack.layers[j].thickness_nm+h<0)
+          throw Error("Expected a distinct partner layer and feasible thickness change")
+      }
     }
     slit_sensitivity=true
   }
@@ -251,6 +260,53 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit,shiftRange,sens
       bounds.H[i]+=v*row[2]
     })
   }
+  // Move a second front layer along the SAME dimensionless fraction f.
+  // 1/t is bilinear in each layer's cos(beta*h*f), sin(beta*h*f)/beta.
+  // Use a second stack at the first endpoint to recover the cross term.
+  function paired(bounds,row,r,step,angle_deg){
+    const i=step.layer,j=step.partner.layer,h=step.delta_nm,k=step.partner.delta_nm
+    const layers=all.slice()
+    layers[i]={...all[i],thickness_nm:all[i].thickness_nm+h}
+    const after=film({layers,transmission_sensitivity:true,polarization,
+      wavelength_nm:lambda,incident_n,substrate_n:exit_n,angle_deg})
+    const wave=l=>r.fields[l].q.map(v=>v*k0)
+    const beta=wave(i),gamma=wave(j)
+    const x=mag(beta)*Math.abs(h),y=mag(gamma)*Math.abs(k)
+    if(!(mag(r.t)>1e-140&&mag(after.t)>1e-140))throw Error("Unresolved paired transmission")
+    const ratio=mul(after.t,[r.t[0],-r.t[1]]).map(t=>t/dot(r.t,r.t))
+    const changed=[...mul(row,ratio),row[2],row[3]]
+    const endpoint=rescale(changed,gamma,after.dlogt_per_nm[j],k)
+    if(!bounds.ok||x>1||y>1){bounds.ok=false;return endpoint}
+    const g=r.dlogt_per_nm[i],p=r.dlogt_per_nm[j],q=after.dlogt_per_nm[j]
+    const a=beta[0]*h,b=beta[1]*h
+    const c=[Math.cos(a)*Math.cosh(b),-Math.sin(a)*Math.sinh(b)]
+    const D=mul(r.t,[after.t[0],-after.t[1]]).map(t=>t/dot(after.t,after.t))
+    // D = t(0,0)/t(h,0). Differentiating in layer j gives
+    // M sin(beta*h)/beta = c*p - D*q. Bound |h*k*M|.
+    const v=mul(c,p),z=mul(D,q)
+    const sinc=t=>t?Math.sinh(t)/t:1
+    const cross=Math.abs(k)*Math.hypot(v[0]-z[0],v[1]-z[1])/(2-sinc(x))
+    const C=t=>[Math.cosh(t),t*Math.sinh(t),t*t*Math.cosh(t)]
+    const S=t=>[sinc(t),Math.cosh(t),t*Math.sinh(t)]
+    const d=[0,0,0]
+    function term(u,v,factor){
+      d[0]+=factor*u[0]*v[0]
+      d[1]+=factor*(u[1]*v[0]+u[0]*v[1])
+      d[2]+=factor*(u[2]*v[0]+2*u[1]*v[1]+u[0]*v[2])
+    }
+    term(C(x),C(y),1)
+    term(S(x),C(y),mag(g)*Math.abs(h))
+    term(C(x),S(y),mag(p)*Math.abs(k))
+    term(S(x),S(y),cross)
+    const lower=2-d[0]
+    if(!(lower>1e-8)){bounds.ok=false;return endpoint}
+    const field=Math.hypot(row[0],row[1])/lower,rate=d[1]/lower
+    ;[field,field*rate,field*(d[2]/lower+2*rate*rate)].forEach((v,m)=>{
+      bounds.E[m]+=v/row[2]
+      bounds.H[m]+=v*row[2]
+    })
+    return endpoint
+  }
   function integrate(n){
     const bounds=steps?.map(()=>({E:[0,0,0],H:[0,0,0],ok:true}))
     const shifted=steps?.map(()=>[])
@@ -280,6 +336,10 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit,shiftRange,sens
         left.push([h*r.r[0],h*r.r[1],a])
         right.push([h*b/a*r.t[0],h*b/a*r.t[1],b,p])
         steps?.forEach(({layer,delta_nm},j)=>{
+          if(steps[j].partner){
+            shifted[j].push(paired(bounds[j],right[i],r,steps[j],180/Math.PI*Math.asin(s/ni)))
+            return
+          }
           const beta=r.fields[layer].q.map(v=>k0*v)
           accumulate(bounds[j],right[i],beta,r.dlogt_per_nm[layer],delta_nm)
           shifted[j].push(rescale(right[i],beta,r.dlogt_per_nm[layer],delta_nm))
@@ -343,7 +403,7 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit,shiftRange,sens
       const factor=16/(n*w)*(slit[1]-slit[0])/(2*Math.PI*norm)
       masked.step_error=bounds.map(({E,H,ok},j)=>{
         const curvature=factor*(E[2]*H[0]+2*E[1]*H[1]+E[0]*H[2])
-        const gap=curvature*steps[j].delta_nm**2/8
+        const gap=curvature*(steps[j].partner?1:steps[j].delta_nm**2)/8
         return ok&&Number.isFinite(gap)?gap:null
       })
     }

@@ -589,7 +589,7 @@ are (45.5°,581.375), (46°,581.5), (46°,580.5) and (44.5°,623.5) in nm.
 {"task":"walkoff","source":"synthetic","stack":{"wavelength_nm":532,"polarization":"p","angle_deg":45,"substrate_n":1.5,"substrate_thickness_nm":1000000,"coherence":1,"layers":[{"n":[2,0.03],"thickness_nm":80},{"n":1.45,"thickness_nm":93}]},"waist_nm":300000,"slit_nm":[420000,750000],"angular_samples":64,"slit_layer_steps":[{"layer":0,"delta_nm":-80},{"layer":0,"delta_nm":30},{"layer":1,"delta_nm":12}]}
 ```
 
-Each slit_layer_steps entry changes one zero-based front layer relative
+By default each slit_layer_steps entry changes one zero-based front layer relative
 to the original stack. angular.slit_step_T gives separate transmissions
 in input order at the same fixed slit. Other fields refer to the original
 stack. At each transverse wavenumber the inverse transmission is a sum
@@ -819,3 +819,46 @@ and merge overlapping reading intervals without filling excluded gaps.
 增益和背景，返回读数区间并集。各段按当前起作用的背景约束再次裁剪，
 防止遗漏多条约束相交处的极值。新读数的不确定度需另行计入。区间相交只说明
 未排除此模型。
+
+### Correlated front-layer changes / 两层联动
+
+```python
+from os_photonics import solve
+q = {"task":"walkoff","source":"synthetic","stack":{"wavelength_nm":532,"polarization":"p","angle_deg":45,"substrate_n":1.5,"substrate_thickness_nm":1000000,"coherence":1,"layers":[{"n":[2,0.03],"thickness_nm":80},{"n":1.45,"thickness_nm":93},{"n":[2,0.03],"thickness_nm":50}]},"waist_nm":300000,"slit_nm":[420000,750000],"angular_samples":64,"slit_layer_steps":[{"layer":0,"delta_nm":2,"partner":{"layer":2,"delta_nm":-2}},{"layer":0,"delta_nm":2},{"layer":2,"delta_nm":-2}]}
+print(solve(q)["result"]["angular"]["slit_step_T"])
+```
+
+A step may name one distinct partner, also indexed from zero. A single
+fraction f between zero and one multiplies both specified changes h,k.
+They need not have opposite signs. For a 2 nm redistribution from the
+third layer to the first in the synthetic plate above, the p slit fraction
+changes from 0.48621433 to 0.48943284. Adding the separately computed
+changes gives 0.48953446. This difference is larger than the angular
+grid change in this example. It is not a tolerance guarantee.
+
+At each transverse wavenumber, write C = cos(βhf), S = sin(βhf)/β
+for the first layer and use primes for the partner. The normalized
+inverse transmission has the form
+
+    D = C C' − g S C' − p C S' + M S S'
+
+where g,p are nominal log transmission slopes. Recompute after changing
+the first layer alone. The partner slope q there gives M S(1) = C(1)p −
+D(1,0)q by differentiation. Compute the endpoint by the single-layer
+update on that second stack. Bound the mixed coefficient times hk
+using |S(1)/h| ≥ 2−sinh(x)/x, x=|βh| ≤ 1. For both layers use the
+hyperbolic absolute series to bound each factor and its first two
+derivatives with respect to f. Remove the constant term to bound |D−1|.
+Use the resulting lower bound on |D| for reciprocal differentiation
+and the same finite-slit curvature integral as for single steps.
+
+step_error is an absolute chord allowance on the **fine discrete**
+angular grid. Return null for a weak denominator bound or phase
+magnitude above one radian in either change. Angular quadrature,
+material model uncertainty and floating point errors remain separate.
+Limit paired steps times angular_samples times total layers including
+substrate to 100000.
+
+两层共用同一进度参数，给出整条线段的弦插值余量，不覆盖两个误差独立变化的矩形区域。
+示例中第 3 层向第 1 层转移同种膜料 2 nm。独立测试调换两层顺序，直接重算两种
+偏振的终点与中间厚度，检查同层重复或负厚度会被拒绝。
