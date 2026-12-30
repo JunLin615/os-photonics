@@ -1,6 +1,6 @@
 """Extrema and off-node tests for a shared contrast and coherent phase."""
 import numpy as np
-from os_photonics.contrast_phase import bounds, evaluate
+from os_photonics.contrast_phase import bounds, evaluate, paired_bounds
 
 
 def sample(t, phi):
@@ -28,3 +28,23 @@ for invalid in (data[:-1], data[:, :-1], data*np.nan, data*1j):
         bounds(invalid, 0, .2, depth=1)
 with np.testing.assert_raises(ValueError):
     evaluate(data, 1.01)
+
+
+# With two independent coordinates this real amplitude can cancel.
+# A common coordinate fixes the amplitude at one.
+s = np.linspace(0, 1, 5)
+surface = (1+s[:, None]-s[None, :])**2
+table = surface[..., None]*np.ones(4)
+for depth in (0, 2, 4):
+    paired = paired_bounds(table, 0, np.pi, depth=depth)
+    assert paired["pieces"] == 4**depth
+    for key in ("outer", "inner"):
+        np.testing.assert_allclose(paired[key], [0, 4], atol=1e-14)
+    fixed = bounds(table[np.arange(5), np.arange(5)], 0, np.pi, depth=depth)
+    np.testing.assert_allclose(fixed["outer"], [1, 1], atol=1e-14)
+# Separable positive product with nontrivial phase and multiple observables.
+table = (1+s[:, None, None, None])**2*pair
+for arr in (table, table.swapaxes(0, 1)):
+    paired = paired_bounds(arr, 0, .5, depth=2)
+    for key in ("inner", "outer"):
+        np.testing.assert_allclose(paired[key], result[key]*[[1, 4], [4, 1]], atol=1e-14)

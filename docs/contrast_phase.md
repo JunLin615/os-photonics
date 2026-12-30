@@ -64,3 +64,34 @@ ranges. The two probes cannot establish coverage for every material.
 为正，另四窗符号未决。末档内外界数值重合。独立球壳阶 15、17
 留出倍率 0.937 与 1.083，12 项在固定倍率下均达原端点要求，
 也均落在共同包络内。未证明所有材料均覆盖，保留直接体素失败。
+
+## Independent material coordinates / 独立材料参数
+
+Call `paired_bounds(samples, center_rad, half_width_rad, depth=4)`
+from the same module with shape (5,5,4,...) for two independently
+variable parameters followed by phase quadratures. Apply the same
+conversion and subdivision along each axis. Products of Bernstein
+basis functions form convex weights. Each patch has 25 coefficients,
+four of which are realized at its corners. Cost grows as 4**depth.
+Use a diagonal slice for `bounds` only if the diagonal polynomial
+itself has degree at most four, as for a field of total degree two.
+
+[Registered check](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8237916660).
+Run `python benchmarks/jones_independent.py` with the preceding
+installation. Apply one 0.9–1.1 multiplier to windings 0, 4 and 8
+and another to −4 and −8. Compare 4×4 and 16×16 patches. For all
+six windows, the independent range contains the diagonal inner
+range within the drift tolerances. The largest endpoint movements
+are about 1.10e−27 N and 2.17e−18 W in axial force and net power.
+Sideband endpoints are unchanged numerically. Independent iterative
+solves at (0.937, 1.083) pass all six comparisons at fixed multipliers
+and their endpoints also fit both parameter envelopes. This holdout
+does not distinguish the two assumptions.
+
+两参数独立变化时输入形状为 (5,5,4,...)。按两个参数轴各作一次
+转换和细分，每片 25 个系数的凸组合给出外界，四角给出内界。
+取对角线输入单参接口还需验证对角线多项式至多四次。非负绕数
+与负绕数各用倍率 0.9–1.1，对照 4×4 和 16×16 片。六窗独立
+包络均在漂移容差内包含共用倍率内界，轴向力及净功率端点最大
+变化约 1.10e−27 N、2.17e−18 W，侧带端点数值不变。独立迭代
+留出 (0.937, 1.083) 六窗均达标且落入两包络，无法区分两种假设。
