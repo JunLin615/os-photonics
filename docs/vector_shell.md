@@ -705,3 +705,35 @@ uses ideal coherent receivers and stipulated calibration limits.
 正交冷面读出、同相合束、相差 90° 合束，宽度达标数依次为 0、6、24，
 各 24 例。正交冷面仍允许八个误用另一端温升的案例，均漏掉原热量。
 合成试验假设光态可重复且无热反馈。
+
+## Coherent analyzer alignment / 相干分析器偏差
+
+Use `combiner.allowance(scattering=S, analyzer=v, angle_rad=cap)`
+for a unit **row** v. The detected fraction for a normalized two-port
+column x is |v S x|². Cap the ray distance acos(|v v₀†|). This allows
+both relative phase and amplitude changes and ignores global phase.
+It does not include throughput or downstream gain changes. Add error
+to the independent signal allowance. This relaxes a fixed but unknown
+analyzer into one state-independent interval.
+
+With w perpendicular to v₀, p=v₀ S, q=w S and s=sin(t), the worst
+half-trace magnitude of the power-matrix difference at angle t is
+u=|‖q‖²−‖p‖²| s²/2 + |p†q| s cos(t). The determinant is
+−|det S|² s². Thus maximize u+sqrt(u²+|det S|² s²), checking for an
+interior maximum. row attains the numerical extremum. generic uses
+‖S‖² sin(cap). Floating guards are not interval arithmetic.
+
+Run `python -I tests/combiner.py` and
+`python benchmarks/combiner_margin.py`.
+The [registered study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226167525)
+retains nominal synthetic counts while varying the assumed alignment
+budget. Both bounds pass all 24 correct windows at each of 0.001°, 0.01°
+and 0.1° and exclude all swapped windows. Peak heat widths under the
+tighter model are 0.290, 0.316 and 0.575 nW rounded up. The improvement
+over the generic bound is small for these specific matrices. Each
+computed maximum was checked against 65 radii and 1024 phases.
+
+以归一复行向量的夹角同时限制相对幅相误差，忽略整体相位。返回极值
+方向和通用谱范数界。三档角误差预算均覆盖正确窗口且排除错用另一端
+温升的情形。本次保持合成数据的真实失调为零，只考察误差预算余量。
+不含额外透过率损耗和增益漂移。
