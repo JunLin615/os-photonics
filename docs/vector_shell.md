@@ -1454,3 +1454,42 @@ degrees, each order gave 4/24 and 9/24 at 100 and 1000 s with 1e−7
 disk radii. Increasing the radii to 1e−5 yielded 0/24 and 1/24.
 读数中心取合成设计系数。以上假设标定误差有硬界，未计入获得这些
 复读数所需光子数、参考稳定性或真实仪器系统偏差。
+
+### Finite calibration counts / 有限标定计数
+
+Use `os_photonics.probe_counts.infer(counts=rows, photons=N, alpha=.005,
+phase_error_rad=0)`. Each unit probe has four raw integer counts through
+10¹⁵, ordered plus and minus at reference phase 0, then plus and minus
+at π/2. Require a linear unsaturated balanced instrument. At port
+response z, phase θ, expected counts are D + N |z ± exp(iθ)|²/2,
+with equal dark means D within a pair. N is the known effective
+detected photon number **per input per phase**, the same for signal
+before port loss and for reference. Common dark means cancel.
+
+Invert Poisson Chernoff bounds with a union bound over both tails of
+every count in this fixed calibration. Difference the intervals and
+divide by 2N. The returned centers conjugate the quadratures for
+`radius_field.calibrated`. A phase error δ in either exposure adds
+at most √2 δ |z| to the disk radius. When √2 δ < 1, bound |z| by the
+noisy disk's outer magnitude divided by 1−√2 δ, capped at unity.
+Counting bounds use floating arithmetic. Alpha is per calibration,
+without simultaneous coverage across separately calibrated designs.
+
+读数由两相平衡曝光获得，探针和参考入射等效光子数已知，每对暗均值
+相等。每个标定组单独预留 0.005 失覆盖概率，再检查 0.045 条件风险
+上界。仅对预定方案适用，不能据一次抽样宣称筛选后仍有同样的保证。
+
+Run `python benchmarks/shot_probes.py` with seed 71043. Eight complex
+probes per design, dark mean 10, zero injected phase error. All 36
+synthetic calibrations covered their coefficients. At both orders
+the counts meeting the conditional bound out of 24 were as follows.
+
+| N | ideal 100/1000 s | δ=1e−5 rad 100/1000 s |
+|---|---|---|
+| 1e10 | 0 / 0 | 0 / 0 |
+| 1e12 | 2 / 4 | 0 / 1 |
+| 1e14 | 4 / 9 | 1 / 3 |
+
+The zero-error design control gave 4 / 9. No detector dynamic range
+or phase stability was measured. 相位误差列使用同一组读数放宽标定误差，
+没有注入额外漂移。计数是合成累积量，未验证实物读出条件。
