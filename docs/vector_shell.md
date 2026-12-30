@@ -548,3 +548,36 @@ with the reference and does not validate voxel fields.
 均不能证明全场收敛。径向电场使用实际介电常数与截断磁场，须另查热平衡。
 径向合成例一阶均未通过独立常微分方程对照，二阶通量通过但吸热差仍超
 参考限。六项角向例与同网格完整迭代的通量比较均通过，不改变体素结论。
+
+## Detector baseline drift / 跨帧基线漂移
+
+For a common gain, port_counts.infer accepts a list `drift` of signed
+coefficients in full-scale fractions, one per signal. The two calibration
+frames have zero drift. For a stationary optical state q and one unknown
+ξ in [−1,1], a signal mean in counts is
+
+    dark + gain × (a + u·q + drift[i] ξ + row_error)
+
+Use a fixed acquisition schedule. Include independent response errors
+in each signal's error bound. This models additive electronics or
+background shifts in the total count mean, with a fixed optical gain.
+Provide a physically justified coefficient pattern. Separate nonnegative
+bounds on the background component are not imposed. Eliminate the dark
+offset and compare the active reciprocal gain bounds at a trial ξ. Each
+conflict narrows ξ by a linear constraint or excludes the trial state.
+Only the optical coordinates are subject to the unit ball.
+
+Run `python benchmarks/port_drift.py`. Each request can be sent to
+`python -I -m os_photonics.port_counts`.
+[Registered synthetic experiment](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225764111).
+At 1 mW, both common and independent allowances covered all 12 direct
+heat replays within the 1 nW width goal. At nominal 10¹² the maximum
+widths were 0.00470 and 0.0418 nW, rounded up. Ignoring drift passed
+four low-count sets and was incompatible in the other eight. The
+95% simultaneous mean intervals apply to each six-count set separately.
+
+drift 为每个信号帧的有符号满量程系数，乘同一未知数 ξ，暗场和单位
+标定帧不漂移。光态、增益与曝光时长固定。独立响应误差计入各行误差限。
+只约束总计数均值，不单独约束背景项非负。合成例共同和独立漂移界均
+12/12 覆盖且达到宽度要求，高计数时共同约束更窄。忽略漂移在最低档
+四例仍相容，另八例不相容。未校验真实探测器。

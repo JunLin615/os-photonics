@@ -10,8 +10,8 @@ from shell_focus import LIGHT
 from port_state import form
 
 
-def trials():
-    rng = np.random.Generator(np.random.PCG64(7521))
+def trials(seed=7521, offsets=None):
+    rng = np.random.Generator(np.random.PCG64(seed))
     for j in (1, 3):
         particle = dict(**FINE, radius_nm=R, core=N, shell_index=lambda p: material(p, .003, j))
         beam = dict(**LIGHT, basis="radial", charge=1, focus_nm=[25, -12, 40], radial=12, azimuth=33)
@@ -23,6 +23,8 @@ def trials():
             heat = sum(w*solve(**particle, **pair_waves(beam, v))["heat_W"]
                        for w, v in zip(weights, columns.T))/beam["power_W"]
             predictions = [0., 1.]+[(a@rho@a.conj()).real for a in ports]
+            if offsets is not None:
+                predictions[2:] = np.asarray(predictions[2:])+offsets
             for scale in (10**8, 10**10, 10**12):
                 counts = rng.poisson(.98*scale*(np.array(predictions)+.001)).tolist()
                 signals = [dict(form(np.outer(a.conj(), a)), count=n)

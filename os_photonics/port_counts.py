@@ -6,23 +6,63 @@ from fractions import Fraction
 
 from .analyzer_state import _nearest, _dot, _add, _ZERO
 from .count_limits import _mean_interval
-from .port_state import _form, _optimize
+from .port_state import _form, _number, _optimize
 
 
-def _group(intervals, forms, cuts):
+def _group(intervals, forms, cuts, drift=None):
     # t = 1/gain, z = dark/gain. Intersect all lower and upper bounds
     # on z first. The remaining affine functions bound t from either side.
     lows, highs = [], []
+    if drift is not None:
+        forms = [(a, (*u, c), e) for (a, u, e), c in zip(forms, drift)]
+    zero = (Fraction(0),)*len(forms[0][1])
+    direct = []
     for (left, _), (a, u, e) in zip(intervals, forms):
         for (_, right), (b, v, f) in zip(intervals, forms):
             h = left-right
             slope = _add(u, v, -1)
             offset = a-b+e+f
             if h == 0:
-                cuts.append((_add(_ZERO, slope, -1), offset))
+                direct.append((_add(zero, slope, -1), offset))
             else:
                 side = lows if h < 0 else highs
                 side.append((offset/h, tuple(x/h for x in slope)))
+
+    if drift is not None:
+        # From u.state + c*xi <= b derive affine bounds on xi.
+        # Keep only active pairs of gain bounds, avoiding a quartic
+        # table. Each failed trial adds a constraint excluding that xi.
+        lower = [(Fraction(-1), _ZERO)]
+        upper = [(Fraction(1), _ZERO)]
+
+        def constrain(axis, bound):
+            u, c = axis[:3], axis[3]
+            if not c:
+                return u, bound
+            side = lower if c < 0 else upper
+            side.append((bound/c, tuple(-x/c for x in u)))
+            return None
+
+        for axis, bound in direct:
+            cut = constrain(axis, bound)
+            if cut is not None:
+                cuts.append(cut)
+
+        def correlated(state):
+            while True:
+                left, a, u = max((c+_dot(v, state), c, v) for c, v in lower)
+                right, b, v = min((c+_dot(v, state), c, v) for c, v in upper)
+                if left > right:
+                    return _add(u, v, -1), b-a
+                violation = separate((*state, (left+right)/2))
+                if violation is None:
+                    return None
+                cut = constrain(*violation)
+                if cut is not None:
+                    return cut
+
+    else:
+        cuts.extend(direct)
 
     def separate(state):
         lo, a, u = max((c+_dot(v, state), c, v) for c, v in lows)
@@ -30,27 +70,36 @@ def _group(intervals, forms, cuts):
         if lo > hi:
             return _add(u, v, -1), b-a
         return None
-    return separate
+    return separate if drift is None else correlated
 
 
 def infer(*, source, kind, dark, full, signals, objective, alpha, stationary,
-          equal_duration, linear_poisson, unsaturated, shared=True):
+          equal_duration, linear_poisson, unsaturated, shared=True, drift=None):
     """All counts in one fixed design with dark and unit-power exposures.
 
     shared=False relaxes the gain and dark separately per signal while
     reusing the same calibration intervals. Counts are never replicated.
+    drift supplies a signed full-scale fraction per signal frame,
+    multiplied by one unknown number in [-1, 1]. Calibration frames
+    have zero drift. The source state and detector gain remain fixed.
     """
     flags = (stationary, equal_duration, linear_poisson, unsaturated)
     if (not isinstance(source, str) or not source.strip() or kind not in ("synthetic", "measured")
             or not all(flag is True for flag in flags) or type(shared) is not bool
             or not isinstance(signals, list) or not signals or not 1e-12 <= alpha < 1):
         raise ValueError("declare source, fixed stable linear counting conditions and family risk")
+    if drift is not None:
+        if not shared or not isinstance(drift, list) or len(drift) != len(signals):
+            raise ValueError("drift needs common calibration and one coefficient per signal")
+        drift = [Fraction(0), Fraction(0)]+list(map(_number, drift))
     counts = [dark, full]+[row["count"] for row in signals]
     if any(type(n) is not int or not 0 <= n <= 10**12 for n in counts):
         raise ValueError("expected raw integer counts through 10^12")
     threshold = math.log(2*len(counts)/alpha)
     means = [_mean_interval(n, threshold) for n in counts]
     report = dict(source=source, kind=kind, alpha=alpha, shared=shared, mean_intervals=means)
+    if drift is not None:
+        report["drift"] = list(map(float, drift[2:]))
     if means[1][1] <= means[0][0]:
         return dict(report, status="incompatible")
     if means[1][0] <= means[0][1]:
@@ -59,7 +108,7 @@ def infer(*, source, kind, dark, full, signals, objective, alpha, stationary,
     forms = [(Fraction(i), _ZERO, Fraction(0)) for i in (0, 1)]+[_form(row) for row in signals]
     cuts = []
     groups = [range(len(counts))] if shared else [(0, 1, i) for i in range(2, len(counts))]
-    tests = [_group([intervals[i] for i in group], [forms[i] for i in group], cuts)
+    tests = [_group([intervals[i] for i in group], [forms[i] for i in group], cuts, drift)
              for group in groups]
 
     def feasible(extra):
