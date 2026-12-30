@@ -218,3 +218,39 @@ assert abs(parent[0]-children[0])+abs(finer[0]-children[0])<1e-20
 assert abs(finer[2]-children[2])<1e-8
 assert children[1]<.0508<min(parent[1],finer[1])
 assert all_heat[1]>.1
+
+
+# Infer heat split using two normalized Physics temperature responses.
+from pathlib import Path
+from os_photonics.heat_split import peak
+
+
+def cube_rise(x,y):
+    case = json.loads(Path(__file__).with_name("cube_conversion.json").read_text())
+    case["optical"]["local_conversion"]["fractions"] = [[x]*4,[y]]
+    output = solve(case)["result"]
+    assert output["status"]=="mapped"
+    field = physics(dict(kind="thermal",grid=dict(output["grid"],k_W_mK=1.,
+                         faces={"z-":{"temperature_K":300.}})))
+    return output["mapped_W"],[T-300 for T in field["temperature_K"]]
+
+
+templates = [cube_rise(1,0),cube_rise(0,1)]
+inverse = dict(source="synthetic two-region calorimetry, 4x4x2 x-fastest",
+               total_W=1e-9,absorbed_W=[p for p,_ in templates],
+               rise_K_per_W=[[v/p for v in T] for p,T in templates])
+for error,expected in ((None,.00792739),(.0002,.00456052),(.002,.00641379)):
+    probes = [] if error is None else [dict(index=28,saturated=False,
+        rise_K=[.00436052267-error,.00436052267+error])]
+    limits = peak(dict(inverse,probes=probes))
+    assert abs(limits["minimum"]["peak_K"]-.004353664)<1e-8
+    assert abs(limits["maximum"]["peak_K"]-expected)<1e-8
+    # Re-solve both engines with the actual inferred heat fractions.
+    for key in ("minimum","maximum"):
+        end = limits[key]
+        p,T = cube_rise(*end["fractions"])
+        assert abs(p-1e-9)<1e-20
+        assert abs(max(T)-end["peak_K"])<1e-8
+        if error is not None:
+            assert abs(T[28]-.00436052267)<error+1e-8
+    print("Thermal split",error,limits)

@@ -356,3 +356,32 @@ and last-plane average against the source first moment divided by kA.
 51.654 mK。不能以较粗网格确认 50.8 mK 上限。若假设全部吸收
 就地转热，20 nm 网格最高单元约 100.821 mK。上述结果针对
 单元中心的离散温升，未给出连续空间最大值。
+
+### Two spatial heat profiles / 两区热量分配
+
+Use `os_photonics.heat_split.peak(data)` or
+`python -m os_photonics.heat_split` with JSON on standard input.
+
+```json
+{"source":"synthetic two-cell control","absorbed_W":[1,1],"total_W":1,
+ "rise_K_per_W":[[4,1],[1,4]],"probes":[{"index":0,"rise_K":[2,3],"saturated":false}]}
+```
+
+Supply two nonnegative, linear temperature-rise responses (K/W) on
+exactly the same ordered grid with identical boundaries and reference.
+Each template has one unknown uniform conversion fraction. total_W is
+the known positive local heat sum, limited by both absorbed powers.
+Each cell temperature rise is affine in the first heat share. Intersect
+capacity and probe constraints on that one share. The peak is the upper
+envelope of these lines. The minimum can occur where the hottest cell
+changes, the maximum occurs at a share endpoint. Comparisons use exact
+rationals on supplied values, outputs are floating point. Cell indices
+are zero based. Do not apply this to nonlinear feedback, unmodeled
+heating or uncertain templates without separate error analysis.
+
+双仓回放 `python examples/cube_depth.py` 最后一组取相同两格和 20 nm
+热网格，分别对两个光学母格指定一个未知转热比例。已知局部总发热
+1 nW，最高单元温升仍可在 4.354–7.927 mK 之间。增加第 28 号单元
+（x 最快，坐标索引 [0,3,1]）的 4.360523 mK 合成读数，
+误差 ±0.2 mK 或 ±2 mK 时上界分别约 4.561 或 6.414 mK。
+仅前者支持该离散模型的 5 mK 上限。每个极值都重新求解光场和温场。
