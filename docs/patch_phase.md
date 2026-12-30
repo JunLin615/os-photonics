@@ -109,3 +109,73 @@ evidence. A failed 5% outer check need not exclude a better estimate.
 三段别名。另有两帧各自允许零光程，却无法共用一个零位。所列计数
 由复场正向生成，不表示仪器实测分辨率，也不含泵浦与探测两组联合
 统计保证。
+
+## One comparison risk / 合并计数风险
+
+```python
+from os_photonics.patch_joint import solve
+result = solve(pump=pump, probes={"control": probe, "repeat": repeat},
+               readout="bench 633 nm right minus left from cold baseline",
+               registered=True, tolerance_m=1e-12, alpha=.05)
+print(result["comparisons"])
+```
+
+Use the [counted pump request](patch_gain.md#counted-relative-powers--由计数约束相对功率)
+and named probe requests above. Omit monitor and probe alpha fields.
+Send the same arguments through
+`python -I -m os_photonics.patch_joint < request.json`.
+Set registered only for the same nominal loading, coordinate frame,
+path order, phase baseline and readout. Give the probe an independent
+prior. Do not restrict it to the predicted sign or predicted interval.
+The software cannot establish registration or prior independence
+from these fields. The pump model must report paths in metres.
+
+Spend half of alpha once on the shared pump count family and divide
+the rest equally among the fixed probe groups. The union bound requires
+no statistical independence between groups. Include any further
+calibration risks separately. All deterministic model and coefficient
+bounds remain assumptions. The intervals describe model predictions
+conditional on those assumptions.
+
+For predicted interval [l,h] and every probe interval [a,b] report
+[a−h,b−l] as probe minus prediction. Merge overlapping pieces only.
+Compare each named probe against the same prediction separately.
+A separated result rejects equality under the specified bounds.
+Overlap alone cannot validate the model. Separately, within requires
+all possible absolute differences to be at most tolerance_m and
+outside requires all to be larger. Other cases give unresolved.
+This distinction matters when there are aliases. A probe can overlap
+the prediction in one branch but still admit large differences.
+
+### Synthetic 488 nm pump / 合成 488 nm 泵浦
+
+Run `OPENBLAS_NUM_THREADS=1 python examples/patch_joint.py` for the
+pump forecast and `python examples/patch_joint_check.py` to generate
+the complementary counts and compare. See the
+[fixed design](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8223537806)
+and [frozen forecast](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8223550056).
+The 488 nm pump uses a synthetic index 1+i. The same 450 and 532 nm
+training strips and eight-division response box apply. Each monitor
+uses N=2×10⁶, ±0.2% response limits and the previous dark exposures.
+Take two 633 nm probes at the high signal setting with zero half-width
+10⁻⁷ turns. Assign 0.025 risk to the monitor and 0.0125 to each probe.
+
+The pump prediction [−11.784,−11.573] pm contains the continuum
+target near −11.678 pm. The control probe returns [−12.201,−11.063] pm.
+The absolute discrepancy upper estimate is 0.721 pm, within the 1 pm
+allowance. Adding 2 pm only to the generated probe path gives a signed
+difference [1.362,2.749] pm, entirely outside. The generator offset
+does not enter inversion. This is a deterministic example with
+rounded counts, without claim of detection probability or measured
+instrument performance.
+
+共用泵浦监测只分配一次总风险的一半，余下一半平分给预先确定的各组
+探测读数。输入需自行确认同一名义加载、基准、方向和坐标。探测光程
+先验必须独立，不能按预测筛选符号。逐个探测读数与同一预测比较，
+保留全部分支。交集非空不等于模型正确。容差判据另行检查全部允许
+差值，有部分超限时保持未决。
+
+合成 488 nm 泵浦预测先冻结再求连续目标。633 nm 探测端对照例的
+绝对差上估计为 0.721 pm。在生成时仅给探测光程附加 2 pm，复算差值
+区间为 [1.362,2.749] pm，整体超出 1 pm 容差。以上没有实测或检出概率
+结论。

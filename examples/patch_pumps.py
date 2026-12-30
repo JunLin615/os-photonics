@@ -8,7 +8,7 @@ from patch_forecast import TRAIN, observation, L, BASE, rectangle, influence
 
 
 def pump(wavelength, run):
-    k = {450: .5, 532: 2., 610: 1.5, 700: 4.}[wavelength]
+    k = {450: .5, 488: 1., 532: 2., 610: 1.5, 700: 4.}[wavelength]
     R = k*k/(4+k*k)
     point = dict(point_m=[L/4, L/2, 0], normal=[0, 0, -1], tangent=[1, 0, 0],
                  polarization="s", angle_deg=0, wavelength_nm=wavelength,
