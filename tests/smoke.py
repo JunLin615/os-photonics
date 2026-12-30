@@ -973,6 +973,9 @@ layer = run_case(dict(pattern_request, nearfield=detail))["result"]["nearfield"]
 assert abs(layer["operator_A"] - layer["flux_A"]) < 5e-8
 assert 3e-5 < abs(layer["volume_A"] - layer["flux_A"]) < 3.1e-5
 
+tilted_body = run_case(dict(task="subvoxel", **{"wavelength_nm":532,"substrate_n":1.5,"pitch_nm":20,"origin_nm":[0,0,48],"cells":[{"ijk":[0,0,0],"n":[1.5,0.02]},{"ijk":[2,1,1],"n":[1.7,0.03]}],"feedback_rtol":1e-10,"collection":{"na":1.48,"inner_na":0.5,"analyzer":[0,0,1],"receive":{"source":"synthetic","irradiance_W_m2":1000000,"origin_xy_nm":[0,0],"reference_sqrt_W":[0.001,0],"phase_rad":[0,1]}},"angle_deg":43,"incident_azimuth_deg":27,"polarization":[[1,0],[0,1]],"basis":True,"heat":{"irradiance_W_m2":1000000,"source":"synthetic"}}))["result"]
+assert tilted_body["basis"]["receive"]["status"]=="computed"
+assert abs(tilted_body["heat"]["power_W"]-5.81721395e-12)<1e-18
 grid_body = by_name["subvoxel"]
 assert grid_body["status"] == "computed"
 assert 2.74 < sphere["scattering_nm2"]-grid_body["scattering_nm2"] < 2.75
