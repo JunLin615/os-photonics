@@ -3342,3 +3342,28 @@ all uniform controls. No physical calibration precision is inferred.
 非零半径下不用名义力判别。合成低档渐变球在 1e−4、逐点独立时
 仅极点未决，加原投影后排除。其余三种共享方式仅极点即可排除。
 .001 和 .01 时均未决，均匀对照始终未决。
+
+### A shared post-inversion transfer witness / 共享极点传递见证
+
+Run `python benchmarks/slit_transfer_witness.py` with SciPy and NumPy.
+The [registered check](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228369242)
+adds one shared complex multiplier within .001 of one to the four
+illumination experiment. It compares the noiseless reference endpoints
+with the model after inversion. The original four-channel calibration
+is as above. At each reverse ratio z the two pole discrepancies are
+d + z reverse(d) for one single-beam pair d, because reversal exchanges
+the S1 poles and a shared scalar commutes with reversal. Verify this
+again using independent radial solves per illumination.
+
+For the graded sample the fitted multiplier was .99954834−.00050760i.
+The worst error over all twelve complex readings including margin was
+2.524e−5. Closed and independent fields differed by less than 1e−13.
+Both samples retained 178/178 original cycle means. The fitted force
+was −1.660e−22 N against −1.398e−22 N. Neither the full polar raw count
+set nor the force was fitted. A witness for these reduced observations
+cannot establish compatibility with all the raw measurements.
+
+同一个复传递乘子可与 S1 极点交换对易。按单束差值合成四种照明
+的偏差，与逐照明独立求解相符。渐变球十二个复读数最大误差含余量
+2.524e−5。证据限于原四通道和反演后无噪声极点，未拟合完整极角
+计数或力。
