@@ -85,7 +85,7 @@ def _planes(scan,report,j,directions,gain_radius,error):
             yield ((w*(y-c)).real-abs(w)*width,(w*r).real,w*d,("gain",-gain_radius*w*y))
 
 
-def _annular(scan,report,directions,radius,error,*,forward,backward,annuli_deg,ramps,
+def _annular(scan,report,directions,radius,error,mode,*,forward,backward,annuli_deg,ramps,
              legendre,annular_power,field_margin,alpha,annular_edge_deg=((0,0),(0,0))):
     """Coherent annular means in pilot units, retaining one sample transfer."""
     order = len(report["terms"])
@@ -113,22 +113,34 @@ def _annular(scan,report,directions,radius,error,*,forward,backward,annuli_deg,r
         costs = [e+m*m*shift for m,e in enumerate(E)]
         c,r,d,e = _pixel(report,B,costs,1+meter["l1"],0,complex(*scan["drive"]["center"]),
                          scan["drive"]["radius"])
-        # Observed = (1+transfer) * (model + discrepancy).
-        width = field["radius"]+(1+radius)*(e+error)+radius*(abs(r)+abs(d))
         y = complex(*field["center"])
+        if mode=="transfer":
+            # Observed = (1+transfer) * (model + discrepancy).
+            width = field["radius"]+(1+radius)*(e+error)+radius*(abs(r)+abs(d))
+            coefficient = radius*c
+        else:
+            # Model + discrepancy = (1+gain_delta) * observed.
+            width = error+e+(1+radius)*field["radius"]
+            coefficient = -radius*y
+        label = "gain" if mode=="shared" else "annulus"
         for w in directions:
-            planes.append(((w*(y-c)).real-abs(w)*width,(w*r).real,w*d,("annulus",radius*w*c)))
+            planes.append(((w*(y-c)).real-abs(w)*width,(w*r).real,w*d,(label,w*coefficient)))
         disks.append(dict(observed=field,moments=series,energy=meter))
     return planes,disks
 
 
-def compare(*,family,scans,alpha,matched,error,gain_radius,phases=32,annuli=None,annular_radius=None):
+def compare(*,family,scans,alpha,matched,error,gain_radius,phases=32,annuli=None,annular_radius=None,
+            annular_gain="transfer"):
     """One fixed specimen and gain across all scans. No force or pole data."""
     if not isinstance(scans,list) or not scans or type(phases) is not int or phases<4:
         raise ValueError("require nonempty pixel scans and at least four phases")
     if (annuli is None)!=(annular_radius is None) or (annuli is not None and
             (len(annuli)!=len(scans) or not 0<=_real(annular_radius)<1)):
         raise ValueError("require a transfer radius and one annular pair per scan")
+    if (annular_gain not in ("transfer","separate","shared")
+            or annular_gain!="transfer" and annuli is None
+            or annular_gain=="shared" and annular_radius!=gain_radius):
+        raise ValueError("shared readout gain requires equal visible and annular radii")
     extra = sum(_real(a["alpha"]) for a in annuli) if annuli is not None else 0
     if (not 0<_real(alpha)<1 or _real(error)<0 or not 0<=_real(gain_radius)<1 or
             extra+_real(family["alpha"])+sum(_real(s["alpha"]) for s in scans)>_real(alpha)):
@@ -156,7 +168,7 @@ def compare(*,family,scans,alpha,matched,error,gain_radius,phases=32,annuli=None
         ring = []
         base["annuli"] = []
         for scan,case in zip(rows,annuli):
-            result = _annular(scan,report,directions,annular_radius,error,**case)
+            result = _annular(scan,report,directions,annular_radius,error,annular_gain,**case)
             if result is None:
                 return dict(base,status="unresolved",reason="require bounded annular calibration",
                             scores=scores)

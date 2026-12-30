@@ -3660,3 +3660,38 @@ still require NumPy and SciPy.
 搜索，并在较小问题上加投影迭代；每组乘子都回到原盘复核。proposal
 只表示可选线性规划是否成功。两种实现仅可见角均未决，严格标定环带
 均排除。不同搜索下界可不同，应同时查看各子集。
+
+### One readout gain or two / 两路共用读出增益
+
+In `slit_visible.compare`, set `annular_gain="separate"` or
+`"shared"` to use model plus discrepancy equal to gain times measured
+amplitude on both paths. The shared option requires equal prior radii.
+The default `"transfer"` multiplies the annular model plus discrepancy
+instead. Inverting the gain changes its prior disk.
+
+For fixed complex readings, call `slit_fixed_gain.check` or use
+`python -I -m os_photonics.slit_fixed_gain` with source, radius about
+unity and readings containing measured, model (complex pairs) and
+absolute error. Test disks for |model − gain × measured| ≤ error.
+Each step finds an exact feasible center or circular intersection
+for a subset, then adds a violated disk. Incompatible results include
+an irreducible conflict in zero-based indices, −1 for the prior.
+A compatible result includes a rounded gain and five rational pairs
+in radical order x,y,u,v,q for (x+iy)+(u+iv)√q. Arithmetic is exact
+on decimal strings of the parsed numbers. Computed inputs still have
+numerical uncertainty.
+
+[Registered comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228964977)
+via `python benchmarks/slit_shared_detector.py` left both raw-count
+groups unresolved for each sample under separate or shared .001 gains.
+For the frozen graded candidate and synthetic generating means, each
+detector alone admitted a gain. With 1e−7 held back from 1e−4, visible
+row 63 and annular row 72 conflict even without a gain prior. These
+are S2 at the middle visible angle of the fourth drive and the forward
+annulus of the first drive. All 80 fixed homogeneous rows admit unity.
+
+指定 separate 或 shared 时，两路都把复增益乘在观测上。用原始
+计数盘，两种校准的两档样品均未决。单独固定渐变候选和生成均值，
+两路分别有解，共用时第 63 和 72 行冲突（从零计）。仅此候选与
+固定均值判空，均匀对照可共用单位增益。根式交点按输入十进制
+有理数复核，不能消除光场求解误差。
