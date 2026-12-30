@@ -594,6 +594,35 @@ def analyzer_power(*,elements,source,incident,analyzer,radius=None):
                 analyzer_bound="outer_range" if radius else "exact_range")
 
 
+
+def total_return(*,elements,source,stokes_quv,radius=None):
+    """All output polarizations for one prescribed normalized input Stokes state."""
+    if (not isinstance(stokes_quv,(list,tuple)) or len(stokes_quv)!=3 or
+            not all(type(v) in (int,float) and isfinite(v) for v in stokes_quv)
+            or hypot(*stokes_quv)>1+1e-13):
+        raise ValueError("expected a normalized physical Q,U,V triple")
+    out = conversion(elements,source=source,radius=radius)
+    out.update(stokes_quv=stokes_quv,total_over_M11=None)
+    if out["status"]!="compatible":
+        return out
+    q,u,v = stokes_quv
+    a,_,c,d,e,f = elements
+    h = hypot(u,v)
+    # Unknown M13 U + M14 V. Equal determinants of the two
+    # coherency blocks attain the support maximum for exact entries.
+    residual = max(0.,hypot(u*d-v*f,v*c-u*e)-h*radius)
+    floor = max(0.,abs(a)-radius)
+    width = sqrt(max(0.,h*h*(1-floor*floor)-residual*residual))
+    center = 1+a*q
+    width += abs(q)*radius
+    degree = min(1.,hypot(q,u,v))
+    lo,hi = max(1-degree,center-width),min(1+degree,center+width)
+    if lo>hi+1e-12:
+        raise ArithmeticError("unresolved total return")
+    return dict(out,total_over_M11=[min(lo,hi),hi],
+                total_bound="outer_range" if radius else "exact_range")
+
+
 if __name__=="__main__":
     import json
     import sys
@@ -605,4 +634,6 @@ if __name__=="__main__":
         method = physical_bias if "steps" in data else axis_bias
     if "analyzer" in data:
         method = analyzer_power
+    if "stokes_quv" in data:
+        method = total_return
     print(json.dumps(method(**data),allow_nan=False))

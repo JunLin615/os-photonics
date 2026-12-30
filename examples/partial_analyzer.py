@@ -2,7 +2,7 @@
 from math import sqrt
 from pathlib import Path
 
-from os_photonics.partial_mueller import analyzer_power
+from os_photonics.partial_mueller import analyzer_power, total_return
 
 h = sqrt(.5)
 p = [[1,0],[0,0]]
@@ -40,3 +40,22 @@ assert out["analyzer_bound"]=="outer_range"
 lo,hi = out["power_over_M11"]
 assert .4016<lo<.4017 and .4806<hi<.4807
 print("Conditional analyzer / M11",out["power_over_M11"])
+
+# A pure reflected Jones family [[1,z],[z,i]] for |z|=1, scaled
+# uniformly to be passive. The six normalized entries do not vary.
+for u,v in ((.6,.8),(.6,-.8)):
+    ret = total_return(elements=[0,0,.5,-.5,.5,-.5],source="synthetic",
+                       stokes_quv=[0,u,v],radius=0)
+    for i,z in enumerate((-complex(h,h),complex(h,h))):
+        # Choose the relative phase that maximizes the measured projection.
+        e = complex(u,-v)
+        value = (abs(1+z*e)**2+abs(z+1j*e)**2)/4
+        assert abs(value-ret["total_over_M11"][i if u+v>0 else 1-i])<1e-12
+
+for state,expected in (([0,0,0],[1.,1.]),([0,.5,0],[.5,1.5])):
+    test = total_return(elements=[0]*6,source="synthetic",stokes_quv=state,radius=0)
+    assert test["total_over_M11"]==expected
+total = total_return(elements=elements,source=query["source"],stokes_quv=[0,1,0],radius=.001)
+a,b = total["total_over_M11"]
+assert .9642<a<.9643 and 1.0357<b<1.0358
+print("Conditional return / M11",a,b)

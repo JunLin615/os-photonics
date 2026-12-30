@@ -675,3 +675,40 @@ and normalization assumptions as above.
 两种合成反射振幅可给出完全相同的六项读数，检偏结果却分别为
 零和未偏振返回强度的两倍。公开样品在假设误差下只能给出相对
 检偏功率外界，不是该通道的实测值，不能据此补齐缺失矩阵。
+
+### Collecting both polarizations / 总返回功率
+
+Use `total_return` or substitute `"stokes_quv":[0,1,0]` for the two
+Jones vectors in the CLI. Use normalized input Q,U,V with degree at
+most one. The total collector shares one optical map across both
+output states. Adding independent orthogonal analyzer extrema could
+use incompatible completions.
+
+For the six entries a through f in the order above, put h=|U+iV|.
+The exact interval for total return divided by M11 has center 1+aQ
+and squared half-width
+
+    h²(1−a²) − (Ud−Vf)² − (Vc−Ue)².
+
+To see this, scale the Jones covariance by 2/T, in (A,D | B,C)
+order. Its diagonal blocks P and L have half traces 1−x and x
+and determinants (1−x)²−co² and x²−cross². The off-block X may
+be any P½ K L½ with K a contraction. With Z=diag(U+iV,U−iV),
+maximize Re tr(Z X) by aligning singular vectors. The squared
+trace norm is tr(Z P Z† L) + 2h²√(det P det L). On expansion this
+equals the displayed expression minus
+h²(√det P−√det L)². Equality is attainable at
+x=(1+cross²−co²)/2, inside the compatible interval. Negating K
+attains the other endpoint. This permits arbitrary Jones mixtures
+without additional constraints on x or absolute throughput.
+
+For a joint L2 radius r relax the error on a to r and on the last
+two-component vector to hr, by orthogonality of its coefficient
+rows. Intersect the outer interval with 1 ± input polarization degree.
+At 600 nm with the same assumed r=0.001, +45° input gives a conditional
+outer range 0.96426–1.03574. The example directly checks opposite
+relative phases of a Jones family and both input V signs.
+
+输入允许部分偏振。对精确且相容的六项，两个端点均可由某种
+琼斯矩阵混合实现。非零误差时分别放宽相关量，结果是保守外界。
+这里没有补出原样品的其他矩阵元，也没有测得绝对反射率。
