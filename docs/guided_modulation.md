@@ -4851,3 +4851,41 @@ criterion stops below 2/s. There is no rounding enclosure.
 衰减判据各过 11/16、13/20。600 mW、1.75 F0、45% 的细档
 给出误差不超过 0.006259 exp(−1000 t) K，t 以秒计，更快
 两档未决。仅含一维瞬时光热模型，未计横向、力学及舍入效应。
+
+### Error allowance at each phase / 分相位误差预算
+
+[Protocol E](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233084222).
+Run `python -I examples/guided_phase_residual.py` and
+`python -I tests/guided_phase_weight.py`. The option
+`phase_residual=True` on weighted_trap proposes a weight by
+repeating the following update at the front. Drive the derivative
+profile by power times the previous weight and add the response
+to the residual source. Keep the first order harmonics plus DC,
+where order is the input cutoff. The example uses 60 iterations
+and order 12. The final weight is normalized to mean one.
+The proposal can be approximate. The check includes order+1.
+
+For each phase interval let W be its lower weight, R the upper
+thermal response to absolute residual and S the upper response
+to the weighted derivative. Both responses cover all depths.
+Require W positive and S/W strictly below one. A ball of radius r
+in the weighted norm maps into itself if R + r S ≤ r W on every
+interval. Take the maximum R/(W−S) over intervals. This pairs
+the same phase for residual and sensitivity even if their maxima
+occur far apart. The old independent maxima remain the default.
+Inclusion and exclusion retain the same temperature guards.
+
+At 600 mW with 60% modulation the two meshes exclude 6/7 and
+7/7 drive-periodic in-range solutions, respectively. At 0.05 F0
+the fine weighted radius falls from 5.2334 to below 1.2573 K.
+Held 0.04 F0 remains unresolved on the coarse mesh. The 20%
+control satisfies inclusion on both meshes and 45% only on the
+fine one. All 16 comparable projected peak intervals overlap.
+These are two bounds on the same auxiliary problem. Agreement
+does not establish accuracy against measurements.
+
+在每个相位区间同时比较残差和灵敏度。按区间计算所需半径
+再取最大值。600 mW、60% 调制粗细档各排除 6/7、7/7，
+0.05 F0 两档排除，留出 0.04 F0 粗档未决。20% 对照均满足
+包含，45% 仅细档满足。16 项可比辅助峰值区间均相交。
+未计舍入，不预测温区外实际峰值。
