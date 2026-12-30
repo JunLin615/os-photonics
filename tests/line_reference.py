@@ -29,3 +29,11 @@ except ValueError:
     pass
 else:
     raise AssertionError("ambiguous reference model")
+
+# The swapped source is half as bright after interchange.
+reversal = dict(stable_gain=True, exact_exchange=True, counts=swapped["counts"],
+                dark_counts=[blank], swapped_counts=[[[100000000000, 55000000000]]],
+                swapped_dark_counts=[blank])
+for settings in [dict(method="paired"), dict(method="weighted", brightness=[".5"], brightness_error=0)]:
+    q, = referenced_ratios(**dict(args, reference=dict(reversal, **settings)))["ratios"]
+    assert q.contains(1) and .9999 < q < 1.0001

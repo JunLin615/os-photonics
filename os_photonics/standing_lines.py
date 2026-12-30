@@ -135,6 +135,10 @@ def _contrast(light, dark, upper_cost, cost):
     if a <= 0:
         return None
     va, vb = [variance(x, y) for x, y in zip(light, dark)]
+    return _invert(a, b, va, vb, cost)
+
+
+def _invert(a, b, va, vb, cost):
     q0 = arb(b)/a
     # sqrt(vb+q^2 va) has Lipschitz constant sqrt(va).
     # Bound the largest weight by 1+|q0|+|q-q0|.
@@ -154,10 +158,18 @@ def referenced_ratios(*, reference, alpha, bits=224, efficiency_error, **power):
     bounding deviation from one of the product of aggregate power ratios
     before and after a swap. Use stable arm gains for all repeats.
     """
-    swapped = "reciprocity_error" in reference
+    method = reference.get("method")
+    if method not in (None, "paired", "weighted"):
+        raise ValueError("unknown reference pairing method")
+    swapped = "reciprocity_error" in reference or method is not None
     keys = {"counts", "dark_counts", "stable_gain"}
     keys.update({"swapped_counts", "swapped_dark_counts", "reciprocity_error"}
                 if swapped else {"ratio_error"})
+    if method:
+        keys.remove("reciprocity_error")
+        keys.update({"method", "exact_exchange"})
+        if method == "weighted":
+            keys.update({"brightness", "brightness_error"})
     if (set(reference) != keys or reference["stable_gain"] is not True
             or power.get("contrast") is not True or type(bits) is not int or not 96 <= bits <= 512):
         raise ValueError("require stable gain and independent Poisson contrast data")
@@ -172,7 +184,12 @@ def referenced_ratios(*, reference, alpha, bits=224, efficiency_error, **power):
                        for data in (light, dark) for matrix in data for row in matrix)):
             raise ValueError("require aligned reference light and dark repeats")
     with ctx.workprec(bits):
-        error = reference["reciprocity_error" if swapped else "ratio_error"]
+        if method:
+            if reference["exact_exchange"] is not True or len(exposures[0][0]) != len(exposures[1][0]):
+                raise ValueError("require one matched exposure per swap")
+            error = reference.get("brightness_error", 0)
+        else:
+            error = reference["reciprocity_error" if swapped else "ratio_error"]
         risk, e, d = map(_real, (alpha, efficiency_error, error))
         if not (0 < risk < 1 and 0 <= e < 1 and 0 <= d < 1):
             raise ValueError("invalid risk or calibration uncertainty")
@@ -188,6 +205,17 @@ def referenced_ratios(*, reference, alpha, bits=224, efficiency_error, **power):
         prior = gain.union(1/gain)
         result = []
         for i, value in enumerate(measured["ratios"]):
+            if method:
+                estimated = _paired_gain(reference, exposures, i, count, risk, prior, d)
+                if estimated is None:
+                    return dict(status="unresolved", ratios=[])
+                if not estimated.overlaps(prior):
+                    return dict(status="incompatible", ratios=[])
+                inferred = estimated.intersection(prior)
+                if not inferred > 0:
+                    return dict(status="unresolved", ratios=[])
+                result.append(value/inferred)
+                continue
             q = arb(1)
             size = count*len(exposures)
             for exposure in exposures:
@@ -210,3 +238,48 @@ def referenced_ratios(*, reference, alpha, bits=224, efficiency_error, **power):
                 return dict(status="unresolved", ratios=[])
             result.append(value/inferred)
         return dict(status="bounded", ratios=result)
+
+
+def _paired_gain(ref, exposures, i, count, risk, prior, error):
+    n = len(exposures[0][0])
+    if ref["method"] == "paired":
+        size = 2*n*count
+        limit = prior
+        for j in range(n):
+            gain2 = arb(1)
+            for light, dark in exposures:
+                q = _contrast(light[j][i], dark[j][i], (160*size/risk).log(),
+                              (80*size/(9*risk)).log())
+                if q is None:
+                    return None
+                gain2 *= q
+            gain = gain2.nonnegative_part().sqrt()
+            if not limit.overlaps(gain):
+                # Return a disjoint interval for the caller's compatibility check.
+                return arb(-1)
+            limit = limit.intersection(gain)
+        return limit
+
+    factors = list(map(_real, ref["brightness"]))
+    if len(factors) != n or not all(v > 0 for v in factors):
+        raise ValueError("require one positive swapped brightness per pair")
+    # Normalize deterministic inverse brightness weights to at most one.
+    scale = min([arb(1)]+[v.lower() for v in factors])
+    cost = (320*n*count/risk).log()
+    net = [arb(0), arb(0)]
+    variance = [arb(0), arb(0)]
+    for side, (light, dark) in enumerate(exposures):
+        for j, factor in enumerate(factors):
+            w = scale/factor if side else scale
+            for k in (0, 1):
+                x, y = light[j][i][k], dark[j][i][k]
+                net[k] += w*(x-y)
+                variance[k] += w*w*sum(v+cost+(2*v*cost+cost*cost).sqrt() for v in (x, y))
+    if not net[0] > 0:
+        return None
+    ratio = _invert(*net, *variance, (80*count/(9*risk)).log())
+    # Relative errors in the brightness can move the weighted ratio
+    # from one to between 1-error and 1/(1-error), regardless of split.
+    if ratio is None:
+        return None
+    return ratio*(1-error).union(1/(1-error))
