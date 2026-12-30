@@ -56,11 +56,9 @@ def guided_model(run):
     return model, length, left, right
 
 
-def differential(run):
-    model, length, left, right = guided_model(run)
+def guided_sensor(model, left, right):
     structure, triangles = model["structure"], model["triangles"]
     nodes, top, bath = structure["nodes_m"], model["observe"], model["bath_nodes"]
-    area = length**2
     def read(solid):
         u = solid["displacement_m"]
         return 2*(u[right][2]-u[left][2])
@@ -82,6 +80,14 @@ def differential(run):
     sensor = dict(frame="bench", source="synthetic signed nodal OPD response", unit="m",
                   nodes_m=[nodes[i] for i in top], triangles=[[index[i] for i in t] for t in triangles],
                   heat_per_W=heat, force_per_N=forces)
+    return sensor
+
+
+def differential(run):
+    model, length, left, right = guided_model(run)
+    sensor = guided_sensor(model, left, right)
+    area = length**2
+    index = {v: i for i, v in enumerate(model["observe"])}
     # Same opaque-limit 0.5 W pump as the guided example.
     inputs = dict(source="synthetic uniform 532 nm pump", flux_W_m2=[.25/area]*4,
                   traction_Pa=[[0, 0, .75/(299792458*area)]]*4)

@@ -322,3 +322,51 @@ gives −7.4271 ×10⁻¹⁰, outside the joint interval. Synthetic only.
 重新投影载荷并正向求解，以复场相减复核表中范围。零偏置下把
 热和力各自引起的端口功率变化直接相加，结果落在联合范围外。
 两路径共用离散结构模型，未作实测或连续体精度认证。
+
+### Shared OPD influence errors / 共用光程灵敏度误差
+
+Use `from os_photonics.patch_fringe import patch_fringe_box` with
+all [patch_observable](#omitted-load-in-a-linear-readout--遗漏载荷的读出影响)
+arguments and wavelength_nm, bias_turns, pump_gain and optional
+subdivisions as above. The sensitivity must describe differential OPD
+in m. The nominal load includes both density fields. Do not rescale
+the loads a second time. Inspect readout even if missing sensitivity
+makes fringe null and status unresolved.
+
+For every coefficient i let Fᵢ and Rᵢ be its incident weights for full
+and retained exposure, eᵢ its absolute half-width. A single unknown
+coefficient is used across both exposures. Bound the sum and difference
+of paths directly with radii Σ|Fᵢ ± Rᵢ|eᵢ. The returned opd_intervals_m
+include both combinations (sum and omitted) at nominal pump power.
+Use these intervals before sine evaluation. The independent_delta
+comparison allows both gains and coefficients to change independently.
+shared_delta may overestimate since the extrema for sum and difference
+can require different coefficients. Gain subdivision cannot remove
+this dependence.
+
+Run `python examples/patch_fringe_box.py` with the same Physics checkout.
+For a 1% strip omitted from a unit square, constant 1 W/m² and 1 nm/W
+at every vertex with ±0.5 nm/W errors, even exact gain gives ambiguous
+ordering under independent calibration. At 500 nm and zero bias,
+sharing the coefficients gives a positive change above 1.96 × 10⁻⁷.
+A signed traction control cancels the summed weight at one vertex.
+
+For the guided cube and zero bias, use independent half-widths equal
+to 25% of each nominal coefficient magnitude. At gain 0.9–1.1 the
+shared change stays in [−1.094, −0.152] ×10⁻⁹. At 75% it spans zero.
+A witness subtracting 74% of each coefficient's magnitude gives
+[1.128, 1.686] ×10⁻¹⁰. The opposite signs therefore occur within
+the specified box. These are synthetic stress cases. The perturbed
+coefficients need not correspond to any realizable solid.
+
+使用 patch_observable 的全部参数和前述干涉参数，灵敏度必须给出以米
+计的差分光程。缺少覆盖时保留载荷账目，干涉读出未决。两次曝光共用
+同一组灵敏度系数，分别在节点上先合并两次的载荷权重，再按上式取
+绝对值得到光程和、差的误差半宽。增益分段不能消除和与差之间的相关性，
+因此界可能偏宽。独立比较允许两次增益和系数各自变化。
+
+单位方形遗漏 1% 时，即使增益精确，独立灵敏度也不能判定方向，
+共用后可判为正。导向立方体的零偏置算例中，给各系数独立的标称模值
+25% 误差半宽时，共用结果仍为负。放宽到 75% 的压力测试中，
+每项减去其模值的 74% 即得正值。这只证明误差盒内可反号，不保证
+存在对应的实体结构或标定数据。
