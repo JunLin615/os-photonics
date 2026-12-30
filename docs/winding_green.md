@@ -778,3 +778,39 @@ and floating-point bounds.
 对照与原整截面层差均不能提供此信息。独立离散算子复核保留同一组权重，
 不从上层扰动推断下层。精度要求依赖假设的绝对测温误差和已知训练约束。
 不外推到更一般的连续热源，也未证实仪器具备这样的分辨率。
+
+### Testing the readout on larger supports / 更大支撑的读出反例
+
+Use the inscribed.jsonl above and run
+`python -I examples/heat_transfer_readout.py < inscribed.jsonl`
+with NumPy and SciPy. Registration 8230933844 covers four opposite-sign
+interior pairs at the original numerical movement budget. To maintain
+a positive gap use the outer eighths in depth. Exchange x,y for 211.
+Each test uses all four region means, with a common absolute error limit
+per region. The geometry differs from the sixteen-cube example.
+
+| Limit (K) | Separated original pairs /4 | Opposite alternatives found /8 |
+|---|---|---|
+| 1e−14 | 4 | 2 |
+| 1e−12 | 4 | 2 |
+| 1e−10 | 4 | 4 |
+| 1e−8 | 0 | 8 |
+
+The pair test requires one mean gap above twice the limit plus both
+64-term tails. Then take each endpoint as the nominal readings and
+search again over training-compatible power vectors. A witness must
+differ by at most one limit including both tails in every region.
+The script retains the powers and rechecks the projections with project
+and the receivers at 80 terms. All 16 returned alternatives across
+budgets passed that refinement. These are numerical witnesses under
+the training and movement tolerances. Failure to find one proves no
+exclusion. The test uses synthetic means without measurement noise draws.
+
+At 1e−14 K for the first harmonic set, second weights, z direction and
+twelve cells, the positive 211 endpoint +1.545e−10 K admits −1.956e−10 K.
+The other tight counterexample also concerns 211. Additional independent
+regions or different boundary conditions might distinguish these sources.
+
+已知成对候选的读数区间互斥时，重新搜索整个数值可行集仍能找到反号
+解。这里的误差限包括两个候选的级数截断界，不包含浮点与标定误差。
+不得把固定十六支撑的可辨识性推广到较大支撑。
