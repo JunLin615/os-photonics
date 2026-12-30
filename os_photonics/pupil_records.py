@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .analyzer_records import _json, _named
 from .pupil_joint import compare, solve
+from .pupil_marker import solve as marker_solve
 
 
 _COLUMNS = "id,acquisition,instrument,setting,clock,blocked,T,C,start_T_ns,start_C_ns,duration_T_ns,duration_C_ns,sat_T,sat_C"
@@ -24,7 +25,7 @@ def _schedule(plan, calibration):
     if not isinstance(groups,list) or not groups or not all(map(_named,groups)):
         raise ValueError("identify independent calibration acquisitions")
     roles = plan["pairs"].keys()
-    if (set(roles) not in (set(_ROLES),set(_ROLES)|{"pilot"})
+    if (set(roles) not in (set(_ROLES),set(_ROLES)|{"pilot"},set(_ROLES)|{"pilot","marker"})
             or set(calibration["instruments"])!=set(roles)):
         raise ValueError("plan a spectrometer and a guard")
     schedule = {}
@@ -63,6 +64,7 @@ def audit(plan_path, calibration_path, counts_path):
     plan,cal = map(_json,data[:2])
     schedule = _schedule(plan,cal)
     optical = "pilot" in plan["pairs"]
+    marker = "marker" in plan["pairs"]
     hashes = dict(zip(("plan","calibration","counts"),[sha256(x).hexdigest() for x in data]))
     issues,records = [],[]
     report = dict(status="unresolved",issues=issues,records=records,plan=plan,
@@ -83,6 +85,12 @@ def audit(plan_path, calibration_path, counts_path):
         for key in ("common_geometry","shared_ratio","linear_poisson"):
             if plan.get(key) is not True:
                 flag(key)
+    if marker:
+        for key in ("stationary_line","independent_marker"):
+            if plan.get(key) is not True:
+                flag(key)
+        if not _named(cal.get("transfer_source")):
+            flag("transfer_source")
     table = csv.DictReader(io.StringIO(data[2].decode("utf-8-sig"),newline=""),strict=True)
     if sorted(table.fieldnames or [])!=sorted(_COLUMNS.split(",")):
         raise ValueError("unexpected or duplicate capture columns")
@@ -160,6 +168,8 @@ def audit(plan_path, calibration_path, counts_path):
         request.update(model,alpha=plan["alpha"],common_geometry=True)
     else:
         request["main_risk"] = plan["main_risk"]
+    if marker:
+        request.update(independent_marker=True,marker_minus_center_nm=cal["marker_minus_center_nm"])
     for role in plan["pairs"]:
         instrument = cal["instruments"][role]
         frames = []
@@ -185,17 +195,30 @@ def audit(plan_path, calibration_path, counts_path):
             continue
         common = dict(source=plan["source"],kind=plan["kind"],simultaneous=True,
                       independent_poisson=True,unsaturated=True,frames=frames)
-        if role=="guard":
+        if role=="marker":
+            if not _named(instrument.get("source")):
+                raise ValueError("identify the marker source")
+            common.update(source=instrument["source"],marker_nm=instrument["marker_nm"],
+                          risk=plan["marker_risk"],stationary_line=True,stable_dark=True)
+            for key in ("profile","mixture"):
+                if key in instrument:
+                    common[key] = instrument[key]
+        elif role=="guard":
             common.update(fixed_distribution=True,bands=instrument["bands"])
         else:
-            common.update(fixed_shape=True,offsets_nm=instrument["offsets_nm"],
-                          photon_anchor_nm=instrument["photon_anchor_nm"],mixture_axes=instrument["mixture_axes"])
+            common.update(fixed_shape=True,offsets_nm=instrument["offsets_nm"],mixture_axes=instrument["mixture_axes"])
+            key = "source_interval_nm" if marker else "photon_anchor_nm"
+            if ("source_interval_nm" in instrument)==("photon_anchor_nm" in instrument) or key not in instrument:
+                raise ValueError("use an absolute center interval with marker, fixed anchor otherwise")
+            common[key] = instrument[key]
         request[role] = common
-    for key in ("alignment","visibility"):
+    for key in ("alignment","visibility","drift"):
         if key in cal:
             request[key] = cal[key]
-    result = solve(**request) if optical else compare(**request)
-    return dict(report,entry="solve" if optical else "compare",request=request,result=result,status=result["status"])
+    entry = "marker_solve" if marker else "solve" if optical else "compare"
+    run = marker_solve if marker else solve if optical else compare
+    result = run(**request)
+    return dict(report,entry=entry,request=request,result=result,status=result["status"])
 
 
 if __name__=="__main__":
