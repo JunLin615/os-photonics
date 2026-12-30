@@ -1804,6 +1804,36 @@ def beat_controls():
     expected = 180*200*1e-18*duration*(n1+uz)*(1+fringe)/(2*376.730313)
     assert abs(expected/gate["upper_forward_J"]-1)<1e-11
     print("Finite beat aperture",gate["walls_J"],gate["closure_J"])
+    # Independent Lorentz velocity integral over time and film depth.
+    import cmath
+    q = examples["filmbeat"]
+    partial = by_name["filmbeat"]
+    whole,middle,last = [v["result"] for v in run_case([dict(q,window_s=w)
+        for w in ([0,period],[0,1e-14],[1e-14,duration])])]
+    assert abs(whole["dissipated_J"]-whole["incoherent_J"])<1e-29
+    assert partial["deficit_J"]<0<partial["dissipated_J"]
+    assert abs(middle["dissipated_J"]+last["dissipated_J"]-partial["dissipated_J"])<1e-29
+    assert all(abs(v["closure_J"])<1e-29 for v in (whole,middle,last,partial))
+    lines = run_case([dict(task="film",layers=q["layers"],polarization="s",
+                          substrate_n=1.52,wavelength_nm=w) for w in (600,606)])
+    def velocity(row,w,x):
+        field = row["result"]["fields"][0]
+        k = 2j*math.pi*complex(*field["q"])/w
+        E = complex(*field["forward_left"])*cmath.exp(k*x)
+        E += complex(*field["backward_right"])*cmath.exp(k*(3000-x))
+        r = 300/w
+        return .001**.5*E*r/(1-r*r-.002j*r)
+    def weight(i,n):
+        return 1 if i==0 or i==n else 4 if i%2 else 2
+    amount = 0.
+    for i in range(513):
+        a,b = [velocity(row,w,3000*i/512) for row,w in zip(lines,(600,606))]
+        for j in range(33):
+            v = a+b*cmath.exp(2j*math.pi*j*duration/(32*period))
+            amount += weight(i,512)*weight(j,32)*abs(v)**2
+    energy = amount*duration*2*math.pi*10*.75*.002/(9*512*32)
+    assert abs(energy/partial["dissipated_J"]-1)<1e-6
+    print("Film gate",partial,energy)
     print("Beat gate",r["lower_forward_J"],r["upper_forward_J"],r["closure_J"])
 beat_controls()
 from os_photonics.phase_moments import transmission as averaged_ports

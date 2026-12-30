@@ -236,6 +236,11 @@ module.exports = {
     "description": "Two-line reference identifiability / 双谱线参考通道辨识",
     "guide": "docs/lineref.md"
   },
+  "filmbeat": {
+    "group": "Thin films / 薄膜",
+    "description": "Shuttered Lorentz dissipation / 拍频曝光耗散",
+    "guide": "docs/filmbeat.md"
+  },
   "wavebeat": {
     "group": "Free-space fields / 自由空间场",
     "description": "Coherent beat energy / 相干拍频能量",
