@@ -41,6 +41,10 @@ def evaluate(models,target,delta,fixed):
         for j in (0,1):
             corners,pad = response(model,j,str(delta))
             rows.extend((target[i,j],z,pad) for z in corners)
+    return assess(rows,fixed)
+
+
+def assess(rows,fixed):
     # The outer disk adds 1e-12 for the corner and 1.001e-12 for
     # the uncertain target after gain. Round these up to 3e-12 total.
     budget = arb(".0000999")

@@ -1,7 +1,7 @@
 """Quadratic angular field, exact profile moments and bilinear error."""
 from itertools import product
 from flint import arb,acb,ctx
-from os_photonics.slit_edge_range import envelope
+from os_photonics.slit_edge_range import envelope,pixel
 
 with ctx.workprec(224):
     # S1(mu) = mu^2 + mu from l=1 and l=2.
@@ -30,3 +30,26 @@ with ctx.workprec(224):
             pass
         else:
             raise AssertionError("invalid edge range")
+
+
+with ctx.workprec(224):
+    # Pure electric dipole normalized to S1=1 and S2=cos(theta).
+    dipole = dict(driven=[(acb(2)/3,acb(0))],amplitude_tail=arb(0))
+    options = dict(center_deg=90,half_deg=30,center_error_deg=0,half_error_deg=0,
+                   slope=(0,1),weights=[(1,0)])
+    h = arb.pi()/6
+    expected = acb(0,(h*h.cos()-h.sin())/(h*h))
+    values,pad = pixel(dipole,channel="S2",**options)
+    assert all(abs(x-expected)<arb("1e-55") for x in values) and pad==0
+    box = dict(options,center_error_deg=2,half_error_deg=3)
+    values,pad = pixel(dipole,channel="S2",**box)
+    assert 0<abs(sum(values)/4-expected)<pad
+    values,pad = pixel(dipole,channel="S1",**dict(box,weights=[(0,1),(1,-1)]))
+    assert all(abs(x-1)<arb("1e-55") for x in values)
+    for change in (dict(center_deg=20),dict(half_error_deg=30),dict(weights=[])):
+        try:
+            pixel(dipole,channel="S1",**dict(box,**change))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid polar pixel")
