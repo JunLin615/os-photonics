@@ -243,3 +243,35 @@ of (1,0°), (−.5,37°) and (1.1,−26°), the joint comparison passed
 The largest full complex field relative error was 2.09e−12. The .9
 query was uncovered throughout. 全场相对误差容易被强载波主导，仍需单独
 比较弱模。该表仅在合成验证范围内使用。
+
+## Distributed absorption / 体吸收分布
+
+Use `os_photonics.green_heat.sample` with the series inputs and a
+uniform azimuth count at least 2 order+1. In the inner half sphere
+the regular coefficient is the negative integral of the inward
+source over the full shell. Evaluate its regular TE and TM waves
+plus the homogeneous solution. In the outer half, sum the Green
+responses. Rotate each meridian vector into Cartesian coordinates
+and include its signed azimuth phase **before** squaring. With
+forward irradiance I, k in rad/nm and unit incident field, the
+absorbed power per nm³ is
+
+    I × 1e−18 × k × Im(n²) × |E|².
+
+Use `os_photonics.shell_heat.point_heat(solution, source="synthetic")`
+to convert the result to SI. The volume weights are not voxel volumes.
+Check quadrature resolution for the target observable, especially
+when a thermal boundary cuts the optical domain.
+
+内核由正则波补全，外壳由极化源传播，先计入不同角模间的相干交叉项。
+输出总吸收热量率与体积分节点，不含热扩散。全部吸收在当地转热是
+联算假设。分层、截断、采样和空间映射误差应分别检验。
+
+Run `python benchmarks/green_heat.py`. All 16 synthetic profiles
+met the registered tests at both resolutions. Peak volume-weighted
+relative field errors were below 5.72e−13 in the core and 8.54e−13
+in the shell. Corresponding relative L1 power differences were below
+5.40e−13 and 1.14e−12. The largest discrepancy against integrated
+inward flux was 2.38e−22 W. These calculations share volume nodes.
+未检验真实热源、网格转移或温度测量。两法共享求积点，误差只反映
+给定离散下的数值对照。
