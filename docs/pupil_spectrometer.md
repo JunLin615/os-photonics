@@ -155,3 +155,68 @@ contribution alone. These are synthetic detectors.
 
 For calibrated spectral Stokes components see [pupil color](pupil_color.md).
 颜色相关偏振见[联合泄漏](pupil_color.md)。
+
+## One shared blocked exposure / 共用遮光帧
+
+For equal-duration science frames, replace the dark-free declaration
+with the following fields. This example uses synthetic counts.
+
+```json
+{
+  "independent_dark_free": false,
+  "stable_poisson_dark": true,
+  "dark": {"id": "off", "T": 1600000, "C": 320000, "duration_ratio": 8}
+}
+```
+
+Require independent Poisson counts, fixed background rates per port,
+and unchanged response. Give the blocked/science exposure duration
+ratio. For n pairs the two-sided Poisson deviance inversion uses
+log(4(n+1)/α) for all 2(n+1) means including the blocked pair.
+Scale the blocked intervals to one science exposure. For each
+raw mean interval [a,b] and dark [l,h], the nonnegative signal has
+outer limits [max(0,a−h), b−l]. If b < l the row is incompatible and
+its observed interval is null. Zero net brightness is allowed.
+
+For the fit-only power hull, each row can use the full dark intervals
+independently. A held row's not_excluded flag uses that relaxation.
+A joint not_excluded status additionally needs one raw witness.
+For each port, clip the dark ceiling by all raw upper bounds and
+take the midpoint. Fix gains to midpoints and average the two
+extreme response curves. Refit all frames together for a witness
+only. Given response integrals t,c and gain g, use the smallest
+nonnegative scale s giving signals (sgt,sc) above both floors.
+Check both raw means after adding the same offsets to every
+exposure. The witness reports masses, dark means per science
+duration, scales, gains and reconstructed raw means. The scale
+absorbs exposure and normalization constants. A failed midpoint
+search leaves status unresolved. A different calibration or shared
+dark pair may work. The fit-only prediction stays unchanged.
+
+Run `python benchmarks/pupil_blocked.py` for the
+[fixed synthetic design](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8223816496)
+using the [wing case](pupil_color.md). Only the spectral pairs and
+blocked exposure are new Poisson draws. Pilot counts remain fixed.
+
+| Held truth | Fit-only share | Residual (mW) | Independent integral (mW) |
+|---:|---:|---:|---:|
+| .68130 | .67461–.68499 | +2.380 to +8.265 | +5.272 |
+| .31870 | .31490–.32568 | −9.133 to −4.590 | −6.952 |
+
+Both raw witnesses replay under separate Gaussian quadrature.
+Both held T +200000 controls fail with identical fit rays. Ignoring
+background rejects both fits. A half splitter with opposite observed
+T−C signs outside the count intervals illustrates why the joint
+witness matters. Each row separately admits a different background.
+
+科学帧等时，遮光曝光时长为科学帧的 duration_ratio 倍。各路背景率
+固定，原始计数独立且满足泊松模型。按同一族风险对全部原始均值
+和两路暗均值作双侧反演。先用每帧各自允许的暗区间生成保守谱形外界，
+再固定共用暗均值、增益中点及两端响应曲线的平均值，寻找包含留出帧
+在内的联合见证。逐帧报告亮度系数和加回背景的均值。见证不回填预测。
+单行未排除仍可联合未决，中点没找到解不能证明全部不相容。
+
+上述两组合成光谱与暗场采用泊松抽样，辅助帧不变。两种符号均判对，
+单独高斯求积重放全部原始均值。人为增加留出 T 二十万，两例均拒绝，
+拟合顶点不变。忽略暗场会让两个拟合都失败。理想等分器反例中两帧
+要求方向相反的暗差，逐帧放宽仍可行，但没有共用暗场见证。

@@ -53,7 +53,7 @@ def oracle(n,m):
     return [.95*(v-.04) for v in values]
 
 
-def simulate(sign):
+def simulate(sign, rng=None):
     rows,shares = [],[]
     for k,curve in enumerate(filters):
         t = c = 0.
@@ -68,35 +68,38 @@ def simulate(sign):
             row["efficiency_C"] = [[round(1-v,2)]*2 for v in curve]
         else:
             row.update(analyzer_quv=[1,0,0],efficiency_C=row["efficiency_T"])
+        if rng is not None:
+            row.update(T=int(rng.poisson(200000+t*1e6)),C=int(rng.poisson(40000+c*1e6)))
         rows.append(row)
         shares.append(t/(t+c))
     return rows,shares
 
 
-coarse,fine = oracle(8,3),oracle(16,5)
-print("Reference",coarse,fine)
-assert max(abs(a-b) for a,b in zip(coarse,fine)) < 1e-10
-common = simulate(1)[0][:5]
-for sign,value in zip((1,-1),fine):
-    frames,shares = simulate(sign)
-    assert common==frames[:5]
-    assert abs(sum(m*q for _,m,q,_,_ in samples(16,sign))) < 1e-13
-    assert abs(shares[4]-.5) < 1e-13
-    for k in (5,6):
-        study = dict(source="synthetic wing polarization",kind="synthetic",photon_anchor_nm=532,
-                     mixture_axes=[[1,0,0],[-1,0,0]],offsets_nm=offsets,simultaneous=True,
-                     independent_dark_free=True,unsaturated=True,fixed_shape=True,
-                     complete_support=True,frames=frames[:k]+[dict(frames[k],split="holdout")])
-        out = measure(**inputs,spectrometer=study)
-        low,high = out["residual_W"]
-        share = out["spectrum"]["holdout"][0]["share"]
-        print(sign,k,shares[k],share,low,high,out["status"],len(out["vertex_residual_W"]))
-        assert share[0]<=shares[k]<=share[1]
-        assert low<=value<=high
+if __name__=="__main__":
+    coarse,fine = oracle(8,3),oracle(16,5)
+    print("Reference",coarse,fine)
+    assert max(abs(a-b) for a,b in zip(coarse,fine)) < 1e-10
+    common = simulate(1)[0][:5]
+    for sign,value in zip((1,-1),fine):
+        frames,shares = simulate(sign)
+        assert common==frames[:5]
+        assert abs(sum(m*q for _,m,q,_,_ in samples(16,sign))) < 1e-13
+        assert abs(shares[4]-.5) < 1e-13
+        for k in (5,6):
+            study = dict(source="synthetic wing polarization",kind="synthetic",photon_anchor_nm=532,
+                         mixture_axes=[[1,0,0],[-1,0,0]],offsets_nm=offsets,simultaneous=True,
+                         independent_dark_free=True,unsaturated=True,fixed_shape=True,
+                         complete_support=True,frames=frames[:k]+[dict(frames[k],split="holdout")])
+            out = measure(**inputs,spectrometer=study)
+            low,high = out["residual_W"]
+            share = out["spectrum"]["holdout"][0]["share"]
+            print(sign,k,shares[k],share,low,high,out["status"],len(out["vertex_residual_W"]))
+            assert share[0]<=shares[k]<=share[1]
+            assert low<=value<=high
 
-        assert out["spectrum"]["status"]=="not_excluded"
-        if k==5:
-            assert low<=min(fine) and high>=max(fine)
-        else:
-            assert share[1]-share[0] <= .05
-            assert out["status"]==("above" if sign>0 else "below")
+            assert out["spectrum"]["status"]=="not_excluded"
+            if k==5:
+                assert low<=min(fine) and high>=max(fine)
+            else:
+                assert share[1]-share[0] <= .05
+                assert out["status"]==("above" if sign>0 else "below")
