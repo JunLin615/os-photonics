@@ -1,5 +1,55 @@
 # Modulated loads on guided supports / 导向支承调制载荷
 
+## Installed thermal report / 安装后复算连续膜
+
+For uniform illumination from vacuum at normal incidence, choose
+a steady temperature check, a periodic exclusion check or a
+periodic orbit with separate free recovery tests. Run these
+synthetic 600 mW examples offline after installation.
+
+```sh
+for mode in steady weighted recovery
+do
+  python -I -m os_photonics.guided_thermal_report --example "$mode" |
+    python -I -m os_photonics.guided_thermal_report
+done
+```
+
+```python
+from os_photonics.guided_thermal_report import assess, example
+case = example("recovery")
+result = assess(**case)
+print(result["status"], result["physical_front_peak_K"], result["recovery"])
+```
+
+The request specifies a vacuum wavelength and thickness in nm,
+complex index as [n, k], linear slopes per kelvin, substrate index,
+thermal properties in SI, a fixed bath in K and mean incident_W
+plus peak_W times a cosine at frequency_Hz. Keep the input and
+checkout commit with the report. Calculation needs NumPy. Without
+it, the module supplies examples and reports missing_dependency.
+
+* steady uses the separate depth intervals below. The 64-segment
+  example gives a front temperature between 317.4347 and 318.4237 K.
+* weighted uses the phase-paired residual. The 60% example excludes
+  a drive-periodic solution in the material range. The field
+  projected_only_front_peak_K concerns an auxiliary map. The
+  physical peak is unavailable.
+* recovery uses the unweighted phase check. At 20% the peak is
+  between 318.5976 and 318.8199 K. Read each recovery check
+  individually. A computed report includes unresolved rates.
+
+Run `python -I tests/guided_thermal_report.py` from the checkout
+for [installed parity](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233145299).
+These examples exclude rounding and experimental uncertainty.
+
+恒载、分相位加权与自由恢复各有独立示例。仅在确认盒内物理解后
+提供 physical_front_peak_K。辅助投影温度不能当作实际温度。
+20% 调制示例须逐项查看衰减率判据。无 NumPy 时可取示例，
+计算返回缺依赖。保留输入和代码提交号，不含实测或舍入误差。
+
+## Small-signal guided loads / 小信号导向支承载荷
+
 ```python
 from os_photonics.guided_adjoint import guided_modulation
 # static contains the guided_adjoint arguments, including signed opd_weights.
