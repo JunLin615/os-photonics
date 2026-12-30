@@ -62,3 +62,49 @@ def average(packet, moment, *, source):
                 absorbed_W=total,forward_out_W=front,backward_out_W=back,collected_W=detector,
                 balance_error_W=device["power_W"]-front-back-total,
                 quadrature_mismatch_W=packet["quadrature_mismatch_W"])
+
+
+def shutter(packet, motion):
+    """Extra path on the opposed pupil. Powers are weighted exposure means."""
+    from . import solve
+    from math import cos, sin
+    if (motion.get("task")!="piston" or
+            motion["wavelength_nm"]!=packet["device"]["device"]["wavelength_nm"]):
+        raise ValueError("require a matched vacuum wavelength and a piston history")
+    result = solve(motion)["result"]
+    if result["status"]=="unresolved":
+        return result
+    nominal = result.get("nominal",result)
+    x,y = nominal["coherence"]
+    t = motion["theta_rad"]
+    moment = [x*cos(t)-y*sin(t),x*sin(t)+y*cos(t)]
+    if result["status"]=="outer_only" and "coherence_radius" not in result:
+        # Clock extrema bound a scalar quadrature. Rotate by -pi/2 to
+        # get Im(exp(i theta) C) as a second scalar, using the same clock.
+        from math import pi
+        angle = t-pi/2
+        if abs(angle)>1e8:
+            return dict(status="unresolved",reason="phase_precision")
+        other = solve(dict(motion,theta_rad=angle))["result"]
+        if other["status"]!="outer_only":
+            return dict(status="unresolved",reason="missing_complex_bound")
+        dx,dy = [max(abs(2*u-1-v) for u in q["fractions"][0])
+                 for q,v in zip((result,other),moment)]
+        result["coherence_radius"] = hypot(dx,dy)
+    mean = average(packet,moment,source=motion["source"])
+    response = dict(status=result["status"],motion=motion,nominal=mean,
+                    complex_radius=result.get("coherence_radius",0.))
+    if result["status"]=="outer_only":
+        # For total heat add signed coefficients before taking the norm.
+        def bounds(row):
+            a,b,d = row
+            r = hypot(b,d)
+            center = a+b*moment[0]+d*moment[1]
+            pad = r*response["complex_radius"]
+            return [max(0.,a-r,center-pad),min(a+r,center+pad)]
+        total = [fsum(col) for col in zip(*packet["cells_W"])]
+        response["ranges_W"] = {k:bounds(packet[k]) for k in
+                                ("forward_W","backward_W","collected_W")}
+        response["ranges_W"].update(absorbed_W=bounds(total),
+                                    cells_W=[bounds(row) for row in packet["cells_W"]])
+    return response

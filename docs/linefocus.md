@@ -198,3 +198,35 @@ test only. Unknown phase histories do not determine a unique moment.
 固定双向入瞳和功率，反向入瞳统一附加相位。四次求场得到各通道和各热源格的
 常数、余弦、正弦系数。输入曝光权重下的平均余弦和平均正弦。示例两相驻留
 比例 3 比 1，另用两次独立全场求解核对，未由平均相位重构运动。
+
+### Phase from a moving mirror / 带时间戳的相位输入
+
+```python
+from os_photonics import solve
+from os_photonics.opposed import shutter
+motion = dict(solve({"task":"examples"})["piston"], wavelength_nm=532,
+              history_s_nm=[[0,-133],[.5,133],[1,-133]])
+print(shutter(packet,motion)["nominal"]["absorbed_W"])
+```
+
+Apply [piston](piston.md) at the same vacuum wavelength to the
+**opposed** path. Assume a separate normal-incidence mirror upstream
+that changes only a spatially uniform phase. Add theta_rad as a
+constant phase. No pupil shift or angle-dependent mirror motion.
+The full-wave solve stays fixed. Use the complex signed mean phasor.
+For the triangular input the phase covers −π to π uniformly and
+the mean vanishes. Neither the mean displacement nor its RMS suffices.
+
+For bounded motion, multiply the complex moment radius by the norm
+of each cosine/sine coefficient pair. Intersect with the full phase
+range. For a clock interval, use two quadrature projections of the
+same motion, then bound the rectangle by a disk around the nominal
+moment. For total heat sum coefficients before taking norms.
+Coverage or interpolation failures stay unresolved. These are optical
+powers averaged with the supplied exposure weights. A detector-only
+gate does not shutter the heating of the sample. Never use its weighted
+map as the physical time history for transient thermal calculations.
+
+只在反向光路的上游施加正入射活塞相位，另加固定参考相位。未知采样间运动
+或覆盖不足时保留未决。时钟区间用两个正交相位的外包构造复平面圆盘。
+总吸收先求和再取模。若快门只作用于探测器，加权热源图不能代替实际加热历程。

@@ -1898,3 +1898,27 @@ except ValueError:
 else:
     raise AssertionError("nonphysical phase moment")
 print("Opposed dwell W",mean["absorbed_W"],mean["collected_W"],mean["balance_error_W"])
+
+from os_photonics.opposed import shutter
+triangle = dict(solve({"task":"examples"})["piston"],wavelength_nm=532,
+                history_s_nm=[[0,-133],[.5,133],[1,-133]])
+uniform = shutter(packet,triangle)
+assert abs(uniform["nominal"]["absorbed_W"]-sum(r[0] for r in packet["cells_W"]))<1e-16
+assert shutter(packet,dict(triangle,interpolation="unknown"))["status"]=="unresolved"
+# An affine ramp with bounded sample errors. Uniform shift is admissible.
+ramp = dict(triangle,history_s_nm=[[0,-35],[1,50]],theta_rad=.3,window_s=[.1,.9])
+uncertain = shutter(packet,dict(ramp,interpolation="bounded_acceleration",
+    motion_bound=dict(source="synthetic translation",sample_error_nm=1.,acceleration_nm_s2=0)))
+assert uncertain["status"]=="outer_only"
+for sign in (-1,1):
+    translated = shutter(packet,dict(ramp,history_s_nm=[[0,-35+sign],[1,50+sign]]))
+    for key in ("absorbed_W","collected_W"):
+        lo,hi = uncertain["ranges_W"][key]
+        assert lo<=translated["nominal"][key]<=hi
+print("Opposed ramp W",uncertain["ranges_W"]["absorbed_W"])
+
+clocked = shutter(packet,dict(ramp,clock_offset=dict(source="synthetic clock",range_s=[-.05,.05])))
+for shift in (-.05,.012,.05):
+    held = shutter(packet,dict(ramp,window_s=[.1+shift,.9+shift]))
+    lo,hi = clocked["ranges_W"]["absorbed_W"]
+    assert lo<=held["nominal"]["absorbed_W"]<=hi
