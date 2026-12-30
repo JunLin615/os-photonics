@@ -3089,3 +3089,32 @@ happened to cover both sets, with 20 signs in each.
 新计数推断。三掩模误差界分别为 2e−7、1e−4、1e−3 时，等曝光和优化
 分配均覆盖 24 例两极和力，分别判号 18、20 例。新先导实际计数约为原
 分段先导的 98%，不含前期定价采集。放宽到统一 0.001 后均未决。
+
+### Independent mask null / 掩模独立零差标定
+
+Replace `pixel_masks` with `mask_monitor`, providing a source, two or
+three light/dark `frames`, matching L2 `transfer` limits and
+`common_masks=True`. Each frame measures integrated intensity in a
+difference port between the actual injected field A and a matched
+reference P+d. Require the same masks at all visible pixels and an
+external bound on the norm of d including any monitor-to-pixel change.
+Take the square root of the power upper bound and add the transfer
+limit. Use `slit_pole_ports.mask_bounds` with alpha for standalone
+calibration. No scalar power reading alone supplies the required
+phase-matched reference.
+
+Run `python benchmarks/slit_mask_null.py` and
+`python -I tests/slit_pole_ports.py`.
+[Registered synthetic null](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227685562)
+at scales 1e13 and 1e16 covered all 48 mask triples, pole pairs and
+forces. With transfer 5e−8, signs numbered 12 and 20 out of 24 and
+maximum widths were 3.80e−22 and 3.09e−22 N. Transfer 1e−5 gave 6
+and 10 signs. Ignoring transfer missed every high-scale mask triple,
+though every force happened to be covered. The assumed scales and
+reference accuracy have no experimental verification here.
+
+独立测量实际掩模与匹配参考的差场积分功率，亮暗帧给出功率上界，
+开方后加参考及传递误差界。各可见像元须共用掩模。合成两档三掩模、
+极点与力均覆盖，判号 12、20 例，传递放宽后为 6、10 例。忽略传递
+时高档三掩模联合覆盖 0/24，力却仍全覆盖。所设标度和参考精度未经
+实验验证。

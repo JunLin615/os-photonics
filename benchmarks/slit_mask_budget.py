@@ -3,7 +3,7 @@ from slit_pixel_energy import captures,np,ports
 from os_photonics.slit_exposure import mask_design
 
 
-def challenge():
+def recordings():
     rng = np.random.default_rng(761295)
     def frame(v,N):
         raw = [[int(rng.poisson(N*abs(v+s*r)**2/2+d)) for s,d in ((1,40),(-1,70))]
@@ -27,19 +27,25 @@ def challenge():
                       for i,row in enumerate(pilots)]
             total = sum(sum(pair) for row in frames for ch in ("S1","S2")
                         for f in row[ch] for pair in f["counts"])
-            for name,mask_error in (("actual",bounds),("ideal",[0.]*3),("broad",[.001]*3)):
-                case = dict(args,edges=None,pilots=frames,flat_bins=False,pixel_masks=mask_error)
-                result = ports(**case)
-                prefix = (radius,g,N,slope,method,name,good,total/plan["counts"])
-                if result["status"]!="bounded":
-                    print(*prefix,result["status"])
-                    continue
-                out = result["force"]
-                poles = out["point_disks"]
-                covered = all(abs(complex(*poles[key]["center"])-v)<=poles[key]["radius"]
-                              for key,v in zip(("forward","backward"),x))
-                lo,hi = out["conditional_N"]
-                print(*prefix,covered,lo<=force<=hi,hi< -1e-28 or lo>1e-28,hi-lo,lo,hi,force)
+            yield dict(args,edges=None,pilots=frames,flat_bins=False),bounds,method,(
+                radius,g,N,slope,method),good,total/plan["counts"],x,force
+
+
+def challenge():
+    for args,bounds,method,tag,good,ratio,x,force in recordings():
+        for name,mask_error in (("actual",bounds),("ideal",[0.]*3),("broad",[.001]*3)):
+            case = dict(args,pixel_masks=mask_error)
+            result = ports(**case)
+            prefix = (*tag,name,good,ratio)
+            if result["status"]!="bounded":
+                print(*prefix,result["status"])
+                continue
+            out = result["force"]
+            poles = out["point_disks"]
+            covered = all(abs(complex(*poles[key]["center"])-v)<=poles[key]["radius"]
+                          for key,v in zip(("forward","backward"),x))
+            lo,hi = out["conditional_N"]
+            print(*prefix,covered,lo<=force<=hi,hi< -1e-28 or lo>1e-28,hi-lo,lo,hi,force)
 
 
 if __name__=="__main__":
