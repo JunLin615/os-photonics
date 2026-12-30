@@ -59,3 +59,35 @@ def extrema(*, matrix, squared_norm, forward_fraction):
         result[name] = dict(outer=outer, achieved=achieved, input_xy=v,
                             signed_gap=sign*(outer-achieved))
     return result
+
+
+def interval(*, matrix, squared_norm, forward_fraction):
+    """Individual bounds when the forward share lies in a closed interval.
+
+    The joint numerical range of the Hermitian response and the
+    forward-arm projector is convex. Thus a free optimum outside
+    the specified band can be replaced by the nearest boundary optimum.
+    """
+    lo, hi = forward_fraction
+    a = np.asarray(matrix, complex)
+    if (a.shape != (4, 4) or not np.isfinite(a).all() or not np.array_equal(a, a.conj().T)
+            or not 0 < squared_norm < np.inf or not 0 <= lo <= hi <= 1):
+        raise ValueError("expected finite Hermitian form, positive norm and ordered interval")
+    values, vectors = np.linalg.eigh(a)
+    result = {}
+    for name, i, sign in (("minimum", 0, -1), ("maximum", -1, 1)):
+        v = vectors[:, i]
+        p = np.linalg.norm(v[:2])**2
+        if p < lo or p > hi:
+            p = lo if p < lo else hi
+            out = extrema(matrix=a, squared_norm=squared_norm, forward_fraction=p)[name]
+        else:
+            v = np.sqrt(squared_norm)*v
+            achieved = np.vdot(v, a@v).real
+            outer = values[i]*squared_norm
+            if not np.isfinite([outer, achieved]).all():
+                raise ArithmeticError("nonfinite free optimum")
+            out = dict(outer=outer, achieved=achieved, input_xy=v,
+                       signed_gap=sign*(outer-achieved))
+        result[name] = dict(out, fraction=p)
+    return result

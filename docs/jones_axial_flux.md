@@ -117,3 +117,29 @@ changes from 4.792e−19 N to 2.310e−19 N. Both use total squared norm 2.
 160 个极值满足间隙、分束和通量要求，80 个格阶变化均达标。
 等功率条件在小球例把最大轴力从 2.053e−19 N 降至 1.878e−22 N，
 大球例从 4.792e−19 N 降至 2.310e−19 N，差异随几何与波长而变。
+
+## Allowed split interval / 分束区间
+
+Use `os_photonics.jones_split.interval(matrix=forms["axial_N"],
+squared_norm=2, forward_fraction=[.49, .51])` for a band of permitted
+fractions. For a complex unit input, the joint numerical range of the
+forward-arm projector and the response is convex. This is the ordinary
+numerical range of their complex combination. If a free maximizer lies
+outside the band, the segment to any feasible point crosses the nearer
+boundary with at least the feasible response. It suffices to optimize
+at that boundary. Apply the same argument to the negative response.
+Inspect floating gaps as in the fixed split calculation.
+
+Run `python benchmarks/jones_imbalance.py` for the
+[registered drift test](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234755703).
+It widens the band about 1/2. Both extrema must remain within 5% of
+their equal-split values and 3e−22 N. The half-width threshold lies
+between 2.2411e−5 and 2.2889e−5 for 142.08/532 nm, and between
+3.5715e−4 and 3.5763e−4 for 161/488 nm. The relative limit matters
+first in the former case, the absolute limit in the latter. These
+numerical brackets describe the extrema over arbitrary polarizations.
+
+前向功率占比落在区间内时，可用联合数值域凸性将自由最优点投向
+最近的分束边界并在边界重新优化。以等分为中心逐渐放宽区间，
+小球先触及 5% 相对限，大球先触及 3e−22 N 绝对限。此处 stable
+只表示允许任意偏振时的极值漂移满足两项要求，不代表动态稳定性。
