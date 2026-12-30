@@ -685,3 +685,25 @@ No directed rounding or measured calibration.
 热时间与探测器时间共用时钟，分别取界会放宽联合范围。固定启动初值，
 保留门间记忆。两档细分各 128 项中达标 12 项、分离 113 项、未决 3 项。
 假定误差仅用于合成分析，未包浮点舍入。
+
+Use `physical=True` to interpolate in k, 1/c, f, 1/τ directly, with
+panels on the last axis only. The thermal error field then includes
+all first three axes. Write B0,B1,B2 for pulse-edge absolute bounds on
+the temperature and its first two q derivatives, including 1/k.
+For k, the second derivative times k² is bounded by
+2B0+2qB1+q²B2. For reciprocal capacity scaled similarly it is q²B2.
+Both q and z move with f. The mixed derivative term after multiplying
+by f² costs at most 4qB1 since the integrated absolute first derivative
+of the exponential kernel times z is at most two. Add q²B2, 4B0 and
+the initial-state curvature. Maximize terms separately on the box.
+
+```sh
+python -I benchmarks/memory_band.py | python -I benchmarks/physical_band.py
+```
+
+One of the previous three unresolved readings meets the target at
+16 panels. At 128 all three do, with widths about 1.102, 0.937 and
+1.936 in units of 1e−12 K. The 113 separations remain.
+
+按物理参数保留共同变化后，原未决三项在 16 段解决一项，128 段全部
+达标。共 15/128 达标，余下 113 项仍有分离见证，未改精度判据。
