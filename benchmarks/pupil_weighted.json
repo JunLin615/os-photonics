@@ -1,0 +1,9 @@
+{
+  "base": "19c6d09082040c2d7bdd074d70a7cccd808636b3",
+  "source": "Synthetic two-pattern diagnostic. Same 532 nm p film, pupil, registration, 600 nm monitor and calibration boxes as pupil_followup.json.",
+  "limit": 0.04,
+  "tiles": [64,1], "angle_panels": 16, "levels": 255, "weight_error": 0.00196078431372549,
+  "design": "Before using any mask, split projected incident density times midpoint of each continuous T enclosure minus limit into positive and negative parts. Independently scale each to maximum 255 and round. Use two nonnegative exposures normalized with unmasked references. Weight error is an assumed absolute illumination error relative to peak over the whole pupil, including nominally off strips.",
+  "observations": "Run both aligned binary witnesses from #1005 and all three prior synthetic holdout masks translated by the original truth_shift for the target. Zero beyond pilot illumination. Nominal gain, zero offset and exact duty for synthetic readings. Keep the original calibration and shift boxes in inference. Apply chromatic_error to each nominal weighted mean. All these masks are already known, no new blind validation.",
+  "checks": "Recompute projected area and characteristic-matrix transmission at 160 x 80 then 320 x 160. Report all strict signs supported by residual bounds and all unresolved cases. Do not retune the 4% decision or the candidate patterns."
+}
