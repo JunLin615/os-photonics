@@ -231,3 +231,40 @@ consistency implies w·p + z·q ≤ 1 + h Σ max(wᵢ,zᵢ). The code uses the
 scaled quadratic gradients and reports a numerical bracket, not an
 instrument confidence interval. At zero required correction the upper
 endpoint can retain a small numerical allowance.
+
+### Distinct calibration intervals / 逐项校准区间
+
+```sh
+python -m os_photonics.partial_mueller <<'JSON'
+{"source":"synthetic independent bounds","elements":[0.8,0.4,0.5,0.5,0,0],
+ "entry_box":[[0.8,0.8],[0,0.8],[0.5,0.5],[0.5,0.5],[0,0],[0,0]]}
+JSON
+```
+
+Use six absolute intervals for the true normalized entries in elements
+order, instead of radius. The supplied observations still determine
+the minimum correction diagnostics. The box determines compatibility
+and converted power only. It can include calibration offsets. Retain
+all combinations within it, so an omitted correlation may widen the
+range. No statistical coverage is inferred.
+
+In each pair take signed half-sum u and half-difference v, reversing
+the last input's sign. Project onto the allowed pairs by minimizing
+t U²+(1−t)V² for U=||u||, V=||v||. At fixed first coordinate a in
+the original pair, clamp (1−2t)a to the second interval. Check all
+four edges and the origin. As t rises, U decreases and V increases.
+The balance tU=(1−t)V minimizes U+V by convex support. Search each
+side of that balance for feasible projections U+V≤1. Each gives
+attainable fractions [V,1−U]. Mixtures fill the interval between the
+resulting endpoints (feasible_fraction).
+
+For an independent outer bound minimize the projection gradient's
+linear form t u·u′+(1−t)v·v′ over the entry box. Its minimum cannot
+exceed t U(1−x)+(1−t)V x for any physical fraction x. The resulting
+cross_power_fraction includes a numerical allowance. Near degeneracies
+the outer interval can be loose or a boundary unresolved.
+
+合成示例仅第二项 b 未知。物理条件为
+sqrt((0.4+b/2)²+0.25)≤0.6+b/2，故 b≥0.25。
+可行转换功率占比从 0 到 27.5%。将 b 限在 [0,0.2] 则不相容。
+这些是假定校准边界，公开 ReS₂ 观测没有提供此类资料。

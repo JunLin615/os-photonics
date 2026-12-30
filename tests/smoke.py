@@ -3919,3 +3919,18 @@ for c0,d0,r in [(.61,.13,.12),(.4,.16,.17),(.72,.37,.13),(.03,.46,.3)]:
         x1 = min(1-c1,max(.5,d1))
         best = max(best,2*(x1*(1-x1)+c1*d1)**.5)
     assert -1e-12<=answer["cross_block_norm"][1]-best<.001
+
+# True entry intervals may have different widths. With M12=.8 and
+# M21=b, feasibility is hypot(.4+b/2,.5) <= .6+b/2, i.e. b>=.25.
+box = [[.8,.8],[0,.8],[.5,.5],[.5,.5],[0,0],[0,0]]
+def with_box(interval):
+    return conversion([.8,.4,.5,.5,0,0],source="synthetic calibration",
+                      entry_box=[box[0],interval,*box[2:]])
+for interval,left,right in [([0,.8],0.,.275),([.3,.5],.15,1-(.55**2+.25)**.5)]:
+    result = with_box(interval)
+    low,high = result["cross_power_fraction"]
+    a,b = result["feasible_fraction"]
+    assert low<=left+1e-12 and high>=right-1e-12
+    assert max(abs(a-left),abs(b-right),a-low,high-b)<1e-8
+    print("Boxed conversion",interval,[low,high],[a,b])
+assert with_box([0,.2])["status"]=="incompatible"
