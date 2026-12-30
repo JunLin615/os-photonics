@@ -2132,3 +2132,36 @@ including repeated q values, fit the corresponding enclosures.
 第一材料在展宽比例半径 .0001 下仍严格反号，.001 时两谱均未决，
 .01 时已有同正和同负的端点例。共用偏差下的力差到 .05 仍为正。
 第二材料均负。60 组对照含重复端点。
+
+### Radius for robust reversal / 稳健反号的展宽比例半径
+
+Run `python -I benchmarks/line_kernel_critical.py` for the
+[registered radius check](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8235056816)
+on the first material. Compare b constant across wavelength with
+a different admissible b at each atom. In both cases the same law
+applies to both spectra. The sufficient lower radius uses the
+envelope test above. For constant bias it suffices to check both
+endpoint laws because the force is affine in b.
+
+For an upper radius, try both q endpoints. In the local model the
+difference of bias-endpoint polynomials nominates the minimizing
+and maximizing choices independently per atom. Reintegrate both
+spectra with each nominated law by the original direct quadrature.
+An upper witness needs the initially negative force strictly above
+−10⁻²⁸ N or the initially positive force strictly below +10⁻²⁸ N.
+This includes entry into the unresolved zone. The same field
+separately indicates whether both are strictly on the same side.
+Only a successful envelope and a verified counterexample bracket
+the transition. A failed nomination alone excludes nothing.
+
+After 24 bisections per search the constant-bias radius is bracketed
+by .0042300415 and .0042300445. The wavelength-dependent radius is
+between .0009828519 and .0009828556. At q=.249 choose b=−.051
+on negative t and −.049 on positive t. The first force is about
+−3.93×10⁻²⁹ N, inside the unresolved zone, while the second stays
+positive. Thus the .001 local-bias case in the preceding study
+has an explicit failure of robust reversal.
+
+固定两谱共用偏差。全谱常量偏差时，能保证严格反号的 q 半径
+约为 .00423004，逐波长偏差时降至 .00098285。q=.249 已有第一
+材料首谱落入力门槛内的见证。失去严格反号不等于已证同号。
