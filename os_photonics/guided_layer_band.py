@@ -6,14 +6,17 @@ from .guided_scale_band import _settings
 from .guided_scale_chord import _point
 
 
-
-def layer_band(max_ratio, *, radius_ppm, drift_mW=5, segments=256, steps=96):
+def layer_band(max_ratio, *, radius_ppm, drift_mW=5, segments=256, steps=96, preheat=1):
     """Exclude 300–320 K confinement conditional on an advance from the trough."""
     from flint import arb, ctx
     delta, floor = _settings(max_ratio, radius_ppm, False, drift_mW, segments, steps)
+    if type(preheat) is not int or preheat < 1:
+        raise ValueError("positive integer preheat subdivisions required")
     report = dict(max_ratio=max_ratio, radius_ppm=radius_ppm, drift_mW=drift_mW,
                   segments=segments, steps=steps, limit_cycles=None, limit_s=None,
                   status="unresolved")
+    if preheat != 1:
+        report["preheat"] = preheat
     try:
         modes = layer_modes(ctx.prec, radius_ppm)
     except ArithmeticError as exc:
@@ -25,7 +28,7 @@ def layer_band(max_ratio, *, radius_ppm, drift_mW=5, segments=256, steps=96):
     dt = period*arc/steps
     end = (arb.pi()/4).cos()
     cosines = [(arb.pi()*(2*j*arc/steps-1)).cos().min(end) for j in range(steps)]
-    powers = [floor]+[_drifting(c, delta, "box") for c in cosines]
+    powers = [floor]*preheat+[_drifting(c, delta, "box") for c in cosines]
     rf = arb('101e-9')/(arb('1.5')*arb('1e-8'))
     base = 10/hi
     weights = [base+rf/hi*(2*j+1)/(2*segments) for j in range(segments)]
@@ -40,13 +43,16 @@ def layer_band(max_ratio, *, radius_ppm, drift_mW=5, segments=256, steps=96):
         return total
 
     kernels = [[residual(j*dt, x) for j in range(1, steps+1)] for x in (lo, hi)]
-    if not kernels[0][0] <= 1:
+    warm_dt = period/preheat
+    if not (kernels[0][0] <= 1 and residual(warm_dt, lo) <= 1):
         return dict(report, reason="youngest step tail may exceed one")
     previous = [arb(0)]*segments
     rises = [arb(0)]*segments
     front = arb(0)
     increments = []
-    for j, power in enumerate(powers):
+    for i, power in enumerate(powers, 1):
+        ramp_steps = max(i-preheat, 0)
+        prior_steps = min(i, preheat)
         source = _lower(rises[0], segments, refine=True, coupled=True, local=rises)
         current = [a.max((power*b/segments).lower()).lower() for a, b in zip(previous, source)]
         if not all(a >= b for a, b in zip(current, previous)):
@@ -56,15 +62,15 @@ def layer_band(max_ratio, *, radius_ppm, drift_mW=5, segments=256, steps=96):
         other = sum(a*r for a, r in zip(change, weights))
         increments.append((support, other))
         previous = current
-        tails = []
+        tails, histories = [], []
         for x, kernel in zip((lo, hi), kernels):
-            warm = residual(period+j*dt, x)
-            ages = [*kernel[:j], warm]
+            warm = [residual(k*warm_dt+ramp_steps*dt, x) for k in range(1, prior_steps+1)]
+            ages = kernel[:ramp_steps]+warm
+            histories.append(ages)
             tails.append(sum((s+x*b)*t for (s, b), t in zip(reversed(increments), ages)))
         # Bound the chord defect of -(s+x*b)*tail by e/2 times
         # the drop in b*tail. The s term alone is concave.
-        drops = [a-b for a, b in zip(*[k[:j] for k in kernels])]
-        drops.append(residual(period+j*dt, lo)-residual(period+j*dt, hi))
+        drops = [a-b for a, b in zip(*histories)]
         loss = radius*sum(b*d for (_, b), d in zip(reversed(increments), drops))/2
         support_dc = 100*sum(current)
         other_dc = sum(a*r for a, r in zip(current, weights))
@@ -74,7 +80,8 @@ def layer_band(max_ratio, *, radius_ppm, drift_mW=5, segments=256, steps=96):
         if not front.is_finite():
             raise ArithmeticError("nonfinite front")
         if front > arb('20.00001'):
-            report.update(status="exit", limit_cycles=str(1+Fraction(5*j, 8*steps)))
+            cycles = Fraction(prior_steps, preheat)+Fraction(5*ramp_steps, 8*steps)
+            report.update(status="exit", limit_cycles=str(cycles))
             break
         # At depth z subtract the largest possible front-to-z DC drop.
         static = _depth_floor(current, arb(0), arb(0), rf/lo)
