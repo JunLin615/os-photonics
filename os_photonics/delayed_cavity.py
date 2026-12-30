@@ -74,3 +74,84 @@ def evolve(*, source, clock, wavelength_nm, basis, sections, one_way_s,
                 window_s=window_s,window_transmitted_J_m=win,stored_J_m=stored,
                 incident_J_m=incoming,reflected_J_m=reflected,transmitted_J_m=transmitted,
                 deficit_J_m=missing,balance_J_m=balance,slots=records)
+
+
+def ramp(request, *, sections, basis, round_trip_s, paths=48, run=None):
+    """Constant incident field, steady first phase, delayed linear phase screen."""
+    from bisect import bisect_right
+    from math import pi, sin, sqrt
+    from .phase_moments import shutter
+    if not (isfinite(round_trip_s) and round_trip_s>0 and
+            type(paths)==int and 1<=paths<=256):
+        raise ValueError("expected positive round trip and a finite path budget")
+    frozen = shutter(request,sections=sections,basis=basis,order=1,run=run)
+    if frozen["status"]!="integrated":
+        return frozen
+    port = frozen["moment_bounds"]
+    q = complex(*port["loop"])
+    r = abs(q)
+    single = port["single_pass"]
+    history = request["history_s_nm"]
+    times = [t for t,z in history]
+    phases = [4*pi*z/request["wavelength_nm"] for t,z in history]
+    a,b = request["window_s"]
+    if a+round_trip_s==a or b+round_trip_s==b:
+        return dict(status="unresolved",reason="time_precision")
+    # Each retained delay shifts every phase knot by a whole round trip.
+    knots = {a,b}
+    for j in range(1,paths+1):
+        shift = j*round_trip_s
+        if times[0]+shift>=b:
+            break
+        left = bisect_right(times,a-shift)
+        for i in range(left,len(times)):
+            t = times[i]
+            if t+shift>=b:
+                break
+            if t+shift>a:
+                knots.add(t+shift)
+            if len(knots)*paths**2>4000000:
+                raise ValueError("reduce path budget or split shutter")
+    edges = sorted(knots)
+    equilibrium = 1/(1-q*exp(1j*phases[0]))
+    energy = error = 0.
+    truncated = 0
+    for start,end in zip(edges,edges[1:]):
+        width = end-start
+        mid = start+width/2
+        fraction = width/(b-a)
+        if not start<mid<end:
+            # Almost coincident shifted knots: charge full possible power.
+            error += fraction*single/(1-r)**2
+            truncated += 1
+            continue
+        terms = []
+        factor = 1+0j
+        sweep = 0.
+        tail = 0.
+        for j in range(1,paths+1):
+            t = mid-j*round_trip_s
+            if t<=times[0]:
+                terms.append((factor*equilibrium,sweep))
+                break
+            terms.append((factor,sweep))
+            i = min(len(times)-2,bisect_right(times,t)-1)
+            slope = (phases[i+1]-phases[i])/(times[i+1]-times[i])
+            factor *= q*exp(1j*(phases[i]+slope*(t-times[i])))
+            sweep += slope*width/2
+        else:
+            tail = r**paths/(1-r)
+            truncated += 1
+        # Each term has its midpoint phase in factor. Integrating
+        # conjugate pairs leaves a real sinc of the half-sweep difference.
+        mean = fsum((v*u.conjugate()).real*(sin(s-h)/(s-h) if s!=h else 1.)
+                    for v,s in terms for u,h in terms)
+        if not isfinite(mean) or mean< -1e-11:
+            return dict(status="unresolved",reason="field_cancellation")
+        mean = max(0.,mean)
+        energy += fraction*single*mean
+        error += fraction*single*tail*(2*sqrt(mean)+tail)
+    return dict(status="truncated" if truncated else "integrated",round_trip_s=round_trip_s,
+                pieces=len(edges)-1,truncated_pieces=truncated,paths=paths,
+                transmitted_fraction=energy,tail_error=error,
+                interval=[max(0.,energy-error),energy+error],quasi_static=frozen)

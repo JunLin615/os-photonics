@@ -1714,6 +1714,30 @@ def delay_controls():
         assert abs(sum(r["deficit_J_m"]))/dt<1e-12
     print("Cavity delayed vs static",step["window_transmitted_J_m"]/(2*dt),static)
 delay_controls()
+
+from os_photonics.delayed_cavity import ramp
+def continuous_controls():
+    dt = 2.**-30
+    q = dict(run_case(dict(task="examples"))["piston"],
+             history_s_nm=[[0.,0.],[dt,158.25],[64*dt,158.25]],window_s=[dt,2*dt])
+    opts = dict(sections=[mirror(-.8),mirror(.8)],basis="s",run=run_case,round_trip_s=dt)
+    r = ramp(q,**opts)
+    assert r["status"]=="integrated"
+    assert abs(r["transmitted_fraction"]-(.36**2+.64**2))<1e-12
+    assert abs(r["quasi_static"]["transmitted_fraction"]-(.36/1.64)**2)<1e-12
+    # At each additional delay the old field is multiplied by -0.64.
+    expected = []
+    for j in range(8):
+        center = .36/1.64+(-.64)**j*(.36-.36/1.64)
+        expected.append(center**2+.64**(2*j+2))
+    window = dict(q,window_s=[1.5*dt,8.5*dt])
+    expected = (sum(expected)-.5*(expected[0]+expected[-1]))/7
+    exact = ramp(window,**opts)
+    short = ramp(window,paths=5,**opts)
+    assert abs(exact["transmitted_fraction"]-expected)<1e-12
+    assert short["status"]=="truncated" and short["interval"][0]<expected<short["interval"][1]
+    print("Delayed phase ramp",r["transmitted_fraction"],expected,short["interval"])
+continuous_controls()
 _worker_scope.close()
 
 from os_photonics.cubepolar import build, replay
