@@ -811,3 +811,28 @@ outside those intervals. Compare the four runs before drawing a conclusion.
 把同一基片的 532、650、800 nm 光分别传播，650 nm 两个入射位置按
 功率相加。先用瓦数记录入射与透射，再按波长和量子效率换算初级电子率。
 缺标定的光功率单列。数值区间不覆盖网格、有限窗口或材料模型误差。
+
+### Is the incident field resolved? / 入射光采样
+
+Set sampling to "cell" for the orthogonal projection of the surface
+Gaussian onto unit-norm constant cells. The coefficient in each cell
+is the integral of amplitude divided by √dx, evaluated using error
+functions. No rescaling of the surviving power. The default "midpoint"
+retains the original field samples. Both modes report sampled_incident,
+projection_loss and input_l2_error. The latter is the square root of the
+unrepresented power inside the strip plus the squared coefficient
+difference from the orthogonal projection, all under the square root.
+missed is separate, outside the strip. These are input diagnostics,
+not a bound on errors from output propagation.
+
+For an 8-cell strip with dx=250 µm and a 20 µm waist centered on a
+cell, the midpoint samples represent about 9.97 times the uncut power.
+The projection represents only 0.20053 and reports about 0.79947 as
+unrepresented. Neither grid result supports a throughput conclusion.
+Refine the field before using the detector readout. A small signed
+quadrature error alone does not ensure a small field error.
+
+650 nm 右光斑原中点计算在填零倍数 4 下，256 和 512 格透射率
+约为 0.43849039 和 0.43847215。迭代误差远小于网格变化。窄光斑
+对照中，粗采样会制造表观增益。常量单元投影可记录遗漏功率，
+但不会恢复单元内部波形。输入误差、掩膜裁剪、物理吸收须分开。

@@ -73,3 +73,21 @@ if __name__=="__main__":
                       detector_source="synthetic gap",run=run)
         assert gap["uncalibrated_W"]==gap["transmitted_W"]
         assert gap["primary_e_s"][0]==0 and gap["primary_share"]["status"]=="unresolved"
+
+        # The true uncut input is one, but the midpoint Gaussian peak
+        # alone can exceed that power on a coarse mesh.
+        from math import erf
+        tiny = dict(case,center_nm=125000.,waist_nm=20000.,cells=8,padding=2,layers=[])
+        bad = diffract(**tiny,run=run)
+        projected = diffract(**tiny,run=run,sampling="cell")
+        exact_cell = sqrt(2*pi)*.08*erf(6.25)**2
+        assert bad["sampled_incident"]>9
+        assert abs(projected["sampled_incident"]-exact_cell)<1e-12
+        assert abs(projected["projection_loss"]+exact_cell-1)<1e-12
+        assert bad["input_l2_error"]>projected["input_l2_error"]>.8
+        print("Narrow input",bad["sampled_incident"],projected["sampled_incident"],
+              projected["projection_loss"])
+        for n in (128,256,512):
+            avg = diffract(**case,cells=n,padding=4,run=run,sampling="cell")
+            assert abs(avg["sampled_incident"]+avg["missed"]+avg["projection_loss"]-1)<1e-12
+            print("Projected right",n,avg["T"],avg["input_l2_error"])
