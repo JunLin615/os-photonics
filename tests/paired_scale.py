@@ -7,3 +7,9 @@ case = dict(samples=[sample], reference=[(50, 50)]*2,
 assert project(**case) == (F(13, 20),)*2
 assert project(**dict(case, samples=[sample, [(60, 60), (35, 35)]])) is None
 assert project(**dict(case, samples=[[(50, 50)]*2], gain=[F(4,5), F(6,5)])) == (F(5,11), F(5,9))
+
+from os_photonics.paired_scale import average
+
+pair = dict(case, samples=[sample, [(60, 60), (40, 40)]], reference_scale=[1, 1])
+assert average(**pair) == (F(5, 8),)*2
+assert average(**dict(pair, reference_scale=[2, 2])) is None

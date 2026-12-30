@@ -67,3 +67,45 @@ def project(*, samples, reference, reference_share, gain):
     low = min(max(l*y, 1-v*x) for x, y in poly+_clip(poly, v, l, 1))
     high = max(min(u*y, 1-r*x) for x, y in poly+_clip(poly, r, u, 1))
     return low, high
+
+
+def average(*, samples, reference, reference_share, gain, reference_scale):
+    """Mean of two distinct shares. Only the reference may differ in scale."""
+    a, b = map(F, reference_share)
+    g, h = map(F, gain)
+    r, s = map(F, reference_scale)
+    if len(samples) != 2 or not 0 < a <= b < 1 or not 0 < g <= h or not 0 < r <= s:
+        raise ValueError("need two samples, interior reference, positive gain and scale")
+    boxes = [tuple(tuple(map(F, bounds)) for bounds in pair) for pair in [reference, *samples]]
+    if any(len(box) != 2 for box in boxes):
+        raise ValueError("need plus and minus intervals")
+    if any(l < 0 or l > u for box in boxes for l, u in box):
+        return None
+    (A, B), (C, D) = boxes[0]
+    if not A or not C:
+        raise ValueError("need positive reference lower counts")
+    # Let t=N_ref/N. Eliminate t*q, then t, retaining all pairwise inequalities.
+    x0, x1 = r*(1-b)/D, s*(1-a)/C
+    y0, y1 = r*a/B, s*b/A
+    poly = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    poly = _clip(_clip(poly, 1, -h, 0), -1, g, 0)
+    for i, j, k in [(C, A, 0), (0, A/b, 0), (C/(1-a), 0, 0), (0, 0, r)]:
+        for l, m, n in [(D, B, 0), (0, B/a, 0), (D/(1-b), 0, 0), (0, 0, s)]:
+            poly = _clip(poly, i-l, j-m, n-k)
+    for (l, u), (v, w) in boxes[1:]:
+        poly = _clip(_clip(poly, v, l, 1), -w, -u, -1)
+    if not poly:
+        return None
+
+    def extremum(lower):
+        # On each side of both switches the objective is affine.
+        regions = [poly]
+        for (l, u), (v, w) in boxes[1:]:
+            c, d = (w, l) if lower else (v, u)
+            regions = [_clip(p, sign*c, sign*d, sign) for p in regions for sign in (-1, 1)]
+        def value(x, y):
+            return sum(max(l*y, 1-w*x) if lower else min(u*y, 1-v*x)
+                       for (l, u), (v, w) in boxes[1:])/2
+        return (min if lower else max)(value(x, y) for p in regions for x, y in p)
+
+    return extremum(True), extremum(False)
