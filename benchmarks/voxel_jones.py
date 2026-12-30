@@ -23,22 +23,24 @@ def profile(p, j, angle):
     return N+scale*np.maximum(0, 2*radius-1)*(p[..., 0]+1j*p[..., 1])**j
 
 
-def continuum(j, angle):
+def continuum(j, angle, *, spectra=None):
     values, gap = [], []
-    for i, order in enumerate((13, 15) if j == 3 else (10, 12)):
+    for i, order in enumerate((13, 15) if j >= 3 else (10, 12)):
         values.append([])
         for phi in PHASE:
             waves = ([[0, 0, 1], [0, 0, -1]], [[1, 0, 0], [0, np.exp(1j*phi), 0]])
             a = solve(**LIGHT, order=order, polar=22+4*i, azimuth=45+8*i, radial=14+2*i,
                       shell_index=lambda p: profile(p, j, angle), radius_nm=R, core=N,
                       waves=waves)
+            if spectra is not None:
+                spectra.append((a["m"], a["power_W"]))
             gap.append(abs(a["heat_W"]-a["net_W"]))
             values[-1].append([a["axial_N"], a["torque_Nm"], a["net_W"],
                                a["power_W"][abs(a["m"]) != 1].sum()])
     return np.array(values), max(gap)
 
 
-def voxel(run, n, axis, transverse, j, angle, *, quarter_turn=False):
+def voxel(run, n, axis, transverse, j, angle, *, quarter_turn=False, fields=None):
     z = np.asarray(axis)/np.linalg.norm(axis)
     x = np.asarray(transverse)/np.linalg.norm(transverse)
     y = np.cross(z, x)
@@ -68,6 +70,9 @@ def voxel(run, n, axis, transverse, j, angle, *, quarter_turn=False):
     if quarter_turn:
         x, y = y, -x
     plus, minus = field(z, x), field(-z, y)
+
+    if fields is not None:
+        fields.update(points=points, plus=plus, minus=minus, direction=z)
 
     def read(phi, count, check=False):
         q = np.exp(1j*phi)

@@ -1775,3 +1775,51 @@ Each profile has just eight resolved reference torque signs.
 各项精度分母均为 24。j=3 两种平均合用后，可辨的 16 项轴力方向
 均正确，斜向的 12 项轴力端点仍全败。7 格曾用于原匹配诊断，
 只是本次平均法对照的留出。每种材料参考转矩只有 8 项可定号。
+
+### Single signed winding / 单向角谐波
+
+For a spherical background and a shell index perturbation proportional
+to exp(i j φ) with |j| ≥ 3, each order k ≥ 1 of a convergent contrast
+series shifts incident m=s (±1) to s+k j. The squared-index term shifts
+twice at second order. No shifted term reaches either incident order,
+so extinction is unchanged. Distinct m are orthogonal in the azimuthal
+integrals for watts, axial force and axial torque. Subtract the extra
+outgoing watts and their cos θ/c and m/ω moments from the uniform
+sphere transfer. This assumes linear response, a single signed harmonic,
+axial illumination and convergence. Real cosine perturbations generally
+include both signs and can feed the incident channels again.
+
+Use `os_photonics.cylindrical_recoil.winding_increment` with NumPy and SciPy.
+Supply difference_moments as perturbed minus uniform complex dipoles
+on identical sites with identical illumination, wavelength_nm, direction,
+irradiance_W_m2, polar nodes, positive cutoff and signed integer winding.
+Set first_only=True to keep just the two k=1 orders. This selects channels
+from the full difference. It does not compute a derivative. omitted_W
+sums rejected power inside the truncation only. The uniform transfer
+must be added separately. A continuum selection rule does not guarantee
+that dipole estimates within the selected channels are accurate.
+
+单一有符号扰动的第 k 阶将入射角模 s 移到 s+kj。当 |j|≥3 且级数收敛，
+不会回到入射通道。把非均匀与均匀体素复偶极之差投影到允许通道，
+用额外出射功率及其轴向、角动量矩修正连续均匀球。只保留首对通道
+也使用完整差场，不等于一阶导数。舍弃功率仅统计截断内。双向谐波、
+非轴向照明或任意形状不适用。
+
+Run `python -I tests/winding_selection.py` against an independent azimuthal
+FFT, then `python benchmarks/winding_selection.py` (adjacent import).
+[Registered study](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8233077141).
+
+For j=3 (6, 7, 8 cells) and j=4 (6, 7 cells) both first-only and
+all retained projections pass jointly on 33/36 and 23/24 phase windows,
+respectively. The four misses in each method concern axial force on
+the oblique grid. All 24 resolved reference force signs for j=3 agree.
+No j=4 force sign clears the floor. Only 12 and 8 reference torque
+signs resolve. Direct and matched each pass zero windows jointly.
+In the continuum calculation the sum of absolute changes in m=±1
+power stays below 1.04e−25 W, forbidden output below 1.78e−42 W.
+Small forbidden power alone cannot check extinction phase.
+
+两种通道筛选在 j=3 和 4 分别联合通过 33/36、23/24。四次失败均是
+斜向网格的轴力。j=3 的 24 个可辨轴力方向全部相符，j=4 的轴力
+方向全未决。参考转矩分别仅 12、8 项能定号。原直接和匹配联合
+仍全败。禁戒通道功率小不能单独证明消光相位正确。
