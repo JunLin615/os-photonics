@@ -29,7 +29,7 @@ const delay={length_nm:1000,beta_rad_m:phase*1e6,alpha_power_m_inv:-2e6*Math.log
 const incident=[[1,-0.3],[0.4,0.1]];
 const cascade=ports({basis:'TE',wavelength_nm:1000,incident,
   sections:[sections[0],delay,sections[1],sections[2]]});
-const joined=circuit({...input,components:sections,incident,links:[
+const joined=circuit({...input,power_operators:true,components:sections,incident,links:[
   {source:'splice',channels:['b','d'],through:o},
   {source:'delay',channels:['a','c'],through:[amplitude*Math.cos(phase),amplitude*Math.sin(phase)]}]});
 compare(joined.S,cascade.S);
@@ -81,3 +81,47 @@ for (const bad of [{links:[...input.links,...input.links]},
   try { circuit({...input,...bad}); } catch { failed=true; }
   check(failed);
 }
+
+// A quadrature hybrid feeding two matched terminations. Equal input
+// powers excite opposite loads when the relative phase changes sign.
+// One arm loses half its power before reaching its load.
+const u=Math.SQRT1_2,t=[u,0],c=[0,u];
+const hybrid={wavelength_nm:1000,power_operators:true,components:[
+  {source:'synthetic hybrid',channels:['x','y','a','b'],reference_planes_nm:[0,0,0,0],
+    S:[[z,z,t,c],[z,z,c,t],[t,c,z,z],[c,t,z,z]]},
+  {source:'load A',channels:['A'],reference_planes_nm:[1],S:[[z]]},
+  {source:'load B',channels:['B'],reference_planes_nm:[1],S:[[z]]}],
+  links:[{source:'3 dB arm',channels:['a','A'],through:t},
+         {source:'ideal arm',channels:['b','B'],through:o}]};
+const op=circuit(hybrid).power_operators;
+const armA=[[[.25,0],[0,.25]],[[0,-.25],[.25,0]]];
+compare(op.component_deficits[1],armA);
+compare(op.link_losses[0],armA);
+compare(op.component_deficits[2],[[[.5,0],[0,-.5]],[[0,.5],[.5,0]]]);
+compare(op.external_deficit,[[o,z],[z,o]]);
+near(op.balance_error_inf,0);
+check(!('power_operators' in result));
+
+function contract(M,drive) {
+  // Evaluate real and imaginary parts directly in the supplied basis.
+  let re=0,im=0;
+  M.forEach((row,i)=>row.forEach(([a,b],j)=>{
+    const [x,y]=drive[i],[h,k]=drive[j];
+    re+=a*(x*h+y*k)-b*(x*k-y*h);
+    im+=a*(x*k-y*h)+b*(x*h+y*k);
+  }));
+  near(im,0);
+  return re;
+}
+for (const sign of [-1,1]) {
+  const drive=[t,[0,sign*u]];
+  const q=circuit({...hybrid,incident:drive,power_operators:false});
+  compare(q.component_deficits_W_m,sign===1?[0,0,1]:[0,.5,0]);
+  compare(op.component_deficits.map(M=>contract(M,drive)),q.component_deficits_W_m);
+  compare(op.link_losses.map(M=>contract(M,drive)),q.link_losses_W_m);
+}
+
+const feedback=joined.power_operators;
+near(feedback.balance_error_inf,0);
+near(contract(feedback.link_losses[1],incident),cascade.missing_W_m);
+near(contract(feedback.external_deficit,incident),cascade.missing_W_m);
