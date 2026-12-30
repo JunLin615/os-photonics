@@ -1794,9 +1794,10 @@ from os_photonics.redistribute import slit_floor
 
 transfer = dict(paired_step)
 del transfer["slit_layer_steps"]
-coarse = slit_floor(transfer,0,2,30,max_segments=1)
+coarse = slit_floor(transfer,0,2,60,max_segments=1)
 assert coarse["status"]=="unresolved" and coarse["minimum_T"][0] is None
-sweep = slit_floor(transfer,0,2,30)
+sweep = slit_floor(transfer,0,2,30,tolerance=.0001)
+assert len(sweep['segments'])<=10
 lo,hi = sweep["minimum_T"]
 assert sweep["status"]=="bounded_grid" and .475<lo<=hi<.477
 segments = sweep["segments"]
@@ -1810,7 +1811,7 @@ print("Slit floor",len(segments),sweep["witness_nm"],sweep["minimum_T"])
 source_lines = [dict(source="synthetic equal power",wavelength_nm=w,polarization="p",power_W=1e-6)
                 for w in (450,800)]
 mixed_plate = dict(transfer,angular_samples=32,waist_nm=450000,atol=1e-6)
-combined = slit_floor(mixed_plate,0,2,30,lines=source_lines,tolerance=.0015)
+combined = slit_floor(mixed_plate,0,2,30,lines=source_lines,tolerance=.00015)
 assert combined["status"]=="bounded_grid"
 def line_T(wavelength,move):
     layers = [dict(l,thickness_nm=l["thickness_nm"]+move*(i-1))
