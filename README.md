@@ -510,6 +510,26 @@ With both packages installed, `python examples/reflected_probe.py` transfers abs
 
 ## Laboratory data / 光谱接入
 
+After installation replay three synthetic instrument checks offline.
+
+```sh
+for name in drift_read ramp_dark port_report
+do
+    python -I -m os_photonics --python-example "$name" | python -I -m "os_photonics.$name"
+done
+```
+
+* [Coating drift](docs/calibrate.md) allows stable calibration despite
+  changes of two reference flats. Requires NumPy and SciPy.
+* [Paired dark counts](docs/pupil_moments.md) bound a signed difference
+  around 300 µW. Requires only the standard library.
+* [Coherent ports](docs/port_measurements.md) exclude a single passive
+  matrix matching the two observed drives. Requires NumPy.
+
+三个合成示例分别复算基准片变化、双端暗场和相干端口。最后一个示例
+特意给出与无源器件矛盾的读数。可用 --python-guide 加模块名查阅约定。
+
+
 Run `python examples/res2.py` for a [five-wavelength public ReS₂ measurement](docs/res2.md)
 from Tomasz J. Antosiewicz ([Zenodo](https://doi.org/10.5281/zenodo.6205431),
 CC BY 4.0, selected and reformatted). The 30° extract supplies six

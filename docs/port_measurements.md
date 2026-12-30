@@ -209,3 +209,6 @@ These synthetic results use two wavelengths, signs and unit scales.
 
 逐项检查均未排除。在 0.1 与 0.25 两档共用模式下 16 项联合均排除。
 另外 48 项有显式对角矩阵见证，与算法本身返回未决分列。
+
+Use `python -I -m os_photonics --python-example port_report` for two
+unit inputs sent to the same unit output. 单列均守恒，合并后违反无源性。

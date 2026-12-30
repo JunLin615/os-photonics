@@ -2559,3 +2559,6 @@ remains positive. Correct sign alone does not validate the interval.
 
 忽略暗漂移或强制等增益时，中、高两档各漏掉全部 128 帧的
 300 µW 真值，但下端仍全部为正。判对符号不足以验证计量精度。
+
+Use `python -I -m os_photonics --python-example ramp_dark` for the
+paired synthetic example. 安装示例含两次亮场及配对暗场的双端计数。
