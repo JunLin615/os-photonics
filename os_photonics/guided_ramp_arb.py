@@ -38,7 +38,7 @@ def _kernel(left, right, values):
     return out
 
 
-def _lower(rise, n, *, refine=False):
+def _lower(rise, n, *, refine=False, coupled=False):
     """Pointwise fractional absorption per unit normalized depth in each cell."""
     from flint import acb, arb
     b = 2*arb.pi()*101/532
@@ -60,7 +60,12 @@ def _lower(rise, n, *, refine=False):
         raise ArithmeticError("inverse not established")
     defect = right*(norm/(1-norm)+abs(wave)/(2*n))
     # With a uniform lower rise, n_real >= 2.04 and k >= .08+.004*rise.
-    factor = b*2*arb('2.04')*(arb('.08')+arb('.004')*rise)*(2*b/wronskian)**2
+    k = arb('.08')+arb('.004')*rise
+    factor = b*2*arb('2.04')*k*(2*b/wronskian)**2
+    if coupled:
+        # The loss polynomial is concave over the entire interval.
+        product = ((arb('2.1')-arb('.003')*rise)*k).min(arb('2.04')*arb('.16'))
+        factor = b*2*product*(2*b/wronskian)**2
     if refine:
         lower, r = zip(*_edges(index, wave, rear, n, right))
         l = [a for _, a in _edges(index, wave, 1, n, left)][::-1]
@@ -126,9 +131,12 @@ def _pair():
     return result
 
 
-def check(n, ratio=None, stop=0, *, refine=False, paired=False, multiple=False, preheat=False):
-    """24 equal steps from trough through stop/16 cycles after crest, or a constant floor."""
+def check(n, ratio=None, stop=0, *, refine=False, paired=False, multiple=False, preheat=False,
+          coupled=False, steps=24):
+    """Equal steps from trough through stop/16 cycles after crest, or a constant floor."""
     from flint import arb
+    if type(steps) is not int or steps <= 0 or type(coupled) is not bool:
+        raise ValueError("use positive integer steps and a boolean coupled flag")
     if type(multiple) is not bool or (multiple and not refine):
         raise ValueError("multiple modes require refinement")
     if type(preheat) is not bool or (preheat and (not multiple or ratio is None)):
@@ -142,32 +150,32 @@ def check(n, ratio=None, stop=0, *, refine=False, paired=False, multiple=False, 
     tau, rate, base, peak = _mode()
     if ratio is None:
         dt = tau/4
-        powers = [arb('.8')]*24
+        powers = [arb('.8')]*steps
     else:
         if not arb(ratio).is_finite() or not arb(ratio) > 0:
             raise ValueError("positive frequency ratio required")
         period = arb('.0004')/(arb(ratio)*arb(1000).sqrt())
         length = arb(8+stop)/16
-        dt = length*period/24
+        dt = length*period/steps
         end = (arb.pi()*stop/8).cos()
-        powers = [arb('.6')+arb('.36')*(arb.pi()*(2*j*length/24-1)).cos().min(end) for j in range(24)]
-    kernel = [(base-peak*(-rate*dt*j).exp()).max(0).lower() for j in range(1, 25)]
+        powers = [arb('.6')+arb('.36')*(arb.pi()*(2*j*length/steps-1)).cos().min(end) for j in range(steps)]
+    kernel = [(base-peak*(-rate*dt*j).exp()).max(0).lower() for j in range(1, steps+1)]
     if refine:
         rf = arb('101e-9')/(arb('1.5')*arb('1e-8'))
         factors = [(base+rf*(2*j+1)/(2*n))/(base+rf) for j in range(n)]
-        tails = [peak*(-rate*dt*j).exp() for j in range(1, 25)]
+        tails = [peak*(-rate*dt*j).exp() for j in range(1, steps+1)]
         if paired:
             modes = _pair()
             if modes:
                 # Both front coefficients sum to 1.01. The smallest
                 # admissible slow coefficient minimizes every positive lag.
                 _, a, b, second = modes[0]
-                for j in range(1, 25):
+                for j in range(1, steps+1):
                     value = (base+rf)*(a*(-rate*dt*j).exp()+b*(-second*dt*j).exp())
                     tails[j-1] = tails[j-1].min(value)
         if multiple:
             from .guided_tail_modes import tail
-            for k in range(24):
+            for k in range(steps):
                 tails[k] = tails[k].min((base+rf)*tail(dt*(k+1)))
         weighted = []
     previous = [arb(0)]*n
@@ -176,15 +184,15 @@ def check(n, ratio=None, stop=0, *, refine=False, paired=False, multiple=False, 
     if preheat:
         # This source is present for a full period before the trough
         # and guaranteed to remain present through the complete ramp.
-        previous = [(arb('.24')*x/n).lower() for x in _lower(rise, n, refine=True)]
+        previous = [(arb('.24')*x/n).lower() for x in _lower(rise, n, refine=True, coupled=coupled)]
         warm_power = sum(previous).lower()
         warm_peak = ((base+rf)*sum(a*f for a, f in zip(previous, factors))).upper()
-        warm = [(base*warm_power-warm_peak*tail(period+j*dt)).max(0).lower() for j in range(25)]
+        warm = [(base*warm_power-warm_peak*tail(period+j*dt)).max(0).lower() for j in range(steps+1)]
         rise = warm[0]
         if not 0 <= rise < 20:
             raise ArithmeticError("invalid preheat comparison")
     for j, power in enumerate(powers):
-        q = _lower(rise, n, refine=refine)
+        q = _lower(rise, n, refine=refine, coupled=coupled)
         current = [old.max((power*x/n).lower()).lower() for old, x in zip(previous, q)]
         if not all(a >= b for a, b in zip(current, previous)):
             raise ArithmeticError("source increment sign undecided")
