@@ -51,6 +51,38 @@ def buried():
         np.testing.assert_allclose(list(deep["slices_m2K_W"]), [0., 1.5e-11, 0.], atol=1e-22)
 
 
+def volume():
+    data = dict(support_argument=0., support_resistance=.5, lateral_per_m2=0.,
+                omega=0., thickness_m=.1, conductivity_W_mK=2., capacity_J_m3K=1.,
+                contact_m2K_W=.25, slices=3)
+    for bad in ([], [-.1, 1.1], [.5], [True]):
+        try:
+            cap_response(**data, source_fractions=bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid volume source")
+    dc = cap_response(**data, source_fractions=[1.])
+    np.testing.assert_allclose([dc["top_m2K_W"], dc["mean_m2K_W"]], [.775, .75+.05/3])
+    with np.errstate(over="raise", invalid="raise"):
+        deep = cap_response(**dict(data, support_argument=1e6, lateral_per_m2=1e12),
+                            source_fractions=[0., 1., 0.])
+    np.testing.assert_allclose(deep["mean_m2K_W"], 5e-12, rtol=1e-12)
+    np.testing.assert_allclose(list(deep["slices_m2K_W"]), [2.25e-16, 1.5e-11-4.5e-16, 2.25e-16])
+    # Integrate the sheet Green function. Split at every source and receiver edge.
+    nodes, weights = np.polynomial.legendre.leggauss(12)
+    for omega in (0., 13., 2300.):
+        case = dict(data, support_argument=.2+.1j, lateral_per_m2=11., omega=omega)
+        def values(**source):
+            r = cap_response(**case, **source)
+            return np.array([r["flux_ratio"], r["top_m2K_W"], r["mean_m2K_W"],
+                             *r["slices_m2K_W"]])
+        reference = sum(w*values(source_depth_m=.1*(j+(x+1)/2)/6)*([.3,.7][j//3]/6)
+                        for j in range(6) for x, w in zip(nodes.tolist(), weights.tolist()))
+        np.testing.assert_allclose(values(source_fractions=[.3, .7]), reference, rtol=1e-11)
+
+
 if __name__ == "__main__":
     check()
     buried()
+    volume()

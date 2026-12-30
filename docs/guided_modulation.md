@@ -1220,3 +1220,51 @@ absorption depth from an external measurement.
 按上述命令运行，独立传递矩阵和深度积分核对三种横向谐波、含直流的七个
 频率及七个厚度区间。热源位于膜厚 37% 的合成算例，双侧加密均为 6/6，
 相同总功率改放外表面时各为 0/6。未从外部观测反推吸收深度。
+
+### Distributed pump absorption / 膜内分布吸收
+
+Use `thermal_cap["source_fractions"] = [.3, .7]` to place 30% of
+`heat_W` uniformly in the exposed half and 70% in the deeper half.
+Supply any nonnegative list summing to one on equal depth intervals.
+Omit the sheet depth. All cells have the same modulation phase and pump
+rectangle. The homogeneous thermal properties are unchanged. Slice
+boundaries for optical readout can differ from heat boundaries.
+
+The solver propagates the affine temperature relation T=Zq+U from the
+support outward, with inward heat flux q, and recovers each interface
+starting at zero exposed flux. For cell thickness h, argument x=h times
+the diffusion wavenumber and generated flux p, its mean temperature is
+the average of both end temperatures times tanhc(x/2), plus
+(p h/K)(1−tanhc(x/2))/x². The last factor tends to 1/12 at DC.
+This treatment keeps exponentially decaying orders bounded.
+
+[Registered trial](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225461562).
+Run `python -I tests/guided_cap.py` and `python examples/guided_volume.py`
+with the OS Physics checkout on PYTHONPATH (tested at
+3de26b4df32de5cc83061507dbe927d3f056a5c9), Node, NumPy and SciPy.
+Synthetic 532 nm normal s illumination in vacuum, 40 mW DC and 32 mW
+peak, gives A=0.15194469 and a uniform maximum intensity comparison
+of 307.933 K or less. The 101 nm film has fixed pump index 2.1+0.08i,
+transparent substrate index 1.52 and an independent mechanical load.
+Split absorption agrees with direct field integration and unsplit total
+to 1e−10. Sheet quadrature checks the thermal solution separately.
+
+For the 633 nm first sidebands at .95, 1.75 and 3.03 times F0, the
+32-bin, 32-slice, 128-order, 16² probe reference resolves five of six
+against 64, 64, 192 and 24² at 0.5% plus 1e−9. At 3.03 F0 the negative
+side changes by 2.40e−8 and remains unresolved. With 16 readout slices
+and the original lateral grid, one absorption bin passes four of five
+resolved cases at 1% plus 1e−9, missing the negative side at 1.75 F0.
+Four, eight and sixteen bins pass all five. Equal total heat at the
+exposed surface passes none. Both support and coating terms individually
+pass six of six for every volume grid, despite partial cancellation
+in the total. These refinement changes are empirical.
+
+在热膜参数中以 `source_fractions` 指定由外向内等厚各层吸收占比，和为一，
+省略面源深度。每层均匀体发热，相位及横向范围相同。按热源与读出两组
+边界的并集分层，先向外递推温度与热流的仿射关系，再从绝热外表面逐层
+回代。零频零横向阶次用上式极限。按上述命令可复算独立面源积分与光场
+损耗。合成 532 nm 泵浦固定吸收，机械力独立，保守温度上界 307.933 K。
+633 nm 两侧带中，3.03 F0 负侧加密后变化超过预算，保留未决。其余五项中，
+单层均匀体热源在 1.75 F0 负侧失败，4、8、16 层全部通过，等总功率外表面
+热源全部失败。体热源的支承与膜层分量各自六项均过，合量仍有相消风险。

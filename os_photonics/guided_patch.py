@@ -148,7 +148,7 @@ def guided_patch(*, size_m, pump_m, probe_m=None, sample_xy_m=None, heat_W, forc
     if thermal_cap is not None:
         from .guided_cap import cap_response
 
-        if tail or not isinstance(thermal_cap, dict) or set(thermal_cap)-{"slices", "source_depth_m"} != {
+        if tail or not isinstance(thermal_cap, dict) or set(thermal_cap)-{"slices", "source_depth_m", "source_fractions"} != {
                 "thickness_m", "conductivity_W_mK", "capacity_J_m3K", "contact_m2K_W"}:
             raise ValueError("supply a homogeneous thermal cap without a bare-support tail request")
         cap = cap_response(support_argument=a, support_resistance=h/conductivity_W_mK,
