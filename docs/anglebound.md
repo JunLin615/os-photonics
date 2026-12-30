@@ -140,3 +140,24 @@ pump tolerance box. All numbers refer to synthetic inputs.
 逐界面透射分母估计下界，能减少高反射区的高估。重新优化的配方在
 前后共 37 层分别允许 ±0.05 nm 残差时通过泵浦复核。信号仍只核对
 40°、前膜整体增厚 1%、后膜标称、无独立层差的一种条件。
+
+## Lossy or evanescent layers / 有损层与倏逝波
+
+For method="homogeneous" use quantity="R", fixed thicknesses,
+one wavelength and a semi-infinite substrate. [Prism](prism.md)
+provides an installed example. No simultaneous thickness or spectral
+uncertainty is accepted in this mode. Use valid film samples away
+from exact cutoffs. Energetic passivity gives the initial ceiling 1.
+
+Carry a numerator and denominator as in the [phase test](criticalbeam.md).
+The magnitude of a disk with center z and radius r lies between
+max(0, |z|−r) and |z|+r. Divide the numerator limits by the opposite
+denominator limits and square. If the denominator disk contains zero,
+retain the physical upper bound 1. Subdivide ambiguous intervals.
+Any reported violation has a direct film witness. A conservative
+disk or exhausted budget can leave an interval unresolved. These
+are exact-arithmetic inequalities evaluated in floating point.
+
+本方法固定波长和膜厚，对被动膜系的反射率给出区间。分子分母分别包围，
+避免内部倏逝反射极点导致的除零。若分母圆盘含零，则保留无源上限并细分。
+未解决与直接求解确认的超限分开报告。

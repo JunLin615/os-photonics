@@ -84,3 +84,18 @@ for(const layer_radius_nm of [[-1,1],[70,0],[1]]) {
   try {solve({...pair,layer_radius_nm})} catch(e) {rejected=e instanceof RangeError}
   check(rejected)
 }
+
+{
+  const q={"method":"homogeneous","stack":{"incident_n":1.5,"substrate_n":1,"layers":[{"n":1,"thickness_nm":623.12},{"n":[1.6,0.0001],"thickness_nm":328.9436791166706}]},"quantity":"R","limit":0.24,"range_deg":[48.00135791032486,48.01135791032486],"wavelength_nm":600,"polarization":"s"}
+  for(const thickness_nm of [623.12,643.12]){
+    q.stack.layers[0].thickness_nm=thickness_nm
+    const result=solve(q)
+    check(result.status==='bounded'&&solve({...q,max_intervals:1}).status==='unresolved')
+    for(const {min,max,range_deg:[a,b]} of result.intervals){
+      const sample=film({...q.stack,wavelength_nm:600,polarization:'s',angle_deg:a+.31*(b-a)})
+      check(min<=sample.R&&sample.R<=max&&max<q.limit)
+    }
+    const [a,b]=q.range_deg
+    check(solve({...q,range_deg:[a,b+.005]}).status==='violation')
+  }
+}

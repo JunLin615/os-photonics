@@ -46,3 +46,24 @@ resonance see [criticalbeam](criticalbeam.md).
 求出下游反射，再将每个方向的最低吸收要求反解为间隙区间。先扣除定位误差再求交。
 独立无损波导模式给出相位匹配角，不能直接决定有损系统的最优间隙。内部留出角
 与外部留出角表现不同。这里计算膜层发热，未计算导波端口输出。
+
+## Checking a continuous angular range / 连续角度复核
+
+Use `verify(joint, range_deg=[angle-.01,angle], minimum=.76)`
+from os_photonics.prism. The verifier requires plain real incident
+and substrate indices, positive angles and evanescent gap and exit
+throughout. For every angle the worst gap lies at a tolerance endpoint
+because the profile has only one maximum. At both ends enclose R over
+the entire angle interval by [homogeneous reflection disks](anglebound.md).
+No power flows normally into the substrate, so A = 1−R here.
+
+The example bounds absorption above 0.76 on the original angular
+interval including the placement error. Extending its upper end by
+0.005° yields an actual violation. The sampled optimum is still
+conditional on its training angles. This test only checks a stated
+floor for that chosen setting. It does not certify continuous optimality.
+The enclosures assume exact arithmetic with a small numerical margin.
+
+出射介质与间隙中均为倏逝波，法向透射功率为零。每个角度的最差间隙都在误差端点。
+分别对两端包围连续角度反射率，验证原区间吸收率至少 76%。上端增加 0.005°
+后有明确超限样本。此检验没有证明所选间隙在连续角度范围内全局最优。

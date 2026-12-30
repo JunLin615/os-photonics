@@ -56,7 +56,7 @@ function spectralPanel(media,pair) {
   }
 }
 
-module.exports=function anglebound({stack,wavelength_nm:w,polarization,range_deg,
+module.exports=function anglebound({method,stack,wavelength_nm:w,polarization,range_deg,
   wavelength_range_nm=[w,w],scale_range=[1,1],layer_radius_nm,quantity='T',limit,max_depth=12,max_intervals=2048}) {
   check(['R','T'].includes(quantity) && ['s','p'].includes(polarization) &&
     Number.isFinite(limit) && limit>=0 && limit<=1,'Expected R or T and a power ceiling')
@@ -72,6 +72,43 @@ module.exports=function anglebound({stack,wavelength_nm:w,polarization,range_deg
     wavelength_range_nm.every(Number.isFinite) && wavelength_range_nm[0]>0 &&
     wavelength_range_nm[0]<=w && wavelength_range_nm[1]>=w,
     'Expected a positive wavelength interval containing the sample wavelength')
+  if(method==="homogeneous"){
+    check(quantity==="R"&&stack.substrate_thickness_nm===undefined&&
+      wavelength_range_nm.every(x=>x===w)&&Array.isArray(scale_range)&&scale_range.length===2&&
+      scale_range.every(v=>v===1)&&layer_radius_nm===undefined&&
+      (d.length+1)*max_intervals<=1e6,'Homogeneous enclosure needs fixed film and R')
+    const indices=media.map(m=>indexAt(m,w))
+    check(indices[0][1]===0,'Transparent incident medium required')
+    const enclose=require('./reflectionturn.cjs')(indices,d,2*pi/w,polarization)
+    const at=angle=>indices[0][0]*Math.sin(angle*pi/180)
+    const intervals=[],cache=new Map()
+    let peak,leaves=1
+    function sample(angle_deg){
+      if(!cache.has(angle_deg)){
+        const r=solve({...stack,wavelength_nm:w,polarization,angle_deg})
+        if(!peak||r.R>peak.value)peak={angle_deg,value:r.R}
+        cache.set(angle_deg,r.R)
+      }
+      return cache.get(angle_deg)
+    }
+    function visit(a,b,depth){
+      const mid=(a+b)/2
+      const values=[sample(a),sample(b),sample(mid)]
+      const observed=Math.max(...values)
+      const [min,max]=enclose(at(a),at(b),"power")||[0,1]
+      check(min<=Math.min(...values)+1e-10&&max>=observed-1e-10,'Inconsistent reflection disk')
+      const status=observed>limit?'violation':max<limit-1e-10?'bounded':'unresolved'
+      if(status==='unresolved'&&depth<max_depth&&leaves<max_intervals&&a<mid&&mid<b){
+        leaves++
+        visit(a,mid,depth+1)
+        visit(mid,b,depth+1)
+      }else intervals.push({range_deg:[a,b],min,max,observed,status})
+    }
+    visit(...range_deg,0)
+    const unresolved=intervals.filter(row=>row.status==='unresolved').length
+    return {method,quantity,limit,range_deg,wavelength_nm:w,polarization,peak,intervals,
+      evaluations:cache.size,unresolved,status:peak.value>limit?'violation':unresolved?'unresolved':'bounded'}
+  }
   const panel=wavelength_range_nm[0]===wavelength_range_nm[1] ? null :
     spectralPanel(media,wavelength_range_nm)
   const n=media.map(spec=>{
