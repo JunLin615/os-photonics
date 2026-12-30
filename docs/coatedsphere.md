@@ -2594,3 +2594,32 @@ gave (?,+) at .001 rad and (?,?) at .01 rad. Material two stayed (−,−).
 在已有斜率和宽度的附加核对照中加入共同相位半宽即可。六次
 合成请求均保留原标定和原候选。宽度 0 至 .002 时首材料在
 .001 弧度首谱未决，.01 弧度两谱未决。第二材料仍同负。
+
+### Independent dose schedule / 独立曝光表
+
+For synchronous, balanced unit monitors with equal dark means per
+opposed pair, `line_gate_dose.analyze(basis=basis, frame=frame,
+label_alpha=.001, independent_schedule=True)` permits either the
+signal or pilot count matrices to be exchanged between two gates.
+Keep all other fields in physical order, including the externally
+known integer photons and pilot_photons. Only use this if each record
+covers all wavelengths and channels for its detector.
+
+Each four-arm sum of Poisson means is at least four times the exposure.
+One-sided simultaneous upper bounds can thus reject an assignment
+even without a dark-rate upper bound. Split the label risk between
+signal and pilot and use the remaining risk for force replay. The
+union bound requires the true order to survive and its own force
+interval to cover. No independence between these two checks is needed.
+A missing or falsely synchronized exposure table voids this inference.
+
+Run `python -I benchmarks/line_gate_dose.py <segments.jsonl`.
+[Registered synthetic checks](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8235819041)
+at total risk .005 retained a unique correct assignment and covered
+both forces in all 2560 cases. 924 were strict, 1636 unresolved.
+Zero lower exposure constraints retained all four permutations.
+
+两门信号与导频计数矩阵可分别换序，曝光表与物理门次序仍须由
+独立校准给定。利用四臂期望之和的下界分配标签风险，剩余风险
+用于力计算。合成 2560 组均唯一正确且全覆盖，924 严格、1636
+未决。曝光下限取零时四种分配均保留。表本身错位时保证失效。
