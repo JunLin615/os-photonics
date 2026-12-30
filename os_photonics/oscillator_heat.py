@@ -1,7 +1,7 @@
 """Two shared fractions of absorbed optical energy converted to local heat."""
 from fractions import Fraction
 from itertools import combinations
-from math import inf, isfinite, nextafter
+from math import inf, isfinite, nextafter, hypot, sqrt
 
 
 def _number(x):
@@ -75,6 +75,33 @@ def _trace(paths,goal,start):
             for w in sorted(points)]
 
 
+def _extremes(feasible,basis,paths,goal):
+    # Each fixed input gives a linear objective on the heat polygon.
+    # At a vertex the remaining optimization is a 2x2 Hermitian problem.
+    best = {}
+    for _,x,y in feasible:
+        p,s,d,r = [float(a*x+b*y) for a,b in basis]
+        mean = (p+s)/2
+        z = complex(d-mean,mean-r)
+        delta = (p-s)/2
+        radius = hypot(delta,abs(z))
+        for key,sign in (("min",-1),("max",1)):
+            value = mean+sign*radius
+            if key in best and sign*(best[key]["heat_W"]-value)>=0:
+                continue
+            if not radius:
+                u,v = 1.,0j
+            elif sign*delta>=0:
+                u,v = radius+sign*delta,sign*z.conjugate()
+            else:
+                u,v = sign*z,radius-sign*delta
+            scale = hypot(abs(u),abs(v))
+            state = [[c.real/scale,c.imag/scale] for c in (u,v)]
+            best[key] = dict(heat_W=value,jones=state,fractions=[float(x),float(y)],
+                             profile=_trace(paths,goal,(x,y)))
+    return best
+
+
 def bound(case):
     """Calibrate two energy fractions on a fixed, single-layer specimen."""
     from os_photonics import session
@@ -98,23 +125,27 @@ def bound(case):
     records = []
     evidence = []
     with session() as run:
-        for index,row in enumerate([*readings,target]):
-            power = _number(row["incident_W"])
-            if power<=0:
-                raise ValueError("positive normal incident power required")
-            if index<len(readings) and set(row)-{"wavelength_nm","incident_W","heat_W","saturated","jones"}:
-                raise ValueError("unrecognized heat observation field")
-            drive = dict(source=source,jones=row.get("jones",case["jones"]),integral=True,
+        def absorbed(jones,row,power):
+            drive = dict(source=source,jones=jones,integral=True,
                          oscillator_integrals=True,intervals=8)
             out = run(dict(stack,task="oblique",wavelength_nm=row["wavelength_nm"],
                            excitation=drive))["result"]["profile"]["layers"][0]
             if abs(out["partition_error"])>1e-10 or abs(out["volume_A"]-out["A"])>1e-9:
                 raise ValueError("unresolved power accounting")
             parts = [_number(v)*power for v in out["oscillator_A"]]
-            a,b = [sum((p for p,j in zip(parts,groups) if j==k),Fraction())
+            return [sum((p for p,j in zip(parts,groups) if j==k),Fraction())
                    for k in range(2)]
+
+        for index,row in enumerate([*readings,target]):
+            power = _number(row["incident_W"])
+            if power<=0:
+                raise ValueError("positive normal incident power required")
+            if index<len(readings) and set(row)-{"wavelength_nm","incident_W","heat_W","saturated","jones"}:
+                raise ValueError("unrecognized heat observation field")
+            jones = row.get("jones",case["jones"])
+            a,b = absorbed(jones,row,power)
             evidence.append(dict(wavelength_nm=row["wavelength_nm"],
-                                 absorption_W=[float(a),float(b)],jones=drive["jones"]))
+                                 absorption_W=[float(a),float(b)],jones=jones))
             if index==len(readings):
                 break
             if row.get("saturated") is not False:
@@ -124,6 +155,14 @@ def bound(case):
                 raise ValueError("reversed heat interval")
             records.append((_number(row["wavelength_nm"]),[(a,b,high),(-a,-b,-low)]))
 
+        scan = case.get("all_polarizations",False)
+        if type(scan) is not bool:
+            raise ValueError("expected boolean all_polarizations")
+        if scan:
+            t = sqrt(.5)
+            basis = [absorbed(state,target,power) for state in (
+                [[1,0],[0,0]],[[0,0],[1,0]],[[t,0],[t,0]],[[t,0],[0,t]])]
+
     goal = _number(target["wavelength_nm"])
     planes,paths = _reach(records,goal,rates)
     feasible = [(a*x+b*y,x,y) for x,y in _vertices(planes)]
@@ -131,6 +170,8 @@ def bound(case):
     if not feasible:
         return dict(status="incompatible",**context)
     lo,hi = min(feasible),max(feasible)
+    if scan:
+        context["polarization"] = _extremes(feasible,basis,paths,goal)
     return dict(status="bounded",**context,
                 profiles_at_limits=[_trace(paths,goal,row[1:]) for row in (lo,hi)],
                 heat_W=[_outward(lo[0],-1),_outward(hi[0],1)],

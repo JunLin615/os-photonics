@@ -351,3 +351,22 @@ for rows in ([s,s],[s,mix]):
 [0.8,0.6] 两个输入时得到 5.522–5.944 µW。全部同波长，
 因此结果不依赖波长斜率上界。把混合态错记为 s 会得到不相容报告。
 输入态本身的标定误差尚未包含在内。
+
+### Unknown target polarization / 目标偏振未知
+
+Set `all_polarizations=True` on the case. The original heat_W still
+refers to the stated Jones vector. The additional polarization.min and
+polarization.max give numerical extrema over all unit Jones vectors,
+with each endpoint's state, group fractions and feasible profile.
+At fixed state the heat is linear in the two fractions, so a vertex of
+the reachable polygon attains the extremum. At each vertex recover the
+Hermitian power form using p, s, (p+s)/√2 and (p+i s)/√2. Its extreme
+eigenvectors supply the Jones states. Incoherent mixtures at the same
+power give convex averages. The eigensolve uses floating point and
+does not enclose optical model or roundoff error.
+
+沿用上一节的 s 和混合态两次标定。目标 p 的上界为 5.944 µW，
+s 的上界不超过 4.068 µW。未知偏振时热功率为 3.824–5.984 µW。
+只检查 p、s 会错误确认 5.96 µW 上限。可用
+`bound(dict(case, readings=[s,mix], all_polarizations=True))["polarization"]`
+取出对应状态。安装测试直接以两个极值态重新求解完整膜内场。
