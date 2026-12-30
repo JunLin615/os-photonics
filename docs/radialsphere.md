@@ -2404,3 +2404,36 @@ energy bound covers it.
 能量下界后，用剩余能量约束未解析结构。联合接收计数时另计标定风险。
 合成十二例均覆盖并判号，增加分段数也增加总曝光。平坦对照碰巧覆盖，
 但单段响应 1 ± .5i x 与常数均值相同，两例平坦假设均漏掉解析力。
+
+### Joint detector counts / 探测器与接收端联合计数
+
+```sh
+python -I tests/slit_polar_bins.py
+python benchmarks/slit_polar_power.py --common
+python benchmarks/slit_polar_power.py --common --export | python -I -m os_photonics.slit_polar_counts
+```
+
+For a common kernel, provide `detector` in place of `response` to
+`slit_polar_counts.solve`. Use the calibration arguments above without
+angles and alpha. The reader budgets all frames together. Compare
+`shared` against `separate_detector` with the same receiver-axis
+propagation. The latter allows the common detector bound to act
+independently on each field. The former accumulates the signed force
+derivatives into one function of slit coordinate. Integrate this
+function over each bin before charging the bin disk. Bound the residual
+with its Lipschitz constant and the residual energy. Retain the product
+of response error with coefficient error and all quadratic force costs.
+This requires the same kernel for every angle and both polarizations.
+
+[Registered synthetic joint replay](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226338580)
+kept total segment exposure scale at 8e14, using 70 or 118 allocations
+per acquisition. At 8 and 32 bins the sampled full totals were
+8.7549–8.7564e15 and 8.7075–8.7090e15. Both methods covered all
+twelve cases. Shared widths were at most .3772 and .1045 of the
+separate widths. Shared propagation decided all twelve signs. Separate
+propagation missed the 32-bin uniform case at 142.077 nm.
+
+所有角度、双偏振共用同一响应时，可直接提供探测器标定计数。先合并带
+符号的力导数，再计入分段场误差及未解析能量，并保留响应与系数误差的
+乘积。固定分段总曝光标度，八、三十二段的置信区间宽度比最大为 .3772
+及 .1045。合成十二组均覆盖，共用响应判号 12/12，独立放宽为 11/12。

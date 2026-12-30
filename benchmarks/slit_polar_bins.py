@@ -3,12 +3,12 @@ from slit_polar import np,reference,request,solve,infer,nodes
 from os_photonics.slit_response_matrix import calibrate
 
 
-def synthetic(radius,g,angles,n,modes,order):
+def synthetic(radius,g,angles,n,modes,order,*,counter=1j):
     x,w = np.polynomial.legendre.leggauss(order)
     u = (2*np.arange(n)[:,None]+1+x)/n-1
     H = (1+.18*u)*np.exp(1j*(.11*u+.04*u*u+.015*np.sign(u-.25)))
     t = np.array(angles)[:,None,None]+.5*u
-    ref = reference(532,radius,g,order=modes,angles_deg=t.ravel())
+    ref = reference(532,radius,g,counter=counter,order=modes,angles_deg=t.ravel())
     y = ref["amplitude"].reshape(len(angles),n,order,2)
     c = w/(2*n)
     return ref["force"],np.einsum("iknc,kn,n->ic",y,H,c),H@c,sum(abs(H)**2@c)
