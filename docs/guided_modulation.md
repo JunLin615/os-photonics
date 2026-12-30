@@ -2528,3 +2528,28 @@ the original strip-mean model still refer to that different target.
 公共边缘只有一个温度，因此与任一分段常值近似的最大差至少是相邻跳变
 的一半。两频率下界分别超过 0.463、0.453 K，排除全域 0.01 K 目标。
 三档较大半径温区均合法，但六项回路检验皆未决。原条带均温结论保留。
+
+### Integrated layer loss / 层内耗散积分
+
+Set `integral=True` in `lateral_bound` to evaluate the real temperature
+derivative disks from electric loss. For forward and backward waves A,B
+at layer center, index n+iκ and vacuum phase thickness u, the absorbed
+flux in unit vacuum admittance is
+
+    2 n sinh(uκ)(|A|²+|B|²) + 4 κ sin(un) Re(A conjugate(B)).
+
+Divide by incident flux. This avoids subtracting two separately bounded
+interface fluxes. The complex phase strip still uses the earlier method.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227928803).
+Run `python -I tests/guided_residual.py` and
+`python examples/guided_continuous_lateral.py --integral`.
+Independent scattering derivatives check both enclosures. The 0.75 K
+tests remain unresolved with gain bounds 0.4172 and 0.4169 rounded up.
+At 1 K the gains are below 0.450 with errors bounded by 0.886 and
+0.867 K. Both 1.5 K tests also pass with gains below 0.523. The
+continuity obstruction to 0.01 K and original six misses remain.
+
+以层中心正反行波的电场耗散积分计算实温度导数界，复相位条带仍按原法。
+0.75 K 两项未决，1 K 与 1.5 K 各过两项，1 K 温差界为 0.886、0.867 K。
+保留原法六项未决及 0.01 K 的边缘下界失败。
