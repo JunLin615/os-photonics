@@ -80,3 +80,39 @@ def force(*, basis, ratios, bits=224):
         if not total.is_finite():
             raise ArithmeticError("unresolved ratio or force")
         return total
+
+
+def dark_ratios(*, counts, dark_counts, efficiency_error, alpha, equal_exposure,
+                independent_poisson, simultaneous, unsaturated, power_calibrated,
+                stable_dark, bits=224):
+    """Equal-duration shuttered repeats and independent relative arm errors.
+
+    Signal means scale with power by the same nominal factor per line,
+    times independent factors in [1-error, 1+error].
+    """
+    if (not counts or len(counts) != len(dark_counts)
+            or any(len(pair) != 2 or any(type(n) is not int or not 0 <= n <= 10**12
+                                         for n in pair) for data in (counts, dark_counts)
+                   for pair in data)
+            or type(bits) is not int or not 96 <= bits <= 512
+            or not all(x is True for x in (equal_exposure, independent_poisson, simultaneous,
+                                            unsaturated, power_calibrated, stable_dark))):
+        raise ValueError("require aligned light and dark exposures")
+    with ctx.workprec(bits):
+        err, risk = map(_real, (efficiency_error, alpha))
+        if not (0 < risk < 1 and 0 <= err < 1):
+            raise ValueError("invalid risk or efficiency error")
+        t = (8*len(counts)/risk).log()
+        gain = (1+err)/(1-err)
+
+        def mean(k):
+            # Poisson Chernoff cost >= (k-mu)^2 / (2 max(k,mu)).
+            return (k-(2*k*t).sqrt()).union(k+t+(2*k*t+t*t).sqrt()).nonnegative_part()
+
+        result = []
+        for light, dark in zip(counts, dark_counts):
+            a, b = [mean(k)-mean(d) for k, d in zip(light, dark)]
+            if not a > 0 or b < 0:
+                return dict(status="unresolved", ratios=[])
+            result.append(b.nonnegative_part()/a*gain.union(1/gain))
+        return dict(status="bounded", ratios=result)

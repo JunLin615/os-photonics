@@ -316,3 +316,40 @@ signs. Assuming z=i gives 96 incorrect high-count pairs out of 160.
 同转且各端口暗均值相等。四帧依次未决、反号、未决、同号。
 高计数档忽略相位会错判 96/160，联合反演仍有 28/160 未决。
 各帧风险单独分配，未验证真实相位传递、探测器校准或连续谱。
+
+### Shuttered power monitors and lag / 功率暗场与滞后
+
+Run `python -I benchmarks/line_dark.py > dark.jsonl` for the
+[registered synthetic study](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8231703660).
+Replay the first high-count joint observation using
+
+```sh
+sed -n '65p' dark.jsonl | python -c 'import json,sys; x=json.load(sys.stdin); print(json.dumps(dict(setup=x["setup"],frames=[x["frame"]])))' | python -I -m os_photonics.line_force
+```
+
+With dark_counts, supply simultaneous [forward, reverse] light readings
+and aligned equal-duration shuttered counts with stable background.
+Independent arm efficiencies relative to the common nominal scale per
+line lie within 1 ± efficiency_error. For L lines and power risk r,
+use t = log(8L/r). Each observed k has a Poisson mean interval from
+max(0,k−√(2kt)) to k+t+√(2kt+t²), by bounding the Chernoff cost below
+by (k−μ)²/(2 max(k,μ)) and taking a union over both tails of 4L counts.
+Subtract the shuttered intervals before division. If the forward lower
+bound reaches zero the ratio remains unresolved. Supply phase.timing
+instead of synchronous as in probe_counts. With unit_projection true,
+a known sine sign allows intersection with ±√(1−cos²) from the real strip.
+
+For 160 frames per level the joint model resolves 21 then 94, including
+62 opposite at high counts. The disk alone resolves 21 then 93.
+Increasing arm uncertainty from 1 to 10 ppm leaves 1 then 32 resolved.
+No resolved sign errors occurred. All 32 second-line phase holdouts
+per level remain unresolved under the joint model. Assuming synchronous
+zero-dark operation gives total force coverage in all 320 draws despite
+covering both power ratios in **zero** draws. Opposing background biases
+can cancel in the sum. Coverage here compares exported intervals to the
+synthetic truth and does not certify hardware or numerical pilot accuracy.
+
+每线两臂分别计数，另有等时、同暗均值的遮光帧，扣除暗区间后再按两臂
+独立效率界取比。相位导频延后 500 μs，漂移速率界 2 rad/s。高档联合判定
+同号 32、反号 62、未决 66，第二线移相的留出仍全未决。错设同步零暗时
+两线功率比联合覆盖 0/320，总力却全覆盖。此处只考察合成弱量符号。
