@@ -5,7 +5,7 @@ from passive_ports import run
 from os_photonics.port_exclusion import exclude
 
 
-def study():
+def study(compare_pairs=False):
     rng = np.random.Generator(np.random.PCG64(615))
     for row in run(include_case=True):
         x = row["inputs"].copy()
@@ -24,15 +24,33 @@ def study():
             if reverse:
                 truth[:, -1] *= -1
             for slope in (0., .4, 4.):
-                result = exclude(incident=x-.8*dx+ex, outgoing=truth-.8*dy+ey,
+                args = dict(incident=x-.8*dx+ex, outgoing=truth-.8*dy+ey,
                                  frequency_Hz=(193+f)*1e12, slope_per_Hz=slope*1e-12,
                                  modes=[(dx, dy)], input_radius=radii, output_radius=radii,
                                  margin=1e-10)
+                result = exclude(**args)
+                extra = {}
+                if compare_pairs:
+                    local = exclude(**args, local_pairs=True)
+                    assert local["witness"]["gap"] >= result["witness"]["gap"]
+                    maps = [np.outer(v, u.conj())/np.vdot(u, u).real
+                            for u, v in zip(x.T, truth.T)]
+                    for matrix, u, v in zip(maps, x.T, truth.T):
+                        assert np.linalg.norm(matrix, 2) <= 1 and np.linalg.norm(matrix@u-v) < 1e-10
+                    required = max(np.linalg.norm(a-b, 2)/df for a, b, df
+                                   in zip(maps, maps[1:], np.diff(f)))
+                    feasible = required <= slope
+                    assert not (feasible and local["status"] == "excluded")
+                    extra = dict(local_status=local["status"], rank_one_per_THz=required,
+                                 rank_one_witness=bool(feasible), local_gap=local["witness"]["gap"])
                 w = result["witness"]
                 yield dict(n=row["n"], i=row["i"], slope_per_THz=slope, reverse=reverse,
-                           status=result["status"], gap=w["gap"], anchor_Hz=w["anchor_Hz"])
+                           status=result["status"], gap=w["gap"], anchor_Hz=w["anchor_Hz"], **extra)
 
 
 if __name__ == "__main__":
-    for record in study():
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--pairs", action="store_true")
+    for record in study(parser.parse_args().pairs):
         print(json.dumps(record, allow_nan=False))
