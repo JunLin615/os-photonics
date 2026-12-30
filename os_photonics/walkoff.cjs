@@ -196,6 +196,7 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit,shiftRange,sens
   const all=[...stack.layers,{n:stack.substrate_n,thickness_nm:d},...stack.back_layers]
   // Integrate Re(E H*) on a finite interval. Off-diagonal terms
   // use the symmetric admittance factor for power-normalized waves.
+  const plans=new Map()
   function flux(rows,norm,slopes){
     const n=rows.length,width=slit[1]-slit[0],center=slit[0]/2+slit[1]/2
     const dk=16/n/w
@@ -203,12 +204,16 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit,shiftRange,sens
     let sum=0,curvature=0
     const samples=shiftRange?Array(129).fill(0):null
     const step=shiftRange?(shiftRange[1]-shiftRange[0])/128:0
+    const fast=!adj&&n>=128
+    if(fast&&!plans.has(n))plans.set(n,require('./slitlags.cjs')(n))
+    const lag=fast?plans.get(n)(rows):null
     for(let d=0;d<n;d++){
       const phase=d*dk*center,z=d*dk*width/2
       const scale=(z?Math.sin(z)/z:1)/norm*dk*width/(2*Math.PI)
       const co=scale*Math.cos(phase),si=scale*Math.sin(phase)
       let x=0,y=0
-      for(let i=d;i<n;i++){
+      if(lag){x=lag[0][d];y=lag[1][d]}
+      else for(let i=d;i<n;i++){
         const [a,b,p]=rows[i],[c,e,q]=rows[i-d]
         const factor=d?p/q+q/p:1
         const re=factor*(a*c+b*e),im=factor*(b*c-a*e)

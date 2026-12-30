@@ -1031,3 +1031,20 @@ transfer consistency. It does not authenticate the file.
 独立读取同一合成搜索输出，输入转移量闭区间和可选接收层。省略层号时仅覆盖
 报告列出的接收层。例中 22 层满足限值，30 层超过限值。若允许额外 20 pW
 代价误差，30 层也只能给出未决。未知厚度范围或未覆盖接收层不可外推。
+
+### Finite slit correlation / 狭缝能流相关
+
+For at least 128 angular nodes, the forward slit integral without
+adjoint derivatives now uses a zero-padded linear cross correlation.
+With angular amplitudes a and square-root admittance p, transform
+a/p and a p. Inverse transforming twice the real part of the first
+transform times the conjugate of the second combines both directed
+flux products. Halve the zero lag. Pad to at least 2N−1 points to
+prevent circular overlap. The padding operates on the lag sum only.
+It leaves the physical angular samples and slit sinc weights unchanged.
+The plan reuses scratch arrays within one solve. Derivative requests
+retain the direct pair sum for the affected channel. The independent
+test compares every complex lag at 128, 137 and 256 points.
+
+补零仅用于线性相关，角度网格、传播相位和狭缝积分权重均保持原定义。
+零频差项只计一次。加速不消除采样误差，仍需检查角度加密结果。
