@@ -54,3 +54,38 @@ assert infer(**args,readings=[dict(readings[0],saturated=True)])["status"]=="unr
 assert infer(**args,readings=[dict(readings[0],rise_K=[1.,2.])])["status"]=="inconsistent"
 print("Thermal calibration",missing,end["specimen_W"],both["specimen_W"],
       both["mount_W"],both["unassigned_W"],[low,trace[2],high])
+
+
+# An affine sensor with unknown gain. The three readings share the
+# same uncertain zero at a given timestamp. Simulate actual 5 µW shots.
+from os_photonics.calorimetry import substitution
+import json
+import subprocess
+import sys
+
+def volts(rise):
+    value = .5+2*rise
+    return [value-2e-6,value+2e-6]
+
+heater = 5e-6
+raw = [dict(source="synthetic common baseline",time_s=t,saturated=False,
+            specimen_V=volts(a),mount_V=volts(b),baseline_V=[.4998,.5002],
+            illuminated_V=volts(h))
+       for t,a,b,h in zip(times[1:3],history(heater,0.),history(0.,heater),trace)]
+request = dict(**args,heater_W=heater,readings=raw)
+shared = substitution(**request)
+process = subprocess.check_output([sys.executable,"-m","os_photonics.calorimetry"],
+                                  input=json.dumps(request),text=True)
+assert json.loads(process)==json.loads(json.dumps(shared))
+for key,truth in [("specimen_W",specimen),("mount_W",mount)]:
+    lo,hi = shared[key]
+    assert 0<lo<truth<hi and hi-lo<3e-8
+# Exact equal substitution at either site. The baseline coefficient
+# vanishes on x+y=heater. Calibrations swap across observations.
+test = [dict(time_s=t,source="synthetic branch check",saturated=False,
+             baseline_V=[-.125,.125],specimen_V=[a,a],mount_V=[b,b],
+             illuminated_V=[1.5-1e-13,1.5+1e-13]) for t,a,b in [(1,1.,2.),(2,2.,1.)]]
+boundary = substitution(source="synthetic",missing_W=[0,2],heater_W=1,readings=test)
+assert len(boundary["regions"])==2
+assert max(abs(v-.5) for v in boundary["specimen_W"])<1e-12
+print("Shared baseline W",shared["specimen_W"],shared["mount_W"])
