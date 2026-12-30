@@ -6,7 +6,7 @@ from os_photonics.thermal_modes import _matrix
 from os_photonics.source_separator import separate
 
 
-def audit(pair, weights, axis, n, source, centers, deposited, obs, bands, limit):
+def audit(pair, weights, axis, n, source, centers, deposited, obs, bands, limit, valid):
     p = np.asarray(deposited)
     active = p > 0
     total = np.sum(source["power_W"], dtype=float)
