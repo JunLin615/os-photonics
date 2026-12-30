@@ -1405,3 +1405,43 @@ all three 10¹³ radii fell by only about 21%, short of 25%.
 独立误差另计余项。分母可能过零时沿用原逐通道界。新留出六例均覆盖，
 投影半径缩小约 70–84%，四例渐变球均判负，均匀球包含真值。旧数据
 事后复算低档两例判负，原 0/2 保留，高档三例半径降幅均未达 25%。
+
+### Finite mask cells / 分段常值掩模
+
+```sh
+python -I tests/slit_masks.py
+python benchmarks/slit_masks.py
+python benchmarks/slit_masks.py --export | python -I -m os_photonics.slit_moments
+```
+
+Supply `masks.edges` covering [−1,1] in strictly increasing order,
+`masks.error` with two absolute complex field tolerances and optionally
+`masks.lipschitz` bounding the variation of W per unit x. Use
+`slit_masks.cells(**masks, modulus_cap=...)` to generate the two field
+settings per cell. These are the exact means of x and x². The unmasked
+frame still uses unit transmission. Bound actual pointwise mask deviations
+from each prescribed constant, including phase and interface errors.
+
+On a cell of width h the maximum mask averaging error is ≤ L h/2
+for mask Lipschitz constant L. Multiply the worst such bound and each
+fabrication tolerance separately by the integrated modulus cap.
+If W has known Lipschitz constant K, the averaging defect also equals
+a cell covariance times the cell mass. Half the mean product of pairwise
+differences gives a bound L K h³/24 per cell, including mass h/2.
+Use the tighter discretization bound before adding fabrication errors
+and propagating both through throughput normalization.
+
+[Registered simulation](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224505703)
+used 16 and 64 equal cells and 1e−5 tolerances. The polynomial phase
+φ and linear amplitude give K ≤ 0.94 (|β| + (1+|β|) max |φ′|) < 0.6.
+Doubling cell quadrature from 8 to 16 changed integrals by < 1.2e−16.
+Both bounds covered all six continuous moment pairs and projections.
+With K=0.6 graded sign passed 0/2 at 16 and 2/2 at 64, without K 0/4.
+Both homogeneous controls included true force under both assumptions.
+Ignoring the cells missed the first moment in all six trials.
+
+输入分区边界和两组复振幅容差。零阶掩模保持全透，另两组取各区间
+内 x、x² 的平均值。制造误差与离散误差分别传递。若已知复响应变化率
+上限，可用协方差收紧离散项。六例均覆盖。给定变化率上限 0.6 时，
+16 格渐变球判负 0/2，64 格 2/2，缺少该上限时 0/4。忽略离散误差
+会使六例一阶矩均失去覆盖。
