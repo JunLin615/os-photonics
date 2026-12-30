@@ -140,6 +140,8 @@ def solve(*, pilot, receiver, alpha, matched, drift, modulus_cap=None, center=No
         if receiver["stationary"] is not True or receiver["independent_poisson"] is not True:
             raise ValueError("require stationary independent Poisson frames")
         # Replace a weighted projection per block by individual channel disks.
+        if "end" in axes:
+            allocation += 4
         allocation += 4+2*(len(study["readings"])-(len(groups) if center is not None else 1))
         risk = alpha/allocation
         read,diagnostics = calibrate(axes,risk,study["source"])

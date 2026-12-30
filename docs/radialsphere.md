@@ -2030,3 +2030,46 @@ do not estimate the probability of improvement.
 二分混合权重以最小化较大者，对偶值仅检验该近似问题。预估预算相同，
 实际总计数相差小于万分之一。六组均覆盖，两组渐变球两项均改进，联合
 设计均排除零附加误差族，原 1e−4 未排除。两组均匀球均含真力。
+
+### Bracket drifting quadratures / 正交响应随时间漂移
+
+```sh
+python -I tests/slit_bracket.py
+python benchmarks/slit_joint_exposure.py --bracket
+```
+
+For `slit_moments` or the nested `slit_counter` receiver, supply
+`axes={real, imag, end: {real, imag}, curvature}`. At times 0 and 1
+take the two known fields 1 and i at the same instrument state per
+endpoint. Add normalized `time` in [0,1] to every coherent mask, center
+and receiver frame. Keep independent incident monitors separate.
+Require stability **within** each four-step frame. Supply a deterministic
+upper bound on the spectral norm of the second derivative of the real
+2×2 response with respect to normalized time. Endpoint data alone
+cannot establish this bound.
+
+Linear interpolation adds operator error at most curvature × t(1−t)/2.
+The midpoint minimum singular value minus half the endpoint separation
+guards the entire interval. Uncertain inversion returns unresolved.
+For shared propagation, each of four column defects enters through a
+time-dependent inverse. Accumulate its direct and conjugate coefficients
+separately across frames before taking their absolute values. Charge
+curvature and inverse remainders independently. Two extra calibrations
+consume four risk allocations.
+
+[Six synthetic acquisitions](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225761650)
+covered moments, both projections, power, incident ratios and both
+uniform forces. All four graded fixed upper bounds were negative.
+Shared versus independent fixed radii were 0.543–0.544 for the linear
+phase and 0.815–0.816 for the curved phase. Ignoring drift happened
+to cover this fixed projection in all six, which does not validate the
+assumption. Strict exclusion only succeeded for the first linear-phase
+graded case (1.108e−7), with −7.411e−7 for the second and −2.725e−5,
+−2.639e−5 for both curved cases. Independent propagation gave 0/4.
+No case excluded 1e−4.
+
+两端各以同一状态测量 1 和 i，掩模、中心及接收帧标明归一化时间。四步
+帧内要求稳定，另给响应矩阵二阶导数谱范数上界。按时间插值，分别保留
+四个共用列误差的直接及共轭系数。六组合成样本均覆盖，四组渐变球固定
+方向均条件判负。忽略漂移碰巧覆盖固定投影，不能外推。严格模型只排除
+首例线性相位渐变球，曲相位两例均失败，原 1e−4 均未排除。
