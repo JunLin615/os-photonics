@@ -106,3 +106,42 @@ for the two remaining swaps. Both depths and both mirror options agree.
 读数后，逐项仍全部相容。基本误差档共同判定排除全部六个交换，
 十倍误差档只排除四个，另两个确有共同解。两档深度和两种镜射设定
 结论相同，不能由逐项通过推断共同相位。
+
+## Shared calibration across steps / 多次相移共用标定
+
+Run `python -m os_photonics --python-example jones_steps | python -m os_photonics.jones_steps`
+or use `os_photonics.jones_steps.solve(**case)`. Require the same z mirror,
+axial rotation and equal orthogonal illumination assumptions as above.
+Each distinct quantity now requires values, errors and observations.
+Each observation is [quarter turns, reading, absolute error]. Integer
+steps 0 through 3 add exact multiples of π/2 to the same unknown phase.
+The calibration is fixed across steps. Use one sign convention throughout.
+
+Write y=M+qB where q is the shifted sine for an even channel. For odd
+force use shifted cosine and M=0. Compare every lower bound on M with
+every upper bound to obtain constraints p(φ)B≥d. Calibration supplies
+finite bounds L≤B≤U. Require max(pL,pU)≥d, including p=0. For every
+other constraint qB≥e, if p>0 and q<0 then e p−d q≤0. These tests
+are sufficient for the scalar B. Each conditional inequality is a union
+of affine tests in sine and cosine, so the same rational charts apply.
+The returned phase witness need not determine unique coefficients.
+
+要求与上文相同的镜射与旋转对称性。每个量在各帧共用同一套标定，
+observations 每行为相移四分之一周期数、读数、绝对误差。以共同
+未知相位为起点，步数为 0 至 3 的整数。先消去共同均值再消去幅度，
+相位见证不表示标定唯一。
+
+Run `python -I tests/jones_steps.py` and `python benchmarks/jones_steps.py`
+for the [two-frame check](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8233490220).
+Adding a quarter-cycle exposure rejects all six first-frame torque
+swaps at both error levels. Swapping both torque frames still permits
+two cases at tenfold error. At unit errors and depth 16 the original
+0.37 rad exposures remain unresolved for all three materials. Depth
+32 finds witnesses for all originals. The separate-calibration control
+reaches the same depth-32 decisions on these cases. The installed test
+gives a counterexample with sine fixed to 4/5 and torque readings 1089
+and 911 requiring an amplitude above the calibrated maximum of 110.
+
+加一次四分之一周期曝光后，两档误差均排除全部六个首帧交换。
+两个转矩帧同时交换时，十倍误差下仍有两个共同解。基本误差档
+深度 16 时 0.37 rad 三项原始数据未决，深度 32 才全部取得见证。
