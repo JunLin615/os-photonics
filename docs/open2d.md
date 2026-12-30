@@ -436,3 +436,49 @@ PML 至 12 格，TE 和 TM 散射变化分别为 +0.03880 和 −0.00365 nm。�
 1e−10，两者变化均小于 2e−8 nm。若改用 1.1+0.01i 的低反差圆，4 × 4 TM 的 ΔF
 从 0.0204 降至 0.0128，但 S 从 −3.63% 变为 −3.68%。应逐项判断，不能由某一网格
 上的低误差推断单调收敛。
+
+## Supported finite strip / 介质基底上的有限条纹
+
+Run `python benchmarks/open_plate.py` after installation. Adding a real
+substrate_n ≥ background_n switches to a dielectric half space. Specify
+gap_nm ≥ 0 as an integer number of grid spacings from the last row's
+outer face to z=0. Incidence is from z<0, angle from +z toward +x,
+strictly within ±90°. Plane waves and rectangular cells only. The substrate
+continues into the side and lower PML. No curved boundary averaging,
+beam input, or external heat mapping in this branch.
+
+For lattice pitch h, set ξ=k h sin θ in the host. In each medium use
+sin²(ζ/2)=(n k₀ h/2)²−sin²(ξ/2). The background is a discrete incident
+plus reflected wave above and a transmitted wave below, phase referenced
+to the interface at the center of the x span. For TE use scalar Ey, for
+TM scalar Hy. Normalize the incident scalar to one. At the half-grid
+interface the normal flux matches and the two adjacent samples extrapolate
+to equal means. Thus Y=s tan(ζ/2) where s=1 for TE and (n_host/n)² for
+TM. r=(Y₁−Y₂)/(Y₁+Y₂), t=(1+r)cos(ζ₁/2)/cos(ζ₂/2). background reports
+these scalar coefficients and phase increments in radians per cell.
+
+Contrast currents use only departures from this bare interface. TM uses
+harmonic inverse-permittivity faces, including the contact face and the
+flux contour. Report flux_scattering_nm from net scattered bond flux,
+absorption_nm from material loss and extinction_nm from work against the
+background. No homogeneous angular transform applies here. These widths
+use the host k normalization, with continuum irradiance interpretation
+as resolution increases. PML reflections can change all three while
+leaving the discrete balance accurate.
+
+Synthetic touching strip, 532 nm, 25°, 60 × 20 nm, three equal stripes
+of n=1.3, 1.45+0.02i, 1.3 on glass n=1.5. Entries are scattering and
+absorption widths in nm. Compare [Sommerfeld integral](substrate2d.md)
+with the square TM rule.
+
+| Wave | Pitch nm | Difference stencil | Integral equation |
+|---|---:|---|---|
+| TE | 20 | 0.24417, 0.18040 | 0.24378, 0.17996 |
+| TE | 10 | 0.24110, 0.18001 | 0.24124, 0.17987 |
+| TM | 20 | 0.14094, 0.14755 | 0.12751, 0.12555 |
+| TM | 10 | 0.13306, 0.13632 | 0.12782, 0.12843 |
+
+固定 PML 厚 200 nm、留白 100 nm。另在 20 nm 网格分别增加吸收边界厚度
+和留白。TM 细网格吸收宽度仍相差约 0.00789 nm。5 nm 网格的两种偏振在
+默认 500 次迭代内均未达标，不能据此推断连续极限。空基底的散射与吸收应
+为零。条纹与基底相隔 30 nm 时再核对镜面对称入射。以上均为合成算例。

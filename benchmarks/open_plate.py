@@ -1,0 +1,45 @@
+"""Two independent discretizations of a synthetic supported finite strip."""
+from os_photonics import session
+
+def case(n, pol, gap=0):
+    row = [i for i in [1.3,[1.45,.02],1.3] for _ in range(n)]
+    return dict(indices=[row]*n, pitch_nm=20/n, substrate_n=1.5, angle_deg=25,
+                wavelength_nm=532, polarization=pol, gap_nm=gap)
+
+with session() as run:
+    def lattice(n, pol, gap=0, pml=10, pad=5, **changes):
+        q = dict(case(n,pol,gap),task="open2d",pml_cells=pml*n,padding_cells=pad*n)
+        q.update(changes)
+        result = run(q)["result"]
+        assert result["status"] == "converged", result
+        assert abs(result["background"]["balance_error"]) < 1e-12
+        assert abs(result["flux_balance_error_nm"]) < 1e-7
+        return result["flux_scattering_nm"], result["absorption_nm"]
+
+    def integral(n, pol, gap=0):
+        q = dict(case(n,pol,gap),task="substrate2d")
+        if pol == "TM":
+            q["tm_cell"] = "square"
+        ref = run(q)["result"]
+        assert ref["status"] == "computed"
+        return ref["scattering_nm"], ref["absorption_nm"]
+
+    for pol in ("TE","TM"):
+        differences = []
+        for n in [1,2]:
+            fd,vi = lattice(n,pol),integral(n,pol)
+            differences.append(max(abs(a-b) for a,b in zip(fd,vi)))
+            print("Supported strip",pol,20/n,fd,vi)
+        assert differences[1] < differences[0]
+        assert differences[1] < (.0002 if pol=="TE" else .009)
+        wide = lattice(1,pol,pml=15)
+        padded = lattice(1,pol,pad=9)
+        print("Boundary checks",pol,lattice(1,pol),wide,padded)
+        bare = lattice(1,pol,indices=[[1,1,1]])
+        assert bare == (0,0)
+        # 30 nm air gap at 10 nm resolution. Reverse the angle on this
+        # mirror-symmetric sample and check the scalar powers.
+        plus = lattice(2,pol,30)
+        minus = lattice(2,pol,30,angle_deg=-25)
+        print("Separated strip",pol,plus,integral(2,pol,30))
+        assert max(abs(a-b) for a,b in zip(plus,minus)) < 1e-6
