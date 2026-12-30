@@ -146,6 +146,44 @@ def challenge(run, report):
                 peak_W=[ranking['lower'],ranking['upper']],possible_layers=possible)
 
 
+def redistribute_error(run, report):
+    """Conserve the missing tick from the worst isolated decrement."""
+    challenge = report["challenge"]
+    step = challenge["worst_step"]
+    plate = report["device"]
+    layers = plate["layers"]
+    donor, amount = step["layer"], -step["delta_nm"]
+    if amount<=0:
+        return dict(status="no_decrement")
+    source = layers[donor]
+    steps = [dict(**step,partner=dict(layer=i,delta_nm=amount))
+             for i,l in enumerate(layers) if i!=donor and l["n"]==source["n"]
+             and l["material_id"]==source["material_id"]
+             and l["thickness_nm"]+amount<=l["bounds_nm"][1]]
+    if not steps:
+        return dict(status="no_recipient")
+    worst = challenge["original"]
+    points = [(worst["angle_deg"],worst["signal_nm"])]
+    row, = costs(run,plate,points,128,False,steps)
+    values,errors = row["step_cost_W"],row["step_error_W"]
+    envelope = rank_segments(row["baseline"],values,errors)
+    checks = []
+    for index in (min(range(len(values)),key=values.__getitem__),
+                  max(range(len(values)),key=values.__getitem__)):
+        recipient = steps[index]["partner"]["layer"]
+        changed = [dict(l) for l in layers]
+        changed[donor]["thickness_nm"] -= amount
+        changed[recipient]["thickness_nm"] += amount
+        assert sum(l["thickness_nm"] for l in layers)==sum(l["thickness_nm"] for l in changed)
+        direct, = costs(run,dict(plate,layers=changed),points,128,False)
+        assert abs(direct["baseline"]-values[index])<1e-17
+        checks.append(dict(recipient=recipient,**direct))
+    return dict(status="sampled" if row["sampled"] and all(c["sampled"] for c in checks)
+                else "unresolved",donor=donor,amount_nm=amount,checks=checks,
+                nominal_W=row["baseline"],isolated_W=challenge["worst"]["baseline"],
+                steps=steps,cost_W=values,error_W=errors,continuous_peak_W=envelope)
+
+
 def restart(run, previous):
     """Compare a large linearized jump to conservative moves from one checkpoint."""
     device = previous["device"]
@@ -189,6 +227,9 @@ if __name__ == "__main__":
         report['exchange'] = exchange(run,report)
         report["challenge"] = challenge(run,report["exchange"])
         result = report["restart"] = restart(run,report["exchange"])
+        paired = result["redistribution"] = redistribute_error(run,result)
+        print(json.dumps(dict(redistribution={k:v for k,v in paired.items()
+                                               if k not in ("steps","cost_W","error_W")})))
         print(json.dumps(dict(restart=dict(
             points_nW={key:[r["baseline"]*1e9 for r in result[key]]
                        for key in ("training","revisited","stress")},

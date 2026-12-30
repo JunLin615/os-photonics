@@ -937,3 +937,20 @@ the layers with a different material restores the dependence on f.
 同材质等量反向变化时，先合并复数项再计算上界。两层直接相邻时，移动虚拟
 分界面不改变透射。夹有其他材料时，单谱线示例用六段得到约 0.476497–0.476522
 的最小值范围，仍只针对角谱离散模型。
+
+#### Keeping the missing tick on the plate / 余料分配
+
+In the slit_search.py output see restart.redistribution. At the training
+condition with greatest nominal leakage cost, start from the isolated
+worst decrement. Restore the same amount on each other feasible front
+layer of identical material in turn. A common transfer acts on both
+polarizations and both wavelengths. Rank the finite endpoints by pump
+watts minus one tenth of signal watts. At both extreme recipients rebuild
+the stack and repeat the field integration. Also report the outer peak
+range along the paths to these recipients and all other tested endpoints.
+The candidate set holds the donor fixed. No inference about independent
+deposition errors, multiple simultaneous transfers or other conditions.
+
+以最不利的单层减薄为起点，把同量材料分别转到同材质且满足厚度限制的其他层。
+只固定一个供料层，保持材料总量和膜层顺序，另对两个极端接收层直接重算。
+输出中的功率单位是 W，正代价表示泵浦泄漏超出信号功率的十分之一。
