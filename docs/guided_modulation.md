@@ -1032,3 +1032,51 @@ These synthetic layer parameters are illustrative.
 按上方命令复算。在千分之一功率的合成例中，与 128 点艾里时域计算相比，
 按 1% 加 1e−9 的复振幅预算，两个侧带各 6/6 通过。将膜系冻结在各点均温
 仅计支承位移时各为 0/6。空间加密、256 时刻与双层导数对照通过。
+
+### Separate drive multipliers / 区分驱动系数
+
+Use `os_photonics.guided_inverse.separate_sidebands(source=..., rows=...)`
+for two unknown complex multipliers of prescribed support and thermal
+AC profiles. Keep the DC fields and the relative optical phase calibration
+fixed. Supply each row's `sign` ("positive" or "negative"), complex
+`observed`, `support` and `coating` amplitudes and an absolute disk radius
+for each with suffix `_error`. Use coefficients from the corresponding
+sign in `guided_coating`. Pass the original optical amplitudes. The solver
+conjugates all entries of a negative row to obtain a complex linear
+system y=A x in the same unknowns. Power alone cannot supply these data.
+
+With observation and matrix radii e and D, use the SVD left inverse B
+and center c=B y. A feasible x must satisfy componentwise
+
+    |x−c| ≤ |B(y−Ac)| + |B|(e + D|c|) + G |x−c|
+    G = |I−BA| + |B|D
+
+Invert I−G when the spectral radius is below 1−1e−12. Return `center`
+and `radius` in support, coating order. A singular value ratio ≤1e−12
+or a failed contraction leaves the result unresolved. A failed necessary
+row residual check reports incompatible. Bounded disks are conditional
+outer limits. They neither prove joint feasibility nor characterize
+arbitrary fields. Roundoff is outside the uncertainty model.
+
+[Plan](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225118646).
+Run `python -I tests/guided_inverse.py` and `python examples/guided_inverse.py`.
+Use the six preceding drives, independently sampled nonlinear Airy signals,
+constant synthetic indices at 633 and 532 nm, absolute field error 1e−7
+and coefficient radii 0.5% plus 2e−9. The injected multipliers are
+0.87 exp(0.21i) and 1.08 exp(−0.17i). One positive sideband is rank
+deficient. Both signs at 633 nm meet both radius targets of 0.05 in
+6/6 cases, both positive signs across wavelengths in 0/6, and all four
+in 6/6. Every bounded case contains the injected multipliers. These are
+synthetic field amplitudes, with no experimental phase reference.
+
+固定直流场、空间分布与相对光学相位标定，求支承和温度交流驱动的两个
+复系数。每行给出包络符号、复观测量及对应的支承、膜层复系数，并分别
+给出绝对误差圆盘半径。负侧带传原始光学复振幅，由程序将整行共轭。
+功率数据不足以恢复这些量。按上式求条件外包，返回顺序为支承、膜层。
+秩不足或误差映射不收缩时未决，必要残差条件不满足时不相容。
+有界不保证存在联合可行解，未计舍入误差。
+
+按上述命令复算同一组六频点。合成复振幅预算 1e−7，系数预算 0.5%
+加 2e−9。单侧单波长秩不足。两项半径均不超过 0.05 的次数为 633 nm
+双侧 6/6、双波长正侧 0/6、四项联合 6/6。所有有界结果均覆盖注入值。
+未接入实测相位参考。
