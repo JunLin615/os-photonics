@@ -141,6 +141,20 @@ can also describe other models, datasets or scripts from a checkout.
 部分独立 Python 模块采用各自的输入格式。用 --python-guide 列出已收录模块，
 用 --python-example 生成对应命令的标准输入。示例均为合成数据。
 
+Use the installed examples to check [pupil rotation](docs/sector_pupil.md)
+or [pixel shifts](docs/pupil_shift.md), [analyzer counts and shared
+Stokes state](docs/res2.md), or [complex receiver calibration](docs/radialsphere.md).
+
+```sh
+for name in sector_pupil pupil_shift analyzer_counts analyzer_state complex_gain
+do
+    python -m os_photonics --python-example "$name" | python -m "os_photonics.$name"
+done
+```
+
+上述合成案例可从安装包直接复算。analyzer_counts 的两行留出各自
+满足要求却不能共用标定，预期返回 holdout_mismatch。
+
 For a finite 3D scatterer, see the [mesh comparison](docs/cubewave.md)
 and [polarization response export](docs/cubereceiver.md). The latter
 includes a standalone Python reader for fixed receiver settings.
@@ -570,6 +584,10 @@ throughput while the high-index witness still agrees.
 低折射率层厚度的两种偏差分别导致激发泄漏或信号通量不合格。
 
 ## Optional Physics exchange / 可选热学联算
+
+Run `python examples/film_loads.py` with both packages for
+[paired heat and force](docs/film_loads.md) from partial coherence.
+共同相干度受吸热窗口约束时，力矩极值异号仍可能无法取零。
 
 Before converting optical loss to heat, check time and depth coverage.
 Both commands below run on the Photonics installation alone.

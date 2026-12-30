@@ -8,7 +8,38 @@ def _records():
     def reading(incident,co,cross):
         return dict(incident_W=[incident]*2,co_W=[.9*incident*(co+.05*cross)]*2,
                     cross_W=[.9*incident*(cross+.05*co)]*2)
+    def counts(split,t,c,**model):
+        return dict(split=split,T=[t,t],C=[c,c],saturated=False,**model)
+    def pilot(value):
+        return dict(reading=[value,value],gain=[1,1],offset=[0,0])
+    left,right = [dict(u=u,v=[-.04,.04]) for u in ([.62,.70],[.70,.78])]
     return {
+        "complex_gain": ("compare","radialsphere",dict(
+            source="synthetic receiver",gain_center=[1,0],gain_error=.01,
+            readings=[dict(split=split,predicted=[0,1],observed=[0,value],error=.002)
+                      for split,value in (("fit",1),("holdout",1.001))])),
+        "analyzer_counts": ("compare","res2",dict(
+            source="synthetic complementary counts",gain_ratio=[.8,1.2],dark_T=[0,0],dark_C=[0,0],
+            readings=[counts("fit",100,100,share=[.4,.6]),
+                      counts("holdout",80,100,share=[.5,.5]),
+                      counts("holdout",120,100,share=[.5,.5])])),
+        "analyzer_state": ("compare","res2",dict(
+            source="synthetic stationary beam",full_T=[180,240],full_C=[180,240],
+            dark_T=[0,10],dark_C=[0,10],
+            readings=[counts("fit",150,50,analyzer_quv=[1,0,0]),
+                      counts("fit",50,150,analyzer_quv=[-1,0,0]),
+                      counts("holdout",100,100,analyzer_quv=[0,1,0])])),
+        "sector_pupil": ("bounds","sector_pupil",dict(
+            source="synthetic sectors",target_nm=532,pilot_nm=600,
+            rotation_deg=[-20,20],chromatic_error=.01,
+            rings=[dict(angle_deg=45,target=[dict(end_deg=180,incident_W=.5,T=.005),
+                                           dict(end_deg=360,incident_W=.5,T=.085)],
+                        pilot=[dict(pilot(1),end_deg=180),dict(pilot(.7),end_deg=360)])])),
+        "pupil_shift": ("bounds","pupil_shift",dict(
+            source="synthetic sine pupil",target_nm=532,pilot_nm=600,
+            shift_u=[-.003,.003],shift_v=[-.001,.001],chromatic_error=0,
+            target=[dict(left,incident_W=.5,T=.005),dict(right,incident_W=.5,T=.085)],
+            pilot=[dict(left,**pilot(1)),dict(right,**pilot(.7))])),
         "pupil_limits": ("bounds","voxfocus",dict(
             source="synthetic two-angle split pupil",shared_radial_mask=True,
             max_lost_fraction=.5,pilot_interval=[.45,.55],
