@@ -179,3 +179,68 @@ instrument performance.
 绝对差上估计为 0.721 pm。在生成时仅给探测光程附加 2 pm，复算差值
 区间为 [1.362,2.749] pm，整体超出 1 pm 容差。以上没有实测或检出概率
 结论。
+
+## A drifting common phase zero / 共用零位漂移
+
+In the patch_joint request, optionally add references, a dictionary of
+additional named probe requests. Give each a prior_m valid without
+the pump model, for example [0,0] for an exact cold reference.
+These exposures share the probe half of alpha equally with the
+science groups and never enter the pump training set. Without drift
+each group keeps its independent zero prior.
+
+```python
+drift = dict(clock="synthetic", times_s=dict(cold=0, control=1, perturbed=2),
+             max_rate_turns_s=1e-7, shared_zero=True, max_pairs=64)
+```
+
+Add drift to assert that all groups use the same wavelength and
+a common unwrapped phase zero on one clock. Provide an exact time in
+seconds for each group. Simultaneous groups have the same zero. Keep
+the path and zero constant during each group's phase steps. For
+adjacent times require |zⱼ−zᵢ| ≤ max_rate_turns_s × |tⱼ−tᵢ|.
+A change of readout convention, clock ambiguity or an unbounded jump
+invalidates this assumption. Use shared_zero=False for unverified
+registration. This leaves the requested comparison unresolved.
+
+The single-group solver reports combined_turns for d/λ+z. Subtract
+each prior path interval in turns to obtain a union of possible
+zeros, intersecting with the given zero_turns. In time order, expand
+each surviving union by the allowed drift and intersect with the
+next union. Repeat backwards. A prefix and suffix with the same
+central zero can be joined, so no continuous interpolation grid
+is needed. Subtract each surviving zero interval from each measured
+phase interval and clip back to the original path prior. max_pairs
+limits this product per group. The original probe reconstructions
+remain in probes. The projected groups in drift.groups determine
+the comparisons. Different marginal extrema may require different
+zero histories.
+
+Run `python examples/patch_drift.py` in the same environment.
+Use the [post-hoc stress test](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8223603937)
+on the 488 nm example with an additional cold reference and all
+initial zero limits widened to ±10⁻⁵ turns. Synthetic zero offsets
+are zero throughout. The two probe groups compare separately to the
+same pump prediction.
+
+| Drift limit / 漂移界 (turn/s) | Control difference / 对照差 (pm) | Added 2 pm / 干扰差 (pm) |
+|---|---:|---:|
+| Independent / 独立 | [−6.908, 7.001] | [−4.918, 9.029] |
+| 10⁻⁷ | [−1.311, 1.404] | [0.615, 3.495] |
+| 10⁻⁶ | [−1.881, 1.973] | [−0.524, 4.634] |
+
+At 10⁻⁷ turn/s the perturbed path excludes equality. All six 1 pm
+tolerance checks remain unresolved. The finite count reference has
+phase uncertainty even with a known cold path. These bounds give
+no evidence for a physical clock's stability.
+
+在联合请求中加入独立命名的 references，用先验给定参考光程，
+例如冷态已知为零。探测端风险由所有参考组和工作组平分。可选 drift
+要求同一波长、同一未折返相位零位与时钟，并指定各组时刻和每秒
+最大漂移周数。组内相位步期间仍按静止处理，组间按相邻时差扩张
+零位区间并与下一组求交，再逆序回传。按保留下来的零位重新投影
+光程，保留不连续的多解。逐组极值未必对应同一漂移轨迹。
+
+把既有 488 nm 合成例的各组初始零位放宽至 ±10⁻⁵ 周。每秒漂移
+不超过 10⁻⁷ 周时，干扰组可排除零差，但仍不能确定绝对差是否超过
+1 pm。表中六项容差检查均未决。已知冷光程也不能消除参考计数误差。

@@ -122,7 +122,8 @@ def solve(*, source, kind, wavelength_nm, prior_m, zero_turns, frames, alpha, ma
     status = "incompatible" if not common else "bounded"
     if regions == [list(prior_m)] and start < end:
         status = "unresolved"
-    return dict(report, status=status, regions_m=regions)
+    return dict(report, status=status, regions_m=regions,
+                combined_turns=[_interval(a, b) for a, b in common])
 
 
 if __name__ == "__main__":
