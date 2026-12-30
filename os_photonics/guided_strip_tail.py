@@ -77,11 +77,13 @@ def strip_tail(*, thermal, length_m, frequency_Hz, modes, power_W, E_Pa, nu,
 
 
 def lateral_bound(*, thermal, length_m, frequency_Hz, modes, power_W, mechanics, pump,
-                  incident_W, peak_W, bath_K, radius_K, phases, pump_strip):
+                  incident_W, peak_W, bath_K, radius_K, phases, pump_strip, continuous=None):
     """Test local periodic feedback in the strip-mean model with untruncated diffusion.
 
     The temperature center uses 'modes' lateral orders and the supplied
     Fourier powers. The path diagnostic only applies to fixed sources.
+    continuous with modes, subdivisions and phases replaces strip-mean
+    thermal feedback by local feedback at every x, retaining layer means.
     """
     import numpy as np
     from .guided_feedback import pump_jacobian
@@ -105,6 +107,20 @@ def lateral_bound(*, thermal, length_m, frequency_Hz, modes, power_W, mechanics,
     center, width = bath_K+t[0].real, 2*abs(t[1:]).sum(axis=0)+radius_K
     interval = [float((center-width).min()), float((center+width).max())]
     info = dict(tube_K=interval, spatial_K=tails["cycle_K"], fixed_path_tail_m=tails["cycle_m"])
+    if continuous is not None:
+        if set(continuous) != {"modes", "subdivisions", "phases"}:
+            raise ValueError("supply lateral modes, subdivisions and phases")
+        variation = strip_variation(thermal=thermal, length_m=length_m, frequency_Hz=frequency_Hz,
+                                    power_W=q, mean_modes=modes, mechanics=mechanics, bath_K=bath_K,
+                                    **continuous)
+        # A continuous temperature has a single value at each edge.
+        # Its distance to at least one adjacent constant is >= half the jump.
+        samples = np.fft.irfft(t, n=phases, axis=0, norm="forward")
+        lower = float(abs(np.diff(samples, axis=1)).max(initial=0.)/2)
+        info.update(spatial_K=float(variation["max_deviation_K"][1]),
+                    continuity_floor_K=lower)
+        if lower > radius_K:
+            return dict(info, status="excluded_radius")
     if interval[0] < pump["valid_K"][0] or interval[1] > pump["valid_K"][1]:
         return dict(info, status="unresolved_range")
     rows = []
@@ -120,7 +136,7 @@ def lateral_bound(*, thermal, length_m, frequency_Hz, modes, power_W, mechanics,
     def full(key):
         return float(strips*(top @ np.max([v[key] for v in rows], axis=0)))
     gain, temporal = full("row_sum_W_K"), full("power_error_W")
-    residual = temporal+tails["cycle_K"]
+    residual = temporal+info["spatial_K"]
     if not np.isfinite([gain, residual]).all():
         return dict(info, status="unresolved_disk")
     ok = gain < 1 and residual <= (1-gain)*radius_K
