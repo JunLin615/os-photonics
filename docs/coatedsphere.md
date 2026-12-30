@@ -746,3 +746,40 @@ each. No resolved sign error occurred.
 探测器顺序不动，交换光路，限制两次总功率比乘积偏离一的程度。未知
 10 ppm 偏差下，精确交换八对高档判定 99/160。若交换后乘积偏差为
 20 ppm 却未计入，力覆盖 121/160，计入后覆盖全部但仅判定 34/160。
+
+### Variable reference brightness / 参考光亮度变化
+
+For exact per-pair interchange with a possibly different brightness
+factor in each pair, replace reciprocity_error by exact_exchange=true
+and method="paired". Supply matching lengths in the four count arrays.
+Intersect gains from individual pairs, allocating the reference risk
+equally across pairs and both directions.
+
+Alternatively set method="weighted" and provide brightness, a list of
+predetermined positive swapped/original factors, plus brightness_error
+bounding relative deviations. These factors must apply to both arms
+and all lines in each pair. Weight each swapped count by the reciprocal
+nominal factor and normalize all weights by a common constant so none
+exceed one. Exact exchange then makes the weighted optical sums equal
+at the nominal factors. For relative error e<1 each pair's weighted
+ratio lies between 1−e and 1/(1−e), as does their positive mixture.
+Use the contrast inversion with weighted net counts and squared weights
+in the variance. The Poisson means for all 8nL raw observations have
+individual upper-tail risk r/(320nL) for n pairs and L lines. This
+reserves the same tenth of the reference budget r/4 for variance.
+
+Run `python -I benchmarks/line_brightness.py` for the
+[registered brightness challenge](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8232460512).
+
+A 200 ppm split variation alternates with a 50% brightness change.
+Despite exact pairwise interchange the aggregate reciprocity control
+is incompatible in all 640 cases. For correlated and anticorrelated
+brightness the paired method resolves 67 and 64 of 160 high frames.
+Known brightness resolves 104 and 101. A 10 ppm factor uncertainty
+reduces both to 32. Low settings resolve 32 each under the valid
+models, with no sign errors or coverage misses at either level.
+
+分光比交替变化 200 ppm、交换后亮度交替变化 50%，即使每对精确交换，
+误用汇总互易也会使 640 项全不相容。逐对反演高档判定 67 和 64/160，
+已知亮度后加权判定 104 和 101，亮度误差界 10 ppm 时又各降至 32。
+权重须事先给定，未处理由同一计数估计权重引入的相关性。
