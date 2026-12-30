@@ -208,3 +208,27 @@ def slit_floor(device, donor, recipient, amount_nm, *, lines=None, grid_toleranc
                 segments=sorted(leaves,key=lambda v:v["range_nm"]),
                 device=device,donor=donor,recipient=recipient,amount_nm=amount_nm,
                 lines=lines,tolerance=tolerance,max_segments=max_segments)
+
+
+def crossing_interval(start, stop, error):
+    """Enclose all zeroes along a negative-to-positive continuous segment."""
+    if not (isfinite(start) and isfinite(stop) and start<0<stop):
+        raise ValueError("expected negative and positive endpoint costs")
+    if error is None:
+        return [0.,1.]
+    if not isfinite(error) or error<0:
+        raise ValueError("expected nonnegative finite chord allowance")
+    # Normalize before evaluating the two quadratic envelopes. Each
+    # has precisely one root in (0,1) by the endpoint signs and degree.
+    scale = max(-start,stop,error)
+    a,b,e = start/scale,stop/scale,error/scale
+    def root(sign):
+        l,r = 0.,1.
+        for _ in range(48):
+            x = (l+r)*.5
+            if (1-x)*a+x*b+sign*4*e*x*(1-x)>0:
+                r = x
+            else:
+                l = x
+        return l,r
+    return [root(1)[0],root(-1)[1]]

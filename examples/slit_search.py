@@ -3,7 +3,7 @@ import json
 import sys
 
 from os_photonics import session
-from os_photonics.redistribute import minimax, rank_segments
+from os_photonics.redistribute import minimax, rank_segments, crossing_interval
 
 
 def costs(run, plate, points, samples, gradient, steps=None):
@@ -178,10 +178,27 @@ def redistribute_error(run, report):
         direct, = costs(run,dict(plate,layers=changed),points,128,False)
         assert abs(direct["baseline"]-values[index])<1e-17
         checks.append(dict(recipient=recipient,**direct))
-    return dict(status="sampled" if row["sampled"] and all(c["sampled"] for c in checks)
+    crossing = None
+    j = max(range(len(values)),key=values.__getitem__)
+    if row["baseline"]<0<values[j]:
+        recipient = steps[j]["partner"]["layer"]
+        lo,hi = crossing_interval(row["baseline"],values[j],errors[j])
+        middle = (lo+hi)/2
+        tests = []
+        for f in (lo/2,middle,(1+hi)/2):
+            changed = [dict(l) for l in layers]
+            changed[donor]["thickness_nm"] -= amount*f
+            changed[recipient]["thickness_nm"] += amount*f
+            direct, = costs(run,dict(plate,layers=changed),points,128,False)
+            tests.append(dict(amount_nm=f*amount,cost_W=direct["baseline"],
+                              sampled=direct["sampled"]))
+        assert tests[0]["cost_W"]<0<tests[-1]["cost_W"]
+        crossing = dict(recipient=recipient,range_nm=[amount*lo,amount*hi],tests=tests)
+    points_ok = crossing is None or all(t["sampled"] for t in crossing["tests"])
+    return dict(status="sampled" if points_ok and row["sampled"] and all(c["sampled"] for c in checks)
                 else "unresolved",donor=donor,amount_nm=amount,checks=checks,
                 nominal_W=row["baseline"],isolated_W=challenge["worst"]["baseline"],
-                steps=steps,cost_W=values,error_W=errors,continuous_peak_W=envelope)
+                steps=steps,cost_W=values,error_W=errors,continuous_peak_W=envelope,crossing=crossing)
 
 
 def restart(run, previous):
