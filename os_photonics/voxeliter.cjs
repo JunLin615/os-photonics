@@ -326,7 +326,7 @@ module.exports = input=>voxeliter(input)
 module.exports.focus = (input,drive)=>voxeliter(input,drive)
 module.exports.quadrature = quadrature
 function voxeliter({
-  wavelength_nm,pitch_nm,cells,origin_nm,sphere,interaction='pairs',background_n=1,
+  wavelength_nm,pitch_nm,cells,origin_nm,sphere,counter,force_irradiance_W_m2:I,interaction='pairs',background_n=1,
   direction=[0,0,1],polarization=[1,0,0],polar_nodes=12,azimuth_nodes=24,fields=false,
   rtol=1e-10,balance_rtol=1e-7,max_iterations=80,restart=12,max_cells=256
 },drive) {
@@ -370,6 +370,18 @@ function voxeliter({
     'Expected 2 to 96 polar and 3 to 192 azimuthal nodes')
   check(typeof fields==='boolean','Expected boolean fields')
   const unit = incident(direction,polarization)
+  const force=I!==undefined
+  if(force||counter!==undefined){
+    check(!drive&&background_n===1&&Number.isFinite(I)&&I>0&&cells.length<=512,
+      'Plane-wave momentum requires positive irradiance, vacuum and <=512 sites')
+    if(counter!==undefined)check(Array.isArray(counter?.amplitude)&&counter.amplitude.length===2&&
+      counter.amplitude.every(Number.isFinite)&&Object.keys(counter).length===1,
+      'Specify the complex counter amplitude at the origin')
+  }
+  function waves(r){
+    const t=k*dot(direction,r)
+    return [phasor(t),counter?mul(counter.amplitude,phasor(-t)):[0,0]]
+  }
   const count = cells.length
   const budget = {cells:count,unknowns:3*count,max_cells,max_iterations,restart,rtol,balance_rtol,
     pairs_per_matvec:count*(count-1)/2,basis_bytes:48*count*(restart+1)}
@@ -395,7 +407,8 @@ function voxeliter({
     const f = 3*fill/(4*pi*abs2(denom))
     const alpha = scale(mul(contrast,conj(denom)),f)
     const loss = 3*eps[1]*f*volume
-    const E = drive?drive(r):unit.map(v => mul(v,phasor(k*dot(direction,r))))
+    const phase=drive?null:add(...waves(r))
+    const E=drive?drive(r):unit.map(v=>mul(v,phase))
     E.forEach((z,j) => rhs.set(z,6*i+2*j))
     return {r,ijk,alpha,loss,E,point,fill,internal:geometry?divide([3,0],denom):null,eps}
   })
@@ -443,7 +456,7 @@ function voxeliter({
     Object.assign(geometry,{integrated_absorption_nm2:integrated,
       integration_error_nm2:integrated-absorption_nm2,cell_l1_error_nm2})
   }
-  const far_field = []
+  const far_field = [],angularFirst=[0,0,0]
   let scattering_nm2 = 0
   for (const {mu,weight} of quadrature(polar_nodes)) {
     const s = Math.sqrt(1-mu*mu)
@@ -460,6 +473,7 @@ function voxeliter({
       const differential_nm2_sr = norm2(F_nm)
       const weight_sr = weight*2*pi/azimuth_nodes
       scattering_nm2 += differential_nm2_sr*weight_sr
+      if(force)for(let l=0;l<3;l++)angularFirst[l]+=u[l]*weight_sr*differential_nm2_sr
       if (fields) far_field.push({direction:u,F_nm,differential_nm2_sr,weight_sr})
     }
   }
@@ -469,6 +483,20 @@ function voxeliter({
   if (Math.abs(balance_error_nm2)>balance_rtol*power_scale) summary.status = 'power_unresolved'
   const result = {...summary,polar_nodes,azimuth_nodes,moments,extinction_nm2,absorption_nm2,
     scattering_nm2,balance_error_nm2}
+  if(force&&result.status==='converged'){
+    const ext=[0,0]
+    for(const {center_nm,moment_nm3} of moments){
+      const z=unit.reduce((s,v,j)=>add(s,mul(conj(v),moment_nm3[j])),[0,0])
+      waves(center_nm).forEach((v,j)=>ext[j]+=4*pi*k*mul(conj(v),z)[1])
+    }
+    const exact=require('./dipoleMoment.cjs')(moments,k)
+    const factor=I*1e-18/299792458
+    const force_N=direction.map((x,j)=>factor*((ext[0]-ext[1])*x-exact[j]))
+    const change=factor*Math.hypot(...exact.map((x,j)=>x-angularFirst[j]))
+    check([...force_N,...ext,change].every(Number.isFinite),'Unresolved momentum')
+    result.momentum={force_N,longitudinal_N:dot(direction,force_N),extinction_by_wave_nm2:ext,
+      scattered_first_nm2:exact,angular_first_nm2:angularFirst,recoil_grid_change_N:change}
+  }
   if (fields) result.far_field = far_field
   return result
 }

@@ -60,3 +60,21 @@ near(grid.balance_error_nm2/exact.extinction_nm2,0,1e-9)
 for (const key of ['extinction_nm2','scattering_nm2','absorption_nm2']) {
   near(grid[key]/exact[key],1,0.01)
 }
+
+{
+  const q={wavelength_nm:532,force_irradiance_W_m2:1000,counter:{amplitude:[0,1]},
+    sphere:{radius_nm:150,diameter_cells:3,n:[1.5,.01]}}
+  const a=iterate(q)
+  const b=iterate({...q,counter:{amplitude:[0,-1]}})
+  const c=iterate({...q,counter:{amplitude:[-1,0]},sphere:{...q.sphere,center_nm:[0,0,532/8]}})
+  const m=a.momentum
+  check(m.longitudinal_N<0&&m.recoil_grid_change_N<1e-31)
+  near(m.longitudinal_N,-b.momentum.longitudinal_N,1e-29)
+  near(m.longitudinal_N,c.momentum.longitudinal_N,1e-29)
+  near(a.absorption_nm2,b.absorption_nm2,1e-7)
+  near(m.extinction_by_wave_nm2.reduce((x,y)=>x+y),a.extinction_nm2,1e-8)
+  const one=iterate({wavelength_nm:532,pitch_nm:20,cells:[{ijk:[0,0,0],n:[1.5,.01]}],
+    force_irradiance_W_m2:1000})
+  near(one.momentum.longitudinal_N,one.extinction_nm2*1e-15/299792458,1e-34)
+  check(!iterate({...q,max_iterations:0}).momentum)
+}
