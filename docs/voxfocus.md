@@ -238,3 +238,37 @@ distinct from a [moving phase mirror](modeexposure.md).
 接收焦点按已知直线轨迹运动，散射体和入射场固定。矩形快门内先求瞬时
 模式功率再作时间积分。采样间运动未知、时间覆盖不足或超出方向对预算
 时不返回能量。仅用于准静态合成算例，未包含硬件标定与时钟偏差。
+
+## Vacuum momentum / 真空动量
+
+Set `momentum=True` in Python. Up to 256 candidate cells, counting the
+bounding cube for a sphere. The Cartesian vector force_N in momentum
+uses the incident interference first moment minus the scattered first
+moment, each in watts, divided by c. Positive force is momentum retained
+by the object. This is a total force, with no assignment to local cells.
+
+The interference term uses the discrete incident pupil. Integrate
+the dipole recoil over the entire sphere analytically. For a pair of
+moment_nm3 vectors p,q write n along rₚ−r_q and t=k|rₚ−r_q|. Put
+D=p·q*, X=n·p, Y=n·q*, A=j₂(t)/t with spherical Bessel functions.
+Add the imaginary part of
+
+    8π k⁴ { [(j₁−A)D + j₃ X Y] n − A(p Y + q* X) }
+
+once per pair. This follows by integrating the transverse projector
+times direction and exp(−it n·u) over outgoing u. Only first and third
+angular harmonics survive. Single dipoles give zero. Multiply by
+power_W/λ². Compare angular_first_W from the sampled output, and check
+recoil_grid_change_N. That difference cannot test incident sampling,
+the dipole approximation or surface geometry.
+
+Run `python benchmarks/focused_sphere.py`. To reproduce a sphere at
++700 nm relative to focus set focus_nm to [0,0,−700] for a sphere at
+zero. At diameter 5, radial illumination gives −1.890 fN versus
+−1.900 fN by [multipoles](miefocus.md). At −700 nm, azimuthal
+illumination gives +0.3543 versus +0.3671 fN. The latter discrepancy
+is about 3.5% despite close agreement of the two recoil integrations.
+
+焦点坐标和相对球心位移符号相反。连续远场反冲积分与离散角积分
+吻合，只能检查给定偶极矩的辐射积分。与独立多极解的差异还包括
+入射投影、体素极化和空间边界误差。

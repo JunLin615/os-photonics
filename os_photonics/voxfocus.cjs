@@ -13,10 +13,47 @@ function accumulate(v,u,angle,scale) {
   }
 }
 const positive=x=>Number.isFinite(x)&&x>0
+// Exact first angular moment of the point-dipole far field.
+// Diagonal terms are even. Pair terms use the odd l=1,3 harmonics.
+function firstMoment(moments,k) {
+  const out=[0,0,0]
+  const imag=([x,y],[a,b])=>y*a-x*b
+  const project=(p,u)=>[0,1].map(i=>dot(u,p.map(z=>z[i])))
+  for(let i=0;i<moments.length;i++)for(let j=0;j<i;j++){
+    const r=moments[i].center_nm.map((x,l)=>x-moments[j].center_nm[l])
+    const d=Math.hypot(...r),t=k*d
+    if(!d)continue
+    const n=r.map(x=>x/d),p=moments[i].moment_nm3,q=moments[j].moment_nm3
+    const x=project(p,n),y=project(q,n)
+    let j1,A,j3
+    if(t<.5){
+      function series(l,start){
+        let sum=start,v=start
+        for(let m=1;m<=7;m++){
+          v*=-t*t/(2*m*(2*l+2*m+1))
+          sum+=v
+        }
+        return sum
+      }
+      j1=series(1,t/3)
+      A=series(2,t/15)
+      j3=series(3,t**3/105)
+    }else{
+      const j0=Math.sin(t)/t
+      j1=(j0-Math.cos(t))/t
+      A=(3*j1/t-j0)/t
+      j3=5*A-j1
+    }
+    const along=(j1-A)*p.reduce((v,z,l)=>v+imag(z,q[l]),0)+j3*imag(x,y)
+    for(let l=0;l<3;l++)out[l]+=along*n[l]-A*(imag(p[l],y)+imag(x,q[l]))
+  }
+  return out.map(v=>4*tau*k**4*v)
+}
+
 module.exports=input=>voxfocus(input)
 module.exports.solution=input=>voxfocus(input,true)
 function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,
-  basis='x',charge=0,radial=6,azimuth=16,fields=false,matched=false,receiver},raw=false) {
+  basis='x',charge=0,radial=6,azimuth=16,fields=false,matched=false,momentum=false,receiver},raw=false) {
   const {wavelength_nm:w,background_n:n=1}=device
   if (!(typeof source==='string'&&source.trim()&&positive(power_W)&&positive(w)&&positive(n)&&
     positive(na)&&na<=n&&['x','y','radial','azimuthal'].includes(basis)&&
@@ -80,11 +117,14 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,
   }
   const cellBound=device.cells?.length??(device.sphere?.diameter_cells??1)**3
   if((points.length+(probe?.points.length??0))*cellBound>1e7) throw Error('Reduce angular or voxel grid')
+  if(typeof momentum!=='boolean'||(momentum&&(n!==1||cellBound>256)))
+    throw Error("momentum requires vacuum and at most 256 candidate sites")
   const out=voxel.focus({...device,fields:false},drive)
   if(!out.moments) return raw?{out}:out
   const {moments,extinction_nm2,absorption_nm2,scattering_nm2,balance_error_nm2,...rest}=out
   const fraction=power_W/(lambda*lambda)
   const angular=[],power={cone:0,outer:0,back:0}
+  const removed=[0,0,0],angularFirst=[0,0,0]
   let scatter=0
   for(const {u,A,weight_sr,name} of points) {
     const sum=unit()
@@ -95,6 +135,14 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,
     const watts=power_W*weight_sr*intensity(field)
     power[name]+=watts
     scatter+=fraction*weight_sr*intensity(F)
+    if(momentum){
+      const work=A.reduce((v,[x,y],j)=>v+x*F[j][1]-y*F[j][0],0)
+      const ds=fraction*weight_sr*intensity(F)
+      for(let l=0;l<3;l++){
+        removed[l]+=u[l]*work*2*power_W*weight_sr/lambda
+        angularFirst[l]+=u[l]*ds
+      }
+    }
     if(fields) angular.push({direction:u,incident:A,outgoing:field,weight_sr,watts})
   }
   const absorbed_W=absorption_nm2*fraction,scattered_W=scattering_nm2*fraction
@@ -107,6 +155,14 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,
     source_balance_error_W:balance_error_nm2*fraction,scattering_grid_change_W:scatter-scattered_W,
     cells:moments.map(({ijk,center_nm,absorption_nm2,exciting,moment_nm3})=>({ijk,center_nm,
       power_W:absorption_nm2*fraction,...(fields?{exciting,moment_nm3}:{})})),...(fields?{angular}:{})}
+  if(momentum){
+    const exact=firstMoment(moments,k).map(x=>x*fraction)
+    const force_N=removed.map((x,l)=>(x-exact[l])/299792458)
+    const change=Math.hypot(...exact.map((x,l)=>x-angularFirst[l]))/299792458
+    if(!force_N.every(Number.isFinite)||!Number.isFinite(change))throw Error("unresolved force")
+    result.momentum={force_N,extinction_first_W:removed,scattering_first_W:exact,
+      angular_first_W:angularFirst,recoil_grid_change_N:change}
+  }
   if(matched){
     const forward=[0,0],reverse=[0,0]
     const scale=k*k/lambda
