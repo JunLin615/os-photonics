@@ -1,6 +1,6 @@
 """Paired winding Gram checks with unequal point counts and signed weights."""
 import numpy as np
-from os_photonics.sideband_forms import forms
+from os_photonics.sideband_forms import forms, roll_floor
 from os_photonics.cylindrical_recoil import winding_increment
 
 rng = np.random.default_rng(917)
@@ -27,3 +27,14 @@ for w in (np.array([.5, .3, .2]), np.array([-1, 2, .7])):
 for invalid in ([], [(r, forward[:-1], reverse)], [(r*1j, forward, reverse)]):
     with np.testing.assert_raises(ValueError):
         forms(sources=invalid, **args)
+
+# Two coherent attenuations per axis, exact minimum on axis 1.
+t = np.array([1., 3., 2., 4.])
+power = np.array([3., 2., 1., 2.])[:, None, None]*np.outer(t, t)
+for spread in (0, .25, 1, None):
+    floor = roll_floor(power, np.pi-.1, .3, spread=spread, pieces=7, iterations=4)
+    exact = (2-(1 if spread is None else spread))**2
+    np.testing.assert_allclose([floor["lower_W"], floor["upper_W"]], exact, atol=1e-12)
+for invalid in (-1, 1.01, np.nan):
+    with np.testing.assert_raises(ValueError):
+        roll_floor(power, 0., 1., spread=invalid, pieces=1, iterations=1)

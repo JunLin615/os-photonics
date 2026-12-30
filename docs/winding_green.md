@@ -2017,3 +2017,49 @@ stay below 2.89e−34 W. The power matrix eigenvalues span approximately
 13 种组合与直接求和的差均小于漂移阈值的百万分之一。功率差
 小于 2.89e−34 W，功率矩阵特征值约为 −3.03e−33 至 2.05e−17 W，
 未裁去微小负值。
+
+### Minimum power with uneven roll weights / 旋转权重不均时的最小功率
+
+Call `roll_floor(a[:, 3], center_rad, half_width_rad, spread=.5,
+pieces=64, iterations=48)` in the same module with genuine power
+forms for two successive groups of the same even size. Weights are
+nonnegative and sum to one. Either group can carry any fraction.
+Each weight within a group differs from that group's mean by at
+most spread times the mean. None removes this extra constraint.
+
+For each phase piece use conditional gradient descent at the midpoint
+with a line search on the quadratic. Linear minimization puts all mass
+on one axis with high weights on its cheaper half. For spread=None
+put all mass at a cheapest site. For any candidate w and weights v,
+positive semidefinite power gives
+
+    vᵀQv ≥ vᵀ(2Qw − 1 wᵀQw).
+
+Minimize each entry in parentheses over the phase piece. Apply the
+linear minimizer again to obtain a lower bound independent of descent
+convergence. Direct evaluation at w gives an upper bound. The function
+returns weights for the best upper bound. Floating-point inversions are
+reported in inversion_W and the displayed lower bound is capped by
+the attained value. This does not cover all rounding errors.
+
+两轴各有相同偶数个角。轴间可自由分配总权，轴内偏离均值
+不超过均值乘 spread，取 None 时只要求非负且总和为一。每片
+中心用条件梯度法寻找低功率候选，利用正半定性给出上述切平面。
+对括号内逐项求相位最小值，再将权重集中在代价较低的轴及角。
+下界不依赖优化收敛。返回上界对应的权重。浮点上下倒置量记录在
+inversion_W 中，下界显示值限于可达值，未包全部舍入误差。
+
+[Registered comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8238236543).
+Run `python benchmarks/jones_floor.py`. For π ± 0.4 rad, the minimum
+possible lower endpoint remains 6.089% above the reference even with
+50% spread. This alone exceeds the 5% criterion. At 100% spread the
+minimum is about 4.303% high. With free weights the fine 64-piece
+comparison brackets the minimum between 98.336% and 98.352% of
+reference. These last two cases remain unresolved as joint designs.
+All 24 combinations at spread up to 50% are excluded. The largest
+numerical bound inversion is below 9.63e−35 W.
+
+在 π ± 0.4 rad 窗内，偏离均值上限 50% 时最低侧带下端仍高出
+参考 6.089%。上限不超过 50% 的 24 项全排除。放宽至 100% 时
+高出约 4.303%，自由权重高阶 64 片约为参考的 98.336% 至
+98.352%。后两档未证联合达标。最大数值倒置低于 9.63e−35 W。

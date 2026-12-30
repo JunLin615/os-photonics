@@ -56,3 +56,67 @@ def forms(*, sources, wavelength_nm, irradiance_W_m2, direction, winding, nodes,
     if not np.isfinite(result).all():
         raise ArithmeticError("nonfinite radiation forms")
     return np.array(result)
+
+
+def _minimum_rule(cost, spread):
+    """Linear minimizer for two axes with equal, even roll counts."""
+    if spread is None:
+        w = np.zeros_like(cost)
+        w[np.argmin(cost)] = 1.
+        return w
+    groups = cost.reshape(2, -1)
+    n = groups.shape[1]
+    w = np.full_like(groups, (1-spread)/n)
+    np.put_along_axis(w, groups.argsort(axis=1)[:, :n//2], (1+spread)/n, axis=1)
+    w[np.argmax((w*groups).sum(axis=1))] = 0.
+    return w.ravel()
+
+
+def roll_floor(power, center_rad, half_width_rad, *, spread, pieces, iterations):
+    """Bracket minimum sideband W over phase and nonnegative unit-sum weights.
+
+    Use forms(...)[:, 3] with equal even roll counts on two successive axes.
+    Either axis total may range from zero to one. Within each axis, bound
+    deviations from mean roll weight by spread times that mean (0 to 1).
+    None allows the whole simplex. Requires genuine positive semidefinite
+    power forms for every phase. No rounding allowance is included.
+    """
+    from .green_jones import phase_bounds
+    q = np.asarray(power, float)
+    if (q.ndim != 3 or q.shape[0] != 4 or q.shape[1] != q.shape[2] or not q.size
+            or q.shape[1] % 4 or not np.isfinite(q).all()
+            or not np.array_equal(q, q.swapaxes(-1, -2))
+            or type(iterations) is not int or iterations < 0
+            or type(pieces) is not int or pieces < 1
+            or not np.isfinite(center_rad) or not 0 <= half_width_rad < np.inf
+            or (spread is not None and not 0 <= spread <= 1)):
+        raise ValueError("expected four symmetric power forms, phase arc and valid roll settings")
+    width = half_width_rad/pieces
+    best, floor = np.inf, np.inf
+    for j in range(pieces):
+        center = center_rad+(2*j+1-pieces)*width
+        matrix = phase_bounds(q, center, 0.)[0]
+        w = np.full(len(matrix), 1/len(matrix))
+        for _ in range(iterations):
+            slope = matrix@w
+            d = _minimum_rule(slope, spread)-w
+            decrease = -d@slope
+            if decrease <= 0:
+                break
+            curvature = d@matrix@d
+            w = w+d*(decrease/curvature if curvature > decrease else 1.)
+        # At every phase and every feasible v, P(v) >= 2 v'Qw - w'Qw.
+        # Use sum(v)=1 to distribute the constant before minimizing on the arc.
+        field = q@w
+        power_at_w = field@w
+        cost = phase_bounds(2*field-power_at_w[:, None], center, width)[0]
+        floor = min(floor, float(cost@_minimum_rule(cost, spread)))
+        value = float(phase_bounds(power_at_w, center, width)[0])
+        if value < best:
+            best, witness = value, w
+    # Report tiny order inversions explicitly. This is no enclosure of roundoff.
+    if not np.isfinite([best, floor]).all():
+        raise ArithmeticError("nonfinite power limits")
+    raw = max(0., floor)
+    return dict(lower_W=min(raw, best), upper_W=best, weights=witness.tolist(),
+                inversion_W=max(0., raw-best))
