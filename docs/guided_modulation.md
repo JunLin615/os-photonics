@@ -1657,3 +1657,45 @@ The original failed path comparisons stand.
 重建再相减。没有密度峰值先验，所得仅是相容分布示例。按上述命令核对
 独立积分与映射。12²×16 两种尺寸共同可分辨的五个合量中，最大差异
 3.20e−12 m。4²×16 仅一个合量差异可分辨。保留过去的光程失败记录。
+
+### Bounds from nodal actions alone / 仅凭节点作用的范围
+
+`guided_envelope.load_bounds` accepts real rows of response coefficients
+in m/W for specified lateral cosine pairs, a conforming mesh and known
+nonnegative nodal powers. It bounds each linear response over arbitrary
+nonnegative power measures, including atoms on edges or vertices.
+This supports a fixed probe and a known pressure per watt. Bounding
+each quadrature separately gives a box whose corners need not be
+attainable. Pass a combined response row to preserve cancellations
+between pressure and temperature channels.
+
+Subdivide each face into a regular triangular lattice of order N.
+Any power measure can be moved to these sites with barycentric weights
+inside each small triangle, preserving all original linear tests. For
+a real response row with coefficients c and wavevectors k, the Hessian
+norm is bounded by Σ |c| |k|² via the cosine product identity. For
+maximum original face diameter D, the barycentric mean squared distance
+is at most D²/(3N²). Taylor's theorem therefore adds a per-watt margin
+of Σ |c| |k|² D²/(6N²) to either grid extreme. Linear programming gives
+the grid witnesses. The outer limits use dual values corrected by the
+smallest reduced cost at unit total power, then rescaled to watts.
+These are floating-point bounds with a spatial interpolation allowance,
+excluding measurement, numerical arithmetic and omitted-mode errors.
+
+[Trial](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226378610).
+Run `python -I tests/guided_envelope.py` and
+`PYTHONPATH="$PHYSICS" python examples/guided_envelope.py`. A concave
+edge cosine checks both Jensen and chord bounds. The original rectangle
+and both positive constructions lie inside the seven-mode boxes. For
+N=16 the 5% plus 1e−22 m diagonal budget passes 0/4, 2/4 and 3/4 on
+4², 8² and 12² transfer grids respectively in each channel. At 3.07 F0
+the 12² joint diagonal is 7.02e−13 m against a budget of 5.18e−13 m.
+Even the grid extrema span a box of diagonal 6.74e−13 m.
+
+在保形接收三角网格上指定非负节点功率和横向余弦响应的实系数。允许任意
+非负功率测度，包括边和节点上的集中载荷。每个小三角形内按重心分配到格点，
+保持原线性作用。按上式用曲率与最大边长限制插值余项，线性规划给出离散
+端点及对偶修正后的外包。复场盒角点未必可达。热力合量先相加再求界。
+按上述命令复算，七模态内三种已知分布均被覆盖。单边十六等分时三组网格
+各通道的盒对角预算分别过 0、2、3 次，共四频。12² 在 3.07 F0 仍失败。
+范围未计带外贡献、测量误差及浮点舍入误差。
