@@ -213,3 +213,44 @@ measurements both plans select 400, 810 and 900 nm.
 逐对计算标准化差向量的马氏距离。合成案例枚举 336 个子集，另检验
 探针逆序和更换留出值。已知相关性可能改变最优组合，但分离度不等于
 分类正确率，也不含候选集外的工艺误差。
+
+## Uncertain probe correlations / 相关矩阵不确定
+
+For fixed marginal sigma, give probe_plan.correlation_end in the same
+format as correlation. Both full matrices must be positive definite.
+Their ID orders may differ. Plan against any C=(1−t)A+tB for 0≤t≤1.
+Interpolate matrices, not an underlying process parameter. For example,
+opposite correlations between the last two probes in the preceding
+example can make an interior mixture the hardest case.
+
+For each acquired subset and pair use the standardized difference z
+and solve Cy=z. The squared separation f=zᵀy has derivative yᵀ(A−B)y
+and nonnegative second derivative 2vᵀC⁻¹v with v=(A−B)y. Bisect on
+the derivative and use tangents on the remaining bracket for lower
+bounds. Take the minimum over pairs and maximize over subsets.
+This order allows a common correlation for all pairs since minima
+over the pair and the mixture commute. It does not require estimating
+the correlation from the follow-up readings.
+
+In this mode min_separation is the chosen subset's numerical lower
+bound and weakest_pair identifies the pair giving it. limiting gives
+a pair and mixture attaining the reported upper estimate for that
+subset. optimal_upper bounds the best subset from above. Inspect the
+gap, especially near singularity. Enumeration completes even if the
+55 evaluations per pair leave uncertainty. Bounds assume exact
+arithmetic apart from evaluation tolerance and omit rounding errors.
+
+Run `node tests/calibrate.cjs` and, after installation with NumPy and
+SciPy, `python examples/probe_segment.py` for the
+[synthetic controls](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233225159).
+Independent Airy and bounded scalar minimization agree within 9.31e−12
+over 336 subsets. Checking endpoints alone overstates 197 weakest
+distances by more than 1e−8. On the held pair of AR(1) endpoint
+matrices (−.85,.65), three possible films and three probes, select
+400, 720 and 900 nm for a weakest distance 44.1004. Checking endpoints
+alone selects 400, 460 and 510 nm, losing 9.3074.
+
+追加测量可指定起止两个相关矩阵，在全部凸组合上取最弱分离度。
+固定各通道标准差。按编号对齐后只取实际测量子矩阵。检查所选
+下界与最优上界的间距，未包含浮点舍入。合成对照 12 种条件中，
+只查端点有 4 种改变选组。没有估计协方差或实际误分类概率。
