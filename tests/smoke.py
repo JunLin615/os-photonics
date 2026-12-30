@@ -1835,3 +1835,18 @@ from os_photonics.redistribute import crossing_interval
 x0,x1 = crossing_interval(-1.,1.,.25)
 assert abs(x0-(3-math.sqrt(5))/2)<1e-13 and abs(x1-(math.sqrt(5)-1)/2)<1e-13
 assert crossing_interval(-1.,1.,None)==[0.,1.]
+
+from os_photonics.redistribute import minimax
+
+# Two materials, each donor/recipient pair can transfer one tick.
+tiny = [dict(material_id=m,thickness_nm=1.,bounds_nm=[.9,1.1]) for m in "HHLL"]
+targets = [dict(baseline=0.,slopes=a) for a in ([1,0,-2,0],[-.5,0,-1,0])]
+mixtures = [[1,0],[0,1],[1,2],[1,1]]
+costs = {(x,-x,y,-y):max(x-2*y,-.5*x-y)/10 for x in (-1,0,1) for y in (-1,0,1)}
+for order in (mixtures,mixtures[::-1],mixtures*2):
+    plan = minimax(tiny,targets,.1,1,1,order)
+    assert abs(plan["lower"]+2/15)<1e-13
+    assert abs(plan["upper"]-min(costs.values()))<1e-13
+    assert costs[tuple(plan["delta_ticks"])]==min(costs.values())
+    assert [v["thickness_nm"] for v in plan["layers"]]==[1+.1*t for t in plan["delta_ticks"]]
+assert all(v["thickness_nm"]==1. for v in tiny)
