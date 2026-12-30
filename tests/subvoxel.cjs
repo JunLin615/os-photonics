@@ -312,3 +312,21 @@ for(const [axis,coord,sign] of [[0,2,1],[2,0,-1]]) {
   near(re*c-im*s,-2.5*ei/den,1e-6);
 }
 check(solve({...slowBall,feedback_steps:0}).status==="feedback_unresolved");
+
+// Hold the polar panels fixed and stress the azimuth rule with a wide pair.
+const wide={...single,origin_nm:[0,0,48],cells:[...single.cells,{ijk:[20,1,1],n:1.7}]};
+const az=[6,9,12,24].map(azimuth_nodes=>solve({...wide,azimuth_nodes}));
+const refAz=az.at(-1);
+check(az[0].status==="quadrature_unresolved"&&refAz.status==="computed");
+check(Math.abs(az[0].scattering_nm2-refAz.scattering_nm2)>1e-4);
+for(const key of ["upper_nm2","ordinary_nm2","supercritical_nm2","scattering_nm2"]) {
+  near(one.diagnostics.azimuth_error_nm2[key],0,0);
+  for(const row of az.slice(0,-1)) {
+    const a=row.diagnostics.azimuth_error_nm2[key],b=refAz.diagnostics.azimuth_error_nm2[key];
+    check(Math.abs(row[key]-refAz[key])<=a+b+1e-13);
+    const [l,h]=row.diagnostics.polar_increment_nm2[key];
+    const [low,high]=refAz.diagnostics.polar_increment_nm2[key];
+    check(l<=high+1e-13&&low<=h+1e-13);
+  }
+}
+check(az[2].diagnostics.azimuth_error_nm2.scattering_nm2<1e-9);

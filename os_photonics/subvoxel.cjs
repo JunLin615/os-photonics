@@ -227,12 +227,41 @@ function angularSpectrum(moments,k) {
   };
 }
 
-function radiate(spectrum,k,m,N,M) {
+// At each fixed polar node the pair terms are degree-two trigonometric
+// polynomials times exp(i t cos(phi-phi0)). Interpolate the exponential
+// at n Chebyshev roots. n=M-2 leaves all retained harmonics below M.
+function aliasBudget(moments,k,M) {
+  const span=d=>{
+    const v=moments.map(p=>p.center_nm[d]);
+    return Math.max(...v)-Math.min(...v);
+  };
+  const diameter=Math.hypot(span(0),span(1));
+  const weights=moments.map(v=>[norm(v.moment_nm3),k*v.center_nm[2]]);
+  const bounds={upper_nm2:0,ordinary_nm2:0,supercritical_nm2:0};
+  function accumulate(q,w,v,rs,rp,ts,tp,W,ordinary) {
+    const amplitude=weights.reduce((s,[p,z])=>s+p*Math.exp(-z*w[1]),0);
+    const t=k*q*diameter;
+    let remainder=2;
+    for(let j=1;j<=M-2;j++) remainder*=t/(2*j);
+    // Twice the uniform interpolation remainder for integral vs nodes.
+    const factor=4*pi*k**4*W*amplitude**2*Math.min(1,remainder);
+    const lower=factor*v[0]/(w[0]+w[1])*(abs2(ts)+abs2(tp)*(abs2(w)+q*q));
+    if(ordinary) {
+      bounds.ordinary_nm2+=lower;
+      bounds.upper_nm2+=factor*((1+Math.sqrt(abs2(rs)))**2+
+        (1+Math.sqrt(abs2(rp)))**2*(abs2(w)+q*q));
+    } else bounds.supercritical_nm2+=lower;
+  }
+  return {accumulate,bounds};
+}
+
+function radiate(spectrum,k,m,N,M,budget) {
   let upper_nm2=0,ordinary_nm2=0,supercritical_nm2=0;
   const angles=array(M,j=>phase(2*pi*(j+.5)/M));
   contour(m,N,(w,v,q,W,kind,rs,rp)=>{
     const ordinary=kind==="ordinary";
     const ts=divide(scale(w,2),add(v,w)),tp=divide(scale(w,2*m),add(v,scale(w,m*m)));
+    budget?.accumulate(q,w,v,rs,rp,ts,tp,W,ordinary);
     const factor=2*pi*k**4*W/M;
     for (const [a,b] of angles) {
       const {S,P,Su,Pu}=spectrum(w,q,a,b,ordinary);
@@ -321,7 +350,18 @@ function solve(input,cache) {
   }
   const {absorption_nm2,moments}=result;
   const spectrum=angularSpectrum(moments,k);
-  const fine=radiate(spectrum,k,m,2*N,2*M),coarse=radiate(spectrum,k,m,N,M);
+  const budget=aliasBudget(moments,k,2*M),old=aliasBudget(moments,k,M);
+  const fine=radiate(spectrum,k,m,2*N,2*M,budget),coarse=radiate(spectrum,k,m,N,M,old);
+  const azimuth_error_nm2=budget.bounds;
+  azimuth_error_nm2.scattering_nm2=Object.values(azimuth_error_nm2).reduce((s,x)=>s+x,0);
+  if(!Number.isFinite(azimuth_error_nm2.scattering_nm2)) throw Error('nonfinite azimuth estimate');
+  const polar_increment_nm2={};
+  old.bounds.scattering_nm2=Object.values(old.bounds).reduce((s,x)=>s+x,0);
+  for(const key of Object.keys(fine)) {
+    const delta=fine[key]-coarse[key],error=azimuth_error_nm2[key]+old.bounds[key];
+    if(!Number.isFinite(error)) throw Error("nonfinite combined azimuth estimate");
+    polar_increment_nm2[key]=[delta-error,delta+error];
+  }
   const angular_change=Math.max(...Object.keys(fine).map(key=>Math.abs(fine[key]-coarse[key])))/
     Math.max(Number.MIN_VALUE,fine.scattering_nm2);
   const balance_error_nm2=work_nm2-absorption_nm2-fine.scattering_nm2;
@@ -335,7 +375,7 @@ function solve(input,cache) {
       balance>quadrature_rtol?"power_unresolved":"computed";
   return {status,jones,history,work_nm2,absorption_nm2,...fine,balance_error_nm2,
     diagnostics:{...result.diagnostics,sphere_feedback,consistency:active.consistency,gradient:active.gradient,
-      grid_refinement_verified:false,green_change,distinct_pairs,angular_change,balance,
+      grid_refinement_verified:false,azimuth_error_nm2,polar_increment_nm2,green_change,distinct_pairs,angular_change,balance,
       feedback_rtol:tol,quadrature_rtol,panels:2*N,azimuth_nodes:2*M},
     ...(sphere?{sphere:result.sphere}:{}),moments,
     ...(pupil?{collection:collect(pupil,spectrum,k,m,N,M,fine.scattering_nm2,status,quadrature_rtol,sites)}:{})};
