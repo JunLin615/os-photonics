@@ -331,3 +331,47 @@ The synthetic aggregate agreement depends on cancellation.
 恒等式相对差小于 1e−10，12 和 24 点积分差不超过参考模的 1e−9。
 三档网格三频点共 27 个分项均未达 5%，八格共振处 5.84%、6.51%、10.87%
 三个分项却因相位抵消合成 1.63%。
+
+### Layer spacing under uniform pumping
+
+`os_photonics.guided_layers.redistribute_depth` accepts `nodes_m`, `tetrahedra`
+and a strictly increasing list `depths_m` of new z coordinates matching
+the number of distinct input levels. Keep both endpoints unchanged. The
+piecewise affine depth map preserves connectivity and orientation on valid
+cells spanning two adjacent levels. It returns new node coordinates. Keep
+surface loads and probe indices, and recompute volume and transport operators.
+It does not validate element quality or keep internal material boundaries fixed.
+
+[Plan](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224064796)
+and [frozen predictions](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224083885).
+Use the same installed environment and read-only Physics checkout.
+
+```sh
+python examples/guided_layers.py | python examples/guided_layers_check.py
+```
+
+At 4×4 transverse divisions compare z/L=t, t^1.5 and 1−(1−t)^1.5
+for t=j/n. Each table entry counts frequencies where **all six** complex
+errors reach ≤5% (heat, pressure, joint, and the three thermal contributions
+above). Drives are 0.9, 0.97, 1, 1.03 and 1.1 times the axial reference.
+
+| depth layers | uniform | finer at front | finer at rear |
+|---|---:|---:|---:|
+| 8 | 0/5 | 0/5 | 0/5 |
+| 16 | 5/5 | 5/5 | 3/5 |
+| 32 | 5/5 | 5/5 | 5/5 |
+
+At 16 layers all raw signals pass but rear grading leaves peak nodal field
+contribution 5.43% versus 2.80% uniform and 2.35% front. This ideal axial
+case does not check transverse resolution for a nonuniform pump.
+
+### 均匀激励的分层间距
+
+`redistribute_depth` 接收节点、四面体与严格递增的目标 z 坐标，层面数和两端位置不变。
+相邻层间作仿射映射，返回新节点坐标。保留合法网格的连接和定向，沿用表面载荷和
+探针索引，重新组装体积与传输算子。内部材料界面可能移动，不检验单元质量。
+
+固定横向 4×4 格，比较均匀、前表面加密和后表面加密。上表计五频点中热、压力、
+联合以及三项热误差均不超过 5% 的次数。16 层三种方案的总响应均通过，但后加密
+节点场分项最大 5.43%，均匀和前加密为 2.80% 与 2.35%。本合成轴向对照未验证
+非均匀激励的横向分辨率。
