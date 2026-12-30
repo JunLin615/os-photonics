@@ -118,3 +118,39 @@ from the tangential electric amplitude derivative in dispersive media.
 
 功率归一复振幅的对数模导数用于[脉冲二阶矩](pulse.md)。
 透射时包含出入端导纳比的平方根项，不能直接用切向电场模导数替代。
+
+## Wrapped phase readings / 包裹相位读数
+
+For a nonzero complex transmission at unchanged planes and polarization
+with exp(−iωt), test a constant delay and unknown phase intercept.
+In turns the predicted phase is a + (f−f₀)τ. Use the same incidence,
+channel basis and clock throughout. Phase intervals must come from
+complex measurements or independent bounds. Power alone is insufficient.
+
+```sh
+echo '{"frequency_Hz":[193000000000000,194000000000000,195000000000000],"phase_turns":[0.49,0.19,-0.11],"radius_turns":[0.002,0.002,0.002],"delay_s":[-5e-12,5e-12],"budget":1000}' | python -I -m os_photonics.delay_alias
+```
+
+The installed solve accepts exact decimal or rational strings. Sort by
+strictly increasing exact frequency. Each symmetric radius below half
+a turn includes measurement error and any independently bounded
+departure from the affine law. Fix the first winding to zero. For each
+integer lift keep the intersection of delay constraints from every
+pair. At fixed delay these are precisely the pairwise overlaps of
+allowable intercept intervals, sufficient for a common intercept.
+Each branch gives a closed delay range and an exact midpoint witness
+with phase at the first frequency. Budget counts tested lifts. Exhaustion
+returns unresolved with no partial list. A compatible slope need not
+equal the derivative of a dispersive transmission.
+
+Run `python -I benchmarks/delay_alias.py` for an
+[independent vertex comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8238096661).
+Five synthetic delays in ±5 ps each allow 10 or 11 branches with
+1 THz spacing. Including the held reading at 193.37 THz leaves one
+for each. All ten sets match independent enumeration and contain truth.
+
+在固定参考面、偏振、入射方向及非零复透射下，输入以周为单位的
+相位和硬半宽。逐个枚举整周分支，同时保留公共未知截距。返回有理
+秒区间和中点见证。预算耗尽时不给不完整列表。五个合成真值在
+等频率间隔下各有 10 或 11 支，加留出频率后均仅余一支。该仿射
+延迟不能直接当作色散器件的局部群延迟。
