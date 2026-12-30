@@ -15,7 +15,8 @@ def example():
     return dict(source=case["source"], settings=settings, split=1)
 
 
-def assess(*, source, settings, split, radius_ppm=None, rounding=None, phase=False, index_micro=None):
+def assess(*, source, settings, split, radius_ppm=None, rounding=None, phase=False, index_micro=None,
+           constant_fallback=False):
     """No exit claim unless one history has been independently rechecked."""
     if not isinstance(source, str) or not source.strip() or not isinstance(settings, dict):
         raise ValueError("provide provenance and gate settings")
@@ -27,6 +28,10 @@ def assess(*, source, settings, split, radius_ppm=None, rounding=None, phase=Fal
                   initial="film and support in [300,320] K at time zero",
                   scope="parsed gate inputs, no acquisition or material errors beyond supplied budgets",
                   physical_front_peak_K=None, limit_s=None)
+    if type(constant_fallback) is not bool:
+        raise ValueError("constant_fallback must be boolean")
+    if constant_fallback:
+        report["input"]["constant_fallback"] = True
     if type(phase) is not bool or (phase and radius_ppm is None):
         raise ValueError("optical phase correction requires an explicit thermal radius")
     if index_micro is not None:
@@ -50,11 +55,12 @@ def assess(*, source, settings, split, radius_ppm=None, rounding=None, phase=Fal
             report["outer_readings"] = outer
         settings = dict(settings, readings=outer)
     try:
-        fit = gate_fit(**gate, split=split)
+        fit = gate_fit(**gate, split=split, constant_fallback=constant_fallback)
         if rounding is not None and fit["status"] == "inconsistent":
             # Contradictory nominal gates may become compatible. Feasibility
             # of the relaxation alone never provides a physical witness.
-            outer_fit = gate_fit(**dict(gate, readings=outer), split=split)
+            outer_fit = gate_fit(**dict(gate, readings=outer), split=split,
+                                 constant_fallback=constant_fallback)
             if outer_fit["status"] == "inconsistent":
                 fit = outer_fit
             else:

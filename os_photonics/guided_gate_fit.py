@@ -48,7 +48,24 @@ def _verify(rows, times, power, g, offset, slew):
     return True
 
 
-def gate_fit(*, readings, gain, offset_W, slew_W_s, rounds, step_s, split):
+def constant_fit(rows, gain, offset_W, end):
+    """Exact constant witness on validated rational rows, or None."""
+    g = Fraction(gain[1])
+    offset = Fraction(offset_W[0])
+    low = max(offset, max(y-e for _, _, _, y, e in rows))
+    high = min(y+e for _, _, _, y, e in rows)
+    if low > high:
+        return None
+    times = _grid(rows, end, 1)
+    value = (low-offset)/g
+    power = [value]*len(times)
+    if not _verify(rows, times, power, g, offset, Fraction(0)):
+        raise ArithmeticError("constant witness failed verification")
+    return dict(status="witness", method="constant", gain=str(g), offset_W=str(offset),
+                jitter_s=0, time_s=list(map(str, times)), power_W=list(map(str, power)))
+
+
+def gate_fit(*, readings, gain, offset_W, slew_W_s, rounds, step_s, split, constant_fallback=False):
     """Seek a zero-jitter witness. An unsuccessful search leaves compatibility open."""
     rows = _readings(readings, gain, offset_W, slew_W_s, rounds, step_s)
     if type(split) is not int or split < 1:
@@ -57,9 +74,16 @@ def gate_fit(*, readings, gain, offset_W, slew_W_s, rounds, step_s, split):
     conflict = _partition(rows, Fraction(gain[1])*slew)
     if conflict is not None:
         return dict(status="inconsistent", conflict=conflict)
-    import numpy as np
-    from scipy.optimize import linprog
-    from scipy.sparse import lil_matrix
+    try:
+        import numpy as np
+        from scipy.optimize import linprog
+        from scipy.sparse import lil_matrix
+    except ModuleNotFoundError as exc:
+        if constant_fallback and exc.name in ("numpy", "scipy"):
+            witness = constant_fit(rows, gain, offset_W, Fraction(step_s)*rounds)
+            if witness is not None:
+                return witness
+        raise
     times = _grid(rows, Fraction(step_s)*rounds, split)
     index = {t: i for i, t in enumerate(times)}
     n = len(times)

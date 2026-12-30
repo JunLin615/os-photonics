@@ -8,7 +8,7 @@ from math import nextafter
 import re
 import sys
 
-from .guided_gate_fit import gate_fit
+from .guided_gate_fit import gate_fit, constant_fit
 from .guided_gate_rounding import _upper
 from .guided_trace_report import assess, example as trace_example
 
@@ -86,13 +86,27 @@ def evaluate(*, gates_csv, settings, source, split, **options):
     rows = parse(gates_csv)
     slope = Fraction(settings["gain"][1])*Fraction(settings["slew_W_s"])
     outer, inner = _budgets(rows, slope)
-    result = assess(source=source, split=split, settings=dict(settings, readings=outer), **options)
+    result = assess(source=source, split=split, settings=dict(settings, readings=outer),
+                    constant_fallback=True, **options)
     result["input"] = dict(settings=settings, gates_csv=gates_csv, source=source, split=split, **options)
     result["outer_readings"] = outer
     if result["status"] in ("inconsistent", "missing_dependency"):
         return result
     gate = {k: settings[k] for k in ("gain", "offset_W", "slew_W_s", "rounds", "step_s")}
-    for fit in (result["compatibility"], gate_fit(**gate, readings=inner, split=split)):
+
+    def candidates():
+        yield result["compatibility"]
+        end = Fraction(gate["step_s"])*gate["rounds"]
+        steady = constant_fit(rows, gate["gain"], gate["offset_W"], end)
+        if steady is not None:
+            yield steady
+        try:
+            yield gate_fit(**gate, readings=inner, split=split)
+        except ModuleNotFoundError as exc:
+            if exc.name not in ("numpy", "scipy"):
+                raise
+
+    for fit in candidates():
         if fit["status"] == "witness":
             slack = list(margins(rows, fit))
             if min(slack) >= 0:
