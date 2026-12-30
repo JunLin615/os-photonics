@@ -1519,3 +1519,43 @@ For N=1e14, allowing a common 1e−5 or 1e−3 rad gave 4/24 and
 9/24 at 100 and 1000 s. Adding independent 1e−6 rad left 4/24
 and 8/24. At 1e−5 rad independent error these fell to 1/24 and 3/24.
 两档共用漂移下通过数相同不表示风险上界相等。计数与参考稳定度仍为合成。
+
+### Signed shell reconstruction / 带符号角模内场重建
+
+Call `os_photonics.winding_fit.reconstruct` on beam-frame Cartesian
+points and fields (N by 3), positive cell volumes and outer shell targets
+(M by 3). Use lengths in nm, volumes in nm³ and a single known integer
+azimuthal order m. Split into circular components along (x±i y)/√2
+and axial z. Their scalar orders are m−1, m+1 and m. For scalar order j,
+factor out ((x+i sign(j)y)/R)^|j| and fit products of Legendre polynomials
+in 4r/R−3 and z/r up to a chosen total degree. The fit minimizes the
+volume-weighted residual in the original field, avoiding division by
+the angular factor at the poles. Ignore samples inside R/2. Rank loss
+or condition above 1e8 raises ArithmeticError.
+
+For the single winding example, reconstruct the first two field terms,
+then integrate the third source on a meridian. The zero array at order
+zero is a placeholder for this calculation only. No first-order readout
+from that placeholder is valid. Run with one BLAS thread.
+
+```sh
+python -I tests/winding_fit.py
+python benchmarks/third_mode.py | python benchmarks/winding_fit.py
+```
+
+在同一组格点分别使用连续内场样本和体素解。已知单一角绕数才可使用
+该重建，不能把其他绕数组分丢弃后解释为无条件的求解精度改善。
+条件数只诊断拟合矩阵。参考振幅未用于拟合。
+
+| Degree | Sampled amplitude / power | Voxel amplitude / power |
+|---|---:|---:|
+| 2 | 18 / 18 | 8 / 8 |
+| 3 | 36 / 36 | 20 / 22 |
+| 4 | 36 / 36 | 22 / 22 |
+
+Each column uses all 36 cases. Original raw, matched, linear and
+direct third-order amplitude counts remain 6, 6, 0 and 18.
+At [001], six cells, positive winding, the degree-four fit on continuous
+samples gave 0.188% amplitude error. With voxel fields this rose to
+4.68%, with a worst case across the grid of 10.83%.
+四次重建在连续内场样本上通过全部工况，体素解仍有 14 项复场失败。
