@@ -231,3 +231,35 @@ discretization separately before using a thermometer tolerance.
 同一相干度下，固定探测宽度并加密热源，差分温度也会改变。用粗网格首层
 拟合细网格表面值会排除生成数据时的实部 0.3。傅里叶尾项只界定给定
 分块热源的截断误差，不能替代热源加密或探测位置核对。
+
+### Surface temperature directly from optical fields / 光场直接积分
+
+For the same homogeneous periodic thermal problem, set
+`integral=true` and `surface_kernel=true`. Pass the full crystalheat
+result to `os_photonics.strip_temperature.optical_surface` with
+`probes`, `k_W_mK` and `bath_K`. The returned optical harmonics use
+signed m = order j minus order i and x=0 at the period center.
+Each complex coefficient in W/m multiplies exp(i 2πm x/L).
+Take the real part once and divide by conductivity. Pair conjugates
+are included. The zero order uses the optical first moment.
+
+For k = 2π|m|/L accumulate the depth kernel in the paired scattering
+integral. In a segment of length d let B=exp(−k(2d−z)) and
+D=(exp(−kz)−B)/k. For the left half in a doubled segment replace
+D by D+B(1−exp(−2kd))/k and B by B exp(−2kd). In the right half
+both receive exp(−kd). Apply the two different port transforms.
+Extend each panel to the actual back face and divide by
+1+exp(−2kH). This implements the same insulated-front Green function
+without a box source approximation. Only pair differences occur, so
+there is no Fourier truncation. Optical solve and quadrature errors
+remain. A finite-width probe has the usual sinc factor.
+
+For the previous example the mean is 311.83854 K and the 0–8
+difference is −78.51 mK. A separate 32×16 piecewise source differs by
+up to 3.91 mK. Repeating the inverse calculation on the latter data
+with the direct surface calibration now includes 0.3+0.6i.
+This particular agreement does not bound general model error.
+
+光学交叉项的横向频率已知，直接对深度导热核积分后再按探测宽度取平均。
+固定网格热源和连续光学热源可以分别回放。相干度范围重新包含生成值仅是
+此合成例的结果，不构成通用离散误差界。

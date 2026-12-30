@@ -81,7 +81,7 @@ function correlations(coherence,n) {
 }
 
 function crystalheat(request) {
-  const {align_depth=false,stack,source,wavelength_nm:w,period_nm:P,orders,volume,integral=false,intervals=16,mirror_gap_nm:gap}=request
+  const {surface_kernel=false,align_depth=false,stack,source,wavelength_nm:w,period_nm:P,orders,volume,integral=false,intervals=16,mirror_gap_nm:gap}=request
   const {incident_n:n=1,substrate_n,layers}=stack
   check(typeof source==='string'&&source.trim()&&positive(w)&&positive(P)&&positive(n)&&
     Array.isArray(orders)&&orders.length>0&&orders.length<=32&&
@@ -91,6 +91,7 @@ function crystalheat(request) {
   check(typeof integral==='boolean'&&(!integral||orders.length**2*layers.length<=256),
         'Reduce integrated order pairs or layer count')
   check(typeof align_depth==='boolean','Use boolean align_depth')
+  check(typeof surface_kernel==='boolean'&&(!surface_kernel||integral),'Surface kernel needs integrated depth')
   if(align_depth)return aligned(request)
   const coherence=correlations(request.coherence,orders.length)
   const irradiance=orders.reduce((s,o)=>s+o.normal_W_m2,0)
@@ -109,7 +110,11 @@ function crystalheat(request) {
     return {m,angle_deg,I,profile}
   })
   const joint=integral&&orders.length>1
-  if(joint)solve.joint(beams.map(b=>b.model),gap).forEach((r,i)=>Object.assign(beams[i],r))
+  const depth=layers.reduce((s,l)=>s+l.thickness_nm,0)
+  const modes=beams.map(b=>b.m)
+  const maxK=surface_kernel?tau*(Math.max(...modes)-Math.min(...modes))/P:0
+  const harmonics=[]
+  if(joint)solve.joint(beams.map(b=>b.model),gap,maxK).forEach((r,i)=>Object.assign(beams[i],r))
   const pairs=[]
   for(let i=0;i<beams.length;i++) for(let j=i;j<beams.length;j++) {
     const a=beams[i],b=beams[j],h=Math.PI*(b.m-a.m)/X
@@ -120,7 +125,9 @@ function crystalheat(request) {
       const c=factor*Math.cos(phi),s=factor*Math.sin(phi)
       return [c*u-s*v,-s*u-c*v]
     })
-    pairs.push({i,j,phases})
+    const term={m:b.m-a.m,coefficient_W_m:[0,0]}
+    if(surface_kernel&&i!==j)harmonics.push(term)
+    pairs.push({i,j,phases,u,v,term})
   }
   let top=0
   const report=layers.map(({thickness_nm:d},l)=>{
@@ -133,7 +140,14 @@ function crystalheat(request) {
         s+beams[i].I*row[key][k],0)/irradiance)
       const panels=average('panel_A'),moments=average('panel_centered_nm')
       const stripes=panels.map(p=>Array(X).fill(p))
-      for(const {i,j,phases} of pairs)if(i!==j) {
+      for(const {i,j,phases,u,v,term} of pairs)if(i!==j) {
+        if(surface_kernel) {
+          const k=tau*Math.abs(term.m)/P
+          const [x,y]=solve.weighted(beams[i].records[l],beams[j].records[l],k,top,depth,d)
+          const s=2e-9*Math.sqrt(beams[i].I)*Math.sqrt(beams[j].I)/(1+Math.exp(-2*k*depth))
+          term.coefficient_W_m[0]+=s*(x*u-y*v)
+          term.coefficient_W_m[1]+=s*(x*v+y*u)
+        }
         const cross=solve.cross(beams[i].records[l],beams[j].records[l])
         cross.forEach(([a,b],z)=>{
           for(let k=0;k<X;k++)
@@ -167,7 +181,7 @@ function crystalheat(request) {
     return {volume_A,flux_A,volume_error:volume_A-flux_A,clipped,depth_change:mean('depth_change')}
   })
   const rays=beams.map(({m,angle_deg,profile:{R,T,A,balance_error}})=>({m,angle_deg,R,T,A,balance_error}))
-  return {...(gap===undefined?{}:{mirror_gap_nm:gap}),...(coherence?{coherence}:{}),rays,layers:report,volume:receiver.finish(report)}
+  return {...(gap===undefined?{}:{mirror_gap_nm:gap}),...(coherence?{coherence}:{}),...(surface_kernel?{harmonics}:{}),rays,layers:report,volume:receiver.finish(report)}
 }
 
 module.exports=crystalheat

@@ -147,6 +147,7 @@ function shortLoss(step,X,{modes,ez,length,w,record}) {
     for(const sign of [-1,1]) {
       const U=shortExp(map(step,z=>scale(z,(1+sign*x)/2)))
       const V=mul(E,mul(U,X))
+      if(record)record.locations.push((1+sign*x)/2)
       if(record)record.nodes.push(map(V,z=>scale(z,Math.sqrt(Math.PI*b*length/w))))
       const A=map(mul(adjoint(V),V),z=>scale(z,Math.PI*b*length/w))
       H=sum(H,A)
@@ -339,15 +340,15 @@ module.exports.terminated=(q,gap)=>{
 
 // Internal bridge for coherent rays on a common stack and depth grid.
 // The modal projection at each node uses the same lab material basis.
-module.exports.joint=function(models,gap) {
+module.exports.joint=function(models,gap,max_k=0) {
   const {wavelength_nm:w,incident_n:n,layers,excitation:{intervals:N}}=models[0]
-  const counts=layers.map(layer=>Math.max(0,...models.map(({angle_deg})=>{
+  const counts=layers.map(layer=>Math.max(0,Math.ceil(Math.log2(2*max_k*layer.thickness_nm/N)),...models.map(({angle_deg})=>{
     const s=n*Math.sin(angle_deg*Math.PI/180)
     const {G}=generator(layer,s,w)
     return Math.ceil(Math.log2(2*norm(map(G,z=>scale(z,1/N)))))
   })))
   return models.map(model=>{
-    const records=counts.map(count=>({count,nodes:[],maps:[],inputs:[]}))
+    const records=counts.map(count=>({count,locations:[],nodes:[],maps:[],inputs:[]}))
     const out=oblique({...model,excitation:{...model.excitation,[trace]:records}},gap)
     return {records,profile:gap===undefined?out.profile:out}
   })
@@ -364,4 +365,31 @@ module.exports.cross=function(a,b) {
     H=sum(mix(L,H,U),mix(R,H,V))
   })
   return a.inputs.map((v,k)=>mix(v,H,b.inputs[k])[0][0])
+}
+
+// Surface thermal Green kernel in nm. D=(exp(-kx)-B)/k,
+// B=exp(-k(2d-x)) on [0,d]. Transport D directly for small k.
+module.exports.weighted=function(a,b,k,top,depth,thickness) {
+  const scaled=(A,x)=>map(A,z=>scale(z,x))
+  const mix=(u,H,v)=>mul(adjoint(u),mul(H,v))
+  const span=d=>-Math.expm1(-2*k*d)/k
+  const panel=thickness/a.inputs.length
+  let d=panel/2**a.maps.length
+  let D=matrix(4,4,()=>Z),B=D
+  a.nodes.forEach((V,i)=>{
+    const H=mul(adjoint(V),b.nodes[i]),x=d*a.locations[i]
+    B=sum(B,scaled(H,Math.exp(-k*(2*d-x))))
+    D=sum(D,scaled(H,Math.exp(-k*x)*span(d-x)))
+  })
+  a.maps.forEach(([L,R],i)=>{
+    const [U,V]=b.maps[i],t=Math.exp(-k*d)
+    D=sum(mix(L,sum(D,scaled(B,span(d))),U),scaled(mix(R,D,V),t))
+    B=sum(scaled(mix(L,B,U),t*t),scaled(mix(R,B,V),t))
+    d*=2
+  })
+  return a.inputs.reduce((z,v,j)=>{
+    const start=top+j*panel
+    const H=sum(D,scaled(B,span(Math.max(0,depth-start-panel))))
+    return add(z,scale(mix(v,H,b.inputs[j])[0][0],Math.exp(-k*start)))
+  },Z)
 }
