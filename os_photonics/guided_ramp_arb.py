@@ -131,13 +131,37 @@ def _pair():
     return result
 
 
+def _drifting(c, delta, shape):
+    """Minimum over cosines from c through one and either sine sign."""
+    from flint import arb
+    mean, peak = arb('.6'), arb('.36')
+    if shape == "mean_cosine":
+        return mean+peak*c-delta*(1+abs(c))
+    if shape == "ball":
+        return mean+peak*c-delta*arb(2).sqrt()
+    if shape != "box":
+        raise ValueError("unknown drift shape")
+    # On the negative-cosine half the sine allowance can move
+    # the minimum away from the trough. On the other half the
+    # remaining slope is positive since delta < peak.
+    scale = peak+delta
+    critical = -scale/(scale**2+delta**2).sqrt()
+    x = c.max(critical)
+    return mean+peak*x-delta*(1+abs(x)+(1-x*x).max(0).sqrt())
+
+
 def check(n, ratio=None, stop=0, *, refine=False, paired=False, multiple=False, preheat=False,
-          coupled=False, steps=24, front=False, drift_mW=0):
+          coupled=False, steps=24, front=False, drift_mW=0, drift_shape="mean_cosine"):
     """Equal steps from trough through stop/16 cycles after crest, or a constant floor."""
     from flint import arb
     if type(drift_mW) is not int or not 0 <= drift_mW < 120 or (drift_mW and ratio is None):
         raise ValueError("use integer drive errors from 0 to 119 mW on a periodic reference")
+    if drift_shape not in ("mean_cosine", "ball", "box"):
+        raise ValueError("unknown drift shape")
     delta = arb(drift_mW)/1000
+    floor = arb(".24")-2*delta if drift_shape == "mean_cosine" else _drifting(arb(-1), delta, drift_shape)
+    if not floor > 0:
+        raise ValueError("drift must preserve positive power")
     if type(front) is not bool or (front and not refine):
         raise ValueError("front bound requires refinement")
     if type(steps) is not int or steps <= 0 or type(coupled) is not bool:
@@ -164,14 +188,14 @@ def check(n, ratio=None, stop=0, *, refine=False, paired=False, multiple=False, 
         dt = length*period/steps
         end = (arb.pi()*stop/8).cos()
         cosines = [(arb.pi()*(2*j*length/steps-1)).cos().min(end) for j in range(steps)]
-        powers = [arb('.6')+arb('.36')*c-delta*(1+abs(c)) for c in cosines]
+        powers = [_drifting(c, delta, drift_shape) for c in cosines]
     return _propagate(n, dt, powers, rate, base, peak, refine=refine, paired=paired,
                       multiple=multiple, coupled=coupled, front=front,
-                      period=period if preheat else None, delta=delta)
+                      period=period if preheat else None, floor=floor)
 
 
 def _propagate(n, dt, powers, rate, base, peak, *, refine, paired, multiple, coupled,
-               front, period=None, delta=None):
+               front, period=None, floor=None):
     """Each power floor must persist from its step through the remaining horizon."""
     from flint import arb
     preheat = period is not None
@@ -203,7 +227,6 @@ def _propagate(n, dt, powers, rate, base, peak, *, refine, paired, multiple, cou
     if preheat:
         # This source is present for a full period before the trough
         # and guaranteed to remain present through the complete ramp.
-        floor = arb('.24')-2*delta
         previous = [(floor*x/n).lower() for x in _lower(rise, n, refine=True, coupled=coupled)]
         warm_power = sum(previous).lower()
         warm_dc = (base+rf)*sum(a*f for a, f in zip(previous, factors))
@@ -250,7 +273,7 @@ def _propagate(n, dt, powers, rate, base, peak, *, refine, paired, multiple, cou
                 step=j+1, elapsed_s=str(dt*(j+1)), comparison_rise_K=str(comparison))
 
 
-def slow_band(max_ratio, drift_mW, *, segments=256, steps=96):
+def slow_band(max_ratio, drift_mW, *, segments=256, steps=96, drift_shape="mean_cosine"):
     """Sufficient phase-advance limit for all slower nondecreasing drives.
 
     One preceding cycle, followed by a trough-to-crest ramp plus 1/8 cycle.
@@ -260,9 +283,10 @@ def slow_band(max_ratio, drift_mW, *, segments=256, steps=96):
     if not isinstance(max_ratio, str):
         raise ValueError("supply the maximum ratio as a positive decimal string")
     result = check(segments, max_ratio, 2, refine=True, multiple=True, coupled=True,
-                   front=True, preheat=True, steps=steps, drift_mW=drift_mW)
+                   front=True, preheat=True, steps=steps, drift_mW=drift_mW, drift_shape=drift_shape)
     phase = 1+Fraction(5*result["step"], 8*steps)
-    return dict(status=result["status"], max_ratio=max_ratio, drift_mW=drift_mW,
+    extra = {} if drift_shape == "mean_cosine" else dict(drift_shape=drift_shape)
+    return dict(**extra, status=result["status"], max_ratio=max_ratio, drift_mW=drift_mW,
                 segments=segments, steps=steps, limit_s=None,
                 limit_cycles=str(phase) if result["status"] == "exit" else None,
                 fastest_reference=result)

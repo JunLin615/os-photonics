@@ -6137,3 +6137,31 @@ and the distinction between unresolved inputs and thermal bounds.
 且得到热学反证时才在外层给出保持时限。读数冲突、无法确认读数
 兼容、温区未决或缺依赖分别报告。内层条件结果不能替代外层判定。
 仅适用于给定合成膜，不自动验证任何真实膜系或仪器。
+
+### Drifting quadrature / 正交漂移
+
+[Protocol R](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8234989239).
+Run `python -I examples/guided_phaseoffset.py` and
+`python -I tests/guided_phaseoffset.py`. In slow_band set
+drift_shape to "box" for independent ±d errors on the mean,
+cosine and sine coefficients, or "ball" for joint Euclidean
+radius d. The default "mean_cosine" retains the prior two terms.
+
+At cosine x the ball penalty is d√2 by the norm of (1,cos θ,sin θ).
+The box penalty is d(1+|x|+√(1−x²)). The latter gives a power
+minimum at x = −(.36+d)/√((.36+d)²+d²) in the negative half
+and an increasing lower bound on the positive half. Clip the
+minimizer to the remaining cosine range before computing a floor.
+In particular, with d = 5 mW, even the prior-cycle minimum is
+slightly below .23 W. Require positive power throughout.
+
+With 5 mW, the box excludes three of eight frequency ceilings
+and the ball six of eight. At .08 F0 the earlier two-term drift
+and the ball both exclude 13/8 cycles, but the three-term box
+remains unresolved. This difference is a limit of the comparison.
+No waveform staying in range is established by a failed test.
+
+误差扩展到均值、余弦和正弦三个系数。逐项独立的盒约束在谷附近
+可能由区间内部取得最低功率，不能只取相位端点。5 mW 盒排除
+3/8 个频率上限，二范数球排除 6/8。0.08 F0 的三项盒仍未决，
+原两项和三维球均排除推进 13/8 周期。未决不保证存在温区内轨道。
