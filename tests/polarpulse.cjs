@@ -209,3 +209,24 @@ check(knot.status==='material_knot'&&knot.sources[6]==='synthetic')
   near((4*quadrature(128)-quadrature(64))/3,exact,2e-8)
   check(Math.abs(exact-(.5-1/7)*slices_J_m[0])>.01)
 }
+
+{
+  const load={"model":"lorentz","source":"synthetic","valid_nm":[400,1000],"epsilon_inf":2,"terms":[[0.3,600,0.2]]}
+  const half=Math.PI/.025
+  const gates=[[-half,0],[0,half]]
+  const run={...base,solver:"oblique",stack:{substrate_n:load,layers:[]},
+    amplitudes:base.amplitudes.map(([[a]])=>[[a,0],[0,0]]),domega_rad_fs:.025,
+    substrate_edges_nm:[0,50,150,300],substrate_gates_fs:gates,gates_fs:gates}
+  for(const material of [load,{...load,terms:[...load.terms,[.1,510,.4]]}]){
+    const r=solve({...run,stack:{...run.stack,substrate_n:material}})
+    const [first,last]=r.substrate_depth.gates
+    const energy=r.incident.energy_J_m
+    check(first.final_J_m>.1*energy && first.status==="integrated")
+    near(first.final_J_m/energy,last.initial_J_m/energy,1e-12)
+    near((first.dissipated_J_m+last.dissipated_J_m)/energy,r.substrate_J_m/energy,1e-12)
+    for(const [i,g] of r.substrate_depth.gates.entries()){
+      near(g.closure_J_m/energy,0,1e-12)
+      near(g.entered_J_m/energy,(r.incident.gates[i].energy_J_m-r.reflected.gates[i].energy_J_m)/energy,1e-12)
+    }
+  }
+}

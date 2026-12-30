@@ -237,3 +237,22 @@ The first gate contains about 30.4% of the first 50 nm loss and 46.8%
 of the tail. Equal gate durations do not imply equal energy. The
 two-tone test independently evaluates E from incident plus reflected
 fields, then integrates squared velocity on two time-depth grids.
+
+For each gate, entered_J_m is net energy through the **coating exit**
+into the absorber. initial_J_m and final_J_m include the electromagnetic
+and oscillator energy throughout the half-space at the two endpoints.
+The envelope energy density in the solver's flux units is
+
+    [ε∞ |E|² + |H|² + Σ (|P′|² + ω₀² |P|²)/(f ω₀²)]/(2c)
+
+with vacuum impedance scaled H and P = χE per oscillator in frequency
+space. Integrating this positive quadratic over depth at both endpoints
+checks entered = dissipated + final − initial, independently of net
+flux Re(E·H*) in the aligned axes. Near-zero stored energies may have
+roundoff of either sign. Inspect closure_J_m and status. No isolated
+pulse assumption sets initial energy to zero.
+
+In the bare example above the first half admits 5.01427e−16 J/m,
+dissipates 3.35935e−16 J/m and stores a further 1.65492e−16 J/m.
+Only for a bare boundary can one directly subtract same-window reflected
+energy from incident energy here. A finite coating can also store energy.
