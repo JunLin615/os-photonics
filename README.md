@@ -254,6 +254,8 @@ for outcome in solve_iter(dict(base, wavelength_nm=w) for w in range(500, 551)):
 
 ## Save and compare runs / 保存与复算
 
+Use [screens](docs/screens.md) for cascaded complex masks and Jones planes. 多面复振幅和偏振传播可用 screens。
+
 ### Batch archives / 批量场档案
 
 For mixed studies, solve each physical request once and keep the complete

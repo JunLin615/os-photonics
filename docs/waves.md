@@ -1,5 +1,7 @@
 # Propagating a periodic complex field
 
+For successive masks or Jones planes use [screens](screens.md). 多面薄屏传播见该指南。
+
 Run `node tests/waves.cjs` from the checkout with Node 18 or newer.
 For a synthetic three-pixel periodic slit, run this JavaScript from the same directory.
 
