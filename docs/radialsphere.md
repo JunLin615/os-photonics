@@ -3714,3 +3714,30 @@ readings agreed within 1e−13.
 改用八个有限环带均值和共用读出乘子后，固定和允许变化的反向比
 两次渐变拟合都失败。分别固定已拟合的球参数时，读数对和三元组
 都给出明确冲突。未排除全部可能球参数。均匀球对照可用单位增益。
+
+### Shared detector support over the prior / 共用探测器全域支撑
+
+Run `python benchmarks/slit_joint_support.py --shared` for the
+[registered comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8229062105).
+Use the true finite annular and visible calibration and generated
+complex means. Include an independent unit disk for every uncertain
+cycle command with the two −1 rows sharing a disk. Charge the drive
+products with coefficient, angle and gain errors. Project along each
+fit residual and its quadrature rotations. The three score columns
+are visible alone, visible plus annuli and then all channels.
+
+With a common detector gain, splitting the radius and both index
+coordinates in two excluded all eight regions for the graded case.
+The two detectors alone suffice. The two choices of projection gave
+minimum excesses of 1.980e−6 and 3.878e−6 for this same detector-only
+problem. Adding the cycle with four pointing subintervals yielded
+9.422e−6 with fixed commands and 4.480e−6 with command errors up to
+2e−5. With separate detector gains, only five regions were excluded
+in either complete comparison. Uniform controls excluded none.
+These numbers use fixed noiseless detector inputs. The earlier raw
+count uncertainty still leaves the comparison unresolved.
+
+固定两路生成均值和响应时，共用读出增益导致渐变样品八区全部排除，
+仅可见和环带已足够。加入原四通道后，固定和可变反向比条件下的
+最小超额分别约 9.42e−6 与 4.48e−6。分开两路增益各排除五区。
+均匀对照无排除，原始计数不确定性仍未解决。

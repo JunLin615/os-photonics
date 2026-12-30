@@ -121,6 +121,7 @@ def run(g,cases,export=False,drive_radius=0.,frozen=False,visible_alpha=.025,sha
     residual = errors(v,controls)
     if export:
         return dict(study=study,cycle=cycle,measured=measured,poles=poles,B=B,
+                    finite=shared,endpoint_operator=operator,drive_radius=drive_radius,
                     mass=np.sum(abs(weights),axis=-1)*np.sqrt(1+.35**2),residual=residual)
     peaks = [float(abs(e).max()) for e in residual]
     legal = (abs(r-142.08)<=.02 and abs(n-base)<=study["index_radius"] and abs(a)<=.1
