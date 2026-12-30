@@ -2,7 +2,7 @@
 from os_photonics.mueller_holdout import compare
 
 
-def example(x=.2):
+def example(x=.2,reverse=0.):
     fit = dict(elements=[.8,.4,.5,.5,0,0],source="synthetic six entries",
                entry_box=[[.8,.8],[0,.8],[.5,.5],[.5,.5],[0,0],[0,0]])
     def reading(incident,co,cross):
@@ -12,7 +12,8 @@ def example(x=.2):
                     co_W=pair(.9*incident*(co+.05*cross)),
                     cross_W=pair(.9*incident*(cross+.05*co)))
     check = dict(source="synthetic separate exposure pair",matched=True,saturated=False,
-                 leak_over_parallel=[.05,.05],p=reading(.001,.9-x,x),s=reading(.00025,.1,0))
+                 leak_over_parallel=[.05,.05],p=reading(.001,.9-x+reverse,x-reverse),
+                 s=reading(.00025,.1-reverse,reverse))
     return dict(fit=fit,holdout=check)
 
 
@@ -20,6 +21,18 @@ if __name__=="__main__":
     data = example()
     answer = compare(**data)
     assert answer["status"]=="ratio_overlap"
+    assert answer["power_screen"]["status"]=="not_excluded"
+    other = compare(**example(reverse=.1))
+    assert other["status"]=="ratio_overlap"
+    blocked = other["power_screen"]
+    assert blocked["status"]=="incompatible" and blocked["reason"]=="AD"
+    assert blocked["maximum_squared"]<1e-10 and blocked["minimum_squared"]==.25
+    print("Correlation rejected",blocked)
+    # A row swap changes M12 even though total crossed power is unchanged.
+    swapped = example()
+    h = swapped["holdout"]
+    h["p"],h["s"] = h["s"],h["p"]
+    assert compare(**swapped)["power_screen"]["reason"]=="M12"
     assert max(abs(v-.6) for v in answer["m22"])<1e-12
     assert compare(**example(.4))["status"]=="incompatible"
     obs = data["holdout"]

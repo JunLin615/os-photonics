@@ -294,3 +294,27 @@ as evidence for a unique Mueller matrix or a measured cross-block norm.
 1 和 0.25 mW 入射，平行透过率 0.9，串光比 0.05。正确转换占比
 20%，对应 M22=0.6，错误按等入射处理得到 21.62%。把转换占比换为
 40% 会被先前六项的 27.5% 上界排除。公开样品没有这些独立读数。
+
+### Additional component checks / 分量一致性
+
+Inspect **both** status (held-out ratio only) and power_screen.status.
+A failure of either check excludes the combination under the model.
+not_excluded is a necessary test only. It does not certify a joint fit.
+
+In the same replay, power_screen.normalized_ABCD lists outer ranges of
+the four intensity fractions |A|²/T,...,|D|²/T, using return-weighted
+averages for mixtures. The two complementary measurements per incidence
+are mixed by the symmetric analyzer matrix with diagonal 1 and off-diagonal
+l, up to common scale. Invert each pair and normalize by total reconstructed
+return. Each component and each signed intensity contrast is separately
+linear fractional in each uncertain input with the others fixed. Evaluate
+all corners before bounding. Check nonnegativity, M12 and M21. Then the
+squared length of the correlation terms in each sector cannot exceed
+four times the product of its two intensity fractions by Cauchy–Schwarz.
+These checks discard correlations among intervals, and missing absolute
+calibration still precludes an absolute reflectance claim.
+
+第二组强度为 [0.8,0.1,0.1,0]。同为 20% 转换，M12=0.8 与 M21=0.8
+也分别落在先前区间。但 D 为零，2〈AD*〉必为零，而第三、四项要求
+其平方模至少为 0.25。此时比例项仍重叠，power_screen 单独报 AD
+不相容。两项结果应一起读取。
