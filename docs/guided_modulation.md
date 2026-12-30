@@ -970,3 +970,65 @@ count scale is separate from detected port counts.
 5% 风险，全部真均值被覆盖。三档分别排除均匀模型 0、4、6 次，每档六例。
 中档 0.95 和 2.97 倍基频仍未决。依赖跨门串扰、本振与增益稳定，
 计数线性且无饱和。
+
+### Thermo-optic coating return / 膜系热光回传
+
+```python
+from os_photonics.guided_coating import guided_coating
+result = guided_coating(wavelength_nm=633., substrate_n=1.52,
+    layers=[dict(n=1.9, thickness_nm=101., dn_dK=1.5e-4, expansion_per_K=2e-5)],
+    reference_K=300., valid_K=[290.,310.], weights=[1.],
+    temperature_K=[301.], temperature_peak_K=[.1-.02j],
+    opd_m=[1e-11], opd_peak_m=[2e-12j])
+print(result["carrier"], result["positive"], result["negative"])
+```
+
+Use normal +z incidence from vacuum, tangential electric amplitude,
+exp(−iωt) optical convention and a fixed positive real substrate index.
+Order lossless layers from the incident side. Each sample has one
+temperature through all layers. Use normalized incident-mode intensity
+weights. Inputs are mean temperature and support OPD plus peak complex
+oscillations under Re(A exp(+iΩt)). The entire local cycle must stay
+inside valid_K. Assume a weak probe, optically semi-infinite substrate,
+local parallel faces and negligible coating thermal and mechanical loading.
+
+Let k=2π/λ, D the reflected support path, e the sum of layer thickness
+derivatives and T the rise above reference. The rear of the coating
+follows the support. Its front moves additionally by −eT. At the original
+front reference plane the reflected field is
+
+    F = exp(i k (D−2 e T)) r(T).
+
+The carrier uses the mean state. Differentiate the Fresnel recurrence
+including temperature-dependent index and optical thickness. The positive
+envelope coefficient is (F_D D_peak + F_T T_peak)/2, summed over samples.
+For the negative coefficient conjugate the two drive phasors only. Thus
+`positive` multiplies exp(+iΩt) at optical frequency ω−Ω and `negative`
+corresponds to ω+Ω. Each gives support, coating and total contributions
+relative to incident amplitude. Do not add the coating extension twice.
+Check small-signal accuracy and field cancellation independently.
+
+[Plan](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225049984).
+Run `python -I tests/guided_coating.py` and `python examples/guided_coating.py`
+with Node available in the installed example environment. An expanding
+vacuum spacer changes no thermal derivative. Two-layer derivatives agree
+with differenced [film](film.md) reflections. For probe A at 0.001× loads
+and the layer above, both first sidebands pass the 1% plus 1e−9 budget at
+all six drives against a 128-time Airy calculation. Freezing the local
+coating at each site's mean state passes 0/6 on each side. Spatial
+refinement and 256-time controls pass their registered tolerances.
+These synthetic layer parameters are illustrative.
+
+真空沿 +z 正入射，取切向电场，光载波按 exp(−iωt)。透明层由入射侧起排列，
+半无限基底折射率固定。每个横向采样点的各层同温，取入射模强度归一权重。
+支承反射光程与温度均给出均值及复峰值，整个周期须在温度范围内。
+假设弱探针、局部平行界面，忽略膜层对热与力的加载。
+
+膜后面随支承移动，前面另减总膜厚增量。相对原前面按上式传播。
+对界面递推求导，同时计及折射率与光学厚度。正包络系数对应光学下侧带，
+负包络系数对应上侧带，只共轭两项驱动相量。输出为相对入射振幅的支承、
+膜层与总贡献。切勿重复加入膜厚增量。
+
+按上方命令复算。在千分之一功率的合成例中，与 128 点艾里时域计算相比，
+按 1% 加 1e−9 的复振幅预算，两个侧带各 6/6 通过。将膜系冻结在各点均温
+仅计支承位移时各为 0/6。空间加密、256 时刻与双层导数对照通过。
