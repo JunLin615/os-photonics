@@ -105,3 +105,30 @@ Multiple spheres, layered spheres and substrates are outside this model.
 150 nm，偶极模型为 73388.03 nm²，Mie 为 90468.49 nm²，前者低约 18.9%。
 测试还核对 x=π、m=2 的解析系数和有损瑞利极限。此模型不覆盖多球、
 分层球和基底。
+
+## Plane-wave force in vacuum / 真空平面波辐射力
+
+```json
+{"task":"mie","wavelength_nm":532,"radius_nm":150,"n":1.5,"force_irradiance_W_m2":1000}
+```
+
+For an isotropic sphere the net force is parallel to propagation.
+Use vacuum k in nm⁻¹. The axial scattered moment in nm² follows from
+the complex coefficients. In the following equation a prime denotes
+the next order and * denotes conjugation.
+
+    J = 4π/k² Σ Re[ l(l+2)/(l+1) (a a′* + b b′*)
+                    + (2l+1)/(l(l+1)) a b* ]
+
+The final next-order term is zero at truncation. momentum.pressure_nm2
+is Cabs+Csca−J. Multiply by incident irradiance in W/m² and by
+10⁻¹⁸/299792458 to get longitudinal_N. Check angular_difference_nm2,
+the independent μ-weighted angular integral minus J. This checks the
+truncated series only. Vary max_order separately. As with
+[cubewave](cubewave.md), force requires unit background index.
+For an electric dipole alone the first moment vanishes by parity.
+
+上例消光截面约 90468.49 nm²，散射向前带走的动量对应 56519.67 nm²，
+有效压力截面约 33948.82 nm²，纵向力约 1.13241×10⁻¹⁹ N。只用两个极角
+节点时，一阶矩积分误差超过 8000 nm²。系数公式与角积分应分开核对。
+这是单个球体的合成结果，未包含支撑反力、背景介质或邻近颗粒。
