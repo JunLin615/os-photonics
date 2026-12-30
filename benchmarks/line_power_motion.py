@@ -6,7 +6,7 @@ from os_photonics.line_force import prepare
 from os_photonics.line_power_motion import analyze
 
 
-def study(stream):
+def study(stream, sharp=False):
     bases = {}
     for row in map(json.loads, stream):
         if row["mode"] != "tagged":
@@ -17,9 +17,16 @@ def study(stream):
         basis = bases[key]
         frame = dict(row["frame"], constant_power_ratio=False)
         floor = arb(frame["floor_N"])
-        for limit in (".001", ".01", ".1"):
+        limits = (".001", ".01", ".1")
+        if sharp:
+            limits += (".5", "1")
+        for limit in limits:
             result = analyze(basis=basis, frame=frame, relative_limit=limit,
                              matched_power_weights=True, independent_phase_monitor=True)
+            outputs = [("bounded", result), ("locked", row["result"])]
+            if sharp:  # #1110 comment 8235521466
+                outputs.append(("sharp", analyze(basis=basis, frame=frame, relative_limit=limit,
+                                matched_power_weights=True, independent_phase_monitor=True, sharp=True)))
             for direction in (-1, 1):
                 truth = []
                 for model in basis:
@@ -31,7 +38,7 @@ def study(stream):
                             total += arb(weight)*(a*(1-p)+b*sine*p.sqrt())
                     truth.append(total)
                 expected = [1 if v > floor else -1 if v < -floor else 0 for v in truth]
-                for mode, output in (("bounded", result), ("locked", row["result"])):
+                for mode, output in outputs:
                     covered = "force_N" in output and all(arb(x).contains(v)
                                                     for x, v in zip(output["force_N"], truth))
                     decided = output["status"] in ("same", "opposite")
@@ -44,5 +51,5 @@ def study(stream):
 
 if __name__ == "__main__":
     with ctx.workprec(224):
-        for record in study(sys.stdin):
+        for record in study(sys.stdin, sharp=sys.argv[1:] == ["--sharp"]):
             print(json.dumps(record, allow_nan=False))
