@@ -406,3 +406,32 @@ unmeasured angles, skew rays, footprint shifts or coherent overlap.
 两束光平均入射角为 35°，p 偏振热功率上界为 6.090 µW，
 而仅计算平均角为 5.944 µW。若改为 [[-35,1]]，上界超过
 8 µW。晶体含倾斜振子，翻转入射方向须保留实验室轴和角度符号。
+
+### Absorbing exit half-space / 有损半无限基底
+
+```sh
+echo '{"task":"oblique","source":"synthetic","substrate_n":[3.7,0.12],"wavelength_nm":600,"angle_deg":56}' | python -m os_photonics
+```
+
+The direct Python/JSON oblique task additionally accepts substrate_n
+as [n,k] with both entries strictly positive and a nonempty source.
+Give an index valid at this specific vacuum wavelength. Other port
+models still require real indices. With exp(−iωt), choose the outgoing
+q = sqrt((n+ik)²−s²) with positive real and imaginary parts for conserved
+tangential wave number s in vacuum units. Use admittances q+s²/q and q
+for tangential Ex and Ey. Keep the same positive x direction for reflected
+p. A beam-following convention may reverse its sign.
+
+T measures Poynting flux just inside the substrate, equal to substrate_A
+for this infinite absorber. Do not add the two. A and layer_A count
+only finite layers. R+A+T=1 for each input polarization. No residual
+transmitted power reaches infinity. No heat localization, backside,
+luminescence, or oxide is implied. Supply any known oxide as a finite
+layer. A constant test index is synthetic and cannot establish agreement
+with a specific wafer.
+
+The example gives R ≈ [0.1296734,0.5354900]. The installed check compares
+complex Fresnel amplitudes including a weak absorber beyond the lossless
+critical angle. With a tilted anisotropic coating the same exit also agrees
+in all four complex reflections and deposited powers with a 20 µm backing
+whose residual transmission is below 1e−20.
