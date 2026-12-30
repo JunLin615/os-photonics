@@ -162,3 +162,24 @@ if __name__ == "__main__":
     assert abs(small["residual"]["span"]-span)<1e-9
     registered(test,band,.1)
     print("Color pairing",small["range"],large["upper_example"])
+
+    tiles = dict(source="synthetic calibrated footprint translation",
+                 size_mm=[[2,2],[2,2]], shift_mm=[[.5,0],[.5,0]])
+    monitor = dict(source="synthetic pre-stop normalization",quantity="T",
+                   wavelength_nm=560,range=[.305,.310],tiles=tiles)
+    shifted = solve(dict(study,transport=dict(coupling,monitor=monitor)))
+    moved = shifted["result"]["scenarios"][0]["transport"]
+    aligned = condition(study,monitor["range"])
+    assert aligned["target_range"][1] < .06 < moved["conditioned"]["target_range"][0]
+    assert moved["tiles"]["outside"] == [[0,0],[.25,.25]]
+    # Four equal strips per tile. One moves into the adjacent tile,
+    # one exits the aperture. Never renormalize the surviving seven.
+    for endpoint in ["minimum","maximum"]:
+        fit = moved["conditioned"][endpoint]
+        a,b = fit["flow"]
+        local = aligned["monitor_response"]
+        reading = sum((3*a[j]*local[0][j]+(a[j]+3*b[j])*local[1][j])/4
+                      for j in range(2))
+        assert abs(reading-fit["x"])<1e-12
+        assert abs(sum(b)/4-.125)<1e-12
+    print("Monitor shift",aligned["target_range"],moved["conditioned"]["target_range"])
