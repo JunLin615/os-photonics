@@ -18,3 +18,39 @@ assert test("nonpositive",dict(result,vertex_residual_W=[[1,2]]*3))["status"]=="
 assert test("nonpositive",dict(result,vertex_residual_W=[[0,0]]*3))["best"]["adverse_share"]==[0,1]
 assert test("nonpositive",dict(result,status="holdout_mismatch"))["status"]=="unresolved"
 print("Projected",a,b,high["best"]["adverse_share"])
+
+from os_photonics.pupil_followup import decide,plan
+
+candidate = {k:v for k,v in pair.items() if k!="nominal"}
+def follow(bounds):
+    return plan(result=dict(result,alpha=.05,vertex_residual_W=bounds),candidates=[candidate],risk=.01)
+
+assert follow([[0,0]]*3)["selected"] is None
+study = follow(result["vertex_residual_W"])
+assert study["combined_risk"]==.06 and study["selected"]["id"]=="one"
+exposure = dict(id="on",T=900000,C=100000,dark=dict(id="blocked",T=0,C=0,duration_ratio=10))
+request = dict(design=study,setting="one",exposure=exposure,same_distribution=True,
+               independent_poisson=True,simultaneous=True,unsaturated=True,
+               stable_dark=True,calibration_valid=True,fresh=True)
+assert decide(**request)["status"]=="above"
+assert decide(**dict(request,exposure=dict(exposure,T=1)))["status"]=="below"
+assert decide(**dict(request,exposure=dict(exposure,T=100000)))["status"]=="unresolved"
+assert decide(**dict(request,fresh=False))["status"]=="unresolved"
+try:
+    decide(**dict(request,setting="two"))
+except ValueError:
+    pass
+else:
+    raise AssertionError("unplanned command accepted")
+
+bounded = dict(candidate,T=[[.1,.1],[2.9,2.9],[.5,.5]],C=[[.9,.9],[.1,.1],[.5,.5]])
+bounded_plan = plan(result=dict(result,alpha=.05),candidates=[bounded],risk=.01)
+zero = dict(exposure,T=0,C=0)
+assert decide(**dict(request,design=bounded_plan,exposure=zero))["status"]=="unresolved"
+assert decide(**dict(request,design=bounded_plan,exposure=dict(exposure,T=100000000)))["status"]=="incompatible"
+assert decide(**dict(request,design=bounded_plan,calibration_valid=False))["status"]=="unresolved"
+
+# All upper endpoints positive, but some lower endpoints negative.
+nested = dict(result,alpha=.05,vertex_residual_W=[[-2,1],[1,1],[2,2]])
+for goal,expected in (("above","planned"),("below","unresolved"),("both","unresolved")):
+    assert plan(result=nested,candidates=[candidate],risk=.01,goal=goal)["status"]==expected

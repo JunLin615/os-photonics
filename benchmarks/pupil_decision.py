@@ -15,7 +15,17 @@ from os_photonics.pupil_budget import _span
 from pupil_transfer import spectrum,analyzer,draw,offsets
 
 
-def forecast(audit,outside):
+def means(curve,axis):
+    select = analyzer(-36+degrees(atan2(axis[1],axis[0]))/2)
+    t,c = .014*690/532*.08,.014*690/532*.7
+    for wl,m,q,j,y in spectrum(16):
+        scale = (curve[j]*(1-y)+curve[j+1]*y)*wl*m*.986/532
+        t += scale*select(q)
+        c += scale*(1-select(q))
+    return t,c
+
+
+def forecast(audit,outside,nominal=True):
     bounds = _shares(audit["alignment"]["absolute_deg"],[Fraction(".975"),Fraction(".985")],Fraction("1e-11"))
     variants = []
     calibration = {}
@@ -25,25 +35,23 @@ def forecast(audit,outside):
             photon = _photons(list(map(Fraction,offsets)),[Fraction(str(x)) for x in curve],Fraction(532))
             power = [p for p in photon for _ in (0,1)]
             for axis in ([1,0,0],[0,1,0],[.6,.8,0],[.6,-.8,0]):
-                select = analyzer(-36+degrees(atan2(axis[1],axis[0]))/2)
-                t,c = .014*690/532*.08,.014*690/532*.7
-                for wl,m,q,j,y in spectrum(16):
-                    scale = (curve[j]*(1-y)+curve[j+1]*y)*wl*m*.986/532
-                    t += scale*select(q)
-                    c += scale*(1-select(q))
                 lower,upper = bounds(_axis(axis),[_axis(a) for a in audit["mixture_axes"]]*4)
                 T = [_span([p*x,p*y]) for p,x,y in zip(power,lower,upper)]
                 C = [_span([p*(1-y),p*(1-x)]) for p,x,y in zip(power,lower,upper)]
                 key = str(len(variants))
                 variants.append(dict(id=key,T=T+[outside[b][0] for b in audit["bands"][1:]],
-                                     C=C+[outside[b][1] for b in audit["bands"][1:]],nominal=float(t/(t+c))))
-                calibration[key] = curve,axis,t,c
+                                     C=C+[outside[b][1] for b in audit["bands"][1:]]))
+                calibration[key] = curve,axis
+                if nominal:
+                    t,c = means(curve,axis)
+                    variants[-1]["nominal"] = float(t/(t+c))
+                    calibration[key] = curve,axis,t,c
     return variants,calibration
 
 
-def verify(result,variants,trials):
+def verify(result,variants,trials,side=0):
     v = np.array([[float(Fraction(x)) for x in row] for row in result["spectrum"]["fit_vertices"]])
-    r = np.array(result["vertex_residual_W"])[:,0]
+    r = np.array(result["vertex_residual_W"])[:,side]*(1-2*side)
     for candidate,trial in zip(variants,trials):
         for i,expected in enumerate(trial["adverse_share"]):
             sign = 1-2*i
