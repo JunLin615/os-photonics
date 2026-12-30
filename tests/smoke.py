@@ -2111,3 +2111,9 @@ beam_shift = by_name["criticalbeam"]
 assert beam_shift["status"]=="sampled" and abs(beam_shift["above_critical"]-.5)<1e-10
 assert abs(beam_shift["shift_nm"]-2056.41974)<.001
 print("Finite critical s beam",beam_shift["R"],beam_shift["shift_nm"])
+
+resonant_beam = solve(dict({"task":"criticalbeam","source":"synthetic","stack":{"incident_n":1.5,"substrate_n":1,"wavelength_nm":600,"polarization":"s","angle_deg":48,"layers":[{"n":1,"thickness_nm":2000},{"n":1.6,"thickness_nm":328.9436791166706}]},"waist_nm":30000,"panels":64},turn_budget=512))["result"]
+assert resonant_beam["status"]=="unresolved"
+proof = resonant_beam["winding"]
+assert proof["status"]=="enclosed" and 1.036<proof["turns"]<1.037
+print("Guided reflection",proof)

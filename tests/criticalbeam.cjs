@@ -61,6 +61,17 @@ for(const polarization of ['s','p']){
   const r=solve(guide)
   if(!(r.position_change_nm<.001&&r.phase_step_rad<.05&&r.status==='unresolved'&&
        r.unresolved_p.some(([a,b])=>a<=p&&p<=b)))throw Error("missed guide resonance")
+  const adaptive=solve({...guide,turn_budget:512}).winding
+  const reverse=solve({...guide,turn_budget:512,stack:{...guide.stack,angle_deg:-48}}).winding
+  const bare=solve({...guide,turn_budget:512,stack:{...guide.stack,layers:[]}})
+  near(adaptive.turns-bare.winding.turns,1,2e-8)
+  near(adaptive.turns+reverse.turns,0,1e-7)
+  const [lo,hi]=adaptive.interface_shift_nm
+  if(!(74000<lo&&lo<75000&&76000<hi&&hi<77000))throw Error("expected finite resonance shift")
+  near(lo,-reverse.interface_shift_nm[1],.01)
+  const [a,b]=bare.winding.interface_shift_nm
+  if(!(a<bare.shift_nm&&bare.shift_nm<b))throw Error("Fresnel outside phase interval")
+  if(solve({...guide,turn_budget:32}).winding.status!=='unresolved')throw Error('phase budget')
   const fine=solve({...guide,panels:128})
   if(Math.abs(fine.shift_nm-r.shift_nm)<90)throw Error("expected alias on shifted sampling")
 }

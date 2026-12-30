@@ -84,15 +84,15 @@ actual interference again.
 
 ### Hidden reflection turns / 采样间的相位绕转
 
-On each fine step enclose the complex reflection in a disk. The real
-and imaginary parts of the outgoing longitudinal root vary monotonically
-in p². Center the root disk at the midpoint in p² and take the larger
-endpoint distance. Use s admittance or p impedance for the Fresnel
-ratio. Bound a propagation factor using its derivative and the smallest
-attenuation on that step. Carry the return through (f+z)/(1+fz)
-with denominator margin reduced by both first-order radii and their
-product. If the final disk misses zero with angular span below π/2,
-no full turn can hide on that step in exact arithmetic.
+On each fine step enclose the numerator and denominator of complex
+reflection in separate disks. The real and imaginary parts of the
+outgoing longitudinal root vary monotonically in p². Center its disk
+at the midpoint in p² and take the larger endpoint distance. Use
+s admittance or p impedance and bound propagation by its derivative
+at the least attenuation. Propagate homogeneous numerator and
+denominator without dividing by internal evanescent reflections.
+Only divide at the entrance. If the two disk half-angles sum to less
+than π/4, no full turn can hide on that step in exact arithmetic.
 
 unresolved_p records intervals without this check, including possible
 Brewster zeros and poorly bounded denominators. Any such interval
@@ -110,3 +110,43 @@ interval containing the guide condition.
 逐段包围复反射系数，若无法排除两点间绕转则给出对应横向波数区间。
 可能的布儒斯特零点也会被保守标记。该检查仅用于防止漏掉相位整圈，
 没有给出质心求积的严格误差上界。
+
+### Adaptive total-reflection shift / 全反射相位积分
+
+```python
+from os_photonics import solve
+q = solve({"task":"examples"})["criticalbeam"]
+guide = dict(q["stack"],angle_deg=48,layers=[
+    dict(n=1,thickness_nm=2000),dict(n=1.6,thickness_nm=328.9436791166706)])
+r = solve(dict(q,stack=guide,turn_budget=512))["result"]
+print(r["status"], r["winding"])
+```
+
+Set turn_budget (16…4096 interval visits) only for transparent films
+with the **entire** retained spectrum in total internal reflection.
+Then |r|=1, and the interface shift is the Gaussian-weighted negative
+phase derivative divided by k₀. Split at the Gaussian center so the
+weight W is monotone on every interval. Require a phase disk on each
+subinterval. Write φ relative to its local center, with |φ| ≤ δ.
+Integration by parts gives
+
+    −∫ W dφ = W(left)φ(left) − W(right)φ(right) + ∫ φ dW.
+
+The last term is bounded in magnitude by δ times the endpoint weight
+difference in absolute value. Bisect the largest such contribution
+after resolving all turns. Use the truncated Gaussian normalization.
+The interval is for interface_shift_nm only, before adding entrance
+spacer and geometric propagation. The ordinary sampled result keeps
+its own status. A depleted budget or inconsistent endpoint phase
+returns unresolved. Range arithmetic assumes exact field operations.
+A small phase padding is included but floating-point roundoff near
+a pole is not rigorously enclosed. Check signed reversal and refine.
+
+In this example the ordinary grid misses nearly one turn. The adaptive
+phase drop divided by 2π is about 1.036746, compared with 0.036746
+for the bare substrate. At 512 visits the interface shift interval is
+74.44–76.53 µm. A 32-visit budget cannot resolve the resonance.
+
+该选项要求所有膜层透明，截取的全部角谱都在全反射区。对每段相位分部积分，
+先拆开可能漏圈的区间，再加密权重误差最大的区间。输出界面位移范围与普通网格
+状态分别保留，不含入口匹配段的几何位移。近极点的舍入误差未严格包围。
