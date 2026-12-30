@@ -1,4 +1,5 @@
 """Runnable stdin examples for selected installed Python utilities."""
+import json
 from importlib import resources
 from pathlib import Path
 
@@ -14,6 +15,8 @@ def _records():
         return dict(reading=[value,value],gain=[1,1],offset=[0,0])
     left,right = [dict(u=u,v=[-.04,.04]) for u in ([.62,.70],[.70,.78])]
     return {
+        "slit_force": ("assess","radialsphere",json.loads(
+            resources.files("os_photonics").joinpath("slit_force_example.json").read_text(encoding="utf8"))),
         "slit_pairs": ("directions","radialsphere",dict(
             wavelength_nm=420,radius_nm=142.08,n=[1.5,.01],max_order=12,
             radius_error_nm=.02,index_radius=.0001414213562373095,
@@ -92,7 +95,7 @@ def guide(name=None):
     """List entry points or read one bundled guide and a synthetic input."""
     records = _records()
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
-                        requires_node=key in ("standing","slit_replay","slit_fit","slit_family","slit_pairs")) for key,(fn,file,_) in records.items()}
+                        requires_node=key in ("standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force")) for key,(fn,file,_) in records.items()}
     if name is None:
         return catalog
     if not isinstance(name,str) or name not in catalog:

@@ -87,6 +87,10 @@ def check(*, study, candidate):
 
 def compare(*, study, phases=32, correlated=False):
     """SciPy proposes both a candidate and a separating direction. Neither is trusted."""
+    return _compare(study=study,phases=phases,correlated=correlated)
+
+
+def _compare(*, study, phases, correlated, linear_window=None):
     import numpy as np
     from scipy.optimize import linprog
     if type(phases)!=int or not 8<=phases<=128:
@@ -130,6 +134,14 @@ def compare(*, study, phases=32, correlated=False):
     for k in range(1+len(disks)):
         start = size+k*phases
         M[start:start+phases,2*k+1:2*k+3] = angles
+    if linear_window is not None:
+        # Proposal only. No feasibility or exclusion claim relies on this row.
+        gradient,lo,hi = linear_window
+        constraints = np.zeros((2,dim+1))
+        constraints[0,:3] = gradient
+        constraints[1,:3] = -np.asarray(gradient)
+        M = np.vstack((M,constraints))
+        rhs = np.r_[rhs,hi,-lo]
     sol = linprog(np.r_[np.zeros(dim),1.],A_ub=M,b_ub=rhs,
                   bounds=[(-1,1)]*dim+[(0,None)],method="highs-ds")
     if not sol.success:

@@ -742,3 +742,48 @@ extremes give a maximum signed nonlinear residual 3.695e−6 versus
 the 9.5571e−6 analytical allowance. These independent order-15 and
 24-node samples cannot certify the entire set. 455 nm 仅做离散抽查，
 不能替代全域证明或舍入误差分析。
+
+### Same observations, opposite force / 相同观测下的反向力
+
+```sh
+python -m os_photonics --python-example slit_force | python -m os_photonics.slit_force
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python benchmarks/slit_force.py
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python benchmarks/slit_force.py --seek
+```
+
+The installed JSON replay needs Node and Python. It freezes the
+counterexample so LP and SciPy versions cannot change it. Run the
+benchmark with --export to regenerate a proposal with NumPy and SciPy.
+The [original amplitude-only search](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8223160168)
+returned compatible forces of the same sign in all eight trials.
+The [additional sign search](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8223195787)
+found one reversal among these eight, for gradient +0.001, independent
+angles and illuminations, shared gain and pointing within each S1/S2 pair.
+The other searches are inconclusive.
+
+Use `os_photonics.slit_force.assess(**request)` with a slit_solve study,
+a uniform candidate, profile layers, backward amplitude counter for the
+force trial and forward irradiance_W_m2. The supplied profile uses unit
+gain and nominal angles. Both models must fit every complex observation
+plus study.margin within study.error, and their axial forces must each
+be within force_error_N of force_N including force_margin_N. Opposite
+signs must survive that margin. The [omitted orders](radial_tail.md)
+must fit inside the margins too. Only then is status opposite_witness.
+Radial steps, inputs and floating point still need separate justification.
+With no candidate, supply minimum_magnitude_N for the approximate search
+or call seek. The search uses a central difference force constraint on
+the uniform family. This guides proposal generation only. The final
+nonlinear replay uses the original budgets, including the sign margin.
+
+At 532 nm, 1000 W/m² forward and +i backward, the nominal 142.08 nm
+graded sphere gives −1.6444084e−22 N. The uniform sphere of radius
+142.07811316 nm and index 1.50009028+0.00989124i gives +9.99028e−24 N.
+The force tolerance is 3e−22 N. The largest of 44 uniform amplitude
+errors plus margin is 5.989e−5 against 1e−4. This is an ambiguity
+even between two radial models, separate from voxel sign errors.
+
+安装示例固定两组参数和全部合成读数，无需优化器即可复算。只按振幅
+寻找的首批八组候选均与目标同号，事后另加线性化力约束寻找反例，得到
+一组通过原非线性判据的反号见证。两球均满足同一振幅与力观测预算。
+按照明和角度分别标定，同角两偏振共用设置。多极尾项小于给定余量，
+不含步长、初值和浮点误差。此例揭示反演歧义，未解决体素离散反号。
