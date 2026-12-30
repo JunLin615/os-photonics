@@ -9,6 +9,21 @@ from pupil_meter_lines import references, net
 from pupil_extrema import inequalities, linprog
 
 
+def system(data,rays,model,args,base,d,c):
+    z,w,m,r = rays
+    x = z/24
+    adjusted = (z,w*(1+d*x+c*x*x)/(1+.012*x-.025*x*x),m,r)
+    cuts = inequalities(data["meter"],base["spectrum"],adjusted,0)
+    rates = integrate(adjusted,model)
+    num,den = rates[:,0]-rates[:,1],rates.sum(axis=1)
+    odds = [np.sqrt(float(F(e["odds_squared"]))) for e in base["swap"]["joint_odds_endpoints"]]
+    contrasts = [(o-1)/(o+1)/k for o in odds for k in args["swap"]["visibility"]]
+    extra = [num-max(contrasts)*den,min(contrasts)*den-num]
+    cuts = np.vstack([cuts,extra])
+    weights = np.array(args["analyzer"]["response_W"])
+    return num,den,cuts,weights
+
+
 def check(data,cal,rays,model,args,result):
     base = result["prediction"]
     anchor = base["spectrum"]["witness"]
@@ -18,18 +33,8 @@ def check(data,cal,rays,model,args,result):
         l,h = net(base["spectrum"]["calibration"],row["id"],"T")
         u,v = net(base["spectrum"]["calibration"],row["id"],"C")
         assert l/v-1e-12<=a*(1+d*x+c*x*x)<=h/u+1e-12
-    z,w,m,r = rays
-    x = z/24
-    adjusted = (z,w*(1+d*x+c*x*x)/(1+.012*x-.025*x*x),m,r)
-    cuts = inequalities(data["meter"],base["spectrum"],adjusted,0)
-    rates = integrate(adjusted,model)
-    num,den = rates[:,0]-rates[:,1],rates.sum(axis=1)
     verify(args["swap"],base["swap"])
-    odds = [np.sqrt(float(F(e["odds_squared"]))) for e in base["swap"]["joint_odds_endpoints"]]
-    contrasts = [(o-1)/(o+1)/k for o in odds for k in args["swap"]["visibility"]]
-    extra = [num-max(contrasts)*den,min(contrasts)*den-num]
-    cuts = np.vstack([cuts,extra])
-    weights = np.array(args["analyzer"]["response_W"])
+    num,den,cuts,weights = system(data,rays,model,args,base,d,c)
     endpoints = []
     for i,sign in enumerate((1,-1)):
         lp = linprog(sign*weights,A_ub=cuts,b_ub=np.zeros(len(cuts)),A_eq=np.ones((1,9)),b_eq=[1],

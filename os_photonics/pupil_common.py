@@ -58,17 +58,17 @@ def _replay(swap,edges,q):
     return dict(_trace(rows,gain*odds,gain/odds),visibility=str(k),contrast=str(q))
 
 
-def _curves(meter,analyzer,model,region):
+def _curves(meter,analyzer,model,region,shape=()):
     nodes = [_number(x)/_number(meter["scale_nm"]) for x in meter["offsets_nm"]]
     size = 2*len(nodes)
     extra = [F(x) if isinstance(x,str) else _number(x) for x in analyzer.get("outside_totals",())]
 
     def columns(key):
         pattern = [row[key] for row in model["channels"]]
-        basis = list(_basis(nodes,meter["mixture_axes"],pattern[:size]))
+        basis = list(_basis(nodes,meter["mixture_axes"],pattern[:size],max(2,len(shape)-1)))
         tail = [x*_number(y) for x,y in zip(extra,pattern[size:])]
         for d,c in region:
-            yield [a+d*b+c*q for a,b,q in basis]+tail
+            yield [r[0]+d*r[1]+c*r[2]+sum(a*b for a,b in zip(r,shape)) for r in basis]+tail
     return list(zip(columns("difference"),columns("sum")))
 
 
@@ -93,7 +93,7 @@ class Study(Envelope):
             return dict(result,status="common_mismatch")
         return dict(result,**self._slice(analyzer,swap,prediction,self.fit["witness"],len(region)==1))
 
-    def _slice(self,analyzer,swap,prediction,anchor,unique=False):
+    def _slice(self,analyzer,swap,prediction,anchor,unique=False,shape=()):
         model = prediction["transfer"]["model"]
         edges = prediction["swap"]["joint_odds_endpoints"]
         outer,inner = _ranges(edges,_interval(swap["visibility"]))
@@ -104,12 +104,12 @@ class Study(Envelope):
         meter["response_W"] = weights[:n]
         for key,x in zip(self.bands,weights[n:]):
             meter["outside"]["lines"][key]["response_W"] = x
-        curves = _curves(meter,analyzer,model,fixed)
+        curves = _curves(meter,analyzer,model,fixed,shape)
 
         def check(interval):
             if interval is None or interval[0]>interval[1]:
                 return {}
-            return _compare(**meter,region=fixed,joint_constraints=[(curves,*interval)],extrema=True)
+            return _compare(**meter,region=fixed,shape=shape,joint_constraints=[(curves,*interval)],extrema=True)
 
         tested = check(inner)
         if "joint_extrema" not in tested:
@@ -118,7 +118,10 @@ class Study(Envelope):
             return dict(fixed="empty",status="common_mismatch" if unique else "unresolved")
         witnesses = tested["joint_extrema"]
         for edge in witnesses:
-            q = _ratio(curves[0],list(map(F,edge["powers"])))
+            powers = list(map(F,edge["powers"]))
+            if not any(a*b for a,b in zip(curves[0][1],powers)):
+                return dict(status="unresolved",fixed="zero_throughput")
+            q = _ratio(curves[0],powers)
             edge["swap"] = _replay(swap,edges,q)
         return dict(status="witnessed",fixed="witnessed",joint_at_witness=witnesses)
 

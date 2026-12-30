@@ -28,7 +28,7 @@ def _ratio(pair,weights):
     return sum(x*w for x,w in zip(num,weights))/sum(y*w for y,w in zip(den,weights))
 
 
-def _compare(*,region=None,joint_constraints=(),cut_reader=None,collect=None,tail=None,extrema=False,source,kind,offsets_nm,mixture_axes,knot_fractions,scale_nm,anchor_nm,
+def _compare(*,region=None,joint_constraints=(),shape=(),cut_reader=None,collect=None,tail=None,extrema=False,source,kind,offsets_nm,mixture_axes,knot_fractions,scale_nm,anchor_nm,
             compensation_nm,response_W,frames,risk,stationary,core_only,independent_poisson,
             stable_dark,simultaneous,unsaturated,balanced_gain,fixed_W=0,outside=None):
     """Predict held shares and test all frames at one common power allocation."""
@@ -85,6 +85,33 @@ def _compare(*,region=None,joint_constraints=(),cut_reader=None,collect=None,tai
         def vector(order):
             return next(_rows(offsets_nm,mixture_axes,source=source,scale_nm=scale_nm,
                               limits=[dict(item,order=order)]))[0]
+        if shape:
+            # A fixed detector perturbation known to vanish at every
+            # standard. Apply it to both numerator and denominator.
+            if not free or region is None or tail:
+                raise ValueError("use free calibrated powers with fixed outside responses")
+            if row["component"]=="contrast":
+                if k!=0:
+                    raise ValueError("contrast accepts order zero")
+                moments = list(_basis(nodes,mixture_axes,row["contrast"],len(shape)-1))
+            else:
+                moments = [[value*_moment(nodes,i//2,m+k) for m in range(len(shape))]
+                           for i,value in enumerate(vector(0))]
+            curves = []
+            for d,c in region:
+                coeff = list(shape)
+                coeff[0] += 1
+                coeff[1] += d
+                coeff[2] += c
+                num = [sum(a*b for a,b in zip(coeff,basis)) for basis in moments]
+                den = [sum(a*_moment(nodes,i,m) for m,a in enumerate(coeff))
+                       for i in range(len(nodes)) for _ in range(2)]
+                if external:
+                    u,v = external.curves[row["id"]]
+                    num.extend(u)
+                    den.extend(v)
+                curves.append((num,den))
+            return curves,F(0)
         if row["component"]=="contrast":
             if not free or k!=0 or not isinstance(source,str) or not source.strip():
                 raise ValueError("use free powers, a source and order zero for contrast")
