@@ -953,3 +953,35 @@ whole enclosure. No signed force decision is scored at zero.
 球对称模型零轴向力附近仍有吸收力矩。用端点净功率及二阶导数界
 覆盖整个根区间，再与中心插值比较。两个包络均在五组通过，力矩
 结论仅适用于同一实验室圆偏振和指定连续模型。此处不作力方向判定。
+
+### Voxel comparison near a zero / 零点附近的体素对照
+
+```sh
+python -I benchmarks/zero_torque.py < power.jsonl > torque.jsonl
+python -I benchmarks/voxel_zero.py < torque.jsonl
+```
+
+[Registered check](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8232530030)
+at the five fixed centers, grids 6/7/8 and +z and [1,1,1] axes.
+The reference encloses the entire narrow gradient bracket. Compare
+torque, net power and actual non-target power in that order.
+The last two methods replace the net term with the five-node radial
+prediction. They retain either the full mode correction to torque
+or its change from the uniform lattice.
+
+| Method | Torque | Net | Other | Joint first 18 | Joint held 12 |
+|---|---:|---:|---:|---:|---:|
+| Direct | 0 | 0 | 30 | 0 | 0 |
+| Increment | 24 | 23 | 30 | 17 | 6 |
+| Direct with radial net | 30 | 30 | 30 | 18 | 12 |
+| Increment with radial net | 30 | 30 | 30 | 18 | 12 |
+
+All direct and increment force magnitudes at the rounded centers
+exceed 1e−28 N. Direct exceeds 3e−22 N in 15 cases, increment in
+none. Neither net substitution changes the force. The actual
+continuum root has zero force, so no sign score enters this table.
+
+直接体素净功率与力矩各 0/30。改用径向五节点净功率后，保留全部
+模态力矩修正或其增量，两者的三项联合都为 30/30。此替换依赖已知
+球对称材料，并未修正体素内场。力只比较中心估计与零的距离，不能
+把中心与真实零点混同。保留旧 0/24 和 0/18。
