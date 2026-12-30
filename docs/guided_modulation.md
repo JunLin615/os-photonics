@@ -2854,3 +2854,49 @@ degree 12. Only the Taylor remainder for supplied moments is bounded.
 沉积绝对值积分上界时用几何级数界定余项。冻结两频率的温度中心，
 比较各独立模式的热传递，阈值为 10 µK 和 1 nW。八阶两项均过
 24/24。仅界定已知矩的截断误差，不含舍入、矩输入误差或反馈变化。
+
+### Periodic depth redistribution / 周期层内再分配
+
+`guided_moment_cycle.moment_cycle` accepts the coupled strip settings
+with explicit normalized edges and a moment degree. Use `degree=None`
+for uniform deposition. The discrete optical law uses each strip and
+layer mean temperature. At every phase, compute layer loss by flux
+differences and normalize its standing-wave depth profile. Transform
+the resulting centered moments in time and project the strips onto
+cosines. Iterate the thermal response to update optical indices. This
+keeps the original finite time and space truncations. Neither uniqueness
+nor a residual bound follows from a small last step.
+
+`moments_W[h,strip,layer,p]` contains integrated strip watts times
+normalized centered depth to power p. `support_W[h,m]` is the cosine
+coefficient of heat flow through the film bottom times the full area.
+The DC, zero cosine entry equals total mean absorption. For nonzero
+orders use the complex coefficient including its phase. A support
+motion model must use the heat flow spectrum of the chosen deposition.
+
+[Original](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228581834)
+and [refined](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228624520)
+tests. Run `python -I tests/guided_moment_cycle.py`,
+`python examples/guided_moment_cycle.py` and repeat with `--reciprocal`.
+The two 16-segment trials use 1024 lateral modes, 64 phases and 12
+temporal orders. The independent calculation uses optical interface
+fluxes and analytical subcell diffusion. Compare the largest error
+across sampled temperatures and the largest absolute error across
+support coefficients. Require successive subcell results to differ
+by at most 5 µK and 0.5 nW. The initial 4 versus 8 subdivision
+comparison fails both at both frequencies. For finer grids use
+reciprocity to excite each target layer, plus a heat sheet at the
+contact divided by the base thermal impedance for support flux.
+
+At eight subdivisions the two algorithms differ by less than 6e−14 K
+and 9e−17 W. The 16 versus 32 comparison resolves both quantities
+at both frequencies. Uniform deposition misses the 10 µK and 1 nW
+targets twice each (at least 282 µK and 141 nW errors). Degrees 2,
+4 and 8 each meet both targets twice with differences below 0.282 µK
+and 0.139 nW from the fine calculation. This is a finite comparison.
+
+各相位按条带层均温求吸热，取归一化深度矩后投影到时间和空间模，
+更新光学折射率。支承接收的是底部通量余弦系数乘全口径面积，带相位。
+每层 4 对 8 子片的对照未达分辨线。用互易算法细化，8 子片与原法
+一致，16 对 32 子片两频率均达到分辨线。10 µK、1 nW 限值下均匀
+分配均失败，二、四、八阶矩均过。仅为有限离散比较，未证明唯一性。

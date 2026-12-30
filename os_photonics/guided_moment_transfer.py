@@ -23,20 +23,13 @@ def moment_response(*, thermal, length_m, modes, frequency_Hz, moments_W, variat
             or not _finite(length_m) or length_m <= 0
             or not _finite(frequency_Hz) or frequency_Hz < 0):
         raise ValueError("check centered moments, cosine indices, length and frequency")
-    thermal_matrix(**thermal, frequency_Hz=frequency_Hz)
-    w = 2*np.pi*frequency_Hz
-    area, h, k, c = (thermal[key] for key in ("area_m2", "height_m", "conductivity_W_mK", "capacity_J_m3K"))
-    cap = thermal["cap"]
-    d = cap["thickness_m"]/count
-    lateral = (np.pi*np.asarray(modes)/length_m)**2
-    a = h*np.sqrt(lateral+1j*w*c/k)
-    u = d*np.sqrt(lateral+1j*w*cap["capacity_J_m3K"]/cap["conductivity_W_mK"])
-    if max(abs(u)) > 2:
-        raise ValueError("resolve cell diffusion length before a centered Taylor expansion")
-    v = np.where(abs(u) < .01, 1., u)
-    half = np.sinh(v/2)/(v/2)
-    rem = np.where(abs(u) < .01, 1/24+u*u/1920+u**4/322560, (half-1)/(v*v))
-    average = 1+rem*u*u
+    kernel = _kernel(thermal, length_m, modes, frequency_Hz)
+    return _evaluate(kernel, p, variation_W)
+
+
+def _evaluate(kernel, p, variation_W=None):
+    import numpy as np
+    u, rem, average, rows = kernel
     # Integrate W = Wmid + B*sinh(u*y)/u + C*(cosh(u*y)-1)/u².
     odd = np.zeros_like(p[:, :, 0], complex)
     even = odd.copy()
@@ -69,8 +62,34 @@ def moment_response(*, thermal, length_m, modes, frequency_Hz, moments_W, variat
         def remainder(diff, jump):
             term = abs(diff)*r1[:, None]+abs(jump)*r2[:, None]
             return (term*total).sum(axis=1)/abs(average)
-    bounds = []
-    temp, flux = [], []
+    values = np.array([integrate(*row) for row in rows])
+    if not np.isfinite(values).all():
+        raise ValueError("nonfinite moment response")
+    out = dict(temperature_K=values[:-1].T, support_W=values[-1])
+    if variation_W is not None:
+        bounds = np.array([remainder(diff, jump) for mean, diff, jump in rows])
+        out.update(temperature_tail_K=bounds[:-1].T, support_tail_W=bounds[-1])
+    return out
+
+
+def _kernel(thermal, length_m, modes, frequency_Hz):
+    import numpy as np
+    count = thermal["count"]
+    thermal_matrix(**thermal, frequency_Hz=frequency_Hz)
+    w = 2*np.pi*frequency_Hz
+    area, h, k, c = (thermal[key] for key in ("area_m2", "height_m", "conductivity_W_mK", "capacity_J_m3K"))
+    cap = thermal["cap"]
+    d = cap["thickness_m"]/count
+    lateral = (np.pi*np.asarray(modes)/length_m)**2
+    a = h*np.sqrt(lateral+1j*w*c/k)
+    u = d*np.sqrt(lateral+1j*w*cap["capacity_J_m3K"]/cap["conductivity_W_mK"])
+    if max(abs(u)) > 2:
+        raise ValueError("resolve cell diffusion length before a centered Taylor expansion")
+    v = np.where(abs(u) < .01, 1., u)
+    half = np.sinh(v/2)/(v/2)
+    rem = np.where(abs(u) < .01, 1/24+u*u/1920+u**4/322560, (half-1)/(v*v))
+    average = 1+rem*u*u
+    rows, flux = [], []
     for unit in np.eye(count):
         response = cap_response(**cap, support_argument=a, support_resistance=h/k,
                                 lateral_per_m2=lateral, omega=w, slices=count, source_fractions=unit.tolist())
@@ -83,19 +102,11 @@ def moment_response(*, thermal, length_m, modes, frequency_Hz, moments_W, variat
         # W(1/2)-W(-1/2) from the endpoint slopes.
         diff = (right+left)*np.tanh(v/2)/v
         diff = np.where(abs(u) < .01, (right+left)*(.5-u*u/24+u**4/240), diff)
-        temp.append(integrate(mean.T, diff.T, jump.T))
+        rows.append((mean.T, diff.T, jump.T))
         flux.append(response["flux_ratio"])
-        if variation_W is not None:
-            bounds.append(remainder(diff.T, jump.T))
     mean = np.array(flux).T
     # For the support flux the sheet kernel is proportional to
     # cosh(u*(layer_index+1/2+y)), with zero derivative at the front.
     diff = mean*u[:, None]*np.tanh(u[:, None]*(np.arange(count)+.5))
-    transmitted = integrate(mean, diff, mean*(u*u)[:, None])
-    result = np.array(temp).T
-    if not np.isfinite(result).all() or not np.isfinite(transmitted).all():
-        raise ValueError("nonfinite moment response")
-    out = dict(temperature_K=result, support_W=transmitted)
-    if variation_W is not None:
-        out.update(temperature_tail_K=np.array(bounds).T, support_tail_W=remainder(diff, mean*(u*u)[:, None]))
-    return out
+    rows.append((mean, diff, mean*(u*u)[:, None]))
+    return u, rem, average, rows
