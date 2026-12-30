@@ -32,8 +32,7 @@ def _residual(spec, t, modes):
         depths.append(abs(basis.T) @ v["temperature_tail_K"])
         differences.append(basis.T @ v["temperature_K"]-t[j])
     factor = np.where(np.arange(len(t)) == 0, 1., 2.)
-    sample = abs(np.fft.irfft(differences, n=samples, axis=0, norm="forward")).max(axis=0)
-    return np.einsum("f,fij->ij", factor, depths), np.einsum("f,fij->ij", factor, np.abs(differences)), sample
+    return np.einsum("f,fij->ij", factor, depths), np.asarray(differences)
 
 
 def _density_bounds(spec, t, sigma):
@@ -59,23 +58,42 @@ def _density_bounds(spec, t, sigma):
     return (light[:, None]*level).max(axis=0), jumps.max()
 
 
-def continuous_feedback(*, expansion, radius_K, strip, **spec):
+def continuous_feedback(*, expansion, radius_K, strip, corrections=0, depth_degree=None,
+                        return_center=False, **spec):
     """Test the moment_cycle center against full diffusion and exact depth loss.
 
     expansion sets the residual's spatial cutoff, strip the analytic
     half-width in time phase radians. Optical feedback retains segment
-    and layer means. No spatially local index or roundoff guarantee.
+    and layer means. Corrections freeze the high-minus-low temperature
+    map before repeating low-order iteration. depth_degree controls only
+    the residual and high map. return_center includes the final series.
+    No spatially local index or roundoff guarantee.
     """
     import numpy as np
-    from .guided_moment_cycle import moment_cycle
+    from .guided_moment_cycle import _iterate
     if (type(expansion) is not int or expansion < 1
             or not all(_finite(x) and x > 0 for x in (radius_K, strip))
             or type(spec["degree"]) is not int or spec["degree"] < 1):
         raise ValueError("need positive expansion, radius, time strip and nonzero degree")
-    row = moment_cycle(**spec)
+    if depth_degree is None:
+        depth_degree = spec["degree"]
+    if type(corrections) is not int or corrections < 0 or type(depth_degree) is not int or depth_degree < 1:
+        raise ValueError("need a nonnegative correction count and positive residual degree")
+    row = _iterate(**spec)
     if row["status"] != "computed":
         return row
     t = row["temperature_rise_K"]
+    history = []
+    for j in range(corrections+1):
+        depth, defect = _residual(dict(spec, degree=depth_degree), t, expansion)
+        sample = abs(np.fft.irfft(defect, n=spec["phases"], axis=0, norm="forward")).max(axis=0)
+        history.append(float(sample.max()))
+        if j < corrections:
+            _, coarse = _residual(spec, t, spec["modes"])
+            row = _iterate(**spec, offset=defect-coarse, start=t)
+            if row["status"] != "computed":
+                return dict(row, defects_K=history)
+            t = row["temperature_rise_K"]
     h = np.arange(len(t))
     center = spec["bath_K"]+t[0].real
     spread = 2*abs(t[1:]).sum(axis=0)+radius_K
@@ -106,7 +124,7 @@ def continuous_feedback(*, expansion, radius_K, strip, **spec):
     volume = thermal["area_m2"]*cap["thickness_m"]/thermal["count"]
     scale = 2*jumps*spec["length_m"]**2/(np.pi**3*volume*cap["conductivity_W_mK"])
     spatial = scale*np.minimum(1/(2*expansion**2), 2/(3*np.pi*width*expansion**3))
-    depth, difference, sample = _residual(spec, t, expansion)
+    difference = np.einsum("f,fij->ij", np.where(h == 0, 1., 2.), abs(defect))
     residual = float(temporal+np.max(depth+difference+spatial[:, None]))
     lower = max(0., float(np.max(sample-depth-spatial[:, None])-temporal))
     if not np.isfinite([residual, gain]).all():
@@ -115,6 +133,7 @@ def continuous_feedback(*, expansion, radius_K, strip, **spec):
     status = "local" if ok else "unresolved"
     if lower > (1+gain)*radius_K:
         status = "excluded_radius"
-    return dict(status=status, gain=gain, residual_K=residual, residual_floor_K=lower,
+    info = dict(temperature_rise_K=t) if return_center else {}
+    return dict(info, status=status, gain=gain, residual_K=residual, residual_floor_K=lower, defects_K=history,
                 temporal_K=temporal, spatial_K=float(spatial.max()), depth_K=float(depth.max()),
                 difference_K=float(difference.max()), error_K=residual/(1-gain) if ok else None)

@@ -3148,3 +3148,34 @@ each degree. Support bounds meet 1 nW in 0, 8 and 16 of 16.
 低于 0.8 再用几何上界，现覆盖 |u|≤16。末层片源与均匀源、四个
 横向阶、两个时间频率下温差界各过 16/16，热流界随 8、16、
 24 阶分别过 0、8、16 项。
+
+### Frozen correction / 固定高低阶温差修正
+
+In `continuous_feedback`, `corrections` counts outer corrections
+(default zero). At the current temperature evaluate the fine and
+coarse maps on the same phase nodes. Hold the fine-minus-coarse
+temperature series fixed while iterating the coarse map from that
+state. Recompute the fine residual at the resulting center. Only
+this last residual enters the full heat test. `depth_degree`
+selects the fine degree, defaulting to the coarse one. The spatial
+cutoffs are `expansion` and `modes` respectively. `defects_K`
+lists sampled differences before tail allowances. Set
+`return_center=True` to get the final temperature rise series with
+axes [temporal order, segment, layer]. The correction affects the
+center only. It supplies no separate bound on convergence.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8229021988).
+Run `python -I tests/guided_moment_continuous.py` and
+`python examples/guided_defect.py`. At 1024 coarse modes, degree 8,
+one correction with degree 24, 64 phases and an analytic half-width
+of 2 rad reduces the sampled differences from over 1.36 mK to below
+0.27 µK. At 16384 fine modes the first drive remains unresolved at
+10 µK and the second has an upper error of 8.038 µK.
+At 24576 fine modes both tests pass with error bounds 3.612 and
+2.910 µK. The original 1024-mode centers retain their exclusions.
+
+固定细粗热映射之差，在粗网格上重迭代后重新计算细网格残差，
+不由修正量推断收敛。一次 24 阶深度矩修正，采样差从超过
+1.36 mK 降至小于 0.27 µK。16384 模下第一项仍未决，第二项
+温差界 8.038 µK。24576 模两项温差界 3.612、2.910 µK。
+原 1024 模中心的排除结果保留，仍按段和层均温确定折射率。
