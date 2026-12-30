@@ -18,6 +18,14 @@ saved = deepcopy(q)
 candidate = json.loads((bench/"receiver_proposal.json").read_text())[1]
 test = replay(**q, **candidate, common_amplitude_error=".0001", amplitude_change="-.0001")
 assert test["compatible"]
+for width in ("0", ".001", "-.001"):
+    trial = dict(q, study=dict(q["study"], phase_error_rad=width))
+    try:
+        checked = replay(**trial, **candidate, common_amplitude_error=".0001", amplitude_change="-.0001")
+    except ValueError:
+        assert width != "0"
+    else:
+        assert width == "0" and checked["compatible"], "ignored slit phase uncertainty"
 for phase, design in zip((0, ".01"), json.loads((bench/"inverse_force.json").read_text())):
     study = deepcopy(q)
     for row, weight in zip(study["study"]["readings"], design["weights"]):
