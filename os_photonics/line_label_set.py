@@ -1,0 +1,86 @@
+"""Marginals of ordered Poisson exposures conditional on an unordered multiset."""
+from fractions import Fraction as F
+from flint import arb
+
+
+def conditional_labels(means, totals, risk, *, max_states=65536):
+    """Rows are physical gates and columns are stored records.
+
+    Assume independent Poisson totals with known strictly positive means.
+    Repeated counts are exchangeable and kept together. Error control is
+    conditional on the unordered multiset under any fixed storage permutation.
+    Work grows as n*2**n, with 2**n states per pass.
+    """
+    n = len(means)
+    if (not n or len(totals) != n or any(type(t) is not int or t < 0 for t in totals)
+            or not 0 < F(risk) < 1 or any(F(m) <= 0 for m in means)):
+        raise ValueError("require aligned positive means, integer totals and a valid risk")
+    # Divide all products by the largest product (sorted pairing).
+    # Piecewise linear column offsets keep every exponent nonpositive.
+    if type(max_states) is not int or max_states < 2 or n >= max_states.bit_length():
+        raise ValueError("insufficient subset state budget")
+    ranks = sorted(range(n), key=lambda i: F(means[i]))
+    ordered = sorted(totals)
+    logs = [arb(str(F(m))).log() for m in means]
+    column = [arb(0)]
+    for j in range(1, n):
+        column.append(column[-1]+logs[ranks[j]]*(ordered[j]-ordered[j-1]))
+    offsets = dict(zip(ordered, column))
+    edges = [None]*n
+    for j, i in enumerate(ranks):
+        edges[i] = [((t-ordered[j])*logs[i]+column[j]-offsets[t]).exp() for t in totals]
+    size = 1 << n
+    forward = [arb(0)]*size
+    backward = [arb(0)]*size
+    forward[0] = backward[-1] = arb(1)
+    for mask in range(1, size):
+        i = mask.bit_count()-1
+        forward[mask] = sum(forward[mask ^ (1 << j)]*edges[i][j] for j in range(n) if mask & (1 << j))
+    marginal = [[arb(0)]*n for _ in range(n)]
+    for mask in reversed(range(size-1)):
+        i = mask.bit_count()
+        for j in range(n):
+            if not mask & (1 << j):
+                rest = edges[i][j]*backward[mask | (1 << j)]
+                backward[mask] += rest
+                marginal[i][j] += forward[mask]*rest
+    normalizer = forward[-1]
+    if not normalizer > 0:
+        raise ArithmeticError("increase working precision")
+    probabilities = [[v/normalizer for v in row] for row in marginal]
+    cutoff = arb(str(F(risk)/(n*n)))
+    possible = []
+    for row in probabilities:
+        kept = {t for t, probability in zip(totals, row) if not probability < cutoff}
+        possible.append([j for j, t in enumerate(totals) if t in kept])
+    return dict(normalizer=normalizer, probabilities=probabilities, possible=possible)
+
+
+def assignment_range(values, weights, possible, *, max_states=65536):
+    """Range of a physical weighted mean with record-level Arb intervals."""
+    n = len(values)
+    w = list(map(F, weights))
+    if (not n or len(w) != n or min(w) < 0 or not sum(w) or len(possible) != n
+            or type(max_states) is not int or n >= max_states.bit_length()
+            or any(type(j) is not int or not 0 <= j < n for row in possible for j in row)):
+        raise ValueError("require aligned records, nonnegative weights and adequate state budget")
+    low = [F(str(x.lower().fmpq())) for x in values]
+    high = [F(str(x.upper().fmpq())) for x in values]
+    states = {0: (F(0), F(0))}
+    for row, weight in zip(possible, w):
+        updated = {}
+        for mask, (a, b) in states.items():
+            for j in row:
+                if mask & (1 << j):
+                    continue
+                both = mask | (1 << j)
+                lo, hi = a+weight*low[j], b+weight*high[j]
+                if both in updated:
+                    x, y = updated[both]
+                    lo, hi = min(x, lo), max(y, hi)
+                updated[both] = lo, hi
+        states = updated
+    if not states:
+        raise ValueError("no perfect matching")
+    a, b = states[(1 << n)-1]
+    return arb(str(a/sum(w))).union(arb(str(b/sum(w))))
