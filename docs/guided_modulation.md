@@ -6942,3 +6942,28 @@ example has no affine witness, but the piecewise search succeeds.
 非负。正负 1000 W/s 三门例均精确接触，999.999 W/s 无仿射见证。
 折线例无仿射见证但分段搜索通过。仅装 python-flint 的 CSV 路径
 亦可核对仿射相容，不把找不到仿射见证当成无解。
+
+### Independent shutter offsets / 独立门位移见证
+
+[Protocol 13W](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8236202499).
+Run `python -I tests/guided_shifted_fit.py`. For an increasing affine
+reading with slope B, the intercept must be at least the lower reading
+minus B times the latest center and at most the upper reading minus
+B times the earliest center. Swap center choices for decreasing readings.
+Enforce nonnegative power over the entire possible gate hull.
+After eliminating the intercept, project each exact center for its
+nominal reading onto that gate's allowed interval. Check all resulting
+means and shifts at the original CSV precision. A shifted_affine witness
+uses a list of signed rational jitter_s values in input row order.
+The CSV path and the affine dependency fallback can use this family.
+
+At ±1000 W/s, both three-gate examples require shifts [−10,−5,10] µs
+for an exact affine fit. Reducing the 10 µs allowances by 1 ns removes
+both affine fits. The earlier zero-jitter search cannot establish these
+witnesses. No conclusion follows for other waveforms from affine failure.
+
+斜率为正时下界取最晚中心、上界取最早中心，负斜率交换。全体
+可能门位置的支撑凸包上要求非负。消去截距后逐门投影并按原 CSV
+精确核验。shifted_affine 的 jitter_s 依输入顺序给出有理秒数。
+正负 1000 W/s 例均需要 [−10,−5,10] 微秒，10 微秒许可再减
+1 纳秒即无仿射见证，不由此排除其他波形。
