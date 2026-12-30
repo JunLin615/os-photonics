@@ -398,3 +398,78 @@ Adding 100000 held counts rejects without changing either prediction.
 分别仿射，故遍历两组拟合顶点的组合后再优化同一遮挡。中心光线扫描
 用于选带。合成带外占比均为 2%，仅知上限时均未决，增加波段范围后
 蓝、红分别判负和正。独立积分、监测留出和人为增加十万的负控均通过。
+
+## Visible outside bands / 带外光在主仪器可见
+
+Install from the repository, then use NumPy, SciPy and Node to replay
+the [fixed synthetic design](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224275331).
+
+```sh
+python benchmarks/pupil_joint.py
+python benchmarks/pupil_joint.py --export red | python -I -m os_photonics.pupil_joint
+```
+
+Use `pupil_joint.compare` with spectrometer, guard, same_distribution,
+main_risk and guard_risk to fit counts only. For a film prediction
+use `pupil_joint.solve` with the pilot and design of [pupil_color](pupil_color.md),
+absolute bands_nm and band_panels as above. Give total alpha instead
+of main_risk. The remainder after guard_risk is split equally between
+main and pilot. Preserve the guard format. For the main instrument
+use photon_anchor_nm, two mixture_axes, offsets_nm, source, kind,
+fixed_shape, independent_poisson, simultaneous, unsaturated and frames.
+Every main frame requires its own stable dark pair in guard format
+and an outside_nm object, for example
+
+```json
+{"blue":[[285.12,290.88],[47.52,48.48]],"red":[[54.648,55.752],[478.17,487.83]]}
+```
+
+These are T then C response intervals per band, in nm of vacuum
+wavelength times detection probability **including** analyzer selection
+and **before** flat gain. Require a positive total response floor.
+The bands must be disjoint, exhaustive together with the core, and
+calibrated over wavelength, angle and polarization. Assume independent
+Poisson counts, separate dark observations, simultaneous paired ports,
+one normalized incident distribution, and arbitrary brightness by
+setting. The common scalar mask acts on all colors. Do not use this
+model for a rotating stop, overlapping bands or shared dark frames.
+
+Stack two columns per core knot in mixture order, then one per outside
+band in guard order. Duplicate the guard core calibration over the core
+columns. Intersect ratio constraints from both instruments on **one**
+unit power simplex using rational clipping. Independent response boxes
+are an outer relaxation. Joint weights witness this interval model,
+not a common wavelength or correlated calibration inside each band.
+Held predictions are optical T/(T+C) before main gain and net guard
+T/C. Only fit vertices enter them and the film. Sum all weighted
+cell responses at each such vertex before optimizing the mask.
+Vertex counts may grow rapidly as constraints and bands are added.
+
+安装后用上面的命令复算。compare 只反演计数，solve 联合辅助光与膜系。
+总风险先扣 guard_risk，余量平分给主仪器与辅助光。按示例为每个主
+设置给出独立遮光帧、两路同步计数和每个带外区间的 outside_nm。
+依次为 T、C 两路真空波长乘探测概率的界（nm），已含检偏选择，
+未含平坦增益。总响应下界须为正。各区间互斥，连同带内覆盖所有
+入射功率，标定须覆盖相关波长、角度及偏振。要求独立泊松计数，
+各设置亮度可以变化，归一化分布与各色遮挡相同。
+
+按结点依次放置两个偏振分量，再追加监测次序的带外功率份额。监测
+带内列复制到各分量，两套仪器共同裁切一个单位功率单纯形。仅拟合
+顶点参与留出预测和膜系传递，每个顶点先合并所有颜色再优化同一
+遮挡。留出分别预测主仪器增益前的 T/(T+C) 和监测净 T/C。独立区间
+可放宽实际标定相关性，见证只适用于该区间模型。顶点数可能快速增长。
+
+| 2% line / 谱线 | Main share / 主份额 | Guard T/C / 监测 | Reference and bounds / 参考与界 (mW) |
+|---|---|---|---|
+| 480 nm | .33387 in [.33247,.33519] | .00649 in [.00604,.00697] | −7.287 in [−8.713,−5.433] |
+| 690 nm | .30911 in [.30787,.31076] | .01049 in [.00976,.01128] | +10.483 in [+7.720,+12.760] |
+
+Both use synthetic Poisson and blocked draws with the original rounded
+pilot. Numerical quadrature and floating linear programs reproduce all
+12 power endpoints within 1e−8. Adding a million counts to either held
+T rejects in both cases with identical fit vertices. This uses exact
+core analyzer axes. The original blind 1% result remains unresolved.
+
+两组合成泊松抽样沿用原舍入辅助光。独立求积和线性规划复核全部
+12 个功率端点，差小于 1e−8。分别增加两台仪器留出 T 一百万计数，
+四次均拒绝，拟合顶点不变。带内检偏轴在此视为精确，原 1% 盲测仍未决。
