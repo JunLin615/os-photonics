@@ -2336,3 +2336,32 @@ the force in 0/12 cases.
 同一稳定标定场的两端独立亮暗计数约束共增益模长平方，和原误差盘求交。
 分母可能为零则未决，约束不相交则不相容。合成十二例均覆盖。两档计数
 均缩小区间，判号仍各 4/6。误把功率比开方当作正实增益，力覆盖 0/12。
+
+### Phase-only calibration / 仅相位标定
+
+```sh
+python -I tests/slit_polar.py
+python -I tests/slit_polar_counts.py
+python benchmarks/slit_polar_power.py --phase
+```
+
+For a separate phase reference, give `gain_phase=[center,half_width]`
+in radians on the circle. Alternatively pass `phase_monitor` to the
+count reader with forward and reverse frames as in the incident monitor.
+This pair has nominal command +1. Its field ratio after transfer must
+equal the common gain times an unknown positive real throughput. Reserve
+four allocations and use the angular span of the resulting disk. Do not
+use this option for an unknown complex throughput. Include both bounding
+rays of the phase interval when extremizing over the gain region.
+
+[Registered synthetic calibration](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226223106)
+covered all twelve acquisitions. At both pilot scales, power alone
+decided 4/6, phase alone 5/6 and both 6/6. Maximum joint widths relative
+to power alone were .2874 and .2141 or less. The independent phase path
+had throughput .92. Assuming unit throughput would have produced twelve
+disjoint gain disks. The earlier failures remain recorded.
+
+另设相位监控，正向与反向帧的校准后场比为共增益乘未知正数。只取误差盘
+的角范围，增加四份风险，求交时检查相位边界射线。合成十二例均覆盖。
+两档计数下仅功率判号 4/6、仅相位 5/6、联合 6/6。把相位通路的 .92
+透过振幅当作一，会误判十二例标定不相容。未知复透过率不适用。

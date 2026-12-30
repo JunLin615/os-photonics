@@ -41,3 +41,8 @@ out = solve(**case,power=power)
 assert out["allocations"]==32 and out["gain_power"][0]<1<out["gain_power"][1]
 assert solve(**case,power=dict(power,detector=port(0)))["status"]=="unresolved"
 assert solve(**case,power=dict(power,reference=port(2*10**9)))["status"]=="incompatible"
+phase = dict(case["monitor"],reverse=frame(.92,True))
+out = solve(**case,power=power,phase_monitor=phase)
+assert out["allocations"]==36 and abs(out["gain_phase"][0])<out["gain_phase"][1]
+assert solve(**case,phase_monitor=dict(phase,reverse=frame(0)))["status"]=="unresolved"
+assert solve(**case,phase_monitor=dict(phase,reverse=frame(-1)))["status"]=="incompatible"
