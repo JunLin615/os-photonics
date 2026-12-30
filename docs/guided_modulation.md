@@ -2212,3 +2212,40 @@ the undamped axial fundamental.
 用正的单位热源形状交换，在光子端乘复热通量系数。吸收总量扣除膜内储热
 即得膜底通量。固定膜温只替换支承反射光程，另报相对零光程的运动增量。
 总场通过时仍可能漏掉运动误差。上述比较未回传有限元温度给泵浦。
+
+### Thermal support feedback / 支承温度回传
+
+`guided_feedback.port_matrix` accepts bare `support_K_W` for uniform
+illumination, excluding the contact. For original film-to-support flux
+fractions f and added area impedance ΔZ, the interface temperature
+perturbation per input flux is ΔZ f/(1+ΔZ Y). Here Y is the insulated
+film admittance in series with the original contact and support. By
+reciprocity the temperature matrix correction is this row times the
+column f divided by area, without conjugation. Apply the same update
+to the surface using a surface sheet.
+
+Pass `support_port` to `guided_periodic.periodic` with arrays
+`frequency_Hz`, `impedance_K_W`, `opd_m_W` from DC through each
+retained order. Use the same bare DC thermal resistance as the analytic
+support. Supply a passive diffusive impedance with nonnegative real
+part and nonpositive imaginary part, plus reflected support OPD per
+transmitted watt. The port replaces the analytic path factors. The
+sampled port supplies no continuous-frequency tail or stability test.
+The separate analytic support bounds do not apply to this replacement.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227429495).
+Run `python -I tests/guided_port.py` and, with the read-only Physics
+revision and environment above, `python examples/guided_port.py`.
+Changing support conductivity and capacity directly checks the update.
+For the previous two drives and three meshes, DC and first two impedance
+orders meet 5% plus 1e−10 K/W in 5,6,6 of six. Coupled motion increments
+meet the earlier limits in 4,6,8 of eight. Coupled totals meet them in
+2,6,8 of eight, versus 8,8,8 when replacing motion only. Comparing the
+latter directly to the coupled result gives 8,8,8 for increments and
+2,6,8 for totals. The surface is reduced to one mean thermal port.
+
+将支承裸面复热阻和反射光程响应同时传回，按直流至各阶输入。
+热阻不含接触项，直流热阻与初始模型一致。仅有频点数据时不套用
+解析支承的全频界。前述两激励三网格，热阻过 5、6、6 项，回传后
+运动增量过 4、6、8 项，总场过 2、6、8 项。只替换运动时总场均过
+八项。此处支承面仅保留一个均温端口。

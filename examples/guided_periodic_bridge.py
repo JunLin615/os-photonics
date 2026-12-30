@@ -10,7 +10,7 @@ from guided_layers import layered, RHO, DAMPING, F0, L
 from patch_observable import rectangle
 
 
-def support(n, frequencies):
+def support(n, frequencies, port=False):
     data = layered(n, "uniform")
     receiver = dict(frame="bench", nodes_m=data["structure"]["nodes_m"], triangles=data["triangles"])
     mapped = patch_loads(source="unit heat shape", footprint=rectangle(0, L, L), receiver=receiver,
@@ -25,9 +25,17 @@ def support(n, frequencies):
     weights = np.asarray(transfer["nodal_power_W"])[data["observe"]]
     np.testing.assert_allclose(weights, data["opd_weights"], atol=1e-12, rtol=0.)
     rows = guided_modulation(**data, frequencies_Hz=frequencies, capacity="consistent",
+                             field_power_W=weights.tolist() if port else None,
                              inertia=dict(density_kg_m3=[RHO], mass_per_s=DAMPING, stiffness_s=0))["rows"]
-    return np.array([weights @ row["real"]["heat_per_W"]+1j*(weights @ row["imag"]["heat_per_W"])
-                     for row in rows])
+    factors = np.array([weights @ row["real"]["heat_per_W"]+1j*(weights @ row["imag"]["heat_per_W"])
+                        for row in rows])
+    if not port:
+        return factors
+    def impedance(row):
+        t, u = np.asarray(row["fields"]["temperature_K"])
+        return weights @ (t+1j*u)[data["observe"]]
+    return dict(frequency_Hz=frequencies, impedance_K_W=np.array([impedance(row) for row in rows]),
+                opd_m_W=factors)
 
 
 def study(ratio):
