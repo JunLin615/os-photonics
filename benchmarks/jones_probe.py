@@ -9,7 +9,7 @@ from jones_imbalance import N, GAIN, profile, nested_basis, nested_weights, axia
 from os_photonics.jones_split import interval
 
 
-def setup(r, w):
+def setup(r, w, *, reader=False):
     saved = nested_basis(radius_nm=r, wavelength_nm=w, core=N, irradiance_W_m2=1000,
                          harmonics={j: profile(j, 1) for j in GAIN}, order=15, radial=28, polar=26)
     channels = nested_weights(expansion=saved, weights=GAIN)
@@ -22,6 +22,8 @@ def setup(r, w):
         out = illuminate(channels=channels, forward=v[:2], reverse=v[2:], degree=2)
         return axial_flux(radiation=out["radiation"])
 
+    if reader:
+        return held, read
     test = list(map(read, held))
     exact = list(map(read, probes))
     return true, held, test, exact

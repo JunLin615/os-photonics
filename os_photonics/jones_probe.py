@@ -137,7 +137,7 @@ def _peano(times, weights):
 
 
 def _shared(result, *, power, times, errors, ratio, knots, widths,
-            corrected, curvature, inputs=()):
+            corrected, curvature, inputs=(), coherence=(1, 0)):
     """Propagate each matrix entry directly from the original timed readings."""
     matrix = result["matrix"]
     spans = [_span(knots, t) for t in times]
@@ -172,7 +172,7 @@ def _shared(result, *, power, times, errors, ratio, knots, widths,
     report = dict(result, separate_error=result["operator_error"], operator_error=limit)
     estimates = []
     for v in inputs:
-        row = _functional(v)
+        row = _functional(v, coherence)
         estimate = float(sum(row[i]*corrected[i] for i in range(16))/power)
         error = bound(row, estimate)
         width = float(error)
@@ -186,10 +186,13 @@ def _shared(result, *, power, times, errors, ratio, knots, widths,
     return report
 
 
-def _functional(v):
+def _functional(v, coherence=(1, 0)):
     """Real coefficients mapping the calibration readings to vᴴ M v."""
     if len(v) != 4:
         raise ValueError("expected two xy Jones pairs")
+    u, s = map(Fraction, coherence)
+    if u*u+s*s > 1:
+        raise ValueError("coherence must be inside the closed unit disk")
     components = [(Fraction(z.real), Fraction(z.imag)) for z in map(complex, v)]
     row = {i: x*x+y*y for i, (x, y) in enumerate(components)}
     for k, (i, j) in enumerate(combinations(range(4), 2)):
@@ -197,6 +200,8 @@ def _functional(v):
         a, b = components[j]
         # The quadrature calibration reading contains -Im M_ij.
         real, imag = x*a+y*b, x*b-y*a
+        if i < 2 <= j:
+            real, imag = u*real-s*imag, u*imag+s*real
         row[4+2*k], row[5+2*k] = 2*real, 2*imag
         row[i] -= real+imag
         row[j] -= real+imag
@@ -211,7 +216,8 @@ def _span(knots, t):
     return j, (t-knots[j])/(knots[j+1]-knots[j])
 
 
-def segmented(*, squared_norm, readings, errors, times_s, power_ratio, anchors, curvature, inputs=()):
+def segmented(*, squared_norm, readings, errors, times_s, power_ratio, anchors, curvature,
+              inputs=(), coherence=(1, 0)):
     """Interpolate repeated lower-power probes on consecutive time intervals."""
     if len(times_s) != 16 or len(readings) != 16 or len(errors) != 16 or len(anchors) < 2:
         raise ValueError("expected 16 timed readings and at least two anchors")
@@ -231,7 +237,8 @@ def segmented(*, squared_norm, readings, errors, times_s, power_ratio, anchors, 
     uncertainty = [u+limits[0]*ratio/(1-ratio) for u in limits]
     result = recover(squared_norm=squared_norm, readings=corrected, errors=uncertainty)
     return _shared(result, power=Fraction(squared_norm), times=times, errors=errors,
-                   ratio=ratio, knots=knots, widths=widths, corrected=corrected, curvature=bound, inputs=inputs)
+                   ratio=ratio, knots=knots, widths=widths, corrected=corrected, curvature=bound,
+                   inputs=inputs, coherence=coherence)
 
 
 def shutter_errors(*, times_s, widths_s, errors, curvature):
