@@ -1,4 +1,4 @@
-"""Transfer axisymmetric optical quadrature rings to Cartesian thermal cells."""
+"""Transfer polarized optical quadrature rings to Cartesian thermal cells."""
 import json
 import math
 import sys
@@ -13,7 +13,7 @@ def triple(v):
 
 
 def map_rings(*,source,rings,center_m,axes_bench,grid,absorbed_W):
-    """Each ring carries integrated watts uniformly in azimuth about local z."""
+    """Each ring carries integrated watts with optional cos(2 phi) modulation."""
     if (not isinstance(source,str) or not source.strip() or not triple(center_m)
             or not finite(absorbed_W) or absorbed_W<0
             or not isinstance(rings,list) or not 1<=len(rings)<=8192):
@@ -41,6 +41,9 @@ def map_rings(*,source,rings,center_m,axes_bench,grid,absorbed_W):
         rho,height,p = (ring[k] for k in ("rho_nm","z_nm","watts"))
         if not all(map(finite,[rho,height,p])) or min(rho,p)<0:
             raise ValueError("expected finite ring with nonnegative radius and watts")
+        beta = ring.get("cos2",0.)
+        if not finite(beta) or abs(beta)>1:
+            raise ValueError("require nonnegative angular density with |cos2| <= 1")
         total += p
         # Work relative to the lower corner, in receiver-cell units.
         c = [(center_m[i]-origin[i]+height*1e-9*z[i])/step[i] for i in range(3)]
@@ -64,7 +67,8 @@ def map_rings(*,source,rings,center_m,axes_bench,grid,absorbed_W):
             mid = (left+right)/2
             u,v = math.cos(mid),math.sin(mid)
             point = [c[i]+a[i]*u+b[i]*v for i in range(3)]
-            fraction = (right-left)/math.tau
+            span = right-left
+            fraction = (span+beta*math.cos(2*mid)*math.sin(span))/math.tau
             if any(not 0<=q<=n for q,n in zip(point,shape)):
                 lost += fraction
                 continue

@@ -130,3 +130,18 @@ for (const bad of [{radius_nm:0},{n:[1,-0.1]},{max_order:0},{angles_deg:[181]},
     ext.forEach((v,i)=>near(v,o.standing.extinction_by_wave_nm2[i],1e-7))
   }
 }
+
+{
+  const q={n:[1.5,.01],force_irradiance_W_m2:1000,counter:{amplitude:[0,1]}}
+  const low=run({...q,absorption_nodes:8}).heating
+  const high=run({...q,absorption_nodes:16}).heating
+  near(high.total_W,high.absorbed_W,1e-22)
+  near(low.centroid_z_nm,high.centroid_z_nm,1e-6)
+  const r=high.rings[80]
+  const phi=.37
+  const spot=run({...q,interior_nm:[[r.rho_nm*Math.cos(phi),r.rho_nm*Math.sin(phi),r.z_nm]]})
+  near(r.watts*(1+r.cos2*Math.cos(2*phi)),
+    spot.interior[0].absorption_per_nm*r.volume_nm3*1e-15,1e-25)
+  const clear=run({...q,n:1.5,absorption_nodes:4}).heating
+  if(clear.total_W!==0||clear.centroid_z_nm!==null)throw Error('zero heat')
+}
