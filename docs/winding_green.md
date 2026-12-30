@@ -1037,3 +1037,37 @@ Gaussian images over time agrees within 1.75e−9 K/W.
 起点和中点代替整窗平均均为 0/24。按各模衰减率积分后，重新反演
 三个时窗共用的热源，固定表上排除反号与弱值 24/24。仅适用于已知
 开窗时间、矩形曝光和给定热参量，未校验真实读出链。
+
+### Trigger and gate errors / 触发零点和窗宽
+
+Run `python examples/heat_trigger.py < inscribed.jsonl` for registration
+8232074958. The nominal width W is .008 at all three earlier starts T.
+For a competing source, allow a common additive start error bounded
+by u and a separate common width error bounded by v = 2u. Times are
+dimensionless. Keep the nominal reference, training and movement
+limits and the 1e−12 K readout budget.
+
+For a mean response A(T,W) and instantaneous response F, the width
+slope is (F(T+W)−A(T,W))/W. The start slope is the previous fractional
+clock slope divided by T. At integration fraction s in [0,1] the
+earliest time is T−u+s(W−v). Bound the quadratic remainder mode by
+mode there with an additional 0.1% shift of the earliest start toward
+zero. Multiply the fractional quadratic coefficients by
+((u+v)/(T−u))². Include the earliest tail, nominal tails, rounding
+of affine vertices and the extra 1e−18 K sensitivity allowance.
+Use one separator for all four vertices per reference and radius.
+An independent approximation keeps W and moves the start to preserve
+the actual midpoint. Compare it directly at 40 terms per axis.
+
+| u | Excluded /8 | Twelve-cell excluded /4 | Equal midpoint within 1e−12 K /8 | Worst midpoint error K |
+|---|---|---|---|---|
+| 1e−6 | 8 | 4 | 2 | 1.264e−12 |
+| 1e−5 | 8 | 4 | 0 | 1.265e−11 |
+| 1e−4 | 2 | 0 | 0 | 1.279e−10 |
+
+The four-corner 40-term comparisons lie within the 32-term Taylor
+allowances. The six remaining wide-window cases are unresolved.
+
+时零与宽度分别变化但所有观测共享相同偏差。最大半宽下仅排除两个
+端点，十二格留出四个均未决。中点位置相同并不能替代窗宽信息。
+保留固定表和理想盒形曝光限制，不据此推断仪器分辨率。
