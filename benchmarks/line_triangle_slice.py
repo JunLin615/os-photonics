@@ -34,7 +34,7 @@ def study(request):
     models = []
     for bits in (224, 320):
         with ctx.workprec(bits):
-            models.append(prepare(models=setup["models"], band=dict(setup["band"], quadrature=True))[0])
+            models.append(prepare(models=setup["models"], band=dict(setup["band"], quadrature=True, bits=bits))[0])
     for extra in (False, True):
         points = centers | (set(map(F, ("-.002", "-.0005", "0", ".0005", ".002"))) if extra else set())
         spectra = vertices(points, target, h)
