@@ -1,8 +1,8 @@
 "use strict"
 // Uniform receive quadrature error over a closed translation segment.
 // All source moments are held fixed, including any errors in those moments.
-module.exports=function cone(port,probe,moments,k,lambda,n,radial,azimuth,power_W,scan){
-  const angle=Math.asin(port.na/n),span=scan.half_span_nm
+function errors(port,probe,moments,k,lambda,n,radial,azimuth,span){
+  const angle=Math.asin(port.na/n)
   let rho=0,lateral=0,strength=0
   for(const {moment_nm3,center_nm} of moments){
     strength+=Math.hypot(...moment_nm3.flat())
@@ -12,7 +12,7 @@ module.exports=function cone(port,probe,moments,k,lambda,n,radial,azimuth,power_
       lateral=Math.max(lateral,k*Math.hypot(d[0],d[1]))
     }
   }
-  const norm=probe.incident_norm,scale=strength*k*k/lambda*Math.sqrt(probe.omega)
+  const norm=probe.incident_norm,scale=Math.sqrt(probe.omega)
   // Bound each of the two integral differences before normalizing.
   let polar=1+norm,phi=2
   for(let j=1;j<=100;j++){
@@ -26,7 +26,13 @@ module.exports=function cone(port,probe,moments,k,lambda,n,radial,azimuth,power_
   }
   const terms={polar:scale*polar,azimuth:scale*norm*phi,
     normalization:scale*Math.sqrt(norm)*Math.abs(1-Math.sqrt(norm))}
-  const delta=terms.polar+terms.azimuth+terms.normalization
+  return {terms,strength}
+}
+module.exports=function cone(port,probe,moments,k,lambda,n,radial,azimuth,power_W,scan,source,beam,device,residual){
+  const args=[moments,k,lambda,n,radial,azimuth]
+  const {terms,strength}=errors(port,probe,...args,scan.half_span_nm)
+  for(const key of Object.keys(terms)) terms[key]*=strength*k*k/lambda
+  let delta=terms.polar+terms.azimuth+terms.normalization
   function widen([lo,hi]){
     return [power_W*Math.max(0,Math.sqrt(lo/power_W)-delta)**2,
       power_W*(Math.sqrt(hi/power_W)+delta)**2]
@@ -34,5 +40,35 @@ module.exports=function cone(port,probe,moments,k,lambda,n,radial,azimuth,power_
   const minimum_W=widen(scan.minimum_W),maximum_W=widen(scan.maximum_W)
   if(![delta,...minimum_W,...maximum_W].every(Number.isFinite))
     throw Error("Unresolved receive quadrature")
-  return {fixed_moments:true,amplitude_error:delta,terms,minimum_W,maximum_W}
+  const fixed={fixed_moments:true,amplitude_error:delta,terms,minimum_W,maximum_W}
+  if(device.sphere||device.interaction==="fft"||moments.length>512){
+    scan.coupled={status:"unsupported"}
+    return fixed
+  }
+  // Block infinity norm with Euclidean field vectors in each cell.
+  let contraction=0,total=0
+  for(const i of moments){
+    let row=0
+    total+=Math.hypot(...i.alpha_nm3)
+    for(const j of moments)if(i!==j){
+      const r=device.pitch_nm*Math.hypot(...i.ijk.map((v,l)=>v-j.ijk[l]))
+      const t=k*r
+      row+=Math.hypot(...j.alpha_nm3)*Math.max(Math.hypot(t*t-1,t),2*Math.hypot(1,t))/r**3
+    }
+    contraction=Math.max(contraction,row)
+  }
+  if(!Number.isFinite(contraction)||contraction>=1){
+    scan.coupled={status:"no_contraction"}
+    return fixed
+  }
+  const inc=errors(source,beam,...args,[0,0,0]).terms
+  const rhs_error=inc.polar+inc.azimuth+inc.normalization
+  const absolute_residual=residual*Math.sqrt(moments.length*beam.omega*beam.incident_norm)
+  const gain=k*k/lambda*Math.sqrt(probe.omega)*total/(1-contraction)
+  delta+=gain*(rhs_error+absolute_residual)
+  const coupled={status:"bounded_dipoles",contraction,rhs_error,absolute_residual,
+    gain,amplitude_error:delta,minimum_W:widen(scan.minimum_W),maximum_W:widen(scan.maximum_W)}
+  scan.coupled=[delta,...coupled.minimum_W,...coupled.maximum_W].every(Number.isFinite)?
+    coupled:{status:"unresolved"}
+  return fixed
 }

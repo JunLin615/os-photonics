@@ -1825,6 +1825,18 @@ def reciprocity_controls():
     ref = simpson(128)
     assert abs(ref-simpson(64))<1e-10
     assert abs(ref-complex(*coarse["maximum"]["amplitude"]))<coarse["continuous_pupil"]["amplitude_error"]
+    loose = dict(base["device"],rtol=.02)
+    strong = dict(base["device"],cells=[base["device"]["cells"][0],
+                                        dict(ijk=[1,0,0],n=[.05,1.4])])
+    approx,resonant = [v["result"] for v in run_case(
+        [dict(request(10),device=d) for d in (loose,strong)])]
+    assert resonant["receiver"]["scan"]["coupled"]=={"status":"no_contraction"}
+    assert approx["status"]=="power_unresolved"
+    s = approx["receiver"]["scan"]
+    assert s["continuous_pupil"]["maximum_W"][1]<peak["power_W"]
+    c = s["coupled"]
+    assert c["status"]=="bounded_dipoles" and .055<c["contraction"]<.056
+    assert c["maximum_W"][0]<peak["power_W"]<c["maximum_W"][1]
     print("Receive scan",fine)
     print("Reciprocal focused modes",z,ab["receiver"]["power_W"])
 
