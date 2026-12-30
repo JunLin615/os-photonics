@@ -474,3 +474,36 @@ samples that improving interpolation alone may not address.
 从电位移除以介电常数产生的一阶径向项可单独计算。负二绕数的旧组和
 新留出都有改善，正二绕数仍全部失败。此法依赖已知连续介质分布和均匀球
 背景，不会自动修正体素内场或改变原有力矩结论。
+
+### Checking thermal exclusions / 复核热源排除
+
+For the same Physics pin and inputs as heat_set, run after installation
+
+```sh
+PYTHONPATH=$PHYSICS python examples/heat_separator.py > separators.jsonl
+python -I examples/check_separator.py < separators.jsonl
+```
+
+Each record includes the rounded columns, bands, support indices and
+separator. The second command needs only NumPy and Photonics. It checks
+the serialized table, without authenticating its origin. For nonnegative
+x summing to one, with ‖x−b‖₁ ≤ D, any row weights y and adjustment z give
+
+    y A x ≤ max_j ((y A)_j − z_j) + z b + D max_j |z_j|.
+
+Use z = 0 without a budget. The lower bound from the requested bands
+uses the lower endpoint for a positive weight and the upper for a
+negative weight. HiGHS proposes weights. `source_separator.verify`
+recomputes the gap as a rational number from binary64 inputs. Only a
+strictly positive gap proves exclusion. The size depends on scaling.
+
+Under #7 registration 8229625162, allow 1e−9 training error except
+exact mass and add 1e−9 to the near-optimal limit. All eight four-cell
+training sets are excluded. All eight eight-cell joint sets are excluded
+even without a budget. All eight twelve-cell near-optimal joint sets
+are excluded, including the previous unresolved row. No separation
+was found for unrestricted twelve-cell joint sets.
+
+有理数复核限于输出的浮点列和区间端点。没有证明真实积分误差、未离散
+连续支撑、精确光学参数或 Physics 实际舍入后的读数满足相同界。不能将
+找不到分离证据当成存在共同见证。
