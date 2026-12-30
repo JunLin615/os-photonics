@@ -35,3 +35,21 @@ except ValueError:
     pass
 else:
     raise AssertionError("accepted negative electric weights")
+
+# Independent Simpson integration, including h=m^-1*tau so one
+# exponential component has exactly zero frequency.
+from math import radians
+for phase in (radians(1),-.3):
+    m = 32
+    taps = [45+(2*j/m-1) for j in range(m+1)]
+    shifted,points = solve([dict(model,slit_slope=.6,slit_phase_rad=phase),dict(model,angles_deg=taps)])
+    analytic = shifted["result"]["standing"]["slit"]["angular"][0]
+    nodes = points["result"]["standing"]["angular"]
+    from cmath import exp
+    for key in ("S1","S2"):
+        total = 0j
+        for j,row in enumerate(nodes):
+            x = 2*j/m-1
+            weight = 1 if j in (0,m) else 4 if j%2 else 2
+            total += weight*(1+.6*x)*exp(1j*phase*x)*complex(*row[key])/(3*m)
+        assert abs(total-complex(*analytic[key]))<1e-8

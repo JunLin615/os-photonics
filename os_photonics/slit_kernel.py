@@ -1,13 +1,18 @@
 """Constant and linear moments of a finite polar receiver."""
-from math import cos, sin, hypot
+from math import cos, sin
 
 
-def harmonic(h,theta,slope,first=False):
-    """Value, derivative in harmonic angle, and amplitude bound."""
+def _transform(h,slope,first):
     even = 0. if first else (sin(h)/h if h else 1.)
-    odd = 0.
-    if slope or first:
-        j = h*(1/3-h*h*(1/30-h*h/840)) if abs(h)<.01 else (sin(h)/h-cos(h))/h
-        odd = -j*(1. if first else slope)
+    moment = h*(1/3-h*h*(1/30-h*h/840)) if abs(h)<.01 else (sin(h)/h-cos(h))/h
+    return complex(even,moment*(1. if first else slope))
+
+
+def harmonic(h,theta,slope,first=False,phase=0.):
+    """Return harmonic value, derivative in harmonic angle and a common cap."""
+    positive = _transform(phase+h,slope,first)
+    negative = _transform(phase-h,slope,first)
+    even = (positive+negative)/2
+    odd = 1j*(positive-negative)/2
     c,s = cos(theta),sin(theta)
-    return even*c+odd*s,odd*c-even*s,hypot(even,odd)
+    return even*c+odd*s,odd*c-even*s,(abs(positive)+abs(negative))/2

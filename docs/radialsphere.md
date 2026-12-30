@@ -1139,3 +1139,34 @@ by up to 0.001464 or 0.001182 for the two slopes.
 交换。仅在相位平坦、振幅实线性且标定与实际接收对应时反演共用斜率。
 四组合成数据均通过，不能从两侧功率推断相位。相反相位斜坡使复振幅
 变化超过原预算，半狭缝功率却完全一致。
+
+### Phase across the slit / 狭缝内相位斜坡
+
+Add slit_phase_rad τ in [−π,π] to a positive-width radial slit.
+The complex weight is (1+βx)exp(iτx) dx/2. Phase is relative to the
+center. The phase difference across the complete width is 2τ. Do not
+divide by the coherent integral of the weights. Destructive interference
+really reduces the output. For u=mh define
+
+    H(v) = sinc(v) + iβ [sinc(v) − cos(v)]/v.
+
+The cosine and sine multipliers are [H(τ+u)+H(τ−u)]/2 and
+i[H(τ+u)−H(τ−u)]/2. Evaluate the limits at zero by series.
+Their exponential representation bounds derivatives by the average
+of the two moduli times the harmonic frequency to the derivative order.
+On reversal both β and τ change sign. Slit fitting, direct witnesses,
+the family enclosure and direction tests accept this known phase.
+slit_pilot still requires flat phase. The receiver phase profile is
+distinct from the illumination and interferometer reference phases.
+
+[Registered study](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8223878806).
+Run `OPENBLAS_NUM_THREADS=1 python benchmarks/slit_ramp.py`. At
+(β,τ)=(0.10,0.02) and (−0.08,−0.015) the independent 24-node
+integral and analytical response agree within 1.23e−11. Known ramps
+give conditional upper forces −1.0391 and −1.0359 ×10⁻²³ N. Forcing
+τ=0 still admits fitted candidates, with upper limits −0.6097 and
+−1.3675 in the same units. Agreement of signs alone misses this change.
+
+角响应乘以相对于狭缝中心的线性相位，整个狭缝相差 2τ。保留相干抵消，
+不再按复积分归一。两组已知斜坡都有相容候选并能判负。假设相位平坦
+也能拟合，但会改变力的条件上界，不能由相同符号确认相位标定。

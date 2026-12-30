@@ -23,7 +23,7 @@ def _basis(order):
     return out
 
 
-def _field(report, counter, angle, component, half, offset, gain, slope=0., first=False):
+def _field(report, counter, angle, component, half, offset, gain, slope=0., first=False, phase_rad=0.):
     center = radius = index = pointing = 0j
     rem = report["amplitude_tail"]*(1+abs(counter))
     for row, basis in zip(report["terms"],_basis(len(report["terms"]))):
@@ -35,7 +35,7 @@ def _field(report, counter, angle, component, half, offset, gain, slope=0., firs
             for m,v in enumerate(basis[j^component]):
                 h = radians(m*half)
                 t,d = radians(m*angle),radians(m*offset)
-                basis_value,derivative,cap = harmonic(h,t,slope,first)
+                basis_value,derivative,cap = harmonic(h,t,slope,first,phase_rad)
                 w += v*basis_value
                 dw += v*derivative*d
                 second += abs(v)*cap*d*d/2
@@ -118,7 +118,7 @@ def bound(*, source, wavelength_nm, radius_nm, radius_error_nm, n, index_radius,
           max_order, slit_half_deg, offset_limit_deg, gain_error, readings, margin, error,
           observation_error=0, differential_gain=0, differential_offset_deg=0,
           gain_links=None, offset_links=None, correlated=False,
-          slit_slope=0, slope_error=0, shared_slope=True):
+          slit_slope=0, slope_error=0, shared_slope=True, slit_phase_rad=0):
     """One wavelength. Each group shares a gain disk and pointing interval."""
     if not isinstance(source,str) or not source.strip() or not readings:
         raise ValueError("expected a source and weighted readings")
@@ -129,6 +129,8 @@ def bound(*, source, wavelength_nm, radius_nm, radius_error_nm, n, index_radius,
     if (_real(slope_error)<0 or abs(_real(slit_slope))+_real(slope_error)>1
             or type(shared_slope) is not bool):
         raise ValueError("expected nonnegative slit weights throughout uncertainty")
+    if abs(_real(slit_phase_rad))>pi or (slit_phase_rad and not slit_half_deg):
+        raise ValueError("phase requires positive half width and at most pi radians")
     motion = _real(offset_limit_deg)+_real(differential_offset_deg)
     fraction = float(_real(differential_offset_deg)/motion) if motion else 0.
     clearance = _real(slit_half_deg)+motion
@@ -159,9 +161,9 @@ def bound(*, source, wavelength_nm, radius_nm, radius_error_nm, n, index_radius,
     angles,gains = {},{}
     for group,z,t,j,y,w in rows:
         w /= norm
-        c,r,d,a,g,e = _field(report,z,t,j,slit_half_deg,float(motion),gain_error,slit_slope)
+        c,r,d,a,g,e = _field(report,z,t,j,slit_half_deg,float(motion),gain_error,slit_slope,phase_rad=slit_phase_rad)
         if slope_error:
-            extra = _field(report,z,t,j,slit_half_deg,float(motion),gain_error,first=True)
+            extra = _field(report,z,t,j,slit_half_deg,float(motion),gain_error,first=True,phase_rad=slit_phase_rad)
             term = (w*extra[0]).real
             tilt += term if shared_slope else abs(term)
             tilt_width += abs(w)*sum(abs(x) for x in extra[1:])
@@ -188,7 +190,7 @@ def bound(*, source, wavelength_nm, radius_nm, radius_error_nm, n, index_radius,
     if correlated:
         from .slit_remainder import correlated_cost
         directional = correlated_cost(report,rows,norm,slit_half_deg,float(motion),fraction,
-                                      gain_error,gain_links,offset_links,slit_slope)
+                                      gain_error,gain_links,offset_links,slit_slope,slit_phase_rad)
         cost["remainder"] = min(rem,directional)
     floor = signal-sum(cost.values())-margin
     if not isfinite(floor):

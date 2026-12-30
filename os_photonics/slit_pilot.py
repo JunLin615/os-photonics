@@ -32,6 +32,8 @@ def solve(*, pilot, receiver, alpha, flat_phase, linear_amplitude, uniform_pilot
     """Joint coverage for a pilot and one fixed coherent receiver projection."""
     if not 0<_real(alpha)<1 or _real(pilot["alpha"])+_real(receiver["alpha"])>_real(alpha):
         raise ValueError("combined risk exceeds budget")
+    if receiver["study"].get("slit_phase_rad",0):
+        raise ValueError("a phase ramp is incompatible with the flat pilot model")
     if {"slit_slope","slope_error","shared_slope"} & set(receiver["study"]):
         raise ValueError("pilot supplies the shared slope interval")
     audit = calibrate(pilot=pilot,flat_phase=flat_phase,linear_amplitude=linear_amplitude,

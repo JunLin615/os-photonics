@@ -6,7 +6,7 @@ from os_photonics.slit_direction import interval
 from os_photonics.slit_solve import compare
 
 
-def integrate(beta,candidate=None):
+def integrate(beta,candidate=None,phase=0):
     x,w = np.polynomial.legendre.leggauss(24)
     values = []
     for z,group in ((1j,"5"),(-1j,"16")):
@@ -17,7 +17,7 @@ def integrate(beta,candidate=None):
             r,n,d = candidate["radius_nm"],complex(*candidate["n"]),0
             g,t = complex(*rec["gain"]),rec["offset_deg"]
         ref = reference(532,r,d,counter=z,mean=n,angles_deg=90+t+.5*x)
-        values.extend(g*((w*(1+beta*x))@ref["amplitude"])/2)
+        values.extend(g*((w*(1+beta*x)*np.exp(1j*phase*x))@ref["amplitude"])/2)
     return np.array(values)
 
 
