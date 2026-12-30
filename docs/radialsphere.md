@@ -2154,3 +2154,37 @@ from the earlier four-reading tests.
 和输入输出两处尾界。给定尾界及球对称条件，不能据此证明球模型可行。
 独立径向参考九例均分辨。1e−4 和 1e−6 均覆盖九例，分别判号四例与九例。
 高精度时忽略缝宽覆盖 0/9。此前四读数试验不变。
+
+### Common field calibration and reverse wave / 共用复标定和反向光
+
+```sh
+python -I tests/slit_polar.py
+python benchmarks/slit_polar_gain.py
+```
+
+Set `gain_radius` for true absolute means g(y + e), where |g−1|
+is bounded by this radius and |e| by each input disk. Set
+`counter_radius` for absolute uncertainty around the supplied complex
+reverse ratio. The measured fields and the tail must describe the
+actual illumination. This does not predict a new illumination.
+
+If C is the complex extinction term and R the real recoil, the common
+shift for d = g−1 is Re[d(C−2R)] − R|d|². Extremize over phase and
+then radius. The signed `gain_shift_N` endpoints are added to the center
+and symmetric `cost_N` interval. Include recoil products with the
+individual errors and bound reverse-ratio uncertainty using the full
+backward amplitude.
+
+[New synthetic grid](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225954754)
+used a reverse disk of 2e−5. Both valid analyses covered 18/18.
+For gain radii 1e−5 and 1e−4, shared propagation decided 8/9 and
+6/9 signs versus 6/9 and 2/9 after independent disk inflation.
+Maximum shared/independent width ratios were .3591 and .0833.
+(142.105 nm, −.001) remained unresolved at both levels. At 1e−4
+(142.065 nm, .001) and (142.085 nm, 0) were also unresolved.
+Omitting gain happened to cover this grid with 8/9 and 7/9 signs.
+
+按真实缝平均场 g(y+e) 约定共用增益，反向电场复比给出独立绝对误差盘。
+实际照明对应的尾界仍需给定。共增益引起的偏移上下界另列，和对称误差项
+一起计入力区间。两种有效分析均覆盖十八例。共用误差传播判号 8/9、6/9，
+逐通道独立放宽判号 6/9、2/9。忽略增益仅碰巧覆盖，不能据此增加判号。

@@ -52,3 +52,22 @@ for bad in (dict(half_deg=23),dict(readings=rows[::-1]),dict(amplitude_tail=-1))
     except ValueError:
         continue
     raise AssertionError(bad)
+
+# Directly replay gain and incidence disks, allowing different phase errors
+# in both detector components, including simultaneous changes.
+from copy import deepcopy
+case = dict(request,amplitude_tail=0,counter_radius=.02,gain_radius=.05)
+bounds = infer(**case)
+lo,hi = bounds["conditional_N"]
+assert bounds["gain_shift_N"][0]<0<bounds["gain_shift_N"][1]
+for j in range(36):
+    changed = deepcopy(case)
+    gain = 1+changed.pop("gain_radius")*exp(1j*j)
+    ratio = z+changed.pop("counter_radius")*exp(.7j*j)
+    changed["counter"] = [ratio.real,ratio.imag]
+    for i,row in enumerate(changed["readings"]):
+        for k,key in enumerate(("S1","S2")):
+            d = row[key]
+            v = gain*(complex(*d["center"])+d["radius"]*exp(1j*(j*.12+i+k)))
+            d.update(center=[v.real,v.imag],radius=0)
+    assert lo<=infer(**changed)["center_N"]<=hi
