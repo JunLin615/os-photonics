@@ -243,7 +243,7 @@ def _coefficients(packet,key):
 
 
 def _range(packet, observations, objective, channel):
-    from math import sqrt, ulp
+    from math import ulp
     if len(observations)>16:
         raise ValueError("expected at most 16 readings")
     constraints = []
@@ -266,6 +266,11 @@ def _range(packet, observations, objective, channel):
                 return dict(status="inconsistent")
             if limit < width:
                 constraints.append((sign*b/width,sign*d/width,limit/width))
+    return _project(constraints, observations, objective, channel)
+
+
+def _project(constraints, observations, objective, channel):
+    from math import sqrt
     a,b,d = objective
     scale = hypot(b,d)
     candidates = []
@@ -331,4 +336,49 @@ def grid_change(packet, other, channel, observations=()):
     if "range_W" in result:
         result["change_W"] = result.pop("range_W")
         result["peak_absolute_W"] = max(map(abs,result["change_W"]))
+    return result
+
+
+def efficiency(packet, observations, channel, monitor):
+    """Fraction of incident power, allowing one shared uncertain source level."""
+    from math import ulp
+    if not 1<=len(observations)<=16:
+        raise ValueError("expected one to 16 readings")
+    nominal = packet["device"]["power_W"]
+    # t = nominal / actual incident power. Lower and upper bounds
+    # on t are affine in the common phase moment, including the monitor.
+    lower,upper = [],[]
+    for index,obs in enumerate([monitor,*observations]):
+        if not isinstance(obs["source"],str) or not obs["source"].strip():
+            raise ValueError("reading provenance required")
+        if obs.get("saturated") is not False:
+            return dict(status="unresolved",reason="saturation_or_unknown")
+        value,e = obs["value_W"],obs["error_W"]
+        if not isfinite(value+e) or e<0 or value<0:
+            raise ValueError("expected nonnegative calibrated watts and absolute errors")
+        if value<=e:
+            return dict(status="unresolved",reason="unresolved_power_floor")
+        row = [nominal,0.,0.] if index==0 else _coefficients(packet,obs["channel"])
+        lower.append([v/(value+e) for v in row])
+        upper.append([v/(value-e) for v in row])
+    constraints = []
+    for low in lower:
+        for high in upper:
+            a,b,d = [x-y for x,y in zip(low,high)]
+            width = hypot(b,d)
+            pad = 64*ulp(max(map(abs,low+high)))
+            if not isfinite(width+abs(a)+pad):
+                raise ValueError("unresolved calibration scale")
+            if a>width+pad:
+                return dict(status="inconsistent")
+            if pad-a<width:
+                constraints.append((b/width,d/width,(pad-a)/width))
+    result = _project(constraints,observations,_coefficients(packet,channel),channel)
+    if "range_W" in result:
+        result["fraction"] = [v/nominal for v in result.pop("range_W")]
+        result["monitor"] = monitor
+        result["incident_W"] = []
+        for x,y in result["moments"]:
+            t = max(a+b*x+d*y for a,b,d in lower)
+            result["incident_W"].append(nominal/t)
     return result
