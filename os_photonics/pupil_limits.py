@@ -4,7 +4,8 @@ import json
 import sys
 
 
-def bounds(*,source,target,pilot,max_lost_fraction,pilot_interval,shared_radial_mask):
+def bounds(*,source,target,pilot,max_lost_fraction,pilot_interval,shared_radial_mask,
+           pilot_weight_error=0.,weight_source=None):
     """Each row is a pre-mask angular bin with incident and transmitted watts."""
     def real(x):
         return type(x) in (int,float) and isfinite(x)
@@ -15,6 +16,10 @@ def bounds(*,source,target,pilot,max_lost_fraction,pilot_interval,shared_radial_
             or not isinstance(target,list) or not isinstance(pilot,list)
             or not 1<=len(target)==len(pilot)<=1024):
         raise ValueError("declare a common mask, paired rows and a pilot transmission interval")
+
+    if (not real(pilot_weight_error) or not 0<=pilot_weight_error<1 or
+            (pilot_weight_error and (not isinstance(weight_source,str) or not weight_source.strip()))):
+        raise ValueError("supply a relative pilot weight error below unity and its source")
 
     def read(rows):
         values = {}
@@ -55,10 +60,12 @@ def bounds(*,source,target,pilot,max_lost_fraction,pilot_interval,shared_radial_
             remain = max(0.,remain-w[i])
         return mask
 
-    def record(m):
-        return dict(keep=m,retained=dot(w,m),
+    def record(m,weights=None):
+        weights = weights if weights is not None else [1.]*len(m)
+        flux = [u[i]*m[i]*weights[i] for i in idx]
+        return dict(keep=m,retained=dot(w,m),pilot_weight_factors=weights,
                     fraction=fsum(w[i]*m[i]*x[i] for i in idx)/dot(w,m),
-                    pilot=fsum(u[i]*m[i]*y[i] for i in idx)/dot(u,m))
+                    pilot=dot(flux,y)/fsum(flux))
 
     def endpoint(sign):
         cost = [sign*v for v in x]
@@ -68,7 +75,18 @@ def bounds(*,source,target,pilot,max_lost_fraction,pilot_interval,shared_radial_
         if lo-1e-14<=start["pilot"]<=hi+1e-14:
             return dict(start,gap=0.)
         # One active pilot edge. g dot mask >= 0 is the violated inequality.
-        g = [u[i]*(y[i]-lo if start["pilot"]<lo else hi-y[i]) for i in idx]
+        nominal = [u[i]*(y[i]-lo if start["pilot"]<lo else hi-y[i]) for i in idx]
+        # Maximize the violated constraint over independent pilot weights.
+        # A continuous path from nominal to that corner reaches equality.
+        factors = [1+pilot_weight_error if v>=0 else 1-pilot_weight_error for v in nominal]
+        g = [a*b for a,b in zip(nominal,factors)]
+        l,r = dot(nominal,start["keep"]),dot(g,start["keep"])
+        if l<0<=r:
+            weights = [1-l*(f-1)/(r-l) for f in factors]
+            out = record(start["keep"],weights)
+            if not lo-1e-11<=out["pilot"]<=hi+1e-11:
+                return {}
+            return dict(out,gap=0.)
         rate = [g[i]/w[i] for i in idx]
         best = fill([-v for v in rate])
         if dot(g,best)<-1e-13*dot(u,best):
@@ -95,7 +113,7 @@ def bounds(*,source,target,pilot,max_lost_fraction,pilot_interval,shared_radial_
         if not l<0<=r:
             return {}
         m = [min(1.,max(0.,(r*i-l*j)/(r-l))) for i,j in zip(left,right)]
-        out = record(m)
+        out = record(m,factors)
         dual = fsum((w[i]*cost[i]-a*g[i])*left[i] for i in idx)/floor
         out["gap"] = abs(sign*out["fraction"]-dual)
         if (out["gap"]>1e-10 or not lo-1e-11<=out["pilot"]<=hi+1e-11 or
@@ -105,7 +123,8 @@ def bounds(*,source,target,pilot,max_lost_fraction,pilot_interval,shared_radial_
 
     low,high = endpoint(1),endpoint(-1)
     report = dict(source=source,angles_deg=angles,pilot_interval=pilot_interval,
-                  max_lost_fraction=max_lost_fraction)
+                  max_lost_fraction=max_lost_fraction,pilot_weight_error=pilot_weight_error,
+                  weight_source=weight_source)
     if low is None or high is None:
         return dict(report,status="incompatible")
     if not low or not high:
