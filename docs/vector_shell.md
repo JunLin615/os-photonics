@@ -1090,3 +1090,38 @@ Direct iteration and replay share the vector shell discretization.
 不足以计算相对误差，四法均保留未决。输入非零且非径向的两侧
 各查前三个角偏移，重复模式只计一次，复系数分别通过 27、17、
 51、51 /51。最大参考变化 9.66×10⁻⁵。保持原体素误差结论。
+
+### Installed mode checks / 安装后的逐模复场检查
+
+Add an optional list `mode_limits` to shell_study.compare or the
+installed shell_study JSON. Use distinct signed mode numbers present
+at both resolutions. For example, inspect m=0 in the installed example.
+
+```python
+from os_photonics.utilities import guide
+from os_photonics.shell_study import compare
+case = guide("shell_study")["example"]
+report = compare(**case, mode_limits=[dict(
+    m=0, min_power_W=1e-36, relative_field=.005, relative_power=.005)])
+print(report["status"], report.get("mode_checks"))
+```
+
+Each mode_checks row lists degrees l from max(1,|m|) to the fine order.
+coarse_nm and fine_nm are complex U,V coefficients in that order,
+each as [real,imaginary], with missing high degrees padded by zero.
+Both powers must exceed the specified floor. Otherwise the relative
+changes are null and the study is unresolved. Above the floor,
+relative_field uses the Euclidean norm of the complex difference
+divided by the fine norm. relative_power uses the absolute power
+difference divided by fine power. Inspect passed and the joint failed
+list. Numerical refinement does not establish absolute accuracy.
+
+Run `python -I tests/shell_study.py` and
+`OPENBLAS_NUM_THREADS=1 python benchmarks/shell_modes.py`.
+Each request can also run through `python -I -m os_photonics.shell_study`.
+
+合成单向扰动的两档幅度与两种符号，前三允许模各查复场与功率变化。
+阶数 8→10 逐模 12/12、整体 4/4 通过。阶数 4→10 逐模 8/12、
+整体 0/4，正向两档 m=3 和 m=4 均超出复场 0.5% 门槛。
+m=4 的复场变化约 6.65%，功率变化约 1.11%。同功率反相和零信号
+单测另列。判据由调用方给定，不能代替空间精度或实测校验。
