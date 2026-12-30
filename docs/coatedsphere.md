@@ -2165,3 +2165,39 @@ has an explicit failure of robust reversal.
 固定两谱共用偏差。全谱常量偏差时，能保证严格反号的 q 半径
 约为 .00423004，逐波长偏差时降至 .00098285。q=.249 已有第一
 材料首谱落入力门槛内的见证。失去严格反号不等于已证同号。
+
+### Smoothness across wavelength / 跨波长的偏差变化率
+
+Run `python -I benchmarks/line_bias_vertices.py` for the
+[slope study](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8235104393).
+Use `os_photonics.line_kernel_box.bias_vertices(points, bias_range, slope)`
+on a **small** distinct rational support in normalized wavelength t.
+It returns tuples in increasing support order. The local b values
+obey |b(t)−b(s)|≤L|t−s|. Piecewise linear interpolation suffices for
+extension to the full interval, holding the end values constant.
+Only b is constrained. The conditional density still uses sign(t).
+
+At a vertex, adjacent tight slope constraints link knots into blocks.
+Each block must touch a bias limit because an unanchored block can
+move. Enumerate the signed tight increments and translate each block
+to a lower or upper limit. Keep compatible adjacent blocks and remove
+duplicate rational vectors. The enumeration can grow exponentially.
+For each shared q interval take the hull of the force's Bernstein
+ordinates over all vertices. For the worst endpoint suggestions,
+evaluate both spectra again by direct quadrature at each bias limit
+and interpolate each atom using its candidate bias. The same law
+applies to both spectra.
+
+按归一波长约束偏差函数的变化率。每段相邻饱和约束形成一块，
+顶点的每块至少接触一次偏差上下限。六支点枚举只适用于小问题。
+此处只限制偏差 b 的平滑度，目标条件密度中的符号跳变仍保留。
+
+At L=0 and .001 the first material keeps opposite signs for both
+q radii .001 and .002. At L=.01, .1 and 1 the smaller radius permits
+a force inside the floor. For the larger radius the same three slopes
+admit both-positive and both-negative witnesses. The respective
+vertex counts for the five slopes are 2, 240, 192, 144 and 64.
+
+第一材料在 L=0、.001 时，两个展宽半径均保持严格反号。
+其余三个斜率上限下，小半径有落入门槛的见证，大半径已有
+双正和双负的见证。

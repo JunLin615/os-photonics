@@ -60,3 +60,43 @@ def envelope(curve, weights, mixing_range, remainder_N):
     for c in coefficients[1:]:
         hull = hull.union(c)
     return hull+arb(0, total*remainder_N)
+
+
+def bias_vertices(points, bias_range, slope):
+    """All vertices of a small bounded Lipschitz chain, in increasing support order."""
+    from fractions import Fraction as F
+    from functools import lru_cache
+    from itertools import product
+
+    t = tuple(sorted(map(F, points)))
+    low, high = map(F, bias_range)
+    rate = F(slope)
+    if (not t or len(set(t)) != len(t) or t[0] < -1 or t[-1] > 1
+            or not -1 <= 3*low <= 3*high <= 1 or rate < 0):
+        raise ValueError("require distinct normalized support, valid bias range and nonnegative slope")
+    steps = [rate*(b-a) for a, b in zip(t, t[1:])]
+
+    @lru_cache(None)
+    def tails(i):
+        if i == len(t):
+            return {()}
+        choices = set()
+        for j in range(i+1, len(t)+1):
+            # Within a connected block every edge constraint is tight.
+            # At least one value touches a box boundary. This translates
+            # either the minimum or maximum of the block to that bound.
+            if j > i+1 and steps[j-2] > high-low:
+                break
+            for directions in product((-1, 1), repeat=j-i-1):
+                offsets = [F(0)]
+                for k, s in enumerate(directions, i):
+                    offsets.append(offsets[-1]+s*steps[k])
+                if max(offsets)-min(offsets) <= high-low:
+                    for shift in (low-min(offsets), high-max(offsets)):
+                        choices.add(tuple(shift+x for x in offsets))
+        return {block+suffix for block in choices for suffix in tails(i+len(block))
+                if not suffix or abs(suffix[0]-block[-1]) <= steps[i+len(block)-1]}
+
+    if rate == 0 or low == high:
+        return sorted({(low,)*len(t), (high,)*len(t)})
+    return sorted(tails(0))
