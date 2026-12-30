@@ -231,7 +231,8 @@ function interfaceKernel(input,m,gap,panels,beam) {
         }
         for(const side of [upper,lower])side.total=side.background+side.scattered+side.interference
         const absorbed=absorption_nm*factor
-        return {field,upper,lower,absorbed,extinction:extinction_nm*factor,
+        return {field,upper,lower,absorbed,
+          ...(beam.collect?{glass_bins:beam.collect(k,m,tm,radiation,panels)}:{}),extinction:extinction_nm*factor,
           supercritical:supercritical_nm*factor,center_z_nm:-height/k,
           cells:grid(loss.map(v=>v*factor)),balance:1-upper.total-lower.total-absorbed}
       }

@@ -106,3 +106,24 @@ Keeping the lossy stripe at 20 nm width and refining the pitch to
 for the odd TE pupil. Converged angular quadrature at the starting
 mesh did not resolve this spatial bias. The last change is not an
 error bound.
+
+### Glass detector partition / 玻璃侧分角接收
+
+For glass incidence, add `glass_edges_deg=[-90,-58,-44,0,44,58,90]`
+at the top level. Supply strictly increasing edges spanning the full
+hemisphere, at most 64 intervals. The **outgoing** angle runs from
++z toward +x in glass. Specular return keeps the incident signed angle.
+Each glass_bins entry gives background_W, scattered_W, interference_W
+and total_W. The total integrates the squared coherent sum of the
+specular amplitude and i√m F_lower/(4π) in angle. The quadrature
+splits at both critical angles and each pupil discontinuity. The
+diagnostics include the L1 change of bin powers and the discrepancy
+from the separate full-port calculation, normalized by incident watts.
+Check small dark bins individually. These ideal angular collectors
+exclude aberrations, detector gain and angular blur.
+
+以 30°–58° 均匀玻璃光瞳、焦点 [20,−40] nm、1 mW 入射为例。44°–58°
+占一半角宽且全反射，故背景恰为 500 µW。TM 方格修正算例在 20 nm 格距下
+给出约 +0.04617 µW 散射、−3.19075 µW 干涉和 496.85542 µW 总功率。
+相反角窗无直接背景。安装后运行 `python benchmarks/open_plate.py` 检查
+镜像焦点、角度反号、各通道求和和独立端口积分。

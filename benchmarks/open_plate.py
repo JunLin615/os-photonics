@@ -183,3 +183,30 @@ with session() as run:
         for side in ("upper","lower"):
             assert abs(fine[side]["total_W"]-coarse[side]["total_W"])<1e-9
         print("Mixed lattice pupil",pol,fine)
+
+        # Split the glass hemisphere without assuming that added scatter
+        # increases a detector's integrated signal.
+        receiver = dict(case(1,pol,30),incidence_side="substrate")
+        del receiver["angle_deg"]
+        if pol=="TM":
+            receiver["tm_cell"]="square"
+        def ports(sign):
+            req = dict(task="subfocus",device=receiver,source="synthetic glass detector",
+                       power_W=.001,length_y_m=1e-5,focus_nm=[sign*20,-40],
+                       pupil=[dict(amplitude=[1,0],range_deg=sorted([sign*30,sign*58]))],
+                       glass_edges_deg=[-90,-58,-44,0,44,58,90])
+            r = run(req)["result"]
+            assert r["status"]=="computed"
+            for k in ["background","interference","scattered","total"]:
+                s = sum(row[k+"_W"] for row in r["glass_bins"])
+                assert abs(s-.001*r["lower"][k]) < 1e-12
+            return r["glass_bins"]
+
+        bins = ports(1)
+        for a,b in zip(bins,reversed(ports(-1))):
+            assert abs(a["total_W"]-b["total_W"])<1e-12
+        assert bins[1]["background_W"]==0 < bins[1]["total_W"]
+        bright = bins[4]
+        assert abs(bright["background_W"]-.0005)<1e-14
+        assert bright["total_W"] < .0005 and bright["scattered_W"] > 0
+        print("Glass bins",pol,bright)
