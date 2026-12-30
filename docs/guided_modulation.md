@@ -2768,3 +2768,41 @@ DC solution.
 固定源过 3/16、排除 10/16；连续横向反馈过 0/16、排除 6/16、
 未决 10/16。最深层各至少偏离 18.21、18.51 mK。吸收材料仍由
 层均温决定，层内均匀发热，尚未引入局部深度的光热反馈。
+
+### Depth profile of electrical loss / 电场耗散深度分布
+
+`guided_absorption_shape.absorption_shape` takes a normal vacuum
+pump, layer mean temperatures, a common uncertainty radius and local
+depth fractions in [0,1] measured inward. The output gives nominal
+layer absorption fractions, density divided by its layer mean and
+absolute errors on that ratio. The nominal moments are integrals of
+the normalized density times (depth fraction − 1/2) to each power
+from zero to `degree`. Multiply by layer watts and the corresponding
+power of layer thickness for dimensional moments.
+
+For a homogeneous absorbing layer the density shape is proportional
+to |exp(zy)+ρ exp(−zy)|² with y centered local depth, z=i k₀ n d
+using the complex index and ρ the backward to forward field ratio at
+the center. Accumulate reflection from the substrate. Integrate the
+four exponential series term by term. This implementation requires
+both parts of z within ±8. Bound the uncertain integral by a uniform
+intensity error from complex disks on ρ and z. This assumes real
+temperature variation, fixed thickness and no lateral optical scattering.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228468355).
+Run `python -I tests/guided_absorption_shape.py` and
+`python examples/guided_absorption_shape.py`. Independent interface
+fluxes on 1024 subdivisions check fractions and first moments.
+`shape_witness` uses x=0 at phase zero with the continuous feedback
+temperature enclosure from the uniform deposition model. At both
+frequencies, all eight layers have a witness exceeding 1% of layer
+mean loss. Across 16 tests the smallest lower bound exceeds 1.32%.
+These are one-sided face values. A depth moment near zero can coexist
+with a nonuniform profile. No thermal response to redistribution
+is included in this check.
+
+层内深度由入射面向内归一化，以层中心为矩原点。由基底回推层中心
+反向与正向波之比，积分电场模方四个指数项，用复圆盘限制温差带来的
+归一化密度变化。逐层 1024 子片的独立界面通量差核对积分和一阶矩。
+在均匀发热回路温度界内，横向起点和相位零处 16 项全部排除 1%
+层均密度误差限，最小下界超过 1.32%。此处只验耗散分布，未重求反馈。
