@@ -36,3 +36,19 @@ for changes in (dict(core=(".5", ".5")), dict(edge=(10, 0)), dict(radius_nm=142.
         assert ctx.prec == prec
     else:
         raise AssertionError("accepted invalid or unresolved case")
+
+# With a true radius interval use a regular power series to avoid
+# cancellation in the upward recurrence at high orders.
+with ctx.workprec(192):
+    from os_photonics.radial_enclosure import _regular
+    z = acb(arb("1.3", ".0001"), ".01")
+    waves = _regular(z, 10)
+    for l, ball in enumerate(waves):
+        for re in ("1.2999", "1.3000", "1.3001"):
+            assert ball.contains(radial(acb(re, ".01"), l))
+q = dict(args, core=("1.5", ".01"), edge=("1.51", ".01"))
+wide = enclose(**q, radius_error_nm=".00001")
+for radius in ("142.07999", "142.08001"):
+    sample = enclose(**dict(q, radius_nm=radius))
+    for key in ("force_N", "spin_torque_Nm"):
+        assert wide[key].contains(sample[key])
