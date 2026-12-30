@@ -234,3 +234,53 @@ const splice=circuit({...input,incident_coherence:{...evidenceBox,channels:resul
 check(splice.status==='outer_only');
 near(splice.incident.range_W_m[0],.82,1e-8);
 near(splice.incident.range_W_m[1],.93,1e-8);
+
+// Blind frequency checks against a 1 ps delay, closed through the
+// bus coupler. The analytic transfer is (t-z)/(1-t*z), t=0.8.
+const nm=f=>299792.458/f;
+const delayed=f=>[.8*Math.cos(2*Math.PI*(f-300)),.8*Math.sin(2*Math.PI*(f-300))];
+function spectral(delta,f=300,error=0) {
+  const link={source:'synthetic 1 ps feedback',channels:['a','b'],through_table:{
+    kind:'synthetic',bound_source:'analytic pure delay',curvature_per_THz2:.8*(2*Math.PI)**2,
+    samples:[300+delta,300-delta].map(nu=>({wavelength_nm:nm(nu),through:delayed(nu),absolute_error:error}))}};
+  const t=[.8,0],c=[0,.6];
+  return {wavelength_nm:nm(f),components:[
+    {source:'synthetic coupler',channels:['L','a','R','b'],reference_planes_nm:[0,0,0,0],
+      S:[[z,z,t,c],[z,z,c,t],[t,c,z,z],[c,t,z,z]]}],links:[link]};
+}
+function truth(f) {
+  const [x,y]=delayed(f),d=(1-.8*x)**2+(.8*y)**2;
+  return [((.8-x)*(1-.8*x)+.8*y*y)/d,-.36*y/d];
+}
+for (const f of [300,300.017,299.971]) {
+  const q=circuit(spectral(.05,f)),bounds=q.link_uncertainty;
+  check(q.passive&&bounds.status==='bounded'&&bounds.passivity_bound_met);
+  const actual=truth(f);
+  const err=Math.hypot(...q.S[1][0].map((x,j)=>x-actual[j]));
+  check(err>.02&&err<=bounds.entry_bounds[1][0]);
+  check(Math.hypot(...actual)**2<=bounds.power_gain_upper);
+}
+const fine=circuit(spectral(.01)),nominal=circuit(spectral(.05));
+check(fine.link_uncertainty.frobenius_bound<nominal.link_uncertainty.frobenius_bound/10);
+const node=circuit(spectral(.05,300.05,.001));
+near(node.links[0].interpolation.radius,.001);
+compare(node.S[1][0],truth(300.05));
+const hidden=circuit(spectral(.5));
+check(hidden.passive&&hidden.S[1][0][0]>.97&&hidden.link_uncertainty.status==='unresolved');
+near(truth(300)[0],0);
+reject(spectral(.05,300.1));
+const badTable=spectral(.05);
+badTable.links[0].through_table.samples[1].through=[1.01,0];
+reject(badTable);
+
+const mixedSpectral=spectral(.05);
+reject({...mixedSpectral,incident_coherence:{...evidenceBox,channels:['L','R'],monitors:[monitor(0,0)]}});
+// A matched through splice has no feedback. A synthetic calibration
+// error at a table node passes directly to the other external port.
+const spliceTable={...input,links:[{source:'synthetic splice',channels:['a','b'],through_table:{
+  kind:'synthetic',curvature_per_THz2:0,bound_source:'constant attenuation',
+  samples:[900,1000].map(w=>({wavelength_nm:w,absolute_error:.01,through:[.99,0]}))}}]};
+const exactLink=circuit(spliceTable);
+near(exactLink.link_uncertainty.feedback_factor,0);
+near(exactLink.link_uncertainty.entry_bounds[1][0],.01);
+check(!exactLink.link_uncertainty.passivity_bound_met&&exactLink.passive);
