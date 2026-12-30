@@ -438,7 +438,7 @@ function absorptionGoal(A,r,u,children,cells,scale_nm2,rtol,weights) {
 }
 
 module.exports=function cubewave({
-  mirror_xy=false,wavelength_nm,pitch_nm:d,cells,sphere,force_irradiance_W_m2:I,counter,origin_nm=[0,0,0],background_n:host=1,
+  axial_torque=false,mirror_xy=false,wavelength_nm,pitch_nm:d,cells,sphere,force_irradiance_W_m2:I,counter,origin_nm=[0,0,0],background_n:host=1,
   refine_ijk=[],absorption_goal=false,goal_weights,spatial_check=false,spatial_rtol=.05,basis='constant',direction=[0,0,1],polarization=[1,0,0],nodes=5,polar_nodes=8,rtol=1e-5
 },onMode) {
   const retainMode=typeof onMode==='function'?onMode:null;
@@ -452,6 +452,9 @@ module.exports=function cubewave({
   check(Number.isInteger(nodes)&&nodes>=2&&nodes<=8&&Number.isInteger(polar_nodes)&&
     polar_nodes>=3&&polar_nodes<=24,"require 2–8 volume and 3–24 polar nodes");
   const E=incident(direction,polarization),k=2*pi*host/wavelength_nm,t=k*d;
+  check(typeof axial_torque==='boolean'&&(!axial_torque||(I!==undefined&&counter===undefined&&
+    direction[0]===0&&direction[1]===0&&polar_nodes>=6)),
+    'axial_torque requires single axial beam, force irradiance and at least six polar nodes')
   let backward
   const reverseRhs=[]
   if(counter!==undefined){
@@ -549,6 +552,7 @@ module.exports=function cubewave({
   const weightedNorm=v=>v.reduce((s,z,i)=>s+abs2(z)*leaves[Math.floor(i/3)].size**3,0);
   const field_change=Math.sqrt(weightedNorm(fine.field.map((z,i)=>sub(z,coarse.field[i])))/
     Math.max(weightedNorm(fine.field),Number.MIN_VALUE));
+  let spinExt=0;
   let absorption_nm2=0,extinction_nm2=0,counterExt=0;
   const resolved=leaves.map(({ijk,center_nm,contrast,child,size,tensor,modes,principal},i)=>{
     const volume=(size*d)**3;
@@ -561,12 +565,16 @@ module.exports=function cubewave({
     absorption_nm2+=loss;
     coefficient.forEach((p,l)=>{extinction_nm2+=4*pi*k*mul(conj(rhs[3*i+l]),p)[1]});
     if(backward)coefficient.forEach((p,l)=>{counterExt+=4*pi*k*mul(conj(reverseRhs[3*i+l]),p)[1]});
+    if(axial_torque)spinExt+=4*pi*k*(mul(conj(rhs[3*i+1]),coefficient[0])[0]-
+      mul(conj(rhs[3*i]),coefficient[1])[0]);
     const moment_nm3=q?coefficient.map(v=>scale(v,form(t*size,direction))):coefficient;
     return {...(child?{octant:child}:{ijk}),center_nm,material_field,moment_nm3,absorption_nm2:loss,
       ...(principal?{principal_nm2:pieces,principal_source:principal.source}:pieces?{oscillator_nm2:pieces}:{}),...(q?{phase_coefficient_nm3:coefficient}:{})};
   });
   function far(N) {
     let total=0,parallel=0;
+    const channels=axial_torque?array(2*N,()=>0):null;
+    const ring=[];
     const recoil=[0,0,0];
     for (const {mu,weight} of quadrature(N)) for(let j=0;j<2*N;j++) {
       const a=pi*(j+.5)/N,s=Math.sqrt(1-mu*mu);
@@ -582,12 +590,31 @@ module.exports=function cubewave({
       const axial=projection(u,F);
       const ds=weight*pi/N*k**4*norm2(F.map((z,l)=>sub(z,scale(axial,u[l]))));
       total+=ds;
+      if(channels){
+        // Tangent components co-rotate with azimuth. Their Fourier order
+        // labels total Jz, so there is no extra spin term in the recoil.
+        ring.push([projection([mu*Math.cos(a),mu*Math.sin(a),-s],F),
+          projection([-Math.sin(a),Math.cos(a),0],F)]);
+        if(j===2*N-1){
+          for(let m=-N;m<N;m++){
+            let x=zero(),y=zero()
+            ring.forEach(([p,b],l)=>{
+              const phase=phasor(-m*pi*l/N)
+              x=add(x,mul(phase,p))
+              y=add(y,mul(phase,b))
+            })
+            channels[m+N]+=weight*2*pi*k**4*(abs2(x)+abs2(y))/(2*N)**2
+          }
+          ring.length=0
+        }
+      }
       if(I!==undefined){
         for(let l=0;l<3;l++)recoil[l]+=u[l]*ds;
         parallel+=.5*ds*u.reduce((s,v,l)=>s+(v-direction[l])**2,0);
       }
     }
-    return {total,parallel,recoil};
+    const angular=channels?.reduce((v,p,i)=>v+(i-N)*p,0)
+    return {total,parallel,recoil,angular,channels};
   }
   const high=far(2*polar_nodes),low=far(polar_nodes),scattering_nm2=high.total;
   const angular_change=Math.abs(scattering_nm2-low.total)/Math.max(Number.MIN_VALUE,scattering_nm2);
@@ -603,6 +630,17 @@ module.exports=function cubewave({
     momentum={scattered_first_nm2:high.recoil,force_N:cross.map(v=>v*factor),
       longitudinal_N:longitudinal*factor,closure_N:(dot(cross,direction)-longitudinal)*factor,
       quadrature_change_N:change*factor,irradiance_W_m2:I};
+    if(axial_torque){
+      const unit=factor/k*1e-9;
+      const tail=g=>g.channels.reduce((v,p,i)=>v+(Math.abs(i-g.channels.length/2)>=g.channels.length/2-1?
+        p*g.channels.length/2:0),0);
+      const error=Math.abs(high.angular-low.angular)+tail(high)+tail(low)
+      momentum_change=Math.max(momentum_change,error/Math.max(Number.MIN_VALUE,scattering_nm2))
+      momentum.axial_torque={origin_nm:[0,0,0],extinction_nm2:spinExt,scattered_nm2:high.angular,
+        first_m:-2*polar_nodes,scattering_by_m_nm2:high.channels,
+        torque_N_m:unit*(spinExt-high.angular),angular_indicator_N_m:unit*error}
+      check(Number.isFinite(momentum.axial_torque.torque_N_m),'unresolved axial torque')
+    }
     if(backward){
       momentum.extinction_by_wave_nm2=[extinction_nm2-counterExt,counterExt]
       momentum.counter_irradiance_W_m2=I*abs2(counter.amplitude)
