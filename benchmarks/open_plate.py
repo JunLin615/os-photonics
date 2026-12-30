@@ -250,6 +250,37 @@ except ValueError:
     pass
 else:
     raise AssertionError("changed reference focus")
+# Synthetic two-bin partial coherence. Independent realization as two
+# incoherent rank-one drives, all square amplitudes in watts.
+from os_photonics.glass_response import constrain
+from math import sqrt as real_sqrt
+
+def mixture(x,y):
+    s = real_sqrt(.0005)
+    return [[[s,0],[0,0],[s*x,s*y]],
+            [[0,0],[0,0],[s*real_sqrt(max(0,1-x*x-y*y)),0]]]
+
+observed = predict(operator,mixture(.6,.3))["outputs_W"]
+assert abs(observed["absorbed"]*1e9-102.424588)<1e-4
+request = dict(source="synthetic dark bins",powers_W=[.0005,0,.0005],readings=[])
+ranges = []
+for channel in (None,"glass_2","glass_3"):
+    if channel:
+        z = observed[channel]
+        request["readings"].append(dict(channel=channel,saturated=False,
+                                        range_W=[z-2e-10,z+2e-10]))
+    bound = constrain(operator,request)["channels"]["absorbed"]
+    ranges.append(bound["range_W"])
+    for limit,pair in zip(bound["range_W"],bound["gamma_at_limits"]):
+        test = predict(operator,mixture(*pair))["outputs_W"]
+        assert abs(test["absorbed"]-limit)<1e-15
+        for reading in request["readings"]:
+            assert abs(test[reading["channel"]]-observed[reading["channel"]])<=2.00001e-10
+assert ranges[0][1] > ranges[1][1] > 110e-9 > ranges[2][1]
+assert ranges[2][0] > 101e-9 and ranges[2][1] < 104e-9
+print("Two-mode bounds",ranges)
+request["readings"][0]["saturated"] = True
+assert constrain(operator,request)["status"] == "unresolved"
 operator["matrices"]["upper"][0][0][0] = -1
 try:
     predict(operator,[x])
