@@ -47,3 +47,35 @@ def surface(heat, *, k_W_mK, bath_K, probes, harmonics=128):
         raise ValueError("unresolved temperature")
     return dict(source=heat["source"],temperature_K=values,mean_K=mean,tail_K=tail,
                 harmonics=harmonics,probe_width_m=L/probes,total_W=watts)
+
+
+def optical_surface(result, *, k_W_mK, bath_K, probes):
+    """Front strip averages using crystalheat's optical Green moments."""
+    heat = result["volume"]
+    grid = heat["grid"]
+    if not (grid and heat["status"]=="mapped" and "harmonics" in result and
+            type(probes)==int and 1<=probes<=4096 and
+            all(isfinite(t) and t>0 for t in (k_W_mK,bath_K))):
+        raise ValueError("expected surface kernel, mapped grid, probes and positive k, bath")
+    nx,_,nz = grid["shape"]
+    dx,length,dz = grid["spacing_m"]
+    # Use the optical first moment, before receiver cell placement.
+    back = grid["origin_m"][2]+nz*dz
+    mean = bath_K
+    if heat["total_W"]:
+        mean += (back-heat["centroid_z_m"])*heat["total_W"]/(nx*dx*length*k_W_mK)
+    values = [mean]*probes
+    for mode in result["harmonics"]:
+        m = mode["m"]
+        a,b = mode["coefficient_W_m"]
+        if m%probes==0:
+            continue
+        h = pi*m/probes
+        factor = sin(h)/(h*k_W_mK)
+        for i in range(probes):
+            phase = (2*i+1-probes)*h
+            values[i] += factor*(a*cos(phase)-b*sin(phase))
+    if not all(map(isfinite,values)):
+        raise ValueError("unresolved surface harmonics")
+    return dict(source=heat["source"],temperature_K=values,mean_K=mean,
+                probe_width_m=nx*dx/probes,total_W=heat["total_W"])

@@ -163,3 +163,28 @@ wrong = infer(**inputs,readings_K=different)
 assert .42<wrong["real"][0]<wrong["real"][1]<.47
 assert wrong["temperature_K"][1]<t[2]-.1
 print("Coarse model apparent coherence",wrong["real"],wrong["temperature_K"],t[2])
+
+from os_photonics.strip_temperature import optical_surface
+
+probe["surface_kernel"] = True
+probe["align_depth"] = False
+probe["volume"]["shape"] = [8,4]
+direct = optical_surface(solve(probe)["result"],**args)
+values = direct["temperature_K"]
+assert abs(direct["mean_K"]-311.8385426632)<1e-7
+assert -.079<values[0]-values[8]<-.078
+assert .0038<max(abs(a-b) for a,b in zip(t,values))<.004
+probe["align_depth"] = True
+probe["volume"]["shape"] = [2,8]
+check = optical_surface(solve(probe)["result"],**args)
+assert max(abs(a-b) for a,b in zip(check["temperature_K"],values))<1e-9
+
+def surface_at(x,y):
+    c = dict(source="synthetic",amplitudes=[[[1,0],[0,0]],[[x,y],[(1-x*x-y*y)**.5,0]]])
+    return optical_surface(solve(dict(probe,coherence=c))["result"],**args)["temperature_K"]
+
+recovered = infer(**dict(inputs,independent_K=surface_at(0,0),real_K=surface_at(1,0),
+                          imaginary_K=surface_at(0,1)),readings_K=different)
+assert recovered["real"][0]<.3<recovered["real"][1]
+assert recovered["imaginary"][0]<.6<recovered["imaginary"][1]
+print("Direct surface",direct["mean_K"],values[0]-values[8],recovered)
