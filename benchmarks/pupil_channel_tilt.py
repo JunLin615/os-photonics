@@ -24,9 +24,10 @@ def moments(plan):
             yield j,i,value
 
 
-def cases():
-    with ctx.workprec(112):
-        model = calibration()
+def cases(model=None):
+    if model is None:
+        with ctx.workprec(112):
+            model = calibration()
     plan = design(**model)
     _,_,point,_,_,_ = request(exact=True)
     with mp.workdps(60):
