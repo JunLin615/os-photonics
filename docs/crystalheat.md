@@ -202,3 +202,32 @@ calibration, mesh and conductivity uncertainties are included.
 边界条件与线性导热模型。全部读数共享一个未知偏置，用区间交集消去。
 预留点输出真实温度范围，不含仪器零偏。只用两个相对测点时，相干度
 虚部仍有很大的可行范围。示例只检查合成数据和给定离散模型。
+
+### A plausible fit can exclude the generating degree / 离散误差反例
+
+`os_photonics.strip_temperature.surface` independently solves the periodic
+homogeneous heat equation for the *mapped*, piecewise constant source.
+The rear is isothermal and the front insulated. Average front temperature
+over equal-width probes starting at the low-x grid edge. For frequency
+k = 2πm/L integrate sinh(k(H−z))/(k cosh(kH)) against the source in
+each cell, divided by conductivity κ. For m=0 use H−z. Both source
+and probe widths contribute a sinc. With nonnegative sources the
+absolute mode amplitude before sinc factors is bounded by the largest
+lateral mean Q times 1/(κ k²). Thus after M harmonics the two-sided
+tail is at most 2Q(L/2π)² Nₓ Nprobe / (3κπ² M³).
+This covers series truncation for the given boxes only.
+
+Use the same Γ=0.3+0.6i. Keep 16 front probes while refining the source
+from 8×4 to 32×16. On the coarsest source the surface solution and
+first thermal row differ by up to 1.69 mK. After refinement the
+surface difference between probes 0 and 8 changes from −42.67 to
+−75.97 mK. If the latter surface data are fitted with the original
+coarse thermal row, Re Γ appears near 0.445 and the withheld absolute
+temperature misses by over 0.1 K. The common zero can hide the mean
+difference during fitting. Neither the refined grid nor its probe
+support is experimental truth. Check the observable and the source
+discretization separately before using a thermometer tolerance.
+
+同一相干度下，固定探测宽度并加密热源，差分温度也会改变。用粗网格首层
+拟合细网格表面值会排除生成数据时的实部 0.3。傅里叶尾项只界定给定
+分块热源的截断误差，不能替代热源加密或探测位置核对。
