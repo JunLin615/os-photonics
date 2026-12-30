@@ -38,3 +38,17 @@ pairs[1].update(T=900000,C=100000)
 rejected = compare(**model)
 assert rejected["status"]=="holdout_mismatch" and rejected["holdout"]==fit["holdout"]
 assert compare(**dict(model,mixture=dict(mixture,fraction=[.5,1])))["status"]=="fit_mismatch"
+
+# Identical shares leave two distant wavelengths unresolved. A sloped
+# detector separates them, unless gain calibration erases that gap.
+from os_photonics.pupil_choice import rank
+
+design = dict(mixture=dict(mixture,fraction=[1,1]),marker_nm=[10,20],
+              fit_boxes=[["10","10","1","1"],["20","20","1","1"]])
+flat = dict(id="flat",gain_ratio=[1,1],table=[[w,[.5,.5],[.5,.5]] for w in [8,22]])
+slope = dict(id="slope",gain_ratio=[1,1],table=[[8,[0,0],[1,1]],[22,[1,1],[0,0]]])
+decision = rank(fit=design,candidates=[flat,slope],width=.01)
+assert decision["selected"]=="slope" and decision["scores"][1]["diameter_nm"]==0
+assert decision["scores"][0]["diameter_nm"]==10
+slope.update(gain_ratio=[.001,1000])
+assert rank(fit=design,candidates=[flat,slope],width=.01)["selected"]=="flat"

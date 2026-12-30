@@ -137,6 +137,7 @@ def _fit(*,source,kind,marker_nm,frames,risk,stationary_line,independent_poisson
             report.update(inner_fit_nm=_strings(_union((x,y) for x,y,_,_ in inside)),
                           inner_joint_nm=_strings(inner),
                           joint_boxes=[[str(v) for v in box] for box in certain],
+                          fit_boxes=[[str(v) for v in box] for box in boxes],
                           fit_fraction=_span([v for box in boxes for v in box[2:]]),
                           holdout=[dict(id=k,share=family.prediction(t,boxes)) for k,t in held],
                           fit_nm=list(map(_span,fit)),joint_nm=list(map(_span,joint)),

@@ -449,3 +449,50 @@ the .005 nm union length target, leaving 0/2 complete passes.
 未发现外界遗漏或内界误收。低计数保留两支，误设仅有第一条谱仍相容。
 两例留出份额、光学参考均覆盖，有共同见证且余量判负，但拟合区间
 总长均超 .005 nm，完整通过 0/2。
+
+### Select a marker observation / 选择参考通道
+
+```sh
+python benchmarks/pupil_choice.py
+python benchmarks/pupil_choice.py --export | python -I -m os_photonics.pupil_choice
+```
+
+Call pupil_choice.rank with fit (marker_nm, mixture and fit_boxes
+from pupil_marker.compare), candidates (id, table, gain_ratio as for
+marker exposures) and width, an assumed maximum interval length for
+the **net detected** T share. Each fit box gives rational strings for
+wavelength and second power fraction endpoints in that order. Only
+fitting observations enter those outer boxes. The detector tables
+must cover the full marker prior including both profile supports.
+
+For each box propagate its share interval through gain. Sweep possible
+starts of the next observation interval. At each start take the extreme
+wavelengths of all overlapping boxes. Rank by smallest worst remaining
+diameter in nm, choosing the first tie. Scores report one adverse
+interval and shares in box order. Box correlations are relaxed. This
+bounds possible ambiguity under the assumed width, without promising
+that a particular exposure will achieve it.
+
+给出拟合外包 fit_boxes、两条线形、位置先验、候选通道标定和预期
+净计数份额区间最大长度。只用拟合帧约束位置及第二谱功率占比。加入
+增益界后扫描新观测区间的可能起点，取所有相容外包的位置极差。选
+最坏极差上界最小者，同分取首项。此上界放松了区间内相关性，且依赖
+实际计数精度。
+
+For the [synthetic follow-up](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225719031)
+nine edges compete. The higher-count fit selects 534.435 nm. Its
+worst diameter bound is .020625 nm. The lower-count fit selects
+534.355 nm, bound .03875 nm. Independent integration on a 501×501
+grid covers all 7795 and 11018 feasible points. The added exposure
+uses independent Poisson counts, with the .01 family risk divided
+over four pairs including the new pair conditional on the old data.
+Observed widths .000423 and .000565 meet the .0005 assumption only
+in the first case. The two fitted diameters .008525 and .010689 nm
+both miss .005 nm. Both holdouts remain compatible and contaminating
+their counts rejects without changing their predicted intervals.
+
+合成追加试验在九个边缘中分别选 534.435、534.355 nm，独立积分
+复核全部 7795、11018 个可行网格点。新增独立泊松计数，总风险 .01
+分给四对，新帧按给定旧数据处理。仅高计数例达到预期读数精度，两例
+位置极差均超 .005 nm，完整通过 0/2。留出均相容，篡改留出使联合
+检验拒绝，预测区间不变。
