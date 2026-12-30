@@ -79,6 +79,18 @@ def pump_jacobian(*, temperature_K, valid_K, reference_K, wavelength_nm, thickne
 def thermal_matrix(*, area_m2, height_m, conductivity_W_mK, capacity_J_m3K,
                    cap, count, frequency_Hz):
     """Temperature rises per watt and fractions reaching the support."""
+    return port_matrix(area_m2=area_m2, height_m=height_m, conductivity_W_mK=conductivity_W_mK,
+                       capacity_J_m3K=capacity_J_m3K, cap=cap, count=count,
+                       frequency_Hz=frequency_Hz, support_K_W=None)
+
+
+def port_matrix(*, area_m2, height_m, conductivity_W_mK, capacity_J_m3K,
+                cap, count, frequency_Hz, support_K_W):
+    """Temperature rises per watt and fractions reaching the support.
+
+    Optional support_K_W replaces only the bare support front impedance,
+    excluding the coating contact. Use exp(+i Omega t).
+    """
     import numpy as np
 
     if (not all(_finite(v) and v > 0 for v in (area_m2, height_m, conductivity_W_mK, capacity_J_m3K))
@@ -95,7 +107,29 @@ def thermal_matrix(*, area_m2, height_m, conductivity_W_mK, capacity_J_m3K,
         means.append(list(r["slices_m2K_W"]))
         top.append(r["top_m2K_W"])
         ratio.append(r["flux_ratio"])
-    return np.array(means).T/area_m2, np.array(top)/area_m2, np.array(ratio)
+    g, surface, flux = np.array(means).T/area_m2, np.array(top)/area_m2, np.array(ratio)
+    if support_K_W is None:
+        return g, surface, flux
+    z = np.asarray(support_K_W)
+    if (z.ndim or z.dtype.kind not in "fiuc" or not np.isfinite(z) or z.real < 0 or z.imag > 0
+            or (frequency_Hz == 0 and z.imag != 0)):
+        raise ValueError("need a passive diffusive support impedance in K/W")
+    from .guided_cap import tanhc
+    k = cap["conductivity_W_mK"]
+    b = cap["thickness_m"]*np.sqrt(1j*omega*cap["capacity_J_m3K"]/k)
+    film = 1j*omega*cap["capacity_J_m3K"]*cap["thickness_m"]*tanhc(b)
+    old = height_m/conductivity_W_mK*tanhc(a)
+    delta = z*area_m2-old
+    base = old+cap["contact_m2K_W"]
+    # Imposed extra interface temperature changes every cell according
+    # to its reciprocal flux fraction. Close the film admittance loop.
+    den = 1+delta*film/(1+base*film)
+    top_flux = 2*np.exp(-b)/((1+np.exp(-2*b))*(1+base*film))
+    correction = (delta/area_m2)*flux/den
+    result = g+np.outer(flux, correction), surface+top_flux*correction, flux/den
+    if not all(np.isfinite(item).all() for item in result):
+        raise ValueError("nonfinite support update")
+    return result
 
 
 def operating_point(*, pump, thermal, incident_W, bath_K, tolerance_K, steps):

@@ -1,6 +1,6 @@
 """Truncated harmonic balance for a full-face thermally nonlinear pump."""
 from .film_loads import _finite
-from .guided_feedback import operating_point, thermal_matrix, _support_factor
+from .guided_feedback import operating_point, port_matrix, _support_factor
 
 
 def _stack(index, substrate, phase_length):
@@ -27,13 +27,17 @@ def _stack(index, substrate, phase_length):
 
 
 def periodic(*, pump, thermal, incident_W, bath_K, tolerance_K, steps, frequency_Hz, peak_W,
-             order, phases, coating, E_Pa, nu, density_kg_m3, mass_per_s, alpha_per_K):
+             order, phases, coating, E_Pa, nu, density_kg_m3, mass_per_s, alpha_per_K,
+             support_port=None):
     """Compute finite-amplitude periodic pump heating and complex probe sidebands.
 
     The field series uses exp(+i m Omega t). Supply a homogeneous, fixed
     thickness probe layer sharing the pump thickness and temperature range.
     Each Fourier coefficient is one-sided in the complex series, without
     doubling even for the real temperature and power signals.
+    Optional support_port provides sampled bare support temperature and
+    reflected OPD per watt in place of the analytic AC support. The DC
+    thermal impedance must match the steady initialization model.
     """
     import numpy as np
 
@@ -56,7 +60,22 @@ def periodic(*, pump, thermal, incident_W, bath_K, tolerance_K, steps, frequency
     if dc["status"] != "local":
         return dict(status=dc["status"], stage="DC")
     frequencies = [j*frequency_Hz for j in range(order+1)]
-    g, top, ratio = map(np.array, zip(*(thermal_matrix(**thermal, frequency_Hz=f) for f in frequencies)))
+    impedances = [None]*len(frequencies)
+    if support_port is not None:
+        if set(support_port) != {"frequency_Hz", "impedance_K_W", "opd_m_W"}:
+            raise ValueError("supply frequencies, front impedance and reflected OPD per watt")
+        freq, impedances, mechanics = [np.asarray(support_port[key]) for key in
+                                         ("frequency_Hz", "impedance_K_W", "opd_m_W")]
+        steady = thermal["height_m"]/(thermal["area_m2"]*thermal["conductivity_W_mK"])
+        if (not all(row.shape == (len(frequencies),) and row.dtype.kind in "fiuc" and
+                    np.isfinite(row).all() for row in (freq, impedances, mechanics))
+                or freq.dtype.kind == "c" or not np.array_equal(freq, frequencies)
+                or mechanics[0].imag != 0 or impedances[0].imag != 0
+                or not np.isclose(impedances[0], steady, rtol=1e-11, atol=0)):
+            raise ValueError("check support frequency alignment, finite values and common DC thermal model")
+        impedances = [None, *impedances[1:]]
+    g, top, ratio = map(np.array, zip(*(port_matrix(**thermal, frequency_Hz=f, support_K_W=z)
+                                        for f, z in zip(frequencies, impedances))))
     count = thermal["count"]
     angles = 2*np.pi*np.arange(phases)/phases
     intensity = incident_W+peak_W*np.cos(angles)
@@ -98,8 +117,9 @@ def periodic(*, pump, thermal, incident_W, bath_K, tolerance_K, steps, frequency
         lo, hi = info[key]
         if lo < low or hi > high:
             return dict(info, status="unresolved_range", stage=key)
-    mechanics = [_support_factor(thermal, f, E_Pa, nu, density_kg_m3, mass_per_s, alpha_per_K)
-                  for f in frequencies]
+    if support_port is None:
+        mechanics = [_support_factor(thermal, f, E_Pa, nu, density_kg_m3, mass_per_s, alpha_per_K)
+                      for f in frequencies]
     path = np.asarray(mechanics)*(ratio*q).sum(axis=1)
     probe_n = layer["n"]+layer["dn_dK"]*(temp-coating["reference_K"])
     reflection, _ = _stack(probe_n, coating["substrate_n"], phase_length/coating["wavelength_nm"])
