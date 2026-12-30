@@ -42,7 +42,7 @@ def variants(frame):
     yield "naive", dict(frame, phase=phase, power=power)
 
 
-def rows(aligned=False, modes=variants):
+def rows(aligned=False, modes=variants, with_level=False):
     path = Path(__file__).resolve().parents[1]/"examples/isopower.json"
     rng = np.random.default_rng(61531 if aligned else 61530)
     for i, pair in enumerate(json.loads(path.read_text())):
@@ -55,13 +55,14 @@ def rows(aligned=False, modes=variants):
             signs = [1 if v > 0 else -1 for v in truth]
             for n in (10**10, 5*10**11):
                 for j in range(16):
-                    for mode, frame in modes(shots(rng, delta, n, j, aligned)):
+                    shot = shots(rng, delta, n, j, aligned)
+                    for mode, frame in (modes(shot, n) if with_level else modes(shot)):
                         out = replay(basis=basis, **frame)
                         covered = "force_N" in out and all(
                             arb(x).contains(y) for x, y in zip(out["force_N"], truth))
                         yield dict(pair=i, delta=delta, truth=signs, truth_N=list(map(str, truth)),
                                    n=n, draw=j, mode=mode, setup=setup, frame=frame, result=out,
-                                   covered=covered, ratios_covered=all(arb(p).contains(1)
+                                   covered=covered, ratios_covered="power_ratio" in out and all(arb(p).contains(1)
                                        for p in out["power_ratio"]))
 
 

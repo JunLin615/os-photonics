@@ -1,0 +1,18 @@
+"""Reference gain calibration against a known ratio."""
+from os_photonics.standing_lines import referenced_ratios
+
+light = [[100000000000, 110000000000]]
+blank = [[0, 0]]
+ref = dict(counts=[light]*16, dark_counts=[blank]*16, stable_gain=True, ratio_error=0)
+args = dict(counts=light, dark_counts=blank, reference=ref, contrast=True, stable_dark=True,
+            independent_poisson=True, equal_exposure=True, simultaneous=True,
+            unsaturated=True, power_calibrated=True, alpha=".005", efficiency_error=".1")
+p, = referenced_ratios(**args)["ratios"]
+assert p.contains(1) and .9999 < p < 1.0001
+assert referenced_ratios(**dict(args, efficiency_error=".001"))["status"] == "incompatible"
+for bad in (dict(stable_gain=False), dict(dark_counts=[]), dict(ratio_error=1)):
+    try:
+        referenced_ratios(**dict(args, reference=dict(ref, **bad)))
+    except ValueError:
+        continue
+    raise AssertionError(bad)

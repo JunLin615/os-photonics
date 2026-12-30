@@ -685,3 +685,39 @@ This does not establish an instrument noise level.
 离散谱采用 line_force 的对应输入。status 为符号判定，magnitude 按另外
 指定的仪器门限逐项核对绝对力区间。示例在 10⁻²⁸ N 下同为负值，但均低于
 示例门限 3×10⁻²² N。此门限并非仪器实测噪声。
+
+### Independent reference exposures / 双臂参考曝光
+
+Use `power.contrast=true` and supply `power.reference` to line_force
+or discrete line_report. See `python -I benchmarks/line_reference.py`
+for the [registered data](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8232365579).
+Reference counts and dark_counts are lists of one to 64 aligned
+exposures, each following the original line order and arm order.
+Every exposure has the same statistical and shutter assumptions.
+Declare stable_gain true for common detector gains across all repeats
+and the signal. ratio_error bounds the absolute deviation from one
+of **each** reference reverse/forward power ratio. The signal may
+have a different ratio. Use equal-duration darks per exposure.
+
+Sum independent Poisson means by arm before taking the reference
+contrast. Even with varying source levels the effective reference
+ratio is a positive weighted mean of the individual ratios.
+Divide out its allowed interval, intersect inferred gain with the
+efficiency prior, and divide the signal count ratio by that gain.
+Reserve one quarter of power risk for the reference and three
+quarters for the signal. This changes the simultaneous intervals,
+so choose the procedure before observing the counts.
+
+For the 10 ppm arm prior alone both background patterns resolve
+32/160 high frames. One balanced reference raises this to 81 and 77.
+Sixteen balanced repeats give 115 and 110. In the aligned-background
+holdout a 10 ppm reference imbalance, falsely treated as zero over 16
+repeats, leaves only 47/160 high power-ratio pairs and 89/160 high
+force pairs covered. No resolved sign error occurs despite this loss.
+Allowing that imbalance restores coverage but resolves only 38/160.
+All inputs are synthetic with stable gains.
+
+独立两臂效率先验为 10 ppm 时，两组高档各判定 32/160。等功率参考
+16 次后分别为 115 与 110。留出把反臂参考功率增大 10 ppm，忽略时
+高档力覆盖仅 89/160。纳入偏差恢复覆盖，仍仅 38/160 已决。合成仿真
+要求增益稳定，未证参考标定精度。
