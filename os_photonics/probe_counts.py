@@ -39,7 +39,8 @@ def infer(*, counts, photons, alpha, phase_error_rad=0.):
     return dict(centers=centers, errors=errors, intervals=intervals, alpha=alpha)
 
 
-def pilot(*, counts, photons, pilot_counts, pilot_photons, alpha, differential_rad):
+def pilot(*, counts, photons, pilot_counts, pilot_photons, alpha, differential_rad,
+          timing=None):
     """Remove one shared phase per probe using simultaneous unit pilot rows.
 
     Pilot and signal must undergo the same rotation up to differential_rad.
@@ -51,8 +52,22 @@ def pilot(*, counts, photons, pilot_counts, pilot_photons, alpha, differential_r
     if (len(counts) != len(pilot_counts) or not 0 < alpha < 1
             or not 0 <= differential_rad < float("inf")):
         raise ValueError("expected aligned pilot rows and a phase mismatch bound")
-    signal = infer(counts=counts, photons=photons, alpha=alpha/2)
-    monitor = infer(counts=pilot_counts, photons=pilot_photons, alpha=alpha/2)
+    signal_phase = pilot_phase = 0.
+    if timing is not None:
+        keys = {"signal_half_s", "pilot_half_s", "midpoint_lag_s", "max_rate_rad_s"}
+        if (not isinstance(timing, dict) or set(timing) != keys
+                or any(type(v) not in (int, float) or not 0 <= v < float("inf")
+                       for v in timing.values())):
+            raise ValueError("expected nonnegative timing bounds and common phase rate")
+        rate = timing["max_rate_rad_s"]
+        signal_phase = rate*timing["signal_half_s"]
+        pilot_phase = rate*timing["pilot_half_s"]
+        differential_rad += rate*timing["midpoint_lag_s"]
+        if not isfinite(differential_rad):
+            raise ValueError("unresolved phase lag")
+    signal = infer(counts=counts, photons=photons, alpha=alpha/2, phase_error_rad=signal_phase)
+    monitor = infer(counts=pilot_counts, photons=pilot_photons, alpha=alpha/2,
+                    phase_error_rad=pilot_phase)
     if any(abs(abs(z)-1) > e for z, e in zip(monitor["centers"], monitor["errors"])):
         return dict(status="incompatible")
     if any(abs(z) <= e for z, e in zip(monitor["centers"], monitor["errors"])):
@@ -106,13 +121,20 @@ def calibrate(*, source, kind, counts, photons, alpha, phase_error_rad,
     if monitor is None:
         fit = infer(counts=counts, photons=photons, alpha=alpha, phase_error_rad=phase_error_rad)
     else:
-        keys = {"counts", "photons", "differential_rad", "unit", "synchronous", "paired_rotation"}
-        if (not isinstance(monitor, dict) or set(monitor) != keys or phase_error_rad != 0
-                or not all(monitor[k] is True for k in ("unit", "synchronous", "paired_rotation"))):
+        keys = {"counts", "photons", "differential_rad", "unit"}
+        if not isinstance(monitor, dict) or phase_error_rad != 0 or monitor.get("unit") is not True:
+            raise ValueError("expected a unit pilot with separate differential uncertainty")
+        if "timing" in monitor:
+            if set(monitor) != keys | {"timing"} or monitor["timing"] is None:
+                raise ValueError("require explicit timing bounds instead of synchronous flags")
+            metadata["timing"] = monitor["timing"]
+        elif (set(monitor) != keys | {"synchronous", "paired_rotation"}
+              or not all(monitor[k] is True for k in ("synchronous", "paired_rotation"))):
             raise ValueError("require synchronous unit pilot and common quadrature rotations")
         fit = pilot(counts=counts, photons=photons, alpha=alpha, pilot_counts=monitor["counts"],
-                    pilot_photons=monitor["photons"], differential_rad=monitor["differential_rad"])
-        metadata = dict(differential_rad=monitor["differential_rad"], pilot_photons=monitor["photons"])
+                    pilot_photons=monitor["photons"], differential_rad=monitor["differential_rad"],
+                    timing=monitor.get("timing"))
+        metadata.update(differential_rad=monitor["differential_rad"], pilot_photons=monitor["photons"])
         if fit["status"] != "outer_bound":
             return dict(source=source, kind=kind, wavelength_nm=wavelength_nm, band_deg=band_deg,
                         status=fit["status"], reason="unit_pilot", alpha=alpha, **metadata)
