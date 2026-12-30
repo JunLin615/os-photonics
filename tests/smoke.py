@@ -1806,3 +1806,19 @@ trial = [dict(l,thickness_nm=l["thickness_nm"]+sweep["witness_nm"]*(i-1))
 direct = solve(dict(transfer,stack=dict(transfer["stack"],layers=trial)))["result"]
 assert abs(direct["angular"]["slit_T"]-hi)<1e-12
 print("Slit floor",len(segments),sweep["witness_nm"],sweep["minimum_T"])
+
+source_lines = [dict(source="synthetic equal power",wavelength_nm=w,polarization="p",power_W=1e-6)
+                for w in (450,800)]
+mixed_plate = dict(transfer,angular_samples=32,waist_nm=450000,atol=1e-6)
+combined = slit_floor(mixed_plate,0,2,30,lines=source_lines,tolerance=.0015)
+assert combined["status"]=="bounded_grid"
+def line_T(wavelength,move):
+    layers = [dict(l,thickness_nm=l["thickness_nm"]+move*(i-1))
+              for i,l in enumerate(transfer["stack"]["layers"])]
+    plate = dict(transfer["stack"],layers=layers,wavelength_nm=wavelength)
+    return solve(dict(mixed_plate,stack=plate,angular_samples=64))["result"]["angular"]["slit_T"]
+separate = (line_T(450,20)+line_T(800,0))/2
+shared = sum(line_T(w,combined["witness_nm"]) for w in (450,800))/2
+lo,hi = combined["minimum_T"]
+assert separate<.408<lo<=hi and abs(shared-hi)<1e-6
+print("Shared slit transfer",combined["witness_nm"],[lo,hi],separate,shared)

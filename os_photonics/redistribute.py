@@ -108,7 +108,7 @@ def rank_segments(baseline, endpoints, errors):
                 segment_upper=bounds, possible=possible)
 
 
-def slit_floor(device, donor, recipient, amount_nm, *, tolerance=1e-3, max_segments=32):
+def slit_floor(device, donor, recipient, amount_nm, *, lines=None, tolerance=1e-3, max_segments=32):
     """Enclose minimum fine-grid slit T while transferring a single material."""
     from . import session
     stack = device["stack"]
@@ -129,6 +129,25 @@ def slit_floor(device, donor, recipient, amount_nm, *, tolerance=1e-3, max_segme
             if not all(lo<=layer["thickness_nm"]+v<=hi for v in (0,change)):
                 raise ValueError("transfer leaves fabrication limits")
 
+    channels = [stack]
+    weights = [1.]
+    if lines is not None:
+        if not 1<=len(lines)<=12:
+            raise ValueError("use 1–12 incoherent incident lines")
+        channels,weights = [],[]
+        for row in lines:
+            if (set(row)!={"source","wavelength_nm","polarization","power_W"} or
+                    not isinstance(row["source"],str) or not row["source"].strip() or
+                    not isfinite(row["power_W"]) or row["power_W"]<=0):
+                raise ValueError("each line needs provenance, wavelength, polarization and positive watts")
+            channels.append(dict(stack,wavelength_nm=row["wavelength_nm"],
+                                 polarization=row["polarization"]))
+            weights.append(row["power_W"])
+        total = sum(weights)
+        if not isfinite(total):
+            raise ValueError("unresolved power scale")
+        weights = [p/total for p in weights]
+
     with session() as run:
         def evaluate(l,r):
             initial = list(layers)
@@ -136,14 +155,18 @@ def slit_floor(device, donor, recipient, amount_nm, *, tolerance=1e-3, max_segme
             initial[recipient] = dict(b,thickness_nm=b["thickness_nm"]+l)
             step = dict(layer=donor,delta_nm=l-r,
                         partner=dict(layer=recipient,delta_nm=r-l))
-            q = dict(device,stack=dict(stack,layers=initial),slit_layer_steps=[step])
-            sample = run(q)["result"]["angular"]
-            left,right = sample["slit_T"],sample["slit_step_T"][0]
-            error = sample["step_error"][0]
+            batch = [dict(device,stack=dict(channel,layers=initial),slit_layer_steps=[step])
+                     for channel in channels]
+            samples = [item["result"]["angular"] for item in run(batch)]
+            left = sum(w*s["slit_T"] for w,s in zip(weights,samples))
+            right = sum(w*s["slit_step_T"][0] for w,s in zip(weights,samples))
+            errors = [s["step_error"][0] for s in samples]
+            error = None if None in errors else sum(w*e for w,e in zip(weights,errors))
             upper = rank_segments(-left,[-right],[error])["upper"]
             return dict(range_nm=[l,r],endpoint_T=[left,right],step_error=error,
                         lower_T=None if upper is None else -upper,
-                        change=sample["change"],status=sample["status"])
+                        change=max(s["change"] for s in samples),
+                        status="sampled" if all(s["status"]=="sampled" for s in samples) else "unresolved")
 
         leaves = [evaluate(0.,amount_nm)]
         while True:
@@ -171,4 +194,4 @@ def slit_floor(device, donor, recipient, amount_nm, *, tolerance=1e-3, max_segme
                 minimum_T=[floor,best],witness_nm=where,
                 segments=sorted(leaves,key=lambda v:v["range_nm"]),
                 device=device,donor=donor,recipient=recipient,amount_nm=amount_nm,
-                tolerance=tolerance,max_segments=max_segments)
+                lines=lines,tolerance=tolerance,max_segments=max_segments)
