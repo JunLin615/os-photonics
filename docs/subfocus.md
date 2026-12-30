@@ -168,3 +168,25 @@ within 1e−8 per entry. No clipping or projection of the recorded data.
 矩阵只覆盖指定角区内的恒定复幅度和指定聚焦相位。改变器件、焦点、偏振、
 波长或角区需要重新构建。留出误差检验矩阵重放。原始场的角积分、网格、
 材料误差需另行评估。示例总入射 0.6 mW，包含两个互不相干模式。
+
+### Compare two operators / 全角区输入的最大变化
+
+`compare(reference, candidate, "absorbed")` from os_photonics.glass_response
+also accepts "upper" or a glass_i channel. The compare CLI reads keys
+reference, candidate and channel. Match wavelength, polarization, angular
+basis, exterior media, invariant length, reference focus and detector
+partition. The caller must check whether any geometry or material changes
+are intended. For a mesh comparison, keep the physical geometry fixed.
+
+For any one-watt drive the signed change is c†(H_candidate−H_reference)c.
+Bisect both signs of the extreme Rayleigh quotient. An unsuccessful
+Cholesky pivot of the shifted matrix supplies a trial vector via the
+leading triangular solve. Re-evaluate its signed change with both saved
+operators. The interval reports the largest **absolute** change per watt
+with numerical padding. It also covers incoherent sums of total power one.
+Each channel can require a different maximizing pupil. Floating point
+diagnostics only. This does not bound either model's continuum error.
+
+运行 `python benchmarks/open_plate.py`。在 20 nm 和 10 nm 两个离散模型间
+找到吸收差最大的复角谱并分别重新求场。另用对角线相同、纯虚非对角差为
+±0.2i 的解析矩阵检查。只比较各角区单独入射会漏掉 0.2 的最大功率份额差。
