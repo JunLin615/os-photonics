@@ -11,17 +11,7 @@ def green_bound(*, pump, thermal, interval_K, segments):
     a linear refractive index law. No equilibrium or orbit existence claim.
     """
     import numpy as np
-    cap = thermal["cap"]
-    if (type(segments) is not int or segments < 1 or not _vector(interval_K, 2)
-            or interval_K[0] > interval_K[1]
-            or not all(_finite(v) and v > 0 for v in (thermal["area_m2"], thermal["height_m"],
-                                                      cap["thickness_m"]))
-            or not all(_finite(v[k]) and v[k] > 0 for v in (thermal, cap)
-                       for k in ("conductivity_W_mK", "capacity_J_m3K"))
-            or not _finite(cap["contact_m2K_W"]) or cap["contact_m2K_W"] < 0
-            or not np.isclose(cap["thickness_m"], pump["thickness_nm"]*1e-9, rtol=1e-12, atol=0)):
-        raise ValueError("check temperature interval, thermal layers and segment count")
-    pump_jacobian(**pump, temperature_K=interval_K)
+    _validate(pump, thermal, interval_K, segments)
     b = 2*np.pi*pump["thickness_nm"]/pump["wavelength_nm"]
     rear = pump["substrate_n"]
     center = .5*sum(interval_K)
@@ -67,3 +57,18 @@ def green_bound(*, pump, thermal, interval_K, segments):
     return dict(status="computed", ratio=ratio, relative_source_per_W=beta,
                 field_upper=field, field_lower=lower, time_bound_s=time, direct_per_W=float(b*np.mean(direct)),
                 indirect_per_W=float(b*np.mean(indirect)))
+
+
+def _validate(pump, thermal, interval_K, segments):
+    import numpy as np
+    cap = thermal["cap"]
+    if (type(segments) is not int or segments < 1 or not _vector(interval_K, 2)
+            or interval_K[0] > interval_K[1]
+            or not all(_finite(v) and v > 0 for v in (thermal["area_m2"], thermal["height_m"],
+                                                      cap["thickness_m"]))
+            or not all(_finite(v[k]) and v[k] > 0 for v in (thermal, cap)
+                       for k in ("conductivity_W_mK", "capacity_J_m3K"))
+            or not _finite(cap["contact_m2K_W"]) or cap["contact_m2K_W"] < 0
+            or not np.isclose(cap["thickness_m"], pump["thickness_nm"]*1e-9, rtol=1e-12, atol=0)):
+        raise ValueError("check temperature interval, thermal layers and segment count")
+    pump_jacobian(**pump, temperature_K=interval_K)
