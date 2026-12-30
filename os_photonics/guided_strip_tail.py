@@ -52,7 +52,13 @@ def strip_tail(*, thermal, length_m, frequency_Hz, modes, power_W, E_Pa, nu,
     factor = np.where(np.arange(harmonics) == 0, 1., 2.)
     if not np.isfinite(factor @ temperature):
         raise ValueError("nonfinite temperature tail")
-    info = dict(temperature_K=temperature, cycle_K=float(factor @ temperature))
+    # For point temperature along x remove the strip averaging factor.
+    point = (source.max(axis=2)*cells/(d*kf)*(length_m/np.pi)**2*power_sum(3)).sum(axis=1)
+    point *= 2*n/(np.pi*area)
+    if not np.isfinite(factor @ point):
+        raise ValueError("nonfinite point tail")
+    info = dict(temperature_K=temperature, cycle_K=float(factor @ temperature),
+                point_cycle_K=float(factor @ point))
     mu = E_Pa/(2*(1+nu))
     axial = 2*mu*(1-nu)/(1-2*nu)
     omega = 2*np.pi*frequency_Hz*np.arange(harmonics)
@@ -120,3 +126,52 @@ def lateral_bound(*, thermal, length_m, frequency_Hz, modes, power_W, mechanics,
     ok = gain < 1 and residual <= (1-gain)*radius_K
     return dict(info, status="local" if ok else "unresolved", gain=gain, pump_defect_K=temporal,
                 residual_K=residual, error_K=residual/(1-gain) if ok else None)
+
+
+def strip_variation(*, thermal, length_m, frequency_Hz, power_W, mechanics, modes,
+                    mean_modes, subdivisions, phases, bath_K):
+    """Enclose layer temperatures along x relative to truncated strip means.
+
+    The reference is the mean computed with mean_modes on the same
+    source. Test both sides of each strip boundary independently.
+    """
+    import numpy as np
+    from .guided_lateral import _strip_modes
+
+    tail = strip_tail(thermal=thermal, length_m=length_m, frequency_Hz=frequency_Hz,
+                      power_W=power_W, modes=modes, **mechanics)["point_cycle_K"]
+    q = np.asarray(power_W, complex)
+    count, n, cells = q.shape
+    if (type(mean_modes) is not int or not 0 <= mean_modes <= modes
+            or type(subdivisions) is not int or subdivisions < 1
+            or type(phases) is not int or phases <= 2*(count-1) or not _finite(bath_K)):
+        raise ValueError("check mean cutoff, space and time sampling and bath")
+    freq = [j*frequency_Hz for j in range(count)]
+    m, basis, transfer = _strip_modes(thermal, length_m, n, modes, freq)
+    source = np.einsum("mi,fij->fmj", basis, q)
+    coeff = np.einsum("fabm,fmb->fam", transfer, source)*(1.+(m != 0))/thermal["area_m2"]
+    end = mean_modes+1
+    mean = coeff[:, :, :end] @ basis[:end]
+    harmonic = np.arange(count)
+    factor = np.where(harmonic == 0, 1., 2.)
+    dx = 1/(subdivisions*n)
+    space = np.max(factor @ (abs(coeff) @ ((np.pi*m)**2)))*dx**2/8
+    time = (factor*harmonic**2)*(2*np.pi/phases)**2/8
+
+    def sample(a):
+        return np.fft.irfft(a, n=phases, axis=0, norm="forward")
+    limits, gaps = [], []
+    for i in range(n):
+        x = (i+np.arange(subdivisions+1)/subdivisions)/n
+        points = coeff @ np.cos(np.outer(np.pi*m, x))
+        difference = points-mean[:, :, i:i+1]
+        observed = float(abs(sample(difference)).max())
+        allowance = space+tail+np.max(np.einsum("f,fij->ij", time, abs(difference)))
+        gaps.append([max(0., observed-tail), observed+allowance])
+        value = bath_K+sample(points)
+        margin = space+tail+np.max(np.einsum("f,fij->ij", time, abs(points)))
+        limits.append([value.min()-margin, value.max()+margin])
+    if not np.isfinite([limits, gaps]).all():
+        raise ValueError("nonfinite strip range")
+    return dict(strip_K=np.array(limits), interval_K=[min(a for a, b in limits), max(b for a, b in limits)],
+                max_deviation_K=np.max(gaps, axis=0), point_tail_K=tail, space_K=space)

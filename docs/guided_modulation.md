@@ -2476,3 +2476,28 @@ within each optical cell.
 逐层用条带最大误差密度铺满口径，以正热核求增益和余量。两频率
 128 阶均未决，256 阶温差界分别为 0.002565、0.002546 K。覆盖模型内
 全部热余弦阶及时间谐波，不含舍入与条带层内变化。光程尾界仍只对固定源。
+
+### Inside each strip / 条带内部
+
+`guided_strip_tail.strip_variation` bounds each depth cell mean
+continuously in x and time for fixed prescribed powers. Compare to the
+strip means at `mean_modes`, evaluating both adjacent means at a shared
+edge. Point evaluation removes the final strip averaging factor in the
+tail, so the volume comparison now sums inverse cubes. At retained
+orders the absolute sums weighted by squared spatial and temporal
+frequencies bound curvature. Add the two interpolation allowances.
+The sampled maximum difference minus the point tail is a lower bound.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227841395).
+Run `python -I tests/guided_strip_tail.py` and `python examples/guided_variation.py`.
+Independent rectangular point samples include both sides of each edge.
+At both drive frequencies all layer means fit in 300–320 K. At 256
+and 1024 modes the 0.01 K deviation limit fails. The finer maximum
+deviation intervals from the original strip means are [0.458,0.489]
+and [0.448,0.478] K rounded outward. These are variations at fixed
+power, separate from the feedback test of strip means.
+
+在各条带公共边界同时比较两侧均值。横向点读出少一个平均因子，体源
+尾界改用三次倒数和。固定热源下两频率各层连续横向均温均在 300–320 K，
+但相对原条带均值的 0.01 K 限值两档均失败。细档最大差区间外取整为
+[0.458,0.489]、[0.448,0.478] K。此项不含连续横向反馈重解。

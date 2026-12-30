@@ -21,6 +21,15 @@ def strip_response(*, thermal, length_m, strips, modes, frequencies_Hz):
     insulated cosine order. Powers are total watts in each source cell.
     """
     import numpy as np
+    m, basis, transfer = _strip_modes(thermal, length_m, strips, modes, frequencies_Hz)
+    n = thermal["count"]
+    pairs = np.einsum("mi,mj,m->mij", basis, basis, (1.+(m != 0))/thermal["area_m2"])
+    result = transfer @ pairs.reshape(modes+1, -1)
+    return result.reshape(len(frequencies_Hz), n, n, strips, strips).transpose(0, 3, 1, 4, 2)
+
+
+def _strip_modes(thermal, length_m, strips, modes, frequencies_Hz):
+    import numpy as np
     if (not _finite(length_m) or length_m <= 0 or type(strips) is not int or strips < 1
             or type(modes) is not int or modes < 0 or not isinstance(frequencies_Hz, (list, tuple))
             or not frequencies_Hz or not all(_finite(f) and f >= 0 for f in frequencies_Hz)):
@@ -43,9 +52,7 @@ def strip_response(*, thermal, length_m, strips, modes, frequencies_Hz):
             values.append(list(r["slices_m2K_W"]))
         columns.append(values)
     transfer = np.asarray(columns).transpose(1, 2, 0, 3)
-    pairs = np.einsum("mi,mj,m->mij", basis, basis, (1.+(m != 0))/thermal["area_m2"])
-    result = transfer @ pairs.reshape(modes+1, -1)
-    return result.reshape(len(w), n, n, strips, strips).transpose(0, 3, 1, 4, 2)
+    return m, basis, transfer
 
 
 def lateral_cycle(*, pump, thermal, length_m, incident_W, peak_W, frequency_Hz, bath_K,
