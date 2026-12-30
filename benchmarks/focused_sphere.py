@@ -88,3 +88,14 @@ for v,w in zip(mapped["grid"]["generation_W_m3"],[0,2/3,0,1/3]):
     assert abs(v*8e-27-w)<1e-13
 clipped = map_rings(**ring,grid=dict(grid,shape=[2,1,1]))
 assert clipped["grid"] is None and abs(clipped["unmapped_W"]-1/3)<1e-13
+
+
+# Equal power after the stop. Central scattering is outside the receiver.
+for inner,sign in ((0,-1),(.4,1)):
+    ann = solve(dict(example,inner_na=inner,axial_scan_nm=[500],
+                     axial_bracket_nm=[0,800],max_order=4))["result"]
+    force = ann["axial"][0]["force_N"]
+    root = ann["axial_bracket"]["full_series"]["root_nm"]
+    assert sign*force>5e-16 and sign*(root[0]-500)>50 and sign*(root[1]-500)>50
+    assert (ann["central_W"]>1e-8)==bool(inner)
+    print("Pupil stop",inner,ann["central_W"],force,root)

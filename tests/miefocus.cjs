@@ -95,3 +95,31 @@ for(const basis of ['radial','azimuthal']){
       throw Error('coefficient outside tail')
   }
 }
+
+// Annular pupil. The central forward disk receives scattered light only.
+for(const basis of ['radial','azimuthal']){
+  const q={...example,basis,inner_na:.4}
+  const dipole=mie({...q,max_order:1})
+  const u=Math.sqrt(1-.4**2),area=2*Math.PI*(u-c)
+  const coefficient=Math.sqrt(3/(8*Math.PI))*Math.PI*
+    (theta-.8*c-Math.asin(.4)+.4*u)/Math.sqrt(area)
+  close(dipole.modes[0].coefficient,coefficient,1e-14)
+  close(dipole.central_W/dipole.scattered_W,(2-3*u+u**3)/4,1e-14)
+  const r=mie({...q,axial_scan_nm:[-500,500],interior_nodes:12})
+  close(r.balance_error_W,0,1e-16)
+  close(r.inside.total_W,r.absorbed_W,1e-16)
+  for(const row of r.axial){
+    close(row.balance_error_W,0,1e-16)
+    close(row.angular_force_N,row.force_N,1e-26)
+  }
+  const scan={...q,axial_bracket_nm:[0,800]}
+  const low=mie({...scan,max_order:4}).axial_bracket.full_series
+  const high=mie({...scan,max_order:11,nodes:48}).axial_bracket
+  if(low.status!=='unique_series'||!(low.root_nm[0]<high.root_nm[0]&&
+    high.root_nm[1]<low.root_nm[1]))throw Error('annular root')
+}
+for(const inner_na of [-.1,.8,.81,null]){
+  let rejected=false
+  try{mie({...example,inner_na})}catch{rejected=true}
+  if(!rejected)throw Error('invalid central stop')
+}
