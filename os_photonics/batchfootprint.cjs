@@ -59,7 +59,7 @@ module.exports=function footprint(input,layers,rows,totalWeight,sites,atol) {
     check(!beam&&!profiles&&joint&&Object.hasOwn(names,joint.quantity)&&
       (joint.quantity!=='selected_A'||span)&&Number.isFinite(joint.power_W)&&joint.power_W>0&&
       Array.isArray(joint.spots)&&joint.spots.length&&joint.spots.length+rows.length<=64&&
-      joint.spots.length*rows.length*count<=200000&&joint.monitor===undefined,
+      joint.spots.length*rows.length*count<=200000,
       'Supply bounded spot marginals and a supported quantity')
     key=names[joint.quantity]
     channels=joint.spots.map(g=>{

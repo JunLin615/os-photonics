@@ -441,12 +441,14 @@ for centers in [(0,0),(0,2),(2,0)]:
 assert color_results[2][1]<color_results[0][0]<=color_results[0][1]<.085<color_results[1][0]
 print("Chromatic beam overlay",color_results)
 
-def joint_reading(allowed):
+def joint_reading(allowed,monitor=None):
     fp = dict(loss_test["footprint"])
     base_spot = fp.pop("gaussian")
     fp["spot_marginals"]=dict(source="synthetic two-mode illumination",quantity="selected_A",
         power_W=1,allowed=allowed,spots=[dict(weight=1,center_x_mm=[c,c],
         center_y_mm=[0,0],radius_mm=base_spot["radius_mm"]) for c in (0,2)])
+    if monitor is not None:
+        fp["spot_marginals"]["monitor"]=monitor
     return run_case(dict(loss_test,footprint=fp))["result"]["scenarios"][0]["footprint"]["coupling"]
 
 joint = joint_reading([[True,True],[True,True]])
@@ -460,6 +462,21 @@ for t in [0,1/6,1/3]:
 assert joint_reading([[False,True],[True,True]])["range_W"][1]<.085
 assert joint_reading([[True,True],[False,True]])["range_W"][0]>.085
 print("Spot marginals",joint["range_W"])
+def tagged_spot(measured):
+    return joint_reading([[True,True],[True,True]],dict(
+        source="synthetic tagged line",wavelength_nm=600,response=[.9,.1],
+        range_W=measured,simultaneous=True,saturated=False))
+for observation,below in [([.03,.04],True),([.29,.30],False)]:
+    conditioned = tagged_spot(observation)
+    assert conditioned["status"]=="bounded"
+    l,h = conditioned["range_W"]
+    assert (h<.085 if below else l>.085)
+    for key in ["lower","upper"]:
+        plan = conditioned[key]["flow"]
+        t = plan[0][0]
+        assert observation[0]-1e-12<=.1/3+.8*t<=observation[1]+1e-12
+    print("Tagged illumination",observation,conditioned["range_W"])
+assert tagged_spot([.4,.42])["status"]=="incompatible"
 assert len(imported["provenance"]["constants_sha256"]) == 64
 with TemporaryDirectory() as tmp:
     partial = Path(tmp) / "partial.csv"
