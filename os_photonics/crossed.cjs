@@ -330,6 +330,19 @@ module.exports=function crossed(request) {
   check(base.staggered_order===undefined ||
     (grid!==undefined && [2,4].includes(base.staggered_order)),
     'Use staggered_order 2 or 4 only with a staggered grid')
+  const probe=base.staggered_probe
+  if (probe!==undefined) {
+    check(probe && Array.isArray(grid) && !audit && (base.angle_deg??0)===0 &&
+      Object.keys(probe).every(k=>['axis','exact_first','material_count'].includes(k)) &&
+      ['x','y'].includes(probe.axis) && typeof probe.exact_first==='boolean',
+      'Use a normal staggered grid, axis x or y, boolean exact_first and no staggered_audit')
+    const u=probe.axis==='x'?0:1,count=probe.material_count??grid[u]
+    const profiles=base.layers??[base]
+    check(grid[u]>=3 && Number.isInteger(count) && count>=grid[u] && count<=128 &&
+      Array.isArray(profiles) && profiles.length===1 && profiles.every(l=>Array.isArray(l?.indices?.[0]) &&
+        count%(u===0?l.indices[0].length:l.indices.length)===0),
+      'Require one slab, both first orders and aligned material_count from grid size to 128')
+  }
   const result=run({...base,nearfield,coherent})
   if (static_cell!==undefined)
     result.static_cell=require('./crossedstatic.cjs')(static_cell,base,result)
@@ -353,6 +366,10 @@ module.exports=function crossed(request) {
       max_jones_change:Math.max(...orders.map(o=>o.jones_change)),
       max_direction_change:Math.max(...orders.map(o=>o.direction_change)),
       warnings:['discrete_port_basis','grid_refinement_required','shared_axial_propagator']}
+    if (probe!==undefined) {
+      result.staggered.probe=trial.probe
+      result.staggered.warnings.push('hybrid_symbol_or_material_projection')
+    }
     if(audit) {
       const width=2*(base.harmonics??1)+1
       check(grid.every(n=>n>=width),'Audit grid must contain full harmonic square')
@@ -502,9 +519,26 @@ function run(request,grid,hybrid,output) {
     const second=w*u/(pi*h)
     return request.staggered_order===4?second*(1+u*u/6):second
   }
+  // An optional control at fixed support. Replace the transverse
+  // first-order symbol in the stack and both exterior loads together.
+  const probe=grid?request.staggered_probe:undefined
+  const axis=probe?.axis==='x'?0:1,dim=[gx,gy]
+  let diagnostic
+  if (probe) {
+    const period=[px,py][axis],exact=w/period,discrete=symbol(exact,period/dim[axis])
+    const exterior=Math.max(ni,ns)
+    check(Math.min(exact,discrete)>exterior+1e-10,
+      'First axial pair must be evanescent in both discrete and continuous exterior media')
+    const decay=K=>[ni,ns].map(n=>2*pi/w*Math.sqrt(K*K-n*n))
+    if (probe.material_count!==undefined) dim[axis]=probe.material_count
+    diagnostic={...probe,material_count:dim[axis],discrete_k_over_k0:discrete,exact_k_over_k0:exact,
+      discrete_decay_per_nm:decay(discrete),exact_decay_per_nm:decay(exact)}
+  }
   const orders=array(N,i=>{
     const m=i%nx-Math.floor(nx/2), n=Math.floor(i/nx)-Math.floor(ny/2)
     const K=[symbol(sx+m*w/px,px/gx),symbol(sy+n*w/py,py/gy)]
+    if (probe?.exact_first && Math.abs(axis===0?m:n)===1)
+      K[axis]=axis===0?m*w/px:n*w/py
     return {m,n,K}
   })
   const near=(x,g)=>Math.abs(x-g*Math.round(x/g))
@@ -567,7 +601,7 @@ function run(request,grid,hybrid,output) {
   for (const p of profiles.slice().reverse()) {
     const x=p.dx%px/px,y=p.dy%py/py
     const select=threshold!==undefined && p===profiles[1]
-    if (!select) material=(hybrid?hybrid.sites:grid)?staggered(p.rows,orders,gx,gy,x,y):
+    if (!select) material=(hybrid?hybrid.sites:grid)?staggered(p.rows,orders,dim[0],dim[1],x,y):
       medium(p.rows,orders,H,x,y,dual,tail)
     const {r,t,count}=select?
       gapStep(orders,p.rows[0][0][0],2*pi*p.d/w,threshold):propagate(material,2*pi*p.d/w,extra)
@@ -672,7 +706,7 @@ function run(request,grid,hybrid,output) {
     x-layer_loss.reduce((s,L)=>s+L.flat(2)[i],0)))
   check(layer_balance_norm<1e-7,'Unresolved layer flux balance')
   const layer_doublings=steps.map(s=>s.count)
-  return {...local,R,T,A,loss,minimum_loss,incident,orders:spectrum,harmonics:H,
+  return {...local,...(diagnostic?{probe:diagnostic}:{}),R,T,A,loss,minimum_loss,incident,orders:spectrum,harmonics:H,
     factorization:hybrid?.sites || (grid && !hybrid)?'staggered':dual?'dual_mean':'crossed',
     layer_absorption,layer_loss,layer_balance_norm,layer_doublings,doublings:Math.max(...layer_doublings),
     warnings:['harmonic_refinement_required','loss_from_flux_deficit']}
