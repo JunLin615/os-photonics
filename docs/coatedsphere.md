@@ -2556,3 +2556,27 @@ was positive in all 20 boxes.
 相同，不能直接用于逐波长漂移。首材料 g=0 时 .0001 弧度仍反号，
 .001 时首谱未决，.01 时两谱未决。g=.002 时 .01 仍同正，.1
 两谱未决。第二材料全同负，20 组共享力差均为正。
+
+For g=0 and the first material, run
+`python -I benchmarks/line_phase_floor.py`.
+[Signed phase study](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8235763901)
+bounds the phase derivative over ±.01 rad. Its strict sign locates the
+adverse endpoint. Combine both quadratures before bounding q and b.
+The lower radius keeps the signed force above its target for all laws.
+At the upper radius an explicit path falls below the target, checked
+by direct atomic quadrature on both spectra.
+
+| Spectrum / 谱 | Adverse shift / 不利偏移 | Loss of original sign / 失原判据 (rad) | Strict opposite / 严格反号 (rad) |
+| --- | --- | --- | --- |
+| 1 | − | [.000982866,.000982876] | [.001017875,.001017886] |
+| 2 | + | [.001175556,.001175566] | [.001210670,.001210709] |
+
+The first reversal witness at q=.249 makes both positive. The second
+at q=.251 makes both negative. The last bracket retained an unresolved
+midpoint. The targets are +10⁻²⁸ and −10⁻²⁸ N after multiplying by the
+nominal sign. These are separate adverse laws.
+
+第一材料 g=0，在 ±.01 弧度内用导数定号找到最不利相位端点。
+原符号乘力后分别跨越正负门槛，左端是全域保证，右端有两谱
+共同可行偏差见证。首谱 q=.249 的反号见证令两谱同正，第二谱
+q=.251 令两谱同负。两见证使用不同标定，末格保留未决中点。
