@@ -3,13 +3,23 @@ from slit_polar import np,reference,request,solve,infer,nodes
 from os_photonics.slit_response_matrix import calibrate
 
 
-def synthetic(radius,g,angles,n,modes,order,*,counter=1j):
+def synthetic(radius,g,angles,n,modes,order,*,counter=1j,shift=None):
     x,w = np.polynomial.legendre.leggauss(order)
     u = (2*np.arange(n)[:,None]+1+x)/n-1
     H = (1+.18*u)*np.exp(1j*(.11*u+.04*u*u+.015*np.sign(u-.25)))
     t = np.array(angles)[:,None,None]+.5*u
-    ref = reference(532,radius,g,counter=counter,order=modes,angles_deg=t.ravel())
-    y = ref["amplitude"].reshape(len(angles),n,order,2)
+    def read(offset):
+        return reference(532,radius,g,counter=counter,order=modes,angles_deg=(t+offset).ravel())
+    if shift is None:
+        ref = read(0)
+        y = ref["amplitude"].reshape(len(angles),n,order,2)
+    else:
+        columns = []
+        for k in range(2):
+            offset = shift+8e-5*np.cos(.7*np.arange(len(angles))+.9*k)
+            ref = read(offset[:,None,None])
+            columns.append(ref["amplitude"][:,k].reshape(len(angles),n,order))
+        y = np.stack(columns,axis=-1)
     c = w/(2*n)
     return ref["force"],np.einsum("iknc,kn,n->ic",y,H,c),H@c,sum(abs(H)**2@c)
 

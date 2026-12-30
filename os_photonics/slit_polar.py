@@ -90,7 +90,8 @@ def retune(*,target,**case):
 
 
 def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,readings,
-          amplitude_tail,margin_N,gain_radius=0.,counter_radius=0.,target=None,response=None,gain_power=None,gain_phase=None,common_detector=False):
+          amplitude_tail,margin_N,gain_radius=0.,counter_radius=0.,target=None,response=None,gain_power=None,gain_phase=None,common_detector=False,
+          pointing_deg=0.,differential_deg=0.):
     """Condition on a uniform cosine-series tail and absolute complex calibration."""
     if not isinstance(source,str) or not source.strip():
         raise ValueError("require data provenance")
@@ -98,6 +99,11 @@ def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,re
     if (not 0<=_real(half_deg)<=_real(angles[0]) or _real(amplitude_tail)<0 or _real(margin_N)<0
             or _real(wavelength_nm)<=0 or _real(irradiance_W_m2)<=0):
         raise ValueError("invalid slit width, scales or budgets")
+    motion = _real(pointing_deg)+_real(differential_deg)
+    if min(pointing_deg,differential_deg)<0 or motion+_real(half_deg)>_real(angles[0]):
+        raise ValueError("expected nonnegative shifts inside the angular domain")
+    if motion and response is None:
+        response = dict(edges=[-1,1],weights=[[[1,0]] for _ in angles],radius=0.)
     if not 0<=_real(gain_radius)<1 or _real(counter_radius)<0:
         raise ValueError("expected gain disk below one and nonnegative counter radius")
     z = complex(*_pair(counter))
@@ -113,7 +119,7 @@ def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,re
     calibration = None
     if response is not None:
         from .slit_response_matrix import inverse
-        solution = inverse(angles,half_deg,**response)
+        solution = inverse(angles,half_deg,float(motion),**response)
         if solution is None:
             return dict(status="unresolved",reason="uncertain angular response inverse")
         D,calibration = solution
@@ -215,7 +221,8 @@ def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,re
         linear = min(linear,growth*combined.radius())
     if common_detector:
         from .slit_response_matrix import common_cost
-        joint = common_cost(response,angles,half_deg,detector_terms,growth,calibration["mode_errors"])
+        joint = common_cost(response,angles,half_deg,detector_terms,growth,calibration,
+                            pointing_deg,differential_deg)
         detector_cost = min(joint,detector_cost)
     if target is not None:
         beam = growth*abs(ratio_derivative)*counter_radius+ratio_remainder

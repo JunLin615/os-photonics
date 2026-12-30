@@ -39,7 +39,7 @@ def calibrate(*,source,angles,edges,pilots,power,alpha,ideal_steps,stationary,in
                 response=dict(edges=edges,weights=[weights for _ in angles],bin_errors=errors,energy_upper=upper))
 
 
-def inverse(angles,half_deg,*,edges,weights,radius=None,bin_errors=None,energy_upper=None,flat_bins=False):
+def inverse(angles,half_deg,motion=0.,*,edges,weights,radius=None,bin_errors=None,energy_upper=None,flat_bins=False):
     """Return an approximate left inverse, its defect and angular error bounds."""
     n = len(angles)
     if (not 2<=len(edges)<=257 or edges[0]!=-1 or edges[-1]!=1
@@ -94,14 +94,15 @@ def inverse(angles,half_deg,*,edges,weights,radius=None,bin_errors=None,energy_u
     defect = max(sum(abs((i==j)-sum(x*y for x,y in zip(row,col)))
                      for j,col in enumerate(zip(*B))) for i,row in enumerate(D))
     norm = max(sum(map(abs,row)) for row in D)
-    contraction = defect+fsum(errors)*norm
+    angular = [e+radians(m*motion)*mass for m,e in enumerate(errors)]
+    contraction = defect+fsum(angular)*norm
     if not isfinite(contraction) or contraction>=1:
         return None
     return D,dict(inverse_norm=norm,inverse_defect=defect,contraction=contraction,
-                  mass_bound=mass,radius=radius,mode_errors=errors)
+                  mass_bound=mass,radius=radius,mode_errors=angular,kernel_errors=errors)
 
 
-def common_cost(response,angles,half_deg,terms,growth,mode_errors):
+def common_cost(response,angles,half_deg,terms,growth,calibration,pointing,differential):
     """Bound the shared detector contribution to a signed field derivative."""
     edges = response["edges"]
     errors = response["bin_errors"]
@@ -112,7 +113,7 @@ def common_cost(response,angles,half_deg,terms,growth,mode_errors):
     a,b = [0j]*len(angles),[0j]*len(angles)
     rest = 0.
     for slopes,coefficients,error in terms:
-        rest += sum(map(abs,slopes))*sum(mode_errors)*error
+        rest += sum(map(abs,slopes))*sum(calibration["mode_errors"])*error
         for m,c in enumerate(coefficients):
             a[m] += c*sum(w*cos(radians(m*t)) for w,t in zip(slopes,angles))
             b[m] -= c*sum(w*sin(radians(m*t)) for w,t in zip(slopes,angles))
@@ -127,4 +128,35 @@ def common_cost(response,angles,half_deg,terms,growth,mode_errors):
             d = m*h*(y-x)/2
             mean += (u*cos(t)+v*sin(t))*(sin(d)/d if d else 1.)
         central += e*abs(mean)
+    if pointing or differential:
+        rest += _pointing(angles,terms,growth,calibration,edges,weights,h,pointing,differential)
     return growth*central+rest
+
+
+def _pointing(angles,terms,growth,calibration,edges,weights,h,common,individual):
+    """Real shared shift and independent offsets, both in degrees."""
+    motion = radians(common+individual)
+    error = calibration["kernel_errors"]
+    mass = calibration["mass_bound"]
+    def derivative(m,t):
+        out = 0j
+        for x,y,w in zip(edges,edges[1:],weights):
+            u = m*(radians(t)+h*(x+y)/2)
+            d = m*h*(y-x)/2
+            out -= m*complex(*w)*sin(u)*(sin(d)/d if d else 1.)
+        return out
+    matrix = [[derivative(m,t) for m in range(len(angles))] for t in angles]
+    total = 0j
+    cost = 0.
+    def support(v):
+        return abs(v.real)+(growth-1)*abs(v)
+    for slopes,coefficients,_ in terms:
+        for w,row in zip(slopes,matrix):
+            v = w*sum(d*c for d,c in zip(row,coefficients))
+            total += v
+            cost += radians(individual)*support(v)
+        # Kernel uncertainty applies also to sines. The second derivative
+        # of the true shifted response is bounded by m² times its mass.
+        cost += growth*sum(map(abs,slopes))*fsum(
+            abs(c)*m*motion*(error[m]+m*motion*mass/2) for m,c in enumerate(coefficients))
+    return cost+radians(common)*support(total)
