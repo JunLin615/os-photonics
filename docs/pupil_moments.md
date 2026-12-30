@@ -2283,3 +2283,39 @@ with counting noise.
 768 项均覆盖。余项上界 1e−5 时各预算均可排零，放至 1e−4 即全未决。
 额外右半区阶跃的精确读数均能揭示失配。上述可辨结论依赖形状先验，
 不取代任意有界响应的结果。
+
+### Exact ambiguity with known split / 已知分点的精确歧义
+
+Use ramp_extrema.extrema with exact rational means ordered as in
+ramp_edge.bound and the actual split. Each result includes the
+integral value and a list of (left, right, sign) segments on [0,1].
+The width parameter scales only the integral. Endpoints of measure
+zero do not matter. This allows any measurable response in [−1,1].
+
+On either side rescale the coordinate to u in [0,1]. For response y
+write f=(1+y)/2. From falling and rising means A,B we know its mass
+M=(2+A+B)/4 and first moment J=(1+B)/4. Since 0≤f≤1 the leftmost
+and rightmost placements require M²≤2J≤M(2−M). Conversely the
+interval of length M centered at J/M realizes both moments, with
+the empty interval for zero mass. For a convex source this interval
+minimizes the integral. Subtract the secant through its two ends.
+The residual is nonpositive inside, nonnegative outside, and the
+secant contribution is fixed. Filling the interval therefore attains
+the lower bound. To maximize, minimize for 1−f. Reverse the roles for
+a concave source. The single change in slope determines which rule
+applies. The affine case gives identical values.
+
+Run `python -I tests/ramp_extrema.py` and
+`python benchmarks/pupil_ramp_extrema.py` for the
+[registered study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233141701).
+Independent trapezoids reproduce all four means and the integral
+of each of 52 extremizers exactly. All 26 generating integrals are
+covered. Zero remains possible in all 13 controls. The negative
+change is determined at 9/13 splits including both held offsets ±1/60.
+At ±.04 and ±.05 the exact same four readings admit both signs. At
++.04 the shift spans about [−2.6712e−7,4.5096e−8].
+
+四个均值完全准确且实际分点已知时，左右各段的两项矩仍不能确定跨
+折点加权积分。用取值 ±1 的分段常数实现严格上下端点，分段梯形
+积分独立复算。偏移 ±.04 和 ±.05 时存在反号见证，即使增加计数也
+无法消除此歧义。此处不要求连续光滑，支撑外响应固定。
