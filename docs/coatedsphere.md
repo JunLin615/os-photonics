@@ -1972,3 +1972,39 @@ old unresolved record for comparison.
 三组复算读回分歧均为零。加权基准第 359 行原为未决，因输入门
 区间少了额外的文本放宽，现两门第二材料上端都低于原负门槛。
 保留旧记录，未降低力门槛。
+
+### Shared time edges / 共用分段边界
+
+As an alternative to weight_ranges in line_segments, supply
+`"boundary_ranges_s":[[0,0],[".89",".91"],[1,1]]`. Give one more
+range than gates. The first and last times are fixed. All ranges
+are in seconds inside that window, as integers or rational strings.
+Nominal weights specify the relative durations and must agree with
+the ranges. Neighboring intervals share a boundary. Uncertain times
+must be nondecreasing and may coincide. Assume the response within
+each state remains fixed as its duration changes.
+
+For fixed gate endpoint values c, the integral on a fixed window
+is linear in the times t. Each interior time tⱼ has coefficient
+cⱼ₋₁−cⱼ. At a vertex each block of equal times touches a range
+endpoint, because a block free to move cannot be extreme. The
+`os_photonics.line_timing.time_box` function scans these candidate
+times in order and retains the best prefix sum for each final time.
+Use directed Arb limits as exact rational coefficients.
+
+Run `python -I benchmarks/line_timing.py < segments.jsonl` with
+the updated time-tagged output. In the
+[synthetic comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234848497)
+two acquired states are reused in the sequence A,A,B,B. This
+introduces no new photon observations. Nominal edges .45, .9, .95 s
+in a one-second window have 10, 30 or 80 ms tolerances. For .2 rad
+and high counts, shared edges resolve 121, 110 and 64 cases of 160.
+Treating durations as separately bounded with sum one resolves
+110, 64 and 64. At low counts none resolve. All 3840 force and
+imaginary intervals cover. The repeated-state case also agrees with
+the direct result using only the central edge.
+
+时间窗两端固定，相邻门共享一个边界。允许边界不确定区间重叠，
+实际时刻必须有序。例中 A、B 门的观测分别复用两次，未增加计数。
+半跨度 .2 rad 高档、30 ms 时限下，共用边界判定 110/160，
+独立时长盒为 64/160。此处状态响应不随门长变化。
