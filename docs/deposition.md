@@ -591,7 +591,7 @@ The 32-iteration limit and numerical guards can leave a result unresolved.
 No directed rounding or clipping correction beyond the modeled aperture.
 
 合成条带改查透射功率。600 nm 分量最小时，550 nm 分量取不到自己的
-最大值。独立拼接得下界 27.368%，同一配对得 27.778%–31.968%，
+最大值。独立拼接得下界 27.347%，同一配对得 27.778%–31.968%，
 可确认达到 27.5%。仅凭两组边缘分布不能确认达到 31%。加入上述
 高计数监测后再检查 31%，沿用其条件和单次统计覆盖范围。示例独立
 枚举一维可行线段的两个端点核对无监测解。占比按瓦计算，未换算成
