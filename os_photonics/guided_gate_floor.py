@@ -8,10 +8,8 @@ def _distance(offset, width):
     return offset if 2*offset >= width else width/4+offset**2/width
 
 
-def gate_floor(*, readings, gain, offset_W, slew_W_s, rounds, step_s, **model):
-    """All timestamps relative to the analysis start. No data compatibility guarantee."""
+def _readings(readings, gain, offset_W, slew_W_s, rounds, step_s):
     from fractions import Fraction
-    from math import nextafter
     if (not _vector(gain, 2) or not 0 < gain[0] <= gain[1] or not _vector(offset_W, 2)
             or offset_W[0] > offset_W[1] or not _finite(slew_W_s) or slew_W_s < 0
             or type(rounds) is not int or rounds < 1 or not _finite(step_s) or step_s <= 0
@@ -22,6 +20,14 @@ def gate_floor(*, readings, gain, offset_W, slew_W_s, rounds, step_s, **model):
         if not _vector(row, 5) or row[1] <= 0 or min(row[2], row[4]) < 0:
             raise ValueError("need [center_s, width_s, jitter_s, reading_W, error_W]")
         rows.append(tuple(map(Fraction, row)))
+    return rows
+
+
+def gate_floor(*, readings, gain, offset_W, slew_W_s, rounds, step_s, **model):
+    """All timestamps relative to the analysis start. No data compatibility guarantee."""
+    from fractions import Fraction
+    from math import nextafter
+    rows = _readings(readings, gain, offset_W, slew_W_s, rounds, step_s)
     report = dict(status="inconsistent", compatibility="rejected", limit_s=None)
     g = Fraction(gain[1])
     lower_offset, upper_offset = map(Fraction, offset_W)

@@ -5928,3 +5928,43 @@ including the skipped first second.
 未超过真实最小值，其中 17 项算例得到条件排除，0.03 F0 六门
 未决。另一个 1.4 W 读数对照未按预期排除。未计热传播舍入，
 没有实测结论。
+
+### Compatible gate histories / 共同波形见证
+
+[Protocol L](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8234730909).
+With NumPy and SciPy installed run
+`python -I examples/guided_gate_fit.py` and
+`python -I tests/guided_gate_fit.py`.
+Call `os_photonics.guided_gate_fit.gate_fit` with readings, gain,
+offset_W, slew_W_s, rounds and step_s from a gate_floor request
+and a positive integer split.
+
+If one nominal gate is the union of two adjacent nominal gates,
+the width-weighted readings must agree within the combined reading
+errors and timing allowances. Each timing allowance is the product
+of maximum gain, slew and absolute jitter. Common offset cancels.
+Failure returns inconsistent, even if the pairwise checks passed.
+For example, two adjacent 1 s gates each reading 0.6 W conflict
+with a 2 s gate reading 0.9 W, at zero jitter and 0.01 W errors.
+
+For a constructive check set jitter to zero and use all gate and
+analysis endpoints, subdividing each intervening interval equally.
+Linear programming proposes gain times nodal power, common gain
+and common offset with nonnegative slack. Check the proposed
+nonnegative power, every slope and every integrated reading again
+using rational arithmetic. The witness fields are rational strings
+readable with fractions.Fraction. Interpolate power linearly and
+extend constantly beyond the outer knots. If no witness or direct
+contradiction is established, return unresolved. Failure of this
+restricted search does not disprove general compatibility.
+
+All 18 earlier synthetic inputs and six held cases at .035 and
+.04 F0 admit witnesses at both split=1 and 4. This does not
+reconstruct the generating wave or establish its uniqueness.
+The earlier six-gate .03 F0 thermal check stays unresolved.
+
+若一门恰由两个相邻门拼成，则共同零偏消去，按门宽加权的读数
+之差须受读数误差和时间偏移限制。另以零时移、分片线性光功率
+搜索可行解，再用有理数逐门核对。18 条原合成输入和 6 条留出
+在两档都找到共同波形。不能据此判断唯一性或把旧温区未决改成
+通过。无分片见证且未直接反证时仍未决。
