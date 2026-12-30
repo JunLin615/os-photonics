@@ -12,6 +12,11 @@ function near(a,b,tol=2e-9) {
   } else check(Math.abs(a-b)<tol,'expected '+b+', got '+a)
 }
 
+if (typeof process!=='undefined' && process.argv.includes('--mirror-receiver')) {
+  mirrorStudy()
+  return
+}
+
 // Keep the directional holdout independent of the default suite.
 if (typeof process!=='undefined' && process.argv.includes('--evanescent-receiver')) {
   evanescentStudy()
@@ -759,4 +764,47 @@ function evanescentStudy() {
     catch(e) { failed=e instanceof RangeError }
     check(failed,'reject open-order intervention or unaligned material sites')
   }
+}
+
+function mirrorStudy() {
+  const device={period_nm:720,period_y_nm:480,thickness_nm:90,indices:[[2.3,1],[1,1]]}
+  const q={...device,wavelength_nm:515,mirror_harmonics:1}
+  for (const change of [{angle_deg:1},{indices:[[1,2,3]]},{substrate_n:1.1},{indices:[[[1,.1]]]}]) {
+    let rejected=false
+    try { crossed({...q,...change}) } catch (e) { rejected=e instanceof RangeError }
+    check(rejected,'invalid mirror control')
+  }
+  const flat=crossed({...q,indices:[[1.5]]}).mirror
+  const reference=film({wavelength_nm:515,substrate_n:1,polarization:'s',
+    layers:[{n:1.5,thickness_nm:90}]})
+  near(flat.T0_unpolarized,reference.T)
+  const results=[]
+  for (let h=1;h<=5;h++) {
+    const lines=[515,585].map((w,i)=>{
+      const full=crossed({...device,wavelength_nm:w,harmonics:h<=2?h:1,mirror_harmonics:h})
+      const {channels,T0_unpolarized:T0}=full.mirror
+      channels.forEach((c,j)=>{
+        near(c.R+c.T,1)
+        if (h<=2) {
+          near([c.R,c.T],[full.R[j],full.T[j]])
+          for (const side of ['R','T']) {
+            const J=find(full,0,0,side).jones
+            near(side==='R'?c.r:c.t,J[j][j])
+            near(J[j][1-j],[0,0])
+          }
+        }
+      })
+      const photons=(i?2.85:1)*1e-15*w/(6.62607015e-34*299792458)
+      return {w,T0,rate:[.15,.17].map(x=>photons*T0*(x+.0065*(w-500)))}
+    })
+    const rate=lines[0].rate.map((x,j)=>x+lines[1].rate[j])
+    check(h===1?rate[0]>4.4e12:rate[1]<4.4e12,'synthetic decision')
+    results.push({h,lines,rate})
+  }
+  const [,a,b,c,d]=results
+  check(b.lines[0].T0-a.lines[0].T0>.05 && b.lines[1].T0<a.lines[1].T0 &&
+    Math.abs(b.rate[0]/a.rate[0]-1)<.002,'spectral cancellation')
+  near(d.lines.map(l=>l.T0),[.77196145,.63061088],1e-7)
+  check(Math.abs(c.rate[1]-d.rate[1])<6e9,'last rate difference')
+  console.log(JSON.stringify(results))
 }
