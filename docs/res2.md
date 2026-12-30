@@ -124,3 +124,26 @@ symmetric Jones matrix with real diagonal √3/2 and imaginary off-diagonal
 i/2 gives the same six entries (0,0,1,0.5,0,0) as a 75:25 mixture of
 identity and a p,s exchange. Both have x = 0.25. The first mixes Q,V with
 magnitude √3/2, while the second has zero cross blocks.
+
+### Can the reported elements distinguish diagonal reflection?
+
+`thresholds_l2` gives the *minimum* joint correction for each hypothesis,
+even if no error budget is available. For a single Jones map replace
+both positive parts in the squared distance above by signed residuals.
+This forces both lengths to equal their respective power fractions.
+The same clipped minimizer applies. For diagonal maps evaluate at x=0.
+These are distances to any normalized Jones responses of the specified
+type, without restricting material, thickness or spectral dispersion.
+
+```sh
+echo '{"source":"Zenodo 6205431 s5 o1 30 deg 600 nm","elements":[-0.118507,-0.119546,-0.991623,-0.992363,0.046003,-0.046418]}' | python -m os_photonics.partial_mueller
+```
+
+At 600 nm the unrestricted minimum is 0.000847098 for either one
+Jones map or a mixture. Both diagonal hypotheses need 0.000980768.
+Below the first threshold even a mixture fails. Between the two, a
+diagonal explanation fails under the stated basis. Above the second,
+it remains possible. At 604 nm a diagonal mixture needs 0.001010432,
+while a single diagonal map needs 0.001344658. No calibrated error bound
+is supplied here, so these comparisons **do not select a model**.
+They are pointwise tests, with no shared fit across wavelengths.

@@ -3611,3 +3611,16 @@ for j in range(2):
     for i in range(2):
         assert abs(complex(*finite["r"][i][j])-complex(*infinite["r"][i][j]))<1e-11
 print("Absorbing exit",infinite["substrate_A"],infinite["A"])
+
+diagonal = measured["thresholds_l2"]
+assert abs(diagonal["diagonal_single"]-.0009807683455842)<1e-14
+assert diagonal["diagonal_single"]==diagonal["diagonal_mixture"]
+assert abs(diagonal["single"]-diagonal["mixture"])<1e-14
+# Equal incoherent mixture of two opposite diagonal retardances.
+# Co = cross = 0. For one Jones map, co + cross must equal 1.
+limits = conversion([0]*6,source="synthetic")["thresholds_l2"]
+assert limits["mixture"]==limits["diagonal_mixture"]==0
+assert abs(limits["single"]-1)<1e-14 and limits["diagonal_single"]==2**.5
+swapped = conversion([0,0,1,-1,0,0],source="synthetic")["thresholds_l2"]
+assert swapped["single"]==0 and abs(swapped["diagonal_single"]-2)<1e-14
+print("Hypothesis distances",diagonal)

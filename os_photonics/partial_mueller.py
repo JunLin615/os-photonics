@@ -24,7 +24,16 @@ def conversion(elements, *, source, radius=None):
 
     center = min(1.,max(0.,(1+cross-co)/2))
     minimum = distance(center) if excess else 0.
-    result = dict(source=source,minimum_l2=minimum,radius=radius)
+    # With a single deterministic Jones map the two radii are
+    # prescribed lengths rather than upper bounds. The same center
+    # minimizes the resulting quadratic on [0,1].
+    def pure_distance(x):
+        return sqrt(2)*hypot(co-(1-x),cross-x)
+
+    result = dict(source=source,minimum_l2=minimum,radius=radius,
+                  thresholds_l2=dict(mixture=minimum,single=pure_distance(center),
+                                     diagonal_mixture=distance(0.),
+                                     diagonal_single=pure_distance(0.)))
     if radius is None:
         return dict(result,status="unknown_error")
     if type(radius) not in (int,float) or not isfinite(radius) or radius<0:
