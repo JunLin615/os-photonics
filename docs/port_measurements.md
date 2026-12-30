@@ -277,3 +277,26 @@ adjacent slopes and action residuals (1e−10 in √(W/m)).
 原未决的两项允许共同误差系数取 −1 后均有无源见证。4/THz 下反向
 共 31 项排除，17 项有数值见证。输入和输出独立误差需另核对，矩阵
 按频率递增逐点给出。结论只限规定的波幅误差与无源变化模型。
+
+### Installed spectral report / 安装后多频复算
+
+```sh
+python -I -m os_photonics --python-example port_scan | python -I -m os_photonics.port_scan
+```
+
+Use the port_report fields with request set to a list of import_portfit
+results and supply slope_per_Hz. Use vacuum wavelengths in nm. Frequencies
+are 299792458 × 10⁹ divided by wavelength_nm. Keep identifiers unique
+across files. Channel order and reference planes must match. Supply one
+joint calibration across files, including shared modes in canonical
+units. The caller must ensure compatible modal phase conventions and
+the same physical device. Set local_pairs to true for additional tests.
+
+The synthetic 500 and 501 nm example uses output amplitudes +.3 and −.3
+on the second drive. Each holdout alone remains unresolved. Together
+they exclude slopes of 0 and .4 per THz. At 1 per THz no exclusion
+is found. Equal signs yield no exclusion at any of these slopes.
+
+每个真空波长导入一份文件，所有编号跨文件唯一，标定模式覆盖全部编号。
+核对相同器件、模式相位、通道和参考面。示例两条留出分别检查均未决，
+共同检查时每 THz 变化 .4 仍能排除反向组合。未排除不代表已通过。

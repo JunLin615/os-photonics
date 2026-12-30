@@ -510,10 +510,10 @@ With both packages installed, `python examples/reflected_probe.py` transfers abs
 
 ## Laboratory data / 光谱接入
 
-After installation replay three synthetic instrument checks offline.
+After installation replay four synthetic instrument checks offline.
 
 ```sh
-for name in drift_read ramp_dark port_report
+for name in drift_read ramp_dark port_report port_scan
 do
     python -I -m os_photonics --python-example "$name" | python -I -m "os_photonics.$name"
 done
@@ -525,9 +525,11 @@ done
   around 300 µW. Requires only the standard library.
 * [Coherent ports](docs/port_measurements.md) exclude a single passive
   matrix matching the two observed drives. Requires NumPy.
+* [Port scan](docs/port_measurements.md) checks a shared slope limit
+  across two vacuum wavelengths. Requires NumPy.
 
-三个合成示例分别复算基准片变化、双端暗场和相干端口。最后一个示例
-特意给出与无源器件矛盾的读数。可用 --python-guide 加模块名查阅约定。
+四个合成示例分别复算基准片变化、双端暗场、单频与多频相干端口。最后一个示例
+给出与假定无源频率变化上限矛盾的读数。可用 --python-guide 加模块名查阅约定。
 
 
 Run `python examples/res2.py` for a [five-wavelength public ReS₂ measurement](docs/res2.md)
