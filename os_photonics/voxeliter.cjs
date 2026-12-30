@@ -353,7 +353,7 @@ module.exports.focus = (input,drive)=>voxeliter(input,drive)
 module.exports.quadrature = quadrature
 function voxeliter({
   wavelength_nm,pitch_nm,cells,origin_nm,sphere,counter,force_irradiance_W_m2:I,interaction='pairs',background_n=1,pair_cache_bytes=0,
-  direction=[0,0,1],polarization=[1,0,0],polar_nodes=12,azimuth_nodes=24,fields=false,
+  defect_probe,direction=[0,0,1],polarization=[1,0,0],polar_nodes=12,azimuth_nodes=24,fields=false,
   rtol=1e-10,balance_rtol=1e-7,max_iterations=80,restart=12,max_cells=256
 },drive) {
   check(['pairs','fft'].includes(interaction)&&!(interaction==='fft'&&sphere!==undefined),
@@ -471,6 +471,41 @@ function voxeliter({
     summary.sphere=geometry
   }
   if (info.status!=='converged') return summary
+  if (defect_probe!==undefined) {
+    check(geometry&&!drive&&Array.isArray(defect_probe)&&defect_probe.length===count,
+      'Supply one material field probe per occupied plane-wave sphere cell')
+    const trial = new Float64Array(rhs.length)
+    const byIndex = new Map()
+    for (const {ijk,E,selected} of defect_probe) {
+      check(vector(ijk)&&ijk.every(Number.isInteger)&&typeof selected==='boolean'&&
+        Array.isArray(E)&&E.length===3&&E.every(z=>Array.isArray(z)&&z.length===2&&z.every(Number.isFinite)),
+        'Expected integer ijk, complex material E and selected flag')
+      byIndex.set(ijk.join(','),{E,selected})
+    }
+    const mask = particles.map(({ijk,internal},i)=>{
+      const row=byIndex.get(ijk.join(','))
+      check(row,'Missing or duplicate defect site')
+      row.E.forEach((v,j)=>trial.set(divide(v,internal),6*i+2*j))
+      return row.selected
+    })
+    // Split the residual BEFORE applying the inverse. A defect on one
+    // site can change the field everywhere via multiple scattering.
+    const residual = apply(trial).map((v,j)=>rhs[j]-v)
+    const probe = {defect_matvecs:1}
+    for(const key of ['selected','complement']){
+      const local=residual.map((v,j)=>mask[Math.floor(j/6)]===(key==='selected')?v:0)
+      const {x,...report}=gmres(apply,local,rtol,max_iterations,restart)
+      report.rhs_norm=Math.sqrt(inner(local,local)[0])
+      if(report.status==='converged'){
+        report.delta_E=particles.map(({internal},i)=>array(3,j=>{
+          const t=6*i+2*j
+          return mul(internal,[x[t],x[t+1]])
+        }))
+      }
+      probe[key]=report
+    }
+    summary.defect_probe=probe
+  }
   let extinction_nm2 = 0, absorption_nm2 = 0
   let integrated=0, cell_l1_error_nm2=0
   const moments = particles.map(({ijk,r,alpha,E,loss},i) => {
