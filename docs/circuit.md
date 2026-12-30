@@ -36,7 +36,7 @@ If supplied on a component or link, wavelength_nm must agree with the request.
 局部坐标轴、模式相位和校准记录。组件或连接自带的波长必须与请求一致。
 
 Each link pairs two distinct unused labels, including pairs within one
-component. Its passive complex through coefficient transfers waves between
+component. Its passive complex through coefficient (or through_table below) transfers waves between
 the two stated planes in **both** directions, including attenuation and
 phase. No distance or mode conversion is inferred from coordinates.
 Use explicit scattering components for reflections, nonreciprocal links
@@ -347,3 +347,105 @@ negative 分别记录对应符号的上界与按监测顺序排列的系数。�
 于是 (Im Z)² ≤ 0.9t−0.81。第三臂极值在 t=1 取得，范围为
 [0.10,0.40] W/m，两端点可由上述相干输入独立复现。首臂读数范围扩大
 到 [0.40,0.46] 时，上界升到 0.45 W/m，无法再确认低于示例限值 0.42 W/m。
+
+## Spectral links in feedback / 反馈中的频谱连接表
+
+```python
+from os_photonics import solve
+from math import cos, sin, pi
+z, t, c = [0,0], [.8,0], [0,.6]
+bus = dict(source="synthetic bus", channels=["L","a","R","b"],
+           reference_planes_nm=[0]*4,
+           S=[[z,z,t,c],[z,z,c,t],[t,c,z,z],[c,t,z,z]])
+def sample(f):
+    p = 2*pi*(f-300)
+    return dict(wavelength_nm=299792.458/f, through=[.8*cos(p),.8*sin(p)],
+                absolute_error=0)
+for delta in [.5,.05,.01]:
+    table = dict(kind="synthetic", bound_source="analytic 1 ps delay",
+                 curvature_per_THz2=.8*(2*pi)**2,
+                 samples=[sample(300+delta), sample(300-delta)])
+    link = dict(source="synthetic round trip", channels=["a","b"], through_table=table)
+    r = solve(dict(task="circuit", wavelength_nm=299792.458/300,
+                   components=[bus], links=[link]))["result"]
+    print(r["S"][1][0], r["link_uncertainty"])
+```
+
+A matched reciprocal scalar link can replace through by through_table.
+Query one vacuum wavelength per solve and supply all components at
+that wavelength. A table holds 2–4096 samples in strictly increasing
+vacuum wavelength_nm with complex through and absolute_error, a hard
+dimensionless complex-distance radius at each node. Keep mode identity,
+direction pairing, geometry and phase planes fixed. Supply kind
+(synthetic, measured, fitted or calculated), the link source and
+bound_source documenting the curvature evidence. No extrapolation.
+The returned links retain input samples and add through and interpolation
+details. Reuse the **original** input links for another query.
+
+Interpolate the complex amplitude linearly in ordinary frequency
+f = 299792.458 / wavelength_nm in THz. This convex blend of passive
+samples remains passive, but can create apparent loss. Each table
+requires a nonnegative curvature_per_THz2 K bounding |d²through/df²|
+on every interval. Do not infer K from endpoint phases alone. The
+complex error radius combines linearly blended node errors with
+K |f−f₀| |f−f₁| / 2 from the linear interpolation remainder.
+An exact node has no interpolation term. Indices and weight_right
+refer to the supplied wavelength order. Source uncertainty in a fitted
+transfer must already be covered by these bounds.
+
+For the nominal internal solution above, let b and b′ be nominal and
+true internal **outgoing** waves for a unit external basis drive.
+D is diagonal with each link radius repeated for its two directions.
+The correction to the incident wave is A⁻¹ ΔP b′, where ΔP swaps the
+paired outputs with coefficients bounded by D. Consequently
+
+    g = ‖T_II A⁻¹ D‖∞
+    ‖b′‖∞ ≤ ‖b‖∞ / (1−g)                          if g < 1
+    |ΔS_ij| ≤ ‖(T_EI A⁻¹ D)_i,:‖₁ ‖b_j‖∞ / (1−g)
+
+Here b_j denotes the full internal outgoing vector for external column
+j. link_uncertainty reports feedback_factor g and entry_bounds in S
+order. The Frobenius norm of these bounds limits external amplitude
+error for unit incident norm. Adding it to the nominal largest singular
+value and squaring gives power_gain_upper. passivity_bound_met is a
+sufficient check at the queried frequency. False is inconclusive.
+If g approaches or exceeds one the error test returns unresolved even
+when the nominal circuit is solved. No bound on continuous-band passivity,
+temporal stability, component errors or internal powers follows. Arithmetic
+uses ordinary floating point. All existing incident and ensemble results
+are nominal. Monitor conditioning with nonzero spectral link error is
+rejected because it assumes fixed operators.
+
+For the independent synthetic check the bus real through coefficient
+is 0.8. With round-trip amplitude z = 0.8 exp(i 2π(f−300)) the sum of
+direct and circulating paths is (0.8−z)/(1−0.8z). At 300 THz the
+exact external transmission vanishes. The ±0.5 THz endpoints hide
+a full turn. Interpolation gives amplitude 0.97561 and g ≈ 1.93.
+At ±0.05 THz the predicted amplitude is 0.100057 and the entry bound
+is 0.100957. At ±0.01 THz the bound falls to 0.004372 or less.
+Tests also compare the unsampled frequencies 300.017 and 299.971 THz.
+
+匹配互易的标量连接可用 through_table 替代 through。一次求解一个真空波长，
+器件矩阵须对应此次波长。表内 2 至 4096 个样本按真空波长 nm 严格递增，
+含复振幅 through 和无量纲复差硬界 absolute_error。保持模式、双向配对、几何
+和相位参考面一致，记录来源、类型 kind 与曲率依据 bound_source。禁止外推。
+输出连接保留原表并增加插值细节。下一次查询请使用原始输入。
+
+按普通频率 THz 线性混合复振幅，名义无源性保持但可能产生表观损耗。
+curvature_per_THz2 须独立给出全表复振幅对频率二阶导数模的上界 K。
+仅凭端点相位无法确定 K。复差半径为两端误差的线性混合加
+K |f−f₀| |f−f₁| / 2。精确节点只有节点误差。索引和右端权重按输入波长顺序。
+
+按上式对每个外部单位激励求内部出射波 b_j，D 将各连接误差半径按两个方向
+重复排列。反馈因子 g 小于 1 时给出各外部 S 元素误差界及其 Frobenius 范数，
+再由标称最大奇异值计算功率增益上界。passivity_bound_met 为真仅说明查询点
+满足充分条件，为假无法判定。g 接近或达到 1 时，名义电路即使求解成功，
+误差仍可为 unresolved。未验证连续频带无源性、时域稳定性、组件误差或内部
+功率界。采用普通浮点运算。激励和统计功率仍按标称值计算；连接表误差非零时
+不接受假设算子固定的监测约束。
+
+合成环路直通系数为 0.8，往返振幅 z 对应 1 ps 延迟。独立求和得外部透射
+(0.8−z)/(1−0.8z)，在 300 THz 应为零。相距 ±0.5 THz 的端点隐藏一整圈，
+插值得 0.97561，g 约为 1.93。改为 ±0.05 THz 后振幅为 0.100057，
+单项误差上界为 0.100957。改为 ±0.01 THz 后上界小于 0.004372。
+测试还用 300.017 和 299.971 THz 两个未入表频点复核。
