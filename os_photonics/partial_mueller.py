@@ -93,6 +93,27 @@ def _block_limit(co,cross,r):
     return sqrt(max(0.,1+s*s-lo*lo-max(0.,s+lo-1)**2))
 
 
+def _project_pairs(pairs,t):
+    # Weighted projection of zero in (half-sum, half-difference).
+    # The minimum is interior only if the rectangle contains zero.
+    def closest(A,B):
+        if A[0]<=0<=A[1] and B[0]<=0<=B[1]:
+            return 0.,0.
+        def partner(x,I):
+            return min(I[1],max(I[0],(1-2*t)*x))
+        edges = [(x,partner(x,B)) for x in A]+[(partner(y,A),y) for y in B]
+        candidates = [((x+y)/2,(x-y)/2) for x,y in edges]
+        return min(candidates,key=lambda z:t*z[0]**2+(1-t)*z[1]**2)
+    u,v = zip(*(closest(A,B) for A,B in pairs))
+    U,V = hypot(*u),hypot(*v)
+    # Bound a linear form on all entries for the caller's sector caps.
+    support = 0.
+    for (A,B),p,q in zip(pairs,u,v):
+        left,right = (t*p+(1-t)*q)/2,(t*p-(1-t)*q)/2
+        support += min(left*h for h in A)+min(right*h for h in B)
+    return U,V,t*U,(1-t)*V,support
+
+
 def _box_conversion(box):
     """Independent absolute calibration intervals in reported entry order."""
     if (not isinstance(box,(list,tuple)) or len(box)!=6 or any(
@@ -104,24 +125,7 @@ def _box_conversion(box):
     pairs = [(a,b),(c,d),(e,(-f[1],-f[0]))]
 
     def project(t):
-        # Weighted projection of zero in (half-sum, half-difference).
-        # The minimum is interior only if the rectangle contains zero.
-        def closest(A,B):
-            if A[0]<=0<=A[1] and B[0]<=0<=B[1]:
-                return 0.,0.
-            def partner(x,I):
-                return min(I[1],max(I[0],(1-2*t)*x))
-            edges = [(x,partner(x,B)) for x in A]+[(partner(y,A),y) for y in B]
-            candidates = [((x+y)/2,(x-y)/2) for x,y in edges]
-            return min(candidates,key=lambda z:t*z[0]**2+(1-t)*z[1]**2)
-        u,v = zip(*(closest(A,B) for A,B in pairs))
-        U,V = hypot(*u),hypot(*v)
-        # Every feasible fraction x satisfies support <= a*(1-x)+b*x.
-        support = 0.
-        for (A,B),p,q in zip(pairs,u,v):
-            left,right = (t*p+(1-t)*q)/2,(t*p-(1-t)*q)/2
-            support += min(left*h for h in A)+min(right*h for h in B)
-        return U,V,t*U,(1-t)*V,support
+        return _project_pairs(pairs,t)
 
     lo,hi = 0.,1.
     for _ in range(48):

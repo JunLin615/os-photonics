@@ -318,3 +318,18 @@ calibration still precludes an absolute reflectance claim.
 也分别落在先前区间。但 D 为零，2〈AD*〉必为零，而第三、四项要求
 其平方模至少为 0.25。此时比例项仍重叠，power_screen 单独报 AD
 不相容。两项结果应一起读取。
+
+### Shared correlation entries / 共享相关项
+
+The same M33,M44,M34,M43 must meet both capacity limits. Reuse the
+weighted projection above with just two signed pairs. If the two
+lengths U,V fit the outer capacities C,D, the test cannot exclude the
+model. Otherwise move the weight toward the violated sector. Exclude
+only when a linear form has minimum over the box exceeding
+t U C+(1−t)V D. The reported weight and support values record the
+separation. This still allows independent intensity extrema.
+
+第三组 [0.75,0.05,0.15,0.05] 保留转换占比 20%。M33 固定为 0.58，
+M44 在 [−0.58,0.58] 时两个相关项的单独最小值均为零。但 M33 至多为
+2√(0.75×0.05)+2√(0.05×0.15)≈0.560503，无法同时满足。
+仅六项和 20% 占比可取 M21=0.48、M44=0.35，故排除来自分量读数。
