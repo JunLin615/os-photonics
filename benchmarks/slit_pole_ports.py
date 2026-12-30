@@ -18,13 +18,15 @@ def annulus(radius,g,limits,L,n,ramp=False):
     t = np.rad2deg(np.arccos(np.r_[mu,-mu]))
     ref = reference(532,radius,g,order=L,angles_deg=t)
     y = ref["amplitude"][:,0].reshape(2,n)
-    if ramp:
+    if ramp=="even":
+        y *= 1+.45j*(3*u*u-1)/2
+    elif ramp:
         y *= np.array([1+gradient(p)*u+.11j*(3*u*u-1)/2 for p in (0,1)])
     return y@(w/2)
 
 
-def challenge(export,annuli,ramp):
-    rng = np.random.default_rng(761265 if ramp else 761261 if annuli else 761255)
+def cases(annuli,ramp,energy=False):
+    rng = np.random.default_rng(761269 if energy else 761265 if ramp else 761261 if annuli else 761255)
     settings = [(1,4),(4,10)] if ramp else [(0,1),(1,4),(4,10)] if annuli else [1,-1]
     gain = 1+8e-6*np.exp(1.1j)
     labels = ("S1","S2")
@@ -52,13 +54,14 @@ def challenge(export,annuli,ramp):
             good = (abs(force-f0)<=1e-28 and abs((y-y0)*factor).max()<=1e-9
                     and abs(x-x0).max()<=1e-9)
             for N in (10**11,10**14):
-                for setting in settings:
+                forms = [("mixed",True),("even","even")] if energy else [("normal",ramp)]
+                for setting,(name,shape) in [(s,f) for s in settings for f in forms]:
                     pilot = 1 if annuli else setting
                     signal = x
                     ready = good
                     if annuli:
-                        signal = annulus(radius,g,setting,16,24,ramp)
-                        ready = good and abs(signal-annulus(radius,g,setting,14,16,ramp)).max()<=1e-9
+                        signal = annulus(radius,g,setting,16,24,shape)
+                        ready = good and abs(signal-annulus(radius,g,setting,14,16,shape)).max()<=1e-9
                     pilots = [dict(angle_deg=t,**{
                         label:[frame(v,8e14/(8*n)) for v in weights[i,c]]
                         for c,label in enumerate(labels)}) for i,t in enumerate(angles)]
@@ -80,43 +83,48 @@ def challenge(export,annuli,ramp):
                         args[key] = dict(input=[pilot,0],blank=frame(b,N),
                                          pilot=frame(b+h*pilot,N),signal=frame(b+h*signal[p],N))
                         if ramp:
-                            args["ramps"][key] = frame(b+h*gradient(p)/3,N)
+                            args["ramps"][key] = frame(b+h*(0 if shape=="even" else gradient(p)/3),N)
                     if annuli:
                         args["annuli_deg"] = [setting,setting]
-                    if export:
-                        print(json.dumps(args))
-                        return
-                    modes = ("mean","point") if annuli else ("shared","separate","omit")
-                    for mode in (("ignore","l1","moment") if ramp else modes):
-                        case = deepcopy(args)
-                        if ramp and mode!="moment":
-                            del case["ramps"]
-                            if mode=="ignore":
-                                del case["annular_l1"]
-                        if mode=="point":
-                            del case["annuli_deg"]
-                        if mode=="omit":
-                            # Force the measured blank center to zero, rounding each
-                            # pair total down to an even count.
-                            for key in ("forward","backward"):
-                                for pair in case[key]["blank"]["counts"]:
-                                    pair[:] = [sum(pair)//2]*2
-                        result = ports(**case,shared_blank=mode!="separate")
-                        if mode=="moment":
-                            ready = ready and all(abs(complex(*d["center"])-gradient(p)/3)<=d["radius"]
-                                                  for p,d in enumerate(result["annular_moments"]))
-                        recovered = result["force"].get("point_disks",result)
-                        poles = [recovered[key] for key in ("forward","backward")]
-                        tag = setting[1] if annuli else pilot
-                        errors = [abs(complex(*d["center"])-v) for d,v in zip(poles,x)]
-                        covered = all(e<=d["radius"] for e,d in zip(errors,poles))
-                        out = result["force"]
-                        if "conditional_N" not in out:
-                            print(radius,g,N,tag,mode,ready,covered,out["status"],out["reason"])
-                            continue
-                        lo,hi = out["conditional_N"]
-                        print(radius,g,N,tag,mode,ready,covered,lo<=force<=hi,
-                              hi< -1e-28 or lo>1e-28,hi-lo,max(d["radius"] for d in poles),lo,hi,force)
+                    tag = setting[1] if annuli else pilot
+                    yield args,radius,g,N,tag,name,x,force,ready,rng
+
+
+def challenge(export,annuli,ramp):
+    for args,radius,g,N,tag,name,x,force,ready,rng in cases(annuli,ramp):
+        if export:
+            print(json.dumps(args))
+            return
+        modes = ("mean","point") if annuli else ("shared","separate","omit")
+        for mode in (("ignore","l1","moment") if ramp else modes):
+            case = deepcopy(args)
+            if ramp and mode!="moment":
+                del case["ramps"]
+                if mode=="ignore":
+                    del case["annular_l1"]
+            if mode=="point":
+                del case["annuli_deg"]
+            if mode=="omit":
+                # Force the measured blank center to zero, rounding each
+                # pair total down to an even count.
+                for key in ("forward","backward"):
+                    for pair in case[key]["blank"]["counts"]:
+                        pair[:] = [sum(pair)//2]*2
+            result = ports(**case,shared_blank=mode!="separate")
+            if mode=="moment":
+                ready = ready and all(abs(complex(*d["center"])-gradient(p)/3)<=d["radius"]
+                                      for p,d in enumerate(result["annular_moments"]))
+            recovered = result["force"].get("point_disks",result)
+            poles = [recovered[key] for key in ("forward","backward")]
+            errors = [abs(complex(*d["center"])-v) for d,v in zip(poles,x)]
+            covered = all(e<=d["radius"] for e,d in zip(errors,poles))
+            out = result["force"]
+            if "conditional_N" not in out:
+                print(radius,g,N,tag,mode,ready,covered,out["status"],out["reason"])
+                continue
+            lo,hi = out["conditional_N"]
+            print(radius,g,N,tag,mode,ready,covered,lo<=force<=hi,
+                  hi< -1e-28 or lo>1e-28,hi-lo,max(d["radius"] for d in poles),lo,hi,force)
 
 
 if __name__=="__main__":

@@ -2843,3 +2843,32 @@ pair in all 24, covered force only 6/24 and triggered no rejections.
 复增益。逐模选择直接界和首矩加泰勒余项界。合成数据中 L1 界 0.31
 时两种方法均覆盖 24/24，两极各加一次标定后判号由 0/24 增至 19/24。
 误设均匀时力只覆盖 6/24，未触发残差拒绝。
+
+### Independent annular energy / 独立环带能量
+
+Pass `annular_power` with `forward` and `backward` light and dark
+records accepted by `slit_energy.monitor`, omitting risk. These must
+measure the integrated response intensity |h|² E|H|² in the same units
+as the calibrated pilot, with the coherent background excluded. The
+detector must integrate local power before coherent mixing. Normalizing
+the upper intensity by a lower bound on |h|² gives U. Then E|H−1|
+is at most √(U−1) by Cauchy–Schwarz. If the ramp moment M is measured,
+U must also reach 1+3|M|² for some M in its disk. Set the total alpha
+once, including both light and dark observations. Omit `annular_l1`.
+
+Run `python benchmarks/slit_annular_energy.py` and
+`python -I tests/slit_pole_ports.py`.
+[Registered synthetic study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227271998)
+covered energy, both points and force 48/48 with and without ramps.
+Ramps increased sign decisions from 2 to 37 and reduced the largest
+width from 4.37e−21 to 3.18e−22 N. Underestimating energy by 1.6%
+missed true energy 48/48. The moment test rejected all 24 mixed
+profiles but none of 24 even profiles. Their force intervals still
+covered by coincidence. Do not infer calibration from force alone.
+
+两极独立亮暗帧须在相干合束前积分局部强度，排除相干背景，量纲与注入
+标定一致。由强度上界与复增益下界推响应能量上界，再用柯西不等式得
+L1 差界，首矩提供能量下界。总风险含亮暗帧。合成能量、两极和力均
+覆盖 48/48，附加首矩后判号数由 2 增至 37。能量低估 1.6% 时，混合
+响应 24 例全部拒绝，偶响应 24 例无一拒绝。偶响应力仍覆盖，不能用来
+证明标定可靠。

@@ -75,3 +75,24 @@ for slope in (.3,.25j,-.24+.1j):
     assert out["conditional_N"][0]<=truth<=out["conditional_N"][1]
     assert out["conditional_N"][0]>bounded["conditional_N"][0]
     assert solve(**dict(finite,annular_l1=[0,0]),ramps=ramps)["status"]=="incompatible"
+
+# Integrated strength in the same units as the blank-subtracted pilot.
+def power(h,energy):
+    return dict(count=round(1e12*abs(h)**2*energy+80),dark=800,duration_ratio=10,
+                scale=[10**12]*2,matched=True,unsaturated=True,poisson=True,stable_dark=True)
+
+
+def strengths(energy):
+    return dict(forward=power(.7+.1j,energy),backward=power(.4+.7j,energy))
+
+
+del finite["annular_l1"]
+energy = 1+abs(slope)**2/3
+out = solve(**finite,ramps=ramps,annular_power=strengths(energy))
+assert out["status"]=="bounded" and out["allocations"]==52
+for item in out["annular_energy"].values():
+    assert item["energy"][0]<=energy<=item["energy"][1]
+    assert item["l1"]>=abs(slope)/2
+assert solve(**finite,ramps=ramps,annular_power=strengths(1.01))["status"]=="incompatible"
+assert solve(**finite,annular_power=strengths(1.01))["status"]=="bounded"
+assert solve(**finite,annular_power=strengths(.9))["status"]=="incompatible"

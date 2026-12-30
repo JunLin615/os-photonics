@@ -1,6 +1,8 @@
 """Raw calibrated slit and absolute pole interferograms for spherical scans."""
 import json
 import sys
+from math import sqrt
+from .slit_energy import monitor
 from .complex_gain import _real,_pair
 from .slit_reference import _disk
 from .slit_response_matrix import calibrate_pixels
@@ -27,9 +29,32 @@ def _pole(port,risk,source,shared):
     return dict(center=[v.real,v.imag],radius=r)
 
 
+def _energy(port,power,risk,source,moment):
+    # Reuse the same blank/pilot disks, hence the same confidence event.
+    b,db = _disk(port["blank"],risk,source)
+    c,dc = _disk(port["pilot"],risk,source)
+    p = abs(complex(*_pair(port["input"])))
+    low,high = (abs(c-b)-db-dc)/p,(abs(c-b)+db+dc)/p
+    if low<=0:
+        return dict(status="unresolved",reason="pole gain may vanish")
+    result = monitor(**power,risk=2*risk)
+    if result["status"]!="bounded":
+        return result
+    a,z = result["energy"]
+    upper = z/low**2
+    required = 1.
+    if moment is not None:
+        v = complex(*moment["center"])
+        required += 3*max(0.,abs(v)-moment["radius"])**2
+    report = dict(gain_abs=[low,high],energy=[a/high**2,upper],required=required)
+    if upper<required:
+        return dict(report,status="incompatible",reason="insufficient annular energy")
+    return dict(report,status="bounded",l1=sqrt(upper-1))
+
+
 def solve(*,source,readings,forward,backward,pilots,edges,alpha,matched,flat_bins,
           ideal_steps,stationary,independent_poisson,shared_blank=True,field_margin=0.,
-          annuli_deg=None,ramps=None,**scan):
+          annuli_deg=None,ramps=None,annular_power=None,**scan):
     """All counts use ideal balanced quadratures and calibrated dimensionless units."""
     if type(shared_blank) is not bool or _real(field_margin)<0:
         raise ValueError("expected shared_blank boolean and nonnegative field margin")
@@ -38,7 +63,10 @@ def solve(*,source,readings,forward,backward,pilots,edges,alpha,matched,flat_bin
     if ramps is not None and (annuli_deg is None or set(ramps)!={"forward","backward"}
                               or "annular_moments" in scan):
         raise ValueError("expected two independent annular ramp frames")
-    allocations = 4*n+12+cells+(4 if ramps is not None else 0)
+    if annular_power is not None and (annuli_deg is None or set(annular_power)!={"forward","backward"}
+                                     or "annular_l1" in scan):
+        raise ValueError("choose two annular power frames or external L1 bounds")
+    allocations = 4*n+12+cells+4*int(ramps is not None)+4*int(annular_power is not None)
     if len(pilots)!=n or not 1e-12*allocations<=_real(alpha)<1:
         raise ValueError("invalid pilot count or family risk")
     risk = alpha/allocations
@@ -60,6 +88,16 @@ def solve(*,source,readings,forward,backward,pilots,edges,alpha,matched,flat_bin
             moments.append(_pole(dict(port,signal=ramps[key]),risk,source,shared_blank))
     if ramps is not None:
         scan["annular_moments"] = base["annular_moments"] = moments
+    if annular_power is not None:
+        base["annular_energy"] = {}
+        scan["annular_l1"] = []
+        for i,(key,port) in enumerate((("forward",forward),("backward",backward))):
+            moment = moments[i] if moments else None
+            item = _energy(port,annular_power[key],risk,source,moment)
+            base["annular_energy"][key] = item
+            if item["status"]!="bounded":
+                return dict(base,status=item["status"],reason=item["reason"])
+            scan["annular_l1"].append(item["l1"])
     rows = []
     for row in readings:
         if set(row)!={"angle_deg","S1","S2"}:
