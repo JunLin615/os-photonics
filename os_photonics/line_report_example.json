@@ -1,0 +1,127 @@
+{
+  "model": "continuous",
+  "setup": {
+    "models": [
+      {
+        "core": [
+          "1.5008830704016133",
+          "0.010000047687049778"
+        ],
+        "edge": [
+          "1.4998830704016133",
+          "0.010000047687049778"
+        ]
+      },
+      {
+        "core": [
+          "1.5008890704016133",
+          "0.009999952312882011"
+        ],
+        "edge": [
+          "1.4998890704016133",
+          "0.009999952312882011"
+        ]
+      }
+    ],
+    "band": {
+      "radius_nm": "142.08",
+      "wavelength_nm": "532",
+      "irradiance_W_m2": 1000,
+      "order": 10,
+      "steps": 20,
+      "degree": 64,
+      "bits": 224,
+      "half_nm": ".05",
+      "disk_nm": ".3",
+      "count": 16,
+      "core_per_nm": [
+        0,
+        0
+      ],
+      "edge_per_nm": [
+        0,
+        0
+      ],
+      "offset_rad": ".1",
+      "slopes_rad_nm": [
+        6
+      ]
+    }
+  },
+  "frame": {
+    "source": "synthetic spectral twins",
+    "kind": "synthetic",
+    "alpha": 0.005,
+    "same_spectrum": true,
+    "calibrated_support": true,
+    "linear": {
+      "counts": [
+        498041604,
+        501973285
+      ],
+      "dark_counts": [
+        220,
+        326
+      ],
+      "dark_duration_ratio": 10,
+      "efficiency_error": 0.001,
+      "red_gain": [
+        0.999,
+        1.001
+      ],
+      "split_error": 0.0001,
+      "stationary": true,
+      "stable_dark": true,
+      "linear_poisson": true,
+      "unsaturated": true,
+      "power_response": true
+    },
+    "quadratic": {
+      "counts": [
+        236976168,
+        763069816
+      ],
+      "dark_counts": [
+        215,
+        312
+      ],
+      "dark_duration_ratio": 10,
+      "efficiency_error": 0.001,
+      "red_gain": [
+        0.999,
+        1.001
+      ],
+      "split_error": 0.0001,
+      "stationary": true,
+      "stable_dark": true,
+      "linear_poisson": true,
+      "unsaturated": true,
+      "power_response": true
+    },
+    "cubic": {
+      "counts": [
+        589583839,
+        410457519
+      ],
+      "dark_counts": [
+        212,
+        329
+      ],
+      "dark_duration_ratio": 10,
+      "efficiency_error": 0.001,
+      "red_gain": [
+        0.999,
+        1.001
+      ],
+      "split_error": 0.0001,
+      "stationary": true,
+      "stable_dark": true,
+      "linear_poisson": true,
+      "unsaturated": true,
+      "power_response": true
+    },
+    "floor_N": "1e-28",
+    "extra_phase_rad": ".001"
+  },
+  "instrument_floor_N": "3e-22"
+}

@@ -656,3 +656,32 @@ pairs. Their independent-error decision thresholds lie between
 给定准确谱线和权重，0.04 rad 时八项均保持原关系，不能据此改判有限
 计数的未决项。0.05 rad 时独立偏差可改变两项关系，共同漂移仍全部
 保持。留出 0.08 rad 时共同偏移 −0.08 rad 使四项原双负均转为反号。
+
+### Installed force report / 安装后复算弱力
+
+Install python-flint (tested with 0.9.0) for this optional utility.
+Without it, the report returns missing_dependency.
+
+```sh
+python -m os_photonics --python-example line_report | python -m os_photonics.line_report
+```
+
+The example uses row 389 of benchmarks/line_affine.py. For model
+continuous, supply setup and a single frame as in line_monitor. For
+discrete, use setup and one frame from line_force. Status reports
+the sign test at frame.floor_N. Inspect sign_test for the original
+per-model result. Independently, magnitude compares each exported
+absolute force interval with instrument_floor_N in newtons.
+Intervals wholly below or above give below or above. Touching or
+straddling gives unresolved. No force intervals give an empty list.
+Text export can widen an interval, so this second test may be
+conservative. Both thresholds are specified by the caller.
+
+The bundled synthetic pair has two negative forces at 10⁻²⁸ N
+resolution, both below the illustrative 3×10⁻²² N floor.
+This does not establish an instrument noise level.
+
+安装 python-flint 后可离线复算。连续谱采用 line_monitor 的 setup 和单帧，
+离散谱采用 line_force 的对应输入。status 为符号判定，magnitude 按另外
+指定的仪器门限逐项核对绝对力区间。示例在 10⁻²⁸ N 下同为负值，但均低于
+示例门限 3×10⁻²² N。此门限并非仪器实测噪声。
