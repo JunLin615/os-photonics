@@ -22,6 +22,21 @@ def check():
     peak = 300.+max(np.fft.irfft(control["rise_fourier_K"][:, 0], n=8192, norm="forward"))
     low, high = result["physical_front_peak_K"]
     assert low < peak < high
+    aligned = assess(**dict(case, align_peak=True))
+    new_low, new_high = aligned["physical_front_peak_K"]
+    assert low < new_low < peak < new_high < high
+    expected = np.hypot(errors[:, 1]+case["peak_W"], errors[:, 2])
+    np.testing.assert_allclose(abs(expected-case["peak_W"]).max(), aligned["amplitude_error_W"], rtol=1e-12)
+    # Pure quadrature error has a quadratic effect on sinusoidal amplitude.
+    held = assess(**dict(case, align_peak=True, peak_W=.27, drive_errors_W=[0., 0., .005]))
+    amplitude = np.hypot(.27, .005)
+    phase = np.arctan2(.005, .27)
+    np.testing.assert_allclose(amplitude*np.cos(theta-phase), .27*np.cos(theta)+.005*np.sin(theta),
+                               rtol=0., atol=5e-16)
+    assert 0 < held["amplitude_error_W"] < .000047
+    assert held["status"] == "unresolved_overlap"
+    with np.testing.assert_raises(ValueError):
+        assess(**dict(example("weighted"), align_peak=True))
     for invalid in ([.5, 0., 0.], [.01, -.001, 0.], [.001], [True, 0., 0.]):
         with np.testing.assert_raises(ValueError):
             assess(**dict(case, drive_errors_W=invalid))

@@ -4985,3 +4985,43 @@ rounding, stability or measured error claims.
 两项。45% 调制小误差细档峰值 319.7545–319.9115 K，大误差
 未决。原标称 50% 排除不能推广，四种含误差检验均未决。
 未计舍入，无自由稳定或真实仪器误差结论。
+
+### Peak alignment under quadrature uncertainty / 正交误差下的峰值对齐
+
+[Protocol H](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233250768).
+Run `python -I examples/guided_drive_alignment.py` and
+`python -I tests/guided_drive_box.py`. Add `align_peak=True` to
+the weighted drive-error request above when studying period extrema
+or existence at a fixed frequency. The thermal and optical laws
+are invariant under a common time shift. Rotate each sinusoid to
+its own power peak. For nominal peak A, cosine error b and sine
+error c the new amplitude lies between max(0,A−b) and hypot(A+b,c).
+Use the larger deviation for the error budget. A pure quadrature
+error therefore has a quadratic effect for small c at nonzero A.
+The power_error_W field now applies after alignment. These bounds
+cannot be used for a measurement at a specified trigger phase.
+
+Let q be the proposed absorption per watt, f its exact counterpart
+at the projected trial temperature, P the nominal drive and P′ an
+aligned alternative. Split the source error as P′(f−q)+(P′−P)q.
+Use the upper drive in the absolute comparison for the first term.
+For the second, propagate the signed Fourier series q and q times
+cosine separately. Bound their magnitudes after thermal propagation
+and weight by the two coefficient errors. The same upper drive
+bounds the derivative contribution. Verification covers the extra
+harmonic and interpolation between phase samples and depth edges.
+
+All eight earlier determinate results agree. Additionally, 60% at
+1 mW per coefficient is excluded on the coarse mesh, and 50% at
+0.1 mW is excluded on the fine mesh by just over 0.00126 K in
+the projected test. At 1 mW both 45% and 50% remain unresolved.
+In held cases with only ±5 mW sine error, the fine mesh includes
+45% and excludes 50%. The coarse mesh resolves neither. No floating
+point enclosure or fixed-phase accuracy is supplied.
+
+仅考察同周期解是否存在和周期峰值时，可分别平移各正弦驱动，
+再按幅度极值限制误差。保留均值与余弦响应各自的符号直至热传播
+后再取绝对值。先前八项确定结论均相符。50% 调制、各 0.1 mW
+误差细档另可排除，辅助判据仅超出约 0.00127 K。1 mW 误差时
+45% 和 50% 均未决。仅正弦误差 ±5 mW 留出，细档 45% 包含、
+50% 排除，粗档均未决。不适用于固定触发相位读数，未计舍入。
