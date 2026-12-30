@@ -30,7 +30,7 @@ function axpy(y,[a,b],x) {
 
 // Complex symmetric five-point stencil, stored as diagonal and two upper bands.
 // The same off-diagonals form the incomplete LDL^T preconditioner with zero fill.
-function stencil(nx,nz,margin,pml,strength,k2,edges) {
+function stencil(nx,nz,margin,pml,strength,k2,edges,face) {
   const stride=2*nx, n=stride*nz;
   const vector=()=>new Float64Array(n);
   const diag=vector(), right=vector(), down=vector();
@@ -41,8 +41,10 @@ function stencil(nx,nz,margin,pml,strength,k2,edges) {
   for (let z=0;z<nz;z++) for (let x=0;x<nx;x++) {
     const i=z*stride+2*x;
     const sx=stretch(x,nx), sz=stretch(z,nz);
-    const xFace=u=>div(sz,stretch(u,nx));
-    const zFace=u=>div(sx,stretch(u,nz));
+    const j=z-margin;
+    const scale=(v,k)=>face?v.map(a=>a*face(j,k)):v;
+    const xFace=u=>scale(div(sz,stretch(u,nx)),j);
+    const zFace=u=>scale(div(sx,stretch(u,nz)),j+2*(u-z));
     const r=xFace(x+0.5), d=zFace(z+0.5);
     const value=mul(mul(sx,sz),k2(x-margin,z-margin));
     const faces=[r,d,xFace(x-0.5),zFace(z-0.5)];
@@ -295,7 +297,7 @@ module.exports.normalLattice=(input,readout)=>open2d(input,readout);
 module.exports.angular=(input,beam)=>open2d(input,null,beam);
 function open2d({wavelength_nm,pitch_nm:h,disk,indices,background_n:nb=1,
     angle_deg=0,polarization="TE",directions=128,padding_cells:pad=6,pml_cells:pml=12,
-    absorption,pml_strength=3,rtol=1e-8,max_iterations=500},readout,beam) {
+    substrate_n:ns,gap_nm=0,absorption,pml_strength=3,rtol=1e-8,max_iterations=500},readout,beam) {
   if (absorption!==undefined && (typeof absorption?.source!=="string" ||
       !absorption.source.trim() || !positive(absorption.incident_W_m2) ||
       !positive(absorption.length_y_m) || !Array.isArray(absorption.center_m) ||
@@ -312,12 +314,18 @@ function open2d({wavelength_nm,pitch_nm:h,disk,indices,background_n:nb=1,
   const geometry=disk===undefined?null:diskGeometry(disk,h);
   if (geometry) indices=geometry.indices;
   const width=indices?.[0]?.length, height=indices?.length, margin=pad+pml;
-  const nx=width+2*margin, nz=height+2*margin;
+  const supported=ns!==undefined,gap=Math.round(gap_nm/h);
+  if(!Number.isFinite(gap_nm)||gap_nm<0||!Number.isSafeInteger(gap)||Math.abs(gap_nm/h-gap)>1e-9||
+     (!supported&&gap_nm!==0)||(supported&&(!positive(ns)||ns<nb||Math.abs(angle_deg)>=90||
+     geometry||beam||readout||absorption!==undefined)))
+    throw Error("Use an aligned substrate, plane incidence and rectangular cells");
+  const nx=width+2*margin, nz=height+2*margin+gap;
   if (!Array.isArray(indices)||!width||!indices.every(r=>Array.isArray(r)&&r.length===width)||
       nx*nz>65536||width*height*directions>2e7) throw Error("invalid or oversized grid");
   const k0=tau/wavelength_nm, k=k0*nb, step=k*h;
   if (!positive(step*step)) throw Error("unresolved optical scale");
-  let maxIndex=nb;
+  const plate=supported?require('./openplate.cjs')(ns/nb,step,angle_deg,tm,height,gap):null;
+  let maxIndex=ns??nb;
   const cells=indices.map((row,z)=>row.map((index,x)=>{
     const pair=typeof index==="number"?[index,0]:index;
     if (!Array.isArray(pair)||pair.length!==2||!positive(pair[0])||
@@ -336,13 +344,15 @@ function open2d({wavelength_nm,pitch_nm:h,disk,indices,background_n:nb=1,
   // Include a one-cell background halo in TM: the contrast gradient
   // excites both endpoints of every material interface, including outside.
   const box=tm ? array(height+2,j=>array(width+2,i=>cells[j-1]?.[i-1]??{
-    eps:[nb*nb,0],x:(i-(width+1)/2)*step,z:(j-(height+1)/2)*step,
+    eps:[nb*nb*(plate?plate.index(j-1):1),0],x:(i-(width+1)/2)*step,z:(j-(height+1)/2)*step,
     i:2*((j-1+margin)*nx+i-1+margin)
   })) : cells;
   const edges=[];
   function connect(a,b) {
     if (!b) return;
-    if (a.eps[0]===nb*nb && b.eps[0]===nb*nb && !a.eps[1] && !b.eps[1]) return;
+    const row=c=>Math.floor(c.i/(2*nx))-margin;
+    const host=c=>nb*nb*(plate?plate.index(row(c)):1);
+    if (a.eps[0]===host(a) && b.eps[0]===host(b) && !a.eps[1] && !b.eps[1]) return;
     let coefficient=div([2*nb*nb,0],[a.eps[0]+b.eps[0],a.eps[1]+b.eps[1]]);
     let wa=a.eps[1], wb=b.eps[1];
     if (geometry) {
@@ -370,7 +380,7 @@ function open2d({wavelength_nm,pitch_nm:h,disk,indices,background_n:nb=1,
       if (b.faces) b.faces[minus]={coefficient,weight:wb};
     }
     if (!coefficient.every(Number.isFinite)) throw Error("unresolved inverse permittivity");
-    edges.push({a,b,wa,wb,coefficient,contrast:sub([1,0],coefficient)});
+    edges.push({a,b,wa,wb,coefficient,contrast:sub([plate?plate.face(row(a),row(b)):1,0],coefficient)});
   }
   if (tm) box.forEach((row,j)=>row.forEach((a,i)=>{
     connect(a,row[i+1]);
@@ -378,15 +388,16 @@ function open2d({wavelength_nm,pitch_nm:h,disk,indices,background_n:nb=1,
   }));
   const system=stencil(nx,nz,margin,pml,pml_strength,(x,z)=>{
     const cell=cells[z]?.[x];
+    if(!tm&&plate&&!cell)return [background[0]*plate.index(z),0];
     return !tm&&cell?[background[0]+cell.V[0],cell.V[1]]:background;
-  },edges);
+  },edges,tm&&plate?plate.face:null);
   const rhs=system.vector(), list=box.flat();
   function incident(c,deg) {
     const a=deg*tau/360;
     return phase(c.x*Math.sin(a)+c.z*Math.cos(a));
   }
   for (const c of list) {
-    c.incident=beam ? beam.incident(c) : readout ? phase(c.z*2*Math.asin(step/2)/step) : incident(c,angle_deg);
+    c.incident=plate?plate.incident(c):beam ? beam.incident(c) : readout ? phase(c.z*2*Math.asin(step/2)/step) : incident(c,angle_deg);
     if (!tm) put(rhs,c.i,mul(c.V,c.incident));
   }
   for (const {a,b,contrast} of edges) {
@@ -436,14 +447,18 @@ function open2d({wavelength_nm,pitch_nm:h,disk,indices,background_n:nb=1,
     }
     return {angle_deg:deg,F:[re,im],differential_nm_per_rad:(re*re+im*im)/(4*tau*k)};
   }
-  const far_field=beam ? beam.nodes.map(v=>far(v.deg)) : array(directions,j=>far(j*360/directions));
-  const scattering_nm=beam ? far_field.reduce((s,f,i)=>s+f.differential_nm_per_rad*beam.nodes[i].weight,0)
+  const far_field=plate?null:beam ? beam.nodes.map(v=>far(v.deg)) : array(directions,j=>far(j*360/directions));
+  const scattering_nm=plate?null:beam ? far_field.reduce((s,f,i)=>s+f.differential_nm_per_rad*beam.nodes[i].weight,0)
     : far_field.reduce((s,f)=>s+f.differential_nm_per_rad,0)*tau/directions;
-  const extinction_nm=beam ? beam.extinction(far_field)/k : far(angle_deg).F[1]/k;
+  const extinction_nm=plate?list.reduce((s,c)=>s+c.incident[0]*c.source[1]-c.incident[1]*c.source[0],0)/k:beam ? beam.extinction(far_field)/k : far(angle_deg).F[1]/k;
 
   // Independent net scattered flux through all bonds leaving the source box.
   let flux=0;
-  function bond(i,j) { flux+=x[i]*x[j+1]-x[i+1]*x[j]; }
+  function bond(i,j) {
+    const row=n=>Math.floor(n/(2*nx))-margin;
+    const coefficient=plate&&tm?plate.face(row(i),row(j)):1;
+    flux+=coefficient*(x[i]*x[j+1]-x[i+1]*x[j]);
+  }
   for (const row of box) {
     bond(row[0].i,row[0].i-2);
     bond(row.at(-1).i,row.at(-1).i+2);
@@ -451,10 +466,14 @@ function open2d({wavelength_nm,pitch_nm:h,disk,indices,background_n:nb=1,
   for (const c of box[0]) bond(c.i,c.i-system.stride);
   for (const c of box.at(-1)) bond(c.i,c.i+system.stride);
   const flux_scattering_nm=flux/k;
-  const balance_error_nm=extinction_nm-scattering_nm-absorption_nm;
+  const balance_error_nm=plate?null:extinction_nm-scattering_nm-absorption_nm;
   const flux_balance_error_nm=extinction_nm-flux_scattering_nm-absorption_nm;
-  if (![flux_balance_error_nm,balance_error_nm].every(Number.isFinite))
+  if (!Number.isFinite(flux_balance_error_nm)||(!plate&&!Number.isFinite(balance_error_nm)))
     throw Error("unresolved flux");
+  if(plate)return {...diagnostics,substrate_n:ns,gap_nm,background:plate.background,
+    [tm?"Hy":"Ey"]:cells.map(row=>row.map(c=>c.field)),
+    cell_absorption_nm:cells.map(row=>row.map(c=>c.loss)),absorption_nm,
+    extinction_nm,flux_scattering_nm,flux_balance_error_nm};
   if (absorption!==undefined)
     diagnostics.absorption=absorptionMap(absorption,tm,cells,box,nb,k0,h,absorption_nm,
       extinction_nm,flux_scattering_nm,scattering_nm);
