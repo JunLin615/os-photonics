@@ -2760,3 +2760,37 @@ including the two wrong orders at 8. All force pairs were covered.
 若固定剂量差不足，按观测总数差的绝对值有条件筛序。6 ppm 时
 1280 项选定 1072 项，严格判定从 316 到 436。六档力全覆盖，
 8 ppm 两次错序仍保留。仅标签的补充筛选有条件风险保证。
+
+### More than two gate labels / 多门排序
+
+With known positive independent Poisson means μ in physical order and
+counts n in record order, use
+`line_label_set.conditional_labels(means, totals, ".001")`. Condition
+on the unordered count multiset. A permutation p of record indices
+has weight proportional to ∏ μᵢ raised to n[pᵢ]. Equal counts stay
+together. The reported normalizer divides the sum by the largest term.
+Two subset recursions give the assignment marginals in O(k 2ᵏ) work
+for k gates. Reject only edges with marginal below risk/k², bounding
+the chance of any incorrect exclusion by a union bound.
+
+Pass the returned `possible` to `assignment_range(values, weights, possible)`
+with Arb response intervals in record order and nonnegative physical
+weights. Each record carries the same response interval whichever gate
+it belongs to. This assumption requires separate verification when
+response inference itself uses exposure settings. Both functions have
+a configurable state budget, default 65536. Use adequate working precision.
+
+[Exact checks](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8236014084)
+in `tests/line_label_set.py` compare small permutations and a ten-gate
+sum check. [Four-gate study](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8236056384)
+in `benchmarks/line_four_labels.py` assumes known individual forces
+to isolate label uncertainty. At 0,4,8,16,32 ppm, each 320 trials
+retained the true permutation and overlapped the truth. Strict decisions
+were 256,256,295,320,320. Direct permutation extrema agreed within
+10⁻³² N. Trusting record order gave 52,55,59,57,51 wrong signs.
+
+条件于无序总数，用子集递推算各物理门与存储记录的匹配概率，
+按并集界排除小概率边，同计数记录共同保留。逐门响应区间必须
+不依赖门序。四门合成例隔离标签误差，已知各门真力。1600 项
+真序保留且力区间重叠，五档严格判定 256、256、295、320、320。
+直接认定存档次序各错 52、55、59、57、51。尚未计入力反演误差。
