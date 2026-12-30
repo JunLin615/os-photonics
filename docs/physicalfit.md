@@ -127,3 +127,31 @@ width at most .02 W. All three assume unchanged calibration and specimen.
 已知约束。追加测量即使尚未进行，也能比较最坏区间宽度。
 重复测非偏振时两组不同器件仍可能产生同一读数。这里的绝对功率误差
 是人为设置的界，未宣称真实仪器可达到。
+
+### Control generator angle / 追加观测的制备角偏差
+
+Add generator_angle_error_deg to control for a symmetric bound in
+[0,90] on physical rotation of the prepared polarization around the
+propagation direction. This applies only to the prospective input.
+Keep the original data, intended target frame and analyzer fixed.
+
+If analyzer throughput is at most G, the analyzed output has a passive
+first row with polarization part of length at most G/2. Rotation by
+θ changes the input vector by 2 hypot(Q,U) |sin θ|. Therefore expand
+the power error by G hypot(Q,U) sin θmax. Circular states do not change.
+witness_overlap still tests the nominal zero rotation, an allowed case.
+
+For the s control above, a ±1° bound gives worst width ≤0.094906 W.
+At ±5° the guarantee is lost. This is more than a loose bound:
+take two passive channels returning unpolarized light with first rows
+
+    [0.3, ±0.3 sin(10°), ∓0.3 cos(10°), 0].
+
+Both return .30 W for unpolarized input and for the same rotated s
+input [1,−cos(10°),−sin(10°),0] W. But their p outputs are .247906
+and .352094 W, separated by more than .10 W even with perfect power
+readings. No realizability by a particular coating stack is assumed.
+
+增加 1° 制备角误差时，追加 s 观测仍能保证区间宽度小于 0.10 W。
+5° 时存在读数相同的两条被动通道，p 输出相差约 0.10419 W。仅提高
+功率读数精度无法消除此例歧义。未覆盖拟合阶段或分析器角度误差。

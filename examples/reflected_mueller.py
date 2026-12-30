@@ -107,3 +107,10 @@ if __name__=="__main__":
             else:
                 assert plan["unresolved_width_W"]>.6199
             print("Planned measurement",state,plan["maximum_width_W"],plan["unresolved_width_W"])
+
+        for angle in (1.,5.):
+            probe = dict(target,id="s",incident_W=[1,-1,0,0],gain=-1.,
+                         generator_angle_error_deg=angle,error_W=.01,source="synthetic")
+            control = run(dict(design,control=probe))["result"]["prediction"]["control"]
+            assert (control["maximum_width_W"]<.10)==(angle==1.)
+            print("Control azimuth",angle,control["maximum_width_W"])

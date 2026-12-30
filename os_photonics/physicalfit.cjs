@@ -92,13 +92,22 @@ function controlPlan(q,target,prediction,solve){
   const a=row(target),d=row(probe)
   const residual=a.map((x,i)=>x-gain*d[i])
   const result=residual.every(x=>x===0)?{range_W:[0,0]}:solve(residual,true)
-  const slack=Math.abs(gain)*error_W
+  // A passive analyzed output is a positive Stokes functional bounded
+  // by the analyzer's maximum throughput. Its contrast is at most
+  // half that throughput. A physical angle error rotates Q,U twice.
+  const angle=probe.generator_angle_error_deg===undefined?0:probe.generator_angle_error_deg
+  if(!Number.isFinite(angle)||angle<0||angle>90)throw Error("Generator angle bound must be in [0,90] deg")
+  const [,Q,U]=probe.incident_W
+  const throughput=probe.response[0]+Math.hypot(...probe.response.slice(1))
+  const angle_error_W=throughput*Math.hypot(Q,U)*Math.sin(angle*Math.PI/180)
+  const slack=Math.abs(gain)*(error_W+angle_error_W)
+  if(!Number.isFinite(slack))throw Error("Unresolved control error")
   const [l,h]=result.range_W
   const [before,after]=prediction.range_W
   const width=Math.min(after-before,h-l+2*slack)
   const readings=[prediction.lower,prediction.upper].map(o=>dot(d,o.witness.flat()))
   const ambiguous=Math.abs(readings[0]-readings[1])<=2*error_W
-  return {id:probe.id,gain,error_W,source:probe.source,
+  return {id:probe.id,gain,error_W,generator_angle_error_deg:angle,angle_error_W,source:probe.source,
     offset_W:[l-slack,h+slack],maximum_width_W:width,
     witness_readings_W:readings,witness_overlap:ambiguous,
     unresolved_width_W:ambiguous?prediction.upper.feasible_W-prediction.lower.feasible_W:0}
