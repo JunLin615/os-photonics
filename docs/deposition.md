@@ -1351,3 +1351,42 @@ gives a minimum mean signal about .70001525 at 500381.30 nm. Radius
 
 先去除各次往返的载波相位，再插值慢变相关系数并恢复相位。细网格的
 .001 公差仅余约 .00001525 信号裕量。相邻深度之间尚需误差界。
+
+### Continuous rigid-return check / 刚性回光连续界
+
+Run `python benchmarks/fringe_bounds.py`. Separate spatial integration,
+interpolation of the slowly varying correlations and interpolation of
+the restored fringes. These are analytic truncation estimates with
+floating-point evaluation, not bounds on arithmetic errors.
+
+* Use the coating transfer norm argument above with a change of at most
+  .5, excluding the glass propagation. Then transmission amplitude is
+  at most 2 and reverse reflection at most 3 in the complex spatial disk.
+  If rear reflection magnitude is b, sum 2(3b)^j over available paths.
+  Square this sum and multiply by the Gaussian peak bound to control
+  the analytic product with its conjugate continuation. Apply the
+  eight-point Gauss remainder on the longest spatial panel.
+* Keep the path count fixed. For a disk of depth radius 2500 nm about
+  each real depth, each moving Gauss coordinate minus its path shift
+  moves by at most the largest path displacement slope times this radius.
+  Check that this fits the coating disk. Bound each integration length
+  by its real length plus this displacement. Freeze carrier phases at
+  the evaluation depth while interpolating the quadrature sum. With
+  n Chebyshev roots on an interval of width H, the monic node product
+  is bounded by 2(H/4)^n. Apply Cauchy's derivative bound to this
+  fixed-phase sum. The spatial Gauss error is added at the evaluation
+  depth, without interpolating spatial residuals.
+* Differentiate the fitted Chebyshev coefficients and phase factors
+  twice. Bound each Chebyshev polynomial by one. Multiply the resulting
+  curvature by squared depth spacing over eight and use affine
+  interpolants for counts. Evaluate the reverse error direction only
+  at actual nodes to provide inner witnesses.
+
+At 32 spatial panels and .01 nm spacing the .001 allocation radius
+gives minimum mean signal between .7000152488 and .7000152491.
+The .005 radius gives .6992578187–.6992578190. All four worst
+pump fractions stay below .038. No y diffraction or side returns.
+
+先扣除快速相位来限制慢变插值余项，再对恢复相位后的曲线求二阶上界。
+原 .001 左斑比例公差在连续厚度模型中达标，.005 有信号超差见证。
+上述小数是浮点求值的解析截断界，未证明包含机器舍入。
