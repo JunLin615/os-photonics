@@ -106,7 +106,33 @@ def observe(*, points_m, power_W, receivers_m, gates, length_m,
     return dict(rise_K=result, tail_K=tail)
 
 
-def solve(*, source, points_m, power_W, gates, **geometry):
+def track(*, gates, activation_s, initial_K, tau_s, **geometry):
+    """Continuous one-pole state at gate ends, including gaps since activation.
+
+    Each receiver's offset translates activation and all its gates together.
+    initial_K gives the detector rise at activation, treated as exact.
+    """
+    import numpy as np
+    windows = np.asarray(gates, float)
+    initial = np.asarray(initial_K, float)
+    if (not 0 < activation_s < np.inf or not 0 < tau_s < np.inf
+            or windows.ndim != 2 or windows.shape[1] != 2 or not len(windows)
+            or not np.all(windows[:, 0] >= activation_s) or not np.all(windows[:, 1] >= 0)
+            or initial.shape != (len(geometry["receivers_m"]),)
+            or not np.isfinite(initial).all() or "reset_tau_s" in geometry):
+        raise ValueError("invalid tracking protocol or conflicting reset")
+    elapsed = windows[:, 0]-activation_s+windows[:, 1]
+    spans = np.column_stack((np.full_like(elapsed, activation_s), elapsed))
+    out = observe(gates=spans, reset_tau_s=tau_s, **geometry)
+    z = elapsed[:, None]/tau_s
+    mass = -np.expm1(-z)
+    value = np.exp(-z)*initial+mass*out["rise_K"]
+    if not np.isfinite(value).all():
+        raise ArithmeticError("unresolved detector state")
+    return dict(rise_K=value, tail_K=mass*out["tail_K"])
+
+
+def solve(*, source, points_m, power_W, gates, tracking=None, **geometry):
     """JSON-ready point readout with gate times and total heat input."""
     try:
         import numpy as np
@@ -116,7 +142,13 @@ def solve(*, source, points_m, power_W, gates, **geometry):
         return dict(status="missing_dependency", package=exc.name, gates=[])
     if not isinstance(source, str) or not source.strip():
         raise ValueError("supply a source description")
-    out = observe(points_m=points_m, power_W=power_W, gates=gates, **geometry)
+    args = dict(points_m=points_m, power_W=power_W, gates=gates, **geometry)
+    if tracking is None:
+        out = observe(**args)
+    else:
+        if set(tracking) != {"activation_s", "initial_K", "tau_s"}:
+            raise ValueError("expected activation_s, initial_K, tau_s")
+        out = track(**tracking, **args)
     total = np.sum(power_W, dtype=float)
     history = geometry.get("history")
     energy = None
@@ -136,6 +168,8 @@ def solve(*, source, points_m, power_W, gates, **geometry):
     result = dict(status="computed", source=source, total_W=float(total), energy_J=energy, gates=rows)
     if geometry.get("reset_tau_s") is not None:
         result["reset_tau_s"] = geometry["reset_tau_s"]
+    if tracking is not None:
+        result["tracking"] = tracking
     return result
 
 
