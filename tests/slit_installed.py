@@ -28,3 +28,25 @@ assert -3.50e-23<result["slit"]["receiver"]["conditional_N"][1]<-3.48e-23
 del request["monitors"]["-1"]
 assert fn(**request)["status"]=="unresolved"
 assert len(guide(name)["example"]["monitors"])==4
+
+name = "slit_pair_force"
+info = guide(name)
+assert catalog[name]["requires_node"] and name in info["markdown"]
+assert run("os_photonics","--python-guide",name)==info
+request = run("os_photonics","--python-example",name)
+assert request==info["example"]
+assert request["family"]==guide("slit_counter")["example"]
+module = catalog[name]["module"]
+fn = getattr(import_module(module),catalog[name]["function"])
+out = fn(**request)
+assert run(module,request=request)==out
+assert out["status"]=="unresolved" and out["gap_N"]==0 and out["drive_gap"]<0
+lo,hi = out["conditional_N"]
+assert lo< -1.398245660855198e-22<hi<0
+assert fn(**dict(request,matched=False))["status"]=="unresolved"
+# Exchange the output ports at every reverse step to reverse the ratio.
+for pair in request["direct"]["drive"]["reverse"]["counts"]:
+    pair.reverse()
+wrong = fn(**request)
+assert wrong["status"]=="incompatible" and wrong["drive_gap"]>1.9
+assert "conditional_N" not in wrong

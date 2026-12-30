@@ -36,6 +36,7 @@ def _records():
                         mode_l1_W=1e-20,balance_W=1e-18))),
         "slit_polar": ("infer","radialsphere",None),
         "slit_polar_counts": ("solve","radialsphere",None),
+        "slit_pair_force": ("compare","radialsphere",None),
         "slit_pole_ports": ("solve","radialsphere",None),
         "slit_counter": ("cycle","radialsphere",None),
         "slit_reference": ("calibrate","radialsphere",_reference_example()),
@@ -163,7 +164,7 @@ def guide(name=None):
     """List entry points or read one bundled guide and a synthetic input."""
     records = _records()
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
-                        requires_node=key in ("standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter")) for key,(fn,file,_) in records.items()}
+                        requires_node=key in ("standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force")) for key,(fn,file,_) in records.items()}
     catalog["shell_study"]["requires_python_packages"] = ["numpy", "scipy>=1.15"]
     catalog["guided_return"]["requires_python_packages"] = ["numpy", "scipy"]
     if name is None:
@@ -176,10 +177,13 @@ def guide(name=None):
     except ModuleNotFoundError:
         page = Path(__file__).resolve().parents[1]/"docs"/filename
     example = records[name][2]
-    if name in ("slit_counter","slit_polar","slit_polar_counts","slit_pole_ports"):
+    if name in ("slit_counter","slit_polar","slit_polar_counts","slit_pole_ports","slit_pair_force"):
         # Keep all raw event counts out of unrelated guide lookups.
         example = json.loads(resources.files("os_photonics").joinpath(
             name+"_example.json").read_text(encoding="utf8"))
+        if name=="slit_pair_force":
+            example["family"] = json.loads(resources.files("os_photonics").joinpath(
+                "slit_counter_example.json").read_text(encoding="utf8"))
     return dict(catalog[name],example=example,markdown=page.read_text(encoding="utf8"))
 
 
