@@ -1,7 +1,7 @@
 """Confidence interval for one preselected real projection of complex amplitudes."""
 import json
 import sys
-from math import fsum, sqrt, log, isfinite
+from math import atan2, cos, fsum, sqrt, log, isfinite, radians, sin
 
 from .complex_gain import _real, _pair
 from .count_limits import _mean_interval
@@ -51,8 +51,69 @@ def project(*, source, channels, alpha, independent_poisson, stationary):
                 projected=[center-radius,center+radius],amplitudes=estimates)
 
 
+def _range(real,imag,angle,gain):
+    # Re(exp(i phi)*(x+iy)) for every corner of a rectangle. Interior
+    # stationary points are maxima aligned with the corner or its negative.
+    values = []
+    for x in real:
+        for y in imag:
+            for t in (-angle,angle):
+                values.append(x*cos(t)-y*sin(t))
+            for sign in (-1,1):
+                if abs(atan2(-sign*y,sign*x))<=angle:
+                    values.append(sign*abs(complex(x,y)))
+    quotients = [v/g for v in values for g in (1-gain,1+gain)]
+    return min(quotients),max(quotients)
+
+
+def calibrated(*, calibration, channels, alpha, **settings):
+    """Each named block has a common effective amplitude scale and reference phase."""
+    if (set(calibration)!={"labels","mean_gain_error","reference_zero_deg"}
+            or not 0<=_real(calibration["mean_gain_error"])<1
+            or not 0<=_real(calibration["reference_zero_deg"])<=180
+            or not 1<=len(channels)<=64 or not 1e-12<=_real(alpha)<1):
+        raise ValueError("invalid gain, phase, channel count or risk")
+    labels = calibration["labels"]
+    if (not isinstance(labels,list) or len(labels)!=len(channels)
+            or any(not isinstance(label,str) or not label.strip() for label in labels)):
+        raise ValueError("assign each channel a calibration label")
+    parts = {}
+    for i,label in enumerate(labels):
+        parts.setdefault(label,[]).append(i)
+    norms = [abs(complex(*_pair(row["weight"]))) for row in channels]
+    total = fsum(norms)
+    if not total or not isfinite(total):
+        raise ValueError("expected nonzero projection")
+    estimates = [None]*len(channels)
+    low = high = 0.
+    details = {}
+    for label,indices in parts.items():
+        rows = [channels[i] for i in indices]
+        fraction = fsum(norms[i] for i in indices)/total
+        if not fraction:
+            raise ValueError("omit calibration blocks with only zero weights")
+        risk = alpha/(2*len(parts))
+        x = project(**settings,channels=rows,alpha=risk)
+        rotated = [dict(r,weight=[r["weight"][1],-r["weight"][0]]) for r in rows]
+        y = project(**settings,channels=rotated,alpha=risk)
+        lo,hi = _range(x["projected"],y["projected"],radians(calibration["reference_zero_deg"]),
+                       calibration["mean_gain_error"])
+        details[label] = dict(fraction=fraction,real=x["projected"],imag=y["projected"],
+                              corrected=[lo,hi])
+        low += fraction*lo
+        high += fraction*hi
+        for i,v in zip(indices,x["amplitudes"]):
+            estimates[i] = v
+    center = fsum(((complex(*r["weight"])/total)*complex(*v)).real
+                  for r,v in zip(channels,estimates))
+    if not all(map(isfinite,(low,high,center))):
+        raise ArithmeticError("unresolved calibration")
+    return dict(source=settings["source"],alpha=alpha,estimate=center,projected=[low,high],
+                radius=max(center-low,high-center),amplitudes=estimates,blocks=details)
+
+
 def infer(*, study, counter, irradiance_W_m2, alpha, independent_poisson, stationary,
-          common_phase_deg=0):
+          common_phase_deg=0, calibration=None):
     """Carry only a single simultaneous projected error into the force bound."""
     channels,rows = [],[]
     for item in study["readings"]:
@@ -62,8 +123,9 @@ def infer(*, study, counter, irradiance_W_m2, alpha, independent_poisson, statio
             raise ValueError("expected fixed weights and raw counts only")
         channels.append(dict(frame,weight=row["weight"]))
         rows.append(row)
-    stats = project(source=study["source"],channels=channels,alpha=alpha,
+    settings = dict(source=study["source"],channels=channels,alpha=alpha,
                     independent_poisson=independent_poisson,stationary=stationary)
+    stats = project(**settings) if calibration is None else calibrated(**settings,calibration=calibration)
     for row,y in zip(rows,stats["amplitudes"]):
         row["observed"] = y
     measured = dict(study,readings=rows,margin=study["margin"]+stats["radius"])

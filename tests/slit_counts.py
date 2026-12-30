@@ -25,3 +25,21 @@ for bad in (dict(stationary=False),dict(independent_poisson=False),
 request = guide("slit_counts")["example"]
 out = infer(**request)
 assert out["sign"]=="negative" and 6.56e-7<out["counts"]["radius"]<6.57e-7
+
+from math import pi, sqrt
+from os_photonics.slit_counts import _range, calibrated
+# Interior extrema at ±45° around the two coordinate axes.
+assert abs(_range([1,1],[1,1],pi/2,0)[1]-sqrt(2))<1e-14
+assert abs(_range([-1,-1],[1,1],pi/2,0)[0]+sqrt(2))<1e-14
+cal = dict(labels=["both"]*2,mean_gain_error=.02,reference_zero_deg=1)
+r = calibrated(**q,calibration=cal)
+assert r["projected"][0]<=1<=r["projected"][1]
+for bad in (dict(cal,labels=["one"]),dict(cal,mean_gain_error=1),dict(cal,reference_zero_deg=-1)):
+    try:
+        calibrated(**q,calibration=bad)
+    except ValueError:
+        continue
+    raise AssertionError("accepted invalid calibration")
+same = infer(**request,calibration=dict(cal,labels=["a"]*4,mean_gain_error=.01,reference_zero_deg=.02))
+free = infer(**request,calibration=dict(cal,labels=list("abcd"),mean_gain_error=.01,reference_zero_deg=.02))
+assert same["sign"]=="negative" and free["sign"]=="unresolved"
