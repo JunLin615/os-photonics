@@ -2246,3 +2246,31 @@ assert max(map(abs,box["modulation_K"]))<1e-28
 assert abs(fine["modulation_K"][0]/amplitude-2/math.pi)<1e-10
 assert abs(fine["modulation_K"][1]/amplitude+2/math.pi)<1e-10
 print("Optical weak surface K",fine["mean_rise_K"],fine["modulation_K"][:2])
+
+from os_photonics.spectra import read_spectrum
+bounded_csv = Path(__file__).resolve().parents[1] / "examples" / "bounded_plate.csv"
+options = dict(source="synthetic", specimen="plate", instrument="spec", kind="synthetic",
+               wavelength_unit="um", power_unit="percent", passive_bounds=True)
+table = read_spectrum(bounded_csv, **options)
+wire = subprocess.check_output([sys.executable,"-m","os_photonics.spectra",str(bounded_csv),
+      "--passive-bounds","--source","synthetic","--specimen","plate","--instrument","spec",
+      "--kind","synthetic","--wavelength-unit","um","--power-unit","percent"],text=True)
+assert json.loads(wire)==table and table["rows"][0]["abs_error_T"]==.01
+rays = [dict(wavelength_nm=532,angle_deg=45,polarization=p,power_W=w,band="pump")
+        for p,w in (("s",3),("p",1))]
+rays.append(dict(wavelength_nm=580,angle_deg=45,polarization="s",power_W=1,band="signal"))
+bounded = solve(dict(task="beam",spectrum=table,rays=rays,source="synthetic"))["result"]
+for name,expected in (("pump",[.2,.6]),("signal",[0,.07])):
+    measured = bounded["bands"][name]["unaccounted_W"]
+    assert max(abs(x-y) for x,y in zip(measured,expected))<1e-10
+assert bounded["heat"] is None
+with TemporaryDirectory() as tmp:
+    bad = Path(tmp)/"test.csv"
+    for a,b in (("abs_error_T","sigma_T"),("95,,2","95,,"),("95,,2","105,,2")):
+        bad.write_text(bounded_csv.read_text().replace(a,b))
+        try:
+            read_spectrum(bad,**options)
+        except ValueError:
+            continue
+        raise AssertionError("invalid bounded table")
+print("Supplier power remainder",bounded["bands"]["pump"]["unaccounted_W"])

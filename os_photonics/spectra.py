@@ -18,15 +18,18 @@ def _validate(source, specimen, instrument, kind, wavelength_unit, power_unit):
 
 
 def read_spectrum(path, *, source, specimen, instrument, kind, wavelength_unit,
-                  power_unit):
+                  power_unit, passive_bounds=False):
     """Return a beam spectrum with explicit units and raw-file provenance."""
     _validate(source, specimen, instrument, kind, wavelength_unit, power_unit)
     raw = Path(path).read_bytes()
     data = csv.DictReader(io.StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
     required = {"wavelength", "angle_deg", "polarization"}
+    if type(passive_bounds) is not bool:
+        raise ValueError("passive_bounds must be boolean")
+    errors = ("abs_error_R","abs_error_T") if passive_bounds else ("sigma_R","sigma_T")
     columns = data.fieldnames or []
     if (not required.issubset(columns) or len(columns) != len(set(columns))
-            or set(columns) - required - {"R", "T", "sigma_R", "sigma_T"}):
+            or set(columns) - required - {"R", "T", *errors}):
         raise ValueError("invalid or duplicate headers")
 
     def number(value):
@@ -45,24 +48,29 @@ def read_spectrum(path, *, source, specimen, instrument, kind, wavelength_unit,
         if not math.isfinite(w) or w <= 0 or abs(angle) >= 90 or pol not in ("s", "p", "unpolarized"):
             raise ValueError(f"invalid conditions at line {data.line_num}")
         key = (w, angle, pol)
-        if key in seen:
+        if key in seen and not passive_bounds:
             raise ValueError(f"duplicate conditions at line {data.line_num}")
         seen.add(key)
         row = dict(wavelength_nm=w, angle_deg=angle, polarization=pol, line=data.line_num)
-        for field in ("R", "T", "sigma_R", "sigma_T"):
+        for field in ("R", "T", *errors):
             if record.get(field, "").strip():
                 value = number(record[field]) / (100 if power_unit == "percent" else 1)
-                if value < 0 or (field.startswith("sigma_") and field[-1] not in row):
+                if value < 0 or (field in errors and field[-1] not in row):
                     raise ValueError(f"invalid {field} at line {data.line_num}")
                 row[field] = value
-        if not {"R", "T"}.intersection(row) or row.get("R", 0) + row.get("T", 0) > 1 + 1e-12:
+        if passive_bounds and any((k in row)!=(e in row) for k,e in zip(("R","T"),errors)):
+            raise ValueError(f"explicit absolute error required at line {data.line_num}")
+        lower = [max(0.,row.get(k,0)-(row.get(e,0) if passive_bounds else 0))
+                 for k,e in zip(("R","T"),errors)]
+        if not {"R", "T"}.intersection(row) or sum(lower)>1+1e-12:
             raise ValueError(f"missing or inconsistent power at line {data.line_num}")
         rows.append(row)
     if not rows:
         raise ValueError("empty spectrum")
     return dict(source=source, kind=kind, specimen=specimen, instrument=instrument,
                 raw_sha256=hashlib.sha256(raw).hexdigest(), rows=rows,
-                input_wavelength_unit=wavelength_unit, input_power_unit=power_unit)
+                input_wavelength_unit=wavelength_unit, input_power_unit=power_unit,
+                **({"passive_bounds": True} if passive_bounds else {}))
 
 
 def read_windows(path, *, source, specimen, instrument, kind, wavelength_unit,
@@ -166,7 +174,10 @@ def main():
     parser.add_argument("--kind", required=True, choices=["synthetic", "measured"])
     parser.add_argument("--wavelength-unit", required=True, choices=["nm", "um"])
     parser.add_argument("--power-unit", required=True, choices=["fraction", "percent"])
-    parser.add_argument("--target-nm", nargs=2, type=float, default=argparse.SUPPRESS,
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--passive-bounds",action="store_true",default=argparse.SUPPRESS,
+                      help="read point coefficients with explicit absolute error bounds")
+    mode.add_argument("--target-nm", nargs=2, type=float, default=argparse.SUPPRESS,
                         help="read rectangular windows and emit a calculation request")
     args = vars(parser.parse_args())
     reader = read_windows if "target_nm" in args else read_spectrum
