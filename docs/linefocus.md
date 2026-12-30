@@ -284,3 +284,29 @@ by the discrete optical response. The optical grid is held fixed.
 两次反向位移在一秒内遍历同样的相位，平均热功率相同。热容有限且持续向环境
 散热时，较晚吸收的能量对终温影响更大。逐段输入保持能量，再与指数卷积
 解析式核对终温。该示例将全体吸收并入一个热节点，不推断空间峰值。
+
+### Thermal load export / 逐时段热负载
+
+`heat_history(packet, motion, times_s, node_centers_m, cell_nodes,
+source=...)` in os_photonics.opposed returns extra_power_W (time
+interval, then node), energy_J and the nodal minus quarter-cell first
+moment moment_change_W_m in x,y,z order for every interval. Use a
+prescribed linear piston with matching clock, wavelength and full
+coverage. The thermal endpoints set the window. Omit window_s or match
+them. Exclude detector gates and uncertain timing. Each quarter cell
+in x-fastest order maps to one node index starting at zero. Both
+positions use the same bench frame in metres. Sum harmonic coefficients
+by node, then integrate between thermal timestamps, preserving mirror
+turning points. Keep the source record, node positions and assignments
+with the optical request. A time-averaged load conserves energy but
+can bias terminal temperature.
+
+For example see phase_history.py. The opposite ramps each deposit
+1.997372 µJ. The exact optical-drive convolution gives rises of
+0.482743 K and 0.580512 K. Using 32 mean loads gives errors of
++0.000289 K and +0.000361 K. Using only one full-duration mean would
+give both runs 0.632643 K.
+
+按 x 最快的格序将每个四分之一格映射到一个热节点。坐标使用同一 bench
+参考系和米。每段报告节点相对原格的三轴功率一阶矩变化、功率差和全程能量。
+此映射没有恢复单元内部更细的场。温度误差还取决于热节点和时间离散。

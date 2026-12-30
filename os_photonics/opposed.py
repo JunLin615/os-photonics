@@ -144,3 +144,73 @@ def linear_readout(packet, motion, *, source, forward=0., backward=0., collected
         raise ValueError("unresolved response")
     return dict(source=source,coefficients_W=[a,b,d],range_W=interval,
                 status=out["status"],linear_extrema_s=out.get("extrema_s"))
+
+
+def heat_history(packet, motion, times_s, node_centers_m, cell_nodes, *, source):
+    """Map ungated optical exposure means to prescribed bench thermal nodes."""
+    from bisect import bisect_left, bisect_right
+    from math import cos, sin
+    from . import solve
+    grid = packet["grid"]
+    nx,ny,nz = grid["shape"]
+    count = len(node_centers_m)
+    if not (grid["frame"]=="bench" and isinstance(source,str) and source.strip()
+            and 1<=count<=4096 and len(cell_nodes)==len(packet["cells_W"])==nx*ny*nz
+            and all(type(i) is int and 0<=i<count for i in cell_nodes)
+            and all(len(x)==3 and all(map(isfinite,x)) for x in node_centers_m)
+            and 2<=len(times_s)<=4097 and count*(len(times_s)-1)<=1000000
+            and all(map(isfinite,times_s)) and all(l<r for l,r in zip(times_s,times_s[1:]))):
+        raise ValueError("invalid thermal map or time grid")
+    if (motion.get("task")!="piston" or
+            motion["wavelength_nm"]!=packet["device"]["device"]["wavelength_nm"] or
+            any(k in motion for k in ("gate","clock_offset","motion_bound"))):
+        raise ValueError("expected matched ungated piston on the prescribed clock")
+    if "window_s" in motion and list(motion["window_s"])!=[times_s[0],times_s[-1]]:
+        raise ValueError("piston window must match thermal time grid")
+    if motion.get("interpolation")!="linear":
+        return dict(status="unresolved",reason="motion_between_samples")
+    history = motion["history_s_nm"]
+    stamps = [t for t,z in history]
+    if not (2<=len(stamps)<=65537 and all(map(isfinite,stamps)) and
+            all(l<r for l,r in zip(stamps,stamps[1:]))):
+        raise ValueError("invalid mirror timestamps")
+    if times_s[0]<stamps[0] or times_s[-1]>stamps[-1]:
+        return dict(status="unresolved",reason="coverage")
+    # Sum the three harmonic coefficients before time integration.
+    groups = [[] for _ in node_centers_m]
+    errors = [[] for _ in range(3)]
+    for i,(index,row) in enumerate(zip(cell_nodes,packet["cells_W"])):
+        groups[index].append(row)
+        for j,pos in enumerate((i%nx,(i//nx)%ny,i//(nx*ny))):
+            delta = ((node_centers_m[index][j]-grid["origin_m"][j])
+                     -(pos+.5)*grid["spacing_m"][j])
+            errors[j].append([delta*v for v in row])
+    def collapse(rows):
+        return [fsum(column) for column in zip(*rows)] if rows else [0.,0.,0.]
+    coeff = list(map(collapse,groups))
+    offsets = list(map(collapse,errors))
+    total = collapse(packet["cells_W"])
+    batch = []
+    for l,r in zip(times_s,times_s[1:]):
+        i,j = bisect_right(stamps,l)-1,bisect_left(stamps,r)
+        batch.append(dict(motion,history_s_nm=history[i:j+1],window_s=[l,r]))
+    loads,shifts,closure = [],[],[]
+    theta = motion["theta_rad"]
+    for item in solve(batch):
+        result = item["result"]
+        if result["status"]!="integrated":
+            return result
+        x,y = result["coherence"]
+        u,v = x*cos(theta)-y*sin(theta),x*sin(theta)+y*cos(theta)
+        def value(row):
+            return fsum((row[0],row[1]*u,row[2]*v))
+        watts = list(map(value,coeff))
+        if not all(isfinite(p) and p>=0 for p in watts):
+            raise ValueError("unresolved thermal power")
+        loads.append(watts)
+        shifts.append(list(map(value,offsets)))
+        closure.append(fsum(watts)-value(total))
+    joules = fsum((b-a)*fsum(row) for a,b,row in zip(times_s,times_s[1:],loads))
+    return dict(status="mapped",source=source,device=packet["device"],motion=motion,grid=grid,cell_nodes=cell_nodes,
+                node_centers_m=node_centers_m,times_s=times_s,extra_power_W=loads,
+                moment_change_W_m=shifts,power_error_W=closure,energy_J=joules)
