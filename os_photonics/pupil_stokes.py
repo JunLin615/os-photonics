@@ -161,7 +161,7 @@ class SharedMonitor(_Monitor):
         return dict(self._metadata, Q=Q, U=U, residual_W=result)
 
     def assess(self, *, readings, calibration_source, chromatic_error, weight_error,
-               shift_u, shift_v, Q=(-1, 1), U=(-1, 1), degree_max=1, tangents=4):
+               shift_u, shift_v, Q=(-1, 1), U=(-1, 1), degree_max=1, tangents=4, allocate=False):
         """Enclose the power residual with one normalized source Stokes vector."""
         report, args = self._constraints(readings, calibration_source, chromatic_error,
                                          weight_error, shift_u, shift_v)
@@ -172,14 +172,27 @@ class SharedMonitor(_Monitor):
         if not vertices:
             return dict(report, status="incompatible", reason="source_polarization")
         rows = [self._responses(v) for v in vertices]
-        tests = [self._estimate(r, *args)["residual_W"] for r in rows]
-        lo, hi = min(r[0] for r in tests), max(r[1] for r in tests)
+        tests = [self._estimate(r, *args, allocate=allocate) for r in rows]
+        lo = min(r["residual_W"][0] for r in tests)
+        hi = max(r["residual_W"][1] for r in tests)
         # Relax the common state separately at every angular location.
         independent = [[op(values) for values in zip(*(r[i] for r in rows))]
                        for i, op in enumerate((min, max))]
-        relaxed = self._estimate(independent, *args)["residual_W"]
+        relaxation = self._estimate(independent, *args, allocate=allocate)
+        relaxed = relaxation["residual_W"]
+        # Polygon vertices can be unphysical. Restore the passive bound
+        # after forming the envelope over the physical source set.
+        watts = sum(row[0] for row in self._film)
+        limit = _number(self._metadata["limit"])
+        relaxed = [max(relaxed[0], _outward(-watts*limit, -1)),
+                   min(relaxed[1], _outward(watts*(1-limit), 1))]
         lo, hi = max(lo, relaxed[0]), min(hi, relaxed[1])
         status = "below" if hi < 0 else "above" if lo > 0 else "unresolved"
+        if allocate:
+            def extra(row, key):
+                return row["extra_shift"][key] if row["status"] == status else 0.
+            report["extra_shift"] = {key: max(extra(relaxation, key), min(extra(r, key) for r in tests))
+                                     for key in ("u", "v", "equal")}
         return dict(report, status=status, residual_W=[lo, hi], independent_W=relaxed)
 
 
