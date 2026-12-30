@@ -160,7 +160,7 @@ def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,re
             solutions[key] = solution
         report = {k:v[1] for k,v in solutions.items()} if pixels else solutions["both"][1]
     if common_detector:
-        if (not response or response.get("energy_upper") is None or
+        if (not response or response.get("edges") is None or response.get("energy_upper") is None or
                 any(row!=response["weights"][0] for row in response["weights"])):
             raise ValueError("common detector requires shared calibrated bin disks and energy")
     detector_terms = []

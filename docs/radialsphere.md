@@ -3031,3 +3031,32 @@ imply a fixed count total.
 逐像元扣除已测复均值的能量下界，按偏振取最大剩余能量。逐像元和
 全局放宽方案在合成实验中均覆盖 48/48，均未判号。误设平坦虽碰巧
 覆盖，四段和十六段分别给出 15 和 2 个判号，不能据此采信平坦假设。
+
+### Full-slit injections / 全缝注入
+
+Set `edges=None`, `flat_bins=False`, and `pixel_masks=[0.,0.,0.]`
+for full-slit visible pilots 1, x, (3x²−1)/2 with x the normalized
+angular displacement from −1 to 1. For two pilots omit the final entry.
+Each entry is an external L2 field error bound in dx/2. Supply the
+matching four-step frames and total energy records per pixel. Power
+bounds each mask perturbation by Cauchy–Schwarz and checks the minimum
+energy implied by the measured moments. Approximate the angular cosine
+through degree p−1 for p pilots. With h the angular half width in
+radians the residual at mode m is bounded by
+√E (mh)ᵖ/(p!√(2p+1)). Propagate both this and the moment errors.
+
+Run `python benchmarks/slit_pixel_masks.py` and
+`python -I tests/slit_pole_ports.py`.
+[Registered synthetic comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227577132)
+kept the previous four-bin visible signal frames. At the same total
+pilot scale, two and three exact masks decided 5/24 and 20/24 signs,
+versus 0/24 with the four-bin energy model. Maximum force widths
+were 7.44e−22 and 2.97e−22 N. Summed pilot counts increased by
+41.15% and 25.46%. With 0.001 L2 allowance on every mask, both
+decided 0/24. All four analyses covered the energies, pole pairs and
+forces. Actual injections were ideal in these simulations.
+
+全缝注入常量、斜坡或再加二阶勒让德项，每个输入单列 L2 误差，需逐像元
+总功率。按掩模数截断角函数泰勒式，传播余项及测量误差。在同先导总标度
+下，二、三掩模判号 5/24、20/24，但先导实际计数增加约 41.15%、25.46%。
+对每个理想输入放宽 0.001 后均为 0/24。四种处理均覆盖合成能量、端点和力。
