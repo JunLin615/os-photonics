@@ -17,3 +17,11 @@ for bad in [dict(frequency_Hz=[1.]), dict(frequency_Hz=[1., np.nan]),
             dict(slope_per_Hz=-1.), dict(frequency_Hz=None, slope_per_Hz=1.)]:
     with np.testing.assert_raises(ValueError):
         exclude(**dict(args, **bad))
+
+# Four inputs share a large null space. Pair search retains all old candidates.
+multi = dict(args, incident=[[1, 2j, 1, 1j]], outgoing=[[0, 0, .3, -.3j]],
+             frequency_Hz=[1, 2, 3, 3.01], input_radius=[.01]*4, output_radius=[.01]*4,
+             slope_per_Hz=2.)
+pair = exclude(**multi, local_pairs=True)
+assert pair["status"] == "excluded"
+assert pair["witness"]["gap"] >= exclude(**multi)["witness"]["gap"]

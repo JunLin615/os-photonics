@@ -1,10 +1,10 @@
 """Necessary passivity tests for complex wave data with correlated errors."""
-from itertools import product
+from itertools import combinations, product
 import numpy as np
 
 
 def exclude(*, incident, outgoing, input_radius, output_radius, modes, margin,
-            frequency_Hz=None, slope_per_Hz=0.):
+            frequency_Hz=None, slope_per_Hz=0., local_pairs=False):
     """Columns are drives. Each (input,output) mode has a real coefficient in [-1,1]."""
     x, y = np.asarray(incident, complex), np.asarray(outgoing, complex)
     a, b = np.asarray(input_radius, float), np.asarray(output_radius, float)
@@ -40,8 +40,20 @@ def exclude(*, incident, outgoing, input_radius, output_radius, modes, margin,
             dx = np.array([u for u, v in shifts])
             sizes = np.column_stack([np.linalg.norm(x[:, j]+signs@dx[:, :, j], axis=1)
                                      for j in range(len(a))])
+    def candidates():
+        yield from vectors.T
+        yield from vh.conj()
+        if local_pairs:
+            for j, k in combinations(range(x.shape[1]), 2):
+                # Almost repeated inputs can be hidden by other drives
+                # when the global null space is multidimensional.
+                _, _, basis = np.linalg.svd(x[:, [j, k]], full_matrices=True)
+                z = np.zeros(x.shape[1], complex)
+                z[[j, k]] = basis[-1].conj()
+                yield z
+
     best = None
-    for z in np.vstack((vectors.T, vh.conj())):
+    for z in candidates():
         u, v = x@z, y@z
         norm = np.linalg.norm(v)
         if norm == 0:

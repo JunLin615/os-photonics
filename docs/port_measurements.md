@@ -242,3 +242,16 @@ Reversing the last output gives 48, 48 and 12 exclusions respectively.
 功率归一化和参考面。共同标定误差先在各角取最差值，再选择锚点。
 假定频率无误差。合成对照中锁死频率变化误排 29/48，允许每 THz
 变化 .4 时误排为零，反向 48 项均排除。未排除不保证物理可实现。
+
+For sparse repeats, set `local_pairs=True` to also try the weakest
+input singular direction of every column pair. This adds a quadratic
+number of directions. Run `python benchmarks/spectral_exclusion.py --pairs`.
+At 4 per THz the reversed exclusions rise from 12 to 31. Of 17 left,
+15 have explicit completions. At each frequency map the actual drive
+x to y by y x* / ‖x‖². Connect adjacent matrices linearly if their
+operator distances meet the slope limit. Convexity preserves passivity.
+Two remain unresolved. Genuine records still have zero exclusions at
+.4 and 4, but 30 if incorrectly locked constant.
+
+逐对补充入射列最小奇异值方向，4/THz 反向排除增至 31/48。另有 15 项
+可用秩一矩阵分段线性连接，余 2 项未决。此见证只核对无源和变化上限。
