@@ -18,7 +18,9 @@ def annulus(radius,g,limits,L,n,ramp=False):
     t = np.rad2deg(np.arccos(np.r_[mu,-mu]))
     ref = reference(532,radius,g,order=L,angles_deg=t)
     y = ref["amplitude"][:,0].reshape(2,n)
-    if ramp=="even":
+    if ramp=="cubic":
+        y *= 1+.5j*(5*u**3-3*u)/2
+    elif ramp=="even":
         y *= 1+.45j*(3*u*u-1)/2
     elif ramp:
         y *= np.array([1+gradient(p)*u+.11j*(3*u*u-1)/2 for p in (0,1)])
@@ -26,7 +28,7 @@ def annulus(radius,g,limits,L,n,ramp=False):
 
 
 def cases(annuli,ramp,energy=False):
-    rng = np.random.default_rng(761269 if energy else 761265 if ramp else 761261 if annuli else 761255)
+    rng = np.random.default_rng(761273 if energy=="cubic" else 761269 if energy else 761265 if ramp else 761261 if annuli else 761255)
     settings = [(1,4),(4,10)] if ramp else [(0,1),(1,4),(4,10)] if annuli else [1,-1]
     gain = 1+8e-6*np.exp(1.1j)
     labels = ("S1","S2")
@@ -55,6 +57,8 @@ def cases(annuli,ramp,energy=False):
                     and abs(x-x0).max()<=1e-9)
             for N in (10**11,10**14):
                 forms = [("mixed",True),("even","even")] if energy else [("normal",ramp)]
+                if energy=="cubic":
+                    forms = [("cubic","cubic")]
                 for setting,(name,shape) in [(s,f) for s in settings for f in forms]:
                     pilot = 1 if annuli else setting
                     signal = x
@@ -83,7 +87,7 @@ def cases(annuli,ramp,energy=False):
                         args[key] = dict(input=[pilot,0],blank=frame(b,N),
                                          pilot=frame(b+h*pilot,N),signal=frame(b+h*signal[p],N))
                         if ramp:
-                            args["ramps"][key] = frame(b+h*(0 if shape=="even" else gradient(p)/3),N)
+                            args["ramps"][key] = frame(b+h*(0 if shape in ("even","cubic") else gradient(p)/3),N)
                     if annuli:
                         args["annuli_deg"] = [setting,setting]
                     tag = setting[1] if annuli else pilot

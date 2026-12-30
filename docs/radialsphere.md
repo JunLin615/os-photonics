@@ -2872,3 +2872,36 @@ L1 差界，首矩提供能量下界。总风险含亮暗帧。合成能量、�
 覆盖 48/48，附加首矩后判号数由 2 增至 37。能量低估 1.6% 时，混合
 响应 24 例全部拒绝，偶响应 24 例无一拒绝。偶响应力仍覆盖，不能用来
 证明标定可靠。
+
+### Higher annular moments / 高阶环带矩
+
+With both ramp and power data, pass `legendre` as a list of paired
+`forward` and `backward` frames for P₂(u), P₃(u), … in order, through
+at most P₆₄. Supply the exact unscaled Legendre injections in the same
+complex basis. The solver expands each angular mode in that basis.
+The disk for Mⱼ = E[HPⱼ] supplies a lower bound on (2j+1)|Mⱼ|².
+Subtract these lower bounds from the energy upper bound and apply
+Cauchy–Schwarz to the unmeasured modes. Inspect `annular_basis` for
+the measured disks and upper bounds. Extra injections consume frames
+and a share of the total risk.
+
+```sh
+python -I tests/slit_pole_ports.py
+python benchmarks/slit_annular_energy.py --basis
+python benchmarks/slit_annular_energy.py --cubic
+```
+
+[Registered synthetic study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227317324).
+Adding P₂ retained 48/48 coverage of energy, poles and force, 37/48
+signs and reduced maximum width from 3.18e−22 to 3.12e−22 N. The
+1.6% energy bias was rejected in 48/48 cases, up from 24/48.
+For a pure cubic perturbation, stopping at P₂ rejected 0/24 biases.
+Adding P₃ rejected 24/24. Both covered 24/24 unbiased inputs and
+decided 19 signs. Maximum width increased slightly from 3.032e−22
+to 3.034e−22 N. Higher unmeasured modes can still hide a bias.
+
+在首矩和强度帧之外依次注入未缩放的勒让德多项式，从二阶起至多
+六十四阶。按各阶矩盘给出投影能量下界，剩余能量约束未测阶次。
+加二阶后合成偏差拒绝数由 24/48 增至 48/48，判号仍为 37/48。
+纯三阶扰动时二阶拒绝 0/24，加三阶后拒绝 24/24，判号均为 19/24，
+最大宽度略增。仍无法排除更高未测阶次的影响。
