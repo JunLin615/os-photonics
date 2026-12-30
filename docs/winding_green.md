@@ -1326,3 +1326,37 @@ case still fails when only training is removed.
 限制后两个方向均有可行见证。单独去掉训练时只有 x 向可行。
 这些结果用于解释冲突，原联合条件仍为 0/4。分组采用各自的重新
 优化解，不说明某一解能同时满足各组条件。
+
+### Required site movement / 匹配观测所需的格间移动
+
+Run `PYTHONPATH=$PHYSICS python examples/heat_movement.py < inscribed.jsonl`
+(registration 8232608859). Keep training and the fourteen optical
+gate budgets. On each twelve-cell support minimize the L1 distance
+of normalized site powers from the original baseline. Fractions of
+the two profiles at a site count together.
+
+Use `source_movement.search` on the constraint matrix and bands.
+Its LP minimizes the sum of absolute site changes. To verify a lower
+bound, `source_movement.lower` repeats the movement adjustment z on
+all profiles and divides the positive rational separation gap at
+zero movement by the infinity norm of z. A zero adjustment yields
+only the trivial lower bound here. For an upper bound check each
+candidate after exact normalization, including the 32- and 40-term
+readings and both sides' tails.
+
+| Axis | Original limit | Required L1 interval | Optical projection K | Outer projection interval K |
+|---|---|---|---|---|
+| x, 121 | .031282 | [.045608612, .045608614] | −1.27185e−10 | [−1.22631, −1.22472] × 10⁻¹⁰ |
+| z, 211 | .065183 | [.100817948, .100817951] | 1.58477e−10 | [1.74600, 1.74760] × 10⁻¹⁰ |
+
+The final column concerns a separate study allowing the unrounded
+feasible movement plus 1e−7. Use rational lower bounds on both
+orientations of the held projection. Every first trial missed
+training upon normalization. The smaller search domains produced
+feasible movement and projection witnesses. The optical projection
+does not enter any fit.
+
+匹配训练和十四项读数所需的最小移动量超过原限制。即使另设近最小
+移动预算，两个留出投影的定表外界均保留符号但整体落在参考值 1%
+范围之外。原联合 0/4 不改判。构表舍入、光学积分真误差和实际仪器
+性能不在这些界内。
