@@ -782,7 +782,7 @@ and floating-point bounds.
 ### Testing the readout on larger supports / 更大支撑的读出反例
 
 Use the inscribed.jsonl above and run
-`python -I examples/heat_transfer_readout.py < inscribed.jsonl`
+`python examples/heat_transfer_readout.py < inscribed.jsonl`
 with NumPy and SciPy. Registration 8230933844 covers four opposite-sign
 interior pairs at the original numerical movement budget. To maintain
 a positive gap use the outer eighths in depth. Exchange x,y for 211.
