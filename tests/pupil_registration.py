@@ -64,3 +64,30 @@ for change in (dict(width_u=.0001),dict(alpha=.99),dict(kind="measured")):
         continue
     raise AssertionError(change)
 print("Independent marker checks passed")
+
+# Union over the surviving masks must use only physical powers.
+from os_photonics.pupil_shutter import Study
+from subprocess import check_output
+import json
+import sys
+example = json.loads(check_output([sys.executable,"-I","-m","os_photonics",
+                                   "--python-example","pupil_standard"]))
+del example["meter"]["response_W"],example["meter"]["outside"]["lines"]["tail"]["response_W"]
+optics = dict(source="constant",kind="analytic",error_W=.00001,period_u=.001,blocked_u=.00005,
+              response_W=dict(low=[.001]*5,high=[-.001]*5))
+fit = Study(**example,optics=optics)
+flags = dict(common_geometry=True,common_distribution=True)
+mixed = fit.assess(**flags,registration=case)
+assert mixed["status"]=="unresolved" and mixed["residual_W"]==[-.00101,.00101]
+one = fit.assess(**flags,registration=dict(case,fiducial=sensor))
+assert one["status"]=="above" and one["residual_W"]==[.00099,.00101]
+assert one["combined_risk"]==.06 and list(one["options"])==["low"]
+one["options"]["low"].clear()
+assert fit.assess(**flags,registration=dict(case,fiducial=sensor))["status"]=="above"
+try:
+    fit.assess(**flags,registration=dict(case,blocked_u=.00004))
+except ValueError:
+    pass
+else:
+    raise AssertionError("geometry mismatch")
+print("Two shutter power transfer passed")

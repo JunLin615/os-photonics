@@ -752,3 +752,55 @@ original_alias、geometric_alias 分别描述收缩前后的几何重合可能�
 两种合成辅助光图像完全相同。加入标记后 12 例均保留生成态，10 例
 排除另一态。仅参考计数 10⁴ 且零偏 ±25×10⁻⁶ 的两例仍保留双解。
 只有参考计数 10⁶ 且零偏界不超过 10×10⁻⁶ 的四例排除一切几何重合。
+
+### Signed power after registration / 配准后的功率余量
+
+```sh
+python -I tests/pupil_registration.py
+python benchmarks/pupil_shutter.py
+python benchmarks/pupil_shutter.py --export | python -I -m os_photonics.pupil_shutter
+```
+
+Use pupil_shutter.solve with registration, meter, calibration and
+optics. Confirm common_geometry and common_distribution. The pilot
+shift describes only the relative readout. Each hypothesized stripe
+stays fixed in the science pupil. Use the same source kind in the
+pilot and meter. Use free powers and remove all meter response_W
+and fixed_W fields. Optional panels and tail_standard are passed
+to the calibrated meter. Provide the following in optics.
+
+* source and kind identify the independent optical responses.
+* period_u and blocked_u must match the pilot geometry.
+* response_W maps low and high to signed watts for the respective
+  physical shutter, including masking and the decision threshold.
+  Each column uses all incident power on one state. List knot states
+  first, then outside bands in guard order.
+* error_W bounds the absolute error of **each** column. This is a
+  caller assumption. It enters only once since powers sum to one.
+
+Study caches both fits for repeated assess calls on new pilot data.
+The interval spans all surviving options and fit-only powers. Inspect
+options for held predictions and joint_at_witness for compatible
+powers at one core calibration. The risk is per pilot scenario.
+
+使用 pupil_shutter.solve 传入 registration、meter、calibration、optics，
+确认几何与照明分布共用。位移只影响辅助光读出。各候选光阑在科学瞳面
+固定。两类读数来源类型须一致。采用自由功率并移除手工余量和偏置。
+optics 给出来源、类型及同一周期与遮挡宽。response_W 依 low、high
+分别列出全部功率位于某一分量时的余量，含实际遮挡与阈值。先列结点态，
+再按监控顺序列带外分量。error_W 是调用方给出的逐列绝对误差界，
+因功率份额和为一，只加一次。Study 可对不同辅助光数据重复调用 assess。
+区间覆盖未排除遮挡与仅用拟合帧得到的功率。逐项查看留出及特定标定处
+的联合极值见证，风险按单次场景计。
+
+The [synthetic transfer](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227554331)
+uses the p-tail sign reversal, fixed calibration and a 1 nW per-column
+allowance. Without the marker the interval is [−87.94,12.81] µW.
+Marker counts isolate one shutter in 10/12 trials. In the low shutter
+case even the joint endpoints span [−60.84,12.81] µW. The five
+isolated high cases meet both sign and .1 mW width gates. All twelve
+include the original witness. No measured result is implied.
+合成反号例取局部 p 尾光、固定标定与逐列 1 nW 裕量。无标记区间为
+[−87.94,12.81] µW。标记在 12 例中辨别 10 例，但低端遮挡的联合见证
+仍跨零。仅辨别出的 5 个高端遮挡同时通过判号与宽度门槛，12 例均覆盖
+原见证。
