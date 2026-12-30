@@ -245,3 +245,13 @@ claim across designs.
 已知 610 nm 目标上按表中固定合成读数复算。各设计单独使用 0.05
 风险。只有第三组全族满足 5% 要求。最高计数下若相对响应半宽为
 3%，仍存在超限见证。没有实测、统计功效或跨设计联合覆盖率证据。
+
+## Independent probe counts / 独立探测计数
+
+Use [signed path inversion](patch_phase.md) to compare the predicted
+path with complementary probe counts. The pump monitor does not
+supply a probe phase. Compare the regions only after checking phase
+zero, synchronization and any joint confidence budget.
+
+可用[有符号光程反演](patch_phase.md)独立检查探测端计数。
+泵浦监测不提供探测相位。联合比较需另查零位、同步与联合风险。
