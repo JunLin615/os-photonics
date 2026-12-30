@@ -25,3 +25,14 @@ assert r["receiver"]["sign"]=="negative"
 assert 5.26e-6<r["amplitude_error"]<5.27e-6
 wide = solve(**dict(q,monitor=dict(monitor,power_response=[.999,1.001])))
 assert wide["receiver"]["sign"]=="unresolved"
+
+# Log projection tightens the shared-mean box at high counts and
+# retains the unequal-power solution. Check invariance to port exchange.
+log_test = ratio(**test,independent_log=True)
+x,y = log_test["amplitude_ratio"]
+assert lo<x<1.2<y<hi
+assert log_test["log_projection"]["remainder"]<log_test["log_projection"]["stochastic"]
+reverse = ratio(**dict(test,independent_log=True,direct=test["swapped"],swapped=test["direct"],
+                       power_response=[2,2]))["amplitude_ratio"]
+assert abs(reverse[0]*y-1)<1e-13 and abs(reverse[1]*x-1)<1e-13
+assert ratio(**dict(test,direct=[100,200],independent_log=True))["status"]=="unresolved"
