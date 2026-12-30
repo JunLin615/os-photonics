@@ -1414,3 +1414,24 @@ from the earlier local share-only study.
 联合半径取各配对方向、各深度两种判据先到达的零点。允许等号，
 超出上界再取实际见证。这里先触及的是信号目标，泵浦份额仍低。
 以上范围未包含衍射、制造及测量误差或严格机器舍入。
+
+### A transverse challenge / 横向角谱留出
+
+Run `python benchmarks/escape_transverse.py`. Keep the left assignment
+(0,.5,1) from plate_report. Replace the rigid y profile by an angular
+spectrum normalized over the retained propagating components. Compare
+fixed local polarization to shortest rotation with power in both
+polarizations. Collection is unbounded along y.
+
+At 500381.30 nm the rigid mean signal .700205 becomes .688564 for
+a 500 nm waist with fixed polarization, or .690341 with rotation.
+Both fail .70 despite a primary share below .052. At 500000 and
+500100 nm both fail again. At 5 and 50 µm all twelve cases meet
+both goals. The largest change of either metric between 8 and 16
+angular panels is below 1e−6 on the 18 cases. This difference is
+not a rigorous integration bound. These three depths do not give
+a continuous tolerance with diffraction.
+
+横向腰半径 500 nm 时，两种偏振处理在三个厚度均未达到 .70 信号目标。
+这说明刚性包络下的公差不能直接移用。沿 y 无限收集，未计算原 2 µm
+有限窗口的效率，也未补回截去的非传播成分。
