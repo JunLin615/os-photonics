@@ -132,7 +132,7 @@ spatial amplitude error from quadrature thus stays below 9e−15.
 
 ### Base reversal on a support / 支承换向与曝光
 
-Install Photonics f36c59a40684fe2df111e62cce0b5a831857f1d3 and
+Install Photonics 71757a5417880e471e823f020d71b560d5d64b06 and
 Physics f4ec15c6d1d70a09b74d7668c99b73c2cf99751b from their checkouts.
 Run `OPENBLAS_NUM_THREADS=1 python benchmarks/ramp_face.py /path/to/physics-pin`
 from this checkout with both engines installed. The pinned Physics tree
@@ -314,3 +314,22 @@ bias, even with 0.01 electron uncertainty on each synthetic observation.
 每窗积分八分之一周期。真实合成偏移 83 ms，增益 1.17，每次读出偏置 −23 个电子。
 所有快门共用增益和偏置。输出为可能区间，未得出唯一时标。缺少时间覆盖、
 采样间运动未知或饱和状态不明时保留未决。
+
+#### Predicting a later frame / 留出另一帧
+
+In the two-division replay, synthesize four balanced readings from
+dense mechanical motion, with 51 µs clock error, gain 1.04 and bias
+−6 electrons. Allow ±300 µs, gain 0.9–1.1 and bias ±25 electrons.
+Use a 0.1 electron reading tolerance plus the per-window interpolation
+allowance multiplied by the maximum gain. For each surviving shift bin,
+subtract each training reading from the unknown fifth reading to remove
+the common bias. Bound the count differences with the bin's gain range
+and both shutters' count limits. Intersect the four ranges, then combine
+across bins. Only then compare with the independently generated 13–14 ms
+reading. Per-window errors can be correlated. The bounds permit either
+sign for each error. These controls assume the same discretized support,
+exact mechanical knots and fixed exposure durations.
+
+四窗拟合后单独预测 13–14 ms 窗的差分读数。用读数差消去共同偏置，
+保留每个时段的增益范围和各窗运动插值误差。只检验此合成模型内的预测，
+未把力学离散、探测器噪声或漂移归因于钟差。

@@ -8,7 +8,7 @@ from numpy.polynomial.legendre import leggauss
 from scipy.linalg import eigh
 from os_physics.solid_modes import _system
 from os_photonics import solve
-from os_photonics.phaseclock import balanced_shift
+from os_photonics.phaseclock import balanced_shift, clock_candidates
 from os_physics import mesh
 
 sys.path.insert(0,str(Path(sys.argv[1]).resolve()))
@@ -177,6 +177,52 @@ def run(n,histories):
     print(json.dumps(dict(divisions=n,windows=windows,shared_e=[low,high],
                           independent_e=[a[0]+b[0],a[1]+b[1]],
                           held_out_e=check,motion_allowance_e=float(budget))))
+    if n == 2:
+        # Generate instrument readings independently of phaseface and
+        # keep the final shutter entirely outside calibration.
+        shift, gain, bias = .000051, 1.04, -6.
+        schedule = [[.001,.002],[.003,.004],[.005,.006],[.009,.010],[.013,.014]]
+        def allowance(l,r):
+            total = 0.
+            for left,right in zip(times,times[1:]):
+                duration = min(right,r+.0003)-max(left,l-.0003)
+                if duration>0:
+                    j = np.searchsorted(knots,left,side="right")-1
+                    total += duration*acceleration[j][faces].mean()*(right-left)**2/8
+            return float(total*4*np.pi*1e9/633*1e6)
+        def reading(l,r):
+            return float(bias-gain*1e6*(r-l)*reference(10,l+shift,r+shift)[1])
+        limits = dict(gain=[.9,1.1],bias_e=[-25.,25.])
+        frames = [dict(window_s=[l,r],balanced_e=reading(l,r),saturated=False,
+                       error_e=.1+limits["gain"][1]*allowance(l,r))
+                  for l,r in schedule[:-1]]
+        fit = clock_candidates(setup,frames,**limits,**options)
+        kept = fit["candidates"]
+        assert any(c["offset_s"][0]<=shift<=c["offset_s"][1] and
+                   c["gain"][0]<=gain<=c["gain"][1] for c in kept)
+        assert len(kept)<options["pieces"]
+        l,r = schedule[-1]
+        test = balanced_shift(setup,[[l,r,1.]],**options)
+        margin = .1+limits["gain"][1]*allowance(l,r)
+        # Eliminate the read bias again against each training frame.
+        # Take the intersection within one bin, then the union over bins.
+        ranges = []
+        for c in kept:
+            i = c["bin_index"]
+            lo,hi = test["bin_bounds_e"][i]
+            lower,upper = [],[]
+            for frame,prediction in zip(frames,fit["predicted_e"]):
+                a,b = prediction[i]
+                y,e = frame["balanced_e"],frame["error_e"]
+                lower.append(y-e+min(g*(lo-b) for g in c["gain"])-margin)
+                upper.append(y+e+max(g*(hi-a) for g in c["gain"])+margin)
+            if max(lower)<=min(upper):
+                ranges.append([max(lower),min(upper)])
+        held = reading(l,r)
+        assert any(a<=held<=b for a,b in ranges)
+        print(json.dumps(dict(calibration=frames,candidates=kept,
+                              withheld_window_s=[l,r],predicted_e=ranges,
+                              withheld_e=held,held_margin_e=margin)))
     return dict(modal_opd_gap_nm=sampled_gap,divisions=n,triangles=len(faces),window_s=[start,stop],dense=exact.tolist(),
                 quadrature_gap=quadrature,history=rows)
 
