@@ -100,3 +100,75 @@ No resolution of a real instrument is assumed.
 仅限合成单向联算。支承在光学上假定不可见，忽略膜厚力臂、膜刚度、
 差分反射相位、温度反馈、探针载荷、边缘衍射及仪器噪声。数值不代表
 真实仪器分辨率或实测结果。
+
+## Separate field and pupil errors / 分离场误差与瞳积分误差
+
+```python
+from os_photonics.triangle_pupil import pupil_rule, triangle_pupil
+surface = dict(nodes_m=model["structure"]["nodes_m"], triangles=model["triangles"])
+rule = pupil_rule(**surface)
+integral = triangle_pupil(**surface, observe=model["observe"],
+                          opd_m=report["wavefront"]["joint"]["opd_m"],
+                          points_m=rule["points_m"])
+print(integral["plane_removed_rms_m"])
+```
+
+Use the model and report from the first snippet. Both functions also
+work without Physics. Supply a nonoverlapping triangular tessellation
+of the uniformly illuminated planar xy pupil in bench metres. Either
+winding works. Vertices are global zero-based indices. Match the OPD
+list to observe, including every pupil vertex. With linear interpolation
+on each triangle the following normalized product integrates two
+affine fields u,v exactly in arithmetic. Sum over faces of area A
+and divide by the total area.
+
+    ∫ u v dA = A [(Σ uᵢ)(Σ vᵢ) + Σ uᵢvᵢ] / 12
+
+Use this product for the centered plane fit and residual RMS. This
+handles piecewise linear OPD only. It does not integrate the exponential
+of optical phase. The optional points_m request evaluates the same
+field by barycentric interpolation, returning sample_opd_m in order.
+Search cost is proportional to faces times points. Uncovered or
+ambiguous queries fail. Adjacent faces may share an edge or vertex
+with identical node indices. The barycentric edge tolerance is 10⁻¹².
+Repeated faces are rejected. General mesh overlap is not checked.
+
+For a second integration use pupil_rule. Three interior samples per
+triangle have barycentric coordinates (2/3,1/6,1/6) and permutations,
+each weighted by A/3. This integrates degree two, including the square
+of a linear residual. For comparisons between meshes, keep the same
+query points and weights for every field. Exactness requires the rule
+triangles to subdivide every field triangle without crossing its edges.
+Unrelated meshes need a common refinement or a quadrature error study.
+
+Run the same example. The common 384 probes on the finest mesh satisfy
+this condition for all three nested grids. The JavaScript wavefront
+fit with these probes reproduces the integrated RMS within 10⁻²³ m.
+A separate unit-square crease |x−y|+2x−3y has fitted gradient (2,−3)
+and residual RMS √(1/18) from moments 1/3 and 1/6 of |x−y|.
+
+| Divisions / 分段 | Integrated RMS / 积分值 | Integration bias / 积分偏差 | Field bias / 场偏差 | Field distance / 场距离 | Change / 相邻场差 |
+|---|---:|---:|---:|---:|---:|
+| 1 | 7.98333 | 3.10417 | 1.71602 | 5.10179 | — |
+| 2 | 6.64854 | 0.25131 | 0.38123 | 2.29008 | 2.82401 |
+| 4 | 6.30618 | 0.00980 | 0.03887 | 0.72123 | 1.57856 |
+
+All values in pm. Integration bias is the original vertex-weighted
+RMS minus integrated RMS of the same field. Field bias is integrated
+RMS minus the analytic continuum RMS. Both fit a plane independently.
+Their signed sum recovers the original RMS discrepancy. Distance is
+the RMS of pointwise OPD differences from the analytic field before
+plane removal. Change compares consecutive meshes in that same norm.
+The small bias in an aggregate does not bound the field distance.
+
+表中以 pm 计。分片线性光程差按三角形面积及顶点值作乘积积分，
+用于拟合平面和计算残差均方根。另用最细网格每个三角形内三个等权点，
+对三档位移场在完全相同的 384 个位置按重心坐标插值。公共网格在此例
+逐面细分所有粗网格，所以二次精确求积能独立核对均方值。不共形网格
+需要共同细分或另查求积误差。仅限均匀平面瞳，不保证相位指数积分精度。
+
+积分偏差为固定场的顶点求积结果减去积分值。场偏差为积分值减去
+连续解析均方根。两项带符号相加恢复原偏差。另用未去平面的逐点光程差
+计算相对解析场及相邻网格的均方根距离。汇总指标接近仍会掩盖局部误差。
+各面采用全局节点编号，调用方需保证无重叠。拒绝重复面和缺失或有歧义的
+采样点，共边须共享节点编号。重心坐标容差为 10⁻¹²。

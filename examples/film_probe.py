@@ -1,9 +1,10 @@
 """Synthetic checkerboard supports, with area-mean analytical displacements."""
-from math import fsum, hypot, isclose
+from math import fsum, hypot, isclose, sqrt
 from os_physics import solve
 from os_photonics import session
 from os_photonics.film_loads import film_loads
 from os_photonics.film_probe import film_probe
+from os_photonics.triangle_pupil import pupil_rule, triangle_pupil
 
 
 L = 1e-4
@@ -43,12 +44,59 @@ def fixture(n):
                          tolerance_m=1e-12, max_angle_deg=.1)
 
 
+def crease():
+    # Unit square, z = |x-y| + 2x - 3y. The crease has mean 1/3,
+    # second moment 1/6 and zero correlations with centered x and y.
+    case = dict(nodes_m=[[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]],
+                triangles=[[0, 1, 2], [3, 2, 0]], observe=[2, 0, 1, 3],
+                opd_m=[-1, 0, 3, -2])
+    row = triangle_pupil(**case, points_m=[[.5, .5, 0], [1, 0, 0]])
+    assert row["sample_opd_m"] == [-.5, 3.]
+    assert abs(row["piston_m"]+1/6) < 1e-14
+    assert hypot(row["gradient"][0]-2, row["gradient"][1]+3) < 1e-14
+    assert abs(row["plane_removed_rms_m"]-sqrt(1/18)) < 1e-14
+    for wrong in (dict(points_m=[[2, 0, 0]]), dict(triangles=[[0, 1, 2], [2, 0, 1]]),
+                  dict(triangles=[[0, 1, 2], [0, 1, 3]], points_m=[[.5, .1, 0]])):
+        try:
+            triangle_pupil(**dict(case, **wrong))
+        except ValueError:
+            continue
+        raise AssertionError("invalid pupil coverage")
+
+
+def separate(run, args, wave, common, reference, previous):
+    exact = triangle_pupil(nodes_m=args["structure"]["nodes_m"], triangles=args["triangles"],
+                           observe=args["observe"], opd_m=wave["opd_m"], points_m=common["points_m"])
+    paths = exact["sample_opd_m"]
+    # The common grid subdivides every face on every mesh. The three
+    # interior points per subtriangle integrate the quadratic residual.
+    check = run(dict(task="wavefront", frame="bench", source="fixed synthetic probe",
+                     wavelength_nm=args["wavelength_nm"], **common,
+                     displacement_m=[[0, 0, path/2] for path in paths]))["result"]
+    integrated = exact["plane_removed_rms_m"]
+    assert abs(integrated-check["plane_removed"]["rms_m"]) < 1e-23
+    assert abs(exact["area_m2"]-4*L**2) < 1e-20
+    reference_rms = .25*reference
+    quadrature = wave["plane_removed"]["rms_m"]-integrated
+    field = integrated-reference_rms
+    weights = common["area_m2"]
+    def difference(other):
+        return sqrt(fsum(w*(a-b)**2 for w, a, b in zip(weights, paths, other))/fsum(weights))
+    analytic = [reference*POWERS[int(x > 1.5*L)+2*int(y > 1.5*L)] for x, y, _ in common["points_m"]]
+    change = difference(previous) if previous is not None else None
+    return quadrature, field, difference(analytic), paths, change
+
+
 if __name__ == "__main__":
+    crease()
     # Opaque-limit normal-incidence reflectance |(1-n)/(1+n)|² = 1/2.
     # For a 1 W tile, area-averaged double-pass OPD. Positive is into the support.
     expected = dict(heat=-ALPHA*.5/K, force=2*1.5/(299792458*L*E))
     expected["joint"] = expected["heat"]+expected["force"]
     assert expected["heat"] < 0 < expected["joint"] < expected["force"]
+    _, finest = fixture(4)
+    common = pupil_rule(nodes_m=finest["structure"]["nodes_m"], triangles=finest["triangles"])
+    previous = None
     with session() as run:
         for n in (1, 2, 4):
             patches, args = fixture(n)
@@ -73,10 +121,22 @@ if __name__ == "__main__":
             assert cross < 0
             assert abs(rms["joint"]**2-rms["heat"]**2-rms["force"]**2-cross) < 1e-31
             error = abs(rms["joint"]-.25*expected["joint"])
+            q, f, distance, paths, change = separate(
+                run, args, report["wavefront"]["joint"], common, expected["joint"], previous)
+            assert abs(q+f-error) < 1e-23
+            assert distance > error
+            if previous is not None:
+                assert abs(last-distance) <= change <= last+distance
+            last = distance
+            print(n, "integration bias m", q, "field bias m", f,
+                  "field distance m", distance, "change m", change)
+            previous = paths
             if n == 1:
+                assert q > f > 0
                 coarse = error
                 assert coarse > 4e-12
             if n == 4:
+                assert 0 < q < f and distance > 10*error
                 assert error < coarse/50
                 assert error > 1e-14
 
