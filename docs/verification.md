@@ -25,7 +25,7 @@ For an installed-package check outside the repository, invoke the scripts by abs
 
 ## When does the dichroic decision change? / 二向色镜何时改变判断？
 
-Use Photonics e3a49bab12b234fc7477193e6e6023748838f5ae for **all** commands below.
+Use Photonics e3a49bab12b234fc7477193e6e6023748838f5ae for the following table.
 Install this checkout once. The inputs are synthetic. Test an illustrative
 8% ceiling on the 532 nm share of rear-port primary electrons. Follow
 [the detailed assumptions](deposition.md#receiver-check-after-design--设计后的接收端检查).
@@ -48,6 +48,30 @@ The finite-grid iteration bounds do not cover geometry or sampling.
 最后两项是一维横向模型，未覆盖有限 y 方向、侧壁反射或实验标定。
 `python examples/spot_counts.py` 是另一个双谱线的监测反演问题，
 勿将其中计数区间移用到本例。
+
+### Apertures and power denominators / 孔径与分母
+
+These subsequent synthetic checks have separate pins and thresholds.
+
+| Installed entry and Photonics commit | Comparison | Evidence and limit |
+|---|---|---|
+| `python benchmarks/focused_sphere.py` at 346e3a6b1b417663116d035b9fb1d1873d698cd4 | Swap two sectors at the same radius. Both give 85% integrated pilot. | [Sector pilot](https://github.com/JunLin615/os-photonics/actions/runs/52743539907) gives 3.225% and 4.425% of original pump, 3.7941% and 5.2059% of surviving pump. Only the last pair uses the specified 4% comparison. [Calibration assumptions](voxfocus.md#two-sectors-at-one-radius--同一半径的两个扇区). |
+| `python examples/strip_diffraction.py` at 38a516bda504d120ca9dc1c86532e66465236d43 | Move 532 nm alone from y=0 to +300 µm. Equal 1 mW upstream per line, D510 at 500 µm. | [Four rectangular grids](https://github.com/JunLin615/os-photonics/actions/runs/52746593878) give 10.1077–10.1100% versus 5.3159–5.3230% of rear primary electrons. Missed pump changes from 2.277% to 51.138%. The 8% decision changes with illumination at fixed film. |
+| `python examples/strip_transfer.py` at 10c3a8e704a16a124651129f6972c9e65294956b with Physics c02eef56d1c519d8b876d8063dbd834e85165fa2 | Reflect the spot in y on a separate absorbing plate. Both deposit 278.798 µW. | [Mean insulated edge rise](https://github.com/JunLin615/os-photonics/actions/runs/52746241733) 0.124970 versus 0.544146 K on 13 × 9, checked against the remapped first moment. Uniform depth collapse and fixed y− bath. |
+
+Separate mechanical checks use the same units throughout (N, N m, rad).
+At Photonics 8bbf547946f13f554e0645da358e7bb890196fa5 and the Physics pin
+above, `python examples/mirror_couple.py` [replays a prescribed couple](https://github.com/JunLin615/os-photonics/actions/runs/52725416992).
+Zero net force still gives ±13.34256 nrad on the synthetic support.
+At 552e549ea5bc0d58e0dba18195b7a1d94e78e363, run
+`python examples/sphere_momentum.py` for a separate [standing-wave sphere](https://github.com/JunLin615/os-photonics/actions/runs/52745126339).
+With radius 142±0.02 nm, index disk radius 0.00005 preserves a positive
+force bound. Doubling that index allowance leaves the sign unresolved.
+[The derivation](mie.md) excludes floating-point error.
+
+前两项的分母分别是膜前幸存泵浦功率、接收端各谱线产生的初级电子总数。
+移走激发光斑可以降低后者中的激发光占比，同时损失入射泵浦。
+第三项检验空间映射，热源只含薄膜吸收。以上均为合成对照。
 
 ## Angular, timing and heat checks / 角度、时序与热源核验
 
