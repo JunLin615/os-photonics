@@ -99,3 +99,35 @@ for(let mask=0;mask<64;mask++){
 }
 conditioned.path[0].profile.range.forEach((x,i)=>check(
   Math.abs(x-(i?Math.max(...vertex):Math.min(...vertex)))<1e-12))
+
+const paired={"task":"deposition","source":"synthetic monitor","kind":"synthetic","instrument":"ideal","specimen":"air witness","base":{"substrate_n":1,"layers":[]},"layer":{"n":2},"quantum_nm":1,"max_tick":75,"rate_nm_s":[0.5,1.5],"delta_chi2":1,"frames":[{"time_s":60,"observations":[{"id":"1","split":"fit","quantity":"R","value":0.16189742623011072,"sigma":0.0005,"samples":[{"angle_deg":0,"wavelength_nm":600,"polarization":"s","weight":1}],"window_s":[0,60]},{"id":"end","split":"holdout","quantity":"R","value":0.33721549620917757,"sigma":0.001,"samples":[{"angle_deg":0,"wavelength_nm":600,"polarization":"s","weight":1}]},{"id":"other","split":"fit","quantity":"R","value":0.22540171584659274,"sigma":0.0005,"samples":[{"angle_deg":0,"wavelength_nm":400,"polarization":"s","weight":1}],"window_s":[0,60]}]}],"rate_model":"tickwise"}
+const jointly=solve(paired)
+eq(jointly.path[0].possible_ticks_nm,[[53,66]])
+const only=paired.frames[0].observations[2]
+eq(solve({...paired,frames:[{time_s:60,observations:[only]}]}).path[0].possible_ticks_nm,[[44,75]])
+const shared=jointly.path[0].profile
+for(const o of paired.frames[0].observations.filter(o=>o.split==="fit")) {
+  const R=i=>1-16/(16+9*Math.sin(4*Math.PI*i/o.samples[0].wavelength_nm)**2)
+  const y=shared.seconds_per_tick.reduce((s,t,i)=>s+t*(R(i)+R(i+1))/120,0)
+  check(Math.abs(y-o.value)<1e-10)
+}
+// For an exterior observation the optimum is on a segment between two
+// feasible vertices. Exhaust all chords without using the support oracle.
+const dual=JSON.parse(JSON.stringify(small))
+dual.frames[0].observations.push({...only,window_s:[0,9],value:.45})
+const answer=solve.terminal(dual,6)
+const points=[]
+for(let mask=0;mask<64;mask++) {
+  const t=Array.from({length:6},(_,i)=>1+((mask>>i)&1))
+  if(t.reduce((a,b)=>a+b,0)!==9)continue
+  const R=i=>1-16/(16+9*Math.sin(3*Math.PI*i/10)**2)
+  const y=t.reduce((s,x,i)=>s+x*(R(i)+R(i+1))/18,0)
+  points.push([(vertex[points.length]-.2)/obs.sigma,(y-.45)/only.sigma])
+}
+let closest=Infinity
+for(const [x,y] of points)for(const [u,v] of points){
+  const a=u-x,b=v-y
+  const z=Math.max(0,Math.min(1,-(x*a+y*b)/(a*a+b*b||1)))
+  closest=Math.min(closest,(x+z*a)**2+(y+z*b)**2)
+}
+check(Math.abs(closest-answer.chi2)<1e-7)

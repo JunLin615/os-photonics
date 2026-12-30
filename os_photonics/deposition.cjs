@@ -114,6 +114,7 @@ function deposition({source,kind,instrument,specimen,base,layer,quantum_nm:h,
     const [lo,hi]=[Math.max(variable?1:0,Math.ceil((t-start)*rate[0]/h-1e-10)),Math.floor((t-start)*rate[1]/h+1e-10)]
     const fit=[],windows=new Map()
     let profile
+    const integrated=[]
     for(const o of obs) {
       check(named(o.id)&&!ids.has(o.id)&&positive(o.sigma)&&Number.isFinite(o.value)&&
         ['fit','holdout'].includes(o.split)&&Array.isArray(o.samples)&&o.samples.length,
@@ -136,10 +137,9 @@ function deposition({source,kind,instrument,specimen,base,layer,quantum_nm:h,
       const values=tables.get(key)
       if(window!==undefined) {
         if(variable) {
-          check(o.split==="fit"&&!profile&&window[0]===start&&window[1]===t,
-            "Use one full-frame integrated fit and instantaneous checks for tickwise growth")
-          profile=(u,v)=>dwell(values,u,v,t-start,h,rate,o.value)
-          windows.set(o,(u,v)=>profile(u,v).predicted)
+          check(o.split==="fit"&&integrated.length<2&&window[0]===start&&window[1]===t,
+            "Use one or two full-frame integrated fits and instantaneous checks for tickwise growth")
+          integrated.push([o,values])
           fit.push([o,values])
           continue
         }
@@ -149,15 +149,30 @@ function deposition({source,kind,instrument,specimen,base,layer,quantum_nm:h,
       }
       if(o.split==='fit')fit.push([o,values])
     }
-    if(variable)check(profile,"Tickwise growth requires one integrated fit per frame")
+    if(variable){
+      check(integrated.length,"Tickwise growth requires integrated data per frame")
+      const [o,values]=integrated[0]
+      if(integrated.length===1){
+        profile=(u,v)=>dwell(values,u,v,t-start,h,rate,o.value)
+        windows.set(o,(u,v)=>profile(u,v).predicted)
+      }else{
+        const paired=require("./pairDwell.cjs")
+        let last
+        profile=(u,v)=>{
+          if(last?.u!==u||last.v!==v)last={u,v,result:paired(integrated,u,v,t-start,h,rate)}
+          return last.result
+        }
+        integrated.forEach(([obs],d)=>windows.set(obs,(u,v)=>profile(u,v).predictions[d]))
+      }
+    }
     if(fit.some(([o])=>windows.has(o))) {
-      transitions+=(i?M+1:1)*Math.max(0,Math.min(M,hi)-lo+1)*(fit.length+(variable?Math.min(hi,M):0))
+      transitions+=(i?M+1:1)*Math.max(0,Math.min(M,hi)-lo+1)*(fit.length+(variable?Math.min(hi,M)*(integrated.length===2?8:1):0))
       check(transitions<=2e6,"Reduce exposure transitions")
       const score=(u,v)=>fit.reduce((s,[o,values])=>{
         const power=windows.has(o)?windows.get(o)(u,v):values[v]
         return s+((power-o.value)/o.sigma)**2
       },0)
-      return {lo,hi,score,windows,profile,first:i===0}
+      return {lo,hi,score,windows,profile,first:i===0,paired:integrated.length===2}
     }
     const local=ticks.map(j=>fit.reduce((s,[o,v])=>s+((v[j]-o.value)/o.sigma)**2,0))
     check(local.every(Number.isFinite),'Unresolved residual')
@@ -177,10 +192,11 @@ function deposition({source,kind,instrument,specimen,base,layer,quantum_nm:h,
   // Suffix cost excludes the current observation. Reversal turns successors
   // into predecessors. A retained tick occurs on some complete path.
   let tail=ticks.map(k=>end===undefined||k===end?0:Infinity),j=cost.indexOf(best),holdout_chi2=0,held=0
+  const pad=rows.some(r=>r.paired)?1e-8*(frames.length+best+delta_chi2)/(1-1e-8):0
   const path=[]
   for(let i=rows.length-1;i>=0;i--) {
     const {time_s,observations}=frames[i],row=rows[i]
-    const allowed=ticks.filter(k=>row.cost[k]+tail[k]<=best+delta_chi2+1e-10*(1+best))
+    const allowed=ticks.filter(k=>row.cost[k]+tail[k]<=best+delta_chi2+pad+1e-10*(1+best))
     const readings=observations.map(o=>{
       const gate=row.windows.get(o)
       const predicted=gate?gate(row.prev[j],j):predict(stack(j),o),z=(predicted-o.value)/o.sigma
@@ -204,7 +220,7 @@ function deposition({source,kind,instrument,specimen,base,layer,quantum_nm:h,
   path.reverse()
   return {source,kind,instrument,specimen,...(variable?{rate_model}:{}),status:'grid_solution',path,chi2:best,
     holdout_chi2:held?holdout_chi2:null,final_stack:stack(path.at(-1).tick),
-    kernel_count:tables.size,quantum_nm:h,max_tick:M,delta_chi2}
+    ...(pad?{projection_pad_chi2:pad}:{}),kernel_count:tables.size,quantum_nm:h,max_tick:M,delta_chi2}
 }
 
 module.exports=q=>deposition(q)

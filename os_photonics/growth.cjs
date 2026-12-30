@@ -16,7 +16,7 @@ module.exports=function growth(q){
   const budget=stages.map(s=>{
     let samples=0,transitions=0
     for(const frame of s.frames)if(frame.observations.some(o=>o.split==="fit"&&o.window_s!==undefined))
-      transitions+=(s.max_tick+1)*(frame===s.frames[0]?1:s.max_tick+1)*(frame.observations.length+(s.rate_model==="tickwise"?s.max_tick:0))
+      transitions+=(s.max_tick+1)*(frame===s.frames[0]?1:s.max_tick+1)*(frame.observations.length+(s.rate_model==="tickwise"?s.max_tick*(frame.observations.filter(o=>o.window_s!==undefined).length===2?8:1):0))
     for(const frame of s.frames) for(const o of frame.observations){
       identify(o);samples+=o.samples.length
     }
@@ -52,7 +52,9 @@ module.exports=function growth(q){
     candidates=next
   }
   const best=candidates.reduce((a,b)=>a.chi2<=b.chi2?a:b)
-  const retained=candidates.filter(c=>c.chi2<=best.chi2+delta_chi2+1e-10*(1+best.chi2))
+  const paired=stages.filter(s=>s.rate_model==="tickwise").flatMap(s=>s.frames).filter(f=>f.observations.filter(o=>o.window_s!==undefined).length===2).length
+  const pad=paired?1e-8*(paired+best.chi2+delta_chi2)/(1-1e-8):0
+  const retained=candidates.filter(c=>c.chi2<=best.chi2+delta_chi2+pad+1e-10*(1+best.chi2))
   let stack=base
   const histories=best.ticks.map((tick,i)=>{
     const result=terminal(request(i,stack),tick)
@@ -67,6 +69,6 @@ module.exports=function growth(q){
       maximum_ticks:retained[values.indexOf(max)].ticks}
   })
   return {source,kind,instrument,specimen,status:"grid_solution",counts,chi2:best.chi2,
-    histories,best_ticks:best.ticks,final_stack:stack,predictions,
+    ...(pad?{projection_pad_chi2:pad}:{}),histories,best_ticks:best.ticks,final_stack:stack,predictions,
     retained:retained.map(({ticks,chi2})=>({ticks,chi2}))}
 }
