@@ -639,3 +639,50 @@ the transfer check distinct from spatial accuracy.
 都在 0.1% |C| 加 1e−23 米内。上表列热、力、联合误差满足 5% |C| 加
 1e−22 米的次数，末列为所有项目同时通过的频点数。余下场误差仍包含离散
 源项、热与力算子以及共振漂移。点交换准确不能保证空间精度。
+
+### Omitted orders / 未计算阶次
+
+For rectangular averages only, `tail=True` adds `tail_m` with absolute
+truncation estimates for heat, force and joint paths. It returns
+`tail_m=None` if a nonzero omitted strip may propagate. Increase orders
+before using this estimate. It excludes floating-point, model and
+input errors. For a differential path add the bounds of both probes.
+
+For the x strip n>N, let p,q be fractional pump and probe widths and
+u,v the corresponding y fractions. The absolute x coefficient product
+including normalization is at most 8/(π²pq n²) by the sine difference.
+The sum of absolute y products is at most 1/√(uv) by Cauchy-Schwarz
+and Parseval. Uniform coverage on either side in x kills the strip.
+Define t=πH/X, a₀=t(N+1) and β²=(μ−ρΩ²H²/a₀²)/M. Require β²>0.
+Then Re(a)≥tn and Re(b)≥βtn for all y orders. Bound the compliance
+by coth(βa₀)/(βtn). In the thermal integrand, upper bound each
+numerator hyperbolic function by the growing real exponential and
+lower bound the absolute cosh denominator by sinh of the real part.
+Integration gives an upper bound
+
+    4 / [(tn)² (1+β) (1−exp(−2a₀)) (1−exp(−2βa₀))].
+
+Sum n⁻³ and n⁻⁴ with their integral upper bounds starting at N+½
+by convexity. Include dimensional scales and add the y strip
+conservatively, counting the intersection twice.
+
+[Plan](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224619869).
+In the rectangular example environment run `python examples/guided_tail.py`.
+All differences to 384 fit the sum of estimates plus 1e−24 m.
+Requiring each estimate ≤1% of max(0,|computed path|−estimate) plus
+1e−22 m gives 0/6, 0/6, 4/6, 6/6, 6/6, 6/6, 6/6 simultaneous passes
+at 8,16,32,64,128,256,384 respectively. Insufficient bounds leave the
+corresponding truncation accuracy unresolved. The earlier finite
+differences remain unchanged.
+
+矩形平均可传 `tail=True`，返回 `tail_m` 中热、力与总光程的绝对截断估计。
+有非零遗漏区域可能传播时该字段为 None，须加阶。未包含舍入、模型与输入
+误差。差分探针的两份界相加。
+
+上式按 x 遗漏带估算。p、q 和 u、v 分别为泵浦与探针在两轴的宽度占比。
+用正弦差限制 x 系数乘积，用柯西不等式与帕塞瓦尔等式限制 y 绝对乘积
+总和。利用热和机械衰减下界限制深度积分，再按凸性从 N+½ 起积分估计
+级数尾项。加上交换两轴后的结果，交叠处重复计入。按上述脚本复算，
+七档三通道同时满足预算的频点数依次为 0、0、4、6、6、6、6（每档六例）。
+预算为光程模下界的 1% 加 1e−22 米。上界过大时精度未决，保留原两档
+差分记录。
