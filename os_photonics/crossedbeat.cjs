@@ -4,7 +4,7 @@ const {indexAt}=require("./materials.cjs")
 const integrate=require("./wavebeat.cjs")
 const tau=2*Math.PI
 const grid=(size,fn)=>Array.from({length:size},(_,y)=>Array.from({length:size},(_,x)=>fn(x,y)))
-module.exports=function crossedbeat({source,clock,device,lines,window_s,z_nm=0,depth_nm,rectangle_nm}){
+module.exports=function crossedbeat({source,clock,device,lines,window_s,z_nm=0,depth_nm,rectangle_nm,phase_span_rad}){
   const {period_nm:px,period_y_nm:py=px,incident_n:ni=1,substrate_n:ns=1,
     harmonics:H=1,layers,...rest}=device
   const size=2*H+1
@@ -37,14 +37,17 @@ module.exports=function crossedbeat({source,clock,device,lines,window_s,z_nm=0,d
     }
     data.push({all:reconstruct(true),radiative:reconstruct(false),watts:T*P})
   }
-  const base={source,clock,dx_nm:px/size,dy_nm:py/size,n:ns,z_nm,depth_nm,window_s}
+  const base={source,clock,phase_span_rad,dx_nm:px/size,dy_nm:py/size,n:ns,z_nm,depth_nm,window_s}
   const all=data.map(d=>d.all)
   const cell=integrate({...base,lines:all})
   const expected=(window_s[1]-window_s[0])*data.reduce((s,d)=>s+d.watts,0)
   const full=rectangle_nm===undefined?cell:integrate({...base,rectangle_nm,lines:all})
   const radiative=integrate({...base,rectangle_nm,lines:data.map(d=>d.radiative)})
   const error=cell.incoherent_upper_J-expected
-  return {source,cell_m2,harmonics:H,transmission_W:data.map(d=>d.watts),
+  const phase_error=lines.length===2?require("./beatphase.cjs")(
+    full.phase_scan.coefficients_J.map((x,i)=>x-radiative.phase_scan.coefficients_J[i]),
+    phase_span_rad):undefined
+  return {phase_error,source,cell_m2,harmonics:H,transmission_W:data.map(d=>d.watts),
     cell_incoherent_error_J:error,full,radiative,
     neglected_J:full.upper_forward_J-radiative.upper_forward_J}
 }

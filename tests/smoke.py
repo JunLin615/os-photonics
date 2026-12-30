@@ -1964,6 +1964,16 @@ def beat_controls():
     assert 8.39e-18<finer["full"]["upper_forward_J"]<8.42e-18
     assert finer["neglected_J"]>1.3e-18 and abs(far["neglected_J"])<2e-23
     assert abs(flat["full"]["lower_forward_J"]/film["transmitted_J"]-1)<1e-10
+    phase = near["phase_error"]
+    assert 1.39e-18<phase["worst_abs_J"]<1.40e-18
+    assert near["full"]["phase_scan"]["high"]["energy_J"]-near["radiative"]["phase_scan"]["low"]["energy_J"]>8e-18
+    def shifted(t):
+        return dict(grating,lines=[dict(row,phase_rad=i*t) for i,row in enumerate(grating["lines"])])
+    for w in [phase["low"],phase["high"]]:
+        v = run_case(shifted(w["phase_rad"]))["result"]
+        assert abs(v["neglected_J"]-w["energy_J"])<1e-29
+    limited = run_case(dict(grating,phase_span_rad=[0,.2]))["result"]["phase_error"]
+    assert limited["high"]["phase_rad"]==0 and limited["low"]["phase_rad"]==.2
     print("Crossed beat",near["neglected_J"],finer["neglected_J"],far["neglected_J"])
     print("Beat gate",r["lower_forward_J"],r["upper_forward_J"],r["closure_J"])
 beat_controls()

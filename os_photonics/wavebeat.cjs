@@ -8,7 +8,7 @@ const dot=(a,b)=>a.reduce(([x,y],u,i)=>{
   const [r,s]=corr(u,b[i])
   return [x+r,y+s]
 },[0,0])
-module.exports=function beat({source,clock,lines,n=1,dx_nm,dy_nm,z_nm=0,depth_nm,window_s,rectangle_nm:rect}){
+module.exports=function beat({source,clock,lines,n=1,dx_nm,dy_nm,z_nm=0,depth_nm,window_s,rectangle_nm:rect,phase_span_rad}){
   if(![source,clock].every(x=>typeof x==="string"&&x.trim())||!Array.isArray(lines)||
     lines.length<1||lines.length>64||!(Number.isFinite(depth_nm)&&depth_nm>0)||
     !Array.isArray(window_s)||window_s.length!==2||!window_s.every(Number.isFinite)||
@@ -32,6 +32,8 @@ module.exports=function beat({source,clock,lines,n=1,dx_nm,dy_nm,z_nm=0,depth_nm
   const face=(count,pitch,i)=>[0,-1,1].map(side=>
     waves.interval(count,pitch,rect.center[i],rect.size[i],side))
   const X=rect&&face(w,dx_nm,0),Y=rect&&face(h,dy_nm,1)
+  if(phase_span_rad!==undefined&&modes.length!==2)throw Error("Phase interval requires two colors")
+  let cosine=0,sine=0
   const side=[0,0,0,0]
   let lower=0,upper=0,before=0,after=0,scale=0,incoherent=0
   for(const a of modes)for(const b of modes){
@@ -74,12 +76,19 @@ module.exports=function beat({source,clock,lines,n=1,dx_nm,dy_nm,z_nm=0,depth_nm
       after+=real(stored,freq*end)
       scale+=dt*Math.hypot(...flux)+2*Math.hypot(...stored)
       if(a===b)incoherent+=output
+      else if(modes.length===2){
+        cosine+=output
+        const [x,y]=mul(flux,exit)
+        sine+=(a===modes[0]?1:-1)*gate*(x*Math.sin(mid)+y*Math.cos(mid))
+      }
     }
   }
   const side_outward_J=side.reduce((s,x)=>s+x,0)
   const closure=lower-upper-side_outward_J-(after-before)
   if(![closure,scale,incoherent].every(Number.isFinite))throw Error("Unresolved beat integral")
-  return {source,clock,window_s,area_m2:area,side_outward_J,
+  const phase_scan=modes.length===2?require("./beatphase.cjs")(
+    [incoherent,cosine,sine],phase_span_rad):undefined
+  return {phase_scan,source,clock,window_s,area_m2:area,side_outward_J,
     ...(rect?{walls_J:{xmin:side[0],xmax:side[1],ymin:side[2],ymax:side[3]}}:{}),lower_forward_J:lower,upper_forward_J:upper,
     incoherent_upper_J:incoherent,initial_J:before,final_J:after,closure_J:closure,
     absolute_scale_J:scale,diagnostics:modes.map(m=>m.diagnostics)}
