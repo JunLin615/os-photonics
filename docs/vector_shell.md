@@ -1,5 +1,7 @@
 # Angularly varying dielectric shell / 角向非均匀介质球壳
 
+[Single-winding Green function / 单绕数格林函数](winding_green.md)
+
 Use Python, NumPy and SciPy ≥1.15. From a matching checkout install with
 `python -m pip install --no-build-isolation .`. The Python solver has no
 Node dependency. The independent Mie checks use Node 18+.
