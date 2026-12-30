@@ -25,7 +25,7 @@ jobs:
           nproc
           free -h
           df -h .
-          for test in tests/*.cjs; do node "$test"; done
+          node tests/run-js.js tests/*.cjs
           python -m venv "$RUNNER_TEMP/env"
           source "$RUNNER_TEMP/env/bin/activate"
           python -m pip install .
