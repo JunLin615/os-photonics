@@ -1721,3 +1721,25 @@ assert max(abs(v) for v in coupled["balanced_e"])<.77
 assert all(abs(row["balanced_e"])<1e-9 for row in coupled["samples"])
 assert balanced_shift(clock_case,[[.9,1.,1]],**params)["reason"]=="time_coverage"
 print("Shared shutter e",first["balanced_e"],coupled["balanced_e"])
+
+from os_photonics.phaseclock import clock_candidates
+
+# A single rectangular window cannot distinguish shifts symmetric
+# around a fringe maximum. The second phase quadrature resolves them.
+timed = dict(clock_case,opd_nm=[[0]*4,[1266]*4],
+             exposure=dict(clock_case["exposure"],times_s=[0,2]))
+truth = .083
+def fringe(t):
+    return 1000*(math.sin(math.tau*(t+.125+truth))-math.sin(math.tau*(t+truth)))/math.tau
+frames = [dict(window_s=[t,t+.125],balanced_e=1.17*fringe(t)-23.,
+               error_e=.05,saturated=False) for t in [0,.25,.5,.75]]
+cal = dict(source="synthetic gain and read bias",offset_s=[0,1],
+           pieces=32,gain=[.5,2],bias_e=[-200,200])
+joint = clock_candidates(timed,frames,**cal)
+assert joint["status"]=="possible" and len(joint["candidates"])<=4
+assert any(a["offset_s"][0]<=truth<=a["offset_s"][1] and
+           a["gain"][0]<=1.17<=a["gain"][1] for a in joint["candidates"])
+bad = [frames[0],dict(frames[0],balanced_e=frames[0]["balanced_e"]+100.)]
+assert clock_candidates(timed,bad,**cal)["status"]=="inconsistent"
+assert clock_candidates(timed,[frames[0],dict(frames[1],saturated=True)],**cal)["status"]=="unresolved"
+print("Clock and gain",joint["candidates"])

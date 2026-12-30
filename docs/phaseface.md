@@ -268,3 +268,35 @@ the choice of intermediate samples.
 同一快门、同一时间插值下，先保留共有顶点更换力学解，再补回细网格的有符号光程差。
 另将粗面原样细分，核对读数变化接近零。节点相位残差绝对值的时空积分给出
 后一步的振幅变化上界。该分解依赖中间采样方式，两级网格仍不足以证明连续体收敛。
+
+For [the synthetic run](https://github.com/JunLin615/os-photonics/actions/runs/52642866331),
+the changes were −127.141 and +230.432 expected electrons. Reporting
+only the net +103.291 would hide the cancellation. The null remesh
+changed the count by less than 2e−12 electrons.
+
+### Inverting a common shutter offset / 共同钟差反演
+
+Use `os_photonics.phaseclock.clock_candidates(device, frames, offset_s,
+gain=[g0,g1], bias_e=[b0,b1], source=..., pieces=32)`. Supply the same
+device as balanced_shift. Give 2–8 records containing window_s, integrated
+balanced_e (plus minus negative port, in electrons), absolute error_e
+and saturated=false. The readings share one positive gain g and one
+additive readout bias b per frame. The bias in electrons is independent
+of exposure duration. Subtract duration-dependent dark current first.
+The optical history, rate and reference phase are assumed known.
+
+For each common time bin, let [L,H] bound a frame's ideal balanced count.
+A reading y ± e implies y−e−gH ≤ b ≤ y+e−gL. Compare every lower line
+to every upper line, including bias limits. Intersect the resulting gain
+intervals with the prior. Pad each pair by 1e−12 times the largest
+contributing count magnitude or one electron as a numerical precaution.
+This is ordinary floating point. The output retains disjoint bins and
+their gain intervals. A surviving bin can contain incompatible sub-frame
+shifts. Recheck candidates with finer bins or an independent shutter.
+An empty set contradicts the supplied assumptions. It cannot diagnose
+which assumption failed.
+
+用 tests/smoke.py 中的解析匀速相位对照复算。四个快门相隔四分之一周期，
+每窗积分八分之一周期。真实合成偏移 83 ms，增益 1.17，每次读出偏置 −23 个电子。
+所有快门共用增益和偏置。输出为可能区间，未得出唯一时标。缺少时间覆盖、
+采样间运动未知或饱和状态不明时保留未决。
