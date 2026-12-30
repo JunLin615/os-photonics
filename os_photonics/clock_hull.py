@@ -1,0 +1,35 @@
+"""Enclose the full image of a clock expansion, including finite exposure ratios."""
+from math import comb
+import numpy as np
+
+
+def ranges(*, model, offsets, panels=1, padding_K=0.):
+    """Return gate and receiver minima/maxima outer bounds in kelvin.
+
+    Convert numerator and denominator to the same Bernstein degree.
+    The positive denominator makes each ratio a convex combination
+    of coefficient ratios. The input error already bounds the quotient.
+    """
+    a, b = map(float, offsets)
+    if (not -model["radius"] <= a <= b <= model["radius"] or type(panels) is not int
+            or panels < 1 or not 0 <= padding_K < np.inf):
+        raise ValueError("invalid offset range, panels or padding")
+    c = model["coeff"]
+    n = c.shape[-1]-1
+    edges = np.linspace(a, b, panels+1)
+    left, span = edges[:-1], np.diff(edges)
+    bern = np.array([[comb(i, j)/comb(n, j) for j in range(n+1)] for i in range(n+1)])
+    powers = np.zeros((panels, n+1, n+1))
+    for j in range(n+1):
+        for k in range(j, n+1):
+            powers[:, j, k] = comb(k, j)*left**(k-j)*span**j
+    numerator = np.einsum("pij,abj->abpi", bern@powers, c)
+    ratios = 1+left[:, None]+span[:, None]*np.linspace(0., 1., n+1)
+    numerator[model["divided"]] /= ratios
+    err = model["error_K"]+padding_K
+    lower = numerator.min(axis=(-1, -2))-err
+    upper = numerator.max(axis=(-1, -2))+err
+    if not np.isfinite([lower, upper]).all():
+        raise ArithmeticError("unresolved clock range")
+    return dict(lower_K=lower, upper_K=upper, center_K=lower/2+upper/2,
+                radius_K=upper/2-lower/2)
