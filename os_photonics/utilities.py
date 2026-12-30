@@ -31,6 +31,7 @@ def _records():
                      observations=[[0,8.5,.001],[1,7.5,.001]]),
                 dict(quantity="other_W", values=[5,6,5,4], errors=[.001]*4,
                      observations=[[0,5.25,.001],[1,5.75,.001]])])),
+        "jones_table": ("solve","jones_table",_axial_example()),
         "jones_steps": ("solve","jones_interval",dict(
             source="synthetic mirror-symmetric transfer", depth=24, channels=[
                 dict(quantity="torque_Nm", values=[10,11,10,9], errors=[.1]*4,
@@ -253,6 +254,7 @@ def guide(name=None):
                         requires_node=key in ("graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
     catalog["line_segments"]["requires_python_packages"] = ["python-flint"]
     catalog["line_report"]["requires_python_packages"] = ["python-flint"]
+    catalog["jones_table"]["requires_python_packages"] = ["numpy"]
     catalog["clock_report"]["requires_python_packages"] = ["numpy"]
     catalog["cooling_points"]["requires_python_packages"] = ["numpy"]
     catalog["cooling_receiver"]["requires_python_packages"] = ["numpy"]
@@ -417,3 +419,17 @@ def _reference_example():
                 right=frame([[473614379765, 46399532911], [270444684748, 233939973051], [50266772659, 437181870576], [253433901029, 249640709695]]),
                 slope=[-.25,.25],phase_rad=[-.1,.1],uniform_pilot=True,linear_profile=True,
                 stationary=True,independent_poisson=True,shared_reference=True)
+
+def _axial_example():
+    from .jones_table import CONVENTION
+    def diagonal(values):
+        return [[[value if i == j else 0, 0] for j in range(4)] for i, value in enumerate(values)]
+
+    forms = dict(axial_N=diagonal([1e-19]*2+[-1e-19]*2), torque_Nm=diagonal([0]*4),
+                 net_W=diagonal([1e-11]*4), other_W=diagonal([1e-18]*4))
+    table = dict(schema="axial-jones-1", convention=CONVENTION, source="synthetic diagonal response",
+                 radius_nm=150, wavelength_nm=532, squared_norm=2, irradiance_W_m2=1000,
+                 forms=forms, budget_source="illustrative exact matrices",
+                 operator_error=dict.fromkeys(forms, 0))
+    return dict(table=table, forward_fraction=[.49,.51], fraction_tolerance=1e-12,
+                tolerance=dict(axial_N=1e-28, torque_Nm=1e-33, net_W=1e-18, other_W=1e-20))

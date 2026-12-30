@@ -3,6 +3,8 @@ import numpy as np
 
 
 def _maximize(a, p):
+    if not a.any():
+        return 0., np.array([np.sqrt(p), 0, np.sqrt(1-p), 0], complex)
     if p in (0, 1):
         single = np.zeros(4, complex)
         arm = slice(0, 2) if p == 1 else slice(2, 4)
