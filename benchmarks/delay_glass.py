@@ -7,7 +7,7 @@ from os_photonics import session
 from os_photonics.delay_alias import solve
 
 
-def study():
+def readings():
     center = 193*10**12
     travel = F(75,100000)/299792458
     with session() as run:
@@ -22,13 +22,18 @@ def study():
             phases = [d["result"]["t_phase_rad"]/tau for d in data]
             for held in (False, True):
                 ix = [j for j,s in enumerate(offsets) if held or s!=37]
-                out = solve(frequency_Hz=[freq[j] for j in ix],phase_turns=[phases[j] for j in ix],
-                            radius_turns=[1e-5]*len(ix),delay_s=[0,1e-11],budget=1000)
-                intervals = [list(map(F,b["delay_s"])) for b in out["branches"]]
-                if index == 1.5:
-                    assert any(lo<=travel<=hi for lo,hi in intervals)
-                yield dict(index=index, spacing_GHz=spacing, held=held, airy_s=delay,
-                           covers=any(lo<=delay<=hi for lo,hi in intervals),**out)
+                yield dict(index=index, spacing_GHz=spacing, held=held, airy_s=delay), dict(
+                    frequency_Hz=[freq[j] for j in ix], phase_turns=[phases[j] for j in ix],
+                    radius_turns=[1e-5]*len(ix), delay_s=[0,1e-11],budget=1000)
+
+
+def study():
+    for meta, data in readings():
+        out = solve(**data)
+        intervals = [list(map(F,b["delay_s"])) for b in out["branches"]]
+        if meta["index"] == 1.5:
+            assert any(lo<=F(75,100000)/299792458<=hi for lo,hi in intervals)
+        yield dict(**meta,covers=any(lo<=meta["airy_s"]<=hi for lo,hi in intervals),**out)
 
 
 if __name__ == "__main__":
