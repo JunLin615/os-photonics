@@ -164,6 +164,40 @@ def diffract(*, source, layers, substrate_n, thickness_nm, wavelength_nm,
                 cells=cells,padding=padding,returns=returns)
 
 
+def heat_grid(result, *, incident_W, cells):
+    """Conservative x overlap from uniform optical cells to a second grid."""
+    if (type(incident_W) not in (int,float) or not isfinite(incident_W) or incident_W<=0
+            or type(cells)!=int or not 1<=cells<=1024):
+        raise ValueError("supply positive incident watts and 1–1024 thermal cells")
+    data = result["spatial"]
+    a,b = data["edge_nm"]
+    rows = data["cell_layer_fractions"]
+    n = len(rows)
+    if min(min(r) for r in rows)<0 or abs(sum(map(sum,rows))-result["A"])>1e-10:
+        raise ValueError("need nonnegative cell fractions consistent with total absorption")
+    if cells*len(rows[0])>65536:
+        raise ValueError("reduce heat grid or layers")
+    watts = [[0.]*len(rows[0]) for _ in range(cells)]
+    # Integer coordinates on n*cells elementary segments avoid edge slivers.
+    for i,row in enumerate(rows):
+        left,right = i*cells,(i+1)*cells
+        for j in range(left//n,(right-1)//n+1):
+            length = min(right,(j+1)*n)-max(left,j*n)
+            for k,f in enumerate(row):
+                watts[j][k] += incident_W*f*(length/cells)
+    h = (b-a)*1e-9/cells
+    power = [sum(r) for r in watts]
+    total = sum(power)
+    x0 = a*1e-9
+    before = incident_W*sum(data["first_moment_nm"])*1e-9
+    after = sum(p*(x0+(i+.5)*h) for i,p in enumerate(power))
+    return dict(source=result["source"],origin_m=x0,spacing_m=h,
+                cell_layer_W=watts,cell_W=power,total_W=total,
+                balance_error_W=total-incident_W*result["A"],
+                moment_change_W_m=after-before,
+                moment_allowance_W_m=total*(h+(b-a)*1e-9/n)/2)
+
+
 def receive(*, plate, rays, target_nm, detector_source, run=solve):
     """Full rear collection, incoherent rays, one common grid and plate."""
     if (not isinstance(detector_source,str) or not detector_source.strip() or

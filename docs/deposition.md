@@ -973,3 +973,24 @@ transparent. No y diffraction or thermalization model is included.
 宽光束正入射时，用把整块玻璃并入膜系的独立场积分核对每层吸收。
 斜入射另验截边损失、迭代误差及能量收支。每格返回场和入射场相干，
 不能把二者的单侧吸收直接相加。侧逸能量不能当作薄膜吸热。
+
+### Unequal grids / 非匹配热网格
+
+`os_photonics.strip_diffraction.heat_grid(result,incident_W=0.001,cells=13)`
+uses the same physical endpoints on both uniform grids. Split each
+layer's optical cell power by overlap length. This assumes uniform
+absorption within each optical cell. The output cell_W and cell_layer_W
+are integrated watts. Divide by each receiving volume for W/m³.
+The change in signed first moment is reported in W m. Relative to a
+distribution anywhere within each original cell, the mapping allowance
+is total watts times half the sum of both cell widths. This excludes
+optical field discretization, iteration, and depth collapse errors.
+
+Run the pinned two-package strip_transfer.py example above. Compare
+64 and 128 optical cells with 13 and 31 thermal cells at 1 mW.
+The arithmetic two-to-three split separately tests layer order and
+moment sign. The conduction check uses the same one-dimensional fixture.
+
+两个网格同向且共享端点。逐层按重叠长度分配功率，不能直接插值每格
+瓦数。末端温升误差由相对热沉的一阶功率矩变化除以导热率与截面积
+之积得到。热源只含吸收，假定全部局域转热。该界不包含光学离散误差。

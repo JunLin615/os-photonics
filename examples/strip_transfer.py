@@ -113,3 +113,41 @@ with session() as run:
     trial = project_heat(control,weights=[1],source="synthetic interior corners",
                          monitor=[dict(meter,range=[.26,.27]),dict(reflected,range=[.17,.18])])
     assert max(abs(v-w) for v,w in zip(trial["conditioned"]["range"],[.193,.198]))<1e-12
+
+    from os_photonics.strip_diffraction import diffract, heat_grid
+
+    # Unequal grids. A unit-width interval in thirds gets 2/3 and
+    # 1/3 of the first half-cell, including its layer identity.
+    control = dict(source="split",A=.75,spatial=dict(edge_nm=[-3,3],
+                   cell_layer_fractions=[[.5,0.],[0.,.25]],first_moment_nm=[-.75,.375]))
+    split = heat_grid(control,incident_W=6.,cells=3)
+    assert split["cell_layer_W"]==[[2.,0.],[1.,.5],[0.,1.]]
+    assert abs(split["moment_change_W_m"]-.25e-9)<1e-20
+
+    plate = dict(source="synthetic diffractive strip",layer_absorption=True,
+                 layers=[dict(n=[2.05,.09],thickness_nm=96.),dict(n=[1.45,.05],thickness_nm=185.)],
+                 substrate_n=1.52,wavelength_nm=532.,angle_deg=45.,polarization="s",
+                 edge_nm=[-500000,500000],center_nm=220000.,waist_nm=240000.,
+                 slope_per_mm=.01,thickness_nm=250000.,returns=12)
+    for count in (64,128):
+        field = diffract(**plate,run=run,cells=count)
+        assert abs(field["balance_error"])<1e-9 and field["mask_loss"]>.01
+        for n in (13,31):
+            transfer = heat_grid(field,incident_W=.001,cells=n)
+            power = transfer["cell_W"]
+            h = transfer["spacing_m"]
+            area = .001*250e-6
+            grid = dict(frame="bench",origin_m=[transfer["origin_m"],0.,0.],
+                        shape=[n,1,1],spacing_m=[h,.001,250e-6],k_W_mK=1.,
+                        faces={"x-":{"temperature_K":300.}},
+                        generation_W_m3=[v/(area*h) for v in power])
+            thermal = solve(dict(kind="thermal",grid=grid))
+            rise = thermal["temperature_K"][-1]-300.
+            exact = sum(v*(i+.5)*h for i,v in enumerate(power))/area
+            assert abs(transfer["balance_error_W"])<1e-15
+            assert abs(sum(thermal["environment_W"])-transfer["total_W"])<1e-9
+            assert abs(rise-exact)<1e-8
+            delta = transfer["moment_change_W_m"]
+            assert abs(delta)<=transfer["moment_allowance_W_m"]
+            print("Diffractive heat",count,n,transfer["total_W"],rise,delta/area,
+                  transfer["moment_allowance_W_m"]/area)
