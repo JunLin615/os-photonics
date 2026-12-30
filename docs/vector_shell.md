@@ -313,3 +313,48 @@ on untested modes follows. Record the input, output and installation commit.
 参数并按功率重新选择误差预算。缺少依赖时返回 unsupported，未达标或
 数值求解失败时返回 unresolved。within_limits 只表示两档变化量与通量差
 均在输入的绝对限值内，不提供严格尾界。请保留输入、输出和版本。
+
+## Interior probes / 任意内场采样
+
+Supply probes_nm as an N×3 array relative to the sphere centre. The
+electric result is the N×3 complex Cartesian field in incident amplitude
+units. The shell_index callback must evaluate arbitrary arrays of
+normalized points, including batches shaped (1,N,3). The core side is
+used at R/2, and the interior limit at R. Outside points are rejected.
+At a discontinuous internal interface interpret the normal electric
+component on the stated side.
+
+The core uses the regular radial expansion with the l=1 limit at the
+origin. In the shell, interpolate the collocation polynomial for tangential
+fields at each radius, then recover normal displacement by the radial
+curl equation. Divide by the actual local permittivity. At the poles use
+the limiting angular derivative for the azimuthal component. These are
+point values. Averaging a cell near an interface requires separate volume
+integration.
+
+Run `python -I tests/shell_probe.py` and
+`OPENBLAS_NUM_THREADS=1 python benchmarks/shell_probe.py`.
+[Fixed protocol](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8225165162).
+The radial test includes both spins, the origin, axes, interface and
+outer surface. The maximum absolute field difference from a separate
+radial solution was below 4.6e−14. The benchmark compares both angular
+materials at actual voxel sites. Field errors use volume-weighted L2,
+loss errors use volume-weighted L1 of the local density difference.
+The sampled increment goes from the continuous target to the projection
+of reference fields onto discrete sites. The voxel increment then changes
+only the fields at these sites. For matched radiation this replacement
+is performed in both the perturbed and uniform states.
+
+Reference field changes were below 9.58e−7 relative. All 24 cases met
+both 0.5% local budgets. Field errors ranged from 0.286 to 0.471% and
+loss errors from 0.160 to 0.376% rounded. Both absolute projections had
+0/24 joint passes. Matched reference samples passed 9/12 for j=1 and
+6/12 for j=3. Substituting solved fields reduced those counts to 7 and
+4. On j=3, matched sampling and field changes reached 7.56e−32 and
+8.32e−32 N m in magnitude. Opposing errors can dominate the residual.
+
+用 probes_nm 输入球心相对坐标获得复电场 electric。半径一半处取内核侧，
+球面取内部极限，轴上和原点使用解析极限。格点采样不能替代体积平均。
+两类角扰动共 24 例的内场及局部吸收相对误差均低于 0.5%，但直接通量
+联合通过 0/24。均匀背景差分后一次和三次扰动的连续参考采样分别通过
+9/12、6/12，替换为体素内场后降为 7/12、4/12。

@@ -8,6 +8,7 @@ from math import pi
 import numpy as np
 from numpy.polynomial.legendre import leggauss, legvander, legint, legval
 from .shell_beams import incident as plane_fields
+from scipy.interpolate import BarycentricInterpolator
 from scipy.special import sph_harm_y, spherical_jn, spherical_yn
 
 
@@ -71,7 +72,7 @@ def _propagator(degree, t, Q, end, inner, outer, n):
 
 def solve(*, wavelength_nm, radius_nm, core, shell_index, counter=None, spin=None, waves=None,
           irradiance_W_m2, order, radial, polar, azimuth, tolerance=1e-12,
-          max_iterations=30, samples=False):
+          max_iterations=30, samples=False, probes_nm=None):
     """Solve a scalar-index shell under a common circular Jones pair.
 
     shell_index receives (radial, polar*azimuth, 3) coordinates divided by
@@ -230,6 +231,9 @@ def solve(*, wavelength_nm, radius_nm, core, shell_index, counter=None, spin=Non
                                  counter=counter, spin=spin, irradiance_W_m2=irradiance_W_m2,
                                  waves=None if waves is None else tuple(np.copy(v) for v in waves),
                                  U_nm=a, V_nm=b))
+    if probes_nm is not None:
+        result["electric"] = _probe(probes_nm, k, inner, outer, core, shell_index,
+                                    l, m, root, e, h, t, state)
     if samples:
         # Regular core coefficients, then concatenate core and shell in
         # increasing radius. The stored solver fields include a factor t.
@@ -296,3 +300,69 @@ def surface_stress(*, radiation, surface_nm, polar, azimuth):
     if not np.isfinite(force).all() or not np.isfinite(torque).all():
         raise ArithmeticError("nonfinite stress")
     return dict(force_N=force, torque_vector_Nm=torque)
+
+
+def _probe(points, k, inner, outer, core, shell_index, l, m, root, e, h, t, state):
+    """Evaluate regular core waves or collocated shell polynomial at probe points."""
+    points = np.asarray(points, float)
+    if (points.ndim != 2 or not len(points) or points.shape[1] != 3
+            or not np.isfinite(points).all()):
+        raise ValueError("expected finite Cartesian interior probes")
+    q = np.linalg.norm(points, axis=1)*k
+    if np.any(q > outer*(1+1e-14)):
+        raise ValueError("probe outside sphere")
+    # N Gauss derivatives give a degree-N state polynomial. Include the
+    # initial state at the core boundary to fix the integration constant.
+    nodes = np.r_[inner, t]
+    gaps = nodes[:, None]-nodes[None, :]
+    weights = 1/np.prod(gaps+np.eye(len(nodes)), axis=1)
+    interpolate = BarycentricInterpolator(nodes, np.concatenate([state[-2:-1], state[:-2]]),
+                                         axis=0, wi=weights)
+    result = np.empty_like(points, complex)
+    for start in range(0, len(q), 512):
+        sl = slice(start, start+512)
+        x, y, z = points[sl].T
+        radius = q[sl]
+        phi = np.arctan2(y, x)
+        theta = np.arctan2(np.hypot(x, y), z)
+        theta[radius == 0] = 0
+        Y, grad = sph_harm_y(l, m, theta[:, None], phi[:, None], diff_n=1)
+        s, c = np.sin(theta), np.cos(theta)
+        meridian = grad[..., 0]/root
+        pole = (x == 0) & (y == 0)
+        s[pole] = 0
+        az = grad[..., 1]/(root*np.where(pole, 1., s)[:, None])
+        # At a pole only |m|=1 contributes. Take the theta derivative
+        # of numerator and denominator of i m Y / sin(theta).
+        az[pole] = 1j*m*meridian[pole]/c[pole, None]
+        er, eu, ev = (np.empty(len(x), complex) for _ in range(3))
+        inside = radius <= inner*(1+1e-14)
+        for mask in (inside, ~inside):
+            if not mask.any():
+                continue
+            tau = radius[mask, None]
+            if mask is inside:
+                f, df = _regular(l, tau, core)
+                ratio = np.divide(f, tau*tau, out=np.zeros_like(f), where=tau != 0)
+                tangent = np.divide(df, tau, out=np.zeros_like(df), where=tau != 0)
+                ratio[tau[:, 0] == 0] = np.where(l == 1, core/3, 0)
+                tangent[tau[:, 0] == 0] = np.where(l == 1, 2*core/3, 0)
+                a, b = -1j*tangent*h/core**2, ratio*tau*e
+                d = -1j*root*ratio*h/core**2
+            else:
+                n = np.asarray(shell_index(points[sl][mask][None, :, :]*k/outer), complex)
+                if (n.shape != (1, len(tau)) or not np.isfinite(n).all()
+                        or np.any(n.real <= 0) or np.any(n.imag < 0)):
+                    raise ValueError("expected passive index at probes")
+                U, V, _, H = interpolate(tau[:, 0]).transpose(1, 0, 2)
+                a, b = U/tau, V/tau
+                d = -1j*root*H/(n.T*tau)**2
+            er[mask] = np.sum(d*Y[mask], axis=1)
+            eu[mask] = np.sum(a*meridian[mask]-b*az[mask], axis=1)
+            ev[mask] = np.sum(a*az[mask]+b*meridian[mask], axis=1)
+        horizontal = s*er+c*eu
+        result[sl] = np.column_stack([horizontal*np.cos(phi)-ev*np.sin(phi),
+                                      horizontal*np.sin(phi)+ev*np.cos(phi), c*er-s*eu])
+    if not np.isfinite(result).all():
+        raise ArithmeticError("nonfinite electric probes")
+    return result
