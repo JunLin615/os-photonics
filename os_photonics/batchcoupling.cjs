@@ -19,11 +19,30 @@ function pickup(m,p,Q,range){
     throw Error('Uncertain pickup and leakage require exactly two spots')
   const [a,b]=m.response.map(pair),[c,d]=out.map(pair)
   let lo=Math.max(0,Q-p[1]),hi=Math.min(Q,p[0])
+  function form([r,s,u,v],k){
+    return [r[k]-s[k]-u[k]+v[k],s[k]*Q+u[k]*p[0]+v[k]*(p[1]-Q)]
+  }
+  let reference
+  if(m.ratio){
+    const {numerator_e:N,denominator_e:D,response:r,background_response:bg}=m.ratio
+    const counts=x=>Array.isArray(x)&&x.length===2&&x.every(n=>Number.isFinite(n)&&n>=0&&n<=1e16)&&x[0]<=x[1]
+    if(range||!counts(N)||!counts(D)||D[0]<=0||![r,bg].every(x=>Array.isArray(x)&&x.length===2))
+      throw Error('Use only simultaneous positive-reference counts with both response pairs')
+    range=[N[0]/D[1],N[1]/D[0]]
+    if(!range.every(Number.isFinite)||range[1]>1e10)throw Error('Unresolved ratio')
+    reference=[...r,...bg].map(pair)
+    const [s,v]=form(reference,0)
+    if(Math.min(s*lo+v,s*hi+v)<1e-10)throw Error('Potentially dark reference')
+  }
   for(const k of [0,1]){
-    const slope=a[k]-b[k]-c[k]+d[k]
-    const intercept=b[k]*Q+c[k]*p[0]+d[k]*(p[1]-Q)
+    let [slope,intercept]=form([a,b,c,d],k)
+    if(reference){
+      const [s,v]=form(reference,1-k),y=range[1-k],scale=Math.max(1,y)
+      slope=(slope-y*s)/scale
+      intercept=(intercept-y*v)/scale
+    }
     const sign=k?-1:1
-    const bound=sign*(range[1-k]-intercept)+1e-13
+    const bound=sign*((reference?0:range[1-k])-intercept)+1e-13
     if(sign*slope>0)hi=Math.min(hi,bound/(sign*slope))
     else if(sign*slope<0)lo=Math.max(lo,bound/(sign*slope))
     else if(bound<0)return null
@@ -44,11 +63,12 @@ module.exports=function couple(spec,rows,total,coefficients) {
        typeof m.source!=='string'||!m.source.trim()||
        !Number.isFinite(m.wavelength_nm)||m.wavelength_nm<=0||
        !rows.some(r=>r.wavelength_nm===m.wavelength_nm)||
-       !Array.isArray(m.range_W)||m.range_W.length!==2||
-       !m.range_W.every(x=>Number.isFinite(x)&&x>=0&&x<=P)||m.range_W[0]>m.range_W[1])
+       (m.ratio===undefined&&(!Array.isArray(m.range_W)||m.range_W.length!==2||
+       !m.range_W.every(x=>Number.isFinite(x)&&x>=0&&x<=P)||m.range_W[0]>m.range_W[1]))||
+       (m.ratio!==undefined&&(!m.ratio||m.range_W!==undefined)))
       throw Error('Require a calibrated simultaneous unsaturated wavelength monitor')
-    let range=m.range_W.map(x=>x/P),weights=m.response
-    if(m.background_response!==undefined||!weights.every(valid)){
+    let range=m.range_W?.map(x=>x/P),weights=m.response
+    if(m.ratio||m.background_response!==undefined||!weights.every(valid)){
       const Q=rows.reduce((s,r,j)=>s+(r.wavelength_nm===m.wavelength_nm?q[j]:0),0)
       range=pickup(m,p,Q,range)
       if(!range)return {status:'incompatible',source,quantity,power_W:P}
