@@ -55,6 +55,7 @@ from copy import deepcopy
 with ctx.workprec(192):
     nominal = deepcopy(q)
     nominal["common_phase_deg"] = ".01"
+    nominal["common_amplitude_error"] = 0
     lam = arb(q["multiplier_N"])
     raw = calc(nominal, lam, [4], False)[0][1].real
     assert abs(raw) > arb("1e-30")
@@ -65,3 +66,14 @@ with ctx.workprec(192):
     nominal["common_phase_deg"] = 0
     base = upper(**nominal)
     assert point["terms_N"]["linear"].overlaps(base["terms_N"]["linear"]+abs(raw))
+
+# Intensity imbalance has a linear contribution even at quadrature.
+with ctx.workprec(192):
+    q["common_phase_deg"] = 0
+    q["common_amplitude_error"] = ".0001"
+    response = calc(q, arb(0), [5], False)[0]
+    forward = dict(q, counter=[0, 0])
+    single = calc(forward, arb(0), [], False)[0]
+    width = arb(".0001")
+    assert response[1].real.overlaps(width*(response[0].real-2*single[0].real))
+    assert response[2].real.overlaps(-width**2*single[0].real)
