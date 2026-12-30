@@ -2359,3 +2359,45 @@ exactly. All 13 discrete perturbed cases agree with the classification.
 有界。对整个偏移区间验证极值响应在折点与分点间可以饱和，再对严格
 单调的上界求零点。向左、向右临界距离略有不同。超过相应距离但仍在
 研究范围内时，两种符号均可实现。未证明真实高数值孔径仪器的容差。
+
+### Whole-core exact ramp limits / 带内全部斜窗的极值
+
+Run `python -I tests/ramp_partition.py` and
+`python -I benchmarks/pupil_partition.py` for
+[registration R](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233884005).
+The input is the installed synthetic two-state calibration model from
+pupil_channel_pair_example.json. Its 690 nm tail stays balanced.
+Use ramp_partition.integrate once per state with increasing edges,
+exact falling and rising means per cell, and piecewise affine source
+values density at knots. No window may contain more than one knot
+in its interior. The one-knot extremizers apply independently in
+each cell, so the summed limits are attained simultaneously. The
+benchmark replays every mean and weighted integral by rational
+midpoint integration on common subintervals.
+
+| Cells | Minimum contrast shift, ppm | Maximum, ppm | Apparent residual at minimum, µW |
+|---|---|---|---|
+| 8 | −5264.26 | 6151.63 | −428.46 to −423.91 |
+| 16 | −1272.82 | 1577.94 | −95.61 to −91.06 |
+| 32 | −324.08 | 389.59 | −16.49 to −11.94 |
+| 64 | −80.31 | 98.02 | 3.84 to 8.38 |
+| 128 | −20.17 | 24.43 | 8.85 to 13.40 |
+| 12 and 24 held | 0 | 0 | 10.53 to 15.08 |
+| 20 held | −832.40 | 994.77 | −58.88 to −54.33 |
+| 40 held | −205.21 | 251.24 | −6.58 to −2.03 |
+
+The last column applies the nominal decoder to an unmodeled analyzer
+change, including the original residual allowance. The synthetic
+optical residual stays positive near 12.81 µW. Five partitions admit
+a strictly wrong inferred sign even at exact ramp means. Placing
+both knots on cell boundaries removes this ambiguity for the given
+source. Any finite set of point values can be restored on isolated
+points without changing the integrals. These measurable ±1 responses
+have no prescribed continuity, curvature or peak deviation. The
+result does not establish physical realizability or count precision.
+
+两态全带逐格计算精确均值约束下的联合极值。8、16、32 及留出的
+20、40 格均可让误用标称分析器的推断反号，实际合成光学残差仍正。
+12 和 24 格的边界包含两个源谱折点，故加权偏移严格为零。有限个
+孤立点值可另行赋值。未要求连续、光滑或峰值偏差上限，也未包含
+计数误差。这些反例不能替代实际分析器的可实现性检验。
