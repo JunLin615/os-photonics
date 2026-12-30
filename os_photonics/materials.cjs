@@ -67,6 +67,14 @@ function temperature(spec,w) {
   return {index:index(n),thermal_sample};
 }
 
+function lorentzTerm(term,w) {
+  check(Array.isArray(term) && term.length===3 && term.every(x=>Number.isFinite(x)&&x>0),
+    "Lorentz needs positive [strength,resonance_nm,gamma_over_omega0]");
+  const [f,w0,g] = term;
+  const ratio = w0/w, a = 1-ratio*ratio, b = g*ratio;
+  return [f*a/(a*a+b*b),f*b/(a*a+b*b)];
+}
+
 function analytic(spec,w) {
   const {model,source,valid_nm,terms,epsilon_inf=1} = spec;
   check(typeof source==="string" && source.trim() && !spec.samples &&
@@ -86,12 +94,10 @@ function analytic(spec,w) {
       real += B*w*w/denom;
       derivative -= 2*B*w*C/(denom*denom);
     } else {
-      check(model==="lorentz" && term.length===3 && term.every(x=>x>0),
-        "Lorentz needs positive [strength,resonance_nm,gamma_over_omega0]");
-      const [f,w0,g] = term;
-      const ratio = w0/w, a = 1-ratio*ratio, b = g*ratio;
-      real += f*a/(a*a+b*b);
-      imag += f*b/(a*a+b*b);
+      check(model==="lorentz","unrecognized material model");
+      const [re,im] = lorentzTerm(term,w);
+      real += re;
+      imag += im;
     }
   }
   const h = Math.hypot(real,imag);
@@ -115,6 +121,7 @@ module.exports = function materials({material:spec,wavelengths_nm}) {
 };
 module.exports.prepareStack = prepareStack;
 module.exports.indexAt = material;
+module.exports.lorentzTerm = lorentzTerm;
 module.exports.analytic = analytic;
 
 module.exports.label = function label({material_id,material}) {

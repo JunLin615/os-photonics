@@ -107,3 +107,30 @@ for (const [j,polarization] of ['p','s'].entries()) {
   near(tunnelling.T[j]/exact.T,1);
   near(tunnelling.t[j][j].map(v=>v/Math.sqrt(exact.T)),exact.t.map(v=>v/Math.sqrt(exact.T)));
 }
+
+// An isolated oscillator along one axis reduces to a uniaxial film.
+{
+  const terms=[{axis:[1,2,3],term:[.06,560,.14]}]
+  const spec={source:'synthetic',epsilon_inf:2.25,valid_nm:[480,700],terms}
+  const evaluate=(w,L)=>solve({...base,wavelength_nm:w,
+    layers:[{oriented_lorentz:L,thickness_nm:180}]})
+  for(const w of [480,560,700]) {
+    const scalar={source:spec.source,model:'lorentz',epsilon_inf:2.25,
+      valid_nm:spec.valid_nm,terms:[terms[0].term]}
+    const ref=solve({...base,wavelength_nm:w,layers:[{axis:terms[0].axis,n_o:1.5,
+      n_e:scalar,thickness_nm:180}]})
+    const single=evaluate(w,spec)
+    const split=evaluate(w,{...spec,terms:[1,-1].map(sign=>({
+      axis:[sign,2*sign,3*sign],term:[.03,560,.14]}))})
+    for(const key of ['r','t','A']) {
+      near(single[key],ref[key])
+      near(split[key],ref[key])
+    }
+  }
+  for(const [w,L] of [[479,spec],[600,{...spec,source:''}],
+      [600,{...spec,terms:[{axis:[1,0,0],term:[.02,560,-.1]}]}]]) {
+    let failed=false
+    try{evaluate(w,L)}catch{failed=true}
+    if(!failed)throw Error('Invalid oriented oscillator')
+  }
+}

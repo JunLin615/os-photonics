@@ -38,8 +38,33 @@ function epsilon(n) {
   return times(z,z);
 }
 
-function tensor({axis,n_o,n_e,principal_axes:A,principal_n:N,bias_axis:b,n_plus,n_minus,n_parallel},w) {
+// A passive reciprocal susceptibility sum. The real and imaginary
+// parts need not have a common principal frame.
+function resonances(spec,w) {
+  const {source,valid_nm:range,epsilon_inf:bg,terms}=spec
+  if(!(typeof source==='string'&&source.trim()&&positive(bg)&&
+       Array.isArray(range)&&range.length===2&&range.every(positive)&&
+       range[0]<range[1]&&range[0]<=w&&w<=range[1]&&
+       Array.isArray(terms)&&terms.length&&terms.length<=32))
+    throw Error('Expected sourced oriented resonances within valid_nm')
+  return terms.map(({axis,term})=>{
+    if(!(Array.isArray(axis)&&axis.length===3&&axis.every(Number.isFinite)&&positive(Math.hypot(...axis))))
+      throw Error('Expected a real oscillator axis')
+    const chi=require('./materials.cjs').lorentzTerm(term,w)
+    if(!chi.every(Number.isFinite)||!positive(chi[1]))throw Error('Unresolved resonance')
+    return {a:axis.map(v=>v/Math.hypot(...axis)),chi}
+  })
+}
+
+function tensor({oriented_lorentz:L,axis,n_o,n_e,principal_axes:A,principal_n:N,bias_axis:b,n_plus,n_minus,n_parallel},w) {
   const index=require('./materials.cjs').indexAt
+  if(L!==undefined) {
+    if([axis,n_o,n_e,A,N,b,n_plus,n_minus,n_parallel].some(v=>v!==undefined))
+      throw Error('Use only one layer tensor model')
+    const terms=resonances(L,w)
+    return matrix(3,3,(i,j)=>terms.reduce((z,{a,chi})=>
+      add(z,scale(chi,a[i]*a[j])),[i===j?L.epsilon_inf:0,0]))
+  }
   if([b,n_plus,n_minus,n_parallel].some(v=>v!==undefined)) {
     if([axis,n_o,n_e,A,N].some(v=>v!==undefined)||!Array.isArray(b)||b.length!==3||
       !b.every(Number.isFinite)||!positive(Math.hypot(...b)))
@@ -77,6 +102,8 @@ function channels(layer,w) {
   const index=require('./materials.cjs').indexAt
   const real=a=>a.map(x=>[x,0])
   const channel=(n,u)=>({weight:epsilon(index(n,w))[1],u})
+  if(layer.oriented_lorentz)
+    return resonances(layer.oriented_lorentz,w).map(({a,chi})=>({weight:chi[1],u:real(a)}))
   if(layer.principal_axes)
     return layer.principal_axes.map((u,j)=>channel(layer.principal_n[j],real(u)))
   const axis=layer.bias_axis??layer.axis

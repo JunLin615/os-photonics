@@ -3124,3 +3124,30 @@ for mu,low,high in ((0.,.04984615385,.36142914061),(.3,.03903614458,.45441163183
         replay = sum(p*abs(.6*t/(1-.8*r*complex(x,y)))**2 for p,x,y in atoms)
         assert abs(replay-v["fraction"])<1e-11 and abs(replay-target)<2e-9
     print("First phase moment",mu,out["transmission"])
+
+# Four nonorthogonal absorption channels, including a tilted fourth one.
+crystal = json.loads('{"task":"crystalheat","stack":{"layers":[{"thickness_nm":180,"oriented_lorentz":{"source":"synthetic","valid_nm":[480,700],"epsilon_inf":2.25,"terms":[{"axis":[1,0,0],"term":[0.02,515,0.08]},{"axis":[1,1,0],"term":[0.04,620,0.12]},{"axis":[0,0,1],"term":[0.03,580,0.1]},{"axis":[1,-1,1],"term":[0.07,550,0.15]}]}}],"substrate_n":1.52},"wavelength_nm":532,"period_nm":1200,"source":"synthetic crystal","orders":[{"m":-1,"jones":[[0,0],[1,0]],"normal_W_m2":50000000},{"m":1,"jones":[[1,0],[0,0]],"normal_W_m2":50000000}],"volume":{"shape":[16,8],"length_y_m":0.00001,"center_m":[0,0,0],"loss_atol":0.00001},"intervals":32}')
+heat = solve(crystal)["result"]
+exact_heat = solve(dict(crystal,integral=True))["result"]
+assert abs(exact_heat["layers"][0]["volume_error"])<1e-12
+assert max(abs(x-y) for x,y in zip(heat["volume"]["power_W"],exact_heat["volume"]["power_W"]))<2e-12
+assert abs(heat["layers"][0]["volume_error"]) < 2e-10
+assert abs(heat["volume"]["total_W"] - .0012*heat["layers"][0]["flux_A"]) < 1e-12
+resonant = dict(crystal["stack"],task="oblique",wavelength_nm=532,angle_deg=35,
+                excitation=dict(source="synthetic",jones=[[1,0],[0,0]],fields=True,
+                                integral=True,intervals=8))
+field = solve(resonant)["result"]["profile"]
+layer = field["layers"][0]
+assert abs(field["A"]-layer["volume_A"])<1e-12
+assert abs(field["A"]-.24646840313144)<1e-10
+for point in layer["planes"]:
+    E = [complex(*v) for v in point["E"]]
+    density = 0.
+    for entry in crystal["stack"]["layers"][0]["oriented_lorentz"]["terms"]:
+        axis = entry["axis"]
+        f,w0,g = entry["term"]
+        ratio = w0/532
+        chi = f/(1-ratio**2-1j*g*ratio)
+        density += chi.imag*abs(sum(x*y for x,y in zip(axis,E)))**2/sum(x*x for x in axis)
+    assert abs(density*2*3.141592653589793/532-point["absorption_per_nm"])<1e-14
+print("Oriented crystal",heat["volume"]["total_W"],field["A"],layer["volume_A"])

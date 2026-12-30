@@ -8,7 +8,7 @@ const check=(ok,msg)=>{if(!ok)throw Error(msg)}
 // pair once. Average each harmonic exactly over a finite x pixel.
 function pair(a,b) {
   let x=0,y=0
-  for(let k=0;k<3;k++) {
+  for(let k=0;k<a.loss_channels.length;k++) {
     const [u,v]=a.loss_channels[k],[s,t]=b.loss_channels[k]
     x+=u*s+v*t
     y+=u*t-v*s
