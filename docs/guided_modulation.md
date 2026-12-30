@@ -4516,3 +4516,45 @@ roundoff enclosure or measurement.
 满足条件，后者的调制峰值均未决。含两子温区共 19/42 峰值通过，
 恒定均值载荷 42/42 不能代替周期判定。未证明温区不变或解存在，
 不包含舍入及实测保证。
+
+### Conditional cycle contraction / 条件周期收缩
+
+[Protocol](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8232546591).
+Run `python -I tests/guided_green_cycle.py` and
+`python -I examples/guided_green_cycle.py`. Use
+`guided_green_cycle.green_cycle` with the Green bound settings, mean
+and cosine power in watts and a number of equal phase divisions.
+This model still assumes instantaneous optics and that every depth
+and time remains inside the supplied material interval.
+
+Let β be the relative source bound at the maximum power on a phase
+segment. For β ≤ 1 use (β−1)/τ as before. Otherwise add s times
+the support capacity norm squared to conduction dissipation. At
+fixed support front temperature, the minimum shifted energy is
+obtained by solving the homogeneous support diffusion equation
+at rate s with a fixed rear. In place of the support resistance
+R use R tanh(u)/u, u²=sRC with support capacity C. The contact and
+film resistance are unchanged. The ratio of shifted to unshifted
+path resistance is largest at the front of the film. Thus both
+thermal factors in the optical quadratic form scale by at most
+the square root of that largest ratio. Bisect for a positive s
+that reduces β times the ratio to at most one. The source can
+then exceed dissipation by at most s times the squared support
+norm, hence also by at most s times the full squared capacity
+norm. If no such finite shift is found, report unresolved.
+
+The cycle log gain is bounded by the average upper rate times
+period. With 32 and 128 phase intervals 35/42 and 36/42 averages
+are below −1/s. A 64-element support calculation checks all four
+shifted resistances within 0.1%. At 600 mW and 60% modulation
+over 300–320 K the 64-depth, 128-phase estimate is +201.32/s,
+inconclusive. [Additional meshes](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8232564596)
+give 7/9 below −1/s including −359.89/s on 256 by 2048.
+This conditional result cannot establish that an in-range
+trajectory exists. The material violations above stand.
+
+功率峰使原耗散系数大于一时，将支承热容量乘移位率加入耗散，
+求瞬时增长率上界后按相位积分。两档平均上界满足判据的各
+35/42、36/42。600 mW 60% 在全温区原细档 +201.32/s 未决，
+追加网格 7/9 过，最细约 −359.89/s。必须预先保证全时全深度
+温度均不出界，未证明存在这样的轨迹，旧越温项不变。
