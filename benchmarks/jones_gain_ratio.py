@@ -6,7 +6,7 @@ import numpy as np
 from jones_gain import setup, disturbed, KEYS, SHIFT, gain_intervals, gain_predictions
 
 
-def trial(row, data):
+def trial(row, data, all_pairs=False):
     true, held, refs, probes = data
     original = row["ratio"]
     base = [original]*9
@@ -22,7 +22,7 @@ def trial(row, data):
                 gain = 1-(-1)**i*.8*.07
                 anchors.append((t, y+gain*(ratios[i]-original)*probes[0][key], e))
             config = dict(args, gains=[box]*16, anchor_gains=[box]*9, anchors=anchors,
-                          power_ratio=ratios)
+                          power_ratio=ratios, all_pairs=all_pairs)
             out = gain_intervals(**config)
             pred = gain_predictions(**config, inputs=held)
             record = dict(radius_nm=row["table"]["radius_nm"], scale=row["scale"], fixed=row["fixed"],
@@ -47,6 +47,9 @@ def trial(row, data):
 
 
 if __name__ == "__main__":
+    # #1110 comment 8235918667
+    if sys.argv[1:] not in ([], ["--all"]):
+        sys.exit("expected --all or no argument")
     cache = {}
     for line in sys.stdin:
         item = json.loads(line)
@@ -55,5 +58,5 @@ if __name__ == "__main__":
             r, w = (item["table"][k] for k in ("radius_nm", "wavelength_nm"))
             if (r, w) not in cache:
                 cache[r, w] = setup(r, w)
-            for record in trial(item, cache[r, w]):
+            for record in trial(item, cache[r, w], all_pairs=bool(sys.argv[1:])):
                 print(json.dumps(record, allow_nan=False))

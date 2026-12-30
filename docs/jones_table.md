@@ -501,3 +501,29 @@ and noise budgets even in the dark.
 各有 32 个矩阵未决。仅首项降至 0.5、仅首项置零、全置零各覆盖
 全部矩阵及 64 项留出，已知态分别排零 16、24、55 项。暗态仍用
 同一漂移及读数预算，这是假设。
+
+### Nonlocal anchors / 非局部参考
+
+Pass `all_pairs=True` to gain_intervals() or gain_predictions().
+Every pair of anchor times bracketing a probe supplies a necessary
+interval with its own curvature allowance. Intersect these intervals.
+The first probe uses only pairs with nonsingular denominators.
+The returned denominator still describes the local pair. If no pair
+resolves the first reading, the result is unresolved. A disjoint
+intersection is incompatible. Overlap cannot prove joint feasibility.
+Pair enumeration costs quadratically in the anchor count.
+
+Run `python benchmarks/jones_gain_ratio.py --all <shutter.jsonl`.
+With only the final anchor dark, all 32 previously unresolved
+matrices are now covered, including both queries per matrix.
+Known-state zero exclusions are 16 for last dark, 24 for first
+half, 42 for first dark and 55 for all dark. There are no conflicts
+or incorrect signs in these synthetic rows. All 32 original equal
+power schedules remain unresolved.
+
+取全部跨越探针时刻的参考对，各按对应跨度计曲率误差，逐项
+求交。首项只用可除的参考对，输出分母仍为局部对。空交集可
+报冲突，有交集不能保证联合可行。只把末次参考置暗时，原先
+未决的 32 个矩阵及各自两个查询均得到覆盖。末次置暗、首次
+半功率、首次置暗、全部置暗分别排零 16、24、42、55 项。原先
+全部同功率的 32 个矩阵仍未决。

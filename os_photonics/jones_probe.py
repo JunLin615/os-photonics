@@ -325,13 +325,14 @@ def _deltas(readings, errors, times_s, power_ratio, anchors, curvature):
 
 
 def gain_intervals(*, squared_norm, readings, errors, times_s, power_ratio,
-                   anchors, curvature, gains, anchor_gains, gain_offset=(0, 0)):
+                   anchors, curvature, gains, anchor_gains, gain_offset=(0, 0), all_pairs=False):
     """Recover a matrix with per-exposure positive signal gain intervals.
 
     Each gain multiplies only the optical term. Each anchor has an
     additional known power_ratio relative to ideal probe zero.
     A list or tuple specifies one ratio per anchor.
     One common gain_offset is added to every specified gain.
+    all_pairs intersects necessary bounds from all bracketing anchors.
     """
     if isinstance(power_ratio, (list, tuple)):
         ratios = list(map(Fraction, power_ratio))
@@ -339,7 +340,7 @@ def gain_intervals(*, squared_norm, readings, errors, times_s, power_ratio,
         ratios = [Fraction(power_ratio)]*len(anchors)
     if len(ratios) != len(anchors) or any(not 0 <= r < 1 for r in ratios):
         raise ValueError("expected one relative power in [0, 1) per anchor")
-    knots, _, times, _, _, delta, limits = _deltas(
+    knots, widths, times, _, curvature, delta, limits = _deltas(
         readings, errors, times_s, 0, anchors, curvature)
     if len(gains) != 16 or len(anchor_gains) != len(knots) or not 0 < squared_norm < float("inf"):
         raise ValueError("expected positive finite norm and one gain pair per exposure")
@@ -360,26 +361,57 @@ def gain_intervals(*, squared_norm, readings, errors, times_s, power_ratio,
 
     probes = list(map(positive, gains))
     pilots = list(map(positive, anchor_gains))
-    weights, common = [], []
-    for t in times:
-        j, p = _span(knots, t)
-        left, right = (1-p)*ratios[j], p*ratios[j+1]
-        common.append(left+right)
-        weights.append([left*a+right*b for a, b in zip(pilots[j], pilots[j+1])])
-    denominator = [probes[0][0]-weights[0][1]+(1-common[0])*low,
-                   probes[0][1]-weights[0][0]+(1-common[0])*high]
-    info = dict(denominator=list(map(str, denominator)))
-    if denominator[0] <= 0 <= denominator[1]:
+    if type(all_pairs) is not bool:
+        raise ValueError("all_pairs must be boolean")
+
+    def equations(i):
+        t = times[i]
+        local, _ = _span(knots, t)
+        nearby = local, local+1
+        pairs = combinations(range(len(knots)), 2) if all_pairs else [nearby]
+        for j, k in pairs:
+            if not knots[j] <= t <= knots[k]:
+                continue
+            p = (t-knots[j])/(knots[k]-knots[j])
+            left, right = (1-p)*ratios[j], p*ratios[k]
+            weights = [left*a+right*b for a, b in zip(pilots[j], pilots[k])]
+            if (j, k) == nearby:
+                d, e = delta[i], limits[i]
+            else:
+                d = Fraction(readings[i])-(1-p)*Fraction(anchors[j][1])-p*Fraction(anchors[k][1])
+                e = (Fraction(errors[i])+(1-p)*widths[j]+p*widths[k]
+                     +curvature*(t-knots[j])*(knots[k]-t)/2)
+            yield (d-e, d+e), weights, left+right, (j, k) == nearby
+
+    def intersect(bounds):
+        return max(a for a, _ in bounds), min(b for _, b in bounds)
+
+    info, candidates = {}, []
+    for differences, weights, common, local in equations(0):
+        denominator = [probes[0][0]-weights[1]+(1-common)*low,
+                       probes[0][1]-weights[0]+(1-common)*high]
+        if local:
+            info["denominator"] = list(map(str, denominator))
+        if not denominator[0] <= 0 <= denominator[1]:
+            candidates.append(hull(d/g for d in differences for g in denominator))
+    if all_pairs:
+        info["usable_pairs"] = len(candidates)
+    if not candidates:
         return dict(info, status="unresolved")
-    differences = [(d-e, d+e) for d, e in zip(delta, limits)]
-    zero = hull(d/g for d in differences[0] for g in denominator)
+    zero = intersect(candidates)
     intervals = [zero]
     for i in range(1, 16):
         # For fixed probe zero this ratio is linear fractional in
         # the common offset with positive denominator throughout.
-        intervals.append(hull((d+(w+common[i]*c)*z)/(g+c)
-                              for d in differences[i] for w in weights[i]
-                              for z in zero for g in probes[i] for c in {low, high}))
+        candidates = []
+        for differences, weights, common, _ in equations(i):
+            candidates.append(hull((d+(w+common*c)*z)/(g+c)
+                                   for d in differences for w in weights
+                                   for z in zero for g in probes[i] for c in {low, high}))
+        intervals.append(intersect(candidates))
+    for i, (a, b) in enumerate(intervals):
+        if a > b:
+            return dict(info, status="incompatible", probe=i, gap=str(a-b))
     result = recover(squared_norm=squared_norm, readings=[(a+b)/2 for a, b in intervals],
                      errors=[(b-a)/2 for a, b in intervals])
     return dict(info, status="bounded", intervals=[[str(a), str(b)] for a, b in intervals], **result)
@@ -447,8 +479,8 @@ def gain_predictions(*, inputs, gains, anchor_gains, gain_offset=(0, 0),
     normalized = gain_intervals(**settings, gains=list(map(normalize, gains)),
                                 anchor_gains=list(map(normalize, anchor_gains)))
     info = dict(status=normalized["status"], denominator=normalized["denominator"])
-    if normalized["status"] == "unresolved":
-        return info
+    if normalized["status"] != "bounded":
+        return normalized
     intervals = [tuple(map(Fraction, pair)) for pair in normalized["intervals"]]
     scale = Fraction(settings["squared_norm"])
 
