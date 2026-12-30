@@ -70,7 +70,7 @@ def feedback_bands(*, coating, mechanics, samples, orders, midpoints, strips=Non
 
 
 def _read(test, settings, coating, mechanics, samples, orders, midpoints, strips,
-          extra_peak=0., extra_rms=0., extra_motion=0., signed_tail=None):
+          extra_peak=0., extra_rms=0., extra_motion=0., signed_tail=None, motion_projection=None):
     import numpy as np
     row = test["cycle"]
     coeff = row["cosine_K"]
@@ -99,7 +99,8 @@ def _read(test, settings, coating, mechanics, samples, orders, midpoints, strips
     if low.min() < coating["valid_K"][0] or high.max() > coating["valid_K"][1]:
         return dict(status="unresolved_probe_range")
     try:
-        disk = _probe_disk(coating, (low+high)/2, (high-low)/2).g
+        probe = _probe_disk(coating, (low+high)/2, (high-low)/2)
+        disk = probe.g
         derivative = disk.upper()
     except ArithmeticError:
         return dict(status="unresolved_disk")
@@ -115,6 +116,7 @@ def _read(test, settings, coating, mechanics, samples, orders, midpoints, strips
     out = dict(status="bounded", temperature_rms_K=rms, index_error=index)
     for label, prefix, count in (("local", "", len(spatial)), ("common", "common_", 1)):
         motion = np.sqrt(temporal @ (path_error[:, :count]**2) @ spatial[:count])
+        depth_motion = motion
         motion += extra_motion
         phase = min(2., temporal @ abs(paths[:, :count]).sum(axis=1))
         error = motion+index*np.array([1., phase])
@@ -135,6 +137,21 @@ def _read(test, settings, coating, mechanics, samples, orders, midpoints, strips
             base = motion+index*np.array([1., phase])
             out[label+"_alternatives"] = dict(weighted=base+weighted+t, signed=error-saved,
                                               joint=base-saved+weighted+t)
+            if motion_projection is not None:
+                linear_motion, tail_motion = motion_projection
+                linear_motion = linear_motion.copy()
+                linear_motion += depth_motion+tail_motion
+                if label == "common":
+                    linear_motion[1] = 0.
+                # r_true * exp(i*nominal) * (exp(i*delta)-1).
+                # The constant reflection times i*delta is projected.
+                # Retain the full RMS for coefficient variation and
+                # integrate the quadratic remainder by mean square.
+                remainder = (probe.v.r+abs(probe.v.c)*phase)*motion+.5*motion**2
+                refined = np.minimum(motion, abs(probe.v.c)*linear_motion+remainder)
+                nonmotion = index*np.array([1., phase])-saved+weighted+t
+                out[label+"_projection"] = dict(linear_phase=linear_motion, remainder=remainder,
+                                                  motion=refined, error=nonmotion[:, None, None]+refined)
         values = np.array([weights @ result[prefix+k].T for k in ("total", "change")])
         if not np.isfinite(error).all():
             return dict(status="unresolved_numerical")

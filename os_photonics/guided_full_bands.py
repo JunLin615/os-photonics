@@ -6,6 +6,24 @@ from .guided_moment_bands import _read
 from .guided_aperture_bound import _motion
 
 
+def _project_motion(transfer, orders, global_gain):
+    """Support OPD gain per source watt for full and half-difference apertures."""
+    import numpy as np
+    # Normalized spatial cosine basis is sqrt(2)*cos(m*pi*x) for m>0.
+    # Bound uncomputed odd terms by the global gain and sum m^-2.
+    m = transfer.shape[1]-1
+    odd = np.arange(1, m+1, 2)
+    resolved = abs(transfer[:, odd])**2 @ (1./odd**2)
+    split = np.sqrt(8*(resolved+global_gain**2/m))/np.pi
+    gains = np.array([abs(transfer[:, 0]), split])
+    result = np.full((2, len(orders)), float(global_gain))
+    for i, order in enumerate(orders):
+        if abs(order) < len(transfer):
+            result[:, i] = np.minimum(global_gain, gains[:, abs(order)])
+    # Real sources have conjugate temporal pairs of equal energy.
+    return result/np.sqrt(np.where(np.asarray(orders) == 0, 1., 2.))
+
+
 def full_bands(*, coating, mechanics, samples, orders, probes, **settings):
     """Evaluate several readout resolutions for a single feedback solution.
 
@@ -14,6 +32,9 @@ def full_bands(*, coating, mechanics, samples, orders, probes, **settings):
     the local layer mean at each x. Assumes linear expansion of the support.
     """
     import numpy as np
+    from .guided_lateral import _opd_modes
+    if not isinstance(orders, (tuple, list)) or not orders or any(type(j) is not int for j in orders):
+        raise ValueError("need integer receiver orders")
     if (not probes or not all(type(p["modes"]) is int and p["modes"] > 0
             and type(p["midpoints"]) is int and p["midpoints"] > p["modes"] and not p["midpoints"] % 2
             and len(p["strips"]) == 2 and all(_finite(x) and x > 0 for x in p["strips"]) for p in probes)):
@@ -60,9 +81,11 @@ def full_bands(*, coating, mechanics, samples, orders, probes, **settings):
                      temperature_error_K=read("temperature_tail_K").transpose(0, 2, 1),
                      support_mode_error_W=read("support_tail_W"))
         projected = 2*test["temperature_scale_K"]/(3*np.pi*m**3)
+        transfer = _opd_modes(thermal, length, freq, np.ones_like(fixed["cycle"]["support_W"]), **mechanics)
+        projected_motion = wave*source.sum()*_project_motion(transfer, orders, gain)
         result = _read(fixed, settings, coating, mechanics, samples, orders, probe["midpoints"],
                        probe["strips"], feedback+peak_tail, feedback+rms_tail, source_motion+tail_motion,
-                       signed_tail=(rms_tail, projected))
+                       signed_tail=(rms_tail, projected), motion_projection=(projected_motion, tail_motion))
         result.update(source_K=feedback, spatial_rms_K=rms_tail, spatial_peak_K=peak_tail,
                       source_motion=source_motion, spatial_motion=tail_motion)
         rows.append(result)

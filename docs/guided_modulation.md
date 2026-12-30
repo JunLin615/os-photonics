@@ -3252,3 +3252,46 @@ comparisons exclude common motion in 12/16 differential tests.
 导数盘中心分离，利用高阶对全口径的线性贡献为零，半差权重随
 阶数衰减。相位增量与导数盘余量仍按均方根控制。1024 和 4096
 模联合界各确认 20/32、25/32，均排除统一运动差分 12/16。
+
+### Projecting support motion / 按接收阶投影支承运动
+
+On a bounded row, `local_projection.error` and `common_projection.error`
+match the complex field layout (total or increment, full or signed half
+difference, requested temporal order). They keep the joint temperature
+and quadrature allowances above. To isolate the effect of motion, first
+change the reflection at the nominal path. Then multiply the true
+reflection by the change of phase factor.
+
+Let D bound the space-time RMS phase error, B bound the magnitude of
+the nominal phase factor minus one, and c,R denote the reflection disk.
+Project the linear term i c times phase error. The remaining field error
+is at most (R + |c| B) D + D²/2 by passivity and the real phase Taylor
+remainder. The output includes this `remainder`, projected phase bound
+`linear_phase` and the better of the refined and original `motion` bounds.
+
+For source error, each nonzero temporal order uses at most half the
+squared norm because deposition is real. The full aperture selects the
+constant spatial mode. For the half difference, multiply each odd
+support transfer magnitude by 2√2/(πm) and take the Euclidean norm
+in the orthonormal cosine basis. The interface flux gain per deposited
+watt is at most one by positivity of diffusion at each lateral mode
+and its static flux balance. Beyond M use the global gain with
+Σ m⁻² ≤ 1/M. For uncomputed temporal orders retain the global gain.
+Keep spatial and depth remainders at their original RMS bounds.
+Common motion has zero signed linear projection, though its product
+with the varying reflection need not vanish.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8229395390).
+Run the same full-band example and test above. At 1024 and 4096 modes
+the projected estimates confirm 24 and 30 of 32. The higher drive
+frequency still leaves both second-order signed-aperture totals
+unresolved at 4096 modes. Common motion is excluded for 12 of 16
+differential comparisons at each resolution.
+
+用反射盘中心乘相位误差作为线性项，按时间阶和口径分别投影，
+余量计入反射盘半径、名义相位变化与二阶误差。实源的非零时间
+阶与反向阶能量相同，全口径只取横向零阶，半差只取奇数阶。
+原联合界保留，投影界在两档各确认 24、30/32。高频半差总场的
+正负二阶仍未决。两档都在 12/16 半差比较中排除统一运动。
+仅针对合成 200 mW 条带、光层均温反馈，不含连续深度折射率、
+舍入或真实材料误差，600 mW 越温结果不变。

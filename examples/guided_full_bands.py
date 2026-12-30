@@ -31,3 +31,6 @@ if __name__ == "__main__":
                 margin = alternative+v["common_alternatives"][name]
                 print(name, alternative, "passes", (alternative[:, None, None] <= limit).sum(axis=2),
                       "excluded", (delta-margin[:, None, None] > limit).sum(axis=2), flush=True)
+            error = v["local_projection"]["error"]
+            margin = error+v["common_projection"]["error"]
+            print("projected passes", error <= limit, "excluded", delta-margin > limit, flush=True)
