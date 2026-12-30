@@ -40,3 +40,36 @@ case = dict(source="analytic",angles=nodes(3),edges=[-1,1],pilots=[frame],power=
 assert calibrate(**case)["status"]=="bounded"
 assert calibrate(**dict(case,power=dict(power,count=10**10)))["status"]=="incompatible"
 assert calibrate(**dict(case,matched=False))["status"]=="unresolved"
+
+# Common unresolved slopes, including an arbitrary complex direction.
+for j in range(23):
+    from cmath import exp
+    slope = .4*exp(.37j*j)
+    response = dict(base,energy_upper=1+abs(slope)**2/3)
+    out = infer(**scan(slope),response=response,common_detector=True)
+    lo,hi = out["conditional_N"]
+    assert lo<=truth<=hi
+    assert "detector" in out["cost_N"]
+
+detector = dict(case)
+del detector["alpha"],detector["angles"]
+from os_photonics.slit_polar_counts import solve
+receiver = []
+for row in scan(0)["readings"]:
+    item = dict(angle_deg=row["angle_deg"])
+    for ch in ("S1","S2"):
+        v = complex(*row[ch]["center"])
+        counts = [[round(1e12*abs(v+s*r)**2/2) for s in (1,-1)] for r in (1,1j,-1,-1j)]
+        item[ch] = dict(frame,counts=counts)
+    receiver.append(item)
+imag = dict(frame,counts=frame["counts"][-1:]+frame["counts"][:-1])
+q = dict(scan(0),readings=receiver,detector=detector,alpha=.05,stationary=True,
+         independent_poisson=True,axes=dict(real=frame,imag=imag,stable=True),
+         monitor=dict(forward=frame,reverse=imag,source="synthetic",matched=True,
+                      ideal_steps=True,transfer=0,stationary=True,independent_poisson=True))
+del q["counter"]
+out = solve(**q)
+assert out["status"]=="bounded" and out["allocations"]==28
+a,b = out["shared"]["conditional_N"]
+c,d = out["separate_detector"]["conditional_N"]
+assert c<=a<=truth<=b<=d

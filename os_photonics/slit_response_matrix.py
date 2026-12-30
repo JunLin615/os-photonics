@@ -99,3 +99,32 @@ def inverse(angles,half_deg,*,edges,weights,radius=None,bin_errors=None,energy_u
         return None
     return D,dict(inverse_norm=norm,inverse_defect=defect,contraction=contraction,
                   mass_bound=mass,radius=radius,mode_errors=errors)
+
+
+def common_cost(response,angles,half_deg,terms,growth,mode_errors):
+    """Bound the shared detector contribution to a signed field derivative."""
+    edges = response["edges"]
+    errors = response["bin_errors"]
+    weights = response["weights"][0]
+    residual = _energy(edges,weights,errors,response["energy_upper"])
+    # The same response error multiplies Q(x) = sum_i w_i F_i(x).
+    # Reduce Q to sine and cosine harmonics before bounding its derivative.
+    a,b = [0j]*len(angles),[0j]*len(angles)
+    rest = 0.
+    for slopes,coefficients,error in terms:
+        rest += sum(map(abs,slopes))*sum(mode_errors)*error
+        for m,c in enumerate(coefficients):
+            a[m] += c*sum(w*cos(radians(m*t)) for w,t in zip(slopes,angles))
+            b[m] -= c*sum(w*sin(radians(m*t)) for w,t in zip(slopes,angles))
+    h = radians(half_deg)
+    lip = h*fsum(m*(abs(u)+abs(v)) for m,(u,v) in enumerate(zip(a,b)))
+    variance = fsum((y-x)**3/24 for x,y in zip(edges,edges[1:]))
+    central = lip*sqrt(residual*variance)
+    for x,y,e in zip(edges,edges[1:],errors):
+        mean = 0j
+        for m,(u,v) in enumerate(zip(a,b)):
+            t = m*h*(x+y)/2
+            d = m*h*(y-x)/2
+            mean += (u*cos(t)+v*sin(t))*(sin(d)/d if d else 1.)
+        central += e*abs(mean)
+    return growth*central+rest

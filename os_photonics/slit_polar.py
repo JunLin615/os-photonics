@@ -90,7 +90,7 @@ def retune(*,target,**case):
 
 
 def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,readings,
-          amplitude_tail,margin_N,gain_radius=0.,counter_radius=0.,target=None,response=None,gain_power=None,gain_phase=None):
+          amplitude_tail,margin_N,gain_radius=0.,counter_radius=0.,target=None,response=None,gain_power=None,gain_phase=None,common_detector=False):
     """Condition on a uniform cosine-series tail and absolute complex calibration."""
     if not isinstance(source,str) or not source.strip():
         raise ValueError("require data provenance")
@@ -117,6 +117,12 @@ def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,re
         if solution is None:
             return dict(status="unresolved",reason="uncertain angular response inverse")
         D,calibration = solution
+    if common_detector:
+        if (not response or response.get("energy_upper") is None or
+                any(row!=response["weights"][0] for row in response["weights"])):
+            raise ValueError("common detector requires shared calibrated bin disks and energy")
+    detector_terms = []
+    detector_cost = 0.
     M = [[_moment(j,k) for k in modes] for j in modes]
     scale = pi*(wavelength_nm/(2*pi))**2*irradiance_W_m2*1e-18/299792458
     extinction = 0j
@@ -146,13 +152,15 @@ def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,re
             # c_true = D (g*y + g*noise - tail - Delta B c_true) + (I-D B)c_true.
             # The infinity norm of Delta B is at most n times the L1 kernel error.
             omitted *= calibration["mass_bound"]
-            nominal = [abs(sum(w*v for w,v in zip(row,y))) for row in D]
+            coefficients = [sum(w*v for w,v in zip(row,y)) for row in D]
+            nominal = list(map(abs,coefficients))
             central = max(nominal)
             noise = growth*max(d["radius"] for d in data)+omitted
             cap = (growth*central+calibration["inverse_norm"]*noise)/(1-calibration["contraction"])
             if calibration["radius"] is None:
                 error = calibration["inverse_norm"]*noise+calibration["contraction"]*cap
-                omitted += fsum(r*min(cap,growth*v+error) for r,v in zip(calibration["mode_errors"],nominal))
+                variation = fsum(r*min(cap,growth*v+error) for r,v in zip(calibration["mode_errors"],nominal))
+                omitted += variation
             else:
                 omitted += len(angles)*calibration["radius"]*cap
             remainder = calibration["inverse_defect"]*cap
@@ -184,7 +192,11 @@ def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,re
         recoil += sum(w*v for w,v in zip(q,c)).real
         # Preserve signed extinction/recoil cancellation for each observation.
         slopes = [sum((p[j]-2*q[j])*transform[j][i] for j in modes) for i in modes]
-        linear += fsum(e[i]*abs(slopes[i]) for i in modes)
+        if common_detector:
+            detector_terms.append((slopes,coefficients,error))
+            detector_cost += variation*sum(map(abs,slopes))
+            omitted = amplitude_tail*calibration["mass_bound"]
+        linear += fsum((growth*data[i]["radius"]+omitted)*abs(slopes[i]) for i in modes)
         if shared is not None:
             for i,w in enumerate(slopes):
                 step = shared[channel][i].scale(w)
@@ -201,9 +213,15 @@ def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,re
         # Shared term is a perturbation of the input field in detector
         # units. Growth also bounds its product with the common gain.
         linear = min(linear,growth*combined.radius())
+    if common_detector:
+        from .slit_response_matrix import common_cost
+        joint = common_cost(response,angles,half_deg,detector_terms,growth,calibration["mode_errors"])
+        detector_cost = min(joint,detector_cost)
     if target is not None:
         beam = growth*abs(ratio_derivative)*counter_radius+ratio_remainder
     cost = dict(linear=scale*linear,quadratic=scale*quadratic,tail=scale*tail,numerical=margin_N)
+    if common_detector:
+        cost["detector"] = scale*detector_cost
     if calibration is not None:
         cost["inverse"] = scale*inverse_error
     if gain_radius:

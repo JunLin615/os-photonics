@@ -10,7 +10,7 @@ from .slit_polar import _infer,nodes
 
 def solve(*,source,readings,axes,monitor,alpha,stationary,independent_poisson,
           wavelength_nm,irradiance_W_m2,half_deg,amplitude_tail,margin_N,gain_radius=0.,
-          field_margin=0.,targets=(),response=None,power=None,phase_monitor=None):
+          field_margin=0.,targets=(),response=None,power=None,phase_monitor=None,detector=None):
     """Use an independent +i monitor and common calibrated quadratures."""
     nodes(len(readings)-1)
     knots = 1+int("end" in axes)+int("middle" in axes)
@@ -19,6 +19,11 @@ def solve(*,source,readings,axes,monitor,alpha,stationary,independent_poisson,
         allocations += 4
     if phase_monitor is not None:
         allocations += 4
+    if detector is not None:
+        if response is not None:
+            raise ValueError("choose a response or matched detector pilots")
+        extra = 2*(len(detector["pilots"])+1)
+        allocations += extra
     if not 1e-12*allocations<=_real(alpha)<1 or _real(field_margin)<0:
         raise ValueError("invalid risk or detector-field margin")
     if stationary is not True or independent_poisson is not True:
@@ -53,6 +58,13 @@ def solve(*,source,readings,axes,monitor,alpha,stationary,independent_poisson,
         value = complex(*reference["center"])
         base["phase_ratio"] = reference
         base["gain_phase"] = [phase(value),asin(reference["radius"]/abs(value))]
+    if detector is not None:
+        from .slit_response_matrix import calibrate as measure
+        result = measure(**detector,angles=nodes(len(readings)-1),alpha=extra*risk)
+        base["detector"] = result
+        if result["status"]!="bounded":
+            return dict(base,status=result["status"],reason=result["reason"])
+        response = result["response"]
     transfer = shared_reader(read,report)
     shared = {"S1":[],"S2":[]}
     disks = []
@@ -74,6 +86,9 @@ def solve(*,source,readings,axes,monitor,alpha,stationary,independent_poisson,
     independent = _infer(None,**settings)
     if "conditional_N" not in independent:
         return dict(base,readings=disks,**independent)
+    if detector is not None:
+        base["separate_detector"] = _infer(shared,**settings)
+        settings["common_detector"] = True
     if targets:
         base["predictions"] = [dict(target=t,independent=_infer(None,**settings,target=t),
                                     shared=_infer(shared,**settings,target=t)) for t in targets]

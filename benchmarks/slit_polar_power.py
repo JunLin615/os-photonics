@@ -5,8 +5,19 @@ from slit_polar_response import np,nodes,synthetic,profile,request,solve,infer
 from os_photonics.slit_polar_counts import solve as counts
 
 
-def challenge(phase=False):
-    rng = np.random.default_rng(751213 if phase else 751209)
+def sampled(value):
+    if isinstance(value,dict):
+        if "counts" in value:
+            return sum(map(sum,value["counts"]))
+        if "count" in value:
+            return value["count"]+value["dark"]
+        return sum(map(sampled,value.values()))
+    return sum(map(sampled,value)) if isinstance(value,list) else 0
+
+
+def challenge(phase=False,common=False,export=False):
+    phase = phase or common
+    rng = np.random.default_rng(751221 if common else 751213 if phase else 751209)
     ratio = 1+1.6e-5*np.exp(.71j)
     actual = 1j*ratio
     gain = 1+.0008*np.exp(1.1j)
@@ -32,10 +43,18 @@ def challenge(phase=False):
             if bound["status"]!="bounded":
                 print("unresolved tail",radius,g)
                 continue
-            force,y = synthetic(radius,g,angles,16,24,counter=actual)
-            f0,y0 = synthetic(radius,g,angles,14,16,counter=actual)
-            good = abs(force-f0)<=1e-28 and abs(y-y0).max()<=1e-9
-            for N in (10**10,10**13):
+            for setting in ((8,32) if common else (10**10,10**13)):
+                if common:
+                    from slit_polar_bins import synthetic as continuous
+                    n,N = setting,10**13
+                    force,y,m,E = continuous(radius,g,angles,n,16,24,counter=actual)
+                    f0,y0,m0,E0 = continuous(radius,g,angles,n,14,16,counter=actual)
+                    assert abs(m-m0).max()<=1e-12 and abs(E-E0)<=1e-12
+                else:
+                    N = setting
+                    force,y = synthetic(radius,g,angles,16,24,counter=actual)
+                    f0,y0 = synthetic(radius,g,angles,14,16,counter=actual)
+                good = abs(force-f0)<=1e-28 and abs(y-y0).max()<=1e-9
                 rows = [dict(angle_deg=t,S1=frame(u/gain),S2=frame(v/gain))
                         for t,(u,v) in zip(angles,y)]
                 optical = dict(source=f"synthetic R={radius} nm g={g}",wavelength_nm=532,
@@ -52,6 +71,16 @@ def challenge(phase=False):
                     pilot = .77*np.exp(.2j)
                     sensor = dict(case["monitor"],forward=frame(pilot,ideal,N),
                                   reverse=frame(.92*gain*pilot,ideal,N))
+                    if common:
+                        del case["response"]
+                        pilots = [dict(frame(v,(1,1j,-1,-1j),8e14/n),reference=1) for v in m]
+                        case["detector"] = dict(source="synthetic detector",edges=np.linspace(-1,1,n+1).tolist(),
+                                                pilots=pilots,power=port(1e14,E,1),ideal_steps=True,
+                                                stationary=True,independent_poisson=True,matched=True,pilot_margin=1e-12)
+                        if export:
+                            import json
+                            print(json.dumps(dict(case,power=power,phase_monitor=sensor)))
+                            return
                     out = counts(**case,power=power,phase_monitor=sensor)
                 else:
                     out = counts(**case,power=power)
@@ -68,9 +97,21 @@ def challenge(phase=False):
                         covered &= abs(complex(*d["center"])-v)<=d["radius"]
                         d.update(center=[x*factor for x in d["center"]],radius=factor*d["radius"])
                 if phase:
-                    assert out["allocations"]==52
                     angle,half = out["gain_phase"]
                     covered &= abs(np.angle(gain)-angle)<=half
+                    if common:
+                        assert out["allocations"]==52+2*n+2
+                        detector = out["detector"]
+                        r = detector["response"]
+                        covered &= detector["energy"][0]<=E<=detector["energy"][1] and all(
+                            abs(complex(*w)-v)<=e for w,v,e in zip(r["weights"][0],m,r["bin_errors"]))
+                        total = sampled([case,power,sensor])
+                        for key in ("shared","separate_detector"):
+                            lo,hi = out[key]["conditional_N"]
+                            print(radius,g,n,key,good,covered,lo<=force<=hi,hi< -1e-28 or lo>1e-28,
+                                  hi-lo,lo,hi,force,total)
+                        continue
+                    assert out["allocations"]==52
                     ratio_disk = out["phase_ratio"]
                     false_unit = abs(complex(*ratio_disk["center"])-1)<=.001+ratio_disk["radius"]
                     single = dict(case,alpha=case["alpha"]*48/52)
@@ -90,4 +131,4 @@ def challenge(phase=False):
 
 
 if __name__=="__main__":
-    challenge("--phase" in sys.argv)
+    challenge("--phase" in sys.argv,"--common" in sys.argv,"--export" in sys.argv)
