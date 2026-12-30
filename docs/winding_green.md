@@ -534,3 +534,36 @@ Minimum-error witnesses pass 8/8 at twelve cells and 0/8 at eight.
 八格最小最大误差仍超过 3%。十二格可以低于 1%，但追求最少移动功率
 的边界解有六组在独立数值复算中超限。区间只针对固定表，不能用于
 断言实际热传导精度或留出预测成功。
+
+### Numerical temperature offset / 温升数值基准
+
+Run `PYTHONPATH=$PHYSICS python examples/bath_replay.py` on the same
+Physics revision and 24 witnesses (#7 comment 8229865440). Constant
+conductivity and a single prescribed bath make the exact steady rise
+independent of a uniform additive offset. Physics requires a positive
+bath and rejects the zero input. One kelvin here is only a numerical
+reference, without any prediction about cryogenic materials.
+
+For cubic cells in x-fastest order and the z-min bath,
+`thermal_residual.budget` contracts the dimensionless Laplacian L,
+returned rise t, supplied power p and observation column v. With N cells,
+edge conductance g and dimensionless eigenvalue λ, report in K
+
+    source    = vᵀ p / (g λ N)
+    residual  = vᵀ (g L t − p) / (g λ N)
+    basis     = vᵀ (λ t − L t) / (λ N)
+    reduction = reported − vᵀ t / N.
+
+Integer scaling and rational arithmetic precede final float conversion.
+Residual includes assembly, solve, output and prior subtraction errors.
+It cannot identify an internal solver operation.
+
+For minimum-movement witnesses at 300 K the largest residual contribution
+is 4.38e−16 K rounded up. Basis and reduction terms are each below
+1.1e−21 K. Subtracting the zero-load 300 K solution leaves 2/8 passing.
+At 1 K the residual contribution stays below 1.54e−18 K and 8/8 pass.
+The minimum-error controls still give 0/8 and 8/8 on eight and twelve cells.
+
+仅对常导热和单一恒温边界比较数值基准。零基准被接口拒绝。十二格
+最少移动量方案在 300 K 下仍有六组超限，主要误差位于离散方程残差项。
+不把改变数值基准后的结果当作原失败已修复，也不外推至温变材料。
