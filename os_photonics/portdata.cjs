@@ -90,6 +90,91 @@ function recover(info,A,B,dA,dB) {
     fit_residual_frobenius:residual,S_error_frobenius_bound:error};
 }
 
+
+// Keep instrument-side witnesses for every normalized mode. In
+// particular the columns of G† are device-side output analyzers,
+// not columns of G and not an assumed minimum-norm return field.
+function visibleModes(R,G,F,L,M,e,calibrationError) {
+  if (calibrationError!==0)
+    return {status:'unresolved',reason:'uncertain fixture subspaces',projected_S:null};
+  const n=M.length,cut=256*n*Number.EPSILON;
+  const conj=([x,y])=>[x,-y];
+  const add=([x,y],[a,b])=>[x+a,y+b];
+  const sub=([x,y],[a,b])=>[x-a,y-b];
+  const mul=([x,y],[a,b])=>[x*a-y*b,y*a+x*b];
+  const norm=v=>Math.hypot(...v.flat());
+  const one=v=>v.reduce((s,z)=>s+Math.hypot(...z),0);
+  const dot=(x,y)=>x.reduce((s,z,i)=>add(s,mul(z,y[i])),[0,0]);
+  const trans=A=>A[0].map((_,i)=>A.map(row=>row[i]));
+  const Y=M.map((row,i)=>row.map((z,j)=>sub(z,R[i][j])));
+  function span(columns) {
+    const pool=columns.map((v,i)=>({v,w:columns.map((_,j)=>[Number(i===j),0])}));
+    const limit=cut*Math.max(1,...columns.map(norm));
+    const basis=[];
+    while (pool.length) {
+      pool.sort((a,b)=>norm(b.v)-norm(a.v));
+      const {v,w}=pool.shift(),length=norm(v);
+      if (length<=limit) break;
+      const normalize=([x,y])=>[x/length,y/length];
+      const mode=v.map(normalize),witness=w.map(normalize);
+      basis.push({mode,witness});
+      for (const p of pool) for (let k=0;k<2;k++) {
+        const coeff=dot(mode.map(conj),p.v);
+        p.v=p.v.map((z,i)=>sub(z,mul(mode[i],coeff)));
+        p.w=p.w.map((z,i)=>sub(z,mul(witness[i],coeff)));
+      }
+    }
+    return basis;
+  }
+  const outputs=span(G.map(row=>row.map(conj)));
+  const observed=outputs.map(q=>trans(Y).map(y=>dot(q.witness.map(conj),y)));
+  const output_bounds=outputs.map(q=>e*one(q.witness));
+  const data={outputs,observed,output_bounds,numerical_cutoff:cut};
+  const stop=reason=>({...data,status:'unresolved',reason,projected_S:null});
+  // Test whether each L row is spanned by G's rows. Only then can
+  // L B be formed from the visible output coefficients alone.
+  function project(row) {
+    const weights=outputs.map(q=>dot(row,q.mode));
+    const residual=row.map((z,j)=>sub(z,dot(weights,outputs.map(q=>conj(q.mode[j])))));
+    const prediction=row.map((_,j)=>dot(weights,observed.map(y=>y[j])));
+    return {residual:norm(residual),prediction};
+  }
+  const returns=L.map(project);
+  data.hidden_feedback_norm=Math.hypot(...returns.map(v=>v.residual));
+  if (!observed.every(row=>row.every(complex))||!output_bounds.every(finite)||
+      !finite(data.hidden_feedback_norm)) throw new RangeError('unresolved observable scale');
+  const floor=cut*Math.max(1,Math.hypot(...Y.flat(2)));
+  for (const [i,row] of G.entries()) {
+    const predicted=project(row).prediction;
+    const error=e+outputs.reduce((s,q,k)=>s+Math.hypot(...dot(row,q.mode))*output_bounds[k],0);
+    if (predicted.some((z,j)=>Math.hypot(...sub(z,Y[i][j]))>floor+error))
+      return stop('measurement outside fixture return range');
+  }
+  if (data.hidden_feedback_norm>cut*Math.max(1,Math.hypot(...L.flat(2))))
+    return stop('unseen returns can alter device launches');
+  if (e>0&&L.some(row=>norm(row)>0))
+    return stop('measurement uncertainty changes the excitation basis');
+  const A=F.map((row,i)=>row.map((z,j)=>add(z,returns[i].prediction[j])));
+  const inputs=span(trans(A));
+  data.inputs=inputs;
+  if (!inputs.length||!outputs.length) return stop('empty input or output subspace');
+  const projected_S=observed.map(row=>inputs.map(p=>dot(row,p.witness)));
+  const absolute_error_bounds=output_bounds.map(x=>inputs.map(p=>x*one(p.witness)));
+  // Check all instrument columns, including redundant launches.
+  const residualFloor=cut*Math.max(1,Math.hypot(...observed.flat(2)));
+  for (const [j,a] of trans(A).entries()) {
+    const coeff=inputs.map(p=>dot(p.mode.map(conj),a));
+    for (const [i,row] of projected_S.entries()) {
+      const error=absolute_error_bounds[i].reduce((s,v,k)=>s+v*Math.hypot(...coeff[k]),output_bounds[i]);
+      if (Math.hypot(...sub(observed[i][j],dot(row,coeff)))>residualFloor+error)
+        return stop('inconsistent return on the launch span');
+    }
+  }
+  if (!projected_S.every(row=>row.every(complex))||!absolute_error_bounds.flat().every(finite))
+    throw new RangeError('unresolved observable scale');
+  return {...data,status:'projected',projected_S,absolute_error_bounds};
+}
+
 // Full calibrated joint fixture with instrument channels first and
 // device channels second. One instrument channel per device channel.
 function removeCoupled(input,common) {
@@ -114,7 +199,8 @@ function removeCoupled(input,common) {
     before:inspect(M,old,w,source,tolerance),fixture_diagnostics:inspect(f.S,f.channels,w,f.source,tolerance),
     forward_singular_values:forward,reverse_singular_values:back,block_error_bound:d};
   if (![back,forward].every(s=>s.min>d+64*n*Number.EPSILON*Math.max(1,s.max)))
-    return {...info,status:'unresolved',reason:'fixture transmission subspace not resolved',S:null};
+    return {...info,status:'unresolved',reason:'fixture transmission subspace not resolved',S:null,
+      observable:visibleModes(R,G,F,L,M,e,f.absolute_error)};
   // G B = M - R. multiport fits Y = X S^T on rows, hence the
   // transpose here is intentional and must not conjugate the phases.
   const trials=G.map((row,i)=>({incident:row,outgoing:M[i].map(([x,y],j)=>
