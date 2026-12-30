@@ -413,3 +413,23 @@ in the last group. All gain limits and disturbances are synthetic.
 三档各 96 个矩阵，96、96、64 项有界且均覆盖矩阵和两留出。
 最后一档的 32 个高功率比案例未决。忽略增益后矩阵覆盖各
 75、25、20，末档有 8 项留出反号。均为合成扰动。
+
+If part of the gain error is common, pass `gain_offset=(-.069, .069)`
+and individual intervals such as (.999, 1.001). The same offset c
+is added to every gain. The first denominator changes by (1−r)c.
+Each subsequent reading is linear fractional in c at fixed f₀, so the
+two endpoints suffice for its range after enclosing f₀ separately.
+Dependence between f₀ and c is still lost.
+
+Run `python benchmarks/jones_gain.py --common <shutter.jsonl`.
+The two synthetic offsets ±0.068 with alternating residuals ±0.0008
+give 192/192 bounded matrices and 384/384 covered queries. The broader
+independent model leaves 64 matrices unresolved. With the common model
+128 queries exclude zero, compared with 64 under independent intervals.
+The independent-gain failures above remain in effect for that data.
+
+增益共用偏移 c 时首项系数只改变 (1−r)c。先求首项区间，
+其余项固定首项后关于 c 是分式线性的，取两端即可，仍会损失
+首项和 c 之间的相关性。合成共同偏移 ±0.068 加交替残差后，
+共同模型覆盖 192 个矩阵和 384 个留出，排零 128 项。独立模型
+有 64 个矩阵未决，排零 64 项。原独立扰动的负结果仍保留。

@@ -6,23 +6,28 @@ from os_photonics.jones_probe import gain_intervals
 from jones_disk import setup, settings, KEYS, SHIFT
 
 
-def trial(row, data):
+def trial(row, data, *, offset=None):
     true, held, refs, probes = data
     for key, tol in zip(KEYS, SHIFT):
-        for radius in (1e-7, 1e-3, .07):
+        for radius in ((1e-7, 1e-3, .07) if offset is None else (.07,)):
             args = settings(row, key, held)
             del args["inputs"]
-            change = .8*radius
-            args["readings"] = [v+(-1)**i*change*p[key]
+            bias = offset or 0
+            change = .8*radius if offset is None else .0008
+            args["readings"] = [v+(bias+(-1)**i*change)*p[key]
                                 for i, (v, p) in enumerate(zip(args["readings"], probes))]
-            args["anchors"] = [(t, v-(-1)**i*change*row["ratio"]*probes[0][key], e)
+            args["anchors"] = [(t, v+(bias-(-1)**i*change)*row["ratio"]*probes[0][key], e)
                                for i, (t, v, e) in enumerate(args["anchors"])]
-            for method, width in (("bounded", radius), ("locked", 0)):
+            control = ("locked", 0, 0) if offset is None else ("common", .001, .069)
+            for method, width, shared in (("bounded", radius, 0), control):
                 box = [1-width, 1+width]
-                out = gain_intervals(**args, gains=[box]*16, anchor_gains=[box]*len(args["anchors"]))
+                out = gain_intervals(**args, gains=[box]*16, anchor_gains=[box]*len(args["anchors"]),
+                                     gain_offset=(-shared, shared))
                 record = dict(radius_nm=row["table"]["radius_nm"], fixed=row["fixed"],
                               ratio=row["ratio"], scale=row["scale"], radius=radius, quantity=key,
                               method=method, status=out["status"], denominator=out["denominator"])
+                if offset is not None:
+                    record["offset"] = offset
                 if out["status"] == "bounded":
                     a, bound = out["matrix"], out["operator_error"]
                     diff = np.linalg.norm(a-true[key], ord=2)
@@ -40,6 +45,8 @@ def trial(row, data):
 
 
 if __name__ == "__main__":
+    # #1110 comment 8235583757
+    offsets = (-.068, .068) if sys.argv[1:] == ["--common"] else (None,)
     cache = {}
     for line in sys.stdin:
         item = json.loads(line)
@@ -47,5 +54,6 @@ if __name__ == "__main__":
             r, w = (item["table"][k] for k in ("radius_nm", "wavelength_nm"))
             if (r, w) not in cache:
                 cache[r, w] = setup(r, w)
-            for record in trial(item, cache[r, w]):
-                print(json.dumps(record, allow_nan=False))
+            for bias in offsets:
+                for record in trial(item, cache[r, w], offset=bias):
+                    print(json.dumps(record, allow_nan=False))
