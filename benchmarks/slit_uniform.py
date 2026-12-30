@@ -18,7 +18,7 @@ def quadrature(n):
     return t,np.r_[.625*w,.375*w]*response(OPTICS,t)/2
 
 
-def counts(case,signals,energy):
+def counts(case,signals,energy,beams=BEAMS):
     means = []
     steps = 2*np.exp(1j*np.deg2rad([-.32,90.64,179.27,271.12]))
     def frame(record,y,phases=steps):
@@ -27,7 +27,7 @@ def counts(case,signals,energy):
                 means.append((c,record["events_per_unit"]*abs(y+s*ref)**2/2+d))
     for z,label,_,_ in SETTINGS:
         anchor = .87*np.exp(-.15j)
-        for key,y in (("forward",anchor),("reverse",anchor*z*BEAMS[z])):
+        for key,y in (("forward",anchor),("reverse",anchor*z*beams[z])):
             frame(case["monitors"][label][key],y,[2,2j,-2,-2j])
     slit = case["slit"]
     for record,y in zip(slit["pilot"],segment(OPTICS,256,16)):

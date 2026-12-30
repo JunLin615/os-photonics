@@ -4,7 +4,7 @@ from slit_visible_witness import (np,minimize,profile,integrate,DRIVES,GAIN,visi
 from slit_uniform import fields,OPTICS,BEAMS,RATIOS,COMMANDS,quadrature,counts
 
 
-def run(g,cases,export=False):
+def run(g,cases,export=False,drive_radius=0.,frozen=False):
     case = cases[0]
     family = case["family"]
     study = family["slit"]["receiver"]["study"]
@@ -37,6 +37,15 @@ def run(g,cases,export=False):
     def unpack(v):
         return (142.08+.02*v[0],base+complex(*v[1:3])*study["index_radius"],
                 1+.001*complex(*v[3:5]),.1*v[5],1+.001*complex(*v[6:8]),1+.001*complex(*v[8:10]))
+    def beams(v):
+        result = BEAMS.copy()
+        if drive_radius:
+            for q,i in zip((-1j,1,-1),(11,13,15)):
+                result[q] *= 1+drive_radius*complex(*v[i:i+2])
+        return result
+    def ratios(v):
+        values = beams(v)
+        return np.array([z*values[z] for z,angle in COMMANDS])
     def model(v):
         r,n,h,a,b,c = unpack(v)
         terms = np.stack([transform@predict(532,r,n,12,roots[:,None],np.zeros(13),[1],channel=key)
@@ -44,28 +53,46 @@ def run(g,cases,export=False):
         data = ((B*rev)*terms).sum(axis=-1)
         poles_out = (terms[0]*rev[:,0,0])@modes(np.array([0,180])).T
         A = (modes(rows+a)*(w/w.sum())[None,:,None]).sum(axis=1)
-        slit = h*(A*(1+np.array(RATIOS)[:,None]*parity))@terms[0]
+        slit = h*(A*(1+ratios(v)[:,None]*parity))@terms[0]
         return slit,poles_out,data
     def errors(v,results):
         r,n,h,a,b,c = unpack(v)
         slit,p,data = results
         return [cycle-slit,poles/b-p,c*measured-data]
+    pairs = (1,3,6,8,11,13,15) if drive_radius else (1,3,6,8)
     def slack(v):
         e = np.concatenate([abs(x).ravel() for x in errors(v,model(v))])
-        return np.r_[[1-v[i:i+2]@v[i:i+2] for i in (1,3,6,8)],v[10]-1e4*e]
-    start = np.zeros(11)
+        return np.r_[[1-v[i:i+2]@v[i:i+2] for i in pairs],v[10]-1e4*e]
+    start = np.zeros(17 if drive_radius else 11)
     start[10] = 10
-    fit = minimize(lambda v:v[10],start,method="SLSQP",bounds=[(-1,1)]*10+[(0,None)],
-                   constraints=[dict(type="ineq",fun=slack)],options=dict(maxiter=150,ftol=1e-8))
-    v = fit.x.copy()
-    for i in (1,3,6,8):
-        v[i:i+2] /= max(1.,np.linalg.norm(v[i:i+2]))
-    v[:10] *= 1-1e-8
+    if frozen:
+        assert g==.001 and drive_radius==2e-5
+        v = start.copy()
+        v[0] = .99999999
+        v[5] = -.029511536064916154
+        def store(i,value):
+            v[i:i+2] = [value.real,value.imag]
+        store(1,(1.500011353667883+.010032754932892525j-base)/study["index_radius"])
+        store(3,(.9995013414609839-.0003412049692990935j-1)/.001)
+        store(6,(.9995206244637512-.0003515683937007233j-1)/.001)
+        store(8,(1.000499857554043+.0003994622701961923j-1)/.001)
+        changed = [1.0002043690009028+.0002991174425989877j,
+                   .9997870706723792+.000433895256769826j,
+                   1.0001048700480257-.0002075777733014749j]
+        for q,i,value in zip((-1j,1,-1),(11,13,15),changed):
+            store(i,(value/BEAMS[q]-1)/drive_radius)
+    else:
+        fit = minimize(lambda v:v[10],start,method="SLSQP",bounds=[(-1,1)]*10+[(0,None)]+[(-1,1)]*(len(start)-11),
+                       constraints=[dict(type="ineq",fun=slack)],options=dict(maxiter=150,ftol=1e-8))
+        v = fit.x.copy()
+        for i in pairs:
+            v[i:i+2] /= max(1.,np.linalg.norm(v[i:i+2]))
+        v *= 1-1e-8
     r,n,h,a,b,c = unpack(v)
     x,U = quadrature(48)
     check = np.array([h*(reference(532,r,0,counter=q,order=16,mean=n,
                       angles_deg=angle+a+.5*x)["amplitude"][:,0]@U/U.sum())
-                      for (_,angle),q in zip(COMMANDS,RATIOS)])
+                      for (_,angle),q in zip(COMMANDS,ratios(v))])
     controls = check,endpoints(r,n,0),visible(angles,weights,r,n,16,24,True)
     gap = max(abs(x-y).max() for x,y in zip(controls,model(v)))
     residual = errors(v,controls)
@@ -75,11 +102,22 @@ def run(g,cases,export=False):
     peaks = [float(abs(e).max()) for e in residual]
     legal = (abs(r-142.08)<=.02 and abs(n-base)<=study["index_radius"] and abs(a)<=.1
              and max(abs(z-1) for z in (h,b,c))<=.001)
-    held = counts(family,(check+residual[0])*m[0],energy)
+    held = counts(family,(check+residual[0])*m[0],energy,beams(v))
     calibrated = [raw(row["direct"],weights,(controls[2]+residual[2])/c) for row in cases]
     high = max(peaks)+study["margin"]
     force = reference(532,r,0,counter=DRIVES[0],order=16,mean=n)["force"]
-    print(g,fit.success,unpack(v),legal,held,calibrated,truth,force,gap,peaks,high,
+    if drive_radius:
+        from os_photonics.slit_counter import cycle as read
+        report = read(**family)
+        changed = beams(v)
+        scores = []
+        for q,label in ((1j,"+i"),(-1j,"-i"),(1,"+1"),(-1,"-1")):
+            disk = report["monitors"][label]
+            scores.append(float(abs(changed[q]-complex(*disk["center"]))/disk["radius"]))
+        shift = max(abs(changed[q]/BEAMS[q]-1) for q in BEAMS)
+        print("monitors",drive_radius,changed,shift,scores)
+        legal &= shift<=drive_radius and max(scores)<=1
+    print(g,"frozen" if frozen else fit.success,unpack(v),legal,held,calibrated,truth,force,gap,peaks,high,
           bool(legal and gap<1e-9 and high<=study["error"] and
                all(x==y for x,y in [held,*calibrated])))
 
@@ -88,5 +126,13 @@ if __name__=="__main__":
     records = {}
     for g,N,batch,case in groups():
         records.setdefault(g,[]).append(case)
+    import sys
     for g,cases in records.items():
-        run(g,cases)
+        if "--frozen" in sys.argv:
+            if g:
+                run(g,cases,drive_radius=2e-5,frozen=True)
+        elif "--drive" in sys.argv:
+            for delta in (4e-6,1e-5,2e-5):
+                run(g,cases,drive_radius=delta)
+        else:
+            run(g,cases)
