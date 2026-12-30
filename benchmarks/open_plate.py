@@ -110,3 +110,47 @@ with session() as run:
             errors.append(max(abs(a-b) for a,b in zip(widths,target)))
             print("TIR strip",pol,20/n,widths,target)
         assert errors[1]<errors[0] and errors[1] < (.003 if pol=="TE" else .019)
+
+        # Finite angular glass illumination. Use one surviving absorbing
+        # center sample and its mirror symmetry as a phase discriminator.
+        device = dict(case(1,pol,30), incidence_side="substrate")
+        del device["angle_deg"]
+        if pol == "TM":
+            device["tm_cell"] = "square"
+        def focus(*bins):
+            pupil = [dict(amplitude=[a,0],range_deg=[l,h]) for l,h,a in bins]
+            reply = run(dict(task="subfocus",source="synthetic coherent pupil",
+                             device=device,pupil=pupil,power_W=.001,length_y_m=1e-5))["result"]
+            assert reply["status"]=="computed"
+            assert abs(reply["diagnostics"]["optical_theorem"]) < 1e-10
+            return reply
+
+        ref = run(dict(device,task="substrate2d",angle_deg=55))["result"]
+        narrow = focus((54.9995,55.0005,1))
+        scale = radians(.001)*1.5/532
+        for value,key in [(narrow["absorbed"],"absorption_nm"),
+                          (narrow["lower"]["scattered"],"lower_nm"),
+                          (narrow["upper"]["scattered"],"upper_nm")]:
+            assert abs(value/scale-ref[key]) < 1e-8
+        mixed = focus((30,58,1))
+        assert 0 < mixed["upper"]["background"] < 1
+        right = focus((44,58,1))
+        assert right["upper"]["background"] == 0
+        assert right["lower"]["interference"] < 0
+        odd = focus((-58,-44,1),(44,58,-1))
+        even = focus((-58,-44,1),(44,58,1))
+        assert abs((odd["absorbed"]+even["absorbed"])/2-right["absorbed"]) < 1e-12
+        if pol == "TE":
+            assert odd["absorbed"] < 1e-25 < even["absorbed"]
+        else:
+            assert odd["absorbed"] > 2*even["absorbed"]
+        print("Glass pupil",pol,odd["absorbed_W"],even["absorbed_W"],mixed["upper"])
+
+        if pol=="TE":
+            sequence = [odd["absorbed_W"]]
+            for n in (2,3,4):
+                device.update(case(n,pol,30))
+                del device["angle_deg"]
+                sequence.append(focus((-58,-44,1),(44,58,-1))["absorbed_W"])
+            assert 1.9e-9 < sequence[1] < sequence[2] < sequence[3] < 2.5e-9
+            print("Resolved dark center",sequence)

@@ -73,3 +73,36 @@ contact_index is the first substrate cell in the flattened grid.
 光学覆盖区为 60 × 40 nm，沿 y 延伸 10 μm，基底热厚 80 nm。
 吸收区宽 20 nm。接触两侧格心温差还包括半格导热温降，不能直接当成
 接触温跃。前表面均温的独立解析对照不保证最高格心温升已经收敛。
+
+## Glass-side coherent pupil / 基底侧相干照明
+
+Set device.incidence_side to "substrate" and specify the pupil in glass,
+angles from −z toward +x. Interpret focus_nm as the reference focus in
+uninterrupted glass. The incident phase is
+exp(−i m k [x_f sin θ − z_f cos θ]), m the substrate/host index ratio.
+Split bins at both critical angles and use a sine-squared change of
+variable on each interval to resolve the square-root endpoints.
+Each mode has the [equal irradiance convention](open2d.md) and the
+incident normal width is 2π/(m k). Convert scattered widths to fractions
+using m k/(2π). The transmitted specular power includes the angular
+Jacobian. An evanescent component drives the device but contributes
+no direct upper power. lower includes specular interference, while
+supercritical still counts only scattered lower power above the cutoff.
+
+Run `python benchmarks/open_plate.py`. With the 60 nm strip 30 nm from
+the surface, choose two uniform bins [−58°,−44°] and [44°,58°], with
+relative sign −1 or +1, 1 mW over 10 µm along y. At 20 nm pitch
+the **single lossy center cell** lies on the TE antisymmetry node for
+the negative sign. The discrete absorbed power vanishes there and rises
+to 0.44615 µW for the positive sign. TM gives 0.19634 and 0.08167 µW
+respectively because its two components have different parity.
+
+负号时中心单点的 TE 吸收为零只对本离散模型成立。有限宽度吸收区会采到
+节点两侧的光场。两种相对相位的吸收均值等于单侧照明结果。另用 55° 窄瞳
+对照平面波、30° 至 58° 跨临界角光瞳检查背景与散射干涉。无真实样品数据。
+
+Keeping the lossy stripe at 20 nm width and refining the pitch to
+10, 6.67 and 5 nm resolves 1.960, 2.320 and 2.446 nW respectively
+for the odd TE pupil. Converged angular quadrature at the starting
+mesh did not resolve this spatial bias. The last change is not an
+error bound.
