@@ -2206,3 +2206,40 @@ control. Pretending the split is exact covers 496/640 and rejects
 用斜率跳变与偏移平方限制遗漏三角形积分。共用分点比逐项放宽更能
 保留判号能力。误当精确位置会误报 72 个无扰动对照。以上不含
 外端点偏移或源谱本身的误差。
+
+### Independent split and gain standards / 独立分点和增益标准
+
+Use `os_photonics.ramp_edge.calibrate` with positive relative T/C
+gain limits, an interior split interval and two independent intervals
+of dark-subtracted contrast before gain correction. The balanced
+standard has equal physical powers, so its observed contrast c implies
+gain (1+c)/(1−c). For the rising standard, response 2t−1 averaged
+with density 2t/s² on [0,s] is 4s/3−1. Invert this after correcting
+the gain and expand by the absolute split mismatch allowance. None
+denotes inconsistent calibration. Apply correct to each sample interval
+using the returned gain, then pass the returned split as split_range
+to bound. It restricts the quadratic extrema and the maximum triangle
+area. The method loses dependence between the inferred split and gain.
+
+Run `python -I tests/ramp_edge.py` and
+`python benchmarks/pupil_split_standard.py` with the knot dependencies.
+[Registration](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233025999).
+The four science windows and two references each use a sixth of the
+pre-gain budget. T gain is .998 or 1.002, bracketed by [.997,1.003].
+Each exposure has its own blocked counts. Divide risk .005 equally.
+The sample split lies within .05 of 1/3. Test offsets −.04, 0, .04
+and held 1/60 with the same or a .001 higher standard split.
+
+Of 384 sets all cover the synthetic integrated change, even without
+calibration. No empty intersections or false rejections. No prior-only
+or balance-only case excludes zero. With both standards and no mismatch
+only 1/32 perturbed sets at 10¹² excludes zero. With mismatch allowance
+none do. Both lower budgets (10⁸ and 10¹⁰) remain unresolved. Ignoring
+the .001 discrepancy misses the actual split in 159/192 sets despite
+covering the integrated change. Coverage alone conceals calibration
+errors in these broad intervals.
+
+独立等分标准约束相对增益，左升斜窗标准利用已知线性响应约束分点。
+允许标定与样品分点不同，须提供绝对偏移上限。忽略 .001 偏移会漏掉
+159/192 个真实分点，尽管最终积分区间都覆盖。正确联合标定也仅在
+无偏移最高档排零 1/32。各档均保留未决，不能推断实测可辨。
