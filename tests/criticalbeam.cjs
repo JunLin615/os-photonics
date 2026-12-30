@@ -64,6 +64,9 @@ for(const polarization of ['s','p']){
   const adaptive=solve({...guide,turn_budget:512,receivers_nm:[430,75000]}).winding
   const [nearFace,far]=adaptive.receivers
   if(!(nearFace.power[0]>.82&&far.power[1]<.031))throw Error('centroid mistaken for modal alignment')
+  const [xmin,xmax]=nearFace.competitive_nm
+  if(!(xmin<0&&xmax<11000&&far.competitive_nm===null))throw Error('receiver location')
+  near(Math.exp(-.5*((xmax-430)/guide.waist_nm)**2),2*nearFace.power[0]-1,1e-12)
   const reverse=solve({...guide,turn_budget:512,stack:{...guide.stack,angle_deg:-48}}).winding
   const bare=solve({...guide,turn_budget:512,receivers_nm:[75000],stack:{...guide.stack,layers:[]}})
   // Direct midpoint quadrature of bare TE reflection, with the

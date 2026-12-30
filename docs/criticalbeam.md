@@ -185,3 +185,33 @@ No detector hardware or finite aperture is assumed.
 入射面平移同一种高斯功率模式，分别计算复振幅与接收功率上下限。两个位置
 对应独立设置，模式相互重叠时不能把功率相加。大质心位移不等于有效接收位置，
 比较两个位置也不能证明全局最优。
+
+### Excluding other receiver locations / 连续位置排除
+
+The lower power estimate also uses a scalar projection onto the
+estimated mean phasor. Bound the cosine on each local phase arc,
+subtract the Gaussian mass integration allowance, and square only a
+positive summed lower bound. The complex disk estimate is retained.
+
+For each probe collecting at least fraction L, competitive_nm contains
+**every** position of the same translated Gaussian family capable of
+collecting L or more. A null interval field means no finite restriction
+was obtained. For any two normalized receiving modes meeting that
+threshold, project them onto the common normalized reflected field.
+The parallel contributions to their mutual overlap have magnitude at
+least L. The orthogonal contributions have magnitude at most 1−L.
+Hence the magnitude of their mutual overlap is at least 2L−1.
+
+For separation d the full Gaussian mutual overlap has magnitude
+exp(−d²/(2w²)). Removing the two tails at ±8σ and normalizing changes
+the overlap by at most twice the missing probability, below 3e−15.
+Allow 4e−15 here for that truncation. The model assumes ideal power
+waves at the specified plane. No tilt or waist optimization is included.
+
+At 1024 visits the 430 nm probe gives L ≈ 0.98531. All matching or
+better positions lie between roughly −6.90 and +7.76 µm. The interval
+is necessary only. It does not assert that every point performs well.
+
+两个归一化接收模式若从同一单位场接收的功率占比均至少为 L，它们的重叠模长
+至少为 2L−1。由平移高斯模式的重叠可排除太远的位置，无需把位置离散成候选点。
+区间只给出必要条件，不能证明其中每一点可用，也不包含倾角或腰斑变化。
