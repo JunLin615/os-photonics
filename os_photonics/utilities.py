@@ -23,6 +23,14 @@ def _records():
             delay_s=[-5e-12,5e-12], budget=1000)),
         "line_segments": ("solve", "coatedsphere", None),
         "line_report": ("solve", "coatedsphere", None),
+        "shared_counts": ("solve", "coatedsphere", dict(
+            source="synthetic complementary gate records", kind="synthetic",
+            candidates=dict(A=[".3", ".5", ".7"], B=[".7", ".5", ".3"], C=[".3", ".45", ".7"]),
+            counts=[[300020, 700030], [500020, 500030], [700020, 300030]],
+            nominal_counts=1000000, split_error=".0001", relative_error=".001",
+            dark_means=[20, 30], dark_change=20, alpha=".01", unknown_labels=True,
+            equal_dose=True, common_calibration=True, stable_source=True,
+            known_dark=True, linear_poisson=True, unsaturated=True)),
         "jones_affine": ("solve","jones_affine",dict(
             source="synthetic simultaneous transfer", depth=24, channels=[
                 dict(quantity="net_W", values=[12,13,8,7], errors=[.01]*4,

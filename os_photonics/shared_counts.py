@@ -95,3 +95,34 @@ def fit(*, counts, red_fractions, nominal_counts, split_error, relative_error,
         if witness is not None:
             return dict(status="compatible", order=list(order), **witness)
     return dict(status="incompatible")
+
+
+def solve(*, source, kind, candidates, counts, nominal_counts, split_error,
+          relative_error, dark_means, dark_change, alpha, unknown_labels,
+          equal_dose=False, common_calibration=False, stable_source=False,
+          known_dark=False, linear_poisson=False, unsaturated=False):
+    """Compare named fixed schedules using the same simultaneous mean boxes."""
+    if (not isinstance(source, str) or not source.strip() or kind not in ("synthetic", "measured")
+            or not isinstance(candidates, dict) or not candidates
+            or any(not isinstance(k, str) or not k.strip() for k in candidates)):
+        raise ValueError("provide a source, kind and named schedules")
+    if not all(flag is True for flag in (equal_dose, common_calibration, stable_source,
+                                         known_dark, linear_poisson, unsaturated)):
+        return dict(status="unsupported", source=source, kind=kind,
+                    reason="missing exposure, source or calibration assumption")
+    rows = [tuple(row) for row in counts]
+    dark = tuple(dark_means)
+    results = {key: fit(counts=rows, red_fractions=red, nominal_counts=nominal_counts,
+                        split_error=split_error, relative_error=relative_error,
+                        dark_means=dark, dark_change=dark_change, alpha=alpha,
+                        unknown_labels=unknown_labels) for key, red in candidates.items()}
+    compatible = [key for key, result in results.items() if result["status"] == "compatible"]
+    status = "multiple" if len(compatible) > 1 else "single" if compatible else "none"
+    return dict(status=status, source=source, kind=kind, alpha=str(F(alpha)),
+                unknown_labels=unknown_labels, compatible=compatible, results=results)
+
+
+if __name__ == "__main__":
+    import json
+    import sys
+    print(json.dumps(solve(**json.load(sys.stdin)), allow_nan=False))
