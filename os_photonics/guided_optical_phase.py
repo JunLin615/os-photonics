@@ -3,8 +3,8 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 
-def intensity(b, index, wave, rear, det, slope, rise, local, lower, upper, second, offset=None):
-    """Return lower bounds on |E det/(2ib)|² in rear-first cells."""
+def intensity(b, index, wave, rear, det, slope, rise, local, lower, upper, second, offset=None, *, error=None):
+    """Bound |E det/(2ib)|² below, or above given total field error bounds."""
     from flint import acb, arb
     n = len(local)
     coef = -b*b/(det*n)
@@ -36,8 +36,13 @@ def intensity(b, index, wave, rear, det, slope, rise, local, lower, upper, secon
         # are enclosed by L_cell R_cell^2 with interval arguments.
         prior = (v.conjugate()*l*(earlier[j]+v*(v*d))).real
         scale = 1+2*suffix
-        base = lower[j]**2 if scale >= 0 else arb(lower[j]).union(upper[j])**2
-        result[j] = (base*scale+2*prior-2*upper[j]*second[j]).max(0).lower()
+        if error is None:
+            base = lower[j]**2 if scale >= 0 else arb(lower[j]).union(upper[j])**2
+            result[j] = (base*scale+2*prior-2*upper[j]*second[j]).max(0).lower()
+        else:
+            base = upper[j]**2 if scale >= 0 else arb(lower[j]).union(upper[j])**2
+            bound = base*scale+2*prior+2*upper[j]*second[j]+error[j]**2
+            result[j] = bound.min((upper[j]+error[j])**2).upper()
         suffix += (l*v*d).real
     return result
 

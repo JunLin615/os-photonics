@@ -8005,3 +8005,41 @@ These are comparisons conditional on staying within the material law.
 未决。留出 400、500 mW 唯一稳态，800、900 mW 排除。
 700 mW 用 64、128 格未决，256、512 格排除。不能据此预测
 从浴温启动的越界时间、温区外温度或发散。
+
+### Upper bound with optical phase / 保留相位的稳态上界
+
+[15P](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8238494648).
+Run `python -I tests/guided_steady_phase.py` and
+`python -I examples/guided_steady_phase.py` with python-flint.
+Call `guided_steady_phase.compare` with the 15O inputs plus the
+positive integer pieces. Use the 15O floor and contraction ratio
+on the original full uncertainty range. Partition only the fixed
+thickness into equal closed intervals for the upper heat estimate.
+
+With the 13AC normalized optical field v, first correction u, total
+change magnitude at most e and remaining corrections bounded by z,
+bound the squared field above by
+
+    |v|² + 2 Re(conj(v) u) + 2 |v| z + e².
+
+Reuse the phase-sensitive first-order integral with the upper
+endpoint for a nonnegative coefficient of |v|². Also cap by
+(|v|+e)². For each cell multiply by the absorption factor with
+upper real and imaginary index offsets. Their product increases
+through 320 K, where the two upper indices are 2.0401 and 0.1601.
+Combine with the largest resistance to bath in that cell. Require
+all thickness intervals to pass, or retain the previous global bound.
+
+At constant 600 mW and 256 segments, one, four and sixteen pieces
+give rise bounds below 21.073, 20.112 and 19.885 K respectively.
+Only the last certifies a unique steady in-range solution. At 64
+segments all three are unresolved, with 20.078 K as the last upper
+bound. The 500 mW control remains certified. The 650 mW holdout
+stays unresolved. Both precisions agree. Independent transfer
+matrices check individual cell powers. No startup claim follows.
+
+全厚度共用原温升下限和收缩比，固定实厚的子区间内单独限制光学
+吸收上界，保留一阶复相位并计入剩余场和总场变化平方项。
+600 mW、256 格、16 片可证温区内唯一稳态，温升低于 19.885 K。
+64 格三档均未决，500 mW 保持可证，650 mW 未决。
+未据此判断启动过程。
