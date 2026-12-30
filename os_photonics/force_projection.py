@@ -5,7 +5,7 @@ import numpy as np
 from scipy.optimize import linprog
 from flint import ctx
 
-from .conditional_force import calc, pair, value
+from .conditional_force import calc, pair, value, upper
 
 
 def propose(*, study, counter, irradiance_W_m2, common_amplitude_error,
@@ -26,6 +26,7 @@ def propose(*, study, counter, irradiance_W_m2, common_amplitude_error,
         row["weight"] = [1, 0]
     q = dict(study=s, counter=counter, irradiance_W_m2=irradiance_W_m2,
              common_amplitude_error=common_amplitude_error, common_phase_deg=common_phase_deg)
+    upper(**q, multiplier_N=0)  # Validate the same study domain as the replay.
     with ctx.workprec(192):
         probes = [calc(q, value(0), [j], False) for j in range(6)]
         signal = np.array([complex(v[0])*count for v in probes[0][2]])
