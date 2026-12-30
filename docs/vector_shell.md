@@ -1933,3 +1933,41 @@ The held geometry changes both radius and wavelength.
 先重组复场再算功率与力矩。仅限二阶，需复核新权重下的被动性。
 16 组重新积分与复用差均小于 3.8e−16 nm，但这不约束级数截断误差。
 另以连续壳层对照，留出组合同时改变半径和波长，无法单独归因。
+
+### Dipole sidebands with angular returns / 有回返的体素侧带
+
+For opposing signed harmonics use
+`cylindrical_recoil.winding_increment(..., winding=3, paired=True)`.
+For |j|≥3 the two sets ±1+kj for positive and negative k are disjoint.
+Use the complex difference from an axisymmetric calculation at identical
+sites. This function computes the recoil from those sidebands only.
+In particular its negative net term is scattered power leaving in the
+retained modes, not the total absorption. Supply the entire m=±1
+response separately, including extinction and angular paths back into
+those orders. A radial calculation alone can miss these returns.
+
+Run the [registered synthetic test](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234239948)
+from an installation with NumPy, SciPy and Node.
+
+```sh
+python -I tests/jones_sidebands.py
+python benchmarks/voxel_jones.py >original.jsonl
+python benchmarks/jones_radial_pair.py >radial.jsonl
+python benchmarks/jones_paired_voxel.py <radial.jsonl >paired.jsonl
+```
+
+Both the hybrid and radial controls use the same dipole sideband
+difference. The hybrid uses second-degree Green m=±1 fields from all
+three winding profiles. The radial control omits angular perturbations
+in that continuum calculation. Mirror projects the hybrid under axial
+reflection symmetry. Direct uses all dipole modes without subtraction.
+The reference includes both continuum truncations and the stress check
+from radial.jsonl. For hybrid comparisons, cross both polar quadratures
+with all four central field estimates. Compare adjacent dipole grid
+sizes separately. This does not repair the dipole internal field.
+
+正负绕向扰动会回到 m=±1，paired=True 只计两侧散射的反冲增量，
+其中净功率为负的侧带功率，不能直接作吸收使用。混合计算用连续
+二阶场补入完整的 m=±1 通道，径向对照则在这两项忽略角向扰动。
+镜射投影另需相应对称性。保留未修正体素与相邻网格差，不把混合
+方法的表现归给体素内部场。

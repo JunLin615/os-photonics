@@ -42,16 +42,17 @@ def continuum(j, angle, *, spectra=None, phases=PHASE):
     return np.array(values), max(gap)
 
 
-def voxel(run, n, axis, transverse, j, angle, *, quarter_turn=False, fields=None):
+def voxel(run, n, axis, transverse, j, angle, *, quarter_turn=False, fields=None,
+          radius=R, wavelength=532, material=None, fields_only=False):
     z = np.asarray(axis)/np.linalg.norm(axis)
     x = np.asarray(transverse)/np.linalg.norm(transverse)
     y = np.cross(z, x)
-    sphere = dict(radius_nm=R, diameter_cells=n, match_sixth=True, n=[1.5, .01],
+    sphere = dict(radius_nm=radius, diameter_cells=n, match_sixth=True, n=[1.5, .01],
                   linear_correction=True, radial_correction=True, harmonic_correction=True,
                   cubic_correction=True)
 
     def moments(direction, pol):
-        a = run(dict(task="voxeliter", wavelength_nm=532, direction=direction.tolist(),
+        a = run(dict(task="voxeliter", wavelength_nm=wavelength, direction=direction.tolist(),
                      polarization=np.column_stack([pol, np.zeros(3)]).tolist(), sphere=sphere,
                      force_irradiance_W_m2=1000, max_cells=512, pair_cache_bytes=1048576))["result"]
         if a["status"] != "converged":
@@ -60,7 +61,8 @@ def voxel(run, n, axis, transverse, j, angle, *, quarter_turn=False, fields=None
 
     sites = moments(z, x)
     points = np.array([s["center_nm"] for s in sites])
-    index = profile(points@np.stack([x, y, z]).T/R, j, angle)
+    local = points@np.stack([x, y, z]).T/radius
+    index = profile(local, j, angle) if material is None else material(local)
     sphere["site_indices"] = [dict(ijk=s["ijk"], n=[a.real, a.imag])
                               for s, a in zip(sites, index)]
 
@@ -76,16 +78,20 @@ def voxel(run, n, axis, transverse, j, angle, *, quarter_turn=False, fields=None
     if fields is not None:
         fields.update(points=points, plus=plus, minus=minus, direction=z)
 
+    if fields_only:
+        return
+
     def read(phi, count, check=False):
         q = np.exp(1j*phi)
         p = plus+q*minus
-        args = dict(**LIGHT, moments=[dict(center_nm=r, moment_nm3=np.column_stack([v.real, v.imag]))
-                                     for r, v in zip(points, p)], direction=z)
+        moments = [dict(center_nm=r, moment_nm3=np.column_stack([v.real, v.imag]))
+                   for r, v in zip(points, p)]
+        args = dict(LIGHT, wavelength_nm=wavelength, moments=moments, direction=z)
         out = jones_flux(**args, transverse=x, forward=[1, 0], reverse=[0, q],
                          nodes=count, cutoff=count)
         result = np.array([out[key] for key in ("axial_N", "torque_Nm", "net_W", "other_W")])
         if check:
-            a = integrate(**args, source="synthetic", object_nm=R, surface_nm=2.2*R, nodes=40,
+            a = integrate(**args, source="synthetic", object_nm=radius, surface_nm=2.2*radius, nodes=40,
                           polarization=x, counter=[q.real, q.imag], counter_jones=[[0, 0], [1, 0]])
             return abs(result[:3]-[a["longitudinal_N"], z@a["torque_Nm"], a["absorption_nm2"]*1e-15])
         return result
