@@ -17,6 +17,7 @@ def _records():
     force = json.loads(resources.files("os_photonics").joinpath(
         "slit_force_example.json").read_text(encoding="utf8"))
     return {
+        "line_report": ("solve", "coatedsphere", None),
         "cooling_receiver": ("solve","cooling_receiver",dict(
             source="synthetic steady load switched off at t=0",power_W=[1e-12],
             length_m=1e-6,conductivity_W_mK=1.,capacity_J_m3K=1e6,order=32,clock_radius=.001,
@@ -197,6 +198,7 @@ def guide(name=None):
     records = _records()
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
                         requires_node=key in ("graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
+    catalog["line_report"]["requires_python_packages"] = ["python-flint"]
     catalog["cooling_receiver"]["requires_python_packages"] = ["numpy"]
     catalog["radial_forecast"]["requires_python_packages"] = ["numpy"]
     catalog["graded_increment"]["requires_python_packages"] = ["numpy", "scipy"]
@@ -212,7 +214,7 @@ def guide(name=None):
     except ModuleNotFoundError:
         page = Path(__file__).resolve().parents[1]/"docs"/filename
     example = records[name][2]
-    if name in ("pupil_channel_pair","slit_counter","slit_polar","slit_polar_counts","slit_pole_ports","slit_pair_force"):
+    if name in ("line_report","pupil_channel_pair","slit_counter","slit_polar","slit_polar_counts","slit_pole_ports","slit_pair_force"):
         # Keep all raw event counts out of unrelated guide lookups.
         example = json.loads(resources.files("os_photonics").joinpath(
             name+"_example.json").read_text(encoding="utf8"))
