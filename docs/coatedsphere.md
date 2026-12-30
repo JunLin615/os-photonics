@@ -813,3 +813,33 @@ of shared synthetic observations.
 用同次参考计数给分光比加双尾界，亮度误差界 10 ppm 时高档从各
 32 增至 104、101/160。交替实际偏差 1% 时高档为 100、99；
 10% 时两法高档各 32，低档各 31。全部为合成计数，未验证交换精度。
+
+### Timed gain references / 两侧参考增益
+
+In discrete contrast mode use power.calibration in place of reference.
+Provide balanced=true and fixed_per_epoch=true, with before and after
+records containing counts, dark_counts and time_s relative to the signal.
+The epochs straddle zero. Repeats must share a single gain per epoch.
+Supply curvature_s2, a uniform bound on the magnitude of the second
+time derivative of natural log reverse/forward gain in s⁻².
+For times −a and b interpolate log gains with weights b/(a+b)
+and a/(a+b), add ±ab curvature_s2/2, exponentiate and intersect
+with the per-arm efficiency prior at the signal epoch.
+The two independent reference fits each receive 1/8 of the power risk.
+Time stamps are exact and exposure averaging is omitted.
+
+Run `python -I benchmarks/line_gain_clock.py` for the
+[registered gain trajectories](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8232554128).
+
+With log gain changing as 3×10⁻⁵ t+c t² relative to the signal,
+the correct curvature bounds resolve 101, 92 and 33 high frames per
+160 for c=0, 2×10⁻⁶ and 10⁻⁵ s⁻². All low cases resolve 32 each.
+Both power and force pairs remain covered. Ignoring curvature in
+the held high set covers only 65 power and 128 force pairs. Reusing
+only the earlier reference as stationary gives 14 wrong sign pairs,
+one rejection and no force coverage there.
+
+两侧等功率参考用对数增益二阶导数界控制插值误差，正确预算下三组
+高档判定 101、92、33/160。留出高档忽略曲率力覆盖 128/160，
+只用前次参考当作恒定增益时 14 帧错判、1 帧拒绝、力全漏。
+这里假定时刻精确，每组重复采样增益不变。
