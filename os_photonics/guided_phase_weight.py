@@ -1,45 +1,49 @@
 """Positive periodic weight for uniform thermal contraction and posterior error."""
-from .guided_phase_trap import _audit, _candidate, _response, _setup, _variation
+from .guided_phase_trap import _audit, _candidate, _response, _setup, _variation, _drive
 from .guided_depth_trap import _source
 from .guided_thermal_trap import _surface
 from .film_loads import _vector
 
 
-def _drive(mean, peak, weight):
-    """Multiply a positive-frequency expansion by a nonnegative cosine drive."""
-    import numpy as np
-    out = np.pad(weight*mean, (0, 1))
-    out[1:] += .5*peak*weight
-    if len(weight) > 1:
-        out[:len(weight)-1] += .5*peak*weight[1:]
-        out[0] += .5*peak*weight[1].conj()
-    return out
-
-
 def _majorant(data, source, weight, phases):
     """Continuous response to the weighted source, maximized over depth."""
-    import numpy as np
     drive = _drive(data["incident_W"], data["peak_W"], weight)
-    coeff, error = _response(data["thermal"], drive[:, None]*source, data["frequency_Hz"])
+    return _profile_bound(data, drive[:, None]*source, phases)
+
+
+def _profile_bound(data, watts, phases, *, magnitude=False):
+    import numpy as np
+    coeff, error = _response(data["thermal"], watts, data["frequency_Hz"])
     samples = np.fft.irfft(coeff, n=phases, axis=0, norm="forward")
-    edge = samples+_variation(coeff, phases)
+    edge = (abs(samples) if magnitude else samples)+_variation(coeff, phases)
     return (np.maximum(edge[:, 1:], edge[:, :-1])+error).max(axis=1), coeff[:, 0]
 
 
 def weighted_trap(*, iterations, cells, phases, order, samples, phase_residual=False,
-                  drive_errors_W=None, **data):
+                  drive_errors_W=None, align_peak=False, **data):
     """Check a depth box after weighting time by iterated front responses."""
     import numpy as np
+    if type(align_peak) is not bool or (align_peak and drive_errors_W is None):
+        raise ValueError("align_peak requires drive errors")
     if type(phase_residual) is not bool:
         raise ValueError("phase_residual must be boolean")
     if (type(iterations) is not int or iterations < 0 or type(phases) is not int
             or (not phase_residual and phases <= 2*(iterations+1))):
         raise ValueError("need nonnegative weight iterations and enough phases")
     power_error = 0.
+    aligned = None
     if drive_errors_W is not None:
         if not phase_residual or not _vector(drive_errors_W, 3) or min(drive_errors_W) < 0:
             raise ValueError("need phase_residual and nonnegative mean, cosine, sine errors in watts")
-        power_error = drive_errors_W[0]+float(np.hypot(*drive_errors_W[1:]))
+        a, b, c = drive_errors_W
+        if align_peak:
+            # hypot(A+b,c) - A dominates the lower amplitude excursion.
+            x = data["peak_W"]+b
+            amplitude = b+c*(c/(np.hypot(x, c)+x)) if c else b
+            aligned = (a, float(amplitude))
+            power_error = sum(aligned)
+        else:
+            power_error = a+float(np.hypot(b, c))
     box = _setup(data, cells, phases, order, samples, power_error)
     if "image" not in box:
         return dict(status=box["status"], stage="depth", depth=box, power_error_W=power_error)
@@ -47,14 +51,15 @@ def weighted_trap(*, iterations, cells, phases, order, samples, phase_residual=F
     _, upper, derivative = _source(data["pump"], low, high)
     trial = None
     if phase_residual:
-        trial = _trial(data, order, samples, cells, low, high, derivative, phases)
-        if power_error:
+        trial = _trial(data, order, samples, cells, low, high, derivative, phases, aligned)
+        if power_error and not align_peak:
             # A constant forcing bounds the extra absorption due to the
             # drive difference at the same projected trial temperature.
             extra = _surface(data["thermal"], power_error*upper, 0.)[0]
             bound, coeff = trial[1]
             bound += extra
             coeff[0] += extra
+        if power_error:
             data = dict(data, incident_W=data["incident_W"]+power_error)
         front = trial[1][1]
         drive, _ = _response(data["thermal"], np.tile(derivative, (order+1, 1)), data["frequency_Hz"])
@@ -72,6 +77,9 @@ def weighted_trap(*, iterations, cells, phases, order, samples, phase_residual=F
     checked = _check(data, box, derivative, weight, cells, phases, order, samples, trial)
     if drive_errors_W is not None:
         checked["power_error_W"] = power_error
+        if align_peak:
+            checked["phase_aligned"] = True
+            checked["amplitude_error_W"] = aligned[1]
     return checked
 
 
@@ -86,12 +94,26 @@ def _front_weight(data, derivative, iterations, phases):
     return weight
 
 
-def _trial(data, order, samples, cells, low, high, derivative, phases):
+def _trial(data, order, samples, cells, low, high, derivative, phases, aligned=None):
     import numpy as np
     q = _candidate(data, order, samples, cells, low, high)
     row, err, temps, slack = _audit(data, q, low, high, derivative, phases, details=True)
-    source = _majorant(data, err, np.array([1.+0j]), phases)
-    return row, source, (temps, slack)
+    drive = data if aligned is None else dict(data, incident_W=data["incident_W"]+sum(aligned))
+    bound, front = _majorant(drive, err, np.array([1.+0j]), phases)
+    if aligned:
+        # P' f - P q = P' (f-q) + (P'-P) q. Propagate the second term
+        # with its signs before taking absolute values for each coefficient.
+        mean, amplitude = aligned
+        if mean:
+            dc, _ = _profile_bound(data, q, phases, magnitude=True)
+            bound += mean*dc
+            front[0] += mean*max(dc)
+        if amplitude:
+            cosine = _drive(0., 1., q)
+            ac, _ = _profile_bound(data, cosine, phases, magnitude=True)
+            bound += amplitude*ac
+            front[0] += amplitude*max(ac)
+    return row, (bound, front), (temps, slack)
 
 
 def _check(data, box, derivative, weight, cells, phases, order, samples, trial):

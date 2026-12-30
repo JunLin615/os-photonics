@@ -64,14 +64,22 @@ def _variation(coeff, phases):
     return 2*np.pi/phases*(np.arange(len(coeff)) @ abs(coeff))
 
 
+def _drive(mean, peak, weight):
+    """Multiply a positive-frequency expansion by mean plus a signed cosine."""
+    import numpy as np
+    out = np.pad(weight*mean, [(0, 1)]+[(0, 0)]*(weight.ndim-1))
+    out[1:] += .5*peak*weight
+    if len(weight) > 1:
+        out[:len(weight)-1] += .5*peak*weight[1:]
+        out[0] += .5*peak*weight[1].conj()
+    return out
+
+
 def _audit(data, q, low, high, sensitivity, phases, *, details=False):
     import numpy as np
     mean, peak = data["incident_W"], data["peak_W"]
     # Multiply by the drive without circular wraparound, retaining order+1.
-    watts = np.pad(mean*q, ((0, 1), (0, 0)))
-    watts[1:] += .5*peak*q
-    watts[:len(q)-1] += .5*peak*q[1:]
-    watts[0] += .5*peak*q[1].conj()
+    watts = _drive(mean, peak, q)
     edges, space = _response(data["thermal"], watts, data["frequency_Hz"])
     edges[0] += data["bath_K"]
     cell_count = q.shape[1]
