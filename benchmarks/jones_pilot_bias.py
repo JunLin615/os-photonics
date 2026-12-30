@@ -5,9 +5,9 @@ import sys
 from os_photonics.jones_affine import solve
 
 
-def trial(row):
+def trial(row, radii=(0, 1/2048, 1/256, 1/128, 1/64)):
     target = row["weight"]+row["offset"]
-    for radius in (0, 1/2048, 1/256, 1/128, 1/64):
+    for radius in radii:
         # A common reading within r of both weights exists iff their
         # separation is at most 2r. Search this union only once.
         result = solve(source="synthetic bounded pilot bias", channels=row["channels"],

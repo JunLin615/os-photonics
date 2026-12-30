@@ -177,3 +177,17 @@ The centered result at 1/128 thus depends on the pilot realization.
 
 五档均保留 16 个原例并排除 16 个交换。半径为 0、1/2048 和 1/256
 时反偏全部排除，到 1/128 和 1/64 时原 7 个反偏共同解再次可行。
+
+Run `python benchmarks/jones_pilot_threshold.py <weights.jsonl`
+for the [seven worst-case thresholds](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234304524).
+Enlarging the radius retains every earlier witness. Bisect between
+exclusion and a rational witness for ten steps, stopping early if a
+midpoint is unresolved. With the synthetic −1/137 offset, four cases
+have exclusion at 1912/262144 and a witness at 1913/262144. The other
+three, with +1/128, give 2047/262144 and 2048/262144. These are
+absolute fractions of a gate under this error model. They do not
+prescribe a timing tolerance for another instrument.
+
+对七个反偏例按最坏导频误差半径二分。−1/137 偏移的四例在
+1912/262144 仍排除，1913/262144 已有见证。+1/128 偏移的三例在
+2047/262144 排除，2048/262144 有见证。未决中点不得更新端点。
