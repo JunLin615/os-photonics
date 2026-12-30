@@ -190,3 +190,14 @@ Replay each extremum by mapping all reading endpoints and omitting affine.
 加一条 532 nm 校准线，物理波长限定在 ±0.0001 nm 内，上限约
 3.512%。校准线只限制波长映射，不提供透射读数。不能将独立极端
 伸缩与偏移任意拼合。未包含非线性波长误差、谱线形变或测量漂移。
+
+Each line interval is widened outwards for numerical clipping.
+anchor_guard_nm gives the largest padding, 128 machine epsilons
+times the largest displacement term or 1 nm, whichever is larger.
+This helps retain exact-line intersections. It is separate from
+physical calibration uncertainty and does not guarantee roundoff safety.
+
+独立对照依次取 500–504 nm 每 1 nm 交替全黑、全透。
+501.5 nm 校准线固定，伸缩 g 在 0.95–1.05，目标为 500.25–503.75 nm。
+透过宽度为 g + (2.25−1.5g) nm，两端得到平均透射率
+0.492857 和 0.507143。两条不同位置的无偏精确线则固定恒等映射。

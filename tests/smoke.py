@@ -779,7 +779,22 @@ def affine_controls():
     out = run_case(q)["result"]["affine"]
     assert abs(out["high"]["offset_nm"]-.25)<1e-9
     assert abs(out["low"]["offset_nm"]+.25)<1e-9
-    print("Affine spectral calibration",free,tied)
+    def exact(w):
+        return dict(indicated_nm=w,physical_nm=[w,w])
+    pair = dict(axis,anchors=[exact(530+5/7),exact(540)])
+    identity = run_case(dict(windows,affine=pair))["result"]["affine"]
+    assert identity["anchor_guard_nm"]>0
+    assert abs(identity["mean_T"][1]-.0301)<1e-9
+    # Black, clear, black, clear windows. The transmitted width equals
+    # one full clear interval plus a fraction of the last clear interval.
+    bars = dict(windows,target_nm=[500.25,503.75],readings=[
+        dict(id=str(i),range_nm=[500+i,501+i],T=i%2,abs_error_T=0) for i in range(4)],
+        affine=dict(axis,pivot_nm=501.5,gain=[.95,1.05],offset_nm=[-.2,.2],
+                    anchors=[exact(501.5)]))
+    result = run_case(bars)["result"]["affine"]
+    for value,g in zip(result["mean_T"],[1.05,.95]):
+        assert abs(value-(2.25-.5*g)/3.5)<1e-10
+    print("Affine spectral calibration",free,tied,result)
 
 affine_controls()
 
