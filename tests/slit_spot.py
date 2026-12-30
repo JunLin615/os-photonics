@@ -26,3 +26,26 @@ for extent in (.25,.8,2.,8.):
         assert a<=max(-3,t-.1)<=min(3,t+.1)<=b
 assert calibrate(**dict(q,prior_deg=.1))["status"]=="incompatible"
 assert calibrate(**dict(q,matched=False))["status"]=="unresolved"
+
+from os_photonics.slit_spot import _mass,profile
+for x,y in [(-2,-1),(-1,1),(.4,2),(1,2)]:
+    bounds = _mass(x,y,-.5,.5,.6,1.6)
+    for m in [-.5,0,.5]:
+        for s in [.6,.8,1.,1.2,1.4,1.6]:
+            p = integral(x/s,y/s,m/s)/(2*3.141592653589793)**.5
+            assert bounds[0]-1e-12<=p<=bounds[1]+1e-12
+
+edges = [-2,-1,0,1,2]
+args = dict(edges_deg=edges,ports=[port(integral(a,b,.22)) for a,b in zip(edges,edges[1:])],
+            width_deg=[.75,1.25],prior_deg=.3,risk=.001,matched=True,
+            transfer_deg=.01,resolution_deg=.0001)
+for budget in (1,50,8192):
+    report = profile(**args,budget=budget)
+    a,b = report["width_deg"]
+    x,y = report["spot_deg"]
+    assert a<=1<=b and x<=.22<=y
+    if budget<8192:
+        assert report["pending"]
+assert b-a<.001 and y-x<.001 and not report["pending"]
+assert profile(**dict(args,width_deg=[.8,.8]))["status"]=="incompatible"
+assert profile(**args,split_only=True)["pending"]>0

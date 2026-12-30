@@ -15,24 +15,31 @@ def sampled(value):
     return sum(map(sampled,value)) if isinstance(value,list) else 0
 
 
-def spot_case(rng,scale,offset):
+def spot_case(rng,scale,offset,width=None):
     from scipy.special import ndtr
     t = offset+.00012
+    sigma = width or .02
     def port(a,b,sign):
-        p = ndtr((b-t)/.02)-ndtr((a-t)/.02)
+        p = ndtr((b-t)/sigma)-ndtr((a-t)/sigma)
         return dict(count=int(rng.poisson(.86*scale*p*(1+sign*.00016)+80)),
                     dark=int(rng.poisson(800)),duration_ratio=10,
                     scale=[scale*.9998,scale*1.0002],matched=True,unsaturated=True,
                     poisson=True,stable_dark=True)
+    if width:
+        edges = [-.04,-.02,0,.02,.04]
+        return dict(ports=[port(x,y,1 if x>=0 else -1) for x,y in zip(edges,edges[1:])],
+                    edges_deg=edges,width_deg=[.015,.025],resolution_deg=.00002,
+                    matched=True,transfer_deg=.00015)
     return dict(left=port(-.04,0,-1),right=port(0,.04,1),sigma_deg=.02,extent_deg=.04,
                 matched=True,transfer_deg=.00015)
 
 
-def challenge(phase=False,common=False,export=False,pointing=False,spot=False):
+def challenge(phase=False,common=False,export=False,pointing=False,spot=False,profile_fit=False):
+    spot = spot or profile_fit
     pointing = pointing or spot
     common = common or pointing
     phase = phase or common
-    rng = np.random.default_rng(751229 if spot else 751225 if pointing else 751221 if common else 751213 if phase else 751209)
+    rng = np.random.default_rng(751230 if profile_fit else 751229 if spot else 751225 if pointing else 751221 if common else 751213 if phase else 751209)
     ratio = 1+1.6e-5*np.exp(.71j)
     actual = 1j*ratio
     gain = 1+.0008*np.exp(1.1j)
@@ -53,6 +60,8 @@ def challenge(phase=False,common=False,export=False,pointing=False,spot=False):
     radii = (142.077,142.093) if phase else (142.075,142.095)
     if pointing:
         radii = (142.079,142.091) if spot else (142.078,142.092)
+    if profile_fit:
+        radii = (142.076,142.094)
     for radius in radii:
         for g in (-.001,0,.001):
             task = dict(request(532,radius,g),max_order=8,force_tail=True,
@@ -64,13 +73,15 @@ def challenge(phase=False,common=False,export=False,pointing=False,spot=False):
             choices = (8,32) if common else (10**10,10**13)
             if pointing:
                 choices = (1e4,1e8) if spot else (.001,.01)
+            if profile_fit:
+                choices = (.0165,.0235)
             for setting in choices:
                 if common:
                     from slit_polar_bins import synthetic as continuous
                     n,N = (32 if pointing else setting),10**13
                     shift = (.8 if setting==.001 else -.8)*setting if pointing else None
                     if spot:
-                        shift = .008 if radius==142.079 else -.008
+                        shift = .008 if radius<142.08 else -.008
                     force,y,m,E = continuous(radius,g,angles,n,16,24,counter=actual,shift=shift)
                     f0,y0,m0,E0 = continuous(radius,g,angles,n,14,16,counter=actual,shift=shift)
                     assert abs(m-m0).max()<=1e-12 and abs(E-E0)<=1e-12
@@ -104,7 +115,8 @@ def challenge(phase=False,common=False,export=False,pointing=False,spot=False):
                         if pointing:
                             case.update(pointing_deg=setting,differential_deg=.0001)
                         if spot:
-                            case.update(pointing_deg=.01,spot=spot_case(rng,setting,shift))
+                            case.update(pointing_deg=.01,spot=spot_case(rng,1e8 if profile_fit else setting,
+                                                                        shift,setting if profile_fit else None))
                         if export:
                             import json
                             print(json.dumps(dict(case,power=power,phase_monitor=sensor)))
@@ -128,12 +140,30 @@ def challenge(phase=False,common=False,export=False,pointing=False,spot=False):
                     angle,half = out["gain_phase"]
                     covered &= abs(np.angle(gain)-angle)<=half
                     if common:
-                        assert out["allocations"]==52+2*n+2+4*spot
+                        assert out["allocations"]==52+2*n+2+4*spot+4*profile_fit
                         detector = out["detector"]
                         r = detector["response"]
                         covered &= detector["energy"][0]<=E<=detector["energy"][1] and all(
                             abs(complex(*w)-v)<=e for w,v,e in zip(r["weights"][0],m,r["bin_errors"]))
                         total = sampled([case,power,sensor])
+                        if profile_fit:
+                            for key,changes in (("profile",{}),("split",dict(split_only=True)),
+                                                ("fixed",dict(width_deg=[.02,.02]))):
+                                trial = dict(case,power=power,phase_monitor=sensor,
+                                             spot=dict(case["spot"],**changes))
+                                replay = counts(**trial)
+                                if replay["status"]!="bounded":
+                                    print(radius,g,setting,key,replay["status"])
+                                    continue
+                                lo,hi = replay["shared"]["conditional_N"]
+                                obs = replay["spot"]
+                                u,v = obs["spot_deg"]
+                                l,h = obs["offset_deg"]
+                                x,yw = obs["width_deg"]
+                                print(radius,g,setting,key,good,covered,u<=shift+.00012<=v and l<=shift<=h,
+                                      x<=setting<=yw,lo<=force<=hi,hi< -1e-28 or lo>1e-28,
+                                      hi-lo,h-l,yw-x,obs["pending"])
+                            continue
                         if spot:
                             for key,extent in (("finite",.04),("infinite",None),("prior",0)):
                                 trial = dict(case,power=power,phase_monitor=sensor)
@@ -189,4 +219,4 @@ def challenge(phase=False,common=False,export=False,pointing=False,spot=False):
 
 
 if __name__=="__main__":
-    challenge("--phase" in sys.argv,"--common" in sys.argv,"--export" in sys.argv,"--pointing" in sys.argv,"--spot" in sys.argv)
+    challenge("--phase" in sys.argv,"--common" in sys.argv,"--export" in sys.argv,"--pointing" in sys.argv,"--spot" in sys.argv,"--profile" in sys.argv)
