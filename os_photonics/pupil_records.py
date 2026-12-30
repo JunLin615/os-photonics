@@ -212,7 +212,7 @@ def audit(plan_path, calibration_path, counts_path):
                 raise ValueError("use an absolute center interval with marker, fixed anchor otherwise")
             common[key] = instrument[key]
         request[role] = common
-    for key in ("alignment","visibility","drift"):
+    for key in ("alignment","visibility","drift","moments"):
         if key in cal:
             request[key] = cal[key]
     entry = "marker_solve" if marker else "solve" if optical else "compare"
