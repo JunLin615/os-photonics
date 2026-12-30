@@ -2174,3 +2174,35 @@ and the public ReS₂ holdout unchanged.
 仅对原精确盲区重分配合成标定预算。按源谱折点分窗后，四档均能
 检出局部扰动，却只有最高一档 16/16 排除整体对比变化为零。
 其他分点未提供该积分区间。结论依赖已知权重和其余区域不变。
+
+### Uncertain split location / 分点位置不确定
+
+Run `python -I tests/ramp_edge.py` and `python benchmarks/pupil_edge.py`.
+Use `os_photonics.ramp_edge.bound` with exact rational inputs.
+Provide density at 0, knot k and 1, and a symmetric uncertainty
+half_width h for the shared physical split s around k. The two
+outer endpoints are fixed. Supply four normalized mean intervals,
+left falling then rising, right falling then rising. The response
+must lie in [−1,1]. Set width to dx/dt (1/64 in this example).
+
+Extend each affine piece of the source to s. For each ramp its
+weight is half its subinterval length times the extended density
+at the peak endpoint, times width. Require nonnegative weights.
+Extremize the quadratic weighted sum over s including its vertex.
+The source mismatch is triangular, with absolute integral at most
+width times the absolute slope jump times h²/2. Add this amount
+on each side. shared=False bounds each contribution separately
+as a conservative comparison for the same physical split.
+
+[Registered counts](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8232112733)
+use seed 615104, offsets −h, 0, h and held h/3. With h = 0, .001,
+.01, .02, .05 the shared bound excludes zero in 32, 8, 7, 0, 0 of
+32 perturbed trials at 10¹². The separate bound gives 32, 0, 0, 0, 0.
+Neither excludes zero at 10⁸. Both cover 640/640 and reject no
+control. Pretending the split is exact covers 496/640 and rejects
+72/320 controls. Only the source knot is fixed, not the window split.
+
+固定源谱折点，允许左右斜窗共用的实际分点偏移。延长两段源谱后，
+用斜率跳变与偏移平方限制遗漏三角形积分。共用分点比逐项放宽更能
+保留判号能力。误当精确位置会误报 72 个无扰动对照。以上不含
+外端点偏移或源谱本身的误差。
