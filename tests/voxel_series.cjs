@@ -33,3 +33,17 @@ base.moments.forEach((site,i)=>{
   }
 })
 assert.throws(()=>sample(0,{order:1,slopes:slopes.slice(1)}))
+const first_defect=base.moments.map(({ijk,material_field},i)=>({
+  ijk,selected:i%2===0,E0:material_field.map(([a,b])=>[a+.02,b]),
+  E1:material_field.map(([a,b])=>[b/2,-a/3])
+}))
+const checked=sample(0,{order:1,slopes,first_defect:[...first_defect].reverse()}).index_series
+const parts=['background','selected','complement'].map(key=>checked.first_defect[key])
+for(const part of parts) assert.equal(part.status,'converged')
+checked.terms[0].material_field.forEach((f,i)=>{
+  for(let j=0;j<3;j++)for(let c=0;c<2;c++){
+    const sum=parts.reduce((s,part)=>s+part.delta_E[i][j][c],first_defect[i].E1[j][c])
+    assert.ok(Math.abs(sum-f[j][c])<1e-12)
+  }
+})
+assert.throws(()=>sample(0,{order:1,slopes,first_defect:first_defect.slice(1)}))

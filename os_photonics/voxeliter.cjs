@@ -351,6 +351,49 @@ function sphereCells({diameter_cells:d,radius_nm,n,center_nm=[0,0,0],order=12,ma
     mean_square_radius_nm2:moment_nm2,occupied_nm3:actual,volume_error_nm3:actual-exact}}
 }
 
+// Signed first-order residual split in exciting-field coordinates.
+// The zero-order field error changes the forcing everywhere, independently
+// of the partition used for the discretization residual.
+function firstDefect(rows,particles,coefficients,kd,rhs,apply,solve) {
+  check(Array.isArray(rows)&&rows.length===particles.length,'Expected one first-order probe per site')
+  const byIndex=new Map()
+  for(const {ijk,E0,E1,selected} of rows){
+    check(vector(ijk)&&ijk.every(Number.isSafeInteger)&&typeof selected==='boolean'&&
+      [E0,E1].every(f=>Array.isArray(f)&&f.length===3&&f.every(z=>
+        Array.isArray(z)&&z.length===2&&z.every(Number.isFinite))),'Invalid first-order probe')
+    byIndex.set(ijk.join(','),{E0,E1,selected})
+  }
+  const trial=new Float64Array(rhs.length),local=trial.slice(),source=trial.slice()
+  const mask=particles.map(({ijk,internal,fill},i)=>{
+    const row=byIndex.get(ijk.join(','))
+    check(row,'Missing or duplicate first-order probe')
+    for(let j=0;j<3;j++){
+      const change=mul(coefficients[i][0],row.E0[j])
+      trial.set(divide(row.E1[j],internal),6*i+2*j)
+      local.set(mul([1/3,-fill*kd**3/(6*pi)],change),6*i+2*j)
+      source.set(scale(change,fill/(4*pi)),6*i+2*j)
+    }
+    return row.selected
+  })
+  const reference=apply(local,source).map(v=>-v)
+  const residual=apply(trial).map((v,j)=>reference[j]-v)
+  const result={defect_matvecs:2}
+  for(const key of ['background','selected','complement']){
+    const part=key==='background'?rhs.map((v,j)=>v-reference[j]):
+      residual.map((v,j)=>mask[Math.floor(j/6)]===(key==='selected')?v:0)
+    const {x,...report}=solve(part)
+    report.rhs_norm=Math.sqrt(inner(part,part)[0])
+    if(report.status==='converged'){
+      report.delta_E=particles.map(({internal},i)=>array(3,j=>{
+        const t=6*i+2*j
+        return mul(internal,[x[t],x[t+1]])
+      }))
+    }
+    result[key]=report
+  }
+  return result
+}
+
 // Hold geometry and incidence fixed. In material-field coordinates the
 // diagonal is 1+(1-i radiation)(epsilon-1)/3. Its contrast derivative
 // and the interaction of the lower-order polarization are both sources.
@@ -385,6 +428,9 @@ function indexSeries(request,particles,cells,background,kd,volume,moments,apply,
       }
     })
     const rhs=apply(local,source).map(x=>-x)
+    if(degree===1&&request.first_defect!==undefined){
+      result.first_defect=firstDefect(request.first_defect,particles,coefficients,kd,rhs,apply,solve)
+    }
     const {x,...report}=solve(rhs)
     const term={degree,...report,source_matvecs:1}
     result.terms.push(term)

@@ -948,3 +948,32 @@ pass 36/36 under projection. At [001] with six cells, negative winding,
 the third power now misses by 4.958% versus 5.169% and 5.011% with phase
 cycling. Reconstructing the discrete field is an internal consistency check.
 The continuum discrepancy remains open.
+
+### First-order material-field residual / 一阶材料场残差
+
+Optionally add first_defect to index_series. Supply one row per
+site with ijk, selected (boolean), and E0 and E1, each a Cartesian
+triple of [real, imaginary] in the same laboratory coordinates as
+material_field. E1 is the coefficient for the supplied slopes.
+Read index_series.first_defect. Check status on each of background,
+selected and complement before using its delta_E. The three solves
+are diagnostic and do not alter the index series.
+
+Let A map first-order exciting fields to their forcing and B map
+background material fields to that forcing. With numerical background
+U, solve for the changes from B(U−E0), and from each disjoint row
+subset of B E0 − A trial(E1). Convert back to material coordinates.
+Their sum should recover the solved first coefficient minus E1.
+This partitions the residual before inversion. Each part can affect
+all output sites.
+
+Run `python benchmarks/first_defect.py` for #1110 comment 8229690082.
+Among 20 synthetic +2 rows, four remain weak. In every resolved row
+the residual at r ≥ 0.8 R supplies the largest absolute signed power
+term after local restoration and Green propagation. It removes
+12.38–19.35% of reference power. The inner rows partially cancel it.
+All 16 frozen predictions still fail the amplitude and power budgets.
+
+先将一阶方程右侧误差拆为背景场误差和指定区域、其余区域的离散残差，
+再分别解方程。选区是残差源的位置，并非最终误差只发生在这些位置。
+本例用连续配点一阶场作诊断，不是可直接用于预测的校正。
