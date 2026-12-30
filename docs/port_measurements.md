@@ -88,3 +88,53 @@ comparison uncertainty √0.00014 ≈ 0.0118322 √(W/m). After installation run
   Each `csv_lines` lists record end lines in channel order.
   请保存请求或完整求解返回值以保留原始采集说明、CSV 原始字节摘要、试验及
   互异激励计数。csv_lines 按通道次序记录每条数据的结束行号。
+
+## Incomplete coherent drives / 激励欠秩时的无源补全
+
+For **exact** observations at one wavelength, call
+`os_photonics.passive_ports.solve(request=request, analyzers=analyzers)`
+with the imported portfit request. The module also reads those two
+keys from JSON on stdin. NumPy is needed. Use orthogonal power waves
+at fixed reference planes in √(W/m), exp(−iωt). Each dimensionless
+analyzer is a channel vector of [real, imaginary] pairs, one vector
+per holdout in order. The scalar statistic is the sum of real parts
+of conjugate analyzer times outgoing wave, in √(W/m). Choose the
+analyzers before inspecting held outputs. Entries with sigma are
+rejected. Omitting sigma alone cannot make a measurement exact.
+
+Put training inputs and outputs in columns X and Y. A contraction
+can map X to Y exactly when X*X−Y*Y is positive semidefinite. This
+ensures a well-defined contraction on the input span, extended by
+zero on its orthogonal complement. Apply the same Gram check to
+training and holdout together for a separate consistency diagnostic.
+Only training enters the bounds.
+
+Write A=YX⁺, let Z span the orthogonal input complement with
+orthonormal columns, and set D=(I−AA*)¹ᐟ². Every passive completion
+has form A+D U Z* with U contractive, since the extra output block
+B satisfies BB* ≤ D² and U=D⁺B suffices. With held drives Q and
+analyzers W, add and subtract the sum of singular values of
+D W (Z*Q)* around Re trace(W* A Q). The polar factor and its
+negative attain these bounds. endpoints includes both scattering
+matrices, with outgoing channels in rows and incident in columns.
+No reciprocity, causality across wavelengths or fabrication constraints
+are imposed. Numerical rank uses tolerance relative to the largest
+singular value. Near rank loss and passivity boundaries these are
+floating-point diagnostics only. Save the request and tolerance.
+
+输入按列组成矩阵，训练仅约束已有激励张成的子空间。假设线性无源且
+端口功率正交，给出多个留出激励共用同一散射矩阵时的相干投影和范围。
+另用训练与留出的联合 Gram 矩阵检查相容性。仅适用于精确波幅，
+不把测量噪声当硬约束。秩亏边缘需核对数值容差。未限制互易性。
+
+Run `python -I tests/passive_ports.py` for a two-channel case.
+Each held analyzer can separately reach 0.8, yet their sum must
+vanish for any single completion. The two observed outputs fail
+the joint Gram test. Run `python -I benchmarks/passive_ports.py`
+for 48 synthetic contractions including 16 held eight-channel cases.
+All true sums lie in range and both endpoint matrices replay within
+10⁻¹⁰. Small negative Gram eigenvalues down to about −3.6×10⁻¹⁵ W/m
+were treated as numerical noise.
+
+两通道例中各留出单独可达 0.8，但共用矩阵时两项之和恒为零。
+48 个合成收缩矩阵均通过真值覆盖和端点回放，包含 16 个八通道留出。
