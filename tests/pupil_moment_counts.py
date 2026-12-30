@@ -26,3 +26,18 @@ bright = [dict(row,T=1000000,C=1000000,dark=dict(row["dark"],T=2500000,C=7500000
 result = solve(**dict(args,frames=bright),conditional=True)
 assert all(x<=.5<=y and y-x<.08 for x,y in result["observed"])
 print("Conditional ratio, low count and high background checked")
+
+from os_photonics.pupil_moment_channel import solve as read, design
+polynomial = dict(model,moments=[.5,0,0,.5,0,0],multipliers_W=[1,0,1,1,0,-1])
+plan = design(**polynomial)
+assert plan["scale_W"]=="1" and plan["offset_W"]=="1" and plan["nominal_contrast"]=="0"
+pooled = dict(args,model=polynomial,gain=[1,1],contrast_error=0,
+              frames=[dict(id=row["id"],T=10**12,C=10**12,dark=row["dark"]) for row in frames])
+output = read(**pooled)
+assert output["pooled"]["T"]==2*10**12
+lo,hi = output["power_W"]
+assert lo<.249 and hi>.251 and hi-lo<.00201
+lower,upper = read(**dict(pooled,contrast_error=.01))["power_W"]
+assert abs((lo-lower)-.01)<1e-12 and abs((upper-hi)-.01)<1e-12
+assert read(**dict(pooled,independent_response=False))["status"]=="unresolved"
+print("Calibrated polynomial and pooled high-count totals checked")
