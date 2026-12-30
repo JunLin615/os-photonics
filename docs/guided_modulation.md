@@ -6418,3 +6418,32 @@ reduce temperature.
 共同倍率四块仅三块排除，只有独立层四段预热排除整盒。差异来自
 预热比较精度，不能推断独立误差会降温。无 python-flint 时返回
 missing_dependency。
+
+### Calibrated gates with thermal errors / 带热误差的有限门
+
+[Protocol 13E](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8235550235).
+Run `python -I tests/guided_layer_shutter.py` and
+`python -I examples/guided_shutter.py --layers`.
+Add top-level `"radius_ppm": 5000` to a guided_trace_report input to
+use five independent constant factors and the local absorption comparison.
+Omitting the key retains the earlier thermal method. A zero radius selects
+the new method with fixed coefficients. Here the time steps are physical
+seconds, with no periodic assumption or preceding cycle. Each step uses
+the minimum incident power floor through the remaining steps.
+Only report a top-level exit time after verifying a common optical
+history. The conditional calculation alone does not establish one.
+
+At 96 bits, 17/24 synthetic cases exclude confinement, including 12
+and 24 gates at held .0425 F0. All .055 F0 cases remain unresolved.
+The six-gate .03 F0 comparison excludes 193.251 µs. All 32 inputs
+including eight 160-bit repeats have rational witnesses. The earlier
+16/24 result used a different absorption bound and remains unchanged.
+The parsed values are the assumed inputs. No allowance is made here
+for generation or instrument errors beyond the stated budgets.
+
+在 guided_trace_report 输入顶层加入 radius_ppm 选择独立五参数
+及局部吸收比较。省略键保留旧方法，零半径则固定新方法的热参数。
+时间步为实际秒数，无预热假定。只有核实共同光功率历程才在顶层
+报告时间上限。96 位排除 17/24，.055 F0 仍全未决，含 160 位复核
+共 32 条均有有理见证。旧 16/24 使用不同吸收界，继续保留。
+只覆盖解析后的输入与给定预算，不含未声明的舍入或仪器误差。
