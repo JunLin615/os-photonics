@@ -987,6 +987,9 @@ assert annulus["beam"]["receive"]["change_W"]<0
 assert annulus["beam"]["status"]=="computed"
 assert abs(annulus["beam"]["balance_error_W"])<1e-15
 assert abs(annulus["heat"]["power_W"]-6.20837836e-8)<1e-15
+monitor = run_case({"task":"deposition","source":"synthetic monitor","kind":"synthetic","instrument":"ideal","specimen":"air witness","base":{"substrate_n":1,"layers":[]},"layer":{"n":2},"quantum_nm":1,"max_tick":75,"rate_nm_s":[0.5,1.2],"delta_chi2":1,"frames":[{"time_s":30,"observations":[{"id":"0","split":"fit","quantity":"R","value":0.08781409693433817,"sigma":0.001,"samples":[{"angle_deg":0,"wavelength_nm":600,"polarization":"s","weight":1}],"window_s":[10,30]}]},{"time_s":60,"observations":[{"id":"1","split":"fit","quantity":"R","value":0.2934895302912123,"sigma":0.001,"samples":[{"angle_deg":0,"wavelength_nm":600,"polarization":"s","weight":1}],"window_s":[40,60]},{"id":"end","split":"holdout","quantity":"R","value":0.33721549620917757,"sigma":0.001,"samples":[{"angle_deg":0,"wavelength_nm":600,"polarization":"s","weight":1}]}]}]})["result"]
+assert [v["thickness_nm"] for v in monitor["path"]]==[30,60]
+assert monitor["holdout_chi2"]<1e-15
 grid_body = by_name["subvoxel"]
 assert grid_body["status"] == "computed"
 assert 2.74 < sphere["scattering_nm2"]-grid_body["scattering_nm2"] < 2.75

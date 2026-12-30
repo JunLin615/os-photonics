@@ -12,13 +12,15 @@ module.exports=function growth(q){
     check(typeof row.id==="string"&&row.id.trim()&&!ids.has(row.id),"Duplicate or missing id")
     ids.add(row.id)
   }
-  probes.forEach(identify)
+  probes.forEach(p=>{check(p.window_s===undefined,"Use shutter timing on stage observations");identify(p)})
   const budget=stages.map(s=>{
-    let samples=0
+    let samples=0,transitions=0
+    for(const frame of s.frames)if(frame.observations.some(o=>o.split==="fit"&&o.window_s!==undefined))
+      transitions+=(s.max_tick+1)**2*frame.observations.length
     for(const frame of s.frames) for(const o of frame.observations){
       identify(o);samples+=o.samples.length
     }
-    return (s.max_tick+1)*(s.frames.length+samples*(base.layers.length+stages.length+(base.back_layers?.length??0)))
+    return transitions+(s.max_tick+1)*(s.frames.length+samples*(base.layers.length+stages.length+(base.back_layers?.length??0)))
   })
   function request(i,stack){
     const {layer,rate_nm_s,frames,max_tick,quantum_nm}=stages[i]
