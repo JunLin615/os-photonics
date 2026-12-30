@@ -1690,6 +1690,30 @@ def shutter_controls():
     assert shutter(dict(q,window_s=[-.1,.4]),**opts)["status"]=="unresolved"
     print("Shutter loop",full["transmitted_fraction"],value["transmitted_fraction"],independent)
 shutter_controls()
+
+from os_photonics.delayed_cavity import evolve
+def delay_controls():
+    import math
+    dt = 1e-10
+    args = dict(clock="synthetic slots",source="synthetic",sections=[mirror(-.8),mirror(.8)],
+                basis="s",wavelength_nm=633,one_way_s=dt,run=run_case)
+    pulse = evolve(**args,incident=[[1,0]]+[[0,0]]*79,phase_rad=[0.]*80,
+                   window_s=[1.5*dt,3.25*dt])
+    for i,row in enumerate(pulse["slots"]):
+        expected = .36**2*.64**(i-1) if i%2 else 0.
+        assert abs(row["transmitted_W_m"]-expected)<1e-14
+    assert abs(pulse["window_transmitted_J_m"]/dt-.36**2*(.5+.25*.64**2))<1e-14
+    assert abs(pulse["transmitted_J_m"]/dt-.36**2/(1-.64**2))<1e-14
+    step = evolve(**args,incident=[[1,0]]*96,phase_rad=[0.]+[math.pi]*95,
+                  window_s=[dt,3*dt],initial="equilibrium")
+    static = (.36/1.64)**2
+    assert abs(step["window_transmitted_J_m"]/(2*dt)-1)<1e-13
+    assert abs(step["slots"][-1]["transmitted_W_m"]-static)<1e-8
+    for r in (step,pulse):
+        assert abs(r["balance_J_m"])/dt<1e-12
+        assert abs(sum(r["deficit_J_m"]))/dt<1e-12
+    print("Cavity delayed vs static",step["window_transmitted_J_m"]/(2*dt),static)
+delay_controls()
 _worker_scope.close()
 
 from os_photonics.cubepolar import build, replay
