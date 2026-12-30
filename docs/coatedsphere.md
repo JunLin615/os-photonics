@@ -2967,3 +2967,20 @@ mask phase failures.
 仍平衡。四档 1280 组相位和力均覆盖，各判定 118、118、112、58。
 忽略误差在后两档相位各漏 320，力仍全覆盖。力覆盖不能证明
 相位无偏。
+
+Set `arm_box=true` alongside arm_errors to intersect the original
+disk angle with a directional rectangle. For opposed mean intervals
+[L₊,U₊], [L₋,U₋], the maximum ideal light difference is
+U₊/(1−e) − max(0,L₋−D)/(1+e). At the extreme gains any common
+dark hurts the positive arm more, so choose zero dark there.
+Interchange arms and negate for the minimum. If the rectangle lies
+in the positive half-plane of the original direction, its corners
+bound the angle. This is a relaxation of the full four-arm problem.
+
+[Repeat](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8236321151)
+line_arm_errors with `--box`. Strict decisions were 118,118,114,60.
+All 1280 truths and previous strict signs remained covered.
+
+与 arm_errors 同时启用 arm_box，可用两对均值差的极值矩形进一步
+约束方向。逐坐标极值可达，未要求四臂同时达到。各档严格判定
+118、118、114、60，保留原严格结果和全部真值。

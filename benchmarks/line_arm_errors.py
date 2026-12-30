@@ -7,7 +7,7 @@ from os_photonics.line_force import prepare
 from os_photonics.line_segments import replay
 
 
-def study(stream):
+def study(stream, box=False):
     rng = np.random.default_rng(61555)
     bases = {}
     for index, row in enumerate(map(json.loads, stream)):
@@ -35,7 +35,10 @@ def study(stream):
                                        pilot_counts=counts(pilot, gate["pilot_photons"], -1)))
                 errors = dict(efficiency_ppm=ppm, dark_difference=dark)
                 bounded = [dict(p, arm_errors=errors, equal_dark=False) for p in phases]
-                for mode, data in (("bounded", bounded), ("locked", phases)):
+                cases = [("bounded", bounded), ("locked", phases)]
+                if box:  # #1110 comment 8236321151
+                    cases.append(("box", [dict(p, arm_box=True) for p in bounded]))
+                for mode, data in cases:
                     out = replay(basis=basis, **dict(frame, phases=data))
                     phase_ok = "imaginary" in out and all(arb(x).contains(arb(v))
                                               for x, v in zip(out["imaginary"], row["imaginary"]))
@@ -50,5 +53,5 @@ def study(stream):
 
 if __name__ == "__main__":
     with ctx.workprec(224):
-        for result in study(sys.stdin):
+        for result in study(sys.stdin, box=sys.argv[1:] == ["--box"]):
             print(json.dumps(result, allow_nan=False))

@@ -92,6 +92,8 @@ def replay(*, basis, source, kind, power, phase, alpha, floor_N, bits=224, unit_
     """One risk budget per acquisition. Keep the originating request with the result."""
     use_blanks = "backgrounds" in phase
     imbalance = "arm_errors" in phase
+    if "arm_box" in phase and not imbalance:
+        raise ValueError("arm box requires explicit detector error bounds")
     if imbalance and (phase.get("direction_only") is not True or phase["arm_errors"] is None):
         raise ValueError("arm errors require direction-only phase monitoring")
     if (kind not in ("synthetic", "measured") or not isinstance(source, str) or not source.strip()
@@ -125,6 +127,7 @@ def replay(*, basis, source, kind, power, phase, alpha, floor_N, bits=224, unit_
             raise ValueError("direction-only readout requires synchronous balanced pairs")
         if imbalance:
             data["arm_errors"] = phase["arm_errors"]
+            data["arm_box"] = phase.get("arm_box", False)
         recover = directions
     angles = recover(**data, alpha=alpha/2, timing=timing)
     if angles["status"] != "outer_bound":
