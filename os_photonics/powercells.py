@@ -85,6 +85,27 @@ def allocate(rows, budget, high):
     return value,powers
 
 
+def transported_p(k, inward):
+    """Local p analyzer in the shortest-rotation pupil frame of cone."""
+    for v in (k,inward):
+        if (not isinstance(v,(list,tuple)) or len(v)!=3 or not all(map(number,v))
+                or abs(math.hypot(*v)-1)>1e-12):
+            raise ValueError("expected unit propagation and inward normal")
+    x,y,z = k
+    cosine = math.fsum(a*b for a,b in zip(k,inward))
+    if z<=0 or cosine<=0:
+        raise ValueError("expected forward pupil ray incident on front face")
+    # Pull the normal back by the inverse minimal rotation. Its
+    # transverse projection spans the p analyzer up to an overall sign.
+    factor = (inward[2]+cosine)/(1+z)
+    a,b = inward[0]-x*factor,inward[1]-y*factor
+    sine = math.hypot(a,b)
+    if sine<=1e-14:
+        return 0.,[1.,0.,0.]
+    a,b = a/sine,b/sine
+    return math.degrees(math.atan2(sine,cosine)),[a*a-b*b,2*a*b,0.]
+
+
 def common_support(model, rays, budget):
     """Normalized Stokes ball clipped by calibrated linear readings."""
     if (not isinstance(model,dict) or set(model)-{"source","p_axes","degree_max","monitors"} or
