@@ -990,3 +990,43 @@ No minimum imbalance is established.
 标称两组均能判负，1e−4 和 1e−3 时未决。新合成留出有相容候选但未能
 判负。事后反号搜索在 −0.001 找到正力候选，−0.0001 的候选振幅超限。
 仅涉及四项振幅读数，不把力当成拟合数据。
+
+### Swap monitor for the two beams / 交换监视两束光
+
+```sh
+python -m os_photonics --python-example slit_monitor | python -m os_photonics.slit_monitor
+OPENBLAS_NUM_THREADS=1 python benchmarks/slit_monitor.py
+```
+
+Use slit_monitor.ratio for monitor data alone and slit_monitor.solve
+to combine them with slit_counts. Supply equal-duration direct and
+swapped frames, each with simultaneous totals [detector 0,detector 1].
+The blocked dark frame uses the same order and dark_duration_ratio
+times the duration. Counts are unsaturated Poisson integers through
+10¹⁵. Detector gains and dark rates stay fixed. The incident beam
+amplitude ratio r must be constant throughout monitor and receiver
+exposures. Specify power_response as bounds on the positive ratio K
+of reverse to forward sample throughput before the swap. All other
+swap losses must be equal or included in this model.
+
+With detector gains g,h the net means are (gP,hPKr²) and (gQKr²,hQ).
+Brightness P and Q can differ. Multiply swapped/direct on detector 0
+by direct/swapped on detector 1. The result is K²r⁴. Invert two-sided
+Chernoff intervals on all six totals with equal tail risks. For each
+detector use the same dark mean in both frames, taking endpoint extrema
+of their monotone ratio. If the net signal can vanish the ratio may
+remain unresolved. The receiver uses the maximum distance from unity
+as a symmetric amplitude tolerance. Allocate the total alpha before
+acquisition, including all trials that may affect the decision.
+
+[Registered numerical study](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8223605096).
+All three synthetic monitor intervals contain one, and the four-step
+projection contains its noiseless target. With K within 2e−6 of one,
+10⁸ and 10¹⁰ are unresolved. At 10¹² the amplitude interval is
+[0.99999532,1.00000527] rounded and the upper force is −7.398e−24 N.
+Widening the K allowance to 0.001 leaves all three unresolved.
+
+双路同步计数，交换两束光后再测，允许两次亮度不同。另给同顺序暗场和
+曝光时长比。要求响应与暗均值率稳定、监视和接收期间两束光的振幅比
+恒定。交换可消除探测器增益比，不能消除取样通道的相对功率响应误差。
+三档合成计数仅最高档在窄响应范围下能判负。无实机或独立标定声明。
