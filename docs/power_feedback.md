@@ -57,3 +57,35 @@ both endpoints and a lossless matched etalon checks unity.
 无源约束给出背向反射的可行圆盘。示例中即使正面反射率固定为 0.04，
 背面也能达到 0.5625。返回两个可行散射矩阵，用于复算功率极值，
 不能据此认定实际器件的反射相位。
+
+## Finite round-trip coherence / 有限回程相干性
+
+Set `coherence=mu` in bound. The default is 1. As in
+[backside](backside.md), one common random round-trip phase has Fourier
+moments μ^|j|, 0≤μ≤1. This is a particular phase distribution.
+Each realization is steady. At unknown mean phase the two extrema
+for fixed d=|b|, v=u d are
+
+    (1−u²) T / (1−v²) × (1±μv)/(1∓μv).
+
+For the upper sign use maximal d. The two T branches above are
+linear and quadratic in d respectively. Evaluate rational stationary
+points by partitioning the derivative numerator at its own derivative
+roots and bisecting sign changes. For the lower sign, decreasing T
+expands the feasible d interval while reducing the prefactor. At
+minimum T, the smallest magnitude is max(0,T/(1−√Rmin)−1) for
+Rmin<1. The derivative sign is that of
+v(1−μ²v²)−μ(1−v²), increasing on the physical interval.
+Thus the minimum can occur strictly inside the disk. All searches
+use floating-point arithmetic. Nearly closed mirrors are excluded.
+
+At μ=0.3 the example gives [0.066017,0.363969] with minimum at
+|b|≈0.34832. At μ=0.9 the maximum occurs near T=0.38265.
+The returned sections represent the central phase. To reproduce the
+average, multiply the loop amplitude by a common unit phasor z and
+average powers on the circle with weight (1−μ²)/|1−μz|² for μ<1.
+The installed test uses 512 angles and also checks passivity.
+
+设定回程相位的各阶矩为 μ 的对应次幂。部分相干时，最小透射功率
+可能出现在可行圆盘内部。返回的端口矩阵对应中心相位，需要再按指定
+相位分布平均功率。单独测得一阶相干度无法确定更高阶矩。
