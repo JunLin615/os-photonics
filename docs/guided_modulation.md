@@ -198,3 +198,48 @@ under prescribed damping, without measured bandwidth evidence.
 但其第一频率约为 80555.26 Hz，高于连续解的 79056.94 Hz。
 在连续第一频率上，三种网格的热、力和联合光程均未满足 5% 目标。
 给定阻尼仅供合成研究，不能由此推断真实带宽。
+
+### Lowest-mode diagnosis
+
+With inertia enabled, pass `first_mode=True` to `guided_modulation` to add a
+`first_mode` contribution in the same real and imaginary mesh units per row.
+It reports undamped `natural_Hz` and complex `denominator_per_s2` [real, imag].
+For a mass-normalized axial eigenvector φ of eigenvalue λ, probe p (including
+the factor two), the adjoint projected onto this mode is
+φ(φᵀp)/(λ−Ω²+iΩ(a+bλ)). Feed this through the same thermal coupling and
+storage solve. Multiplying the output by the denominator gives a numerator
+that varies with frequency for heat. The mode must be simple (computed second
+eigenvalue gap above 1e−9 times the first). Avoid undamped singular drives.
+
+Run `python examples/guided_modes.py` in the same installed environment.
+The independent continuum uses the normalized axial cosine with front
+amplitude √(2/(ρL³)) and integrates its strain against the complex temperature.
+[Protocol](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8223927360)
+at 0.9, 1 and 1.1 times the first continuum frequency. Counts within 5%
+are given as heat / pressure / joint, each out of three.
+
+| divisions | frequency bias | original | analytic denominator only | analytic first term |
+|---|---:|---|---|---|
+| 2 | +1.895% | 0/0/0 | 0/0/0 | 2/3/3 |
+| 4 | +0.560% | 1/1/1 | 1/3/3 | 3/3/3 |
+| 8 | +0.153% | 2/2/2 | 3/3/3 | 3/3/3 |
+
+At resonance, the first thermal numerator errors are 44.25%, 6.07%, 1.63%
+versus 7.89%, 2.27%, 0.62% for pressure. The two-division frequency and
+pressure numerator match pinned Physics within 1e−8 relative. Substituting
+reference terms only diagnoses errors. At 0.9 on the coarse mesh changing
+only the denominator actually raises heat error from 15.93% to 32.43%.
+
+### 首阶模态诊断
+
+启用惯性后给 `guided_modulation` 传入 `first_mode=True`，每行增加同单位的
+首阶实部、虚部贡献以及无阻尼频率和复分母。质量归一化模态在探针方向投影后
+再经过热耦合和储热求解，所以热通道分子也随频率变化。要求首阶为单根，
+计算所得第二特征值相对间隔大于 1e−9。避免无阻尼奇异激励。
+
+在相同安装环境运行 `python examples/guided_modes.py`。独立连续体按轴向余弦模态
+的应变积分复温度。上表各列依次为网格、频率偏高量、原结果、仅替换解析分母、
+替换整个解析首阶项。每组三数分别是热、压力、联合响应在三频点内满足 5% 的次数。
+共振处热分子误差分别为 44.25%、6.07%、1.63%，压力为 7.89%、2.27%、0.62%。
+两格首频与压力分子和固定 Physics 对照相对差小于 1e−8。参考替换仅供诊断，
+保留全部原失败。两格在 0.9 倍频时仅换分母反而使热误差从 15.93% 升至 32.43%。
