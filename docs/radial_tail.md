@@ -232,3 +232,39 @@ calibration across all groups would be a different experiment.
 488 nm 振幅仅 2/10 通过。安装示例的 22 组各自允许不同增益和指向，
 组内两通道共用。两个具体球的 44 个合成读数均通过，+i 轴向力严格
 异号，且与合成力观测都相容。结论不外推到共用标定或实测。
+
+### Continuous radius intervals / 连续半径区间
+
+Set radius_error_nm in enclose to a nonnegative decimal string
+or integer to cover all radii within that distance of radius_nm.
+The core boundary stays at half radius. All other input parameters
+are fixed. Interval dependencies can give a wide result, especially
+near a force cancellation. Split the radius range into covering
+subintervals and use their union. A zero-crossing interval alone
+cannot establish a sign change.
+
+With positive width the regular core and exterior solutions start
+from the power series
+
+    ψ_l(z) = z^(l+1)/(2l+1)!! × Σ T_m,
+    T₀ = 1,   T_m/T_(m−1) = −z² / [2m(2l+2m+1)].
+
+Sum through m=40. Use a uniform magnitude ratio bound for m≥41,
+requiring it below one, and add the resulting geometric tail. This
+avoids the loss of high orders from subtracting nearly equal
+intervals in upward recurrence. Irregular waves still use recurrence.
+
+Run `python -I benchmarks/force_witness_balls.py --radius` with
+the installed synthetic witness. The
+[fixed study](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8223405827)
+allows independent ±0.0001 nm around each radius, in 32 equal
+closed subintervals per model.
+The graded force stays in [−1.699, −1.590] ×10⁻²² N and the uniform
+force in [4.582, 15.399] ×10⁻²⁴ N. Maximum amplitude residuals including
+margins are below 1.161e−5 and 7.043e−5. Both force residuals including
+margins stay below 1.799e−22 N. All gains and offsets remain fixed.
+
+指定 radius_error_nm 后覆盖连续半径区间，核半径保持外半径的一半。
+高阶正则波用幂级数和几何尾界计算。安装见证的两球半径各自独立变化
+±0.0001 nm，分别用 32 段覆盖。原增益、指向和折射率固定，合成力
+与全部振幅仍相容，且两球轴向力异号。该范围未代表实际半径公差。

@@ -68,10 +68,29 @@ def _step(y, v, t, h, n, slope, x, l, electric, degree):
     return sum(Y)+acb(error, error), sum(V)+acb(error, error)
 
 
-def _terms(x, core, edge, order, steps, degree):
+def _regular(z, order):
+    # Ascending powers avoid subtracting nearly equal low-order waves
+    # when z is an interval. Bound the remainder by a geometric series.
+    values = []
+    leading = z
+    for l in range(order+1):
+        term = total = acb(1)
+        for m in range(1, 41):
+            term = -term*z*z/(2*m*(2*l+2*m+1))
+            total += term
+        ratio = abs(z)**2/(2*41*(2*l+83))
+        if not ratio < 1:
+            raise ArithmeticError("unresolved regular expansion")
+        err = arb(0, abs(term)*ratio/(1-ratio))
+        values.append(leading*(total+acb(err, err)))
+        leading = leading*z/(2*l+3)
+    return values
+
+
+def _terms(x, core, edge, order, steps, degree, regular=_riccati):
     q = core*x/2
-    start = _riccati(q, order)
-    psi = _riccati(x, order)
+    start = regular(q, order)
+    psi = regular(x, order)
     chi = _riccati(x, order, True)
     h = arb(1)/(2*steps)
     slope = 2*(edge-core)
@@ -125,7 +144,7 @@ def _tail(x, k, core, edge, z, L, scattering):
 
 
 def enclose(*, radius_nm, wavelength_nm, core, edge, counter, irradiance_W_m2,
-            order=8, steps=16, degree=56, bits=192):
+            order=8, steps=16, degree=56, bits=192, radius_error_nm=0):
     """Return Arb intervals in vacuum for decimal inputs, using exp(-iωt).
 
     Indices and reverse amplitude are (real, imaginary) decimal pairs.
@@ -139,12 +158,17 @@ def enclose(*, radius_nm, wavelength_nm, core, edge, counter, irradiance_W_m2,
     with ctx.workprec(bits):
         core, edge, z = map(_complex, (core, edge, counter))
         R, wave, I = map(_real, (radius_nm, wavelength_nm, irradiance_W_m2))
+        width = _real(radius_error_nm)
+        if not width >= 0:
+            raise ValueError("expected nonnegative radius uncertainty")
+        R += arb(0, width)
         if not (R > 0 and wave > 0 and I > 0 and
                 all(n.real > 0 and n.imag >= 0 for n in (core, edge))):
             raise ValueError("use positive scales and passive indices")
         k = 2*arb.pi()/wave
         x = k*R
-        terms = list(_terms(x, core, edge, order, steps, degree))
+        terms = list(_terms(x, core, edge, order, steps, degree,
+                             _regular if width > 0 else _riccati))
         driven = []
         forward = backward = acb(0)
         scattering = absorption = arb(0)
