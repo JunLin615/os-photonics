@@ -3602,3 +3602,32 @@ this graded witness. The homogeneous control passes both.
 共用 .001 复传递盘，冻结乘子得到 9.53835e−5。原、可见、环带均值
 分别覆盖 178、2536、336 项，但加入超限残差后覆盖不能算通过。
 均匀对照两种假设都通过。
+
+### Joint raw annular and visible fit test / 环带与可见共同检验
+
+Use `python benchmarks/slit_detector_family.py` or pipe the script
+with `--export` to `python -I -m os_photonics.slit_visible`.
+Add `annuli`, one entry per visible scan in the same order, and one
+`annular_radius`. Each entry supplies the two blank/pilot/signal
+records, annuli_deg, ramps, legendre, annular_power, field_margin,
+alpha and optional annular_edge_deg in slit_pole_ports conventions.
+The annular and visible frames share the same drive per scan, with
+matching ideal phase steps and calibrated scales. Each annular
+record uses its own risk allocation. Apply one shared complex
+multiplier within annular_radius of unity to the predicted annular
+means including their allowed errors. The separate visible gain acts
+on measured visible amplitudes. No point-pole recovery is required.
+
+[Registered raw comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228841790)
+splits each additional scan risk equally between visible and annular
+records. At visible gain radius .001 the two graded groups remained
+unresolved on visible data alone. Annular observations alone excluded
+both with exact transfer or .0001 radius, with lower excesses at .0001
+of 1.2326e−4 and 2.0209e−4. At .001 both joint comparisons remained
+unresolved. No homogeneous group was excluded. These are synthetic
+results under the chosen absolute normalization.
+
+每次照明共享反向监测，可见和环带分别分配风险。直接比较复均值，
+无需反演极点。可见误差盘 .001 时两档渐变仅用可见数据都未决；
+环带样品传递严格或半径 .0001 时均可排除，.001 时联合未决。
+均匀对照均未排除。
