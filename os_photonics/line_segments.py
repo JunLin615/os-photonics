@@ -37,6 +37,7 @@ def replay(*, basis, source, kind, power, phases, weights, alpha, floor_N,
     """One power monitor and common positive relative weights across lines."""
     from flint import arb, ctx
     from .line_force import replay as gate
+    from .line_readback import render_force
     from .radial_enclosure import _real
     if (not phases or len(weights) != len(phases) or constant_power_ratio is not True
             or matched_force_weights is not True or type(alpha) not in (float, int)
@@ -71,9 +72,9 @@ def replay(*, basis, source, kind, power, phases, weights, alpha, floor_N,
                     for row in zip(*(r[field] for r in results))]
 
         force = combine("force_N")
-        signs = [1 if v > floor else -1 if v < -floor else 0 for v in force]
+        formatted, signs = render_force(force, floor)
         status = "unresolved" if 0 in signs else "same" if signs[0] == signs[1] else "opposite"
-        return dict(report, status=status, signs=signs, force_N=[v.str(more=True) for v in force],
+        return dict(report, status=status, signs=signs, force_N=formatted,
                     imaginary=[v.str(more=True) for v in combine("imaginary")])
 
 

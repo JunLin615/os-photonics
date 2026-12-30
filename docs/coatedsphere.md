@@ -1937,3 +1937,38 @@ The benchmark reports readback signs separately.
 
 分时模型结合每门暗漂移和权重区间。原三位半径的文本读回有六处
 符号与内存结果不一致，五处影响联合判定。单独保留读回记录。
+
+### Verify formatted force intervals / 复核力区间文本
+
+Run `python -I benchmarks/line_readback.py` on each of the three
+streams from line_segments, line_gate_weights and line_tagged_drift.
+This [audit](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234757881)
+uses the study's original 10⁻²⁸ N floor and 224 bits. On the initial
+outputs the respective zero-based changed rows were 1226, 771,
+and 288, 289, 1074, 1878, 2619, 3774. All but 2619 changed a
+two-sign decision into an unresolved readback. The first was in
+the intentionally swapped timing control.
+
+line_force and line_segments now check that the output string
+encloses the original force and preserves its classification at the
+working precision. If needed, format the midpoint to additional
+decimal digits and add its exact representation error to the radius.
+Round this radius upward. Keep a sign only if the final enclosing
+text supports it. Read the result with the same precision. General
+intervals elsewhere may still have outward-rounded display radii.
+
+原先三组输出分别有 1、1、6 处符号读回差异。现复核力区间
+文本对内存结果的包含性，必要时多保留半径数字并向上舍入，
+计入中心值的十进制误差。仍不支持原判定时保留未决。
+
+Replaying all 1920, 2560 and 3840 rows gave no remaining sign
+disagreement. Compared to the old in-memory aggregate signs, one
+weight-range result also changed because its input gate interval is
+now tighter. Row 359 at .02 rad, high counts and unrestricted weights
+was unresolved. Both second-profile gate upper endpoints are now
+below −6.29×10⁻²⁷ N, so every convex mixture is negative. Keep the
+old unresolved record for comparison.
+
+三组复算读回分歧均为零。加权基准第 359 行原为未决，因输入门
+区间少了额外的文本放宽，现两门第二材料上端都低于原负门槛。
+保留旧记录，未降低力门槛。
