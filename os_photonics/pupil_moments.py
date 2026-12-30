@@ -52,3 +52,43 @@ def cuts(spectrometer,outside,moments):
         result.extend((tuple(x-high for x in values)+(F(0),)*outside,
                        tuple(low-x for x in values)+(F(0),)*outside))
     return result
+
+
+def enclose(*,source,offsets_nm,mixture_axes,knot_fractions,scale_nm,limits,response_W,fixed_W=0):
+    """Bound a signed linear readout at fixed normalized core knot powers."""
+    from .pupil_spectrometer import _domain,_masses,_plane
+
+    fractions = list(map(_number,knot_fractions))
+    weights = list(map(_number,response_W))
+    baseline = _number(fixed_W)
+    n = 2*len(offsets_nm)
+    if (len(fractions)!=len(offsets_nm) or len(weights)!=n or sum(fractions)!=1 or min(fractions)<0):
+        raise ValueError("use nonnegative knot powers summing to one and two responses per knot")
+    constraints = _domain(n)
+    def impose(values,low,high):
+        constraints.extend((_plane(values,high),_plane([-x for x in values],-low)))
+    for i,target in enumerate(fractions):
+        impose([F(j//2==i) for j in range(n)],target,target)
+    formulas = list(_rows(offsets_nm,mixture_axes,source=source,scale_nm=scale_nm,limits=limits))
+    for values,low,high in formulas:
+        impose(values,low,high)
+    vertices = _masses(constraints,n)
+    if not vertices:
+        return dict(source=source,status="incompatible")
+    def evaluate(values,v):
+        return sum(x*y for x,y in zip(values,v))
+    def replay(v):
+        return dict(fractions=list(map(str,v)),moments=[str(evaluate(row,v)) for row,_,_ in formulas],
+                    residual_W=str(baseline+evaluate(weights,v)))
+    pairs = [(baseline+evaluate(weights,v),v) for v in vertices]
+    low,first = min(pairs)
+    high,last = max(pairs)
+    status = "opposite" if low<0<high else "above" if low>0 else "below" if high<0 else "unresolved"
+    return dict(source=source,status=status,vertices=len(vertices),residual_W=_span([low,high]),
+                width_W=_span([high-low])[1],minimum=replay(first),maximum=replay(last))
+
+
+if __name__=="__main__":
+    import json
+    import sys
+    print(json.dumps(enclose(**json.load(sys.stdin)),allow_nan=False))

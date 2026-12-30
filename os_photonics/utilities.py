@@ -60,6 +60,11 @@ def _records():
             rings=[dict(angle_deg=45,target=[dict(end_deg=180,incident_W=.5,T=.005),
                                            dict(end_deg=360,incident_W=.5,T=.085)],
                         pilot=[dict(pilot(1),end_deg=180),dict(pilot(.7),end_deg=360)])])),
+        "pupil_moments": ("enclose","pupil_moments",dict(
+            source="synthetic signed differential power",offsets_nm=[-24,-8,8,24],
+            scale_nm=24,mixture_axes=[[1,0,0],[-1,0,0]],knot_fractions=[.25]*4,
+            limits=[dict(component="Q",order=k,interval=[0,0]) for k in range(3)],
+            response_W=[.012,-.012,.004,-.004,.006,-.006,.009,-.009])),
         "pupil_shift": ("bounds","pupil_shift",dict(
             source="synthetic sine pupil",target_nm=532,pilot_nm=600,
             shift_u=[-.003,.003],shift_v=[-.001,.001],chromatic_error=0,
