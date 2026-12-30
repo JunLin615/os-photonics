@@ -5865,3 +5865,66 @@ gives missing_dependency.
 python-flint，固定合成输入，频率比使用十进数字符串。只有
 exit 才有保持时限意义。未决时的已算时长不代表能保持这么久。
 不能直接把门平均功率当成全时段下限。三项均不输出实际峰温。
+
+### Integrated power readings / 有限曝光功率读数
+
+[Protocol K](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8234668308).
+After installing with NumPy, run
+
+```sh
+python -I -m os_photonics.guided_thermal_report --example gate_floor |
+    python -I -m os_photonics.guided_thermal_report
+python -I examples/guided_gate_floor.py
+python -I tests/guided_gate_floor.py
+```
+
+Set source to your provenance. Use a nonnegative incident power
+history and a hard slope bound slew_W_s in W/s covering the
+analysis and every possible gate, including any outside the
+analysis. Each row of readings gives center time in seconds from
+analysis start, positive width in seconds, absolute center jitter
+in seconds, reading in W and absolute reading error in W.
+A common gain and offset_W lie within their respective two-endpoint
+intervals. A reading y equals gain times the uniform gate mean plus
+offset and error. Overlap is allowed. Durations and the thermal
+timeline share an exact time scale.
+
+For each gate take (y−error−maximum offset)/maximum gain,
+clipped below by zero, as a lower mean. At distance d from the
+gate center subtract the slope bound times the mean absolute
+distance to the gate. For width w this distance is d outside the
+gate and w/4+d²/w inside. Use the farther step endpoint plus
+jitter, maximize over gates and zero, then take suffix minima.
+Skip an initial zero suffix floor but retain its elapsed time.
+Floor arithmetic uses rational values of the parsed numbers and
+rounds downward when converting to floats. Thermal propagation
+still ignores rounding.
+
+A negative upper mean or an impossible difference after canceling
+the common offset returns inconsistent with zero-based conflict
+indices. Couple equal quantiles to bound the difference of two
+means by the slope times center separation plus both jitters and
+a quarter of the width difference in absolute value. Passing these
+necessary checks does not establish existence of a compatible
+history. Every exit limit is conditional on compatibility and the
+thermal assumptions. There is no reconstruction of a measured
+temperature.
+
+On 18 synthetic ramps all 432 individual lower bounds respect the
+analytic minima. Treating gate averages as floors overestimates
+15, 18 and 24 of 24 steps at 6, 12 and 24 gates on each frequency.
+The corrected check excludes confinement on 17 ramps. The .03 F0
+six-gate case remains unresolved. In the separate skipped-start
+test the expected exclusion with a 1.4 W reading fails. Only two
+positive steps remain and the comparison stays in range. Scaling
+both the reading and slope by two yields an exit limit of 2 s,
+including the skipped first second.
+
+读数每行依次为相对中心时刻、门宽、中心误差界（秒）、读数与
+绝对误差界（瓦）。共用增益和零偏，功率非负，斜率界须覆盖
+所有可能的曝光时段。按门内平均绝对距离扣除功率变化，再取剩余
+时间的最小下界。零下限跳过的初段仍计时。必要条件失败返回冲突
+行号，通过未证明存在共同波形。18 个合成算例的 432 项下界均
+未超过真实最小值，其中 17 项算例得到条件排除，0.03 F0 六门
+未决。另一个 1.4 W 读数对照未按预期排除。未计热传播舍入，
+没有实测结论。

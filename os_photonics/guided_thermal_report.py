@@ -11,10 +11,11 @@ from .guided_disturbance import disturbance
 from .guided_drive_region import region
 from .guided_confinement import confinement
 from .guided_plateau import plateau
+from .guided_gate_floor import gate_floor
 
 
 _METHODS = ("steady", "weighted", "region", "recovery", "shifted", "disturbance",
-            "confinement", "plateau", "ramp_arb")
+            "confinement", "plateau", "ramp_arb", "gate_floor")
 _SYNTHETIC = "Synthetic 532 nm film, fixed decimal ramp comparison"
 
 
@@ -28,6 +29,13 @@ def example(method="recovery"):
     if method == "ramp_arb":
         return dict(method=method, source=_SYNTHETIC, segments=64, ratio=".08", stop=2,
                     steps=24, bits=96, refine=True, multiple=True, preheat=True, coupled=True)
+    if method == "gate_floor":
+        data = example("plateau")
+        del data["floor_W"]
+        width = 6*data["step_s"]
+        return dict(data, method=method, source="Synthetic four gates on a constant pump",
+                    gain=[.995, 1.005], offset_W=[-.002, .002], slew_W_s=200.,
+                    readings=[[(i+.5)*width, .8*width, .1*width, .8, .001] for i in range(4)])
     if method == "plateau":
         from .guided_recovery import _memory
         tau = _memory(common["thermal"])
@@ -96,7 +104,7 @@ def assess(*, source, method, **settings):
                   physical_front_peak_K=None, recovery=None)
     if method == "ramp_arb":
         return _ramp(report, **settings)
-    if method in ("confinement", "plateau"):
+    if method in ("confinement", "plateau", "gate_floor"):
         initial = ("film and support in pump.valid_K, arbitrary phase" if method == "confinement"
                    else "film in pump.valid_K, film and support at or above bath")
         report.update(scope="finite", initial=initial)
@@ -106,8 +114,11 @@ def assess(*, source, method, **settings):
         if exc.name != "numpy":
             raise
         return dict(report, status="missing_dependency", dependency="numpy")
-    if method in ("confinement", "plateau"):
-        run = confinement if method == "confinement" else plateau
+    if method in ("confinement", "plateau", "gate_floor"):
+        run = {"confinement": confinement, "plateau": plateau, "gate_floor": gate_floor}[method]
+        if method == "gate_floor":
+            report.update(excludes="thermal rounding, lateral or mechanical effects, unmodeled calibration",
+                          condition="assumes a compatible nonnegative power history")
         result = run(**settings)
         return dict(report, status=result["status"], comparison=result, numpy_version=np.__version__)
     if method == "steady":
