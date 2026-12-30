@@ -145,3 +145,9 @@ with np.testing.assert_raises(ValueError):
 joint = dict(disk, gains=[[1, 1]]*16, anchor_gains=[[1, 1]]*2,
              coherence=(0, 0), coherence_radius=1, arm_amplitudes=((0, 2), (1, 3)))
 assert gain_predictions(**joint, gain_offset=(-.5, 1))["predictions"] == [["-120", "120"]]
+
+varied = dict(gain_case, anchors=[[0, 32, 0], [17, 101, 0]], power_ratio=[0, .5])
+assert gain_intervals(**varied)["intervals"] == [["2", "2"]]*16
+for bad in ([.5], [0, 1], [-.1, .5]):
+    with np.testing.assert_raises(ValueError):
+        gain_intervals(**dict(varied, power_ratio=bad))
