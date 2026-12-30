@@ -78,6 +78,12 @@ def _records():
                          trials=[dict(id="a", incident=[[1,0],[0,0]], outgoing=[[1,0],[0,0]])],
                          holdout=[dict(id="b", incident=[[0,0],[1,0]], outgoing=[[1,0],[0,0]])]),
             calibration="synthetic", radii=dict(a=[0,0], b=[0,0]), modes=[], margin=1e-10)),
+        "step_decay": ("solve", "step_decay", dict(
+            readings_K=[3e-7, 3.5e-7, 3.75e-7], errors_K=[1e-12]*3,
+            interval_s=5e-9, clock_radius=.001)),
+        "step_train": ("solve", "step_decay", dict(
+            readings_K=[3e-7, 3.5e-7, 3.75e-7, 3.875e-7, 3.9375e-7],
+            errors_K=[1e-12]*5, interval_s=5e-9, clock_radius=.001)),
         "clock_report": ("solve","cooling_points",dict(
             source="synthetic delayed readout and independent pulse forecast",
             geometry=dict(length_m=1e-6,conductivity_W_mK=1.,capacity_J_m3K=1e6,order=32,

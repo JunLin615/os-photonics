@@ -1,5 +1,18 @@
 # First-order step calibration / 一阶阶跃标定
 
+After installation replay three or five synthetic readings offline.
+Both examples have decay 1/2 per 5 ns and an independent ±1000 ppm
+clock constraint. Remove clock_radius to see the absolute ambiguity.
+
+```sh
+for task in step_decay step_train; do
+    python -I -m os_photonics --python-example "$task" | python -I -m "os_photonics.$task"
+done
+```
+
+安装后可直接复算三点和五点示例。每五纳秒衰减一半。删除独立时基约束
+clock_radius 后只能得到标称寿命范围。
+
 Run `python -I benchmarks/step_decay.py` after installation. This uses
 only the standard library. See [the registration](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8236601726).
 
