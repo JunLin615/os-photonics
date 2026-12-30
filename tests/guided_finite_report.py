@@ -12,6 +12,7 @@ def check():
     with TemporaryDirectory() as root:
         for method, package, status in (("confinement", "numpy", "exit"),
                                         ("plateau", "numpy", "exit"),
+                                        ("gate_floor", "numpy", "exit"),
                                         ("ramp_arb", "flint", "unresolved")):
             data = json.loads(subprocess.check_output(command+["--example", method], cwd=root))
             assert data == example(method)
