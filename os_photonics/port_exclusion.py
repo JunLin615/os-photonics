@@ -4,7 +4,8 @@ import numpy as np
 
 
 def exclude(*, incident, outgoing, input_radius, output_radius, modes, margin,
-            frequency_Hz=None, slope_per_Hz=0., local_pairs=False, hidden_input=None):
+            frequency_Hz=None, slope_per_Hz=0., local_pairs=False, hidden_input=None,
+            hidden_links=()):
     """Columns are drives. Each (input,output) mode has a real coefficient in [-1,1]."""
     x, y = np.asarray(incident, complex), np.asarray(outgoing, complex)
     a, b = np.asarray(input_radius, float), np.asarray(output_radius, float)
@@ -17,6 +18,35 @@ def exclude(*, incident, outgoing, input_radius, output_radius, modes, margin,
         hidden = np.asarray(hidden_input, float)
         if hidden.shape != a.shape or not np.all((hidden >= 0) & (hidden < np.inf)):
             raise ValueError("expected an unseen orthogonal input norm bound per drive")
+    links = {}
+    for i, j, transfer, error in hidden_links:
+        if (hidden is None or type(i) is not int or type(j) is not int
+                or not 0 <= i < j < len(a) or j in links
+                or not np.isscalar(transfer) or not np.isfinite(transfer)
+                or not 0 <= error < np.inf):
+            raise ValueError("expected one earlier parent per linked hidden input")
+        links[j] = (i, complex(transfer), float(error))
+
+    def unseen(z):
+        if hidden is None:
+            return 0.
+        independent = hidden@abs(z)
+        if not links:
+            return independent
+        # Substitute h_j = c h_i + e in sum(z_j h_j), leaves first.
+        # No conjugation: z is a complex drive, not an analyzer.
+        coeff = z.copy()
+        remainder = 0.
+        for j in sorted(links, reverse=True):
+            i, transfer, error = links[j]
+            remainder += error*abs(coeff[j])
+            coeff[i] += transfer*coeff[j]
+            coeff[j] = 0.
+        linked = remainder+hidden@abs(coeff)
+        if not np.isfinite(linked):
+            raise ArithmeticError("unresolved hidden transfer")
+        return min(independent, linked)
+
     varying = frequency_Hz is not None
     if not 0 <= slope_per_Hz < np.inf or (slope_per_Hz and not varying):
         raise ValueError("expected nonnegative slope and corresponding frequency data")
@@ -67,7 +97,7 @@ def exclude(*, incident, outgoing, input_radius, output_radius, modes, margin,
         if norm == 0:
             continue
         axis = v/norm
-        missing = 0. if hidden is None else hidden@abs(z)
+        missing = unseen(z)
         raw = norm-np.hypot(np.linalg.norm(u), missing)
         values = np.array([raw])
         if shifts:

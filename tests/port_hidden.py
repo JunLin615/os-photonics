@@ -30,6 +30,14 @@ def run():
         assert result["hidden_norms"] == args["hidden_norms"]
     if result["status"] == "missing_dependency":
         return
+    links = [dict(parent="b500", child="b501", transfer=[1,0], radius=.05)]
+    linked = dict(args, slope_per_Hz=0, hidden_links=links)
+    joint = solve(**linked)
+    assert joint["status"] == "excluded" and joint["hidden_links"] == links
+    assert all(r["status"] == "unresolved" for r in joint["single"])
+    cli = subprocess.check_output([sys.executable, "-I", "-m", "os_photonics.port_scan"],
+                                  input=json.dumps(linked), text=True)
+    assert json.loads(cli) == joint
     single = dict(args, request=args["request"][0])
     single.pop("slope_per_Hz")
     for key in ("radii", "hidden_norms"):
