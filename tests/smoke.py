@@ -3285,3 +3285,15 @@ assert abs(wide*1e6-5.96058122)<1e-7
 ellipse = [[.6,0],[0,.8]]
 assert capped(ellipse,0)<capped(ellipse,.01)
 print("Orthogonal fraction",tight,wide)
+
+def cone(weights):
+    return heat_limits(dict(cal,readings=[mixed_pol,s_pol],
+                            target=dict(cal["target"],angular_weights=weights)))
+
+spread = cone([[20,1],[50,1]])
+assert abs(spread["heat_W"][1]*1e6-6.090088984)<1e-7
+assert polar["heat_W"][1]<6e-6<spread["heat_W"][1]
+assert cone([[50,3],[20,3]])["heat_W"]==spread["heat_W"]
+backward = cone([[-35,1]])
+assert backward["heat_W"][1]>8e-6
+print("Crystal incidence",polar["heat_W"],spread["heat_W"],backward["heat_W"])

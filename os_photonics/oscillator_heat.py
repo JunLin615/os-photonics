@@ -131,18 +131,18 @@ def bound(case):
             and isinstance(readings,list) and len(readings)<=24):
         raise ValueError("expected a single oriented layer with two labeled groups")
     target = case["target"]
-    if set(target)!={"incident_W","wavelength_nm"}:
-        raise ValueError("target is held out, supply only incident_W and wavelength_nm")
+    if set(target)-{"angular_weights"}!={"incident_W","wavelength_nm"}:
+        raise ValueError("target is held out, supply incident_W, wavelength_nm and optional angular_weights")
     rates = list(map(_number,case.get("max_change_per_nm",[0,0])))
     if len(rates)!=2:
         raise ValueError("expected two absolute slope bounds")
     records = []
     evidence = []
     with session() as run:
-        def absorbed(jones,row,power):
+        def ray(jones,row,power,angle):
             drive = dict(source=source,jones=jones,integral=True,
                          oscillator_integrals=True,intervals=8)
-            out = run(dict(stack,task="oblique",wavelength_nm=row["wavelength_nm"],
+            out = run(dict(stack,task="oblique",angle_deg=angle,wavelength_nm=row["wavelength_nm"],
                            excitation=drive))["result"]["profile"]["layers"][0]
             if abs(out["partition_error"])>1e-10 or abs(out["volume_A"]-out["A"])>1e-9:
                 raise ValueError("unresolved power accounting")
@@ -150,15 +150,30 @@ def bound(case):
             return [sum((p for p,j in zip(parts,groups) if j==k),Fraction())
                    for k in range(2)]
 
+        def absorbed(jones,row,power):
+            weights = row.get("angular_weights",[[stack.get("angle_deg",0),1]])
+            if not isinstance(weights,list) or not 1<=len(weights)<=16:
+                raise ValueError("expected 1 to 16 incoherent directions")
+            total = sum(_number(v) for _,v in weights)
+            if total<=0:
+                raise ValueError("empty angular illumination")
+            rays = []
+            for angle,v in weights:
+                if type(angle) not in (int,float) or not abs(angle)<90 or v<=0:
+                    raise ValueError("expected signed degrees and positive normal power weights")
+                rays.append(ray(jones,row,power*_number(v)/total,angle))
+            return [sum(col) for col in zip(*rays)]
+
         for index,row in enumerate([*readings,target]):
             power = _number(row["incident_W"])
             if power<=0:
                 raise ValueError("positive normal incident power required")
-            if index<len(readings) and set(row)-{"wavelength_nm","incident_W","heat_W","saturated","jones"}:
+            if index<len(readings) and set(row)-{"wavelength_nm","incident_W","heat_W","saturated","jones","angular_weights"}:
                 raise ValueError("unrecognized heat observation field")
             jones = row.get("jones",case["jones"])
             a,b = absorbed(jones,row,power)
             evidence.append(dict(wavelength_nm=row["wavelength_nm"],
+                                 angular_weights=row.get("angular_weights",[[stack.get("angle_deg",0),1]]),
                                  absorption_W=[float(a),float(b)],jones=jones))
             if index==len(readings):
                 break
