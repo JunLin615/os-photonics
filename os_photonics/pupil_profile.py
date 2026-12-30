@@ -26,10 +26,12 @@ def _ratio(bounds, values, sign):
 class Profile:
     """A continuous radiance density represented by linear hat functions."""
 
-    def __init__(self, *, source, kind, knots, missing_fraction, center_nm, offset_scale=(1,1), mass_rays=None):
+    def __init__(self, *, source, kind, knots, missing_fraction, center_nm, offset_scale=(1,1), mass_rays=None, segments=1):
         if (not isinstance(source,str) or not source.strip() or kind not in ("synthetic","measured")
                 or not isinstance(knots,list) or len(knots)<2):
             raise ValueError("provide source provenance, kind and at least two knots")
+        if type(segments) is not int or segments < 1:
+            raise ValueError("positive integer basis subdivisions required")
         offsets, limits = [], []
         for x,lo,hi in knots:
             x = _number(x)
@@ -64,11 +66,17 @@ class Profile:
             for j in (i-1,i+1):
                 if not 0 <= j < len(offsets):
                     continue
-                width = abs(offsets[j]-x)
-                centroid = (2*x+offsets[j])/3
-                middle = _span([c+centroid*s for c in centers for s in scales])
-                radius = _span([2*width*scales[1]/3])[1]
-                pieces.append((width/2,middle,radius))
+                step = (offsets[j]-x)/segments
+                for k in range(segments):
+                    # Linear shape on this subsegment has endpoint heights
+                    # left/N and right/N. Retain its area and first moment.
+                    left, right = segments-k, segments-k-1
+                    fraction = F(left+2*right,3*(left+right))
+                    centroid = x+step*(k+fraction)
+                    extent = abs(step)*max(fraction,1-fraction)
+                    middle = _span([c+centroid*s for c in centers for s in scales])
+                    radius = _span([extent*scales[1]])[1]
+                    pieces.append((abs(step)*(left+right)/(2*segments),middle,radius))
             area = sum(p[0] for p in pieces)
             self.weights.append(tuple(area*y for y in limits[i]))
             self.hats.append([(mass/area,c,r) for mass,c,r in pieces])
@@ -101,9 +109,9 @@ class Profile:
         return (1-self.missing)*a, self.missing+(1-self.missing)*b
 
 
-def enclose(*, profile, center_nm, offset_scale=(1,1), **optics):
+def enclose(*, profile, center_nm, offset_scale=(1,1), segments=1, **optics):
     """Enclose the normalized band-averaged T of a constant transparent stack."""
-    model = Profile(**profile,center_nm=center_nm,offset_scale=offset_scale)
+    model = Profile(**profile,center_nm=center_nm,offset_scale=offset_scale,segments=segments)
     return _span(model.bounds(**optics))
 
 

@@ -11,7 +11,7 @@ from .sector_pupil import _number
 
 
 def solve(*, design, assessment, spectrometer, observation, alpha, common_geometry,
-          center_nm=None, scale_range=(1,1), subtiles=(1,1)):
+          center_nm=None, scale_range=(1,1), subtiles=(1,1), segments=1):
     """Propagate fit-only source masses to a pilot-constrained signed power residual."""
     if common_geometry is not True:
         return dict(status="unresolved", reason="unconfirmed common pupil and reference axes")
@@ -28,7 +28,7 @@ def solve(*, design, assessment, spectrometer, observation, alpha, common_geomet
         return dict(report, status=prepared["status"])
     if center_nm is None:
         center_nm = [spectrometer["photon_anchor_nm"]]*2
-    model = Profile(**audit["profile"], center_nm=center_nm)
+    model = Profile(**audit["profile"], center_nm=center_nm, segments=segments)
     monitor = SharedMonitor(**design)
     cells,angles,keys = monitor._geometry(subtiles)
     table = {key:model.components(stack=design["stack"], polarization=key[0], angle_deg=key[1:],
@@ -71,7 +71,7 @@ def solve(*, design, assessment, spectrometer, observation, alpha, common_geomet
     status = decision if audit["status"]=="not_excluded" else audit["status"]
     return dict(report,status=status,conditional_decision=decision,residual_W=[lo,hi],
                 vertex_residual_W=rows,recipe=monitor.recipe(),center_nm=center_nm,
-                scale_range=scale_range,subtiles=subtiles)
+                scale_range=scale_range,subtiles=subtiles,segments=segments)
 
 
 if __name__=="__main__":
