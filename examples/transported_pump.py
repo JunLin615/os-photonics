@@ -11,8 +11,8 @@ def main():
     inward = [v/math.sqrt(2) for v in (math.cos(az),math.sin(az),1.)]
     assert powercells.transported_p(inward,inward)==(0.,[1.,0.,0.])
     with session() as run:
-        def cone(state):
-            line = dict(band="pump",wavelength_nm=532,stokes_W=[1.,*state])
+        def cone(state,wave=532):
+            line = dict(band="pump",wavelength_nm=wave,stokes_W=[1.,*state])
             q = dict(task="cone",source="synthetic",stack=stack,tilt_deg=45,azimuth_deg=23,
                      half_angle_deg=8,edge_irradiance=.2,rings=2,azimuths=8,lines=[line],
                      summary=False)
@@ -46,6 +46,23 @@ def main():
         free = powercells.read(table,rays)["T_W"]
         assert free[0]<bound["T_W"][0]<bound["T_W"][1]<free[1]
         print("Transported pump W",free,bound["T_W"],bound["upper_stokes"])
+
+        # Two equal-power lines with the same normalized source Stokes state.
+        group = list(range(len(rays)))
+        both = rays+[dict(r,wavelength_nm=650) for r in rays]
+        signal = [dict(q,wavelength_nm=650) for q in queries]
+        for q,row in zip(signal,run(signal)):
+            t = row["result"]["T"]
+            cells.append(dict(range_nm=[650,650],angle_range_deg=[q["angle_deg"]]*2,
+                              polarization=q["polarization"],
+                              box=dict(T=[t,t],R=[1-t,1-t],A=[0,0])))
+        mix = powercells.read(table,both,shared_stokes=dict(shared,p_axes=axes*2),
+                              transmitted_group=group)["transmitted_share"]
+        for i,key in enumerate(("lower_stokes","upper_stokes")):
+            p,s = [cone(mix[key],wave)["bands"]["pump"]["transmitted_W"]
+                   for wave in (532,650)]
+            assert abs(p/(p+s)-mix["range"][i])<1e-11
+        print("Pump fraction",mix["range"])
 
 
 if __name__=="__main__":
