@@ -34,3 +34,26 @@ window has no backaction. No finite-array edge model is included.
 8.329、8.406 aJ。H=2 去掉倏逝级次后约 7.017 aJ。H=1 的窗口
 再向后移 1.4 µm，差值约 −0.000019 aJ。安装测试同时用均匀膜层
 核对出射复场的相对相位与功率。两次截断之差不是收敛证明。
+
+## Common phase error / 共用相位误差
+
+```python
+q = solve({"task":"examples"})["crossedbeat"]
+r = solve(dict(q,phase_span_rad=[-1,1]))["result"]
+print(r["phase_error"])
+```
+
+For exactly two lines, vary the second phase by an additive δ in
+phase_span_rad, default [−π,π]. The reported nominal exposure still
+uses the input phases. For full and radiative, phase_scan describes
+signed upper-face energy as a + b cos δ + c sin δ. For phase_error
+subtract these coefficient triples first. Then examine the endpoints
+and any enclosed stationary phases. low and high each give the
+additive phase and resulting energy. To repeat a witness add phase_rad
+to the second line's original phase. Do not vary the two models
+independently when diagnosing the same physical setting.
+
+H=1 例中，保留与忽略倏逝场的两次计算必须用同一相位。共用相位下
+差值约 0.0253–1.3917 aJ。分别取完整场上限与传播级次下限会得到
+超过 8 aJ 的差值，两个极端相位不能同时实现。此处独立核对两个
+极值相位，不假设相位服从某种统计分布。截断阶数的影响仍要另查。

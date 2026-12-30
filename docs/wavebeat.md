@@ -71,3 +71,10 @@ The field remains spatially periodic. It is not a diffracting stop.
 抵消，有限观察窗则保留。30 fs 内上表面通过约 6.8341×10⁻³⁰ J，
 侧面净流入约 1.4711×10⁻³⁰ J。安装测试独立计算两束 TE 波的拍频相位、
 横向及时间平均系数和上表面通量。不能把侧面输运解释为放大或热耗散。
+
+For two lines, phase_scan gives upper-face energy extrema when the
+second line's complex field is multiplied by exp(iδ). The optional
+phase_span_rad interval defaults to [−π,π]. Coefficients are ordered
+constant, cosine, sine in joules. See [grating example](crossedbeat.md)
+for the common-phase comparison. 两色时可直接计算相对相位范围内的
+上表面通量极值，原始能量仍使用输入相位。
