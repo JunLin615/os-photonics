@@ -1371,3 +1371,29 @@ bounds ≤5% at 100 and 1000 s gave the following counts out of 24.
 环带内按方向余弦展开两偏振接收模式，连续积分使用解析多项式矩和
 余项界。表中 δ 是假设的归一接收模式 L2 误差上限。模式设计和计数
 仍用浮点。没有独立仪器标定，风险上界超标时辨识能力未决。
+
+### Signed error budget / 复场误差分解
+
+With NumPy, call `os_photonics.modal_budget.decompose` on complex arrays
+(direction, component) with common phase, units and nonnegative quadrature
+weights. Use direct, reverse readout, two single substitutions, both
+substitutions, separate integration and the boundary reference. Average
+each substitution over the two possible orders. The five differences sum
+to direct minus reference. The returned Gram matrix uses conjugation on
+the first argument and divides by the squared reference norm. Its real
+row sums (`signed_squared`) sum to squared relative error. A negative row
+reduces that sum. Cancellation compares the residual norm to the sum of
+the five individual norms. This attribution depends on the chosen path.
+
+Run `python benchmarks/third_mode.py | python benchmarks/modal_budget.py`
+with one BLAS thread. In the 36 synthetic rows the largest signed
+contribution came from E₂ in 28 and integration in eight. At +1, [001],
+six cells, d=.003, the five relative norms in order were 4.110%, 0.892%,
+5.124%, 7.319%, 0.000215%. The full 13.286% error is smaller than their
+sum. The E₁,E₂ interaction was below 3.4e−15 throughout, as expected
+for the linear readout of the two fields.
+
+五项依次为直接与互易读出之差、仅一阶与仅二阶场的对称归因、体素与
+分壳积分之差、分壳积分与边界之差。各项共用参考范数，保留复交叉项。
+原始、匹配、线性及直接三阶仍分别仅 6、6、0、18 项通过复场门槛。
+分解闭合只验证代数关系，不能证明力、力矩或离散模型收敛。
