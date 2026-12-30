@@ -140,3 +140,28 @@ agreement with the cylindrical boundary solution.
 相向两束取同号时只激发偶数阶，反号时只激发奇数阶。有限半径的圆柱跨越波节，
 即使 TE 中心场为零，也有约 4.13% 的吸收。分别核对全空间散射、吸收和有限
 接收角功率。以上使用空气背景与合成折射率。
+
+### Two isothermal contacts / 两端恒温导热
+
+Run `python examples/focus_heat.py` with OS Physics at
+c02eef56d1c519d8b876d8063dbd834e85165fa2. Two 30 nm lossy regions
+are separated by a 60 nm transparent gap. The object spans 30 nm in
+x and 1 µm along y in the thermal model. Only optical constants vary.
+Conductivity is uniform 1 W/(m K), including the gap. Both z ends
+are at 300 K and remaining faces are insulated. Use a common bench
+frame, z increasing from the first to the last row.
+
+Send opposed pupils with relative phase +π/2, then −π/2, in the stated
+Ey or Hy basis. Compute contact heat from the adjacent cell temperatures
+with half-step resistance. Independently weight the quarter-cell source
+powers by their distances from z− divided by the full depth. The sum
+equals heat to z+ for homogeneous conduction under these boundaries.
+Check the sum of both contacts against integrated absorption. Reversing
+phase exchanges the two contacts and outgoing optical sides at fixed
+total absorption. Equal Hy and Ey phase commands refer to different
+electric-field phases. This is a synthetic source-mapping test.
+Optical far-field residuals and spatial grid dependence remain separate.
+
+正负四分之一周期相移使两端热流互换，总吸收相同。光学间隙也采用相同导热率。
+对照两端半步热阻、热源深度一阶矩和总功率。输入为合成的全局 Ey 或 Hy，
+两种偏振的同号相移不代表电场在反向传播时具有同一相对相位。
