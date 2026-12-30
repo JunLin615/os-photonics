@@ -2,13 +2,28 @@
 import numpy as np
 from os_photonics.guided_cycle import example
 from os_photonics.guided_patch import guided_patch
-from os_photonics.guided_strip_tail import strip_tail
+from os_photonics.guided_strip_tail import strip_tail, lateral_bound
+from os_photonics.guided_residual import feedback_bound
+from os_photonics.guided_feedback import pump_jacobian
 
 
 def check():
     data = example()
     thermal = dict(data["thermal"], count=1)
     shared = dict(**data["mechanics"], thermal=thermal, length_m=1e-4, frequency_Hz=1e5)
+    pump = dict(data["pump"], dn_dK=0., dk_dK=0.)
+    absorption = pump_jacobian(**pump, temperature_K=[300.])[0]
+    power = np.array([.1*absorption, .01*absorption])
+    settings = dict(pump=pump, thermal=thermal, frequency_Hz=1e5, bath_K=300.,
+                    phases=512, radius_K=.01, pump_strip=.1)
+    uniform = feedback_bound(**settings, incident_W=.1, peak_W=.02,
+                             power_W=power, subdivisions=2)
+    strip = lateral_bound(**settings, incident_W=[.05]*2, peak_W=[.01]*2,
+                          power_W=np.repeat(power[:, None, :]/2, 2, axis=1),
+                          length_m=1e-4, modes=8, mechanics=data["mechanics"])
+    assert uniform["status"] == strip["status"] == "local"
+    assert strip["spatial_K"] == strip["gain"] == 0.
+    np.testing.assert_allclose(strip["error_K"], uniform["error_K"], atol=1e-14, rtol=0.)
     q = np.ones((2, 4, 1))
     flat = strip_tail(**shared, power_W=q, modes=8)
     assert flat["cycle_K"] == flat["cycle_m"] == 0.

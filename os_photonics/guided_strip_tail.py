@@ -68,3 +68,55 @@ def strip_tail(*, thermal, length_m, frequency_Hz, modes, power_W, E_Pa, nu,
     if not np.isfinite(factor @ path):
         raise ValueError("nonfinite motion tail")
     return dict(info, opd_m=path, cycle_m=float(factor @ path))
+
+
+def lateral_bound(*, thermal, length_m, frequency_Hz, modes, power_W, mechanics, pump,
+                  incident_W, peak_W, bath_K, radius_K, phases, pump_strip):
+    """Test local periodic feedback in the strip-mean model with untruncated diffusion.
+
+    The temperature center uses 'modes' lateral orders and the supplied
+    Fourier powers. The path diagnostic only applies to fixed sources.
+    """
+    import numpy as np
+    from .guided_feedback import pump_jacobian
+    from .guided_lateral import strip_response
+    from .guided_residual import _power_defect
+
+    tails = strip_tail(thermal=thermal, length_m=length_m, frequency_Hz=frequency_Hz,
+                       modes=modes, power_W=power_W, **mechanics)
+    q = np.asarray(power_W, complex)
+    count, strips, cells = q.shape
+    dc, ac = map(np.asarray, (incident_W, peak_W))
+    if (not all(a.shape == (strips,) and a.dtype.kind in "fiu" and np.isfinite(a).all() for a in (dc, ac))
+            or np.any(dc < abs(ac.astype(float))) or type(phases) is not int or phases <= 2*(count-1)
+            or not _finite(bath_K) or not all(_finite(x) and x > 0 for x in (radius_K, pump_strip))
+            or not np.isclose(thermal["cap"]["thickness_m"], pump["thickness_nm"]*1e-9, atol=0, rtol=1e-12)):
+        raise ValueError("check strip drive, thickness, sample count, temperature radius and analytic strip")
+    pump_jacobian(**pump, temperature_K=np.full(cells, pump["reference_K"]))
+    g = strip_response(thermal=thermal, length_m=length_m, strips=strips, modes=modes,
+                       frequencies_Hz=[j*frequency_Hz for j in range(count)])
+    t = np.einsum("fiajb,fjb->fia", g, q)
+    center, width = bath_K+t[0].real, 2*abs(t[1:]).sum(axis=0)+radius_K
+    interval = [float((center-width).min()), float((center+width).max())]
+    info = dict(tube_K=interval, spatial_K=tails["cycle_K"], fixed_path_tail_m=tails["cycle_m"])
+    if interval[0] < pump["valid_K"][0] or interval[1] > pump["valid_K"][1]:
+        return dict(info, status="unresolved_range")
+    rows = []
+    for j in range(strips):
+        v = _power_defect(pump, t[:, j], q[:, j], bath_K, float(dc[j]), float(ac[j]),
+                          phases, radius_K, pump_strip)
+        if v["status"] != "bounded":
+            return dict(info, status=v["status"], strip=j)
+        rows.append(v)
+    # Majorize each optical layer by a uniform source at the largest
+    # strip density. The positive full heat operator preserves this order.
+    top = thermal_matrix(**thermal, frequency_Hz=0.)[1].real
+    def full(key):
+        return float(strips*(top @ np.max([v[key] for v in rows], axis=0)))
+    gain, temporal = full("row_sum_W_K"), full("power_error_W")
+    residual = temporal+tails["cycle_K"]
+    if not np.isfinite([gain, residual]).all():
+        return dict(info, status="unresolved_disk")
+    ok = gain < 1 and residual <= (1-gain)*radius_K
+    return dict(info, status="local" if ok else "unresolved", gain=gain, pump_defect_K=temporal,
+                residual_K=residual, error_K=residual/(1-gain) if ok else None)
