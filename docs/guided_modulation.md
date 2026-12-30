@@ -3698,3 +3698,54 @@ test does not cover either. At 600 mW, 1.75 and .6 both grids return
 网格及小信号比较各过 54/54，但 200 mW 低频 60% 调制使均温
 上移约 52.8 mK，二阶达 22.9 mK。600 mW 的两档温区检查均未过。
 判据只覆盖截断多项式，不证明实际越温、稳定性或设备性能。
+
+### Two shooting directions for a periodic film / 周期膜双向射击
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8230680819).
+Run `python examples/guided_cycle_shoot.py` and
+`python -I tests/guided_cycle_shoot.py` after installation.
+`guided_cycle_shoot.cycle_shoot` uses the same physical inputs,
+Fourier convention and units as `depth_cycle`. Here `steps` controls
+the number of depth intervals and `iterations` limits feedback updates.
+
+Start with unit outgoing electric amplitude at the substrate and
+integrate the wave equation backwards by RK4 for every pump phase.
+Normalize the flux Im(E* E′)/b by the squared incident amplitude.
+The difference from the front flux gives cumulative absorption A(x)
+in watts after multiplying by instantaneous incident power. For each
+harmonic integrate temperature rise θ and cumulative storage rate S
+forward from zero with
+
+    θ′ = −R (A − S),   S′ = i j Ω C θ.
+
+Add the homogeneous solution (cosh(μx), μ sinh(μx)/R), μ² = i j Ω C R,
+times the front temperature rise that enforces the rear impedance.
+Cubic Hermite midpoint values couple the two integrations. Check the
+temporal amplitude sum on all Bernstein controls of every updated
+temperature cubic for the material range. The update stopping test
+uses only endpoints and midpoints. The comparison with spectral
+collocation changes the optical normalization, heat source evaluation,
+depth method and Fourier grid. Both assume the same instantaneous
+optics, linear support impedance and periodic fixed point.
+
+For 60% modulation at the original six power-frequency pairs, plus
+120 mW at .3 and 40% held separately, compare the mean and first
+two peak phasors in K and W against 0.1 µK and 1 nW. The 48-phase,
+12-order shot at 128 steps agrees with all 63 spectral values.
+The change from 64 steps passes only 44/63. All three held means
+miss refinement, as do all 200 mW means.
+[Additional refinement](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8230746443)
+to 256 steps passes 63/63 against 128 and 63/63 against collocation.
+At 128 steps ignore the shift relative to steady collocation or
+ignore the second harmonic separately. With an extra 1% of each
+fundamental magnitude the respective scores are only 13/21 and 16/21.
+Even the held temperature shift of 4.85 mK exceeds this budget.
+These comparisons do not establish stability or accuracy between
+tested inputs, and the 600 mW temperature limitation remains.
+
+从背面反向积分光场并归一化，以通量差求累计吸收，再从正面
+积分温度与累计储热率，独立检查平均值、一阶和二阶。64 到 128 步
+仅过 44/63，128 到 256 步及两细档对谱配点均过 63/63。允许一次项
+幅值的 1% 加原绝对限，忽略均值漂移和忽略二阶分别仅过 13/21、
+16/21。留出 120 mW 表温均值漂移 4.85 mK 也超限。没有实际测量
+或稳定性结论，600 mW 越温项仍保留。
