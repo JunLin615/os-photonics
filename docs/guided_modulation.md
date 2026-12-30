@@ -599,3 +599,43 @@ bound. Narrower footprints can need many more orders.
 一致。按登记矩形取 B 减 A，五档截止阶与 256 阶对照，六频点三通道均满足
 1% 加 1e−22 米，256 至 384 阶变化满足 0.1% 加 1e−23 米。这是合成算例的
 截断敏感性，未给出严格尾界。更窄的光斑可能需要更高阶。
+
+### Front-field sampling and point transfer / 前面场采样和点交换
+
+For point samples, replace the `probe_m` argument in the rectangular
+example with `sample_xy_m=[[0.,0.],[2e-5,3e-5]]`. Each returned path is
+then a list of complex metres in the original point order. The pump
+still has positive area. Batch large sets since storage also grows with
+the point count times the sum of order counts. Point values can require
+more terms near edges. Verify truncation for the actual observable.
+
+[Registered comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224551902).
+Run `python examples/guided_bridge.py` with the pinned Physics environment.
+The same six drives and rectangles as above now use the Physics point
+power and force transfers for the pump. Check each hit and compare
+nodal loads against independent integrated linear basis products.
+Normalized L1 errors stay below 3e−16. Use separately integrated basis
+weights to read B minus A. Let C be the continuous average, I the
+interpolated continuum field under those weights, and F the finite
+element prediction. Each table entry counts heat / force / joint
+errors ≤5% of the corresponding |C| plus 1e−22 m. Both C and I satisfy
+the 256→384 order sensitivity check (0.1% of |C| plus 1e−23 m).
+
+| lateral × 16 layers | F−C | I−C probe | F−I remaining field | all of six drives |
+|---|---|---|---|---|
+| 4² | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0/6 |
+| 8² | 0 / 0 / 0 | 2 / 4 / 3 | 0 / 3 / 3 | 0/6 |
+| 12² | 1 / 3 / 3 | 6 / 6 / 6 | 2 / 3 / 3 | 1/6 |
+
+Residual field error includes the discrete source, thermal and
+mechanical operators and pole shifts. This synthetic comparison keeps
+the transfer check distinct from spatial accuracy.
+
+将矩形例子中的探针参数改为上方采样坐标，按输入次序返回各通道光程复数列表，
+单位米。泵浦仍需正面积。大批点宜分组，边缘附近另查截断。沿用六个频点与
+光斑，运行上方脚本。Physics 接收点功率和力，与独立积分节点载荷的归一化
+一范数误差低于 3e−16。以独立积分权重读取 B 减 A。C 为连续平均，I 为连续
+场节点采样后经线性插值的平均，F 为有限元预测。C、I 的 256 至 384 阶变化
+都在 0.1% |C| 加 1e−23 米内。上表列热、力、联合误差满足 5% |C| 加
+1e−22 米的次数，末列为所有项目同时通过的频点数。余下场误差仍包含离散
+源项、热与力算子以及共振漂移。点交换准确不能保证空间精度。
