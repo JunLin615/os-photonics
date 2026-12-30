@@ -202,3 +202,51 @@ the directly integrated result.
 同一段带符号位移可用于参考干涉仪和独立的双镜腔。参考臂相位与计数率
 只作用于互补读数。双镜腔要求运动相对储能时间足够缓慢。截取曝光区间后
 逐段计算完整周数及余下相位弧，避免把平均相位代入腔透射公式。
+
+## When storage matters / 腔内储能与因果延迟
+
+```python
+from math import pi
+from os_photonics.delayed_cavity import evolve
+def mirror(r):
+    return dict(source="synthetic",S=[[[r,0],[.6,0]],[[.6,0],[-r,0]]])
+dt = 1e-10
+response = evolve(clock="synthetic slots",source="synthetic",
+                  sections=[mirror(-.8),mirror(.8)],basis="s",wavelength_nm=633,
+                  one_way_s=dt,incident=[[1,0]]*96,phase_rad=[0.]+[pi]*95,
+                  initial="equilibrium",window_s=[dt,3*dt])
+print(response["window_transmitted_J_m"]/(2*dt),response["balance_J_m"])
+```
+
+This separate discrete delay model accepts two memoryless passive
+sections and a phase screen immediately before the rear section.
+Each slot lasts one **one-way** group delay. The port phases include
+the carrier phase of the reference gap. The specified screen phase
+is round trip in radians, applied half on each crossing. The
+left incident envelope uses [real, imaginary] in √(W/m) of invariant
+width and no drive enters from the right. At slot i, incoming gap
+waves x and y reach the rear and front sections respectively.
+If the front has forward transmission t and internal reflection b
+and the rear has reflection r, the next arrivals are
+
+    x' = t incident + b y
+    y' = r exp(i phase) x.
+
+Start empty or use an infinite constant prehistory of the first
+drive and phase. The storage at slot boundaries is dt (|x|²+|y|²).
+The full energy ledger retains the initial and final values, both
+external outputs and each section's signed missing energy.
+Missing port power need not be absorption. Only the transmitted
+exposure is clipped to window_s, with exact partial slot widths.
+
+After the π step, the first two transmitted slots still carry 1 W/m.
+The new steady value is (0.36/1.64)² ≈ 0.04819 W/m. The independent
+single-slot pulse control gives output only on odd slots, with powers
+0.36² × 0.64^(i−1) W/m. The slot model assumes narrowband envelopes
+and prescribed phase modulation. It does not compute moving boundaries,
+work exchanged with a modulator, dispersion or subslot transients.
+
+每槽为单程群延迟。后端相位屏每次穿越施加给定相位的一半。
+充分建立的初始场和末端剩余储能都进入总能量账。相位跳变后最初两个
+时槽仍有 1 W/m 透射，随后趋近 0.04819 W/m。模型为指定相位调制的
+离散包络模型，不代表真实运动镜的瞬时电磁边界条件。
