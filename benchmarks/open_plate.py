@@ -557,3 +557,25 @@ for item in accurate["excluded"]:
     assert min(weights)>=0 and abs(sum(weights)-1)<1e-14
     x,y,t = [sum(w*v for w,v in zip(weights,col)) for col in zip(*proof["planes"])]
     assert t < -(x*x+y*y)**.5-.01
+
+# Replace the bright reference by a known quarter-wave step on the second bin.
+stepped = predict(dense,mixture(-.3,.6))["outputs_W"]
+second = []
+for item in windows:
+    i,j = map(edges.index,item["range_deg"])
+    value = sum(stepped[f"glass_{k}"] for k in range(i,j))
+    second.append(dict(item,phase_rad=pi/2,range_W=[value-2e-10,value+2e-10]))
+probe = register(dense,dict(alignment,windows=windows+second))
+assert probe["status"]=="bracketed"
+assert 101.69e-9<probe["outer_W"][0]<observed["absorbed"]<probe["outer_W"][1]<103.16e-9
+for node in probe["witnesses"]:
+    for x,y in node["gamma_at_limits"]:
+        reading = predict(dense,mixture(-y,x))["outputs_W"]
+        for item in second:
+            i,j = [edges.index(z+node["offset_deg"]) for z in item["range_deg"]]
+            value = sum(reading[f"glass_{k}"] for k in range(i,j))
+            a,b = item["range_W"]
+            assert a-1e-15<=value<=b+1e-15
+wrong = register(dense,dict(alignment,windows=windows+[dict(w,phase_rad=-pi/2) for w in second]))
+assert wrong["status"]=="incompatible"
+print("Phase step",second,probe["outer_W"],wrong["status"])
