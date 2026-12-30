@@ -1,0 +1,70 @@
+"""Raw calibrated slit and absolute pole interferograms for spherical scans."""
+import json
+import sys
+from .complex_gain import _real,_pair
+from .slit_reference import _disk
+from .slit_response_matrix import calibrate_pixels
+from .slit_anchors import infer
+
+
+def _pole(port,risk,source,shared):
+    if set(port)!={"blank","pilot","input","signal"}:
+        raise ValueError("require signal, blank, pilot and injected complex input")
+    p = complex(*_pair(port["input"]))
+    if not abs(p)>0:
+        raise ValueError("zero calibration input")
+    a,da = _disk(port["signal"],risk,source)
+    b,db = _disk(port["blank"],risk,source)
+    c,dc = _disk(port["pilot"],risk,source)
+    if abs(c-b)<=dc+db:
+        return None
+    # a = h*S + b, c = h*p + b. For q=(a-b)/(c-b), the numerator
+    # of the perturbation of q contains (q-1)*delta_b just once.
+    q = (a-b)/(c-b)
+    weight = abs(q-1) if shared else abs(q)+1
+    r = abs(p)*(da+weight*db+abs(q)*dc)/(abs(c-b)-dc-db)
+    v = p*q
+    return dict(center=[v.real,v.imag],radius=r)
+
+
+def solve(*,source,readings,forward,backward,pilots,edges,alpha,matched,flat_bins,
+          ideal_steps,stationary,independent_poisson,shared_blank=True,field_margin=0.,
+          **scan):
+    """All counts use ideal balanced quadratures and calibrated dimensionless units."""
+    if type(shared_blank) is not bool or _real(field_margin)<0:
+        raise ValueError("expected shared_blank boolean and nonnegative field margin")
+    n = len(readings)
+    cells = 4*n*(len(edges)-1)
+    allocations = 4*n+12+cells
+    if len(pilots)!=n or not 1e-12*allocations<=_real(alpha)<1:
+        raise ValueError("invalid pilot count or family risk")
+    risk = alpha/allocations
+    result = calibrate_pixels(source=source,edges=edges,pilots=pilots,alpha=cells*risk,
+                              ideal_steps=ideal_steps,stationary=stationary,
+                              independent_poisson=independent_poisson,matched=matched,
+                              flat_bins=flat_bins)
+    if result["status"]!="bounded":
+        return result
+    base = dict(source=source,alpha=alpha,allocations=allocations,calibration=result)
+    for key,port in (("forward",forward),("backward",backward)):
+        disk = _pole(port,risk,source,shared_blank)
+        if disk is None:
+            return dict(base,status="unresolved",reason="pole response may vanish")
+        disk["radius"] += field_margin
+        base[key] = disk
+    rows = []
+    for row in readings:
+        if set(row)!={"angle_deg","S1","S2"}:
+            raise ValueError("expected two four-step frames at each angle")
+        item = dict(angle_deg=row["angle_deg"])
+        for key in ("S1","S2"):
+            v,e = _disk(row[key],risk,source)
+            item[key] = dict(center=[v.real,v.imag],radius=e+field_margin)
+        rows.append(item)
+    out = infer(source=source,readings=rows,response=result["response"],
+                forward=base["forward"],backward=base["backward"],**scan)
+    return dict(base,status=out["status"],readings=rows,force=out)
+
+
+if __name__=="__main__":
+    json.dump(solve(**json.load(sys.stdin)),sys.stdout,allow_nan=False)

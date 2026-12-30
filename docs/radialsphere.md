@@ -2736,3 +2736,40 @@ does not establish feasibility.
 各系数误差之和限制整缝场幅，再乘响应 L1 误差。最多 16 轮，每次只保留
 更紧的有效外界。无 L1 半径时按逐模界传播。小偏移仅检验低标度重遮挡
 档，所有未拒绝的有偏区间均漏真值。特定偏移下拒绝成功不能证明相容性。
+
+### Calibrating coherent pole backgrounds / 两极相干背景标定
+
+```sh
+python -I tests/slit_pole_ports.py
+python benchmarks/slit_pole_ports.py
+python benchmarks/slit_pole_ports.py --export | python -I -m os_photonics.slit_pole_ports
+```
+
+The installed solver takes the visible flat-bin pilot and signal frames
+plus `forward` and `backward` records. Each pole has three balanced
+four-step frames `signal`, `blank`, `pilot` and known injected complex
+`input` p. Require a matched stationary complex gain h and background b
+within a pole, calibrated ideal steps and independent Poisson events.
+For a=hS+b, c=hp+b estimate S=p(a−b)/(c−b). Return unresolved when
+pilot contrast might vanish. For q=(a−b)/(c−b), the common blank error
+has weight |q−1|. Set `shared_blank=False` to relax it to |q|+1.
+The blank is a coherent observation. Stable additive dark counts per
+port cancel in expectation between opposite phase steps. Split the
+family risk across all frame quadratures. The visible gain disk,
+point-pole assumption, exact drive and angular tail remain external.
+
+[Registered synthetic counts](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227098187)
+at the largest obstruction covered the two poles and force in all 24
+cases for both treatments. At scale 1e11, pilots +1 and −1 gave 6/6
+and 5/6 sign decisions with the shared blank, 5/6 each with relaxation.
+Maximum widths were 1.56e−22 and 1.69e−22 N for the shared blank.
+At 1e14 all signs resolved, maximum shared width 2.41e−23 N.
+Forcing the blank centers to zero missed the poles and failed the
+angular residual in 24/24 cases.
+
+每极给出信号、相干空白和已知复注入的平衡四相计数。假设该极三帧的
+复增益与相干背景不变，理想步进、独立泊松事件、各端口暗计数均值稳定。
+空白与暗场不同。用同一空白作两次差分，传播其共同误差。重遮挡下两种
+处理都覆盖 24/24 组合成两极和力，共用空白判号 23/24，分开放宽为
+22/24。将空白中心误设为零时 24/24 不相容。仍需外部给出可见通道
+增益界、角谱尾界、精确驱动及绝对点场假设。
