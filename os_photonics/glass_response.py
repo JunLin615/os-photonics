@@ -138,6 +138,69 @@ def build(spec):
     return model
 
 
+def _basis(spec):
+    d = spec["device"]
+    return (spec["ranges_deg"], spec["glass_edges_deg"], spec.get("focus_nm",[0,0]),
+            spec["length_y_m"], d["wavelength_nm"], d.get("polarization","TE"),
+            d.get("background_n",1), d["substrate_n"], d["incidence_side"])
+
+
+def _failure_direction(H, shift, sign):
+    """A failed pivot of shift I - sign H supplies a Rayleigh witness."""
+    n = len(H)
+    L = [[0j]*n for _ in range(n)]
+    for i in range(n):
+        for j in range(i+1):
+            z = -sign*H[i][j]-sum(L[i][k]*L[j][k].conjugate() for k in range(j))
+            if i != j:
+                L[i][j] = z/L[j][j]
+            elif shift+z.real > 0:
+                L[i][j] = sqrt(shift+z.real)
+            else:
+                # Eliminate the positive leading block. The quadratic
+                # form on this vector equals the nonpositive Schur pivot.
+                c = [0j]*n
+                c[i] = 1
+                for k in range(i-1,-1,-1):
+                    c[k] = -sum(L[r][k].conjugate()*c[r]
+                                for r in range(k+1,i+1))/L[k][k]
+                length = sqrt(sum(abs(v)**2 for v in c))
+                return [v/length for v in c]
+    return None
+
+
+def compare(reference, candidate, channel):
+    """Worst absolute change per incident watt on a common angular basis."""
+    A,_ = _checked(reference)
+    B,_ = _checked(candidate)
+    if channel not in A or _basis(reference["input"]) != _basis(candidate["input"]):
+        raise ValueError("incompatible illumination or receiver channels")
+    H = [[y-x for x,y in zip(row,col)] for row,col in zip(A[channel],B[channel])]
+    radius = max(sum(map(abs,row)) for row in H)
+    upper = 0.
+    best = None
+    for sign in (-1,1):
+        lo,hi = -radius-1e-12,radius+1e-12
+        vector = _failure_direction(H,lo,sign)
+        for _ in range(48):
+            mid = (lo+hi)/2
+            fail = _failure_direction(H,mid,sign)
+            if fail is None:
+                hi = mid
+            else:
+                vector,lo = fail,mid
+        upper = max(upper,hi)
+        modes = [[[z.real,z.imag] for z in vector]]
+        a,b = [predict(model,modes)["outputs_W"][channel] for model in (reference,candidate)]
+        if best is None or abs(b-a)>abs(best["signed_fraction"]):
+            best = dict(channel=channel,modes=modes,signed_fraction=b-a,
+                        reference_fraction=a,candidate_fraction=b)
+    value = abs(best["signed_fraction"])
+    if not abs(value-upper)<1e-10:
+        raise ValueError("unresolved operator extremum")
+    return dict(best,absolute_interval=[value,max(value,upper)+1e-12])
+
+
 if __name__ == "__main__":
     import json
     import sys
@@ -146,6 +209,8 @@ if __name__ == "__main__":
         result = build(data)
     elif sys.argv[1:] == ["predict"]:
         result = predict(data["model"], data["modes"])
+    elif sys.argv[1:] == ["compare"]:
+        result = compare(data["reference"],data["candidate"],data["channel"])
     else:
-        raise SystemExit("choose build or predict")
+        raise SystemExit("choose build, predict or compare")
     print(json.dumps(result,allow_nan=False))

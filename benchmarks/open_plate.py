@@ -207,6 +207,49 @@ plus,minus = [predict(operator,[[*x[:2],[a,0]]]) for a in (.01,-.01)]
 for name,v in response["outputs_W"].items():
     assert abs((plus["outputs_W"][name]+minus["outputs_W"][name])/2-v)<1e-15
 print("Glass operator",held,response)
+from copy import deepcopy
+from os_photonics.glass_response import build, compare
+from math import sqrt as real_sqrt
+fine_spec = deepcopy(operator["input"])
+grid = fine_spec["device"]
+grid["pitch_nm"] /= 2
+grid["indices"] = [[v for v in row for _ in range(2)]
+                   for row in grid["indices"] for _ in range(2)]
+refined = build(fine_spec)
+bound = compare(operator,refined,"absorbed")
+lo,hi = bound["absolute_interval"]
+assert hi-lo < 1e-10 and lo > 1e-8
+with session() as run:
+    def direct(model):
+        spec = model["input"]
+        pupil = []
+        for angle,z in zip(spec["ranges_deg"],bound["modes"][0]):
+            scale = real_sqrt(radians(angle[1]-angle[0]))
+            pupil.append(dict(range_deg=angle,amplitude=[v/scale for v in z]))
+        request = dict(spec,task="subfocus",power_W=1.,pupil=pupil)
+        del request["ranges_deg"]
+        return run(request)["result"]["absorbed_W"]
+
+    actual = direct(refined)-direct(operator)
+    assert abs(actual-bound["signed_fraction"]) < 1e-9
+print("Worst absorption shift",bound,actual)
+# Imaginary coupling with unchanged diagonal, known eigenvalues ±0.2.
+toy = deepcopy(operator)
+for key,matrix in toy["matrices"].items():
+    level = .5 if key in ("upper","absorbed") else 0.
+    toy["matrices"][key] = [[[level if i==j else 0,0] for j in range(3)] for i in range(3)]
+other = deepcopy(toy)
+for key,sign in [("upper",1),("absorbed",-1)]:
+    H = other["matrices"][key]
+    H[0][1][1],H[1][0][1] = sign*.2,-sign*.2
+assert abs(abs(compare(toy,other,"upper")["signed_fraction"])-.2)<1e-11
+other["input"]["focus_nm"][0] += 1
+try:
+    compare(toy,other,"upper")
+except ValueError:
+    pass
+else:
+    raise AssertionError("changed reference focus")
 operator["matrices"]["upper"][0][0][0] = -1
 try:
     predict(operator,[x])
