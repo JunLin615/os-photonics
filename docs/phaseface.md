@@ -241,3 +241,30 @@ These are simulated observations. No acquisition jitter law is inferred.
 按固定参考相位 π/2 对两个差分通道计数作差，偏移共用。三个未参与分段的钟差
 用力学密集输出及独立面积积分复查。另列精确样本条件下的运动插值余量。
 不同快门若有独立抖动，不能直接使用共同钟差范围。
+
+#### Nested surface samples / 嵌套面采样
+
+The last JSON record of ramp_face.py keeps the same 3.25–14.75 ms
+shutter and piecewise linear time history for the following comparisons.
+Use differences in real and imaginary mean amplitude, mean mode power
+and positive minus negative expected electrons, in that order.
+
+1. Change the elastic solve from one to two divisions, retaining only
+   the common signed OPD samples on the original four triangles.
+2. Restore the additional fine samples on all sixteen triangles.
+3. As a null control, resample the restricted P1 surface onto the
+   refined mesh. Each child lies inside one parent. The integral should
+   stay unchanged even though the integration mesh changed.
+
+For step 2, absolute phase residuals at space-time nodes bound the
+pointwise phasor error by convex interpolation. Integrate their linear
+envelope, using triangle vertex means and trapezoids clipped at shutter
+edges. The resulting bound applies to the complex mean change. Double
+it for mean power or multiply by incident electrons for balanced counts.
+It covers this transfer alone. Time, floating point and continuum
+elasticity errors require separate checks. The decomposition depends on
+the choice of intermediate samples.
+
+同一快门、同一时间插值下，先保留共有顶点更换力学解，再补回细网格的有符号光程差。
+另将粗面原样细分，核对读数变化接近零。节点相位残差绝对值的时空积分给出
+后一步的振幅变化上界。该分解依赖中间采样方式，两级网格仍不足以证明连续体收敛。

@@ -54,7 +54,7 @@ def modal_check(model, ids, drive, knots, damping, times):
     return response, acceleration
 
 
-def run(n):
+def run(n,histories):
     model, gauge, knots, drive, lag = support(n)
     grid = mesh.solve([2*n,n,n],[.2,.1,.1],"bench")
     positions = np.array(model["nodes_m"])
@@ -146,6 +146,7 @@ def run(n):
     assert quadrature<1e-7 and rows[-1]["motion_gap"]<rows[0]["motion_gap"]
     # Shift both shutters together on the final interpolated history.
     setup = requests[-1]
+    histories.append(dict(setup,exposure=setup["exposure"].copy()))
     del setup["exposure"]["window_s"]
     windows = [[.002,.003,1.],[.0035,.0045,-1.]]
     options = dict(source="synthetic shared clock",offset_s=[-.0003,.0003],pieces=16)
@@ -180,5 +181,66 @@ def run(n):
                 quadrature_gap=quadrature,history=rows)
 
 
+def compare_meshes(coarse, fine):
+    """Keep the shutter and the time interpolation identical in all cases."""
+    def read(request):
+        result = solve(request)["result"]
+        assert result["status"] == "integrated"
+        mode = result["modes"][0]
+        return np.array([*mode["mean_amplitude"], mode["mean_power"],
+                         mode["expected_e"][0]-mode["expected_e"][1]])
+
+    assert coarse["exposure"] == fine["exposure"]
+    u, v = [np.array(r["receiver_uv"]["vertices"]) for r in (coarse, fine)]
+    c, f = [np.array(r["receiver_uv"]["triangles"]) for r in (coarse, fine)]
+    matches = (u[:,None] == v).all(axis=2)
+    assert np.all(matches.sum(axis=1) == 1)
+    sampled = np.array(fine["opd_nm"])[:,matches.argmax(axis=1)]
+    restricted = dict(coarse, opd_nm=sampled.tolist())
+
+    # Every fine triangle must be contained in a coarse one. Verify
+    # barycentric prolongation also agrees across shared boundaries.
+    lift = np.zeros((len(v),len(u)))
+    assigned = np.zeros(len(v),dtype=bool)
+    covered = np.zeros(len(f),dtype=bool)
+    for tri in c:
+        basis = np.c_[u[tri],np.ones(3)]
+        bary = np.linalg.solve(basis.T,np.c_[v,np.ones(len(v))].T).T
+        inside = np.min(bary,axis=1) >= -1e-13
+        covered |= inside[f].all(axis=1)
+        weights = bary @ np.eye(len(u))[tri]
+        overlap = inside & assigned
+        assert np.allclose(lift[overlap], weights[overlap], atol=1e-13, rtol=0)
+        lift[inside] = weights[inside]
+        assigned |= inside
+    assert covered.all() and assigned.all()
+    interpolated = sampled @ lift.T
+    original, sparse, full = map(read,(coarse,restricted,fine))
+    lifted = read(dict(fine,opd_nm=interpolated.tolist()))
+    assert np.max(abs(lifted-sparse)) < 1e-6
+
+    # Integrate the linear upper envelope of |delta phase| over time
+    # and equal-area P1 elements. The norm of each mode is at most one.
+    exposure = fine["exposure"]
+    times = np.array(exposure["times_s"])
+    start, stop = exposure["window_s"]
+    cuts = np.r_[start,times[(times>start)&(times<stop)],stop]
+    residual = np.array(fine["opd_nm"])-interpolated
+    norm = np.abs(residual[:,f]).mean(axis=(1,2))
+    edge = np.interp(cuts,times,norm)
+    bound = np.diff(cuts) @ (edge[1:]+edge[:-1])/2/(stop-start)*2*np.pi/fine["wavelength_nm"]
+    transfer = full-sparse
+    assert np.linalg.norm(transfer[:2]) <= bound+1e-9
+    assert abs(transfer[2]) <= 2*bound+1e-9
+    assert 1 < abs(transfer[3]) <= exposure["rate_e_s"]*(stop-start)*bound+1e-6
+    print(json.dumps(dict(mesh_columns=["real","imag","power","balanced_e"],
+                          mechanics_common_vertices=(sparse-original).tolist(),
+                          recover_fine_samples=transfer.tolist(), total=(full-original).tolist(),
+                          remesh_check=(lifted-sparse).tolist(), amplitude_allowance=float(bound),
+                          peak_residual_nm=float(np.max(abs(residual))))))
+
+
+histories = []
 for n in (1,2):
-    print(json.dumps(run(n)))
+    print(json.dumps(run(n,histories)))
+compare_meshes(*histories)
