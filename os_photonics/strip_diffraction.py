@@ -1,0 +1,120 @@
+"""One transverse dimension, fixed-angle interfaces and diffractive glass hops."""
+from cmath import exp as phase
+from math import cos, erf, exp, isfinite, pi, radians, sin, sqrt
+
+from . import solve
+
+
+def _transform(n):
+    # Unscaled forward DFT. Conjugate for the inverse.
+    twiddles = [phase(-2j*pi*i/n) for i in range(n//2)]
+    bits = n.bit_length()-1
+    order = [int(format(i,"0%db"%bits)[::-1],2) for i in range(n)]
+    def fft(x):
+        y = [x[i] for i in order]
+        half = 1
+        while half<n:
+            step = n//(2*half)
+            for base in range(0,n,2*half):
+                for j in range(half):
+                    i = base+j
+                    v = y[i+half]*twiddles[j*step]
+                    y[i],y[i+half] = y[i]+v,y[i]-v
+            half *= 2
+        return y
+    return fft
+
+
+def _hop(cells,padding,dx,kx,n,d,wavelength):
+    size = cells*padding
+    fft = _transform(size)
+    propagation = []
+    for i in range(size):
+        signed = i if i<size//2 else i-size
+        u = kx+signed*wavelength/(size*dx)
+        if abs(u)>=n:
+            raise ValueError("grid includes evanescent glass orders")
+        propagation.append(phase(2j*pi*d*sqrt(n*n-u*u)/wavelength))
+    def advance(field):
+        modes = fft(field+[0j]*(size-cells))
+        product = [(a*b).conjugate() for a,b in zip(modes,propagation)]
+        return [v.conjugate()/size for v in fft(product)[:cells]]
+    return advance
+
+
+def diffract(*, source, layers, substrate_n, thickness_nm, wavelength_nm,
+             angle_deg, polarization, edge_nm, center_nm, waist_nm,
+             slope_per_mm=0., cells=256, padding=2, returns=8, run=solve):
+    """Propagate a coherent Gaussian between equal absorbing aperture masks."""
+    a,b = edge_nm
+    n,d,w = substrate_n,thickness_nm,waist_nm
+    if (not isinstance(source,str) or not source.strip() or
+            not all(type(t) in (int,float) and isfinite(t)
+                    for t in (a,b,n,d,w,wavelength_nm,angle_deg,center_nm,slope_per_mm)) or
+            not (a<b and n>1 and d>0 and w>0 and wavelength_nm>0 and 0<=angle_deg<90)
+            or polarization not in ("s","p") or type(cells)!=int or cells<8 or cells&(cells-1)
+            or type(padding)!=int or padding not in (2,4,8) or type(returns)!=int
+            or not 0<=returns<=64 or cells*padding*(returns+1)>262144
+            or cells*(1+len(layers))>65536
+            or min(1+x*1e-6*slope_per_mm for x in (a,b))<=0):
+        raise ValueError("expected transparent strip, power-of-two cells and bounded grid")
+    dx = (b-a)/cells
+    kx = sin(radians(angle_deg))
+    q = sqrt(n*n-kx*kx)
+    if d*kx/q>=dx*cells*(padding-1):
+        raise ValueError("central displacement wraps, increase padding")
+    y = q if polarization=="s" else n*n/q
+    air = cos(radians(angle_deg))
+    if polarization=="p":
+        air = 1/air
+    rear = (y-air)/(y+air)
+    advance = _hop(cells,padding,dx,kx,n,d,wavelength_nm)
+    g,ports = [],[]
+    for start in range(0,cells,128):
+        batch = []
+        for i in range(start,min(start+128,cells)):
+            x = a+(i+.5)*dx
+            g.append((2/pi)**.25*sqrt(dx/w)*exp(-((x-center_nm)/w)**2))
+            factor = 1+x*1e-6*slope_per_mm
+            local = [dict(r,thickness_nm=r["thickness_nm"]*factor) for r in layers]
+            batch.append(dict(task="film",layers=local,substrate_n=n,
+                              angle_deg=angle_deg,wavelength_nm=wavelength_nm,
+                              polarization=polarization))
+        for row in run(batch):
+            f = row["result"]
+            if any(k!=0 for _,k in f["indices"]) or f["T"]<1e-16:
+                raise ValueError("need lossless coating and resolved transmission")
+            r,t = complex(*f["r"]),complex(*f["t"])
+            t = t/abs(t)*sqrt(f["T"])
+            ports.append((r,t,-r.conjugate()*t/t.conjugate()))
+
+    def power(field):
+        return sum(abs(v)**2 for v in field)
+    launch = [u*t for u,(_,t,_) in zip(g,ports)]
+    forward = launch
+    for i in range(returns+1):
+        at_back = advance(forward)
+        inward = advance([rear*v for v in at_back])
+        updated = [u+r*v for u,(_,_,r),v in zip(launch,ports,inward)]
+        if i<returns:
+            forward = updated
+    reflected = [u*r+v*t for u,(r,t,_),v in zip(g,ports,inward)]
+    rho = abs(rear)*max(abs(r) for _,_,r in ports)
+    if rho>=1:
+        raise ValueError("no contraction bound")
+    tail = sqrt(power([u-v for u,v in zip(forward,updated)]))/(1-rho)
+    R,T = power(reflected),(1-rear**2)*power(at_back)
+    lost = power(forward)-power(at_back)+rear**2*power(at_back)-power(inward)
+    incident = power(g)
+    exact = (erf(sqrt(2)*(b-center_nm)/w)-erf(sqrt(2)*(a-center_nm)/w))/2
+    return dict(source=source,R=R,T=T,mask_loss=lost,missed=1-exact,
+                iteration_error_T=tail*(2*sqrt(T)+tail),
+                iteration_error_R=tail*(2*sqrt(R)+tail),
+                balance_error=incident-R-T-lost,quadrature_error=incident-exact,
+                cells=cells,padding=padding,returns=returns)
+
+
+if __name__=="__main__":
+    import json
+    import sys
+    print(json.dumps(diffract(**json.load(sys.stdin)),allow_nan=False))

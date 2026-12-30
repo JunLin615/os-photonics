@@ -3938,3 +3938,5 @@ assert with_box([0,.2])["status"]=="incompatible"
 subprocess.run([sys.executable,"-I",str(script.with_name("mueller_holdout.py"))],check=True)
 
 subprocess.run([sys.executable,"-I",str(script.with_name("strip_return.py"))],check=True)
+
+subprocess.run([sys.executable,"-I",str(script.with_name("strip_diffraction.py"))],check=True)

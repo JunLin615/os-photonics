@@ -1,0 +1,47 @@
+"""Compare grid, window and internal iteration errors separately."""
+from cmath import exp
+from math import pi, sqrt
+
+from os_photonics import session
+from os_photonics.strip_diffraction import diffract, _hop
+from os_photonics.strip_return import propagate
+
+
+def direct_check():
+    # Direct Fourier sums, including a nonzero carrier and clipped output.
+    m = 16
+    f = [complex(i%3,2-i%5) for i in range(8)]
+    actual = _hop(8,2,750.,.55,1.52,4250.,650.)(f)
+    modes = []
+    for i in range(m):
+        u = .55+(i if i<8 else i-m)*650/(m*750)
+        value = sum(x*exp(-2j*pi*j*i/m) for j,x in enumerate(f))
+        modes.append(value*exp(2j*pi*4250/650*sqrt(1.52**2-u**2)))
+    for j,v in enumerate(actual):
+        independent = sum(x*exp(2j*pi*i*j/m) for i,x in enumerate(modes))/m
+        assert abs(v-independent)<1e-11
+
+
+if __name__=="__main__":
+    direct_check()
+    with session() as run:
+        layers = [dict(n=n-.02*100/350,thickness_nm=510/4/sqrt(n*n-.5))
+                  for n in (2.15,1.45)*8]
+        case = dict(source="synthetic D510 right spot",layers=layers,
+                    wavelength_nm=650.,angle_deg=40.,polarization="s",substrate_n=1.52,
+                    thickness_nm=500000.,waist_nm=300000.,center_nm=700000.,
+                    slope_per_mm=.01,edge_nm=[-1e6,1e6])
+        rigid = propagate(**case,run=run,panels=4)
+        print("Rigid right",rigid)
+        results = []
+        for cells,padding,returns in [(128,2,8),(256,2,8),(256,4,8),(512,4,8),(512,4,2)]:
+            r = diffract(**case,run=run,cells=cells,padding=padding,returns=returns)
+            results.append(r)
+            print("Diffractive strip",r)
+            assert r["mask_loss"]>=-1e-12
+            if returns==8:
+                assert abs(r["balance_error"])<1e-6
+        long,short = results[-2:]
+        for port in ("T","R"):
+            key = "iteration_error_"+port
+            assert abs(long[port]-short[port])<=short[key]+long[key]+1e-12
