@@ -2337,3 +2337,39 @@ This sensitivity test assumes the kernel and leaves monitor counts unchanged.
 符号相同、区间重叠。原谱对首材料在 g 为 0 和 .001 时各 4 组
 稳健反号、6 组未决，在 .002 和 .01 时各 10 组同正。第二材料
 始终同负。此处只改变目标核，不改变监视计数或替代真实标定。
+
+### Counter power within the window / 窗内反向功率变化
+
+For a calibrated full-window mean counter/forward ratio P per line,
+assume instantaneous ratio P X with E[X] = 1 and |X−1| ≤ d ≤ 1.
+Use constant forward irradiance and an independent unit phase monitor.
+Power, phase and force must use the same integration weights. Phase
+motion declarations inside a phase record refer to that monitor.
+In `examples/line_segments.json`, the following would replace the
+constant ratio assumption by an externally supplied bound.
+
+```python
+from os_photonics.line_force import prepare
+from os_photonics.line_power_motion import analyze
+result = analyze(basis=prepare(**case["setup"]),
+    frame=dict(case["frame"], constant_power_ratio=False),
+    relative_limit=".01", independent_phase_monitor=True, matched_power_weights=True)
+```
+
+The traveling term uses 1−P. For interference, the chord of sqrt
+and concavity bound E[√X] between (√(1−d)+√(1+d))/2 and one.
+Cauchy bounds the covariance with the phase sine using E[X]=1
+and E[sin²]≤1. This permits arbitrary within-window correlation.
+
+[Registered synthetic check](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8235460825)
+uses `python -I benchmarks/line_power_motion.py <segments.jsonl`
+after line_motion and line_segments. All 1280 cases per d covered both
+forces. Strict decisions for d=.001, .01, .1 were 464, 434 and 140.
+The incorrectly locked control also covered all, deciding 464 each.
+No wrong decisions appeared. These frames do not establish constant power.
+
+仅当正向辐照度恒定、独立相位监视器与整窗功率及力采用相同权重时，
+可对各线输入反向功率相对均值的最大变化 d。用平方根弦界与协方差
+约束保留门内相关性。三档各 1280 组全覆盖，严格判定 464、434、140，
+其余未决。锁死恒比对照也全部覆盖，每档判定 464，无误判。
+不能据此认定实际功率稳定。示例上限仅为假设。
