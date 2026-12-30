@@ -70,7 +70,7 @@ def _propagator(degree, t, Q, end, inner, outer, n):
 
 def solve(*, wavelength_nm, radius_nm, core, shell_index, counter, spin,
           irradiance_W_m2, order, radial, polar, azimuth, tolerance=1e-12,
-          max_iterations=30):
+          max_iterations=30, samples=False):
     """Solve a scalar-index shell under a common circular Jones pair.
 
     shell_index receives (radial, polar*azimuth, 3) coordinates divided by
@@ -78,6 +78,8 @@ def solve(*, wavelength_nm, radius_nm, core, shell_index, counter, spin,
     far field in nm is in the local theta,phi basis at polar Gauss nodes and
     equidistant azimuths from zero. Inspect refinement separately.
     """
+    if type(samples) is not bool:
+        raise ValueError("samples must be boolean")
     if (not all(np.isfinite(v) for v in (wavelength_nm, radius_nm, core, counter,
                                         irradiance_W_m2, tolerance))
             or min(wavelength_nm, radius_nm, irradiance_W_m2, tolerance) <= 0
@@ -177,6 +179,27 @@ def solve(*, wavelength_nm, radius_nm, core, shell_index, counter, spin,
                        ext.sum()-power.sum(), scale*(core_heat+shell_heat)/k**2])
     if not np.isfinite(values).all() or not np.isfinite(F).all():
         raise ArithmeticError("nonfinite shell solution")
-    return dict(axial_N=values[0], torque_Nm=values[1], net_W=values[2], heat_W=values[3],
+    result = dict(axial_N=values[0], torque_Nm=values[1], net_W=values[2], heat_W=values[3],
                 m=orders, power_W=power, far_nm=F.reshape(polar, azimuth, 2),
                 iterations=iteration, relative_change=diff)
+    if samples:
+        # Regular core coefficients, then concatenate core and shell in
+        # increasing radius. The stored solver fields include a factor t.
+        cr = -1j*((f*h*root)@Y)/(tc*core**2)
+        ct = np.column_stack([-1j*df*h/core**2, f*e])@T
+        radius = np.r_[tc[:, 0], t]
+        tangential = np.vstack([ct, et])/radius[:, None]
+        radial_field = np.vstack([cr, er])/radius[:, None]
+        meridian, az = np.split(tangential, 2, axis=1)
+        east = np.column_stack([-np.sin(phi), np.cos(phi), np.zeros_like(phi)])
+        cartesian = (radial_field[..., None]*rays+meridian[..., None]*np.cross(east, rays)
+                     +az[..., None]*east)
+        position = radius[:, None, None]*rays/k
+        volume = np.outer(np.tile(end, 2)*radius**2, w)/k**3
+        loss = np.vstack([np.full_like(eps.real, (core**2).imag), eps.imag])
+        density = scale*k*loss*np.sum(abs(cartesian)**2, axis=2)
+        if not all(np.isfinite(v).all() for v in (position, volume, cartesian, density)):
+            raise ArithmeticError("nonfinite interior samples")
+        result["samples"] = dict(points_nm=position.reshape(-1, 3), weights_nm3=volume.ravel(),
+                                 electric=cartesian.reshape(-1, 3), density_W_nm3=density.ravel())
+    return result

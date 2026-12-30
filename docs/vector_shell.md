@@ -114,3 +114,57 @@ response can worsen the estimate.
 7/12、4/12，只用连续一阶项 0/12、12/12，加回体素余项 12/12、6/12。
 后者的六个失败都在三次扰动，非目标阶相对误差达标，但含入射阶的
 逐模误差和超限。不能根据留出结果事后切换算法计分。
+
+## Interior samples and volume heating / 内场与体热源
+
+Set samples=True in solve. The samples dictionary has Cartesian points_nm,
+positive weights_nm3, complex Cartesian electric vectors normalized to the
+forward field amplitude, and local density_W_nm3. In each half of the
+radius the order is increasing radius, increasing polar cosine and then
+azimuth varying fastest. Use the individual quadrature weights even near
+the centre. These points represent volume integration, with no implied
+cubic cell edges.
+
+```python
+from os_photonics.shell_heat import point_heat, deposit
+# row from the example above with samples=True
+v = point_heat(row, source="synthetic sphere")
+grid = deposit(points_m=v["points_m"], power_W=v["power_W"],
+               origin_m=[-300e-9]*3, spacing_m=[75e-9]*3, shape=[8]*3)
+```
+
+point_heat assumes all absorbed power thermalizes locally. Supply center_m
+and axes_bench (rows are optical unit axes in the bench frame) for a rigid
+placement. SI arrays include weights_m3, density_W_m3, power_W and points_m.
+For zero power centroid_m is None. Check optical refinement, total_W and
+net_W before transfer. deposit uses trilinear interpolation weights to
+assign point powers to eight cell centres, conserving total and first
+moment. It rejects points outside the convex hull of centres. Thermal
+generation_W_m3 is flat with x varying fastest. Add boundary conditions
+and conductivity before invoking the thermal solver.
+
+Run `python -I tests/shell_heat.py` with Photonics alone. The radial
+interior reference gives relative weighted L2 error 8.32e−15 rounded up.
+With [Physics 6640724](https://github.com/JunLin615/os-physics/tree/6640724d076beecd9e9057b9f5f305aaa5936d04)
+on PYTHONPATH run `python examples/shell_heat.py`.
+[Fixed synthetic cases](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224847367).
+The cube side is L=4R with homogeneous conductivity k=1 W/m/K. The
+lower face is at 300 K. Other faces are insulated. For a source at
+depth z from that face, integrating the one-dimensional Green function
+min(z,z′)/(kL²) over observation depth z′ gives mean rise per watt
+(Lz−z²/2)/(kL³). The transverse average obeys this one-dimensional
+equation even for a nonuniform source. Evaluate it before and after
+deposition, then compare with the finite-volume mean. For both material
+harmonics and both placements the 4³ grid passed the 1% total budget
+but failed both separate components. Mapping changed the mean by
+−1.25 to −1.37% and thermal discretization added 2.04 to 2.11%.
+Both 8³ and 12³ passed all three limits in all four cases. The maximum
+difference between sink and optical watts was 4.0e−20 W. This functional
+does not measure peak temperature or local accuracy.
+
+在 solve 中加 samples=True 获取电场、体积权重和吸收密度。point_heat
+按吸收全部就地转热换算至台架坐标和国际单位，deposit 采用三线性权重
+分配到八个体格中心。格心凸包外的点会报错。体积分点没有立方体边长，
+也不能作为表面热源直接投影。例中冷端距热源为 z，体平均温升可由解析
+权重独立计算。4³ 网格的分配与热离散误差相消，总误差达标但两分项
+均超限。8³ 和 12³ 的四例均达标。此处只验证体平均值，未验证峰值。
