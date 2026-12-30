@@ -3383,3 +3383,50 @@ floor. Opposite signs throughout ±.001 rad remain unresolved.
 格均可定号，覆盖 ±.001 rad。扩展中心再加步长 .25 格点得到 108 个
 顶点，另一个读数约 .79973300656 却在名义相位允许严格反号，±.001 rad
 仍未决。不能把四个特定读数的保证推广到全部读数。
+
+### Four finite monitor readings / 四路有限读数
+
+Call `ramp_readings.readings(counts=rows, dark_means=offsets,
+relative_error=e, split_error=s, risk=".01")` for four red and blue
+Poisson count pairs with known additive backgrounds in the same units.
+The input spectrum is fixed, the positive dose per channel unknown.
+Red fractions are (1+m)/2, v, (1+w)/2 and the clipped ramp reading,
+where m,v,w are the first three normalized raw moments. Allow absolute
+split shifts s and independent relative errors e on both efficiencies
+and red gain. Assume linear unsaturated detectors. Use count_decimal
+limits with one eighth of the risk per count. Subtract the known
+background and divide by the allowed scale range before taking the
+red share, cancelling dose. None indicates an impossible channel
+under the intervals. Returned boxes include unit mass and can admit
+inconsistent combinations across channels.
+
+Use `ramp_readings.enclose(boxes=boxes, ...)` instead of the exact
+target and red in certify. Bound each coefficient times the half-width
+of its monitor interval by absolute value and add all contributions
+to the residual radius. The benchmark penalizes interval width in
+the proposal LP by splitting coefficients into positive and negative
+parts. The LP solution requires a separate polynomial residual check.
+Only the enclosure step needs python-flint.
+
+四路分别测量 (1+m)/2、v、(1+w)/2 与斜坡红端份额，m,v,w 是同一
+归一谱的前三阶原始矩。线性无饱和泊松计数，每路输入已知暗底，
+先扣暗底再去除双臂效率和红增益区间，通过比例消去各自未知正剂量。
+八计数均分风险，分光误差为绝对值。输出矩区间并不保证共同谱存在。
+在各区间中点复用连续支持界，另加各系数绝对值乘半宽的总和。
+计数反演只需标准库，连续支持包络需 python-flint。
+
+Run `python -I benchmarks/ramp_readings.py` with NumPy and SciPy.
+The [synthetic check](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8238065929)
+keeps r=.001, 256 panels, ±.001 rad and the previous four vertices.
+Seed 1594 generates twelve records with unit calibration and known
+20/30 dark means. Test each with e=s set to 0, .0001 or .001. All
+36 interval sets contained the true moments and ramp reading. The
+numbers with resolved signs out of four at 10⁶, 10⁸ and 10¹⁰ nominal
+counts per channel were respectively (0,0,0), (2,2,2) and (3,2,2)
+across those error settings. All thirteen agreed with direct force
+signs. These are repeated analyses of twelve draws.
+
+原四顶点，每路名义剂量 10⁶、10⁸、10¹⁰。十二组读数各用三档误差
+0、.0001、.001 处理，36 项均覆盖真矩和红端份额。各剂量下能定号
+的数量依次为 (0,0,0)、(2,2,2)、(3,2,2)，每档四项。十三项与直接
+计算一致。仅合成抽样，真实标定无偏，未决不作反号。
