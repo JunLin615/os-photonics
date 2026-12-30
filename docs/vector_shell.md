@@ -768,3 +768,45 @@ These results do not establish accuracy at intermediate contrasts.
 边界复场，再计算干涉和通量。仅返回外场净功率，不提供独立体热源。
 两种角谐波方向共四例通过完整重求、应力积分与刚体旋转比较。对其他
 剖面、缩放范围和中间工况仍需另行验证。
+
+## Independent table reader / 独立响应表接收器
+
+```sh
+python benchmarks/shell_table_check.py --export > shell-request.json
+python -I -S os_photonics/shell_table.py < shell-request.json
+python -I tests/shell_table.py
+python benchmarks/shell_table_check.py
+```
+
+Use a fresh output path. The second command needs only shell_table.py
+and standard Python. Keep the complete table with its provenance.
+The exporter takes the circular-pair series from vector_shell.solve,
+a positive nominal perturbation d, a source description and an explicit
+list of supported contrasts. The optical model and its passivity are
+the producer's responsibility. Only change the request contrast and
+angle_deg. An unlisted contrast returns uncovered. Rotation is relative
+to the reference profile, positive about +z. A computed response need
+not be validated. The example table includes checks only for the listed
+absolute angles and contrasts. Save the checkout commit alongside it.
+
+The table contains complex U,V coefficients in nm by polynomial degree,
+angular degree l=1…order, then m=−l…l, each complex number as a pair.
+The reader computes power and angular momentum using adjacent m products.
+Linear extinction and the first angular moment of scattered power are
+stored as polynomials in d/nominal. removed_W rows are total extinction,
+signed axial extinction and three angular momentum components scaled by
+optical angular frequency. first_W rows are x,y,z momentum flux times
+light speed. Read net_W as an exterior balance.
+
+The [27 synthetic checks](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8226338872)
+passed both same-series and direct shell comparisons. Net power differed
+from independently integrated absorption by at most 1.02e−25 W rounded up.
+This covers two winding signs and mixed profile A at three specified
+contrasts and three orientations. The same basis is used for the
+reference. No accuracy bound is inferred between checked orientations.
+
+导出后只需标准 Python 和单个接收文件。仅修改请求顶层的 contrast 与
+angle_deg，后者相对表内参考方向。超出列举扰动范围会返回 uncovered，
+其他角度可计算但未必验证。表内复角模与通量多项式保留偏振和角动量
+干涉。三种合成剖面、三个方向和三个扰动共 27 例通过，净功率并非
+独立的局部热源。保存表和对应提交以便复算。
