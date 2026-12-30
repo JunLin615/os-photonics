@@ -27,6 +27,8 @@ def check():
                 incident_W=.1, peak_W=.03, phases=32, radius_K=.01, subdivisions=2)
     r = feedback_bound(**args)
     assert r["status"] == "unresolved"
+    spectral = feedback_bound(**dict(args, phases=1024, pump_strip=.1))
+    assert spectral["status"] == "unresolved"
     dc, ac = [thermal_matrix(**thermal, frequency_Hz=f)[0] @ row for f, row in zip((0., 5e4), p)]
     for angle in np.arange(257)*2*np.pi/257:
         intensity = .1+.03*np.cos(angle)
@@ -35,11 +37,17 @@ def check():
         a, _ = pump_jacobian(**pump, temperature_K=temperature)
         _, j = pump_jacobian(**pump, temperature_K=temperature+[.01, -.01, .01])
         assert np.all(intensity*abs(j).sum(axis=1) <= r["row_sum_W_K"])
-        assert np.all(abs(intensity*a-(p[0]+phase*p[1]).real) <= r["power_error_W"])
+        for result in (r, spectral):
+            assert np.all(abs(intensity*a-(p[0]+phase*p[1]).real) <= result["power_error_W"])
     frozen = dict(pump, dn_dK=0., dk_dK=0.)
     loss, _ = pump_jacobian(**frozen, temperature_K=np.full(3, 300.))
     exact = feedback_bound(**dict(args, pump=frozen, peak_W=0., power_W=[.1*loss]))
     assert exact["status"] == "local" and exact["gain"] == 0 and exact["error_K"] < 1e-12
+    finite = feedback_bound(**dict(args, pump=frozen, phases=1024, pump_strip=.1,
+                                   power_W=[.1*loss, .015*loss]))
+    assert finite["status"] == "local" and finite["error_K"] < 1e-12
+    with np.testing.assert_raises(ValueError):
+        feedback_bound(**args, pump_strip=0.)
     assert feedback_bound(**dict(args, radius_K=4.))["status"] == "unresolved_range"
 
 

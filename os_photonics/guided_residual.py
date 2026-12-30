@@ -95,7 +95,7 @@ def _loss(pump, temperature, radius):
 
 
 def feedback_bound(*, thermal, power_W, frequency_Hz, bath_K, pump, incident_W, peak_W,
-                   phases, radius_K, subdivisions):
+                   phases, radius_K, subdivisions, pump_strip=None):
     """Test a ball around a prescribed Fourier solution of the full-face model.
 
     The pump uses cell means. The result covers a local periodic fixed
@@ -103,6 +103,8 @@ def feedback_bound(*, thermal, power_W, frequency_Hz, bath_K, pump, incident_W, 
     """
     import numpy as np
 
+    if pump_strip is not None and (not _finite(pump_strip) or pump_strip <= 0):
+        raise ValueError("need positive pump strip half-width in radians")
     if (not _finite(incident_W) or not _finite(peak_W) or incident_W < abs(peak_W)
             or not _finite(radius_K) or radius_K <= 0
             or not np.isclose(pump["thickness_nm"]*1e-9, thermal["cap"]["thickness_m"], atol=0, rtol=1e-12)):
@@ -139,15 +141,34 @@ def feedback_bound(*, thermal, power_W, frequency_Hz, bath_K, pump, incident_W, 
     angles = np.arange(phases)*2*half
     illumination = _Disk(incident_W+peak_W*np.cos(angles), half*abs(peak_W))
     slope = _Disk(-peak_W*np.sin(angles), half*abs(peak_W))
-    defects, derivatives = [], []
+    defects, derivatives, nodes = [], [], []
     for j, layer in enumerate(layers):
         term = layer.g*dt
         chain = _Disk(term.c.sum(axis=1), term.r.sum(axis=1))
         ds = slope*_Disk(layer.v.c[:, 0], layer.v.r[:, 0])+illumination*chain
         error = ds+-_Disk(dq.c[:, j], dq.r[j])
         center = illumination.c*layer.v.c[:, 0]-heat[:, j]
+        nodes.append(center)
         defects.append(np.max(abs(center)+half*error.upper()))
         derivatives.append(np.max(illumination.upper()*layer.g.upper().sum(axis=1)))
+
+    if pump_strip is not None:
+        # On complex phase z replace conjugates by conj(f(conj(z))).
+        # Both terms of a symmetrized real flux have conjugate disk
+        # centers and the same radius. Thus _loss also bounds this
+        # analytic extension when expanded about the real DC state.
+        spread = 2*np.cosh(modes[1:, 0]*pump_strip) @ abs(t[1:])
+        try:
+            analytic = _loss(pump, bath_K+t[:1].real, spread[None, :])
+        except ArithmeticError:
+            return dict(status="unresolved_strip")
+        maximum = np.array([layer.v.upper().item() for layer in analytic])
+        maximum *= incident_W+abs(peak_W)*np.cosh(pump_strip)
+        # q has strictly sub-Nyquist degree. Count omitted pump modes
+        # once for their true values and once for folding into the DFT.
+        tail = 4*maximum*np.exp(-((phases+1)//2)*pump_strip)/(-np.expm1(-pump_strip))
+        sampled = np.fft.fft(nodes, axis=1, norm="forward")
+        defects = abs(sampled).sum(axis=1)+tail
 
     # Positive thermal convolution has the DC row sums as L-infinity gains.
     # The DC top row dominates every point for nonnegative layer inputs.
