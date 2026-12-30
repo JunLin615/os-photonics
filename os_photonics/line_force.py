@@ -24,8 +24,8 @@ def prepare(*, radius_nm, models, lines, bits=224):
 
 
 def integrated_pilot(*, counts, photons, pilot_counts, pilot_photons, alpha, differential_rad,
-                     timing, backgrounds=None):
-    """Recover constant unit line phasors with a drifting readout reference.
+                     timing, backgrounds=None, motion=None):
+    """Recover means of unit line phasors with a drifting readout reference.
 
     Both quadratures must share the normalized weights within each exposure.
     The pilot may have different weights within the declared transport budget.
@@ -40,6 +40,20 @@ def integrated_pilot(*, counts, photons, pilot_counts, pilot_photons, alpha, dif
                for x in (rate, distance, differential_rad)):
         raise ValueError("require finite nonnegative drift and weight mismatch bounds")
     mismatch = min(2., rate*distance+differential_rad)
+    minimum = 1.
+    if motion is not None:
+        if (not isinstance(motion, dict)
+                or set(motion) != {"optical_span_rad", "signal_width_s", "matched_force_weights",
+                                   "constant_power_ratio"}
+                or motion["matched_force_weights"] is not True or motion["constant_power_ratio"] is not True
+                or any(type(motion[k]) not in (int, float) or not 0 <= motion[k] < float("inf")
+                       for k in ("optical_span_rad", "signal_width_s"))):
+            raise ValueError("require phase span, gate width, matched force weights and constant ratio")
+        # The RMS distance to the phasor at the arc midpoint is at most
+        # half its span. Bound E[ua]-E[u]E[a] by Cauchy-Schwarz.
+        half = min(2., motion["optical_span_rad"]/2)
+        mismatch = min(2., mismatch+min(1., half)*min(1., rate*motion["signal_width_s"]/2))
+        minimum = max(0., 1-half**2/2-8*ulp(1.))
     if backgrounds is None:
         signal = infer(counts=counts, photons=photons, alpha=alpha/2)
         monitor = infer(counts=pilot_counts, photons=pilot_photons, alpha=alpha/2)
@@ -59,7 +73,7 @@ def integrated_pilot(*, counts, photons, pilot_counts, pilot_photons, alpha, dif
             return dict(status="incompatible")
         if abs(a) <= r:
             return dict(status="unresolved")
-        # For the true unit phasor u, |z - u*a| <= e + r + mismatch.
+        # For the true mean phasor u, |z - u*a| <= e + r + mismatch.
         # Do not normalize the pilot to unit magnitude after averaging.
         center = z/a
         error = (e+r+mismatch+32*ulp(max(1., mismatch)))/abs(a)
@@ -67,7 +81,10 @@ def integrated_pilot(*, counts, photons, pilot_counts, pilot_photons, alpha, dif
             return dict(status="unresolved")
         centers.append(center)
         errors.append(error+32*ulp(max(1., abs(center), error)))
-    return dict(status="outer_bound", centers=centers, errors=errors)
+    result = dict(status="outer_bound", centers=centers, errors=errors)
+    if motion is not None:
+        result["minimum_modulus"] = minimum
+    return result
 
 
 def replay(*, basis, source, kind, power, phase, alpha, floor_N, bits=224, unit_projection=False):
@@ -93,6 +110,10 @@ def replay(*, basis, source, kind, power, phase, alpha, floor_N, bits=224, unit_
         if not integrated or not isinstance(phase["backgrounds"], dict):
             raise ValueError("use shuttered quadratures with integrated pilot timing")
         data["backgrounds"] = phase["backgrounds"]
+    if "motion" in phase:
+        if not integrated or phase["motion"] is None:
+            raise ValueError("optical motion requires an integrated pilot")
+        data["motion"] = phase["motion"]
     recover = integrated_pilot if integrated else pilot
     angles = recover(**data, alpha=alpha/2, timing=timing)
     if angles["status"] != "outer_bound":
@@ -111,18 +132,22 @@ def replay(*, basis, source, kind, power, phase, alpha, floor_N, bits=224, unit_
         power_fit = fit(**power, alpha=str(alpha/2), bits=bits)
         if power_fit["status"] != "bounded":
             return dict(out, status=power_fit["status"], reason="power")
+        minimum = angles.get("minimum_modulus", 1.)
+        if "motion" in phase:
+            out["minimum_modulus"] = minimum
         sine = []
         for z, e in zip(angles["centers"], angles["errors"]):
             if not isfinite(abs(z)+e):
                 raise ArithmeticError("nonfinite calibration")
             disk = arb(z.imag, e)
-            if abs(abs(z)-1) > e or not disk.overlaps(arb(0, 1)):
+            if abs(z)-1 > e or minimum-abs(z) > e or not disk.overlaps(arb(0, 1)):
                 return dict(out, status="incompatible", reason="unit signal")
             disk = disk.intersection(arb(0, 1))
             if unit_projection and (disk > 0 or disk < 0):
                 # Intersect the sine strip with |sin| from the cosine strip.
                 x = arb(z.real, e)
-                y = (1-x*x).nonnegative_part().sqrt()
+                radius = arb(minimum).union(arb(1)) if minimum < 1 else arb(1)
+                y = (radius*radius-x*x).nonnegative_part().sqrt()
                 strip = y if disk > 0 else -y
                 if not strip.overlaps(disk):
                     return dict(out, status="incompatible", reason="unit projection")

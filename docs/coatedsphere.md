@@ -1767,3 +1767,44 @@ cannot establish a monotonic transition.
 两力在相邻折点之间对半宽倒数呈仿射关系。第一材料最初的
 正负顺序在约 1.632485×10⁻⁵ 首次失效，2×10⁻⁵ 时变为负正，
 随后又有未决和同正样本。第二材料各样本仍同负。
+
+### Optical motion inside a gate / 门内光学相位变化
+
+The integrated pilot option of line_force accepts an extra object
+in phase, for example
+
+```json
+{"motion":{"optical_span_rad":0.04,"signal_width_s":0.2,
+"matched_force_weights":true,"constant_power_ratio":true}}
+```
+
+Give an upper bound on the full unwrapped optical phase span for
+every line and the full temporal support width. Require a constant
+counter/forward power ratio per line and the same normalized weights
+for the signal quadratures and the desired force average. The
+instantaneous optical phasor u(t) still has unit modulus. The
+imaginary output now bounds Im E[u] and unit_projection accounts
+for the possible loss in modulus. Omit motion for constant u.
+
+With reference a(t), signal quadratures observe E[ua]. For either
+unit phasor on an arc of span w, the RMS deviation from the mean is
+at most min(1,w/2) by comparing with the arc midpoint. Apply
+Cauchy–Schwarz to E[ua]−E[u]E[a]. Use the optical span for u and
+the reference rate times signal_width_s for a. Add this product
+bound to the existing pilot transport and differential mismatch.
+The mean optical modulus is at least max(0,1−w²/8) by projecting
+on the arc midpoint. This remains a quasi-static force model.
+
+Run `python -I benchmarks/line_motion.py` for the
+[synthetic gates](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234513444).
+Both phase and force intervals cover all 640 moving-model cases.
+With optical half-span .02 rad, 7/160 low and 95/160 high cases
+resolve both signs. The fixed model misses the true imaginary
+means in 96/160 per dose even though the force intervals cover.
+At .2 rad the moving model is unresolved throughout and the fixed
+model incompatible throughout. No dark drift is included.
+
+光学相位和读出相位在同一门内变化时，不能将两个均值之积当作
+乘积的均值。motion 指定光学相位全跨度和时间全宽，各线功率比
+须恒定，力与信号权重须一致。输出为门平均量。光学半跨度 .2 rad
+时虽覆盖真值，所有判别仍未决。
