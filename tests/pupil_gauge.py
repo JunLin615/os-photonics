@@ -25,3 +25,18 @@ for bad in (dict(order=0),dict(standards_x=[1.01]),dict(core_powers=[0,0])):
         continue
     raise AssertionError("invalid gauge inputs")
 print("Reciprocal detector gauge, normalization and passivity checked")
+
+from os_photonics.pupil_gauge_moments import solve as preserve
+trial = dict(inputs,order=3,powers_by_state=[[.2,.2],[.3,.3]],standards_x=[0])
+del trial["core_powers"]
+for powers in ([[.2,.2],[.3,.3]],[[.2,.2],[.1,.5]],[[.5,.5],[0,0]]):
+    result = preserve(**dict(trial,powers_by_state=powers))
+    coeff = list(map(F,result["coefficients"]))
+    # Even redundant state moments should leave a nonzero polynomial.
+    assert coeff[0]==0 and coeff[-1]!=0
+    for l,h in powers:
+        for k in range(4):
+            mean = sum(a*((F(str(l))+F(str(h))) if (i+k)%2==0 else
+                          (F(str(h))-F(str(l))))/(i+k+1+(i+k)%2) for i,a in enumerate(coeff))
+            assert mean==0
+print("Per-state moment preservation with dependent and missing channels checked")

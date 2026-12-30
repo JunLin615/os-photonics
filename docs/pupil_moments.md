@@ -1372,3 +1372,40 @@ comparison. No measured detector variation is implied.
 两法、10 和 14 阶求积，偏差差异小于 1 nW。沿两种方向跨零的扰动
 上限约为 0.161% 和 0.622%，未求全局最小。计数简并为解析结果，
 功率偏差为数值结果，不能推断实测探测器变化。
+
+### Independent polarization moments / 独立偏振矩
+
+Run `python benchmarks/pupil_gauge_moments.py` or pipe its
+`--export` output to `python -I -m os_photonics.pupil_gauge_moments`.
+Replace core_powers with powers_by_state (two knot-power rows).
+Preserve all normalized offset moments from zero through order
+(0–4), separately for both states. After factoring out all standard
+roots, form the exact matrix of moment changes. Eliminate in order
+of increasing polynomial degree. The first dependent column gives
+a nonzero modulation of lowest possible degree. The measured
+products remain fixed for every shared efficiency kernel, while
+an ideal independent monitor also sees identical moments.
+
+[Same synthetic source](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228728023)
+and shutter as above. Power deviations for opposite signs of the
+modulation in µW, checked with both optical methods at orders 12
+and 16 within 1 nW. Independent quadrature reproduces the per-state
+moments within 10⁻¹¹ of unit power.
+
+| Highest preserved order | Degree | 1% cap | 5% cap |
+|---|---|---|---|
+| 0 | 8 | +75.375, −49.761 | +325.646, −300.032 |
+| 1 | 10 | +8.630, +16.984 | −8.077, +33.691 |
+| 2 | 12 | +12.995, +12.618 | +13.750, +11.863 |
+| 3 | 14 | +12.732, +12.882 | +12.433, +13.180 |
+
+Orders 0 and 1 reach zero near 0.205% and 3.066% along these
+directions. The two higher orders retain positive signs here.
+Neither the search nor extrapolating its linear slope excludes
+other directions.
+
+输入两态分别给出的结点积分功率，独立保留各态零阶到指定阶的
+归一化偏移幂矩。先提出所有标准点的根，再依幂次递增做有理消元，
+第一个线性相关列给出最低次数非零扰动。两种光学算法及 12、16 阶
+积分在 1 nW 内一致，独立求积复核偏振矩至 10⁻¹¹。前两行约在
+0.205% 和 3.066% 跨零，后两行本方向未跨零，不排除其他方向。
