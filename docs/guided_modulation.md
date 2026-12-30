@@ -7116,3 +7116,55 @@ outcomes agree at 96 and 160 bits.
 当成物理灵敏度。.04 F0 六门、折射率 [100,100]、热参数 5000 ppm，
 24 步无附加舍入时 0、1000 ppm 排除，留出 2500 和 5000 未决。
 加 1000 ns 与 1000 µW 后仅标称厚度排除。两档位数八项一致。
+
+### One thickness throughout the trace / 全时段实厚一致
+
+[Protocol 14A](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8236600837)
+and [follow-up](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8236648969).
+After installation with NumPy, SciPy and python-flint run
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -I tests/guided_linked_thickness.py
+python -I examples/guided_linked_thickness.py > linked.jsonl
+python -I examples/guided_linked_thickness.py --refine > refined.jsonl
+```
+
+For a positive thickness radius in guided_trace_report, set
+`thickness_parts` to a positive integer (default 1). Each closed slab spans
+signed offsets in ppm, displayed as rational strings in
+`conditional.slabs`. The optical kernel, film thermal resistance and
+capacity and continuous mode bounds use that same slab throughout
+the trace. The thermophysical and optical calculations can still lose
+correlation **within** a slab. The gate bounds apply to all thicknesses.
+An exit claim requires a verified compatible gate history and every
+slab to exclude confinement. Use the latest step across slabs. Each
+comparison rise is evaluated at its own stopping step.
+
+The 13AC synthetic inputs give the following exclusions by 158.114 µs
+at 96 bits, keeping 384 power subintervals and 256 depth cells.
+Nominal thickness contributes once in each column.
+
+| Thermal steps × subdivisions / 热步数 × 细分 | One interval / 整段 | Four slabs / 四片 |
+| --- | --- | --- |
+| 24 × 16 | 3/8 | 4/8 |
+| 48 × 8 | 4/8 | 7/8 |
+
+At 48 steps the remaining four-slab case has ±5000 ppm thickness
+and extra ±1000 ns center and width and ±1000 µW reading allowances.
+In increasing thickness order the first two slabs remain unresolved.
+The post hoc eight-slab check excludes confinement in all slabs,
+with the smallest comparison rise about 20.00926 K. The strict cutoff
+remains 20.00001 K. This does not predict the physical peak, stability,
+or the response under free recovery.
+
+在 guided_trace_report 中给正厚度半径和整数 thickness_parts（默认 1）。
+分片端点以有符号 ppm 分数字符串写入 conditional.slabs。每个闭片
+从头到尾约束光吸收、膜热阻、膜热容及连续热模，片内仍有保守性。
+门相容见证成立且所有片都排除才给出最迟越界步，各温升下界对应
+各自的停止步。表中为原 13AC 八种合成工况，固定 384 个功率小段、
+256 深度格，标称厚度每列仅计一次。48 步四片仅剩 ±5000 ppm 且
+中心与宽度各附加 ±1000 ns、读数附加 ±1000 µW 的工况未决，其中
+较薄两片未决。事后加验八片均排除，最低比较温升约 20.00926 K，
+原严格门槛 20.00001 K 不变。温区排除不能判断实际峰值、稳定性
+或自由恢复。

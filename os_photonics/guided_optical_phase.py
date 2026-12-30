@@ -1,4 +1,6 @@
 """First complex Green correction to the continuous synthetic film intensity."""
+from dataclasses import dataclass
+from fractions import Fraction
 
 
 def intensity(b, index, wave, rear, det, slope, rise, local, lower, upper, second, offset=None):
@@ -51,9 +53,27 @@ def index_box(index_micro):
     return real, loss, acb(arb(0, real), arb(0, loss)) if any(index_micro) else None
 
 
+@dataclass(frozen=True)
+class _Slab:
+    low: Fraction
+    high: Fraction
+
+
 def thickness_factor(thickness_ppm):
     """Physical 101 nm film thickness relative to nominal, constant across the device."""
     from flint import arb
+    if isinstance(thickness_ppm, _Slab):
+        # Signed endpoints in ppm, possibly rational. Construct both
+        # independently to avoid rounding gaps between adjacent slabs.
+        a, b = thickness_ppm.low, thickness_ppm.high
+        if not -10**6 < a <= b < 10**6:
+            raise ValueError("invalid signed thickness endpoints")
+        def edge(x):
+            return 1+arb(x.numerator)/(10**6*x.denominator)
+        factor = edge(a).union(edge(b))
+        if not factor > 0:
+            raise ArithmeticError("positive thickness unresolved")
+        return factor
     if type(thickness_ppm) is not int or not 0 <= thickness_ppm < 10**6:
         raise ValueError("physical thickness radius must be integer ppm below one million")
     factor = arb(1, arb(thickness_ppm)/10**6)
