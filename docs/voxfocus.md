@@ -465,3 +465,42 @@ with Tp linear from 0 to 1 on the hemisphere, giving 7/(3π) transmission.
 
 仅有功率表时，同一入射角各方位共享相对相位。先在环内相加再取模，
 保留方位抵消。区间针对离散角度与给定插值模型，不含仪器误差。
+
+
+### Bounded transmission knots / 有误差范围的共享端点
+
+Replace any Tp or Ts by a hard [low,high] interval inside [0,1].
+Document the bounds_source in power_table. Keep the same knot values
+across all rings. For uncertain powers the result gives
+transmitted_range_W and an outer analyzed_W range. Replay candidate_rows
+as a point table to recover minimum_candidate_W at the low analyzer
+endpoint. gap_W is its distance from the best computed lower bound.
+The upper endpoint and both total transmission endpoints use monotonicity.
+The interval box allows independent choices at different knots.
+It need not be tight for correlated calibration errors.
+
+After azimuth summation each ring contributes A x + B y ± C √(xy),
+where x,y are linearly interpolated powers and A,B,C are nonnegative.
+The minus branch is convex. For any r>0 use
+√(xy) ≤ (r x + y/r)/2. Each iteration chooses r near √(y/x),
+with a positive floor on both powers, then accumulates the resulting
+linear coefficients back to the shared knots. Minimize this linear
+function on the knot box by choosing endpoints. Move toward this corner
+with step 2/(iteration+2) starting at iteration zero. Keep the largest
+nonnegative lower bound and the smallest feasible value for up to
+64 steps. This gap is for the sampled model in real arithmetic. No
+roundoff, angular or interpolation error is included.
+
+In the preceding charge-two example, set rows to
+`[[0,1,[0,1]],[90,1,[0,1]]]` with bounds_source="synthetic passive range".
+At 16 radial nodes the minimum is between 0.0032345 and 0.0032981 of
+intercepted power. Treating Ts as independent on each ring would allow
+Ts=cos²θ and zero. For an independent continuum check set t=cosθ,
+u=2 asin(t)/π and Ts=a u+b(1−u). The destructive analyzer fraction is
+3/8 times the integral of (t−√Ts)² on [0,1]. For b=0 the stationary
+a is (∫t√u/∫u)² near 0.89355. The derivative in b is positive there.
+Midpoint integration gives about 0.003238. This is a refinement check,
+not a continuum guarantee for the discrete bounds.
+
+每次更新一组共享的表格端点，利用凸函数的线性下界与可行候选值
+夹住最小读数。差距只描述给定角度采样的优化误差。
