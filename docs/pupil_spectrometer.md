@@ -751,3 +751,59 @@ decision remains unresolved.
 同一组 35° 增补数据的事后分析。逐步细分后各界均覆盖 −2.59346 mW
 和主留出份额 .43543。每个区域三个方向的浮点线性规划极值差小于
 1e−8，五分量退化测试与独立有理数枚举一致。原单区间判定仍为未决。
+
+### Add a raw pilot for film transfer / 接入辅助光原始记录
+
+After installation, with NumPy, SciPy and Node, export two complete
+synthetic examples to **new** directories 32 and -36 under the chosen
+parent. Replay either using only the installed package.
+
+```sh
+python benchmarks/pupil_transfer.py --export transfer
+p=transfer/32
+python -I -m os_photonics.pupil_records "$p/plan.json" "$p/calibration.json" "$p/frames.csv"
+```
+
+For an optical decision include a third instrument named by the
+`pilot` role in both plan and calibration. Assign every pilot pair to
+fit and identify an active or clear [pilot pattern](pupil_counts.md).
+Supply the same calibration across pilot patterns via unit_ratio and
+optional panels. Map raw T to signal, C to reference and supply each
+blocked pair on the same clock as the two other instruments. Explicitly
+declare common_geometry, shared_ratio and linear_poisson in the plan.
+The main and guard must share a distribution. The pilot illuminates
+the same stop and need not share the science spectrum.
+
+Replace main_risk by total alpha. Allocate guard_risk first and split
+the remainder equally between main and pilot. Include the optical
+inputs to pupil_joint.solve in the calibration's optics object, which
+pins the assumed pattern geometry, spectral supports and numerical
+grid. Independently confirm that the commanded patterns match the
+design and optical transfer. The software cannot verify what an
+instrument displayed. Replay via pupil_joint.solve when entry equals
+solve and pupil_joint.compare for the two-instrument entry compare.
+A report with input defects provides neither a request nor a result
+for physical interpretation.
+
+第三台仪器按 pilot 角色加入计划与标定。辅助光设置映射至实际图案，
+所有辅助光帧用于遮挡拟合。T 为信号，C 为参考，每帧须有配对暗场。
+计划明确共同几何、跨图案共用响应比及线性泊松假设。主分光仪与带外
+监测仪共用入射分布，辅助光照射同一遮挡但可用不同光谱。以总风险
+alpha 代替 main_risk，扣除 guard_risk 后平分余额。标定文件 optics
+固定光学参数及离散设置，实际显示图案须另行核实。三仪器时 entry 为
+solve，双仪器时为 compare。上列命令导出完整合成样例，需用新目录。
+
+The [new synthetic transfer](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224793731)
+uses asymmetric spectral heights and fresh Poisson draws including
+both pilot pairs. Raw replay matches the direct count requests.
+The independent characteristic-matrix residuals change by less than
+1e−10 W under reference refinement. At +32° with .4% red, −5.387 mW
+falls in [−8.827,−3.078]. At −36° with 1.4% red, +3.350 mW falls in
+[−.722,+5.925]. Both cases cover all three held readings and meet
+width goals. Only 1/2 resolves the sign. A changed clock on a pilot
+dark prevents inference in both.
+
+新合成试验采用非对称谱形，含辅助光的三台仪器均重新泊松抽样。原始
+记录重建的输入与直接计数一致，独立特征矩阵参考细化差小于 1e−10 W。
+两例均覆盖三类留出且宽度达标。+32°、红线占 .4% 时判负，−36°、
+红线占 1.4% 时未决，判号仅 1/2。篡改辅助光暗场时钟均阻止拟合。
