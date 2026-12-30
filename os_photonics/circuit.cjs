@@ -209,10 +209,65 @@ function ensemble(c,diagnostics,ops,S) {
     external_deficit:estimate(ops.external_deficit),balance_error_W_m};
 }
 
+
+// Reciprocal scalar transfer at fixed reference planes. Interpolate
+// in ordinary optical frequency (THz), without unwrapping the phase.
+function sampledLink(link,w) {
+  if (link?.through_table===undefined) return link;
+  const table=link.through_table;
+  const samples=table?.samples,K=table?.curvature_per_THz2;
+  if (link.through!==undefined||!['measured','calculated','synthetic','fitted'].includes(table?.kind)||
+      !named(table?.bound_source)||!Number.isFinite(K)||K<0||
+      !Array.isArray(samples)||samples.length<2||samples.length>4096||
+      !samples.every((s,j)=>Number.isFinite(s?.wavelength_nm)&&s.wavelength_nm>0&&
+        (!j||s.wavelength_nm>samples[j-1].wavelength_nm)&&complex(s.through)&&
+        abs(s.through)<=1+16*Number.EPSILON&&Number.isFinite(s.absolute_error)&&s.absolute_error>=0))
+    throw new TypeError('need a passive ordered link table, entry errors and sourced frequency curvature');
+  const j=samples.findIndex(s=>s.wavelength_nm>=w);
+  if (j<0||w<samples[0].wavelength_nm) throw new RangeError('link table does not cover wavelength');
+  const b=samples[j],i=w===b.wavelength_nm?j:j-1,a=samples[i];
+  // Factored frequency differences avoid subtracting nearby large values.
+  const left=299792.458/w*((w-a.wavelength_nm)/a.wavelength_nm);
+  const right=299792.458/w*((b.wavelength_nm-w)/b.wavelength_nm);
+  const u=i===j?0:left/(left+right);
+  const through=a.through.map((v,k)=>(1-u)*v+u*b.through[k]);
+  const sample_error=(1-u)*a.absolute_error+u*b.absolute_error;
+  const interpolation_error=K*left*right/2;
+  const radius=sample_error+interpolation_error;
+  if (!Number.isFinite(radius)) throw new RangeError('unresolved link frequency scale');
+  return {...link,through,interpolation:{indices:[i,j],weight_right:u,sample_error,interpolation_error,radius}};
+}
+
+// Let e = delta P b' denote the additional wave at the internal inputs.
+// For true outgoing b', b' = b + T_II A^-1 e. Bound its infinity norm
+// using the absolute row sums weighted by the per-link error radii.
+function linkBounds(links,inside,outside,T,inverse,basis,maxGain) {
+  const radii=links.flatMap(link=>Array(2).fill(link.through_table?link.interpolation.radius:0));
+  const gain=i=>radii.reduce((sum,r,j)=>{
+    if (!r) return sum;
+    const z=inside.reduce((v,k,l)=>add(v,mul(T[i][k],inverse[l][j])),zero);
+    return sum+r*abs(z);
+  },0);
+  const feedback_factor=Math.max(...inside.map(gain));
+  if (!Number.isFinite(feedback_factor)) throw new RangeError('nonfinite link error gain');
+  if (feedback_factor>=1-128*Number.EPSILON)
+    return {status:'unresolved',feedback_factor,reason:'feedback contraction not established'};
+  const waves=basis.map(({b})=>norm(inside.map(j=>b[j]))/(1-feedback_factor));
+  const entry_bounds=outside.map(i=>{
+    const g=gain(i);
+    return waves.map(x=>x*g);
+  });
+  const frobenius_bound=Math.hypot(...entry_bounds.flat());
+  const power_gain_upper=(Math.sqrt(maxGain)+frobenius_bound)**2;
+  if (!Number.isFinite(power_gain_upper)) throw new RangeError('unresolved circuit power gain');
+  return {status:'bounded',feedback_factor,entry_bounds,frobenius_bound,power_gain_upper,
+    passivity_bound_met:power_gain_upper<=1};
+}
+
 module.exports = function circuit(input) {
-  const {components,links,wavelength_nm,tolerance=1e-10}=input;
+  const {components,links:rawLinks,wavelength_nm,tolerance=1e-10}=input;
   if (!Number.isFinite(wavelength_nm) || wavelength_nm<=0 || !Array.isArray(components) ||
-      !components.length || !Array.isArray(links) || !links.length ||
+      !components.length || !Array.isArray(rawLinks) || !rawLinks.length ||
       !Number.isFinite(tolerance) || tolerance<0) throw new TypeError('need components, links and wavelength');
   if (input.power_operators!==undefined && typeof input.power_operators!=='boolean')
     throw new TypeError('power_operators must be boolean');
@@ -234,6 +289,11 @@ module.exports = function circuit(input) {
   blocks.forEach((indices,k) => indices.forEach((i,u) =>
     indices.forEach((j,v) => { T[i][j]=components[k].S[u][v]; })));
 
+  const links=rawLinks.map(link=>sampledLink(link,wavelength_nm));
+  const sampled=links.some(link=>link?.through_table!==undefined);
+  if (sampled&&input.incident_coherence?.monitors!==undefined&&
+      links.some(link=>link?.through_table&&link.interpolation.radius>0))
+    throw new RangeError('monitor conditioning assumes fixed operators; resolve link uncertainty first');
   const inside=[], mate=[], factor=[];
   for (const link of links) {
     if (!named(link?.source) || !vector(link.channels,2,named) || !complex(link.through) ||
@@ -335,5 +395,6 @@ module.exports = function circuit(input) {
   return {...info,status:'solved',S,passive,reciprocal,unitary,max_power_gain,tolerance,
     unitarity_error,reciprocity_error,inverse_gain_inf,condition_inf,
     ...(mixed?{ensemble:ensemble(input.incident_coherence,diagnostics,ops,S)}:driven()),
+    ...(sampled?{link_uncertainty:linkBounds(links,inside,outside,T,inverse,basis,max_power_gain)}:{}),
     ...(input.power_operators ? {power_operators:ops} : {}),basis_residuals};
 };
