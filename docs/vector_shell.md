@@ -1397,3 +1397,29 @@ for the linear readout of the two fields.
 分壳积分之差、分壳积分与边界之差。各项共用参考范数，保留复交叉项。
 原始、匹配、线性及直接三阶仍分别仅 6、6、0、18 项通过复场门槛。
 分解闭合只验证代数关系，不能证明力、力矩或离散模型收敛。
+
+### Joint timing and gain / 时移与相关增益
+
+Use `os_photonics.timed_gain.infer` with the same inputs as heat_windows,
+adding a real `slope` per channel and a common `eta=[lo,hi]`. The AC
+multiplier becomes (x+i y)(1+s η), positive response factor required.
+DC offsets remain independent. Optional `calibrations` rows [s, y, e]
+enforce |1+s η−y| ≤ e with exact binary64 rational arithmetic. Within
+a box of complex radius r about c and drift half width h about t,
+the multiplier spread is bounded by (1+s t)r+|s|h(|c|+r).
+Apply the heat_windows phase test with this spread and recover shifts
+at one common point. Frame calculations use floating arithmetic with
+guards. An exhausted budget leaves unresolved boxes.
+
+Run `python examples/timed_gain.py` with read-only Physics
+be4e9b0499e537794ebf275d18ec012352901b27 on PYTHONPATH.
+The example independently integrates witnessed frames at 18 nodes.
+At s=±.002 and synthetic η=−.731, all 24 true cases admit witnesses
+and all 24 swapped cases are incompatible both with and without
+calibration. Reversing the second calibration slope excludes both
+hypotheses before using temperature data. A full-period exposure
+admits both, even with calibration.
+
+两个通道共用复增益和响应漂移，曝光时移逐帧独立。合成测试中反号标定
+本身已冲突，不能算作温度数据排除错误候选。整周期盲窗 48 项均有见证。
+标定区间按二进制浮点输入精确求交，热读数判定仍属浮点数值证据。
