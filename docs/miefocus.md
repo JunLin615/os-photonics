@@ -312,3 +312,34 @@ No transverse stability or physical instrument performance is inferred.
 
 固定遮挡后的功率，环形光瞳改变不同入射角的相对权重。中心暗区仍可
 接收散射，必须计入前向总功率和轴向动量。这里没有模拟光阑反射。
+
+
+### Angular power detector / 有限角积分探测器
+
+```python
+from os_photonics import solve
+q = solve({"task":"examples"})["miefocus"]
+d = dict(side="backward", inner_na=.4, na=.8)
+r = solve(dict(q, inner_na=.4, matched=True, axial_scan_nm=[500], detector=d))["result"]
+row = r["axial"][0]
+print(row["detector"], row["matched"]["reverse"])
+```
+
+The optional detector integrates outgoing intensity over all azimuths
+within an independent NA range measured about +z (forward) or −z
+(backward). The inner NA defaults to zero. Results at focus and each
+axial offset include direct_W, scattered_W, signed interference_W
+and their sum power_W evaluated from the total field. Split the angular
+quadrature at the illumination edges. In the backward hemisphere and
+outside the illuminated annulus the direct and interference terms vanish.
+Refine nodes and multipole order independently. There is no detector
+response weighting, polarization selection, aberration or feedback.
+
+Here +500 nm gives 119.043 nW returned inside the annulus and 86.721 nW
+in its one matched reverse mode. In a forward detector spanning the
+illumination, the integrated interference equals minus extinction.
+Replacing that term with scattered power alone can predict a net gain
+for a passive sphere.
+
+同一角域内的总功率包含与指定接收模式正交的分量。前向探测还须
+保留入射和散射的干涉。示例为理想角域积分，未加入仪器响应。
