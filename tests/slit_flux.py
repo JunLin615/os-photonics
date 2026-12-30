@@ -17,3 +17,13 @@ kernel = 2000*np.sinc(2000*k)*np.exp(2j*np.pi*123*k)
 ex, ey, hx, hy = f.T
 exact = (ex@kernel@hy.conj()-ey@kernel@hx.conj()).real
 assert abs(exact-flux(v, f)) < 1e-9
+
+from os_photonics.slit_flux import windows
+
+for n in (1, 2, 7):
+    v = (np.arange(n)-3)*.11
+    f = fields(.4, v, np.arange(n)+1j, np.exp(3j*v))
+    first, period = windows(wavelength_nm=532, dv=.11, amplitudes=f,
+                            centers_nm=[123, -700], widths_nm=[2000, 532/.11])
+    assert abs(first-flux(v, f)) < 1e-8
+    assert abs(period-532/.11*sum(np.arange(n)**2+2)) < 1e-8

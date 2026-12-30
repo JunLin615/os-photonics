@@ -34,3 +34,27 @@ def integrate(*, wavelength_nm, v, amplitudes, center_nm, width_nm, order):
     if not np.isfinite(flux):
         raise ArithmeticError("unresolved slit flux")
     return float(flux)
+
+
+def windows(*, wavelength_nm, dv, amplitudes, centers_nm, widths_nm):
+    """Analytic slit integrals of a finite uniformly spaced angular sum."""
+    f = np.asarray(amplitudes, complex)
+    c, w = np.asarray(centers_nm, float), np.asarray(widths_nm, float)
+    if (not 0 < wavelength_nm < np.inf or not 0 < dv < 2
+            or f.ndim != 2 or not len(f) or f.shape[1] != 4 or not np.isfinite(f).all()
+            or (len(f)-1)*dv >= 2 or c.ndim != 1 or not len(c) or w.shape != c.shape
+            or not np.isfinite(c).all() or not np.all((w > 0) & (w < np.inf))):
+        raise ValueError("invalid uniform spectrum or window list")
+    # Zero padding separates all linear lags. Negative lags contribute
+    # their conjugates to the real part of the normal Poynting vector.
+    n = len(f)
+    ex, ey, hx, hy = np.fft.fft(f.T, n=2*n)
+    corr = np.fft.ifft(ex*hy.conj()-ey*hx.conj())
+    weights = corr[:n].copy()
+    weights[1:] += corr[:n:-1].conj()
+    freq = np.arange(n)*(dv/wavelength_nm)
+    result = np.array([width*(weights@(np.sinc(freq*width) *
+                      np.exp(2j*np.pi*freq*center))).real for center, width in zip(c, w)])
+    if not np.isfinite(result).all():
+        raise ArithmeticError("unresolved angular sum")
+    return result

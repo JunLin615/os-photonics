@@ -40,3 +40,28 @@ below 3.6e−7. This is a numerical sensitivity check, not a rigorous bound.
 计入。合成 D510 使用中心均匀膜，x 无限，保留玻璃内横向传播及相干
 往返。三种厚度与三种腰宽中，2 µm 窗口信号全部未达标。无限宽有
 五例同时达标。网格差不含严格截断界，不推断真实光阑效率或宽带性能。
+
+## Multiple windows / 多窗口
+
+Use windows with the same weighted amplitudes on a uniform ascending
+grid. Pass dv, wavelength_nm and paired lists centers_nm and widths_nm.
+A common shift of v cancels in each product. Zero padding to twice the
+sample count gives linear correlations. Lag m contributes the factor
+W sinc(m dv W/λ) exp(2πi m dv C/λ) for width W and center C, with
+sinc(x)=sin(πx)/(πx). This integrates the discrete spectrum analytically.
+It still repeats in y with period λ/dv. Refine before interpreting a
+large width or offset as an isolated beam.
+
+Run `python benchmarks/escape_windows.py` for the [window study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8236748255).
+The centered and shifted 2 µm windows agree with direct quadrature to
+1e−10. All 108 grid comparisons change by less than 4.1e−7 per line.
+For widths 2, 10, 30, 100, 300 and 1000 µm, respectively 0, 0, 1, 10,
+10 and 10 of 18 cases meet both targets. At glass depth 500 µm, waist
+5 µm and width 30 µm, moving the center by 5 µm lowers mean signal
+from 0.72225 to 0.68305. Neither alignment exceeds the pump limit.
+These sampled results do not establish a minimum or monotonicity.
+
+等间隔角谱用零填充相关和解析积分复算多个窗口。离散谱沿 y 周期
+重复，须检查加密。全宽 30 µm 时仅 1/18 同时达标，该例中心偏移
+5 µm 后信号从 0.72225 降至 0.68305。后三档各 10/18 同时达标，
+未证明单调性或连续区间保证。

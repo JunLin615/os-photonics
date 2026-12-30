@@ -29,7 +29,7 @@ def plate(u, v, wavelength, depth, pol):
     return t
 
 
-def channel(line, depth, waist, count, order):
+def spectrum(line, depth, waist, count):
     wavelength, angle, pol, _, _ = line
     u, h = np.sin(np.radians(angle)), np.cos(np.radians(angle))
     # Midpoints in v=ky/k0. Include the whole propagating interval.
@@ -49,6 +49,12 @@ def channel(line, depth, waist, count, order):
     p = envelope*p*plate(u, v, wavelength, depth, "p")
     total = float(dv*(np.vdot(s, s)+np.vdot(p, p)).real)
     f = fields(u, v, s, p)*dv/np.sqrt(wavelength)
+    return v, dv, f, total
+
+
+def channel(line, depth, waist, count, order):
+    wavelength = line[0]
+    v, _, f, total = spectrum(line, depth, waist, count)
     slit = integrate(wavelength_nm=wavelength, v=v, amplitudes=f,
                      center_nm=0, width_nm=2000, order=order)
     return slit, total
