@@ -2201,3 +2201,41 @@ vertex counts for the five slopes are 2, 240, 192, 144 and 64.
 第一材料在 L=0、.001 时，两个展宽半径均保持严格反号。
 其余三个斜率上限下，小半径有落入门槛的见证，大半径已有
 双正和双负的见证。
+
+### Replay an alternative kernel / 复算另一组展宽参数
+
+After installation, start with the same two-spectra acquisition.
+Add kernel_challenge inside alternatives and use the normal line_report
+JSON CLI or Python function. The following input comes from a checkout.
+
+```python
+import json
+from pathlib import Path
+from os_photonics.line_report import solve
+case = json.loads(Path("examples/line_equal.json").read_text())
+case["alternatives"]["kernel_challenge"] = {
+    "mixing_range": [".249", ".251"],
+    "bias_range": ["-.051", "-.049"]
+}
+report = solve(**case)["alternatives"]
+print(report["reversed_profiles"])
+print(report["kernel_challenge"]["profiles"])
+```
+
+The [separate sensitivity result](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8235154310)
+requires two compatible spectra and a shared calibration. Read status
+before using profiles. A bounded calculation can give an unresolved
+sign. For each profile, inspect the two forces and second minus first
+under shared and independent kernel parameters. The shared case allows
+b to vary arbitrarily with wavelength and uses one q across wavelengths.
+It does not enforce a slope limit. The new ranges replace the target
+kernel assumptions **only** inside this field. The nominal fit, sign
+diagnostic and likelihood remain unchanged. In this example the
+nominal reversal on profile zero persists as a recorded witness but
+the challenge cannot guarantee opposite signs. Profile one stays
+negative on both spectra.
+
+可选字段独立改变目标展宽假设，不重拟合监测器，也不改写原反号
+见证及其似然。先检查 kernel_challenge 的状态，再读取各材料的
+符号与第二谱减第一谱的力差。共用参数允许偏差逐波长变化，未
+施加斜率限制。示例第一材料未决，第二材料两谱同负。

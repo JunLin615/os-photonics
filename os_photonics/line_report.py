@@ -3,7 +3,8 @@ import json
 import sys
 
 
-def _compare(*, frame, basis, bits, limits, nominal_counts, mixing, bias, spectra, independent_poisson=False):
+def _compare(*, frame, basis, bits, limits, nominal_counts, mixing, bias, spectra, independent_poisson=False,
+             kernel_challenge=None):
     from fractions import Fraction
     from flint import ctx
     from .line_witness import certify
@@ -57,9 +58,19 @@ def _compare(*, frame, basis, bits, limits, nominal_counts, mixing, bias, spectr
     if independent_poisson and calibration["status"] == "compatible":
         likelihood = paired_test(channels=[frame[k] for k in ("linear", "quadratic", "cubic")],
                                  paired=calibration, risk=frame["alpha"], repetitions=[1, 2, 4, 16])
-    return dict(status="reversal" if flipped else "not_demonstrated", shared_calibration=calibration,
-                fixed_pair_likelihood=likelihood,
-                reversed_profiles=flipped, candidates=results)
+    report = dict(status="reversal" if flipped else "not_demonstrated", shared_calibration=calibration,
+                  fixed_pair_likelihood=likelihood, reversed_profiles=flipped, candidates=results)
+    if kernel_challenge is not None:
+        if not isinstance(kernel_challenge, dict) or set(kernel_challenge) != {"bias_range", "mixing_range"}:
+            raise ValueError("require separate challenge bounds for both mixing and bias")
+        if calibration["status"] == "compatible" and all(r["status"] == "compatible" for r in results):
+            from .line_kernel_box import challenge
+            with ctx.workprec(bits):
+                report["kernel_challenge"] = challenge(basis=basis, spectra=spectra, floor=floor,
+                                                       **kernel_challenge)
+        else:
+            report["kernel_challenge"] = dict(status="unavailable")
+    return report
 
 
 def solve(*, model, setup, frame, instrument_floor_N, alternatives=None):
