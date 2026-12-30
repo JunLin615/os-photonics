@@ -505,3 +505,54 @@ witness. A local optimum cannot rule one out.
 增益盘和观测误差盘的半径相加可严格消去这两项。两种误差预算下的
 局部候选均满足振幅限制，但力均负，未找到正力见证。该判别只对
 指定候选有效，搜索未找到不能证明不存在。
+
+### Inverse gains and the common pointing constraint
+
+For the installed uniform-slit `slit_direction` example run
+`python -I benchmarks/inverse_force.py`. The optional `--propose` step generates
+256-direction LP weights. The interval replay uses the saved weights directly.
+This post-hoc synthetic comparison keeps all four observations, the gain disks,
+the original pointing allowance and the strict −10⁻²⁸ N goal.
+
+`inverse_force.bound` orders S1,S2 at +i and then S1,S2 at −i. Divide
+the measurement equation by each group gain g, with |g−1| ≤ G < 1.
+For weights normalized by their absolute sum, the receiver charge due
+to the three additive tolerances and common gain becomes
+`(error + margin + observation_error + G Σ_groups |Σ_group w y|)/(1−G)`
+for observations y. Independent gain, differential pointing and omitted
+amplitude still cost their full bounds. The contrast
+`(y₂,−y₁,−y₄,y₃)` cancels the observed sum within each pair. Integrate
+its derivative from the center to any compatible parameter vector.
+The complex interval for the pointing derivative encloses that **average**.
+Divide the receiver charge, center magnitude and other derivative bounds
+summed together by the interval's distance from zero. This gives a
+necessary limit on normalized common pointing. Keep the original allowance
+if the interval contains zero. Round any tighter limit outwards in 10⁻⁹° steps.
+
+Enclose mixed quadratic terms by polarizing the ± directional coefficients.
+On the index disk, charge the larger diagonal magnitude, half the mixed
+magnitude and a Euclidean norm for each coupling to an external coordinate.
+At common reverse amplitude error 10⁻⁴, the limits for phase 0 and ±0.01°
+are 0.009796156° and 0.012703361°. The force upper bounds are approximately
+−3.059 × 10⁻²⁵ N and +3.431 × 10⁻²⁵ N. Only the first establishes conditional
+negative force. Both prior direct projections with these weights remain
+unresolved. The compatible negative candidate in `tests/inverse_force.py`
+checks nonemptiness. Nonuniform slits remain outside this proof.
+
+### 逆增益与共用指向约束
+
+安装后运行 `python -I benchmarks/inverse_force.py`。可用 `--propose` 重新生成
+256 方向线性规划权重。区间复算直接读取已保存的权重。这项事后合成比较保留原四条
+读数、增益圆盘、指向范围以及低于 −10⁻²⁸ N 的判据。
+
+将各组读数方程除以组增益，按上式计入加性误差和增益偏差，另计差分增益、差分
+指向及截断尾项。按 +i、−i 两组各自 S1、S2 排列，用上述四项权重消去各组的
+观测和。从中心到相容参数沿直线积分，共用指向的复导数区间包含路径平均值。
+将接收误差、中心模和其余导数上界之和除以该区间到零的距离，即得归一化指向的
+必要上界。若区间含零则保留原范围，收紧时以 10⁻⁹° 为单位向外取整。
+用正负方向二阶系数之差包络混合项，折射率两分量共用圆盘预算。
+
+反向光共用振幅误差 10⁻⁴ 时，相位固定与允许 ±0.01° 两种情形的指向上限分别为
+0.009796156° 和 0.012703361°，力上界约为 −3.059 × 10⁻²⁵ N 和 +3.431 × 10⁻²⁵ N。
+仅前者能确定相容模型内的负方向。原直接投影两项仍未决。测试用已相容负力候选
+核对非空性。本证明只适用于均匀狭缝。
