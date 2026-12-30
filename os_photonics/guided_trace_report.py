@@ -20,7 +20,7 @@ def assess(*, source, settings, split, radius_ppm=None, rounding=None):
     if not isinstance(source, str) or not source.strip() or not isinstance(settings, dict):
         raise ValueError("provide provenance and gate settings")
     required = {"gain", "offset_W", "slew_W_s", "rounds", "step_s", "readings", "bits", "segments"}
-    if not required <= set(settings) <= required | {"subdivisions"}:
+    if not required <= set(settings) <= required | {"subdivisions", "signed"}:
         raise ValueError("supply gate settings for the fixed comparison film")
     report = dict(input=dict(source=source, settings=settings, split=split),
                   model="fixed synthetic 532 nm film, 300 K bath, normal vacuum illumination",
