@@ -7,7 +7,7 @@ from os_photonics.memory_uniform import bound
 from os_photonics.utilities import guide
 
 
-def study():
+def setup():
     case = guide("cooling_points")["example"]
     case.pop("source")
     protocol = {k:case.pop(k) for k in ("history","gates","offsets_s")}
@@ -24,6 +24,11 @@ def study():
     ends = np.r_[np.array([4,6,9,13,17,24,32,48,72])*1e-9,np.geomspace(73e-9,5e-6,24)]
     protocol.update(gates=np.column_stack((ends,np.zeros_like(ends))),
                     activation_s=start,initial_K=initial)
+    return case,protocol,rates,amplitude,control,initial
+
+
+def study():
+    case,protocol,rates,amplitude,control,initial = setup()
     for ns in (.5,1.7,5.,50.):
         times = np.array([1.,1.11])*ns*1e-9
         estimates = [bound(rates_per_s=rates,amplitudes_K=amplitude[j],
