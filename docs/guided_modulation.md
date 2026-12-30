@@ -6719,3 +6719,36 @@ center。门宽保持标称，中心舍入全入抖动，仅将宽度半宽的�
 平移折线达到两个有序工况的末段下界。.04 F0 六门，500 ns 与
 500 µW 的温升比较提高至 20.04327 K，可排除温区保持。此前
 加性和窄门结果仍未决，留出 600、1000 在新方法下也未决。
+
+### Complex field correction / 复场一阶修正
+
+[Protocol 13O](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8235896274).
+Run `python -I tests/guided_optical_phase.py` and
+`python -I examples/guided_optical_phase.py`. In the rear-first
+coordinate of the local Green calculation, keep the complex Wronskian
+D = ibR(1)−R′(1). Divide the field by 2ib/D. Its equation is
+E = R + A E with kernel −b²R(min)L(max)Δε/D, where Δε is actual
+squared index minus the reference squared index. Use complex boxes
+over the entire depth cell and its local temperature range for AR.
+Earlier source cells contribute L at the target times the prefix
+integral of R²Δε. Later cells contribute R at the target times the
+suffix integral of LRΔε. Include both orderings in the diagonal box.
+
+Let e bound |E−R| from the earlier four iterations. Then
+|E|² ≥ |R|² + 2 Re(conj(R) AR) − 2 |R| K e, using the old positive
+kernel K. Keep the larger of this and the old lower bound. Restore
+the incident normalization and loss. No assumption of small or
+zero higher orders is needed beyond the earlier inverse check.
+
+At 256 cells and zero minimum rise, the integrated lower estimate
+increases by .002679 for the uniform envelope and .005100 for the
+held spatial envelope. All 23040 sampled depth comparisons against
+independent transfer matrices in 48 runs at 96/160 bits stayed
+above the bounds, with minimum gap .00030085 in fractional absorption
+per normalized depth. The independent samples use floating point.
+
+保留复数格林核，用每格深度和温升区间计算一次场修正。更高阶项
+由原正核作用于旧场误差界包住，逐格保留较强的吸收下界。256 格、
+最低温升为零时，均匀包络积分下界提高约 .002679，非均匀留出
+提高约 .005100。96 和 160 位共 48 组，逐格左中右 23040 次
+独立浮点传输矩阵对照，最小差约 .00030085。仅限合成光学计算。

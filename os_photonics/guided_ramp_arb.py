@@ -51,7 +51,7 @@ def _depth_floor(current, tail, base, rf):
         moment += power*(2*j+1)/(2*n)
 
 
-def _lower(rise, n, *, refine=False, coupled=False, local=None):
+def _lower(rise, n, *, refine=False, coupled=False, local=None, phase=False):
     """Pointwise fractional absorption per unit normalized depth in each cell."""
     from flint import acb, arb
     b = 2*arb.pi()*101/532
@@ -65,7 +65,8 @@ def _lower(rise, n, *, refine=False, coupled=False, local=None):
         return (wave*z).cos()-acb(0, 1)*(rear/index)*(wave*z).sin()
 
     derivative = -wave*wave.sin()-acb(0, 1)*b*rear*wave.cos()
-    wronskian = abs(acb(0, 1)*b*value(1)-derivative)
+    det = acb(0, 1)*b*value(1)-derivative
+    wronskian = abs(det)
     left = _envelope(index, wave, 1)
     right = _envelope(index, wave, rear)
     norm = b*b*left*right*delta*(2*abs(index)+delta)/wronskian
@@ -92,8 +93,14 @@ def _lower(rise, n, *, refine=False, coupled=False, local=None):
             def absorption(t):
                 value = (arb("2.1")-arb(".003")*t)*(arb(".08")+arb(".004")*t)
                 return scale*value.min(arb("2.04")*arb(".16"))
-            return [(absorption(t)*(a-e).max(0)**2).lower()
-                    for a, e, t in zip(lower, error, local)]
+            floors = [(a-e).max(0)**2 for a, e in zip(lower, error)]
+            if phase:
+                from .guided_optical_phase import intensity
+                second = [(coeff*q).upper() for q in _kernel(l, r, error)]
+                correction = intensity(b, index, wave, rear, det, slope, rise,
+                                       local, lower, r, second)
+                floors = [a.max(bounded) for a, bounded in zip(floors, correction)]
+            return [(absorption(t)*f).lower() for t, f in zip(local, floors)]
         return [(factor*(a-e).max(0)**2).lower() for a, e in zip(lower, error)]
     return [(factor*(abs(value(arb(2*j+1)/(2*n)))-defect).max(0)**2).lower() for j in range(n)]
 
