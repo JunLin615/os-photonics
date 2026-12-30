@@ -79,3 +79,30 @@ the same finite multipole model throughout.
 硬误差，返回矩阵和谱范数误差上界，含系数转成浮点数时的舍入。
 假定入射态准确，不要求独立误差。合成对照中声明误差内全部覆盖，
 公共偏置达到声明误差 32 倍时全部漏覆盖。仍需独立校准偏置。
+
+### One lower-power repeat / 一次低功率复测
+
+For each quantity, pass `repeat=[ratio, reading, error]` to recover()
+when the first pure forward-x input is repeated at a known power
+ratio 0 ≤ r < 1. With a constant additive bias b and linear power
+response, the low and high readings estimate
+
+    b = (low − r high) / (1−r).
+
+The hard radius is (low error + r high error)/(1−r). Read
+bias_interval as exact fraction strings. Subtract the common
+bias only on the diagonal after dividing by squared norm. Off-diagonal
+differences already cancel it. Close powers amplify uncertainty.
+A changing bias or nonlinear detector invalidates this calibration.
+
+Run `python benchmarks/jones_repeat.py` for the
+[registered check](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234884763).
+For each of 1/4, 1/2 and 7/8, the constant offset with and without
+added errors covers 32/32 matrices, 64/64 held readings and 96/96
+extremum pairs. An extra low-power shift of 32 times the error
+gives 0/16, 0/32 and 0/48 at each ratio.
+
+以更低功率复测第一项正向 x 输入。若偏置恒定且读数随功率线性
+变化，就可估计共同加性偏置。其不确定度只需加入对角项。两功率
+越接近，误差放大越强。三档复测均恢复恒偏例的全部覆盖，复测时
+偏置再漂移 32 倍误差则三档都完全漏覆盖。

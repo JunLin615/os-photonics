@@ -9,7 +9,7 @@ from jones_imbalance import N, GAIN, profile, nested_basis, nested_weights, axia
 from os_photonics.jones_split import interval
 
 
-def trial(r, w):
+def trial(r, w, repeats=False):
     saved = nested_basis(radius_nm=r, wavelength_nm=w, core=N, irradiance_W_m2=1000,
                          harmonics={j: profile(j, 1) for j in GAIN}, order=15, radial=28, polar=26)
     channels = nested_weights(expansion=saved, weights=GAIN)
@@ -24,14 +24,22 @@ def trial(r, w):
 
     test = list(map(read, held))
     exact = list(map(read, probes))
-    for scale, label in product((1, 10), ("zero", "alternating", "common", "outside")):
+    ratios = (.25, .5, .875) if repeats else (None,)
+    labels = ("offset", "noise", "drift") if repeats else ("zero", "alternating", "common", "outside")
+    for scale, label, ratio in product((1, 10), labels, ratios):
         fitted, errors, diagnostics = {}, {}, {}
         offsets = dict(zero=np.zeros(16), alternating=np.tile([.8, -.8], 8),
-                       common=np.full(16, .8), outside=np.full(16, 32.))[label]
+                       common=np.full(16, .8), outside=np.full(16, 32.),
+                       offset=np.full(16, 32.), noise=32+np.tile([.8, -.8], 8),
+                       drift=np.full(16, 32.))[label]
         for key, tolerance in zip(KEYS, SHIFT):
             hard = tolerance*scale
             readings = np.array([q[key] for q in exact])+hard*offsets
-            a = recover(squared_norm=2, readings=readings, errors=[hard]*16)
+            repeat = None
+            if repeats:
+                low_bias = dict(offset=32, noise=32.8, drift=64)[label]
+                repeat = [ratio, ratio*exact[0][key]+low_bias*hard, hard]
+            a = recover(squared_norm=2, readings=readings, errors=[hard]*16, repeat=repeat)
             matrix, bound = a["matrix"], a["operator_error"]
             fitted[key], errors[key] = matrix, bound
             diff = np.linalg.norm(matrix-true[key], ord=2)
@@ -39,6 +47,8 @@ def trial(r, w):
             diagnostics[key] = dict(readings=readings.tolist(), error=hard, difference=diff,
                                     matrix_covered=bool(diff <= bound), held_error=transfer.tolist(),
                                     held_covered=(transfer <= 2*bound+tolerance).tolist())
+            if repeats:
+                diagnostics[key].update(repeat=repeat, bias_interval=a["bias_interval"])
         table = export(forms=fitted, radius_nm=r, wavelength_nm=w, irradiance_W_m2=1000,
                        squared_norm=2, source="synthetic 16 probes", operator_error=errors,
                        budget_source="componentwise hard errors")
