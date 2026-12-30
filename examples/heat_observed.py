@@ -42,7 +42,7 @@ def observed(record):
     return ref, tail, check, rest, abs(low-ref)+low_tail+tail, abs(check-ref)+rest+tail
 
 
-def estimate(record, readings, controls=False):
+def matrices_for(record, readings):
     ref, tail = readings[:2]
     total = record["total_W"]
     full = record["target"]
@@ -71,18 +71,24 @@ def estimate(record, readings, controls=False):
                    base=(np.array(full["deposited_W"])/total).tolist(),
                    limit=np.nextafter(record["relative_l1"]+1e-9, np.inf))
 
+    return a, e, b, h, problem, len(train)
+
+
+def estimate(record, readings, controls=False):
+    a, e, b, h, problem, rows = matrices_for(record, readings)
+
     def run(pr, n):
         return fit_budget(record, readings, a, e, b, h, pr, n)
 
     if not controls:
-        return run(problem, len(train))
+        return run(problem, rows)
     # Sum of both masses bounds every movement between nonnegative
     # vectors. Round outwards even if the baseline sums slightly off one.
     free = np.nextafter(float(1+sum(map(q, problem["base"]))), np.inf)
-    without = dict(problem, matrix=problem["matrix"][len(train):],
-                   bands=problem["bands"][len(train):])
-    return dict(full=run(problem, len(train)),
-                no_movement=run(dict(problem, limit=free), len(train)),
+    without = dict(problem, matrix=problem["matrix"][rows:],
+                   bands=problem["bands"][rows:])
+    return dict(full=run(problem, rows),
+                no_movement=run(dict(problem, limit=free), rows),
                 no_training=run(without, 0),
                 support=run(dict(without, limit=free), 0))
 
