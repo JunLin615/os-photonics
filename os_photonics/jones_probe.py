@@ -409,3 +409,40 @@ def shutter_errors(*, times_s, widths_s, errors, curvature):
             raise ValueError("overlapping exposures")
         previous = hi
     return adjusted
+
+
+def gain_predictions(*, inputs, gains, anchor_gains, gain_offset=(0, 0), **settings):
+    """Known-state intervals after factoring out a shared positive gain.
+
+    Uses gain_intervals settings. The offset c must satisfy 1+c > 0.
+    The returned denominator is for the normalized system.
+    """
+    low, high = map(Fraction, gain_offset)
+    if low <= -1 or high < low:
+        raise ValueError("expected ordered offset with positive common factor")
+    factors = (1+low, 1+high)
+
+    def normalize(pair):
+        a, b = map(Fraction, pair)
+        if b < a:
+            raise ValueError("expected ordered gains")
+        values = [1+(g-1)/f for g in (a, b) for f in factors]
+        return min(values), max(values)
+
+    normalized = gain_intervals(**settings, gains=list(map(normalize, gains)),
+                                anchor_gains=list(map(normalize, anchor_gains)))
+    info = dict(status=normalized["status"], denominator=normalized["denominator"])
+    if normalized["status"] == "unresolved":
+        return info
+    intervals = [tuple(map(Fraction, pair)) for pair in normalized["intervals"]]
+    scale = Fraction(settings["squared_norm"])
+    predictions = []
+    for v in inputs:
+        row = _functional(v)
+        # Combine before undoing the common multiplier, preserving
+        # cancellation between opposite signs of probe weights.
+        pairs = [(w*intervals[i][0], w*intervals[i][1]) for i, w in row.items()]
+        ends = (sum(map(min, pairs)), sum(map(max, pairs)))
+        values = [x/(f*scale) for x in ends for f in factors]
+        predictions.append([str(min(values)), str(max(values))])
+    return dict(info, predictions=predictions)

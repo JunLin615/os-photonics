@@ -1,12 +1,13 @@
 """Independent signal gain drift. #1110 comment 8235543349."""
 import json
 import sys
+from fractions import Fraction
 import numpy as np
-from os_photonics.jones_probe import gain_intervals
+from os_photonics.jones_probe import gain_intervals, gain_predictions
 from jones_disk import setup, settings, KEYS, SHIFT
 
 
-def trial(row, data, *, offset=None):
+def trial(row, data, *, offset=None, query=False):
     true, held, refs, probes = data
     for key, tol in zip(KEYS, SHIFT):
         for radius in ((1e-7, 1e-3, .07) if offset is None else (.07,)):
@@ -21,8 +22,9 @@ def trial(row, data, *, offset=None):
             control = ("locked", 0, 0) if offset is None else ("common", .001, .069)
             for method, width, shared in (("bounded", radius, 0), control):
                 box = [1-width, 1+width]
-                out = gain_intervals(**args, gains=[box]*16, anchor_gains=[box]*len(args["anchors"]),
-                                     gain_offset=(-shared, shared))
+                config = dict(args, gains=[box]*16, anchor_gains=[box]*len(args["anchors"]),
+                              gain_offset=(-shared, shared))
+                out = gain_intervals(**config)
                 record = dict(radius_nm=row["table"]["radius_nm"], fixed=row["fixed"],
                               ratio=row["ratio"], scale=row["scale"], radius=radius, quantity=key,
                               method=method, status=out["status"], denominator=out["denominator"])
@@ -41,12 +43,25 @@ def trial(row, data, *, offset=None):
                                            covered=bool(abs(value-ref[key]) <= error+tol)))
                     record.update(difference=diff, operator_error=bound, matrix=bool(diff <= bound),
                                   checks=checks)
+                if query:
+                    out = gain_predictions(inputs=held, **config)
+                    record["normalized"] = out
+                    if out["status"] == "bounded":
+                        for pair, ref in zip(out["predictions"], refs):
+                            lo, hi = map(Fraction, pair)
+                            value = Fraction(ref[key])
+                            t = Fraction(tol)
+                            sign = int(lo > t)-int(hi < -t)
+                            out.setdefault("checks", []).append(dict(
+                                sign=sign, covered=lo-t <= value <= hi+t, wrong=sign*value < -t))
                 yield record
 
 
 if __name__ == "__main__":
-    # #1110 comment 8235583757
-    offsets = (-.068, .068) if sys.argv[1:] == ["--common"] else (None,)
+    # #1110 comments 8235583757 and 8235622704
+    if sys.argv[1:] not in ([], ["--common"], ["--query"]):
+        sys.exit("expected --common or --query")
+    offsets = (-.068, .068) if sys.argv[1:] else (None,)
     cache = {}
     for line in sys.stdin:
         item = json.loads(line)
@@ -55,5 +70,5 @@ if __name__ == "__main__":
             if (r, w) not in cache:
                 cache[r, w] = setup(r, w)
             for bias in offsets:
-                for record in trial(item, cache[r, w], offset=bias):
+                for record in trial(item, cache[r, w], offset=bias, query="--query" in sys.argv):
                     print(json.dumps(record, allow_nan=False))
