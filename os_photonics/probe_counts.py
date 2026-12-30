@@ -1,0 +1,39 @@
+"""Two-quadrature calibration of passive coherent receivers from raw counts."""
+from math import hypot, isfinite, log, sqrt, ulp
+from .count_limits import _mean_interval
+
+
+def infer(*, counts, photons, alpha, phase_error_rad=0.):
+    """Rows are [0+,0-,90+,90-]. Return conjugated port responses and disk radii.
+
+    Equal known effective input and reference photons per phase. Each
+    balanced pair shares an arbitrary common dark mean. Unit probes
+    and a passive port imply |response| <= 1.
+    """
+    if (not counts or not 0 < alpha < 1 or not 0 < photons < float("inf")
+            or not isfinite(phase_error_rad) or phase_error_rad < 0):
+        raise ValueError("invalid exposure or uncertainty")
+    threshold = log(8*len(counts))-log(alpha)
+    centers, errors, intervals = [], [], []
+    for row in counts:
+        if len(row) != 4 or any(type(n) is not int or not 0 <= n <= 10**15 for n in row):
+            raise ValueError("expected four nonnegative integer counts through 10^15")
+        means = [_mean_interval(n, threshold) for n in row]
+        intervals.append(means)
+        center, width = [], []
+        for i in (0, 2):
+            (a, b), (c, d) = means[i:i+2]
+            lo, hi = (a-d)/(2*photons), (b-c)/(2*photons)
+            center.append((lo+hi)/2)
+            width.append((hi-lo)/2)
+        noise = hypot(*width)
+        # Each phase rotation introduces a coordinate error <= delta |z|.
+        # Recover a bound on |z| from the perturbed center and passivity.
+        rho = min(2., phase_error_rad)*sqrt(2.)
+        magnitude = min(1., (hypot(*center)+noise)/(1-rho)) if rho < 1 else 1.
+        error = noise+rho*magnitude
+        if not isfinite(error+hypot(*center)):
+            raise ArithmeticError("unresolved count scaling")
+        centers.append(complex(center[0], -center[1]))
+        errors.append(error+32*ulp(max(1., error, hypot(*center))))
+    return dict(centers=centers, errors=errors, intervals=intervals, alpha=alpha)
