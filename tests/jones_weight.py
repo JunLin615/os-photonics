@@ -24,3 +24,15 @@ for bad in (-.01, 1):
         pass
     else:
         raise AssertionError(bad)
+
+assert fit(varying, weight_radius=.5, weight_pilot=[.75, 0])["weight"] == "3/4"
+assert fit(varying, weight_radius=.5, weight_pilot=[.5, .125])["status"] == "incompatible"
+assert fit(constant, weight_radius=.125, weight_pilot=[.75, .125])["weight"] == "5/8"
+assert fit(constant, weight_pilot=[.75, .125])["reason"] == "weight_pilot"
+for bad in ([0], [.5, -.1], [True, .1], [0, float("inf")]):
+    try:
+        fit(constant, weight_pilot=bad)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError(bad)
