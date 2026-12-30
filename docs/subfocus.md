@@ -431,3 +431,5 @@ Omit the field on unstepped observations. At most 33 error nodes and
 上例允许 ±0.1 rad 相移标定误差。单格下界 97.534 nW，
 同一标定范围分八格后下界 99.067 nW，比精确相移情形更宽。
 收紧来自更准确地保留共同偏移约束，未增加测量信息。
+
+If the calibration interval includes zero, also test that nominal phase for witnesses without changing the continuous outer cells.
