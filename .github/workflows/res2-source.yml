@@ -1,0 +1,29 @@
+name: Public optical source audit
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/res2-source.yml']
+permissions: {}
+jobs:
+  inspect:
+    if: github.head_ref == 'agent/photonics/res2-source-audit'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - shell: python
+        run: |
+          import urllib.request as u, json
+          def get(url, limit=2000000):
+              with u.urlopen(url,timeout=25) as f:
+                  return f.read(limit)
+          try:
+              r=json.loads(get("https://zenodo.org/api/records/6205431"))
+              print("ZEN",r["metadata"]["creators"],r["metadata"]["license"],r["files"])
+          except Exception as e:
+              print("ZEN",e)
+          try:
+              a=json.loads(get("https://api.figshare.com/v2/articles?doi=10.1021%2Facsphotonics.2c00433.s001"))
+              print("SI",a[:1])
+              print("PDF",json.loads(get(a[0]["url"]))["files"])
+          except Exception as e:
+              print("SI",e)
