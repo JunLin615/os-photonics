@@ -176,3 +176,20 @@ if __name__=="__main__":
             lo,hi = result["primary_share"]["range"]
             assert (hi<.08 if radius==100 else lo<.08<hi)
             print("D510 y uncertainty",radius,lo,hi)
+
+        refined = receive(plate=plate,run=run,target_nm=532,detector_source="synthetic QE",
+                          rays=[dict(rays[0],center_y_nm=300000.,center_y_radius_nm=14000.,
+                                     registration_panels=2)]+rays[1:])
+        a,b = refined["primary_share"]["range"]
+        assert lo<=a<=b<=hi and b<.08
+        registration = refined["rows"][0]["registration"]
+        assert abs(registration["amplitude_remainder"]-sqrt(3)*.01/8)<1e-12
+        for shift in (-7000.,7000.):
+            pump = dict(rays[0],center_y_nm=300000.+shift)
+            pump.pop("qe")
+            watts = pump.pop("power_W")
+            field = diffract(**dict(plate,y_aperture=dict(plate["y_aperture"],
+                             center_nm=pump.pop("center_y_nm"))),**pump,run=run)
+            lower,upper = refined["rows"][0]["transmitted_W"]
+            assert lower<=watts*field["T"]<=upper
+        print("D510 interpolated registration",a,b,registration)
