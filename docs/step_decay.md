@@ -146,3 +146,37 @@ scales. At 1e−9 K even an exact lifetime reference fails this goal.
 独立参考和目标共享时钟，分别允许未知固定增益和暗偏。先用已知寿命
 区间限制共同钟倍率，再换算目标寿命。18 组合成情形均覆盖真值，6 组
 满足 ±5%。独立时钟不能这样转移。对数和区间端点未严格包围舍入。
+
+## Unknown initial state across gates / 连续跨门记忆
+
+For one receiver use `os_photonics.memory_fit.compatible` with zero-state
+lower_K and upper_K from memory_band, elapsed_s since activation, a
+lifetime interval tau_s, readings_K and errors_K, and intervals gain
+and initial_K. All gates share the same positive gain, unrestricted
+dark offset and nonnegative initial rise. For a fixed clock the
+detector state at time t adds initial_K times exp(−t/τ) to the
+zero-state response. The inputs are gate-end states, including gaps.
+
+Let g be gain and c the gain times initial rise. Each reading y±e
+allows dark between y−e−gU−c exp(−t/τmax) and
+y+e−gL−c exp(−t/τmin). Compare every lower bound with every upper
+bound, clipping the (g,c) trapezoid by linear inequalities. The clip
+uses rational arithmetic on decimal representations, with rounded
+exponentials and numerical response envelopes. True leaves a candidate
+cell. Different times may still require incompatible lifetimes in it.
+
+Run `python -I tests/memory_fit.py` with SciPy for 160 independent LP
+checks and `python -I benchmarks/memory_fit.py` with NumPy for the
+[continuous example](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8237968465).
+Split 0.25–100 ns into 256 geometric cells. Use order 32 and two
+interpolation panels per cell against synthetic order 40 data. The
+three original gate ends and nine ends including those three keep the
+true lifetime in all 16 comparisons. None meets ±5%. For 5 ns and
+1 pK error the nine-end hull is about 4.15–6.32 ns compared with
+3.28–11.08 ns. Retain individual cells for disconnected sets.
+
+两接收器分别允许固定未知增益、任意固定暗偏和初始温升，寿命共用。
+激活后不复位，以各门末经过的时间限制初态残留。消去暗偏后逐对裁剪
+增益和增益乘初温的联合范围。16 项均保留真寿命，均未达 ±5%。
+分片内放宽相关性可能留下额外候选，不能据此断言物理不可辨识。
+此处时钟及热参数固定，指数函数和前向包络未严格包围浮点舍入。
