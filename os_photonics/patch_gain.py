@@ -11,7 +11,9 @@ def _ratios(limits, ratios):
     links = []
     for row in ratios:
         i, j, pair = row["numerator"], row["denominator"], row["interval"]
-        if (i not in limits or j not in limits or i == j or not _vector(pair, 2)
+        exact = (isinstance(pair, (list, tuple)) and len(pair) == 2
+                 and all(isinstance(v, Q) for v in pair))
+        if (i not in limits or j not in limits or i == j or not (exact or _vector(pair, 2))
                 or not 0 < pair[0] <= pair[1]):
             raise ValueError("expected distinct gain groups and positive ordered ratio limits")
         links.extend([(i, j, Q(pair[1])), (j, i, 1/Q(pair[0]))])
