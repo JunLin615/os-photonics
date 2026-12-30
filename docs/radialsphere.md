@@ -3549,3 +3549,29 @@ allowed by the count data.
 拟合仅提议方向。单区未决，半径二分、折射率四分后原通道与可见数据
 排除 5/8。角偏移再四分后所有分区排除，最小超预算下界约 3.07e−7。
 均匀对照均未决。仅限固定求积的浮点比较，不能判定全部原始计数下无解。
+
+### A compatible drive change / 计数相容的入射比变化
+
+Run `python benchmarks/slit_visible_joint.py --drive` or use
+`--frozen` to replay the successful graded candidate without fitting.
+The [registered test](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228742500)
+changes only the incident ratios of commands −i, +1 and −1 among the
+previously fixed generating calibrations. Both −1 rows share the
+changed ratio. The +i target and all four visible drives are unchanged.
+Retain all variable sphere and gain parameters from the joint fit.
+
+At relative limits 4e−6 and 1e−5 the best graded trials still missed
+1e−4 with maxima 1.01916e−4 and 1.00501e−4 including margin.
+At 2e−5, all 84 readings passed with maximum 9.83878e−5. The largest
+distance to a monitor disk center was .623 radii. Both scales retained
+178/178 original and 2536/2536 additional means within their respective
+intervals. DOP853 and closed fields differed by less than 4e−15 on the
+frozen trial. All three uniform trials passed independent replay despite
+nonconvergence reports. This is a numerical witness under the stated
+mean intervals. It preserves the earlier fixed-calibration exclusion.
+The annular raw frames remain outside this comparison.
+
+仅放开三个命令的实际反向复比，同一命令共享。前两档渐变拟合仍失败，
+相对变化允许到 2e−5 时最大误差含余量 9.83878e−5。监测盘、计数
+均值区间均相容。均匀对照三次优化未报收敛，独立复算均通过。
+此见证使用不同标定，不推翻固定标定下的排除，仍不含环带原始帧。
