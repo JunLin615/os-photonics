@@ -664,3 +664,37 @@ This sensitivity example assigns no measured calibration accuracy.
 
 两路继续共用同一光阑。辅助谱线每环的入射与透射功率同乘一个有界
 系数。记录两端的系数与光阑以便独立核算。误差范围为合成假设。
+
+
+### Two sectors at one radius / 同一半径的两个扇区
+
+Run `python benchmarks/focused_sphere.py` and read Sector pilot and
+Sector contrast. Two incoherent sectors each carry half the original
+pump power. Local coating transmissions are 0.005 and 0.085 in that
+order. These are prescribed synthetic responses, for example from
+different local polarizations. An achromatic scalar intensity mask
+acts on both pump and pilot upstream of the coating.
+
+| Mask (low, high) | Integrated pilot | Leakage / original pump | Leakage / surviving pump |
+|---|---:|---:|---:|
+| (1, 0.7) | 85% | 3.225% | 3.794117647% |
+| (0.7, 1) | 85% | 4.425% | 5.205882353% |
+
+Both masks have identical radial averages. For mask weights l,h,
+divide (0.005 l + 0.085 h)/2 by (l+h)/2 to get the last column.
+Its two values straddle 4%. The radial bounds above assume constant
+attenuation around each ring. They cannot distinguish these masks.
+Do not encode two sectors as separate polar angles.
+
+A spatially resolved pilot monitors the surviving pre-coating power
+at the high and low positions. Under equal calibrated input, common
+positive gain and zero offsets, C=(high−low)/(high+low) and the last
+column is L=0.045+0.04 C. In a separate synthetic observation
+C=−0.15±0.02 gives L≤3.98%. Widening to ±0.03 gives [3.78%,4.02%],
+leaving the 4% decision open. Require nonzero total pilot signal.
+Independent gains, offsets, uncertain registration or chromatic
+attenuation need their own constraints.
+
+总参考读数只保留两扇区的平均值。以遮挡后、膜前幸存泵浦为分母时，
+两种遮挡使泄漏分居 4% 两侧。分位置参考只有在照明、增益、零点、
+方位配准和消色差假设成立时才可用于上述判定。
