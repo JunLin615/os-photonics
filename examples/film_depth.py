@@ -201,3 +201,29 @@ assert phase[0]<analytic<phase[1]<0
 assert phase_for(-1e-5)==[0.,0.]
 assert -2*pi*10*(reference_peak-sink)/633 < phase[0]
 print(json.dumps(dict(mean_rise_K=mean_rise,phase_rad=phase,analytic_rad=analytic)))
+
+# The thermal receiver starts at the coating exit. The cold plane at
+# 500 nm removes heat without reflecting the optical field in this model.
+from os_photonics.substrate_depth import slab
+from pathlib import Path
+from math import expm1
+sub_case = json.loads(Path(__file__).with_name("substrate_depth.json").read_text())
+errors = []
+for count in [4,8,16]:
+    window = slab(sub_case,width_m=1e-4,depth_nm=500,cells=count,
+                  heat_fraction=1.,conversion_source="synthetic complete local thermalization")
+    loss = window["optical"]
+    grid = window["grid"]
+    thermal = physics(dict(kind="thermal",grid=dict(grid,k_W_mK=1.,
+                           faces={"z+":{"temperature_K":300.}})))
+    rise = thermal["temperature_K"][0]-300
+    assert abs(sum(thermal["environment_W"])-window["mapped_heat_W"])<1e-10
+    assert abs(window["mapped_heat_W"]+loss["tail_W"]-loss["substrate_W"])<1e-16
+    alpha = loss["decay_per_nm"]*1e9
+    exact = loss["substrate_W"]*(5e-7+expm1(-alpha*5e-7)/alpha)/1e-8
+    midpoint = sum((5e-7-(i+.5)*5e-7/count)*p for i,p in enumerate(loss["bins_W"]))/1e-8
+    assert abs(rise-midpoint)<1e-9
+    errors.append(exact-rise)
+assert abs(exact-.0115557818224)<1e-11 and 0<errors[-1]<8.1e-6
+assert all(3.9<a/b<4.1 for a,b in zip(errors,errors[1:]))
+print("Substrate thermal window",window["mapped_heat_W"],loss["tail_W"],exact,errors)

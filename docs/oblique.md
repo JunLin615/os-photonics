@@ -459,3 +459,24 @@ No heat yield, lateral footprint, backend reflection or temperature
 is assumed. Do not assign the tail to the last finite cell. A real
 thermal handoff needs a lateral map, material-specific conversion
 and treatment of any uncovered volume.
+
+### Thermal window (synthetic)
+
+Install [OS Physics at c02eef5](https://github.com/JunLin615/os-physics/tree/c02eef56d1c519d8b876d8063dbd834e85165fa2)
+alongside this checkout. Run `python examples/film_depth.py`.
+`os_photonics.substrate_depth.slab` replaces the example edges with a
+uniform grid. Its origin is the lower x,y corner at the coating exit.
+The square in-plane patch carries all specified normal power uniformly.
+Only absorption inside the window times the specified heat fraction
+enters generation_W_m3. Keep coating_W and tail_W separate.
+
+The replay uses 100 µm sides, 500 nm depth, 1 W/(m K), full local
+conversion, insulated sides and entrance, and an ideal 300 K plane
+at the far end with no optical reflection or thermal feedback from
+deeper material. With area S, conductivity k and depth L, the insulated
+face rise is the integral of (L−z) times power per depth divided by kS,
+or substrate_W × [L−(1−exp(−αL))/α]/(kS). The expected 11.55578 mK
+rise and the discrete source first moment separately test the mapping
+and the heat solve. The finite grid conserves in-window heat but moves
+the centroid deeper, underestimating the rise by about 128, 32 and
+8 µK at 4, 8 and 16 cells.
