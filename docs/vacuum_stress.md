@@ -386,7 +386,7 @@ laboratory basis. For x incident and reverse i y, set counter=[0,1] and
 counter_jones=[[0,0],[1,0]]. Omitting counter_jones reuses jones.
 Regenerate any supplied dipoles with the full coherent drive.
 
-Run `python -I benchmarks/counter_stress.py` with NumPy and SciPy.
+Run `python benchmarks/counter_stress.py` with NumPy and SciPy.
 For each lab circular channel s = ±1 the reverse to forward ratio is
 i(U−isV) for a reverse state (U,V). Each gets half the forward irradiance.
 Add powers and forces, but weight each absorbed power by s/ω for torque.
