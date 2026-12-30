@@ -2,7 +2,7 @@
 import numpy as np
 from os_photonics.guided_cycle import example
 from os_photonics.guided_periodic import periodic
-from os_photonics.guided_time import time_cycle
+from os_photonics.guided_time import time_cycle, network_bound
 from guided_feedback import case
 
 
@@ -17,6 +17,9 @@ def study(power, amplitude, ratio):
         print(n, v["status"], v.get("residual_K"))
         if r["status"] != "computed" or v["status"] != "sampled":
             continue
+        closure = network_bound(**{k: spec[k] for k in spec if k not in ("steps", "tolerance_K")},
+                                subdivisions=n, support_cells=16*n, power_W=v["power_W"], radius_K=.01)
+        print("closure", closure)
         t = 300+np.fft.irfft(r["temperature_rise_K"], n=phases, axis=0, norm="forward")
         change = abs(t-v["temperature_K"]).max()
         ref = r["power_W"].sum(axis=1)[1:3]
