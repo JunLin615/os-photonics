@@ -3037,3 +3037,34 @@ feasible extrema. The other 12 LPs reported infeasibility.
 基本解。h=.0005 时 g=0、.001 皆有恢复原三矩且力反号的首材料
 见证，h=.001 时仅 g=0。第二材料始终同负。96 个极值中心与
 独立线性规划相容，另 12 个无解只限本族成分。
+
+### Free incident centers / 自由入射中心
+
+Call `os_photonics.line_free.witness(target, half_width, shape)` with
+exact raw moments 0..3 including unit mass. For X=(1−h)t+hU every
+center t in [−1,1] shares h in [0,1] and independent U with density
+1/2 (`uniform`) or 1−|u| (`triangle`) on [−1,1]. Use rational strings
+or fractions. The returned dictionary maps centers to positive masses.
+Check it with `line_free.broaden(centers, half_width, shape)`.
+None excludes even arbitrary probability measures over centers under
+these assumptions.
+
+For h<1 invert the triangular moment transform to obtain latent
+moments 1,m,v,w. If v=1 only endpoints can carry mass. Otherwise
+c=(m−w)/(1−v) must be interior as the mean weighted by 1−t².
+The interpolatory rule on −1,c,1 integrates cubics exactly because
+(1−t²)(t−c) has zero expectation. The two endpoint masses must
+be nonnegative by integrating (1±t)(t−c)². For h=1 check U directly.
+
+Run `python -I benchmarks/line_free.py`.
+[All 28 synthetic cases](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8236598789)
+agreed with an independent moment matrix check. For both shapes
+all tested h through .02 admit the original moments and all tested
+h from .05 fail, even with free centers. This does not bound force
+or exclude different widths across centers.
+
+用有理数输入质量及前三阶原始矩，对共享半宽 h 的均匀或三角成分，
+允许任意中心混合。逆变换后取 1−t² 加权均值为内节点，另加两端点。
+该求积对三次多项式精确，端点权重由非负多项式的期望决定。
+返回正权字典或无解 None。28 项与独立矩阵判定一致，两种形状均在
+所测 h≤.02 可行，所测 h≥.05 无解。未判力符号或各中心半宽不同的情形。
