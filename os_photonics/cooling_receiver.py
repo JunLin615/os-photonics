@@ -12,14 +12,18 @@ def _basis(boxes, n):
 
 
 def response(*, length_m, conductivity_W_mK, capacity_J_m3K,
-             sources_m, receivers_m, order, time_s):
+             sources_m, receivers_m, order, time_s, clock_radius=0.):
     """K/W per pre-switch power, one row per receiver, one column per source.
 
     Uniform boxes in [0,L]^3. Bath at z=0, all other faces insulated.
     Instantaneous sample at positive time after steady heating stops.
-    Tail bounds cover series truncation only.
+    Tail bounds cover series truncation only. For 0 < clock_radius < 1
+    also return the derivative for a fractional change in time and
+    a bound on the coefficient multiplying its square. Use clock_tail_K_W
+    instead of tail_K_W at perturbed times.
     """
-    if (not all(0 < v < np.inf for v in (length_m, conductivity_W_mK, capacity_J_m3K, time_s))
+    if (not 0 <= clock_radius < 1
+            or not all(0 < v < np.inf for v in (length_m, conductivity_W_mK, capacity_J_m3K, time_s))
             or type(order) is not int or order < 1):
         raise ValueError("invalid thermal cube, time or order")
     src = _intervals(sources_m, length_m)
@@ -33,14 +37,31 @@ def response(*, length_m, conductivity_W_mK, capacity_J_m3K,
     weights = np.where(n == 0, 1., 2.)
     kernel = (2*weights[:, None, None]*weights[None, :, None]*np.exp(-theta*sq))/sq
     fs = _basis(src, n)
-    result = np.empty((len(rec), len(src)))
-    for i, row in enumerate(zip(*_basis(rec, n))):
-        x, y, z = [u*v for u, v in zip(fs, row)]
-        result[i] = np.einsum("ijk,ai,aj,ak->a", kernel, x, y, z, optimize=True)/scale
-    # Shell max(i,j,k)=m has <=7m² terms for m>=1, each bounded by
-    # 8 exp(-theta pi² m²)/(pi² m²). Ratios decrease from shell order.
-    t = theta*np.pi**2
-    bound = (56/np.pi**2)*np.exp(-t*order**2)/(-np.expm1(-t*(2*order+1)))/scale
-    if not 0 < bound < np.inf or not np.isfinite(result).all():
-        raise ArithmeticError("unresolved response or tail")
-    return dict(response_K_W=result, tail_K_W=np.full_like(result, bound))
+
+    def integrate(coefficients, absolute=False):
+        result = np.empty((len(rec), len(src)))
+        for i, row in enumerate(zip(*_basis(rec, n))):
+            x, y, z = [abs(u*v) if absolute else u*v for u, v in zip(fs, row)]
+            result[i] = np.einsum("ijk,ai,aj,ak->a", coefficients, x, y, z, optimize=True)/scale
+        if not np.isfinite(result).all():
+            raise ArithmeticError("unresolved response")
+        return result
+
+    def tail(t):
+        # Shell max(i,j,k)=m has <=7m² terms for m>=1, each bounded by
+        # 8 exp(-t m²)/(pi² m²). Ratios decrease from shell order.
+        bound = (56/np.pi**2)*np.exp(-t*order**2)/(-np.expm1(-t*(2*order+1)))/scale
+        if not 0 < bound < np.inf:
+            raise ArithmeticError("unresolved thermal tail")
+        return np.full((len(rec), len(src)), bound)
+
+    out = dict(response_K_W=integrate(kernel), tail_K_W=tail(theta*np.pi**2))
+    if clock_radius:
+        u = theta*sq
+        # Half of maximum second derivative at earliest time. Avoid
+        # multiplying a potentially underflowed kernel by exp(+radius*u).
+        second = weights[:, None, None]*weights[None, :, None]*np.exp(-(1-clock_radius)*u)*u**2/sq
+        out.update(clock_slope_K_W=integrate(-u*kernel),
+                   clock_quadratic_K_W=integrate(second, True),
+                   clock_tail_K_W=tail((1-clock_radius)*theta*np.pi**2))
+    return out

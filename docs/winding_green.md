@@ -944,3 +944,40 @@ remain in force. The largest bracket width is below 9.44e−17 K.
 可排除超过该阈值的反号，不能确认正号。四项相邻预算复验与旧判据
 一致。保留原两项未决记录。结论仅适用于固定表和所列热源支撑，
 不包含构表舍入或真实测量误差。
+
+### Clock sensitivity / 时钟偏差
+
+Run `python examples/heat_clock.py < inscribed.jsonl` for registration
+8231907593. Keep the nominal synthetic reference readings and 1e−12 K
+budget. Allow the competing source a clock scale 1+δ. Compare one
+shared scale with three independent scales (one per delay).
+
+For `cooling_receiver.response` set clock_radius = r in (0,1).
+For |δ| ≤ r add δ times clock_slope_K_W to the nominal response.
+Bound the residual with δ² times clock_quadratic_K_W plus
+clock_tail_K_W. For each retained mode multiply its nominal term
+by −θQ for the slope. Bound the quadratic coefficient by half the
+absolute term at θ(1−r) times (θQ)². Use the earliest time for the
+omitted shells too. This is a truncation model without floating
+point guarantees. The script uses r=.001 for all remainder bounds.
+
+Fix the nominal separator weights y. For the clock slope matrix B
+bound |y B x| with two source_minimum lower bounds of opposite signs
+over the training and movement constraints. Charge the worst column
+roundoff when exporting the weighted row. For independent delays
+sum three separate bounds. Subtract this linear cost times the drift
+radius and a conservative sum of absolute weighted quadratic and tail
+bounds from the nominal rational gap. This keeps the original tails
+charged too. Positive gaps exclude all weak and reversed projections.
+
+| Drift radius | 1e−7 | 1e−6 | 1e−5 | 1e−4 | 1e−3 |
+|---|---|---|---|---|---|
+| Shared /8 | 8 | 8 | 8 | 7 | 1 |
+| Independent /8 | 8 | 8 | 8 | 7 | 1 |
+| Twelve-cell holdout, either /4 | 4 | 4 | 4 | 3 | 0 |
+
+共钟允许线性项抵消，但此处两组排除数量相同。40 阶直接核验各半宽
+两端点时，浮点结果超过余项的最大差约 3.03e−20 K，在另设的
+1e−18 K 比较容差内。固定表排除不包含该舍入误差。未能排除时仍
+未决，未证明存在反号。仅标称参考、固定权重，不含读出积分时间、
+未知触发零点和热源关断过渡。
