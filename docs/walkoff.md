@@ -895,3 +895,29 @@ for interior points. No rounding, process yield or other layers vary.
 保持同种材料总厚度，用每段弦和二阶余量筛查可能出现低透射的位置。
 0 和 30 nm 两端均高于 0.48，中间有低于该值的直接重算点。网格、材料和
 其他各层均固定。达到计算预算时保留未决区间和见证点。
+
+#### Incoherent lines on one specimen / 多谱线共用膜厚
+
+```python
+lines = [dict(source="synthetic equal power", wavelength_nm=w,
+              polarization="p", power_W=1e-6) for w in (450,800)]
+device = dict(transfer, angular_samples=32, waist_nm=450000, atol=1e-6)
+print(slit_floor(device,0,2,30,lines=lines,tolerance=.0015)["minimum_T"])
+```
+
+Supply 1–12 mutually incoherent components in incident watts. Each
+overrides the stack wavelength and polarization. All other conditions
+including angle, slit geometry and deposition transfer are shared.
+Normalize by total incident watts. Combine the chords and their absolute
+error allowances with the same positive weights **before** minimizing.
+The output is a fraction of the total incident optical power. It excludes
+detector gain and spectral sensitivity.
+
+If 450 nm experiences a 20 nm transfer and 800 nm sees no change, the
+mean is about 0.40685. Independent minimization can only give the same
+or less on that grid. A shared specimen on the stated grid stays above
+0.408. Check the witness with twice as many angular samples separately.
+The denser sample is a diagnostic at one thickness only.
+
+两条等功率谱线共用同一片膜，先加权再求最小值。按波长分别选择厚度会把同一个
+样品当成两个样品，可能导致错误的淘汰决定。这里的 0.408 仅为合成示例判据。
