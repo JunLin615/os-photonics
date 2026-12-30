@@ -430,6 +430,17 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit,shiftRange,sens
   const coarse=integrate(samples),fine=integrate(2*samples)
   let change=Math.max(...Object.keys(fine).filter(k=>k!=='slit_coherence'&&k!=='step_error'&&k!=='slit_T_per_nm'&&k!=='pair').map(k=>Array.isArray(fine[k])?
     Math.max(...fine[k].map((v,i)=>Math.abs(v-coarse[k][i]))):Math.abs(fine[k]-coarse[k])))
+  if(steps){
+    // Bound the difference between the two discrete slit integrals
+    // at every shared step fraction. Their chord errors can oppose.
+    const initial=Math.abs(fine.slit_T-coarse.slit_T)
+    fine.step_grid_gap=fine.step_error.map((e,j)=>{
+      const c=coarse.step_error[j]
+      const end=Math.abs(fine.slit_step_T[j]-coarse.slit_step_T[j])
+      const gap=Math.max(initial,end)+c+e
+      return c===null||e===null||!Number.isFinite(gap)?null:gap
+    })
+  }
   if(scan)change=Math.max(change,...fine.slit_coherence.samples.map((v,i)=>Math.abs(v-coarse.slit_coherence.samples[i])))
   if(sensitivity){
     fine.sensitivity_change_per_nm=Math.max(...fine.slit_T_per_nm.map((v,i)=>Math.abs(v-coarse.slit_T_per_nm[i])))

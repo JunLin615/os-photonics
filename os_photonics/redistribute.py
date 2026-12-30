@@ -108,7 +108,7 @@ def rank_segments(baseline, endpoints, errors):
                 segment_upper=bounds, possible=possible)
 
 
-def slit_floor(device, donor, recipient, amount_nm, *, lines=None, tolerance=1e-3, max_segments=32):
+def slit_floor(device, donor, recipient, amount_nm, *, lines=None, grid_tolerance=None, tolerance=1e-3, max_segments=32):
     """Enclose minimum fine-grid slit T while transferring a single material."""
     from . import session
     stack = device["stack"]
@@ -129,6 +129,8 @@ def slit_floor(device, donor, recipient, amount_nm, *, lines=None, tolerance=1e-
             if not all(lo<=layer["thickness_nm"]+v<=hi for v in (0,change)):
                 raise ValueError("transfer leaves fabrication limits")
 
+    if grid_tolerance is not None and not (isfinite(grid_tolerance) and grid_tolerance>0):
+        raise ValueError("expected a positive angular grid tolerance")
     channels = [stack]
     weights = [1.]
     if lines is not None:
@@ -162,8 +164,10 @@ def slit_floor(device, donor, recipient, amount_nm, *, lines=None, tolerance=1e-
             right = sum(w*s["slit_step_T"][0] for w,s in zip(weights,samples))
             errors = [s["step_error"][0] for s in samples]
             error = None if None in errors else sum(w*e for w,e in zip(weights,errors))
+            gaps = [s["step_grid_gap"][0] for s in samples]
+            gap = None if None in gaps else sum(w*g for w,g in zip(weights,gaps))
             upper = rank_segments(-left,[-right],[error])["upper"]
-            return dict(range_nm=[l,r],endpoint_T=[left,right],step_error=error,
+            return dict(range_nm=[l,r],endpoint_T=[left,right],step_error=error,grid_gap=gap,
                         lower_T=None if upper is None else -upper,
                         change=max(s["change"] for s in samples),
                         status="sampled" if all(s["status"]=="sampled" for s in samples) else "unresolved")
@@ -181,6 +185,14 @@ def slit_floor(device, donor, recipient, amount_nm, *, lines=None, tolerance=1e-
             worst = min(leaves,key=priority)
             floor = worst["lower_T"]
             resolved = floor is not None and best-floor<=tolerance
+            gaps = [leaf["grid_gap"] for leaf in leaves]
+            grid_gap = None if None in gaps else max(gaps)
+            if grid_tolerance is not None and (grid_gap is None or grid_gap>grid_tolerance):
+                resolved = False
+                def grid_priority(v):
+                    l,r = v["range_nm"]
+                    return (1,r-l) if v["grid_gap"] is None else (0,v["grid_gap"])
+                worst = max(leaves,key=grid_priority)
             if resolved or len(leaves)>=max_segments:
                 break
             l,r = worst["range_nm"]
@@ -192,6 +204,7 @@ def slit_floor(device, donor, recipient, amount_nm, *, lines=None, tolerance=1e-
     sampled = all(v["status"]=="sampled" for v in leaves)
     return dict(status="bounded_grid" if resolved and sampled else "unresolved",
                 minimum_T=[floor,best],witness_nm=where,
+                grid_tolerance=grid_tolerance,grid_gap=grid_gap,
                 segments=sorted(leaves,key=lambda v:v["range_nm"]),
                 device=device,donor=donor,recipient=recipient,amount_nm=amount_nm,
                 lines=lines,tolerance=tolerance,max_segments=max_segments)

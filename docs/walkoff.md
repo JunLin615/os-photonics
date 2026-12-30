@@ -954,3 +954,32 @@ deposition errors, multiple simultaneous transfers or other conditions.
 以最不利的单层减薄为起点，把同量材料分别转到同材质且满足厚度限制的其他层。
 只固定一个供料层，保持材料总量和膜层顺序，另对两个极端接收层直接重算。
 输出中的功率单位是 W，正代价表示泵浦泄漏超出信号功率的十分之一。
+
+In [the synthetic fixed run](https://github.com/JunLin615/os-photonics/actions/runs/52645903664),
+at 46° and 581.375 nm, moving 0.25 nm from layer 20 to layer 22 left
+the cost negative at −0.18820 nW. Moving it to layer 30 instead made
+the cost +0.01171 nW. Indices start at zero. The isolated decrement
+gave +0.13413 nW. Recheck other scenarios separately.
+
+
+#### Angular comparison along the path / 全路径角谱对照
+
+The walkoff result angular.step_grid_gap bounds the absolute difference
+in slit transmission between angular_samples and twice that value.
+For each segment take the larger absolute endpoint discrepancy and add
+the two interpolation allowances. This covers the entire segment by
+convexity of absolute value on its chord. Return null if either allowance
+is unavailable. It does not control angular truncation outside the grid
+or a common error shared by both discretizations.
+
+Use `slit_floor(transfer,0,2,30,tolerance=.0001,grid_tolerance=.001)`
+to require both a narrow minimum on the fine grid and agreement between
+grids along the full transfer. The weighted sum of component bounds
+covers an incoherent mixture. Refine the largest grid discrepancies
+first. Report grid_gap even when no grid tolerance was requested.
+This example needs refinement outside the region near the minimum.
+The same max_segments budget covers both goals.
+
+两档角谱网格的端点差很小，不能直接外推到整个厚度区间。加上两档各自的弦
+插值余量，取各段上界的最大值。指定 grid_tolerance 后，须同时满足最小值
+范围和两档网格差要求。共同的角谱截断误差仍可能存在。

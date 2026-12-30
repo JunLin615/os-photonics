@@ -385,3 +385,18 @@ near(slitNormal.transmission.slit.passed/slitNormal.transmission.total,.68268949
   q.stack.layers[1].n=1.55
   near(run(q).angular.slit_step_T[0],revised.slit_step_T[0],1e-13)
 }
+
+{
+  const q={"task":"walkoff","source":"synthetic","stack":{"wavelength_nm":532,"polarization":"p","angle_deg":45,"substrate_n":1.5,"substrate_thickness_nm":1000000,"coherence":1,"layers":[{"n":[2,0.03],"thickness_nm":80},{"n":1.45,"thickness_nm":93},{"n":[2,0.03],"thickness_nm":50}]},"waist_nm":300000,"slit_nm":[420000,750000],"angular_samples":64,"slit_layer_steps":[{"layer":0,"delta_nm":2,"partner":{"layer":2,"delta_nm":-2}},{"layer":0,"delta_nm":2},{"layer":2,"delta_nm":-2}]}
+  q.slit_layer_steps=[{layer:0,delta_nm:-3.75,partner:{layer:2,delta_nm:3.75}}]
+  const gap=run(q).angular.step_grid_gap[0]
+  check(gap!==null&&gap<.001)
+  for(const f of [0,.25,.72,1]){
+    const layers=q.stack.layers.map((l,i)=>({...l,thickness_nm:l.thickness_nm+3.75*(i-1)*f}))
+    const power=angular_samples=>run({...q,angular_samples,slit_layer_steps:undefined,
+          stack:{...q.stack,layers}}).angular.slit_T
+    check(Math.abs(power(64)-power(32))<=gap)
+  }
+  q.slit_layer_steps=[{layer:0,delta_nm:-60,partner:{layer:2,delta_nm:60}}]
+  check(run(q).angular.step_grid_gap[0]===null)
+}
