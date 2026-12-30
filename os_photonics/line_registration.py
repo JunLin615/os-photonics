@@ -56,12 +56,17 @@ def standards(*, cosine, sine, remainder_N, transition, radius_rad, panels,
             or knots != sorted(set(knots)) or min(e, b) < 0):
         raise ValueError("expected ordered anchors covering [-1,1] and nonnegative errors")
     nodes, slopes, rem = _slopes(cosine, sine, remainder_N, transition, radius_rad, panels)
-    apparent = sorted(set(knots).union(nodes))
+    heights = [_segment(nodes, slopes, u, v, e, b) for u, v in zip(knots, knots[1:])]
+    gap = max(heights)
     worst = max(e+b*(v-u)**2/8 for u, v in zip(knots, knots[1:]))
+    return dict(max_shift=worst, global_N=(arb(str(worst))*max(slopes)+rem).upper(),
+                local_N=(gap+rem).upper())
+
+
+def _segment(nodes, slopes, u, v, e, b):
+    apparent = [u, *nodes[bisect_right(nodes, u):bisect_left(nodes, v)], v]
     gap = arb(0)
     for lo, hi in zip(apparent, apparent[1:]):
-        j = bisect_right(knots, lo)
-        u, v = knots[j-1], knots[j]
         # Interpolation residual peaks nearest the anchor midpoint.
         t = min(hi, max(lo, (u+v)/2))
         d = e+b*(v-t)*(t-u)/2
@@ -69,5 +74,34 @@ def standards(*, cosine, sine, remainder_N, transition, radius_rad, panels,
         left = max(0, bisect_right(nodes, lo-d)-1)
         right = min(len(slopes), bisect_left(nodes, hi+d))
         gap = max(gap, (arb(str(d))*max(slopes[left:right])).upper())
-    return dict(max_shift=worst, global_N=(arb(str(worst))*max(slopes)+rem).upper(),
-                local_N=(gap+rem).upper())
+    return gap
+
+
+def placement(*, cosine, sine, remainder_N, transition, radius_rad, panels,
+              candidates, error, curvature, floor_N):
+    """Find the fewest candidate standards passing the local sufficient test.
+
+    Supply ordered positions including both endpoints and the settings of
+    standards(). Returned edges are pairs of zero-based candidate indices
+    whose entire intervening apparent interval passes on its own.
+    """
+    knots = list(map(F, candidates))
+    e, b = map(F, (error, curvature))
+    floor = _real(floor_N)
+    if (not knots or knots[0] != -1 or knots[-1] != 1 or not floor >= 0
+            or knots != sorted(set(knots)) or min(e, b) < 0):
+        raise ValueError("invalid candidate list, floor or calibration")
+    nodes, slopes, rem = _slopes(cosine, sine, remainder_N, transition, radius_rad, panels)
+    best = {0: [0]}
+    edges = []
+    for j, v in enumerate(knots):
+        for i, u in enumerate(knots[:j]):
+            gap = (_segment(nodes, slopes, u, v, e, b)+rem).upper()
+            if gap <= floor:
+                edges.append((i, j))
+                if i in best and (j not in best or len(best[i])+1 < len(best[j])):
+                    best[j] = best[i]+[j]
+    path = best.get(len(knots)-1)
+    if path is None:
+        return dict(status="unresolved", edges=edges)
+    return dict(status="sufficient", indices=path, anchors=[str(knots[i]) for i in path], edges=edges)

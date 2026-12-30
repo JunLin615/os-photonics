@@ -3679,3 +3679,36 @@ or for B≥10⁻⁵. Unresolved outcomes need not be physical failures.
 256 和 1024 格分类一致，36 项中全域方法 5 项、局部方法 9 项排除
 严格反号。仅两端点时局部法 1/12，增加中心点后 4/12，再增 ±.01
 两点仍为 4/12。e=10⁻⁷ 或 B≥10⁻⁵ 时三种布局均未决。
+
+### Choosing calibration positions / 选择标准位置
+
+Call `line_registration.placement` with the settings of standards,
+replacing anchors with the ordered candidates and supplying the
+decimal string floor_N. Both endpoints are mandatory. A pair of
+candidate indices (i,j) is an edge when the intervening segment alone
+passes the local bound using only these two anchors. Connecting such
+edges from first to last covers every apparent coordinate. The shortest
+path gives the fewest standards passing this sufficient test on the
+candidate list. The returned zero-based indices include both endpoints.
+Unresolved means that even this discrete search found no certificate.
+The number of tested edges grows quadratically with candidate count.
+
+用候选位置替代指定布局，另输入力阈值。若仅用两个候选标准即能
+覆盖它们之间的区间，连接该有向边。从首点到末点的最短路径给出
+此充分条件及候选集下所需的最少标准数。返回从零开始的编号，包含
+两端点。未决只表明未找到充分布局，不能推断实际所需标准数量。
+
+Run `python -I benchmarks/line_placement.py`. For the
+[quarter-step candidate grid](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8238468951)
+the shortest paths agreed with enumerating 128 subsets of the computed
+edges in every case. The 256-panel check found a sufficient layout
+in 6/12 conditions and the 1024-panel check in 7/12. For B=10⁻⁵
+and e=5×10⁻⁸, both found five anchors sufficient, including the
+coarse solution at −1,−.25,0,.25,1. The earlier layout with ±.01
+was unresolved. At B=10⁻⁴ and e=10⁻⁸, only the fine check passed,
+requiring all nine candidates under this test.
+
+标准候选间距 .25，对计算所得边枚举 128 个子集，最少点数均与
+最短路一致。256 格下 6/12 组条件有充分布局，1024 格下为 7/12。
+B=10⁻⁵、e=5×10⁻⁸ 时五点即可，粗格选 −1、−.25、0、.25、1，
+原 ±.01 布局未决。B=10⁻⁴、e=10⁻⁸ 时只有细格用全九点过线。
