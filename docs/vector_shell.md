@@ -1300,3 +1300,37 @@ can occur in two wavelength tests.
 均 0/24，加消半径导数为 4/24、9/24。两种间距优化也均为 4/24、
 9/24。未找到正间距计入未通过，不代表这些不确定输入可由实物实现。
 未证明连续半径覆盖。
+
+### Continuous radius, fixed receiver
+
+Use one thread with python-flint (tested on 0.9.0). In
+`os_photonics.radius_field`, `prepare` takes decimal strings or integers
+for the physical inputs as in `radial_enclosure`, with interval half-width
+h and disk radius d in nm. Reuse the resulting model in `project` with
+direction cosines and pairs of binary64 complex weights. Pass any receiver
+conjugation in the weights. The sum is w₁ S₁ + w₂ S₂ at each node.
+
+Continue only the finite multipoles into the complex radius disk, checking
+the matching denominators on a containing box. At N Chebyshev roots,
+project before bounding variation by the sum of nonconstant coefficient
+magnitudes. The contour interpolation remainder is at most
+
+    sup_disk |projection| × d/(d-h) × (h/(d-h))^N / 2^(N-1).
+
+This follows from the ratio of the monic nodal polynomial on the real
+interval to its modulus on the circle. Add the real-radius multipole
+tail times the sum of absolute weights. The output includes a direct
+interval comparison. Unresolved matching or tail tests raise an error.
+
+Run `python -I tests/radius_field.py` and, with NumPy and SciPy,
+`python benchmarks/radius_field.py`. For R = 142.08 ± 0.02 nm and
+d = 0.25 nm, both (order,N) = (8,8) and (10,10) covered all 216 ODE
+checks each. With order 10 the direct disk radii spanned 5.74e−8 to
+2.52e−7 √W and projected interpolation gave 7.87e−15 to 4.38e−10 √W.
+Receiver construction and counting estimates use floating point.
+
+连续半径包络仅适用于指定的 24 点角度模型。先投影再估计半径变化，
+复半径延拓只用于有限阶，余项另按实半径上界计算。两档阶数在
+100、1000 秒各有 4/24、9/24 的合成条件达到 5% 风险上界。
+这些结果未覆盖连续角积分、接收器制造与标定误差的全部来源，
+也未验证体素空间收敛或实测可辨性。

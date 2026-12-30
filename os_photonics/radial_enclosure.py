@@ -49,7 +49,7 @@ def _step(y, v, t, h, n, slope, x, l, electric, degree):
         raise ArithmeticError("Taylor disk reaches a singularity")
     emax = (abs(n)+size*abs(slope))**2
     pmin, pmax = (lower**2, emax) if electric else (arb(1), arb(1))
-    M = h*_max((l+1)*pmax, (l/(t-size)**2+x*x*emax/(l+1))/pmin)
+    M = h*_max((l+1)*pmax, (l/(t-size)**2+abs(x)**2*emax/(l+1))/pmin)
     remainder = _max(abs(y), abs(v))*(4*M).exp()/(3*4**degree)
     error = arb(0, remainder)
     eps = [n*n, 2*n*slope*h, (slope*h)**2]
