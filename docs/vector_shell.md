@@ -810,3 +810,37 @@ angle_deg，后者相对表内参考方向。超出列举扰动范围会返回 u
 其他角度可计算但未必验证。表内复角模与通量多项式保留偏振和角动量
 干涉。三种合成剖面、三个方向和三个扰动共 27 例通过，净功率并非
 独立的局部热源。保存表和对应提交以便复算。
+
+## Varying gain across frames / 逐帧增益变化
+
+With shared calibration pass gain_slopes to port_counts.infer. For each
+signal, multiply the nominal fraction by (1+c η) before adding the
+baseline drift and independent error. Supply one signed slope c per
+signal with |c|<1. Both calibration frames use zero slopes. The input
+state stays fixed. The unknown η lies in [−1,1].
+
+The positive integer segments partitions that domain equally. Inside
+each segment, relax the multiplier independently for every row. For
+nonnegative nominal fractions this means using the lower and upper
+gain endpoints in the appropriate count inequalities. A conservative
+additional allowance covers nominal forms that can become negative.
+Active segment indices start at zero. One segment permits independent
+variation over the entire interval. The optical state is common to
+all rows even in this relaxation. The status outer_bound means an
+enclosure only. Endpoint states and surviving segments need not realize
+one true η. Calibration witnesses are disabled for this path. steps
+controls objective bisection (default 48) and the endpoint gap concerns
+only the relaxed problem.
+
+Run `python benchmarks/port_gain.py` for
+[synthetic gain changes](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226432862).
+The true slope replay and all three relaxations covered 24/24 direct
+heat readings within 1 nW. Peak widths for 1, 4 and 16 segments were
+0.457, 0.418 and 0.385 nW rounded up with 24 bisections. Ignoring gain
+changes left 14/24 cases incompatible. Each six-count design retains
+its own 95% simultaneous intervals.
+
+gain_slopes 令每行标称信号乘 1+cη，再加基线漂移与独立误差。将共同
+未知参数等分后，在每段内放松成逐行独立乘数。outer_bound 仅为外包，
+剩余段和端点光态都不能证明存在真正共同增益。1、4、16 段均覆盖
+24/24 且达到宽度要求，忽略增益变化则 14/24 不相容。

@@ -58,3 +58,24 @@ for shared, drift in ((True, [-.2, .2]), (False, None)):
                 assert abs(mean-c["dark"]-c["gain"]*signal) < 1e-8
                 a, b = fit["mean_intervals"][2+i+k]
                 assert a <= mean <= b
+
+# An uncertain multiplier on one nonnegative row has exact endpoints.
+# For two equal rows and the same slope, independent factors fit the
+# mismatch but no common factor does.
+base = infer(**case)
+tilt = infer(**case, gain_slopes=[.1])
+assert tilt["status"] == "outer_bound"
+for estimated, nominal, factor in zip(tilt["interval"], base["interval"], (1.1, .9)):
+    assert abs(estimated-nominal/factor) < 1e-12
+assert infer(**paired, gain_slopes=[.3, .3])["status"] == "outer_bound"
+assert infer(**paired, gain_slopes=[.3, .3], segments=8)["status"] == "incompatible"
+opposite = infer(**paired, gain_slopes=[-.3, .3], segments=8)
+assert 0.5 > opposite["interval"][0] and 0.5 < opposite["interval"][1]
+assert 6 in opposite["active"]
+for args in (dict(gain_slopes=[1.]), dict(gain_slopes=[.1], witness=True),
+             dict(steps=0), dict(segments=2)):
+    try:
+        infer(**case, **args)
+    except ValueError:
+        continue
+    raise AssertionError(args)

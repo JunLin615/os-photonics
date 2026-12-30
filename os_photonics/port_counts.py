@@ -9,16 +9,18 @@ from .count_limits import _mean_interval
 from .port_state import _form, _number, _optimize, _observation_cuts
 
 
-def _group(intervals, forms, cuts, drift=None):
+def _group(intervals, forms, cuts, drift=None, lower_forms=None):
     # t = 1/gain, z = dark/gain. Intersect all lower and upper bounds
     # on z first. The remaining affine functions bound t from either side.
     lows, highs = [], []
     if drift is not None:
         forms = [(a, (*u, c), e) for (a, u, e), c in zip(forms, drift)]
+        if lower_forms is not None:
+            lower_forms = [(a, (*u, c), e) for (a, u, e), c in zip(lower_forms, drift)]
     zero = (Fraction(0),)*len(forms[0][1])
     direct = []
     for (left, _), (a, u, e) in zip(intervals, forms):
-        for (_, right), (b, v, f) in zip(intervals, forms):
+        for (_, right), (b, v, f) in zip(intervals, lower_forms or forms):
             h = left-right
             slope = _add(u, v, -1)
             offset = a-b+e+f
@@ -95,9 +97,37 @@ def _group(intervals, forms, cuts, drift=None):
     return separate if drift is None else correlated
 
 
+def _gain_box(forms, slopes, lo, hi):
+    """Enclose each signal independently inside a common gain interval."""
+    lower, upper = [], []
+    for (a, u, error), c in zip(forms, slopes):
+        left, right = sorted([1+c*lo, 1+c*hi])
+        # For p=a+u.q >= 0 the extreme factors apply directly. Cover
+        # negative predictions too, including roundoff in rank-one rows.
+        # ||u||-a = (u.u-a²)/(||u||+a) when the denominator is positive.
+        negative = (max(0, (_dot(u, u)-a*a)/a) if a > 0 else sum(map(abs, u))-a)
+        allowance = error+(right-left)*negative
+        for target, factor in ((lower, left), (upper, right)):
+            target.append((factor*a, tuple(factor*v for v in u), allowance))
+    return lower, upper
+
+
+def _feasibility(tests, cuts):
+    def feasible(extra):
+        while True:
+            state = _nearest(extra+cuts)
+            if state is None:
+                return None
+            violations = [test(state) for test in tests]
+            if not any(violations):
+                return state
+            cuts.extend(cut for cut in violations if cut is not None)
+    return feasible
+
+
 def infer(*, source, kind, dark, full, signals, objective, alpha, stationary,
           equal_duration, linear_poisson, unsaturated, shared=True, drift=None,
-          observations=(), witness=False):
+          observations=(), witness=False, gain_slopes=None, segments=1, steps=48):
     """All counts in one fixed design with dark and unit-power exposures.
 
     shared=False relaxes the gain and dark separately per signal while
@@ -108,6 +138,14 @@ def infer(*, source, kind, dark, full, signals, objective, alpha, stationary,
     Additional observations use port_state.bounds intervals on that same
     optical state. Their uncertainty must be supplied independently.
     """
+    if type(steps) is not int or steps < 1 or type(segments) is not int or segments < 1:
+        raise ValueError("positive integer bisection and partition counts required")
+    if gain_slopes is None and segments != 1:
+        raise ValueError("segments require gain_slopes")
+    if gain_slopes is not None:
+        if (not shared or witness or not isinstance(gain_slopes, list)
+                or len(gain_slopes) != len(signals) or any(abs(_number(c)) >= 1 for c in gain_slopes)):
+            raise ValueError("use common calibration, no witness, and one gain slope below unity per signal")
     if type(witness) is not bool:
         raise ValueError("witness must be boolean")
     flags = (stationary, equal_duration, linear_poisson, unsaturated)
@@ -134,19 +172,35 @@ def infer(*, source, kind, dark, full, signals, objective, alpha, stationary,
     intervals = [tuple(map(Fraction, row)) for row in means]
     forms = [(Fraction(i), _ZERO, Fraction(0)) for i in (0, 1)]+[_form(row) for row in signals]
     cuts = _observation_cuts(observations)
+    if gain_slopes is not None:
+        slopes = [Fraction(0)]*2+list(map(_number, gain_slopes))
+        active, checks = [], []
+        for i in range(segments):
+            lo = Fraction(2*i, segments)-1
+            hi = Fraction(2*(i+1), segments)-1
+            lower, upper = _gain_box(forms, slopes, lo, hi)
+            planes = cuts.copy()
+            check = _feasibility([_group(intervals, upper, planes, drift, lower)], planes)
+            if check([]) is not None:
+                checks.append(check)
+                active.append(i)
+
+        def union(extra):
+            for check in checks:
+                state = check(extra)
+                if state is not None:
+                    return state
+            return None
+
+        out = _optimize(union, objective, steps)
+        if out["status"] == "bounded":
+            out["status"] = "outer_bound"
+        return dict(report, **out, segments=segments, active=active, gain_slopes=gain_slopes)
     groups = [range(len(counts))] if shared else [(0, 1, i) for i in range(2, len(counts))]
     tests = [_group([intervals[i] for i in group], [forms[i] for i in group], cuts, drift)
              for group in groups]
 
-    def feasible(extra):
-        while True:
-            state = _nearest(extra+cuts)
-            if state is None:
-                return None
-            violations = [test(state) for test in tests]
-            if not any(violations):
-                return state
-            cuts.extend(cut for cut in violations if cut is not None)
+    feasible = _feasibility(tests, cuts)
 
     def calibrations(state):
         result = []
@@ -155,7 +209,7 @@ def infer(*, source, kind, dark, full, signals, objective, alpha, stationary,
                 raise ArithmeticError("lost feasible endpoint")
         return result
 
-    return dict(report, **_optimize(feasible, objective, 48, calibrations if witness else None))
+    return dict(report, **_optimize(feasible, objective, steps, calibrations if witness else None))
 
 
 if __name__ == "__main__":
