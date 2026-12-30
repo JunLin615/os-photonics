@@ -15,7 +15,7 @@ def example():
     return dict(source=case["source"], settings=settings, split=1)
 
 
-def assess(*, source, settings, split, radius_ppm=None, rounding=None, phase=False):
+def assess(*, source, settings, split, radius_ppm=None, rounding=None, phase=False, index_micro=None):
     """No exit claim unless one history has been independently rechecked."""
     if not isinstance(source, str) or not source.strip() or not isinstance(settings, dict):
         raise ValueError("provide provenance and gate settings")
@@ -29,6 +29,10 @@ def assess(*, source, settings, split, radius_ppm=None, rounding=None, phase=Fal
                   physical_front_peak_K=None, limit_s=None)
     if type(phase) is not bool or (phase and radius_ppm is None):
         raise ValueError("optical phase correction requires an explicit thermal radius")
+    if index_micro is not None:
+        if not phase:
+            raise ValueError("index radii require optical phase correction")
+        report["input"]["index_micro"] = index_micro
     if phase:
         report["input"]["phase"] = True
     if radius_ppm is not None:
@@ -62,7 +66,8 @@ def assess(*, source, settings, split, radius_ppm=None, rounding=None, phase=Fal
             result = shutter(**settings)
         else:
             from .guided_layer_band import layer_shutter
-            result = layer_shutter(radius_ppm=radius_ppm, phase=phase, **settings)
+            result = layer_shutter(radius_ppm=radius_ppm, phase=phase,
+                                   index_micro=index_micro, **settings)
     except ModuleNotFoundError as exc:
         if exc.name not in ("numpy", "scipy", "flint"):
             raise

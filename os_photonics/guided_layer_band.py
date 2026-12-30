@@ -6,7 +6,8 @@ from .guided_scale_band import _settings
 from .guided_scale_chord import _point
 
 
-def layer_band(max_ratio, *, radius_ppm, drift_mW=5, segments=256, steps=96, preheat=1, phase=False):
+def layer_band(max_ratio, *, radius_ppm, drift_mW=5, segments=256, steps=96, preheat=1, phase=False,
+               index_micro=None):
     """Exclude 300–320 K confinement conditional on an advance from the trough."""
     from flint import arb
     delta, floor = _settings(max_ratio, radius_ppm, False, drift_mW, segments, steps)
@@ -23,10 +24,10 @@ def layer_band(max_ratio, *, radius_ppm, drift_mW=5, segments=256, steps=96, pre
     end = (arb.pi()/4).cos()
     cosines = [(arb.pi()*(2*j*arc/steps-1)).cos().min(end) for j in range(steps)]
     powers = [floor]*preheat+[_drifting(c, delta, "box") for c in cosines]
-    return _series(report, powers, dt, segments, radius_ppm, preheat, period/preheat, phase)
+    return _series(report, powers, dt, segments, radius_ppm, preheat, period/preheat, phase, index_micro)
 
 
-def layer_shutter(*, segments, bits, radius_ppm, phase=False, **settings):
+def layer_shutter(*, segments, bits, radius_ppm, phase=False, index_micro=None, **settings):
     """Conditional exit time for finite gate readings, with no phase assumption."""
     from flint import arb, ctx
     from .guided_gate_floor import gate_bounds
@@ -40,14 +41,20 @@ def layer_shutter(*, segments, bits, radius_ppm, phase=False, **settings):
     with ctx.workprec(bits):
         powers = list(map(arb, report["suffix_W"]))
         dt = arb(settings["step_s"])
-        return _series(report, powers, dt, segments, radius_ppm, 0, dt, phase)
+        return _series(report, powers, dt, segments, radius_ppm, 0, dt, phase, index_micro)
 
 
-def _series(report, powers, dt, segments, radius_ppm, preheat, warm_dt, phase):
+def _series(report, powers, dt, segments, radius_ppm, preheat, warm_dt, phase, index_micro):
     """Each supplied floor persists through all later steps."""
     from flint import arb, ctx
     if type(phase) is not bool:
         raise ValueError("phase must be boolean")
+    if index_micro is not None:
+        if not phase:
+            raise ValueError("index radii require optical phase correction")
+        from .guided_optical_phase import index_box
+        index_box(index_micro)
+        report["index_micro"] = list(index_micro)
     if phase:
         report["optical"] = "first complex correction plus positive residual bound"
     steps = len(powers)-preheat
@@ -80,7 +87,11 @@ def _series(report, powers, dt, segments, radius_ppm, preheat, warm_dt, phase):
     for i, power in enumerate(powers, 1):
         ramp_steps = max(i-preheat, 0)
         prior_steps = min(i, preheat)
-        source = _lower(rises[0], segments, refine=True, coupled=True, local=rises, phase=phase)
+        try:
+            source = _lower(rises[0], segments, refine=True, coupled=True, local=rises,
+                            phase=phase, index_micro=index_micro)
+        except ArithmeticError as exc:
+            return dict(report, reason=str(exc))
         current = [a.max((power*b/segments).lower()).lower() for a, b in zip(previous, source)]
         if not all(a >= b for a, b in zip(current, previous)):
             raise ArithmeticError("uncertain increment")

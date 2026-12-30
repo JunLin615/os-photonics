@@ -6803,3 +6803,27 @@ stayed above the floor. These checks use floating-point samples.
 先合并再平方的积分下界仅 .127669，分开后 .130312，零误差为
 .130569。48 组共 207360 次独立浮点采样对照均未穿过下界。
 这些半宽为假定，不代表材料测试。
+
+### Joint thermal and optical errors / 联合热光误差
+
+[Protocol 13R](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8235996574).
+Use top-level `"phase":true`, `"radius_ppm":5000` and
+`"index_micro":[1000,100]` in guided_trace_report. The first index
+radius is for the real part, the second for extinction. Both are
+absolute millionths, distinct from the five relative thermal factors.
+The same keywords work in layer_band. Failure to establish the optical
+inverse leaves the comparison unresolved. Run
+`python -I tests/guided_index_trace.py` and pipe 13P output into
+`python -I examples/guided_index_trace.py`.
+
+Without additional shutter rounding the .04 F0 six-gate test excludes
+confinement at all six optical radii. Adding 1000 ns and 1000 µW leaves
+only [0,0] and [100,100] excluded. In particular [1000,100] remains
+unresolved at a comparison of 19.91700 K. The four held repeats agree
+in status at 160 bits. No inferred material or acquisition tolerances.
+
+在门报告顶层指定 phase 为真、radius_ppm 为 5000，并以 index_micro
+给出实部和消光系数的绝对百万分数半宽。光学逆界未建立时保持
+未决。.04 F0 六门未增加舍入时六种光学半宽均排除温区保持，增加
+1000 ns 与 1000 µW 后仅 [0,0]、[100,100] 排除。[1000,100] 比较
+19.91700 K，仍未决。160 位留出复核四项一致。均为合成假设。
