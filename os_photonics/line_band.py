@@ -151,3 +151,24 @@ def hermite(*, coefficients_N, remainder_N, mean_limit, rms_limit, bits=224):
         lo = lower[0] if lower[0] > lower[1] else lower[1]
         hi = upper[0] if upper[0] < upper[1] else upper[1]
         return dict(status="bounded", force_N=lo.union(hi), witnesses=witnesses)
+
+
+def phase_cost(*, coefficients_N, remainder_N, max_offset_rad, error_rad, rms_limit=1,
+               bits=224):
+    """Absolute force error for extra phase changes around the nominal law.
+
+    The uniform bound max_offset_rad is relative to i. rms_limit bounds
+    sqrt(E[t²]) on t in [-1,1]. No regularity of the extra phase is needed.
+    """
+    if (type(bits) is not int or not 96 <= bits <= 512 or len(coefficients_N) < 2
+            or not all(isinstance(c, arb) and c.is_finite() for c in coefficients_N)
+            or not isinstance(remainder_N, arb) or not remainder_N.is_finite()
+            or not remainder_N >= 0):
+        raise ValueError("expected finite linear or higher polynomial and absolute error")
+    with ctx.workprec(bits):
+        offset, error, rms = map(_real, (max_offset_rad, error_rad, rms_limit))
+        if not (0 <= offset < arb.pi()/2 and error >= 0 and 0 <= rms <= 1):
+            raise ValueError("nominal phase must stay within a quarter turn of i")
+        a, b, *tail = coefficients_N
+        average = abs(a)+abs(b)*rms+sum(abs(v) for v in tail)+remainder_N
+        return average*(error**2/2+error*offset.tan())
