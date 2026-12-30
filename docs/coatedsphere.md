@@ -3479,3 +3479,35 @@ minimality or realistic instrument precision.
 新增 224 项，其中 48 项过线，均为 m≥5、k≥4 且误差 0 或 10⁻⁸。
 因此在 m=6、k=3 上增加一项 E[ρx⁴] 即可在两档低误差下过线。
 10⁻⁶ 和 10⁻⁴ 两档均未决。未证明通道最少或实际可达精度。
+
+### Different phase offsets / 两解相位偏差不同
+
+Use `line_monitor_span.phase_gap` with the same arguments and
+`separation_rad` bounding the absolute difference between the two
+phase offsets. Both offsets must stay within radius_rad. Write their
+midpoint as θ and half their separation as d. Half the response
+difference is the common-phase half difference at θ times cos d,
+plus or minus the average derivative there times sin d. Bound the
+derivative by swapping the quadratures and negating the original
+cosine term for the new sine term. Sum the full absolute Chebyshev
+bounds over the phase range.
+
+Run `python -I benchmarks/line_phase_gap.py` for
+[material one](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8238191905)
+at g=.001 and offset radius .001 rad. For m=5,k=4 and normalized
+half-error 10⁻⁸, d≤2915 nrad excludes strict opposite signs for
+arbitrary spectra. For m=7,k=5 the sufficient limit becomes 2976 nrad.
+The next integer in each case is unresolved. At d=17537 nrad a
+single triangular mixture with h=.0005 and the original moments
+gives opposite signs at −d and +d. It has identical readings under
+every phase-insensitive spectral power monitor. At 17536 nrad the
+same witness is unresolved. This is not a sharp global threshold.
+A separate phase-sensitive reference can distinguish these hypotheses.
+
+相位中点处的共同相位力差乘 cos d，再计入两解平均相位导数乘
+sin d，其中 d 为两解相位差的一半。传入 separation_rad 用全差。
+首材料、g=.001、各自相位偏差不超过 .001 rad，归一误差半宽
+10⁻⁸ 时，m=5、k=4 在 d≤2915 nrad 排除严格反号，m=7、k=5
+可到 2976 nrad。取固定 h=.0005、原前三阶矩的同一三角混合谱，
+d=17537 nrad 可在相反偏差下严格反号，17536 nrad 未决。所有
+与相位无关的光谱功率读数都相同。两界之间仍有空隙，未包含相位参考。

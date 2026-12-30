@@ -62,3 +62,27 @@ def half_gap(*, cosine, sine, remainder_N, raw_degree, signed_degree, radius_rad
         sensitivity += sum(weights[1-j:], arb(0))
     return dict(approximation_N=residual.upper(), sensitivity_N=sensitivity.upper(),
                 half_gap_N=(residual+e*sensitivity).upper())
+
+
+def phase_gap(*, cosine, sine, remainder_N, raw_degree, signed_degree, radius_rad,
+              half_error, separation_rad):
+    """Half-gap bound with possibly different phase offsets.
+
+    Both offsets lie in [-radius_rad, radius_rad] and their absolute
+    difference is at most separation_rad. All angles use decimal strings
+    or integers. The two spectra still share material and response law.
+    """
+    gap = half_gap(cosine=cosine, sine=sine, remainder_N=remainder_N, raw_degree=raw_degree,
+                   signed_degree=signed_degree, radius_rad=radius_rad, half_error=half_error)
+    radius, distance = map(_real, (radius_rad, separation_rad))
+    if not 0 <= distance < arb.pi():
+        raise ValueError("require a nonnegative phase separation below pi")
+    rem = remainder_N if isinstance(remainder_N, arb) else _real(remainder_N)
+    # At the phase midpoint the difference is a common-phase difference
+    # times cos(delta), plus the derivative sum times sin(delta).
+    slope = rem*(1+radius.sin().upper())
+    for a, b in zip(cosine, sine):
+        slope += sum(_maxima(_chebyshev(b), _chebyshev(-a), radius_rad), arb(0))
+    penalty = slope*(distance/2).sin().upper()
+    return dict(common_N=gap["half_gap_N"], derivative_N_rad=slope.upper(),
+                drift_N=penalty.upper(), half_gap_N=(gap["half_gap_N"]+penalty).upper())
