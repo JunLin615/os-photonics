@@ -333,3 +333,26 @@ delayed conversion or reabsorption is included.
 20 nm 网格的热功率 6.9621 nW，其余 7.1111 nW。位置和体积按
 bench 坐标，以米计。沿用上述半格映射，整格平均与分格积分的
 热功率一致，但热源重心不同。数值可复算，未经实物校准。
+
+### Fixed-grid thermal check / 固定网格热学复核
+
+With the installed engines (Physics
+`c02eef56d1c519d8b876d8063dbd834e85165fa2`), run
+`python examples/cube_depth.py`. The final cases use cube_conversion.json
+and a synthetic homogeneous 80 × 80 × 40 nm **thermal** block,
+k=1 W/(m K), fixed 300 K at z− and five insulated faces.
+The thermal material fills even optically clear cells. This mapping
+test has no material calibration, optical feedback or interface resistance.
+
+Independently expand the cell-centered heat source in cosine modes for
+the two lateral axes and sine modes with half-integer orders in z.
+Divide each coefficient by the discrete Laplacian eigenvalue. Check
+all cells against Physics, total boundary power against local heat,
+and last-plane average against the source first moment divided by kA.
+
+保留相同光学解，20 nm 热网格将整格平均源换成八分格源后，
+最高单元温升由 51.367 降至 50.363 mK。保持八分格源再细分
+热网格至 10 nm，顶层平均仍为 21.683 mK，最高单元却升至
+51.654 mK。不能以较粗网格确认 50.8 mK 上限。若假设全部吸收
+就地转热，20 nm 网格最高单元约 100.821 mK。上述结果针对
+单元中心的离散温升，未给出连续空间最大值。
