@@ -1,10 +1,30 @@
 """Independent guard and calibrated outside lines on a moment meter."""
 from fractions import Fraction as F
+from math import lcm
 
 from .pupil_budget import _span
-from .pupil_guard import _pairs,_ratio
+from .pupil_guard import _pairs
 from .pupil_spectrometer import _cuts
 from .sector_pupil import _number
+
+
+def _ray(vector):
+    common = lcm(*(v.denominator for v in vector))
+    return tuple(v.numerator*(common//v.denominator) for v in vector)
+
+
+def _ratios(pairs,vertices):
+    """Apply fractional-linear response curves without repeated reductions."""
+    curves = []
+    for num,den in pairs:
+        both = _ray((*num,*den))
+        curves.append((both[:len(num)],both[len(num):]))
+    for v in vertices:
+        weights = _ray(v)
+        for top,bottom in curves:
+            # Both positive common scales cancel in this ratio.
+            yield F(sum(a*b for a,b in zip(top,weights)),
+                    sum(a*b for a,b in zip(bottom,weights)))
 
 
 def _integral(nodes,*curves):
@@ -93,5 +113,5 @@ class Outside:
     def predict(self,vertices):
         predictions = []
         for key,lo,hi in self.held:
-            predictions.append(dict(id=key,ratio=_span([_ratio(side,p) for p in vertices for side in (lo,hi)])))
+            predictions.append(dict(id=key,ratio=_span(list(_ratios((lo,hi),vertices)))))
         return predictions
