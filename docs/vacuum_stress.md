@@ -178,3 +178,55 @@ establish asymptotic convergence.
 柱贝塞尔展开逐阶求复振幅，权重已经包含方位角积分，截断仍可能漏掉
 高阶功率。它与傅里叶采样和表面应力使用同一离散场，不能给出空间
 误差界。上述结果都是合成数值对照。
+
+### Replace the field on fixed sites / 固定格点后替换内场
+
+With SciPy run `python -I tests/graded_interior.py` and
+`OPENBLAS_NUM_THREADS=1 python benchmarks/graded_projection.py`.
+The installed Python function returns complex Cartesian E inside a
+vacuum-hosted nonmagnetic sphere, in units of incident E. For example
+
+```python
+from os_photonics.graded_interior import electric
+E = electric(points_nm=[[0,0,0],[0,0,100]], wavelength_nm=532,
+             radius_nm=142.08, core=1.7+.02j, edge=1.3+.06j,
+             jones=(.6,.8j), counter=-.3+.4j)
+```
+
+Use exp(−iωt), forward +z, reverse −z, a common lab unit Jones pair
+and reverse amplitude at the origin. The complex index stays at core
+through R/2 and then varies linearly to edge at R (inside limit).
+Use 1≤Re(n)≤2, 0≤Im(n)≤0.2, 0.5≤kR≤3 and order 1–16. Check order
+changes. The fixed DOP853 tolerance is 2e−12. For t=r/R match
+(y, y′/p) to the exterior Riccati waves as in the
+[radial equations](radialsphere.md), now with derivatives in t.
+With x=kR the radial and tangent electric factors are y/(ε x²t²)
+and y′/(ε x²t). The magnetic channel contributes y/(xt).
+The test integrates the resulting polarization current in the two
+axial directions and compares complex amplitudes to the JS solver.
+
+For the [fixed sites](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8222680822)
+the uniform limit agrees with the Mie field within 2.24e−15 and
+integrated graded loss agrees with exterior absorption within
+1.1e−11 nm². This latter check shares the SciPy radial equations.
+Sample the continuous field at the voxel sites and use the same
+volumes V to evaluate heat and project moments V(ε−1)E/(4π).
+For d=+0.001 on the six-cell diagonal the sampled heat divided by ω
+exceeds the reference by 2.611e−31 N m. Substituting the solved field
+adds −1.021e−28 N m. Sampled heat alone passes 0/12. Other-mode
+power from projection alone passes 12/12. In this diagonal example
+
+    sampled + interference + squared field change
+    4.387e−19 + 2.079e−17 + 5.165e−15 W ≈ 5.187e−15 W.
+
+The interference is negative on axis. The sampled moments need not
+satisfy the discrete equations or energy balance. This split isolates
+quadrature and projection at the chosen sites, while the field change
+still includes the effect of discretized geometry on interaction.
+
+上述函数以球心为相位原点，入射场沿 +z，反向波共用实验室琼斯向量。
+球内半径一半以内折射率恒定，其后线性过渡到表面内侧。以同一组格点
+和体积取样连续场，单看热功率除以角频率的误差已是 0/12 通过，非目标
+模功率却有 12/12 通过。改用离散求解场后，非目标功率还含正负均可能
+的干涉项。连续场取样不必满足离散能量守恒。这里分离了取样投影误差，
+格点几何通过相互作用影响内场的部分仍包含在场变化中。
