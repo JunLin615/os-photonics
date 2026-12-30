@@ -50,14 +50,16 @@ def _gains(segments, bits):
     rs, cs, rc = 100/scale, arb("1e-6")*scale, 10/scale
     memory = cf*(rf/2+rc+rs)+cs*rs/2
     heat, feedback, local = arb(0), arb(0), arb(0)
+    cells = []
     for j, (f, q) in enumerate(zip(field, derivative)):
         # Rear-first normalized cells, largest resistance at front edge.
         weight = b*(rs+rc+rf*(j+1)/segments)/segments
         heat += weight*loss*f*f
         sensitivity = loss_prime*f*f+2*loss*f*q
         feedback += weight*sensitivity
+        cells.append((b*sensitivity/segments).upper())
         local = max(local, (b*sensitivity/cf).upper())
-    return heat.upper(), feedback.upper(), memory.upper(), local
+    return heat.upper(), feedback.upper(), memory.upper(), local, tuple(cells)
 
 
 def recovery(*, initial_mK, peak_mW, rate_per_s, segments=64, bits=96):
@@ -71,7 +73,7 @@ def recovery(*, initial_mK, peak_mW, rate_per_s, segments=64, bits=96):
         gains = _gains(segments, bits)
         if gains is None:
             return dict(status="unresolved_optical")
-        heat, feedback, memory, _ = gains
+        heat, feedback, memory = gains[:3]
         power = arb(peak_mW)/1000
         rise = arb(initial_mK)/1000+power*heat
         ratio = power*feedback+rate_per_s*memory
