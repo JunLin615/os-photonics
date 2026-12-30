@@ -146,3 +146,6 @@ computed 给出各极值直接重算的成对点热源和点力。查看重算�
 
 Use [film_probe](film_probe.md) to compare thermal, force and joint reflected paths.
 用[面形联算](film_probe.md)比较热、力及联合载荷下的反射光程。
+
+For resolved spatial densities use [finite patch exchange](patch_loads.md).
+已知空间密度时可用[有限光斑交换](patch_loads.md)。
