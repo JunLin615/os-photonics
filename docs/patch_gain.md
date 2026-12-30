@@ -96,3 +96,71 @@ gₖ，代入 zₖ=G/gₖ 与上式中的 p 后得到线性规划。用有理数
 连续目标。各组均有 ±3% 增益误差时，全共用仍通过 5% 目标。
 改为预测增益独立，或各波长独立，均有超限见证。这是已知目标的
 事后压力测试，不代表仪器误差统计。
+
+## Ratio measurements / 相对功率信息
+
+```python
+ratio = dict(numerator="b", denominator="a", interval=[.99,1.01])
+out = patch_gain(sensitivity=sensor, observations=training, forecast=dict(row, gain_group="b"),
+                 gain_limits={"a":[.5,2], "b":[1,3]}, ratios=[ratio])
+print(out["inner"], out["outer"])
+```
+
+Use the unit square above. The interval bounds the ratio of **gain
+multipliers** b/a. The actual optical power ratio also includes the
+nominal powers. If using detector readings, first account for dark
+response, wavelength sensitivity, timing and all other uncertainties.
+The calculation uses deterministic simultaneous limits. It does not
+infer them from counts.
+
+For each upper ratio gᵢ/gⱼ ≤ U include zⱼ ≤ U zᵢ in the program.
+The lower limit supplies a second inequality with reversed indices
+and reciprocal limit. For a nonnegative multiplier t add t(U zᵢ−zⱼ)
+to the expression being bounded above. This replaces Sᵢ by Sᵢ+tU
+and Sⱼ by Sⱼ−t in the previous formula. Returned ratio_multipliers
+follow input order, upper then reciprocal lower.
+
+To produce feasible endpoint witnesses, compute the tightest implied
+upper ratios along paths by multiplying limits. A unit reference
+group represents absolute gain bounds. A cycle with product below
+one proves incompatible ratios. Otherwise choose gains in succession,
+respecting both directions of every implied limit against all prior
+choices. Check the training observations again after this projection.
+The code uses exact rational ratios of binary inputs. Specify enough
+width to account for rounding of empirical limits.
+
+### 610 nm comparison / 610 nm 对照
+
+Run `OPENBLAS_NUM_THREADS=1 python examples/patch_monitor_check.py`.
+The [registered study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8223297082)
+and [frozen predictions](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8223323489)
+use the same training conditions with a new 610 nm pump. Set the
+synthetic index to 1+1.5i. The finite film and opaque heat and pressure
+agree within 3×10⁻¹⁶ relative in the recorded run. At unit gain the
+independent continuum target is [−16.16986,−16.16881] pm including
+the original tail and numerical allowances.
+
+| Additional ratios / 增益比约束 | Outer OPD / 光程外界 (pm) | Relative upper estimate / 相对误差上估计 |
+|---|---:|---:|
+| None / 无 | [−17.17005, −15.22694] | 6.193% |
+| 610/532 | [−16.45852, −15.88899] | 1.792% |
+| 610/532 and 532/450 | [−16.35628, −15.98288] | 1.160% |
+
+Every absolute gain stays in [0.97,1.03] and each listed ratio in
+[0.99,1.01]. The continuum interval lies inside all three inner
+ranges. With no ratio there is a verified witness missing by more
+than 5%. Both monitored cases pass the 5% comparison over the entire
+family. This is a synthetic information study. No real monitor,
+power synchronization or responsivity calibration was tested.
+
+可选 ratios 输入限定两个组的功率**增益之比**，实际功率比还包含标称
+功率比。若由探测器读数推导需先计入暗响应、波长响应、同步和相关误差。
+每个上限在变换后成为线性约束，下限取倒数并交换组。外界按输入顺序
+给出上限与倒数下限的非负乘子。生成可行见证时先沿所有路径乘积求得
+隐含比值界，若环路上限乘积小于一则约束不相容。逐组选择满足既有
+赋值的增益后，再复核训练读数。
+
+新增 610 nm 合成泵浦光程预测先冻结再核对。三波段绝对增益均保留
+±3% 范围。无相对信息时存在超出 5% 的见证。给定 610/532 的
+±1% 比值约束后全族通过，追加 532/450 比值后范围继续缩小。
+全部目标均落在各自内界内。此处没有实测标定或硬件同步证据。

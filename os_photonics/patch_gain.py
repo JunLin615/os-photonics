@@ -5,7 +5,34 @@ from .film_loads import _vector
 from .patch_influence import _bounds, _dot, _problem, _upper
 
 
-def _support(problem, groups, limits, sign, weights):
+def _ratios(limits, ratios):
+    # Upper bounds U[i,j] for gain_i / gain_j. None is a unit node.
+    # Every directed path also bounds that ratio.
+    links = []
+    for row in ratios:
+        i, j, pair = row["numerator"], row["denominator"], row["interval"]
+        if (i not in limits or j not in limits or i == j or not _vector(pair, 2)
+                or not 0 < pair[0] <= pair[1]):
+            raise ValueError("expected distinct gain groups and positive ordered ratio limits")
+        links.extend([(i, j, Q(pair[1])), (j, i, 1/Q(pair[0]))])
+    if not links:
+        return links, {}
+    all_limits = dict(limits)
+    all_limits[None] = (Q(1), Q(1))
+    U = {(i, j): Q(1) if i == j else a[1]/b[0]
+         for i, a in all_limits.items() for j, b in all_limits.items()}
+    for i, j, factor in links:
+        U[i, j] = min(U[i, j], factor)
+    for k in all_limits:
+        for i in all_limits:
+            for j in all_limits:
+                U[i, j] = min(U[i, j], U[i, k]*U[k, j])
+            if U[i, i] < 1:
+                return links, None
+    return links, U
+
+
+def _support(problem, groups, limits, sign, weights, links, multipliers):
     rows, intervals, nominal, widths = problem
     w = list(map(Q, weights))
     residual = [sign*x-_dot(w, col) for x, col in zip(rows[-1], zip(*rows[:-1]))]
@@ -14,13 +41,17 @@ def _support(problem, groups, limits, sign, weights):
     contributions = dict.fromkeys(limits, Q(0))
     for v, key, (a, b) in zip(w, groups, intervals):
         contributions[key] += max(a*v, b*v)
+    # gain_i/gain_j <= factor implies factor*z_i-z_j >= 0.
+    for (i, j, factor), value in zip(links, multipliers):
+        contributions[i] += Q(value)*factor
+        contributions[j] -= Q(value)
     same = contributions.pop(groups[-1])
     for key, value in contributions.items():
         support += max(value/g for g in limits[key])
     return same+max(g*support for g in limits[groups[-1]])
 
 
-def _program(problem, groups, limits):
+def _program(problem, groups, limits, links):
     # G is the forecast gain. Use z=G/g for each training group and
     # p_j=G*(x_j-c_j)/e_j for each uncertain coefficient.
     rows, intervals, nominal, widths = problem
@@ -44,6 +75,16 @@ def _program(problem, groups, limits):
                 line[1+keys.index(key)] -= s*value
             matrix.append([float(v/scale) for v in line])
             rhs.append(0. if key in keys else float(s*value/scale))
+    for i, j, factor in links:
+        line = [0.]*count
+        offset = Q(0)
+        for key, v in ((i, -factor), (j, Q(1))):
+            if key in keys:
+                line[1+keys.index(key)] = float(v)
+            else:
+                offset += v
+        matrix.append(line)
+        rhs.append(-float(offset))
     for j, key in enumerate(keys, 1):
         a, b = limits[key]
         for s, g in ((1, b), (-1, a)):
@@ -60,16 +101,27 @@ def _program(problem, groups, limits):
     return matrix, rhs, bounds, scales, objective(rows[-1]), active, keys
 
 
-def _witness(problem, groups, limits, active, keys, point):
+def _witness(problem, groups, limits, active, keys, point, graph):
     rows, intervals, nominal, widths = problem
     def clamp(x, pair):
         return min(max(x, pair[0]), pair[1])
-    gain = clamp(point[0], limits[groups[-1]])
-    gains = {groups[-1]: gain}
+    # Project each proposed gain into the exact interval left by
+    # previously selected groups and every implied ratio constraint.
+    gains = {}
+    def project(key, value):
+        if not graph:
+            return clamp(value, limits[key])
+        assigned = [(None, Q(1)), *gains.items()]
+        low = max(v/graph[k, key] for k, v in assigned)
+        high = min(v*graph[key, k] for k, v in assigned)
+        return clamp(value, (low, high))
+
+    gain = project(groups[-1], point[0])
+    gains[groups[-1]] = gain
     for key, z in zip(keys, point[1:]):
         if z <= 0:
             return None
-        gains[key] = clamp(gain/z, limits[key])
+        gains[key] = project(key, gain/z)
     x = nominal.copy()
     for j, p in zip(active, point[1+len(keys):]):
         x[j] += widths[j]*clamp(p/gain, (-1, 1))
@@ -83,7 +135,7 @@ def _witness(problem, groups, limits, active, keys, point):
                        predicted=_bounds(value, value))
 
 
-def patch_gain(*, sensitivity, observations, forecast, gain_limits):
+def patch_gain(*, sensitivity, observations, forecast, gain_limits, ratios=()):
     """Enclose one forecast with a positive power multiplier per named group.
 
     Each row supplies gain_group in addition to patch_span fields.
@@ -105,7 +157,10 @@ def patch_gain(*, sensitivity, observations, forecast, gain_limits):
                   training=[r["source"] for r in observations], forecast=forecast["source"])
     if any(missing):
         return dict(report, status="unresolved", missing_sensitivity_m2=missing)
-    A, b, bounds, scales, obj, active, keys = _program(problem, groups, limits)
+    links, graph = _ratios(limits, ratios)
+    if graph is None:
+        return dict(report, status="incompatible", reason="inconsistent power gain ratios")
+    A, b, bounds, scales, obj, active, keys = _program(problem, groups, limits, links)
     # Find room inside the training intervals before approaching extrema.
     m, n = len(observations), len(obj)
     interior = linprog([0]*n+[-1], A_ub=[row+[int(i < 2*m)] for i, row in enumerate(A)],
@@ -117,21 +172,24 @@ def patch_gain(*, sensitivity, observations, forecast, gain_limits):
     outer, inner, witnesses = [], [], []
     for sign in (-1, 1):
         weights = [0]*m
-        bound = _support(problem, groups, limits, sign, weights)
-        best = _witness(problem, groups, limits, active, keys, center)
+        multipliers = [0]*len(links)
+        bound = _support(problem, groups, limits, sign, weights, links, multipliers)
+        best = _witness(problem, groups, limits, active, keys, center, graph)
         result = linprog([-sign*float(v/scale) for v in obj], A_ub=A, b_ub=b,
                          bounds=bounds, method="highs-ds")
         if result.success:
             dual = result.ineqlin.marginals[:2*m]
             candidate = [float(Q(float(y-x))*scale/k) for x, y, k in zip(dual[::2], dual[1::2], scales)]
-            value = _support(problem, groups, limits, sign, candidate)
+            ratios_dual = result.ineqlin.marginals[2*m:2*m+len(links)]
+            proposed = [max(0., -float(v)*float(scale)) for v in ratios_dual]
+            value = _support(problem, groups, limits, sign, candidate, links, proposed)
             if value < bound:
-                bound, weights = value, candidate
+                bound, weights, multipliers = value, candidate, proposed
             edge = [Q(float(v)) for v in result.x]
             for bit in (None, 42, 32, 22, 12, 2):
                 t = Q(0) if bit is None else Q(1, 2**bit)
                 point = [x+t*(y-x) for x, y in zip(edge, center)]
-                trial = _witness(problem, groups, limits, active, keys, point)
+                trial = _witness(problem, groups, limits, active, keys, point, graph)
                 if trial is not None:
                     if best is None or sign*trial[0] > sign*best[0]:
                         best = trial
@@ -140,6 +198,6 @@ def patch_gain(*, sensitivity, observations, forecast, gain_limits):
             return dict(report, status="unresolved", reason="no feasible gain witness verified")
         outer.append(sign*_upper(bound))
         inner.append(-sign*_upper(-sign*best[0]))
-        witnesses.append(dict(best[1], weights=weights))
+        witnesses.append(dict(best[1], weights=weights, ratio_multipliers=multipliers))
     return dict(report, status="computed", outer=outer,
                 inner=inner if inner[0] <= inner[1] else None, witnesses=witnesses)
