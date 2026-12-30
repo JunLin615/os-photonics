@@ -132,9 +132,12 @@ def _pair():
 
 
 def check(n, ratio=None, stop=0, *, refine=False, paired=False, multiple=False, preheat=False,
-          coupled=False, steps=24, front=False):
+          coupled=False, steps=24, front=False, drift_mW=0):
     """Equal steps from trough through stop/16 cycles after crest, or a constant floor."""
     from flint import arb
+    if type(drift_mW) is not int or not 0 <= drift_mW < 120 or (drift_mW and ratio is None):
+        raise ValueError("use integer drive errors from 0 to 119 mW on a periodic reference")
+    delta = arb(drift_mW)/1000
     if type(front) is not bool or (front and not refine):
         raise ValueError("front bound requires refinement")
     if type(steps) is not int or steps <= 0 or type(coupled) is not bool:
@@ -160,7 +163,8 @@ def check(n, ratio=None, stop=0, *, refine=False, paired=False, multiple=False, 
         length = arb(8+stop)/16
         dt = length*period/steps
         end = (arb.pi()*stop/8).cos()
-        powers = [arb('.6')+arb('.36')*(arb.pi()*(2*j*length/steps-1)).cos().min(end) for j in range(steps)]
+        cosines = [(arb.pi()*(2*j*length/steps-1)).cos().min(end) for j in range(steps)]
+        powers = [arb('.6')+arb('.36')*c-delta*(1+abs(c)) for c in cosines]
     kernel = [(base-peak*(-rate*dt*j).exp()).max(0).lower() for j in range(1, steps+1)]
     if refine:
         rf = arb('101e-9')/(arb('1.5')*arb('1e-8'))
@@ -188,7 +192,8 @@ def check(n, ratio=None, stop=0, *, refine=False, paired=False, multiple=False, 
     if preheat:
         # This source is present for a full period before the trough
         # and guaranteed to remain present through the complete ramp.
-        previous = [(arb('.24')*x/n).lower() for x in _lower(rise, n, refine=True, coupled=coupled)]
+        floor = arb('.24')-2*delta
+        previous = [(floor*x/n).lower() for x in _lower(rise, n, refine=True, coupled=coupled)]
         warm_power = sum(previous).lower()
         warm_dc = (base+rf)*sum(a*f for a, f in zip(previous, factors))
         warm_peak = warm_dc.upper()
@@ -232,3 +237,21 @@ def check(n, ratio=None, stop=0, *, refine=False, paired=False, multiple=False, 
         extra.update(uniform_rise_K=str(rise), front_rise_K=str(front_rise))
     return dict(**extra, status="exit" if comparison > arb('20.00001') else "unresolved",
                 step=j+1, elapsed_s=str(dt*(j+1)), comparison_rise_K=str(comparison))
+
+
+def slow_band(max_ratio, drift_mW, *, segments=256, steps=96):
+    """Sufficient phase-advance limit for all slower nondecreasing drives.
+
+    One preceding cycle, followed by a trough-to-crest ramp plus 1/8 cycle.
+    Arbitrary pauses preclude reporting a wall-clock limit.
+    """
+    from fractions import Fraction
+    if not isinstance(max_ratio, str):
+        raise ValueError("supply the maximum ratio as a positive decimal string")
+    result = check(segments, max_ratio, 2, refine=True, multiple=True, coupled=True,
+                   front=True, preheat=True, steps=steps, drift_mW=drift_mW)
+    phase = 1+Fraction(5*result["step"], 8*steps)
+    return dict(status=result["status"], max_ratio=max_ratio, drift_mW=drift_mW,
+                segments=segments, steps=steps, limit_s=None,
+                limit_cycles=str(phase) if result["status"] == "exit" else None,
+                fastest_reference=result)
