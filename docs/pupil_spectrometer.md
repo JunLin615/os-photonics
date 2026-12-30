@@ -926,3 +926,41 @@ blue fit and red held comparison. Free drift admits both.
 保留 0/2。四段和八段均 2/2。八段见证 .015、−.015 通过独立高斯积分
 和净亮度复核。固定零漂移时蓝线拟合失败、红线留出失败，逐帧放松
 则两例相容。
+
+### Four-instrument raw counts / 四仪器原始计数
+
+```sh
+python benchmarks/pupil_capture.py capture
+python -I -m os_photonics.pupil_records capture/plan.json capture/calibration.json capture/frames.csv > audit.json
+```
+
+Use a fresh output directory. Add marker to the spectrometer, guard
+and pilot schedule, with separate open and dark records under the
+same clock, a distinct instrument name and independent calibration
+acquisitions. Keep fitting and held acquisition groups disjoint.
+Set stationary_line and independent_marker in the plan, assign
+marker_risk **in addition to** alpha, and give the calibration a
+transfer_source and hard marker_minus_center_nm interval. Store
+marker source, marker_nm, optional profile or mixture and each setting's
+gain_ratio and absolute efficiency table under instruments.marker.
+Use source_interval_nm in the main spectrometer and T_curve/C_curve
+per setting in place of a fixed photon anchor and relative responses.
+An optional calibration drift object applies to the main and guard
+only. The entry marker_solve replays through pupil_marker.solve.
+The digest binds the supplied calibration bytes. Physical independence
+and the validity of the transfer must still be established separately.
+
+在新目录运行上述命令。为主分光、监控、辅助光计划增加独立参考仪器，
+沿用相同时钟和逐帧暗场规则，仪器名称须不同，拟合与留出采集组分离。
+计划声明谱线稳定、参考独立，在 alpha 之外另分配参考风险。标定给出
+传递来源、参考减源中心的硬界、参考位置先验、线形、各设置增益与绝对
+响应表。主分光仪使用中心区间和绝对曲线。漂移只作用于主分光及监控。
+按 marker_solve 入口调用 pupil_marker.solve。摘要核对输入标定文件，
+独立性及标定有效性仍须另证。
+
+In the [synthetic four-instrument replay](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225946379),
+32 raw records recover the same request and [−8.652,−2.574] mW
+interval as the first unknown-shape case. All seven input defects
+prevent inference. The .005 nm marker width failure still applies.
+合成回放从 32 条记录恢复同一请求与余量。七项输入故障均阻止推断。
+参考线位置宽度仍超限。

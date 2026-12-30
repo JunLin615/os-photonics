@@ -61,3 +61,18 @@ with TemporaryDirectory() as directory:
     rejected(lambda:edit(("main0,main0,","main0,")))
     path.write_text(plan.read_text().replace('"stable_dark": true','"stable_dark": false'))
     assert audit(path,cal,csv)["issues"][0]["code"]=="stable_dark"
+
+# Calibration-bound drift is passed through on the two-instrument path.
+from hashlib import sha256
+with TemporaryDirectory() as directory:
+    metadata = json.loads(cal.read_bytes())
+    schedule = json.loads(plan.read_bytes())
+    metadata["drift"] = dict(source="synthetic",coordinate=[0,0],main={"main0":1,"main1":-1},
+                             guard={"monitor0":-1,"monitor1":1})
+    source,task = [Path(directory)/name for name in ("calibration.json","plan.json")]
+    source.write_text(json.dumps(metadata))
+    schedule["calibration_sha256"] = sha256(source.read_bytes()).hexdigest()
+    task.write_text(json.dumps(schedule))
+    fixed = audit(task,source,csv)
+    assert fixed["request"]["drift"]==metadata["drift"] and fixed["result"]["trial_drift"]=="0"
+    assert fixed["result"]["holdout"]==result["holdout"]

@@ -88,12 +88,25 @@ def save(folder,case):
     metadata = dict(common,source="synthetic",budget_source="fixed transfer inputs",acquisitions=["bench-A"],
                     instruments={},alignment=case["alignment"],visibility=case["visibility"],
                     optics={k:case[k] for k in ("design","assessment","bands_nm","band_panels","segments","calibration_grid")})
+    roles = [("spectrometer","spectrometer"),("guard","guard"),("pilot","observation")]
+    if "drift" in case:
+        metadata["drift"] = case["drift"]
+    if "marker" in case:
+        roles.append(("marker","marker"))
+        metadata.update(transfer_source="synthetic hard offset",
+                        marker_minus_center_nm=case["marker_minus_center_nm"])
+        schedule.update(marker_risk=case["marker"]["risk"],stationary_line=True,
+                        independent_marker=case["independent_marker"])
     with raw.open("w") as stream:
         writer = csv.writer(stream,lineterminator="\n")
         writer.writerow("id,acquisition,instrument,setting,clock,blocked,T,C,start_T_ns,start_C_ns,duration_T_ns,duration_C_ns,sat_T,sat_C".split(","))
-        for role,source in (("spectrometer","spectrometer"),("guard","guard"),("pilot","observation")):
+        for role,source in roles:
             instrument = case[source]
             config = {k:v for k,v in instrument.items() if k in ("offsets_nm","photon_anchor_nm","mixture_axes","bands","unit_ratio")}
+            if role=="marker":
+                config.update({key:instrument[key] for key in ("source","marker_nm","profile","mixture") if key in instrument})
+            if "source_interval_nm" in instrument:
+                config["source_interval_nm"] = instrument["source_interval_nm"]
             config.update(name=role,clip_T=20000000,clip_C=20000000,settings={})
             metadata["instruments"][role] = config
             pairs = schedule["pairs"][role] = []
