@@ -4202,3 +4202,26 @@ ring require gains separated by a disk gap above 2.99e−5.
 不相容，但可见与环带分开即可。ρ=1e−6 时四路分开仍能满足全部
 约束。ρ=1e−5 时逐曝光独立也有两组失败。这里不重估计数均值，
 不能据此排除其他几何或改变四通道歧义。
+
+Run `python benchmarks/slit_radius.py` for
+[reoptimized radii](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8232030350).
+Bisection uses nested uncertainty sets. Any gain witness for the
+larger uncertainty works at smaller radii, while an exclusion remains
+valid at every larger radius. Endpoints carry separate certificates,
+even if the midpoint cannot be classified. The table bounds ρ in
+units of 1e−6. The angle-only column applies 100ρ degrees and fixes
+gain after fitting. The gain-only column fixes angles.
+
+| Groups | Gain only | Angle only | Joint |
+|---|---|---|---|
+| 2 | 0.1243–0.1252 | 0.1144–0.1153 | 0.0595–0.0603 |
+| 4 | 14.3356–14.3364 | 14.1235–14.1358 | 7.3692–7.3700 |
+| 16 | 18.3700–18.3709 | 14.1235–14.1358 | 9.4551–9.4559 |
+
+Seven of nine intervals reach the requested 1e−9 width before display
+rounding. Angle-only with four and sixteen gains remains unresolved
+at that scale. The common printed bracket does not imply equal optima.
+
+逐次重选增益，利用不确定集合嵌套性分别保存可行下端和排除上端。
+两项单独角漂移未达到指定宽度，不能把相同区间当作相同阈值。
+表中数值都需乘以 1e−6，仅适用于冻结的合成数据。

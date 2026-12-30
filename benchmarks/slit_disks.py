@@ -80,26 +80,36 @@ def certify(disks):
     return dict(status="unresolved")
 
 
-def trial(case):
+def prepare(case):
     if replay(**case)["status"] != "within":
         raise ValueError("invalid nominal data")
     models = [enclose(radius_nm=case["radius_nm"], wavelength_nm=532, core=case["index"],
                       edge=case["index"], counter=tuple(map(str, item["counter"])),
                       irradiance_W_m2=1000, order=10, steps=20, degree=64, bits=224)
               for item in case["exposures"]]
+    return models
+
+
+def constraints(case, models, rho, shift):
+    groups = [{} for _ in range(4)]
+    for i, (item, model) in enumerate(zip(case["exposures"], models)):
+        for key, k, y, points, pad in receivers(case, item, model, shift):
+            if not abs(y) > 0:
+                raise ArithmeticError("zero reading")
+            band = "visible" if key in ("S1", "S2") else "ring"
+            for group, label in zip(groups, ("all", band, key, f"{i}.{key}")):
+                disks = group.setdefault(label, [("gain", acb(1), arb(".001")-arb(rho), arb(0))])
+                for j, z in enumerate(points):
+                    disks.append((f"{i}.{key}.{k}.{j}", z/y,
+                                  arb(".0000999")/abs(y)-arb(rho), pad/abs(y)))
+    return groups
+
+
+def trial(case):
+    models = prepare(case)
     for rho in ("0", "1e-6", "1e-5", "3e-5", "5e-5", "2e-5", "4e-5"):
-        groups = [{} for _ in range(4)]
         shift = str(100*Decimal(rho))
-        for i, (item, model) in enumerate(zip(case["exposures"], models)):
-            for key, k, y, points, pad in receivers(case, item, model, shift):
-                if not abs(y) > 0:
-                    raise ArithmeticError("zero reading")
-                band = "visible" if key in ("S1", "S2") else "ring"
-                for group, label in zip(groups, ("all", band, key, f"{i}.{key}")):
-                    disks = group.setdefault(label, [("gain", acb(1), arb(".001")-arb(rho), arb(0))])
-                    for j, z in enumerate(points):
-                        disks.append((f"{i}.{key}.{k}.{j}", z/y,
-                                      arb(".0000999")/abs(y)-arb(rho), pad/abs(y)))
+        groups = constraints(case, models, rho, shift)
         for group in groups:
             yield dict(rho=rho, shift_deg=shift, gains=len(group),
                        certificates={k: certify(v) for k, v in group.items()})
