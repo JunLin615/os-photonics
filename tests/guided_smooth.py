@@ -1,6 +1,7 @@
 """Unequal strips against sums on a common fine grid."""
 import numpy as np
 from os_photonics.guided_cycle import example
+from os_photonics.guided_smooth import smooth_bound
 from os_photonics.guided_lateral import lateral_cycle, strip_response
 
 
@@ -23,6 +24,24 @@ def check():
         pts = lo+(hi-lo)*(1+x)/2
         values = row["cosine_K"] @ np.cos(np.outer(np.pi*np.arange(21), pts))
         np.testing.assert_allclose(values @ (w/2), ref[:, i], atol=1e-13, rtol=0.)
+    # With fixed absorption, only the unresolved spatial tail remains.
+    spec = dict(setup, pump=dict(data["pump"], dn_dK=0., dk_dK=0.), edges=edges, modes=128)
+    coarse = lateral_cycle(**spec)
+    fine = lateral_cycle(**dict(spec, modes=2048))
+    opts = {k: v for k, v in spec.items() if k not in ("steps", "order", "tolerance_K", "phases")}
+    opts.update(power_W=coarse["power_W"], radius_K=1., phases=512, intervals=512, pump_strip=.1)
+    bounds = smooth_bound(**opts)
+    assert bounds["status"] == "local"
+    assert bounds["spatial"]["gain"] == bounds["uniform"]["gain"] == 0.
+    pts = np.r_[np.linspace(0., 1., 401), edges]
+    def sample(row):
+        c = row["cosine_K"]
+        return np.fft.irfft(c @ np.cos(np.outer(np.pi*np.arange(c.shape[-1]), pts)),
+                            n=32, axis=0, norm="forward")
+    assert 1e-6 < abs(sample(fine)-sample(coarse)).max() < bounds["point_tail_K"]
+    assert smooth_bound(**dict(opts, radius_K=10.))["status"] == "unresolved_range"
+    with np.testing.assert_raises(ValueError):
+        smooth_bound(**dict(opts, modes=0))
     for bad in ([0., .5, .5, 1.], [0., .25, .8, .9], [0., np.nan, .75, 1.]):
         with np.testing.assert_raises(ValueError):
             lateral_cycle(**setup, edges=bad)

@@ -2583,3 +2583,53 @@ largest errors are within 0.001 of midspan in normalized coordinates.
 温升余弦系数按时间阶、光层、横向阶排列，零阶只计一次。独立列与
 其他等宽条带接口仍限等宽。按中线距离幂次加密，最大抽样差集中在
 中线附近。上表单位 mK，仅比较两组有限离散，尚未界定连续反馈误差。
+
+### Full lateral residual / 连续横向余量
+
+`guided_smooth.smooth_bound` takes the same strip watts and normalized
+edges, plus the retained absorbed Fourier powers. The center is the
+finite smooth temperature response. The target uses **local** temperature
+at every x, still averaged through each optical layer. All lateral
+and temporal orders of diffusion enter the comparison. As before
+this is a local periodic statement excluding floating point error.
+
+For each temporal order, divide each segment wattage by its width
+fraction. Let V be the largest sum of absolute internal jumps among
+the layers in those equivalent watts. Mode m>0 has coefficient bounded
+by 2V/(πm) by integration by parts. Divide by layer volume and
+k(mπ/L)² to dominate the film temperature by the static volumetric
+comparison. Sum inverse cubes above M by 1/(2M²). This yields the
+point tail of the prescribed powers. At retained orders, bound each
+segment's deviation from its own mean by node values plus the
+second derivative interpolation allowance. Use absolute Fourier sums
+for time. Enlarge the integrated-loss derivative boxes by that deviation
+and the requested radius. The source defect is bounded by the sum of
+
+* the analytic phase strip residual at the segment mean,
+* the optical derivative row sum times the segment deviation.
+
+Use the same derivative for the contraction test. Positivity lets
+each absolute source majorant propagate by static diffusion. Compare
+the earlier uniform maximum density with the actual segment-dependent
+majorant using the same point tail and curvature rules. For either
+test require residual ≤ radius times one minus gain, with gain below one.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228184260).
+Run `python -I tests/guided_smooth.py` and `python examples/guided_smooth_bound.py`.
+At radius 0.01 K with 8192 lateral intervals or finer, 512 pump phases
+and a 0.1 rad analytic strip, the uniform bound resolves 0/6. The
+spatial calculation resolves 2/6. Both 16/1024 and 64/2048 segment/mode
+pairs are unresolved. At 128/4096, for frequency ratios 0.1 and 0.5,
+respectively, the fixed tails are below 0.727 and 0.718 mK, the
+propagated variations below 2.549 and 2.357 mK and the mean defects
+below 5 nK. The gains are below 0.275. Errors are bounded by 4.515
+and 4.238 mK about the smooth centers. Earlier discontinuous centers
+retain their continuity obstruction.
+
+采用各条带积分瓦数除以归一化宽度，再以各层内部跳变绝对值之和的
+最大值控制横向模。按体源比较累加三次倒数尾。保留阶用曲率和时间
+傅里叶绝对和控制段内温差，在此基础上扩张层内耗散导数范围。
+均温处残差和段内吸收变化各按正静态热核传播，导数同法求增益。
+0.01 K 目标下均匀铺满口径为 0/6，保留空间分布为 2/6。128 段
+4096 阶两频率光滑中心误差界为 4.515 和 4.238 mK。仍用光层深度均温，
+不含舍入，不改变原条带常值失败。
