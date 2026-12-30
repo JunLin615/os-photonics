@@ -48,3 +48,21 @@ check(early.search.status==='iteration_limit'&&early.status==='fit_mismatch')
   check(rejected.status==='holdout_mismatch'&&rejected.material===null)
   check(rejected.strengths.every((x,i)=>x===result.strengths[i]))
 }
+
+// A signed cross term is a projection, not a dissipation eigenvalue.
+{
+  const q={"task":"oscfit","observable":"projected_epsilon","kind":"synthetic","source":"synthetic two directions","material_id":"biaxial-demo","epsilon_inf":2.25,"max_fit_z":1,"max_holdout_z":1,"lines":[{"axis":[1,1,0],"resonance_nm":550,"gamma_over_omega0":0.1},{"axis":[1,-1,0],"resonance_nm":550,"gamma_over_omega0":0.1}],"observations":[{"wavelength_nm":500,"projection":[1,0,0],"epsilon":[2.0631672597864767,0.0978647686832739],"sigma":[0.0001,0.0001],"split":"fit"},{"wavelength_nm":620,"projection":[0,1,0],"epsilon":[2.450004319972759,0.08327408194225974],"sigma":[0.0001,0.0001],"split":"fit"},{"wavelength_nm":550,"projection":[-1,0,0],"epsilon":[0,-0.3],"sigma":[0.0001,0.0001],"split":"fit","field_axis":[0,1,0]},{"wavelength_nm":580,"projection":[1,-1,0],"epsilon":[2.3552598739166153,0.09904985185663784],"sigma":[0.0001,0.0001],"split":"holdout"}]}
+  const first=fit(q)
+  check(first.status==='accepted'&&first.component_bounds.status==='bounded')
+  const row=q.observations[2]
+  ;[row.projection,row.field_axis]=[row.field_axis,row.projection]
+  check(fit(q).status==='accepted')
+  row.epsilon[1]=.3
+  const swapped=fit(q)
+  check(swapped.status==='holdout_mismatch'&&Math.abs(swapped.strengths[1]-.08)<1e-10)
+  row.field_axis=[1,0,0]
+  check(fit(q).status==='accepted')
+  row.projection=[1,1,0]
+  row.epsilon=[2.25*Math.SQRT1_2,.8*Math.SQRT1_2]
+  check(fit(q).status==='accepted')
+}

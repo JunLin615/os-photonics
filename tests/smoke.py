@@ -3427,3 +3427,23 @@ identified = check_directional(axes_case)
 assert blind_range[0]==0 and blind_range[1]>.49
 assert .0987<identified[0]<.09905<identified[1]<.0994
 print("Directional ambiguity",blind_range,identified)
+
+cross_fit = json.loads(json.dumps(axes_case))
+cross_row = cross_fit["observations"][2]
+cross_row.update(field_axis=[0,1,0],projection=[-1,0,0],epsilon=[0,-.3])
+signed = solve(cross_fit)["result"]
+assert signed["status"]=="accepted"
+assert abs(signed["strengths"][0]-0.08)<1e-12
+cross_row["epsilon"][1] = .3
+swapped = solve(cross_fit)["result"]
+assert swapped["status"]=="holdout_mismatch" and swapped["material"] is None
+assert abs(swapped["strengths"][1]-.08)<1e-12
+# Reflect the axes of the accepted plate to test the intensity ambiguity.
+mirrored = json.loads(json.dumps(signed["material"]))
+for term in mirrored["terms"]:
+    term["axis"][0] *= -1
+r_mirror = solve(dict(task="oblique",wavelength_nm=580,substrate_n=1,
+                 layers=[dict(oriented_lorentz=mirrored,thickness_nm=200)]))["result"]["r"]
+assert abs(complex(*r_mirror[0][1])+complex(*fit_plate["r"][0][1]))<1e-11
+assert abs(complex(*r_mirror[0][1]))>.05
+print("Opposite tensor sign",signed["strengths"],swapped["strengths"],r_mirror[0][1])
