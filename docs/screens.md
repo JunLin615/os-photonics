@@ -38,3 +38,34 @@ statistics and per-mode diagnostics. Use separate screens runs for fields.
 save 保存该步出口场，步号从零起，坐标累计。coherence 的 screens 方法
 支持多模式不相干叠加。请检查采样、周期副本和倏逝波。本模型忽略界面反射，
 不校验无源性，通量差不能直接当作吸收，单靠功率表也无法确定相位。
+
+## Patterned isotropic coatings / 图案化各向同性膜
+
+```python
+from os_photonics import solve
+mat = dict(source="synthetic", samples=[[450, 2, 0], [550, 2, 0]])
+pattern = dict(stacks=[[], [dict(n=mat, thickness_nm=125)]], labels=[[0, 1]])
+case = dict(task="screens", field=[[[1, 0], [1, 0]]], wavelength_nm=500,
+            dx_nm=200, dy_nm=200, steps=[dict(film_map=pattern, gap_nm=0)])
+print(solve(case)["result"]["field"])
+```
+
+A step can use film_map in place of mask or jones. Each zero-based label
+selects one [film](film.md) stack in incident order. All fronts coincide.
+Shorter stacks, including empty sites, end with the same transparent host
+up to the thickest stack in the list. Its depth contributes to z_nm before
+the free gap. The synthetic phase check above gives i for the host path
+and −1 for the half-wave layer. See diagnostics.planes[i].film_map for
+padding, evaluated indices, complex transmission and local power balance.
+
+Use only as a local normal-incidence approximation on near-axis fields with
+slow lateral variation. The two-pixel algebra check cannot predict a physical
+grating. Internal reflections within each stack are included. Edge coupling,
+feedback between screens and diffraction within the thickness are omitted.
+Use [crossed](crossed.md) for a periodic full-wave comparison.
+
+以 film_map 替代 mask 或 jones，labels 从零编号，stacks 按入射顺序提供膜层。
+各区前表面对齐，较薄处在后侧补相同透明介质至列表最大总厚度，累计 z 含该厚度。
+示例空区相位因子为 i，半波层为 −1。诊断列出各区补长、折射率、复透射与功率。
+仅适用于近轴、横向缓变的局部正入射近似。保留各区内部多次反射，忽略区间横向
+耦合、屏间反馈与厚度内衍射。两像素代数检查不能用于真实光栅预报。

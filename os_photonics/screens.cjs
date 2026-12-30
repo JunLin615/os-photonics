@@ -35,6 +35,41 @@ function apply(grid, mask, jones) {
   return out;
 }
 
+// Independent normally illuminated columns, referenced to a common exit plane.
+function coating(map, wavelength_nm, host) {
+  keys(map,['stacks','labels']);
+  const {stacks,labels}=map;
+  if (!Array.isArray(stacks) || !stacks.length || !Array.isArray(labels))
+    throw Error('expected film stacks and label grid');
+  const depths=stacks.map(layers=>{
+    if (!Array.isArray(layers)) throw Error('expected layer array');
+    return layers.reduce((d,layer)=>{
+      keys(layer,['n','thickness_nm']);
+      if (!Number.isFinite(layer.thickness_nm) || layer.thickness_nm<0)
+        throw Error('invalid film thickness');
+      return d+layer.thickness_nm;
+    },0);
+  });
+  const depth_nm=depths.reduce((a,b)=>Math.max(a,b),0);
+  const columns=stacks.map((layers,i)=>{
+    const padding_nm=depth_nm-depths[i];
+    const {t,R,T,A,balance_error,indices}=require('./film.cjs')({
+      wavelength_nm,incident_n:host,substrate_n:host,polarization:'s',
+      layers:padding_nm ? [...layers,{n:host,thickness_nm:padding_nm}] : layers
+    });
+    return {padding_nm,t,R,T,A,balance_error,indices};
+  });
+  const mask=labels.map(row=>{
+    if (!Array.isArray(row)) throw Error('expected film label row');
+    return row.map(i=>{
+      if (!Number.isInteger(i) || i<0 || i>=columns.length)
+        throw Error('unknown film label');
+      return columns[i].t;
+    });
+  });
+  return {mask,report:{depth_nm,columns}};
+}
+
 module.exports = function screens(input) {
   keys(input,['task','wavelength_nm','dx_nm','dy_nm','n','field','ex','ey','steps']);
   const {wavelength_nm,dx_nm,dy_nm,n,field,ex,ey,steps}=input;
@@ -45,10 +80,13 @@ module.exports = function screens(input) {
   const planes=[], saved=[];
   let z=0;
   for (const [i,step] of steps.entries()) {
-    keys(step,['mask','jones','gap_nm','save']);
-    const {mask,jones,gap_nm,save=false}=step;
-    if (typeof save!=='boolean' || (mask!==undefined && jones!==undefined))
+    keys(step,['mask','jones','film_map','gap_nm','save']);
+    const {jones,film_map,gap_nm,save=false}=step;
+    if (typeof save!=='boolean' || [step.mask,jones,film_map].filter(v=>v!==undefined).length>1)
       throw Error('expected boolean save and at most one screen per step');
+    const film=film_map===undefined ? null :
+      coating(film_map,wavelength_nm,incident.host?.phase_index ?? n ?? 1);
+    const mask=film ? film.mask : step.mask;
     let next=current.field ? {field:current.field} : {ex:current.ex,ey:current.ey};
     if (mask!==undefined || jones!==undefined) {
       const grids=Object.values(next);
@@ -57,9 +95,9 @@ module.exports = function screens(input) {
       Object.keys(next).forEach((k,c)=>{ next[k]=output.map(row=>row.map(p=>p[c])); });
     }
     const {diagnostics,...fields}=waves({...geometry,...next,z_nm:gap_nm});
-    z+=gap_nm;
+    z+=gap_nm+(film ? film.report.depth_nm : 0);
     if (!Number.isFinite(z)) throw Error('axial distance overflow');
-    planes.push({step:i,z_nm:z,...diagnostics});
+    planes.push({step:i,z_nm:z,...diagnostics,...(film ? {film_map:film.report} : {})});
     if (save) saved.push({step:i,z_nm:z,...fields});
     current=fields;
   }
