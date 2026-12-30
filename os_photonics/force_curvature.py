@@ -132,8 +132,12 @@ def derivative(*, nodes, values, half_width, disk, analytic_force_N, method="dir
         raise ValueError("unknown enclosure method")
     tail = M*q**n*(n-(n-1)*q)/(1-q)**2
     variation = tail+sum(j*abs(coefficients[j, 0]) for j in range(2, n))
+    # Sum j(j-1) q^j from n onwards, without cancellation near q=1.
+    tail2 = M*q**n*(n*(n-1)/(1-q)+2*n*q/(1-q)**2+2*q*q/(1-q)**3)
+    curvature = tail2+sum(j*(j-1)*abs(coefficients[j, 0]) for j in range(2, n))
     slope = coefficients[1, 0]
-    if not slope.is_finite() or not variation.is_finite():
+    if not all(x.is_finite() for x in (slope, variation, curvature)):
         raise ArithmeticError("unresolved Taylor coefficient solve")
-    return dict(slope_N=slope/h, variation_N=(variation/h).upper(),
+    return dict(curvature_N=(curvature/h**2).upper(),
+                slope_N=slope/h, variation_N=(variation/h).upper(),
                 tail_N=(tail/h).upper(), monotone=abs(slope) > variation)
