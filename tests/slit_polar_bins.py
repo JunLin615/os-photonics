@@ -102,3 +102,32 @@ for order in (1,2):
     lo,hi = out["shared"]["conditional_N"]
     assert lo<=truth<=hi
 assert solve(**q,order=4)["status"]=="unresolved"
+
+# Independent receiver calibration at each angle and polarization.
+from os_photonics.slit_response_matrix import calibrate_pixels
+data = scan(0)
+pilots = []
+for i,row in enumerate(data["readings"]):
+    phase = (i+1)*.3
+    sample = dict(angle_deg=row["angle_deg"])
+    for k,ch in enumerate(("S1","S2")):
+        v = (.8+.2*k)*exp(1j*phase*(1-2*k))
+        row[ch] = disk(complex(*row[ch]["center"])*v)
+        counts = [[round(1e12*abs(v+s*r)**2/2) for s in (1,-1)] for r in (1,1j,-1,-1j)]
+        sample[ch] = [dict(frame,counts=counts)]
+    pilots.append(sample)
+settings = dict(source="analytic",edges=[-1,1],pilots=pilots,alpha=.05,ideal_steps=True,
+                stationary=True,independent_poisson=True,matched=True,flat_bins=True)
+response = calibrate_pixels(**settings)["response"]
+result = infer(**data,response=response)
+assert abs(result["center_N"]-truth)<1e-30
+assert result["conditional_N"][0]<=truth<=result["conditional_N"][1]
+assert set(result["response"])=={"S1","S2"}
+assert calibrate_pixels(**dict(settings,flat_bins=False))["status"]=="unresolved"
+for bad in (dict(response=dict(response,angles=nodes(4))),
+            dict(response=response,common_detector=True)):
+    try:
+        infer(**data,**bad)
+    except ValueError:
+        continue
+    raise AssertionError("invalid pixel calibration")

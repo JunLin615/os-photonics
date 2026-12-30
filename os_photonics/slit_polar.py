@@ -136,20 +136,29 @@ def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,re
     for row,t in zip(readings,angles):
         if set(row)!={"angle_deg","S1","S2"} or _real(row["angle_deg"])!=_real(t):
             raise ValueError("use the ordered polar centers returned by nodes")
+    pixels = response is not None and set(response)=={"angles","S1","S2"}
+    if pixels and (common_detector or angles!=response["angles"]):
+        raise ValueError("pixel calibration requires matching centers and separate detectors")
     angles = [t+center_deg for t in angles]
     samples = range(len(angles))
     modes = samples if order is None else range(order+1)
     def weight(m,t):
         h = radians(m*half_deg)
         return ((2 if m else 1)/len(angles))*cos(radians(m*t))*(h/sin(h) if h else 1.)
-    D = [[weight(m,t) for t in angles] for m in modes]
-    calibration = None
-    if response is not None:
+    report = None
+    if response is None:
+        D = [[weight(m,t) for t in angles] for m in modes]
+        calibration = None
+    else:
         from .slit_response_matrix import inverse
-        solution = inverse(angles,half_deg,float(motion),order,**response)
-        if solution is None:
-            return dict(status="unresolved",reason="uncertain angular response inverse")
-        D,calibration = solution
+        solutions = {}
+        for key in (("S1","S2") if pixels else ("both",)):
+            model = response[key] if pixels else response
+            solution = inverse(angles,half_deg,float(motion),order,**model)
+            if solution is None:
+                return dict(status="unresolved",reason="uncertain angular response inverse")
+            solutions[key] = solution
+        report = {k:v[1] for k,v in solutions.items()} if pixels else solutions["both"][1]
     if common_detector:
         if (not response or response.get("energy_upper") is None or
                 any(row!=response["weights"][0] for row in response["weights"])):
@@ -174,6 +183,8 @@ def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,re
     tail = 4*(1+abs(z))*output_tail
     combined = None
     for channel in ("S1","S2"):
+        if response is not None:
+            D,calibration = solutions[channel if pixels else "both"]
         data = [r[channel] for r in readings]
         if any(set(d)!={"center","radius"} or _real(d["radius"])<0 for d in data):
             raise ValueError("expected complex field disks")
@@ -274,7 +285,7 @@ def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,re
     lo,hi = center-radius+gain[0],center+radius+gain[1]
     if not isfinite(lo) or not isfinite(hi) or scale<=0:
         raise ArithmeticError("unresolved force arithmetic")
-    return dict(status="bounded",source=source,target=target,response=calibration,order=len(modes)-1,extinction_N=scale*ext,recoil_N=scale*recoil,
+    return dict(status="bounded",source=source,target=target,response=report,order=len(modes)-1,extinction_N=scale*ext,recoil_N=scale*recoil,
                 center_N=center,cost_N=cost,gain_shift_N=gain,conditional_N=[lo,hi],
                 sign="positive" if lo>0 else "negative" if hi<0 else "unresolved")
 

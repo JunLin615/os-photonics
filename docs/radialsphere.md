@@ -2625,3 +2625,36 @@ interval width in N across six synthetic spheres.
 表内为逆范数和六个合成球的最大力区间宽度（N）。八阶重遮挡时逆范数
 从 1030 降至 390，轻遮挡时从 8.96 增至 9.65。各阶判号数均未改变，
 48 个有界结果覆盖独立参考，另六个仍因点数不足未决。
+
+### Separate polar receiver pixels / 各角和偏振独立标定
+
+Call `slit_response_matrix.calibrate_pixels` with ordered `pilots` rows
+containing `angle_deg` and `S1`, `S2` lists of balanced four-step frames,
+one per bin. A unit field illuminates just that bin. The reconstructed
+value is its integrated complex weight. Require a stationary matched
+reference with ideal steps, independent Poisson events and externally
+known flat response **within** each bin. Split alpha across both axes,
+polarizations, angles and bins. Bound each polarization's L1 error by
+the worst row sum. Add the calibration risk to any scan risk.
+
+Pass the returned `response` to either polar solver with the same
+ordered centers. Each component now has its own inverse diagnostics.
+Do not request a common detector. Run `python -I tests/slit_polar_bins.py`
+and `python benchmarks/slit_pixels.py` after installation.
+
+[Registered synthetic study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226887781)
+used order 8 and four flat bins per pixel. Each cell gives sign decisions
+out of six and maximum interval width (N). All 36 calibrations and forces
+covered the independent inputs. Reusing the middle S1 calibration across
+the entire array missed all 36 forces and reversed 16 signs.
+
+| Total pilot scale | Drop 0 | Drop 2 each | Drop 4 each |
+|---|---:|---:|---:|
+| 8e14 | 6, 1.45e-22 | 0, 1.44e-21 | 0, 3.70e-20 |
+| 8e16 | 6, 1.87e-23 | 5, 1.74e-22 | 0, 4.54e-21 |
+
+按极角、偏振和分段分别提供单位照明的四相平衡计数，需独立泊松事件、
+理想相位步进、稳定匹配参考及外部保证的段内平坦响应。把标定风险加到
+扫描风险中。将输出响应交给同顺序的极角读出，不启用共用探测器。
+表内为六例判号数和最大区间宽度（N）。合成标定和力均覆盖 36/36，
+误用中心角 S1 标定时力覆盖 0/36，16 例反号。
