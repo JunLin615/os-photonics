@@ -1,7 +1,7 @@
 """Equal-total-intensity tomography of one Hermitian Jones response."""
 from fractions import Fraction
 from itertools import combinations
-from math import isfinite, nextafter
+from math import isfinite, isqrt, nextafter
 
 
 def states(*, squared_norm):
@@ -125,19 +125,26 @@ def _peano(times, weights):
     """Integral of |sum_i weights_i (times_i-s)_+| for affine annihilators."""
     if sum(weights) or sum(t*w for t, w in zip(times, weights)):
         raise ValueError("weights must annihilate affine functions")
-    knots = sorted(set(times))
-    values = [sum(w*(x-t) for w, x in zip(weights, times) if x > t) for t in knots]
-    total = Fraction(0)
-    for t, u, a, b in zip(knots, knots[1:], values, values[1:]):
+    # Sweep from the right. On each open interval the slope is
+    # minus the sum of the weights of all knots to its right.
+    jumps = {}
+    for t, w in zip(times, weights):
+        jumps[t] = jumps.get(t, 0)+w
+    knots = sorted(jumps, reverse=True)
+    total = b = slope = Fraction(0)
+    for u, t in zip(knots, knots[1:]):
+        slope += jumps[u]
+        a = b+slope*(u-t)
         size = abs(a)+abs(b)
         if a*b < 0:
             size = Fraction(a*a+b*b)/size
         total += Fraction(u-t)*size/2
+        b = a
     return total
 
 
 def _shared(result, *, power, times, errors, ratio, knots, widths,
-            corrected, curvature, inputs=(), coherence=(1, 0)):
+            corrected, curvature, inputs=(), coherence=(1, 0), coherence_radius=0):
     """Propagate each matrix entry directly from the original timed readings."""
     matrix = result["matrix"]
     spans = [_span(knots, t) for t in times]
@@ -170,11 +177,27 @@ def _shared(result, *, power, times, errors, ratio, knots, widths,
     if not isfinite(limit):
         raise ArithmeticError("nonfinite shared error budget")
     report = dict(result, separate_error=result["operator_error"], operator_error=limit)
+    radius = Fraction(coherence_radius)
+    coherence = tuple(map(Fraction, coherence))
+    u, s = coherence
+    if not 0 <= radius <= 1 or u*u+s*s > (1-radius)**2:
+        raise ValueError("coherence disk must lie inside the closed unit disk")
     estimates = []
     for v in inputs:
         row = _functional(v, coherence)
         estimate = float(sum(row[i]*corrected[i] for i in range(16))/power)
         error = bound(row, estimate)
+        if radius:
+            # The true linear response to mean coherence has two
+            # uncertain slopes. Bound each directly from all probes.
+            base = _functional(v, (0, 0))
+            slopes = []
+            for direction in ((1, 0), (0, 1)):
+                unit = _functional(v, direction)
+                diff = {i: unit[i]-base[i] for i in base}
+                exact = sum(diff[i]*corrected[i] for i in base)/power
+                slopes.append(abs(exact)+bound(diff, exact))
+            error += radius*_norm_upper(*slopes)
         width = float(error)
         if Fraction(width) < error:
             width = nextafter(width, float("inf"))
@@ -184,6 +207,14 @@ def _shared(result, *, power, times, errors, ratio, knots, widths,
     if estimates:
         report["predictions"] = estimates
     return report
+
+
+def _norm_upper(x, y):
+    """Round the Euclidean norm of two fractions upwards."""
+    square = x*x+y*y
+    scaled = (square.numerator*square.denominator) << 128
+    root = isqrt(scaled)
+    return Fraction(root+(root*root < scaled), square.denominator << 64)
 
 
 def _functional(v, coherence=(1, 0)):
@@ -217,7 +248,7 @@ def _span(knots, t):
 
 
 def segmented(*, squared_norm, readings, errors, times_s, power_ratio, anchors, curvature,
-              inputs=(), coherence=(1, 0)):
+              inputs=(), coherence=(1, 0), coherence_radius=0):
     """Interpolate repeated lower-power probes on consecutive time intervals."""
     if len(times_s) != 16 or len(readings) != 16 or len(errors) != 16 or len(anchors) < 2:
         raise ValueError("expected 16 timed readings and at least two anchors")
@@ -238,7 +269,7 @@ def segmented(*, squared_norm, readings, errors, times_s, power_ratio, anchors, 
     result = recover(squared_norm=squared_norm, readings=corrected, errors=uncertainty)
     return _shared(result, power=Fraction(squared_norm), times=times, errors=errors,
                    ratio=ratio, knots=knots, widths=widths, corrected=corrected, curvature=bound,
-                   inputs=inputs, coherence=coherence)
+                   inputs=inputs, coherence=coherence, coherence_radius=coherence_radius)
 
 
 def shutter_errors(*, times_s, widths_s, errors, curvature):
