@@ -1,0 +1,92 @@
+"""Continuum harmonic reflected OPD from rectangular front-face loads."""
+from math import pi
+
+from .film_loads import _finite, _vector
+
+
+def _transfer(a, b):
+    """Unit-depth compliance and axial overlap of thermal and virtual strain profiles."""
+    import numpy as np
+
+    def ratio(x, y):
+        return np.divide(x, y, out=np.ones_like(x), where=y != 0)
+
+    def squared_exponential(z):
+        return z*ratio(-np.expm1(-z), z)**2
+
+    # a and b have nonnegative real parts. Scale out cosh(a)cosh(b)
+    # analytically so thick evanescent layers never require exp(+a).
+    smaller = np.where(a.real < b.real, a, b)
+    delta = np.where(a.real < b.real, b-a, a-b)
+    cross = np.exp(-2*smaller)*squared_exponential(delta)
+    cross = np.where(a.real < b.real, -cross, cross)
+    norm = (1+np.exp(-2*a))*(1+np.exp(-2*b))
+    thermal = (squared_exponential(a+b)+cross)/np.where(a == 0, 1, a)/norm
+    # A very small a relative to b cancels the two terms. Evaluate the
+    # integrated derivative identity instead in this regime.
+    mask = abs(a) < .1*abs(b)
+    if np.any(mask):
+        x, y = a[mask], b[mask]
+        sech = 4*np.exp(-x-y)/norm[mask]
+        thermal[mask] = (1-sech-y*ratio(np.tanh(x), x)*np.tanh(y))/(x*x-y*y)
+    small = (abs(a)+abs(b)) < 1e-4
+    thermal[small] = .5-5*a[small]**2/24-b[small]**2/8
+    return thermal, ratio(np.tanh(b), b)
+
+
+def guided_patch(*, size_m, pump_m, probe_m, heat_W, force_N, conductivity_W_mK,
+                 capacity_J_m3K, E_Pa, nu, alpha_per_K, density_kg_m3, mass_per_s,
+                 frequency_Hz, orders):
+    """Return complex reflected heat, force and joint paths (m), exp(+i Omega t).
+
+    Use [[x0,x1],[y0,y1]] rectangles on the z=0 face, normalized total
+    absorbed power and +z force, a uniform probe average and inclusive
+    maximum cosine orders [nx,ny]. Sides are insulated and shear free.
+    Both transverse displacements vanish throughout. Rear axial motion
+    and temperature rise are zero. Mass-proportional damping only.
+    """
+    import numpy as np
+
+    if (not _vector(size_m, 3) or min(size_m) <= 0
+            or not _vector(orders, 2) or any(type(n) is not int or n < 0 for n in orders)
+            or not all(_finite(v) and v > 0 for v in
+                       (conductivity_W_mK, capacity_J_m3K, E_Pa, density_kg_m3))
+            or not all(map(_finite, (nu, alpha_per_K, heat_W, force_N, mass_per_s, frequency_Hz)))
+            or not -1 < nu < .5 or frequency_Hz < 0 or mass_per_s < 0):
+        raise ValueError("need physical slab constants, real load amplitudes and nonnegative orders")
+    for rect in (pump_m, probe_m):
+        if (not isinstance(rect, (list, tuple)) or len(rect) != 2
+                or any(not _vector(r, 2) or not 0 <= r[0] < r[1] <= length
+                       for r, length in zip(rect, size_m))):
+            raise ValueError("need positive-area rectangles inside the front face")
+
+    def axis(i):
+        length = size_m[i]
+        k = np.arange(orders[i]+1)*pi/length
+
+        def average(bounds):
+            lo, hi = bounds
+            if lo == 0 and hi == length:
+                return (k == 0).astype(float)
+            return np.cos(k*((hi+lo)/2))*np.sinc(k*(hi-lo)/(2*pi))
+
+        return k**2, (1.+(k != 0))*average(pump_m[i])*average(probe_m[i])
+
+    x, y, h = size_m
+    mu = E_Pa/(2*(1+nu))
+    axial = 2*mu*(1-nu)/(1-2*nu)
+    omega = 2*pi*frequency_Hz
+    kx, px = axis(0)
+    ky, py = axis(1)
+    k2 = kx[:, None]+ky
+    a = h*np.sqrt(k2+1j*omega*capacity_J_m3K/conductivity_W_mK)
+    b = h*np.sqrt((mu*k2+density_kg_m3*(-omega**2+1j*omega*mass_per_s))/axial)
+    if not mass_per_s and np.any((b.real == 0) & (abs(np.cos(b.imag)) < 1e-12)):
+        raise ValueError("unresolved undamped pole")
+    thermal, compliance = _transfer(a, b)
+    scale = 2*h/(x*y)
+    heat = -scale*alpha_per_K*(1+nu)/(1-nu)*heat_W*h/conductivity_W_mK*(px @ thermal @ py)
+    force = scale*force_N/axial*(px @ compliance @ py)
+    if not np.isfinite([heat, force, heat+force]).all():
+        raise ValueError("nonfinite guided response")
+    return dict(heat=complex(heat), force=complex(force), joint=complex(heat+force))

@@ -533,3 +533,69 @@ with significant unresolved resonance error.
 三档各九例，两行正交泄漏均为 27/27 通过 1e−8，同向三列同时达到 5%
 均为 0/27。最细网格同向误差峰值为 38.51% 和 31.60%。合成对称性检验
 通过，共振精度仍未解决。
+
+### Rectangular pump continuum / 矩形泵浦连续解
+
+Use NumPy with a homogeneous box from (0,0,0) to (X,Y,H). The loaded
+face is z=0. The rear face fixes temperature rise and axial motion.
+Sides are insulated and shear free. All lateral motion is constrained.
+The probe returns twice the mean axial displacement in metres. The
+following uses real amplitudes under exp(+iΩt), including positive heat
+into the front and force along +z. Both are **totals** uniform over the
+pump. No optical phase, lateral traction or strain feedback is inferred.
+
+```python
+from os_photonics.guided_patch import guided_patch
+p = guided_patch(size_m=[1e-4]*3, pump_m=[[9e-6,44e-6],[15e-6,61e-6]],
+                 probe_m=[[13e-6,36e-6],[20e-6,47e-6]],
+                 heat_W=.125, force_N=.375/299792458,
+                 conductivity_W_mK=100., capacity_J_m3K=1e6,
+                 E_Pa=1e6, nu=0., alpha_per_K=1.5e-8,
+                 density_kg_m3=1000., mass_per_s=19869.,
+                 frequency_Hz=80000., orders=[32,32])
+print(p["heat"], p["force"], p["joint"])
+```
+
+Superpose rectangles by complex addition of returned paths. For each
+axis average cos(nπx/X) over the pump and probe intervals, multiply
+the two means and double for n>0. Multiply axis factors for the weight.
+Orders are inclusive in x,y. For lateral wavenumber squared κ² and
+positive shear and constrained axial moduli μ,M, set
+
+    a² = H² (κ² + iΩ Cv/K)
+    b² = H² (μκ² + ρ(−Ω²+iΩγ))/M
+
+Here γ is mass-proportional damping in 1/s. The pressure compliance
+uses tanh(b)/b. Thermal expansion uses the depth integral of
+sinh(as) cosh(bs)/(a cosh(a) cosh(b)), s from rear to front on [0,1],
+times the constrained coefficient α(1+ν)/(1−ν). Scaled exponentials
+keep highly evanescent terms finite. An undamped included pole within
+1e−12 in absolute cosine is rejected. Memory scales with the product
+of order counts. Check both dimensions for convergence.
+
+[Registered trial](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224474883).
+Run `python -I tests/guided_patch.py` after installing. In the same
+environment as the transverse example run `python examples/guided_patch.py`.
+The latter uses γ=0.04×2πF0 and subtracts probe A from probe B.
+The axial solution and a low-order independent depth quadrature agree
+within 1e−9 relative plus 1e−25 m. At each of 8,16,32,64,128 maximum
+orders per axis, all six frequencies pass 1% plus 1e−22 m in all
+three channels against order 256. Changes to 384 meet 0.1% plus
+1e−23 m. This is synthetic cutoff sensitivity, without a rigorous tail
+bound. Narrower footprints can need many more orders.
+
+上例使用均质长方体，前面 z=0，背面固定温升和轴向位移，侧面绝热且无剪切，
+全域约束横向运动。泵浦和探针以米为单位给出两轴区间。热量向内、力沿 +z，
+输入为均布在泵浦矩形上的实调制总功率和总力。返回热、力和联合反射光程的
+复振幅，单位米，为探针区域平均轴向位移的两倍。多矩形可线性叠加。
+不含光学相位推断、横向载荷和应变对温度的反馈。
+
+逐轴取泵浦与探针上的余弦平均，相乘后非零阶乘二。两轴权重相乘。
+上式中 μ 为剪切模量，M 为约束轴向模量，γ 为质量比例阻尼。按上式积分
+虚应变与温度剖面的乘积。高阶采用缩放指数，未阻尼极点余弦绝对值小于
+1e−12 时拒绝。两轴均含截止阶，内存随阶数乘积增长。
+
+按上方命令复算。独立轴向解和低阶深度积分在相对 1e−9 加绝对 1e−25 米内
+一致。按登记矩形取 B 减 A，五档截止阶与 256 阶对照，六频点三通道均满足
+1% 加 1e−22 米，256 至 384 阶变化满足 0.1% 加 1e−23 米。这是合成算例的
+截断敏感性，未给出严格尾界。更窄的光斑可能需要更高阶。
