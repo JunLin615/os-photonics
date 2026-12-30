@@ -595,6 +595,74 @@ def analyzer_power(*,elements,source,incident,analyzer,radius=None):
 
 
 
+
+def mixed_analyzer(*,elements,source,stokes_quv,analyzer_quv,radius=None):
+    """Normalized Stokes input and trace-one analyzer, same completion for all components."""
+    def matrix(v):
+        if (not isinstance(v,(list,tuple)) or len(v)!=3 or
+                not all(type(x) in (int,float) and isfinite(x) for x in v)
+                or hypot(*v)>1+1e-12):
+            raise ValueError("expected normalized Q,U,V in the unit ball")
+        q,u,w = (x/max(1.,hypot(*v)) for x in v)
+        return [[(1+q)/2,complex(u,w)/2],[complex(u,-w)/2,(1-q)/2]]
+
+    rho,H = matrix(stokes_quv),matrix(analyzer_quv)
+    out = conversion(elements,source=source,radius=radius)
+    out.update(stokes_quv=stokes_quv,analyzer_quv=analyzer_quv,power_over_M11=None)
+    if out["status"]!="compatible":
+        return out
+    lo,hi = out["cross_power_fraction"]
+    a,b,c,d,e,f = elements
+    delta = min(radius,32.)/sqrt(2)
+    pairs = [(0,0),(1,1),(0,1),(1,0)]
+    G = [[H[i][j]*rho[l][k] for j,l in pairs] for i,k in pairs]
+    idx = range(2)
+    C = [row[2:] for row in G[:2]]
+    def det(M):
+        return M[0][0]*M[1][1]-M[0][1]*M[1][0]
+    def block(t,q,z):
+        return [[t+q,z],[z.conjugate(),t-q]]
+    def center(P,S):
+        return sum((G[i][j]*P[j][i]+G[i+2][j+2]*S[j][i]).real
+                   for i in idx for j in idx)
+    def extent(P,S):
+        # Twice the sum of singular values of sqrt(P) C sqrt(S).
+        sq = sum((P[i][j]*C[j][k]*S[k][l]*C[i][l].conjugate()).real
+                 for i in idx for j in idx for k in idx for l in idx)
+        prod = abs(det(C))*sqrt(max(0.,det(P).real)*max(0.,det(S).real))
+        return 2*sqrt(max(0.,sq+2*prod))
+    def co(x):
+        return block(1-x+delta,(a+b)/2,complex(c+d,f-e)/2)
+    def cross(x):
+        return block(x+delta,(b-a)/2,complex(c-d,e+f)/2)
+    def support(sign):
+        def value(x):
+            P,S = co(x),cross(x)
+            return sign*(center(P,S)-delta)+delta+extent(P,S)
+        # The PSD completion set is convex, so each signed support is
+        # concave in the crossed fraction. Enclose the final short interval
+        # via the largest blocks in positive semidefinite order.
+        left,right = lo,hi
+        for _ in range(80):
+            u = left+(right-left)/3
+            v = right-(right-left)/3
+            if u>=v:
+                break
+            if value(u)<value(v):
+                left = u
+            else:
+                right = v
+        bound = max(sign*(center(co(x),cross(x))-delta) for x in (left,right))
+        return max(value(lo),value(hi),bound+delta+extent(co(left),cross(right)))
+
+    cap = (1+min(1.,hypot(*stokes_quv)))*(1+min(1.,hypot(*analyzer_quv)))/2
+    lower,upper = max(0.,-support(-1)),min(cap,support(1))
+    if lower>upper+1e-10:
+        raise ArithmeticError("unresolved mixed analyzer range")
+    return dict(out,power_over_M11=[min(lower,upper),upper],
+                analyzer_bound="outer_range" if radius else "exact_range")
+
+
 def _disk_ellipse(aa,ab,bb,u,v,r):
     """Support along (u,v) for a centered ellipse clipped by a disk."""
     from math import atan2,cos,sin
@@ -676,5 +744,5 @@ if __name__=="__main__":
     if "analyzer" in data:
         method = analyzer_power
     if "stokes_quv" in data:
-        method = total_return
+        method = mixed_analyzer if "analyzer_quv" in data else total_return
     print(json.dumps(method(**data),allow_nan=False))
