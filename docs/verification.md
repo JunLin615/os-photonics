@@ -1,6 +1,6 @@
 # Verification and handoff / 数值验证与接续
 
-Install from a checkout, then run these commands without network services. Preserve the commit and the original input set. Public results below use synthetic models only.
+Install from a checkout, then run these commands without network services. Preserve the commit and the original input set. For a separate public measurement replay, see [ReS₂](res2.md). The checks below use synthetic models or mathematical references.
 
 ```sh
 python benchmarks/references.py
