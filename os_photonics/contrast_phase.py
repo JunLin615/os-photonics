@@ -1,0 +1,50 @@
+"""Polynomial contrast and two-arm phase uncertainty. Requires NumPy and SciPy."""
+import numpy as np
+from .green_jones import phase_bounds
+
+
+def _basis(t):
+    t = np.asarray(t)[..., None]
+    j = np.arange(5)
+    return [1, 4, 6, 4, 1]*t**j*(1-t)**(4-j)
+
+
+def _controls(samples):
+    raw = np.asarray(samples)
+    if (raw.shape[:2] != (5, 4) or raw.dtype.kind not in "fiu"
+            or not np.isfinite(raw).all() or not raw.size):
+        raise ValueError("need five finite real arrays of four phase quadratures")
+    matrix = _basis(np.linspace(0, 1, 5))
+    return np.linalg.solve(matrix, raw.astype(float).reshape(5, -1)).reshape(raw.shape)
+
+
+def evaluate(samples, fraction):
+    """Interpolate the four quadratures at a normalized material fraction in [0,1]."""
+    if not np.isscalar(fraction) or not 0 <= fraction <= 1:
+        raise ValueError("expected a fraction in [0,1]")
+    return np.tensordot(_basis(fraction), _controls(samples), axes=1)
+
+
+def bounds(samples, center_rad, half_width_rad, *, depth):
+    """Outer and inner extrema for quartic observables of two coherent arms.
+
+    Supply first-axis samples at normalized material fractions 0,1/4,1/2,3/4,1.
+    The second axis lists phases 0,pi/2,pi,3pi/2. Remaining dimensions
+    are independent real observables. Assumes a quadratic dependence of
+    each field on ONE affine material parameter. No rounding enclosure.
+    """
+    if type(depth) is not int or depth < 0:
+        raise ValueError("expected a nonnegative subdivision depth")
+    controls = _controls(samples)[None, ...]
+    for _ in range(depth):
+        rows = [controls]
+        for _stage in range(4):
+            a = rows[-1]
+            rows.append(.5*a[:, :-1]+.5*a[:, 1:])
+        left = np.stack([a[:, 0] for a in rows], axis=1)
+        right = np.stack([a[:, -1] for a in reversed(rows)], axis=1)
+        controls = np.concatenate([left, right])
+    low, high = phase_bounds(np.moveaxis(controls, 2, 0), center_rad, half_width_rad)
+    outer = np.stack([low.min(axis=(0, 1)), high.max(axis=(0, 1))])
+    inner = np.stack([low[:, ::4].min(axis=(0, 1)), high[:, ::4].max(axis=(0, 1))])
+    return dict(outer=outer, inner=inner, pieces=len(controls))
