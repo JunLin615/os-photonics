@@ -4,7 +4,7 @@ from os_photonics.slit_polar import lobatto
 from os_photonics.slit_response_matrix import calibrate_pixels
 
 
-def challenge(anchors=False,replace=False):
+def challenge(anchors=False,replace=False,refine=False):
     from os_photonics.slit_anchors import infer as anchored
     from radial_reference import reference
     rng = np.random.default_rng(761251 if replace else 761245)
@@ -60,9 +60,16 @@ def challenge(anchors=False,replace=False):
                     pixels = result["response"]
                     common = dict(pixels["S1"],weights=[pixels["S1"]["weights"][n//2]]*n)
                     if anchors:
-                        for name,offset in (("replace",0.),) if replace else (("add",0.),("bias",.02)):
+                        offsets = [("replace",0.)] if replace else [("add",0.),("bias",.02)]
+                        methods = ["uniform"]
+                        if refine:
+                            methods += ["modal","local"]
+                            if gap==4 and scale==8e14:
+                                offsets += [(str(x),x) for x in (.005,-.005,.005j,-.005j)]
+                        for label,offset,method in [(a,b,c) for a,b in offsets for c in methods]:
+                            name = label+"_"+method if refine else label
                             out = anchored(**args,response=pixels,forward=pole(0,offset),backward=pole(1),
-                                           residual_margin=1e-10)
+                                           residual_margin=1e-10,refinement=method)
                             if "conditional_N" not in out:
                                 print(radius,g,gap,scale,name,good,out["status"],out["reason"])
                                 continue
@@ -88,4 +95,5 @@ def challenge(anchors=False,replace=False):
 
 if __name__=="__main__":
     import sys
-    challenge("--anchors" in sys.argv or "--replace" in sys.argv,"--replace" in sys.argv)
+    refine = "--refine" in sys.argv
+    challenge(refine or "--anchors" in sys.argv or "--replace" in sys.argv,"--replace" in sys.argv,refine)

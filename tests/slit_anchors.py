@@ -35,3 +35,21 @@ for order in (1,2,4,7,9):
 assert infer(**dict(args,order=10))["status"]=="unresolved"
 assert infer(**dict(args,order=2,forward=disk(a+b+.1)))["status"]=="incompatible"
 assert infer(**dict(args,response=dict(args["response"],radius=.99)))["status"]=="unresolved"
+
+# Nonflat detector within a slit. A linear gradient e*x contributes
+# e*i times the first angular moment, with L1 norm |e|/2.
+for phase in range(11):
+    rows = []
+    for i,t in enumerate(lobatto(9,40,140)):
+        u = radians(t)
+        slope = .0003*exp(.39j*(phase+i))
+        mu = cos(u)*sin(h)/h+slope*sin(u)*(cos(h)-sin(h)/h)/h
+        rows.append(dict(angle_deg=t,S1=disk(a+b*mu),S2=disk(b+a*mu)))
+    case = dict(args,order=7,readings=rows,gain_radius=0,forward=disk(a+b),
+                backward=disk(a-b),response=dict(edges=[-1,1],weights=[[[1,0]]]*9,radius=.00015))
+    width = float("inf")
+    for method in ("uniform","modal","local"):
+        out = infer(**case,refinement=method)
+        lo,hi = out["conditional_N"]
+        assert lo<=truth<=hi and hi-lo<=width+1e-32
+        width = hi-lo
