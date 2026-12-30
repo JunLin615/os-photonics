@@ -19,7 +19,7 @@ function project(X,Y) {
   const min=Math.max(X[2][0],low[0]+low[1])
   const max=Math.min(X[2][1],high[0]+high[1],2-yl)
   check(min<=max+1e-12&&low.every((v,i)=>v<=high[i]+1e-12),'No passive completion')
-  return powers=>{
+  const limits=powers=>{
     // Both weights are nonnegative. At the lower sum allocate the
     // fewest possible watts to the heavier channel, and vice versa.
     const i=powers[0]>=powers[1]?0:1,j=1-i
@@ -29,6 +29,19 @@ function project(X,Y) {
     return [Math.max(0,a-1e-12*(powers[0]+powers[1])),
       Math.min(powers[0]+powers[1],b+1e-12*(powers[0]+powers[1]))]
   }
+  limits.vertices=()=>{
+    // At fixed sum the extremes are on the lower and upper edges.
+    // Their slopes change at the two remaining box corners.
+    const points=[]
+    for(const v of [min,max,low[0]+high[1],high[0]+low[1]]) {
+      if(v<min||v>max)continue
+      for(const s of [Math.max(low[0],v-high[1]),Math.min(high[0],v-low[1])])
+        points.push([s,v-s])
+    }
+    check(points.length,'Unresolved response polygon')
+    return points
+  }
+  return limits
 }
 
 // Tighten all three facet pairs before adding two response polygons.
@@ -47,6 +60,55 @@ function missing(R,T) {
     const W=powers[0]+powers[1],[lo,hi]=collected(powers)
     return [W-hi,W-lo]
   }
+}
+
+// For a positive denominator, N/D <= t exactly when N-tD <= 0.
+// The same feasible (s,p) pair enters both bands at a common setting.
+function compare(spec,bands,records,reports,summary) {
+  const {numerator,denominator,channel}=spec??{}
+  check(bands.has(numerator)&&bands.has(denominator)&&['R','T'].includes(channel),
+    'Compare named bands for R or T')
+  const field=channel==='R'?'reflected_W':'transmitted_W'
+  const lower=reports[denominator][field][0]
+  const meta={numerator,denominator,channel,denominator_floor_W:lower}
+  if(!(lower>1e-10*reports[denominator].incident_W))
+    return {...meta,status:'denominator_unresolved',ratio:null}
+  const A=bands.get(numerator),B=bands.get(denominator)
+  const keys=new Set([...A.keys(),...B.keys()])
+  check(keys.size<=4096,'Reduce compared conditions')
+  const cells=Array.from(keys,k=>{
+    const a=A.get(k),b=B.get(k)
+    const {wavelength_nm,angle_deg}=a??b
+    const corners=records.get(k)?.[channel].vertices()??[[0,0],[0,1],[1,0],[1,1]]
+    const watts=(v,r)=>r?v[0]*r.powers[0]+v[1]*r.powers[1]:0
+    const options=corners.map(v=>({sp:v,num_W:watts(v,a),den_W:watts(v,b)}))
+    return {wavelength_nm,angle_deg,options}
+  })
+  const cap=reports[numerator][field][1]/lower
+  check(Number.isFinite(cap),'Unresolved ratio scale')
+  function extreme(sign) {
+    let lo=0,hi=cap
+    const witness=[]
+    let N,D
+    for(let i=0;i<=60;i++) {
+      const t=(lo+hi)/2
+      N=D=0
+      for(const {wavelength_nm,angle_deg,options} of cells) {
+        let best=options[0]
+        for(const v of options)
+          if(sign*(v.num_W-t*v.den_W)>sign*(best.num_W-t*best.den_W))best=v
+        if(!summary&&i===60)witness.push({wavelength_nm,angle_deg,...best})
+        N+=best.num_W
+        D+=best.den_W
+      }
+      if(N>t*D)lo=t
+      else hi=t
+    }
+    check(D>0&&Number.isFinite(N/D),'No stable denominator witness')
+    return {num_W:N,den_W:D,value:N/D,bracket:[lo,hi],...(summary?{}:{witness})}
+  }
+  const min=extreme(-1),max=extreme(1)
+  return {...meta,status:'evaluated',ratio:[min.value,max.value],min,max}
 }
 
 module.exports=function supplier({spectrum,rays,source,summary}) {
@@ -104,5 +166,8 @@ module.exports=function supplier({spectrum,rays,source,summary}) {
       transmission_bounds:transmitted_W.map(v=>v/incident_W),
       reflection_bounds:reflected_W.map(v=>v/incident_W),...(summary?{}:{channels})}])
   }
-  return {source,method:'passive_bounds',bands:Object.fromEntries(reports),heat:null}
+  const out={source,method:'passive_bounds',bands:Object.fromEntries(reports),heat:null}
+  if(spectrum.comparison!==undefined)
+    out.comparison=compare(spectrum.comparison,bands,records,out.bands,summary)
+  return out
 }
