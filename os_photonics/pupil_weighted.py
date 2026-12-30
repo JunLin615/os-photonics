@@ -41,7 +41,7 @@ class Monitor:
             raise ValueError("positive vacuum wavelengths required")
         if type(levels) is not int or levels < 1 or not 0 <= _number(limit) <= 1:
             raise ValueError("expected positive integer peak code and a fractional limit")
-        cells, watts, pair, _ = _prepare(stack, target, target_nm, tiles, angle_panels)
+        cells, watts, pair = self._optics(stack, target, target_nm, tiles, angle_panels)
         if min(watts) <= 0:
             raise ValueError("expected positive target powers")
         self._metadata = dict(source=source, target_nm=target_nm, pilot_nm=pilot_nm,
@@ -57,6 +57,9 @@ class Monitor:
             if peak:
                 self._codes[name] = tuple(round(levels*p/peak) for p in part)
 
+    def _optics(self, stack, target, target_nm, tiles, angle_panels):
+        return _prepare(stack, target, target_nm, tiles, angle_panels)[:3]
+
     def recipe(self):
         """Duty codes in target order, v then u, u changing fastest."""
         return dict(self._metadata, codes=dict(self._codes),
@@ -64,6 +67,13 @@ class Monitor:
 
     def assess(self, *, readings, calibration_source, chromatic_error, weight_error, shift_u, shift_v):
         """Enclose transmitted minus limit times surviving power in watts."""
+        report, args = self._constraints(readings, calibration_source, chromatic_error,
+                                         weight_error, shift_u, shift_v)
+        if args is None:
+            return report
+        return dict(report, **self._estimate(self._values, *args))
+
+    def _constraints(self, readings, calibration_source, chromatic_error, weight_error, shift_u, shift_v):
         if not isinstance(calibration_source, str) or not calibration_source.strip():
             raise ValueError("declare calibration and registration assumptions")
         if not isinstance(readings, dict) or readings.keys() != self._codes.keys():
@@ -82,7 +92,7 @@ class Monitor:
         for name, codes in self._codes.items():
             interval = _monitor(readings[name], 0)
             if interval is None:
-                return dict(report, status="incompatible", pattern=name)
+                return dict(report, status="incompatible", pattern=name), None
             duty = [Fraction(n, self._metadata["levels"]) for n in codes]
             capacities = [s*d for s, d in zip(self._areas, duty)]
             area = sum(capacities)
@@ -96,8 +106,11 @@ class Monitor:
             constraints.append((capacities, area*lo, area*hi))
             diagnostics[name] = dict(weight_allowance=_outward(drift, 1),
                                      mean=[max(0., _outward(lo, -1)), min(1., _outward(hi, 1))])
+        return report, (constraints, rx, ry)
+
+    def _estimate(self, envelopes, constraints, rx, ry):
         endpoints, allowances = [], []
-        for sign, values in zip((-1, 1), self._values):
+        for sign, values in zip((-1, 1), envelopes):
             density = [v/s for v, s in zip(values, self._areas)]
             error = _variation(self._cells, density, rx, ry)
             value = _extreme(values, constraints, sign)
@@ -106,7 +119,7 @@ class Monitor:
             endpoints.append(_outward(sign*min(sign*physical, sign*value+error), sign))
             allowances.append(_outward(error, 1))
         status = "below" if endpoints[1] < 0 else "above" if endpoints[0] > 0 else "unresolved"
-        return dict(report, status=status, residual_W=endpoints, registration_allowance_W=allowances)
+        return dict(status=status, residual_W=endpoints, registration_allowance_W=allowances)
 
 
 if __name__ == "__main__":

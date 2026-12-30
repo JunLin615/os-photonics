@@ -1,0 +1,134 @@
+"""Common lab-frame Stokes constraints across a partially monitored high-NA pupil."""
+from fractions import Fraction as F
+import json
+import math
+import sys
+
+from .pupil_film import _prepare
+from .pupil_weighted import Monitor as _Monitor, _outward
+from .sector_pupil import _interval, _number
+
+
+def _vertices(q, u, degree, steps):
+    """Rational circumscribed polygon clipped to the calibration box."""
+    a, b = _interval(q)
+    c, d = _interval(u)
+    radius = _number(degree)
+    if min(a, c) < -1 or max(b, d) > 1 or not 0 <= radius <= 1:
+        raise ValueError("expected normalized Q, U and maximum degree")
+    if type(steps) is not int or steps < 1:
+        raise ValueError("positive tangent count per quadrant required")
+    if max(0, a, -b)**2+max(0, c, -d)**2 > radius**2:
+        return []
+    poly = [(a, c), (b, c), (b, d), (a, d)]
+    for i in range(steps):
+        t = F(i, steps)
+        x, y = (1-t*t)/(1+t*t), 2*t/(1+t*t)
+        for _ in range(4):
+            distances = [x*p+y*r-radius for p, r in poly]
+            result = []
+            for j, (p, r) in enumerate(poly):
+                left, right = distances[j-1], distances[j]
+                if left*right < 0:
+                    h, k = poly[j-1]
+                    result.append(((right*h-left*p)/(right-left), (right*k-left*r)/(right-left)))
+                if right <= 0:
+                    result.append((p, r))
+            poly = result
+            x, y = -y, x
+    return list(dict.fromkeys(poly))
+
+
+def _p_fraction(rect, q, u):
+    """Extrema of (1+Q cos(2 phi)+U sin(2 phi))/2 across a rectangle."""
+    a, b, c, d = map(float, rect)
+    norm = math.hypot(q, u)
+    if a <= 0 <= b and c <= 0 <= d:
+        lo, hi = -norm, norm
+    else:
+        center = math.atan2(c+d, a+b)
+        angles = [center+math.remainder(math.atan2(y, x)-center, math.tau)
+                  for x in (a, b) for y in (c, d)]
+        lo_phi, hi_phi = min(angles), max(angles)
+        phase = math.atan2(u, q)/2
+        values = [q*math.cos(2*z)+u*math.sin(2*z) for z in (lo_phi, hi_phi)]
+        k = math.ceil((lo_phi-phase)*2/math.pi)
+        while phase+k*math.pi/2 <= hi_phi:
+            values.append(norm if k % 2 == 0 else -norm)
+            k += 1
+        lo, hi = min(values), max(values)
+    # Do not clip to [0,1]. The affine extension beyond the physical
+    # disk is essential for the outer polygon argument.
+    return F(str((1+lo)/2-1e-12)), F(str((1+hi)/2+1e-12))
+
+
+class SharedMonitor(_Monitor):
+    """Shortest-rotation transport from +z and scalar obscuration."""
+
+    def _optics(self, stack, target, target_nm, tiles, angle_panels):
+        if any("polarization" in row for row in target):
+            raise ValueError("omit local polarization for a shared source")
+        pair = []
+        for pol in ("s", "p"):
+            rows = [dict(row, polarization=pol) for row in target]
+            cells, watts, bounds, _ = _prepare(stack, rows, target_nm, tiles, angle_panels)
+            pair.append(bounds)
+        self._film = list(zip(watts, *pair[0], *pair[1]))
+        # Choose patterns once without any knowledge of source state.
+        unpolarized = [[(s+p)/2 for s, p in zip(a, b)] for a, b in zip(*pair)]
+        return cells, watts, unpolarized
+
+    def _responses(self, state):
+        q, u = map(float, state)
+        limit = _number(self._metadata["limit"])
+        low, high = [], []
+        for cell, (w, s0, s1, p0, p1) in zip(self._cells, self._film):
+            values = [w*((1-f)*s+f*p-limit) for f in _p_fraction(cell, q, u)
+                      for s in (s0, s1) for p in (p0, p1)]
+            low.append(min(values))
+            high.append(max(values))
+        return low, high
+
+    def known_mask(self, *, Q, U, keep):
+        """Independently replay fixed tile means in target coordinates."""
+        q, u = _number(Q), _number(U)
+        if q*q+u*u > 1:
+            raise ValueError("unphysical source polarization")
+        means = list(map(_number, keep))
+        if len(means) != len(self._cells) or min(means) < 0 or max(means) > 1:
+            raise ValueError("require one survival fraction per target tile")
+        ranges = self._responses((q, u))
+        result = [_outward(sum(a*b for a, b in zip(side, means)), sign)
+                  for side, sign in zip(ranges, (-1, 1))]
+        return dict(self._metadata, Q=Q, U=U, residual_W=result)
+
+    def assess(self, *, readings, calibration_source, chromatic_error, weight_error,
+               shift_u, shift_v, Q=(-1, 1), U=(-1, 1), degree_max=1, tangents=4):
+        """Enclose the power residual with one normalized source Stokes vector."""
+        report, args = self._constraints(readings, calibration_source, chromatic_error,
+                                         weight_error, shift_u, shift_v)
+        if args is None:
+            return report
+        vertices = _vertices(Q, U, degree_max, tangents)
+        report.update(Q=Q, U=U, degree_max=degree_max, tangents=tangents, vertices=len(vertices))
+        if not vertices:
+            return dict(report, status="incompatible", reason="source_polarization")
+        rows = [self._responses(v) for v in vertices]
+        tests = [self._estimate(r, *args)["residual_W"] for r in rows]
+        lo, hi = min(r[0] for r in tests), max(r[1] for r in tests)
+        # Relax the common state separately at every angular location.
+        independent = [[op(values) for values in zip(*(r[i] for r in rows))]
+                       for i, op in enumerate((min, max))]
+        relaxed = self._estimate(independent, *args)["residual_W"]
+        lo, hi = max(lo, relaxed[0]), min(hi, relaxed[1])
+        status = "below" if hi < 0 else "above" if lo > 0 else "unresolved"
+        return dict(report, status=status, residual_W=[lo, hi], independent_W=relaxed)
+
+
+if __name__ == "__main__":
+    request = json.load(sys.stdin)
+    monitor = SharedMonitor(**request["design"])
+    output = dict(recipe=monitor.recipe())
+    if "assessment" in request:
+        output["assessment"] = monitor.assess(**request["assessment"])
+    print(json.dumps(output, allow_nan=False))
