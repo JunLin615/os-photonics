@@ -1229,3 +1229,39 @@ replayed with rational cuts. A screening failure is inconclusive.
 允许 +12.81 µW。原来通过的三项依赖二次模型。独立求积和浮点线性
 规划筛选各 25 个形状，依次有 24、25、21、21 个候选。只对零扰动和
 选中的极值候选作有理回放，筛选未通过不代表已严格排除。
+
+### Two extra reference wavelengths / 两个附加标准波长
+
+Run `python benchmarks/pupil_shape_line.py` with NumPy and SciPy.
+pupil_shape_line.solve extends the fixed shape input with a signed
+scale interval multiplying coefficients and optional lines. Use
+at least five free spectral powers. lines uses the same independent
+standard schema as calibration, omitting amplitude, slope and
+curvature priors. The point specifies these exactly for this study.
+The additional fit predicts a held ratio before intersecting it.
+Its calibration, dark and noise assumptions must hold independently.
+
+At both ends of the joint scalar range build all signed inequalities
+from meter, guard and swap. A physical solution is contained in
+the simplex cut by componentwise minima. Pair those power vertices
+with both shape endpoints and check rational supports as above.
+The cuts are affine in shape at fixed power. outer_only does not
+guarantee feasibility. The returned residual_W excludes extra errors.
+Use the fixed probe separately to demonstrate feasibility.
+
+固定已知的幅度、斜率和曲率。给定有符号范围 scale 乘以扰动系数，
+附加 lines 用原独立标准格式去掉上述三组先验。至少五个自由功率。
+先用拟合线预测留出比值再交叠。联合范围两端的约束逐系数放宽得到
+功率外包，再组合功率顶点和两端响应求有理支撑界。outer_only 不保证
+存在共同谱，余量未计附加误差。可用固定点接口另求可行见证。
+
+The [synthetic scalar study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228521047)
+uses x = −.5 for fitting and −.75 for testing the quartic correction.
+Without extra lines and with 10⁶, 10⁸, 10¹⁰ net reference counts
+expected per extra line, the joint power bounds give 0, 0, 2 and
+3 positive intervals out of four, including a 1 nW allowance and
+.1 mW width test. The last scalar range is [−.0001680,.0001519]
+rounded outward. This uses holdouts and one specific shape family.
+四次联合诊断依次 0、0、2、3 例判正且满足宽度（各四例），并已
+加入 1 nW 余量。最高档仍有全通量漂移一例跨零。结果使用了留出，
+只支持所设一维四次响应族。

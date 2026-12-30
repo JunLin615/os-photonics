@@ -100,3 +100,20 @@ else:
     raise AssertionError("unconstrained standard perturbation")
 assert probe.probe(**dict(inputs,point=dict(point,amplitude=9)))["status"]=="point_mismatch"
 print("Calibration null and fixed response checked")
+
+from os_photonics.pupil_shape_line import Study as Line
+cal = sample["calibration"]
+lines = {key:value for key,value in cal.items() if key not in ("slope","amplitude")}
+lines["frames"] = [dict(cal["frames"][0],id="L",x=-.5),
+                   dict(cal["frames"][-1],id="R",x=.5)]
+run = Line(**sample)
+options = dict(inputs,coefficients=[0,-1,0,1],scale=[-.04,.04],lines=lines)
+assert run.enclose(**dict(options,lines=dict(lines,independent=False)))["status"]=="unresolved"
+wrong = dict(lines,frames=[lines["frames"][0],dict(lines["frames"][1],T=400000)])
+assert run.enclose(**dict(options,lines=wrong))["status"]=="holdout_mismatch"
+if "scipy" in globals():
+    result = run.enclose(**options)
+    l,h = result["scale"]
+    assert -.04<l<0<h<.04
+    assert result["status"]=="outer_only" and result["combined_risk"]==.05
+    print("Continuous response coefficient and held reference checked")

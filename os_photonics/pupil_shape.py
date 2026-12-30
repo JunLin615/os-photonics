@@ -18,13 +18,23 @@ class Study(Common):
                            common_response=common_response)
         if not base.get("swap",{}).get("joint_odds_endpoints"):
             return dict(status="unresolved",reason="need a nominal readout and positive total")
+        status,values = self._validate(point,coefficients)
+        if status!="valid":
+            return dict(status=status)
+        a,d,c,shape = values
+        anchor = dict(amplitude=str(a),slope=str(d),curvature=str(c))
+        tested = self._slice(analyzer,swap,base,anchor,shape=shape)
+        return dict(tested,calibration=anchor,coefficients=coefficients,
+                    combined_risk=base["combined_risk"])
+
+    def _validate(self,point,coefficients,multiplier=1):
         a,d,c = [_number(point[key]) for key in ("amplitude","slope","curvature")]
         if a<=0 or not 3<=len(coefficients)<=9:
             raise ValueError("give positive amplitude and 3 to 9 polynomial coefficients")
-        shape = list(map(_number,coefficients))
+        shape = [multiplier*_number(x) for x in coefficients]
         _,_,planes = _calibrate(**self._calibration)
         if not planes or any(a*(x+y*d+z*c)>b for x,y,z,b in planes):
-            return dict(status="point_mismatch")
+            return "point_mismatch",None
         for row in self._calibration["frames"]:
             x = _number(row["x"])
             if sum(v*x**i for i,v in enumerate(shape)):
@@ -39,11 +49,8 @@ class Study(Common):
         values = [sum(v*F(x,32)**i for i,v in enumerate(response)) for x in range(-32,33)]
         minimum = _number(self._meter["anchor_nm"])-_number(self.scale)
         if min(values)<=pad or (max(values)+pad)*_number(self._meter["compensation_nm"])>minimum:
-            return dict(status="unresolved",reason="passivity not established")
-        anchor = dict(amplitude=str(a),slope=str(d),curvature=str(c))
-        tested = self._slice(analyzer,swap,base,anchor,shape=shape)
-        return dict(tested,calibration=anchor,coefficients=coefficients,
-                    combined_risk=base["combined_risk"])
+            return "unresolved",None
+        return "valid",(a,d,c,shape)
 
 
 def solve(*,meter,calibration,panels=1,**options):
