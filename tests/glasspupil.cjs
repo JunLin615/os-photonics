@@ -40,3 +40,22 @@ for(const key of ["transmitted_W","reflected_W"])
   check(Math.abs(matched.beam[key]-direct[key])<1e-15);
 const poor=solve({...example,glass_pupil:{...glass_pupil,origin_xy_nm:[700,100],radial:4,azimuth:6}});
 check(poor.status==="illumination_unresolved"&&poor.heat.status==="source_unresolved"&&poor.beam.status==="source_unresolved");
+
+// Matched plane, full mode and a clipped sector. Empty amplitude is
+// exactly -i sqrt(P * accepted solid-angle fraction) at a common origin.
+for(const span_deg of [360,63]) {
+  const r=solve({...device,substrate_n:1,glass_pupil:{...glass_pupil,na:.85,inner_na:0},
+    collection:{...collection,side:"upper",span_deg,na:.85,inner_na:0}});
+  const port=r.beam.receive;
+  check(port.status==="computed");
+  check(Math.abs(port.empty_sqrt_W[1]+Math.sqrt(.001*span_deg/360))<1e-13);
+  if(span_deg===360) check(Math.abs(port.interference_W-r.beam.transmitted_cross_W)<1e-16);
+  for(const frame of port.frames) {
+    check(Math.abs(frame.plus_W+frame.minus_W-port.signal_W-1e-8)<1e-16);
+    check(Math.abs(frame.plus_W-frame.minus_W-frame.balanced_W)<1e-16);
+  }
+}
+const dark=solve({...example,collection:{...collection,na:.7,inner_na:0}});
+check(dark.beam.receive.empty_W===0&&dark.beam.receive.signal_W===dark.collection.receive.signal_W);
+const mixed=solve(example).beam.receive;
+check(mixed.scattered_W>0&&mixed.change_W<0);

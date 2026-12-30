@@ -39,13 +39,7 @@ function focus(input,jones,k,m) {
     radial:2*radial,azimuth:2*azimuth,supercritical_fraction:Math.max(0,Math.min(1,(critical-low)/(high-low))),
     radial_change:0,azimuth_change:0};
 
-  function grid(n,count,shift) {
-    const angles=Array.from({length:count},(_,j)=>{
-      const phi=2*pi*(j+shift)/count,a=Math.cos(phi),b=Math.sin(phi);
-      return {a,b,p:add(scale(jones[0],a),scale(jones[1],b)),
-        s:add(scale(jones[1],a),scale(jones[0],-b))};
-    });
-    const rows=[];
+  function* rings(n,low,high) {
     for(const sign of [-1,1]) {
       const l=Math.sqrt(Math.max(0,sign*((sign>0?low:high)-critical)));
       const h=Math.sqrt(Math.max(0,sign*((sign>0?high:low)-critical)));
@@ -55,13 +49,24 @@ function focus(input,jones,k,m) {
         const q=m*Math.sqrt(Math.max(0,(1-c)*(1+c)));
         const z=m*t*Math.sqrt(c+critical),wr=sign>0?z:0,wi=sign<0?z:0;
         const ts=ratio(2*V,V+wr,wi),tp=ratio(2*m*V,V+m*m*wr,m*m*wi);
-        const density=weight*(h-l)*t*2*pi/count/Math.sqrt(m*omega);
+        yield {V,q,wr,wi,ts,tp,area:weight*(h-l)*t};
+      }
+    }
+  }
+  function grid(n,count,shift) {
+    const angles=Array.from({length:count},(_,j)=>{
+      const phi=2*pi*(j+shift)/count,a=Math.cos(phi),b=Math.sin(phi);
+      return {a,b,p:add(scale(jones[0],a),scale(jones[1],b)),
+        s:add(scale(jones[1],a),scale(jones[0],-b))};
+    });
+    const rows=[];
+    for(const {V,q,wr,wi,ts,tp,area} of rings(n,low,high)) {
+        const density=area*2*pi/count/Math.sqrt(m*omega);
         const waves=angles.map(({a,b,s,p})=>{
           const S=mul(ts,s),P=mul(tp,p),D=mul([wr,wi],P);
           return {a,b,s,p,S,P,field:[add(scale(D,a),scale(S,-b)),add(scale(D,b),scale(S,a)),scale(P,-q)]};
         });
         rows.push({waves,q,wr,wi,density,V,ts,tp});
-      }
     }
     const sample=([x,y,z])=>{
       const X=k*(x-origin_xy_nm[0]),Y=k*(y-origin_xy_nm[1]),Z=k*z;
@@ -144,6 +149,56 @@ function focus(input,jones,k,m) {
     if(!Object.values(output).every(Number.isFinite)) throw Error("nonfinite glass flux");
     return output;
   }
-  return {drive,diagnostics,flux};
+  function receive(port,project,tol) {
+    const {receive:r,span_deg,azimuth_deg}=port;
+    const x=k*(r.origin_xy_nm[0]-origin_xy_nm[0]),y=k*(r.origin_xy_nm[1]-origin_xy_nm[1]);
+    const lo=Math.max(port.inner_na,inner_na),hi=Math.min(port.na,na);
+    const top=port.side==="upper";
+    const span=span_deg*pi/180;
+    function integrate(n,count,shift) {
+      if(lo>=hi) return [0,0];
+      const angles=span_deg===360?Array.from({length:count},(_,i)=>({
+        mu:2*(i+shift)/count-1,weight:2/count})):nodes(count);
+      const waves=angles.map(({mu,weight})=>{
+        const phi=azimuth_deg*pi/180+span*mu/2;
+        const a=Math.cos(phi),b=Math.sin(phi);
+        return {a,b,weight:weight*span/2,p:add(scale(jones[0],a),scale(jones[1],b)),
+          s:add(scale(jones[1],a),scale(jones[0],-b))};
+      });
+      let sum=[0,0];
+      for(const {ts,tp,area,q} of rings(n,mu(hi),mu(lo))) {
+        const A=top?scale(ts,Math.sqrt(m)):add(ts,[-1,0]);
+        const B=top?scale(tp,Math.sqrt(m)):add([1,0],scale(tp,-1/m));
+        for(const {a,b,weight,p,s} of waves) {
+          const phi=q*(a*x+b*y),S=mul(A,s),P=mul(B,p);
+          const v=project(add(scale(P,a),scale(S,-b)),add(scale(P,b),scale(S,a)));
+          // -i times outgoing angular spectrum, in the receiver's far-field gauge.
+          sum=add(sum,scale(mul(v,[Math.sin(phi),-Math.cos(phi)]),weight*area));
+        }
+      }
+      return scale(sum,Math.sqrt(power_W/(omega*r.solid_angle_sr)));
+    }
+    const empty=integrate(2*radial,2*azimuth,.5);
+    const change=row=>Math.hypot(row[0]-empty[0],row[1]-empty[1]);
+    const delta=Math.max(change(integrate(radial,2*azimuth,.5)),change(integrate(2*radial,azimuth,.125)));
+    const signal=add(empty,r.signal_sqrt_W);
+    const abs2=([x,y])=>x*x+y*y;
+    const frames=r.phase_rad.map(t=>{
+      const ref=mul(r.reference_sqrt_W,[Math.cos(t),Math.sin(t)]);
+      return {phase_rad:t,plus_W:abs2(add(signal,ref))/2,minus_W:abs2(add(signal,scale(ref,-1)))/2,
+        balanced_W:2*(ref[0]*signal[0]+ref[1]*signal[1])};
+    });
+    const error=delta+Math.sqrt(input.heat.irradiance_W_m2)*1e-9*
+      Math.max(r.diagnostics.radial_nm,r.diagnostics.azimuth_nm);
+    const difference=2*(empty[0]*r.signal_sqrt_W[0]+empty[1]*r.signal_sqrt_W[1]);
+    if(![error,difference,abs2(signal),...frames.flatMap(Object.values)].every(Number.isFinite))
+      throw Error("nonfinite coherent receiver");
+    const status=r.status!=="computed"?"source_unresolved":
+      error>tol*Math.sqrt(power_W)?"quadrature_unresolved":"computed";
+    return {status,empty_sqrt_W:empty,signal_sqrt_W:signal,signal_W:abs2(signal),
+      empty_W:abs2(empty),scattered_W:r.signal_W,interference_W:difference,
+      change_W:difference+r.signal_W,amplitude_change_sqrt_W:error,frames};
+  }
+  return {drive,diagnostics,flux,receive};
 }
 module.exports={prepare,focus};
