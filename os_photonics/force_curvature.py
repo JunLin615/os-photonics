@@ -84,3 +84,34 @@ def cubic(*, outer, inner, half_width, disk, analytic_force_N, minimum_N):
     return dict(strong=strong, opposite=opposite, monotone=monotone,
                 unique=opposite and monotone, center_slope_N=a1/h,
                 variation_N=variation/h, derivative_tail_N=derivative_tail/h)
+
+
+def derivative(*, nodes, values, half_width, disk, analytic_force_N):
+    """Enclose the derivative of a real analytic function on the target interval.
+
+    Give distinct scaled nodes in [-1,1] and Arb values at center+h*node.
+    Supply an analytic modulus cap on the complex disk about the center.
+    """
+    from flint import arb_mat
+
+    h, r, M = half_width, disk, analytic_force_N
+    n = len(nodes)
+    if not (2 <= n == len(values) and 0 < h < r and M >= 0
+            and all(x.is_finite() for x in (h, r, M, *values, *nodes))
+            and all(abs(t) <= 1 for t in nodes)
+            and all(not t.overlaps(u) for i, t in enumerate(nodes) for u in nodes[:i])):
+        raise ValueError("use distinct interior or endpoint nodes and a larger analytic disk")
+    q = h/r
+    matrix, rhs = [], []
+    for t, value in zip(nodes, values):
+        u = abs(t)*q
+        matrix.append([arb(1)]+[t**j for j in range(1, n)])
+        rhs.append([value+arb(0, M*u**n/(1-u))])
+    coefficients = arb_mat(matrix).solve(arb_mat(rhs))
+    tail = M*q**n*(n-(n-1)*q)/(1-q)**2
+    variation = tail+sum(j*abs(coefficients[j, 0]) for j in range(2, n))
+    slope = coefficients[1, 0]
+    if not slope.is_finite() or not variation.is_finite():
+        raise ArithmeticError("unresolved Taylor coefficient solve")
+    return dict(slope_N=slope/h, variation_N=(variation/h).upper(),
+                tail_N=(tail/h).upper(), monotone=abs(slope) > variation)
