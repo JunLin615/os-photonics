@@ -1058,3 +1058,35 @@ reintegrates every recovered exposure by 18-point Gauss quadrature.
 24/24 排除，最多访问 37 个盒。固定倍率为 1 时各 24/24。整周期
 盲窗两类候选各 24/24 相容。直接使用帧数据可区分本例的两个低频
 候选，原复比圆盘仍有重叠。没有证明连续状态可辨识或测量可行。
+
+### Two winding amplitudes / 两种角谐波独立调幅
+
+Use `os_photonics.shell_windings.response(series=series,
+windings=(1,-2), weights=(.5-.5j,1+.3j), degree=4, angle_deg=0.)`
+for a circular-pair series built with the sum of two signed index
+perturbations. A profile with winding j has the form g(r,θ) exp(i j φ).
+Include the nominal amplitude in g. Each complex weight multiplies
+one nominal profile. Keep the drive, core and both profile shapes fixed.
+Check passivity over the whole shell after changing weights. A real
+cosine contains two windings. More than two distinct windings or
+two independently varied profiles with the same j are unsupported.
+
+At total degree k, a product with i factors from winding a and k−i
+from winding b has m=spin+i a+(k−i)b. For a≠b these two indices
+determine i uniquely. The boundary coefficient already sums all paths
+with that monomial. `separate` multiplies it by x^i y^(k−i) and returns
+a new series. response also recomputes fluxes and optional active rotation.
+Azimuth count must exceed twice the angular order plus degree times
+the largest absolute winding. This guard does not test convergence,
+verify the assumed windings or certify small modes against roundoff.
+
+Run `python -I tests/shell_windings.py` for negative spin with rotation,
+and `OPENBLAS_NUM_THREADS=1 python benchmarks/counter_winding.py`.
+Direct iteration and replay share the vector shell discretization.
+
+合成双谐波按总阶和角模索引区分两个复权重。三对绕数分别为
+(1,−1)、(1,−2)、(1,0)，每对检验四组独立权重。共同倍率、线性、
+四阶、六阶联合通过 0、3、11、11 /12。纯径向一例非载波功率
+不足以计算相对误差，四法均保留未决。输入非零且非径向的两侧
+各查前三个角偏移，重复模式只计一次，复系数分别通过 27、17、
+51、51 /51。最大参考变化 9.66×10⁻⁵。保持原体素误差结论。
