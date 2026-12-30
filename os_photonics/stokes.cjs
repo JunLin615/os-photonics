@@ -22,17 +22,22 @@ module.exports = function stokes(input) {
   if (!Array.isArray(s) || s.length!==4 || !s.every(Number.isFinite)
     || s[0]<=0 || Math.hypot(...s.slice(1))>s[0]*(1+1e-14))
     throw Error("invalid Stokes power vector");
-  const {r,t,diagnostics} = oblique(input);
+  const model = oblique.direct(input);
+  const {r,t,diagnostics,exit_index,exit_kind} = model;
+  const absorbing = exit_kind==="absorbing_halfspace";
   const [I,Q,U,V] = s;
   const C = [[[(I+Q)/2,0],[U/2,V/2]],[[U/2,-V/2],[(I-Q)/2,0]]];
   const c = Math.cos(angle*Math.PI/180);
   const front = [n/c,n*c];
-  const q2 = ns*ns-(n*Math.sin(angle*Math.PI/180))**2;
-  const back = q2>0 ? [ns*ns/Math.sqrt(q2),Math.sqrt(q2)] : [0,0];
+  const index = exit_index?.[0]??ns;
+  const q2 = index*index-(n*Math.sin(angle*Math.PI/180))**2;
+  const back = absorbing ? model.exit_flux_weights : q2>0 ? [index*index/Math.sqrt(q2),Math.sqrt(q2)] : [0,0];
   // Convert tangential fields to normal-power waves before applying J C J*.
   const normalize = (M,Y)=>M.map((row,i)=>row.map((z,j)=>scale(z,Math.sqrt(Y[i]/front[j]))));
   const reflected_W = transform(normalize(r,front),C);
   const transmitted_W = transform(normalize(t,back),C);
   return {reflected_W,transmitted_W,unaccounted_W:I-reflected_W[0]-transmitted_W[0],
-          evanescent_exit:q2<0,diagnostics};
+          evanescent_exit:!absorbing&&q2<0,diagnostics,
+          ...(exit_index?{exit_index,exit_kind}:{}),
+          ...(absorbing?{substrate_W:transmitted_W[0],exit_q:model.exit_q}:{})};
 };
