@@ -123,6 +123,6 @@ def depth_cycle(*, pump, thermal, incident_W, peak_W, bath_K, frequency_Hz,
     flux = harmonics(power*(1-abs(e[:, 0]-1)**2-rear*abs(e[:, -1])**2))
     top = factors*rise[:, 0]
     top[0] += bath_K
-    return dict(info, status="computed", top_K=top, absorbed_W=factors*absorbed,
+    return dict(info, status="computed", rise_fourier_K=rise, top_K=top, absorbed_W=factors*absorbed,
                 support_W=factors*support, optical_defect_W=factors*(absorbed-flux),
                 thermal_defect_W=factors*(absorbed-support-stored))

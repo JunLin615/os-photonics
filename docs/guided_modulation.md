@@ -3816,3 +3816,61 @@ depth, nonlinear stability, omitted-frequency or rounding bound follows.
 周期扰动均增长，独立差分导数与 Radau 传播也支持反号。只改变
 线性化导数，不能据此断言真实材料失稳，亦未证明连续深度或
 非线性稳定性。原 600 mW 调制越温限制保留。
+
+### Continuous film under periodic drive / 周期驱动下的连续膜
+
+[Protocol](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8231711268).
+With NumPy and SciPy, run `python -I examples/guided_depth_floquet.py`
+and `python -I tests/guided_depth_floquet.py` after installation. Use one
+BLAS thread. `guided_depth_floquet.depth_floquet` takes the same settings
+as `depth_cycle`, a positive perturbation order `sidebands` and optional
+derivative multiplier. The returned base includes `rise_fourier_K`,
+temperature rise coefficients from DC through order across all Chebyshev
+nodes, front to rear. Reconstruct the real rise by doubling positive
+frequencies and taking the real part. A failed base has no mode estimate.
+
+For the same 532 nm pump at normal incidence from vacuum, differentiate
+the optical boundary problem A E = b at each sampled phase by solving
+A δE = −δA E. Both the index change and the field change contribute
+to the absorbed watts per unit fractional depth. Fourier transform
+the temperature Jacobian J of this source and use the perturbation
+exp(s t) Σ θⱼ exp(i j Ω t). At each interior node solve
+
+    θⱼ″ / R − (s + i j Ω) C θⱼ + Σ Jⱼ₋ₖ θₖ = 0
+
+with film thermal resistance R, capacity C, insulated front and fixed
+bath after contact and support. Continue through the support using
+cosh and sinh(u)/u as in the steady mode problem. The returned
+`matrix(s)` maps temperatures ordered by j from negative to positive,
+then by depth, to boundary and interior residuals. Its determinant
+is real for real s by conjugation and order reversal. `real_mode`
+bisects a sign change after dividing each row by its largest magnitude.
+Check the smallest singular value relative to the largest and to the
+next smallest. A small residual alone cannot establish accuracy in s.
+
+With ±4 and ±8 perturbation orders and the registered base refinements,
+11/12 real candidates agree to 0.1%. At 1% relative to the finer
+spectral rate, 8/64 and 16/128 cell maps pass 10/12 and 11/12.
+All seven nominal roots are negative, including −22938.65/s for the
+held case. The three artificial near-neutral roots are +773.52, +1147.61
+and +1335.87/s. The first differs by 1.017% on 8/64. For a frozen
+derivative, the pure thermal layer solution gives −24589.45478/s
+within 1e−5 relative. At 200 mW ×40, the two spectral roots differ
+by 5.004% and the cell differences are 4.484% and 3.035%.
+
+[Further harmonic checks](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8231752867)
+on that last case at depth degree 12 with 128 phases give 3.432, no
+bracket sign change, 4.185 and 3.983 million/s for orders 8, 12, 16
+and 20. All three singular ratios are below 2e−12 yet the last
+change is 5.062%. The bracket can include multiple roots. Mode
+identity and the growth rate here remain unresolved. The historical
+cell change of 1.41% remains outside tolerance. No search of the
+whole complex plane, nonlinear stability claim, temperature extension
+or measurement is implied.
+
+对周期稳态沿深度求光场对温度的导数，吸收导数作傅里叶卷积，基底
+解析传递到恒温背面。实根加密过 11/12，两档有限体积对照各过
+10/12、11/12。七组标称实根均负，三个近临界人工倍率均正。200 mW
+人工倍率 ×40 的细粗差 5.004%，另加到 12 阶无变号，16 到 20 阶差
+5.062%。小奇异残差不能保证找到了同一模态。保留原加密 1.41% 失败，
+不据此推断全谱、非线性稳定、越温状态或真实材料表现。
