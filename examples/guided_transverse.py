@@ -17,7 +17,7 @@ def harmonic(xy):
     return np.cos(pi*xy).prod(axis=-1)
 
 
-def weights(xy, faces, order):
+def weights(xy, faces, order, pump=lambda p: 1+.8*harmonic(p), probe=lambda p: .6*harmonic(p)):
     """Integrate each triangle's barycentric hats against 1 and cos(x)cos(y)."""
     r, w = leggauss(order)
     u, v = np.meshgrid((1+r)/2, (1+r)/2)
@@ -25,14 +25,14 @@ def weights(xy, faces, order):
     rule = (u*np.outer(w, w)/4).ravel()
     vertices = xy[faces]
     jacobian = abs(np.linalg.det(vertices[:, 1:]-vertices[:, :1]))
-    samples = harmonic(basis @ vertices)
+    samples = basis @ vertices
     def distribute(values):
         blocks = jacobian[:, None]*((values*rule) @ basis)
         return np.bincount(faces.ravel(), weights=blocks.ravel(), minlength=len(xy))
-    return distribute(1+.8*samples), distribute(.6*samples)
+    return distribute(pump(samples)), distribute(probe(samples))
 
 
-def build(n, depth=16):
+def build(n, depth=16, **profiles):
     data = model(n)
     mesh = solve(dict(kind="mesh", frame="bench", size_m=[L]*3, shape=[n, n, depth], mirror_axes="xy"))
     nodes, cells = mesh["nodes_m"], mesh["tetrahedra"]
@@ -43,8 +43,8 @@ def build(n, depth=16):
     local = {v: i for i, v in enumerate(front)}
     faces = np.array([[local[i] for i in t] for t in triangles])
     xy = np.array(nodes)[front, :2]/L
-    pump, probe = weights(xy, faces, 12)
-    assert np.max(abs(np.array([pump, probe])-weights(xy, faces, 8))) <= 1e-12
+    pump, probe = weights(xy, faces, 12, **profiles)
+    assert np.max(abs(np.array([pump, probe])-weights(xy, faces, 8, **profiles))) <= 1e-12
     assert min(pump) > 0 and abs(sum(pump)-1) < 1e-12 and abs(sum(probe)) < 1e-12
     data.update(bath_nodes=bath, observe=front, triangles=triangles, opd_weights=probe.tolist(),
                 source="cosine pair half difference", capacity="consistent",
@@ -52,21 +52,20 @@ def build(n, depth=16):
     return data, pump, harmonic(xy)
 
 
-def exact(hz, order):
+def exact(hz, order, transverse_order=2, overlap=.8*.6/4):
     """Separated continuum displacement and isolated mixed pole for the same drive."""
     w = 2*pi*hz
-    transverse = 2*(pi/L)**2
+    transverse = transverse_order*(pi/L)**2
     k = np.sqrt(1j*w*CV/K+transverse)
     q = np.sqrt((w*w-1j*w*DAMPING)*RHO/E-transverse/2)
     r, weights = leggauss(order)
     s = (r+1)/2  # distance from rear divided by L
     thermal = np.sinh(k*L*s)/(k*np.cosh(k*L))
-    overlap = .8*.6/4
     heat = -2*overlap*ALPHA*HEAT/(K*L)
     full = [heat*(weights @ (thermal*np.cos(q*L*s)))/(2*np.cos(q*L)),
             2*overlap*FORCE*np.tan(q*L)/(E*q*L**2)]
     beta = pi/(2*L)
-    denominator = (2*pi*PEAK)**2-w*w+1j*w*DAMPING
+    denominator = (2*pi*F0)**2*(1+2*transverse_order)-w*w+1j*w*DAMPING
     mode = [heat*(weights @ (thermal*np.cos(pi*s/2)))*beta*E/(RHO*L),
             4*overlap*FORCE/(RHO*L**3)]
     return np.array(full), np.array(mode)/denominator, denominator
