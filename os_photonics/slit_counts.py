@@ -113,7 +113,7 @@ def calibrated(*, calibration, channels, alpha, **settings):
 
 
 def infer(*, study, counter, irradiance_W_m2, alpha, independent_poisson, stationary,
-          common_phase_deg=0, calibration=None):
+          common_phase_deg=0, common_amplitude_error=0, calibration=None):
     """Carry only a single simultaneous projected error into the force bound."""
     channels,rows = [],[]
     for item in study["readings"]:
@@ -130,7 +130,7 @@ def infer(*, study, counter, irradiance_W_m2, alpha, independent_poisson, statio
         row["observed"] = y
     measured = dict(study,readings=rows,margin=study["margin"]+stats["radius"])
     result = interval(study=measured,counter=counter,irradiance_W_m2=irradiance_W_m2,
-                      common_phase_deg=common_phase_deg)
+                      common_phase_deg=common_phase_deg,common_amplitude_error=common_amplitude_error)
     return dict(result,counts=stats)
 
 

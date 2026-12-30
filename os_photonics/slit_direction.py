@@ -53,15 +53,15 @@ def _force(report,wave,z,irradiance):
             dict(coefficient_N=defect*factor,quadratic_N=quadratic*factor,tail_N=omitted*factor))
 
 
-def _upper(center,r,d,b,p,q,e):
+def _upper(center,r,d,b,p,q,e,h,v):
     # For any lambda >= 0, add lambda*(p*x+Re(q*u)-b) to the objective.
     # Every iterate is a valid bound even if the minimizer is missed.
     def evaluate(lam):
-        return center+abs(r+lam*p)+abs(d+lam*q)-lam*b+e
+        return center+abs(r+lam*p)+abs(d+lam*q)+abs(h+lam*v)-lam*b+e
     left = 0.
-    if not abs(p)+abs(q):
+    if not abs(p)+abs(q)+abs(v):
         return evaluate(0),0.
-    right = 2*(abs(r)+abs(d))/(abs(p)+abs(q))
+    right = 2*(abs(r)+abs(d)+abs(h))/(abs(p)+abs(q)+abs(v))
     for _ in range(8):
         if evaluate(right)>=evaluate(right/2):
             break
@@ -76,10 +76,11 @@ def _upper(center,r,d,b,p,q,e):
     return min((evaluate(x),x) for x in (0.,left,right))
 
 
-def _phase_cost(study,report,delta):
+def _illumination(study,report,delta,A):
     # Under reversal, S1 samples the complementary angle and S2 also
     # flips sign. The angle uncertainty is symmetric, including drift.
-    slope = residual = norm = 0.
+    slope = 0j
+    residual = norm = 0.
     for row in study["readings"]:
         w = complex(*row["weight"])
         norm += abs(w)
@@ -90,17 +91,20 @@ def _phase_cost(study,report,delta):
                              study["gain_error"])
         width = abs(r)+abs(d)+abs(a)+abs(g)+e
         width += study.get("differential_gain",0)*(abs(c)+width)
-        slope += (1j*v*c).real
-        residual += abs(v)*(abs(c)*delta**2/2+width*delta)
-    return (abs(slope)*delta+residual)/norm
+        slope += v*c
+        residual += abs(v)*(abs(c)*(delta**2/2+A*delta)+width*(A+delta))
+    return A*slope.real/norm,(abs(slope.imag)*delta+residual)/norm
 
 
-def interval(*, study, counter, irradiance_W_m2, common_phase_deg=0):
+def interval(*, study, counter, irradiance_W_m2, common_phase_deg=0, common_amplitude_error=0):
     """Study uses slit_family weights. The result does not imply feasibility."""
     z = complex(*_pair(counter))
     if _real(irradiance_W_m2)<=0:
         raise ValueError("expected positive forward irradiance")
-    if not 0<=_real(common_phase_deg)<=90 or (common_phase_deg and z not in (1j,-1j)):
+    A = common_amplitude_error
+    if not 0<=_real(A)<1:
+        raise ValueError("expected relative amplitude uncertainty in [0,1)")
+    if not 0<=_real(common_phase_deg)<=90 or ((common_phase_deg or A) and z not in (1j,-1j)):
         raise ValueError("phase uncertainty requires quadrature force illumination and 0–90 degrees")
     delta = radians(common_phase_deg)
     projection = bound(**study)
@@ -108,13 +112,22 @@ def interval(*, study, counter, irradiance_W_m2, common_phase_deg=0):
         return dict(status="unresolved",reason="coefficient_range")
     report = _coefficients(**{k:study[k] for k in ("wavelength_nm","radius_nm","n",
                                                   "max_order","radius_error_nm","index_radius")})
-    cost_phase = _phase_cost(study,report,delta) if delta else 0.
-    if delta:
-        study = dict(study,margin=study["margin"]+cost_phase)
-        projection = bound(**study)
+    v,cost_phase = _illumination(study,report,delta,A) if delta or A else (0.,0.)
+    if delta or A:
+        # The amplitude slope is an independent support only for the
+        # preliminary exclusion. Keep it signed in the force calculation.
+        projection = bound(**dict(study,margin=study["margin"]+cost_phase+abs(v)))
     if projection["status"]=="excluded":
         return dict(status="excluded",projection=projection,phase_cost=cost_phase)
     c,r,d,expenses = _force(report,study["wavelength_nm"],z,irradiance_W_m2)
+    h = 0.
+    if A:
+        single,x,y,rest = _force(report,study["wavelength_nm"],0,irradiance_W_m2)
+        change = abs(r)+abs(d)+sum(expenses.values())
+        single_change = abs(x)+abs(y)+sum(rest.values())
+        h = A*(c-2*single)
+        expenses["illumination_N"] = (A*change+A*A*abs(single)+(2*A+A*A)*single_change
+                                      +(1+A)*delta**2/2*(abs(c)+change))
     e = sum(expenses.values())
     p = q = 0j
     norm = sum(abs(complex(*row["weight"])) for row in study["readings"])
@@ -125,21 +138,21 @@ def interval(*, study, counter, irradiance_W_m2, common_phase_deg=0):
         p += w*x
         q += w*u
     cost = projection["cost"]
-    b = projection["projection"]-study["error"]-study["margin"]
+    b = projection["projection"]-study["error"]-study["margin"]-cost_phase
     b -= sum(v for k,v in cost.items() if k not in ("radius","index"))
-    hi,m = _upper(c,r,d,b,p.real,q,e)
-    neg,n = _upper(-c,-r,-d,b,p.real,q,e)
+    hi,m = _upper(c,r,d,b,p.real,q,e,h,v)
+    neg,n = _upper(-c,-r,-d,b,p.real,q,e,-h,v)
     if not all(map(isfinite,(neg,hi,m,n))) or -neg>hi:
         return dict(status="unresolved",reason="invalid interval")
-    span = abs(r)+abs(d)+e
+    span = abs(r)+abs(d)+e+abs(h)
     # For equal beam intensities only Im(counter) survives in signed
     # extinction and recoil. From quadrature both scale by cos(error).
-    low = 0. if common_phase_deg==90 else cos(delta)
+    low = 1. if A else (0. if common_phase_deg==90 else cos(delta))
     def hull(a,b):
         return [min(a,a*low),max(b,b*low)]
     conditional = hull(-neg,hi)
     return dict(status="bounded",source=study["source"],center_N=c,remainder=expenses,
-                phase_cost=cost_phase,prior_N=hull(c-span,c+span),
+                phase_cost=cost_phase,amplitude_slope_N=h,prior_N=hull(c-span,c+span),
                 conditional_N=conditional,multipliers_N=[n,m],
                 sign="positive" if conditional[0]>0 else "negative" if conditional[1]<0 else "unresolved")
 

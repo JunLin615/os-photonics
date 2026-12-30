@@ -33,3 +33,14 @@ except ValueError:
     pass
 else:
     raise AssertionError("unexpected phase normalization")
+
+assert interval(**q,common_amplitude_error=1e-5,common_phase_deg=.01)["sign"]=="negative"
+assert interval(**q,common_amplitude_error=1e-4)["sign"]=="unresolved"
+for limit in (.0001,.01):
+    envelope = interval(**q,common_amplitude_error=limit,common_phase_deg=.01)
+    for a in (-limit,limit):
+        t = radians(.01)
+        z = [-(1+a)*sin(t),(1+a)*cos(t)]
+        actual = solve(dict(model,counter=dict(amplitude=z)))["result"]["standing"]["longitudinal_N"]
+        lo,hi = envelope["prior_N"]
+        assert lo<=actual<=hi
