@@ -804,3 +804,49 @@ include the original witness. No measured result is implied.
 [−87.94,12.81] µW。标记在 12 例中辨别 10 例，但低端遮挡的联合见证
 仍跨零。仅辨别出的 5 个高端遮挡同时通过判号与宽度门槛，12 例均覆盖
 原见证。
+
+### Complementary spectral analyzer / 互补光谱分析器
+
+```sh
+python -I tests/pupil_contrast.py
+python benchmarks/pupil_contrast.py
+python benchmarks/pupil_contrast.py --select | python -I -m os_photonics.pupil_contrast
+python benchmarks/pupil_contrast.py --export | python -I -m os_photonics.pupil_standard
+```
+
+For two antipodal pure Stokes axes with free knot powers, set
+component="contrast", order=0 and provide contrast in the meter
+frame. Use a flat array of two values per knot in mixture axis
+order, each in [−1,1]. Interpolate linearly within each state.
+The T,C fractions are (1±visibility×contrast)/2 of the detected
+photons. Integrate density, contrast and total efficiency jointly.
+Supply the usual separate outside responses. This ideal diagonal
+model assumes calibration of the entire curve.
+
+pupil_contrast.select takes offsets_nm, scale_nm, mixture_axes,
+fixed slope and curvature, two unit-sum power vectors in points
+and optional outside_totals in the same normalized photon units
+as the core. Exact fractions can be strings in the last two fields.
+For **zero** outside contrast it maximizes the signed share gap
+(first minus second) at unit visibility. Each denominator is
+fixed at its own power vector. Set each knot sign according to
+its linear coefficient in that gap. This only separates the two
+specified hypotheses.
+
+两基态须为斯托克斯球面上的对跖点，结点功率自由。帧中指定
+component="contrast" 与 order=0，contrast 按结点和基态次序展开，
+各值在 [−1,1] 内，逐态线性插值。探测光子两路份额为
+(1±可见度×对比度)/2。联合积分功率密度、对比度及总效率。带外
+响应另给。假定整个对角分析器已标定。select 输入两组归一化功率、
+已知带内曲线和带外总响应，带外对比度为零时，按份额差的线性系数
+逐项选符号，使理想可见度下第一组减第二组的份额差最大。
+
+The [synthetic study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227622578)
+holds the selected positive witness fixed. Exhaustive enumeration of
+256 patterns verifies the maximum .00047843. The outer knots select
+−1 and the inner two +1 on both axes. At 10¹⁰ counts this narrows
+the fit to [−49.54,13.19] µW. All six new holdouts cover their
+targets. None of the six fitted ranges resolves the sign.
+合成试验冻结正余量见证，枚举 256 个图案核实最大份额差 .00047843。
+两基态均为外侧结点 −1、内侧 +1。百亿计数时区间为 [−49.54,13.19] µW，
+六例新留出均覆盖，仍无一判号。

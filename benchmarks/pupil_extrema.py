@@ -35,7 +35,12 @@ def inequalities(meter,result,rays,band):
         sign = np.tile([1,-1],4) if row["component"]=="Q" else np.ones(8)
         e,c = meter["outside"]["responses"][key]["red"]
         diff,total = tail(8,c) if band else (690*e*c,690*e)
-        num = np.r_[sign*(photons@(x**row["order"])),diff]
+        if row["component"]=="contrast":
+            pattern = np.array(row["contrast"]).reshape(4,2)
+            curves = np.array([np.interp(z,[-24,-8,8,24],pattern[:,k%2]) for k in range(8)])
+            num = np.r_[np.sum(photons*curves,axis=1),diff]
+        else:
+            num = np.r_[sign*(photons@(x**row["order"])),diff]
         den = np.r_[photons.sum(axis=1),total]
         cuts.extend([(num-max(bounds)*den)/450,(min(bounds)*den-num)/450])
     for row in meter["outside"]["guard"]["frames"]:
