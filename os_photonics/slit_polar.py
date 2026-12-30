@@ -12,6 +12,22 @@ def nodes(order):
     return [(i+.5)*180/(order+1) for i in range(order+1)]
 
 
+def lobatto(count,first_deg,last_deg):
+    """Chebyshev extrema in the accessible cosine range, including both ends."""
+    from math import acos,degrees
+    if type(count) is not int or not 2<=count<=65 or not 0<=_real(first_deg)<_real(last_deg)<=180:
+        raise ValueError("expected 2 to 65 centers inside an increasing polar range")
+    a,b = cos(radians(first_deg)),cos(radians(last_deg))
+    angles = [first_deg]
+    for i in range(1,count-1):
+        w = sin(pi*i/(2*(count-1)))**2
+        angles.append(degrees(acos(max(-1.,min(1.,a+(b-a)*w)))))
+    angles.append(last_deg)
+    if any(t>=u for t,u in zip(angles,angles[1:])):
+        raise ArithmeticError("unresolved polar spacing")
+    return angles
+
+
 def _moment(j,k):
     # Integral mu T_j(mu) T_k(mu) dmu on [-1,1].
     def integral(m):
