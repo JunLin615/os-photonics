@@ -2413,3 +2413,38 @@ Replacing local OPD by the common mean on the 32-strip grid gives
 两频率双侧一二阶，全口径总场和运动增量各档过 8/8。左右半口径反号时，
 4、8、16 条带总场各过 4、8、8 项，运动增量过 6、8、8 项。32 条带
 统一光程近似全口径两项均过 8/8，差分两项均 0/8。沿用局域光学模型。
+
+### Lateral truncation / 横向截断
+
+`guided_strip_tail.strip_tail` bounds omitted cosine orders for a fixed
+finite heat series. Integrating each strip analytically leaves the
+source jumps times sines at internal edges, scaled by n/(πm) for
+n strips and order m. The strip test contributes another such factor.
+Group sine factors modulo 2n. For the first omitted member M of each
+class, sum m⁻ᵖ using M⁻ᵖ plus the decreasing integral divided by 2n.
+
+For lateral wavenumber k the positive thermal kernel bounds each
+harmonic by its static response to absolute loads. Drop film lateral
+loss and bound the bare support by 1/(conductivity × k), then add
+contact and film resistances. Alternatively bound by the largest
+volumetric source divided by film conductivity times k², a constant
+supersolution. Use the smaller sum. The transmitted flux magnitude
+per positive sheet is at most one by the earlier admittance argument
+(the diffusion argument has real part at least the imaginary part).
+For mechanical decay Re b ≥ βkh with support thickness h, the overlap
+integral is at most 4/((1+β)(kh)²(1−exp(−2kh))(1−exp(−2βkh))).
+If any first omitted order lacks this decay, the path bound is absent.
+Double nonzero temporal orders for cycle bounds.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227751247).
+Run `python -I tests/guided_strip_tail.py` and `python examples/guided_strip_tail.py`.
+At fixed 16-strip sources from 256 modes, both frequencies meet
+1e−16 m from 32 modes onward. The 0.01 K gate fails at 32,64,128
+and passes at 256 with maximum bound 0.001691 K. Comparisons against
+1024 modes and rectangular loading against 4096 check the estimates.
+These bounds exclude feedback changes and strip averaging errors.
+
+用分条热源跳变和条带平均的正弦因子按 2n 周期分组，分别以静态热阻、
+体源峰值和支承衰减控制空间尾项。固定十六条带热源，两个频率的光程
+界从 32 阶起满足 1e−16 m，温度界在 32、64、128 阶均超过 0.01 K，
+256 阶最大 0.001691 K。未含反馈改变与条带平均误差。
