@@ -62,7 +62,8 @@ def _nodal_bound(base, mid, segments, settings, error_K=0.):
     # by a sum of squares using 2 |v_i v_j| <= v_i² + v_j².
     weighted = gain*abs(base["quad"])[None, :, None]*delta
     diagonal = .5*(weighted.sum(axis=1)+weighted.sum(axis=2))
-    return dict(status="computed", diagonal=diagonal, temperature=temperature, power=power)
+    return dict(status="computed", diagonal=diagonal, temperature=temperature, power=power,
+                variation=delta)
 
 
 def _segment_bounds(base, mid, segments, settings, error_K=0.):

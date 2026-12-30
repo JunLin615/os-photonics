@@ -4428,3 +4428,38 @@ deposition approximation. No floating-point enclosure is provided.
 多项式次数。十项可用基态相对耗散系数均低于 .555，均覆盖投影
 比较。600 mW、45% 留出细档上界约 −8876/s。八项基态排除仍
 不求动态结果。保留离散光学与节点集中热源，未计舍入。
+
+### Distributed perturbation source / 分布式扰动热源
+
+[Protocol](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8232452994).
+Run `python -I examples/guided_distributed.py` and
+`python -I tests/guided_distributed.py`. The function
+`guided_distributed.distributed` accepts the preceding settings.
+Retain nodal optical derivatives but interpolate their output
+over the film by the cardinal polynomials ℓᵢ. The heat source
+form is now pᵀJx with nodal temperatures x, source Jacobian J
+and moments pᵢ = ∫ ℓᵢ v in fractional depth. For the derivative
+uncertainty apply 2|pᵢ xⱼ| ≤ pᵢ²/wᵢ + wᵢ xⱼ² using positive
+quadrature weights wᵢ.
+
+Apply the resistance calculation to the joint functionals [x,p].
+Inside the film the Green matrix entries are film resistance
+times the integrals of products of cumulative loads. A point has
+a unit step cumulative. A moment uses the integral of its cardinal
+polynomial from the front. Add the shared resistance behind the
+film times the product of total loads. The implementation uses
+Legendre primitives and polynomial Gauss quadrature. Independently
+check all monomial pairs through each tested degree by closed
+integration, including point-to-moment terms.
+
+The ten available cases pass the dissipation condition and cover
+the separately projected generator with distributed heating.
+At 600 mW and 45% modulation the finer β is .55447 or less and
+the rate bound is −8876.2/s. Eight exclusions remain. This model
+still samples the optical response on the original grid. It does
+not estimate interpolation or rounding error.
+
+按基函数沿膜厚分布扰动热源，节点值与基函数加权矩共同构成
+热阻矩阵，用单项式解析积分复核。十个可用算例均满足耗散
+条件并覆盖分布源投影结果。八个基态排除项仍无动态结论。
+保留原离散光学，未界定插值和舍入误差。
