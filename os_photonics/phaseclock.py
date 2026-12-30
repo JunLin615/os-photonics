@@ -78,3 +78,63 @@ def balanced_shift(device, windows, offset_s, *, source, pieces=16):
     return dict(status="bounded",source=source,clock=exposure["clock"],windows=windows,
                 offset_s=offset_s,samples=rows,bin_bounds_e=bounds,
                 balanced_e=[min(a for a,b in bounds),max(b for a,b in bounds)])
+
+
+def clock_candidates(device, frames, offset_s, *, gain, bias_e, source, pieces=16):
+    """Retain common shift bins consistent with outer count intervals.
+
+    Frame values are integrated plus-minus readings, with one additive
+    readout bias per frame and a common positive multiplicative gain.
+    Individual surviving bins need not have a single feasible shift.
+    """
+    if not 2 <= len(frames) <= 8:
+        raise ValueError("supply 2–8 shutter readings")
+    g0,g1 = gain
+    b0,b1 = bias_e
+    if not all(map(isfinite,(g0,g1,b0,b1))) or not (0 < g0 <= g1 and b0 <= b1):
+        raise ValueError("invalid gain or bias limits")
+    predictions = []
+    for frame in frames:
+        if frame.get("saturated") is not False:
+            return dict(status="unresolved",reason="saturation_or_unknown")
+        y,e = frame["balanced_e"],frame["error_e"]
+        if not all(map(isfinite,(y,e,y-e,y+e))) or e<0:
+            raise ValueError("invalid balanced reading")
+        l,r = frame["window_s"]
+        prediction = balanced_shift(device,[[l,r,1.]],offset_s,source=source,pieces=pieces)
+        if prediction["status"] != "bounded":
+            return prediction
+        predictions.append(prediction)
+
+    kept = []
+    samples = predictions[0]["samples"]
+    for k in range(pieces):
+        # b must exceed all lower lines and lie below all upper lines.
+        # For g positive and X in [L,H], y-e-gH <= b <= y+e-gL.
+        lower,upper = [(b0,0.)],[(b1,0.)]
+        for item,frame in zip(predictions,frames):
+            L,H = item["bin_bounds_e"][k]
+            y,e = frame["balanced_e"],frame["error_e"]
+            lower.append((y-e,H))
+            upper.append((y+e,L))
+        lo,hi = g0,g1
+        for a,h in lower:
+            for b,l in upper:
+                rhs,coef = b-a,l-h
+                scale = max(1.,abs(a),abs(b),g1*abs(l),g1*abs(h))
+                if not all(map(isfinite,(rhs,coef,scale))):
+                    raise ValueError("unresolved calibration scale")
+                rhs += 1e-12*scale
+                if coef>0:
+                    hi = min(hi,rhs/coef)
+                elif coef<0:
+                    lo = max(lo,rhs/coef)
+                elif rhs<0:
+                    hi = 0.
+        if lo<=hi:
+            kept.append(dict(offset_s=[samples[k]["shift_s"],samples[k+1]["shift_s"]],
+                             gain=[lo,hi]))
+    return dict(status="possible" if kept else "inconsistent",source=source,
+                clock=device["exposure"]["clock"],frames=frames,gain=gain,bias_e=bias_e,
+                offset_s=offset_s,candidates=kept,
+                predicted_e=[p["bin_bounds_e"] for p in predictions])
