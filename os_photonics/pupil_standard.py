@@ -107,8 +107,10 @@ def _trial(points,planes):
     return min(points,key=lambda p:sum(x.denominator.bit_length() for x in p))
 
 
-def _solve(*,calibration,meter,panels=1,collect=None,tail_standard=None):
+def _solve(*,calibration,meter,panels=1,collect=None,tail_standard=None,joint_extrema=False):
     """Propagate fit-only response bounds, require joint calibration and meter witness."""
+    if type(joint_extrema) is not bool:
+        raise ValueError("joint_extrema must be boolean")
     risk = _number(calibration["risk"])+_number(meter["risk"])
     if meter.get("outside") is not None:
         risk += _number(meter["outside"]["guard_risk"])
@@ -150,10 +152,12 @@ def _solve(*,calibration,meter,panels=1,collect=None,tail_standard=None):
         if witness is None:
             amplitude,b,c = trial
             d,c = b/amplitude,c/amplitude
-            fixed = _compare(**meter,region=[(d,c)],tail=tail)
+            fixed = _compare(**meter,region=[(d,c)],tail=tail,extrema=joint_extrema)
             if fixed["status"]=="not_excluded":
                 witness = dict(slope=str(d),curvature=str(c),amplitude=str(amplitude),
                                powers=fixed["joint_weights"],replay=fixed["replay"])
+                if joint_extrema:
+                    report["joint_at_witness"] = fixed["joint_extrema"]
                 if tail:
                     witness["tail_scale"] = fixed["tail_scale"]
     if not fits:
@@ -177,9 +181,10 @@ def _solve(*,calibration,meter,panels=1,collect=None,tail_standard=None):
     return dict(report,status=status,residual_W=residual,holdout=holds,witness=witness,counts=fits[0]["counts"])
 
 
-def solve(*,calibration,meter,panels=1,tail_standard=None):
+def solve(*,calibration,meter,panels=1,tail_standard=None,joint_extrema=False):
     """Calibrated meter for an externally supplied signed linear response."""
-    return _solve(calibration=calibration,meter=meter,panels=panels,tail_standard=tail_standard)
+    return _solve(calibration=calibration,meter=meter,panels=panels,tail_standard=tail_standard,
+                  joint_extrema=joint_extrema)
 
 
 if __name__=="__main__":

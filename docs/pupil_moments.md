@@ -601,3 +601,61 @@ without changing their fitted residual intervals.
 给定光学系数时合成八例均能判号。已知带内响应完整通过 3/4，第二组
 百万参考计数时带外留出宽 .010084 超过 .01。拟合带内响应四例余量
 宽均超 .1 mW。篡改带外留出后八例均排除且拟合余量区间不变。
+
+### Compatible endpoints and an unresolved stop / 相容端点与光阑歧义
+
+Call pupil_standard.solve with joint_extrema=true to get
+joint_at_witness when a common witness exists. The two records
+minimize and maximize the supplied signed power functional at
+the witness's **fixed** core calibration, using all fit and held
+frames. Each record carries its own exact power fractions, replay,
+residual_W and, when used, outside scale. These are attainable
+points conditional on the count model. Varying the calibration
+can give further possibilities. Continue to use residual_W and
+holdout at top level for fit-only predictions.
+
+```sh
+python -I tests/pupil_tail.py
+python benchmarks/pupil_extrema.py
+python benchmarks/pupil_extrema.py --export | python -I -m os_photonics.pupil_standard
+python benchmarks/pupil_extrema.py --witness > pair.json
+```
+
+The last command exports one sign reversal with its complete meter
+request, pilot, optical design and upper endpoint. Its request and
+witness use uniform survival for the objective. The outer residual_W
+array gives independent replays with the two binary shutters.
+Illumination is uniform on u=.734–.736, v=−.001–.001. In **each**
+of the 2×2 pilot tiles block the first or last 5% of its u range
+across all v. Both shutters give .95 survival in every tile and
+therefore the same reading with any existing constant tile codes.
+Use a common achromatic shutter with no displacement, and a tail
+detector indifferent to polarization.
+
+The [uniform study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227334383)
+finds no reversal in four synthetic cases, but both finite bands
+admit separations over .1 mW. The [binary study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227367763)
+retains each endpoint's powers. For the second 690 nm case the
+upper endpoint with local p tail gives +12.807 and −13.400 µW.
+Local s at its own upper endpoint gives +2.194 and −24.024 µW.
+The signs differ at fixed data even with perfect registration.
+Independent 8/12-node characteristic matrices and reflection recursion
+agree within 1e−9 W. This assumes local s or p at every ray, with
+power readout independent of phase. No measured data are used.
+
+给 pupil_standard.solve 传 joint_extrema=true。若有共同见证，
+joint_at_witness 返回固定在该见证带内标定处、使用所有拟合与留出帧
+时的余量最小与最大见证，逐项列出精确功率、回放、余量及可选带外
+倍率。其他标定可能允许更多结果。原顶层余量及留出预测仍只用拟合帧。
+
+末条命令导出一组反号算例。request 及见证按均匀存活目标求出，外层
+residual_W 列出二值遮挡复算。均匀照明方向余弦 u=.734–.736、
+v=−.001–.001，在 2×2 辅助光格内各自沿 u 低端或高端遮去 5%，
+贯穿该格全部 v。每格均存活 .95，格内恒定的任意辅助光编码均给相同
+读数。各波长共用光阑，无平移，带外探测器不区分偏振。
+
+均匀存活时四组合成数据未发现反号，两组连续谱均有相距超过 .1 mW
+的相容见证。固定各自的上端点功率，只改变二值遮挡位置，第二组
+690 nm 局部 p 尾光余量为 +12.807 与 −13.400 µW，局部 s 为
++2.194 与 −24.024 µW。逐射线采用局部 s 或 p，功率读出无相位依赖。
+8、12 阶积分与两种独立算法差在 1e−9 W 内。未用实测。
