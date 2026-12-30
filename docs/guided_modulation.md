@@ -6317,3 +6317,42 @@ decide confinement or stability.
 取最慢衰减上界。5000 ppm 时 100 µs 余热上界约 .067084，留出
 7500 ppm 约 .067946。不同位数的区间余量可不同。仅限合成模型，
 单独的余热界不能判断温区保持或稳定性。
+
+### Independent layer phase limit / 独立层相位上限
+
+[Protocol 13B](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8235432361).
+Run `python -I tests/guided_layer_band.py` and
+`python -I examples/guided_layer_band.py`.
+Use `os_photonics.guided_layer_band.layer_band(".08", radius_ppm=5000)`
+in a 96-bit Arb context. Retain the V waveform, temperature range,
+nondecreasing phase and drift box, now with all five independent factors.
+A phase advance starts at a trough and includes one full preheat cycle.
+
+Let x be the support conductivity factor and T(x) the residual ceiling
+from 13A using maximum support capacity. For each source increment, let
+s be its nominal support DC rise and b its minimum combined contact and
+film front DC rise. Verify T ≤ 1 even at the youngest step and slowest
+speed. The front comparison multiplied by x then has lower bound
+(s+xb)(1−T(x)). T is convex decreasing. At fraction p along the interval
+replace T by its endpoint chord. The product can fall below the chord of
+the endpoint products by at most 2e b p(1−p) times the drop in T.
+Subtract e b times half that drop at both endpoints, sum over increments,
+then divide each endpoint by its own x and keep the lesser value.
+For local absorption subtract the maximum front-to-cell steady drop from
+the common bound, using the same transient ceiling everywhere on the film.
+
+At 5000 ppm the .08 F0 front comparison reaches 20.0454 K,
+excluding confinement through 13/8 cycles. The .0805 and .081 F0
+comparisons remain unresolved. At 10000 ppm and .0785 F0 the margin
+above 20 K is only about .00103 K. The held 7500 ppm case excludes
+.0795 F0 but leaves .08 and .0805 unresolved. No physical peak
+temperature beyond the material interval can be inferred.
+
+继承 V 波形和温区，五个独立常数覆盖全盒。先核实最短步在最慢
+支撑时钟下的余热比例不超过一，再把各增量的前表面温升下界乘
+支撑导热倍率 x。指数和用弦线上界，乘积相对端点连线的最大亏损
+按区间半径乘膜及接触的最小稳态温升再乘余热比例降幅的一半扣除。
+逐格另扣最大稳态温差。5000 ppm 的 .08 F0 排除从谷底推进 13/8
+周期仍全程在温区，.0805 和 .081 未决。10000 ppm 的 .0785 F0
+仅超 20 K 约 .00103 K。留出 7500 ppm，.0795 排除，.08 与 .0805
+未决。不能给出温区外实温、稳定性或允许停顿时的秒数上限。
