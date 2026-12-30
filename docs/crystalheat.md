@@ -291,3 +291,39 @@ It does not establish physical positioning precision.
 横向平移和两束光的相对相位在单次读数中不可区分。增加已知复相干度
 为 +1 的参考扫描，允许两轮有不同零偏。位置只在一个条纹周期内辨识。
 示例中的窄区间以固定且准确的光热模型为条件。
+
+### Sub-roundoff control / 低于绝对温度浮点分辨率的对照
+
+Both strip temperature methods return `mean_rise_K`, `rise_K`
+and signed `modulation_K` separately from the absolute kelvin values.
+For an installed CLI control save the following as input.json.
+
+```json
+{"task":"crystalheat","source":"synthetic symmetric orders","wavelength_nm":600,"period_nm":1200,"stack":{"layers":[{"axis":[0,0,1],"n_o":[1,1e-18],"n_e":1,"thickness_nm":600}],"substrate_n":1},"orders":[{"m":-1,"normal_W_m2":100000000,"jones":[[0,0],[1,0]]},{"m":1,"normal_W_m2":100000000,"jones":[[0,0],[1,0]]}],"volume":{"shape":[2,1],"length_y_m":0.001,"center_m":[0,0,0],"loss_atol":1e-10},"integral":true,"surface_kernel":true,"intervals":4}
+```
+
+```sh
+python -m os_photonics < input.json > result.json
+```
+
+```python
+import json
+from os_photonics.strip_temperature import optical_surface
+with open("result.json") as f:
+    result = json.load(f)["result"]
+print(optical_surface(result, probes=8, bath_K=300., k_W_mK=1.))
+```
+
+To first order in extinction the matched TE waves produce
+Q(1+cos(kx)), uniform in depth H, with Q = 2I 4π Im(n)/(λ cos θ),
+θ = 30°, H = λ = 600 nm, I = 10⁸ W/m² per order, k = 2π/H.
+At unit conductivity the front mean rise is QH²/2 and the cosine
+amplitude is Q(1−sech(kH))/k². The first two probe averages have
+opposite modulation of magnitude 2/π times that amplitude. The two
+mapped lateral cells each span a full fringe and lose the modulation.
+The absolute temperatures round to 300 K. This is a synthetic
+floating-point test with no claim of measurable thermal contrast.
+
+两束对称 s 波在匹配弱吸收介质形成余弦热源。接收网格每格跨过一个完整
+条纹，丢失横向调制。直接积分仍可核对带符号温度起伏。绝对温度舍入后
+均为 300 K，故单独保存温升和调制量。

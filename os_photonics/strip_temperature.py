@@ -25,8 +25,8 @@ def surface(heat, *, k_W_mK, bath_K, probes, harmonics=128):
     watts = L*length*dz*fsum(means)
     if not abs(watts-heat["total_W"])<=1e-10*watts:
         raise ValueError("inconsistent mapped power")
-    mean = bath_K+fsum(v*dz*(H-(j+.5)*dz) for j,v in enumerate(means))/k_W_mK
-    values = [mean]*probes
+    mean = fsum(v*dz*(H-(j+.5)*dz) for j,v in enumerate(means))/k_W_mK
+    values = [0.]*probes
     for m in range(1,harmonics+1):
         if m%nx==0 or m%probes==0:
             continue
@@ -45,7 +45,7 @@ def surface(heat, *, k_W_mK, bath_K, probes, harmonics=128):
     tail = (2*max(means)/k_W_mK)*(L/(2*pi))**2*nx*probes/(3*pi*pi*harmonics**3)
     if not all(map(isfinite,[tail,*values])):
         raise ValueError("unresolved temperature")
-    return dict(source=heat["source"],temperature_K=values,mean_K=mean,tail_K=tail,
+    return dict(_readings(heat,mean,values,bath_K),tail_K=tail,
                 harmonics=harmonics,probe_width_m=L/probes,total_W=watts)
 
 
@@ -61,10 +61,10 @@ def optical_surface(result, *, k_W_mK, bath_K, probes):
     dx,length,dz = grid["spacing_m"]
     # Use the optical first moment, before receiver cell placement.
     back = grid["origin_m"][2]+nz*dz
-    mean = bath_K
+    mean = 0.
     if heat["total_W"]:
         mean += (back-heat["centroid_z_m"])*heat["total_W"]/(nx*dx*length*k_W_mK)
-    values = [mean]*probes
+    values = [0.]*probes
     for mode in result["harmonics"]:
         m = mode["m"]
         a,b = mode["coefficient_W_m"]
@@ -77,5 +77,14 @@ def optical_surface(result, *, k_W_mK, bath_K, probes):
             values[i] += factor*(a*cos(phase)-b*sin(phase))
     if not all(map(isfinite,values)):
         raise ValueError("unresolved surface harmonics")
-    return dict(source=heat["source"],temperature_K=values,mean_K=mean,
+    return dict(_readings(heat,mean,values,bath_K),
                 probe_width_m=nx*dx/probes,total_W=heat["total_W"])
+
+
+def _readings(heat,mean,contrast,bath):
+    rise = [mean+v for v in contrast]
+    absolute = [bath+v for v in rise]
+    if not all(map(isfinite,absolute)):
+        raise ValueError("unresolved surface temperature")
+    return dict(source=heat["source"],temperature_K=absolute,mean_K=bath+mean,
+                rise_K=rise,mean_rise_K=mean,modulation_K=contrast)

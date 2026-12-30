@@ -2181,3 +2181,25 @@ assert nearby["power"][0]>.985
 assert -6900<nearby["competitive_nm"][0]<-6800
 assert 7700<nearby["competitive_nm"][1]<7800
 assert at_centroid["competitive_nm"] is None
+
+
+# Matched weak TE medium. Two x probes each average a complete fringe.
+import math
+from os_photonics.strip_temperature import optical_surface, surface
+pair_q = json.loads('{"task":"crystalheat","source":"synthetic symmetric orders","wavelength_nm":600,"period_nm":1200,"stack":{"layers":[{"axis":[0,0,1],"n_o":[1,1e-18],"n_e":1,"thickness_nm":600}],"substrate_n":1},"orders":[{"m":-1,"normal_W_m2":100000000,"jones":[[0,0],[1,0]]},{"m":1,"normal_W_m2":100000000,"jones":[[0,0],[1,0]]}],"volume":{"shape":[2,1],"length_y_m":0.001,"center_m":[0,0,0],"loss_atol":1e-10},"integral":true,"surface_kernel":true,"intervals":4}')
+pair_out = json.loads(subprocess.check_output([sys.executable,"-m","os_photonics"],
+                   input=json.dumps(pair_q),text=True))["result"]
+opt = dict(probes=8,bath_K=300.,k_W_mK=1.)
+fine = optical_surface(pair_out,**opt)
+box = surface(pair_out["volume"],**opt)
+H = 600e-9
+Q = 2e8*4*math.pi*1e-18/(H*math.sqrt(.75))
+k = 2*math.pi/H
+amplitude = Q*(1-1/math.cosh(k*H))/k**2
+for r in (fine,box):
+    assert abs(r["mean_rise_K"]/(Q*H**2/2)-1)<1e-10
+    assert r["temperature_K"]==[300.]*8
+assert max(map(abs,box["modulation_K"]))<1e-28
+assert abs(fine["modulation_K"][0]/amplitude-2/math.pi)<1e-10
+assert abs(fine["modulation_K"][1]/amplitude+2/math.pi)<1e-10
+print("Optical weak surface K",fine["mean_rise_K"],fine["modulation_K"][:2])
