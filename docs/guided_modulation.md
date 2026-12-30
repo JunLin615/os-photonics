@@ -492,3 +492,44 @@ B 与 F，直接外推用四档。三种极点外推同时要求分母、分子�
 计数不变。程序逐频输出三列相对复误差，首行总误差，极点法随后输出三分项。
 四网格极点外推最大误差由 18.81% 降至 4.59%。仅检验一个空间谐波和阻尼
 下的合成新频点，原 0/15 不变。
+
+### Complete modal groups / 完整模态组
+
+For repeated eigenvalues, choose `mode_band=(2, 3)` with inertia and
+without `first_mode` or `mode_rank`. The inclusive one-based interval
+must leave relative eigenvalue gaps above 1e−9 to computed neighbors on
+both sides where present. Each row's `band` gives `ranks`, `natural_Hz`,
+`denominator_per_s2` in rank order and the combined `real` and `imag`
+sensitivity grids. Each mass-normalized mode retains its own Rayleigh
+denominator. Sum the mechanical adjoints before solving the thermal
+adjoint. A common denominator on an exactly repeated eigenspace makes
+the sum invariant to orthogonal rotations within that space. Check that
+the computed group spans the intended physical modes on every mesh.
+Use low ranks, as for single modes.
+
+[Registered doublet](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224410402).
+Run `python examples/guided_doublet.py` in the transverse environment.
+Set cθ=cos θ cos(πx/L)+sin θ cos(πy/L) with θ=0°,31°,79°, pump 1+0.6cθ
+and use the half difference of probes 1±0.5cφ. Rotate coefficients in
+the two-mode basis, keeping the square fixed. Compare to the separated
+continuum with lateral wavenumber π/L, aligned overlap 0.15 and zero
+orthogonal overlap at 0.97, 1, 1.03 times √3 F0. Normalize both by the
+aligned continuum for each channel. Rows are full and group, columns
+heat, pressure and total. At 4², 8² and 12² lateral grids with 16 layers,
+both rows pass orthogonal leakage ≤1e−8 in 27/27 cases, yet both pass
+all aligned 5% targets in 0/27. The finest peak aligned errors are 38.51%
+and 31.60%. The 4³ Physics modal pressure check agrees to 2.3e−13 of
+aligned group pressure. This checks synthetic symmetry and projection,
+with significant unresolved resonance error.
+
+有简并时用 `mode_band=(2, 3)`，需启用惯性，与单模态选项互斥。
+阶次从一开始且包含两端，与计算出的相邻组外特征值相对间隙须大于 1e−9。
+各行 `band` 按阶次列出频率和分母，给出合并灵敏度的实部和虚部。
+保留各自的阻尼分母，机械伴随先求和再解热伴随。严格简并时合并结果
+不随组内正交基旋转而变，须检查每档网格是否覆盖预期模态。
+
+用上方脚本在固定正方形上旋转泵浦与差分探针的模态系数。各列为热、力、
+联合光程，两行为完整响应与第二三阶之和，同向和正交都按同向连续解归一。
+三档各九例，两行正交泄漏均为 27/27 通过 1e−8，同向三列同时达到 5%
+均为 0/27。最细网格同向误差峰值为 38.51% 和 31.60%。合成对称性检验
+通过，共振精度仍未解决。
