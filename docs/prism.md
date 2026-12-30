@@ -67,3 +67,31 @@ The enclosures assume exact arithmetic with a small numerical margin.
 出射介质与间隙中均为倏逝波，法向透射功率为零。每个角度的最差间隙都在误差端点。
 分别对两端包围连续角度反射率，验证原区间吸收率至少 76%。上端增加 0.005°
 后有明确超限样本。此检验没有证明所选间隙在连续角度范围内全局最优。
+
+## Bounding the best continuous setting / 角度连续优化
+
+Use `optimize_band` as in examples/prism.py. It has the same exterior
+conditions as verify. Start with the two endpoints of range_deg.
+Optimizing only at a subset cannot lower the best attainable minimum.
+Use that upper bound minus the requested absolute tolerance atol
+(default 0.01) as a verification target for the chosen gap. A verified
+target is a lower bound on the optimum. Otherwise add a violating
+angle and repeat. A depleted refinement or exchange budget can leave
+the design unresolved. A lower bound of zero can always follow from
+passivity. Numeric brackets are conditional on the stated model and
+arithmetic, including the angular enclosures.
+
+A 5000 nm slab has adjacent TE mode directions about 47.57948° and
+50.83033° in the synthetic prism. Give the core extinction 0.001 and
+allow actual gaps 50–850 nm with ±5 nm placement uncertainty.
+The endpoint-only design picks 227.48 nm and predicts minimum absorption
+0.89159 on the two rays. At the midpoint a tolerance endpoint gives only
+0.01476. Including that angle drives the nominal gap to 55 nm. Over
+the full angle and placement intervals the best achievable minimum
+is between 0.11213 and 0.12214. A requirement of 0.15 is therefore
+infeasible **for this fixed stack and gap range**.
+
+取两个相邻模式方向作初始样本。子集的最优最差吸收率给出上界，连续角度核验
+给出所选间隙的下界。把明确违反目标的方向加入下一轮，不能把未解决的区间
+当成失败样本。示例中加入中点后，最优间隙移到容差允许的最小值。即使重新选择
+间隙，固定膜系下也不能在整个角度带维持 15% 的最低吸收率。

@@ -42,3 +42,19 @@ with session() as run:
     assert narrow["status"]=="bounded" and wide["status"]=="violation"
     print("Prism full range",[(v["gap_nm"],v["evaluations"],
           max(i["max"] for i in v["intervals"])) for v in narrow["checks"]])
+
+    # Pick two neighboring resonances. Both endpoints look deceptively
+    # good when the interval between them is omitted from training.
+    from os_photonics.prism import optimize_band
+    modes5 = run(dict(modes,thickness_nm=5000))["result"]["modes"]
+    band = sorted(degrees(asin(r["n_eff"]/1.5)) for r in modes5[-3:-1])
+    thick = dict(stack,layers=[dict(n=[1.6,.001],thickness_nm=5000)])
+    fit = optimize_band(thick,source="synthetic two mode angles",gap_n=1,
+                        bounds_nm=[50,850],tolerance_nm=5,range_deg=band,run=run)
+    first = fit["history"][0]
+    assert first["upper"]>.89 and first["sample_A"]<.015
+    assert first["sample_deg"]==sum(band)/2
+    assert fit["status"]=="bounded" and len(fit["history"])==2
+    assert abs(fit["design"]["gap_nm"]-55)<1e-7
+    assert .112<fit["optimum"][0]<fit["optimum"][1]<.123
+    print("Prism continuous optimum",fit["optimum"],fit["history"])
