@@ -64,3 +64,23 @@ check(repeat.witness_overlap&&repeat.unresolved_width_W>.6199);
 const signed=plan([1,0,0,0],1);
 near(signed.offset_W[0],-.32,1e-6);
 near(signed.offset_W[1],.32,1e-6);
+
+function rotatedControl(s,angle){
+  const receiver={id:"p",incident_W:[1,1,0,0],response:[1,0,0,0]};
+  const control={...receiver,id:"extra",source:"synthetic",incident_W:s,error_W:.01,
+    generator_angle_error_deg:angle,gain:-1};
+  return fit({...q,receiver,control,observations:[only],fit_radius:1,max_steps:1500}).prediction.control;
+}
+const tight=rotatedControl([1,-1,0,0],1),loose=rotatedControl([1,-1,0,0],5);
+check(tight.maximum_width_W<.1&&loose.maximum_width_W>.1);
+near(rotatedControl([1,0,0,1],5).angle_error_W,0);
+// Two distinct passive channels, one common five-degree offset.
+const delta=Math.PI/18;
+const powers=[-1,1].map(sign=>{
+  const first=[.3,sign*.3*Math.sin(delta),-sign*.3*Math.cos(delta),0];
+  const matrix=[first,...Array.from({length:3},()=>[0,0,0,0])];
+  check(require("../os_photonics/mueller.cjs").diagnose(matrix,1e-12).status==="physical");
+  near(first[0]-first[1]*Math.cos(delta)-first[2]*Math.sin(delta),.3);
+  return first[0]+first[1];
+});
+check(powers[1]-powers[0]>.1);
