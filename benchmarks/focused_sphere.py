@@ -28,27 +28,41 @@ for basis in ("radial", "azimuthal"):
     else:
         assert -.07 < errors[1] < -.05
 
-    request = dict(example,basis=basis,axial_scan_nm=[-700.,0.,700.])
-    other = dict(request,nodes=48,max_order=ref["max_order"]+4)
+    request = dict(example,basis=basis,matched=True,interior_nodes=12,axial_scan_nm=[-700.,0.,700.])
+    other = dict(request,nodes=48,interior_nodes=16,max_order=ref["max_order"]+4)
     scan,hold = [r["result"]["axial"] for r in solve([request,other])]
     assert scan[0]["force_N"]>0>scan[-1]["force_N"]
     assert abs(scan[0]["absorbed_W"]-scan[-1]["absorbed_W"])<1e-19
     for row,test in zip(scan,hold):
         assert abs(row["force_N"]-test["force_N"])<1e-26
         assert abs(row["force_N"]-row["angular_force_N"])<1e-26
+        assert abs(row["inside"]["error_W"])<1e-18
+        assert abs(row["inside"]["centroid_z_nm"]-test["inside"]["centroid_z_nm"])<1e-9
+        assert abs(complex(*row["matched"]["reverse"]["amplitude"])-
+                   complex(*test["matched"]["reverse"]["amplitude"]))<1e-13
         print("Axial",basis,row["z_nm"],row["absorbed_W"],row["force_N"])
 
     # Keep the sphere at coordinate zero and translate the focus instead.
     for row in (scan[0],scan[-1]):
-        errors = []
+        centroids,amplitudes,errors = [],[],[]
+        target_z = row["inside"]["centroid_z_nm"]
+        reference = complex(*row["matched"]["reverse"]["amplitude"])
+        assert target_z*row["z_nm"]<0
         for diameter in (3,5):
             q = dict(model,device=dict(device,sphere=dict(sphere,diameter_cells=diameter)),
-                     focus_nm=[0,0,-row["z_nm"]],momentum=True,radial=20)
+                     focus_nm=[0,0,-row["z_nm"]],momentum=True,radial=20,matched=True)
             result = solve(q)["result"]
             assert result["status"]=="converged"
             m = result["momentum"]
             assert m["recoil_grid_change_N"]<1e-26
             error = m["force_N"][2]/row["force_N"]-1
             errors.append(abs(error))
+            centroid = sum(c["power_W"]*c["center_nm"][2] for c in result["cells"])/result["absorbed_W"]
+            amplitude = complex(*result["matched"]["reverse"]["amplitude"])
+            centroids.append(abs(centroid-target_z))
+            amplitudes.append(abs(amplitude/reference-1))
             print("Voxel force",basis,diameter,row["z_nm"],m["force_N"][2],error)
+        assert centroids[1]<centroids[0] and centroids[1]<.05
+        assert amplitudes[1]<amplitudes[0] and amplitudes[1]<.03
+        print("Matched return",basis,row["z_nm"],target_z,reference,centroids,amplitudes)
         assert errors[1]<errors[0] and errors[1]<(.006 if basis=="radial" else .04)

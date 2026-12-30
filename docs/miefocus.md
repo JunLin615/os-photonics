@@ -103,3 +103,31 @@ net axial force of this centered, axisymmetric synthetic model.
 球心沿光轴偏移时保留入射角谱的复相位。总吸收相同不能确定力的方向。
 扫描与焦点处的内部场、接收结果分开。角积分与相邻阶递推相互核对，
 仍需检查角谱采样和多极截断。没有横向稳定性或真实设备性能结论。
+
+### Shifted heat and receiver phase / 偏移后的吸收与接收相位
+
+For each axial row, matched=True also returns matched, and interior_nodes
+requests inside. The scan budget is 8192 rings summed across positions.
+Inside ring positions and centroid are **relative to the sphere center**.
+To place them in the fixed focal frame add the row's z_nm once. Use the
+complex C coefficients in the internal multipoles. Do not renormalize
+heat to the far-field answer.
+
+The fixed illumination optics define the matched reference. The forward
+scattered projection uses conjugate(Cₗ) Sₗ. The reverse projection uses
+Cₗ Sₗ times the parity sign above, since reception is time reversed.
+Replacing both factors by conjugates would eliminate the double-pass
+phase in a one-mode truncation.
+
+In the radial ±700 nm example, in order of increasing position, the
+absorbed power centroid relative to the sphere is +2.29815 and −0.84484 nm.
+The reverse amplitudes are −0.00079430+0.00533923i and
+−0.00021602+0.00537574i. Equal absorbed power allows different centroid
+and coherent readout. The benchmark compares with [focused voxels](voxfocus.md)
+and refines internal quadrature, pupil and mode count. Five cells across
+give centroid discrepancies below 0.05 nm and relative complex amplitude
+differences below 3% for both prescribed polarizations. Those are sample
+differences only.
+
+球心坐标和内部吸收环坐标不能相加两次。接收相位参考固定在照明光学系，
+反向接收投影保留往返相位。两位置吸收相同，但质心和复振幅均不同。
