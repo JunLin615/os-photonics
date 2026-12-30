@@ -28,6 +28,13 @@ def check():
     with np.testing.assert_raises(ValueError):
         weighted_trap(**case, iterations=128)
 
+    joint = weighted_trap(**case, iterations=60, phase_residual=True)
+    assert joint["status"] == "excluded"
+    assert joint["weighted_radius_K"] < joint["weighted_residual_K"]/(1-joint["ratio"])
+    assert joint["front_peak_K"][0] > 320.
+    with np.testing.assert_raises(ValueError):
+        weighted_trap(**case, iterations=6, phase_residual="true")
+
 
 if __name__ == "__main__":
     check()
