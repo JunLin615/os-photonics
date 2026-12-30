@@ -27,7 +27,7 @@ def hull(a, coefficients):
     return vertices, np.nextafter(losses, np.inf)
 
 
-def cases(record):
+def cases(record, offset=0., adjust=0., u=U, v=V):
     for train, mode, j, pair in entries(record):
         src, regions = boxes(record["target"], j == 6)
         total = record["total_W"]
@@ -40,27 +40,29 @@ def cases(record):
                              clock_radius=radius) for delay in DELAYS]
             return {k: total*np.vstack([r[k] for r in data]) for k in data[0]}
 
-        times = np.repeat(DELAYS, 4)[:, None]
-        avg = matrices(0., WIDTH)
-        start, end = matrices(0., 0.), matrices(WIDTH, 0.)
+        width = WIDTH+adjust
+        times = offset+np.repeat(DELAYS, 4)[:, None]
+        avg = matrices(offset, width)
+        reference = matrices(0., WIDTH) if offset or adjust else avg
+        start, end = matrices(offset, 0.), matrices(offset+width, 0.)
         a = avg["response_K_W"]
         at = avg["clock_slope_K_W"]/times
-        aw = (end["response_K_W"]-a)/WIDTH
+        aw = (end["response_K_W"]-a)/width
         first = start["clock_slope_K_W"]/times
-        last = end["clock_slope_K_W"]/(times+WIDTH)
-        att = (last-first)/WIDTH
-        atw = (last-at)/WIDTH
-        aww = (last-2*aw)/WIDTH
-        coeff = [U*at, V*aw, .5*U**2*att, U*V*atw, .5*V**2*aww]
+        last = end["clock_slope_K_W"]/(times+width)
+        att = (last-first)/width
+        atw = (last-at)/width
+        aww = (last-2*aw)/width
+        coeff = [u*at, v*aw, .5*u**2*att, u*v*atw, .5*v**2*aww]
         vertices, losses = hull(a, coeff)
         # Q exp(-h Q) <= 1/(e h), spend 1/4 of earliest delay.
-        low = matrices(-U, WIDTH-V, radius=.25)
-        h = .25*(times-U)
+        low = matrices(offset-u, width-v, radius=.25)
+        h = .25*(times-u)
         extra = (low["clock_tail_K_W"]+low["clock_quadratic_K_W"]
-                 *((U+V)/(times-U))**2*(U+V)/(3*np.e*h))
+                 *((u+v)/(times-u))**2*(u+v)/(3*np.e*h))
         overrun = -np.inf
-        for s, t in SIGNS+[(1/3, -.5)]:
-            direct = matrices(s*U, WIDTH+t*V, 40, 0.)["response_K_W"]
+        for s, t in ([(0., 0.)] if offset or adjust else SIGNS+[(1/3, -.5)]):
+            direct = matrices(offset+s*u, width+t*v, 40, 0.)["response_K_W"]
             approx = a+sum(w*c for w, c in zip((s, t, s*s, s*t, t*t), coeff))
 
             def weights(x):
@@ -74,7 +76,8 @@ def cases(record):
             problem = table(training=train[1:], targets=record["training"][1:], tolerance=1e-9,
                             base=np.array(record["target"]["deposited_W"])/total,
                             limit=np.nextafter(record["relative_l1"]+1e-9, np.inf),
-                            transfer_K=a, tails_K=avg["tail_K_W"], reference=center/total,
+                            transfer_K=reference["response_K_W"],
+                            tails_K=reference["tail_K_W"], reference=center/total,
                             budget_K=1e-12, signed_projection_K=np.sign(mode@center)*mode*total,
                             weak_K=1e-12)
             b = np.array(problem["bands"])
@@ -86,7 +89,7 @@ def cases(record):
             full[:, len(train)-1:-1] = vertices
             cert = separate(vertices=full, bands=b, base=problem["base"], limit=problem["limit"])
             yield dict(pair=record["pair"], weights=record["weights"], axis=record["axis"],
-                       n=record["n"], mode=MODES[j+5], endpoint=k, trigger=U, width=V,
+                       n=record["n"], mode=MODES[j+5], endpoint=k, trigger=u, width=v,
                        overrun_K=overrun, remainder_K=extra.max(), certificate=cert)
 
 
