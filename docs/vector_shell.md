@@ -238,3 +238,41 @@ These are mapping residuals, independent of optical prediction error.
 最小平方范数解保持刚体平移和转动的虚功。需检查支承跨度、条件数、
 漏映射和双原点力矩误差。八组合成传递通过，移除一个接收面后检测到
 遗漏。等效点力不能用于预测柔性变形或局部应力。
+
+## Coherent plane waves and focus / 相干角谱与聚焦
+
+Instead of spin and counter, pass waves=(directions, fields) with N×3
+unit vectors and N×3 complex transverse electric vectors at the sphere
+centre. irradiance_W_m2 is the vacuum irradiance of a unit plane wave
+in this normalization. Include any quadrature weights and phases in the
+field amplitudes. The entrance drives add coherently. Extinction momentum
+uses a separate incident sum weighted by each propagation component.
+The individual ray powers need not add to the net inward flux.
+
+```python
+from os_photonics.shell_beams import cone
+beam = cone(wavelength_nm=532, power_W=.001, na=.8, basis="radial",
+            charge=1, focus_nm=[25, -12, 40], radial=12, azimuth=33)
+row = solve(**beam, radius_nm=142.08, core=1.5+.01j, shell_index=index,
+            order=10, radial=14, polar=22, azimuth=45)
+print(row["force_N"], row["torque_vector_Nm"])
+```
+
+The cone follows [voxfocus](voxfocus.md), with uniform amplitude per
+steradian and radial or azimuthal polarization. The reference irradiance
+is power divided by vacuum wavelength squared in SI. Vary the entrance
+quadrature separately from scattering resolution, especially with phase
+winding or a displaced focus. In this mode axial means lab z, and m is
+also about lab z. The returned power_W array contains scattered light only.
+
+Run `python -I tests/shell_beams.py` and
+`OPENBLAS_NUM_THREADS=1 python benchmarks/shell_focus.py`.
+[Eight synthetic comparisons](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8225035675)
+passed refinement and stress limits. Four uniform cases agreed with
+miefocus absorbed and scattered watts within 1.90e−19 W. The four displaced
+angular materials have stress and refinement checks only.
+
+用 waves 提供相干平面波方向和横向复电场，取代 spin 与 counter。相位参考
+在球心，积分权重并入振幅。聚焦光锥按单位立体角等振幅，参考辐照度为功率
+除以真空波长平方。入瞳和散射解需分别加密。八组合成例均通过加密与应力检查，
+其中四个均匀球另与独立聚焦米氏解比较吸收和散射功率。
