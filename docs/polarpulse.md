@@ -362,3 +362,28 @@ point certification. It does not optimize the worst case over new states.
 合成例中标称最优偏振在 ±1 fs 内仍满足 80% 收集要求，±4 fs 内已有
 反例。保持谱强度不变，谱相位增加 100 fs² × (ω−ω₀)²/2 后，最佳占比
 约 56.13%。两条等幅谱线另验网格漏掉的峰值和曲率。
+
+### Unpolarized spectrum with polarization-dependent timing
+
+Use `orthogonal_pair` from os_photonics.pulse_gate or pass
+`"delays_fs":[10,-10]` in place of minimum_throughput and clock
+options to the same module CLI. Positive delay adds phase +Δω τ.
+The two mutually incoherent pulses have equal incident energies,
+orthogonal fixed polarizations and a common spectrum before delay.
+Component energies use each pulse's own incident energy as denominator.
+In every frequency bin the ensemble coherency matrix is proportional to
+the identity. Changing the polarization assigned to the later pulse
+leaves spectral Stokes data, integrated incident intensity vs time and
+full-period throughput unchanged.
+
+The two unit Stokes vectors are s and −s, hence the averaged gate
+energy has form b+g·s. Four probes determine it, and ±g/|g| give the
+extrema. The solver replays both states of each pair. The midpoint
+independent_fraction describes an unpolarized mixture at **each** delay.
+Only the stated pair family is bounded. General spectral correlations,
+other delay distributions and phase-locked pulses are outside this model.
+
+合成例用 22–38 fs 窗，晚到的快轴与早到的慢轴能同时落入窗内。
+交换轴后，透射能量收集率由约 82.09% 降至 2.07%。逐频非偏振、
+总透射率约 90% 并不能证明满足 80% 的收集要求。例中另以两轴
+独立多次反射和时间积分复算，两个延迟相等时范围应收缩到一点。

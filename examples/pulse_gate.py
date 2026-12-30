@@ -2,7 +2,7 @@
 from cmath import exp
 from math import pi
 from os_photonics import session
-from os_photonics.pulse_gate import bounds
+from os_photonics.pulse_gate import bounds, orthogonal_pair
 
 
 def case(n):
@@ -14,7 +14,7 @@ def case(n):
                 gate_fs=[12,28],port="transmitted",minimum_throughput=.90)
 
 
-def airy(index):
+def airy(index,start=12):
     # Sum all internal reflections analytically and integrate the
     # time-domain intensity independently of the lag/sinc formula.
     q = case(121)
@@ -28,7 +28,7 @@ def airy(index):
     incident = sum(a*a for a,_ in q["spectrum"])
     total = sum(abs(b)**2 for _,b in values)/incident
     dt = 16/1024
-    energy = sum(abs(sum(b*exp(-1j*d*(12+(i+.5)*dt)) for d,b in values))**2
+    energy = sum(abs(sum(b*exp(-1j*d*(start+(i+.5)*dt)) for d,b in values))**2
                  for i in range(1024))*dt*dw/(2*pi*incident)
     return total,energy
 
@@ -64,3 +64,18 @@ with session() as run:
     assert max(check["fractions"])<.5+1/pi<=check["outer"][1]
     assert abs(check["curvature_per_fs2"]-1/pi)<1e-12
     print("Trigger",narrow["outer"],wide["outer"],chirped["range"])
+
+    source = dict(case(121),gate_fs=[22,38],delays_fs=[10,-10])
+    del source["minimum_throughput"]
+    pair = orthogonal_pair(**source,run=run)
+    early_fast,early_slow = [airy(i,32)[1] for i in (1,2)]
+    expected = [(slow[1]+early_fast)/(fast[0]+slow[0]),
+                (fast[1]+early_slow)/(fast[0]+slow[0])]
+    assert max(abs(a-b) for a,b in zip(expected,pair["range"]))<3e-7
+    assert abs(pair["independent_fraction"]-sum(expected)/2)<3e-7
+    for key in ("minimum","maximum"):
+        p,q = pair[key]["jones"]
+        assert abs(sum(complex(*a).conjugate()*complex(*b) for a,b in zip(p,q)))<1e-12
+    same = orthogonal_pair(**dict(source,delays_fs=[0,0]),run=run)
+    assert abs(same["range"][1]-same["range"][0])<1e-12
+    print("Orthogonal pair",pair["throughput"],pair["range"],pair["independent_fraction"])

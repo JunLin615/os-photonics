@@ -58,22 +58,7 @@ def _clock(sample,period,offsets):
                 outer=[max(0.,min(values)-pad),min(1.,max(values)+pad)])
 
 
-def bounds(*, solver, stack, source, omega0_rad_fs, domega_rad_fs, spectrum,
-           port, gate_fs, minimum_throughput, trigger_fs=None, intervals=32, run=solve):
-    """A common complex spectral envelope and a frequency-independent spinor."""
-    floor = minimum_throughput
-    if (not isinstance(source,str) or not source.strip() or port not in ("reflected","transmitted")
-            or type(floor) not in (int,float) or not 1e-7<=floor<=1 or
-            not 3<=len(spectrum)<=256 or any(len(a)!=2 or not all(type(x) in (int,float)
-            and isfinite(x) for x in a) for a in spectrum)):
-        raise ValueError("specify a sourced coherent spectrum, port and positive throughput floor")
-    offsets = []
-    if trigger_fs is not None:
-        if (type(trigger_fs) not in (float,int) or not isfinite(trigger_fs)
-                or trigger_fs<=0 or type(intervals)!=int or not 1<=intervals<=254):
-            raise ValueError("use a positive trigger half range in fs and 1–254 intervals")
-        offsets = [trigger_fs*(2*i/intervals-1) for i in range(intervals+1)]
-
+def _observer(solver,stack,omega0_rad_fs,domega_rad_fs,spectrum,port,gate_fs,run,offsets=()):
     def request(pair,timing):
         def scale(a):
             return [[x*a[0]-y*a[1],y*a[0]+x*a[1]] for x,y in pair]
@@ -83,7 +68,8 @@ def bounds(*, solver, stack, source, omega0_rad_fs, domega_rad_fs, spectrum,
 
     def observe(states,timing=False):
         out = []
-        for record in run([request(s,timing) for s in states]):
+        batch = [request(s,timing) for s in states]
+        for record in run(batch):
             result = record["result"]
             sample = result[port]
             if sample is None:
@@ -100,6 +86,32 @@ def bounds(*, solver, stack, source, omega0_rad_fs, domega_rad_fs, spectrum,
                 out[-1]["trigger"] = _clock(sample,result["period_fs"],offsets)
         return out
 
+    return observe
+
+
+def _validate(source,port,spectrum):
+    if (not isinstance(source,str) or not source.strip() or port not in ("reflected","transmitted")
+            or not 3<=len(spectrum)<=256 or any(len(a)!=2 or not all(type(x) in (int,float)
+            and isfinite(x) for x in a) for a in spectrum)):
+        raise ValueError("specify a sourced coherent spectrum and port")
+
+
+def bounds(*, solver, stack, source, omega0_rad_fs, domega_rad_fs, spectrum,
+           port, gate_fs, minimum_throughput, trigger_fs=None, intervals=32, run=solve):
+    """A common complex spectral envelope and a frequency-independent spinor."""
+    floor = minimum_throughput
+    _validate(source,port,spectrum)
+    if type(floor) not in (int,float) or not 1e-7<=floor<=1:
+        raise ValueError("use a positive throughput floor between 1e-7 and 1")
+    offsets = []
+    if trigger_fs is not None:
+        if (type(trigger_fs) not in (float,int) or not isfinite(trigger_fs)
+                or trigger_fs<=0 or type(intervals)!=int or not 1<=intervals<=254):
+            raise ValueError("use a positive trigger half range in fs and 1–254 intervals")
+        offsets = [trigger_fs*(2*i/intervals-1) for i in range(intervals+1)]
+
+    observe = _observer(solver,stack,omega0_rad_fs,domega_rad_fs,spectrum,
+                        port,gate_fs,run,offsets)
     data = observe([_jones(s) for s in ([1,0,0],[-1,0,0],[0,1,0],[0,0,1])])
     def affine(key):
         p,s,u,v = [row[key] for row in data]
@@ -141,7 +153,54 @@ def bounds(*, solver, stack, source, omega0_rad_fs, domega_rad_fs, spectrum,
                 range=[r["fraction"] for r in rows])
 
 
+def orthogonal_pair(*, solver, stack, source, omega0_rad_fs, domega_rad_fs,
+                    spectrum, port, gate_fs, delays_fs, run=solve):
+    """Equal incoherent weights, common envelope, antipodal Stokes states."""
+    from cmath import exp
+
+    _validate(source,port,spectrum)
+    if len(delays_fs)!=2 or any(type(x) not in (float,int) or not isfinite(x)
+                                for x in delays_fs):
+        raise ValueError("supply both pulse delays in fs")
+    def launch(delay):
+        shifted = []
+        for k,a in enumerate(spectrum):
+            z = complex(*a)*exp(1j*(k-len(spectrum)//2)*domega_rad_fs*delay)
+            shifted.append([z.real,z.imag])
+        return _observer(solver,stack,omega0_rad_fs,domega_rad_fs,shifted,
+                         port,gate_fs,run)
+    one,two = map(launch,delays_fs)
+    def observe(states):
+        first = [_jones(s) for s in states]
+        second = [_jones([-x for x in s]) for s in states]
+        return [dict(throughput=(x["throughput"]+y["throughput"])/2,
+                     gated=(x["gated"]+y["gated"])/2,components=[x,y],jones=[p,q])
+                for x,y,p,q in zip(one(first),two(second),first,second)]
+    checks = observe(([1,0,0],[-1,0,0],[0,1,0],[0,0,1]))
+    total = sum(r["throughput"] for r in checks)/4
+    result = dict(source=source,port=port,gate_fs=gate_fs,delays_fs=delays_fs,
+                  throughput=total,basis_checks=checks,status="unresolved")
+    if total<1e-7:
+        return result
+    p,s,u,v = [row["gated"] for row in checks]
+    mean = (p+s)/2
+    gradient = [(p-s)/2,u-mean,v-mean]
+    radius = hypot(*gradient)
+    direction = [x/radius for x in gradient] if radius else [1.,0.,0.]
+    ends = observe([[-x for x in direction],direction])
+    if any(abs(row["throughput"]-total)>1e-10*total for row in checks+ends):
+        return result
+    for row,sign in zip(ends,(-1,1)):
+        row["fraction"] = row["gated"]/total
+        if abs(row["gated"]-mean-sign*radius)>1e-9*total:
+            return result
+    return dict(result,status="computed",minimum=ends[0],maximum=ends[1],
+                independent_fraction=mean/total,range=[r["fraction"] for r in ends])
+
+
 if __name__=="__main__":
     import json
     import sys
-    print(json.dumps(bounds(**json.load(sys.stdin)),allow_nan=False))
+    query = json.load(sys.stdin)
+    method = orthogonal_pair if "delays_fs" in query else bounds
+    print(json.dumps(method(**query),allow_nan=False))
