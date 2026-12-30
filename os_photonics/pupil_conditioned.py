@@ -40,6 +40,7 @@ class Study:
                 if "response_W" in row:
                     raise ValueError("assign outside signed responses in the analyzer only")
                 row["response_W"] = 0
+        self._meter = source
         points = set()
         self.fit = _solve(meter=source,calibration=calibration,panels=panels,collect=points)
         self.fit.pop("residual_W",None)

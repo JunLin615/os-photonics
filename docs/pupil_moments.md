@@ -1029,3 +1029,50 @@ control remains 1/12.
 同一组 12 个合成读数中，已知标定的 408 个拟合顶点给出 3 次判号
 及宽度通过，无需代入真实总量。拟合标定后 456 个顶点，等效误差
 [−10.94,12.15] µW，0/12。原任意混合对照仍为 1/12。
+
+### Shared spectrum after holdouts / 留出后共同谱
+
+```sh
+python benchmarks/pupil_common.py
+python benchmarks/pupil_common.py --export | python -I -m os_photonics.pupil_common
+```
+
+Use pupil_common.solve with the same inputs as pupil_conditioned.
+The unchanged fit-only report is under prediction. For the joint
+check, let u be intrinsic port odds after visibility k. Then
+(u−1)/(u+1) = k D/S where D and S are the difference and sum
+of the two analyzer photon responses. Bound square roots of the
+joint squared odds by decimal rationals 10⁻³⁰ apart. Intersect the
+inner ratio interval with every meter and guard constraint at
+the spectral witness calibration, using linear cuts on D and S.
+The powers sum to one, with the same ordering as response_W.
+
+witnessed returns two attainable edges of this inner set in
+joint_at_witness, including the swap and meter replays. Use the
+amplitude, slope and curvature from prediction.spectrum.witness.
+The edge residual_W uses the supplied optical weights directly,
+before any extra allowance. error_W applies only to prediction.
+A fixed empty outer slice leaves other calibrations unresolved.
+common_mismatch requires either a unique response and empty outer
+slice or separation even over the product of the fit power hull
+and jointly admissible calibration vertices. The latter test works
+because S is positive and the ratio is fractional linear in each
+argument separately. Treat unresolved results as inconclusive.
+
+同 pupil_conditioned 输入，prediction 保留原拟合外包。将交换赔率
+平方的根作有理内外包，以光子差与和之比在同一谱上施加线性约束。
+固定原光谱见证的标定，输出内集两端可行功率及读数回放，余量直接用
+给定光学权重计算，额外误差只计入预测。固定点外包为空仍可能有其他
+可行标定。唯一响应下外包为空或拟合谱与联合标定的笛卡尔积也无法
+覆盖所需比值时才判共同冲突。未决不能当作可行。
+
+The [registered comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227947103)
+finds 8/8 synthetic witnesses at 10¹² and rejects 8/8 internally
+consistent controls with 5% differential response. Independent
+quadrature and linear programming agree within 10⁻¹⁰ W. At full
+throughput and 40 ppm drift, the two edges have opposite signs
+for both calibrations (known −13.08 to +12.81 µW, fitted witness
+−12.29 to +13.65 µW). No change to the 0/12 fitted prediction.
+合成 8 组均有共同谱，交换读数改为 5% 差分的 8 组负控均排除。
+独立求积和线性规划复核到 10⁻¹⁰ W。无衰减、漂移 40 ppm 时两类标定
+均有异号见证。使用留出后的见证不改变拟合预测 0/12。

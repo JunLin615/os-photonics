@@ -54,3 +54,19 @@ sample["calibration"]["frames"][-1]["T"] *= 2
 wrong = Study(**sample).assess(**args)
 assert wrong["transfer"]==output["transfer"] and wrong["status"]=="holdout_mismatch"
 print("Conditional photon normalization and held standard checked")
+
+from os_photonics.pupil_common import Study as JointStudy, _ranges
+sample["calibration"]["frames"][-1]["T"] //= 2
+joint = JointStudy(**sample)
+assert joint.joint(**args)["status"]=="common_mismatch"
+matched = joint.joint(**dict(args,swap=dict(swap,visibility=[.33,.34])))
+assert matched["status"]=="witnessed"
+for edge in matched["joint_at_witness"]:
+    replay = edge["swap"]
+    z = F(replay["contrast"])*F(replay["visibility"])
+    assert F(replay["odds_squared"])==((1+z)/(1-z))**2
+    assert sum(map(F,edge["powers"]))==1
+assert joint.joint(**dict(args,common_response=False))["status"]=="unresolved"
+assert _ranges([dict(odds_squared="1")]*2,[F(1)])[1]==(0,0)
+assert _ranges([dict(odds_squared="2")]*2,[F(1)])[1] is None
+print("Shared spectrum, incompatible swap and exact odds checked")
