@@ -38,27 +38,34 @@ def projected_return(*, patch, coating, probe_m, bath_K, heat_W, force_N, quadra
                 for o, t in zip(coating["layers"], thermal))):
         raise ValueError("match optical layers to thermal slices")
 
+    if (patch.get("mechanical_cap") is not None
+            and any(layer["expansion_per_K"] != 0 for layer in coating["layers"])):
+        raise ValueError("bonded mechanical cap requires zero film thermal expansion")
+
     def field(i, **probe):
         args = dict(patch, frequency_Hz=i*patch["frequency_Hz"])
         if i and peak_fractions is not None:
             args["thermal_cap"] = dict(cap, source_fractions=peak_fractions)
         r = guided_patch(**args, heat_W=heat_W[i], force_N=force_N[i], **probe)
-        return np.asarray(r["coating_slices_K"]), np.asarray(r["joint"])
+        temp = np.asarray(r["coating_slices_K"])
+        return temp, np.asarray(r["joint"]), np.asarray(r.get("extensions_m", np.zeros_like(temp)))
 
-    mean, motion = field(1, probe_m=probe_m)
+    mean, motion, stretch = field(1, probe_m=probe_m)
     nodes, w = np.polynomial.legendre.leggauss(quadrature)
     xy = np.stack(np.meshgrid(*[a+(b-a)*(nodes+1)/2 for a, b in probe_m]), axis=-1)
     samples = xy.reshape(-1, 2).tolist()
-    dc, path = field(0, sample_xy_m=samples)
-    ac, peak = field(1, sample_xy_m=samples)
+    dc, path, static = field(0, sample_xy_m=samples)
+    ac, peak, wave = field(1, sample_xy_m=samples)
     weights = np.outer(w, w).ravel()/4
     raw = guided_coating(**coating, weights=weights, temperature_K=bath_K+dc.real,
-                         temperature_peak_K=ac, opd_m=path.real, opd_peak_m=peak)
+                         temperature_peak_K=ac, opd_m=path.real, opd_peak_m=peak,
+                         extension_m=static.real, extension_peak_m=wave)
     # Constant carrier and transfer derivatives commute with spatial averaging.
     # Use one evaluation at the difference of the two linear functionals.
     delta = guided_coating(**coating, weights=[1.], temperature_K=np.full((n, 1), bath_K),
                            temperature_peak_K=(mean-ac @ weights)[:, None],
-                           opd_m=[0.], opd_peak_m=[motion-peak @ weights])
+                           opd_m=[0.], opd_peak_m=[motion-peak @ weights],
+                           extension_m=np.zeros((n, 1)), extension_peak_m=(stretch-wave @ weights)[:, None])
     corrected = {}
     for sign in ("positive", "negative"):
         corrected[sign] = {key: raw[sign][key]+value for key, value in delta[sign].items()}

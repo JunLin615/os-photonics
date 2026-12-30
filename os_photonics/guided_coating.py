@@ -5,7 +5,8 @@ from .film_loads import _finite, _vector
 
 
 def guided_coating(*, wavelength_nm, substrate_n, layers, reference_K, valid_K,
-                   weights, temperature_K, temperature_peak_K, opd_m, opd_peak_m):
+                   weights, temperature_K, temperature_peak_K, opd_m, opd_peak_m,
+                   extension_m=None, extension_peak_m=None):
     """Return complex carrier and first field sidebands for normal vacuum incidence.
 
     Paths describe the support's reflected OPD including the factor two.
@@ -36,11 +37,19 @@ def guided_coating(*, wavelength_nm, substrate_n, layers, reference_K, valid_K,
     if temp.ndim == 1:
         temp = np.broadcast_to(temp, (len(layers), w.size))
         ac = np.broadcast_to(ac, temp.shape)
+    if extension_m is None and extension_peak_m is None:
+        extra, ripple = np.zeros_like(temp), np.zeros_like(ac)
+    else:
+        extra, ripple = np.asarray(extension_m), np.asarray(extension_peak_m)
+        if (extra.shape != temp.shape or ripple.shape != temp.shape or extra.dtype.kind not in "fiu"
+                or ripple.dtype.kind not in "fiuc" or not np.isfinite(extra).all()
+                or not np.isfinite(ripple).all()):
+            raise ValueError("supply static and peak extensions in metres for all layers and points")
     extension = np.zeros(w.size)
     expansion = np.zeros((2, w.size), complex)
     indices = [(1., 0.)]
     thickness = []
-    for layer, dc, peak in zip(layers, temp, ac):
+    for layer, dc, peak, shift, wave in zip(layers, temp, ac, extra, ripple):
         if (set(layer) != {"n", "dn_dK", "thickness_nm", "expansion_per_K"}
                 or not all(map(_finite, layer.values())) or layer["thickness_nm"] <= 0
                 or any(layer["n"]+layer["dn_dK"]*(t-reference_K) <= 0 or
@@ -52,9 +61,13 @@ def guided_coating(*, wavelength_nm, substrate_n, layers, reference_K, valid_K,
         indices.append((layer["n"]+delta*slope, slope*variation))
         d = layer["thickness_nm"]*1e-9
         increment = d*layer["expansion_per_K"]
-        extension += increment*delta
-        expansion += increment*variation
-        thickness.append((d+increment*delta, increment*variation))
+        change = increment*delta+shift
+        modulation = increment*variation+np.stack([wave, wave.conj()])
+        if np.any(d+change <= abs(modulation[0])):
+            raise ValueError("nonpositive modulated thickness")
+        extension += change
+        expansion += modulation
+        thickness.append((d+change, modulation))
     indices.append((substrate_n, 0.))
     k = 2*pi*1e9/wavelength_nm
     r, dr = 0j, 0j

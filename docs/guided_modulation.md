@@ -1424,3 +1424,51 @@ equal total heat at uniform density gives 0/6, 6/6 and 0/6 in each case.
 合成双层膜每层只分两份时，合量过 2/6，支承过 6/6，膜项过 0/6。分四、
 八、十六份时全部通过。忽略内部热阻或改为同总功率均匀体发热时，支承
 仍过 6/6，膜项与合量均过 0/6。
+
+### Bonded mechanical film / 粘结膜机械加载
+
+Alongside a homogeneous thermal cap with slices, supply
+`mechanical_cap=dict(E_Pa=8e6, nu=.21, density_kg_m3=3300.,
+mass_per_s=1.5e4, approximation="finite")` to `guided_patch`. Set
+the probe layers' expansion_per_K to zero in `projected_return`.
+The support can expand thermally. The film is perfectly bonded, has
+zero thermal expansion, shares the transverse displacement constraint
+and receives pressure at its exposed face. No stress-optic effect,
+interfacial slip, mechanical losses beyond mass damping or feedback
+into diffusion are included. Reject unresolved free-face film poles,
+coupled poles and the bare-support tail estimate for this case.
+
+For film thickness d, constrained modulus C, shear modulus μ, density
+ρ, damping γ and lateral wavenumber κ, define
+D=μκ²+ρ(−Ω²+iγΩ), x=d√(D/C). At the support interface the compressive
+traction is sech(x) times exposed pressure minus d D tanhc(x) times
+the inward displacement. Thus both forced and thermally generated
+support motion feed back through the same compliance. The `sheet`
+approximation sets sech and tanhc to one and suppresses compression.
+The finite model propagates displacement to every slice boundary.
+
+The usual reflected paths still track the support interface. Subtract
+twice the sum of `extensions_m` to track the exposed face. These signed
+thickness changes are ordered from vacuum inward, in metres without
+the reflection factor. `guided_coating` accepts optional `extension_m`
+and `extension_peak_m` arrays [layer, site] in addition to any free
+expansion. Both propagation thickness and entrance phase change.
+Keep the input path at the support interface to avoid double counting.
+
+[Trial](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226027945).
+Run `python -I tests/guided_bond.py` and `python -I examples/guided_bond.py`.
+Independent matrix exponentials check nine modes. Extending a homogeneous
+support reproduces the exposed displacement. A vacuum spacer cancels the
+two phase changes. At four synthetic drives both sidebands resolve on
+refinement at 0.5% plus 1e−9. The sheet passes all eight at 1% plus
+1e−9. Omitting loading passes 0/8 totals, 0/8 support and 8/8 coating
+terms. Thin-film accuracy depends on lateral order and frequency.
+
+在有等厚热分层的均质膜上加入上述机械参数，探针的热膨胀系数设为零，
+支承仍可热膨胀。膜与支承完全粘结，均限制横向位移，压力施加在外面。
+不含应力光学、界面滑移和力学对热的反馈。上式给出传到支承的压力及
+位移反力，面近似保留面质量和剪切，忽略压缩。原光程对应支承面，减去
+各层有符号厚度变化总和的两倍才是外表面光程。光学计算仍输入支承面
+光程，厚度变化另计传播相位及前面位移。独立矩阵、同材延长及真空间隔
+对消检验通过。四频双侧面近似全过，忽略加载时合量与支承各过 0/8，
+膜项过 8/8。薄面近似不能外推到任意横向阶次或频率。
