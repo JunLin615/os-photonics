@@ -76,8 +76,20 @@ def _planes(report, config, result, directions, pole_error, force_error, scale, 
                    ((c-hi-noise)*scale,-r*scale,-d*scale)]
 
 
-def compare(*,family,direct,alpha,matched,pole_error,force_error_N,force_scale_per_N,
-            phases=32,pole_transfer=None):
+def compare(**case):
+    """Test a specified calibration radius."""
+    return _compare(None,**case)
+
+
+def registration_limit(*,steps,**case):
+    """Return the largest excluded radius sampled by bisection, if any."""
+    if type(steps) is not int or steps<1 or case.get("pole_transfer",{}).get("radius",0)<=0:
+        raise ValueError("require positive step count and transfer search radius")
+    return _compare(steps,**case)
+
+
+def _compare(steps,/,*,family,direct,alpha,matched,pole_error,force_error_N,force_scale_per_N,
+             phases=32,pole_transfer=None):
     """Test a uniform sphere with common radius and index. No feasibility claim."""
     if not isinstance(direct,list) or not direct or type(phases) is not int or phases<4:
         raise ValueError("require scans and at least four support directions")
@@ -102,8 +114,31 @@ def compare(*,family,direct,alpha,matched,pole_error,force_error_N,force_scale_p
         return dict(base,status="unresolved",reason="require bounded force and poles")
     report = _coefficients(**{k:study[k] for k in ("wavelength_nm","radius_nm","n",
                                                   "max_order","radius_error_nm","index_radius")})
-    return _combine(base,report,config,scans,original,pole_error,force_error_N,
-                    force_scale_per_N,phases,pole_transfer)
+    def check(transfer):
+        return _combine(base,report,config,scans,original,pole_error,force_error_N,
+                        force_scale_per_N,phases,transfer)
+    if steps is None:
+        return check(pole_transfer)
+    high = pole_transfer["radius"]
+    low = 0.
+    history = []
+    last = None
+    for i in range(steps+1):
+        radius = high if i==0 else (low+high)/2
+        if radius==0:
+            break
+        out = check(dict(pole_transfer,radius=radius))
+        score = max(row["signed_lower"] for row in
+                    [out["poles"],out["with_projection"],*out["individual"]])
+        history.append(dict(radius=radius,signed_lower=score))
+        if score>0:
+            low,last = radius,out
+            if i==0:
+                break
+        else:
+            high = radius
+    return dict(base,status="lower_bound" if last else "unresolved",
+                excluded_through=low if last else None,history=history,force_used=False)
 
 
 def _combine(base,report,config,scans,original,pole_error,force_error_N,
@@ -143,4 +178,5 @@ def _combine(base,report,config,scans,original,pole_error,force_error_N,
 
 
 if __name__=="__main__":
-    json.dump(compare(**json.load(sys.stdin)),sys.stdout,allow_nan=False)
+    case = json.load(sys.stdin)
+    json.dump((registration_limit if "steps" in case else compare)(**case),sys.stdout,allow_nan=False)

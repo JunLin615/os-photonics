@@ -8,7 +8,7 @@ def poles(pair,drives):
     return np.asarray(pair)+np.asarray(drives)[:,None]*np.asarray(pair)[::-1]
 
 
-def trial(g):
+def trial(g,minimal=False):
     case,z,force = challenge(False,first_gradient=g)
     study = case["slit"]["receiver"]["study"]
     drives = [z,-z,.6+.3j,-.4-.6j]
@@ -37,6 +37,13 @@ def trial(g):
     start[8] = max(errors(start))
     proposal = minimize(lambda v:v[8],start,method="SLSQP",bounds=[(-1,1)]*8+[(0,None)],
                         constraints=[dict(type="ineq",fun=slack)],options=dict(maxiter=100,ftol=1e-8))
+    if minimal:
+        def feasible(v):
+            return np.r_[slack(v)[:3],.998-errors(v)]
+        proposal = minimize(lambda v:v[6:8]@v[6:8],proposal.x,method="SLSQP",
+                            bounds=[(-1,1)]*8+[(0,None)],
+                            constraints=[dict(type="ineq",fun=feasible)],
+                            options=dict(maxiter=120,ftol=1e-9))
     v = proposal.x.copy()
     for i in (1,3,6):
         v[i:i+2] /= max(1.,np.linalg.norm(v[i:i+2]))
@@ -60,6 +67,10 @@ def trial(g):
     high = max(abs(cycle).max(),abs(direct).max(),abs(joint).max())+study["margin"]
     passed,total = counts(case,(checked+cycle)*m[0],energy)
     fit = reference(532,r,0,counter=z,order=16,mean=n)["force"]
+    if minimal:
+        ok = bool(legal and passed==total and max(gap,difference)<1e-9 and high<=study["error"])
+        return dict(converged=bool(proposal.success),valid=ok,worst=high,
+                    candidate=unpack(v),radius=abs(b-1) if ok else None)
     print(g,proposal.success,unpack(v),legal,passed,total,force,fit)
     print(abs(cycle),abs(direct).ravel(),pair,gap,difference,high,
           bool(legal and passed==total and max(gap,difference)<1e-9 and high<=study["error"]))

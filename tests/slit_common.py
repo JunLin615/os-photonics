@@ -41,3 +41,10 @@ labels = [dict(forward="x",backward="x")]
 linked = compare(**case,pole_transfer=dict(radius=.001,labels=labels))
 assert not linked["force_used"] and "with_force" not in linked
 assert linked["poles"]["signed_lower"]<=out["poles"]["signed_lower"]+1e-10
+
+from os_photonics.slit_common import registration_limit
+limit = registration_limit(**case,steps=6,pole_transfer=dict(radius=.001,labels=labels))
+assert 0<limit["excluded_through"]<.001
+assert any(h["radius"]==limit["excluded_through"] and h["signed_lower"]>0
+           for h in limit["history"])
+assert "with_force" not in limit and len(limit["history"])==7
