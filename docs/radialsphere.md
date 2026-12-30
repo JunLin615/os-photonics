@@ -2073,3 +2073,34 @@ No case excluded 1e−4.
 四个共用列误差的直接及共轭系数。六组合成样本均覆盖，四组渐变球固定
 方向均条件判负。忽略漂移碰巧覆盖固定投影，不能外推。严格模型只排除
 首例线性相位渐变球，曲相位两例均失败，原 1e−4 均未排除。
+
+### Midpoint quadrature calibration / 加入中点标定
+
+```sh
+python -I tests/slit_bracket.py
+python benchmarks/slit_curve.py
+```
+
+For a third derivative norm bound on the response matrix, replace
+`curvature` with `third` and add `middle={real,imag}` at normalized
+time 1/2. Quadratic interpolation uses signed Lagrange weights on six
+common column errors. Their absolute weight sum per axis is at most
+5/4. For each pair of unit test vectors apply the scalar interpolation
+remainder to the response between them, then take the supremum. The
+operator remainder is bounded by third × |t(t−1/2)(t−1)|/6. Neither
+derivative bound follows from observing a small midpoint residual.
+
+[Registered simulation](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225823206)
+split each axis exposure 25/50/25 over start, midpoint and end. The
+linear control used only those same endpoint observations. It discarded
+half the axis budget. The two analyses of each acquisition shared
+the same 54 risk allocations. Both covered all six cases, retained true
+uniform forces and gave four negative graded conditional upper bounds.
+For the two graded quadratic phases the discrepancy lower bounds rose
+from zero to 1.968e−7 and 7.727e−7. With a cubic phase term both
+remained zero (signed −3.273e−6 and −2.174e−6). No 1e−4 exclusion.
+
+中点测量另需响应矩阵三阶导数范数上界，不能从小的中点偏差推定。两端
+各分配四分之一，中点分配一半，线性对照仅用同批两端数据。两种分析
+均覆盖六组、条件判负四组。渐变球二次相位两例严格排除，含三次项
+两例未决，原 1e−4 模型均未排除。此前双端结果保持原判。

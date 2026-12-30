@@ -128,25 +128,41 @@ class _Maps:
 
 
 def _bracket(axes,risk,source):
-    """Two simultaneous column calibrations at normalized times 0 and 1."""
+    """Column calibrations at both ends and optionally the midpoint."""
     from .complex_gain import _real
-    if (set(axes)!={"real","imag","end","curvature"} or set(axes["end"])!={"real","imag"}
-            or _real(axes["curvature"])<0):
-        raise ValueError("expected bracketing axes and a nonnegative curvature bound")
-    curvature = axes["curvature"]
-    pairs = [[_disk(side[k],risk,source) for k in ("real","imag")] for side in (axes,axes["end"])]
-    (a,da),(b,db) = pairs[0]
-    (c,dc),(d,dd) = pairs[1]
+    quadratic = "middle" in axes
+    extra = {"middle","third"} if quadratic else {"curvature"}
+    sides = [axes,axes["end"]]
+    if quadratic:
+        sides.append(axes["middle"])
+    if (set(axes)!={"real","imag","end"}|extra
+            or any(set(v)!={"real","imag"} for v in sides[1:])):
+        raise ValueError("expected bracketing axes and derivative bound")
+    key = "third" if quadratic else "curvature"
+    derivative = axes[key]
+    if _real(derivative)<0:
+        raise ValueError("expected nonnegative response derivative bound")
+    pairs = [[_disk(side[k],risk,source) for k in ("real","imag")] for side in sides]
+    (a,_),(b,_) = pairs[0]
+    (c,_),(d,_) = pairs[1]
 
     def norm(x,y):
         return (abs(x-1j*y)+abs(x+1j*y))/2
     mid = norm(a+c,b+d)
     # Uniform guard via Weyl around the midpoint and ||A''|| t(1-t)/2.
     least = (abs(((a+c).conjugate()*(b+d)).imag)/mid-norm(c-a,d-b))/2 if mid else 0.
-    errors = [sqrt(u*u+v*v) for u,v in ((da,db),(dc,dd))]
-    defect = max(errors)+curvature/8
-    report = dict(sigma_min_lower=least,operator_error=defect,curvature=curvature,
-                  column_errors=[[da,db],[dc,dd]])
+    columns = [[da,db] for (_,da),(_,db) in pairs]
+    errors = [sqrt(u*u+v*v) for u,v in columns]
+    if quadratic:
+        # P(t) = linear(t) + 4t(1-t) (middle - endpoint mean).
+        # Max Lagrange weight 1-norm is 5/4. Max |t(t-1/2)(t-1)| is 1/(12√3).
+        (m,_),(n,_) = pairs[2]
+        least -= norm(m-(a+c)/2,n-(b+d)/2)
+        defect = 1.25*max(errors)+derivative/(72*sqrt(3))
+    else:
+        defect = max(errors)+derivative/8
+    report = dict(sigma_min_lower=least,operator_error=defect,column_errors=columns)
+    report[key] = derivative
     if least<=defect:
         return None,dict(report,reason="interpolated axes may be singular")
 
@@ -156,20 +172,26 @@ def _bracket(axes,risk,source):
         if not 0<=t<=1:
             raise ValueError("expected frame time in [0,1]")
         y,dy = _disk(f,risk,source)
-        u,v = (1-t)*a+t*c,(1-t)*b+t*d
+        if quadratic:
+            weights = [(1-t)*(1-2*t),t*(2*t-1),4*t*(1-t)]
+            bend = derivative*t*(1-t)*abs(t-.5)/6
+        else:
+            weights = [1-t,t]
+            bend = derivative*t*(1-t)/2
+        u,v = [sum(w*side[k][0] for w,side in zip(weights,pairs)) for k in (0,1)]
         det = (u.conjugate()*v).imag
         s = abs(det)/norm(u,v)
         # Columns of inverse map, and equivalent direct/conjugate pair.
         r,h = complex(v.imag,-u.imag)/det,complex(-v.real,u.real)/det
         x = r*y.real+h*y.imag
-        bend = curvature*t*(1-t)/2
-        E = (1-t)*errors[0]+t*errors[1]+bend
+        E = sum(abs(w)*e for w,e in zip(weights,errors))+bend
         e = (dy+E*abs(x))/(s-E)
-        def column(w,left,right):
+        def column(w,k):
+            spans = [weight*side[k] for weight,side in zip(weights,columns)]
             return _Maps([(-z*w*(r-1j*h)/2,-z*w*(r+1j*h)/2)
-                          for z in ((1-t)*left,t*right)])
+                          for z in spans])
         # Ahat (x_true - x) = noise - Delta A x - Delta A (x_true - x).
-        shared = _Transfer(x,column(x.real,da,dc),column(x.imag,db,dd),
+        shared = _Transfer(x,column(x.real,0),column(x.imag,1),
                            (dy+bend*abs(x)+E*e)/s)
         return shared,e
 

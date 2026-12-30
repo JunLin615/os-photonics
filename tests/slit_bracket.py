@@ -41,3 +41,40 @@ for mirror in (1,-1):
         raise AssertionError("accepted time outside bracket")
     assert calibrate(dict(axes,end=basis(1,-mirror)),.0001,"singular")[0] is None
     assert calibrate(dict(axes,curvature=10),.0001,"unbounded")[0] is None
+
+# A quadratic matrix trajectory can have zero third derivative despite
+# differing axes at all three knots. Encode its exact balanced contrasts.
+def changed(z,t):
+    return (1+.12j*t*t)*z.real+(.08*t*(1-t)+1j*(1-.04*t))*z.imag
+
+
+def raw(z,t):
+    y = changed(z,t)
+    return dict(reference=2,events_per_unit=10**12,saturated=False,
+                counts=[[round((3+s*2*v)*1e12) for s in (1,-1)]
+                        for v in (y.real,y.imag,-y.real,-y.imag)])
+
+
+def knot(t):
+    return dict(real=raw(1,t),imag=raw(1j,t))
+
+
+read,report = calibrate(dict(knot(0),middle=knot(.5),end=knot(1),third=0),.0001,"quadratic")
+shared = shared_reader(read,report)
+for i in range(21):
+    t = i/20
+    z = .6*exp(2j*t)
+    sample = dict(raw(z,t),time=t)
+    x,e = read(sample)
+    assert abs(x-z)<1e-12 and 0<e<1e-4
+    assert abs(shared(sample).z-z)<=shared(sample).radius()
+
+# Independently verify the physical phase drift and cubic remainder.
+for mirror in (-1,1):
+    axes = dict(basis(0,mirror),middle=basis(.5,mirror),end=basis(1,mirror),third=.0015)
+    read,report = calibrate(axes,.0001,"curved")
+    for j in range(33):
+        t = j/32
+        z = .7*exp(4j*t)
+        x,e = read(frame(z,t,mirror))
+        assert abs(x-z)<=e<1e-4
