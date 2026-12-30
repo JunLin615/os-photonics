@@ -141,6 +141,20 @@ def harmonic(*, thermal, frequency_Hz, incident_W, peak_W, fractions, jacobian_K
             or incident_W < abs(peak_W) or min(E_Pa, density_kg_m3) <= 0
             or not -1 < nu < .5 or mass_per_s < 0):
         raise ValueError("check drive, film response and mechanical constants")
+    factor = _support_factor(thermal, frequency_Hz, E_Pa, nu, density_kg_m3, mass_per_s, alpha_per_K)
+    op = np.eye(len(g))-incident_W*j @ g
+    if np.linalg.cond(op) > 1e12:
+        raise ValueError("unresolved optical heating pole")
+    power = np.linalg.solve(op, peak_W*loss)
+    opd = factor*(ratio @ power)
+    if not np.isfinite([*power, *(g @ power), top @ power, opd]).all():
+        raise ValueError("nonfinite feedback response")
+    return dict(power_W=power, temperature_K=g @ power, top_K=top @ power, opd_m=opd)
+
+
+def _support_factor(thermal, frequency_Hz, E_Pa, nu, density_kg_m3, mass_per_s, alpha_per_K):
+    import numpy as np
+
     h, k = thermal["height_m"], thermal["conductivity_W_mK"]
     w = 2*np.pi*frequency_Hz
     axial = E_Pa*(1-nu)/((1+nu)*(1-2*nu))
@@ -149,11 +163,4 @@ def harmonic(*, thermal, frequency_Hz, incident_W, peak_W, fractions, jacobian_K
     if abs(1+np.exp(-2*b)) < 1e-12:
         raise ValueError("unresolved mechanical pole")
     transfer = _transfer(np.array([a]), np.array([b]))[0][0]
-    op = np.eye(len(g))-incident_W*j @ g
-    if np.linalg.cond(op) > 1e12:
-        raise ValueError("unresolved optical heating pole")
-    power = np.linalg.solve(op, peak_W*loss)
-    opd = -2*h*h*alpha_per_K*(1+nu)/((1-nu)*k*thermal["area_m2"])*transfer*(ratio @ power)
-    if not np.isfinite([*power, *(g @ power), top @ power, opd]).all():
-        raise ValueError("nonfinite feedback response")
-    return dict(power_W=power, temperature_K=g @ power, top_K=top @ power, opd_m=opd)
+    return -2*h*h*alpha_per_K*(1+nu)/((1-nu)*k*thermal["area_m2"])*transfer

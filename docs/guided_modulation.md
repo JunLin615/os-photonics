@@ -1803,3 +1803,40 @@ and freezing absorption at the bath passes none.
 压力、泵浦界面运动及横向变化。用上述命令核对独立分层损耗、温度导数
 和零频斜率。三档功率各八个侧带均可分辨，仅保留直流反馈各过 6、0、0 次，
 冻结在浴温的吸收全部失败。未证明非线性全局唯一性。
+
+### Finite modulation / 有限幅度调制
+
+`guided_periodic.periodic` iterates the full-face fixed-thickness model
+in the preceding section on a periodic phase grid. At each phase a
+transmitted-wave transfer calculation gives nonlinear absorption. This
+requires moderate attenuation. Propagate the retained Fourier orders
+through the linear thermal matrices, then repeat until the maximum
+sampled cell temperature change meets tolerance. Returned power and
+temperature rise arrays start at DC, with complex coefficients of
+exp(+imΩt) for positive orders. Double each nonzero coefficient for the
+real-signal peak phasor. Probe field arrays start at order one with
+positive and negative signs reported independently, without doubling.
+
+The peak checks use the DC plus or minus twice the sum of retained
+harmonic magnitudes for each cell average and the outer surface.
+They exclude unmodeled harmonics and variation within a cell.
+`omitted_power_max_W` reports the largest discarded sampled coefficient.
+Check phase and order refinement separately from the fixed-point
+residual. This method does not establish nonlinear stability.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226612492).
+Run `python -I tests/guided_periodic.py` and `python examples/guided_periodic.py`.
+Independent filmports comparisons and a decoupled sinusoidal pump check
+the calculation. At 200 mW all twelve first and twelve second sidebands
+resolve between orders 6 and 12 with 32 and 64 phases. At 600 mW, 20%
+modulation at 0.1 F0 and both 60% cases leave the allowed range during
+iteration. Those cases remain unresolved. For all resolved points the
+linear fundamental passes at 1% plus 1e−11. At 200 mW, 60%, 0.1 F0 the
+positive second sideband magnitude is 6.38e−7.
+
+在周期相位网格上迭代非线性泵浦吸收与逐频线性热矩阵。温升和功率从直流
+开始，实信号的正阶系数乘二才是峰值相量。探针复场正负侧带分别从一阶
+开始，不乘二。温限核对截断级数的各层均值和外表面，不含层内变化和
+遗漏频率。200 mW 下基波与二次项各十二项均分辨。600 mW、20% 的
+0.1 F0 及 60% 的两个频率迭代离开材料区间，均保留未决。分辨点的一阶
+近似均通过基波预算。未证明非线性稳定性。
