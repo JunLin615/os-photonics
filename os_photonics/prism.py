@@ -117,3 +117,43 @@ def verify(design, *, range_deg, minimum, max_intervals=512, run=None):
     status = ("violation" if "violation" in statuses else
               "bounded" if statuses=={"bounded"} else "unresolved")
     return dict(status=status,checks=checks,minimum=minimum,source=design["source"])
+
+
+def optimize_band(stack, *, source, range_deg, gap_n, bounds_nm,
+                  tolerance_nm=0., atol=.01, rounds=6, max_intervals=1024, run=None):
+    """Bracket the best worst-case absorption across a continuous angle band."""
+    if not (0<atol<1 and type(rounds)==int and 1<=rounds<=32):
+        raise ValueError("expected absolute absorption tolerance and 1..32 rounds")
+    a,b = range_deg
+    angles = [a,b]
+    history = []
+    for _ in range(rounds):
+        trial = optimize(stack,source=source,angles_deg=angles[:],gap_n=gap_n,
+                         bounds_nm=bounds_nm,tolerance_nm=tolerance_nm,run=run)
+        if trial["status"]!="sampled":
+            return dict(status="unresolved",history=history,design=trial)
+        upper = trial["worst_bracket"][1]
+        target = upper-atol
+        # Fitting a subset gives an upper bound. Verify the same gap
+        # to get a lower one, or add an angle that refutes the target.
+        if target<=0:
+            verify(trial,range_deg=range_deg,minimum=atol,run=run,max_intervals=1)
+            return dict(status="bounded",criterion="passive_floor",design=trial,
+                        history=history,range_deg=range_deg,optimum=[0.,upper])
+        audit = verify(trial,range_deg=range_deg,minimum=target,
+                       run=run,max_intervals=max_intervals)
+        peak = max(audit["checks"],key=lambda r:r["peak"]["value"])
+        witness = peak["peak"]
+        angle = witness["angle_deg"]
+        history.append(dict(active_deg=angles[:],upper=upper,nominal_nm=trial["gap_nm"],
+                            attempted_floor=target,status=audit["status"],
+                            sample_deg=angle,sample_gap_nm=peak["gap_nm"],
+                            sample_A=1-witness["value"]))
+        if audit["status"]=="bounded":
+            return dict(status="bounded",design=trial,history=history,audit=audit,
+                        range_deg=range_deg,optimum=[target,upper])
+        if audit["status"]!="violation" or angle in angles:
+            break
+        angles.append(angle)
+    return dict(status="unresolved",design=trial,history=history,audit=audit,
+                range_deg=range_deg,optimum=[0.,upper])
