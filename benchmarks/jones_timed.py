@@ -9,7 +9,7 @@ from os_photonics.jones_table import KEYS, export, solve
 from voxel_jones import SHIFT
 
 
-def trial(r, w, data_set, scale, ratio, control, pilots=False, shared=False, segments=None):
+def trial(r, w, data_set, scale, ratio, control, pilots=False, shared=False, segments=None, shutter=None):
     true, inputs, responses, exact = data_set
     fitted, bounds, checks = {}, {}, {}
     t = np.arange(18)
@@ -26,6 +26,8 @@ def trial(r, w, data_set, scale, ratio, control, pilots=False, shared=False, seg
                 time = 17*j/segments
                 shift = 32+4*time+time**2+(.8 if j % 2 else -.8)
                 anchors.insert(j, [time, ratio*ideal[0]+error*shift, error])
+            if shutter is not None:
+                data, anchors = shutter(ideal, ratio, anchors, error)
             result = segmented(**data, times_s=t[1:-1].tolist(), power_ratio=ratio,
                                anchors=anchors, curvature=2*error)
         elif control == "single":
@@ -39,6 +41,9 @@ def trial(r, w, data_set, scale, ratio, control, pilots=False, shared=False, seg
                 for v, ref in zip(inputs, responses)]
         checks[k] = dict(anchors=anchors, readings=data["readings"].tolist(), error=error,
                          matrix=bool(diff <= bounds[k]), difference=diff, held=held)
+        if shutter is not None:
+            checks[k]["anchors"] = [[t, value, str(e)] for t, value, e in anchors]
+            checks[k]["errors"] = list(map(str, data["errors"]))
         if shared:
             checks[k]["separate_error"] = result["separate_error"]
         if pilots:

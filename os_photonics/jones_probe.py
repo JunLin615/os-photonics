@@ -200,3 +200,29 @@ def segmented(*, squared_norm, readings, errors, times_s, power_ratio, anchors, 
     result = recover(squared_norm=squared_norm, readings=corrected, errors=uncertainty)
     return _shared(result, power=Fraction(squared_norm), times=times, errors=errors,
                    ratio=ratio, knots=knots, widths=widths, corrected=corrected, curvature=bound)
+
+
+def shutter_errors(*, times_s, widths_s, errors, curvature):
+    """Inflate non-overlapping rectangular gate errors for use at gate centers.
+
+    A fixed optical state and additive bias with bounded absolute second
+    derivative are required throughout each complete exposure.
+    """
+    if not len(times_s) == len(widths_s) == len(errors) or not len(times_s):
+        raise ValueError("expected matching center times, widths and hard errors")
+    bound = Fraction(curvature)
+    if bound < 0:
+        raise ValueError("expected nonnegative curvature")
+    gates, adjusted = [], []
+    for t, d, error in zip(times_s, widths_s, errors):
+        t, d, error = map(Fraction, (t, d, error))
+        if d <= 0 or error < 0:
+            raise ValueError("expected positive duration and nonnegative error")
+        gates.append((t-d/2, t+d/2))
+        adjusted.append(error+bound*d*d/24)
+    previous = None
+    for lo, hi in sorted(gates):
+        if previous is not None and lo < previous:
+            raise ValueError("overlapping exposures")
+        previous = hi
+    return adjusted

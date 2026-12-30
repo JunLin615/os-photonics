@@ -218,3 +218,31 @@ the original shared calculation.
 的线性插值，再由首个差值恢复低功率参考量。所有读数共用相同
 偏置函数。17 秒分成 1、2、4、8、16 段，均保持全部覆盖，侧带排零
 依次为 0、0、0、6、6 项（各 36 项）。未模拟切换时间和曝光长度。
+
+### Rectangular probe shutters / 矩形探针曝光
+
+Supply the combined high- and low-power lists to
+`jones_probe.shutter_errors(times_s=centers, widths_s=durations,
+errors=errors, curvature=K)`. Use full widths in seconds. Split the
+returned absolute errors back into main and reference lists before
+calling segmented(). The helper rejects overlapping gates and adds
+K d²/24 per gate of duration d. This follows by averaging the quadratic
+Taylor remainder about the gate center. Input states are constant
+during each exposure. The curvature bound must cover entire shutters,
+including extensions beyond the first and last reference centers.
+
+Run `python benchmarks/jones_shutter.py` for
+[the registered comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8235069305).
+Fixed 0.1 s gates overlap at 16 subdivisions. Adaptive durations of
+80% of the nearest center spacing capped at 0.5 s fit all schedules.
+Assume the reading error scales as the inverse square root of duration.
+This is a hypothetical hard budget. At 8 and 16 adaptive divisions the
+largest operator errors are 22.39 and 22.61 times the 0.1 s reading
+budget. Both exclude zero for 6/36 sideband intervals. All nine
+usable schedules preserve matrix, held and extreme-value coverage.
+
+合并所有曝光并检查互不重叠。每扇全宽 d 的矩形门增加 K d²/24
+绝对误差，再把各项分回主探针和参考探针。假设门内光态固定，
+曲率限制覆盖首尾完整曝光。固定 0.1 秒在 16 段发生重叠。按最近
+中心间距八成且上限 0.5 秒调整后全部可排，但 16 段最坏预算略宽于
+8 段。误差随时长平方根反比是假设，未经实测。
