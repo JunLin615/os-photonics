@@ -207,3 +207,18 @@ if __name__ == "__main__":
         assert abs(reading-point["x"])<1e-12
     assert uncertain([.85,.90],4)["status"] == "incompatible"
     print("Interior translations",interior)
+
+    geometry = dict(tiles,shift_mm=[[0,0],[0,0]],offset_x_mm=[0,.1],offset_y_mm=[-1,1])
+    probe = dict(monitor,range=[.20,.21],tiles=geometry)
+    study2 = solve(dict(study,transport=dict(coupling,monitor=probe)))
+    planar = study2["result"]["scenarios"][0]["transport"]["conditioned"]
+    assert len(planar["offsets_mm"]) == 6
+    for key in ["minimum","maximum"]:
+        point = planar[key]
+        assert abs(point["y"]-box[key]["value"])<1e-11
+        u,v = point["offset_x_mm"]/2,abs(point["offset_y_mm"])/2
+        left,right = point["flow"]
+        reading = (1-v)*sum((1-u)*left[j]*local[0][j]+
+                              (u*left[j]+(1-u)*right[j])*local[1][j] for j in range(2))
+        assert abs(reading-point["x"])<1e-12
+        assert .20-1e-12 <= reading <= .21+1e-12

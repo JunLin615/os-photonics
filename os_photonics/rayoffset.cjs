@@ -2,25 +2,33 @@
 const map=require('./raytiles.cjs')
 const condition=require('./raycondition.cjs')
 
-// With a common horizontal translation, monitor power for a fixed
-// assignment is piecewise linear. All changes of slope are edge contacts.
-module.exports=function offset(monitor,M,C,base,solve,points) {
-  const {tiles}=monitor
-  const {offset_x_mm:x,size_mm,shift_mm}=tiles
-  if(!Array.isArray(x)||x.length!==2||!x.every(Number.isFinite)||x[0]>x[1]||
-    monitor.max_tv!==undefined) throw Error('Expected one common offset interval without TV drift')
-  map(tiles,points,M)
-  const knots=new Set(x)
-  const edges=points.map(({x_mm:c},i)=>[c-size_mm[i][0]/2,c+size_mm[i][0]/2]).flat()
-  for(const from of edges) for(const to of edges) for(const [dx] of shift_mm) {
-    const d=to-from-dx
-    if(d>x[0]&&d<x[1]) knots.add(d)
+// For a fixed assignment the monitor is bilinear between edge contacts.
+// A serpentine path through all grid vertices thus visits both extrema
+// and attains every intermediate reading, with linear interpolation.
+function knots(bounds,sizes,shifts,centers) {
+  if(!Array.isArray(bounds)||bounds.length!==2||!bounds.every(Number.isFinite)||bounds[0]>bounds[1])
+    throw Error('Invalid common offset interval')
+  const values=new Set(bounds)
+  const edges=centers.map((c,i)=>[c-sizes[i]/2,c+sizes[i]/2]).flat()
+  for(const from of edges) for(const to of edges) for(const shift of shifts) {
+    const d=to-from-shift
+    if(d>bounds[0]&&d<bounds[1]) values.add(d)
   }
-  const offsets=Array.from(knots).sort((a,b)=>a-b)
-  if(offsets.length>128||offsets.length*(M.length+M[0].length)**2>20000)
-    throw Error('Reduce offset scan')
-  const probes=offsets.map(d=>{
-    const shifted=shift_mm.map(([dx,dy])=>[dx+d,dy])
+  return Array.from(values).sort((a,b)=>a-b)
+}
+module.exports=function offset(monitor,M,C,base,solve,points) {
+  const {tiles,max_tv}=monitor
+  const {offset_x_mm:x=[0,0],offset_y_mm:y=[0,0],size_mm,shift_mm}=tiles
+  if(max_tv!==undefined)throw Error('Offset intervals do not include TV drift')
+  map(tiles,points,M)
+  const axis=(bounds,k,key)=>knots(bounds,size_mm.map(v=>v[k]),shift_mm.map(v=>v[k]),
+    points.map(p=>p[key]))
+  const xs=axis(x,0,'x_mm'),ys=axis(y,1,'y_mm')
+  const count=xs.length*ys.length
+  if(count>128||count*(M.length+M[0].length)**2>20000)throw Error('Reduce offset scan')
+  const offsets=ys.flatMap((v,i)=>(i%2?xs.slice().reverse():xs).map(u=>[u,v]))
+  const probes=offsets.map(([u,v])=>{
+    const shifted=shift_mm.map(([dx,dy])=>[dx+u,dy+v])
     return map({...tiles,shift_mm:shifted},points,M).response
   })
   const cuts=probes.map(B=>condition(monitor,B,C,base,solve))
@@ -32,7 +40,7 @@ module.exports=function offset(monitor,M,C,base,solve,points) {
     const free=base[key]
     function keep(flow,x,y,d,bound) {
       const outer=best?sign*Math.min(sign*best.bound,sign*bound):bound
-      if(!best||sign*y<sign*best.y)best={flow,x,y,offset_x_mm:d}
+      if(!best||sign*y<sign*best.y)best={flow,x,y,offset_x_mm:d[0],offset_y_mm:d[1]}
       best.bound=outer
     }
     const readings=probes.map(B=>B.reduce((total,row,i)=>total+
@@ -47,7 +55,7 @@ module.exports=function offset(monitor,M,C,base,solve,points) {
       const a=readings[k-1],b=readings[k]
       if(Math.min(a,b)>high||Math.max(a,b)<low||a===b)continue
       const x=Math.min(high,Math.max(low,a)),t=(x-a)/(b-a)
-      keep(free.flow,x,free.value,offsets[k-1]+t*(d-offsets[k-1]),free.dual)
+      keep(free.flow,x,free.value,offsets[k-1].map((v,i)=>v+t*(d[i]-v)),free.dual)
     }
     return best
   }
