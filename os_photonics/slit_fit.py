@@ -10,7 +10,7 @@ from .slit_replay import replay, _jobs
 
 def fit(*, source, layers, steps, max_order, force_irradiance_W_m2,
         slit_half_deg, gain_center, gain_error, offset_limit_deg, amplitude_error,
-        amplitude_margin, exposures, budget=512):
+        amplitude_margin, exposures, budget=512, slit_slope=0):
     """Fit S1 and S2 with one shared angular zero. Ignore no supplied channels."""
     if not exposures or any(r.get("split") != "fit" or "force_N" in r or
                             _real(r["drift_deg"]) != 0 for r in exposures):
@@ -18,7 +18,7 @@ def fit(*, source, layers, steps, max_order, force_irradiance_W_m2,
     if sum(len(row["samples"]) for row in exposures) > 16:
         raise ValueError("at most 16 pairs")
     model = dict(source=source,layers=layers,steps=steps,max_order=max_order,
-                 force_irradiance_W_m2=force_irradiance_W_m2,slit_half_deg=slit_half_deg)
+                 force_irradiance_W_m2=force_irradiance_W_m2,slit_half_deg=slit_half_deg,slit_slope=slit_slope)
     prior = dict(gain_center=gain_center,gain_error=gain_error)
     request = dict(**model,**prior,offset_limit_deg=offset_limit_deg,drift_limit_deg=0,
                    amplitude_error=amplitude_error,amplitude_margin=amplitude_margin,

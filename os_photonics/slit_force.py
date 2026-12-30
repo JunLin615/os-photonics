@@ -23,7 +23,8 @@ def assess(*, study, candidate, layers, counter, irradiance_W_m2, force_N,
     for row in study["readings"]:
         angles.setdefault(tuple(row["counter"]),[]).append(row["angle_deg"])
     jobs.extend(dict(base,layers=layers,counter=dict(amplitude=list(z)),
-                     slit_half_deg=study["slit_half_deg"],angles_deg=ts) for z,ts in angles.items())
+                     slit_half_deg=study["slit_half_deg"],slit_slope=study.get("slit_slope",0),
+                     angles_deg=ts) for z,ts in angles.items())
     jobs.extend(dict(base,layers=uniform,counter=dict(amplitude=list(z))) for z in angles)
     first,second,*fields = [r["result"]["standing"] for r in solve(jobs)]
     tails = [v["truncation"] for v in [first,second,*fields]]

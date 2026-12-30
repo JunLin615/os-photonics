@@ -24,7 +24,7 @@ def _summary(scores):
 def _jobs(*, source, layers, steps, max_order, force_irradiance_W_m2,
            slit_half_deg, gain, gain_center, gain_error, offset_deg, offset_limit_deg,
            drift_limit_deg, amplitude_error, force_error_N, amplitude_margin,
-           force_margin_N, exposures):
+           force_margin_N, exposures, slit_slope=0):
     u,v = _pair(gain)
     a,b = _pair(gain_center)
     radius = _real(gain_error)
@@ -62,7 +62,7 @@ def _jobs(*, source, layers, steps, max_order, force_irradiance_W_m2,
         if "force_N" in row:
             _real(row["force_N"])
         jobs.append(dict(task="radialsphere", source=source, layers=layers,
-                         max_order=max_order, steps=steps, slit_half_deg=slit_half_deg,
+                         max_order=max_order, steps=steps, slit_half_deg=slit_half_deg,slit_slope=slit_slope,
                          force_irradiance_W_m2=force_irradiance_W_m2,
                          wavelength_nm=row["wavelength_nm"], angles_deg=angles,
                          counter=dict(amplitude=row["counter"])))
@@ -75,10 +75,10 @@ def _jobs(*, source, layers, steps, max_order, force_irradiance_W_m2,
 def replay(*, source, layers, steps, max_order, force_irradiance_W_m2,
            slit_half_deg, gain, gain_center, gain_error, offset_deg, offset_limit_deg,
            drift_limit_deg, amplitude_error, force_error_N, amplitude_margin,
-           force_margin_N, exposures):
+           force_margin_N, exposures, slit_slope=0):
     """No optimization. Margins apply once to each final absolute difference."""
     jobs = _jobs(source=source,layers=layers,steps=steps,max_order=max_order,
-                 force_irradiance_W_m2=force_irradiance_W_m2,slit_half_deg=slit_half_deg,
+                 force_irradiance_W_m2=force_irradiance_W_m2,slit_half_deg=slit_half_deg,slit_slope=slit_slope,
                  gain=gain,gain_center=gain_center,gain_error=gain_error,offset_deg=offset_deg,
                  offset_limit_deg=offset_limit_deg,drift_limit_deg=drift_limit_deg,
                  amplitude_error=amplitude_error,force_error_N=force_error_N,

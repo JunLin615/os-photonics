@@ -1,5 +1,5 @@
 """Bound common angular registration for a coherent radial slit receiver."""
-from math import cos, radians
+from math import cos, sin, radians
 from .complex_gain import _disk, _witness, _pair, _real
 
 
@@ -25,8 +25,13 @@ def search(*, slit, channels, gain_center, gain_error, offset_deg, budget=512):
         coeff = [complex(*_pair(z)) for z in model["cosine"][row["channel"]]]
         if not 2 <= len(coeff) <= 17:
             raise ValueError("expected order 1–16")
-        slope = radians(sum(m*abs(z) for m,z in enumerate(coeff)))
-        rows.append((angle, coeff, row["observed"], error, cap*slope))
+        odd = [0j]*len(coeff)
+        if "sine" in model:
+            odd = [complex(*_pair(z)) for z in model["sine"][row["channel"]]]
+            if len(odd)!=len(coeff):
+                raise ValueError("inconsistent slit series")
+        slope = radians(sum(m*(abs(z)+abs(odd[m])) for m,z in enumerate(coeff)))
+        rows.append((angle, coeff, odd, row["observed"], error, cap*slope))
 
     pending = [(lo,hi)]
     tested = 0
@@ -35,9 +40,9 @@ def search(*, slit, channels, gain_center, gain_error, offset_deg, budget=512):
         x = (a+b)/2
         tested += 1
         point, relaxed = [prior], [prior]
-        for angle,coeff,observed,error,slope in rows:
+        for angle,coeff,odd,observed,error,slope in rows:
             theta = radians(angle+x)
-            value = sum(z*cos(m*theta) for m,z in enumerate(coeff))
+            value = sum(z*cos(m*theta)+odd[m]*sin(m*theta) for m,z in enumerate(coeff))
             prediction = [value.real, value.imag]
             point.append(_disk(prediction, observed, error))
             relaxed.append(_disk(prediction, observed, error+slope*max(x-a,b-x)))
@@ -60,6 +65,8 @@ def mirrored_floor(*, slit, channel, pairs, offset_limit_deg, gain_cap, drift_de
     amplitudes. The absolute pointing error in each exposure is bounded by
     offset_limit_deg, their difference by drift_deg. See radialsphere.md.
     """
+    if "sine" in slit:
+        raise ValueError("mirrored_floor requires a symmetric slit")
     limit = float(_real(offset_limit_deg))
     cap = float(_real(gain_cap))
     drift = float(_real(drift_deg))

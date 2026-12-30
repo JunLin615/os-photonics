@@ -88,8 +88,13 @@ def _illumination(study,report,delta,A):
         v = w*complex(*row["counter"])*(-1)**j
         c,r,d,a,g,e = _field(report,0,180-row["angle_deg"],j,study["slit_half_deg"],
                              study["offset_limit_deg"]+study.get("differential_offset_deg",0),
-                             study["gain_error"])
+                             study["gain_error"],-study.get("slit_slope",0))
         width = abs(r)+abs(d)+abs(a)+abs(g)+e
+        if study.get("slope_error",0):
+            odd = _field(report,0,180-row["angle_deg"],j,study["slit_half_deg"],
+                         study["offset_limit_deg"]+study.get("differential_offset_deg",0),
+                         study["gain_error"],first=True)
+            width += study["slope_error"]*sum(map(abs,odd))
         width += study.get("differential_gain",0)*(abs(c)+width)
         slope += v*c
         residual += abs(v)*(abs(c)*(delta**2/2+A*delta)+width*(A+delta))
@@ -134,7 +139,7 @@ def interval(*, study, counter, irradiance_W_m2, common_phase_deg=0, common_ampl
     for row in study["readings"]:
         w = complex(*row["weight"])/norm
         _,x,u,*_ = _field(report,complex(*row["counter"]),row["angle_deg"],
-                           int(row["channel"]=="S2"),study["slit_half_deg"],0,0)
+                           int(row["channel"]=="S2"),study["slit_half_deg"],0,0,study.get("slit_slope",0))
         p += w*x
         q += w*u
     cost = projection["cost"]

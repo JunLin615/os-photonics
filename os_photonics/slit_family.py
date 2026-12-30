@@ -1,9 +1,10 @@
 """Directional lower bound on the largest complex residual of a uniform sphere."""
 import json
 import sys
-from math import cos, sin, radians, pi, isfinite
+from math import cos, radians, pi, isfinite
 from functools import lru_cache
 from . import solve
+from .slit_kernel import harmonic
 from .complex_gain import _real, _pair
 
 
@@ -22,7 +23,7 @@ def _basis(order):
     return out
 
 
-def _field(report, counter, angle, component, half, offset, gain):
+def _field(report, counter, angle, component, half, offset, gain, slope=0., first=False):
     center = radius = index = pointing = 0j
     rem = report["amplitude_tail"]*(1+abs(counter))
     for row, basis in zip(report["terms"],_basis(len(report["terms"]))):
@@ -33,11 +34,11 @@ def _field(report, counter, angle, component, half, offset, gain):
             w = dw = second = 0.
             for m,v in enumerate(basis[j^component]):
                 h = radians(m*half)
-                v *= sin(h)/h if h else 1
                 t,d = radians(m*angle),radians(m*offset)
-                w += v*cos(t)
-                dw -= v*sin(t)*d
-                second += abs(v)*d*d/2
+                basis_value,derivative,cap = harmonic(h,t,slope,first)
+                w += v*basis_value
+                dw += v*derivative*d
+                second += abs(v)*cap*d*d/2
             center += phase*w*c
             radius += phase*w*r
             index += phase*w*n
@@ -116,7 +117,8 @@ def _links(groups, supplied):
 def bound(*, source, wavelength_nm, radius_nm, radius_error_nm, n, index_radius,
           max_order, slit_half_deg, offset_limit_deg, gain_error, readings, margin, error,
           observation_error=0, differential_gain=0, differential_offset_deg=0,
-          gain_links=None, offset_links=None, correlated=False):
+          gain_links=None, offset_links=None, correlated=False,
+          slit_slope=0, slope_error=0, shared_slope=True):
     """One wavelength. Each group shares a gain disk and pointing interval."""
     if not isinstance(source,str) or not source.strip() or not readings:
         raise ValueError("expected a source and weighted readings")
@@ -124,6 +126,9 @@ def bound(*, source, wavelength_nm, radius_nm, radius_error_nm, n, index_radius,
               observation_error,differential_gain,differential_offset_deg):
         if _real(v)<0:
             raise ValueError("negative width, prior or error")
+    if (_real(slope_error)<0 or abs(_real(slit_slope))+_real(slope_error)>1
+            or type(shared_slope) is not bool):
+        raise ValueError("expected nonnegative slit weights throughout uncertainty")
     motion = _real(offset_limit_deg)+_real(differential_offset_deg)
     fraction = float(_real(differential_offset_deg)/motion) if motion else 0.
     clearance = _real(slit_half_deg)+motion
@@ -149,12 +154,18 @@ def bound(*, source, wavelength_nm, radius_nm, radius_error_nm, n, index_radius,
     report = _coefficients(wavelength_nm,radius_nm,n,max_order,radius_error_nm,index_radius)
     if report["status"] != "bounded":
         return dict(source=source,status="unresolved",reason="coefficient_range")
-    signal = radius = rem = drift = scale = 0.
+    signal = radius = rem = drift = scale = tilt = tilt_width = 0.
     index = 0j
     angles,gains = {},{}
     for group,z,t,j,y,w in rows:
         w /= norm
-        c,r,d,a,g,e = _field(report,z,t,j,slit_half_deg,float(motion),gain_error)
+        c,r,d,a,g,e = _field(report,z,t,j,slit_half_deg,float(motion),gain_error,slit_slope)
+        if slope_error:
+            extra = _field(report,z,t,j,slit_half_deg,float(motion),gain_error,first=True)
+            term = (w*extra[0]).real
+            tilt += term if shared_slope else abs(term)
+            tilt_width += abs(w)*sum(abs(x) for x in extra[1:])
+            scale += abs(w)*differential_gain*slope_error*sum(abs(x) for x in extra)
         # Expand about the full angular interval, then partition the
         # derivative into shared and component-specific real shifts.
         drift += abs((w*a).real)*fraction
@@ -170,12 +181,14 @@ def bound(*, source, wavelength_nm, radius_nm, radius_error_nm, n, index_radius,
     cost = dict(radius=abs(radius),index=abs(index),offset=sum(map(abs,angles.values())),
                 gain=sum(map(abs,gains.values())),remainder=rem,
                 observation=observation_error,differential_gain=scale,differential_offset=drift)
+    if slope_error:
+        cost["slope"] = slope_error*(abs(tilt)+tilt_width)
     if type(correlated) is not bool:
         raise ValueError("correlated must be boolean")
     if correlated:
         from .slit_remainder import correlated_cost
         directional = correlated_cost(report,rows,norm,slit_half_deg,float(motion),fraction,
-                                      gain_error,gain_links,offset_links)
+                                      gain_error,gain_links,offset_links,slit_slope)
         cost["remainder"] = min(rem,directional)
     floor = signal-sum(cost.values())-margin
     if not isfinite(floor):
