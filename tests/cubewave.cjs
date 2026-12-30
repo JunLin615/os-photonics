@@ -293,3 +293,19 @@ for(let h=0;h<2;h++) {
     check(bad,'invalid principal tensor')
   }
 }
+
+{
+  const cells=Array.from({length:8},(_,i)=>({ijk:[i%2,(i>>1)%2,i>>2],n:[1.5,.01]}))
+  const q={cells,pitch_nm:45,wavelength_nm:532,counter:{amplitude:[0,1]},force_irradiance_W_m2:1000}
+  const full=wave(q),fold=wave({...q,mirror_xy:true})
+  check(fold.diagnostics.independent_cells===2&&fold.diagnostics.residual<1e-12,'expanded residual')
+  near(fold.momentum.longitudinal_N/full.momentum.longitudinal_N,1,1e-11)
+  full.moments.forEach((m,i)=>m.material_field.flat().forEach((v,k)=>
+    near(v,fold.moments[i].material_field.flat()[k],1e-11)))
+  for(const change of [{cells:cells.slice(1)},{polarization:[0,1,0]},
+    {cells:[{...cells[0],n:1.51},...cells.slice(1)]}]){
+    let bad=false
+    try{wave({...q,...change,mirror_xy:true})}catch(e){bad=e instanceof RangeError}
+    check(bad,'invalid mirror sector')
+  }
+}

@@ -77,10 +77,12 @@ with session() as run:
 
     # Separate constant outer cube refinement from alternative mixtures
     # at the same 4^3 cell locations. All have the sphere's material volume.
-    def check_grid(tag,n,pitch,cells):
+    def check_grid(tag,n,pitch,cells,fold=False):
         result = run([dict(beams,task="cubewave",pitch_nm=pitch,cells=cells,
-                           origin_nm=[-(n-1)*pitch/2]*3,nodes=6)])[0]["result"]
+                           origin_nm=[-(n-1)*pitch/2]*3,nodes=6,mirror_xy=fold)])[0]["result"]
         assert result["status"]=="computed"
+        if fold:
+            assert result["diagnostics"]["independent_cells"]*4==len(cells)
         force = result["momentum"]
         plus,minus = force["extinction_by_wave_nm2"]
         j = force["scattered_first_nm2"][2]
@@ -122,7 +124,12 @@ with session() as run:
                        if (c["ijk"][i]-1.5)*sign>0)
             assert abs(area/(pi*150**2)-sign)<1e-11
 
-    for mode in ("radial","surface"):
+    for mode,n in (("radial",4),("surface",4),("surface",6)):
+        if n==6:
+            grid = run([dict(task="shellgrid",geometry_only=True,radius_nm=150.,
+                             core_radius_nm=75.,diameter_cells=n)])[0]["result"]
+            pitch = grid["geometry"]["pitch_nm"]
+            assert len(grid["cells"])==184
         cells = []
         for c in grid["cells"]:
             f = 1-c["background_fraction"]
@@ -140,8 +147,10 @@ with session() as run:
             cells.append(dict(ijk=c["ijk"],principal=dict(
                 source="synthetic planar mixture "+mode,wavelength_nm=532,
                 axes=axes,indices=indices)))
-        values.append(check_grid(mode,4,pitch,cells))
+        values.append(check_grid(mode,n,pitch,cells,True))
     assert -4.18e-20<values[3]<-4.16e-20 and -4.11e-20<values[2]<-4.10e-20
+
+    assert -4.96e-20<values[4]<-4.94e-20
 
     # Counter amplitude i. At vanishing real susceptibility the signed
     # force divided by 2 k V chi I/c is the mean of cos(2 k z).
