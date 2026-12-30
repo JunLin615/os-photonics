@@ -67,7 +67,7 @@ function minimize(C,p,q,allowed,sign) {
   return {value,flow,residual,dual:sign*dual,sites:u.map(a=>sign*a),rays:v.map(a=>sign*a)}
 }
 
-module.exports=function transport({source,quantity,allowed,monitor},p,q,C,M) {
+module.exports=function transport({source,quantity,allowed,monitor},p,q,C,M,points) {
   check(typeof source==='string'&&source.trim()&&['R','T','A'].includes(quantity),
     'Specify transport source and quantity')
   check([...p,...q].every(x=>x>1e-12),'Unresolved marginal fraction')
@@ -78,6 +78,10 @@ module.exports=function transport({source,quantity,allowed,monitor},p,q,C,M) {
   const minimum=minimize(C,p,q,support,1),maximum=minimize(C,p,q,support,-1)
   const result={source,quantity,site_fractions:p,ray_fractions:q,response:C,minimum,maximum,
     range:[Math.max(0,minimum.dual-1e-10),Math.min(1,maximum.dual+1e-10)]}
+  if(monitor?.tiles!==undefined) {
+    result.tiles=require('./raytiles.cjs')(monitor.tiles,points,M)
+    M=result.tiles.response
+  }
   if(monitor!==undefined) result.conditioned=require('./raycondition.cjs')(
     monitor,M,C,result,(cost,sign)=>minimize(cost,p,q,support,sign))
   if(monitor?.max_tv!==undefined) {

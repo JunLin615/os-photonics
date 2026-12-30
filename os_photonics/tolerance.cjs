@@ -165,7 +165,7 @@ module.exports = function tolerance(input) {
     const area=input.footprint===undefined?{}:{
       footprint:require('./batchfootprint.cjs')(input,layers,rows,totalWeight,samples,power_atol)}
     if(matrix) area.transport=require('./raytransport.cjs')(input.transport,
-      samples.map(p=>p.weight/total),rows.map(r=>r.weight/totalWeight),matrix.map(r=>r.values),matrix.map(r=>r.probe))
+      samples.map(p=>p.weight/total),rows.map(r=>r.weight/totalWeight),matrix.map(r=>r.values),matrix.map(r=>r.probe),samples)
     return {...area,id:s.id,mean,minimum,maximum,pass_fraction,pass:samples.every(p => p.pass),samples}
   })
   let challenges

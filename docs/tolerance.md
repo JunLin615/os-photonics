@@ -222,3 +222,36 @@ with no general claim of optimality.
 合成 D500 保持两组边际功率不变。若两波长的联合功率分配总变差至多 0.2，
 泄漏上界约 5.7541%。放宽到 0.4 后，存在符合参考读数且泄漏约 6.1205%
 的配对，超过 6% 限值。示例逐项复算两张分配表及其总变差。
+
+### Calibrated translation / 已知横向色差
+
+Continue the same two-site study. Add to monitor
+
+```json
+{"tiles":{"source":"synthetic calibrated translation",
+          "size_mm":[[2,2],[2,2]],"shift_mm":[[0.5,0],[0.5,0]]}}
+```
+
+Each site is now the center of a nonoverlapping rectangular coating
+tile of the given x,y widths, constant thickness throughout that tile.
+Each (site,ray) parcel uniformly illuminates its original tile at the
+target line. At the monitor wavelength translate that distribution by
+the signed surface x,y offset for its ray, preserving direction and
+polarization. Recompute all monitor responses by area overlap. Use the
+original power **before clipping** as denominator. There is no return
+from gaps or uncovered regions. Outputs tiles.local_response,
+tiles.response and tiles.outside give the local, shifted and missing
+fractions by original site and ray. Flows and masks still index the
+original parcels. max_tv, if supplied, concerns additional changes of
+their assignments before translation.
+
+For equal powers on adjacent 2 mm squares at x=±1 mm, a +0.5 mm
+translation loses 12.5% overall. At a different synthetic 560 nm reading
+[0.305,0.310], assuming perfect alignment predicts 532 nm T within
+[0.05445,0.05505]. Including the calibrated displacement instead gives
+[0.06030,0.06091]. The decision at 6% reverses. An independent four-strip
+count in the example checks each monitor witness.
+
+此例额外假设各区膜厚恒定，每个角度在区内均匀照明。参考读数按截光前的
+入射功率归一化。仅有孤立测点不能推断上述空间分布，两个方案的差异也不能
+作为光斑位移的实测证据。
