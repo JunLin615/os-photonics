@@ -268,3 +268,37 @@ can also be sensitive to phase and angular errors.
 固定横向波数时，每个频点按入射介质色散换算方向。两束合成一级光在四分之一周期
 位置相消。冻结为中心频点方向会误报约 3.56% 的能量。暗端的峰值时间和快门
 读数不具备可解释的精度。这里没有计算光栅本身的效率。
+
+### Computed TE first orders / 使用光栅复振幅
+
+Run `python benchmarks/grating_pulse.py` with the installed package.
+The benchmark now obtains the exit-face complex fields from the
+[TE grating](grating.md). The ridge has constant synthetic index
+1.5 + 0.02i over eight bins, period 1000 nm, thickness 140 nm, fill 0.4.
+Use 1e−15 J/m per coherent bin per cell in the invariant-y convention.
+Normalize each transmitted Ey by multiplying by √Re(q_back) for unit
+incident admittance. Sum the ±1 amplitudes with factors
+exp(i 2π m x/P)/√2 and synthesize through an identity stack for
+the −5 to +5 fs gate. Other orders are excluded from the mode.
+
+Shifting the grating by +30 nm multiplies each amplitude by
+exp(−i 2π m 30/P). The null moves from 250 to 280 nm. At 250 nm both
+the full-period and gated energies must now equal sin²(0.06π) times
+their centered bright counterparts. This checks the phase origin and
+the sign of translation independently of absolute diffraction efficiency.
+
+| Harmonics per side | Slices | ±1 fraction | Absorbed | At 250 nm | In gate |
+|---:|---:|---:|---:|---:|---:|
+|2|12|0.091871|0.019994|0.003226|0.002483|
+|3|12|0.090957|0.020184|0.003194|0.002459|
+|3|24|0.090559|0.020093|0.003180|0.002448|
+|4|24|0.090531|0.020245|0.003179|0.002448|
+
+All columns use incident energy over the entire period as denominator.
+Conservation at roundoff does not settle the remaining mesh sensitivity.
+The periodic coherent receiver is prescribed. No finite illumination or
+time-resolved heat density is inferred.
+
+这里直接使用光栅出射面的复振幅，保留两级之间和谱线之间的相位。
+光栅向正方向移动 30 nm，暗端也同向移动。表中快门、接收、吸收与两级总量
+都除以整周期入射能量。能量守恒虽好，厚度切片和谐波加密仍会改变结果。
