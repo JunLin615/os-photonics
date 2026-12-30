@@ -595,6 +595,9 @@ def calibration(errors):
                 assert a-1e-15<=v<=b+1e-15
     return reply["outer_W"]
 
+for endpoint in (-.1,.1):
+    fixed = register(dense,dict(alignment,windows=windows+second,step_errors_rad=[endpoint]))
+    assert not fixed["witnesses"] and fixed["status"]!="bracketed"
 wide = calibration([-.1,.1])
 split = calibration([i*.025 for i in range(-4,5)])
 assert wide[0]<98e-9<99e-9<split[0]<probe["outer_W"][0]

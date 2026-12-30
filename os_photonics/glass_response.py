@@ -375,7 +375,10 @@ def register(model, request):
         return constrain(model,dict(common,readouts=readouts,readings=readings))
 
     cells,witnesses,excluded = [],[],[]
-    for e in errors:
+    # Search the nominal phase as well, without subdividing the outer
+    # relaxation. The endpoints need not themselves match the data.
+    probes = sorted(set(errors)|{0.}) if errors[0]<=0<=errors[-1] else errors
+    for e in probes:
         for j,x in enumerate(grid):
             exact = fit(j,j,e)
             if exact["status"]=="bounded":
