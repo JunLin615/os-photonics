@@ -105,7 +105,18 @@ module.exports=function beam({x_mm:x,y_mm:y,gaussian:g,layer_span:span},X,Y) {
   check(g&&interval(g.center_x_mm)&&interval(g.center_y_mm)&&
     Array.isArray(g.radius_mm)&&g.radius_mm.length===2&&
     g.radius_mm.every(v=>Array.isArray(v)?interval(v)&&v[0]>0:Number.isFinite(v)&&v>0)&&Number.isFinite(g.power_W)&&g.power_W>0)
-  let registration
+  let registration,transfer
+  if(g.reference_offset_mm!==undefined){
+    const offset=g.reference_offset_mm
+    if(!g.split_sensor||!offset||typeof offset.source!=='string'||!offset.source.trim()||
+       !interval(offset.x)||!interval(offset.y))
+      throw Error('Require split pickup and sourced x,y offsets in coating mm')
+    const prior=[g.center_x_mm,g.center_y_mm],shifts=[offset.x,offset.y]
+    const reference=prior.map(([l,h],i)=>[l+shifts[i][0],h+shifts[i][1]])
+    check(reference.every(interval))
+    transfer={source:offset.source,prior,shifts}
+    g={...g,center_x_mm:reference[0],center_y_mm:reference[1]}
+  }
   if(g.split_sensor!==undefined){
     const sensor=g.split_sensor
     if(!['x','y'].includes(sensor?.axis))throw Error('Expected x or y split axis')
@@ -122,6 +133,18 @@ module.exports=function beam({x_mm:x,y_mm:y,gaussian:g,layer_span:span},X,Y) {
     width_readout=measureWidth(sensor,g['center_'+sensor.axis+'_mm'],radius_mm[i])
     if(Array.isArray(radius_mm[i]))radius_mm[i]=width_readout.radius_mm
     g={...g,radius_mm}
+  }
+  if(transfer){
+    const {prior,shifts}=transfer
+    const centers=prior.slice()
+    const i=registration.axis==='x'?0:1
+    const [l,h]=registration.center_mm
+    centers[i]=[Math.max(prior[i][0],l-shifts[i][1]),Math.min(prior[i][1],h-shifts[i][0])]
+    if(!interval(centers[i]))throw Error('Reference image incompatible with coating coordinates')
+    registration={...registration,offset_source:transfer.source,
+      reference_prior_mm:registration.prior_mm,reference_center_mm:registration.center_mm,
+      prior_mm:prior[i],center_mm:centers[i]}
+    g={...g,center_x_mm:centers[0],center_y_mm:centers[1]}
   }
   const {center_x_mm:cx,center_y_mm:cy,radius_mm:[wx,wy],power_W:P}=g
   const spans=(grid,c,w)=>grid.slice(1).map((b,i)=>mass(grid[i],b,c,w))
