@@ -145,6 +145,8 @@ function choose(spec,closed,full,filtered,w,H) {
   check(spec.analyzer===undefined || outputs===undefined,'Choose analyzer or outputs')
   const analyzer=spec.analyzer===undefined?null:spec.analyzer?.lab_axis!==undefined?
     aperture(spec.analyzer,full):receiver(spec.analyzer,full.ports)
+  check(!analyzer?.mode?.exposure || spec.drift===undefined,
+    'Receiver exposure requires a stationary grating pair')
   const rows=analyzer?analyzer.rows:outputs===undefined?channels.map((_,i)=>i):outputs.map(o=>
     full.ports.findIndex(p=>p.side===o.side && p.m===o.m && p.n===o.n && p.polarization===o.polarization))
   check(!analyzer?.mode || spec.drift?.method!=='translation',
@@ -245,11 +247,34 @@ function pairResponse(pair,full,rows,analyzer) {
     const resolved=measure(coefficients)
     const coupling=[0,1].map(j=>coefficients.reduce((z,row,i)=>
       sum(z,product(analyzer.mode.projection[i],row[j])),[0,0]))
-    const modal=measure([coupling])
+    const midpoint=measure([coupling])
+    const gate=analyzer.mode.exposure
+    let modal=midpoint
+    if (gate) {
+      // Group the two polarizations before forming inter-order beats.
+      // Keep the Bloch carrier out of the relative phase calculation.
+      const rows=filters.map((_,i)=>[0,1].map(j=>sum(
+        product(analyzer.mode.projection[2*i],coefficients[2*i][j]),
+        product(analyzer.mode.projection[2*i+1],coefficients[2*i+1][j]))))
+      const diagonal=measure(rows)
+      let base=diagonal.base,fringe=diagonal.fringe
+      const inner=([a,b],y)=>product([a,-b],y)
+      for (const {i,j,factor} of gate.beats) {
+        const [u,v]=rows[i],[x,y]=rows[j]
+        base+=2*factor*(p*dot(u,x)+q*dot(v,y))
+        fringe=sum(fringe,scale(sum(inner(u,y),inner(x,v)),2*Math.sqrt(p*q)*factor))
+      }
+      check(base+1e-11>=norm(fringe),'Unresolved negative exposure power')
+      modal=response(base,fringe)
+      const energy_J=modal.nominal_W*gate.duration_s
+      check(Number.isFinite(energy_J),'Unresolved exposure energy')
+      modal.exposure={midpoint:{...midpoint,coupling},diagonal,
+        interference_W:modal.nominal_W-diagonal.nominal_W,energy_J}
+    }
     // A unit detector vector is a contraction for every input coherence.
     check(modal.base+norm(difference(modal.fringe,resolved.fringe))<=resolved.base+1e-10,
       'Modal power exceeds aperture power')
-    return {...modal,coupling,resolved}
+    return gate?{...modal,resolved}:{...modal,coupling,resolved}
   }
   function measure(coefficients) {
     let base=0,fringe=[0,0]
@@ -567,17 +592,18 @@ function aperture(spec,{ports,device,reference_planes_nm}) {
   })
   const rows=orders.flatMap(o=>o.rows??[])
   const result={side,axis,lab_axis,pass,reject,index,na,half_angle_rad,orders,rows,empty:!rows.length}
-  if (spec.mode!==undefined) result.mode=refocus(spec.mode,result,reference_planes_nm,device.wavelength_nm)
+  if (spec.mode!==undefined) result.mode=refocus(spec.mode,result,reference_planes_nm,device)
   return result
 }
 
 // Analyzer channels at the surface -> one power-normalized outgoing
 // mode at an outward reference plane. Lateral displacement of the mode
 // contributes +k_parallel dot center to the conjugated overlap.
-function refocus(spec,{orders,index,side},planes,w) {
+function refocus(spec,{orders,index,side},planes,device) {
+  const {wavelength_nm:w,period_nm:px,period_y_nm:py=px}=device
   const {outward_nm:d,center_nm:center,coefficients}=spec??{}
   const accepted=orders.filter(o=>o.accepted)
-  check(spec && Object.keys(spec).every(k=>['outward_nm','center_nm','coefficients'].includes(k)) &&
+  check(spec && Object.keys(spec).every(k=>['outward_nm','center_nm','coefficients','exposure'].includes(k)) &&
     Number.isFinite(d) && d>=0 && Array.isArray(center) && center.length===2 &&
     center.every(Number.isFinite) && Array.isArray(coefficients) && coefficients.length>0 &&
     coefficients.length<=accepted.length,'Supply mode plane, center and admitted coefficients')
@@ -602,5 +628,28 @@ function refocus(spec,{orders,index,side},planes,w) {
   check(Math.abs(norm(projection)-1)<1e-12,'Use unit total mode power over all coefficients')
   const plane_z_nm=side==='front'?planes[0]-d:planes[1]+d
   check(Number.isFinite(plane_z_nm),'Unresolved mode plane')
-  return {outward_nm:d,center_nm:center,plane_z_nm,coefficients:entries,projection}
+  const result={outward_nm:d,center_nm:center,plane_z_nm,coefficients:entries,projection}
+  if (spec.exposure!==undefined) result.exposure=scan(spec.exposure,accepted,px,py)
+  return result
+}
+
+// Rectangular shutter centered on the specified receiver location.
+// The signed mean phase factor is sinc(pi * relative cycles).
+function scan(gate,orders,px,py) {
+  const {duration_s:T,velocity_nm_s:v}=gate??{}
+  check(gate && Object.keys(gate).every(k=>['duration_s','velocity_nm_s'].includes(k)) &&
+    positive(T) && Array.isArray(v) && v.length===2 && v.every(Number.isFinite),
+    'Exposure requires positive duration_s and a lateral velocity_nm_s pair')
+  const travel_nm=v.map(speed=>speed*T)
+  const dx=travel_nm[0]/px,dy=travel_nm[1]/py
+  check(travel_nm.every(Number.isFinite) && Math.max(Math.abs(dx),Math.abs(dy))<=1e6,
+    'Unresolved exposure travel')
+  const beats=[]
+  for (let i=0;i<orders.length;i++) for (let j=i+1;j<orders.length;j++) {
+    const cycles=(orders[j].m-orders[i].m)*dx+(orders[j].n-orders[i].n)*dy
+    const x=pi*cycles
+    const factor=cycles===0?1:Number.isInteger(cycles)?0:Math.sin(x)/x
+    beats.push({i,j,cycles,factor})
+  }
+  return {duration_s:T,velocity_nm_s:v,travel_nm,beats}
 }
