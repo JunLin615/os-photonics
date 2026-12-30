@@ -258,3 +258,48 @@ transmission [0,1,0] changes C from zero to i/π. The selected phase pair
 now has a margin of about 0.00971 **at the prescribed error**.
 曝光能量减半，实际读出误差可能增大。该比较没有假设光子噪声不变，
 应按新曝光给定误差后重新判断。
+
+## Finite count budget / 有限计数预算
+
+Run `python examples/growth_probe.py`. The additional test freezes
+the selected 0 and π/2 phases before forming two synthetic raw counts.
+The complex gate factor i/π rotates each static cross term to the next
+quadrature and divides it by π. The mean reference count at unit
+throughput is also **halved** by the gate. With 100 ungated reference
+counts, the low-thickness branch remains possible. At 10⁶ only the
+higher branch remains in this control. Counts are rounded expectations,
+not draws or hardware readings. This comparison is not a probability
+of choosing the right branch.
+
+Use `python -m os_photonics.count_limits` with one JSON object on stdin,
+or import solve from that module.
+
+```json
+{"source":"synthetic example","kind":"synthetic","linear_poisson":true,
+ "alpha":0.05,"frames":[{"id":"port","count":0,
+ "scale_counts":[100,100],"dark_counts":[0,0]}]}
+```
+
+Specify a fixed family of raw integer counts. For each frame assume
+a Poisson mean dark + scale × F, F∈[0,1]. Give hard bounds on the
+**expected** dark and unit-throughput counts, including gate and
+exposure. A noisy reference reading alone is not a known mean.
+No saturation, pileup, multiplication noise, analog offsets, background
+subtraction of the raw count, threshold drift or adaptive stopping.
+Do not reuse frames that selected the settings. Keep source, calibration
+and the fixed family with the record.
+
+For N frames invert the Poisson exponential tail bound
+n log(n/μ)+μ−n ≤ log(2N/alpha) for each mean μ, taking the first term
+as zero for n=0. Each tail has failure probability at most alpha/(2N).
+The union bound does not require independence among frames. Map the
+result through the nuisance intervals, retaining null for an empty
+intersection. A zero count in the example gives an upper limit
+log(40)/100. The script also sums Poisson probabilities directly.
+Growthcover treats supplied limits as fixed sets. Their simultaneous
+coverage is conditional on the count model, independently established
+calibration bounds and validity of the optical assumptions.
+
+按预先选定的帧族同时控制计数误差。输入原始整数，暗计数和满量程计数
+给出均值范围。统计覆盖不能当作硬件保证。示例只对新增的两帧应用
+联合置信区间，原先的膜系功率测量仍使用给定绝对误差。

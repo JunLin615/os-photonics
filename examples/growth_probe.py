@@ -105,3 +105,43 @@ steps = [dict(s,reference_motion=motion) for s in steps]
 pair = solve(dict(case,observations=fit+steps,plan=dict(stage=1,count=2)))["result"]["design"]
 assert pair["status"] == "separated" and .009 < pair["margin"] < .010
 print(json.dumps(dict(gated_phases=pair["selected"],gap=pair["margin"])))
+
+# The planned phase pair is fixed before the synthetic counts.
+# C=i/pi, so the new cross term uses the next quadrature of the static port.
+from os_photonics.count_limits import solve as count_limits
+
+assert pair["selected"]==["phase0","phase1"]
+fractions = [dc+(port(i+1)-dc)/math.pi for i in (0,1)]
+def family(frames):
+    return count_limits(source="synthetic calibrated photon budgets",kind="synthetic",
+                        alpha=.05,linear_poisson=True,frames=frames)
+
+
+for full in (100,1000000):
+    scale = full/2  # common triangular gate on both arms
+    raw = [dict(id=steps[i]["id"],count=round(scale*x),scale_counts=[scale]*2,
+                dark_counts=[0,0]) for i,x in enumerate(fractions)]
+    intervals = family(raw)["rows"]
+    observations = []
+    for i,item in enumerate(intervals):
+        a,b = item["fraction"]
+        assert a<fractions[i]<b
+        observations.append(dict(steps[i],split="fit",value=(a+b)/2,abs_error=(b-a)/2+1e-14))
+    out = solve(dict(case,observations=fit+observations))["result"]
+    ranges = [box["range_nm"][0] for box in out["boxes"]]
+    assert any(a<=110<=b for a,b in ranges)
+    assert any(a<50 for a,b in ranges)==(full==100)
+    print("Gated counts",full,intervals,len(ranges))
+zero = dict(id="zero",count=0,scale_counts=[100,100],dark_counts=[0,0])
+assert abs(family([zero])["rows"][0]["fraction"][1]-math.log(40)/100)<1e-14
+assert family([dict(zero,dark_counts=[5,6])])["status"]=="incompatible"
+# Direct enumeration under a fixed mean, independent of the inversion.
+all_counts = [family([dict(zero,count=i)])["rows"][0]["fraction"] for i in range(101)]
+for mean in (.5,5.,20.):
+    mass = math.exp(-mean)
+    covered = 0.
+    for i,limits in enumerate(all_counts):
+        if limits and limits[0]<=mean/100<=limits[1]:
+            covered += mass
+        mass *= mean/(i+1)
+    assert covered>=.95
