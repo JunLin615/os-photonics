@@ -1487,3 +1487,37 @@ force intervals. Neither magnitude is a measured instrument limit.
 三通道使用相同的名义光子数和展宽核参数。两个候选在原始光暗
 均值区间内均可行，但各自允许使用不同的校准偏差。全谱结果仍未决，
 第一个模型有反号见证。此处不搜索新候选，也不证明实验可分辨。
+
+### Same calibration for both spectra / 两候选共用标定
+
+Inspect alternatives.shared_calibration in the installed report or use
+`os_photonics.split_exposure.shared` directly. For each monitor pass
+one pair of nominal red fractions as red_pairs, with channels, total
+alpha and a positive nominal_counts. One additive red split shift applies
+to both spectra with opposite shift in blue. Arm efficiencies, relative
+red gain and shutter background are also shared between the two
+candidates. Different monitors can still have different calibrations.
+The shared check and the sign reversal test are separate fields.
+
+For one arm let the nominal fractions be l≤h, the light mean interval
+[A,B] and the shutter mean interval scaled to light time [C,D].
+The common positive scale G includes dose, gain and efficiency.
+Cap G by (B−A)/(h−l) when h>l. A common shift δ must satisfy
+G(l+δ) ≥ max(0,A−D) and G(h+δ) ≤ B−C. With the cap, the shift limits
+vary continuously over admissible G and overlap at every G before
+clipping to physical fractions. Use the lowest lower and highest upper
+endpoint. Intersect with the other arm and split calibration, then
+construct and verify the nuisance parameters. A compatible result can
+have distinct expected light means for the same observed counts.
+
+Run `python -I benchmarks/line_paired.py < joint.jsonl` for the
+[registered check](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8233858656).
+All 552 refitted exact-dose spectra remain compatible when paired with
+the generating spectra. This preserves reversals in 114/128 low
+frames with exact calibration and 128/148 with calibration uncertainty.
+The separately chosen nuisance values from the previous report are
+still available. The new field provides a single simultaneous witness.
+
+逐通道的分光偏移、增益、效率和暗率要求在两个候选之间共用。
+精确曝光重求的 552 对均相容，保留 242/276 帧反号。两个光计数
+均值可以不同，只要求同在原置信区间内。未要求不同通道共用参数。

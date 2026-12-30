@@ -38,3 +38,20 @@ assert abs(Fraction(channel["split_shift"])) <= Fraction(cal["split_error"])
 for part, arm in zip((red, 1-red), channel["arms"]):
     net = n*part*Fraction(arm["gain"])*Fraction(arm["efficiency"])
     assert net+Fraction(arm["dark_mean"])/10 == Fraction(arm["light_mean"])
+
+from os_photonics.split_exposure import shared
+
+# Equal calibration can fit either spectrum separately but not both together.
+loose = dict(base, split_error=.01)
+for fraction in (.495, .505):
+    result = fit(channels=[loose], red_fractions=[fraction], alpha=.005, nominal_range=[n, n])
+    assert result["status"] == "compatible"
+pair = dict(channels=[loose], red_pairs=[[.495, .505]], alpha=.005, nominal_counts=n)
+assert shared(**pair)["status"] == "incompatible"
+common = shared(**dict(pair, red_pairs=[[.50001, .49999]]))
+assert common["status"] == "compatible"
+first, second = map(Fraction, common["channels"][0]["arms"][0]["light_means"])
+assert first-second == n*(Fraction(.50001)-Fraction(.49999))
+for f in (0, 1):
+    end = dict(base, counts=[f*n+100, (1-f)*n+30])
+    assert shared(**dict(pair, channels=[end], red_pairs=[[f, f]]))["status"] == "compatible"
