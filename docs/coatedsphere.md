@@ -1914,3 +1914,26 @@ guide, including the assumption of shared power ratios.
 
 安装示例带两段原始计数，数值环境返回两力异号，缺少 python-flint
 时明确报告依赖缺失。该例的光子数和权重均为合成输入。
+
+### Shutter drift with time tags / 分时门与暗率漂移
+
+Run `python -I benchmarks/line_tagged_drift.py < segments.jsonl`
+for the [combined comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234737613).
+Each gate has a blank exposure ten times as long and a nominal
+background of .022 times its photon scale. The absolute mean change
+is bounded by .002 or .02 times that scale. At .2 rad optical
+half-span, high counts and .002 drift, the internal model resolved
+117/160 with known weights, 110/160 with first weight .9±.01 and
+0/160 after pooling. With .02 drift all three were unresolved at that
+span. All 3840 reported force and imaginary intervals covered their
+synthetic targets.
+
+The original printed Arb radii caused six readback disagreements,
+including four tagged and one uncertain-weight decision lost to
+outward formatting. That leaves 113 and 109 of the above 160 cases
+from the original text alone. See the
+[rounding investigation](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234757881).
+The benchmark reports readback signs separately.
+
+分时模型结合每门暗漂移和权重区间。原三位半径的文本读回有六处
+符号与内存结果不一致，五处影响联合判定。单独保留读回记录。
