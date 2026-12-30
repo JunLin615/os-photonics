@@ -2088,3 +2088,47 @@ stress cases. The original count-based decisions are unchanged.
 其中四个材料组合会因目标时间误差反号。最早约 141.438302 ms
 丢失原判定，约 141.451396 ms 后才能严格判反号。这里单独固定
 光学真值，未改变计数区间的结论。
+
+### Joint kernel uncertainty / 展宽比例与局部偏差联合变化
+
+Run `python -I tests/line_kernel_box.py` and
+`python -I benchmarks/line_kernel_box.py` for the
+[registered sweep](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8235023563).
+Keep the two line_equal spectra and monitoring channels. In this
+sensitivity study **replace** the prescribed q=.25 with an interval.
+Use one q across all wavelengths and allow b(t) anywhere between
+−.051 and −.049. The target coordinate is (1−q)t+qU with conditional
+density (1+3b(t)sign(t)U)/2 on −1≤U≤1.
+
+With the working precision set by the caller, pass one prepared
+line_monitor model, rational support points and decimal bias limits
+to `os_photonics.line_kernel_box.curves`. Substitution in the optical
+Chebyshev polynomial gives a polynomial in q. For degree d, integrate
+the additional linear density factor using at least (d+2)/2 Gauss
+nodes rounded up. For each q interval, `envelope` converts the resulting
+curves to Bernstein form. Each ordinate is affine in the local bias,
+so take the hull of its two endpoint values per atom and add the
+signed masses times those hulls. The Bernstein basis is nonnegative
+and sums to one. Enclose the result by the hull of these summed
+ordinates plus the optical remainder times total absolute mass.
+Different ordinates can select different b values, introducing slack.
+Use a single signed measure for the paired difference at shared
+settings. Subtracting the separate force intervals instead permits
+independent variations of both q and b.
+
+将目标展宽比例改为全谱共用区间，局部偏差仍可随波长任意变化。
+对每个波长的目标力多项式关于展宽比例取 Bernstein 控制点，
+先按共同阶次加权，再对阶次取包络。光学余项按绝对权重求和。
+这是单独的灵敏度研究，原固定标定示例不作修改。
+
+On the first material the interval test preserves opposite signs
+for q=.25±.0001. At ±.001 both are unresolved even though all
+tested constant-bias corners still give opposite signs. At ±.01
+there are both-positive and both-negative corner examples. The
+shared difference stays positive through ±.05. The second material
+stays negative throughout. All 60 direct paired evaluations,
+including repeated q values, fit the corresponding enclosures.
+
+第一材料在展宽比例半径 .0001 下仍严格反号，.001 时两谱均未决，
+.01 时已有同正和同负的端点例。共用偏差下的力差到 .05 仍为正。
+第二材料均负。60 组对照含重复端点。
