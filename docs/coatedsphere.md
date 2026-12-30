@@ -182,3 +182,53 @@ coefficients as the preceding study.
 固定轴 [−1,2,2]，横向 [2,1,0]，对两种圆偏振和线偏振直接积分
 牵引力矩。24 项均通过，包含新半径 151 nm、491/603 nm、梯度
 ±0.017。此球对称参照的力矩通过与旧体素力矩 0/24 属不同试验。
+
+### Equal heating and opposite force / 等吸热与反向力
+
+Install python-flint 0.9.0. Run the first command with the JSON file
+alone outside the checkout. Use a single thread for Arb. The searches
+also use NumPy and SciPy.
+
+```sh
+python -I -m os_photonics.isopower < examples/isopower.json
+python -I tests/isopower.py
+python benchmarks/isopower.py
+python benchmarks/isopower_pair.py
+```
+
+In the [first search](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8231090891)
+change the real mean index and tune the imaginary part to preserve
+total absorbed power. Bracket the root in [0.009,0.011] with 128/256
+layers and extrapolation. Check each candidate with the independent
+graded ODE. Force reverses in 14/36 trials at 532 nm and 0/24 at
+488 and 561 nm. All 60 differ by more than 1e−4 in at least one
+complex channel at 0°, 90° or 180°.
+
+The [targeted search](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8231116617)
+starts around a zero of force. Keep the radial ramp fixed and perturb
+the real mean by ±3e−6, compensating the loss separately. Read the
+fixed decimal inputs in examples/isopower.json for the two cases.
+Each model has a constant core to R/2 then a linear ramp to the edge.
+At the sphere center the two counterpropagating waves share a lab
+spin +1 polarization, relative field i, forward 1000 W/m² in vacuum.
+
+Call os_photonics.isopower.compare for one pair. Use decimal strings
+or integers. The sign test requires both interval forces beyond
+force_floor_N. For each channel, sum absolute differences of the
+enclosed angular cosine coefficients plus both omitted tails.
+This bounds the amplitude gap at every polar angle. matched requires
+both bounds and the power and torque gaps within limits. False does
+not prove separation. The power gap is ω times the torque gap by
+symmetry. These two checks share a single observable.
+
+At R=142.08 nm and 532 nm each pair gives forces near ±2e−24 N, and
+the largest angular gap is below 4.06e−5. The signs are resolved at
+1e−28 N but the difference lies below the earlier 3e−22 N absolute
+budget. The sign reversal survives both ±0.0001 nm radius changes.
+With wavelength changed by ±0.001 nm at fixed indices, both models
+in each pair have the same sign. No material dispersion is inferred.
+
+普通补偿搜索中 532 nm 有 14/36 反号，但每个候选都能被至少一个已选
+复幅通道按给定阈值区分。定向零点搜索得到两对全角复幅差上界低于
+4.06e−5 的反号模型。半径偏移仍反号，波长偏移则同号。合成反例
+仅涉及极小的力，不能当作超出原绝对误差预算或实测可分辨的信号。
