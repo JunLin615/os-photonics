@@ -1647,3 +1647,32 @@ synthetic inputs and no force claim for the entire family.
 再按固定权重计入混合项和余项。正间隙表示可区分。两组留出在只用
 ±i 时均未决，增加 ±1 且所有设置共用增益后均可区分，实际用四个
 S1 读数。各设置独立增益时均未决。结果只适用于所列候选对。
+
+### Phase-cycle count transfer / 相位循环计数传递
+
+```sh
+python benchmarks/slit_cycle.py
+python benchmarks/slit_cycle.py --export | python -I -m os_photonics.slit_counter
+```
+
+Use `phase_cycle=true` for additional ±1 readings only when the four
+reverse phase commands have exact ratios before the same unknown
+incident multiplier q. The independent monitor still measures +i q.
+The requested force command stays ±i. Center corrections are per group.
+Use `gain_links` for the remaining detector gain after those corrections.
+
+[Registered synthetic count transfer](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224925491)
+froze the four S1 weights above with reversed sign. Six trials with
+34 risk allocations each covered both moments, projected amplitude,
+energy and incident multiplier. For both discontinuous pupils and
+both receiver event scales 10¹⁰ and 10¹², conditional upper forces were
+negative (−6.706 to −5.290 ×10⁻²³ N) with shared residual gain. With
+independent residual gains all four were unresolved. Both homogeneous
+controls covered +6.120 ×10⁻²³ N. The negative bounds concern any
+compatible uniform sphere and do not establish that such a sphere
+exists or that the direction transfers to arbitrary graded materials.
+
+当四个反向命令相对相位准确且共用同一复倍率时，启用 phase_cycle。
+目标力仍用 ±i 命令。逐组中心校正后剩余增益共用时，两种跳变孔径和
+两档接收计数均得负条件上界。各组剩余增益独立时判负 0/4。两组均匀
+球均含真值。结果未证明存在相容球，也不对任意渐变材料判号。

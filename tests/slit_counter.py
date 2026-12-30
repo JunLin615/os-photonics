@@ -32,3 +32,17 @@ except ValueError:
     pass
 else:
     raise AssertionError("overlapping counter models")
+
+# A monitored ±i ratio alone does not establish accurate ±1 phase cycling.
+from os_photonics.slit_counter import solve as transfer
+receiver = guide("slit_counts")["example"]
+del receiver["common_phase_deg"]
+receiver["study"]["readings"][0]["counter"] = [1,0]
+request = dict(monitor=dict(q,matched=False),slit=dict(receiver=receiver,alpha=.01),alpha=.02)
+try:
+    transfer(**request)
+except ValueError:
+    pass
+else:
+    raise AssertionError("missing cycle declaration")
+assert transfer(**request,phase_cycle=True)["status"]=="unresolved"
