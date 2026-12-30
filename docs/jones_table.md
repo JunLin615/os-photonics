@@ -324,3 +324,38 @@ overlapping schedules still fail the timing check.
 四相位直接通量给出仿射响应在圆盘上的极值。三半径合计每量
 648/648 覆盖。半径 1 和 1/4 的两组各有 54/216 项，固定圆心会
 漏掉可能反号的轴力。圆盘法保留这些未决。两项重叠协议仍不可用。
+
+### Query arm amplitudes / 查询态两臂幅值
+
+To allow independent nonnegative real field multipliers, pass
+`arm_amplitudes=((.99, 1.01), (.98, 1.02))` to segmented() with
+the query inputs. The ranges apply to the +z and −z arms in that
+order. Each pair of multipliers x, y stays constant during the query.
+Use a coherence disk for phase fluctuations. The calibration still
+uses the specified probes.
+
+For each scalar output bound the coefficients of A x² + B y² + C xy
+directly from the shared calibration weights. The disk contributes
+only to the error on C. Minimize the lower and maximize the upper
+quadratic over the rectangle using corners and stationary edge points.
+An interior stationary point away from the origin extends along a ray
+to the boundary at constant value. The origin is already a corner if
+present. The reported value is the enclosure midpoint. Independently
+bounding the three coefficients can introduce slack.
+
+查询态正反两臂分别指定非负场幅倍率区间，单次查询中倍率固定，
+相位波动仍用相干圆盘。分别传播两臂平方项及交叉项，圆盘仅影响
+交叉项。用角点和边上驻点求上下二次式的极值，返回区间中点及
+半宽。各系数取独立预算可能偏宽。
+
+Run `python benchmarks/jones_amplitudes.py <shutter.jsonl` for
+the eight-segment schedules and a coherence radius of 1/1024.
+All 384 intervals cover the nine sampled amplitude pairs and their
+phase extrema. Fixing the amplitudes at unity misses all 288 force,
+torque and net power intervals, with 12 possible opposite axial signs
+at amplitude half-width 1/32. The direct check samples the amplitude
+box and does not establish the accuracy of the optical model.
+
+八段曝光、相干半径 1/1024 的 384 个区间均覆盖九个幅值采样点及
+其相位极值。若锁死标称幅值，轴力、转矩和净功率 288 项全漏，
+其中幅值半宽 1/32 时 12 项轴力可能反号。采样仅核验传播结果。

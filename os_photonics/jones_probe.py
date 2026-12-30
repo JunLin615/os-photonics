@@ -144,7 +144,7 @@ def _peano(times, weights):
 
 
 def _shared(result, *, power, times, errors, ratio, knots, widths,
-            corrected, curvature, inputs=(), coherence=(1, 0), coherence_radius=0):
+            corrected, curvature, inputs=(), coherence=(1, 0), coherence_radius=0, arm_amplitudes=None):
     """Propagate each matrix entry directly from the original timed readings."""
     matrix = result["matrix"]
     spans = [_span(knots, t) for t in times]
@@ -182,11 +182,18 @@ def _shared(result, *, power, times, errors, ratio, knots, widths,
     u, s = coherence
     if not 0 <= radius <= 1 or u*u+s*s > (1-radius)**2:
         raise ValueError("coherence disk must lie inside the closed unit disk")
+    box = _amplitude_box(arm_amplitudes) if arm_amplitudes is not None else None
+
+    def coefficient(weights):
+        exact = sum(weights[i]*corrected[i] for i in weights)/power
+        return exact, bound(weights, exact)
+
     estimates = []
     for v in inputs:
         row = _functional(v, coherence)
         estimate = float(sum(row[i]*corrected[i] for i in range(16))/power)
         error = bound(row, estimate)
+        disk_error = Fraction(0)
         if radius:
             # The true linear response to mean coherence has two
             # uncertain slopes. Bound each directly from all probes.
@@ -195,9 +202,26 @@ def _shared(result, *, power, times, errors, ratio, knots, widths,
             for direction in ((1, 0), (0, 1)):
                 unit = _functional(v, direction)
                 diff = {i: unit[i]-base[i] for i in base}
-                exact = sum(diff[i]*corrected[i] for i in base)/power
-                slopes.append(abs(exact)+bound(diff, exact))
-            error += radius*_norm_upper(*slopes)
+                exact, budget = coefficient(diff)
+                slopes.append(abs(exact)+budget)
+            disk_error = radius*_norm_upper(*slopes)
+        if box is None:
+            error += disk_error
+        else:
+            # The cross coefficient includes the unknown coherence.
+            # Products are nonnegative, so the lower and upper
+            # coefficient bounds apply everywhere on the rectangle.
+            left = _functional([*v[:2], 0, 0])
+            right = _functional([0, 0, *v[2:]])
+            cross = {i: row[i]-left[i]-right[i] for i in row}
+            a, ea = coefficient(left)
+            b, eb = coefficient(right)
+            c, ec = coefficient(cross)
+            ec += disk_error
+            low = _quad_min(a-ea, b-eb, c-ec, *box)
+            high = -_quad_min(-a-ea, -b-eb, -c-ec, *box)
+            estimate = float((low+high)/2)
+            error = max(Fraction(estimate)-low, high-Fraction(estimate))
         width = float(error)
         if Fraction(width) < error:
             width = nextafter(width, float("inf"))
@@ -207,6 +231,36 @@ def _shared(result, *, power, times, errors, ratio, knots, widths,
     if estimates:
         report["predictions"] = estimates
     return report
+
+
+def _quad_min(aa, bb, ab, x, y):
+    """Minimum of aa*x²+bb*y²+ab*x*y on a closed rectangle."""
+    # Any interior stationary point lies on a stationary ray reaching
+    # an edge because the polynomial is homogeneous.
+    points = [(u, v) for u in x for v in y]
+    if aa > 0:
+        for v in y:
+            u = -ab*v/(2*aa)
+            if x[0] <= u <= x[1]:
+                points.append((u, v))
+    if bb > 0:
+        for u in x:
+            v = -ab*u/(2*bb)
+            if y[0] <= v <= y[1]:
+                points.append((u, v))
+    return min(aa*u*u+bb*v*v+ab*u*v for u, v in points)
+
+
+def _amplitude_box(bounds):
+    x, y = bounds
+
+    def arm(interval):
+        low, high = map(Fraction, interval)
+        if low < 0 or high < low:
+            raise ValueError("expected ordered nonnegative field multipliers")
+        return low, high
+
+    return arm(x), arm(y)
 
 
 def _norm_upper(x, y):
@@ -248,7 +302,7 @@ def _span(knots, t):
 
 
 def segmented(*, squared_norm, readings, errors, times_s, power_ratio, anchors, curvature,
-              inputs=(), coherence=(1, 0), coherence_radius=0):
+              inputs=(), coherence=(1, 0), coherence_radius=0, arm_amplitudes=None):
     """Interpolate repeated lower-power probes on consecutive time intervals."""
     if len(times_s) != 16 or len(readings) != 16 or len(errors) != 16 or len(anchors) < 2:
         raise ValueError("expected 16 timed readings and at least two anchors")
@@ -269,7 +323,8 @@ def segmented(*, squared_norm, readings, errors, times_s, power_ratio, anchors, 
     result = recover(squared_norm=squared_norm, readings=corrected, errors=uncertainty)
     return _shared(result, power=Fraction(squared_norm), times=times, errors=errors,
                    ratio=ratio, knots=knots, widths=widths, corrected=corrected, curvature=bound,
-                   inputs=inputs, coherence=coherence, coherence_radius=coherence_radius)
+                   inputs=inputs, coherence=coherence, coherence_radius=coherence_radius,
+                   arm_amplitudes=arm_amplitudes)
 
 
 def shutter_errors(*, times_s, widths_s, errors, curvature):
