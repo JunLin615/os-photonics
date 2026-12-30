@@ -1275,7 +1275,7 @@ in the total. These refinement changes are empirical.
 `patch` (including a thermal cap and frequency), the optical `coating`,
 `probe_m`, `bath_K`, DC and peak cosine pairs `heat_W`, `force_N` and
 Gauss order `quadrature` per axis. The optical layers must coincide
-with equal thermal slices at the reference temperature. Supply an
+with the thermal slices at the reference temperature. Supply an
 independent temperature range check over the whole film. The bath and
 the artificial oscillation used for the correction must also fit
 `valid_K`. Returns the sampled `raw` carrier and sidebands and the
@@ -1384,3 +1384,43 @@ mean depth. The bounds describe the chosen matrices only.
 合成中间网格数据对各矩阵分别可拟合，但紧误差下三例都无法共用一组热源
 与力系数同时满足两端。两种放宽的端点按上述方式回放每档各 0/12 通过，
 不能把外包端点解释为可行解。上述插值不约束未计算网格。
+
+### Heterogeneous films / 异质多层膜
+
+For `guided_patch` or `projected_return`, supply `thermal_cap` with just
+`layers` and `source_fractions`. List cells from vacuum toward the
+support. Each requires `thickness_m`, `conductivity_W_mK`,
+`capacity_J_m3K` and `contact_m2K_W`. Contact resistance applies
+immediately **below** this cell, including the last contact with the
+support. Keep it only at the physical boundary when subdividing a
+material. Every fraction gives the share of absorbed heat generated
+uniformly within one cell. The optical layers in the probe calculation
+must match the thermal cell thicknesses one for one. Use
+`guided_cap.layered_response` for the lateral transfer alone.
+The contact adds its resistance to the input thermal impedance at each
+cut. Both faces have equal flux. Each cell integral uses the temperatures
+on its own side of both jumps. The mean over all cells is thickness
+weighted. Storage and lateral conduction are layer specific. Film
+mechanical loading and thermal feedback on pump absorption are omitted.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225953578).
+Run `python -I tests/guided_laminate.py` and
+`python -I examples/guided_laminate.py` after installation with NumPy,
+SciPy and Node. An independent matrix exponential advances temperature,
+flux, constant generation and temperature integral. It checks nine
+frequency and lateral combinations including DC, along with integrated
+heat balance. The synthetic optical example uses 67 and 109 nm layers
+and fixed total heat. All six sidebands resolve on 16 versus 32 cells per
+layer at 0.5% plus 1e−9. At 1% plus 1e−9 two cells per layer give
+2/6 totals, 6/6 support terms and 0/6 coating terms. Four, eight and
+sixteen pass all components. Removing the internal contact or spreading
+equal total heat at uniform density gives 0/6, 6/6 and 0/6 in each case.
+
+在热膜参数中仅提供 `layers` 和 `source_fractions`。从真空向支承逐层指定
+厚度、导热率、体积热容、该层下界面的接触热阻及均匀体热源功率占比。
+最后一层的热阻属于与支承之间的界面。细分同一材料时仅在物理界面保留热阻。
+探针膜层与热层厚度一一对应。跨界面热流连续，温度可跳变，各层取自身两端
+温度积分，总平均按厚度加权。按上述命令复算独立矩阵指数及九种热平衡核对。
+合成双层膜每层只分两份时，合量过 2/6，支承过 6/6，膜项过 0/6。分四、
+八、十六份时全部通过。忽略内部热阻或改为同总功率均匀体发热时，支承
+仍过 6/6，膜项与合量均过 0/6。

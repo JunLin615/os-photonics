@@ -146,13 +146,19 @@ def guided_patch(*, size_m, pump_m, probe_m=None, sample_xy_m=None, heat_W, forc
     force_scale = scale*force_N/axial
     temperatures = {}
     if thermal_cap is not None:
-        from .guided_cap import cap_response
+        from .guided_cap import cap_response, layered_response
 
-        if tail or not isinstance(thermal_cap, dict) or set(thermal_cap)-{"slices", "source_depth_m", "source_fractions"} != {
+        if tail or not isinstance(thermal_cap, dict):
+            raise ValueError("supply thermal cap without bare-support tail")
+        if set(thermal_cap) == {"layers", "source_fractions"}:
+            response = layered_response
+        elif set(thermal_cap)-{"slices", "source_depth_m", "source_fractions"} == {
                 "thickness_m", "conductivity_W_mK", "capacity_J_m3K", "contact_m2K_W"}:
-            raise ValueError("supply a homogeneous thermal cap without a bare-support tail request")
-        cap = cap_response(support_argument=a, support_resistance=h/conductivity_W_mK,
-                           lateral_per_m2=k2, omega=omega, **thermal_cap)
+            response = cap_response
+        else:
+            raise ValueError("unexpected thermal cap fields")
+        cap = response(support_argument=a, support_resistance=h/conductivity_W_mK,
+                       lateral_per_m2=k2, omega=omega, **thermal_cap)
         thermal *= cap["flux_ratio"]
         for key, name in (("mean_m2K_W", "coating_mean_K"), ("top_m2K_W", "coating_top_K"),
                           ("support_m2K_W", "support_front_K")):
