@@ -859,3 +859,31 @@ inconclusive. The original single-secant failures remain recorded.
 利用内外两对取值，先以解析余项包住三次多项式值，再控制导数。
 半宽 1e−6 和 1e−4 时五组均可证局部唯一。半宽 .001 时五组都
 仅证存在，三次界不能排除额外零点。
+
+### Derivative from multiple intervals / 多点区间导数
+
+Run `python -I benchmarks/gradient_derivative.py < zeros.jsonl`.
+[Fixed nodes](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8232407176)
+use the same five centers at h=0.001 with D=0.005 and r=0.012.
+For n scaled nodes tⱼ in [−1,1], call
+`os_photonics.force_curvature.derivative` with Arb inputs at a fixed
+working precision. Add M uⁿ/(1−u) in both directions to the computed
+numerical interval at tⱼ, where u=|tⱼ|h/r. Solving the Vandermonde
+system encloses the first n Taylor coefficients. The derivative
+tail in scaled coordinates is bounded by
+
+    M qⁿ [n − (n−1)q] / (1−q)²,     q=h/r.
+
+Compare the absolute linear coefficient to the sum of this bound
+and the absolute higher coefficients multiplied by their degrees.
+A derivative interval containing zero is inconclusive. Independent
+intervals for node remainders lose correlations and direct interval
+elimination can enlarge the enclosure further.
+
+The 50 input points agree across the two ODE orders. Direct interval
+elimination fails to establish monotonicity in all five cases for each
+degree 4, 7 and 9. The opposite endpoint signs remain valid.
+
+半宽 .001 时取十个位置及其子集。两档径向方程在 50 点均相容，
+但四、七、九次直接区间消元均未能证明单调性。不能由导数区间含零
+推断存在其他零点。

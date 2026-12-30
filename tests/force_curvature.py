@@ -38,3 +38,21 @@ with ctx.workprec(224):
     result = cubic(outer=[f(-h), f(h)], inner=[f(-inner), f(inner)], half_width=h,
                    disk=arb(1), analytic_force_N=arb(2), minimum_N=arb(0))
     assert not result["unique"] and not result["monotone"]
+
+from os_photonics.force_curvature import derivative
+
+with ctx.workprec(224):
+    nodes = list(map(arb, ("-1", "-.5", "0", ".5", "1")))
+    h = arb(".02")
+    y = [1/(1-h*t) for t in nodes]
+    params = dict(nodes=nodes, values=y, half_width=h, disk=arb(".5"), analytic_force_N=arb(2))
+    result = derivative(**params)
+    assert result["monotone"] and result["slope_N"].contains(1)
+    assert result["variation_N"] >= 1/(1-h)**2-1
+    assert not derivative(**dict(params, values=[(t*h)**2 for t in nodes]))["monotone"]
+    try:
+        derivative(**dict(params, nodes=nodes[:-1]+[nodes[0]]))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("repeated node accepted")
