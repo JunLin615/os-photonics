@@ -187,10 +187,47 @@ function planProbes(plan,retained,probes,predicted) {
     predictions:selected.map(k=>predicted[k])}
 }
 
+// Profile one bounded offset using the fit split alone. Keep the entire
+// compatible interval for a common-offset validation on held readings.
+function biasProfile(rows,correlation,coefficients) {
+  if (!rows.length) return null
+  const order=rows.map(r=>r.id)
+  const spec=correlation ?? {order,matrix:order.map((_,i)=>order.map((_,j)=>Number(i===j)))}
+  const solve=scoring(rows,spec,true)
+  const b=rows.map(r=>coefficients.get(r.id)/r.sigma)
+  const q=solve(rows.map((r,i)=>({id:r.id,z:b[i]})))
+  const inverse=new Map(spec.order.map((id,i)=>[id,q.inverse[i]]))
+  check(Number.isFinite(q.squared) && (q.squared>0 || b.every(x=>x===0)),
+    "unresolved observation bias")
+  return residuals=>{
+    const slope=residuals.reduce((v,r)=>v+r.z*inverse.get(r.id),0)
+    check(Number.isFinite(slope),"unresolved bias slope")
+    const best=q.squared ? Math.max(-1,Math.min(1,-slope/q.squared)) : 0
+    function cost(u) {
+      const value=solve(residuals.map((r,i)=>({id:r.id,z:r.z+u*b[i]}))).squared
+      check(Number.isFinite(value),"unresolved bias score")
+      return value
+    }
+    function interval(limit) {
+      return [-1,1].map(edge=>{
+        if (cost(edge)<=limit) return edge
+        let inside=best, outside=edge
+        for (let j=0;j<56;j++) {
+          const mid=(inside+outside)/2
+          if (cost(mid)<=limit) inside=mid
+          else outside=mid
+        }
+        return inside
+      })
+    }
+    return {best,cost,interval}
+  }
+}
+
 // Enumerate a user-supplied finite design set. No priors or confidence
 // levels are attached to the caller's chi-square tolerance.
 module.exports = function calibrate({candidates, observations, probes=[],probe_plan,
-                                    delta_chi2, process=[], correlations={}, specimens}) {
+                                    delta_chi2, process=[], correlations={}, specimens, observation_bias}) {
   check(Number.isFinite(delta_chi2) && delta_chi2>=0, "invalid delta_chi2");
   check(Array.isArray(observations) && observations.length &&
     Array.isArray(candidates) && candidates.length, "empty observations or designs");
@@ -213,6 +250,19 @@ module.exports = function calibrate({candidates, observations, probes=[],probe_p
     split, scoring(observations.filter(r=>r.split===split),correlations[split])
   ]));
 
+  let profiles
+  if (observation_bias!=null) {
+    const {order,coefficients}=observation_bias
+    check(Array.isArray(order) && order.length===ids.size && new Set(order).size===ids.size &&
+      order.every(id=>ids.has(id)) && Array.isArray(coefficients) &&
+      coefficients.length===order.length && coefficients.every(Number.isFinite),
+      "observation bias requires one finite coefficient per observation")
+    const byId=new Map(order.map((id,i)=>[id,coefficients[i]]))
+    profiles=Object.fromEntries(["fit","holdout"].map(split=>[
+      split,biasProfile(observations.filter(r=>r.split===split),correlations[split],byId)
+    ]))
+  }
+  const biasFits=new Map()
   // A witness may carry only some deposition steps, on another
   // substrate and at a different local deposition rate.
   const mappings = new Map();
@@ -276,11 +326,27 @@ module.exports = function calibrate({candidates, observations, probes=[],probe_p
       const values = residuals.filter(r=>r.split===split);
       return scorers[split](values);
     }
-    scores.push({index,residuals,fit_chi2:score("fit"),holdout_chi2:score("holdout")});
+    if (profiles) {
+      const fit=profiles.fit(residuals.filter(r=>r.split==="fit"))
+      const held=profiles.holdout?.(residuals.filter(r=>r.split==="holdout"))
+      biasFits.set(index,{fit,held})
+      scores.push({index,residuals,fit_chi2:fit.cost(fit.best),holdout_chi2:held?.cost(fit.best) ?? null,
+        bias:{fit_best:fit.best,compatible:null}})
+    } else scores.push({index,residuals,fit_chi2:score("fit"),holdout_chi2:score("holdout")});
   });
   check(scores.length, "no process-compatible candidate");
   scores.sort((a,b)=>a.fit_chi2-b.fit_chi2);
   const retained = scores.filter(s=>s.fit_chi2<=scores[0].fit_chi2+delta_chi2).map(s=>s.index);
+  if (profiles) for (const row of scores) {
+    if (!retained.includes(row.index)) continue
+    const {fit,held}=biasFits.get(row.index)
+    const [lo,hi]=fit.interval(scores[0].fit_chi2+delta_chi2)
+    row.bias.compatible=[lo,hi]
+    if (held) {
+      const u=Math.max(lo,Math.min(hi,held.best))
+      row.bias.holdout={best:u,min:held.cost(u),max:Math.max(held.cost(lo),held.cost(hi))}
+    }
+  }
   function range(values) {
     const min = Math.min(...values), max = Math.max(...values);
     return {min,max,span:max-min};

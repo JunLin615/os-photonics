@@ -138,3 +138,19 @@ for (const bad of [{...bias,order:["p1","p2","x"]},{...bias,coefficients:[0,0]}]
   try { biased(bad) } catch(e) { rejected=e instanceof RangeError }
   if (!rejected) throw Error("invalid shared bias accepted")
 }
+
+const reference={...row,id:"main",value:.05,sigma:.01}
+const heldBias={...reference,id:"held",split:"holdout",value:-.05}
+const studyBias={...threeFilms,observations:[reference,heldBias],delta_chi2:1,
+  observation_bias:{order:["held","main"],coefficients:[.1,.1]}}
+const resultBias=solve(studyBias).scores[0]
+near(resultBias.bias.fit_best,.5)
+near(resultBias.bias.compatible[0],.4)
+near(resultBias.bias.compatible[1],.6)
+near(resultBias.holdout_chi2,100)
+near(resultBias.bias.holdout.min,81)
+near(resultBias.bias.holdout.max,121)
+const flatBias=solve({...studyBias,observations:[reference],
+  observation_bias:{order:["main"],coefficients:[0]}}).scores[0]
+if (flatBias.holdout_chi2!==null || flatBias.bias.compatible.join()!=="-1,1")
+  throw Error("flat fit profile")
