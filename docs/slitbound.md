@@ -266,3 +266,37 @@ gap or return unresolved. Failure to construct a spectrum never excludes it.
 0.375−m²。因此左半带平均透射率 2m 至多 1/√2，取补谱即可
 得到下限 1−1/√2。安装测试对构造谱的两条读数逐段积分，
 两个目标值与解析极限相差均小于 3×10⁻⁶。
+
+### Choose a follow-up response / 选择补测响应
+
+```python
+import json
+from os_photonics import solve
+q = json.loads('{"task":"slitbound","source":"synthetic slit","kind":"synthetic","instrument":"ideal","specimen":"plate","angle_deg":45,"polarization":"s","target":{"source":"left","rows":[[500,1],[501,1]]},"readings":[{"id":"r0","T":0.5,"abs_error_T":0,"response":{"source":"tri","rows":[[500,1],[502,0]]}},{"id":"r1","T":0.5,"abs_error_T":0,"response":{"source":"tri","rows":[[500,0],[502,1]]}}],"witness":true,"probes":[{"id":"center","abs_error_T":0.001,"response":{"source":"synthetic","rows":[[500,0],[501,1],[502,0]]}},{"id":"left","abs_error_T":0.001,"response":{"source":"left","rows":[[500,1],[501,1]]}},{"id":"half","abs_error_T":0.001,"response":{"source":"synthetic","rows":[[500,1],[500.5,1]]}}]}')
+print(solve(q)["result"]["prospective"])
+```
+
+Supply up to eight alternative probes with distinct ids, fixed response
+and hard abs_error_T, without a future value. One at a time, bound the
+largest difference in target means that could survive a common new
+reading. For two candidates A,B the passive spectrum U=(1+A−B)/2
+has each existing mean within half the clipped reading interval width
+of 0.5. For a prospective error e the new mean of U must lie within e
+of 0.5. Apply the same outer solver to U in both directions. Intersect
+with the original range width. The resulting upper bound allows all
+future outcomes. The centered constraints can relax the original data.
+
+With witnesses, predicted_T gives the two original predictions.
+Mix the high spectrum with the low one using high_weight until both
+this mixture and the low spectrum accept common_T. Their target
+separation provides an example, subject to reading_excess and numerical
+precision. Other pairs can be much harder to separate.
+
+相反三角响应算例中，误差 ±0.001 的中心对称三角补测对原两构造谱
+均读到 0.5，仍允许约 0.41421 的目标差。直接测目标带可将差限制到
+约 0.002。只测 500–500.5 nm 时，两示例读数相差超过 0.17，
+但另有目标值为 0.35 和 0.65 的谱给出相同新读数 0.5。
+从 500 nm 起取三个全透区间，宽度 0.25、0.10、0.65 nm，
+中心偏移 0.25、0.75、0.8625/0.65 nm，再取补谱。两谱相对
+500 nm 的零阶和一阶矩都为 1，旧读数均相容。
+这里只比较理想固定响应，不保证实际仪器能实现所选补测。

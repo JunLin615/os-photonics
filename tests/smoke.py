@@ -1059,6 +1059,21 @@ def spectrum_controls():
         assert abs(left-r["target_T"])<1e-11
         exact = 2**-.5 if i else 1-2**-.5
         assert abs(joint["mean_T"][i]-exact)<1e-8 and abs(left-exact)<3e-6
+    probes = json.loads('[{"id":"center","abs_error_T":0.001,"response":{"source":"synthetic","rows":[[500,0],[501,1],[502,0]]}},{"id":"left","abs_error_T":0.001,"response":{"source":"left","rows":[[500,1],[501,1]]}},{"id":"half","abs_error_T":0.001,"response":{"source":"synthetic","rows":[[500,1],[500.5,1]]}}]')
+    center,left,quarter = run_case(dict(paired,probes=probes))["result"]["prospective"]
+    assert .4142<center["pair"]["separation"]<=center["upper"]<.41422
+    assert .001999<left["pair"]["separation"]<=left["upper"]<.002001
+    x,y = quarter["pair"]["predicted_T"]
+    assert abs(x-y)>.17
+    # A different pair gives exactly the same quarter-band reading.
+    c = (1-.25*.25-.1*.75)/.65
+    spans = [(.125,.375),(.7,.8),(c-.325,c+.325)]
+    assert abs(sum(b-a for a,b in spans)-1)<1e-12
+    assert abs(sum((b*b-a*a)/2 for a,b in spans)-1)<1e-12
+    assert abs(sum(max(0,min(.5,b)-a) for a,b in spans)-.25)<1e-12
+    assert abs(sum(max(0,min(1,b)-a) for a,b in spans)-.35)<1e-12
+    assert quarter["upper"]>=.3-1e-12
+    print("Prospective spectral readings",center,left,quarter)
     print("Response witnesses",result,joint["spectra"])
 
 spectrum_controls()
