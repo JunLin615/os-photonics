@@ -51,15 +51,7 @@ class Study(Common):
                             common_response=common_response)
         if "required_contrast" not in result or result["status"]=="common_mismatch":
             return result
-        region = sorted({(F(d),F(c)) for _,d,c in self.fit["calibration"]["joint_vertices"]})
-        transfer = result["prediction"]["transfer"]
-        curves = _curves(self._meter,analyzer,transfer["model"],region)
-        edges = result["prediction"]["swap"]["joint_odds_endpoints"]
-        interval,_ = _ranges(edges,_interval(swap["visibility"]))
-
-        def read(rows,guard):
-            return list(_columns(rows+[(curves,*interval)],guard,len(region)))
-        columns = _compare(**self._meter,region=region,cut_reader=read)
+        region,columns = self._planes(result,analyzer,swap)
         # Baseline: each coefficient may see a different calibration.
         loose = [[list(map(min,zip(*rows))) for rows in zip(*columns)]]
         weights = list(map(_number,analyzer["response_W"]))
@@ -79,6 +71,17 @@ class Study(Common):
                 return dict(result,status="common_mismatch")
             report[name] = dict(residual_W=_span(limits),certificates=certificates)
         return dict(result,outer=report)
+
+    def _planes(self,result,analyzer,swap):
+        region = sorted({(F(d),F(c)) for _,d,c in self.fit["calibration"]["joint_vertices"]})
+        transfer = result["prediction"]["transfer"]
+        curves = _curves(self._meter,analyzer,transfer["model"],region)
+        edges = result["prediction"]["swap"]["joint_odds_endpoints"]
+        interval,_ = _ranges(edges,_interval(swap["visibility"]))
+
+        def read(rows,guard):
+            return list(_columns(rows+[(curves,*interval)],guard,len(region)))
+        return region,_compare(**self._meter,region=region,cut_reader=read)
 
 
 def solve(*,meter,calibration,panels=1,**options):

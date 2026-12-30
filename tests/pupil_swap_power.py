@@ -70,3 +70,17 @@ assert joint.joint(**dict(args,common_response=False))["status"]=="unresolved"
 assert _ranges([dict(odds_squared="1")]*2,[F(1)])[1]==(0,0)
 assert _ranges([dict(odds_squared="2")]*2,[F(1)])[1] is None
 print("Shared spectrum, incompatible swap and exact odds checked")
+
+from os_photonics.pupil_signs import Study as Search
+assert Search(**sample).search(**args)["status"]=="common_mismatch"
+try:
+    import scipy
+except ImportError:
+    print("Optional calibration search needs SciPy")
+else:
+    result = Search(**sample).search(**dict(args,swap=dict(swap,visibility=[.33,.34])))
+    assert result["status"]=="witnessed" and result["signs"]=="unresolved"
+    low,high = result["outer"]["shared"]["residual_W"]
+    a,b = [float(F(v)) for v in result["sampled_extrema_W"]]
+    assert 0<low<=a<=b<=high
+    print("Single calibration witnesses and dual bounds checked")
