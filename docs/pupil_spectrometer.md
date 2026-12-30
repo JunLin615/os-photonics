@@ -521,3 +521,64 @@ checks, so the counts alone cannot validate registration.
 新合成数据采用独立马吕斯定律求积，可见度 .98。+7° 蓝与 −12° 红
 两例均判对，主留出宽度小于 .05。分别污染参考留出后均拒绝，拟合不变。
 误设为理想 +Q 同样能解释两组计数，因此计数本身不足以验证配准。
+
+### A common projection can conceal the sign / 共同投影可隐藏符号
+
+For a fixed illumination model, `os_photonics.pupil_alias.enclose`
+accepts the following arguments in Python or as JSON on stdin via
+`python -m os_photonics.pupil_alias`.
+
+```json
+{
+  "masses": [0.7,0.2],
+  "apparent_q": [0.25,-0.25],
+  "projection": [-1,1],
+  "response_W": [[-0.01,0.01],[0.03,-0.01]],
+  "fixed_W": 0.001
+}
+```
+
+Assume every polarization-sensitive measurement depends on each
+component's signed mixture q only through the same kq, with known
+nonnegative component power fractions (omit zeros). For example, for
+lab ±Q and an instrument +Q analyzer, k is visibility times cos(2θ).
+One component may also denote two opposite polarization profiles
+with identical total spectrum. All other responses and the scalar
+mask must remain fixed. Supply the exact apparent kq per component
+as a hypothesis, a closed projection interval, signed residual watts
+for each of its ± pure states **per unit fraction**, and a fixed
+contribution in watts. These are model inputs, not estimates from
+noisy counts. Additional independent Stokes projections may break
+the equivalence.
+
+At nonzero k, physicality requires |k| at least the largest absolute
+apparent value. On each remaining interval the observable is affine
+in 1/k. At k=0 all apparent values must vanish, and independent q
+values may span [−1,1]. The rational extremizers preserve the same
+apparent data. The returned residual interval is a hull, possibly
+over disconnected alternatives. Optical coefficients supplied as
+decimals retain their original numerical uncertainty.
+
+若所有偏振观测仅通过同一个 kq 依赖各分量的有符号混合量 q，则不同
+标定与光源可能给出完全相同的读数。以实验室 ±Q 和仪器 +Q 为例，
+k 为可见度乘两倍方位角的余弦。分量也可代表总光谱相同的两种反向
+偏振分布。给出固定功率份额、假设的精确表观 kq、投影区间、单位
+份额两种纯态的余量及固定贡献（瓦）。要求其余响应及遮挡不变。
+按物理约束 |q|≤1 分段，非零 k 时对 1/k 仿射，零投影须单独处理。
+输出为包络和有理数极值见证，不能反推带噪计数已确定这些表观值。
+
+Run `python benchmarks/pupil_alias.py` for the [selected synthetic
+counterexample](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224500498).
+The 690 nm fraction .005 and roll 35° were chosen using prior nominal
+film results. At .98 visibility the negative wing core gives −2.593 mW.
+An ideal analyzer with reduced incident polarization gives +1.450 mW.
+The largest normalized mean difference is 2.23e−16 or less. Both pass
+the same main and guard count checks. The separate angle reference
+excludes ideal registration. Even so, the calibrated optical interval
+[−15.879,+7.861] mW remains unresolved. Assuming an ideal analyzer
+without the reference also leaves [−12.018,+14.985] mW unresolved.
+
+该合成反例按先前膜系结果选取 690 nm 占比 .005 和 35° 方位。原光源与
+理想检偏器下偏振减弱的光源分别给出 −2.593 和 +1.450 mW，主仪器和
+监测归一化均值最大差不超过 2.23e−16。独立参考排除理想配准，但两种
+解释各自的计数反演余量区间仍跨零。
