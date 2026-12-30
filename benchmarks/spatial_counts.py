@@ -10,7 +10,7 @@ from shell_focus import LIGHT
 from port_state import form
 
 
-def trials():
+def trials(with_cross=False):
     rng = np.random.default_rng(7019)
     drift = np.arange(1, 5)*5e-5
     offsets = .8*drift+np.array([1, -1, 1, -1])*5e-7
@@ -20,7 +20,7 @@ def trials():
         row = response(beam=beam, particle=particle, polar=18, azimuth=43, local_heat=True)
         receivers = np.vstack([np.eye(2), np.array([[1, 1], [1, 1j]])/np.sqrt(2)])@row["S"]
         for axis in (2, 0):
-            def kernel(points):
+            def kernel(points, axis=axis):
                 length = 4*R*1e-9
                 z = points[:, axis]*1e-9+length/2
                 return (length*z-z*z/2)/length**3
@@ -31,6 +31,13 @@ def trials():
                 replay = solve(**particle, **pair_waves(beam, v), samples=True)
                 sample = replay["samples"]
                 target = float(kernel(sample["points_nm"])@(sample["weights_nm3"]*sample["density_W_nm3"]))
+                if with_cross:
+                    cross = extremes(local_heat=row["local_heat"],
+                                     kernel=lambda p: kernel(p, 2-axis))
+                    value = float(kernel(sample["points_nm"], 2-axis)@(
+                        sample["weights_nm3"]*sample["density_W_nm3"]))
+                    constraint = dict(form(cross["observable"]*beam["power_W"]), error=1e-5,
+                                      interval=[value-.002, value+.002])
                 np.testing.assert_allclose(target, pair["interval"][end]*beam["power_W"], rtol=1e-7)
                 predictions = np.r_[0., 1., abs(receivers@v)**2+offsets]
                 for scale in (10**8, 10**10, 10**12):
@@ -45,7 +52,9 @@ def trials():
                                     objective=objective, alpha=.05*((size+2)/6), stationary=True,
                                     equal_duration=True, linear_poisson=True, unsaturated=True,
                                     drift=None if model == "independent" else drift[:size].tolist())
-                        yield (j, axis, scale, model), end, case, target, form(row["absorption"]), replay["heat_W"]
+                        record = ((j, axis, scale, model), end, case, target,
+                                  form(row["absorption"]), replay["heat_W"])
+                        yield (*record, constraint) if with_cross else record
 
 
 if __name__ == "__main__":

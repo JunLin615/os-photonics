@@ -662,3 +662,46 @@ disjoint windows on one common state is incompatible throughout.
 两个合束读数后 24/24 达标。直接双通道加正确温升窗口虽全部覆盖吸热，
 却无一达到 1 nW 宽度。换用同热另一端的温升，z 全部不相容，x 全部
 相容，其中一例漏掉实际热量。两窗口同时要求则无共同解。均为合成试验。
+
+## Endpoint replay / 端点回放
+
+Pass `witness=True` to port_counts.infer for one calibration per feasible
+endpoint state. Use lower or upper, then calibrations. In the shared
+model a single record covers dark, full, then signals in order. The
+relaxation returns one record per signal, each with dark, full and
+that signal. gain is counts per unit fraction, dark and means are counts,
+errors are additive response fractions and xi is the common drift
+coefficient (null without drift). For each signal check
+
+    (mean − dark)/gain = a + u·state + drift[i] xi + error
+
+These are feasible examples evaluated internally with rational arithmetic.
+Output numbers are rounded for JSON. The bisection bound may extend
+beyond the witness by the reported gap and outward rounding. Neither
+endpoint identifies a unique calibration.
+
+Run `python benchmarks/spatial_choice.py` for
+[one extra reading](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226061914).
+Hold the two direct channels and one absolute temperature window fixed.
+Reuse the six-frame count risk and the scheduled drift coefficients,
+including the original fourth signal time when omitting the third.
+The extra cold-face calculation assumes repeatable illumination without
+temperature feedback. It is a second boundary condition on the same
+optical state.
+
+| Extra reading | Correct window covered | Width ≤1 nW | Wrong window feasible |
+|---|---:|---:|---:|
+| Other cold face | 24/24 | 0/24 | 8/24 |
+| Normalized sum | 24/24 | 6/24 | 0/24 |
+| Normalized sum with i | 24/24 | 24/24 | 0/24 |
+
+All eight compatible wrong windows occur for x cooling. None of their
+inferred intervals contains the original heat. For the correct window
+the quadrature combination gives widths at most 0.287 nW. This comparison
+uses ideal coherent receivers and stipulated calibration limits.
+
+打开 witness 可复算上下端点的增益、暗场、计数均值、响应误差及共同漂移。
+内部有理数可行点转为 JSON 后会舍入。直接双通道加温升窗口后，再加
+正交冷面读出、同相合束、相差 90° 合束，宽度达标数依次为 0、6、24，
+各 24 例。正交冷面仍允许八个误用另一端温升的案例，均漏掉原热量。
+合成试验假设光态可重复且无热反馈。
