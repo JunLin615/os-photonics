@@ -258,3 +258,52 @@ heterogeneous refined cube. Run mode_goal on the unsplit input separately.
 将 cubewave 文末的斜入射算例作为本文首例器件。逐子格使用载波极化系数、
 格心和实际格距。混格与全分的差分功率见上。异质格测试另核对复振幅实部和虚部。
 mode_goal 应使用未细分的输入单独求解。
+
+## Deep destructive interference / 深相消端口
+
+For the uniform reference define Z = √S A exp(−iφ) in √W. Under a uniform
+area average M = ⟨Z⟩ is the complex mode coefficient. The weighted online
+variance U = ⟨|Z−M|²⟩ is returned as unmatched_W. It includes all selected
+power orthogonal to the reference mode. With reference amplitude R in √W,
+
+    P± = (U + |M ± R|²)/2 .
+
+This avoids cancellation in both selected_W − mode_W and the difference
+between total input power and the interference term. Keep using beat_W for
+a weak difference between bright outputs. diagnostics reports absolute
+order changes delta_plus_W, delta_minus_W, delta_unmatched_W and signed
+port_closure_W (two outputs minus two inputs). The receiver status uses
+the original collection scale. Check these changes against the dark power
+itself before interpreting a null.
+
+Optional reference_phase_halfwidth_rad in [0,π] defaults to zero.
+phase_interval.plus_W and phase_interval.minus_W are [minimum, maximum]
+over that symmetric interval about reference_phase_rad, holding all other
+inputs fixed. For angular distance δ to cancellation, the coherent squared
+difference is (|M|−|R|)² + 4|M||R| sin²(δ/2). Clamp the range of δ to [0,π].
+This is deterministic phase sensitivity. It excludes field, distance,
+amplitude and instrument uncertainties and cannot certify a detection limit.
+These outputs apply to the direct cubereceiver solve.
+
+**Synthetic numerical check.** Start with the first example. Set distance_m
+to 0.1, size_m to [0.00002,0.00002], nodes to 4. Use reference_W = mode_W
+and reference_phase_rad = atan2(Im M, Re M) from an initial solve.
+At halfwidth 10⁻⁸ rad the minus port ranges from about 1.49×10⁻⁴⁰ to
+9.35×10⁻⁴⁰ W. Only the idealized equations have been tested at this scale.
+For a centered x dipole on a narrow square let p be half-width divided by
+distance, v = kd/2 and B = (1−v cot v)/2 − v²/6. Expanding the cube form,
+ray projection and square root of the solid angle Jacobian gives relative
+field variations (B−5/4)(x/D)² + (B−3/4)(y/D)². The independent leading
+variance ratio U/|M|² = 4p⁴[(B−5/4)²+(B−3/4)²]/45 is 1.889×10⁻¹⁷.
+The test also checks the phase-induced increase at 10⁻⁸ rad.
+
+均匀本振下，对检偏场去掉本振波前后计算复振幅的面积均值与加权方差。
+unmatched_W 表示与本振模式正交的检偏功率。两端口使用上式直接累加非负项，
+避免相消时大数相减。两个亮端口之间的微弱差值仍应读取 beat_W。
+检查 diagnostics 中两阶求积的端口功率变化和闭合差。整体状态没有保证暗端口
+达到相同的相对精度。
+
+reference_phase_halfwidth_rad 取 0 至 π，默认 0。phase_interval 下的 plus_W
+与 minus_W 给出仅改变本振相位时各自的最小和最大功率。示例为数值压力测试，
+只核对理想方程的小角度解析极限。该区间未包含场误差、光程误差、幅度标定或
+仪器噪声，不能作为实际探测限。
