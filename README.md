@@ -464,6 +464,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [radialsphere](docs/radialsphere.md) · Radially graded sphere / 径向渐变球
 - [mie](docs/mie.md) · single sphere / 单球多极散射
 - [cubereceiver](docs/cubereceiver.md) · Finite coherent receiver for full cubes / 完整立方格远区相干接收
+- [array_patch](docs/array_patch.md) · Finite patch and periodic absorption / 有限阵列与周期单元吸收
 - [cubewave](docs/cubewave.md) · Galerkin scattering by complete cubes / 完整立方格体积分散射
 - [voxel](docs/voxel.md) · 3D cubic dipoles / 三维立方偶极单元
 
