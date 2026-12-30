@@ -151,3 +151,11 @@ assert gain_intervals(**varied)["intervals"] == [["2", "2"]]*16
 for bad in ([.5], [0, 1], [-.1, .5]):
     with np.testing.assert_raises(ValueError):
         gain_intervals(**dict(varied, power_ratio=bad))
+
+# Only a nonlocal dark anchor can resolve the first denominator.
+far = dict(gain_case, anchors=[[0, 34, 0], [8, 66, 0], [17, 100, 0]],
+           anchor_gains=[[2, 2]]*3, power_ratio=[.5, .5, 0])
+assert gain_intervals(**far)["status"] == "unresolved"
+assert gain_intervals(**far, all_pairs=True)["intervals"] == [["2", "2"]]*16
+far["anchors"][1][1] += 1
+assert gain_intervals(**far, all_pairs=True)["status"] == "incompatible"
