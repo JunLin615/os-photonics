@@ -3118,3 +3118,38 @@ reference accuracy have no experimental verification here.
 极点与力均覆盖，判号 12、20 例，传递放宽后为 6、10 例。忽略传递
 时高档三掩模联合覆盖 0/24，力却仍全覆盖。所设标度和参考精度未经
 实验验证。
+
+### Pairing the four-channel cycle and polar force / 四通道与极角力交叉核对
+
+```sh
+python -I tests/slit_pair_force.py
+python benchmarks/slit_pair_force.py
+python benchmarks/slit_pair_force.py --export | python -I -m os_photonics.slit_pair_force
+```
+
+Pass raw `family` inputs for `slit_counter.cycle` and raw `direct`
+inputs for `slit_pole_ports.solve` including its drive monitor. Require
+the same sample, illumination, origin, phase and basis with `matched=True`.
+Supply a combined alpha and a separate model force error allowance
+`force_error_N`. First test the two incident ratio disks in a common
+phase convention. Disjoint disks are a measurement mismatch. Otherwise
+compare the family interval expanded by the allowance against the
+direct interval. Exclusion concerns only the joint hypothesis that
+the uniform model also predicts this force to the stated tolerance.
+Overlap remains unresolved. Requires the Node backend for the cycle.
+
+[Registered synthetic pairing](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227736439)
+exactly reproduced the installed cycle input and added a homogeneous
+control. At 532 nm and 142.08 nm radius, all four matched pairs covered
+the independent force in both intervals, with zero model force
+allowance. At high scale the direct intervals in 10⁻²² N were
+[−1.653,−1.154] for the graded sphere and [0.359,0.857] for the
+control. Both low-scale direct intervals contained zero. Reversing
+the monitored drive gave four mismatches before any force comparison.
+The original 1e−4 discrepancy family remains unexcluded.
+
+要求同一球、光照、原点、基底与相位，另给模型力误差限和总风险。先
+比较两路监测反向比盘，再比较力。排除仅涉及额外要求均匀模型准确预测
+同球力的联合假设。四组匹配合成都在两个区间内覆盖独立力，高档直接读出
+能判别渐变负力和均匀正力，低档均跨零。故意反向的四组在比较力前均被
+识别。区间相交未证明存在解，原 1e−4 族仍未排除。

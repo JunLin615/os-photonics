@@ -45,10 +45,9 @@ def independent():
                     print(R,n,g,L,delta<=out["amplitude"]+1e-12,delta,out["amplitude"])
 
 
-def monitored():
-    ratio = 1j*(1+.0003*np.exp(.61j))
+def monitored(paired=None,ratio=1j*(1+.0003*np.exp(.61j))):
     anchor = .87*np.exp(-.15j)
-    for args,radius,g,N,tag,name,x,force,ready,rng in cases(True,True,True,ratio):
+    for args,radius,g,N,tag,name,x,force,ready,rng in cases(True,True,True,ratio,paired):
         args["alpha"] = .05/48
         del args["annular_l1"],args["counter"]
         energy = 1+.45**2/5 if name=="even" else 1+abs(gradient(0))**2/3+.11**2/5
