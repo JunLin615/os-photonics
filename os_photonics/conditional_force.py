@@ -177,7 +177,7 @@ def _budget(q, lam):
 
 def require_uniform_slit(study):
     """Fail closed on any slope or slope uncertainty in this proof path."""
-    if any(value(study.get(key, 0)) != 0 for key in ("slit_slope", "slope_error", "slit_phase_rad")):
+    if any(value(study.get(key, 0)) != 0 for key in ("slit_slope", "slope_error", "slit_phase_rad", "phase_error_rad")):
         raise ValueError("expected uniform flat-phase slit weights")
 
 

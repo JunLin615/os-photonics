@@ -479,6 +479,8 @@ offset_deg, differential_offsets_deg in reading order, amplitude_change
 and common_amplitude_error. Use decimal strings or integers for all
 numeric inputs. The model assumes a uniform slit, quadrature ±i with a
 real common imbalance and zero phase bias.
+Both slit_phase_rad and phase_error_rad must be absent or zero here.
+候选回放只支持平相位狭缝，狭缝相位斜坡及其误差必须省略或为零。
 
 Let P_i be the prediction including the group gain and both angular
 offsets. The independent relative gain disk of radius d_i becomes
