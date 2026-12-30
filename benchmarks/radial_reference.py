@@ -7,15 +7,15 @@ from scipy.special import spherical_jn, spherical_yn
 
 
 def reference(wavelength_nm, radius_nm, gradient, counter=1j, order=12, tol=2e-12,
-              angles_deg=(0, 90, 180)):
+              angles_deg=(0, 90, 180), mean=1.5+.01j):
     """Fixed half-core model, vacuum, lab x, +z irradiance 1000 W/m²."""
     k = 2*pi/wavelength_nm
     x = k*radius_nm
     if not (0.5 <= x <= 3 and radius_nm > 0 and abs(gradient) <= .1
             and isinstance(order, int) and 1 <= order <= 16 and 1e-13 <= tol <= 1e-6
-            and np.isfinite(counter)):
+            and np.isfinite(counter) and 1 <= mean.real <= 2 and 0 <= mean.imag <= .2):
         raise ValueError("Outside reference study domain")
-    core = 1.5 + .01j - gradient*17/32
+    core = mean - gradient*17/32
     l = np.arange(1, order+1)
 
     # Use ordinary radius t=r/R. Match y and its weighted t derivative.

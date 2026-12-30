@@ -306,3 +306,35 @@ between exposures matters even with shared gain.
 均匀球被排除。若允许各次独立偏移，即使不改变训练增益也有相容反例。
 下界低于阈值本身不能证明相容。此检验仍依赖相干场、对称狭缝和精确
 相位切换，不代表实测结果。
+
+## Continuous training parameters / 连续训练参数
+
+Run `python benchmarks/radial_prediction.py` with NumPy and SciPy.
+This replays the [saved parameters](https://github.com/JunLin615/os-photonics/commit/31b847683ffb639b24bf88a382d75b27c07f7dfa)
+of a homogeneous sphere against the synthetic graded truth. To repeat
+the local search without changing that file use
+`python benchmarks/radial_prediction.py --fit`. It uses only 532 nm,
+two tangent approximations with centered differences, and SLSQP to
+minimize the maximum normalized residual. Solver versions may return
+different local candidates. The nonlinear replay checks the actual errors.
+
+[Protocol](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8221993653).
+Use the same slit channels and one offset as in the mirrored test,
+plus +i axial force. Six saved coordinates lie in [−1,1]. Multiply by
+(.02 nm, .0001, .0001, .001, .001, .1°) and add to (142.08 nm, 1.5,
+.01, 1, 0, 0°) for radius, real and imaginary index, real and imaginary
+gain, and offset. The two gain coordinates together lie in a unit disk.
+No wavelength dependence or new calibration on the held data.
+
+At 532 nm an index near 1.50001993+.01004836i and R=142.10 nm match
+all ten complex observations to 8.56e−5 and force to 1.13e−23 N.
+At 488 nm **eight of ten** amplitudes exceed .0001, with a maximum
+of .00028105. The force still passes at 7.24e−24 N versus a 3e−22 N
+limit. Read pairs S1,S2 for +i at 90°,45°,135°, then −i at 45°,135°.
+Both models agree with separate integration to 1.22e−11 in calibrated
+amplitude and 1.06e−30 N in force.
+
+半径与材料折射率允许连续偏差后，存在通过全部 532 nm 训练读数的
+均匀球。参数先固定并推送，488 nm 不再拟合。复振幅仅两项通过，
+力仍达标。此结论只排除该候选，尚不能排除其余相容候选或证明梯度
+唯一。无色散和跨波长共用增益及指向均为合成假设。
