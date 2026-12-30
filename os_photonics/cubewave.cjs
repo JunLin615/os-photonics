@@ -100,6 +100,7 @@ function integrateBlock(offset,t,nodes,q) {
     function volume(a,b,c,W) {
       const h=x+i*a,g=y+j*b,f=z+k*c;
       const v=radial(Math.sqrt(h*h+g*g+f*f),W,q?i*a*q[0]+j*b*q[1]+k*c*q[2]:0);
+      const re=v[0],im=v[1];
       if(q) {
         // Apply the Hessian to T(u) exp(-i q·u). The three diagonal
         // tent delta terms are accumulated separately on faces below.
@@ -109,15 +110,18 @@ function integrateBlock(offset,t,nodes,q) {
         for(let l=0;l<3;l++) for(let m=l;m<3;m++) {
           const real=(l===m?t*t*T:cross[l*3+m])-q[l]*q[m]*T;
           const imag=-q[l]*grad[m]-q[m]*grad[l];
-          G[l*3+m]=add(G[l*3+m],mul(v,[real,imag]));
+          const z=G[l*3+m];
+          z[0]+=re*real-im*imag;
+          z[1]+=re*imag+im*real;
         }
         return;
       }
       const diag=t*t*(1-a)*(1-b)*(1-c);
-      G[0]=add(G[0],scale(v,diag));
-      G[1]=add(G[1],scale(v,i*j*(1-c)));
-      G[2]=add(G[2],scale(v,i*k*(1-b)));
-      G[5]=add(G[5],scale(v,j*k*(1-a)));
+      const xy=i*j*(1-c),xz=i*k*(1-b),yz=j*k*(1-a);
+      G[0][0]+=re*diag; G[0][1]+=im*diag;
+      G[1][0]+=re*xy;   G[1][1]+=im*xy;
+      G[2][0]+=re*xz;   G[2][1]+=im*xz;
+      G[5][0]+=re*yz;   G[5][1]+=im*yz;
     }
     for (const [a,A] of nodes) for (const [b,B] of nodes) for (const [c,C] of nodes) {
       const W=A*B*C;
