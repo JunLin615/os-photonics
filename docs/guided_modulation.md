@@ -3455,3 +3455,45 @@ highest frequencies, 6/24. No 600 mW modulation was extrapolated.
 各过 24/24，零频反向射击导数过 6/6。冻结热稳态上的折射率变化，
 加 1% 相对余量仅过 6/24，均为 40 mW 最高两频。不推断有限幅
 调制或稳定性，600 mW 越温项保持未决。
+
+### Independent harmonic flux check / 小信号动态通量复核
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8229856983).
+Run `python -I examples/guided_flux_shoot.py` and
+`python -I tests/guided_flux_shoot.py` after installation.
+`guided_flux_shoot.flux_shoot` uses the same drive and thermal settings
+as `depth_harmonic`. Supply `steady_steps` and `steady_limit` to the
+rear shooting calculation. Supply `steps` for forward RK4 and
+`condition_limit`, `residual_limit` for its boundary solve.
+
+Start with the steady reflection and temperature found by rear shooting.
+Propagate the scalar Helmholtz field and its real optical quadrature
+variations toward the substrate. With normalized flux S = Im(E* E′)/b,
+the absorbed modulation up to x equals
+
+    δP [S(0) − S(x)] + P [δS(0) − δS(x)].
+
+Subtract iΩ times the accumulated thermal energy variation to get
+conducted watts. Use columns for the two front reflection variations,
+front temperature and imposed drive. Determine the first three amplitudes
+from the outgoing optical and thermal contact conditions at the rear.
+The equations use fractional-depth electric derivatives and kelvin.
+The condition number depends on this scaling. The residual is the
+largest absolute component in these units. Separate DC power and field
+defects check the return to the rear. Examine them under refinement.
+
+For the two drives and three nonzero frequencies above, 128 versus 256
+steps and 256 steps versus direct dissipation collocation each meet
+18/18 amplitude limits. Zero frequency and frozen controls also agree.
+Across all 32 shooting runs, condition numbers are 3.41–5.35,
+boundary residuals ≤7e−18, DC power defects ≤2.03e−10 W and field
+defects ≤2.54e−9. Only RK stages and endpoints are range checked.
+A well-conditioned forced solution at sampled real frequencies can
+coexist with growing free modes. No pole search, decay estimate or
+finite-amplitude stability test was made.
+
+反向射击取得稳态，再正向积分标量波动方程及扰动。用光通量差
+减去累计储热变化率求导热功率，联立背面出射与接触热阻条件。
+两功率三非零频，射击步数加倍及与直接耗散配点的比较各过 18/18。
+另核零频与冻结对照。条件数与单位有关，有限频点受迫解不能
+排除自由增长模态。温区仅核对积分阶段和端点，未外推 600 mW。
