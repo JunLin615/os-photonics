@@ -56,7 +56,16 @@ def solve(*, design, assessment, spectrometer, observation, alpha, common_geomet
     for i,(q,u,_) in states:
         selected = {key:(side[0][i],side[1][i]) for key,side in table.items()}
         optics = monitor._with_transfer(subtiles,cells,angles,selected,{})
-        components.append(optics._responses((q,u)))
+        low,high = optics._responses((q,u))
+        if model.missing:
+            # The same scalar mask acts on all colors. Mix the core
+            # with an arbitrary passive response before mask optimization.
+            limit = _number(optics._metadata["limit"])
+            watts = [row[0] for row in optics._film]
+            e = model.missing
+            low = [min(a,(1-e)*a-e*w*limit) for a,w in zip(low,watts)]
+            high = [max(b,(1-e)*b+e*w*(1-limit)) for b,w in zip(high,watts)]
+        components.append((low,high))
 
     rows = []
     for vertex in vertices:

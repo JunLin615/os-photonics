@@ -53,7 +53,7 @@ def oracle(n,m):
     return [.95*(v-.04) for v in values]
 
 
-def simulate(sign, rng=None):
+def simulate(sign, rng=None, line_fraction=0):
     rows,shares = [],[]
     for k,curve in enumerate(filters):
         t = c = 0.
@@ -62,6 +62,8 @@ def simulate(sign, rng=None):
             eff = curve[i]*(1-y)+curve[i+1]*y
             t += p*(eff if k<4 else eff*(1+q)/2)
             c += p*(1-eff if k<4 else eff*(1-q)/2)
+        t = (1-line_fraction)*t + line_fraction*630/532*.1
+        c = (1-line_fraction)*c + line_fraction*630/532*.2
         row = dict(id=str(k),split="fit",T=round(t*1e6),C=round(c*1e6),gain_ratio=[1,1],
                    efficiency_T=[[v,v] for v in curve])
         if k<4:
