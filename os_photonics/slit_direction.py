@@ -190,6 +190,7 @@ def interval(*, study, counter, irradiance_W_m2, common_phase_deg=0, common_ampl
     conditional = hull(-neg,hi)
     return dict(status="bounded",source=study["source"],center_N=c,remainder=expenses,
                 projection=projection,
+                projection_plane=[b-abs(v),p.real,q.real,q.imag],
                 phase_cost=cost_phase,amplitude_slope_N=h,prior_N=hull(c-span,c+span),
                 conditional_N=conditional,multipliers_N=[n,m],
                 sign="positive" if conditional[0]>0 else "negative" if conditional[1]<0 else "unresolved")
