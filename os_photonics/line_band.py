@@ -25,12 +25,14 @@ def _moments(coeff, mean, second, error):
 
 def averages(*, radius_nm, wavelength_nm, core, edge, irradiance_W_m2, core_per_nm,
              edge_per_nm, offset_rad, slopes_rad_nm, half_nm, centroid_half_nm,
-             disk_nm, count=16, bits=224, order=10, steps=20, degree=64, rms_nm=None, polynomial=False):
+             disk_nm, count=16, bits=224, order=10, steps=20, degree=64, rms_nm=None, polynomial=False, quadrature=False):
     """Return support and centroid bounds in N, one per phase slope.
 
     Counter amplitude i exp(i(offset+slope*(wavelength-center))) at origin.
     All spectral weights are nonnegative and sum to one. Single-thread FLINT.
     """
+    if type(quadrature) is not bool or (quadrature and not polynomial):
+        raise ValueError("quadrature requires polynomial output")
     if type(polynomial) is not bool or not slopes_rad_nm or not all(type(v) is int and lo <= v <= hi for v, lo, hi in
                                    ((count, 2, 32), (order, 1, 16), (steps, 8, 128),
                                     (degree, 8, 128), (bits, 96, 512))):
@@ -92,6 +94,12 @@ def averages(*, radius_nm, wavelength_nm, core, edge, irradiance_W_m2, core_per_
             if polynomial:
                 result.update(coefficients_N=[scale*c for c in coeff],
                               remainder_N=scale*(residual+tail))
+            if quadrature:
+                # Offset + pi/2 uses the same analytic and partial-wave tails.
+                shifted = [-a*(offset+slope*x).sin() for a, x in zip(area, nodes)]
+                result["quadrature_N"] = [
+                    scale*sum(v*(j*t).cos() for v, t in zip(shifted, angles))
+                    *(1 if j == 0 else 2)/count for j in range(count)]
             return result
 
         return [evaluate(_real(s)) for s in slopes_rad_nm]
