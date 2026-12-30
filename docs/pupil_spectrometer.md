@@ -363,3 +363,38 @@ T/C 预测。若上界为一，则带内归一化未决。仅限带外完全不�
 权重缩放。真实标定相关性可能让独立区间模型偏宽。两组泊松抽样均
 覆盖留出和独立功率积分，单独一个设置都不能限制全部带外功率。12 个
 波段端点经独立线性规划复核。1% 案例仍无法判号。
+
+## Transfer by guard band / 按监测波段传播
+
+In pupil_guard.solve optionally pass
+`bands_nm={"blue":[479,481],"red":[689,691]}, band_panels=8`.
+Each outside band needs an absolute vacuum wavelength interval.
+These disjoint supports and the core must cover all incident power.
+The same constant, lossless stack must apply throughout. The intervals
+are calibration inputs. Counts alone cannot establish them.
+
+For each angle cell, bound transmission over the subintervals at
+both s and p with the Taylor matrix method at zero detuning and
+a variable center. The extremes bound arbitrary polarization and
+spectral weighting. Keep the exact rational fit_vertices (band
+fractions encoded as strings). For any fixed mask the transmitted
+power is affine in these weights at fixed core spectrum and affine
+in core weights at fixed band powers. Check every pair of fit vertices.
+Combine the envelopes before optimizing one shared mask. This adds
+a factor equal to the number of guard vertices to the mask solve.
+
+Run `python benchmarks/pupil_guards.py --bands` for the
+[synthetic comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224080314).
+A nominal-ray scan informed band selection. The same negative core
+and 2% outside power yield opposite signs. With only a total upper
+bound both are unresolved. With band support, independent angular
+quadrature gives −7.287 mW at 480 nm in [−9.072,−5.206] and
++10.483 mW at 690 nm in [+7.484,+13.020]. Guard holdouts pass.
+Adding 100000 held counts rejects without changing either prediction.
+
+可选 bands_nm 指定各带外区间的绝对真空波长范围，应互斥、覆盖全部
+带外功率，并适用同一无损常折射率膜系。这些范围需另行标定。对每格
+按 s、p 的全区间极值覆盖任意偏振。固定遮挡时对带权重和带内权重
+分别仿射，故遍历两组拟合顶点的组合后再优化同一遮挡。中心光线扫描
+用于选带。合成带外占比均为 2%，仅知上限时均未决，增加波段范围后
+蓝、红分别判负和正。独立积分、监测留出和人为增加十万的负控均通过。

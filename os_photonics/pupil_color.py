@@ -13,6 +13,13 @@ from .sector_pupil import _number
 def solve(*, design, assessment, spectrometer, observation, alpha, common_geometry,
           center_nm=None, scale_range=(1,1), subtiles=(1,1), segments=1):
     """Propagate fit-only source masses to a pilot-constrained signed power residual."""
+    return _solve(design=design,assessment=assessment,spectrometer=spectrometer,
+                  observation=observation,alpha=alpha,common_geometry=common_geometry,
+                  center_nm=center_nm,scale_range=scale_range,subtiles=subtiles,segments=segments)
+
+
+def _solve(*, design, assessment, spectrometer, observation, alpha, common_geometry,
+           center_nm=None, scale_range=(1,1), subtiles=(1,1), segments=1, guard_transfer=None):
     if common_geometry is not True:
         return dict(status="unresolved", reason="unconfirmed common pupil and reference axes")
     if "alpha" in observation or "alpha" in spectrometer or not 2e-12 <= _number(alpha) < 1:
@@ -57,7 +64,7 @@ def solve(*, design, assessment, spectrometer, observation, alpha, common_geomet
         selected = {key:(side[0][i],side[1][i]) for key,side in table.items()}
         optics = monitor._with_transfer(subtiles,cells,angles,selected,{})
         low,high = optics._responses((q,u))
-        if model.missing:
+        if model.missing and guard_transfer is None:
             # The same scalar mask acts on all colors. Mix the core
             # with an arbitrary passive response before mask optimization.
             limit = _number(optics._metadata["limit"])
@@ -67,13 +74,19 @@ def solve(*, design, assessment, spectrometer, observation, alpha, common_geomet
             high = [max(b,(1-e)*b+e*w*(1-limit)) for b,w in zip(high,watts)]
         components.append((low,high))
 
+    if guard_transfer is not None:
+        mixes = guard_transfer(optics,angles,scale_range)
     rows = []
     for vertex in vertices:
         # Every fixed mask gives a linear functional on the same mass
         # polytope. Sum colors before optimizing the stop.
         envelopes = [[sum(w*t for w,t in zip(vertex,values))
                       for values in zip(*(pair[j] for pair in components))] for j in (0,1)]
-        estimates = [optics._estimate(envelopes,*args)["residual_W"] for args in feasible]
+        # Fixed-stop powers are affine in the guard weights at any
+        # core vertex. Optimize the same mask once per vertex pair.
+        cases = [envelopes] if guard_transfer is None else mixes(envelopes)
+        estimates = [optics._estimate(case,*args)["residual_W"]
+                     for case in cases for args in feasible]
         rows.append([min(a for a,b in estimates),max(b for a,b in estimates)])
     lo,hi = min(a for a,b in rows),max(b for a,b in rows)
     decision = "below" if hi < 0 else "above" if lo > 0 else "unresolved"
