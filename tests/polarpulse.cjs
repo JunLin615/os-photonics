@@ -118,3 +118,24 @@ const knot=pmd({...mixed,layers:[biased,{...principal,principal_n:[1,spec,1]}]})
 check(knot.status==='material_knot'&&knot.sources[6]==='synthetic')
 
 }
+
+{
+  const oriented={"thickness_nm":200,"oriented_lorentz":{"source":"synthetic two directions","epsilon_inf":2.25,"valid_nm":[500,620],"terms":[{"axis":[1,1,0],"term":[0.08,550,0.1]},{"axis":[1,-1,0],"term":[0.02,550,0.1]}]}}
+  const law=oriented.oriented_lorentz
+  const independent={thickness_nm:200,principal_axes:[[Math.SQRT1_2,Math.SQRT1_2,0],
+    [-Math.SQRT1_2,Math.SQRT1_2,0],[0,0,1]],
+    principal_n:[...law.terms.map(t=>({source:"synthetic principal",model:"lorentz",
+      valid_nm:law.valid_nm,epsilon_inf:law.epsilon_inf,terms:[t.term]})),1.5]}
+  const setup={solver:"oblique",side:"T",wavelength_nm:600,substrate_n:1,layers:[oriented]}
+  const limits=pmd(setup)
+  const principal=pmd({...setup,layers:[independent]})
+  check(limits.index_keys[0]==="susceptibility[0]" && limits.sources[2]===law.source)
+  for(const sign of [-1,1]){
+    const i=sign===1?1:0
+    near(limits.delay_extrema_fs[i],principal.delay_extrema_fs[i],1e-8)
+    const trace=solve({...base,solver:"oblique",stack:{substrate_n:1,layers:[oriented]},
+      domega_rad_fs:.0002,amplitudes:base.amplitudes.map(([[a]])=>[[a,0],[sign*a,0]])})
+    for(const gd of trace.transmitted.centroid_fs)near(gd,limits.delay_extrema_fs[i],.0002)
+    check(trace.warnings.length===0)
+  }
+}
