@@ -38,23 +38,7 @@ function epsilon(n) {
   return times(z,z);
 }
 
-// A passive reciprocal susceptibility sum. The real and imaginary
-// parts need not have a common principal frame.
-function resonances(spec,w) {
-  const {source,valid_nm:range,epsilon_inf:bg,terms}=spec
-  if(!(typeof source==='string'&&source.trim()&&positive(bg)&&
-       Array.isArray(range)&&range.length===2&&range.every(positive)&&
-       range[0]<range[1]&&range[0]<=w&&w<=range[1]&&
-       Array.isArray(terms)&&terms.length&&terms.length<=32))
-    throw Error('Expected sourced oriented resonances within valid_nm')
-  return terms.map(({axis,term})=>{
-    if(!(Array.isArray(axis)&&axis.length===3&&axis.every(Number.isFinite)&&positive(Math.hypot(...axis))))
-      throw Error('Expected a real oscillator axis')
-    const chi=require('./materials.cjs').lorentzTerm(term,w)
-    if(!chi.every(Number.isFinite)||!positive(chi[1]))throw Error('Unresolved resonance')
-    return {a:axis.map(v=>v/Math.hypot(...axis)),chi}
-  })
-}
+const {resonances}=require('./materials.cjs')
 
 function tensor({oriented_lorentz:L,axis,n_o,n_e,principal_axes:A,principal_n:N,bias_axis:b,n_plus,n_minus,n_parallel},w) {
   const index=require('./materials.cjs').indexAt

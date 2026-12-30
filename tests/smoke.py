@@ -3297,3 +3297,15 @@ assert cone([[50,3],[20,3]])["heat_W"]==spread["heat_W"]
 backward = cone([[-35,1]])
 assert backward["heat_W"][1]>8e-6
 print("Crystal incidence",polar["heat_W"],spread["heat_W"],backward["heat_W"])
+
+cubes = dict(task="cubewave",wavelength_nm=532,pitch_nm=40,cells=[
+    dict(ijk=[0,0,0],oriented_lorentz=crystal["stack"]["layers"][0]["oriented_lorentz"]),
+    dict(ijk=[1,-1,0],n=[1.65,.01])])
+for selection,expected in (([],136.398090975),([[0,0,0]],140.732334519),
+                           ([[0,0,0],[1,-1,0]],142.096169387)):
+    result = solve(dict(cubes,refine_ijk=selection))["result"]
+    assert result["status"]=="computed" and abs(result["balance_error_nm2"])<1e-9
+    cell = result["moments"][0]
+    assert abs(sum(cell["oscillator_nm2"])-cell["absorption_nm2"])<1e-10
+    assert abs(result["absorption_nm2"]-expected)<1e-6
+    print("3D oriented loss",selection,result["absorption_nm2"],cell["oscillator_nm2"])

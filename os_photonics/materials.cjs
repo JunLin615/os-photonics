@@ -129,3 +129,22 @@ module.exports.label = function label({material_id,material}) {
     throw new RangeError('Conflicting material_id and material labels')
   return material_id===undefined ? material : material_id
 }
+
+// A passive reciprocal susceptibility sum. The real and imaginary
+// parts need not have a common principal frame.
+module.exports.resonances = function resonances(spec,w) {
+  const positive=x=>Number.isFinite(x)&&x>0
+  const {source,valid_nm:range,epsilon_inf:bg,terms}=spec
+  if(!(typeof source==='string'&&source.trim()&&positive(bg)&&
+       Array.isArray(range)&&range.length===2&&range.every(positive)&&
+       range[0]<range[1]&&range[0]<=w&&w<=range[1]&&
+       Array.isArray(terms)&&terms.length&&terms.length<=32))
+    throw Error('Expected sourced oriented resonances within valid_nm')
+  return terms.map(({axis,term})=>{
+    if(!(Array.isArray(axis)&&axis.length===3&&axis.every(Number.isFinite)&&positive(Math.hypot(...axis))))
+      throw Error('Expected a real oscillator axis')
+    const chi=lorentzTerm(term,w)
+    if(!chi.every(Number.isFinite)||!positive(chi[1]))throw Error('Unresolved resonance')
+    return {a:axis.map(v=>v/Math.hypot(...axis)),chi}
+  })
+};
