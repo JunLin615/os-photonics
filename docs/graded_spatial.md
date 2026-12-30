@@ -453,3 +453,33 @@ each nonzero allowed power to the independent vector shell at 5% relative
 error with a 0.5% reference refinement gate. The worst third-mode error
 is 21.56% despite passing aggregate budgets. Linear prediction omits both
 higher powers altogether.
+
+### Phase-sensitive flux budget / 保留相位的通量误差
+
+`os_photonics.flux_budget.decompose` takes a common signed mode grid
+as in `cylindrical_recoil.amplitudes` and an ordered states mapping.
+Each value contains a pair of extinction powers (forward, reverse) in W
+and a complex tangent field in nm. Keep phase, axes, irradiance and
+counter beam fixed. For increments g along the path from base F₀,
+the outgoing power density difference contains 2 Re(F₀*·g), |g|² and
+2 Re(g*·h) for each distinct pair. Apply −μ/c for axial recoil and
+−m/ω for torque, then add linear extinction separately. Only powers
+outside the incident spin order count towards other_W.
+
+Run `python benchmarks/flux_budget.py`. The independent ODE solution
+uses m=1 with the phase of the cylindrical azimuth origin. Replace it
+by the sampled interior with independently integrated cell fills,
+then change fills and finally substitute solved moments. The last
+increment includes all effects of solving on this grid. Direct terms
+depend on this path and cross terms are listed separately.
+
+每档比较 12 与 20 节点，按原轴力、力矩、净功率及旁模门槛复核。
+增量依次为连续内场离散取样、体积权重变化、求解场替换。消光项
+与复场干涉可抵消，单项大小不能当作可独立修正的误差。
+
+Both raw and corrected controls passed 0/18 jointly. For corrected
+torque the largest absolute term was field extinction in 13 rows,
+field interference in three and sampling interference in two. The
+absolute sum of all terms exceeded the magnitude of their signed sum
+by a factor of about 9 to 960. 原始和修正均为 0/18 联合通过，修正力矩
+各项绝对值之和有约 89.0% 至 99.90% 被抵消。
