@@ -142,3 +142,35 @@ equivalent here because this model is reciprocal.
 ```json
 {"wavelength_nm":550,"projection":[-1,0,0],"epsilon":[0,-0.3],"sigma":[0.0001,0.0001],"split":"fit","field_axis":[0,1,0]}
 ```
+
+### Power observations on a plate / 直接使用检偏功率
+
+```sh
+python -m os_photonics.crystal_analyzer < examples/crystal_analyzer.json
+```
+
+Use `os_photonics.crystal_analyzer.compare(case)` to challenge a specified
+oblique stack using measured or synthetic **reflected watts**, without
+first inferring tensor components. The input unit Jones vector is [p,s].
+In the reflected arm p has positive tangential x, s is +y. A linear
+analyzer rotates from p toward s at analyzer_deg plus one common unknown
+offset within offset_deg. parallel and leak are power transmissions.
+Use dark-corrected range_W and unsaturated, synchronized exposures.
+All angle values are degrees. incident_W is total power in the input
+mode. Source power and input state are assumed known per reading.
+
+Convert the tangential reflection matrix to unit-power amplitudes
+with diag(1/cos θ,1) on the left and its inverse on the right.
+Each detected power is a constant plus a sinusoid of twice the
+analyzer angle. Intersect all calibration arcs, then find the range on
+each holdout using endpoints and stationary angles. Test all holdouts
+with one offset. The status compatible means at least one modeled
+offset fits, not that this stack is unique. Comparisons near tangency
+are subject to floating point error. No angular spread, unknown
+retardance, depolarization or spectral blur is included.
+
+合成输入为 580 nm、1 mW、法向 p 入射。检偏器零点误差 ±2°，
+平行及正交功率透过率 0.90 和 0.01。0° 和 90° 的校准读数不能
+区分两种轴镜像。45° 留出预测分别约 15.159–15.347 µW 与
+2.963–3.151 µW。仅前者与给定读数相容。即使两次留出功率
+分别与校准区间有交集，也可能需要互斥的偏移角。

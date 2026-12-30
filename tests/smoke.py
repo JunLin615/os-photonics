@@ -3447,3 +3447,27 @@ r_mirror = solve(dict(task="oblique",wavelength_nm=580,substrate_n=1,
 assert abs(complex(*r_mirror[0][1])+complex(*fit_plate["r"][0][1]))<1e-11
 assert abs(complex(*r_mirror[0][1]))>.05
 print("Opposite tensor sign",signed["strengths"],swapped["strengths"],r_mirror[0][1])
+
+from os_photonics.crystal_analyzer import compare as reflected_readings
+trial_path = CasePath(__file__).resolve().parents[1]/"examples"/"crystal_analyzer.json"
+trial = json.loads(trial_path.read_text())
+reference = json.loads(subprocess.check_output([sys.executable,"-m","os_photonics.crystal_analyzer"],
+                                               input=json.dumps(trial),text=True))
+assert reference["status"]=="compatible"
+assert abs(reference["holdout"][0]["range_W"][0]*1e6-15.15902)<.0001
+other = json.loads(json.dumps(trial))
+for term in other["stack"]["layers"][0]["oriented_lorentz"]["terms"]:
+    term["axis"][0] *= -1
+reverse = reflected_readings(other)
+assert reverse["status"]=="holdout_mismatch"
+assert reverse["holdout"][0]["range_W"][1]<3.151e-6
+# Opposite offsets each fit one observation but cannot both apply.
+conflict = json.loads(json.dumps(trial))
+conflict["readings"][-1]["range_W"]=[15.16e-6,15.18e-6]
+conflict["readings"].append(dict(conflict["readings"][-1],range_W=[15.32e-6,15.34e-6]))
+for j in [2,3]:
+    subset = conflict["readings"][:2]+[conflict["readings"][j]]
+    assert reflected_readings(dict(conflict,readings=subset))["status"]=="compatible"
+joint = reflected_readings(conflict)
+assert joint["status"]=="holdout_mismatch" and joint["calibration_deg"]==reference["calibration_deg"]
+print("Calibrated reflection",reference,reverse["holdout"])
