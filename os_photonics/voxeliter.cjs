@@ -233,7 +233,7 @@ function operator(sites,kd,diameter,linear) {
 
 // Unit cubes in pitch coordinates. Slice perpendicular to z and integrate
 // the exact area of the disk/rectangle overlap in each slice.
-function sphereCells({diameter_cells:d,radius_nm,n,center_nm=[0,0,0],order=12}) {
+function sphereCells({diameter_cells:d,radius_nm,n,center_nm=[0,0,0],order=12,match_sixth=false}) {
   check(Number.isInteger(d)&&d>=2&&d<=11&&vector(center_nm)&&
     Number.isFinite(radius_nm)&&radius_nm>0&&Number.isInteger(order)&&order>=2&&order<=48,
     'Expected sphere radius, center, 2 to 11 cells across and order 2 to 48')
@@ -314,13 +314,15 @@ function sphereCells({diameter_cells:d,radius_nm,n,center_nm=[0,0,0],order=12}) 
     c.point=c.centroid.map(x=>offset+f*x)
     check(f*r<R&&c.point.every((v,i)=>Math.abs(v-c.ijk[i])<.5),'Unresolved sphere quadrature')
   }
+  check(typeof match_sixth==='boolean'&&(!match_sixth||d>=6),'Sixth moments require at least six cells across')
+  const sixth=match_sixth?require('./sphereRule.cjs')(cells,R,mass):null
   const moment_nm2=cells.reduce((s,c)=>s+c.fill*c.point.reduce(
     (v,t)=>v+(t-offset)**2,0),0)*pitch_nm**2/mass
   const actual=cells.reduce((s,c)=>s+c.fill,0)*pitch_nm**3
   const exact=4*pi*radius_nm**3/3
   check(Number.isFinite(actual)&&actual>0&&Number.isFinite(moment_nm2),'Unresolved sphere volume')
   const origin_nm=center_nm.map(v=>v-offset*pitch_nm)
-  return {cells,pitch_nm,origin_nm,geometry:{diameter_cells:d,order,pitch_nm,center_nm,
+  return {cells,pitch_nm,origin_nm,geometry:{...(sixth?{sixth}:{}),diameter_cells:d,order,pitch_nm,center_nm,
     mean_square_radius_nm2:moment_nm2,occupied_nm3:actual,volume_error_nm3:actual-exact}}
 }
 

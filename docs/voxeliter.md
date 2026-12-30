@@ -369,3 +369,37 @@ independent comparisons of the output quantities.
 
 线性修正使用实对称低秩更新，保持辐射与材料耗散核。六格例子里吸收和
 消光差更准，散射一阶矩反而偏离，导致合力误差增大。此选项只作对照。
+
+
+### Sixth-degree spherical cubature / 球内六次多项式积分
+
+For six or more cells across, optionally set sphere.match_sixth=true.
+This changes only optical site locations. Retain every material volume
+and centroid. Recompute all interactions at the new sites. Do not
+transfer material coordinates from center_nm. The default remains the
+second-moment rule. The earlier midpoint cap applies before adjustment.
+The final points must stay inside their own cubes and the sphere.
+
+In units of sphere radius, write s=x²+y²+z², h=x⁴+y⁴+z⁴. Match
+weighted averages of s, s², h, s³, x⁶+y⁶+z⁶ and s h to
+3/5, 3/7, 9/35, 1/3, 1/7 and 1/5. Cubic symmetry supplies the other
+moments. Use normalized fills w and locally damp near the boundary
+with d=min(1,R_cells (1−s)), R_cells the radius in pitches. For the
+six-by-three gradient G at each site solve
+(Σ w d G Gᵀ) b = target − current, then move each site by d Gᵀb.
+Reject singular or unresolved adjustments. Inspect sphere.sixth for
+the normalized residuals, iteration count and largest additional
+displacement in grid pitches. The rule is independent of optical data.
+
+Run `python examples/sphere_momentum.py`. With six cells and both
+optional corrections, at radius 150 nm the sampled analytic field gives
+signed extinction difference −35700.57 vs −35380.73 nm². The computed
+force is −8.1410 vs −7.9965 times 10⁻²⁰ N. At 142 nm the computed force
+is −2.33×10⁻²³ N while the multipole result is +8.04×10⁻²² N.
+Retain this sign failure when assessing reliability near a crossing.
+The moment conditions constrain polynomial integration, not solutions
+of the singular field equation. Check both interaction and spatial
+convergence independently.
+
+仅调整光学积分点，单元内材料体积及其质心保持不变。六次矩残差
+不能作为电磁场或合力误差上界。142 nm 的反号例子仍未消除。
