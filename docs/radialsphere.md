@@ -48,3 +48,29 @@ certificate or measured index model.
 相位零点，功率截面以正向光强为基准。径向步数和多极截断需分别
 加密。外部函数和力的合成共用球多极算法，能量闭合不能证明径向场
 精度。极小吸收可能被浮点相消掩盖。
+
+## Local dissipation / 各层吸收
+
+Use layer_absorption_nm2 and layer_absorbed_W in input order for
+shell-integrated material loss. Their sum is independent of the
+subtraction in standing.absorption_nm2. Compare the signed difference
+volume_minus_optical_nm2 while refining. Both calculations share the
+same radial field. Neither reports peak density or temperature.
+
+In each mode differentiate the scaled inward flux
+−(r/R)^(2l+1) Im(conj(u)v) with respect to log radius. For magnetic
+modes the derivative is (r/R)^(2l+1) Im(ε) (kr)² |u|². Electric modes
+replace (kr)² |u|² by |v|²+l(l+1)|u/ε|². Integrate these positive
+densities with the four stage weights and add the leading regular
+core integral below the starting radius. Multiply by kR divided by
+the squared magnitude of the exterior matching determinant, then use
+the respective two-beam parity weights and 2π(2l+1)/k².
+
+At 64 steps the example returns 1177.565 and 11409.118 nm².
+At 1000 W/m² forward these correspond to about 1.178 and 11.409 pW.
+The total discrepancy is under 0.000008 nm² for this input.
+For weak loss prefer the positive integral and check its refinement.
+
+逐层体积分使用同一径向场的局域耗散密度，按输入次序返回吸收截面和
+瓦数。另报与外部功率差法的有符号偏差。两种算法共享径向场，差值
+不含全部误差。未假定材料将吸收全部转热，也没有求局域峰值或温升。
