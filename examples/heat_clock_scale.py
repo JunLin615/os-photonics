@@ -9,9 +9,9 @@ D = np.arange(12)*.0002*TIME
 H = np.array(HISTORY["Q"])*[TIME, TIME, 1.]
 
 
-def direct(table, factor):
+def direct(table, factor, pulses=H):
     rates = table["rates"]*factor
-    pulse = sum(level*np.exp(-a*rates)*(-np.expm1(-(b-a)*rates)) for a, b, level in H)
+    pulse = sum(level*np.exp(-a*rates)*(-np.expm1(-(b-a)*rates)) for a, b, level in pulses)
     data = table["rows"]*np.exp(-D[:, None]*rates)*pulse
     values, tails = [], []
     for t, w in G:
@@ -20,7 +20,7 @@ def direct(table, factor):
         z = np.pi**2*t*factor/TIME
         n = table["order"]
         tails.append(56/np.pi**2*np.exp(-z*n*n)/(-np.expm1(-z*(2*n+1)))
-                     *H[:, 2].sum()*table["source_scale"])
+                     *pulses[:, 2].sum()*table["source_scale"])
     return np.array(values), np.array(tails)[:, None]
 
 
