@@ -220,3 +220,20 @@ jointly tested only after the predictions.
 约 15.0285–15.4792 µW。输出两个端点各自对应的 gains 和
 offsets_deg，复算时保持配对。若偏移固定为零、前两次读数
 为 12–12.1 和 4–4.05 µW，各自存在可行增益，却没有共同增益。
+
+### Two outputs of a lossless polarizing splitter
+
+Each reading can select `port` equal to `transmitted` (default) or
+`complement`. For simultaneous measurements repeat the same illumination,
+retarder and command in both rows. If the first arm has intensity fractions
+(parallel, leak), the second has (1−parallel, 1−leak) in the **same** axes.
+A 90° change of command instead interchanges parallel and leak. Only for
+parallel + leak = 1 do the two operations agree. Both arms must be calibrated
+to a common power scale before using shared_gain. Unknown port losses,
+missed beams or independent drifts invalidate this closure.
+
+For 1 mW equally divided between p and s at the air/glass (n=1.5) Brewster
+angle, only s returns, with 25/338 mW total. A 90° analyzer with (0.90,0.01)
+routes 90% and 10% to the two outputs. With zero angular error, first-arm
+readings from 0.99 to 1.008 times the nominal returned power imply a gain
+of 1.10–1.12 and a second-arm interval of 0.110–0.112 times that power.
