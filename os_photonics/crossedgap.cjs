@@ -99,6 +99,8 @@ module.exports=function crossedgap({source,device,gap_nm:d,gap_n:g=1,atol,incide
     check(refine===undefined || (refine===2 && H===1 && (!restricted || select.metric==='pair_power')),
       'Compare H=1 to H=2. Tilted or multiple-order refinement requires pair_power')
     info.selection=choose(select,closed,full,filtered,w,H)
+    if (select.domain!==undefined)
+      info.selection.domain=domainReport(select.domain,device,g,info.selection.analyzer)
     if (refine!==undefined) {
       const profile={...complete,harmonics:refine}
       const high=restricted?pairColumns(source,profile,full,info.selection.pair.input_indices):
@@ -132,7 +134,7 @@ module.exports=function crossedgap({source,device,gap_nm:d,gap_n:g=1,atol,incide
 function choose(spec,closed,full,filtered,w,H) {
   const pairMode=spec?.metric==='pair_power'
   check(spec && typeof spec==='object' && !Array.isArray(spec) &&
-    Object.keys(spec).every(k=>['metric','tolerance','max_trials','outputs','compare_harmonics'].includes(k) || (pairMode && ['pair','drift','analyzer'].includes(k))),
+    Object.keys(spec).every(k=>['metric','tolerance','max_trials','outputs','compare_harmonics'].includes(k) || (pairMode && ['pair','drift','analyzer','domain'].includes(k))),
     'Unknown selection parameter')
   const {metric='amplitude',tolerance,max_trials=4,outputs}=spec??{}
   check(['amplitude','power','pair_power'].includes(metric) && positive(tolerance) &&
@@ -652,4 +654,89 @@ function scan(gate,orders,px,py) {
     beats.push({i,j,cycles,factor})
   }
   return {duration_s:T,velocity_nm_s:v,travel_nm,beats}
+}
+
+// The rectangle in wavelength and incident tangential momentum maps
+// to a parallelogram in each order's transverse momentum plane.
+function domainReport(spec,device,gap,receiver) {
+  const {wavelength_nm:band,angle_deg:angles}=spec??{}
+  const {wavelength_nm:w,angle_deg:angle=0,azimuth_deg:phi=0,period_nm:px,period_y_nm:py=px,
+    incident_n:ni=1,substrate_n:ns=1,harmonics:H=1}=device
+  const interval=(v,x)=>Array.isArray(v) && v.length===2 && v.every(Number.isFinite) && v[0]<=x && x<=v[1]
+  check(receiver?.orders && Object.keys(spec??{}).every(k=>['wavelength_nm','angle_deg'].includes(k)) &&
+    interval(band,w) && band[0]>0 && interval(angles,angle) && angles.every(t=>Math.abs(t)<90),
+    'Use an aperture and positive band and angle intervals containing the solved point')
+  const u=angles.map(t=>ni*Math.sin(t*pi/180)),az=(phi%360)*pi/180
+  const c=Math.cos(az),s=Math.sin(az),umax=Math.max(...u.map(Math.abs))
+  const reach=Math.max(ni,ns,gap)
+  const extent=(period,d)=>Math.max(H,Math.ceil((reach+umax*Math.abs(d))*period/band[0]))
+  const mx=extent(px,c),my=extent(py,s)
+  check((2*mx+1)*(2*my+1)<=625,'Reduce the spectral span or period for order coverage')
+  const orders=[],issues=[]
+  for (let m=-mx;m<=mx;m++) for (let n=-my;n<=my;n++) {
+    const gx=m/px,gy=n/py
+    const point=(t,l)=>({t,l,x:c*t+gx*l,y:s*t+gy*l})
+    const corners=[point(u[0],band[0]),point(u[1],band[0]),point(u[1],band[1]),point(u[0],band[1])]
+    const edges=[]
+    const radial=corners.slice()
+    for (let i=0;i<4;i++) {
+      const a=corners[i],b=corners[(i+1)%4]
+      const dx=b.x-a.x,dy=b.y-a.y,L=Math.hypot(dx,dy)
+      if (!L) continue
+      const ex=dx/L,ey=dy/L,x0=a.x*ex+a.y*ey,h=a.x*ey-a.y*ex
+      const at=x=>{
+        const f=Math.max(0,Math.min(1,(x-x0)/L))
+        return point(a.t+f*(b.t-a.t),a.l+f*(b.l-a.l))
+      }
+      // With strictly positive wavelength the origin cannot be
+      // interior unless the parallelogram collapses to a line.
+      radial.push(at(0))
+      edges.push({ex,ey,h,at})
+    }
+    const rr=radial.map(p=>p.x*p.x+p.y*p.y)
+    const min=Math.min(...rr),max=Math.max(...rr)
+    check(Number.isFinite(max),'Unresolved domain momentum')
+    const retained=Math.abs(m)<=H && Math.abs(n)<=H
+    const order={m,n,retained}
+    for (const [side,N] of [['front',ni],['gap',gap],['rear',ns]]) {
+      const eps=1e-11*Math.max(1,N*N)
+      const state=max<N*N-eps?'open':min>N*N+eps?'closed':'cutoff_or_near'
+      order[side]=state
+      if (state==='cutoff_or_near' || !retained && state==='open')
+        issues.push({m,n,side,reason:retained?'cutoff_or_near':'outside_basis'})
+    }
+    if (!retained && order.front==='closed' && order.rear==='closed' && order.gap==='closed') continue
+    // On an entirely propagating patch the cone dot product is
+    // concave. Its minimum is at a corner. Its maximum lies on the
+    // axis itself or on an edge, including an edge interior.
+    if (order[receiver.side]==='open') {
+      const N=receiver.index,[ax,ay,az]=receiver.axis
+      const candidates=corners.slice()
+      for (const {ex,ey,h,at} of edges) {
+        const slope=ex*ax+ey*ay
+        candidates.push(at(Math.sqrt(Math.max(0,N*N-h*h))*slope/Math.hypot(slope,az)))
+      }
+      const det=c*gy-s*gx
+      if (det!==0) {
+        const t=N*(ax*gy-ay*gx)/det,l=N*(ay*c-ax*s)/det
+        if (t>=u[0] && t<=u[1] && l>=band[0] && l<=band[1]) candidates.push(point(t,l))
+      }
+      const events=candidates.map(({x,y,t,l})=>{
+        const z=Math.sign(az)*Math.sqrt(Math.max(0,N*N-x*x-y*y))
+        const separation=Math.atan2(Math.hypot(ay*z-az*y,az*x-ax*z,ax*y-ay*x),ax*x+ay*y+az*z)
+        return {wavelength_nm:l,angle_deg:180/pi*Math.asin(Math.max(-1,Math.min(1,t/ni))),
+          margin_rad:receiver.half_angle_rad-separation}
+      })
+      const cornersOnly=events.slice(0,4).map(e=>e.margin_rad)
+      events.sort((a,b)=>a.margin_rad-b.margin_rad)
+      const worst=events[0],best=events.at(-1)
+      const state=worst.margin_rad>1e-10?'inside':best.margin_rad< -1e-10?'outside':'edge_or_near'
+      order.aperture={state,worst,best,corner_margins_rad:cornersOnly}
+      if (state==='edge_or_near') issues.push({m,n,side:receiver.side,reason:state})
+    }
+    orders.push(order)
+  }
+  return {wavelength_nm:band,angle_deg:angles,azimuth_deg:phi,orders,issues,
+    status:issues.length?'unresolved':'stable_order_mask',
+    warnings:['geometry_only','fixed_indices','no_amplitude_or_polarization_guarantee']}
 }

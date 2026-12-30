@@ -899,3 +899,81 @@ including transverse motion that contributes only common phase.
 合成样例在 1.5 周期位移、H=1 下得到 92.654 nJ。所选近似与 H=2 平均值
 相差 0.575 µW。测试复用菲涅耳场，在两种入射相位下直接采样 2048 个
 时刻，并包含仅产生公共相位的横向运动。
+
+## Joint wavelength and angle coverage / 波长与入射角联合覆盖
+
+Use aperture.json above and the installed Python interface. An optional
+`node tests/crossedgap.cjs --installed-domain` checks the first point.
+沿用前述 aperture.json 和安装版 Python 接口，也可用上方命令复算首点。
+
+```python
+import json
+from os_photonics import solve
+with open("aperture.json") as f:
+    q = json.load(f)
+select = q["select"]
+select.pop("compare_harmonics", None)
+select["analyzer"].update(na=0.005, axis=[
+    -0.7651012059048665, 0.014503186401625725, -0.6437466911038213])
+select["domain"] = dict(wavelength_nm=[580, 620], angle_deg=[2, 6])
+for wavelength, angle in [(590, 5), (600, 4)]:
+    q["device"].update(wavelength_nm=wavelength, angle_deg=angle)
+    s = solve(q)["result"]["selection"]
+    report = s["domain"]
+    print(report["status"], s["pair"]["reference"]["nominal_W"])
+    print(next(o for o in report["orders"] if (o["m"], o["n"]) == (-1, 0)))
+```
+
+Use pair_power with a lab_axis aperture. Supply closed intervals containing
+the solved point, keeping the azimuth, periods, exterior and gap indices
+fixed. Degenerate intervals are allowed. For each order, u = n_in sin θ
+and vacuum wavelength λ give transverse momentum in units of k₀
+
+    K = u (cos φ, sin φ) + λ (m/Px, n/Py).
+
+The rectangle in u and λ maps to a parallelogram. Its largest |K| occurs
+at a corner. Since λ is positive, its smallest |K| lies on an edge,
+including a possible collapsed segment. Compare |K|² with each of the
+three squared indices. Include potentially open orders outside the
+current H square using component bounds. The search box is limited to
+625 orders. A cutoff, near-grazing order or missing open order gives
+unresolved, even if the nominal receiver is empty.
+
+适用于 pair_power 和实验室固定轴孔径。给出包含当前求解点的闭区间，
+允许单点区间。方位角、周期、两侧外介质和间隙折射率固定。上式给出
+归一化横向动量。入射动量与波长构成的矩形映射为平行四边形。模长最大值
+在角点，波长为正时最小值可在边上取得，也包括退化为线段的情形。
+分别与前侧、间隙、后侧的折射率比较。按分量界限搜索截断外可能传播的
+级次，搜索框最多 625 级。即使当前孔径为空，掠射、跨截止或缺失的传播级
+也会给出 unresolved。
+
+For orders open across the whole receiver-side patch, the direction
+dot product with the cone axis is concave. Check the four corners for
+the minimum. For the maximum test each edge's semicircle extremum and
+the cone axis itself when attainable. best and worst give angular
+margins and their operating points. Positive margins are inside.
+Margins within 10⁻¹⁰ rad of the boundary and axial squared momenta
+within 10⁻¹¹ × max(1,n²) of cutoff are conservatively flagged.
+
+stable_order_mask concerns propagating labels and cone membership only.
+It gives no license to reuse complex amplitudes, analyzer projections,
+polarization frames, material values or the evanescent selection across
+the rectangle. Check those at actual operating points. This geometry
+audit adds no scattering solves and leaves the nominal status unchanged.
+
+对接收侧全域传播级，方向与孔径轴的点积是凹函数。最小值只需比较四角，
+最大值还需检查各边半圆弧上的极值及可达的孔径轴方向。best 和 worst
+报告角裕量和对应工况，正值在孔径内。距边界 10⁻¹⁰ rad 内，或归一化
+轴向动量平方距零不超过 10⁻¹¹ × max(1,n²) 时，保守标记为未解决。
+stable_order_mask 仅表示传播级标签和孔径归属稳定。复振幅、检偏投影、
+偏振基、材料参数和倏逝选级仍须在实际工况复核。几何检查无需额外散射
+求解，独立于当前点的选级状态。
+
+In this synthetic case all corners and 590 nm at 5° miss order (−1,0).
+At 600 nm and 4° it hits the axis and the H=1 receiver collects
+123.185 µW at zero input coherence. The narrower 599–601 nm and
+3.96–4.04° box around that point has a stable order mask.
+
+合成例中四角和 590 nm、5° 均漏收 (−1,0) 级。600 nm、4° 时该级
+对准孔径轴，零互相干度下 H=1 接收功率为 123.185 µW。围绕该点缩窄到
+599–601 nm、3.96–4.04° 后，传播级及孔径归属稳定。
