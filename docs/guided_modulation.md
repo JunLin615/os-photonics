@@ -3004,3 +3004,37 @@ No rounding, continuous x or unsampled time guarantee is included.
 4.083、3.679 µK，但支承通量界各 18.39、16.55 nW，未能确认
 1 nW。八阶两项均过。只覆盖同一有限时空网格的精确层内沉积分布，
 光学仍用条带层均温，不含舍入和采样误差。
+
+### Finite-grid detector bounds / 有限网格读出误差
+
+Use `guided_moment_bands.feedback_bands` with the feedback inputs,
+probe, mechanics, even midpoint count exceeding the lateral cutoff,
+phase samples and signed orders. `local` retains all support modes,
+`common` keeps only spatially uniform motion. Each `field` has axes
+[total, motion increment] × [full, half difference] × signed order.
+Each error pair bounds the two observables separately.
+
+Use `modal_errors=True` in `moment_feedback` for intermediate bounds.
+For each spatial cosine, dominate error in film temperatures by the
+static support impedance at that wavenumber, contact resistance and
+full film resistance. Add the fixed-source Taylor bounds. Check the
+probe range using absolute sums at the readout points. Exact discrete
+orthogonality on both grids converts modal errors to RMS errors.
+Multiply layer errors by reflection derivative bounds and use the
+support transfer on each heat-flow error. The receiver weights have
+unit normalized RMS. This does not estimate aperture quadrature error.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228816739).
+Run `python -I tests/guided_moment_bands.py` and
+`python examples/guided_feedback_bands.py`. At 2048 midpoints and 128
+phases, degree 2 remains unresolved. Degrees 4 and 8 bound 20/32
+and 32/32 observables to 1% of computed magnitude + 1e−11. Even after
+allowing both field errors the common motion approximation is excluded
+in 12/16 and 16/16 differential tests. These bounds concern deposition
+depth in the fixed discrete model only, excluding rounding.
+
+逐横向模以静态热阻控制温差，读出网格用离散正交性换成均方根误差，
+分别传播到反射与支承运动。2048 中点与 128 相位下二阶仍未决，
+四、八阶确认 20/32、32/32。计入两种读出的误差后，统一运动在
+差分通道仍分别排除 12/16、16/16。仅限深度截断与反馈，不含
+口径求积、驱动时空离散和舍入误差。
