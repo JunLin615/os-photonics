@@ -364,3 +364,8 @@ for that model. This check does not replace the installed smoke suite.
 
 逐项对照同一安装环境中的命令行和 Python 调用。即使前项失败也会
 记录后续结果。缺依赖和不支持仍按原状态报告，不能计为物理检验通过。
+
+[Four-quadrature phase intervals](jones_interval.md) use only the
+standard library. Run `python -I tests/jones_interval.py` for the
+installed example, inconsistent readings and an interior extremum.
+四相区间入口无需额外包，连续场对照另需数值环境。
