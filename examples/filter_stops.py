@@ -104,3 +104,70 @@ bounded = solve(**trial,rows=[anchor,point("end",1.,.1)])
 d = bounded["joint_holdout"]["common_B_drift"]
 assert d["range"]==[-.9,-.65]
 print("Signed readout drift",drift)
+
+# Post-hoc virtual balance using all three published rows. No historical
+# timing or wavelength is assumed. The duty and target are synthetic.
+from os_photonics.paired_balance import solve as balance
+import subprocess
+import sys
+
+
+def setup(radius):
+    rows = [dict(id=str(i+1),role=role,A=a,B=b,error_A=radius,error_B=radius)
+            for i,((a,b),role) in enumerate(zip(pairs,("low","probe","high")))]
+    return dict(kind="published",source="https://doi.org/10.6028/jres.076A.040 Table 2",
+                configuration_a="f/5 limiting lens 1",configuration_b="f/5 limiting lens 2",
+                budget_source=f"assumed reading radius {radius}, synthetic duty and limit",
+                rows=rows,ticks=1000,duty_error=.0001,max_imbalance=.001)
+
+
+narrow = setup(.000005)
+plan = json.loads(subprocess.check_output(
+    [sys.executable,"-I","-m","os_photonics.paired_balance"],
+    input=json.dumps(narrow),text=True))
+assert not plan["common_null_possible"]
+assert plan["status"]=="robust" and plan["robust_high_ticks"]==[432,432]
+coarse = balance(**dict(narrow,ticks=100))
+assert coarse["status"]=="tick_limit" and coarse["robust_duty"]==plan["robust_duty"]
+assert balance(**dict(narrow,duty_error=.001))["status"]=="not_robust"
+broader = balance(**setup(.0005))
+assert broader["common_null_possible"] and broader["status"]=="not_robust"
+
+# Independent evaluation at all 64 reading corners. First null A,
+# then apply that exact weight to B without refitting it.
+residuals = []
+for signs in product((-1,1),repeat=6):
+    a,b,c,d,e,f = [value+.000005*sign for value,sign in
+                   zip((*pairs[0],*pairs[1],*pairs[2]),signs)]
+    weight = (c-a)/(e-a)
+    mixed = b*(1-weight)+weight*f
+    residuals.append((d-mixed)/(d+mixed))
+assert max(abs(x-y) for x,y in zip(plan["B_if_A_balanced"],[min(residuals),max(residuals)]))<1e-14
+
+# Exhaust all commands and all channel corners, including timing edges.
+def brute(case):
+    n = case["ticks"]
+    radius = case["duty_error"]
+    corners = []
+    for key in ("A","B"):
+        for signs in product((-1,1),repeat=3):
+            corners.append([row[key]+s*row["error_"+key] for row,s in zip(case["rows"],signs)])
+    def cost(weight):
+        for lo,probe,hi in corners:
+            for w in (weight-radius,weight+radius):
+                mixed = (1-w)*lo+w*hi
+                yield abs(probe-mixed)/(probe+mixed)
+    values = [(max(cost(k/n)),k) for k in range(n+1) if radius<=k/n<=1-radius]
+    expected,k = min(values)
+    result = balance(**case)
+    assert k==result["high_ticks"] and abs(expected-result["worst_abs"])<1e-14
+    accepted = [n for v,n in values if v<=case["max_imbalance"]]
+    assert result["robust_high_ticks"]==([min(accepted),max(accepted)] if accepted else None)
+
+
+for config in [narrow,dict(narrow,ticks=100),dict(narrow,ticks=10000),setup(.0005)]:
+    brute(config)
+assert balance(**setup(.12))["status"]=="unresolved_order"
+assert balance(**dict(narrow,duty_error=.5,ticks=3))["status"]=="no_valid_command"
+print("Virtual balance",plan["B_if_A_balanced"],coarse["status"],
+      plan["robust_high_ticks"],plan["worst_abs"],broader["status"])
