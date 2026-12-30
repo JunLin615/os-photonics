@@ -511,3 +511,30 @@ component exceeds 6e−28 N m despite the radial continuum symmetry.
 均匀球背景单独积分，再叠加体素扰动差。修正匹配法的十二项轴向联合
 通过中仅八项同时满足横向要求。用同点连续内场替换扰动差后甚至没有
 轴向联合通过项，说明原匹配结果可能依赖误差抵消。原始力矩失败保留。
+
+### Analytic direction integration / 解析方向积分
+
+Run `python benchmarks/pair_recoil.py` after installation with NumPy
+and SciPy. `os_photonics.pair_recoil.integrate` takes the same volume
+polarization samples as volume_recoil without polar and azimuth.
+For ordered source pair i,j use x = k(rᵢ−rⱼ), q = |x|, u = x/q.
+The directional mean of the transverse projector times exp(i n·x) is
+
+    A I + B u uᵀ,    A = (2 j₀(q) − j₂(q))/3,    B = j₂(q).
+
+Contract with conjugated polarization i and polarization j. The
+negative imaginary unit times the x gradient gives the first moment.
+Include both the lever arm of j and rotation of its vector for torque.
+At q = 0 the tensor is 2 I / 3 and its gradient vanishes. The blocked
+sum uses quadratic time. It avoids angular quadrature for total
+momentum and power. Individual modal powers still need another method.
+
+核对 #1110 登记 8229992674。按有序点对求总动量，零距离处取各向同性
+极限。方向积分解析化仍有浮点误差，仍采用原离散偶极矩。偏心应力对照、
+重复点拆分、横向平移及双自旋检查见 `python -I tests/pair_recoil.py`。
+非目标模仍以角积分给出。
+
+All 36 raw and corrected rows agree with the volume Fourier readout
+within the registered shifts. Peak absolute component differences
+stay below 4.38e−34 N and 6.21e−41 N m. Axial force signs still match
+on 9/18 and 11/18. Both joint counts remain zero.
