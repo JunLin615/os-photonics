@@ -330,3 +330,29 @@ for(let h=0;h<2;h++) {
   const shift=b.momentum.axial_torque.torque_N_m-a.momentum.axial_torque.torque_N_m
   near(shift/(-80e-9*a.momentum.force_N[0]),1,1e-9)
 }
+
+{
+  const base={pitch_nm:55,wavelength_nm:532,force_irradiance_W_m2:1000,
+    torque_origin_nm:[0,0,0],cells:[{ijk:[0,0,0],n:1.5},{ijk:[1,0,0],n:[2,.05]}]}
+  const axial=wave({...base,polarization:[[1,0],[0,1],0],axial_torque:true,polar_nodes:16})
+  check(axial.status==='computed','axial torque quadrature')
+  near(axial.momentum.torque.torque_N_m[2]/axial.momentum.axial_torque.torque_N_m,1,1e-11)
+  const off={...base,direction:[.6,0,.8],polarization:[0,1,0]}
+  const O=[11,37,-25]
+  for(const q of [off,{...off,basis:'incident'},{...off,counter:{amplitude:[0,1]}}]){
+    const r=wave(q),s=wave({...q,torque_origin_nm:O})
+    check(r.status==='computed'&&s.status==='computed','oblique torque')
+    const F=r.momentum.force_N
+    r.momentum.torque.torque_N_m.forEach((x,a)=>{
+      const i=(a+1)%3,j=(a+2)%3
+      near(x-s.momentum.torque.torque_N_m[a],1e-9*(O[i]*F[j]-O[j]*F[i]),1e-40)
+    })
+  }
+  // Rotate the incident wave about y holding the induced moment fixed.
+  const r=wave({...off,pitch_nm:95,nodes:6,cells:[{ijk:[0,0,0],n:1.4}]})
+  const k=2*Math.PI/532,a=Math.asin(.6),h=1e-5
+  const sinc=x=>Math.sin(x)/x
+  const average=x=>sinc(k*95*Math.sin(x)/2)*sinc(k*95*Math.cos(x)/2)
+  const derivative=(average(a+h)-average(a-h))/(2*h)
+  near(r.momentum.torque.extinction_nm2[1],-4*Math.PI*k*derivative*r.moments[0].moment_nm3[1][0],2e-7)
+}

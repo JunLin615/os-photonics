@@ -645,21 +645,39 @@ For a dissimilar pair moved by +80 nm in y, check Δτz=−80 nm Fx.
 这两项分别检查圆偏振符号和力臂。结果依赖场离散，不能推断局部载荷，
 也不表示实际仪器表现。
 
-Run `python examples/alignment.py` for a lossless synthetic object in
-linearly polarized light. Its high-index axis lies at ±45° from x.
-At small kd in the single constant-cell model, cubic symmetry and
-the trace of the static self term give a depolarization factor 1/3
-in each direction. For relative permittivity ε the induced polarization
-in units of ε₀Einc is g=3(ε−1)/(ε+2). Thus the y dipole component is
-proportional to ±(g(4)−g(2.25))/2. The time-averaged dipole cross E
-gives the opposite sign for torque along z. Multiply by I V/c in SI.
-The script checks this limit as pitch shrinks. At 20 nm the torque
-is ∓8.31166 × 10⁻³⁰ N m with zero absorption. This verifies the
-single-cell limit only. The field inside a physical dielectric cube
-need not be uniform even in electrostatics.
+### Vector torque about a specified point / 关于指定点的三维力矩
 
-The dissimilar pair is also translated by +320 nm in y. The indicator
-rejects 6 and 8 base polar nodes. At 12 and 16 it accepts and the
-lever check gives 3.76429 × 10⁻²⁹ N m. The indicator is a sensitivity
-test, not an error bound. 线偏振照明下无损各向异性介质也会产生取向
-力矩。单格小尺寸极限检验不替代真实立方体边界的空间加密。
+Set `torque_origin_nm:[0,0,0]` or another lab point O, with vacuum
+force irradiance. Read `momentum.torque.torque_N_m` in laboratory xyz.
+This supports oblique incidence, the incident basis, and counter waves
+within their existing restrictions. It integrates the rotation generator
+directly. No azimuthal order truncation is introduced, but angular
+quadrature and spatial resolution still matter.
+
+For axis a use Jₐ=−i(r−O)×∇|ₐ+i eₐ× acting on the electric field.
+For each leaf at R and pitch d, let H(v)=∏ sinc(kd vᵢ/2) and let b
+be the basis carrier direction (zero for constant cells). In incident
+work, act on each tested plane wave of direction u with spin i eₐ×
+and the scalar factor
+
+    k [(R−O)×u]ₐ + i [u×∇ log H(u−b)]ₐ .
+
+Sum before taking the signed extinction. For scattered amplitude use
+the outgoing direction u and reverse the sign of the imaginary term,
+from the negative Fourier phase. The transverse projector commutes
+with total rotations, so contract with the conjugated transverse field
+and integrate the real part over solid angle. Subtract this recoil
+from extinction and multiply by I × 10⁻¹⁸ / ω. The signed area triples
+are reported in nm². The quadrature change is an absolute torque
+difference and enters status normalized by scattered power divided by ω.
+
+Run `node tests/cubewave.cjs`. Compare z against the independent angular
+channel calculation at coordinate zero. Moving the reference from
+zero to O changes torque by −O×F. A centered oblique cell also checks
+the finite-cube work term by differencing a rotated incident wave.
+This last term is basis dependent and can be a discretization artifact.
+The tests do not certify a continuum solution.
+
+原点与网格中心用同一实验室坐标，单位 nm。改变力矩参考点不移动
+物体。斜入射时应对单元形状因子求导。网格投影会改变该项，不能
+从单格数值推断真实形状力矩或局部受力分布。

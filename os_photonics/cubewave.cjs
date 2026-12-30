@@ -441,8 +441,27 @@ function absorptionGoal(A,r,u,children,cells,scale_nm2,rtol,weights) {
     linear_solve_resolved:Math.max(primal_residual,dual_residual)<=rtol};
 }
 
+
+// Angular generator acting on a vector times its finite-cube form.
+// All sinc arguments are bounded by 2, away from their first zeros.
+function rotationTerms(u,delta,kd,r,k) {
+  const grad=delta.map(v=>{
+    const x=kd*v/2
+    return kd/2*(Math.abs(x)<.001?-x*(1/3+x*x*(1/45+2*x*x/945)):1/Math.tan(x)-1/x)
+  })
+  return array(3,a=>{
+    const i=(a+1)%3,j=(a+2)%3
+    return [k*(r[i]*u[j]-r[j]*u[i]),u[i]*grad[j]-u[j]*grad[i]]
+  })
+}
+function spin(v,a,l) {
+  if(l===a)return zero()
+  const [x,y]=v[3-a-l]
+  return l===(a+1)%3?[y,-x]:[-y,x]
+}
+
 module.exports=function cubewave({
-  axial_torque=false,mirror_xy=false,wavelength_nm,pitch_nm:d,cells,sphere,force_irradiance_W_m2:I,counter,origin_nm=[0,0,0],background_n:host=1,
+  torque_origin_nm:O,axial_torque=false,mirror_xy=false,wavelength_nm,pitch_nm:d,cells,sphere,force_irradiance_W_m2:I,counter,origin_nm=[0,0,0],background_n:host=1,
   refine_ijk=[],absorption_goal=false,goal_weights,spatial_check=false,spatial_rtol=.05,basis='constant',direction=[0,0,1],polarization=[1,0,0],nodes=5,polar_nodes=8,rtol=1e-5
 },onMode) {
   const retainMode=typeof onMode==='function'?onMode:null;
@@ -459,6 +478,10 @@ module.exports=function cubewave({
   check(typeof axial_torque==='boolean'&&(!axial_torque||(I!==undefined&&counter===undefined&&
     direction[0]===0&&direction[1]===0&&polar_nodes>=6)),
     'axial_torque requires single axial beam, force irradiance and at least six polar nodes')
+  const torque=O!==undefined;
+  if(torque)check(I!==undefined&&vector(O)&&O.every(x=>Math.abs(k*x)<1e8),
+    'require finite torque origin and vacuum force irradiance');
+  const extJ=[0,0,0];
   let backward
   const reverseRhs=[]
   if(counter!==undefined){
@@ -571,6 +594,22 @@ module.exports=function cubewave({
     if(backward)coefficient.forEach((p,l)=>{counterExt+=4*pi*k*mul(conj(reverseRhs[3*i+l]),p)[1]});
     if(axial_torque)spinExt+=4*pi*k*(mul(conj(rhs[3*i+1]),coefficient[0])[0]-
       mul(conj(rhs[3*i]),coefficient[1])[0]);
+    if(torque){
+      const r=center_nm.map((x,a)=>x-O[a])
+      function work(dir,v){
+        const terms=rotationTerms(dir,q?[0,0,0]:dir,t*size,r,k)
+        terms.forEach((z,a)=>coefficient.forEach((p,l)=>{
+          const J=add(mul(z,v[l]),spin(v,a,l))
+          extJ[a]+=4*pi*k*mul(conj(J),p)[1]
+        }))
+      }
+      const drive=rhs.slice(3*i,3*i+3)
+      if(backward){
+        const rev=reverseRhs.slice(3*i,3*i+3)
+        work(direction,drive.map((v,l)=>sub(v,rev[l])))
+        work(direction.map(x=>-x),rev)
+      }else work(direction,drive)
+    }
     const moment_nm3=q?coefficient.map(v=>scale(v,form(t*size,direction))):coefficient;
     return {...(child?{octant:child}:{ijk}),center_nm,material_field,moment_nm3,absorption_nm2:loss,
       ...(principal?{principal_nm2:pieces,principal_source:principal.source}:pieces?{oscillator_nm2:pieces}:{}),...(q?{phase_coefficient_nm3:coefficient}:{})};
@@ -578,21 +617,35 @@ module.exports=function cubewave({
   function far(N) {
     let total=0,parallel=0;
     const channels=axial_torque?array(2*N,()=>0):null;
-    const ring=[];
+    const ring=[],scatJ=[0,0,0];
     const recoil=[0,0,0];
     for (const {mu,weight} of quadrature(N)) for(let j=0;j<2*N;j++) {
       const a=pi*(j+.5)/N,s=Math.sqrt(1-mu*mu);
       const u=[s*Math.cos(a),s*Math.sin(a),mu];
       const F=array(3,zero);
+      const orbitJ=torque?array(3,()=>array(3,zero)):null;
       const delta=q?u.map((v,i)=>v-direction[i]):u;
       const full=form(t,delta),half=refine_ijk.length?form(t/2,delta):0;
       resolved.forEach(({center_nm:r,moment_nm3,phase_coefficient_nm3,octant})=>{
         const p=phase_coefficient_nm3??moment_nm3;
         const f=scale(phasor(-k*dot(r,u)),octant?half:full);
         p.forEach((z,l)=>{F[l]=add(F[l],mul(z,f))});
+        if(torque){
+          const terms=rotationTerms(u,delta,octant?t/2:t,r.map((x,a)=>x-O[a]),k)
+          terms.forEach(([arm,diff],a)=>{
+            const g=mul(f,[arm,-diff])
+            p.forEach((z,l)=>{orbitJ[a][l]=add(orbitJ[a][l],mul(g,z))})
+          })
+        }
       });
       const axial=projection(u,F);
       const ds=weight*pi/N*k**4*norm2(F.map((z,l)=>sub(z,scale(axial,u[l]))));
+      if(torque){
+        const transverse=F.map((z,l)=>conj(sub(z,scale(axial,u[l]))))
+        orbitJ.forEach((row,a)=>row.forEach((v,l)=>{
+          scatJ[a]+=weight*pi/N*k**4*mul(transverse[l],add(v,spin(F,a,l)))[0]
+        }))
+      }
       total+=ds;
       if(channels){
         // Tangent components co-rotate with azimuth. Their Fourier order
@@ -618,7 +671,7 @@ module.exports=function cubewave({
       }
     }
     const angular=channels?.reduce((v,p,i)=>v+(i-N)*p,0)
-    return {total,parallel,recoil,angular,channels};
+    return {total,parallel,recoil,angular,channels,scatJ};
   }
   const high=far(2*polar_nodes),low=far(polar_nodes),scattering_nm2=high.total;
   const angular_change=Math.abs(scattering_nm2-low.total)/Math.max(Number.MIN_VALUE,scattering_nm2);
@@ -634,6 +687,15 @@ module.exports=function cubewave({
     momentum={scattered_first_nm2:high.recoil,force_N:cross.map(v=>v*factor),
       longitudinal_N:longitudinal*factor,closure_N:(dot(cross,direction)-longitudinal)*factor,
       quadrature_change_N:change*factor,irradiance_W_m2:I};
+    if(torque){
+      const unit=factor/k*1e-9
+      const change=Math.hypot(...high.scatJ.map((v,a)=>v-low.scatJ[a]))
+      const torque_N_m=extJ.map((v,a)=>unit*(v-high.scatJ[a]))
+      check(torque_N_m.every(Number.isFinite),'unresolved vector torque')
+      momentum_change=Math.max(momentum_change,change/Math.max(Number.MIN_VALUE,scattering_nm2))
+      momentum.torque={origin_nm:O,extinction_nm2:extJ,scattered_nm2:high.scatJ,
+        torque_N_m,quadrature_change_N_m:unit*change}
+    }
     if(axial_torque){
       const unit=factor/k*1e-9;
       const tail=g=>g.channels.reduce((v,p,i)=>v+(Math.abs(i-g.channels.length/2)>=g.channels.length/2-1?
