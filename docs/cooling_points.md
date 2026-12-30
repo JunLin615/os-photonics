@@ -421,3 +421,28 @@ A budget result can still contain loose forecast bounds.
 安装版可传 material 对象，独立预测时钟默认精确，倍率作用于所有预测
 时间。训练半径与幅度仍是硬约束。外框保留不代表已找到联合可行解。
 若两个时钟实际共用，不能靠填写相同的范围来表达这种相关性。
+
+### Joint alternatives / 联合参数见证
+
+Run `python examples/heat_material_pairs.py < inscribed.jsonl`.
+At material and lifetime radii 10⁻⁶, sample 121 effective training
+rates u about each synthetic truth. At fixed u, intersect the
+admissible p/k ranges from steady and transient readings and the
+k/C ranges from the material, clock and decay priors. Use inward
+reserves of 10⁻¹⁷ K on training and 10⁻¹³ on material and lifetime
+ratios. Reconstruct the dimensional ratios and free initial rise.
+Replay every constraint at order 56 with tail and rounding allowances.
+The search only proposes candidates. Validity requires the replay.
+
+All 1472 candidates passed the training bounds. Each pairs entry
+indexes parameters for the low and high prediction respectively.
+Across six truths, 105 of 216 independent P readings have a gap
+strictly above 2×10⁻¹² K including tails. These are disjoint from
+the 99 readings already within budget. Gate index 1 at receivers
+0 and 1 remains unresolved in all six cases. This is evidence for
+a fixed finite point source, not a spatial continuum certificate.
+
+材料和寿命半径均为百万分之一时，全部 1472 个候选满足训练带。
+独立钟 P 的 216 项中，105 项有严格分离见证，99 项整区间达标，
+余下 12 项仍未决。数组从零开始编号。有限扫描找不到反例不能
+推出可辨识性。
