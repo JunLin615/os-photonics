@@ -191,3 +191,31 @@ for(const charge of [0,2,-2]){
     if(!rejected)throw Error('invalid power bounds')
   }
 }
+
+{
+  const detector={side:'backward',na:.9,inner_na:.1,
+    coating:{source:'synthetic',layers:[],substrate_n:1.52},
+    vignetting:{source:'control',max_lost_fraction:.2}}
+  const q={...input,radial:5,detector}
+  const v=solve(q).detector.filtered.vignetting
+  // Enumerate every vertex of the five-band box cut by the power budget.
+  const total=v.rows.reduce((s,r)=>s+r.incident_W,0)
+  const feasible=[]
+  for(let bits=0;bits<32;bits++)for(let free=-1;free<5;free++){
+    let watts=0,power=0
+    v.rows.forEach((r,j)=>{
+      if(j!==free&&(bits&(1<<j))){watts+=r.incident_W;power+=r.transmitted_W}
+    })
+    if(free>=0){
+      const f=(.8*total-watts)/v.rows[free].incident_W
+      if(f<0||f>1)continue
+      watts+=f*v.rows[free].incident_W
+      power+=f*v.rows[free].transmitted_W
+    }
+    if(watts>=.799999999999*total)feasible.push(power/watts)
+  }
+  close(v.low.fraction,Math.min(...feasible),1e-12)
+  close(v.high.fraction,Math.max(...feasible),1e-12)
+  const dark=solve({...q,device:{...input.device,cells:[{ijk:[0,0,0],n:1}]}})
+  if(dark.detector.filtered.vignetting.status!=='dark')throw Error('empty aperture')
+}

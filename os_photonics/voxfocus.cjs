@@ -89,7 +89,7 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,inner_na=0,
       const {side,na:outer,inner_na:inner=0}=detector??{}
       if(!(['forward','backward'].includes(side)&&Number.isFinite(outer)&&
         Number.isFinite(inner)&&inner>=0&&inner<outer&&outer<=n&&
-        Object.keys(detector).every(x=>['side','na','inner_na','coating','power_table'].includes(x))))
+        Object.keys(detector).every(x=>['side','na','inner_na','coating','power_table','vignetting'].includes(x))))
         throw Error('Invalid angular detector')
       const a=Math.sqrt(1-(outer/n)**2),b=Math.sqrt(1-(inner/n)**2)
       if(!(b-a>1e-12))throw Error('Unresolved detector width')
@@ -182,7 +182,12 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,inner_na=0,
       S[2]+=2*p*(a[0]*b[0]+a[1]*b[1])
       S[3]+=2*p*(a[1]*b[0]-a[0]*b[1])
     }
-    const stack=d.coating,cache=new Map()
+    const stack=d.coating,cache=new Map(),mask=d.vignetting
+    if(mask!==undefined&&(!stack||!mask||typeof mask.source!=='string'||!mask.source.trim()||
+      !Number.isFinite(mask.max_lost_fraction)||mask.max_lost_fraction<0||mask.max_lost_fraction>=1||
+      !Object.keys(mask).every(k=>['source','max_lost_fraction'].includes(k))))
+      throw Error('Require a coating and sourced incident-power loss budget below one')
+    const bands=new Map()
     const filtered={reflected_W:0,absorbed_W:0,local_stokes_W:[0,0,0,0],collimated_stokes_W:[0,0,0,0]}
     if(stack!==undefined){
       if(!stack||typeof stack.source!=='string'||!stack.source.trim()||
@@ -229,6 +234,12 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,inner_na=0,
         }
         const [tm,te]=cache.get(mu)
         const h=transmit(a,tm,p),g=transmit(b,te,p)
+        if(mask){
+          if(!bands.has(mu))bands.set(mu,{angle_deg:Math.acos(mu)*360/tau,incident_W:0,transmitted_W:0})
+          const band=bands.get(mu)
+          band.incident_W+=p*intensity([a,b])
+          band.transmitted_W+=p*intensity([h,g])
+        }
         addStokes(filtered.local_stokes_W,h,g,p)
         rotate(filtered.collimated_stokes_W,h,g)
       }
@@ -238,6 +249,7 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,inner_na=0,
       filtered.balance_error_W=d.power_W-filtered.transmitted_W-filtered.reflected_W-filtered.absorbed_W
       if(![filtered.balance_error_W,...filtered.collimated_stokes_W].every(Number.isFinite))
         throw Error('Unresolved detector coating')
+      if(mask)filtered.vignetting=vignette([...bands.values()],mask.max_lost_fraction)
       d.filtered=filtered
     }
     if(table)d.power_only=table.result()
@@ -295,4 +307,31 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,inner_na=0,
     }
   }
   return raw?{out,result}:result
+}
+
+// Retain the lowest (or highest) local transmission bands until the
+// minimum accepted incident power is met. Any extra power would pull
+// the ratio back toward the full aperture. One fractional ring suffices.
+function vignette(rows,loss){
+  const total=rows.reduce((s,r)=>s+r.incident_W,0)
+  if(!total)return {status:'dark',rows}
+  const target=(1-loss)*total
+  const order=rows.map((r,i)=>i).filter(i=>rows[i].incident_W>0)
+  const rate=i=>rows[i].transmitted_W/rows[i].incident_W
+  order.sort((a,b)=>rate(a)-rate(b))
+  function take(indices){
+    const keep=rows.map(()=>0)
+    let received=0,transmitted=0
+    for(const i of indices){
+      const r=rows[i]
+      keep[i]=loss===0?1:Math.min(1,Math.max(0,(target-received)/r.incident_W))
+      received+=keep[i]*r.incident_W
+      transmitted+=keep[i]*r.transmitted_W
+    }
+    if(!(received>0&&Math.abs(received-target)<=1e-12*target))
+      throw Error('Unresolved retained power')
+    return {keep,incident_W:received,transmitted_W:transmitted,fraction:transmitted/received}
+  }
+  const low=take(order),high=take(order.reverse())
+  return {status:'bounded',rows,low,high}
 }

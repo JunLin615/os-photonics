@@ -219,3 +219,21 @@ for j in range(1000):
     norm += s**3
 assert abs(weighted/norm-pump["filtered"]["transmitted_W"]/pump["power_W"])<1e-8
 print("Dipole matrix control",weighted/norm)
+
+
+# A common radial mask before the split can change the ratio even
+# when the lost fraction of pre-coating power is known exactly.
+for loss in (.1,.2):
+    mask = dict(source="synthetic power budget",max_lost_fraction=loss)
+    result = solve(dict(site,basis="radial",radial=32,
+                        detector=dict(detector,vignetting=mask)))["result"]["detector"]
+    envelope = result["filtered"]["vignetting"]
+    for end in ("low","high"):
+        bound = envelope[end]
+        def replay(key):
+            return sum(weight*r[key] for weight,r in zip(bound["keep"],envelope["rows"]))
+        assert abs(replay("incident_W")/result["power_W"]-(1-loss))<1e-12
+        assert abs(replay("transmitted_W")/replay("incident_W")-bound["fraction"])<1e-12
+    low,high = [envelope[key]["fraction"] for key in ("low","high")]
+    assert (low>limit)==(loss==.1) and high>limit
+    print("Common pupil loss",loss,low,high)
