@@ -444,6 +444,14 @@ Mueller elements. The code checks physical consistency without filling
 missing entries. 已公开的六元数据缺少交叉块，且无独立误差界。可复算
 不同假设所需的最小读数修正，不能据此判定本征偏振转换。
 
+Run `python examples/res2_holdout.py` for the
+[preselected 45° test](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8216437342).
+The 30° benchmark fails to cover four of five M21 readings even
+allowing every frame ratio consistent with the training tolerance.
+Only the two conditional relations are tested as predictions.
+以 30° 约束两端偏振轴，检验同一公开数据集的 45° 留出读数。
+训练残差并非仪器误差。六项联合相容性另允许各行重新选取振幅。
+
 Use [bounded point spectra](docs/spectra.md) for hard power errors, shared
 calibration and beam ratios. For a coherent return path with a known
 lossless coupler, [bound transmission without inventing a phase](docs/power_feedback.md).

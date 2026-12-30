@@ -49,6 +49,27 @@ The finite-grid iteration bounds do not cover geometry or sampling.
 `python examples/spot_counts.py` 是另一个双谱线的监测反演问题，
 勿将其中计数区间移用到本例。
 
+## Angular, timing and heat checks / 角度、时序与热源核验
+
+Use Photonics `6b6c6071677936b767ef97dd235a95406a3f3f25` for this section.
+Install the checkout and run the following from its root. Only the last
+row needs Physics `c02eef56d1c519d8b876d8063dbd834e85165fa2`.
+Keep the named examples separate. In particular the rear window and
+the finite strip use different illumination and different geometry.
+
+| Command | What is fixed | Diagnostic |
+|---|---|---|
+| `python examples/res2_holdout.py` | [Public sample 5 o1](res2.md), 600–604 nm, 30° frame hypothesis applied to 45° | Four M21 observations exceed the training tolerance, no M43 does. [Archive selection](https://github.com/JunLin615/os-photonics/actions/runs/52721358039). No uncertainty calibration. |
+| `python benchmarks/strip_y.py` | [D510](strip_y.md), 500 µm, finite x, full y, equal watts per line | [Primary electron share](https://github.com/JunLin615/os-photonics/actions/runs/52719017606) 10.354% when changing only propagation phase, 15.419% with local s/p angular response, 14.885% with shortest-rotation input. |
+| `python benchmarks/strip_window.py` | 532 nm p, uniform coating, first crossing, no x clipping, observation over ±1 µm at exit | [Fixed full-plane T=0.074619](https://github.com/JunLin615/os-photonics/actions/runs/52719752587), window flux from 0.000636 to 0.073600 of incident power when changing angular phase. |
+| `python examples/pulse_gate.py` | [Synthetic plate](polarpulse.md), two orthogonal pulses, equal energy, delays ±10 fs | [Monitor test](https://github.com/JunLin615/os-photonics/actions/runs/52717739930) at 0.3926 with errors ±0.005 and ±0.02 gives minimum collected shares 80.98% and 77.67% of transmitted energy. |
+| `python examples/strip_transfer.py` | [Absorbing film](deposition.md), 1 mW, 128 optical cells, fixed-temperature x− face | [Nonmatching grids](https://github.com/JunLin615/os-photonics/actions/runs/52718247428) preserve 303.593 µW, with 0.888669 K and 0.888934 K end rises on 13 and 31 cells. |
+
+本表仅首行是公开测量。其余均为合成数字对照。光斑算例比较各谱线的
+电子率贡献，出射窗算例只算一条谱线相对入射功率的带符号通量。
+脉冲收集率以全周期透射能量为分母，监测读数以全入射能量为分母。
+热网格示例单独核对总瓦数和一阶功率矩，侧向逸出不计入热源。
+
 ## Reproducing coupled readings / 双仓读数复算
 
 Use benchmark scripts at Photonics b92494c4512e6f0c6417830e337124585699273e,
