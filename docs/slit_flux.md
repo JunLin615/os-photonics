@@ -259,3 +259,17 @@ unresolved at 1e−5. Retain the separate broadband specification.
 导致的周期副本。合成 D510 在三种玻璃厚度、100 和 160 µm 宽、
 32 µm 高、0/5/15 度下全部未决。此处光束和接收面均为二维，膜面
 仍无限均匀。三色附加条件不能代替宽带要求。
+
+Run `python benchmarks/escape_rect_grid.py` for the
+[axis comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8237937750).
+At 500 µm glass, doubling just the u count changes the five outputs
+by 7.42e−5 to 1.21e−4 in maximum norm across the six windows. Doubling
+just v changes them by less than 9.41e−7. Keeping 192 v nodes and
+requiring pairwise agreement of 768, 1152 and 1664 u nodes leaves
+all 18 cases unresolved. Maximum differences range from 3.89e−5
+to 1.66e−4. The last two grids alone differ by less than 6.17e−6
+per line. This is insufficient under the three-grid rule.
+
+500 µm 玻璃分轴加密显示主要变化在入射面方向。更细两网格的逐色
+差已小于阈值，保留预定三网格两两比较后 18 项仍均未决。尚需用
+独立角谱离散或分程计算排查相干返回的采样混叠。
