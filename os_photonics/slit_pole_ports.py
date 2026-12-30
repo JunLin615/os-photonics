@@ -29,7 +29,7 @@ def _pole(port,risk,source,shared):
 
 def solve(*,source,readings,forward,backward,pilots,edges,alpha,matched,flat_bins,
           ideal_steps,stationary,independent_poisson,shared_blank=True,field_margin=0.,
-          **scan):
+          annuli_deg=None,**scan):
     """All counts use ideal balanced quadratures and calibrated dimensionless units."""
     if type(shared_blank) is not bool or _real(field_margin)<0:
         raise ValueError("expected shared_blank boolean and nonnegative field margin")
@@ -61,8 +61,13 @@ def solve(*,source,readings,forward,backward,pilots,edges,alpha,matched,flat_bin
             v,e = _disk(row[key],risk,source)
             item[key] = dict(center=[v.real,v.imag],radius=e+field_margin)
         rows.append(item)
-    out = infer(source=source,readings=rows,response=result["response"],
-                forward=base["forward"],backward=base["backward"],**scan)
+    settings = dict(scan,source=source,readings=rows,response=result["response"],
+                    forward=base["forward"],backward=base["backward"])
+    if annuli_deg is None:
+        out = infer(**settings)
+    else:
+        from .slit_annuli import solve as annular
+        out = annular(annuli_deg=annuli_deg,**settings)
     return dict(base,status=out["status"],readings=rows,force=out)
 
 

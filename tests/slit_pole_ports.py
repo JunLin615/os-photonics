@@ -40,3 +40,20 @@ other = solve(**case,shared_blank=False)
 assert all(out[key]["radius"]<other[key]["radius"] for key in ("forward","backward"))
 assert solve(**dict(case,forward=port(a+b,0)))["status"]=="unresolved"
 assert solve(**dict(case,matched=False))["status"]=="unresolved"
+
+# Uniform solid-angle averages of a linear field use the midpoint in mu.
+for first,last in ((0.,.2),(2.,8.),(8.,32.)):
+    x = (cos(radians(first))+cos(radians(last)))/2
+    finite = dict(case,forward=port(a+b*x,.7+.1j),backward=port(a-b*x,.4+.7j),
+                  annuli_deg=[[first,last]]*2)
+    out = solve(**finite)["force"]
+    assert abs(out["center_N"]-truth)<1e-30
+    for key,v in (("forward",a+b),("backward",a-b)):
+        disk = out["point_disks"][key]
+        assert abs(complex(*disk["center"])-v)<=disk["radius"]
+for limits in ((-1.,1.),(1.,1.),(0.,91.)):
+    try:
+        solve(**dict(case,annuli_deg=[limits]*2))
+    except ValueError:
+        continue
+    raise AssertionError("invalid annulus")

@@ -2773,3 +2773,42 @@ angular residual in 24/24 cases.
 处理都覆盖 24/24 组合成两极和力，共用空白判号 23/24，分开放宽为
 22/24。将空白中心误设为零时 24/24 不相容。仍需外部给出可见通道
 增益界、角谱尾界、精确驱动及绝对点场假设。
+
+### Finite pole collectors / 有限极区收集孔径
+
+```sh
+python -I -m os_photonics --python-example slit_pole_ports | python -I -m os_photonics.slit_pole_ports
+python -I tests/slit_polar_installed.py
+python -I tests/slit_pole_ports.py
+python benchmarks/slit_pole_ports.py --annuli
+```
+
+The standard-library installed example comes from the first
+`--annuli --export` case. Set `annuli_deg=[[0,1],[0,1]]` for uniform
+solid-angle means over 1° caps, or specify inner and outer offsets from
+each pole in degrees, independently. The model collects coherent S1
+in a matched basis, weighted by sin θ, without polarization mixing.
+Use `slit_annuli.solve` on calibrated disks or the raw port interface.
+The top-level pole disks describe the measured means. Inspect
+`force.point_disks` for the reconstructed point values. The solver fits
+S1 including the analytic ring moments, then adds the fitted point
+minus mean correction to each observation. It keeps the common visible
+gain, inverse defect, detector uncertainty and angular tail. The final
+force bound relaxes correlations between recovered points and slits.
+
+[Registered synthetic independent quadrature](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227155375)
+covered both point fields and force in 36/36 cases. Cells report sign
+decisions and maximum width in N out of six. Treating the means as
+points missed the pair in all 36, rejected 12 scans and covered the
+force only in the six low-scale 0–1° cases.
+
+| Scale | 0–1° | 1–4° | 4–10° |
+|---|---:|---:|---:|
+| 1e11 | 6, 1.60e-22 | 5, 1.80e-22 | 2, 3.07e-22 |
+| 1e14 | 6, 2.45e-23 | 6, 3.25e-23 | 6, 8.24e-23 |
+
+安装样例只需标准库。分别输入距前后极点的内外角（度），假设基底匹配、
+无偏振串扰且按立体角均匀相干收集 S1。顶层两极读数为环带均值，力结果
+中的点场盘由解析环带矩和可见场恢复。最终力界放宽点场与可见狭缝的
+相关性。表中为六例判号数和最大宽度（N）。合成两极点场及力均覆盖
+36/36。误作点场时两极联合覆盖 0/36，拒绝 12 例，力仅覆盖 6 例。
