@@ -3563,3 +3563,23 @@ assert consistency(0,0,1,-1,0,0)==(0,1,0,0)
 assert consistency(0,0,1,.5,0,0)==(.75,.25,0,0)
 assert consistency(0,0,0,0,1,-1)==(1,0,0,0)
 assert consistency(0,0,0,0,0,0)==(0,0,0,0)
+
+from os_photonics.partial_mueller import conversion
+six = [-.118507,-.119546,-.991623,-.992363,.046003,-.046418]
+measured = conversion(six,source="Zenodo 6205431 s5 o1 30 deg 600 nm")
+assert measured["status"]=="unknown_error" and "cross_power_fraction" not in measured
+assert abs(measured["minimum_l2"]-.0008470979888369)<1e-14
+assert conversion(six,source="rounding only",radius=3e-6)["status"]=="incompatible"
+def bounds(v,r):
+    return conversion(v,source="synthetic",radius=r)["cross_power_fraction"]
+assert bounds([0,0,1,.5,0,0],0)==[.25,.25]
+assert bounds([0,0,0,0,0,0],0)==[0,1]
+# Co = cross = .6, squared min distance at x = .5 equals .04.
+# A radius sqrt(.05) gives .04 + 4*(x-.5)^2 <= .05.
+l,h = bounds([0,0,1.2,0,0,0],.05**.5)
+assert abs(l-.45)<1e-14 and abs(h-.55)<1e-14
+assert abs(conversion([0,0,2,2,0,0],source="synthetic")["minimum_l2"]-2**.5)<1e-14
+response = subprocess.check_output([sys.executable,"-I","-m","os_photonics.partial_mueller"],
+    input=json.dumps(dict(elements=[0,0,1,1,0,0],source="synthetic",radius=.01)),text=True)
+assert abs(json.loads(response)["cross_power_fraction"][1]-.01/2**.5)<1e-14
+print("Six-element check",measured,response)
