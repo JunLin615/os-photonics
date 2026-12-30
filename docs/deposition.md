@@ -836,3 +836,28 @@ quadrature error alone does not ensure a small field error.
 约为 0.43849039 和 0.43847215。迭代误差远小于网格变化。窄光斑
 对照中，粗采样会制造表观增益。常量单元投影可记录遗漏功率，
 但不会恢复单元内部波形。输入误差、掩膜裁剪、物理吸收须分开。
+
+### Heat from both directions / 前膜双向吸收
+
+In `os_photonics.strip_return` select layer_absorption=true for a
+passive absorbing front coating. Glass, outside ports and rear interface
+stay lossless. This option belongs to the displaced rigid beam solver.
+At each x use [filmports](filmports.md) for independent left, right,
+in-phase and quadrature unit excitations. A layer dissipates
+a|g|²+b|z|²+2 Re(c conj(g)z) for local incident and delayed fields g,z.
+If u,v are the last two heat values then c=(u−a−b+i(a+b−v))/2.
+This retains interference between the external and delayed fields
+as well as between Gaussian inputs. The same phase convention applies
+to transmission from either direction by flux reciprocity.
+
+A and absorption_by_layer are fractions of the original uncut line
+power, in front-to-back order. Multiply by the specified W/m to
+obtain W/m of absorbed power. Use the range of ports.A for the sum
+under unknown mutual coherence. Individual layer extrema may be
+incompatible. Reported balance includes the integrated layer losses,
+the two collected ports, and lateral escape. It excludes initial misses.
+
+运行 `python examples/strip_return.py`。宽条带与独立高斯路径重叠的
+总损耗比较。窄于单次横移的条带只有首次入射，每层应等于单程吸收
+乘以截获比例。中等宽度时分别报告双向干涉产生的吸收与侧边流出。
+未把吸收等同于进入特定试样的热量，未包含玻璃吸收或侧面反射。
