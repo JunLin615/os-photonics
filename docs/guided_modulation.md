@@ -4643,3 +4643,59 @@ change earlier solver statuses.
 稳态，256 段另排除 660 mW。18 项可用对照均被覆盖。600 mW
 稳态和调制均未决。仅属不计浮点误差的必要条件，不预测温区外
 实际温度，原求解状态不变。
+
+### Separate depth intervals / 逐深度温区
+
+[Protocol A](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8232828769).
+Run `python -I tests/guided_depth_trap.py` and
+`python -I examples/guided_depth_trap.py` with NumPy and SciPy.
+The Python function `guided_depth_trap.depth_trap` uses the same fixed
+bath, passive normal-incidence pump from vacuum and constant thermal
+properties as above. Use zero peak and frequency for steady states.
+For periodic solutions power is mean plus peak times cosine.
+
+Intersect a separate temperature interval on each equal depth segment.
+The reference index is constant per segment at its temperature midpoint.
+Propagate both outgoing fundamental solutions and bound each modulus by
+the extrema of its complex tangent line with a quadratic remainder.
+Their product divided by the Wronskian gives the absolute Green kernel
+bound, taking the left solution at the earlier depth and the right one
+at the later depth. Apply the positive Neumann majorant to the field
+and its temperature derivative as above. The resulting lower, upper
+and derivative absorption profiles are constant within each segment.
+Multiply each by the same nonnegative instantaneous drive. For the
+derivative this bounds the absolute source difference per kelvin of
+uniform temperature error, even if the difference changes sign.
+
+Integrate the DC and sinusoidal responses at every segment edge.
+Interpolate with error at most segment length squared times the
+temperature curvature bound divided by eight. In fractional depth,
+curvature is film resistance times storage rate minus source, with
+both terms inside the product. Bound harmonic temperature magnitude
+by the front DC rise by thermal positivity. The lower front peak also
+tests the upper limit at depth zero. Each history entry bounds a
+hypothetical in-range solution. A strict separation beyond guard_K
+excludes it. After the requested rounds, expand the intersected box
+by expansion_K (here 0.01 K), clipping to valid_K. If the image fits
+with more than guard_K to spare and the derivative response is below
+one, the continuous temperature map contracts this closed set of
+steady or periodic film profiles in the uniform norm. This establishes
+a unique solution in that box in exact arithmetic. The support response
+is fixed by the film drive. No free stability conclusion follows.
+
+At both resolutions 4/7 steady cases and the 120 mW modulated control
+meet both tests. All three higher steady powers are excluded, including
+660 mW at 64 segments. At 256 segments the 600 mW steady front interval
+after 24 rounds is 317.7968–318.0268 K (outward display), with expanded
+box margin above 0.00337 K and ratio below 0.668. All 18 numerical
+controls are covered. The eight modulated 600 mW inputs remain unresolved
+on both grids. These floating-point evaluations lack rounding bounds.
+Large optical attenuation and large thermal propagation exponents can
+make transfer propagation ill-conditioned. No experimental data enter.
+
+逐格以区间中点建立非均匀折射率参照，计算连续光场包络。对三个吸收
+剖面逐段传播直流和正弦热响应，含格内温度曲率余项。必要区间逐轮求交，
+末轮扩 0.01 K 并裁至材料温区，映回盒内有余量且收缩才判盒内唯一。
+两档恒载各 4/7 通过、3/7 排除。600 mW 恒载细档前表面夹在
+317.7968–318.0268 K，八组同平均功率调制仍未决。120 mW 调制对照
+通过。未计舍入，不说明自由稳定性。大衰减或高频传递可能病态。
