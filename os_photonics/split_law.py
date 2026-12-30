@@ -44,3 +44,63 @@ def compare(*, red_pair, nominal_counts, split_error, relative_error,
         result.append(arms)
     gap = max(abs(F(x["mean"])-F(y["mean"])) for x, y in result)
     return dict(equal=gap == 0, gap_counts=str(gap), fractions=list(map(str, red)), arms=result)
+
+
+def _matching(costs, limit):
+    """Augment each new row along alternating edges with cost at most limit."""
+    rows, cols = {}, {}
+    for start in range(len(costs)):
+        queue, parent = [start], {}
+        for row in queue:
+            for col, cost in enumerate(costs[row]):
+                if col in parent or cost > limit:
+                    continue
+                parent[col] = row
+                if col in cols:
+                    queue.append(cols[col])
+                    continue
+                while True:
+                    source = parent[col]
+                    previous = rows.get(source)
+                    rows[source], cols[col] = col, source
+                    if previous is None:
+                        break
+                    col = previous
+                break
+            else:
+                continue
+            break
+        else:
+            return None
+    return [rows[i] for i in range(len(rows))]
+
+
+def match_gates(*, first, second, nominal_counts, split_error, relative_error,
+                dark_means, dark_change):
+    """Minimize the worst arm-mean gap under an unknown whole-record permutation.
+
+    Supply one sequence of nominal red fractions per alternative. All gates
+    use the same dose and uncertainty limits as compare. Nuisance parameters
+    may vary independently across gates. Each matched edge keeps both arms.
+    """
+    a, b = list(first), list(second)
+    if not a or len(a) != len(b):
+        raise ValueError("require two nonempty schedules of equal length")
+    dark = tuple(dark_means)
+    edges = [[compare(red_pair=(p, q), nominal_counts=nominal_counts,
+                      split_error=split_error, relative_error=relative_error,
+                      dark_means=dark, dark_change=dark_change) for q in b] for p in a]
+    costs = [[F(edge["gap_counts"]) for edge in row] for row in edges]
+    identity = max(row[i] for i, row in enumerate(costs))
+    levels = sorted({cost for row in costs for cost in row})
+    lo, hi = 0, len(levels)-1
+    while lo < hi:
+        mid = (lo+hi)//2
+        if _matching(costs, levels[mid]) is None:
+            lo = mid+1
+        else:
+            hi = mid
+    order = _matching(costs, levels[lo])
+    return dict(known_gap_counts=str(identity), gap_counts=str(levels[lo]),
+                equal=levels[lo] == 0, order=order,
+                witnesses=[edges[i][j] for i, j in enumerate(order)])

@@ -3178,3 +3178,30 @@ drift increased equality to 60/100 pairs at 10⁶ and left 30/100 at
 3000 项均与独立线性规划一致。1000 ppm 无漂移时两剂量各 30/100
 对可同分布，允许暗底漂移 20000 计数，10⁶ 档增至 60/100，10⁸ 档
 仍为 30/100。这些参数未要求符合某次具体观测。
+
+### Unknown whole-record labels / 整门标签未知
+
+Use `split_law.match_gates(first=a, second=b, **settings)` with two
+sequences of red fractions and the settings of `compare` excluding
+red_pair. Dose and uncertainty limits are the same at every gate.
+Nuisance values vary independently across gates and alternatives.
+The returned zero-based order maps each first gate to a second gate,
+keeping both arms together. Threshold the pairwise mean distances and
+find the lowest threshold admitting a perfect matching by augmenting
+paths. Zero distance gives equal independent Poisson laws under that
+assignment. Fixed labels use known_gap_counts.
+
+Run `python -I benchmarks/line_triangle_labels.py <red.jsonl`.
+[All 2400 cases](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8237042547)
+agreed with enumeration of six orders. Given the preceding red fraction
+p, use .25+.5p, .98−.5p and .615. This design uses the previously seen
+p near .73. Equal laws occurred in 890 cases with known labels and
+1669 with unknown labels. At 10⁶ counts, 1000 ppm and zero dark drift,
+30/100 became 65/100. These are synthetic cases with fixed but unknown
+correspondence, without a random permutation prior.
+
+两序列输入各门红端份额，整门匹配保留双臂。二分均值差阈值，用增广路
+寻找完全匹配。剂量与误差上限各门相同，允许各门分别标定。用已知 p
+约 .73 设计三个门，2400 项均与六排列穷举一致。标签已知时 890 项
+可同分布，未知时 1669 项。仅固定未知映射，不含随机置换先验或跨门
+共享增益约束。
