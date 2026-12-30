@@ -33,3 +33,18 @@ def ranges(*, model, offsets, panels=1, padding_K=0.):
         raise ArithmeticError("unresolved clock range")
     return dict(lower_K=lower, upper_K=upper, center_K=lower/2+upper/2,
                 radius_K=upper/2-lower/2)
+
+
+def forecast(*, model, boxes, panels=1, padding_K=0.):
+    """Union scaled rational hulls, preserving offset/amplitude box pairing."""
+    low, high = np.inf, -np.inf
+    for a, b, x, y in boxes:
+        if not 0 <= x <= y < np.inf:
+            raise ValueError("invalid amplitude")
+        row = ranges(model=model, offsets=(a, b), panels=panels, padding_K=padding_K)
+        lo, hi = row["lower_K"], row["upper_K"]
+        low = np.minimum(low, np.minimum(x*lo, y*lo))
+        high = np.maximum(high, np.maximum(x*hi, y*hi))
+    if not np.isfinite([low, high]).all():
+        raise ArithmeticError("empty or unbounded forecast")
+    return np.stack((low, high), axis=-1)

@@ -50,8 +50,10 @@ def setup_models(row):
     return steady, train, base, aug, more, common, q, external, p
 
 
-def study(row):
+def study(row, *, settings=None, predictor=predict):
     steady, train, base, aug, more, common, q, external, p = setup_models(row)
+    if settings is None:
+        settings = list(product((0., 5e-7, 1e-6), (0., 1e-6, .01)))
     for shift, power in product((-.0037, 0., .0061), (.998, 1.002)):
         f = 1+shift
 
@@ -66,7 +68,7 @@ def study(row):
         fit_q = fit(model=train, bands_K=bands(base), multiplier=amp, resolution=1e-8,
                     max_nodes=8192, padding_K=PAD)
         outer = restrict(model=aug, boxes=fit_q["boxes"], bands_K=bands(more), padding_K=PAD)
-        for r, h in product((0., 5e-7, 1e-6), (0., 1e-6, .01)):
+        for r, h in settings:
             cover = project(boxes=outer, conductivity=band(1., r), capacity=band(1., r),
                             clock=band(1., .01), power=band(1., .005),
                             decay=[1+a for a in delay], lifetime=band(1., h))
@@ -82,7 +84,7 @@ def study(row):
             if cover:
                 for key, model, ref in (("common", common, q(f)), ("external", external, p(1.))):
                     y, tail = ref
-                    pred = predict(model=model, boxes=[b[key] for b in cover], padding_K=PAD)
+                    pred = predictor(model=model, boxes=[b[key] for b in cover], padding_K=PAD)
                     diff = pred-power*y[..., None]
                     err = power*tail+PAD
                     record[key] = dict(prediction_K=pred.tolist(), target_K=(power*y).tolist(),
