@@ -9,7 +9,7 @@ from .slit_polar import _infer,nodes
 
 def solve(*,source,readings,axes,monitor,alpha,stationary,independent_poisson,
           wavelength_nm,irradiance_W_m2,half_deg,amplitude_tail,margin_N,gain_radius=0.,
-          field_margin=0.):
+          field_margin=0.,targets=()):
     """Use an independent +i monitor and common calibrated quadratures."""
     nodes(len(readings)-1)
     knots = 1+int("end" in axes)+int("middle" in axes)
@@ -45,6 +45,9 @@ def solve(*,source,readings,axes,monitor,alpha,stationary,independent_poisson,
     settings = dict(source=source,wavelength_nm=wavelength_nm,irradiance_W_m2=irradiance_W_m2,
                     half_deg=half_deg,readings=disks,counter=[-b,a],counter_radius=beam["radius"],
                     amplitude_tail=amplitude_tail,margin_N=margin_N,gain_radius=gain_radius)
+    if targets:
+        base["predictions"] = [dict(target=t,independent=_infer(None,**settings,target=t),
+                                    shared=_infer(shared,**settings,target=t)) for t in targets]
     return dict(base,status="bounded",readings=disks,independent=_infer(None,**settings),
                 shared=_infer(shared,**settings))
 
