@@ -14,7 +14,7 @@ FULL = [[0., 1.], [0., 1.]]
 def response(hz, n, probe, pump=PUMP, **changes):
     def rect(edges):
         return [[x*L for x in r] for r in edges]
-    args = dict(size_m=[L]*3, pump_m=rect(pump), probe_m=rect(probe), heat_W=HEAT,
+    args = dict(size_m=[L]*3, pump_m=rect(pump), probe_m=None if probe is None else rect(probe), heat_W=HEAT,
                 force_N=FORCE, conductivity_W_mK=K, capacity_J_m3K=CV, E_Pa=E, nu=0,
                 alpha_per_K=ALPHA, density_kg_m3=RHO, mass_per_s=DAMPING, frequency_Hz=hz,
                 orders=[n, n])

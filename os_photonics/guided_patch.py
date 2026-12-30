@@ -34,7 +34,7 @@ def _transfer(a, b):
     return thermal, ratio(np.tanh(b), b)
 
 
-def guided_patch(*, size_m, pump_m, probe_m, heat_W, force_N, conductivity_W_mK,
+def guided_patch(*, size_m, pump_m, probe_m=None, sample_xy_m=None, heat_W, force_N, conductivity_W_mK,
                  capacity_J_m3K, E_Pa, nu, alpha_per_K, density_kg_m3, mass_per_s,
                  frequency_Hz, orders):
     """Return complex reflected heat, force and joint paths (m), exp(+i Omega t).
@@ -44,6 +44,8 @@ def guided_patch(*, size_m, pump_m, probe_m, heat_W, force_N, conductivity_W_mK,
     maximum cosine orders [nx,ny]. Sides are insulated and shear free.
     Both transverse displacements vanish throughout. Rear axial motion
     and temperature rise are zero. Mass-proportional damping only.
+    Instead of probe_m, pass a list of [x,y] coordinates in sample_xy_m
+    to return lists of point paths on the front face.
     """
     import numpy as np
 
@@ -54,7 +56,14 @@ def guided_patch(*, size_m, pump_m, probe_m, heat_W, force_N, conductivity_W_mK,
             or not all(map(_finite, (nu, alpha_per_K, heat_W, force_N, mass_per_s, frequency_Hz)))
             or not -1 < nu < .5 or frequency_Hz < 0 or mass_per_s < 0):
         raise ValueError("need physical slab constants, real load amplitudes and nonnegative orders")
-    for rect in (pump_m, probe_m):
+    if (probe_m is None) == (sample_xy_m is None):
+        raise ValueError("choose one probe rectangle or a set of point samples")
+    if sample_xy_m is not None:
+        if (not isinstance(sample_xy_m, (list, tuple)) or not sample_xy_m
+                or any(not _vector(p, 2) or not 0 <= p[0] <= size_m[0] or not 0 <= p[1] <= size_m[1]
+                       for p in sample_xy_m)):
+            raise ValueError("need front-face sample coordinates in metres")
+    for rect in ((pump_m,) if probe_m is None else (pump_m, probe_m)):
         if (not isinstance(rect, (list, tuple)) or len(rect) != 2
                 or any(not _vector(r, 2) or not 0 <= r[0] < r[1] <= length
                        for r, length in zip(rect, size_m))):
@@ -70,7 +79,10 @@ def guided_patch(*, size_m, pump_m, probe_m, heat_W, force_N, conductivity_W_mK,
                 return (k == 0).astype(float)
             return np.cos(k*((hi+lo)/2))*np.sinc(k*(hi-lo)/(2*pi))
 
-        return k**2, (1.+(k != 0))*average(pump_m[i])*average(probe_m[i])
+        weights = (1.+(k != 0))*average(pump_m[i])
+        if probe_m is not None:
+            return k**2, weights*average(probe_m[i])
+        return k**2, weights*np.cos(np.outer(np.asarray(sample_xy_m)[:, i], k))
 
     x, y, h = size_m
     mu = E_Pa/(2*(1+nu))
@@ -84,9 +96,19 @@ def guided_patch(*, size_m, pump_m, probe_m, heat_W, force_N, conductivity_W_mK,
     if not mass_per_s and np.any((b.real == 0) & (abs(np.cos(b.imag)) < 1e-12)):
         raise ValueError("unresolved undamped pole")
     thermal, compliance = _transfer(a, b)
+    def evaluate(kernel):
+        if probe_m is not None:
+            return px @ kernel @ py
+        # Reuse one contraction for repeated x coordinates on a mesh.
+        _, indices, inverse = np.unique(np.asarray(sample_xy_m)[:, 0], return_index=True,
+                                        return_inverse=True)
+        return np.sum((px[indices] @ kernel)[inverse]*py, axis=1)
+
     scale = 2*h/(x*y)
-    heat = -scale*alpha_per_K*(1+nu)/(1-nu)*heat_W*h/conductivity_W_mK*(px @ thermal @ py)
-    force = scale*force_N/axial*(px @ compliance @ py)
+    heat = -scale*alpha_per_K*(1+nu)/(1-nu)*heat_W*h/conductivity_W_mK*evaluate(thermal)
+    force = scale*force_N/axial*evaluate(compliance)
     if not np.isfinite([heat, force, heat+force]).all():
         raise ValueError("nonfinite guided response")
+    if probe_m is None:
+        return dict(heat=heat.tolist(), force=force.tolist(), joint=(heat+force).tolist())
     return dict(heat=complex(heat), force=complex(force), joint=complex(heat+force))

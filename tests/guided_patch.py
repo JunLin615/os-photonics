@@ -32,6 +32,28 @@ def overlaps():
     np.testing.assert_allclose(pressure, 1/y, rtol=1e-12)
 
 
+def samples():
+    # The equal-weight midpoint average exactly eliminates all nonconstant
+    # cosine modes below twice the number of sample positions along each axis.
+    face = [[0, .2], [0, .3]]
+    points = [[.2*(i+.5)/3, .3*(j+.5)/4] for j in range(4) for i in range(3)]
+    args = dict(size_m=[.2, .3, .1], pump_m=[[0, .15], [.1, .2]], heat_W=.4, force_N=.6,
+                conductivity_W_mK=2, capacity_J_m3K=3, E_Pa=5, nu=.2, alpha_per_K=.001,
+                density_kg_m3=10, mass_per_s=.1, frequency_Hz=1., orders=[5, 7])
+    mean = guided_patch(**args, probe_m=face)
+    result = guided_patch(**args, sample_xy_m=points)
+    for k in mean:
+        np.testing.assert_allclose(np.mean(result[k]), mean[k], rtol=1e-12)
+    for invalid in ({}, dict(probe_m=face, sample_xy_m=points), dict(sample_xy_m=[[0, .31]])):
+        try:
+            guided_patch(**args, **invalid)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid sample configuration")
+
+
 if __name__ == "__main__":
     uniform()
     overlaps()
+    samples()
