@@ -182,6 +182,30 @@ def solve(*, wavelength_nm, radius_nm, core, shell_index, counter, spin,
     result = dict(axial_N=values[0], torque_Nm=values[1], net_W=values[2], heat_W=values[3],
                 m=orders, power_W=power, far_nm=F.reshape(polar, azimuth, 2),
                 iterations=iteration, relative_change=diff)
+    # The regular and outgoing U,V channels transform with the same
+    # angular momentum matrices. Act on the scattered state before taking
+    # the bilinear interference flux with the incident field.
+    up, down = np.zeros_like(scattered), np.zeros_like(scattered)
+    valid = m < l
+    j = np.flatnonzero(valid)
+    coeff = np.sqrt((l[j]-m[j])*(l[j]+m[j]+1))[:, None]
+    up[j+1] = coeff*scattered[j]
+    down[j] = coeff*scattered[j+1]
+
+    def transfer(rotated):
+        removed = -(cross(drive, rotated)+cross(rotated, drive))/k**2
+        carried = np.vdot(a, rotated[:, 3]*far)+np.vdot(b, rotated[:, 1]*far)
+        return scale*(removed-carried.real)/(299792458*k*1e9)
+
+    torque = np.array([transfer((up+down)/2), transfer((up-down)/(2j)), values[1]])
+    force = -scale/299792458*((w*np.sum(abs(F)**2, axis=1))@rays)
+    force[2] = values[0]
+    if not np.isfinite(torque).all() or not np.isfinite(force).all():
+        raise ArithmeticError("nonfinite momentum")
+    result.update(force_N=force, torque_vector_Nm=torque,
+                  radiation=dict(order=order, radius_nm=radius_nm, wavelength_nm=wavelength_nm,
+                                 counter=counter, spin=spin, irradiance_W_m2=irradiance_W_m2,
+                                 U_nm=a, V_nm=b))
     if samples:
         # Regular core coefficients, then concatenate core and shell in
         # increasing radius. The stored solver fields include a factor t.
@@ -203,3 +227,45 @@ def solve(*, wavelength_nm, radius_nm, core, shell_index, counter, spin,
         result["samples"] = dict(points_nm=position.reshape(-1, 3), weights_nm3=volume.ravel(),
                                  electric=cartesian.reshape(-1, 3), density_W_nm3=density.ravel())
     return result
+
+
+def surface_stress(*, radiation, surface_nm, polar, azimuth):
+    """Integrate vacuum tractions independently on a concentric sphere."""
+    order = radiation["order"]
+    if (not np.isfinite(surface_nm) or surface_nm <= radiation["radius_nm"]
+            or type(polar) is not int or type(azimuth) is not int
+            or polar <= order or azimuth <= 2*order):
+        raise ValueError("expected enclosing radius and resolved angular grid")
+    rays, w, l, _, root, Y, T, phi = _angular(order, polar, azimuth)
+    k = 2*pi/radiation["wavelength_nm"]
+    q = k*surface_nm
+    z = radiation["counter"]
+    spin = radiation["spin"]
+    a = radiation["U_nm"]*k/(-1j)**(l+1)
+    b = radiation["V_nm"]*k/(-1j)**(l+1)
+    h = spherical_jn(l, q)+1j*spherical_yn(l, q)
+    dh = h/q+spherical_jn(l, q, True)+1j*spherical_yn(l, q, True)
+    east = np.column_stack([-np.sin(phi), np.cos(phi), np.zeros_like(phi)])
+    south = np.cross(east, rays)
+
+    def outgoing(u, v):
+        er = (-1j*root*u*h/q)@Y
+        et, ep = np.split(np.r_[-1j*u*dh, v*h]@T, 2)
+        return er[:, None]*rays+et[:, None]*south+ep[:, None]*east
+
+    wave = np.exp(1j*q*rays[:, 2])[:, None]
+    pol = np.array([1, 1j*spin, 0])/np.sqrt(2)
+    E = (wave+z*wave.conj())*pol
+    H = -1j*spin*(wave-z*wave.conj())*pol
+
+    def traction(f):
+        return (f*np.sum(f.conj()*rays, axis=1)[:, None]).real-.5*rays*np.sum(
+            abs(f)**2, axis=1)[:, None]
+
+    loads = traction(E+outgoing(a, b))+traction(H+outgoing(-b, a))-traction(E)-traction(H)
+    factor = radiation["irradiance_W_m2"]*(surface_nm*1e-9)**2/299792458
+    force = factor*(w@loads)
+    torque = factor*surface_nm*1e-9*(w@np.cross(rays, loads))
+    if not np.isfinite(force).all() or not np.isfinite(torque).all():
+        raise ArithmeticError("nonfinite stress")
+    return dict(force_N=force, torque_vector_Nm=torque)

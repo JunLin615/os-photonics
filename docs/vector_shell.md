@@ -168,3 +168,41 @@ does not measure peak temperature or local accuracy.
 也不能作为表面热源直接投影。例中冷端距热源为 z，体平均温升可由解析
 权重独立计算。4³ 网格的分配与热离散误差相消，总误差达标但两分项
 均超限。8³ 和 12³ 的四例均达标。此处只验证体平均值，未验证峰值。
+
+## Vector force and torque / 三维力与力矩
+
+Read force_N and torque_vector_Nm in the optical xyz frame about the sphere
+centre. The existing axial_N and torque_Nm remain scalar z components.
+For an independent surface integral of the same scattered multipoles use
+
+```python
+from os_photonics.vector_shell import surface_stress
+check = surface_stress(radiation=row["radiation"], surface_nm=250,
+                       polar=24, azimuth=49)
+```
+
+For force the incident waves have no transverse momentum. Integrate the
+outgoing direction times intensity and use signed extinction along z.
+The angular momentum operators act on both U and V families at fixed l.
+The raising operator maps m to m+1 with factor √[(l−m)(l+m+1)].
+Apply Jx and Jy to the scattered field before taking its interference
+flux with the incident beams. Subtract the outgoing expectation of each
+operator and divide by angular frequency. The alternative stress integral
+reconstructs outgoing electric and magnetic waves on a vacuum sphere,
+adds both incident plane waves and removes the incident-only traction.
+Neither method resolves a local material load distribution.
+
+Run `OPENBLAS_NUM_THREADS=1 python benchmarks/shell_momentum.py`.
+[Fixed checks](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8224928657)
+cover both signs of the two perturbations above. All components passed
+refinement, two stress radii and a held 37° rotation. Maximum discrepancies
+were 1.70e−30 N and 2.69e−39 N m rounded up. For the positive j=1 example,
+transverse force is (−2.873, 31.07) ×10⁻²⁴ N, transverse torque
+(0.4281, −15.72) ×10⁻³⁰ N m. At j=3 the transverse components are
+consistent with zero by symmetry. Assign no sign inside the numerical floors.
+
+force_N 和 torque_vector_Nm 为光学坐标系的三分量合力与绕球心力矩。
+原有标量仍表示 z 分量。可在不同包围球面独立积分真空麦克斯韦应力，
+另用旋转算符作用于出射球模验证。两种方法共用同一散射解，不能据此
+推断材料表面的局部载荷。四组合成例通过两半径、加密和 37° 旋转对照。
+三次扰动的横向分量在数值误差内与零相容，不判方向。
