@@ -328,8 +328,10 @@ function solve(input,cache) {
   const tp=divide([2*m*V,0],add([V,0],scale(W,m*m)));
   if(lower) Object.assign(illumination,{ts,tp,kz_over_host_k:W,evanescent:Q>1});
   else Object.assign(illumination,{rs,rp});
+  const focus=input.glass_pupil?require("./glasspupil.cjs").focus(input,jones,k,m):null;
   function drive([x,y,z]) {
     if (!(sphere||z>pitch_nm/2)) throw Error("cubes must lie wholly above the interface");
+    if(focus) return focus.drive([x,y,z]);
     if(lower) {
       // Equal incident irradiance: field in the denser medium is
       // 1/sqrt(m) of the equivalent host unit electric field.
@@ -409,11 +411,12 @@ function solve(input,cache) {
   const {green_change,distinct_pairs}=active;
   if (![work_nm2,balance,green_change,angular_change].every(Number.isFinite))
     throw Error("nonfinite interface solution");
-  const status=history.at(-1).step>threshold?"feedback_unresolved":
+  const status=focus&&Math.max(focus.diagnostics.radial_change,focus.diagnostics.azimuth_change)>quadrature_rtol?
+    "illumination_unresolved":history.at(-1).step>threshold?"feedback_unresolved":
     (active.gradient?.after??0)>quadrature_rtol?"gradient_unresolved":
     Math.max(green_change,angular_change,active.consistency?.after??0)>quadrature_rtol?"quadrature_unresolved":
       balance>quadrature_rtol?"power_unresolved":"computed";
-  return {status,jones,illumination,history,work_nm2,absorption_nm2,...fine,balance_error_nm2,
+  return {status,jones,illumination:focus?.diagnostics??illumination,history,work_nm2,absorption_nm2,...fine,balance_error_nm2,
     diagnostics:{...result.diagnostics,sphere_feedback,consistency:active.consistency,gradient:active.gradient,
       grid_refinement_verified:false,azimuth_error_nm2,polar_increment_nm2,green_change,distinct_pairs,angular_change,balance,
       feedback_rtol:tol,feedback_threshold:threshold,quadrature_rtol,panels:2*N,azimuth_nodes:2*M},
@@ -702,6 +705,7 @@ function localHeat(input,actual) {
 }
 
 module.exports=function subvoxel(input) {
+  if(input.glass_pupil!==undefined) input=require("./glasspupil.cjs").prepare(input);
   const {basis=false,heat}=input;
   if(typeof basis!=="boolean") throw Error("expected boolean basis");
   if(heat!==undefined&&(!heat||typeof heat.source!=="string"||!heat.source.trim()||

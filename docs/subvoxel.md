@@ -722,3 +722,47 @@ the stopping threshold. The last iteration change is a diagnostic.
 切向电磁场连续求驱动，在正入射、30°、临界角及 56° 分别核对
 三个复偶极分量。临界角附近需检查角度与折射率误差。这里没有
 模拟真实棱镜、有限光斑或界面粗糙度。
+
+## Coherent annular illumination through glass / 玻璃侧相干环形照明
+
+```python
+from os_photonics import solve
+q = {"task":"subvoxel","wavelength_nm":532,"substrate_n":1.5,"pitch_nm":20,"origin_nm":[0,0,32],"cells":[{"ijk":[0,0,0],"n":[1.5,0.02]},{"ijk":[2,1,1],"n":[1.7,0.03]}],"feedback_rtol":1e-10,"glass_pupil":{"na":1.4,"inner_na":0.8,"source":"synthetic","power_W":0.001,"origin_xy_nm":[9,15]},"collection":{"na":1.4,"inner_na":0.8,"analyzer":[1,0,0],"receive":{"source":"synthetic","origin_xy_nm":[9,15],"phase_rad":[0,1.57],"reference_sqrt_W":[0.0001,0]}}}
+r = solve(q)["result"]
+print(r["status"],r["illumination"],r["heat"],r["collection"]["receive"])
+```
+
+Supply glass_pupil instead of the plane-wave incidence parameters and
+heat. Specify the input NA limits in the glass, an origin_xy_nm in the
+interface plane (default [0,0]), source label and total power_W.
+Use a full annulus with constant complex Jones coefficients in the
+transported frame per unit solid angle. All phases coincide at the
+given interface point before refraction. Set collection independently.
+Omit receive.irradiance_W_m2. The reference irradiance is power_W
+divided by the **glass wavelength squared** by Parseval. The angular
+field amplitude is 1/√Ω over Ω sr. Integrate over glass solid angle,
+including the electric transmission factors and 1/√m of the glass
+plane-wave model. Thus heat.power_W is absolute. The normalized nm²
+quantities refer to this reference irradiance. The receive channel
+excludes specular reflection and uses its own coherent reference.
+
+Use radial (4–32, default 10) and azimuth (6–48, default 16) as base
+orders. Split μ=cos θ at the critical value and integrate in
+√|μ−μcritical|. Fine orders double both counts. Compare fields separately
+with halved radial and shifted halved azimuth rules. Scale maximum site
+differences by √Ω. Exceeding quadrature_rtol returns illumination_unresolved
+and blocks heat conversion. These are diagnostics, not error bounds.
+The phase variation from the lateral offset must be under 32 rad.
+
+For equal illumination and collection annuli with x input and x analyzer,
+compare amplitude_nm with m k² Σ pⱼ·Eⱼ, using dimensionless incident
+background fields at each site and **no conjugation**. Change the far
+azimuth by π, use the glass solid angle element |W| d|W| dφ/(mV)
+and substitute the two interface transmission coefficients. The identity
+includes the −i phase of supercritical collection. Run
+`node tests/glasspupil.cjs` for subcritical, mixed and supercritical checks.
+
+上述合成例在玻璃中输入 1 mW，NA 为 0.8–1.4，约 79.35% 入射功率
+在临界角以上，两个体素合计吸收约 62.084 nW。折射率匹配且 NA 为
+0–0.85 时，独立 voxfocus 积分与本模型均得约 52.450 nW。未验证
+实际物镜的切趾、透过率、像差或体素材料的适用性。
