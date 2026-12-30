@@ -3681,3 +3681,15 @@ for maps in [[((3**.5,1j),(1j,3**.5))],[((1,0),(1,0)),((0,1),(0,-1))]]:
     print("Missing Mueller blocks",subset,interval)
 
 subprocess.run([sys.executable,"-I",str(script.with_name("pulse_storage.py"))],check=True)
+
+from os_photonics.partial_mueller import conversion
+for values,minimum,diagonal_limit in [
+        ([-.118507,-.119546,-.991623,-.992363,.046003,-.046418],.000531390418,.000531390418),
+        ([-.116897,-.118181,-.991528,-.991236,.045461,-.046016],.000038401868,.000642),
+        ([0,0,1,-1,0,0],0.,1.),
+        ([1,1,1,1,0,0],1-2**-.5,1-2**-.5)]:
+    thresholds = conversion(values,source="measurement replay and synthetic limits")["uniform_error_brackets"]
+    for name,expected in (("mixture",minimum),("diagonal_mixture",diagonal_limit)):
+        low,high=thresholds[name]
+        assert low<=high and max(abs(low-expected),abs(high-expected))<1e-9
+    print("Uniform error thresholds",thresholds)

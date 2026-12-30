@@ -10,6 +10,57 @@ def consistency(a,b,c,d,e,f):
     return co,cross,excess,excess/sqrt(6)
 
 
+def entry_thresholds(elements):
+    """Uniform entry error for mixtures, with a primal and dual bracket."""
+    a,b,c,d,e,f = elements
+    pairs = [(abs(p+q)/2,abs(p-q)/2) for p,q in ((a,b),(c,d),(e,-f))]
+
+    def allocate(error):
+        # Within each pair |du|+|dv|<=error. Discard signs and
+        # reduce both components as far as possible jointly.
+        lo,hi = 0.,1.
+        for _ in range(48):
+            x = (lo+hi)/2
+            u,v = [],[]
+            for p,q in pairs:
+                t = max(0.,p+q-error)
+                u.append(min(p,max(t-q,(1-x)*t)))
+                v.append(min(q,max(t-p,x*t)))
+            U,V = hypot(*u),hypot(*v)
+            if U*x>=V*(1-x):
+                hi = x
+            else:
+                lo = x
+        scale = max(U/(1-x),V/x)
+        if not scale:
+            return 0.,0.
+        # Any two vectors of lengths <=1 give a separating functional.
+        w = [i/(1-x)/scale for i in u]
+        z = [j/x/scale for j in v]
+        value = sum(i*p+j*q for (p,q),i,j in zip(pairs,w,z))
+        cost = sum(max(i,j) for i,j in zip(w,z))
+        return U+V,max(0.,(value-1)/cost)
+
+    def bracket(diagonal):
+        lo,hi = 0.,max(p+q for p,q in pairs)
+        if diagonal:
+            lo = max(q for p,q in pairs)
+        lower = lo
+        for _ in range(46):
+            trial = (lo+hi)/2
+            if diagonal:
+                value = hypot(*(max(0.,p+q-trial) for p,q in pairs))
+            else:
+                value,bound = allocate(trial)
+                lower = max(lower,bound)
+            if value<=1:
+                hi = trial
+            else:
+                lo = trial
+        return [max(0.,(lo if diagonal else lower)-1e-13),hi+1e-13]
+    return dict(mixture=bracket(False),diagonal_mixture=bracket(True))
+
+
 def conversion(elements, *, source, radius=None):
     """Bound crossed power / total return under an absolute six-vector L2 budget."""
     if not isinstance(source,str) or not source.strip():
@@ -34,6 +85,7 @@ def conversion(elements, *, source, radius=None):
                   thresholds_l2=dict(mixture=minimum,single=pure_distance(center),
                                      diagonal_mixture=distance(0.),
                                      diagonal_single=pure_distance(0.)))
+    result["uniform_error_brackets"] = entry_thresholds(elements)
     if radius is None:
         return dict(result,status="unknown_error")
     if type(radius) not in (int,float) or not isfinite(radius) or radius<0:
