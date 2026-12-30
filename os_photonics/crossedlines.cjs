@@ -38,7 +38,7 @@ function events(device,axis,na,index) {
   return output
 }
 
-module.exports=function crossedlines({source,device,lines,rays,detector,receiver,stokes=[1,0,0,0],spectrum_W_nm,panels=1,atol_W}) {
+module.exports=function crossedlines({source,device,lines,rays,detector,compare_detector,receiver,stokes=[1,0,0,0],spectrum_W_nm,panels=1,atol_W}) {
   const {axis,na,analyzer}=receiver??{}
   check(typeof source==='string' && source.trim() && device && unit(axis) && axis[2]!==0 &&
     (analyzer===undefined || unit(analyzer) && Math.abs(dot(axis,analyzer))<1e-12),
@@ -46,6 +46,7 @@ module.exports=function crossedlines({source,device,lines,rays,detector,receiver
   const side=axis[2]>0?'T':'R',index=(side==='T'?device.substrate_n:device.incident_n)??1
   const continuous=spectrum_W_nm!==undefined
   const joint=rays!==undefined
+  check(compare_detector===undefined || detector!==undefined,'Receiver audit needs detector calibration')
   check(!continuous || detector===undefined,'Detector calibration requires discrete samples')
   if (joint) {
     check(!continuous && lines===undefined && Array.isArray(rays) && rays.length>0 && rays.length<=32 &&
@@ -115,6 +116,16 @@ module.exports=function crossedlines({source,device,lines,rays,detector,receiver
     ...(joint?{rays,by_ray:by_line}:{lines,by_line,events:events(device,axis,na,index)}),
     warnings:[joint?'independent_rays_only':'discrete_lines_only','harmonic_refinement_required']}
   if (detector!==undefined) output.detector=photocount(detector,by_line)
+  if (compare_detector!==undefined) {
+    const {harmonics,atol_e_s,minimum_e_s}=compare_detector??{}
+    check(h===1 && harmonics===2 && Number.isFinite(atol_e_s) && atol_e_s>0 &&
+      (minimum_e_s===undefined || Number.isFinite(minimum_e_s) && minimum_e_s>=0) &&
+      Object.keys(compare_detector).every(k=>['harmonics','atol_e_s','minimum_e_s'].includes(k)) &&
+      by_line.length*profiles.length*(3**6+5**6)<=150000,
+      'Compare H=1 to 2 within budget with positive atol_e_s and optional nonnegative minimum_e_s')
+    const high=crossedlines({source,device:{...device,harmonics},lines,rays,detector,receiver,stokes})
+    output.refinement=audit(output,high,compare_detector)
+  }
   return output
 }
 
@@ -237,20 +248,62 @@ function photocount(spec,rows) {
     check(p>=-1e-12*row.incident_W,'Negative detector power')
     const rate=Math.max(0,p)*(w*1e-9)/hc
     const i=bands.findIndex(b=>w>=b[0][0] && w<=b.at(-1)[0])
-    let qe=[0,1]
-    if (i<0) uncovered_W+=Math.max(0,p)
-    else {
+    let qe=[0,1],weights
+    if (i<0) {
+      uncovered_W+=Math.max(0,p)
+      weights=[[w,1]]
+    } else {
       const band=bands[i],j=band.findIndex(r=>r[0]>=w)
       const hi=band[j],lo=hi[0]===w?hi:band[j-1]
       const t=hi===lo?0:(w-lo[0])/(hi[0]-lo[0])
       qe=[1,2].map(k=>(1-t)*lo[k]+t*hi[k])
+      weights=hi===lo?[[w,1]]:[[lo[0],1-t],[hi[0],t]]
     }
     photons_s+=rate
     const bounds=qe.map(v=>v*rate)
     bounds.forEach((v,k)=>{bounds_e_s[k]+=v})
-    row.detector={band_index:i<0?null:i,qe,photons_s:rate,bounds_e_s:bounds}
+    row.detector={band_index:i<0?null:i,qe,weights,photons_s:rate,bounds_e_s:bounds}
   }
   check([uncovered_W,photons_s,...bounds_e_s].every(Number.isFinite),'Unresolved detector rate')
   return {source,qe_bands:bands,photons_s,bounds_e_s,uncovered_W,
     status:uncovered_W>0?'incomplete':'covered',warnings:['single_electron_limit','qe_only']}
+}
+
+// Compare both Fourier supports with one common detector. The difference
+// is linear in the unknown knot efficiencies. Aggregate signed photon-rate
+// coefficients before maximizing. In a calibration gap, repeated samples
+// at exactly the same wavelength still share one unknown efficiency.
+function audit(low,high,{harmonics,atol_e_s,minimum_e_s}) {
+  const lower=low.by_ray??low.by_line,upper=high.by_ray??high.by_line
+  const terms=new Map()
+  const changes=upper.map((r,i)=>{
+    const old=lower[i]
+    check(r.wavelength_nm===old.wavelength_nm && r.orders.length===old.orders.length &&
+      r.orders.every(o=>old.orders.some(p=>o.m===p.m && o.n===p.n && o.accepted===p.accepted)),
+      'Cannot compare inconsistent order masks')
+    const photons_s=r.detector.photons_s-old.detector.photons_s
+    for (const [w,weight] of r.detector.weights) {
+      if (!terms.has(w)) {
+        const b=r.detector.band_index
+        const qe=b===null?[0,1]:high.detector.qe_bands[b].find(k=>k[0]===w).slice(1)
+        terms.set(w,{wavelength_nm:w,qe,photons_s:0})
+      }
+      terms.get(w).photons_s+=weight*photons_s
+    }
+    return {wavelength_nm:r.wavelength_nm,detected_W:r.detected_W-old.detected_W,photons_s}
+  })
+  const coefficients=Array.from(terms.values()).sort((a,b)=>a.wavelength_nm-b.wavelength_nm)
+  const delta_bounds_e_s=[0,1].map(end=>coefficients.reduce((z,{photons_s,qe})=>
+    z+photons_s*qe[photons_s<0?1-end:end],0))
+  const worst_e_s=Math.max(...delta_bounds_e_s.map(Math.abs))
+  check(Number.isFinite(worst_e_s),'Unresolved harmonic rate comparison')
+  const decision=([lo,hi])=>minimum_e_s===undefined?null:
+    lo>=minimum_e_s?'meets':hi<minimum_e_s?'below':'indeterminate'
+  const coarse=decision(low.detector.bounds_e_s),fine=decision(high.detector.bounds_e_s)
+  return {harmonics,atol_e_s,minimum_e_s,coarse,fine,changes,coefficients,
+    detected_W:high.detected_W,delta_W:high.detected_W-low.detected_W,
+    absolute_sum_W:changes.reduce((v,r)=>v+Math.abs(r.detected_W),0),
+    detector:high.detector,delta_bounds_e_s,worst_e_s,
+    status:worst_e_s<=atol_e_s && coarse===fine && coarse!=='indeterminate'?'within_tolerance':'unresolved',
+    warnings:['shared_piecewise_linear_qe','two_harmonic_supports_only']}
 }

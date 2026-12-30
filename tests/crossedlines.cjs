@@ -133,6 +133,36 @@ for (const bad of [{receiver:{axis,analyzer:axis,na:.1}},{lines:[[600,1],[599,2]
   }
 }
 
+// Almost equal total power can hide a detector threshold crossing.
+// Independent holdout: solve the four endpoint calibration curves by
+// direct interpolation at each line, with no knot aggregation.
+{
+  const x={source:'synthetic',device:{period_nm:720,period_y_nm:480,thickness_nm:90,
+    indices:[[2.3,1],[1,1]]},receiver:{axis:[0,0,1],na:.3},lines:[[515,1e-6],[585,2.85e-6]],
+    detector:{source:'synthetic',qe_bands:[[[500,.15,.17],[600,.8,.82]]]},
+    compare_detector:{harmonics:2,atol_e_s:1e11,minimum_e_s:4.4e12}}
+  const y=solve(x),r=y.refinement
+  check(r.absolute_sum_W>3e-7 && Math.abs(r.delta_W)<2e-10,'spectral cancellation')
+  check(r.coarse==='meets' && r.fine==='below' && r.status==='unresolved',
+    'threshold changes across supports')
+  const extrema=[]
+  for (const blue of [.15,.17]) for (const red of [.8,.82]) {
+    let low=0,high=0
+    for (const [i,line] of y.by_line.entries()) {
+      const w=line.wavelength_nm
+      const qe=((600-w)*blue+(w-500)*red)/100
+      const perW=qe*w*1e-9/(6.62607015e-34*299792458)
+      low+=perW*line.detected_W
+      high+=perW*(line.detected_W+r.changes[i].detected_W)
+    }
+    extrema.push(high-low)
+  }
+  near(r.delta_bounds_e_s[0]/Math.min(...extrema),1)
+  near(r.delta_bounds_e_s[1]/Math.max(...extrema),1)
+  check(r.worst_e_s<y.detector.bounds_e_s[1]-r.detector.bounds_e_s[0],
+    'a single detector curve excludes independent calibration extremes')
+}
+
 // Optional installed replay of the public JSON. Read data only, and
 // isolate the interpreter from the checkout.
 if (typeof process!=='undefined' && process.argv.includes('--installed-rays')) {
