@@ -3942,3 +3942,5 @@ subprocess.run([sys.executable,"-I",str(script.with_name("strip_return.py"))],ch
 subprocess.run([sys.executable,"-I",str(script.with_name("strip_diffraction.py"))],check=True)
 
 subprocess.run([sys.executable,"-I",str(script.with_name("reflected_mueller.py"))],check=True)
+
+subprocess.run([sys.executable,"-I",str(script.with_name("pulse_gate.py"))],check=True)

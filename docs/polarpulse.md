@@ -308,3 +308,35 @@ shutter remains below 5 × 10⁻¹⁷ J/m (about 4.935 × 10⁻¹⁷).
 With ±0.2 fs the nominal and +0.2 fs samples instead straddle the
 limit. This conclusion depends on the synthetic spectrum, time origin
 and clock bounds. It does not assume independent per-window jitter.
+
+## A fixed input polarization and a throughput floor / 共用偏振与通量下限
+
+Run `python examples/pulse_gate.py` or pipe the example's case(121)
+dictionary as JSON to `python -m os_photonics.pulse_gate`. Supply
+a scalar complex spectrum in √(J/m) with the polarpulse frequency grid
+(3 to 256 bins). One unit Jones pair multiplies every bin. Select
+port "transmitted" or "reflected", gate_fs and minimum_throughput
+(1e−7 to 1). Both full-period and gated energies are computed relative
+to full incident energy. The reported fraction divides gated output
+energy by full-period energy **of the selected port**.
+
+The normalized Stokes vector s of the common input has unit length.
+Integrate four input states (+Q, −Q, +U, +V) to get affine functions
+T=a+t·s and G=b+g·s. At trial fraction f optimize G−f T on the
+spherical cap T≥minimum_throughput. The optimum is in the direction
+of the signed objective or on the rim in its projected direction.
+Bisect f and replay both extremizing Jones states. The computation
+retains the spectral grid, edge warnings and finite period conventions.
+Check basis_checks, minimum and maximum for wrap or cancellation flags.
+A computed status indicates numerical replay, without certification
+against bandwidth, period or material errors.
+
+In the rotated synthetic plate a 12–28 fs gate collects roughly
+46.76%–82.54% of transmitted energy if transmission must reach 90%.
+The slower axis alone would give only 2.04% but transmits only 80%.
+The example checks a 241-bin grid at half frequency spacing and an
+independent Airy sum with 1024 time midpoints.
+
+固定同一输入偏振，不能逐频点重新挑选。快慢轴在总透射能量与门内能量
+中的贡献不同。合成例同时检查通量下限和曝光占比。输出保留各端点的
+琼斯向量及边缘警告。仅限给定周期和谱宽，不把窄带群延迟当作门内能量。
