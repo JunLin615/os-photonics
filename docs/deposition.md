@@ -85,6 +85,37 @@ resolution. No formal rounding guarantee. Area statistics are unchanged.
 on_passing_area_W 是落在合格区域的入射功率。各通道区间端点不能任意拼接。
 假定所有光学样本共享给定光斑，忽略相干衍射和探测器截光。
 
+### Split reference before the coating
+
+With the 128-cell strip and 1 W beam above, set center_x_mm=[0,.05]
+and add this object inside gaussian as split_sensor:
+
+```json
+{"axis":"x","source":"synthetic","edges_mm":[-0.3,0,0.3],"left_e":[9999,10001],"right_e":[9999,10001],"saturated":false,"simultaneous":true}
+```
+
+The two effective electron intervals must include dark subtraction
+and relative gain calibration errors. A common unknown positive scale
+cancels. Both halves span the same orthogonal extent, share a timestamp
+and see a calibrated image of the **incoming** beam in coating mm.
+edges_mm gives the low edge, split and high edge along x (or y).
+The reference aperture and the product area can differ. The beam width,
+registration between planes and split location are fixed here.
+
+For increasing center, the ratio of the two Gaussian densities at any
+two centers is monotone across the sensor. Consequently the right/left
+mass ratio increases, even after clipping. Bisection eliminates only
+centers outside the ratio interval using padded finite-aperture masses.
+The output registration gives the retained outer center interval.
+Readings must be simultaneous, positive and unsaturated. Contradictions
+or a numerically dark reference aperture raise errors. No correction
+is available for unknown differential gain or a distorted beam.
+
+For this synthetic split, the retained center range is about 0–0.000047 mm.
+The 10 mW reflected-power ceiling now holds for the stated thickness
+assumptions. The counts are hard calibration intervals, with no Poisson
+coverage implied. Do not use reflected counts as the reference.
+
 ### Absorbing layers / 分层吸收
 
 Use `footprint.method="taylor"` with transparent, propagating exterior
