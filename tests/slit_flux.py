@@ -1,0 +1,19 @@
+import numpy as np
+from os_photonics.slit_flux import fields, integrate
+
+
+def flux(v, f):
+    return integrate(wavelength_nm=532, v=v, amplitudes=f, width_nm=2000,
+                     center_nm=123, order=48)
+
+
+for u in (0, .7):
+    for v in (0, -.31, .62):
+        assert abs(flux([v], fields(u, [v], [1j], [2]))-10000) < 1e-10
+v = np.array([-.75, -.12, .31, .41])
+f = fields(.5, v, [1j, 2, -1, 0], [3, 2j, 0, 1])
+k = (v[:, None]-v)/532
+kernel = 2000*np.sinc(2000*k)*np.exp(2j*np.pi*123*k)
+ex, ey, hx, hy = f.T
+exact = (ex@kernel@hy.conj()-ey@kernel@hx.conj()).real
+assert abs(exact-flux(v, f)) < 1e-9

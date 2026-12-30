@@ -1481,3 +1481,5 @@ Exact arithmetic applies to the supplied table, not optical propagation.
 原六组最小改动解在八个新工况中漏掉一项。重新合并拟合只能给出
 这 14 项的共同解，不能抵消留出失败。以上误差半径由假设指定，
 没有独立实测或角谱收敛保证。
+
+[Coherent finite-y receiver on a uniform plate / 均匀平板有限宽接收](slit_flux.md)
