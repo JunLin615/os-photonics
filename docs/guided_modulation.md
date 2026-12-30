@@ -2501,3 +2501,30 @@ power, separate from the feedback test of strip means.
 尾界改用三次倒数和。固定热源下两频率各层连续横向均温均在 300–320 K，
 但相对原条带均值的 0.01 K 限值两档均失败。细档最大差区间外取整为
 [0.458,0.489]、[0.448,0.478] K。此项不含连续横向反馈重解。
+
+### Continuous lateral feedback / 连续横向反馈
+
+In `lateral_bound` supply `continuous=dict(modes=1024, subdivisions=64,
+phases=256)` to change the target to local absorption at every x.
+The incident profile is still piecewise uniform. The center is the
+original discontinuous strip-mean temperature. Use the upper bound
+on the continuous fixed-source deviation in place of the strip tail.
+The optical derivative bounds apply throughout the ball about this
+center. Since lateral diffusion from bounded volume sources produces
+continuous temperatures, at each edge at least one adjacent error
+is at least half the jump. A sampled half jump above the radius gives
+`excluded_radius` for that center, regardless of contraction.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227888801).
+Run `python -I tests/guided_strip_tail.py` and
+`python examples/guided_continuous_lateral.py`. The worst-case errors
+must exceed 0.463 and 0.453 K for the two frequencies. A 0.01 K
+uniform target is excluded. At radii 0.75, 1 and 1.5 K all six tubes
+remain inside the material range, but none meet the local feedback
+test. The gain bound exceeds one at 1.5 K. The narrower bounds for
+the original strip-mean model still refer to that different target.
+
+对连续横向局部吸收，用固定热源点温差界代替条带均温截断界。连续解在
+公共边缘只有一个温度，因此与任一分段常值近似的最大差至少是相邻跳变
+的一半。两频率下界分别超过 0.463、0.453 K，排除全域 0.01 K 目标。
+三档较大半径温区均合法，但六项回路检验皆未决。原条带均温结论保留。

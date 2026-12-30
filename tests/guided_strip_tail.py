@@ -24,6 +24,16 @@ def check():
     assert uniform["status"] == strip["status"] == "local"
     assert strip["spatial_K"] == strip["gain"] == 0.
     np.testing.assert_allclose(strip["error_K"], uniform["error_K"], atol=1e-14, rtol=0.)
+    spatial = dict(modes=32, subdivisions=8, phases=16)
+    full = lateral_bound(**settings, incident_W=[.05]*2, peak_W=[.01]*2,
+                         power_W=np.repeat(power[:, None, :]/2, 2, axis=1), continuous=spatial,
+                         length_m=1e-4, modes=8, mechanics=data["mechanics"])
+    assert full["status"] == "local" and full["continuity_floor_K"] < 1e-14
+    assert full["spatial_K"] < 1e-14
+    sharp = lateral_bound(**settings, incident_W=[.1, 0.], peak_W=[.02, 0.],
+                          power_W=power[:, None, :]*np.array([1., 0.])[None, :, None], continuous=spatial,
+                          length_m=1e-4, modes=8, mechanics=data["mechanics"])
+    assert sharp["status"] == "excluded_radius" and sharp["continuity_floor_K"] > .01
     q = np.ones((2, 4, 1))
     flat = strip_tail(**shared, power_W=q, modes=8)
     assert flat["cycle_K"] == flat["cycle_m"] == 0.
