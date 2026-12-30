@@ -6285,3 +6285,35 @@ on outcomes. No time bound follows when phase can stall.
 失败，两个结果分别保留。5000 ppm 的 .08 F0 与留出 7500 ppm
 的 .0795 F0 均可排除在温区内推进 13/8 周期，.0805 F0 两者
 均未决。允许相位停顿，不能给出秒数上限。
+
+### Independent thermal coefficients / 逐层热误差
+
+[Protocol 13A](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8235401388).
+Run `python -I examples/guided_layer_tail.py` and
+`python -I tests/guided_layer_tail.py` after installation with python-flint.
+The two conductivities, two heat capacity densities and contact conductance
+now have five independent constant factors in 1±e. Keep each support phase
+v fixed and set the mode rate to v²/(Rs Cs). Evaluate the film phase and
+flux, contact jump and support profile for this actual mode using Arb boxes.
+Each exact profile obeys both diffusion equations and interface conditions
+and has a positive bath endpoint. Before time evolution the normalized DC
+rise is at most one in the film and (1−x)Rs/(Rs+Rc) at support depth x.
+Add enough of the positive slowest mode to cover the largest deficit
+divided by its lower amplitude over the film and 4096 closed support cells.
+Only after this comparison use lower rates to bound decay on the film,
+where all mode amplitudes are positive. Unverified conditions raise
+ArithmeticError. They give no temperature conclusion.
+
+At 5000 ppm the first weight increases from .76029460 to about .760637.
+At 100 µs the dimensionless residual bound rises from .065437 to .067084.
+The 7500 ppm holdout gives about .067946. The 96 and 160 bit *bounds*
+can differ as interval overestimation varies. The tail alone does not
+decide confinement or stability.
+
+膜和支撑的导热率、热容密度及接触热导各自乘以 1±e 内独立常数。
+固定支撑相位，用实际参数构造满足两层热方程和接触条件的模态。
+初始归一化温升在膜内至多为一，在支撑深度 x 至多为
+(1−x)Rs/(Rs+Rc)。逐格验证，缺口由严格为正的首模补足。仅在膜内
+取最慢衰减上界。5000 ppm 时 100 µs 余热上界约 .067084，留出
+7500 ppm 约 .067946。不同位数的区间余量可不同。仅限合成模型，
+单独的余热界不能判断温区保持或稳定性。
