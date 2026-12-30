@@ -1,4 +1,5 @@
 """Signed broadening with one mixing fraction and local wavelength biases."""
+from fractions import Fraction
 from math import comb
 from flint import arb, arb_poly
 from .radial_enclosure import _real
@@ -7,7 +8,7 @@ from .radial_enclosure import _real
 def curves(model, points, bias_range):
     """At each incident atom form the two bias-endpoint polynomials in q."""
     low, high = map(_real, bias_range)
-    if not (low <= high and abs(3*low) <= 1 and abs(3*high) <= 1):
+    if not (Fraction(bias_range[0]) <= Fraction(bias_range[1]) and abs(3*low) <= 1 and abs(3*high) <= 1):
         raise ValueError("require a nonnegative density at each bias endpoint")
     c = model["coefficients_N"]
     if not c or not points:
@@ -46,7 +47,8 @@ def controls(poly, left, right, degree):
 def envelope(curve, weights, mixing_range, remainder_N):
     """One q shared across support, with a separate bias per wavelength."""
     lo, hi = map(_real, mixing_range)
-    if not 0 <= lo <= hi <= 1 or not remainder_N >= 0 or not curve:
+    if (not 0 <= Fraction(mixing_range[0]) <= Fraction(mixing_range[1]) <= 1
+            or not remainder_N >= 0 or not curve):
         raise ValueError("require a calibrated mixing interval and nonnegative force tail")
     degree = max(0, max(p.degree() for pair in curve.values() for p in pair))
     coefficients = [arb(0)]*(degree+1)
@@ -100,3 +102,26 @@ def bias_vertices(points, bias_range, slope):
     if rate == 0 or low == high:
         return sorted({(low,)*len(t), (high,)*len(t)})
     return sorted(tails(0))
+
+
+def challenge(*, basis, spectra, floor, bias_range, mixing_range):
+    """Sensitivity of two already checked spectra. Keep the original monitor fit."""
+    from .line_metamer import spectrum
+    from .line_readback import render_force
+
+    if any(not isinstance(r, (list, tuple)) or len(r) != 2 for r in (bias_range, mixing_range)):
+        raise ValueError("require two endpoints for each challenge range")
+    first, second = [spectrum(item["positions"], item["masses"]) for item in spectra]
+    points = sorted(set(first) | set(second))
+    diff = {t: second.get(t, 0)-first.get(t, 0) for t in points}
+    profiles = []
+    for model in basis:
+        kernel = curves(model, points, bias_range)
+        a, b, shared = [envelope(kernel, s, mixing_range, model["remainder_N"])
+                        for s in (first, second, diff)]
+        text, signs = render_force([a, b], floor)
+        status = "unresolved" if 0 in signs else "opposite" if signs[0] != signs[1] else "same"
+        profiles.append(dict(status=status, signs=signs, force_N=text,
+                             shared_difference_N=shared.str(more=True),
+                             independent_difference_N=(b-a).str(more=True)))
+    return dict(status="bounded", bias_range=bias_range, mixing_range=mixing_range, profiles=profiles)
