@@ -49,6 +49,9 @@ module.exports=function criticalbeam({source,stack,waist_nm,distance_nm=0,
     rate+=2*k0*d*pmax/qmin
   }
   let phase_step_rad=0
+  const safe=require('./reflectionturn.cjs')([[n,0],...rows.map(l=>l.n),[nc,0]],
+    rows.map(l=>l.thickness_nm),k0,stack.polarization)
+  const risks=[]
   const samples=new Map()
   function at(p){
     if(samples.has(p))return samples.get(p)
@@ -83,6 +86,8 @@ module.exports=function criticalbeam({source,stack,waist_nm,distance_nm=0,
         if(previous){
           if(!(dir*(v.p-previous.p)>0))throw Error('Repeated angular node')
           if(count===2*panels)phase_step_rad=Math.max(phase_step_rad,rate*Math.abs(v.p-previous.p))
+          if(count===2*panels&&!safe(previous.p,v.p))
+            risks.push([Math.min(previous.p,v.p),Math.max(previous.p,v.p)])
           if(j%2)left=previous
           else{
             // Simpson integral of W Im(conj(r) dr). Differentiate
@@ -109,6 +114,6 @@ module.exports=function criticalbeam({source,stack,waist_nm,distance_nm=0,
     Math.abs(coarse.centroid_nm-fine.centroid_nm))
   const power_change=Math.max(...['R','T','A','above_critical'].map(k=>Math.abs(coarse[k]-fine[k])))
   return {source,panels,evaluations:samples.size,critical_deg:Math.asin(nc/n)*180/Math.PI,
-    spacer_nm,phase_step_rad,support:cuts,coarse,...fine,position_change_nm,power_change,
-    status:phase_step_rad<=Math.PI/2&&position_change_nm<=position_atol_nm&&power_change<=power_atol?'sampled':'unresolved'}
+    unresolved_p:risks,spacer_nm,phase_step_rad,support:cuts,coarse,...fine,position_change_nm,power_change,
+    status:!risks.length&&phase_step_rad<=Math.PI/2&&position_change_nm<=position_atol_nm&&power_change<=power_atol?'sampled':'unresolved'}
 }

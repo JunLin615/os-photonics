@@ -49,3 +49,18 @@ for(const polarization of ['s','p']){
   const mismatch=solve({...alias,stack:{...alias.stack,layers:[{n:1.5001,thickness_nm:d}]}})
   if(!(mismatch.phase_step_rad>6&&mismatch.status==='unresolved'))throw Error('bulk alias')
 }
+
+// A symmetric guide behind a tunneling gap. Phase match a TE
+// guide pole midway between fine-grid rays, not at a sample.
+{
+  const guide={"task":"criticalbeam","source":"synthetic","stack":{"incident_n":1.5,"substrate_n":1,"wavelength_nm":600,"polarization":"s","angle_deg":48,"layers":[{"n":1,"thickness_nm":2000},{"n":1.6,"thickness_nm":328.9436791166706}]},"waist_nm":30000,"panels":64}
+  const p=1.5*Math.sin(48*Math.PI/180)+600/(2*Math.PI*30000*16)
+  const q=Math.sqrt(1.6**2-p*p)
+  near(q*2*Math.PI*guide.stack.layers[1].thickness_nm/600,
+    Math.PI+2*Math.atan(Math.sqrt(p*p-1)/q),1e-13)
+  const r=solve(guide)
+  if(!(r.position_change_nm<.001&&r.phase_step_rad<.05&&r.status==='unresolved'&&
+       r.unresolved_p.some(([a,b])=>a<=p&&p<=b)))throw Error("missed guide resonance")
+  const fine=solve({...guide,panels:128})
+  if(Math.abs(fine.shift_nm-r.shift_nm)<90)throw Error("expected alias on shifted sampling")
+}

@@ -81,3 +81,32 @@ actual interference again.
 入口折射率完全匹配时，先移除均匀段再按反射能流加权的传播斜率恢复往返位移。
 两级网格可能同时漏掉整周期。对其余层检查每步单次往返相位变化，超过 π/2
 时标为未解决。这项检查仍不能排除高精细度共振。
+
+### Hidden reflection turns / 采样间的相位绕转
+
+On each fine step enclose the complex reflection in a disk. The real
+and imaginary parts of the outgoing longitudinal root vary monotonically
+in p². Center the root disk at the midpoint in p² and take the larger
+endpoint distance. Use s admittance or p impedance for the Fresnel
+ratio. Bound a propagation factor using its derivative and the smallest
+attenuation on that step. Carry the return through (f+z)/(1+fz)
+with denominator margin reduced by both first-order radii and their
+product. If the final disk misses zero with angular span below π/2,
+no full turn can hide on that step in exact arithmetic.
+
+unresolved_p records intervals without this check, including possible
+Brewster zeros and poorly bounded denominators. Any such interval
+prevents sampled status. Disk propagation can overestimate uncertainty.
+These checks use ordinary floating point and do not bound the centroid
+quadrature error.
+
+In tests/criticalbeam.cjs a 2 µm low-index gap couples to a symmetric
+328.944 nm guiding film. The isolated-guide phase condition falls
+between rays. Coarse and fine centroid estimates agree within 0.001 nm
+and the bulk phase step is below 0.05 rad, yet doubling panels again
+changes the estimate by over 90 nm. The enclosing disk flags the
+interval containing the guide condition.
+
+逐段包围复反射系数，若无法排除两点间绕转则给出对应横向波数区间。
+可能的布儒斯特零点也会被保守标记。该检查仅用于防止漏掉相位整圈，
+没有给出质心求积的严格误差上界。
