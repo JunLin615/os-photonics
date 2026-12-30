@@ -2623,3 +2623,28 @@ Zero lower exposure constraints retained all four permutations.
 独立校准给定。利用四臂期望之和的下界分配标签风险，剩余风险
 用于力计算。合成 2560 组均唯一正确且全覆盖，924 严格、1636
 未决。曝光下限取零时四种分配均保留。表本身错位时保证失效。
+
+### Equal-dose counterexample / 等剂量反例
+
+Run `python -I benchmarks/line_label_pair.py`.
+In this [synthetic variant](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8235857791)
+both gates receive 5×10⁹ signal and 5×10⁹ pilot photons per line,
+dark mean five per arm, with no trustworthy timestamps or order.
+The physical force weights are still .9 and .1. Reverse both the
+physical phase sequence and its record order. Each stored row then
+has exactly the same rational phase offsets, photon levels and
+dark means. The power monitor can be identical too. Independent
+Poisson counts therefore have the same joint law.
+
+At .02 rad half-span all 20 material cases kept their sign. At .2,
+four changed sign and 16 kept it, none unresolved. With identical
+observations the two error probabilities of any forced sign decision
+sum to one for each strict reversal. Worst-side error is at least
+one half. Abstention remains available. The independent unequal
+schedule above does not satisfy this counterexample's assumptions.
+
+两门等剂量且无可信时间戳时，同时反转物理相位次序和存档次序，
+原始记录的相位、光子数与暗底参数逐项完全相同，真实力仍按 .9
+和 .1 加权。.02 弧度 20 项同号，.2 弧度 4 项反号、16 项同号。
+对每一反号对，强制二选一的最坏侧错误至少一半，允许保留未决。
+此前独立不等曝光表的结论仍保留。
