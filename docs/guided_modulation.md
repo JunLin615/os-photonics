@@ -3993,3 +3993,50 @@ maximum need not be the maximum over all phases or all durations.
 16%。容量加权范数的时间复核 60/60、空间复核 30/30，另以
 Radau 核对留出与 .95 倍对照的末态向量。只适用于给定周期解
 的线性化和采样区间，未求连续相位最大值或实际器件响应。
+
+### Continuous phase variation / 全相位收缩
+
+[Protocol](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8231943192).
+Run `python -I examples/guided_contraction.py` and
+`python -I tests/guided_contraction.py` with the preceding dependencies.
+`guided_contraction.contraction` replaces the transient step counts
+with `segments` equal phase intervals. For the retained base and
+trial spaces, `upper_per_s` bounds the instantaneous logarithmic
+norm on each interval in exact arithmetic. A negative mean bounds
+the one-period induced gain by exp(mean/frequency_Hz), including
+intervals starting at a different phase. A positive upper bound
+leaves contraction undecided. A positive midpoint value shows that
+some direction initially expands at that time.
+
+For half-width h radians, the temperature radius sums twice the
+positive Fourier coefficient magnitudes times min(2,j h).
+Bound the cosine drive change by its local slope times h plus
+h²/2, scaled by peak watts. Let A be the midpoint Helmholtz
+matrix, E the midpoint field and B an entrywise bound for
+|A⁻¹ δA|. Boundary rows are fixed. Require every row sum of B
+below one. Then (I−B)⁻¹ B |E| bounds field change. Apply the
+same inverse estimate to the temperature derivative equation
+including its source change. Product bounds in dissipated power
+give an entrywise bound D on the change of its temperature Jacobian
+after quadrature weighting and artificial gain. For a nodal vector v,
+bound the quadratic form change by summing Dᵢⱼ(vᵢ²+vⱼ²)/2.
+Project that diagonal penalty to the trial basis before taking the
+largest eigenvalue of the penalized symmetric generator.
+
+Across 32, 128 and 512 segments, all 45 runs cover the four
+additional evaluations per segment within 1e−4/s. All seven nominal
+cases have negative instantaneous upper bounds throughout. With
+512 segments the least negative maximum is −20096.79/s, and the
+held maximum is −22262.46/s. The .8 and .9 artificial cases allow
+instantaneous expansion but have negative average bounds, −5114
+and −1668/s. At .9 the 32-segment average is inconclusive. At .95
+even 512 segments give +173/s despite a decaying period multiplier.
+No floating-point, base solution, temperature extrapolation or
+continuum error allowance is included.
+
+分段控制保留温度谐波、光场和吸收导数的变化，把节点二次型的
+误差界投影到容量归一基。三档共 45 项，段内抽查均覆盖。七标称
+全相位瞬时上界为负，512 段留出最大 −22262.46/s。.8 和 .9
+人工增益虽有瞬时放大，整周期平均上界为负。.9 粗档和 .95
+最细档平均界仍未决。只针对固定截断模型，未计浮点、基态误差
+或连续厚度误差，不扩大温区。

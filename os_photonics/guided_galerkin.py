@@ -61,7 +61,8 @@ def _prepare(*, film_degree, support_degree, multiplier=1., **settings):
         _, jac = _loss(settings["pump"], temp, d, power)
         return decay+multiplier*(basis.T*quad) @ jac @ basis
 
-    return dict(status="computed", matrices=matrices, temperature_interval_K=base["temperature_interval_K"])
+    return dict(status="computed", matrices=matrices, temperature_interval_K=base["temperature_interval_K"],
+                basis=basis, rise=rise, d=d, quad=quad)
 
 
 def galerkin(*, film_degree, support_degree, time_steps, multiplier=1., start_cycles=0., **settings):
