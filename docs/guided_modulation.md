@@ -7614,3 +7614,42 @@ periods 1–9. The alternating fixed-absorption test covers both methods.
 未必可实现。保留旧结果。新界下 72/72 可证唯一有界响应，
 38/72 可保温差不超过 1 K。旧温区未决项在 256 格下升温低于
 18.924 K，温差界仍约 7.81 K。单独 1 ns 抖动 6/6 达标。
+
+### Nonlinear pulse comparison / 非线性脉冲对照
+
+[15G](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8238055927)
+and [follow-up](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8238073873).
+Run `python -I benchmarks/guided_pulse_nonlinear.py` in the 15B
+environment. Keep the matching tests directory for independent thermal
+network and optical flux helpers. On the six certified 15D inputs take
+nominal thermal factors and zero index error. Start at bath temperature.
+At each illuminated step propagate half a step with the initial absorbed
+power, recompute the rear-to-front transfer matrix at that temperature
+and use its flux losses for the whole step. Switch to source-free
+propagation for the rest of the period.
+
+The strict 0–20 K rise check leaves all 24 modal runs unresolved in this
+environment. Reconstructing temperatures in the support gives tiny
+negative rises at the first midpoint (e.g. −1.76e−19 K). Preserve this
+check and compare a direct block exponential of the heat generator with
+a constant source. No temperature clipping enters either calculation.
+
+All 24 block runs meet the sampled rise and phase bounds. The largest
+edge differences at 1 and 5 ns were below 0.183 and 0.860 K. After
+the sufficient cycle count at 20000/s the largest sampled startup
+difference from the start of cycle 33 was below 3.53 nK. The last two
+cycle boundaries differed by less than 1e−8 K. Neither finite time
+nor the sampled edges establish a continuous guarantee.
+
+At pulse end the change in front cell temperature from 8 to 16
+steps was below 0.000239 K. From 16 to 32 cells per layer only the
+600 mW, 10 ns case met 0.01 K. The largest change was 0.121 K
+rounded up at 1000 mW, 50 ns. Front cell centers move with resolution.
+These comparisons leave the spatial accuracy unresolved.
+
+6 项标称工况按温度更新膜内吸收，亮段用指数中点，暗段无源。
+特征模重构使背层首个中点温升微负，24 项按原阈值未决，无裁剪。
+分块矩阵指数 24 项均在采样界内。时间 8 至 16 步差小于
+0.000239 K，每层 16 至 32 格的前端格心温差只有 600 mW、
+10 ns 一项达到 0.01 K，最坏约 0.121 K。格心位置随加密变化，
+尚未证明空间精度。离散结果不能代替周期解或连续相移保证。
