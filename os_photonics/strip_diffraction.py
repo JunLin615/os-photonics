@@ -323,12 +323,53 @@ def _translated(interval,relative):
     return [low,min(1.,high)]
 
 
-def receive(*, plate, rays, target_nm, detector_source, run=solve):
+def _shared_share(rows,target,electrons):
+    """One unknown physical y translation of every spot, same interpolation knots."""
+    count = len(rows[0]["registration"]["samples"])
+    bounds = []
+    for i in range(count):
+        low,high = [0.,0.],[0.,0.]
+        for row in rows:
+            ray = row["ray"]
+            j = int(ray["wavelength_nm"]!=target)
+            scale = ray["power_W"]
+            minimum = 1.
+            if electrons:
+                scale *= ray["wavelength_nm"]  # common photon conversion cancels
+                if ray.get("qe") is None:
+                    minimum = 0.
+                else:
+                    scale *= ray["qe"]
+            sample = row["registration"]["samples"][i]
+            # For E=K* K, ||2E-I||<=1. Bound the second derivative of
+            # <g,E g> via <g,(2E-I)g>/2 + 1/2, with unit input g.
+            h = 2*ray["center_y_radius_nm"]/(count-1)
+            w = row["response"]["y_aperture"]["waist_nm"]
+            error = sample["iteration_error_T"]+(1+sqrt(3))/8*(h/w)*(h/w)
+            if sample["T"]<error:
+                # Clipping a negative bound at one knot could raise the
+                # interpolant above the guaranteed lower line.
+                return dict(status="unresolved")
+            low[j] += minimum*scale*(sample["T"]-error)
+            high[j] += scale*(sample["T"]+error)
+        if sum(low)<=0:
+            return dict(status="unresolved")
+        bounds.append([low[0]/(low[0]+high[1]),high[0]/(high[0]+low[1])])
+    return dict(status="bounded",range=[min(a for a,b in bounds),max(b for a,b in bounds)],
+                knot_bounds=bounds)
+
+
+def receive(*, plate, rays, target_nm, detector_source, common_y_shift=False, run=solve):
     """Full rear collection, incoherent rays, one common grid and plate."""
     if (not isinstance(detector_source,str) or not detector_source.strip() or
             not isinstance(rays,list) or not 1<=len(rays)<=32 or
             not any(r["wavelength_nm"]==target_nm for r in rays)):
         raise ValueError("supply a calibrated detector and sampled target line")
+    if type(common_y_shift)!=bool or (common_y_shift and
+            (not rays[0].get("registration_panels") or any(
+                ray.get(key)!=rays[0].get(key) for ray in rays
+                for key in ("registration_panels","center_y_radius_nm")))):
+        raise ValueError("a common translation needs identical positive radii and panel counts")
     rows = []
     for ray in rays:
         kw = dict(ray)
@@ -395,7 +436,12 @@ def receive(*, plate, rays, target_nm, detector_source, run=solve):
         if a+c<=0:
             return dict(status="unresolved")
         return dict(status="bounded",range=[a/(a+d),b/(b+c)])
-    return dict(detector_source=detector_source,target_nm=target_nm,rows=rows,
+    shared = {}
+    if common_y_shift:
+        shared["common_y_shift"] = dict(
+            optical_share=_shared_share(rows,target_nm,False),
+            primary_share=_shared_share(rows,target_nm,True))
+    return dict(**shared,detector_source=detector_source,target_nm=target_nm,rows=rows,
                 transmitted_W=total("transmitted_W",lambda r:True),
                 primary_e_s=total("primary_e_s",lambda r:True),
                 uncalibrated_W=total("transmitted_W",lambda r:r.get("qe") is None),

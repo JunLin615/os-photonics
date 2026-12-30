@@ -1085,3 +1085,27 @@ records all sampled T values, iteration errors and amplitude allowance.
 This refinement assumes one fixed linear receiver for every shift.
 For the ±14 µm case the example reserves the two half-panel centres
 for separate checks.
+
+### Shared translation / 共用横向平移
+
+Set `common_y_shift=True` in receive for a single unknown signed y
+translation of all spots. Give every ray the same positive
+center_y_radius_nm and registration_panels. Read the additional
+common_y_shift optical_share and primary_share. Top-level intervals
+still allow independent displacements. This linkage needs separate
+physical justification. It does not follow from a common aperture.
+
+For a normalized translated field g and E=K* K, rear power is
+(1+〈g,(2E−I)g〉)/2. The operator in the inner product has norm
+at most one. From ‖g′‖=1/w and ‖g″‖=√3/w² the power curvature is at
+most (1+√3)/w². Enlarge each nodal interval by that bound times h²/8
+for knot spacing h. Linear interpolation then encloses power throughout
+the panel. Sum the weighted intervals at common offsets. Ratios of
+affine functions with positive denominators attain extrema at endpoints.
+If the lower line goes negative, report unresolved. Clipping individual
+negative knots could invalidate the lower interpolant.
+
+The synthetic example starts all three wavelengths at the +300 µm rim
+and allows ±28 µm. It compares common motion to actual opposite-endpoint
+combinations permitted only by independent registration. Both use the
+same finite grid, upstream watts and primary efficiencies.
