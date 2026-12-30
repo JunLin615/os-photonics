@@ -331,3 +331,45 @@ the estimated width is locally useful.
 约 990.487 MHz。两者相差约 104 kHz，远大于约 1.24 kHz 的局部半宽。
 因而间距误差虽小，也不能据此预测窄线峰值。固定角度和输入参考面，
 未包含横向走离、光束发散和真实中继色散。
+
+### One measured fringe moment / 仅有一阶相干信息
+
+Run `python examples/cavity_moment.py envelope.json`. Replay a printed
+packet with `python -m os_photonics.cavity_moment`, or call
+`os_photonics.cavity_moment.bound(**packet)`. Use power_T=[x,y] for the
+two lossless mirrors (each at least 1e−15). For W=exp(iδ), mean_phasor
+is the real and imaginary parts of m=E W. The optional radius bounds
+its complex error by a disk contained in the unit disk. This describes
+static detunings relative to resonance with fixed mirror properties and
+incident energy weights. Each member has reached steady state. It excludes
+phase diffusion during buildup, variable illumination unaccounted for
+in the weights, and wavelength changes that change the mirror coefficients.
+
+Set P=xy, g=√((1−x)(1−y)), D=1+g²−2g Re m. The sharp range for
+E[P/|1−g W|²] given m is
+
+    P/D  to  P/D × [1 + 4g²(1−|m|²)/(1−g²)²].
+
+For the lower bound apply Jensen to the reciprocal denominator.
+For the upper bound put U=(W−g)/(1−g W) and v=E U. Then |U|=1.
+Using U−gWU=W−g, Cauchy-Schwarz on the centered variables gives
+
+    |(1−g m)v−(m−g)|² ≤ g²(1−|m|²)(1−|v|²).
+
+Complete the square in v and take the rightmost real part, since
+E[1/|1−g W|²]=(1+g²+2g Re v)/(1−g²)². Equality is attainable.
+Intersect the unit circle with a line through m. Use direction i for
+the minimum and 1+g²−2gm for the maximum. Assign the two probabilities
+by linear interpolation at m. Direct substitution gives the endpoints.
+The output includes these phases in radians and weights.
+
+For disk uncertainty, minimize at the left edge. For a trial upper
+response h, multiply by positive D. The resulting quadratic in m is
+concave. Project its unconstrained maximizer onto the disk and bisect
+h. Results are numerical estimates without directed rounding. Use
+the example's direct phase sums to audit the reported witnesses.
+
+平均相量为零时，同权的 ±π/2 和同权的 0、π 都满足观测。
+前者给最小值，后者给最大值。均匀相位只是其中一种分布，不能用
+一次零对比度观测确定多次回光的平均泄漏。示例还用复数误差圆周
+上的 64 个固定均值、无反射和确定相位的极限核对结果。
