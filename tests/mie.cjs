@@ -209,3 +209,19 @@ for (const bad of [{radius_nm:0},{n:[1,-0.1]},{max_order:0},{angles_deg:[181]},
   const one=run({force_irradiance_W_m2:1000,force_range:{radius_nm:[149.9,150.1],panels:4}})
   if(one.momentum.radius_bound.sign!=='positive')throw Error('single beam')
 }
+
+{
+  const q={radius_nm:142,n:[1.5,.01],force_irradiance_W_m2:1000,counter:{amplitude:[0,1]}}
+  const envelope=index_radius=>run({...q,max_order:7,
+    force_range:{radius_nm:[141.98,142.02],panels:64,index_radius}}).standing.radius_bound
+  const r=envelope(.00005)
+  if(r.sign!=='positive'||envelope(.0001).sign!=='unresolved')throw Error('material uncertainty')
+  for(let i=0;i<8;i++){
+    const t=i*pi/4
+    const n=[1.5+.00005*Math.cos(t),.01+.00005*Math.sin(t)]
+    const f=run({...q,n,radius_nm:i%2?141.98:142.02,max_order:15}).standing.longitudinal_N
+    if(!(r.force_N[0]<f&&f<r.force_N[1]))throw Error('material witness')
+  }
+  const edge=run({...q,n:[1.501,.01],radius_nm:142.02,max_order:15}).standing.longitudinal_N
+  if(!(edge<0&&envelope(.001).force_N[0]<edge))throw Error('index reversal')
+}

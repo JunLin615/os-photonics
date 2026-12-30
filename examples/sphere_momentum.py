@@ -299,3 +299,10 @@ with session() as run:
         print("Radius interval",box,result["force_N"],result["sign"])
     opposite = run([dict(q,radius_nm=142.1,max_order=15)])[0]["result"]["standing"]
     assert opposite["longitudinal_N"]<0<high["longitudinal_N"]
+
+
+    for delta in (.00005,.0001):
+        box = dict(radius_nm=[141.98,142.02],panels=64,index_radius=delta)
+        result = run([dict(q,max_order=7,force_range=box)])[0]["result"]["standing"]["radius_bound"]
+        assert (result["sign"]=="positive")== (delta==.00005)
+        print("Joint sphere uncertainty",delta,result["force_N"],result["sign"])
