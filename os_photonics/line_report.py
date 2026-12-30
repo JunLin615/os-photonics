@@ -3,7 +3,54 @@ import json
 import sys
 
 
-def solve(*, model, setup, frame, instrument_floor_N):
+def _compare(*, frame, basis, bits, limits, nominal_counts, mixing, bias, spectra):
+    from fractions import Fraction
+    from flint import arb, ctx
+    from .line_witness import certify
+    from .radial_enclosure import _real
+    from .split_exposure import fit
+
+    if (len(spectra) != 2 or "cubic" not in frame or frame.get("sides") is not None
+            or frame.get("extra_phase_rad") is not None or not limits.get("third")
+            or frame.get("bias_range") is None or frame.get("mixing_range") is None):
+        raise ValueError("require two spectra and three signed-broadening monitor channels")
+    for value, key in ((mixing, "mixing_range"), (bias, "bias_range")):
+        low, high = map(Fraction, frame[key])
+        if not low <= Fraction(value) <= high:
+            raise ValueError("candidate outside calibrated kernel")
+    results = []
+    with ctx.workprec(bits):
+        floor = _real(frame["floor_N"])
+        for spectrum in spectra:
+            atoms = list(map(Fraction, spectrum["positions"]))
+            p = list(map(Fraction, spectrum["masses"]))
+            if not atoms or len(atoms) != len(p) or min(p) <= 0 or max(map(abs, atoms)) > 1:
+                raise ValueError("require positive relative masses on the monitored support")
+            m, v, w = [sum(a*x**j for a, x in zip(p, atoms))/sum(p) for j in (1, 2, 3)]
+            exposure = fit(channels=[frame[k] for k in ("linear", "quadratic", "cubic")],
+                           red_fractions=[(1+m)/2, v, (1+w)/2], alpha=frame["alpha"],
+                           nominal_range=[nominal_counts]*2)
+            if exposure["status"] != "compatible":
+                results.append(dict(status="incompatible"))
+                continue
+            check = certify(basis=basis, limits=limits, mixing=mixing, bias=bias,
+                            positions=list(map(str, atoms)), masses=spectrum["masses"], bits=bits)
+            if check["status"] != "inside":
+                results.append(dict(status="unresolved", reason="moment check"))
+                continue
+            values = check["force_N"]
+            signs = [1 if x > floor else -1 if x < -floor else 0 for x in values]
+            results.append(dict(status="compatible", exposure=exposure, signs=signs,
+                                force_N=[x.str(more=True) for x in values]))
+    flipped = []
+    if all(r["status"] == "compatible" for r in results):
+        flipped = [i for i, (a, b) in enumerate(zip(results[0]["signs"], results[1]["signs"]))
+                   if a*b == -1]
+    return dict(status="reversal" if flipped else "not_demonstrated",
+                reversed_profiles=flipped, candidates=results)
+
+
+def solve(*, model, setup, frame, instrument_floor_N, alternatives=None):
     """Replay a single acquisition. Return per-force magnitude classifications."""
     if model not in ("continuous", "discrete"):
         raise ValueError("require continuous or discrete spectral data")
@@ -22,9 +69,23 @@ def solve(*, model, setup, frame, instrument_floor_N):
         floor = _real(instrument_floor_N)
         if not floor > 0:
             raise ValueError("require a positive instrument floor in N")
-        result, = evaluate(setup=setup, frames=[frame])
+        if alternatives is None:
+            result, = evaluate(setup=setup, frames=[frame])
+        else:
+            if model != "continuous":
+                raise ValueError("spectral witnesses require continuous mode")
+            from .line_monitor import prepare, replay
+            bits = setup["band"].get("bits", 224)
+            basis = prepare(**setup)
+            result = replay(basis=basis, bits=bits, **frame)
         out = dict(status=result["status"], model=model, sign_test=result,
                    instrument_floor_N=instrument_floor_N, magnitude=[])
+        if alternatives is not None:
+            if result["status"] == "incompatible":
+                out["alternatives"] = dict(status="incompatible")
+            else:
+                out["alternatives"] = _compare(frame=frame, basis=basis, bits=bits,
+                                                limits=result["limits"], **alternatives)
         for raw in result.get("force_N", []):
             value = abs(arb(raw))
             out["magnitude"].append("below" if value < floor else
