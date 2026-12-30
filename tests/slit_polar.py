@@ -160,3 +160,27 @@ for C in (1+.4j,-.2+.1j,0j,.6+0j):
                         assert lo-1e-14<=value<=hi+1e-14
 assert _gain_range(1,.5,.1,None,[pi,.1]) is None
 assert _gain_range(1,.5,.1,[1,1],[0,0])==[0,0]
+
+# Irregular, obstructed and redundant centers with complex gains.
+z = .15+.87j
+angles = [17.,24.,37.,56.,73.,109.,130.,148.,159.]
+irregular = []
+weights = []
+for i,t in enumerate(angles):
+    w = (1+.1*cos(t))*exp(.11j*i)
+    mu = cos(radians(t))
+    a,b = (.44+.28j)*(1+z),(.16-.03j)*(1-z)
+    irregular.append(dict(angle_deg=t,S1=disk(w*(a+b*mu)),S2=disk(w*(b+a*mu))))
+    weights.append([[w.real,w.imag]])
+case = dict(dipole(z),readings=irregular,response=dict(edges=[-1,1],weights=weights,radius=0))
+for order in (1,2,5,8):
+    out = retune(target=[0,1],order=order,**case)
+    assert out["order"]==order and out["response"]["inverse_defect"]<1e-12
+    assert abs(out["center_N"]-infer(**dipole(1j))["center_N"])<1e-30
+assert infer(order=9,**case)["status"]=="unresolved"
+for bad in (irregular[::-1],irregular+[irregular[-1]]):
+    try:
+        infer(**dict(case,readings=bad,order=2))
+    except ValueError:
+        continue
+    raise AssertionError("invalid angular grid")
