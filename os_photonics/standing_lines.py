@@ -326,10 +326,14 @@ def timed_ratios(*, calibration, alpha, bits=224, efficiency_error, **power):
     """Interpolate log arm gain between two balanced reference epochs.
 
     Calibration times relative to the signal are in seconds. Repeats
-    must share the exact same gain within each epoch.
+    must share the exact same gain within each epoch unless support_s
+    bounds all exposure times and the two input traces are proportional.
     """
-    if (set(calibration) != {"before", "after", "curvature_s2", "balanced", "fixed_per_epoch"}
-            or calibration["balanced"] is not True or calibration["fixed_per_epoch"] is not True
+    gates = "support_s" in calibration
+    keys = {"before", "after", "curvature_s2", "balanced"}
+    keys.update({"support_s", "proportional"} if gates else {"fixed_per_epoch"})
+    if (set(calibration) != keys or calibration["balanced"] is not True
+            or calibration["proportional" if gates else "fixed_per_epoch"] is not True
             or power.get("contrast") is not True or type(bits) is not int or not 96 <= bits <= 512):
         raise ValueError("require balanced references with calibrated timing")
     count = len(power["counts"])
@@ -345,6 +349,17 @@ def timed_ratios(*, calibration, alpha, bits=224, efficiency_error, **power):
         if not (first < 0 < last and bound >= 0 and 0 < risk < 1 and 0 <= e < 1):
             raise ValueError("invalid timing, curvature or risk")
         share = _signal_risk(alpha)
+        if gates:
+            widths = list(map(_real, calibration["support_s"]))
+            if len(widths) != 3 or not all(w >= 0 for w in widths):
+                raise ValueError("require three nonnegative gate half widths")
+            a, b, c = widths
+            if not (first+a < -b and b < last-c):
+                raise ValueError("require strictly separated exposure windows")
+            # The interpolation weight on the last reference increases
+            # with signal time and decreases with either reference time.
+            weights = [(-b-first-a)/(last+c-first-a), (b-first+a)/(last-c-first+a)]
+            margin = (-first+a+b)*(last+c+b)*bound/2
         signal = dark_ratios(**power, alpha=share, efficiency_error=0, bits=bits)
         if signal["status"] != "bounded":
             return signal
@@ -360,8 +375,12 @@ def timed_ratios(*, calibration, alpha, bits=224, efficiency_error, **power):
                 if gain is None or not gain > 0:
                     return dict(status="unresolved", ratios=[])
                 logs.append(gain.log())
-            center = (last*logs[0]-first*logs[1])/(last-first)
-            inferred = (center+arb(0, -first*last*bound/2)).exp()
+            if gates:
+                lo, hi = [(1-w)*logs[0]+w*logs[1] for w in weights]
+                inferred = (lo.union(hi)+arb(0, margin)).exp()
+            else:
+                center = (last*logs[0]-first*logs[1])/(last-first)
+                inferred = (center+arb(0, -first*last*bound/2)).exp()
             if not inferred.is_finite():
                 return dict(status="unresolved", ratios=[])
             if not prior.overlaps(inferred):

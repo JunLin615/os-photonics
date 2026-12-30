@@ -22,3 +22,16 @@ for bad in (dict(before=after), dict(curvature_s2=-1), dict(balanced=False)):
     except ValueError:
         continue
     raise AssertionError(bad)
+
+gated = dict(fit, support_s=[0, 0, 0], proportional=True)
+del gated["fixed_per_epoch"]
+z, = timed_ratios(**args, calibration=gated)["ratios"]
+assert z.overlaps(q)
+wide, = timed_ratios(**args, calibration=dict(gated, support_s=[0, ".0001", 0]))["ratios"]
+assert wide.contains(q) and wide.contains(1.00006)
+for bad in (dict(support_s=[0, 1, 0]), dict(proportional=False), dict(fixed_per_epoch=True)):
+    try:
+        timed_ratios(**args, calibration=dict(gated, **bad))
+    except ValueError:
+        continue
+    raise AssertionError(bad)

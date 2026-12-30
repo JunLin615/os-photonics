@@ -843,3 +843,36 @@ one rejection and no force coverage there.
 高档判定 101、92、33/160。留出高档忽略曲率力覆盖 128/160，
 只用前次参考当作恒定增益时 14 帧错判、1 帧拒绝、力全漏。
 这里假定时刻精确，每组重复采样增益不变。
+
+### Gain averaged over exposure windows / 曝光时间窗内的增益
+
+Replace fixed_per_epoch by proportional=true and support_s, a list of
+nonnegative half widths in [before, signal, after] order. Each must
+cover the complete exposure including trigger uncertainty and repeated
+samples. Windows must be strictly ordered and disjoint. Assume the
+two optical powers within each epoch are proportional with fixed
+ratio. The signal prior applies to effective gains. The phase monitor
+keeps its own independent timing assumptions.
+
+The effective relative gain is an average of instantaneous relative
+gain with nonnegative forward-count weights. For continuous log gain
+there is a representative time in each window. The after weight
+(t−a)/(b−a) for times a<t<b increases with t and decreases with both
+a and b. Evaluate the affine interpolant at both weight limits,
+then expand by the curvature bound times the product of the two
+maximum time gaps divided by two. No waveform is estimated.
+See `python -I benchmarks/line_gain_gates.py` for the
+[registered gate study](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8232602489).
+
+The 0.13 s support covers both power ratios and both forces in all
+640 synthetic frames, resolving 30 and 25 low frames and 32 high
+frames per shift direction. The 0.03 s trigger-only control covers
+the sampled outcomes but excludes the actual exposure endpoints.
+Ignoring timing misses 104 high force pairs for positive reference
+delay and zero for the reversed shift, with 21 and 144 high ratio
+pairs covered per 160. No resolved sign error occurred.
+
+计入触发和整个曝光支撑 ±0.13 s 后，640 帧全覆盖，两个方向低档
+判定 30 与 25、高档各 32。仅按 ±0.03 s 在本样本也覆盖，却未包含
+真实曝光端点。完全忽略时刻偏差时，参考正向延后的一组高档力漏
+104/160。要求两臂输入功率成比例，未模拟相位监测的额外漂移。
