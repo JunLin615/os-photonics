@@ -633,3 +633,32 @@ the slope and the absolute reading are independent assumptions.
 暗参考可直接排除矛盾。沿用四档绝对背景区间，斜率半宽每秒 e
 时已知态各排零 48、44、44、20 项，每秒 100e 时各排零 46、44、
 44、20 项。各档矩阵和留出全部覆盖。两类硬界均是假设。
+
+### Lower bounds from nonnegative power / 非负功率的下界
+
+When the response is nonnegative for every polarization, use
+`positive_lower(intervals=out["intervals"], squared_norm=2, vector=v)`
+on a bounded gain_intervals result. Do not assume this for signed
+force or torque. For any vector w and nonnegative t the response at
+v is at least its value minus t times the response at w. Minimize
+this difference over the sixteen ideal reading intervals. Along a
+fixed direction, the lower bound is piecewise linear in t. Check the
+positive breakpoints using rational arithmetic. A numerical eigenvector
+only proposes w. The cuts record each represented direction and weight.
+A strictly negative upper bound for any w proves incompatibility.
+Otherwise the lower bound is conditional on feasibility.
+
+Run `python benchmarks/jones_positive.py <shutter.jsonl`. Initially
+6/128 sideband powers exclude zero. After one cut the count is 8
+using lower endpoints at zero weight, 12 using midpoints. After four
+steps both give 14. Net power stays at 112/128. All lower bounds are
+consistent with the held values and tolerance. The search may stall
+on a face of tied optima. In the analytic test a zero diagonal forces
+its whole row to vanish. Lower endpoints still give zero for an exact
+unit response, while the midpoint selection gives a positive bound.
+
+只对任意偏振下均非负的功率使用。减去任意方向功率的非负倍数，
+再求读数区间上的最小值。特征向量只建议方向，有理数复核折点。
+不能据搜索停滞断言可行。侧带排零由 6/128 增至 14/128，净功率
+仍为 112/128。零权项若固定取下端，解析例中真量为 1 而算法
+停在 0。取中点可改善该例，未保证一般最优。
