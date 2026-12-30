@@ -401,3 +401,38 @@ Improvement on the original profile does not guarantee monotone error.
 
 54 例原始 0、匹配与纯线性各 18、余项和混合修正均 54 通过。留出 C
 的混合修正反而增大峰值逐模误差，仍在原限内。不能假定修正总能改善。
+
+## Single signed winding / 单向角谐波
+
+Run `OPENBLAS_NUM_THREADS=1 python benchmarks/shell_winding.py`.
+[Protocol](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8226204743).
+Use (1,17,1) and (1,107,±i). Their sum gives one winding of the
+index contrast. The uniform reference preserves m. At order k the
+permittivity and reciprocal-permittivity coefficients change m by ±k,
+so convolution with all lower fields puts the kth field at m=1±k.
+This perturbative argument assumes a convergent series and resolved
+angular projections. The carrier is unchanged. Doubling d from .003
+to .006 should multiply the first three allowed sideband powers by
+4, 16 and 64.
+
+Both grids and both signs satisfy the registered numerical checks,
+including power ratios and off-order field norms. Tiny computed forbidden
+powers do not resolve physical leakage below numerical precision.
+The extra selection test requires forbidden power ≤1e−24 W and carrier
+change ≤1e−18 W. Compare independently with the original joint test.
+
+| Prediction | Original joint | Selection |
+|---|---:|---:|
+| Raw | 0/24 | 0/24 |
+| Matched | 11/24 | 0/24 |
+| Linear | 24/24 | 24/24 |
+| Remainder | 24/24 | 17/24 |
+| Mixed | 24/24 | 18/24 |
+
+Linear omits higher allowed orders entirely. Its selection pass says
+nothing about the accuracy of these orders. Mixed replacement still
+misses five positive and one negative winding rows on the new limits.
+
+单向角谐波使第 k 阶场只向指定方向移动 k 个角模。两档球壳与两种符号
+均满足阶次和功率比例检查。原联合通过不保证额外选择定则，混合修正
+在正向五例和负向一例仍超限。纯线性通过禁侧检验但完全遗漏更高允许阶。

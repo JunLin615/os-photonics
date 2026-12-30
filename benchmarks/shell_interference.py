@@ -22,7 +22,7 @@ def geometry(worker):
         yield axis, n, frame, sphere, run, sites, p, vol
 
 
-def trial(worker, sources, bg, label, terms):
+def trial(worker, sources, bg, label, terms, contrasts=(-.003, .003)):
     def index(p, d, _):
         return N+d*perturbation(p, terms)
 
@@ -50,7 +50,7 @@ def trial(worker, sources, bg, label, terms):
         raise ArithmeticError("reciprocity check failed")
     incoherent = sum(power(v) for v in parts)
     coherent = power(field)
-    for row in study(worker, sources, bg, 1, label, custom=(index, orders)):
+    for row in study(worker, sources, bg, 1, label, custom=(index, orders), contrasts=contrasts):
         yield dict(**row, slope_relative=relative, m=m.tolist(),
                    coherent_nm2=coherent.tolist(), incoherent_nm2=incoherent.tolist())
 

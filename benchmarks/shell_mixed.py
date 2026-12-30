@@ -10,7 +10,7 @@ from shell_probe import geometries
 from vector_shell import BASE, COARSE, FINE, N, R, ramp
 
 
-def study(worker, sources, bg, degree, j, custom=None):
+def study(worker, sources, bg, degree, j, custom=None, contrasts=(-.003, .003)):
     def profile(r):
         return ramp(r)**degree
 
@@ -25,7 +25,7 @@ def study(worker, sources, bg, degree, j, custom=None):
         index, slopes = custom
     else:
         slopes = {i: gradients(i, profile, (j,)) for i in bg}
-    targets = {(j, d): reference(d, j, shell) for d in (-.003, .003)}
+    targets = {(j, d): reference(d, j, shell) for d in contrasts}
     points = np.vstack([p@frame.T for _, _, frame, _, _, _, p, _ in sources])
     cuts = np.cumsum([len(g[-1]) for g in sources])[:-1]
     steps = (1e-4, 5e-5)
@@ -38,7 +38,7 @@ def study(worker, sources, bg, degree, j, custom=None):
 
     for i, (axis, n, frame, _, _, _, p, vol) in enumerate(sources):
         fields = {}
-        for args in grid(worker, n, axis, frame[0], j, index, fields):
+        for args in grid(worker, n, axis, frame[0], j, index, fields, contrasts):
             d, coords, full, parts, heat, change = args
             np.testing.assert_allclose(coords, p@frame.T, atol=1e-12)
             result = compare(j, *args, targets, bg, slopes)
