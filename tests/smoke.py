@@ -1789,6 +1789,21 @@ def beat_controls():
     assert abs(full["upper_forward_J"]/full["incoherent_upper_J"]-1)<1e-12
     assert short["lower_forward_J"]<0 and short["initial_J"]>short["final_J"]
     assert abs(short["closure_J"])<1e-42 and abs(long["lower_forward_J"])<1e-42
+    oblique = json.loads('{"task":"wavebeat","source":"synthetic transparent oscillator","clock":"shared t=0","dx_nm":200,"dy_nm":200,"depth_nm":300,"window_s":[0,3e-14],"n":{"model":"sellmeier","source":"synthetic","valid_nm":[500,700],"terms":[[0.75,90000]]},"lines":[{"wavelength_nm":600,"ex":[[[0,0],[0,0],[0,0],[0,0]]],"ey":[[[1,0],[1,0],[1,0],[1,0]]]},{"wavelength_nm":606,"ex":[[[0,0],[0,0],[0,0],[0,0]]],"ey":[[[1,0],[0,1],[-1,0],[0,-1]]]}],"rectangle_nm":{"center":[80,0],"size":[180,200]}}')
+    periodic = dict(oblique,rectangle_nm=dict(center=[0,0],size=[800,200]))
+    gate,cell = [v["result"] for v in run_case([oblique,periodic])]
+    assert gate["side_outward_J"]<0 and abs(gate["closure_J"])<1e-42
+    assert abs(cell["upper_forward_J"]-cell["incoherent_upper_J"])<1e-42
+    assert abs(cell["side_outward_J"])<1e-42
+    # Independent TE flux at the upper face. The oblique second color
+    # has spatial phase +2pi*x/800, and its beat advances in time.
+    uz = (n2*n2-(606/800)**2)**.5
+    angle = 2*math.pi*(80/800+300*(uz/606-n1/600)+duration/(2*period))
+    sinc = lambda x: math.sin(x)/x
+    fringe = math.cos(angle)*sinc(math.pi*180/800)*sinc(math.pi*duration/period)
+    expected = 180*200*1e-18*duration*(n1+uz)*(1+fringe)/(2*376.730313)
+    assert abs(expected/gate["upper_forward_J"]-1)<1e-11
+    print("Finite beat aperture",gate["walls_J"],gate["closure_J"])
     print("Beat gate",r["lower_forward_J"],r["upper_forward_J"],r["closure_J"])
 beat_controls()
 from os_photonics.phase_moments import transmission as averaged_ports
@@ -2588,6 +2603,31 @@ assert len(plane["fit"]["regions"])==2
 remaining, = plane["validated"]["regions"]
 assert max(abs(a-b) for a,b in zip(remaining["witness_nm"],[-200,1100]))<1e-5
 print("Port positions nm",remaining["witness_nm"])
+def calibrated_positions():
+    q = json.loads(json.dumps(examples["portplane"]))
+    row = q["holdout"][0]
+    row["beta_error_rad_m"] = [.01*b for b in row["beta_rad_m"]]
+    bounds = solve(q)["result"]["validated"]["regions"][0]["bounds_nm"]
+    assert abs(bounds[0][0]+203.9604)<.001 and abs(bounds[1][1]-1104.0404)<.001
+    device = dict(wavelength_nm=600, period_nm=700, period_y_nm=400, layers=[
+        dict(indices=[[1.5], [1]], thickness_nm=70),
+        dict(indices=[[1, 2]], thickness_nm=70, shift_x_nm=335)])
+    inputs = [dict(side="front", m=m, n=0, polarization="s", power_W=0.0005)
+              for m in (0, 1)]
+    select = dict(metric="pair_power", tolerance=0.005, compare_harmonics=2,
+                  outputs=[dict(side="rear", m=0, n=0, polarization="s")],
+                  pair=dict(inputs=inputs, coherence=[0, 0.6], radius=0.4),
+                  drift=dict(method="translation", half_span_nm=[350, 30]))
+    request = dict(task="crossedgap", source="synthetic", device=device,
+                   gap_nm=50, atol=0.001, select=select)
+    s = solve(request)["result"]["selection"]
+    r = s["drift"]["refinement"]
+    assert abs(r["mean"]["nominal_W"]*1e6-417.813)<.002
+    assert abs(r["std_W"]*1e6-98.846)<.002
+    assert abs(r["combined"]["worst_W"]*1e6-149.663)<.002
+    print("Calibrated port and grating positions",bounds,r["combined"]["worst_W"])
+
+calibrated_positions()
 
 gauge = by_name["portgauge"]
 assert gauge["status"]=="compatible" and gauge["max_residual"]<1e-12

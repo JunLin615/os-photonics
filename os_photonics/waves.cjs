@@ -373,3 +373,4 @@ module.exports.bins=input=>{
   return raw
 }
 module.exports.axial=axial
+module.exports.interval=interval
