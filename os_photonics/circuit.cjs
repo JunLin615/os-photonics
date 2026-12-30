@@ -42,6 +42,8 @@ module.exports = function circuit(input) {
   if (!Number.isFinite(wavelength_nm) || wavelength_nm<=0 || !Array.isArray(components) ||
       !components.length || !Array.isArray(links) || !links.length ||
       !Number.isFinite(tolerance) || tolerance<0) throw new TypeError('need components, links and wavelength');
+  if (input.power_operators!==undefined && typeof input.power_operators!=='boolean')
+    throw new TypeError('power_operators must be boolean');
   const labels=[], planes=[], blocks=[];
   for (const c of components) {
     const n=c?.channels?.length;
@@ -119,11 +121,37 @@ module.exports = function circuit(input) {
     (1-power([link.through]))*power([b[inside[2*i]],b[inside[2*i+1]]]));
   const balance_error_W_m=power(incident)-power(outgoing)-
     component_deficits_W_m.concat(link_losses_W_m).reduce((s,x) => s+x,0);
-  const basis_residuals=trials.map(t => evaluate(t.incident).error);
+  const basis=trials.map(t => evaluate(t.incident));
+  const basis_residuals=basis.map(t => t.error);
+  // For each location, pull its directional power difference back to
+  // the external incident basis. Preserve cross terms between drives.
+  function operators() {
+    const gram=(ids,wave,i,j) => ids.reduce((sum,k) => {
+      const [x,y]=basis[i][wave][k];
+      return add(sum,mul([x,-y],basis[j][wave][k]));
+    },zero);
+    const matrix=f => array(m,i => array(m,j => f(i,j)));
+    const deficit=ids => matrix((i,j) => sub(gram(ids,'a',i,j),gram(ids,'b',i,j)));
+    const component_deficits=blocks.map(deficit);
+    const link_losses=links.map((link,k) => {
+      const ids=inside.slice(2*k,2*k+2);
+      const weight=[1-power([link.through]),0];
+      return matrix((i,j) => mul(weight,gram(ids,'b',i,j)));
+    });
+    // Check the matrix balance for every coherent input, including
+    // off-diagonal terms that disappear under separate basis drives.
+    const external_deficit=deficit(outside);
+    const parts=component_deficits.concat(link_losses);
+    const balance_error_inf=inf(matrix((i,j) => parts.reduce(
+      (r,M) => sub(r,M[i][j]),external_deficit[i][j])));
+    if (!Number.isFinite(balance_error_inf)) throw new RangeError('nonfinite power operators');
+    return {component_deficits,link_losses,external_deficit,balance_error_inf};
+  }
   if (![balance_error_W_m,condition_inf,error,relative,...basis_residuals].every(Number.isFinite))
     throw new RangeError('unresolved power or feedback residual');
   return {...info,status:'solved',S,passive,reciprocal,unitary,max_power_gain,tolerance,
     unitarity_error,reciprocity_error,inverse_gain_inf,condition_inf,
     incident,outgoing,internal,component_deficits_W_m,link_losses_W_m,balance_error_W_m,
+    ...(input.power_operators ? {power_operators:operators()} : {}),
     basis_residuals,feedback_residual:error,relative_residual:relative};
 };
