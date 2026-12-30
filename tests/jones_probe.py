@@ -125,3 +125,11 @@ gain_case["anchor_gains"] = [[3, 3]]*2
 assert gain_intervals(**gain_case)["intervals"] == [["-2", "-2"]]*16
 with np.testing.assert_raises(ValueError):
     gain_intervals(**dict(gain_case, gains=[[0, 1]]*16))
+
+gain_case["anchor_gains"] = [[1, 1]]*2
+common = gain_intervals(**gain_case, gain_offset=(-.5, 1))
+assert common["intervals"][0] == ["1", "4"]
+assert common["denominator"] == ["1/4", "1"]
+for bad in ((-1, 0), (1, 0)):
+    with np.testing.assert_raises(ValueError):
+        gain_intervals(**gain_case, gain_offset=bad)

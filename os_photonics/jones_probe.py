@@ -320,20 +320,25 @@ def _deltas(readings, errors, times_s, power_ratio, anchors, curvature):
 
 
 def gain_intervals(*, squared_norm, readings, errors, times_s, power_ratio,
-                   anchors, curvature, gains, anchor_gains):
+                   anchors, curvature, gains, anchor_gains, gain_offset=(0, 0)):
     """Recover a matrix with per-exposure positive signal gain intervals.
 
     Each gain multiplies only the optical term. Each anchor has an
     additional known power_ratio relative to ideal probe zero.
+    One common gain_offset is added to every specified gain.
     """
     knots, _, times, ratio, _, delta, limits = _deltas(
         readings, errors, times_s, power_ratio, anchors, curvature)
     if len(gains) != 16 or len(anchor_gains) != len(knots) or not 0 < squared_norm < float("inf"):
         raise ValueError("expected positive finite norm and one gain pair per exposure")
 
+    low, high = map(Fraction, gain_offset)
+    if low > high:
+        raise ValueError("expected ordered common gain offset")
+
     def positive(pair):
         a, b = map(Fraction, pair)
-        if not 0 < a <= b:
+        if a+low <= 0 or a > b:
             raise ValueError("expected ordered positive gains")
         return a, b
 
@@ -347,7 +352,8 @@ def gain_intervals(*, squared_norm, readings, errors, times_s, power_ratio,
     for t in times:
         j, p = _span(knots, t)
         weights.append([ratio*((1-p)*a+p*b) for a, b in zip(pilots[j], pilots[j+1])])
-    denominator = [probes[0][0]-weights[0][1], probes[0][1]-weights[0][0]]
+    denominator = [probes[0][0]-weights[0][1]+(1-ratio)*low,
+                   probes[0][1]-weights[0][0]+(1-ratio)*high]
     info = dict(denominator=list(map(str, denominator)))
     if denominator[0] <= 0 <= denominator[1]:
         return dict(info, status="unresolved")
@@ -355,8 +361,11 @@ def gain_intervals(*, squared_norm, readings, errors, times_s, power_ratio,
     zero = hull(d/g for d in differences[0] for g in denominator)
     intervals = [zero]
     for i in range(1, 16):
-        intervals.append(hull((d+w*z)/g for d in differences[i] for w in weights[i]
-                              for z in zero for g in probes[i]))
+        # For fixed probe zero this ratio is linear fractional in
+        # the common offset with positive denominator throughout.
+        intervals.append(hull((d+(w+ratio*c)*z)/(g+c)
+                              for d in differences[i] for w in weights[i]
+                              for z in zero for g in probes[i] for c in {low, high}))
     result = recover(squared_norm=squared_norm, readings=[(a+b)/2 for a, b in intervals],
                      errors=[(b-a)/2 for a, b in intervals])
     return dict(info, status="bounded", intervals=[[str(a), str(b)] for a, b in intervals], **result)
