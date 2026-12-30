@@ -12,7 +12,7 @@ value, hard abs_error and its own effective spectral response. The
 target quantity has its own response. Use [slitbound](slitbound.md)
 rows of vacuum nm and nonnegative relative weight including source
 and detector sensitivity. Use fixed piecewise linear profiles, zero
-outside, normalized by area. No profile uncertainty, gain error,
+outside, normalized by area. Apart from the optional wing below, no profile uncertainty, gain error,
 luminescence, wavelength conversion or active media are modeled.
 
 For collection complete, R and T include **all** reflected and transmitted
@@ -79,3 +79,32 @@ linear absorption law is needed for the identity.
 区间用于偏红预测，支架发热及逸出光分开记账。偏红照明真值为 1/15，
 另以第三次量热回放核对。每次缺失功率都按该次照明独立给出，
 不能从异谱反射和透射直接相减得到。无真实测量与硬件性能推断。
+
+### Shared spectral wings / 共用未知谱翼
+
+```python
+q = solve({"task":"examples"})["spectralbalance"]
+wing = dict(group="shared", source="synthetic satellite", fraction=.1)
+q["readings"] = [dict(r, response=q["target"]["response"], value=v, wing=wing)
+                 for r,v in zip(q["readings"], [.30,.50])]
+print(solve(q)["result"]["range"])
+```
+
+An optional wing on each reading or target specifies a known fraction
+f of the normalized effective illumination in an unknown nonnegative
+spectral distribution. The nominal response carries 1−f. Equal group
+names require identical provenance and the same normalized wing shape,
+including any instrument weighting. Reuse a group only when supported
+by calibration. This models light interacting with the specimen in
+the same geometry. Additive detector counts, stray paths bypassing
+the specimen and uncertainty in f are outside the model.
+
+Each group contributes one unknown vector of averaged channel fractions
+summing to one. Add one constant cell per group to the envelope integral,
+with weights f for the affected functionals. This relaxes any further
+constraint from overlap of the unknown and nominal supports.
+
+完全收集合成算例中，主谱相同的反射与透射读到 0.30 和 0.50，
+两者各含 10% 同形未知谱翼。主谱吸收率为 (0.20−0.10 A翼)/0.90，
+范围 [1/9,2/9]。若谱翼独立，两个谱翼可分别全反和全透，
+上限变为 1/3。若目标本身包含同一个 10% 谱翼，吸收率为 0.20。

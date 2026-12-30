@@ -1037,6 +1037,13 @@ def spectral_balance_controls():
     assert b["range"][0]==0 and abs(b["range"][1]-.2)<1e-8
     for r in [a,c]:
         assert max(abs(x-.2) for x in r["range"])<1e-8
+    wing = dict(group="shared",source="synthetic",fraction=.1)
+    same = dict(full,readings=[dict(r,wing=wing) for r in rows])
+    distinct = dict(full,readings=[dict(r,wing=dict(wing,group=r["id"])) for r in rows])
+    matched = dict(same,target=dict(q["target"],wing=wing))
+    for expected,res in zip([(1/9,2/9),(1/9,1/3),(.2,.2)],
+                            run_case([same,distinct,matched])):
+        assert max(abs(v-w) for v,w in zip(expected,res["result"]["range"]))<1e-8
     print("Spectral balance",lo,hi,a["range"],b["range"],c["range"])
 
 spectral_balance_controls()
