@@ -1208,3 +1208,38 @@ and distinguish phase sign. Risk 0.05 is divided among the six trials.
 左右半狭缝分别做四步相干测量。要求共用未知复比例因子，先交叉相乘
 消去它，再按相位区间求振幅斜率外界。两个独立参考相位可以掩盖共轭
 相位斜坡。六组模拟均覆盖真值，低计数档三组宽度超限，高计数档均通过。
+
+### Transfer the pilot uncertainty / 标定区间传递
+
+```sh
+OPENBLAS_NUM_THREADS=1 python benchmarks/slit_joint.py
+python benchmarks/slit_joint.py --export | python -m os_photonics.slit_reference
+```
+
+Use slit_reference.solve with a pilot, a slit_counts receiver and a
+total alpha covering both. Set matched only if the same angular
+response applies across all measurements. The pilot estimates the
+normalized shape. It cannot establish the absolute gain and phase at
+the center. Declare center_calibrated only when this mapping is
+independently available within the receiver budgets.
+
+slit_family.bound accepts phase_error_rad, a common absolute error on
+slit_phase_rad. The whole ramp range must stay within ±π. Differentiate
+the integral using i times the first and iβ times the second angular
+moment. Add their signed contributions across the fixed projection
+before charging phase uncertainty. Retain the slope-phase cross term
+and bound the second-order exponential remainder by a peak field cap
+times the squared phase error divided by six. This uses the second
+moment 1/3 of the normalized real envelope at any allowed slope.
+The same phase uncertainty enters the reversed-beam variation.
+
+[Registered transfer](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8224011861)
+at (β,τ)=(0.08,−0.018) and (−0.10,0.026), each with pilots at 10⁸
+and 10¹¹ and one 10¹² receiver. Across all six count families α=0.05.
+All four cases cover both shape parameters and the receiver projection.
+Upper forces range from −1.030e−23 to −9.463e−24 N. This sign result
+does not change the earlier pilot-only width failures.
+
+传递斜率和相位的完整范围，投影内保留共用相位误差，另计交叉项与
+二阶余项。中心绝对增益和相位需要独立标定，缺失时方向未决。两种角
+响应、两档标定计数均覆盖真值并判负，先前单独标定宽度超限结论保留。

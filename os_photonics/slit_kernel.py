@@ -5,6 +5,9 @@ from math import cos, sin
 def _transform(h,slope,first):
     even = 0. if first else (sin(h)/h if h else 1.)
     moment = h*(1/3-h*h*(1/30-h*h/840)) if abs(h)<.01 else (sin(h)/h-cos(h))/h
+    if first==2:
+        return (1/3-h*h*(1/10-h*h*(1/168-h*h/6480)) if abs(h)<.05
+                else sin(h)/h-2*moment/h)
     return complex(even,moment*(1. if first else slope))
 
 
