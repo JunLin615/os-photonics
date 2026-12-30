@@ -237,7 +237,7 @@ module.exports = {
     "guide": "docs/lineref.md"
   },
   "filmbeat": {
-    "group": "Thin films / 薄膜",
+    "group": "Coatings / 膜系",
     "description": "Shuttered Lorentz dissipation / 拍频曝光耗散",
     "guide": "docs/filmbeat.md"
   },
