@@ -3551,3 +3551,43 @@ no nonlinear, continuum or laterally varying stability guarantee.
 200 mW 人为增长项的隐式欧拉两档单步放大幅值均超 1% 误差，
 粗档还变号。未覆盖连续空间高阶、光学延迟、非线性稳定性，
 不外推 600 mW 调制越温案例。
+
+### Projecting temperature errors / 按接收阶投影温度误差
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8230469994).
+Run `python examples/guided_full_bands.py` and
+`python -I tests/guided_full_bands.py` after installation.
+The `local_temperature` and `common_temperature` entries keep the
+previous motion estimate. In the total field only, separate the term
+with constant complex reflection gradient and unit motion phase.
+For a real source error with temperature bounded by B, each nonzero
+signed Fourier component is bounded by B/√2 from conjugate pairing.
+For depth quadrature error at order j take only the corresponding
+coefficient. The full aperture takes spatial degree zero, and the
+half difference takes odd degrees m with absolute weight 2/(πm).
+If the harmonic temperature tail is bounded by Cⱼ/m³ above M, this
+adds at most 2Cⱼ/(3πM³) to the latter. Cⱼ uses the sampled source
+jump envelope including aliases. The derivative disk radius and
+nominal phase variation still multiply the entire RMS error. The
+reported error takes the tighter of the two bounds, excluding
+roundoff. An independent split Gauss rule and real-tone DFT check
+the weights including DC and both signs.
+
+For the 200 mW study at frequency ratios 0.1 and 0.5 the original
+motion projection still passes 24 and 30 of 32 at M = 1024 and 4096.
+Temperature projection gives 26 and 32. The coarse half differences
+at ±2 remain unresolved at both frequencies, as do the coarse full
+aperture totals at ±2 for 0.5. At 4096 and 0.5 the half-difference
+total errors at ±2 drop from 2.68e−10 to 1.80e−10 against limits of
+about 2.22e−10 and 2.15e−10. Common motion is excluded in 12/16
+coarse and 14/16 fine half differences by the same 1% plus 1e−11
+rule.
+The held ratio 0.3 at M = 4096 passes 16/16 with either projection,
+excluding common motion in 6/8 half differences. No inference to
+continuous local pump indices or hotter drives follows.
+
+按时间阶和横向余弦阶投影反射导数中心项，保留导数盘变化、
+名义相位与全均方根误差。原两频细档从 30/32 到 32/32，
+粗档仅 26/32。半差总场 ±2 在粗档两频仍未决。留出频率比
+0.3 的细档两法均过 16/16，半差排除统一运动 6/8。未计舍入，
+仍以分段分层均温驱动泵浦，不能外推连续深度反馈或 600 mW。

@@ -141,7 +141,8 @@ def continuous_feedback(*, expansion, radius_K, strip, corrections=0, depth_degr
         if ok:
             source = (light[:, None]*derivative).max(axis=0)*residual/(1-gain)
             source += 4*np.exp(-len(t)*strip)/(-np.expm1(-strip))*level
-            info.update(source_error_W=source, jump_W=jumps, temperature_scale_K=scale)
+            info.update(source_error_W=source, jump_W=jumps, temperature_scale_K=scale,
+                        harmonic_scale_K=2*variation*spec["length_m"]**2/(np.pi**3*volume*cap["conductivity_W_mK"]))
     return dict(info, status=status, gain=gain, residual_K=residual, residual_floor_K=lower, defects_K=history,
                 temporal_K=temporal, spatial_K=float(spatial.max()), depth_K=float(depth.max()),
                 difference_K=float(difference.max()), error_K=residual/(1-gain) if ok else None)
