@@ -4,7 +4,7 @@ import numpy as np
 from os_photonics.passive_ports import solve
 
 
-def run():
+def run(include_case=False):
     rng = np.random.Generator(np.random.PCG64(614))
     for n in (3, 5, 8):
         def draw(m):
@@ -34,7 +34,10 @@ def run():
                     m = np.array(end["matrix"])@[1, 1j]
                     ok &= (abs(np.trace(w.conj().T@m@q).real-target) <= 1e-10
                            and np.linalg.norm(m@x-s@x) <= 1e-10 and np.linalg.norm(m, 2) <= 1+1e-10)
-            yield dict(n=n, i=i, truth=truth, passed=bool(ok), result=r)
+            entry = dict(n=n, i=i, truth=truth, passed=bool(ok), result=r)
+            if include_case:
+                entry.update(inputs=np.column_stack((x, q)), matrix=s)
+            yield entry
 
 
 if __name__ == "__main__":
