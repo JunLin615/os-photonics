@@ -76,3 +76,35 @@ def optimal(t, x, w, direction, penalty, floor, slew):
     n, d = square.numerator*scale**2, square.denominator
     root = Fraction(1+isqrt((n-1)//d), scale) if n else 0
     return base+slew*w*(1-root)**2
+
+
+def corners(positive, negative):
+    """Worst negative shift and both positive shifts, with excess slew distances."""
+    x, w, j = positive
+    y, v, k = negative
+    gap = abs(x-y)-(w+v)/2
+    if gap < 0:
+        raise ValueError("nominal overlap")
+    first = min(gap, j)
+    second = min(gap-first, k)
+    away = y-second if x > y else y+second
+    return ((x-first, w), (x+first, w)), (away, v), j-first, k-second
+
+
+def robust_pairs(rows, gain_max, offset_max, slew):
+    """Use exact cost on a rectangle of disjoint shifts and transport the excess."""
+    ordered = sorted(rows)
+    for left, right in zip(ordered, ordered[1:]):
+        if 2*(right[0]-left[0]) < left[1]+right[1]:
+            continue
+        for positive, negative in ((left, right), (right, left)):
+            x, w, j, y, e = positive
+            b, _, k, z, f = negative
+            ends, away, dp, dn = corners(positive[:3], negative[:3])
+            for a in (Fraction(1, 4), Fraction(1, 2), Fraction(1), Fraction(2), Fraction(4)):
+                # Even at nominal centers, the most a pair can save
+                # over a single gate is w*a/(1+a) plus its jitter.
+                if a*(y-e-z-f)/gain_max+slew*(j+w*a/(1+a)-a*abs(x-b)) <= 0:
+                    continue
+                floor = ((1+a)*(y-e)-a*(z+f)-offset_max)/gain_max
+                yield ends, away, a, floor-slew*((1+a)*dp+a*dn)

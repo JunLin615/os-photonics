@@ -6583,3 +6583,32 @@ The 350 tent tests include held weights 3/5 and 7/3.
 首次复算读取位数的 JSON 路径有误，修复后比 13H 再提高
 24/576 步，最多约 .375 mW，时间上限均不变。350 个折线
 对照含留出权重 3/5 和 7/3。
+
+### Worst shutter shifts / 门抖动角点
+
+[Protocol 13J](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8235724681).
+Use `"signed":"corners"` in settings. Run
+`python -I tests/guided_gate_corners.py` and pipe the 13I example
+output to `python -I examples/guided_gate_pairs.py --corners`.
+Retain all existing floors. Add a calculation for the five 13H weights
+where shifts are included directly in the signed cost. Over a rectangle
+of nonoverlapping gate positions the cost depends on the negative center
+only via the center separation multiplied by the weight. Move this
+center as far away as possible. For the other center the cost is a
+convex function of the relative target time plus an affine term. Thus
+both shift and target time can be taken at endpoints for a worst cost.
+If shifts could cause overlap, assign as much of the nominal gap as
+possible to the positive jitter and the remainder to the negative one.
+Charge excess shifts separately at the maximum slew. A ramp with either
+sign gives a lower bound on cost for skipping uncompetitive candidates.
+
+在 settings 选择 corners，保留已有界，另以五个固定权重直接计算
+抖动角点。两门位置始终不交时，负权门取最远端，正权门影响为相对
+目标时间的凸函数加仿射项，最坏代价可取门位置与目标时间的端点。
+可能相交时先从名义间隙分配正权门、再分配负权门，其余抖动按斜率
+上限另计。正负斜坡给出代价下界，便于跳过无改善的候选。
+
+All 8910 shift checks fit the corner bounds. Relative to 13I,
+80/576 floors improve by up to 16.934 mW, with the same time limits.
+8910 个抖动离散检查均在角点界内。相比 13I，提高 80/576 步，
+最大约 16.934 mW，时间上限不变。
