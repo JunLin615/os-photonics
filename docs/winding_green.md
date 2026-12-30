@@ -1533,6 +1533,8 @@ leave the Cartesian voxel errors unresolved.
 
 ### Polar gradient on Cartesian sites / 体素中的极向梯度
 
+[Endpoint transfer / 端点迁移](jones_gradient.md)
+
 Run `python benchmarks/jones_odd_voxel.py >odd_voxel.jsonl` for
 [the registered transfer](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8235607258).
 Use diameter counts 6, 7, 8 and two equivalent orientations. Each
