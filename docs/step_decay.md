@@ -71,3 +71,37 @@ All 192 intervals include truth. This is a numerical comparison.
 相交时保留未决。使用双倍半宽覆盖连续读数误差及拟合容差。低误差档
 增加到九点时由 18/24 提升到 20/24，十七点未再改善。高误差档均为
 0/24。限制与三点标定相同。
+
+## Can more samples always help? / 加密采样的极限
+
+For the [continuous challenge](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8236683852)
+run `python -I benchmarks/step_ambiguity.py` with NumPy and SciPy.
+The standard-library function
+`os_photonics.step_ambiguity.contrast(tau_s=5e-9, alternative_s=5.55e-9, amplitude_K=1e-7)`
+uses the signed exponential coefficient B in A+B exp(−t/τ).
+Add offset_K to A and leave B unchanged for the alternative.
+
+Let x be the slower exponential and f>1 the lifetime ratio. The faster
+curve is xᶠ. On [0,1], x−xᶠ vanishes at both ends and has maximum
+D at x=f^(−1/(f−1)). Shifting one curve by half the signed peak gives
+uniform error |B|D/2. No affine adjustment can improve it. The residual
+at the interior peak differs from linear interpolation of the endpoint
+residuals by |B|D, so their range is at least that large. This applies
+in either direction and includes the infinite-time limit. Taking the
+midpoint trace gives identical observations within |B|D/4 for both.
+A smaller hard error excludes that pair with complete time coverage.
+A finite observation window may lose this exclusion.
+
+For |B|=1e−7 K the common half-widths for ratios 1.11 and 1.12 are
+about 9.594e−10 and 1.042e−9 K. At 1e−9 K the first pair can coincide
+even with exact clocks and continuous sampling, yet their ±5% targets
+are disjoint. Neither pair can coincide at 1e−12 K. Across four lifetimes
+the 10001-point discrete LP differs from the normalized uniform error
+by less than 3e−8 in all eight comparisons. These are deterministic
+error bounds for a synthetic step, with rounded numerical evaluations.
+No statistical independence or measured noise level is inferred.
+
+寿命比 1.11 的两条曲线在各自 ±5% 目标不交时仍可给出完全相同的连续
+读数。允许固定暗偏变化，取两曲线中点即可，所需误差半宽约
+9.594e−10 K。寿命比 1.12 需要约 1.042e−9 K。排除结论依赖完整时间
+覆盖，有限窗口需另验。独立离散线性规划八次对照均在登记容差内。
