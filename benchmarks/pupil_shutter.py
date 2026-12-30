@@ -10,7 +10,7 @@ from pupil_shutters import columns
 from pupil_fiducial import study, reference
 
 
-def request():
+def request(*,exact=False):
     rays = quadrature()
     core = np.array([5/28,1/14,0,.25,.25,0,1/14,5/28])
     meter,held,guard = generate(rays,independent(16,5),core,.002,7742)
@@ -19,7 +19,7 @@ def request():
     meter["outside"]["lines"]["red"]["response_W"] = optical(0,"p",12)
     original = solve(meter=meter,calibration=cal,joint_extrema=True)
     witness = original["joint_at_witness"][1]
-    point = np.array([float(F(x)) for x in witness["powers"]])
+    point = list(map(F,witness["powers"])) if exact else np.array([float(F(x)) for x in witness["powers"]])
     cuts = inequalities(meter,original,rays,0)
     del meter["response_W"],meter["outside"]["lines"]["red"]["response_W"]
     table = {}
