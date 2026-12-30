@@ -18,6 +18,10 @@ def _records():
         "slit_force_example.json").read_text(encoding="utf8"))
     return {
         "line_report": ("solve", "coatedsphere", None),
+        "jones_affine": ("solve","jones_affine",dict(
+            source="synthetic simultaneous transfer", depth=24, channels=[
+                dict(quantity="net_W", values=[12,13,8,7], errors=[.01]*4,
+                     observations=[[0,13.6,.01],[1,10.2,.01]])])),
         "jones_steps": ("solve","jones_interval",dict(
             source="synthetic mirror-symmetric transfer", depth=24, channels=[
                 dict(quantity="torque_Nm", values=[10,11,10,9], errors=[.1]*4,
