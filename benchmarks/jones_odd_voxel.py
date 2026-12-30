@@ -9,9 +9,9 @@ from jones_odd import polar_index
 from voxel_jones import AXES, voxel, score
 
 
-def reference(base, material):
+def reference(base, material, *, start=0):
     rows, gaps = [], []
-    for i in (0, 1):
+    for i in (start, start+1):
         rows.append([])
         for phi in PHASE:
             waves = ([[0, 0, 1], [0, 0, -1]], [[1, 0, 0], [0, np.exp(1j*phi), 0]])

@@ -1615,3 +1615,27 @@ and does not give a general grid criterion.
 轴力和转矩各 6 项反号。中心用球谐配体素原场也无联合通过。
 减均匀场与减零绕向场分别通过 32、31 窗，其中网格 7、8 各法均
 通过全部 24 窗。不能据此保证其他方向或几何的网格精度。
+
+### Fourfold shell / 四重对称壳层
+
+Run `python benchmarks/jones_fourfold.py >fourfold.jsonl` for the
+[176/461 nm synthetic holdout](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8236373751).
+Two orientations, three voxel grids and six phase windows give 36
+comparisons with an iterative spherical reference. All clear the
+internal shift and heat checks. Only 12 axial force windows pass,
+with 18 sign reversals. Torque, net power and sideband power each
+pass zero windows, hence zero joint passes. Grid changes are reported
+separately and convergence remains open.
+
+The proposed second-degree Green and hybrid comparisons remain
+[unsupported](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8236470992).
+Two successive +8 steps from spin +1 require order 17. The first
+order 15 trial misses this channel and the revised order 17 trial
+exceeds the implementation limit of 16. Both stopped before scoring.
+
+半径 176 nm、波长 461 nm 合成留出，两朝向、三网格、六相窗对照
+迭代球壳。36 窗均过内部漂移和热差检查，轴力仅 12 窗通过，
+18 窗反号，转矩、净功率、侧带功率及联合均为零通过。另报网格差，
+未证明收敛。自旋 +1 连续两次加 8 要求 17 阶，原 15 阶不足，
+补登记 17 阶超出实现上限 16，两次均在评分前拒绝，完整 Green
+和混合方法未评。
