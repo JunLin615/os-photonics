@@ -3,7 +3,8 @@ from itertools import product
 import numpy as np
 
 
-def exclude(*, incident, outgoing, input_radius, output_radius, modes, margin):
+def exclude(*, incident, outgoing, input_radius, output_radius, modes, margin,
+            frequency_Hz=None, slope_per_Hz=0.):
     """Columns are drives. Each (input,output) mode has a real coefficient in [-1,1]."""
     x, y = np.asarray(incident, complex), np.asarray(outgoing, complex)
     a, b = np.asarray(input_radius, float), np.asarray(output_radius, float)
@@ -11,6 +12,16 @@ def exclude(*, incident, outgoing, input_radius, output_radius, modes, margin):
             or a.shape != (x.shape[1],) or a.shape != b.shape or np.any(a < 0) or np.any(b < 0)
             or not all(np.isfinite(v).all() for v in (x, y, a, b)) or not 0 <= margin < np.inf):
         raise ValueError("invalid waves, uncertainty or numerical margin")
+    varying = frequency_Hz is not None
+    if not 0 <= slope_per_Hz < np.inf or (slope_per_Hz and not varying):
+        raise ValueError("expected nonnegative slope and corresponding frequency data")
+    if varying:
+        freq = np.asarray(frequency_Hz, float)
+        if freq.shape != a.shape or not np.all((freq > 0) & (freq < np.inf)):
+            raise ValueError("expected one positive frequency per trial")
+        # S_j and S_anchor are contractions, so their distance is at most two.
+        anchors = np.unique(freq)
+        price = np.minimum(2., slope_per_Hz*abs(freq[:, None]-anchors))
     shifts = []
     for pair in modes:
         dx, dy = [np.asarray(v, complex) for v in pair]
@@ -21,6 +32,14 @@ def exclude(*, incident, outgoing, input_radius, output_radius, modes, margin):
     _, vectors = np.linalg.eigh(x.conj().T@x-y.conj().T@y)
     _, _, vh = np.linalg.svd(x, full_matrices=True)
     signs = np.array(list(product((-1., 1.), repeat=len(shifts))))
+    if varying:
+        # Column norms at each common calibration corner. The independent
+        # incident error passes through S_j directly at cost a_j only.
+        sizes = np.broadcast_to(np.linalg.norm(x, axis=0), (1, len(a)))
+        if shifts:
+            dx = np.array([u for u, v in shifts])
+            sizes = np.column_stack([np.linalg.norm(x[:, j]+signs@dx[:, :, j], axis=1)
+                                     for j in range(len(a))])
     best = None
     for z in np.vstack((vectors.T, vh.conj())):
         u, v = x@z, y@z
@@ -34,10 +53,20 @@ def exclude(*, incident, outgoing, input_radius, output_radius, modes, margin):
             inputs = np.array([dx@z for dx, dy in shifts])
             projected = np.array([np.vdot(axis, dy@z).real for dx, dy in shifts])
             values = norm+signs@projected-np.linalg.norm(u+signs@inputs, axis=1)
-        gap = float(values.min()-(a+b)@abs(z))
+        independent = (a+b)@abs(z)
+        if varying:
+            # For any single fixed anchor the margin is concave in the
+            # common coefficients. Maximize only after minimizing over them.
+            gaps = (values[:, None]-(sizes*abs(z))@price).min(0)-independent
+            index = int(np.argmax(gaps))
+            gap = float(gaps[index])
+        else:
+            gap = float(values.min()-independent)
         if not np.isfinite(gap):
             raise ArithmeticError("unresolved contrast")
         if best is None or gap > best["gap"]:
             best = dict(gap=gap, drive=z, analyzer=axis, nominal_gap=float(raw))
+            if varying:
+                best.update(anchor_Hz=float(anchors[index]), slope_per_Hz=slope_per_Hz)
     status = "excluded" if best and best["gap"] > margin else "unresolved"
     return dict(status=status, witness=best)
