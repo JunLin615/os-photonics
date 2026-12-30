@@ -504,3 +504,48 @@ not a continuum guarantee for the discrete bounds.
 
 每次更新一组共享的表格端点，利用凸函数的线性下界与可行候选值
 夹住最小读数。差距只描述给定角度采样的优化误差。
+
+
+### Pump leakage
+
+Can the 532 nm leakage be below 4%?
+
+Run `python benchmarks/focused_sphere.py` from the checkout after
+installation. Read the lines beginning Dipole dichroic, Dichroic counts
+and Dipole matrix control. All quantities below are synthetic. The
+decision applies to 532 nm power transmitted through the coating
+divided by pump power intercepted in the same 40–50° pupil.
+
+The isolated voxel control represents one electric dipole. Under
+radial illumination its moment lies on z. An independent characteristic
+matrix calculation uses p admittance n²/√(n²−sin²θ), includes the exit
+flux factor and integrates with 1000 midpoint samples, weighted by
+sin³θ. It agrees with the angular field result within 10⁻⁸ absolute
+transmission. The central ray alone would pass the illustrative
+threshold at 3.8034%. The full pupil fails at 4.4944%.
+
+For an ideal equal splitter upstream of the filter and quantum
+efficiency 0.5 in both channels, the reference mean above dark is
+0.25 P Δt λ/(hc). Here P is the full intercepted 75.66575 pW.
+Use the transmitted 3.40071 pW instead for the science channel.
+Assume a unit-throughput response ratio in [0.99,1.01]. The example
+rounds expected counts at nominal ratio one. It adds stable Poisson
+backgrounds of 5000 and 2000 counts/s respectively. The two dark
+acquisitions per setting last 100 times its light exposure.
+
+| Exposure | Science on | Reference on | Science dark | Reference dark | Transmission range |
+|---|---:|---:|---:|---:|---:|
+| 100 µs | 228 | 5066 | 50 | 20 | 3.350–5.919% |
+| 20 ms | 45638 | 1013261 | 10000 | 4000 | 4.364–4.628% |
+
+Use both rows as one fixed [count family](growthcover.md) at alpha
+0.05. The short result remains inconclusive. The long result excludes
+4% and the central-ray estimate. This is a conditional confidence
+procedure illustrated with rounded means. It estimates neither test
+power nor actual failure probability. A moving spectrum, unmatched
+apertures, gain drift, saturation or an unknown return path invalidates
+the comparison. No claim is made about the full signal band.
+
+统计区间针对同一角域的泵浦透射比例，分母是分光前截获的泵浦功率。
+短曝光无法判定，长曝光排除示例阈值。未测量仪器性能，也没有用两个
+波长代表整个通带。
