@@ -15,6 +15,14 @@ python tests/smoke.py
 
 For an installed-package check outside the repository, invoke the scripts by absolute path from a clean temporary directory. [The installed-interface workflow](../.github/workflows/smoke.yml) also runs all Node suites. The [exchange workflow](../.github/workflows/exchange.yml) installs the pinned OS Physics snapshot for the joint examples.
 
+## Source and coverage checks / 来源与覆盖核验
+
+| Run from the indicated Photonics checkout | Evidence and scope |
+|---|---|
+| `python examples/res2.py` at 8e69222aefdb863334c362b4524d647b27acbe1c | [Public data](res2.md), [installed output](https://github.com/JunLin615/os-photonics/actions/runs/52698711424). Six entries, no instrument uncertainty. |
+| `python examples/film_depth.py` at fa7d7e7f3d3eada3076c544c81bb2bb6b53086bd with Physics c02eef56d1c519d8b876d8063dbd834e85165fa2 | [Verified pair](https://github.com/JunLin615/os-photonics/actions/runs/52700451105). Synthetic fixed thermal window. Check both 14 and 15 cells. |
+| `python examples/pulse_storage.py` at 2b6e0545261b01acee39bb88bc4e2f103f1fb50c | [Installed replay](https://github.com/JunLin615/os-photonics/actions/runs/52702721484). Synthetic fixed shutter, two frequency grids. |
+
 ## Reproducing coupled readings / 双仓读数复算
 
 Use benchmark scripts at Photonics b92494c4512e6f0c6417830e337124585699273e,

@@ -437,6 +437,13 @@ With both packages installed, `python examples/reflected_probe.py` transfers abs
 
 ## Laboratory data / 光谱接入
 
+Run `python examples/res2.py` for a [five-wavelength public ReS₂ measurement](docs/res2.md)
+from Tomasz J. Antosiewicz ([Zenodo](https://doi.org/10.5281/zenodo.6205431),
+CC BY 4.0, selected and reformatted). The 30° extract supplies six
+Mueller elements. The code checks physical consistency without filling
+missing entries. 已公开的六元数据缺少交叉块，且无独立误差界。可复算
+不同假设所需的最小读数修正，不能据此判定本征偏振转换。
+
 Use [bounded point spectra](docs/spectra.md) for hard power errors, shared
 calibration and beam ratios. For a coherent return path with a known
 lossless coupler, [bound transmission without inventing a phase](docs/power_feedback.md).
@@ -493,6 +500,19 @@ throughput while the high-index witness still agrees.
 低折射率层厚度的两种偏差分别导致激发泄漏或信号通量不合格。
 
 ## Optional Physics exchange / 可选热学联算
+
+Before converting optical loss to heat, check time and depth coverage.
+Both commands below run on the Photonics installation alone.
+
+```sh
+python -m os_photonics.substrate_depth < examples/substrate_depth.json
+python examples/pulse_storage.py
+```
+
+The [first example](docs/oblique.md) separates
+the deeper tail from absorption in the first 500 nm. The [pulse example](docs/polarpulse.md)
+separates reversible storage from damping during a fixed shutter.
+合成算例分别检查热网格覆盖和短曝光储能。先明确材料热化率，再转交热模型。
 
 [Two-site calorimetry](docs/calorimetry.md) uses separate substitution
 heaters and a held cooling reading to distinguish specimen heating,
