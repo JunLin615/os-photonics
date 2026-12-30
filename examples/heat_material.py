@@ -50,7 +50,7 @@ def setup_models(row):
     return steady, train, base, aug, more, common, q, external, p
 
 
-def study(row, *, settings=None, predictor=predict):
+def study(row, *, settings=None, predictor=predict, include_cover=False):
     steady, train, base, aug, more, common, q, external, p = setup_models(row)
     if settings is None:
         settings = list(product((0., 5e-7, 1e-6), (0., 1e-6, .01)))
@@ -81,6 +81,8 @@ def study(row, *, settings=None, predictor=predict):
                           search=fit_q["status"], boxes=len(cover),
                           retained=any(contains(b, "common", shift) and contains(b, "external", 0.)
                                        for b in cover))
+            if include_cover:
+                record["cover"] = cover
             if cover:
                 for key, model, ref in (("common", common, q(f)), ("external", external, p(1.))):
                     y, tail = ref

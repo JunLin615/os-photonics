@@ -554,3 +554,24 @@ no upper bound on the full range.
 六组真值保持同一批拟合见证，Q 最后两列末门均有严格分离。
 独立时标新协议 R 和留出 S 各有 108 与 84 个分离见证。
 未找到见证不等于满足精度要求，需另求外界。
+
+### Extra independent timing data / 追加独立计时数据
+
+Run `python examples/heat_time_anchor.py pairs.jsonl < inscribed.jsonl`.
+Use the same material and lifetime radii 10⁻⁶. Split each external
+rate projection into eight parts before applying independent-clock
+Q readings at the first proposed gate. Both the existing fit and the
+new readings use 10⁻¹² K half widths. The saved alternatives must
+satisfy the additional readings including tails to count as witnesses.
+
+With no extra data the independent P, R and S protocols have 111,
+108 and 132 of 216 within budget and 105, 108 and 84 separated.
+Repeating just boxes 2 and 6 on the new clock retains all 1472
+alternatives. Using all eight retains 1126. No additional forecast
+meets the budget. Separations decrease to 96, 108 and 60, leaving
+9, 0 and 24 unresolved. All three designs cover every target.
+Removing witnesses does not establish prediction accuracy.
+
+独立时钟增加两个读数未能剔除原候选，增加八个后保留 1126 个。
+三种预测的整区间达标数都未提升。分离见证减少后，P 和 S
+分别有 9 和 24 项回到未决，R 仍有 108 项明确分离。
