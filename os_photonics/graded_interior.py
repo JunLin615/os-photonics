@@ -16,7 +16,7 @@ def electric(*, points_nm, wavelength_nm, radius_nm, core, edge, jones=(1, 0),
     if (points.ndim != 2 or points.shape[1] != 3 or not len(points)
             or not np.isfinite(points).all() or pol.shape != (2,)
             or not abs(np.linalg.norm(pol)-1) <= 1e-12 or not np.isfinite(counter)
-            or type(order) is not int or not 1 <= order <= 16
+            or type(order) is not int or not 1 <= order <= 19
             or not wavelength_nm > 0 or not radius_nm > 0
             or not all(1 <= n.real <= 2 and 0 <= n.imag <= .2 for n in (core, edge))):
         raise ValueError("expected finite points, normalized Jones pair and supported indices")
