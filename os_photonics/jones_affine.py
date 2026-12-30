@@ -1,5 +1,5 @@
 """A phase common to several calibrated harmonic responses, without mirror symmetry."""
-from itertools import combinations, product
+from itertools import combinations
 from math import lcm
 from .jones_common import _search
 from .jones_interval import _number
@@ -69,19 +69,21 @@ def _groups(channel, gate=None):
     if any(lo > hi for _, _, (lo, hi) in rows):
         yield ()
         return
-    for subset in combinations(rows, 4):
-        # Every cofactor is affine in (cos phi, sin phi). A cross
-        # product of two rotating vectors cancels the common rotation.
-        columns = list(zip(*(_cofactors(subset, t) for t in (0, 1, 2))))
-        divisor = lcm(*(value.denominator for column in columns for value in column))
-        columns = [tuple(int(divisor*v) for v in col) for col in columns]
-        alternatives = set()
-        bounds = [pair for _, _, pair in subset]
-        scale = lcm(*(z.denominator for pair in bounds for z in pair))
-        for corner in product(*bounds):
-            y = [int(v*scale) for v in corner]
-            p, q, r = [sum(v*col[i] for col, v in zip(columns, y)) for i in range(3)]
-            alternatives.add((p, 2*q-p-r, r))
+    # Clear the two coordinate columns and the reading column once.
+    # Every four-row determinant gains the same positive factor D² S.
+    d = lcm(*(v.denominator for point, _, _ in rows for v in point))
+    scale = lcm(*(v.denominator for _, _, pair in rows for v in pair))
+    integers = [((int(d*x), int(d*y)), rotates, (int(scale*lo), int(scale*hi)))
+                for (x, y), rotates, (lo, hi) in rows]
+    for subset in combinations(integers, 4):
+        # Each minor is affine in the common rotation. Accumulate its
+        # two endpoint contributions and deduplicate partial sums.
+        alternatives = {(0, 0, 0)}
+        columns = zip(*(_cofactors(subset, t) for t in (0, 1, 2)))
+        for (p, q, r), (_, _, bounds) in zip(columns, subset):
+            terms = [(v*p, v*(2*q-p-r), v*r) for v in bounds]
+            alternatives = {(a+x, b+y, c+z) for a, b, c in alternatives
+                            for x, y, z in terms}
         yield alternatives
         yield {(-a, -b, -c) for a, b, c in alternatives}
 
