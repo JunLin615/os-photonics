@@ -1,9 +1,13 @@
-"""Fixed simulation, issue #7 comment 8222872302."""
+"""Fixed simulation, issue #7 comment 8222872302 and 8222976375."""
+import argparse
 from numpy.random import default_rng
-from os_photonics.analyzer_swap import solve
+from os_photonics.analyzer_swap import solve, compare
 from pupil_analyzer import assessment, budget, config, design, frame, reference, SharedMonitor
 
-rng = default_rng(51280)
+parser = argparse.ArgumentParser()
+parser.add_argument("--dark", action="store_true", help="use one shared blocked acquisition")
+blocked = parser.parse_args().dark
+rng = default_rng(6801 if blocked else 51280)
 target = dict(design, target=[dict(u=[.32,.34], v=[.65,.67], incident_W=1)])
 patterns = SharedMonitor(**target).recipe()["codes"]
 pilot = {key:value for key,value in config.items() if key != "alpha"}
@@ -17,15 +21,22 @@ def pair(name, t, c):
 
 
 def scan(state):
+    if blocked:
+        noise = dict(dark=dict(pair("blocked",20000,40000), duration_ratio=10),
+                     stable_poisson_background=True)
+        t, c = 2000, 4000
+    else:
+        noise = dict(independent_dark_free=True)
+        t, c = 0, 0
     frames = []
     axes = [[-.6,.8,0],[.6,-.8,0],[0,0,1],[.8,.6,0],[1,0,0]]
     for name,axis,n in zip("aAbch",axes,[200000,120000,180000,250000,90000]):
         f = (1+sum(x*y for x,y in zip(state,axis)))/2
-        frames.append(dict(pair(name,n*1.25*f,n*(1-f)), analyzer_quv=axis,
+        frames.append(dict(pair(name,t+n*1.25*f,c+n*(1-f)), analyzer_quv=axis,
                            split="holdout" if name=="h" else "fit"))
     return dict(source="synthetic independent Poisson",kind="synthetic",frames=frames,
-                independent_dark_free=True,simultaneous=True,unsaturated=True,common_response=True,
-                panels=4,gain_ratio=[.5,2],swap=["a","A"]), f
+                simultaneous=True,unsaturated=True,common_response=True,
+                panels=4,gain_ratio=[.5,2],swap=["a","A"], **noise), f
 
 
 for q,u,v in ((.6,-.4,.5),(-.5,.7,.2),(.3,.2,-.7)):
@@ -46,6 +57,10 @@ for q,u,v in ((.6,-.4,.5),(-.5,.7,.2),(.3,.2,-.7)):
     assert bad["analyzer"]["audit"]["holdout"][0]["share"] == share
     assert r["joint"] == bad["joint"]
     assert bad["status"] == "holdout_mismatch"
+    if blocked:
+        wrong = {k:v for k,v in target_counts.items() if k not in ("dark","stable_poisson_background")}
+        control = compare(**wrong, independent_dark_free=True, alpha=.025)
+        print("Ignoring dark",control["status"],control.get("holdout"))
     assert share[0] <= truth <= share[1] and share[1]-share[0] <= .05
     assert r["status"] == ("below" if fine < 0 else "above")
     witness = audit["joint_witness"]
@@ -57,3 +72,12 @@ for q,u,v in ((.6,-.4,.5),(-.5,.7,.2),(.3,.2,-.7)):
         probability = g*f/(1-f+g*f)
         lo,hi = audit["probabilities"][exposure["id"]]
         assert lo-1e-12 <= probability <= hi+1e-12
+        if not blocked:
+            continue
+        for channel, weight in (("T",g*f),("C",1-f)):
+            key = exposure["id"]
+            mean = witness["dark"][channel]+witness["full_C"][key]*weight
+            a,b = audit["on_means"][key][channel]
+            assert a-1e-8 <= mean <= b+1e-8
+            l,h = audit["dark_mean"][channel]
+            assert l <= witness["dark"][channel] <= h

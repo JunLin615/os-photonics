@@ -6,6 +6,7 @@ common positive ratio g of T to C full-beam responses. The total flux
 can change arbitrarily from one frame to another. Each frame at share
 f has means λ g f and λ (1−f) with its own λ. Use raw unclipped
 counts. Subtracting estimated darks violates this counting model.
+For variable flux with measured darks see [blocked pairs](#one-blocked-pair-across-the-swap--交换序列共用一次暗场).
 For stable darks and stationary flux see [equal calibration](pupil_poisson.md).
 
 ```python
@@ -89,3 +90,73 @@ point integration at a 4% limit. This is synthetic evidence only.
 只有在同一段中点找到共同增益和偏振态才给出联合见证。外界非空却
 找不到中点见证时仍未决。留出不参与拟合。上表为三组独立合成试验，
 光学余量单位毫瓦，未改变旧的留出结论。
+
+## One blocked pair across the swap / 交换序列共用一次暗场
+
+The alternative count model accepts a common blocked exposure. Replace
+independent_dark_free with stable_poisson_background=True and add
+dark, for example `dict(id="blocked", T=20000, C=40000, duration_ratio=10)`.
+Supply raw counts on all frames. Keep the science durations equal.
+The ratio is blocked time divided by science time. Assume Poisson
+raw marginals including a stable additive rate in each channel.
+Use simultaneous ports on every frame. Correcting for measured
+background does not address saturation or nonlinearity.
+
+For m science pairs plus one dark, invert the raw Poisson deviance
+with threshold log(4(m+1)/target risk). This spends the same total
+risk as the original conditional method. Scale each dark interval
+to one science exposure. For the outer calculation subtract opposite
+endpoints and intersect with nonnegative means. If T and C net
+intervals are [a,b] and [c,d], bound their signal probability by
+a/(a+d) and b/(b+c), allowing [0,1] when both could vanish. The
+probabilities field now describes signal-only mean ratios. It has
+no binomial interpretation for the raw pair. A dark_conflicts
+entry marks incompatible raw and dark intervals. Its [0,1] entry
+is a placeholder. A conflict on a held row blocks joint agreement
+and leaves fit predictions unchanged.
+
+For a positive witness, choose one offset per channel at the midpoint
+of its dark interval after clipping to all raw upper bounds. At one
+gain panel midpoint recompute share bounds and a feasible Stokes state.
+On each row intersect the permissible values of λ for its two ports.
+Replay the reported full_C (λ), dark, gain and stokes_quv against
+on_means using
+
+    T mean = dark.T + λ g f
+    C mean = dark.C + λ (1−f)
+
+The outer prediction relaxes shared offsets across rows. The midpoint
+test is sufficient for agreement and can miss off-center witnesses.
+Retain unresolved cases. Numerical witness values are rounded for JSON.
+
+替代输入为 stable_poisson_background=true 与一个含 duration_ratio 的
+双路暗帧，省略 independent_dark_free。科学帧同长，背景率稳定。直接对
+全部亮暗泊松均值分配风险，用净均值区间给信号占比外界。该占比不是
+原始亮帧的二项概率。暗场冲突另列，留出冲突不改拟合。外界可放松
+暗偏相关性，联合见证必须使用同一组暗偏、响应比、偏振态和逐帧亮度。
+中点见证未找到也可能有其他可行点。
+
+Run `python benchmarks/analyzer_swap.py --dark` for the
+[fixed synthetic check](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8222976375).
+With expected darks 2000 and 4000, and one tenfold blocked acquisition
+per study, each witness explains all raw intervals.
+
+| True share | Fit interval | Shared residual mW | If raw pairs are treated as dark-free |
+|---:|---:|---:|---|
+| .80 | .78707–.81114 | −30.515 to −25.069 | held mismatch |
+| .25 | .23161–.26274 | 4.942 to 18.707 | joint witness but prediction .25269–.27084 misses truth |
+| .65 | .63935–.65983 | −14.958 to −6.961 | held mismatch |
+
+All three blocked cases meet the .05 width target and reject T+25000.
+The last column intentionally violates the statistical assumptions.
+The second case shows why an internally consistent witness cannot
+establish the validity of a count model. For both models, when the
+linear fit polytope clipped to the normalized Stokes cube has all
+vertices inside the ball, direct vertex projection gives the extrema.
+Retain the 32-bit outer bisection grid for reproducibility. Otherwise
+solve the original ball constraints by bisection.
+
+三例合成含暗检偏均有联合见证，份额宽度小于 .05，泄漏符号正确。
+忽略暗场会使第一、三例失配，第二例虽有内部一致的见证，预测却漏掉
+真值 .25。求投影时若线性约束与单位立方体交集的全部顶点均在偏振球
+内，则直接取顶点极值，保留 32 位二分外界。否则仍按原球约束求解。
