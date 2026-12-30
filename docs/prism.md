@@ -129,3 +129,31 @@ rays or allocation outside those directions is included.
 吸收率之差排序并分配 p 功率，再用曲率限制连续间隙内可能漏掉的低值。
 两路各 0.5 mW 时，按方向平均分配 p 会高估示例中的最差吸收约 5.4 µW。
 这项计算要求两路非相干，结果只覆盖列出的方向。
+
+### Optimize absorbed power under the same error budget
+
+Pass `max_designs=255` to `exposure` to vary the nominal gap within the
+original bounds inset by the placement tolerance. At a trial center c
+retain its adverse placement offset and p allocation. Holding these two
+quantities fixed while translating the center gives a smooth response F
+above the worst power at every other center. The curvature bound M gives
+an upper parabola F(c) + F′(c) Δ + M Δ²/2. Its maximum over either side
+of a search cell occurs at an endpoint of the cell. Bisect the cell with
+highest upper bound and retain the best guaranteed power. The actual
+minimum at the returned center is in `minimum_W`, the global optimum
+in `optimum_W`. Both searches have finite budgets. Treat unresolved
+results as inconclusive.
+
+At 0.75 and 0.25 mW respectively, with the same 20% p monitor, the
+original s-only design at 633.119 nm can fall to 617.64 µW. A gap near
+653.178 nm secures about 644.48 µW under the ±10 nm placement error.
+The example separately checks both polarization vertices using raw
+film calls at 21 gaps. These samples check the result independently
+of the analytic profiles. The continuous guarantee uses curvature.
+The angular guarantee for the earlier s-only criterion does not carry
+over to a different objective or to a continuous angular spectrum.
+
+两方向功率改为 3∶1，仍允许总 p 功率在两方向间任意分配。把目标换为最大化
+最差总吸收后，标称间隙从 633.119 nm 移至约 653.178 nm。固定一次实际偏差
+和偏振分配得到设计上界，结合连续偏差下界判断 640 µW 目标。仅适用于
+这两条非相干光线与给定膜系。

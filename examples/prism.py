@@ -79,3 +79,25 @@ with session() as run:
     assert abs(min(corner(0),corner(.2e-3))-observed)<1e-13
     assert corner(.1e-3)-observed>5e-6
     print("Shared gap W",worst["minimum_W"],worst["ray_p_W"],corner(.1e-3))
+
+    unequal = dict(settings,ray_W=[.75e-3,.25e-3],atol_W=1e-9)
+    old = exposure(joint,**unequal)
+    assert old["minimum_W"][1]<618e-6
+    assert exposure(joint,max_designs=1,**unequal)["status"]=="unresolved"
+    fit = exposure(joint,max_designs=255,**unequal)
+    assert fit["status"]=="bounded"
+    assert 653.17<fit["nominal_nm"]<653.19
+    assert 644.48e-6<fit["optimum_W"][0]<=fit["optimum_W"][1]<644.485e-6
+    # Hold out the continuous-law implementation. Compute both possible
+    # budget vertices directly at a discrete set of actual gaps.
+    gaps = [fit["nominal_nm"]+j for j in range(-10,11)]
+    rows = run([dict(at(a,g),polarization=pol)
+                for g in gaps for a in angles for pol in ("s","p")])
+    values = [r["result"]["A"] for r in rows]
+    corners = []
+    for j in range(0,len(values),4):
+        s,p,t,q = values[j:j+4]
+        corners.append(1e-3*min(.55*s+.2*p+.25*t,.75*s+.05*t+.2*q))
+    assert abs(min(corners)-fit["minimum_W"][0])<1e-9
+    assert abs(corners[0]-corners[-1])<4e-9
+    print("Prism redesign",fit["nominal_nm"],fit["optimum_W"],fit["designs"],min(corners))
