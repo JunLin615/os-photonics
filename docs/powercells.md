@@ -187,3 +187,32 @@ pupil quadrature cannot certify intermediate directions.
 合成 16 光线点表以局部 s、p 透射率为输入。共用源偏振态的上下端点
 均回代光锥求解器。两条路径共用膜系内核，只交叉核对坐标变换和
 极值，不代表实测值或连续光瞳的最坏情况。
+
+### Transmitted power fraction / 透射功率占比
+
+Pass `transmitted_group=[0]` to read for the first packet, or give
+other distinct zero-based ray indices. The dimensionless
+`transmitted_share.range` concerns their total transmitted watts N
+divided by **all** transmitted watts N+D. A nonpositive or numerically
+unresolved denominator lower bound returns unresolved_total with
+null range. Use calibrated powers at the same reference surface.
+No detector responsivity, coherence or stray light is implicit.
+
+For candidate f, the signed objective (1−f)N−fD uses opposite cell
+endpoints inside and outside the group, with a single polarization
+allocation. The minimum and maximum are decreasing in f when total
+transmission stays positive. Bisect each zero on [0,1] for 48 steps.
+Keep the outward bracket endpoints subject to floating-point error.
+Shared-state witnesses describe the enclosing table. Optical and
+manufacturing errors can remain correlated across rows.
+
+In `python examples/oxide_rays.py` the synthetic two-line result is
+0.223393–0.814810. Check both roots of
+(0.3−0.5f)²=0.24²(1−f)²+0.12²f². In
+`python examples/transported_pump.py` add 1 W at 650 nm to 1 W at
+532 nm. Assuming a common state at both wavelengths, the 532 nm
+fraction is about 2.4755–6.1857%. Replay both endpoints in the cone.
+
+分子和分母须使用同一偏振分配。两条谱线共用入射偏振态是额外条件，
+不同光源一般不能直接采用。分母可能为零时不报告比例。这里是进入
+基底的光功率占比，不包含探测器量子效率和杂散光。

@@ -212,7 +212,7 @@ def common_support(model, rays, budget):
     return extreme
 
 
-def read(table, rays, weights=None, p_fraction=None, shared_stokes=None):
+def read(table, rays, weights=None, p_fraction=None, shared_stokes=None, transmitted_group=None):
     """Compute separate marginal bounds and a signed weighted sum in W."""
     if table.get("format")!="front-film-rta-1" or not table.get("source") or not table.get("cells"):
         raise ValueError("expected sourced front-film table")
@@ -295,6 +295,41 @@ def read(table, rays, weights=None, p_fraction=None, shared_stokes=None):
                      ray["power_W"] if ray["polarization"]=="p" else 0.)
                     for i,ray in enumerate(rays)]
         result[name+"_W"] = bounds
+    if transmitted_group is not None:
+        if (not isinstance(transmitted_group,list) or not transmitted_group or
+                any(type(i)!=int or not 0<=i<len(rays) for i in transmitted_group)
+                or len(set(transmitted_group))!=len(transmitted_group)):
+            raise ValueError("supply distinct zero-based ray indices for transmitted_group")
+        group = set(transmitted_group)
+        record = dict(indices=transmitted_group,range=None,status="unresolved_total")
+        result["transmitted_share"] = record
+        if result["T_W"][0]>64*math.ulp(total):
+            record.update(status="bounded",range=[])
+            for k in range(2):
+                # Optimize N - f (N+D) at fixed trial share f. Negative
+                # coefficients reverse the choice of interval endpoints.
+                lo_f,hi_f = 0.,1.
+                for _ in range(48):
+                    f = (lo_f+hi_f)/2
+                    terms = []
+                    fixed_terms = []
+                    for i,ray in enumerate(rays):
+                        c = (1-f) if i in group else -f
+                        w,s,p = samples["T"][k if c>0 else 1-k][i]
+                        terms.append((w,c*s,c*p))
+                        if ray["polarization"]!="unknown":
+                            fixed_terms.append(ray["power_W"]*c*s)
+                    if common:
+                        score,_,state = common(terms,k==1)
+                    else:
+                        score,_ = allocate(terms,budget,k==1)
+                    if score+math.fsum(fixed_terms)>0:
+                        lo_f = f
+                    else:
+                        hi_f = f
+                record["range"].append(hi_f if k else lo_f)
+                if common:
+                    record["upper_stokes" if k else "lower_stokes"] = state
     return dict(result,p_fraction=[lo,hi],source=table["source"],weights=weights,uncovered=missing,gaps=gaps,
                 incident_W=total,
                 uncovered_W=math.fsum(rays[i]["power_W"] for i in missing))

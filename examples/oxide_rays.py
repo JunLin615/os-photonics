@@ -137,3 +137,19 @@ for bad in ([mq,dict(mq,fraction=[.1,.2])],[mq,dict(mv,fraction=[.99,1.])],
     else:
         raise AssertionError("invalid or incompatible monitor")
 print("Analyzer intervals",two["T_W"],three["T_W"])
+
+# Group 0 contributes .3+.24 Q, the rest .2-.12 U. On the unit
+# disk (.3-.5 f)^2 = (.24*(1-f))^2 + (.12*f)^2 at both extrema.
+frac = powercells.read(ideal,packets,shared_stokes=shared,
+                       transmitted_group=[0])["transmitted_share"]
+for k,key in enumerate(("lower_stokes","upper_stokes")):
+    q,u,v = frac[key]
+    root = (.1848+(2*k-1)*math.sqrt(.1848**2-4*.178*.0324))/(2*.178)
+    assert abs(root-frac["range"][k])<1e-12
+    assert abs(root-(.3+.24*q)/(.5+.24*q-.12*u))<1e-12
+fixed = powercells.read(ideal,[dict(packets[0],polarization="s"),packets[1]],
+                        transmitted_group=[0])["transmitted_share"]
+assert abs(fixed["range"][0]-.06/.38)<1e-12 and abs(fixed["range"][1]-.06/.14)<1e-12
+dark = powercells.read(ideal,[miss],transmitted_group=[0])["transmitted_share"]
+assert dark["range"] is None and dark["status"]=="unresolved_total"
+print("Transmitted share",frac["range"])
