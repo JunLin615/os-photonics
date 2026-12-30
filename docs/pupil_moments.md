@@ -714,3 +714,41 @@ without a simultaneous guarantee across post-hoc selections.
 联合均保留两解。±25、±10 或零时均仅保留生成态。但 −25 的低端
 与 +25 的高端图像完全相同。每项分别使用 .02 风险，未作事后选取
 的整体保证，也未覆盖任意光阑。
+
+### Independent edge reference / 独立直边标记
+
+```sh
+python benchmarks/pupil_fiducial.py
+python benchmarks/pupil_fiducial.py --export | python -I -m os_photonics.pupil_registration
+```
+
+Optional fiducial supplies one clear and one edge frame (pattern
+field), each with its own reference and dark pair. Supply the same
+source metadata, fixed family count flags, a separate unit_ratio
+gain interval and alpha. Confirm same_translation. The independent
+straight edge moves with the shutter. Under a uniform rectangular
+probe of width width_u its survival is 1/2+(shift+zero)/width_u.
+Provide a calibrated interval zero_u, with the sign as in this
+formula. The ramp must hold over the entire input range. Use the
+projection of the two readings with their own shared gain to narrow
+the pilot shift. original_alias describes the prior, geometric_alias
+the narrowed range. The two family risks add.
+
+In the [synthetic test](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227499973)
+the two pilot images are identical. All twelve cases retain the
+generating shutter. Ten exclude the other. Both 10⁴ reference-count
+cases with ±25×10⁻⁶ zero error keep both. Only four narrowed shift
+intervals rule out every geometric alias, all at 10⁶ counts with
+zero errors bounded by 10×10⁻⁶ or less.
+
+可选 fiducial 为独立通道，pattern 分别为 clear、edge，逐帧给参考和
+暗场。沿用计数元数据及固定采样假设，另给标记通道的增益区间与风险，
+确认与光阑同位移。在均匀矩形探针下，直边存活比例为
+1/2+(位移+零偏)/width_u。零偏区间 zero_u 按此式取符号，全范围内
+须满足线性关系。标记两帧共用其自身增益。投影所得位移与原区间相交，
+original_alias、geometric_alias 分别描述收缩前后的几何重合可能性。
+两组风险相加。
+
+两种合成辅助光图像完全相同。加入标记后 12 例均保留生成态，10 例
+排除另一态。仅参考计数 10⁴ 且零偏 ±25×10⁻⁶ 的两例仍保留双解。
+只有参考计数 10⁶ 且零偏界不超过 10×10⁻⁶ 的四例排除一切几何重合。
