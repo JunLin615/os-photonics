@@ -164,3 +164,30 @@ for(let h=0;h<2;h++) {
     near(p.material_field[l][a],coarseSide.moments[h].material_field[l][a],1e-11)
   }
 }
+
+// By symmetry the constant self block is scalar. A single resonant axis
+// at 45 degrees to x must take exactly half the power of an isotropic cube.
+{
+  const frequency=532,host=1.2
+  const spec={source:'synthetic',epsilon_inf:host**2,valid_nm:[500,600],
+    terms:[{axis:[1,1,0],term:[.1,frequency,.2]}]}
+  const drive={wavelength_nm:frequency,pitch_nm:40,background_n:host}
+  const ijk=[0,0,0]
+  const n=Math.sqrt((Math.hypot(host**2,.5)+host**2)/2)
+  const ref=wave({...drive,cells:[{ijk,n:[n,.25/n]}]})
+  const tilted=wave({...drive,cells:[{ijk,oriented_lorentz:spec}]})
+  for(const key of ['absorption_nm2','scattering_nm2','extinction_nm2'])
+    near(2*tilted[key],ref[key],1e-9)
+  for(const k of [0,1]) {
+    const p=tilted.moments[0].moment_nm3
+    near(p[0][k],p[1][k],1e-10)
+    near(p[0][k]*2,ref.moments[0].moment_nm3[0][k],1e-9)
+  }
+  const dark=wave({...drive,cells:[{ijk,oriented_lorentz:spec}],polarization:[1,-1,0]})
+  check(dark.absorption_nm2<1e-20&&dark.scattering_nm2<1e-20,'null axis')
+  for(const args of [{spatial_check:true},{cells:[{ijk,oriented_lorentz:spec,n:1.2}]}]) {
+    let failed=false
+    try{wave({...drive,cells:[{ijk,oriented_lorentz:spec}],...args})}catch{failed=true}
+    check(failed,'ambiguous material or unsupported spatial check')
+  }
+}

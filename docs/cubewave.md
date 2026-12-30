@@ -383,3 +383,26 @@ of the explicit child solution even when the neighbor stays coarse.
 偶极矩直接求和。不同子格可用 n_octants 按 4x+2y+z 顺序指定材料。父格投影
 保留入射光做功，辐射与局部吸收仍须使用子格。目标诊断须在细分前另行运行。
 上表是斜入射合成结果。两个 16 格解等价只验证同一网格下的相位与编号。
+
+### Oriented resonances / 非正交振子立方体
+
+A cell can use [oriented_lorentz](oblique.md) instead of n or n_octants.
+All axes are in the common laboratory frame. Transform the integrated
+Green block from the cache back to this frame before applying it to
+χ E with χ=ε/εhost−I. Reversing the matrix order changes the field.
+The dissipated cross section of each term is k V Im χⱼ |aⱼ·E|² in nm².
+Read oscillator_nm2 in input order on this cell and any refined children.
+Here max_internal_kd uses the square root of an absolute row sum bound
+on relative permittivity. Use explicit refine_ijk for resolution checks.
+Do not use the scalar spatial_check or adjoint goals with tensor cells.
+
+```json
+{"task":"cubewave","wavelength_nm":532,"pitch_nm":40,"cells":[{"ijk":[0,0,0],"oriented_lorentz":{"source":"synthetic","valid_nm":[480,700],"epsilon_inf":2.25,"terms":[{"axis":[1,0,0],"term":[0.02,515,0.08]},{"axis":[1,1,0],"term":[0.04,620,0.12]},{"axis":[0,0,1],"term":[0.03,580,0.1]},{"axis":[1,-1,1],"term":[0.07,550,0.15]}]}},{"ijk":[1,-1,0],"n":[1.65,0.01]}]}
+```
+
+两格合成算例的吸收截面为 136.398 nm²。仅细分第一格得到
+140.732 nm²，两格均细分得到 142.096 nm²。每次均核对消光、
+散射与吸收，功率闭合并不意味着 140 nm² 的判断可靠。
+`node tests/cubewave.cjs` 另用单格立方对称性核对秩一响应。
+背景匹配、轴向 [1,1,0]、x 偏振时各截面为对应各向同性单格的一半。
+正交态无散射，近零响应的相对误差指标可能无意义。
