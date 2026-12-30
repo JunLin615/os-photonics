@@ -17,7 +17,7 @@ def _complex(values):
     return v[...,0]+1j*v[...,1]
 
 
-def _sphere(terms, k, radius, normals, z):
+def _sphere(terms, k, radius, normals, z, forward=1):
     # Scattered waves only. Use Hankel recurrence, then electromagnetic
     # duality for H: swap electric and magnetic channels and rotate by 90°.
     q = k*radius
@@ -40,8 +40,8 @@ def _sphere(terms, k, radius, normals, z):
             raise ValueError("expected two scalar multipole coefficients")
         a,b = pair
         parity = (-1)**(l+1)
-        a *= 1+parity*z
-        b *= 1-parity*z
+        a *= forward+parity*z
+        b *= forward-parity*z
         tau = l*mu*p-(l+1)*prev
         w = -1j**(l-1)*(2*l+1)/(l*(l+1))
         radial = w*l*(l+1)*rho*p*h[l]/q
@@ -77,7 +77,8 @@ def _particles(moments,k,points):
 
 
 def integrate(*,source,wavelength_nm,irradiance_W_m2,surface_nm,object_nm,counter,
-              nodes,terms=None,moments=None,direction=(0,0,1),polarization=(1,0,0),jones=((1,0),(0,0))):
+              nodes,terms=None,moments=None,direction=(0,0,1),polarization=(1,0,0),jones=((1,0),(0,0)),
+              counter_jones=None):
     """Return vector force and net absorption on a sphere centered at the origin."""
     if (not isinstance(source,str) or not source.strip() or (terms is None)==(moments is None)
             or not all(isfinite(x) and x>0 for x in
@@ -89,6 +90,13 @@ def integrate(*,source,wavelength_nm,irradiance_W_m2,surface_nm,object_nm,counte
     if amplitudes.shape != (2,) or abs(np.linalg.norm(amplitudes)-1)>1e-12:
         raise ValueError("expected a normalized transverse Jones pair")
     X,Y = amplitudes/np.linalg.norm(amplitudes)
+    if counter_jones is None:
+        U,V = X,Y
+    else:
+        reverse = _complex(counter_jones)
+        if reverse.shape != (2,) or abs(np.linalg.norm(reverse)-1)>1e-12:
+            raise ValueError("expected a normalized reverse Jones pair in the same lab frame")
+        U,V = reverse/np.linalg.norm(reverse)
     transverse = np.cross(axis,pol)
     z = _complex(counter)
     if z.ndim or abs(axis@pol)>1e-12:
@@ -104,20 +112,31 @@ def integrate(*,source,wavelength_nm,irradiance_W_m2,surface_nm,object_nm,counte
     if terms is not None:
         frame = np.stack([pol,transverse,axis])
         # Integrate in the beam frame, avoiding coordinate poles.
-        E,H = _sphere(terms,k,surface_nm,normal,z)
-        E,H = X*E,X*H
-        if Y:
+        def component(normals, fwd, rev):
+            if counter_jones is None:
+                # Keep the original common-state operation order.
+                e,h = _sphere(terms,k,surface_nm,normals,z)
+                return fwd*e,fwd*h
+            return _sphere(terms,k,surface_nm,normals,z*rev,fwd)
+
+        E,H = component(normal,X,U)
+        if Y or V:
             rotation = np.array([[0,1,0],[-1,0,0],[0,0,1]])
-            Ey,Hy = _sphere(terms,k,surface_nm,normal@rotation.T,z)
-            E += Y*(Ey@rotation)
-            H += Y*(Hy@rotation)
+            Ey,Hy = component(normal@rotation.T,Y,V)
+            E += Ey@rotation
+            H += Hy@rotation
         E,H,normal,points = E@frame,H@frame,normal@frame,points@frame
     else:
         E,H = _particles(moments,k,points)
     wave = np.exp(1j*k*(points@axis))[:,None]
-    pol = X*pol+Y*transverse
-    e = (wave+z*wave.conj())*pol
-    h = (wave-z*wave.conj())*np.cross(axis,pol)
+    forward = X*pol+Y*transverse
+    reverse = U*pol+V*transverse
+    if counter_jones is None:
+        e = (wave+z*wave.conj())*forward
+        h = (wave-z*wave.conj())*np.cross(axis,forward)
+    else:
+        e = wave*forward+z*wave.conj()*reverse
+        h = wave*np.cross(axis,forward)-z*wave.conj()*np.cross(axis,reverse)
 
     def flux_difference():
         traction = np.zeros_like(normal)

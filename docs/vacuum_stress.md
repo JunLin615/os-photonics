@@ -18,7 +18,7 @@ for nodes in (16,24,40):
 ```
 
 Use vacuum, exp(−iωt), a unit real polarization transverse to a unit
-direction (default x and +z), and the same lab polarization on the
+direction (default x and +z), and by default the same lab polarization on the
 opposite beam. counter is its complex [real,imaginary] amplitude at
 the origin, [0,0] for one beam. Normalize to forward irradiance.
 All lengths are nm. Supply one of
@@ -378,3 +378,26 @@ the accuracy of the fitted constant term against the continuum.
 
 For the continuous reference see [graded multipole tails](radial_tail.md).
 连续参考另见[渐变球多极尾界](radial_tail.md)。
+
+## Independent reverse polarization / 反向波独立偏振
+
+Pass counter_jones as two normalized complex components in the **forward**
+laboratory basis. For x incident and reverse i y, set counter=[0,1] and
+counter_jones=[[0,0],[1,0]]. Omitting counter_jones reuses jones.
+Regenerate any supplied dipoles with the full coherent drive.
+
+Run `python -I benchmarks/counter_stress.py` with NumPy and SciPy.
+For each lab circular channel s = ±1 the reverse to forward ratio is
+i(U−isV) for a reverse state (U,V). Each gets half the forward irradiance.
+Add powers and forces, but weight each absorbed power by s/ω for torque.
+This uses axial symmetry and an independent radial ODE reference.
+The other route integrates stress on 1.4R and 2.2R with orders 12 and
+16, 20 and 28 polar nodes and extrapolated 64/128/256 midpoint layers.
+
+在同一实验室横向基中指定反向偏振，反向传播时不翻转第二基矢。
+对 532 nm、半径 142.08 nm 和 491、603 nm、半径 151 nm 的合成径向球，
+各取正负梯度及四种反向态。24/24 同时满足力、力矩和净功率的预登记
+门槛，含对称零值的绝对检查。六组正交线偏振中将反向 y 改为 −y，
+净功率相同，轴向力为零，力矩反号，绝对值约 4.18e−28 至 1.18e−27 N m。
+忽略相干项会漏掉该效应。结论限于这些连续球，既有体素绝对力矩
+0/24 不变。
