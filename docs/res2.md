@@ -1192,3 +1192,68 @@ witness into two incoherent Jones responses and propagates their fields.
 区间分别有解，但角度不同。30° 的 3.5%–4% 与 45° 的 1.8%–1.9%
 虽均在此前必要外界内，却分别违反跨波长功率约束。以上反例是事后
 诊断，未引入新实测、材料色散预测或修改冻结的 45° 留出结果。
+
+### Minimum error for transferring one calibration / 同一标定迁移的最小误差
+
+This is a **post-hoc** cost calculation. It uses the targets when selecting
+a shared model. The frozen one-of-five result above remains unchanged.
+Run `python examples/res2_holdout.py` and `python benchmarks/relative_frames.py`.
+Call `os_photonics.frame_transfer.transfer` or its module CLI with source,
+training and targets (arrays of six-entry rows), training_error and
+crossed_reference as above. The optional boxes limits the training search.
+
+Keep a hard entry budget on the training rows. Require the same two frame
+angles on the target rows but allow fresh diagonal mixtures at every row.
+Bound the least uniform absolute correction across all target entries.
+The training ratio interval [L,H] supplies two lower bounds.
+
+* For every target pair (x,y) in (M12,M21) or (−M43,M34), the required
+  correction at r is |y−rx|/(1+r). The signed expression is monotone.
+  Minimize its absolute value over the interval separately for each
+  pair and take the largest of these lower bounds.
+* Let a',...,f' be the magnitudes of the six entries reduced by a trial
+  error and floored at zero. Let P bound p from above. The intrinsic
+  squared norm must be at least
+
+      [max(L a'²,b'²/H) + max(L f'²,e'²/H)] / P + d'².
+
+  Bisect the correction needed to bring this lower bound to at most
+  one on every row. Use the minimum K over [L,H] to bound p. If
+  K(1−2t)−t² ≤ 0 at positive t_min, p decreases throughout the
+  reference interval and its value at t_min bounds the product.
+  Otherwise bound the two factors separately as above.
+
+The upper bound replays a complete common physical witness. Try the
+training witness and combinations of its ratio and crossed fraction
+with the respective interval endpoints. Failure of this finite search
+at a trial error never increases the lower bound. Read target_entry
+and its rational strings target_entry_exact together. A large gap
+leaves the minimum uncertain. The witness lists training models first.
+If no training witness was established there is no transfer bound.
+
+With the original 30° entry benchmark fixed at 0.0007666734540647964,
+the five 45° rows require the following corrections. All reference
+constraints in this table are hypothetical.
+
+| Crossed reference | Minimum 45° correction, rounded | Limiting condition |
+|---|---:|---|
+| Unconstrained | 0.001189928064 | 600 nm M12,M21 |
+| 0.5%–1% | 0.001189928064 | 600 nm M12,M21 |
+| 2.6%–3% | 0.0012192507 | 601 nm intrinsic power |
+| 2.8214622768%, derived from frozen relative roll | 0.00129720847 | 601 nm intrinsic power |
+
+For the first two cases the rational endpoints coincide. At 603 nm the
+training M34 and M43 cap r at about 0.998038717219. Combining this cap
+with the target 600 nm pair gives the lower bound attained by a joint
+ten-row witness. In the last two cases the gap is below 3e−12. Although
+the algorithm assumes no absolute angle limits, these example witnesses
+also stay within ±5° at each port. No case admits the original training
+budget on all five targets. No physical material dispersion or measured
+instrument accuracy is inferred.
+
+保留 30° 原训练误差，允许看过 45° 后再选一组跨角度共用的坐标。
+无独立参考时，即使重新选角，600 nm 的 M12、M21 仍迫使目标逐项
+误差至少达到约 0.001189928。若假定交叉占比介于 2.6% 和 3%，
+601 nm 的内禀功率约束更强。表中最后一行只保留原冻结双轴的相对角
+信息，未固定两个绝对角。这是事后诊断，未更改原 45° 留出仅五行
+中一行达标的结论，也没有将所需修正当成仪器误差实测值。
