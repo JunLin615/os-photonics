@@ -4,7 +4,7 @@ from .guided_green_bound import _validate
 from .guided_thermal_trap import _surface
 
 
-def _waves(index, b, exterior):
+def _waves(index, b, exterior, *, tangent=False):
     """Fundamental solution outgoing at the starting boundary, E'=-i b n_ext."""
     import numpy as np
     w = b*index
@@ -24,6 +24,9 @@ def _waves(index, b, exterior):
     error = .5*abs(w*h)**2*np.cosh(abs(w.imag)*h)*(abs(mid)+abs(derivative/w))
     lower = np.maximum(0., abs(mid+np.clip(offset, -h, h)*derivative)-error)
     upper = np.maximum(abs(mid+h*derivative), abs(mid-h*derivative))+error
+    if tangent:
+        prime = (abs(derivative)+abs(w*mid))*np.cosh(abs(w.imag)*h)
+        return value, slope, mid, derivative, upper, prime
     return value, slope, lower, upper
 
 

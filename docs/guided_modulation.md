@@ -5112,3 +5112,45 @@ The four-piece result above still applies. No rounding is enclosed.
 包含，细档峰值 319.8116–319.8544 K。八项旧区间均相交。599 mW
 均值、299 mW 振幅仍未决。45% 各 ±1 mW 不分块时也未决，保留
 此前四分块的覆盖结果。未计舍入。
+
+### Signed depth moments / 带符号的深度一次矩
+
+[Protocol K](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233439575).
+Run `python -I examples/guided_drive_moment.py` and
+`python -I tests/guided_drive_moment.py`. For a fixed drive, enable
+both interpolate and moment on the weighted report. The temperature
+proposal still uses constant heating in each cell. Approximate
+absorption additionally by a slope per fractional depth from the
+Chebyshev derivative. At phase nodes compare the exact piecewise
+index field and slope at the midpoint, with a quadratic remainder
+from the field equation. Include the chord error for the slope.
+The previous temperature and nonlinear interpolation budgets apply
+to the full spatial optical response.
+
+For n cells write the resulting signed harmonic source on a cell
+as n B (x−midpoint) in W per fractional depth. Its integrated power
+is zero. The steady heat flux therefore vanishes at all edges and
+the steady rise H vanishes throughout the support. Integrating the
+parabolic flux gives |H| at most film resistance times the sum of
+|B| divided by 12 n². For angular frequency ω the harmonic solution
+equals H plus the response to −iω times heat capacity times H.
+By positivity the correction is bounded by |ω| times the maximum
+of |H| times the DC rise per unit film-only heating rate. Sum over
+harmonics, including the conjugate side, and add this uniform
+temperature allowance to the residual. An independent augmented
+matrix exponential checks signed DC and harmonic examples.
+
+All ten paired peak intervals overlap the preceding method and all
+four independent numerical peaks are covered. At 600 mW and 45%
+the fine front interval is 319.8285–319.8375 K. Both meshes now
+exclude the nominal 50% case. At 599 mW with amplitude 299 mW the
+coarse case remains unresolved. The fine mesh excludes that corner,
+including a held order-24 proposal. This single witness does not
+classify the entire drive box. No rounding or recovery test is
+included in this estimate.
+
+逐格保留吸收率一次项，其积分为零。静态热流在格边均为零，
+频域余项按薄膜热容量源限制。十项旧区间均相交，四项独立
+数值峰值均被覆盖。45% 细档峰值 319.8285–319.8375 K。50%
+标称两档均排除。599 mW 均值、299 mW 振幅粗档仍未决，细档
+及 24 阶留出都排除。单角点不能推广到整个误差盒。未计舍入。

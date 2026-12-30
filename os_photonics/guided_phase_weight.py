@@ -20,9 +20,11 @@ def _profile_bound(data, watts, phases, *, magnitude=False):
 
 
 def weighted_trap(*, iterations, cells, phases, order, samples, phase_residual=False,
-                  drive_errors_W=None, align_peak=False, interpolate=False, **data):
+                  drive_errors_W=None, align_peak=False, interpolate=False, moment=False, **data):
     """Check a depth box after weighting time by iterated front responses."""
     import numpy as np
+    if type(moment) is not bool or (moment and (not interpolate or drive_errors_W is not None)):
+        raise ValueError("depth moment requires interpolation and a fixed drive")
     if type(interpolate) is not bool or (interpolate and not phase_residual):
         raise ValueError("interpolation requires phase_residual")
     if type(align_peak) is not bool or (align_peak and drive_errors_W is None):
@@ -53,7 +55,7 @@ def weighted_trap(*, iterations, cells, phases, order, samples, phase_residual=F
     _, upper, derivative, *extra_terms = _source(data["pump"], low, high, second=interpolate)
     trial = None
     if phase_residual:
-        trial = _trial(data, order, samples, cells, low, high, derivative, phases, aligned, *extra_terms)
+        trial = _trial(data, order, samples, cells, low, high, derivative, phases, aligned, *extra_terms, moment=moment)
         if power_error and not align_peak:
             # A constant forcing bounds the extra absorption due to the
             # drive difference at the same projected trial temperature.
@@ -96,12 +98,36 @@ def _front_weight(data, derivative, iterations, phases):
     return weight
 
 
-def _trial(data, order, samples, cells, low, high, derivative, phases, aligned=None, curvature=None):
+def _moment_limit(thermal, watts, frequency):
+    """Temperature due to n*watts[j,k]*(x-mid_k) within each fractional-depth cell."""
     import numpy as np
-    q = _candidate(data, order, samples, cells, low, high)
-    row, err, temps, slack = _audit(data, q, low, high, derivative, phases, details=True, curvature=curvature)
+    film, area = thermal["cap"], thermal["area_m2"]
+    rf = film["thickness_m"]/(area*film["conductivity_W_mK"])
+    rs = thermal["height_m"]/(area*thermal["conductivity_W_mK"])
+    rc = film["contact_m2K_W"]/area
+    memory = film["thickness_m"]*area*film["capacity_J_m3K"]*(rf/2+rs+rc)
+    # The steady flux vanishes on every cell boundary and the steady
+    # response vanishes in the support. Bound the harmonic correction
+    # by the response to its absolute film storage rate.
+    static = rf*abs(watts).sum(axis=1)/(12*watts.shape[1]**2)
+    omega = 2*np.pi*frequency*np.arange(len(watts))
+    return static[0]+2*np.sum(static[1:]*(1+omega[1:]*memory))
+
+
+def _trial(data, order, samples, cells, low, high, derivative, phases, aligned=None, curvature=None,
+           *, moment=False):
+    import numpy as np
+    proposed = _candidate(data, order, samples, cells, low, high, moment=moment)
+    q, slope = proposed if moment else (proposed, None)
+    row, err, temps, slack = _audit(data, q, low, high, derivative, phases,
+                                    details=True, curvature=curvature, slope=slope)
     drive = data if aligned is None else dict(data, incident_W=data["incident_W"]+sum(aligned))
     bound, front = _majorant(drive, err, np.array([1.+0j]), phases)
+    if moment:
+        watts = _drive(data["incident_W"], data["peak_W"], slope)
+        allowance = _moment_limit(data["thermal"], watts, data["frequency_Hz"])
+        bound += allowance
+        front[0] += allowance
     if aligned:
         # P' f - P q = P' (f-q) + (P'-P) q. Propagate the second term
         # with its signs before taking absolute values for each coefficient.
