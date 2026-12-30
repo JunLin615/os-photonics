@@ -1756,9 +1756,41 @@ def receiver_controls():
     box = flux["box"]
     assert max(map(abs,box["closure_w"]))<1e-30
     assert box["outward_w"]["zmin"][0]>0 and box["outward_w"]["zmax"][0]>0
+    host = dict(model="sellmeier",source="synthetic",valid_nm=[500,700],terms=[[.75,90000]])
+    plane = dict(task="waves",n=host,wavelength_nm=600,z_nm=0,dx_nm=200,dy_nm=200,
+                 ex=[[[1,0]]],ey=[[[0,0]]],vector_flux=dict(field_unit_v_m=2,box_depth_nm=300,
+                 rectangle_nm=dict(center=[0,0],size=[60,200])))
+    trap = dict(plane,dx_nm=140,ex=[[[0,0]]*4],ey=[[[1,0],[-1,0]]*2])
+    normal,evanescent = [r["result"]["vector_flux"]["box"] for r in run_case([plane,trap])]
+    delay = normal["stored"]["total_j"]/normal["outward_w"]["zmax"][0]
+    assert abs(delay*299792458/300e-9-7/(3*2**.5))<1e-11
+    assert evanescent["stored"]["total_j"]>0 and abs(evanescent["outward_w"]["zmin"][0])<1e-30
     print("Backflow box W",box["net_w"],box["closure_w"])
 
 receiver_controls()
+def beat_controls():
+    import math
+    case = examples["wavebeat"]
+    r = by_name["wavebeat"]
+    assert abs(r["closure_J"])<1e-12*r["absolute_scale_J"]
+    assert r["final_J"]<r["initial_J"]
+    assert r["upper_forward_J"]>r["lower_forward_J"]>1.8*r["incoherent_upper_J"]
+    # Independent time-domain quadrature of the two entrance phasors.
+    period = 600*606*1e-9/(6*299792458)
+    n1,n2 = [(1+.75/(1-90000/w**2))**.5 for w in (600,606)]
+    duration = case["window_s"][1]
+    fringe = sum(math.cos(2*math.pi*duration*(i+.5)/period/2048) for i in range(2048))/2048
+    direct = 2*(n1+n2)/376.730313*4e-14*duration*(1+fringe)
+    assert abs(direct/r["lower_forward_J"]-1)<1e-8
+    trap = dict(case,dx_nm=140,lines=[dict(row,ex=[[[0,0]]*4],ey=[[[1,0],[-1,0]]*2])
+                                     for row in case["lines"]])
+    full,short,long = [v["result"] for v in run_case([dict(case,window_s=[0,period]),
+                                                       trap,dict(trap,window_s=[0,period])])]
+    assert abs(full["upper_forward_J"]/full["incoherent_upper_J"]-1)<1e-12
+    assert short["lower_forward_J"]<0 and short["initial_J"]>short["final_J"]
+    assert abs(short["closure_J"])<1e-42 and abs(long["lower_forward_J"])<1e-42
+    print("Beat gate",r["lower_forward_J"],r["upper_forward_J"],r["closure_J"])
+beat_controls()
 from os_photonics.phase_moments import transmission as averaged_ports
 def mirror(r):
     return dict(source="synthetic reciprocal",S=[[[r,0],[.6,0]],[[.6,0],[-r,0]]])
