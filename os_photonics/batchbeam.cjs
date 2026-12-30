@@ -18,9 +18,21 @@ function half(u) {
 // Integrated mass decreases with distance of the beam from the interval midpoint.
 function mass(a,b,[l,h],w) {
   const mid=a+(b-a)/2
-  const fraction=c=>half(Math.SQRT2*((b-c)/w))-half(Math.SQRT2*((a-c)/w))
-  const low=Math.min(fraction(l),fraction(h))
-  const high=fraction(Math.min(h,Math.max(l,mid)))
+  const [r,s]=Array.isArray(w)?w:[w,w]
+  const fraction=(c,d)=>half(Math.SQRT2*((b-c)/d))-half(Math.SQRT2*((a-c)/d))
+  const low=Math.min(fraction(l,r),fraction(h,r),fraction(l,s),fraction(h,s))
+  const c=Math.min(h,Math.max(l,mid))
+  let high=Math.max(fraction(c,r),fraction(c,s))
+  if(s>r&&(c<a||c>b)){
+    // Outside the cell, broadening first adds then removes power.
+    const near=c<a?a-c:c-b,far=c<a?b-c:c-a
+    const delta=(b-a)/near
+    const ratio=delta/Math.log1p(delta)
+    const peak=near*Math.sqrt(2*(1+far/near)*ratio)
+    // Use unity if the stationary radius cannot be resolved.
+    if(!Number.isFinite(peak)||!(peak>0))high=1
+    else high=Math.max(high,fraction(c,Math.max(r,Math.min(s,peak))))
+  }
   check(Number.isFinite(low+high))
   return [clamp(low-5e-14),clamp(high+5e-14)]
 }
@@ -37,8 +49,12 @@ function register(sensor,prior,w) {
     throw Error('Require simultaneous calibrated positive split readings and no saturation')
   const [a,b,c]=edges_mm
   if(mass(a,c,prior,w)[0]<1e-9)throw Error('Reference aperture unresolved over center prior')
-  function excluded(x,low){
-    const left=mass(a,b,[x,x],w),right=mass(b,c,[x,x],w)
+  function excluded(x,low,width=w){
+    // Equal half widths order the two distributions of |position-x|.
+    // Their mass ratio is monotone in inverse squared radius.
+    if(Array.isArray(width)&&b-a===c-b)
+      return width.every(r=>excluded(x,low,r))
+    const left=mass(a,b,[x,x],width),right=mass(b,c,[x,x],width)
     return low?right[1]*L[1]<left[0]*R[0]:right[0]*L[0]>left[1]*R[1]
   }
   // Each excluded point certifies the entire outward half interval.
@@ -61,7 +77,7 @@ function register(sensor,prior,w) {
 module.exports=function beam({x_mm:x,y_mm:y,gaussian:g,layer_span:span},X,Y) {
   check(g&&interval(g.center_x_mm)&&interval(g.center_y_mm)&&
     Array.isArray(g.radius_mm)&&g.radius_mm.length===2&&
-    g.radius_mm.every(v=>Number.isFinite(v)&&v>0)&&Number.isFinite(g.power_W)&&g.power_W>0)
+    g.radius_mm.every(v=>Array.isArray(v)?interval(v)&&v[0]>0:Number.isFinite(v)&&v>0)&&Number.isFinite(g.power_W)&&g.power_W>0)
   let registration
   if(g.split_sensor!==undefined){
     const sensor=g.split_sensor

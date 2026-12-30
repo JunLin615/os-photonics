@@ -99,7 +99,7 @@ and relative gain calibration errors. A common unknown positive scale
 cancels. Both halves span the same orthogonal extent, share a timestamp
 and see a calibrated image of the **incoming** beam in coating mm.
 edges_mm gives the low edge, split and high edge along x (or y).
-The reference aperture and the product area can differ. The beam width,
+The reference aperture and the product area can differ. In this example the beam width,
 registration between planes and split location are fixed here.
 
 For increasing center, the ratio of the two Gaussian densities at any
@@ -115,6 +115,33 @@ For this synthetic split, the retained center range is about 0–0.000047 mm.
 The 10 mW reflected-power ceiling now holds for the stated thickness
 assumptions. The counts are hard calibration intervals, with no Poisson
 coverage implied. Do not use reflected counts as the reference.
+
+### Beam radius uncertainty
+
+Either entry of radius_mm can be a positive [minimum, maximum] interval.
+For a fixed radius the greatest cell mass occurs at the nearest allowed
+center to its midpoint, and the smallest at the farthest. For the
+maximizing center outside the cell, let A and B be the nearer and farther
+edge distances. Also test the stationary radius
+sqrt(2(B²−A²)/log(B/A)). A centered beam integrated from 1 to 2 mm has
+a larger captured fraction at 2.942 mm than at either 1 or 5 mm.
+For nodal loads the conditional mean on an uncertain axis is bounded
+by the entire cell. Different cells can overestimate the joint range.
+
+For a symmetric split reference with center on the right, the right
+interval has stochastically smaller distances to the center. In the
+common distance range each half contributes one copy of the same
+Gaussian density. Extra right mass is closer and extra left mass farther.
+Thus the derivative of log(right/left) with respect to 2/w², the difference
+of left and right conditional mean squared distances, is nonnegative.
+Reverse signs for a left center. Check both width endpoints. Unequal
+halves use conservative independent mass intervals instead.
+
+With radius_mm=[[0.46,0.54],0.001], the same synthetic split readings
+still constrain the x center below 0.000054 mm. Yet at zero offset and
+0.54 mm radius the feasible linear thickness profile reflects about
+10.829 mW. The centered 0.50 mm case gives 9.417 mW. Tight position
+calibration alone cannot establish that the part meets 10 mW.
 
 ### Absorbing layers / 分层吸收
 

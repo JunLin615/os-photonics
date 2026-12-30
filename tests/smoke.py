@@ -288,15 +288,15 @@ def beam_strip(x0, x1):
     beam = dict(center_x_mm=[x0,x1], center_y_mm=[0,0], radius_mm=[.5,.001], power_W=1)
     return batch_area(gaussian=beam)["gaussian"]
 
-def strip_reference(center):
+def strip_reference(center,radius=.5):
     # Independent midpoint integral for one feasible linear thickness field.
     dy_mass = erf(sqrt(2))
-    caught = dy_mass*(erf(sqrt(2)*(2-center)/.5)+erf(sqrt(2)*center/.5))/2
+    caught = dy_mass*(erf(sqrt(2)*(2-center)/radius)+erf(sqrt(2)*center/radius))/2
     reflected = 0
     for i in range(4096):
         x = (i+.5)/2048
         v = 9*sin(pi*x/4)**2
-        reflected += sqrt(2/pi)/.5*exp(-2*((x-center)/.5)**2)*v/(16+v)
+        reflected += sqrt(2/pi)/radius*exp(-2*((x-center)/radius)**2)*v/(16+v)
     return caught, reflected*dy_mass/2048
 
 for left, right in [(0,0), (2,2), (0,.05), (0,2)]:
@@ -314,12 +314,12 @@ assert beam_strip(2,2)["reflected_W"][0] > .16
 assert beam_strip(2,2)["on_passing_area_W"][1] < 1e-8
 print("Gaussian registration", beam_strip(0,.05))
 
-def split_strip(**changes):
+def split_strip(radius=.5,**changes):
     sensor = dict(axis="x",source="synthetic pickup",edges_mm=[-.3,0,.3],
                   left_e=[9999,10001],right_e=[9999,10001],saturated=False,simultaneous=True)
     sensor.update(changes)
     return batch_area(gaussian=dict(center_x_mm=[0,.05],center_y_mm=[0,0],
-                      radius_mm=[.5,.001],power_W=1,split_sensor=sensor))["gaussian"]
+                      radius_mm=[radius,.001],power_W=1,split_sensor=sensor))["gaussian"]
 
 balanced = split_strip()
 xlo,xhi = balanced["registration"]["center_mm"]
@@ -340,6 +340,21 @@ for invalid in [dict(saturated=True),dict(simultaneous=False),dict(right_e=[1,2]
     else:
         raise AssertionError("invalid split-sensor readings")
 print("Split reference",balanced,shifted["registration"])
+
+uncertain = split_strip(radius=[.46,.54])
+narrow,wide = [strip_reference(0,r)[1] for r in (.46,.54)]
+low,high = uncertain["reflected_W"]
+assert low<=narrow<.010<wide<=high
+assert .00005388<uncertain["registration"]["center_mm"][1]<.00005390
+# Between two exterior endpoints, aperture mass peaks at an interior radius.
+from math import log
+pickup_beam = dict(center_x_mm=[0,0],center_y_mm=[0,0],radius_mm=[[1,5],.001],power_W=1)
+outside = batch_area(x_mm=[1,2],gaussian=pickup_beam)["gaussian"]
+def aperture(r):
+    return erf(sqrt(2))*(erf(2*sqrt(2)/r)-erf(sqrt(2)/r))/2
+assert max(aperture(1),aperture(5))+.02 < aperture(sqrt(6/log(2)))
+assert abs(outside["intercepted_W"][1]-aperture(sqrt(6/log(2))))<1e-11
+print("Variable beam radii",uncertain,narrow,wide)
 
 # Synthetic replacement indices. Back-propagate the exit fields through
 # characteristic matrices and compare the net flux drop in the rear film.
