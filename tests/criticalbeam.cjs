@@ -1,0 +1,38 @@
+'use strict'
+const solve=require('../os_photonics/criticalbeam.cjs')
+const q={"task":"criticalbeam","source":"synthetic","stack":{"incident_n":1.5,"substrate_n":1,"wavelength_nm":600,"polarization":"s","angle_deg":41.810314895778596},"waist_nm":30000,"panels":64}
+function near(x,y,t){
+  if(!(Math.abs(x-y)<=t))throw Error(x+' vs '+y)
+}
+for(const polarization of ['s','p']){
+  const stack={...q.stack,polarization}
+  const out=solve({...q,stack,distance_nm:1e5})
+  // Independent bare interface formulas. Use p=1±u² (index units)
+  // and midpoint quadrature. The reflected phase derivative above
+  // critical has an integrable inverse square-root singularity.
+  const k=2*Math.PI/600,sigma=1/(k*q.waist_nm)
+  const n=16384,step=Math.sqrt(8*sigma)/n
+  let power=0,mass=0,first=0,drift=0
+  for(let i=0;i<n;i++){
+    const u=(i+.5)*step
+    for(const s of [-1,1]){
+      const p=1+s*u*u,a=Math.sqrt(2.25-p*p),b=u*Math.sqrt(2+s*u*u)
+      const w=2*u*Math.exp(-.5*(u*u/sigma)**2)
+      const v=polarization==='s'?b:2.25*b
+      const R=s>0?1:((a-v)/(a+v))**2
+      mass+=w
+      power+=w*R
+      drift+=w*R*p/a
+      if(s>0)first+=w*2*p/(a*b*k)*(polarization==='s'?1:2.25/(3.25*p*p-2.25))
+    }
+  }
+  near(out.R,power/mass,2e-8)
+  near(out.shift_nm,first/power,.0001)
+  near(out.centroid_nm,(first+1e5*drift)/power,.0001)
+  near(out.above_critical,.5,1e-12)
+  const reverse=solve({...q,stack:{...stack,angle_deg:-stack.angle_deg}})
+  near(reverse.shift_nm,-out.shift_nm,1e-8)
+  near(solve({...q,stack:{...stack,angle_deg:40}}).shift_nm,0,1e-12)
+  const coating=solve({...q,stack:{...stack,layers:[{n:[1.25,.03],thickness_nm:104}]}})
+  near(coating.R+coating.T+coating.A,1,1e-12)
+}
