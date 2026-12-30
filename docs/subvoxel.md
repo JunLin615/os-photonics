@@ -800,3 +800,31 @@ scatterer. Compare absolute diagnostics with your intended signal.
 1.1–1.45，空界面上方无传播功率，加入两个体素后上方约 0.335 nW。
 匹配介质时，用 voxfocus 独立核对反射和透射。结果只适用于给定
 合成离散模型，未计弱信号探测噪声。
+
+### Coherent receiver with the empty-interface field / 镜面背景与相干读数
+
+Print `r["beam"]["receive"]` in the annulus example. Use this channel
+when the interface background and scattered light both reach the
+specified analyzer and uniform single mode. collection.receive still
+reports the isolated scattered field. Both use the same complex external
+reference and the same far-field phase convention.
+
+Clip the glass illumination to the common NA range with the receiver.
+Integrate only its angular sector, using the phase difference between
+the two lateral origins. Weight glass reflection by the radial and
+azimuthal coefficients above. Weight upward transmission by √m times
+tp and ts in glass solid angle. Divide by the geometric mean of the
+two **original** solid angles. Convert the empty angular spectrum into
+the receiver's outgoing spherical-wave convention with −i, then add
+the scattered amplitude before forming watts and phase-stepped frames.
+
+change_W sums interference_W and scattered_W, avoiding subtraction
+of nearly equal total powers. amplitude_change_sqrt_W adds the two
+amplitude refinement changes. Compare that diagnostic with the weak
+signal scale. The status tests the incident amplitude scale and the
+underlying beam and port checks. No shot noise or reference drift.
+
+上例空背景模式约 73.5943 µW，散射单独耦合约 0.7411 nW，干涉项
+约 −30.5966 nW，合成变化约 −29.8555 nW。改接收 NA 至 0–0.7
+后与照明环带不重叠，理想空背景为零。匹配介质、接收模式完全
+匹配入射模式时，单模干涉项应等于整个透射半球干涉项。

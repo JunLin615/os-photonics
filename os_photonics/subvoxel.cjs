@@ -425,12 +425,17 @@ function solve(input,cache) {
     beam.status=status!=="computed"?"source_unresolved":
       error>scale*quadrature_rtol?"flux_unresolved":"computed";
   }
+  const collection=pupil?collect(pupil,spectrum,k,m,N,M,fine.scattering_nm2,status,quadrature_rtol,sites,moments):null;
+  if(focus&&collection?.receive) {
+    beam.receive=focus.receive(collection,projector(collection.analyzer),quadrature_rtol);
+    if(beam.status!=="computed") beam.receive.status="source_unresolved";
+  }
   return {status,...(beam?{beam}:{}),jones,illumination:focus?.diagnostics??illumination,history,work_nm2,absorption_nm2,...fine,balance_error_nm2,
     diagnostics:{...result.diagnostics,sphere_feedback,consistency:active.consistency,gradient:active.gradient,
       grid_refinement_verified:false,azimuth_error_nm2,polar_increment_nm2,green_change,distinct_pairs,angular_change,balance,
       feedback_rtol:tol,feedback_threshold:threshold,quadrature_rtol,panels:2*N,azimuth_nodes:2*M},
     ...(sphere?{sphere:result.sphere}:{}),moments,
-    ...(pupil?{collection:collect(pupil,spectrum,k,m,N,M,fine.scattering_nm2,status,quadrature_rtol,sites,moments)}:{})};
+    ...(collection?{collection}:{})};
 };
 
 
@@ -479,6 +484,17 @@ function angularError(t,d,count,span) {
   return best;
 }
 
+function projector(analyzer) {
+  // Project electric amplitudes before squaring for nearly dark analyzers.
+  let project;
+  if (analyzer) {
+    const [Q,A,B]=analyzer;
+    const c=Math.sqrt((1+Math.abs(Q))/2);
+    project=Q>=0?(x,y)=>add(scale(x,c),mul(y,[A/(2*c),-B/(2*c)])):
+      (x,y)=>add(mul(x,[A/(2*c),B/(2*c)]),scale(y,c));
+  }
+  return project;
+}
 function collect(pupil,spectrum,k,m,N,M,total,sourceStatus,tol,sites,moments) {
   const {host,receive,...config}=pupil;
   const {side,na,inner_na,azimuth_deg,span_deg,analyzer}=config;
@@ -491,14 +507,7 @@ function collect(pupil,spectrum,k,m,N,M,total,sourceStatus,tol,sites,moments) {
   if (receive&&(!(omega>0)||sites.some(([x,y])=>
     k*hi*Math.hypot(receive.origin_xy_nm[0]-x,receive.origin_xy_nm[1]-y)>24)))
     throw Error("unresolved receive aperture or origin");
-  // Project electric amplitudes before squaring for nearly dark analyzers.
-  let project;
-  if (analyzer) {
-    const [Q,A,B]=analyzer;
-    const c=Math.sqrt((1+Math.abs(Q))/2);
-    project=Q>=0?(x,y)=>add(scale(x,c),mul(y,[A/(2*c),-B/(2*c)])):
-      (x,y)=>add(mul(x,[A/(2*c),B/(2*c)]),scale(y,c));
-  }
+  const project=projector(analyzer);
   const diameter=Math.hypot(...[0,1].map(i=>{
     const v=sites.map(s=>s[i]);
     return Math.max(...v)-Math.min(...v);
