@@ -82,7 +82,7 @@ class Study(Envelope):
             if prediction["status"].endswith("_mismatch"):
                 result["status"] = prediction["status"]
             return result
-        outer,inner = _ranges(edges,_interval(swap["visibility"]))
+        outer,_ = _ranges(edges,_interval(swap["visibility"]))
         model = prediction["transfer"]["model"]
         region = {(F(d),F(c)) for _,d,c in self.fit["calibration"]["joint_vertices"]}
         # The numerator and total are affine in calibration at fixed powers.
@@ -91,7 +91,12 @@ class Study(Envelope):
         result.update(available_contrast=_span(values),required_contrast=_span(outer))
         if min(values)>outer[1] or max(values)<outer[0]:
             return dict(result,status="common_mismatch")
-        anchor = self.fit["witness"]
+        return dict(result,**self._slice(analyzer,swap,prediction,self.fit["witness"],len(region)==1))
+
+    def _slice(self,analyzer,swap,prediction,anchor,unique=False):
+        model = prediction["transfer"]["model"]
+        edges = prediction["swap"]["joint_odds_endpoints"]
+        outer,inner = _ranges(edges,_interval(swap["visibility"]))
         fixed = [(F(anchor["slope"]),F(anchor["curvature"]))]
         meter = deepcopy(self._meter)
         weights = analyzer["response_W"]
@@ -109,13 +114,13 @@ class Study(Envelope):
         tested = check(inner)
         if "joint_extrema" not in tested:
             if "joint_extrema" in check(outer):
-                return dict(result,fixed="roundoff_unresolved")
-            return dict(result,fixed="empty",status="common_mismatch" if len(region)==1 else "unresolved")
+                return dict(fixed="roundoff_unresolved",status="unresolved")
+            return dict(fixed="empty",status="common_mismatch" if unique else "unresolved")
         witnesses = tested["joint_extrema"]
         for edge in witnesses:
             q = _ratio(curves[0],list(map(F,edge["powers"])))
             edge["swap"] = _replay(swap,edges,q)
-        return dict(result,status="witnessed",fixed="witnessed",joint_at_witness=witnesses)
+        return dict(status="witnessed",fixed="witnessed",joint_at_witness=witnesses)
 
 
 def solve(*,meter,calibration,panels=1,**options):

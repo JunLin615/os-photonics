@@ -1118,3 +1118,38 @@ The attenuated lower bounds are −0.695 and −1.306 µW, about
 合成 16 个固定见证端点均被覆盖。已知标定 3/4 判正。拟合标定
 4 例宽度均缩小，外包仍全部跨零，衰减例下端比固定点内界低约
 12.84 µW。此为联合诊断，不改变独立预测。
+
+### Opposite power deviations / 功率偏差异号
+
+```sh
+python benchmarks/pupil_signs.py
+python benchmarks/pupil_signs.py --export | python -I -m os_photonics.pupil_signs
+```
+
+pupil_signs.solve uses pupil_outer inputs. It ranks joint calibration
+vertices by a floating power LP in each direction, then checks the
+top feasible choices with rational cuts and meter and swap replays.
+The fixed anchor remains among samples if feasible. Each sample
+has its own calibration and two spectral edges. signs=opposite
+requires sampled extrema on both sides of zero by more than
+swap.error_W. A search miss leaves signs unresolved. Even when
+both signs occur, intermediate powers need not be attainable.
+
+同 pupil_outer 输入。用浮点线性规划对联合标定顶点按正反方向分别
+排序，再用有理约束与光谱计、交换读数回放核对候选。每个样本有一组
+标定和两端的光谱。正负偏差均超过附加误差才报告异号。未找到不等于
+排除，也未证明中间每一值都能达到。
+
+In the [synthetic fitted study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228268053)
+all four settings admit opposite signs. With stable and 40 ppm
+drifting gains respectively, the minima are −9.268 and −25.133 µW
+at full throughput, −0.695 and −1.306 µW after attenuation. The
+maximum is +23.690 µW in each case. All eight observed ends are
+within 2×10⁻¹⁷ W of the rational outer bounds here, far below the
+1 nW optical allowance. These are compatible mean counts inside
+confidence intervals. Distinct witnesses need not assign identical
+means to every exposure.
+合成拟合标定 4 例均有异号见证。稳定与漂移 40 ppm 的最小偏差在
+无衰减时为 −9.268 和 −25.133 µW，衰减时为 −0.695 和 −1.306 µW，
+最大偏差均为 +23.690 µW。8 个端点与外界的差小于 2×10⁻¹⁷ W。
+各见证与同一组计数区间相容，未要求每帧期望计数完全相同。
