@@ -338,3 +338,29 @@ python examples/voxel_sheet.py
 Each row links to its own revision. Rerun the current code before transferring a historical result. Use [the project plan](../PLAN.zh-CN.md) and [handoff issue](https://github.com/JunLin615/os-photonics/issues/7) to locate remaining work. Input files, calibration evidence and raw measurements may stay local. No entry in this table validates performance on actual hardware.
 
 每条记录对应链接中的特定提交，升级后应重算。优先核对开放边界、全波离散、温度与形变的空间收敛和留出预测。所有对照均为合成数据或数学参考，未作实物性能结论。
+
+## Focused guide replay / 安装目录逐项重放
+
+After installing, run `python -I tests/utility_replay.py` from this checkout.
+Use the same interpreter for installation and replay. The script checks
+every Python guide example against its module CLI and callable, retaining
+one JSON line per utility and a nonzero exit if any replay failed. Node
+must be on PATH for entries requiring it.
+
+For a minimal environment, with setuptools and wheel available to the
+build interpreter and a new destination, one offline POSIX example is
+
+```sh
+python -m venv --without-pip .venv-minimal
+target=$(.venv-minimal/bin/python -c 'import sysconfig;print(sysconfig.get_path("purelib"))')
+python -m pip install --no-index --no-build-isolation --no-deps --target "$target" .
+.venv-minimal/bin/python -I tests/utility_replay.py
+```
+
+Repeat with numerical dependencies installed in a separate environment.
+Inspect status in both outputs. Agreement on missing_dependency or
+unsupported records a handled limitation. It provides no computation
+for that model. This check does not replace the installed smoke suite.
+
+逐项对照同一安装环境中的命令行和 Python 调用。即使前项失败也会
+记录后续结果。缺依赖和不支持仍按原状态报告，不能计为物理检验通过。
