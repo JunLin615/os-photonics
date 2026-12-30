@@ -31,7 +31,7 @@ def red_test(red, n):
 def designs():
     yield "quartic", lambda t: t**4
     for h in (F(1, 4), F(1, 100), F(1, 1000)):
-        yield str(h), lambda t, h=h: (1+max(-1, min(1, t/h)))/2
+        yield str(h), lambda t, h=h: (F(1)+max(-1, min(1, t/h)))/2
     yield "sign", lambda t: F(1+(t > 0)-(t < 0), 2)
 
 
