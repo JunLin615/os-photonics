@@ -898,3 +898,37 @@ than 1.6e−14 on refinement. All results use synthetic perturbations.
 原离散模型的导数仍按原始点值收缩。固定四次投影后 532 nm 径向
 导数由 5/9 变成 9/9 通过，八格 45° 的误差变大。633 nm 留出
 两种方法都通过 6/6，逐路改善 5/6。未改动前向场和力的失败结果。
+
+## Local index expansion / 逐点折射率展开
+
+For a plane wave or standing pair on sphere sites, add a top-level
+index_series object with order (1 to 8) and slopes. For each moment
+in a baseline solution supply one {"ijk":[i,j,k],"dn":[real,imag]}
+entry. Set the physical index at that site to its baseline value
+plus d times dn, where d is a real scalar. Check passivity at every
+proposed d and keep geometry fixed.
+
+The baseline result is unchanged. Check both its status and
+index_series.status. Each completed term contains degree, material_field
+and moment_nm3 arrays in baseline site order, plus its own GMRES
+history. It is a coefficient of d to that degree. Add the baseline
+once and multiply each term by the corresponding power of d. Recompute
+quadratic observables only after summing complex amplitudes.
+
+In material field coordinates the exciting field is the material field
+times 1+(ε−1)(1−i fill (kd)³/(2π))/3, with ε relative to the host
+and kd the host wavenumber times pitch. Form the coefficient of the
+polarization from the previous two fields using the linear and quadratic
+permittivity changes. Apply both the local factor and the same dipole
+interaction to this known source. Each order adds one source matvec
+and a solve with the original matrix. This avoids division by the
+baseline polarizability, even at zero contrast. The expansion is local.
+GMRES convergence gives no guarantee on truncation or spatial error.
+
+Run `node tests/voxel_series.cjs` for a vacuum-start analytic moment
+and a nonuniform direct finite difference at a tighter solve tolerance.
+
+在球形格点的平面波或驻波计算中，按基准格点 ijk 提供复折射率方向 dn，
+按实参数 d 展开。每阶是幂级数系数，须连同零阶基准复场求和后再求功率。
+逐阶核对求解状态。每阶多一次已知源作用和一次原矩阵求解，零反差处
+无需除以极化率。线性方程收敛不能证明截断精度、空间精度或被动性。

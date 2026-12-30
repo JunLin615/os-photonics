@@ -190,9 +190,10 @@ function operator(sites,kd,diameter,linear,radial,harmonic,cubic,cacheBytes) {
       tensor[a][b]-=4*pi/site.fill*(A*Number(a===b)+(d?P*j2*w[a]*w[b]/(d*d):0))
     return tensor
   })
-  return E => {
+  return (E,source) => {
     const y = E.slice()
-    for (let i=0; i<sites.length; i++) {
+    if(source) p.set(source)
+    else for (let i=0; i<sites.length; i++) {
       const [a,b] = sites[i].alpha
       for (let l=6*i; l<6*i+6; l+=2) {
         p[l] = a*E[l]-b*E[l+1]
@@ -350,16 +351,74 @@ function sphereCells({diameter_cells:d,radius_nm,n,center_nm=[0,0,0],order=12,ma
     mean_square_radius_nm2:moment_nm2,occupied_nm3:actual,volume_error_nm3:actual-exact}}
 }
 
+// Hold geometry and incidence fixed. In material-field coordinates the
+// diagonal is 1+(1-i radiation)(epsilon-1)/3. Its contrast derivative
+// and the interaction of the lower-order polarization are both sources.
+function indexSeries(request,particles,cells,background,kd,volume,moments,apply,solve) {
+  const {order,slopes}=request
+  check(Number.isInteger(order)&&order>=1&&order<=8&&Array.isArray(slopes)&&
+    slopes.length===particles.length,'Expected orders 1 to 8 and one complex slope per site')
+  const map=new Map()
+  for(const {ijk,dn} of slopes){
+    check(vector(ijk)&&ijk.every(Number.isSafeInteger)&&Array.isArray(dn)&&
+      dn.length===2&&dn.every(Number.isFinite),'Expected ijk and complex dn')
+    map.set(ijk.join(','),dn)
+  }
+  const coefficients=cells.map(({ijk,n})=>{
+    const g=map.get(ijk.join(','))
+    check(g,'Missing or duplicate index slope')
+    const base=Number.isFinite(n)?[n,0]:n
+    return [scale(mul(base,g),2/background**2),scale(mul(g,g),1/background**2)]
+  })
+  const fields=[moments.map(v=>v.material_field)]
+  const result={status:'converged',terms:[]}
+  for(let degree=1;degree<=order;degree++){
+    const local=new Float64Array(6*particles.length)
+    const source=new Float64Array(local.length)
+    particles.forEach(({fill},i)=>{
+      const [linear,quadratic]=coefficients[i]
+      for(let j=0;j<3;j++){
+        let change=mul(linear,fields[degree-1][i][j])
+        if(degree>1) change=add(change,mul(quadratic,fields[degree-2][i][j]))
+        local.set(mul([1/3,-fill*kd**3/(6*pi)],change),6*i+2*j)
+        source.set(scale(change,fill/(4*pi)),6*i+2*j)
+      }
+    })
+    const rhs=apply(local,source).map(x=>-x)
+    const {x,...report}=solve(rhs)
+    const term={degree,...report,source_matvecs:1}
+    result.terms.push(term)
+    if(report.status!=='converged'){
+      result.status=report.status
+      break
+    }
+    term.material_field=[]
+    term.moment_nm3=[]
+    particles.forEach(({internal,alpha},i)=>{
+      const values=array(3,j=>[x[6*i+2*j],x[6*i+2*j+1]])
+      term.material_field.push(values.map(v=>mul(internal,v)))
+      term.moment_nm3.push(values.map((v,j)=>{
+        const offset=6*i+2*j
+        return scale(add(mul(alpha,v),[source[offset],source[offset+1]]),volume)
+      }))
+    })
+    fields.push(term.material_field)
+  }
+  return result
+}
+
 module.exports = input=>voxeliter(input)
 module.exports.focus = (input,drive)=>voxeliter(input,drive)
 module.exports.quadrature = quadrature
 function voxeliter({
   wavelength_nm,pitch_nm,cells,origin_nm,sphere,counter,force_irradiance_W_m2:I,interaction='pairs',background_n=1,pair_cache_bytes=0,
-  defect_probe,direction=[0,0,1],polarization=[1,0,0],polar_nodes=12,azimuth_nodes=24,fields=false,
+  index_series,defect_probe,direction=[0,0,1],polarization=[1,0,0],polar_nodes=12,azimuth_nodes=24,fields=false,
   rtol=1e-10,balance_rtol=1e-7,max_iterations=80,restart=12,max_cells=256
 },drive) {
   check(['pairs','fft'].includes(interaction)&&!(interaction==='fft'&&sphere!==undefined),
     'FFT requires explicit cubic cells, use pairs for shifted sphere sites')
+  if(index_series!==undefined)check(sphere&&index_series&&!drive,
+    'Index expansion requires plane-wave sphere sites')
   let geometry
   if (sphere!==undefined) {
     check(sphere&&cells===undefined&&pitch_nm===undefined&&origin_nm===undefined,
@@ -546,6 +605,10 @@ function voxeliter({
       'Unresolved sphere absorption integral')
     Object.assign(geometry,{integrated_absorption_nm2:integrated,
       integration_error_nm2:integrated-absorption_nm2,cell_l1_error_nm2})
+  }
+  if(index_series!==undefined){
+    summary.index_series=indexSeries(index_series,particles,cells,background_n,kd,volume,
+      moments,apply,b=>gmres(apply,b,rtol,max_iterations,restart))
   }
   const far_field = [],angularFirst=[0,0,0]
   let scattering_nm2 = 0
