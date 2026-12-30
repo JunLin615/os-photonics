@@ -1537,6 +1537,18 @@ mode_change = run_case(receiver_check)["result"]["mode_goal"]
 assert mode_change["resolved"] and abs(mode_change["beat_change_W"]*1e15+26.4309)<.001
 print("Receiver grid change",mode_change["change_sqrt_W"],mode_change["beat_change_W"])
 
+# Matched circular eigenmode. Its first-order loss is 4 pi k d/lambda.
+weak = json.loads('{"task":"oblique","wavelength_nm":600,"substrate_n":1,"layers":[{"bias_axis":[0,0,1],"n_plus":[1,1e-20],"n_minus":1.7,"n_parallel":1.6,"thickness_nm":600}],"excitation":{"source":"synthetic","fields":true,"intervals":16,"jones":[[0.7071067811865476,0],[0,0.7071067811865476]]}}')
+profile = run_case(weak)["result"]["profile"]["layers"][0]
+target = 4*3.141592653589793e-20
+assert abs(profile["integrated"]/target-1)<1e-10
+assert min(v["absorption_per_nm"] for v in profile["planes"])>0
+print("Weak circular volume and flux",profile["integrated"],profile["A"])
+weak["layers"][0]["n_plus"] = 1
+weak["angle_deg"] = 37
+lossless = run_case(weak)["result"]["profile"]["layers"][0]
+assert all(v["absorption_per_nm"]==0 for v in lossless["planes"])
+
 _worker_scope.close()
 
 from os_photonics.cubepolar import build, replay
@@ -2124,16 +2136,3 @@ assert nearby["power"][0]>.985
 assert -6900<nearby["competitive_nm"][0]<-6800
 assert 7700<nearby["competitive_nm"][1]<7800
 assert at_centroid["competitive_nm"] is None
-
-
-# Matched circular eigenmode. Its first-order loss is 4 pi k d/lambda.
-weak = json.loads('{"task":"oblique","wavelength_nm":600,"substrate_n":1,"layers":[{"bias_axis":[0,0,1],"n_plus":[1,1e-20],"n_minus":1.7,"n_parallel":1.6,"thickness_nm":600}],"excitation":{"source":"synthetic","fields":true,"intervals":16,"jones":[[0.7071067811865476,0],[0,0.7071067811865476]]}}')
-profile = run_case(weak)["result"]["profile"]["layers"][0]
-target = 4*3.141592653589793e-20
-assert abs(profile["integrated"]/target-1)<1e-10
-assert min(v["absorption_per_nm"] for v in profile["planes"])>0
-print("Weak circular volume and flux",profile["integrated"],profile["A"])
-weak["layers"][0]["n_plus"] = 1
-weak["angle_deg"] = 37
-lossless = run_case(weak)["result"]["profile"]["layers"][0]
-assert all(v["absorption_per_nm"]==0 for v in lossless["planes"])
