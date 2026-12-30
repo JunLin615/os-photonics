@@ -89,3 +89,32 @@ The installed test uses 512 angles and also checks passivity.
 设定回程相位的各阶矩为 μ 的对应次幂。部分相干时，最小透射功率
 可能出现在可行圆盘内部。返回的端口矩阵对应中心相位，需要再按指定
 相位分布平均功率。单独测得一阶相干度无法确定更高阶矩。
+
+## When only the first moment is known / 只知道一阶相干度
+
+Use `bound(record, coherence=0., phase_model="first_moment", **limits)`
+where limits contains the point, rear_R and source from the first
+example. Allow any distribution of a single steady round-trip phasor
+with |E z|=μ. The unknown optical phase includes arbitrary rotation
+of the distribution. This model does not cover changes during a
+round trip or independent random phase at each bounce.
+
+For x = cosine of total loop phase the response divided by
+(1−u²)T is f(x)=1/(1−2vx+v²). It is increasing and convex.
+Since −μ ≤ E x ≤ μ, Jensen gives f(−μ) as a lower bound.
+The chord between x=±1 gives the upper bound
+(1+μ)f(1)/2 + (1−μ)f(−1)/2. Both are attainable with two phases.
+Both use maximal rear magnitude. Optimize the two rational upper
+branches as before. Each endpoint includes phase_atoms rows
+[probability, real part, imaginary part] relative to the returned
+port matrices, with weighted phasor sum μ.
+
+For μ=0 the phase-uniform model gave [0.072,0.310048].
+With only the first moment, the sharp range is [0.049846,0.361429].
+Opposite real phases and opposite imaginary phases both average to
+zero, yet have second moments +1 and −1. Higher round trips retain
+that difference. At μ=1 the interval reduces to the coherent case.
+
+同为零一阶相干度，等概率的 ±1 与 ±i 回程相位具有相反的二阶矩。
+只有假定均匀相位时才能直接使用完全非相干的功率求和。仅指定一阶矩时，
+用凸函数下界和端点弦上界，并输出各自可实现的两点相位分布。

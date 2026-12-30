@@ -2342,3 +2342,18 @@ for mu,expected in ((0.,(.072,.31004784689)),(.3,(.06601691641,.36396921157)),
             total += density*abs(.6*t/(1-.8*z*b))**2/512
         assert abs(total-v["fraction"])<1e-11
     print("Partial return",mu,envelope["transmission"],envelope["minimum"]["back_R"])
+
+for mu,low,high in ((0.,.04984615385,.36142914061),(.3,.03903614458,.45441163183),
+                    (1.,.02592,.675)):
+    out = bound(record,coherence=mu,phase_model="first_moment",**limits)
+    for name,target in zip(("minimum","maximum"),(low,high)):
+        v = out[name]
+        atoms = v["phase_atoms"]
+        assert abs(sum(p*complex(x,y) for p,x,y in atoms)-mu)<1e-12
+        assert abs(sum(p for p,x,y in atoms)-1)<1e-12
+        assert all(abs(x*x+y*y-1)<1e-12 for p,x,y in atoms)
+        front = v["sections"][0]["S"]
+        t,r = front[0][1][0],front[1][1][0]
+        replay = sum(p*abs(.6*t/(1-.8*r*complex(x,y)))**2 for p,x,y in atoms)
+        assert abs(replay-v["fraction"])<1e-11 and abs(replay-target)<2e-9
+    print("First phase moment",mu,out["transmission"])
