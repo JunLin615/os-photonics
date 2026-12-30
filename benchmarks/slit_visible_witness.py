@@ -12,7 +12,7 @@ DRIVES = [Z,-Z,.6+.3j,-.4-.6j]
 GAIN = 1+8e-6*np.exp(1.1j)
 
 
-def raw(scans,weights,measured):
+def raw(scans,weights,measured,alpha=.025):
     means = []
     def frame(record,y):
         for pair,ref in zip(record["counts"],(1,1j,-1,-1j)):
@@ -40,7 +40,7 @@ def raw(scans,weights,measured):
                 power(pilot[key+"_power"],1e13*energy[i,j])
     passed = 0
     for c,mu in means:
-        a,b = _mean_interval(c,log(2*len(means)/.025))
+        a,b = _mean_interval(c,log(2*len(means)/alpha))
         passed += int(a<=mu<=b)
     return passed,len(means)
 
