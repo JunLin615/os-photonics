@@ -7653,3 +7653,42 @@ These comparisons leave the spatial accuracy unresolved.
 0.000239 K，每层 16 至 32 格的前端格心温差只有 600 mW、
 10 ns 一项达到 0.01 K，最坏约 0.121 K。格心位置随加密变化，
 尚未证明空间精度。离散结果不能代替周期解或连续相移保证。
+
+### Separate support refinement / 分开加密支撑层
+
+[15H](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8238101494).
+Run `python -I benchmarks/guided_pulse_substrate.py` as for 15G.
+Keep the block exponential and 16 illuminated steps. In each grid
+triple the entries are film cells, support cells and exponent p.
+The support edges are (j/m)^p measured from the contact as fractions
+of the full depth, with m support cells. Scale cell resistance and
+capacity by each width. Connect cell centers through adjacent half
+resistances plus the specified contact resistance at the interface.
+Compare the front cell and the average over the front 1/16 of the
+film at the end of pulse 32. Report second grid minus first in K.
+
+With 16 or 32 uniform support cells, doubling film cells from 16 to 32
+changes either observable by less than 0.000463 K. With either film
+grid, doubling uniform support cells from 16 to 32 meets 0.01 K for
+only 1/6 cases on both observables. The discrepancy persists at fixed
+averaging depth. For 32 film cells the following maxima cover both
+observables. Counts agree for the two observables.
+
+| Support change | Within 0.01 K | Maximum change rounded up (K) |
+|---|---:|---:|
+| Uniform 32 → 64 | 2/6 | 0.043120 |
+| Uniform 64 → 128 | 5/6 | 0.011629 |
+| Quadratic 32 → 64 | 6/6 | 0.001815 |
+| Quadratic 64 → 128 | 6/6 | 0.000457 |
+| Uniform → quadratic at 128 | 6/6 | 0.003751 |
+
+All 54 discrete runs pass the 15G sampled rise, edge and startup
+checks. The table compares discretizations only. No continuum error
+estimate or transfer to other materials follows.
+
+单独加密膜层 16 至 32 格两种读数差均小于 0.000463 K。固定膜层，
+仅加密均匀支撑层 16 至 32 格，前格心和固定前 1/16 膜厚均值
+仍均只有 1/6 通过 0.01 K。改用接触面附近较密的二次节点，
+32 至 64、64 至 128 格均有 6/6 通过。128 格均匀与二次分布的
+最大差小于 0.003751 K。54 个离散算例通过采样核对，加密差
+不等于连续误差界。
