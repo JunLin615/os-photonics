@@ -34,3 +34,18 @@ q = dict(slit=slit,gain_center=[1,0],gain_error=0,channels=[channel])
 assert search(**q,offset_deg=[-2,2],budget=1)["status"] == "unresolved"
 assert search(**q,offset_deg=[-2,2])["status"] == "not_excluded"
 assert search(**q,offset_deg=[-.1,.1])["status"] == "excluded"
+
+from os_photonics.slit_gain import mirrored_floor
+
+# Constant real amplitude 1. Direct readings 1,2 with matching mirrored
+# quadratures require at least .5 error for any common complex gain.
+for key, sign in (("S1",-1),("S2",1)):
+    pairs = [dict(angle_deg=45*i, direct=[i,0], mirror=[0,sign*i]) for i in (1,2)]
+    model = dict(half_width_deg=.5, cosine={key:[[1,0],[0,0]]})
+    assert mirrored_floor(slit=model, channel=key, pairs=pairs,
+                          offset_limit_deg=1, gain_cap=2) == .5
+    rows = [dict(angle_deg=45,channel=key,observed=[1,0],error=.01),
+            dict(angle_deg=45,channel=key,observed=[0,sign],error=.01,
+                 slit=dict(model,cosine={key:[[0,sign],[0,0]]}))]
+    assert search(slit=model,channels=rows,gain_center=[1,0],gain_error=.1,
+                  offset_deg=[-1,1])["status"] == "not_excluded"

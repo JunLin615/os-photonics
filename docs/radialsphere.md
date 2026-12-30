@@ -263,3 +263,46 @@ feasible gains at the same offsets avoids that boundary here.
 .5° 时，零偏固定为零仍能排除均匀球，允许 ±.01° 后不能排除。
 边界解跨算法复算曾略超限，未放宽阈值，改用可行增益的平均值后独立
 复算通过。只返回一组见证，不代表零偏唯一或仪器已完成标定。
+
+## Mirrored illumination / 对称照明与角度漂移
+
+Run `python benchmarks/mirrored_slit.py` for the
+[preselected test](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8221919331).
+A search channel may override slit with a second solution at the
+same slit width. All channels still share one gain and offset. Keep
+the preceding synthetic half-degree receiver and allow ±.1° common
+pointing error. Train on 90°, 45°, 135° with backward amplitude +i.
+Hold out 45°, 135° with −i. Both spheres pass training. With the held
+rows, only the graded one passes. This differs from the redundant
+90° test because the response varies between the mirrored angles.
+
+Use `os_photonics.slit_gain.mirrored_floor` for a separate necessary
+error bound. Give the +i slit, channel S1 or S2 and two pairs. Each
+contains angle_deg, direct (+i measurement there) and mirror (−i at
+180° minus that angle). Each measurement is a complex pair. Give
+gain_cap on the modulus, offset_limit_deg on either absolute offset
+and drift_deg on their absolute difference (default zero).
+
+Multiply the mirrored S1 by i or S2 by −i to reproduce the direct
+model at the reflected angle. Averaging each aligned pair cancels
+first-order motion for equal offsets. For harmonics c_m cos(mθ),
+common motion of at most h radians changes the average by at most
+h² Σ m² |c_m cos(mθ)| / 2. A difference d between offsets adds at
+most d Σ m |c_m| / 2 by moving just the reflected sample. Multiply
+by gain_cap and subtract these allowances inside the two-reading
+elimination above. Floating-point arithmetic and field error are
+outside the bound.
+
+For the uniform alternative, S1 alone requires at least .000108317
+at zero drift, above .0001. As a sensitivity check, permitting .001°
+drift drops this lower bound below the threshold, leaving the bound
+inconclusive. With independent offsets −.0015625° and +.0015625°,
+the original training gain replays with maximum errors .00009077
+and .00009069 in the independent integrator. Thus pointing stability
+between exposures matters even with shared gain.
+
+两次照明分别取反向振幅 +i 与 −i，对应接收角 θ 与 180°−θ。相位对齐
+后平均可消去共同指向偏移的一阶项。假设两次读数共用标定与指向零偏，
+均匀球被排除。若允许各次独立偏移，即使不改变训练增益也有相容反例。
+下界低于阈值本身不能证明相容。此检验仍依赖相干场、对称狭缝和精确
+相位切换，不代表实测结果。
