@@ -803,3 +803,13 @@ spatial shape, omits film stress, and uses no device measurements.
 载荷的 1.68 倍减去 450 nm 的 0.68 倍。冻结后再核对连续留出响应，
 两种训练均满足 5% 判据，预测区间宽度约缩小 856 倍。未计入膜厚
 机械效应、测量误差或实际材料色散不确定度。
+
+### Grouped pump gain / 分组泵浦增益
+
+For positive unknown power multipliers shared across observations,
+see [pump gain and prediction](patch_gain.md). On the same 700 nm
+comparison, letting just the new pump drift independently by ±3%
+can break the 5% criterion when training also carries ±3% uncertainty.
+
+[分组增益](patch_gain.md)允许多次观测共用未知正功率乘数。
+训练与预测各有 ±3% 增益误差时，独立漂移可以突破 5% 目标。
