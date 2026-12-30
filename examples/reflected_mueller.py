@@ -2,7 +2,7 @@
 from math import atan, degrees
 
 from os_photonics import session
-from os_photonics.reflected_mueller import average
+from os_photonics.reflected_mueller import average, rotate, registered_norm
 
 
 def crystal(sign):
@@ -40,3 +40,23 @@ if __name__=="__main__":
         print("Returned weights",data["return_weights"],data["elements"][0])
         print("Opposite axes",one["cross_block_norm"],mixed["cross_block_norm"],
               mixed["cross_power_fraction"],mixed["elements"])
+
+        # The isotropic reference has M12=-1 at Brewster incidence.
+        # Independent signed double-angle reference readout.
+        from math import radians,cos,sin
+        pair = [-cos(radians(14)),sin(radians(14))]
+        ref = rotate(read([rays[1]])["normalized"],7.)
+        assert max(abs(a-b) for a,b in zip(ref[0][1:3],pair))<1e-12
+        def check(m,r=.002):
+            return registered_norm(matrix=m,matrix_error=.001,reference_qu=pair,
+                                   reference_error=r,source="synthetic common axes")
+        diagonal = check(ref)
+        assert diagonal["apparent_norm"]>.3 and diagonal["range"][0]==0
+        assert diagonal["range"][1]<.01
+        assert check(ref,1.1)["status"]=="unresolved"
+        rotated = rotate(one["normalized"],7.)
+        nonzero = check(rotated)
+        a,b = nonzero["range"]
+        assert 1<a<one["cross_block_norm"]<b
+        assert abs(nonzero["offset_deg_mod90"]-7)<1e-12
+        print("Registered norm",diagonal["range"],nonzero["range"])

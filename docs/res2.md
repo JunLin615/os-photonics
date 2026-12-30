@@ -369,3 +369,30 @@ These are not recovered observations of ReS₂.
 相消，转换功率比例依然约 56.84%。程序先按入射权重累计反射功率，
 再归一化。输出 p 轴反号会改变 U、V 两行符号。示例没有给公开数据
 补齐缺失项，也没有使用实测样片的膜厚、张量或氧化层假设。
+
+### Common reference-frame error / 公共轴偏差
+
+For **complete** M11-normalized matrices in the tangential convention,
+`registered_norm` in os_photonics.reflected_mueller accepts matrix,
+matrix_error (absolute Frobenius radius), reference_qu (M12,M13 of a
+separate isotropic reference), reference_error (absolute L2 radius)
+and source. Use the same module CLI with those keys. See the preceding
+example for a 7° offset. A common passive rotation at both ports acts
+by R M Rᵀ where (Q,U) maps to (cQ+sU,−sQ+cU), c=cos 2θ, s=sin 2θ.
+The reference pair has direction (c,−s) up to sign. The reference disk
+bounds the angle by half its tangent angle. A reference compatible
+with zero diattenuation leaves the alignment unresolved. The unknown
+sign gives a 90° ambiguity preserving the norm, not individual entries.
+
+Derotate over that interval. On each segment project the origin onto
+the chord between the two eight-entry vectors for a lower norm estimate.
+The upper estimate uses the larger endpoint. Their interpolation error
+is at most 2 ||M||F Δθ² for a segment width in radians: each rotation
+generator has norm two, so the second derivative of R M Rᵀ has norm
+at most 16 ||M||F. Add the matrix error by orthogonal invariance.
+This is a numerical enclosure, not a test of statistical significance.
+
+两端共用 7° 轴偏差时，布儒斯特角的合成各向同性参考也会有明显交叉块。
+示例用另给的参考方向区间复核合成读数，校准后对角模型下界为零，
+旋转晶体仍有非零下界。两端轴偏差不同、偏振串扰或未归一化误差需
+独立标定。公开六项缺 M13 和其他元素，不能应用这个完整矩阵检验。
