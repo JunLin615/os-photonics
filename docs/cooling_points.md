@@ -657,3 +657,31 @@ errors lack rigorous bounds. The sources are synthetic point powers.
 安装示例增加上述 tracking 字段，省去 reset_tau_s。各接收器在启动时刻
 和各门同时加偏移，门间持续跟踪，零宽门也读取当前状态。初值按精确温升
 处理。合成点源对照中，若逐门清零且不归一，后续 16 项有 13 项超差。
+
+### Joint timing and material errors / 时标与材料误差
+
+Run `python -I benchmarks/memory_band.py`. For positive conductivity and
+capacity factors k,c, common time multiplier f and absolute lifetime τ,
+`memory_band.enclose` uses thermal time q=fk/c, amplitude 1/k and
+detector argument z=df/τ for nominal elapsed seconds d. Bounding these
+three separately enlarges the feasible set. Initial conditions stay fixed.
+Bilinear interpolation on q,z has error bounded by the sum of each
+second derivative bound times its squared step divided by eight.
+For q, sum both pulse edges in absolute value with the earliest
+exponential and latest squared age times squared nominal decay rate.
+For z, integrate the absolute second derivative of z exp(−zv) over
+normalized age v in [0,1], bounded by min(1+z/3,4/z²), and add
+the decaying initial term. Use the earliest thermal activation for
+the omitted shell and maximum detector mass for its weight.
+
+The synthetic example checks 16 later readings over eight boxes
+(k and c each independently ±1 or 100 ppm at the same grade, f ±1
+or 100 ppm, τ ±100 or 10000 ppm). Both one and sixteen panels per
+axis give 12 radii within 1e−12 K, 113 separated by physical samples
+and three unresolved. Order-40 corners and center agree with all
+order-32 boxes allowing both tails and 1e−18 K padding per side.
+No directed rounding or measured calibration.
+
+热时间与探测器时间共用时钟，分别取界会放宽联合范围。固定启动初值，
+保留门间记忆。两档细分各 128 项中达标 12 项、分离 113 项、未决 3 项。
+假定误差仅用于合成分析，未包浮点舍入。
