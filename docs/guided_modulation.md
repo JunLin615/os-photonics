@@ -1080,3 +1080,52 @@ synthetic field amplitudes, with no experimental phase reference.
 加 2e−9。单侧单波长秩不足。两项半径均不超过 0.05 的次数为 633 nm
 双侧 6/6、双波长正侧 0/6、四项联合 6/6。所有有界结果均覆盖注入值。
 未接入实测相位参考。
+
+### Finite thermal coating / 有限厚度热覆盖层
+
+The rectangular `guided_patch` API optionally accepts
+`thermal_cap=dict(thickness_m=101e-9, conductivity_W_mK=1.5,
+capacity_J_m3K=1.7e6, contact_m2K_W=1e-7)`.
+Apply the prescribed pump flux to the outer face of a homogeneous layer
+covering the full support. Lateral sides remain insulated. A contact
+resistance relates the temperature jump to the inward interface flux.
+The support receives only the transmitted thermal flux. Mechanical force
+is unchanged and the extra layer contributes no stiffness or inertia.
+Returned paths still refer to the support. Additional `coating_top_K`,
+`coating_mean_K` and `support_front_K` are complex temperature **rises**
+on the same samples or probe average. Use separate calls at DC and
+modulation frequency. Bare-support path tail estimates are disabled.
+
+For each lateral wavenumber κ set b²=d²(κ²+iΩC/K) using coating thickness
+d, volumetric capacity C and conductivity K. Let Z be support impedance
+H tanh(a)/(K_support a) plus the contact resistance, U=tanh(b)/b and
+D=1+Z d (Kκ²+iΩC) U. Per unit pump flux,
+
+    transmitted flux = sech(b)/D
+    outer temperature = (Z+d U/K)/D
+    depth mean = U [Z + d tanh(b/2)/(K b)] / D
+
+The missing flux equals d (Kκ²+iΩC) times the depth mean. Use continuous
+limits at zero. The implementation scales exponentials for strong decay.
+
+[Plan](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225268344).
+Run `python -I tests/guided_cap.py` and `python examples/guided_cap.py`.
+Direct transfer matrices and independent depth integration agree at
+DC and six frequencies for three lateral harmonics. Applying the maximum
+flux everywhere at steady state bounds the peak rise by 9.79 K. With
+the cap above and optical properties of the 633 nm example, using the
+depth-mean temperature for the optical film, both sidebands pass 6/6
+spatial refinements. Neglecting thermal loading passes 0/6 per sign
+at 1% plus 1e−9. This checks the synthetic model difference. Depth
+variation of optical index and mechanical coating loads are omitted.
+
+矩形函数可选传入上方热覆盖层参数，热流施加于最外面，覆盖层铺满支承，
+界面热阻乘以内传热流给出温度跳变。支承只接收传入热流，机械力不变，
+不含膜层刚度和惯性。额外返回膜外面、厚度平均和支承前面的复温升，
+使用与光程相同的采样点或探针区域。直流和交流分别调用。裸支承尾界停用。
+上式中未传入支承的热流用于横向扩散和储热。
+
+按上方命令复算，三种横向谐波的直流及六频点均通过独立传递矩阵与厚度
+积分对照。全表面施加峰值热流的稳态温升上界为 9.79 K。取膜厚平均温度
+计算反射，双侧带加密均为 6/6。忽略膜热加载时，在 1% 加 1e−9 预算下
+两侧均为 0/6。合成对照尚未计入膜内折射率随深度变化及膜层力学加载。
