@@ -57,3 +57,12 @@ else:
     assert list(map(F,result["modulation"]))==list(map(F,[".1",".1",0,"-.1","-.1"]))
     assert spline(**dict(options,response_W=[1,2,0,2,1]))["change_W"][0]==0
     print("Spline witness and exact dual checked")
+    irregular = spline(**dict(options,grid_x=[-1,"-3/4",0,"3/4",1]))
+    assert irregular["change_W"]==[.4,.4]
+    assert F(irregular["max_slope_per_nm"])==F(2,15)
+    for knots in ([-1,-.5,.5,.75,1],[-1,0,0,.5,1]):
+        try:
+            spline(**dict(options,grid_x=knots))
+        except ValueError:
+            continue
+        raise AssertionError("required exact standards on increasing grid")
