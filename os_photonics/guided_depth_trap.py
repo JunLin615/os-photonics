@@ -100,9 +100,16 @@ def _range(thermal, source, frequency, mean, peak):
 def depth_trap(*, pump, thermal, bath_K, incident_W, peak_W, frequency_Hz, segments,
                rounds, guard_K, expansion_K):
     """Test all in-range solutions, then a local self-map in an expanded box."""
+    return _depth(0., pump=pump, thermal=thermal, bath_K=bath_K, incident_W=incident_W, peak_W=peak_W,
+                  frequency_Hz=frequency_Hz, segments=segments, rounds=rounds,
+                  guard_K=guard_K, expansion_K=expansion_K)
+
+
+def _depth(power_error, /, *, pump, thermal, bath_K, incident_W, peak_W, frequency_Hz, segments,
+           rounds, guard_K, expansion_K):
     import numpy as np
     if (not all(_finite(v) for v in (bath_K, incident_W, peak_W, frequency_Hz, guard_K, expansion_K))
-            or not 0 <= peak_W <= incident_W or frequency_Hz < 0 or (peak_W and frequency_Hz == 0)
+            or not 0 <= peak_W <= incident_W-power_error or frequency_Hz < 0 or (peak_W and frequency_Hz == 0)
             or type(rounds) is not int or rounds < 1 or not expansion_K > guard_K > 0
             or not pump["valid_K"][0] <= bath_K <= pump["valid_K"][1]):
         raise ValueError("check drive, bath, steps and margins")
@@ -115,7 +122,9 @@ def depth_trap(*, pump, thermal, bath_K, incident_W, peak_W, frequency_Hz, segme
         q = _source(pump, a, z)
         if q is None:
             return None
-        lower, upper, derivative = [_range(thermal, v, frequency_Hz, incident_W, peak_W) for v in q]
+        lower = _range(thermal, q[0], frequency_Hz, incident_W-power_error, peak_W)
+        upper = _range(thermal, q[1], frequency_Hz, incident_W+power_error, peak_W)
+        derivative = _range(thermal, q[2], frequency_Hz, incident_W+power_error, peak_W)
         return dict(low_K=lower[0]+bath_K, high_K=upper[1]+bath_K,
                     front_peak_K=[lower[2]+bath_K, upper[2]+bath_K], ratio=max(derivative[1]))
 

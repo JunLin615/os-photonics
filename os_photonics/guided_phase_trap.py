@@ -1,6 +1,6 @@
 """Uniform residual bounds for continuous depth and phase in a heated film."""
 from .guided_depth_cycle import _grid, _thermal
-from .guided_depth_trap import _profile, _source, _range, _waves, depth_trap
+from .guided_depth_trap import _profile, _source, _range, _waves, _depth
 from .guided_depth_floquet import _loss
 
 
@@ -107,12 +107,12 @@ def _audit(data, q, low, high, sensitivity, phases, *, details=False):
     return row
 
 
-def _setup(data, cells, phases, order, samples):
+def _setup(data, cells, phases, order, samples, power_error=0.):
     if (not all(type(v) is int and v > 0 for v in (cells, phases, order, samples, data["segments"]))
             or cells % data["segments"] or phases <= 2*(order+1) or samples <= 2*order
             or data["frequency_Hz"] <= 0):
         raise ValueError("need aligned depth cells and resolved harmonic orders at positive frequency")
-    return depth_trap(**data)
+    return _depth(power_error, **data)
 
 
 def phase_trap(*, cells, phases, order, samples, **data):
