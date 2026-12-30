@@ -118,3 +118,31 @@ No statistical independence or measured noise level is inferred.
 读数。允许固定暗偏变化，取两曲线中点即可，所需误差半宽约
 9.594e−10 K。寿命比 1.12 需要约 1.042e−9 K。排除结论依赖完整时间
 覆盖，有限窗口需另验。独立离散线性规划八次对照均在登记容差内。
+
+## Independent lifetime reference / 独立寿命参考
+
+`os_photonics.step_transfer.solve(target=sample, references=[pilot])`
+takes three-point dictionaries with readings_K, errors_K and interval_s.
+Omit clock_radius. Each pilot also supplies lifetime_s as an independent
+positive lower and upper bound in physical seconds. Use distinct steps
+with independent unknown offsets, gains and errors, all sharing one
+positive clock multiplier. No separate clock precision is assumed.
+
+If the nominal pilot interval is [l,h] and its known lifetime is [a,b],
+the multiplier must lie between a/h and b/l. Intersect across pilots
+before multiplying by the target nominal interval. Endpoint zero is a
+limit and null denotes an unbounded upper endpoint. No reference or a
+flat unconstrained reference gives no absolute scale. Conversion uses
+rounded logarithms and ratios. Recheck nearly touching bounds before
+drawing an exclusion.
+
+Run `python -I benchmarks/step_transfer.py` for the
+[registered step comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8237116318).
+A 4 ns reference times a 5 ns target, both sampled every nominal 5 ns.
+All 18 synthetic ranges include truth. At 1e−12 K error only exact
+and ±0.1% references keep the target within ±5% at all three clock
+scales. At 1e−9 K even an exact lifetime reference fails this goal.
+
+独立参考和目标共享时钟，分别允许未知固定增益和暗偏。先用已知寿命
+区间限制共同钟倍率，再换算目标寿命。18 组合成情形均覆盖真值，6 组
+满足 ±5%。独立时钟不能这样转移。对数和区间端点未严格包围舍入。
