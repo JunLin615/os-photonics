@@ -50,6 +50,32 @@ def transmission_share():
     assert separate<.275<lo<.31<hi
     constrained = measured["spectral_share"]["range"]
     assert .31<constrained[0]<=constrained[1]<=hi+1e-8
+    red = dict(wavelength_nm=600,qe=[.39,.41])
+    green = dict(wavelength_nm=550,qe=[.79,.81])
+
+    def detect(lines):
+        joint["detector"] = dict(source="synthetic receiver",uniform_over_rays=True,lines=lines)
+        return solve(case)["result"]["scenarios"][0]["footprint"]["coupling"]["detector"]
+
+    calibrated = detect([red,green])
+    fraction = calibrated["spectral_share"]["range"]
+    # Independent conversion from power to photons and primary electrons.
+    rates,shares = [],[]
+    for t in (0,1/3):
+        for i in (0,1):
+            for j in (0,1):
+                a = bands(t,i)[0]*600e-9*red["qe"][i]/(6.62607015e-34*299792458)
+                b = bands(t,1-j)[1]*550e-9*green["qe"][j]/(6.62607015e-34*299792458)
+                rates.append(a+b)
+                shares.append(a/(a+b))
+    for observed,expected in [(fraction,shares),(calibrated["primary_e_s"],rates)]:
+        assert 0<=min(expected)-observed[0]<1e-8*max(expected)
+        assert 0<=observed[1]-max(expected)<1e-8*max(expected)
+    gap = detect([red])
+    assert gap["missing_nm"]==[550] and gap["uncalibrated_W"][0]>.16
+    assert fraction[1]<.25<lo and gap["spectral_share"]["range"][1]==1
+    assert detect([])["spectral_share"]["status"]=="unresolved"
+    print("Primary electrons",calibrated["primary_e_s"],fraction,gap["uncalibrated_W"])
     print("Transmission share",separate,[lo,hi],constrained)
 
 

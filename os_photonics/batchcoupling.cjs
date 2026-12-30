@@ -134,6 +134,41 @@ module.exports=function couple(spec,rows,total,coefficients) {
     return {wavelength_nm,status:'bounded',range:[low.bound,high.bound],low,high}
   }
   const spectral_share=spec.share_nm===undefined?undefined:share(spec.share_nm)
-  return {source,quantity,spectral_share,status:'bounded',monitor:spec.monitor,power_W:P,spot_fractions:p,sample_fractions:q,coefficients,
+  function detect(d){
+    if(!['R','T'].includes(quantity)||!d||typeof d.source!=='string'||!d.source.trim()||
+       d.uniform_over_rays!==true||!Array.isArray(d.lines))
+      throw Error('Specify line QE over all rays of a reflected or transmitted channel')
+    const wavelengths=rows.map(r=>r.wavelength_nm)
+    const longest=Math.max(...wavelengths)
+    const scale=P*longest*1e-9/(6.62607015e-34*299792458)
+    if(!Number.isFinite(scale)||!(scale>0))throw Error('Invalid photon rate scale')
+    const table=new Map()
+    for(const line of d.lines){
+      if(!line||!wavelengths.includes(line.wavelength_nm)||table.has(line.wavelength_nm))
+        throw Error('Expected unique sampled QE wavelengths')
+      table.set(line.wavelength_nm,pair(line.qe))
+    }
+    const gaps=[...new Set(wavelengths.filter(w=>!table.has(w)))]
+    // Normalize by the largest possible photon rate to keep costs
+    // bounded. Leave pickup constraints in their original units.
+    const optical={...spec,detector:undefined}
+    const weights=coefficients.map(row=>row.map((c,j)=>{
+      const w=wavelengths[j],qe=table.get(w)??[0,1]
+      return c.map((v,k)=>v*qe[k]*(w/longest))
+    }))
+    const result=couple(optical,rows,total,weights)
+    const gap=gaps.length?couple({...optical,share_nm:undefined},rows,total,
+      coefficients.map(row=>row.map((c,j)=>table.has(wavelengths[j])?[0,0]:c))):null
+    const info={source:d.source,lines:d.lines,uniform_over_rays:true,missing_nm:gaps}
+    if(result.status!=='bounded'||(gap&&gap.status!=='bounded'))return {...info,status:'unresolved'}
+    const s=result.spectral_share
+    const convert=({flow,value,signal_W,other_W})=>({flow,value,
+      signal_e_s:signal_W/P*scale,other_e_s:other_W/P*scale})
+    const share=s?.status==='bounded'?{...s,low:convert(s.low),high:convert(s.high)}:s
+    return {...info,status:'bounded',spectral_share:share,
+      uncalibrated_W:gap?.range_W??[0,0],primary_e_s:result.range_W.map(v=>v/P*scale)}
+  }
+  const detector=spec.detector===undefined?undefined:detect(spec.detector)
+  return {source,quantity,spectral_share,detector,status:'bounded',monitor:spec.monitor,power_W:P,spot_fractions:p,sample_fractions:q,coefficients,
           range_W:[lower.bound_W,upper.bound_W],lower,upper}
 }

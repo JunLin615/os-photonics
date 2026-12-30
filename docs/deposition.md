@@ -596,3 +596,30 @@ No directed rounding or clipping correction beyond the modeled aperture.
 高计数监测后再检查 31%，沿用其条件和单次统计覆盖范围。示例独立
 枚举一维可行线段的两个端点核对无监测解。占比按瓦计算，未换算成
 光子数或电子数。
+
+### Primary electrons after the coating / 膜后初级电子
+
+For R or T add the following to the same spot_marginals object.
+
+```json
+{"share_nm":600,"detector":{"source":"synthetic receiver","uniform_over_rays":true,
+ "lines":[{"wavelength_nm":600,"qe":[0.39,0.41]},{"wavelength_nm":550,"qe":[0.79,0.81]}]}}
+```
+
+Run `python examples/spot_counts.py`. Use only for full collection of the
+specified port with QE bounds covering every modeled position, direction
+and polarization at each wavelength. Supply a fraction or an ordered pair.
+An omitted wavelength is listed in missing_nm with QE [0,1]. No spectral
+interpolation. uncalibrated_W bounds total collected power affected by
+those gaps. The primary_e_s interval uses P λ QE/(hc) for vacuum λ in m
+and power in W. detector.spectral_share describes the fraction of expected
+primary electrons. The sibling spectral_share remains a fraction of watts.
+A possible zero total leaves the fraction unresolved. The example uses
+1 W for normalization only. This is a linear model before gain, dark
+current, counting noise or saturation. It assumes at most one primary
+electron per photon.
+
+两条谱线的合成标定给出 600 nm 初级电子占比 16.807%–21.014%，
+低于 25%，而其光功率占比超过 25%。去掉 550 nm 标定后，有
+161.82–165.59 mW 未标定，无法再作相同判断。两条均缺时，总电子率
+下界为零，占比未定。输入监测的统计误差与输出端电子率的模型范围分开。
