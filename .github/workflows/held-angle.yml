@@ -1,0 +1,30 @@
+name: Held angle audit
+on:
+  pull_request:
+    paths: [".github/workflows/held-angle.yml"]
+permissions: {}
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Read only the registered measured columns
+        shell: python
+        run: |
+          import io, zipfile, hashlib, urllib.request
+          print("Tomasz J. Antosiewicz, Zenodo 6205431, CC BY 4.0. 45 degree measured subset.")
+          with urllib.request.urlopen("https://zenodo.org/api/records/6205431/files/zenodo-dataset.zip/content",timeout=55) as response:
+              raw = response.read(92260388)
+          assert hashlib.md5(raw).hexdigest()=="d42f136733be2c9ce7be5924b893904f"
+          with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+              data = archive.read("zenodo-dataset/ReS2/ReS2-data/1-s5-o1-mm.txt")
+          assert hashlib.sha256(data).hexdigest()=="d0829e8971b75d19952972b26315212ac9cdc7e72f3c714fc62c3567059648c4"
+          lines = data.splitlines()
+          labels = lines[1].decode().split("\t")
+          cols = [labels.index(name+" (45.00°)") for name in "M12 M21 M33 M44 M34 M43".split()]
+          print("Columns",cols)
+          assert all(k%2==1 for k in cols)
+          for line in lines[2:]:
+              row = line.decode().split("\t")
+              if 600<=float(row[0])<=604:
+                  print("Measured45",row[0],*(row[i] for i in cols))
