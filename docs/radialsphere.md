@@ -2556,3 +2556,37 @@ unresolved sign. Every prediction assumes an unchanged linear sphere.
 从全套合成原始计数求力及五个反向光目标预测。复算输入生成器另需
 NumPy、SciPy 和 Node。先检查总体状态，再读共用标定条件力区间与逐项
 预测。区间有界仍可能无法判号。样例的风险是十二组中单次采集的份额。
+
+### Missing polar caps / 极区遮挡
+
+```sh
+python -I tests/slit_polar.py
+python -I tests/slit_polar_bins.py
+python benchmarks/slit_polar_gaps.py
+```
+
+Set `order=L` explicitly on either polar interface to use arbitrary
+strictly increasing centers (2–65 samples). Each slit and its pointing
+range must remain inside the polar domain. Supply the angular tail at
+that L. Without `order`, the original cosine grid is required. With
+fewer than L+1 centers return unresolved. For redundant samples use
+reorthogonalized complex QR and evaluate the actual left-inverse defect.
+The bounds assume compatible observations. Neither a small defect nor
+a force interval certifies that a compatible sphere exists.
+
+[Registered synthetic obstruction](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226599492)
+began with 17 fixed readings per polarization. Dropping an equal number
+from each end without moving the rest gave these results. Cells show
+sign decisions out of six and inverse infinity norm. All 48 bounded
+cases covered the independent force. Six more lacked sufficient samples.
+
+| Order | Drop 0 | Drop 2 each | Drop 4 each |
+|---|---:|---:|---:|
+| 5 | 0/6, 1.28 | 0/6, 2.26 | 0/6, 32.0 |
+| 8 | 6/6, 1.28 | 2/6, 8.96 | 0/6, 1030 |
+| 12 | 6/6, 1.28 | 0/6, 161 | unresolved |
+
+显式指定角阶可输入任意严格递增的极角中心。冗余采样用复数 QR 求左逆，
+仍检查左逆残差。每端删去四个角度时八阶逆范数增至约 1030，六例均
+未判号，十二阶因样本不足未决。四十八个有界结果均覆盖独立参考力。
+区间以观测相容为条件。

@@ -39,12 +39,12 @@ def calibrate(*,source,angles,edges,pilots,power,alpha,ideal_steps,stationary,in
                 response=dict(edges=edges,weights=[weights for _ in angles],bin_errors=errors,energy_upper=upper))
 
 
-def inverse(angles,half_deg,motion=0.,*,edges,weights,radius=None,bin_errors=None,energy_upper=None,flat_bins=False):
+def inverse(angles,half_deg,motion=0.,order=None,*,edges,weights,radius=None,bin_errors=None,energy_upper=None,flat_bins=False):
     """Return an approximate left inverse, its defect and angular error bounds."""
-    n = len(angles)
+    n = len(angles) if order is None else order+1
     if (not 2<=len(edges)<=257 or edges[0]!=-1 or edges[-1]!=1
             or any(_real(a)>=_real(b) for a,b in zip(edges,edges[1:]))
-            or len(weights)!=n
+            or len(weights)!=len(angles)
             or any(len(row)!=len(edges)-1 for row in weights)):
         raise ValueError("expected increasing slit edges and complex integrated bin weights")
     rows = [[complex(*_pair(w)) for w in r] for r in weights]
@@ -79,6 +79,23 @@ def inverse(angles,half_deg,motion=0.,*,edges,weights,radius=None,bin_errors=Non
             total += w*cos(u)*(sin(v)/v if v else 1.)
         return total
     B = [[entry(t,row,m) for m in range(n)] for t,row in zip(angles,rows)]
+    if n>len(B):
+        return None
+    D = _square(B,n) if len(B)==n else _left(B,n)
+    if D is None:
+        return None
+    defect = max(sum(abs((i==j)-sum(x*y for x,y in zip(row,col)))
+                     for j,col in enumerate(zip(*B))) for i,row in enumerate(D))
+    norm = max(sum(map(abs,row)) for row in D)
+    angular = [e+radians(m*motion)*mass for m,e in enumerate(errors)]
+    contraction = defect+fsum(angular)*norm
+    if not isfinite(contraction) or contraction>=1:
+        return None
+    return D,dict(inverse_norm=norm,inverse_defect=defect,contraction=contraction,
+                  mass_bound=mass,radius=radius,mode_errors=angular,kernel_errors=errors)
+
+
+def _square(B,n):
     A = [row+[float(i==k) for k in range(n)] for i,row in enumerate(B)]
     for i in range(n):
         j = max(range(i,n),key=lambda j:abs(A[j][i]))
@@ -91,15 +108,31 @@ def inverse(angles,half_deg,motion=0.,*,edges,weights,radius=None,bin_errors=Non
             if j!=i:
                 A[j] = [v-A[j][i]*w for v,w in zip(A[j],A[i])]
     D = [row[n:] for row in A]
-    defect = max(sum(abs((i==j)-sum(x*y for x,y in zip(row,col)))
-                     for j,col in enumerate(zip(*B))) for i,row in enumerate(D))
-    norm = max(sum(map(abs,row)) for row in D)
-    angular = [e+radians(m*motion)*mass for m,e in enumerate(errors)]
-    contraction = defect+fsum(angular)*norm
-    if not isfinite(contraction) or contraction>=1:
-        return None
-    return D,dict(inverse_norm=norm,inverse_defect=defect,contraction=contraction,
-                  mass_bound=mass,radius=radius,mode_errors=angular,kernel_errors=errors)
+    return D
+
+
+def _left(B,n):
+    """Reorthogonalized complex QR. The caller checks the actual left defect."""
+    Q = []
+    R = [[0j]*n for _ in range(n)]
+    for j,column in enumerate(zip(*B)):
+        v = list(column)
+        for _ in range(2):
+            for k,q in enumerate(Q):
+                r = sum(x.conjugate()*y for x,y in zip(q,v))
+                R[k][j] += r
+                v = [y-r*x for x,y in zip(q,v)]
+        d = sqrt(fsum(abs(x)**2 for x in v))
+        if not d>0:
+            return None
+        R[j][j] = d
+        Q.append([x/d for x in v])
+    D = [[v.conjugate() for v in q] for q in Q]
+    for j in reversed(range(n)):
+        for k in range(j+1,n):
+            D[j] = [u-R[j][k]*v for u,v in zip(D[j],D[k])]
+        D[j] = [v/R[j][j] for v in D[j]]
+    return D
 
 
 def common_cost(response,angles,half_deg,terms,growth,calibration,pointing,differential):
@@ -110,7 +143,8 @@ def common_cost(response,angles,half_deg,terms,growth,calibration,pointing,diffe
     residual = _energy(edges,weights,errors,response["energy_upper"])
     # The same response error multiplies Q(x) = sum_i w_i F_i(x).
     # Reduce Q to sine and cosine harmonics before bounding its derivative.
-    a,b = [0j]*len(angles),[0j]*len(angles)
+    n = len(calibration["mode_errors"])
+    a,b = [0j]*n,[0j]*n
     rest = 0.
     for slopes,coefficients,error in terms:
         rest += sum(map(abs,slopes))*sum(calibration["mode_errors"])*error
@@ -145,7 +179,7 @@ def _pointing(angles,terms,growth,calibration,edges,weights,h,common,individual)
             d = m*h*(y-x)/2
             out -= m*complex(*w)*sin(u)*(sin(d)/d if d else 1.)
         return out
-    matrix = [[derivative(m,t) for m in range(len(angles))] for t in angles]
+    matrix = [[derivative(m,t) for m in range(len(error))] for t in angles]
     total = 0j
     cost = 0.
     def support(v):

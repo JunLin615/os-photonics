@@ -91,18 +91,27 @@ def retune(*,target,**case):
 
 def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,readings,
           amplitude_tail,margin_N,gain_radius=0.,counter_radius=0.,target=None,response=None,gain_power=None,gain_phase=None,common_detector=False,
-          pointing_deg=0.,differential_deg=0.,center_deg=0.):
+          pointing_deg=0.,differential_deg=0.,center_deg=0.,order=None):
     """Condition on a uniform cosine-series tail and absolute complex calibration."""
     if not isinstance(source,str) or not source.strip():
         raise ValueError("require data provenance")
     angles = nodes(len(readings)-1)
+    if order is not None:
+        nodes(order)
+        angles = [row["angle_deg"] for row in readings]
+        if any(_real(a)>=_real(b) for a,b in zip(angles,angles[1:])):
+            raise ValueError("expected strictly increasing polar centers")
+        if len(angles)<=order:
+            return dict(status="unresolved",reason="insufficient angular samples")
     if (not 0<=_real(half_deg)<=_real(angles[0]) or _real(amplitude_tail)<0 or _real(margin_N)<0
             or _real(wavelength_nm)<=0 or _real(irradiance_W_m2)<=0):
         raise ValueError("invalid slit width, scales or budgets")
     motion = _real(pointing_deg)+_real(differential_deg)
     if min(pointing_deg,differential_deg)<0 or motion+abs(_real(center_deg))+_real(half_deg)>_real(angles[0]):
         raise ValueError("expected nonnegative shifts inside the angular domain")
-    if (motion or center_deg) and response is None:
+    if order is not None and motion+abs(_real(center_deg))+_real(half_deg)>180-_real(angles[-1]):
+        raise ValueError("slit exceeds backward polar boundary")
+    if (motion or center_deg or order is not None) and response is None:
         response = dict(edges=[-1,1],weights=[[[1,0]] for _ in angles],radius=0.)
     if not 0<=_real(gain_radius)<1 or _real(counter_radius)<0:
         raise ValueError("expected gain disk below one and nonnegative counter radius")
@@ -112,7 +121,8 @@ def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,re
         if set(row)!={"angle_deg","S1","S2"} or _real(row["angle_deg"])!=_real(t):
             raise ValueError("use the ordered polar centers returned by nodes")
     angles = [t+center_deg for t in angles]
-    modes = range(len(angles))
+    samples = range(len(angles))
+    modes = samples if order is None else range(order+1)
     def weight(m,t):
         h = radians(m*half_deg)
         return ((2 if m else 1)/len(angles))*cos(radians(m*t))*(h/sin(h) if h else 1.)
@@ -120,7 +130,7 @@ def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,re
     calibration = None
     if response is not None:
         from .slit_response_matrix import inverse
-        solution = inverse(angles,half_deg,float(motion),**response)
+        solution = inverse(angles,half_deg,float(motion),order,**response)
         if solution is None:
             return dict(status="unresolved",reason="uncertain angular response inverse")
         D,calibration = solution
@@ -169,7 +179,7 @@ def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,re
                 variation = fsum(r*min(cap,growth*v+error) for r,v in zip(calibration["mode_errors"],nominal))
                 omitted += variation
             else:
-                omitted += len(angles)*calibration["radius"]*cap
+                omitted += len(modes)*calibration["radius"]*cap
             remainder = calibration["inverse_defect"]*cap
         e = [growth*d["radius"]+omitted for d in data]
         parity = [(1 if channel=="S1" else -1)*(-1)**m for m in modes]
@@ -198,12 +208,12 @@ def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,re
             beam = 4*counter_radius*(growth*abs(back)+sum(dc)+amplitude_tail)
         recoil += sum(w*v for w,v in zip(q,c)).real
         # Preserve signed extinction/recoil cancellation for each observation.
-        slopes = [sum((p[j]-2*q[j])*transform[j][i] for j in modes) for i in modes]
+        slopes = [sum((p[j]-2*q[j])*transform[j][i] for j in modes) for i in samples]
         if common_detector:
             detector_terms.append((slopes,coefficients,error))
             detector_cost += variation*sum(map(abs,slopes))
             omitted = amplitude_tail*calibration["mass_bound"]
-        linear += fsum((growth*data[i]["radius"]+omitted)*abs(slopes[i]) for i in modes)
+        linear += fsum((growth*data[i]["radius"]+omitted)*abs(slopes[i]) for i in samples)
         if shared is not None:
             for i,w in enumerate(slopes):
                 step = shared[channel][i].scale(w)
@@ -247,7 +257,7 @@ def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,re
     lo,hi = center-radius+gain[0],center+radius+gain[1]
     if not isfinite(lo) or not isfinite(hi) or scale<=0:
         raise ArithmeticError("unresolved force arithmetic")
-    return dict(status="bounded",source=source,target=target,response=calibration,order=len(angles)-1,extinction_N=scale*ext,recoil_N=scale*recoil,
+    return dict(status="bounded",source=source,target=target,response=calibration,order=len(modes)-1,extinction_N=scale*ext,recoil_N=scale*recoil,
                 center_N=center,cost_N=cost,gain_shift_N=gain,conditional_N=[lo,hi],
                 sign="positive" if lo>0 else "negative" if hi<0 else "unresolved")
 

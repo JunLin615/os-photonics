@@ -96,3 +96,9 @@ for bad in (-.01,18):
     except ValueError:
         continue
     raise AssertionError("invalid angle uncertainty")
+
+for order in (1,2):
+    out = solve(**q,order=order)
+    lo,hi = out["shared"]["conditional_N"]
+    assert lo<=truth<=hi
+assert solve(**q,order=4)["status"]=="unresolved"
