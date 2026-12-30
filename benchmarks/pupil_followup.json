@@ -1,0 +1,21 @@
+{
+  "base": "ac3f49e765177c473b3aa8f9ac47027a306c4cbf",
+  "source": "Synthetic 532 nm local p and 600 nm pilot, same aperture as benchmarks/pupil_film.py",
+  "cell": {"u":[0.62,0.78],"v":[-0.04,0.04]},
+  "shift_u": [-0.003,0.003], "shift_v": [-0.001,0.001],
+  "tiles": [8,1], "angle_panels": 16, "panels": 4,
+  "chromatic_error": 0.005,
+  "gain": [0.995,1.005], "offset": [-0.002,0.002], "reading_error": 0.003,
+  "limit": 0.04,
+  "candidates": [["u",0.66],["u",0.68],["u",0.70],["u",0.72],["u",0.74],["v",0]],
+  "design": "Measure mean survival over the positive side above each cut with the same detector, normalized to the unmasked partial input. Total and extra readings use independent calibration boxes. On the training mask choose the smallest outer upper leakage bound, breaking ties by listed order. Apply only that cut on holdouts. Never retune.",
+  "training": [1,1,1,1,0,0,0,0],
+  "holdout": {
+    "soft": [1,0.94,0.86,0.80,0.20,0.14,0.06,0],
+    "interrupted": [1,0.25,0.75,0.5,0.5,0.5,0.25,0.25],
+    "opposite": [0,0.06,0.14,0.20,0.80,0.86,0.94,1]
+  },
+  "truth_shift": [0.001,-0.001],
+  "truth": "Eight equal u strips in pilot coordinates, zero outside, same target survival after shift. Nominal readings with gain one and zero offset. Independent characteristic matrices and projected-area midpoint quadrature at 160 by 80 and 320 by 160.",
+  "decision": "Exclude high leakage if outer upper <= 0.04 and dark excluded, exclude low if outer lower > 0.04 and dark excluded, otherwise unresolved. Retain all outcomes and check numerical truth lies inside each reported envelope."
+}
