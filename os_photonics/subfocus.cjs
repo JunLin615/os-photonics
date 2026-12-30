@@ -21,15 +21,27 @@ module.exports=function subfocus({source,device,power_W,length_y_m,pupil,focus_n
   let panel_phase=0
   function beam(k,n){
     const out=[]
+    const below=device.incidence_side==='substrate'
+    const m=below?device.substrate_n/(device.background_n??1):1
+    const critical=Math.asin(1/m)
     for(const {amplitude:[x,y],range_deg:[l,h]} of pupil){
-      const count=Math.ceil(n*(h-l)/90)
-      panel_phase=Math.max(panel_phase,k*Math.hypot(...focus_nm)*(h-l)*pi/(180*count))
-      substrate.integrate((h-l)*pi/180,count,(t,W)=>{
-        const s=Math.sin(t+l*pi/180),c=Math.cos(t+l*pi/180)
-        const phase=-k*(s*focus_nm[0]+c*focus_nm[1])
-        const u=Math.cos(phase)/Math.sqrt(energy),v=Math.sin(phase)/Math.sqrt(energy)
-        out.push({s,c,A:[x*u-y*v,x*v+y*u],W})
-      })
+      const lo=l*pi/180,hi=h*pi/180
+      const cuts=[lo,...[-critical,critical].filter(a=>below&&lo<a&&a<hi),hi]
+      for(let i=1;i<cuts.length;i++){
+        const a=cuts[i-1],b=cuts[i]
+        const count=Math.ceil(n*(b-a)*2/pi)
+        const stretch=below&&m>1
+        panel_phase=Math.max(panel_phase,k*m*Math.hypot(...focus_nm)*(b-a)*(stretch?pi/2:1)/count)
+        substrate.integrate(1,count,(u,weight)=>{
+          // Zero endpoint slopes remove square-root critical cusps.
+          const t=a+(b-a)*(stretch?Math.sin(pi*u/2)**2:u)
+          const W=weight*(b-a)*(stretch?pi*Math.sin(pi*u)/2:1)
+          const s=Math.sin(t),c=Math.cos(t)
+          const phase=-k*m*(s*focus_nm[0]+(below?-c:c)*focus_nm[1])
+          const re=Math.cos(phase)/Math.sqrt(energy),im=Math.sin(phase)/Math.sqrt(energy)
+          out.push({s,c,A:[x*re-y*im,x*im+y*re],W})
+        })
+      }
     }
     return out
   }

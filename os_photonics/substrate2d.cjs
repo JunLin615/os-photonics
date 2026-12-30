@@ -66,25 +66,31 @@ function interfaceKernel(input,m,gap,panels,beam) {
     const s=Math.sin(angle_deg*pi/180),c=Math.cos(angle_deg*pi/180);
     const r=reflect([c,0],[Math.hypot(U,c),0]);
     const illumination=beam?beam(k,panels):[{s,c,r,A:one,W:1}]
-    for(const node of illumination){
-      node.v=Math.hypot(U,node.c)
-      node.r=reflect([node.c,0],[node.v,0])
-    }
     const below=input.incidence_side==='substrate'
-    if((input.incidence_side!==undefined&&!below&&input.incidence_side!=='host')||(below&&beam))
-      throw Error("Specify host or substrate plane-wave illumination")
-    const q=m*s,v=m*c
-    const w=Math.abs(q)<=1?[Math.sqrt(1-q*q),0]:[0,Math.sqrt(q*q-1)]
-    const Y=scale(w,tm?M:1)
-    const reverse=div(sub([v,0],Y),add([v,0],Y))
-    const drive=cells.flatMap((a,i)=>{
+    if(input.incidence_side!==undefined&&!below&&input.incidence_side!=='host')
+      throw Error("Specify host or substrate illumination")
+    for(const node of illumination){
       if(below){
-        // Equal incident irradiance on either side, independent of angle.
-        const wave=scale(phase(q*a.x+w[0]*depth[i]),Math.exp(-w[1]*depth[i]))
-        const scalar=scale(mul(add(one,reverse),wave),tm?Math.sqrt(m):1/Math.sqrt(m))
-        return tm?[scale(mul(w,scalar),-1),scale(scalar,-q)]:[scalar]
+        const q=m*node.s,v=m*node.c
+        const w=Math.abs(q)<=1?[Math.sqrt(1-q*q),0]:[0,Math.sqrt(q*q-1)]
+        const Y=scale(w,tm?M:1)
+        Object.assign(node,{q,v,w,r:div(sub([v,0],Y),add([v,0],Y))})
+      }else{
+        node.v=Math.hypot(U,node.c)
+        node.r=reflect([node.c,0],[node.v,0])
       }
+    }
+    const drive=cells.flatMap((a,i)=>{
       const field=Array.from({length:dim},zero)
+      if(below){
+        for(const {q,v,w,r,W,A} of illumination){
+          const wave=scale(phase(q*a.x+w[0]*depth[i]),Math.exp(-w[1]*depth[i]))
+          const scalar=scale(mul(mul(A,add(one,r)),wave),W*(tm?Math.sqrt(m):1/Math.sqrt(m)))
+          const components=tm?[scale(mul(w,scalar),-1),scale(scalar,-q)]:[scalar]
+          components.forEach((u,j)=>field[j]=add(field[j],u))
+        }
+        return field
+      }
       for(const {s,c,r,A,W} of illumination){
         const inc=phase(s*a.x-c*depth[i]),back=mul(r,phase(s*a.x+c*depth[i]));
         const wave=tm?[scale(sub(inc,back),c),scale(add(inc,back),-s)]:[add(inc,back)];
@@ -202,10 +208,20 @@ function interfaceKernel(input,m,gap,panels,beam) {
       const components=tm?{Ex:grid(field.filter((v,i)=>!(i%2))),Ez:grid(field.filter((v,i)=>i%2))}:
         {Ey:grid(field)};
       if(beam){
-        const factor=k/(2*pi)
+        const factor=k*(below?m:1)/(2*pi)
         const upper={background:0,scattered:upper_nm*factor,interference:0}
         const lower={background:0,scattered:lower_nm*factor,interference:0}
-        for(const {s,c,r,v,A,W} of illumination){
+        if(below)for(const {q,w,v,r,A,W} of illumination){
+          const out=radiation(q,w,[v,0],scale(r,-1),w[0]>0)
+          const direct=mul(A,r)
+          lower.background+=W*norm(direct)
+          lower.interference-=W*Math.sqrt(m)*mul(conj(direct),out.lower)[1]/(2*pi)
+          if(w[0]>0){
+            const transmitted=scale(mul(A,add(one,r)),tm?m:1)
+            upper.background+=W*norm(transmitted)*w[0]/v
+            upper.interference-=W*Math.sqrt(m)*mul(conj(transmitted),out.upper)[1]/(2*pi)
+          }
+        }else for(const {s,c,r,v,A,W} of illumination){
           const out=radiation(s,[c,0],[v,0],r,true)
           for(const [side,F,D,weight] of [[upper,out.upper,r,W],[lower,out.lower,out.transfer,W*c/v]]){
             const direct=mul(A,D)
@@ -222,8 +238,8 @@ function interfaceKernel(input,m,gap,panels,beam) {
       return {field,...components,spectrum,upper_nm,ordinary_nm,supercritical_nm,lower_nm,scattering_nm,
         extinction_nm,absorption_nm,cell_absorption_nm:grid(loss),
         balance_error_nm:extinction_nm-absorption_nm-scattering_nm,
-        center_z_nm:-height/k,reflection:below?reverse:r,
-        ...(below?{incidence_side:"substrate",host_kz_over_k:w}:{}),self_reflected:reflected(cells.length-1,cells.length-1)};
+        center_z_nm:-height/k,reflection:illumination[0].r,
+        ...(below?{incidence_side:"substrate",host_kz_over_k:illumination[0].w}:{}),self_reflected:reflected(cells.length-1,cells.length-1)};
     }
     return {drive,reflected,finish};
   });
