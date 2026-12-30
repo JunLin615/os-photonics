@@ -58,12 +58,12 @@ function focus(input,jones,k,m) {
         const density=weight*(h-l)*t*2*pi/count/Math.sqrt(m*omega);
         const waves=angles.map(({a,b,s,p})=>{
           const S=mul(ts,s),P=mul(tp,p),D=mul([wr,wi],P);
-          return {a,b,field:[add(scale(D,a),scale(S,-b)),add(scale(D,b),scale(S,a)),scale(P,-q)]};
+          return {a,b,s,p,S,P,field:[add(scale(D,a),scale(S,-b)),add(scale(D,b),scale(S,a)),scale(P,-q)]};
         });
-        rows.push({waves,q,wr,wi,density});
+        rows.push({waves,q,wr,wi,density,V,ts,tp});
       }
     }
-    return ([x,y,z])=>{
+    const sample=([x,y,z])=>{
       const X=k*(x-origin_xy_nm[0]),Y=k*(y-origin_xy_nm[1]),Z=k*z;
       if(!(Math.hypot(X,Y)*na/(input.background_n??1)<32)) throw Error("excessive pupil phase span");
       const field=[[0,0],[0,0],[0,0]];
@@ -81,6 +81,36 @@ function focus(input,jones,k,m) {
       }
       return field;
     };
+    // Integrate the two outgoing cross terms against empty-interface
+    // amplitudes in glass solid angle. Only the incident pupil overlaps.
+    sample.cross=(spectrum,[x,y])=>{
+      const X=k*(origin_xy_nm[0]-x),Y=k*(origin_xy_nm[1]-y);
+      let R=0,T=0,lower=0,upper=0;
+      const abs2=([u,v])=>u*u+v*v;
+      const overlap=(ref,out)=>ref[1]*out[0]-ref[0]*out[1];
+      for(const {waves,q,wr,wi,density,V,ts,tp} of rows) {
+        const rs=add(ts,[-1,0]),rp=add([1,0],scale(tp,-1/m));
+        const W=[wr,wi];
+        for(const {a,b,s,p,S,P} of waves) {
+          const phi=q*(X*a+Y*b),shift=[Math.cos(phi),Math.sin(phi)];
+          const beam=spectrum(W,q,a,b,wr>0);
+          const weight=density*Math.sqrt(m/omega);
+          const reflectedS=mul(rs,s),reflectedP=mul(rp,p);
+          R+=weight*(abs2(reflectedS)+abs2(reflectedP));
+          T+=weight*(wr/V)*(abs2(S)+abs2(P));
+          const scaleFlux=2*(k**3*m/(2*pi))*m*density;
+          lower+=scaleFlux*(overlap(reflectedS,mul(shift,mul(ts,beam.S)))+
+                            overlap(reflectedP,mul(shift,mul(tp,beam.P))));
+          if(wr>0) {
+            const outS=add(beam.Su,scale(mul(rs,beam.S),-1));
+            const outP=scale(add(beam.Pu,mul(rp,beam.P)),-1);
+            upper+=scaleFlux*(overlap(S,mul(shift,outS))+overlap(P,mul(shift,outP)));
+          }
+        }
+      }
+      return {R,T,lower,upper};
+    };
+    return sample;
   }
   const full=grid(2*radial,2*azimuth,.5),r=grid(radial,2*azimuth,.5),a=grid(2*radial,azimuth,.125);
   const cache=new Map();
@@ -95,6 +125,25 @@ function focus(input,jones,k,m) {
     }
     return cache.get(key);
   }
-  return {drive,diagnostics};
+  function flux(spectrum,site,powers,absorption_nm2,work_nm2) {
+    const base=full.cross(spectrum,site);
+    const {R,T,lower,upper}=base;
+    const change=f=>{
+      const row=f.cross(spectrum,site);
+      return power_W*Math.max(...Object.keys(row).map(key=>Math.abs(row[key]-base[key])));
+    };
+    const area=(k*m/(2*pi))**2;
+    const reflected_W=power_W*(R+lower+area*(powers.ordinary_nm2+powers.supercritical_nm2));
+    const transmitted_W=power_W*(T+upper+area*powers.upper_nm2);
+    const absorbed_W=power_W*area*absorption_nm2;
+    const output={reflected_W,transmitted_W,absorbed_W,empty_reflected_W:power_W*R,
+      empty_transmitted_W:power_W*T,reflected_cross_W:power_W*lower,transmitted_cross_W:power_W*upper,
+      radial_change_W:change(r),azimuth_change_W:change(a),
+      empty_balance_W:power_W*(1-R-T),interference_error_W:power_W*(lower+upper+area*work_nm2),
+      balance_error_W:power_W-reflected_W-transmitted_W-absorbed_W};
+    if(!Object.values(output).every(Number.isFinite)) throw Error("nonfinite glass flux");
+    return output;
+  }
+  return {drive,diagnostics,flux};
 }
 module.exports={prepare,focus};
