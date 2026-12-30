@@ -1627,7 +1627,7 @@ with 18 sign reversals. Torque, net power and sideband power each
 pass zero windows, hence zero joint passes. Grid changes are reported
 separately and convergence remains open.
 
-The proposed second-degree Green and hybrid comparisons remain
+The original second-degree Green and hybrid comparisons were
 [unsupported](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8236470992).
 Two successive +8 steps from spin +1 require order 17. The first
 order 15 trial misses this channel and the revised order 17 trial
@@ -1639,3 +1639,44 @@ exceeds the implementation limit of 16. Both stopped before scoring.
 未证明收敛。自旋 +1 连续两次加 8 要求 17 阶，原 15 阶不足，
 补登记 17 阶超出实现上限 16，两次均在评分前拒绝，完整 Green
 和混合方法未评。
+
+### Sectoral modes / 扇区球谐
+
+[Registered follow-up](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8236605751)
+on the same synthetic shell. Run in a NumPy and SciPy installation.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -I tests/green_sectoral.py
+python benchmarks/jones_sectoral.py >sectoral.jsonl
+```
+
+Both `graded_interior.electric` and `winding_green` accept orders 1–19.
+All required modes must still fit. At orders 17 and 19 the vacuum
+field agrees to 1e−10 absolute. Sectoral harmonics, normalized gradients
+and the two radial Wronskians agree with closed forms to 1e−11 absolute.
+The complete second-degree Green model uses (order, radial, polar)
+(17,32,30) and (19,36,34). Each window includes the analytic axial
+flux and stress at 1.6 and 2.2 radii in the shift test. The prediction
+uses the second grid and outer surface. Compare with the original
+iterative reference at orders 15 and 17. The two rows of `edge17_W`
+report power bounds for the combined ±17 channels on each Green grid.
+
+同一合成壳层，内部电场及 Green 上限均改到 19，仍要求容纳全部
+所需模式。17 和 19 阶的真空场绝对误差不超过 1e−10，扇区球谐、
+归一化梯度和两种径向朗斯基行列式的解析核验不超过 1e−11。
+完整二阶 Green 两档网格各计入轴向解析通量与 1.6、2.2 倍半径
+应力面间的漂移。细档外面结果对照原 15、17 阶迭代参考。
+`edge17_W` 两行分别是两档 ±17 通道合计功率范围。
+
+All six windows meet the original joint limits. Four torque intervals
+still lack a definite sign. Maximum absolute endpoint differences
+rounded up are 8.82e−30 N, 1.75e−35 N m, 3.91e−20 W net and 4.94e−25 W
+in sidebands. The ±17 power stays below 2.22e−51 W on these grids.
+This grid comparison supplies no rigorous remainder bound. The original
+voxel failures stand and the hybrid remains untested.
+
+六窗均满足原联合判据，转矩仍有四窗不能定号。端点最大绝对差
+向上取整为轴力 8.82e−30 N、转矩 1.75e−35 N m、净功率 3.91e−20 W、
+侧带 4.94e−25 W。两档 ±17 合计功率均低于 2.22e−51 W。网格对照
+未给出严格余项界，原直接体素失败保留，混合待测。

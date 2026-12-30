@@ -48,7 +48,7 @@ def _setup(wavelength_nm, radius_nm, core, counter, spin, order, radial, polar, 
     mu = np.asarray(cosines, float)
     if (type(spin) is not int or spin not in (-1, 1)
             or type(degrees) is not int
-            or not 1 <= degrees <= 8 or type(order) is not int or not 1 <= order <= 16
+            or not 1 <= degrees <= 8 or type(order) is not int or not 1 <= order <= 19
             or any(type(a) is not int or not order+1 <= a <= 128 for a in (radial, polar))
             or mu.ndim != 1 or not len(mu) or not np.all(abs(mu) < 1)
             or not 0 < wavelength_nm < np.inf or not 0 < radius_nm < np.inf):
