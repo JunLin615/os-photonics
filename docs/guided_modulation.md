@@ -4385,3 +4385,46 @@ generator or floating-point effects.
 30 项瞬时与平均上界为负，独立迭代的抽查均覆盖。600 mW
 调制 45% 留出细档 512 段最大及平均约为每秒 −12889、
 −16734。仅检查离散基态上的投影生成元，未计截断与舍入。
+
+### Continuous thermal test functions / 连续热扰动函数
+
+[Protocol](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8232407960).
+Run `python -I tests/guided_resistance.py` and
+`python -I examples/guided_resistance.py`. In
+`guided_resistance.resistance` retain the sampled optical source
+derivative and deposit each quadrature contribution at its node.
+Use the same discrete orbit as above. Now allow any finite-energy
+thermal perturbation through film and support with a fixed bath
+and the stated contact. This is a one-dimensional point-source
+model for the perturbation alone.
+
+For perturbation v let D be its conduction dissipation including
+the contact jump term. Write r(z) for the thermal resistance from
+z to the bath. The smallest D at fixed film nodal values x occurs
+for linear interpolation in resistance distance, constant beyond
+the frontmost node. It equals xᵀ G⁻¹ x with Gᵢⱼ=min(rᵢ,rⱼ).
+Equivalently, taking differences of consecutive nodal values
+gives the series conductance quadratic form. Factor G=L Lᵀ.
+For the weighted symmetric optical derivative plus the phase
+uncertainty penalty S, the positive part of the largest eigenvalue
+of Lᵀ S L bounds xᵀ S x relative to D. Denote this bound by β.
+
+By Cauchy–Schwarz along the path to the bath, v(z)² ≤ r(z) D.
+The capacity integral of v² is thus at most D times the integral
+of r against thermal capacity. This last integral τ is returned
+as `time_bound_s`. The energy identity gives a log norm rate upper
+bound (β−1)/τ when β < 1. The method withholds rates if any segment
+cannot show dissipation.
+
+All ten available bases at 512 segments give β below .555 and
+negative bounds. At held 45% modulation, 600 mW, the finer
+upper rate is −8876/s. The bounds cover all projected comparisons.
+Eight excluded bases give no dynamic result. This relaxes the trial
+space restriction for heat. It retains the optical node and point
+deposition approximation. No floating-point enclosure is provided.
+
+以到恒温背面的热阻为坐标，固定光学节点扰动值后分段线性温度
+使耗散最小。利用温度平方与到浴热阻的关系，无需规定热扰动
+多项式次数。十项可用基态相对耗散系数均低于 .555，均覆盖投影
+比较。600 mW、45% 留出细档上界约 −8876/s。八项基态排除仍
+不求动态结果。保留离散光学与节点集中热源，未计舍入。

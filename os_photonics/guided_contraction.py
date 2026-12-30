@@ -44,7 +44,7 @@ def _variation(pump, d, temperature, width, power, swing):
     return b*(swing[:, None, None]*nominal+(abs(power)+swing)[:, None, None]*change)
 
 
-def _segment_bounds(base, mid, segments, settings, error_K=0.):
+def _nodal_bound(base, mid, segments, settings, error_K=0.):
     import numpy as np
     angle = 2*np.pi*mid
     gain = abs(settings.get("multiplier", 1.))
@@ -62,6 +62,15 @@ def _segment_bounds(base, mid, segments, settings, error_K=0.):
     # by a sum of squares using 2 |v_i v_j| <= v_i² + v_j².
     weighted = gain*abs(base["quad"])[None, :, None]*delta
     diagonal = .5*(weighted.sum(axis=1)+weighted.sum(axis=2))
+    return dict(status="computed", diagonal=diagonal, temperature=temperature, power=power)
+
+
+def _segment_bounds(base, mid, segments, settings, error_K=0.):
+    import numpy as np
+    row = _nodal_bound(base, mid, segments, settings, error_K)
+    if row["status"] != "computed":
+        return row
+    diagonal = row["diagonal"]
     basis = base["basis"]
     penalty = basis.T @ (diagonal[:, :, None]*basis)
     a = base["matrices"](mid)
