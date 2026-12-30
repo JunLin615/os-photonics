@@ -1942,3 +1942,20 @@ assert abs(high-u-amp)<1e-15 and abs(low-u-amp/math.sqrt(2))<1e-15
 p,q = meter(1.,0.),meter(0.,1.)
 assert high-low < p[1]-p[0]+q[1]-q[0]
 print("Opposed shared timing W",[low,high],[p[0]-q[1],p[1]-q[0]])
+
+from os_photonics.opposed import heat_history
+timestamps = [0.,.23,.74,1.]
+nodes = [[0,0,-15e-9],[0,0,15e-9]]
+mapping = [0]*4+[1]*4
+mapped = heat_history(packet,triangle,timestamps,nodes,mapping,source="two depth bins")
+assert abs(mapped["energy_J"]-uniform["nominal"]["absorbed_W"])<1e-15
+assert max(map(abs,mapped["power_error_W"]))<1e-18
+for i,(l,r) in enumerate(zip(timestamps,timestamps[1:])):
+    direct = shutter(packet,dict(triangle,window_s=[l,r]))["nominal"]["grid"]
+    powers = [v*math.prod(direct["spacing_m"]) for v in direct["generation_W_m3"]]
+    optical = sum(p*(j//2-1.5)*15e-9 for j,p in enumerate(powers))
+    nodal = sum(p*x[2] for p,x in zip(mapped["extra_power_W"][i],nodes))
+    assert abs(nodal-optical-mapped["moment_change_W_m"][i][2])<1e-24
+assert heat_history(packet,dict(triangle,interpolation="unknown"),timestamps,
+                    nodes,mapping,source="incomplete")["status"]=="unresolved"
+print("Heat map J",mapped["energy_J"],mapped["moment_change_W_m"])
