@@ -3224,3 +3224,26 @@ conflict = dict(cal,readings=[next_line,first],max_change_per_nm=[.03,.03])
 assert heat_limits(conflict)["status"]=="incompatible"
 for obs in conflict["readings"]:
     assert heat_limits(dict(conflict,readings=[obs]))["status"]=="bounded"
+
+# Same wavelength, two independent polarization controls and a p holdout.
+def control(jones,center):
+    return dict(cal["target"],jones=jones,saturated=False,
+                heat_W=[(center-.1)*1e-6,(center+.1)*1e-6])
+s_pol = control([[0,0],[1,0]],3.967618893)
+mixed_pol = control([[.8,0],[.6,0]],5.369557114)
+def local(rows):
+    return heat_limits(dict(cal,readings=rows,max_change_per_nm=[.01,.01]))
+duplicate = local([s_pol,s_pol])
+polar = local([mixed_pol,s_pol])
+assert duplicate["heat_W"][1]>6e-6 and polar["heat_W"][1]<6e-6
+assert abs(polar["heat_W"][1]*1e6-5.944359026)<1e-7
+assert abs(polar["heat_W"][0]*1e6-5.522045934)<1e-7
+assert local([s_pol,dict(mixed_pol,jones=s_pol["jones"])])["status"]=="incompatible"
+for value,(x,y) in zip(polar["heat_W"],polar["fractions_at_limits"]):
+    assert abs(100*(.029590719815064347*x+.16829724476786112*y)-value*1e6)<1e-10
+    for entry,obs in zip(polar["group_absorption"],[mixed_pol,s_pol]):
+        assert obs["jones"]==entry["jones"]
+        a,b = entry["absorption_W"]
+        l,h = obs["heat_W"]
+        assert l-1e-16<=x*a+y*b<=h+1e-16
+print("Polarization control",duplicate["heat_W"],polar["heat_W"])

@@ -102,7 +102,9 @@ def bound(case):
             power = _number(row["incident_W"])
             if power<=0:
                 raise ValueError("positive normal incident power required")
-            drive = dict(source=source,jones=case["jones"],integral=True,
+            if index<len(readings) and set(row)-{"wavelength_nm","incident_W","heat_W","saturated","jones"}:
+                raise ValueError("unrecognized heat observation field")
+            drive = dict(source=source,jones=row.get("jones",case["jones"]),integral=True,
                          oscillator_integrals=True,intervals=8)
             out = run(dict(stack,task="oblique",wavelength_nm=row["wavelength_nm"],
                            excitation=drive))["result"]["profile"]["layers"][0]
@@ -112,7 +114,7 @@ def bound(case):
             a,b = [sum((p for p,j in zip(parts,groups) if j==k),Fraction())
                    for k in range(2)]
             evidence.append(dict(wavelength_nm=row["wavelength_nm"],
-                                 absorption_W=[float(a),float(b)]))
+                                 absorption_W=[float(a),float(b)],jones=drive["jones"]))
             if index==len(readings):
                 break
             if row.get("saturated") is not False:
