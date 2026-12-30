@@ -273,3 +273,25 @@ per line. This is insufficient under the three-grid rule.
 500 µm 玻璃分轴加密显示主要变化在入射面方向。更细两网格的逐色
 差已小于阈值，保留预定三网格两两比较后 18 项仍均未决。尚需用
 独立角谱离散或分程计算排查相干返回的采样混叠。
+
+### Direct spatial check / 独立空间核对
+
+`os_photonics.chord_flux.integrate` takes a single center_nm, size_nm,
+angle_rad, u and v direction cosine vectors, wavelength_nm and weighted
+amplitudes in the same convention as rectangles. The product grid may
+be nonuniform but all pairs must propagate. Split at the four corner
+abscissas, project the fields first along x, then along each vertical
+chord. Integrate the real flux by composite Gauss with the supplied
+order per panel and maximum panel_nm. Check the area independently.
+Convergence depends on directional bandwidth. This is a numerical rule.
+
+Run `python -I tests/chord_flux.py` for six angles against explicit
+nonuniform pairs and `python benchmarks/escape_chords.py` for the
+[finite spectrum check](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8238004354).
+At 500 µm glass, with the same 768×192 amplitudes, 16 nodes per
+panel and panels up to 4 µm, all 18 line-window combinations agree
+within 1.20e−13. This isolates receiver integration only.
+
+按旋转矩形顶点横坐标分段，用竖弦直接积分矢量场，允许非等间距
+直积角谱。500 µm 玻璃、同一有限角谱下逐色逐窗均符合 1e−8 核对要求。
+两种方法共用入射场与膜系计算，不能消除原三网格未决。
