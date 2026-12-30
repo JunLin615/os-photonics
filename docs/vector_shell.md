@@ -991,3 +991,38 @@ The shell solver keeps its own full angular discretization.
 直接求内场复核旋转，最大相对差 1.24×10⁻¹³。正向内场与边界级数
 共享同一矢量壳求解，反向场另用径向常微分方程。仅限单向角谐波，
 未改变上面的体素误差与验收结果。
+
+### Asynchronous temperature windows / 异步温度曝光窗
+
+`os_photonics.heat_tone.kernels` takes depth_m from the clamped
+temperature face, thickness_m L, constant area_m2 A, conductivity_W_mK k,
+capacity_J_m3K C and frequency_Hz f. All remaining faces are insulated.
+Multiply the two rows by integrated point powers in watts to get the
+volume mean and insulated face mean rises in kelvin. Use DC powers
+at f=0 and complex modulation amplitudes for exp(+i2πft) at f>0.
+This slow thermal convention is independent of the optical carrier.
+
+Averaging across the section reduces the diffusion equation to one
+dimension. For q²=i2πfC/k, the adjoint volume-average kernel is
+[1−cosh(q(L−z))/cosh(qL)]/(q²kAL). The face response is
+sinh(qz)/(qkA cosh(qL)). The implementation uses decaying exponential
+differences. Only the thermal depth matters for these two averages.
+
+Run `python -I tests/heat_tone.py` for independent sine modes and
+`PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/path/to/os-physics python examples/heat_tone.py`
+with [Physics ac40786](https://github.com/JunLin615/os-physics/tree/ac4078612628a9ad9d394788f79d698860fee5f6).
+Synthetic equal-heat states use the same optical inputs as equal_heat,
+a 50% intensity modulation, C=2×10⁶ J/(m³ K) and 2πfCL²/k=1,10,100.
+The finite-volume control transfers both watts and depth moment.
+Physics fin_tones uses the span and bead input slots for two mathematical
+channels, the mean and face respectively, without a sensor model.
+The input windows have known lengths, independent shifts within 10⁻⁴
+period and reading errors within 10 µK. Each ratio disk is an outer
+bound. Overlap does not establish indistinguishability.
+
+以定温面为深度原点，输入逐点积分瓦数。两种温度均值及两态温差
+分别与 128 和 512 格独立有限体积比较，各 72/72 满足 1%，最大
+相对差分别为 0.152% 和 0.00946%。异步窗独立积分产生合成读数，
+体平均与背面平均温升复比覆盖 24/24，圆盘分离 10/12。沿 x 轴的
+两例最低频仍重叠。整周期曝光 24/24 未决。未验证实际带宽、材料
+频率适用性、热化时间或仪器响应。
