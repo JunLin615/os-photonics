@@ -3712,3 +3712,42 @@ requiring all nine candidates under this test.
 最短路一致。256 格下 6/12 组条件有充分布局，1024 格下为 7/12。
 B=10⁻⁵、e=5×10⁻⁸ 时五点即可，粗格选 −1、−.25、0、.25、1，
 原 ±.01 布局未决。B=10⁻⁴、e=10⁻⁸ 时只有细格用全九点过线。
+
+### Installed gate comparison / 安装后比较互补门读数
+
+After installation, run without a checkout or numerical packages.
+
+```sh
+python -I -m os_photonics --python-example shared_counts | python -I -m os_photonics.shared_counts
+```
+
+Use `os_photonics.shared_counts.solve(**request)` in Python. Give a
+source and kind (synthetic or measured), named candidate schedules of
+red fractions and rows of red and blue counts. Use rational strings
+for exact fractions and risk. nominal_counts is the known full-arm
+count scale per gate. Declare equal dose, one calibration per arm
+throughout each candidate, stable input spectrum, known dark baselines
+with bounded light drift, linear Poisson response and no saturation.
+Missing assumptions give unsupported. Limits and witness fields follow
+the finite-record fit above. With unknown labels keep both arms together.
+Worst-case permutation time grows factorially. The same simultaneous
+mean boxes apply to every candidate and permutation.
+
+The installed example returns multiple for A and B. With
+unknown_labels=false only A remains. The status single refers only
+to the supplied list. A none result means no candidate passed these
+interval tests. Counts cannot establish equality of entire probability
+laws by this test.
+
+安装后仅需标准库。输入来源及类型、具名红端份额序列和逐门红蓝计数。
+要求已知等剂量、每臂跨门共用标定、入射谱稳定、暗底基线已知且亮时
+漂移有界、线性泊松响应、无饱和。缺失假设返回 unsupported。未知
+标签整门置换，最坏阶乘复杂度。所有候选共用相同计数区间。示例中
+A 与 B 同时相容，指定标签已知则只保留 A。single 只针对候选列表，
+none 表示所给候选均未通过区间检验。相容不代表同分布。
+
+To replay the [finite comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8238523351),
+use `python -I benchmarks/line_triangle_finite.py <red.jsonl >finite.jsonl`
+then `python -I benchmarks/shared_report.py red.jsonl <finite.jsonl`.
+The 160 paired reports reproduce all 320 decisions and witnesses.
+160 份双候选报告复现原 320 项判定和见证。
