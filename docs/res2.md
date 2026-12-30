@@ -147,3 +147,38 @@ it remains possible. At 604 nm a diagonal mixture needs 0.001010432,
 while a single diagonal map needs 0.001344658. No calibrated error bound
 is supplied here, so these comparisons **do not select a model**.
 They are pointwise tests, with no shared fit across wavelengths.
+
+## Bounds on the unreported cross-block norm
+
+For compatible inputs `cross_block_norm` is the interval for the
+dimensionless combined Frobenius norm, distinct from crossed power.
+No interval is issued for unknown error or failed physical consistency.
+
+For exact entries put c = co, d = cross, and fix x in [d,1−c].
+Group a normalized statistical Jones coherency matrix (trace one)
+in the order (A,D | B,C). The diagonal blocks P,Q have eigenvalues
+(1−x ± c)/2 and (x ± d)/2 by the two vector formulas above.
+The unreported Mueller blocks have combined squared norm 8 times the
+squared Frobenius norm of the coherency off-block X. Indeed the Pauli
+change of basis scales squared norms by four, and flipping B,C in
+sign flips just these cross terms in both representations.
+
+Positive semidefinite completion allows X = √P K √Q for any contraction
+K (use the Schur complement on the supports). In the eigenbases, the
+squared magnitudes of K have row and column sums at most one. Pairing
+the larger eigenvalues maximizes the weighted sum, achieved by an
+isometry between ordered bases. Thus the maximum norm is
+
+    2 sqrt(x(1−x) + c d).
+
+Scale K down to realize all smaller values. Choose x closest to 1/2
+in its interval. With a nonzero error budget r we return an outer range:
+use the feasible x interval and increase each length by r/√2,
+capping their product by x(1−x). The common budget need not permit
+both increases simultaneously. This completion assumes unrestricted
+Jones mixtures with unknown overall intensity, without a sample model.
+
+For the 25% conversion example the exact norm range is [0,√1.5].
+Even six zeros permit [0,1]: measure the input p,s intensities and
+return them incoherently in opposite diagonal polarizations. This maps
+Q into U with unit gain. Averaging with the swapped outputs erases it.
