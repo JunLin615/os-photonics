@@ -16,9 +16,9 @@ def harmonic(j):
     return profile
 
 
-def models():
+def models(base=BASE):
     for order, radial, polar in ((17, 32, 30), (19, 36, 34)):
-        layers = nested_basis(**BASE, harmonics={j: harmonic(j) for j in WEIGHTS},
+        layers = nested_basis(**base, harmonics={j: harmonic(j) for j in WEIGHTS},
                               order=order, radial=radial, polar=polar)
         yield nested_weights(expansion=layers, weights=WEIGHTS)
 

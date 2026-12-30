@@ -66,9 +66,13 @@ def voxel(run, n, axis, transverse, j, angle, *, quarter_turn=False, fields=None
     sphere["site_indices"] = [dict(ijk=s["ijk"], n=[a.real, a.imag])
                               for s, a in zip(sites, index)]
 
+    interior = []
+
     def field(direction, pol):
         data = moments(direction, pol)
         np.testing.assert_array_equal(points, [s["center_nm"] for s in data])
+        if fields is not None:
+            interior.append(np.asarray([s["material_field"] for s in data])@[1, 1j])
         return np.asarray([s["moment_nm3"] for s in data])@[1, 1j]
 
     if quarter_turn:
@@ -76,7 +80,9 @@ def voxel(run, n, axis, transverse, j, angle, *, quarter_turn=False, fields=None
     plus, minus = field(z, x), field(-z, y)
 
     if fields is not None:
-        fields.update(points=points, plus=plus, minus=minus, direction=z)
+        fields.update(points=points, plus=plus, minus=minus, direction=z,
+                      interior=np.array(interior), index=index, ijk=[s["ijk"] for s in sites],
+                      volume=np.array([s["material_volume_nm3"] for s in sites]))
 
     if fields_only:
         return

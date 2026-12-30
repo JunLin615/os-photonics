@@ -1750,3 +1750,78 @@ grids with direct azimuthal FFT agree with Bessel integration in
 Clenshaw–Curtis 和方位 FFT 对 20 阶 Bessel 均 36/36 窗一致。
 截断 4、8、12、20 时六组中分别 0、6、6、6 组的尾界满足全部
 漂移预算。12 阶功率尾界低于 9e−31 W。混合侧带 15 项失败仍保留。
+
+### Matched current substitutions / 同格极化电流替换
+
+[Volume and field](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8236787364)
+and [source split](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8236825496).
+Use the installed package with NumPy and SciPy.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python benchmarks/jones_fourfold_current.py >current.jsonl
+python - <<'PY'
+from collections import Counter
+import json
+rows = list(map(json.loads, open("current.jsonl")))
+assert len(rows) == 432
+print(Counter((r["radius_nm"], r["method"]) for r in rows if all(r["passed"])))
+PY
+```
+
+The synthetic 176/461 nm case keeps both axes. The new 158/503 nm
+case uses axis (1,−2,2) and transverse (2,1,0). Both keep the same
+normalized profile, three grids, six phase windows, Green central modes
+and hybrid limits. For each profile, half sums and differences of
+phase 0 and π probe fields recover each incident arm. Rotate back into
+the voxel frame and compute p = (ε−1) E V/(4π), in nm³. Subtract the
+zero winding background at identical sites. Start with shell fields
+and independent clipped volumes, replace volumes, replace internal
+fields, then use solver dipoles. Each increment is the signed endpoint
+change from the preceding row, starting at the iterative reference.
+The first difference still includes spatial sampling and central model
+error. Independently integrated volumes leave site locations unchanged.
+
+At fixed engine volumes use the identity
+
+    4π Δp/V = (ε−ε₀) E₀ + (ε−1) (E−E₀).
+
+Subscript 0 denotes the background. Replace the field in the first
+term, the second, or both before adding the complex sources. The
+reported interaction subtracts both single replacements from the double
+replacement and adds the voxel baseline at each endpoint. This can
+include motion of the extremizing phase. Mixed fields are diagnostics.
+
+主集合成半径 176 nm、波长 461 nm，另留出 158/503 nm，轴向
+(1,−2,2) 与横向 (2,1,0)。同归一化剖面、三格、六窗、中心模型
+及判据。相位 0 和 π 的探针场半和半差给出两臂，旋回体素系后用
+上式构造极化偶极矩。先用球壳场和独立裁切体积，依次代入引擎
+体积、体素内场、求解器偶极。增量从迭代参考起逐行计算，首项
+仍含空间采样和中心模型误差。独立体积不移动采样点。第二组
+固定引擎体积，从体素场出发分别替换上式的直接材料项、场重分布项
+和两项，复数相加后积分。交互差为双换减两次单换再加体素基线，
+可能含极值相位移动。混合场只用于诊断。
+
+| Method / 替换 | 176/461 nm | 158/503 nm |
+|---|---:|---:|
+| independent / 独立裁切 | 28/36 | 18/18 |
+| engine / 引擎体积 | 28/36 | 18/18 |
+| internal / 体素内场 | 21/36 | 18/18 |
+| dipole / 引擎偶极 | 21/36 | 18/18 |
+| voxel / 两项体素 | 21/36 | 18/18 |
+| material / 换直接项 | 21/36 | 18/18 |
+| redistribution / 换重分布项 | 26/36 | 17/18 |
+| both / 两项球壳 | 28/36 | 18/18 |
+
+All 432 records clear the internal checks. Only sidebands miss the
+joint target. The two volume rules differ by at most 8.05e−27 W in
+sideband endpoints. Replacing both field terms increases the original
+pass count but also the worst relative error from 9.42% to 10.61%
+(rounded up). On the holdout, replacing only redistribution loses a
+window at grid 6 with 5.22% error. The results provide no uniform
+correction and leave subcell integration open.
+
+432 条都通过内部检查。联合未达标均源于侧带，两种体积下侧带端点
+最大差低于 8.05e−27 W。两项都换后原集通过数上升，最差相对误差
+也从 9.42% 升至 10.61%（向上取整）。留出仅换重分布项在网格 6
+失败一窗，误差 5.22%。没有普适修正，仍需检验格内空间积分。
