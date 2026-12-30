@@ -4020,3 +4020,60 @@ instrument calibration are unchanged.
 也无法覆盖整个连续范围，但在 0.001° 通过。此处要求同一增益
 适应所有几何，不能从失败推断某个未知固定几何下无解。环带
 增益仍独立，不外推到原四通道或真实仪器。
+
+### One unknown geometry / 一组未知但固定的几何参数
+
+Run `python benchmarks/slit_offset_witness.py` for the
+[registered test](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8229857638)
+and [moving annuli](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8229888759).
+Keep the preceding models, 532 nm conditions and 9.99e−5 amplitude
+budget. Choose **one** center shift and one half-width increment in
+±0.01° common to all nine pixels, both polarizations and all four
+direct illuminations. Choose a visible complex gain within 0.001 of
+unity. The separate frozen annular gain from the common point still
+covers every annular edge shift up to 0.001°.
+
+|Quantity maximized|Witness center shift (°)|Witness half-width change (°)|Upper bound on maximum (°)|
+|---|---:|---:|---:|
+|Center shift|0.00033315985|−0.00294554715|0.000365925|
+|Negative center shift|−0.00084263732|0.010|0.000861754|
+|Half-width increase|−0.00054303676|0.010|0.010|
+|Half-width decrease|0.00010368254|−0.00677753621|0.00712477|
+
+Each row has its own gain, fixed across that row's 72 visible
+fields. The script prints full settings. For example, translating
+by −0.0005430367639804511° and widening the half-width to 0.51°
+works with gain about 1.0004990081283333 + 0.000391935916521936i.
+All four witnesses were substituted in the Arb model. Their worst
+residual was below 9.98244e−5. The independent DOP853 integrations
+at 288 fields differed by less than 1.52e−14 including ball radii.
+The table gives coordinate bounds. Combining different rows need
+not produce another feasible point.
+
+Use the four corner values to expand the bilinear interpolant in
+normalized signed shifts. Add the magnitude of the mixed coefficient
+to the interpolation allowance. A floating LP suggests witnesses
+and nonnegative combinations of projected inequalities. The script
+prints the active row indices, complex projection directions and
+unscaled multipliers as hexadecimal floats. Rebuild the weighted
+sum in Arb, charging each geometry coefficient by its absolute
+value and both gain components by their joint Euclidean norm.
+For coordinate bounds first subtract the desired coordinate from
+the combined linear form. For exclusion divide the lower excess by
+the weighted sum of direction magnitudes. Only a strictly positive
+lower excess establishes exclusion.
+
+Requiring the same gain at both detectors excludes this candidate
+even with unknown fixed geometry. At annular edge budgets of 0°,
+0.001° and 0.01° the lower excesses exceed 1.1481e−5, 1.1313e−5
+and 1.0670e−5 respectively. Allow the two edge cosines of each pole
+to vary independently, shared across direct illuminations. These
+tests concern the fixed generated means and profiles. They do not
+repeat the raw count inversion or exclude other spheres.
+
+可见像素共用一组未知但固定的中心平移与半宽变化。允许两路各有
+一个读出增益时，四个非中心见证均通过 72 项复幅检验，半宽可达
+0.51°。这与上节要求一个增益覆盖所有几何的失败相容。表中各行
+分别取值，不可任意拼接。两路强制共用增益时，即使放开环带四边
+各 ±0.01° 仍能排除此固定候选。条件为固定合成均值和响应，原始
+计数的不确定性、其他球及实测标定另行判断。
