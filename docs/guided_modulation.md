@@ -7042,3 +7042,27 @@ A denser nonnested grid can miss a sign change.
 对称例 2、4、8 段找到矛盾，1、13 段未决。非对称例仅 13 段找到
 [−1,4,−3] 和 4 微瓦矛盾。非嵌套细网格仍会漏掉变号点，未找到
 不等于相容。
+
+### Supporting cuts at exact crossings / 精确变号切平面
+
+[Protocol 13AA](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8236332241).
+Run `python -I tests/guided_contrast_cuts.py` and
+`python -I examples/guided_contrast_cuts.py`.
+Call `os_photonics.guided_contrast_cuts.separate_csv` as for 13Z,
+replacing pieces by a round limit (default 32). For current integer
+weights multiply each gate CDF by the sign of the weighted CDF
+and integrate, splitting at exact sign changes. This gives a linear
+lower bound on absolute integral for every weight vector, tight at
+the current one. Add it to the proposal program. Only independent
+exact verification of a positive excess proves incompatibility.
+
+All eight central +1 µW examples are rejected in at most eight
+iterations, including right widths .375 and .625 s and time reversal.
+All eight unperturbed examples remain unresolved by this exclusion
+test. The earlier fixed-grid misses remain. Weight scales can differ
+between runs, so compare excess only after common normalization.
+
+按当前整数权重的累计质量符号逐门积分，精确分割变号点。所得
+线性下界在当前权重取等，加入候选规划。仅有理复核超量为正时
+排除。中央增加 1 微瓦八例均在八轮内排除，含时反与两种留出
+门宽。原八例此检验均未决。权重尺度可能不同，超量须归一后比较。
