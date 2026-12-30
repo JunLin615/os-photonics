@@ -2386,3 +2386,30 @@ The 600 mW cases leave the permitted range.
 以各层均温更新局部正入射吸热。200 mW、20%、0.1 F0、左右功率 3:1，
 三组网格的一二阶吸热和与差各过 4/4，均匀照明、统一温度及独立列近似
 各过 0/4。600 mW 均越温区未决。仅核层均温，未计横向光波传播。
+
+### Lateral return / 横向场回传
+
+Pass `lateral_cycle` Fourier powers to `guided_lateral.strip_bands`
+with matching thermal geometry and order cutoff. `strip_opd` sends
+each lateral harmonic of the film bottom flux through the constrained
+support and averages its reflected OPD over individual strips. The
+probe uses local mean temperatures and paths. `total` and `change`
+are signed-order by strip arrays of reflected amplitude and motion
+increment. The `common_` outputs replace each path with the full mean.
+Apply complex aperture weights externally. For independently supplied
+powers check positivity, pump validity and phase sampling separately.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227693794).
+Run `python -I tests/guided_lateral.py` and `python examples/guided_lateral_field.py`.
+At 0.1 and 0.5 F0 with 3:1 illumination, 16 versus 32 strips at
+256 modes resolve all signed orders at 0.5% plus 1e−11. Against
+32 strips, 4/8/16 strips at 32/64/128 modes give 8/8 full-aperture
+passes each for total and change at 1% plus 1e−11. With opposite
+signs on each half, totals pass 4,8,8 of eight and changes 6,8,8.
+Replacing local OPD by the common mean on the 32-strip grid gives
+8/8 for the full aperture but 0/8 for the difference on both tests.
+
+按横向各阶膜底热通量计算支承反射光程，以分条均温和平均光程求探针复场。
+两频率双侧一二阶，全口径总场和运动增量各档过 8/8。左右半口径反号时，
+4、8、16 条带总场各过 4、8、8 项，运动增量过 6、8、8 项。32 条带
+统一光程近似全口径两项均过 8/8，差分两项均 0/8。沿用局域光学模型。
