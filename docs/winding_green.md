@@ -146,3 +146,25 @@ path from m=1 has three −2 steps and one +1.
 各阶按有符号角模卷积，材料平方项包含交叉项。输出远场只含扰动，
 不含均匀背景。三阶漏掉一项可由四次作用到达的角模。低于预定功率
 下限的 43 项仍未决。数值截断与真实可测性须分开判断。
+
+### Select outgoing orders / 指定输出角模
+
+Use `spectrum(..., targets=[-4])` to keep only the requested
+outgoing modes. For each degree retain every internal prefix that
+can reach any target by the final degree, including paths that move
+outside the target range and then return. A required intermediate
+mode outside the multipole cutoff raises an error. Print the returned
+active lists or call `paths(spin=1, windings=[1,-2], degrees=4,
+targets=[-4])` before solving. These lists describe possible orders.
+A zero weight or destructive interference may still remove a signal.
+
+Run `python benchmarks/sparse_green.py --selected`. For the same 132
+rows, 43 remain weak. All 89 resolved entries passed the amplitude
+and power checks at fourth order. The recovered m=−4 entry had
+0.04005% amplitude error and +0.00784% power error. Retained complex
+terms at multipole cutoff 10 agreed exactly with the unpruned run
+in this comparison. The third-order result remains 88/89.
+
+只裁去在给定阶数内无法到达目标的路径。四阶 m=−4 通过不改变三阶
+漏模的结论，也未消除低于信号下限的 43 项。未输出的模式不能按零
+参与全角功率、力和力矩计算。
