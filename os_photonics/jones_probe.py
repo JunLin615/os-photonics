@@ -596,3 +596,56 @@ def nonnegative_response(*, signals):
                 for k in range(i+1, 8):
                     a[j][k] -= a[j][i]*a[i][k]/pivot
     return True
+
+
+def positive_lower(*, intervals, squared_norm, vector, steps=4, tie="midpoint"):
+    """Lower bound a nonnegative Hermitian response using exact supporting cuts.
+
+    intervals enclose ideal probe signals in states() order. A positive
+    semidefinite response is assumed. The numerical eigensolver only
+    suggests directions. Each cut uses the exact represented vector.
+    """
+    import numpy as np
+    power = Fraction(squared_norm)
+    pairs = [tuple(map(Fraction, pair)) for pair in intervals]
+    if (len(pairs) != 16 or any(lo > hi for lo, hi in pairs) or power <= 0
+            or type(steps) is not int or steps < 0):
+        raise ValueError("expected sixteen ordered intervals, positive norm and nonnegative steps")
+
+    if tie not in ("midpoint", "lower"):
+        raise ValueError("unknown zero-weight selection")
+
+    def support(row):
+        return sum(min(row[i]*a, row[i]*b) for i, (a, b) in enumerate(pairs))/power
+
+    row = _functional(vector)
+    value = support(row)
+    history = [str(max(Fraction(0), value))]
+    cuts = []
+    for _ in range(steps):
+        corner = [(a+b)/2 if not row[i] and tie == "midpoint" else a if row[i] >= 0 else b
+                  for i, (a, b) in enumerate(pairs)]
+        matrix = recover(squared_norm=power, readings=corner, errors=[0]*16)["matrix"]
+        v = np.linalg.eigh(matrix)[1][:, 0]
+        direction = _functional(v)
+        witness = [[float(z.real), float(z.imag)] for z in v]
+        # If even the largest possible response is negative, PSD is impossible.
+        gap = support({i: -d for i, d in direction.items()})
+        if gap > 0:
+            return dict(status="incompatible", gap=str(gap), direction=witness)
+        # min_y (row - t*direction)·y is piecewise linear. Endpoints
+        # of positive segments are the only candidates needed for t>=0.
+        best, weight = value, Fraction(0)
+        for i, d in direction.items():
+            if d and row[i]*d > 0:
+                t = row[i]/d
+                candidate = support({j: row[j]-t*direction[j] for j in row})
+                if candidate > best:
+                    best, weight = candidate, t
+        if not weight:
+            break
+        row = {j: row[j]-weight*direction[j] for j in row}
+        value = best
+        cuts.append(dict(direction=witness, weight=str(weight)))
+        history.append(str(max(Fraction(0), value)))
+    return dict(status="bounded", lower=history[-1], history=history, cuts=cuts)

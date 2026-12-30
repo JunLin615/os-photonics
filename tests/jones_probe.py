@@ -189,3 +189,16 @@ assert gain_intervals(**dict(slope, first_slope=(5, 5)))["status"] == "incompati
 assert gain_intervals(**dict(slope, power_ratio=0))["status"] == "incompatible"
 with np.testing.assert_raises(ValueError):
     gain_intervals(**singular, first_slope=(4, 4))
+
+from os_photonics.jones_probe import positive_lower
+
+# y0=0 forces the whole first row to vanish for a PSD matrix.
+pairs = [(1, 1)]*16
+pairs[0] = (0, 0)
+for i in range(4, 10):
+    pairs[i] = (0, 1)
+assert positive_lower(intervals=pairs, squared_norm=1, vector=[1, 1, 0, 0], tie="lower")["lower"] == "0"
+lo = positive_lower(intervals=pairs, squared_norm=1, vector=[1, 1, 0, 0])
+assert 0 < Fraction(lo["lower"]) <= 1 and lo["history"][0] == "0"
+assert positive_lower(intervals=[(-1, -1)]*16, squared_norm=1,
+                      vector=[1, 0, 0, 0])["status"] == "incompatible"
