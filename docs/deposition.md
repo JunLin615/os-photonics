@@ -888,3 +888,24 @@ the direct quadrature, cell-centered prediction and Physics output.
 按原入射功率分配各层吸收，先核对总瓦数，再比较 4 格、16 格及光学
 积分的一阶矩。均匀摊开同一总功率会丢失热源距恒温面的信息。只检验
 一维均质导热映射，忽略膜内温差、界面热阻及温度对光学常数的反馈。
+
+### One phase for all cell loads / 共用相干度的温升界
+
+In [the fixed receiver replay](../examples/strip_transfer.py) the 1 mW
+source gives continuum end rises 0.391368 and 0.888980 K. Sixteen
+thermal cells give 0.391437 and 0.888764 K. Uniform redistribution would
+give 0.624046 and 0.607181 K, reversing the ordering of the two spots.
+
+For paired illumination, spatial.cell_forms preserves each cell's
+diagonal and complex cross coefficients after adding all layers.
+Call `os_photonics.strip_return.project_heat(result,weights=weights,source=note)`
+with a linear response per unit absorbed fraction. The example uses
+incident watts times distance from the sink divided by k times area.
+Add the coefficients with these weights **before** optimizing over the
+coherence disk. Each endpoint includes the complex coherence and its
+simultaneous cell fractions. Replay both load vectors through Physics.
+This bound is conditional on the chosen cell grid and optical quadrature.
+
+同一对光斑的相干度必须作用于全部单元。逐格分别最大化再相加会放大
+温升上界。实例按同一相干度生成完整热源并将两个端点送入 Physics。
+权重可换成其他线性响应，非线性材料或温度反馈需要另行处理。

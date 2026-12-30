@@ -1,6 +1,6 @@
 """Finite graded strip to homogeneous x conduction. All inputs synthetic."""
 from os_photonics import session
-from os_photonics.strip_return import propagate
+from os_photonics.strip_return import propagate, project_heat
 from os_physics import solve
 
 
@@ -45,3 +45,30 @@ with session() as run:
         fine = compare(run,16,center)
         assert abs(coarse[0]-fine[0])<1e-8
         assert (fine[0]-fine[2])*center>0
+
+
+    # A common coherence must govern all 16 cell loads. Same thermal fixture.
+    n = 16
+    paired = propagate(run=run,source="synthetic pair",layer_absorption=True,
+                       layers=[dict(n=[2.05,.09],thickness_nm=96.),
+                               dict(n=[1.45,.05],thickness_nm=185.)],
+                       substrate_n=1.52,wavelength_nm=532.,angle_deg=45.,
+                       polarization="s",edge_nm=[-500000,500000],center_nm=-140000.,
+                       waist_nm=240000.,slope_per_mm=.01,thickness_nm=250000.,
+                       heat_cells=n,panels=1,
+                       partner=dict(center_nm=140000.,weight=.5,gamma=[0.,0.],radius=.95))
+    h,area = .001/n,.001*.00025
+    weights = [(i+.5)*h*.001/area for i in range(n)]
+    response = project_heat(paired,weights=weights,source="insulated end rise K at 1 mW")
+    separate = sum(project_heat(paired,weights=[w if i==j else 0 for j in range(n)],
+                                source="one cell")["maximum"]["value"]
+                   for i,w in enumerate(weights))
+    assert separate>response["range"][1]+1e-5
+    for endpoint in ("minimum","maximum"):
+        row = response[endpoint]
+        grid = dict(frame="bench",origin_m=[-.0005,0.,0.],shape=[n,1,1],
+                    spacing_m=[h,.001,.00025],k_W_mK=1.,faces={"x-":{"temperature_K":300.}},
+                    generation_W_m3=[v*.001/(area*h) for v in row["cell_fractions"]])
+        check = solve(dict(kind="thermal",grid=grid))["temperature_K"][-1]-300.
+        assert abs(check-row["value"])<1e-8
+    print("Common coherence K",response["range"],separate)
