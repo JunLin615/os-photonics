@@ -7,8 +7,8 @@ const tau=2*Math.PI
 // function. A meridional pupil excites electric multipoles, an azimuthal
 // pupil magnetic ones. The sharp pupil edge stays in the direct field.
 module.exports=function miefocus({wavelength_nm,radius_nm,n,background_n=1,source,power_W,
-  na,basis='radial',max_order,nodes=32,interior_nodes}) {
-  if (!(typeof source==='string'&&source.trim()&&Number.isFinite(power_W)&&power_W>0&&
+  na,basis='radial',max_order,nodes=32,matched=false,interior_nodes}) {
+  if (!(typeof matched==='boolean'&&typeof source==='string'&&source.trim()&&Number.isFinite(power_W)&&power_W>0&&
     Number.isFinite(na)&&na>0&&na<=background_n&&['radial','azimuthal'].includes(basis)&&
     Number.isInteger(nodes)&&nodes>=4&&nodes<=192)) throw Error('Invalid focused sphere')
   const {terms,estimated_order}=mie({wavelength_nm,radius_nm,n,background_n,max_order,angles_deg:[]})
@@ -64,7 +64,15 @@ module.exports=function miefocus({wavelength_nm,radius_nm,n,background_n=1,sourc
     inside=interior({wavelength_nm,radius_nm,n,background_n,power_W,basis,modes,count:interior_nodes})
     inside.error_W=inside.total_W-absorbed_W
   }
-  return {...(inside?{inside}:{}),source,basis,power_W,nodes,estimated_order,max_order:terms.length,modes,
+  let reception
+  if(matched){
+    const projection=reverse=>[0,1].map(j=>modes.reduce((s,m)=>{
+      const sign=reverse?(-1)**(m.l+(basis==='radial'?1:0)):1
+      return s+sign*m.coefficient*m.scattered[j]
+    },0))
+    reception=require('./focusMode.cjs')(power_W,extinction_W,projection(false),projection(true))
+  }
+  return {...(matched?{matched:reception}:{}),...(inside?{inside}:{}),source,basis,power_W,nodes,estimated_order,max_order:terms.length,modes,
     reflected_W,collected_W,transmitted_W,scattered_W,absorbed_W,extinction_W,
     balance_error_W:power_W-transmitted_W-reflected_W-absorbed_W,
     modal_error_W:extinction_W-scattered_W-absorbed_W}

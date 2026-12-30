@@ -55,3 +55,18 @@ density_W_m3 为采样密度，watts 为加权功率。积分环并非有限体�
 error_W 为体积分减远场吸收。centroid_z_nm 和 rms_rho_nm 为吸收加权轴向质心与横向均方根半径，
 无吸收时返回 null。应分别加密内部积分、入瞳角度和多极阶数。
 [热学对照](../examples/focused_volume.py) 将均温偏差分解为总功率、源质心、网格映射和导热残差。
+
+## Matched return / 匹配接收
+
+Use `matched=True` as in [voxfocus](voxfocus.md). The normalized
+pupil overlaps the forward scattered multipoles with the same real
+coefficients used for illumination. For reverse collection at −u,
+the polar basis vector is unchanged and the azimuthal vector flips.
+The derivative of the Legendre polynomial contributes (−1)^(l+1).
+Thus radial modes take (−1)^(l+1) and azimuthal modes (−1)^l.
+Amplitudes use the outgoing angular normalization. The forward
+amplitude includes the unit direct wave. Check angular quadrature
+and multipole truncation before interpreting a dark mode.
+
+反向接收时，径向和方位偏振的符号因子相反。将各阶复振幅投影后再取
+模平方换算功率。前向结果含单位入射项，另列纯散射振幅。

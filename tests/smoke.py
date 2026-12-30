@@ -1744,6 +1744,23 @@ def continuous_controls():
     assert short["status"]=="truncated" and short["interval"][0]<expected<short["interval"][1]
     print("Delayed phase ramp",r["transmitted_fraction"],expected,short["interval"])
 continuous_controls()
+def collection_controls():
+    probe = original_examples["voxfocus"]
+    for h in (30.,6.):
+        a = run_case(dict(probe,basis="radial",radial=10,matched=True,
+                          device=dict(probe["device"],pitch_nm=h)))["result"]
+        b = run_case(dict(original_examples["miefocus"],n=[1.5,.02],matched=True,
+                          radius_nm=h*(3/(4*math.pi))**(1/3)))["result"]
+        x,y = [complex(*r["matched"]["reverse"]["amplitude"]) for r in (a,b)]
+        gap = abs(x-y)/abs(y)
+        assert gap<(.01 if h==30 else .0003)
+        assert a["matched"]["reverse"]["power_W"]<.2*a["reflected_W"]
+        assert abs(a["matched"]["extinction_error_W"])<1e-18
+        print("Focused return",h,x,y,gap)
+    vortex = run_case(dict(probe,basis="radial",charge=1,matched=True))["result"]
+    assert vortex["reflected_W"]>8e-10 and vortex["matched"]["reverse"]["power_W"]<1e-32
+
+collection_controls()
 _worker_scope.close()
 
 from os_photonics.cubepolar import build, replay

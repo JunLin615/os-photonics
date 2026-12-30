@@ -16,14 +16,14 @@ const positive=x=>Number.isFinite(x)&&x>0
 module.exports=input=>voxfocus(input)
 module.exports.solution=input=>voxfocus(input,true)
 function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,
-  basis='x',charge=0,radial=6,azimuth=16,fields=false},raw=false) {
+  basis='x',charge=0,radial=6,azimuth=16,fields=false,matched=false},raw=false) {
   const {wavelength_nm:w,background_n:n=1}=device
   if (!(typeof source==='string'&&source.trim()&&positive(power_W)&&positive(w)&&positive(n)&&
     positive(na)&&na<=n&&['x','y','radial','azimuthal'].includes(basis)&&
     Number.isInteger(radial)&&radial>=2&&radial<=48&&Number.isInteger(azimuth)&&
     azimuth>=8&&azimuth<=192&&Number.isInteger(charge)&&2*Math.abs(charge)+4<azimuth&&
     Array.isArray(focus_nm)&&focus_nm.length===3&&focus_nm.every(Number.isFinite)&&
-    typeof fields==='boolean'&&device.direction===undefined&&device.polarization===undefined&&
+    typeof matched==='boolean'&&typeof fields==='boolean'&&device.direction===undefined&&device.polarization===undefined&&
     (device.task===undefined||device.task==='voxeliter')))
     throw Error('Expected a finite angular pupil, labeled power and undriven voxeliter device')
   const lambda=w/n,k=tau/lambda
@@ -92,5 +92,20 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,
     source_balance_error_W:balance_error_nm2*fraction,scattering_grid_change_W:scatter-scattered_W,
     cells:moments.map(({ijk,center_nm,absorption_nm2,exciting})=>({ijk,center_nm,
       power_W:absorption_nm2*fraction,...(fields?{exciting}:{})})),...(fields?{angular}:{})}
+  if(matched){
+    const forward=[0,0],reverse=[0,0]
+    const scale=k*k/lambda
+    for(const {center_nm,moment_nm3} of moments){
+      const input=drive(center_nm)
+      for(let j=0;j<3;j++){
+        const [x,y]=input[j],[a,b]=moment_nm3[j]
+        forward[0]-=scale*(x*b-y*a)
+        forward[1]+=scale*(x*a+y*b)
+        reverse[0]-=scale*(x*b+y*a)
+        reverse[1]+=scale*(x*a-y*b)
+      }
+    }
+    result.matched=require('./focusMode.cjs')(power_W,result.extinction_W,forward,reverse)
+  }
   return raw?{out,result}:result
 }
