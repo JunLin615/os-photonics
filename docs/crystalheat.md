@@ -120,3 +120,29 @@ panels per layer at loss_atol 1e−5, within 0.3 nW per cell.
 同层所有方向使用共同短段，每对方向保留不同的端口变换。完整周期的
 总吸收与纵向一阶矩只需要对角项，各横向单元则需要相干交叉项。
 反转新增光束相位后图样平移半个周期，总吸收不变。
+
+### Align optical and thermal faces / 光热网格对齐
+
+Use `align_depth: true` together with `integral: true`. Split
+homogeneous layers at all thermal z faces before forming scattering
+matrices. The fictitious ports cancel. Each optical panel now belongs
+to one depth cell. `depth_segments` gives zero-based original layer,
+start and end nm from the entrance and watts for each segment.
+Layer totals remain in the original order. The panel count applies
+per segment and the order-pair budget uses the split layer count.
+Unresolved nearly coincident boundaries are rejected.
+
+[Installed exchange](../examples/crystal_heat.py) uses the two orders
+above with shape [8,4] and [8,8]. At four panels per material layer,
+uniform overlap alone misses one cell by 226 µW despite conserving
+total power. After splitting, pairs of fine cells recover each coarse
+cell to within 10⁻¹³ W. Concentrating power at cell centers still shifts
+the depth centroid by +13.55 and +4.38 nm respectively. Compare the
+periodic homogeneous thermal solution (10 W/(m K), 300 K rear, other
+external faces insulated) with the mean front rise from total watts
+and mapped first moment. The unshifted moment predicts the continuous
+mean. This identity does not check the peak temperature.
+
+先沿接收网格边界拆分均匀材料，再解相干光场并恢复原始层功率。
+示例中粗细网格的单元功率可相互核对，重心误差仍会影响前表面平均温升。
+仅适用于这里的均匀导热、周期侧边与背面恒温条件。

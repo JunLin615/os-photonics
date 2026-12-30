@@ -15,7 +15,45 @@ function pair(a,b) {
   }
   return [x,y]
 }
-module.exports=function crystalheat({stack,source,wavelength_nm:w,period_nm:P,orders,volume,integral=false,intervals=16,mirror_gap_nm:gap}) {
+// Split homogeneous material at receiver faces before solving. Optical
+// ports at these fictitious interfaces cancel. Keep parent layer totals.
+function aligned(request) {
+  const {stack,volume,integral}=request
+  const nz=volume.shape[1]
+  check(integral&&Number.isInteger(nz)&&nz>0&&nz<=256,'Use integral and a valid depth grid')
+  const depth=stack.layers.reduce((s,l)=>s+l.thickness_nm,0)
+  check(positive(depth),'Invalid depth')
+  const pieces=[],parents=[],cuts=[]
+  let top=0,z=1
+  stack.layers.forEach((layer,i)=>{
+    const end=top+layer.thickness_nm
+    function append(x) {
+      check(x-top>64*Number.EPSILON*depth,'Unresolved near-coincident depth boundaries')
+      pieces.push({...layer,thickness_nm:x-top})
+      parents.push(i)
+      cuts.push({layer:i,start_nm:top,end_nm:x})
+      top=x
+    }
+    while(z<nz&&depth*z/nz<end) {
+      append(depth*z/nz)
+      z++
+    }
+    append(end)
+    if(z<nz&&depth*z/nz===end)z++
+  })
+  const result=crystalheat({...request,align_depth:false,stack:{...stack,layers:pieces}})
+  const rows=stack.layers.map(()=>({})),power=rows.map(()=>0)
+  result.layers.forEach((row,j)=>{
+    const parent=rows[parents[j]]
+    for(const key in row)parent[key]=(parent[key]??0)+row[key]
+    power[parents[j]]+=result.volume.layer_W[j]
+    cuts[j].power_W=result.volume.layer_W[j]
+  })
+  return {...result,layers:rows,depth_segments:cuts,volume:{...result.volume,layer_W:power}}
+}
+
+function crystalheat(request) {
+  const {align_depth=false,stack,source,wavelength_nm:w,period_nm:P,orders,volume,integral=false,intervals=16,mirror_gap_nm:gap}=request
   const {incident_n:n=1,substrate_n,layers}=stack
   check(typeof source==='string'&&source.trim()&&positive(w)&&positive(P)&&positive(n)&&
     Array.isArray(orders)&&orders.length>0&&orders.length<=32&&
@@ -24,6 +62,8 @@ module.exports=function crystalheat({stack,source,wavelength_nm:w,period_nm:P,or
     intervals>=4&&intervals<=256&&intervals%4===0,'Invalid crystal or source sampling')
   check(typeof integral==='boolean'&&(!integral||orders.length**2*layers.length<=256),
         'Reduce integrated order pairs or layer count')
+  check(typeof align_depth==='boolean','Use boolean align_depth')
+  if(align_depth)return aligned(request)
   const irradiance=orders.reduce((s,o)=>s+o.normal_W_m2,0)
   const receiver=transfer(volume,{P,profiles:layers,incident:irradiance,source,nz:intervals})
   const X=volume.shape[0]
@@ -98,3 +138,5 @@ module.exports=function crystalheat({stack,source,wavelength_nm:w,period_nm:P,or
   const rays=beams.map(({m,angle_deg,profile:{R,T,A,balance_error}})=>({m,angle_deg,R,T,A,balance_error}))
   return {...(gap===undefined?{}:{mirror_gap_nm:gap}),rays,layers:report,volume:receiver.finish(report)}
 }
+
+module.exports=crystalheat
