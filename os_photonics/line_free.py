@@ -61,3 +61,25 @@ def witness(target, half_width, shape):
     if broaden(weights, half_width, shape) != values:
         raise ArithmeticError("failed exact reconstruction")
     return weights
+
+
+def triangle_red(centers, half_width, ramp):
+    """Exact red fraction for a centered linear splitter clipped at ±ramp.
+
+    X has the triangular mixture used by broaden. The red response rises
+    from zero at -ramp to one at +ramp and saturates beyond both ends.
+    """
+    h, r = F(half_width), F(ramp)
+    if not 0 < h <= 1 or r <= 0:
+        raise ValueError("require triangular half-width in (0,1] and positive ramp")
+    broaden(centers, h, "triangle")
+
+    def hinge(z):
+        # Twice integrate the positive part against the two uniform
+        # summands of a triangular variate, each of full width h.
+        return (max(0, z+h)**3-2*max(0, z)**3+max(0, z-h)**3)/(6*h*h)
+
+    def red(c):
+        return (hinge(c+r)-hinge(c-r))/(2*r)
+
+    return sum(F(p)*red((1-h)*F(t)) for t, p in centers.items())
