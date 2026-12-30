@@ -102,7 +102,7 @@ def _photons(offsets, efficiency, anchor):
     return values
 
 
-def _bounds(row, offsets, threshold, anchor, states, indices, blocked):
+def _bounds(row, offsets, threshold, anchor, states, indices, blocked, share_bounds=None):
     fields = {"id","T","C","split","gain_ratio"}
     analyzer = None
     if "analyzer_quv" in row:
@@ -144,8 +144,9 @@ def _bounds(row, offsets, threshold, anchor, states, indices, blocked):
         t0,t1,c0,c1 = ([v[i] for i in indices] for v in (t0,t1,c0,c1))
         if analyzer is not None:
             shares = [(1+sum(x*y for x,y in zip(analyzer,state)))/2 for state in states]
-            t0,t1 = ([x*f for x,f in zip(side,shares)] for side in (t0,t1))
-            c0,c1 = ([x*(1-f) for x,f in zip(side,shares)] for side in (c0,c1))
+            lower,upper = (shares,shares) if share_bounds is None else share_bounds(analyzer,states)
+            t0,t1 = ([x*f for x,f in zip(side,values)] for side,values in ((t0,lower),(t1,upper)))
+            c0,c1 = ([x*(1-f) for x,f in zip(side,values)] for side,values in ((c0,upper),(c1,lower)))
     if blocked is None:
         limits = tuple(map(F,_conditional(row["T"],row["C"],threshold)))
     else:

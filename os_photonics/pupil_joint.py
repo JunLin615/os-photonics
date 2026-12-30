@@ -3,7 +3,9 @@ from fractions import Fraction as F
 import json
 import sys
 
+from .analyzer_axis import compare as _align
 from .analyzer_state import _axis
+from .pupil_roll import _sweep
 from .analyzer_swap import _Dark
 from .pupil_budget import _span
 from .pupil_color import _propagate
@@ -14,8 +16,23 @@ from .pupil_spectrometer import _bounds, _cuts, _domain, _masses, _share
 from .sector_pupil import _interval, _number
 
 
+def _shares(arcs, visibility, pad):
+    # V does not rotate. Apply visibility to the whole analyzer vector.
+    def bounds(analyzer, states):
+        x,y,z = analyzer
+        lower,upper = [],[]
+        for q,u,v in states:
+            projections = [max(F(-1),min(F(1),_number(t)+z*v))
+                           for t in _sweep(x,y,q,u,arcs)]
+            values = [(c*t+1)/2 for t in projections for c in visibility]
+            lower.append(max(F(0),min(values)-pad))
+            upper.append(min(F(1),max(values)+pad))
+        return lower,upper
+    return bounds
+
+
 def _main(*, source, kind, offsets_nm, photon_anchor_nm, mixture_axes, frames,
-          simultaneous, independent_poisson, fixed_shape, unsaturated, bands, alpha):
+          simultaneous, independent_poisson, fixed_shape, unsaturated, bands, alpha, share_bounds):
     offsets = list(map(_number,offsets_nm))
     anchor = _number(photon_anchor_nm)
     if (not isinstance(source,str) or not source.strip() or kind not in ("synthetic","measured")
@@ -37,7 +54,7 @@ def _main(*, source, kind, offsets_nm, photon_anchor_nm, mixture_axes, frames,
             raise ValueError("require unique main and blocked IDs")
         seen.update((key,dark.key))
         core = {k:v for k,v in row.items() if k not in ("dark","outside_nm")}
-        low,high,g,h,limits = _bounds(core,offsets,None,anchor,states,indices,dark)
+        low,high,g,h,limits = _bounds(core,offsets,None,anchor,states,indices,dark,share_bounds)
         counts[key] = dark.describe()
         # Effective response after any analyzer but before flat detector gain.
         # Independent boxes are a relaxation of wavelength-dependent calibration.
@@ -58,7 +75,8 @@ def _main(*, source, kind, offsets_nm, photon_anchor_nm, mixture_axes, frames,
     return pairs,counts,len(indices)
 
 
-def compare(*, spectrometer, guard, main_risk, guard_risk, same_distribution):
+def compare(*, spectrometer, guard, main_risk, guard_risk, same_distribution,
+            alignment=None, visibility=None):
     """Fit component and band powers, then test all held rows together."""
     risk = _number(main_risk)+_number(guard_risk)
     if min(main_risk,guard_risk)<1e-12 or risk>=1:
@@ -69,25 +87,39 @@ def compare(*, spectrometer, guard, main_risk, guard_risk, same_distribution):
     if rows is None:
         return dict(status="unresolved",guard=monitor)
     bands = monitor["bands"]
-    main = _main(**spectrometer,bands=bands,alpha=main_risk)
+    bounds = calibration = None
+    if (alignment is None)!=(visibility is None):
+        raise ValueError("provide both alignment and visibility")
+    if alignment is not None:
+        low,high = _interval(visibility)
+        if low<0 or high>1:
+            raise ValueError("science visibility outside [0,1]")
+        calibration = _align(**alignment)
+        if "absolute_deg" not in calibration:
+            return dict(status=calibration["status"],alignment=calibration)
+        bounds = _shares(calibration["absolute_deg"],(low,high),F("1e-11"))
+    main = _main(**spectrometer,bands=bands,alpha=main_risk,share_bounds=bounds)
     if main is None:
         return dict(status="unresolved",reason="main count assumptions")
     pairs,counts,n = main
     report = dict(source=spectrometer["source"],kind=spectrometer["kind"],main_risk=main_risk,
                   counts=counts,guard=monitor,bands=bands,offsets_nm=spectrometer["offsets_nm"],
                   mixture_axes=spectrometer["mixture_axes"],photon_anchor_nm=spectrometer["photon_anchor_nm"])
+    if calibration is not None:
+        report.update(alignment=calibration,visibility=visibility)
     size = n+len(bands)-1
     fit,held = _domain(size),[]
     def expand(curves):
         return tuple([row[0]]*n+list(row[1:]) for row in curves)
 
-    for key,split,low,high,limits in rows:
-        lo,hi = expand(low),expand(high)
+    for key,split,minimum,maximum,limits in rows:
+        lo,hi = expand(minimum),expand(maximum)
         cuts,_ = _cuts(lo,hi,F(1),F(1),limits)
         if split=="fit":
             fit.extend(cuts)
         else:
             held.append((key,lo,hi,cuts,"ratio"))
+    guard_cuts = fit+[plane for row in held for plane in row[3]]
     for key,split,lo,hi,g,h,limits in pairs:
         cuts,_ = _cuts(lo,hi,g,h,limits)
         if split=="fit":
@@ -104,9 +136,30 @@ def compare(*, spectrometer, guard, main_risk, guard_risk, same_distribution):
         values = [evaluate(side,p) for p in vertices for side in (lo,hi)]
         predictions.append({"id":key,quantity:_span(values)})
         joint.extend(cuts)
-    witnesses = _masses(joint,size)
+    if calibration is None:
+        witnesses = _masses(joint,size)
+        status = "not_excluded" if witnesses else "holdout_mismatch"
+    elif calibration["status"]!="not_excluded":
+        witnesses,status = [],calibration["status"]
+    else:
+        # Do not use joint angles to narrow predictions. Test one fixed
+        # angle and visibility for every analyzer, including held rows.
+        arc = calibration["joint_relative_deg"][0]
+        anchor = calibration["reference_roll_deg"] or [-90,90]
+        roll = (sum(arc)+sum(anchor))/2
+        contrast = (low+high)/2
+        fixed = _shares([[roll,roll]],(contrast,),F(0))
+        check = _main(**spectrometer,bands=bands,alpha=main_risk,share_bounds=fixed)
+        for _,_,lo,hi,g,h,limits in check[0]:
+            guard_cuts.extend(_cuts(lo,hi,g,h,limits)[0])
+        witnesses = _masses(guard_cuts,size)
+        report.update(trial_roll_deg=roll,trial_visibility=float(contrast))
+        status = "not_excluded"
+        if not witnesses:
+            status = "unresolved" if _masses(joint,size) else "holdout_mismatch"
+            report["reason"] = "no shared analyzer witness at trial calibration"
     powers = [(sum(p[:n]),*p[n:]) for p in vertices]
-    return dict(report,status="not_excluded" if witnesses else "holdout_mismatch",
+    return dict(report,status=status,
                 holdout=predictions,band_fractions=[_span(v) for v in zip(*powers)],
                 joint_weights=list(map(str,witnesses[0])) if witnesses else None,
                 fit_vertices=[list(map(str,v)) for v in vertices])
@@ -114,7 +167,8 @@ def compare(*, spectrometer, guard, main_risk, guard_risk, same_distribution):
 
 def solve(*, spectrometer, guard, alpha, guard_risk, same_distribution, bands_nm,
           design, assessment, observation, common_geometry, band_panels=1,
-          center_nm=None, scale_range=(1,1), subtiles=(1,1), segments=1):
+          center_nm=None, scale_range=(1,1), subtiles=(1,1), segments=1,
+          alignment=None, visibility=None):
     """Use the same incident powers for both count families and one pupil mask."""
     remaining = _number(alpha)-_number(guard_risk)
     if remaining<_number(2e-12) or _number(alpha)>=1:
@@ -123,7 +177,8 @@ def solve(*, spectrometer, guard, alpha, guard_risk, same_distribution, bands_nm
         return dict(status="unresolved",reason="unconfirmed common geometry")
     risk = _span([remaining/2])[0]
     audit = compare(spectrometer=spectrometer,guard=guard,main_risk=risk,
-                    guard_risk=guard_risk,same_distribution=same_distribution)
+                    guard_risk=guard_risk,same_distribution=same_distribution,
+                    alignment=alignment,visibility=visibility)
     report = dict(spectrum=audit,alpha=alpha,bands_nm=bands_nm,band_panels=band_panels)
     if "fit_vertices" not in audit:
         return dict(report,status=audit["status"])
