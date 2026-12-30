@@ -380,3 +380,42 @@ The largest distance or doubled midpoint radius error is 8.53e−14.
 平坦偏差两档各有九个并列最优组合。较小漂移在半径 1 时无一组合
 可同时区分膜厚与漂移。返回最近两套解释的因子和中点，便于独立
 复算。这里的范数半径是给定假设，不是随机置信水平。
+
+## Two bias modes and continuous direction / 双模式连续漂移
+
+Use `drift_direction.compare` with the same arguments as drift_plan
+except that coefficients has two columns and shift is one positive
+Euclidean length. Each initial factor vector lies in [−1,1]². Add
+the drift to the first explanation on held rows only, without clipping.
+The covariance applies to the whole observation vector.
+
+Whiten by the lower Cholesky factor. For different films, minimize
+training distance over the initial difference square [−2,2]² by
+least squares on each face including the interior. Separation in
+the training marginal suffices to separate these films jointly.
+For the same film, project the whitened held change matrix off the
+span of the whitened initial coefficients. Its least singular value
+times shift bounds the distance below for every direction. At a
+minimizing direction solve the bounded difference problem to obtain
+an upper bound. The two initial factors are first_factor and its
+negative. The drift midpoint uses the first film. If the bounds
+straddle twice the noise radius within tolerance, the drift test
+alone is inconclusive. Status overlap requires a pair that fails
+one of the design objectives by more than tolerance.
+
+Run `python examples/probe_direction.py` with NumPy, SciPy and Node.
+The synthetic example above now allows both flat and linear terms.
+At drift length .25 none of the 26 training sets separates both
+objectives, even using all five wavelengths. At .5, choosing 2, 3,
+4 or 5 wavelengths gives 1/10, 9/10, 5/5 and 1/1 respectively.
+The counts persist on reordering held acquisitions to 900, 460,
+720 nm while retaining correlations by acquisition index. The scores
+change. Airy, independent least squares and midpoint checks differ
+by less than 2.6×10⁻¹³. A 4096-direction scan checks the projected
+lower bound. It does not replace the continuous calculation.
+
+初始偏差允许平坦和线性两分量同时变化。漂移方向任意、长度固定。
+先在白化空间去掉初始分量，再以最小奇异值界定所有漂移方向。
+候选方向另算可行因子和中点。长度 .25 时五个训练波长全用仍有
+相交见证，长度 .5 时三个训练波长有九种组合可同时判别。留出
+换序保持按采集次序的相关性。无生产测量或统计检出率结论。
