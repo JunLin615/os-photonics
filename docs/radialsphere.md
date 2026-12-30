@@ -1948,3 +1948,47 @@ positive discrepancy tests used stronger calibration knowledge.
 全部标定、照明、孔径与模型误差。若任一方向排除全族，应先遵循总状态。
 新试验六例均覆盖但误差下界均为零，严格与原模型都未排除。原固定方向
 仍在四例渐变球上得到负条件上界。此前正下界使用了更强的标定信息。
+
+### Allocate phase-cycle exposure / 相位循环曝光分配
+
+```sh
+python -I tests/slit_exposure.py
+python benchmarks/slit_exposure.py
+```
+
+Use `os_photonics.slit_exposure.design(pilot, budget, minimum, maximum)`
+on a **separate** cycle with center blocks, axes and residual phases.
+The family projection now returns `signed_lower` before clipping to zero.
+Quadruple each frame's counts and events per unit together. Twice the
+positive score change times √N estimates its inverse-root coefficient.
+This finite difference includes projection reselection and is only a
+design heuristic. For equal scale costs, `allocate` minimizes Σ cᵢ/√Nᵢ
+by clipping a common multiple of cᵢ^(2/3). Keep masks, pilot center and
+power calibration fixed. Take new counts for inference.
+
+[Registered test](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225460421)
+trained on the installed example. The 18 frames share 88.2e12 units
+with limits 1e11 and 3e13. Family risk .05 spans six synthetic acquisitions
+with 46 allocations each. Columns show signed field bounds and sampled
+count totals across all frames passed to the solver, including dark counts.
+
+| Profile, gradient | Original | Designed | Original counts | Designed counts |
+|---|---:|---:|---:|---:|
+| .102, .001 | −1.0241e−5 | 4.5086e−6 | 1775041078722588 | 1854878851586979 |
+| −.097, .001 | −7.6950e−6 | 4.8537e−6 | 1775044896801481 | 1854872900304192 |
+| −.097, 0 | −2.0247e−5 | −1.9585e−5 | 1775042473102345 | 1854873448408857 |
+
+All six covered both projections, moments, energy and incident ratios.
+Both uniform controls covered force. All four graded fixed upper bounds
+were below −1e−28 N. The new design excluded zero extra discrepancy
+on both graded cases, neither exceeded 1e−4. Equal scale cost allowed
+about 4.5% more sampled counts overall. The +i pair hit its minimum
+because only the force target uses it. A discrepancy design need not
+improve force precision.
+
+仅用独立安装样例逐帧四倍缩放计数与曝光，估算带符号下界对曝光平方根
+倒数的敏感度。按系数的三分之二次幂分配并截断，固定掩模、中心先导及
+强度标定。上表为六次新合成采集，共同风险 .05，含暗场的实际总计数约
+增加 4.5%。六例均覆盖，四例渐变球固定方向均条件判负，两例均匀球力
+均含真值。设计分配使两例渐变球排除零附加误差族，未排除原 1e−4 模型。
+仅力目标使用的 +i 监测降至最小曝光，判号精度可能下降。

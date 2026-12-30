@@ -220,7 +220,7 @@ def bound(*, source, wavelength_nm, radius_nm, radius_error_nm, n, index_radius,
     floor = signal-sum(cost.values())-margin
     if not isfinite(floor):
         raise ArithmeticError("nonfinite projection")
-    return dict(source=source,projection=signal,cost=cost,lower=max(0.,floor),
+    return dict(source=source,projection=signal,cost=cost,signed_lower=floor,lower=max(0.,floor),
                 status="excluded" if floor>error else "unresolved")
 
 

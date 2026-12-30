@@ -5,8 +5,10 @@ from slit_cycle import np,acquire,fields,WEIGHTS
 from os_photonics.slit_counter import solve,cycle
 
 
-def challenge(export,residual=False):
-    rng = np.random.default_rng(741172 if residual else 741159)
+def challenge(export,residual=False,exposure=None):
+    from os_photonics.slit_exposure import frames
+    compare = exposure is not None
+    rng = np.random.default_rng(741176 if compare else 741172 if residual else 741159)
     def frame(y,N):
         counts = [[int(rng.poisson(N*abs(y+s*ref)**2/2+d)) for s,d in ((1,40),(-1,70))]
                   for ref in (2,2j,-2,-2j)]
@@ -18,15 +20,22 @@ def challenge(export,residual=False):
     a,b = (.079,.015,-.108,.044,.022),(-.119,-.021,.096,-.038,-.027)
     if residual:
         a,b = (.113,-.018,.082,-.039,.016),(-.081,.024,-.094,.033,-.015)
+    if compare:
+        a,b = (.102,.026,-.092,.028,.02),(-.097,-.022,.083,-.032,-.017)
     for optics,gradient in ((a,.001),(b,.001),(b,0)):
         m,y,f,energy = fields(optics,gradient,48,beams=beams)
         delta = max(abs(y-fields(optics,gradient,32,beams=beams)[1]))
-        for N in (10**10,10**13):
-            slit = acquire(rng,optics,gradient,10**12,y,energy)["slit"]
+        for N in ((10**13,exposure) if compare else (10**10,10**13)):
+            plan = N if isinstance(N,dict) else None
+            allocation = None if plan is None else [
+                plan[k] for k in [*(f"reading.{i}" for i in range(4)),
+                                   *(f"block.{i}" for i in range(4)),"axis.real","axis.imag"]]
+            slit = acquire(rng,optics,gradient,10**12,y,energy,allocation=allocation)["slit"]
             slit["alpha"] = .00543478260869565
             monitors = {}
             for z,key,_,_ in specs:
-                monitors[key] = dict(forward=frame(anchor,N),reverse=frame(anchor*z*beams[z],N),
+                left,right = (N,N) if plan is None else (plan[key+".forward"],plan[key+".reverse"])
+                monitors[key] = dict(forward=frame(anchor,left),reverse=frame(anchor*z*beams[z],right),
                                      transfer=1e-6,matched=True,ideal_steps=True,stationary=True,
                                      independent_poisson=True,source="synthetic "+key,alpha=.00072463768115942)
             case = dict(monitors=monitors,slit=slit,alpha=.05/6)
@@ -51,7 +60,21 @@ def challenge(export,residual=False):
                 d = audit["projection"]
                 errors.append(float(abs(truth-complex(*d["center"]))/d["radius"]))
                 lower = audit["receiver"]["projection"]["lower"]
-                print(optics[0],gradient,N,"covered",max(errors)<=1 and lo<=energy<=hi,
+                if compare:
+                    scales = frames(case)
+                    if plan is not None:
+                        assert {k:r["events_per_unit"] for k,r in scales.items()}==plan
+                    assert abs(sum(r["events_per_unit"] for r in scales.values())-88.2e12)<1
+                    total = sum(sum(pair) for r in scales.values() for pair in r["counts"])
+                    extra = [*slit["pilot"],slit["center"]["pilot"]]
+                    full = total+sum(sum(pair) for r in extra for pair in r["counts"])
+                    bounds = result["receiver"].get("conditional_N")
+                    good = bounds and (bounds[1]<-1e-28 if gradient else bounds[0]<=f<=bounds[1])
+                    print("design" if plan else "original",total,
+                          full+slit["power"]["count"]+slit["power"]["dark"],
+                          "signed",audit["receiver"]["projection"]["signed_lower"],
+                          "quadrature",delta,"force",bool(good),"status",report["status"])
+                print(optics[0],gradient,"" if plan else N,"covered",max(errors)<=1 and lo<=energy<=hi,
                       "lower",lower,"strict",lower>0,"original",lower>1e-4,
                       "fixed",result["receiver"].get("conditional_N"))
                 continue

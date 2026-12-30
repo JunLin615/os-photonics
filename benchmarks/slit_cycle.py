@@ -28,7 +28,9 @@ def fields(optics,gradient,n,commands=COMMANDS,beams=None):
     return m,np.array(values),f,float(weight@abs(y)**2)
 
 
-def acquire(rng,optics,gradient,N,values,energy):
+def acquire(rng,optics,gradient,N,values,energy,*,allocation=None):
+    if allocation is None:
+        allocation = [N]*4+[10**12]*4+[10**11]*2
     ideal = [2,2j,-2,-2j]
     steps = 2*np.exp(1j*np.deg2rad([-.32,90.64,179.27,271.12]))
     def frame(y,scale=10**12,phases=steps):
@@ -45,12 +47,12 @@ def acquire(rng,optics,gradient,N,values,energy):
     gains = [.993*np.exp(.013j),1.009*np.exp(-.011j),.997*np.exp(.007j),1.006*np.exp(-.009j)]
     pilot = [frame(y) for y in segment(optics,256,16)]
     center = .81*np.exp(-.09j)
-    centers = dict(pilot=frame(center),stable=True,blocks={str(i):frame(center*g) for i,g in enumerate(gains)})
+    centers = dict(pilot=frame(center),stable=True,blocks={str(i):frame(center*g,allocation[4+i]) for i,g in enumerate(gains)})
     for i,((z,t),w,g,v) in enumerate(zip(COMMANDS,WEIGHTS,gains,values)):
         y = v*g*(1+1.6e-6*np.exp((-1)**i*.7j))
         study["readings"].append(dict(counter=_json(z),angle_deg=t,group=str(i),channel="S1",
-                                      weight=_json(w),frame=frame(y,N)))
-    axes = dict(real=frame(1,10**11),imag=frame(1j,10**11),stable=True)
+                                      weight=_json(w),frame=frame(y,allocation[i])))
+    axes = dict(real=frame(1,allocation[8]),imag=frame(1j,allocation[9]),stable=True)
     power = dict(count=int(rng.poisson(1e12*(1+8e-6)*energy+80)),dark=int(rng.poisson(800)),
                  duration_ratio=10,scale=[1e12*(1-1e-5),1e12*(1+1e-5)],matched=True,
                  unsaturated=True,poisson=True,stable_dark=True)
