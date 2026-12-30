@@ -220,3 +220,25 @@ Treat near tangencies and weak sensitivity with caution.
 101 至 104 nW 内。示例以两个互不相干的复驱动重放每个端点。只在给定的
 20 nm 离散模型和已知输入功率下成立，未计网格与材料误差。各输出极值可能
 对应不同相关系数。
+
+### Joint channel readings / 联合读数
+
+Optional request.readouts defines new names with signed weights on the
+original channels in [−1,1], e.g. `{"difference":{"glass_2":1,"glass_3":-1}}`.
+Combine responses **before** taking extrema. A hard range_W on a difference
+can include negative values. A summed reading needs its own calibrated
+error on the sum, including background removal, gains and common drift.
+Individual error bars do not imply an equally small error on the sum.
+
+The installed example reuses the very same two synthetic dark readings
+on the 20 nm model that generated them and on a 10 nm discretization.
+All individual radiated-channel intervals overlap, while their joint
+sum separates the two predictions by over 0.8 nW. Full collection with
+an assumed ±0.2 nW error on 1 mW could distinguish these discrete models
+in this example by energy balance. This is a demanding hypothetical
+calibration. No such hardware precision or completeness is established.
+
+固定合成参考读数，TM 中心吸收区保持 20 nm 宽。20 nm 网格预言约
+101.692–103.157 nW，10 nm 网格约 104.013–105.489 nW。两者都满足
+110 nW，若要求 104 nW 则判断相反。各自拟合时允许不同的相干系数。
+该例不能说明粗网格更准确，读数本来就来自粗网格。两次求解均未给出连续极限误差。

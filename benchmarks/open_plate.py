@@ -279,6 +279,26 @@ for channel in (None,"glass_2","glass_3"):
 assert ranges[0][1] > ranges[1][1] > 110e-9 > ranges[2][1]
 assert ranges[2][0] > 101e-9 and ranges[2][1] < 104e-9
 print("Two-mode bounds",ranges)
+request["readouts"] = dict(radiated={k:1 for k in observed if k!="absorbed"},
+                           difference={"glass_2":1,"glass_3":-1})
+coarse = constrain(operator,request)["channels"]
+fine = constrain(refined,request)["channels"]
+for channel in request["readouts"]["radiated"]:
+    a,b = coarse[channel]["range_W"]
+    x,y = fine[channel]["range_W"]
+    assert max(a,x) <= min(b,y)
+assert coarse["absorbed"]["range_W"][1] < 104e-9 < fine["absorbed"]["range_W"][0]
+assert fine["absorbed"]["range_W"][1] < 110e-9
+assert coarse["radiated"]["range_W"][0] - fine["radiated"]["range_W"][1] > .8e-9
+assert coarse["difference"]["range_W"][1] < 0
+print("Shared dark readings",coarse["absorbed"],fine["absorbed"])
+# One prospective full-collection reading on the coarse synthetic input.
+# Its stated error applies to the sum, not to each detector separately.
+extra = deepcopy(request)
+z = sum(observed[k] for k in request["readouts"]["radiated"])
+extra["readings"].append(dict(channel="radiated",saturated=False,range_W=[z-2e-10,z+2e-10]))
+assert constrain(operator,extra)["status"]=="bounded"
+assert constrain(refined,extra)["status"]!="bounded"
 request["readings"][0]["saturated"] = True
 assert constrain(operator,request)["status"] == "unresolved"
 operator["matrices"]["upper"][0][0][0] = -1
