@@ -37,3 +37,19 @@ for theta in (.004, .012, .032):
 for bad in (dict(time_s=0), dict(capacity_J_m3K=-1), dict(order=0)):
     with np.testing.assert_raises(ValueError):
         response(**{**args, "time_s": t, **bad})
+
+# The single retained (0,0,0) mode has exponential decay.
+one = response(**dict(args, order=1), time_s=t, clock_radius=.05)
+u = theta*(np.pi/2)**2
+np.testing.assert_allclose(one["clock_slope_K_W"], -u*one["response_K_W"], rtol=1e-13)
+np.testing.assert_allclose(one["clock_quadratic_K_W"],
+                           u*u*np.exp(.05*u)*one["response_K_W"]/2, rtol=1e-13)
+for drift in (-.05, -.01, .03, .05):
+    expected = np.array([images(theta*(1+drift), .3, .55, *r[2])/length for r in receivers/length])
+    full = response(**args, time_s=t, clock_radius=.05)
+    model = full["response_K_W"]+drift*full["clock_slope_K_W"]
+    bound = drift**2*full["clock_quadratic_K_W"]+full["clock_tail_K_W"]
+    assert np.all(abs(model[:, 0]-expected) <= bound[:, 0])
+for bad_radius in (-1., 1., np.nan):
+    with np.testing.assert_raises(ValueError):
+        response(**args, time_s=t, clock_radius=bad_radius)
