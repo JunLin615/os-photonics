@@ -2711,3 +2711,29 @@ ppm for the ±2 ppm case. The original coarse comparison is unchanged.
 两泊松均值倾斜到几何平均数后，以余弦二次界包围积分并计入尾项，
 三组独立有限和均被包含。.001 风险临界约 7.725581 ppm，.005
 约 6.439573 ppm。校准误差 ±2 ppm 时两者各加 2 ppm。粗界保留。
+
+### Raw count ordering / 原始计数排序
+
+For exact integer physical doses, high first and equal across signal
+and pilot, use `line_gate_dose.sorted_replay(basis=basis, frame=frame,
+dark=5, label_alpha=.001, independent_arms=True, whole_records=True,
+independent_schedule=True)`. Keep the calibrated exposures in physical
+order. Supply both count matrices in raw record order. Use only known
+equal dark means and independent Poisson arms. If the guaranteed order
+error is too large, or totals tie, retain both orders. Otherwise assign
+the larger total to the higher exposure. Reserve the remaining risk for
+the force comparison. Tag selection depends on external calibration.
+
+Run `python -I benchmarks/line_dose_sort.py <segments.jsonl`.
+[The synthetic replay](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8235936989)
+covered all forces at 6,8,32 ppm, deciding 316,462,462 per 1280.
+At 8 ppm it dropped the true order twice, both copies of one of 640
+draws. Neither produced an incorrect force decision. Known order
+decided 462 each. Trusting raw order gave 64,64,52 wrong decisions.
+The two copies are dependent and this finite run does not validate
+the theoretical error probability.
+
+独立标定且物理曝光量精确时，按风险决定是否采用总数排序。
+整条记录的信号与导频必须共同移动。三档各 1280 组全覆盖，
+严格判定 316、462、462。8 ppm 错排两次，来自同一原始计数的
+两个副本，此处力符号未误判。直接相信存档顺序误判 64、64、52。

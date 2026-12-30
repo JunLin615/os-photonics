@@ -61,17 +61,67 @@ def analyze(*, basis, frame, label_alpha, independent_schedule, bits=224):
                      for p, i, j in zip(phases, a, b)]
             result = replay(basis=basis, bits=bits, **dict(frame, phases=gates, alpha=remaining))
             report["candidates"].append(dict(signal=list(a), pilot=list(b), result=result))
-        results = [r["result"] for r in report["candidates"]]
-        if all(r["status"] == "incompatible" for r in results):
-            return dict(report, status="incompatible")
-        if any("force_N" not in r for r in results):
-            return dict(report, status="unresolved")
-        hull = []
-        for row in zip(*(r["force_N"] for r in results)):
-            v = arb(row[0])
-            for x in row[1:]:
-                v = v.union(arb(x))
-            hull.append(v)
-        text, signs = render_force(hull, _real(frame["floor_N"]))
-        status = "unresolved" if 0 in signs else "same" if signs[0] == signs[1] else "opposite"
-        return dict(report, status=status, force_N=text, signs=signs)
+        return _combine(report, frame["floor_N"])
+
+
+def _combine(report, floor_N):
+    results = [r["result"] for r in report["candidates"]]
+    if all(r["status"] == "incompatible" for r in results):
+        return dict(report, status="incompatible")
+    if any("force_N" not in r for r in results):
+        return dict(report, status="unresolved")
+    hull = []
+    for row in zip(*(r["force_N"] for r in results)):
+        v = arb(row[0])
+        for x in row[1:]:
+            v = v.union(arb(x))
+        hull.append(v)
+    text, signs = render_force(hull, _real(floor_N))
+    status = "unresolved" if 0 in signs else "same" if signs[0] == signs[1] else "opposite"
+    return dict(report, status=status, force_N=text, signs=signs)
+
+
+def sorted_replay(*, basis, frame, dark, label_alpha, independent_arms, whole_records,
+                  independent_schedule, bits=224):
+    """Use a calibrated high-then-low exposure schedule and whole-record swaps.
+
+    Inputs retain photons and pilot_photons in physical order. Both count
+    matrices within a record must move together. All arms have the same
+    known dark mean and independent Poisson noise.
+    """
+    from .line_label_risk import order_risk
+
+    phases = frame["phases"]
+    flags = ("synchronous", "unit", "matched_phase", "balanced", "poisson", "unsaturated", "equal_dark")
+    if (len(phases) != 2 or type(bits) is not int or not 96 <= bits <= 512
+            or any(x is not True for x in (independent_arms, whole_records, independent_schedule))
+            or any("backgrounds" in p or any(p.get(f) is not True for f in flags) for p in phases)
+            or type(label_alpha) is not float or type(frame["alpha"]) is not float
+            or not 0 < label_alpha < frame["alpha"] < 1):
+        raise ValueError("require a full independent dose and noise calibration")
+    doses = [p["photons"] for p in phases]
+    if (any(type(v) is not int for p in phases for v in (p["photons"], p["pilot_photons"]))
+            or any(p["photons"] != p["pilot_photons"] for p in phases)
+            or not doses[0] >= doses[1] > 0 or sum(doses) % 2):
+        raise ValueError("require equal signal and pilot levels with integer mean and high dose first")
+    totals = []
+    for p in phases:
+        if any(len(p[f]) != len(basis[0]) for f in ("counts", "pilot_counts")):
+            raise ValueError("require aligned wavelengths")
+        totals.append(sum(sum(row) for f in ("counts", "pilot_counts") for row in p[f]))
+    remaining = nextafter(float(F(str(frame["alpha"]))-F(str(label_alpha))), 0.)
+    with ctx.workprec(bits):
+        contrast = F(doses[0]-doses[1], sum(doses))
+        _, upper = order_risk(photons=sum(doses)//2, arms=8*len(basis[0]), dark=dark, tag_ppm=10**6*contrast)
+        options = [(0, 1), (1, 0)]
+        if upper < arb(str(label_alpha)) and totals[0] != totals[1]:
+            options = [options[int(totals[1] > totals[0])]]
+        report = dict(source=frame["source"], kind=frame["kind"], alpha=frame["alpha"],
+                      label_alpha=label_alpha, force_alpha=remaining, totals=totals, candidates=[],
+                      order_error_bound=upper.str(more=True))
+        for order in options:
+            gates = [dict(p, counts=phases[i]["counts"], pilot_counts=phases[i]["pilot_counts"])
+                     for p, i in zip(phases, order)]
+            result = replay(basis=basis, bits=bits, **dict(frame, phases=gates, alpha=remaining))
+            report["candidates"].append(dict(order=list(order), result=result))
+        return _combine(report, frame["floor_N"])
