@@ -1046,7 +1046,20 @@ def spectrum_controls():
     for r in tied.values():
         assert abs(integrate(r,triangle_area)-.01)<1e-12
         assert abs(r["target_T"]-.01)<1e-12
-    print("Response witnesses",result)
+    paired = json.loads('{"task":"slitbound","source":"synthetic slit","kind":"synthetic","instrument":"ideal","specimen":"plate","angle_deg":45,"polarization":"s","target":{"source":"left","rows":[[500,1],[501,1]]},"readings":[{"id":"r0","T":0.5,"abs_error_T":0,"response":{"source":"tri","rows":[[500,1],[502,0]]}},{"id":"r1","T":0.5,"abs_error_T":0,"response":{"source":"tri","rows":[[500,0],[502,1]]}}],"witness":true}')
+    joint = run_case(paired)["result"]
+    assert joint["spectra"]["status"]=="replayed"
+    for i,key in enumerate(("low","high")):
+        r = joint["spectra"][key]
+        spans = [(a-500,b-500) for a,b in r["intervals_nm"]]
+        area = sum(b-a for a,b in spans)
+        first = sum((b*b-a*a)/4 for a,b in spans)
+        assert abs(first-.5)<1e-10 and abs(area-first-.5)<1e-10
+        left = sum(max(0,min(1,b)-a) for a,b in spans)
+        assert abs(left-r["target_T"])<1e-11
+        exact = 2**-.5 if i else 1-2**-.5
+        assert abs(joint["mean_T"][i]-exact)<1e-8 and abs(left-exact)<3e-6
+    print("Response witnesses",result,joint["spectra"])
 
 spectrum_controls()
 response = slit["readings"][0]["response"]
