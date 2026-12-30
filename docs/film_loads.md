@@ -68,3 +68,78 @@ heating nor resultant force identifies the moment.
 力矩。假设全部吸收就地转热，膜厚与横向偏移相对力臂可忽略。
 不解析分层受力、内禀光学力矩或光斑衍射。上例为合成对照，各节点
 热源与合力均相同，改变相干度却能使绕 y 轴的力矩过零反号。
+
+## Heat-conditioned moment / 给定热载荷范围的力矩
+
+```python
+from os_photonics import session
+from os_photonics.film_window import film_window
+spot = {k:v for k,v in patch.items() if k != "gamma"}  # patch above
+with session() as run:
+    report = film_window(source="synthetic heat window", patches=[spot],
+                         axis=[0,1,0], origin_m=[0,0,0], degree=[.75,1],
+                         phase_deg=[-150,150], heat_W=[.48,.52], run=run)
+if report["status"] == "computed":
+    for key in ("minimum","maximum","nearest_zero"):
+        sample = report[key]
+        print(key, sample["moment_Nm"], sample["heat_W"], sample["heat_violation_W"])
+```
+
+Keep each incoming power fixed. Omit gamma from the patches. Their
+common coherence has modulus in degree and argument in phase_deg.
+Specify ordered bounds, initial angle within ±360° and span at most
+360°. Use [320,400] for a sector crossing 360°. A patch can add its own
+known phase_offset_deg within ±360° (default 0). Patches share this
+control without interfering spatially. Pass an optional interval
+heat_W for the sum of layer losses across all patches. Its limits
+are model inputs. A measured reading would require a separate account
+of calibration, simultaneous exposure and conversion to heat.
+
+Both total heat and the signed component of Σ(point−origin)×force
+along the supplied bench unit axis are affine functions a+b x+c y of
+the shared coherence x+i y. Evaluate zero and ±1, ±i to recover each
+[a,b,c] form. A heat interval clips the annular sector between two
+lines. Enumerate arc and ray endpoints, stationary points on circular
+arcs, and intersections of heat limits with the arcs and rays. The
+objective is linear along each straight segment. For the smallest
+absolute moment also intersect its zero line with every boundary.
+This matters because the remaining region can be disconnected.
+
+Unconditioned heat limits cover the requested sector. A disjoint
+interval gives incompatible, with unresolved near numerical ambiguity.
+For computed extrema inspect the directly replayed loads, heat and
+moment residuals against the forms and any heat_violation_W outside
+the original band. A boundary intersection uses the requested heat
+as its target. The numerical consistency check uses 64 machine
+epsilons times incident watts, scaled by twice the largest arm over
+c for torque. This is a floating point diagnostic. It does not bound
+solver or calibration errors, especially at tangencies, nearly
+parallel constraints or vanishing modulation. No engineering pass
+criterion is applied.
+
+In this synthetic example the signed extrema are ±2.735906 pN m.
+The closest magnitude is 1.898149 pN m at degree 0.75. The replay
+exceeds 0.52 W by about 1.1×10⁻¹⁶ W on one platform. Lowering the
+degree floor to zero admits zero torque. Run
+`python tests/film_window.py` for the independent single-slab control
+and `python examples/film_loads.py` for nodal replay with the same
+pinned Physics checkout. Two symmetric spots with equal phases have
+zero net moment even when both individually allow nonzero moments.
+
+每个光斑两侧功率固定，删去 gamma，改用公共相干度模长区间 degree
+和展开的相位角区间 phase_deg。起始角在 ±360° 内，跨度不超过一周。
+每个光斑可附加已知相位偏移 phase_offset_deg，默认零。各光斑局部
+相干度由同一控制量决定，光斑之间仍无空间干涉。heat_W 可选，
+限制所有膜层的总耗散功率。若采用实测读数，需另计同步、校准和
+热转换误差。
+
+指定单位轴和力矩参考点。热功率和轴向力矩均为公共相干度实虚部的
+仿射函数。用热功率上下限截取环扇形，检查圆弧驻点、端点和边界
+交点。另求零力矩直线与各边界的交点，以免漏掉可达域内的零。
+环扇形截取后可能分成两块。示例中力矩正负均可达，最小绝对值仍有
+1.898149 pN m。只有放宽相干度下限后，本例才允许零力矩。
+
+不相交返回 incompatible，数值难以分辨时可能返回 unresolved。
+computed 给出各极值直接重算的成对点热源和点力。查看重算残差和
+超出原热功率窗口的 heat_violation_W。最近零的边界解曾超出上限
+约 1.1×10⁻¹⁶ W。浮点一致性检查不构成物理误差界或工程合格判定。
