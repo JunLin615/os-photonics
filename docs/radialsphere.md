@@ -1243,3 +1243,59 @@ does not change the earlier pilot-only width failures.
 传递斜率和相位的完整范围，投影内保留共用相位误差，另计交叉项与
 二阶余项。中心绝对增益和相位需要独立标定，缺失时方向未决。两种角
 响应、两档标定计数均覆盖真值并判负，先前单独标定宽度超限结论保留。
+
+### Coherent masks with nonlinear phase / 非线性相位的相干掩模标定
+
+```sh
+OPENBLAS_NUM_THREADS=1 python benchmarks/slit_moments.py
+python benchmarks/slit_moments.py --export | python -I -m os_photonics.slit_moments
+python -I tests/slit_moments.py
+```
+
+Use `slit_moments.solve` with three `pilot` frames in order of real **field**
+masks 1, x and x² on the normalized slit −1 ≤ x ≤ 1. A negative field
+weight requires a π phase flip. The coherent uniform pilot gives
+Mₖ = ∫ xᵏ W(x) dx/2 where W includes the unknown common complex gain,
+with ∫ |W| dx/2 ≤ `modulus_cap` supplied by independent calibration.
+Set `matched` only with the same angular response, field units, stable
+four-step reference, and center transfer to every receiver channel up to
+one common complex multiplier 1+d, |d| ≤ `drift` < 1. Additional group
+gain and pointing errors remain in `receiver.study`. The receiver uses
+the slit_counts input without its alpha, calibration or shape parameters.
+Its margin and residual limits apply **after** normalization by M₀ and
+removal of 1+d. Illumination errors apply to the counter beam separately.
+
+Split alpha equally over eight quadratures, using independent stationary
+Poisson counts with exact scales and phase steps. Divide all three complex
+estimates (two higher moments and the preselected receiver projection)
+by the same throughput estimate. For numerator and throughput disks
+(y,e), (z,r), bound the ratio error by
+[e + |y/z| (r + D (|z|+r))] / [(|z|−r)(1−D)] with D zero for the pilots
+and `drift` for the receiver. A denominator disk touching zero leaves the
+result unresolved. Only the projected receiver quantity has this coverage.
+
+The conditional uniform-sphere comparison subtracts the predicted change
+from the uniform slit at nominal model parameters. For cos(t+h x), that
+change to second order is −h sin(t) M₁/M₀ − h² cos(t) (M₂/M₀−1/3)/2.
+Bound the difference of the two cubic remainders by
+|h|³ (V+1/4)/6 with V = modulus_cap/(|z|−r), using the integral of |x|³
+for the uniform measure. Charge moment uncertainty, shifted center,
+multipole and beam variation, complex gain, and omitted modes in
+`shape_error`. This floating-point outer test does not prove feasibility.
+
+[Registered synthetic trials](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224274695)
+used quadratic and cubic phase, a nonzero ramp and a shared perturbed
+counter beam. Refining 32 to 48 nodes together with orders 12 to 14
+changed amplitudes by < 2.2e−15 and forces by < 4.1e−34 N. All six
+projection and moment sets were covered. At center drift radii 2e−6
+and 2e−4 the two graded cases each had negative conditional upper limits
+(−5.73 to −4.85 ×10⁻²⁴ N across four trials). Both homogeneous controls
+contained +3.495e−23 N and remained sign unresolved.
+
+三次均匀相干照明分别用 1、x、x² 电场掩模，负值需翻相 π。
+共用复增益并提供独立模积分上限 modulus_cap。所有接收通道相对标定
+只允许一个共用复漂移，半径为 drift，组内增益与指向误差另计。反向光
+变化属照明端。按零阶复通量归一后使用原误差预算，仅固定投影有联合
+计数覆盖。参考不匹配或通量盘含零时未决。用一、二阶复矩修正均匀
+狭缝比较，另计三阶余项及参数变化。六组合成试验覆盖，四组渐变球
+条件上界为负，两组均匀球包含真值但未判号。未证明候选存在，无实测。
