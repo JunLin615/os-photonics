@@ -686,3 +686,67 @@ differences remain unchanged.
 七档三通道同时满足预算的频点数依次为 0、0、4、6、6、6、6（每档六例）。
 预算为光程模下界的 1% 加 1e−22 米。上界过大时精度未决，保留原两档
 差分记录。
+
+### Aligned modal subspaces / 振型子空间对齐
+
+Set `mode_band=(lo,hi)` and pass `band_drive` with real `power_W` and
+`force_z_N` nodal amplitudes in observe order plus `landmarks`, one real
+axial shape per selected rank in **full node order**. Keep the ordered
+physical landmarks and their scaling fixed across meshes. Only movable
+entries participate. With consistent mechanical mass M, symmetrically
+whiten the landmark matrix X by multiplying by (XᵀMX)⁻¹ᐟ². The orthogonal
+polar factor of its mass overlap with the eigenbasis aligns that basis
+even when eigenvectors rotate in a degenerate group. The singular values
+are the principal cosines. Reject poorly scaled landmark Gram matrices
+(minimum eigenvalue ≤1e−12 times maximum) and minimum cosine ≤1e−10.
+Choose a more discriminating physical overlap requirement for each study.
+
+Each row's `band.drive` contains `principal_cosines`, real probe vector
+`readout_per_sqrt_kg`, dynamic matrix `matrix_per_s2` and two-column
+`load_N_per_sqrt_kg` (thermal, pressure). Matrix and load are
+[real array, imaginary array]. Solve the matrix against both columns,
+then left multiply by the probe to recover the band's two complex paths.
+The extra thermal solve maps nodal power to volume temperature.
+
+`os_photonics.guided_subspace.refine_subspace(fine=F, coarse_xy=X,
+coarse_z=Z, coarse_both=B)` takes four pairs of (drive dictionary,
+two complete complex paths in metres). Use the same spacing ratios as
+`refine_axes`. It returns `direct`, `background` and `projected` path
+pairs. Subtract the band before extrapolating the remaining background.
+Separately extrapolate the aligned matrix, load and probe. Solve and
+add back the extrapolated background. Check near-singular systems and
+mesh sensitivity independently.
+
+[Plan](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224678457)
+and [frozen prediction](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224715754).
+In the point-transfer environment run
+
+```sh
+python -I tests/guided_subspace.py
+python examples/guided_group.py | python examples/guided_group_check.py
+```
+
+For rectangular B−A, use 6/12 lateral and 8/16 depth divisions, seven
+modes and cosine landmarks with lateral indices (0,0), (1,0), (0,1),
+(1,1), (2,0), (0,2) at the first axial harmonic and (0,0) at the next.
+Minimum principal cosine exceeds 0.9992 (gate 0.85). Band reconstruction
+agrees to 1e−20 m. Compare heat, force and sum at 0.92, 1.65, 1.75, 2.18,
+2.28, 2.95, 3.05 times F0 to order 256. Add the analytic tail estimate
+to the error and subtract it from the reference magnitude (floor zero)
+for a 5% plus 1e−22 m budget. Raw, direct and aligned methods achieve
+0/7, 3/7, 6/7 simultaneous passes. Heat at 1.75 F0 still misses with
+complex residual (4.47+0.969i)×10⁻¹⁴ m. Synthetic holdout only.
+
+指定振型组后，另传 `band_drive`。功率和轴向力为按 observe 排列的实振幅。
+每阶一个参照振型，按全节点排列。各网格的参照函数、顺序和尺度保持一致。
+取可动节点上的质量内积，对参照矩阵对称白化，用重叠矩阵的正交极因子
+对齐振型。输出主角余弦、实探针向量、动力矩阵及热和力两列载荷。
+矩阵与载荷分实部、虚部数组。解两列再左乘探针向量，得到组内两项光程。
+需自行设置有物理区分力的主角余弦门槛。
+
+按上方命令复算。四档输入均为 drive 字典及完整热、力复光程对。分别外推
+组外背景、对齐后的矩阵、载荷与探针，解出响应并加回背景。矩形差分探针
+采用七维子空间，最小主角余弦超过 0.9992。以 256 阶为参考，误差加尾界，
+参考模减尾界并以零为下限，预算为 5% 加 1e−22 米。七个新留出频点三通道
+同时达到预算的次数为原始 0、直接外推 3、对齐外推 6。1.75 倍基频的热
+响应仍未通过。只覆盖合成算例。
