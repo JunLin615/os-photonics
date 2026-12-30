@@ -3370,3 +3370,45 @@ A 使用层均折射率和均匀沉积，B 保留层均折射率，按驻波耗�
 −6.085 与 +13.555 µK 抵消约 62%，仅 A 达到 10 µK。吸收误差
 +108.9 与 +136.5 nW 同向叠加，两法都超过 100 nW。对照零调制
 周期热核时共用光学矩，未验证动态稳定性。600 mW 未决项保留。
+
+### Rear shooting and temperature range / 反向射击与材料温区
+
+Run `python -I examples/guided_shoot.py` and `python -I tests/guided_shoot.py`
+with NumPy and SciPy. `guided_shoot.shoot` uses the steady pump,
+thermal, bath and incident power above. Supply a fixed number of RK4
+`steps` and a `residual_limit` on both incident-power normalization
+and front heat flux, in fractions of incident power. The returned
+reflection refers to the front vacuum interface.
+
+For a real transmitted amplitude u and trial absorbed fraction a,
+start at x = 1 with E = u, E′ = i b n_sub u. Integrate E″ = −b²N² E
+toward vacuum. Recover conducted power from the optical flux difference
+P [a + n_sub u² − Im(E* E′)/b], with E* denoting the complex conjugate.
+The rear rise equals aP times the contact and support resistance.
+Solve for u and a using unit incident power fraction and zero front
+conducted flux. Trial index evaluations clip temperature, and a final
+trajectory with any RK stage or endpoint outside the material interval
+returns no physical values. This only checks sampled stages.
+
+[Initial comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8229587906).
+At 40 and 200 mW both the original meshes and 128/256 shooting steps
+agree to 1 µK and 1 nW. At 600, 620 and 640 mW both methods separately
+miss 1 nW, even though their finer solutions agree. At 600 mW the
+differences are 1.646, 1.317 and 0.086 nW respectively. The complex
+reflection differences in shooting and cross-checks stay below 1e−8.
+
+[Additional comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8229606109).
+Adding 512 steps and a collocation run starting at 65 nodes, tolerance
+1e−10 and 4097 maximum nodes, each method agrees with its preceding
+fine run and the two agree with each other on those five powers.
+At 660, 680 and 800 mW all grids return unresolved_range. These
+observations do not establish a limiting power, error enclosure,
+unique branch or dynamic stability. Both methods share the same
+constitutive assumptions and input validation.
+
+从背面以实透射振幅和吸收份额为未知量，反向积分标量波动方程，
+由光学通量差计算热流。真空面检验入射归一和绝热条件，最终各步
+与中间阶段温度越界不输出物理量。600、620、640 mW 原两档配点与
+128/256 步各自功率差均超 1 nW，细档彼此却过。追加配点与 512 步
+后，40、200、600、620、640 mW 的新两档及交叉检查均过。660、
+680、800 mW 均超域未决。不能据此推算功率上限或外推至调制越温项。
