@@ -1837,6 +1837,36 @@ def reciprocity_controls():
     c = s["coupled"]
     assert c["status"]=="bounded_dipoles" and .055<c["contraction"]<.056
     assert c["maximum_W"][0]<peak["power_W"]<c["maximum_W"][1]
+    def exposure(window,law="linear"):
+        return request(10,exposure=dict(times_s=[0,1],window_s=window,
+            clock="common",source="synthetic stage",interpolation=law))
+    cases = [exposure(w) for w in ([0,1],[.25,.625],[-.1,.5])]+[exposure([0,1],"unknown")]
+    cli = subprocess.check_output([sys.executable,"-m","os_photonics"],
+                                  input=json.dumps(cases),text=True)
+    full,part,outside,unknown = [v["result"]["receiver"]["scan"]["exposure"] for v in json.loads(cli)]
+    assert outside["status"]=="incomplete_coverage" and unknown["status"]=="unknown_motion"
+    assert 46e-12<full["mean_W"]<47e-12 and full["coherent_W"]<10e-12
+    # Project the full backward field at each time, then integrate power.
+    rays = []
+    for point in check["angular"]:
+        x,y,w = point["direction"]
+        if w>=0:
+            continue
+        phi = math.atan2(-y,-x)
+        phase = -phi+2*math.pi*(-11*x+50*y-80*w)/532
+        p = [-w*math.cos(phi),-w*math.sin(phi),-math.hypot(x,y)]
+        dot = sum(v*complex(*u) for v,u in zip(p,point["outgoing"]))
+        rays.append((point["weight_sr"]*cmath.exp(1j*phase)*dot/math.sqrt(2*math.pi),
+                     2*math.pi*300*x/532))
+    for gate in (full,part):
+        start,end = gate["window_s"]
+        energy = 0
+        for i in range(129):
+            t = 2*(start+(end-start)*i/128)-1
+            amp = sum(v*cmath.exp(1j*t*f) for v,f in rays)
+            energy += (1 if i in (0,128) else (4 if i%2 else 2))*abs(amp)**2
+        assert abs(energy*(end-start)*.001/384-gate["energy_J"])<1e-18
+    print("Moving receiver exposure",full,part)
     print("Receive scan",fine)
     print("Reciprocal focused modes",z,ab["receiver"]["power_W"])
 
