@@ -146,10 +146,15 @@ def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,re
             # c_true = D (g*y + g*noise - tail - Delta B c_true) + (I-D B)c_true.
             # The infinity norm of Delta B is at most n times the L1 kernel error.
             omitted *= calibration["mass_bound"]
-            central = max(abs(sum(w*v for w,v in zip(row,y))) for row in D)
+            nominal = [abs(sum(w*v for w,v in zip(row,y))) for row in D]
+            central = max(nominal)
             noise = growth*max(d["radius"] for d in data)+omitted
             cap = (growth*central+calibration["inverse_norm"]*noise)/(1-calibration["contraction"])
-            omitted += len(angles)*calibration["radius"]*cap
+            if calibration["radius"] is None:
+                error = calibration["inverse_norm"]*noise+calibration["contraction"]*cap
+                omitted += fsum(r*min(cap,growth*v+error) for r,v in zip(calibration["mode_errors"],nominal))
+            else:
+                omitted += len(angles)*calibration["radius"]*cap
             remainder = calibration["inverse_defect"]*cap
         e = [growth*d["radius"]+omitted for d in data]
         parity = [(1 if channel=="S1" else -1)*(-1)**m for m in modes]

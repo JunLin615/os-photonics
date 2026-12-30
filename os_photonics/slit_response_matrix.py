@@ -1,17 +1,76 @@
 """Piecewise constant complex field response over each finite angular slit."""
-from math import cos, sin, radians, isfinite
+from math import cos, sin, radians, isfinite, sqrt, fsum
 from .complex_gain import _pair, _real
 
 
-def inverse(angles,half_deg,*,edges,weights,radius):
+def _energy(edges,weights,errors,upper):
+    """Upper bound on energy orthogonal to piecewise constants, dx/2."""
+    if (len(errors)!=len(edges)-1 or len(weights)!=len(errors) or _real(upper)<0
+            or any(_real(e)<0 for e in errors) or edges[0]!=-1 or edges[-1]!=1
+            or any(_real(a)>=_real(b) for a,b in zip(edges,edges[1:]))):
+        raise ValueError("expected increasing bins, nonnegative disks and energy")
+    projected = fsum(2*max(0.,abs(complex(*_pair(w)))-e)**2/(b-a)
+                     for a,b,w,e in zip(edges,edges[1:],weights,errors))
+    return upper-projected
+
+
+def calibrate(*,source,angles,edges,pilots,power,alpha,ideal_steps,stationary,independent_poisson,
+              matched,pilot_margin=0.):
+    """Measure one common complex slit response and its unresolved energy."""
+    from .slit_reference import _disk
+    from .slit_energy import monitor
+    if (not 1<=len(pilots)<=256 or len(edges)!=len(pilots)+1 or _real(pilot_margin)<0
+            or not 2e-12*(1+len(pilots))<=_real(alpha)<1 or not 2<=len(angles)<=65):
+        raise ValueError("invalid angular or pilot count, margin or risk")
+    if not all(v is True for v in (ideal_steps,stationary,independent_poisson,matched)):
+        return dict(status="unresolved",reason="require matched ideal independent calibration frames")
+    risk = alpha/(2*(1+len(pilots)))
+    energy = monitor(**power,risk=risk)
+    if energy["status"]!="bounded":
+        return energy
+    disks = [_disk(frame,risk,source) for frame in pilots]
+    weights = [[w.real,w.imag] for w,e in disks]
+    errors = [e+pilot_margin for w,e in disks]
+    upper = energy["energy"][1]
+    residual = _energy(edges,weights,errors,upper)
+    if residual<0:
+        return dict(status="incompatible",reason="coherent bins exceed total energy")
+    return dict(status="bounded",energy=energy["energy"],residual=residual,alpha=alpha,source=source,
+                response=dict(edges=edges,weights=[weights for _ in angles],bin_errors=errors,energy_upper=upper))
+
+
+def inverse(angles,half_deg,*,edges,weights,radius=None,bin_errors=None,energy_upper=None,flat_bins=False):
     """Return an approximate left inverse, its defect and angular error bounds."""
     n = len(angles)
     if (not 2<=len(edges)<=257 or edges[0]!=-1 or edges[-1]!=1
             or any(_real(a)>=_real(b) for a,b in zip(edges,edges[1:]))
-            or len(weights)!=n or _real(radius)<0
+            or len(weights)!=n
             or any(len(row)!=len(edges)-1 for row in weights)):
         raise ValueError("expected increasing slit edges and complex integrated bin weights")
     rows = [[complex(*_pair(w)) for w in r] for r in weights]
+    if type(flat_bins) is not bool:
+        raise ValueError("flat_bins must be boolean")
+    if flat_bins:
+        if radius is not None or energy_upper is not None or bin_errors is None or len(bin_errors)!=len(edges)-1 or any(_real(v)<0 for v in bin_errors):
+            raise ValueError("flat cells require bin uncertainties alone")
+        errors = [fsum(bin_errors)]*n
+        mass = max(sum(map(abs,row)) for row in rows)+errors[0]
+    elif radius is not None:
+        if bin_errors is not None or energy_upper is not None or _real(radius)<0:
+            raise ValueError("choose integrated radius or calibrated energy")
+        errors = [radius]*n
+        mass = max(sum(map(abs,row)) for row in rows)+radius
+    else:
+        if bin_errors is None or energy_upper is None:
+            raise ValueError("require both bin errors and energy")
+        residuals = [_energy(edges,row,bin_errors,energy_upper) for row in weights]
+        energy = max(residuals)
+        if min(residuals)<0:
+            raise ValueError("bin means exceed total energy")
+        # For Lipschitz f, Var(f(X)) <= Lip² Var(X) by independent copies.
+        variance = fsum((b-a)**3/24 for a,b in zip(edges,edges[1:]))
+        errors = [fsum(bin_errors)+sqrt(energy*variance)*radians(m*half_deg) for m in range(n)]
+        mass = sqrt(energy_upper)
     def entry(t,row,m):
         total = 0j
         for a,b,w in zip(edges,edges[1:],row):
@@ -35,8 +94,8 @@ def inverse(angles,half_deg,*,edges,weights,radius):
     defect = max(sum(abs((i==j)-sum(x*y for x,y in zip(row,col)))
                      for j,col in enumerate(zip(*B))) for i,row in enumerate(D))
     norm = max(sum(map(abs,row)) for row in D)
-    contraction = defect+n*radius*norm
+    contraction = defect+fsum(errors)*norm
     if not isfinite(contraction) or contraction>=1:
         return None
     return D,dict(inverse_norm=norm,inverse_defect=defect,contraction=contraction,
-                  mass_bound=max(sum(map(abs,row)) for row in rows)+radius,radius=radius)
+                  mass_bound=mass,radius=radius,mode_errors=errors)

@@ -2365,3 +2365,42 @@ disjoint gain disks. The earlier failures remain recorded.
 的角范围，增加四份风险，求交时检查相位边界射线。合成十二例均覆盖。
 两档计数下仅功率判号 4/6、仅相位 5/6、联合 6/6。把相位通路的 .92
 透过振幅当作一，会误判十二例标定不相容。未知复透过率不适用。
+
+### Unresolved detector structure / 像元内部未解析响应
+
+```sh
+python -I tests/slit_polar_bins.py
+python benchmarks/slit_polar_bins.py
+```
+
+For a common kernel H(x), `slit_response_matrix.calibrate` accepts
+one independent ideal four-step pilot per bin measuring ∫bin H dx/2
+and a matched light/dark monitor of ∫ |H|² dx/2. Supply a separate
+calibration risk and pass the bounded result's `response` to either
+polar reader. When combining with receiver counts, include both risks.
+This assumes absolute field calibration, consistent energy units and a
+stable kernel over all angles and polarizations.
+
+Subtract a lower bound on the energy of the bin means from the upper
+total to get residual energy U. With bin lengths d, mode m and half
+width h in radians, add m h √(U Σ d³/24) to the sum of the complex bin
+radii. This follows by subtracting each bin's mean cosine, using its
+Lipschitz constant and applying Cauchy–Schwarz. The inverse uses a
+separate bound for each coefficient. `flat_bins=True` with `bin_errors`
+alone requires exactly uniform response inside each bin.
+
+[Registered synthetic calibration](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226271205)
+covered bins, energy and force and decided all 12 signs. Max widths
+at 8 and 32 bins were 7.082e−23 and 6.925e−23 N. Each pilot kept the
+same exposure, so total cost increased. The invalid flat control used
+the earlier integrated-radius bound and covered all but decided 6/6
+and 2/6. A subsequent flat replay with the same coefficient weighting
+decided all signs and happened to cover all. An analytic single-bin
+response 1 ± .5i x has the same average as a flat response. For both
+signs the flat assumption misses the dipole force while the measured
+energy bound covers it.
+
+对同一响应逐段测量复场积分，并独立测量局部强度积分。扣除分段均值
+能量下界后，用剩余能量约束未解析结构。联合接收计数时另计标定风险。
+合成十二例均覆盖并判号，增加分段数也增加总曝光。平坦对照碰巧覆盖，
+但单段响应 1 ± .5i x 与常数均值相同，两例平坦假设均漏掉解析力。
