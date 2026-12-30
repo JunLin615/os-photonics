@@ -562,6 +562,15 @@ for (const theta of [0,.6]) {
   const r=circuit({...input,readout:{...readout,mode}});
   console.log(r.readout.rejected.range_W_m,r.link_losses_W_m[0]);
 }
+for (const d of [.1,.3]) {
+  const phase_calibration={source:'synthetic phase tolerance',offset_rad:[-d,d]};
+  const q=circuit({...input,readout:{...readout,phase_calibration}});
+  if (q.status!=='solved'||q.readout.rejected.status!=='bounded') continue;
+  const {rejected,pair_power}=q.readout;
+  const [lo,hi]=rejected.range_W_m;
+  console.log(d,[lo,hi],pair_power.range_W_m,
+    hi<=.01?'within':lo>.01?'exceeds':'undecided');
+}
 ```
 
 Use readout for an ideal, nonreflecting two-mode analyzer downstream
@@ -590,8 +599,8 @@ absolute values. Multiply the magnitude of each entry j by the link
 radius and the upper outgoing amplitude at its mate, then sum to bound
 the amplitude perturbation. Widen nominal magnitude or RMS bounds by
 this amount and square. This retains cancellation of common transfer
-errors that independent bounds on X and Y would lose. It does not
-include uncertainty of w or other component matrices. Independent
+errors that independent bounds on X and Y would lose. An optional phase calibration for w is described below.
+Other component matrices are treated as exact. Independent
 extrema of selected and rejected may not occur together.
 
 The synthetic cavity above has equal mirrors with reflection 0.6 and
@@ -617,7 +626,7 @@ readout 表示理想无反射双模分析器。给定两个不同外部通道、
 先检查电路求解状态，再读 selected 与 rejected 的状态。range_W_m 纳入连接表
 误差，若反馈界未决则为空。先复数合成分析器响应 w T_EI A⁻¹ 再逐项取模，
 乘对应连接误差半径及另一端出射幅度上界求和，按三角不等式扩展振幅或均方根
-幅度区间并平方。这保留了共用传递误差的相消。未含分析器或其他组件矩阵误差，
+幅度区间并平方。这保留了共用传递误差的相消。下节可选分析器相移校准，未含其他组件矩阵误差，
 两路区间端点也不一定能同时达到。
 
 合成双镜腔每面反射振幅 0.6、透射振幅 0.8i。由上述几何级数公式，单位输入
@@ -625,3 +634,63 @@ readout 表示理想无反射双模分析器。给定两个不同外部通道、
 间隔层损耗 0.312971 W/m。输出对为 T(1,i)/√2，匹配读出时即使间隔系数在误差
 圆盘内变化，正交通道仍为零。分析器相位偏移 0.6 rad 后，正交通道标称功率为
 0.057738 W/m，范围约 [0.05069,0.06524] W/m，返回功率和间隔层损耗均不变。
+
+### Shared analyzer phase calibration / 分析器共用相移校准
+
+For the example above, an error of ±0.1 rad keeps rejected power below
+0.00187 W/m even with the spacer uncertainty. At ±0.3 rad the interval
+is approximately [0,0.01668] W/m. The illustrative 0.01 W/m limit
+is undecided. In fact the nominal spacer alone permits both zero
+leakage and 0.01476 W/m. The pair total retains the same interval
+[0.58046,0.74705] W/m to displayed precision.
+
+Supply readout.phase_calibration with a source and an ordered, unwrapped
+offset_rad interval (endpoints within ±10⁶ rad). A single fixed offset δ
+changes the analyzer mode to [u, v exp(iδ)] in **both** complementary
+outputs. A common phase multiplying both entries would not change power.
+For example [5.9,6.5] crosses a full turn. Use [0,2π] for an unknown
+relative phase. The interval can exclude zero. response and nominal
+remain at the supplied unshifted setting and need not lie in the range.
+
+Up to an overall phase each output is A + exp(−iδ) B. Its mean power
+varies as a constant plus 2 Re(exp(−iδ) ⟨A*B⟩). Check both endpoints,
+the argument of ⟨A*B⟩ and its opposite modulo 2π. nominal_phase_extrema
+records a minimizing and maximizing offset with fixed nominal link and
+input data. For uncertain input moments add a uniform input_error_W_m
+of Σᵢⱼ Eᵢⱼ hᵢ hⱼ with entry radii E and peak response magnitudes h over
+the calibration interval. Apply the same analytic peak calculation
+to each complex link correction before bounding the total amplitude
+error. Different terms may peak at different offsets. Returned outer
+ranges can be loose. roundoff_padding_W_m is a heuristic allowance,
+not directed rounding. Do not decide a limit at numerical resolution.
+
+For any one offset the powers sum to |X|²+|Y|². Use pair_power for that
+offset-independent total and balance_error_W_m for the nominal residual.
+Do not add separate upper endpoints. If feedback is unresolved there is
+no combined range. The calibration describes a static uncertainty, with
+fixed mode magnitudes. Detector gain, differential attenuation, time
+variation and phase correlations across separate experiments are outside
+the model.
+
+上例中共用相移偏差为 ±0.1 rad 时，即使计入间隔层误差，正交输出仍低于
+0.00187 W/m。改为 ±0.3 rad 时范围约为 [0,0.01668] W/m，无法确认满足
+0.01 W/m 的示例限值。仅取标称间隔，零泄漏与 0.01476 W/m 都可达到。
+两路总功率区间仍约为 [0.58046,0.74705] W/m。
+
+在 readout.phase_calibration 中提供来源 source 与有序、展开的 offset_rad
+区间，端点绝对值不超过 10⁶ rad。两路共用同一固定偏差 δ，分析器模式变为
+[u, v exp(iδ)]。给两个模式分量同时乘同一相位不会改变功率。跨整周时可写
+[5.9,6.5]，相位完全未知时可写 [0,2π]。区间可不含零，response 和 nominal
+仍对应未偏移的标称设置，此时不一定落在校准范围内。
+
+忽略整体相位后，两路均形如 A + exp(−iδ) B。检查区间端点与 ⟨A*B⟩
+辐角及其相反方向的整周等价值，可求连续区间极值。nominal_phase_extrema
+给出标称输入和连接下的最小、最大功率及对应偏差。输入二阶矩误差按各响应
+模值峰值与复差半径乘积求和；对连接修正也先解析求峰值再合成幅度误差。
+各项未必在同一偏差达到峰值，故外界可能偏宽。舍入余量为经验值，接近数值
+分辨率时不能据此判断限值。
+
+任意同一偏差下，两路功率之和为 |X|²+|Y|²。总功率应读 pair_power，
+不能相加两路各自的上界。balance_error_W_m 检查标称守恒残差。反馈未决时
+不提供联合区间。假定偏差恒定、模式分量模值固定，未含探测器增益、差分
+衰减、时变漂移或跨次实验的相位关联。
