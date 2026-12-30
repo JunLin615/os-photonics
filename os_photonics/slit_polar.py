@@ -179,7 +179,8 @@ def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,re
                 variation = fsum(r*min(cap,growth*v+error) for r,v in zip(calibration["mode_errors"],nominal))
                 omitted += variation
             else:
-                omitted += len(modes)*calibration["radius"]*cap
+                # The mode errors include both L1 response and pointing.
+                omitted += fsum(calibration["mode_errors"])*cap
             remainder = calibration["inverse_defect"]*cap
         e = [growth*d["radius"]+omitted for d in data]
         parity = [(1 if channel=="S1" else -1)*(-1)**m for m in modes]

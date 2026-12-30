@@ -184,3 +184,21 @@ for bad in (irregular[::-1],irregular+[irregular[-1]]):
     except ValueError:
         continue
     raise AssertionError("invalid angular grid")
+
+# The integrated kernel error alone does not cover a moving slit, even
+# for a perfect flat detector. Evaluate shifted point samples analytically.
+for mode in ("common","differential"):
+    for direction in (-1,1):
+        for explicit in (False,True):
+            scan = dipole(z)
+            a,b = (.44+.28j)*(1+z),(.16-.03j)*(1-z)
+            truth = infer(**scan)["center_N"]
+            for i,row in enumerate(scan["readings"]):
+                delta = direction*.1*((-1)**i if mode=="differential" else 1)
+                mu = cos(radians(row["angle_deg"]+delta))
+                row.update(S1=disk(a+b*mu),S2=disk(b+a*mu))
+            if explicit:
+                scan["response"] = dict(edges=[-1,1],weights=[[[1,0]]]*4,radius=1e-8)
+            scan["pointing_deg" if mode=="common" else "differential_deg"] = .1
+            lo,hi = infer(**scan)["conditional_N"]
+            assert lo<=truth<=hi, (mode,direction,explicit,lo,truth,hi)
