@@ -19,6 +19,68 @@ function inspect(S,channels,wavelength_nm,source,tolerance) {
     worst_incident,passive,reciprocal,unitary};
 }
 
+
+// Each fixture uses local order [instrument, device], including the
+// right-hand fixture. Recover device-side launches before fitting S.
+function removeFixtures(input,common,vector) {
+  const {fixtures,S:M,channels,wavelength_nm:w,absolute_error:e,source,tolerance}=input;
+  const n=channels.length;
+  const pair=v=>Array.isArray(v)&&v.length===2;
+  if (input.samples!==undefined||!positive(w)||!nonnegative(e)||
+      !vector(M,row=>vector(row,complex))||
+      ['beta_rad_m','alpha_power_m_inv','beta_error_rad_m','alpha_error_power_m_inv',
+        'extension_error_nm'].some(k=>input[k]!==undefined)||
+      !vector(fixtures,(f,i)=>named(f?.source)&&f.channel===channels[i]&&f.wavelength_nm===w&&
+        nonnegative(f.absolute_error)&&pair(f.reference_planes_nm)&&
+        f.reference_planes_nm[0]===common.original_planes_nm[i]&&
+        f.reference_planes_nm[1]===common.reference_planes_nm[i]&&
+        pair(f.S)&&f.S.every(row=>pair(row)&&row.every(complex))))
+    throw new TypeError('need single S, hard errors and one aligned instrument-first two-port fixture per channel');
+  const mag=z=>Math.hypot(...z);
+  const info={...common,method:'calibrated-fixture-removal',wavelength_nm:w,fixtures,
+    measured_S:M,absolute_error:e,before:inspect(M,channels,w,source,tolerance)};
+  const unresolved=reason=>({...info,status:'unresolved',reason,S:null});
+  for (const f of fixtures) {
+    const floor=64*Number.EPSILON*Math.max(1,...f.S.flat().map(mag));
+    if (Math.min(mag(f.S[0][1]),mag(f.S[1][0]))<=f.absolute_error+floor)
+      return unresolved('fixture transmission may vanish');
+  }
+  const waves=M.map((row,i)=>{
+    const {S:[[outside,back],[forward,inside]],absolute_error:d}=fixtures[i];
+    const t=mag(back),r=mag(inside);
+    return row.map(([x,y],j)=>{
+      const same=i===j;
+      const a=(x-(same?outside[0]:0))/t,b=(y-(same?outside[1]:0))/t;
+      const u=back[0]/t,v=back[1]/t;
+      const B=[a*u+b*v,b*u-a*v];
+      const A=[(same?forward[0]:0)+inside[0]*B[0]-inside[1]*B[1],
+               (same?forward[1]:0)+inside[0]*B[1]+inside[1]*B[0]];
+      const dB=(e+(same?d:0)+d*mag(B))/(t-d);
+      const dA=(same?d:0)+r*dB+d*(mag(B)+dB);
+      if (!complex(A)||!complex(B)||!finite(dA)||!finite(dB))
+        throw new RangeError('unresolved fixture or power scale');
+      return {A,B,dA,dB};
+    });
+  });
+  const matrix=k=>waves.map(row=>row.map(z=>z[k]));
+  const A=matrix('A'),B=matrix('B');
+  const dA=Math.hypot(...matrix('dA').flat()),dB=Math.hypot(...matrix('dB').flat());
+  const design=inspect(A,channels,w,source,tolerance);
+  const min=Math.sqrt(design.min_power_gain),max=Math.sqrt(design.max_power_gain);
+  Object.assign(info,{min_launch_singular_value:min,launch_error_bound:dA,return_error_bound:dB});
+  if (!(min>dA+64*n*Number.EPSILON*Math.max(1,max)))
+    return unresolved('device launches not resolved within error');
+  const trials=channels.map((_,j)=>({incident:A.map(row=>row[j]),outgoing:B.map(row=>row[j])}));
+  const fit=multiport({channels,wavelength_nm:w,source,tolerance,trials});
+  const after=inspect(fit.S,channels,w,source,tolerance);
+  // (S_true - S_fit)(A + delta A) = B - S_fit A + delta B - S_fit delta A.
+  const residual=Math.sqrt(fit.residual_W_m);
+  const error=(residual+dB+Math.sqrt(after.max_power_gain)*dA)/(min-dA);
+  if (!finite(error)) throw new RangeError('unresolved fixture error bound');
+  return {...info,status:'solved',S:fit.S,after,condition_number:fit.condition_number,
+    fit_residual_frobenius:residual,S_error_frobenius_bound:error};
+}
+
 module.exports = function portdata(input) {
   const {channels,source,propagation_source,reference_planes_nm:old,
     target_planes_nm:target,outward_sign:sign,tolerance=1e-10} = input;
@@ -38,6 +100,8 @@ module.exports = function portdata(input) {
   const common = {method:'matched-port-reference-shift',source,propagation_source,channels,
     input_kind:input.kind ?? input.input_kind ?? null,
     original_planes_nm:old,reference_planes_nm:target,outward_sign:sign,extension_nm,tolerance};
+
+  if (input.fixtures!==undefined) return removeFixtures(input,common,vector);
 
   function shift(row,j) {
     const {S,wavelength_nm} = row;
