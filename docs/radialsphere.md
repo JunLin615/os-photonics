@@ -3695,3 +3695,22 @@ annulus of the first drive. All 80 fixed homogeneous rows admit unity.
 两路分别有解，共用时第 63 和 72 行冲突（从零计）。仅此候选与
 固定均值判空，均匀对照可共用单位增益。根式交点按输入十进制
 有理数复核，不能消除光场求解误差。
+
+### Refit with one detector gain / 共享复增益重拟合
+
+Run `python benchmarks/slit_visible_joint.py --shared`.
+The [registered trial](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8229029662)
+uses eight finite annular averages in place of point poles and the
+same measured-to-model gain on the annular and visible paths. The
+fifth candidate entry is unused in this mode. With fixed drive ratios,
+the graded maximum including margin was 1.12315e−4. Permitting 2e−5
+changes as above gave 1.07357e−4. Both exceed the target despite
+coverage of the raw count means. Holding the respective fitted sphere
+fixed, no allowed detector gain can pass rows {63,72} and {18,63,72}
+respectively. These decimal disk conflicts do not exclude the full
+family. The homogeneous control admits unit gain. DOP853 and closed
+readings agreed within 1e−13.
+
+改用八个有限环带均值和共用读出乘子后，固定和允许变化的反向比
+两次渐变拟合都失败。分别固定已拟合的球参数时，读数对和三元组
+都给出明确冲突。未排除全部可能球参数。均匀球对照可用单位增益。
