@@ -227,3 +227,6 @@ information that the pilot reading alone does not provide.
 双瓣算例迁移到 535、539 nm 后只凭监测读数仍未决。另取窄谱、已知
 均匀 95% 保留与纯 x 入射，在 532 与 542 nm 的余量确有反号。后者的
 未知遮挡监测推断仍未决。均为合成诊断，不是新留出或实测标定。
+
+For common calibration changes, see [registration budgets](pupil_budget.md).
+共模变化和额外配准误差分配参见[校准预算](pupil_budget.md)。

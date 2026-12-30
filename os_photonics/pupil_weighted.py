@@ -108,7 +108,7 @@ class Monitor:
                                      mean=[max(0., _outward(lo, -1)), min(1., _outward(hi, 1))])
         return report, (constraints, rx, ry)
 
-    def _estimate(self, envelopes, constraints, rx, ry):
+    def _estimate(self, envelopes, constraints, rx, ry, *, allocate=False):
         endpoints, allowances = [], []
         for sign, values in zip((-1, 1), envelopes):
             density = [v/s for v, s in zip(values, self._areas)]
@@ -119,7 +119,22 @@ class Monitor:
             endpoints.append(_outward(sign*min(sign*physical, sign*value+error), sign))
             allowances.append(_outward(error, 1))
         status = "below" if endpoints[1] < 0 else "above" if endpoints[0] > 0 else "unresolved"
-        return dict(status=status, residual_W=endpoints, registration_allowance_W=allowances)
+        report = dict(status=status, residual_W=endpoints, registration_allowance_W=allowances)
+        if allocate:
+            report["extra_shift"] = dict(u=0., v=0., equal=0.)
+            if status != "unresolved":
+                # A strict sign must come from the translated residual
+                # bound. The passive cap alone always includes zero.
+                i = 1 if status == "below" else 0
+                slack = Fraction(abs(endpoints[i]))
+                density = [v/s for v, s in zip(envelopes[i], self._areas)]
+                du = _variation(self._cells, density, 1, 0)
+                dv = _variation(self._cells, density, 0, 1)
+                for name, rate, cap in (("u", du, 2-rx), ("v", dv, 2-ry),
+                                        ("equal", du+dv, 2-max(rx, ry))):
+                    limit = min(cap, slack/rate) if rate else cap
+                    report["extra_shift"][name] = max(0., _outward(limit, -1))
+        return report
 
 
 if __name__ == "__main__":
