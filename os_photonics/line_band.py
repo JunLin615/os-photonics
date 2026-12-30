@@ -24,13 +24,13 @@ def _moments(coeff, mean, second, error):
 
 def averages(*, radius_nm, wavelength_nm, core, edge, irradiance_W_m2, core_per_nm,
              edge_per_nm, offset_rad, slopes_rad_nm, half_nm, centroid_half_nm,
-             disk_nm, count=16, bits=224, order=10, steps=20, degree=64, rms_nm=None):
+             disk_nm, count=16, bits=224, order=10, steps=20, degree=64, rms_nm=None, polynomial=False):
     """Return support and centroid bounds in N, one per phase slope.
 
     Counter amplitude i exp(i(offset+slope*(wavelength-center))) at origin.
     All spectral weights are nonnegative and sum to one. Single-thread FLINT.
     """
-    if not slopes_rad_nm or not all(type(v) is int and lo <= v <= hi for v, lo, hi in
+    if type(polynomial) is not bool or not slopes_rad_nm or not all(type(v) is int and lo <= v <= hi for v, lo, hi in
                                    ((count, 2, 32), (order, 1, 16), (steps, 8, 128),
                                     (degree, 8, 128), (bits, 96, 512))):
         raise ValueError("require slopes and valid budgets")
@@ -88,6 +88,66 @@ def averages(*, radius_nm, wavelength_nm, core, edge, irradiance_W_m2, core_per_
                     result[key] = value.intersection(result["centroid_N"])
             if not all(v.is_finite() for v in result.values()):
                 raise ArithmeticError("unresolved spectrum")
+            if polynomial:
+                result.update(coefficients_N=[scale*c for c in coeff],
+                              remainder_N=scale*(residual+tail))
             return result
 
         return [evaluate(_real(s)) for s in slopes_rad_nm]
+
+
+def _value_slope(coeff, x):
+    """Evaluate a Chebyshev series and derivative on normalized support."""
+    a, b, da, db = arb(1), x, arb(0), arb(1)
+    value, slope = coeff[0]+coeff[1]*x, coeff[1]
+    for c in coeff[2:]:
+        da, db = db, 2*b+2*x*db-da
+        a, b = b, 2*x*b-a
+        value += c*b
+        slope += c*db
+    return value, slope
+
+
+def hermite(*, coefficients_N, remainder_N, mean_limit, rms_limit, bits=224):
+    """Enclose averages for |E[t]|<=mean_limit and E[t²]<=rms_limit².
+
+    Use the polynomial and uniform residual from averages(polynomial=True).
+    Both limits are dimensionless, normalized by wavelength half width.
+    """
+    if (type(bits) is not int or not 96 <= bits <= 512 or len(coefficients_N) < 4
+            or not all(isinstance(c, arb) and c.is_finite() for c in coefficients_N)
+            or not isinstance(remainder_N, arb) or not remainder_N.is_finite()
+            or not remainder_N >= 0):
+        raise ValueError("require a finite cubic or higher and absolute residual")
+    with ctx.workprec(bits):
+        mean, rms = map(_real, (mean_limit, rms_limit))
+        u = rms*rms
+        if not 0 <= mean < rms < 1:
+            raise ValueError("require normalized centroid limit < RMS limit < 1")
+        coeff = coefficients_N
+        # Markov inequality of order three for each Chebyshev mode.
+        bound = sum(abs(c)*j*j*(j*j-1)*(j*j-4)/15 for j, c in enumerate(coeff) if j >= 4)
+        third = 24*coeff[3]+arb(0, bound)
+        if not (third > 0 or third < 0):
+            return dict(status="unresolved", reason="third derivative")
+        witnesses, lower, upper = [], [], []
+        for s in (-1, 1):
+            endpoint = _value_slope(coeff, arb(s))[0]
+            for m in (-mean, mean):
+                x = (m-s*u)/(1-s*m)
+                p = (m-x)/(s-x)
+                y, dy = _value_slope(coeff, x)
+                sample = p*endpoint+(1-p)*y+arb(0, remainder_N)
+                witnesses.append(dict(endpoint=s, mean=m, interior=x, weight=p, force_N=sample))
+                # P(t)-Q(t) has sign P'''(xi)*(t-s)*(t-x)^2.
+                a = (endpoint-y-dy*(s-x))/(s-x)**2
+                b = dy-2*a*x
+                c = y-dy*x+a*x*x
+                avg = c+arb(0, abs(b)*mean+remainder_N)+a*arb(0).union(u)
+                if s*third > 0:
+                    upper.append(avg.upper())
+                else:
+                    lower.append(avg.lower())
+        lo = lower[0] if lower[0] > lower[1] else lower[1]
+        hi = upper[0] if upper[0] < upper[1] else upper[1]
+        return dict(status="bounded", force_N=lo.union(hi), witnesses=witnesses)
