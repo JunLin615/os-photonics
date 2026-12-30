@@ -8,6 +8,8 @@ from .complex_gain import _real,_pair
 from .count_limits import _mean_interval
 from .slit_family import _coefficients,_links
 from .slit_raw import _frame
+from .slit_difference import support
+from .slit_remainder import correlated_cost
 from .slit_identify import clip
 from .slit_samples import _operator,_weights
 from .slit_solve import _validate,_proposal,_json
@@ -86,11 +88,14 @@ def disk(*,frame,steps_deg,gains,dark,transfer,alpha,uncertainty=None,all_steps=
     return center/z,(radius+abs(center)*drift)/(abs(z)*(1-drift))
 
 
-def bound(*,study,samples,alpha,calibrated,poisson,phases=32):
+def bound(*,study,samples,alpha,calibrated,poisson,phases=32,
+          shared_reference=False,correlated=False):
     """Use a proposed signed projection solely to lower-bound the maximum error."""
     if (not 1e-12<=_real(alpha)<1 or not 1<=len(study["readings"])<=64
             or type(phases)!=int or not 8<=phases<=128):
         raise ValueError("expected risk, 1–64 readings and 8–128 phases")
+    if type(shared_reference) is not bool or type(correlated) is not bool:
+        raise ValueError("declare shared reference and correlation explicitly")
     if calibrated is not True or poisson is not True:
         return dict(status="unresolved",reason="bounded port and field calibration and known aperture required")
     rows = []
@@ -127,6 +132,7 @@ def bound(*,study,samples,alpha,calibrated,poisson,phases=32):
     shifts = _links(names,q.get("offset_links"))
     gain,shift = {},{}
     signal = width = radius = 0.
+    angular = count = 0.
     index = 0j
     for row,w,noise in zip(rows,factors,errors):
         w /= norm
@@ -137,14 +143,30 @@ def bound(*,study,samples,alpha,calibrated,poisson,phases=32):
         j,k = gains[row["group"]],shifts[row["group"]]
         gain[j] = gain.get(j,0j)+w*g
         shift[k] = shift.get(k,0.)+(w*a).real*(1-fraction)
-        width += abs(w)*(e+noise+q.get("differential_gain",0)*sum(map(abs,terms[id(row)])))
+        angular += abs(w)*e
+        count += abs(w)*noise
+        width += abs(w)*q.get("differential_gain",0)*sum(map(abs,terms[id(row)]))
         width += abs((w*a).real)*fraction
-    cost = (abs(radius)+abs(index)+width+sum(map(abs,gain.values()))+sum(map(abs,shift.values()))
+    if correlated:
+        # The same coefficient and pointing defects apply at every aperture
+        # sample. Charge nonlinear terms after signed quadrature.
+        expanded = ((r["group"],complex(*r["counter"]),r["angle_deg"]+q["slit_half_deg"]*v["x"],
+                     int(r["channel"]=="S2"),None,w*h/total)
+                    for r,w in zip(rows,factors) for v,h in zip(samples,weights))
+        angular = min(angular,correlated_cost(report,expanded,norm,0,motion,fraction,
+                                              q["gain_error"],gains,shifts,0,0))
+    if shared_reference:
+        cost = support(study["readings"],[complex(*r["observed"]) for r in rows],errors,
+                       [w/norm for w in factors],alpha)
+        if cost is not None:
+            count = min(count,cost)
+    cost = (abs(radius)+abs(index)+width+angular+count+sum(map(abs,gain.values()))+sum(map(abs,shift.values()))
             +q["margin"]+q.get("observation_error",0))
     if not isfinite(signal-cost):
         raise ArithmeticError("nonfinite projection")
     lower = max(0.,signal-cost)
     return dict(source=q["source"],status="excluded" if lower>q["error"] else "unresolved",
+                angular_cost=angular,port_cost=count,
                 lower=lower,signal=signal,cost=cost,weights=[_json(w) for w in factors],
                 alpha=alpha,centers=[r["observed"] for r in rows],radii=errors)
 

@@ -45,3 +45,16 @@ except ValueError:
     pass
 else:
     raise AssertionError("accepted possibly vanishing gain")
+
+# A calibrated nonorthogonal phase sequence must reproduce any signed
+# complex projection and annihilate the constant bright-port offset.
+from os_photonics.slit_difference import _weights,support
+steps = [exp(-1j*radians(t)) for t in angles]
+for u in (1j,1,-.1+.37j):
+    coefficients = _weights(u,steps)
+    assert abs(sum(coefficients))<1e-14
+    assert abs(sum(v*b for v,b in zip(steps,coefficients))-u)<1e-14
+    ports = dict(case)
+    del ports["alpha"]
+    charge = support([dict(ports=ports)],[v],[b],[u],case["alpha"])
+    assert (u*(v-field)).real<=charge

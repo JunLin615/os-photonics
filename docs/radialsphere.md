@@ -1877,3 +1877,40 @@ trials unresolved. Neither excluded the original 1e−4 tolerance.
 按双端口和约束场模，再求四条相位约束的交集。四组新模拟均覆盖。
 误差档 1e−7 时两例均排除无附加差异模型，2e−6 时两例均未决。
 原容差未排除任何一组。
+
+### Shared port and angular errors / 共用误差的投影
+
+```sh
+python benchmarks/slit_port_errors.py --held
+python benchmarks/slit_port_errors.py --shared
+```
+
+Two independent options on `slit_ports.bound` can retain correlated
+errors. Set `correlated=true` to accumulate common multipole, pointing
+and gain products with their signs over all aperture samples, using
+the slit_family remainder construction at zero sample width.
+Set `shared_reference=true` only if port gains and dark means are
+constant within each four-step frame, with a common fractional
+reference error and a common phase error for each corresponding
+step across frames. Field transfer errors remain independent.
+
+Solve for opposing real coefficients (a,b,−a,−b) per frame that
+recover the signed projection. Their zero sum cancels the constant
+gain-imbalance and dark terms. Bound the raw linear combination using
+the existing simultaneous port intervals. Accumulate phase derivatives
+by step before charging their magnitudes. Charge reference error on
+the signed total, and retain all gain, phase and transfer products.
+The smaller valid cost wins on the same count event.
+
+[Fresh synthetic profiles](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225335905)
+with both options gave positive strict-model discrepancy bounds
+5.829e−6 and 5.680e−6 at calibration radii 2e−6. At 5e−6 both
+remained unresolved. Without the options none gave positive bounds.
+All normalized fields were covered. The original 2e−6 failures
+remain recorded. Their replay with the new assumptions gave positive
+bounds in both cases. No bound exceeded 1e−4.
+
+逐帧保持端口增益、暗场不变，跨帧共用参考振幅相对误差及各步相位误差。
+用成对反号系数消去常量偏差，保留相位与标定交叉项。另可在孔径求积中
+带符号合并共用多极系数和指向余项。新留出 2e−6 两例排除严格模型，
+5e−6 两例未决。原 2e−6 失败保留。所有误差下界均未超过 1e−4。
