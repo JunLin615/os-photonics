@@ -59,3 +59,21 @@ check(partial.rank===15&&partial.matrix===null&&partial.status==="rank_deficient
 fails([...plate,{...plate[0],split:"holdout"}]);
 fails([{...blind,split:"fit",incident_W:[1,1,1,0]}]);
 fails([{...blind,split:"fit",sigma_W:0}]);
+
+// Each normalized M12 limit is tangent to the two-reading disk.
+// (.25*t)^2 = (.01)^2 * (1+(1+t)^2).
+const bounded=(observations,fit_radius)=>solve({...base,observations,fit_radius}).normalized;
+const box=bounded(uniform,1);
+near(box.gain[0],.48);
+near(box.gain[1],.52);
+const edges=box.intervals[0][1];
+check(edges[0]<0&&edges[1]>0);
+for(const t of edges)near(625*t*t,1+(1+t)**2);
+near(box.intervals[0][0][0],1);
+near(box.intervals[0][0][1],1);
+check(bounded(uniform,26).status==="unresolved");
+const conflict=[...uniform,{...uniform[0],id:"new",power_W:.29}];
+check(bounded(conflict,2).status==="incompatible");
+near(bounded(conflict,3).minimum,Math.sqrt(8));
+near(bounded(conflict,3).gain[0],.54-.02/Math.sqrt(2));
+near(bounded([...uniform,blind],1).matrix_error,box.matrix_error);

@@ -60,3 +60,24 @@ if __name__=="__main__":
         assert 1<a<one["cross_block_norm"]<b
         assert abs(nonzero["offset_deg_mod90"]-7)<1e-12
         print("Registered norm",diagonal["range"],nonzero["range"])
+
+        # Fit independent analyzer powers in the misregistered frame.
+        # Keep one input/analyzer combination out of the fit.
+        raw_matrix = rotate(one["matrix"],7.)
+        states = [[1,int(i==1),int(i==2),int(i==3)] for i in range(4)]
+        def row(s,generator,analyzer,split):
+            power = sum(a*raw_matrix[i][j]*b/2 for i,a in enumerate(analyzer)
+                        for j,b in enumerate(generator))
+            return dict(id=s,incident_W=generator,response=[a/2 for a in analyzer],
+                        power_W=power,sigma_W=1e-6,split=split)
+        rows = [row(f"{i}.{j}",g,a,"fit") for i,g in enumerate(states) for j,a in enumerate(states)]
+        rows.append(row("reserved",[1,0,0,-1],[1,-1,0,0],"holdout"))
+        result = run(dict(task="mueller",source="synthetic",instrument="ideal",
+                          specimen="tilted axes",kind="synthetic",observations=rows,
+                          fit_radius=4.))["result"]
+        fit = result["normalized"]
+        assert result["holdout_chi2"]<1e-12 and fit["status"]=="bounded"
+        corrected = registered_norm(matrix=fit["matrix"],matrix_error=fit["matrix_error"],
+                                    reference_qu=pair,reference_error=.002,source="synthetic")
+        assert corrected["range"][0]>1
+        print("Power fit",fit["gain"],fit["matrix_error"],corrected["range"])
