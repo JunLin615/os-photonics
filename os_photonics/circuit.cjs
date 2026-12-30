@@ -81,6 +81,96 @@ function checkCoherence(c,channels,planes,w) {
   return {normalized_psd_tolerance:tol,numerical_rank:n-active.length};
 }
 
+
+// Linear response to [P0,P1,Re C01,Im C01], in this order.
+// The sign follows C01=E[a0 conj(a1)], so tr(M C) uses M01 C10.
+const coefficients=M=>[M[0][0][0],M[1][1][0],2*M[0][1][0],2*M[0][1][1]];
+function conditioned(c,models) {
+  const {monitors,C_W_m:C,absolute_error_W_m:E}=c;
+  if (C.length!==2||!Array.isArray(monitors)||!monitors.length||monitors.length>8)
+    throw new RangeError('use two external drives and 1..8 simultaneous monitors');
+  const allowed=['outgoing','link_losses','component_deficits'];
+  const rows=monitors.map(r=>{
+    if (!named(r?.source)||!allowed.includes(r.quantity)||!Number.isInteger(r.index)||
+        !models[r.quantity][r.index]||!vector(r.range_W_m,2,Number.isFinite)||
+        r.range_W_m[0]>r.range_W_m[1]||(r.quantity!=='component_deficits'&&r.range_W_m[0]<0))
+      throw new RangeError('need sourced indexed monitor with a hard power interval');
+    return coefficients(models[r.quantity][r.index]);
+  });
+  if (monitors.some(r=>r.saturated!==false))
+    return {status:'unresolved',reason:'monitor not confirmed unsaturated'};
+  const [[l,h],[r,t]]=array(2,i=>[Math.max(0,C[i][i][0]-E[i][i]),C[i][i][0]+E[i][i]]);
+  const [x,y]=C[0][1],radius=E[0][1];
+
+  // Exact support over the PSD cone with boxed diagonals only:
+  // max a P + b Q + k sqrt(P Q). By homogeneity a maximum
+  // occurs on the boundary. Each edge is quadratic in sqrt(power).
+  function edge(a,b,P,L,H,k) {
+    const root=Math.sqrt(P),q=b>=0?Math.sqrt(H):
+      Math.max(Math.sqrt(L),Math.min(Math.sqrt(H),-k*root/(2*b)));
+    return a*P+b*q*q+k*root*q;
+  }
+  function support([a,b,d,e]) {
+    const k=Math.hypot(d,e);
+    const psd=Math.max(edge(a,b,l,r,t,k),edge(a,b,h,r,t,k),
+      edge(b,a,r,l,h,k),edge(b,a,t,l,h,k));
+    // Alternative relaxation keeps the calibration disk but drops PSD.
+    const disk=a*(a>=0?h:l)+b*(b>=0?t:r)+d*x+e*y+k*radius;
+    return Math.min(psd,disk);
+  }
+  const size=v=>Math.max(...v.map(Math.abs));
+  const scales=rows.map(size);
+  function bound(M,sign) {
+    const target=coefficients(M).map(v=>v*sign), scale=size(target);
+    const weights=rows.map(()=>0);
+    function evaluate() {
+      const residual=target.slice();
+      let reported=0,magnitude=0;
+      for (let j=0;j<rows.length;j++) {
+        const w=weights[j],term=w*monitors[j].range_W_m[Number(w>=0)];
+        reported+=term;
+        magnitude+=Math.abs(term)+Math.abs(w)*scales[j]*(h+t);
+        for (let i=0;i<4;i++) residual[i]-=w*rows[j][i];
+      }
+      return reported+support(residual)+256*Number.EPSILON*(magnitude+scale*(h+t));
+    }
+    let best=evaluate();
+    // Every multiplier gives an outer bound. Limited coordinate search
+    // can miss a tighter certificate, without assuming a feasible witness.
+    for (let pass=0;pass<2&&scale>0;pass++) for (let j=0;j<rows.length;j++) {
+      if (scales[j]===0) continue;
+      let chosen=weights[j],hi=16*scale/scales[j],lo=-hi;
+      if (!Number.isFinite(hi)) continue;
+      function trial(w) {
+        weights[j]=w;
+        const value=evaluate();
+        if (value<best) {best=value;chosen=w;}
+        return value;
+      }
+      trial(0);trial(sign);
+      for (let n=0;n<30;n++) {
+        const left=(2*lo+hi)/3,right=(lo+2*hi)/3;
+        if (trial(left)<=trial(right)) hi=right;
+        else lo=left;
+      }
+      weights[j]=chosen;
+    }
+    if (!Number.isFinite(best)) throw new RangeError('unresolved monitor scale');
+    return {upper_W_m:best,weights};
+  }
+  let conflict=rows.some((_,i)=>scales[i]===0&&
+    (monitors[i].range_W_m[0]>0||monitors[i].range_W_m[1]<0));
+  function interval(M) {
+    const negative=bound(M,-1),positive=bound(M,1);
+    const range_W_m=[-negative.upper_W_m,positive.upper_W_m];
+    if (range_W_m[0]>range_W_m[1]) conflict=true;
+    return {range_W_m,negative,positive};
+  }
+  const ranges={incident:interval(models.incident),external_deficit:interval(models.external_deficit)};
+  for (const key of allowed) ranges[key]=models[key].map(interval);
+  return {status:conflict?'inconsistent_or_numerical_failure':'outer_only',...ranges};
+}
+
 function ensemble(c,diagnostics,ops,S) {
   const {C_W_m:C,absolute_error_W_m:E}=c;
   const n=C.length;
@@ -106,13 +196,16 @@ function ensemble(c,diagnostics,ops,S) {
     if (![value,low,high].every(Number.isFinite)) throw new RangeError('unresolved ensemble scale');
     return {value_W_m:value,range_W_m:[low,high]};
   }
-  const incident=estimate(array(n,i=>array(n,j=>unit(i,j))));
-  const outgoing=S.map(row=>estimate(row.map(([x,y])=>row.map(z=>mul([x,-y],z)))));
+  const models={...ops,incident:array(n,i=>array(n,j=>unit(i,j))),
+    outgoing:S.map(row=>row.map(([x,y])=>row.map(z=>mul([x,-y],z))))};
+  const incident=estimate(models.incident);
+  const outgoing=models.outgoing.map(estimate);
   const component_deficits=ops.component_deficits.map(estimate),link_losses=ops.link_losses.map(estimate);
   const balance_error_W_m=outgoing.concat(component_deficits,link_losses)
     .reduce((s,t)=>s-t.value_W_m,incident.value_W_m);
   if (!Number.isFinite(balance_error_W_m)) throw new RangeError('unresolved mean power balance');
   return {evidence:c,...diagnostics,incident,outgoing,component_deficits,link_losses,
+    ...(c.monitors===undefined?{}:{conditioned:conditioned(c,models)}),
     external_deficit:estimate(ops.external_deficit),balance_error_W_m};
 }
 
