@@ -50,6 +50,11 @@ def trial(base, saved, beta, offset):
                                             polar=count, azimuth=2*count+1))
                     rows[-1].append(values(a))
 
+    yield from score(base, refs, gaps, stress, beta=[beta.real, beta.imag],
+                     radial=[offset.real, offset.imag])
+
+
+def score(base, refs, gaps, stress, **labels):
     for center, width in product((np.pi/2, 0, np.pi), (.04, .4)):
         low, ref = (phase_bounds(row, center, width) for row in refs)
         for name, data in stress.items():
@@ -66,7 +71,7 @@ def trial(base, saved, beta, offset):
                 return np.where(v[0] > SHIFT, 1, np.where(v[1] < -SHIFT, -1, 0))
 
             yield dict(radius_nm=base["radius_nm"], wavelength_nm=base["wavelength_nm"],
-                       beta=[beta.real, beta.imag], radial=[offset.real, offset.imag],
+                       **labels,
                        method=name, center_rad=center, half_width_rad=width,
                        keys=["Fz_N", "Tz_Nm", "net_W", "other_W"],
                        ref=ref.tolist(), pred=pred.tolist(), residual=error.tolist(),
