@@ -587,3 +587,50 @@ reuse the unmasked synthetic counts to infer which mask was present.
 
 两通道共用光阑仍可能改变谱线透射比例。若仅知道总损失，按各环透射率
 排序求两端并返回可复算的保留系数。不能据此推断实际遮挡位置。
+
+
+### One pilot line constraining a common mask / 辅助谱线约束共用光阑
+
+```sh
+python -m os_photonics --python-example pupil_limits | python -m os_photonics.pupil_limits
+```
+
+Use `from os_photonics.pupil_limits import bounds`. Pass target and
+pilot rows from detector.filtered.vignetting.rows. Require the same
+angular grid (up to 1024 distinct angles, identical values), pupil
+orientation and axis, one fixed scalar attenuation profile at both
+wavelengths, and no masked-out bins in the inputs. Declare source,
+shared_radial_mask=true, max_lost_fraction on the **target** input and
+pilot_interval for the pilot transmitted-to-intercepted power ratio
+after masking. Both incident distributions may differ. Supply positive
+incident watts in every row. Do not reuse the model for chromatic
+vignetting, polarization selection or clipped pilot data.
+
+Let w,u be the two normalized incident power arrays and x,y the
+per-ring target and pilot transmissions. Set m to the retained
+fractions. By uniform rescaling take w·m equal to the minimum permitted
+retained fraction. The lower pilot constraint becomes
+Σ uᵢ(yᵢ−lo)mᵢ ≥ 0. The upper constraint uses hi−yᵢ. If unconstrained
+sorting violates either side, the optimum can be taken on that side's
+boundary by convex interpolation. For signed objective ±x and violated
+constraint g·m ≥ 0, sort by ±xᵢ−λgᵢ/wᵢ and fill as above. Increase
+λ≥0 and bisect to bracket the switch. Mix the two masks at equality.
+The penalized minimum bounds the signed objective below, allowing a
+gap check and outward padding. This is floating point optimization on
+a finite grid. A failed bracket or numerical check gives unresolved.
+An unreachable pilot edge gives incompatible. Each endpoint includes
+a witness keep in angles_deg order.
+
+The installed two-bin example tests unequal illumination. For fraction
+q of retained target watts at 50°, target transmission is 0.1+0.8q
+and pilot transmission is (0.2+1.4q)/(1+q). In the 32-ring dichroic
+control, keep the same 20% loss allowance. A synthetic 600 nm pilot
+interval [0.907,0.909] constrains 532 nm transmission to about
+[0.04315,0.04697]. An 800 nm interval [0.991,0.993] instead yields
+[0.03809,0.04909]. These are separate hypothetical measurements.
+The 600 nm result excludes 4% within this model. No unique mask or
+true calibration follows from one pilot.
+
+约束按同一角度共享保留系数，允许两条谱线入射功率分布不同。
+若光阑随波长变化，不能转用辅助谱线的限制。上下界各有可复算
+的遮挡系数，不表示已确定真实光阑。

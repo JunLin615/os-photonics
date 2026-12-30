@@ -9,6 +9,13 @@ def _records():
         return dict(incident_W=[incident]*2,co_W=[.9*incident*(co+.05*cross)]*2,
                     cross_W=[.9*incident*(cross+.05*co)]*2)
     return {
+        "pupil_limits": ("bounds","voxfocus",dict(
+            source="synthetic two-angle split pupil",shared_radial_mask=True,
+            max_lost_fraction=.5,pilot_interval=[.45,.55],
+            target=[dict(angle_deg=40,incident_W=1,transmitted_W=.1),
+                    dict(angle_deg=50,incident_W=1,transmitted_W=.9)],
+            pilot=[dict(angle_deg=40,incident_W=1,transmitted_W=.2),
+                   dict(angle_deg=50,incident_W=2,transmitted_W=1.6)])),
         "paired": ("solve","paired",dict(
             source="synthetic",configuration_a="A",configuration_b="B",
             budget_source="exact control",kind="synthetic",gain_range=[0,2],offset_range=[-.25,.25],
