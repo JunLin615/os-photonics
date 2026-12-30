@@ -41,6 +41,13 @@ def moment_cycle(*, thermal, length_m, modes, edges, pump, frequency_Hz, inciden
     through this degree. Temperatures are means in each strip and layer.
     No fixed-point or spatial/temporal truncation bound is implied.
     """
+    return _iterate(thermal=thermal, length_m=length_m, modes=modes, edges=edges, pump=pump,
+                    frequency_Hz=frequency_Hz, incident_W=incident_W, peak_W=peak_W, bath_K=bath_K,
+                    steps=steps, tolerance_K=tolerance_K, phases=phases, order=order, degree=degree)
+
+
+def _iterate(*, thermal, length_m, modes, edges, pump, frequency_Hz, incident_W, peak_W,
+             bath_K, steps, tolerance_K, phases, order, degree, offset=None, start=None):
     import numpy as np
     dc, ac = map(np.asarray, (incident_W, peak_W))
     if (not all(a.ndim == 1 and a.size and a.dtype.kind in "fiu" and np.isfinite(a).all()
@@ -55,6 +62,8 @@ def moment_cycle(*, thermal, length_m, modes, edges, pump, frequency_Hz, inciden
     n = thermal["count"]
     temp = np.full((phases, len(dc), n), float(bath_K))
     pump_jacobian(**pump, temperature_K=temp[0, 0])
+    if start is not None:
+        temp = bath_K+np.fft.irfft(start, n=phases, axis=0, norm="forward")
     kernels = [_kernel(thermal, length_m, list(range(modes+1)), j*frequency_Hz) for j in range(order+1)]
     light = dc+ac*np.cos(np.arange(phases)[:, None]*2*np.pi/phases)
     drive = (1.+(np.arange(modes+1) != 0))[:, None]*basis
@@ -78,6 +87,8 @@ def moment_cycle(*, thermal, length_m, modes, edges, pump, frequency_Hz, inciden
                 values.append(np.vstack((v["temperature_K"].T, v["support_W"])))
         result = np.asarray(values)
         rise = (result[:, :-1] @ basis).transpose(0, 2, 1)
+        if offset is not None:
+            rise += offset
         new = bath_K+np.fft.irfft(rise, n=phases, axis=0, norm="forward")
         residual = float(abs(new-temp).max())
         info = dict(steps=i+1, residual_K=residual)
