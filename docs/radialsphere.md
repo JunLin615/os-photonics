@@ -1997,7 +1997,7 @@ improve force precision.
 
 ```sh
 python -I tests/slit_exposure.py
-python benchmarks/slit_joint.py
+python benchmarks/slit_joint_exposure.py
 ```
 
 `slit_exposure.joint_design` takes a pilot and reference exposure map.
