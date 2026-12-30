@@ -492,3 +492,34 @@ with session() as run:
             assert last<=p<.0005 and abs(beam["glass_minus_lower_W"])<1e-15
             last = p
             print("Flux angle W",mode,h,p,accepted)
+
+# Registration uncertainty couples both detector windows to one translation.
+grid = [i*.00005 for i in range(-4,5)]
+edges = sorted({-90.,90.,*(v+d for v in (-44.,0.,44.) for d in grid)})
+cfg = json.loads(spec.read_text())
+dense = build(dict(cfg,glass_edges_deg=edges))
+windows = [dict(range_deg=span,saturated=False,
+                range_W=[observed[key]-2e-10,observed[key]+2e-10])
+           for span,key in [([-44,0],"glass_2"),([0,44],"glass_3")]]
+alignment = dict(source="synthetic common rotation",powers_W=[.0005,0,.0005],
+                 offsets_deg=grid,windows=windows)
+from os_photonics.glass_response import register
+outer = register(dense,dict(alignment,offsets_deg=[grid[0],0,grid[-1]]))
+report = json.loads(subprocess.check_output(cmd+["register"],text=True,
+                    input=json.dumps(dict(model=dense,request=alignment))))
+assert report["status"]=="bracketed"
+lo,hi = report["outer_W"]
+assert outer["outer_W"][0]<=lo+1e-16 and hi<=outer["outer_W"][1]+1e-16
+assert lo<observed["absorbed"]<hi
+assert any(w["offset_deg"]==0 for w in report["witnesses"])
+for w in report["witnesses"]:
+    for p,pair in zip(w["range_W"],w["gamma_at_limits"]):
+        out = predict(dense,mixture(*pair))["outputs_W"]
+        assert lo-1e-16<=p<=hi+1e-16 and abs(p-out["absorbed"])<1e-15
+        for item in windows:
+            left,right = [edges.index(x+w["offset_deg"]) for x in item["range_deg"]]
+            signal = sum(out[f"glass_{r}"] for r in range(left,right))
+            a,b = item["range_W"]
+            assert a-1e-15<=signal<=b+1e-15
+print("Shared registration",outer["outer_W"],report["outer_W"],
+      [(x["offset_deg"],x["range_W"]) for x in report["witnesses"]])

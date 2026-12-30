@@ -284,6 +284,75 @@ def constrain(model, request):
                 channels={name:bounds(c) for name,c in response.items()})
 
 
+def register(model, request):
+    """Bracket absorption for two unknown-correlated inputs and a common angular offset."""
+    H,_ = _checked(model)
+    edges = model["input"]["glass_edges_deg"]
+    grid = request["offsets_deg"]
+    windows = request["windows"]
+    def ordered(a):
+        return (isinstance(a,list) and all(type(v) in (float,int) and isfinite(v) for v in a)
+                and all(y-x>1e-10 for x,y in zip(a,a[1:])))
+    if not (ordered(grid) and 2<=len(grid)<=65 and ordered(edges)
+            and edges[0]==-90 and edges[-1]==90 and 1<=len(windows)<=16
+            and set(request)=={"powers_W","source","windows","offsets_deg"}):
+        raise ValueError("expected ordered offsets, detector edges and calibrated windows")
+    common = dict(source=request["source"],powers_W=request["powers_W"])
+    baseline = constrain(model,dict(common,readings=[]))
+    # The set inclusions below rely on nonnegative angular density.
+    total = sum(common["powers_W"])
+    if any(baseline["channels"][name]["range_W"][0]<-1e-14*total
+           for name in H if name.startswith("glass_")):
+        raise ValueError("negative glass response")
+    def locate(x):
+        hits = [k for k,t in enumerate(edges) if abs(x-t)<1e-12]
+        if len(hits)!=1:
+            raise ValueError("build with every shifted window edge")
+        return hits[0]
+    pairs = []
+    for w in windows:
+        if w.get("saturated") is not False:
+            return dict(status="unresolved",reason="unknown or clipped response")
+        lo,hi = w["range_W"]
+        span = w["range_deg"]
+        if not (ordered(span) and len(span)==2 and 0<=lo<=hi and isfinite(hi)):
+            raise ValueError("expected angular window and hard power interval")
+        pairs.append([(locate(span[0]+d),locate(span[1]+d)) for d in grid])
+
+    def fit(i,j):
+        readouts,readings = {},[]
+        for w,row in zip(windows,pairs):
+            a,b = row[i]
+            c,d = row[j]
+            lo,hi = w["range_W"]
+            # Core lies inside every window. Envelope contains every window.
+            for l,h,L,U in [(c,b,-total,hi),(a,d,lo,2*total)]:
+                if l>=h:
+                    continue
+                name = f"window_{len(readings)}"
+                readouts[name] = {f"glass_{r}":1 for r in range(l,h)}
+                readings.append(dict(channel=name,range_W=[L,U],saturated=False))
+        return constrain(model,dict(common,readouts=readouts,readings=readings))
+
+    cells,witnesses = [],[]
+    for j,x in enumerate(grid):
+        exact = fit(j,j)
+        if exact["status"]=="bounded":
+            witnesses.append(dict(offset_deg=x,**exact["channels"]["absorbed"]))
+        if j:
+            outer = fit(j-1,j)
+            if outer["status"]=="incompatible":
+                continue
+            bounds = outer.get("channels",baseline["channels"])["absorbed"]["range_W"]
+            cells.append(dict(offset_deg=[grid[j-1],x],outer_W=bounds,
+                              relaxed_status=outer["status"]))
+    if not cells:
+        return dict(status="unresolved" if witnesses else "incompatible",witnesses=witnesses)
+    return dict(status="bracketed" if witnesses else "unresolved",source=request["source"],
+                outer_W=[min(c["outer_W"][0] for c in cells),max(c["outer_W"][1] for c in cells)],
+                cells=cells,witnesses=witnesses)
+
+
 def _poisson(k,t):
     """Invert two one-sided Poisson Chernoff bounds outwards."""
     from math import log1p
@@ -455,6 +524,8 @@ if __name__ == "__main__":
         result = build(data)
     elif sys.argv[1:] == ["predict"]:
         result = predict(data["model"], data["modes"])
+    elif sys.argv[1:] == ["register"]:
+        result = register(data["model"],data["request"])
     elif sys.argv[1:] == ["count"]:
         result = count(data["model"],data["request"])
     elif sys.argv[1:] == ["constrain"]:
@@ -462,5 +533,5 @@ if __name__ == "__main__":
     elif sys.argv[1:] == ["compare"]:
         result = compare(data["reference"],data["candidate"],data["channel"])
     else:
-        raise SystemExit("choose build, predict, compare, constrain or count")
+        raise SystemExit("choose build, predict, compare, constrain, register or count")
     print(json.dumps(result,allow_nan=False))
