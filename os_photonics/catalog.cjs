@@ -418,7 +418,7 @@ module.exports = {
   },
   "open2d": {
     "group": "Scattering / 散射",
-    "description": "Open-boundary 2D TE frequency-domain scattering / 二维开放边界 TE 频域散射",
+    "description": "Open-boundary 2D TE and TM frequency-domain scattering / 二维开放边界 TE 与 TM 频域散射",
     "guide": "docs/open2d.md"
   },
   "twobeam": {
@@ -463,7 +463,7 @@ module.exports = {
   },
   "linefocus": {
     "group": "Scattering / 散射",
-    "description": "Focused line scattering and heat / 线聚焦散射与吸收",
+    "description": "Single or opposed line foci and heat / 单侧或相向线聚焦散射与吸收",
     "guide": "docs/linefocus.md"
   },
   "ordertable": {

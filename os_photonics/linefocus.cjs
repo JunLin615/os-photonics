@@ -9,7 +9,7 @@ const positive=v=>Number.isFinite(v)&&v>0
 // Angular spectrum of a line focus. Use the same nodes for exciting
 // the contrast currents and resolving the forward interference term.
 module.exports=function linefocus({device,source,power_W,length_y_m,center_m,
-  pupil,focus_nm=[0,0],panels=32,collection_deg=[-90,90]}) {
+  pupil,opposed_pupil,focus_nm=[0,0],panels=32,collection_deg=[-90,90]}) {
   const k=tau*(device.background_n??1)/device.wavelength_nm
   const [lo,hi]=collection_deg
   if (!(positive(power_W)&&positive(length_y_m)&&positive(k)&&
@@ -19,16 +19,29 @@ module.exports=function linefocus({device,source,power_W,length_y_m,center_m,
       lo>=-90&&lo<hi&&hi<=90&&Number.isInteger(panels)&&panels>=4&&panels<=1024&&
       Array.isArray(pupil)&&pupil.length>=1&&pupil.length<=128))
     throw Error('Invalid angular focus, power, detector or device')
+  const bilateral=opposed_pupil!==undefined
+  if(bilateral&&(!Array.isArray(opposed_pupil)||opposed_pupil.length<1||opposed_pupil.length>128))
+    throw Error('Expected 1 to 128 opposing pupil bins')
+  const entries=[...pupil]
+  if(bilateral)for(const {range_deg,amplitude} of opposed_pupil){
+    if(!Array.isArray(range_deg)||range_deg.length!==2||
+       !range_deg.every(a=>Number.isFinite(a)&&a>=-90&&a<=90))
+      throw Error('Expected opposing pupil angles relative to -z')
+    entries.push({range_deg:range_deg.map(a=>a+180),amplitude})
+  }
   const edges=new Set([-90,90,270])
-  let previous=-90,total=0
-  for (const {range_deg,amplitude} of pupil) {
+  let previous=-90,total=0,forward=0,backward=0
+  for (const [i,{range_deg,amplitude}] of entries.entries()) {
     const [a,b]=range_deg
     if (!(Array.isArray(range_deg)&&range_deg.length===2&&[a,b].every(Number.isFinite)&&
-        a>=previous&&a<b&&b<=90&&Array.isArray(amplitude)&&amplitude.length===2&&
-        amplitude.every(Number.isFinite))) throw Error('Order non-overlapping forward pupil bins')
+        a>=previous&&a<b&&b<=(i<pupil.length?90:270)&&Array.isArray(amplitude)&&amplitude.length===2&&
+        amplitude.every(Number.isFinite))) throw Error('Order non-overlapping pupil bins')
     edges.add(a)
     edges.add(b)
-    total+=abs2(amplitude)*(b-a)*rad
+    const energy=abs2(amplitude)*(b-a)*rad
+    if(i<pupil.length)forward+=energy
+    else backward+=energy
+    total=forward+backward
     previous=b
   }
   if (!positive(total)) throw Error('Require a nonzero pupil')
@@ -36,7 +49,7 @@ module.exports=function linefocus({device,source,power_W,length_y_m,center_m,
   for(let i=1;i<sorted.length;i++) {
     const a=sorted[i-1],b=sorted[i],n=Math.ceil(panels*(b-a)/180)
     const weight=(b-a)*rad/n
-    const entry=pupil.find(({range_deg:[l,h]})=>l<=a && b<=h)
+    const entry=entries.find(({range_deg:[l,h]})=>l<=a && b<=h)
     for(let j=0;j<n;j++) {
       const deg=a+(b-a)*(j+.5)/n
       const sx=Math.sin(deg*rad),sz=Math.cos(deg*rad)
@@ -83,7 +96,9 @@ module.exports=function linefocus({device,source,power_W,length_y_m,center_m,
     return {angle_deg:deg,weight_rad:weight,incident:[a,b],outgoing,watts}
   })
   return {...diagnostics,reference_W_m2,reference_E_V_m,reference_H_A_m,heat:{...heat,integrated_W,integral_error_W},spectrum,
-    transmitted_W,reflected_W,collected_W,scattered_W:power_W*scattering_nm/width_nm,
+    ...(bilateral?{forward_in_W:power_W*(forward/total),backward_in_W:power_W*(backward/total),
+      forward_out_W:transmitted_W,backward_out_W:reflected_W}:{transmitted_W,reflected_W}),
+    collected_W,scattered_W:power_W*scattering_nm/width_nm,
     extinction_W:power_W*extinction_nm/width_nm,absorbed_W:heat.total_W,
     balance_error_W:power_W-transmitted_W-reflected_W-heat.total_W,
     flux_balance_error_W:power_W*flux_balance_error_nm/width_nm}

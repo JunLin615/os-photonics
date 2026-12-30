@@ -71,3 +71,45 @@ and conductivity. The equal-power constraint alone cannot test the mapping.
 功率均分到对应两个四分之一格，保留左右和前后偏置。示例以左边界为原点
 独立核对一阶矩与远端平均温升，其他各面绝热。这里只检验热源映射，
 未解决真实材料内部的亚格场。
+
+## Opposed coherent pupils / 相向相干照明
+
+```python
+from os_photonics import solve
+q = solve({"task":"examples"})["linefocus"]
+for pol in ("TE","TM"):
+    device = dict(q["device"], polarization=pol, indices=[[[1.25,.05]]])
+    for sign in (1,-1):
+        reverse = [dict(range_deg=[-45,45],amplitude=[sign,0])]
+        r = solve(dict(q, device=device, opposed_pupil=reverse))["result"]
+        print(pol, sign, r["absorbed_W"], r["balance_error_W"])
+```
+
+Give opposed_pupil as 1–128 additional bins using the same ordering,
+units and global Ey or Hy basis as pupil. Local angle α means global
+180°+α. Its wavevector is proportional to (−sin α,−cos α) in (x,z).
+Both pupils use the same focus_nm and phase reference. Normalize the
+sum of their incoming powers to power_W. Do not subtract counterflow.
+The coherent sum drives one Maxwell solve. A change of direction
+reverses the electric field associated with fixed Hy at normal incidence.
+
+With opposed_pupil present the output reports forward_in_W and
+backward_in_W by propagation sign, forward_out_W at +z and
+backward_out_W at −z. The original transmitted_W and reflected_W
+labels are omitted because each output can contain both paths.
+collection_deg remains on the +z side. With only pupil present the
+original contract remains unchanged.
+
+At 1 mW total on a **single discrete cell**, even and odd TE give
+about 8.2894 µW and zero heat. Odd Hy has a node but a large electric
+field, giving about 4.4806 µW versus 0.1575 µW for even Hy. Mirror
+symmetry requires equal outputs for either parity. The average of
+the two absorbed powers equals the single-sided result. The nonzero
+TM even response depends on discretization. Inspect both flux and
+far-field residuals before using these numbers. This is a symmetry
+control, with no continuum accuracy claim.
+
+相向入瞳的局部角度加 180° 得到全局角度。按两侧入射功率之和归一化，
+共用相位原点和焦点。相加的是相干场。TE 用全局 Ey，TM 用全局 Hy。
+反向传播时相同的 Hy 在正入射下对应相反的电场。输出按传播方向区分两侧，
+接收角仍在 +z 侧。单格算例仅检查奇偶性和功率账目，不能据此确定连续介质吸收。
