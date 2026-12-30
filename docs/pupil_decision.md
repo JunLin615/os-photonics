@@ -360,3 +360,35 @@ hypothetical observation to the prior 0/2. Its original score remains.
 事后新增合成参考。第一条曲线保留两支，第二条缩至约
 [534.37402,534.37542] nm。10001 点复核一致。单标定区间仍超留出
 宽度预算；4×2 分箱判负且宽度达标。原 0/2 不变。
+
+### Finite marker profile / 有限宽参考线
+
+Optionally add a profile to the marker, for example
+
+```json
+{"offsets_nm":[-0.08,0,0.14],"heights":[0,1,0],"tolerance_nm":0.000001}
+```
+
+Use a known nonnegative linear **power** density between offsets,
+zero beyond them, stable across all pairs. The marker parameter is the
+wavelength at offset zero. For an asymmetric line the centroid may
+differ. Calibrate across its entire translated support. Weight each
+integral by wavelength for photon counting. On each interval between
+knot crossings, represent the two signed count inequalities as quartic
+Bernstein polynomials. Subdivide ambiguous pieces by de Casteljau.
+Keep undecided pieces at tolerance in the outer union only. The inner
+interval endpoints are rational strings. A common witness must be in
+the inner union. Outer membership alone can remain unresolved.
+
+Run `python benchmarks/pupil_line.py` for the [synthetic asymmetric
+test](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225431209).
+Independent Gaussian integration and raw brightness tests at 1001
+centers find no missed feasible points or incorrect inner admissions.
+The fit encloses 534.375 nm in [534.37406,534.37576] nm. The held
+share lies in [.44109,.44193]. Forcing zero linewidth rejects the fit.
+
+可选给出已知分段线性功率谱，支撑外为零。参考波长定义在零偏移处，
+非对称线的质心可能不同。标定须覆盖全部平移范围。按波长加权换算
+光子，在结点交叉间以四次 Bernstein 多项式表示计数不等式。细分到
+容差仍未定的区间只进入外界，联合见证必须落在内界。合成参考在
+1001 点独立复核未发现外界遗漏或内界误收。强制单色会拒绝拟合。

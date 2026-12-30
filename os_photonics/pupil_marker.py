@@ -5,6 +5,7 @@ import sys
 from .analyzer_swap import _Dark
 from .pupil_budget import _span
 from .pupil_center import solve as _center
+from .pupil_line import Profile
 from .sector_pupil import _interval, _number
 
 
@@ -72,7 +73,7 @@ def _prediction(segments,support):
 
 
 def _fit(*,source,kind,marker_nm,frames,risk,stationary_line,independent_poisson,
-         simultaneous,unsaturated,stable_dark):
+         simultaneous,unsaturated,stable_dark,profile=None):
     if (not isinstance(source,str) or not source.strip() or kind not in ("synthetic","measured")
             or not 1e-12<=_number(risk)<1 or not 2<=len(frames)<=32
             or {x["split"] for x in frames}!={"fit","holdout"}):
@@ -82,8 +83,11 @@ def _fit(*,source,kind,marker_nm,frames,risk,stationary_line,independent_poisson
         raise ValueError("use positive marker wavelength")
     report = dict(source=source,kind=kind,risk=risk,marker_nm=marker_nm)
     if not all(flag is True for flag in (stationary_line,independent_poisson,simultaneous,unsaturated,stable_dark)):
-        return dict(report,status="unresolved",reason="marker assumptions"),[],[]
-    fit = [domain]
+        return dict(report,status="unresolved",reason="marker assumptions"),[],[],[]
+    shape = Profile(**profile,domain=domain) if profile is not None else None
+    if shape:
+        report["profile"] = profile
+    fit = inner = [domain]
     held,seen,counts = [],set(),{}
     for row in frames:
         key = row["id"]
@@ -95,23 +99,39 @@ def _fit(*,source,kind,marker_nm,frames,risk,stationary_line,independent_poisson
         seen.update((key,blocked.key))
         net = blocked.add(row)
         counts[key] = blocked.describe()
-        segments = _segments(row["table"],domain)
-        support = _admitted(segments,blocked.probability(net) if net else None,gain)
+        table = row["table"]
+        segments = _segments(table,shape.support if shape else domain)
+        limits = blocked.probability(net) if net else None
+        if shape:
+            support,inside = shape.admitted(table,domain,limits,gain)
+        else:
+            support = inside = _admitted(segments,limits,gain)
         if row["split"]=="fit":
             fit = _intersect(fit,support)
+            inner = _intersect(inner,inside)
         else:
-            held.append((key,segments,support))
+            held.append((key,segments,table,support,inside))
     report["counts"] = counts
     if not fit:
-        return dict(report,status="fit_mismatch"),[],[]
+        return dict(report,status="fit_mismatch"),[],[],[]
     joint = fit
     predictions = []
-    for key,segments,support in held:
-        predictions.append(dict(id=key,share=_prediction(segments,fit)))
+    if shape:
+        report["inner_fit_nm"] = _strings(inner)
+    for key,segments,table,support,inside in held:
+        share = shape.prediction(table,fit) if shape else _prediction(segments,fit)
+        predictions.append(dict(id=key,share=share))
         joint = _intersect(joint,support)
-    report.update(status="not_excluded" if joint else "holdout_mismatch",fit_nm=list(map(_span,fit)),
-                  joint_nm=list(map(_span,joint)),holdout=predictions)
-    return report,fit,joint
+        inner = _intersect(inner,inside)
+    if shape:
+        report["inner_joint_nm"] = _strings(inner)
+    status = "not_excluded" if inner else "unresolved" if joint else "holdout_mismatch"
+    report.update(status=status,fit_nm=list(map(_span,fit)),joint_nm=list(map(_span,joint)),holdout=predictions)
+    return report,fit,joint,inner
+
+
+def _strings(intervals):
+    return [[str(a),str(b)] for a,b in intervals]
 
 
 def compare(**marker):
@@ -126,7 +146,7 @@ def solve(*,marker,marker_minus_center_nm,independent_marker,spectrometer,alpha,
         raise ValueError("reserve a separate marker risk")
     if independent_marker is not True:
         return dict(status="unresolved",reason="independent marker required")
-    audit,fit,joint = _fit(**marker)
+    audit,fit,joint,inner = _fit(**marker)
     report = dict(marker=audit,combined_risk=_span([risk])[1],marker_minus_center_nm=marker_minus_center_nm)
     if not fit:
         return dict(report,status=audit["status"])
@@ -138,7 +158,7 @@ def solve(*,marker,marker_minus_center_nm,independent_marker,spectrometer,alpha,
 
     branches = []
     possible = []
-    consistent = transfer(joint)
+    consistent = transfer(inner)
     witness = None
     for interval in transfer(fit):
         spec = dict(spectrometer,source_interval_nm=_span(interval))
@@ -153,7 +173,7 @@ def solve(*,marker,marker_minus_center_nm,independent_marker,spectrometer,alpha,
             if panel.get("joint_weights"):
                 center = _number(panel["trial_center_nm"])
                 if witness is None and any(x<=center<=y for x,y in consistent):
-                    segment = _intersect(joint,[(center+a,center+b)])[0]
+                    segment = _intersect(inner,[(center+a,center+b)])[0]
                     line = sum(segment)/2
                     witness = dict(center_nm=str(center),marker_nm=str(line),
                                    marker_minus_center_nm=str(line-center),
@@ -164,7 +184,7 @@ def solve(*,marker,marker_minus_center_nm,independent_marker,spectrometer,alpha,
     high = max(r["residual_W"][1] for r in possible)
     status = "above" if low>0 else "below" if high<0 else "unresolved"
     if witness is None:
-        status = ("holdout_mismatch" if not consistent or all(r["status"]=="holdout_mismatch" for r in possible)
+        status = ("holdout_mismatch" if not transfer(joint) or all(r["status"]=="holdout_mismatch" for r in possible)
                   else "unresolved")
     return dict(report,status=status,branches=branches,residual_W=[low,high],
                 matched=witness is not None,joint_witness=witness)
