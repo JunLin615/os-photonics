@@ -16,3 +16,16 @@ for bad in (dict(stable_gain=False), dict(dark_counts=[]), dict(ratio_error=1)):
     except ValueError:
         continue
     raise AssertionError(bad)
+
+# An unknown 2:1 input split cancels under exact arm interchange.
+swapped = dict(stable_gain=True, reciprocity_error=0, counts=[[[100000000000, 220000000000]]],
+               dark_counts=[blank], swapped_counts=[[[200000000000, 110000000000]]],
+               swapped_dark_counts=[blank])
+pair, = referenced_ratios(**dict(args, reference=swapped))["ratios"]
+assert pair.contains(1) and .9999 < pair < 1.0001
+try:
+    referenced_ratios(**dict(args, reference=dict(swapped, ratio_error=0)))
+except ValueError:
+    pass
+else:
+    raise AssertionError("ambiguous reference model")

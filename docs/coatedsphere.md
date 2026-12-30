@@ -721,3 +721,28 @@ All inputs are synthetic with stable gains.
 16 次后分别为 115 与 110。留出把反臂参考功率增大 10 ppm，忽略时
 高档力覆盖仅 89/160。纳入偏差恢复覆盖，仍仅 38/160 已决。合成仿真
 要求增益稳定，未证参考标定精度。
+
+### Interchanged reference arms / 交换参考光臂
+
+For an unknown split, replace ratio_error in the reference dictionary
+with reciprocity_error, swapped_counts and swapped_dark_counts.
+Keep fixed detector order and exchange the light reaching each arm.
+With stable reverse/forward detector gain g and aggregate reference
+power ratios r and s, the two count ratios have product g²rs.
+Require a bound on |rs−1| for each line. Separate repeats need not
+have the same brightness. Per-exposure swaps alone do not ensure
+reciprocity of the aggregate if split and brightness vary together.
+Share the reference risk equally before and after interchange.
+Run `python -I benchmarks/line_swap.py` for the
+[synthetic comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8232417032).
+
+With a 10 ppm input imbalance, exact interchange resolves 80/160
+high-count frames for one pair and 99/160 for eight pairs. With a
+20 ppm product error, ignoring the drift over eight pairs covers
+only 75/160 power-ratio pairs and 121/160 force pairs. Allowing that
+error covers all 160, resolving 34. Low-count settings resolve 32
+each. No resolved sign error occurred.
+
+探测器顺序不动，交换光路，限制两次总功率比乘积偏离一的程度。未知
+10 ppm 偏差下，精确交换八对高档判定 99/160。若交换后乘积偏差为
+20 ppm 却未计入，力覆盖 121/160，计入后覆盖全部但仅判定 34/160。
