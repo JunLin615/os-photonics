@@ -7839,3 +7839,44 @@ a half-cell extrapolation to the support face.
 可实现。256 格、600 mW、100 ns 的温升上界从 17.193 K 经一次、
 八次更新降至 7.076、5.078 K 以内，支撑层低于 1.450 K。
 三项 10 ns 组合的全域上界未收紧。仅细化已有周期解上界。
+
+### Contact bounds before solving / 周期映射的接触界
+
+[15L](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8238308429).
+Use `guided_pulse_contact.invariant` with the 15K arguments. Run
+`python -I tests/guided_pulse_invariant.py` and
+`python -I examples/guided_pulse_invariant.py`. The returned
+`original` keeps the 15D decision. The new test concerns existence
+and uniqueness only.
+
+Apply 15K to two **linear** periodic heat responses. One source is
+the depth-resolved absorption envelope multiplied by the rectangular
+drive. The other uses the absolute derivative envelope for a unit
+kelvin input difference. These are prescribed nonnegative source
+profiles, independent of the unknown solution. Both responses exist
+by passive decay. The original zero-shift bounds apply directly to
+these comparison sources even when their computed rises exceed
+20 K. Optical properties are evaluated only inside the prescribed
+temperature range. Each signed contact current obeys the 15K prefix
+estimate using its own load and storage.
+
+By heat positivity the first response bounds the clipped optical
+heat map. The second dominates the absolute difference of two map
+outputs divided by their input distance in kelvin. The actual
+difference source may have either sign. Require a final stack rise
+strictly below 20 K and the unit-input response strictly below 1 K.
+Then the 15D contraction argument applies and clipping is inactive.
+
+For the original 15 cases, 6 certify initially, 10 after one
+contact update and 11 after eight. At eight, two additional cases
+contract but lack range (600 mW continuous and 2 W, 500 ns).
+Continuous 1 W and 2 W lack both checks. Both precisions and segment
+counts agree. The 16-cell test compares periodic pulse-end peaks
+over all cells using independent absorption at 320 K and absolute
+319–320 K secants. These samples do not certify the continuum.
+
+先对规定的吸收包络和单位温差绝对导数包络分别解被动周期热响应，
+各自以带符号接触能量约束更新。真实差分源允许正负，使用热响应
+正性限制其绝对值。原 6/15，一次更新 10/15，八次 11/15 可证
+存在唯一温区内周期解。另有两项仅收缩、两项两判据均未决。
+不从零移位判据推断启动时间或指定指数率。
