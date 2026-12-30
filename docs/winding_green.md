@@ -724,3 +724,57 @@ projection of positive temperature rises.
 固定十六个等宽球内热源时，质心给出严格移动量下界。两组分配都取到
 下界且满足完全相同的训练约束，仍允许 121 投影反号。211 与层差不能
 区分它们。这是另造的解析对照，原光学拟合仅有数值并列证据。
+
+### Distinguishing the ties / 区分并列热源
+
+After installation run `python examples/heat_readout.py` for #7
+registration 8230858384. Take the right minus left mean rise in
+the middle quarter of y at two depths, the cold and insulated end
+quarters of the cube. These are four disjoint volume averages. A
+full-width y control gives less than 3.18e−22 K absolute contrast.
+No temperature measurement or instrument resolution is assumed.
+
+`thermal_receiver.response` gives K/W for uniform source boxes and mean
+receiver temperatures in a cube with one isothermal bottom and insulated
+other faces. Supply bounds in meters from the bottom corner. Every pair
+must have a positive depth gap. For normalized depths u < v and lateral
+frequency q = π hypot(m,n), the vertical factor is
+
+    sinh(q u) cosh(q (1−v)) / (q cosh(q)).
+
+Use u at zero frequency. Average both depths analytically and scale
+by 1/(k L). The lateral cosines contribute at most four including
+normalization. Each shell max(m,n)=j has 2j+1 terms. For fractional
+gap g the omitted shells j≥N contribute at most
+12 exp(−πNg) / (π k L (1−exp(−πg))) K/W. This bounds truncation alone.
+
+On the fixed sixteen cubes, differences and 121 are odd in x and even
+in y. That sector has two y radii times two depths. The x centroid
+and 100 constraints force the sum over radii to vanish separately at
+each depth, since the sine factors differ. The two remaining patterns
+are the inner-minus-outer signs of heat_twins in each layer. Using the
+64-term-per-axis matrix gives condition number 2.05 and reconstruction
+
+    T121 ≈ 0.18736570 ΔT_cold + 0.03949945 ΔT_insulated.
+
+The unrounded formula was checked on the full row space modulo those
+two constraints. For 1 pW the residual is below 1.19e−23 K, and the
+propagated truncation bound below 2.42e−21 K on the seven inputs.
+This fit uses the analytic forward model. The independent check uses
+cell-centered finite-volume eigenvectors and eigenvalues on aligned
+64³ and 128³ meshes with the same readout weights. Among six resolved
+inputs the largest relative errors were 0.428% and 0.106% rounded up.
+The symmetric control remains unresolved.
+
+For each region allow absolute error e. Add e times the sum of absolute
+readout coefficients (about 0.45373), the propagated 64-term tail and
+the observed reconstruction residual. Under the synthetic continuum
+model, e = 1e−14 and 1e−12 K each preserve 1% in all six cases. At
+1e−10 K all six retain sign but none guarantees 1%. At 1e−8 K no sign
+is guaranteed. This excludes unknown geometry, calibration, model error
+and floating-point bounds.
+
+四个分区均温形成两组左右差，能区分十六个固定热源上的并列分配。整宽
+对照与原整截面层差均不能提供此信息。独立离散算子复核保留同一组权重，
+不从上层扰动推断下层。精度要求依赖假设的绝对测温误差和已知训练约束。
+不外推到更一般的连续热源，也未证实仪器具备这样的分辨率。
