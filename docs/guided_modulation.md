@@ -2633,3 +2633,32 @@ retain their continuity obstruction.
 0.01 K 目标下均匀铺满口径为 0/6，保留空间分布为 2/6。128 段
 4096 阶两频率光滑中心误差界为 4.515 和 4.238 mK。仍用光层深度均温，
 不含舍入，不改变原条带常值失败。
+
+### Coherent lateral readout / 横向相干读出
+
+`strip_opd` and `strip_bands` now accept normalized `edges` for unequal
+source widths. With `cosine=True` the first returns reflected OPD modes
+in metres. For the second, set `midpoints=N` to evaluate the cosine
+series for both temperatures and paths at x/L=(j+½)/N. This uses a
+phase-shifted inverse FFT, requiring degree below 2N. It checks probe
+temperature at those points only. Omit midpoints to evaluate at segment
+means. Common motion always uses the zero spatial mode. Average complex
+fields with weights 1/N or, for the differential channel, +1/N on
+the left and −1/N on the right (even N).
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228245991).
+Run `python -I tests/guided_smooth.py` and `python examples/guided_smooth_field.py`.
+For the 128 segment, 4096 mode center compare 4096/8192 points and
+64/128 phases. The largest change from the fine reference is below
+3.834e−12. Both frequencies, both apertures, total and motion increment,
+and orders +1, −1, +2, −2 meet 0.5% + 1e−11. At 1% + 1e−11 the
+original 32 strip 256 mode readout and the 16 and 64 segment smooth
+readouts each pass 32/32. Common motion passes 8/8 for each full
+aperture observable and 0/8 for each differential observable, even
+at the finest sampling. These comparisons concern finite predictions.
+
+两接口现支持非等宽源，光程可返回余弦系数，读出可在等距中点采样
+温度和光程，统一运动始终用空间零阶。左正右负各按总点数归一化，
+先求复场再相干加权。两频率、两口径、总场与运动增量、正负一二阶
+交叉加密均满足分辨条件。原 32 条带及 16、64 段光滑中心各过 32/32。
+统一光程两项全口径各 8/8，半差各 0/8。仅为有限离散比较。
