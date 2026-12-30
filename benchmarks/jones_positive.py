@@ -24,6 +24,10 @@ def trial(row, data, *, joint=False):
                     options = dict(joint=True, steps=12) if joint else dict(tie=tie)
                     bound = positive_lower(intervals=out["intervals"], squared_norm=2,
                                            vector=v, **options)
+                    if joint and bound["status"] == "bounded":
+                        bound["certificate"] = dict(intervals=out["intervals"], squared_norm=2,
+                                                    vector=[[z.real, z.imag] for z in v],
+                                                    cuts=bound["cuts"], lower=bound["lower"])
                     yield dict(radius_nm=row["table"]["radius_nm"], fixed=row["fixed"], scale=row["scale"],
                                quantity=key, state=i, tie=tie, width=width, slope=slope, reference=refs[i][key],
                                tolerance=tol, **bound)

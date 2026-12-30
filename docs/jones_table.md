@@ -684,3 +684,30 @@ within tolerance. Different LP tie choices can change the cut sequence.
 复算。侧带排零由 6/128 增至四轮 14/128、十二轮 19/128。净功率
 仍为 112/128。147 项触及轮数上限，109 项数值上未见负特征值。
 求解器对并列解的选择可影响路径，未证明可行性或最优性。
+
+### Replaying a lower bound / 独立复核下界
+
+```sh
+python benchmarks/jones_positive.py --joint >bounds.jsonl <shutter.jsonl
+python -I benchmarks/jones_certificate.py <bounds.jsonl
+python -I tests/jones_certificate.py
+```
+
+Only the first command needs numerical packages. The remainder
+uses `os_photonics.jones_certificate.verify(**row["certificate"])`.
+Inputs include the sixteen rational signal intervals, squared probe
+norm, query and cut directions as four [real, imaginary] pairs each,
+nonnegative weights and the claimed lower bound. Preserve floating
+directions on JSON round trips. The verifier builds the signed sum
+of outer products and evaluates its trace against each reading basis
+matrix. It checks the bound conditional on PSD and the supplied
+intervals. It cannot verify their origin or physical feasibility.
+
+All 256 joint certificates replay. Increasing each claimed lower bound
+by its observable's numerical tolerance gives 256 insufficient proofs.
+A stronger bound might still exist with other supporting directions.
+
+复核只需标准库。先合成外积矩阵，再对每个单位读数重建响应求迹。
+保留 JSON 浮点方向的原精度。256 个证书全部复核，逐项把声明下界
+抬高原数值容差后，原证书均不足。结果只在给定区间与功率半正定
+假设下成立，不能证明数据来源、物理可行性或下界最优。
