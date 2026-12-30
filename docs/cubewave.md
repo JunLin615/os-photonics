@@ -565,3 +565,6 @@ Resolve mesh, angular accuracy and phase statistics separately.
 受力绝对值至多为峰值的 60%，仍不能判定方向。若平均相量的模
 最多为 0.5，该读数与模型不相容。假定光学吸收与共同曝光一致，
 未把实际温度直接当作吸收功率。
+
+See [prescribed independent mirror forces](mirror_couple.md) for a rigid
+bench and support response. 预设镜面力偶单独验算，未从整体力推测局部分布。
