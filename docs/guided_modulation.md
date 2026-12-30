@@ -2900,3 +2900,30 @@ and 0.139 nW from the fine calculation. This is a finite comparison.
 每层 4 对 8 子片的对照未达分辨线。用互易算法细化，8 子片与原法
 一致，16 对 32 子片两频率均达到分辨线。10 µK、1 nW 限值下均匀
 分配均失败，二、四、八阶矩均过。仅为有限离散比较，未证明唯一性。
+
+### Probe from thermal cosine modes / 热余弦模相干读出
+
+`guided_lateral.modal_bands` takes the `cosine_K` and `support_W`
+arrays from the moment cycle. Use the same thermal parameters, length
+and frequency. The mechanical transfer acts on the supplied heat
+entering the support. The temperature cosine modes independently
+set local probe indices. As for `strip_bands`, read signed complex
+orders at uniform midpoints and combine with amplitude weights.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228648365).
+Run `python -I tests/guided_moment_cycle.py` and
+`python examples/guided_moment_bands.py`. With 2048 midpoints and
+128 readout phases the 16 and 32 subdivision fields agree at
+0.5% + 1e−11 for all 32 observables. Compared with the latter at
+1% + 1e−11 the uniform, degree 2, 4 and 8 models each pass 32/32.
+Even the uniform control passes this detector test despite the
+temperature and support discrepancies. Relative to degree 8, first
+switching the temperature array changes total field by up to
+7.823e−10, then switching motion by up to 7.126e−12. Replacing
+local motion by a common path still fails all 16 differential
+observables for every model. Finite-grid results only.
+
+直接输入温升和传至支承的热流余弦系数，分别决定折射率和支承运动。
+2048 中点、128 相位下，16 与 32 子片读出满足分辨线。按 1% 加
+1e−11 比较，均匀、二、四、八阶各过 32/32，不能从此推断均匀
+沉积的温度和热流准确。每种模型改用统一光程后差分均为 0/16。

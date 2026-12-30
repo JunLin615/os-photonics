@@ -151,7 +151,6 @@ def strip_opd(*, thermal, length_m, frequency_Hz, modes, power_W,
     watts per strip and layer. Use the constrained guided_patch solid.
     """
     import numpy as np
-    from .guided_patch import _transfer
 
     q = np.asarray(power_W)
     if (q.ndim != 3 or not q.size or q.shape[2] != thermal["count"]
@@ -167,23 +166,19 @@ def strip_opd(*, thermal, length_m, frequency_Hz, modes, power_W,
     if edges is not None:
         basis = _segments(edges, q.shape[1], modes)
     lateral = (np.pi*m/length_m)**2
-    mu = E_Pa/(2*(1+nu))
-    axial = 2*mu*(1-nu)/(1-2*nu)
-    scale = -2*h*h*alpha_per_K*(1+nu)/((1-nu)*k*thermal["area_m2"])
-    paths = []
+    support = []
     for j, source in enumerate(q):
         w = 2*np.pi*j*frequency_Hz
         a = h*np.sqrt(lateral+1j*w*c/k)
-        b = h*np.sqrt((mu*lateral+density_kg_m3*(-w*w+1j*w*mass_per_s))/axial)
-        transfer, _ = _transfer(a, b)
         flux = np.zeros(len(m), complex)
         for p, column in zip(np.eye(q.shape[2]), (basis @ source).T):
             r = cap_response(**thermal["cap"], support_argument=a, support_resistance=h/k,
                              lateral_per_m2=lateral, omega=float(w), slices=None,
                              source_fractions=p.tolist())
             flux += r["flux_ratio"]*column
-        paths.append(scale*((1.+(m != 0))*transfer*flux))
-    paths = np.asarray(paths)
+        support.append((1.+(m != 0))*flux)
+    paths = _opd_modes(thermal, length_m, frequency_Hz, np.asarray(support),
+                       E_Pa, nu, density_kg_m3, mass_per_s, alpha_per_K)
     if not np.isfinite(paths).all():
         raise ValueError("unresolved strip support path")
     return paths if cosine else paths @ basis
@@ -197,10 +192,57 @@ def strip_bands(*, thermal, length_m, frequency_Hz, modes, power_W, bath_K,
     With midpoints omitted, evaluate at segment means as before.
     """
     import numpy as np
-    from .guided_periodic import _stack
 
     paths = strip_opd(thermal=thermal, length_m=length_m, frequency_Hz=frequency_Hz,
                       modes=modes, power_W=power_W, edges=edges, cosine=True, **mechanics)
+    freq = [j*frequency_Hz for j in range(len(paths))]
+    basis, project = _project(thermal, length_m, np.shape(power_W)[1], modes, freq, edges)
+    coeff = project(np.asarray(power_W))
+    return _bands(thermal, paths, coeff, basis, bath_K, coating, samples, orders, midpoints)
+
+
+def modal_bands(*, thermal, length_m, frequency_Hz, cosine_K, support_W, bath_K,
+                coating, mechanics, samples, orders, midpoints):
+    """Read probe sidebands from temperature and support heat cosine modes.
+
+    Supply rises [harmonic,layer,mode] and heat [harmonic,mode] in
+    equivalent full-face watts. The paths include support motion only.
+    """
+    import numpy as np
+
+    coeff, flux = np.asarray(cosine_K), np.asarray(support_W)
+    if (coeff.ndim != 3 or not coeff.size or coeff.shape[1] != thermal["count"]
+            or flux.shape != coeff.shape[::2] or midpoints is None
+            or not all(a.dtype.kind in "fiuc" and np.isfinite(a).all() and not np.any(a[0].imag)
+                       for a in (coeff, flux))
+            or not all(_finite(v) and v > 0 for v in (frequency_Hz, length_m, mechanics["E_Pa"],
+                       mechanics["density_kg_m3"], mechanics["mass_per_s"]))
+            or not _finite(mechanics["alpha_per_K"]) or not _finite(mechanics["nu"])
+            or not -1 < mechanics["nu"] < .5):
+        raise ValueError("check mode arrays, dimensions and damped support")
+    thermal_matrix(**thermal, frequency_Hz=0.)
+    paths = _opd_modes(thermal, length_m, frequency_Hz, flux, **mechanics)
+    return _bands(thermal, paths, coeff, None, bath_K, coating, samples, orders, midpoints)
+
+
+def _opd_modes(thermal, length_m, frequency_Hz, flux, E_Pa, nu, density_kg_m3, mass_per_s, alpha_per_K):
+    import numpy as np
+    from .guided_patch import _transfer
+    h, k, c = (thermal[key] for key in ("height_m", "conductivity_W_mK", "capacity_J_m3K"))
+    mu = E_Pa/(2*(1+nu))
+    axial = 2*mu*(1-nu)/(1-2*nu)
+    scale = -2*h*h*alpha_per_K*(1+nu)/((1-nu)*k*thermal["area_m2"])
+    lateral = (np.pi*np.arange(flux.shape[1])/length_m)**2
+    w = 2*np.pi*frequency_Hz*np.arange(len(flux))[:, None]
+    a = h*np.sqrt(lateral+1j*w*c/k)
+    b = h*np.sqrt((mu*lateral+density_kg_m3*(-w*w+1j*w*mass_per_s))/axial)
+    return scale*flux*_transfer(a, b)[0]
+
+
+def _bands(thermal, paths, coeff, basis, bath_K, coating, samples, orders, midpoints):
+    import numpy as np
+    from .guided_periodic import _stack
+    modes = paths.shape[1]-1
     count = len(paths)
     if (type(samples) is not int or samples <= 2*(count-1) or not _finite(bath_K)
             or not isinstance(orders, (tuple, list)) or not orders
@@ -216,9 +258,6 @@ def strip_bands(*, thermal, length_m, frequency_Hz, modes, power_W, bath_K,
             or not np.isclose(layer["thickness_nm"]*1e-9, thermal["cap"]["thickness_m"], atol=0, rtol=1e-12)
             or min(layer["n"]+layer["dn_dK"]*(t-coating["reference_K"]) for t in (lo, hi)) <= 0):
         raise ValueError("require matched fixed thickness and a positive probe index")
-    freq = [j*frequency_Hz for j in range(count)]
-    basis, project = _project(thermal, length_m, np.shape(power_W)[1], modes, freq, edges)
-    coeff = project(np.asarray(power_W))
     common = paths[:, :1]
     if midpoints is None:
         rise = (coeff @ basis).transpose(0, 2, 1)
