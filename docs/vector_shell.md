@@ -276,3 +276,40 @@ angular materials have stress and refinement checks only.
 在球心，积分权重并入振幅。聚焦光锥按单位立体角等振幅，参考辐照度为功率
 除以真空波长平方。入瞳和散射解需分别加密。八组合成例均通过加密与应力检查，
 其中四个均匀球另与独立聚焦米氏解比较吸收和散射功率。
+
+## Installed comparison / 安装后复算
+
+```sh
+python -m os_photonics --python-guide shell_study
+python -m os_photonics --python-example shell_study | python -m os_photonics.shell_study
+```
+
+The synthetic example compares two grids without a source checkout or
+Node. Install NumPy and SciPy ≥1.15 in the same Python environment.
+An unavailable numerical backend returns unsupported. Python callers can
+use os_photonics.shell_study.compare with the example keyword arguments.
+
+core and each amplitude are [real, imaginary] index pairs. In normalized
+coordinates X=x/R and Y=y/R the shell adds
+
+    (2r/R − 1) Σ amplitude × Re[(X+iY)^order exp(−i order angle)]
+
+with each angle_deg measured from +x toward +y. Order zero is a radial
+ramp. The standing beam uses a complex counter pair. For a focused case
+replace beam with e.g. `{"power_W":0.001,"na":0.8,"basis":"radial","charge":1,"focus_nm":[25,-12,40]}`
+and add pupil_radial and pupil_azimuth to both grids. Choose new SI limits
+for that power scale. Increase all grid counts in the second run.
+
+within_limits means that the observed shifts and flux discrepancies
+satisfy the supplied absolute limits. Force and torque use the largest
+component change. mode_l1_W sums absolute changes across scattered orders,
+zero-padding the coarse tails. balance_W is the larger absolute difference
+between net inward watts and internal absorption. unresolved reports failed
+limits or a numerical failure. No convergence rate, sign certainty or bound
+on untested modes follows. Record the input, output and installation commit.
+
+安装后使用上面的两条命令读取说明并复算。复数材料参数为实部、虚部对，
+谐波角从 +x 向 +y 为正。零阶为径向斜坡，聚焦光束需另设两级入瞳积分
+参数并按功率重新选择误差预算。缺少依赖时返回 unsupported，未达标或
+数值求解失败时返回 unresolved。within_limits 只表示两档变化量与通量差
+均在输入的绝对限值内，不提供严格尾界。请保留输入、输出和版本。
