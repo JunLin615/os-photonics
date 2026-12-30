@@ -581,3 +581,45 @@ drift 为每个信号帧的有符号满量程系数，乘同一未知数 ξ，�
 只约束总计数均值，不单独约束背景项非负。合成例共同和独立漂移界均
 12/12 覆盖且达到宽度要求，高计数时共同约束更窄。忽略漂移在最低档
 四例仍相容，另八例不相容。未校验真实探测器。
+
+## Spatial readout at fixed absorption / 同总吸热下的空间读出
+
+Set `local_heat=True` in shell_pair.response. For each point p in nm
+the returned local_heat["fraction"] contains a dimensionless 2×2
+Hermitian matrix H(p) including the volume quadrature weight. A unit
+input column v deposits P v†H(p)v watts at this point for P incident
+watts. Keep the complex interference terms. Sum before dividing by
+a volume if a thermal cell needs a density.
+
+`equal_heat.extremes(local_heat=..., kernel=...)` accepts a callable on
+the entire point array returning one real number per point. For a
+thermal Green function in K/W it returns a temperature interval in
+K per incident watt. Fix total absorption to half the trace of ΣH.
+On the pure input sphere this cuts a great circle unless all states
+give equal absorption. Project the kernel-weighted observable's three
+polarization coefficients onto the plane of that circle. Opposite
+endpoints give the extremal state columns in ascending order.
+Inspect heat_anisotropy, the half splitting of the heat eigenvalues.
+A barely resolved splitting can change the plane under refinement.
+
+Run `python -I tests/equal_heat.py`. For the
+[synthetic comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225890421)
+use `PYTHONPATH=/path/to/os-physics python examples/equal_heat.py`
+with [Physics 3de26b4](https://github.com/JunLin615/os-physics/tree/3de26b4df32de5cc83061507dbe927d3f056a5c9).
+The cold face at distance z from a source gives a mean temperature
+kernel (Lz−z²/2)/(K L³) for a cube of side L and uniform conductivity K
+with all other faces insulated. The two 1 mW inputs each deposit about
+14.35 µW. Across both shell profiles, the maximum mean rise difference
+is about 0.469 K for z cooling and 0.068 K for x cooling, optimizing
+the input pair separately. Direct field replay agrees to 1e−7 relative.
+On the 4³ grid all eight individual rises pass 1% overall but fail
+mapping and thermal discretization separately. The x differences miss
+by 5.13–5.17%. Both 8³ and 12³ pass all three checks, including differences.
+The beam quadrature is fixed. This is a linear continuum illustration.
+
+开启 local_heat 可取得含体积权重的逐点吸热矩阵，单位输入下的二次型
+为吸热份额。固定总吸热为矩阵和半迹，把实读出核对应的三维向量投到
+同热平面，求两端纯态。若吸热矩阵近简并，平面方向可能不稳定。
+两种合成剖面均有同总吸热而平均温升差约 0.469 K 的状态对。4³ 八项
+绝对温升总误差都过 1% 限，映射和热离散却分别失败，横向温差误差还
+超过 5%。8³ 与 12³ 各项通过。未计算材料随温度变化的反馈。
