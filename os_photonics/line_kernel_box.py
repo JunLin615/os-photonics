@@ -104,14 +104,15 @@ def bias_vertices(points, bias_range, slope):
     return sorted(tails(0))
 
 
-def challenge(*, basis, spectra, floor, bias_range, mixing_range, slope=None, width_range=None):
+def challenge(*, basis, spectra, floor, bias_range, mixing_range, slope=None, width_range=None,
+              phase_radius_rad=None):
     """Sensitivity of two already checked spectra. Keep the original monitor fit."""
     from .line_metamer import spectrum
     from .line_readback import render_force
 
     if any(not isinstance(r, (list, tuple)) or len(r) != 2 for r in (bias_range, mixing_range)):
         raise ValueError("require two endpoints for each challenge range")
-    if (slope is None) != (width_range is None):
+    if (slope is None) != (width_range is None) or (phase_radius_rad is not None and slope is None):
         raise ValueError("supply both slope and width range")
     first, second = [spectrum(item["positions"], item["masses"]) for item in spectra]
     points = sorted(set(first) | set(second))
@@ -123,16 +124,28 @@ def challenge(*, basis, spectra, floor, bias_range, mixing_range, slope=None, wi
             a, b, shared = [envelope(kernel, s, mixing_range, model["remainder_N"])
                             for s in (first, second, diff)]
         else:
-            table = slope_table(model, points, mixing_range)
-            a, b, shared = [width_envelope(table, s, model["remainder_N"], bias_range=bias_range,
-                                           slope=slope, width_range=width_range)
-                            for s in (first, second, diff)]
+            def responses(coefficients):
+                table = slope_table(dict(model, coefficients_N=coefficients), points, mixing_range)
+                return [width_envelope(table, s, model["remainder_N"], bias_range=bias_range,
+                                       slope=slope, width_range=width_range)
+                        for s in (first, second, diff)]
+
+            values = responses(model["coefficients_N"])
+            if phase_radius_rad is not None:
+                from .line_common_phase import phase_interval
+                if "quadrature_N" not in model:
+                    raise ValueError("prepare the phase quadrature before varying the offset")
+                shifted = responses(model["quadrature_N"])
+                values = [phase_interval(x, y, phase_radius_rad) for x, y in zip(values, shifted)]
+            a, b, shared = values
         text, signs = render_force([a, b], floor)
         status = "unresolved" if 0 in signs else "opposite" if signs[0] != signs[1] else "same"
         profiles.append(dict(status=status, signs=signs, force_N=text,
                              shared_difference_N=shared.str(more=True),
                              independent_difference_N=(b-a).str(more=True)))
     report = dict(status="bounded", bias_range=bias_range, mixing_range=mixing_range, profiles=profiles)
+    if phase_radius_rad is not None:
+        report.update(phase_radius_rad=phase_radius_rad)
     if slope is not None:
         report.update(slope=slope, width_range=width_range)
     return report

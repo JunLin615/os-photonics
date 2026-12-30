@@ -2580,3 +2580,17 @@ nominal sign. These are separate adverse laws.
 原符号乘力后分别跨越正负门槛，左端是全域保证，右端有两谱
 共同可行偏差见证。首谱 q=.249 的反号见证令两谱同正，第二谱
 q=.251 令两谱同负。两见证使用不同标定，末格保留未决中点。
+
+In `alternatives.kernel_challenge`, add `"phase_radius_rad":".001"`
+alongside slope and width_range to ask the installed line_report
+for a common phase shift. The nominal fit and alternative candidates
+are unchanged. The report uses separate quadrature enclosures and
+can be wider than the signed endpoint study. Run
+`python -I benchmarks/line_phase_report.py <phase.jsonl` with the
+line_common_phase output. [Six synthetic calls](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8235781976)
+preserved the nominal comparison. On g∈[0,.002] the first material
+gave (?,+) at .001 rad and (?,?) at .01 rad. Material two stayed (−,−).
+
+在已有斜率和宽度的附加核对照中加入共同相位半宽即可。六次
+合成请求均保留原标定和原候选。宽度 0 至 .002 时首材料在
+.001 弧度首谱未决，.01 弧度两谱未决。第二材料仍同负。
