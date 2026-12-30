@@ -184,3 +184,23 @@ for count in (2,3):
     assert abs(out["force"]["center_N"]-truth)<hi-lo
     wider = solve(**dict(q,pixel_masks=[.001]*count))["force"]["conditional_N"]
     assert wider[0]<=lo<=hi<=wider[1]
+
+# Direct power in the difference port, including residual reference
+# mismatch and a zero-signal frame with dark counts.
+from os_photonics.slit_pole_ports import mask_bounds
+settings = dict(source="analytic nulls",frames=[power(1,v*v) for v in (0,.001,.01)],
+                transfer=[.00005]*3,common_masks=True)
+result = mask_bounds(**settings,alpha=.01)
+assert all(x>=v+.00005 for x,v in zip(result["pixel_masks"],(0,.001,.01)))
+test = dict(q,mask_monitor=settings)
+del test["pixel_masks"]
+measured = solve(**test)
+assert measured["allocations"]==98
+assert measured["status"]=="bounded"
+assert solve(**dict(test,mask_monitor=dict(settings,common_masks=False)))["status"]=="unresolved"
+try:
+    solve(**q,mask_monitor=settings)
+except ValueError:
+    pass
+else:
+    raise AssertionError("ambiguous mask calibration")
