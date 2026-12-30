@@ -35,3 +35,25 @@ These are synthetic diagnostics on already seen targets.
 26 窗。精度判据沿用原双端限制与参考变化门槛，训练变化按系数
 绝对值传播。线性剩余 8 窗轴力端点倒置，保留未决。极值相位
 可能切换，提高次数不保证改善。未获连续域误差界。
+
+## Two held gradients / 两个留出梯度
+
+```sh
+python benchmarks/jones_gradient.py --held >held.jsonl
+cat training.jsonl held.jsonl | python benchmarks/jones_gradient.py --held --compare
+```
+
+Use 0 and the training point of the same sign for linear transfer.
+The quadratic method uses all three training points. For the
+[held cases](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8235713651)
+joint counts out of 72 for constant, linear and quadratic transfer
+are 4, 64, 24 at −0.75 and 10, 61, 60 at 0.375. At 0.375 the
+quadratic method avoids every endpoint reversal but misses twelve
+torque windows. The linear method reverses endpoints in eleven
+windows. No negative sideband minimum or resolved opposite sign
+appears in either set. Geometry and illumination are reused.
+
+留出梯度 −0.75 和 0.375，几何与照明沿用。常值、同向线性和二次
+各通过 4、64、24 窗及 10、61、60 窗。0.375 的二次方法虽无端点
+倒置，仍有 12 窗转矩超差，线性有 11 窗倒置。两组均未见负侧带
+下界或已判定的反号。
