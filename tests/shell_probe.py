@@ -21,3 +21,18 @@ for spin in (-1, 1):
     np.testing.assert_allclose(out["electric"], ref, atol=1e-8, rtol=0)
 with np.testing.assert_raises(ValueError):
     solve(**args, **grid, spin=1, probes_nm=[[0, 0, R+.01]])
+
+# Complex, nonradial slope. Separate the radial inverse-permittivity
+# convolution from tangential terms at ordinary points and on axis.
+def series(step):
+    def index(q):
+        return N+step*(q[..., 0]+.3j*q[..., 2])
+    return solve(**args, **dict(grid, shell_index=index), spin=1,
+                 probes_nm=p, expansion=3)["electric_terms"]
+
+terms = series(.004)
+np.testing.assert_allclose(series(-.002), terms*(-.5)**np.arange(4)[:, None, None],
+                           rtol=1e-9, atol=1e-16)
+direct = solve(**args, **dict(grid, shell_index=lambda q: N+.004*(q[..., 0]+.3j*q[..., 2])),
+               spin=1, probes_nm=p)["electric"]
+np.testing.assert_allclose(terms.sum(axis=0), direct, rtol=0, atol=3e-9)

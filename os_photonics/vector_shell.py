@@ -239,6 +239,36 @@ def solve(*, wavelength_nm, radius_nm, core, shell_index, counter=None, spin=Non
     if probes_nm is not None:
         result["electric"] = _probe(probes_nm, k, inner, outer, core, shell_index,
                                     l, m, root, e, h, t, state)
+        if expansion is not None:
+            # First evaluate D_r/core² and E_t order by order. Only D_r
+            # needs convolution with (1+s*(n-core)/core)^(-2).
+            points = np.asarray(probes_nm, float)
+            r = np.linalg.norm(points, axis=1)
+            normal = points/np.where(r > 0, r, 1.)[:, None]
+            shell = r*k > inner*(1+1e-14)
+            change = np.zeros(len(points), complex)
+            if shell.any():
+                local = np.asarray(shell_index(points[None, shell]*k/outer), complex)
+                change[shell] = (core-local[0])/core
+                if np.any(abs(change) >= 1):
+                    raise ValueError("reciprocal series outside unit disk at probes")
+
+            def uniform(q):
+                return np.full(q.shape[:-1], core)
+
+            radial_terms = []
+            fields = []
+            for degree, term in enumerate(terms):
+                a, b = term[-2, [1, 3]]/factor
+                field = _probe(points, k, inner, outer, core, uniform,
+                               l, m, root, a, b, t, term)
+                radial_terms.append(np.sum(field*normal, axis=1))
+                for j in range(1, degree+1):
+                    field += normal*((j+1)*change**j*radial_terms[degree-j])[:, None]
+                fields.append(field)
+            result["electric_terms"] = np.stack(fields)
+            if not np.isfinite(result["electric_terms"]).all():
+                raise ArithmeticError("nonfinite probe expansion")
     if samples:
         # Regular core coefficients, then concatenate core and shell in
         # increasing radius. The stored solver fields include a factor t.
