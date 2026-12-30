@@ -22,10 +22,11 @@ def spectrum(n):
             yield 532+offsets[i]+16*y,(a+b)*r/4,q,i,y
 
 
-def oracle(n,m):
+def oracle(n,m,shift=0):
     x,w = np.polynomial.legendre.leggauss(m)
     value = 0.
     for wl,mass,q,_,_ in spectrum(n):
+        wl += shift
         for i,a in zip(x,w):
             for j,b in zip(x,w):
                 u,v = .735+.001*i,.001*j
@@ -35,7 +36,7 @@ def oracle(n,m):
     return .95*(value-.04)
 
 
-def generate(rng,fraction,angle):
+def generate(rng,fraction,angle,detector=None):
     alignment,reference = calibration(angle)
     frames = simulate(-1)[0]
     frames[-1]["split"] = "holdout"
@@ -44,7 +45,8 @@ def generate(rng,fraction,angle):
         curve = filters[k if k<7 else 5]
         select = analyzer(angle+(45 if k==7 else 0))
         t,c = fraction*690/532*.08,fraction*690/532*.7
-        for wl,m,q,i,y in spectrum(16):
+        samples = spectrum(16) if detector is None else detector(row)
+        for wl,m,q,i,y in samples:
             eff = curve[i]*(1-y)+curve[i+1]*y
             p = (1-fraction)*wl*m/532
             t += p*(eff if k<4 else eff*select(q))

@@ -6,7 +6,7 @@ import sys
 
 from .analyzer_state import _axis
 from .pupil_budget import _span
-from .pupil_joint import _shares
+from .pupil_roll import _sweep
 from .sector_pupil import _interval, _number
 
 
@@ -75,6 +75,55 @@ def coefficients(*, offsets_nm, center_nm, curve, panels=1):
     """Return one interval in nm per normalized hat, before analyzer and gain."""
     offsets,center = _domain(offsets_nm,center_nm,panels)
     return [_span(pair) for pair in _enclose(offsets,center,curve,panels)]
+
+
+def _shares(arcs, visibility, pad):
+    # V does not rotate. Apply visibility to the whole analyzer vector.
+    def bounds(analyzer, states):
+        x,y,z = analyzer
+        lower,upper = [],[]
+        for q,u,v in states:
+            projections = [max(F(-1),min(F(1),_number(t)+z*v))
+                           for t in _sweep(x,y,q,u,arcs)]
+            values = [(c*t+1)/2 for t in projections for c in visibility]
+            lower.append(max(F(0),min(values)-pad))
+            upper.append(min(F(1),max(values)+pad))
+        return lower,upper
+    return bounds
+
+
+def _absolute(row, offsets, interval, states, dark, share_bounds):
+    fields = {"id","T","C","split","T_curve","C_curve","gain_ratio"}
+    g,h = _interval(row["gain_ratio"])
+    if g<=0 or set(row)-{"analyzer_quv"}!=fields:
+        raise ValueError("require two absolute efficiency curves and positive gain")
+    left,right = row["T_curve"],row["C_curve"]
+    if "analyzer_quv" not in row:
+        # With no analyzer use directly calibrated passive port efficiencies.
+        if (len(left)!=len(right) or any(x!=y or _interval(a)[1]+_interval(b)[1]>1
+                for (x,*a),(y,*b) in zip(left,right))):
+            raise ValueError("require paired knots and passive efficiency boxes")
+        lower = upper = [F(1)]*len(states)
+        c_lower = c_upper = lower
+    else:
+        if any(_interval(pair)[0]<=0 for _,*pair in left+right):
+            raise ValueError("positive conditional efficiency floors required")
+        axis = _axis(row["analyzer_quv"])
+        if share_bounds is None:
+            lower = upper = [(1+sum(x*y for x,y in zip(axis,s)))/2 for s in states]
+        else:
+            lower,upper = share_bounds(axis,states)
+        c_lower,c_upper = ([1-y for y in side] for side in (upper,lower))
+    bounds = []
+    for curve,a,b in ((left,lower,upper),(right,c_lower,c_upper)):
+        values = _enclose(offsets,_interval(interval),curve,1)
+        bounds.append(([values[i//2][0]*x for i,x in enumerate(a)],
+                       [values[i//2][1]*x for i,x in enumerate(b)]))
+    (t0,t1),(c0,c1) = bounds
+    if "analyzer_quv" not in row and any(x+y<=0 for x,y in zip(t0,c0)):
+        raise ValueError("require positive total response floors")
+    net = dark.add(row)
+    return (t0,c1),(t1,c0),g,h,dark.probability(net) if net else None
 
 
 def candidate(*, result, id, analyzer_quv, T_curve, C_curve, outside_nm, gain_ratio,
