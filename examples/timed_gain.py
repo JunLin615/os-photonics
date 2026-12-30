@@ -8,7 +8,7 @@ ETA = -.731
 SLOPES = (.002, -.002)
 
 
-def check(row):
+def check(row, solver=infer):
     f = row["frequency_Hz"]
     signals = np.array(row["phasor_K"])@np.array([1, 1j])
     u, w = np.polynomial.legendre.leggauss(18)
@@ -21,7 +21,7 @@ def check(row):
             for candidate, prediction in enumerate(row["phasor_K"]):
                 channels = [dict(phasor_K=z, frames=frames, slope=s)
                             for z, frames, s in zip(prediction, data, SLOPES)]
-                result = infer(frequency_Hz=f, channels=channels, budget=8192, eta=[-1, 1],
+                result = solver(frequency_Hz=f, channels=channels, budget=8192, eta=[-1, 1],
                                real=[.95, 1.05], imag=[-.05, .05], calibrations=cal)
                 if result["status"] == "witnessed":
                     c = complex(*result["multiplier"])
