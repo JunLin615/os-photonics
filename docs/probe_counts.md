@@ -68,3 +68,41 @@ first coefficient to approximately 0.4+0.3i.
 提供。导频计数无法自动证明该上限或排除探针失配。安装后用
 `python benchmarks/pilot_phase.py | python -I benchmarks/pilot_replay.py`
 可重放合成计数。
+
+### Bounded clock lag / 有界时差
+
+For nonsimultaneous arms replace the two synchronization flags in
+monitor with one timing object. Keep unit=True, phase_error_rad=0,
+the differential bound and both raw count arrays.
+
+```python
+case["monitor"].pop("synchronous")
+case["monitor"].pop("paired_rotation")
+case["monitor"]["timing"] = dict(signal_half_s=5e-6, pilot_half_s=5e-6,
+                                midpoint_lag_s=10e-6, max_rate_rad_s=2.)
+print(calibrate(**case))
+```
+
+In each row assume stationary port coefficients and a shared phase
+function with absolute rate bounded by max_rate_rad_s. Within each
+arm both balanced quadratures must lie inside its declared half span
+about its own midpoint. Each pair retains common dark means, matched
+powers and simultaneous plus and minus readings. Multiply each half
+span by the rate for the coordinate error passed to infer. The angle
+between midpoint rotations is bounded by rate times the maximum
+absolute midpoint lag plus differential_rad. The latter bounds a
+constant arm offset within a row. Keep independent timing and phase
+calibration records. Counts alone do not supply these bounds.
+
+Run `python benchmarks/pilot_timing.py` (512 JSON lines with raw counts).
+The [synthetic stress test](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8231044087)
+covers both injected coefficients in 256/256 timed trials. Assuming
+synchrony covers 96/256, misses 112 and rejects 48. With half spans
+5 μs and lag 10 μs, the 10¹⁴ photon synchronous control misses 32/32.
+The timed maximum radius there is 2.985e−5. These draws do not establish
+a coverage probability.
+
+两臂分别给出读出相对本臂中点的最大时间差、两中点最大时差和公共相位
+速率上限。每行另允许固定差模偏置。合成试验中，计入时差的全部 256
+次均覆盖，误作同步时 112 次漏界、48 次不相容。真实时钟、相位相关、
+标定与探测器饱和仍需独立依据。
