@@ -353,6 +353,39 @@ dark_counts = dict(source="synthetic tiny channels",stationary=True,noise="poiss
 assert count(dark,dark_counts)["status"] != "bounded"
 frames[1]["electrons"] = 25
 assert count(dark,dark_counts)["status"] == "bounded"
+# A bare glass interface cannot populate an unilluminated window.
+blank = deepcopy(operator["input"])
+blank["device"]["indices"] = [[1]]
+blank["ranges_deg"] = [[-58,-44],[44,58]]
+empty = build(blank)
+zero = dict(source="synthetic null",noise="poisson",stationary=True,alpha=.05,
+            powers_W=[.0005,.0005],shared_qe=[.5,.5],frames=[
+                dict(channel="glass_2",electrons=100,seconds=1,dark_mean_e=[0,0],saturated=False)])
+assert count(empty,zero)["status"] != "bounded"
+zero["frames"][0]["electrons"] = 0
+assert count(empty,zero)["status"] == "bounded"
+
+# Rounded counts include power leakage from the two bright adjacent windows.
+data = dict(source="synthetic spill",noise="poisson",stationary=True,alpha=.05,
+            powers_W=[.0005,0,.0005],shared_qe=[.5,.5],frames=[])
+for k,j in [("glass_2","glass_1"),("glass_3","glass_4")]:
+    electrons = round(5+(observed[k]+1e-5*observed[j])*.5*1e-5*532e-9/(6.62607015e-34*299792458))
+    data["frames"].append(dict(channel=k,electrons=electrons,seconds=1e-5,
+                               dark_mean_e=[4,6],saturated=False))
+wrong = count(operator,data)["channels"]["absorbed"]["range_W"]
+data["pickup_source"] = "synthetic incoherent spill matrix"
+for frame,key in zip(data["frames"],["glass_1","glass_4"]):
+    frame["pickup"] = {frame["channel"]:1,key:1e-5}
+correct = count(operator,data)["channels"]["absorbed"]["range_W"]
+assert correct[0] < observed["absorbed"] < correct[1] < 110e-9 < wrong[0]
+print("Angular spill",wrong,correct)
+data["frames"][1]["pickup"]["glass_2"] = .01
+try:
+    count(operator,data)
+except ValueError:
+    pass
+else:
+    raise AssertionError("duplicated optical power")
 operator["matrices"]["upper"][0][0][0] = -1
 try:
     predict(operator,[x])

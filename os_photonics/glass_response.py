@@ -224,7 +224,7 @@ def constrain(model, request):
     # Combine detector responses before imposing measurements or taking
     # extrema. All channels share a single unknown complex correlation.
     combinations = request.get("readouts",{})
-    if not isinstance(combinations,dict) or len(combinations)>32:
+    if not isinstance(combinations,dict) or len(combinations)>36:
         raise ValueError("expected named linear readouts")
     for name,weights in combinations.items():
         if (not name or name in H or not isinstance(weights,dict) or not weights
@@ -361,26 +361,43 @@ def count(model,request):
         if low>high:
             return dict(status="incompatible",reason="QE calibration conflict",**evidence)
     intervals = {}
+    pickup = {}
+    calibrated = any("pickup" in frame for frame in frames)
+    if calibrated and not (isinstance(request.get("pickup_source"),str)
+                           and request["pickup_source"].strip()):
+        raise ValueError("missing pickup calibration source")
     for f in frames:
         key = f["channel"]
         if key in intervals or key=="absorbed" or key not in model["matrices"]:
             raise ValueError("expected distinct optical channels")
+        row = f.get("pickup",{key:1.})
+        if not isinstance(row,dict) or not row or any(
+                k not in model["matrices"] or k=="absorbed" or type(w) not in (int,float)
+                or not 0<=w<=1 for k,w in row.items()):
+            raise ValueError("supply nonnegative optical pickup fractions")
+        pickup[key] = row
         interval = signal(f)
         if interval is None:
             return dict(status="incompatible",reason="dark mean exceeds count interval")
         intervals[key] = interval
     # For P_i >= 0 and l_i <= QE P_i <= h_i, a common QE exists iff
     # each interval meets the specified QE range and all pairs intersect.
-    readings = [dict(channel=k,range_W=[a/high,b/low],saturated=False)
+    for channel in model["matrices"]:
+        if sum(row.get(channel,0) for row in pickup.values()) > 1+1e-14:
+            raise ValueError("duplicate collection of optical power")
+    if calibrated:
+        evidence.update(pickup=pickup,pickup_source=request["pickup_source"])
+    weights = {"pickup_"+k:row for k,row in pickup.items()}
+    readings = [dict(channel="pickup_"+k,range_W=[a/high,b/low],saturated=False)
                 for k,(a,b) in intervals.items()]
-    weights = {}
     for i,(li,_) in intervals.items():
         for j,(_,hj) in intervals.items():
             if i==j or li==0:
                 continue
             name = "pair_"+str(len(weights))
             scale = max(li,hj)
-            weights[name] = {j:li/scale, i:-hj/scale}
+            weights[name] = {k:(li/scale)*pickup[j].get(k,0)-(hj/scale)*pickup[i].get(k,0)
+                             for k in set(pickup[i])|set(pickup[j])}
             readings.append(dict(channel=name,range_W=[-2*sum(request["powers_W"]),0.],
                                  saturated=False))
     result = constrain(model,dict(source=request["source"],powers_W=request["powers_W"],
@@ -398,9 +415,11 @@ def count(model,request):
             for x,y in output["gamma_at_limits"]:
                 lower,upper = low,high
                 for key,(a,b) in intervals.items():
-                    A = H[key]
-                    watts = (p*A[i][i].real+q*A[j][j].real+
-                             2*sqrt(p)*sqrt(q)*(A[i][j]*complex(x,y)).real)
+                    watts = 0.
+                    for channel,fraction in pickup[key].items():
+                        A = H[channel]
+                        watts += fraction*(p*A[i][i].real+q*A[j][j].real+
+                                           2*sqrt(p)*sqrt(q)*(A[i][j]*complex(x,y)).real)
                     if watts<=0:
                         if a>0 or watts<0:
                             return dict(status="unresolved",reason="dark channel at endpoint")
