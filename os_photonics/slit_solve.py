@@ -102,8 +102,6 @@ def compare(*, study, phases=32, correlated=False):
 
 
 def _compare(*, study, phases, correlated, linear_window=None):
-    import numpy as np
-    from scipy.optimize import linprog
     if type(phases)!=int or not 8<=phases<=128:
         raise ValueError("expected 8 to 128 phases")
     _validate(study)
@@ -114,6 +112,29 @@ def _compare(*, study, phases, correlated, linear_window=None):
         return probe
     report = _coefficients(**{k:study[k] for k in ("wavelength_nm","radius_nm","n",
                                                   "max_order","radius_error_nm","index_radius")})
+    def linearize(row):
+        return _field(report,complex(*row["counter"]),row["angle_deg"],
+                             int(row["channel"]=="S2"),study["slit_half_deg"],
+                             study["offset_limit_deg"],study["gain_error"],study.get("slit_slope",0),
+                             phase_rad=study.get("slit_phase_rad",0))
+    proposal = _proposal(study,phases,linear_window,linearize)
+    if "candidate" not in proposal:
+        return proposal
+    candidate,weighted = proposal["candidate"],proposal["weighted"]
+    lower = bound(**dict(study,readings=weighted),correlated=correlated)
+    result = check(study=study,candidate=candidate)
+    if lower["lower"]>result["upper"]:
+        raise ArithmeticError("inconsistent bounds")
+    status = "excluded" if lower["status"]=="excluded" else result["status"]
+    return dict(status=status,candidate=candidate,check=result,projection=lower,
+                weights=[r["weight"] for r in weighted])
+
+
+def _proposal(study,phases,linear_window,linearize):
+    """The LP only proposes. Each caller replays its own angular response."""
+    import numpy as np
+    from scipy.optimize import linprog
+    rows = study["readings"]
     groups = list(dict.fromkeys(r["group"] for r in rows))
     gain = _links(groups,study.get("gain_links"))
     angle = _links(groups,study.get("offset_links"))
@@ -125,10 +146,7 @@ def _compare(*, study, phases, correlated, linear_window=None):
     A = np.zeros((len(rows),dim),complex)
     y = np.zeros(len(rows),complex)
     for i,row in enumerate(rows):
-        c,r,d,a,g,_ = _field(report,complex(*row["counter"]),row["angle_deg"],
-                             int(row["channel"]=="S2"),study["slit_half_deg"],
-                             study["offset_limit_deg"],study["gain_error"],study.get("slit_slope",0),
-                             phase_rad=study.get("slit_phase_rad",0))
+        c,r,d,a,g,_ = linearize(row)
         y[i] = complex(*row["observed"])-c
         A[i,:3] = r,d,1j*d
         j,k = indices(row["group"])
@@ -162,7 +180,6 @@ def _compare(*, study, phases, correlated, linear_window=None):
     weighted = [dict(row,weight=_json(w)) for row,w in zip(rows,weights)]
     if abs(weights).sum()==0:
         weighted[0]["weight"] = [1,0]
-    lower = bound(**dict(study,readings=weighted),correlated=correlated)
     # Leave a small relative cushion for conversion of a boundary point to JSON.
     x = np.clip(sol.x[:-1],-1,1)*(1-1e-9)
     def change(k):
@@ -174,12 +191,7 @@ def _compare(*, study, phases, correlated, linear_window=None):
         j,k = indices(name)
         candidate["groups"][name] = dict(offset_deg=float(x[k]*study["offset_limit_deg"]),
                                          gain=_json(1+change(j)*study["gain_error"]))
-    result = check(study=study,candidate=candidate)
-    if lower["lower"]>result["upper"]:
-        raise ArithmeticError("inconsistent bounds")
-    status = "excluded" if lower["status"]=="excluded" else result["status"]
-    return dict(status=status,candidate=candidate,check=result,projection=lower,
-                weights=[r["weight"] for r in weighted])
+    return dict(candidate=candidate,weighted=weighted)
 
 
 if __name__=="__main__":

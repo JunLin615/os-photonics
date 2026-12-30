@@ -24,3 +24,11 @@ for bad in (dict(samples=[]),dict(samples=[dict(x=0,weight=[0,0])]),
         pass
     else:
         raise AssertionError("invalid quadrature or witness")
+
+from os_photonics.slit_samples import propose
+query = dict(case)
+del query["candidate"]
+proposal = propose(**query)
+assert proposal["status"]=="not_excluded"
+assert check(**query,candidate=proposal["candidate"])==proposal["replay"]
+assert propose(**query,force_window_N=[1e-18,2e-18])["status"]=="unresolved"
