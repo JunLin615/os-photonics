@@ -4,7 +4,8 @@ from slit_visible_witness import (np,minimize,profile,integrate,DRIVES,GAIN,visi
 from slit_uniform import fields,OPTICS,BEAMS,RATIOS,COMMANDS,quadrature,counts
 
 
-def run(g,cases,export=False,drive_radius=0.,frozen=False,visible_alpha=.025,shared=False):
+def run(g,cases,export=False,drive_radius=0.,frozen=False,visible_alpha=.025,shared=False,
+        return_replay=False):
     case = cases[0]
     family = case["family"]
     study = family["slit"]["receiver"]["study"]
@@ -126,6 +127,11 @@ def run(g,cases,export=False,drive_radius=0.,frozen=False,visible_alpha=.025,sha
     peaks = [float(abs(e).max()) for e in residual]
     legal = (abs(r-142.08)<=.02 and abs(n-base)<=study["index_radius"] and abs(a)<=.1
              and max(abs(z-1) for z in (h,b,c))<=.001)
+    if return_replay:
+        return dict(r=r,n=n,cycle_gain=h,offset_deg=a,transfer=b,visible_gain=c,
+                    measured=measured,visible=controls[2],gap=gap,weights=weights,legal=legal,
+                    signals=(check+residual[0])*m[0],beams=beams(v),energy=energy,
+                    cycle_residual=residual[0])
     held = counts(family,(check+residual[0])*m[0],energy,beams(v))
     calibrated = [raw(row["direct"],weights,(controls[2]+residual[2])/c,alpha=visible_alpha) for row in cases]
     if shared:

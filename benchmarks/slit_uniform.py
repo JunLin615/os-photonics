@@ -18,7 +18,7 @@ def quadrature(n):
     return t,np.r_[.625*w,.375*w]*response(OPTICS,t)/2
 
 
-def counts(case,signals,energy,beams=BEAMS):
+def counts(case,signals,energy,beams=BEAMS,alpha=.025):
     means = []
     steps = 2*np.exp(1j*np.deg2rad([-.32,90.64,179.27,271.12]))
     def frame(record,y,phases=steps):
@@ -43,7 +43,7 @@ def counts(case,signals,energy,beams=BEAMS):
     means.extend([(slit["power"]["count"],1e12*(1+8e-6)*energy+80),(slit["power"]["dark"],800)])
     passed = 0
     for c,mu in means:
-        a,b = _mean_interval(c,log(2*len(means)/.025))
+        a,b = _mean_interval(c,log(2*len(means)/alpha))
         passed += int(a<=mu<=b)
     return passed,len(means)
 
