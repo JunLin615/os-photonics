@@ -12,6 +12,12 @@ function near(a,b,tol=2e-9) {
   } else check(Math.abs(a-b)<tol,'expected '+b+', got '+a)
 }
 
+// Keep the directional holdout independent of the default suite.
+if (typeof process!=='undefined' && process.argv.includes('--stencil-receiver')) {
+  stencilStudy()
+  return
+}
+
 // Static 2D duality and fourfold symmetry set epsilon_eff=sqrt(1*9).
 // Compare a small finite period to that limiting slab, allowing corner
 // truncation and finite-period corrections. Check each polarization.
@@ -634,4 +640,69 @@ for(const k of ['R','T','A']){
     try { crossed({...cell,longitudinal_harmonics:2,...change}) } catch(e) { fail=e instanceof RangeError }
     check(fail,'invalid longitudinal tail')
   }
+}
+
+// Revisit the two-line detector from crossedlines. The transverse
+// stencil changes, but the pixel boundaries and material stay fixed.
+function stencilStudy() {
+  // Uniform tilted slab at the effective discrete incidence. Compare
+  // against an independently propagated lossy film for both input axes.
+  const plate={wavelength_nm:600,period_nm:330,period_y_nm:305,angle_deg:27,azimuth_deg:13,
+    indices:[[[1.8,.02]]],thickness_nm:38,staggered_grid:[3,3],staggered_order:4}
+  const slab=crossed(plate).staggered
+  const angle_deg=180*Math.acos(slab.incident.direction[2])/Math.PI
+  for (const [j,polarization] of ['p','s'].entries()) {
+    const analytic=film({angle_deg,wavelength_nm:600,substrate_n:1,polarization,
+      layers:[{thickness_nm:38,n:[1.8,.02]}]})
+    near(slab.R[j],analytic.R)
+    near(slab.A[j],analytic.A)
+  }
+  const base={period_nm:720,period_y_nm:480,thickness_nm:90,indices:[[2.3,1],[1,1]]}
+  const receiver={axis:[0,0,1],na:.70}
+  let failed=false
+  try { crossed({...base,wavelength_nm:515,staggered_grid:[4,6]}) }
+  catch(e) { failed=e instanceof RangeError && /propagation sets differ/.test(e.message) }
+  check(failed,'second-order false propagating mode')
+  function run(nx,ny,order) {
+    const readings=[],rates=[0,0]
+    for (const [w,input] of [[515,1e-6],[585,2.85e-6]]) {
+      const r=crossed({...base,wavelength_nm:w,receiver,staggered_grid:[nx,ny],staggered_order:order})
+      const grid=r.staggered
+      check(grid.curl_order===order,'reported stencil')
+      near(grid.A,[0,0],1e-7)
+      // Differentiate the incident Fourier exponential directly
+      // at signed half-cell sites. No modified-wavenumber shortcut.
+      const h=base.period_nm/nx
+      const at=u=>Math.sin(2*Math.PI*u/nx)
+      const derivative=order===2?at(.5)-at(-.5):
+        9/8*(at(.5)-at(-.5))-(at(1.5)-at(-1.5))/24
+      near(find(grid,1,0,'T').direction[0],w*derivative/(2*Math.PI*h))
+      if (nx===6 && w===515) {
+        check(w/base.period_nm>receiver.na,'first orders geometrically excluded')
+        const switched=r.receiver.staggered.switches
+        check(switched.length===(order===2?2:0),'aperture shift from curl dispersion')
+      }
+      // A separate NA=0.30 measurement admits only the zero order.
+      check(grid.orders.every(o=>o.side!=='T' || (!o.m&&!o.n) ||
+        Math.hypot(...o.direction.slice(0,2))>.30),'unexpected small-aperture order')
+      const [p,s]=find(grid,0,0,'T').power
+      const detected_W=input*(p+s)/2
+      const photons=detected_W*w*1e-9/(6.62607015e-34*299792458)
+      rates.forEach((_,i)=>{ rates[i]+=photons*(.15+.02*i+.0065*(w-500)) })
+      readings.push({wavelength_nm:w,detected_W,direction_error:grid.max_direction_change,
+        switches:r.receiver.staggered.switches.length})
+    }
+    const result={nx,ny,order,readings,rates}
+    console.log(result)
+    return result
+  }
+  const old=run(6,6,2),square=run(6,6,4)
+  const horizontal=run(6,4,4),vertical=run(4,6,4),held=run(4,8,4)
+  for (const i of [0,1]) {
+    const error=square.readings[i].direction_error
+    check(error<old.readings[i].direction_error/7,'fourth-order direction improvement')
+    near(error,horizontal.readings[i].direction_error)
+  }
+  check(horizontal.rates[0]>4.4e12 && [square,vertical,held].every(r=>r.rates[1]<4.4e12),
+    'receiver decision still sensitive to y support')
 }

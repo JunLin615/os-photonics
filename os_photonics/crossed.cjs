@@ -327,6 +327,9 @@ module.exports=function crossed(request) {
   if (coherent!==undefined)
     check(grid===undefined && beam===undefined && receiver===undefined && nearfield===undefined,
       'Use coherent drives separately from single-input diagnostics')
+  check(base.staggered_order===undefined ||
+    (grid!==undefined && [2,4].includes(base.staggered_order)),
+    'Use staggered_order 2 or 4 only with a staggered grid')
   const result=run({...base,nearfield,coherent})
   if (static_cell!==undefined)
     result.static_cell=require('./crossedstatic.cjs')(static_cell,base,result)
@@ -344,7 +347,7 @@ module.exports=function crossed(request) {
     check(orders.length===trial.orders.length,'Discrete and continuum propagation sets differ')
     const {R,T,A,incident,minimum_loss}=trial
     const delta=(a,b)=>a.map((v,j)=>v-b[j])
-    result.staggered={grid,R,T,A,incident,minimum_loss,orders,
+    result.staggered={grid,curl_order:base.staggered_order??2,R,T,A,incident,minimum_loss,orders,
       layer_loss:trial.layer_loss,layer_absorption:trial.layer_absorption,layer_balance_norm:trial.layer_balance_norm,
       power_delta:{R:delta(R,result.R),T:delta(T,result.T),A:delta(A,result.A)},
       max_jones_change:Math.max(...orders.map(o=>o.jones_change)),
@@ -490,7 +493,15 @@ function run(request,grid,hybrid,output) {
   if (grid) check(Math.abs(sx)<nx*w/(2*px) && Math.abs(sy)<ny*w/(2*py),
     'Incident wave outside grid Nyquist band')
   const central=Math.floor(nx/2)+nx*Math.floor(ny/2), I=eye(2*N)
-  const symbol=(x,h)=>curl?w*Math.sin(pi*h*x/w)/(pi*h):x
+  // Both curls and both exterior admittances use one Bloch symbol.
+  // (9/8) D_h - (1/8) D_3h cancels the O(h²) centered-difference
+  // term. Site averaging and the finite transverse basis are unchanged.
+  const symbol=(x,h)=>{
+    if (!curl) return x
+    const u=Math.sin(pi*h*x/w)
+    const second=w*u/(pi*h)
+    return request.staggered_order===4?second*(1+u*u/6):second
+  }
   const orders=array(N,i=>{
     const m=i%nx-Math.floor(nx/2), n=Math.floor(i/nx)-Math.floor(ny/2)
     const K=[symbol(sx+m*w/px,px/gx),symbol(sy+n*w/py,py/gy)]
