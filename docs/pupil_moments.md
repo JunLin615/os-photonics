@@ -2058,3 +2058,46 @@ derivative magnitude of −(1−q²)sin²(wx)/500 is at most
 32 项条件有效比较全覆盖，仅名义响应高档 128 格的两项过原判据。
 周期扰动对全部点线不可见，误用 1.25 曲率时宽谱只查出 2/8，
 其余六项仍不能据此确认曲率。用 20000 后均覆盖且未能判正并满足宽度。
+
+### Independent uniform windows / 独立均匀谱窗
+
+Run `python benchmarks/pupil_channel_windows.py --export | python -I -m os_photonics.pupil_channel_smooth`.
+Optional bands takes up to 1024 additional frames with id, state,
+T, C, dark and window=[a,b] in normalized x. Both endpoints must
+be fit lines in the same state. Confirm uniform_windows only for
+uniform detected weight per x, identical compensated response and
+independent acquisitions under the same gain bounds. Divide risk
+equally among all point and window frames. Count intervals remain
+numerical. Integrate the design polynomial exactly over the window.
+For deviation from design, a twice differentiable function bounded
+in absolute second derivative by M, its mean differs from the mean
+of its endpoint values by at most M(b−a)²/12. Divide the gap between
+endpoint and observed mean intervals by (b−a)²/12 for curvature_min.
+This lower bound only uses window and endpoint data. A conflict
+yields window_mismatch if point checks pass, suppressing peak and
+contrast outputs. Overlap cannot establish smoothness.
+
+The [registered comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8230631964)
+without --export splits the same expected net counts over 4n+5
+frames versus 2n+5 for points only. All point-only cases miss the
+periodic violation of M=1.25. Only n=128 at 10¹² finds it with
+windows (181/256 conflicts, lower bound 38.4848). At n=16 the
+high-budget bound is just 0.6936. Both 10⁸ bounds are zero.
+The nominal control and periodic M=20000 give no conflicts.
+
+A passive counterexample adds 20 t³(1−t)³(2t−1) to state zero on
+[−1/64,0], with t=64x+1. This perturbation and its first two
+derivatives vanish at both joins. Every point is outside the open
+support and each window contains either all or none of the bump.
+Antisymmetry preserves every uniform window mean, hence all
+calibration count distributions at any budget. The sloping source
+density changes the signed contrast by 1.086525×10⁻⁶ (exact
+integration and independent Gauss quadrature). This example makes
+no small curvature assumption and establishes no power sign reversal.
+
+可选 bands 给额外独立计数，window 两端必须是同态拟合点。只有同响应、
+相同增益界且探测权重按 x 均匀时才确认 uniform_windows。全部点线
+与窗帧平分风险。用实测偏差均值与端点偏差均值区间的距离除以
+(b−a)²/12 得曲率下界。冲突时不交付峰限或对比偏差，相交不能证明光滑。
+同预算下仅 128 格、10¹² 检出周期曲率失配，低档下界为零。
+反对称反例保持全部校准帧分布，却改变源加权对比度，不能据此推断功率反号。
