@@ -598,7 +598,7 @@ def nonnegative_response(*, signals):
     return True
 
 
-def positive_lower(*, intervals, squared_norm, vector, steps=4, tie="midpoint"):
+def positive_lower(*, intervals, squared_norm, vector, steps=4, tie="midpoint", joint=False):
     """Lower bound a nonnegative Hermitian response using exact supporting cuts.
 
     intervals enclose ideal probe signals in states() order. A positive
@@ -619,6 +619,10 @@ def positive_lower(*, intervals, squared_norm, vector, steps=4, tie="midpoint"):
         return sum(min(row[i]*a, row[i]*b) for i, (a, b) in enumerate(pairs))/power
 
     row = _functional(vector)
+    if type(joint) is not bool:
+        raise ValueError("joint must be boolean")
+    if joint:
+        return _joint_lower(row, pairs, support, steps)
     value = support(row)
     history = [str(max(Fraction(0), value))]
     cuts = []
@@ -649,3 +653,46 @@ def positive_lower(*, intervals, squared_norm, vector, steps=4, tie="midpoint"):
         cuts.append(dict(direction=witness, weight=str(weight)))
         history.append(str(max(Fraction(0), value)))
     return dict(status="bounded", lower=history[-1], history=history, cuts=cuts)
+
+
+def _joint_lower(row, pairs, support, steps):
+    """Optimize several cuts numerically, certify each bound independently."""
+    import numpy as np
+    from scipy.optimize import linprog
+
+    scale = max(abs(x) for pair in pairs for x in pair) or Fraction(1)
+    bounds = [[float(x/scale) for x in pair] for pair in pairs]
+    objective = [float(row[i]) for i in range(16)]
+    corner = [lo if c >= 0 else hi for (lo, hi), c in zip(bounds, objective)]
+    history = [str(max(Fraction(0), support(row)))]
+    directions, witnesses, cuts = [], [], []
+    reason = "step_limit"
+    for _ in range(steps):
+        matrix = recover(squared_norm=1, readings=corner, errors=[0]*16)["matrix"]
+        eig, vectors = np.linalg.eigh(matrix)
+        if eig[0] >= 0:
+            reason = "no_negative_eigenvalue"
+            break
+        v = vectors[:, 0]
+        directions.append(_functional(v))
+        witnesses.append([[float(z.real), float(z.imag)] for z in v])
+        gap = support({i: -d for i, d in directions[-1].items()})
+        if gap > 0:
+            return dict(status="incompatible", gap=str(gap), direction=witnesses[-1])
+        # The primal and marginals are proposals only. Any nonnegative
+        # weights on these directions yield a valid lower bound.
+        constraints = [[-float(w[i]) for i in range(16)] for w in directions]
+        fit = linprog(objective, A_ub=constraints, b_ub=np.zeros(len(directions)), bounds=bounds)
+        if (not fit.success or not np.isfinite(fit.x).all()
+                or not np.isfinite(fit.ineqlin.marginals).all()):
+            reason = "lp_unresolved"
+            break
+        corner = fit.x
+        weights = [Fraction(max(0., -x)) for x in fit.ineqlin.marginals]
+        trial = {i: row[i]-sum(t*d[i] for t, d in zip(weights, directions)) for i in row}
+        value = support(trial)
+        previous = Fraction(history[-1])
+        if value > previous:
+            cuts = [dict(direction=w, weight=str(t)) for w, t in zip(witnesses, weights) if t]
+        history.append(str(max(value, previous)))
+    return dict(status="bounded", lower=history[-1], history=history, cuts=cuts, stop=reason)
