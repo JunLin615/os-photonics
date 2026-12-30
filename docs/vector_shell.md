@@ -511,3 +511,40 @@ python -I tests/port_counts.py
 python benchmarks/port_counts.py
 python benchmarks/port_counts.py --export | python -I -m os_photonics.port_counts
 ```
+
+## Index contrast series / 折射率扰动展开
+
+Pass `expansion=3` to `vector_shell.solve` to retain through cubic order.
+For a shell n(s)=core+s(shell_index−core) at dimensionless s=1, the
+solver convolves earlier tangential states with coefficients of n² and
+1/n². Only the uniform term includes incident radiation. U_terms_nm and
+V_terms_nm contain complex outgoing amplitudes by degree from zero,
+in the mode order of radiation. To evaluate at another real s multiply
+row j by s^j and add **before** forming intensities. Check passivity and
+the convergence range again at the new s.
+
+This optional path accepts integers 1–8 and requires |n/core−1|<1 on
+the shell grid. That condition concerns the local reciprocal series.
+It cannot guarantee field convergence. iterations is zero, relative_change
+is None and last_term_relative reports the last state norm divided by the
+summed state norm (unit denominator for zero). The radial electric component
+uses the actual permittivity with the approximate magnetic state. Heat and
+far-field balance can differ. Refine the spatial grid and expansion
+separately and compare with full iteration.
+
+Run `python -I tests/shell_series.py` and
+`OPENBLAS_NUM_THREADS=1 python benchmarks/shell_series.py`.
+In the [registered synthetic study](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8225680351)
+both radial first-order predictions missed the independent ODE power
+target. Both second- and third-order predictions met all flux criteria.
+Second order still showed up to 1.15e−17 W heat imbalance, above the
+1e−18 W reference check. For six angular cases all three truncations
+met the flux criteria against the full solver. The first-order heat gap
+reached 1.79e−17 W. The angular comparison shares its discretization
+with the reference and does not validate voxel fields.
+
+可指定 expansion=1 至 8，按折射率差展开切向场。返回各阶复振幅，改变
+扰动系数时需先逐阶缩放并相干叠加。局部倒数级数条件和末项相对范数
+均不能证明全场收敛。径向电场使用实际介电常数与截断磁场，须另查热平衡。
+径向合成例一阶均未通过独立常微分方程对照，二阶通量通过但吸热差仍超
+参考限。六项角向例与同网格完整迭代的通量比较均通过，不改变体素结论。
