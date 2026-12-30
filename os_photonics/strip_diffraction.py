@@ -1,6 +1,6 @@
 """One transverse dimension, fixed-angle interfaces and diffractive glass hops."""
 from cmath import exp as phase
-from math import cos, erf, exp, isfinite, pi, radians, sin, sqrt
+from math import cos, erf, erfc, exp, isfinite, pi, radians, sin, sqrt
 
 from . import solve
 
@@ -42,9 +42,21 @@ def _hop(cells,padding,dx,kx,n,d,wavelength):
     return advance
 
 
+def _cell(x,dx,w):
+    """Normalized Gaussian projected onto a unit-norm constant cell."""
+    left,right = (x-dx/2)/w,(x+dx/2)/w
+    if left>=0:
+        difference = erfc(left)-erfc(right)
+    elif right<=0:
+        difference = erfc(-right)-erfc(-left)
+    else:
+        difference = erf(right)-erf(left)
+    return (2/pi)**.25*sqrt(pi*w/dx)*difference/2
+
+
 def diffract(*, source, layers, substrate_n, thickness_nm, wavelength_nm,
              angle_deg, polarization, edge_nm, center_nm, waist_nm,
-             slope_per_mm=0., cells=256, padding=2, returns=8, run=solve):
+             slope_per_mm=0., cells=256, padding=2, returns=8, sampling="midpoint", run=solve):
     """Propagate a coherent Gaussian between equal absorbing aperture masks."""
     a,b = edge_nm
     n,d,w = substrate_n,thickness_nm,waist_nm
@@ -52,6 +64,7 @@ def diffract(*, source, layers, substrate_n, thickness_nm, wavelength_nm,
             not all(type(t) in (int,float) and isfinite(t)
                     for t in (a,b,n,d,w,wavelength_nm,angle_deg,center_nm,slope_per_mm)) or
             not (a<b and n>1 and d>0 and w>0 and wavelength_nm>0 and 0<=angle_deg<90)
+            or sampling not in ("midpoint","cell")
             or polarization not in ("s","p") or type(cells)!=int or cells<8 or cells&(cells-1)
             or type(padding)!=int or padding not in (2,4,8) or type(returns)!=int
             or not 0<=returns<=64 or cells*padding*(returns+1)>262144
@@ -69,12 +82,14 @@ def diffract(*, source, layers, substrate_n, thickness_nm, wavelength_nm,
         air = 1/air
     rear = (y-air)/(y+air)
     advance = _hop(cells,padding,dx,kx,n,d,wavelength_nm)
-    g,ports = [],[]
+    g,ports,projected = [],[],[]
     for start in range(0,cells,128):
         batch = []
         for i in range(start,min(start+128,cells)):
             x = a+(i+.5)*dx
-            g.append((2/pi)**.25*sqrt(dx/w)*exp(-((x-center_nm)/w)**2))
+            projected.append(_cell(x-center_nm,dx,w))
+            value = (2/pi)**.25*sqrt(dx/w)*exp(-((x-center_nm)/w)**2)
+            g.append(value if sampling=="midpoint" else projected[-1])
             factor = 1+x*1e-6*slope_per_mm
             local = [dict(r,thickness_nm=r["thickness_nm"]*factor) for r in layers]
             batch.append(dict(task="film",layers=local,substrate_n=n,
@@ -107,7 +122,13 @@ def diffract(*, source, layers, substrate_n, thickness_nm, wavelength_nm,
     lost = power(forward)-power(at_back)+rear**2*power(at_back)-power(inward)
     incident = power(g)
     exact = (erf(sqrt(2)*(b-center_nm)/w)-erf(sqrt(2)*(a-center_nm)/w))/2
+    # Orthogonality separates input projection loss from the additional
+    # deviation due to midpoint sampling, even for a subcell waist.
+    omitted = max(0.,exact-power(projected))
+    difference = power([u-v for u,v in zip(g,projected)])
     return dict(source=source,R=R,T=T,mask_loss=lost,missed=1-exact,
+                sampling=sampling,sampled_incident=incident,
+                projection_loss=omitted,input_l2_error=sqrt(omitted+difference),
                 iteration_error_T=tail*(2*sqrt(T)+tail),
                 iteration_error_R=tail*(2*sqrt(R)+tail),
                 balance_error=incident-R-T-lost,quadrature_error=incident-exact,
