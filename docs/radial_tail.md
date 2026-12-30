@@ -98,3 +98,86 @@ up below.
 3e−22 N，力矩尾界仍高于 1e−32 N m，八阶两者均低于预算。前提为
 保留项精确且按实算术计算，不包括径向步进、起始级数、舍入、材料
 误差和非球形几何。这里的符号判别不能替代完整误差分析。
+
+## Enclosing the retained orders / 保留阶区间传播
+
+For a separate computation that includes radial integration and
+rounding, install the optional `python-flint` dependency (tested with
+0.9.0). Use integer inputs and **decimal strings**, including both
+components of complex pairs. Use one thread because the precision
+context is global.
+
+```python
+from os_photonics.radial_enclosure import enclose
+
+out = enclose(radius_nm="142.08", wavelength_nm=532, irradiance_W_m2=1000,
+              core=("1.49946875",".01"), edge=("1.50046875",".01"),
+              counter=(0,1))
+print(out["force_N"], out["force_N"].rad(), out["spin_torque_Nm"])
+```
+
+The isotropic nonmagnetic sphere has a constant core to R/2, then a
+continuous linear index ramp to R in vacuum. The common lab circular
+state is (x+i y)/√2 for both waves with exp(−iωt). Forward irradiance
+normalizes the complex reverse amplitude at the sphere centre. The
+axial force also applies to a common linear polarization. The output
+includes driven electric and magnetic coefficient balls in increasing
+order and the angular amplitude tail bound. Use the Arb comparisons
+against zero for signs. Printed decimals may include extra rounding
+width. A wide interval gives no conclusive sign. Failed sufficient
+conditions or nonfinite arithmetic raise ArithmeticError.
+
+### Taylor steps
+
+Let t=r/R and v=y′/[(l+1)p] where the derivative uses t. Start exactly
+at t=1/2 from the regular core Riccati solution evaluated with ball
+arithmetic. On a shell step put t=t₀+h z. Expand in z about zero.
+
+    dy/dz = h(l+1)p v
+    t² p dv/dz = h [l−x² t² ε/(l+1)] y
+
+The polynomial factors give coefficient recurrences by convolution.
+On |z|≤4 use |t|≥t₀−4h and lower and upper bounds |n₀|∓4h |dn/dt|
+for the index magnitude. Require strictly positive lower bounds.
+The state matrix is analytic there. For ε_max an upper bound on |ε|
+and p_min, p_max bounds on |p|, take the infinity norm majorant
+
+    M = h max((l+1)p_max, [l/(t₀−4h)² + x² ε_max/(l+1)] / p_min).
+
+Integration along radial segments in the z disk bounds each solution
+component by ||state(0)||∞ exp(4M). Cauchy's coefficient estimate then
+bounds the discarded terms at z=1 after degree D by
+
+    ||state(0)||∞ exp(4M) / (3 × 4^D).
+
+Widen both real and imaginary parts at each step. The complex disk
+continues the shell polynomial analytically even beyond the physical
+shell. Match at R, sum the retained force and absorption and add
+the above multipole errors in ball arithmetic. The recoil bound uses
+the upper endpoint of the nonnegative scattering area. The retained
+coefficient calculation here is independent of the JS stepper.
+
+### Checks
+
+Run `python -I tests/radial_enclosure.py` for the uniform sphere
+against cylindrical Bessel functions, vacuum and lossless symmetry
+limits and unsupported inputs. Run `python -I benchmarks/radial_enclosure.py`
+for the [fixed study](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8223232922).
+At (order, steps, degree, bits) = (8,16,56,192) the two gradient
+cases give force radii below 6.190e−29 N and torque radii below
+4.109e−36 N m. The (10,20,64,224) enclosures overlap each of these.
+Rounded outward for display, the finer force intervals in N are
+
+    d=−.001    [ 2.3749457835,  2.3749457837] × 10⁻²²
+    d=+.001    [−1.6444083836, −1.6444083834] × 10⁻²².
+
+These enclose the specified mathematical model only. No radius,
+material, shape, calibration or discretized voxel uncertainty is
+included.
+
+可选 python-flint 路径适用于内半径一半为恒定核、外壳折射率从核值
+线性连续变化到边缘值的真空球。指定十进制字符串或整数，避免先转
+二进制浮点数。按单线程运行。从核边界正则精确解起步，逐段用复圆盘
+上的解析延拓、矩阵范数与柯西估计包住泰勒余项。球算术包含舍入，
+最后加入多极尾界。上述两种精度的区间相交，两梯度的力方向确定。
+此结论只限给定连续模型，不包括材料、半径、实物外形或体素误差。
