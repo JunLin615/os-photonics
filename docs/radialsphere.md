@@ -3520,3 +3520,32 @@ therefore cannot establish a fit. No raw annular data or force was fitted.
 1.03173e−4，超过原 1e−4。优化失败不判空，均匀样品优化未报
 收敛但复算通过。已知生成标定下两组计数均值都覆盖，不能据此认定
 误差达标。仅极点使用降维数据，未拟合原始环带或力。
+
+### Known calibration across the 84 readings / 固定生成标定的支撑检验
+
+Run `python benchmarks/slit_joint_support.py`.
+The [registered numerical check](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228683314)
+fixes the synthetic noiseless readings, drive ratios, slit profiles and
+pixel responses. Retain the common cycle angle shift, a radius interval,
+an index disk and three independent complex gain disks. For each row
+use the fitted residual direction and its three quadrature rotations
+to propose projections. Bound the exact cosine-series response for the
+chosen quadrature by affine Mie coefficient ranges plus remainders.
+Charge the angular Taylor remainder and products with all gain variations.
+Allow 1e−4 plus 1e−7 per complex reading in this exclusion test.
+
+The uniform control independently matched all three operators to 4e−15
+and gave no exclusions. A single prior region remained unresolved.
+Splitting the radius in two and enclosing each index quadrant in a disk
+excluded 5/8 regions with the cycle and visible rows. Splitting the
+common ±.1° pointing interval into four further intervals excluded
+all eight regions across all shifts. The smallest lower bound above
+allowance was 3.069e−7, or 3.076e−7 including the poles. Visible data
+alone excluded four regions. These small differences are floating-point
+results at fixed quadrature. No claim covers all instrument parameters
+allowed by the count data.
+
+固定生成时的反向比、无噪声信号和孔径响应，保留三路复增益与原角偏移。
+拟合仅提议方向。单区未决，半径二分、折射率四分后原通道与可见数据
+排除 5/8。角偏移再四分后所有分区排除，最小超预算下界约 3.07e−7。
+均匀对照均未决。仅限固定求积的浮点比较，不能判定全部原始计数下无解。
