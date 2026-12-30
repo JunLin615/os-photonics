@@ -144,3 +144,14 @@ for wavelength,target in [(532,.04494387735),(600,.90829032402)]:
                         angle_deg=45,wavelength_nm=wavelength))["result"]["T"]
     assert abs(through-target)<1e-8 and abs(center-through)>.006
     print("Dipole dichroic",wavelength,through,center)
+
+
+# Power-only table. All azimuths on one polar ring share one phase.
+table = dict(source="synthetic",kind="synthetic",incident_n=1,wavelength_nm=532,
+             interpolation="linear",rows=[[0,1,1],[90,1,1]],analyzer=[0,0,1])
+for charge,limits in ((0,[.5,.5]),(2,[.125,.875])):
+    d = solve(dict(site,basis="x",charge=charge,radial=12,
+                   detector=dict(side="backward",na=1,power_table=table)))["result"]["detector"]
+    ratios = [x/d["power_W"] for x in d["power_only"]["analyzed_W"]]
+    assert max(abs(a-b) for a,b in zip(ratios,limits))<1e-12
+    print("Missing phase",charge,ratios)

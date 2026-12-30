@@ -421,3 +421,47 @@ check signed U and V against a one-layer characteristic matrix.
 
 按实际接收角和偏振逐方向计算复透射，透射功率归一到光阑内滤光前
 功率。探测膜的吸收与散射样品的吸收分列。未模拟基底背面或反馈。
+
+
+### Power-only detector table / 缺少相对相位的透射率表
+
+```python
+from os_photonics import solve
+site = solve({"task":"examples"})["voxfocus"]
+table = dict(source="synthetic", kind="synthetic", incident_n=1, wavelength_nm=532,
+             interpolation="linear", rows=[[0,1,1],[90,1,1]], analyzer=[0,0,1])
+d = solve(dict(site, basis="x", charge=2, radial=12,
+               detector=dict(side="backward", na=1, power_table=table)))["result"]["detector"]
+print(d["power_only"])
+```
+
+Choose either coating or power_table. Enter 2–64 strictly ordered rows
+[angle_deg, Tp, Ts] for the same wavelength and incident index. Angles
+from the surface normal must span the entire annulus. Explicitly assume
+linear interpolation in degrees between adjacent power fractions.
+Use kind measured or synthetic with source attribution. No extrapolation,
+spectral averaging, inferred absorption or calibration error model.
+Require isotropic diagonal transfer and ideal collimation as above.
+Specify a unit Q,U,V analyzer vector in the signed exit basis. Read
+transmitted_W before the analyzer and analyzed_W as a range after it.
+
+Split at table knots. At each polar quadrature node all azimuths share
+one unknown p minus s phase δ. Rotate the analyzer back to the local
+basis (q,u,v). With a,b the outgoing local fields scaled by √Tp and
+√Ts, each ray contributes its weight times
+
+    ((1+q)|a|² + (1−q)|b|²)/2 + Re[(u−iv) a b* exp(iδ)].
+
+Sum complex cross terms over azimuth **before** taking their magnitude.
+Sum those magnitudes over rings to obtain the radius. This is exact
+for independent phases per discrete ring. A physical stack may correlate
+angles, narrowing the range. Refine sampling separately.
+
+The example gives [1/8,7/8] of the intercepted power for a circular
+analyzer. Winding zero with the same x basis gives exactly 1/2 because
+the azimuthal cross terms cancel. Allowing an unrelated phase for every
+ray would lose that cancellation. The tests also use an axial dipole
+with Tp linear from 0 to 1 on the hemisphere, giving 7/(3π) transmission.
+
+仅有功率表时，同一入射角各方位共享相对相位。先在环内相加再取模，
+保留方位抵消。区间针对离散角度与给定插值模型，不含仪器误差。
