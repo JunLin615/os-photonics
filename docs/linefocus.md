@@ -293,8 +293,8 @@ interval, then node), energy_J and the nodal minus quarter-cell first
 moment moment_change_W_m in x,y,z order for every interval. Use a
 prescribed linear piston with matching clock, wavelength and full
 coverage. The thermal endpoints set the window. Omit window_s or match
-them. Exclude detector gates and uncertain timing. Each quarter cell
-in x-fastest order maps to one node index starting at zero. Both
+them. Exclude detector gates and uncertain timing. Quarter cells
+are given in x-fastest order. A single integer selects one zero-based node. Both
 positions use the same bench frame in metres. Sum harmonic coefficients
 by node, then integrate between thermal timestamps, preserving mirror
 turning points. Keep the source record, node positions and assignments
@@ -310,3 +310,25 @@ give both runs 0.632643 K.
 按 x 最快的格序将每个四分之一格映射到一个热节点。坐标使用同一 bench
 参考系和米。每段报告节点相对原格的三轴功率一阶矩变化、功率差和全程能量。
 此映射没有恢复单元内部更细的场。温度误差还取决于热节点和时间离散。
+
+A cell entry may instead contain one to eight [node,weight] pairs.
+Require unique indices, finite nonnegative weights and a unit sum within
+1e−12. Divide by the supplied sum to remove rounding drift. The center
+of the weighted node positions determines the mapping moment error.
+For example, on a rectangular x,z cross section, let u,v be fractional
+coordinates of a quarter-cell center. Order nodes by x first, then z.
+
+```python
+allocation = [[0,(1-u)*(1-v)], [1,u*(1-v)], [2,(1-u)*v], [3,u*v]]
+```
+
+For the two-layer synthetic TM input, tests/smoke.py compares mapping
+each depth layer to its center with distributing every quarter-cell
+load to the four corners. The latter preserves all three first moments.
+Moment preservation alone cannot establish local temperatures or heat
+flux on a nonuniform medium. Each supplied weight must correspond to
+the actual thermal discretization.
+
+每格也可指定最多八个互异节点的非负分配比例。四角双线性分配能同时
+保持总功率和三轴一阶矩。节点必须与实际热离散一致，仅靠矩守恒不能
+推出局部温度或非均匀介质中的热流精度。
