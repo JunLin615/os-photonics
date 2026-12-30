@@ -226,3 +226,36 @@ roundoff, including polynomial construction and coefficient evaluation.
 连续角谱截尾和保留区间积分误差。128 点时两项边界仍未决。192 点时
 30 µm 窗首失效半径夹在 3767.3950 至 3767.7002 nm，32 µm 窗覆盖
 ±5 µm。未包浮点舍入，不代表真实孔或有限 x 条带。
+
+## Finite rectangular receiver / 有限矩形接收面
+
+For a finite coherent angular sum call `os_photonics.slit_flux.rectangles`
+with positive wavelength_nm, direction cosine spacings du and dv, and
+amplitudes shaped (Nu,Nv,4) ordered as in fields. Include integration
+weights in amplitudes and zero any unused entries. The absolute angular
+origin cancels in the flux. Supply one (x,y) center in centers_nm, one
+(width,height) in sizes_nm and one counterclockwise angle in angles_rad
+per rectangle. The width axis is (cos θ,sin θ). The signed normal flux
+uses area in nm². For example, amplitudes in √W/nm yield watts.
+A doubled FFT grid gives linear lags. Each lag is multiplied by the
+center phase and the two sinc integrals along the rectangle axes.
+The finite sum is periodic. Zero padding does not remove replicas due
+to coarse angular sampling.
+
+Run `python -I tests/rect_flux.py` for direct field quadrature, period
+power and a one-row slit limit. Run `python benchmarks/escape_rect.py`
+for the [D510 challenge](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8237913031).
+At the front plane use a 5 µm parameter w, an amplitude Gaussian
+exp(−(πw/λ)²[(u−sin θ)²+v²]) cut at ±4λ/(πw) per axis and normalized
+to unit incident power. Transport the central electric vector by
+shortest rotation. The uniform coating and coherent glass are infinite.
+Only the rear receiver is bounded, centered at (265,0) µm. The
+384×96 to 768×192 changes across the three line powers and both
+metrics range from 7.38e−5 to 3.20e−4 in maximum norm. All 18 are
+unresolved at 1e−5. Retain the separate broadband specification.
+
+按 u、v 网格给出含权重的四分量场，返回绕指定中心逆时针旋转的
+矩形内有符号法向通量。双轴补零只分离线性相关，不消除角谱采样
+导致的周期副本。合成 D510 在三种玻璃厚度、100 和 160 µm 宽、
+32 µm 高、0/5/15 度下全部未决。此处光束和接收面均为二维，膜面
+仍无限均匀。三色附加条件不能代替宽带要求。
