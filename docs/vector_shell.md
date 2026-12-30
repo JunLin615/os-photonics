@@ -1629,3 +1629,58 @@ counts, as tested with a separate 0.001 rad mismatch.
 逐探针增加同步单位导频，允许不同探针相位不同。两相读数须共享同一
 旋转。任一曝光降至 10¹⁰ 都没有通过项。最高档能恢复理想通过数依赖
 单位导频、照度和同步假设。未确认真实相位相关、饱和、漂移或曝光能力。
+
+### Opposed Jones fields in an angular shell / 非径向壳层的反向偏振
+
+Install with NumPy and SciPy ≥1.15. Use `os_photonics.green_jones.basis`
+with the inputs of `green_stress.series` except spin and counter. Provide
+a passive profile, with signed azimuthal harmonic coefficients in the
+index contrast as functions of normalized radius and polar cosine.
+Pass the unchanged dictionary as channels to `illuminate`, with a series
+degree and two complex xy pairs (forward along +z and reverse along −z).
+Both use lab axes, exp(−iωt), vacuum and a common origin. Unit squared norm
+represents irradiance_W_m2 for each wave. Pass the returned radiation to
+`vector_shell.surface_stress` with energy=True for net inward watts, force
+and torque about that origin. Use the explicit waves in radiation.
+Circular defaults there are inactive.
+
+For each lab spin s=±1, project both fields onto (x+i s y)/√2.
+The forward and reverse projections f and b weight the standing waves
+with reverse factors ±1 by (f±b)/2. Sum outgoing **fields** before
+computing power. For a scalar phase multiplying one field, quadratic
+observables have form C+A cos φ+B sin φ. Give `phase_bounds` samples at
+0, π/2, π, 3π/2 in order, center_rad and half_width_rad. It returns
+componentwise extrema including interior stationary points. These
+floating estimates assume fixed amplitudes, linear response and a single
+phase. Different extrema need not share one phase.
+
+合成壳层由四个驻波通道合成。两个方向都使用实验室的 x、y 基，
+复振幅在球心取相位。先叠加复场，再取功率。四相读数适用于单一相位
+变化和固定幅度的线性系统，各分量极值未必能同时达到。需另查截断、
+网格和材料被动性，不能由级数阶数推断精度。
+
+Run `python -I tests/green_jones.py` and `python -I benchmarks/green_jones.py`
+after installation. See [the frozen protocol](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8232825694).
+The synthetic 532 nm study compares sparse Green volume integration and
+exterior stress with a coupled angular collocation solution and angular
+momentum transfer. Both use spherical harmonics. The last observable
+sums scattered watts outside m=±1. A direction code of zero leaves the
+sign open. Read passed separately for endpoint accuracy.
+
+The original j=3 fourth-order expansion reaches m=13, beyond both
+registered cutoffs 10 and 12. The installed test reproduces the
+rejection. [Supplementary orders 13 and 15](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8232877698)
+are separate. For j=1 the first-order series misses every axial force
+interval even though two net-power intervals pass. For j=2 all six
+pass at both degrees. In both cases only two of six fourth-order
+torque intervals exclude zero.
+
+原 j=3 的 10 和 12 阶均不支持四阶展开，另登记 13 和 15 阶。
+j=1 的一阶轴力区间全败，有两个净功率区间仍满足要求。j=1、2 的
+四阶转矩各仅两个区间能定号。该连续模型没有验证体素内部场。
+
+Fourth-degree endpoint checks pass all six windows for each of j=1,2
+and the j=3 supplement. For j=3 both degrees meet the endpoint budgets,
+but force direction resolves in four windows and torque in two.
+三组四阶区间端点各通过 6/6。j=3 增补组一阶也通过，轴力与力矩
+分别仅 4/6 和 2/6 可辨方向。
