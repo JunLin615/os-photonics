@@ -144,6 +144,9 @@ for wavelength,target in [(532,.04494387735),(600,.90829032402)]:
                         angle_deg=45,wavelength_nm=wavelength))["result"]["T"]
     assert abs(through-target)<1e-8 and abs(center-through)>.006
     print("Dipole dichroic",wavelength,through,center)
+    if wavelength==532:
+        pump = d
+        single_angle = center
 
 
 # Power-only table. All azimuths on one polar ring share one phase.
@@ -173,3 +176,46 @@ for gamma in (-1,1):
     q = map_rings(**test,grid=square)
     value = q["grid"]["generation_W_m3"][-1]*16e-27
     assert abs(value-(.25+gamma/(2*math.pi)))<1e-13
+
+
+# Equal splitter after collection, before the coating. The monitor
+# receives a copy of the entire angular distribution without filtering.
+from os_photonics.count_limits import solve as count_limits
+limit = .04
+frames = []
+for dt in (.0001,.02):
+    conversion = .5*.5*dt*532e-9/(6.62607015e-34*299792458)
+    def dark(rate):
+        return dict(duration_ratio=100,count=round(100*rate*dt))
+    frames.append(dict(id=str(dt),stable_background=True,unit_ratio=[.99,1.01],
+                       count=round(conversion*pump["filtered"]["transmitted_W"]+5000*dt),
+                       reference_count=round(conversion*pump["power_W"]+2000*dt),
+                       signal_dark=dark(5000),reference_dark=dark(2000)))
+trial = count_limits(source="synthetic split pupil, rounded expectations",kind="synthetic",
+                     alpha=.05,linear_poisson=True,frames=frames)
+assert trial["status"]=="bounded"
+short,long = [r["fraction"] for r in trial["rows"]]
+assert short[0]<single_angle<limit<short[1] and limit<long[0]
+assert abs(long[0]-.04364263091)<1e-10 and abs(long[1]-.04628444405)<1e-10
+print("Dichroic counts",frames,short,long)
+
+# Independent p-admittance characteristic matrices and midpoint integral.
+weighted = norm = 0.
+for j in range(1000):
+    theta = math.radians(40+10*(j+.5)/1000)
+    s = math.sin(theta)
+    y = 1/math.cos(theta)
+    exit_y = 1.52**2/math.sqrt(1.52**2-s*s)
+    a,b,c,d = 1,0,0,1
+    for layer in layers:
+        n = layer["n"]
+        kz = math.sqrt(n*n-s*s)
+        admittance = n*n/kz
+        phase = 2*math.pi*kz*layer["thickness_nm"]/532
+        u,v = math.cos(phase),math.sin(phase)
+        a,b,c,d = (a*u-b*v*admittance,a*v/admittance+b*u,
+                   c*u+d*v*admittance,d*u-c*v/admittance)
+    weighted += s**3*4*y*exit_y/((y*a+exit_y*d)**2+(c+y*exit_y*b)**2)
+    norm += s**3
+assert abs(weighted/norm-pump["filtered"]["transmitted_W"]/pump["power_W"])<1e-8
+print("Dipole matrix control",weighted/norm)

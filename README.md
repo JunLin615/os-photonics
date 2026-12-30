@@ -33,6 +33,12 @@ for item in solve([dict(case, polarization=p) for p in ("s","p")]):
 
 ## From coating design to a system model / 从膜系到整机
 
+[Check a 4% pump leakage limit](docs/voxfocus.md#pump-leakage)
+with a synthetic dipole source. Run `python benchmarks/focused_sphere.py`.
+The central ray gives 3.80% transmission, the 40–50° pupil 4.49%.
+A short split-reference exposure cannot distinguish them.
+合成二向色镜示例同时检查角分布、暗计数和参考通道的不确定度。
+
 [Test published oxide-film constants](docs/oxide_transfer.md) on a hypothetical stack.
 [Export lossy ray power bounds](docs/powercells.md) for standalone reading.
 Run `python examples/transported_pump.py` for two equal-power spectral
@@ -146,7 +152,8 @@ For forces and moments, choose the appropriate input.
 
 * `python examples/sphere_momentum.py` compares [finite-cell models](docs/shellgrid.md)
   with a sphere. A coarse model can predict the wrong force direction
-  despite power balance. See [open discrepancy #903](https://github.com/JunLin615/os-photonics/issues/903).
+  despite power balance. [Internal field samples](docs/mie.md) separate
+  integration error from the solved field. See [open discrepancy #903](https://github.com/JunLin615/os-photonics/issues/903).
 * `python examples/alignment.py` checks the optical torque of a
   synthetic lossless anisotropic cell and the effect of changing the lever arm.
 * `python examples/mirror_couple.py` requires the [pinned Physics installation](docs/mirror_couple.md).
