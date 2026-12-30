@@ -275,3 +275,43 @@ in the shell. Corresponding relative L1 power differences were below
 inward flux was 2.38e−22 W. These calculations share volume nodes.
 未检验真实热源、网格转移或温度测量。两法共享求积点，误差只反映
 给定离散下的数值对照。
+
+## Signed thermal projections / 有符号温升投影
+
+`os_photonics.thermal_modes.project` takes SI point positions and
+nonnegative powers, a box origin, side lengths, constant thermal
+conductivity and nonnegative integer mode triples. Prescribe the
+bath temperature on z-min and insulate all other faces. For coordinates
+relative to the lower corner use
+
+    φ = cos(kx x) cos(ky y) sin(kz z)
+    k = π (mx/Lx, my/Ly, (mz+1/2)/Lz).
+
+The reported projection in K is the volume mean of temperature
+rise times φ. By self-adjointness it equals sum(P φ)/(κ V |k|²).
+With shape supplied, use powers at finite-volume centers and replace
+each k component in the denominator by 2 sin(k h/2)/h for cell
+pitch h. The resulting grid mean uses center values. No heat capacity,
+surface resistance or lateral leakage is included.
+
+Run `python -I tests/thermal_modes.py`. For
+`python examples/green_thermal_modes.py`, add read-only OS Physics
+be4e9b0499e537794ebf275d18ec012352901b27 to PYTHONPATH. The example
+checks six projections for each of four synthetic profiles and two
+axis choices. Two projections below 1e−12 K are unresolved. All
+errors use the original continuous projection magnitude as denominator.
+
+| Cells per side | Mapping | Thermal discretization | Combined | Physics vs discrete formula |
+|---|---:|---:|---:|---:|
+| 4 | 0 | 0 | 9 | 46 |
+| 8 | 9 | 8 | 39 | 46 |
+| 12 | 23 | 30 | 45 | 46 |
+
+Counts meeting 1% among 46 resolved entries. Lumping all watts at
+the centroid passed only one. At eight cells per side 31 combined
+passes failed both individual checks. The finite-volume formula
+tests the implementation against its own discretization.
+
+相同总功率和质心不保证温升投影正确。映射误差先在连续热核下比较
+原体积分与格点功率，热离散误差再比较格点功率对应的连续解和离散解。
+两项相加可抵消。独立矩阵测试核对离散本征值，不代表连续温度精度。
