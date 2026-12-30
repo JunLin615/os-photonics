@@ -10,7 +10,7 @@ for rays in (q["rays"][:1], q["rays"]):
 
 For mutually incoherent plane waves, give source, side R or T,
 device (task film or oblique, layers and optional positive constant
-incident_n and substrate_n), and rays. Each ray supplies wavelength_nm,
+incident_n and substrate_n for real ports), and rays. Each ray supplies wavelength_nm,
 angle_deg from +z in [0,90), azimuth_deg from +x toward +y and positive
 weight including source spectrum and angular integration. Normalize
 by the sum of weights. The selected port must propagate. This is an
@@ -41,3 +41,20 @@ identifies an intrinsic material mechanism.
 单条光线 D=1，合并 D=1/√6。[测试](../tests/pupilmix.cjs) 另用
 四面体检偏功率反演，及 300/600 nm 整波与半波片混合检验光谱项。
 改变孔径再复测可检验特定角谱假设，单次未分辨读数不足以判定材料退偏。
+
+### Reflection with an absorbing load
+
+For oblique devices on side R, substrate_n may also be [n,k] with
+positive n,k (see [oblique](oblique.md)). Use a source label documenting
+the applicable spectral range. The same index applies across the rays.
+For polarchain supply the provenance in device.source. An absorbing
+half-space cannot be selected as the outgoing transmitted power port.
+
+Oriented Lorentz terms rotate with the sample into each incidence frame.
+At normal incidence changing the arbitrary azimuth cannot change the
+returned matrix in lab axes. The [test](../tests/pupilmix.cjs) checks
+all entries for crossed oscillator axes and checks the signs of the
+U,V submatrix against the complex bare-interface Fresnel amplitudes.
+Before using [partial Mueller bounds](res2.md), normalize by the
+nonzero M11 and use the same axes for sample and detector. A transported
+pupil frame is generally different from individual ray p,s axes.
