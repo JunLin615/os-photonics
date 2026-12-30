@@ -1845,6 +1845,31 @@ def beat_controls():
     assert max(abs(v/row["dissipated_J"]-1) for v,row in zip(energies,cells))<2e-6
     print("Depth gate",cells[0],depth["profile"]["max_error_J"])
     assert abs(energy/partial["dissipated_J"]-1)<1e-6
+    for pol in ("s","p"):
+        tilted = dict(q,polarization=pol,kx_rad_m=2*math.pi*2e6,
+                      incident_n=1.5,cells_per_layer=6,
+                      layers=[dict(n=1,thickness_nm=180)]+q["layers"])
+        angled,cycle = [v["result"] for v in run_case([tilted,dict(tilted,window_s=[0,period])])]
+        assert angled["status"]=="balanced" and angled["profile"]["max_error_J"]<1e-29
+        assert angled["interference_J"]>3e-19 and abs(cycle["interference_J"])<1e-29
+        assert abs(cycle["dissipated_J"]-cycle["incoherent_J"])<1e-29
+        assert angled["layers"][0]["dissipated_J"]==0
+        # Integrate tangential E and H directly at the illuminated face.
+        responses = run_case([dict(task="film",wavelength_nm=w,angle_deg=angle,
+            incident_n=1.5,substrate_n=1.52,layers=tilted["layers"],polarization=pol)
+            for w,angle in zip((600,606),angled["angles_deg"])])
+        fields = []
+        for sample,w in zip(responses,(600,606)):
+            r0 = complex(*sample["result"]["r"])
+            z = (1.5**2-(w/500)**2)**.5
+            adm = z if pol=="s" else 1.5**2/z
+            fields.append(((1+r0)*(.001/adm)**.5,(1-r0)*(.001*adm)**.5))
+        (e1,h1),(e2,h2) = fields
+        phases = [cmath.exp(2j*math.pi*j*duration/(32*period)) for j in range(33)]
+        front = duration/96*sum(weight(i,32)*((e1+v*e2)*(h1+v*h2).conjugate()).real
+                                for i,v in enumerate(phases))
+        assert abs(front-angled["profile"]["cells"][0]["left_J"])<2e-24
+        print("Oblique gate",pol,front,angled["interference_J"])
     print("Film gate",partial,energy)
     print("Beat gate",r["lower_forward_J"],r["upper_forward_J"],r["closure_J"])
 beat_controls()

@@ -9,7 +9,7 @@ period = 600*606*1e-9/(6*299792458)
 print(solve(dict(q,window_s=[0,period]))["result"])
 ```
 
-Use distinct coherent lines at normal incidence with a common linear
+Use distinct coherent lines at normal incidence by default with a common linear
 polarization, vacuum wavelength_nm, incident power_W per line and
 phase_rad at the entrance face at t=0. Provide source, clock, and
 window_s on that clock. Both exterior indices are real positive numbers,
@@ -74,3 +74,38 @@ The relative test uses the stack scale and can mask error in weak cells.
 仍大于左端。透明层每一格都可交换储能，但其耗散为零。安装测试把
 每一格的耗散与独立时空积分比较。结果为给定时间窗的焦耳数，未假设
 微观热化速率、横向光斑形状或温度边界条件。
+
+### Oblique illumination / 斜入射
+
+```python
+import math
+q = solve({"task":"examples"})["filmbeat"]
+q.update(polarization="p", kx_rad_m=2*math.pi*2e6,
+         incident_n=1.5, cells_per_layer=6,
+         layers=[dict(n=1,thickness_nm=180)]+q["layers"])
+r = solve(q)["result"]
+print(r["angles_deg"], r["interference_J"],r["profile"]["max_error_J"])
+```
+
+Specify a common transverse wave number kx_rad_m (default zero),
+ky=0 and one polarization s (default) or p. All colors must propagate
+in both exterior half spaces. Internal evanescent layers are allowed
+away from exact cutoff. angles_deg follows the input line order.
+A common kx makes the beat uniform across the layer plane. A fixed
+oblique direction across wavelengths would need lateral flux accounting.
+power_W is normal power crossing the same illuminated area.
+
+For s the transverse admittance Y in vacuum units is q=kz/k₀.
+For p it is n²/q. Normalize the incident electric amplitude by
+sqrt(power_W/Y). Retain longitudinal magnetic field for s or electric
+field for p inside the film. The entrance flux uses the full E and H.
+Incident and reflected waves at different frequencies can have
+different admittances. Their signed interference_J adds to incident_J
+minus reflected_J before subtracting transmitted_J to obtain deficit_J.
+Normal incidence and full beat periods cancel this term. The face
+integrals are signed in the respective propagation directions.
+
+上例两色在 180 nm 空气隙中均为倏逝场，隙内可交换储能而无耗散。
+30 fs 曝光时，入口交叉项 s、p 分别约 0.351 和 0.355 aJ。
+安装测试直接叠加入射与反射的切向电磁场并按时间积分，
+再与第一格左端通量比较。该算例不适用于各色共用固定斜入射方向。
