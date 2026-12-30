@@ -133,3 +133,6 @@ all incident angles together or production yield.
 每个功率量选择一组所有波长共享的偏差。对正负扰动分别复算实际膜系。
 局部梯度只生成试验点，不能证明最坏情况。上述例子只验证单组偏差的
 连续波段积分，不能推广为所有角度和各层误差下的保证。
+
+For explicit sites, optional [footprint](deposition.md) bounds the uniformly
+illuminated mean and passing area using independent layer slope and error limits.

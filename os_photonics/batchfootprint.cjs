@@ -1,0 +1,69 @@
+'use strict'
+const {compile}=require('./marginbound.cjs')
+function check(ok,msg) {
+  if(!ok) throw new RangeError(msg)
+}
+const axis=v=>Array.isArray(v)&&v.length===2&&v.every(Number.isFinite)&&v[0]<v[1]&&
+  Number.isFinite(v[1]-v[0])
+
+// Uniform illumination. A site's statistical weight conveys no spatial extent.
+module.exports=function footprint(input,layers,rows,totalWeight,sites,atol) {
+  const {source,x_mm:x,y_mm:y,shape,slope_nm_per_mm:L,error_nm:e}=input.footprint??{}
+  check(typeof source==='string'&&source.trim()&&axis(x)&&axis(y)&&Array.isArray(shape)&&
+    shape.length===2&&shape.every(n=>Number.isInteger(n)&&n>0)&&
+    [L,e].every(a=>Array.isArray(a)&&a.length===layers.length&&
+      a.every(v=>Number.isFinite(v)&&v>=0)), 'Invalid footprint, source or layer bounds')
+  const [nx,ny]=shape, count=nx*ny
+  check((sites.length**2+count*(sites.length+rows.length))*layers.length<=1e6,
+    'Reduce footprint budget')
+  // Pairwise cone compatibility permits a simultaneous extension of all site intervals.
+  sites.forEach((s,i)=>{
+    for(let j=0;j<i;j++) {
+      const t=sites[j],r=Math.hypot(s.x_mm-t.x_mm,s.y_mm-t.y_mm)
+      layers.forEach((_,k)=>check(Math.abs(s.thickness_nm[k]-t.thickness_nm[k])<=
+        2*e[k]+L[k]*r,'Conflicting footprint thickness constraints'))
+    }
+  })
+  const models=rows.map(row=>({bound:compile(input,row),weight:row.weight/totalWeight}))
+  const forbidden=input.allowed_materials&&layers.some(l=>!input.allowed_materials.includes(l.material_id))
+  const step=(a,n)=>Array.from({length:n+1},(_,i)=>i===n?a[1]:a[0]+(a[1]-a[0])*(i/n))
+  const X=step(x,nx),Y=step(y,ny)
+  let pass=0,fail=0,lower=0,upper=0
+  for(let i=0;i<nx;i++) for(let j=0;j<ny;j++) {
+    check(X[i+1]>X[i]&&Y[j+1]>Y[j],'Unresolved footprint grid')
+    let inside=!forbidden, outside=!!forbidden
+    function assess(lo,hi,[a,b],pad=0) {
+      if(lo<a-pad||hi>b+pad) inside=false
+      if(hi<a-pad||lo>b+pad) outside=true
+    }
+    const distances=sites.map(s=>Math.hypot(
+      Math.max(Math.abs(X[i]-s.x_mm),Math.abs(X[i+1]-s.x_mm)),
+      Math.max(Math.abs(Y[j]-s.y_mm),Math.abs(Y[j+1]-s.y_mm))))
+    const offsets=layers.map((layer,k)=>{
+      let lo=0,hi=Infinity
+      sites.forEach((s,m)=>{
+        const radius=e[k]+L[k]*distances[m]
+        lo=Math.max(lo,s.thickness_nm[k]-radius)
+        hi=Math.min(hi,s.thickness_nm[k]+radius)
+      })
+      check(lo<=hi&&Number.isFinite(hi),'Unresolved thickness interval')
+      if(layer.bounds_nm) assess(lo,hi,layer.bounds_nm)
+      return [lo-layer.thickness_nm,hi-layer.thickness_nm]
+    })
+    let a=0,b=0
+    for(const {bound,weight} of models) {
+      const [l,h]=bound([[1,1],...offsets])
+      a+=l*weight
+      b+=h*weight
+    }
+    check(Number.isFinite(a+b)&&a<=b,'Unresolved optical interval')
+    const power={R:[a,b],T:[1-b,1-a],A:[0,0]}
+    for(const [key,limit] of Object.entries(input.limits??{})) assess(...power[key],limit,atol)
+    if(inside) pass++
+    if(outside) fail++
+    lower+=a/count
+    upper+=b/count
+  }
+  return {source,shape,mean:{R:[lower,upper],T:[1-upper,1-lower],A:[0,0]},
+    pass_fraction:[pass/count,(count-fail)/count],unresolved_fraction:(count-pass-fail)/count}
+}

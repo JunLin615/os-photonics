@@ -262,6 +262,27 @@ imported = json.loads(subprocess.check_output(command, text=True, input=raw))
 batch_result = run_case(imported)["result"]["scenarios"][0]
 assert abs(batch_result["mean"]["R"] - 0.09) < 1e-12
 assert batch_result["pass_fraction"] == 0.75
+from math import asin, pi
+strip = dict(source="synthetic slope bound", x_mm=[0, 2], y_mm=[-.001, .001],
+             shape=[128, 1], slope_nm_per_mm=[37.5, 0], error_nm=[0, 0])
+def batch_area(**changes):
+    request = dict(imported, footprint=dict(strip, **changes))
+    return run_case(request)["result"]["scenarios"][0]["footprint"]
+
+area = batch_area()
+print("Uniform strip", area)
+lo, hi = area["mean"]["R"]
+assert lo <= .2 <= hi and hi-lo < .003
+lo, hi = area["pass_fraction"]
+assert lo <= 2*asin(4/9)/pi <= hi and hi-lo <= 1/128
+try:
+    batch_area(slope_nm_per_mm=[37, 0])
+except ValueError as err:
+    assert "Conflicting" in str(err)
+else:
+    raise AssertionError("Impossible thickness gradient accepted")
+relaxed = batch_area(slope_nm_per_mm=[37, 0], error_nm=[1, 0])
+assert relaxed["unresolved_fraction"] > area["unresolved_fraction"]
 assert len(imported["provenance"]["constants_sha256"]) == 64
 with TemporaryDirectory() as tmp:
     partial = Path(tmp) / "partial.csv"

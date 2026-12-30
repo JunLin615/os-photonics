@@ -1,5 +1,61 @@
 # Optical deposition history / 沉积光学监测
 
+## Batch files and illuminated area / 批次导入与照明面积
+
+From the checkout with Node 18+ and the Python package installed, run
+
+```sh
+python -m os_photonics.deposition examples/constants.csv examples/thickness.csv < examples/batch.json > batch-request.json
+python -m os_photonics < batch-request.json
+python examples/site_aperture.py
+```
+
+Keep both UTF-8 CSV originals and the generated request with SHA-256 digests,
+source, instrument, kind (synthetic or measured) and batch. Use the exact
+example headers. Supply passive n,k at unique vacuum wavelengths in nm per
+material. Specify the material and nominal nm in JSON, each actual thickness
+in nm once per site and zero-based layer in the map, repeating the site's
+mm coordinates and positive weight consistently. The Python importer builds
+a [tolerance](tolerance.md) scenario. The separate
+[coherent projection](../examples/site_aperture.py) needs illuminated areas
+in mm² and signed external OPD in m. The time history task below uses other data.
+
+```python
+import json
+from os_photonics import solve
+with open("batch-request.json") as f:
+    q = json.load(f)
+q["footprint"] = dict(source="synthetic slope bound", x_mm=[0,2],
+    y_mm=[-.001,.001], shape=[128,1], slope_nm_per_mm=[37.5,0], error_nm=[0,0])
+print(solve(q)["result"]["scenarios"][0]["footprint"])
+```
+
+离散权重 3:1 给出平均反射率 0.09 和合格率 75%。矩形内均匀照明的面积统计另算。
+每层需要独立来源的厚度斜率上限和测点绝对误差上限。不能从两个测点推断全片斜率上限。
+合格表示同时满足工艺约束和局部加权功率限制。未决面积保留在区间中。
+
+For each layer assume a nonnegative thickness field with Euclidean Lipschitz
+constant L in nm/mm over the sites and rectangle. Reject pairs differing by
+more than L times separation plus twice the layer's site error e. Otherwise
+the maximum of zero and all lower cones d−e−Lr is itself feasible. On each
+of nx by ny equal cells intersect [d−e−LD,d+e+LD] over sites, D the farthest
+corner distance. Propagate the independent layer boxes through the transparent
+propagating [reflection bounds](marginbound.md) for each optical sample.
+Average powers locally, classify whole cells against the same limits as the
+sites, then average over area. Bounds may be loose due to lost correlations,
+finite plate phase, data errors and cell size. Refine both axes to check.
+Floating point, fixed coordinates, local planar optics, no diffraction,
+no probability of production yield. Retain the inputs for traceability.
+
+One feasible strip has H thickness 150−37.5x nm and L thickness 200 nm.
+At 600 nm the latter disappears optically. With u=πx/4,
+R=9 sin²u/(16+9 sin²u). Integration over x=0…2 mm gives 1−4/5=0.2.
+The R≤0.1 threshold comes before the thickness cutoff and gives area
+fraction 2 asin(4/9)/π up to power tolerance. The example encloses these
+values in [0.19857,0.20145] and [0.28906,0.29688] respectively.
+
+## Time history / 时间历程
+
 ```python
 from os_photonics import solve
 case = solve({"task":"examples"})["deposition"]
