@@ -164,3 +164,41 @@ three-phase distribution withheld from the calculation.
 已知两片器件的复散射矩阵时，可按阶输入同一个回程相位的复矩。
 零一阶矩仍允许很宽的透射区间，二阶矩为 +1 与 −1 时分别恢复上下端点。
 不相容的矩序列会报错，接近奇异的情况可能未定。此方法不含测量误差。
+
+## A moving gap under one shutter / 有限曝光下的运动间隙
+
+```python
+from os_photonics import solve
+from os_photonics.phase_moments import shutter
+def mirror(r):
+    return dict(source="synthetic",S=[[[r,0],[.6,0]],[[.6,0],[-r,0]]])
+q = solve({"task":"examples"})["piston"]
+out = shutter(q,sections=[mirror(-.8),mirror(.8)],basis="s")
+print(out["reference"]["expected_e"], out["transmitted_fraction"])
+print(out["moment_bounds"]["transmission"])
+```
+
+Reuse the signed [piston history](piston.md) for a separate pair
+of mirrors at normal incidence. The reference interferometer phase
+and its electron rate apply only to its complementary readings.
+The supplied port phases include the entire gap at zero displacement.
+Positive motion increases the round trip by twice the displacement.
+Use a rectangular synchronized shutter and a prescribed linear
+interpolant. Motion must be slow compared with cavity storage time.
+This model excludes transient storage, Doppler changes and loading.
+
+Clip each linear segment. Integrate each harmonic by a centered sinc
+and check the first against piston. Separately, integrate the Airy
+intensity using the continuous change in argument of the circle map
+(z−r)/(1−r z) for r=|w| and z carrying the total phase. Its angular
+derivative is (1−r²)/|1−rz|². Count complete turns before evaluating
+the remaining arc with atan2. A stationary segment uses direct power.
+The full 633 nm triangle has equal complementary counts and cavity
+transmission 0.2195122. A clipped 2.6-turn ramp centered at 0.17 rad
+gives 0.24469655 against independent midpoint integration. If the
+moment inversion is ill-conditioned its status can differ from
+the directly integrated result.
+
+同一段带符号位移可用于参考干涉仪和独立的双镜腔。参考臂相位与计数率
+只作用于互补读数。双镜腔要求运动相对储能时间足够缓慢。截取曝光区间后
+逐段计算完整周数及余下相位弧，避免把平均相位代入腔透射公式。
