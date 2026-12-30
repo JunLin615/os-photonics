@@ -36,7 +36,7 @@ def gradients(count, profile=ramp, harmonics=(1, 3)):
                          np.exp(1j*np.outer(a, m[abs(m-1) == j]))) for j in harmonics}
 
 
-def grid(worker, n, axis, x, j, index=material, fields=None):
+def grid(worker, n, axis, x, j, index=material, fields=None, contrasts=(-.003, .003)):
     frame, _, _, sphere, solve, sites, points, _, _, _ = prepare(worker, n, 0, axis, x)
     sphere.update(linear_correction=True, radial_correction=True,
                   harmonic_correction=True, cubic_correction=True)
@@ -56,7 +56,7 @@ def grid(worker, n, axis, x, j, index=material, fields=None):
 
     base, heat0 = source(0)
     slopes = [(source(h)[0]-source(-h)[0])/(2*h) for h in (1e-4, 5e-5)]
-    for d in (-.003, .003):
+    for d in contrasts:
         full, heat = source(d)
         delta = full-base
         parts = np.column_stack([delta, np.zeros_like(delta)]+[delta-d*s for s in slopes])
