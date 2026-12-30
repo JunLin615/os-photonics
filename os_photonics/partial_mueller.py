@@ -596,21 +596,17 @@ def analyzer_power(*,elements,source,incident,analyzer,radius=None):
 
 
 
-def mixed_analyzer(*,elements,source,stokes_quv,analyzer_quv,radius=None):
-    """Normalized Stokes input and trace-one analyzer, same completion for all components."""
-    def matrix(v):
-        if (not isinstance(v,(list,tuple)) or len(v)!=3 or
-                not all(type(x) in (int,float) and isfinite(x) for x in v)
-                or hypot(*v)>1+1e-12):
-            raise ValueError("expected normalized Q,U,V in the unit ball")
-        q,u,w = (x/max(1.,hypot(*v)) for x in v)
-        return [[(1+q)/2,complex(u,w)/2],[complex(u,-w)/2,(1-q)/2]]
+def _state(v):
+    if (not isinstance(v,(list,tuple)) or len(v)!=3 or
+            not all(type(x) in (int,float) and isfinite(x) for x in v)
+            or hypot(*v)>1+1e-12):
+        raise ValueError("expected normalized Q,U,V in the unit ball")
+    q,u,w = (x/max(1.,hypot(*v)) for x in v)
+    return [[(1+q)/2,complex(u,w)/2],[complex(u,-w)/2,(1-q)/2]]
 
-    rho,H = matrix(stokes_quv),matrix(analyzer_quv)
-    out = conversion(elements,source=source,radius=radius)
-    out.update(stokes_quv=stokes_quv,analyzer_quv=analyzer_quv,power_over_M11=None)
-    if out["status"]!="compatible":
-        return out
+def _mixed_support(elements,radius,out,rho,H):
+    # Valid for Hermitian H of trace norm at most one, including H-tI
+    # for a trace-one analyzer and 0 <= t <= 1.
     lo,hi = out["cross_power_fraction"]
     a,b,c,d,e,f = elements
     delta = min(radius,32.)/sqrt(2)
@@ -635,10 +631,11 @@ def mixed_analyzer(*,elements,source,stokes_quv,analyzer_quv,radius=None):
         return block(1-x+delta,(a+b)/2,complex(c+d,f-e)/2)
     def cross(x):
         return block(x+delta,(b-a)/2,complex(c-d,e+f)/2)
+    shift = delta*(H[0][0]+H[1][1])
     def support(sign):
         def value(x):
             P,S = co(x),cross(x)
-            return sign*(center(P,S)-delta)+delta+extent(P,S)
+            return sign*(center(P,S)-shift)+delta+extent(P,S)
         # The PSD completion set is convex, so each signed support is
         # concave in the crossed fraction. Enclose the final short interval
         # via the largest blocks in positive semidefinite order.
@@ -652,15 +649,56 @@ def mixed_analyzer(*,elements,source,stokes_quv,analyzer_quv,radius=None):
                 left = u
             else:
                 right = v
-        bound = max(sign*(center(co(x),cross(x))-delta) for x in (left,right))
+        bound = max(sign*(center(co(x),cross(x))-shift) for x in (left,right))
         return max(value(lo),value(hi),bound+delta+extent(co(left),cross(right)))
 
+    return support
+
+
+def mixed_analyzer(*,elements,source,stokes_quv,analyzer_quv,radius=None):
+    """Normalized Stokes input and trace-one analyzer, same completion for all components."""
+    rho,H = _state(stokes_quv),_state(analyzer_quv)
+    out = conversion(elements,source=source,radius=radius)
+    out.update(stokes_quv=stokes_quv,analyzer_quv=analyzer_quv,power_over_M11=None)
+    if out["status"]!="compatible":
+        return out
+    support = _mixed_support(elements,radius,out,rho,H)
     cap = (1+min(1.,hypot(*stokes_quv)))*(1+min(1.,hypot(*analyzer_quv)))/2
     lower,upper = max(0.,-support(-1)),min(cap,support(1))
     if lower>upper+1e-10:
         raise ArithmeticError("unresolved mixed analyzer range")
     return dict(out,power_over_M11=[min(lower,upper),upper],
                 analyzer_bound="outer_range" if radius else "exact_range")
+
+
+def reflected_share(*,elements,source,stokes_quv,analyzer_quv,radius=None):
+    """Trace-one analyzer power divided by total reflected power for this same state."""
+    rho,H = _state(stokes_quv),_state(analyzer_quv)
+    out = conversion(elements,source=source,radius=radius)
+    out.update(stokes_quv=stokes_quv,analyzer_quv=analyzer_quv,share=None)
+    if out["status"]!="compatible":
+        return out
+    half = _mixed_support(elements,radius,out,rho,_state([0,0,0]))
+    lower = max(0.,-2*half(-1))
+    out["total_lower_over_M11"] = lower
+    if lower<=1e-11:
+        return dict(out,share_bound="unresolved_denominator")
+    width = min(1.,hypot(*analyzer_quv))
+    limits = []
+    for sign in (-1,1):
+        left,right = (1-width)/2,(1+width)/2
+        for _ in range(36):
+            t = (left+right)/2
+            check = [[H[0][0]-t,H[0][1]],[H[1][0],H[1][1]-t]]
+            upper = _mixed_support(elements,radius,out,rho,check)(sign)
+            if (upper>0)==(sign>0):
+                left = t
+            else:
+                right = t
+        limits.append(left if sign<0 else right)
+    if limits[0]>limits[1]:
+        raise ArithmeticError("inconsistent share bounds")
+    return dict(out,share=limits,share_bound="outer_range")
 
 
 def _disk_ellipse(aa,ab,bb,u,v,r):

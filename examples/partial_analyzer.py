@@ -102,3 +102,20 @@ assert mixed_analyzer(**sample,radius=0)["status"]=="incompatible"
 conditional = mixed_analyzer(**sample,radius=.001)
 assert conditional["analyzer_bound"]=="outer_range"
 print("Mixed analyzer / M11",conditional["power_over_M11"])
+
+# The denominator changes with the same hidden polarization response.
+from os_photonics.partial_mueller import reflected_share
+test = dict(elements=[0]*6,source="synthetic",stokes_quv=[0,.6,0],
+            analyzer_quv=[.8,0,0],radius=0)
+fraction = reflected_share(**test)
+assert abs(fraction["total_lower_over_M11"]-.4)<1e-10
+assert max(abs(a-b) for a,b in zip(fraction["share"],[.26,.74]))<1e-9
+dark = reflected_share(**dict(test,stokes_quv=[0,1,0]))
+assert dark["share"] is None and dark["share_bound"]=="unresolved_denominator"
+neutral = reflected_share(**dict(test,analyzer_quv=[0,0,0]))
+assert neutral["share"]==[.5,.5]
+assert reflected_share(**sample)["share"] is None
+observed = reflected_share(**sample,radius=.001)
+assert observed["share_bound"]=="outer_range"
+print("Common reflected share",fraction["share"],observed["share"],
+      observed["total_lower_over_M11"])

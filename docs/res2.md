@@ -790,3 +790,32 @@ and the 0.001 radius are illustrative, with no measured analyzer value.
 对部分偏振入射和有限消光比检偏器，各分量必须共用同一组缺失矩阵
 元素。检偏器两主轴功率透射率之和约定为一。结果仍需乘以同条件下
 已知的 M11 才能换算绝对功率。公开数据的归属和适用限制见本页开头。
+
+### Fraction of the same reflected beam / 同次反射的检偏占比
+
+Call `reflected_share` with the mixed_analyzer arguments. For analyzer
+H and reflected coherency J the desired fraction is tr(HJ)/tr(J).
+It is independent of an unknown common positive scale. It assumes
+the same specimen, illumination, exposure and calibration for both
+readings. The denominator is the total for the actual input state.
+Require a strictly positive normalized lower bound above 1e−11.
+Otherwise leave the fraction unresolved.
+
+For a proposed fraction t, use the preceding support calculation with
+H−tI. This matrix can be indefinite. Its trace norm is at most one
+for 0≤t≤1 since H has trace one and is positive. Subtract the block
+inflation times (1−2t) from the center, retaining the earlier error
+allowance. Bisect both signed tests 36 times inside the analyzer
+eigenvalue interval. Report outer endpoints, excluding roundoff.
+
+In `python examples/partial_analyzer.py` the synthetic zero six-vector,
+incident U=0.6 and analyzer Q=0.8 give total return [0.4,1.6] times M11.
+Writing h=0.5−t, the two signed supports are ±h plus
+0.6 max(|h|,0.4), attained at crossed fraction 1/2. The ratio is
+therefore in [0.26,0.74]. An unpolarizing half-power analyzer gives
+exactly 0.5 whenever the denominator is resolved. The ReS₂ example
+uses the same assumed error radius and states as above.
+
+分子和分母共用同一反射响应。总反射归一化下界不足时不返回比值。
+该比值只能消去共同正比例因子。不能据此推断未知的绝对反射功率，
+也未对公开样品增加检偏实测或仪器误差数据。
