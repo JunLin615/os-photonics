@@ -23,7 +23,7 @@ def integrate(row, basis, bias):
     return [p*average(b, s)+(1-p)*average(b, x)+arb(0, b["remainder_N"]) for b in basis]
 
 
-def study():
+def study(include_basis=False):
     controls = {}
     for row in rows(include_basis=True):
         basis = row.pop("basis")
@@ -40,7 +40,7 @@ def study():
                 out = replay(basis=basis, **frame)
                 covered = "force_N" in out and all(arb(v).contains(t)
                                                     for v, t in zip(out["force_N"], truth))
-                yield dict(row, frame=frame, result=out, mode=mode, bias=bias,
+                yield dict(row, **({"basis": basis} if include_basis else {}), frame=frame, result=out, mode=mode, bias=bias,
                            target_N=truth, target_covered=covered, target_signs=signs)
 
 

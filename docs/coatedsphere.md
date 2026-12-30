@@ -1145,3 +1145,37 @@ high intervals and misclassifies 128 high and 24 low pairs. At b=−0.05
 it misses all high intervals despite zero wrong signs.
 条件偏差界 0.05 时全部覆盖但全部未决。忽略 +0.05 的偏差会错判
 高档 128/256 和低档 24/256，负偏差无错判却仍漏掉全部高档区间。
+
+### Monitoring each side of the center / 中心波长两侧的监测
+
+For the specific conditional density (1+3b sign(t)u)/2, use mixing_range
+with bias_range giving two calibrated bounds on b in [−1/3,1/3]. Omit
+conditional_errors. Add a sides dictionary with three more complementary
+monitors in the same format as linear. Their keys and normalized
+coordinates are sign for sign(t), absolute for |t|, and signed_second
+for t|t|. Set sign(0)=0. Each nominal red fraction is (1+coordinate)/2.
+A finite transition at the center needs its own split_error allowance
+or a gap in the spectrum. All six monitors see the same incident
+spectrum, and each gets one sixth of the frame risk. The code rejects
+some impossible combinations by checking mass, first and second
+absolute moments on each side. This is only a necessary check.
+
+Write S, A and B for the three new averages. Add qbS, 2aqbA and
+3a²qbB+3q³bS/5 to the three symmetric target moments.
+Run `python -I tests/line_sides.py` for individual point controls
+and `python -I benchmarks/line_sides.py` for the
+[registered synthetic study](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8233210760).
+This comparison doubles nominal monitor photons and assumes independent
+calibration of the signed bias. It does not infer that bias from the six
+incident monitors.
+
+三项补测分别估计波长偏移符号、绝对值和带符号二次矩。六通道
+共用原风险预算，每通道保持原光子数，总光子预算翻倍。偏置方向和
+范围仍须独立标定。跨中心波长的实际分光过渡必须另计误差。
+
+All 3072 comparisons covered and no resolved signs disagreed. With
+b=±0.05 calibrated within 0.001, each direction resolved 256/256
+high and 130/256 low cases. With uncertainty 0.01 the negative
+direction resolved 246 high and the positive direction 256 high.
+偏差绝对误差 0.001 时双向各判定高档 256、低档 130/256，误差
+0.01 时负向仍有 10 个高档未决。原三通道失配失败保留。
