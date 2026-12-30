@@ -3766,3 +3766,23 @@ transfer to these count bounds.
 回到原始计数和标定不确定性后，共用增益的高计数组仍有第 5、7
 区未决，增加投影方向和原四通道约束未能判空。低计数组仍有
 四区未决，均匀对照八区均未排除。不能由未排除推断存在解。
+
+### High-scale count refinement / 高计数子区复核
+
+Run `python benchmarks/slit_detector_split.py` with SciPy for the
+[registered subdivision](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8229194283).
+Return to 32 directions at 10¹⁴ and retain the shared 0.001 gain.
+Subdivide only surviving regions 5 and 7 into eight children each.
+Cover the original index quadrant squares, which contain the relevant
+parts of the index disk. There is no need to cover protruding parts of
+their enclosing disks. Minimum signed lower scores for those two
+groups were 1.05044e−6 and 1.04591e−6 even before adding the cycle
+plane. Thus the six earlier exclusions and these 16 exclusions jointly
+cover the prior under the specified synthetic calibration and geometry.
+All eight uniform children containing the generating point remain
+unresolved. The conditional extra drive test was unnecessary. This
+does not resolve the lower count scale or independent gains.
+
+高计数组原始计数在共用增益、固定几何条件下，剩余两区再分的
+16 块均排除。包含生成点的均匀对照八块全未排除。低计数组、
+分开增益和原四通道问题仍需分别判断。
