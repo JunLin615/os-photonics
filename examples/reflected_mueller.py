@@ -61,6 +61,29 @@ if __name__=="__main__":
         assert abs(nonzero["offset_deg_mod90"]-7)<1e-12
         print("Registered norm",diagonal["range"],nonzero["range"])
 
+        # Separate generator and analyzer frame offsets, using the
+        # isotropic reference row and column independently.
+        output = [-cos(radians(-22)),sin(radians(-22))]
+        split = rotate(read([rays[1]])["normalized"],7.,-11.)
+        assert max(abs(split[i][0]-output[i-1]) for i in (1,2))<1e-12
+        def calibrate(m,error=.003):
+            return registered_norm(matrix=m,matrix_error=.001,reference_qu=pair,
+                                   reference_error=.002,output_qu=output,
+                                   output_error=error,segments=12,source="two frames")
+        corrected = calibrate(split)
+        assert check(split)["range"][0]>.5
+        assert corrected["range"][0]==0 and corrected["range"][1]<.01
+        assert abs(corrected["output_deg_mod90"]-79)<1e-12
+        assert calibrate(split,1.1)["status"]=="unresolved"
+        independent = calibrate(rotate(one["normalized"],7.,-11.))
+        lo,hi = independent["range"]
+        for dx,dy in ((.03,-.064),(-.055,.042),(.02,.079),(0.,0.)):
+            m = rotate(one["normalized"],dx,dy)
+            value = sum(m[i][j]**2 for i in range(4) for j in range(4)
+                        if (i<2)!=(j<2))**.5
+            assert 1<lo<=value<=hi
+        print("Separate frames",check(split)["range"],corrected["range"],[lo,hi])
+
         # Fit independent analyzer powers in the misregistered frame.
         # Keep one input/analyzer combination out of the fit.
         raw_matrix = rotate(one["matrix"],7.)
