@@ -143,3 +143,35 @@ numerical brackets describe the extrema over arbitrary polarizations.
 最近的分束边界并在边界重新优化。以等分为中心逐渐放宽区间，
 小球先触及 5% 相对限，大球先触及 3e−22 N 绝对限。此处 stable
 只表示允许任意偏振时的极值漂移满足两项要求，不代表动态稳定性。
+
+### Testing a spin-transfer budget / 角动量预算检验
+
+Use `green_jones.spin_budget` for two axial waves of common
+laboratory circular spin s, independent of their propagation signs.
+Assume a passive object invariant under rotations by 2π/p about z
+with p ≥ 3 and a hard order cutoff L. The allowed azimuthal indices
+are m = s + kp. Only m = s contributes at |m| = 1. Extinction carries
+s times the removed power in angular-frequency-scaled torque units,
+so Ω Tz − s Pnet equals the sum of (s−m) times scattered power in
+each mode. Its magnitude cannot exceed p floor((L+1)/p) Pother.
+Use SI torque and powers with hard errors in the same order, and
+vacuum wavelength in nm. Failure excludes the assumed model.
+Passing this necessary test leaves feasibility unresolved.
+
+```sh
+python benchmarks/jones_shared_gain.py <shutter.jsonl >shared.jsonl
+python benchmarks/jones_spin_budget.py <shared.jsonl
+```
+
+For the [shared gain ambiguity](jones_table.md), p = 3 and L = 15,
+the original 96 checks meet the bound with a peak discrepancy below
+1.53e−25 W against the direct modal sum. Each alternative factor 2,
+100 and 10000 violates all 96 checks. These algebraic counterexamples
+do not establish a physical ambiguity for this shell. No conclusion
+follows for unrestricted angular orders or broken symmetry.
+
+两臂取相同实验室圆偏振 s。p 重旋转使 m = s + kp，p ≥ 3 时中心
+只含 s。ΩTz − sPnet 等于按 s−m 加权的散射功率，截断至 L 时其
+模不超过 p floor((L+1)/p) 倍侧带功率。三重旋转、15 阶下，原 96
+项满足必要条件，另三档共用增益反号候选各 96 项均违反。代数
+见证未证明该壳存在物理歧义。破坏旋转对称或无限角阶须另判。
