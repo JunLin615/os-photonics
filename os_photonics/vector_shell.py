@@ -214,55 +214,22 @@ def solve(*, wavelength_nm, radius_nm, core, shell_index, counter=None, spin=Non
     core_heat = (core**2).imag*(end@density.sum(axis=1))
     scattered = state[-1].T-drive
 
-    def cross(a, b):
-        return np.sum(a[:, 0]*b[:, 3].conj()-a[:, 1]*b[:, 2].conj()).real
-
+    result = _flux(scattered, drive, weighted, far, rays, w, l, m, T, polar, azimuth,
+                   radius_nm, wavelength_nm, counter, spin, irradiance_W_m2, waves)
     scale = irradiance_W_m2*1e-18
-    def extinct(a):
-        return -scale/k**2*(cross(a, scattered)+cross(scattered, a))
-
-    extinction = extinct(drive)
-    removed = np.array([extinct(v) for v in weighted])
-    # Outgoing H_V tends to E_U. Both V components use t h_l^(1)(t).
-    a, b = scattered[:, 3]*far, scattered[:, 1]*far
-    F = np.column_stack(np.split(np.r_[a, b]@T, 2))
-    first = scale*((w*np.sum(abs(F)**2, axis=1))@rays)
-    orders = np.arange(-order, order+1)
-    power = scale*np.bincount(m+order, weights=abs(a)**2+abs(b)**2, minlength=len(orders))
-    force = (removed-first)/299792458
-    net = extinction-power.sum()
     heat = scale*(core_heat+shell_heat)/k**2
-    if not np.isfinite([net, heat]).all() or not np.isfinite(F).all():
-        raise ArithmeticError("nonfinite shell solution")
-    # The regular and outgoing U,V channels transform with the same
-    # angular momentum matrices. Act on the scattered state before taking
-    # the bilinear interference flux with the incident field.
-    up, down = np.zeros_like(scattered), np.zeros_like(scattered)
-    valid = m < l
-    j = np.flatnonzero(valid)
-    coeff = np.sqrt((l[j]-m[j])*(l[j]+m[j]+1))[:, None]
-    up[j+1] = coeff*scattered[j]
-    down[j] = coeff*scattered[j+1]
-
-    def transfer(rotated):
-        removed = -(cross(drive, rotated)+cross(rotated, drive))/k**2
-        carried = np.vdot(a, rotated[:, 3]*far)+np.vdot(b, rotated[:, 1]*far)
-        return scale*(removed-carried.real)/(299792458*k*1e9)
-
-    torque = np.array([transfer((up+down)/2), transfer((up-down)/(2j)),
-                       transfer(m[:, None]*scattered)])
-    result = dict(axial_N=force[2], torque_Nm=torque[2], net_W=net, heat_W=heat,
-                  m=orders, power_W=power, far_nm=F.reshape(polar, azimuth, 2),
-                  iterations=iteration, relative_change=diff)
-    if not np.isfinite(torque).all() or not np.isfinite(force).all():
-        raise ArithmeticError("nonfinite momentum")
-    result.update(force_N=force, torque_vector_Nm=torque,
-                  radiation=dict(order=order, radius_nm=radius_nm, wavelength_nm=wavelength_nm,
-                                 counter=counter, spin=spin, irradiance_W_m2=irradiance_W_m2,
-                                 waves=None if waves is None else tuple(np.copy(v) for v in waves),
-                                 U_nm=a, V_nm=b))
+    if not np.isfinite(heat):
+        raise ArithmeticError("nonfinite shell absorption")
+    result.update(heat_W=heat, iterations=iteration, relative_change=diff)
     if expansion is not None:
         result["expansion"] = expansion
+        if waves is None:
+            boundaries = np.stack([v[-1].T for v in terms])
+            boundaries[0] -= drive
+            result["series"] = dict(boundaries=boundaries, drive=drive, weighted=weighted,
+                                    far=far, order=order, polar=polar, azimuth=azimuth,
+                                    radius_nm=radius_nm, wavelength_nm=wavelength_nm,
+                                    counter=counter, spin=spin, irradiance_W_m2=irradiance_W_m2)
         result["last_term_relative"] = float(np.linalg.norm(terms[-1]) /
                                               (np.linalg.norm(state) or 1.))
         for key, component in (("U_terms_nm", 3), ("V_terms_nm", 1)):
@@ -404,3 +371,79 @@ def _probe(points, k, inner, outer, core, shell_index, l, m, root, e, h, t, stat
     if not np.isfinite(result).all():
         raise ArithmeticError("nonfinite electric probes")
     return result
+
+
+def _flux(scattered, drive, weighted, far, rays, w, l, m, T, polar, azimuth,
+          radius_nm, wavelength_nm, counter, spin, irradiance_W_m2, waves):
+    """Exterior transfer for a specified incident and outgoing boundary state."""
+    k = 2*pi/wavelength_nm
+    order = int(l[-1])
+
+    def cross(a, b):
+        return np.sum(a[:, 0]*b[:, 3].conj()-a[:, 1]*b[:, 2].conj()).real
+
+    scale = irradiance_W_m2*1e-18
+    def extinct(a):
+        return -scale/k**2*(cross(a, scattered)+cross(scattered, a))
+
+    extinction = extinct(drive)
+    removed = np.array([extinct(v) for v in weighted])
+    # Outgoing H_V tends to E_U. Both V components use t h_l^(1)(t).
+    a, b = scattered[:, 3]*far, scattered[:, 1]*far
+    F = np.column_stack(np.split(np.r_[a, b]@T, 2))
+    first = scale*((w*np.sum(abs(F)**2, axis=1))@rays)
+    orders = np.arange(-order, order+1)
+    power = scale*np.bincount(m+order, weights=abs(a)**2+abs(b)**2, minlength=len(orders))
+    force = (removed-first)/299792458
+    net = extinction-power.sum()
+    if not np.isfinite(net) or not np.isfinite(F).all():
+        raise ArithmeticError("nonfinite shell solution")
+    # The regular and outgoing U,V channels transform with the same
+    # angular momentum matrices. Act on the scattered state before taking
+    # the bilinear interference flux with the incident field.
+    up, down = np.zeros_like(scattered), np.zeros_like(scattered)
+    valid = m < l
+    j = np.flatnonzero(valid)
+    coeff = np.sqrt((l[j]-m[j])*(l[j]+m[j]+1))[:, None]
+    up[j+1] = coeff*scattered[j]
+    down[j] = coeff*scattered[j+1]
+
+    def transfer(rotated):
+        removed = -(cross(drive, rotated)+cross(rotated, drive))/k**2
+        carried = np.vdot(a, rotated[:, 3]*far)+np.vdot(b, rotated[:, 1]*far)
+        return scale*(removed-carried.real)/(299792458*k*1e9)
+
+    torque = np.array([transfer((up+down)/2), transfer((up-down)/(2j)),
+                       transfer(m[:, None]*scattered)])
+    result = dict(axial_N=force[2], torque_Nm=torque[2], net_W=net,
+                  m=orders, power_W=power, far_nm=F.reshape(polar, azimuth, 2))
+    if not np.isfinite(torque).all() or not np.isfinite(force).all():
+        raise ArithmeticError("nonfinite momentum")
+    result.update(force_N=force, torque_vector_Nm=torque,
+                  radiation=dict(order=order, radius_nm=radius_nm, wavelength_nm=wavelength_nm,
+                                 counter=counter, spin=spin, irradiance_W_m2=irradiance_W_m2,
+                                 waves=None if waves is None else tuple(np.copy(v) for v in waves),
+                                 U_nm=a, V_nm=b))
+    return result
+
+
+def replay(*, series, scale, angle_deg):
+    """Real contrast scaling and active +z rotation of a circular-pair series.
+
+    Returns only exterior fluxes and fields. Validate the requested index
+    profile, passivity and truncation accuracy separately before use.
+    """
+    if (not isinstance(series, dict) or "boundaries" not in series
+            or any(isinstance(v, bool) or not np.isrealobj(v) or not np.isfinite(v)
+                   for v in (scale, angle_deg))):
+        raise ValueError("expected circular-pair series, real scale and angle")
+    polar, azimuth = series["polar"], series["azimuth"]
+    rays, w, l, m, _, _, T, _ = _angular(series["order"], polar, azimuth)
+    # Each incident wave has total m=spin. Rotating the object alone
+    # therefore multiplies outgoing channel m by exp[-i(m-spin) angle].
+    phase = np.exp(-1j*(m-series["spin"])*np.deg2rad(angle_deg))
+    scattered = np.polynomial.polynomial.polyval(float(scale), series["boundaries"])
+    return _flux(scattered*phase[:, None], series["drive"], series["weighted"],
+                 series["far"], rays, w, l, m, T, polar, azimuth, series["radius_nm"],
+                 series["wavelength_nm"], series["counter"], series["spin"],
+                 series["irradiance_W_m2"], None)
