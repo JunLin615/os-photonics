@@ -257,3 +257,39 @@ Arb solves at 0.99999i and 1.00001i overlap the predicted forces.
 振幅比偏差不超过 1e−6、相位偏差不超过 0.1 rad 时仍全域反号。
 振幅偏差 1e−5 时六对均有同号反例。这里是电场振幅比的合成容差，
 不是功率比或已证实的仪器精度。
+
+### Per-line power ratios / 逐谱线功率比
+
+Run `python -I tests/standing_lines.py` and
+`python benchmarks/standing_lines.py` with python-flint 0.9.0, NumPy
+and a single thread. For a known incoherent set of lines, use
+os_photonics.standing_lines.power_ratios. Supply integer [forward,
+reverse] counts per line. Require independent, unsaturated, linear
+Poisson counts with zero dark, simultaneous sampling and known
+power response. relative_gain bounds the ratio of reverse to forward
+counts per watt, applied to each line. Use decimal strings for alpha
+and both gain limits.
+
+Condition on the total count for each line. Invert the binomial
+Chernoff bounds for the reverse fraction, allocating alpha/(2N)
+per tail across N lines. Retain the outer bisection endpoint if
+threshold comparison is unresolved. Divide the resulting odds by
+the gain interval. An unbounded ratio leaves the study unresolved.
+Pass the ratio balls and pairs of forward-only and counter-i forces
+in N to force. Each pair must already include that line's forward
+irradiance. Sum A(1−p)+B√p for power ratio p. The monitored ratios
+supply no evidence of the assumed π/2 optical phase.
+
+In the [two-line comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8231449787),
+the forward irradiance is 500 W/m² per endpoint. Reverse ratios
+1±p preserve total reverse power. At 532±0.05 nm, p=0.1 or 0.5
+makes the two models in each pair agree in sign for either assignment.
+At 532±0.01 nm, p=0.5 suffices. With actual ratios equal to one,
+gain bounds 1±1e−6 and alpha=0.005 per study, all 192 synthetic
+interval pairs contain both ratios. At nominal counts 10¹⁰ per
+arm per line all 96 force comparisons remain unresolved. At 5×10¹¹
+all 96 give opposite signs. These are fixed simulations.
+
+两臂总功率相等不能排除逐线失配。两端等权双线下，仅交换反向功率，
+宽带例就能出现同号力。逐线计数的高档在假定增益和零暗计数条件下
+可恢复反号判定，低档全未决。不能由这些读数推断实际相位或饱和情况。
