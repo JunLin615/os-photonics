@@ -8,8 +8,8 @@ from os_photonics.source_minimum import minimize
 from os_photonics.readout_sign import replay
 
 
-def audit(record):
-    for args, fine, rem, j, k in cases(record, grouped=True):
+def audit(record, entries=None):
+    for args, fine, rem, j, k in (cases(record, grouped=True) if entries is None else entries):
         problem = args["problem"]
         reference = args["reference"]
         trials = []
