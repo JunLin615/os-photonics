@@ -1,7 +1,7 @@
 """Fixed-index deposition checked against two higher depth degrees."""
 import numpy as np
 from os_photonics.guided_cycle import example
-from os_photonics.guided_moment_bands import feedback_bands
+from os_photonics.guided_moment_bands import feedback_bands, _weights
 
 
 def check():
@@ -19,6 +19,18 @@ def check():
             delta = abs(coarse[key]["field"]-fine[key]["field"])
             assert np.all(delta <= (coarse[key]["error"]+fine[key]["error"])[:, None, None]+1e-15)
             assert delta.max() > 1e-16
+    # Exact signed integrals of all retained cosine modes.
+    m = np.arange(64)
+    values = np.cos(np.outer(m, (m+.5)*np.pi/64))
+    expected = np.zeros((2, 64))
+    expected[0, 0] = 1.
+    expected[1, 1:] = 2*np.sin(m[1:]*np.pi/2)/(m[1:]*np.pi)
+    np.testing.assert_allclose(_weights(64) @ values.T, expected, atol=3e-15, rtol=0.)
+    first = feedback_bands(**dict(spec, midpoints=512), degree=8, strips=(.45, .08))
+    second = feedback_bands(**dict(spec, midpoints=1024, samples=128), degree=8, strips=(.45, .08))
+    for key in ("local", "common"):
+        delta = abs(first[key]["field"]-second[key]["field"])
+        assert np.all(delta <= (first[key]["error"]+second[key]["error"])[:, None, None]+1e-15)
     with np.testing.assert_raises(ValueError):
         feedback_bands(**dict(spec, midpoints=48), degree=2)
 

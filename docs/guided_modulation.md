@@ -3038,3 +3038,40 @@ depth in the fixed discrete model only, excluding rounding.
 四、八阶确认 20/32、32/32。计入两种读出的误差后，统一运动在
 差分通道仍分别排除 12/16、16/16。仅限深度截断与反馈，不含
 口径求积、驱动时空离散和舍入误差。
+
+### Continuous probe integral / 连续探测积分
+
+In `feedback_bands` set `strips=(time, space)` to integrate the
+probe over a full period and aperture. The inputs are analytic
+half-widths in temporal phase and θ=πx/L respectively. The feedback
+grid stays fixed. For the real temperature range, interpolate between
+neighboring midpoints (even extension at both ends), adding the
+curvature remainder.
+
+Integrate the cosine interpolant at each real phase sample. Its
+constant term gives the aperture average. The signed half integral
+of mode m>0 has weight 2 sin(mπ/2)/(mπ). For complex θ within width b,
+each cosine changes by at most sinh(mb). Propagate this spread into
+a complex reflection disk and a phase magnitude allowance. If M
+bounds the field, cosine coefficients have modulus at most 2M exp(−mb).
+Beyond degree N−1, each omitted mode and its midpoint alias have
+integral weights at most one. Their sum is bounded by
+4M exp(−Nb)/(1−exp(−b)). Add the temporal Fourier alias bound for
+the spatially integrated field using real x. The feedback perturbation
+still uses RMS orthogonality, now over continuous coordinates.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228861009).
+Run `python -I tests/guided_moment_bands.py` and
+`python examples/guided_continuous_bands.py`. With analytic widths
+0.35 and 4/1024 radians, 128 phases and N=2048 both degree 4 and 8
+resolve 0/32 because of the spatial tail. At N=8192 they resolve
+20/32 and 32/32 and exclude common motion in 12/16 and 16/16
+differential tests, at the same 1% + 1e−11 thresholds. The direct
+2048 midpoint results differ by up to 1.830e−11. This adds continuous
+detector integration only. The finite thermal feedback grid, optical
+layer means, and exclusion of rounding still apply.
+
+用余弦插值解析积分左右半口径，按横向复条带界定舍弃模及别名，
+另按时间复条带界定积分场的时间别名。2048 点四阶与八阶均
+0/32，8192 点分别 20/32 和 32/32；差分读出排除统一运动
+12/16、16/16。仅探测积分连续，热反馈仍限固定网格，不含舍入。

@@ -4,17 +4,54 @@ from .guided_lateral import modal_bands, _opd_modes, _midpoint_series
 from .guided_sideband_bound import _probe_disk
 
 
-def feedback_bands(*, coating, mechanics, samples, orders, midpoints, **settings):
+def _weights(size):
+    """Integrate the even cosine interpolant over full and signed half apertures."""
+    import numpy as np
+    m = np.arange(1, size)
+    half = 2*np.sin(np.pi*m/2)/(np.pi*m)
+    coeff = np.zeros(2*size, complex)
+    coeff[m] = half*np.exp(.5j*np.pi*m/size)
+    return np.array([np.ones(size), 2*np.fft.ifft(coeff, norm="forward").real[:size]])/size
+
+
+def _analytic(coating, low, high, coeff, path, orders, samples, midpoints, strips):
+    """Spatial interpolation error at real phases and temporal alias at real x."""
+    import numpy as np
+    time, space = strips
+    h = np.arange(len(coeff))
+    m = np.arange(coeff.shape[2])
+    wt = np.where(h == 0, 1., 2.)
+    center, radius = (low+high)/2, (high-low)/2
+    def magnitudes(dt, dp):
+        r = _probe_disk(coating, center, radius+dt).v.upper()
+        return r*np.array([np.exp(dp), np.expm1(dp)+2])
+    growth = np.sinh(space*m)
+    maximum = magnitudes(wt @ (abs(coeff) @ growth), wt @ (abs(path) @ growth[:path.shape[1]]))
+    # Omitted cosines and their aliases have weights at most one.
+    x = 4*maximum*np.exp(-midpoints*space)/(-np.expm1(-space))
+    growth = 2*np.sinh(time*h)
+    maximum = magnitudes(growth @ abs(coeff).sum(axis=2), growth @ abs(path).sum(axis=1))
+    t = 2*maximum*np.exp(-(samples-max(map(abs, orders)))*time)/(-np.expm1(-samples*time))
+    return x, t
+
+
+def feedback_bands(*, coating, mechanics, samples, orders, midpoints, strips=None, **settings):
     """Check exact deposition on fixed feedback and aperture grids.
 
     Return total and motion-increment fields by aperture and signed order.
     Compare the same solution with spatially common support motion.
-    The field bounds omit numerical rounding and sampling error.
+    strips=(time,space) in phase radians and normalized lateral angle
+    radians switches to continuous readout of the same finite heat modes.
+    All bounds omit rounding and feedback sampling error.
     """
     import numpy as np
 
     if type(midpoints) is not int or midpoints <= settings["modes"] or midpoints % 2:
         raise ValueError("need even midpoint count exceeding the largest cosine degree")
+    if strips is not None:
+        from .film_loads import _finite
+        if len(strips) != 2 or not all(_finite(x) and x > 0 for x in strips):
+            raise ValueError("need positive time and space half-widths")
     test = moment_feedback(**settings, modal_errors=True)
     if test["status"] != "local":
         return dict(status="unresolved_feedback", feedback=test)
@@ -32,6 +69,11 @@ def feedback_bands(*, coating, mechanics, samples, orders, midpoints, **settings
     spatial = np.where(np.arange(coeff.shape[2]) == 0, 1., .5)
     temperature = test["temperature_error_K"]
     peak = temporal @ temperature.sum(axis=2)
+    if strips is not None:
+        # Even reflection supplies the neighboring midpoint outside
+        # each endpoint, so linear interpolation covers the entire span.
+        curvature = temporal @ (abs(coeff) @ (np.pi*np.arange(len(spatial)))**2)
+        peak += curvature/(8*midpoints**2)
     center = _midpoint_series(coeff, midpoints)
     base = settings["bath_K"]+center[0].real
     wiggle = 2*abs(center[1:]).sum(axis=0)+peak[:, None]
@@ -50,11 +92,20 @@ def feedback_bands(*, coating, mechanics, samples, orders, midpoints, **settings
     paths = wave*_opd_modes(thermal, length, frequency, row["support_W"], **mechanics)
     path_error = wave*abs(_opd_modes(thermal, length, frequency, test["support_mode_error_W"], **mechanics))
     weights = np.array([np.ones(midpoints), np.repeat([1., -1.], midpoints//2)])/midpoints
+    if strips is not None:
+        weights = _weights(midpoints)
     out = dict(status="bounded", temperature_rms_K=rms, index_error=index)
     for label, prefix, count in (("local", "", len(spatial)), ("common", "common_", 1)):
         motion = np.sqrt(temporal @ (path_error[:, :count]**2) @ spatial[:count])
         phase = min(2., temporal @ abs(paths[:, :count]).sum(axis=1))
         error = motion+index*np.array([1., phase])
+        if strips is not None:
+            try:
+                x, t = _analytic(coating, low, high, coeff, paths[:, :count], orders, samples, midpoints, strips)
+            except ArithmeticError:
+                return dict(status="unresolved_strip")
+            error += x+t
+            out[label+"_quadrature"] = dict(space=x, time=t)
         values = np.array([weights @ result[prefix+k].T for k in ("total", "change")])
         if not np.isfinite(error).all():
             return dict(status="unresolved_numerical")
