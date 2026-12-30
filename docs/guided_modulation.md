@@ -5600,3 +5600,42 @@ actual temperature outside the model or include rounding.
 仍未决。低至 0.01、0.005、0.001 F0 时，完整的 800 mW 平台
 可独立排除持续保持。细档从平台开始计上限 0.327 ms，任意初相
 还须考虑等待下一完整平台。0.02 F0 未决。仅一维合成，忽略舍入。
+
+### Nondecreasing floors and a layered tail / 阶梯功率和分层余热
+
+[Protocol D](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8234290772).
+Run `python -I examples/guided_ramp.py` and
+`python -I tests/guided_ramp.py`. The same plateau function accepts
+a list of positive nondecreasing floors in W, one per time step.
+For an arbitrary history take the minimum over each remaining
+suffix, including the interior of each interval. The example starts
+at the trough and ends at the crest or up to a quarter period later.
+The lower power for each suffix is the smaller endpoint value.
+
+For each candidate λ in mode_rates_per_s start the homogeneous
+profile φ at the insulated front with value one. In each material
+φ solves kφ″=−λCφ. Match heat flux and the contact jump before
+continuing into the support. Require the phase in each layer below
+π/2 and positive values at the support entrance and rear. The
+profile decreases and stays positive. Let b denote its value at
+the support entrance. Then u ≤ u(0)φ/b throughout the film and
+also the support, where u is linear to zero and φ is concave.
+The positive rear value and comparison principle give
+S(t)u ≤ exp(−λt)u(0)φ/b. No root solve or spectral completeness
+is required. The homogeneous slab test brackets the first zero
+and a separate matrix exponential checks contact propagation.
+
+At 800 mW both resolutions now give a ceiling of 0.126 ms rounded
+up from plateau start. The constant floor excludes .02 F0 as well.
+The rising floor at .04 F0 excludes confinement by the crest,
+158.114 µs from the trough rounded up. At .05 F0 the test ending
+at the crest stays unresolved but extending through 1/16 cycle
+past crest suffices. The .08 F0 floor tests remain unresolved.
+The prior phase calculation there still gives a finite limit.
+
+正余弦上解从绝热前端开始，接触处保持热流连续并扣去温跳，逐层
+核对相位和正性。以余热衰减包络压缩等待时间。800 mW 平台的
+两档上限均为 0.126 ms，覆盖 0.02 F0。另按剩余时段的功率最小值
+逐步提高下限。0.04 F0 从谷至峰已经足够，0.05 F0 延长到
+峰后 1/16 周期也足够。0.08 F0 阶梯法未决，保留原相位法的排除。
+均未覆盖浮点舍入或实测。
