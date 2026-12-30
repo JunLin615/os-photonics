@@ -23,11 +23,13 @@ def _readings(readings, gain, offset_W, slew_W_s, rounds, step_s):
     return rows
 
 
-def gate_floor(*, readings, gain, offset_W, slew_W_s, rounds, step_s, **model):
+def gate_floor(*, readings, gain, offset_W, slew_W_s, rounds, step_s, subdivisions=1, **model):
     """All timestamps relative to the analysis start. No data compatibility guarantee."""
     from fractions import Fraction
     from math import nextafter
     rows = _readings(readings, gain, offset_W, slew_W_s, rounds, step_s)
+    if type(subdivisions) is not int or subdivisions < 1:
+        raise ValueError("need positive integer subdivisions")
     report = dict(status="inconsistent", compatibility="rejected", limit_s=None)
     g = Fraction(gain[1])
     lower_offset, upper_offset = map(Fraction, offset_W)
@@ -40,12 +42,22 @@ def gate_floor(*, readings, gain, offset_W, slew_W_s, rounds, step_s, **model):
             separation = abs(x-a)+j+c+abs(w-b)/4
             if abs(y-d) > e+f+g*slew*separation:
                 return dict(report, conflict=[k, i])
+    means = [(x, w, j, (y-e-upper_offset)/g) for x, w, j, y, e in rows]
+    width = step/subdivisions
+
+    def piece(i):
+        a, b = i*width, (i+1)*width
+        best = Fraction(0)
+        for x, w, j, mean in means:
+            far = max(abs(a-x), abs(b-x))+j
+            best = max(best, mean-slew*_distance(far, w))
+        return best
+
     floors = []
     for i in range(rounds):
-        best = Fraction(0)
-        for x, w, j, y, e in rows:
-            far = max(abs(i*step-x), abs((i+1)*step-x))+j
-            best = max(best, (y-e-upper_offset)/g-slew*_distance(far, w))
+        # Each subinterval may use a different gate, but the thermal
+        # step needs one bound valid over all subintervals.
+        best = min(piece(i*subdivisions+j) for j in range(subdivisions))
         value = float(best)
         floors.append(nextafter(value, 0.) if value > best else value)
     suffix = floors.copy()

@@ -6036,3 +6036,29 @@ settles at zero drift, and .084 stays unresolved at all three.
 两项各 ±5 mW 时不能在温区内推进 13/8 周期。停顿可任意延长，
 因此相位上限不能直接换算为总秒数。零、1、5 mW 三档分别排除
 5/8、4/8、2/8 个上限。未覆盖材料或实测偏差。
+
+### Combining gate bounds / 分段合用曝光门
+
+[Protocol O](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8234850423).
+Run `python -I tests/guided_subgate.py` and
+`python -I examples/guided_subgate.py`.
+Set subdivisions in gate_floor to split each thermal step into
+equal intervals. First maximize over gates within each interval,
+then take the minimum across intervals. The gate supplying the
+best lower bound can change. The thermal step length stays fixed.
+For 1 s between two endpoint gates reading .8 W, each .01 s wide,
+with exact calibration, no jitter and 1 W/s slew, one unsplit
+step guarantees only zero. Both halves guarantee .3 W.
+
+The sine comparison covers 18 frequency and gate-count pairs.
+Keep all gates or discard the trough-side first sixth or third
+by center time. In all three cases and at 1, 4 and 16 subdivisions,
+only three pairs yield exit limits. The .03 F0 six-gate final
+comparison gap improves from −.21987 to about −.20284 K but
+remains negative. All 3888 individual bounds respect the
+synthetic minima. This does not validate any measured trace.
+
+先在每个子段取各门给出的最大下界，再在整步取最小值。热时间步
+不变。保留全部读数或舍去谷侧最初六分之一、三分之一，在 1、
+4、16 等分各档均仅排除 3/18 组。0.03 F0 六门仍未决。
+3888 个逐步下界均未超过合成最小值。未包热学舍入与实测误差。
