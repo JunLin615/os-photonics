@@ -1488,3 +1488,55 @@ grid_x 可改为严格递增、包含全部标准及两端的非均匀结点。�
 −0.196 µW，最大斜率从每 nm 0.4 变为 2 或 20。对偶残差绝对值的
 连续积分乘以幅度上限可约束任意扰动。二、三阶的数值估计分别约
 13.03、2.17 µW，尚无严格求积保证。
+
+### Continuous optical bound / 连续光学界
+
+Run `python benchmarks/pupil_gauge_enclosure.py` with python-flint
+0.9.0, NumPy and SciPy. The [Arb study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228879216)
+uses 112 bits and the same rational powers. The air-side stack
+is eight (2.15, 1.45) pairs on index 1.52 glass, lossless and
+nondispersive. Each thickness is 125/√(n²−½) nm. Integrate over
+u = [.73405,.735] and [.73505,.736], v = [−.001,.001], with
+uniform incident power per du dv. Use the two fixed source
+polarizations projected onto local s,p, and pure local p at 690 nm.
+The signed kernel is 0.95 times the open-area mean transmission
+minus 0.95 times 4%. No reflection phase enters this power test.
+
+For normalized coordinates on [−1,1] the mean squared monic
+three-node Gauss polynomial is 4/175. Multiply this by a uniform
+bound on the absolute sixth Taylor coefficient in each angular
+coordinate and sum the two errors (tensor weights are positive).
+At quadrature nodes use degree five in wavelength with the sixth
+coefficient enclosed across each spectral and angular box. The
+lossless period matrix has determinant one, so three trace-based
+squarings give the eight pairs. Multiply the wavelength polynomial
+by each linear density. For witnesses split again at modulation
+knots. Only constant odd-term midpoints cancel in integration.
+Variable coefficient errors use absolute integrals throughout.
+
+At 192 spectral panels the nominal deviation is +12.80681 µW and
+the narrow transition witness preserving both states through
+second moments gives −0.19600 µW (both within .00001 µW).
+With exact moments through third order subtract the moment
+combination from the optical density and bound the absolute
+residual by the sum of absolute coefficient integrals. Multiplying
+by 5% gives a change below **2.274 µW** (96 panels, 2.376 µW).
+Thus the sign stays positive for any measurable common source
+multiplier within 5% of one preserving these moments. No spline
+restriction or smoothness prior is needed for this last bound.
+The result requires the fixed nominal densities, geometry and
+outside tail. It does not cover uncertain moment measurements,
+arbitrary polarization changes or different coatings.
+
+使用精确设计式、112 位 Arb 球算术、原有理功率和固定 690 nm 局部
+p 尾光。两段开放光阑按方向余弦面积均匀积分。角向三点 Gauss 用
+六阶泰勒系数上界乘 4/175，两个方向相加。谱向五次展开并在整个
+盒上包住六阶余项。见证另按扰动结点拆分。只有奇次系数的固定中点
+可抵消，随波长变化的误差按绝对积分处理。
+
+192 谱段时名义 +12.80681 µW，保持两态至二阶矩的窄过渡见证
+−0.19600 µW，数值均在 0.00001 µW 内。精确保留至三阶时，对偶
+残差绝对积分乘 5% 后小于 2.274 µW（96 段小于 2.376 µW）。
+因此在固定原始光谱、光阑、尾谱和材料下，任意共同可测乘子偏离
+不超过 5% 且保留各态这些矩时都不会反号。该结论不含实测矩的
+误差、任意偏振变化或其他膜系。
