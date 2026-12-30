@@ -40,3 +40,36 @@ for front in (2, 0):
     result = film_loads(source="opaque limit", patches=[patch])
     assert isclose(result["heat"]["total_W"], 1, rel_tol=1e-12)
     assert isclose(result["force"]["forces_N"][0][2], (front-1)*3/299792458, rel_tol=1e-12)
+
+# A common coherence sector clipped by a total dissipation interval.
+from os_photonics import session
+from os_photonics.film_window import film_window
+
+with session() as run:
+    case = dict(source="synthetic heat window", patches=[dict(film, point_m=[.001, 0, 0])],
+                axis=[0, 1, 0], origin_m=[0]*3, degree=[.75, 1], phase_deg=[-150, 150],
+                heat_W=[.48, .52], run=run)
+    report = film_window(**case)
+    assert report["status"] == "computed"
+    for key in ("minimum", "maximum", "nearest_zero"):
+        sample = report[key]
+        loads = sample["loads"]
+        base = dict(mesh, target_normals=loads["target_normals"])
+        h = solve(dict(base, operation="power", **loads["heat"]))
+        f = solve(dict(base, operation="force", **loads["force"]))
+        for row in (h, f):
+            assert row["covered_indices"] == [0] and not row["multiple_indices"]
+        assert h["triangle_indices"] == f["triangle_indices"]
+        assert abs(h["mapped_W"]-sample["heat_W"]) < 1e-12
+        assert sample["heat_violation_W"] < 1e-13
+        assert abs(f["mapped_moment_Nm"][1]-sample["moment_Nm"]) < 1e-24
+        print(key, sample["degree"], sample["phase_deg"], h["mapped_W"],
+              f["mapped_moment_Nm"][1], sample["heat_violation_W"])
+
+    # Two equal opposite spots with the same phase cancel exactly,
+    # even though each spot individually admits a nonzero moment.
+    paired = dict(case, patches=[dict(film, point_m=[x, 0, 0]) for x in (.001, -.001)],
+                  heat_W=[.96, 1.04])
+    pair = film_window(**paired)
+    assert pair["status"] == "computed"
+    assert pair["minimum"]["moment_Nm"] == pair["maximum"]["moment_Nm"] == 0
