@@ -419,3 +419,36 @@ lower bound. It does not replace the continuous calculation.
 候选方向另算可行因子和中点。长度 .25 时五个训练波长全用仍有
 相交见证，长度 .5 时三个训练波长有九种组合可同时判别。留出
 换序保持按采集次序的相关性。无生产测量或统计检出率结论。
+
+## Repeated calibration blocks / 重复采集
+
+Use drift_direction.repeated for two independent stages with separate
+repeat counts and shared fractions. Within a stage every acquisition
+has covariance C, and distinct repeats have cross covariance ρ C.
+Their mean has covariance [ρ+(1−ρ)/N] C. Identical repeated center
+differences lie entirely in the mean subspace, giving the same
+whitened distances as the full design for ρ < 1. Repeating an
+identical common error at ρ = 1 gives no extra information.
+The deterministic joint radius stays fixed in this comparison.
+
+Run `python examples/probe_repeats.py`. Choose training triples or all
+five wavelengths and 1, 2, 4, 8 or 16 repeats separately for each
+stage at drift length .25. Among designs that separate, minimize
+exposures then maximize the smaller distance. Freeze before changing
+the held sequence. All 1650 full versus compressed tests agree
+within 6×10⁻¹⁴.
+
+| Common fraction | Separated of 275 | Frozen exposures | Held reorder score |
+|---|---:|---:|---:|
+| 0 | 153 | 18 | 2.29468 |
+| .2 | 87 | 26 | 2.01204 |
+| .5 | 0 | none | — |
+
+The 18-exposure plan trains at 400, 510, 810 nm. The 26-exposure
+plan uses all five. Both repeat training four times and validation
+twice. Assuming independence would incorrectly declare separation
+for 66 designs at .2 and 153 at .5 in the original order.
+
+每阶段内部允许重复间共用误差，两个阶段互相独立。按曝光次数最少、
+再按距离最大选取，换序前冻结。共同占比 .2 时需 26 次曝光，
+忽略相关性会把 66 项误判为可分。占比 .5 时，所试设计无一达标。
