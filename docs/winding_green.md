@@ -212,3 +212,34 @@ surface and integration rule from 1.6R (24×49) to 2.2R (28×57)
 moved components by at most 2.35e−33 N and 1.91e−40 N m.
 三阶与四阶各 15/16，纯径向非载波分母过小未决。整体判据通过仍不能
 保证极弱单模复场精度。上节的三阶漏项保留。
+
+## Offline transfer / 离线传递
+
+Use `green_stress.export(expansion=data, source="synthetic",
+nominal=1, contrasts=[1,-.5,1.1])` for the preceding example.
+The returned [shell-pair-1](vector_shell.md) table can be sent
+through JSON to `os_photonics.shell_table.read`. The receiver can
+run the standalone shell_table.py file with the Python standard
+library. Supply the table, contrast and angle_deg. The listed
+contrasts scale every complex index perturbation by contrast/nominal.
+Rotation about +z is relative to the original profile. Unlisted
+contrasts return uncovered. The caller is responsible for checking
+passivity and accuracy at all exported contrasts.
+
+For each outgoing multipole, reconstruct the exterior Riccati-Hankel
+state at R. The exporter recomputes the projected incident field
+and stores the extinction interference terms and polynomial recoil
+coefficients. The reader returns force, torque, inward power,
+mode powers and rotated complex multipoles. It does not reconstruct
+interior fields. Test with `python -I tests/green_table.py`.
+
+仅在列举的对比度上复用同一波长、半径、偏振、功率与相位基准。
+角度为主动旋转量。使用者需记录输入、提交与截断误差，其余对比度
+显式返回 uncovered。模型没有推断位置分辨的吸收分布。
+
+Run `python benchmarks/green_table.py`. At (contrast, rotation)
+of (1,0°), (−.5,37°) and (1.1,−26°), the joint comparison passed
+15/16 at each setting. Pure radial noncarrier power remains unresolved.
+The largest full complex field relative error was 2.09e−12. The .9
+query was uncovered throughout. 全场相对误差容易被强载波主导，仍需单独
+比较弱模。该表仅在合成验证范围内使用。
