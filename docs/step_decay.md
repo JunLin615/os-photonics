@@ -37,3 +37,37 @@ the specified step amplitudes and spacings, with no measured validation.
 
 合成角点共 384 例，均覆盖真值。半宽 1e−12 K 时 144/192 满足寿命
 ±5% 目标，含 48/48 留出。半宽 1e−9 K 时为 0/192，未作实测。
+
+## Longer trains / 多点联合标定
+
+Use `os_photonics.step_train.solve` with the same arguments and at
+least three samples. It returns decay_outer as fraction strings. For
+fixed r each reading gives a closed strip in (A,B). By the planar Helly
+theorem it suffices to intersect every triple. For offsets 0,p,q the
+middle value is a convex combination of the endpoints with first weight
+(rᵖ−rᑫ)/(1−rᑫ). This is the probability of exponents p through q−1
+under weights proportional to rⁱ on 0 through q−1. It increases strictly
+as r increases because every upper-to-lower weight ratio increases.
+The two interval overlap tests therefore constrain one interval of r.
+We intersect across triples with the same offsets before inverting.
+
+Each interior endpoint is bracketed to 2⁻ᵇⁱᵗˢ (default bits=48) by rational
+bisection. Disjoint outer constraints mean incompatible. A common inner
+point gives compatible. Otherwise unresolved can include an isolated
+feasible point. Conversion to seconds is rounded. Cost includes a cubic
+loop over triples. Use short trains.
+
+Run `python -I benchmarks/step_train.py` for [the registered extension](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8236643210).
+An unknown reading can be within e of both the nominal and candidate
+values exactly when these differ by at most 2e. We use this larger box
+around 60-digit synthetic values to include all error realizations.
+The clock is nominal for truth and ±1000 ppm for candidates. At 3, 5, 9
+and 17 samples the outer interval stays within ±5% in 18, 18, 20 and 20
+of 24 cases at e=1e−12 K. At e=1e−9 K all four counts are zero.
+All 192 intervals include truth. This is a numerical comparison.
+
+固定衰减因子后每个读数限定一个二维条带，遍历所有三元组即可检验
+联合可行性。按相对位置合并后用有理二分夹住边界，内界不交而外界
+相交时保留未决。使用双倍半宽覆盖连续读数误差及拟合容差。低误差档
+增加到九点时由 18/24 提升到 20/24，十七点未再改善。高误差档均为
+0/24。限制与三点标定相同。
