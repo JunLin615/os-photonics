@@ -1307,3 +1307,29 @@ Side loss changes with placement and is not reflected power.
 有限条带中，原配对 12 个厚度均超限。新配对和局部公差端点配对均
 满足份额上限，但后者信号平均透射均低于 .70。逐线返回侧漏、未入射、
 反射和透射。刚性包络检查不含传播衍射，不能代替连续厚度包络。
+
+### Signal and pump together / 联合信号目标
+
+Run `python benchmarks/escape_margin.py`. Keep the 8% ceiling and
+add a .70 minimum mean transmitted power fraction on the two signal
+lines. This is a separate synthetic challenge from the earlier
+broadband .70 criterion. Reconstruct transmitted fields from rear
+positions using strip_y.paths at zero transverse frequency. Four
+and eight panels differ by less than 3e−15. At the original 12
+depths the individual line transmissions agree with plate_escape
+to 5e−14. Check all vertices of the fixed-marginal allocation box.
+
+| Absolute radius | Original 12 | Midpoint holdout 10 | Extra 80 |
+| --- | ---: | ---: | ---: |
+| 0 | 12 | 10 | 80 |
+| .001 | 12 | 10 | 80 |
+| .005 | 12 | 10 | 77 |
+| .01 | 11 | 9 | 75 |
+
+All pump shares are below .038. At 500380 nm the .005 radius allows
+mean signal .699265 despite passing both sparse sets. Values between
+the 10 nm samples remain unchecked here.
+
+原 12 个厚度和中间 10 个留出全部满足要求时，半径 .005 的额外网格
+仍有 3 项未达信号目标。功率份额均未超限。只对刚性传播模型及离散
+厚度成立，不能把加密前后的通过数当作连续公差证明。
