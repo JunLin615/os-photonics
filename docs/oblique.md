@@ -301,3 +301,25 @@ heat or mount response is modeled. This does not change crystalheat.
 在同一模型假设下可确认低于 6 µW。若两组由完全相同的振子组成，
 则交换 x、y 后所有光谱和热读数均不变。可预测总发热不等于
 能单独辨识两种转热比例。分组和跨波长比例恒定都是额外假设。
+
+### Wavelength dependence / 转热比例随波长变化
+
+Set `max_change_per_nm` to two nonnegative upper bounds on the absolute
+change of each heat fraction per vacuum nm. Default [0,0]. This is a
+Lipschitz assumption on energy conversion, separate from optical dispersion.
+Each observation cuts the unit square by a strip. Moving along the ordered
+wavelengths expands the surviving polygon by an axis-aligned rectangle
+with half-widths equal to rates times wavelength separation. Tighten the
+coordinate extrema before expansion and clip back to [0,1]². The only
+possible edge normals come from the previous polygon or the rectangle.
+Intersect results from both directions at the target. Backtracking gives
+`profiles_at_limits` in wavelength order. Straight segments between these
+nodes provide admissible continuous functions. No claim is made about
+the physical origin of the chosen rates.
+
+对同一输入增加 `"max_change_per_nm": [0.0001,0.0001]` 时，580 nm
+热功率上界约 5.912 µW。两项均改为 0.00025 时，上界约 6.034 µW。
+因此第二种条件下无法确认 ≤6 µW。各观测必须在一条共同曲线上成立。
+例如 532 nm 零发热和 533 nm 至少 10 µW（各入射 100 µW），即使
+两组比例每 nm 都允许改变 0.03，仍不可能同时满足。只从两端单独
+外推到 580 nm 会漏掉这个矛盾。
