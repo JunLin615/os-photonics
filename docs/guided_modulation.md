@@ -3650,3 +3650,51 @@ nonlinear stability, finite-amplitude response or device validation.
 200 mW 标称右圆粗档相位步超限。另加密至 512、1024 点时均为
 零圈，仍不能排除漏采、圆外模态或有限振幅不稳定。倍率 40 仅为
 人为增长对照，不对应实测，不外推 600 mW 调制越温工况。
+
+### Finite modulation through the film / 有限幅度周期解
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8230641164).
+After installation run `python examples/guided_depth_cycle.py` and
+`python -I tests/guided_depth_cycle.py` with NumPy and SciPy.
+Use `guided_depth_cycle.depth_cycle` on a uniform film, taking pump
+and thermal data from `guided_cycle.example()`. The input watts are
+`incident_W + peak_W cos(2π frequency_Hz t)`. The front temperature
+in K, absorption and support heat in W are arrays from zero to
+`order`. Element zero is the mean. The others are **peak** phasors
+multiplying exp(+i j Ω t) before taking the real part.
+
+At each of `phases` equidistant times solve E″ + b² n² E = 0 on
+Chebyshev–Lobatto nodes in normalized depth using differentiation
+matrices of degree `degree`. Impose E′ + i b E = 2 i b at the
+front, E′ = i b n_sub E at the rear. This assumes unit incident
+electric amplitude referenced to the vacuum surface, optical
+exp(−i ω t), b = 2π thickness / vacuum wavelength. Multiply
+b Im(n²)|E|² by instantaneous input watts. For each retained Fourier
+coefficient solve θ′ = −R F, F′ = loss − i j Ω C θ for film resistance
+R and heat capacity C, with insulated front and contact plus support
+diffusion impedance at the rear. Compare integrated absorption with
+incident minus outgoing powers, and with rear heat plus storage.
+
+Start at bath and stop within `steps` when the absolute coefficient
+sum of the temperature update is within `tolerance_K`. The same norm
+around the real constant term screens the full polynomial for material
+range. A range failure can reflect a loose bound or an intermediate
+iterate. Neither convergence nor this range test controls omitted modes,
+aliasing, rounding, branch stability or lateral nonuniformity.
+
+For 40 and 200 mW at ratios .1, .5, 1.75 and modulation fractions
+.01, .2 and held .6, the first harmonics pass all 54 refinement checks
+from 12/32/8 to 20/64/16 (degree/phases/order) at 0.1 µK and 1 nW.
+All 54 agree with the small-signal calculation within those limits
+plus 1% of the respective linear amplitude. The held fixed-index Airy
+and thermal matrix exponential checks pass 18/18 at the absolute limits.
+At 200 mW, .1 and .6 the surface mean shifts up 52.8 mK from the
+steady shot and the second harmonic reaches 22.9 mK. The first harmonic
+test does not cover either. At 600 mW, 1.75 and .6 both grids return
+`unresolved_range` with an upper estimate of 320.188 K.
+
+在深度 Chebyshev 节点上逐相求瞬时全波场，再按热谐波求温度和
+热流。返回均值和各正阶峰值相量。两功率、三频、三振幅的一阶
+网格及小信号比较各过 54/54，但 200 mW 低频 60% 调制使均温
+上移约 52.8 mK，二阶达 22.9 mK。600 mW 的两档温区检查均未过。
+判据只覆盖截断多项式，不证明实际越温、稳定性或设备性能。
