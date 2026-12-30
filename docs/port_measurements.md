@@ -138,3 +138,37 @@ were treated as numerical noise.
 
 两通道例中各留出单独可达 0.8，但共用矩阵时两项之和恒为零。
 48 个合成收缩矩阵均通过真值覆盖和端点回放，包含 16 个八通道留出。
+
+### Port errors and common calibration / 端口误差与共用标定
+
+Use `os_photonics.port_exclusion.exclude` with complex NumPy arrays.
+Columns are trials in the same power-wave convention as above. Each
+column can move within a Euclidean input_radius and output_radius
+in √(W/m). Additionally, each of up to 12 modes supplies two complex
+matrices of incident and outgoing changes sharing one real coefficient
+in [−1,1] over all columns. Use hard bounds from calibration. An RMS
+estimate alone is insufficient. margin is a numerical allowance in
+√(W/m) for a unit trial combination. Analyze training separately
+before stacking held columns for a joint test.
+
+For a trial combination z and unit output analyzer v, passivity needs
+Re(v*Yz) ≤ ‖Xz‖. The difference is concave in the shared coefficients,
+so its minimum over their box occurs at a corner. Subtract the sum
+of the independent radii times |z| and compare to margin. The search
+tries Gram eigenvectors and incident right singular vectors. A positive
+gap beyond margin excludes every joint contraction under these
+assumptions. An unsuccessful search returns unresolved. Diagnostics
+are numerical. Only the selected witness direction is retained.
+
+每列是一组复振幅，独立硬界按每列二范数给出。每个标定模式的
+同一实系数作用于所有列的入射与出射。先单独核对训练，再把留出
+加入联合检查。只在见证超过数值余量时排除无源解释。无见证仍未决。
+
+Run `python -I tests/port_exclusion.py` and
+`python benchmarks/passive_errors.py`. For the 48 synthetic devices
+neither the shared nor independent model excludes a compatible
+control. Both exclude all 48 reversed holdouts. These large
+inconsistencies do not distinguish the error models.
+
+两种误差模型对 48 个相容对照均无误排，也均排除全部 48 个
+反向留出。如此大的偏离尚不足以区分两种标定模型。
