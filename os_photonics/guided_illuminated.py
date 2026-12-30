@@ -51,15 +51,18 @@ def _gains(segments, bits):
     memory = cf*(rf/2+rc+rs)+cs*rs/2
     heat, feedback, local = arb(0), arb(0), arb(0)
     cells = []
+    total, peak = arb(0), arb(0)
     for j, (f, q) in enumerate(zip(field, derivative)):
         # Rear-first normalized cells, largest resistance at front edge.
         weight = b*(rs+rc+rf*(j+1)/segments)/segments
         heat += weight*loss*f*f
+        total += b*loss*f*f/segments
+        peak = max(peak, (b*loss*f*f/cf).upper())
         sensitivity = loss_prime*f*f+2*loss*f*q
         feedback += weight*sensitivity
         cells.append((b*sensitivity/segments).upper())
         local = max(local, (b*sensitivity/cf).upper())
-    return heat.upper(), feedback.upper(), memory.upper(), local, tuple(cells)
+    return heat.upper(), feedback.upper(), memory.upper(), local, tuple(cells), total.upper(), peak
 
 
 def recovery(*, initial_mK, peak_mW, rate_per_s, segments=64, bits=96):
