@@ -423,3 +423,36 @@ to the specified child grid, with no extrapolation to zero pitch.
 0.6 × 0.4 mm 接收面、1000 W/m² 入射，直接细分的复振幅变化为
 (−0.94334−5.52893i) × 10⁻¹⁰ √W，与转置求解核对。接收复算采用
 0.2 的场筛查阈值，未排除更细网格仍会改变结果。
+
+### Net vacuum radiation force / 真空中整体辐射力
+
+```json
+{"task":"cubewave","wavelength_nm":640,"pitch_nm":4,"force_irradiance_W_m2":1000,"cells":[{"ijk":[0,0,0],"n":1.6},{"ijk":[40,0,0],"n":[1.4,0.4]}],"polarization":[0,1,0]}
+```
+
+Pass this request to python -m os_photonics. For a plane wave in vacuum
+force_irradiance_W_m2 requests the steady force on the whole array.
+Let d be the incident direction and u an outgoing direction. Integrate
+the scattered first moment J=∫u dCsca in nm² using the same coherent
+far field as the scattering cross section. For irradiance I in W/m²
+the force in N is I·10⁻¹⁸ (Cext d−J)/299792458.
+Independently accumulate longitudinal_N from Cabs + ∫ |d−u|² dCsca/2
+with the same scale. closure_N gives the projected difference.
+quadrature_change_N measures the first-moment change on doubling
+angular order. The overall test scales the moment difference by Csca.
+Check absolute changes separately for small lateral components.
+No material-host momentum convention, individual particle force,
+substrate reaction, mechanical dynamics or thermal recoil is supplied.
+
+In this synthetic quarter-wave pair the y dipole moments have different
+phases. The x-directed scattered moment is about +1.26881×10⁻⁶ nm².
+Reflection across x=0 reverses the lateral force. For point sources
+with those moments, integrate over azimuth around x first. With μ=uₓ,
+the factor 1−uᵧ² integrates to π(1+μ²). The unit cube form factor
+squared differs from one by at most (kd)²/12 at this small pitch.
+Run node tests/cubewave.cjs to compare the signed interference term.
+
+入射沿 +z，偏振沿 y，输入辐照度 1000 W/m²。算例的整体横向力约
+−4.2323×10⁻³⁰ N，纵向约 1.34627×10⁻²⁴ N。积分散射角分布的一阶矩，
+不能只根据消光或吸收确定横向力。只核验离散模型，未估计实际力的
+可测性，也未证明体积网格收敛。

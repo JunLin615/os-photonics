@@ -376,12 +376,14 @@ function absorptionGoal(A,r,u,children,cells,scale_nm2,rtol,weights) {
 }
 
 module.exports=function cubewave({
-  wavelength_nm,pitch_nm:d,cells,sphere,origin_nm=[0,0,0],background_n:host=1,
+  wavelength_nm,pitch_nm:d,cells,sphere,force_irradiance_W_m2:I,origin_nm=[0,0,0],background_n:host=1,
   refine_ijk=[],absorption_goal=false,goal_weights,spatial_check=false,spatial_rtol=.05,basis='constant',direction=[0,0,1],polarization=[1,0,0],nodes=5,polar_nodes=8,rtol=1e-5
 },onMode) {
   const retainMode=typeof onMode==='function'?onMode:null;
   check([wavelength_nm,d,host,rtol].every(v=>Number.isFinite(v)&&v>0)&&rtol<1&&vector(origin_nm),
     "require positive lengths, host index and tolerance with valid origin");
+  if(I!==undefined)check(host===1&&Number.isFinite(I)&&I>0,
+    "radiation force requires vacuum and positive irradiance");
   check(sphere===undefined,"only explicit full cubes supported");
   check(Array.isArray(cells)&&cells.length&&cells.length<=64,"require 1 to 64 cubes");
   check(Number.isInteger(nodes)&&nodes>=2&&nodes<=8&&Number.isInteger(polar_nodes)&&
@@ -468,7 +470,8 @@ module.exports=function cubewave({
       ...(pieces?{oscillator_nm2:pieces}:{}),...(q?{phase_coefficient_nm3:coefficient}:{})};
   });
   function far(N) {
-    let total=0;
+    let total=0,parallel=0;
+    const recoil=[0,0,0];
     for (const {mu,weight} of quadrature(N)) for(let j=0;j<2*N;j++) {
       const a=pi*(j+.5)/N,s=Math.sqrt(1-mu*mu);
       const u=[s*Math.cos(a),s*Math.sin(a),mu];
@@ -481,20 +484,38 @@ module.exports=function cubewave({
         p.forEach((z,l)=>{F[l]=add(F[l],mul(z,f))});
       });
       const axial=projection(u,F);
-      total+=weight*pi/N*k**4*norm2(F.map((z,l)=>sub(z,scale(axial,u[l]))));
+      const ds=weight*pi/N*k**4*norm2(F.map((z,l)=>sub(z,scale(axial,u[l]))));
+      total+=ds;
+      if(I!==undefined){
+        for(let l=0;l<3;l++)recoil[l]+=u[l]*ds;
+        parallel+=.5*ds*u.reduce((s,v,l)=>s+(v-direction[l])**2,0);
+      }
     }
-    return total;
+    return {total,parallel,recoil};
   }
-  const scattering_nm2=far(2*polar_nodes);
-  const angular_change=Math.abs(scattering_nm2-far(polar_nodes))/Math.max(Number.MIN_VALUE,scattering_nm2);
+  const high=far(2*polar_nodes),low=far(polar_nodes),scattering_nm2=high.total;
+  const angular_change=Math.abs(scattering_nm2-low.total)/Math.max(Number.MIN_VALUE,scattering_nm2);
   const balance_error_nm2=extinction_nm2-scattering_nm2-absorption_nm2;
   const balance=Math.abs(balance_error_nm2)/Math.max(Number.MIN_VALUE,scattering_nm2+absorption_nm2);
-  const metric=Math.max(field_change,angular_change,balance,fine.residual);
+  let momentum,momentum_change=0;
+  if(I!==undefined){
+    const factor=I*1e-18/299792458;
+    const cross=direction.map((v,j)=>v*extinction_nm2-high.recoil[j]);
+    const longitudinal=absorption_nm2+high.parallel;
+    const change=Math.hypot(...high.recoil.map((v,j)=>v-low.recoil[j]));
+    momentum_change=change/Math.max(Number.MIN_VALUE,scattering_nm2);
+    momentum={scattered_first_nm2:high.recoil,force_N:cross.map(v=>v*factor),
+      longitudinal_N:longitudinal*factor,closure_N:(dot(cross,direction)-longitudinal)*factor,
+      quadrature_change_N:change*factor,irradiance_W_m2:I};
+    check([...momentum.force_N,momentum.longitudinal_N,momentum.closure_N,momentum.quadrature_change_N].every(Number.isFinite),
+      "unresolved force");
+  }
+  const metric=Math.max(field_change,angular_change,balance,fine.residual,momentum_change);
   check([metric,max_internal_kd,extinction_nm2].every(Number.isFinite),"unresolved cube system");
   const moments=refine_ijk.length?parents(resolved,sites,q):resolved;
   const screen=spatial_check?spatial(leaves,t,nodes,rhs,q,fine.field,direction,spatial_rtol,rtol,absorption_goal?k*(d/2)**3:0,goal_weights,retainMode):null;
   const ok=metric<=rtol&&(!screen||(screen.status==='inconclusive'&&screen.goal?.linear_solve_resolved!==false));
-  return {status:ok?"computed":"unresolved",moments,extinction_nm2,scattering_nm2,
+  return {status:ok?"computed":"unresolved",...(momentum?{momentum}:{}),moments,extinction_nm2,scattering_nm2,
     absorption_nm2,balance_error_nm2,diagnostics:{leaf_cells:leaves.length,...(screen?{spatial:screen}:{}),basis,host_kd:t,max_internal_kd,
       nodes:2*nodes,polar_nodes:2*polar_nodes,blocks:fine.blocks,min_pivot:fine.min_pivot,
       residual:fine.residual,field_change,angular_change,balance,metric,rtol,grid_refinement_verified:false}};

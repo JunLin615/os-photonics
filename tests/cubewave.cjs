@@ -191,3 +191,31 @@ for(let h=0;h<2;h++) {
     check(failed,'ambiguous material or missing spatial check')
   }
 }
+
+// Vacuum momentum balance. Two y dipoles separated by a quarter wave.
+{
+  const setup={"wavelength_nm":640,"pitch_nm":4,"force_irradiance_W_m2":1000,"cells":[{"ijk":[0,0,0],"n":1.6},{"ijk":[40,0,0],"n":[1.4,0.4]}],"polarization":[0,1,0]}
+  const a=wave(setup),mirror=wave({...setup,cells:setup.cells.map(c=>({...c,ijk:[-c.ijk[0],0,0]}))})
+  const [p,q]=a.moments.map(m=>m.moment_nm3[1]),k=2*Math.PI/640
+  // Azimuth around x integrates 1-uy² to pi*(1+ux²).
+  let integral=0
+  for(let j=0;j<4096;j++){
+    const x=(j+.5)/4096
+    integral+=x*(1+x*x)*Math.sin(Math.PI*x/2)/4096
+  }
+  const point=4*Math.PI*k**4*(q[1]*p[0]-q[0]*p[1])*integral
+  // Cube sinc² differs from unity by at most (kd)^2/12.
+  const m=a.momentum
+  check(a.status==="computed"&&point>0&&m.force_N[0]<0,"radiation direction")
+  near(m.scattered_first_nm2[0]/point,1,(4*k)**2/12+1e-7)
+  near(m.force_N[0]/mirror.momentum.force_N[0],-1,1e-10)
+  near(m.longitudinal_N*299792458/1e-15,a.extinction_nm2,1e-11)
+  for(const basis of ["constant","incident"]){
+    const unit=wave({...setup,basis,cells:setup.cells.slice(0,1)})
+    check(unit.momentum.longitudinal_N>0,"passive longitudinal momentum")
+    near(unit.momentum.force_N[2],unit.momentum.longitudinal_N,1e-33)
+  }
+  let rejected=false
+  try{wave({...setup,background_n:1.33})}catch(e){rejected=/vacuum/.test(e.message)}
+  check(rejected,"unsupported host")
+}
