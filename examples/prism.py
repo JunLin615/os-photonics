@@ -58,3 +58,24 @@ with session() as run:
     assert abs(fit["design"]["gap_nm"]-55)<1e-7
     assert .112<fit["optimum"][0]<fit["optimum"][1]<.123
     print("Prism continuous optimum",fit["optimum"],fit["history"])
+
+    from os_photonics.prism import exposure
+    settings = dict(source="synthetic shared p monitor",ray_W=[.5e-3,.5e-3],
+                    p_fraction=[.2,.2],atol_W=1e-10,run=run)
+    worst = exposure(joint,**settings)
+    assert worst["status"]=="bounded"
+    minimum,observed = worst["minimum_W"]
+    assert .63095e-3<minimum<=observed<.63097e-3
+    assert worst["ray_p_W"]==[.2e-3,0.]
+    assert abs(worst["witness_gap_nm"]-joint["gap_nm"]-10)<1e-9
+    assert abs(worst["direct_W"]-observed)<1e-13
+    assert exposure(joint,max_intervals=1,**settings)["status"]=="unresolved"
+    # Independent two-direction corner check at the adverse gap.
+    rows = run([dict(at(a,worst["witness_gap_nm"]),polarization=pol)
+                for a in angles for pol in ("s","p")])
+    s1,p1,s2,p2 = [r["result"]["A"] for r in rows]
+    def corner(x):
+        return (.5e-3-x)*s1+x*p1+(.3e-3+x)*s2+(.2e-3-x)*p2
+    assert abs(min(corner(0),corner(.2e-3))-observed)<1e-13
+    assert corner(.1e-3)-observed>5e-6
+    print("Shared gap W",worst["minimum_W"],worst["ray_p_W"],corner(.1e-3))

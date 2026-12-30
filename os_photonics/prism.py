@@ -157,3 +157,80 @@ def optimize_band(stack, *, source, range_deg, gap_n, bounds_nm,
         angles.append(angle)
     return dict(status="unresolved",design=trial,history=history,audit=audit,
                 range_deg=range_deg,optimum=[0.,upper])
+
+
+def exposure(design, *, source, ray_W, p_fraction, atol_W, max_intervals=256, run=None):
+    """Worst total coating watts for one gap and an integrated p budget."""
+    from heapq import heappush, heappop
+    from math import fsum
+    if run is None:
+        from . import solve as run
+    rays = design["rays"]
+    lo,hi = p_fraction
+    if not (isinstance(source,str) and source.strip() and design["status"]=="sampled"
+            and design["stack"]["polarization"]=="s" and len(ray_W)==len(rays)
+            and all(isfinite(x) and x>=0 for x in ray_W) and 0<fsum(ray_W)
+            and 0<=lo<=hi<=1 and isfinite(atol_W) and atol_W>0
+            and type(max_intervals)==int and 1<=max_intervals<=4096):
+        raise ValueError("expected s design, ray watts, total p fraction interval and absolute tolerance")
+    total = fsum(ray_W)
+    stack = dict(design["stack"],polarization="p")
+    other = optimize(stack,source=source,angles_deg=[r["angle_deg"] for r in rays],
+                     gap_n=design["gap_n"],bounds_nm=design["bounds_nm"],
+                     tolerance_nm=design["tolerance_nm"],run=run)
+    if other["status"]!="sampled":
+        return dict(status="unresolved",reason="p_response")
+    pairs = list(zip(rays,other["rays"]))
+    def value(r,d):
+        t = exp(-abs(d-r["center_nm"])*r["rate_per_nm"])
+        return r["peak"]*r["h"]*t/((1-t)**2+r["h"]*t)
+    def evaluate(d):
+        s,p = zip(*[(value(a,d),value(b,d)) for a,b in pairs])
+        order = sorted(range(len(rays)),key=lambda j:p[j]-s[j])
+        allocation = [0.]*len(rays)
+        used = 0.
+        for j in order:
+            cap = hi if p[j]<s[j] else lo
+            allocation[j] = max(0.,min(ray_W[j],cap*total-used))
+            used += allocation[j]
+        watts = fsum((w-y)*u+y*v for w,y,u,v in zip(ray_W,allocation,s,p))
+        return watts,allocation
+    # A fixed allocation has an upper bound M on its second derivative.
+    # Every such chord is above the minimum endpoint value, even if
+    # different rays consume the p allowance at the opposite ends.
+    curvature = fsum(w*max(2*r["peak"]*r["rate_per_nm"]**2*(1+4/r["h"])
+                            for r in pair) for w,pair in zip(ray_W,pairs))
+    if not isfinite(curvature):
+        return dict(status="unresolved",reason="curvature")
+    heap = []
+    def add(a,b,left,right):
+        lower = max(0.,min(left,right)-curvature*(b-a)**2/8)
+        heappush(heap,(lower,a,b,left,right))
+    center,tol = design["gap_nm"],design["tolerance_nm"]
+    a,b = center-tol,center+tol
+    left,right = evaluate(a)[0],evaluate(b)[0]
+    best,x = min((left,a),(right,b))
+    add(a,b,left,right)
+    while best-heap[0][0]>atol_W and len(heap)<max_intervals:
+        lower,a,b,left,right = heappop(heap)
+        mid = (a+b)/2
+        if not a<mid<b:
+            add(a,b,left,right)
+            break
+        v = evaluate(mid)[0]
+        best,x = min((best,x),(v,mid))
+        add(a,mid,left,v)
+        add(mid,b,v,right)
+    lower = heap[0][0]
+    allocation = evaluate(x)[1]
+    cases = [dict(stack,task="film",angle_deg=r["angle_deg"],polarization=pol,
+                  layers=[dict(n=design["gap_n"],thickness_nm=x),*stack["layers"]])
+             for r in rays for pol in ("s","p")]
+    powers = [v for w,y in zip(ray_W,allocation) for v in (w-y,y)]
+    direct = fsum(w*r["result"]["A"] for w,r in zip(powers,run(cases)))
+    error = abs(direct-best)
+    return dict(source=source,status="bounded" if best-lower<=atol_W and error<=atol_W else "unresolved",
+                minimum_W=[lower,best],witness_gap_nm=x,ray_W=ray_W,ray_p_W=allocation,
+                angles_deg=[r["angle_deg"] for r in rays],p_fraction=p_fraction,
+                direct_W=direct,discrepancy_W=error,intervals=len(heap),
+                curvature_W_nm2=curvature,atol_W=atol_W)

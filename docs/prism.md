@@ -95,3 +95,37 @@ infeasible **for this fixed stack and gap range**.
 给出所选间隙的下界。把明确违反目标的方向加入下一轮，不能把未解决的区间
 当成失败样本。示例中加入中点后，最优间隙移到容差允许的最小值。即使重新选择
 间隙，固定膜系下也不能在整个角度带维持 15% 的最低吸收率。
+
+## Shared gap and p budget / 共用间隙与偏振功率
+
+Use `exposure` with a sampled s design, incoherent ray_W in design
+order, [lower,upper] p_fraction of **total** power and a positive
+absolute tolerance atol_W. This answers a different question from
+the minimum per angle. Sum coating heat in watts across all rays for
+one physical gap. For a fixed gap sort by increasing p minus s
+absorption. Allocate p watts to the most negative differences first,
+up to the budget, using any remaining required minimum on the least
+costly rays. The adversarial allocation can change with gap.
+
+For each profile A = peak h/D, D = h + 2(cosh u − 1) with
+u = γ(d−d₀), its second derivative is at most
+2 peak γ²(1+4/h), since D ≥ h and (D′/γ)² = (D−h)(D−h+4).
+Sum the larger s,p curvature per ray weighted by its watts to get M.
+Any fixed allocation has a chord no lower than the smaller of the two
+optimized endpoint values. Subtract M times squared interval length
+over eight for a lower bound on the whole interval. Split the lowest
+bound first. The upper witness includes actual p watts per direction
+and a full film re-evaluation. The bracket is conditional on the gap
+law and optical inputs, without directed rounding.
+
+For the two angles 48.01136° and 48.00136° in that order, use 0.5 mW
+each and exactly 20% total p. At the adverse gap 643.119 nm all 0.2 mW
+of p can be in the first direction. The minimum is about 630.959 µW.
+Spreading the same p power equally at this gap predicts 636.359 µW.
+A 635 µW requirement can therefore fail. No phase coherence between
+rays or allocation outside those directions is included.
+
+同一个间隙作用于所有方向，仪器只给出总 p 功率比例。每个间隙先按 p 与 s
+吸收率之差排序并分配 p 功率，再用曲率限制连续间隙内可能漏掉的低值。
+两路各 0.5 mW 时，按方向平均分配 p 会高估示例中的最差吸收约 5.4 µW。
+这项计算要求两路非相干，结果只覆盖列出的方向。
