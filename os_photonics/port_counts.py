@@ -6,7 +6,7 @@ from fractions import Fraction
 
 from .analyzer_state import _nearest, _dot, _add, _ZERO
 from .count_limits import _mean_interval
-from .port_state import _form, _number, _optimize, _observation_cuts
+from .port_state import _form, _number, _optimize, _observation_cuts, _outward
 
 
 def _group(intervals, forms, cuts, drift=None, lower_forms=None):
@@ -125,9 +125,44 @@ def _feasibility(tests, cuts):
     return feasible
 
 
+def _samples(inner, objective, steps, outer):
+    """Find real shared gain witnesses on a finite set of exact midpoints."""
+    if not inner:
+        return dict(status="unresolved", indices=[])
+    a, u, error = _form(objective)
+
+    def feasible(extra):
+        for _, _, _, _, check in inner:
+            state = check(extra)
+            if state is not None:
+                return state
+        return None
+
+    def witness(state):
+        for i, eta, constraints, test, _ in inner:
+            if any(_dot(v, state) > b for v, b in constraints):
+                continue
+            record = []
+            if test(state, record) is None:
+                # Retain an outward bound on the remaining distance to
+                # the true optimum before rounding the witness for JSON.
+                center = a+_dot(u, state)
+                record[0].update(segment=i, eta=float(eta), nominal=float(center),
+                                 low_gap=_outward(center-error-Fraction(outer[0]), 1),
+                                 high_gap=_outward(Fraction(outer[1])-center-error, 1))
+                return record
+        raise ArithmeticError("no matching common gain")
+
+    result = _optimize(feasible, objective, steps, witness)
+    result.update(status="witnessed", indices=[row[0] for row in inner])
+    result["gaps"] = [result[key]["calibrations"][0][name]
+                      for key, name in (("lower", "low_gap"), ("upper", "high_gap"))]
+    return result
+
+
 def infer(*, source, kind, dark, full, signals, objective, alpha, stationary,
           equal_duration, linear_poisson, unsaturated, shared=True, drift=None,
-          observations=(), witness=False, gain_slopes=None, segments=1, steps=48):
+          observations=(), witness=False, gain_slopes=None, segments=1, steps=48, midpoints=False):
     """All counts in one fixed design with dark and unit-power exposures.
 
     shared=False relaxes the gain and dark separately per signal while
@@ -140,6 +175,8 @@ def infer(*, source, kind, dark, full, signals, objective, alpha, stationary,
     """
     if type(steps) is not int or steps < 1 or type(segments) is not int or segments < 1:
         raise ValueError("positive integer bisection and partition counts required")
+    if type(midpoints) is not bool or (midpoints and gain_slopes is None):
+        raise ValueError("midpoints requires gain slopes and a boolean flag")
     if gain_slopes is None and segments != 1:
         raise ValueError("segments require gain_slopes")
     if gain_slopes is not None:
@@ -174,7 +211,7 @@ def infer(*, source, kind, dark, full, signals, objective, alpha, stationary,
     cuts = _observation_cuts(observations)
     if gain_slopes is not None:
         slopes = [Fraction(0)]*2+list(map(_number, gain_slopes))
-        active, checks = [], []
+        active, checks, inner = [], [], []
         for i in range(segments):
             lo = Fraction(2*i, segments)-1
             hi = Fraction(2*(i+1), segments)-1
@@ -184,6 +221,14 @@ def infer(*, source, kind, dark, full, signals, objective, alpha, stationary,
             if check([]) is not None:
                 checks.append(check)
                 active.append(i)
+                if midpoints:
+                    eta = (hi+lo)/2
+                    fixed, _ = _gain_box(forms, slopes, eta, eta)
+                    constraints = cuts.copy()
+                    test = _group(intervals, fixed, constraints, drift)
+                    sample = _feasibility([test], constraints)
+                    if sample([]) is not None:
+                        inner.append((i, eta, constraints, test, sample))
 
         def union(extra):
             for check in checks:
@@ -195,6 +240,8 @@ def infer(*, source, kind, dark, full, signals, objective, alpha, stationary,
         out = _optimize(union, objective, steps)
         if out["status"] == "bounded":
             out["status"] = "outer_bound"
+        if midpoints and checks:
+            out["midpoints"] = _samples(inner, objective, steps, out["interval"])
         return dict(report, **out, segments=segments, active=active, gain_slopes=gain_slopes)
     groups = [range(len(counts))] if shared else [(0, 1, i) for i in range(2, len(counts))]
     tests = [_group([intervals[i] for i in group], [forms[i] for i in group], cuts, drift)
