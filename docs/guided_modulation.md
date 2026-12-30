@@ -6197,3 +6197,38 @@ the fixed synthetic thermal and optical parameters.
 区间。三项各 ±5 mW 的粗细档排除 4/9 和 7/9 个频率上限。
 0.08 F0 细档排除推进 1243/768 周期，0.0825 和留出 0.083 F0
 仍未决。未计材料或实测偏差。
+
+### Thermal material scales / 热参数比例
+
+[Protocol T](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8235058621).
+Run `python -I examples/guided_scale_band.py` and
+`python -I tests/guided_scale_band.py`. In Python use
+`os_photonics.guided_scale_band.scaled_band(".08", radius_ppm=5000, tied=False)`
+in a 96-bit Arb context. Keep the maximum phase speed convention
+and the three independent optical errors of 5 mW each.
+
+Scale both conductivities by χ, contact resistance by 1/χ and
+both volumetric heat capacities by η. These positive factors
+are constant in time and space. At radius e = radius_ppm/10⁶
+each lies in [1−e,1+e]. With tied=True they are identical.
+For a thermal step of fixed profile, the rise equals the
+reference rise at time tχ/η divided by χ. This follows by
+substitution in the heat equation, including the flux and
+temperature jump. A positive step response increases with age,
+so one can use minimum gain 1/(1+e) and minimum effective clock
+speed (1−e)/(1+e), or unity speed for identical factors.
+Apply the same floors to every incremental source via induction.
+This allows the comparison to cover the whole set without
+asserting that the complete nonlinear solution is monotone.
+
+For a .08 F0 ceiling at 5000 ppm, equal scaling excludes
+confinement through 13/8 cycles. Independent scaling remains
+unresolved, with a front comparison of about 19.9518 K.
+The latter bound combines different values of χ. Neither result
+applies to independent changes in each physical layer.
+
+导热率同乘 χ，接触热阻除以 χ，两热容密度同乘 η。正阶跃
+响应的增益比例为 1/χ，有效热时间比例为 χ/η。以两个最小值
+共同覆盖整个区间。0.08 F0、5000 ppm 时，相同缩放可排除
+13/8 周期，独立变化仍未决。此处不允许不同层各自选择不同比例，
+也未包含材料实测误差。
