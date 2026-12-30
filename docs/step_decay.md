@@ -217,3 +217,35 @@ readings at 1 nK. None can at 1 pK on these nine gates.
 用误差差值极差的四分之一判断可否同读数。寿命比 1.11 的四对在
 1 nK 时均可同读数，1 pK 时均排除。这里只检验九个门末与指定寿命对，
 不能推得 1 pK 下所有可能寿命都能达到 ±5%，也不能推及连续时间。
+
+### Common input for all later times / 激活后所有时刻
+
+For a sum of exponentials with nonnegative rates, call
+`os_photonics.memory_uniform.bound` with rates_per_s, signed amplitudes_K,
+a uniform omitted input tail_K, initial_K, gain and two lifetimes tau_s.
+Both one-pole receivers have the same initial state, gain and dark.
+Write a≤b for their lifetimes and D for the peak of
+exp(−t/b)−exp(−t/a). This step difference has integral b−a.
+It multiplies the initial mismatch and convolves with the input
+derivative. A mode of rate r and amplitude A thus costs at most
+|A| min(D,r(b−a)) in the convolution. The derivative of the step
+difference has absolute integral 2D, so a common omitted input
+costs 2D times its uniform bound. Halve the total after applying gain
+to obtain a sufficient error for identical midpoint readings.
+
+Run `python -I tests/memory_uniform.py` and
+`python -I benchmarks/memory_uniform.py` for the
+[all-time study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8238278409).
+The order 32 thermal shell bound at activation holds thereafter
+because each mode decays. With gain 0.8 and initial rises about
+18.76 and 70.57 nK the worst receiver bounds are below 0.079,
+0.266, 0.743 and 2.156 nK for the four pairs. The first three
+therefore admit matching records at 1 nK. The last remains unresolved
+by this test. Order 40 samples through 5 µs check, but do not establish,
+the uniform result. Numerical allowances are 1e−18 K, without a
+roundoff proof.
+
+对同一热输入、相同初态和固定增益，利用双指数差的峰值与积分，
+给出所有后续时刻同读数的充分条件。三对寿命在 1 nK 下均可同读，
+50 ns 对本界未决。四对均不满足本方法的 1 pK 充分条件，排除依据
+仍是上节九门下界。无复位，未引入额外观测噪声分布。
