@@ -95,3 +95,30 @@ check(local.status==='computed'&&direct.status==='computed','carrier receiver')
 near(local.collected_W,direct.collected_W,1e-26)
 near(local.beat_W,direct.beat_W,1e-26)
 for(let i=0;i<2;i++) near(local.mode_sqrt_W[i],direct.mode_sqrt_W[i],1e-20)
+
+// Matched reference. The leading unmatched power for a narrow square
+// follows from the dipole pattern, cube factor and planar Jacobian.
+const tiny={...ex,distance_m:.1,size_m:[20e-6,20e-6],nodes:4,reference_W:0}
+const base=receive(tiny)
+const angle=Math.atan2(base.mode_sqrt_W[1],base.mode_sqrt_W[0])
+const match={...tiny,reference_W:base.mode_W,reference_phase_rad:angle}
+const nulled=receive({...match,reference_phase_halfwidth_rad:1e-8})
+const halfAngle=tiny.size_m[0]/(2*tiny.distance_m)
+const v=k*ex.device.pitch_nm/2
+const B=(1-v/Math.tan(v))/2-v*v/6
+const variance=4*halfAngle**4/45*((B-1.25)**2+(B-.75)**2)
+near(nulled.unmatched_W/base.mode_W/variance,1,1e-5)
+near(nulled.minus_W/(base.mode_W*variance/2),1,1e-5)
+near((nulled.phase_interval.minus_W[1]-nulled.minus_W)/(base.mode_W*5e-17),1,1e-5)
+const shifted=receive({...match,reference_phase_rad:angle+1e-8})
+near((shifted.minus_W-nulled.minus_W)/(base.mode_W*5e-17),1,1e-5)
+const full=receive({...match,reference_phase_halfwidth_rad:Math.PI})
+for(const interval of [full.phase_interval.plus_W,full.phase_interval.minus_W]) {
+  near(interval[0]/nulled.minus_W,1,1e-5)
+  near(interval[1]/nulled.plus_W,1,1e-12)
+}
+near(opposite.unmatched_W/opposite.selected_W,1,1e-12)
+check(nulled.diagnostics.delta_minus_W<nulled.minus_W*1e-5,'null quadrature')
+let rejected=false
+try {receive({...tiny,reference_phase_halfwidth_rad:-1})} catch(e) {rejected=e instanceof RangeError}
+check(rejected,'negative phase uncertainty')

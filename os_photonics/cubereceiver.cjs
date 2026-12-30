@@ -13,9 +13,30 @@ function check(ok,msg) { if(!ok) throw RangeError(msg) }
 const positive=x=>Number.isFinite(x)&&x>0
 const unit=a=>Array.isArray(a)&&a.length===3&&a.every(Number.isFinite)&&Math.abs(dot(a,a)-1)<1e-12
 
+// For each port, minimize or maximize the chord between the selected
+// mode and the signed reference over a bounded phase interval. Express
+// powers as sums of squares so that a deep null remains nonnegative.
+function ports(mode,unmatched,reference_W,angle,halfwidth) {
+  const signal=Math.hypot(...mode),ref=Math.sqrt(reference_W)
+  const aligned=mul(mode,phase(-angle))
+  const floor=unmatched+(signal-ref)**2
+  function port(sign) {
+    const power=(unmatched+norm(add(aligned,[sign*ref,0])))/2
+    if(!halfwidth) return {power,range:[power,power]}
+    const distance=Math.atan2(Math.abs(aligned[1]),-sign*aligned[0])
+    const at=d=>(floor+4*signal*ref*Math.sin(d/2)**2)/2
+    const low=at(Math.max(0,distance-halfwidth))
+    const high=at(Math.min(Math.PI,distance+halfwidth))
+    return {power,range:[Math.min(low,power),Math.max(high,power)]}
+  }
+  const plus=port(1),minus=port(-1)
+  return {plus_W:plus.power,minus_W:minus.power,
+    phase_interval:{halfwidth_rad:halfwidth,plus_W:plus.range,minus_W:minus.range}}
+}
+
 module.exports=function cubereceiver({
   device,axis,x_axis:X,distance_m:D,size_m,irradiance_W_m2:I,reference_W=0,
-  mode_goal=false,analyzer=[[1,0],[0,0]],reference_phase_rad=0,wavefront='spherical',nodes=10,rtol=1e-5
+  mode_goal=false,analyzer=[[1,0],[0,0]],reference_phase_rad=0,reference_phase_halfwidth_rad=0,wavefront='spherical',nodes=10,rtol=1e-5
 }) {
   check(device?.task==='cubewave','require a cubewave device')
   check(unit(axis)&&unit(X)&&Math.abs(dot(axis,X))<1e-12,'require orthonormal receiver axes')
@@ -23,6 +44,8 @@ module.exports=function cubereceiver({
     'require positive distance, size and irradiance')
   check(Number.isFinite(reference_W)&&reference_W>=0&&Number.isFinite(reference_phase_rad)&&
     ['spherical','plane'].includes(wavefront),'invalid reference')
+  check(Number.isFinite(reference_phase_halfwidth_rad)&&reference_phase_halfwidth_rad>=0&&
+    reference_phase_halfwidth_rad<=Math.PI,'phase halfwidth must lie in [0, pi]')
   check(Array.isArray(analyzer)&&analyzer.length===2&&analyzer.every(v=>Array.isArray(v)&&
     v.length===2&&v.every(Number.isFinite))&&Math.abs(norm(analyzer[0])+norm(analyzer[1])-1)<1e-12,
     'require complex unit Jones analyzer')
@@ -45,7 +68,7 @@ module.exports=function cubereceiver({
   function integrate(N,children) {
     const row=children?.flatMap(()=>[[0,0],[0,0],[0,0]])
     const rule=quadrature(N)
-    let collected=0,selected=0,omega=0,mode=[0,0]
+    let collected=0,selected=0,omega=0,mode=[0,0],mass=0,variance=0
     for(const a of rule) for(const b of rule) {
       const x=a.mu*W/2,y=b.mu*H/2,r=Math.hypot(D,x,y),c=D/r
       const u=axis.map((v,i)=>(D*v+x*X[i]+y*Y[i])/r)
@@ -74,9 +97,20 @@ module.exports=function cubereceiver({
       // The reference phase is specified on the plane axis. Use a stable
       // path difference away from the axis, even for very small apertures.
       const excess=wavefront==='plane'?(x*x+y*y)/(r+D):0
-      const localPhase=scale(phase(k*excess*1e9),weight*amplitude/Math.sqrt(area))
-      mode=add(mode,mul(F,localPhase))
+      const path=phase(k*excess*1e9)
+      if(!row) {
+        // Weighted online variance after demodulation. Each sample is
+        // in sqrt(W). Avoid selected_W - |mode|² near perfect overlap.
+        const sample=scale(mul(F,path),amplitude*Math.sqrt(area))
+        const w=a.weight*b.weight/4
+        const delta=add(sample,scale(mode,-1))
+        const ratio=w/(mass+w)
+        variance+=mass*ratio*norm(delta)
+        mode=add(mode,scale(delta,ratio))
+        mass+=w
+      }
       if(row) {
+        const localPhase=scale(path,weight*amplitude/Math.sqrt(area))
         const projection=ex.map((e,j)=>add(project(analyzer[0],[e,0]),project(analyzer[1],[ey[j],0])))
         const factor=scale(localPhase,form(d/2)*(d/2)**3/(4*Math.PI))
         children.forEach(({center,bits,contrast},i)=>{
@@ -87,7 +121,10 @@ module.exports=function cubereceiver({
       }
     }
     if(row) return row.map(v=>mul(v,phase(k*distance_nm)))
-    return {collected,selected,omega,mode:mul(mode,phase(k*distance_nm))}
+    mode=mul(mode,phase(k*distance_nm))
+    const unmatched_W=variance/mass
+    return {collected,selected,omega,mode,unmatched_W,
+      ...ports(mode,unmatched_W,reference_W,reference_phase_rad,reference_phase_halfwidth_rad)}
   }
   const a=integrate(nodes),b=integrate(2*nodes)
   const delta_mode=Math.hypot(...add(a.mode,scale(b.mode,-1)))
@@ -102,7 +139,7 @@ module.exports=function cubereceiver({
   const phase_span_rad=wavefront==='plane'?k*1e9*edge_path:0
   const angular_span_rad=2*k*radius*Math.min(1,Math.hypot(W,H)/(2*D))
   const undersampled=phase_span_rad+angular_span_rad>nodes*Math.PI/2
-  check([mean,beat_W,metric,cross_section_nm2,phase_span_rad,...b.mode].every(Number.isFinite),'nonfinite receiver output')
+  check([mean,b.plus_W,b.minus_W,b.unmatched_W,...b.phase_interval.plus_W,...b.phase_interval.minus_W,beat_W,metric,cross_section_nm2,phase_span_rad,...b.mode].every(Number.isFinite),'nonfinite receiver output')
   let goal
   if(apply) {
     const low=apply(children=>integrate(nodes,children))
@@ -122,8 +159,11 @@ module.exports=function cubereceiver({
   const valid=(!goal||goal.resolved)&&metric<=rtol&&!undersampled&&Math.max(...far_zone_terms)<=.01
   return {status:valid?'computed':'unresolved',solid_angle_sr:b.omega,cross_section_nm2,
     collected_W:b.collected,selected_W:b.selected,mode_sqrt_W:b.mode,mode_W:norm(b.mode),
-    reference_W,beat_W,plus_W:(mean+beat_W)/2,minus_W:(mean-beat_W)/2,
+    reference_W,beat_W,plus_W:b.plus_W,minus_W:b.minus_W,unmatched_W:b.unmatched_W,
+    phase_interval:b.phase_interval,
     ...(goal?{mode_goal:goal}:{}),diagnostics:{source:source.diagnostics,scattering_nm2:source.scattering_nm2,
       far_zone_terms,phase_span_rad,angular_span_rad,undersampled,nodes:2*nodes,metric,rtol,delta_collected_W,
-      delta_selected_W,delta_mode_sqrt_W:delta_mode,beat_change_bound_W:2*Math.sqrt(reference_W)*delta_mode}}
+      delta_selected_W,delta_plus_W:Math.abs(b.plus_W-a.plus_W),delta_minus_W:Math.abs(b.minus_W-a.minus_W),
+      delta_unmatched_W:Math.abs(b.unmatched_W-a.unmatched_W),port_closure_W:b.plus_W+b.minus_W-mean,
+      delta_mode_sqrt_W:delta_mode,beat_change_bound_W:2*Math.sqrt(reference_W)*delta_mode}}
 }
