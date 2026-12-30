@@ -4,13 +4,13 @@ from math import nextafter
 from flint import arb, ctx
 
 from .line_force import replay
-from .line_label_set import conditional_labels, edge_range
+from .line_label_set import conditional_labels, edge_range, pair_orders
 from .line_readback import render_force
 from .radial_enclosure import _real
 
 
 def analyze(*, basis, frame, label_alpha, dark, independent_schedule,
-            whole_records, independent_arms, bits=224, max_states=65536):
+            whole_records, independent_arms, bits=224, max_states=65536, pair_error_ppm=None, max_orders=40320):
     """Use known physical weights and doses, equal dark, fixed power ratio."""
     gates = frame["phases"]
     n = len(gates)
@@ -36,10 +36,20 @@ def analyze(*, basis, frame, label_alpha, dark, independent_schedule,
         totals.append(sum(map(sum, rows)))
     alpha = nextafter(float((F(str(frame["alpha"]))-F(str(label_alpha)))/n), 0.)
     with ctx.workprec(bits):
-        labels = conditional_labels(means, totals, str(label_alpha), max_states=max_states)
-        possible = labels["possible"]
+        orders = None
+        if pair_error_ppm is None:
+            labels = conditional_labels(means, totals, str(label_alpha), max_states=max_states)
+            possible = labels["possible"]
+        else:
+            if any(p.get("direction_only") is not True for p in gates):
+                raise ValueError("use independent phase directions with uncertain exposure means")
+            orders = pair_orders(means, totals, str(label_alpha), relative_ppm=pair_error_ppm,
+                                 max_orders=max_orders)
+            possible = [sorted(set(col)) for col in zip(*orders)]
         report = dict(source=frame["source"], kind=frame["kind"], alpha=frame["alpha"],
                       label_alpha=label_alpha, gate_alpha=alpha, totals=totals, possible=possible, fits=[])
+        if orders is not None:
+            report.update(orders=[list(order) for order in orders], pair_error_ppm=pair_error_ppm)
         for gate, row in zip(gates, possible):
             fits = {}
             for j in row:
@@ -55,7 +65,13 @@ def analyze(*, basis, frame, label_alpha, dark, independent_schedule,
         forces = []
         for k in range(2):
             matrix = [{j: arb(fit["force_N"][k]) for j, fit in row.items()} for row in report["fits"]]
-            forces.append(edge_range(matrix, frame["weights"], possible, max_states=max_states))
+            if orders is None:
+                forces.append(edge_range(matrix, frame["weights"], possible, max_states=max_states))
+            else:
+                weights = [arb(str(x)) for x in frame["weights"]]
+                values = [sum(w*row[i] for w, row, i in zip(weights, matrix, order))/sum(weights)
+                          for order in orders]
+                forces.append(min(x.lower() for x in values).union(max(x.upper() for x in values)))
         text, signs = render_force(forces, _real(frame["floor_N"]))
         status = "unresolved" if 0 in signs else "same" if signs[0] == signs[1] else "opposite"
         return dict(report, status=status, force_N=text, signs=signs)
