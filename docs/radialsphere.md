@@ -510,3 +510,50 @@ The six calibration amplitudes count toward the first ten.
 搜索用原始误差，首个见证再按余量复核，边界不稳或耗尽预算时报告未决。
 先保存见证，再加入新观测。合成例的反向偏移能解释原波长，却不能通过
 另外两波长的全部留出。尚未排除其他指向、增益或材料。
+
+### Weighted exclusion of a uniform family / 加权排除均匀球族
+
+```sh
+python -m os_photonics --python-example slit_family | python -m os_photonics.slit_family
+OPENBLAS_NUM_THREADS=1 python benchmarks/slit_family.py
+OPENBLAS_NUM_THREADS=1 python benchmarks/slit_family.py --check
+```
+
+Use `os_photonics.slit_family.bound(**request)` with Node. The optional
+weight search and independent check need NumPy and SciPy. Supply a single
+vacuum wavelength, common radius interval (radius_nm ± radius_error_nm),
+passive complex index disk (n, index_radius), and the [Mie](mie.md)
+coefficient range settings. Each group shares one complex gain within
+gain_error of 1 and one signed pointing error within ±offset_limit_deg.
+Use separate labels for independent settings. Each row gives the backward
+amplitude counter, nominal polar angle, S1 or S2, complex observed value
+and a complex weight. All pairs use [real,imaginary]. Angles use degrees.
+
+Normalize weights by the sum of their moduli. Project the observed minus
+nominal fields as Re Σ w(y−c), without conjugation. This cannot exceed
+the maximum residual plus model variation. To bound variation, interpolate
+the angular recurrence at cosine roots, apply the slit sinc and expand
+each cosine in pointing. Bound the second-order term by half the squared
+harmonic phase shift. Retain each first derivative and bound products of
+changes by absolute values, including gain times field variation. Add
+the Mie coefficient and angular tail remainders. After summing projected
+derivatives sharing one parameter, subtract the absolute real part for
+a real interval and modulus for a complex disk. Subtract the weighted
+remainders and caller margin. A lower bound above error excludes this
+family under these assumptions. Otherwise the result is unresolved.
+Floating point arithmetic is not outward rounded.
+
+[Post hoc study](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8222761998).
+Only 405 nm excludes at 0.0001 after a 1e−7 margin. With one group per
+illumination the lower bound is 0.00034504. With independent groups per
+angle it is 0.00010697, using only +i at 90° and −i at 45°. The installed
+example keeps those four components. Separating S1 and S2 too leaves this
+projection unresolved. The 24-node, order-15 independent check at sampled
+radius, index, offset and gain extremes uses at most 25.13% of the
+remainder. It samples the enclosure and cannot certify roundoff.
+
+每波长独立检查一个均匀球族。各组共用增益与指向，半径和复折射率对所有
+组共用。复权重按模之和归一，乘积不取共轭。投影差扣除各参数可解释的
+最大变化、余项与指定余量，得到最大振幅残差下界。仅 405 nm 在逐角分组
+下仍能排除此族，532、488、594、780 nm 未决。权重由事后分析选出，不能
+当作新留出验证。未作向外舍入，未证明梯度唯一，也不含实测噪声。
