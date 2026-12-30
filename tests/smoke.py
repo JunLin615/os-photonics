@@ -2303,3 +2303,23 @@ limit = joint_scale["calibration"]["feasible_upper"]
 assert abs(limit[0]-1/.93)<1e-9
 assert max(abs(v-w) for v,w in zip(joint_scale["comparison"]["ratio"],(2/3,1.2)))<1e-10
 print("Common scale",peak,limit)
+
+from os_photonics.power_feedback import bound
+limits = dict(wavelength_nm=532,angle_deg=45,polarization="s",rear_R=.64,source="synthetic mirror")
+assert bound(table,**limits)["status"]=="uncovered"
+direct_rows = [dict(wavelength_nm=532,angle_deg=45,polarization="s",
+                    R=.04,abs_error_R=0,T=.5,abs_error_T=.3)]
+record = dict(source="synthetic port powers",kind="synthetic",passive_bounds=True,rows=direct_rows)
+result = bound(record,**limits)
+assert abs(result["transmission"][0]-.02592)<1e-12
+assert abs(result["transmission"][1]-.675)<1e-12
+assert abs(result["maximum"]["front_T"]-.3)<1e-12
+models = [dict(task="ports",wavelength_nm=532,basis="s",sections=result[k]["sections"])
+          for k in ("minimum","maximum")]
+for item,t in zip(solve(models),result["transmission"]):
+    out = item["result"]
+    assert out["passive"] and abs(abs(complex(*out["outgoing"][1]))**2-t)<1e-12
+# A lossless symmetric etalon can transmit unity at matched reflectances.
+only = dict(direct_rows[0],R=.64,T=.36,abs_error_T=0)
+assert abs(bound(dict(record,rows=[only]),**limits)["transmission"][1]-1)<1e-12
+print("Power-only feedback",result["transmission"])

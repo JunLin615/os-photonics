@@ -122,6 +122,10 @@ synthetic inputs. A test can pass by correctly identifying a failure.
 | [Odd thermal moment](../examples/odd_heat.py) | Equal total absorbed powers, opposite surface moments with refinement toward the cosine solution | Pinned Physics and uniform host |
 | [Angular mixtures](pupilmix.md) | Brewster-ring average and [constrained reconstruction](physicalfit.md) | Mutually incoherent rays |
 | [Layer endpoints](growthcover.md) | Continuous witness-to-product ranges vs [grid ambiguity](growth.md) | Different hard and statistical error models |
+| [Joint spectrum](https://github.com/JunLin615/os-photonics/actions/runs/52663519590) | Shared table gives 2/3–1.2 for the output ratio, gain 10/9 maximizes a separate two-line throughput | Exact keys and hard intervals |
+| [Crystal surface](https://github.com/JunLin615/os-photonics/actions/runs/52662173092) | A periodic shift mimics complex coherence until a reference scan fixes the phase modulo one fringe | [Synthetic linear conductor](crystalheat.md) |
+| [Port planes](https://github.com/JunLin615/os-photonics/actions/runs/52662554929) | An extra spectral sample leaves one of two position regions | Matched lossless leads |
+| [Prism optimization](https://github.com/JunLin615/os-photonics/actions/runs/52659588753) | 653.177 nm placement yields a 644.48 µW worst-case optimum | Two specified incoherent rays |
 | [Biased return](crystalheat.md) | Mirror circuit and distributed heat at the same absorbed power | Fixed thermal sink |
 | [Open guide](rectbound.md) | Infinite-domain magnetic trial fields against slab bounds | Missing witness is inconclusive |
 | [Substrate](substrate2d.md) | Ordinary and supercritical scattering under a gap change | Transparent half space |
