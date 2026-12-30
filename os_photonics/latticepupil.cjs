@@ -4,15 +4,21 @@ const pi=Math.PI
 const pair=v=>Array.isArray(v)&&v.length===2&&v.every(Number.isFinite)
 const check=v=>{if(!v)throw Error('Invalid or unresolved incident glass pupil')}
 
-module.exports=function pupil({source,pupil,focus_nm=[0,0],panels=3,power_W,glass_edges_deg:g},m,step,h,tm,height,gap,size,coordinate) {
+module.exports=function pupil({source,pupil,focus_nm=[0,0],panels=3,power_W,glass_edges_deg:g,receiver_coordinate:receiver},m,step,h,tm,height,gap,size,coordinate) {
   check(typeof source==='string'&&source.trim()&&Number.isFinite(power_W)&&power_W>0&&
     pair(focus_nm)&&Array.isArray(pupil)&&pupil.length&&pupil.length<=32&&
     Number.isInteger(panels)&&panels>=1&&panels<=32&&step*m<2)
   const critical=coordinate==='gradient'?Math.asin(1/m):Math.asin(Math.min(1,2*Math.asin(step/2)/(step*m)))
-  if(g!==undefined) check(coordinate==='gradient'&&Array.isArray(g)&&g.length<=33&&
+  if(receiver!==undefined)check(g!==undefined&&(receiver==='gradient'||receiver==='flux'))
+  if(g!==undefined) check((coordinate==='gradient'||receiver!==undefined)&&Array.isArray(g)&&g.length<=33&&
     g[0]===-90&&g[g.length-1]===90&&g.every((x,i)=>Number.isFinite(x)&&(!i||x-g[i-1]>1e-7)))
-  const edges=g?.map(t=>t*pi/180)
-  const bins=g?.slice(1).map((x,i)=>({range_deg:[g[i],x],direct:0,cross:0}))
+  const rho=step*m/2
+  const gradient=g?.map(t=>receiver==='flux'?invert(t,rho):t*pi/180)
+  // A phase-matched source can underfill the lattice's propagating disk.
+  const edges=gradient?.map(t=>coordinate==='gradient'?t:
+    Math.asin(Math.max(-1,Math.min(1,Math.asin(rho*Math.sin(t))/rho))))
+  const bins=g?.slice(1).map((x,i)=>({range_deg:[g[i],x],coordinate:receiver??'gradient',
+    gradient_rad:gradient.slice(i,i+2),direct:0,cross:0}))
   let energy=0,last=-90
   for(const {range_deg:r,amplitude:a} of pupil) {
     check(pair(r)&&pair(a)&&r[0]>=last&&r[1]>r[0]&&r[1]<=90)
@@ -84,3 +90,19 @@ function quadrature(a,width,panels,visit) {
   }
 }
 module.exports.quadrature=quadrature
+
+// Invert the bond-flux direction atan2(sin xi, sin zeta).
+// For u=sin²(t), the sign of its derivative is the sign of
+// (1-rho²)(1-2 rho² u(1-u)), positive inside the resolved disk.
+function invert(deg,rho) {
+  if(deg===0||Math.abs(deg)===45||Math.abs(deg)===90)return deg*pi/180
+  let l=0,h=pi/2
+  const target=Math.abs(deg)*pi/180
+  for(let i=0;i<54;i++) {
+    const t=(l+h)/2
+    const bond=v=>v*Math.sqrt(1-(rho*v)**2)
+    if(Math.atan2(bond(Math.sin(t)),bond(Math.cos(t)))<target)l=t
+    else h=t
+  }
+  return Math.sign(deg)*(l+h)/2
+}
