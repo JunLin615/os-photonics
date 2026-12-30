@@ -297,7 +297,9 @@ function oblique({wavelength_nm:w, angle_deg:angle=0, incident_n:n=1,
 // Unit incident normal power. Keep phase between the two incident
 // polarization columns throughout the backward and forward sweeps.
 const trace=Symbol('common depth steps')
-function profile({[trace]:records,source,jones,intervals:N=16,fields=false,integral=false},{layers,w,incident,states,rho,diagnostics}) {
+function profile({[trace]:records,source,jones,intervals:N=16,fields=false,integral=false,oscillator_integrals=false},{layers,w,incident,states,rho,diagnostics}) {
+  if(typeof oscillator_integrals!=='boolean'||oscillator_integrals&&(!integral||
+      !layers.some(l=>l.oriented_lorentz)))throw Error('Oscillator totals require integral and oriented_lorentz')
   if(!(typeof fields==='boolean'&&typeof integral==='boolean'&&typeof source==='string'&&source.trim()&&Array.isArray(jones)&&jones.length===2&&
     jones.every(z=>Array.isArray(z)&&z.length===2&&z.every(Number.isFinite))&&
     Math.abs(jones.reduce((v,z)=>v+abs(z)**2,0)-1)<=1e-12&&
@@ -310,7 +312,8 @@ function profile({[trace]:records,source,jones,intervals:N=16,fields=false,integ
   const rows=states.map(({G,ez},i)=>{
     const d=layers[i].thickness_nm
     const modes=channels(layers[i],w)
-    const record=records?.[i]
+    const separate=oscillator_integrals&&layers[i].oriented_lorentz
+    const record=records?.[i]??(separate?{count:0,nodes:[],inputs:[],locations:[],maps:[]}:undefined)
     const step=scattering(map(G,z=>scale(z,1/N)),incident,{...diagnostics,layer_doublings:[]},
       integral?{modes,ez,length:d/N,w,record}:undefined)
     const load=[],forward=[]
@@ -352,6 +355,16 @@ function profile({[trace]:records,source,jones,intervals:N=16,fields=false,integ
     const centered=panels.reduce((s,a,k)=>s+(moments[k]+a*(k+.5-N/2)*d/N),0)
     if(!Number.isFinite(total)||!Number.isFinite(centered))throw Error('Unresolved integral')
     const resolved=integral?{panel_A:panels,panel_centered_nm:moments,centered_nm:centered,volume_A:total,simpson_error:integrated-total}:{}
+    if(separate) {
+      // Restrict the loss amplitude matrix before its Gram product.
+      // All terms see the same electric field of the complete stack.
+      resolved.oscillator_A=modes.map((_,k)=>{
+        const one={...record,nodes:record.nodes.map(V=>[V[k]])}
+        return module.exports.cross(one,one).reduce((s,[re])=>s+re,0)
+      })
+      resolved.partition_error=resolved.oscillator_A.reduce((s,v)=>s+v,0)-total
+      if(!Number.isFinite(resolved.partition_error))throw Error('Unresolved loss partition')
+    }
     return {...resolved,planes,A,integrated,volume_error:integrated-A,depth_change:integrated-integrate(2),
       load_error:norm(minus(load[0],rho[i]))}
   })

@@ -3151,3 +3151,18 @@ for point in layer["planes"]:
         density += chi.imag*abs(sum(x*y for x,y in zip(axis,E)))**2/sum(x*x for x in axis)
     assert abs(density*2*3.141592653589793/532-point["absorption_per_nm"])<1e-14
 print("Oriented crystal",heat["volume"]["total_W"],field["A"],layer["volume_A"])
+
+for wavelength,dominant in ((532,0),(620,1)):
+    resolved = dict(resonant,wavelength_nm=wavelength,
+                    excitation=dict(resonant["excitation"],oscillator_integrals=True))
+    row = solve(resolved)["result"]["profile"]["layers"][0]
+    parts = row["oscillator_A"]
+    assert parts.index(max(parts))==dominant and abs(row["partition_error"])<1e-12
+    assert abs(sum(parts)-row["A"])<1e-12
+    sampled = solve(dict(resolved,excitation=dict(resonant["excitation"],intervals=128)))
+    planes = sampled["result"]["profile"]["layers"][0]["planes"]
+    for k,expected in enumerate(parts):
+        samples = [abs(complex(*point["loss_channels"][k]))**2 for point in planes]
+        estimate = sum(x*(1 if j in (0,128) else 4 if j%2 else 2) for j,x in enumerate(samples))
+        assert abs(estimate*2*3.141592653589793*180/(wavelength*3*128)-expected)<1e-10
+    print("Oscillator absorption",wavelength,parts)
