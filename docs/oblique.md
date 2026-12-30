@@ -388,3 +388,21 @@ use their stated exact Jones states.
 约 5.949941 µW。上限放宽至 0.001，最坏发热约 5.960581 µW，
 超过 5.96 µW。只按泄漏功率混合 p、s 两个热读数会漏掉交叉项。
 安装复算还覆盖椭圆名义态、零泄漏以及两个极值态的直接场求解。
+
+### Coplanar angular distribution / 同平面角分布
+
+On any observation or the held-out target, `angular_weights` is a list
+of 1–16 [signed angle in degrees, positive weight] pairs. This overrides
+stack.angle_deg. Normalize by the sum of weights, each proportional to
+power through the layer plane. Use the same incident medium and apply
+the specified power-normalized Jones coefficients in each local p,s basis
+(+x tangential p, +y s). Directions add incoherently. If optimizing
+polarization, one common state applies to all rays. Average the power
+forms before finding extrema. This discrete model makes no claim about
+unmeasured angles, skew rays, footprint shifts or coherent overlap.
+
+上例仍用 35° 两次标定。在目标中加入
+`"angular_weights": [[20,1],[50,1]]`，总功率仍为 100 µW。
+两束光平均入射角为 35°，p 偏振热功率上界为 6.090 µW，
+而仅计算平均角为 5.944 µW。若改为 [[-35,1]]，上界超过
+8 µW。晶体含倾斜振子，翻转入射方向须保留实验室轴和角度符号。
