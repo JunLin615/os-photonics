@@ -93,7 +93,75 @@ def _block_limit(co,cross,r):
     return sqrt(max(0.,1+s*s-lo*lo-max(0.,s+lo-1)**2))
 
 
-def conversion(elements, *, source, radius=None):
+def _box_conversion(box):
+    """Independent absolute calibration intervals in reported entry order."""
+    if (not isinstance(box,(list,tuple)) or len(box)!=6 or any(
+            not isinstance(b,(list,tuple)) or len(b)!=2 or
+            not all(type(z) in (float,int) and isfinite(z) and abs(z)<=10 for z in b)
+            or b[0]>b[1] for b in box)):
+        raise ValueError("supply six ordered normalized entry intervals")
+    a,b,c,d,e,f = box
+    pairs = [(a,b),(c,d),(e,(-f[1],-f[0]))]
+
+    def project(t):
+        # Weighted projection of zero in (half-sum, half-difference).
+        # The minimum is interior only if the rectangle contains zero.
+        def closest(A,B):
+            if A[0]<=0<=A[1] and B[0]<=0<=B[1]:
+                return 0.,0.
+            def partner(x,I):
+                return min(I[1],max(I[0],(1-2*t)*x))
+            edges = [(x,partner(x,B)) for x in A]+[(partner(y,A),y) for y in B]
+            candidates = [((x+y)/2,(x-y)/2) for x,y in edges]
+            return min(candidates,key=lambda z:t*z[0]**2+(1-t)*z[1]**2)
+        u,v = zip(*(closest(A,B) for A,B in pairs))
+        U,V = hypot(*u),hypot(*v)
+        # Every feasible fraction x satisfies support <= a*(1-x)+b*x.
+        support = 0.
+        for (A,B),p,q in zip(pairs,u,v):
+            left,right = (t*p+(1-t)*q)/2,(t*p-(1-t)*q)/2
+            support += min(left*h for h in A)+min(right*h for h in B)
+        return U,V,t*U,(1-t)*V,support
+
+    lo,hi = 0.,1.
+    for _ in range(48):
+        mid = (lo+hi)/2
+        U,V,A,B,L = project(mid)
+        if A>=B:
+            hi = mid
+        else:
+            lo = mid
+    if L>max(A,B)+1e-13:
+        return dict(status="incompatible")
+    if U+V>1:
+        return dict(status="unresolved_boundary")
+
+    def endpoint(end):
+        good,bad = mid,end
+        for _ in range(48):
+            trial = (good+bad)/2
+            u,v,*_ = project(trial)
+            if u+v<=1:
+                good = trial
+            else:
+                bad = trial
+        u,v,*_ = project(good)
+        _,_,a,b,support = project(bad)
+        if end==0:
+            lower = (support-a-1e-13)/(b-a) if b>a else 0.
+            return max(0.,lower),v
+        upper = (a-support+1e-13)/(a-b) if a>b else 1.
+        return min(1.,upper),1-u
+
+    low,left = endpoint(0.)
+    high,right = endpoint(1.)
+    if not low<=left<=right<=high:
+        return dict(status="unresolved_boundary")
+    return dict(status="compatible",cross_power_fraction=[low,high],
+                feasible_fraction=[left,right])
+
+
+def conversion(elements, *, source, radius=None, entry_box=None):
     """Bound crossed power / total return under an absolute six-vector L2 budget."""
     if not isinstance(source,str) or not source.strip():
         raise ValueError("supply data and error provenance")
@@ -118,6 +186,10 @@ def conversion(elements, *, source, radius=None):
                                      diagonal_mixture=distance(0.),
                                      diagonal_single=pure_distance(0.)))
     result["uniform_error_brackets"] = entry_thresholds(elements)
+    if entry_box is not None:
+        if radius is not None:
+            raise ValueError("choose one calibration error model")
+        return dict(result,entry_box=entry_box,**_box_conversion(entry_box))
     if radius is None:
         return dict(result,status="unknown_error")
     if type(radius) not in (int,float) or not isfinite(radius) or radius<0:
