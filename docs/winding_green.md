@@ -507,3 +507,30 @@ was found for unrestricted twelve-cell joint sets.
 有理数复核限于输出的浮点列和区间端点。没有证明真实积分误差、未离散
 连续支撑、精确光学参数或 Physics 实际舍入后的读数满足相同界。不能将
 找不到分离证据当成存在共同见证。
+
+### Cost of fitting the held projections / 留出约束的代价
+
+Use the same Physics pin and run
+`PYTHONPATH=$PHYSICS python examples/heat_margin.py` after installation.
+For #7 registration 8229800572, `source_margin.bracket` minimizes
+the largest relative held error or, given a relative budget, the L1
+distance from the deposited fractions. Every active column has
+nonnegative mass. Interpret raw as binary64 values normalized by
+their exact sum. The upper endpoint is a rational string from this
+single witness. A positive lower endpoint has a source_separator
+certificate with bands rounded outwards. Training tolerance is 1e−9.
+Unresolved returns no assertion about feasibility.
+
+Across eight inputs the fixed-table minimum worst errors fall within
+3.0965–3.2588% at eight cells and 0.2582–0.5726% at twelve. Each bracket
+is about 1e−6 wide in fractional units. At twelve cells meeting 1%
+requires L1 distance in the range 0.22898–0.24847 across inputs
+(individual widths at most 0.000101). The displacement counts both
+removed and added power. Replay of these near-boundary witnesses in
+Physics passes only 2/8, with worst error 1.00128% rounded up.
+Minimum-error witnesses pass 8/8 at twelve cells and 0/8 at eight.
+
+归一化后按有理数核验共同热源及各项约束。即使所有有效留出参与优化，
+八格最小最大误差仍超过 3%。十二格可以低于 1%，但追求最少移动功率
+的边界解有六组在独立数值复算中超限。区间只针对固定表，不能用于
+断言实际热传导精度或留出预测成功。

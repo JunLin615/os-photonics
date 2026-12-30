@@ -33,7 +33,7 @@ def trial(pair, weights, audit=None):
             for limit in ([None, fit["relative_l1"]+1e-7] if "relative_l1" in fit else [None]):
                 if audit is not None:
                     yield audit(pair, weights, axis, n, source, centers, out["power_W"],
-                                obs[valid], bands[valid], limit)
+                                obs[valid], bands[valid], limit, valid)
                     continue
                 result = envelope(**source, **BOX, centers_m=centers, deposited_W=out["power_W"],
                                   observations=obs[valid], bands=bands[valid], l1_limit=limit)
