@@ -451,3 +451,22 @@ to opposite. Other distributions may give different signs.
 二三阶矩共用同一功率谱，反号从 8/16 增至 12/16。绕 532 nm 的均方根
 宽度限制在 0.025 nm，四项留出仍未决。把两端总权重从 1 降到 1/4，
 其余放中心并保持质心偏移，八项留出示例均从同号转为反号。
+
+### Asymmetric two-line witnesses / 非对称双线反例
+
+Run `python -I benchmarks/line_skew.py` for the
+[32 synthetic cases](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8231911433)
+at 6 rad/nm. In every held model pair the lines 532.05 and 531.988 nm,
+with power fractions 0.236/1.24 and its complement, give two negative
+forces. The centroid offset is −0.0002 nm and the RMS about 532 nm is
+0.0243393 nm. Thus the 0.025 nm constraint admits both relations.
+All 16 narrower examples at t=±1 and ∓0.15 have opposite signs.
+This does not settle all spectra up to 0.020 nm RMS. Independent
+64/128/256 midpoint layer calculations use the actual phase directly.
+The two second-order extrapolations and the fine comparison against
+the radial mean differ by at most 1.95×10⁻³¹ N across all 32 pairs.
+This checks the weighted sums, without estimating measurement precision.
+
+四组留出都存在同号双线反例。功率质心偏移 −0.0002 nm、绕中心均方根
+0.0243393 nm 时两力均负。更窄的 16 项虽反号，不能推出所有均方根宽度
+不超过 0.020 nm 的谱反号。独立同心层计算仅复核合成加权力。
