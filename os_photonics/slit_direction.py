@@ -1,7 +1,7 @@
 """Conditional axial force intervals of a uniform sphere under slit observations."""
 import json
 import sys
-from math import pi, sqrt, isfinite
+from math import pi, sqrt, isfinite, radians, cos
 from .complex_gain import _real, _pair
 from .slit_family import bound, _coefficients, _field
 
@@ -76,18 +76,44 @@ def _upper(center,r,d,b,p,q,e):
     return min((evaluate(x),x) for x in (0.,left,right))
 
 
-def interval(*, study, counter, irradiance_W_m2):
+def _phase_cost(study,report,delta):
+    # Under reversal, S1 samples the complementary angle and S2 also
+    # flips sign. The angle uncertainty is symmetric, including drift.
+    slope = residual = norm = 0.
+    for row in study["readings"]:
+        w = complex(*row["weight"])
+        norm += abs(w)
+        j = int(row["channel"]=="S2")
+        v = w*complex(*row["counter"])*(-1)**j
+        c,r,d,a,g,e = _field(report,0,180-row["angle_deg"],j,study["slit_half_deg"],
+                             study["offset_limit_deg"]+study.get("differential_offset_deg",0),
+                             study["gain_error"])
+        width = abs(r)+abs(d)+abs(a)+abs(g)+e
+        width += study.get("differential_gain",0)*(abs(c)+width)
+        slope += (1j*v*c).real
+        residual += abs(v)*(abs(c)*delta**2/2+width*delta)
+    return (abs(slope)*delta+residual)/norm
+
+
+def interval(*, study, counter, irradiance_W_m2, common_phase_deg=0):
     """Study uses slit_family weights. The result does not imply feasibility."""
     z = complex(*_pair(counter))
     if _real(irradiance_W_m2)<=0:
         raise ValueError("expected positive forward irradiance")
+    if not 0<=_real(common_phase_deg)<=90 or (common_phase_deg and z not in (1j,-1j)):
+        raise ValueError("phase uncertainty requires quadrature force illumination and 0–90 degrees")
+    delta = radians(common_phase_deg)
     projection = bound(**study)
     if "lower" not in projection:
         return dict(status="unresolved",reason="coefficient_range")
-    if projection["status"]=="excluded":
-        return dict(status="excluded",projection=projection)
     report = _coefficients(**{k:study[k] for k in ("wavelength_nm","radius_nm","n",
                                                   "max_order","radius_error_nm","index_radius")})
+    cost_phase = _phase_cost(study,report,delta) if delta else 0.
+    if delta:
+        study = dict(study,margin=study["margin"]+cost_phase)
+        projection = bound(**study)
+    if projection["status"]=="excluded":
+        return dict(status="excluded",projection=projection,phase_cost=cost_phase)
     c,r,d,expenses = _force(report,study["wavelength_nm"],z,irradiance_W_m2)
     e = sum(expenses.values())
     p = q = 0j
@@ -106,9 +132,16 @@ def interval(*, study, counter, irradiance_W_m2):
     if not all(map(isfinite,(neg,hi,m,n))) or -neg>hi:
         return dict(status="unresolved",reason="invalid interval")
     span = abs(r)+abs(d)+e
+    # For equal beam intensities only Im(counter) survives in signed
+    # extinction and recoil. From quadrature both scale by cos(error).
+    low = 0. if common_phase_deg==90 else cos(delta)
+    def hull(a,b):
+        return [min(a,a*low),max(b,b*low)]
+    conditional = hull(-neg,hi)
     return dict(status="bounded",source=study["source"],center_N=c,remainder=expenses,
-                prior_N=[c-span,c+span],conditional_N=[-neg,hi],multipliers_N=[n,m],
-                sign="positive" if neg<0 else "negative" if hi<0 else "unresolved")
+                phase_cost=cost_phase,prior_N=hull(c-span,c+span),
+                conditional_N=conditional,multipliers_N=[n,m],
+                sign="positive" if conditional[0]>0 else "negative" if conditional[1]<0 else "unresolved")
 
 
 if __name__=="__main__":
