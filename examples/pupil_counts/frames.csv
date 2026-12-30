@@ -1,0 +1,9 @@
+id,acquisition,instrument,setting,clock,blocked,T,C,start_T_ns,start_C_ns,duration_T_ns,duration_C_ns,sat_T,sat_C
+main0,main0,main,flat,trigger A,false,500300,500500,0,0,1000000,1000000,false,false
+main0d,main0,main,flat,trigger A,true,3000,5000,1000000,1000000,10000000,10000000,false,false
+main1,main1,main,flat,trigger A,false,500300,500500,20000000,20000000,1000000,1000000,false,false
+main1d,main1,main,flat,trigger A,true,3000,5000,21000000,21000000,10000000,10000000,false,false
+monitor0,monitor0,monitor,red,trigger A,false,110100,10000500,0,0,1000000,1000000,false,false
+monitor0d,monitor0,monitor,red,trigger A,true,3000,5000,1000000,1000000,10000000,10000000,false,false
+monitor1,monitor1,monitor,red,trigger A,false,110100,10000500,20000000,20000000,1000000,1000000,false,false
+monitor1d,monitor1,monitor,red,trigger A,true,3000,5000,21000000,21000000,10000000,10000000,false,false

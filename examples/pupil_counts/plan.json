@@ -1,0 +1,52 @@
+{
+  "kind": "synthetic",
+  "basis": "lab x y normalized QUV",
+  "source": "synthetic repeated flat and monitor observations",
+  "illumination": "fixed core and 2% red",
+  "clock": "trigger A",
+  "common_clock": true,
+  "same_distribution": true,
+  "independent_poisson": true,
+  "stable_dark": true,
+  "main_risk": 0.02,
+  "guard_risk": 0.01,
+  "calibration_sha256": "0109aee98eaa911d51e3b1fab911730b59549e0fc565ce670ca82470bd10f1a5",
+  "pairs": {
+    "spectrometer": [
+      {
+        "id": "main0",
+        "dark_id": "main0d",
+        "setting": "flat",
+        "split": "fit",
+        "duration_ns": 1000000,
+        "dark_multiple": 10
+      },
+      {
+        "id": "main1",
+        "dark_id": "main1d",
+        "setting": "flat",
+        "split": "holdout",
+        "duration_ns": 1000000,
+        "dark_multiple": 10
+      }
+    ],
+    "guard": [
+      {
+        "id": "monitor0",
+        "dark_id": "monitor0d",
+        "setting": "red",
+        "split": "fit",
+        "duration_ns": 1000000,
+        "dark_multiple": 10
+      },
+      {
+        "id": "monitor1",
+        "dark_id": "monitor1d",
+        "setting": "red",
+        "split": "holdout",
+        "duration_ns": 1000000,
+        "dark_multiple": 10
+      }
+    ]
+  }
+}
