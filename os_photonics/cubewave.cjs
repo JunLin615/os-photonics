@@ -195,13 +195,23 @@ function parents(leaves,sites,q) {
   });
 }
 
+// Use only permutations/reflections preserving the incident carrier.
+// Keep every nonzero carrier axis in its original signed coordinate.
+function orbit(offset,q) {
+  const axes=[0,1,2].filter(i=>!q||q[i]===0);
+  const order=[0,1,2],sign=[1,1,1];
+  const ranked=axes.slice().sort((a,b)=>Math.abs(offset[b])-Math.abs(offset[a]));
+  axes.forEach((i,j)=>{order[i]=ranked[j];sign[i]=Math.sign(offset[i])});
+  const sorted=order.map(i=>offset[i]*sign[i]);
+  return {order,sign,sorted};
+}
+
 function assemble(sites,t,count,rhs,q,trial,retain) {
   const cache=new Map();
   const nodes=quadrature(count).map(({mu,weight})=>[(mu+1)/2,weight/2]);
   const matrix=array(rhs.length,()=>array(rhs.length,zero));
   sites.forEach((receiver,i)=>sites.forEach((site,j)=>pairs(receiver,site,(offset,size,weight,bit)=>{
-    const order=q?[0,1,2]:[0,1,2].sort((a,b)=>Math.abs(offset[b])-Math.abs(offset[a]));
-    const sorted=q?offset:order.map(a=>Math.abs(offset[a]));
+    const {order,sign:orientation,sorted}=orbit(offset,q);
     const key=size+':'+sorted.join();
     if(!cache.has(key)) cache.set(key,block(sorted,t*size,nodes,q&&q.map(v=>size*v)));
     // Tile a coarse source by lifting to its child centers. Restrict
@@ -212,7 +222,7 @@ function assemble(sites,t,count,rhs,q,trial,retain) {
       // acts on the source field, so apply K chi, not chi K.
       const shift=q&&bit?(receiver.child?lift(q,bit):conj(lift(q,bit))):one;
       order.forEach((a,u)=>{
-        const row=order.map((b,v)=>scale(G[3*u+v],q||a===b?1:Math.sign(offset[a]*offset[b])));
+        const row=order.map((b,v)=>scale(G[3*u+v],a===b?1:orientation[a]*orientation[b]));
         for(let b=0;b<3;b++) {
           const value=row.reduce((sum,z,v)=>add(sum,mul(z,site.tensor[order[v]][b])),zero());
           const entry=i===j&&a===b?one:matrix[3*i+a][3*j+b];
@@ -227,7 +237,7 @@ function assemble(sites,t,count,rhs,q,trial,retain) {
       contrast=mul(contrast,receiver.child?shift:conj(shift));
     }
     order.forEach((a,u)=>order.forEach((b,v)=>{
-      const sign=q||a===b?1:Math.sign(offset[a]*offset[b]);
+      const sign=a===b?1:orientation[a]*orientation[b];
       const entry=i===j&&a===b?one:matrix[3*i+a][3*j+b];
       matrix[3*i+a][3*j+b]=sub(entry,scale(mul(G[3*u+v],contrast),sign*weight));
     }));
@@ -263,7 +273,7 @@ function spatial(sites,t,nodes,rhs,q,field,direction,spatial_rtol,rtol,goalScale
   const offsets=new Set();
   for(const a of children) for(const b of children) {
     const diff=a.ijk.map((x,i)=>x-b.ijk[i]);
-    offsets.add(q?diff.join():diff.map(Math.abs).sort((x,y)=>x-y).join());
+    offsets.add(orbit(diff,q).sorted.join());
   }
   if(offsets.size>128) return {status:'over_budget',limit:'128 child blocks',blocks:offsets.size};
   const evaluate=n=>children.every(({contrast,tensor})=>!tensor&&abs2(contrast)===0)
@@ -446,8 +456,7 @@ module.exports=function cubewave({
     check(a.ijk.every((v,j)=>Math.abs(v-b.ijk[j])<=256),"unsupported cube span");
   }
   for(const a of leaves) for(const b of leaves) pairs(a,b,(delta,size)=>{
-    const deltas=delta.map(Math.abs);
-    offsets.add(size+':'+(q?delta.join():deltas.sort((x,y)=>x-y).join()));
+    offsets.add(size+':'+orbit(delta,q).sorted.join());
   });
   if(offsets.size>128) return {status:"over_budget",blocks:offsets.size};
   const fine=assemble(leaves,t,2*nodes,rhs,q),coarse=assemble(leaves,t,nodes,rhs,q);

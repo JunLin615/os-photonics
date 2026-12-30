@@ -110,7 +110,7 @@ Within each cube at center R use E(x) = material_field exp(i k s·(x−R))
 for incident unit direction s. The testing function carries the conjugate
 phase. Replace T everywhere in K by T exp(−i t s·u), including all product
 derivatives. The right hand side becomes the incident field at R. The
-128-block budget now counts signed vector displacements without permutations.
+128-block budget keeps signed offsets on nonzero carrier axes. Axes with exactly zero carrier component admit reflections and mutual permutations.
 The dense system size is unchanged. Integration can cost substantially more.
 
 phase_coefficient_nm3 is χ material_field d³/(4π). moment_nm3 is its volume
@@ -130,7 +130,7 @@ constant cells give 2040.57 nm². Neither number certifies convergence.
 Use pitch refinement and compare both bases before interpreting resonances.
 
 默认 constant。弱反差粗网格可选 incident，在每格内沿入射方向保留背景介质中的
-传播相位，测试函数取共轭。块预算按有符号位移计算，未知数个数不变，积分成本上升。
+传播相位，测试函数取共轭。载波非零的轴保留位移符号，载波严格为零的轴可翻转及互换，未知数个数不变，积分成本上升。
 material_field 为格心系数，moment_nm3 包含格内相位积分。远场须使用
 phase_coefficient_nm3 和出射方向减入射方向的形状因子。每格吸收密度仍为常数。
 示例相对一阶弱损耗极限的吸收比从 0.843428 改善为 0.99999956。强反差和共振时
@@ -456,3 +456,21 @@ Run node tests/cubewave.cjs to compare the signed interference term.
 −4.2323×10⁻³⁰ N，纵向约 1.34627×10⁻²⁴ N。积分散射角分布的一阶矩，
 不能只根据消光或吸收确定横向力。只核验离散模型，未估计实际力的
 可测性，也未证明体积网格收敛。
+
+### Momentum versus a sphere / 动量对照球体解析解
+
+Run `python examples/sphere_momentum.py` after installation. For the
+synthetic 80 nm sphere, n=1.5+0.01i, λ=532 nm, 1000 W/m²,
+the [Mie reference](mie.md) gives 1.14052×10⁻²⁰ N. Select centers
+inside a sphere, then adjust pitch to preserve volume exactly.
+The 8, 19 and 32 cube cases vary shape as well as pitch.
+
+In the incident basis, the +z carrier permits x and y reflections
+and exchange. Transform both tensor indices back to the laboratory
+frame before applying the local material. The 32-cube mesh uses
+40 blocks instead of 171 signed offsets, with the same 128 limit.
+No near-zero direction component is rounded to zero for this reuse.
+
+两种基函数的 32 格纵向力与球体解析值相差均小于 0.1%，但常量基函数
+散射一阶矩偏低 14.28%，入射载波基函数偏低 4.62%。消光与散射一阶矩
+的误差相抵。整体力接近解析值不能证明散射方向分布或形状已经收敛。

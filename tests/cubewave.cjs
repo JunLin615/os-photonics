@@ -219,3 +219,19 @@ for(let h=0;h<2;h++) {
   try{wave({...setup,background_n:1.33})}catch(e){rejected=/vacuum/.test(e.message)}
   check(rejected,"unsupported host")
 }
+
+// Signed, uncompressed displacement reference (ac0e0f2). Check field
+// observables after reversing transverse offsets with a nonzero carrier.
+{
+  const q={"wavelength_nm":532,"pitch_nm":48,"nodes":4,"force_irradiance_W_m2":1000,"basis":"incident","cells":[{"ijk":[0,0,0],"n":[1.8,0.03]},{"ijk":[1,-1,0],"n":[1.3,0.02]},{"ijk":[0,1,-1],"n":[1.7,0.02]}]}
+  for(const [setup,expected] of [
+    [q,[.7673869005757648,-8.00990831468949,8.343750396312403]],
+    [{...q,direction:[.6,0,.8],polarization:[.8,0,-.6]},
+      [5.206570758928462,-9.557463565608057,7.4493434020400615]],
+    [{...q,direction:[1,0,0],polarization:[0,1,0]},
+      [6.714262403402368,-2.954043979003313,1.882463097631138]]
+  ]) {
+    const v=wave(setup)
+    v.momentum.scattered_first_nm2.forEach((a,i)=>near(a,expected[i],1e-9))
+  }
+}

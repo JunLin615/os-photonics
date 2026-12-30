@@ -3952,3 +3952,5 @@ subprocess.run([sys.executable,"-I",str(script.parents[1]/"benchmarks"/"strip_wi
 subprocess.run([sys.executable,"-I",str(script.with_name("res2_axes.py"))],check=True)
 
 subprocess.run([sys.executable,"-I",str(script.with_name("res2_holdout.py"))],check=True)
+
+subprocess.run([sys.executable,"-I",str(script.with_name("sphere_momentum.py"))],check=True)
