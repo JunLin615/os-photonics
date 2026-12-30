@@ -4077,3 +4077,58 @@ repeat the raw count inversion or exclude other spheres.
 分别取值，不可任意拼接。两路强制共用增益时，即使放开环带四边
 各 ±0.01° 仍能排除此固定候选。条件为固定合成均值和响应，原始
 计数的不确定性、其他球及实测标定另行判断。
+
+### Offline replay of one geometry / 独立复算单一几何见证
+
+Copy [the complete JSON record](../examples/slit_geometry.json)
+alongside a local installation with python-flint 0.9.0. From that
+directory run the following single-threaded command.
+
+```sh
+python -I -m os_photonics.slit_geometry < slit_geometry.json > report.json
+```
+
+The Python entry is `os_photonics.slit_geometry.replay(**case)`.
+Only the input file and installed package with python-flint are
+needed for replay. To regenerate the file from the checkout, run
+`python benchmarks/slit_export_geometry.py` with NumPy, SciPy and
+Node. The exporter computes the nominal synthetic complex readings
+by DOP853 and loads the four corresponding raw acquisitions. This
+is the third geometry from #1419 at the high synthetic count scale.
+[Registered controls](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8230062457)
+use the same record throughout.
+
+This tool checks a specific synthetic experiment. The shared inputs
+are the radius in nm, complex index, visible center and half-width
+changes in degrees, annular edge angles, integrated complex visible
+bin weights and two readout gains. Each exposure contains the actual
+complex reverse ratio, proposed readings in detector units and raw
+frames. The visible and annular gains multiply their respective
+proposed readings. All four direct drives use the same 532 nm
+sphere and detector settings. Keep the synthetic dark rates, ideal
+quadratures, monitor transfer assumptions and normalized profiles
+from the generator. These are explicit hypotheses in the replay
+code. The calibrated complex readings are inputs, so a successful
+count test alone cannot verify a changed optical prediction.
+
+Each of the 80 amplitude records gives an Arb absolute error and
+status at the 9.99e−5 limit. For each count n and proposed mean μ,
+check μ − n + n log(n/μ) against log(2N/α), with the zero-count term
+defined by continuity. Use α = 0.05/6 separately for the N = 2536
+visible and N = 336 annular groups. This includes drive, mask,
+pilot, energy and dark records. Failed or undecided count entries
+identify their frame and zero-based indices. A definite failure sets
+the overall status to `outside`. Otherwise a boundary overlap yields
+`unresolved`. Saturation or incomplete records invalidate the input.
+The exported case passes all 80 optical and 2872 count checks.
+Replacing the annular gain with the visible one fails six annular
+fields. Replacing one raw count with zero fails only its frame.
+Neither changes the earlier four-channel cycle evidence, which is
+outside this direct-detector replay.
+
+复制上述 JSON，安装本仓和 python-flint，即可在源码目录之外复算
+第 3 个非中心见证。程序不拟合参数，分别检验给定复读数与球模型、
+给定复读数与各原始帧。80 项复幅和 2872 项计数全过。环带改用
+可见增益后 6 项复幅失败；单项计数改零则只定位到该帧。限于生成
+程序指定的合成标定和暗计数条件，不含另行复算的原四通道周期、
+实测精度或其他参数的可行性判断。
