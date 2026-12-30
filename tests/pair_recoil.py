@@ -37,3 +37,12 @@ direct = angular(**case, polar=25, azimuth=51)
 for k in ("force_N", "torque_vector_Nm", "net_W"):
     np.testing.assert_allclose(exact[k], direct[k], rtol=2e-12)
 np.testing.assert_allclose(exact["scattering_W"], sum(direct["power_W"]), rtol=1e-13)
+
+response = integrate(**case, axial_gradient=True)
+for delta in (1., 1j):
+    change = delta*rng.normal(size=p.shape)*1e5
+    plus, minus = [integrate(**dict(case, polarization_nm3=p+sign*change))["force_N"][2]
+                   for sign in (1, -1)]
+    slope = np.vdot(response["gradient_N_nm3"], change).real
+    np.testing.assert_allclose((plus-minus)/2, slope, rtol=1e-10)
+    assert abs((plus+minus)/2-exact["force_N"][2]) <= response["quadratic_N_nm6"]*np.linalg.norm(change)**2
