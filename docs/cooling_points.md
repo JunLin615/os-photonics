@@ -952,3 +952,37 @@ source spreading and the network can partially cancel.
 各三接收器、三瞬时读数、三网格。离散两解 54/54 一致，对连续点源
 0/54 达 1 pK。体元扩散误差与格网误差可能抵消。此处未加探测器
 滤波，不能替代连续跨门结果。
+
+### Match a detector activation / 对齐探测器激活时刻
+
+For a saved one-pole response y on times_s and exact desired rise u
+at sample i, use `cooling_exchange.activate`. Supply indicated_K and
+its optional absolute radius_K in scaled units, baseline_K (bath for
+absolute temperature, zero for rises), start=i, initial_rise_K=u in
+physical K, lag_s and scale. Let v=(y−baseline)/scale. Return samples
+from i onward as v(t)+(u−vᵢ) exp(−(t−tᵢ)/lag). At activation the
+radius is zero. At later times add the two scaled radii with the
+same exponential. This removes memory of earlier input without
+resetting subsequent gates. It requires a common constant pole and
+the same post-activation input. No timing uncertainty is included.
+
+Run `python -I benchmarks/lag_grid.py` with the same Physics pin for
+the [four-lifetime replay](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8238511999).
+Activate at 4 ns plus each offset with zero indicated rise. At 17
+and 32 ns plus that offset, the two continuous volume implementations
+at order 32 agree to 2.39e−22 K across 144 readings. Physics tail
+radii after activation replacement reach 4.18 nK rounded up because
+the triangle bound carries pre-activation errors. The independent
+Photonics tail starts at activation. Agreement of truncated values
+does not remove the omitted tail.
+
+At grids 8,12,16 the mixed cell modes meet 1 pK against continuous
+point readings on 0,0,1 of 48 respectively. At 16 the largest change
+from using linearly interpolated saved grid temperatures instead of
+the grid modes reaches 1.45 nK. The continuous volume versus point
+change reaches 3.12 nK. Each comparison answers a different question.
+
+按接收器偏移后的激活时刻替换一阶指示初值，以后不复位。两仓
+连续体元有限模和 144/144 一致，但保守地传播激活前的尾项会使
+Physics 半宽达到约 4.17 nK。离散模态读数对连续点源仅 1/144
+达 1 pK，保存温度插值也有独立误差。不可把有限和一致当作点源精度。
