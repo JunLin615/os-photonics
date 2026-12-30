@@ -5,16 +5,17 @@ from os_photonics.guided_projection import projected_return
 from guided_volume import fractions, CAP, A, LAYER, F0, problem
 
 
-def fields(p, force, count, fine=False):
+def fields(p, force, count, fine=False, grid=None):
+    cutoff, size = grid or ((128, 16) if fine else (64, 12))
     output = []
     for ratio, g in zip((.95, 1.75, 3.03)[:count], force):
         cap = dict(CAP, slices=8, source_fractions=[.125]*8)
-        patch = problem(F0*ratio, 128 if fine else 64, A, thermal_cap=cap)
+        patch = problem(F0*ratio, cutoff, A, thermal_cap=cap)
         load = patch.pop("force_N")
         patch.pop("heat_W")
         probe = patch.pop("probe_m")
         r = projected_return(
-            patch=patch, probe_m=probe, quadrature=16 if fine else 12, bath_K=300.,
+            patch=patch, probe_m=probe, quadrature=size, bath_K=300.,
             heat_W=(np.array([.040, .032 if sum(p) else 0.])*fractions(1).sum()).tolist(),
             peak_fractions=np.asarray(p).tolist() if sum(p) else None,
             force_N=[.06*load, float(.048*g*load)],

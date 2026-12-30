@@ -1324,7 +1324,7 @@ Linear programs minimize and maximize the exposed-half fraction and
 the mean bin-center depth divided by thickness. Return candidate endpoint
 profiles and drive coefficients. Dual bounds include the box minimum of
 the stationarity residual. Numerical checks require a scaled primal
-violation ≤1e−8 and primal-dual differences ≤1e−7. A failed fit returns
+violation ≤1e−8 and primal-dual differences ≤1e−7. A separating dual margin gives `incompatible`. Other failed fits return
 `unresolved`. These are floating-point ranges conditional on the supplied
 response matrix. Changing the unknown DC distribution would also change
 that matrix.
@@ -1349,3 +1349,38 @@ endpoint. Account for model errors before interpreting extracted depths.
 上述试验三个合成剖面总功率相同，三频双侧在 1e−9 时外半膜宽度过两例、
 平均深度过三例，2e−8 时各过零、三例。同模型回放全部通过，加密后仅
 0/36 和 2/36 保持原误差框。边界解对离散变化敏感，不外推为真实深度精度。
+
+### Common model sensitivity / 共同模型偏差
+
+`guided_depth.depth_models` accepts a leading model axis on H and F.
+`models` lists every fit. `finite_hull` spans their extrema, possibly
+including gaps. For the straight segment from the first to the last
+matrix pair, `intersection` uses the same p and g at both ends. Convex
+error boxes then hold throughout. This need not cover intermediate
+numerical grids. `independent` and `shared` enclose the union over that
+segment. In each quadrature compute the extrema of half the end-to-end
+shift over the capped simplex (fill cheapest bins first) and drive box.
+The independent relaxation adds the largest absolute shift to the
+measurement error. The shared relaxation keeps the center shift times
+one real parameter t in [−1,1] as the last drive and adds only the
+residual radius. Relaxed witnesses may violate the original constraints.
+
+[Trial](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225817392).
+Run `python -I tests/guided_models.py` and `python examples/guided_models.py`.
+Synthetic 96-order 14² data at the true loads differ by up to 4.58e−9
+and 2.15e−9 from 64-order 12² and 128-order 16². Each matrix admits
+a fit, yet at 1e−9 none of the three datasets admit a single solution
+for both end matrices. At 2e−8 all three do. The finite hull and both
+relaxations cover both true moments throughout. At 1e−9 the mean
+outer-share width drops from 0.09478 to 0.09384 with the shared shift.
+At either tolerance, 0/12 relaxed endpoints per approach satisfy the
+original boxes when replayed at t=0 for independent and the returned
+t for shared. Width gates remain 2/3 then 0/3 for share, 3/3 twice for
+mean depth. The bounds describe the chosen matrices only.
+
+矩阵首维对应模型。逐一求解后给出全部端点的包络，可能跨越不可达的空隙。
+首末矩阵作共同线性插值时，同时满足两端即满足整段。求存在某一插值参数的
+外包时，可将各行半差的区间中心乘同一未知实参数，仅对其余变化独立放宽。
+合成中间网格数据对各矩阵分别可拟合，但紧误差下三例都无法共用一组热源
+与力系数同时满足两端。两种放宽的端点按上述方式回放每档各 0/12 通过，
+不能把外包端点解释为可行解。上述插值不约束未计算网格。
