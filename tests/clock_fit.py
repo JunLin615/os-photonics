@@ -24,3 +24,13 @@ zero = dict(m, coeff=np.zeros_like(m["coeff"]))
 assert fit(**dict(case, model=zero))["status"] == "incompatible"
 with np.testing.assert_raises(ValueError):
     predict(model=m, boxes=[])
+
+from os_photonics.clock_fit import inner
+
+fixed = [(0., 0., 0., 5.)]
+wide = dict(m, error_K=np.full((1, 2), .1))
+bands = [[[1., 2.], [1., 2.]]]
+t, x, y = inner(model=wide, boxes=fixed, bands_K=bands)[0]
+assert t == 0. and x*.9 >= 1. and y*1.1 <= 2.
+np.testing.assert_allclose([x, y], [1/.9, 2/1.1])
+assert not inner(model=wide, boxes=fixed, bands_K=case["bands_K"])

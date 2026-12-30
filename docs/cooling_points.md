@@ -136,3 +136,39 @@ center by up to 2.36e−13 K even with the true parameters retained.
 非空外包不证明存在。训练仅用 Q 前四区。固定单位功率时全部不相容，
 允许功率变化则 18 组均保留真参数。9 点预测漏掉 36 个留出中心值，
 即使部分区间仍满足绝对误差预算。表中未给角向离散误差另加余量。
+
+## Interior witnesses / 训练相容见证
+
+Save the L output above as fit.jsonl and use the same environment.
+Run both the [original search](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233562203)
+and the [inset search](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233590263).
+
+```sh
+PYTHONPATH=$PHYSICS python examples/heat_scale_witness.py fit.jsonl < inscribed.jsonl
+PYTHONPATH=$PHYSICS python examples/heat_scale_witness.py fit.jsonl --reserve < inscribed.jsonl
+```
+
+Use clock_fit.inner on the training model with bands shrunk for
+reference uncertainty. At each retained branch midpoint require
+ma≥l and mb≤h, where [a,b] encloses the model and [l,h] is the
+measurement band. Keep both ends of each surviving multiplier interval.
+For each unresolved reading select two extremes among these candidates
+and recompute every training gate and that held value directly at
+order 56. Held values never enter the training constraints.
+
+With 53 angles, 168/360 satisfy the L outer budget. In the first
+search 260/384 endpoint checks exceed the training budget including
+the direct series tails. These are rejected. That leaves 62 readings
+with confirmed misses and 130 unresolved. Reserving an extra 1e−17 K
+inside the training bands for candidate generation gives 384/384
+valid endpoint checks under the same direct limit. All 72 remaining
+Q and 120 remaining P readings now have two compatible predictions
+more than 2e−12 K apart after error deductions. No one estimate can
+meet 1e−12 K for both. This statement concerns deterministic bounded
+readout errors and the specified source and time-scale model. The
+extremizing witnesses may differ across held readings.
+
+仅用 53 角规则。第一轮端点的直接复算含双侧尾界，有 260 项超训练
+限，不能当作可行见证。另在训练带内预留 1e−17 K 后，仍按原限值
+复算。192 项逐项都有两种相容解释，差超过两倍预算。不同读数的
+最坏参数可不同，不说明同一参数会导致全部超差。
