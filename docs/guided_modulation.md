@@ -4167,3 +4167,41 @@ dominant rate nor resolves the original spatial comparison.
 在 ±40% 框保反号，至少一个实增长率在每秒 3500302 至
 3533795 之间。±1% 框仍未决。只针对固定系统，未计舍入，
 没有锁定最大增长率或消除原空间偏差。
+
+### Installed stability report / 安装后稳定性复算
+
+Use Python with NumPy and SciPy, preferably one BLAS thread. From
+outside the checkout, generate a synthetic held input or edit a
+saved copy and pipe it to the same module without the flag.
+
+```sh
+python -I -m os_photonics.guided_stability --example | python -I -m os_photonics.guided_stability
+```
+
+In Python use `assess(**example())` from `os_photonics.guided_stability`.
+The report echoes source and input separately. Set incident watts
+and the positive cosine amplitude in watts, with peak_W ≤ incident_W.
+Use a shared film thickness in optical nm and thermal m. Set
+`multiplier` to 1 for the specified material derivative. Any other
+value marks an artificial differential control. The base uses
+`degree`, `order`, `phases`, `steps` and `tolerance_K` from depth_cycle.
+Choose trial degrees, segment count, equal blocks and dissipative
+margin as above. Set `decision_margin` for separation from unity
+and `relative_bracket` for a search around the largest positive
+real midpoint eigenvalue. Both are fractions between zero and one.
+
+The 128-step held example gives gain 0.38015 with error 0.00195.
+A sign-changing bracket gives at least one real rate in the reported
+interval. A null interval can accompany growth detected at the
+threshold alone. A contraction refers to the map from one power
+maximum to the next. An unresolved report can indicate a temperature
+limit, insufficient resolution or an inconclusive sufficient test.
+Keep the input and installation commit. Run
+`python -I tests/guided_stability.py` in the checkout to check both
+entry points, the artificial control and temperature rejection.
+
+安装 NumPy 和 SciPy 后可在仓外直接生成并复算 120 mW 合成留出。
+输入明示初始功率均值、余弦幅值、膜厚和材料温区。倍率非一时只
+改变扰动方程。结果分别回传来源与输入、单周期范数及误差、实根
+判别证据。实增长率区间为空时仍可能在阈值处判定增长。收缩限于
+功率峰到下一峰的给定离散模型，不包含舍入、基态误差和实测校准。
