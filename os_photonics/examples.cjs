@@ -221,5 +221,6 @@ module.exports = {
   tolerance: {"task":"tolerance","wavelength_nm":532,"polarization":"s","substrate_n":1.5,"layers":[{"n":2,"thickness_nm":60}]},
   filmbeat: {"task":"filmbeat","source":"synthetic","clock":"common","window_s":[0,3e-14],"substrate_n":1.52,"layers":[{"n":{"model":"lorentz","source":"synthetic","valid_nm":[500,700],"terms":[[0.75,300,0.002]]},"thickness_nm":3000},{"n":1.7,"thickness_nm":90}],"lines":[{"wavelength_nm":600,"power_W":0.001,"phase_rad":0},{"wavelength_nm":606,"power_W":0.001,"phase_rad":0}]},
   wavebeat: {"task":"wavebeat","source":"synthetic transparent oscillator","clock":"shared t=0","dx_nm":200,"dy_nm":200,"depth_nm":3000,"window_s":[0,3e-14],"n":{"model":"sellmeier","source":"synthetic","valid_nm":[500,700],"terms":[[0.75,90000]]},"lines":[{"wavelength_nm":600,"ex":[[[2,0]]],"ey":[[[0,0]]]},{"wavelength_nm":606,"ex":[[[2,0]]],"ey":[[[0,0]]]}]},
+  screens: {"task":"screens","wavelength_nm":600,"dx_nm":200,"dy_nm":200,"field":[[[1,0],[1,0],[1,0]]],"steps":[{"mask":[[[1,0],[0,0],[0,0]]],"gap_nm":150,"save":true},{"mask":[[[0,1],[1,0],[1,0]]],"gap_nm":75}]},
   waves: {"task":"waves","wavelength_nm":500,"dx_nm":200,"dy_nm":200,"z_nm":125,"field":[[[1,0]]]},
 };

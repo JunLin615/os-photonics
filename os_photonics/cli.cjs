@@ -194,6 +194,7 @@ const kernels = {
   calibrate: () => require("./calibrate.cjs"),
   filmbeat: () => require("./filmbeat.cjs"),
   wavebeat: () => require("./wavebeat.cjs"),
+  screens: () => require("./screens.cjs"),
   waves: () => require("./waves.cjs"),
   modes: () => require("./modes.cjs"),
   grating: () => require("./grating.cjs"),

@@ -256,6 +256,11 @@ module.exports = {
     "description": "Coherent beat energy / 相干拍频能量",
     "guide": "docs/wavebeat.md"
   },
+  "screens": {
+    "group": "Free-space fields / 自由空间场",
+    "description": "coherent masks and Jones planes / 多面复振幅与偏振屏传播",
+    "guide": "docs/screens.md"
+  },
   "waves": {
     "group": "Free-space fields / 自由空间场",
     "description": "scalar or vector angular spectrum / 标量或矢量角谱",

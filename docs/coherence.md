@@ -1,5 +1,7 @@
 # Partial coherence · 部分相干
 
+For multiple thin screens choose method [screens](screens.md). 多面薄屏可用 screens 方法。
+
 Run `node tests/coherence.cjs` in a checkout. This synthetic two-point
 source has equal intensities, complex degree of coherence −0.5i and
 visibility 0.5. 在仓库根目录运行上述测试。本例为合成双点源，两点强度

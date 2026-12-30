@@ -34,7 +34,8 @@ function summarize({a,b,csd},intensity) {
 
 module.exports = function coherence({method,modes,pairs=[],...geometry}) {
   const focusing=method==='focus';
-  if (!focusing && method!=='waves') throw Error('expected method waves or focus');
+  if (!focusing && method!=='waves' && method!=='screens') throw Error('expected waves, screens or focus');
+  const propagate=method==='screens'?require('./screens.cjs'):waves;
   if (!Array.isArray(modes) || modes.length===0 || !Array.isArray(pairs))
     throw Error('nonempty modes and pair array required');
   if (['field','ex','ey'].some(key=>key in geometry))
@@ -54,7 +55,7 @@ module.exports = function coherence({method,modes,pairs=[],...geometry}) {
     if (intensity && (height!==grid.length || width!==grid[0]?.length))
       throw Error('inconsistent pupil grids');
     const result=focusing ? focus({...geometry,ex,ey}) :
-      waves({...geometry,field,ex,ey});
+      propagate({...geometry,field,ex,ey});
     if (!intensity) {
       height=grid.length;
       width=grid[0].length;
