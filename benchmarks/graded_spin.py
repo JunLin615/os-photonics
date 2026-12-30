@@ -46,6 +46,10 @@ def compare(run, d, cells, diagonal, sites, ref):
     case["sphere"]["site_indices"] = [
         dict(ijk=s["ijk"], n=index(s["center_nm"], d)) for s in sites]
     out, z, x = drive(run, case, diagonal)
+    return observables(out, z, x, d, cells, diagonal, ref)
+
+
+def observables(out, z, x, d, cells, diagonal, ref):
     source = dict(moments=out["moments"], direction=z)
     stress = integrate(**source, **LIGHT, source="synthetic", object_nm=R, surface_nm=2.2*R,
                        counter=[0, 1], nodes=40, polarization=x,
