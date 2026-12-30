@@ -127,3 +127,26 @@ without interference and must include at least the first pass.
 输出两种角度插值网格，另用 --refine 将网格加到 32 段并加密相位
 和 x 积分。每条光线的偏振按当地 s 或 p 定义。透射率均对完整 y
 范围积分，未裁剪到 ±1 µm，仍忽略 x 向衍射及矢量瞳面变换。
+
+### Input pupil transport / 瞳面偏振输运
+
+The Transported pupil calculation keeps the same spectral power
+density and central polarization. For direction n=(u,v,w) and central
+n₀=(u,0,h), use the shortest rotation carrying n₀ into n. Its action
+on a transverse unit vector e is
+
+    e' = e − (e·n)(n₀+n)/(1+n₀·n).
+
+For either central p or s, the fraction going into the opposite local
+component is v²(h+w)² / [(u²+v²)(1+u²+hw)²]. At 45° and v=0.25
+this is 0.05374703. Check transversality and the two cross projections.
+Local s,p are orthogonal on output, and the receiver sums both. Combine
+their power correlations separately at each angular node before the
+lag interpolation. At fixed v, different glass returns in the same
+component still add as amplitudes. Keep the original local basis model
+for comparison.
+
+以中央光线为基准，沿球面最短路径旋转偏振。这样定义的入射瞳面与
+逐角度指定局部 s 或 p 不同，中心偏振与角谱功率均相同。只适用于
+各向同性膜、全 y 收集与无偏振选择的接收端。狭缝会耦合不同横向
+频率，需要保留跨角度的矢量相干项。没有实测瞳面时两种照明均为假设。
