@@ -335,3 +335,45 @@ same(offEmpty.evanescent.S,offEmpty.S)
   } catch(e) { refused=e instanceof RangeError && /Both gratings/.test(e.message) }
   check(refused,'reject displacement across two modulated profiles')
 }
+
+// Normal air-glass reflection of [1,i] reverses helicity in outgoing
+// right-handed axes. A detector using the port p directly would swap
+// pass and reject and overpredict the reflected signal by 100x.
+{
+  const inputs=['p','s'].map(polarization=>({side:'front',m:0,n:0,polarization,power_W:.0005}))
+  const h=Math.SQRT1_2
+  const analyzer={side:'front',m:0,n:0,jones:[[h,0],[0,h]],pass:.8,reject:.008}
+  const pair={inputs,coherence:[0,1]}
+  const select={metric:'pair_power',tolerance:.03,pair,analyzer}
+  const air={...input,incident:[],device:{...device,period_nm:300,substrate_n:1.5,
+    layers:device.layers.map(l=>({...l,indices:[[1]]}))}}
+  const read=(side,mu)=>solve({...air,select:{...select,pair:{inputs,coherence:[0,mu]},
+    analyzer:{...analyzer,side}}}).selection.pair.reference.nominal_W
+  near(read('front',1),.001*.04*.008,1e-13)
+  near(read('rear',1),.001*.96*.8,1e-13)
+  near(read('front',0),.001*.04*(.8+.008)/2,1e-13)
+  // Recover the projected signal independently from the laboratory
+  // Stokes I,V of the reflected beam under circular illumination.
+  const profile={...nearCutoff,gap_nm:50,incident:[],device:{...nearCutoff.device,
+    layers:[device.layers[0],{...device.layers[1],shift_x_nm:60}]}}
+  const y=solve({...profile,select})
+  const s=y.selection
+  const [p,q]=s.output_indices
+  const [a,b]=s.pair.input_indices
+  function detected(M) {
+    const field=i=>[M[i][a][0]-M[i][b][1],M[i][a][1]+M[i][b][0]]
+    const [x,u]=field(p),[z,v]=field(q)
+    const I=x*x+u*u+z*z+v*v,V=2*(x*v-u*z)
+    return .0005*((.8+.008)*I-(.8-.008)*V)/2
+  }
+  near(s.pair.reference.nominal_W,detected(y.reference_S),1e-13)
+  near(s.trials[0].worst_W,Math.abs(detected(y.S)-detected(y.reference_S)),1e-12)
+  check(s.chosen.retained.length===4 && s.trials[0].worst_W>50e-6,
+    'polarized receiver resolves gap interference')
+  for (const bad of [{analyzer:{...analyzer,reject:.9}},
+    {analyzer:{...analyzer,jones:[[1,0],[0,1]]}},{outputs:inputs}]) {
+    let refused=false
+    try { solve({...air,select:{...select,...bad}}) } catch(e) { refused=e instanceof RangeError }
+    check(refused,'invalid analyzer')
+  }
+}
