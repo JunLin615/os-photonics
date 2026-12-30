@@ -71,7 +71,7 @@ module.exports=function escape(list,step,k,m,tm,height,gap,count,illumination,bi
       const {quadrature}=require('./latticepupil.cjs')
       const edge=Math.asin(1/m)
       for(const bin of bins) {
-        const [l,h]=bin.range_deg.map(t=>t*Math.PI/180)
+        const [l,h]=bin.gradient_rad
         const cuts=[l,...[-edge,edge].filter(t=>t>l&&t<h),h]
         function collect(n) {
           let sum=0

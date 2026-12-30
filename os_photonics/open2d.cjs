@@ -521,7 +521,8 @@ function open2d({wavelength_nm,pitch_nm:h,disk,indices,background_n:nb=1,
       const upper=side(1-plate.background.bare_reflected,e.upper_nm,e.interference.upper);
       const lower=side(plate.background.bare_reflected,e.ordinary_nm+e.supercritical_nm,e.interference.lower);
       if(plate.bins) {
-        const bins=plate.bins.map(b=>({range_deg:b.range_deg,...side(b.direct,b.scattered,b.cross),
+        const bins=plate.bins.map(b=>({range_deg:b.range_deg,coordinate:b.coordinate,
+          gradient_range_deg:b.gradient_rad.map(t=>t*180/Math.PI),...side(b.direct,b.scattered,b.cross),
           scattering_change_W:factor*b.change}));
         diagnostics.beam.glass_bins=bins;
         diagnostics.beam.glass_minus_lower_W=bins.reduce((sum,b)=>sum+b.total_W,0)-lower.total_W;

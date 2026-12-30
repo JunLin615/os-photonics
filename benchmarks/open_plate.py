@@ -465,3 +465,30 @@ with session() as run:
             prev = diff
             print("Glass detector W",pol,20/n,x,y)
         assert all(d<p for d,p in zip(diff,[.4e-9,84e-9,3e-9]))
+
+# Forward sum of bond currents, independent of inverse edge mapping.
+from math import atan2, cos, sin, pi, radians, acos
+with session() as run:
+    for mode in ("phase","gradient"):
+        last = -1
+        for h in (20,10,5):
+            pupil = dict(source="synthetic narrow TIR",power_W=.001,
+                         pupil=[dict(range_deg=[59.9,60.1],amplitude=[1,0])],
+                         glass_edges_deg=[-90,-60,60,90],receiver_coordinate="flux")
+            data = dict(task="open2d",pitch_nm=h,indices=[[1]],wavelength_nm=532,
+                        incidence_side="substrate",substrate_n=1.5,polarization="TM",
+                        incidence_coordinate=mode,glass_pupil=pupil,escape_panels=2)
+            beam = run(data)["result"]["beam"]
+            p = beam["glass_bins"][2]["total_W"]
+            accepted = 0
+            kh = 2*pi*1.5*h/532
+            for i in range(4000):
+                xi = kh*sin(radians(59.9+.2*(i+.5)/4000))
+                if mode=="gradient":
+                    xi = 2*asin(xi/2)
+                zeta = acos(2-cos(xi)-kh**2/2)
+                accepted += atan2(sin(xi),sin(zeta)) > pi/3
+            assert abs(p-.001*accepted/4000)<.13e-6
+            assert last<=p<.0005 and abs(beam["glass_minus_lower_W"])<1e-15
+            last = p
+            print("Flux angle W",mode,h,p,accepted)
