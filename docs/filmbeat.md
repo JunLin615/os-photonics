@@ -172,3 +172,30 @@ and uncertainty in geometry. Zero-strength terms are omitted in replay.
 5.963 aJ，差异由振子储能变化补足。整拍周期内两者耗散相同。
 603 nm 处消光系数分别约 0.254 和 0.0234，可用于区分这两个端点。
 补测没有参与拟合，不能据此宣称材料参数唯一或实验分辨率足够。
+
+### Condition on a follow-up index interval / 补测后的分支
+
+Continue the previous strength example with
+
+```python
+read = dict(source="synthetic hard intervals", kind="synthetic", n=[.992,.994])
+for data in [read,dict(read,k=[.20,.27])]:
+    q["strength_path"].update(probe_nm=602.95,reading=data)
+    print(solve(q)["result"]["strength_path"]["conditioned"])
+```
+
+Provide absolute intervals for n and/or k at the probe wavelength.
+The optional reading now conditions the family. Keep a different
+observation for subsequent independent validation. mix is the fraction
+of the second endpoint in the convex combination of strengths.
+With complex permittivity a+i b affine in mix, each threshold v on n
+has the sign of b²+4v²(a−v²). For k use b²−4v²(a+v²).
+Partition at all quadratic roots, testing both points and intervals.
+Limits include numerical slack of order machine precision scaled by
+the polynomial terms. They are outer estimates subject to the preceding
+rank and field checks. No directed rounding guarantee is made.
+
+602.95 nm 合成实部区间 [0.992,0.994] 留下两个不相连的耗散区间，
+约为 [3.739,3.943] 和 [4.924,5.210] aJ。再用消光系数
+[0.20,0.27] 只保留前者。直接线性插值折射率会漏掉第二支。
+验证以 501 个混合点重新计算复介电常数的平方根，检查两支和间隙。

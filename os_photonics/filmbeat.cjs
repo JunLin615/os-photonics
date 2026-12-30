@@ -63,11 +63,15 @@ module.exports=input=>{
   const {strength_path,...base}=input
   const result=filmbeat(base)
   if(strength_path!==undefined){
-    if(!strength_path||Object.keys(strength_path).some(k=>!["layer","probe_nm"].includes(k)))
+    if(!strength_path||Object.keys(strength_path).some(k=>!["layer","probe_nm","reading"].includes(k)))
       throw Error("Use a zero-based layer and probe_nm for the strength path")
     result.strength_path=result.status==="balanced"?require("./oscpath.cjs")(
       strength_path.layer,strength_path.probe_nm,base.layers,base.lines,
       layers=>filmbeat({...base,layers})): {status:"unresolved"}
+  }
+  if(strength_path?.reading!==undefined&&result.strength_path.status==="model_segment"){
+    const path=result.strength_path
+    path.conditioned=require("./oscreading.cjs")(strength_path.reading,path.ends)
   }
   return result
 }
