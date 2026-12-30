@@ -73,3 +73,26 @@ assert out["status"]=="bounded" and out["allocations"]==28
 a,b = out["shared"]["conditional_N"]
 c,d = out["separate_detector"]["conditional_N"]
 assert c<=a<=truth<=b<=d
+
+# Shifted dipole means with a shared center shift and independent deviations.
+from cmath import exp
+for j in range(10):
+    shared = .06*cos(j)
+    scan_data = scan(0)
+    gain = 1+.01*exp(.7j*j)
+    for i,row in enumerate(scan_data["readings"]):
+        for k,key in enumerate(("S1","S2")):
+            t = radians(row["angle_deg"]+shared+.02*sin(i+.4*k))
+            x = cos(t)*sin(radians(5))/radians(5)
+            a,b = .3+.5j,.1-.04j
+            row[key] = disk((a+b*x if k==0 else b+a*x)/gain)
+    out = infer(**scan_data,response=dict(base,energy_upper=1),common_detector=True,
+                pointing_deg=.06,differential_deg=.02,gain_radius=.01)
+    lo,hi = out["conditional_N"]
+    assert lo<=truth<=hi
+for bad in (-.01,18):
+    try:
+        infer(**scan(0),pointing_deg=bad)
+    except ValueError:
+        continue
+    raise AssertionError("invalid angle uncertainty")

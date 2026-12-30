@@ -15,9 +15,10 @@ def sampled(value):
     return sum(map(sampled,value)) if isinstance(value,list) else 0
 
 
-def challenge(phase=False,common=False,export=False):
+def challenge(phase=False,common=False,export=False,pointing=False):
+    common = common or pointing
     phase = phase or common
-    rng = np.random.default_rng(751221 if common else 751213 if phase else 751209)
+    rng = np.random.default_rng(751225 if pointing else 751221 if common else 751213 if phase else 751209)
     ratio = 1+1.6e-5*np.exp(.71j)
     actual = 1j*ratio
     gain = 1+.0008*np.exp(1.1j)
@@ -35,7 +36,8 @@ def challenge(phase=False,common=False,export=False):
                     poisson=True,stable_dark=True)
     angles = nodes(8)
     response,_ = profile(angles)
-    for radius in ((142.077,142.093) if phase else (142.075,142.095)):
+    radii = (142.077,142.093) if phase else (142.075,142.095)
+    for radius in ((142.078,142.092) if pointing else radii):
         for g in (-.001,0,.001):
             task = dict(request(532,radius,g),max_order=8,force_tail=True,
                         counter=dict(amplitude=[float(actual.real),float(actual.imag)]))
@@ -43,12 +45,14 @@ def challenge(phase=False,common=False,export=False):
             if bound["status"]!="bounded":
                 print("unresolved tail",radius,g)
                 continue
-            for setting in ((8,32) if common else (10**10,10**13)):
+            choices = (8,32) if common else (10**10,10**13)
+            for setting in ((.001,.01) if pointing else choices):
                 if common:
                     from slit_polar_bins import synthetic as continuous
-                    n,N = setting,10**13
-                    force,y,m,E = continuous(radius,g,angles,n,16,24,counter=actual)
-                    f0,y0,m0,E0 = continuous(radius,g,angles,n,14,16,counter=actual)
+                    n,N = (32 if pointing else setting),10**13
+                    shift = (.8 if setting==.001 else -.8)*setting if pointing else None
+                    force,y,m,E = continuous(radius,g,angles,n,16,24,counter=actual,shift=shift)
+                    f0,y0,m0,E0 = continuous(radius,g,angles,n,14,16,counter=actual,shift=shift)
                     assert abs(m-m0).max()<=1e-12 and abs(E-E0)<=1e-12
                 else:
                     N = setting
@@ -77,6 +81,8 @@ def challenge(phase=False,common=False,export=False):
                         case["detector"] = dict(source="synthetic detector",edges=np.linspace(-1,1,n+1).tolist(),
                                                 pilots=pilots,power=port(1e14,E,1),ideal_steps=True,
                                                 stationary=True,independent_poisson=True,matched=True,pilot_margin=1e-12)
+                        if pointing:
+                            case.update(pointing_deg=setting,differential_deg=.0001)
                         if export:
                             import json
                             print(json.dumps(dict(case,power=power,phase_monitor=sensor)))
@@ -106,6 +112,15 @@ def challenge(phase=False,common=False,export=False):
                         covered &= detector["energy"][0]<=E<=detector["energy"][1] and all(
                             abs(complex(*w)-v)<=e for w,v,e in zip(r["weights"][0],m,r["bin_errors"]))
                         total = sampled([case,power,sensor])
+                        if pointing:
+                            for label,offset in (("common",setting),("independent",0),("invalid",0)):
+                                error = 0 if label=="invalid" else setting-offset+.0001
+                                replay = counts(**dict(case,pointing_deg=offset,differential_deg=error),
+                                                power=power,phase_monitor=sensor)
+                                lo,hi = replay["shared"]["conditional_N"]
+                                print(radius,g,setting,label,good,covered,lo<=force<=hi,hi< -1e-28 or lo>1e-28,
+                                      hi-lo,lo,hi,force,total)
+                            continue
                         for key in ("shared","separate_detector"):
                             lo,hi = out[key]["conditional_N"]
                             print(radius,g,n,key,good,covered,lo<=force<=hi,hi< -1e-28 or lo>1e-28,
@@ -131,4 +146,4 @@ def challenge(phase=False,common=False,export=False):
 
 
 if __name__=="__main__":
-    challenge("--phase" in sys.argv,"--common" in sys.argv,"--export" in sys.argv)
+    challenge("--phase" in sys.argv,"--common" in sys.argv,"--export" in sys.argv,"--pointing" in sys.argv)

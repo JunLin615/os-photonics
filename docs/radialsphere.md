@@ -2437,3 +2437,32 @@ propagation missed the 32-bin uniform case at 142.077 nm.
 符号的力导数，再计入分段场误差及未解析能量，并保留响应与系数误差的
 乘积。固定分段总曝光标度，八、三十二段的置信区间宽度比最大为 .3772
 及 .1045。合成十二组均覆盖，共用响应判号 12/12，独立放宽为 11/12。
+
+### Polar pointing and registration / 极角指向与配准
+
+```sh
+python -I tests/slit_polar_bins.py
+python benchmarks/slit_polar_power.py --pointing
+```
+
+Use `pointing_deg` for an absolute bound on a single real center
+shift and `differential_deg` for an additional per-reading shift.
+Keep displaced slits inside [0°,180°]. The calibrated common detector
+path accumulates the signed derivative of the nominal convolution
+before applying the shared bound. Charge differential shifts separately.
+Include the sine response uncertainty in the derivative, the full
+second-order angular remainder and the product with coefficient
+uncertainty. Other paths conservatively use the sum of shift bounds.
+
+[Registered synthetic study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226399133)
+added .0001° misregistration to .001° or .01° common uncertainty.
+Both valid analyses covered 12/12. Shared/independent widths were at
+most .8305 and .8499. At the smaller shift both decided 6/6. At .01°
+shared propagation decided 3/6 versus 2/6. Shared failures were
+(142.078 nm, 0), (142.092 nm, −.001) and (142.092 nm, 0).
+Ignoring pointing at .01° covered 0/6 despite deciding all signs.
+
+极角共用偏差和逐读数配准偏差分别给出。共用探测响应时先合并实值指向
+导数，另计正弦响应误差、二阶余项及与系数误差的乘积。两种有效方法均
+覆盖十二例。共用 .001° 时均判号 6/6，.01° 时分别 3/6、2/6。后者忽略
+指向误差虽全部判号，覆盖却为 0/6。
