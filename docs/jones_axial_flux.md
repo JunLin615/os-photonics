@@ -175,3 +175,27 @@ follows for unrestricted angular orders or broken symmetry.
 模不超过 p floor((L+1)/p) 倍侧带功率。三重旋转、15 阶下，原 96
 项满足必要条件，另三档共用增益反号候选各 96 项均违反。代数
 见证未证明该壳存在物理歧义。破坏旋转对称或无限角阶须另判。
+
+### Continuous baseline changes / 连续背景变化
+
+Run `python benchmarks/jones_spin_cone.py <shared.jsonl` for
+[the two-parameter test](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8236259499).
+Scale the first ideal probe signal f₀ by 1+x with x ≥ 0 and subtract
+y f₀ from each channel's background. Keep main gains 1 through 15
+fixed. Then their ideal signals become fᵢ + y f₀/gᵢ. The gain limits
+for probe zero and every anchor are linear inequalities in x,y.
+Add spin balance for the same twelve inputs, allowing the original
+absolute numerical margins. Use rational enclosures of 1/Ω,
+nonnegative power and elimination of one variable to project the
+resulting half-planes onto each axial response.
+
+Gain limits alone exclude zero on 8/16 held axial responses. The
+additional necessary conditions exclude zero on 16/16. The resulting
+upper bounds on x are below 1.548e−6 at 142.08/532 nm and 3.391e−6
+at 161/488 nm. This excludes sign reversals only within this family
+of perturbations. It does not identify the physical device.
+
+令首探针信号乘 1+x，并从每量背景中减去 y 倍原首信号，保持其余
+主探针增益固定。对共同增益界与十二态角矩必要条件作有理数
+消元，轴力留出排零由 8/16 增到 16/16。两几何的 x 上界分别低于
+1.548e−6、3.391e−6。排除反号只限该族，不表明真实器件可辨识。
