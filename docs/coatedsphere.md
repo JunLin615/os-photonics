@@ -905,3 +905,58 @@ No resolved sign errors occurred despite the interval misses.
 相同的归一化正臂计数权重仅平移时，时刻记录误差 ±0.001 s 下高档
 判定 89 和 88/160。信号端点权重改为 0.9 和 0.1 后误用平移假设，
 高档力覆盖仅 49 和 68/160；保留全部支撑则均覆盖。
+
+### Distorted exposures with known centroids / 已知时间质心的畸变曝光
+
+In a timed power calibration with full support_s, optionally supply
+centroid_offset_s and centroid_error_s as three decimal strings or integers
+in seconds, ordered before, signal, after. The offsets shift each nominal
+time to the estimated centroid of its normalized **forward counts**.
+The errors include trigger uncertainty. Each resulting interval must lie
+inside its own full support. These deterministic bounds must hold across
+all lines including repeats. The shapes can differ between lines and
+epochs. Omit same_weights and translated_half_s.
+
+For example, for ±0.1 s gates with ±0.001 s trigger uncertainty and a
+signal placing 90% of forward counts at the first endpoint, use
+
+```json
+{
+  "support_s": [".101", ".101", ".101"],
+  "centroid_offset_s": [0, "-.08", 0],
+  "centroid_error_s": [".002", ".002", ".002"]
+}
+```
+
+Let h be log relative gain with |h″| ≤ C. Each reference log effective
+gain H lies on h inside its own gate. Thus |h′| ≤ L everywhere between
+the outer endpoints, where L is the enclosed absolute difference of
+reference H values divided by the minimum gate separation plus C times
+the full time span. For any normalized exposure on a gate of half width w
+and centroid m, Taylor's theorem bounds |E h − h(m)| by Cw²/2.
+Jensen and Hoeffding give 0 ≤ log E exp(h) − E h ≤ L²w²/2.
+Subtract the resulting reference biases, interpolate h at the possible
+centroids with the curvature remainder, and add the signal bias.
+The same count event controls L and the reference endpoint values.
+
+按正臂预期计数权重给定三窗质心偏移与总误差，均以秒表示。支撑须
+包含触发偏差和全部曝光。各窗波形无需相同。用参考增益范围限制
+对数增益的斜率，再控制加权平均与质心值的偏差。额外质心信息来自
+外部标定，不能由同一组三个总计数直接推得。
+
+Run `python -I benchmarks/line_centroid.py` after installation with
+NumPy and python-flint. In this [synthetic study](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8232829221)
+all centroid bounds covered both ratios and both forces with no sign errors.
+Counts below are decisions per 160 high frames for positive/negative shift.
+Each centroid variant resolved 32/160 low frames per direction.
+
+|Gate and per-arm prior|Support only|2 ms total centroid error|11 ms total centroid error|
+|---|---|---|---|
+|Common, 10 ppm|32 / 32|84 / 83|49 / 47|
+|Distorted, 10 ppm|33 / 32|88 / 89|61 / 58|
+|Distorted, 15 ppm|32 / 32|88 / 89|59 / 58|
+
+The old incorrect translation control still misses 111 and 92 high force
+pairs per 160 on the distorted signals. Pilot timing remains separate.
+畸变留出在质心误差 2 ms 时高档判定 88 和 89/160，力和功率比均
+覆盖。误用同形的旧失败仍在。相位监测仍另计时，未验证实验精度。

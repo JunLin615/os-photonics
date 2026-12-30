@@ -333,6 +333,11 @@ def timed_ratios(*, calibration, alpha, bits=224, efficiency_error, **power):
     keys = {"before", "after", "curvature_s2", "balanced"}
     keys.update({"support_s", "proportional"} if gates else {"fixed_per_epoch"})
     translated = gates and "translated_half_s" in calibration
+    centroids = gates and "centroid_offset_s" in calibration
+    if centroids:
+        if translated:
+            raise ValueError("choose centroid or translated exposure weights")
+        keys.update({"centroid_offset_s", "centroid_error_s"})
     if translated:
         keys.update({"translated_half_s", "same_weights"})
         if calibration.get("same_weights") is not True:
@@ -368,6 +373,20 @@ def timed_ratios(*, calibration, alpha, bits=224, efficiency_error, **power):
             a, b, c = widths
             if not (first+a < -b and b < last-c):
                 raise ValueError("require strictly separated exposure windows")
+            if centroids:
+                # A mean value time exists in each reference support.
+                # Their log secant bounds h' somewhere between them.
+                separation = last-c-first-a
+                span = last+c-first+a
+                offsets = list(map(_real, calibration["centroid_offset_s"]))
+                errors = list(map(_real, calibration["centroid_error_s"]))
+                if (len(offsets) != 3 or len(errors) != 3 or
+                        not all(eps >= 0 and abs(mu)+eps <= w for mu, eps, w
+                                in zip(offsets, errors, widths))):
+                    raise ValueError("require three centroid intervals within supports")
+                first += offsets[0]-offsets[1]
+                last += offsets[2]-offsets[1]
+                a, b, c = errors
             # The interpolation weight on the last reference increases
             # with signal time and decreases with either reference time.
             weights = [(-b-first-a)/(last+c-first-a), (b-first+a)/(last-c-first+a)]
@@ -389,7 +408,18 @@ def timed_ratios(*, calibration, alpha, bits=224, efficiency_error, **power):
                 logs.append(gain.log())
             if gates:
                 lo, hi = [(1-w)*logs[0]+w*logs[1] for w in weights]
-                inferred = (lo.union(hi)+arb(0, margin)).exp()
+                estimate = lo.union(hi)+arb(0, margin)
+                if centroids:
+                    slope = abs(logs[1]-logs[0])/separation + bound*span
+                    # Jensen and Hoeffding around the forward-count
+                    # centroid give a one-sided log averaging correction.
+                    def bias(w):
+                        return arb(0, bound*w*w/2) + arb(0).union((slope*w)**2/2)
+
+                    left, signal_bias, right = map(bias, widths)
+                    ref_bias = [(1-w)*left+w*right for w in weights]
+                    estimate += signal_bias-ref_bias[0].union(ref_bias[1])
+                inferred = estimate.exp()
             else:
                 center = (last*logs[0]-first*logs[1])/(last-first)
                 inferred = (center+arb(0, -first*last*bound/2)).exp()
