@@ -698,3 +698,7 @@ attenuation need their own constraints.
 总参考读数只保留两扇区的平均值。以遮挡后、膜前幸存泵浦为分母时，
 两种遮挡使泄漏分居 4% 两侧。分位置参考只有在照明、增益、零点、
 方位配准和消色差假设成立时才可用于上述判定。
+
+For ring-dependent sectors and a shared continuous rotation, see
+[azimuthal calibration](sector_pupil.md). 多环方位分区可加入共用转角、
+逐区增益、零偏和跨波长遮挡误差，参见[光阑监测](sector_pupil.md)。
