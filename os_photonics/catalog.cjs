@@ -161,6 +161,11 @@ module.exports = {
     "description": "Power limits over continuous incidence angles / 连续角度区间功率限值",
     "guide": "docs/anglebound.md"
   },
+  "spectralbalance": {
+    "group": "Design and data / 设计和数据",
+    "description": "Joint spectral power balance / 不同谱响应下的功率平衡",
+    "guide": "docs/spectralbalance.md"
+  },
   "slitbound": {
     "group": "Design and data / 设计和数据",
     "description": "Calibrated line-shape power bounds / 标定狭缝响应功率界",

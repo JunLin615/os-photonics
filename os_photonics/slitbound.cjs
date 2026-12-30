@@ -324,3 +324,5 @@ function boxes(request,readings,effective,angle_deg,polarization){
   }
   return {source,status:regions.length?"outer_only":"excluded",regions,excluded,cells,wavelength_cells:n}
 }
+
+module.exports.profile=profile

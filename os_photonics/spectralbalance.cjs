@@ -1,0 +1,90 @@
+"use strict"
+const {profile}=require("./slitbound.cjs")
+const label=s=>typeof s==="string"&&s.trim()
+module.exports=function balance({source,kind,specimen,instrument,angle_deg,polarization,
+  collection,target,readings,sweeps=4}){
+  if(![source,specimen,instrument].every(label)||!["synthetic","calculated","measured"].includes(kind)||
+    !Number.isFinite(angle_deg)||Math.abs(angle_deg)>=90||!["s","p","unpolarized"].includes(polarization)||
+    !["complete","partial"].includes(collection)||!Array.isArray(readings)||readings.length<1||
+    readings.length>16||!Number.isInteger(sweeps)||sweeps<1||sweeps>10)
+    throw Error("Describe one fixed spectral collection and one to sixteen readings")
+  const channels=collection==="complete"?["R","T","A"]:["R","T","A","U"]
+  const ids=new Set(),knots=new Set()
+  const forms=[target,...readings].map(({quantity,response,...row},i)=>{
+    if(![...channels,"missing"].includes(quantity)||response?.calibration!==undefined||
+      Object.keys(row).some(k=>!i||!["id","value","abs_error"].includes(k)))
+      throw Error("Specify a supported quantity with fixed calibrated response")
+    if(i){
+      const {id,value,abs_error:e}=row
+      if(!label(id)||ids.has(id)||!Number.isFinite(value)||!Number.isFinite(e)||e<0)
+        throw Error("Supply distinct readings with absolute error limits")
+      ids.add(id)
+    }
+    return {form:profile(response,knots),selected:channels.map(c=>
+      quantity==="missing"?c==="A"||c==="U":c===quantity)}
+  })
+  const axis=[...knots].sort((a,b)=>a-b)
+  if(axis.length*forms.length**2*sweeps>50000)throw Error("Reduce profile complexity")
+  const weights=forms.map(({form})=>form.coefficients(axis))
+  for(const w of weights)if(!(Math.abs(w.reduce((s,[a,b])=>s+(a+b)/2,0)-1)<1e-10))
+    throw Error("Unresolved profile normalization")
+  function certify(sign){
+    function evaluate(v){
+      const coeff=[sign,...v.map(x=>-x)]
+      let total=0,scale=1
+      readings.forEach(({value,abs_error:e},i)=>{
+        total+=value*v[i]+e*Math.abs(v[i])
+        scale+=Math.abs(v[i])*(1+Math.abs(value)+e)
+      })
+      for(let j=0;j<axis.length-1;j++){
+        const lines=channels.map((_,i)=>{
+          let a=0,b=0
+          for(let m=0;m<forms.length;m++)if(forms[m].selected[i]){
+            a+=coeff[m]*weights[m][j][0]
+            b+=coeff[m]*weights[m][j][1]
+          }
+          return [a,b]
+        })
+        // Clip the interval where each affine channel dominates all
+        // others. Count an exactly coincident line only once.
+        for(let i=0;i<lines.length;i++){
+          const [a,b]=lines[i]
+          let lo=0,hi=1
+          for(let m=0;m<lines.length;m++)if(i!==m){
+            const x=a-lines[m][0],y=b-lines[m][1]
+            if(x===0&&y===0){if(m<i)hi=0}
+            else if(x<=0&&y<=0)hi=0
+            else if(x<0)lo=Math.max(lo,x/(x-y))
+            else if(y<0)hi=Math.min(hi,x/(x-y))
+          }
+          if(hi>lo)total+=(hi-lo)*(a+(b-a)*(lo+hi)/2)
+        }
+      }
+      if(!Number.isFinite(total+scale))throw Error("Unresolved power certificate")
+      return total+1e-10*scale
+    }
+    let c=readings.map(()=>0),value=evaluate(c)
+    for(let pass=0;pass<sweeps;pass++){
+      const previous=value
+      // The common direction crosses flat coordinate faces, e.g. -A
+      // with separate R and T observations.
+      for(let i=-1;i<c.length;i++){
+        const trial=x=>c.map((v,j)=>i===-1||i===j?v+x:v)
+        let lo=-16,hi=16
+        for(let k=0;k<66;k++){
+          const a=(2*lo+hi)/3,b=(lo+2*hi)/3
+          if(evaluate(trial(a))<evaluate(trial(b)))hi=b
+          else lo=a
+        }
+        const next=trial((lo+hi)/2),cost=evaluate(next)
+        if(cost<value){value=cost;c=next}
+      }
+      if(previous-value<1e-11)break
+    }
+    return {upper:value,coefficients:c}
+  }
+  const upper=certify(1),negative=certify(-1)
+  const lo=Math.max(0,-negative.upper),hi=Math.min(1,upper.upper)
+  return {source,channels,ids:[...ids],quantity:target.quantity,upper,negative,
+    status:hi<lo?"inconsistent":"outer_only",range:hi<lo?null:[lo,hi]}
+}

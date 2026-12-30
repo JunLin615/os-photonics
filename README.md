@@ -246,6 +246,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [marginbound](docs/marginbound.md) · Continuous fabrication margin / 连续工艺偏差余量
 - [feasible](docs/feasible.md) · Continuous witness and product ranges / 见证片与成品连续可行域
 - [refine](docs/refine.md) · Analytic thickness gradients and process ticks / 解析厚度梯度与工艺量化
+- [spectralbalance](docs/spectralbalance.md) · Power balance with different responses / 异谱响应功率平衡
 - [slitbound](docs/slitbound.md) · Calibrated line-shape power bounds / 标定狭缝响应功率界
 - [bandwindows](docs/bandwindows.md) · Overlapping spectral measurement windows / 重叠光谱测量窗
 - [bandbound](docs/bandbound.md) · Band power and layer absorption bounds / 波段功率与分层吸收范围
