@@ -25,3 +25,18 @@ close(first.absorbed_W,shifted.absorbed_W,1e-17)
 close(first.collected_W,shifted.collected_W,1e-16)
 close(first.absorbed_W,first.cells.reduce((s,c)=>s+c.power_W,0),1e-18)
 close(first.balance_error_W,0,1e-14)
+
+{
+  const device={...input.device,cells:[...input.device.cells,{ijk:[1,0,0],n:1.6},
+    {ijk:[0,2,1],n:[1.7,.08]}]}
+  const r=solve({...input,device,momentum:true,fields:true,focus_nm:[120,-75,25],
+    basis:'x',radial:16,azimuth:24})
+  for(let j=0;j<3;j++){
+    const f=r.angular.reduce((s,a)=>s+a.direction[j]*(input.power_W*a.weight_sr*
+      a.incident.reduce((v,[x,y])=>v+x*x+y*y,0)-a.watts),0)/299792458
+    close(r.momentum.force_N[j],f,1e-26)
+    close(r.momentum.scattering_first_W[j],r.momentum.angular_first_W[j],1e-20)
+  }
+  const isolated=solve({...input,momentum:true})
+  close(Math.hypot(...isolated.momentum.scattering_first_W),0,1e-30)
+}
