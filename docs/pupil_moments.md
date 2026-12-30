@@ -361,6 +361,24 @@ and .23757 mW exceed .1 mW. These results use supplied film responses.
 拟合带内响应时有限谱带仍能判号，但区间宽 .23030、.23757 mW，
 均超过 .1 mW。
 
+### Replaying exact held ratios / 精确复算留出比值
+
+For free powers the meter and guard clear denominators separately
+on each power vertex and on each pair of response curves. Both
+scales cancel before the final rational division. The simplex and
+all count cuts are unchanged. `python -I tests/pupil_clip.py`
+compares independent intersections and direct rational predictions.
+`python benchmarks/pupil_clip.py > fit.jsonl` emits two complete
+synthetic fit reports and sorted vertex lists. CPU times go to
+stderr. To compare installed revisions, use the same benchmark
+directory with each environment and compare the two JSONL files.
+
+自由功率模型逐顶点通分，每对响应曲线也分别通分。整数点积之比中
+两个公共因子相消，最后只需一次有理数除法。单纯形与计数约束不变。
+测试独立枚举交点并直接复核比值。脚本把两组合成拟合报告及排序后的
+顶点写入标准输出，CPU 时间写入标准错误。可在同一脚本目录切换两个
+安装环境，逐字节比较输出。
+
 ### From photon counts to an angular film / 从计数到角度分布膜系
 
 ```sh

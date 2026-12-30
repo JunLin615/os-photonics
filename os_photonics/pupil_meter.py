@@ -5,7 +5,7 @@ import sys
 
 from .analyzer_swap import _Dark
 from .pupil_budget import _span
-from .pupil_meter_lines import Outside
+from .pupil_meter_lines import Outside, _ratios
 from .pupil_moments import _inputs,_moment,_report,_rows,_vertices
 from .pupil_spectrometer import _domain,_masses,_plane
 from .sector_pupil import _interval,_number
@@ -158,7 +158,7 @@ def _compare(*,region=None,collect=None,source,kind,offsets_nm,mixture_axes,knot
     forecasts = []
     for key,(values,_,_),v,w,pad in held:
         if free:
-            readings = (_ratio(pair,p) for p in vertices for pair in values)
+            readings = _ratios(values,vertices)
         else:
             readings = (dot(values,p) for p in vertices)
         shares = [(1+c*r)/2 for r in readings for c in (v,w)]
