@@ -9,9 +9,17 @@ from .radial_enclosure import _real
 from .spectral_centroid import infer
 
 
-def moments(*, source, kind, linear, quadratic, alpha, same_spectrum, calibrated_support, cubic=None):
+sides_order = ("sign", "absolute", "signed_second")
+
+
+def moments(*, source, kind, linear, quadratic, alpha, same_spectrum, calibrated_support,
+            cubic=None, sides=None):
     """Each channel dictionary supplies its own counts and detector parameters."""
     channels = 2 if cubic is None else 3
+    if sides is not None:
+        if cubic is None or set(sides) != set(sides_order):
+            raise ValueError("require a cubic monitor and all three side channels")
+        channels += 3
     if (same_spectrum is not True or calibrated_support is not True
             or type(alpha) not in (float, int) or not channels*1e-12 <= alpha < 1):
         raise ValueError("require a common calibrated spectral support and valid risk")
@@ -35,6 +43,21 @@ def moments(*, source, kind, linear, quadratic, alpha, same_spectrum, calibrated
             return dict(status="incompatible")
         lower = max(0., nextafter((1+b["normalized"][0])/2, -inf))
         extra.update(second=[lower, second], third=c["normalized"])
+    if sides is not None:
+        inputs = {key: fit(data) for key, data in sides.items()}
+        if any(r["status"] != "outer_bound" for r in inputs.values()):
+            return dict(status="incompatible")
+        extra["sides"] = {key: r["normalized"] for key, r in inputs.items()}
+        # Split any mass at t=0 equally. On each side the moments
+        # of |t| satisfy M0 >= M1 >= M2 and M1² <= M0 M2.
+        sign, absolute, signed_second = [arb(a).union(arb(b)) for a, b in
+                                         (extra["sides"][key] for key in sides_order)]
+        for direction in (-1, 1):
+            mass = 1+direction*sign
+            first = absolute+direction*arb(lo).union(arb(hi))
+            square = arb(lower).union(arb(second))+direction*signed_second
+            if square < 0 or square > first or first > mass or first*first > mass*square:
+                return dict(status="incompatible")
     return dict(status="bounded", normalized_mean=[lo, hi], mean_limit=mean, **extra,
                 rms_limit=min(1., nextafter(sqrt(second), inf)))
 
@@ -61,7 +84,7 @@ def transport_cost(*, coefficients_N, normalized_distance):
                for j, c in enumerate(coefficients_N))
 
 
-def blurred_moments(limits, mixing_range, conditional_errors=None):
+def blurred_moments(limits, mixing_range, conditional_errors=None, bias_range=None):
     """Moments of (1-q)t+qU for bounded conditional raw moments of U."""
     if "third" not in limits or len(mixing_range) != 2:
         raise ValueError("require three moment channels and two mixing bounds")
@@ -78,6 +101,18 @@ def blurred_moments(limits, mixing_range, conditional_errors=None):
                 min(1., nextafter(float(ball.upper()), inf))]
 
     first_raw, second_raw, third_raw = a*m, a**2*v+q**2/3, a**3*w+a*q**2*m
+    if bias_range is not None:
+        if "sides" not in limits or len(bias_range) != 2 or conditional_errors is not None:
+            raise ValueError("require side monitors and a single signed bias model")
+        left, right = map(_real, bias_range)
+        if not (3*left >= -1 and 3*right <= 1 and Decimal(bias_range[0]) <= Decimal(bias_range[1])):
+            raise ValueError("require signed bias bounds within [-1/3,1/3]")
+        bias = left.union(right)
+        sign, absolute, signed_second = [arb(lo).union(arb(hi)) for lo, hi in
+                                         (limits["sides"][k] for k in sides_order)]
+        first_raw += q*bias*sign
+        second_raw += 2*a*q*bias*absolute
+        third_raw += bias*(3*a**2*q*signed_second+3*q**3*sign/5)
     if conditional_errors is not None:
         errors = list(map(_real, conditional_errors))
         if len(errors) != 3 or not all(e >= 0 for e in errors):
@@ -97,12 +132,14 @@ def blurred_moments(limits, mixing_range, conditional_errors=None):
 
 
 def replay(*, basis, floor_N, bits=224, extra_phase_rad=None, normalized_distance=None,
-           mixing_range=None, conditional_errors=None, **frame):
+           mixing_range=None, conditional_errors=None, bias_range=None, **frame):
     if len(basis) != 2 or type(bits) is not int or not 96 <= bits <= 512:
         raise ValueError("require two profiles and supported precision")
     if normalized_distance is not None and (extra_phase_rad is not None or mixing_range is not None):
         raise ValueError("use one transport model and target moments for phase uncertainty")
-    if conditional_errors is not None and mixing_range is None:
+    if (bias_range is not None) != (frame.get("sides") is not None):
+        raise ValueError("supply both signed bias bounds and side channels")
+    if (conditional_errors is not None or bias_range is not None) and mixing_range is None:
         raise ValueError("conditional moments require a mixing range")
     limits = moments(**frame)
     out = dict(source=frame["source"], kind=frame["kind"], alpha=frame["alpha"], limits=limits)
@@ -110,7 +147,7 @@ def replay(*, basis, floor_N, bits=224, extra_phase_rad=None, normalized_distanc
         return dict(out, status=limits["status"])
     if mixing_range is not None:
         with ctx.workprec(bits):
-            limits = blurred_moments(limits, mixing_range, conditional_errors)
+            limits = blurred_moments(limits, mixing_range, conditional_errors, bias_range)
         out["target_limits"] = limits
     if not limits["mean_limit"] < limits["rms_limit"] < 1:
         return dict(out, status="unresolved", reason="moment domain")
