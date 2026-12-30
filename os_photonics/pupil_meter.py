@@ -6,7 +6,24 @@ import sys
 from .analyzer_swap import _Dark
 from .pupil_budget import _span
 from .pupil_moments import _inputs,_moment,_report,_rows,_vertices
+from .pupil_spectrometer import _domain,_masses,_plane
 from .sector_pupil import _interval,_number
+
+
+def _free_vertices(n,conditions):
+    # For each signed inequality, componentwise minima over detector
+    # vertices give a necessary cut. At fixed calibration it is exact.
+    faces = _domain(n)
+    for curves,lo,hi in conditions:
+        for sign,limit in ((1,hi),(-1,lo)):
+            vectors = [[sign*(x-limit*y) for x,y in zip(num,den)] for num,den in curves]
+            faces.append(_plane([min(row) for row in zip(*vectors)],F(0)))
+    return _masses(faces,n)
+
+
+def _ratio(pair,weights):
+    num,den = pair
+    return sum(x*w for x,w in zip(num,weights))/sum(y*w for y,w in zip(den,weights))
 
 
 def _compare(*,region=None,source,kind,offsets_nm,mixture_axes,knot_fractions,scale_nm,anchor_nm,
@@ -19,7 +36,17 @@ def _compare(*,region=None,source,kind,offsets_nm,mixture_axes,knot_fractions,sc
     report = dict(source=source,kind=kind,risk=risk,counts={})
     if not all(x is True for x in (stationary,core_only,independent_poisson,stable_dark,simultaneous,unsaturated,balanced_gain)):
         return dict(report,status="unresolved",reason="unconfirmed meter assumptions")
-    fractions,weights = _inputs(offsets_nm,knot_fractions,response_W)
+    free = knot_fractions is None
+    if free:
+        weights = list(map(_number,response_W))
+        if len(weights)!=2*len(offsets_nm):
+            raise ValueError("provide two signed responses per knot")
+        def vertices_for(rows):
+            return _free_vertices(len(weights),rows)
+    else:
+        fractions,weights = _inputs(offsets_nm,knot_fractions,response_W)
+        def vertices_for(rows):
+            return _vertices(fractions,rows)
     anchor,scale = _number(anchor_nm),_number(scale_nm)
     z = list(map(_number,offsets_nm))
     if (anchor+min(z)<=0 or max(map(abs,z))>scale or scale<=0 or
@@ -35,6 +62,16 @@ def _compare(*,region=None,source,kind,offsets_nm,mixture_axes,knot_fractions,sc
             return next(_rows(offsets_nm,mixture_axes,source=source,scale_nm=scale_nm,
                               limits=[dict(item,order=order)]))[0]
         base = vector(k)
+        if free:
+            extra = vector(k+1)
+            quad = vector(k+2) if region else [0]*len(base)
+            curves = []
+            for d,c in region or [(scale/anchor if compensation_nm is None else F(0),F(0))]:
+                num = [x+d*y+c*z for x,y,z in zip(base,extra,quad)]
+                den = [1+d*_moment(nodes,i,1)+c*_moment(nodes,i,2)
+                       for i in range(len(nodes)) for _ in range(2)]
+                curves.append((num,den))
+            return curves,F(0)
         if region is not None:
             mean,second = [sum(m*_moment(nodes,i,order) for i,m in enumerate(fractions)) for order in (1,2)]
             extra,quad = vector(k+1),vector(k+2)
@@ -80,18 +117,26 @@ def _compare(*,region=None,source,kind,offsets_nm,mixture_axes,knot_fractions,sc
             held.append((key,cut,v,w,pad))
         rows.append((key,values,net,v,w))
 
-    vertices = _vertices(fractions,fitted)
+    vertices = vertices_for(fitted)
     if not vertices:
         return dict(report,status="fit_mismatch")
-    prediction = _report(source,vertices,fitted,weights,_number(fixed_W))
+    prediction = _report(source,vertices,[] if free else fitted,weights,_number(fixed_W))
+    if free:
+        report["knot_bounds"] = [_span([p[i]+p[i+1] for p in vertices]) for i in range(0,len(weights),2)]
+        for key in ("minimum","maximum"):
+            del prediction[key]["moments"]
     def dot(values,point):
         return sum(x*y for x,y in zip(values,point))
     forecasts = []
     for key,(values,_,_),v,w,pad in held:
-        shares = [(1+c*dot(values,point))/2 for c in (v,w) for point in vertices]
+        if free:
+            readings = (_ratio(pair,p) for p in vertices for pair in values)
+        else:
+            readings = (dot(values,p) for p in vertices)
+        shares = [(1+c*r)/2 for r in readings for c in (v,w)]
         forecasts.append(dict(id=key,share=_span([max(F(0),min(shares)-pad*w/2),
                                                   min(F(1),max(shares)+pad*w/2)])))
-    joint = _vertices(fractions,fitted+[item[1] for item in held])
+    joint = vertices_for(fitted+[item[1] for item in held])
     report.update(fit=prediction,holdout=forecasts)
     if region is not None and len(region)>1:
         return dict(report,status="unresolved" if joint else "holdout_mismatch")
@@ -100,7 +145,7 @@ def _compare(*,region=None,source,kind,offsets_nm,mixture_axes,knot_fractions,sc
     point = joint[0]
     replay = {}
     for key,values,net,v,w in rows:
-        q = dot(values,point)
+        q = _ratio(values[0],point) if free else dot(values,point)
         if q:
             low,high = sorted((2*p-1)/q for p in _Dark.probability(net))
             v,w = max(v,low),min(w,high)
@@ -110,7 +155,10 @@ def _compare(*,region=None,source,kind,offsets_nm,mixture_axes,knot_fractions,sc
         low,high = max(a for a,b in limits),min(b for a,b in limits)
         if low>high or v>w:
             raise ArithmeticError("invalid count witness")
-        replay[key] = dict(visibility=str(contrast),share=str(p),brightness=str((low+high)/2))
+        brightness = round((low+high)/2,12)
+        if not low<=brightness<=high:
+            brightness = min((low,high),key=lambda x:x.denominator.bit_length())
+        replay[key] = dict(visibility=str(contrast),share=str(p),brightness=str(brightness))
     return dict(report,status="not_excluded",joint_weights=list(map(str,point)),replay=replay)
 
 

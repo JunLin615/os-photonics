@@ -80,13 +80,30 @@ def _panels(cuts,both,n):
             return [(a,b)]
         z = [a+(b-a)*k/n for k in range(n+1)]
         return list(zip(z,z[1:]))
-    for l,h in edges(1):
-        for u,v in edges(2):
+    slopes,curvatures = edges(1),edges(2)
+    for l,h in slopes:
+        for u,v in curvatures:
             extra = [(l,F(-1),F(0),F(0)),(-h,F(1),F(0),F(0)),
                      (u,F(0),F(-1),F(0)),(-v,F(0),F(1),F(0))]
             region = sorted({(b/a,c/a) for a,b,c in _vertices(cuts+extra)})
             if region:
-                yield region,_vertices(both+extra)
+                joint = both+extra
+                joint_vertices = _vertices(joint)
+                trial = _trial(joint_vertices,joint) if joint_vertices else None
+                yield region,trial
+
+
+def _trial(points,planes):
+    # Averaging unrelated vertex denominators can create thousands of
+    # digits after the subsequent power solve. Use a short interior
+    # decimal when exact substitution satisfies every inequality.
+    center = [sum(col)/len(points) for col in zip(*points)]
+    for places in (12,24,48):
+        point = [round(x,places) for x in center]
+        if all(sum(x*y for x,y in zip(point,row[:3]))<=row[3] for row in planes):
+            return point
+    # Lower-dimensional faces may contain no finite decimal point.
+    return min(points,key=lambda p:sum(x.denominator.bit_length() for x in p))
 
 
 def solve(*,calibration,meter,panels=1):
@@ -118,7 +135,7 @@ def solve(*,calibration,meter,panels=1):
             continue
         possible = True
         if witness is None:
-            amplitude,b,c = [sum(col)/len(trial) for col in zip(*trial)]
+            amplitude,b,c = trial
             d,c = b/amplitude,c/amplitude
             fixed = _compare(**meter,region=[(d,c)])
             if fixed["status"]=="not_excluded":
@@ -129,6 +146,9 @@ def solve(*,calibration,meter,panels=1):
     residual = [min(r["fit"]["residual_W"][0] for r in fits),max(r["fit"]["residual_W"][1] for r in fits)]
     holds = [dict(id=rows[0]["id"],share=[min(r["share"][0] for r in rows),max(r["share"][1] for r in rows)])
              for rows in zip(*(result["holdout"] for result in fits))]
+    if "knot_bounds" in fits[0]:
+        report["knot_bounds"] = [[min(p[0] for p in group),max(p[1] for p in group)]
+                                 for group in zip(*(r["knot_bounds"] for r in fits))]
     status = "above" if residual[0]>0 else "below" if residual[1]<0 else "unresolved"
     if not witness:
         status = "unresolved" if possible else "holdout_mismatch"

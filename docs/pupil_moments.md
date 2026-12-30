@@ -196,7 +196,8 @@ I normalization. The denominator is positive and affine in the projected
 parameters. The normalized coefficient vector is therefore a convex
 combination of normalized vertex vectors. Bound changes from the
 projected vertex mean by a power-weighted sum of maximum coefficient
-changes. Trial witnesses use the centroid of joint polytope vertices.
+changes. Round the joint vertex mean for trial witnesses only after
+checking all constraints exactly. Fall back to a joint vertex if needed.
 The response family and unchanged reference transfer are assumptions.
 
 Run `python benchmarks/pupil_curve.py` for the [synthetic comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226344621).
@@ -214,8 +215,52 @@ direct brightness constraints on 121×81 samples.
 多面体，输出顶点转换为 A、d、c 的有理数。按每个非常量参数分段，
 在网格内重新裁剪多面体。k 阶读出使用 k 至 k+2 阶矩，分母对响应参数
 仿射且为正，故归一系数向量落在归一顶点的凸包中。由此给外界，联合
-顶点均值作见证试点。
+顶点均值取短小数并精确复核所有约束，必要时改用联合顶点。
 
 合成对照仅用两端标准线时曲率无法缩窄，完整通过 0/2。增加中心标准
 线后单段和 3×3 各通过 2/2。强制线性在两端标定时未过留出，加入中心
 后拟合即失败。121×81 点直接亮度消元与标定投影一致。
+
+### Infer knot powers / 推断结点功率
+
+For pupil_meter.compare or pupil_standard.solve, set knot_fractions
+to null to let both polarization fractions at every knot vary subject
+to nonnegativity and total weight one. knot_bounds reports the
+marginal intervals of the **sums** of the two fractions at each knot.
+These endpoints need not occur together. Add calibrated component I
+frames to measure intensity moments, each with its own blocked pair.
+The paired settings for I are intensity filters with conditional
+transmission (1 ± v xᵏ)/2. Q readings alone need not localize power.
+
+With free total powers the photon normalization is unknown. Keep a
+numerator and positive denominator vector for each calibration vertex.
+Cross-multiply each count inequality before clipping the power simplex.
+At fixed response these are linear conditions. Across a cell, use the
+smallest signed coefficient per component for a necessary condition.
+For held frames use extreme ratios over power and calibration vertices.
+This is conservative because the joint maximizers may be different.
+Still require a single shared calibration and power witness.
+
+将 knot_fractions 设为 null，两种偏振在各结点的份额均未知，仅要求
+非负且总和为一。knot_bounds 返回各结点两偏振份额之和的边际区间，
+不同结点端点不一定能同时实现。用 component 为 I 的滤光设置测量强度
+矩，每帧配独立暗场。仅 Q 读数可能无法确定光谱总功率分布。
+
+归一分母随未知功率改变。每个标定顶点保留分子和正分母系数，交叉
+相乘后裁剪功率单纯形。已知响应时条件为线性，不确定标定时逐分量
+取有符号系数最小值作必要条件。留出预测遍历标定和功率顶点上比值
+的极值。此为保守外包，须另有单组公共标定和功率见证。
+
+Run `python benchmarks/pupil_free.py` for [the synthetic comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226412880).
+The Q-only cases both cross zero, even at exact calibration. With
+three added intensity settings the exact-response intervals are
+[.058,.119] and [−1.803,−1.739] mW. Both pass. With the three
+calibrated standards and 3×3 cells, the two widths grow to .15709
+and .15621 mW. Both signs resolve but neither passes .1 mW.
+At one cell the positive case still crosses zero. At exact detector
+response the signed and individual knot extrema agree with a separate
+floating linear program within 1e−9.
+
+合成试验中仅 Q 两例均跨零。加三种强度设置后，已知响应时两例通过，
+各结点极值及有符号功率与独立浮点线性规划差小于 1e−9。采用三条拟合
+标定线时单格正例仍跨零，3×3 两例能判号，宽度均超过 .1 mW。
