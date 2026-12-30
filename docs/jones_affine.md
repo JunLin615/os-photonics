@@ -124,3 +124,27 @@ The largest search used 54 weight intervals.
 
 标称权重误排全部 16 组原例，允许 ±1/64 后均有见证，并排除全部
 交换。仅转矩权重偏差方向相反时，9 组排除，另 7 组仍有共同解。
+
+### Timing pilot / 同步导频
+
+A timing channel that independently bounds the first plateau fraction
+can supply `weight_pilot=[reading, absolute_error]` alongside
+`plateau_weight` and `weight_radius`. For example, a reading of 0.757
+with error 0.001 intersects 0.75 ± 1/64 in [0.756, 0.758] up to input
+rounding. The intersection uses exact ratios of the supplied binary
+numbers. A disjoint interval returns incompatible with reason
+weight_pilot before searching phase. A timing pilot cannot establish
+that all optical channels actually use the same gates.
+
+Run the [synthetic comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234094524)
+after generating a.jsonl above.
+
+```sh
+python -I benchmarks/jones_weight.py <a.jsonl >weights.jsonl
+python -I benchmarks/jones_pilot.py <weights.jsonl >pilot.jsonl
+```
+
+可用 weight_pilot 输入独立计时得到的首平台占比及绝对误差。
+先对计时区间与原共同占比区间取交集，再检验各通道是否有共同解。
+合成导频的中心采用非转矩通道的真实占比，未加入随机噪声。
+计时通道本身无法证明各光学通道同步。

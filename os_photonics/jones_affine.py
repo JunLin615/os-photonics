@@ -87,7 +87,7 @@ def _groups(channel, gate=None):
 
 
 def solve(*, source, channels, depth, max_boxes=4096, plateau_weight=None,
-          weight_radius=0, weight_depth=16, max_weight_boxes=128):
+          weight_radius=0, weight_depth=16, max_weight_boxes=128, weight_pilot=None):
     """One independent unknown harmonic triple per channel with known phase averages."""
     if (not isinstance(source, str) or not source.strip() or not channels
             or type(depth) is not int or depth < 0 or type(max_boxes) is not int or max_boxes < 1
@@ -95,7 +95,7 @@ def solve(*, source, channels, depth, max_boxes=4096, plateau_weight=None,
         raise ValueError("expected source, distinct channels and valid search limits")
     radius = _number(weight_radius)
     if plateau_weight is None:
-        if radius:
+        if radius or weight_pilot is not None:
             raise ValueError("specify a plateau weight with its radius")
         return _fit(source, channels, depth, max_boxes)
     center = _number(plateau_weight)
@@ -103,6 +103,21 @@ def solve(*, source, channels, depth, max_boxes=4096, plateau_weight=None,
             or type(weight_depth) is not int or weight_depth < 0
             or type(max_weight_boxes) is not int or max_weight_boxes < 1):
         raise ValueError("invalid plateau weight interval or search limits")
+    if weight_pilot is not None:
+        if not isinstance(weight_pilot, (tuple, list)) or len(weight_pilot) != 2:
+            raise ValueError("expected [fraction, absolute error]")
+        value, error = map(_number, weight_pilot)
+        if error < 0:
+            raise ValueError("negative pilot error")
+        lo = max(center-radius, value-error)
+        hi = min(center+radius, value+error)
+        if lo > hi:
+            # Validate channel inputs even if the time evidence conflicts.
+            for channel in channels:
+                list(_rows(channel, (center, radius)))
+            return dict(source=source, status="incompatible", reason="weight_pilot",
+                        weight_boxes=0, pending_weight=0)
+        center, radius = (lo+hi)/2, (hi-lo)/2
     stack = [(center, radius, 0)]
     pending = count = 0
     while stack and count < max_weight_boxes:
