@@ -102,7 +102,7 @@ def timed(*, squared_norm, readings, errors, times_s, power_ratio, anchors, curv
         raise ValueError("expected a boolean shared switch")
     if shared:
         return _shared(result, power=Fraction(squared_norm), times=times, errors=errors,
-                       ratio=ratio, duration=duration, low=low, high=high,
+                       ratio=ratio, knots=[0, duration], widths=[low, high],
                        corrected=corrected, curvature=curvature)
     return result
 
@@ -136,23 +136,26 @@ def _peano(times, weights):
     return total
 
 
-def _shared(result, *, power, times, errors, ratio, duration, low, high,
+def _shared(result, *, power, times, errors, ratio, knots, widths,
             corrected, curvature):
     """Propagate each matrix entry directly from the original timed readings."""
     matrix = result["matrix"]
-    knots = [Fraction(0), *times, duration]
-    limits = [low, *map(Fraction, errors), high]
+    spans = [_span(knots, t) for t in times]
+    limits = [*map(Fraction, errors), *widths]
 
     def bound(row, value):
         # All rows use the first full-power reading to estimate the
-        # common intercept and the same two readings for slope.
+        # common pilot level. Nearby observations share local anchors.
         gains = [Fraction(row.get(i, 0))/power for i in range(16)]
         exact = sum(w*v for w, v in zip(gains, corrected))
         gains[0] += sum(gains)*ratio/(1-ratio)
-        last = -sum(w*t for w, t in zip(gains, times))/duration
-        weights = [-sum(gains)-last, *gains, last]
+        anchor = [Fraction(0)]*len(knots)
+        for g, (j, p) in zip(gains, spans):
+            anchor[j] -= g*(1-p)
+            anchor[j+1] -= g*p
+        weights = gains+anchor
         noise = sum(abs(w)*e for w, e in zip(weights, limits))
-        return noise+curvature*_peano(knots, weights)+abs(Fraction(value)-exact)
+        return noise+curvature*_peano(times+knots, weights)+abs(Fraction(value)-exact)
 
     sums = [bound({i: 1}, matrix[i, i].real) for i in range(4)]
     for k, (i, j) in enumerate(combinations(range(4), 2)):
@@ -167,3 +170,33 @@ def _shared(result, *, power, times, errors, ratio, duration, low, high,
     if not isfinite(limit):
         raise ArithmeticError("nonfinite shared error budget")
     return dict(result, separate_error=result["operator_error"], operator_error=limit)
+
+def _span(knots, t):
+    from bisect import bisect_right
+    if not knots[0] <= t <= knots[-1]:
+        raise ValueError("probe time outside anchor coverage")
+    j = min(len(knots)-2, bisect_right(knots, t)-1)
+    return j, (t-knots[j])/(knots[j+1]-knots[j])
+
+
+def segmented(*, squared_norm, readings, errors, times_s, power_ratio, anchors, curvature):
+    """Interpolate repeated lower-power probes on consecutive time intervals."""
+    if len(times_s) != 16 or len(readings) != 16 or len(errors) != 16 or len(anchors) < 2:
+        raise ValueError("expected 16 timed readings and at least two anchors")
+    knots, values, widths = [list(map(Fraction, col)) for col in zip(*anchors)]
+    times = list(map(Fraction, times_s))
+    ratio, bound = Fraction(power_ratio), Fraction(curvature)
+    if (any(b <= a for a, b in zip(knots, knots[1:])) or not 0 <= ratio < 1
+            or min(bound, *widths, *errors) < 0 or any(len(a) != 3 for a in anchors)):
+        raise ValueError("invalid anchor order, ratio or error")
+    delta, limits = [], []
+    for t, y, e in zip(times, readings, errors):
+        j, p = _span(knots, t)
+        delta.append(Fraction(y)-(1-p)*values[j]-p*values[j+1])
+        limits.append(Fraction(e)+(1-p)*widths[j]+p*widths[j+1]
+                      +bound*(t-knots[j])*(knots[j+1]-t)/2)
+    corrected = [d+delta[0]*ratio/(1-ratio) for d in delta]
+    uncertainty = [u+limits[0]*ratio/(1-ratio) for u in limits]
+    result = recover(squared_norm=squared_norm, readings=corrected, errors=uncertainty)
+    return _shared(result, power=Fraction(squared_norm), times=times, errors=errors,
+                   ratio=ratio, knots=knots, widths=widths, corrected=corrected, curvature=bound)

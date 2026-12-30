@@ -56,3 +56,12 @@ assert _peano([0, 1, 2, 3], [1, -3, 3, -1]) == Fraction(3, 2)
 assert timed(**settings, anchors=anchors, shared=True)["operator_error"] == 0
 out = timed(**curved, anchors=quadratic, curvature=2, shared=True)
 assert np.linalg.norm(out["matrix"]-np.eye(4), ord=2) <= out["operator_error"] < out["separate_error"]
+
+from os_photonics.jones_probe import segmented
+
+for points in (quadratic, [quadratic[0], [8, 129, 0], quadratic[1]]):
+    local = segmented(**curved, anchors=points, curvature=2)
+    assert np.linalg.norm(local["matrix"]-np.eye(4), ord=2) <= local["operator_error"]
+    if len(points) == 2:
+        assert local["operator_error"] == out["operator_error"]
+        np.testing.assert_array_equal(local["matrix"], out["matrix"])
