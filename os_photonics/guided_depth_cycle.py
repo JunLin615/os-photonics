@@ -110,7 +110,7 @@ def depth_cycle(*, pump, thermal, incident_W, peak_W, bath_K, frequency_Hz,
         if not np.isfinite(fields).all():
             return dict(status="unresolved_numerical")
         if interval[0] < lo or interval[1] > hi:
-            return dict(info, status="unresolved_range")
+            return dict(info, status="unresolved_range", rejected_rise_fourier_K=updated)
         rise = updated
         if residual <= tolerance_K:
             break

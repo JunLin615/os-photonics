@@ -4205,3 +4205,38 @@ entry points, the artificial control and temperature rejection.
 改变扰动方程。结果分别回传来源与输入、单周期范数及误差、实根
 判别证据。实增长率区间为空时仍可能在阈值处判定增长。收缩限于
 功率峰到下一峰的给定离散模型，不包含舍入、基态误差和实测校准。
+
+### Inspecting rejected temperature updates / 检查拒绝的温度更新
+
+[Protocol](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8232179781).
+Run `python -I examples/guided_temperature_range.py` and
+`python -I tests/guided_temperature_range.py` with NumPy and SciPy.
+An update that fails the original material screen in `depth_cycle`
+now also returns `rejected_rise_fourier_K`. This array is diagnostic
+only. The optical iteration stops at exactly the same point.
+
+Pass either this array or the converged `rise_fourier_K`, bath
+temperature and subdivision count to `guided_temperature_range.extrema`.
+It uses phase in [0,2π] and depth angle in [0,π], with fractional
+depth (1−cos(angle))/2. For each angular variable the error of
+linear interpolation is at most the squared step times the second
+derivative bound divided by eight. Add the two errors since linear
+interpolation is nonexpansive. Bound curvature by summing absolute
+coefficients times squared order in that variable. Sample extrema
+and this error give two intervals for the retained polynomial.
+No rounding, truncation or orbit error is enclosed.
+
+Across 38 polynomials, the 1 mK width test passes 24 at 64 divisions
+and all 38 at 256. All 76 bounds cover independent staggered
+513-division barycentric samples. Of eight rejected updates,
+six have an actual sampled range violation. The other two are the
+fourth update at 600 mW, ratio 1.75 and 60% modulation. The original
+upper estimate is 320.188 K, yet the retained maximum on both
+grids lies between 319.97531 and 319.97552 K. This explains the
+first rejection only. It does not resolve that operating point.
+
+以时间相位和深度角的二阶导数约束双线性插值误差。1 mK 极值宽度
+粗档过 24/38、细档过 38/38，交错网格抽查均覆盖。八次拒绝中
+六次有越温采样点。600 mW、频率比 1.75、60% 调制的两档第四次
+更新原上界 320.188 K，同一多项式最大值实在 319.97531 至
+319.97552 K 内。仅解释首次拒绝，未继续光学迭代，原结果仍未决。
