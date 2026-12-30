@@ -187,3 +187,27 @@ none. The device matrix is assumed frequency independent here.
 排除时才排除。此处未测输入只改变相位，器件矩阵固定。只取绝对值
 最小的延迟会误排 3/5 正向合成记录。增加留出频率后该误排消失。
 未计真实频率计误差或输入振幅变化。
+
+### From film transmission to timing / 从复透射到时延
+
+```sh
+python -I -m os_photonics --python-example delay_alias | python -I -m os_photonics.delay_alias
+python -I benchmarks/delay_glass.py
+```
+
+The installed example keeps the 1.7 ps branch after the extra frequency.
+The second command uses Node and a checkout for a
+[synthetic plate](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8238176488).
+Use s incidence at normal angle, 500 µm of index 1.5 between identical
+media, and transmission referenced at its two faces. Let d=nL/c and
+R be the single-interface power reflection. Differentiating the Airy
+phase gives d(1−R²)/(1+R²−2R cos(4πfd)). At 193 THz center, use
+offsets 0, ±0.5 and ±1 times each width and optionally +0.37 times
+that width. Allow 1e−5 turn per phase. With matched media the projection
+includes d at widths 1, 10 and 100 GHz. In air only the 1 GHz case
+includes the derivative. At 10 and 100 GHz there is no compatible
+affine law, even before adding the held frequency.
+
+安装例加独立频点后保留 1.7 ps 分支。另以 500 µm 玻璃膜系生成
+复透射，相同折射率外介质下三档均包含几何延迟，空气中仅最窄一档
+包含中心解析导数。后两档排除给定误差下的仿射模型，未排除器件。
