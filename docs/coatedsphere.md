@@ -1655,3 +1655,27 @@ separate diagnostics.
 第一例两谱零到三阶矩仍完全相同，第一材料力已严格反号。原三通道
 及相同响应条件下，单靠提高计数无法区分。复算请保留 JSON 中的
 大整数权重。固定展宽核下的合成反例不代表真实仪器误差。
+
+### Wavelength-dependent bias / 随波长变化的偏差
+
+Run `python -I benchmarks/line_chromatic.py` for the
+[registered comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234306367)
+on line_equal. Keep q=.25. For each atom the conditional density
+is affine in b(t), so evaluate only b=−.051 and −.049. Interpolate
+for the midpoint and the two laws −.05±.001t. For free variation
+take the interval hull at each wavelength. To bound second minus
+first with the **same** bias law, subtract the two atom weights
+before accumulating intervals. The independent version subtracts
+the final force intervals.
+
+For the first profile both forces keep opposite signs over the full
+box. Their centers are about ±3.485×10⁻²⁶ N with radii below
+3.14×10⁻²⁶ N. The difference has radius below 1.5×10⁻²⁷ N under
+the common law, versus about 6.26×10⁻²⁶ N independently. Both forces
+on the second profile stay negative. This covers the specified
+kernel variation only, with the monitor response unchanged.
+
+固定前一例两谱和展宽比例，逐波长允许 b(t) 在 −.051 至 −.049
+之间任意变化。第一材料仍严格反号，第二材料两谱均为负。
+共用偏差函数时先对相同波长的权重作差，可保留两谱间的相关性。
+这里未改变监测器分光函数。
