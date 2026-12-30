@@ -3897,3 +3897,25 @@ else:
 print("Three-line substrate",response,bare_power(600))
 
 subprocess.run([sys.executable,"-I",str(script.with_name("spot_counts.py"))],check=True)
+
+# Joint residual budget. Six zeros attain equal lengths r/2. A unit
+# diagonal observation reaches s=1,y=1-r by transferring r/2.
+for case,expected in [([0]*6,1.01),([0,0,1,1,0,0],.38),([0,0,1,-1,0,0],.38)]:
+    answer = conversion(case,source="synthetic joint budget",radius=.1)
+    assert abs(answer["cross_block_norm"][1]**2-expected)<1e-12
+# Independent scan of corrected co length, taking the largest allowed
+# cross length and projecting x to the feasible interval.
+for c0,d0,r in [(.61,.13,.12),(.4,.16,.17),(.72,.37,.13),(.03,.46,.3)]:
+    answer = conversion([0,0,c0+d0,c0-d0,0,0],source="synthetic",radius=r)
+    best = 0.
+    for tick in range(10001):
+        c1 = tick/10000
+        slack = r*r/2-(c1-c0)**2
+        if slack<0:
+            continue
+        d1 = min(1-c1,d0+slack**.5)
+        if d1<d0-slack**.5:
+            continue
+        x1 = min(1-c1,max(.5,d1))
+        best = max(best,2*(x1*(1-x1)+c1*d1)**.5)
+    assert -1e-12<=answer["cross_block_norm"][1]-best<.001

@@ -61,6 +61,38 @@ def entry_thresholds(elements):
     return dict(mixture=bracket(False),diagonal_mixture=bracket(True))
 
 
+def _block_limit(co,cross,r):
+    """Maximize the completion norm using one shared six-entry budget."""
+    total,delta = co+cross,abs(co-cross)
+    if r>=hypot(total-1,delta):
+        return sqrt(2.)
+    excess = max(0.,total-1)
+    lo = max(0.,delta-sqrt(max(0.,(r-excess)*(r+excess))))
+    hi = min(delta,1.)
+
+    def at(y):
+        gap = delta-y
+        width = sqrt(max(0.,(r-gap)*(r+gap)))
+        s = min(1.,total+width)
+        # At s=1 take the right derivative of the plateau.
+        if s==1:
+            return s,False
+        # Multiply half the derivative by width, avoiding singular
+        # slopes at the edge of the disk.
+        h = max(0.,s+y-1)
+        return s,(s-h)*gap>(y+h)*width
+
+    for _ in range(64):
+        y = (lo+hi)/2
+        if at(y)[1]:
+            lo = y
+        else:
+            hi = y
+    # Monotone in s and antitone in y. Use opposite bracket ends.
+    s = at(hi)[0]
+    return sqrt(max(0.,1+s*s-lo*lo-max(0.,s+lo-1)**2))
+
+
 def conversion(elements, *, source, radius=None):
     """Bound crossed power / total return under an absolute six-vector L2 budget."""
     if not isinstance(source,str) or not source.strip():
@@ -97,8 +129,7 @@ def conversion(elements, *, source, radius=None):
         # diag(1,-1) on both sides, cancelling the missing blocks.
         x = min(high,max(low,.5))
         product = x*(1-x)
-        pad = radius/sqrt(2)
-        limit = 2*sqrt(product+min(product,(co+pad)*(cross+pad)))
+        limit = _block_limit(co,cross,radius) if radius else 2*sqrt(product+co*cross)
         return dict(result,status="compatible",cross_power_fraction=[low,high],
                     cross_block_norm=[0.,limit],
                     cross_block_bound="exact_range" if not radius else "outer_range")
