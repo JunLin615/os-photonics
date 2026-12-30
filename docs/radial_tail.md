@@ -459,3 +459,13 @@ there and at 2e−4 and 1e−3. The earlier four weights are unchanged.
 事后用线性规划选择新权重与乘子，圆盘用 64 个方向近似。该近似只生成
 候选，必须再用完整区间传播核验。冻结权重在振幅相对容差 5e−5 时
 两组相位预算下均判负，设计点 1e−4 与更宽容差仍未决。未替换原记录。
+
+The ball proofs above use a uniform slit. Conditional force and
+weight design reject nonzero slit_slope or slope_error and unknown
+study or reading fields. A shared_slope flag has no effect at zero
+slope and zero slope uncertainty. Recheck the physical receiver
+model before applying a sign result.
+
+上述球算术证明限于均匀狭缝。非零斜率或其不确定度不能沿用原证明，
+条件力与权重设计入口均拒绝此类输入。斜率和误差均为零时，共享标记
+不影响结论。

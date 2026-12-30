@@ -6,11 +6,13 @@ import sys
 
 from flint import acb, arb, ctx
 from os_photonics.conditional_force import upper
+from os_photonics.conditional_force import require_uniform_slit
 from os_photonics.radial_enclosure import enclose, slit
 
 
 def proposal(q, a, radius, n, offset, gains):
     s = q["study"]
+    require_uniform_slit(s)
     if not (abs(Decimal(radius)-s["radius_nm"]) <= s["radius_error_nm"]
             and sum((Decimal(v)-t)**2 for v, t in zip(n, s["n"])) <= s["index_radius"]**2
             and abs(Decimal(offset)) <= s["offset_limit_deg"]

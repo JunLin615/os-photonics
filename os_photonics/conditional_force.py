@@ -159,6 +159,12 @@ def _budget(q, lam):
                 force_tail=tail, receiver=lam*residual)
 
 
+def require_uniform_slit(study):
+    """Fail closed on any slope or slope uncertainty in this proof path."""
+    if any(value(study.get(key, 0)) != 0 for key in ("slit_slope", "slope_error")):
+        raise ValueError("only uniform slit weights with zero slope uncertainty are enclosed")
+
+
 def upper(*, study, counter, irradiance_W_m2, multiplier_N, bits=192, common_phase_deg=0,
           common_amplitude_error=0):
     """Conditional force upper bound for paired ±i measurements at 90°.
@@ -172,6 +178,14 @@ def upper(*, study, counter, irradiance_W_m2, multiplier_N, bits=192, common_pha
         raise ValueError("expected 96–512 bits and a series cap of at least three")
     with ctx.workprec(bits):
         s = study
+        require_uniform_slit(s)
+        supported = {"wavelength_nm", "radius_nm", "n", "max_order", "radius_error_nm",
+                     "index_radius", "source", "slit_half_deg", "offset_limit_deg",
+                     "gain_error", "margin", "error", "readings", "observation_error",
+                     "differential_gain", "differential_offset_deg", "gain_links",
+                     "offset_links", "correlated", "slit_slope", "slope_error", "shared_slope"}
+        if set(s)-supported:
+            raise ValueError("unknown study fields in uniform-slit enclosure")
         rows = s["readings"]
         groups = {r["group"] for r in rows}
         links = s["offset_links"]
@@ -182,7 +196,8 @@ def upper(*, study, counter, irradiance_W_m2, multiplier_N, bits=192, common_pha
                 and s.get("gain_links") is None):
             raise ValueError("use a shared pointing and free gain groups")
         for row in rows:
-            if (value(row["angle_deg"]) != 90 or row["channel"] not in ("S1", "S2")
+            if (set(row) != {"group", "angle_deg", "channel", "counter", "observed", "weight"}
+                    or value(row["angle_deg"]) != 90 or row["channel"] not in ("S1", "S2")
                     or pair(row["counter"]) not in (acb(0, 1), acb(0, -1))):
                 raise ValueError("expected 90-degree S1/S2 readings for ±i")
         widths = ("error", "margin", "gain_error", "observation_error", "index_radius",

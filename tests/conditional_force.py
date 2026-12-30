@@ -77,3 +77,14 @@ with ctx.workprec(192):
     width = arb(".0001")
     assert response[1].real.overlaps(width*(response[0].real-2*single[0].real))
     assert response[2].real.overlaps(-width**2*single[0].real)
+
+# An omitted or zero slope leaves the original domain. New model fields
+# cannot silently enter the uniform-slit proof.
+for change in ({"slit_slope": ".01"}, {"slope_error": ".01"}, {"new_shape": 1}):
+    try:
+        upper(**dict(q, study=dict(q["study"], **change)))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("unsupported slit model accepted")
+assert upper(**dict(q, study=dict(q["study"], slit_slope=0, slope_error=0)))["upper_N"].is_finite()
