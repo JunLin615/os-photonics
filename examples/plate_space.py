@@ -6,10 +6,10 @@ from robust_dichroic import receiver_case
 from os_photonics.common_plate import gaussian_strip, response, scan
 
 
-def prepare(panels, order):
+def prepare(panels, order, assignment=(1,.5,0)):
     spec = receiver_case(510, panels)
     d = np.array([r["thickness_nm"] for r in spec["layers"]])
-    for ray, eta, left in zip(spec["samples"], (.8,.4,.2), (1,.5,0)):
+    for ray, eta, left in zip(spec["samples"], (.8,.4,.2), assignment):
         w = ray["wavelength_nm"]
         n = [np.interp(w,*np.array(layer["n"]["samples"]).T[:2]) for layer in spec["layers"]]
         yield gaussian_strip(wavelength_nm=w, angle_deg=ray["angle_deg"],
