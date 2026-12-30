@@ -2249,3 +2249,39 @@ latter directly to the coupled result gives 8,8,8 for increments and
 解析支承的全频界。前述两激励三网格，热阻过 5、6、6 项，回传后
 运动增量过 4、6、8 项，总场过 2、6、8 项。只替换运动时总场均过
 八项。此处支承面仅保留一个均温端口。
+
+### Thermal port consistency / 跨频热端口一致性
+
+Use `guided_spectrum.thermal_spectrum` with NumPy and SciPy for
+collocated heating and temperature averaging with the same shape.
+For symmetric passive diffusion the modal weights are nonnegative
+squared overlaps divided by stiffness. Thus Z/Zdc is a probability
+mixture of 1/(1+iωτ) with positive relaxation times τ. This does
+not hold in general for distinct source and sensor shapes or for OPD.
+
+Set x = ω₀τ/(1+ω₀τ), r = ω/ω₀ where ω₀ comes from `scale_Hz`.
+The complex response becomes (1−x)/(1−x+irx). Its second derivative
+has modulus 2r hypot(1,r)/|1−x+irx|³. The maximum on each segment
+times squared width over eight bounds interpolation error. Weight
+each node by the larger adjacent margin. Use the same simplex weights
+across all frequencies. LP dual residuals minimized over the simplex
+give outer rectangles and, when strictly separated, `incompatible`.
+`outer` alone leaves existence open. `witnessed` also returns a finite
+positive spectrum replaying each observation within its component
+allowance. Target rectangles are marginal bounds, not a joint box of
+simultaneously attainable responses. Rounding errors are excluded.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227490409).
+Run `python -I tests/guided_spectrum.py` and `python examples/guided_spectrum.py`
+with the same read-only Physics environment. Calibrate four harmonics
+of 0.5 F0 to 0.05 K/W per component. For the analytic slab and three
+meshes at 64 and 256 segments all eight fits have witnesses and all
+24 held-out responses lie inside rectangles narrower than 5% of the
+reference modulus in each component. Swapping observed orders one
+and three preserves component signs but all eight tests separate.
+
+同形加热与测温时，被动对称热扩散可表为非负松弛谱。将正时间常数映射
+到单位区间，用二阶导数控制分段线性误差。各频共用同一组权重，给出
+外包、分离或有限正谱见证。各目标频率的边界不一定能同时达到。解析片
+及三网格两档分段均有可行谱，24 个留出响应全部覆盖且各分量宽度低于
+参考模的 5%。调换第一、三阶后八项均不相容。异形传感或光程不适用。
