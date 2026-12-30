@@ -452,3 +452,29 @@ for 66 designs at .2 and 153 at .5 in the original order.
 每阶段内部允许重复间共用误差，两个阶段互相独立。按曝光次数最少、
 再按距离最大选取，换序前冻结。共同占比 .2 时需 26 次曝光，
 忽略相关性会把 66 项误判为可分。占比 .5 时，所试设计无一达标。
+
+## Can more repetitions help? / 重复采集的极限
+
+drift_direction.equal_budget takes the one-repeat compare report,
+a common shared fraction and the same radius and tolerance. At equal
+repeat count N the distances scale by 1/√(ρ+(1−ρ)/N). The formula
+gives a sufficient integer count. Report a minimum only when the
+preceding count has an overlap witness or one repeat suffices.
+If the upper bound is below the threshold even with covariance
+ρ C, arbitrary repeats of either block cannot separate the design.
+Any finite allocation adds a positive semidefinite covariance to
+that floor. This argument requires the same fixed noise radius.
+
+Run `python examples/probe_order.py`. All 1080 synthetic combinations
+of ordered triples or five training wavelengths and six held orders
+still overlap at the .5 floor. The largest single-repeat upper
+distance is 1.34556, below √2. The earlier 18-exposure independent
+plan transfers to all six held sequences. The 26-exposure plan at
+.2 only transfers to four. Both sequences with 900 nm in the middle
+fail. A successful check of one alternate order did not establish
+transfer to arbitrary acquisition schedules.
+
+共同占比 .5 时，所有 1080 种次序在无限次重复极限仍有重叠，
+单靠增加次数无法解决。占比 .2 的 26 次曝光方案只通过四种
+验证顺序，900 nm 放在中间的两种都失败。这些结论依赖固定的
+噪声半径和跨次相关模型。

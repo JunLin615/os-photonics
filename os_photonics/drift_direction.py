@@ -69,3 +69,35 @@ def repeated(*, covariance, training, repeats, shared):
             raise ValueError("invalid repeats or shared fraction")
         result[region, region] *= rho+(1-rho)/n
     return result
+
+
+def equal_budget(*, report, shared, radius, tolerance):
+    """Equal repeats with the same exchangeable fraction in both stages.
+
+    report must be from compare at one repeat. The ceiling applies
+    even if repeat counts in the two blocks are different.
+    """
+    from math import floor, sqrt
+
+    if not 0 <= shared <= 1 or not 0 < radius < np.inf or not 0 <= tolerance < 2*radius:
+        raise ValueError("invalid shared fraction, radius or margin")
+    lo = min(report["training_distance"], report["drift_lower"])
+    hi = min(report["training_distance"], report["drift_upper"])
+    if not 0 <= lo <= hi+tolerance < np.inf:
+        raise ValueError("inconsistent separation bounds")
+    result = dict(status="unresolved", repeats=None)
+    if hi < (2*radius-tolerance)*sqrt(shared):
+        return dict(result, status="overlap_at_limit")
+    threshold = (lo/(2*radius+tolerance))**2
+    if threshold <= shared:
+        return result
+    n = max(1, floor((1-shared)/(threshold-shared))+1)
+    if n > 2**52:
+        return result
+    actual = lo/sqrt(shared+(1-shared)/n)
+    previous = hi/sqrt(shared+(1-shared)/(n-1)) if n > 1 else None
+    minimal = previous is None or previous < 2*radius-tolerance
+    if actual <= 2*radius+tolerance:
+        return result
+    return dict(status="minimum" if minimal else "sufficient", repeats=n,
+                distance_lower=actual, previous_upper=previous)
