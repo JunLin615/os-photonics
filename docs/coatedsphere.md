@@ -2844,3 +2844,25 @@ The same counts are reused. Only label sensitivity is tested.
 正权上下界。三档复用同一组计数，每档 1600 项均保留真序，
 力区间均重叠。唯一匹配为 663、519、0。只检验已知门力时的
 标签敏感性，不能保证未知剂量下的相位反演。
+
+### Conditional gate pairs / 条件成对判别
+
+For small schedules call `line_label_set.pair_orders(means, totals,
+risk, relative_ppm=error)`. It enumerates all orders up to a configurable
+factorial budget. For each physical pair condition on the other gates
+and its unordered counts. Use the smallest calibrated high/low mean
+ratio and reject an inversion only when its relative probability
+implies error below risk divided by the number of pairs. Overlapping
+mean ranges impose no restriction. Return complete permutations in
+physical order without combining risks with the subset method.
+
+Run `python -I benchmarks/line_mean_range.py --pairs <four.jsonl`.
+[Separate comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8236165726)
+retained all true orders and overlapped the known forces. At 0,2,10 ppm
+uncertainty, 685,642,609 of 1600 assignments were unique and 1455,1434,
+1405 force pairs were strict. Three- and four-gate rational checks in
+`tests/line_pair_orders.py` bound the excluded mass independently.
+
+对每对物理门，在其他门固定且本对计数无序的条件下检验倒序，
+各对均分风险，标定均值区间重叠时不排除。三档均保留 1600 真序，
+严格判定 1455、1434、1405。该方法单独评估，未与子集法择优拼接。

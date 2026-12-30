@@ -111,3 +111,34 @@ def edge_range(matrix, weights, possible, *, max_states=65536):
         raise ValueError("no perfect matching")
     a, b = states[(1 << n)-1]
     return arb(str(a/sum(w))).union(arb(str(b/sum(w))))
+
+
+def pair_orders(means, totals, risk, *, relative_ppm=0, max_orders=40320):
+    """Retain permutations using only conditional two-gate inversion risks."""
+    from itertools import permutations
+    from math import factorial
+
+    n = len(means)
+    mu = list(map(F, means))
+    error = F(relative_ppm)/10**6
+    if (n < 2 or type(max_orders) is not int or factorial(n) > max_orders
+            or len(totals) != n or min(mu) <= 0 or not 0 < F(risk) < 1 or not 0 <= error < 1
+            or any(type(x) is not int or x < 0 for x in totals)):
+        raise ValueError("require valid Poisson model and adequate permutation budget")
+    per_pair = F(risk)*2/(n*(n-1))
+    threshold = arb(str((1-per_pair)/per_pair)).log()
+    constraints = []
+    for i, a in enumerate(mu):
+        for j, b in enumerate(mu):
+            ratio = a*(1-error)/(b*(1+error))
+            if ratio <= 1:
+                continue
+            log_ratio = arb(str(ratio)).log()
+            # If a received the lower count, compare to the permutation
+            # swapping just these two gates. All other factors cancel.
+            forbidden = {(x, y) for x in range(n) for y in range(n)
+                         if totals[y] > totals[x] and (totals[y]-totals[x])*log_ratio > threshold}
+            if forbidden:
+                constraints.append((i, j, forbidden))
+    return [p for p in permutations(range(n)) if all((p[i], p[j]) not in banned
+                                                     for i, j, banned in constraints)]
