@@ -1,6 +1,6 @@
 """Synthetic continuous source recovery from full-face cell thermometry."""
 import numpy as np
-from os_photonics.guided_continuous import continuous_depth
+from os_photonics.guided_continuous import continuous_depth, depth_witnesses
 from os_photonics.guided_cap import cap_response
 from guided_feedback import case
 
@@ -38,6 +38,8 @@ def study():
                             observed_K=y, error_K=np.full(y.shape, eps), density_cap=1.25, segments=n, tangents=8)
                 r = continuous_depth(**args)
                 print(label, eps, n, r)
+                inner = depth_witnesses(**{k:v for k,v in args.items() if k != "tangents"}, reserve=.001)
+                print("inner", inner["status"])
                 flags = []
                 for name, value, gate in (("outer_half", outer, .1), ("depth", depth, .05)):
                     if r["status"] != "outer":
@@ -46,6 +48,13 @@ def study():
                     lo, hi = r[name]["interval"]
                     assert lo-1e-8 <= value <= hi+1e-8
                     flags.append(hi-lo <= gate)
+                    if name in inner:
+                        a, b = inner[name]["interval"]
+                        assert lo-1e-8 <= a <= b <= hi+1e-8
+                        print(name, "witness width", b-a, "exceeds", b-a > gate, "gap", a-lo, hi-b)
+                        for row in inner[name]["witnesses"]:
+                            values = np.array([read(f, np.array(row["fractions"])) for f in hz])
+                            assert np.maximum(abs((values-y).real), abs((values-y).imag)).max() <= eps
                 if label == "uniform":
                     assert continuous_depth(**dict(args, observed_K=y+1.))["status"] == "incompatible"
                 yield flags

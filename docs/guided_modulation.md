@@ -2083,3 +2083,25 @@ known moments. The older finite-patch endpoint failures remain open.
 用切线给出外包。外包不表明可行。10 µK 分量容差下，8、16、32 段
 外半份额宽度通过 0、2、4 项，平均深度各过四项。1 mK 下两项均无通过。
 与原有限光斑深度反演的端点失败分列。
+
+### Inner depth witnesses / 可行深度见证
+
+`guided_continuous.depth_witnesses` restricts the density to equal
+piecewise constant cells. It builds columns by interchanging source
+and observation via thermal reciprocity, reserves part of the error
+budget for replay and recomputes each candidate in the forward direction.
+Check the returned fractions and maximum component error. An inner pair
+establishes an attainable separation, while a missing pair is unresolved.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227247756).
+Use the same continuous test and example above. A 0.1% reserve yields
+all 96 endpoints. At 1 mK, all twelve profile and grid combinations
+admit pairs differing by more than 0.1 in outer-half share and other
+pairs differing by more than 0.05 in mean depth. Minimum witnessed
+widths are 0.1628 and 0.0736 respectively, rounded down. Averaging
+or sampling the same two frequencies more finely in depth in the
+inverse solver alone cannot distinguish these pairs.
+
+在等宽分段常值子族上互换源与读出构建列，预算预留 0.1%，正向逐点复算
+全部 96 个端点。1 mK 下十二组的外半份额与平均深度分别有可行反例，
+间隔至少为 0.1628 和 0.0736。未找到见证仅记未决，不据此判空集。
