@@ -1734,3 +1734,44 @@ result by at most 8.33e−35 N, 1.58e−40 N m and 4.04e−24 W.
 参考轴力可定号的 96 个区间中，直接与匹配分别错判 17、16 个；
 匹配反号全在 j=3。参考转矩能定号的 36 项同号，直接转矩精度仍
 全败。j=1 匹配沿网格轴联合通过 18 项，转动后零项。
+
+### Odd shell harmonics / 奇次谐波对照
+
+Run `python -I tests/jones_parity.py` and `python benchmarks/jones_parity.py`
+after installation. The benchmark imports an adjacent script.
+[Registered cases](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8232992426)
+retain both orientations, six phase windows, cells 6 and held cells 7.
+
+For j=1,3 a half turn about the beam flips the index contrast and
+both incident fields. A common field sign has no effect on quadratic
+observables. Average matched transfers for opposite contrasts (even).
+For j=3 only, rotating both input polarizations by angle β produces
+constant and second harmonics in β for each axial observable. The
+material has 120° symmetry, eliminating both second harmonics. Average
+the original and 90° rotated illumination (rotated), or also reverse
+the contrast (both). Always average at fixed phase before computing
+extrema. This is an observable diagnostic on multiple voxel solves.
+It neither constrains arbitrary shapes nor corrects the internal field.
+
+奇数 j 的壳层转半圈等于扰动变号，两束电场同时变号不改变二次量。
+仅 j=3 组另有三重对称，轴向二次量随照明旋转只可能含常数与二次
+谐波，后者被三重对称排除。可将两束偏振同转 90° 后与原照明结果
+平均。先在相同相位下平均匹配观测量，再求上下界。
+
+| j | Method / 方法 | Fz | Tz | Net | Other | Joint | Wrong Fz signs among resolved references |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 1 | matched | 12 | 12 | 22 | 22 | 12 | 0/24 |
+| 1 | even | 24 | 24 | 24 | 24 | 24 | 0/24 |
+| 3 | matched | 0 | 12 | 14 | 17 | 0 | 11/16 |
+| 3 | even | 0 | 24 | 24 | 24 | 0 | 5/16 |
+| 3 | rotated | 12 | 14 | 24 | 24 | 12 | 4/16 |
+| 3 | both | 12 | 24 | 24 | 24 | 12 | 0/16 |
+
+Each accuracy column counts passes out of 24. For j=3 the combined
+average agrees on all 16 resolved force signs, but misses all 12 oblique
+force endpoint tests. The seven-cell grid is held for this comparison
+only. It was already used in the earlier direct and matched study.
+Each profile has just eight resolved reference torque signs.
+各项精度分母均为 24。j=3 两种平均合用后，可辨的 16 项轴力方向
+均正确，斜向的 12 项轴力端点仍全败。7 格曾用于原匹配诊断，
+只是本次平均法对照的留出。每种材料参考转矩只有 8 项可定号。

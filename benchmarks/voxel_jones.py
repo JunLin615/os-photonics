@@ -38,7 +38,7 @@ def continuum(j, angle):
     return np.array(values), max(gap)
 
 
-def voxel(run, n, axis, transverse, j, angle):
+def voxel(run, n, axis, transverse, j, angle, *, quarter_turn=False):
     z = np.asarray(axis)/np.linalg.norm(axis)
     x = np.asarray(transverse)/np.linalg.norm(transverse)
     y = np.cross(z, x)
@@ -65,6 +65,8 @@ def voxel(run, n, axis, transverse, j, angle):
         np.testing.assert_array_equal(points, [s["center_nm"] for s in data])
         return np.asarray([s["moment_nm3"] for s in data])@[1, 1j]
 
+    if quarter_turn:
+        x, y = y, -x
     plus, minus = field(z, x), field(-z, y)
 
     def read(phi, count, check=False):
@@ -85,6 +87,33 @@ def voxel(run, n, axis, transverse, j, angle):
     return np.array([[read(phi, count) for phi in PHASE] for count in (12, 20)]), stress
 
 
+def score(previous, n, axis, x, j, angle, center, width, name, data, target, gap, base_gap, stress):
+    low, ref, coarse, pred = [phase_bounds(row, center, width)
+                              for row in (*target, *data)]
+    shift = np.maximum(abs(low-ref), abs(coarse-pred)).max(axis=0)
+    resolved = (shift <= SHIFT) & (max(gap, base_gap) <= SHIFT[2])
+    if stress is not None:
+        resolved[:3] &= stress <= SHIFT[:3]
+    error = pred-ref
+    passed = resolved & np.all((abs(error) <= CAP) &
+                               (abs(error) <= .05*abs(ref)), axis=0)
+    key = j, center, width, name
+    change = (abs(pred-previous[key]).max(axis=0).tolist()
+              if key in previous else None)
+    previous[key] = pred
+
+    def direction(v):
+        return np.where(v[0] > SHIFT, 1, np.where(v[1] < -SHIFT, -1, 0))
+
+    return dict(n=n, axis=axis, transverse=x, j=j, angle_deg=angle, method=name,
+               center_rad=center, half_width_rad=width, stress_error=stress,
+               keys=["Fz_N", "Tz_Nm", "net_W", "other_W"], grid_change=change,
+               ref=ref.tolist(), pred=pred.tolist(), residual=error.tolist(),
+               shift=shift.tolist(), ref_sign=direction(ref).tolist(),
+               pred_sign=np.where(resolved, direction(pred), 0).tolist(),
+               resolved=resolved.tolist(), passed=passed.tolist())
+
+
 def trial(run, refs, axis, x):
     previous = {}
     for n in (6, 7, 8):
@@ -94,30 +123,8 @@ def trial(run, refs, axis, x):
             target, gap = refs[j]
             for center, width in product((np.pi/2, 0, np.pi), (.04, .4)):
                 for name, data in (("direct", direct), ("matched", direct-base+refs[0][0])):
-                    low, ref, coarse, pred = [phase_bounds(row, center, width)
-                                              for row in (*target, *data)]
-                    shift = np.maximum(abs(low-ref), abs(coarse-pred)).max(axis=0)
-                    resolved = (shift <= SHIFT) & (max(gap, refs[0][1]) <= SHIFT[2])
-                    if stress is not None:
-                        resolved[:3] &= stress <= SHIFT[:3]
-                    error = pred-ref
-                    passed = resolved & np.all((abs(error) <= CAP) &
-                                               (abs(error) <= .05*abs(ref)), axis=0)
-                    key = j, center, width, name
-                    change = (abs(pred-previous[key]).max(axis=0).tolist()
-                              if key in previous else None)
-                    previous[key] = pred
-
-                    def direction(v):
-                        return np.where(v[0] > SHIFT, 1, np.where(v[1] < -SHIFT, -1, 0))
-
-                    yield dict(n=n, axis=axis, transverse=x, j=j, angle_deg=angle, method=name,
-                               center_rad=center, half_width_rad=width, stress_error=stress,
-                               keys=["Fz_N", "Tz_Nm", "net_W", "other_W"], grid_change=change,
-                               ref=ref.tolist(), pred=pred.tolist(), residual=error.tolist(),
-                               shift=shift.tolist(), ref_sign=direction(ref).tolist(),
-                               pred_sign=np.where(resolved, direction(pred), 0).tolist(),
-                               resolved=resolved.tolist(), passed=passed.tolist())
+                    yield score(previous, n, axis, x, j, angle, center, width, name,
+                                data, target, gap, refs[0][1], stress)
 
 
 if __name__ == "__main__":
