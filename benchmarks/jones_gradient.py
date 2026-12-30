@@ -7,7 +7,7 @@ from jones_odd_voxel import reference, N, index, session, voxel, AXES, score
 from voxel_jones import SHIFT, CAP
 
 
-def train(worker, r, w, gradient):
+def train(worker, r, w, gradient, *, axes=AXES):
     def material(p):
         return N+(index(p)-N)*(1+gradient*p[..., 2])
 
@@ -16,7 +16,7 @@ def train(worker, r, w, gradient):
 
     target, gap = reference(dict(radius_nm=r, wavelength_nm=w, core=N, irradiance_W_m2=1000),
                             material)
-    for axis, x in AXES:
+    for axis, x in axes:
         previous = {}
         for n in (6, 7, 8):
             raw, _ = voxel(worker, n, axis, x, 3, -21, radius=r, wavelength=w, material=sites)
