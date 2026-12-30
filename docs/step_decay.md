@@ -249,3 +249,30 @@ roundoff proof.
 给出所有后续时刻同读数的充分条件。三对寿命在 1 nK 下均可同读，
 50 ns 对本界未决。四对均不满足本方法的 1 pK 充分条件，排除依据
 仍是上节九门下界。无复位，未引入额外观测噪声分布。
+
+### Finite horizon and remaining tail / 有限时域与以后时刻
+
+Use `os_photonics.memory_uniform.interpolate` with the same arguments
+as bound, plus horizon_s, panels and padding_K. For retained input
+modes let M be the larger of absolute initial rise and the sum of
+absolute amplitudes, and B the sum of absolute amplitude times rate.
+A detector state y stays within ±M. From τy′=x−y, its second
+derivative is bounded by B/τ+2M/τ². Add both bounds and multiply by
+step²/8 for linear interpolation. After time T, retain at most
+M exp(−T/(2τ)) from the first half of the history plus the absolute
+input envelope at T/2. Add the common omitted term from bound,
+including any modes below the numerical trim threshold. Return
+half-width contributions in K. Use the smaller of the two complete
+bounds, with a separate rounding allowance for each.
+
+Run `python benchmarks/memory_grid.py` for the
+[5 µs comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8238309514).
+The previously unresolved 50 and 55.5 ns pair needs at most 0.812 nK
+at 2048 panels and 0.677 nK at 8192. This gives matching continuous
+readings for all four pairs at 1 nK with the same calibration choices.
+The 1 pK exclusion on nine gates still holds. Numerical evaluation
+uses a 1e−18 K allowance and is not a formal floating point enclosure.
+
+5 µs 前用二阶导数界控制线性插值，以后把卷积从中点分开控制。
+50 和 55.5 ns 一对原先充分条件未决，现在 8192 片半宽上界小于
+0.677 nK。四对在 1 nK 下都允许连续同读数。1 pK 仍由九门排除。
