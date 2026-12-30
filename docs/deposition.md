@@ -1109,3 +1109,22 @@ The synthetic example starts all three wavelengths at the +300 µm rim
 and allows ±28 µm. It compares common motion to actual opposite-endpoint
 combinations permitted only by independent registration. Both use the
 same finite grid, upstream watts and primary efficiencies.
+
+Run this fixture from an installed checkout without a network service.
+
+```sh
+python -m os_photonics.strip_diffraction < examples/d510_registration.json > report.json
+python -c 'import json; r=json.load(open("report.json")); print(r["primary_share"],r["common_y_shift"]["primary_share"])'
+```
+
+从空气侧入射，x 为入射面内的横坐标，y 为垂直于入射面的横坐标。
+所有长度输入均为 nm，功率为孔径前的 W，量子效率为每个透射光子产生的
+初级电子期望数。各行互不相干，同一行内部保留往返干涉。平板两个面
+使用相同矩形开口，玻璃内传播使用二维角谱，膜系界面固定在载波角度。
+未入孔、单元投影损失、往返途中遮挡和薄膜吸收分别核算。二维吸收网格
+按 x 最快排列。跨仓热算例假定吸收全部转热并沿厚度均匀分配。
+
+上面的命令依次输出允许各行独立错位和要求所有行沿 y 同向等量平移时
+的初级电子占比范围。只有独立配准证据支持后一个条件时才可采用它。
+重叠界和插值界适用于固定的被动线性接收系统及单元投影采样，未覆盖
+光斑倾斜、焦距变化、数值舍入、连续空间离散和真实界面角度响应误差。
