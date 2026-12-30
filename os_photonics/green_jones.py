@@ -141,3 +141,59 @@ def radial_pair_weights(*, expansion, weights):
             raise ArithmeticError("nonfinite scaled series")
         result[key] = dict(channel, terms_nm=terms)
     return result
+
+
+def nested_basis(*, harmonics, **settings):
+    """Second-degree bases for successive nested sets of signed windings."""
+    if (not isinstance(harmonics, dict) or not harmonics
+            or any(type(j) is not int for j in harmonics)):
+        raise ValueError("expected integer windings")
+    active = sorted(harmonics)
+    layers = []
+    while active:
+        subset = {j: harmonics[j] for j in active}
+        layers.append(basis(harmonics=subset, degrees=2, **settings))
+        active = active[1:-1]
+    return layers
+
+
+def _outer_pairs(active):
+    # At fixed sum, the smallest and largest can both occur only
+    # as partners. Every pair removed at this step has a distinct sum.
+    return [(active[0], j) for j in active]+[(j, active[-1]) for j in active[1:]]
+
+
+def nested_weights(*, expansion, weights):
+    """Combine an unmodified nested_basis output with finite signed weights.
+
+    Check passivity of the new profile and series truncation separately.
+    """
+    if (not isinstance(weights, dict) or not weights
+            or any(type(k) is not int or not np.isfinite(complex(v)) for k, v in weights.items())):
+        raise ValueError("expected finite weights for integer windings")
+    active = tuple(sorted(weights))
+    if len(expansion) != (len(active)+1)//2:
+        raise ValueError("incomplete nested expansion")
+    gain = {k: complex(v) for k, v in weights.items()}
+    result = {}
+    for key, channel in expansion[0].items():
+        order = channel["order"]
+        m = np.concatenate([np.arange(-l, l+1) for l in range(1, order+1)])-key[0]
+        terms = np.zeros_like(channel["terms_nm"])
+        terms[0] = channel["terms_nm"][0]
+        for j in active:
+            terms[1, :, m == j] = gain[j]*channel["terms_nm"][1, :, m == j]
+        for i, layer in enumerate(expansion):
+            subset = active[i:len(active)-i]
+            if layer[key]["windings"] != subset:
+                raise ValueError("mismatched nested windings")
+            delta = layer[key]["terms_nm"][2]
+            if i+1 < len(expansion):
+                delta = delta-expansion[i+1][key]["terms_nm"][2]
+            for j, k in _outer_pairs(subset):
+                pick = m == j+k
+                terms[2][:, pick] += gain[j]*gain[k]*delta[:, pick]
+        if not np.isfinite(terms).all():
+            raise ArithmeticError("nonfinite scaled series")
+        result[key] = dict(channel, terms_nm=terms)
+    return result

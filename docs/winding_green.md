@@ -1461,3 +1461,35 @@ remainder. The optical data are shared.
 两组新协议均未用来调整光源。9 点的一项异步读数在两阶均超差。
 镜像积分粗档 10/12，细档 12/12，仅检验同步首区。尾界只约束谱截断，
 未包括光学离散、镜像截断、舍入及真实仪器误差。
+
+## Reweighting several harmonics / 多谐波重加权
+
+Use `saved = green_jones.nested_basis(harmonics=profiles, **settings)`
+for a nonempty dictionary of integer windings to meridian index
+functions. Use the settings of green_jones.basis without degrees.
+Then `channels = green_jones.nested_weights(expansion=saved, weights=gains)`
+scales every signed profile by its own complex gain. Pass this result to
+green_jones.illuminate with degree 0, 1 or 2. Every nested profile must
+meet the Green solver's checks. Recheck the final material for passivity
+and the expansion for truncation sensitivity.
+
+At degree two a pair j,k contributes to m=s+j+k for incident spin s.
+Remove the smallest and largest remaining winding together. Every
+removed pair involving the smallest has sum at most the sum of the
+extremes. Every removed pair involving the largest has sum at least
+that value. Equality selects the same pair. Thus the difference of
+successive nested fields separates all removed unordered pairs by m,
+including both interaction orders. For n profiles this takes ceil(n/2)
+sets of standing waves. The argument is restricted to quadratic fields
+in contrast. Powers formed from those fields can contain higher orders.
+
+Run `python -I tests/jones_nested.py` and
+`python benchmarks/jones_nested.py` for the
+[registered comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234542759).
+It compares reused coefficients to fresh integrations of the same
+truncation. It cannot validate the underlying field accuracy.
+
+将绕向从小到大排列，每次一并移除两端。此步移除的无序对之和互异，
+按末态角模分离相邻两次二阶复场的差，即可恢复各对贡献。n 个绕向
+需向上取整 n/2 套驻波。各子集要能独立求解，重加权后应另查材料
+被动性和截断误差。复用对照只验证相同截断下的系数。
