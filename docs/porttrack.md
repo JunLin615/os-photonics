@@ -112,3 +112,94 @@ field orientations (40° and 46°) that swap optimal assignments.
 
 合成矩形盒例恢复对角元 1 和 i，余量大于 1.99。测试另含解析色散、
 互易分束器任意相位，以及在误差内由 40° 转到 46° 导致最佳配对翻转的反例。
+
+## Coherent reception after alignment / 对准后的相干接收
+
+```js
+const porttrack=require('./os_photonics/porttrack.cjs');
+const z=[0,0],o=[1,0],q=Math.SQRT1_2;
+const fields={Ex_V_m:[[o],[o]],Hy_A_m:[[o],[o]],Ey_V_m:[[z,z]],Hx_A_m:[[z,z]]};
+function basis(e) {
+  return {source:'synthetic unit-flux traces',wavelength_nm:1000,spacing_nm:1e9,
+    channels:['a','b'],port_ids:['L','R'],reference_planes_nm:[0,0],
+    modes:[0,1].map(()=>({fields,n_eff:1,n_eff_error:0,relative_error:e}))};
+}
+const target=basis(0.2);
+target.S=[[[q,0],[0,q]],[[0,q],[q,0]]];
+const input={reference:basis(0),target,error_source:'synthetic field bound',
+  coherent:{source:'synthetic quadrature waves',incident:[o,[0,1]],receive_channels:['a']}};
+console.log(porttrack(input).coherent.interval_W);
+delete input.coherent.receive_channels;
+console.log(porttrack(input).coherent.interval_W);
+```
+
+With target.S present, supply coherent.source and coherent.incident as
+complex power waves in √W in **reference label order**, at the target
+wavelength and stated planes. The synthetic example uses 1 m² control
+area for algebraically normalized traces. receive_channels selects
+distinct output labels, default all. It sums powers of orthogonal
+outputs. An optical combiner must be included in S if it mixes outputs
+before detection. If alignment fails or S is absent the interval is null.
+
+Hold the physical incident vector a fixed in the reference basis. Each
+alignment error θᵢ belongs to the symmetric interval given by the
+corresponding phase_error_rad. Assume their Cartesian product as an outer
+uncertainty set. Let D = diag(exp(iθᵢ)) and S′ be the aligned matrix.
+For the reciprocal basis convention the uncertain matrix is D S′ D.
+The left factor cancels in the collected power. For selected rows R set
+
+    xₖᵢ = S′ₖᵢ aᵢ
+    Cᵢⱼ = Σₖ∈R xₖᵢ* xₖⱼ
+    P(θ) = Σᵢ Cᵢᵢ + 2 Σᵢ<ⱼ Re[Cᵢⱼ exp(i(θⱼ−θᵢ))] .
+
+The same channel angle applies to all terms. A common phase has no
+effect. For a unitary device collecting all outputs, all cross terms
+cancel. A mere change of coordinates rephases the input as well and
+does not change the physical result.
+
+For zero or one cross term the solver evaluates the cosine endpoints
+and stationary points (analytic). Otherwise it partitions phase boxes.
+On each box with center m and half widths r, intersect the separate
+cosine ranges with the first-order expansion about m bounded by
+
+    |P(θ)−P(m)| ≤ Σᵢ |∂ᵢP(m)| rᵢ + Σᵢ<ⱼ |Cᵢⱼ| (rᵢ+rⱼ)² .
+
+The shared gradient can cancel. Refine the box with the largest gap to
+a trial extremum, splitting along a width weighted by its cross terms.
+interval_W encloses the power for the stated phase box. minimum and
+maximum give evaluated power_W and phase_rad in reference order.
+gap_W bounds the remaining difference to either extremum. Status is
+bounded when the gap reaches tolerance_W (default 10⁻⁷ times incident
+power), or budget_limit if max_boxes (default 256, allowed 1–2048)
+stops refinement. The interval remains available. The bound excludes
+floating-point, scattering-data, launch and mode-mixing errors. Its
+trial phases need not all correspond to realizable field perturbations.
+
+The synthetic splitter has dark-output interval [0,0.08] W and total
+power 2 W. The three-input Fourier test shows why phase sharing matters.
+With θ limited to ±asin(0.3), the three relative phases cannot all take
+opposite extremes. The analytic minimum is 2.76 W, compared with a
+separate-pair lower bound of 2.64 W.
+
+在 target.S 存在时，提供 coherent.source 和 coherent.incident。入射复功率波
+按参考标签顺序排列，单位 √W，采用目标波长和指定参考面。示例为便于归一化
+使用 1 m² 控制面积的合成场。receive_channels 指定不同输出，默认收集全部
+正交通道的功率和。若探测前经过相干合束，应将合束器计入 S。匹配未通过或
+缺少 S 时不给区间。
+
+在参考基固定物理入射向量，按各通道 phase_error_rad 构成对称误差框。
+互易时反约定下矩阵变为 D S′ D，左侧输出相位在功率求和时抵消。上式每项
+共享同一组通道相位。共同相位不会改变读数。若仅转换坐标，入射向量也随之
+变换，物理功率不变。
+
+零个或一个交叉项时检查余弦端点和驻点，其余按相位框细分。每个子框同时
+采用逐项余弦范围和上式含二阶余项的一阶界，取两者交集。interval_W 为
+误差框内的包络，minimum 和 maximum 记录实际代入的相位与功率。gap_W
+给出两端剩余优化间隙的上界。默认容差为入射功率的 10⁻⁷，可设 tolerance_W。
+max_boxes 默认 256，可设 1–2048。达到预算时保留区间并标明 budget_limit。
+不覆盖浮点误差、S 本身误差、入射误差和模式混合。误差框内的试算相位未必
+都能由原始场扰动实现。
+
+示例分束器暗端功率区间为 [0,0.08] W，两个输出合计为 2 W。三输入傅里叶
+合束器测试中，各通道相位范围为 ±asin(0.3)，各对不能同时取相反极值。
+解析最小值为 2.76 W，逐对独立估计的下界仅为 2.64 W。
