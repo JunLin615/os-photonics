@@ -636,3 +636,42 @@ phase offset or common material dispersion constraints.
 放宽至 0.0008 可以直接回放一组共同偏差和十个模型。示例用完整
 矩阵旋转重算上界和对偶下界。此处只说明假设改变如何影响解释，
 没有估计仪器实际偏差。
+
+### A pure input and analyzer with missing elements / 缺项下的检偏功率
+
+Run `python examples/partial_analyzer.py` or supply incident and analyzer
+to `python -m os_photonics.partial_mueller`. Give each unit Jones state
+in p,s order as two [real,imaginary] pairs. For incident field E and
+analyzer H the observable is the ensemble mean of |H† J E|² divided
+by M11. This ratio can exceed one. M11 is the return for unpolarized
+unit incident power. Absolute return and incident watts remain unknown.
+
+At fixed crossed fraction x, split the amplitude into diagonal and
+off-diagonal parts. The six elements above determine both mean squared
+amplitudes normalized by M11, U=A(1−x)+u and V=B x+v. Here A and B are
+sums of squared analyzer-input products in the two sectors. The
+constant terms follow by contracting their known three-vectors.
+With the missing correlation free, the attainable endpoints are
+(√U ± √V)². Cauchy bounds the correlation. Couple the two scalar
+projections with equal or opposite phase and leave orthogonal residuals
+independent to attain either endpoint. This allows arbitrary incoherent
+Jones mixtures up to an unknown common scale.
+
+Across compatible x, the lower endpoint is zero when U and V cross,
+otherwise it is at the closer end. For the upper endpoint also test
+A²V=B²U. A six-entry L2 radius r permits changes in u,v up to
+Ar/√2 and Br/√2. Relax these separately over the compatible x interval
+to obtain an outer range, without claiming jointly attainable limits.
+Missing error information or physical incompatibility gives no range.
+
+Jones maps with first column (1,±1) and zero second column, up to
+overall scale, have identical six entries. For p input and a +45°
+linear analyzer they yield 2 or 0. In the 600 nm s5 o1 public row,
+30° incidence, the exact values fail physicality. Assuming a joint
+L2 radius 0.001 gives an outer range about 0.40163–0.48060 for that
+same analyzer. The radius is illustrative, with data attribution
+and normalization assumptions as above.
+
+两种合成反射振幅可给出完全相同的六项读数，检偏结果却分别为
+零和未偏振返回强度的两倍。公开样品在假设误差下只能给出相对
+检偏功率外界，不是该通道的实测值，不能据此补齐缺失矩阵。

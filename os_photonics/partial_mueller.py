@@ -542,6 +542,58 @@ def conversion(elements, *, source, radius=None, entry_box=None):
     return compatible(*interval)
 
 
+
+def analyzer_power(*,elements,source,incident,analyzer,radius=None):
+    """Pure input and analyzer. Intensity divided by the unpolarized return."""
+    def state(values):
+        if not isinstance(values,(tuple,list)) or len(values)!=2:
+            raise ValueError("expected two complex Jones components")
+        out = []
+        for z in values:
+            if (not isinstance(z,(list,tuple)) or len(z)!=2 or
+                    not all(type(v) in (int,float) and isfinite(v) for v in z)):
+                raise ValueError("expected finite [real,imaginary] pairs")
+            out.append(complex(*z))
+        length = hypot(*[v for z in values for v in z])
+        if abs(length-1)>1e-12:
+            raise ValueError("expected unit Jones vectors")
+        return [z/length for z in out]
+
+    p,s = state(incident)
+    x,y = [z.conjugate() for z in state(analyzer)]
+    out = conversion(elements,source=source,radius=radius)
+    out.update(incident=incident,analyzer=analyzer,power_over_M11=None)
+    if out["status"]!="compatible":
+        return out
+    lo,hi = out["cross_power_fraction"]
+    a,b,c,d,e,f = elements
+
+    def sector(u,v,diff,corr):
+        weight = abs(u)**2+abs(v)**2
+        offset = (abs(u)**2-abs(v)**2)*diff+2*(u*v.conjugate()*corr).real
+        return weight,offset
+
+    # corr = twice the normalized covariance of the two entries.
+    A,U = sector(x*p,y*s,(a+b)/2,complex(c+d,f-e)/2)
+    B,V = sector(x*s,y*p,(b-a)/2,complex(c-d,e+f)/2)
+    err = min(radius,32.)/sqrt(2)  # beyond this every normalized row fits
+    def co(t,sign):
+        return sqrt(max(0.,A*(1-t+sign*err)+U))
+    def cross(t,sign):
+        return sqrt(max(0.,B*(t+sign*err)+V))
+    lower = max(0.,co(hi,-1)-cross(hi,1),cross(lo,-1)-co(lo,1))**2
+    points = [lo,hi]
+    if A*B>0:
+        # Interior maximum of sqrt(co power)+sqrt(cross power).
+        t = (B*B*(A*(1+err)+U)-A*A*(B*err+V))/(A*B*(A+B))
+        points.append(max(lo,min(hi,t)))
+    upper = min(2.,max((co(t,1)+cross(t,1))**2 for t in points))
+    if lower>upper+1e-12:
+        raise ArithmeticError("unresolved analyzer interval")
+    return dict(out,power_over_M11=[min(lower,upper),upper],
+                analyzer_bound="outer_range" if radius else "exact_range")
+
+
 if __name__=="__main__":
     import json
     import sys
@@ -551,4 +603,6 @@ if __name__=="__main__":
         method = axis_bands
     if "bias_limit" in data:
         method = physical_bias if "steps" in data else axis_bias
+    if "analyzer" in data:
+        method = analyzer_power
     print(json.dumps(method(**data),allow_nan=False))
