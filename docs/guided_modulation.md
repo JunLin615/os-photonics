@@ -1699,3 +1699,54 @@ Even the grid extrema span a box of diagonal 6.74e−13 m.
 按上述命令复算，七模态内三种已知分布均被覆盖。单边十六等分时三组网格
 各通道的盒对角预算分别过 0、2、3 次，共四频。12² 在 3.07 F0 仍失败。
 范围未计带外贡献、测量误差及浮点舍入误差。
+
+### Peak density prior and full spectrum / 峰值先验与全谱范围
+
+`guided_density.density_range` uses the original nonnegative nodal
+power actions, two known probe rectangles, a prescribed constant
+`force_N_W` and an independent upper bound `peak_W_m2` on absorbed
+power density. Require a conforming tiling of the front with no gaps
+or overlaps. The uniform guided support has no covering layer. The
+response includes all axial modes via the continuous transfer function.
+Outputs are complex centers and real disk radii in m, in heat, force,
+joint order. A bound is conditional on a feasible density. The function
+checks a necessary energy inequality, which cannot prove existence.
+
+For flux p of total P at most B per area, the squared L² norm is at
+most PB. The consistent trace f is its orthogonal projection onto
+continuous piecewise linear functions. For each finite cosine response
+kernel w and its nodal interpolant Iw, the center is the work of f
+against w. The difference is bounded by
+√(PB−∫f²) times ‖w−Iw‖₂. Integrate all products by the surface mass
+matrix, the triangular cosine integrals and cosine orthogonality.
+Build the joint kernel before taking the norm.
+
+Parseval bounds the remaining raw power moments squared with modal
+multiplicity by area times PB minus P². For the normalized difference
+of probe densities, subtract retained energy from area times its
+squared L² norm, including rectangle overlap. Multiply the geometric
+mean of these two bounds by the largest omitted transfer estimate.
+For the first omitted dimensionless lateral wavenumber a and decay
+ratio β from the rectangular tail calculation, the compliance factor
+is at most 1/(βa tanh(βa)). The thermal overlap is at most
+4/[(1+β)a²(1−exp(−2a))(1−exp(−2βa))] from integrating the two decaying
+profiles. Nonpositive decay margin gives `unresolved`. The sum of
+the mapping and omitted radii excludes roundoff and model mismatch.
+
+[Trial](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226444371).
+Run `python -I tests/guided_density.py` and
+`PYTHONPATH="$PHYSICS" python examples/guided_density.py`. All
+rectangular controls including their reference tails lie within the
+bounds. Neither previous positive reconstruction meets either density
+cap. At 96 orders and the true rectangular peak, the 5% plus 1e−22 m
+diameter gate passes 0/4, 0/4 and 2/4 for heat and 0/4, 1/4 and 2/4
+for force and joint at 4², 8² and 12². With twice the peak, even
+12² gives only 0/4 heat and 1/4 force and joint. These cases use
+new assumptions and leave the finite-band study unchanged.
+
+已知节点功率、固定双矩形读出和力功率比，另行给出热流密度上限。要求接收面
+无缝、无重叠。全谱裸支承计算以一致面质量重建为正交投影，用峰值和总功率
+限制未投影热流的平方积分，用截断核减去线性插值的范数限制映射误差。再按
+帕塞瓦尔关系限制遗漏模态，叠加两项半径。未证明给定峰值一定可行。原矩形
+含参考尾界均被覆盖，前述两种正重建均超过两档峰值。96 阶、12² 时，真实
+峰值下三个通道直径各过 2/4，放宽一倍后热过 0/4、力和合量过 1/4。
