@@ -6,7 +6,7 @@ from fractions import Fraction
 
 from .analyzer_state import _nearest, _dot, _add, _ZERO
 from .count_limits import _mean_interval
-from .port_state import _form, _number, _optimize
+from .port_state import _form, _number, _optimize, _observation_cuts
 
 
 def _group(intervals, forms, cuts, drift=None):
@@ -74,7 +74,8 @@ def _group(intervals, forms, cuts, drift=None):
 
 
 def infer(*, source, kind, dark, full, signals, objective, alpha, stationary,
-          equal_duration, linear_poisson, unsaturated, shared=True, drift=None):
+          equal_duration, linear_poisson, unsaturated, shared=True, drift=None,
+          observations=()):
     """All counts in one fixed design with dark and unit-power exposures.
 
     shared=False relaxes the gain and dark separately per signal while
@@ -82,6 +83,8 @@ def infer(*, source, kind, dark, full, signals, objective, alpha, stationary,
     drift supplies a signed full-scale fraction per signal frame,
     multiplied by one unknown number in [-1, 1]. Calibration frames
     have zero drift. The source state and detector gain remain fixed.
+    Additional observations use port_state.bounds intervals on that same
+    optical state. Their uncertainty must be supplied independently.
     """
     flags = (stationary, equal_duration, linear_poisson, unsaturated)
     if (not isinstance(source, str) or not source.strip() or kind not in ("synthetic", "measured")
@@ -106,7 +109,7 @@ def infer(*, source, kind, dark, full, signals, objective, alpha, stationary,
         return dict(report, status="unresolved", reason="unit calibration does not separate from dark")
     intervals = [tuple(map(Fraction, row)) for row in means]
     forms = [(Fraction(i), _ZERO, Fraction(0)) for i in (0, 1)]+[_form(row) for row in signals]
-    cuts = []
+    cuts = _observation_cuts(observations)
     groups = [range(len(counts))] if shared else [(0, 1, i) for i in range(2, len(counts))]
     tests = [_group([intervals[i] for i in group], [forms[i] for i in group], cuts, drift)
              for group in groups]

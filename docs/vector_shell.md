@@ -623,3 +623,42 @@ The beam quadrature is fixed. This is a linear continuum illustration.
 两种合成剖面均有同总吸热而平均温升差约 0.469 K 的状态对。4³ 八项
 绝对温升总误差都过 1% 限，映射和热离散却分别失败，横向温差误差还
 超过 5%。8³ 与 12³ 各项通过。未计算材料随温度变化的反馈。
+
+## Joint temperature and count observations / 温升与计数共同约束
+
+Pass optional `observations` to port_counts.infer using the absolute
+interval format of port_state.bounds. Each calibrated row restricts
+the **same** optical state as the raw counts. Its coefficients, interval
+and error are all in that row's units. The detector gain and baseline
+do not act on these additional rows. Their error limits are external
+assumptions. Any statistical risks in constructing them need separate
+accounting. Reusing optical data as an independent measurement can
+overstate precision.
+
+Run `python benchmarks/spatial_counts.py` and
+`python benchmarks/spatial_replay.py` for the
+[count study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225950949)
+and [temperature windows](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226016827).
+Each JSON line contains a request for the installed port_counts module.
+The first experiment uses the mean rise in K as objective. The second
+uses absorbed fraction, subsequently multiplied by 1 mW. Both reuse
+the fixed six-count risk allocation even for a subset of detectors.
+
+For 24 synthetic states and count levels, the two direct channels cover
+all rises but meet 0.01 K width in only 12. They separate 6/12 pairs.
+With both coherent combinations, common drift or independent drift
+bounds give 24/24 and separate all 12 pairs. These are separate 95%
+count families per state, without a joint guarantee across states.
+
+With direct channels and a ±0.002 K interval around the correct rise,
+all 24 heat intervals cover but none meets 1 nW width. Substituting
+the opposite equal-heat state's rise is incompatible for all 12 z cases
+and feasible for all 12 x cases. One feasible wrong window misses the
+true heat (j=3, x, upper endpoint, nominal 10¹²). Requiring both
+disjoint windows on one common state is incompatible throughout.
+
+可用 observations 增加独立标定的线性区间，单位随该行，须与计数共用
+同一入射态，置信风险另计。直接双通道温升宽度仅 12/24 达标，加入
+两个合束读数后 24/24 达标。直接双通道加正确温升窗口虽全部覆盖吸热，
+却无一达到 1 nW 宽度。换用同热另一端的温升，z 全部不相容，x 全部
+相容，其中一例漏掉实际热量。两窗口同时要求则无共同解。均为合成试验。

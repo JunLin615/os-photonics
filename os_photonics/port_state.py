@@ -51,6 +51,12 @@ def bounds(*, observations, objective, steps=48):
     """
     if type(steps) is not int or steps < 1:
         raise ValueError("expected positive bisection count")
+    cuts = _observation_cuts(observations)
+    return _optimize(lambda extra: _nearest(cuts+extra), objective, steps)
+
+
+def _observation_cuts(observations):
+    """Calibrated intervals that share the same optical state."""
     cuts = []
     for row in observations:
         a, u, e = _form(row)
@@ -58,7 +64,7 @@ def bounds(*, observations, objective, steps=48):
         if low > high:
             raise ValueError("unordered observation interval")
         cuts.extend([(u, high+e-a), (tuple(-v for v in u), a+e-low)])
-    return _optimize(lambda extra: _nearest(cuts+extra), objective, steps)
+    return cuts
 
 
 def _optimize(feasible, objective, steps):
