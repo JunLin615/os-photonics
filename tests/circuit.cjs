@@ -443,3 +443,57 @@ const notBounded=calibrated({...spectral(.5),readout:unknown.readout.evidence},-
 check(notBounded.rejected.range_W_m===null&&notBounded.pair_power.range_W_m===null);
 for (const invalid of [[1,-1],[1],[0,Infinity]]) reject({...cavity,readout:{...unitMode,
   phase_calibration:{source:'synthetic',offset_rad:invalid}}});
+
+// A balanced quadrature splitter sends the second polarization
+// through an extra 1 ps delay. Each center drive carries bin power.
+function bandBin(f,width,power,delay=1) {
+  const phase=2*Math.PI*(f-300)*delay;
+  return {source:'synthetic flat bin',width_THz:width,differential_delay_ps:delay,profile_error_W_m:0,
+    center:{wavelength_nm:nm(f),incident:[[Math.sqrt(power),0],z,z,z],
+      components:[{...hybrid.components[0],channels:['source','unused','X','a']},
+        {...input.components[1],channels:['b','Y']}],
+      links:[{source:'synthetic delay',channels:['a','b'],through:[Math.cos(phase),Math.sin(phase)]}],
+      readout:{...unitMode,reference_planes_nm:[0,3]}}};
+}
+function spectrum(bins,offset_rad=[0,0]) {
+  return circuit({band_readout:{bins,source:'synthetic two-polarization receiver',
+    phase_calibration:{source:'shared analyzer',offset_rad}}});
+}
+const bin=bandBin(300,1.5,1);
+const redBand=spectrum([bin]);
+// Independent integral of cos²(pi*(f-300)) from 299.25 to 300.75 THz.
+const meanBand=.5-1/(3*Math.PI);
+near(redBand.selected.range_W_m[0],meanBand);
+near(redBand.rejected.range_W_m[1],1-meanBand);
+near(redBand.balance_error_W_m,0);
+near(spectrum([bandBin(300,0,1)]).selected.range_W_m[0],1);
+const splitBand=spectrum([-.5625,-.1875,.1875,.5625].map(x=>bandBin(300+x,.375,.25)));
+compare(splitBand.selected.range_W_m,redBand.selected.range_W_m);
+// Two equal lines differ by half a cycle. Each by itself can go
+// dark, but a shared static phase cannot extinguish both lines.
+const lines=[bandBin(300,0,.5),bandBin(300.5,0,.5)];
+const balanced=spectrum(lines,[0,2*Math.PI]);
+compare(balanced.selected.range_W_m,[.5,.5]);
+compare(balanced.rejected.range_W_m,[.5,.5]);
+near(balanced.nominal_pair_W_m,1);
+const offCenter=spectrum([bandBin(300.25,.5,1)],[0,2]);
+near(offCenter.selected.nominal_phase_extrema[1].offset_rad,Math.PI/2);
+near(offCenter.selected.nominal_phase_extrema[1].value_W_m,.5+1/Math.PI);
+const uncertainBin=spectrum([{...bin,profile_error_W_m:.02}]);
+compare(uncertainBin.selected.range_W_m,[meanBand-.02,meanBand+.02]);
+for (const bins of [[bin,bin],[bin,bandBin(301,1,1)],[{...bin,profile_error_W_m:-1}],
+    [{...bin,center:{...bin.center,incident:undefined}}]]) {
+  reject({band_readout:{bins,source:'bad',phase_calibration:{source:'test',offset_rad:[0,0]}}});
+}
+
+// A failed contraction at just one center invalidates the band.
+const blocked=spectrum([{...bin,width_THz:0,center:{...spectral(.5),incident:[o,z],
+  readout:unknown.readout.evidence}}]);
+check(blocked.status==='unresolved'&&blocked.failed_bin===0);
+// At the fixed cavity with independent left and spare illuminations,
+// integration over a whole fringe divides their combined power equally.
+const mixedBin={...bin,width_THz:1,center:{...fixedCavity,
+  incident_coherence:unpolarized.ensemble.evidence}};
+const integrated=spectrum([mixedBin]);
+near(integrated.selected.range_W_m[1],(.8*total+.2)/2);
+near(integrated.rejected.range_W_m[0],(.8*total+.2)/2);
