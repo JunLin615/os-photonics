@@ -2091,3 +2091,37 @@ does not give robustness to angular resampling.
 空子集按未决。直接求和功率差小于 1.93e−34 W。自由权重
 最差侧带误差从原窗 3.97% 增至新窗 5.21%，仅积分加密通过
 不能保证重新采样仍通过。相位留出沿用同一物体。
+
+### Transfer to a second sphere / 新尺寸与波长迁移
+
+[Registration](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8238317912).
+Run `python benchmarks/jones_roll_transfer.py` with single-threaded
+BLAS. This regenerates the 176/461 nm weights first, then solves a
+167 nm radius sphere at 491 nm. Keep the normalized profile, drive,
+two axes, grid 6 and ten phase windows. The first two rows use direct
+voxel solutions at zero roll. The other rows keep the original Green
+central method evaluated at the new size and wavelength and combine
+recomputed noncentral differences. The two old weight vectors remain
+fixed. Uniform and mixed controls use no fitted parameters.
+
+| Method / 方法 | Quadrature / 积分 | Add even / 加偶 | Add both / 加奇偶 |
+|---|---:|---:|---:|
+| Direct z / 直接 | 0/10 | — | — |
+| Direct oblique / 直接斜轴 | 0/10 | — | — |
+| 100% | 10/10 | 6/10 | 3/10 |
+| Free / 自由 | 0/10 | 0/10 | 0/10 |
+| Uniform z / 均匀 | 10/10 | 10/10 | 10/10 |
+| Uniform oblique / 均匀斜轴 | 10/10 | 10/10 | 0/10 |
+| 1:4 | 10/10 | 10/10 | 10/10 |
+
+The direct oblique force reverses sign for both widths at π/2 and
+π/4. The uniform oblique hybrid misses the last stage due to drift.
+The worst free-weight sideband error reaches about 12.28%. Directly
+summing the hybrid sources agrees with the matrices to 1.45e−34 W.
+Agreement on the second sphere cannot clear the earlier failures.
+
+保持归一剖面、照明、两轴、网格 6 与十个相位窗，旧权重在计算
+新参考之前冻结。新球半径 167 nm，波长 491 nm。直接斜轴在
+π/2 与 π/4 的两档半宽均发生轴向力反号。均匀斜轴混合模型因
+角向漂移未通过末档，自由权重最差侧带误差约 12.28%。混合源
+直接求和与矩阵结果差低于 1.45e−34 W。旧几何的失败仍保留。
