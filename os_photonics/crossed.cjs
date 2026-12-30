@@ -443,7 +443,7 @@ function flux(f,b,q0) {
   }))
 }
 
-function run(request,grid,hybrid) {
+function run(request,grid,hybrid,output) {
   const {wavelength_nm:w,period_nm:px,period_y_nm:py=px,
   nearfield,layers,incident_n:ni=1,substrate_n:ns=1,
   angle_deg:angle=0,azimuth_deg:phi=0,harmonics:H=1,extra_doublings:extra=0}=request
@@ -584,6 +584,10 @@ function run(request,grid,hybrid) {
       return change
     })
     const transmitted=product(combine(I,load),forward)
+    if(output)output.orders=orders.map(({m,n},i)=>({
+      m,n,propagating:back.q[i][0]>0,
+      ex:read(transmitted[i],output.column),ey:read(transmitted[i+N],output.column)
+    }))
     const R=[0,0], T=[0,0], spectrum=[]
     const loss=[[[1,0],[0,0]],[[0,0],[1,0]]]
     orders.forEach(({m,n,K:[x,y]},i)=>{
@@ -1062,4 +1066,13 @@ function gapStep(orders,eps,depth,threshold) {
     }
   })
   return {r,t,count:0}
+}
+
+// Exit tangential spectrum in the incident electric amplitude convention.
+// Called only for the central input of a normal, continuous-space run.
+module.exports.exitSpectrum=function(request,column){
+  check((request.angle_deg??0)===0&&(request.azimuth_deg??0)===0&&
+    request.coherent===undefined&&(column===0||column===1),"Use a single Cartesian incidence")
+  const output={column},result=run(request,undefined,undefined,output)
+  return {orders:output.orders,T:result.T[column]}
 }
