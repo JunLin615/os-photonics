@@ -155,7 +155,7 @@ function pair(terms,k,I,z,nodes,angles_deg) {
 }
 
 module.exports = function mie({
-  wavelength_nm,radius_nm,n,background_n=1,force_irradiance_W_m2:I,counter,absorption_nodes,interior_nm,angles_deg=[0,90,180],max_order,polar_nodes
+  wavelength_nm,radius_nm,n,background_n=1,force_irradiance_W_m2:I,counter,incident_xy,absorption_nodes,interior_nm,angles_deg=[0,90,180],max_order,polar_nodes
 }) {
   check([wavelength_nm,radius_nm,background_n].every(v => Number.isFinite(v) && v>0),
     'Positive vacuum wavelength, radius and real background index required')
@@ -210,6 +210,19 @@ module.exports = function mie({
   const angular_error_nm2 = integrated_nm2-scattering_nm2
   check([Qsca,Qext,Qabs,balance_error_nm2,angular_error_nm2].every(Number.isFinite),
     'Nonfinite series result, check material and length scales')
+  let spin=0,Q=1,U=0
+  if(incident_xy!==undefined){
+    check(Array.isArray(incident_xy)&&incident_xy.length===2&&incident_xy.every(
+      v=>Array.isArray(v)&&v.length===2&&v.every(Number.isFinite))&&
+      Math.abs(Math.hypot(...incident_xy.flat())-1)<1e-12,'Expected unit xy Jones pair')
+    const norm=Math.hypot(...incident_xy.flat())
+    incident_xy=incident_xy.map(v=>scale(v,1/norm))
+    const [X,Y]=incident_xy
+    const cross=mul(conj(X),Y),power=abs2(X)+abs2(Y)
+    Q=(abs2(X)-abs2(Y))/power
+    U=2*cross[0]/power
+    spin=2*cross[1]/power
+  }
   let standing
   if(counter!==undefined){
     check(momentum&&counter&&Array.isArray(counter.amplitude)&&counter.amplitude.length===2&&
@@ -218,15 +231,22 @@ module.exports = function mie({
     standing=pair(terms,k,I,counter.amplitude,nodes,angles_deg)
   }
   const interior=interior_nm===undefined?undefined:
-    interiorFields(interior_nm,radius_nm,k,x,m,L,counter?.amplitude)
+    interiorFields(interior_nm,radius_nm,k,x,m,L,counter?.amplitude,incident_xy)
   let heating
   if(absorption_nodes!==undefined){
     check(momentum&&Number.isInteger(absorption_nodes)&&absorption_nodes>=2&&absorption_nodes<=32,
       'Use vacuum irradiance and absorption_nodes 2..32')
     const target=(standing??{absorption_nm2}).absorption_nm2*I*1e-18
-    heating=heatRings(absorption_nodes,radius_nm,k,x,m,L,counter?.amplitude,I,target)
+    heating=heatRings(absorption_nodes,radius_nm,k,x,m,L,counter?.amplitude,I,target,Q,U)
   }
-  return {...(heating?{heating}:{}),...(interior?{interior}:{}),...(standing?{standing}:{}),...(momentum?{momentum}:{}),size_parameter:x,estimated_order:estimate,max_order:L,polar_nodes:nodes,
+  if(momentum&&incident_xy!==undefined){
+    const factor=spin*I*1e-18/(k*1e9*299792458)
+    momentum.axial_torque_N_m=factor*absorption_nm2
+    if(standing)standing.axial_torque_N_m=factor*standing.absorption_nm2
+    check(Number.isFinite(momentum.axial_torque_N_m)&&(!standing||Number.isFinite(standing.axial_torque_N_m)),
+      'Unresolved axial torque')
+  }
+  return {...(incident_xy?{incident_xy}:{}),...(heating?{heating}:{}),...(interior?{interior}:{}),...(standing?{standing}:{}),...(momentum?{momentum}:{}),size_parameter:x,estimated_order:estimate,max_order:L,polar_nodes:nodes,
     Qext,Qsca,Qabs,extinction_nm2,scattering_nm2,absorption_nm2,balance_error_nm2,
     integrated_nm2,angular_error_nm2,angular,terms}
 }
@@ -258,7 +278,7 @@ function internalCoefficient(l,electric,x,z,m,psi,chi){
 }
 module.exports.internalCoefficient=internalCoefficient
 
-function interiorFields(points,R,k,x,m,L,counter){
+function interiorFields(points,R,k,x,m,L,counter,jones){
   const z=scale(m,x)
   check(x<=8&&Math.hypot(...z)<=8&&Array.isArray(points)&&points.length>0&&points.length<=4096,
     'Require internal and external sizes <=8 and 1..4096 points')
@@ -275,7 +295,7 @@ function interiorFields(points,R,k,x,m,L,counter){
     const [X,Y,Z]=point_nm,h=Math.hypot(X,Y),r=Math.hypot(X,Y,Z)
     const c=h?X/h:1,s=h?Y/h:0,t=r?h/r:0
     const radial=modes.map(({l})=>regular(scale(m,k*r),l))
-    function wave(sign){
+    function wave(sign,c,s){
       const u=r?sign*Z/r:1
       let prev=0,p=1,Er=[0,0],Et=[0,0],Ep=[0,0]
       for(const [i,{l,M,N}] of modes.entries()){
@@ -292,8 +312,15 @@ function interiorFields(points,R,k,x,m,L,counter){
       return [sub(scale(horizontal,c),scale(Ep,s)),add(scale(horizontal,s),scale(Ep,c)),
         scale(sub(scale(Er,u),scale(Et,t)),sign)]
     }
-    const E=wave(1)
-    if(counter)wave(-1).forEach((v,j)=>E[j]=add(E[j],mul(counter,v)))
+    function drive(sign){
+      const a=wave(sign,c,s)
+      if(!jones)return a
+      // Rotate the x solution by +90 degrees about z for the y basis.
+      const b=wave(sign,s,-c),y=[scale(b[1],-1),b[0],b[2]]
+      return a.map((v,j)=>add(mul(jones[0],v),mul(jones[1],y[j])))
+    }
+    const E=drive(1)
+    if(counter)drive(-1).forEach((v,j)=>E[j]=add(E[j],mul(counter,v)))
     const absorption_per_nm=2*k*m[0]*m[1]*E.reduce((a,b)=>a+abs2(b),0)
     check(Number.isFinite(absorption_per_nm),'Unresolved internal field')
     return {point_nm,E,absorption_per_nm}
@@ -302,7 +329,7 @@ function interiorFields(points,R,k,x,m,L,counter){
 
 // For x linear polarization all azimuthal structure of |E|² is
 // constant plus cos(2φ), including counterpropagating illumination.
-function heatRings(count,R,k,x,m,L,counter,I,target){
+function heatRings(count,R,k,x,m,L,counter,I,target,Q,U){
   const q=quadrature(count),points=[],rings=[]
   for(const a of q)for(const b of q){
     const r=R*(1+a.mu)/2,rho_nm=r*Math.sqrt(1-b.mu*b.mu),z_nm=r*b.mu
@@ -311,18 +338,23 @@ function heatRings(count,R,k,x,m,L,counter,I,target){
     rings.push({rho_nm,z_nm,volume_nm3})
   }
   const samples=interiorFields(points,R,k,x,m,L,counter)
-  let total_W=0,z=0,xx=0,yy=0
+  let total_W=0,z=0,xx=0,yy=0,xy=0
   rings.forEach((v,i)=>{
     const a=samples[2*i].absorption_per_nm,b=samples[2*i+1].absorption_per_nm
-    v.cos2=a+b?(a-b)/(a+b):0
+    const beta=a+b?(a-b)/(a+b):0
+    const den=Math.max(1,Math.hypot(Q,U))
+    v.cos2=beta*Q/den
+    v.sin2=beta*U/den
     v.watts=(a+b)/2*v.volume_nm3*I*1e-18
     total_W+=v.watts
     z+=v.watts*v.z_nm
     xx+=v.watts*v.rho_nm**2*(.5+.25*v.cos2)
+    xy+=v.watts*v.rho_nm**2*.25*v.sin2
     yy+=v.watts*v.rho_nm**2*(.5-.25*v.cos2)
   })
   check([total_W,z,xx,yy,target].every(Number.isFinite),'Unresolved sphere heat')
   return {rings,total_W,absorbed_W:target,error_W:total_W-target,
     centroid_z_nm:total_W?z/total_W:null,
+    cross_xy_nm2:total_W?xy/total_W:null,
     second_xy_nm2:total_W?[xx/total_W,yy/total_W]:null}
 }

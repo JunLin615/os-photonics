@@ -247,3 +247,37 @@ interface resistance or nanoscale experimental inference is implied.
 
 每个环保留二阶方位谐波，局部 x 沿入射电场。按网格面交点裁剪圆弧，
 解析积分每段热功率。总热量、热源质心和横向二阶矩分别核对。
+
+
+### General Jones states and axial torque / 球体任意偏振和轴向力矩
+
+Set incident_xy to a unit complex pair [[Re X,Im X],[Re Y,Im Y]]
+(norm tolerance 1e−12). Default x. Both waves use the same lab state.
+Use a quarter-turn of the x solution at the inverse-rotated point for
+the y solution, then superpose fields. Sphere cross sections and axial
+force are independent of this common polarization. S1 and S2 remain
+the two angular basis responses. Reported differential power uses
+azimuthal averaging.
+
+For normalized Q=|X|²−|Y|² and U=2 Re(X Y*), the ring density factor
+is 1+β(Q cos 2φ+U sin 2φ). map_rings integrates both cos2 and sin2
+coefficients. A first-quadrant cut receives 1/4+sin2/(2π) of a ring.
+The cross_xy_nm2 moment is the heat-weighted mean of x y. For +45°
+linear incidence in the preceding example it is 362.800 nm².
+
+With explicit incident_xy and irradiance, momentum.axial_torque_N_m
+is the single-beam torque and standing.axial_torque_N_m the pair
+torque about the center. Each lab circular component lies in an
+azimuthal sector m=±1. Rotational symmetry preserves m under scattering.
+The two sectors have equal absorption efficiency by reflection symmetry.
+Thus the axial torque is 2 Im(X* Y) P_abs/ω, with ω=2πc/λ in vacuum.
+The sign is opposite the convention V=2 Im(X Y*). No division by net
+incident flux is involved. The examples give ±3.07687×10⁻²⁷ N m
+at identical total heat and spatial density for (x±iy)/√2. The test
+integrates the internal dissipative overlap with the field rotated
+through π/2 in both position and vector components. On the two allowed
+sectors that rotation equals −i times the dimensionless axial generator.
+
+正反两束在同一实验室坐标系指定复偏振。圆偏振反号保持发热分布，
+轴向力矩反号。公式仅适用于球心在轴上、球体各向同性且环境均匀的
+模型，不能将其直接用作任意物体的局部分布力矩。

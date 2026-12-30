@@ -145,3 +145,26 @@ for (const bad of [{radius_nm:0},{n:[1,-0.1]},{max_order:0},{angles_deg:[181]},
   const clear=run({...q,n:1.5,absorption_nodes:4}).heating
   if(clear.total_W!==0||clear.centroid_z_nm!==null)throw Error('zero heat')
 }
+
+// A quarter turn applied to both coordinates and the vector field
+// multiplies each m=±1 mode by ∓i. Integrate its dissipative overlap.
+{
+  const points=[],weights=[],q=require('../os_photonics/voxeliter.cjs').quadrature(10)
+  for(const a of q)for(const b of q){
+    const r=75*(1+a.mu),h=r*Math.sqrt(1-b.mu*b.mu)
+    for(const xy of [[h,0],[0,h],[-h,0],[0,-h]])points.push([...xy,r*b.mu])
+    weights.push(pi/2*75*a.weight*b.weight*r*r)
+  }
+  for(const sign of [-1,1]){
+    const r=run({n:[1.5,.01],force_irradiance_W_m2:1000,interior_nm:points,
+      counter:{amplitude:[.2,.7]},incident_xy:[[.6,0],[0,sign*.8]]})
+    let overlap=0
+    for(const [i,w] of weights.entries())for(let j=0;j<4;j++){
+      const E=r.interior[4*i+j].E,[x,y,z]=r.interior[4*i+(j+3)%4].E
+      const rotated=[y.map(t=>-t),x,z]
+      E.forEach(([u,v],l)=>overlap+=w*(v*rotated[l][0]-u*rotated[l][1]))
+    }
+    near(r.standing.axial_torque_N_m,.03*overlap*1e-24/299792458,1e-37)
+    if(sign*r.standing.axial_torque_N_m<=0)throw Error('torque sign')
+  }
+}

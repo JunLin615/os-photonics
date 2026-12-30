@@ -163,3 +163,13 @@ for beta in (-1,0,1):
     q = map_rings(**test,grid=grid)
     value = q["grid"]["generation_W_m3"][-1]*8e-27
     assert abs(value-(1/3+beta*math.sqrt(3)/(4*math.pi)))<1e-13
+
+
+# An exact first-quadrant cut checks the sign of the sine harmonic.
+square = dict(frame="bench",origin_m=[-2e-9]*3,spacing_m=[2e-9,2e-9,4e-9],shape=[2,2,1])
+for gamma in (-1,1):
+    test = dict(ring,axes_bench=[[1,0,0],[0,1,0],[0,0,1]],
+                rings=[dict(ring["rings"][0],sin2=gamma)])
+    q = map_rings(**test,grid=square)
+    value = q["grid"]["generation_W_m3"][-1]*16e-27
+    assert abs(value-(.25+gamma/(2*math.pi)))<1e-13
