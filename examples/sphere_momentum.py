@@ -356,6 +356,14 @@ with session() as run:
               both-even-odd+sampled,both)
         print("Sphere source split",radius_nm,coarse,fine,split(ref)[1],
               split(result["momentum"]),sampled,quad,field_change)
+        radial = run([dict(beams,task="voxeliter",
+                           sphere=dict(geometry,radial_correction=True))])[0]["result"]
+        assert radial["status"]=="converged"
+        updated = radial["momentum"]["longitudinal_N"]
+        assert abs(updated-ref["longitudinal_N"])<abs(predicted-ref["longitudinal_N"])
+        if radius_nm==142:
+            assert 5.5e-22<updated<5.6e-22
+        print("Radial density",radius_nm,updated,split(radial["momentum"]))
         print("Sixth moments",radius_nm,work,split(ref)[0],predicted,ref["longitudinal_N"])
 
 

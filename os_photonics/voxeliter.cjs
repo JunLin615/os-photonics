@@ -153,7 +153,8 @@ function gmres(apply,b,rtol,max_iterations,restart) {
 // Apply G(r) = exp(ikr)/r³ [(t²−1+it)I + (3−t²−3it) uuᵀ], t=kr.
 // Work in pitch units with moments divided by pitch³. Pair symmetry
 // shares the interaction tensor without storing a table of pair blocks.
-function operator(sites,kd,diameter,linear) {
+function operator(sites,kd,diameter,linear,radial) {
+  const extra=radial?require('./sphereRadial.cjs')(sites,kd,diameter):null
   const update=linear?require('./sphereLinear.cjs')(sites,kd,diameter):null
   const p = new Float64Array(6*sites.length)
   // For a homogeneous sphere, make the real principal-value interaction
@@ -195,6 +196,7 @@ function operator(sites,kd,diameter,linear) {
       }
     }
     if(update)update(p,y)
+    if(extra)extra(p,y)
     correction.forEach((t,i)=>{
       if (!t) return
       for (let a=0;a<3;a++) for (let b=0;b<3;b++) {
@@ -343,6 +345,13 @@ function voxeliter({
     check(sphere&&cells===undefined&&pitch_nm===undefined&&origin_nm===undefined,
       'Choose sphere or explicit voxel grid')
     const grid=sphereCells(sphere)
+    if(sphere.radial_correction!==undefined){
+      const K=2*pi*background_n*sphere.radius_nm/wavelength_nm
+      check(typeof sphere.radial_correction==='boolean'&&(!sphere.radial_correction||
+        (sphere.site_indices===undefined&&K>=.05&&K<=4&&sphere.diameter_cells>=4)),
+        'Radial correction requires a homogeneous sphere, d>=4, 0.05 <= kR <= 4')
+      grid.geometry.radial_correction=sphere.radial_correction
+    }
     if(sphere.linear_correction!==undefined){
       check(typeof sphere.linear_correction==='boolean'&&(!sphere.linear_correction||
         (sphere.site_indices===undefined&&2*pi*background_n*sphere.radius_nm/wavelength_nm<=4)),
@@ -425,7 +434,7 @@ function voxeliter({
     return {r,ijk,alpha,loss,E,point,fill,internal:geometry?divide([3,0],denom):null,eps}
   })
   const apply=interaction==='fft'?require('./fftgreen.cjs')(particles,kd,budget):
-    operator(particles,kd,geometry?.diameter_cells,geometry?.linear_correction)
+    operator(particles,kd,geometry?.diameter_cells,geometry?.linear_correction,geometry?.radial_correction)
   if(!apply) return {status:'over_budget',budget,iterations:0,matvecs:0,residual:null}
   const {x:solution,...info} = gmres(apply,rhs,rtol,max_iterations,restart)
   const summary = {method:'matrix-free cubic dipoles / restarted GMRES',budget,...info,
