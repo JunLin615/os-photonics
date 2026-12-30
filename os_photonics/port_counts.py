@@ -4,7 +4,8 @@ import math
 import sys
 from fractions import Fraction
 
-from .analyzer_state import _nearest, _dot, _add, _ZERO
+from .analyzer_state import _dot, _add, _ZERO
+from ._port_projection import plane, nearest, envelope
 from .count_limits import _mean_interval
 from .port_state import _form, _number, _optimize, _observation_cuts, _outward
 
@@ -50,10 +51,13 @@ def _group(intervals, forms, cuts, drift=None, lower_forms=None):
             if cut is not None:
                 cuts.append(cut)
 
+        drift_min = envelope(lower, 1)
+        drift_max = envelope(upper, -1)
+
         def correlated(state, record=None):
             while True:
-                left, a, u = max((c+_dot(v, state), c, v) for c, v in lower)
-                right, b, v = min((c+_dot(v, state), c, v) for c, v in upper)
+                left, a, u = drift_min(state)
+                right, b, v = drift_max(state)
                 if left > right:
                     return _add(u, v, -1), b-a
                 violation = separate((*state, (left+right)/2), record)
@@ -66,9 +70,12 @@ def _group(intervals, forms, cuts, drift=None, lower_forms=None):
     else:
         cuts.extend(direct)
 
+    gain_min = envelope(lows, 1)
+    gain_max = envelope(highs, -1)
+
     def separate(state, record=None):
-        lo, a, u = max((c+_dot(v, state), c, v) for c, v in lows)
-        hi, b, v = min((c+_dot(v, state), c, v) for c, v in highs)
+        lo, a, u = gain_min(state)
+        hi, b, v = gain_max(state)
         if lo > hi:
             return _add(u, v, -1), b-a
         if record is not None:
@@ -113,9 +120,14 @@ def _gain_box(forms, slopes, lo, hi):
 
 
 def _feasibility(tests, cuts):
+    # Observations only append separating planes between objective trials.
+    fixed = []
+
     def feasible(extra):
+        trial = list(map(plane, extra))
         while True:
-            state = _nearest(extra+cuts)
+            fixed.extend(map(plane, cuts[len(fixed):]))
+            state = nearest(trial+fixed)
             if state is None:
                 return None
             violations = [test(state) for test in tests]

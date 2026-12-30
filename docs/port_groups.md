@@ -86,3 +86,23 @@ excludes every segment in all 24 cases.
 分段边界，加入端点前两类实验只有 9 和 18 例有可行中点，加入后各
 24 例均找到两侧证据。标定斜率错误的 24 例全部判空。见证与外包的
 间距不是吸热区间宽度。合成输入与已知标定误差不能代替实测。
+
+### Exact state projection / 精确状态投影
+
+The count solvers clear denominators on each rational constraint once.
+A projected state stores three integer numerators with a common positive
+denominator. With one plane fixed, a double cross product gives the next
+normal projected into its tangent space. With two independent planes fixed,
+the next step is along their intersection. An excluded point with no
+remaining direction means the current slice is empty. Compare affine
+bounds by integer cross products, breaking exact ties in the same order
+as rational arithmetic. No tolerance is added to measured allowances.
+
+`python -I tests/port_projection.py` checks equality to an independent
+rational Gram-Schmidt projection, including parallel cuts, ties and
+a unit-ball tangent displaced by 10⁻⁸⁰. The original mean interval
+calculation still uses floating point.
+
+计数区间先按浮点数计算，随后将约束化成整数，投影中保留公共分母。
+近切面、平行面和仿射极值并列均与原有理数实现逐项比较。加速只涉及
+求解过程，不扩大可行域或补齐未观测数据。
