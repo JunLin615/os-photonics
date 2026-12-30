@@ -899,3 +899,58 @@ out of five wavelengths.
 不作判断。输入占比可用 reflected_share 的条件外界，重叠仅表示尚未
 排除，不能证明多行用了同一物理响应。本例探测器计数均为合成，
 30° 公开样品的误差额度仍是假设，45° 原留出仍仅五行中一行达标。
+
+### One stationary reflected state / 稳定反射态的联合校准
+
+Call `os_photonics.analyzer_state.compare` or send its keyword arguments
+as JSON to `python -m os_photonics.analyzer_state`. Run
+`python examples/partial_analyzer.py` for the installed controls or
+`python benchmarks/analyzer_state.py` for an optional SciPy comparison.
+
+Here the reflected beam has **constant power and normalized polarization**
+during the analyzer scan. Keep the specimen, illumination, wavelength,
+aperture, axes, detector response and exposure fixed. Supply source,
+positive full_T and full_C intervals (each channel's signal counts if it
+received the entire beam, excluding dark) and dark_T and dark_C count
+intervals. Give 2–8 readings with T and C count intervals, saturated false,
+split "fit" or "holdout" and analyzer_quv (a calibrated trace-one analyzer
+vector of norm at most one, checked as decimals). Both splits are required.
+As above, T and C are complementary, with shares (1±a·S)/2 for analyzer
+vector a and normalized reflected Stokes vector S. The V sign follows
+the upper-right coherency (U+iV)/2. Either port can be dark because the
+full-beam signal is positive by assumption.
+
+Each channel has reciprocal full signal p and scaled dark z. A count
+interval [L,H] and share f require Lp−f ≤ z ≤ Hp−f. Include the dark
+prior as a row with f=0. Compare all lower and upper limits to eliminate
+z. This gives linear bounds on p, plus direct linear cuts on S for equal
+count endpoints. If at some S the largest lower p exceeds the smallest
+upper p, their comparison adds a separating plane. These cuts come from
+a finite list. Minimize the squared degree subject to the accumulated
+cuts, rejecting any minimum above one. When a new plane excludes that
+minimum the next minimum must lie on its boundary. Recurse on this
+affine section with earlier constraints. Dimension drops at each step.
+
+For each held analyzer, bisect each share endpoint 32 times using only
+fit rows, adding a trial linear cut. The returned outer share and its
+inner endpoint witnesses differ by at most 2⁻³² before output rounding.
+As for analyzer_counts the calculation uses rational decimal inputs.
+The individual and joint checks then include the actual held counts
+while allowing any calibration consistent with the fit. A mismatch
+can arise from flux changes, polarization changes, calibration drift or
+the assumed error boxes. It does not isolate the cause.
+
+In a synthetic fit, ±Q settings read (150,50) and (50,150). Full signals
+are in [180,240] with darks in [0,10]. Thus Q≥0.5 and a +U analyzer
+can receive 0.5±√3/4. Counts (100,100) are compatible but (120,120)
+are excluded despite the same raw ratio. In another control the three
+settings require S=(0.8,0.5,0.5). Each held row alone works with the
+fit, but the squared degree 1.14 rules out a common physical state.
+These tests do not recover a Mueller matrix or absolute watts.
+
+扫描检偏器时另假定反射总功率与归一化偏振态恒定。full_T、full_C
+为各路接收整束光时扣暗后的计数范围，须为正。两路共用同一反射态，
+各自增益和暗偏差跨行不变。仅由拟合行预测新检偏设置的占比范围，
+再用留出计数做单行及联合检验。示例两路读数同时由 100 升到 120，
+原始比例不变却不再相容。另一例各行单独相容，合起来偏振度超过一。
+均为合成对照，不能据此判定真实失配原因或更改原材料留出结论。
