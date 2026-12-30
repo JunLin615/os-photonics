@@ -579,3 +579,24 @@ for node in probe["witnesses"]:
 wrong = register(dense,dict(alignment,windows=windows+[dict(w,phase_rad=-pi/2) for w in second]))
 assert wrong["status"]=="incompatible"
 print("Phase step",second,probe["outer_W"],wrong["status"])
+
+def calibration(errors):
+    reply = register(dense,dict(alignment,windows=windows+second,step_errors_rad=errors))
+    assert reply["status"]=="bracketed"
+    for w in reply["witnesses"]:
+        angle = pi/2+w["step_error_rad"]
+        for x,y in w["gamma_at_limits"]:
+            drive = mixture(x*cos(angle)-y*sin(angle),y*cos(angle)+x*sin(angle))
+            read = predict(dense,drive)["outputs_W"]
+            for item in second:
+                left,right = [edges.index(t+w["offset_deg"]) for t in item["range_deg"]]
+                v = sum(read[f"glass_{k}"] for k in range(left,right))
+                a,b = item["range_W"]
+                assert a-1e-15<=v<=b+1e-15
+    return reply["outer_W"]
+
+wide = calibration([-.1,.1])
+split = calibration([i*.025 for i in range(-4,5)])
+assert wide[0]<98e-9<99e-9<split[0]<probe["outer_W"][0]
+assert abs(split[0]*1e9-99.06734)<.001
+print("Phase calibration W",wide,split)

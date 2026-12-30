@@ -413,3 +413,21 @@ No unknown step error, motion or source drift is fitted.
 安装偏移，原始吸收外界约 101.703–103.152 nW。若把相移记成
 −π/2，四个读数联合不相容。用 `python benchmarks/open_plate.py`
 复算，两个方向的符号由显式改变输入场的独立回放检查。
+
+### Shared phase calibration / 共用相移标定误差
+
+For `register`, optional `step_errors_rad` lists ordered nodes spanning a
+common additive phase error in [−π,π]. Default [0]. Each window **with**
+`phase_rad` receives the same offset, including an explicit zero setting.
+Omit the field on unstepped observations. At most 33 error nodes and
+256 angle/phase node pairs. Returned witnesses include both coordinates.
+
+对每个相移误差小区间，中心值为 e，半宽为 δ。将读数约束转到
+名义相移加 e 的坐标。任意 |γ|≤1 的交叉项变化量不超过
+2√(P₁P₂)|H₁₂|·2 sin(δ/2)，H 是当前必收窗或覆盖窗的功率矩阵。
+这给出保守外界，不能保证区间端点可达。相移与角度误差均连续，
+只有节点上的可行解直接用于复算。
+
+上例允许 ±0.1 rad 相移标定误差。单格下界 97.534 nW，
+同一标定范围分八格后下界 99.067 nW，比精确相移情形更宽。
+收紧来自更准确地保留共同偏移约束，未增加测量信息。

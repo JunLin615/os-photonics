@@ -314,12 +314,15 @@ def register(model, request):
     edges = model["input"]["glass_edges_deg"]
     grid = request["offsets_deg"]
     windows = request["windows"]
+    errors = request.get("step_errors_rad",[0.])
     def ordered(a):
         return (isinstance(a,list) and all(type(v) in (float,int) and isfinite(v) for v in a)
                 and all(y-x>1e-10 for x,y in zip(a,a[1:])))
     if not (ordered(grid) and 2<=len(grid)<=65 and ordered(edges)
             and edges[0]==-90 and edges[-1]==90 and 1<=len(windows)<=16
-            and set(request)=={"powers_W","source","windows","offsets_deg"}):
+            and ordered(errors) and 1<=len(errors)<=33 and errors[0]>=-pi and errors[-1]<=pi
+            and len(errors)*len(grid)<=256
+            and set(request)-{"step_errors_rad"}=={"powers_W","source","windows","offsets_deg"}):
         raise ValueError("expected ordered offsets, detector edges and calibrated windows")
     common = dict(source=request["source"],powers_W=request["powers_W"])
     baseline = constrain(model,dict(common,readings=[]))
@@ -343,7 +346,14 @@ def register(model, request):
             raise ValueError("expected angular window and hard power interval")
         pairs.append([(locate(span[0]+d),locate(span[1]+d)) for d in grid])
 
-    def fit(i,j):
+    r,s = baseline["indices"]
+    product = 2*sqrt(common["powers_W"][r])*sqrt(common["powers_W"][s])
+    for w in windows:
+        phase = w.get("phase_rad",0)
+        if not (type(phase) in (float,int) and abs(phase)<=pi*2):
+            raise ValueError("bad nominal phase")
+
+    def fit(i,j,error,radius=0.):
         readouts,readings = {},[]
         for w,row in zip(windows,pairs):
             a,b = row[i]
@@ -355,23 +365,31 @@ def register(model, request):
                     continue
                 name = f"window_{len(readings)}"
                 readouts[name] = {f"glass_{r}":1 for r in range(l,h)}
-                readings.append(dict(channel=name,range_W=[L,U],saturated=False,
-                                     phase_rad=w.get("phase_rad",0)))
+                phase = drift = 0.
+                if "phase_rad" in w:
+                    phase = (w["phase_rad"]+error+pi)%(2*pi)-pi
+                    coupling = sum(H[key][r][s] for key in readouts[name])
+                    drift = product*abs(coupling)*2*sin(radius/2)
+                readings.append(dict(channel=name,range_W=[L-drift,U+drift],saturated=False,
+                                     phase_rad=phase))
         return constrain(model,dict(common,readouts=readouts,readings=readings))
 
     cells,witnesses,excluded = [],[],[]
-    for j,x in enumerate(grid):
-        exact = fit(j,j)
-        if exact["status"]=="bounded":
-            witnesses.append(dict(offset_deg=x,**exact["channels"]["absorbed"]))
-        if j:
-            outer = fit(j-1,j)
+    for e in errors:
+        for j,x in enumerate(grid):
+            exact = fit(j,j,e)
+            if exact["status"]=="bounded":
+                witnesses.append(dict(offset_deg=x,step_error_rad=e,**exact["channels"]["absorbed"]))
+    intervals = list(zip(errors,errors[1:])) or [(errors[0],errors[0])]
+    for l,h in intervals:
+        for j in range(1,len(grid)):
+            box = dict(offset_deg=grid[j-1:j+1],step_error_rad=[l,h])
+            outer = fit(j-1,j,(l+h)/2,(h-l)/2)
             if outer["status"]=="incompatible":
-                excluded.append(dict(offset_deg=[grid[j-1],x],certificate=outer.get("certificate")))
+                excluded.append(dict(**box,certificate=outer.get("certificate")))
                 continue
             bounds = outer.get("channels",baseline["channels"])["absorbed"]["range_W"]
-            cells.append(dict(offset_deg=[grid[j-1],x],outer_W=bounds,
-                              relaxed_status=outer["status"]))
+            cells.append(dict(**box,outer_W=bounds,relaxed_status=outer["status"]))
     if not cells:
         return dict(status="unresolved" if witnesses else "incompatible",witnesses=witnesses,excluded=excluded)
     return dict(status="bracketed" if witnesses else "unresolved",source=request["source"],
