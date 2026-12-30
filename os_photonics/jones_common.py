@@ -72,6 +72,10 @@ def solve(*, source, channels, depth, max_boxes=4096):
     if len({r["quantity"] for r in channels}) != len(channels):
         raise ValueError("one calibration and reading per independent quantity")
     charts = {s: [group for row in channels for group in _constraints(row, s)] for s in (1, -1)}
+    return _search(charts, source, depth, max_boxes)
+
+
+def _search(charts, source, depth, max_boxes):
     stack = [(s, i, 1, 0) for s in (-1, 1) for i in (-1, 0)]
     count = 0
     pending = 0
