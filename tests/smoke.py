@@ -1996,6 +1996,23 @@ def beat_controls():
     assert all(v["compatible"] for v in check["holdout"]) and not check["joint_compatible"]
     twin["fit"][0]["saturated"] = True
     assert calibrate(**twin)["status"]=="unresolved"
+    from os_photonics.beat_timing import infer as timing_fit
+    timing = runpy.run_path(str(example.with_name("beat_timing.py")))["experiment"]()
+    joint = json.loads(subprocess.check_output(
+        [sys.executable,"-m","os_photonics.beat_timing"],input=json.dumps(timing),text=True))
+    regions = joint["regions"]
+    print("Beat timing",regions,joint["holdout"])
+    assert len(regions)==3 and joint["joint_compatible"]
+    for v,t in zip(sorted(regions,key=lambda v:v["offset_s"]),(-167,33,233)):
+        low,high = v["offset_s"]
+        assert low<=t*1e-15<=high and high-low<1e-15
+        assert v["phase_rad"][0]<=.4<=v["phase_rad"][1]
+    survivor, = joint["holdout"][0]["compatible_regions"]
+    lo,hi = regions[survivor]["offset_s"]
+    assert lo<=33e-15<=hi
+    assert timing_fit(**dict(timing,offset_s=[0,10e-15]))["status"]=="inconsistent"
+    timing["holdout"][0]["gates"][1]["saturated"] = True
+    assert timing_fit(**timing)["joint_compatible"] is None
     print("Crossed beat",near["neglected_J"],finer["neglected_J"],far["neglected_J"])
     print("Beat gate",r["lower_forward_J"],r["upper_forward_J"],r["closure_J"])
 beat_controls()

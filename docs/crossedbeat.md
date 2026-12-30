@@ -72,7 +72,7 @@ For each gate provide a unique id and coefficients_J in constant,
 cosine, sine order. All gates must share the same additive phase δ,
 positive gain g, additive baseline b in joules and phase clock.
 Supply closed intervals gain and offset_J. Use one to six fit gates
-with hard reading_J intervals and saturated=false. Include one to
+with hard reading_J intervals and saturated=false. Include zero to
 four holdout gates. Their readings are optional. A saturated fit
 gate blocks inference. A missing or saturated holdout reading leaves
 the prediction available without a joint verdict.
@@ -100,3 +100,30 @@ the underlying spatial truncation.
 两种模型均可拟合。移至 50 nm 留出位置，完整场预测相容，只保留
 传播级次的模型不相容。原始读数由同一 H=1 结构重新求场生成，
 用于检验相位、标定与模型截断的区分能力，未验证真实器件。
+
+## Shared shutter delay / 公共快门延迟
+
+Run `python examples/beat_timing.py` after installation. Replay its
+request object with `python -m os_photonics.beat_timing < request.json`.
+For ordered vacuum wavelengths x,y in nm, moving a rectangular exposure
+later by t seconds adds 2π c (1/x − 1/y)t to the second-line phase,
+with c in nm/s. A single beat pair measures only this sum with the
+common unknown phase δ. Each pair has its own constant positive gain
+and baseline. Its gates use the same format as the calibration fit above.
+Nominal coefficients include propagation and commanded phase shifts.
+
+Clip the prior rectangle in (t,δ) against every surviving phase strip
+including whole turns. Keep the polygons, since separate interval
+projections lose correlations. Holdout pairs are evaluated separately
+against the original zero-based region indices and jointly for a single
+common point. A saturated holdout leaves the joint decision unknown.
+The numerical guard on each strip is 1e−12 times one plus the largest
+absolute projected phase on that polygon. Regions may meet at a wrap.
+Assume exact frequencies, gate widths, relative phase commands and
+stable common timing. Independent phase offsets per pair or clock drift
+invalidate this interpretation.
+
+合成数据直接移动 30 fs 的矩形快门，并给每对谱线的第二条加上相同的
+0.4 rad。每组用三个相移读数，误差限 1e−32 J。先验 ±300 fs 内，
+200 和 100 fs 拍频周期留下约 −167、33、233 fs 三个解。留出 125 fs
+一组仅与 33 fs 相容。区间外仍可有周期重复，不能据此确认绝对时刻。
