@@ -28,3 +28,29 @@ assert solve(**dict(case,visibility=[.1,.1]))["status"]=="fit_mismatch"
 assert solve(**dict(case,symmetric_swap=False))["status"]=="unresolved"
 assert solve(**dict(case,frames=[dict(r,T=0) for r in frames]))["status"]=="unresolved"
 print("Swap geometry, calibration and positive-net checks passed")
+
+import json
+from subprocess import check_output
+import sys
+from os_photonics.pupil_conditioned import Study
+
+sample = json.loads(check_output([sys.executable,"-I","-m","os_photonics","--python-example","pupil_standard"]))
+data = sample["meter"]
+del data["response_W"],data["outside"]["lines"]["tail"]["response_W"]
+sample["calibration"]["slope"] = [0,0]
+fit = Study(**sample)
+analyzer = dict(slope=0,curvature=0,response_W=[.3,-.3,.3,-.3,.3],outside_totals=[1],floor=1)
+nominal = fit.prepare(**analyzer)
+assert nominal["photon_total"]==[1.,1.] and nominal["error_W"]==0
+swap = dict(case)
+del swap["photon_total"],swap["scale_per_W"]
+args = dict(analyzer=analyzer,swap=swap,common_distribution=True,common_response=True)
+output = fit.assess(**args)
+assert output["combined_risk"]==.04 and output["status"]=="above"
+assert fit.assess(**dict(args,common_response=False))["status"]=="unresolved"
+# Held standards can exclude the nominal response, without changing
+# a fit-only photon bound or differential mismatch.
+sample["calibration"]["frames"][-1]["T"] *= 2
+wrong = Study(**sample).assess(**args)
+assert wrong["transfer"]==output["transfer"] and wrong["status"]=="holdout_mismatch"
+print("Conditional photon normalization and held standard checked")
