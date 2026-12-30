@@ -2806,3 +2806,51 @@ is included in this check.
 归一化密度变化。逐层 1024 子片的独立界面通量差核对积分和一阶矩。
 在均匀发热回路温度界内，横向起点和相位零处 16 项全部排除 1%
 层均密度误差限，最小下界超过 1.32%。此处只验耗散分布，未重求反馈。
+
+### Thermal transfer of signed moments / 有符号沉积矩的热传递
+
+`guided_moment_transfer.moment_response` accepts full-area equivalent
+watts by cosine mode, optical layer and centered moment degree. Multiply
+the harmonic power density by y to each degree **before** integration,
+using local normalized depth y in [−1/2,1/2]. Degree zero alone locates
+the source at the midpoint. A uniform layer also has nonzero even moments.
+Signed complex harmonic inputs are allowed. Outputs are layer mean rises
+and support heat flow in equivalent watts for each mode.
+
+Reciprocity gives the depth weight W of a temperature readout by
+heating the target layer uniformly. The support flux weight obeys the
+homogeneous diffusion equation and has zero slope at the exposed face.
+Both take the form W₀+B sinh(uy)/u+C(cosh(uy)−1)/u². Determine W₀
+from the known mean. Recover B and C from the face value difference
+and slope jump divided by sinhc(u/2). Use the zero-argument limits.
+For |u|≤2 sum odd and even degrees separately. Supply `variation_W`
+as an upper bound on integrated absolute deposition per mode and layer
+to obtain truncation bounds. The first omitted term at |y|=1/2 times
+a geometric sum dominates each parity. A complex coefficient's modulus
+can understate total variation when deposition changes phase with
+depth. The check against supplied moments is only necessary.
+
+[Comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228515607)
+and [tail test](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228541676).
+Run `python -I tests/guided_moment_transfer.py` and
+`python examples/guided_moment_transfer.py`. At each frozen state above
+use the absorption profile for 0.3 W equivalent incident power separately
+at lateral modes 0, 16, 1024, 4096 and temporal orders 0, 1, 2. All
+24 cases resolve between 128 and 256 optical subcells to half the
+10 µK and 1 nW targets. The uniform control includes moments through
+degree 12. Only the Taylor remainder for supplied moments is bounded.
+
+|Depth model|Temperature /24|Support /24|Temperature tail /24|Support tail /24|
+|---|---:|---:|---:|---:|
+|Uniform|0|2|—|—|
+|1|0|2|0|2|
+|2|24|12|12|12|
+|4|24|18|24|12|
+|8|24|24|24|24|
+
+输入按横向余弦阶、层和矩次数排列，单位为等效全口径瓦数。局部深度
+以层厚为单位，层中心为零。只给零阶相当于层中点热源，均匀层仍有
+非零偶数阶矩。按互易关系求层温度的深度权函数，分奇偶展开，给定
+沉积绝对值积分上界时用几何级数界定余项。冻结两频率的温度中心，
+比较各独立模式的热传递，阈值为 10 µK 和 1 nW。八阶两项均过
+24/24。仅界定已知矩的截断误差，不含舍入、矩输入误差或反馈变化。
