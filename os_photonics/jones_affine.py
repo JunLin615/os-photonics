@@ -7,7 +7,7 @@ from .jones_interval import _number
 AXES = ((1, 0), (0, 1), (-1, 0), (0, -1))
 
 
-def _rows(channel):
+def _rows(channel, gate=None):
     values, errors = channel["values"], channel["errors"]
     if (channel["quantity"] not in ("axial_N", "torque_Nm", "net_W", "other_W")
             or len(values) != 4 or len(errors) != 4 or not channel["observations"]):
@@ -19,11 +19,23 @@ def _rows(channel):
             raise ValueError("negative error")
         return y-e, y+e
 
-    for k, (y, e) in enumerate(zip(values, errors)):
-        yield AXES[k], False, bounds(y, e)
+    intervals = [bounds(y, e) for y, e in zip(values, errors)]
+    for k, pair in enumerate(intervals):
+        yield AXES[k], False, pair
+    inflation = 0
+    if gate is not None:
+        w, width = gate
+        # 2 max(|A|,|B|) bounds the two quarter-separated responses'
+        # difference for every common unknown phase.
+        inflation = width*max(max(abs(a-d), abs(b-c))
+                              for (a,b), (c,d) in zip(intervals, intervals[2:]))
     by_step = {}
     for k, y, e in channel["observations"]:
-        if type(k) is int and k in range(4):
+        if gate is not None:
+            if type(k) is not int or k not in (0, 1):
+                raise ValueError("expected plateaus labeled 0 or 1")
+            k = (w, 1-w) if k == 0 else (1-w, w)
+        elif type(k) is int and k in range(4):
             k = AXES[k]
         elif isinstance(k, (list, tuple)) and len(k) == 2:
             k = tuple(_number(v) for v in k)
@@ -32,6 +44,7 @@ def _rows(channel):
         else:
             raise ValueError("use steps 0 to 3 or a mean phasor pair")
         lo, hi = bounds(y, e)
+        lo, hi = lo-inflation, hi+inflation
         if k in by_step:
             a, b = by_step[k]
             lo, hi = max(lo, a), min(hi, b)
@@ -51,8 +64,8 @@ def _cofactors(rows, turn):
         yield (-1)**i*((c-a)*(f-b)-(e-a)*(d-b))
 
 
-def _groups(channel):
-    rows = list(_rows(channel))
+def _groups(channel, gate=None):
+    rows = list(_rows(channel, gate))
     if any(lo > hi for _, _, (lo, hi) in rows):
         yield ()
         return
@@ -73,13 +86,45 @@ def _groups(channel):
         yield {(-a, -b, -c) for a, b, c in alternatives}
 
 
-def solve(*, source, channels, depth, max_boxes=4096):
+def solve(*, source, channels, depth, max_boxes=4096, plateau_weight=None,
+          weight_radius=0, weight_depth=16, max_weight_boxes=128):
     """One independent unknown harmonic triple per channel with known phase averages."""
     if (not isinstance(source, str) or not source.strip() or not channels
             or type(depth) is not int or depth < 0 or type(max_boxes) is not int or max_boxes < 1
             or len({r["quantity"] for r in channels}) != len(channels)):
         raise ValueError("expected source, distinct channels and valid search limits")
-    groups = [g for row in channels for g in _groups(row)]
+    radius = _number(weight_radius)
+    if plateau_weight is None:
+        if radius:
+            raise ValueError("specify a plateau weight with its radius")
+        return _fit(source, channels, depth, max_boxes)
+    center = _number(plateau_weight)
+    if (radius < 0 or not 0 <= center-radius <= center+radius <= 1
+            or type(weight_depth) is not int or weight_depth < 0
+            or type(max_weight_boxes) is not int or max_weight_boxes < 1):
+        raise ValueError("invalid plateau weight interval or search limits")
+    stack = [(center, radius, 0)]
+    pending = count = 0
+    while stack and count < max_weight_boxes:
+        w, width, level = stack.pop()
+        count += 1
+        outer = _fit(source, channels, depth, max_boxes, (w, width))
+        if outer["status"] == "incompatible":
+            continue
+        inner = _fit(source, channels, depth, max_boxes, (w, 0)) if width else outer
+        if inner["status"] == "compatible":
+            return dict(inner, weight=str(w), weight_boxes=count)
+        if not width or level == weight_depth:
+            pending += 1
+        else:
+            stack.extend((w+s*width/2, width/2, level+1) for s in (1, -1))
+    pending += len(stack)
+    return dict(source=source, status="unresolved" if pending else "incompatible",
+                weight_boxes=count, pending_weight=pending)
+
+
+def _fit(source, channels, depth, max_boxes, gate=None):
+    groups = [g for row in channels for g in _groups(row, gate)]
     # A pi shift maps t to -1/t, reversing the polynomial coefficients.
     opposite = [{(c, -b, a) for a, b, c in g} for g in groups]
     return _search({1: groups, -1: opposite}, source, depth, max_boxes)

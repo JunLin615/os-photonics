@@ -89,3 +89,38 @@ adds 24 matches including a gate with zero mean.
 权重分别 75% 与 25%。均值为零时只观察常数项。均值视为已知，
 不包含触发偏差或非线性探测。两种合成曝光各 12 个原始输入相容，
 各 12 个转矩互换排除；若误作瞬时读数，全部原始输入都被错排。
+
+## Uncertain complementary gates / 互补曝光的权重不确定性
+
+Set plateau_weight to the nominal fraction w and weight_radius to
+its common absolute uncertainty. This mode takes only labels 0 and 1.
+They stand for mean phasors (w,1−w) and (1−w,w), respectively. Both
+platforms have fixed input magnitude and are separated by exactly π/2.
+The entire weight interval must lie within [0,1]. All channels share w.
+
+At the center of a subinterval of radius r, relax each exposure error
+by 2r times an upper bound on max(|A|,|B|) from opposite calibration
+intervals. This follows from the difference between two quarter-separated
+responses, bounded by |A−B|+|A+B|. Exclude the whole interval only
+when this outer model has no fit. A witness requires a second fit with
+the original errors at the center. Use weight_depth (default 16) and
+max_weight_boxes (128) to limit subdivisions. An unresolved search can
+contain feasible weights. A returned weight need not be unique.
+
+两个平台相差四分之一周期且幅度固定，标签 0 和 1 分别采用 (w,1−w)
+与 (1−w,w) 两组曝光比例。所有通道共享 w。只在判空时按相反标定
+读数给出的最大振幅扩大误差。相容结果必须在原误差下有共同权重见证，
+未决可能包含可行权重。
+
+Run `python -I tests/jones_weight.py` and
+`python -I benchmarks/jones_weight.py <a.jsonl` using the same direct
+continuum data as the prior check. See [the registered inputs](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8233867353).
+
+The nominal weights reject all 16 original pairs. Fitting the common
+weight within ±1/64 recovers all 16 and excludes 16/16 torque swaps.
+When the torque fraction alone moves in the opposite direction, nine
+cases are excluded but seven still have common-weight witnesses.
+The largest search used 54 weight intervals.
+
+标称权重误排全部 16 组原例，允许 ±1/64 后均有见证，并排除全部
+交换。仅转矩权重偏差方向相反时，9 组排除，另 7 组仍有共同解。
