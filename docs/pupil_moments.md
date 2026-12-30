@@ -2583,3 +2583,27 @@ gives a negative upper bound in all 128 trials at 10⁸ and 10¹⁰.
 gain_mode 以每次亮场编号指定有效增益的有符号系数。非零时分段的是
 共用系数 t。两色真差为正，错误固定等增益时中高两档全部判为负。
 保留增益不确定度后全部覆盖，但未能判定符号。这是曝光平均模型。
+
+### Reference counts / 独立参考计数
+
+Add references to ramp_dark as a list of independent exposures.
+Each has id, ports and dark as above, gain_coefficient s and a
+plus_share interval strictly inside (0,1) before applying gain.
+The common g,t also apply to the references. Split risk among all
+sample and reference exposures. Divide measured net odds by
+reference odds to constrain g+s t. Intersect every lower line for
+g with every upper line to bound t. For each panel take linear
+extrema at endpoints and line crossings. An empty calibration
+returns reference_mismatch. Save the original frame labels.
+
+Run `python benchmarks/ramp_standards.py`. Add two nominally balanced
+standards to the 192 two-color cases, allowing g in [.98,1.02].
+Both 1 and 16 panels cover all true differences at all three
+reference share half-widths. Positive lower bounds number 124, 64
+and 0 for 0, .0005 and .002. Swapping the reference gain labels
+misses 13 truths with exact standards despite unchanged sign counts.
+
+每个参考曝光有独立暗场、增益系数及应用增益前的正端份额区间。
+参考和样品共用风险预算及两个增益参数。假定参考半宽依次为 0、
+.0005、.002 时，各覆盖 192/192，能判正的分别有 124、64、0。
+交换参考标签后零半宽漏掉 13 项。未使用实测精度。
