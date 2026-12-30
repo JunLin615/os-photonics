@@ -13,7 +13,7 @@ def _json(z):
 def _validate(study):
     keys = {"source","wavelength_nm","radius_nm","radius_error_nm","n","index_radius",
             "max_order","slit_half_deg","offset_limit_deg","gain_error","readings","margin","error"}
-    extra = {"observation_error","differential_gain","differential_offset_deg"}
+    extra = {"phase_error_rad","observation_error","differential_gain","differential_offset_deg"}
     if not keys <= set(study) <= keys|extra|{"gain_links","offset_links","slit_slope","slope_error","shared_slope","slit_phase_rad"} or not 1<=len(study["readings"])<=64:
         raise ValueError("supply a single family and 1–64 unweighted readings")
     for k in ("radius_error_nm","index_radius","slit_half_deg","offset_limit_deg",

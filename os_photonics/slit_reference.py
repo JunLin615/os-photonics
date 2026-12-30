@@ -1,10 +1,10 @@
 """Fit a normalized linear field and phase ramp to coherent half-slit pilots."""
 from cmath import exp
-from math import sqrt
+from math import sqrt, ceil, floor
 import json
 import sys
 
-from .slit_counts import project
+from .slit_counts import project, infer
 from .slit_kernel import _transform
 from .complex_gain import _real
 
@@ -84,5 +84,30 @@ def calibrate(*,source,alpha,left,right,slope,phase_rad,uniform_pilot,linear_pro
                 disk_radii=[dL,dR])
 
 
+def solve(*,pilot,receiver,alpha,matched,center_calibrated):
+    """Propagate coherent calibration ranges, not their midpoint alone."""
+    if not 0<_real(alpha)<1 or _real(pilot["alpha"])+_real(receiver["alpha"])>_real(alpha):
+        raise ValueError("combined risk exceeds budget")
+    if {"slit_slope","slit_phase_rad","shared_slope","slope_error","phase_error_rad"} & set(receiver["study"]):
+        raise ValueError("pilot supplies the angular response")
+    result = calibrate(**pilot)
+    base = dict(alpha=alpha,calibration=result)
+    if result["status"]!="bounded":
+        return dict(base,status=result["status"])
+    if matched is not True or center_calibrated is not True:
+        return dict(base,status="unresolved",reason="require matched response and calibrated center")
+    def box(pair):
+        size = 10**12
+        a,b = floor(_real(pair[0])*size),ceil(_real(pair[1])*size)
+        return (a+b)/(2*size),(b-a)/(2*size)
+    beta,db = box(result["slope"])
+    phase,dt = box(result["phase_rad"])
+    study = dict(receiver["study"],slit_slope=beta,slope_error=db,slit_phase_rad=phase,
+                 phase_error_rad=dt,shared_slope=True)
+    out = infer(**dict(receiver,study=study))
+    return dict(base,status=out["status"],receiver=out)
+
+
 if __name__=="__main__":
-    json.dump(calibrate(**json.load(sys.stdin)),sys.stdout,allow_nan=False)
+    q = json.load(sys.stdin)
+    json.dump((solve if "pilot" in q else calibrate)(**q),sys.stdout,allow_nan=False)

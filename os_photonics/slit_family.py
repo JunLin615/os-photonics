@@ -49,6 +49,17 @@ def _field(report, counter, angle, component, half, offset, gain, slope=0., firs
     return center,radius,index,pointing,gain*center,rem
 
 
+def _peak(report,z,j):
+    # Absolute cap before receiver gain or phase, uniform over all angles.
+    peak = report["amplitude_tail"]*(1+abs(z))
+    for row,basis in zip(report["terms"],_basis(len(report["terms"]))):
+        for k,key in enumerate(("a","b")):
+            f = row[key]
+            cap = sum(abs(complex(*f[u])) for u in ("center","radius","index"))+f["error"]
+            peak += abs(1+(-1)**(row["l"]+1+k)*z)*cap*sum(map(abs,basis[k^j]))
+    return peak
+
+
 def _coefficients(wavelength_nm,radius_nm,n,max_order,radius_error_nm,index_radius):
     case = dict(task="mie",wavelength_nm=wavelength_nm,radius_nm=radius_nm,n=n,
                 max_order=max_order,counter=dict(amplitude=[0,1]),force_irradiance_W_m2=1,
@@ -118,7 +129,7 @@ def bound(*, source, wavelength_nm, radius_nm, radius_error_nm, n, index_radius,
           max_order, slit_half_deg, offset_limit_deg, gain_error, readings, margin, error,
           observation_error=0, differential_gain=0, differential_offset_deg=0,
           gain_links=None, offset_links=None, correlated=False,
-          slit_slope=0, slope_error=0, shared_slope=True, slit_phase_rad=0):
+          slit_slope=0, slope_error=0, shared_slope=True, slit_phase_rad=0, phase_error_rad=0):
     """One wavelength. Each group shares a gain disk and pointing interval."""
     if not isinstance(source,str) or not source.strip() or not readings:
         raise ValueError("expected a source and weighted readings")
@@ -129,7 +140,8 @@ def bound(*, source, wavelength_nm, radius_nm, radius_error_nm, n, index_radius,
     if (_real(slope_error)<0 or abs(_real(slit_slope))+_real(slope_error)>1
             or type(shared_slope) is not bool):
         raise ValueError("expected nonnegative slit weights throughout uncertainty")
-    if abs(_real(slit_phase_rad))>pi or (slit_phase_rad and not slit_half_deg):
+    if (_real(phase_error_rad)<0 or abs(_real(slit_phase_rad))+_real(phase_error_rad)>pi
+            or ((slit_phase_rad or phase_error_rad) and not slit_half_deg)):
         raise ValueError("phase requires positive half width and at most pi radians")
     motion = _real(offset_limit_deg)+_real(differential_offset_deg)
     fraction = float(_real(differential_offset_deg)/motion) if motion else 0.
@@ -157,17 +169,28 @@ def bound(*, source, wavelength_nm, radius_nm, radius_error_nm, n, index_radius,
     if report["status"] != "bounded":
         return dict(source=source,status="unresolved",reason="coefficient_range")
     signal = radius = rem = drift = scale = tilt = tilt_width = 0.
+    phase_linear = phase_rem = 0.
     index = 0j
     angles,gains = {},{}
     for group,z,t,j,y,w in rows:
         w /= norm
         c,r,d,a,g,e = _field(report,z,t,j,slit_half_deg,float(motion),gain_error,slit_slope,phase_rad=slit_phase_rad)
-        if slope_error:
+        if slope_error or phase_error_rad:
             extra = _field(report,z,t,j,slit_half_deg,float(motion),gain_error,first=True,phase_rad=slit_phase_rad)
             term = (w*extra[0]).real
             tilt += term if shared_slope else abs(term)
             tilt_width += abs(w)*sum(abs(x) for x in extra[1:])
             scale += abs(w)*differential_gain*slope_error*sum(abs(x) for x in extra)
+        if phase_error_rad:
+            second = _field(report,z,t,j,slit_half_deg,float(motion),gain_error,
+                            first=2,phase_rad=slit_phase_rad)
+            derivative = 1j*(extra[0]+slit_slope*second[0])
+            phase_linear += (w*derivative).real
+            variation = sum(map(abs,extra[1:]))+abs(slit_slope)*sum(map(abs,second[1:]))
+            peak = _peak(report,z,j)*(1+gain_error)
+            # ∫ x²(1+beta*x) dx/2 = 1/3, even at the perturbed slope.
+            phase_rem += abs(w)*(variation+slope_error*sum(map(abs,second))
+                                 +phase_error_rad*peak/6+differential_gain*peak/2)
         # Expand about the full angular interval, then partition the
         # derivative into shared and component-specific real shifts.
         drift += abs((w*a).real)*fraction
@@ -185,6 +208,8 @@ def bound(*, source, wavelength_nm, radius_nm, radius_error_nm, n, index_radius,
                 observation=observation_error,differential_gain=scale,differential_offset=drift)
     if slope_error:
         cost["slope"] = slope_error*(abs(tilt)+tilt_width)
+    if phase_error_rad:
+        cost["phase"] = phase_error_rad*(abs(phase_linear)+phase_rem)
     if type(correlated) is not bool:
         raise ValueError("correlated must be boolean")
     if correlated:

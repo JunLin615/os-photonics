@@ -3,7 +3,7 @@ import json
 import sys
 from math import pi, sqrt, isfinite, radians, cos
 from .complex_gain import _real, _pair
-from .slit_family import bound, _coefficients, _field
+from .slit_family import bound, _coefficients, _field, _peak
 
 
 def _force(report,wave,z,irradiance):
@@ -96,6 +96,8 @@ def _illumination(study,report,delta,A):
                          study["offset_limit_deg"]+study.get("differential_offset_deg",0),
                          study["gain_error"],first=True,phase_rad=-study.get("slit_phase_rad",0))
             width += study["slope_error"]*sum(map(abs,odd))
+        if study.get("phase_error_rad",0):
+            width += study["phase_error_rad"]*_peak(report,0,j)*(1+study["gain_error"])/2
         width += study.get("differential_gain",0)*(abs(c)+width)
         slope += v*c
         residual += abs(v)*(abs(c)*(delta**2/2+A*delta)+width*(A+delta))
