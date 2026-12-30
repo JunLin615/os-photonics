@@ -435,3 +435,6 @@ lower bound assumes the fixed synthetic readings and exact arithmetic.
 介电常数虚部的上确界。正向计算在反差达到一时未决，反推所得只是
 必要下界。小核算例沿用球心相位和正向场归一化，参考损耗积分仍含
 离散误差。不能由此确定扰动的径向形状、符号或位置。
+
+[Finite-surface flux](vacuum_stress.md) reconstructs the exterior
+fields for an independent pressure check. 另可用近场应力复核受力。

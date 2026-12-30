@@ -1,0 +1,128 @@
+"""Finite-surface flux checks for vacuum scatterers. Optional NumPy."""
+from math import pi, isfinite
+import numpy as np
+
+
+def _unit(a):
+    v = np.asarray(a, dtype=float)
+    if v.shape != (3,) or not abs(np.linalg.norm(v)-1) <= 1e-12:
+        raise ValueError("expected a real unit triple")
+    return v
+
+
+def _complex(values):
+    v = np.asarray(values, dtype=float)
+    if v.shape[-1:] != (2,) or not np.isfinite(v).all():
+        raise ValueError("expected finite complex pairs")
+    return v[...,0]+1j*v[...,1]
+
+
+def _sphere(terms, k, radius, normals, z):
+    # Scattered waves only. Use Hankel recurrence, then electromagnetic
+    # duality for H: swap electric and magnetic channels and rotate by 90°.
+    q = k*radius
+    h = [-1j*np.exp(1j*q)/q, -(1+1j/q)*np.exp(1j*q)/q]
+    mu = normals[:,2]
+    rho = np.sqrt(1-mu*mu)
+    c,s = normals[:,0]/rho, normals[:,1]/rho
+    et = np.stack([mu*c,mu*s,-rho],axis=1)
+    ep = np.stack([-s,c,np.zeros_like(s)],axis=1)
+    E = np.zeros_like(normals,dtype=complex)
+    H = np.zeros_like(E)
+    prev,p = 0.,np.ones_like(mu)
+    if not 1 <= len(terms) <= 32:
+        raise ValueError("use 1–32 consecutive spherical orders")
+    for l,row in enumerate(terms,1):
+        if row["l"] != l:
+            raise ValueError("missing spherical order")
+        pair = _complex([row["a"],row["b"]])
+        if pair.shape != (2,):
+            raise ValueError("expected two scalar multipole coefficients")
+        a,b = pair
+        parity = (-1)**(l+1)
+        a *= 1+parity*z
+        b *= 1-parity*z
+        tau = l*mu*p-(l+1)*prev
+        w = -1j**(l-1)*(2*l+1)/(l*(l+1))
+        radial = w*l*(l+1)*rho*p*h[l]/q
+        tangent = w*(h[l-1]-l*h[l]/q)
+        azimuth = w*1j*h[l]
+        for field,u,v,A,B in ((E,c,-s,a,b),(H,s,c,b,a)):
+            field += (u*A*radial)[:,None]*normals
+            field += (u*(A*tangent*tau+B*azimuth*p))[:,None]*et
+            field += (v*(A*tangent*p+B*azimuth*tau))[:,None]*ep
+        prev,p = p, ((2*l+1)*mu*p-(l+1)*prev)/l
+        h.append((2*l+1)*h[l]/q-h[l-1])
+    return E,H
+
+
+def _particles(moments,k,points):
+    r = np.asarray([m["center_nm"] for m in moments],dtype=float)
+    p = _complex([m["moment_nm3"] for m in moments])
+    if r.shape != p.shape or r.shape != (len(moments),3):
+        raise ValueError("expected electric dipole triples")
+    if not np.all(np.linalg.norm(r,axis=1)<np.linalg.norm(points[0])):
+        raise ValueError("stress sphere must enclose every dipole")
+    E,H = (np.zeros_like(points,dtype=complex) for _ in range(2))
+    for i in range(0,len(points),64):
+        u = points[i:i+64,None,:]-r
+        d = np.linalg.norm(u,axis=2,keepdims=True)
+        u /= d
+        q = k*d
+        phase = np.exp(1j*q)/d**3
+        parallel = u*np.sum(p*u,axis=2,keepdims=True)
+        E[i:i+64] = np.sum(phase*((q*q+1j*q-1)*p+(3-3j*q-q*q)*parallel),axis=1)
+        H[i:i+64] = np.sum(phase*(q*q+1j*q)*np.cross(u,p),axis=1)
+    return E,H
+
+
+def integrate(*,source,wavelength_nm,irradiance_W_m2,surface_nm,object_nm,counter,
+              nodes,terms=None,moments=None,direction=(0,0,1),polarization=(1,0,0)):
+    """Return vector force and net absorption on a sphere centered at the origin."""
+    if (not isinstance(source,str) or not source.strip() or (terms is None)==(moments is None)
+            or not all(isfinite(x) and x>0 for x in
+                       (wavelength_nm,irradiance_W_m2,surface_nm,object_nm))
+            or surface_nm<=object_nm or type(nodes) is not int or not 2<=nodes<=128):
+        raise ValueError("expected one source representation and an enclosing surface")
+    axis,pol = _unit(direction),_unit(polarization)
+    z = _complex(counter)
+    if z.ndim or abs(axis@pol)>1e-12:
+        raise ValueError("expected transverse polarization and a complex counter amplitude")
+    k = 2*pi/wavelength_nm
+    mu,w = np.polynomial.legendre.leggauss(nodes)
+    phi = np.arange(2*nodes)*pi/nodes
+    rho = np.sqrt(1-mu*mu)[:,None]
+    normal = np.stack([rho*np.cos(phi),rho*np.sin(phi),
+                       np.broadcast_to(mu[:,None],(nodes,2*nodes))],axis=2).reshape(-1,3)
+    area = np.repeat(w,2*nodes)*pi/nodes*surface_nm**2
+    points = surface_nm*normal
+    if terms is not None:
+        frame = np.stack([pol,np.cross(axis,pol),axis])
+        # Integrate in the beam frame, avoiding coordinate poles.
+        E,H = _sphere(terms,k,surface_nm,normal,z)
+        E,H,normal,points = E@frame,H@frame,normal@frame,points@frame
+    else:
+        E,H = _particles(moments,k,points)
+    wave = np.exp(1j*k*(points@axis))[:,None]
+    e = (wave+z*wave.conj())*pol
+    h = (wave-z*wave.conj())*np.cross(axis,pol)
+
+    def flux_difference():
+        traction = np.zeros_like(normal)
+        for field,incident in ((E,e),(H,h)):
+            radial = np.sum(field.conj()*normal,axis=1,keepdims=True)
+            cross = np.sum(incident.conj()*normal,axis=1,keepdims=True)
+            traction += ((field+incident)*radial+field*cross).real
+            traction -= normal*np.sum((field*(field/2+incident).conj()).real,axis=1,keepdims=True)
+        poynting = np.cross(E,(H+h).conj())+np.cross(e,H.conj())
+        outward = np.sum(normal*poynting.real,axis=1)
+        return np.column_stack((traction,outward,np.cross(points,traction)))
+
+    total = area@flux_difference()
+    if not np.isfinite(total).all():
+        raise ArithmeticError("nonfinite stress integral")
+    force = total[:3]*irradiance_W_m2*1e-18/299792458
+    torque = total[4:]*irradiance_W_m2*1e-27/299792458
+    return dict(source=source,surface_nm=surface_nm,nodes=nodes,force_N=force.tolist(),
+                torque_Nm=torque.tolist(),
+                absorption_nm2=float(-total[3]),longitudinal_N=float(force@axis))
