@@ -145,3 +145,27 @@ for mean in (.5,5.,20.):
             covered += mass
         mass *= mean/(i+1)
     assert covered>=.95
+
+
+# A simultaneous monitor is itself a count. Condition on the pair sum.
+monitor = dict(id="comparison",count=100,reference_count=4,unit_ratio=[50,50],
+               independent_dark_free=True)
+wide = family([monitor])["rows"][0]["fraction"]
+known = family([dict(zero,count=100,scale_counts=[200,200])])["rows"][0]["fraction"]
+assert .1584<wide[0]<.1585 and wide[1]==1 and known[1]<.7
+print("Monitor uncertainty",wide,known)
+empty = dict(monitor,count=0,reference_count=0)
+assert family([empty])["rows"][0]["fraction"]==[0.,1.]
+no_signal = family([dict(empty,reference_count=8)])["rows"][0]["signal_probability"]
+assert abs(no_signal[1]-(1-.025**(1/8)))<1e-14
+
+# Independently sum the exact conditional binomial distribution.
+for size in (5,25):
+    limits = [family([dict(monitor,count=k,reference_count=size-k,
+                           unit_ratio=[1,1])])["rows"][0]["fraction"]
+              for k in range(size+1)]
+    for true in (.1,.5,1.):
+        prob = true/(1+true)
+        coverage = sum(math.comb(size,j)*prob**j*(1-prob)**(size-j)
+                       for j,r in enumerate(limits) if r and r[0]<=true<=r[1])
+        assert coverage>=.95
