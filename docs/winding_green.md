@@ -1530,3 +1530,32 @@ leave the Cartesian voxel errors unresolved.
 497 nm。嵌套 Green 二阶解对照迭代球壳，12 窗四量双端全通过。
 漏掉梯度时两个功率量仍全通过，轴力和转矩全失败，其中轴力
 4 窗反号。两种算法均使用球谐展开，不能据此消除体素法的误差。
+
+### Polar gradient on Cartesian sites / 体素中的极向梯度
+
+Run `python benchmarks/jones_odd_voxel.py >odd_voxel.jsonl` for
+[the registered transfer](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8235607258).
+Use diameter counts 6, 7, 8 and two equivalent orientations. Each
+control subtracts voxel quadratures of a baseline object and adds the
+collocation quadratures of the same baseline before finding extrema.
+The uniform baseline removes the entire perturbation. The even
+baseline removes only the polar gradient.
+
+| Method | Fz | Tz | Net | Other | All four |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Direct | 24 | 0 | 0 | 9 | 0 |
+| Uniform | 47 | 1 | 0 | 36 | 0 |
+| Even | 70 | 20 | 33 | 56 | 11 |
+
+Counts are out of 72. The even baseline passes jointly in 2/36
+at 142.08/532 nm and 9/36 at 169/497 nm. Uniform subtraction yields
+nine negative sideband minima at the larger radius. Seven windows
+give a definite opposite sign. Subtracting and adding powers need
+not preserve a nonnegative quadratic form. These signed errors are
+retained. The sampling check alone cannot certify field accuracy.
+
+两种补偿都先减同格基线再加球壳基线，最后求相位窗极值。均匀
+球基线删去整个扰动，偶项基线只删极向梯度。每法 72 项，直接
+和均匀球补偿四量联合均为零。偶项补偿两几何各 2/36、9/36。
+均匀球补偿在较大球上有 9 个负侧带功率下界，7 窗明确反号。
+功率相减后相加未必保持非负性，保留非物理结果。
