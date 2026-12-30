@@ -2,7 +2,7 @@
 const substrate=require("./substrate2d.cjs")
 const pi=Math.PI
 const positive=x=>Number.isFinite(x)&&x>0
-module.exports=function subfocus({source,device,power_W,length_y_m,pupil,focus_nm=[0,0],
+module.exports=function subfocus({glass_edges_deg:edges,source,device,power_W,length_y_m,pupil,focus_nm=[0,0],
   panels=4,atol=1e-6}){
   if(!(typeof source==="string"&&source.trim()&&positive(power_W)&&positive(length_y_m)
     &&device.angle_deg===undefined&&device.panels===undefined&&device.rtol===undefined&&
@@ -45,10 +45,22 @@ module.exports=function subfocus({source,device,power_W,length_y_m,pupil,focus_n
     }
     return out
   }
+  if(edges!==undefined) {
+    if(device.incidence_side!=='substrate'||!Array.isArray(edges)||edges.length<2||edges.length>65||
+      edges[0]!==-90||edges.at(-1)!==90||
+      !edges.every((v,i)=>Number.isFinite(v)&&(!i||v>edges[i-1])))
+      throw Error("Glass incidence requires ordered detector edges from -90 to 90")
+    beam.collect=(k,m,tm,radiation,n)=>require('./glassbins.cjs')(
+      edges,pupil,focus_nm,energy,power_W,k,m,tm,radiation,n,substrate.integrate)
+  }
   const solve=n=>substrate.focus(device,n,beam)
   const a=solve(panels),{field,...b}=solve(2*panels)
   const change=Object.fromEntries(["upper","lower"].map(side=>[side,b[side].total-a[side].total]))
   const cell_l1=b.cells.flat().reduce((s,x,i)=>s+Math.abs(x-a.cells[Math.floor(i/b.cells[0].length)][i%b.cells[0].length]),0)
+  if(edges) {
+    change.detector_l1=b.glass_bins.reduce((s,r,i)=>s+Math.abs(r.total_W-a.glass_bins[i].total_W),0)/power_W
+    change.detector_closure=b.glass_bins.reduce((s,r)=>s+r.total_W,0)/power_W-b.lower.total
+  }
   const optical_theorem=b.extinction+b.upper.interference+b.lower.interference
   const metric=Math.max(...Object.values(change).map(Math.abs),Math.abs(b.balance),
     Math.abs(optical_theorem),Math.abs(b.supercritical-a.supercritical),cell_l1)
