@@ -243,3 +243,49 @@ only the denominator actually raises heat error from 15.93% to 32.43%.
 共振处热分子误差分别为 44.25%、6.07%、1.63%，压力为 7.89%、2.27%、0.62%。
 两格首频与压力分子和固定 Physics 对照相对差小于 1e−8。参考替换仅供诊断，
 保留全部原失败。两格在 0.9 倍频时仅换分母反而使热误差从 15.93% 升至 32.43%。
+
+### Extrapolating the resonance
+
+For the same scalar response, load, frequency and simple mode on both meshes,
+`os_photonics.guided_refine.refine_response` accepts `coarse` and `fine`
+triples (total phasor, first phasor, first denominator in s⁻²). With halved
+spacing, R(c,f)=f+(f−c)/3 assumes quadratic leading error. `direct` applies R
+to the total. `projected` applies R separately to the background (total minus
+first), numerator (first times denominator), and denominator before division
+and addition. Avoid crossings or near-zero extrapolated denominators.
+A single pair supplies no error bound. No analytic response enters R.
+
+[Plan](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8223975396)
+and [freeze](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8223990517)
+use 0.96, 0.98, 0.99, 1.01, 1.02 and 1.04 times the same reference frequency
+to define synthetic drives. Run with the pinned environment:
+
+```sh
+python examples/guided_forecast.py > /tmp/guided.json
+python examples/guided_forecast_check.py < /tmp/guided.json
+```
+
+Counts below or equal to 5% relative complex error per channel out of six,
+with peak joint error. Direct extrapolation also passes all fine-pair tests.
+The coarser pair still fails all heat tests.
+
+| divisions | method | heat | pressure | joint | peak joint |
+|---|---|---:|---:|---:|---:|
+| 2→4 | fine | 0 | 0 | 0 | 28.50% |
+| 2→4 | direct | 0 | 1 | 1 | 22.64% |
+| 2→4 | projected | 0 | 5 | 5 | 5.14% |
+| 4→8 | fine | 1 | 3 | 3 | 7.32% |
+| 4→8 | direct | 6 | 6 | 6 | 1.79% |
+| 4→8 | projected | 6 | 6 | 6 | 0.78% |
+
+### 共振附近的网格外推
+
+在上方命令所用的固定环境中，先生成预测再读入核对。粗细网格的载荷、频率、
+读出和单根模态必须一致，间距减半。`refine_response` 输入两组三元组
+（总复响应、首阶复响应、单位 s⁻² 的首阶分母）。假设主误差正比于网格间距平方，
+直接法外推总响应，分项法分别外推剩余响应、首阶分子和分母再组合。
+避开模态交叉和外推分母近零情形。单对网格无法提供严格误差界。
+
+上表为六个新合成驱动频点热、压力和联合读出复相对误差不超过 5% 的次数，
+最后一列是最大联合误差。两种外推在 4→8 格均过全部频点，但 2→4 格的热通道
+全部未过。解析频率沿用来设置驱动与阻尼，预测未使用连续体响应。
