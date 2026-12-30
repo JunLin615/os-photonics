@@ -3075,3 +3075,53 @@ layer means, and exclusion of rounding still apply.
 另按时间复条带界定积分场的时间别名。2048 点四阶与八阶均
 0/32，8192 点分别 20/32 和 32/32；差分读出排除统一运动
 12/16、16/16。仅探测积分连续，热反馈仍限固定网格，不含舍入。
+
+### Untruncated periodic diffusion / 全阶周期扩散
+
+`guided_moment_continuous.continuous_feedback` takes the moment-cycle
+settings plus a temperature radius, analytic time half-width `strip`
+and lateral residual cutoff `expansion`. The center is the returned
+finite temperature series. The target has exact depth deposition and
+all thermal orders in time and x. **Each segment and optical layer
+still uses its mean temperature to set a single index.**
+
+1. Evaluate the pump again at the center. Compare the resulting
+   thermal response to the center, including Taylor remainder. For
+   real perturbations within the ball, use a uniform bound on the
+   loss-density derivative in each layer and the positive static
+   full-face response. This gives a local gain g.
+2. Extend the pump to complex time phase by pairing each analytic
+   field with the conjugate at conjugated phase. Bound traveling waves
+   over the depth and use the DC temperature plus a cosh-weighted
+   harmonic spread. Count both omitted harmonics and their aliases.
+   Propagate that absolute source error by the full positive heat map.
+3. Bound internal source jumps per normalized strip width using the
+   illumination contrast and optical derivative along the segment
+   joining neighboring temperatures. Bound each sampled time coefficient
+   by the lesser of the real envelope and the sum over its analytic
+   aliases. Use the pointwise volume bound on the spatial cosine tail.
+   Strip averaging can supply an additional factor 2/(πm width).
+4. The largest sampled residual minus the tails gives a lower bound.
+   If it exceeds (1+g) times the radius, the ball excludes a fixed
+   point. The upper bound uses absolute temporal sums and the usual
+   (1−g) test. These statements exclude rounding.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228919183)
+and [exclusion](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228954268).
+Run `python -I tests/guided_moment_continuous.py` and
+`python examples/guided_moment_continuous.py`.
+
+At 1024 residual modes all eight cases remain unresolved. Increasing
+the residual calculation to 4096 at the same center, all four 10 mK
+balls contain a local periodic solution. All four 10 µK balls, initially
+unresolved by the upper bound, are excluded by lower residuals above
+1.145 mK. For analytic widths 1.5 and 2 rad the largest upper errors
+are respectively 4.941 and 4.882 mK. A tiny last iteration step on the
+finite grid misses this discrepancy.
+
+在同一有限温度中心重算泵浦，按复时间条带控制时间截断与别名，
+按相邻条带的光强和温差控制体热源跳变与空间尾。用正热核传播
+光学导数与时间残差。目标覆盖全部扩散阶及层内真实行波耗散，
+但折射率仍由各段各层均温决定。1024 阶残差求积 8 项未决，
+4096 阶下 10 mK 球 4 项均过，10 µK 球原先未决的 4 项由残差
+下界全部排除。有限迭代步差小不能代替全阶误差界。
