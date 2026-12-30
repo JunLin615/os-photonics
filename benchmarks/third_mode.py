@@ -37,22 +37,23 @@ def reverse(p, order, angles):
     return out
 
 
-def mode(p, moments, m):
+def mode(p, moments, m, k=K):
     phi = np.arange(45)*2*np.pi/45
     u, a = np.meshgrid(MU, phi, indexing="ij")
     s = np.sqrt(1-u*u)
     rays = np.stack([s*np.cos(a), s*np.sin(a), u], axis=2)
     south = np.stack([u*np.cos(a), u*np.sin(a), -s], axis=2)
     basis = np.stack([south, np.cross(rays, south)], axis=2)
-    field = np.exp(-1j*K*(rays@p.T))@moments
-    return K*K*np.einsum("ijcd,ijd,j->ic", basis, field, np.exp(-1j*m*phi)/len(phi))
+    field = np.exp(-1j*k*(rays@p.T))@moments
+    return k*k*np.einsum("ijcd,ijd,j->ic", basis, field, np.exp(-1j*m*phi)/len(phi))
 
 
-def voxel(worker, setup, g, m):
+def voxel(worker, setup, g, m, wavelength_nm=532):
+    k = 2*np.pi/wavelength_nm
     axis, n, frame, _, _, sites, points, vol = setup
     p = points@frame.T
     base = geometry(n)
-    base.update(direction=frame[2].tolist(), polarization=(frame[:2].T/np.sqrt(2)).tolist(),
+    base.update(wavelength_nm=wavelength_nm, direction=frame[2].tolist(), polarization=(frame[:2].T/np.sqrt(2)).tolist(),
                 rtol=1e-12)
     base["sphere"].update(linear_correction=True, radial_correction=True,
                           harmonic_correction=True, cubic_correction=True)
@@ -78,12 +79,12 @@ def voxel(worker, setup, g, m):
         raise ArithmeticError(series["status"])
     terms = series["terms"]
     fields = [transform(row["material_field"]) for row in terms[:2]]
-    third = mode(p, transform(terms[2]["moment_nm3"]), m)
+    third = mode(p, transform(terms[2]["moment_nm3"]), m, k)
     baseline = {}
     for d in STEPS:
         index = [dict(ijk=s["ijk"], n=[z.real, z.imag]) for s, z in zip(sites, N+d*g)]
         raw = total(run(sphere=dict(base["sphere"], site_indices=index)))
-        baseline[d] = dict(raw=mode(p, raw, m), matched=mode(p, raw-total(out), m),
+        baseline[d] = dict(raw=mode(p, raw, m, k), matched=mode(p, raw-total(out), m, k),
                            linear=np.zeros_like(third), direct=d**3*third)
     return fields, baseline
 

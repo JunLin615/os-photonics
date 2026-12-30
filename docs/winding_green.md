@@ -91,3 +91,29 @@ independent of voxel orientation and grid.
 固定四次重建的体素一阶内场，再用格林函数重算二阶，全部 36 项达到
 原复幅与功率门槛。该方法仍使用球对称背景与已知单绕数，不表示原
 体素通过。输出的固定场只改变后续源项，不能用来宣称边界一致性。
+
+### Transfer to two new axes / 新轴向及绕数留出
+
+Run `python benchmarks/held_windings.py`. Use [123] and [3,−1,4],
+six and eight cells at 532 and 488 nm, signed windings ±1, ±2 and
+both perturbation scales. Of 64 cases, four at 532 nm, +2, .003
+had reference power near 6.73e−37 W, below the preselected 1e−36 W
+floor. They remain unresolved. For the 60 above the floor, the counts
+meeting 5% complex amplitude and power limits respectively were
+
+| Source | Amplitude | Power |
+|---|---:|---:|
+| Raw, matched or linear | 0 | 0 |
+| Direct third order | 16 | 16 |
+| Prescribe both | 16 | 16 |
+| Prescribe E₁ | 48 | 32 |
+| Prescribe E₂ | 16 | 20 |
+| Green only | 60 | 60 |
+
+With prescribed E₁, winding −2 passed every amplitude check yet failed
+all 16 power checks. For +2 every resolved case failed both, with peak
+amplitude error 10.03%. The hybrid therefore has limited transfer.
+
+原格点混合方法 36/36 未迁移到双绕数。负二绕数复幅通过不能保证
+功率通过。正二绕数有四项低于预定功率下限，另十二项两项均失败。
+新 488 nm 工况与冻结径向振幅检验不同，后者仍为 2/10。
