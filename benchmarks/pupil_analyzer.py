@@ -1,4 +1,5 @@
 """Synthetic fixed analyzer and pupil holdout, issue #7 comment 8222619544."""
+import argparse
 from math import exp, log, sqrt, cos, sin, pi
 from os_photonics.pupil_analyzer import solve
 from os_photonics.pupil_stokes import SharedMonitor
@@ -54,6 +55,12 @@ def reference(q, u, n):
     return .95*(total/norm/n/n-.04)
 
 
+parser = argparse.ArgumentParser()
+parser.add_argument("--matrix", action="store_true", help="post-hoc alternative spectral calculation")
+matrix_mode = parser.parse_args().matrix
+if matrix_mode:
+    budget["transfer_method"] = "matrix"
+
 names = SharedMonitor(**design).recipe()["codes"]
 frames = [frame("clear", 2000000, 1)]+[frame(name, 1000000, .95) for name in names]
 observation = dict(config, frames=frames)
@@ -87,5 +94,6 @@ for state in ((-.7,-.5,.3), (.7,.5,-.3), (.2,.1,.8)):
     assert negative["status"] == "holdout_mismatch"
     assert share == negative["analyzer"]["audit"]["holdout"][0]["share"]
     assert result["status"] == "not_excluded" and share[0] <= true <= share[1]
-    assert report["status"] == ("unresolved" if state[0] == .7 else "below")
+    expected = "above" if matrix_mode else "unresolved"
+    assert report["status"] == (expected if state[0] == .7 else "below")
     assert report["box"]["status"] == ("below" if state[0] < 0 else "unresolved")
