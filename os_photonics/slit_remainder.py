@@ -6,7 +6,7 @@ from .slit_family import _basis
 
 
 def correlated_cost(report, rows, norm, half, motion, fraction, gain,
-                    gain_links, offset_links, slit_slope):
+                    gain_links, offset_links, slit_slope, slit_phase_rad):
     """Upper bound Re sum w*(true-linear) using shared multipole errors."""
     coeff = defaultdict(complex)
     width = {}
@@ -30,7 +30,7 @@ def correlated_cost(report, rows, norm, half, motion, fraction, gain,
                 for m,y in enumerate(basis[k^j]):
                     u = radians(m*half)
                     theta,dt = radians(m*t),radians(m*motion)
-                    value,derivative,cap = harmonic(u,theta,slit_slope)
+                    value,derivative,cap = harmonic(u,theta,slit_slope,phase=slit_phase_rad)
                     v += y*value
                     a += y*derivative*dt
                     b -= y*value*dt**2/2

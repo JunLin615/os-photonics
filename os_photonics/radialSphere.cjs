@@ -57,7 +57,7 @@ function channel(shells,k,l,electric,steps,psi,chi){
   return {c,loss,parts:parts.map(value=>value*x/norm(denom))}
 }
 module.exports=function radialSphere({source,wavelength_nm,layers,max_order:L=9,angles_deg=[0,90,180],
-    slit_half_deg,slit_slope,force_tail=false,steps=32,force_irradiance_W_m2:I,counter={amplitude:[0,0]},task,...other}){
+    slit_half_deg,slit_slope,slit_phase_rad,force_tail=false,steps=32,force_irradiance_W_m2:I,counter={amplitude:[0,0]},task,...other}){
   check(typeof force_tail==="boolean"&&!Object.keys(other).length&&typeof source==='string'&&source.trim()&&
     Array.isArray(angles_deg)&&angles_deg.every(x=>Number.isFinite(x)&&x>=0&&x<=180)&&
     Number.isFinite(wavelength_nm)&&wavelength_nm>0&&Number.isFinite(I)&&I>0&&
@@ -93,11 +93,11 @@ module.exports=function radialSphere({source,wavelength_nm,layers,max_order:L=9,
   })
   const standing=mie.pair(terms,k,I,counter.amplitude,2*L+4,angles_deg)
   if(force_tail)standing.truncation=require("./radialTail.cjs")(shells,k,L,standing,counter.amplitude)
-  check(slit_slope===undefined||slit_half_deg!==undefined,"slit_slope requires a slit")
+  check((slit_slope===undefined&&slit_phase_rad===undefined)||slit_half_deg!==undefined,"Specify a slit")
   if(slit_half_deg!==undefined){
     const roots=Array.from({length:L+1},(_,i)=>180*(i+.5)/(L+1))
     const samples=mie.pair(terms,k,I,counter.amplitude,2*L+4,roots).angular
-    standing.slit=require('./radialSlit.cjs')(angles_deg,slit_half_deg,samples,slit_slope)
+    standing.slit=require('./radialSlit.cjs')(angles_deg,slit_half_deg,samples,slit_slope,slit_phase_rad)
   }
   const integrated=layer_absorption_nm2.reduce((s,a)=>s+a,0)
   check(Number.isFinite(integrated),'Unresolved radial loss integral')

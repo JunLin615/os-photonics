@@ -14,7 +14,7 @@ def _validate(study):
     keys = {"source","wavelength_nm","radius_nm","radius_error_nm","n","index_radius",
             "max_order","slit_half_deg","offset_limit_deg","gain_error","readings","margin","error"}
     extra = {"observation_error","differential_gain","differential_offset_deg"}
-    if not keys <= set(study) <= keys|extra|{"gain_links","offset_links","slit_slope","slope_error","shared_slope"} or not 1<=len(study["readings"])<=64:
+    if not keys <= set(study) <= keys|extra|{"gain_links","offset_links","slit_slope","slope_error","shared_slope","slit_phase_rad"} or not 1<=len(study["readings"])<=64:
         raise ValueError("supply a single family and 1–64 unweighted readings")
     for k in ("radius_error_nm","index_radius","slit_half_deg","offset_limit_deg",
               "gain_error","error","margin",*extra):
@@ -74,6 +74,7 @@ def check(*, study, candidate):
                   layers=[dict(outer_nm=radius,n=n)],max_order=study["max_order"],steps=256,
                   counter=dict(amplitude=list(z)),angles_deg=angles,
                   slit_half_deg=study["slit_half_deg"],slit_slope=study.get("slit_slope",0),
+                  slit_phase_rad=study.get("slit_phase_rad",0),
                   force_irradiance_W_m2=1)
              for z,angles in jobs.items()]
     fields = {z:iter(item["result"]["standing"]["slit"]["angular"])
@@ -120,7 +121,8 @@ def _compare(*, study, phases, correlated, linear_window=None):
     for i,row in enumerate(rows):
         c,r,d,a,g,_ = _field(report,complex(*row["counter"]),row["angle_deg"],
                              int(row["channel"]=="S2"),study["slit_half_deg"],
-                             study["offset_limit_deg"],study["gain_error"],study.get("slit_slope",0))
+                             study["offset_limit_deg"],study["gain_error"],study.get("slit_slope",0),
+                             phase_rad=study.get("slit_phase_rad",0))
         y[i] = complex(*row["observed"])-c
         A[i,:3] = r,d,1j*d
         j,k = indices(row["group"])
