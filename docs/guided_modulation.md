@@ -1874,3 +1874,30 @@ are 0.004216 K and 0.000264 K at 1 and 4 subdivisions with 64 and
 采样越限、包络全在温区内、其余未决分别报告。只覆盖给定谐波，不含
 舍入、遗漏频率和模型误差。九组合成截断热源全在温区内，粗细两档
 最大余量分别为 0.004216、0.000264 K。600 mW 三项仍未决。
+
+### Prescribed heat replay / 同功率深度替换
+
+`guided_replay.replay` takes the same Fourier powers as `film_range`
+and the support and fixed-thickness probe settings of `periodic`.
+It first checks nonnegative cell powers with phase interpolation
+allowances and the continuous temperature range. It then evaluates
+normal-incidence reflection from vacuum with cell mean temperatures.
+Multiply `reflection` by `motion` (the phase factor from reflected
+support OPD) to recover `field`. Arrays sample one period starting at
+zero. Use a forward-normalized FFT for signed complex sidebands.
+This is a prescribed source calculation without pump re-equilibration.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226898741).
+Run `python -I tests/guided_replay.py` and `python examples/guided_replay.py`.
+An independent filmports comparison checks both unequal-temperature
+cells. In nine computed synthetic cases redistribute every harmonic
+while preserving its complex sum. For uniform, reversed and fixed DC
+shares respectively, all 18 first sidebands meet 1% plus 1e−11 and
+16, 11, 14 of 18 second sidebands do. All resolve between 64 and 256
+phases at 0.5% plus 1e−11. Three 600 mW cases remain unresolved.
+
+保持各阶吸热复系数总和，检查连续相位各层功率非负及膜内温区，然后以
+层均温求真空正入射反射，乘支承反射光程的相因子。不给泵浦重新配平。
+九组合成解均匀、倒序、冻结直流份额三种替换，基波各过 18/18，二次项
+分别过 16、11、14 项，门槛为 1% 加 1e−11，64、256 相位加密均满足
+0.5% 加 1e−11。示例另报折射率、支承运动和交叉贡献。600 mW 三项未决。
