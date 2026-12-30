@@ -169,3 +169,51 @@ for (const key of ['extinction_nm2','scattering_nm2','absorption_nm2']) {
   }
   for(const m of [0,1])near(error(0,m),error(8,m),1e-10)
 }
+
+// Direct solid angle and radial integration of f(r')-f(r), f harmonic.
+{
+  const correction=require('../os_photonics/sphereHarmonic.cjs')
+  const polar=iterate.quadrature(24),radial=iterate.quadrature(10)
+  const k=1.42,v=[.27,-.15,.33]
+  for(const H of [[[1,0,0],[0,-1,0],[0,0,0]],[[0,1,0],[1,0,0],[0,0,0]]]){
+    const exact=correction.harmonic(H,v,k,k)
+    const sums=new Float64Array(9)
+    for(const {mu,weight} of polar)for(let j=0;j<48;j++){
+      const s=Math.sqrt(1-mu*mu),phi=2*Math.PI*j/48
+      const u=[s*Math.cos(phi),s*Math.sin(phi),mu]
+      const b=v.reduce((sum,x,l)=>sum+x*u[l],0)
+      const length=Math.sqrt(b*b+1-Math.hypot(...v)**2)-b
+      for(const node of radial){
+        const r=length*(node.mu+1)/2,t=k*r
+        const A=(t*t-1)*Math.cos(t)-t*Math.sin(t)
+        const B=(3-t*t)*Math.cos(t)+3*t*Math.sin(t)
+        let delta=0
+        for(let m=0;m<3;m++)for(let n=0;n<3;n++)
+          delta+=H[m][n]*u[m]*(2*v[n]+r*u[n])
+        const w=weight*2*Math.PI/48*node.weight*length/2*delta
+        for(let m=0;m<3;m++)for(let n=0;n<3;n++)
+          sums[3*m+n]+=w*(A*(m===n)+B*u[m]*u[n])
+      }
+    }
+    for(let i=0;i<9;i++)near(sums[i],exact.flat()[i],1e-10)
+  }
+  const sites=[]
+  for(const a of [.18,.32])for(const x of [-a,0,a])for(const y of [-a,0,a])
+    for(const z of [-a,0,a])if(x||y||z)sites.push({point:[x+.5,y+.5,z+.5],fill:a})
+  const apply=correction(sites,k,2)
+  const a=new Float64Array(sites.length*6),b=a.slice(),u=a.slice(),v2=a.slice()
+  for(let i=0;i<a.length;i++){
+    a[i]=Math.cos(.21*i)
+    b[i]=Math.sin(.14*i)
+  }
+  apply(a,u)
+  apply(b,v2)
+  near(a.reduce((s,x,i)=>s+x*v2[i],0),b.reduce((s,x,i)=>s+x*u[i],0),1e-9)
+  for(const f of [v=>1,v=>v[0],v=>v.reduce((s,x)=>s+x*x,0)]){
+    a.fill(0)
+    u.fill(0)
+    sites.forEach(({point,fill},i)=>a[6*i+2]=fill*f(point.map(x=>x-.5)))
+    apply(a,u)
+    for(const x of u)near(x,0,1e-10)
+  }
+}

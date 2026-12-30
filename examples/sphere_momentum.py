@@ -363,6 +363,13 @@ with session() as run:
         assert abs(updated-ref["longitudinal_N"])<abs(predicted-ref["longitudinal_N"])
         if radius_nm==142:
             assert 5.5e-22<updated<5.6e-22
+        if radius_nm==142:
+            trial = run([dict(beams,task="voxeliter",sphere=dict(
+                         geometry,radial_correction=True,harmonic_correction=True))])[0]["result"]
+            assert trial["status"]=="converged"
+            diagnostic = trial["momentum"]["longitudinal_N"]
+            assert 0<diagnostic<updated<ref["longitudinal_N"]
+            print("Trace-free density",radius_nm,diagnostic)
         print("Radial density",radius_nm,updated,split(radial["momentum"]))
         print("Sixth moments",radius_nm,work,split(ref)[0],predicted,ref["longitudinal_N"])
 

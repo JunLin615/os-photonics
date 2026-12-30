@@ -504,3 +504,34 @@ constant density.
 径向校正保留常密度和奇密度作用。对六次矩网格和线性校正同时开启的
 合成球，运行 `python examples/sphere_momentum.py` 比较 142 和 150 nm。
 前者恢复正号但仍偏低约 31%。该选项不保证一般场或其他网格的精度。
+
+### Trace-free quadratic test / 无迹二次密度
+
+For an independent test of sensitivity to angular density variation
+also enable sphere.harmonic_correction with radial_correction. Same
+limits as the radial update. The five test functions are x²−y²,
+x²+y²−2z², 2xy, 2xz and 2yz. For any of these f the real scalar
+convolution inside the sphere is
+
+    (4π/k²) f(r) [ (15P−6K² cos K−K³ sin K) j₂(q)/q² − 1 ].
+
+The polynomial particular solution uses Δf=0. The regular degree-two
+term follows from the exterior spherical Neumann function of order
+three through the radial integral. Differentiate twice, add k²I and
+subtract f(r) times the constant-density interaction. Independent
+offset ray integrals test diagonal and mixed densities.
+
+Form 15 residual columns Y (five densities and three components).
+Remove the constant and centred radial parts under fill weighting.
+Let X contain the fill-weighted densities and R the corresponding
+unweighted densities divided by their fill-weighted squared norms.
+Cubic symmetry gives RᵀX=I. Set Z=Y−R XᵀY/2 and apply Z Rᵀ+R Zᵀ.
+This symmetric update discards the antisymmetric part of XᵀY and
+preserves the action on constant, radial and linear densities.
+It is a diagnostic. At 142 nm and six cells with sixth-degree sites
+the force drops from +5.515 to +3.531 times 10⁻²² N, farther from the
++8.038 reference.
+
+额外校正测试五种无迹二次函数，保持互易性和常数、径向、线性密度
+已有作用。直接射线积分另验标量卷积导出的张量。该例中校正后合力
+偏差增大，因此保留为默认关闭的敏感性对照。
