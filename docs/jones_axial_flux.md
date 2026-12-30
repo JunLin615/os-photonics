@@ -73,3 +73,47 @@ Degenerate eigenvectors may change under small perturbations.
 固定两束辐照度之和，允许分束比和偏振任意变化，甚至一束为零。
 极值是最小或最大特征值乘以总平方范数。各量的最优输入不一定
 相同，简并特征向量可随微扰改变。另需检验格阶和截断敏感度。
+
+## Fixed arm powers / 固定分束
+
+```python
+from os_photonics.jones_split import extrema
+result = extrema(matrix=forms["axial_N"], squared_norm=2, forward_fraction=.5)
+print(result["maximum"])
+```
+
+For unit total norm let p be the prescribed fraction in the forward arm,
+B=diag(1−p,1−p,−p,−p). A feasible state gives vᴴ B v=0, so the top
+eigenvalue of M−tB bounds its response from above at any real t.
+Bisect the slope to minimize the bound. Near a repeated eigenvalue,
+diagonalize B within the leading eigenspace and combine opposite
+expectations. Renormalize each arm independently for the candidate.
+At p=0 or 1 solve the active two-dimensional subproblem. For the
+minimum apply the same procedure to −M. Rescale both values to the
+requested squared norm.
+
+The result gives outer (dual), achieved, input_xy and signed_gap for
+each end. These are floating diagnostics. Compare the absolute gap
+and the directly recomputed arm powers and response with application
+tolerances. A small negative gap can reflect rounding. Large gaps,
+including near an extreme split, leave the optimum unresolved.
+
+Run `python -I tests/jones_split.py` and
+`python benchmarks/jones_split.py` for
+[the registered checks](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234702497).
+
+固定正向臂占比 p 后，二次约束的期望为零。减去该约束的任意
+实数倍即得移位矩阵，最大特征值给出上界。简并时在领先子空间
+内混合两种约束方向，再分别归一两臂，给出可复算输入。最小值用
+相反量求得。浮点对偶间隙可能微负，需检查绝对间隙和输入功率；
+未满足所需误差时仍未决。
+
+The 160 fixed-split endpoints meet the registered gap, arm-power and
+flux limits. All 80 changes between orders meet the drift limits.
+At 142.08/532 nm the maximum axial force falls from 2.053e−19 N
+to 1.878e−22 N when equal powers are imposed. At 161/488 nm it
+changes from 4.792e−19 N to 2.310e−19 N. Both use total squared norm 2.
+
+160 个极值满足间隙、分束和通量要求，80 个格阶变化均达标。
+等功率条件在小球例把最大轴力从 2.053e−19 N 降至 1.878e−22 N，
+大球例从 4.792e−19 N 降至 2.310e−19 N，差异随几何与波长而变。
