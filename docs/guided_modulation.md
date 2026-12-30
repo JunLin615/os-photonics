@@ -6775,3 +6775,31 @@ phase=True，每次光热更新使用 13O 复场界，不改变入射时序。
 .04 F0 六档假定舍入均排除全程保持 158.114 微秒，包括 13N 未决的
 600、1000。无新增舍入时 .0425 F0 达 20.02352 K，.045 F0 仅
 19.47770 K 仍未决。96、160 位八项一致。尚未包折射率定律误差。
+
+### Index law uncertainty / 折射率定律偏差
+
+[Protocol 13Q](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8235963688).
+Run `python -I tests/guided_index_box.py` and
+`python -I examples/guided_index_box.py`. Two integer radii in millionths
+of absolute index apply independently to the real and imaginary components.
+Allow any pointwise deviations within the rectangle. Both components must
+remain positive over the full temperature range.
+
+Increase the index deviation in the operator norm by the maximum modulus
+of the extra rectangle. In the first complex correction use
+Δε = Δε_nominal + (2N(T)+u)u with index offset u. Keeping the temperature
+factor separate avoids losing its common real scalar. At 256 cells, zero
+minimum rise and radii [100,100], combining the deviations before squaring
+gave a weaker .127669 integrated absorption floor. The separated form
+gives .130312, versus .130569 at zero radii. For the loss factor take
+both component offsets at their lower limits and minimize the resulting
+concave quadratic at the two temperature endpoints. Across 48 runs
+(including held 160-bit repeats) all 207360 transfer sample comparisons
+stayed above the floor. These checks use floating-point samples.
+
+实部、消光系数分别允许逐点绝对误差，整数单位为百万分之一。
+算子界加入矩形最大模，复场一阶项单独展开额外偏差，损耗由两分量
+下端点和温度端点取界。256 格、最低温升零、两半宽 100 时，
+先合并再平方的积分下界仅 .127669，分开后 .130312，零误差为
+.130569。48 组共 207360 次独立浮点采样对照均未穿过下界。
+这些半宽为假定，不代表材料测试。

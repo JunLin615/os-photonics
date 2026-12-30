@@ -1,7 +1,7 @@
 """First complex Green correction to the continuous synthetic film intensity."""
 
 
-def intensity(b, index, wave, rear, det, slope, rise, local, lower, upper, second):
+def intensity(b, index, wave, rear, det, slope, rise, local, lower, upper, second, offset=None):
     """Return lower bounds on |E det/(2ib)|² in rear-first cells."""
     from flint import acb, arb
     n = len(local)
@@ -15,7 +15,11 @@ def intensity(b, index, wave, rear, det, slope, rise, local, lower, upper, secon
         right.append(value(z, rear))
         # n(T)^2-index^2, with a single real temperature interval.
         shift = ((t-rise)+(20-t)*arb(0, 1))/2
-        change.append(coef*(2*index+slope*shift)*slope*shift)
+        term = coef*(2*index+slope*shift)*slope*shift
+        if offset is not None:
+            # Preserve the shared real temperature in the nominal term.
+            term += coef*(2*index+2*slope*shift+offset)*offset
+        change.append(term)
     prefix = acb(0)
     earlier = []
     for v, d in zip(right, change):
@@ -34,3 +38,14 @@ def intensity(b, index, wave, rear, det, slope, rise, local, lower, upper, secon
         result[j] = (base*scale+2*prior-2*upper[j]*second[j]).max(0).lower()
         suffix += (l*v*d).real
     return result
+
+def index_box(index_micro):
+    """Exact requested radii and an enclosing complex rectangle."""
+    from flint import arb, acb
+    if (not isinstance(index_micro, (list, tuple)) or len(index_micro) != 2
+            or any(type(n) is not int or n < 0 for n in index_micro)):
+        raise ValueError("use two nonnegative integer index radii in millionths")
+    real, loss = [arb(n)/10**6 for n in index_micro]
+    if not (real < arb("2.04") and loss < arb(".08")):
+        raise ValueError("index and extinction must stay positive")
+    return real, loss, acb(arb(0, real), arb(0, loss)) if any(index_micro) else None
