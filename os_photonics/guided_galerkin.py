@@ -20,22 +20,17 @@ def _basis(degree, fixed):
     return mass, stiffness, traces
 
 
-def galerkin(*, film_degree, support_degree, time_steps, multiplier=1., start_cycles=0., **settings):
-    """Evaluate a capacity-normalized perturbation period map about depth_cycle.
-
-    Positive contact resistance is required. Degrees describe separate
-    thermal trial spaces. The multiplier affects only the source variation.
-    """
+def _prepare(*, film_degree, support_degree, multiplier=1., **settings):
     import numpy as np
     from numpy.polynomial.legendre import legvander
-    from scipy.linalg import block_diag, expm
+    from scipy.linalg import block_diag
     thermal = settings["thermal"]
     cap = thermal["cap"]
-    if (not all(type(k) is int and k > 0 for k in (film_degree, support_degree, time_steps))
-            or not _finite(multiplier) or not _finite(start_cycles) or not 0 <= start_cycles < 1
+    if (not all(type(k) is int and k > 0 for k in (film_degree, support_degree))
+            or not _finite(multiplier)
             or not _finite(cap["contact_m2K_W"]) or cap["contact_m2K_W"] <= 0
             or type(settings["degree"]) is not int or settings["degree"] < 2*film_degree):
-        raise ValueError("check contact resistance, degrees, step count, gain and phase")
+        raise ValueError("check contact resistance, degrees, and gain")
     base = depth_cycle(**settings)
     if base["status"] != "computed":
         return dict(status=base["status"], stage="base")
@@ -56,14 +51,37 @@ def galerkin(*, film_degree, support_degree, time_steps, multiplier=1., start_cy
     d, _, quad = _grid(degree)
     nodes = -np.cos(np.pi*np.arange(degree+1)/degree)
     basis = legvander(nodes, film_degree) @ transform[:, :film_degree+1].T
-    phase = 2*np.pi*(start_cycles+(np.arange(time_steps)+.5)/time_steps)
     rise = base["rise_fourier_K"]
-    temp = settings["bath_K"]+rise[0].real+2*(np.exp(1j*np.outer(phase, np.arange(1, len(rise)))) @ rise[1:]).real
-    power = settings["incident_W"]+settings["peak_W"]*np.cos(phase)
-    _, jac = _loss(settings["pump"], temp, d, power)
-    generators = decay+multiplier*(basis.T*quad) @ jac @ basis
+
+    def matrices(cycles):
+        phase = 2*np.pi*np.atleast_1d(cycles)
+        coeff = np.exp(1j*np.outer(phase, np.arange(1, len(rise))))
+        temp = settings["bath_K"]+rise[0].real+2*(coeff @ rise[1:]).real
+        power = settings["incident_W"]+settings["peak_W"]*np.cos(phase)
+        _, jac = _loss(settings["pump"], temp, d, power)
+        return decay+multiplier*(basis.T*quad) @ jac @ basis
+
+    return dict(status="computed", matrices=matrices, temperature_interval_K=base["temperature_interval_K"])
+
+
+def galerkin(*, film_degree, support_degree, time_steps, multiplier=1., start_cycles=0., **settings):
+    """Evaluate a capacity-normalized perturbation period map about depth_cycle.
+
+    Positive contact resistance is required. Degrees describe separate
+    thermal trial spaces. The multiplier affects only the source variation.
+    """
+    import numpy as np
+    from scipy.linalg import expm
+    if (type(time_steps) is not int or time_steps <= 0 or not _finite(start_cycles)
+            or not 0 <= start_cycles < 1):
+        raise ValueError("check step count and phase")
+    base = _prepare(film_degree=film_degree, support_degree=support_degree,
+                    multiplier=multiplier, **settings)
+    if base["status"] != "computed":
+        return base
+    generators = base["matrices"](start_cycles+(np.arange(time_steps)+.5)/time_steps)
     dt = 1/(settings["frequency_Hz"]*time_steps)
-    period = np.eye(len(decay))
+    period = np.eye(len(generators[0]))
     for generator in generators:
         period = expm(dt*generator) @ period
         if not np.isfinite(period).all():
