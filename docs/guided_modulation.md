@@ -4240,3 +4240,38 @@ first rejection only. It does not resolve that operating point.
 六次有越温采样点。600 mW、频率比 1.75、60% 调制的两档第四次
 更新原上界 320.188 K，同一多项式最大值实在 319.97531 至
 319.97552 K 内。仅解释首次拒绝，未继续光学迭代，原结果仍未决。
+
+### Screening every update / 逐次温区检查
+
+[Protocol](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8232224924).
+Run `python -I examples/guided_screened_cycle.py` and
+`python -I tests/guided_screened_cycle.py`. The separate entry point
+`guided_temperature_range.screened_cycle` starts with optical evaluation
+at bath temperature and requires the preceding curvature intervals
+strictly inside the valid range by a positive `guard_K` before accepting
+each temperature update. Use `segments` divisions per angle. Inspect
+`extrema` for this decision. The original absolute coefficient envelope
+is still reported in `temperature_interval_K` for comparison. On
+rejection, `sampled_violation` distinguishes a point outside by more
+than the guard from an inconclusive enclosure. No rejected temperature
+is used for the next optical evaluation.
+
+At 256 divisions and a 1e−7 K guard, the 600 mW ratio 1.75 case
+with 60% modulation stops on the **fifth** update. Its sample
+reaches 320.33968 K. At 50% it stops on update seven at 320.03875 K.
+At 20%, 30%, 40% and held 45% it converges in 29 iterations.
+The held retained maximum is 319.83019–319.83035 K. With the 200 mW
+control included, grid differences in the first three coefficients
+of surface temperature, absorption and support heat meet 0.1 µK
+or 1 nW in 45/45 comparisons. At ratios .1 and .5, 600 mW with
+60% modulation stops on updates two and three. All eight rejected
+updates show sampled violations. A rejected iterate does not
+exclude an in-range periodic solution by another method. The old
+screen and its failures are unchanged.
+
+独立入口按曲率界逐次检查，要求每次更新距材料温限超过 1e−7 K。
+600 mW、频率比 1.75、60% 调制在第五次更新确有 320.33968 K
+采样点，50% 在第七次达 320.03875 K，均停止。45% 留出收敛，
+峰值约 319.830 K。含 200 mW 对照共 45 项网格差达标，其余
+八次拒绝都有越界点。不能由中途拒绝排除另一解法存在温区内解。
+原筛查及其失败不变。

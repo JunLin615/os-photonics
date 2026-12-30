@@ -34,3 +34,24 @@ def extrema(*, rise_fourier_K, bath_K, segments):
     return dict(minimum_K=[float(grid.min()-radius), float(grid.min())],
                 maximum_K=[float(grid.max()), float(grid.max()+radius)],
                 low_sample=point(grid.argmin()), high_sample=point(grid.argmax()))
+
+
+def screened_cycle(*, segments, guard_K, **settings):
+    """Repeat the depth iteration with a curvature screen on every update.
+
+    Requires a strictly positive guard inside the material range.
+    The first optical evaluation is at the supplied bath temperature.
+    """
+    from .guided_depth_cycle import _iterate
+    if not _finite(guard_K) or guard_K <= 0:
+        raise ValueError("need a positive temperature guard")
+
+    def screen(updated, bath, lo, hi):
+        row = extrema(rise_fourier_K=updated, bath_K=bath, segments=segments)
+        a, b = row["minimum_K"]
+        c, d = row["maximum_K"]
+        outside = a <= lo+guard_K or d >= hi-guard_K
+        violation = b < lo-guard_K or c > hi+guard_K
+        return outside, dict(extrema=row, sampled_violation=violation)
+
+    return _iterate(**settings, screen=screen)
