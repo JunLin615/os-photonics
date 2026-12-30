@@ -193,3 +193,23 @@ if __name__=="__main__":
             lower,upper = refined["rows"][0]["transmitted_W"]
             assert lower<=watts*field["T"]<=upper
         print("D510 interpolated registration",a,b,registration)
+
+        # All nominal beams at the same y rim. The two opposite translations
+        # below can occur together only if registration varies by wavelength.
+        same = receive(plate=plate,run=run,target_nm=532,detector_source="synthetic QE",
+                       rays=[dict(ray,center_y_nm=300000.,center_y_radius_nm=28000.,
+                                  registration_panels=6) for ray in rays],
+                       common_y_shift=True)
+        shared = same["common_y_shift"]["primary_share"]["range"]
+        independent = same["primary_share"]["range"]
+        def combination(pump,other):
+            values = []
+            for i,row in enumerate(same["rows"]):
+                ray = row["ray"]
+                t = row["registration"]["samples"][other if i else pump]["T"]
+                values.append(t*ray["power_W"]*ray["wavelength_nm"]*ray["qe"])
+            return values[0]/sum(values)
+        assert all(shared[0]<=combination(i,i)<=shared[1] for i in range(7))
+        assert independent[0]<=combination(6,0)<.08<shared[0]
+        assert shared[1]<combination(0,6)<=independent[1]
+        print("D510 common registration",shared,independent,combination(6,0),combination(0,6))
