@@ -114,3 +114,67 @@ The test compares 25 and 41 azimuths and uses 16 polar nodes.
 模型也得到非零力矩。远场傅里叶分解与近场应力积分使用同一组偶极矩，
 可交叉检查角动量通量，不能证明体素球具有连续旋转对称性。方位采样
 不足可能将高阶折叠到低阶。
+
+## Graded sphere and angular power / 渐变球和角模功率
+
+With the installed package, Node, NumPy and SciPy run
+
+    python -I tests/cylindrical_recoil.py
+    OPENBLAS_NUM_THREADS=1 python benchmarks/graded_spin.py
+
+The [fixed comparison](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8222613385)
+uses the [half-core index ramp](radialsphere.md) at d=±0.001, R=142.08 nm,
+λ=532 nm, vacuum and exp(−iωt). The forward wave has 1000 W/m², the
+reverse wave has relative amplitude i at the centre and both have
+s=+1 in the same beam frame. By axial symmetry the two orthogonal
+linear polarizations have equal absorption and no cross term. Thus
+the independent SciPy radial solution and Legendre intensity integral
+for linear polarization give the circular reference torque P_abs/ω.
+Orders 12 and 16 and the JS integrated local loss agree within
+6.1e−39 N m. This comparison does not bound the radial truncation.
+
+Use os_photonics.cylindrical_recoil.amplitudes with moments from
+voxeliter, unit direction, wavelength_nm, Gauss nodes and positive
+integer cutoff M. It returns orders −M…M, polar cosines, weights
+including 2π, and tangent amplitudes F in nm. For each dipole of
+cylindrical coordinates (r,α,z) use Cartesian phase coefficient
+
+    B_m = exp(−ik z cos θ − im(α+π/2)) J_m(k r sin θ).
+
+Project k² times the dipole vector using B_(m−1) and B_(m+1)
+for rotating transverse axes and B_m for z. The integrated cross
+sections in nm² are weights @ (abs(F)**2).sum(axis=2). Increase M
+and nodes separately. No periodic folding occurs here, but omitted
+orders still carry power. The single-dipole test checks phases on
+axis and integrated power and angular momentum off axis.
+
+Sixth-moment sites sample the local index without optional homogeneous
+field corrections. For 6, 7 and 8 cells across, both gradients and
+both orientations, all three errors strictly decrease on each step.
+Zero of 12 pass each absolute limit (1e−32 N m for torque against
+either the continuum or the voxel heat, 1e−17 W for other modes).
+For d=+0.001 the observations are
+
+| Direction | Cells | Stress minus continuum (N m) | Stress minus voxel heat/ω (N m) | Other power (W) |
+|---|---:|---:|---:|---:|
+| axis | 6 | −5.293e−29 | 1.308e−31 | 1.157e−16 |
+| axis | 7 | −4.315e−29 | 7.687e−32 | 6.804e−17 |
+| axis | 8 | −3.465e−29 | 5.108e−32 | 4.522e−17 |
+| diagonal | 6 | −9.745e−29 | 4.392e−30 | 5.187e−15 |
+| diagonal | 7 | −7.726e−29 | 2.329e−30 | 2.750e−15 |
+| diagonal | 8 | −6.212e−29 | 1.409e−30 | 1.665e−15 |
+
+The 20-node Bessel expansion through |m|=20 differs from the 16×41
+FFT by ≤3.37e−25 W in summed absolute differences. Using voxel heat
+and the modal recoil gives the 40-node stress torque at 2.2R within
+2e−36 N m. All three use the same dipoles. The larger continuum
+error mainly reflects the absorption deficit. Three grids cannot
+establish asymptotic convergence.
+
+上表用同一实验室圆偏振，沿晶格轴和体对角照射，反向波在球心的振幅
+比为 i。独立径向解用球对称性从吸收求参考力矩。对两个梯度、两个
+方向和三种网格，连续参考差、自身吸收对应的力矩差和非目标功率均
+逐级下降，但三个判据分别为 0/12 通过。主要误差来自吸收偏低。
+柱贝塞尔展开逐阶求复振幅，权重已经包含方位角积分，截断仍可能漏掉
+高阶功率。它与傅里叶采样和表面应力使用同一离散场，不能给出空间
+误差界。上述结果都是合成数值对照。
