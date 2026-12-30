@@ -1409,3 +1409,49 @@ other directions.
 第一个线性相关列给出最低次数非零扰动。两种光学算法及 12、16 阶
 积分在 1 nW 内一致，独立求积复核偏振矩至 10⁻¹¹。前两行约在
 0.205% 和 3.066% 跨零，后两行本方向未跨零，不排除其他方向。
+
+### Extremal spline modulation / 样条扰动极值
+
+Run `python benchmarks/pupil_gauge_spline.py` (NumPy and SciPy).
+Use `--export` and pipe into `python -I -m os_photonics.pupil_gauge_spline`.
+Replace panels by response_W, one signed change per unit modulation
+hat in watts on the uniform grid from −1 to 1, including endpoints.
+All standards must be grid nodes. The response multiplies incident
+spectral density, so these columns already include source powers.
+The tail stays fixed. Compute per-state moment constraints exactly
+on the union of source and modulation knots. A floating LP chooses
+a candidate. Rational elimination restores the equalities and one
+rescaling enforces the amplitude cap. Its opposite is also feasible.
+Subtract a linear combination of moment rows from the response.
+The remaining one-norm times the cap bounds any feasible change
+on this grid. change_W reports an attained lower bound on the
+maximum absolute change and a dual upper bound for the input columns.
+
+用等距网格含两端，response_W 给每个单位扰动帽产生的功率偏差，
+已含原光谱功率。所有标准必须落在网格结点。带外固定，在源谱与
+扰动网格的并集上精确求矩。浮点规划选择候选，有理消元恢复等式，
+整体缩放满足幅度限制。原候选和反号均可行。从响应向量减去矩约束
+的线性组合后，一范数乘以上限给出对偶外界。change_W 给定该网格
+和响应列上的最大绝对变化内外界。
+
+[Same synthetic setting](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228774397).
+At the 5% cap the maximum changes in µW are
+
+| Panels | Order 0 | Through 1 | Through 2 | Through 3 |
+|---|---:|---:|---:|---:|
+| 24 | 675.749 | 91.145 | 8.630 | 1.115 |
+| 48 | 784.897 | 104.961 | 10.888 | 1.682 |
+| 96 | 837.962 | 111.166 | 12.023 | 1.941 |
+
+For a 1% cap all changes divide by five. The nominal +12.807 µW
+can switch sign through first moments at either cap. The second
+moment case leaves only +0.783 µW on the finest grid at 5%.
+The gap below 10⁻¹⁸ W concerns optimization alone. Input columns
+from order 8 transfer matrices and order 12 recursive scattering
+differ in one-norm by less than 1 nW. This numerical agreement does
+not enclose optical discretization or unrestricted functions.
+
+1% 上限时各变化量除以五。基线 +12.807 µW，保留至一阶时两档
+仍均可反号。保留至二阶时 5% 最细网格余量只剩 +0.783 µW。
+优化间隙小于 10⁻¹⁸ W。8 阶特征矩阵与 12 阶散射递推输入列的一范数
+差小于 1 nW，不提供光学离散误差或任意函数的严格保证。

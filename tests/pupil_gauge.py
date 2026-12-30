@@ -40,3 +40,20 @@ for powers in ([[.2,.2],[.3,.3]],[[.2,.2],[.1,.5]],[[.5,.5],[0,0]]):
                           (F(str(h))-F(str(l))))/(i+k+1+(i+k)%2) for i,a in enumerate(coeff))
             assert mean==0
 print("Per-state moment preservation with dependent and missing channels checked")
+
+from os_photonics.pupil_gauge_spline import solve as spline, _moments
+grid = list(map(F,[-1,-.5,0,.5,1]))
+rows = _moments([F(-1),F(1)],[[F(1),F(1)],[F(0),F(0)]],grid,1)
+assert rows[0]==list(map(F,[.25,.5,.5,.5,.25]))
+assert rows[1]==[F(-5,24),F(-1,4),F(0),F(1,4),F(5,24)]
+try:
+    import scipy
+except ImportError:
+    print("Optional spline search needs SciPy")
+else:
+    options = dict(trial,order=0,response_W=[1,1,0,-1,-1])
+    result = spline(**options)
+    assert result["change_W"]==[.4,.4]
+    assert list(map(F,result["modulation"]))==list(map(F,[".1",".1",0,"-.1","-.1"]))
+    assert spline(**dict(options,response_W=[1,2,0,2,1]))["change_W"][0]==0
+    print("Spline witness and exact dual checked")
