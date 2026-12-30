@@ -3179,3 +3179,42 @@ At 24576 fine modes both tests pass with error bounds 3.612 and
 1.36 mK 降至小于 0.27 µK。16384 模下第一项仍未决，第二项
 温差界 8.038 µK。24576 模两项温差界 3.612、2.910 µK。
 原 1024 模中心的排除结果保留，仍按段和层均温确定折射率。
+
+### Detector with untruncated heat feedback / 全阶热反馈的读出
+
+`guided_full_bands.full_bands` accepts the continuous feedback settings,
+probe coating, mechanics, time samples, signed orders and a list of
+probe resolutions. Each resolution supplies the detector's retained
+lateral `modes`, `midpoints` and analytic `strips`. Check the status
+of each result separately. The pump index uses strip and layer
+means. The local probe index uses the layer mean **at each x**.
+
+Propagate the optical derivative times the feedback error, plus
+the omitted and aliased temporal density, by the positive heat map.
+Their layerwise point bounds also control RMS in space and time.
+Apply the all-order support gain at each deposition depth and sum
+these errors. For nominal sampled source modes above the detector
+cutoff M the temperature cosine amplitudes are bounded by C/m³ from
+the internal source jumps and volumetric heat comparison. The support
+transfer has inverse-square decay in the same evanescent region,
+again yielding inverse cubes after the source jump factor. Thus a
+normalized RMS tail bound is C/√(10 M⁵). For temperature range checks
+use the larger C/(2 M²). Include the Taylor errors at retained modes
+and the same continuous detector integration bounds as before.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8229078098).
+Run `python -I tests/guided_full_bands.py` and
+`python examples/guided_full_bands.py`.
+With the 24576-mode corrected thermal centers, the 1024 and 4096
+mode detector calculations confirm 14/32 and 16/32 to 1% + 1e−11
+respectively, excluding common motion in 8/16 and 12/16 differential
+tests. At 4096 modes the remaining temperature RMS tail still
+reaches 17.71 µK. The spatial analytic allowance for motion
+increments increases with cutoff at fixed midpoint-to-mode ratio.
+This explains why increasing resolution need not improve every bound.
+
+泵浦反馈仍用条带层均温，探测用每个横向位置处的层均温。将时间尾、
+温度反馈引起的体源变化、横向三次倒数尾、层内截断和连续探测积分
+分别控制。24576 模修正中心下，探测保留 1024 与 4096 模分别确认
+14/32、16/32，差分排除统一运动 8/16、12/16。固定采样数与模数
+之比时运动增量的求积界可能变宽。未计浮点、模型误差。
