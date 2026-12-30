@@ -421,3 +421,37 @@ norm. Retardance and instrumental polarization require other controls.
 偏 7°、反射轴偏 −11°。若误设两端偏差相同会得到大于 0.5 的假下界。
 分别标定后零值仍相容。旋转晶体在两端校正后仍给出正下界。公开导出
 缺 M13、M31 以及其他项，不能对其直接应用这个检验。
+
+### Test possible axis offsets with incomplete data / 缺项下的轴偏差检验
+
+After installation run `python examples/res2_axes.py`. Or supply
+`{"source":"synthetic","spectra":[[1,0,0,0,1,0]]}` to
+`python -m os_photonics.partial_mueller` in the usual six-entry order.
+The latter is a deliberately inconsistent arithmetic test.
+
+A diagonal p,s Jones response (or incoherent mixture in the same
+basis) has M12=M21=D and M34=−M43=F before axis offsets.
+Under separate passive input and output rotations α,β the two rows
+(M12,M21) and (−M43,M34) are D and F times (cos 2α,cos 2β).
+Therefore M12 M34 + M21 M43 vanishes. A common pair of frame offsets
+over all wavelengths requires the stacked two-column array to have
+rank at most one. Its smaller singular value gives the least L2 change
+to that rank. For max-entry error e, a row (x,y) can reach direction
+(1−t,σt) exactly when |(1−t)y−σtx|≤e, with 0≤t≤1 and σ=±1.
+Intersect these intervals and bisect e. rank_entry brackets the
+rank-only threshold numerically. direction is a line witness, not an
+axis estimate. This relaxes the other constraints, including M33,M44
+and physicality. Passing does not demonstrate a diagonal specimen.
+
+The attributed measured extract above gives a 600 nm determinant
+0.000097408707. Independent axes at each wavelength require at least
+0.000599764 maximum correction across the five rows. Common axes
+require at least 0.000766673, with joint L2 threshold 0.00200932.
+These are dimensionless distances to the rank constraint alone.
+Unknown instrument errors, non-rotational crosstalk, varying frames or
+inconsistent sign conventions can change the interpretation.
+
+这项检验只用四个已公开的归一化元素。若固定两端轴偏差，五个波长
+组成的两列数组必须共线。求得的是满足这一必要条件最少需改变多少，
+没有把联合阈值当作仪器误差或显著性。它不能恢复交叉块、确定厚度
+或判定各向异性。原始数据与署名见本页开头。
