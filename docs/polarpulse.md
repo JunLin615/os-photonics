@@ -387,3 +387,29 @@ other delay distributions and phase-locked pulses are outside this model.
 交换轴后，透射能量收集率由约 82.09% 降至 2.07%。逐频非偏振、
 总透射率约 90% 并不能证明满足 80% 的收集要求。例中另以两轴
 独立多次反射和时间积分复算，两个延迟相等时范围应收缩到一点。
+
+### A measured delay histogram alone
+
+`delay_marginals` adds positive incident energy `weights` summing to
+one, with up to 64 delays. Both arrays select this mode on the CLI.
+A pulse at delay τ uses the common envelope and gate shifted by −τ.
+Keep this and the original gate in the centered period. Inspect
+basis_checks and slot_status for periodic wrap or cancellation.
+The input conditional polarization s_j can now be mixed, |s_j|≤1.
+An unpolarized spectrum imposes Σ w_j s_j = 0, so throughput is fixed.
+
+Four probe states recover the gated energy fractions b_j+g_j·s_j.
+For any vector z the unknown contribution is at most Σ w_j |g_j−z|,
+by balance. Minimize that expression approximately with a geometric
+median iteration. At coincident points, assign the residual balance to
+their combined mass when feasible. Otherwise subtract the mean from
+the unit directions and scale all by one plus the mean's norm.
+These upper_stokes vectors achieve the upper end of attained. Negate
+them for its lower end. The dual outer range includes a 1e−10 guard.
+A remaining gap is visible even if the iteration stalls. This is a
+floating point calculation conditional on the supplied histogram.
+
+延迟与偏振的联合分布未知。三个时刻 +10、−10、0 fs 的入射能量
+权重为 40%、40%、20% 时，即使选最有利的偏振关联也无法收集 80%。
+若只有前两个时刻且各占一半，程序与独立的两脉冲相位平移算法对照。
+这些范围只覆盖给定的互不相干脉冲集合。
