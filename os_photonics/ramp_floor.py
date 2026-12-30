@@ -3,7 +3,7 @@ from fractions import Fraction as F
 
 
 def alternative(*, plus_shares, mode_amplitude, sign, baseline_limit, half_width,
-                sample_radius=None, reference_radius=None):
+                sample_radius=None, reference_radius=None, ratio_radius=None):
     """Minimize equal-power contrast at fixed net means and balanced reference truth.
 
     Nominal baseline is one and the shared mode is at an endpoint.
@@ -24,13 +24,24 @@ def alternative(*, plus_shares, mode_amplitude, sign, baseline_limit, half_width
             raise ValueError("invalid exposure scale radius")
         return share/(share-r) if r < share else None
 
+    def ratio_cap(share):
+        if ratio_radius is None:
+            return None
+        r = F(ratio_radius)
+        if not 0 <= r < 1:
+            raise ValueError("invalid reference-to-sample scale radius")
+        distance = abs(share-F(1, 2))
+        # u=1-G/G' >= 0. Ratio displacement is (share-1/2)*u/(1-share*u).
+        denominator = distance-r*(1-share)
+        return (distance+r*share)/denominator if denominator > 0 else None
+
     # For gain G' the required scale is 1-p+pG/G'. The lower
     # scale endpoint bounds G' above. Maximizing both gains never
     # needs to decrease either below its nominal value.
     caps = []
     for share, gain in zip((p, q), gains):
         factors = [(1+2*h)/(1-2*h), scale_cap(share, sample_radius),
-                   scale_cap(F(1, 2), reference_radius)]
+                   scale_cap(F(1, 2), reference_radius), ratio_cap(share)]
         caps.append(gain*min(v for v in factors if v is not None))
     best = [min(caps[i], caps[1-i]+2*a) for i in (0, 1)]
     base = sum(best)/2
