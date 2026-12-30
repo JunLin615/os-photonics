@@ -18,6 +18,13 @@ def _records():
         "slit_force_example.json").read_text(encoding="utf8"))
     return {
         "line_report": ("solve", "coatedsphere", None),
+        "cooling_points": ("solve","cooling_points",dict(
+            source="synthetic pulsed point powers", length_m=1e-6, conductivity_W_mK=1.,
+            capacity_J_m3K=1e6, order=32, points_m=[[3e-7,5e-7,4e-7],[7e-7,5e-7,6e-7]],
+            power_W=[1e-12,2e-12], receivers_m=[[[0.,1e-6],[0.,1e-6],[0.,1.25e-7]],
+                                               [[0.,1e-6],[0.,1e-6],[8.75e-7,1e-6]]],
+            offsets_s=[0.,2e-9], history=[[0.,6e-9,.4],[11e-9,38e-9,1.3]],
+            gates=[[4e-9,0.],[12e-9,5e-9],[19e-9,13e-9]])),
         "cooling_receiver": ("solve","cooling_receiver",dict(
             source="synthetic steady load switched off at t=0",power_W=[1e-12],
             length_m=1e-6,conductivity_W_mK=1.,capacity_J_m3K=1e6,order=32,clock_radius=.001,
@@ -199,6 +206,7 @@ def guide(name=None):
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
                         requires_node=key in ("graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
     catalog["line_report"]["requires_python_packages"] = ["python-flint"]
+    catalog["cooling_points"]["requires_python_packages"] = ["numpy"]
     catalog["cooling_receiver"]["requires_python_packages"] = ["numpy"]
     catalog["radial_forecast"]["requires_python_packages"] = ["numpy"]
     catalog["graded_increment"]["requires_python_packages"] = ["numpy", "scipy"]
