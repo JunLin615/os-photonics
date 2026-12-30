@@ -44,3 +44,38 @@ or projection grid can help but cannot establish a witness by itself.
 约束只保留约 51.5–67.75 nm。600 区间约 51.875–67.375 nm。
 这不是统计置信区间。测试用不落格点的速度切换和解析 Airy 积分
 检查真厚度未被错删。固定材料、视场和光谱响应的误差需另行评估。
+
+## Constructing feasible trajectories / 构造连续可行轨迹
+
+```python
+from os_photonics import solve
+q = solve({"task":"examples"})["dwellcover"]
+r = solve(dict(q,trial_nm=[53,60,66,67],segments=256))["result"]
+for v in r["trials"]:
+    print(v["endpoint_nm"],v["status"],v.get("probes"))
+```
+
+Supply up to 16 trial endpoints in the search domain, positive fit
+errors and 2–2048 segments. For each endpoint strictly between the
+kinematic limits, split the thickness uniformly and search for a
+piecewise constant rate profile using the [two-channel projection](deposition.md).
+Use errors as positive scales only to generate the candidate. This
+search is incomplete. A failed trial remains unresolved. Check every
+duration, recompute each optical trapezoidal integral and require its
+entire error interval inside the corresponding hard observation limits.
+A witness supplies seconds_per_tick and instantaneous probe predictions.
+
+For each transparent ray the power T is a constant divided by
+|1+c exp(iβd)|², β=4π n cos θ / λ in the growing layer. The modulus
+of c is at most the magnitude r of the first interface reflection
+by passivity. The first two derivatives of log T have magnitudes at
+most 2βr/(1−r) and 2β²r/(1−r)². Since T≤1 and R=1−T, either second
+power derivative is bounded by β²(4r²+2r)/(1−r)². Average those bounds
+with the ray weights. The mean trapezoidal error for each segment
+of thickness h is at most this bound times h²/12. The time average
+obeys the same bound. A numerical pad of 1e−10 is added.
+
+对 53、60、66 nm，构造的连续厚度轨迹都能解释两路读数。
+600 nm 的终点反射率分别约 0.31096、0.33722、0.35181。
+测试对每条轨迹的 256 段独立使用解析积分复算。67 nm 找不到
+合格轨迹，但本例外包络还没有排除它。中间各点也未逐一证明。

@@ -997,6 +997,8 @@ simultaneous = run_case({"task":"deposition","source":"synthetic monitor","kind"
 assert simultaneous["path"][0]["possible_ticks_nm"]==[[53,66]]
 continuous_growth = by_name["dwellcover"]["ranges_nm"]
 assert len(continuous_growth)==1 and 50<continuous_growth[0][0]<60<continuous_growth[0][1]<69
+continuous_trials = run_case(dict(examples["dwellcover"],trial_nm=[53,60,66]))["result"]["trials"]
+assert all(v["status"]=="witness" for v in continuous_trials)
 grid_body = by_name["subvoxel"]
 assert grid_body["status"] == "computed"
 assert 2.74 < sphere["scattering_nm2"]-grid_body["scattering_nm2"] < 2.75
