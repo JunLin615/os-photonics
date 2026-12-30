@@ -1001,3 +1001,33 @@ not be monotone. No process probability or continuum angular claim.
 名义代价为负、所选接收层的终点代价为正时，求二次上下包络各自的根。
 所有可能零点都落在两根之间。未假设真实代价单调。无曲率界时保留整段。
 区间内外分别直接重算并报告采样状态。
+
+#### Offline transfer decision / 离线判定
+
+After generating search.json as above, read the restart using just
+the standard library. This reader is specific to the synthetic D490
+slit search. Reuse only with its unchanged illumination, slit, angular
+grid, original worst training point and recorded donor.
+
+```sh
+python -I -S os_photonics/transfer_readout.py search.json .25 .25 --recipient 22
+python -I -S os_photonics/transfer_readout.py search.json .25 .25 --recipient 30
+python -I -S os_photonics/transfer_readout.py search.json .25 .25 --recipient 30 --extra-W 2e-11
+python -I -S os_photonics/transfer_readout.py search.json .20 .25
+```
+
+The two numbers specify an inclusive interval of transferred thickness
+in nm. Omit recipient to consider all **listed** partners. For each one,
+maximize the upper quadratic and minimize the lower over that interval,
+including any interior vertex. Add the supplied nonnegative absolute cost
+error on each side. A cost at most zero throughout gives within. Strictly
+positive throughout gives exceeds. Mixed outcomes, unknown interior
+curvature or missing coverage remain unresolved. Ranges are in watts
+of pump leakage minus one tenth of signal throughput. extra-W defaults
+to zero, so angular, material and measurement errors require separate
+allowances. This consumes a trusted intact report and checks array and
+transfer consistency. It does not authenticate the file.
+
+独立读取同一合成搜索输出，输入转移量闭区间和可选接收层。省略层号时仅覆盖
+报告列出的接收层。例中 22 层满足限值，30 层超过限值。若允许额外 20 pW
+代价误差，30 层也只能给出未决。未知厚度范围或未覆盖接收层不可外推。

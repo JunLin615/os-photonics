@@ -54,6 +54,8 @@ jobs:
           python "$GITHUB_WORKSPACE/examples/detector_redesign.py" --export plate.json
           python -I "$GITHUB_WORKSPACE/examples/slit_plate.py" plate.json shifts.json directions.json
           python -I "$GITHUB_WORKSPACE/examples/slit_search.py" plate.json search.json
+          python -I -S "$GITHUB_WORKSPACE/os_photonics/transfer_readout.py" search.json .25 .25 --recipient 30
+          python -I -S "$GITHUB_WORKSPACE/os_photonics/transfer_readout.py" search.json .25 .25 --recipient 30 --extra-W 2e-11
           python -I "$GITHUB_WORKSPACE/os_photonics/slit_margin.py" directions.json --mean-deg 45 0
           python -I "$GITHUB_WORKSPACE/os_photonics/slit_margin.py" shifts.json 15000
           echo '[{"angle_deg":45,"polarization":"p","wavelength_nm":581.375,"power_W":1e-6}]' | python -I "$GITHUB_WORKSPACE/examples/read_plate.py" plate.json
