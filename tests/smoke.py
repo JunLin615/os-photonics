@@ -3755,3 +3755,41 @@ for values,minimum,diagonal_limit in [
     print("Uniform error thresholds",thresholds)
 
 subprocess.run([sys.executable,"-I",str(script.with_name("beam_transfer.py"))],check=True)
+
+# Same material at three wavelength-dependent ports.
+load_model = dict(source="synthetic damped resonance",valid_nm=[500,700],model="lorentz",
+                  epsilon_inf=2,terms=[[.3,600,.2]])
+spectrum_nm = [550,600,650]
+def analytic_load(w):
+    u = 600/w
+    return cmath.sqrt(2+.3/(1-u*u-.2j*u))
+
+def bare_power(w):
+    n = analytic_load(w)
+    return abs((1-n)/(1+n))**2
+
+response = sum(bare_power(w) for w in spectrum_nm)/3
+device = dict(layers=[],substrate_n=load_model)
+rays = [dict(wavelength_nm=w,angle_deg=0,azimuth_deg=0,weight=1) for w in spectrum_nm]
+pupil = solve(dict(task="pupilmix",source="synthetic",side="R",rays=rays,
+                   device=dict(device,task="oblique")))["result"]
+assert abs(pupil["matrix"][0][0]-response)<1e-12
+assert abs(response-bare_power(600))>.01
+illumination = [dict(incident_W=.001/3,incidence_deg=0,wavelength_nm=w,jones=[[1,0],[0,0]])
+                for w in spectrum_nm]
+readings = [dict(split=split,components=illumination,analyzer_deg=angle,saturated=False,
+                 range_W=[.001*response*weight-1e-12,.001*response*weight+1e-12])
+            for split,angle,weight in [("fit",0,.9),("holdout",90,.01)]]
+comparison = dict(stack=device,source="synthetic",offset_deg=[0,0],parallel=.9,leak=.01,readings=readings)
+assert reflected_readings(comparison)["status"]=="compatible"
+for w in spectrum_nm:
+    result = substrate_depth(**dict(depth_case,stack=dict(device,wavelength_nm=w)))
+    assert abs(result["decay_per_nm"]-4*pi*analytic_load(w).imag/w)<1e-13
+    assert abs(result["substrate_W"]/.001+bare_power(w)-1)<1e-12
+try:
+    solve(dict(device,wavelength_nm=701,task="oblique"))
+except ValueError:
+    pass
+else:
+    raise AssertionError("substrate extrapolated")
+print("Three-line substrate",response,bare_power(600))

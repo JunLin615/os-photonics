@@ -46,7 +46,7 @@ identifies an intrinsic material mechanism.
 
 For oblique devices on side R, substrate_n may also be [n,k] with
 positive n,k (see [oblique](oblique.md)). Use a source label documenting
-the applicable spectral range. The same index applies across the rays.
+the applicable spectral range. A fixed pair applies across all rays. A sourced material model instead resolves each ray at its own wavelength.
 For polarchain supply the provenance in device.source. An absorbing
 half-space cannot be selected as the outgoing transmitted power port.
 

@@ -79,7 +79,7 @@ function stage({device,side,frame_axes=xyz,m,n}) {
   const world = v => xyz.map((_,j) => dot(v,frame_axes.map(r => r[j])))
   const {task,wavelength_nm,angle_deg:theta=0,azimuth_deg:az=0,incident_n:n0=1,
     substrate_n:ns=1} = device
-  const load = task==='oblique' && side==='R' && Array.isArray(ns)
+  const load = task==='oblique' && side==='R' && ns!==null && typeof ns==='object'
   check(positive(n0) && (load||positive(ns)) && positive(wavelength_nm),'Require real positive propagating port indices')
   check(device.polarization===undefined && device.stokes===undefined &&
     device.stokes_W===undefined && device.cone===undefined,'Specify only source polarization and one port')

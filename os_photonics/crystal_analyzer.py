@@ -209,6 +209,7 @@ def compare(case):
         raise ValueError("expected sourced stack, bounded offset and separate holdout")
     if any(r.get("saturated") is not False for r in rows):
         return dict(status="unresolved",reason="unknown or clipped readings")
+    stack = dict(stack,source=source)
     accepted = [[radians(lo),radians(hi)]]
     held,records = [],[]
     with session() as run:

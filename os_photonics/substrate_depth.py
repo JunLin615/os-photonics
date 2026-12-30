@@ -13,15 +13,17 @@ def absorption(*, source, incident_W, jones, stack, edges_nm):
             or not all(type(x) in (float,int) and isfinite(x) for x in [incident_W,*edges_nm])
             or incident_W<=0 or edges_nm[0]!=0 or any(a>=b for a,b in zip(edges_nm,edges_nm[1:]))):
         raise ValueError("positive incident watts and increasing depths from zero required")
-    if not isinstance(stack["substrate_n"],list):
-        raise ValueError("supply [n,k] with strictly positive k")
+    if not isinstance(stack["substrate_n"],(list,dict)):
+        raise ValueError("supply an absorbing material or [n,k] with strictly positive k")
     run = solve(dict(stack,task="oblique",source=source,
                      excitation=dict(source=source,jones=jones,integral=True)))["result"]
     profile = run["profile"]
     n = stack.get("incident_n",1)
     theta = radians(stack.get("angle_deg",0))
     s = n*sin(theta)
-    eps = complex(*stack["substrate_n"])**2
+    if run.get("exit_kind")!="absorbing_halfspace":
+        raise ValueError("substrate must be absorbing at this wavelength")
+    eps = complex(*run["exit_index"])**2
     q = sqrt(eps-s*s)
     k0 = 2*pi/stack["wavelength_nm"]
     alpha = 2*k0*q.imag
