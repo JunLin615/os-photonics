@@ -25,7 +25,12 @@ def detector(run, plate, panels):
         return weights[0]/(weights[0]+650*.4*t+weights[2])
     interval = [share(t) for t in reversed(band["range"])]
     same = weights[0]/sum(weights)
-    expected = .10089039 if plate==500000 else .10532482
+    expected = .10089136 if plate==500000 else .10532581
+    # Fixed arm amplitudes instead of fixed total power. The full
+    # incident line gains the overlap, so its weight must change too.
+    from math import exp
+    unscaled = share(band["value"]*(1+exp(-.5*(14/3)**2)))
+    assert abs(unscaled-(.10089039 if plate==500000 else .10532482))<1e-7
     assert abs(same-expected)<1e-7 and interval[0]>.08
     print("Paired illumination",plate,same,interval)
     return share(band['diagonal']),side

@@ -747,8 +747,10 @@ The range applies to this quadrature. Different outputs need not reach
 their extremes at a common phase.
 
 In the same script, the 650 nm pair uses equal weights. With coherent
-in-phase illumination the 532 nm electron fractions are 10.08904% and
-10.53248%. The incoherent case is recovered from the diagonal.
+in-phase illumination the 532 nm electron fractions are 10.08914% and
+10.53258% at fixed total input watts. At fixed arm amplitudes the
+650 nm power instead increases by a factor 1+exp(−(14/3)²/2), giving
+10.08904% and 10.53248%. The incoherent case is recovered from the diagonal.
 The example also compares both extremes against analytic clipped
 Gaussian overlaps on a uniform narrow strip.
 
