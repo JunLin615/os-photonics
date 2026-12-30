@@ -1,12 +1,16 @@
 """Fresh raw port acquisitions with calibrated bounded systematics."""
+import sys
 from slit_ports import fields,BEAM,COMMANDS,np,_json,guide,nodes,bound
 
 
-def challenge():
-    rng = np.random.default_rng(741166)
-    for optics in ((-.11,-.028,.093,-.047,-.023),(.094,.021,-.097,.039,.017)):
+def challenge(shared=False,held=False):
+    rng = np.random.default_rng(741168 if held else 741166)
+    profiles = ((-.11,-.028,.093,-.047,-.023),(.094,.021,-.097,.039,.017))
+    if held:
+        profiles = ((.121,.031,-.088,.036,.026),(-.091,-.036,.101,-.033,-.019))
+    for optics in profiles:
         m,y,_,_ = fields(optics,.001,48)
-        for e in (1e-7,2e-6):
+        for e in ((2e-6,5e-6) if held else (1e-7,2e-6)):
             study = guide("slit_direction")["example"]["study"]
             del study["correlated"]
             links = {str(i):"common" for i in range(4)}
@@ -27,7 +31,8 @@ def challenge():
                              transfer=_json(m[0]*factor),uncertainty=uncertainty)
                 study["readings"].append(dict(group=str(i),counter=_json(z*BEAM),channel="S1",
                                               angle_deg=t,ports=ports))
-            for all_steps in (False,True):
+            for option in (False,True):
+                all_steps = shared or option
                 for row in study["readings"]:
                     row["ports"]["all_steps"] = all_steps
                 lower = []
@@ -35,12 +40,13 @@ def challenge():
                     x,w = nodes(optics,n)
                     samples = [dict(x=float(t),weight=_json(v)) for t,v in zip(x,w)]
                     result = bound(study=study,samples=samples,alpha=.05/4,phases=64,
-                                   calibrated=True,poisson=True)
+                                   calibrated=True,poisson=True,shared_reference=shared and option,
+                                   correlated=shared and option)
                     errors = [abs(v-complex(*c))/r for v,c,r in zip(y/m[0],result["centers"],result["radii"])]
                     lower.append(result["lower"])
-                print(optics[0],e,all_steps,"covered",max(errors)<=1,"radius",max(result["radii"]),
+                print(optics[0],e,option,"costs",result["angular_cost"],result["port_cost"],"covered",max(errors)<=1,"radius",max(result["radii"]),
                       lower,"strict",min(lower)>0,"original",min(lower)>study["error"])
 
 
 if __name__=="__main__":
-    challenge()
+    challenge("--shared" in sys.argv or "--held" in sys.argv,"--held" in sys.argv)
