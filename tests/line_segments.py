@@ -1,7 +1,7 @@
 """Gate labels, declarations and averaging after individual phase recovery."""
 import json
 from pathlib import Path
-from flint import arb
+from flint import arb, ctx
 from os_photonics.line_force import prepare
 from os_photonics.line_segments import replay
 
@@ -19,3 +19,11 @@ for bad in (dict(weights=[1]), dict(weights=[-1, 1]), dict(constant_power_ratio=
     except ValueError:
         continue
     raise AssertionError(bad)
+
+wide = replay(**dict(args, weight_ranges=[[0, 1], [0, 1]]))
+# Evaluate the weighted sum before formatting. Arb prints an outward
+# rounded radius that may extend beyond the other formatted interval.
+with ctx.workprec(224):
+    for k, value in enumerate(wide["force_N"]):
+        a, b = [arb(g["force_N"][k]) for g in out["gates"]]
+        assert arb(value).contains((9*a+b)/10)
