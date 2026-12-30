@@ -173,8 +173,14 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit,shiftRange,sens
   const {wavelength_nm:lambda,angle_deg=0,polarization,incident_n=1,exit_n=1,
     layers=[],back_layers=[],substrate_n,substrate_thickness_nm:d}=stack
   const index=require("./materials.cjs").indexAt
-  const ni=index(incident_n,lambda)[0],ns=index(substrate_n,lambda)[0]
-  const [ne,k]=index(exit_n,lambda)
+  // A single vacuum wavelength is shared by every direction and
+  // perturbation. Keep resolved indices local to this invocation.
+  const resolved=rows=>rows.map(layer=>({...layer,n:index(layer.n,lambda)}))
+  stack={...stack,layers:resolved(layers),back_layers:resolved(back_layers),
+    incident_n:index(incident_n,lambda),exit_n:index(exit_n,lambda),
+    substrate_n:index(substrate_n,lambda)}
+  const ni=stack.incident_n[0],ns=stack.substrate_n[0]
+  const [ne,k]=stack.exit_n
   const partial=stack.coherence!==1||scan!==undefined
   if(partial&&(sensitivity||pair||shiftRange||radius!==undefined||samples>256))
     throw Error('Partial coherence requires fixed geometry and at most 256 angular samples')
@@ -187,7 +193,7 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit,shiftRange,sens
   if(edge>=Math.min(ni,ne,ns))throw Error("Angular support crosses cutoff")
   if(slit&&(samples>512||!Number.isFinite((slit[1]-slit[0])/w)))
     throw Error("Use at most 512 angular samples with resolved slit")
-  const all=[...layers,{n:substrate_n,thickness_nm:d},...back_layers]
+  const all=[...stack.layers,{n:stack.substrate_n,thickness_nm:d},...stack.back_layers]
   // Integrate Re(E H*) on a finite interval. Off-diagonal terms
   // use the symmetric admittance factor for power-normalized waves.
   function flux(rows,norm,slopes){
@@ -268,7 +274,7 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit,shiftRange,sens
     const layers=all.slice()
     layers[i]={...all[i],thickness_nm:all[i].thickness_nm+h}
     const after=film({layers,transmission_sensitivity:true,polarization,
-      wavelength_nm:lambda,incident_n,substrate_n:exit_n,angle_deg})
+      wavelength_nm:lambda,incident_n:stack.incident_n,substrate_n:stack.exit_n,angle_deg})
     const wave=l=>r.fields[l].q.map(v=>v*k0)
     const beta=wave(i),gamma=wave(j)
     const x=mag(beta)*Math.abs(h),y=mag(gamma)*Math.abs(k)
@@ -333,7 +339,7 @@ function spectrum(stack,w,xr,xt,samples,atol,radius,returns,slit,shiftRange,sens
     for(let i=0;i<n;i++){
       const u=16*((i+.5)/n-.5),delta=u/w,s=s0+delta/k0
       const p=Math.exp(-.5*u*u),r=film({layers:all,transmission_sensitivity:sensitivity,polarization,wavelength_nm:lambda,
-        incident_n,substrate_n:exit_n,angle_deg:180/Math.PI*Math.asin(s/ni)})
+        incident_n:stack.incident_n,substrate_n:stack.exit_n,angle_deg:180/Math.PI*Math.asin(s/ni)})
       const adm=m=>polarization==="s"?Math.sqrt(m*m-s*s):m*m/Math.sqrt(m*m-s*s)
       if(partial){
         rays.push(mutual.ray(stack,180/Math.PI*Math.asin(s/ni),r,p,Math.sqrt(adm(ni)),Math.sqrt(adm(ne))))
