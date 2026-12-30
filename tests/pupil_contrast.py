@@ -51,3 +51,16 @@ for issue in (dict(response_W=[0]*4),dict(limit=1.1),dict(outside_totals=[0])):
         continue
     raise AssertionError(issue)
 print("Power-matched analyzer checked")
+
+from os_photonics.pupil_attenuation import design
+attenuated = design(**unit,response_W=[2,0,2,0,1],outside_totals=["1/2"])
+assert attenuated["throughput"]==[0.,1.]
+assert attenuated["photon_total"]==[0.,1.]
+assert attenuated["component_totals"]==["1","0","1","0","1/2"]
+for row in attenuated["channels"]:
+    t,c = F(row["T"]),F(row["C"])
+    assert t>=0 and c>=0 and t+c==abs(t-c)
+full = design(**unit,response_W=[2,0,2,0,1],outside_totals=["1/2"],floor=1)
+assert full["throughput"]==[1.,1.] and full["photon_total"]==[.5,1.]
+assert full["scale_per_W"]==attenuated["scale_per_W"]
+print("Passive channel and throughput checks passed")
