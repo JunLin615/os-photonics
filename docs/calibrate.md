@@ -334,3 +334,49 @@ At starting factor 1 the challenge extends outside the assumed range.
 留出同时报告沿用训练最优值的分数及整个相容区间上的联合极值。
 400、565 nm 可区分本组合成膜厚，但留出漂移仅检出 8/40。
 强分离度不能保证识别仪器漂移。这些离散结果没有给出统计检出率。
+
+## Separate drift from film identity / 区分仪器漂移和膜厚
+
+Run `python examples/probe_drift_plan.py > drift.jsonl` with NumPy,
+SciPy and Node. To replay any request field alone, send that JSON
+object to `python -m os_photonics.drift_plan` or call compare with
+its keyword arguments (NumPy only).
+
+Supply one prediction row per film, training columns first, their
+count in training, an additive coefficient per column, a symmetric
+positive definite covariance in squared reading units, nonzero shifts,
+a noise radius in whitened units and a numerical margin tolerance.
+In each explanation a single initial bias factor ranges over [−1,1].
+For training compare different films with no shift. For drift use all
+columns and compare a shifted first explanation against a stable
+second one, including the same film. Add the specified shift to
+the initial factor only on held readings, without clipping.
+
+Project the difference of the predictions onto the common bias
+direction in the whitened coordinates. Clip the optimal difference
+of initial factors to [−2,2] and split it equally between the two
+explanations. Two radius-r balls intersect if their centers are at
+most 2r apart. The returned midpoint in reading units realizes the
+overlap when the margin is negative. Margins within tolerance are
+unresolved. The score is the lesser of the two closest distances.
+This deterministic design test uses a common error metric. It does
+not apply the separate training and holdout score limits above.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233391442).
+Choose two of 400, 510, 565, 600 and 810 nm. Use the same three
+held wavelengths as above. The two correlation blocks have AR(1)
+coefficients .8 and −.6. Verify all 1520 pairs against independent
+Airy predictions, eigenvector whitening and two-factor least squares.
+The largest distance or doubled midpoint radius error is 8.53e−14.
+
+| Bias | Absolute shift | Designs separating both at radius 1 | Best score | Score choosing only by training |
+|---|---|---|---|---|
+| flat | .25 | 0/10 | 1.2431 | 1.2431 |
+| flat | .50 | 9/10 | 2.4862 | 2.4862 |
+| linear | .25 | 4/10 | 3.0845 | 2.4850 |
+| linear | .50 | 5/10 | 6.1690 | 4.9699 |
+
+线性偏差下，联合评分选 565、810 nm，只按训练选 400、565 nm。
+平坦偏差两档各有九个并列最优组合。较小漂移在半径 1 时无一组合
+可同时区分膜厚与漂移。返回最近两套解释的因子和中点，便于独立
+复算。这里的范数半径是给定假设，不是随机置信水平。
