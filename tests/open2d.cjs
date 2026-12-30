@@ -153,3 +153,16 @@ for (const change of [{incident_W_m2:-1},{length_y_m:0},{source:""},{center_m:[0
   try { run({...model,absorption:{...spec,...change}}); } catch { rejected=true; }
   check(rejected);
 }
+
+// On-site radiative Green function of an infinite square lattice
+// below its first saddle. The elliptic integral is evaluated by AGM.
+{
+  const spectrum=require("../os_photonics/plateescape.cjs");
+  const step=.8;
+  let a=1,b=1-step*step/4;
+  for(let i=0;i<8;i++) [a,b]=[(a+b)/2,Math.sqrt(a*b)];
+  const point=spectrum([{x:0,z:0,source:[1,0]}],step,1,1,true,1,0,2);
+  near(point.scattering_nm,1/(4*a),1e-12);
+  near(point.upper_nm,point.ordinary_nm,1e-12);
+  near(point.supercritical_nm,0,1e-15);
+}

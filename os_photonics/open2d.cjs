@@ -316,7 +316,7 @@ module.exports.normalLattice=(input,readout)=>open2d(input,readout);
 module.exports.angular=(input,beam)=>open2d(input,null,beam);
 function open2d({wavelength_nm,pitch_nm:h,disk,indices,background_n:nb=1,
     angle_deg=0,polarization="TE",directions=128,padding_cells:pad=6,pml_cells:pml=12,
-    extra_fill=false,substrate_n:ns,gap_nm=0,absorption,pml_strength=3,rtol=1e-8,max_iterations=500},readout,beam) {
+    escape_panels,extra_fill=false,substrate_n:ns,gap_nm=0,absorption,pml_strength=3,rtol=1e-8,max_iterations=500},readout,beam) {
   if (absorption!==undefined && (typeof absorption?.source!=="string" ||
       !absorption.source.trim() || !positive(absorption.incident_W_m2) ||
       !positive(absorption.length_y_m) || !Array.isArray(absorption.center_m) ||
@@ -334,6 +334,7 @@ function open2d({wavelength_nm,pitch_nm:h,disk,indices,background_n:nb=1,
   if (geometry) indices=geometry.indices;
   const width=indices?.[0]?.length, height=indices?.length, margin=pad+pml;
   if(typeof extra_fill!=='boolean')throw Error('Invalid extra_fill');
+  if(escape_panels!==undefined&&ns===undefined)throw Error("Lattice escape requires substrate_n");
   const supported=ns!==undefined,gap=Math.round(gap_nm/h);
   if(!Number.isFinite(gap_nm)||gap_nm<0||!Number.isSafeInteger(gap)||Math.abs(gap_nm/h-gap)>1e-9||
      (!supported&&gap_nm!==0)||(supported&&(!positive(ns)||ns<nb||Math.abs(angle_deg)>=90||
@@ -490,6 +491,10 @@ function open2d({wavelength_nm,pitch_nm:h,disk,indices,background_n:nb=1,
   const flux_balance_error_nm=extinction_nm-flux_scattering_nm-absorption_nm;
   if (!Number.isFinite(flux_balance_error_nm)||(!plate&&!Number.isFinite(balance_error_nm)))
     throw Error("unresolved flux");
+  if(plate&&escape_panels!==undefined) {
+    const escape=require('./plateescape.cjs')(list,step,k,ns/nb,tm,height,gap,escape_panels);
+    diagnostics.escape={...escape,minus_flux_nm:escape.scattering_nm-flux_scattering_nm};
+  }
   if(plate)return {...diagnostics,substrate_n:ns,gap_nm,background:plate.background,
     [tm?"Hy":"Ey"]:cells.map(row=>row.map(c=>c.field)),
     cell_absorption_nm:cells.map(row=>row.map(c=>c.loss)),absorption_nm,
