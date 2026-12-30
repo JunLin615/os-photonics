@@ -317,6 +317,54 @@ function linkBounds(links,inside,outside,T,inverse,basis,maxGain,labels,drive,c)
     power_ranges:circulating(links,inside,labels,radii,internalWeights,feedback_factor,basis,drive,c)};
 }
 
+
+// Ideal lossless analyzer on two outgoing power channels. Combine
+// the complex rows BEFORE taking magnitudes for link perturbations.
+function readout(spec,channels,planes,S,incident,c,links,bounds,T,inverse,inside,outside) {
+  const {source,channels:pair,reference_planes_nm,mode}=spec??{};
+  if (!named(source)||!vector(pair,2,named)||pair[0]===pair[1]||
+      !vector(mode,2,complex)||Math.abs(power(mode)-1)>1e-12)
+    throw new TypeError('need sourced pair and normalized complex analyzer mode');
+  const ids=pair.map(label=>channels.indexOf(label));
+  if (ids.includes(-1)||!vector(reference_planes_nm,2,(v,i)=>v===planes[ids[i]]))
+    throw new RangeError('readout needs matching external channels and reference planes');
+  const estimate=c?powerEstimator(c):null;
+  const conj=([x,y])=>[x,-y];
+  const [u,v]=mode;
+  function project(weights) {
+    const combine=M=>M[ids[0]].map((x,j)=>add(mul(weights[0],x),mul(weights[1],M[ids[1]][j])));
+    const row=combine(S);
+    let nominal;
+    if (c) {
+      nominal=estimate(row.map(x=>row.map(y=>mul(conj(x),y))));
+    } else {
+      const amplitude=apply([row],incident)[0];
+      const value_W_m=power([amplitude]);
+      if (!Number.isFinite(value_W_m)) throw new RangeError('unresolved readout amplitude');
+      nominal={amplitude,value_W_m,range_W_m:[value_W_m,value_W_m]};
+    }
+    const result={response:row,nominal};
+    if (bounds&&bounds.status!=='bounded') return {...result,status:'unresolved',range_W_m:null};
+    let error=0;
+    if (bounds) {
+      const projection=combine(outside.map(i=>T[i]));
+      const outgoing=bounds.power_ranges.internal;
+      for (let j=0;j<inside.length;j++) {
+        const link=links[Math.floor(j/2)];
+        if (!link.through_table) continue;
+        const z=inside.reduce((s,k,l)=>add(s,mul(projection[k],inverse[l][j])),zero);
+        error+=abs(z)*link.interpolation.radius*Math.sqrt(outgoing[j^1].outgoing_W_m[1]);
+      }
+    }
+    const [lo,hi]=nominal.range_W_m.map(p=>Math.sqrt(Math.max(0,p)));
+    const range_W_m=[Math.max(0,lo-error)**2,(hi+error)**2];
+    if (!range_W_m.every(Number.isFinite)) throw new RangeError('unresolved readout bound');
+    return {...result,status:'bounded',link_amplitude_error_sqrt_W_m:error,range_W_m};
+  }
+  return {evidence:spec,selected:project([conj(u),conj(v)]),
+    rejected:project([[-v[0],-v[1]],u])};
+}
+
 module.exports = function circuit(input) {
   const {components,links:rawLinks,wavelength_nm,tolerance=1e-10}=input;
   if (!Number.isFinite(wavelength_nm) || wavelength_nm<=0 || !Array.isArray(components) ||
@@ -446,9 +494,13 @@ module.exports = function circuit(input) {
   const ops=(mixed||input.power_operators)?operators():null;
   if (![condition_inf,...basis_residuals].every(Number.isFinite))
     throw new RangeError('unresolved power or feedback residual');
+  const uncertainty=sampled?linkBounds(links,inside,outside,T,inverse,basis,max_power_gain,
+    labels,drive,input.incident_coherence):null;
+  const analyzer=input.readout===undefined?null:readout(input.readout,channels,info.reference_planes_nm,
+    S,incident,input.incident_coherence,links,uncertainty,T,inverse,inside,outside);
   return {...info,status:'solved',S,passive,reciprocal,unitary,max_power_gain,tolerance,
     unitarity_error,reciprocity_error,inverse_gain_inf,condition_inf,
     ...(mixed?{ensemble:ensemble(input.incident_coherence,diagnostics,ops,S)}:driven()),
-    ...(sampled?{link_uncertainty:linkBounds(links,inside,outside,T,inverse,basis,max_power_gain,labels,drive,input.incident_coherence)}:{}),
+    ...(sampled?{link_uncertainty:uncertainty}:{}),...(analyzer?{readout:analyzer}:{}),
     ...(input.power_operators ? {power_operators:ops} : {}),basis_residuals};
 };
