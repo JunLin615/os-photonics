@@ -50,6 +50,30 @@ def absorption(*, source, incident_W, jones, stack, edges_nm):
                 closure_W=fsum([returned,coating,*bins,tail,-incident_W]))
 
 
+def slab(case, *, width_m, depth_nm, cells, heat_fraction, conversion_source):
+    """Uniform square patch, specified fraction thermalized inside the window only."""
+    if not (type(cells) is int and 1<=cells<=4096 and
+            all(type(x) in (int,float) and isfinite(x) for x in (width_m,depth_nm,heat_fraction))
+            and width_m>0 and depth_nm>0 and 0<=heat_fraction<=1
+            and isinstance(conversion_source,str) and conversion_source.strip()):
+        raise ValueError("require positive dimensions, cell count and sourced local heat fraction")
+    edges = [depth_nm*(j/cells) for j in range(cells+1)]
+    out = absorption(**dict(case,edges_nm=edges))
+    dz = 1e-9*depth_nm/cells
+    volume = width_m*width_m*dz
+    if not isfinite(volume) or volume<=0:
+        raise ValueError("unresolved cell volume")
+    loads = [heat_fraction*w/volume for w in out["bins_W"]]
+    if not all(map(isfinite,loads)):
+        raise ValueError("unresolved source density")
+    grid = dict(frame="bench",origin_m=[0.,0.,0.],shape=[1,1,cells],
+                spacing_m=[width_m,width_m,dz],generation_W_m3=loads)
+    covered = fsum(out["bins_W"])
+    return dict(optical=out,conversion_source=conversion_source,heat_fraction=heat_fraction,
+                mapped_heat_W=covered*heat_fraction,other_in_window_W=covered*(1-heat_fraction),
+                grid=grid)
+
+
 if __name__=="__main__":
     import json
     import sys
