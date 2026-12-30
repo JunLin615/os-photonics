@@ -33,11 +33,15 @@ def spatial_error(*, fractions, power_W, cells, factors, length_m, conductivity_
     if (type(cells) is not int or cells <= 0 or len(x) != len(power_W)
             or any(len(row) != 3 for row in x) or any(w < 0 for w in power_W)):
         raise ValueError("invalid source fractions or base grid")
-    if method not in ("linear", "cubic") or (method == "cubic" and len(factors) != 2):
+    if method not in ("linear", "cubic", "folded") or (method != "linear" and len(factors) != 2):
         raise ValueError("use two factors for cubic or two to three for linear")
     margin = 1 if method == "cubic" else 0
     for row in x:
         for v in row:
+            if method == "folded":
+                if not 0 <= v <= 1 or cells*min(factors) < 4:
+                    raise ValueError("invalid mixed-boundary grid")
+                continue
             phases = [cells*r*v-F(1,2) for r in factors]
             if any(u < margin or u > cells*r-1-margin for u, r in zip(phases, factors)):
                 raise ValueError("source outside center hull")
@@ -47,7 +51,7 @@ def spatial_error(*, fractions, power_W, cells, factors, length_m, conductivity_
     # Each axis is at most 1.5 cell widths from the generating point.
     remainder = sum(abs(float(w))*(1.5*np.sqrt(3)/(cells*r))**degree
                     for w,r in zip(coeff, factors))/factorial(degree)
-    if method == "cubic":
+    if method != "linear":
         # The fourth moment along any unit direction is at most
         # 3*(5/12)^2, since each axis has fourth moment <= 41/80.
         degree = 4

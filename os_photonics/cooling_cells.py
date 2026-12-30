@@ -47,3 +47,45 @@ def deposit(*, points_m, power_W, length_m, cells, method):
     shift = (powers/powers.sum())@centers-(w/w.sum())@x
     return dict(points_m=centers, power_W=powers, widths_m=np.full_like(centers, h),
                 centroid_shift_m=shift, power_error_W=float(powers.sum()-w.sum()))
+
+
+def folded(*, points_m, power_W, length_m, cells, odd_bath=True):
+    """Equivalent image weights, not physical deposition. Even bath is a control."""
+    x, w = np.asarray(points_m, float), np.asarray(power_W, float)
+    if (type(cells) is not int or cells < 4 or type(odd_bath) is not bool
+            or not 0 < length_m < np.inf or w.ndim != 1 or not w.size or x.shape != (w.size, 3)
+            or not np.all((x >= 0) & (x <= length_m)) or not np.all(w >= 0)
+            or not 0 < w.sum() < np.inf):
+        raise ValueError("expected covered point powers and at least four cells")
+    step = length_m/cells
+    if not step > 0:
+        raise ArithmeticError("unresolved grid spacing")
+
+    def axis_weights(value, odd):
+        local = value/length_m*cells-.5
+        base = int(np.floor(local))
+        weights = {}
+        for i, v in zip(range(base-1, base+3), _spline(local-base)):
+            j = -1-i if i < 0 else 2*cells-1-i if i >= cells else i
+            weights[j] = weights.get(j, 0.)+(-v if i < 0 and odd else v)
+        if min(weights.values()) < 0:
+            raise ArithmeticError("unresolved image cancellation")
+        return weights
+
+    loads = {}
+    removed = []
+    for point, watts in zip(x, w):
+        axes = [axis_weights(v, j == 2 and odd_bath) for j, v in enumerate(point)]
+        # A lower ghost center is reflected with opposite sign. Its
+        # contribution to the loss of total weight is twice its mass.
+        z = point[2]/length_m*cells-.5
+        k = int(np.floor(z))
+        lost = 2*sum(v for i,v in zip(range(k-1, k+3), _spline(z-k)) if i < 0)
+        removed.append(watts*lost if odd_bath else 0.)
+        for index in product(*axes):
+            mass = watts*np.prod([a[i] for a,i in zip(axes,index)])
+            loads[index] = loads.get(index, 0.)+mass
+    centers = (np.array(list(loads))+.5)*step
+    return dict(equivalent=dict(points_m=centers, power_W=np.array(list(loads.values())),
+                                widths_m=np.full_like(centers, step)),
+                cancelled_W=removed, input_W=float(w.sum()))

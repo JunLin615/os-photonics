@@ -814,3 +814,26 @@ It does not justify modifying a prescribed physical volume source.
 每轴最多四个相邻中心，格内均匀。两档读数外推不再要求相同的亚格
 相位，负权只用于计算外推。两个点集在 64 与 128 格联合时各 24/24
 达标。边界外推未支持，真实体热源不能用这种方法替换。
+
+### Folded image weights / 边界镜像权重
+
+`cooling_cells.folded` supports the cubic stencil near boundaries
+for this cube only. Mirror cell centers across each face, negating
+the weight only across the bath. The mode extension has precisely
+these parities. Each negative weight pairs with a nearer positive
+one of at least equal size because the cubic kernel decreases with
+distance. cancelled_W records twice the lower ghost mass per point.
+At z=0 the entire source cancels in this boundary limit. The sum
+of equivalent watts and cancelled watts recovers input watts.
+Do not send the equivalent weights as physical deposited powers.
+Use method folded for the fourth-moment remainder, evaluated before
+reflection. Setting odd_bath false is an intentionally wrong control.
+
+Run `python -I benchmarks/mixed_fold.py`. The near-face and on-face
+point sets each reach 24/24 at base grids 32 and 64. Independent
+bounds reach 11 and 24 respectively. Treating the bath as even
+reaches only 1/24 and 0/24 at 64 on the two sets.
+
+恒温面奇反射，其余面偶反射。折回得到的是模态响应的等效体元权重，
+与逐点抵消瓦数合计才等于输入功率。恰在恒温面时取内部点的极限。
+此分解不能作为实际热沉积或浴面瞬时热流。对照沿用原温升目标。
