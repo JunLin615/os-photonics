@@ -172,3 +172,40 @@ inconsistencies do not distinguish the error models.
 
 两种误差模型对 48 个相容对照均无误排，也均排除全部 48 个
 反向留出。如此大的偏离尚不足以区分两种标定模型。
+
+### Imported hard bounds / 导入硬误差界
+
+Run `python -I -m os_photonics.port_report` with a JSON object or
+call its solve function with these keys.
+
+* request holds the complete import_portfit result.
+* calibration identifies the source of the hard error bounds.
+* radii maps every trial ID to [input radius, output radius].
+* modes lists common calibration modes. Each maps every ID to
+  incident and outgoing channel vectors of real/imaginary pairs.
+  Use an empty list for independent errors alone.
+* margin is the numerical exclusion margin.
+
+Supply every error in the **converted** exp(−iωt), √(W/m) convention.
+Recorded sigma is not used as a hard bound. Preserve the request
+for wavelength, reference planes and channel order. Read training,
+single (one holdout added at a time) and joint separately. A witness
+uses drive coefficients in its listed ID order and analyzer entries
+in channel order. A positive exclusion gap includes all specified
+hard errors but has no statistical confidence interpretation.
+
+误差统一使用转换后的复振幅单位和相位约定。以采集编号对应每组输入和
+输出的误差半径，以及每项共用标定的复向量。保留原输入与校准来源。
+依次查看训练、逐项加入和全部联合结果。不会把 sigma 当硬界。
+
+Run `python -I tests/port_report.py` and
+`python -I benchmarks/port_report.py`. All 128 single checks remain
+unresolved. At amplitudes 0.1 and 0.25 the common model excludes
+16/16 joint records. Independent relaxation excludes none. For all
+48 unresolved joint records a diagonal scattering matrix (0,0,1)
+works by adding half each held output to the third input and
+halving its observed output. Both changes fit the independent radii.
+These synthetic results use two wavelengths, signs and unit scales.
+
+逐项检查均未排除。在 0.1 与 0.25 两档共用模式下 16 项联合均排除。
+另外 48 项有显式对角矩阵见证，与算法本身返回未决分列。
