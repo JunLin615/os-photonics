@@ -1,0 +1,17 @@
+{
+  "kind": "synthetic",
+  "source": "Synthetic full-beam checks and ideal analyzer axes",
+  "acquisitions": ["reference-7", "reference-8"],
+  "budget_source": "Synthetic hard limits, one count per channel including darks",
+  "instrument": "demo-1",
+  "exposure_us": 1000,
+  "wavelength_nm": 600,
+  "basis": "p,s tangential, Q=p-s, V=2 Im(p conj(s))",
+  "settings": {"p": [1,0,0], "s": [-1,0,0], "diag": [0,1,0], "circ": [0,0,1]},
+  "full_T": [198,202],
+  "full_C": [158,162],
+  "radius_T": 1,
+  "radius_C": 1,
+  "clip_T": 255,
+  "clip_C": 255
+}

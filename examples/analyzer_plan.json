@@ -1,0 +1,22 @@
+{
+  "source": "Synthetic simultaneous complementary count demonstration",
+  "kind": "synthetic",
+  "instrument": "demo-1",
+  "specimen": "simulated return",
+  "incident_side": "front",
+  "illumination": "normal incidence, fixed linear input, fixed collection aperture",
+  "basis": "p,s tangential, Q=p-s, V=2 Im(p conj(s))",
+  "exposure_us": 1000,
+  "wavelength_nm": 600,
+  "clock": "demo monotone counter in nanoseconds",
+  "stationary": true,
+  "calibration_sha256": "33e888f8868b01217308496fd209893cc42abf3ae8cff68f4cdf65ca0818ec8f",
+  "records": {
+    "d1": {"split":"dark","setting":"dark"},
+    "d2": {"split":"dark","setting":"dark"},
+    "a": {"split":"fit","setting":"p"},
+    "b": {"split":"fit","setting":"s"},
+    "c": {"split":"fit","setting":"diag"},
+    "d": {"split":"holdout","setting":"circ"}
+  }
+}
