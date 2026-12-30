@@ -3142,3 +3142,39 @@ not imply identical count distributions or an observed coverage rate.
 均保留真值。r=.001、.002 均排除全部受测反号顶点。r=.1 时独立标定
 保留 90/160，共用标定保留 70/160。r=1 重复一阶矩，160 项均保留。
 区间双解不能证明同分布。结果限已枚举顶点对。
+
+### Equal count laws / 同分布判定
+
+Call `split_law.compare(red_pair=pair, nominal_counts=n,
+split_error=".0001", relative_error=".001", dark_means=(20,30),
+dark_change=d)`. Use fractions or rational strings. The two alternative
+calibrations can differ. Each has complementary splitter errors, independent
+efficiency errors and red gain uncertainty with unit blue gain. Both
+share shutter means scaled to a light exposure. Only the light background
+may drift independently within d counts of each nonnegative baseline,
+clipped at zero. Move the two red fractions together as far as allowed.
+This minimizes both arm separations since the blue ordering is reversed.
+Intersect each arm's attainable intervals or report the closest endpoints.
+The result gives the exact minimum maximum absolute light-mean gap,
+fractions and per-arm witness values. Zero gap gives identical joint
+laws under independent Poisson sampling with equal shutter durations.
+
+```sh
+python -I benchmarks/line_triangle_red.py <twins.jsonl >red.jsonl
+python -I benchmarks/line_triangle_law.py <red.jsonl
+```
+
+[All 3000 synthetic comparisons](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8236773712)
+agreed with a separate SciPy feasibility LP. At 1000 ppm with zero
+drift 30/100 pairs had identical laws at either dose. At 10⁶ counts
+the separate interval fits above kept 70/200 directed alternatives,
+while exact equality is possible for 60/200. Allowing 20000 counts of
+drift increased equality to 60/100 pairs at 10⁶ and left 30/100 at
+10⁸. These witnesses need not fit any particular observed record.
+
+允许两个假设采用不同增益、效率和分光误差。暗曝光均值相同，亮曝光
+暗底可独立漂移。让两个红端份额尽量接近，同时最小化红蓝两臂间距。
+返回最小的最大均值差及可达参数。在独立泊松模型下间距为零即同分布。
+3000 项均与独立线性规划一致。1000 ppm 无漂移时两剂量各 30/100
+对可同分布，允许暗底漂移 20000 计数，10⁶ 档增至 60/100，10⁸ 档
+仍为 30/100。这些参数未要求符合某次具体观测。
