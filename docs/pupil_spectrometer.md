@@ -1,5 +1,7 @@
 # Spectral shape from complementary pairs / 用互补分光反演谱形
 
+See [decision-directed analyzer design / 按余量选择检偏设置](pupil_decision.md) for prospective follow-up.
+
 Pass JSON on stdin to `python -m os_photonics.pupil_spectrometer` or
 use compare. After installation run `python benchmarks/pupil_spectrometer.py`
 with NumPy and Node for the four-knot study.
