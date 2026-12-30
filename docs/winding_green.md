@@ -1412,3 +1412,52 @@ an optical quadrature error bound.
 位置可重现原十四窗与两个留出投影。9 点虽能满足窗读数，归一训练
 仍失败。三线性沉积检查全网格，含球外中心。不能据此认定格中心
 温度或原内接盒模型通过，原联合 0/4 保留。
+
+### Different heating histories and asynchronous gates / 异时留出
+
+With the preceding installation and SciPy for the independent image
+integral, reproduce [registration B](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8232894760).
+Wait for the first command to finish before reading its reference.
+
+```sh
+PYTHONPATH=$PHYSICS python examples/heat_protocol.py < inscribed.jsonl > protocol.jsonl
+PYTHONPATH=$PHYSICS python examples/heat_images.py protocol.jsonl < inscribed.jsonl
+```
+
+In cooling_points.observe pass history rows (near_s, far_s, multiplier)
+to apply the same spatial power distribution from time −far_s to
+−near_s, starting at bath temperature. Overlaps add. Omit history for
+steady heating before zero. Optional offsets_s adds one nonnegative
+delay per receiver to all start times. At decay rate λ multiply each
+steady term by the sum of g exp(−λa)(1−exp(−λ(b−a))) for pulses (a,b,g).
+The multiplier lies between zero and the sum of g. Delays only
+decrease each absolute term. Use that sum times the original shell
+bound and floor the leading exponential at exp(−700) to avoid
+returning a spurious zero at late times. Floating point is excluded.
+
+For the example only, express times in units of L²C/k. P uses (0,.045,1)
+and Q combines (0,.006,.4) and (.011,.038,1.3). Gates are (.001,0),
+(.003,.005), (.019,.013), with zero offsets or .0002 times the
+zero-based receiver index. Columns 0–11 are simultaneous and 12–23
+delayed. Orders 48 and 64 include tails on both sides. The largest
+reference check is 6.77e−14 K or less. Across two directions, two
+histories, three gates and 24 columns, the 17- and 27-angle reductions
+each cover 288/288 within 1e−12 K. Nine angles cover 287/288. For x,
+P, first gate, column 14, errors are 1.046e−12 and 1.006e−12 K.
+
+The separate first-box check uses the full optical source. Integrate
+Gaussian images over each axis by normal CDF differences. Translate
+by twice the side, with alternating sign in depth, and subtract the
+reflected image in depth only. Integrate over log age with the
+pulse/exposure overlap weight. For 8 nodes and translations −2 to 2
+the earliest P readings miss 1e−13 K on both axes (10/12 overall).
+With 14 nodes and −3 to 3 all 12 agree within 1.98e−17 K. Images
+beyond ten Gaussian standard deviations from the box are skipped.
+This is independent thermal quadrature, without a certified image
+remainder. The optical data are shared.
+
+功率沿用同一空间分布。history 按距零时刻的近端秒数、远端秒数、
+倍率给出，重叠相加，初始为浴温。offsets_s 为每区独立的非负秒数。
+两组新协议均未用来调整光源。9 点的一项异步读数在两阶均超差。
+镜像积分粗档 10/12，细档 12/12，仅检验同步首区。尾界只约束谱截断，
+未包括光学离散、镜像截断、舍入及真实仪器误差。

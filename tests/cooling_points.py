@@ -14,3 +14,21 @@ for i, (delay, width) in enumerate(gates):
     data = response(**args, sources_m=boxes, time_s=delay, duration_s=width)
     np.testing.assert_allclose(data["response_K_W"]@power, out["rise_K"][i], rtol=1e-11)
     np.testing.assert_allclose(data["tail_K_W"]@power, out["tail_K"][i], rtol=1e-12)
+
+# Independent superposition of steady switch-offs at both pulse ends.
+history = [(0., .014, .5), (.006, .03, 1.2)]
+offsets = [0., .001]
+case = dict(**args, points_m=points, power_W=power, gates=gates)
+actual = observe(**case, history=history, offsets_s=offsets)
+for j, delay in enumerate(offsets):
+    value = np.zeros(len(gates))
+    for near, far, level in history:
+        for sign, age in [(1, near), (-1, far)]:
+            shifted = [(t+delay+age, d) for t, d in gates]
+            value += sign*level*observe(**dict(case, gates=shifted))["rise_K"][:, j]
+    np.testing.assert_allclose(actual["rise_K"][:, j], value, rtol=1e-11)
+np.testing.assert_allclose(actual["tail_K"], 1.7*out["tail_K"])
+for bad in [dict(history=[]), dict(history=[[1, 0, 1]]), dict(history=[[0, 1, -1]]),
+            dict(offsets_s=[0]), dict(offsets_s=[0, np.nan]), dict(offsets_s=[-1, 0])]:
+    with np.testing.assert_raises(ValueError):
+        observe(**case, **bad)

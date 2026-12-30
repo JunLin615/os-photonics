@@ -4,11 +4,14 @@ from .thermal_receiver import _intervals
 
 
 def observe(*, points_m, power_W, receivers_m, gates, length_m,
-            capacity_J_m3K, conductivity_W_mK, order):
+            capacity_J_m3K, conductivity_W_mK, order, history=None, offsets_s=None):
     """Return gate-by-receiver arrays in K for point samples in [0,L]^3.
 
     As in cooling_receiver, start at steady state and switch off all
     powers at time zero. gates has rows (start, duration) in seconds.
+    Alternatively history rows (near_s, far_s, multiplier) apply the
+    source from -far_s to -near_s starting from the bath. Nonnegative
+    offsets_s delay individual receivers relative to each gate start.
     The shell bound excludes quadrature and floating point errors.
     """
     if (not all(0 < v < np.inf for v in (length_m, capacity_J_m3K, conductivity_W_mK))
@@ -21,6 +24,16 @@ def observe(*, points_m, power_W, receivers_m, gates, length_m,
             or np.any(t[:, 0] <= 0) or np.any(t[:, 1] < 0)):
         raise ValueError("expected covered points, powers and positive-start gates")
     rec = _intervals(receivers_m, length_m)
+    if history is not None:
+        pulses = np.asarray(history, float)
+        if (pulses.ndim != 2 or not len(pulses) or pulses.shape[1] != 3
+                or not np.isfinite(pulses).all() or np.any(pulses < 0)
+                or np.any(pulses[:, 1] <= pulses[:, 0])):
+            raise ValueError("expected (near_s, far_s, multiplier) pulses")
+    if offsets_s is not None:
+        offsets = np.asarray(offsets_s, float)
+        if offsets.shape != (len(rec),) or not np.all((offsets >= 0) & (offsets < np.inf)):
+            raise ValueError("expected one nonnegative delay per receiver")
     n = np.arange(order, dtype=float)
     wave = np.pi*np.array([n, n, n+.5])
     # Accumulate the source moments in bounded chunks, reusing them at
@@ -39,9 +52,26 @@ def observe(*, points_m, power_W, receivers_m, gates, length_m,
     k = wave[:2, 1:]
     lateral[:, :, 1:] = 2*(np.sin(hi[:, :2]*k)-np.sin(lo[:, :2]*k))/((hi-lo)[:, :2]*k)
     depth = 2*(np.cos(lo[:, 2]*wave[2])-np.cos(hi[:, 2]*wave[2]))/((hi-lo)[:, 2]*wave[2])
-    theta = (conductivity_W_mK/capacity_J_m3K)*(t/length_m)/length_m
-    if not np.isfinite(theta).all() or np.any((theta == 0) & (t > 0)):
-        raise ArithmeticError("unresolved gate")
+
+    def scaled(seconds):
+        value = (conductivity_W_mK/capacity_J_m3K)*(seconds/length_m)/length_m
+        if not np.isfinite(value).all() or np.any((value == 0) & (seconds > 0)):
+            raise ArithmeticError("unresolved time scale")
+        return value
+
+    theta = scaled(t)
+    gain = 1.
+    if history is not None:
+        gain = pulses[:, 2].sum()
+        factor = np.zeros_like(q)
+        for near, far, level in pulses:
+            factor += level*np.exp(-scaled(near)*q)*(-np.expm1(-scaled(far-near)*q))
+        moments *= factor.reshape(moments.shape)
+    if offsets_s is not None:
+        # The extra delay factor splits into the three spatial axes.
+        delay = scaled(offsets)[:, None]
+        lateral *= np.exp(-delay[:, None]*q2[:2])
+        depth *= np.exp(-delay*q2[2])
     result = np.empty((len(t), len(rec)))
     tail = np.empty_like(result)
     scale = length_m*conductivity_W_mK
@@ -52,8 +82,8 @@ def observe(*, points_m, power_W, receivers_m, gates, length_m,
         result[i] = np.einsum("ijk,ai,aj,ak->a", energy, lateral[:, 0], lateral[:, 1],
                               depth, optimize=True)
         z = start*np.pi**2
-        tail[i] = (56/np.pi**2)*np.exp(-z*order**2)/(-np.expm1(-z*(2*order+1)))*w.sum()/scale
+        tail[i] = (56/np.pi**2)*np.exp(max(-700., -z*order**2))/(-np.expm1(-z*(2*order+1)))*w.sum()/scale*gain
     if (not np.isfinite(result).all() or not np.isfinite(tail).all()
-            or (w.sum() > 0 and np.any(tail <= 0))):
+            or (w.sum() > 0 and gain > 0 and np.any(tail <= 0))):
         raise ArithmeticError("unresolved cooling result")
     return dict(rise_K=result, tail_K=tail)
