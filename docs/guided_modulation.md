@@ -985,8 +985,8 @@ print(result["carrier"], result["positive"], result["negative"])
 
 Use normal +z incidence from vacuum, tangential electric amplitude,
 exp(−iωt) optical convention and a fixed positive real substrate index.
-Order lossless layers from the incident side. Each sample has one
-temperature through all layers. Use normalized incident-mode intensity
+Order lossless layers from the incident side. Each sample can share a
+temperature across layers or supply a depth profile as described below. Use normalized incident-mode intensity
 weights. Inputs are mean temperature and support OPD plus peak complex
 oscillations under Re(A exp(+iΩt)). The entire local cycle must stay
 inside valid_K. Assume a weak probe, optically semi-infinite substrate,
@@ -1129,3 +1129,57 @@ variation of optical index and mechanical coating loads are omitted.
 积分对照。全表面施加峰值热流的稳态温升上界为 9.79 K。取膜厚平均温度
 计算反射，双侧带加密均为 6/6。忽略膜热加载时，在 1% 加 1e−9 预算下
 两侧均为 0/6。合成对照尚未计入膜内折射率随深度变化及膜层力学加载。
+
+### Through-film temperatures / 膜厚温度分布
+
+Add `slices=N` to `thermal_cap` in `guided_patch` for N equal thickness
+intervals. `coating_slices_K` contains complex rises from exposed face
+to contact, one value per interval for a rectangular average or one
+row per interval in point-sample mode. The thermal layer remains
+homogeneous. With t measured from the contact in units of total
+thickness, its normalized temperature per unit incident flux is
+
+    [Z cosh(bt) + d sinh(bt)/(K b)] / [D cosh(b)].
+
+Multiply the center value by sinh(b/2N)/(b/2N) for each exact slice
+average. Use continuous limits at zero and scaled exponentials in
+the solver. The mean over slices recovers the original cap mean.
+
+Supply both `temperature_K` and `temperature_peak_K` to `guided_coating`
+as [layer, sample] arrays in incident order, one row for each optical
+layer. Add bath temperature to static rises. For a single optical
+material divided into N intervals, use thickness_nm/N for each.
+The front shift sums all individual thickness changes. Propagate two
+directional derivatives with each layer's complex drive and conjugate
+drive separately. The one-dimensional temperature inputs still apply
+the same profile to every layer.
+
+[Plan](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225332574).
+Run `python -I tests/guided_slices.py` and `python examples/guided_slices.py`.
+Direct quadrature in identical media and signed two-layer differences
+with the installed film solver check the kernels. For the previous cap,
+both 64 versus 32 slices and a lateral refinement at 32 slices pass 0.5%
+plus 1e−9 in all six cases. At 1% plus 1e−9 relative to 32 slices, the
+positive / negative envelope counts are as follows.
+
+| slices | positive | negative |
+|---|---:|---:|
+| 1 | 0/6 | 0/6 |
+| 2 | 0/6 | 0/6 |
+| 4 | 6/6 | 4/6 |
+| 8 | 6/6 | 6/6 |
+| 16 | 6/6 | 6/6 |
+
+These are synthetic refinement comparisons. Neither a convergence
+proof nor an experimental validation follows from them.
+
+热覆盖层参数增加 `slices=N` 后按等厚分层，返回从外露面至接触面的复温升。
+矩形平均时每层一个值，点采样时每层一行。热学仍为均匀材料。按上式在每层
+中点求值，乘双曲正弦修正得到精确层平均。零参数取极限，高阶采用缩放指数。
+
+将每层直流温升加浴温，再把温度与复峰值均按 [膜层, 采样点] 排列传入光学函数。
+均匀光学材料等分时，每层厚度也除以 N。前面位移计入全部层的厚度变化，
+按各层复相量和共轭相量分别求导。一维温度输入仍按各层同温处理。
+上方命令核对独立积分与双层光学差分。以 32 层为参考，64 层与横向加密均
+通过 0.5% 加 1e−9 的预算。上表为各档在 1% 加 1e−9 预算下的通过次数。
+仅为合成加密对照。

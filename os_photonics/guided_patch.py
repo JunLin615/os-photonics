@@ -148,7 +148,7 @@ def guided_patch(*, size_m, pump_m, probe_m=None, sample_xy_m=None, heat_W, forc
     if thermal_cap is not None:
         from .guided_cap import cap_response
 
-        if tail or not isinstance(thermal_cap, dict) or set(thermal_cap) != {
+        if tail or not isinstance(thermal_cap, dict) or set(thermal_cap)-{"slices"} != {
                 "thickness_m", "conductivity_W_mK", "capacity_J_m3K", "contact_m2K_W"}:
             raise ValueError("supply a homogeneous thermal cap without a bare-support tail request")
         cap = cap_response(support_argument=a, support_resistance=h/conductivity_W_mK,
@@ -160,6 +160,11 @@ def guided_patch(*, size_m, pump_m, probe_m=None, sample_xy_m=None, heat_W, forc
             if not np.isfinite(temp).all():
                 raise ValueError("nonfinite coating temperature")
             temperatures[name] = temp.tolist() if probe_m is None else complex(temp)
+        if "slices_m2K_W" in cap:
+            slices = np.asarray([(heat_W/(x*y))*evaluate(kernel) for kernel in cap["slices_m2K_W"]])
+            if not np.isfinite(slices).all():
+                raise ValueError("nonfinite coating slices")
+            temperatures["coating_slices_K"] = slices.tolist()
     heat = heat_scale*evaluate(thermal)
     force = force_scale*evaluate(compliance)
     if not np.isfinite([heat, force, heat+force]).all():
