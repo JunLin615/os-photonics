@@ -407,3 +407,36 @@ containment without replacing the interval calculation.
 复折射率允许在以给定材料为中心的圆盘内变化，只解释其中无源的
 部分。半径与材料变化共同进入系数余量。结论依赖给定误差范围，
 没有材料标定或实验置信度含义。
+
+## Correlated coefficient bounds / 相关多极系数界
+
+In a vacuum standing-wave request add
+`coefficient_range={"radius_error_nm":.02,"index_radius":.00015}`.
+Use a nonnegative radius tolerance and an index disk staying within
+the passive positive-real range. Require exterior size ≥1e−4, exterior
+and interior sizes ≤4 and at most 16 orders. Inspect
+standing.coefficient_range.status before reading its terms. Each
+electric a or magnetic b coefficient lies in
+
+    center + radius u + index v + disk(error),
+
+with complex pairs, u real in [−1,1] and v complex with |v|≤1.
+Use the **same** u and v in every term, corresponding to the stated
+tolerances times u and v. For a quotient A/B use the nominal coefficient
+and first variations in a trial affine form q. Bound the remainder by
+the upper modulus of A−qB divided by the lower modulus of B. Use the
+same normalized radial series and product bounds as for force_range.
+A denominator crossing zero in the enclosure gives unresolved.
+
+amplitude_tail bounds either omitted one-beam angular amplitude. Multiply
+by 1+|counter amplitude| for a pair. For the first omitted order l use
+the common coefficient majorant C from force_tail. On [−1,1],
+|π_l|=|P′_l|≤l(l+1)/2 by the expansion in lower Legendre polynomials.
+The identity τ_l=l(l+1)P_l−μ π_l gives a combined bound 2l(l+1).
+Hence the tail is at most 2(2l+1)C / (1−(x_max/(2l+1))²).
+These are exact-arithmetic formulas. They omit floating-point errors.
+Run `node tests/mie.cjs` and see [two-line inversion](radialsphere.md).
+
+真空双束计算可返回随半径与复折射率变化的一阶相关形式及余项圆盘。
+各阶共用同一无量纲实半径增量和复材料增量。单束振幅尾界需按反向
+振幅放大。若分母界含零则未决。未计浮点误差。

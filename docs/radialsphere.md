@@ -338,3 +338,38 @@ amplitude and 1.06e−30 N in force.
 均匀球。参数先固定并推送，488 nm 不再拟合。复振幅仅两项通过，
 力仍达标。此结论只排除该候选，尚不能排除其余相容候选或证明梯度
 唯一。无色散和跨波长共用增益及指向均为合成假设。
+
+## After the holdout / 留出后的连续族检验
+
+Run `python benchmarks/radial_family.py` for a **post hoc** test of the
+whole homogeneous family above. Keep the synthetic Python observations
+fixed. The 488 nm amplitudes alone require a maximum residual of at
+least .0001121 under the model, above .0001. Jointly with 532 nm the
+lower bound is .0001293. The 532 nm floor .0000690 alone is inconclusive,
+consistent with the previous matching example. No force constraint is
+needed for these exclusions. The result does not prove uniqueness among
+nonuniform spheres or verify the accuracy of the synthetic data.
+
+Use [affine Mie coefficients](mie.md) on a disk of radius √2 × .0001
+for index variation and retain the square box for the linear terms.
+Convert each angular polynomial to a cosine series and average with
+the slit sinc factor. Taylor-expand the pointing offset to first order.
+Each harmonic m contributes at most m²h²/2 times its absolute coefficient
+to the angular remainder for h=.1° in radians. Include all products of
+variations, the gain disk and the omitted-order bound. For model
+p+Gx+e with six real coordinates |x_j|≤1 and |e_i|≤E_i, any complex
+row w with Σ |w_i|=1 yields this lower bound against readings y,
+
+    Re[w(y−p)] − Σ_j |Re[(wG)_j]| − Σ_i |w_i| E_i.
+
+Search 16 projection directions per reading using a linear program.
+Recompute the inequality with actual weights and their norm. Optimality
+of the returned weights is unnecessary. Independent integrations at
+16 geometric/material/pointing corners times four gains per wavelength
+use less than 40% of the respective complex remainder bounds. This
+spot check does not bound floating-point error, which is excluded.
+
+事后对全部有界均匀球做联合排除。允许原范围内半径、复折射率、增益
+与共同角度偏移同时变化，488 nm 单独已给出超限下界。真值是固定的
+合成复数读数，不是新实验。用线性规划找投影，重算投影不等式即可，
+无需假设搜索最优。界不计浮点舍入，也不能排除其他渐变模型。

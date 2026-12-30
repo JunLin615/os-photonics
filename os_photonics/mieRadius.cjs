@@ -33,7 +33,7 @@ function functions(l,z,irregular){
   return [p,d]
 }
 
-function coefficientErrors(x,M,terms){
+function coefficientErrors(x,M,terms,affine=false){
   const eps=mul(M,M),z=mul(x,M)
   let lead=x
   return terms.map(({l,a,b})=>{
@@ -44,6 +44,18 @@ function coefficientErrors(x,M,terms){
       const A=scale(mul(lead,add(mul(mul(w,p),e),scale(mul(q,d),-1))),h)
       const B=add(mul(mul(w,p),f),scale(mul(r,d),h))
       const den=add(A,mul(fixed(0,1),B))
+      if(affine){
+        if(!(size(den)>width(den)))return null
+        // Match constant and linear terms, then bound the residual
+        // of the quotient identity against the full denominator.
+        const inv=scale(fixed(den[0],-den[1]),1/size(den)**2)
+        const first=mul(add(A,scale(mul(fixed(...ref),den),-1)),inv)
+        const q=[...ref,0,...first.slice(3)]
+        const residual=add(A,scale(mul(q,den),-1))
+        q[2]=(size(residual)+width(residual))/(size(den)-width(den))
+        if(!q.every(Number.isFinite))return null
+        return {center:q.slice(0,2),radius:q.slice(3,5),index:q.slice(5),error:q[2]}
+      }
       const res=add(A,scale(mul(fixed(...ref),den),-1))
       return size(den)>width(den)?(size(res)+width(res))/(size(den)-width(den)):Infinity
     }
@@ -82,4 +94,24 @@ module.exports=function enclose(request,k,m,L,I,counter,at){
   }
   return {status:'bounded',radius_nm:range,panels,index_radius,force_N:[low,high],max_error_N:maxError,
     sign:low>0?'positive':high<0?'negative':'unresolved'}
+}
+
+module.exports.affine=function affine(request,k,x,m,terms){
+  const {radius_error_nm:dr,index_radius:dn}=request??{}
+  const hi=x+k*dr, L=terms.length
+  if(!([dr,dn].every(v=>Number.isFinite(v)&&v>=0)&&x-k*dr>=1e-4&&
+       dn<m[0]&&dn<=m[1]&&hi*Math.max(1,Math.hypot(...m)+dn)<=4&&L<=16&&
+       Object.keys(request).every(s=>['radius_error_nm','index_radius'].includes(s))))
+    throw Error('Use passive index disk, positive radius, sizes <=4 and <=16 orders')
+  const pairs=coefficientErrors([x,0,0,k*dr,0,0,0],[...m,0,0,0,dn,0],terms,true)
+  if(pairs.some(pair=>pair.includes(null)))return {status:'unresolved'}
+  // The existing tail bound uses the same majorant for electric and
+  // magnetic terms. The angular sum needs no power normalization.
+  const tail=require('./mieTail.cjs')(hi,m,L,k,
+    {irradiance_W_m2:1,scattering_nm2:0,longitudinal_N:0},[0,0],dn)
+  if(tail.status!=='bounded')return {status:'unresolved'}
+  const h=2*L+3
+  return {status:'bounded',radius_error_nm:dr,index_radius:dn,
+    terms:pairs.map(([a,b],i)=>({l:i+1,a,b})),
+    amplitude_tail:2*h*tail.coefficient/(1-(hi/h)**2)}
 }

@@ -155,7 +155,7 @@ function pair(terms,k,I,z,nodes,angles_deg) {
 }
 
 module.exports = function mie({
-  wavelength_nm,radius_nm,n,background_n=1,force_irradiance_W_m2:I,counter,force_range,force_tail=false,incident_xy,absorption_nodes,interior_nm,angles_deg=[0,90,180],max_order,polar_nodes
+  wavelength_nm,radius_nm,n,background_n=1,force_irradiance_W_m2:I,counter,force_range,coefficient_range,force_tail=false,incident_xy,absorption_nodes,interior_nm,angles_deg=[0,90,180],max_order,polar_nodes
 }) {
   check([wavelength_nm,radius_nm,background_n].every(v => Number.isFinite(v) && v>0),
     'Positive vacuum wavelength, radius and real background index required')
@@ -237,6 +237,10 @@ module.exports = function mie({
     const bound=require('./mieTail.cjs')
     momentum.truncation=bound(x,m,L,k,{...momentum,scattering_nm2})
     if(standing)standing.truncation=bound(x,m,L,k,standing,counter.amplitude)
+  }
+  if(coefficient_range!==undefined){
+    check(standing,'coefficient_range requires vacuum standing illumination')
+    standing.coefficient_range=require('./mieRadius.cjs').affine(coefficient_range,k,x,m,terms)
   }
   if(force_range!==undefined){
     check(momentum,'force_range requires vacuum irradiance')
