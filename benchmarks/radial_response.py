@@ -17,7 +17,7 @@ def layered(wave, radius, n, order, d):
     return np.array([out[k] for k in ("axial_N", "torque_Nm", "net_W")]+[0.])
 
 
-def trial(record):
+def trial(record, extrapolate=False):
     q, probe = record["query"], record["probe"]["result"]
     budgets = {k: q[k] for k in ("resolution", "caps", "relative")}
     raw = np.array(probe["uniform"])
@@ -32,14 +32,23 @@ def trial(record):
                 return (4*solve(2*n)-solve(n))/3
 
             def voxel(v):
-                y, = [r for r in probe["rows"] if r["d"] == v]
+                src = record["wide"]["result"] if abs(v) >= .001 else probe
+                y, = [r for r in src["rows"] if r["d"] == v]
                 return np.array(y["direct"]["values"][i])
 
             def changes(a, b, c):
                 return np.array([b, (c-a)*(d/(2*h)), ((a-b)+(c-b))*(.5*(d/h)**2)])
 
-            radial = changes(sphere(-h), sphere(0.), sphere(h))
-            lattice = changes(voxel(-h), raw[i], voxel(h))
+            def expand(fn, base):
+                if not extrapolate:
+                    return changes(fn(-h), base, fn(h))
+                from os_photonics.symmetric_response import terms
+                step = (.001, .00025)[i]
+                return terms(value=base, inner=[fn(-step), fn(step)],
+                             outer=[fn(-2*step), fn(2*step)], step=step, offset=d)
+
+            radial = expand(sphere, sphere(0.))
+            lattice = expand(voxel, raw[i])
             lattice[:, 3] = 0.
             estimates.append([radial, lattice])
 
@@ -60,6 +69,8 @@ def trial(record):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] not in ([], ["--extrapolate"]):
+        sys.exit("expected optional --extrapolate")
     for line in sys.stdin:
-        for row in trial(json.loads(line)):
+        for row in trial(json.loads(line), bool(sys.argv[1:])):
             print(json.dumps(row, allow_nan=False), flush=True)
