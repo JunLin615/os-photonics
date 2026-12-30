@@ -25,14 +25,14 @@ console.log(r.layer_J_m,r.balance_error_J_m)
 
 Choose the [anisotropic](anisotropic.md) normal-incidence kernel or
 [oblique](oblique.md) tilted uniaxial kernel. stack contains up to 16
-layers, fixed angle_deg and positive real constant incident_n and
+layers, fixed angle_deg and (for two propagating ports) positive real constant incident_n and
 substrate_n (default 1). Both exterior waves must propagate. Layer
 principal indices accept [materials](materials.md) specifications.
 Keep source and validity data with the spectral and geometry inputs.
 
 选择 [anisotropic](anisotropic.md) 正入射或 [oblique](oblique.md)
 倾斜单轴求解器。stack 含至多 16 层，固定入射角 angle_deg，外介质
-incident_n、substrate_n 为正实常数（默认 1）。两侧均需为传播波。
+双传播端口的 incident_n、substrate_n 为正实常数（默认 1）。两侧均需为传播波。
 层内主折射率可用 [materials](materials.md) 材料模型。应保存来源与
 适用波段，配套记录频谱和几何输入。
 
@@ -158,3 +158,23 @@ print(solve(case)["result"]["delay_extrema_fs"])
 
 Use [gates_fs](pulse.md#rectangular-gates--矩形快门) for arbitrary rectangular
 exposures inside a period. 输出 stokes_J_m 保留交叉偏振的相干拍频和 V 的符号。
+
+### Reflecting pulses at an absorbing substrate
+
+For solver oblique a sourced [material model](materials.md) may replace
+the real substrate_n if it has positive extinction at every bin and
+diagnostic frequency. The entrance index stays real and constant.
+The output transmitted and rear_angle_deg are then null.
+Each bin records the evaluated substrate_n and substrate_J_m. Use the
+real parts of tangential admittances to integrate energy entering the
+substrate over the period. Frequency-dependent weights do not define a
+time-resolved power waveform inside the absorber. No transmitted complex
+amplitudes are exported for this load. Reflected gates remain available.
+
+Add incident-side reflected energy, absorbed_J_m (finite layers only)
+and substrate_J_m once each. This does not give heat yield or an
+absorption time history. The [tests](../tests/polarpulse.cjs) use the
+[synthetic Lorentz resonance](pmd.md) at 600 nm with 81 bins spaced
+0.0002 rad/fs and Gaussian amplitude width six bins. The reflected
+centroid approaches 1.573049 fs. At 35° a rotated coating over a
+3.5 µm backing checks the energy partition against a finite stack.
