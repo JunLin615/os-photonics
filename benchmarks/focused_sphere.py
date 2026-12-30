@@ -237,3 +237,32 @@ for loss in (.1,.2):
     low,high = [envelope[key]["fraction"] for key in ("low","high")]
     assert (low>limit)==(loss==.1) and high>limit
     print("Common pupil loss",loss,low,high)
+
+
+# Independent pilot line constrains the *same* radial attenuations.
+from os_photonics.pupil_limits import bounds
+from os_photonics.utilities import guide
+two = guide("pupil_limits")["example"]
+check = bounds(**two)
+for key,v in zip(("low","high"),two["pilot_interval"]):
+    expected = .1+.8*(v-.2)/(1.4-v)
+    assert abs(check[key]["fraction"]-expected)<1e-12
+assert bounds(**dict(two,pilot_interval=[.85,.9]))["status"]=="incompatible"
+assert bounds(**dict(two,max_lost_fraction=0,pilot_interval=[.59,.61]))["status"]=="bounded"
+
+def rings(w):
+    request = dict(site,basis="radial",radial=32,
+                   device=dict(site["device"],wavelength_nm=w),
+                   detector=dict(detector,vignetting=mask))
+    return solve(request)["result"]["detector"]["filtered"]["vignetting"]["rows"]
+
+
+target_rows = rings(532)
+for w,interval in [(600,[.907,.909]),(800,[.991,.993])]:
+    trial = bounds(source="synthetic stationary common pupil",target=target_rows,
+                   pilot=rings(w),pilot_interval=interval,max_lost_fraction=.2,
+                   shared_radial_mask=True)
+    assert trial["status"]=="bounded"
+    low,high = trial["fraction"]
+    assert (low>.04)==(w==600) and low<.044944<high
+    print("Pilot constraint",w,interval,low,high,trial["low"]["gap"],trial["high"]["gap"])
