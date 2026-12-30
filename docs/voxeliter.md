@@ -570,3 +570,45 @@ physical anisotropy. The multipole tail excludes rounding.
 旋转两束光和偏振方向，保持相对相位与球心不变。两个方向在解析球
 上等价，立方网格却给出相反符号。此半径专为暴露误差而选。不能将
 数值方向依赖解释为材料各向异性或用两个方向的范围包络所有方向。
+
+## Where does the rotation error enter? / 旋转误差分解
+
+After installation with optional NumPy run
+`OPENBLAS_NUM_THREADS=1 python benchmarks/rotation_fields.py`.
+Rotate both positions and vector fields to a beam frame with z along
+the incident wave, x along polarization and y = z × x. Use vacuum,
+532 nm, n = 1.5+.01i, 1000 W/m², counter amplitude i at the center.
+Keep volumes and optical points fixed. Sample order-12 internal Mie
+fields there and write the difference from the solved field as δE
+(solved minus sampled). Split it by site, treating volumes below
+(1−1e−9) times the maximum as boundary. For each part add its signed
+extinction difference and subtract the integrated interference of
+its far field with the sampled far field. Finally subtract recoil
+from |δF|² of the **combined** far-field difference. This expansion
+is exact for the discrete quadratic observable. The separate fields
+are diagnostics and need not obey power balance.
+
+The Python angular integrals at 10×20 and 14×28 nodes agree within
+1e−29 N per term. The sum reproduces the JS pairwise vector force
+within that tolerance. Neither check establishes spatial accuracy.
+Selected synthetic longitudinal components in 1e−22 N follow.
+Sixth moments use linear and radial correction at R=142.08 nm,
+target +0.36592. Eighth moments use linear only at 142 nm, target
++8.03782. Do not infer an effect of integration order across radii.
+
+| moments | diameter cells | beam | sampled | boundary linear | interior linear | quadratic | solved |
+|---|---:|---|---:|---:|---:|---:|---:|
+|6|6|axis|−5.443|−13.912|17.178|−.0064|−2.184|
+|6|6|diagonal|−.493|−27.284|33.889|−.0171|6.095|
+|6|8|axis|−1.255|−9.741|11.847|−.0032|.848|
+|6|8|diagonal|−.336|−21.240|26.366|−.0074|4.782|
+|8|6|axis|8.296|28.547|−66.621|.00003|−29.778|
+|8|7|axis|8.198|16.357|−31.944|−.0023|−7.392|
+|8|8|axis|8.323|6.887|−6.216|.00038|8.994|
+
+合成球的八次矩六格和七格仍反号，八格同号不足以证明收敛。六次矩六格
+等价旋转也反号。体对角照明下横向 y 力从六格的 1.132 降至八格的
+.680，球对称要求零。表中边界和内部两项按场差所在位置拆分，包含
+与参考场的干涉。不能据此将误差归因于同一位置的离散核，场解在全体
+格点间耦合。采样列仍含几何与积分误差。保留
+[#903](https://github.com/JunLin615/os-photonics/issues/903)。
