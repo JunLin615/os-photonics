@@ -19,6 +19,7 @@ const kernels = {
   fiberbeat: () => require("./fiberbeat.cjs"),
   fiberband: () => require("./fiberband.cjs"),
   jonesfit: () => require("./jonesfit.cjs"),
+  spectralbalance: () => require("./spectralbalance.cjs"),
   slitbound: () => require("./slitbound.cjs"),
   fiberhigher: () => require("./fiberhigher.cjs"),
   subvoxel: () => require("./subvoxel.cjs"),

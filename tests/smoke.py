@@ -1018,6 +1018,28 @@ split_range = run_case({"task":"bandbound","stack":{"substrate_n":1,"layers":[{"
 assert split_range["constant_split_T"][0] > .83
 assert split_range["mean_T"][0] < .725 < .956 < split_range["mean_T"][1]
 
+def spectral_balance_controls():
+    q = examples["spectralbalance"]
+    lo,hi = by_name["spectralbalance"]["range"]
+    assert lo==0 and 0<=hi-(2/3**.5-1)<1e-8
+    # Unit reflection on the blue interval and transmission on the red.
+    cut = 1/3**.5
+    assert abs(1-cut**2-2/3)<1e-12
+    assert abs(2*(1-cut)-(1-cut)**2-2/3)<1e-12
+    rows = [dict(r,value=v,response=q["target"]["response"])
+            for r,v in zip(q["readings"],(.3,.5))]
+    full = dict(q,readings=rows)
+    partial = dict(full,collection="partial")
+    missing = dict(partial,target=dict(q["target"],quantity="missing"))
+    impossible = dict(full,readings=[dict(r,value=.65) for r in rows])
+    a,b,c,d = [r["result"] for r in run_case([full,partial,missing,impossible])]
+    assert d["status"]=="inconsistent" and d["range"] is None
+    assert b["range"][0]==0 and abs(b["range"][1]-.2)<1e-8
+    for r in [a,c]:
+        assert max(abs(x-.2) for x in r["range"])<1e-8
+    print("Spectral balance",lo,hi,a["range"],b["range"],c["range"])
+
+spectral_balance_controls()
 edge = by_name["slitbound"]
 assert edge["status"] == "outer_only"
 assert 2**-.5 <= edge["mean_T"][1] < 2**-.5 + 1e-8
