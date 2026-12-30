@@ -2499,3 +2499,35 @@ coverage on all six high-scale cases.
 功率右侧占比反演光斑中心，计入光斑至缝中心的转换误差。用所得区间
 中点重算响应矩阵。两档合成试验均覆盖六例，判号从 2/6 升至 6/6。
 忽略有限口径虽仍覆盖力，高计数六例指向联合覆盖却为零。
+
+### Unknown Gaussian spot width / 光斑宽度未知
+
+```sh
+python -I tests/slit_spot.py
+python benchmarks/slit_polar_power.py --profile
+python benchmarks/slit_polar_power.py --profile --export | python -I -m os_photonics.slit_polar_counts
+```
+
+For an interval of Gaussian standard deviations supply
+`spot={edges_deg,ports,width_deg,matched,transfer_deg,resolution_deg}`.
+The ordered edges delimit 2–64 contiguous bins. Use one independent
+light/dark port for each. Their calibrated signals are fractions of
+one unknown positive flux. For every candidate center/width box,
+bound the Gaussian mass in each bin. At fixed width the nearest center
+maximizes the mass. At fixed center outside the bin, check the interior
+maximum over width as well as both endpoints. Intersect the implied
+flux ranges before subdivision. The returned hull includes all pending
+boxes after `budget` tests (default 8192). It does not certify a fit.
+`split_only` sums the same intervals on either side of zero.
+
+[Four-bin synthetic study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226503405)
+used 126 allocations each. Four-bin and split analyses both covered
+and decided 12/12 with no pending boxes. At true widths .0165°
+and .0235°, four-bin force widths were at most .4845 and .3319 of
+split widths. Four-bin pointing widths were below .0004° throughout.
+Fixing an incorrect .02° width rejected all twelve acquisitions.
+
+宽度允许区间变化时，各分区独立校正亮暗计数，再求共同总通量的交集。
+保留所有待查区域，所得外包不能证明可行。四区与左右合并两种分析均
+覆盖并判号 12/12，四区指向区间宽度始终小于 .0004°。错误固定 .02°
+宽度会判全部十二组不相容。

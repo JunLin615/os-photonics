@@ -26,7 +26,7 @@ def solve(*,source,readings,axes,monitor,alpha,stationary,independent_poisson,
         extra = 2*(len(detector["pilots"])+1)
         allocations += extra
     if spot is not None:
-        allocations += 4
+        allocations += 2*len(spot["ports"]) if "ports" in spot else 4
     if not 1e-12*allocations<=_real(alpha)<1 or _real(field_margin)<0:
         raise ValueError("invalid risk or detector-field margin")
     if stationary is not True or independent_poisson is not True:
@@ -70,7 +70,8 @@ def solve(*,source,readings,axes,monitor,alpha,stationary,independent_poisson,
         response = result["response"]
     center_deg = 0.
     if spot is not None:
-        from .slit_spot import calibrate as locate
+        from . import slit_spot
+        locate = slit_spot.profile if "ports" in spot else slit_spot.calibrate
         result = locate(**spot,prior_deg=pointing_deg,risk=risk)
         base["spot"] = result
         if result["status"]!="bounded":
