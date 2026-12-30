@@ -145,3 +145,34 @@ const glass=waves({...base,n:1.5,dy_nm:200/1.5,z_nm:0,
 near(glass.h_a_m[0][0][0],[-3/(.8*Z0),0]);
 near(glass.rectangle_flux_w[0]*Z0/(110*230e-18),3/.8);
 near(glass.complex_flux_w_m2[0][0][1],[-3*.75/(.8*Z0),0]);
+
+// For the forward pair the bottom has backflow and BOTH z walls
+// have positive outward flux. Lateral inflow balances them.
+const region={center:[0,0],size:[60,200]};
+const closed=waves({...base,z_nm:0,dx_nm:150,ex:plane(1,5,0,0,0),ey:[pair],
+  vector_flux:{field_unit_v_m:1,rectangle_nm:region,box_depth_nm:300}}).vector_flux.box;
+const faces=closed.outward_w;
+near(faces.zmin[0]/back.rectangle_flux_w[0],-1);
+near(faces.zmax[0]*2*Z0/(60*200e-18),1.24-1.28*Math.cos(.4*Math.PI)*sinc(Math.PI*60/750));
+near((faces.xmin[0]+faces.xmax[0])/(faces.zmin[0]+faces.zmax[0]),-1);
+near(closed.closure_w.map(v=>v/closed.reactive_w),[0,0]);
+
+// TE evanescent plane. Integrated electric energy follows the exponential
+// intensity law. The magnetic/electric ratio is u²+alpha².
+const slab=waves({...base,ex:blank,ey:waveX,
+  vector_flux:{...vector_flux,rectangle_nm:region,box_depth_nm:150}}).vector_flux.box;
+const Ue=60*200*150e-27*decay**2*(1-decay**2)/(Z0*299792458*Math.PI*alpha);
+near(slab.electric_j/Ue,1);
+near(slab.magnetic_j/Ue,1.5**2+alpha**2);
+near(slab.outward_w.zmax[1]/slab.outward_w.zmin[1],-(decay**2));
+near(slab.net_w[1]/slab.reactive_w,1);
+near(slab.net_w[0]/slab.reactive_w,0);
+
+// Lossless forward wave. Equal time-averaged electric and magnetic
+// energies in glass. Total equals power times transit time.
+const normalBox=waves({...base,n:1.5,ex:[[[1,0]]],ey:[[[0,0]]],
+  vector_flux:{...vector_flux,rectangle_nm:region,box_depth_nm:80}}).vector_flux.box;
+near(normalBox.electric_j/normalBox.magnetic_j,1);
+near((normalBox.electric_j+normalBox.magnetic_j)/normalBox.outward_w.zmax[0]*
+  299792458/(1.5*80e-9),1);
+rejects({ex:blank,ey:waveX,vector_flux:{...vector_flux,box_depth_nm:1}},'box requires');
