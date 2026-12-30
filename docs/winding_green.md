@@ -3,6 +3,7 @@
 Use NumPy and SciPy ≥1.15. Run `python -I tests/winding_green.py` after
 installation. See [the shell comparison](vector_shell.md) for the
 independent boundary collocation calculation.
+See [joint contrast and phase bounds](contrast_phase.md) for one shared material parameter. 单个共用材料参数可与相位联合求界。
 
 ```python
 import numpy as np
