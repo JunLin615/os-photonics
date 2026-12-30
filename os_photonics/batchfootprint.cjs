@@ -35,6 +35,23 @@ module.exports=function footprint(input,layers,rows,totalWeight,sites,atol) {
   const step=(a,n)=>Array.from({length:n+1},(_,i)=>i===n?a[1]:a[0]+(a[1]-a[0])*(i/n))
   const X=step(x,nx),Y=step(y,ny)
   const beam=input.footprint.gaussian===undefined?null:require('./batchbeam.cjs')(input.footprint,X,Y)
+  const spec=input.footprint.ray_beams
+  let profiles=null
+  if(spec!==undefined){
+    check(!beam&&spec&&typeof spec.source==='string'&&spec.source.trim()&&
+      Number.isFinite(spec.power_W)&&spec.power_W>0&&Array.isArray(spec.profiles)&&
+      spec.profiles.length===rows.length&&rows.length<=64,'One profile per optical sample required')
+    profiles=spec.profiles.map((g,k)=>{
+      const row=rows[k]
+      check(g&&g.power_W===undefined&&g.diagonal===undefined&&g.influence===undefined&&
+        g.wavelength_nm===row.wavelength_nm&&g.angle_deg===row.angle_deg&&
+        g.polarization===row.polarization,'Check profile order, conditions and total power')
+      const gaussian={...g,power_W:spec.power_W*(row.weight/totalWeight)}
+      const accumulator=require('./batchbeam.cjs')({...input.footprint,gaussian},X,Y)
+      const evaluate=direct?require('./batchloss.cjs')(input,[row],row.weight,span):null
+      return {row,accumulator,evaluate}
+    })
+  }
   let pass=0,fail=0
   const mean={R:[0,0],T:[0,0],A:[0,0]}
   if(span) mean.selected_A=[0,0]
@@ -70,6 +87,15 @@ module.exports=function footprint(input,layers,rows,totalWeight,sites,atol) {
     const power=direct?direct(boxes):{R:[a,b],T:[1-b,1-a],A:[0,0]}
     for(const [key,limit] of Object.entries(input.limits??{})) assess(...power[key],limit,atol)
     if(beam) beam.add(i,j,power,inside,outside)
+    if(profiles)profiles.forEach(({accumulator,evaluate},k)=>{
+      let local
+      if(evaluate)local=evaluate(boxes)
+      else{
+        const [l,h]=models[k].bound([[1,1],...offsets])
+        local={R:[l,h],T:[1-h,1-l],A:[0,0]}
+      }
+      accumulator.add(i,j,local,inside,outside)
+    })
     if(inside) pass++
     if(outside) fail++
     for(const [key,[l,h]] of Object.entries(power)) {
@@ -78,6 +104,17 @@ module.exports=function footprint(input,layers,rows,totalWeight,sites,atol) {
       mean[key][1]+=h/count
     }
   }
-  return {source,shape,...(beam?{gaussian:beam.result()}:{}),method,mean,
+  let ray_beams
+  if(profiles){
+    const samples=profiles.map(({row,accumulator})=>{
+      const {on_passing_area_W,...values}=accumulator.result()
+      return {...row,...values}
+    })
+    ray_beams={source:spec.source,power_W:spec.power_W,samples}
+    for(const key of ['intercepted_W','outside_W','reflected_W','transmitted_W','absorbed_W',
+                      ...(span?['selected_absorbed_W']:[])])
+      ray_beams[key]=[0,1].map(i=>samples.reduce((s,r)=>s+r[key][i],0))
+  }
+  return {source,shape,...(profiles?{ray_beams}:{}),...(beam?{gaussian:beam.result()}:{}),method,mean,
     pass_fraction:[pass/count,(count-fail)/count],unresolved_fraction:(count-pass-fail)/count}
 }
