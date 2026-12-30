@@ -1828,3 +1828,10 @@ shared = sum(line_T(w,combined["witness_nm"]) for w in (450,800))/2
 lo,hi = combined["minimum_T"]
 assert separate<.408<lo<=hi and abs(shared-hi)<1e-6
 print("Shared slit transfer",combined["witness_nm"],[lo,hi],separate,shared)
+
+from os_photonics.redistribute import crossing_interval
+
+# -1 + 2x ± x(1-x) include the extremal members of the family.
+x0,x1 = crossing_interval(-1.,1.,.25)
+assert abs(x0-(3-math.sqrt(5))/2)<1e-13 and abs(x1-(math.sqrt(5)-1)/2)<1e-13
+assert crossing_interval(-1.,1.,None)==[0.,1.]

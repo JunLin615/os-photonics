@@ -983,3 +983,21 @@ The same max_segments budget covers both goals.
 两档角谱网格的端点差很小，不能直接外推到整个厚度区间。加上两档各自的弦
 插值余量，取各段上界的最大值。指定 grid_tolerance 后，须同时满足最小值
 范围和两档网格差要求。共同的角谱截断误差仍可能存在。
+
+#### Transfer at the leakage limit / 泄漏限值处的转移量
+
+In restart.redistribution.crossing inspect the recipient with the
+largest endpoint cost. When the nominal cost is negative and that
+endpoint positive, continuity implies at least one zero. For a chord
+L(f) and midpoint error e, each of L(f) ± 4e f(1−f) has exactly one
+zero between 0 and 1 by its degree and endpoint signs. Bisect the
+two quadratics separately. The lower end of the upper curve's root
+bracket and the upper end of the lower curve's bracket enclose **all**
+possible crossings. Missing curvature information leaves the whole
+interval. Multiply by the transferred thickness in nm. Direct full
+field solves check both sides and a point inside. The actual cost need
+not be monotone. No process probability or continuum angular claim.
+
+名义代价为负、所选接收层的终点代价为正时，求二次上下包络各自的根。
+所有可能零点都落在两根之间。未假设真实代价单调。无曲率界时保留整段。
+区间内外分别直接重算并报告采样状态。
