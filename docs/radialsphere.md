@@ -2104,3 +2104,53 @@ remained zero (signed −3.273e−6 and −2.174e−6). No 1e−4 exclusion.
 各分配四分之一，中点分配一半，线性对照仅用同批两端数据。两种分析
 均覆盖六组、条件判负四组。渐变球二次相位两例严格排除，含三次项
 两例未决，原 1e−4 模型均未排除。此前双端结果保持原判。
+
+### Direct force from polar slits / 多角度狭缝直接测力
+
+```sh
+python -I tests/slit_polar.py
+python benchmarks/slit_polar.py
+python benchmarks/slit_polar.py --export | python -I -m os_photonics.slit_polar
+```
+
+`slit_polar.infer` uses absolutely calibrated coherent S1 and S2
+disks at the increasing centers returned by `nodes(L)`, 1 ≤ L ≤ 64.
+Use the radial sphere convention in vacuum with identical lab linear
+polarization for the incident waves. Reference both phases at the sphere
+center. Input forward +z irradiance, reverse/forward field ratio z
+(`counter`), wavelength in nm and equal polar-angle half widths in degrees.
+Assume uniform field averaging in angle. Require a supplied upper bound
+`amplitude_tail` on each **driven** omitted field everywhere, and a
+numerical force allowance `margin_N`. A finite set of samples alone
+cannot certify this tail. The result is conditional on these inputs
+and spherical symmetry. It gives no check that a sphere fits the data.
+
+Invert the cosine transform at L+1 midpoint nodes and divide mode m
+by sinc(m × half width in radians). With μ = cos θ, multiply
+
+```text
+4 Re[S1(0) − conj(z) S1(π)] − ∫ μ (|S1|² + |S2|²) dμ
+```
+
+by π I/(k² c) using SI scales. The integral spans μ from −1 to 1.
+Integrate each cosine pair analytically. Combine extinction and recoil
+derivatives before charging each complex disk radius. Bound quadratic
+errors separately. Charge the tail on input and again on output.
+Reported costs use floating arithmetic.
+
+[Registered synthetic study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225893201)
+used the actual radial profiles for the angular tail only, and independent
+radial propagation for force and readouts. All nine references resolved.
+At absolute errors 1e−4 and 1e−6, both covered 9/9 and settled 4/9 and
+9/9 signs respectively. The unresolved 1e−4 pairs (nm, gradient) were
+(142.06,.001), (142.08,0), (142.08,.001), (142.10,−.001) and (142.10,0).
+Treating ±0.5° slits as point samples covered 9/9 and 0/9 respectively.
+This uses 26 absolute complex readings, a different observation set
+from the earlier four-reading tests.
+
+真空中两束光同一实验室线偏振，以球心为相位原点，输入 +z 辐照度及
+反向与正向电场复比。按极角均匀平均，使用 13 个角度双偏振的绝对复
+振幅。反演余弦系数并解析积分，合并消光与反冲的一阶误差，另计二阶项
+和输入输出两处尾界。给定尾界及球对称条件，不能据此证明球模型可行。
+独立径向参考九例均分辨。1e−4 和 1e−6 均覆盖九例，分别判号四例与九例。
+高精度时忽略缝宽覆盖 0/9。此前四读数试验不变。

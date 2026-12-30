@@ -1,0 +1,74 @@
+"""Direct axial force from coherent, polar-angle averaged S1 and S2 disks."""
+from math import cos, sin, radians, pi, isfinite, fsum
+import json
+import sys
+from .complex_gain import _pair, _real
+
+
+def nodes(order):
+    """Polar slit centers in degrees, increasing from the forward direction."""
+    if type(order) is not int or not 1<=order<=64:
+        raise ValueError("expected angular order 1 through 64")
+    return [(i+.5)*180/(order+1) for i in range(order+1)]
+
+
+def _moment(j,k):
+    # Integral mu T_j(mu) T_k(mu) dmu on [-1,1].
+    def integral(m):
+        return 0. if m%2 else 2/(1-m*m)
+    return sum(integral(j+s*k+t) for s in (-1,1) for t in (-1,1))/4
+
+
+def infer(*,source,wavelength_nm,irradiance_W_m2,counter,half_deg,readings,
+          amplitude_tail,margin_N):
+    """Condition on a uniform cosine-series tail and absolute complex calibration."""
+    if not isinstance(source,str) or not source.strip():
+        raise ValueError("require data provenance")
+    angles = nodes(len(readings)-1)
+    if (not 0<=_real(half_deg)<=_real(angles[0]) or _real(amplitude_tail)<0 or _real(margin_N)<0
+            or _real(wavelength_nm)<=0 or _real(irradiance_W_m2)<=0):
+        raise ValueError("invalid slit width, scales or budgets")
+    z = complex(*_pair(counter))
+    for row,t in zip(readings,angles):
+        if set(row)!={"angle_deg","S1","S2"} or _real(row["angle_deg"])!=_real(t):
+            raise ValueError("use the ordered polar centers returned by nodes")
+    modes = range(len(angles))
+    def weight(m,t):
+        h = radians(m*half_deg)
+        return ((2 if m else 1)/len(angles))*cos(radians(m*t))*(h/sin(h) if h else 1.)
+    D = [[weight(m,t) for t in angles] for m in modes]
+    M = [[_moment(j,k) for k in modes] for j in modes]
+    scale = pi*(wavelength_nm/(2*pi))**2*irradiance_W_m2*1e-18/299792458
+    ext = recoil = linear = quadratic = 0.
+    tail = 4*(1+abs(z))*amplitude_tail
+    for channel in ("S1","S2"):
+        data = [r[channel] for r in readings]
+        if any(set(d)!={"center","radius"} or _real(d["radius"])<0 for d in data):
+            raise ValueError("expected complex field disks")
+        y = [complex(*_pair(d["center"])) for d in data]
+        # The actual observations also include the omitted angular tail.
+        e = [d["radius"]+amplitude_tail for d in data]
+        c = [sum(w*v for w,v in zip(row,y)) for row in D]
+        dc = [fsum(abs(w)*r for w,r in zip(row,e)) for row in D]
+        p = [4*(1-(-1)**m*z.conjugate()) if channel=="S1" else 0j for m in modes]
+        q = [sum(w*v.conjugate() for w,v in zip(row,c)) for row in M]
+        ext += sum(w*v for w,v in zip(p,c)).real
+        recoil += sum(w*v for w,v in zip(q,c)).real
+        # Preserve signed extinction/recoil cancellation for each observation.
+        linear += fsum(e[i]*abs(sum((p[j]-2*q[j])*D[j][i] for j in modes)) for i in modes)
+        quadratic += fsum(dc[i]*abs(M[i][j])*dc[j] for i in modes for j in modes)
+        # Integral |mu| dmu = 1. Charge the omitted field again at output.
+        tail += amplitude_tail*(2*(sum(map(abs,c))+sum(dc))+amplitude_tail)
+    cost = dict(linear=scale*linear,quadratic=scale*quadratic,tail=scale*tail,numerical=margin_N)
+    center = scale*(ext-recoil)
+    radius = fsum(cost.values())
+    lo,hi = center-radius,center+radius
+    if not isfinite(lo) or not isfinite(hi) or scale<=0:
+        raise ArithmeticError("unresolved force arithmetic")
+    return dict(source=source,order=len(angles)-1,extinction_N=scale*ext,recoil_N=scale*recoil,
+                center_N=center,cost_N=cost,conditional_N=[lo,hi],
+                sign="positive" if lo>0 else "negative" if hi<0 else "unresolved")
+
+
+if __name__=="__main__":
+    json.dump(infer(**json.load(sys.stdin)),sys.stdout,allow_nan=False)
