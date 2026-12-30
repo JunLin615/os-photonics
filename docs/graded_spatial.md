@@ -204,3 +204,37 @@ variation.
 对单一初始角模用贝塞尔函数平方独立分配各极角环的功率。多个相干初始模态
 需要保留复数干涉。两组位移下，原体素和均匀背景差分的非目标总功率误差
 及逐模绝对误差和均为 0/12 达标，不能从轴向力表现推断角谱精度。
+
+## Replacing the first variation / 一阶响应替换
+
+Run `python -I tests/radial_slopes.py` and
+`OPENBLAS_NUM_THREADS=1 python benchmarks/graded_tangent.py`.
+[Prospective comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8224641279).
+Use os_photonics.graded_sensitivity.radial_slopes to evaluate complex
+standing S1 and S2 derivatives for n(r)=host+d g(r/R) at zero d. Supply
+the vectorized function g as index_profile. The optional SciPy calculation
+uses the unconjugated product of forward and reciprocal interior fields
+in the uniform host, weighted by 2 host g. This assumes a known profile,
+isotropic material and a fixed spherical boundary. For a constant complex
+profile the installed test compares both slopes including the poles with
+a separate homogeneous Mie central difference.
+
+The linear row shifts the uniform Mie **amplitudes** and extinction by the
+continuous slope times d. The remainder row also adds the weighted radiation
+from P(d)−P(0)−d[P(h)−P(−h)]/(2h) using corrected voxel dipoles.
+Compute power after superposition. The heat_W field is null because these
+hybrid far fields specify no corresponding local dissipation law. Inspect
+step and step_l1_W for h=0.0001 versus 0.00005 and mode_shift_W for angular
+sensitivity. This calculation does not correct the solved interior field.
+
+All shifts resolved. The amplitude-only linear estimate missed the modal
+L1 cap for all 24 original and 12 held cases. With the remainder, joint
+passes were 24/24 and 10/12. Both misses were six-cell [125] at d=−.003,
+with 1.00573e−17 and 1.00531e−17 W modal L1 against 1e−17 W.
+No threshold was changed. The known radial profile and uniform reference
+are essential. No inference follows for arbitrary angular perturbations.
+
+先用均匀背景的正反向内场积分得到连续振幅导数，再选择是否加回体素
+非线性余项。原 24 例和留出 12 例只用一阶振幅时逐模误差和全部超限。
+加回余项后联合通过 24/24 和 10/12。六格、[125]、梯度 −.003 在两组
+位移下仍超限。该结果依赖已知径向扰动，未校正局部内场和热分布。

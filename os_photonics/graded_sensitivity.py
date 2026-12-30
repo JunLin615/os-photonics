@@ -46,3 +46,32 @@ def kernel(*, points_nm, wavelength_nm, radius_nm, core, edge, direction, analyz
     # Lorentz reciprocity uses the unconjugated product in the same medium.
     k = 2*np.pi/wavelength_nm
     return (-1j*k**3/(4*np.pi))*np.sum(forward*reverse, axis=1)
+
+
+def radial_slopes(*, radius_nm, wavelength_nm, host, counter, cosines,
+                  radial, polar, azimuth, index_profile):
+    """Standing S1,S2 slopes for n=host+d*index_profile(r/R) at d=0.
+
+    index_profile is a vectorized scalar profile. Polar cosines are in
+    the beam frame. The volume rule splits at half the sphere radius.
+    """
+    mu = np.asarray(cosines, float)
+    if mu.ndim != 1 or not len(mu) or not np.all(abs(mu) <= 1):
+        raise ValueError("expected a list of polar cosines")
+    pts, w = quadrature(radius_nm, radial, polar, azimuth)
+    g = np.asarray(index_profile(np.linalg.norm(pts, axis=1)/radius_nm), complex)
+    if g.shape != w.shape or not np.isfinite(g).all():
+        raise ValueError("expected a finite radial sample per volume point")
+    params = dict(points_nm=pts, wavelength_nm=wavelength_nm, radius_nm=radius_nm,
+                  core=host, edge=host, counter=counter)
+    scale = w*2*host*g
+    rows = []
+    for c in mu:
+        s = np.sqrt(1-c*c)
+        direction = [s, 0, c]
+        rows.append([scale@kernel(**params, direction=direction, jones=jones, analyzer=a)
+                     for jones, a in [((0, 1), [0, 1, 0]), ((1, 0), [c, 0, -s])]])
+    result = np.asarray(rows)
+    if not np.isfinite(result).all():
+        raise ArithmeticError("nonfinite radial amplitude slope")
+    return result
