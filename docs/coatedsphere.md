@@ -3092,3 +3092,25 @@ two stayed negative. Six cases at h=.05 were infeasible.
 288 项相容。42 项可行中首材料 5 项有反号见证，包括 h=.0005、
 g=.001，入射密度和目标斜坡均连续，归一入射密度的斜率绝对值至多
 4×10⁶。第二材料均负。h=.05 六项无解。结论限本合成模型。
+
+### Common phase for triangular spectra / 三角谱共同相位
+
+Use `line_triangle.quadratures(model, spectra, half_width, transition,
+mixing, bias)` on normalized positive spectra. Enable polynomial and
+quadrature in `line_band.averages`. Each pair A,B includes separate
+force remainders. Pass them to `line_common_phase.phase_interval(A, B,
+radius_rad)` to enclose A cos δ + B sin δ across the symmetric interval
+of common offset errors. This holds phase slope fixed.
+
+Run `python -I benchmarks/line_triangle_phase.py` with the vertex
+order in `benchmarks/line_triangle.py`.
+[All 168 vertices](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8236683526)
+overlapped direct recalculation at .11 rad. Five of 42 cases retain a
+fixed pair of opposite signs throughout ±.001 rad about .1 rad. At
+±.01 rad, 34 cases have a common sign across all vertices and eight
+remain unresolved. Nominal counterexamples still apply.
+
+对每个正权顶点计算正交分量及余项，保持斜率固定，包住整个共同偏差
+区间。168 个顶点均与 .11 rad 重算相容。以 .1 rad 为中心，±.001 rad
+内 42 项中 5 项保持固定顶点对严格反号，±.01 rad 内 34 项同号，8 项
+未决。这些未决项不能排除名义相位下已有的反例。
