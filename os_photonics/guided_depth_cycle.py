@@ -52,6 +52,13 @@ def depth_cycle(*, pump, thermal, incident_W, peak_W, bath_K, frequency_Hz,
     phasors in exp(+i j Omega t). The temperature range encloses the
     truncated polynomial, without discretization or roundoff bounds.
     """
+    return _iterate(pump=pump, thermal=thermal, incident_W=incident_W, peak_W=peak_W,
+                    bath_K=bath_K, frequency_Hz=frequency_Hz, degree=degree, phases=phases,
+                    order=order, steps=steps, tolerance_K=tolerance_K, screen=None)
+
+
+def _iterate(*, pump, thermal, incident_W, peak_W, bath_K, frequency_Hz,
+             degree, phases, order, steps, tolerance_K, screen):
     import numpy as np
     film = thermal["cap"]
     if (not all(type(v) is int and v > 0 for v in (degree, phases, order, steps))
@@ -109,7 +116,12 @@ def depth_cycle(*, pump, thermal, incident_W, peak_W, bath_K, frequency_Hz,
         info = dict(iterations=i+1, residual_K=residual, temperature_interval_K=interval)
         if not np.isfinite(fields).all():
             return dict(status="unresolved_numerical")
-        if interval[0] < lo or interval[1] > hi:
+        if screen is None:
+            outside = interval[0] < lo or interval[1] > hi
+        else:
+            outside, detail = screen(updated, bath_K, lo, hi)
+            info.update(detail)
+        if outside:
             return dict(info, status="unresolved_range", rejected_rise_fourier_K=updated)
         rise = updated
         if residual <= tolerance_K:
