@@ -49,3 +49,18 @@ for(const side of [p.lower,p.upper]){
   near(side.witness[0][0]+side.witness[0][1],side.feasible_W);
   check(Math.abs(side.witness[0][0]-.30)<.01000001);
 }
+
+function plan(incident_W,gain){
+  const receiver={id:"p",incident_W:[1,1,0,0],response:[1,0,0,0]};
+  const control={...receiver,id:"extra",source:"synthetic",incident_W,error_W:.01,gain};
+  return fit({...q,receiver,control,observations:[only],fit_radius:1,max_steps:1500}).prediction.control;
+}
+const opposite=plan([1,-1,0,0],-1),repeat=plan([1,0,0,0],2);
+near(opposite.maximum_width_W,.06,1e-6);
+near(opposite.offset_W[0],.57,1e-6);
+near(opposite.offset_W[1],.63,1e-6);
+near(plan([1,1,0,0],1).maximum_width_W,.02,1e-8);
+check(repeat.witness_overlap&&repeat.unresolved_width_W>.6199);
+const signed=plan([1,0,0,0],1);
+near(signed.offset_W[0],-.32,1e-6);
+near(signed.offset_W[1],.32,1e-6);

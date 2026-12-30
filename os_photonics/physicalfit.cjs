@@ -12,7 +12,7 @@ function cone([t,...v]){
 
 // Support bounds for one receiver. A,b and radius have a common scale
 // giving ||A||<=1. Only the held-out geometry enters c.
-function predict(A,b,radius,c,seed,budget,tol){
+function predict(A,b,radius,c,seed,budget,tol,signed=false){
   const norm=x=>Math.sqrt(dot(x,x)),zero=Array(16).fill(0);
   const transpose=v=>zero.map((_,j)=>A.reduce((s,r,i)=>s+r[j]*v[i],0));
   const residual=x=>A.map((r,i)=>dot(r,x)-b[i]);
@@ -65,8 +65,43 @@ function predict(A,b,radius,c,seed,budget,tol){
       feasible_W:sign*normC*best,witness:matrix(witness),gap_W:normC*Math.max(0,upper-best)};
   }
   const lower=side(-1),upper=side(1);
-  return {status:"bounded",lower,upper,range_W:[Math.max(0,lower.outer_W),upper.outer_W],
+  return {status:"bounded",lower,upper,range_W:[signed?lower.outer_W:Math.max(0,lower.outer_W),upper.outer_W],
           feasible_W:[lower.feasible_W,upper.feasible_W]};
+}
+
+function validatePort(o){
+  const finite=v=>Array.isArray(v)&&v.length===4&&v.every(Number.isFinite);
+  const a=o?.response,s=o?.incident_W;
+  if(typeof o?.id!=="string"||!o.id.trim()||!finite(a)||!finite(s)||
+     s[0]<=0||Math.hypot(...s.slice(1))>s[0]*(1+1e-14)||
+     a[0]<=0||Math.hypot(...a.slice(1))>a[0]*(1+1e-14)||
+     a[0]+Math.hypot(...a.slice(1))>1+1e-14)
+    throw Error("Specify a physical analyzer and input for each prospective port")
+}
+
+// For any future reading y=control+e the prediction error relative
+// to gain*y is target-gain*control-gain*e. Its range can be bounded
+// before observing y. The gain is a declared design choice.
+function controlPlan(q,target,prediction,solve){
+  const probe=q.control
+  validatePort(probe)
+  const {gain,error_W}=probe
+  if(probe.id===target.id||typeof probe.source!=="string"||!probe.source.trim()||
+     !Number.isFinite(gain)||!Number.isFinite(error_W)||error_W<0||probe.power_W!==undefined)
+    throw Error("Specify an independent planned control, gain and absolute power error")
+  const a=row(target),d=row(probe)
+  const residual=a.map((x,i)=>x-gain*d[i])
+  const result=residual.every(x=>x===0)?{range_W:[0,0]}:solve(residual,true)
+  const slack=Math.abs(gain)*error_W
+  const [l,h]=result.range_W
+  const [before,after]=prediction.range_W
+  const width=Math.min(after-before,h-l+2*slack)
+  const readings=[prediction.lower,prediction.upper].map(o=>dot(d,o.witness.flat()))
+  const ambiguous=Math.abs(readings[0]-readings[1])<=2*error_W
+  return {id:probe.id,gain,error_W,source:probe.source,
+    offset_W:[l-slack,h+slack],maximum_width_W:width,
+    witness_readings_W:readings,witness_overlap:ambiguous,
+    unresolved_width_W:ambiguous?prediction.upper.feasible_W-prediction.lower.feasible_W:0}
 }
 
 module.exports=function physicalfit(q){
@@ -75,10 +110,15 @@ module.exports=function physicalfit(q){
     Number.isFinite(chi2_gap)&&chi2_gap>0))throw Error("Invalid optimization budget")
   if(!Array.isArray(observations)||observations.length>4096)throw Error("Use up to 4096 readings")
   const original=raw(q)
-  const requested=q.predict_id!==undefined;
-  const receiver=observations.find(o=>o.id===q.predict_id&&o.split==="holdout")
+  const requested=q.predict_id!==undefined||q.receiver!==undefined;
+  if(q.receiver!==undefined){
+    validatePort(q.receiver)
+    if(q.predict_id!==undefined||q.receiver.power_W!==undefined)throw Error("Specify prospective geometry without a measured value")
+  }
+  if(q.control!==undefined&&!requested)throw Error("Select a target for the planned control")
+  const receiver=q.receiver??observations.find(o=>o.id===q.predict_id&&o.split==="holdout")
   if(requested&&(!receiver||q.fit_radius===undefined||observations.length*max_steps>500000))
-    throw Error("Supply fit_radius and a held-out predict_id within the prediction budget")
+    throw Error("Supply fit_radius and a receiver or held-out predict_id within the prediction budget")
   if(!requested&&!original.matrix)return {original,status:"rank_deficient"}
   const fit=observations.filter(o=>o.split==="fit")
   const A=fit.map(o=>row(o).map(x=>x/o.sigma_W)),b=fit.map(o=>o.power_W/o.sigma_W)
@@ -125,10 +165,13 @@ module.exports=function physicalfit(q){
   let prediction;
   if(requested){
     const s=Math.sqrt(L);
+    const solve=(c,signed=false)=>predict(A.map(r=>r.map(v=>v/s)),b.map(v=>v/s),q.fit_radius/s,
+                                           c,best.y,max_steps,1e-7,signed)
     prediction=lower>q.fit_radius**2+1e-9?{status:"incompatible"}:
       best.cost>q.fit_radius**2?{status:"unresolved"}:
-      predict(A.map(r=>r.map(v=>v/s)),b.map(v=>v/s),q.fit_radius/s,
-              row(receiver),best.y,max_steps,1e-7);
+      solve(row(receiver));
+    if(prediction.status==="bounded"&&q.control!==undefined)
+      prediction.control=controlPlan(q,receiver,prediction,solve);
     prediction.id=receiver.id;
     if(!original.matrix)return {original,status:"rank_deficient",prediction};
   }
