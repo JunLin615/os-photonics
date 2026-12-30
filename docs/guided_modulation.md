@@ -7529,3 +7529,48 @@ absorption, omitting thermo-optical feedback.
 相移 0、1、5、25、250 ns 下分别 6、6、1、0、0 项可保证周期解
 全程温差不超过 1 K。仅 600 mW 和 10 ns 组合通过 5 ns 限值。
 其他项未决。独立分层热模对照只用常温吸收，不含光热反馈。
+
+### Independent pulse errors / 逐周期独立误差
+
+[15E](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8237974308).
+After installation use `python -I examples/guided_jitter.py` and
+`python -I tests/guided_jitter.py` in the 15B environment.
+`guided_jitter.compare` compares the 15D periodic state with a bounded
+response on the entire real time axis. Each pulse of width h may
+shift by up to J = jitter_ns in either direction and change peak
+power by up to a relative δ = amplitude_ppm/10⁶. Each choice is
+independent, with no probability model. Require h+2J ≤ period_ns,
+so pulses cannot overlap. The fixed material and bath are identical.
+
+All shifted pulses lie in a periodic envelope of width h+2J. The
+nominal pulse has a guaranteed common interior of length max(h−2J,0).
+In any sliding period the lost nominal duration is therefore at most
+min(h,2J) and the added duration at most 2J. For h=0 all durations
+vanish. Use the full envelope and peak factor 1+δ in the 15C bounds.
+As in 15D the infinite-past heat map contracts on bounded profiles
+when the zero-shift gain is below one. Periodicity is unnecessary.
+Require the temperature and contraction checks for both histories.
+
+Split the source difference into nominal feedback times the profile
+change, timing mismatch at the perturbed temperature with nominal
+power, and amplitude error over the perturbed pulses. Bound timing
+by the larger of the lost and added responses by positivity. Add
+δ times the envelope response at nominal power, divide by one minus
+the nominal feedback ratio and cap by the full rise bound. This
+estimates a uniform temperature difference. A larger bound under
+jitter than under fixed lag need not indicate larger actual errors.
+
+On the six 15D certified trains use J = 0, 1, 2 or 5 ns and δ = 0,
+0.01 or 0.1. Of 72 combinations, 71 certify unique bounded responses
+and 25 certify ≤1 K difference, including six exact repetitions.
+600 mW, 100 ns, J = 5 ns, δ = 0.1 is unresolved on temperature.
+With 1 ns jitter alone 3/6 certify ≤1 K versus 6/6 for fixed lag.
+Small integer windows are enumerated independently. An alternating
+two-pulse modal check uses constant absorption at sampled edges.
+
+每个脉冲整体独立平移且幅度独立变化，不假定概率分布或累计钟漂。
+以周期外包络求任意滑窗占空时间上界，分开计算错位增减及幅度差。
+相同固定材料下检验全实轴有界响应，71/72 组可证存在唯一，25 项
+可保温差不超过 1 K（含 6 个完全相同对照）。600 mW、100 ns、
+抖动 5 ns、幅度误差 10% 的温区未决。仅 1 ns 抖动时 3/6，
+固定相移时 6/6，上界差异不能证明实际温差增大。
