@@ -7924,3 +7924,37 @@ checks the shifted pulse-end peaks from fixed absorption secants.
 分别约束支撑和膜层，四档试率各有 11、11、10、7 项可保证启动，
 10000/s 下 11 项均可在 17–25 周期后保证温差不超过 1 mK。
 其余速率未决不表示发散。独立有限体积只核对定源脉冲末端。
+
+### Restricted temperature ceilings / 温升子区间
+
+[15N](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8238394542).
+Run `python -I tests/guided_pulse_box.py` and
+`python -I examples/guided_pulse_box.py` with python-flint.
+Use `guided_pulse_box.test_box` with an integer ceiling_K from 1 to
+20. The box contains rises from zero through that ceiling C, in kelvin.
+Recenter the optical kernel of 14C on the index at 300 + C/2 K.
+Use index radius 0.005 C/2 + √2/10000 and maximum extinction
+0.0801 + 0.004 C. The material law, pump, fixed offsets and geometry
+are unchanged. Recompute the two 15L envelopes in that box and require
+rise strictly below C and the map ratio strictly below one.
+
+`unique_in_box` alone cannot exclude periodic solutions leaving the
+smaller box. When uniqueness is separately certified in the 20 K box,
+the restricted result confines that same periodic solution. If the
+restricted check fails, its returned rise and ratio concern a clipped
+map and do not bound an orbit outside that range. No monotonicity of
+the numerical classifications is assumed.
+
+For all 15D cases test every integer C from 1 to 20. The original
+11/15 full-box certifications remain. No new case is certified even
+in a smaller box. At 256 segments the smallest successful ceilings
+for 10, 50, 100, 500 ns are 1, 3, 3, 4 K at 600 mW and 2, 5, 5, 8 K
+at 1 W. At 2 W the first three yield 3, 13 and 14 K. At 64 segments
+the last becomes 15 K. Both precisions agree. These are sufficient
+ceilings on the same solutions, not estimates of their maxima.
+
+以每个温升子区间中点重新计算折射率和光学场包络，检验区间内
+自映射和收缩。原 11/15 全域可证项保持。其余在 1 至 20 K
+整数上限中均未新增保证。2 W、100 ns 在 64 格与 256 格的
+最小通过上限分别为 15 和 14 K。仅子区唯一不能排除其他解，
+需结合原全域唯一性才可收紧同一周期解的温区。
