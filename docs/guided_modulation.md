@@ -3874,3 +3874,43 @@ or measurement is implied.
 人工倍率 ×40 的细粗差 5.004%，另加到 12 阶无变号，16 到 20 阶差
 5.062%。小奇异残差不能保证找到了同一模态。保留原加密 1.41% 失败，
 不据此推断全谱、非线性稳定、越温状态或真实材料表现。
+
+### Counting periodic modes / 周期复根计数
+
+[Registered contour comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8231794508).
+After installation run `python -I tests/guided_mode_count.py` and
+`python -I examples/guided_mode_count.py` with NumPy and SciPy on one
+thread. Use `--fine` on the example for the
+[additional meshes](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8231815409).
+The Python function `guided_mode_count.count_modes` takes an analytic
+matrix function of the exponent in inverse seconds, and real and
+imaginary bounds in the same units. The determinant must have no
+poles. Sum principal phase increments counterclockwise around the
+rectangle, then compare with half the edge divisions. An exact zero
+at a sampled point returns `unresolved_boundary`. A change in winding,
+negative count or step above the requested radian limit returns
+`unresolved_sampling`. The two meshes can miss the same turn, so
+`sampled` remains numerical evidence only.
+
+Use the previous twelve drives. For a nonzero period multiplier λ,
+rates f log(λ) repeat at shifts i j Ω. Compare the 8/64 cell counts
+in strips of imaginary half-width Ω/2 and 3Ω/2 with windings of the
+depth matrix at ±3 and ±5 perturbation orders. Real limits are ±50000/s,
+except for the high-power ×40 control with center 3585813/s and
+30% half-width. Each cell result here predicts one and three rates
+respectively. A finite Fourier cutoff need not preserve the shifts.
+With 16 and 32 divisions per edge and a π/2 step limit, 24/48 agree,
+22 remain unresolved and two disagree. The held 120 mW drive gives
+two agreements and two unresolved counts. For the frozen derivative,
+both counts match the thermal layer root and its shifted copies.
+
+With 128 and 256 divisions, 46/48 agree including all four held
+counts. Both wide strips at 200 mW ×40 still give one instead of
+three. This discrepancy concerns the truncated spectral problem.
+Counting inside a finite window does not prove global stability.
+
+在复指数平面上数行列式绕数，以有限体积单周期特征值及其整数频移
+作对照。每边 16 与 32 段通过 24/48，22 项采样未决，2 项不符。
+另以 128 与 256 段通过 46/48，含留出 4/4。200 mW 人工 ×40
+宽框两次均只数到一个，预期三个。有限谐波会破坏频移关系，
+相同的漏采也能给出相同绕数。未证明全谱稳定。
