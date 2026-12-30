@@ -196,12 +196,24 @@ function parents(leaves,sites,q) {
 }
 
 // Use only permutations/reflections preserving the incident carrier.
-// Keep every nonzero carrier axis in its original signed coordinate.
+// Axes with equal absolute carrier components can be exchanged after
+// restoring the relative carrier sign. No approximate equivalences.
 function orbit(offset,q) {
   const axes=[0,1,2].filter(i=>!q||q[i]===0);
   const order=[0,1,2],sign=[1,1,1];
   const ranked=axes.slice().sort((a,b)=>Math.abs(offset[b])-Math.abs(offset[a]));
   axes.forEach((i,j)=>{order[i]=ranked[j];sign[i]=Math.sign(offset[i])});
+  if(q)for(const magnitude of new Set(q.map(Math.abs))){
+    if(!magnitude)continue;
+    const group=[0,1,2].filter(i=>Math.abs(q[i])===magnitude);
+    if(group.length<2)continue;
+    const perm=group.slice().sort((a,b)=>offset[b]*Math.sign(q[b])-offset[a]*Math.sign(q[a]));
+    group.forEach((i,j)=>{
+      const a=perm[j];
+      order[i]=a;
+      sign[a]=Math.sign(q[a])*Math.sign(q[i]);
+    });
+  }
   const sorted=order.map(i=>offset[i]*sign[i]);
   return {order,sign,sorted};
 }

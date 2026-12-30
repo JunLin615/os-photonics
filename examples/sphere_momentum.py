@@ -36,3 +36,21 @@ with session() as run:
                     assert out["diagnostics"]["blocks"]==40 and -.047<first<-.046
                 else:
                     assert -.144<first<-.142
+
+    # Sphere symmetry forbids net lateral force here. The stair-step
+    # model has only threefold symmetry around this direction.
+    from math import sqrt
+    axis = [v/sqrt(3) for v in (1,-1,1)]
+    p = [v/sqrt(2) for v in (1,1,0)]
+    s = [v/sqrt(6) for v in (1,-1,-2)]
+    def transverse(count,pol):
+        case = dict(common,**mesh(count,"incident"),direction=axis,polarization=pol)
+        out = run([case])[0]["result"]
+        assert out["status"]=="computed"
+        lateral = sum(x*y for x,y in zip(out["momentum"]["force_N"],s))/pressure
+        print("Body diagonal",count,out["diagnostics"]["blocks"],lateral)
+        return lateral
+    values = [transverse(n,p) for n in (2,3,4)]
+    assert values[0]>values[1]>0>values[2]
+    assert abs(values[2]+.001540434)<1e-7
+    assert abs(values[2]+transverse(4,s))<1e-10
