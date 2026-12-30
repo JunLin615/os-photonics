@@ -2138,3 +2138,39 @@ small curvature. This ambiguity refers to these calibration data.
 128 格两档计数下均由斜坡检出，仅高档能排除 M=1.25。16 格仅
 高档能排除名义值，均不能排除此曲率。新增跨源谱折点反例同时
 保持全部点线和仿射谱窗计数分布，源加权对比仍偏移约 −9.40×10⁻⁸。
+
+### Splitting the blind window / 跨折点分窗
+
+Run `python benchmarks/pupil_channel_knot.py` with NumPy and the
+dependencies of pupil_channel_ramps.py. This [frozen synthetic test](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8232060030)
+puts the entire bright budget in state 0 on [21/64,22/64].
+Use two opposite normalized ramps on each subinterval. On [a,b] in
+local t, the rising ramp is 2(t−a)/(b−a)² and the falling one is its
+reflection. Split at t=1/3 to put the change of source slope exactly
+on a boundary. Weight each mean by (b−a)/128 times the source
+density at its peak endpoint. The two weighted ramps then sum to
+the source density including dx/dt. This identity holds for arbitrary
+integrable responses. Only changes on this support are included.
+
+Use seed 615103, equal shares, dark means 300 and 500 with tenfold
+blocked time, gain range 0.99999–1.00001 and family risk 0.005 per
+trial. All 512 sets of simultaneous intervals cover the generating
+means. No nominal control rejects. The table counts trials excluding
+the nominal mean of at least one ramp, out of 16 per entry.
+
+| Split | 10⁶ | 10⁸ | 10¹⁰ | 10¹² |
+|---|---:|---:|---:|---:|
+| none | 0 | 0 | 0 | 0 |
+| 1/3 | 16 | 16 | 16 | 16 |
+| 1/2 held | 10 | 16 | 16 | 16 |
+| 2/3 held | 16 | 16 | 16 | 16 |
+
+Only the 1/3 split reports an interval for the integrated change.
+It excludes zero 0, 0, 0 and 16 times. Raw and blocked counts are
+included per row. This test assumes a known nominal source density
+and exactly placed edges. It leaves the earlier low-count reversals
+and the public ReS₂ holdout unchanged.
+
+仅对原精确盲区重分配合成标定预算。按源谱折点分窗后，四档均能
+检出局部扰动，却只有最高一档 16/16 排除整体对比变化为零。
+其他分点未提供该积分区间。结论依赖已知权重和其余区域不变。
