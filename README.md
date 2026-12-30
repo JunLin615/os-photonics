@@ -33,6 +33,9 @@ for item in solve([dict(case, polarization=p) for p in ("s","p")]):
 
 ## From coating design to a system model / 从膜系到整机
 
+[Check the same coating across receiver bands](docs/coating_batch.md) with
+`solve({"task":"guide","model":"coating_batch"})`. 从见证片拟合、工艺筛选到成品多波段联合判定。
+
 [Replay the D510 strip allocation tolerance](docs/deposition.md#installed-plate-budget--安装后复算)
 with NumPy. 安装后用 plate_report 检验共用玻璃厚度与光斑配对误差。
 
