@@ -1931,3 +1931,51 @@ and twelve intervals covering the truth. One miss reverses sign
 原正号和宽度判据。忽略倾斜时有 7 项冲突、5 项漏界、12 项覆盖，
 其中 10⁸ 周期组 +0.05 误报负号。仅合成谱形族，实际偏差峰限和
 斜率仍需独立依据。
+
+### Paired raw counts / 原始计数联读
+
+```sh
+python -m os_photonics --python-example pupil_channel_pair | python -m os_photonics.pupil_channel_pair
+```
+
+Use pupil_channel_pair.solve with calibration (hat count input) and
+science (pooled input **without** contrast_error). Supply the same
+response record in both. Give a configuration ID, ordered state
+labels, anchor_nm, positive scale_nm for x=(wavelength_nm−anchor_nm)/
+scale_nm, tail_nm outside the core, and maximum equal to the source
+modulation cap used in calibration. Keep bright and dark IDs distinct
+across both files. Both records must use the same kind and identical
+model. Preserve their separate source descriptions. Set
+stable_transfer only with evidence the compensated response applies
+to both acquisitions. Confirm the design, geometry, gain bounds,
+normalization, source envelope and model residual independently.
+Matching labels and IDs cannot establish those facts or detect
+relabeled copies of frames. No instrument is accessed.
+
+Reserve frame_risk for checking the common science contrast. Allocate
+it equally over science frames and intersect their individual count
+intervals with the pooled interval before reporting power. Require
+risk to cover that allocation plus both input risks. An empty
+intersection yields frame_contrast_mismatch. Otherwise the science
+object retains the original pooled estimate. common_contrast is
+before calibration correction. Agreement is necessary, insufficient
+for a single joint witness. Use science.power_W only for outer_only.
+
+The [registered check](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8230052955)
+uses `python benchmarks/pupil_channel_tilt.py --paired` for two JSON
+lines, one per calibration budget. The installed example is the
+10¹² case. For the +0.05 periodic response, 256 panels and total
+risk 0.015, 10⁸ and 10¹² give about [−120.51,87.80] and
+[−76.89,29.33] µW. Both remain unresolved in sign. Transferring
+10⁹ counts from C to T on one science frame and the reverse on
+another leaves pooled output identical but fails both frame checks.
+
+联读入口给出独立标定与科学原始计数，科学输入不得预填偏差。两份
+response 给出一致配置号、顺序态标签、中心与尺度波长、带外尾波长
+和源调制上限。两份模型和数据类别需相同，保留各自来源，所有亮暗帧
+编号不得复用。只有另证补偿响应可迁移时才设 stable_transfer=true。
+标签一致不能证明仪器、几何、响应、计数独立性或模型误差正确。
+frame_risk 等分给科学帧，总风险须涵盖标定、汇总和逐帧三项。
+逐帧区间与汇总无交集则拒绝。交集为标定修正前的必要条件，不能
+证明联合可行。仅在 outer_only 时取 science.power_W。两档合成复算
+仍跨零，等量反向调换两帧端口计数后汇总不变，联读两档都检出矛盾。
