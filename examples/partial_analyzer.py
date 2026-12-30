@@ -184,3 +184,46 @@ for value,point,C in zip(held["inferred_share"],held["endpoints"],[56,54]):
     optical_T = (110-offset)/gain
     assert abs(optical_T/(optical_T+C-dark)-value)<1e-12
 print("Synthetic counts with calibration uncertainty",held["inferred_share"])
+
+# One stationary beam, variable analyzer. Both channel gains and offsets
+# stay fixed. The total flux may no longer change from row to row.
+from os_photonics.analyzer_state import compare as stationary
+
+
+def frame(axis,t,c,split="fit"):
+    return dict(analyzer_quv=axis,T=[t,t],C=[c,c],split=split,saturated=False)
+
+
+stable = dict(source="synthetic stationary beam",full_T=[180,240],full_C=[180,240],
+              dark_T=[0,10],dark_C=[0,10])
+fit = [frame([1,0,0],150,50),frame([-1,0,0],50,150)]
+baseline = stationary(**stable,readings=fit+[frame([0,1,0],100,100,"holdout")])
+drift = stationary(**stable,readings=fit+[frame([0,1,0],120,120,"holdout")])
+assert baseline["status"]=="not_excluded" and drift["status"]=="holdout_mismatch"
+span = drift["holdout"][0]["share"]
+assert span==baseline["holdout"][0]["share"]
+assert max(abs(v-(.5+k*sqrt(3)/4)) for v,k in zip(span,(-1,1)))<2**-32
+for witness,want in zip(drift["holdout"][0]["endpoints"],span):
+    q,u,v = witness["stokes_quv"]
+    assert q*q+u*u+v*v<=1+1e-13 and abs((1+u)/2-want)<=2**-32
+    for row in fit:
+        for channel,sign in [("T",1),("C",-1)]:
+            detector = witness[channel]
+            value = detector["dark"]+detector["full"]*(1+sign*row["analyzer_quv"][0]*q)/2
+            assert abs(value-row[channel][0])<1e-10
+print("Stationary share and common-mode flux drift",span,drift["status"])
+
+# Each holdout admits a physical polarization with the fit row. Together
+# they require Q,U,V = .8,.5,.5 with squared degree 1.14.
+fixed = dict(source="synthetic fixed calibration",full_T=[200,200],full_C=[200,200],
+             dark_T=[0,0],dark_C=[0,0])
+records = [frame([1,0,0],180,20),frame([0,1,0],150,50,"holdout"),
+           frame([0,0,1],150,50,"holdout")]
+polar = json.loads(subprocess.check_output(
+    [sys.executable,"-I","-m","os_photonics.analyzer_state"],
+    input=json.dumps(dict(fixed,readings=records)),text=True))
+assert all(r["not_excluded"] for r in polar["holdout"])
+assert polar["status"]=="holdout_mismatch" and polar["joint_witness"] is None
+assert stationary(**fixed,readings=[*records,dict(records[0],T=[181,181])])["status"]=="fit_mismatch"
+assert stationary(**fixed,readings=[dict(records[0],saturated=True),records[1]])["status"]=="unresolved"
+print("Stationary polarization",polar["status"])
