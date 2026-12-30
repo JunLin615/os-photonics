@@ -276,3 +276,90 @@ The second residual moves from −6.952 to +0.0885 mW. The enclosure
 合成 630 nm 线占 0.1% 时两种偏振仍判对。若分光仪完全看不见该线，
 亮度可变时有无 1% 带外可给相同计数，第二种余量却从 −6.952 变为
 +0.0885 mW，模型保留未决。分光计数本身不能提供这两个带外硬界。
+
+## Independent guard measurements / 独立带外监测
+
+Use `os_photonics.pupil_guard.compare` to bound the power missed by a
+blind spectrometer. Use `solve` in that module or JSON on stdin to
+`python -m os_photonics.pupil_guard` to combine the bound with
+[pupil_color](pupil_color.md). The main spectrometer request must set
+complete_support to false and omit outside. Additionally pass
+blind_outside=true, same_distribution=true, guard_risk and guard.
+The total alpha pays guard_risk first and splits the remainder equally
+between main spectrometer and pilot. A guard example follows.
+
+```json
+{
+  "source": "synthetic guard",
+  "kind": "synthetic",
+  "bands": ["core", "outside"],
+  "fixed_distribution": true,
+  "independent_poisson": true,
+  "unsaturated": true,
+  "simultaneous": true,
+  "frames": [
+    {"id":"a","split":"fit","T":1300,"C":1000500,
+     "dark":{"id":"off-a","duration_ratio":10,"T":3000,"C":5000},
+     "signal":[[0,0],[0.98,1]],"reference":[[1,1],[1,1]]},
+    {"id":"b","split":"holdout","T":800,"C":1000500,
+     "dark":{"id":"off-b","duration_ratio":10,"T":3000,"C":5000},
+     "signal":[[0,0],[0.48,0.52]],"reference":[[1,1],[1,1]]}
+  ]
+}
+```
+
+Supply 2–4 disjoint exhaustive bands, core first, and 2–32 fixed pairs.
+Each pair has a separate stable blocked exposure and independent Poisson
+channels. The two ports must sample the same brightness simultaneously.
+Calibrate nonnegative signal and strictly positive reference count
+responses **per unit incident power**, including spectral photon conversion,
+in common relative units for each setting. Bounds must cover all relevant
+wavelengths, angles and polarizations. Unknown coefficients can vary
+independently within these hard bounds. Correlated calibration may
+make the result conservative.
+
+Let w be the band power fractions. Before dark, T and C means are a
+common unknown exposure scale times t·w and c·w. At fixed w the
+ratio ranges from (t_low·w)/(c_high·w) to (t_high·w)/(c_low·w).
+Cross-multiply using T/(T+C) for count constraints even if the net
+reference can vanish. Intersect only fit rows with the simplex for
+outside_fraction and predicted held T/C ratios. All rows determine
+joint_weights. Only the fit upper bound enters film prediction.
+An upper bound of one leaves the core normalization unresolved.
+
+Because the main detector is blind outside the knots, changing the
+core fraction from one to any positive value can be absorbed by
+rescaling the unknown exposure inversely. The nested spectrometer
+witness uses unit core power. Top-level joint_power_fractions rescales
+its components to the guard witness and appends outside bands.
+This is a witness for the interval model. The spatial stop and unknown
+outside film response are still bounded separately.
+
+Run `python benchmarks/pupil_guards.py` with NumPy and SciPy for the
+[fixed synthetic study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8223991010).
+Guard draws use Poisson noise and finite dark exposures. The original
+spectrometer and pilot examples retain rounded means.
+
+| True red fraction | Fitted total outside | Held T/C prediction | Residual mW |
+|---:|---:|---:|---:|
+| .001 | .000869–.001156 | .000906–.001100 | −8.472 to −4.254 |
+| .010 | .009478–.010516 | .005079–.005916 | −8.767 to +3.902 |
+
+Independent linear programs using response contributions agree on
+all 12 band endpoints within 10⁻⁸. Each single fit setting can miss
+an entire band. Together they cover both true held ratios and both
+independent power references. Adding 100000 to either held signal
+rejects without changing fit bounds. The larger tail remains unresolved.
+
+用 pupil_guard 的 compare 反演独立监测计数，用 solve 串联盲分光仪和
+高 NA 遮挡。将功率分成互斥且完整的 2 至 4 段，首段为带内。每个设置
+要同步采集两路原始计数并有独立稳定遮光曝光。标定为每单位入射功率的
+相对计数响应，包含光子换算，区间需覆盖所有波长、角度和偏振。参考路
+下界严格为正。总风险先分配 guard_risk，再将余额平分给分光仪和辅助光。
+
+以带功率份额为共同未知量，拟合帧单独形成带外份额上界和留出的净
+T/C 预测。若上界为一，则带内归一化未决。仅限带外完全不可见且亮度
+可变的主分光仪。其内层见证按单位带内功率表示，外层联合见证按监测
+权重缩放。真实标定相关性可能让独立区间模型偏宽。两组泊松抽样均
+覆盖留出和独立功率积分，单独一个设置都不能限制全部带外功率。12 个
+波段端点经独立线性规划复核。1% 案例仍无法判号。
