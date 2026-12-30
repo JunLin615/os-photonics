@@ -375,3 +375,66 @@ case does not check transverse resolution for a nonuniform pump.
 联合以及三项热误差均不超过 5% 的次数。16 层三种方案的总响应均通过，但后加密
 节点场分项最大 5.43%，均匀和前加密为 2.80% 与 2.35%。本合成轴向对照未验证
 非均匀激励的横向分辨率。
+
+### Transverse pump and probe difference / 横向泵浦与差分探针
+
+With inertia, set `mode_rank=4` to request the fourth mechanical mode
+(one-based, mutually exclusive with `first_mode=True`). This computes low
+eigenpairs through the next rank where available, with dense solution at
+the upper end. Use low ranks on large meshes. Each row's `mode` has the
+same response fields as `first_mode` plus rank, the mass-normalized axial
+`front_shape_per_sqrt_kg` in observe order, and its signed probe projection
+`readout_per_sqrt_kg` including the reflection factor two. The largest
+absolute full-shape component is oriented positive. Align signs across
+meshes before comparing factors. The top-level per-cell
+`modal_thermal_numerator_m_per_K_s2` works as above. Ranks with a computed
+neighbor within 1e−9 relative are rejected. Check the shape independently,
+since frequency order can change.
+
+[Registered comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224276687)
+with installed Photonics, NumPy, SciPy and PYTHONPATH pointing to read-only
+Physics 6640724d076beecd9e9057b9f5f305aaa5936d04.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python examples/guided_rank_check.py
+python examples/guided_transverse.py
+```
+
+For c=cos(πx/L)cos(πy/L), illuminate with normalized 1+0.8c and take
+half the difference between reflected paths under probes 1±0.6c. The
+uniform pump term drops out by symmetry. Orthogonality gives overlap
+0.8×0.6/4. In the continuum formulas replace k² by k²+2(π/L)² for
+heat and q² by q²−(π/L)² for mechanics (shear modulus E/2).
+The lowest pole in this channel has frequency √5 F0 and mass-normalized
+shape √(8/(ρ L³)) c cos(πz/(2L)). The example requires absolute front
+shape correlation ≥0.95 to identify it.
+
+Each matrix gives complex errors divided by the full continuum path
+for heat, force and sum in columns. First row is raw error, followed
+by differences before minus after replacing the pole denominator, probe
+projection and generalized load, then the residual from all other modes.
+The four contributions sum to the first row. At 16 uniform layers and
+the same five frequency ratios around this new pole, all three raw
+columns fail 5% in all 15 synthetic cases. Peak absolute relative errors
+over frequencies and columns are shown below. No measured validation.
+
+| xy | pole Hz | raw | denominator | probe | load | other modes |
+|---|---:|---:|---:|---:|---:|---:|
+| 4×4 | 187646 | 214.6% | 247.7% | 0.573% | 14.48% | 52.64% |
+| 8×8 | 179766 | 153.8% | 131.0% | 0.121% | 4.36% | 18.94% |
+| 12×12 | 178180 | 86.0% | 89.3% | 0.028% | 3.08% | 10.80% |
+
+启用惯性后传入从 1 开始的 `mode_rank`，与 `first_mode=True` 互斥。
+各行 `mode` 增加阶次、按 observe 排列的质量归一轴向振型及含往返因子二的
+有符号探针投影，顶层返回相应的逐单元热分子核。全振型绝对值最大处取正，
+跨网格比较要对齐符号，检查振型是否换序。相邻计算特征值相对差不超过
+1e−9 时拒绝。接近最高阶时转稠密求解，大网格宜只取低阶。
+
+按上述命令复算。泵浦为 1+0.8c，两束探针 1±0.6c 的反射光程取半差。
+均匀分量消去，横向重叠为 0.12。连续热波数平方增加 2(π/L)²，
+机械波数平方减去 (π/L)²。该通道首峰为 √5 F0，前表面振型与 c
+的相关系数绝对值须至少为 0.95。输出三列为热、力、总光程的复相对误差。
+首行为原误差，后四行依次替换共振分母、探针投影、广义载荷后取前减后，
+最后为其余模态残差。固定 16 层，三个横向网格各五频点，三列原误差
+均未达 5%。表列跨频点与通道的峰值。仅为合成对照。

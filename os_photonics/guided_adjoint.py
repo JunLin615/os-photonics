@@ -21,12 +21,14 @@ def guided_adjoint(*, source, structure, triangles, conductivity_W_mK, bath_node
 
 def guided_modulation(*, source, structure, triangles, conductivity_W_mK, bath_nodes,
                       observe, opd_weights, capacity_J_m3K, frequencies_Hz, capacity,
-                      steps_per_cycle=None, inertia=None, first_mode=False):
+                      steps_per_cycle=None, inertia=None, first_mode=False, mode_rank=None):
     """Return complex reflected OPD sensitivities for exp(+i Omega t).
 
     Real and imaginary parts are separate signed sensitivity meshes.
     Optional inertia uses consistent mass and Rayleigh damping.
     first_mode also returns the isolated lowest mechanical contribution.
+    mode_rank selects a single isolated mechanical mode by one-based rank
+    instead, including its mass-normalized front shape and probe response.
     steps_per_cycle selects the end-step
     backward Euler response instead of continuous-time thermal storage.
     """
@@ -41,6 +43,9 @@ def guided_modulation(*, source, structure, triangles, conductivity_W_mK, bath_n
         raise ValueError("need positive capacities, storage rule and nonnegative frequencies")
     if type(first_mode) is not bool or (first_mode and inertia is None):
         raise ValueError("first_mode requires mechanical inertia and a boolean flag")
+    if mode_rank is not None and (type(mode_rank) is not int or mode_rank < 1
+                                  or first_mode or inertia is None):
+        raise ValueError("mode_rank requires inertia, a positive integer and first_mode=False")
     if inertia is not None:
         if (set(inertia) != {"density_kg_m3", "mass_per_s", "stiffness_s"}
                 or not _vector(inertia["density_kg_m3"], len(structure["materials"]))
@@ -55,7 +60,7 @@ def guided_modulation(*, source, structure, triangles, conductivity_W_mK, bath_n
         theta = 2*pi/steps_per_cycle
         return f*steps_per_cycle*complex(2*sin(theta/2)**2, sin(theta))
 
-    dynamic = capacity_J_m3K, capacity, [(f, shift(f)) for f in frequencies_Hz], inertia, first_mode
+    dynamic = capacity_J_m3K, capacity, [(f, shift(f)) for f in frequencies_Hz], inertia, first_mode, mode_rank
     rows, kernel = _adjoint(source=source, structure=structure, triangles=triangles,
                             conductivity_W_mK=conductivity_W_mK, bath_nodes=bath_nodes,
                             observe=observe, opd_weights=opd_weights, dynamic=dynamic)
@@ -63,6 +68,8 @@ def guided_modulation(*, source, structure, triangles, conductivity_W_mK, bath_n
                   convention="exp(+i Omega t)", rows=rows)
     if first_mode:
         result["first_thermal_numerator_m_per_K_s2"] = kernel
+    if mode_rank is not None:
+        result["modal_thermal_numerator_m_per_K_s2"] = kernel
     return result
 
 
@@ -180,7 +187,7 @@ def _adjoint(*, source, structure, triangles, conductivity_W_mK, bath_nodes,
         data = ((volume*np.asarray(densities)[list(ids)])[:, None, None]*base).ravel()
         return coo_matrix((data, (rows, columns)), shape=(n, n)).tocsr()
 
-    capacities, rule, frequencies, inertia, first_mode = dynamic
+    capacities, rule, frequencies, inertia, first_mode, mode_rank = dynamic
     C = storage(capacities, rule == "lumped")
     if inertia is None:
         force = solve(K, movable, probe)
@@ -188,27 +195,34 @@ def _adjoint(*, source, structure, triangles, conductivity_W_mK, bath_nodes,
     else:
         M = storage(inertia["density_kg_m3"])
         D = inertia["mass_per_s"]*M+inertia["stiffness_s"]*K
-    if first_mode:
+    if first_mode or mode_rank:
         from scipy.sparse.linalg import eigsh
 
         size = movable.sum()
         if not size:
             raise ValueError("no movable axial degrees of freedom")
         k, m = (x[movable][:, movable] for x in (K, M))
-        if size <= 2:
+        rank = mode_rank or 1
+        if rank > size:
+            raise ValueError("mode_rank exceeds the number of movable axial degrees of freedom")
+        if size <= rank+1:
             from scipy.linalg import eigh
             lam, vectors = eigh(k.toarray(), m.toarray())
         else:
-            lam, vectors = eigsh(k, k=2, M=m, sigma=0, which="LM",
+            lam, vectors = eigsh(k, k=rank+1, M=m, sigma=0, which="LM",
                                  v0=np.random.default_rng(0).normal(size=size))
+        index = rank-1
+        eigenvalue = lam[index]
         if (not np.isfinite(lam).all() or lam[0] <= 0 or
-                (size > 1 and lam[1]-lam[0] <= 1e-9*lam[0])):
-            raise ValueError("need an isolated positive lowest mode")
+                any(abs(v-eigenvalue) <= 1e-9*eigenvalue for i, v in enumerate(lam) if i != index)):
+            raise ValueError("need an isolated positive mechanical mode")
         shape = np.zeros(n)
-        shape[movable] = vectors[:, 0]
+        shape[movable] = vectors[:, index]
+        if shape[np.argmax(abs(shape))] < 0:
+            shape *= -1
         numerator = shape*(probe @ shape)
         modal_rhs = coupling(numerator)
-        decay = inertia["mass_per_s"]+inertia["stiffness_s"]*lam[0]
+        decay = inertia["mass_per_s"]+inertia["stiffness_s"]*eigenvalue
     results = []
     for frequency, shift in frequencies:
         # The mechanical dynamic stiffness is complex symmetric. Apply
@@ -220,13 +234,17 @@ def _adjoint(*, source, structure, triangles, conductivity_W_mK, bath_nodes,
         heat = solve(H+shift*C, free, rhs)
         results.append(dict(frequency_Hz=frequency, shift_per_s=[shift.real, shift.imag],
                             real=grid(heat.real, force.real), imag=grid(heat.imag, force.imag)))
-        if first_mode:
-            denominator = lam[0]-omega**2+1j*omega*decay
+        if first_mode or mode_rank:
+            denominator = eigenvalue-omega**2+1j*omega*decay
             modal_force = numerator/denominator
             modal_heat = solve(H+shift*C, free, modal_rhs.astype(complex))/denominator
-            results[-1]["first_mode"] = dict(
-                natural_Hz=float(np.sqrt(lam[0])/(2*np.pi)),
+            mode = dict(
+                natural_Hz=float(np.sqrt(eigenvalue)/(2*np.pi)),
                 denominator_per_s2=[float(denominator.real), float(denominator.imag)],
                 real=grid(modal_heat.real, modal_force.real),
                 imag=grid(modal_heat.imag, modal_force.imag))
-    return results, cell_kernel(numerator).tolist() if first_mode else None
+            if mode_rank is not None:
+                mode.update(rank=rank, front_shape_per_sqrt_kg=shape[list(observe)].tolist(),
+                            readout_per_sqrt_kg=float(probe @ shape))
+            results[-1]["first_mode" if first_mode else "mode"] = mode
+    return results, cell_kernel(numerator).tolist() if first_mode or mode_rank else None
