@@ -145,3 +145,18 @@ for C in (1+.4j,-.2+.1j,0j,.6+0j):
 assert _gain_range(1,.5,.2,[.9,1.1])[1]==0
 assert _gain_range(0,0,.1,[1.21,1.5])==[0,0]
 assert _gain_range(1,.5,.2,[2,3]) is None
+
+# Joint annular sector: include ray endpoints and interior ray extrema.
+for C in (1+.4j,-.2+.1j,0j,.6+0j):
+    for R in (-.3,0.,.3):
+        for window in ([.07,.05],[-.04,.06],[.08,0],[pi,pi]):
+            lo,hi = _gain_range(C,R,.15,[.95,1.11],window)
+            for i in range(21):
+                r = (.95+.16*i/20)**.5
+                for j in range(-16,17):
+                    q = r*exp(1j*(window[0]+window[1]*j/16))
+                    if abs(q-1)<=.15:
+                        value = (q*C-C).real-R*(abs(q)**2-1)
+                        assert lo-1e-14<=value<=hi+1e-14
+assert _gain_range(1,.5,.1,None,[pi,.1]) is None
+assert _gain_range(1,.5,.1,[1,1],[0,0])==[0,0]

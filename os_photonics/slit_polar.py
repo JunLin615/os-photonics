@@ -19,17 +19,22 @@ def _moment(j,k):
     return sum(integral(j+s*k+t) for s in (-1,1) for t in (-1,1))/4
 
 
-def _gain_range(extinction,recoil,radius,power):
+def _gain_range(extinction,recoil,radius,power,phase_window=None):
     """Signed shift extrema on a unit-centered disk intersected with an annulus."""
-    from math import sqrt
+    from math import sqrt,remainder
+    from cmath import phase,exp
     slope = extinction-2*recoil
-    if power is None:
+    if power is None and phase_window is None:
         def support(sign):
             bend = sign*recoil
             r = min(radius,abs(slope)/(2*bend)) if bend>0 else radius
             return r*(abs(slope)-bend*r)
         return [-support(-1),support(1)]
-    a,b = power
+    if phase_window is not None:
+        angle,half = phase_window
+        if not -pi<=_real(angle)<=pi or not 0<=_real(half)<=pi:
+            raise ValueError("expected phase center and half width in radians")
+    a,b = (0.,4.) if power is None else power
     if not 0<=_real(a)<=_real(b):
         raise ValueError("expected nonnegative gain power bounds")
     lo,hi = max(1-radius,sqrt(a)),min(1+radius,sqrt(b))
@@ -39,6 +44,8 @@ def _gain_range(extinction,recoil,radius,power):
     # circles' stationary points, and ends of the feasible arcs.
     values = []
     def add(d):
+        if phase_window is not None and abs(remainder(phase(1+d)-angle,2*pi))>half+1e-14:
+            return
         if abs(d)<=radius+1e-14 and lo-1e-14<=abs(1+d)<=hi+1e-14:
             values.append((d*slope).real-recoil*abs(d)**2)
     if recoil:
@@ -56,7 +63,20 @@ def _gain_range(extinction,recoil,radius,power):
             y = sqrt(max(0.,(radius-x)*(radius+x)))
             add(complex(x,y))
             add(complex(x,-y))
-    return [min(values),max(values)]
+    if phase_window is not None:
+        # On the two boundary rays, check both ends of the feasible
+        # radial segment and the stationary point of its quadratic.
+        for t in (angle-half,angle+half):
+            u = exp(1j*t)
+            discriminant = (radius-u.imag)*(radius+u.imag)
+            if discriminant< -1e-14:
+                continue
+            width = sqrt(max(0.,discriminant))
+            add(max(lo,u.real-width)*u-1)
+            add(min(hi,u.real+width)*u-1)
+            if recoil:
+                add(((u*extinction).real/(2*recoil))*u-1)
+    return [min(values),max(values)] if values else None
 
 
 def infer(**case):
@@ -70,7 +90,7 @@ def retune(*,target,**case):
 
 
 def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,readings,
-          amplitude_tail,margin_N,gain_radius=0.,counter_radius=0.,target=None,response=None,gain_power=None):
+          amplitude_tail,margin_N,gain_radius=0.,counter_radius=0.,target=None,response=None,gain_power=None,gain_phase=None):
     """Condition on a uniform cosine-series tail and absolute complex calibration."""
     if not isinstance(source,str) or not source.strip():
         raise ValueError("require data provenance")
@@ -189,9 +209,9 @@ def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,re
     center = scale*(ext-recoil)
     radius = fsum(cost.values())
     # Extremize Re[d*(extinction-2*recoil)] - |d|² recoil on the disk.
-    shifts = _gain_range(extinction,recoil,gain_radius,gain_power)
+    shifts = _gain_range(extinction,recoil,gain_radius,gain_power,gain_phase)
     if shifts is None:
-        return dict(status="incompatible",reason="power and field gain cannot agree")
+        return dict(status="incompatible",reason="inconsistent gain calibration")
     gain = [scale*v for v in shifts]
     lo,hi = center-radius+gain[0],center+radius+gain[1]
     if not isfinite(lo) or not isfinite(hi) or scale<=0:
