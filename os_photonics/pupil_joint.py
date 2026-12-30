@@ -76,7 +76,7 @@ def _main(*, source, kind, offsets_nm, photon_anchor_nm, mixture_axes, frames,
 
 
 def compare(*, spectrometer, guard, main_risk, guard_risk, same_distribution,
-            alignment=None, visibility=None):
+            alignment=None, visibility=None, calibration_grid=(1,1)):
     """Fit component and band powers, then test all held rows together."""
     risk = _number(main_risk)+_number(guard_risk)
     if min(main_risk,guard_risk)<1e-12 or risk>=1:
@@ -87,6 +87,9 @@ def compare(*, spectrometer, guard, main_risk, guard_risk, same_distribution,
     if rows is None:
         return dict(status="unresolved",guard=monitor)
     bands = monitor["bands"]
+    if (len(calibration_grid)!=2 or any(type(n) is not int or n<1 for n in calibration_grid)
+            or alignment is None and tuple(calibration_grid)!=(1,1)):
+        raise ValueError("require positive roll and visibility subdivisions with alignment")
     bounds = calibration = None
     if (alignment is None)!=(visibility is None):
         raise ValueError("provide both alignment and visibility")
@@ -120,24 +123,55 @@ def compare(*, spectrometer, guard, main_risk, guard_risk, same_distribution,
         else:
             held.append((key,lo,hi,cuts,"ratio"))
     guard_cuts = fit+[plane for row in held for plane in row[3]]
-    for key,split,lo,hi,g,h,limits in pairs:
-        cuts,_ = _cuts(lo,hi,g,h,limits)
-        if split=="fit":
-            fit.extend(cuts)
-        else:
-            held.append((key,lo,hi,cuts,"share"))
-    vertices = _masses(fit,size)
+    def partitions():
+        if tuple(calibration_grid)==(1,1):
+            yield pairs
+            return
+        nr,nv = calibration_grid
+        for a,b in calibration["absolute_deg"]:
+            angles = [a]+[a+(b-a)*i/nr for i in range(1,nr)]+[b]
+            for x,y in zip(angles,angles[1:]):
+                for j in range(nv):
+                    limits = [low+(high-low)*i/nv for i in (j,j+1)]
+                    box = _shares([[x,y]],limits,F("1e-11"))
+                    yield _main(**spectrometer,bands=bands,alpha=main_risk,share_bounds=box)[0]
+
+    vertices = set()
+    joint_families = []
+    predictions = []
+    counts_per_box = []
+    for group in partitions():
+        constraints = fit.copy()
+        omitted = held.copy()
+        for key,split,lo,hi,g,h,limits in group:
+            cuts,_ = _cuts(lo,hi,g,h,limits)
+            if split=="fit":
+                constraints.extend(cuts)
+            else:
+                omitted.append((key,lo,hi,cuts,"share"))
+        points = _masses(constraints,size)
+        counts_per_box.append(len(points))
+        if not points:
+            continue
+        vertices.update(points)
+        for i,(key,lo,hi,cuts,quantity) in enumerate(omitted):
+            evaluate = _ratio if quantity=="ratio" else _share
+            values = [evaluate(side,p) for p in points for side in (lo,hi)]
+            limits = _span(values)
+            if i==len(predictions):
+                predictions.append({"id":key,quantity:limits})
+            else:
+                total = predictions[i][quantity]
+                total[:] = [min(total[0],limits[0]),max(total[1],limits[1])]
+            constraints.extend(cuts)
+        joint_families.append(constraints)
+    if calibration is not None:
+        report.update(calibration_grid=list(calibration_grid),vertices_per_box=counts_per_box)
     if not vertices:
         return dict(report,status="fit_mismatch")
-    predictions = []
-    joint = fit.copy()
-    for key,lo,hi,cuts,quantity in held:
-        evaluate = _ratio if quantity=="ratio" else _share
-        values = [evaluate(side,p) for p in vertices for side in (lo,hi)]
-        predictions.append({"id":key,quantity:_span(values)})
-        joint.extend(cuts)
+    vertices = sorted(vertices)
     if calibration is None:
-        witnesses = _masses(joint,size)
+        witnesses = _masses(joint_families[0],size)
         status = "not_excluded" if witnesses else "holdout_mismatch"
     elif calibration["status"]!="not_excluded":
         witnesses,status = [],calibration["status"]
@@ -156,7 +190,8 @@ def compare(*, spectrometer, guard, main_risk, guard_risk, same_distribution,
         report.update(trial_roll_deg=roll,trial_visibility=float(contrast))
         status = "not_excluded"
         if not witnesses:
-            status = "unresolved" if _masses(joint,size) else "holdout_mismatch"
+            compatible = any(_masses(family,size) for family in joint_families)
+            status = "unresolved" if compatible else "holdout_mismatch"
             report["reason"] = "no shared analyzer witness at trial calibration"
     powers = [(sum(p[:n]),*p[n:]) for p in vertices]
     return dict(report,status=status,
@@ -168,7 +203,7 @@ def compare(*, spectrometer, guard, main_risk, guard_risk, same_distribution,
 def solve(*, spectrometer, guard, alpha, guard_risk, same_distribution, bands_nm,
           design, assessment, observation, common_geometry, band_panels=1,
           center_nm=None, scale_range=(1,1), subtiles=(1,1), segments=1,
-          alignment=None, visibility=None):
+          alignment=None, visibility=None, calibration_grid=(1,1)):
     """Use the same incident powers for both count families and one pupil mask."""
     remaining = _number(alpha)-_number(guard_risk)
     if remaining<_number(2e-12) or _number(alpha)>=1:
@@ -178,7 +213,7 @@ def solve(*, spectrometer, guard, alpha, guard_risk, same_distribution, bands_nm
     risk = _span([remaining/2])[0]
     audit = compare(spectrometer=spectrometer,guard=guard,main_risk=risk,
                     guard_risk=guard_risk,same_distribution=same_distribution,
-                    alignment=alignment,visibility=visibility)
+                    alignment=alignment,visibility=visibility,calibration_grid=calibration_grid)
     report = dict(spectrum=audit,alpha=alpha,bands_nm=bands_nm,band_panels=band_panels)
     if "fit_vertices" not in audit:
         return dict(report,status=audit["status"])

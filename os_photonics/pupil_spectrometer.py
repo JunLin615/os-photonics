@@ -53,28 +53,46 @@ def _clip_simplex(cuts, n):
     # A vertex stores every tight inequality, including coordinate
     # faces. Clip edges only. Two vertices span an edge iff their
     # smallest common face contains no other vertex.
-    vertices = {tuple(F(i==j) for j in range(n)): ((1<<n)-1)^(1<<i) for i in range(n)}
+    # Store primitive integer rays while clipping. All cuts are
+    # homogeneous and a positive ray scale cannot change their signs.
+    vertices = {tuple(int(i==j) for j in range(n)): ((1<<n)-1)^(1<<i) for i in range(n)}
     for k,plane in enumerate(cuts,n):
-        distances = {p:sum(a*b for a,b in zip(p,plane)) for p in vertices}
+        multiple = math.lcm(*(x.denominator for x in plane))
+        weights = tuple(int(x*multiple) for x in plane)
+        distances = {p:sum(a*b for a,b in zip(p,weights)) for p in vertices}
         inside = [p for p,d in distances.items() if d<0]
         outside = [p for p,d in distances.items() if d>0]
         keep = {p:active | (1<<k if distances[p]==0 else 0)
                 for p,active in vertices.items() if distances[p]<=0}
         if not keep:
             return []
+        # Each facet has a bitset of incident vertices. Intersect
+        # bitsets to count vertices on a candidate common face.
+        incidence = [0]*k
+        for i,mask in enumerate(vertices.values()):
+            while mask:
+                bit = mask & -mask
+                incidence[bit.bit_length()-1] |= 1<<i
+                mask ^= bit
         for a in inside:
             for b in outside:
                 common = vertices[a]&vertices[b]
                 if bin(common).count("1") < n-2:
                     continue
-                if any(v is not a and v is not b and mask&common==common
-                       for v,mask in vertices.items()):
+                mask = common
+                face = (1<<len(vertices))-1
+                while mask:
+                    bit = mask & -mask
+                    face &= incidence[bit.bit_length()-1]
+                    mask ^= bit
+                if bin(face).count("1")!=2:
                     continue
                 left,right = distances[a],distances[b]
-                p = tuple((right*x-left*y)/(right-left) for x,y in zip(a,b))
-                keep[p] = common | (1<<k)
+                ray = tuple(right*x-left*y for x,y in zip(a,b))
+                divisor = math.gcd(*ray)
+                keep[tuple(v//divisor for v in ray)] = common | (1<<k)
         vertices = keep
-    return sorted(vertices)
+    return sorted(tuple(F(x,total) for x in ray) for ray in vertices for total in [sum(ray)])
 
 
 def _masses(cuts, n):
