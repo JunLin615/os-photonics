@@ -596,3 +596,33 @@ agree within 10⁻⁶.
 
 独立长波检验在匹配基底下分解线性场。对称无迹部分由静电四极响应屏蔽，反对称
 部分不受屏蔽。按入射梯度归一后，两项复梯度与解析极限相差均小于 10⁻⁶。
+
+## Full-circle angular error / 整周方位积分误差
+
+For fixed solved moments and fixed polar nodes, diagnostics.azimuth_error_nm2
+bounds the absolute error from the fine periodic azimuth sum in each
+scattered power cross section. diagnostics.polar_increment_nm2 gives a
+signed interval for fine minus coarse polar quadrature with exact
+azimuth integrals. It cannot bound the remaining polar error. These
+fields supplement the refinement status. They exclude restricted pupils,
+moment error, Green integration, voxel discretization and floating point.
+A zero or tiny estimate can fall below roundoff.
+
+Each dipole pair contributes a trigonometric polynomial of degree at
+most two times exp(i t cos(φ−α)), with |t| ≤ k q D. D is the diagonal of
+the lateral bounding box. At M periodic azimuth nodes use n=M−2
+Chebyshev roots to interpolate the exponential as a polynomial of degree
+n−1 in the cosine. The resulting product has harmonics below M. The
+unit-interval variable here spans [−1,1]. The nodal polynomial has norm
+2^(1−n), and the nth derivative has modulus |t|ⁿ. Apply the real
+remainder theorem after rotating the complex error onto the real axis
+at the evaluation point. Bound the quadrature discrepancy by twice
+the uniform remainder or twice the original magnitude, whichever is
+smaller. Sum pair amplitudes using the squared sum of dipole norms
+including evanescent decay, the s projection norm 1 and the p projection
+norm √(|w|²+q²). Propagate both polar rules' bounds into their difference.
+
+运行 `node tests/subvoxel.cjs`。两个体素横向相隔 (400,20) nm，
+固定极角节点时，12 与 48 个方位节点所得总散射截面相差约
+1.14×10⁻⁴ nm²。24 节点方位误差界约 6.57×10⁻¹¹ nm²，
+但粗细差检查仍可能未通过。误差界只针对固定偶极矩的整周积分。
