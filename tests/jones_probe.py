@@ -37,3 +37,13 @@ assert out["operator_error"] == 0 and out["initial"] == "32" and out["slope_per_
 for bad in (anchors[::-1], [[0, 33, 0], [2, 41, 0]]):
     with np.testing.assert_raises(ValueError):
         timed(**settings, anchors=bad)
+
+from os_photonics.jones_probe import pilot
+
+assert pilot(anchors=anchors, reading=[8, 65, 0])["status"] == "unresolved"
+quadratic = [[0, 33, 0], [17, 390, 0]]
+check = pilot(anchors=quadratic, reading=[8, 129, 0])
+assert check["status"] == "incompatible" and check["curvature_lower"] == "2"
+curved = dict(settings, readings=[34+4*t+t*t for t in range(1, 17)])
+fit = timed(**curved, anchors=quadratic, curvature=2)
+assert np.linalg.norm(fit["matrix"]-np.eye(4), ord=2) <= fit["operator_error"]

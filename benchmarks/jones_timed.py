@@ -3,18 +3,18 @@ from itertools import product
 import json
 from jones_probe import setup
 import numpy as np
-from os_photonics.jones_probe import recover, timed
+from os_photonics.jones_probe import recover, timed, pilot
 from os_photonics.jones_split import interval
 from os_photonics.jones_table import KEYS, export, solve
 from voxel_jones import SHIFT
 
 
-def trial(r, w, data_set, scale, ratio, control):
+def trial(r, w, data_set, scale, ratio, control, pilots=False):
     true, inputs, responses, exact = data_set
     fitted, bounds, checks = {}, {}, {}
     t = np.arange(18)
     offsets = 32+4*t+np.tile([.8, -.8], 9)
-    if control == "curved":
+    if control in ("curved", "bounded"):
         offsets += t*t
     for k, tol in zip(KEYS, SHIFT):
         error = scale*tol
@@ -24,13 +24,21 @@ def trial(r, w, data_set, scale, ratio, control):
         if control == "single":
             result = recover(**data, repeat=[ratio, *anchors[0][1:]])
         else:
-            result = timed(**data, times_s=t[1:-1].tolist(), power_ratio=ratio, anchors=anchors)
+            result = timed(**data, times_s=t[1:-1].tolist(), power_ratio=ratio, anchors=anchors,
+                           curvature=2*error if control == "bounded" else 0)
         fitted[k], bounds[k] = result["matrix"], result["operator_error"]
         diff = np.linalg.norm(fitted[k]-true[k], ord=2)
         held = [bool(abs(np.vdot(v, fitted[k]@v).real-ref[k]) <= 2*bounds[k]+tol)
                 for v, ref in zip(inputs, responses)]
         checks[k] = dict(anchors=anchors, readings=data["readings"].tolist(), error=error,
                          matrix=bool(diff <= bounds[k]), difference=diff, held=held)
+        if pilots:
+            probes = []
+            for time in (8.5, .5):
+                shift = 32+4*time+.8+(time**2 if control == "bounded" else 0)
+                reading = [time, ratio*ideal[0]+shift*error, error]
+                probes.append(dict(reading=reading, **pilot(anchors=anchors, reading=reading)))
+            checks[k]["pilots"] = probes
     out = export(forms=fitted, radius_nm=r, wavelength_nm=w,
                  irradiance_W_m2=1000, squared_norm=2, operator_error=bounds,
                  source="timed synthetic probes", budget_source="hard anchor and probe errors")

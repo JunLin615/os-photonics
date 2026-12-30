@@ -62,8 +62,8 @@ def recover(*, squared_norm, readings, errors, repeat=None):
     return result
 
 
-def timed(*, squared_norm, readings, errors, times_s, power_ratio, anchors):
-    """Remove an affine additive drift via two repeat measurements of probe zero.
+def timed(*, squared_norm, readings, errors, times_s, power_ratio, anchors, curvature=0):
+    """Bound departure from affine additive drift via two repeat measurements of probe zero.
 
     anchors contains two [time_s, reading, absolute_error] triples acquired
     at the same known power_ratio relative to the sixteen main probes.
@@ -77,6 +77,13 @@ def timed(*, squared_norm, readings, errors, times_s, power_ratio, anchors):
     if (duration <= 0 or not 0 <= ratio < 1 or min(low, high, *errors) < 0
             or min(times) < 0 or max(times) > duration):
         raise ValueError("invalid anchor interval, ratio or error")
+    curvature = Fraction(curvature)
+    if curvature < 0:
+        raise ValueError("expected nonnegative absolute curvature bound")
+
+    def remainder(t):
+        return curvature*t*(duration-t)/2
+
     slope = (right-left)/duration
     initial = (left-ratio*(Fraction(readings[0])-times[0]*slope))/(1-ratio)
     corrected, uncertainty = [], []
@@ -86,7 +93,21 @@ def timed(*, squared_norm, readings, errors, times_s, power_ratio, anchors):
         # absolute values. The first reading is reused in every estimate.
         c = (t+ratio*times[0]/(1-ratio))/duration
         uncertainty.append(Fraction(e)+ratio*Fraction(errors[0])/(1-ratio)
-                           +abs(1/(1-ratio)-c)*low+abs(c)*high)
+                           +abs(1/(1-ratio)-c)*low+abs(c)*high
+                           +remainder(t)+ratio*remainder(times[0])/(1-ratio))
     result = recover(squared_norm=squared_norm, readings=corrected, errors=uncertainty)
     result.update(initial=str(initial), slope_per_s=str(slope), slope_error_per_s=str((low+high)/duration))
     return result
+
+def pilot(*, anchors, reading):
+    """Test an independent repeat against linear interpolation of two anchors."""
+    (a, x, u), (b, y, v) = [tuple(map(Fraction, row)) for row in anchors]
+    t, z, e = map(Fraction, reading)
+    if not a < t < b or min(u, v, e) < 0:
+        raise ValueError("expected an interior pilot and nonnegative errors")
+    p = (t-a)/(b-a)
+    residual = z-((1-p)*x+p*y)
+    error = e+(1-p)*u+p*v
+    lower = 2*max(Fraction(0), abs(residual)-error)/((t-a)*(b-t))
+    return dict(status="incompatible" if lower else "unresolved",
+                residual=str(residual), error=str(error), curvature_lower=str(lower))
