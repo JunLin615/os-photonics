@@ -368,7 +368,7 @@ Empty intersections flag incompatibility at this budget.
 The example uses synthetic counts at the means for λ=10000 and F=0.5.
 At 95% family coverage the conservative interval [0.44274,0.56169]
 excludes 0.7. With dark counts 100 and 10 over 0.01 times the on
-duration it becomes [0.09786,0.95171]. These are separate fixed designs.
+duration it becomes [0.09786,0.99422]. These are separate fixed designs.
 Longer dark integrations only help under the assumed stability. Source
 stray light absent from shuttered exposures, gain drift, saturation
 and read noise need other models.
