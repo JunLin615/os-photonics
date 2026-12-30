@@ -61,3 +61,42 @@ def radiation(*, expansion, degree):
     power = scale*np.bincount(m+order, weights=abs(u)**2+abs(v)**2)
     base = {key: val for key, val in expansion.items() if key != "terms_nm"}
     return dict(radiation=dict(base, U_nm=u, V_nm=v), power_W=power, m=np.arange(-order, order+1))
+
+
+def export(*, expansion, source, nominal, contrasts):
+    """Convert a full Green expansion to a shell-pair-1 receiver table.
+
+    Caller must check material validity at every listed contrast.
+    """
+    from .shell_table import export as reduce
+    from .vector_shell import _angular
+
+    order = expansion["order"]
+    polar, azimuth = 2*order+4, 4*order+9
+    rays, w, l, _, _, _, basis, phi = _angular(order, polar, azimuth)
+    k = 2*np.pi/expansion["wavelength_nm"]
+    t = k*expansion["radius_nm"]
+    spin = expansion["spin"]
+
+    def incident(sign):
+        e = t*np.exp(1j*(sign*t*rays[:, 2]+spin*phi))/np.sqrt(2)
+        tang = (np.r_[e*rays[:, 2], e*1j*spin]*np.tile(w, 2))@basis.conj().T
+        return np.column_stack(np.split(tang, 2)+np.split(-1j*spin*sign*tang, 2))
+
+    plus, minus = incident(1), expansion["counter"]*incident(-1)
+    drive = plus+minus
+    weighted = [np.zeros_like(drive), np.zeros_like(drive), plus-minus]
+    u, v = expansion["terms_nm"].transpose(1, 0, 2)
+    scale = (-1j)**(l+1)/k
+    parts = []
+    for i, channel in enumerate((u, v)):
+        j, y = _waves(l, np.array([t]), 1., bool(i))
+        if not i:
+            unit = (j+1j*y)[0, :, 1]
+        parts.append((channel/scale)[..., None]*(j+1j*y))
+    tm, te = parts
+    boundary = np.stack([tm[..., 0], te[..., 0], te[..., 1], tm[..., 1]], axis=-1)
+    data = {key: value for key, value in expansion.items() if key != "terms_nm"}
+    data.update(polar=polar, azimuth=azimuth, drive=drive, weighted=weighted,
+                boundaries=boundary, far=scale/unit)
+    return reduce(series=data, source=source, nominal=nominal, contrasts=contrasts)
