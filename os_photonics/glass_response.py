@@ -346,8 +346,8 @@ def register(model, request):
             raise ValueError("expected angular window and hard power interval")
         pairs.append([(locate(span[0]+d),locate(span[1]+d)) for d in grid])
 
-    r,s = baseline["indices"]
-    product = 2*sqrt(common["powers_W"][r])*sqrt(common["powers_W"][s])
+    first,second = baseline["indices"]
+    product = 2*sqrt(common["powers_W"][first])*sqrt(common["powers_W"][second])
     for w in windows:
         phase = w.get("phase_rad",0)
         if not (type(phase) in (float,int) and abs(phase)<=pi*2):
@@ -364,11 +364,11 @@ def register(model, request):
                 if l>=h:
                     continue
                 name = f"window_{len(readings)}"
-                readouts[name] = {f"glass_{r}":1 for r in range(l,h)}
+                readouts[name] = {f"glass_{idx}":1 for idx in range(l,h)}
                 phase = drift = 0.
                 if "phase_rad" in w:
                     phase = (w["phase_rad"]+error+pi)%(2*pi)-pi
-                    coupling = sum(H[key][r][s] for key in readouts[name])
+                    coupling = sum(H[key][first][second] for key in readouts[name])
                     drift = product*abs(coupling)*2*sin(radius/2)
                 readings.append(dict(channel=name,range_W=[L-drift,U+drift],saturated=False,
                                      phase_rad=phase))
