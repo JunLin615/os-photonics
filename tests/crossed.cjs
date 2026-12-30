@@ -12,6 +12,10 @@ function near(a,b,tol=2e-9) {
   } else check(Math.abs(a-b)<tol,'expected '+b+', got '+a)
 }
 
+if (typeof process!=='undefined' && process.argv.includes('--edge-curl')) {
+  edgeCurlStudy()
+  return
+}
 if (typeof process!=='undefined' && process.argv.includes('--edge-receiver')) {
   edgeStudy()
   return
@@ -859,4 +863,54 @@ function edgeStudy() {
   near(c[0].ps,[.55300285,.81794607],1e-7)
   near(d[0].ps,[.76298489,.83488672],1e-7)
   check(d[0].ps[0]-c[0].ps[0]>.2 && d[0].ps[1]-c[0].ps[1]<.02,'p-dominated spread')
+}
+
+function edgeCurlStudy() {
+  const device={period_nm:720,period_y_nm:480,wavelength_nm:515,thickness_nm:90}
+  const stripe={...device,indices:[[2.3],[1]]}
+  function run(q,spectral_curl,size=6,consistent=1) {
+    const r=crossed({...q,mirror_elements:{size,consistent,spectral_curl}}).mirror
+    for (const c of r.channels) near(c.R+c.T,1)
+    return r
+  }
+  const power=r=>r.channels.map(c=>c.T0)
+  let rejected=false
+  try { run(stripe,'z') } catch (e) { rejected=e instanceof RangeError }
+  check(rejected,'invalid curl axis')
+  // Invariance in x decouples all nonzero x modes. After rotating the
+  // stripe, p here maps to s of the independent 1D calculation.
+  const original=power(run(stripe)),y=power(run(stripe,'y'))
+  near(power(run(stripe,'x')),original)
+  near(power(run(stripe,'xy')),y)
+  const rotated={...device,period_nm:480,period_y_nm:720,indices:[[2.3,1]]}
+  near(power(run(rotated,'x')).reverse(),y)
+  function reference(harmonics) {
+    return conical({period_nm:480,wavelength_nm:515,thickness_nm:90,
+      ridge_n:2.3,groove_n:1,fill:.5,harmonics}).T.slice().reverse()
+  }
+  const low=reference(4),ref=reference(6)
+  near(low,ref,.004)
+  near(y,ref,.02)
+  check(original.every((v,i)=>Math.abs(v-ref[i])>.30),'stripe dispersion')
+  // Open ±1 in x. A normal electric field is constant on each x edge.
+  // Its first-order source overlap excludes the tangential hat factor.
+  const delta=1e-4,L=2*Math.PI*90/515,q=Math.sqrt(1-(515/720)**2)
+  const C=1/(6*Math.sin(Math.PI/6)),u=L*(1-q)/2
+  const born=q*(L*delta*C*Math.sin(u)/u)**2/2
+  const p=run({...device,indices:[[Math.sqrt(1+delta),1]]},'x').channels[0]
+  near((p.T-p.T0)/born,1,1e-4)
+  const rows=[1,.5].map(consistent=>{
+    const pattern={...device,indices:[[2.3,1],[1,1]]}
+    const before=power(run(pattern,undefined,8,consistent))
+    const lines=[515,585].map(w=>run({...pattern,wavelength_nm:w},'y',8,consistent))
+    const rate=[.15,.17].map(x=>lines.reduce((s,r,j)=>{
+      const w=515+70*j
+      return s+r.T0_unpolarized*(j?2.85:1)*1e-15*w*(x+.0065*(w-500))/(6.62607015e-34*299792458)
+    },0))
+    return {consistent,before,after:power(lines[0]),rate}
+  })
+  check(rows[1].before[0]-rows[0].before[0]>.45 &&
+    Math.abs(rows[1].after[0]-rows[0].after[0])<.11,'p spread')
+  near(rows.map(r=>r.rate[1]/1e12),[4.175609,4.203955],1e-5)
+  console.log(JSON.stringify({original,y,low,ref,rows}))
 }
