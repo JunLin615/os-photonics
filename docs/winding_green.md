@@ -367,3 +367,38 @@ validation follows.
 与参考同向的振幅损失，正二绕数各项均由体素替换误差主导。532 nm、
 正二绕数、0.003 的四项仍低于 10⁻³⁶ W，仅给绝对量。旧力矩与跨波长
 失败不变。见 #1110 登记 8229376772。
+
+### Held thermal projections over feasible sources / 热源可行集
+
+Install Photonics, set PHYSICS to the checkout of OS Physics
+`e336002fc5dfa9262f8a07110fe727767bd56f8b`, and run
+`PYTHONPATH=$PHYSICS python examples/heat_set.py`. See #7 registrations
+8229377312 and 8229454185. Call `thermal_modes.envelope` with the same
+arguments as match, plus observation rows acting on fractions of total
+power, optional joint bands and an optional fractional L1 limit.
+Each endpoint includes the full source. The example stores nonzero
+index and watt pairs in Physics order. Continuous and discrete
+temperatures for one mode differ by a positive eigenvalue ratio, so
+the same extrema serve both. Residual tolerance on normalized training
+constraints is 1e−9. HiGHS results are numerical, without certified
+optimality or exclusion.
+
+| Cells | Fractional L1 | Mapping overlaps 1% | Discrete overlaps 1% | Joint discrete witnesses |
+|---|---|---|---|---|
+| 8 | unrestricted | 46/46 | 38/46 | 0/8 |
+| 8 | minimum + 1e−7 | 38/46 | 34/46 | 0/8 |
+| 12 | unrestricted | 46/46 | 46/46 | 8/8 |
+| 12 | minimum + 1e−7 | 38/46 | 38/46 | 0/8, one unresolved |
+
+Four cells still have no numerical fit. On twelve cells only four of
+eight unrestricted joint witnesses survive the full Physics replay at
+1% (worst relative error 1.000502%). Searching within 0.99% instead
+gives eight replay passes at the unchanged 1% threshold. This uses
+the extra projections as constraints, so it cannot replace the
+prediction test in #1391. Near-optimal ranges do not prove degeneracy
+of the exact optimum.
+
+八格即使解除移动功率限制，仍有八项留出温升的数值区间与预算不交。
+十二格同时使用留出约束能构造共同见证，但边界解在独立复算中有四组
+越界。近优集内七组数值不可行，一组未决。各向极值可取不同热源，
+不代表同一组读数能实现。无法推断一般点温度或实测精度。

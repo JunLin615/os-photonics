@@ -43,6 +43,12 @@ def project(*, points_m, power_W, origin_m, lengths_m, conductivity_W_mK, modes,
                 basis=basis)
 
 
+def _matrix(points, power, box):
+    basis = project(points_m=points, power_W=power, **box)["basis"]
+    xyz = (np.asarray(points)-box["origin_m"])/box["lengths_m"]
+    return np.column_stack((np.ones(len(points)), xyz, basis)).T
+
+
 def match(*, points_m, power_W, centers_m, deposited_W, **box):
     """Minimize fractional L1 redistribution on the positive support (SciPy).
 
@@ -51,13 +57,8 @@ def match(*, points_m, power_W, centers_m, deposited_W, **box):
     """
     from scipy.optimize import linprog
 
-    def matrix(points, power):
-        basis = project(points_m=points, power_W=power, **box)["basis"]
-        xyz = (np.asarray(points)-box["origin_m"])/box["lengths_m"]
-        return np.column_stack((np.ones(len(points)), xyz, basis)).T
-
-    original = matrix(points_m, power_W)
-    grid = matrix(centers_m, deposited_W)
+    original = _matrix(points_m, power_W, box)
+    grid = _matrix(centers_m, deposited_W, box)
     total = np.sum(power_W, dtype=float)
     p = np.asarray(deposited_W, float)
     if not 0 < total < np.inf or not np.isclose(p.sum(), total, atol=0, rtol=1e-10):
@@ -80,3 +81,86 @@ def match(*, points_m, power_W, centers_m, deposited_W, **box):
         return dict(status="unresolved")
     return dict(status="matched", power_W=result, residual=residual,
                 relative_l1=np.abs(result-p).sum()/total)
+
+
+def envelope(*, points_m, power_W, centers_m, deposited_W, observations, l1_limit=None,
+             bands=None, **box):
+    """Optimize linear observations over the training constraints of match.
+
+    Each row of observations acts on power fractions. Optional bands are
+    [lower, upper] pairs in the same units, tested jointly after ranging.
+    Returns full endpoint power vectors. A solver failure is never a bound.
+    """
+    from scipy.optimize import linprog
+    from scipy.sparse import eye, hstack, vstack, csr_matrix
+
+    total = np.sum(power_W, dtype=float)
+    grid = _matrix(centers_m, deposited_W, box)
+    source = _matrix(points_m, power_W, box)
+    p = np.asarray(deposited_W, float)
+    c = np.asarray(observations, float)
+    if (not 0 < total < np.inf or not np.isclose(p.sum(), total, atol=0, rtol=1e-10)
+            or c.ndim != 2 or c.shape[1] != len(p) or not len(c) or not np.isfinite(c).all()
+            or (l1_limit is not None and not 0 <= l1_limit < np.inf)):
+        raise ValueError("invalid totals, observations or redistribution limit")
+    active = p > 0
+    base = p[active]/total
+    a = grid[:, active]
+    target = source@(np.asarray(power_W)/total)
+    n = len(base)
+    costs = c[:, active]
+    eq = csr_matrix(a)
+    upper = rhs = None
+    if l1_limit is not None:
+        # Auxiliary variables majorize the absolute displacement.
+        identity = eye(n)
+        upper = vstack([hstack([identity, -identity]), hstack([-identity, -identity]),
+                        csr_matrix(np.r_[np.zeros(n), np.ones(n)])])
+        rhs = np.r_[base, -base, l1_limit]
+        eq = hstack([eq, csr_matrix(eq.shape)])
+        costs = np.hstack([costs, np.zeros_like(costs)])
+    scale = np.max(abs(costs), axis=1)
+    scale[scale == 0] = 1
+    costs = costs/scale[:, None]
+    if bands is not None:
+        bands = np.asarray(bands, float)
+        if (bands.shape != (len(costs), 2) or not np.isfinite(bands).all()
+                or np.any(bands[:, 0] > bands[:, 1])):
+            raise ValueError("invalid joint bands")
+
+    def run(cost, joint=False, inset=0.):
+        ub, b = upper, rhs
+        if joint:
+            extra = csr_matrix(np.vstack([costs, -costs]))
+            bounds = np.r_[bands[:, 1]/scale, -bands[:, 0]/scale] - inset
+            ub = extra if ub is None else vstack([ub, extra])
+            b = bounds if b is None else np.r_[b, bounds]
+        fit = linprog(cost, A_eq=eq, b_eq=target, A_ub=ub, b_ub=b, method="highs",
+                      options={"primal_feasibility_tolerance": 1e-10,
+                               "dual_feasibility_tolerance": 1e-10})
+        if not fit.success:
+            return dict(status="infeasible_numeric" if fit.status == 2 else "unresolved")
+        x = np.maximum(fit.x[:n], 0)
+        residual = np.max(abs(a@x-target))
+        distance = np.sum(abs(x-base))
+        fractions = np.zeros_like(p)
+        fractions[active] = x
+        values = c@fractions
+        if (not np.isfinite(values).all() or not residual <= 1e-9
+                or (l1_limit is not None and distance > l1_limit+1e-9)
+                or (joint and (np.any(values < bands[:, 0]) or np.any(values > bands[:, 1])))):
+            return dict(status="unresolved")
+        return dict(status="witness", power_W=total*fractions, values=values,
+                    relative_l1=distance, residual=residual)
+
+    result = dict(endpoints=[[run(row), run(-row)] for row in costs])
+    if bands is not None:
+        zero = np.zeros(costs.shape[1])
+        result["joint"] = run(zero, True)
+        # A basic solution on a band edge can round outside. Search just
+        # inside for a witness, never infer exclusion from the inset LP.
+        if result["joint"]["status"] == "unresolved":
+            retry = run(zero, True, 5e-10)
+            if retry["status"] == "witness":
+                result["joint"] = retry
+    return result
