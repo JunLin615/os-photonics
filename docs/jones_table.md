@@ -382,3 +382,34 @@ maximum entry of its difference from the conjugate transpose.
 96 个矩阵和相对半宽 1/32 的 384 个留出全覆盖。重复施加 D 后
 轴力、转矩、净功率 288 项全漏，忽略幅度变化时这三量的变化组
 144 项全漏，未见错误判号。此处 D 在整个校准期间恒定。
+
+### Exposure gains / 逐曝光增益
+
+Use `jones_probe.gain_intervals` with the first seven keyword inputs
+of segmented(), plus `gains=[(.999, 1.001)]*16` and one such bound
+per anchor in `anchor_gains`. Each positive gain multiplies the
+optical signal only. The known low-power ratio still applies before
+the anchor gain. Drift remains additive.
+
+After subtracting the local interpolated anchors, reading i encloses
+gᵢ fᵢ − r hᵢ f₀, where hᵢ interpolates the two anchor gains. Divide
+the first difference by g₀ − r h₀ to bound f₀. If the denominator
+includes zero, status is unresolved. Otherwise use this interval
+in each other equation, recover the Hermitian response and report
+an operator error. The returned intervals contain rational strings
+for the ideal sixteen readings. Shared terms may widen the result
+because the interval operations drop dependencies.
+
+Run `python benchmarks/jones_gain.py <shutter.jsonl`. At ±1e−7,
+±0.001 and ±0.07 the method covers 96, 96 and 64 of 96 matrices
+respectively and both queries in each bounded case. At ±0.07 all
+32 cases with ratio 0.875 remain unresolved. Ignoring gain uncertainty
+covers only 75, 25 and 20 matrices and gives eight wrong query signs
+in the last group. All gain limits and disturbances are synthetic.
+
+每次曝光给出正增益区间，仅乘信号项。减去局部锚点插值后，
+首项系数为主增益减低功率比乘插值锚点增益。若含零则未决，
+否则先解首项再传播至其余探针。共享量按区间独立传播可能偏宽。
+三档各 96 个矩阵，96、96、64 项有界且均覆盖矩阵和两留出。
+最后一档的 32 个高功率比案例未决。忽略增益后矩阵覆盖各
+75、25、20，末档有 8 项留出反号。均为合成扰动。
