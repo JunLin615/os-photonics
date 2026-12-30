@@ -26,3 +26,20 @@ for(const panels of [80,180,400])check(inside(cover({...q,panels,observations:da
 // Impossible pair by pointwise R + T = 1.
 const bad={...u,id:"different",quantity:"T",value:.79}
 check(cover({...q,observations:[u,bad]}).status==="excluded")
+
+// Replay every recovered segment using the exact Airy antiderivative.
+const verified=cover({...q,trial_nm:[53,60,66,67]})
+for(const r of verified.trials) {
+  if(r.endpoint_nm===67){check(r.status==="unresolved");continue}
+  check(r.status==="witness")
+  const h=r.step_nm
+  check(r.seconds_per_tick.every(t=>h/t>=.5&&h/t<=1.5))
+  check(Math.abs(r.seconds_per_tick.reduce((a,b)=>a+b,0)-60)<1e-11)
+  for(const test of r.checks){
+    const o=q.observations.find(x=>x.id===test.id),w=o.samples[0].wavelength_nm
+    const value=r.seconds_per_tick.reduce((s,t,i)=>
+      s+t*(primitive((i+1)*h,w)-primitive(i*h,w))/(60*h),0)
+    check(Math.abs(value-test.value)<=test.error&&Math.abs(value-o.value)<=o.abs_error)
+  }
+}
+check(verified.trials[2].probes[0].value-verified.trials[0].probes[0].value>.04)

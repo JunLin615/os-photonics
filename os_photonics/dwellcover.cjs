@@ -5,7 +5,7 @@ const named=x=>typeof x==="string"&&x.trim()
 const positive=x=>Number.isFinite(x)&&x>0
 
 module.exports=function dwellcover({source,kind,instrument,specimen,base,layer,
-    rate_nm_s,duration_s:t,limit_nm:L,panels:N=256,directions:D=64,observations}){
+    rate_nm_s,duration_s:t,limit_nm:L,panels:N=256,directions:D=64,observations,trial_nm=[],segments=256}){
   check([source,instrument,specimen].every(named)&&["measured","synthetic"].includes(kind)&&
     positive(t)&&positive(L)&&Number.isInteger(N)&&N>0&&N<=2048&&Number.isInteger(D)&&
     D>=4&&D<=512&&D%4===0&&Array.isArray(rate_nm_s)&&rate_nm_s.length===2&&
@@ -33,7 +33,7 @@ module.exports=function dwellcover({source,kind,instrument,specimen,base,layer,
     check(positive(total),"Invalid spectral weight")
     const rays=o.samples.map(s=>{
       check(positive(s.weight)&&positive(s.wavelength_nm)&&["s","p"].includes(s.polarization)&&
-        Number.isFinite(s.angle_deg)&&s.angle_deg>=0&&s.angle_deg<90,"Invalid ray")
+        Number.isFinite(s.angle_deg)&&s.angle_deg>=0&&s.angle_deg<90&&s.coherence===undefined,"Invalid ray")
       return {range:compile(stack,s),w:s.weight/total}
     })
     const ranges=Array.from({length:N},(_,i)=>{
@@ -89,6 +89,13 @@ module.exports=function dwellcover({source,kind,instrument,specimen,base,layer,
     const r=[...possible].map(i=>o.ranges[i])
     return {id:o.id,range:r.length?[Math.min(...r.map(x=>x[0])),Math.max(...r.map(x=>x[1]))]:null}
   })
-  return {source,kind,instrument,specimen,status:ranges_nm.length?"possible":"excluded",
+  check(Array.isArray(trial_nm)&&trial_nm.every(x=>positive(x)&&x<=L)&&
+    Number.isInteger(segments)&&segments>=2&&segments<=2048&&trial_nm.length<=16&&
+    (trial_nm.length===0||fit.every(o=>positive(o.abs_error)))&&
+    trial_nm.length*(segments+1)*work/N<=1e5,"Check trial endpoints, positive errors or segment budget")
+  const trials=trial_nm.map(d=>require("./dwellwitness.cjs")(stack,rows,fit,t,rate_nm_s,d,segments))
+  check(trials.every(v=>v.status!=="witness"||ranges_nm.some(([l,h])=>l<=v.endpoint_nm&&v.endpoint_nm<=h)),
+    "Witness outside endpoint enclosure")
+  return {source,kind,instrument,specimen,trials,status:ranges_nm.length?"possible":"excluded",
     fit_ids:fit.map(o=>o.id),step_nm:h,ranges_nm,probes,rejected}
 }
