@@ -18,7 +18,7 @@ def flux(points, density, weights, degree, count):
     return radiation(transform, count)
 
 
-def radiation(transform, count, background=None, offset=None, added=None):
+def radiation(transform, count, background=None, offset=None, added=None, project=None):
     """Beam frame, columns in triples, +i counter and positive lab spin."""
     u, w = np.polynomial.legendre.leggauss(count)
     phi = np.arange(2*count+1)*2*PI/(2*count+1)
@@ -32,6 +32,8 @@ def radiation(transform, count, background=None, offset=None, added=None):
     p = p.reshape(len(directions), -1, 3)
     ext = 4*PI*K*1e-15*((p[:2]@np.array([1, -1j, 0])/np.sqrt(2))*np.array([[1], [-1j]])).imag
     f = K**2*np.einsum("ijkd,ijbd->ijbk", tangent, p[2:].reshape(*mu.shape, -1, 3))
+    if project is not None:
+        ext, f = project(ext, f)
     if background is not None:
         ext += np.asarray(background["extinction_by_wave_nm2"])[:, None]*1e-15
         s = np.array([[complex(*v["S2"]), 1j*complex(*v["S1"])]
