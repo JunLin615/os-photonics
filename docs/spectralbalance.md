@@ -108,3 +108,31 @@ constraint from overlap of the unknown and nominal supports.
 两者各含 10% 同形未知谱翼。主谱吸收率为 (0.20−0.10 A翼)/0.90，
 范围 [1/9,2/9]。若谱翼独立，两个谱翼可分别全反和全透，
 上限变为 1/3。若目标本身包含同一个 10% 谱翼，吸收率为 0.20。
+
+### Aperture control on a dichroic / 二向色镜漏收对照
+
+```sh
+python examples/multiangle.py --export envelope.json
+python examples/window_probe.py envelope.json
+```
+
+Use the synthetic lossless 36-layer front stack and rear coating of
+[window_probe](bandwindows.md), 50° p, incoherent internal returns.
+Combine triangular lobes at 532 and 532.2 nm in ratio 95:5. Measure
+collected reflection with this profile and transmission with 25:75
+and 0:100 profiles. Set independent absolute limits of 0.0001.
+Subtract 2.8 times the latter transmission from 3.8 times the former
+to recover the desired transmission. Including reflection, the
+missing-power half width is 0.00076.
+
+Deliberately leave 0.3% of reflected power outside the receiver.
+A positive missing fraction then coexists with zero absorption.
+When the readings cannot distinguish two channels, a certificate
+for their sum also suggests an upper bound on either component.
+The solver tests this pooled direction against the original target
+envelope. Do not add the two individual upper limits.
+
+若错误声称收全出射光，反演的吸收率下界超过 0.002，与无损膜系
+矛盾。按有限孔径建模，吸收可为零。这里漏收比例是人为设置，
+反演只使用三条读数及其响应和误差，未使用已知配方或漏收比例。
+两组积分节点之差仅用于数值检查。
