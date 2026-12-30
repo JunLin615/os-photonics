@@ -248,3 +248,28 @@ assumption. It does not construct an opposite-sign solution.
 误差与各量独立背景变化。仅增益和另加十二态角矩条件的松弛
 均 0/16 排零。此前的定号依赖固定残差等假设，未决也未构成
 可行的反号解。
+
+### Rotation together with spin / 旋转与角动量联合
+
+Run `python benchmarks/jones_gate_cone.py --rotation <shutter.jsonl`.
+For the threefold shell, both laboratory circular characters are
+distinct. Consequently each axial form is unchanged by a common
+quarter turn of the commanded fields. Compare the sixteen probes
+against their rotated commands, allowing twice each absolute margin.
+Keep the unknown residuals and shared ratios from the preceding
+relaxation. The known synthetic truth satisfies every relaxed
+constraint in all eight schedules.
+
+Rotation alone certifies 3/16 signs. One proposed LP solution failed
+numerically and remains unresolved. Adding the twelve spin checks
+certifies 16/16 signs without conflict. Each strict margin is checked
+with rational weights on the original inequalities. The result depends
+on shared gains, the threefold symmetry, the angular cutoff and the
+assumed measurement budgets. It does not establish full recovery
+of any response matrix.
+
+三重旋转的两个圆偏振表象不同，所以各轴向响应在所有入射场
+共同旋转 90° 下不变。十六探针各给出旋转差约束，计双份容差。
+八组真值均通过全部松弛约束。仅旋转核验 3/16 定号，含一次
+数值求解失败留未决。再加十二态角矩条件，16/16 定号且无冲突。
+依赖共用增益、对称性、角阶和假设的读数界，不代表全矩阵恢复。
