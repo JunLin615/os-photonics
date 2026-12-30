@@ -1172,3 +1172,59 @@ other angular modes and has no measured receiver data.
 线性混合下，即使有共同相干参考，第三模单独测量一年仍无法达到
 5% 二元判错率。必要时长不是建议曝光时间，也不能用于其他模态、
 更强照明或非泊松光源。原空间误差不因难以观测而改判。
+
+### Nulling a uniform sphere / 消去均匀球响应
+
+Use `os_photonics.dark_port.design(target=..., reject=...)` with
+orthonormal complex amplitudes in √W and one rejection vector per row.
+This normalizes the projection of the target onto the orthogonal
+complement of the rejected span. An unresolved basis or projected
+target raises ArithmeticError. Compute coupling with np.vdot(mode,field).
+Use powers for direct power intervals (mode=None collects total power)
+or balanced for a 50:50 pair with a positive real reference. gain_error
+bounds a complex field gain about unity. An additive field error has
+norm at most field_error times the input norm. reference_error acts
+on the reference amplitude. The two output power intervals relax
+shared errors independently.
+
+threshold computes the equal-prior Poisson error at the closest means
+of two disjoint intervals, using the count likelihood crossing.
+difference_test uses independent detectors and a fixed midpoint
+threshold on plus counts minus minus counts. A larger plus mean or
+smaller minus mean shifts the difference to larger values by Poisson
+addition. Evaluate the two adverse corners with Skellam tails.
+Overlap gives the fallback guessing risk 0.5. This outer test can
+miss information retained by the actual joint calibration.
+
+Run `python -I tests/dark_port.py` and
+`OPENBLAS_NUM_THREADS=1 python benchmarks/dark_port.py`.
+The synthetic radial ODE comparison uses x polarization, +i counter,
+1000 W/m², full azimuth and 0–30, 30–60, 60–120 and 120–180° bands.
+For each meridional or azimuthal field, the squared angular projection
+integrates to π over azimuth. Compare the uniform host to a +.001
+half-core ramp with the 17/32 offset. Reject the nominal uniform
+response alone or together with its central radius derivative
+(step .001 nm). Each hypothesis allows radii 142.08 nm and ±.02 nm
+around it. A shared threshold covers the three discrete values only.
+Compare order 12/16 at 16/24 Gauss nodes. Relative field changes
+normalized by nominal uniform amplitude stay below 10⁻¹².
+This is a numerical integration check. No stray light or real aperture
+implementation is assumed.
+
+With 70% efficiency, 10 dark counts/s per detector, field and reference
+gain radii .001, and field_error 0 or 10⁻⁵, direct 100 s passes 0/72 at
+the 5% risk limit. For balanced detection the total-power control
+instead selects the normalized nominal uniform field. The common
+reference has 10⁻¹⁵ W. Only radius rejection passes any cases.
+
+| design → test nm | 100 s | 1000 s |
+|---|---:|---:|
+| 532 → 532 | 1/24 | 3/24 |
+| 532 → 488 | 0/24 | 0/24 |
+| 488 → 488 | 3/24 | 4/24 |
+
+接收模式按目标场在指定零空间的正交投影构造。独立复增益误差与
+附加场误差均在分束前给定。计数差使用两端口最坏均值，故上界超标
+不能证明实际共同误差下不可辨。三种离散半径共用判据，未包络其间
+连续半径。532 nm 设计直接用于 488 nm 无一过关，重新设计能改善
+部分环带。原 488 nm 振幅 2/10 不改判，未采用实测计数。
