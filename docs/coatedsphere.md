@@ -2396,3 +2396,42 @@ still requires a separate phase reference in this test.
 仅取两端。其他门内信息可能排除这些极值。五档 6400 组全部覆盖，
 严格判定依次为 464、464、414、64、0。最大变化 d=1 时锁死恒比
 漏 608 组且误判 254 组。即使反向场为零也假设有独立相位参考。
+
+### Two gate timestamps / 两门时间戳
+
+Use independent calibration anchors (clock reading u, earliest t,
+latest t) and a common t = rate × u + offset in seconds. Pass both
+timestamps **in raw phase record order**, with the physical centers
+and force weights **in chronological order**. Each timestamp must
+travel with the entire phase record, including pilot calibration.
+For the same constant-power case as above, after `line_segments.solve`
+and with the same working precision, an illustrative call is
+
+```python
+from os_photonics.line_tag_clock import combine
+result = combine(records=segmented["gates"], weights=[9, 1], floor_N="1e-28",
+    calibration=dict(timestamps_s=[".45", ".95"], centers_s=[".45", ".95"],
+        tolerance_s=".001", anchors=[[0, "-.001", ".001"], [1, ".999", "1.001"]],
+        slope_range=[".9", "1.1"]))
+```
+
+Keep the original frame and the calibration. Each returned assignment
+includes a feasible rate and offset. No assignment gives incompatible.
+Two assignments leave labels ambiguous even if both give the same force
+signs. The tolerance covers timestamp errors after conversion. This
+model assumes known centers and weights, and cannot detect swaps of
+counts without their associated timestamp.
+
+Run `python -I benchmarks/line_tag_clock.py <segments.jsonl`.
+The [synthetic study](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8235548013)
+and [ambiguity check](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8235562605)
+covered all 1280 cases in each of six configurations. Four gave unique
+labels and 464 strict decisions each. At .5 s tolerance both orders
+fit, with 320 strict force decisions. Trusting row order missed 160
+pairs and gave 64 incorrect decisions per configuration.
+
+以独立锚点校准两钟之间的共同仿射关系，原始时间戳必须随整条相位
+与导频记录移动，门中心和权重则按真实先后排列。两种分配都相容时
+保留歧义，即使力符号相同也不能据此确定标签。合成六档各 1280 项
+均覆盖，四档唯一匹配各判定 464，另两档标签有歧义各判定 320。
+直接相信输入顺序每档漏 160、误判 64。时间戳与计数脱配仍待查。
