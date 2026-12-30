@@ -13,6 +13,10 @@ function near(a,b,tol=2e-9) {
 }
 
 // Keep the directional holdout independent of the default suite.
+if (typeof process!=='undefined' && process.argv.includes('--evanescent-receiver')) {
+  evanescentStudy()
+  return
+}
 if (typeof process!=='undefined' && process.argv.includes('--stencil-receiver')) {
   stencilStudy()
   return
@@ -705,4 +709,54 @@ function stencilStudy() {
   }
   check(horizontal.rates[0]>4.4e12 && [square,vertical,held].every(r=>r.rates[1]<4.4e12),
     'receiver decision still sensitive to y support')
+}
+
+// Separate y dispersion from the y material sampling at fixed 4x4
+// Fourier support, then refine the remaining curl and support on the same material grid.
+function evanescentStudy() {
+  const device={period_nm:720,period_y_nm:480,thickness_nm:90,indices:[[2.3,1],[1,1]],
+    staggered_order:4}
+  function measure(w,ny,count,exact,swap=false) {
+    const spec=swap?{...device,period_nm:480,period_y_nm:720,azimuth_deg:90}:device
+    const r=crossed({...spec,wavelength_nm:w,staggered_grid:swap?[ny,4]:[4,ny],
+      staggered_probe:{axis:swap?'x':'y',material_count:count,exact_first:exact}}).staggered
+    near(r.A,[0,0],1e-7)
+    const decay=2*Math.PI*Math.sqrt(1/480**2-1/w**2)
+    near(r.probe.exact_decay_per_nm,[decay,decay],1e-13)
+    check(r.probe.discrete_decay_per_nm[0]<decay,'curl underestimates axial decay')
+    const power=find(r,0,0,'T').power
+    return (power[0]+power[1])/2
+  }
+  const results=[]
+  for (const w of [515,585]) {
+    const base=measure(w,4,4,false)
+    const first=measure(w,4,4,true)
+    const sites=measure(w,4,6,false)
+    const both=measure(w,4,6,true)
+    const wider=measure(w,6,6,true)
+    const held=measure(w,8,8,true)
+    near(measure(w,4,6,true,true),both,1e-8)
+    check(Math.abs(first-held)<Math.abs(base-held)/4,'first-pair correction reduces discrepancy')
+    const interaction=both-first-sites+base
+    check(Math.abs(interaction)>.03,'dispersion and material sampling interact')
+    const report={w,base,first,sites,both,wider,held,
+      dispersion_change:first-base,site_change:sites-base,interaction,remaining_grid_change:wider-both}
+    near(report.dispersion_change+report.site_change+interaction+report.remaining_grid_change,wider-base)
+    results.push(report)
+  }
+  const rates={}
+  for (const key of ['base','first','sites','both','wider','held']) {
+    rates[key]=[0,.02].map(offset=>results.reduce((sum,r,j)=>
+      sum+r[key]*(j?2.85:1)*1e-15*r.w/(6.62607015e-34*299792458)*
+        (.15+.0065*(r.w-500)+offset),0))
+  }
+  check(rates.base[0]>4.4e12 && rates.sites[0]<4.4e12 && rates.sites[1]>4.4e12 &&
+    ['first','both','wider','held'].every(k=>rates[k][1]<4.4e12),'receiver sensitivity')
+  console.log(JSON.stringify({results,rates}))
+  for (const invalid of [{axis:'x',exact_first:true},{axis:'y',material_count:5,exact_first:true}]) {
+    let failed=false
+    try { crossed({...device,wavelength_nm:515,staggered_grid:[4,4],staggered_probe:invalid}) }
+    catch(e) { failed=e instanceof RangeError }
+    check(failed,'reject open-order intervention or unaligned material sites')
+  }
 }

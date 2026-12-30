@@ -471,6 +471,95 @@ pupil tests.
 验收。可选测试还在半格位置对傅里叶波直接差分，并用 film 对照斜入射
 吸收层。其他周期和入射方向应重新检查传播级与孔径归属。
 
+## First evanescent orders and material sampling / 第一倏逝级与介电采样
+
+Run only this comparison with `node tests/crossed.cjs --evanescent-receiver`.
+The default suite skips it. It uses the two wavelengths, powers and
+QE intervals above, with NA 0.30. The opt-in control holds Nx=4 and
+changes the treatment of y in two separate ways.
+
+仅运行本对照请用 `node tests/crossed.cjs --evanescent-receiver`。
+默认测试跳过该项。沿用上节两条谱线、功率和量子效率区间，NA 为
+0.30，固定 Nx=4。以下两项干预可分别选择。
+
+```python
+from os_photonics import solve
+q = dict(task="crossed", wavelength_nm=515, period_nm=720, period_y_nm=480,
+         thickness_nm=90, indices=[[2.3, 1], [1, 1]],
+         staggered_grid=[4, 4], staggered_order=4)
+for count in (4, 6):
+    for exact in (False, True):
+        q["staggered_probe"] = dict(axis="y", material_count=count, exact_first=exact)
+        r = solve(q)["result"]["staggered"]
+        zero = next(o for o in r["orders"] if o["side"] == "T" and o["m"] == o["n"] == 0)
+        print(count, exact, sum(zero["power"])/2, r["probe"])
+```
+
+- For axis y, exact_first replaces the discrete y derivative symbol for
+  n=±1 by ±λ/Py in units of k₀, for every m. It changes the Maxwell
+  operator inside the pattern and both exterior admittances together.
+  It leaves other y harmonics and all x symbols unchanged. For (0,±1)
+  the continuum exterior amplitude decay constant in a medium of
+  index N is 2π √(1/Py²−N²/λ²). The two decay arrays report front and
+  rear values in nm⁻¹. They do not describe modes inside the patterned
+  material. At 515 nm in air Ny=4 gives 0.003762 nm⁻¹ versus 0.004743
+  nm⁻¹ from the analytic formula.
+- material_count changes the number of dielectric sites along the
+  selected axis, projecting the sampled material onto the same retained
+  Fourier orders. It does not change their derivative or support.
+  Default to the corresponding grid count. Use an integer from that
+  count to 128 aligned to the pixels. For x exchange m and n, Px and Py.
+- Require one layer, normal incidence and at least three sites along
+  that axis. Both first orders must be evanescent in both exterior media
+  before and after correction. Do not combine with staggered_audit.
+  This hybrid operator is a diagnostic. Increasing material samples
+  changes averaging and aliasing together. Even support retains only one
+  sign of the Nyquist bin. The correction cannot remove all such errors.
+
+选择 y 轴时，exact_first 仅替换 n=±1 的 y 向导数符号，对所有 m 都改为
+以 k₀ 归一的 ±λ/Py。图案内麦克斯韦算子和两外侧导纳同步更新，其他 y
+谐波及 x 符号保持原值。对 (0,±1) 级，上式给出外介质折射率 N 下的
+连续振幅衰减常数。两组衰减数组按前侧、后侧排列，单位 nm⁻¹，不代表
+图案内部的模。515 nm 空气中 Ny=4 对应 0.003762 nm⁻¹，解析值为
+0.004743 nm⁻¹。
+
+material_count 只改指定轴的介电采样点数，投影到相同的傅里叶级次，
+不改变导数或截断。默认与该轴网格点数相同，可取从网格点数到 128
+的整数，须对齐像素。x 轴对应交换 m、n 和 Px、Py。仅用于单层正入射，
+所选轴至少三格，第一对级次在两侧外介质修正前后均须倏逝。不能同时
+使用 staggered_audit。此混合算子用于诊断。增加介电节点同时改变平均与
+混叠行为，偶数截断只保留奈奎斯特端点的一种符号，修正无法消除全部误差。
+
+| Ny | Sites / 节点 | First exact / 修正 | T₀ 515 nm | T₀ 585 nm | Rate / 电子率 (10¹²/s) |
+|---:|---:|:---:|---:|---:|---:|
+| 4 | 4 | no | 0.49619 | 0.79385 | 4.999–5.158 |
+| 4 | 4 | yes | 0.84432 | 0.62046 | 4.200–4.348 |
+| 4 | 6 | no | 0.57489 | 0.66685 | 4.301–4.443 |
+| 4 | 6 | yes | 0.88079 | 0.56416 | 3.892–4.032 |
+| 6 | 6 | yes | 0.90119 | 0.57934 | 3.994–4.138 |
+| 8 | 8 | yes | 0.87508 | 0.59549 | 4.073–4.218 |
+
+T₀ is the unpolarized zero-order transmittance. At 515 nm the first
+correction changes T₀ by +0.34813 versus +0.07869 for sites alone.
+At 585 nm the changes are −0.17339 and −0.12700. The interaction
+(both − first − sites + baseline) is −0.04222 and +0.07070 respectively.
+The remaining Ny=4 to 6 change with six sites and first-order correction
+includes both extra harmonics and different higher derivative symbols.
+For both lines, correcting the first pair alone reduces the distance
+from the held Ny=8 result by more than fourfold. This holdout shares the
+correction. It indicates sensitivity to Ny, not a known exact solution.
+The rate remains unresolved. Tests also transpose the geometry and
+probe axis and compare decay against the independent exterior formula.
+
+T₀ 是非偏振零级透射率。515 nm 时，单独修正第一对级次使 T₀ 增加
+0.34813，单独增加介电节点使其增加 0.07869。585 nm 的对应变化为
+−0.17339 和 −0.12700。交互项（两项同时改变减去两种单项结果再加
+基准）依次为 −0.04222 和 +0.07070。修正第一对级次、固定六个介电
+节点后，Ny 从 4 到 6 的变化仍包含新增谐波及高阶导数符号变化。
+两条线单独修正第一对级次后，与留出的 Ny=8 结果的差距均缩小到原来
+四分之一以下。留出值共用同一修正，只能说明 Ny 敏感性，电子率仍未收敛。
+测试还交换几何与探测轴，并用外介质解析公式核验衰减常数。
+
 ## Attribution on common orders / 同阶对照
 
 ```json
