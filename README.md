@@ -35,7 +35,14 @@ for item in solve([dict(case, polarization=p) for p in ("s","p")]):
 
 [Test published oxide-film constants](docs/oxide_transfer.md) on a hypothetical stack.
 [Export lossy ray power bounds](docs/powercells.md) for standalone reading.
+Run `python examples/transported_pump.py` for two equal-power spectral
+lines and 16 directions. The synthetic pump contributes 2.4755–6.1857%
+of transmitted power if all packets share a transported input Stokes state.
+This is a power fraction entering the substrate. Detector response,
+stray light and intermediate directions remain outside this check.
+
 公开材料数据代入示例区分低透射、反射和吸收，支持离线整机复算。
+双色光锥示例另用合成膜系，分子和分母使用同一偏振态。
 
 For the revised 36-layer design, [export pump leakage and detector limits](docs/envelope.md)
 with explicit angular gaps, coherence assumptions and process ranges.
@@ -110,6 +117,20 @@ includes a standalone Python reader for fixed receiver settings.
 
 有限三维器件可用上面的网格对照检查吸收及相干接收变化。固定工况后，可导出
 偏振响应，用单文件 Python 脚本复算相位已知的读数或缺少相位时的范围。
+
+For forces and moments, choose the appropriate input.
+
+* `python examples/sphere_momentum.py` compares [finite-cell models](docs/shellgrid.md)
+  with a sphere. A coarse model can predict the wrong force direction
+  despite power balance. See [open discrepancy #903](https://github.com/JunLin615/os-photonics/issues/903).
+* `python examples/alignment.py` checks the optical torque of a
+  synthetic lossless anisotropic cell and the effect of changing the lever arm.
+* `python examples/mirror_couple.py` requires the [pinned Physics installation](docs/mirror_couple.md).
+  Two prescribed forces sum to zero but rotate the supported bench.
+  Check each mapped load before summing.
+
+散射整体力矩与预设局部力偶分别验证。不能把整体受力当作表面载荷分布，
+合力为零也不能保证没有漏映射。
 
 ## Select output fields / 只返回指定结果
 
@@ -443,6 +464,15 @@ CC BY 4.0, selected and reformatted). The 30° extract supplies six
 Mueller elements. The code checks physical consistency without filling
 missing entries. 已公开的六元数据缺少交叉块，且无独立误差界。可复算
 不同假设所需的最小读数修正，不能据此判定本征偏振转换。
+
+Run `python examples/partial_analyzer.py` for conditional analyzer and
+total return bounds. At 600 nm the exact row is inconsistent under the
+assumed normalization. With a hypothetical joint L2 radius 0.001, p input
+and a +45° analyzer give 0.40163–0.48060 times the unpolarized return.
+No absolute reflectance or measured instrument accuracy is supplied.
+
+运行 `python examples/filter_stops.py` 可用另一篇[历史仪器读数](docs/paired.md)
+核对迁移误差。另有合成反例区分逐行相容、联合相容与共同零点偏移。
 
 Run `python examples/res2_holdout.py` for the
 [preselected 45° test](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8216437342).
