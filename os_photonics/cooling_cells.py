@@ -3,11 +3,16 @@ from itertools import product
 import numpy as np
 
 
+def _spline(t):
+    """Cubic cardinal weights at indices floor(x) + (-1,0,1,2)."""
+    return np.array([(1-t)**3, 4-6*t*t+3*t**3, 1+3*t+3*t*t-3*t**3, t**3])/6
+
+
 def deposit(*, points_m, power_W, length_m, cells, method):
     """Return uniform source boxes plus centroid diagnostics, no boundary extrapolation."""
     x, w = np.asarray(points_m, float), np.asarray(power_W, float)
     if (type(cells) is not int or cells < 1 or not 0 < length_m < np.inf
-            or method not in ("nearest", "linear") or not w.size or x.shape != (w.size, 3)
+            or method not in ("nearest", "linear", "cubic") or not w.size or x.shape != (w.size, 3)
             or w.ndim != 1 or not np.all((x >= 0) & (x <= length_m))
             or not np.all(w >= 0) or not 0 < w.sum() < np.inf):
         raise ValueError("invalid point powers, cube or deposition rule")
@@ -23,12 +28,17 @@ def deposit(*, points_m, power_W, length_m, cells, method):
             index = tuple(np.minimum(cells-1, np.floor(local+.5)).astype(int))
             loads[index] = loads.get(index, 0.)+power
             continue
-        if np.any(local < 0) or np.any(local > cells-1):
+        margin = 1 if method == "cubic" else 0
+        if np.any(local < margin) or np.any(local > cells-1-margin):
             raise ValueError("source outside the cell-center hull")
         base = np.floor(local).astype(int)
         t = local-base
-        for delta in product((0, 1), repeat=3):
-            weight = np.prod(np.where(delta, t, 1-t))
+        if method == "cubic":
+            table, offsets = _spline(t), (-1,0,1,2)
+        else:
+            table, offsets = np.array([1-t,t]), (0,1)
+        for delta in product(offsets, repeat=3):
+            weight = np.prod([table[k+margin,j] for j,k in enumerate(delta)])
             if weight:
                 index = tuple(base+delta)
                 loads[index] = loads.get(index, 0.)+power*weight

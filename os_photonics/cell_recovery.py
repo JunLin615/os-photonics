@@ -22,7 +22,7 @@ def weights(factors):
 
 def spatial_error(*, fractions, power_W, cells, factors, length_m, conductivity_W_mK,
                   capacity_J_m3K, history, receivers_m, gates, offsets_s, activation_s,
-                  tau_s, order):
+                  tau_s, order, method="linear"):
     """Absolute K bound for finite retained modes only, zero state at activation.
 
     Use exact rational source positions relative to the cube side. Geometry,
@@ -33,17 +33,26 @@ def spatial_error(*, fractions, power_W, cells, factors, length_m, conductivity_
     if (type(cells) is not int or cells <= 0 or len(x) != len(power_W)
             or any(len(row) != 3 for row in x) or any(w < 0 for w in power_W)):
         raise ValueError("invalid source fractions or base grid")
+    if method not in ("linear", "cubic") or (method == "cubic" and len(factors) != 2):
+        raise ValueError("use two factors for cubic or two to three for linear")
+    margin = 1 if method == "cubic" else 0
     for row in x:
         for v in row:
             phases = [cells*r*v-F(1,2) for r in factors]
-            if any(u < 0 or u > cells*r-1 for u, r in zip(phases, factors)):
+            if any(u < margin or u > cells*r-1-margin for u, r in zip(phases, factors)):
                 raise ValueError("source outside center hull")
-            if len({u % 1 for u in phases}) != 1:
+            if method == "linear" and len({u % 1 for u in phases}) != 1:
                 raise ValueError("subcell phases differ")
     degree = len(factors)+1
     # Each axis is at most 1.5 cell widths from the generating point.
     remainder = sum(abs(float(w))*(1.5*np.sqrt(3)/(cells*r))**degree
                     for w,r in zip(coeff, factors))/factorial(degree)
+    if method == "cubic":
+        # The fourth moment along any unit direction is at most
+        # 3*(5/12)^2, since each axis has fourth moment <= 41/80.
+        degree = 4
+        remainder = sum(abs(float(w))*3*(5/12)**2/(cells*r)**4
+                        for w,r in zip(coeff, factors))/factorial(4)
     n = np.arange(order)
     q = np.pi**2*(n[:,None,None]**2+n[None,:,None]**2+(n+.5)**2)
     rate = q*conductivity_W_mK/(capacity_J_m3K*length_m**2)

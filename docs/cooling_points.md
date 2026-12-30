@@ -790,3 +790,27 @@ without rigorous floating-point enclosure.
 三线性分配在亚格相位相同时可抵消二阶与三阶项。外推针对读数，实际
 体元功率不变。表中逐项对照与独立余项界分列，盲用不匹配倍率没有
 此余项保证。各组最高分辨率不同，不能作为等成本比较。
+
+### Phase-independent spreading / 不要求亚格相位相同的分配
+
+Set method to cubic in both deposit and spatial_error. The cubic cardinal
+B-spline assigns nonnegative weights to four centers on each axis and
+requires the point to be at least 1.5 cells from the faces. In cell units
+the centered moments of orders one to four are 0, 1/3, 0 and
+1/3−t²(1−t)² at fractional position t. Adding a uniform displacement
+within each cell raises the variance to 5/12 and the fourth moment to
+at most 41/80. By independence the fourth moment along a unit direction
+is at most 3(5/12)². Odd moments through degree three vanish. Thus
+(4 fine − coarse)/3 cancels all terms through degree three except
+the point value even at unrelated subcell phases, for a doubled grid.
+
+Run `python -I benchmarks/spline_cells.py`. At base N=8,16,32,64
+the original and held point sets each meet 1e−12 K on 0,5,24,24
+of 24 readings. The independent fourth-order bounds give 0,0,11,24.
+At N=64 the linear unaligned control reaches 8/24 on each set.
+This changes the source representation and costs more cells per point.
+It does not justify modifying a prescribed physical volume source.
+
+每轴最多四个相邻中心，格内均匀。两档读数外推不再要求相同的亚格
+相位，负权只用于计算外推。两个点集在 64 与 128 格联合时各 24/24
+达标。边界外推未支持，真实体热源不能用这种方法替换。
