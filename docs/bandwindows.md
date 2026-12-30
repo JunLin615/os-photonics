@@ -153,3 +153,40 @@ meanings. Floating-point and model errors remain separate.
 32 段的连续覆盖上界约 28.573 µW，仍小于 30 µW。放宽到 ±0.10 pm，
 实际构造的极端响应可达约 30.995 µW，不能保证通过。此处只用
 无源性，不要求极端响应可由指定膜系制造。并未推断仪器可达到这种标定精度。
+
+## Scale and offset with calibration lines / 带校准线的波长轴伸缩与偏移
+
+```python
+q = solve({"task":"examples"})["bandwindows"]
+axis = dict(source="synthetic", pivot_nm=500, gain=[.999,1.001],
+            offset_nm=[-.001,.001])
+line = dict(indicated_nm=532, physical_nm=[531.9999,532.0001])
+for anchors in ([],[line]):
+    r = solve(dict(q, affine=dict(axis,anchors=anchors)))["result"]
+    print(r["mean_T"], r["affine"])
+```
+
+The physical wavelength at indication w is p + gain (w−p) + offset,
+with pivot p and offset in nm. All windows share this map. The physical
+target stays fixed. Each optional line supplies an exact indicated position
+and a hard interval on its physical wavelength. Use at most 16 lines and
+20 distinct nominal window and target endpoints. Use this option alone,
+without illumination or offset_radius_nm. The top-level result stays nominal.
+
+Clip the gain-offset rectangle with each line constraint. Split the
+remaining polygon whenever a mapped knot crosses a physical target endpoint.
+For either ordered pair of endpoints s,t, a path via nominal knots i,j
+costs max(0,map(i)−s) + gain dist(i,j) + max(0,t−map(j)).
+Also include the direct passive path. All costs are affine in each cell.
+A proposed lower limit on the shortest path requires **every** cost to
+exceed or equal it. Clip by those half planes and bisect the level 44 times.
+Report outer limits and a feasible map at the inner level for each extremum.
+The bisection gap is at most 2⁻⁴⁴ in transmission in exact arithmetic.
+The original integral guard and floating-point clipping error remain.
+Replay each extremum by mapping all reading endpoints and omitting affine.
+
+合成三窗原上限 3.01%。仅公共偏移 ±0.001 nm 时上限 8.01%。
+以 500 nm 为轴心再允许 ±0.1% 伸缩时，上限约 51.056%。
+加一条 532 nm 校准线，物理波长限定在 ±0.0001 nm 内，上限约
+3.512%。校准线只限制波长映射，不提供透射读数。不能将独立极端
+伸缩与偏移任意拼合。未包含非线性波长误差、谱线形变或测量漂移。

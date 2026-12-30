@@ -2,11 +2,13 @@
 const span=r=>Array.isArray(r)&&r.length===2&&r.every(Number.isFinite)&&r[0]>0&&r[0]<r[1]
 const label=s=>typeof s==="string"&&s.trim()
 module.exports=function bandwindows({source,kind,specimen,instrument,angle_deg,polarization,
-  target_nm:target,readings,offset_radius_nm:radius,illumination}){
+  target_nm:target,readings,offset_radius_nm:radius,illumination,affine}){
   if(![source,specimen,instrument].every(label)||!["measured","synthetic","calculated"].includes(kind)||
     !Number.isFinite(angle_deg)||Math.abs(angle_deg)>=90||!["p","s","unpolarized"].includes(polarization)||
     !span(target)||!Array.isArray(readings)||!readings.length||readings.length>512)
     throw Error("Supply one channel and rectangular wavelength windows")
+  if(affine!==undefined&&(radius!==undefined||illumination!==undefined))
+    throw Error("Affine calibration requires a single target and its own offset range")
   const ids=new Set(),points=new Set(target)
   for(const row of readings){
     const {id,range_nm:r,T,abs_error_T:e}=row
@@ -149,6 +151,8 @@ module.exports=function bandwindows({source,kind,specimen,instrument,angle_deg,p
       Math.max(0,low.bound_W),Math.min(incident_W,high.bound_W)]}
   }
   return {source,knots_nm,guard_nm,low,high,
+    ...(affine===undefined?{}:{affine:require("./windowaxis.cjs")(affine,knots_nm,
+      knots_nm.map((_,i)=>optimize(i,i,true)),target)}),
     ...(illumination?{mixture:mixture()}:{}),
     ...(radius===undefined?{}:{registration:registration(radius)}),
     mean_T:[Math.max(0,low.integral_nm/width),Math.min(1,high.integral_nm/width)]}

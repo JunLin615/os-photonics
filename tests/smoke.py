@@ -753,6 +753,36 @@ assert single["mean_T"] == [0, 1]
 registered = run_case(dict(windows, offset_radius_nm=.001))["result"]["registration"]
 assert abs(registered["mean_T"][1] - .0801) < 1e-10
 
+def affine_controls():
+    axis = dict(source="synthetic",pivot_nm=500,gain=[.999,1.001],offset_nm=[-.001,.001])
+    anchor = dict(indicated_nm=532,physical_nm=[531.9999,532.0001])
+    requests = [dict(windows,affine=s) for s in
+                (dict(axis,gain=[1,1]),axis,dict(axis,anchors=[anchor]))]
+    narrow,free,tied = [r["result"]["affine"] for r in run_case(requests)]
+    assert abs(narrow["mean_T"][1]-registered["mean_T"][1])<1e-10
+    assert .51055<free["mean_T"][1]<.51057
+    assert .03511<tied["mean_T"][1]<.03512
+    for result in (free,tied):
+        w = result["high"]
+        def move(x):
+            return 500+(x-500)*w["gain"]+w["offset_nm"]
+        if result is tied:
+            assert abs(move(532)-532)<.0001000001
+        rows = [dict(row,range_nm=list(map(move,row["range_nm"]))) for row in windows["readings"]]
+        check = run_case(dict(windows,readings=rows))["result"]
+        assert abs(check["mean_T"][1]-result["mean_T"][1])<1e-9
+    # The maxima and minima require offsets strictly inside the calibration box.
+    q = dict(windows,target_nm=[500.5,501.5],readings=[
+        dict(id=str(i),range_nm=[500+i,501+i],T=t,abs_error_T=0)
+        for i,t in enumerate([.75,.25])],
+        affine=dict(axis,gain=[1,1],offset_nm=[-.4,.4]))
+    out = run_case(q)["result"]["affine"]
+    assert abs(out["high"]["offset_nm"]-.25)<1e-9
+    assert abs(out["low"]["offset_nm"]+.25)<1e-9
+    print("Affine spectral calibration",free,tied)
+
+affine_controls()
+
 fringe = by_name["rectscan"]["scan"][1]
 assert .50e-12 < fringe["balanced_W"] < .51e-12
 assert fringe["basis"]["balanced_delta_W"] > fringe["balanced_W"]
