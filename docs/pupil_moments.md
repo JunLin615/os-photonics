@@ -2986,3 +2986,33 @@ reports exclude at least one true moment without flagging a conflict.
 真实变化速率下 48 项均覆盖，8 项达标，均使用最高主剂量及精确平衡
 参考。每次参考另需 10¹⁰ 或 10¹² 净期望计数。误设零漂移时，全采与
 偶数时刻采样分别发现 22/24、10/24 冲突，另 16 项未报警却漏掉真值。
+
+### Fixed reference budget / 固定参考剂量
+
+Before observing counts, gain_guard.select ranks the supplied frames
+by absolute model multiplier, breaking ties by the existing state and
+moment order. It returns count distinct IDs. This heuristic ignores the
+directions of actual gain changes and the zero-order sum constraint.
+
+Run `python benchmarks/guard_design.py` for the
+[registered holdout](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8237528500).
+Keep the alternating gains and the valid 2000 ppm/s bound. Each science
+frame has nominal dose 10¹². Assign 4×10¹⁰ additional expected signal
+counts before gain to four or eight exactly balanced standards. The
+four-frame comparisons share draws on overlapping frames. The designs
+use independent blocked frames, so equal signal budget does not imply
+equal acquisition time. Both schedules use the same 16 seed indices.
+
+| Pilot choice | Original passes | Zero orders first | Largest width (µW) |
+|---|---|---|---|
+| m1, m2, m4, m3 by weight | 16/16 | 14/16 | 31.05 |
+| Even times | 16/16 | 12/16 | 89.14 |
+| All, half dose each | 16/16 | 0/16 | 22.54 |
+
+All 96 sets contain the true moments. The narrowest worst-case interval
+among the sampled designs does not give the most positive decisions.
+These are synthetic diagnostics, without a yield estimate.
+
+每组额外参考净剂量固定，按已知响应系数绝对值预选四帧，平局取原顺序。
+96 项均覆盖真值，按权重、偶数时刻和全部减半剂量分别 30、28、16 项
+同时达标。暗场采集次数不同，信号剂量相同不代表耗时相同。

@@ -57,3 +57,18 @@ def solve(*, measurement, standards, simultaneous_gain, independent_standards):
     main = _span([risk/2])[0]
     result = moments(**dict(measurement, frames=list(by_id.values()), risk=main))
     return dict(result, science_risk=main, risk=measurement["risk"], standards=checked)
+
+
+def select(*, model, frames, count):
+    """Preselect bright frame IDs by absolute calibrated response weight only."""
+    weights = [abs(F(str(x))) for x in model["multipliers_W"]]
+    if (type(count) is not int or not 0 < count <= len(frames)
+            or len(weights) != len(frames) or len(weights) % 2):
+        raise ValueError("invalid count or coefficient length")
+    ids = []
+    for i, row in enumerate(frames):
+        if ((row["state"], row["order"]) != divmod(i, len(frames)//2)
+                or not isinstance(row["id"], str) or not row["id"].strip() or row["id"] in ids):
+            raise ValueError("expected distinct IDs ordered by state and moment")
+        ids.append(row["id"])
+    return [ids[i] for i in sorted(range(len(ids)), key=lambda i: (-weights[i], i))[:count]]
