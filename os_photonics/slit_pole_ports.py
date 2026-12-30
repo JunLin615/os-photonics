@@ -52,7 +52,7 @@ def _energy(port,power,risk,source,moments):
 
 def solve(*,source,readings,forward,backward,pilots,edges,alpha,matched,flat_bins,
           ideal_steps,stationary,independent_poisson,shared_blank=True,field_margin=0.,
-          annuli_deg=None,ramps=None,annular_power=None,legendre=(),**scan):
+          annuli_deg=None,ramps=None,annular_power=None,legendre=(),drive=None,**scan):
     """All counts use ideal balanced quadratures and calibrated dimensionless units."""
     if type(shared_blank) is not bool or _real(field_margin)<0:
         raise ValueError("expected shared_blank boolean and nonnegative field margin")
@@ -69,6 +69,10 @@ def solve(*,source,readings,forward,backward,pilots,edges,alpha,matched,flat_bin
             or "annular_basis" in scan):
         raise ValueError("higher Legendre pilots require ramps and matched power")
     allocations = 4*n+12+cells+4*(len(legendre)+int(ramps is not None)+int(annular_power is not None))
+    if drive is not None:
+        if "counter" in scan or "counter_radius" in scan:
+            raise ValueError("choose a drive monitor or an external counter disk")
+        allocations += 4
     if len(pilots)!=n or not 1e-12*allocations<=_real(alpha)<1:
         raise ValueError("invalid pilot count or family risk")
     risk = alpha/allocations
@@ -79,6 +83,13 @@ def solve(*,source,readings,forward,backward,pilots,edges,alpha,matched,flat_bin
     if result["status"]!="bounded":
         return result
     base = dict(source=source,alpha=alpha,allocations=allocations,calibration=result)
+    if drive is not None:
+        from .slit_counter import calibrate
+        beam = calibrate(**drive,alpha=4*risk,command=[1,0])
+        base["drive"] = beam
+        if beam["status"]!="bounded":
+            return dict(base,status=beam["status"],reason=beam["reason"])
+        scan.update(counter=beam["center"],counter_radius=beam["radius"])
     moments = []
     for key,port in (("forward",forward),("backward",backward)):
         disk = _pole(port,risk,source,shared_blank)

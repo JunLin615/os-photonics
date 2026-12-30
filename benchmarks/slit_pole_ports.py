@@ -11,12 +11,12 @@ def gradient(p):
     return (.35+.12j)*(-1)**p
 
 
-def annulus(radius,g,limits,L,n,ramp=False):
+def annulus(radius,g,limits,L,n,ramp=False,counter=1j):
     u,w = np.polynomial.legendre.leggauss(n)
     a,b = np.cos(np.deg2rad(limits))
     mu = (a+b+(a-b)*u)/2
     t = np.rad2deg(np.arccos(np.r_[mu,-mu]))
-    ref = reference(532,radius,g,order=L,angles_deg=t)
+    ref = reference(532,radius,g,order=L,angles_deg=t,counter=counter)
     y = ref["amplitude"][:,0].reshape(2,n)
     if ramp=="cubic":
         y *= 1+.5j*(5*u**3-3*u)/2
@@ -27,8 +27,8 @@ def annulus(radius,g,limits,L,n,ramp=False):
     return y@(w/2)
 
 
-def cases(annuli,ramp,energy=False):
-    rng = np.random.default_rng(761273 if energy=="cubic" else 761269 if energy else 761265 if ramp else 761261 if annuli else 761255)
+def cases(annuli,ramp,energy=False,counter=1j):
+    rng = np.random.default_rng(761276 if counter!=1j else 761273 if energy=="cubic" else 761269 if energy else 761265 if ramp else 761261 if annuli else 761255)
     settings = [(1,4),(4,10)] if ramp else [(0,1),(1,4),(4,10)] if annuli else [1,-1]
     gain = 1+8e-6*np.exp(1.1j)
     labels = ("S1","S2")
@@ -45,13 +45,14 @@ def cases(annuli,ramp,energy=False):
     for radius in (142.074,142.096):
         for g in (-.001,0,.001):
             task = dict(request(532,radius,g),max_order=8,force_tail=True)
+            task["counter"] = dict(amplitude=[float(counter.real),float(counter.imag)])
             bound = solve(task)["result"]["standing"]["truncation"]
             if bound["status"]!="bounded":
                 print("unresolved tail",radius,g)
                 continue
-            force,y = synthetic(radius,g,angles,16,24)
-            f0,y0 = synthetic(radius,g,angles,14,16)
-            x,x0 = [reference(532,radius,g,order=L,angles_deg=(0,180))["amplitude"][:,0]
+            force,y = synthetic(radius,g,angles,16,24,counter=counter)
+            f0,y0 = synthetic(radius,g,angles,14,16,counter=counter)
+            x,x0 = [reference(532,radius,g,order=L,angles_deg=(0,180),counter=counter)["amplitude"][:,0]
                     for L in (16,14)]
             good = (abs(force-f0)<=1e-28 and abs((y-y0)*factor).max()<=1e-9
                     and abs(x-x0).max()<=1e-9)
@@ -64,8 +65,8 @@ def cases(annuli,ramp,energy=False):
                     signal = x
                     ready = good
                     if annuli:
-                        signal = annulus(radius,g,setting,16,24,shape)
-                        ready = good and abs(signal-annulus(radius,g,setting,14,16,shape)).max()<=1e-9
+                        signal = annulus(radius,g,setting,16,24,shape,counter)
+                        ready = good and abs(signal-annulus(radius,g,setting,14,16,shape,counter)).max()<=1e-9
                     pilots = [dict(angle_deg=t,**{
                         label:[frame(v,8e14/(8*n)) for v in weights[i,c]]
                         for c,label in enumerate(labels)}) for i,t in enumerate(angles)]

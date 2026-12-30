@@ -32,8 +32,8 @@ def _disk(d):
 
 def infer(*,source,wavelength_nm,irradiance_W_m2,counter,half_deg,readings,order,
           response,amplitude_tail,margin_N,forward,backward,gain_radius=0.,
-          residual_margin=0.,refinement="local"):
-    """Point S1 poles in absolute units. Exact drive, fixed centers, sphere symmetry."""
+          residual_margin=0.,refinement="local",counter_radius=0.):
+    """Point S1 poles in absolute units. Same measured drive, fixed centers, sphere symmetry."""
     if refinement not in ("uniform","modal","local"):
         raise ValueError("expected uniform, modal or local response propagation")
     nodes(order)
@@ -41,7 +41,7 @@ def infer(*,source,wavelength_nm,irradiance_W_m2,counter,half_deg,readings,order
     angles = [r["angle_deg"] for r in readings]
     if (not isinstance(source,str) or not source.strip() or _real(wavelength_nm)<=0
             or _real(irradiance_W_m2)<=0 or _real(amplitude_tail)<0 or _real(margin_N)<0
-            or _real(residual_margin)<0 or not 0<=_real(gain_radius)<1
+            or _real(residual_margin)<0 or _real(counter_radius)<0 or not 0<=_real(gain_radius)<1
             or not 0<=_real(half_deg)<=min(_real(angles[0]),180-_real(angles[-1]))
             or any(_real(x)>=_real(y) for x,y in zip(angles,angles[1:]))
             or any(set(row)!={"angle_deg","S1","S2"} for row in readings)):
@@ -57,6 +57,10 @@ def infer(*,source,wavelength_nm,irradiance_W_m2,counter,half_deg,readings,order
     scale = pi*(wavelength_nm/(2*pi))**2*irradiance_W_m2*1e-18/299792458
     ext = 4*(a-z.conjugate()*b).real
     cost = dict(observation=0.,gain=0.,tail=0.,quadratic=0.,inverse=0.,poles=4*(da+abs(z)*db))
+    # The measured fields already contain the actual reverse beam.
+    # Only extinction explicitly uses its incident complex ratio.
+    if counter_radius:
+        cost["beam"] = 4*counter_radius*(abs(b)+db)
     recoil = 0.
     report = {}
     modes = range(order+1)
