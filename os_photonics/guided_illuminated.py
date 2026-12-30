@@ -5,7 +5,7 @@ from .guided_ramp_arb import _edges, _envelope, _kernel
 
 
 @lru_cache(maxsize=8)
-def _gains(segments, bits):
+def _gains(segments, bits, ceiling_K=20):
     """Steady front gains for nonnegative absorption and source differences."""
     from flint import acb, arb
     from .guided_optical_phase import thickness_factor
@@ -13,10 +13,14 @@ def _gains(segments, bits):
     depth = thickness_factor(5000)
     b = 2*arb.pi()*101/532*depth
     n, slope = acb("2.07", ".12"), acb("-.003", ".004")
-    dn = 10*abs(slope)+arb(2).sqrt()/10000
+    if ceiling_K != 20:
+        n = acb("2.1", ".08")+slope*ceiling_K/2
+    dn = arb(ceiling_K)/2*abs(slope)+arb(2).sqrt()/10000
     change = dn*(2*abs(n)+dn)
     prime = 2*(abs(n)+dn)*abs(slope)
     loss = 2*arb("2.1001")*arb(".1601")
+    if ceiling_K != 20:
+        loss = 2*arb("2.1001")*(arb(".0801")+arb(".004")*ceiling_K)
     loss_prime = abs((2*n*slope).imag)+2*dn*abs(slope)
     rear = arb("1.52")
     wave = b*n
