@@ -443,3 +443,41 @@ so the computed eigenvectors cannot select a unique drive.
 耗散积分得到，未收集功率矩阵由扣除两端口投影后的角谱积分得到。即使
 两端口收集最少时的吸热与最大吸热相差不到 1%，它也可能接近最小吸热。
 中心对准的三次角扰动例中本征值近似简并，无法据本征向量唯一选取驱动。
+
+## Inferring heat with partial coherence / 部分相干下的吸热反演
+
+Use os_photonics.port_state.bounds with observations, objective and
+optional bisection steps. For a unit input (a,b) let the three coordinates
+be |a|²−|b|², 2 Re(conj(a)b) and 2 Im(conj(a)b). Take ensemble averages
+for mixed inputs. The physically possible vectors fill the unit ball.
+Each observation is a dictionary with a four-entry coefficients array
+(constant followed by three slopes), an absolute error allowance and an
+interval. Supply the same fields except interval for the objective.
+coefficients(matrix) converts a Hermitian 2×2 matrix to this convention.
+An output analyzer with complex amplitude row r gives the matrix r†r.
+
+Use a common input normalization for every row. The example uses fractions
+of incident watts. Include calibration and matrix approximation errors in
+the allowances. They independently expand each row. Shared drift across
+observations can make this conservative. Incompatible measurements return
+incompatible. For a bounded result, interval encloses the objective range
+and each endpoint includes its remaining bisection gap and an approximate
+state before the independent objective allowance. Feasibility inside the
+unit ball uses rational projections onto linear constraints, with outward
+conversion of endpoints. This covers the supplied coefficients and limits
+only. No numerical field error is certified by these projections.
+
+Run `python -I tests/port_state.py` and
+`OPENBLAS_NUM_THREADS=1 python benchmarks/port_state.py`.
+[Four fixed synthetic states and samples](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225345580)
+used 1 mW input, noiseless central values, ±1e−6 of input per observation
+and 1e−9 operator allowances. The two output powers alone achieved a
+1 nW width in 1/4. Adding normalized sums of the output amplitudes with
+relative factors 1 and i passed 4/4. Every interval covered the separately
+integrated eigenstate mixture. This assumes repeatable calibrated exposures.
+
+两输入复振幅的归一化强度差和互相干实虚部组成单位球内的三维向量。
+用同一状态解释各测量区间，按给定误差独立扩张，计算目标二次型范围。
+示例的功率以入射功率为单位。仅两个输出功率时区间宽度目标通过 1/4，
+增加两组相干合束读数后通过 4/4。全部覆盖独立本征态混合的吸热结果。
+这是采用假设误差限的合成对照，未验证仪器标定精度。
