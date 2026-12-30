@@ -223,3 +223,28 @@ of offset proportional to each channel's original first signal.
 比例改变的常偏。正比例缩放后用双线性乘积外包，再用有理数核验
 对偶权重。十六项含重复时间表，增益界单独排零八项，加入角矩
 条件后十六项均排零，最小缩放余量超过 4.09e−22 N。
+
+### Returning to the timed readings / 返回逐时刻读数
+
+Run `python benchmarks/jones_gate_cone.py <shutter.jsonl`.
+Allow the actual hard error budgets and independent additive drift
+functions across observables. The positive first net power difference
+and passivity imply D = g₀ − r h₀ > 0, where h is the locally
+interpolated reference gain. Multiply the unknown response by D.
+For probe i its scaled value is (D/gᵢ) times its corrected difference
+plus (r hᵢ/gᵢ) times the first corrected difference. The two ratios
+are shared across quantities. Use upper bounds on both ratios to
+propagate reading errors. Drop the dependence between interpolated
+gains as a relaxation.
+
+With the original ±7% gain uncertainty and 0.875 reference power,
+neither the gain relaxation nor adding the twelve spin conditions
+excludes zero on any of sixteen held force queries. No incompatible
+pair of signs occurs. This removes the preceding fixed-residual
+assumption. It does not construct an opposite-sign solution.
+
+用首净功率差正下界和被动性确定首分母 D 为正。每个探针减去
+局部插值参考，保留两项比例在四量之间的共享关系，允许原读数
+误差与各量独立背景变化。仅增益和另加十二态角矩条件的松弛
+均 0/16 排零。此前的定号依赖固定残差等假设，未决也未构成
+可行的反号解。

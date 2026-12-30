@@ -46,7 +46,7 @@ def model(row):
     return constraints, read
 
 
-def lower(rows, target):
+def lower(rows, target, bounds=BOUNDS):
     # Rows have c + A*x >= 0. Any nonnegative multiplier gives a
     # lower bound by minimizing target minus weighted rows on the box.
     mat = np.array(rows, float)
@@ -56,7 +56,7 @@ def lower(rows, target):
     cost = np.array(target, float)
     norm = max(abs(cost))
     fit = linprog(cost[1:]/norm, A_ub=-mat[:, 1:], b_ub=mat[:, 0],
-                  bounds=np.array(BOUNDS, float), options={"dual_feasibility_tolerance": 1e-9})
+                  bounds=np.array(bounds, float), options={"dual_feasibility_tolerance": 1e-9})
     if not fit.success or not np.isfinite(fit.ineqlin.marginals).all():
         return dict(status="unresolved", reason="numerical_proposal")
     residual = target.copy()
@@ -66,7 +66,7 @@ def lower(rows, target):
             t = -F(w)*F(norm)/F(scale[i])
             residual -= t*rows[i]
             weights[i] = str(t)
-    bound = residual[0]+sum(min(c*a, c*b) for c, (a, b) in zip(residual[1:], BOUNDS))
+    bound = residual[0]+sum(min(c*a, c*b) for c, (a, b) in zip(residual[1:], bounds))
     return dict(status="excluded" if bound > 0 else "unresolved",
                 margin_N=str(bound), weights=weights)
 
