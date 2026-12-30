@@ -637,3 +637,66 @@ with distinct timestamps may be genuine. Synthetic rounded means at
 可能含私有数据。摘要不能证明许可或独立性。结构错误抛异常，记录
 缺陷阻止拟合。合成 2% 带外功率得到 [1.9714%,2.0288%]，两项留出
 均覆盖。监测留出 T 增加十万后被拒，预测不变。
+
+### Choosing a distinguishing exposure / 选择区分观测
+
+For two specified families, call
+`os_photonics.pupil_design.design` with a fixed list of settings,
+candidate instrument axes [Q,U] and a conditional misclassification risk.
+Use `classify` on **one new pair** at the selected command. Both also
+accept JSON on stdin via `python -m os_photonics.pupil_design`.
+
+```python
+from os_photonics.pupil_design import design, classify
+
+base = dict(core_count=10000, visibility=[.97,.99], roll_deg=[[-2,2]],
+            extra_T=[90,110], extra_C=[130,160])
+study = dict(settings=[dict(id="wings", hypotheses=[
+    dict(base,q_u=[.5,.1]), dict(base,q_u=[-.4,.1])])],
+    axes=[[1,0],[0,1]], risk=.01)
+best = design(**study)["selected"]
+if best:
+    result = classify(**study,setting_id=best["id"],axis=best["axis"],T=7500,C=2740)
+    print(result["status"],result.get("index"))
+```
+
+Use equal conditional core efficiencies and equal port gains. For each
+setting and family give the expected total detected core count and its
+normalized photon-weighted laboratory q_u after the common spectral
+filter. Specify hard absolute roll arcs in degrees and visibility
+bounds. extra_T and extra_C are hard bounds on **mean** background and
+outside counts combined, valid at all candidate axes. Uncertain
+brightness relative to those backgrounds needs separate treatment.
+
+Project each candidate over both roll and visibility ranges. For
+core total S and core share f the probability for raw T is
+(Sf + extra_T)/(S + extra_T + extra_C). Rank by the distance between
+closed probability intervals, taking the first maximum. Overlapping
+intervals give zero. For positive gap g use the midpoint between the
+closest endpoints. Conditional on total N, independent Poisson counts
+give a binomial draw. On either side the one-sided Hoeffding bound is
+exp(−Ng²/2). Below the required total abstain. This is a conditional
+two-family discrimination guarantee under the numerical bounds.
+It excludes calibration risk, repeated selection on fresh data and
+models outside both families. It does not resolve every film decision.
+
+候选设置需满足带内两路条件效率相同、增益相等。分别给出两个假设的
+预计带内总计数、按滤光后光子加权的实验室 q_u、绝对方位角弧和
+可见度界。extra_T 和 extra_C 是覆盖所有候选轴的背景及带外计数
+均值之和的硬界。按原始 T 概率区间的最小间距排序，选择最大者。
+仅用选定后的新计数。给定总数，独立泊松通道服从条件二项模型，
+以最近端点中点判别，两侧各按单侧 Hoeffding 界控制风险。间距为零
+或总数不足则未决。仅限两个已给假设，不能覆盖标定错误和其他模型。
+
+Run `python benchmarks/pupil_design.py` for the [fixed synthetic
+comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224641469).
+Among 12 commands the zero-based filter 5 with +U yields gap .20461
+and minimum total 220 at .01 conditional risk. A 1001-point roll
+sweep with independent Malus integration agrees within 1e−10. Both
+fresh draws classify correctly. Adding the new actual observation
+as fit after the earlier study excludes the ideal model but leaves
+the calibrated film interval [−12.498,+.780] mW unresolved.
+
+上述合成试验在 12 个候选中选中滤光设置 5（从零编号）及 +U 轴。
+概率间距 .20461，风险 .01 时至少需 220 个计数。新抽样两次均判对。
+事后加入实际假设的新增拟合帧可排除理想模型，标定后膜系余量仍跨零。
