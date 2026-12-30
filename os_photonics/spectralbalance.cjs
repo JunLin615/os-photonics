@@ -28,6 +28,29 @@ module.exports=function balance({source,kind,specimen,instrument,angle_deg,polar
   const weights=forms.map(({form})=>form.coefficients(axis))
   for(const w of weights)if(!(Math.abs(w.reduce((s,[a,b])=>s+(a+b)/2,0)-1)<1e-10))
     throw Error("Unresolved profile normalization")
+  // Search for exact linear response identities modulo the common
+  // channel (the fractions sum to one). Use QR only to suggest weights.
+  // Always validate the actual residual envelope on every segment.
+  const vectors=forms.map(({selected},i)=>{
+    const mean=selected.filter(Boolean).length/channels.length
+    return selected.flatMap(active=>weights[i].flat().map(x=>(Number(active)-mean)*x))
+  })
+  const dot=(x,y)=>x.reduce((s,a,i)=>s+a*y[i],0)
+  const basis=[],seed=readings.map(()=>0)
+  for(let i=0;i<readings.length;i++){
+    const v=vectors[i+1].slice(),c=seed.map((_,j)=>Number(i===j))
+    for(let pass=0;pass<2;pass++)for(const [u,b] of basis){
+      const p=dot(v,u)
+      v.forEach((x,j)=>v[j]=x-p*u[j])
+      c.forEach((x,j)=>c[j]=x-p*b[j])
+    }
+    const norm=Math.sqrt(dot(v,v))
+    if(norm<1e-11)continue
+    const q=v.map(x=>x/norm),b=c.map(x=>x/norm)
+    basis.push([q,b])
+    const coeff=dot(vectors[0],q)
+    seed.forEach((x,j)=>seed[j]=x+coeff*b[j])
+  }
   function certify(sign){
     function evaluate(v){
       const coeff=[sign,...v.map(x=>-x)]
@@ -80,6 +103,15 @@ module.exports=function balance({source,kind,specimen,instrument,angle_deg,polar
         if(cost<value){value=cost;c=next}
       }
       if(previous-value<1e-11)break
+    }
+    const candidates=[seed.map(x=>x*sign)]
+    for(let i=0;i<c.length;i++){
+      const v=vectors[i+1],norm=dot(v,v)
+      if(norm>1e-20)candidates.push(c.map((_,j)=>j===i?sign*dot(vectors[0],v)/norm:0))
+    }
+    for(const v of candidates)if(v.every(x=>Math.abs(x)<1e5)){
+      const cost=evaluate(v)
+      if(cost<value){c=v;value=cost}
     }
     return {upper:value,coefficients:c}
   }
