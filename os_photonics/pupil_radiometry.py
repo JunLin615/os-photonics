@@ -8,14 +8,32 @@ from .pupil_color import _propagate
 from .pupil_counts import prepare
 from .pupil_guard import _band_columns
 from .pupil_profile import Profile
+from .pupil_meter_lines import _spectrum
 from .pupil_quadratic import QuadraticProfile
 from .pupil_standard import _solve
 from .sector_pupil import _number
 
 
+def _partition(nodes,power,n):
+    pieces = []
+    for i,(a,b) in enumerate(zip(nodes,nodes[1:])):
+        left,right = power[i:i+2]
+        for k in range(n):
+            # Trapezoid area on an affine segment, in incident watts
+            # up to a common positive normalization.
+            height = left+(right-left)*(2*k+1)/(2*n)
+            if height:
+                pieces.append((a+(b-a)*k/n,a+(b-a)*(k+1)/n,height*(b-a)/n))
+    area = sum(w for _,_,w in pieces)
+    return [(a,b,w/area) for a,b,w in pieces]
+
+
 def solve(*,meter,calibration,design,assessment,observation,pilot_risk,common_geometry,
-          panels=1,segments=1,subtiles=(1,1),scale_range=(1,1),core_angle_panels=None,core_order=1):
+          panels=1,segments=1,subtiles=(1,1),scale_range=(1,1),core_angle_panels=None,core_order=1,
+          outside_segments=None):
     """Bound signed transmitted power after a common pilot-constrained stop."""
+    if outside_segments is not None and (type(outside_segments) is not int or outside_segments<1):
+        raise ValueError("positive integer outside subdivisions required")
     if type(core_order) is not int or core_order not in (1,2):
         raise ValueError("choose first or second order core transfer")
     if core_angle_panels is not None:
@@ -37,13 +55,19 @@ def solve(*,meter,calibration,design,assessment,observation,pilot_risk,common_ge
     # whole feasible set before any linear objective is applied.
     source["response_W"] = [0]*(2*len(knots))
     bands = ["core"]
-    windows = {}
+    windows,partitions = {},{}
     if outside:
         bands = outside["guard"]["bands"]
         for key,row in outside["lines"].items():
-            if set(row)!={"wavelength_nm"}:
-                raise ValueError("give only the outside line wavelength for each band")
-            windows[key] = [row["wavelength_nm"]]*2
+            if set(row) not in ({"wavelength_nm"},{"wavelength_nm","density_nm"}):
+                raise ValueError("give only outside wavelength and optional power density")
+            nodes,power = _spectrum(row)
+            if power is None:
+                windows[key] = [row["wavelength_nm"]]*2
+            else:
+                windows[key] = [row["wavelength_nm"][i] for i in (0,-1)]
+                if outside_segments is not None:
+                    partitions[key] = _partition(nodes,power,outside_segments)
             row["response_W"] = 0
     vertices = set()
     audit = _solve(calibration=calibration,meter=source,panels=panels,collect=vertices)
@@ -63,7 +87,8 @@ def solve(*,meter,calibration,design,assessment,observation,pilot_risk,common_ge
     if pilot["status"]!="prepared":
         return dict(report,status=pilot["status"])
     core = tuple(_number(center[0])+_number(x) for x in (knots[0],knots[-1]))
-    columns = _band_columns(audit,windows,1,core)
+    columns = _band_columns(audit,windows,1,core,partitions)
+    report["outside_segments"] = outside_segments
     args = dict(source=meter["source"],kind=meter["kind"],center_nm=center,
                 knots=[[x,0,1] for x in knots],segments=segments)
     profile = QuadraticProfile(**args) if core_order==2 else Profile(**args,missing_fraction=0)

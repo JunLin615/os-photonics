@@ -98,7 +98,7 @@ def compare(*, source, kind, bands, frames, alpha, simultaneous, independent_poi
                 holdout=predictions)
 
 
-def _band_columns(result, bands_nm, panels, core):
+def _band_columns(result, bands_nm, panels, core, partitions=None):
     if type(panels) is not int or panels<1 or set(bands_nm)!=set(result["bands"][1:]):
         raise ValueError("supply one wavelength interval per outside band and positive panel count")
     windows = [_interval(bands_nm[key]) for key in result["bands"][1:]]
@@ -108,18 +108,27 @@ def _band_columns(result, bands_nm, panels, core):
 
     def prepare(optics, angles, scale):
         limit = _number(optics._metadata["limit"])
-        def band(low,high):
+        def band(low,high,pieces):
             edges = [low+(high-low)*i/panels for i in range(panels+1)]
             table = {}
             for angle in dict.fromkeys(angles):
-                values = [paired(stack=optics._stack,polarization=pol,angle_deg=angle,
-                                 center_nm=_span([a,b]),excursion_nm=0,scale_range=scale,
-                                 panels=optics._metadata["angle_panels"])
-                          for pol in ("s","p") for a,b in zip(edges,edges[1:])]
-                table[angle] = (_number(min(a for a,b in values)),_number(max(b for a,b in values)))
+                def bounds(intervals):
+                    values = [paired(stack=optics._stack,polarization=pol,angle_deg=angle,
+                                     center_nm=_span([a,b]),excursion_nm=0,scale_range=scale,
+                                     panels=optics._metadata["angle_panels"])
+                              for pol in ("s","p") for a,b in intervals]
+                    return _number(min(a for a,b in values)),_number(max(b for a,b in values))
+                if pieces is None:
+                    table[angle] = bounds(list(zip(edges,edges[1:])))
+                else:
+                    # Any polarization may occur at each wavelength.
+                    # Average the two envelopes using known power masses.
+                    terms = [(w,bounds([(a,b)])) for a,b,w in pieces]
+                    table[angle] = tuple(sum(w*pair[i] for w,pair in terms) for i in (0,1))
             return [[row[0]*(table[angle][i]-limit) for row,angle in zip(optics._film,angles)]
                     for i in (0,1)]
-        return [band(a,b) for a,b in windows]
+        return [band(a,b,(partitions or {}).get(key))
+                for (a,b),key in zip(windows,result["bands"][1:])]
     return prepare
 
 
