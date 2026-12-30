@@ -402,3 +402,44 @@ that cancellation. Finite apertures and modal overlaps assume no loading.
 整数绕数不能补齐径向模式。九组合成对照均达标，其中中心对准的三次
 角扰动球壳在一次绕数径向照明下，后半球约 19.89 微瓦，但由于三重
 对称性，时间反演匹配端口近零。偏心照明会破坏这种相消。
+
+## Counterpropagating ports / 双向相干端口
+
+Use the beam and particle dictionaries above. The second input reverses
+every propagation direction and conjugates the vector field. The two
+outputs are the time reverses of the two inputs in that order.
+
+```python
+from os_photonics.shell_pair import response, pair_waves
+pair = response(beam=beam, particle=particle, polar=18, azimuth=43)
+c = np.array([1, .7*np.exp(.63j)])/np.sqrt(1.49)
+print(pair["S"]@c, pair["balance"], pair["reciprocity"])
+print(beam["power_W"]*np.vdot(c, pair["absorption"]@c).real)
+direct = solve(**particle, **pair_waves(beam, c))
+print(direct["heat_W"])
+```
+
+For a unit input c, S maps complex amplitudes. In vacuum it swaps the
+ports. The absorption matrix H integrates interior cross products weighted
+by material loss. The uncollected matrix U integrates the residual angular
+field after removing the two output projections. It includes both light
+outside the cones and orthogonal modes inside them. The spectral norm of
+I−S†S−H−U is balance. Reciprocity compares the two complex transmissions.
+These integrals assume the material callback is deterministic. Vary grid
+settings and inspect the smallest eigenvalues and gaps before inferring
+an optimal coherent superposition.
+
+Run `python -I tests/shell_pair.py` and
+`OPENBLAS_NUM_THREADS=1 python benchmarks/shell_pair.py`.
+[Four synthetic cases](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8225292054)
+passed refinement, reciprocity, balance and a separate coherent solve.
+For the displaced j=1 example, minimum collected fraction is 0.828534
+while the corresponding heat fraction is 0.014316, near the *minimum*
+heat. The heat deficit relative to the optimum is 0.528%, inside the
+fixed 1% tolerance. At centred j=3 the eigenvalue gaps were below 1e−15,
+so the computed eigenvectors cannot select a unique drive.
+
+第二个输入为第一个的时间反演。S 为两端口复振幅矩阵，吸收矩阵由体内
+耗散积分得到，未收集功率矩阵由扣除两端口投影后的角谱积分得到。即使
+两端口收集最少时的吸热与最大吸热相差不到 1%，它也可能接近最小吸热。
+中心对准的三次角扰动例中本征值近似简并，无法据本征向量唯一选取驱动。
