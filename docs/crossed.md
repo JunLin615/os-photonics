@@ -637,6 +637,76 @@ the exterior index.
 功率占比。可选测试对比 H=1、2 的复振幅及总功率，另核验均匀膜。
 `port_residual` 为端口方程最大残差除以外部折射率。
 
+## Transverse edge elements / 横向边元
+
+Run `node tests/crossed.cjs --edge-receiver` separately. In the preceding
+Python example replace `mirror_harmonics=5` with
+`mirror_elements=dict(size=12, consistent=0.5)`. Read
+`solve(q)["result"]["mirror"]["channels"]` for the p and s values of
+`T0`. Keep the same axial NA, flux convention, illumination and QE.
+
+单独运行上述可选检验。沿用上节 Python 例子的轴向 NA、功率定义、光源和
+量子效率，把 `mirror_harmonics=5` 换成
+`mirror_elements=dict(size=12, consistent=0.5)`，取
+`solve(q)["result"]["mirror"]["channels"]` 中 p、s 各自的 `T0`。
+
+| N | β | 515 nm p | 515 nm s | 515 nm mean / 均值 | 585 nm mean / 均值 | Rate / 电子率 (10¹²/s) |
+|---|---|---|---|---|---|---|
+| 8 | 1 | .37987 | .80567 | .59277 | .63829 | 4.144–4.282 |
+| 8 | .5 | .83148 | .82967 | .83057 | .59606 | 4.047–4.191 |
+| 12 | 1 | .55300 | .81795 | .68547 | .63194 | 4.166–4.308 |
+| 12 | .5 | .76298 | .83489 | .79894 | .61168 | 4.119–4.263 |
+
+At 515 nm the p component accounts for 92.5% of the N=12 difference.
+Varying β changes the upper QE rate by 0.091×10¹²/s at N=8 and
+0.044×10¹²/s at N=12. The H=5 Fourier result at 515 nm lies between
+the two N=12 means but its upper QE rate exceeds both. All these trials
+remain below 4.4×10¹²/s. This is a sensitivity study, with neither a
+guaranteed bracket nor a continuum acceptance certificate.
+
+515 nm 下 p 分量占 N=12 两种积分差值的 92.5%。改变 β 后，电子率上端
+的变化从 N=8 的 0.091×10¹²/s 降至 N=12 的 0.044×10¹²/s。H=5 傅里叶法
+的 515 nm 均值落在 N=12 两值之间，但电子率上端高于两者。各组结果均
+低于 4.4×10¹²/s。此敏感性对照不能提供严格上下界或保证连续问题的判定。
+
+Use the same mirror and thin-slab restrictions. Even `size` N from 4
+to 12 divides each period into N equal intervals with all pixel boundaries
+on element faces. Reject open Nyquist modes or a changed set of open orders.
+The midpoint port solve is shared, but the transverse discretization uses
+periodic lowest-order rectangular edge elements. Ex is constant in x and
+linear in y, Ey interchanges axes, Ez is bilinear. Fourier coordinates
+diagonalize the empty-cell mass. For θ = πm/N, linear interpolation
+on a cell with local coordinate u ∈ [−1,1] gives cos θ + i u sin θ
+apart from the cell phase. The `consistent` fraction β ∈ [0,1] sets
+the mean u² to 1−2β/3 independently per axis. β=1 (default) integrates
+the mass exactly, β=0 recovers the lumped staggered stencil. Use
+M=1−2β sin²θ/3 to normalize the hat functions and the derivative
+2 sin θ/(Δx √M) in both the slab and exterior. β=0.5 cancels the
+leading smooth-wave dispersion term. It does not remove interface error.
+
+仍限上节所述的镜面对称薄层。偶数 `size` 为 4 至 12，每个方向等分 N 份，
+像素边界必须与单元边界对齐。拒绝开放的奈奎斯特级及传播级集合变化。
+共用中面端口匹配，横向改用周期矩形最低阶边元。Ex 沿 x 为常数、沿 y
+线性，Ey 交换方向，Ez 双线性。傅里叶坐标使空单元质量矩阵对角化。
+去掉单元相位后，线性插值为 cos θ + i u sin θ，其中 θ = πm/N，
+u ∈ [−1,1]。各轴独立以 `consistent` 比例 β 调节 u² 的平均值为
+1−2β/3。β 默认 1 精确积分，0 退化为集总交错差分。M=1−2β sin²θ/3
+用于帽函数归一，内外导数符号一致取 2 sin θ/(Δx √M)。β=0.5 消去光滑波的
+最低阶色散项，界面误差仍在。
+
+The test recovers the staggered complex zero-order transmission at β=0.
+For a weak 50% stripe (δε=10⁻⁴, s incidence), projection of the uniform
+source onto the first hat harmonic gives C=cot(π/N)/(N √M). The scalar
+outgoing Green function then predicts the combined transmitted ±1 power
+(L δε C sinc[L(1−q)/2])²/(2q), with L=k₀d, q the discrete axial wave
+number divided by k₀, and sinc x=sin(x)/x. Relative differences stay
+below 10⁻⁴ at N=6, 585 nm for all three quadratures.
+
+检验在 β=0 复现交错差分的零级复透射。半占空比弱条纹（δε=10⁻⁴、s 入射）
+下，均匀源到一阶帽函数的投影系数 C=cot(π/N)/(N √M)。标量出射格林函数
+给出的透射 ±1 级合计功率如上式，L=k₀d，q 为离散轴向波数除以 k₀。
+N=6、585 nm 时三种积分与这一阶预测的相对差均小于 10⁻⁴。
+
 ## Attribution on common orders / 同阶对照
 
 ```json
