@@ -48,7 +48,23 @@ module.exports=function volume({shape,length_y_m:length,center_m:center,loss_ato
         }
       }
     }
-    return {add,finish}
+    // One uniform transverse irradiance. Each fraction is integrated
+    // over its optical panel, with its first moment about panel center.
+    function uniform(fractions,centered_nm) {
+      const n=fractions.length
+      for(let j=0;j<n;j++) {
+        const a=Z*(top+d*j/n)/depth,b=Z*(top+d*(j+1)/n)/depth
+        const watts=incident_W*fractions[j]
+        check(b>a&&watts>=0,'Unresolved uniform panel')
+        moment+=1e-9*(watts*(top-depth/2+d*(j+.5)/n)+incident_W*centered_nm[j])
+        overlaps(a,b,(k,f)=>{
+          const z=Math.max(0,Math.min(Z-1,k))
+          for(let i=0;i<X;i++)power_W[z*X+i]+=watts*f/X
+          mapped+=watts*f*((z+.5)*H/Z-H/2)
+        })
+      }
+    }
+    return {add,finish,uniform}
   }
   function finish(layers) {
     const total_W=power_W.reduce((a,b)=>a+b,0)

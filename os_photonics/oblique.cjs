@@ -139,7 +139,7 @@ const blocks=(A,B,C,D)=>[...A,...C].map((row,i)=>row.concat([...B,...D][i]))
 function shortLoss(step,X,{modes,ez,length,w}) {
   const projection=modes.map(({weight,u})=>u.map(([a,b])=>scale([a,-b],Math.sqrt(weight))))
   const E=mul(projection,[[O,Z,Z,Z],[Z,O,Z,Z],ez])
-  let H=matrix(4,4,()=>Z)
+  let H=matrix(4,4,()=>Z),J=H
   for(const [x,b] of [[.1834346424956498,.362683783378362],
                       [.525532409916329,.3137066458778873],
                       [.7966664774136267,.2223810344533745],
@@ -147,10 +147,12 @@ function shortLoss(step,X,{modes,ez,length,w}) {
     for(const sign of [-1,1]) {
       const U=shortExp(map(step,z=>scale(z,(1+sign*x)/2)))
       const V=mul(E,mul(U,X))
-      H=sum(H,map(mul(adjoint(V),V),z=>scale(z,Math.PI*b*length/w)))
+      const A=map(mul(adjoint(V),V),z=>scale(z,Math.PI*b*length/w))
+      H=sum(H,A)
+      J=sum(J,map(A,z=>scale(z,sign*x/2)))
     }
   }
-  return H
+  return [H,J]
 }
 
 function scattering(G,Y,diag,loss) {
@@ -171,7 +173,7 @@ function scattering(G,Y,diag,loss) {
   let tb=inverse2(D);
   diag.max_feedback_condition=Math.max(diag.max_feedback_condition,condition(D,tb));
   let r=map(mul(tb,C),z=>scale(z,-1)), rb=mul(B,tb), t=sum(A,mul(B,r));
-  let form=loss&&shortLoss(step,mul(W,blocks(I,zero2,r,tb)),
+  let [form,moment]=!loss?[]:shortLoss(step,mul(W,blocks(I,zero2,r,tb)),
                            {...loss,length:loss.length*2**(-count)})
   for (let j=0;j<count;j++) {
     // Join identical two-ports. P and Q map left and right illumination
@@ -181,7 +183,11 @@ function scattering(G,Y,diag,loss) {
     if(form) {
       const left=blocks(I,zero2,mul(r,P),sum(tb,mul(r,Q)))
       const right=blocks(P,Q,zero2,I)
-      form=sum(pull(form,left),pull(form,right))
+      const L=pull(form,left),R=pull(form,right)
+      // Moment measured about center in units of the new segment length.
+      moment=sum(map(sum(pull(moment,left),pull(moment,right)),z=>scale(z,.5)),
+                 map(minus(R,L),z=>scale(z,.25)))
+      form=sum(L,R)
     }
     const nextR=sum(r,mul(tb,mul(r,P)));
     const nextTb=mul(tb,sum(tb,mul(r,Q)));
@@ -190,7 +196,7 @@ function scattering(G,Y,diag,loss) {
     r=nextR;
     tb=nextTb;
   }
-  return {r,rb,t,tb,form};
+  return {r,rb,t,tb,form,moment};
 }
 
 function feedback(rb,r,diag) {
@@ -281,12 +287,16 @@ function profile({source,jones,intervals:N=16,fields=false,integral=false},{laye
       forward[j]=mul(feedback(step.rb,load[j+1],diagnostics),step.t)
       load[j]=sum(step.r,mul(step.tb,mul(load[j+1],forward[j])))
     }
-    const panels=[]
+    const panels=[],moments=[]
     const planes=array(N+1,j=>{
       const left=f
       if(j) f=mul(forward[j-1],f)
       const b=mul(load[j],f),xy=sum(f,b),g=mul(incident,minus(f,b))
-      if(j&&integral)panels.push(pull(step.form,[...left,...b])[0][0][0])
+      if(j&&integral) {
+        const incoming=[...left,...b]
+        panels.push(pull(step.form,incoming)[0][0][0])
+        moments.push(pull(step.moment,incoming)[0][0][0]*d/N)
+      }
       const E=[...xy,...mul([ez],[...xy,...g])]
       let q=0
       const loss_field=[Z,Z,Z],loss_channels=[]
@@ -306,8 +316,9 @@ function profile({source,jones,intervals:N=16,fields=false,integral=false},{laye
     const integrated=integrate(1),A=planes[0].net-planes[N].net
     if(![integrated,A].every(Number.isFinite))throw Error('Unresolved layer profile')
     const total=panels.reduce((a,b)=>a+b,0)
-    if(!Number.isFinite(total))throw Error('Unresolved integral')
-    const resolved=integral?{panel_A:panels,volume_A:total,simpson_error:integrated-total}:{}
+    const centered=panels.reduce((s,a,k)=>s+(moments[k]+a*(k+.5-N/2)*d/N),0)
+    if(!Number.isFinite(total)||!Number.isFinite(centered))throw Error('Unresolved integral')
+    const resolved=integral?{panel_A:panels,panel_centered_nm:moments,centered_nm:centered,volume_A:total,simpson_error:integrated-total}:{}
     return {...resolved,planes,A,integrated,volume_error:integrated-A,depth_change:integrated-integrate(2),
       load_error:norm(minus(load[0],rho[i]))}
   })

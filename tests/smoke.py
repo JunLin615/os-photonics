@@ -1564,6 +1564,21 @@ for n in (4,64):
     assert max(abs(row["volume_A"]-row["A"]) for row in rows)<1e-10
     assert all(len(row["panel_A"])==n and min(row["panel_A"])>0 for row in rows)
 
+grid_heat = json.loads('{"task":"crystalheat","stack":{"layers":[{"bias_axis":[1,2,-3],"n_plus":[1.6,0.01],"n_minus":[1.5,0.04],"n_parallel":1.55,"thickness_nm":1425},{"axis":[1,-3,2],"n_e":1.5,"n_o":[1.6,0.05],"thickness_nm":500}],"substrate_n":1},"source":"synthetic","orders":[{"m":1,"normal_W_m2":100000000,"jones":[[0.7071067811865476,0],[0,0.7071067811865476]]}],"volume":{"center_m":[0,0,0],"shape":[2,8],"length_y_m":0.001,"loss_atol":1e-8},"period_nm":879.767511383775,"wavelength_nm":600,"integral":true,"intervals":4}')
+coarse = run_case(grid_heat)["result"]["volume"]
+grid_heat["intervals"] = 64
+fine = run_case(grid_heat)["result"]["volume"]
+assert fine["status"] == "mapped" and abs(fine["mapping_error_W"])<1e-14
+assert abs(fine["total_W"]-coarse["total_W"])<1e-13
+assert abs(fine["centroid_z_m"]-coarse["centroid_z_m"])<1e-16
+assert 8e-9<coarse["shift_z_m"]<9e-9 and 4e-9<fine["shift_z_m"]<5e-9
+grid_heat.update(integral=False,intervals=256)
+grid_heat["volume"]["loss_atol"] = 1e-5
+ref = run_case(grid_heat)["result"]["volume"]
+assert abs(fine["centroid_z_m"]-ref["centroid_z_m"])<3e-15
+assert abs(fine["total_W"]-ref["total_W"])<2e-9
+print("Crystal volume W, centroid and shift m",fine["total_W"],fine["centroid_z_m"],fine["shift_z_m"])
+
 _worker_scope.close()
 
 from os_photonics.cubepolar import build, replay
