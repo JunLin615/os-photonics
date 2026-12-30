@@ -90,9 +90,47 @@ def _mode():
     return tau, rate, rs+rc, (rs+rc+rf)/top
 
 
-def check(n, ratio=None, stop=0, *, refine=False):
+def _pair():
+    """Admissible front weights for a two-term heat supersolution."""
+    from flint import arb
+    tau, rate, _, _ = _mode()
+    rf = arb('101e-9')/(arb('1.5')*arb('1e-8'))
+    cf = arb('101e-9')*arb('1e-8')*1700000
+    second = arb('11.2')/tau
+
+    def layer(r):
+        u = (r*rf*cf).sqrt()
+        v = (r*arb('1e-4')).sqrt()
+        flux = u*u.sin()/rf
+        top = u.cos()-10*flux
+        if not (u > 0 and u < arb.pi()/2 and top > 0):
+            return None
+
+        def support(x):
+            return top*(v*x).cos()-flux*100*(v*x).sin()/v
+
+        if not support(1) > 0:
+            return None
+        return u.cos(), [support(arb(2*j+1, 1)/512) for j in range(256)]
+
+    slow, fast = layer(rate), layer(second)
+    if slow is None or fast is None:
+        return []
+    result = []
+    for i in range(80, 101, 5):
+        a, b = arb(i)/100, arb(101-i)/100
+        if not a*slow[0]+b*fast[0] >= 1:
+            continue
+        if all(a*u+b*v >= 1-arb(j)/256 for j, (u, v) in enumerate(zip(slow[1], fast[1]))):
+            result.append((i, a, b, second))
+    return result
+
+
+def check(n, ratio=None, stop=0, *, refine=False, paired=False):
     """24 equal steps from trough through stop/16 cycles after crest, or a constant floor."""
     from flint import arb
+    if type(paired) is not bool or (paired and not refine):
+        raise ValueError("paired requires refinement")
     if type(refine) is not bool:
         raise ValueError("refine must be boolean")
     if type(n) is not int or n <= 0 or type(stop) is not int or not 0 <= stop <= 4:
@@ -114,6 +152,15 @@ def check(n, ratio=None, stop=0, *, refine=False):
         rf = arb('101e-9')/(arb('1.5')*arb('1e-8'))
         factors = [(base+rf*(2*j+1)/(2*n))/(base+rf) for j in range(n)]
         tails = [peak*(-rate*dt*j).exp() for j in range(1, 25)]
+        if paired:
+            modes = _pair()
+            if modes:
+                # Both front coefficients sum to 1.01. The smallest
+                # admissible slow coefficient minimizes every positive lag.
+                _, a, b, second = modes[0]
+                for j in range(1, 25):
+                    value = (base+rf)*(a*(-rate*dt*j).exp()+b*(-second*dt*j).exp())
+                    tails[j-1] = tails[j-1].min(value)
         weighted = []
     previous = [arb(0)]*n
     increments = []
@@ -136,5 +183,6 @@ def check(n, ratio=None, stop=0, *, refine=False):
             break
     if not rise.is_finite():
         raise ArithmeticError("nonfinite lower bound")
-    return dict(status="exit" if rise > arb('20.00001') else "unresolved",
+    extra = dict(slow_percent=[m[0] for m in modes]) if paired else {}
+    return dict(**extra, status="exit" if rise > arb('20.00001') else "unresolved",
                 step=j+1, elapsed_s=str(dt*(j+1)), comparison_rise_K=str(rise))

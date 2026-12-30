@@ -5721,3 +5721,34 @@ resolution gives exclusion. The 800 mW plateau limit is 11 steps,
 前表面热阻。256 段排除 7/9 频率，两个留出均可。64 段漏
 0.0475 F0。两档均未排除 0.05 和 0.08 F0。只对固定合成参数
 包住算术舍入，不支持温区外温度推断。
+
+### Two thermal decays / 两项余热界
+
+[Protocol G](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8234439872).
+Run `python -I examples/guided_tail_arb.py` and
+`python -I tests/guided_tail_arb.py`.
+With refine=True and paired=True, try two profiles at rates
+1.2/τ and 11.2/τ, both normalized to one at the front.
+The second changes sign inside the support. Each matches the
+contact and has positive rear value. Their weighted sum at
+time zero must exceed one throughout the film and 1−x throughout
+the support, with x the normalized support depth. Check the
+film minima and all 256 closed support intervals. Nonnegative
+weights preserve the rear inequality at every time. Parabolic
+comparison then controls the homogeneous evolution of the DC
+rise normalized by its front value. Only the combined profile
+has this guarantee.
+
+The slow and fast weights (.95,.06) and (1,.01) qualify.
+The candidates with slow weights .8, .85 and .9 do not.
+Among accepted pairs summing to 1.01, the smallest slow weight
+minimizes the front estimate at every positive lag. Keep the
+single decay when tighter. With 256 cells the 96 and 160 bit
+comparisons agree on exclusion at .04, .045, .0475 and .05 F0.
+At .05 F0 the ramp through 1/8 cycle past the crest suffices.
+All five held .055 through .075 F0 and .08 F0 remain unresolved.
+
+快项在支撑层内变号，单独不能控制余热。两项相加后必须覆盖初值，
+接触匹配且后端保持非负。慢项权重 .95 和 1 可用，.8、.85、.9
+未过。256 段在 0.05 F0 延至峰后 1/8 周期时可排除温区内持续
+保持。五个留出和 0.08 F0 未决。未计实测或材料误差。
