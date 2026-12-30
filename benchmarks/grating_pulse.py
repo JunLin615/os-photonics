@@ -68,7 +68,7 @@ def benchmark(run):
 
 
 def delayed(run):
-    from os_photonics.order_gates import gates, complementary
+    from os_photonics.order_gates import gates, complementary, positions
     inputs = [dict(DEVICE,task="conical",harmonics=4,shift_nm=30,
                    wavelength_nm=2*pi*299.792458/w) for w in OMEGA]
     vector = [{o["m"]:o["s_axis"][1]*complex(*o["jones"][1][1])
@@ -85,11 +85,31 @@ def delayed(run):
     reference = solve_pair(vector)
     for row in solve_pair(vector,0)["gates"]:
         assert row["status"]=="cancellation_limited" and abs(row["minimum_x_nm"]-280)<1e-8
+    limits = {1:.01735*total,2:.01575*total}
+    coarse_fine = []
     errors = []
     for slices in (24,48):
         packet = solve_pair(response(run,4,slices,30)["fields"])
+        coarse_fine.append(positions(packet,limits)["intervals_nm"])
         errors.append(max(abs(r["minimum_x_nm"]-v["minimum_x_nm"])
                           for r,v in zip(packet["gates"],reference["gates"])))
+    assert not coarse_fine[0] and len(coarse_fine[1])==1
+    lo,hi = coarse_fine[1][0]
+    assert 385.74<lo<385.76 and 390.27<hi<390.29
+    assert positions(packet,limits,tolerance_nm=2.5)["status"]=="infeasible"
+    robust = positions(reference,limits,tolerance_nm=2.5)
+    assert robust["status"]=="compatible"
+    left,right = robust["intervals_nm"][0]
+    for x,index in [(left-2.5,2),(right+2.5,1)]:
+        assert abs(complementary(reference,index,x)["even_J_m"]-limits[index])<1e-13*total
+    # Analytic seam control. E = 1 - cos(4π x/P), limit 1.
+    control = dict(period_nm=1000,gates=[dict(status="cancellation_limited",
+                   coefficients_J_m=[1.,-1.,0.],minimum_x_nm=0.)])
+    arcs = positions(control,{0:1.},tolerance_nm=25.)["intervals_nm"]
+    assert len(arcs)==2 and max(abs(x-y) for pair,exact in zip(arcs,[(0,100),(400,500)])
+                                for x,y in zip(pair,exact))<1e-10
+    assert positions(control,{0:2.},tolerance_nm=300.)["status"]=="compatible"
+    print("Joint receiver nm",coarse_fine,robust["intervals_nm"])
     assert errors[1]<.05<errors[0]
     full,early,late = [r["minimum_x_nm"] for r in reference["gates"]]
     assert 289<full<290 and 370<early<371 and 398<late<399

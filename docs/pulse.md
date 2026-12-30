@@ -333,3 +333,34 @@ discretization only. Input is a periodic comb, not an isolated pulse.
 两级使用同一种偏振，以双通道积分复用快门算子。+1 级延迟 10 fs 后，
 整周期最暗位置与两个短快门的最暗位置不同。位置以半个光栅周期为模，
 无干涉调制时无法定位。固定谐波阶数下的两种方法对照仅检查厚度离散影响。
+
+### One position for several shutters / 多个快门共用接收位置
+
+`positions(packet, limits_J_m, tolerance_nm=0.)` in order_gates takes
+a mapping of zero-based gate indices to upper energy limits for the even
+port. It returns the common allowed settings modulo half the grating
+period. The interval endpoints 0 and P/2 describe the same position.
+The energy has the form a − r cos(4π(x−x_min)/P). Shrink each allowed
+arc by the absolute placement tolerance at both ends **before**
+splitting it at zero. No shrinking is needed when the full circle passes.
+A near-flat gate can leave the result unresolved. Treat decisions near
+machine precision or cancellation as requiring further checks.
+
+For the early and late shutters above set limits to 0.01735 and
+0.01575 times the full incident 8e−15 J/m. These are synthetic thresholds
+chosen to expose discretization sensitivity.
+
+| H=4 model | Nominal common x in nm | With ±2.5 nm error |
+|---|---:|---:|
+| TE, 24 slices | none | none |
+| TE, 48 slices | 385.75…390.28 | none |
+| Conical | 385.13…391.50 | 387.63…389.00 |
+
+Thus even the fine slice and conical methods disagree about the placement
+allowance. Treat that physical decision as unresolved. The arc calculation
+only covers placement, conditional on the packet. It excludes errors in
+timing, spectral weights, fabrication and numerical approximation.
+
+两个快门分别设置入射总能量 1.735% 与 1.575% 的上限。允许定位误差 ±2.5 nm 时，
+48 切片与无厚度切片模型仍给出不同判断。区间只在各自离散模型内成立，
+不能据此选定真实位置。跨越周期零点时先按定位误差收缩圆弧再拆分。
