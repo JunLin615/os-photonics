@@ -127,3 +127,44 @@ exclude aberrations, detector gain and angular blur.
 给出约 +0.04617 µW 散射、−3.19075 µW 干涉和 496.85542 µW 总功率。
 相反角窗无直接背景。安装后运行 `python benchmarks/open_plate.py` 检查
 镜像焦点、角度反号、各通道求和和独立端口积分。
+
+### Portable angular power operator / 可离线读取的角区功率矩阵
+
+```sh
+python -m os_photonics.glass_response build < examples/glass_response.json > glass.json
+```
+
+```python
+import json
+from os_photonics.glass_response import predict
+with open("glass.json") as f:
+    model = json.load(f)
+print(model["validation"])
+print(predict(model, [[[.01,0],[0,.02],[0,0]], [[0,0],[0,0],[.01,0]]]))
+```
+
+The predict CLI reads `{"model":...,"modes":...}` on stdin. Prediction uses
+the Python standard library only. Another reader can use the following
+contract. Keep the source, input including the device grid, focus and
+detector edges, and solver revision with the model. One wavelength, one
+polarization, one to six ordered disjoint glass angle bins. The phase
+reference is the nominal glass focus and the convention is exp(−iωt).
+Basis j has constant angular amplitude 1/√Δθ over its interval (radians),
+with the specified focusing phase. Matrix entries and coefficients use
+[real,imaginary]. Each row c of modes is one coherent drive in √W.
+Different rows add incoherently. Incident watts are Σ c†c. Detector
+watts are Σ c†Hc for each dimensionless Hermitian matrix H. The glass_i
+indices start at zero. All glass bins, upper radiation and absorption
+partition the input. No output phase is modeled.
+
+For each pair, normalized drives (eᵢ+eⱼ)/√2 and (eᵢ+i eⱼ)/√2 give the
+diagonal mean plus Re Hᵢⱼ and minus Im Hᵢⱼ respectively. Build invokes
+n² basis solves plus one additional drive, saving its signed prediction
+minus direct fractions and the largest solver metric. For one bin the
+extra drive checks scaling only. The reader checks Hermitian structure,
+positive semidefiniteness with a 1e−8 diagonal allowance and closure
+within 1e−8 per entry. No clipping or projection of the recorded data.
+
+矩阵只覆盖指定角区内的恒定复幅度和指定聚焦相位。改变器件、焦点、偏振、
+波长或角区需要重新构建。留出误差检验矩阵重放。原始场的角积分、网格、
+材料误差需另行评估。示例总入射 0.6 mW，包含两个互不相干模式。

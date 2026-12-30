@@ -1,0 +1,151 @@
+"""Build and replay a finite glass-pupil power operator (standard library)."""
+from copy import deepcopy
+from math import isfinite, radians, sqrt
+
+FORMAT = "os-photonics/glass-pupil-power"
+TOL = 1e-8
+
+
+def _complex(z):
+    if not isinstance(z, list) or len(z) != 2 or not all(
+            type(v) in (float, int) and isfinite(v) for v in z):
+        raise ValueError("expected finite [real, imaginary]")
+    return complex(*z)
+
+
+def _channels(n):
+    return ["upper", "absorbed"] + [f"glass_{i}" for i in range(n)]
+
+
+def _checked(model):
+    if (model["format"] != FORMAT or
+            model["convention"] != "exp(-iwt), c* H c, sqrt(W)"):
+        raise ValueError("unknown power operator")
+    n = len(model["input"]["ranges_deg"])
+    channels = _channels(len(model["input"]["glass_edges_deg"])-1)
+    if not 1 <= n <= 6 or set(model["matrices"]) != set(channels):
+        raise ValueError("unexpected basis or detector count")
+    matrices = {}
+    for name, raw in model["matrices"].items():
+        if len(raw) != n or any(len(row) != n for row in raw):
+            raise ValueError("matrix size")
+        H = [[_complex(z) for z in row] for row in raw]
+        if any(abs(H[i][j]-H[j][i].conjugate()) > 1e-12
+               for i in range(n) for j in range(n)):
+            raise ValueError("non-Hermitian response")
+        # Test H + TOL I without changing the actual saved coefficients.
+        L = [[0j]*n for _ in range(n)]
+        for i in range(n):
+            for j in range(i+1):
+                a = H[i][j]-sum(L[i][k]*L[j][k].conjugate() for k in range(j))
+                if i == j:
+                    if not a.real > -TOL:
+                        raise ValueError("negative detector power")
+                    L[i][j] = sqrt(a.real+TOL)
+                else:
+                    L[i][j] = a/L[j][j]
+        matrices[name] = H
+    closure = max(abs(sum(H[i][j] for H in matrices.values())-int(i == j))
+                  for i in range(n) for j in range(n))
+    if not closure <= TOL:
+        raise ValueError("detector powers do not close")
+    return matrices, closure
+
+
+def predict(model, modes):
+    """Each row is a coherent vector in sqrt(W). Different rows add in power."""
+    matrices, closure = _checked(model)
+    n = len(model["input"]["ranges_deg"])
+    if not modes or any(len(row) != n for row in modes):
+        raise ValueError("wrong number of angular coefficients")
+    watts = {name: 0. for name in matrices}
+    incident = 0.
+    for row in modes:
+        c = [_complex(z) for z in row]
+        incident += sum(abs(z)**2 for z in c)
+        for name, H in matrices.items():
+            watts[name] += sum(c[i].conjugate()*H[i][j]*c[j]
+                               for i in range(n) for j in range(n)).real
+    if not all(isfinite(x) for x in [incident, *watts.values()]):
+        raise ValueError("invalid power scale")
+    return dict(incident_W=incident, outputs_W=watts,
+                residual_W=sum(watts.values())-incident, matrix_closure=closure)
+
+
+def build(spec):
+    """Polarization identity on nonoverlapping angular bins with a held-out drive."""
+    from os_photonics import session
+    spec = deepcopy(spec)
+    allowed = {"source","device","ranges_deg","glass_edges_deg","length_y_m",
+               "focus_nm","panels","atol"}
+    if set(spec)-allowed:
+        raise ValueError("use angular ranges without preset amplitudes or power")
+    ranges = spec["ranges_deg"]
+    n = len(ranges)
+    if not 1 <= n <= 6 or spec["device"].get("incidence_side") != "substrate":
+        raise ValueError("expected one to six glass pupil bins")
+    widths = [radians(b-a) for a,b in ranges]
+    if not all(isfinite(w) and w > 0 for w in widths):
+        raise ValueError("invalid angular width")
+    channels = _channels(len(spec["glass_edges_deg"])-1)
+    H = {name:[[0j]*n for _ in range(n)] for name in channels}
+    changes = []
+    with session() as run:
+        def response(c):
+            pupil = []
+            for span,w,z in zip(ranges,widths,c):
+                a = z/sqrt(w)
+                pupil.append(dict(range_deg=span,amplitude=[a.real,a.imag]))
+            q = dict(spec,task="subfocus",power_W=1.,pupil=pupil)
+            del q["ranges_deg"]
+            r = run(q)["result"]
+            if r["status"] != "computed":
+                raise ValueError("unresolved angular integration")
+            changes.append(r["diagnostics"]["metric"])
+            return [r["upper"]["total"],r["absorbed_W"]]+[
+                x["total_W"] for x in r["glass_bins"]]
+
+        for i in range(n):
+            c = [0j]*n
+            c[i] = 1
+            for key,value in zip(channels,response(c)):
+                H[key][i][i] = value
+        for i in range(n):
+            for j in range(i+1,n):
+                c = [0j]*n
+                c[i] = c[j] = 1
+                real = response(c)
+                c[j] = 1j
+                imaginary = response(c)
+                for key,r,s in zip(channels,real,imaginary):
+                    h = H[key]
+                    mid = (h[i][i]+h[j][j])/2
+                    h[i][j] = complex(r-mid,mid-s)
+                    h[j][i] = h[i][j].conjugate()
+        test = [complex(i+1,(-1)**i) for i in range(n)]
+        direct = response(test)
+    model = dict(format=FORMAT,input=spec,convention="exp(-iwt), c* H c, sqrt(W)",
+                 matrices={key:[[[z.real,z.imag] for z in row] for row in h]
+                           for key,h in H.items()})
+    drive = [[z.real,z.imag] for z in test]
+    replay = predict(model,[drive])
+    errors = {k:replay["outputs_W"][k]/replay["incident_W"]-v
+              for k,v in zip(channels,direct)}
+    model["validation"] = dict(held_out=drive,error_fraction=errors,
+                               max_solver_metric=max(changes),matrix_closure=replay["matrix_closure"])
+    if max(map(abs,errors.values())) > TOL:
+        raise ValueError("held-out response failed")
+    return model
+
+
+if __name__ == "__main__":
+    import json
+    import sys
+    data = json.load(sys.stdin)
+    if sys.argv[1:] == ["build"]:
+        result = build(data)
+    elif sys.argv[1:] == ["predict"]:
+        result = predict(data["model"], data["modes"])
+    else:
+        raise SystemExit("choose build or predict")
+    print(json.dumps(result,allow_nan=False))
