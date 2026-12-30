@@ -86,6 +86,10 @@ def calc(q, lam, axes, wide):
     extra = value(s["differential_offset_deg"])
     r = value(s["radius_nm"])
     n = pair(s["n"])
+    if "_index_patch" in q:
+        shift, scale = q["_index_patch"]
+        n += shift*dn
+        dn *= scale
     if wide:
         r += arb(0, dr)
         n += acb(arb(0, dn), arb(0, dn))

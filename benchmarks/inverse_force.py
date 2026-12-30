@@ -21,5 +21,5 @@ else:
         for row, weight in zip(case["study"]["readings"], design["weights"]):
             row["weight"] = weight
         result = bound(**case, common_phase_deg=p, common_amplitude_error=".0001",
-                       multiplier_N=design["multiplier_N"])
+                       multiplier_N=design["multiplier_N"], patch_level_N="-2e-28")
         print(p, result, result["upper_N"] < arb("-1e-28"))
