@@ -44,7 +44,7 @@ function scoring(rows,spec) {
   };
 }
 
-// Choose a finite set of independent follow-up observations by their
+// Choose a finite set of follow-up observations by their
 // weakest pairwise separation in units of stated instrument uncertainty.
 function planProbes(plan,retained,probes,predicted) {
   const {count,max_sets} = plan
@@ -52,6 +52,17 @@ function planProbes(plan,retained,probes,predicted) {
     Number.isSafeInteger(max_sets) && max_sets>0, "specify probe count and positive set budget")
   check(probes.every(p=>Number.isFinite(p.sigma) && p.sigma>0),
     "every probe requires a positive standard uncertainty")
+  const spec=plan.correlation
+  let positions
+  if (spec!=null) {
+    check(probes.every(p=>typeof p.id==="string" && p.id.trim()),
+      "correlated probes require nonempty ids")
+    // Validate the entire observation model even when only small subsets
+    // will be used. A positive definite minor alone does not suffice.
+    scoring(probes,spec)
+    const index=new Map(spec.order.map((id,i)=>[id,i]))
+    positions=probes.map(p=>index.get(p.id))
+  }
   if (retained.length<2) return {status:"one_candidate",evaluated:0,selected:null}
   let sets=1
   for (let i=1;i<=Math.min(count,probes.length-count);i++) {
@@ -63,9 +74,20 @@ function planProbes(plan,retained,probes,predicted) {
   const indices=Array.from({length:count},(_,i)=>i)
   for (let step=0;step<sets;step++) {
     let separation=Infinity, pair=null
+    let score
+    if (positions) {
+      // Marginal covariance of this acquisition. Unselected probes
+      // supply no conditioning data.
+      const rows=indices.map(i=>probes[i])
+      const matrix=indices.map(i=>indices.map(j=>spec.matrix[positions[i]][positions[j]]))
+      score=scoring(rows,{order:rows.map(p=>p.id),matrix})
+    }
     for (let i=0;i<retained.length;i++) for (let j=0;j<i;j++) {
       let distance=0
-      for (const k of indices) distance=Math.hypot(distance,
+      if (score) {
+        distance=Math.sqrt(score(indices.map(k=>({id:probes[k].id,
+          z:(predicted[k][i]-predicted[k][j])/probes[k].sigma}))))
+      } else for (const k of indices) distance=Math.hypot(distance,
         (predicted[k][i]-predicted[k][j])/probes[k].sigma)
       check(Number.isFinite(distance),"unresolved probe separation")
       if (distance<separation) {
