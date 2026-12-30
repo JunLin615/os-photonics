@@ -4,6 +4,7 @@ Install from a checkout, then run these commands without network services. Prese
 
 ```sh
 python benchmarks/references.py
+python benchmarks/receiver_limits.py
 python benchmarks/grating_comparison.py
 python examples/robust_dichroic.py
 python examples/witness_system.py
@@ -60,6 +61,24 @@ benchmark checkout. The linked checks record the synthetic observations.
 每行用独立安装环境，脚本版本与引擎版本分别固定。PHYS 是对应 Physics
 检出路径。温度扫描、反射光程和曝光积分均为合成对照。标量与规定矢量模式、
 共用钟差与独立钟差代表不同的物理假设。请保留原始有符号历程。
+
+### Receiver diagnostics / 接收诊断
+
+Run [receiver_limits.py](../benchmarks/receiver_limits.py) with the
+current checkout installed. It submits the same synthetic inputs through
+Python and the installed CLI.
+
+- [Modal alignment](porttrack.md) preserves a 2 W sum even though the
+  nominally dark output ranges over 0–0.08 W.
+- [A rectangular coherent receiver](cubereceiver.md) separates mode
+  mismatch from reference phase near destructive interference. The
+  10⁻⁴⁰ W scale challenges numerical cancellation only.
+- [A tilted periodic gap](crossedgap.md) changes by about 8.42 µW
+  under harmonic refinement, larger than the 5 µW allowance even
+  when transmission through the evanescent gap is negligible.
+
+三个独立算例分别核对共享配准相位、暗端口数值相消和周期结构的谐波截断。
+极小数值只是理想方程的浮点检验，不能作为实物探测能力。
 
 ### Standalone instrument checks / 独立仪器检查
 
