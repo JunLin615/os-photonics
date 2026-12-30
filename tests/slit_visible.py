@@ -47,3 +47,12 @@ except ValueError:
     pass
 else:
     raise AssertionError("missing annular allocation")
+
+try:
+    compare(**dict(full,annular_gain="shared"))
+except ValueError:
+    pass
+else:
+    raise AssertionError("accepted unequal radii for a shared multiplier")
+shared = compare(**dict(full,annular_gain="shared",annular_radius=.001))
+assert shared["status"]=="unresolved"
