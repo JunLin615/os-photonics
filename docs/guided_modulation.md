@@ -1472,3 +1472,58 @@ terms. Thin-film accuracy depends on lateral order and frequency.
 光程，厚度变化另计传播相位及前面位移。独立矩阵、同材延长及真空间隔
 对消检验通过。四频双侧面近似全过，忽略加载时合量与支承各过 0/8，
 膜项过 8/8。薄面近似不能外推到任意横向阶次或频率。
+
+### Separating surface transfer from the remaining path error / 表面映射与剩余光程误差
+
+`os_photonics.guided_trace.trace_modes` takes a conforming, nonoverlapping
+triangulation in metres on the support front, its two lateral dimensions,
+inclusive orders, and nodal action columns (W, N along +z, dimensionless
+probe). Use active nodes only. The caller checks mesh coverage and
+nonoverlap. The consistent surface mass solve M f = b reconstructs
+piecewise linear densities reproducing the same action on any linear
+finite element trace. They can change sign even for positive b. This
+is a diagnostic representation. With `lumped=True`, divide by the
+corresponding mass row sum to preserve positivity and total integral
+instead. The residual M f − b is reported in both cases.
+
+For a nonzero planar wavevector q, integrate f exp(iq·r) twice by parts
+on each triangle. The first edge term uses the linear trace and the
+second the constant gradient. Combine shared edges with opposite signs.
+Evaluate linear edge moments by sinc and the order-one spherical Bessel
+function. Average the real parts for both signs of the y wavenumber.
+Use the mass integral at zero. Returned `moments` contain no modal
+multiplicity factor. Very thin faces and extreme aspect ratios may
+amplify cancellation.
+
+`trace_budget` uses these moments on the uncoated guided support.
+Provide the original pump rectangle and totals, positive and negative
+probe rectangles, and discrete heat and force paths in metres. For the
+bilinear path P and replacement changes δp, δr in pump and readout,
+report P(δp,r), P(p,δr), P(δp,δr) and the residual between the discrete
+path and the fully replaced continuous path. Arrays give heat, force and
+sum. The lumped residual includes mismatched nodal action. Avoid placing
+point sources at point receivers in the continuum comparison.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226095943).
+Run `python -I tests/guided_trace.py` and
+`PYTHONPATH="$PHYSICS" python examples/guided_trace.py` with the
+read-only Physics root 3de26b4df32de5cc83061507dbe927d3f056a5c9.
+Independent triangle quadrature checks both reconstructions. All six
+drives resolve from 96 to 144 orders on the three receiving grids at
+0.1% plus 1e−22 m. At 5% plus 1e−22 m, 12²×16 consistent pump,
+readout and mixed contributions each pass 6/6 in every channel. Both
+total errors and residuals pass only 1/6 heat, 3/6 force and 3/6 joint.
+The reconstructed minimum heat flux is −1.69e7 W/m² at that grid. The
+nonnegative alternative changes the nodal power by 0.0210 W in L1 and
+its pump term passes 4/6 per channel. Neither replaces the load supplied
+to Physics.
+
+在支承正面无重叠三角网上给出节点功率、轴向力、探针权重。解一致面质量
+矩阵得到能复现所有节点作用的分片线性密度，可局部为负，仅用于误差诊断。
+按行和相除则保留非负性和总量，但会改变节点作用。两次分部积分把余弦矩
+化为边积分，零阶由面质量积分给出。调用方核对覆盖范围和三角形无重叠。
+连续裸支承响应按单换泵浦、单换读出、两者交叉及剩余项分拆。行和方案的
+剩余项包含节点作用偏差。按上述命令复算，12²×16 一致重建三项各通道均
+过 6/6，但总误差与剩余项热、力及合量分别仅过 1、3、3 项。最低热流密度
+为负。非负替代的节点功率绝对偏差和达 0.0210 W，泵浦项各过 4/6。
+两种诊断均未改变实际传给 Physics 的载荷。
