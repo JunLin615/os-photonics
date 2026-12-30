@@ -1,0 +1,113 @@
+# D510 transverse diffraction check / D510 条带横向衍射对照
+
+```sh
+python benchmarks/strip_y.py
+python benchmarks/strip_y.py --refine
+```
+
+Standard library only. Run from the checkout. These synthetic calculations
+isolate the effect of glass propagation phase on **full-y** transmitted
+power, with a separate first-pass check of the approximation. They do
+not predict power through a slit in y.
+
+[robust_dichroic.py](../examples/robust_dichroic.py) uses a 0.5 µm
+surface amplitude radius in y and an incident window of ±1 µm. Here
+the y radius is retained but the window is removed as in
+[strip_return.py](../examples/strip_return.py). The rays have equal
+incident watts at 532 nm (50°, p), 650 nm (40°, s), 800 nm (45°, p).
+Use the D510 eight H,L pairs, 1.52 glass and a bare rear surface in air.
+The local thickness factor is 1+0.01 x with x in mm. The x amplitude
+radius is 0.3 mm. Fractions 1, 0.5, 0 enter the left spot at −0.7 mm,
+the rest enter at +0.7 mm. Spots and lines add in power. Returns within
+a spot add coherently. The 532 nm share of primary electron rate weights
+transmitted fractions by vacuum wavelength times QE (0.8, 0.4, 0.2).
+No noise, detector blur or spectral interpolation of QE.
+
+## What changes with y angle?
+
+With exp(−iωt), let k=2π/λ, u=sin θ, v=ky/k, b=√(1.52²−u²).
+Specify a **unit-flux modal power distribution** for each line.
+For amplitude waist w the variable t=k w v has a unit normal power
+density. Restrict it to propagating air modes |v|<cos θ and normalize
+the retained watts to one. The numerical integral also stops at |t|=9.
+The retained fraction precedes normalization. This input convention
+approaches a Gaussian surface envelope for narrow angular spreads.
+It does not impose a Gaussian tangential electric field near grazing.
+
+At the central angle, sum transmission paths at each back-face x.
+The one-way lateral shift is d u/b and the phase is k d b. Split
+the integral at the entrance-edge images for each path. A ray leaving
+the strip [−1,1] mm does not return. Use unit-flux Fresnel ports and
+recompute the reverse reflection at each coating hit. Collect cross
+terms into Cₘ for paths differing by m round trips, longer path times
+conjugate shorter path. Include a factor two for m>0.
+
+For phase_only freeze both ports and all x translations at v=0. Full-y
+integration pairs equal transverse frequencies. Compute
+
+    T = Re Σ Cₘ Γₘ
+    Γₘ = E exp[2 i m k d (√(b²−v²) − b)] .
+
+This preserves Γ₀=1. The positive and negative v halves are identical.
+Use eight-point Gauss integration per panel. A maximum phase derivative
+sets the panel count, limiting variation to six radians per panel.
+For an untruncated Gaussian and the quadratic approximation to kz,
+Γₘ = (1+2 i m k d / (b (k w)²))^(−1/2), choosing positive real part.
+Compare this analytic paraxial prediction with the exact phase integral.
+The rigid limit Γₘ=1 recovers the independent finite-strip example.
+
+## Numerical checks and holdout / 数值对照和留出
+
+| glass µm | w µm | rigid share | phase_only share | paraxial share |
+|---|---:|---:|---:|---:|
+| 500.000 | 0.5 | 0.101111765 | 0.103535017 | 0.103535035 |
+| 500.100 | 0.5 | 0.105200093 | 0.103608637 | 0.103608630 |
+| 500.000 | 10 | 0.101111765 | 0.101764435 | 0.101764415 |
+
+Keep 500.100 µm as a second thickness without recalibration. The absolute
+paraxial share discrepancy there is about 7.4×10⁻⁹, while the rigid
+discrepancy is 0.00159146. These differences concern the isolated phase
+effect. Doubling the panel-density setting changes
+individual transmittances by less than 10⁻⁷ on these cases. This is a
+quadrature check, not a bound on physical error.
+
+### Can the film response be frozen?
+
+Compare **one crossing only** for the two models below. In angular_first,
+use local s or p for each v, tangential magnitude √(u²+v²), normal glass
+factor √(b²−v²), and shift d u/√(b²−v²). Re-evaluate every Fresnel
+admittance and layer phase. Integrate in v=cos θ sin α to resolve the
+air cutoff. No single fixed laboratory Jones vector is assumed.
+
+| λ nm | retained power | first at v=0 | angular_first |
+|---|---:|---:|---:|
+| 532 | 0.999853 | 0.057791 | 0.085375 |
+| 650 | 0.999786 | 0.454562 | 0.404267 |
+| 800 | 0.994510 | 0.582422 | 0.575339 |
+
+At d=500 µm and w=0.5 µm the angle dependence already matters before
+any second pass. At w=10 µm the 532 nm change falls to about +0.000037.
+No all-pass angular material calculation is inferred from these one-pass
+differences. The reported shares cannot certify an instrument threshold.
+Finite y edges would mix ky components. Diffraction in x, lateral coating
+phase gradients redirecting rays, side reflections and polarization
+transport by a real pupil remain outside this comparison.
+
+## 中文说明
+
+命令在仓库根目录执行，仅需 Python 标准库。上游合成示例的 y 向表面振幅半径
+仍为 0.5 µm，原入射窗口为 ±1 µm。本对照沿用有限 x 条带的全 y 收集约定，
+去掉 y 裁剪。不同波长和左右光斑按功率相加，每个光斑内部多程相干。
+三条等瓦入射线的电子率权重为透射率乘真空波长与量子效率。
+
+以单位通量模式定义高斯角谱，限制为空气中可传播的方向后再归一。retained
+为归一前保留的比例。该定义不保证掠入射处的切向电场仍严格服从高斯分布。
+按往返次数差分组，在每个出射位置叠加复振幅。相位对照只改变玻璃纵向波数，
+保留中央方向的膜系响应和 x 走离。独立近轴高斯积分给出上式。保留 500.100 µm
+作为不调参的第二厚度，近轴与精确相位的泵浦电子率占比相差约 7.4×10⁻⁹。
+
+另做一次穿越的独立对照，每个横向频率都更新局部 s 或 p 膜系、背面响应和
+x 走离。0.5 µm 光斑下，532 nm 单程透射率从 0.05779 变为 0.08538。
+即使相位积分数值收敛，冻结入射角仍有明显偏差。这里没有计算随角度改变膜系
+的全部往返，无法据此确认实际门槛。原有限 y 窗口会混合不同横向频率，还需
+考虑 x 衍射、边缘散射、相位梯度偏折和真实瞳面的偏振传输。以上均为合成算例。

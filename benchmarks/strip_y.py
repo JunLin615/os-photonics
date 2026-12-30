@@ -1,0 +1,158 @@
+"""Synthetic D510, coherent glass returns, incoherent spots, unbounded y."""
+import argparse
+from cmath import exp as phasor
+from math import asin, ceil, cos, erf, exp, pi, radians, sin, sqrt
+
+# Vacuum nm, external angle, local polarization, left power fraction, QE.
+LINES = ((532, 50, "p", 1., .8), (650, 40, "s", .5, .4), (800, 45, "p", 0., .2))
+
+
+def gauss(a, b, panels):
+    rule = ((.1834346424956498, .362683783378362),
+            (.525532409916329, .3137066458778873),
+            (.7966664774136267, .2223810344533745),
+            (.9602898564975363, .1012285362903763))
+    step = (b-a)/panels
+    for j in range(panels):
+        for x, w in rule:
+            for sign in (-1, 1):
+                yield a+(j+.5+sign*x/2)*step, w*step/2
+
+
+def paths(line, depth, v, panels, first_only=False):
+    """Rear-plane path correlations at a fixed v = ky/k0. x is in mm."""
+    wavelength, angle, pol, left, _ = line
+    u, k = sin(radians(angle)), 2*pi/wavelength
+
+    def z(n):
+        return sqrt(n*n-u*u-v*v)
+
+    def admittance(n):
+        return z(n) if pol == "s" else n*n/z(n)
+
+    delta = (550-wavelength)*(.0001 if wavelength < 550 else .02/350)
+    layers = [(admittance(n+delta), k*z(n+delta)*510/4/sqrt(n*n-.5))
+              for n in (2.15, 1.45)*8]
+    air, glass = admittance(1), admittance(1.52)
+    layers.append((glass, 0.))
+    rear = (glass-air)/(glass+air)
+    hop = depth*1e-6*u/z(1.52)
+    propagation = phasor(1j*k*depth*z(1.52))
+
+    def film(x):
+        # Cascade unit-flux Fresnel ports and phase delays from air to glass.
+        y, t, reverse = air, 1., 0.
+        for next_y, phase in layers:
+            r = (y-next_y)/(y+next_y)
+            p = phasor(1j*phase*(1+.01*x))
+            den = 1-r*reverse
+            t = t*sqrt(1-r*r)*p/den
+            reverse = (reverse-r)*p*p/den
+            y = next_y
+        assert abs(abs(t)**2+abs(reverse)**2-1) < 1e-10
+        return t, reverse
+
+    # Positive x drift. Split whenever another order can reach the back.
+    cuts = [1.]
+    offset = hop
+    while offset < 2:
+        cuts.append(-1+offset)
+        if first_only:
+            break
+        offset += 2*hop
+    cuts.sort()
+    coeff = [0j]*(len(cuts)-1)
+    for j, (a, b) in enumerate(zip(cuts, cuts[1:])):
+        for X, weight in gauss(a, b, panels):
+            gain = propagation*sqrt(1-rear*rear)
+            amplitudes = []
+            for m in range(j+1):
+                x = X-(2*m+1)*hop
+                t, reverse = film(x)
+                amplitudes.append((t*gain, exp(-((x+.7)/.3)**2), exp(-((x-.7)/.3)**2)))
+                gain *= reverse*rear*propagation**2
+            for i, (p, l, r) in enumerate(amplitudes):
+                for m, (q, ll, rr) in enumerate(amplitudes[:i+1]):
+                    overlap = left*l*ll+(1-left)*r*rr
+                    coeff[i-m] += (1 if i == m else 2)*p*q.conjugate()*overlap*weight*sqrt(2/pi)/.3
+    return coeff
+
+
+def line_result(line, depth, waist, refinement):
+    wavelength, angle, *_ = line
+    k = 2*pi/wavelength
+    b = sqrt(1.52**2-sin(radians(angle))**2)
+    limit = cos(radians(angle))
+    L = k*waist
+    cut = min(9., L*limit)
+    retained = erf(cut/sqrt(2))
+    panels = 3*refinement
+    coeff = paths(line, depth, 0., panels)
+    # Hold x geometry and both ports at v=0. The round-trip relative
+    # phase varies rapidly, but only a few different path lags occur.
+    cap = cut/L
+    slope = 2*depth*k*cap/(L*sqrt(b*b-cap*cap))
+    count = ceil(len(coeff)*cut*slope/6)*refinement+4
+    gamma = [0j]*len(coeff)
+    for t, w in gauss(0., cut, count):
+        v = t/L
+        dz = -v*v/(b+sqrt(b*b-v*v))
+        step = phasor(2j*depth*k*dz)
+        p = w*sqrt(2/pi)*exp(-t*t/2)/retained
+        for m in range(len(coeff)):
+            gamma[m] += p
+            p *= step
+    assert abs(gamma[0]-1) < 1e-11 and max(map(abs, gamma)) <= 1+1e-11
+    phase_only = sum((a*g).real for a, g in zip(coeff, gamma))
+    paraxial = sum((a/(1+2j*m*depth*k/(b*L*L))**.5).real for m, a in enumerate(coeff))
+
+    # Independent sensitivity test without round trips. Restore angular
+    # changes in the local coating, rear face and x shift. Use v=limit sin(s)
+    # to regularize the normal air wavenumber at the propagation cutoff.
+    first = paths(line, depth, 0., panels, True)[0].real
+    angular = 0.
+    for s, w in gauss(0., asin(min(1., cap/limit)), panels):
+        v = limit*sin(s)
+        weight = w*L*limit*cos(s)*sqrt(2/pi)*exp(-.5*(v*L)**2)/retained
+        angular += weight*paths(line, depth, v, panels, True)[0].real
+    return dict(rigid=sum(coeff).real, phase_only=phase_only, paraxial=paraxial,
+                retained=retained, first=first, angular_first=angular,
+                gamma1=[gamma[1].real, gamma[1].imag])
+
+
+def evaluate(depth, waist, refinement=1):
+    rows = [line_result(line, depth, waist, refinement) for line in LINES]
+
+    def share(key):
+        rates = [line[0]*line[-1]*row[key] for line, row in zip(LINES, rows)]
+        return rates[0]/sum(rates)
+
+    return rows, {k: share(k) for k in ("rigid", "phase_only", "paraxial")}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--refine", action="store_true")
+    args = parser.parse_args()
+    for depth, waist, expected in ((500000, 500, .1035350174),
+                                   (500100, 500, .1036086374),
+                                   (500000, 10000, .1017644349)):
+        rows, share = evaluate(depth, waist)
+        baseline = .10111176485 if depth == 500000 else .10520009281
+        assert abs(share["rigid"]-baseline) < 1e-8
+        assert abs(share["phase_only"]-expected) < 1e-7
+        assert abs(share["phase_only"]-share["paraxial"]) < 1e-7
+        change = rows[0]["angular_first"]-rows[0]["first"]
+        if waist == 500:
+            assert .027 < change < .029 and .994 < rows[2]["retained"] < .995
+        else:
+            assert 0 < change < .0001
+        print("synthetic depth_nm", depth, "waist_nm", waist, share)
+        for line, row in zip(LINES, rows):
+            print(line[0], row)
+        if args.refine:
+            fine, updated = evaluate(depth, waist, 2)
+            error = max(abs(a[k]-b[k]) for a, b in zip(rows, fine)
+                        for k in ("rigid", "phase_only", "first", "angular_first"))
+            assert error < 1e-7 and abs(updated["phase_only"]-share["phase_only"]) < 1e-8
+            print("largest absolute transmittance change", error)
