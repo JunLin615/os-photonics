@@ -977,3 +977,25 @@ All 16 frozen predictions still fail the amplitude and power budgets.
 先将一阶方程右侧误差拆为背景场误差和指定区域、其余区域的离散残差，
 再分别解方程。选区是残差源的位置，并非最终误差只发生在这些位置。
 本例用连续配点一阶场作诊断，不是可直接用于预测的校正。
+
+### Low-order outer correction / 外侧低阶修正
+
+Run `python benchmarks/outer_control.py` for #1110 comment 8229748289.
+At fixed radial order six use multipole orders three through five
+for the first-order probe. Subtract only the selected response from
+the voxel solution before the same local restoration and Green steps.
+Also apply the low-order probe directly at Green nodes or after
+sampling and reconstructing it at the voxel sites.
+
+On the 16 resolved +2 inputs, frozen passes neither test. The other
+three approaches all pass power on 16/16 at each order. Their amplitude
+counts are 4, 16 and 16. At order five, worst amplitude errors are
+0.162% direct, 0.244% reconstructed and 1.102% corrected, rounded up.
+For the 561 nm holdout, all three methods pass on one resolved +2 and
+two −2 rows at each order. One new and four old weak inputs stay
+unscored. The reported shifts vary the downstream grid while holding
+the control order fixed. Check sensitivity across control orders too.
+
+只减去外侧方程残差的响应虽有改善，直接用低阶场也同样达到判据。
+不能据此认定体素混合有额外收益。新波长正二只有一项有效，负二两项
+原冻结也通过，未验证一般复杂几何、整体力矩或实物精度。
