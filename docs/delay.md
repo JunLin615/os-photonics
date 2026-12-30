@@ -211,3 +211,38 @@ affine law, even before adding the held frequency.
 安装例加独立频点后保留 1.7 ps 分支。另以 500 µm 玻璃膜系生成
 复透射，相同折射率外介质下三档均包含几何延迟，空气中仅最窄一档
 包含中心解析导数。后两档排除给定误差下的仿射模型，未排除器件。
+
+### Joint delay and dispersion / 联合时延与色散
+
+`os_photonics.delay_curve.solve` adds center_Hz and slope_s_per_Hz
+to the delay_alias inputs. With x=f−center_Hz, model phase in turns
+as a + t x + g x²/2. Here t is the delay at center in seconds and
+g is delay slope per Hz, equal to 2π times GDD in s². Give a closed
+interval for each. For a chosen winding, overlap of every pair of
+intercept intervals clips the (t,g) rectangle by linear inequalities.
+The vertices are exact rational pairs. The phase intercept for the
+first vertex is a witness. Keep branches separate. A radius of half
+a turn or more supplies no information. Winding indices correspond
+to used_Hz, with zero winding for the first retained frequency.
+Fewer than two useful readings or an exhausted budget leaves unresolved.
+
+Run `python -I tests/delay_curve.py` for independent three-variable
+vertices and `python benchmarks/delay_curve_glass.py` for the
+[Airy comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8238194961).
+The extra half-width is M|x|³/6 turns. The phase from multiple returns
+is the imaginary part of the series Σ Rᵏ exp(4πikfd)/k divided by 2π.
+Three derivatives give M=32π²d³R(1+R)/(1−R)³ using Σ k²Rᵏ.
+This bound assumes the specified lossless, dispersion-free glass.
+The benchmark evaluates constants and analytic derivatives in floating
+point. It does not enclose all numerical rounding.
+
+Without the extra term, 10/12 sets admit a quadratic but only 8/12
+retain the actual derivative pair. In air at 10 GHz the quadratic
+fits yet misses the pair both with and without the held frequency.
+The extra term retains all 12. At 100 GHz in air the largest total
+radius reaches 0.03877 turn, rounded up.
+
+二次相位按中心群延迟和每 Hz 时延斜率联合裁剪。输出顶点成对使用，
+两轴边界不能任意拼合。10 GHz 空气工况即使有相容二次曲线也会漏掉
+解析导数对。利用规定玻璃模型的三阶余项后，12 项均保留解析对。
+任意未知器件需要独立给出模型偏差，不能沿用此余项。
