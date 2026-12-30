@@ -106,3 +106,69 @@ def rank_segments(baseline, endpoints, errors):
     possible = [j for j,v in enumerate(bounds) if v is None or v >= lower]
     return dict(lower=lower, upper=None if None in bounds else max(bounds),
                 segment_upper=bounds, possible=possible)
+
+
+def slit_floor(device, donor, recipient, amount_nm, *, tolerance=1e-3, max_segments=32):
+    """Enclose minimum fine-grid slit T while transferring a single material."""
+    from . import session
+    stack = device["stack"]
+    layers = stack["layers"]
+    if (device.get("task")!="walkoff" or "slit_layer_steps" in device or
+            not all(type(i) is int and 0<=i<len(layers) for i in (donor,recipient)) or
+            donor==recipient or not isfinite(amount_nm) or amount_nm<=0 or
+            not isfinite(tolerance) or tolerance<=0 or type(max_segments) is not int or
+            not 1<=max_segments<=128):
+        raise ValueError("invalid transfer or subdivision budget")
+    a,b = layers[donor], layers[recipient]
+    if (a["n"]!=b["n"] or a.get("material_id")!=b.get("material_id")
+            or amount_nm>a["thickness_nm"]):
+        raise ValueError("expected same material and adequate donor thickness")
+    for layer,change in ((a,-amount_nm),(b,amount_nm)):
+        if "bounds_nm" in layer:
+            lo,hi = layer["bounds_nm"]
+            if not all(lo<=layer["thickness_nm"]+v<=hi for v in (0,change)):
+                raise ValueError("transfer leaves fabrication limits")
+
+    with session() as run:
+        def evaluate(l,r):
+            initial = list(layers)
+            initial[donor] = dict(a,thickness_nm=a["thickness_nm"]-l)
+            initial[recipient] = dict(b,thickness_nm=b["thickness_nm"]+l)
+            step = dict(layer=donor,delta_nm=l-r,
+                        partner=dict(layer=recipient,delta_nm=r-l))
+            q = dict(device,stack=dict(stack,layers=initial),slit_layer_steps=[step])
+            sample = run(q)["result"]["angular"]
+            left,right = sample["slit_T"],sample["slit_step_T"][0]
+            error = sample["step_error"][0]
+            upper = rank_segments(-left,[-right],[error])["upper"]
+            return dict(range_nm=[l,r],endpoint_T=[left,right],step_error=error,
+                        lower_T=None if upper is None else -upper,
+                        change=sample["change"],status=sample["status"])
+
+        leaves = [evaluate(0.,amount_nm)]
+        while True:
+            best,where = min((value,x) for leaf in leaves for value,x in
+                             zip(leaf["endpoint_T"],leaf["range_nm"]))
+            # Split the longest unresolved piece first, then the one
+            # with the lowest possible transmission.
+            def priority(leaf):
+                l,r = leaf["range_nm"]
+                value = leaf["lower_T"]
+                return (0,l-r) if value is None else (1,value)
+            worst = min(leaves,key=priority)
+            floor = worst["lower_T"]
+            resolved = floor is not None and best-floor<=tolerance
+            if resolved or len(leaves)>=max_segments:
+                break
+            l,r = worst["range_nm"]
+            m = (l+r)/2
+            if not l<m<r:
+                break
+            leaves.remove(worst)
+            leaves.extend([evaluate(l,m),evaluate(m,r)])
+    sampled = all(v["status"]=="sampled" for v in leaves)
+    return dict(status="bounded_grid" if resolved and sampled else "unresolved",
+                minimum_T=[floor,best],witness_nm=where,
+                segments=sorted(leaves,key=lambda v:v["range_nm"]),
+                device=device,donor=donor,recipient=recipient,amount_nm=amount_nm,
+                tolerance=tolerance,max_segments=max_segments)

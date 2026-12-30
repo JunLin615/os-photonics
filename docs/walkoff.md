@@ -862,3 +862,36 @@ substrate to 100000.
 两层共用同一进度参数，给出整条线段的弦插值余量，不覆盖两个误差独立变化的矩形区域。
 示例中第 3 层向第 1 层转移同种膜料 2 nm。独立测试调换两层顺序，直接重算两种
 偏振的终点与中间厚度，检查同层重复或负厚度会被拒绝。
+
+#### Minimum over a transfer / 连续转移的最小值
+
+Using the Python input above, compare endpoints to an interior witness.
+
+```python
+from os_photonics.redistribute import slit_floor
+transfer = dict(q)
+del transfer["slit_layer_steps"]
+result = slit_floor(transfer, 0, 2, 30, tolerance=.001, max_segments=32)
+print(result["status"], result["minimum_T"], result["witness_nm"])
+```
+
+Move a continuous amount between 0 and 30 nm from front layer 0 to
+layer 2. The two n specifications and optional material IDs must match.
+Check optional fabrication bounds_nm on both layers. Both endpoints
+exceed T=0.48. An interior transfer around 12.66 nm gives about 0.47651.
+Thus an endpoint-only test could accept the wrong recipe.
+
+For each segment bound the negative power by its chord plus the
+second-derivative remainder 4 e f (1−f), with e from step_error.
+Use the maximum of that quadratic to lower-bound the minimum power.
+Bisect the longest unbounded segment first, then the segment with the
+lowest bound. One segment can return a null lower bound. The budget is
+1–128 final segments with at most twice that many solves. bounded_grid
+requires a sufficiently narrow interval and all final angular sampling
+checks to pass. It describes the fixed fine grid only. The angular
+sampling heuristic compares endpoints and cannot establish convergence
+for interior points. No rounding, process yield or other layers vary.
+
+保持同种材料总厚度，用每段弦和二阶余量筛查可能出现低透射的位置。
+0 和 30 nm 两端均高于 0.48，中间有低于该值的直接重算点。网格、材料和
+其他各层均固定。达到计算预算时保留未决区间和见证点。
