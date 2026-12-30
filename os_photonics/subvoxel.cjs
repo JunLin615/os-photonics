@@ -378,7 +378,7 @@ function solve(input,cache) {
       grid_refinement_verified:false,azimuth_error_nm2,polar_increment_nm2,green_change,distinct_pairs,angular_change,balance,
       feedback_rtol:tol,quadrature_rtol,panels:2*N,azimuth_nodes:2*M},
     ...(sphere?{sphere:result.sphere}:{}),moments,
-    ...(pupil?{collection:collect(pupil,spectrum,k,m,N,M,fine.scattering_nm2,status,quadrature_rtol,sites)}:{})};
+    ...(pupil?{collection:collect(pupil,spectrum,k,m,N,M,fine.scattering_nm2,status,quadrature_rtol,sites,moments)}:{})};
 };
 
 
@@ -408,7 +408,26 @@ function aperture(request,host,glass,[x,y]) {
   return {side,na,inner_na,azimuth_deg,span_deg,analyzer:analyzer??null,host,stokes,receive};
 }
 
-function collect(pupil,spectrum,k,m,N,M,total,sourceStatus,tol,sites) {
+// Error per unit supremum of a harmonic envelope of degree d times
+// exp(i t cos(phi-alpha)). Use exact periodic harmonics on a full turn
+// and Chebyshev approximation on a sector with Gauss-Legendre nodes.
+function angularError(t,d,count,span) {
+  if(span===2*pi) {
+    let error=4;
+    for(let j=1;j<=count-d;j++) error*=t/(2*j);
+    return Math.min(2,error);
+  }
+  let best=2;
+  for(let j=1;j<=48;j++) {
+    const beta=j/12,h=span*Math.sinh(beta)/2;
+    if(h>30) break;
+    const exponent=d*h+t*Math.sinh(h)-2*count*beta;
+    if(exponent<0) best=Math.min(best,4*Math.exp(exponent)/(1-Math.exp(-beta)));
+  }
+  return best;
+}
+
+function collect(pupil,spectrum,k,m,N,M,total,sourceStatus,tol,sites,moments) {
   const {host,receive,...config}=pupil;
   const {side,na,inner_na,azimuth_deg,span_deg,analyzer}=config;
   const top=side==="upper",lo=inner_na/host,hi=na/host;
@@ -428,7 +447,16 @@ function collect(pupil,spectrum,k,m,N,M,total,sourceStatus,tol,sites) {
     project=Q>=0?(x,y)=>add(scale(x,c),mul(y,[A/(2*c),-B/(2*c)])):
       (x,y)=>add(mul(x,[A/(2*c),B/(2*c)]),scale(y,c));
   }
-  function render(panels,count,shift) {
+  const diameter=Math.hypot(...[0,1].map(i=>{
+    const v=sites.map(s=>s[i]);
+    return Math.max(...v)-Math.min(...v);
+  }));
+  const weights=moments.map((v,i)=>[norm(v.moment_nm3),k*sites[i][2],
+    receive?k*Math.hypot(sites[i][0]-receive.origin_xy_nm[0],sites[i][1]-receive.origin_xy_nm[1]):0]);
+  const radius=Math.max(...weights.map(row=>row[2]));
+  const bound={power_nm2:0};
+  if(receive) bound.amplitude_nm=0;
+  function render(panels,count,shift,estimate=false) {
     const angles=span_deg===360?
       array(count,j=>[...phase(center+span*(j+shift)/count),span/count]):
       voxel.quadrature(count).map(({mu,weight})=>[...phase(center+span*mu/2),span*weight/2]);
@@ -439,6 +467,18 @@ function collect(pupil,spectrum,k,m,N,M,total,sourceStatus,tol,sites) {
       const sFactor=top?[(w[0]-v)/(w[0]+v),0]:divide(scale(w,2),add(w,[v,0]));
       const pFactor=top?[(m*m*w[0]-v)/(m*m*w[0]+v),0]:divide(scale(w,2*m),add(scale(w,m*m),[v,0]));
       const radial=k**4*W*(top?1:v/(w[0]+w[1]));
+      if(estimate) {
+        const magnitudes=weights.map(([p,z])=>p*Math.exp(-w[1]*z));
+        const scaleS=(top?1:0)+Math.sqrt(abs2(sFactor));
+        const scaleP=((top?1:0)+Math.sqrt(abs2(pFactor)))*Math.sqrt(abs2(w)+q*q);
+        const gain=Math.hypot(scaleS,scaleP);
+        const envelope=gain*magnitudes.reduce((s,x)=>s+x,0);
+        bound.power_nm2+=radial*span*envelope**2*angularError(k*q*diameter,4,count,span);
+        if(receive) {
+          const error=envelope*angularError(q*radius,2,count,span);
+          bound.amplitude_nm+=error*k*k*W*span/Math.sqrt(index*omega);
+        }
+      }
       for (const [a,b,weight] of angles) {
         const {S,P,Su,Pu}=spectrum(w,q,a,b,top);
         const s=top?add(Su,mul(sFactor,S)):mul(sFactor,S);
@@ -488,7 +528,10 @@ function collect(pupil,spectrum,k,m,N,M,total,sourceStatus,tol,sites) {
     return {stokes_nm2,s_nm2,p_nm2,ordinary_nm2,supercritical_nm2,collected_nm2,selected_nm2,
       ...(receive?{amplitude_nm}:{})};
   }
-  const fine=render(2*N,2*M,.5);
+  const fine=render(2*N,2*M,.5,true);
+  if(receive) bound.balanced_W=2*Math.sqrt(abs2(receive.reference_sqrt_W))*
+    Math.sqrt(receive.irradiance_W_m2)*1e-9*bound.amplitude_nm;
+  if(!Object.values(bound).every(Number.isFinite)) throw Error("nonfinite angular bound");
   function change(row) {
     return Math.max(...fine.stokes_nm2.map((x,i)=>Math.abs(x-row.stokes_nm2[i])),
       ...["ordinary_nm2","supercritical_nm2","s_nm2","p_nm2","selected_nm2"]
@@ -503,7 +546,7 @@ function collect(pupil,spectrum,k,m,N,M,total,sourceStatus,tol,sites) {
   const {amplitude_nm,...powers}=fine;
   return {...config,...powers,status,fraction:total?fine.collected_nm2/total:null,
     ...(receive?{receive:balancePort(receive,status,omega,fine,radial,azimuth,tol)}:{}),
-    diagnostics:{radial_nm2,azimuth_nm2,relative,panels:2*N,azimuth_nodes:2*M}};
+    diagnostics:{azimuth_bound:bound,radial_nm2,azimuth_nm2,relative,panels:2*N,azimuth_nodes:2*M}};
 }
 
 

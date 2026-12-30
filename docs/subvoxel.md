@@ -626,3 +626,41 @@ norm √(|w|²+q²). Propagate both polar rules' bounds into their difference.
 固定极角节点时，12 与 48 个方位节点所得总散射截面相差约
 1.14×10⁻⁴ nm²。24 节点方位误差界约 6.57×10⁻¹¹ nm²，
 但粗细差检查仍可能未通过。误差界只针对固定偶极矩的整周积分。
+
+## Analyzer and coherent port / 检偏与相干接收
+
+For the collection pupil read collection.diagnostics.azimuth_bound.
+power_nm2 applies separately to each Stokes component, s, p, total and
+selected powers as cross sections. With a coherent receive port,
+amplitude_nm bounds the complex amplitude error in modulus and balanced_W
+bounds each signed complementary power difference. Hold the dipoles,
+polar nodes and all reference settings fixed. No error bound for
+ratios, combined solver error, or actual hardware.
+
+After rotation to global axes each site's polarization factor has degree
+at most two. Power products have degree at most four. Use the bounding
+box diagonal for pair separations and the farthest distance from the
+specified phase origin for coherent amplitudes. Bound the projected
+field norm by the quadrature sum of s and p envelopes. Each normalized
+Stokes matrix and ideal analyzer has operator norm one.
+
+On a full turn substitute n=M−d in the periodic argument above for
+degree d. For a sector of angular width L radians, map [−1,1] to the
+sector. A Bernstein ellipse of parameter exp(β) reaches imaginary
+angle h=(L/2)sinh β. A degree-d trigonometric polynomial bounded by one
+on the real axis grows by at most exp(d h), by applying the maximum
+modulus principle to the associated Laurent polynomial times z^d on
+the disk and reversing for the exterior. The plane-wave factor grows
+by at most exp(t sinh h). Sum the Chebyshev coefficient bounds from
+degree 2M, since M-point Gauss-Legendre integrates through 2M−1.
+Positivity of weights gives the normalized angular error factor
+
+    min(2, 4 exp(d h + t sinh h − 2Mβ)/(1−exp(−β))).
+
+Minimize over sampled β. These are exact-arithmetic estimates.
+The regression includes 68° and 165° sectors and a full turn.
+
+整周算例中，接收相位原点相对首个体素偏移 (−200,32) nm。12 个
+方位节点的零相移差分约 10.25 pW，48 点约 0.449 pW。24 点的
+方位误差界已低于 0.003 pW。积分误差应与接收信号本身比较，
+散射总功率收敛不足以判断暗端读数。
