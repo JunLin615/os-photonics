@@ -60,3 +60,20 @@ for (const bad of [{radius_nm:0},{n:[1,-0.1]},{max_order:0},{angles_deg:[181]},
   try { run(bad) } catch (err) { rejected = err instanceof RangeError }
   if (!rejected) throw new Error('Expected invalid input rejection')
 }
+
+// Vacuum momentum. Isolate the electric dipole and compare a directional
+// series with exact angular integration and deliberately inadequate order.
+{
+  const q={force_irradiance_W_m2:1000}
+  const electric=run({...q,wavelength_nm:2,radius_nm:1,n:2,max_order:1})
+  near(electric.momentum.pressure_nm2,electric.extinction_nm2,1e-14)
+  const v=run(q),m=v.momentum,rough=run({...q,polar_nodes:2}).momentum
+  near(m.angular_difference_nm2,0,1e-8)
+  near(m.pressure_nm2,33948.82391397,1e-6)
+  near(m.longitudinal_N,1.13241087319e-19,1e-29)
+  near(rough.pressure_nm2,m.pressure_nm2,1e-10)
+  if(Math.abs(rough.angular_difference_nm2)<8000)throw Error('first moment alias missed')
+  const lossy=run({...q,n:[1.5,.01],radius_nm:50})
+  near(lossy.momentum.angular_difference_nm2,0,1e-10)
+  near(lossy.momentum.pressure_nm2,lossy.extinction_nm2-lossy.momentum.scattered_first_nm2,1e-9)
+}
