@@ -1031,3 +1031,46 @@ Ignoring both effects makes all 640 frames incompatible.
 相位信号与导频各提供四通道暗帧，假定各自暗率稳定，用时长比换算，
 再按独立效率范围约束同一正交分量。合成 0.2% 和 1% 校准界均覆盖，
 误用等暗且无效率偏差时 640 帧全不相容。实际曝光时长须另行校准。
+
+### Spectral drift after monitoring / 监测后光谱畸变
+
+In a `line_monitor` frame, supply normalized_distance as a decimal
+string in [0,2] to predict a new power spectrum on the same support
+with the same total irradiance and prescribed phase law. The three
+monitor channels still see one common spectrum. Bound the
+Wasserstein-1 distance to the target in t=(λ−λ₀)/half_nm, i.e. mean
+absolute displacement under some power-preserving coupling divided
+by the half width. This additional bound must come from outside the
+monitor counts. At present omit extra_phase_rad when using this field.
+
+Each Chebyshev term Tⱼ ranges from −1 to 1 with derivative bounded by
+j². For a polynomial with force coefficients cⱼ, add at most
+Σ |cⱼ| min(2,j² normalized_distance) to either side, reported as
+transport_cost_N. Both original moment enclosures already include a
+uniform interpolation and tail radius around the monitor polynomial
+average. Apply that radius to the target polynomial average. This
+requires no derivative estimate for the discarded terms.
+
+Run `python -I tests/line_transport.py` for shifted masses and analytic
+uniform averages. Run `python -I benchmarks/line_transport.py` for the
+[registered holdout](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8232993056).
+Each monitored atom t spreads to (1−ε)t+εU with U uniform on [−1,1].
+Since E|U−t|=(1+t²)/2 for fixed t, a distance bound is 0.61848ε
+for either twin. target_N uses eight-point Gauss integration of the
+degree-15 polynomial and adds the same uniform remainder. This
+independent integration uses binary64 without a roundoff enclosure.
+controls, truth and force_covered refer to the original **monitor**
+case. Use target_signs and target_covered for the new spectrum.
+
+若监测后只有功率谱形发生变化，另给归一化平均波长搬移距离上界，
+即可在原支撑内估计新光谱的力区间。两端总功率相同，沿用既定相位律。
+目标连续谱的高斯积分只独立检查加权，未独立复算整个电磁场。
+
+The transport bound covers all 1536 target pairs. At ε=0.002 it resolves
+128/128 high and 64/128 low at each calibration setting. At ε=0.05 and
+0.25 it resolves none. Reusing the monitor spectrum at ε=0.05 covers
+only 24 and 122 high pairs per 128 (errors 0 and 0.001). At ε=0.25 the
+unchanged model covers 0 and 64 high pairs respectively and predicts
+the wrong sign pair in 64 of 128 high cases at each setting.
+展宽参数 0.25 时误用原谱在两档校准下均错判 64/128 高计数帧。
+搬移界可覆盖全部真值，参数 0.05 和 0.25 仍全未决。
