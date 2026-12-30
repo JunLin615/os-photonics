@@ -136,3 +136,39 @@ all incident angles together or production yield.
 
 For explicit sites, optional [footprint](deposition.md) bounds the uniformly
 illuminated mean and passing area using independent layer slope and error limits.
+
+## Unknown pairing of sites and rays / 测点与光线的未知配对
+
+Run `python examples/robust_dichroic.py`. For a separate mean-leakage
+criterion use the D500 stack at two sites with −1% and +1% thickness
+scaling and two 532 nm p rays at 40° and 50°. Assign equal incident power
+to each site and equal incident power to each direction. Independent
+mixing gives T≈0.05251. Pairing thin with 40° gives T≈0.04335, pairing
+thin with 50° gives T≈0.06167. The marginals alone cannot confirm T≤0.06.
+Blocking thin/50° rules out the second assignment. This is a distinct
+question from the pointwise worst-case criterion earlier in the example.
+
+Set `transport={"source":"synthetic marginal powers","quantity":"T"}`
+in a tolerance request with explicit points and samples (80 combined at
+most). Weights on each side must represent incident power on the same
+covered device, normalized separately. Optional allowed is a Boolean
+point × sample mask common to the scenarios. Incompatible supports raise
+an error. Each sample carries wavelength, angle, polarization and optionally
+plate coherence together. No coherent cross terms between samples.
+No interpolation between sites or simultaneous footprint assumptions.
+
+The ordinary mean and point pass flags still describe independent mixing,
+even if that assignment violates the mask. For the constrained result read
+scenarios[i].transport. It contains a response matrix for one of R,T,A.
+Minimize and maximize its sum weighted by a nonnegative joint flow having
+the supplied row and column sums. Residual paths allow earlier assignments
+to be reversed. Each endpoint includes flow, marginal L1 residual and dual
+potentials. For a minimum, sites[i]+rays[j] ≤ response[i][j] wherever
+allowed. Reverse the inequality for a maximum. Weight these potentials
+by the marginals and sum to verify the dual. The range includes 1e−10
+numerical padding. Fractions must exceed 1e−12. The solver stops at
+1e−13 unassigned mass. These extrema concern a single metric.
+
+测点权重需代表实际入射光功率份额。若只知道光线与测点各自占比，
+可用 transport 计算所有允许配对下的功率范围并保留两端方案。
+若配对已知，直接使用联合功率。不同指标的最坏配对未必能同时实现。

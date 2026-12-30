@@ -52,3 +52,48 @@ if __name__ == "__main__":
     for label, data in [("screen", screening), ("challenge", challenge)]:
         print(json.dumps(dict(stage=label, selected=selected, feasible=data["feasible"],
                               constraints={d["id"]: d["binding"] for d in data["evaluated"]})))
+
+    # A separate criterion on mean pump leakage, with only the two
+    # marginals known. A site weight now denotes incident power.
+    stack = candidate(500)["stack"]
+    points = [dict(x_mm=x, y_mm=0, relative=.01*x) for x in [-1,1]]
+    rays = [dict(wavelength_nm=532, polarization="p", angle_deg=a, weight=1)
+            for a in [40,50]]
+    coupling = dict(source="synthetic marginal powers", quantity="T")
+    study = dict(stack,task="tolerance", samples=rays, transport=coupling,
+                 scenarios=[dict(id="gradient",points=points)])
+    result = solve(study)["result"]["scenarios"][0]
+    box = result["transport"]
+    independent = result["mean"]["T"]
+    assert box["minimum"]["value"] < independent < .06 < box["maximum"]["value"]
+    assert abs(independent-sum(box["range"])/2) < 1e-11
+    print("532 nm p", independent, box)
+    # A blocked pair plus exact marginal balance pins the remaining flow.
+    fixed = dict(coupling,allowed=[[True,False],[True,True]])
+    locked = solve(dict(study,transport=fixed))["result"]["scenarios"][0]["transport"]
+    assert locked["range"][1] < .06
+    assert locked["maximum"]["flow"] == [[.5,0],[0,.5]]
+
+    # Independent finite enumeration with unequal integer marginal weights.
+    from itertools import permutations
+    samples = rays + [dict(rays[0],angle_deg=45,weight=2)]
+    sites = points + [dict(x_mm=0,y_mm=0,weight=2)]
+    test = dict(study,samples=samples,scenarios=[dict(id="three",points=sites)])
+    match = solve(test)["result"]["scenarios"][0]["transport"]
+    ids = (0,1,2,2)
+    possibilities = [sum(match["response"][i][j] for i,j in zip(ids,order))/4
+                     for order in permutations(ids)]
+    for key,goal,sign in [("minimum",min(possibilities),1),("maximum",max(possibilities),-1)]:
+        witness = match[key]
+        assert abs(witness["value"]-goal)<1e-12
+        assert abs(witness["dual"]-goal)<1e-12
+        for i,row in enumerate(match["response"]):
+            for j,value in enumerate(row):
+                assert sign*(value-witness["sites"][i]-witness["rays"][j]) >= -1e-12
+    try:
+        bad = dict(coupling,allowed=[[True,False,False],[False,True,True],[True,False,False]])
+        solve(dict(test,transport=bad))
+    except ValueError as error:
+        assert "Incompatible" in str(error)
+    else:
+        raise AssertionError("marginals incompatible with allowed pairs")

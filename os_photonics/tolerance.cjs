@@ -78,19 +78,20 @@ module.exports = function tolerance(input) {
     if (l.bounds_nm!==undefined) interval(l.bounds_nm,'bounds_nm',0,Infinity)
     return l.thickness_nm
   })
-  function evaluate(t) {
+  function evaluate(t,record) {
     const all=layers.map((l,i)=>({...l,thickness_nm:t[i]}))
     const stack={...input,layers:all.slice(0,front.length),back_layers:all.slice(front.length)}
     const mean=powers(()=>0)
     for(const {wavelength_nm,angle_deg,polarization,weight,coherence=input.coherence} of rows) {
       const value=run({...stack,wavelength_nm,angle_deg,polarization,coherence})
       check(Math.abs(value.balance_error)<1e-8,'Power imbalance')
+      if(record) record.push(value[input.transport.quantity])
       for(const k of channels) mean[k]+=value[k]*(weight/totalWeight)
     }
     return mean
   }
-  function assess(t) {
-    const response = evaluate(t)
+  function assess(t,record) {
+    const response = evaluate(t,record)
     const violations = []
     layers.forEach((l,i) => {
       if (allowed_materials && !allowed_materials.includes(l.material_id)) {
@@ -129,6 +130,9 @@ module.exports = function tolerance(input) {
   check(Array.isArray(scenarios), 'Expected scenarios array')
   if(input.footprint!==undefined) check(scenarios.length&&scenarios.every(s=>s.points!==undefined),
     'Footprint requires explicit sites')
+  if(input.transport!==undefined) check(input.transport&&input.footprint===undefined&&
+    samples&&scenarios.length&&scenarios.every(s=>Array.isArray(s.points)&&
+    s.points.length+rows.length<=80),'Transport needs explicit sites and samples, at most 80 combined')
   const ids = new Set()
   const results = scenarios.map(s => {
     check(named(s.id) && !ids.has(s.id), 'Expected unique scenario id')
@@ -136,12 +140,13 @@ module.exports = function tolerance(input) {
     const shared = offsets(s)
     const {points=[{x_mm:0,y_mm:0}]} = s
     check(Array.isArray(points) && points.length>0, 'Expected nonempty points')
-    const samples = points.map(p => {
+    const matrix=input.transport?points.map(()=>[]):null
+    const samples = points.map((p,i) => {
       const {x_mm,y_mm,weight=1} = p
       check([x_mm,y_mm,weight].every(Number.isFinite) && weight>0, 'Invalid coordinate or weight')
       const local = offsets(p)
       const t = d.map((x,i) => x+shared[i]+local[i])
-      return {x_mm,y_mm,weight, ...assess(t)}
+      return {x_mm,y_mm,weight, ...assess(t,matrix?.[i])}
     })
     const total = samples.reduce((sum,p) => sum+p.weight,0)
     check(Number.isFinite(total), 'Invalid total weight')
@@ -151,6 +156,8 @@ module.exports = function tolerance(input) {
     const pass_fraction = samples.reduce((s,p) => s+(p.pass ? p.weight/total : 0),0)
     const area=input.footprint===undefined?{}:{
       footprint:require('./batchfootprint.cjs')(input,layers,rows,totalWeight,samples,power_atol)}
+    if(matrix) area.transport=require('./raytransport.cjs')(input.transport,
+      samples.map(p=>p.weight/total),rows.map(r=>r.weight/totalWeight),matrix)
     return {...area,id:s.id,mean,minimum,maximum,pass_fraction,pass:samples.every(p => p.pass),samples}
   })
   let challenges
