@@ -107,6 +107,44 @@ mode reader see [cubereceiver](cubereceiver.md).
 狭缝再设计通过原八点后仍存在谱线与制造偏差反例。两类检查都需要保留
 未覆盖工况，不能推广为真实仪器的验收结论。
 
+## From absorbed light to a temperature limit / 从吸收到温升限值
+
+These **separate synthetic cases** use different illumination, geometry
+and conversion assumptions. Do not transfer a fitted heat fraction
+between them. Each row uses scripts and engine from the same Photonics
+checkout. Use Physics [c02eef56d1c519d8b876d8063dbd834e85165fa2](https://github.com/JunLin615/os-physics/tree/c02eef56d1c519d8b876d8063dbd834e85165fa2)
+where indicated.
+
+| Question | Photonics checkout | Command and evidence |
+|---|---|---|
+| Does a 100 µW shot put at most 7 µW into the specimen? | [8dde1f2](https://github.com/JunLin615/os-photonics/tree/8dde1f2096958b571d2e5cdd46bbe07065550b19) + Physics | [`python examples/calorimetry.py`](https://github.com/JunLin615/os-photonics/actions/runs/52669659824/job/163011395222) |
+| Can two spectral observations predict local heating at 580 nm? | [2175858](https://github.com/JunLin615/os-photonics/tree/2175858740ea5d73f7c845b04b73ce13eb39033c) | [`python -m os_photonics.oscillator_heat < examples/oscillator_heat.json`](https://github.com/JunLin615/os-photonics/actions/runs/52693076982) |
+| Does 1 nW total limit the hottest cell to 5 mK above the sink? | [0541ccf](https://github.com/JunLin615/os-photonics/tree/0541ccf08b6f969717395d1b1e863b5c5532d0ff) + Physics | [`python examples/cube_depth.py`](https://github.com/JunLin615/os-photonics/actions/runs/52695149958) |
+
+For each checkout, start in its root with Node.js 18+ available.
+Use a fresh Python environment, e.g. Python 3.14 as in the installed
+checks. Install with `python -m pip install . ../os-physics` for a sibling
+Physics checkout or `python -m pip install .` for the standalone row.
+For disconnected installation provide build and runtime wheels locally.
+
+- [Specimen and mount](spectralbalance.md). The final red-weighted
+  line uses a rising weight within 500–502 nm. Multiply fractions by
+  100 for µW. Optical observations alone permit more than 7 µW.
+  Two-site calorimetry gives 6.555–6.778 µW before the held-out shot.
+  See the [independent replay](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8209114638).
+- [Oriented layer](oblique.md). With fixed conversion the supplied input
+  gives 5.636–5.831 µW. Adding `"max_change_per_nm":[0.00025,0.00025]`
+  permits 6.034 µW. The slope limit is an input assumption.
+- [Finite cubes](voxelheat.md). Two-region heat allocation alone gives
+  4.354–7.927 mK on the 20 nm thermal grid. At the end of the script,
+  a fixed probe volume and reading give upper bounds of 4.613 and
+  5.202 mK at 20 and 10 nm. The reversal precludes certification from
+  the coarse estimate. Neither grid bounds the continuum peak.
+
+三组算例分别检查样品和支架热量分离、转热比例的波长假设、热源空间
+分配与热网格。各输入独立。例中的读数及误差均为合成条件。判断限值
+时需分别核对光学吸收、实际转热部分及温升，不能把三者混用。
+
 ## Cross-method challenges / 跨方法复核
 
 Run these scripts after installation. Every comparison here uses
