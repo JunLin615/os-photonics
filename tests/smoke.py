@@ -3960,6 +3960,9 @@ subprocess.run([sys.executable,"-I",str(script.with_name("alignment.py"))],check
 subprocess.run([sys.executable,"-I",str(script.with_name("transported_pump.py"))],check=True)
 subprocess.run([sys.executable,"-I",str(script.with_name("partial_analyzer.py"))],check=True)
 
+for check in ("complex_gain.py","film_loads.py","film_window.py"):
+    subprocess.run([sys.executable,"-I",str(script.parents[1]/"tests"/check)],check=True)
+
 # Selected Python-only utilities have independent JSON stdin contracts.
 from os_photonics.utilities import guide as utility_guide
 from importlib import import_module
