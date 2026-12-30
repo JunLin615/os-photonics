@@ -227,3 +227,30 @@ absorbing uniaxial layer at 43° and compares each integral with flux.
 取四个等宽区间，等距采样恰好全部落在驻波波腹，减半采样数也看不出
 误差。开启积分选项后，短段内先积耗散，再按散射组合关系逐段累积。
 返回各段吸收与总和。合成厚膜例中原采样结果高估 60%。
+
+## Oriented Lorentz oscillators / 非正交色散与吸收轴
+
+For a reciprocal dielectric with differently oriented resonances use
+one `oriented_lorentz` in place of principal or circular indices. In
+the laboratory frame ε = ε∞ I + Σ χⱼ aⱼ aⱼᵀ. A real nonzero `axis` is
+normalized to aⱼ. Each `term` is [strength f, resonance wavelength λ₀
+in nm, γ/ω₀]. For r=λ₀/λ, χ = f/(1−r²−i r γ/ω₀). Use 1–32 positive
+oscillators, real positive ε∞, an explicit source and valid_nm.
+There is no orthogonality requirement. The dispersive and loss tensors
+may have different principal axes. The term weights Im χ are positive.
+The exposed loss_channels now have one entry per oscillator in input
+order. Spatial interference uses the same channels at every angle.
+
+```python
+from os_photonics import solve
+sample = {"task":"crystalheat","stack":{"layers":[{"thickness_nm":180,"oriented_lorentz":{"source":"synthetic","valid_nm":[480,700],"epsilon_inf":2.25,"terms":[{"axis":[1,0,0],"term":[0.02,515,0.08]},{"axis":[1,1,0],"term":[0.04,620,0.12]},{"axis":[0,0,1],"term":[0.03,580,0.1]},{"axis":[1,-1,1],"term":[0.07,550,0.15]}]}}],"substrate_n":1.52},"wavelength_nm":532,"period_nm":1200,"source":"synthetic crystal","orders":[{"m":-1,"jones":[[0,0],[1,0]],"normal_W_m2":50000000},{"m":1,"jones":[[1,0],[0,0]],"normal_W_m2":50000000}],"volume":{"shape":[16,8],"length_y_m":0.00001,"center_m":[0,0,0],"loss_atol":0.00001},"intervals":32}
+print(solve(sample)["result"]["volume"]["total_W"])
+print(solve(dict(sample,integral=True))["result"]["volume"]["total_W"])
+```
+
+示例为 532 nm、四个合成振子、两束相干光。一个周期入射 1.2 mW，
+计算得到吸收约 263.421 µW。两种深度积分分别与净通量核对。
+另在 35° 单束 p 偏振入射时，各振子贡献与 Im χⱼ |aⱼ·E|² 成正比，
+总吸收率约 0.2464684。单振子退化为单轴介质，反转振子方向或将其
+拆分成两个同频半强度振子不改变复振幅。执行 `node tests/oblique.cjs`
+及安装后的 `python tests/smoke.py`。没有真实光谱拟合或域外外推。
