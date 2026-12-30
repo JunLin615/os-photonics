@@ -94,7 +94,7 @@ def _paired_response(chains,values,incident,rear,hop,weight,gamma,radius,overlap
             [summarize(*v) for v in layers],samples)
 
 
-def project_heat(result, *, weights, source):
+def project_heat(result, *, weights, source, monitor=None):
     """Optimize a linear response to cell absorption with one common coherence."""
     forms = result["spatial"]["cell_forms"]
     if (not isinstance(source,str) or not source.strip() or len(weights)!=len(forms)
@@ -104,19 +104,69 @@ def project_heat(result, *, weights, source):
     radius = result.get("partner",{}).get("radius",0.)
     a = sum(w*r["diagonal"] for w,r in zip(weights,forms))
     z = sum(w*complex(*r["cross"]) for w,r in zip(weights,forms))
+    def evaluate(gamma):
+        if abs(gamma)>radius:
+            gamma *= (radius/abs(gamma))*(1-1e-15)
+        cells = [(r["diagonal"]+(gamma*complex(*r["cross"])).real)/(1+beta*gamma.real)
+                 for r in forms]
+        value = sum(w*f for w,f in zip(weights,cells))
+        return dict(value=value,gamma=[gamma.real,gamma.imag],cell_fractions=cells)
+
     def endpoint(sign):
         v = _extrema(a,z,beta,radius)[int(sign>0)]
         normal = z-v*beta
         gamma = sign*radius*normal.conjugate()/abs(normal) if normal else 0j
-        cells = [(r["diagonal"]+(gamma*complex(*r["cross"])).real)/(1+beta*gamma.real)
-                 for r in forms]
-        check = sum(w*f for w,f in zip(weights,cells))
-        if abs(check-v)>1e-9*max(1.,abs(v)):
+        row = evaluate(gamma)
+        if abs(row["value"]-v)>1e-9*max(1.,abs(v)):
             raise ValueError("unresolved coherence endpoint")
-        return dict(value=v,gamma=[gamma.real,gamma.imag],cell_fractions=cells)
+        return row
+
     low,high = endpoint(-1),endpoint(1)
-    return dict(source=source,weights=weights,minimum=low,maximum=high,
-                range=[low["value"],high["value"]])
+    result_info = dict(source=source,weights=weights,minimum=low,maximum=high,
+                       range=[low["value"],high["value"]])
+    if monitor is None:
+        return result_info
+    if ("partner" not in result or not isinstance(monitor,dict)
+            or monitor.get("port") not in ("T","R")
+            or not isinstance(monitor.get("source"),str) or not monitor["source"].strip()):
+        raise ValueError("specify a sourced paired-beam monitor")
+    lower,upper = monitor["range"]
+    if (not all(type(v) in (int,float) and isfinite(v) for v in (lower,upper))
+            or not 0<=lower<=upper<=1):
+        raise ValueError("expected ordered power fractions")
+    info = dict(monitor=monitor,status="unresolved")
+    result_info["conditioned"] = info
+    if monitor.get("simultaneous") is not True or monitor.get("saturated") is not False:
+        return result_info
+    observed = result["ports"][monitor["port"]]
+    pad = 1e-11
+    if observed["range"][1]<lower-pad or observed["range"][0]>upper+pad:
+        info.update(status="incompatible")
+        return result_info
+
+    # A level v clips the disk along Re(gamma*(z-v*beta))=v-a.
+    # On that chord a second linear fraction has endpoint extrema.
+    p,q = observed["diagonal"],complex(*observed["cross"])
+    candidates = [0j,complex(*low["gamma"]),complex(*high["gamma"])]
+    for v in (lower,upper):
+        normal = (q-v*beta).conjugate()
+        length = abs(normal)
+        if not length:
+            continue
+        distance = (v-p)/length
+        if abs(distance)<=radius+1e-13:
+            half = sqrt(max(0.,radius**2-distance**2))
+            candidates.extend((normal/length)*complex(distance,sign*half) for sign in (-1,1))
+    accepted = []
+    for gamma in candidates:
+        power = (p+(gamma*q).real)/(1+beta*gamma.real)
+        if lower-pad<=power<=upper+pad:
+            accepted.append(dict(evaluate(gamma),monitor_fraction=power))
+    if accepted:
+        accepted.sort(key=lambda r:r["value"])
+        info.update(status="bounded",minimum=accepted[0],maximum=accepted[-1],
+                    range=[accepted[0]["value"],accepted[-1]["value"]])
+    return result_info
 
 
 def propagate(*, source, layers, substrate_n, thickness_nm, wavelength_nm,
