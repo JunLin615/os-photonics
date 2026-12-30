@@ -31,7 +31,7 @@ def direct(optics,beam,candidate,flat=False):
     return np.array(obs),force
 
 
-def trial(optics,amp,phase,export,floor=1e-24):
+def trial(optics,amp,phase,export,floor=1e-24,propose_only=False):
     beam = (1+amp)*np.exp(1j*np.deg2rad(phase))
     m,y,f,_ = continuous(optics,.001,48,beam)
     y = y/m[0]
@@ -49,6 +49,8 @@ def trial(optics,amp,phase,export,floor=1e-24):
     window = ([1e22*r,1e22*d.real,-1e22*d.imag],floor*1e22-1e22*c,10-1e22*c)
     proposal = _compare(study=q,phases=64,correlated=True,linear_window=window)
     candidate = proposal["candidate"]
+    if propose_only:
+        return candidate
     for row,value in zip(q["readings"],y):
         row["observed"] = _json(value)
     x,w = nodes(optics,32)
