@@ -40,3 +40,42 @@ for pol in ("TE", "TM"):
         assert abs(first["centroid_nm"]+second["centroid_nm"]-120) < 1e-4
         assert first["rise_K"] < second["rise_K"]
         print(json.dumps(dict(line_heat=pol, scale=scale, plus=first, minus=second)))
+
+
+def depth_partition(out):
+    """Both z faces isothermal. Power to +z is the first depth moment / depth."""
+    grid = quarter_grid(out["heat"])["grid"]
+    nx, _, nz = grid["shape"]
+    dx,length,dz = grid["spacing_m"]
+    q = [v*dx*length*dz for v in grid["generation_W_m3"]]
+    total = sum(q)
+    assert abs(total-out["absorbed_W"])<1e-15
+    positive = sum(w*((i//nx)+.5)/nz for i,w in enumerate(q))
+    bath = 300.
+    grid.update(k_W_mK=1.,faces={side:dict(temperature_K=bath) for side in ("z-","z+")})
+    result = thermal(dict(kind="thermal",grid=grid))
+    # A cell center sits half a step from the fixed-temperature face.
+    coefficient = 2*dx*length/dz
+    front,back = [coefficient*sum(t-bath for t in row) for row in
+                  (result["temperature_K"][:nx],result["temperature_K"][-nx:])]
+    assert abs(front+back-total)<1e-6*total
+    assert abs(back-positive)<1e-6*total
+    return dict(total_W=total,positive_z_W=back,negative_z_W=front,
+                moment_fraction=positive/total,far_balance_W=out["balance_error_W"])
+
+
+for pol in ("TE","TM"):
+    for scale in (1,2):
+        rows = [[v]*scale for v in [[1.3,.04],1,1,[1.3,.04]] for _ in range(scale)]
+        device = dict(wavelength_nm=532,pitch_nm=30/scale,indices=rows,
+                      padding_cells=6*scale,pml_cells=12*scale,polarization=pol)
+        cases = [dict(base,device=device,opposed_pupil=[
+            dict(range_deg=[-45,45],amplitude=[0,sign])]) for sign in (1,-1)]
+        left,right = [o["result"] for o in solve(cases)]
+        assert left["status"]==right["status"]=="converged"
+        assert abs(left["forward_out_W"]-right["backward_out_W"])<1e-11
+        plus,minus = map(depth_partition,(left,right))
+        assert abs(plus["total_W"]/minus["total_W"]-1)<1e-6
+        assert abs(plus["positive_z_W"]/minus["negative_z_W"]-1)<1e-5
+        assert (plus["moment_fraction"]>.5)==(pol=="TE")
+        print(json.dumps(dict(opposed_heat=pol,scale=scale,plus=plus,minus=minus)))
