@@ -1,0 +1,154 @@
+{
+  "task": "volumegrid",
+  "optical": {
+    "task": "voxelheat",
+    "source": "synthetic",
+    "device": {
+      "task": "cubewave",
+      "wavelength_nm": 532,
+      "pitch_nm": 40,
+      "cells": [
+        {
+          "ijk": [
+            0,
+            0,
+            0
+          ],
+          "oriented_lorentz": {
+            "source": "synthetic",
+            "valid_nm": [
+              480,
+              700
+            ],
+            "epsilon_inf": 2.25,
+            "terms": [
+              {
+                "axis": [
+                  1,
+                  0,
+                  0
+                ],
+                "term": [
+                  0.02,
+                  515,
+                  0.08
+                ]
+              },
+              {
+                "axis": [
+                  1,
+                  1,
+                  0
+                ],
+                "term": [
+                  0.04,
+                  620,
+                  0.12
+                ]
+              },
+              {
+                "axis": [
+                  0,
+                  0,
+                  1
+                ],
+                "term": [
+                  0.03,
+                  580,
+                  0.1
+                ]
+              },
+              {
+                "axis": [
+                  1,
+                  -1,
+                  1
+                ],
+                "term": [
+                  0.07,
+                  550,
+                  0.15
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "ijk": [
+            1,
+            -1,
+            0
+          ],
+          "n": [
+            1.65,
+            0.01
+          ]
+        }
+      ],
+      "refine_ijk": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    "irradiance_W_m2": 100000000,
+    "origin_m": [
+      0,
+      0,
+      0
+    ],
+    "axes_bench": [
+      [
+        1,
+        0,
+        0
+      ],
+      [
+        0,
+        1,
+        0
+      ],
+      [
+        0,
+        0,
+        1
+      ]
+    ],
+    "octant_heat": true,
+    "local_conversion": {
+      "source": "synthetic",
+      "fractions": [
+        [
+          0.8,
+          0.2,
+          0.2,
+          0.2
+        ],
+        [
+          0.5
+        ]
+      ]
+    }
+  },
+  "weights": true,
+  "grid": {
+    "frame": "bench",
+    "origin_m": [
+      -2e-8,
+      -6e-8,
+      -2e-8
+    ],
+    "shape": [
+      4,
+      4,
+      2
+    ],
+    "spacing_m": [
+      2e-8,
+      2e-8,
+      2e-8
+    ]
+  }
+}

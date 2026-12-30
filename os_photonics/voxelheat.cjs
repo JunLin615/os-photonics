@@ -34,7 +34,7 @@ function audit(values,total) {
 }
 
 module.exports = function voxelheat({
-  device, source, focus, octant_heat=false, irradiance_W_m2, origin_m, axes_bench, sheet_z_m, balance_rtol=1e-8
+  device, source, focus, local_conversion, octant_heat=false, irradiance_W_m2, origin_m, axes_bench, sheet_z_m, balance_rtol=1e-8
 }) {
   check(typeof source==='string' && source.trim(),'Missing source provenance')
   if (focus===undefined) check(Number.isFinite(irradiance_W_m2) && irradiance_W_m2>=0,'Expected nonnegative irradiance')
@@ -54,6 +54,17 @@ module.exports = function voxelheat({
   check(['voxel','voxeliter','cubewave'].includes(solver),'Expected voxel, voxeliter or cubewave')
   check(typeof octant_heat==="boolean" && (!octant_heat ||
     (solver==="cubewave" && device.refine_ijk?.length)), "Octant heat needs local cubewave refinement")
+  if(local_conversion!==undefined) {
+    const {source:label,fractions}=local_conversion
+    check(solver==='cubewave'&&typeof label==='string'&&label.trim()&&
+      Array.isArray(fractions)&&fractions.length===device.cells.length,
+      'Use sourced cubewave conversion fractions in parent order')
+    fractions.forEach((row,i)=>{
+      const count=device.cells[i].oriented_lorentz?.terms?.length??1
+      check(Array.isArray(row)&&row.length===count&&row.every(v=>Number.isFinite(v)&&v>=0&&v<=1),
+        'Use one heat fraction per oscillator or a single fraction for an isotropic cell')
+    })
+  }
   let beam
   if (focus!==undefined) {
     check(solver==='voxeliter' && irradiance_W_m2===undefined && focus &&
@@ -79,23 +90,24 @@ module.exports = function voxelheat({
     const pieces=parent.children??Array.from({length:8},(_,i)=>{
       const octant=[i>>2,(i>>1)&1,i&1]
       return {octant,center_nm:parent.center_nm.map((v,j)=>v+(octant[j]-.5)*device.pitch_nm/2),
-        absorption_nm2:parent.absorption_nm2/8}
+        absorption_nm2:parent.absorption_nm2/8,
+        oscillator_nm2:parent.oscillator_nm2?.map(x=>x/8)}
     })
     return pieces.map(m=>{
       const ijk=parent.ijk.map((v,j)=>2*v+m.octant[j])
       check(ijk.every(Number.isSafeInteger),"Unresolved half-pitch index")
-      return {ijk,absorption_nm2:m.absorption_nm2,center_nm:m.center_nm}
+      return {ijk,absorption_nm2:m.absorption_nm2,oscillator_nm2:m.oscillator_nm2,center_nm:m.center_nm}
     })
   }) : parents
   if(octant_heat)optical.heat_pitch_nm=device.pitch_nm/2
   const scale = irradiance_W_m2*1e-18
-  const total_W = absorption_nm2*scale
+  const absorbed_W = absorption_nm2*scale
   const extinction_W = extinction_nm2*scale
   const scattering_W = scattering_nm2*scale
-  const balance_error_W = extinction_W-scattering_W-total_W
+  const balance_error_W = extinction_W-scattering_W-absorbed_W
   const pitch = (sphere?result.sphere.pitch_nm:device.pitch_nm)*1e-9/(octant_heat?2:1)
   const cell_volume_m3 = pitch**3
-  check([total_W,extinction_W,scattering_W,balance_error_W,cell_volume_m3].every(Number.isFinite)
+  check([absorbed_W,extinction_W,scattering_W,balance_error_W,cell_volume_m3].every(Number.isFinite)
     && cell_volume_m3>0,'Unresolved volume or power scale')
   let angular=true
   if (beam) {
@@ -117,7 +129,23 @@ module.exports = function voxelheat({
   }
   const local = moments.map(m => (sphere?m.material_centroid_nm:m.center_nm).map(v => v*1e-9))
   const points_m = local.map(bench)
+  let total_W=absorbed_W,conversion
   const power_W = moments.map(m => m.absorption_nm2*scale)
+  if(local_conversion!==undefined) {
+    const other_W=[],absorbed_by_term_W=[]
+    moments.forEach((m,i)=>{
+      const f=local_conversion.fractions[octant_heat?Math.floor(i/8):i]
+      const parts=(m.oscillator_nm2??[m.absorption_nm2]).map(v=>v*scale)
+      audit(parts,power_W[i])
+      absorbed_by_term_W.push(parts)
+      power_W[i]=parts.reduce((s,x,j)=>s+x*f[j],0)
+      other_W.push(parts.reduce((s,x,j)=>s+x*(1-f[j]),0))
+    })
+    total_W=power_W.reduce((s,v)=>s+v,0)
+    const total_other_W=other_W.reduce((s,v)=>s+v,0)
+    conversion={...local_conversion,absorbed_W,absorbed_by_term_W,other_W,total_other_W,
+      partition_error_W:audit([total_W,total_other_W],absorbed_W)}
+  }
   const volumes = moments.map(m=>sphere?m.material_volume_nm3*1e-27:cell_volume_m3)
   check(volumes.every(v=>Number.isFinite(v)&&v>0),'Unresolved occupied volumes')
   const density_W_m3 = power_W.map((w,i) => w/volumes[i])
@@ -136,7 +164,7 @@ module.exports = function voxelheat({
       optical_points_m,optical_centroid_m,
       optical_shift_m:optical_centroid_m?.map((x,i)=>x-volume.centroid_m[i])??null})
   } else Object.assign(volume,{cell_volume_m3,edges_m:edges})
-  const output = {optical,volume,heat:null,projection:null,extinction_W,scattering_W,balance_error_W,
+  const output = {optical,volume,...(conversion?{conversion}:{}),heat:null,projection:null,extinction_W,scattering_W,balance_error_W,
     mapping_error_W:audit(power_W,total_W),
     density_error_W:audit(density_W_m3.map((q,i) => q*volumes[i]),total_W),
     diagnostics:{...result.diagnostics,...(octant_heat?{heat_pitch_nm:device.pitch_nm/2}:{}),balance_error_nm2,balance_rtol,
