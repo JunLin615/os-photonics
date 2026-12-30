@@ -172,3 +172,30 @@ numerical padding. Fractions must exceed 1e−12. The solver stops at
 测点权重需代表实际入射光功率份额。若只知道光线与测点各自占比，
 可用 transport 计算所有允许配对下的功率范围并保留两端方案。
 若配对已知，直接使用联合功率。不同指标的最坏配对未必能同时实现。
+
+### One synchronized monitor / 同步参考谱线
+
+In the same example set transport.monitor to
+`{"source":"synthetic synchronized line","quantity":"T","wavelength_nm":560,"range":[0.29,0.30]}`.
+The hard interval describes a calibrated power fraction. Every sample
+keeps its site assignment, incidence angle, polarization, coherence model
+and normalized fraction at the monitor line. Independently justify this
+shared flow before conditioning. Chromatic walkoff, spectral reweighting
+or unsynchronized exposures can invalidate it. In that case keep the
+unconditioned range. The synthetic D500 pump range contracts to
+[0.0527114,0.0538761]. Monitor [0.39,0.40] contradicts the model.
+
+Read transport.conditioned.status. Incompatible means the monitor misses
+its attainable interval. Unresolved reports insufficient numerical separation
+or search progress. Only bounded supplies target_range. Each endpoint
+records the same flow's monitor x and target y. If a free optimum lies
+outside the monitor strip, mix it with a flow on the other side. Optimize
+y−multiplier·x using the slope of this chord. The resulting dual plus
+the extreme multiplier·x over the measured interval bounds the endpoint.
+Refine with the new support point until the mixture attains this bound
+within 1e−9. The example independently enumerates all permutation chords
+for unequal fractions. Bounds omit optical model and calibration errors
+outside the supplied interval.
+
+只有参考谱线与目标谱线共享归一化联合功率分布时才能收紧区间。参考读数
+与模型矛盾时应核查标定和配准。不能据此单独判断膜厚错误。
