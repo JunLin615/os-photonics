@@ -153,7 +153,9 @@ function gmres(apply,b,rtol,max_iterations,restart) {
 // Apply G(r) = exp(ikr)/r³ [(t²−1+it)I + (3−t²−3it) uuᵀ], t=kr.
 // Work in pitch units with moments divided by pitch³. Pair symmetry
 // shares the interaction tensor without storing a table of pair blocks.
-function operator(sites,kd,diameter,linear,radial,harmonic) {
+function operator(sites,kd,diameter,linear,radial,harmonic,cacheBytes) {
+  const cache=new Float64Array(cacheBytes/8)
+  let filled=false
   const project=harmonic?require("./sphereHarmonic.cjs")(sites,kd,diameter):null
   const extra=radial?require('./sphereRadial.cjs')(sites,kd,diameter):null
   const update=linear?require('./sphereLinear.cjs')(sites,kd,diameter):null
@@ -208,13 +210,26 @@ function operator(sites,kd,diameter,linear,radial,harmonic) {
       }
     })
     const u = [0,0,0]
+    let cursor=0
     for (let i=0; i<sites.length; i++) for (let j=0; j<i; j++) {
-      for (let l=0; l<3; l++) u[l] = sites[i].point[l]-sites[j].point[l]
-      const r = Math.hypot(u[0],u[1],u[2]), t = kd*r
-      for (let l=0; l<3; l++) u[l] /= r
-      const c = Math.cos(t)/r**3, s = Math.sin(t)/r**3
-      const ar = c*(t*t-1)-s*t, ai = s*(t*t-1)+c*t
-      const br = c*(3-t*t)+3*s*t, bi = s*(3-t*t)-3*c*t
+      let ar,ai,br,bi
+      if(filled&&cursor<cache.length){
+        for(let l=0;l<3;l++)u[l]=cache[cursor++]
+        ar=cache[cursor++];ai=cache[cursor++]
+        br=cache[cursor++];bi=cache[cursor++]
+      }else{
+        for (let l=0; l<3; l++) u[l] = sites[i].point[l]-sites[j].point[l]
+        const r = Math.hypot(u[0],u[1],u[2]), t = kd*r
+        for (let l=0; l<3; l++) u[l] /= r
+        const c = Math.cos(t)/r**3, s = Math.sin(t)/r**3
+        ar = c*(t*t-1)-s*t; ai = s*(t*t-1)+c*t
+        br = c*(3-t*t)+3*s*t; bi = s*(3-t*t)-3*c*t
+        if(cursor<cache.length){
+          for(let l=0;l<3;l++)cache[cursor++]=u[l]
+          cache[cursor++]=ar;cache[cursor++]=ai
+          cache[cursor++]=br;cache[cursor++]=bi
+        }
+      }
       for (let pass=0; pass<2; pass++) {
         const source = pass===0 ? 6*i : 6*j
         const target = pass===0 ? 6*j : 6*i
@@ -230,6 +245,7 @@ function operator(sites,kd,diameter,linear,radial,harmonic) {
         }
       }
     }
+    filled=true
     return y
   }
 }
@@ -336,7 +352,7 @@ module.exports = input=>voxeliter(input)
 module.exports.focus = (input,drive)=>voxeliter(input,drive)
 module.exports.quadrature = quadrature
 function voxeliter({
-  wavelength_nm,pitch_nm,cells,origin_nm,sphere,counter,force_irradiance_W_m2:I,interaction='pairs',background_n=1,
+  wavelength_nm,pitch_nm,cells,origin_nm,sphere,counter,force_irradiance_W_m2:I,interaction='pairs',background_n=1,pair_cache_bytes=0,
   direction=[0,0,1],polarization=[1,0,0],polar_nodes=12,azimuth_nodes=24,fields=false,
   rtol=1e-10,balance_rtol=1e-7,max_iterations=80,restart=12,max_cells=256
 },drive) {
@@ -411,7 +427,10 @@ function voxeliter({
     return [phasor(t),counter?mul(counter.amplitude,phasor(-t)):[0,0]]
   }
   const count = cells.length
-  const budget = {cells:count,unknowns:3*count,max_cells,max_iterations,restart,rtol,balance_rtol,
+  check(Number.isSafeInteger(pair_cache_bytes)&&pair_cache_bytes>=0&&
+    (!pair_cache_bytes||interaction==='pairs'),'Pair cache requires nonnegative bytes in pair mode')
+  const cached=Math.min(count*(count-1)/2,Math.floor(pair_cache_bytes/56))
+  const budget = {pair_cache_bytes:56*cached,cells:count,unknowns:3*count,max_cells,max_iterations,restart,rtol,balance_rtol,
     pairs_per_matvec:count*(count-1)/2,basis_bytes:48*count*(restart+1)}
   if (count>max_cells) return {status:'over_budget',budget,iterations:0,matvecs:0,residual:null}
 
@@ -441,7 +460,7 @@ function voxeliter({
     return {r,ijk,alpha,loss,E,point,fill,internal:geometry?divide([3,0],denom):null,eps}
   })
   const apply=interaction==='fft'?require('./fftgreen.cjs')(particles,kd,budget):
-    operator(particles,kd,geometry?.diameter_cells,geometry?.linear_correction,geometry?.radial_correction,geometry?.harmonic_correction)
+    operator(particles,kd,geometry?.diameter_cells,geometry?.linear_correction,geometry?.radial_correction,geometry?.harmonic_correction,budget.pair_cache_bytes)
   if(!apply) return {status:'over_budget',budget,iterations:0,matvecs:0,residual:null}
   const {x:solution,...info} = gmres(apply,rhs,rtol,max_iterations,restart)
   const summary = {method:'matrix-free cubic dipoles / restarted GMRES',budget,...info,
