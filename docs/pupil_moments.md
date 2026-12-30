@@ -2682,3 +2682,20 @@ bound does not exploit every joint implication of its own calibration.
 固定风险预算下，用负端读数约束正端份额。高计数档半径 .001 时只校准
 样品仍无法判定符号，而只校准参考或两者均校准时各 64 项均判正。
 未测量实际仪器的绝对效率。
+
+With share_calibration=true, also project sample constraints onto the
+same gain region. For sample scales giving a physical share interval
+strictly inside (0,1), divide measured odds by those inferred odds
+exactly as for a reference. This uses the same simultaneous events.
+An empty joint region returns calibration_mismatch. When strips are
+present, panels subdivides the color parameter.
+
+Run `python benchmarks/ramp_monitor.py --shared`. All 2880 intervals
+still cover and are nested inside the previous one-panel results.
+At 10¹⁰ with only the samples calibrated to .001, positive lower
+bounds increase from 0 to 32 out of 64, all at the negative mode
+endpoint. The other endpoint allows an exact tie at equal means.
+
+开启 share_calibration 后，将样品自身的负端标定与净份额共同约束同一
+增益区域。相同样本未重复计入风险。原高计数单独校准样品的 0/64
+变为 32/64，其余 32 项仍不能确定严格符号。

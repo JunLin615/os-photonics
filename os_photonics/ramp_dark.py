@@ -51,8 +51,10 @@ def _vertices(region, i, panels):
 
 def solve(*, source, kind, states, risk, bias_modes, independent, stationary,
           unsaturated, linear_poisson, gain_ratio, dark_factor, panels=1, gain_mode=None,
-          references=()):
+          references=(), share_calibration=False):
     """dark_factor bounds the bright/blocked background rate ratio per port."""
+    if type(share_calibration) is not bool:
+        raise ValueError("share_calibration must be boolean")
     if not isinstance(source, str) or not source.strip() or kind not in ("synthetic", "measured"):
         raise ValueError("provide a source and origin")
     result = dict(status="unresolved", difference_W=None, source=source, kind=kind, risk=risk)
@@ -117,8 +119,9 @@ def solve(*, source, kind, states, risk, bias_modes, independent, stationary,
     if any(w and p == 0 and q == 1 and l <= 0 and r >= 1
            for w, (p, q), (l, r) in zip(weights, shares, calibrated)):
         return dict(result, reason="net share unconstrained")
+    standards = []
+    constraints = list(shares[len(frames):])
     if references:
-        standards = []
         for row, (l, r) in zip(references, calibrated[len(frames):]):
             u, v = map(F, row["plus_share"])
             if not 0 < u <= v < 1:
@@ -126,16 +129,25 @@ def solve(*, source, kind, states, risk, bias_modes, independent, stationary,
             if max(l,u) > min(r,v):
                 return dict(result, status="reference_mismatch")
             standards.append(dict(row, plus_share=(max(l,u), min(r,v))))
-        region = _gain_region(g, h, standards, shares[len(frames):])
+    if share_calibration:
+        # Reuse the same count events. Their joint coverage already
+        # holds, so adding necessary gain conditions needs no new risk.
+        for s, (l, r), interval in zip(slopes, calibrated, shares):
+            if 0 < l <= r < 1:
+                standards.append(dict(gain_coefficient=s, plus_share=(l, r)))
+                constraints.append(interval)
+    if standards:
+        region = _gain_region(g, h, standards, constraints)
         if region is None:
-            return dict(result, status="reference_mismatch")
+            return dict(result, status="calibration_mismatch" if len(standards) > len(references)
+                        else "reference_mismatch")
         result["mode_interval"] = list(map(float, region[:2]))
         shares = shares[:len(frames)]
     bounds = []
     for i in range(panels):
         # Keep one shared color coefficient. If it is absent, retain
         # the original subdivision of the common baseline alone.
-        if references:
+        if standards:
             vertices = list(_vertices(region, i, panels))
         elif any(slopes):
             left, right = g, h
@@ -144,7 +156,7 @@ def solve(*, source, kind, states, risk, bias_modes, independent, stationary,
         t = F(2*i, panels)-1
         low, high = -bias-rem, bias+rem
         for w, (p, q), s, (a, b) in zip(weights, shares, slopes, calibrated):
-            if references:
+            if standards:
                 l = min(c+s*z for z,c,d in vertices)
                 r = max(d+s*z for z,c,d in vertices)
             else:
