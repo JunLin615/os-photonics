@@ -7,7 +7,7 @@ from .ramp_read import _geometry
 
 
 def solve(*, source, kind, states, risk, bias_modes, independent, stationary,
-          unsaturated, linear_poisson, gain_ratio, dark_factor, panels=1):
+          unsaturated, linear_poisson, gain_ratio, dark_factor, panels=1, gain_mode=None):
     """dark_factor bounds the bright/blocked background rate ratio per port."""
     if not isinstance(source, str) or not source.strip() or kind not in ("synthetic", "measured"):
         raise ValueError("provide a source and origin")
@@ -22,6 +22,13 @@ def solve(*, source, kind, states, risk, bias_modes, independent, stationary,
     weights, frames, rem = _geometry(states)
     alpha = risk/len(frames)
     ids = {frame["id"] for frame in frames}
+    if gain_mode is None:
+        gain_mode = dict.fromkeys(ids, 0)
+    if set(gain_mode) != ids:
+        raise ValueError("supply one gain coefficient per bright frame ID")
+    slopes = [F(gain_mode[frame["id"]]) for frame in frames]
+    if any(abs(s) >= g for s in slopes):
+        raise ValueError("effective gain must remain positive")
     shares = []
     for frame in frames:
         dark = frame["dark"]
@@ -50,9 +57,17 @@ def solve(*, source, kind, states, risk, bias_modes, independent, stationary,
         return dict(result, reason="net share unconstrained")
     bounds = []
     for i in range(panels):
-        l, r = g+(h-g)*i/panels, g+(h-g)*(i+1)/panels
+        # Keep one shared color coefficient. If it is absent, retain
+        # the original subdivision of the common baseline alone.
+        if any(slopes):
+            left, right = g, h
+        else:
+            left, right = g+(h-g)*i/panels, g+(h-g)*(i+1)/panels
+        t = F(2*i, panels)-1
         low, high = -bias-rem, bias+rem
-        for w, (p, q) in zip(weights, shares):
+        for w, (p, q), s in zip(weights, shares, slopes):
+            u, v = s*t, s*(t+F(2, panels))
+            l, r = left+min(u,v), right+max(u,v)
             x, y = w*(2*_share(p, r)-1), w*(2*_share(q, l)-1)
             low += min(x, y)
             high += max(x, y)

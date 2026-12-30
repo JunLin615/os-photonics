@@ -2562,3 +2562,24 @@ remains positive. Correct sign alone does not validate the interval.
 
 Use `python -I -m os_photonics --python-example ramp_dark` for the
 paired synthetic example. 安装示例含两次亮场及配对暗场的双端计数。
+
+### Spectral gain mode / 光谱相关增益
+
+Optional gain_mode maps every bright frame ID to a signed coefficient s.
+Its effective gain ratio is g+s t with one shared g in gain_ratio and
+one shared t in [−1,1]. Supply independently justified exposure-averaged
+ratios. A center wavelength value alone does not establish this model.
+When any coefficient is nonzero, panels subdivides t, allowing g to
+range over its full interval in each term. One panel also covers the
+relaxation with independent coefficients t per exposure.
+
+Run `python -I benchmarks/ramp_color.py`. Two triangular 1 mW spectra
+have constant true plus shares .65 and .351, giving a combined 2 µW
+difference. Effective gain coefficients are +.12 and −.12, g=1.
+With paired backgrounds, 1, 16 and 128 panels all cover 192/192
+synthetic trials and none excludes zero. Incorrectly locking t=0
+gives a negative upper bound in all 128 trials at 10⁸ and 10¹⁰.
+
+gain_mode 以每次亮场编号指定有效增益的有符号系数。非零时分段的是
+共用系数 t。两色真差为正，错误固定等增益时中高两档全部判为负。
+保留增益不确定度后全部覆盖，但未能判定符号。这是曝光平均模型。
