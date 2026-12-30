@@ -303,16 +303,22 @@ request["readings"][0]["saturated"] = True
 assert constrain(operator,request)["status"] == "unresolved"
 from os_photonics.glass_response import count, _poisson
 
-def photo(seconds,qe):
+def photo(seconds,qe,reference=None):
     frames = [dict(channel=key,seconds=seconds,dark_mean_e=[4,6],saturated=False,
                    electrons=round(5+observed[key]*seconds*.5*532e-9/(6.62607015e-34*299792458)))
               for key in ("glass_2","glass_3")]
     data = dict(source="rounded synthetic means",stationary=True,noise="poisson",
                 powers_W=[.0005,0,.0005],alpha=.05,shared_qe=qe,frames=frames)
+    if reference is not None:
+        data["reference"] = reference
     box = count(operator,data)
+    if reference is not None:
+        assert box["reference_qe"][0] < .5 < box["reference_qe"][1]
+        assert count(operator,dict(data,reference=dict(reference,saturated=True)))["status"]=="unresolved"
+        assert count(operator,dict(data,reference=dict(reference,electrons=100)))["status"]=="incompatible"
     for gamma in box["channels"]["absorbed"]["gamma_at_limits"]:
         outputs = predict(operator,mixture(*gamma))["outputs_W"]
-        l,h = qe
+        l,h = box["shared_qe"]
         for key,(a,b) in box["qe_weighted_W"].items():
             l,h = max(l,a/outputs[key]),min(h,b/outputs[key])
         assert l<=h+1e-9
@@ -327,6 +333,26 @@ assert _poisson(0,5)==[0,5]
 assert long[1] < short[1] < 110e-9 < unknown[1]
 assert all(a<=observed["absorbed"]<=b for a,b in [short,long,unknown])
 print("Poisson and calibration",short,long,unknown)
+lamp = dict(source="synthetic transfer standard",power_W=[29.9e-9,30.1e-9],
+            wavelength_nm=532,electrons=401728,dark_mean_e=[4,6],seconds=1e-5,
+            max_qe_change=.001,saturated=False)
+calibrated = photo(1e-5,[.45,.55],lamp)
+drifted = photo(1e-5,[.45,.55],dict(lamp,max_qe_change=.06))
+assert calibrated[0] < observed["absorbed"] < calibrated[1] < 105e-9 < 110e-9 < drifted[1]
+print("Reference exposure",calibrated,drifted)
+
+# Tiny constant channel fractions cannot hide incompatible efficiency ranges.
+dark = deepcopy(toy)
+for key,matrix in dark["matrices"].items():
+    level = 5e-14 if key in ("upper","glass_0") else 1-1e-13 if key=="glass_1" else 0.
+    dark["matrices"][key] = [[[level if i==j else 0,0] for j in range(3)] for i in range(3)]
+frames = [dict(channel=k,electrons=n,seconds=1,dark_mean_e=[0,0],saturated=False)
+          for k,n in [("upper",25),("glass_0",100)]]
+dark_counts = dict(source="synthetic tiny channels",stationary=True,noise="poisson",
+                   powers_W=[.0005,0,.0005],alpha=.05,shared_qe=[.1,1],frames=frames)
+assert count(dark,dark_counts)["status"] != "bounded"
+frames[1]["electrons"] = 25
+assert count(dark,dark_counts)["status"] == "bounded"
 operator["matrices"]["upper"][0][0][0] = -1
 try:
     predict(operator,[x])
