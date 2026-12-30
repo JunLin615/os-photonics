@@ -11,8 +11,8 @@ from vector_shell import BASE, N, R, COARSE, FINE, values, run, material, ramp
 M = np.arange(-20, 21)
 
 
-def reference(d, j):
-    a, b = run(d, j, COARSE), run(d, j, FINE)
+def reference(d, j, evaluate=run):
+    a, b = evaluate(d, j, COARSE), evaluate(d, j, FINE)
     delta = np.r_[abs(values(a)-values(b)),
                   np.linalg.norm(np.pad(a["power_W"], 2)-b["power_W"], 1)]
     balance = max(abs(row["heat_W"]-row["net_W"]) for row in (a, b))
@@ -22,10 +22,10 @@ def reference(d, j):
     return np.r_[values(b), modes[M != 1].sum()], modes, delta, balance
 
 
-def gradients(count):
+def gradients(count, profile=ramp, harmonics=(1, 3)):
     def get(radial, polar, azimuth):
-        return derivative(**BASE, edge=N, harmonics=[1, 3], radial=radial, polar=polar,
-                          azimuth=azimuth, outgoing=count, radial_profile=ramp)
+        return derivative(**BASE, edge=N, harmonics=harmonics, radial=radial, polar=polar,
+                          azimuth=azimuth, outgoing=count, radial_profile=profile)
 
     m, _, _, slope = get(10, 12, 21)
     error = np.max(abs(slope-get(8, 10, 17)[3]))*2*np.pi/532
@@ -33,10 +33,10 @@ def gradients(count):
         raise ArithmeticError("unresolved reciprocal slopes")
     a = 2*np.pi*np.arange(2*count+1)/(2*count+1)
     return {j: np.einsum("amp,tm->atp", slope[:, abs(m-1) == j],
-                         np.exp(1j*np.outer(a, m[abs(m-1) == j]))) for j in (1, 3)}
+                         np.exp(1j*np.outer(a, m[abs(m-1) == j]))) for j in harmonics}
 
 
-def grid(worker, n, axis, x, j):
+def grid(worker, n, axis, x, j, index=material):
     frame, _, _, sphere, solve, sites, points, _, _, _ = prepare(worker, n, 0, axis, x)
     sphere.update(linear_correction=True, radial_correction=True,
                   harmonic_correction=True, cubic_correction=True)
@@ -44,7 +44,7 @@ def grid(worker, n, axis, x, j):
 
     def source(d):
         sphere["site_indices"] = [dict(ijk=s["ijk"], n=[z.real, z.imag])
-                                  for s, z in zip(sites, material(p/R, d, j))]
+                                  for s, z in zip(sites, index(p/R, d, j))]
         out = solve()
         moments = out["moments"]
         np.testing.assert_array_equal(points, [s["center_nm"] for s in moments])

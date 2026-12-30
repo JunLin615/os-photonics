@@ -238,3 +238,36 @@ are essential. No inference follows for arbitrary angular perturbations.
 非线性余项。原 24 例和留出 12 例只用一阶振幅时逐模误差和全部超限。
 加回余项后联合通过 24/24 和 10/12。六格、[125]、梯度 −.003 在两组
 位移下仍超限。该结果依赖已知径向扰动，未校正局部内场和热分布。
+
+## Angular remainder errors / 角向余项分解
+
+Run `OPENBLAS_NUM_THREADS=1 python benchmarks/shell_remainder.py`
+with the [vector shell](vector_shell.md) dependencies.
+[Protocol](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8225639630).
+Each synthetic row uses the same uniform background and reciprocal
+linear term in two remainder predictions. Replace the internal fields
+at all six perturbations and zero by the continuous solution on the same
+sites. The difference from the full continuous result is labelled
+integration. It includes spatial sampling and the checked derivative
+and numerical errors. The change back to voxel fields is labelled field.
+Signed increments sum before taking absolute values. The two contributions
+are conditional on this substitution order. mode_delta_W indexes m=−20…20.
+Check both budgets even if the sum passes.
+
+| Ramp power, j | Raw | Matched | Linear | Sampled remainder | Voxel remainder | Integration alone | Field alone |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1, 3 | 0 | 4 | 12 | 12 | 6 | 12 | 4 |
+| 2, 3 | 0 | 6 | 12 | 12 | 12 | 12 | 12 |
+| 2, 2 held | 0 | 6 | 12 | 12 | 12 | 12 | 12 |
+
+Each denominator is 12. For the original ramp, seven cells on [001]
+give +0.445 and −10.218 in units of 1e−18 W for m=1 at both signs.
+The combined modal L1 passes 1e−17 W while field alone misses. The held
+case instead shows a larger peak integrated error than field error
+(2.121 versus 0.975 in the same units, rounded up). The pure linear
+control meets these particular criteria without a nonlinear correction.
+
+每组 12 例。先把连续内场放到同一组体素位置计算余项，再换回体素内场，
+分别记录积分与换场的有符号增量。原斜坡七格 [001] 两个符号都因相消使
+总误差达标，换场项自身超限。留出二次斜坡 j=2 的积分误差峰值反而更大。
+本组纯线性均通过，不能推至其他剖面。原始体素全部失败。
