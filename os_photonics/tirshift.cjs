@@ -1,5 +1,5 @@
 'use strict'
-module.exports=function winding(at,safe,low,p0,high,sigma,k0,budget){
+module.exports=function winding(at,safe,low,p0,high,sigma,k0,budget,offsets){
   const left=[]
   let visits=0
   function split(a,b,depth){
@@ -16,7 +16,7 @@ module.exports=function winding(at,safe,low,p0,high,sigma,k0,budget){
     const dl=arg(l.r),dr=arg(r.r)
     const margin=disk.half+1e-7
     if(Math.max(Math.abs(dl),Math.abs(dr))>margin)return false
-    left.push({a,b,value:l.W*dl-r.W*dr,error:margin*Math.abs(l.W-r.W),turn:dl-dr})
+    left.push({a,b,x,y,angle:margin,value:l.W*dl-r.W*dr,error:margin*Math.abs(l.W-r.W),turn:dl-dr})
     return true
   }
   const unresolved=()=>({status:'unresolved',visits})
@@ -34,6 +34,25 @@ module.exports=function winding(at,safe,low,p0,high,sigma,k0,budget){
   const mass=k0*sigma*Math.sqrt(2*Math.PI)*.9999999999999988
   const totals=left.reduce((r,l)=>[r[0]+l.value/mass,r[1]+l.error/mass,r[2]+l.turn/(2*Math.PI)],[0,0,0])
   const [shift,error,turns]=totals
-  return {status:'enclosed',visits,intervals:left.length,turns,
+  // For a matched power wave the overlap is the Gaussian-weighted
+  // reflection with a linear translation phase. Bound its arc and
+  // the local midpoint error in the Gaussian weight separately.
+  const receivers=offsets.map(x_nm=>{
+    let real=0,imag=0,error=0
+    for(const {a,b,x,y,angle} of left){
+      const p=(a+b)/2, span=b-a
+      const phase=k0*(p-p0)*x_nm
+      const value=span*Math.exp(-.5*((p-p0)/sigma)**2)*k0/mass
+      const u=(Math.abs(p-p0)-span/2)/sigma
+      const quadrature=span**3/(24*sigma*sigma)*k0/mass*
+        Math.min(1,(1+(u+span/sigma)**2)*Math.exp(-.5*u*u))
+      real+=value*Math.cos(Math.atan2(y,x)+phase)
+      imag+=value*Math.sin(Math.atan2(y,x)+phase)
+      error+=quadrature+2*value*Math.sin(Math.min(Math.PI,angle+k0*span*Math.abs(x_nm)/2)/2)
+    }
+    const size=Math.hypot(real,imag)
+    return {x_nm,amplitude_radius:error,estimate:[real,imag],power:[Math.max(0,size-error)**2,Math.min(1,size+error)**2]}
+  })
+  return {receivers,status:'enclosed',visits,intervals:left.length,turns,
     interface_shift_nm:[shift-error,shift+error]}
 }

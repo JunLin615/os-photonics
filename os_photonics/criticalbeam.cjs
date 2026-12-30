@@ -5,7 +5,7 @@ const index=require('./materials.cjs').indexAt
 // 1D power-normalized angular spectrum at the entrance face. Project
 // onto normal flux, not onto a tangential electric intensity profile.
 module.exports=function criticalbeam({source,stack,waist_nm,distance_nm=0,
-                                      panels=64,turn_budget,position_atol_nm=.1,power_atol=1e-6}){
+                                      panels=64,turn_budget,receivers_nm=[],position_atol_nm=.1,power_atol=1e-6}){
   if(typeof source!=='string'||!source.trim()||!stack||
     ![waist_nm,position_atol_nm,power_atol].every(v=>Number.isFinite(v)&&v>0)||
     !Number.isFinite(distance_nm)||distance_nm<0||
@@ -52,6 +52,10 @@ module.exports=function criticalbeam({source,stack,waist_nm,distance_nm=0,
   if(turn_budget!==undefined&&(!(Number.isInteger(turn_budget)&&turn_budget>=16&&
     turn_budget<=4096&&turn_budget*rows.length<=65536)||pmin<=nc||rows.some(l=>l.n[1])))
     throw Error('turn_budget requires a bounded, transparent all-TIR spectrum')
+  if(!Array.isArray(receivers_nm)||receivers_nm.length>32||
+     receivers_nm.length&&(!turn_budget||spacer_nm||receivers_nm.some(x=>
+       !Number.isFinite(x)||Math.abs(k0*x*sigma*8)>1e8)))
+    throw Error('Use at most 32 resolved receiver offsets with turn_budget and no entrance spacer')
   const safe=require('./reflectionturn.cjs')([[n,0],...rows.map(l=>l.n),[nc,0]],
     rows.map(l=>l.thickness_nm),k0,stack.polarization)
   const risks=[]
@@ -117,7 +121,7 @@ module.exports=function criticalbeam({source,stack,waist_nm,distance_nm=0,
     Math.abs(coarse.centroid_nm-fine.centroid_nm))
   const power_change=Math.max(...['R','T','A','above_critical'].map(k=>Math.abs(coarse[k]-fine[k])))
   const winding=turn_budget===undefined?undefined:
-    require('./tirshift.cjs')(at,safe,low,p0,high,sigma,k0,turn_budget)
+    require('./tirshift.cjs')(at,safe,low,p0,high,sigma,k0,turn_budget,receivers_nm)
   return {...(winding?{winding}:{}),source,panels,evaluations:samples.size,critical_deg:Math.asin(nc/n)*180/Math.PI,
     unresolved_p:risks,spacer_nm,phase_step_rad,support:cuts,coarse,...fine,position_change_nm,power_change,
     status:!risks.length&&phase_step_rad<=Math.PI/2&&position_change_nm<=position_atol_nm&&power_change<=power_atol?'sampled':'unresolved'}
