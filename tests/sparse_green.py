@@ -31,3 +31,19 @@ except ValueError:
     pass
 else:
     raise AssertionError("out-of-range harmonic")
+
+from os_photonics.winding_green import paths
+
+kept = paths(spin=1, windings=[1, -2], degrees=4, targets=[-4])
+assert kept == [[1], [-1, 2], [-3, 0], [-5, -2], [-4]]
+single_order = spectrum(**args, harmonics={1: a}, targets=[2])
+assert single_order["active"] == [[1], [2], [], []]
+assert list(single_order["far_terms_nm"][0]) == [2]
+assert not any(single_order["far_terms_nm"][1:])
+# m=1 reappears through ±8, but the +8 path needs m=9 at first order.
+try:
+    spectrum(**args, harmonics={8: a, -8: b}, targets=[1])
+except ValueError:
+    pass
+else:
+    raise AssertionError("missing intermediate angular mode")

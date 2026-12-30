@@ -146,8 +146,28 @@ def _product(left, right):
     return result
 
 
+def paths(*, spin, windings, degrees, targets=None):
+    """Retain every prefix reaching a requested outgoing order by the degree limit."""
+    steps = set(windings)
+    if (type(spin) is not int or spin not in (-1, 1) or not steps
+            or type(degrees) is not int or not 1 <= degrees <= 8
+            or any(type(j) is not int or abs(j) > 32 for j in steps)):
+        raise ValueError("invalid incident spin, winding or expansion degree")
+    reachable = [{spin}]
+    for _ in range(degrees):
+        reachable.append({m+j for m in reachable[-1] for j in steps})
+    if targets is not None:
+        original = wanted = set(targets)
+        if not wanted or any(type(m) is not int for m in wanted):
+            raise ValueError("expected nonempty integer target orders")
+        for i in range(degrees, 0, -1):
+            reachable[i] &= wanted
+            original = wanted = original | {m-j for m in reachable[i] for j in steps}
+    return [sorted(row) for row in reachable]
+
+
 def spectrum(*, wavelength_nm, radius_nm, core, counter, spin, harmonics,
-             order, radial, polar, degrees, cosines):
+             order, radial, polar, degrees, cosines, targets=None):
     """Return perturbation terms indexed by degree then signed azimuthal mode.
 
     harmonics maps signed integer winding to index change functions of
@@ -155,7 +175,9 @@ def spectrum(*, wavelength_nm, radius_nm, core, counter, spin, harmonics,
     """
     emit, incident, points, frame, r, u = _setup(
         wavelength_nm, radius_nm, core, counter, spin, order, radial, polar, degrees, cosines)
-    if not harmonics or any(type(j) is not int or abs(spin+j*degrees) > order for j in harmonics):
+    requested = None if targets is None else set(targets)
+    active = paths(spin=spin, windings=harmonics, degrees=degrees, targets=requested)
+    if any(abs(m) > order for row in active for m in row):
         raise ValueError("all generated modes must fit the multipole truncation")
     dn = {j: np.asarray(fn(r[:, None], u[None, :]), complex) for j, fn in harmonics.items()}
     if any(v.shape != points.shape[:2] or not np.isfinite(v).all() for v in dn.values()):
@@ -171,14 +193,16 @@ def spectrum(*, wavelength_nm, radius_nm, core, counter, spin, harmonics,
         sources = {m: 2*core*p for m, p in _product(dn, fields[-1]).items()}
         if i:
             for m, p in _product(square, fields[-2]).items():
-                sources[m] += p
+                if m in active[i+1]:
+                    sources[m] += p
         states, outgoing = {}, {}
-        for m, p in sources.items():
+        for m in active[i+1]:
+            p = sources[m]
             states[m], outgoing[m] = emit(m, p)
             if not (np.isfinite(states[m]).all() and np.isfinite(outgoing[m]).all()):
                 raise ArithmeticError("nonfinite harmonic response")
         fields.append(states)
-        far.append(outgoing)
-    return dict(far_terms_nm=far, points_nm=points,
+        far.append({m: f for m, f in outgoing.items() if requested is None or m in requested})
+    return dict(far_terms_nm=far, points_nm=points, active=active,
                 electric_terms=[{m: np.einsum("tub,ubc->tuc", v, frame) for m, v in row.items()}
                                 for row in fields])
