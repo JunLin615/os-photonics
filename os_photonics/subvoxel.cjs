@@ -293,7 +293,7 @@ function solve(input,cache) {
     quadrature_rtol=1e-5,sphere,cells,pitch_nm,origin_nm,polarization="x",sphere_feedback="point"}=input;
   const k=2*pi*host/wavelength_nm,m=g/host,R=(1-m)/(1+m);
   const jones=jonesVector(polarization);
-  const {angle_deg=0,incident_azimuth_deg=0}=input;
+  const {angle_deg=0,incident_azimuth_deg=0,incident_side="upper"}=input;
   if(typeof sphere_gradient!=="boolean"||(sphere_gradient&&(!sphere||!(k*sphere.radius_nm<=2))))
     throw Error("sphere_gradient requires a sphere with kR at most two");
   if(sphere_feedback!=="point"&&!(sphere_feedback==="uniform"&&sphere))
@@ -302,10 +302,11 @@ function solve(input,cache) {
       !Number.isInteger(N)||N<1||N>8||!Number.isInteger(M)||M<6||M>48||
       !Number.isInteger(limit)||limit<0||limit>32||tol>=1||quadrature_rtol>=1||
       input.direction!==undefined||
+      !["upper","substrate"].includes(incident_side)||
       !Number.isFinite(angle_deg)||angle_deg<0||angle_deg>=90||
       !Number.isFinite(incident_azimuth_deg)||Math.abs(incident_azimuth_deg)>360||
       (sphere!==undefined&&!(sphere?.center_nm?.[2]>sphere.radius_nm)))
-    throw Error("invalid upper incidence, sphere clearance, substrate or numerical controls");
+    throw Error("invalid plane incidence, sphere clearance, substrate or numerical controls");
   const pupil=input.collection===undefined?null:aperture(input.collection,host,g,jones);
   // voxeliter's free-space far integral is not a power diagnostic for
   // this boundary problem. Reintegrate all channels after feedback.
@@ -318,9 +319,28 @@ function solve(input,cache) {
   const rs=(w-v)/(w+v),rp=(m*m*w-v)/(m*m*w+v);
   const p=add(scale(jones[0],a),scale(jones[1],b));
   const s=sub(scale(jones[1],a),scale(jones[0],b));
-  const direction=[q*a,q*b,-w];
+  const lower=incident_side==="substrate";
+  const direction=[q*a,q*b,lower?w:-w];
+  const illumination={direction,angle_deg,incident_azimuth_deg,incident_side};
+  const Q=m*q,V=m*w;
+  const W=Q<=1?[m===1?w:Math.sqrt((1-Q)*(1+Q)),0]:[0,Math.sqrt((Q-1)*(Q+1))];
+  const ts=divide([2*V,0],add([V,0],W));
+  const tp=divide([2*m*V,0],add([V,0],scale(W,m*m)));
+  if(lower) Object.assign(illumination,{ts,tp,kz_over_host_k:W,evanescent:Q>1});
+  else Object.assign(illumination,{rs,rp});
   function drive([x,y,z]) {
     if (!(sphere||z>pitch_nm/2)) throw Error("cubes must lie wholly above the interface");
+    if(lower) {
+      // Equal incident irradiance: field in the denser medium is
+      // 1/sqrt(m) of the equivalent host unit electric field.
+      const lateral=k*Q*(a*x+b*y);
+      if(!(Math.abs(lateral)+k*z*W[0]<1e7)) throw Error("unresolved illumination phase");
+      const f=scale(phase(lateral+k*z*W[0]),Math.exp(-k*z*W[1])/Math.sqrt(m));
+      const radial=mul(f,mul(tp,p)),tangential=mul(W,radial);
+      const transverse=mul(f,mul(ts,s));
+      return [sub(scale(tangential,a),scale(transverse,b)),
+              add(scale(tangential,b),scale(transverse,a)),scale(radial,-Q)];
+    }
     if(angle_deg) {
       const lateral=k*q*(a*x+b*y);
       if(!(Math.abs(lateral)+k*z*w<1e7)) throw Error("unresolved illumination phase");
@@ -345,6 +365,7 @@ function solve(input,cache) {
   const active=cache.active??=operator(sites,m,k,N,sphere,result.moments,
     sphere_feedback==="uniform",sphere_gradient);
   const external=sites.map(drive);
+  const threshold=lower?tol*Math.max(...external.map(norm)):tol;
   const lookup=new Map(sites.map((v,i)=>[v.join(','),i]));
   if(lookup.size!==sites.length) throw Error('unresolved site coordinates');
   let previous=sites.map(()=>array(3,zero)),work_nm2=0;
@@ -359,7 +380,7 @@ function solve(input,cache) {
     history.push({step,work_nm2,absorption_nm2:result.absorption_nm2,
       iterations:result.iterations,residual:result.residual});
     if (!Number.isFinite(step)) throw Error("divergent feedback");
-    if (step<=tol||j===limit) break;
+    if (step<=threshold||j===limit) break;
     result=voxel.focus(request,r=>{
       const index=lookup.get(r.join(','));
       return external[index].map((z,a)=>add(z,reflected[index][a]));
@@ -388,14 +409,14 @@ function solve(input,cache) {
   const {green_change,distinct_pairs}=active;
   if (![work_nm2,balance,green_change,angular_change].every(Number.isFinite))
     throw Error("nonfinite interface solution");
-  const status=history.at(-1).step>tol?"feedback_unresolved":
+  const status=history.at(-1).step>threshold?"feedback_unresolved":
     (active.gradient?.after??0)>quadrature_rtol?"gradient_unresolved":
     Math.max(green_change,angular_change,active.consistency?.after??0)>quadrature_rtol?"quadrature_unresolved":
       balance>quadrature_rtol?"power_unresolved":"computed";
-  return {status,jones,illumination:{direction,angle_deg,incident_azimuth_deg,rs,rp},history,work_nm2,absorption_nm2,...fine,balance_error_nm2,
+  return {status,jones,illumination,history,work_nm2,absorption_nm2,...fine,balance_error_nm2,
     diagnostics:{...result.diagnostics,sphere_feedback,consistency:active.consistency,gradient:active.gradient,
       grid_refinement_verified:false,azimuth_error_nm2,polar_increment_nm2,green_change,distinct_pairs,angular_change,balance,
-      feedback_rtol:tol,quadrature_rtol,panels:2*N,azimuth_nodes:2*M},
+      feedback_rtol:tol,feedback_threshold:threshold,quadrature_rtol,panels:2*N,azimuth_nodes:2*M},
     ...(sphere?{sphere:result.sphere}:{}),moments,
     ...(pupil?{collection:collect(pupil,spectrum,k,m,N,M,fine.scattering_nm2,status,quadrature_rtol,sites,moments)}:{})};
 };

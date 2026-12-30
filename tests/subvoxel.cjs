@@ -381,3 +381,34 @@ const waveShift=offset.reduce((sum,d,i)=>sum+d*tilted.illumination.direction[i],
   near(u,x*Math.cos(waveShift)-y*Math.sin(waveShift));
   near(v,x*Math.sin(waveShift)+y*Math.cos(waveShift));
 }
+
+// Recover independent diagonal effective polarizabilities with upper
+// illumination, then enforce tangential continuity for lower incidence.
+{
+  const mul=([x,y],[u,v])=>[x*u-y*v,x*v+y*u];
+  const div=(a,[x,y])=>mul(a,[x/(x*x+y*y),-y/(x*x+y*y)]);
+  const alpha=["p","s","p"].map((polarization,i)=>{
+    const d=point({...single,angle_deg:42,polarization,n:sphere.n,
+      semiaxes_nm:[R,R,R],height_nm:32});
+    return div(d.moment_nm3[i],d.drive[i]);
+  });
+  const m=1.5;
+  for(const angle_deg of [0,30,Math.asin(1/m)*180/Math.PI,56]) {
+    const theta=angle_deg*Math.PI/180,q=m*Math.sin(theta),c=Math.cos(theta);
+    const w=q<=1?[Math.sqrt(1-q*q),0]:[0,Math.sqrt(q*q-1)];
+    const A=Math.exp(-a*w[1])/Math.sqrt(m);
+    const inc=[A*Math.cos(a*w[0]),A*Math.sin(a*w[0])];
+    const H=mul(inc,div([2*m*c,0],[c+m*w[0],m*w[1]]));
+    const E=mul(inc,div([2*m*c,0],[m*c+w[0],w[1]]));
+    const expected=[mul(H,w),E,mul(H,[-q,0])];
+    for(const polarization of ["x","y"]) {
+      const r=solve({...single,angle_deg,polarization,incident_side:"substrate"});
+      check(r.status==="computed"&&r.illumination.evanescent===(q>1));
+      r.moments[0].moment_nm3.forEach(([x,y],i)=>{
+        const [u,v]=(i===1)===(polarization==="y")?mul(alpha[i],expected[i]):[0,0];
+        near(x,u,1e-6); near(y,v,1e-6);
+      });
+      near(r.balance_error_nm2,0,2e-8);
+    }
+  }
+}
