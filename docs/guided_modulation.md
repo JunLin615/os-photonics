@@ -7574,3 +7574,43 @@ two-pulse modal check uses constant absorption at sampled edges.
 可保温差不超过 1 K（含 6 个完全相同对照）。600 mW、100 ns、
 抖动 5 ns、幅度误差 10% 的温区未决。仅 1 ns 抖动时 3/6，
 固定相移时 6/6，上界差异不能证明实际温差增大。
+
+### Preserve each pulse width / 保留整脉冲宽度
+
+[15F](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8238018479).
+Set `packed=True` in 15E to account for the gap between consecutive
+pulse envelopes. Run `python -I examples/guided_packing.py` and
+`python -I tests/guided_jitter.py`. The default keeps the 15E calculation.
+
+For a component confined in each period T to a fixed envelope of
+width W and lasting at most a per period, let b be its 15E sliding
+limit. A window of length u ≤ T can meet at most two envelopes for
+positive duration. If it meets both it contains a gap of at least
+T−W. Hence all age prefixes have cumulative duration at most
+
+    min(a,u) + min(a,b−a,max(0,u−(T−W+a))).
+
+For occupied, lost and added components use (W,a) respectively
+(h+2J,h), (h,min(h,J)) and (h+2J,min(h,J)). Lost or added time
+per pulse cannot exceed one shift. A zero width gives zero response.
+
+A decreasing positive kernel integrates to no more under this constraint
+than under the two blocks that saturate the displayed prefix bound.
+Apply it to the minimum of both 15C impulse envelopes. Bound its integral
+on the first block by the local exponential integral. On the second use
+the smaller of that block's local integral and its duration times the
+energy bound at its starting age. Use the sum of the two durations in
+the old tail estimate. This rearrangement need not be realizable.
+
+Both resolutions and precisions now certify 72/72 bounded responses
+and 38/72 within 1 K (previously 71 and 25). At 256 segments the
+previously unresolved rise is below 18.924 K, but the temperature
+difference bound is still about 7.81 K. One nanosecond of jitter alone
+gives 6/6 within 1 K. Integer enumeration checks every prefix for
+periods 1–9. The alternating fixed-absorption test covers both methods.
+
+相邻两脉冲包络之间有最小空隙，每一脉冲错失和新增时间各不超过
+抖动幅度。按每个龄期前缀的可占用时间限制两个积分段，极端排布
+未必可实现。保留旧结果。新界下 72/72 可证唯一有界响应，
+38/72 可保温差不超过 1 K。旧温区未决项在 256 格下升温低于
+18.924 K，温差界仍约 7.81 K。单独 1 ns 抖动 6/6 达标。
