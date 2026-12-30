@@ -92,3 +92,32 @@ dipole limit. It does not establish accuracy at larger sizes.
 反向匹配模式取入射角谱的时间反演，单点圆偏振偶极子可以有明显后向
 散射却不耦入该模式。半球功率不能代替相干单模读数。等体积球对照
 检查小粒子极限，未模拟接收器对散射体的反作用。
+
+### Exchange source and receiver / 交换照明与接收
+
+```python
+import json
+from os_photonics import solve
+q,a,b = json.loads('[{"task":"voxfocus","device":{"wavelength_nm":532,"pitch_nm":30,"cells":[{"ijk":[0,0,0],"n":[1.5,0.02]},{"ijk":[1,0,1],"n":[1.2,0.01]}]},"source":"synthetic","power_W":0.001,"na":0.8,"radial":10,"fields":true},{"source":"synthetic illumination","basis":"x","charge":1,"na":0.71,"focus_nm":[20,-30,70]},{"source":"synthetic receive","basis":"radial","charge":-1,"na":1,"focus_nm":[-11,50,-80]}]')
+for x,y in [(a,b),(b,a)]:
+    r = solve(dict(q,**x,receiver=y))["result"]
+    print(r["receiver"]["amplitude"],r["receiver"]["power_W"],r["reflected_W"])
+```
+
+Specify receiver as a second forward pupil B with its own source,
+basis, na, optional charge (default 0) and focus_nm (default origin).
+Use the same radial and azimuthal sampling orders. The actual receiving
+mode is conj(B(u)) at −u. Only the illumination drives the scatterer.
+Replace Eⱼ by the second pupil's incident field in the reverse projection.
+A single scalar output port is assumed. Refine both angular orders,
+object discretization and solve tolerance.
+
+Exchanging the two labeled pupils gives the same complex amplitude
+−0.0000361153 − 0.000158428i and 26.404 pW, even though the rear
+hemisphere power changes by a factor over seven. The installed test
+also projects the outgoing angular field explicitly for the full-NA
+radial probe. The test assumes a reciprocal dielectric in a transparent
+host. It does not include detector backaction.
+
+接收模式为第二个入射瞳的时间反演。交换照明和接收后，单模复振幅应
+保持一致，但后半球总功率可明显改变。示例还独立积分远场矢量复核相位。
