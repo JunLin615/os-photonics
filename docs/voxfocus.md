@@ -634,3 +634,33 @@ true calibration follows from one pilot.
 约束按同一角度共享保留系数，允许两条谱线入射功率分布不同。
 若光阑随波长变化，不能转用辅助谱线的限制。上下界各有可复算
 的遮挡系数，不表示已确定真实光阑。
+
+
+### Uncertain pilot illumination / 辅助谱线角分布误差
+
+Set pilot_weight_error=δ in [0,1) and give weight_source for a
+nonzero allowance. Each nominal pilot bin may have a separate positive
+power multiplier in [1−δ,1+δ], applied to both reported watts. Local
+transmission, target illumination, angular alignment and common mask
+remain fixed. This models angular redistribution in the pilot, with
+no constraint on its absolute scale. It does not allow a blocked
+target ray to bypass the stop. Correlated errors may give a smaller
+range. Replay each returned pilot_weight_factors array together with
+its keep array in target angle order.
+
+For any mask, the pilot ratio varies continuously over the multiplier
+box. To test reachability from below, multiply positive coefficients
+of uᵢ(yᵢ−lo) by 1+δ and negative ones by 1−δ. This maximizes the
+signed pilot residual. Use the same rule for uᵢ(hi−yᵢ) from above.
+Either the unconstrained optimum can now satisfy the interval by
+moving its multipliers toward that corner, or the active boundary
+uses those extreme multipliers. The same one-dimensional penalty
+search applies. This argument assumes a single pilot interval.
+
+The synthetic 600 nm control retains the 20% target loss budget.
+At 5% relative uncertainty the sampled 532 nm interval widens to
+4.2501–4.7708%. At 30% it reaches 3.9469–5.0213%, crossing 4%.
+This sensitivity example assigns no measured calibration accuracy.
+
+两路继续共用同一光阑。辅助谱线每环的入射与透射功率同乘一个有界
+系数。记录两端的系数与光阑以便独立核算。误差范围为合成假设。

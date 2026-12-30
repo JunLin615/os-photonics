@@ -266,3 +266,27 @@ for w,interval in [(600,[.907,.909]),(800,[.991,.993])]:
     low,high = trial["fraction"]
     assert (low>.04)==(w==600) and low<.044944<high
     print("Pilot constraint",w,interval,low,high,trial["low"]["gap"],trial["high"]["gap"])
+
+
+# Pilot weights may vary independently while its per-ring transmission
+# stays fixed. Replay both sets of nuisance variables at each endpoint.
+pilot_rows = rings(600)
+for delta in (.05,.3):
+    r = bounds(source="synthetic stationary common pupil",target=target_rows,
+               pilot=pilot_rows,pilot_interval=[.907,.909],max_lost_fraction=.2,
+               shared_radial_mask=True,pilot_weight_error=delta,weight_source="synthetic")
+    assert r["status"]=="bounded" and (r["fraction"][0]>.04)==(delta==.05)
+    for name in ("low","high"):
+        keep = r[name]["keep"]
+        factors = r[name]["pilot_weight_factors"]
+        assert all(abs(f-1)<=delta+1e-13 for f in factors)
+        def weighted(key):
+            return sum(row[key]*v*f for row,v,f in zip(pilot_rows,keep,factors))
+        v = weighted("transmitted_W")/weighted("incident_W")
+        assert .907-1e-12<=v<=.909+1e-12
+    print("Pilot weight uncertainty",delta,r["fraction"])
+# Closed form with unequal bin powers and worst-case pilot odds.
+alt = bounds(**two,pilot_weight_error=.2,weight_source="synthetic")
+for key,v,gain in zip(("low","high"),two["pilot_interval"],(1.5,2/3)):
+    odds = (v-.2)/(.8-v)/(2*gain)
+    assert abs(alt[key]["fraction"]-(.1+.8*odds/(1+odds)))<1e-11
