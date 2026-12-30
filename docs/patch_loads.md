@@ -452,3 +452,83 @@ of these two masks gives no general spatial error guarantee.
 上估计。按预登记的 5% 目标，四分和六分网格仍有两项热响应失败。
 零偏置端口差和两个联合光程各自落在二分网格的 25% 灵敏度范围内，
 这不能证明存在同一组系数拟合全部结果，亦非通用网格精度保证。
+
+## One calibration for many footprints / 多次加载共用标定
+
+```python
+from os_photonics.patch_influence import patch_influence, verify_patch_influence
+# With sensitivity and observations as described below
+fit = patch_influence(sensitivity=sensitivity, observations=observations)
+if fit["status"] in ("compatible", "incompatible"):
+    checked = verify_patch_influence(sensitivity=sensitivity, observations=observations,
+                                     certificate=fit)
+    print(checked["status"])
+```
+
+Supply the same linear sensitivity mesh as patch_observable. Give
+a nonempty observation list in a fixed order. Each row contains
+source, footprint, flux_W_m2, traction_Pa and an ordered pair interval
+in the sensitivity unit. Use the actual loaded area as footprint.
+Keep the body, support and readout unchanged. Include any applicable
+target error in the interval. Omitted coefficient errors mean zero
+width. No pump multiplier is fitted.
+
+For load i form a row Aᵢ of the integrated watts and xyz forces at
+the sensitivity vertices. A single coefficient vector x with nominal
+c and absolute half-widths e must satisfy every interval constraint
+on Aᵢx. SciPy's HiGHS dual simplex proposes a vector by minimizing
+the largest signed interval violation. A compatible result includes
+heat_per_W and force_per_N inside the box with all predictions checked
+using rational arithmetic on the supplied binary data. This gives one
+solution, which may vary with solver version. It need not describe
+a physically realizable body.
+
+An incompatible result supplies separator.weights w in observation
+order. For u = Σ wᵢ Aᵢ the model range is u·c ± Σ|uⱼ|eⱼ. Compare
+with the weighted sum of target intervals, swapping endpoints for
+negative weights. Strict separation after outward rounding excludes
+all common coefficients. verify_patch_influence recomputes these
+checks from the proposed coefficients or weights alone, without SciPy.
+Missing sensitivity, unresolved rounding or a failed search leaves
+status unresolved. Inspect that status before using any fit.
+
+### Frozen strip transfer / 固定条带见证
+
+Run `python examples/patch_influence.py` in the environment above.
+The [fixed protocol](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8222831095)
+uses the two-division model with 25% coefficient half-widths, unit
+gain and continuum joint targets including absolute tails plus
+10⁻²⁰ m. The archived examples/patch_influence.json contains the
+nominal sensor and one witness for 5/8 and 9/16. The script regenerates
+the nominal response, verifies the saved witness and replays it on the
+six other widths. A separate test allows a fresh common fit for each
+training pair plus one additional row.
+
+| Width / 宽度 | Frozen / 固定 pm | Target center / 目标中心 pm | Refit / 重拟合 |
+|---:|---:|---:|---|
+| 1/8 | −10.3041 | −12.1112 | incompatible / 不相容 |
+| 1/4 | −16.4141 | −16.9935 | incompatible / 不相容 |
+| 3/8 | −19.3397 | −19.3738 | compatible / 相容 |
+| 1/2 | −20.0906 | −20.0993 | incompatible / 不相容 |
+| 3/4 | −16.9230 | −16.9935 | incompatible / 不相容 |
+| 7/8 | −12.2872 | −12.1112 | compatible / 相容 |
+
+The frozen witness misses all six. Even a refit cannot cover all
+eight. For 47 times the half-strip response minus 128 times the
+eighth-strip response the model gives [222.22, 412.65] pm and
+the targets give [605.46, 605.67] pm. This excludes the stated
+coarse box. It does not select a unique error source or invalidate
+other spatial bases.
+
+在同一结构、约束和读出下，依固定次序逐次输入来源、实际受载网格、
+热流、牵引及目标区间。未知量为共用的各节点热与三轴力灵敏度。
+线性规划只提供候选。相容时以有理算术复核盒内系数和全部预测。
+不相容时返回观测加权系数，先按权重合并节点载荷，再比较模型与
+目标的加权区间。向外舍入后严格分离即可排除整盒。无需优化器即可
+复核给定证据。覆盖不全或未核实证据时报告未决。
+
+二分网格固定增益为一，两个训练条带可共用一套系数。保存的见证在
+六个新条带上通过 0/6。允许训练两例与单个新条带重新共拟合时通过
+2/6。八例合并不相容，半宽响应乘 47 减八分之一宽响应乘 128 的
+模型与目标区间已严格分离。此处仅排除指定粗网格和灵敏度盒，
+不能单凭这个合成对照判定实际误差来源。

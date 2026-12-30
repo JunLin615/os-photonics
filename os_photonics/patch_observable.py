@@ -96,6 +96,23 @@ def _responses(*, source, footprint, retained, flux_W_m2, traction_Pa, sensitivi
     if not all(isinstance(v, str) and v.strip() for v in (source, sensitivity["source"], sensitivity["unit"])):
         raise ValueError("identify the loads, sensitivity and output unit")
 
+    loads, coeff, errors = _inputs(footprint, flux_W_m2, traction_Pa, sensitivity)
+    areas = _areas(src, mask)
+    matrices = _matrix(src, sensor, mask)
+    names = ("full", "retained", "omitted")
+    domains, bounds = {}, {}
+    for key, matrix, size in zip(names, matrices, areas):
+        domains[key], bounds[key] = _readout(matrix, size, loads, coeff, errors)
+    if include_sum and bounds["full"] is not None:
+        # Add incident loads before taking absolute values in the box norm.
+        def combine(full, kept, _):
+            return {key: value+kept.get(key, 0) for key, value in full.items()}
+        _, bounds["sum"] = _readout(combine(*matrices), combine(*areas), loads, coeff, errors)
+    return dict(source=source, sensitivity_source=sensitivity["source"],
+                unit=sensitivity["unit"], **domains), bounds
+
+
+def _inputs(footprint, flux_W_m2, traction_Pa, sensitivity):
     def rows(count, heat, forces, nonnegative=False):
         if (len(heat) != count or len(forces) != count or not all(map(_finite, heat))
                 or any(not _vector(v, 3) for v in forces)):
@@ -113,16 +130,4 @@ def _responses(*, source, footprint, retained, flux_W_m2, traction_Pa, sensitivi
     errors = sensitivity.get("absolute_error")
     if errors is not None:
         errors = rows(count, errors["heat_per_W"], errors["force_per_N"], True)
-    areas = _areas(src, mask)
-    matrices = _matrix(src, sensor, mask)
-    names = ("full", "retained", "omitted")
-    domains, bounds = {}, {}
-    for key, matrix, size in zip(names, matrices, areas):
-        domains[key], bounds[key] = _readout(matrix, size, loads, coeff, errors)
-    if include_sum and bounds["full"] is not None:
-        # Add incident loads before taking absolute values in the box norm.
-        def combine(full, kept, _):
-            return {key: value+kept.get(key, 0) for key, value in full.items()}
-        _, bounds["sum"] = _readout(combine(*matrices), combine(*areas), loads, coeff, errors)
-    return dict(source=source, sensitivity_source=sensitivity["source"],
-                unit=sensitivity["unit"], **domains), bounds
+    return loads, coeff, errors
