@@ -74,3 +74,41 @@ n=2 的单膜为例，R=1−16/(16+9 sin²(πd/150))。前 75 nm 内用
 得到 30、60 nm。删去曝光窗口后，0.25 nm 网格却给出 20.25、
 49.25 nm，拟合读数各差不到一个标准差，但留出的 60 s 瞬时读数
 差约 44.35 个标准差。没有实测噪声或膜料漂移。
+
+## Time per thickness step / 帧内非匀速
+
+```python
+from os_photonics import solve
+data = {"task":"deposition","source":"synthetic monitor","kind":"synthetic","instrument":"ideal","specimen":"air witness","base":{"substrate_n":1,"layers":[]},"layer":{"n":2},"quantum_nm":1,"max_tick":75,"rate_nm_s":[0.5,1.5],"delta_chi2":1,"frames":[{"time_s":60,"observations":[{"id":"1","split":"fit","quantity":"R","value":0.16189742623011072,"sigma":0.0005,"samples":[{"angle_deg":0,"wavelength_nm":600,"polarization":"s","weight":1}],"window_s":[0,60]},{"id":"end","split":"holdout","quantity":"R","value":0.33721549620917757,"sigma":0.001,"samples":[{"angle_deg":0,"wavelength_nm":600,"polarization":"s","weight":1}]}]}],"rate_model":"tickwise"}
+for rate_model in ("constant", "tickwise"):
+    row = solve(dict(data, rate_model=rate_model, quantum_nm=.25, max_tick=300))["result"]["path"][0]
+    print(row["possible_ticks_nm"],row["readings"])
+```
+
+rate_model defaults to constant. With tickwise, require positive rate
+limits and exactly one integrated **fit** reading covering each entire
+frame interval. Other readings are instantaneous at the endpoint.
+Allow rates to change at each thickness tick. Include the model in
+each growth stage that uses it. Partial shutters and multiple integrated
+channels need a different joint optimization.
+
+For a transition through n ticks, assign each tick h/vmax to h/vmin
+seconds. Optical power is linearly interpolated within a tick, so its
+time average there is the mean of its two endpoint powers. Starting at
+the minimum duration, allocate remaining time in increasing or decreasing
+order of tick means to get both exact extremes on this grid. Interpolate
+the duration vectors to reach the closest power to the observation.
+profile.seconds_per_tick is one witness in growth order. No rate smoothness
+penalty, pauses or sub-tick variations are included.
+
+Use supported on endpoint holdouts to inspect the predicted hull and
+smallest absolute standardized residual across retained ticks of **this**
+path search. A hull may span gaps. A good match to one retained tick
+does not imply a joint fit to all holdouts. A growth history replayed
+at a fixed terminal tick is conditional on that endpoint and its prefix.
+The original holdout_chi2 continues to score only the selected path.
+
+60 s 匀速合成曝光对应 60 nm。允许每个格点改变速率，0.25 nm 网格下
+保留 47–73.5 nm。首个最优解为 47 nm，留出瞬时反射率偏差超过
+50 个标准差，60 nm 同样可行且与留出值相符。不能据首个最优解
+排除整个模型。测试另枚举跨越非单调条纹的六步时间分配顶点。
