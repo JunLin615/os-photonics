@@ -177,3 +177,45 @@ without changing the predicted film intervals.
 两组风险相加，不含响应曲率等模型偏差。合成标定排除了平坦效率。
 单段和八段判号均 4/4，完整通过均 2/4，低计数两例宽度仍超限。篡改
 标准留出会拒绝联合试验，光学预测区间不变。
+
+### Reference-band curvature / 标定带内曲率
+
+Optionally give calibration.curvature as an interval for c in
+1+d x+c x². Omission fixes c to zero. The total efficiency is
+compensation_nm times this polynomial divided by wavelength in nm.
+The power-monitor ratio is A times the polynomial. Check both endpoints
+and any interior minimum of the positivity and passivity inequalities
+at every parameter corner.
+
+Use coordinates A, A d, A c. Project each vertex back to A,d,c.
+fit_vertices and joint_vertices give those triples as rational strings.
+Subdivide the fit projection along both axes with panels per nonconstant
+coordinate. Clip the polytope again within each cell to keep correlations.
+For the measured order k use moments k through k+2 over the corresponding
+I normalization. The denominator is positive and affine in the projected
+parameters. The normalized coefficient vector is therefore a convex
+combination of normalized vertex vectors. Bound changes from the
+projected vertex mean by a power-weighted sum of maximum coefficient
+changes. Trial witnesses use the centroid of joint polytope vertices.
+The response family and unchanged reference transfer are assumptions.
+
+Run `python benchmarks/pupil_curve.py` for the [synthetic comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226344621).
+At d=.012, c=−.025 the two end standards leave c in [−.04,.04].
+The predicted reference holdout width is .04820. Both science cases
+miss .1 mW. Adding one central standard bounds c in
+[−.026874,−.023541]. At one panel the two widths drop below .096 mW,
+and at 3×3 below .061 mW, passing 2/2 at both resolutions. A forced
+linear response fails the held reference with two fit standards and
+fails fitting with three. The projected calibration agrees with
+direct brightness constraints on 121×81 samples.
+
+可选 calibration.curvature 约束 1+d x+c x² 的 c，缺省为零。检查参数
+角点对应的全带被动性和正性，含区间内部极小值。以 A、A d、A c 拟合
+多面体，输出顶点转换为 A、d、c 的有理数。按每个非常量参数分段，
+在网格内重新裁剪多面体。k 阶读出使用 k 至 k+2 阶矩，分母对响应参数
+仿射且为正，故归一系数向量落在归一顶点的凸包中。由此给外界，联合
+顶点均值作见证试点。
+
+合成对照仅用两端标准线时曲率无法缩窄，完整通过 0/2。增加中心标准
+线后单段和 3×3 各通过 2/2。强制线性在两端标定时未过留出，加入中心
+后拟合即失败。121×81 点直接亮度消元与标定投影一致。

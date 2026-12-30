@@ -984,7 +984,7 @@ Let x be the wavelength offset from the source anchor divided by
 scale_nm. Each interval bounds the integral of x to the specified
 power times the incident spectral Stokes component, divided by
 total in-band core power. Use the same laboratory Q,U,V basis as
-mixture_axes. Orders 0 through 4 are supported. The second I moment
+mixture_axes. Orders 0 through 5 are supported. The second I moment
 is about the anchor, not necessarily the centroid. Use **power**
 moments, before analyzer, photon weighting or masking. The absolute
 wavelength of the anchor may change, but the limits must then
@@ -1001,7 +1001,7 @@ Keep inspecting band_fractions before interpreting normalized data.
 
 通过 moments 声明独立硬界，计数风险不含标定错误。以相对中心偏移除以
 scale_nm 得 x。约束 x 的指定次幂乘入射谱斯托克斯分量的积分，再除以
-带内总功率。支持 0 至 4 阶，实验室偏振基与 mixture_axes 一致。I 二阶
+带内总功率。支持 0 至 5 阶，实验室偏振基与 mixture_axes 一致。I 二阶
 矩关于源锚点，未必关于质心。使用分析器、光子换算和遮挡之前的功率。
 若中心移动，标定仍须对相对偏移成立。每个三角基分两边按长度加权，
 峰值起算的归一距离密度为 2(1−t)。乘回带内总功率后约束公共顶点，

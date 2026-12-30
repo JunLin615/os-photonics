@@ -1,4 +1,4 @@
-"""Paired reference lines constrain one common spectral response slope."""
+"""Paired reference lines constrain one common spectral quadratic response."""
 from fractions import Fraction as F
 import json
 import sys
@@ -11,7 +11,7 @@ from .sector_pupil import _interval,_number
 
 
 def _calibrate(*,source,kind,frames,risk,slope,amplitude,independent,stable_response,
-               stable_dark,simultaneous,unsaturated,independent_poisson,power_monitor):
+               stable_dark,simultaneous,unsaturated,independent_poisson,power_monitor,curvature=(0,0)):
     a,b = _interval(amplitude)
     u,v = _interval(slope)
     if (kind not in ("synthetic","measured") or not isinstance(source,str) or not source.strip()
@@ -22,11 +22,12 @@ def _calibrate(*,source,kind,frames,risk,slope,amplitude,independent,stable_resp
     if not all(flag is True for flag in (independent,stable_response,stable_dark,simultaneous,
                                          unsaturated,independent_poisson,power_monitor)):
         return dict(report,status="unresolved",reason="calibration assumptions"),[],[]
-    # Coordinates A, B=A*d, 0. Standard signals have ratio A+x*B.
-    def plane(r,s,h):
-        return F(r),F(s),F(0),F(h)
+    # Coordinates A, B=A*d, C=A*c. Ratio A+x*B+x²*C.
+    def plane(r,s,h,t=0):
+        return F(r),F(s),F(t),F(h)
+    l,h = _interval(curvature)
     cuts = [plane(-1,0,-a),plane(1,0,b),plane(u,-1,0),plane(-v,1,0),
-            (F(0),F(0),F(1),F(0)),(F(0),F(0),F(-1),F(0))]
+            plane(l,0,0,-1),plane(-h,0,0,1)]
     seen = set()
     held = []
     for row in frames:
@@ -41,7 +42,7 @@ def _calibrate(*,source,kind,frames,risk,slope,amplitude,independent,stable_resp
         report["counts"][key] = dark.describe()
         if net:
             p,q = dark.probability(net)
-            terms = [plane(p-1,(p-1)*x,-p),plane(1-q,(1-q)*x,q)]
+            terms = [plane(p-1,(p-1)*x,-p,(p-1)*x*x),plane(1-q,(1-q)*x,q,(1-q)*x*x)]
         else:
             terms = [plane(0,0,-1)]
         if row["split"]=="fit":
@@ -51,64 +52,77 @@ def _calibrate(*,source,kind,frames,risk,slope,amplitude,independent,stable_resp
     fit = _vertices(cuts)
     if not fit:
         return dict(report,status="fit_mismatch"),[],[]
-    joint = _vertices(cuts+[plane for _,_,terms in held for plane in terms])
-    predictions = [dict(id=key,ratio=_span([a+x*b for a,b,_ in fit])) for key,x,_ in held]
-    def bounds(points):
-        values = [b/a for a,b,_ in points]
-        return min(values),max(values)
-    report.update(status="not_excluded" if joint else "holdout_mismatch",holdout=predictions,
-                  fit_slope=_span(bounds(fit)),joint_slope=_span(bounds(joint)) if joint else [])
-    return report,bounds(fit),joint
+    both = cuts+[plane for _,_,terms in held for plane in terms]
+    joint = _vertices(both)
+    predictions = [dict(id=key,ratio=_span([a+x*b+x*x*c for a,b,c in fit])) for key,x,_ in held]
+    report.update(status="not_excluded" if joint else "holdout_mismatch",holdout=predictions)
+    for i,name in enumerate(("slope","curvature"),1):
+        report["fit_"+name] = _span([r[i]/r[0] for r in fit])
+        report["joint_"+name] = _span([r[i]/r[0] for r in joint]) if joint else []
+    for name,points in (("fit",fit),("joint",joint)):
+        report[name+"_vertices"] = [[str(a),str(b/a),str(c/a)] for a,b,c in points]
+    return report,cuts,both
 
 
-def _trial(points,lo,hi):
-    if not points:
-        return None
-    left,right = min(points,key=lambda r:r[1]/r[0]),max(points,key=lambda r:r[1]/r[0])
-    x,y = max(lo,left[1]/left[0]),min(hi,right[1]/right[0])
-    if x>y:
-        return None
-    d = (x+y)/2
-    a,b,_ = left
-    c,e,_ = right
-    # Intersect the segment with B=d A.
-    t = (a*d-b)/(e-b-d*(c-a)) if b/a!=e/c else F(0)
-    return d,a+t*(c-a)
+def _minimum(a,b,c):
+    values = [a+b+c,a-b+c]
+    if c>0 and abs(b)<2*c:
+        values.append(a-b*b/(4*c))
+    return min(values)
+
+
+def _panels(cuts,both,n):
+    points = _vertices(cuts)
+    def edges(i):
+        values = [p[i]/p[0] for p in points]
+        a,b = min(values),max(values)
+        if a==b:
+            return [(a,b)]
+        z = [a+(b-a)*k/n for k in range(n+1)]
+        return list(zip(z,z[1:]))
+    for l,h in edges(1):
+        for u,v in edges(2):
+            extra = [(l,F(-1),F(0),F(0)),(-h,F(1),F(0),F(0)),
+                     (u,F(0),F(-1),F(0)),(-v,F(0),F(1),F(0))]
+            region = sorted({(b/a,c/a) for a,b,c in _vertices(cuts+extra)})
+            if region:
+                yield region,_vertices(both+extra)
 
 
 def solve(*,calibration,meter,panels=1):
-    """Propagate fit-only slope bounds, require joint calibration and meter witness."""
+    """Propagate fit-only response bounds, require joint calibration and meter witness."""
     risk = _number(calibration["risk"])+_number(meter["risk"])
     if type(panels) is not int or panels<1 or risk>=1 or calibration["kind"]!=meter["kind"]:
         raise ValueError("require positive subdivision count, matching kind and combined risk below one")
     anchor,scale,factor = map(_number,(meter["anchor_nm"],meter["scale_nm"],meter["compensation_nm"]))
-    if factor<=0 or any(factor*(1+d*x)>anchor+scale*x for d in _interval(calibration["slope"]) for x in (-1,1)):
-        raise ValueError("require passive efficiency on the full reference band")
-    audit,interval,joint = _calibrate(**calibration)
+    for d in _interval(calibration["slope"]):
+        for c in _interval(calibration.get("curvature",[0,0])):
+            if (factor<=0 or _minimum(1,d,c)<=0 or
+                    _minimum(anchor-factor,scale-factor*d,-factor*c)<0):
+                raise ValueError("require passive positive efficiency on the full reference band")
+    audit,cuts,both = _calibrate(**calibration)
     report = dict(calibration=audit,combined_risk=_span([risk])[1],panels=panels)
-    if not interval:
+    if not cuts:
         return dict(report,status=audit["status"])
-    a,b = interval
-    edges = [a+(b-a)*i/panels for i in range(panels+1)]
     fits = []
     witness = None
     possible = False
-    for lo,hi in zip(edges,edges[1:]):
-        result = _compare(**meter,slope=(lo,hi))
+    for region,trial in _panels(cuts,both,panels):
+        result = _compare(**meter,region=region)
         if result["status"]=="fit_mismatch":
             continue
         if "fit" not in result:
             return dict(report,status="unresolved",reason=result["reason"])
         fits.append(result)
-        trial = _trial(joint,lo,hi)
         if not trial or result["status"]=="holdout_mismatch":
             continue
         possible = True
         if witness is None:
-            d,amplitude = trial
-            fixed = _compare(**meter,slope=(d,d))
+            amplitude,b,c = [sum(col)/len(trial) for col in zip(*trial)]
+            d,c = b/amplitude,c/amplitude
+            fixed = _compare(**meter,region=[(d,c)])
             if fixed["status"]=="not_excluded":
-                witness = dict(slope=str(d),amplitude=str(amplitude),
+                witness = dict(slope=str(d),curvature=str(c),amplitude=str(amplitude),
                                powers=fixed["joint_weights"],replay=fixed["replay"])
     if not fits:
         return dict(report,status="fit_mismatch")
