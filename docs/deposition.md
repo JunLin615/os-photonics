@@ -1128,3 +1128,29 @@ python -c 'import json; r=json.load(open("report.json")); print(r["primary_share
 的初级电子占比范围。只有独立配准证据支持后一个条件时才可采用它。
 重叠界和插值界适用于固定的被动线性接收系统及单元投影采样，未覆盖
 光斑倾斜、焦距变化、数值舍入、连续空间离散和真实界面角度响应误差。
+
+### One depth shared by all local phases / 三线共用玻璃厚度
+
+Run `python examples/common_plate.py` with NumPy. Reuse the D510
+linear strip map, left fractions (1,.5,0) and primary detector weights
+from the common glass example. `common_plate.channel` builds the
+reverse reflection of the front stack from lossless propagating layers
+listed from air to substrate. At depth h in nm each local contribution
+is proportional to 1/|1−r exp(i k h)|² with round-trip reflection r
+and phase rate k. Bound the denominator below by (1−|r|)². Summing
+absolute second derivative bounds gives interpolation errors for
+the target and other counts. The ratio of the affine interpolants
+has extrema at the endpoints. Its change is bounded by the larger
+count error divided by a lower bound on total counts.
+
+For 256 spatial midpoints, 2048 thickness panels over 500000–500100 nm
+give minimum share .06141016–.06141029 and maximum .09017584–.09017600.
+At least 60.1074 nm satisfies the .08 ceiling, 39.84375 nm exceeds it,
+and .048828125 nm remains undecided. Lengths are not probabilities.
+An independent characteristic matrix at 11 depths agrees within
+4e−14 at each spatial resolution. Spatial integration, floating-point
+error, walk-off and diffraction are outside the thickness bound.
+
+以上范围只对固定空间离散和入射配对成立。128 与 256 个中点的差异另列。
+共同厚度扫描保持三条谱线相位的关联，未决区间未算作达标。阈值两侧
+的厚度长度不能直接解释为成品率。
