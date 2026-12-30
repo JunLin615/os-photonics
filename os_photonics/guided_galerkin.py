@@ -21,6 +21,10 @@ def _basis(degree, fixed):
 
 
 def _prepare(*, film_degree, support_degree, multiplier=1., **settings):
+    return _trial_space(None, film_degree, support_degree, multiplier, settings)
+
+
+def _trial_space(base, film_degree, support_degree, multiplier, settings):
     import numpy as np
     from numpy.polynomial.legendre import legvander
     from scipy.linalg import block_diag
@@ -31,9 +35,10 @@ def _prepare(*, film_degree, support_degree, multiplier=1., **settings):
             or not _finite(cap["contact_m2K_W"]) or cap["contact_m2K_W"] <= 0
             or type(settings["degree"]) is not int or settings["degree"] < 2*film_degree):
         raise ValueError("check contact resistance, degrees, and gain")
-    base = depth_cycle(**settings)
-    if base["status"] != "computed":
-        return dict(status=base["status"], stage="base")
+    if base is None:
+        base = depth_cycle(**settings)
+        if base["status"] != "computed":
+            return dict(status=base["status"], stage="base")
     area = thermal["area_m2"]
 
     def layer(props, h, degree, fixed):

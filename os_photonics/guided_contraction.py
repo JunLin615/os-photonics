@@ -44,7 +44,7 @@ def _variation(pump, d, temperature, width, power, swing):
     return b*(swing[:, None, None]*nominal+(abs(power)+swing)[:, None, None]*change)
 
 
-def _segment_bounds(base, mid, segments, settings):
+def _segment_bounds(base, mid, segments, settings, error_K=0.):
     import numpy as np
     angle = 2*np.pi*mid
     gain = abs(settings.get("multiplier", 1.))
@@ -52,7 +52,7 @@ def _segment_bounds(base, mid, segments, settings):
     j = np.arange(1, len(rise))
     temperature = settings["bath_K"]+rise[0].real+2*(np.exp(1j*np.outer(angle, j)) @ rise[1:]).real
     width = 2*(np.minimum(2., j*np.pi/segments) @ abs(rise[1:]))
-    width = np.broadcast_to(width, temperature.shape)
+    width = np.broadcast_to(width+error_K, temperature.shape)
     power = settings["incident_W"]+settings["peak_W"]*np.cos(angle)
     swing = settings["peak_W"]*(abs(np.sin(angle))*np.pi/segments+.5*(np.pi/segments)**2)
     delta = _variation(settings["pump"], base["d"], temperature, width, power, swing)

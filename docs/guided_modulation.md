@@ -4352,3 +4352,36 @@ after 12 rounds satisfies both criteria for these two cases.
 排除不变。600 mW 的 45% 留出细档上界低于 319.834 K。
 200 mW 两档第 19 轮出现微小间隙，仍记未决，另取第 12 轮
 均满足条件。未计舍入和截断误差。迭代收缩不能替代动态稳定检查。
+
+### From an enclosed orbit to free perturbations / 从基态包络到自由扰动
+
+[Protocol](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8232357978).
+Run `python -I examples/guided_orbit_margin.py` and
+`python -I tests/guided_orbit_margin.py`. In
+`guided_orbit_margin.orbit_margin`, pass the common light, heat
+and grid settings separately from the fixed-point inclusion limits.
+No dynamic report is produced without both the discrete uniqueness
+check and the interpolated temperature range check. For each
+phase subdivision count, center the optical Jacobian estimate at
+the Fourier series of the image center. Add the uniform polynomial
+uncertainty to the phase variation radius before bounding the
+generator. The nominal derivative is used throughout.
+
+With base degrees 12 and 20 use film/support perturbation degrees
+4/12 and 8/24. For the 200 mW control use the earlier 12 rounds,
+otherwise 20. Of 18 inputs eight stop at the excluded base. Across
+the other ten and 32, 128 and 512 phase segments, all 30 estimated
+instantaneous and average upper bounds are negative. Independent
+iteration with the guarded screen and evaluations at the ends
+and quarter points fit all 30 bounds. At held 600 mW and 45%
+modulation the finer 512-segment maximum and average are −12889
+and −16734 per second. This checks a projected continuous-phase
+linear generator about a discrete base. It does not bound the
+difference to an untruncated orbit, the continuous spatial
+generator or floating-point effects.
+
+把离散周期解的不确定量加到温度相位变化半径上，再约束吸收
+导数和自由扰动。八项在基态排除处停止。其余十项三档共
+30 项瞬时与平均上界为负，独立迭代的抽查均覆盖。600 mW
+调制 45% 留出细档 512 段最大及平均约为每秒 −12889、
+−16734。仅检查离散基态上的投影生成元，未计截断与舍入。
