@@ -134,8 +134,19 @@ class SharedMonitor(_Monitor):
         angles = [_angles(rect) for rect in cells]
         keys = dict.fromkeys((pol, *pair) for pair in angles for pol in ("s", "p"))
         table = {key: [F(0), leftover] for key in keys}
+        paired_cache = {}
         for lo, hi, mass in bins:
-            if transfer_method == "matrix":
+            if transfer_method == "paired":
+                from .pupil_matrix import paired
+                left,right = map(float,center_nm)
+                spread = max(0.,left-lo,hi-right)
+                if spread not in paired_cache:
+                    paired_cache[spread] = [
+                        paired(stack=self._stack, polarization=pol, angle_deg=[a,b],
+                               center_nm=center_nm, excursion_nm=spread, scale_range=scale_range,
+                               panels=self._metadata["angle_panels"]) for pol,a,b in keys]
+                intervals = paired_cache[spread]
+            elif transfer_method == "matrix":
                 from .pupil_matrix import enclose
                 intervals = (enclose(stack=self._stack, polarization=pol, angle_deg=[a, b],
                                      wavelength_nm=[lo, hi], scale_range=scale_range,
@@ -144,7 +155,7 @@ class SharedMonitor(_Monitor):
                 intervals = _envelopes(keys, self._stack, lo+(hi-lo)/2, self._metadata["angle_panels"],
                                        wavelength_range_nm=[lo, hi], scale_range=scale_range)
             else:
-                raise ValueError("expected disk or matrix for spectral transfer")
+                raise ValueError("expected disk, matrix or paired spectral transfer")
             for key, (lower, upper) in zip(keys, intervals):
                 table[key][0] += mass*_number(lower)
                 table[key][1] += mass*_number(upper)

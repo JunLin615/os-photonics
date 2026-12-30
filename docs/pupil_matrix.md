@@ -71,3 +71,54 @@ and makes no claim about fresh data or instrument performance.
 旧数据第二例下界变为正值，但三个上界都变宽。矩阵中点积分与区间法
 共用物理方程，另用递推菲涅耳抽查 126 点。此为事后比较，原 2/3 保留，
 无新增实测。
+
+## Symmetric line pairs / 对称谱线配对
+
+```python
+from os_photonics.pupil_matrix import paired
+# Same constant transparent stack and ray on both sides of the center
+print(paired(stack=dict(substrate_n=1.5), polarization="p",
+             angle_deg=[47.5,47.6], center_nm=[531.95,532.05],
+             excursion_nm=1, scale_range=[.99995,1.00005]))
+```
+
+This bounds the **arithmetic mean** of transmitted powers at
+c−δ and c+δ for any center c in center_nm and 0 ≤ δ ≤ excursion_nm.
+Each individual power can lie outside the result. Require air incidence
+and the same constant lossless stack and geometry as above. Use
+transfer_method="paired" in the spectral budget or SharedMonitor.transfer
+for the Gaussian power model in vacuum wavelength. Inside its symmetric
+core one may replace each response by the average of itself and its
+mirror. Use each spectral bin's maximum absolute displacement. Retain
+the earlier passive tail allowance. A chromatic mask or a spectrum
+symmetric in frequency alone would invalidate this operation.
+
+Divide center and signed detuning by the common thickness multiplier.
+Relax their ranges independently. On each equal panel of sin²(angle)
+propagate affine forms c + x X + y Y + z Z + e with unit-radius
+variables X for incidence, Y for line center and Z for signed detuning.
+Keep an absolute bound E on e. For a product A B the remainder includes
+|cA| EB + |cB| EA + RA RB with R = |x|+|y|+|z|+E. For a scalar function
+use |f′(c)| E plus half R² times an upper bound on |f″| across the
+interval. Square roots and reciprocals require a positive lower bound.
+Only after computing T can we drop the linear z Z term, since the
+same ray, angle, coating and center occur at ±Z. Keep the full
+remainder. Ill-conditioned calculations return [0,1]. As above,
+the padding is numerical and carries no formal roundoff guarantee.
+
+Run `python benchmarks/pupil_pair.py`. Across six cases 216 pairs of
+recursive Fresnel probes check the mean. For p near 47.5° with 1 nm
+excursion, the sampled means span .0547827–.0560916 inside
+.0544295–.0563688. Individual probes cross both bounds.
+
+Run `python benchmarks/pupil_subtiles.py --paired`. With two spectral
+bins and unchanged [35° inputs](pupil_roll.md), the shared upper
+residuals at 1×1, 2×2, 3×3 subtiles are +1.048, +.188 and −.0964 mW.
+The last interval is [−4.297,−.0964] mW. This is post-hoc evidence.
+The original angular holdout remains 2/3.
+
+同一光线、膜系和中心波长下，计算对称两点功率透射率的算术平均区间。
+单点可越界。只在真空波长上对称的谱芯配对，保留尾部被动外界。传播
+入射角正弦平方、中心波长和有符号偏移的一阶项，同时累计非线性余量。
+最终透射率中只消去偏移一次项。不得用于随波长改变的光阑。旧 35°
+合成案例在三乘三细分后上界为负，但原预登记结果仍为 2/3。
