@@ -259,3 +259,99 @@ matched-medium polarization and photon limits with
 14.600 和 0.850 nW。605 nm 的 14.371 nW 落在标定空档。合计为
 (3.389–8.678) × 10¹⁰ 电子/秒。H=2 后变为 (3.503–8.971) × 10¹⁰
 电子/秒。同名测试用匹配介质独立核对偏振投影及光子数界限。
+
+## Common detector under harmonic refinement / 共用探测器的谐波对照
+
+Run after installation, or use `node tests/crossedlines.cjs` for the
+calibration vertex check. 安装后可运行下例，同名测试还会核对所有标定端点组合。
+
+```python
+from os_photonics import solve
+q = dict(task="crossedlines", source="synthetic",
+         device=dict(period_nm=720, period_y_nm=480, thickness_nm=90,
+                     indices=[[2.3, 1], [1, 1]]),
+         receiver=dict(axis=[0, 0, 1], na=0.3),
+         lines=[[515, 1e-6], [585, 2.85e-6]],
+         detector=dict(source="synthetic", qe_bands=[[[500,.15,.17],[600,.8,.82]]]),
+         compare_detector=dict(harmonics=2, atol_e_s=1e11, minimum_e_s=4.4e12))
+r = solve(q)["result"]
+a = r["refinement"]
+print(r["detector"]["bounds_e_s"], a["detector"]["bounds_e_s"])
+print(a["delta_W"], a["delta_bounds_e_s"], a["coarse"], a["fine"], a["status"])
+```
+
+Optional compare_detector uses discrete lines or rays and a calibrated
+detector. Solve H=1 and H=2 at the same operating points. The work cap
+is sample count × layer count × (3⁶ + 5⁶) ≤ 150000. Equal open and
+accepted order sets are required. changes follows the input sequence.
+delta_W is the net post-analyzer change, fine minus coarse. absolute_sum_W
+adds absolute sample changes to expose cancellation.
+
+The unknown QE at each calibration knot is shared across both solves.
+For this audit the actual QE curve is assumed linear between the same
+knots, with independently selectable knot values inside their intervals.
+For each knot j, sum the photon-rate differences of all samples times
+their interpolation weights for j. Multiply each signed sum by its
+lower or upper QE according to sign, then add to obtain the two extreme
+changes delta_bounds_e_s. coefficients gives the sums. An uncovered
+wavelength uses a single [0,1] variable shared across repetitions.
+Subtracting independent rate intervals would allow the detector to
+change during refinement.
+
+compare_detector 仅用于离散 lines 或 rays 和带标定信息的探测器。同样
+的样本分别用 H=1、2 求解，样本数 × 层数 × (3⁶ + 5⁶) 不超过 150000。
+两次传播级和入选级集合须相同。changes 按输入次序记录细减粗的差异。
+delta_W 为检偏后功率净变化，absolute_sum_W 则累加各样本变化的绝对值。
+
+两次求解共用同一探测器。本对照假定实际量子效率在同一批节点之间线性
+变化，各标定节点的值可在其区间内独立取值。先把每行光子率变化按插值
+权重分配并汇总到各节点，得到 coefficients，再按系数正负选取效率上下界，
+求得差异范围 delta_bounds_e_s。标定空档内同一波长的重复样本共用一个
+[0,1] 未知量。直接相减两个独立区间会错误地允许两次使用不同探测器。
+
+atol_e_s limits the largest absolute change in primary electrons/s.
+For optional minimum_e_s each support independently reports meets
+(lower endpoint ≥ minimum), below (upper endpoint < minimum) or
+indeterminate. within_tolerance requires the change check to pass
+and any requested decisions to be determinate and equal. A stable
+below decision still means the device misses the requested minimum.
+This is a two-support sensitivity test. It supplies no continuum error
+bound and does not include optical-model or source uncertainties.
+
+atol_e_s 限制初级电子率变化的最大绝对值。若提供 minimum_e_s，两种截断
+分别报告满足下限、低于下限或无法判定。仅当变化通过检查且所要求的判定
+明确一致时返回 within_tolerance。两次均低于门槛仍表示器件不合格。
+两种截断差异无法约束连续解误差，不含光学模型或光源不确定度。
+
+| Model / 模型 | 515 nm (µW) | 585 nm (µW) | Rate / 电子率 (10¹²/s) |
+|---|---:|---:|---:|
+| H=1 | 0.51658 | 2.01339 | 4.497–4.642 |
+| H=2 | 0.70215 | 1.82771 | 4.232–4.376 |
+| Staggered / 交错网格 6×6 | 0.91861 | 1.48295 | 3.657–3.792 |
+
+The example's net power changes by −0.111 nW, while the sum of absolute
+changes is 371.26 nW. The rate change is [−2.729,−2.585] × 10¹¹/s.
+The minimum decision flips from meets to below. Check independently
+with the existing transverse finite-difference solver on the transmitted
+zero order. It shares axial propagation. A 4×6 stencil introduces an
+extra propagating order at 515 nm and is rejected. The 6×6 stencil
+agrees on the failed minimum but differs materially from H=2 in rate.
+Leave the result unresolved.
+
+本例总功率变化 −0.111 nW，样本绝对变化之和 371.26 nW。电子率变化
+[−2.729,−2.585] × 10¹¹/s，判定由满足变为低于门槛。下例用独立横向
+差分离散检查透射零级，轴向传播算法仍共用。4×6 网格在 515 nm 多出
+传播级，程序拒绝比较。6×6 网格同样低于门槛，但电子率与 H=2 仍相差
+明显，保留未解决判定。
+
+```python
+rates = [0., 0.]
+for w, power in q["lines"]:
+    device = dict(q["device"], task="crossed", wavelength_nm=w, staggered_grid=[6, 6])
+    orders = solve(device)["result"]["staggered"]["orders"]
+    zero = next(o for o in orders if o["side"] == "T" and o["m"] == o["n"] == 0)
+    photons = power * sum(zero["power"]) / 2 * w * 1e-9 / (6.62607015e-34 * 299792458)
+    for i in (0, 1):
+        rates[i] += photons * (0.15 + 0.02*i + 0.0065*(w-500))
+print(rates)
+```
