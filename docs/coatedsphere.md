@@ -1713,3 +1713,33 @@ cases. This synthetic design adds photons and assumes stable dark rates.
 表中按新增通道剂量列出满足逐侧错误 .005 充分条件的谱对数。
 原三通道不变。已知标定用双臂，有界标定仅用红臂最坏均值。
 未达充分条件不一概判失败。固定的 370 对不能覆盖任意新光谱。
+
+### A counterexample for finite ramps / 有限宽斜坡反例
+
+```sh
+python -I benchmarks/line_clusters.py > clusters.json
+python -c 'import json; print(json.dumps(json.load(open("clusters.json"))["request"]))' | python -I -m os_photonics.line_report
+```
+
+The [narrow cluster check](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234399078)
+starts with a common mixture of the line_equal spectra. Move 1% of
+total power from t=.001 to either of two new clusters. On the six
+nodes ±1, ±2, ±3 times 10⁻⁵ take the positive and negative parts of
+the Lagrange leading coefficients separately and normalize each.
+Their first four moments agree by exact arithmetic. Every centered
+linear ramp with half-width h≥.001 is affine across all six nodes.
+Hence even adding such ramps **and** the quartic monitor leaves the
+two spectra with equal expected readings at shared calibration. The
+ideal sign monitor has red fractions differing by .002.
+
+In the discontinuous signed broadening model the first force profile
+is approximately ±3.184×10⁻²⁷ N and both second-profile forces are
+negative. The old three-channel frame remains compatible. This
+construction assumes arbitrarily narrow lines, no minimum spacing,
+and a target response that changes discontinuously across the center.
+A physical spectrometer or target may smooth both responses.
+
+从同一混合谱取出总功率的 1%，分别移至中心附近的两组窄线。
+两组前四阶矩相同，所有半宽至少 .001 的中心线性斜坡读数也相同。
+原不连续展宽核下第一材料反号。此处允许极窄线距，不能据此推断
+真实展宽核在中心有跳变。
