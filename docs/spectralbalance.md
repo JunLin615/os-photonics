@@ -54,8 +54,20 @@ absorbing band realizes the maximum uniform mean A of 2/√3−1.
 
 ## Two-site calorimetry / 两位置量热与留出照明
 
-Install [OS Physics at c02eef5](https://github.com/JunLin615/os-physics/tree/c02eef56d1c519d8b876d8063dbd834e85165fa2)
-alongside this package, then run `python examples/calorimetry.py`.
+Use [Photonics 8dde1f2](https://github.com/JunLin615/os-photonics/tree/8dde1f2096958b571d2e5cdd46bbe07065550b19)
+and [Physics c02eef5](https://github.com/JunLin615/os-physics/tree/c02eef56d1c519d8b876d8063dbd834e85165fa2).
+With these checkouts in sibling directories os-photonics and os-physics,
+start in os-photonics with Node.js 18+ on PATH and Python 3.10+.
+
+```sh
+python -m venv /tmp/os-cal-example
+. /tmp/os-cal-example/bin/activate
+python -m pip install . ../os-physics
+python examples/calorimetry.py
+```
+
+Use a fresh environment path. Installation needs the dependencies
+or a local wheel cache. The calculation itself runs offline.
 The final study reuses the independent [two-site](calorimetry.md)
 calibrations. Each 100 µW shot lasts 10 s and starts in equilibrium.
 The prescribed fractions are R=0.9(1−x), T=0.9x, specimen absorption
@@ -79,6 +91,32 @@ linear absorption law is needed for the identity.
 区间用于偏红预测，支架发热及逸出光分开记账。偏红照明真值为 1/15，
 另以第三次量热回放核对。每次缺失功率都按该次照明独立给出，
 不能从异谱反射和透射直接相减得到。无真实测量与硬件性能推断。
+
+Read the **last line** headed `Red-weighted specimen absorption`.
+Earlier lines refer to a separate 0.1 W example. Red-weighted refers to the rising weight 2x within 500–502 nm.
+The three pairs are dimensionless specimen fractions. With constant
+100 µW illumination and complete local thermalization, multiply by
+100 to get specimen heat in µW. The 10 s exposure is part of the thermal calibration. Do not multiply
+by duration when comparing powers.
+
+| Last-line pair | Specimen heat in µW, rounded outwards | Can the 7 µW limit be confirmed? |
+|---|---:|---|
+| Optical readings alone | [0, 26.406] | No |
+| Add flat and falling-profile two-site calorimetry | [6.554, 6.779] | Yes |
+| Independent rising-profile calorimetry | [6.626, 6.707] | Held out of the prediction |
+
+The first pair is an outer bound, not a claim of attainability.
+The optical fit uses the falling R, rising T and **flat** missing
+reading. The matched missing reading for each thermal shot enters
+only its own thermal inversion. Even if all three missing readings
+were supplied, assigning the entire 0.10 missing fraction to specimen
+absorption or entirely to uncollected light would preserve those
+optical data while giving 10 or 0 µW of specimen heating.
+
+末行三组依次为仅凭光学数据的保守范围、加入平坦与偏蓝两次量热后的预测、偏红留出量热。
+按上端值与 7 µW 比较。仅光学数据无法判定是否超限，加入量热后可在
+上述合成假设内确认不超过 7 µW。支架发热和逸出光均不计入试样热功率。
+此判断不适用于热化不完全、夹具漂移或未标定的真实样品。
 
 ### Shared spectral wings / 共用未知谱翼
 
