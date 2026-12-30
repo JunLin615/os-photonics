@@ -22,13 +22,15 @@ def _gram(field, weights):
     return a.conj().T@(weights.reshape(-1, 1)*a)
 
 
-def response(*, beam, particle, polar, azimuth):
+def response(*, beam, particle, polar, azimuth, local_heat=False):
     """Return dimensionless two-port S and Hermitian heat and uncollected fractions.
 
     particle omits samples and illumination. Outputs are in the time-reversed
     basis (back toward each input). Inputs with unit squared norm carry
     beam['power_W'] watts in total.
     """
+    if type(local_heat) is not bool:
+        raise ValueError("local_heat must be boolean")
     if (type(polar) is not int or polar < 2 or type(azimuth) is not int
             or azimuth <= 2*max(particle["order"], abs(beam["charge"]))):
         raise ValueError("resolve pupil and angular modes")
@@ -79,7 +81,13 @@ def response(*, beam, particle, polar, azimuth):
             outside += _gram(field, measure)
     if not all(np.isfinite(v).all() for v in (S, heat, outside)):
         raise ArithmeticError("nonfinite response")
-    return dict(S=S, absorption=heat, uncollected=outside,
+    extra = {}
+    if local_heat:
+        # Local Gram matrices include volume weights. Coherent off-diagonals
+        # keep the interference term for arbitrary input superpositions.
+        gram = E.conj().transpose(0, 2, 1)@E
+        extra["local_heat"] = dict(points_nm=p, fraction=volume[:, None, None]*gram)
+    return dict(S=S, absorption=heat, uncollected=outside, **extra,
                 balance=float(np.linalg.norm(np.eye(2)-S.conj().T@S-heat-outside, 2)),
                 reciprocity=float(abs(S[0, 1]-S[1, 0])),
                 far_nm=np.stack([row["far_nm"] for row in rows], axis=-1))
