@@ -276,3 +276,15 @@ with session() as run:
         else:
             assert predicted<0<ref["longitudinal_N"]
         print("Sixth moments",radius_nm,work,split(ref)[0],predicted,ref["longitudinal_N"])
+
+
+    # Resolve the sign of the reference near the crossing independently
+    # of a last-order difference. Retained coefficients are assumed exact.
+    q = dict(beams,task="mie",radius_nm=142,n=[1.5,.01],force_tail=True)
+    low,mid,high = [r["result"]["standing"] for r in
+                    run([dict(q,max_order=l) for l in (4,6,15)])]
+    assert low["truncation"]["status"]=="unresolved"
+    tail = mid["truncation"]
+    assert tail["sign"]=="positive" and tail["force_N"]<9e-25
+    assert abs(high["longitudinal_N"]-mid["longitudinal_N"])<=tail["force_N"]
+    print("Sphere pressure tail",mid["longitudinal_N"],tail["force_N"],high["longitudinal_N"])

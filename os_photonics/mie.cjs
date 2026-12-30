@@ -155,7 +155,7 @@ function pair(terms,k,I,z,nodes,angles_deg) {
 }
 
 module.exports = function mie({
-  wavelength_nm,radius_nm,n,background_n=1,force_irradiance_W_m2:I,counter,incident_xy,absorption_nodes,interior_nm,angles_deg=[0,90,180],max_order,polar_nodes
+  wavelength_nm,radius_nm,n,background_n=1,force_irradiance_W_m2:I,counter,force_tail=false,incident_xy,absorption_nodes,interior_nm,angles_deg=[0,90,180],max_order,polar_nodes
 }) {
   check([wavelength_nm,radius_nm,background_n].every(v => Number.isFinite(v) && v>0),
     'Positive vacuum wavelength, radius and real background index required')
@@ -232,6 +232,12 @@ module.exports = function mie({
   }
   const interior=interior_nm===undefined?undefined:
     interiorFields(interior_nm,radius_nm,k,x,m,L,counter?.amplitude,incident_xy)
+  check(typeof force_tail==='boolean'&&(!force_tail||momentum),'force_tail requires vacuum irradiance')
+  if(force_tail){
+    const bound=require('./mieTail.cjs')
+    momentum.truncation=bound(x,m,L,k,{...momentum,scattering_nm2})
+    if(standing)standing.truncation=bound(x,m,L,k,standing,counter.amplitude)
+  }
   let heating
   if(absorption_nodes!==undefined){
     check(momentum&&Number.isInteger(absorption_nodes)&&absorption_nodes>=2&&absorption_nodes<=32,
