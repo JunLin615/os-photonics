@@ -3901,3 +3901,59 @@ reversal in this comparison.
 较小档十进制边界解转浮点后可能微超，另留 1e−7 后回代通过。
 两种球在同一照明下的力值不同、方向相同，前两束反向驱动使
 两球一起反号。限于该候选和离散几何，不代表真实测量。
+
+### One gain on a continuous edge box / 连续边界范围内的共同增益
+
+Run `python benchmarks/slit_edge_range.py` for the
+[registered calculation](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8229595811).
+Install python-flint (tested with 0.9.0), NumPy and SciPy. Use one
+thread. The model and all four direct drives are fixed at the printed
+decimal inputs of the previous replay. Only the annular condition is
+tested here. Each of the four physical edges may move independently
+by up to Δ degrees, with the same geometry across drives. Require
+one annular readout gain satisfying |g−1| ≤ 0.001 for **every**
+geometry. The visible detector has its own fixed gain.
+
+`os_photonics.slit_edge_range.envelope` takes unmodified output
+from `radial_enclosure.enclose`, decimal edge angles and errors,
+a pole sign and complex linear and quadratic Legendre coefficients
+p and q. The S1 field is integrated against 1 + p P₁ + q P₂ in
+normalized solid-angle coordinate u with measure du/2. No conjugation
+is applied. For each pole, the mean lies in the convex hull of the
+four corner balls plus a disk of the returned radius.
+
+For edge cosines x and y the field argument is
+±[(1+u)x + (1−u)y]/2. Its partial derivatives have magnitude ≤1.
+For a finite cosine series with coefficients cₘ, bound either pure
+second derivative of the mean by
+(1 + |p| + |q|) Σ |cₘ| m²(m²−1)/3 using the Chebyshev derivative
+bound. Linear interpolation in each cosine costs this bound times
+the sum of the squared cosine spans divided by eight. Interpolation
+in the other variable is a convex average. Corner balls include a
+uniform angular tail, so the interpolated finite series plus the
+actual tail is covered without differentiating omitted terms.
+
+For target Y and model corner X, recheck |gY−X| plus that disk
+radius against ε = 9.99e−5 in Arb. For exclusion only, approximate
+each ball within 1e−12 and relax each decimal disk by 3e−12 before
+intersection. Independent bisections retain only a verified gain
+or a verified exclusion. At 224 bits, order 10, 20 radial steps
+and degree 64, the largest admissible Δ for the graded comparison
+lies in **[0.0098828125°, 0.0098876953125°)**. A gain at the lower
+endpoint is 1.0004760819778133 + 0.00033155561799103956i.
+At the upper endpoint, backward rows 4 and 15 alone give
+|Y₂X₁−Y₁X₂| − ε(|Y₁|+|Y₂|) > 2.51e−8, contradicting the triangle
+inequality for a common gain. The frozen reciprocal gain covers
+0.001°. The uniform control at unity covers 0.01°. Independent
+DOP853 quadrature checks at 144 selected points differed by less
+than 1.68e−14 including the ball radii. Those samples check the
+implementation. Continuous coverage follows from the interpolation
+bound under the specified radial and response assumptions.
+
+沿用上一节参数的十进制值，对环带的四条边分别允许连续偏移，
+固定照明间几何并要求一个环带读出增益适应所有几何。用余弦
+双线性插值及二阶余量把角点检验扩展到内部，最大半宽落在
+[0.0098828125°, 0.0098876953125°)。上端仅用反向环带的两条
+约束即可排除。均匀对照在 0.01° 内通过。此结论仅对该球、
+响应函数和环带条件成立，未重新包络原四通道、可见读出和
+真实标定误差。

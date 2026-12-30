@@ -1,0 +1,45 @@
+"""Continuous annular S1 response at fixed radial parameters (python-flint)."""
+from itertools import product
+from flint import acb,arb,ctx
+from .radial_enclosure import _angular_series,_complex,_real
+from .radius_field import _moments
+
+
+def envelope(result,*,limits_deg,errors_deg,sign,linear,quadratic,bits=224):
+    """Enclose coherent means by the convex hull of corner balls plus a disk.
+
+    Pass unaltered radial_enclosure.enclose output. The response is
+    1 + linear P1(u) + quadratic P2(u) in normalized solid-angle coordinates,
+    without conjugation. Inputs use decimal strings or integers, complex
+    values as pairs. sign=+1 at the forward and -1 at the backward pole.
+    """
+    if type(bits) is not int or not 96<=bits<=512 or type(sign) is not int or sign not in (-1,1):
+        raise ValueError("require supported precision and pole sign")
+    with ctx.workprec(bits):
+        a,b = map(_real,limits_deg)
+        u,v = map(_real,errors_deg)
+        if not (u>=0 and v>=0 and 0<=a-u and a+u<b-v and b+v<=90):
+            raise ValueError("edge ranges must be ordered within a hemisphere")
+        p,q = map(_complex,(linear,quadratic))
+        # Integral against du/2 of P_l times the normalized response.
+        moments = (1,p/3,q/5)
+        mass = 1+abs(p)+abs(q)
+        series = _angular_series(result["driven"])[0]
+        tail = arb(0,mass*result["amplitude_tail"])
+        def edge(t,e):
+            return [((t+s*e)*arb.pi()/180).cos() for s in (-1,1)]
+        left,right = edge(a,u),edge(b,v)
+        corners = []
+        for x,y in product(left,right):
+            rows = _moments(sign*(x+y)/2,sign*(x-y)/2,len(series)-1)
+            value = sum(c*sum(w*z for w,z in zip(row,moments)) for row,c in zip(rows,series))
+            corners.append(value+acb(tail,tail))
+        # Each partial derivative of mu wrt an edge cosine has modulus <=1.
+        # Tensor linear interpolation adds the two one-dimensional errors.
+        curvature = sum(abs(c)*m*m*(m*m-1)/3 for m,c in enumerate(series))
+        # Square by multiplication, including intervals that straddle zero.
+        span2 = sum((x-y)*(x-y) for x,y in (left,right))
+        remainder = (mass*curvature*span2/8).upper()
+        if not all(x.is_finite() for x in [*corners,remainder]):
+            raise ArithmeticError("unresolved edge interpolation")
+        return corners,remainder
