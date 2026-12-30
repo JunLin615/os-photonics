@@ -160,3 +160,25 @@ the independent discrepancy below the refinement limits.
 5、31、31 项。新半径 147 nm、499/621 nm、梯度 ±0.03 的四项分别过
 0、2、4 项。三档的力矩、净功率与八角度双复幅均通过。最细档最大
 力变化低于 7.30e−30 N。仅验证此合成球族，未改善体素解的绝对误差。
+
+### Surface torque / 包围面力矩
+
+Run `python benchmarks/layer_stress.py` for the
+[registered surface comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8230944513).
+Supply the undriven coefficients to vacuum_stress.integrate. The
+counter wave enters there once. Integrate the moment of the traction
+directly on spheres at 1.4R and 2.2R with 20 and 28 polar nodes.
+Use multipole orders 12 and 16 and 64,128,256 layers in the outer
+half. The vector extrapolation is applied after the stress integral.
+The seven entries are Cartesian force (N), torque (Nm), then net W.
+
+For both circular senses and a linear control on eight profiles,
+all 24 comparisons to the radial ODE pass. Maximum vector residuals
+are 3.94e−31 N and 1.09e−39 Nm or less. The largest linear torque
+norm is below 2.38e−41 Nm. Only the ODE target derives torque from
+net power. The surface calculation uses the same analytic layer
+coefficients as the preceding study.
+
+固定轴 [−1,2,2]，横向 [2,1,0]，对两种圆偏振和线偏振直接积分
+牵引力矩。24 项均通过，包含新半径 151 nm、491/603 nm、梯度
+±0.017。此球对称参照的力矩通过与旧体素力矩 0/24 属不同试验。
