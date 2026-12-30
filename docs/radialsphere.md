@@ -2302,3 +2302,37 @@ removed the unresolved status of all six order-five tests. At order
 未决。合成十八例均覆盖。五阶含尾界时六例均未决，八、十二阶均判号，
 阶数和读数个数同时改变。错误假设平坦响应覆盖 0/18，九例反号。去掉
 尾界碰巧覆盖全部，却让五阶对照看似均可判号。
+
+### Power ratio and unknown phase / 功率比与未知相位
+
+```sh
+python -I tests/slit_polar.py
+python -I tests/slit_polar_counts.py
+python benchmarks/slit_polar_power.py
+```
+
+Set `gain_power=[lo,hi]` to intersect the common disk with
+lo ≤ |g|² ≤ hi. The count reader can derive it from
+`power={reference,detector,same_field:true}` with two calibrated
+light/dark records as in `slit_energy.monitor`, omitting risk.
+Both ports measure the same stable calibration field in the respective
+absolute and detector units. Four allocations cover light and dark
+at both ports. A denominator reaching zero leaves the result unresolved.
+Disjoint gain constraints are incompatible.
+
+For the central force shift, check stationary points in the interior
+and on each of the three boundary circles, including intersections.
+Mixed costs retain the original disk radius. Power alone leaves phase
+uncertain.
+
+[Registered synthetic tests](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226168470)
+covered gain power, all fields, beam ratio and force in 12/12 cases.
+At scales 1e10 and 1e13 the maximum width ratios to omitting power
+were .8738 and .8502 or less. Both methods decided 4/6 signs at both
+scales. (142.075 nm, .001) and (142.095 nm, 0) remained unresolved.
+Forcing a positive real gain appeared to decide every sign but covered
+the force in 0/12 cases.
+
+同一稳定标定场的两端独立亮暗计数约束共增益模长平方，和原误差盘求交。
+分母可能为零则未决，约束不相交则不相容。合成十二例均覆盖。两档计数
+均缩小区间，判号仍各 4/6。误把功率比开方当作正实增益，力覆盖 0/12。

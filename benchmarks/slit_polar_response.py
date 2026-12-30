@@ -11,12 +11,12 @@ def profile(angles):
     return dict(weights=[bins for _ in angles],edges=[-1,-.5,0,.5,1],radius=1e-6),actual
 
 
-def synthetic(radius,g,angles,modes,n):
+def synthetic(radius,g,angles,modes,n,*,counter=1j):
     _,actual = profile(angles)
     x,w = np.polynomial.legendre.leggauss(n)
     centers = np.array([-.75,-.25,.25,.75])
     t = np.array(angles)[:,None,None]+.5*(centers[:,None]+x/4)
-    ref = reference(532,radius,g,order=modes,angles_deg=t.ravel())
+    ref = reference(532,radius,g,counter=counter,order=modes,angles_deg=t.ravel())
     y = ref["amplitude"].reshape(len(angles),4,n,2)
     return ref["force"],np.einsum("iknc,ik,n->ic",y,actual,w/2)
 

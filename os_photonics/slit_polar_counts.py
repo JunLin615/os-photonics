@@ -2,6 +2,7 @@
 import json
 import sys
 from .complex_gain import _real
+from .slit_energy import monitor as intensity
 from .slit_axes import calibrate,shared_reader
 from .slit_counter import calibrate as incident
 from .slit_polar import _infer,nodes
@@ -9,11 +10,13 @@ from .slit_polar import _infer,nodes
 
 def solve(*,source,readings,axes,monitor,alpha,stationary,independent_poisson,
           wavelength_nm,irradiance_W_m2,half_deg,amplitude_tail,margin_N,gain_radius=0.,
-          field_margin=0.,targets=(),response=None):
+          field_margin=0.,targets=(),response=None,power=None):
     """Use an independent +i monitor and common calibrated quadratures."""
     nodes(len(readings)-1)
     knots = 1+int("end" in axes)+int("middle" in axes)
     allocations = 4*(len(readings)+knots+1)
+    if power is not None:
+        allocations += 4
     if not 1e-12*allocations<=_real(alpha)<1 or _real(field_margin)<0:
         raise ValueError("invalid risk or detector-field margin")
     if stationary is not True or independent_poisson is not True:
@@ -27,6 +30,17 @@ def solve(*,source,readings,axes,monitor,alpha,stationary,independent_poisson,
     if beam["status"]!="bounded":
         return dict(base,status="unresolved",reason=beam["reason"])
     base["monitor"] = beam
+    if power is not None:
+        if set(power)!={"reference","detector","same_field"} or power["same_field"] is not True:
+            return dict(base,status="unresolved",reason="require matched power calibration")
+        signals = [intensity(**power[k],risk=risk) for k in ("reference","detector")]
+        for value in signals:
+            if value["status"]!="bounded":
+                return dict(base,**value)
+        (p,q),(u,v) = [s["energy"] for s in signals]
+        if u<=0:
+            return dict(base,status="unresolved",reason="detector calibration power may vanish")
+        base["gain_power"] = [p/v,q/u]
     transfer = shared_reader(read,report)
     shared = {"S1":[],"S2":[]}
     disks = []
@@ -42,11 +56,11 @@ def solve(*,source,readings,axes,monitor,alpha,stationary,independent_poisson,
             out[channel] = dict(center=[x.real,x.imag],radius=e+field_margin)
         disks.append(out)
     a,b = beam["center"]
-    settings = dict(source=source,wavelength_nm=wavelength_nm,irradiance_W_m2=irradiance_W_m2,
+    settings = dict(gain_power=base.get("gain_power"),source=source,wavelength_nm=wavelength_nm,irradiance_W_m2=irradiance_W_m2,
                     half_deg=half_deg,response=response,readings=disks,counter=[-b,a],counter_radius=beam["radius"],
                     amplitude_tail=amplitude_tail,margin_N=margin_N,gain_radius=gain_radius)
     independent = _infer(None,**settings)
-    if independent.get("status")=="unresolved":
+    if "conditional_N" not in independent:
         return dict(base,readings=disks,**independent)
     if targets:
         base["predictions"] = [dict(target=t,independent=_infer(None,**settings,target=t),
