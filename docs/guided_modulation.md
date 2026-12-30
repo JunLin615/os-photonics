@@ -6356,3 +6356,28 @@ temperature beyond the material interval can be inferred.
 周期仍全程在温区，.0805 和 .081 未决。10000 ppm 的 .0785 F0
 仅超 20 K 约 .00103 K。留出 7500 ppm，.0795 排除，.08 与 .0805
 未决。不能给出温区外实温、稳定性或允许停顿时的秒数上限。
+
+### Repeated preheat updates / 预热吸收递推
+
+[Protocol 13C](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8235480707).
+Run `python -I tests/guided_layer_preheat.py` and
+`python -I examples/guided_layer_preheat.py`. Set `preheat=16` in
+layer_band to divide the preceding cycle into sixteen equal phase
+intervals. Keep the same global power floor throughout preheat.
+At each boundary, update the minimum absorption using the local
+temperature comparisons. Age each preceding increment by at least
+its own remaining phase advance divided by the speed ceiling.
+Pauses only increase these ages.
+
+The four unresolved 13B cases now exclude confinement through 13/8
+cycles with either four or sixteen preheat intervals. With sixteen,
+the comparison reaches 20.1461 and 20.0836 K at 5000 ppm for .0805
+and .081 F0, and 20.1072 and 20.0446 K at 7500 ppm for .08 and
+.0805 F0. The single-step results remain unresolved. These lower
+comparisons yield no estimate of the actual out-of-range peak.
+
+将前一周期按相位等分，保持同一全程功率下界。每步递推局部
+温升与吸收下界，各增量依自身剩余相位和最高速度计龄。允许停顿。
+13B 单步预热的四项未决结果保留。四段、十六段均排除保持温区
+推进 13/8 周期，包括 5000 ppm 的 .0805、.081 F0 和留出
+7500 ppm 的 .08、.0805 F0。不能推算温区外实温。
