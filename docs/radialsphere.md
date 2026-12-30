@@ -2223,3 +2223,34 @@ fields in 0/18 acquisitions.
 分配两份风险。跨偏振及角度共用标定列误差，保留力的一阶带符号和。
 合成计数十八次均覆盖。低计数判号从 3/9 升至 6/9，高计数均 9/9。
 忽略相位步进误差时，全场覆盖 0/18。
+
+### Predict other coherent commands / 外推反向光
+
+```sh
+python -I tests/slit_polar.py
+python benchmarks/slit_polar_counts.py --retune
+python benchmarks/slit_polar_counts.py --retune --export | python -I -m os_photonics.slit_polar_counts
+```
+
+Use `slit_polar.retune(target=[real,imag], **scan)` or pass a list
+of `targets` to the count reader. Keep the sphere, forward irradiance
+and all reference conventions fixed. Assume linear spherical scattering
+and an exact new reverse ratio q. For measured illumination z, multiply
+cosine mode m by (1+s q)/(1+s z) with s = (−1)^m for S1 and the opposite
+for S2. The same factors act on the even and odd parts of the omitted
+series. Retain one signed derivative for source ratio uncertainty and
+bound the rational remainder. A disk reaching either +1 or −1 can hide
+a parity sector and leaves transfer unresolved. Predictions share the
+original confidence event and require no new counts. They do not confirm
+that the new source ratio can be realized.
+
+[New synthetic acquisitions](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226049071)
+covered all 90 predictions by both methods. At 1e10 the shared and
+independent sign counts for 0, −i, .9999i and 1.0001i were respectively
+(9,6,6,5) and (9,3,3,3) out of nine each. At 1e13 both gave 9/9 per
+command. The +1 controls included zero in every case.
+
+同球同正向辐照度，仅改变反向电场复比。两偏振余弦模态的奇偶符号
+相反。源误差盘覆盖 ±1 任一值时，不作反演。目标指令假定精确。两种
+误差传播均覆盖九十个预测，低计数非零力判号 26/36 和 18/36，高计数
+均 36/36。+1 对称对照始终含零。外推共用原始数据及置信事件。

@@ -71,3 +71,29 @@ for j in range(36):
             v = gain*(complex(*d["center"])+d["radius"]*exp(1j*(j*.12+i+k)))
             d.update(center=[v.real,v.imag],radius=0)
     assert lo<=infer(**changed)["center_N"]<=hi
+
+# Analytic inversion of a dipole scan for a different coherent pair.
+from os_photonics.slit_polar import retune
+
+def dipole(z):
+    a,b = .44+.28j,.16-.03j
+    rows = []
+    for t in nodes(3):
+        mu = cos(radians(t))
+        rows.append(dict(angle_deg=t,S1=disk(a*(1+z)+b*mu*(1-z)),
+                         S2=disk(b*(1-z)+a*mu*(1+z))))
+    return dict(args,readings=rows,counter=[z.real,z.imag],half_deg=0)
+
+
+for target in (1,-1,0,1j,-1j,.8-.2j):
+    direct = infer(**dipole(target))
+    command = [target.real,target.imag]
+    out = retune(target=command,**dipole(.1+.8j))
+    assert abs(out["center_N"]-direct["center_N"])<1e-31
+    for j in range(12):
+        data = dipole(.1+.8j+.02*exp(1j*j))
+        data.update(counter=[.1,.8],counter_radius=.02)
+        lo,hi = retune(target=command,**data)["conditional_N"]
+        assert lo<=direct["center_N"]<=hi
+for z in (-1,1,.96):
+    assert retune(target=[0,1],counter_radius=.05,**dipole(z))["status"]=="unresolved"

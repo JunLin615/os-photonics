@@ -6,8 +6,8 @@ from os_photonics.slit_polar_counts import solve as counts
 from os_photonics.slit_reference import _disk
 
 
-def challenge(export=False):
-    rng = np.random.default_rng(751198)
+def challenge(export=False,retune=False):
+    rng = np.random.default_rng(751202 if retune else 751198)
     ratio = 1+1.6e-5*np.exp(.71j)
     actual = 1j*ratio
     gain = 1+8e-6*np.exp(1.1j)
@@ -29,6 +29,13 @@ def challenge(export=False):
             force,y = synthetic(radius,g,16,48,counter=actual)
             f0,y0 = synthetic(radius,g,14,32,counter=actual)
             good = abs(force-f0)<=1e-28 and abs(y-y0).max()<=1e-9
+            targets = []
+            if retune:
+                for q in (0,-1j,.9999j,1.0001j,1):
+                    f,v = synthetic(radius,g,16,48,counter=q)
+                    f0,v0 = synthetic(radius,g,14,32,counter=q)
+                    good &= abs(f-f0)<=1e-28 and abs(v-v0).max()<=1e-9
+                    targets.append(([q.real,q.imag],f))
             for N in (10**10,10**13):
                 rows = [dict(angle_deg=t,S1=frame(u/gain,N),S2=frame(v/gain,N))
                         for t,(u,v) in zip(nodes(12),y)]
@@ -40,6 +47,8 @@ def challenge(export=False):
                             monitor=dict(forward=frame(anchor,N,ideal),reverse=frame(actual*anchor,N,ideal),
                                          matched=True,source="synthetic monitor",ideal_steps=True,
                                          stationary=True,transfer=1e-6,independent_poisson=True))
+                if targets:
+                    case["targets"] = [t for t,f in targets]
                 if export:
                     print(json.dumps(case))
                     return
@@ -54,6 +63,11 @@ def challenge(export=False):
                         covered &= abs(complex(*d["center"])-v)<=d["radius"]
                         x,e = _disk(rows[i][ch],case["alpha"]/60,case["source"])
                         invalid &= abs(x-v)<=e+case["field_margin"]
+                for (target,truth),pred in zip(targets,out.get("predictions",[])):
+                    for key in ("shared","independent"):
+                        lo,hi = pred[key]["conditional_N"]
+                        print("transfer",radius,g,N,complex(*target),key,good,covered,
+                              lo<=truth<=hi,hi< -1e-28 or lo>1e-28,hi-lo,lo,hi,truth)
                 for key in ("shared","independent"):
                     lo,hi = out[key]["conditional_N"]
                     print(radius,g,N,key,good,covered,lo<=force<=hi,hi< -1e-28 or lo>1e-28,
@@ -61,4 +75,4 @@ def challenge(export=False):
 
 
 if __name__=="__main__":
-    challenge("--export" in sys.argv)
+    challenge("--export" in sys.argv,"--retune" in sys.argv)

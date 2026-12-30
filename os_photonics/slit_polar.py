@@ -24,8 +24,13 @@ def infer(**case):
     return _infer(None,**case)
 
 
+def retune(*,target,**case):
+    """Predict force at one exact new reverse ratio from an existing scan."""
+    return _infer(None,target=target,**case)
+
+
 def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,readings,
-          amplitude_tail,margin_N,gain_radius=0.,counter_radius=0.):
+          amplitude_tail,margin_N,gain_radius=0.,counter_radius=0.,target=None):
     """Condition on a uniform cosine-series tail and absolute complex calibration."""
     if not isinstance(source,str) or not source.strip():
         raise ValueError("require data provenance")
@@ -49,7 +54,18 @@ def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,re
     scale = pi*(wavelength_nm/(2*pi))**2*irradiance_W_m2*1e-18/299792458
     extinction = 0j
     recoil = linear = quadratic = cross = beam = 0.
-    tail = 4*(1+abs(z))*amplitude_tail
+    measured = z
+    output_tail = amplitude_tail
+    ratio_derivative = 0j
+    ratio_remainder = 0.
+    if target is not None:
+        z = complex(*_pair(target))
+        if min(abs(1+measured),abs(1-measured))<=counter_radius:
+            return dict(status="unresolved",reason="source may suppress a parity sector")
+        # The omitted series transforms as a sum of the original tail and
+        # its mirror. Bound both even and odd sectors by the source tail.
+        output_tail *= sum(abs(1+s*z)/(abs(1+s*measured)-counter_radius) for s in (-1,1))
+    tail = 4*(1+abs(z))*output_tail
     combined = None
     for channel in ("S1","S2"):
         data = [r[channel] for r in readings]
@@ -58,31 +74,50 @@ def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,re
         y = [complex(*_pair(d["center"])) for d in data]
         # The actual observations also include the omitted angular tail.
         e = [growth*d["radius"]+amplitude_tail for d in data]
-        c = [sum(w*v for w,v in zip(row,y)) for row in D]
-        dc = [fsum(abs(w)*r for w,r in zip(row,e)) for row in D]
+        parity = [(1 if channel=="S1" else -1)*(-1)**m for m in modes]
+        factors = [(1+s*z)/(1+s*measured) if target is not None else 1. for s in parity]
+        transform = [[a*w for w in row] for a,row in zip(factors,D)]
+        c = [sum(w*v for w,v in zip(row,y)) for row in transform]
+        dc = [fsum(abs(w)*r for w,r in zip(row,e)) for row in transform]
         p = [4*(1-(-1)**m*z.conjugate()) if channel=="S1" else 0j for m in modes]
         q = [sum(w*v.conjugate() for w,v in zip(row,c)) for row in M]
         extinction += sum(w*v for w,v in zip(p,c))
-        if channel=="S1":
+        if target is not None:
+            for j,s in enumerate(parity):
+                # True target mode is (g*c + noise)/(1 + u), u=s*dz/(1+s*measured).
+                # Keep -g*c*u coherent across both polarizations.
+                h = s/(1+s*measured)
+                r = abs(h)*counter_radius
+                if r>=1:
+                    return dict(status="unresolved",reason="unstable parity denominator")
+                ratio_derivative -= (p[j]-2*q[j])*c[j]*h
+                ratio_remainder += abs(p[j]-2*q[j])*r*(growth*abs(c[j])*r+dc[j])/(1-r)
+                dc[j] = (dc[j]+r*growth*abs(c[j]))/(1-r)
+        elif channel=="S1":
             back = sum((-1)**m*c[m] for m in modes)
             beam = 4*counter_radius*(growth*abs(back)+sum(dc)+amplitude_tail)
         recoil += sum(w*v for w,v in zip(q,c)).real
         # Preserve signed extinction/recoil cancellation for each observation.
-        slopes = [sum((p[j]-2*q[j])*D[j][i] for j in modes) for i in modes]
+        slopes = [sum((p[j]-2*q[j])*transform[j][i] for j in modes) for i in modes]
         linear += fsum(e[i]*abs(slopes[i]) for i in modes)
         if shared is not None:
             for i,w in enumerate(slopes):
                 step = shared[channel][i].scale(w)
                 step.rem += abs(w)*amplitude_tail
                 combined = step if combined is None else combined+step
-        cross += 2*gain_radius*fsum(e[i]*abs(sum(q[j]*D[j][i] for j in modes)) for i in modes)
+        if target is None:
+            cross += 2*gain_radius*fsum(e[i]*abs(sum(q[j]*D[j][i] for j in modes)) for i in modes)
+        else:
+            cross += 2*gain_radius*fsum(abs(v)*r for v,r in zip(q,dc))
         quadratic += fsum(dc[i]*abs(M[i][j])*dc[j] for i in modes for j in modes)
         # Integral |mu| dmu = 1. Charge the omitted field again at output.
-        tail += amplitude_tail*(2*(growth*sum(map(abs,c))+sum(dc))+amplitude_tail)
+        tail += output_tail*(2*(growth*sum(map(abs,c))+sum(dc))+output_tail)
     if combined is not None:
         # Shared term is a perturbation of the input field in detector
         # units. Growth also bounds its product with the common gain.
         linear = min(linear,growth*combined.radius())
+    if target is not None:
+        beam = growth*abs(ratio_derivative)*counter_radius+ratio_remainder
     cost = dict(linear=scale*linear,quadratic=scale*quadratic,tail=scale*tail,numerical=margin_N)
     if gain_radius:
         cost["gain_cross"] = scale*cross
@@ -101,7 +136,7 @@ def _infer(shared, /, *,source,wavelength_nm,irradiance_W_m2,counter,half_deg,re
     lo,hi = center-radius+gain[0],center+radius+gain[1]
     if not isfinite(lo) or not isfinite(hi) or scale<=0:
         raise ArithmeticError("unresolved force arithmetic")
-    return dict(source=source,order=len(angles)-1,extinction_N=scale*ext,recoil_N=scale*recoil,
+    return dict(source=source,target=target,order=len(angles)-1,extinction_N=scale*ext,recoil_N=scale*recoil,
                 center_N=center,cost_N=cost,gain_shift_N=gain,conditional_N=[lo,hi],
                 sign="positive" if lo>0 else "negative" if hi<0 else "unresolved")
 
