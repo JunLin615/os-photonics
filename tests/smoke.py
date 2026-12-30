@@ -3543,3 +3543,23 @@ for a in [0,15,45,60,90]:
     check = reflected_readings(dict(control,shared_gain=[1,1],readings=rows))
     assert abs(sum(r["range_W"][0] for r in check["holdout"])/total-1)<1e-12
 print("Brewster pair",result["holdout"])
+
+# Public measured extract. Check signs and keep unreported entries missing.
+import subprocess
+import sys
+from pathlib import Path
+script = Path(__file__).resolve().parents[1]/"examples"/"res2.py"
+report = subprocess.check_output([sys.executable,"-I",str(script)],text=True)
+assert report.splitlines()[1].startswith("600 +0.001039 +0.000740 -0.000415 ")
+assert all(float(line.split()[-1])>3e-5 for line in report.splitlines()[1:6])
+assert "cross-block norm unavailable" in report
+print(report)
+
+from runpy import run_path
+consistency = run_path(str(script))["consistency"]
+# 45-degree half-wave plate swaps p and s. A mixture with identity
+# partitions power, while a mixture of random retardances can shorten co.
+assert consistency(0,0,1,-1,0,0)==(0,1,0,0)
+assert consistency(0,0,1,.5,0,0)==(.75,.25,0,0)
+assert consistency(0,0,0,0,1,-1)==(1,0,0,0)
+assert consistency(0,0,0,0,0,0)==(0,0,0,0)
