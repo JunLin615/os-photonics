@@ -2960,3 +2960,47 @@ sheets check the mode bounds.
 均过 10 µK。二阶合成条带、点温度及各模热流未决，四阶与八阶
 两频率均过。界只覆盖固定相位样本下的深度截断，不含时间别名、
 横向尾、反馈变化、输入矩误差及舍入。
+
+### Fixed point with resolved depth / 深度分布反馈不动点
+
+`guided_moment_feedback.moment_feedback` takes the moment cycle settings
+with degree ≥1 and `radius_K`. The center is `input_K`, the last
+temperature array supplied to the pump. Add the last iteration change
+to the depth tail in strip temperatures. This bounds the residual for
+**exact depth integration** on the same finite phase and lateral grids.
+The optical index still uses the mean in each strip and layer.
+
+The finite thermal impulse response need not be positive. For each
+strip pair and pair of layers, synthesize each polynomial coefficient
+of the depth kernel by cosine projection and real inverse DFT. Sum
+its absolute values across phase lags, including the maximum power
+of normalized depth 1/2. Add the absolute geometric remainder in
+mode space. This bounds the response even if the profile changes at
+every phase. Bound the derivative of dissipated power density by
+differentiating the normalized forward and backward waves and using
+the maximum propagation magnitudes across each cell. Multiply by
+incident watts. Sum products with thermal gains over source strips
+and layers. If the resulting gain g is below one and the residual is
+at most (1−g) times the radius, the ball contains a unique local
+solution. Project the source change from this temperature bound
+through the cosine weights and unit flux modulus bound. Add the
+prescribed moment tail to enclose each support coefficient.
+
+[Temperature](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228759499)
+and [flux](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228783680)
+tests. Run `python -I tests/guided_moment_feedback.py` and
+`python examples/guided_moment_feedback.py`. Independent buried sheet
+and fine-layer derivative checks exercise both gains. At radius 10 µK
+the gains are below 0.585 and 0.539. Degree 2 remains unresolved.
+Degree 4 temperature errors are bounded by 4.083 and 3.679 µK but
+the support coefficient bounds of 18.39 and 16.55 nW miss 1 nW.
+Degree 8 passes both tests with errors below 0.156 nK and 0.699 pW.
+No rounding, continuous x or unsampled time guarantee is included.
+
+在末次泵浦输入温度周围，最后迭代步差加条带深度截断界作为残差。
+有限网格热脉冲不保证非负，逐层、逐条带、逐相位延迟对深度多项式
+系数求绝对和，另加几何余项。以正反行波导数控制耗散密度变化，
+结合热增益求局部收缩。10 µK 半径下二阶未决，四阶温差界各
+4.083、3.679 µK，但支承通量界各 18.39、16.55 nW，未能确认
+1 nW。八阶两项均过。只覆盖同一有限时空网格的精确层内沉积分布，
+光学仍用条带层均温，不含舍入和采样误差。
