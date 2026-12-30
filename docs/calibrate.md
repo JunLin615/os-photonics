@@ -507,3 +507,33 @@ not covered.
 两阶段分别加入同一基准平片的读数。绝对水平准确或只用阶段差值，
 两种条件均选 400 与 600 nm，共 24 项读数。差分消去基准自身的
 固定偏差，方差增至两倍。尚未包含平片本身的时变漂移。
+
+### When the flat changes / 基准随时间变化
+
+Run `python examples/probe_reference_change.py`. The two final rows
+in reference_change.bound must be independent reference differences
+with no initial bias term. Each explanation admits separate changes
+of up to reference_error in reflectance at each standard wavelength.
+Use the two standards at 400 and 600 nm plus sample channels as in
+the preceding design (24 total). The initial film separation remains
+above two. Only the same-film drift objective needs further checking.
+
+For each sampled drift direction project out unbounded initial bias
+and clip each difference of reference changes to ±2 times the bound.
+These optimizations decouple because the reference rows form their
+own diagonal block. Subtract the largest projected displacement over
+a half grid step using the operator norm times the maximum chord
+length. Distance to the fixed error set is 1-Lipschitz, giving a
+lower bound for all directions. Return a feasible upper bound by
+clipping initial factor differences to their allowed square. Negate
+both first_factor and first_reference for the stable explanation.
+
+At 4096 directions all six orders separate for error limits zero
+and .0005. At .001, .002 and .005 all six have overlap witnesses.
+The independent bounded least-squares check replays the chosen
+direction and the common midpoint. No distribution of flat changes
+has been inferred.
+
+两个标准对应的反射率变化可各自独立，初始固定误差已由差分消去。
+每个解释都允许 ±.0005 时六种次序均可分离。放宽至 ±.001
+时六种次序均有重叠见证。角度下界覆盖连续方向，未含严格舍入。
