@@ -3524,3 +3524,22 @@ shared["readings"][0]["range_W"]=[12e-6,12.1e-6]
 shared["readings"][1]["range_W"]=[4e-6,4.05e-6]
 assert reflected_readings(shared)["status"]=="fit_mismatch"
 print("Common analyzer gain",prediction)
+
+# At Brewster incidence a 50/50 p,s input returns only s, R_s=25/169.
+from math import atan, degrees
+beam = dict(incident_W=.001,wavelength_nm=580,incidence_deg=degrees(atan(1.5)),
+            jones=[[2**-.5,0],[2**-.5,0]],saturated=False,analyzer_deg=90)
+total = .001*25/338
+control = dict(trial,stack=dict(substrate_n=1.5,layers=[]),offset_deg=[0,0],
+               shared_gain=[.8,1.2],readings=[
+                   dict(beam,split="fit",range_W=[.99*total,1.008*total]),
+                   dict(beam,split="holdout",port="complement",range_W=[.11*total,.112*total])])
+result = reflected_readings(control)
+assert result["status"]=="compatible"
+assert all(abs(v/total-y)<1e-12 for v,y in zip(result["holdout"][0]["range_W"],[.11,.112]))
+for a in [0,15,45,60,90]:
+    rows = [dict(r,analyzer_deg=a,range_W=[0,.001]) for r in control["readings"]]
+    rows.append(dict(rows[0],split="holdout"))
+    check = reflected_readings(dict(control,shared_gain=[1,1],readings=rows))
+    assert abs(sum(r["range_W"][0] for r in check["holdout"])/total-1)<1e-12
+print("Brewster pair",result["holdout"])

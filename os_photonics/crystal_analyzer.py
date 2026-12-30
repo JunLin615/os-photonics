@@ -45,6 +45,13 @@ def _power(run,stack,row,parallel,leak):
         raise ValueError("specify illumination and retarder only on each component")
     # Perform the incoherent sum before solving for the common analyzer.
     I,Q,U = map(fsum,zip(*(_component(run,stack,c) for c in components)))
+    port = row.get("port","transmitted")
+    if port=="complement":
+        # Lossless splitter. Swap axes to retain a nonnegative modulation.
+        parallel,leak = 1-leak,1-parallel
+        Q,U = -Q,-U
+    elif port!="transmitted":
+        raise ValueError("expected transmitted or complement port")
     base = (parallel+leak)*I/2
     amplitude = (parallel-leak)*hypot(Q,U)/2
     phase = 2*radians(a)-atan2(U,Q)
