@@ -5,6 +5,7 @@ import math
 import sys
 
 from .analyzer_counts import _vertices
+from .analyzer_swap import _Dark
 from .analyzer_state import _axis
 from .count_limits import _conditional
 from .pupil_budget import _span
@@ -101,7 +102,7 @@ def _photons(offsets, efficiency, anchor):
     return values
 
 
-def _bounds(row, offsets, threshold, anchor, states, indices):
+def _bounds(row, offsets, threshold, anchor, states, indices, blocked):
     fields = {"id","T","C","split","gain_ratio"}
     analyzer = None
     if "analyzer_quv" in row:
@@ -116,8 +117,6 @@ def _bounds(row, offsets, threshold, anchor, states, indices):
     g,h = _interval(row["gain_ratio"])
     if g <= 0:
         raise ValueError("expected positive gain")
-    a,b = map(F,_conditional(row["T"],row["C"],threshold))
-    lo,hi = a/(a+(1-a)*h),b/(b+(1-b)*g)
     if anchor is None:
         response = [_interval(r) for r in row["response"]]
         if len(response)!=len(offsets) or any(x<0 or y>1 for x,y in response):
@@ -147,9 +146,63 @@ def _bounds(row, offsets, threshold, anchor, states, indices):
             shares = [(1+sum(x*y for x,y in zip(analyzer,state)))/2 for state in states]
             t0,t1 = ([x*f for x,f in zip(side,shares)] for side in (t0,t1))
             c0,c1 = ([x*(1-f) for x,f in zip(side,shares)] for side in (c0,c1))
+    if blocked is None:
+        limits = tuple(map(F,_conditional(row["T"],row["C"],threshold)))
+    else:
+        net = blocked.add(row)
+        limits = blocked.probability(net) if net else None
+    planes,span = _cuts((t0,c1),(t1,c0),g,h,limits)
+    return (t0,c1),(t1,c0),planes,span
+
+
+def _cuts(lower,upper,g,h,limits):
+    t0,c1 = lower
+    t1,c0 = upper
+    if limits is None:
+        return [_plane([F(1)]*len(t0),F(0))],None
+    a,b = limits
+    lo,hi = a/(a+(1-a)*h),b/(b+(1-b)*g)
     planes = [_plane([(1-hi)*x-hi*y for x,y in zip(t0,c1)],F(0)),
               _plane([lo*y-(1-lo)*x for x,y in zip(t1,c0)],F(0))]
-    return (t0,c1),(t1,c0),planes,_span([lo,hi])
+    return planes,_span([lo,hi])
+
+
+def _witness(blocked, calibrated, size):
+    # This search uses one shared background pair. Midpoints of the
+    # two extreme calibration curves preserve passivity at every knot.
+    offsets = {}
+    for port,(a,b) in blocked.off.items():
+        high = min(b,min(pair[port][1] for pair in blocked.on.values()))
+        if high<a:
+            return None
+        offsets[port] = ((a+high)/2,)*2
+    rows = {}
+    cuts = _domain(size)
+    for key,(lower,upper,gain) in calibrated.items():
+        net = blocked.net(key,offsets)
+        curves = [[(a+b)/2 for a,b in zip(x,y)] for x,y in zip(lower,upper)]
+        planes,_ = _cuts(curves,curves,gain,gain,blocked.probability(net))
+        cuts.extend(planes)
+        rows[key] = (net,curves,gain)
+    points = _masses(cuts,size)
+    if not points:
+        return None
+    point = points[0]
+    replay = {}
+    for key,(net,curves,gain) in rows.items():
+        t,c = [sum(a*b for a,b in zip(values,point)) for values in curves]
+        rates = (gain*t,c)
+        flux = max(a/r if r else F(0) for (a,b),r in zip(net,rates))
+        means = {}
+        for port,r in zip(("T","C"),rates):
+            value = offsets[port][0]+flux*r
+            low,high = blocked.on[key][port]
+            if not low<=value<=high:
+                raise ArithmeticError("invalid raw count witness")
+            means[port] = float(value)
+        replay[key] = dict(scale=float(flux),gain=float(gain),means=means)
+    return dict(dark_mean={k:float(v[0]) for k,v in offsets.items()},frames=replay,
+                masses=list(map(float,point)))
 
 
 def _share(curves, point):
@@ -159,13 +212,17 @@ def _share(curves, point):
 
 def compare(*, source, kind, offsets_nm, frames, alpha, simultaneous, independent_dark_free,
             unsaturated, fixed_shape, complete_support, photon_anchor_nm=None,
-            basis_stokes=None, mixture_axes=None):
+            basis_stokes=None, mixture_axes=None, dark=None, stable_poisson_dark=False):
     """Fit normalized source masses and predict held shares from raw pairs."""
     if (not isinstance(source,str) or not source.strip() or kind not in ("synthetic","measured")
             or not 1e-12 <= _number(alpha)<1):
         raise ValueError("declare provenance, kind and family risk")
     report = dict(source=source, kind=kind, alpha=alpha, offsets_nm=offsets_nm)
-    if not all(flag is True for flag in (simultaneous,independent_dark_free,unsaturated,
+    if dark is None:
+        declared = independent_dark_free is True and stable_poisson_dark is False
+    else:
+        declared = independent_dark_free is False and stable_poisson_dark is True
+    if not all(flag is True for flag in (simultaneous,declared,unsaturated,
                                          fixed_shape,complete_support)):
         return dict(report,status="unresolved",reason="count or spectral assumptions")
     offsets = list(map(_number,offsets_nm))
@@ -197,17 +254,22 @@ def compare(*, source, kind, offsets_nm, frames, alpha, simultaneous, independen
     threshold = math.log(2*len(frames)/alpha)
     size = len(indices)
     fit,held = _domain(size),[]
-    observed = {}
+    observed,calibrated = {},{}
+    blocked = _Dark(dark,len(frames),alpha) if dark is not None else None
     for row in frames:
         key = row["id"]
         if not isinstance(key,str) or not key.strip() or key in observed:
             raise ValueError("require unique IDs")
-        lo,hi,planes,observed[key] = _bounds(row,offsets,threshold,anchor,states,indices)
+        lo,hi,planes,observed[key] = _bounds(row,offsets,threshold,anchor,states,indices,blocked)
+        if blocked is not None:
+            calibrated[key] = (lo,hi,sum(_interval(row["gain_ratio"]))/2)
         if row["split"] == "fit":
             fit.extend(planes)
         else:
             held.append((key,lo,hi,planes))
     report["observed"] = observed
+    if blocked is not None:
+        report.update(blocked.describe())
     vertices = _masses(fit,size)
     if not vertices:
         return dict(report,status="fit_mismatch")
@@ -229,9 +291,16 @@ def compare(*, source, kind, offsets_nm, frames, alpha, simultaneous, independen
         report["component_rays"] = components
     profile = dict(source=source,kind=kind,knots=[[x,0,1] for x in offsets_nm],
                    missing_fraction=0,mass_rays=rays)
-    return dict(report,status="not_excluded" if accepted else "holdout_mismatch",
-                holdout=predictions, profile=profile,
-                joint_masses=list(map(float,accepted[0])) if accepted else None)
+    status = "not_excluded" if accepted else "holdout_mismatch"
+    masses = list(map(float,accepted[0])) if accepted else None
+    if blocked is not None and accepted:
+        witness = _witness(blocked,calibrated,size)
+        report["witness"] = witness
+        masses = witness["masses"] if witness else None
+        if not witness:
+            status = "unresolved"
+            report["reason"] = "no shared dark witness at midpoint calibration"
+    return dict(report,status=status,holdout=predictions,profile=profile,joint_masses=masses)
 
 
 if __name__ == "__main__":
