@@ -44,3 +44,20 @@ for rates in ([1], [1,0], [1,float("inf")]):
     except ValueError:
         continue
     raise AssertionError(rates)
+
+from os_photonics.slit_exposure import mask_design
+
+# A unit flat response occupies a single bin. Only the constant
+# injection gives a signal and doubles the balanced rate.
+frame = dict(reference=1,events_per_unit=10**9,saturated=False,
+             counts=[[2*10**9,0],[10**9]*2,[0,2*10**9],[10**9]*2])
+pilots = [dict(angle_deg=t,S1=[frame],S2=[frame]) for t in (45,135)]
+plan = mask_design(source="analytic",pilots=pilots,edges=[-1,1],order=1,
+                   half_deg=2,fraction=.9,minimum=1e5,maximum=1e10)
+assert plan["rates"]==[32,16,16]
+assert plan["counts"]==32*10**9
+for name in ("equal","designed"):
+    assert abs(sum(x*r for x,r in zip(plan[name],plan["rates"]))-plan["budget"])<1e-4
+def objective(name):
+    return sum(c/sqrt(x) for x,c in zip(plan[name],plan["coefficients"]))
+assert objective("designed")<objective("equal")
