@@ -107,3 +107,44 @@ def circular_flux(*, moments, wavelength_nm, direction, transverse, spin, counte
         raise ArithmeticError("nonfinite circular flux")
     return dict(zip(("net_W", "axial_N", "torque_Nm", "other_W"), map(float, values)),
                 m=m.tolist(), power_W=power.tolist())
+
+
+def jones_flux(*, moments, wavelength_nm, direction, transverse, forward, reverse,
+               irradiance_W_m2, nodes, cutoff):
+    """Axial flux for two arbitrary xy Jones vectors, in the same lab frame.
+
+    Fields refer to the origin and unit squared norm gives irradiance_W_m2.
+    Moments must already include both incident waves coherently.
+    """
+    z, x = _unit(direction), _unit(transverse)
+    fields = np.asarray([forward, reverse], complex)
+    if (abs(z@x) > 1e-12 or fields.shape != (2, 2) or not np.isfinite(fields).all()
+            or not 0 < irradiance_W_m2 < np.inf):
+        raise ValueError("expected orthogonal axes, finite xy fields and positive irradiance")
+    m, mu, w, field = amplitudes(moments=moments, wavelength_nm=wavelength_nm,
+                                 direction=z, nodes=nodes, cutoff=cutoff)
+    k = 2*pi/wavelength_nm
+    scale = irradiance_W_m2*1e-18
+    points = np.asarray([s["center_nm"] for s in moments], float)
+    p = _complex([s["moment_nm3"] for s in moments])
+    y = np.cross(z, x)
+    wave = np.exp(1j*k*(points@z))
+    projections = np.stack([wave.conj(), wave])@p
+    # z angular momentum of each plane wave acts on the lab polarization.
+    incident = fields@np.stack([x, y])
+    angular = 1j*np.cross(z, incident)
+
+    def extinct(v):
+        return 4*pi*k*scale*np.sum(projections*v.conj(), axis=1).imag
+
+    ext = extinct(incident)
+    density = scale*np.sum(abs(field)**2, axis=2)
+    power = w@density
+    first = (w*mu)@density.sum(axis=1)
+    omega = k*1e9*299792458
+    values = [(ext[0]-ext[1]-first)/299792458, (extinct(angular).sum()-m@power)/omega,
+              ext.sum()-power.sum(), power[abs(m) != 1].sum()]
+    if not np.isfinite(values).all():
+        raise ArithmeticError("nonfinite Jones flux")
+    return dict(zip(("axial_N", "torque_Nm", "net_W", "other_W"), map(float, values)),
+                m=m.tolist(), power_W=power.tolist())
