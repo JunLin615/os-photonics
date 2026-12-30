@@ -568,3 +568,23 @@ Resolve mesh, angular accuracy and phase statistics separately.
 
 See [prescribed independent mirror forces](mirror_couple.md) for a rigid
 bench and support response. 预设镜面力偶单独验算，未从整体力推测局部分布。
+
+### Single-wavelength principal axes / 单波长主轴
+
+A full cube can replace `n` with e.g.
+
+```json
+{"principal":{"source":"synthetic uniaxial","wavelength_nm":532,
+ "axes":[[1,0,0],[0,1,0],[0,0,1]],"indices":[[1.5,0.01],[1.5,0.01],1.3]}}
+```
+
+Rows are real orthonormal laboratory directions. Each passive absolute
+index is squared and multiplied by its direction's outer product to
+form the relative permittivity contribution. The solve uses the sum
+divided by host permittivity minus identity. The material excludes
+`n_octants` and `oriented_lorentz` too. Supply provenance and the exact
+solve wavelength. No interpolation or dispersion inference is performed.
+Moment output retains `principal_source` and the three absorbed cross
+sections `principal_nm2` in input order. These are field projections
+in one coupled solution. They are not spatially separated heat sources.
+测试以旋转 45° 的单方块核对两个独立标量解的复偶极矩和分轴损耗。

@@ -265,3 +265,31 @@ for(let h=0;h<2;h++) {
   try{wave({...q,counter:{amplitude:[-1,0]}})}catch(e){rejected=/cancellation/.test(e.message)}
   check(rejected,"dark cell average")
 }
+
+{
+  const h=Math.SQRT1_2, indices=[[1.5,.01],[2,.1],1.3]
+  const principal={source:'synthetic tilted axes',wavelength_nm:532,indices,
+    axes:[[h,h,0],[-h,h,0],[0,0,1]]}
+  const sample=material=>wave({pitch_nm:15,wavelength_nm:532,
+    cells:[{ijk:[0,0,0],...material}]})
+  const r=sample({principal}), m=r.moments[0]
+  const [a,b]=indices.map(n=>sample({n}))
+  check(m.principal_source===principal.source,'tensor provenance')
+  near(m.principal_nm2[0],a.absorption_nm2/2,1e-10)
+  near(m.principal_nm2[1],b.absorption_nm2/2,1e-10)
+  near(m.principal_nm2[2],0,1e-12)
+  for(const k of [0,1]){
+    const x=a.moments[0].moment_nm3[0][k], y=b.moments[0].moment_nm3[0][k]
+    near(m.moment_nm3[0][k],(x+y)/2,1e-8)
+    near(m.moment_nm3[1][k],(x-y)/2,1e-8)
+  }
+  let conflict=false
+  try{sample({principal,n:1.5})}catch(e){conflict=e instanceof RangeError}
+  check(conflict,'conflicting principal tensor')
+  for(const change of [{source:' '},{wavelength_nm:531},{axes:[[1,0,0],[h,h,0],[0,0,1]]},
+    {indices:[1,1,[1,-.1]]}]){
+    let bad=false
+    try{sample({principal:{...principal,...change}})}catch(e){bad=e instanceof RangeError}
+    check(bad,'invalid principal tensor')
+  }
+}
