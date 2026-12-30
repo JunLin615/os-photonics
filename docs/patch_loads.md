@@ -90,3 +90,74 @@ covered_loads 仅包含公共区域，完全错开时无载荷。点功率和点
 7/16 W 和绕 x 轴 1/24 N m，遗漏合力恰为零。另用双侧真空薄膜
 复验沿 x 变化的吸热和沿 y 变化的法向牵引。左半幅只接收约 40.1%
 的热功率和 50% 的 x 轴力矩。两者均为合成对照。
+
+## Local load and probe check / 局部载荷与面形核对
+
+Use `from os_photonics.film_probe import patch_probe, projection_error`.
+The guided example in `python examples/patch_loads.py` supplies
+`patch_probe(**density, **model)`. Use the patch_loads inputs above
+without receiver. Add the [film_probe model](film_probe.md) including
+structure and receiving triangles. The solver derives the receiver
+from that structure. It returns mapping, probe and projection_error
+after checking unique receiving faces. Missing footprint area gives
+status incomplete with the ledger and no probe. Status computed
+reports a replay. Inspect the residuals before interpreting it.
+
+For each overlap triangle of area A, let u and v be the three values
+of one source and one receiving shape function at the triangle's
+vertices. Their integrated product is
+
+    A [(Σ uᵢ)(Σ vᵢ) + Σ uᵢvᵢ] / 12
+
+Sum this matrix times the prescribed flux and traction to obtain
+nodal_reference. The point transfer and this integral use the same
+intersection geometry. The latter avoids sample generation, lookup
+and downstream projection. The script also compares independent
+Physics overlap clipping for the nonuniform fields above.
+
+Use `projection_error(mapping, probe)` for an alternate probe result
+on the **same receiving mesh and node order**. The differences are
+candidate minus reference. power_l1_W sums absolute nodal watt
+differences. force_norm_sum_N sums nodal force difference magnitudes.
+Both include constrained nodes. Multiplying the latter by a bound on
+nodal virtual displacement magnitude bounds the virtual work error.
+Neither residual by itself bounds the actual displacement.
+
+### Conserved moments, wrong local response / 守恒但面形仍错
+
+Use one of the 100 µm [guided cubes](film_probe.md), with 0.5 W at
+532 nm uniformly covering the entire front. Use the same two source
+triangles on both mechanical grids. Compare integrating each covered
+piece with applying half the total power and force at each source
+triangle centroid. Both methods preserve 0.25 W, heat centroid,
+0.75 W/c along +z and torque about the bench origin. No point misses.
+The nodal reference for a uniform density is simply the sum of
+one third of each incident receiving triangle area times the density.
+
+| Divisions / 分段 | Input / 输入 | Nodal L1 / W | Force discrepancy / nN | Peak / K | Joint OPD RMS / pm |
+|---|---|---:|---:|---:|---:|
+| 2 | integrated / 面积 | <1e−13 | <1e−12 | 325.000 | 0.168 |
+| 2 | centroids / 质心 | 0.1250 | 1.251 | 327.208 | 4.517 |
+| 4 | integrated / 面积 | <1e−13 | <1e−12 | 325.000 | 0.089 |
+| 4 | centroids / 质心 | 0.3125 | 3.127 | 329.800 | 7.913 |
+
+Use the integrated plane-removed RMS of the linear front OPD for a
+weak 633 nm reflected probe. The exact continuum solution is a piston
+with zero residual. Area transfer recovers the linear temperature
+and the pressure-only affine compression. The linear displacement
+elements still approximate a quadratic thermal displacement. With
+fixed point lumps the finer mesh resolves localized loads instead
+of the intended uniform pressure. Neither the mesh trend nor the
+synthetic material law establishes accuracy for an actual support.
+
+直接调用 patch_probe 时，由结构模型提供接收网格。光斑有遗漏就保留
+账目并停止面形求解。用交叠子三角形顶点处的两侧形函数乘积积分得到
+节点参考值，和点投影共用几何，但不依赖求积点搜索和下游投影。
+在同一接收网格及节点顺序下，可另传候选面形联算结果，检查节点功率
+差绝对值之和、节点力差模长之和，含约束节点。由此不能直接推断位移界。
+
+合成均匀泵浦固定为 0.5 W。两种加载的总功率、热源质心、合力和力矩
+相同。连续解为纯活塞，去平面光程均方根为零。面积积分恢复了线性
+温度和恒压引起的仿射压缩，但线性位移单元仍有热弹性离散误差。
+固定两处质心集中加载后，加密网格反而使面形偏差增大。表中比较的是
+同一光斑模型的离散差异，不代表实际仪器精度。

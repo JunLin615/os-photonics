@@ -52,6 +52,25 @@ def _ledger(mesh, mass, positions, flux, traction):
                 force_norm_bound_N=_upper(force_limit), moment_norm_bound_Nm=_upper(moment_limit))
 
 
+def _shapes(triangle, p):
+    a, b, c = triangle
+    det = _orient(a, b, c)
+    return [_orient(b, c, p)/det, _orient(c, a, p)/det, _orient(a, b, p)/det]
+
+
+def _reference(tri, area, src, dst, flux, traction, nodal):
+    # Integrate linear field × receiver basis directly from the three
+    # vertices. This path does not use the point rule or a projected hit.
+    source_shape = [_shapes(src[0], p) for p in tri]
+    target_shape = [_shapes(dst[0], p) for p in tri]
+    for i, u in zip(src[2], zip(*source_shape)):
+        for j, v in zip(dst[2], zip(*target_shape)):
+            weight = area*(sum(u)*sum(v)+sum(x*y for x, y in zip(u, v)))/12
+            nodal[j][0] += weight*flux[i]
+            for k in range(3):
+                nodal[j][1+k] += weight*traction[i][k]
+
+
 def patch_loads(*, source, footprint, receiver, flux_W_m2, traction_Pa, normal_z, origin_m):
     """Return covered point contracts and independent uncovered integrals."""
     if not isinstance(source, str) or not source.strip() or not _vector(origin_m, 3):
@@ -71,23 +90,24 @@ def patch_loads(*, source, footprint, receiver, flux_W_m2, traction_Pa, normal_z
     traction = [list(map(Fraction, f)) for f in traction_Pa]
     positions = [[Fraction(x)-Fraction(o) for x, o in zip(p, origin_m)] for p in nodes]
     ca, cb = [0]*len(left), [0]*len(right)
+    nodal = [[0]*4 for _ in receiver["nodes_m"]]
     covered = [[[0]*3 for _ in range(3)] for face in left]
     missing = [[[_orient(*xy)*(1+(i == j))/24 for j in range(3)] for i in range(3)]
                for xy, _, _ in left]
     points, powers, forces, face_ids = [], [], [], []
     for i, j, poly in _pairs(left, right):
-        (a, b, c), _, ids = left[i]
-        det = _orient(a, b, c)
+        xy, _, ids = left[i]
         for k in range(2, len(poly)):
             tri = (poly[0], poly[k-1], poly[k])
             area = _orient(*tri)/2
+            _reference(tri, area, left[i], right[j], flux, traction, nodal)
             ca[i] += area
             cb[j] += area
             # A three-point rule integrates both source times target
             # shapes and the source shape products used for the ledger.
             for vertex in tri:
                 p = tuple((sum(axis)+3*x)/6 for axis, x in zip(zip(*tri), vertex))
-                shape = [_orient(b, c, p)/det, _orient(c, a, p)/det, _orient(a, b, p)/det]
+                shape = _shapes(xy, p)
                 weights = [area*t/3 for t in shape]
                 points.append([float(p[0]), float(p[1]), z])
                 powers.append(float(sum(w*flux[m] for w, m in zip(weights, ids))))
@@ -110,4 +130,6 @@ def patch_loads(*, source, footprint, receiver, flux_W_m2, traction_Pa, normal_z
                      target_normals=[[0, 0, normal_z] for _ in points])
     return dict(status=status if points else "disjoint", frame="bench", source=source,
                 origin_m=origin_m, footprint=footprint_info, receiver=receiver_info,
-                mapped=mapped, unmapped=omitted, covered_loads=loads, receiver_faces=face_ids)
+                mapped=mapped, unmapped=omitted, covered_loads=loads, receiver_faces=face_ids,
+                nodal_reference=dict(nodal_power_W=[float(row[0]) for row in nodal],
+                                     loads_N=[list(map(float, row[1:])) for row in nodal]))
