@@ -143,7 +143,8 @@ function choose(spec,closed,full,filtered,w,H) {
     outputs.every(o=>o && Number.isInteger(o.m) && Number.isInteger(o.n)),
     'Specify a nonempty output channel list')
   check(spec.analyzer===undefined || outputs===undefined,'Choose analyzer or outputs')
-  const analyzer=spec.analyzer===undefined?null:receiver(spec.analyzer,full.ports)
+  const analyzer=spec.analyzer===undefined?null:spec.analyzer?.lab_axis!==undefined?
+    aperture(spec.analyzer,full):receiver(spec.analyzer,full.ports)
   const rows=analyzer?analyzer.rows:outputs===undefined?channels.map((_,i)=>i):outputs.map(o=>
     full.ports.findIndex(p=>p.side===o.side && p.m===o.m && p.n===o.n && p.polarization===o.polarization))
   check(!rows.includes(-1) && new Set(rows).size===rows.length,'Unknown or duplicate output')
@@ -233,12 +234,12 @@ function pairResponse(pair,full,rows,analyzer) {
   check(a>=0 && b>=0 && a!==b && Number.isFinite(total),'Use distinct open channels and finite total power')
   const [p,q]=inputs.map(i=>i.power_W/total)
   // P / total = base + Re(coherence * fringe), coherence = <a* b>/sqrt(Pa Pb).
-  function receive(S) {
+  const filters=analyzer?.orders?.filter(o=>o.accepted)??(analyzer?[analyzer]:null)
+  function receive(S,filtersUsed=filters) {
     let base=0,fringe=[0,0]
-    const projected=rows.map(i=>[S[i][a],S[i][b]])
-    const coefficients=analyzer?analyzer.projections.map(row=>[0,1].map(j=>
-      sum(product(row[0],projected[0][j]),product(row[1],projected[1][j])))):
-      projected
+    const coefficients=filtersUsed?filtersUsed.flatMap(({rows:[i,j],projections})=>
+      projections.map(([u,v])=>[a,b].map(k=>sum(product(u,S[i][k]),product(v,S[j][k]))))):
+      rows.map(i=>[S[i][a],S[i][b]])
     for (const [x,y] of coefficients) {
       base+=p*dot(x,x)+q*dot(y,y)
       fringe=sum(fringe,scale(product([x[0],-x[1]],y),2*Math.sqrt(p)*Math.sqrt(q)))
@@ -252,6 +253,8 @@ function pairResponse(pair,full,rows,analyzer) {
     return {base,fringe,nominal_W,range_W:[nominal_W-span,nominal_W+span]}
   }
   const reference=receive(full.S)
+  if (analyzer?.orders) reference.by_order=filters.map(o=>({
+    m:o.m,n:o.n,...receive(full.S,[o])}))
   return {
     info:{input_indices:[a,b],incident_W:total,coherence,radius,reference},
     response,receive,
@@ -508,4 +511,44 @@ function receiver(spec,ports) {
     [scale(conj(u),Math.sign(sign)*Math.sqrt(pass)),scale(conj(v),Math.sqrt(pass))],
     [scale(v,-Math.sign(sign)*Math.sqrt(reject)),scale(u,Math.sqrt(reject))]]
   return {side,m,n,jones,pass,reject,rows,p_axis:p,s_axis:s,direction:k,projections}
+}
+
+// Project a real laboratory axis into each accepted transverse plane.
+// Use orthonormal electric port axes to avoid subtracting nearly parallel
+// vectors. The output ports are already normalized to z-plane power.
+function aperture(spec,{ports,device}) {
+  const {axis,na,lab_axis,pass=1,reject=0}=spec
+  const unit=v=>Array.isArray(v) && v.length===3 && v.every(Number.isFinite) &&
+    Math.abs(Math.hypot(...v)-1)<1e-12
+  check(Object.keys(spec).every(k=>['axis','na','lab_axis','pass','reject'].includes(k)) &&
+    unit(axis) && axis[2]!==0 && unit(lab_axis) && Number.isFinite(pass) &&
+    Number.isFinite(reject) && pass>0 && pass<=1 && reject>=0 && reject<=pass,
+    'Use unit receiver and laboratory axes, nonzero receiver z and valid power transmissions')
+  const side=axis[2]>0?'rear':'front'
+  const index=(side==='rear'?device.substrate_n:device.incident_n)??1
+  check(Number.isFinite(na) && na>=0 && na<=index,'Invalid exterior NA')
+  const half_angle_rad=Math.asin(na/index)
+  const orders=[]
+  ports.forEach((port,i)=>{
+    if (port.side!==side || port.polarization!=='p') return
+    const {m,n,outgoing:k,E_out:p}=port
+    const j=ports.findIndex(q=>q.side===side && q.m===m && q.n===n && q.polarization==='s')
+    check(j>=0,'Missing orthogonal output')
+    const s=ports[j].E_out
+    const cross=axis.map((_,u)=>axis[(u+1)%3]*k[(u+2)%3]-axis[(u+2)%3]*k[(u+1)%3])
+    const margin_rad=half_angle_rad-Math.atan2(Math.hypot(...cross),dot(axis,k))
+    const order={m,n,direction:k,margin_rad,accepted:margin_rad>=-1e-14}
+    orders.push(order)
+    if (!order.accepted) return
+    const x=dot(lab_axis,p),y=dot(lab_axis,s),length=Math.hypot(x,y)
+    check(length>1e-8,'Degenerate laboratory analyzer at accepted order ('+m+','+n+')')
+    const a=x/length,b=y/length
+    const transverse=p.map((v,h)=>a*v+b*s[h])
+    check(Math.abs(dot(k,transverse))<1e-10 && unit(transverse),'Unresolved transverse axis')
+    const projections=[[[a*Math.sqrt(pass),0],[b*Math.sqrt(pass),0]],
+      [[-b*Math.sqrt(reject),0],[a*Math.sqrt(reject),0]]]
+    Object.assign(order,{rows:[i,j],projection_norm:length,transverse,projections})
+  })
+  const rows=orders.flatMap(o=>o.rows??[])
+  return {side,axis,lab_axis,pass,reject,index,na,half_angle_rad,orders,rows,empty:!rows.length}
 }
