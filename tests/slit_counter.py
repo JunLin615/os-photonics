@@ -46,3 +46,15 @@ except ValueError:
 else:
     raise AssertionError("missing cycle declaration")
 assert transfer(**request,phase_cycle=True)["status"]=="unresolved"
+
+from os_photonics.slit_counter import cycle
+assert cycle(monitors={},slit=request["slit"],alpha=.05)["status"]=="unresolved"
+# Each reading uses its own command ratio even at the same nominal angle.
+case = guide("slit_direction")["example"]
+common = interval(**case,common_complex_error=1e-4)
+shared = interval(**case,common_complex_error=1e-4,
+                  beam_groups=dict(labels=["a"]*4,radii={"a":1e-4}))
+split = interval(**case,common_complex_error=1e-4,
+                 beam_groups=dict(labels=["a","a","b","b"],radii={"a":1e-4,"b":1e-4}))
+assert shared==common
+assert split["phase_cost"]>=common["phase_cost"]

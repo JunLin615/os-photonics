@@ -210,7 +210,10 @@ def solve(*, pilot, receiver, alpha, matched, drift, modulus_cap=None, center=No
             +abs(radians(options.get("common_phase_deg",0))))
     norm = fsum(abs(complex(*r["weight"])) for r in rows)
     remainder = 0.
-    for row in rows:
+    groups = options.get("beam_groups")
+    for i,row in enumerate(rows):
+        if groups is not None:
+            beam = groups["radii"][groups["labels"][i]]
         shift,cost = _correction(study,row,report,first,second,variation,beam)
         adjusted = row.pop("estimate")-shift
         row["observed"] = [adjusted.real,adjusted.imag]

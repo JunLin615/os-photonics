@@ -14,7 +14,7 @@ WEIGHTS = -np.array([.11623267267255619+.0776641889080683j,
 BEAM = (1-.00012)*np.exp(-1j*np.deg2rad(.009))
 
 
-def fields(optics,gradient,n,commands=COMMANDS):
+def fields(optics,gradient,n,commands=COMMANDS,beams=None):
     x,w = np.polynomial.legendre.leggauss(n)
     t = np.concatenate([.625*x-.375,.375*x+.625])
     weight = np.concatenate([.625*w,.375*w])/2
@@ -22,9 +22,9 @@ def fields(optics,gradient,n,commands=COMMANDS):
     m = np.array([(weight*y)@(t**k) for k in range(3)])
     values = []
     for z,angle in commands:
-        data = reference(532,142.08,gradient,counter=z*BEAM,order=14,angles_deg=angle+.5*t)
+        data = reference(532,142.08,gradient,counter=z*(BEAM if beams is None else beams[z]),order=14,angles_deg=angle+.5*t)
         values.append((weight*y)@data["amplitude"][:,0])
-    f = reference(532,142.08,gradient,counter=1j*BEAM,order=14)["force"]
+    f = reference(532,142.08,gradient,counter=1j*(BEAM if beams is None else beams[1j]),order=14)["force"]
     return m,np.array(values),f,float(weight@abs(y)**2)
 
 

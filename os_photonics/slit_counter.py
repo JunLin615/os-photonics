@@ -9,8 +9,11 @@ from .slit_moments import solve as moments, _ratio
 
 
 def calibrate(*, forward, reverse, transfer, matched, ideal_steps, stationary,
-              independent_poisson, source, alpha):
-    """Estimate q in E_reverse = i q E_forward at the +i command."""
+              independent_poisson, source, alpha, command=(0,1)):
+    """Estimate q in E_reverse = command * q * E_forward."""
+    z = complex(*_pair(command))
+    if z not in (1,-1,1j,-1j):
+        raise ValueError("expected a phase-cycle command")
     if not 4e-12<=_real(alpha)<1 or not 0<=_real(transfer)<1:
         raise ValueError("expected monitor risk and relative transfer disk below one")
     if not all(v is True for v in (matched,ideal_steps,stationary,independent_poisson)):
@@ -20,7 +23,7 @@ def calibrate(*, forward, reverse, transfer, matched, ideal_steps, stationary,
     if abs(a)<=r:
         return dict(status="unresolved",reason="forward monitor may vanish")
     # The measured ratio is the true multiplier times (1+d), |d|<=transfer.
-    result = _ratio(-1j*b,s,a,r,transfer)
+    result = _ratio(b/z,s,a,r,transfer)
     q = complex(*result["center"])
     if abs(q)<=result["radius"]:
         return dict(status="unresolved",reason="reverse multiplier may vanish")
@@ -36,10 +39,12 @@ def solve(*,monitor,slit,alpha,symmetric=False,phase_cycle=False):
     commands = (1,-1,1j,-1j) if phase_cycle else (1j,-1j)
     receiver = dict(slit["receiver"])
     rows = receiver["study"]["readings"]
-    if ({"common_amplitude_error","common_phase_deg","common_complex_error"} & receiver.keys()
+    if ({"common_amplitude_error","common_phase_deg","common_complex_error","beam_groups"} & receiver.keys()
             or complex(*_pair(receiver["counter"])) not in (1j,-1j)
             or any(complex(*_pair(r["counter"])) not in commands for r in rows)):
         raise ValueError("supply declared commands and quadrature force without separate beam errors")
+    if "command" in monitor:
+        raise ValueError("shared monitor must use the default +i command")
     result = calibrate(**monitor)
     base = dict(monitor=result,alpha=alpha)
     if result["status"]!="bounded":
@@ -63,5 +68,44 @@ def solve(*,monitor,slit,alpha,symmetric=False,phase_cycle=False):
     return dict(base,status=out["status"],slit=out)
 
 
+def cycle(*,monitors,slit,alpha):
+    """Separate incident monitors per nominal command, indexed by command name."""
+    names = {1:"+1",-1:"-1",1j:"+i",-1j:"-i"}
+    receiver = dict(slit["receiver"])
+    rows = receiver["study"]["readings"]
+    target = complex(*_pair(receiver["counter"]))
+    commands = [complex(*_pair(r["counter"])) for r in rows]
+    if (target not in (1j,-1j) or not set(commands)<=set(names)
+            or {"common_amplitude_error","common_phase_deg","common_complex_error","beam_groups"}
+            & receiver.keys()):
+        raise ValueError("supply nominal phase-cycle commands and quadrature target")
+    required = set(commands)|{target}
+    if set(monitors)!={names[z] for z in required}:
+        return dict(status="unresolved",reason="one monitor required for every command")
+    risk = sum(_real(m["alpha"]) for m in monitors.values())+_real(slit["alpha"])
+    if not 0<_real(alpha)<1 or risk>_real(alpha):
+        raise ValueError("combined monitor and slit risk exceeds budget")
+    reports = {}
+    ratios = {}
+    for z in required:
+        label = names[z]
+        q = calibrate(command=[z.real,z.imag],**monitors[label])
+        reports[label] = q
+        if q["status"]!="bounded":
+            return dict(status="unresolved",monitors=reports)
+        ratios[label] = q["radius"]/abs(complex(*q["center"]))
+    def update(row,z):
+        v = z*complex(*reports[names[z]]["center"])
+        return dict(row,counter=[v.real,v.imag])
+    receiver = update(receiver,target)
+    receiver["study"] = dict(receiver["study"],readings=[update(r,z) for r,z in zip(rows,commands)])
+    receiver["common_complex_error"] = ratios[names[target]]
+    receiver["beam_groups"] = dict(labels=[names[z] for z in commands],
+                                   radii={names[z]:ratios[names[z]] for z in commands})
+    result = moments(**dict(slit,receiver=receiver))
+    return dict(status=result["status"],alpha=alpha,monitors=reports,slit=result)
+
+
 if __name__=="__main__":
-    json.dump(solve(**json.load(sys.stdin)),sys.stdout,allow_nan=False)
+    q = json.load(sys.stdin)
+    json.dump((cycle if "monitors" in q else solve)(**q),sys.stdout,allow_nan=False)
