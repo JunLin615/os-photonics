@@ -1836,3 +1836,38 @@ declared drift remain unresolved.
 将暗场平均计数按曝光时长换算后，另加每臂每线的绝对漂移上界。
 此界以一次开门曝光的期望计数表示。光功率监测器的暗场假设另计。
 本例漂移变大时保留未决，错误假定暗率恒定出现 320 个不相容。
+
+### Time-tagged line measurements / 带时间标签的双线计数
+
+```sh
+python -I -m os_photonics.line_segments < examples/line_segments.json
+python -I benchmarks/line_segments.py < motion.jsonl
+```
+
+Use `os_photonics.line_segments.solve(**request)` with the same setup
+as line_force and one frame. Replace phase with a list phases. Supply
+positive relative weights (integers or decimal strings) for the desired
+force average. Each phase record has its own photon scales and pilot.
+Require matched_force_weights=true and constant_power_ratio=true.
+The normalized gate weights apply to every line. They are independent
+of the pilot exposure fractions. The power calibration is reused with
+the same physical power ratio throughout. Split alpha across gates,
+then use the existing split within each gate. This conservatively
+counts the shared power risk more than once. Average the force and
+imaginary intervals only after per-gate inference. A missing interval
+blocks the average. A gate with ambiguous signs can still contribute
+a bounded interval.
+
+The [synthetic comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234584450)
+splits the same photon budgets over two times. Signal fractions are
+.9 and .1, pilot fractions .89 and .11. The extra information consists
+of the time labels. Both pooled and segmented models cover all
+640 cases. With .2 rad optical half-span and high power-monitor counts,
+segmentation resolves 128/160, pooling 0/160. Both remain at 0/160
+with low counts. Swapping the gates without swapping their weights
+gives 64 incorrect decisions at high counts and .2 rad.
+
+总光子预算不变，按各自时间标签先校正导频，再按实际力的权重
+求平均。分段权重须与被测功率匹配，所有线使用相同归一化权重。
+半跨度 .2 rad 的高档判定从 0/160 升至 128/160，低档仍为零。
+错误交换时间标签而保留原权重会在该高档造成 64 个错误判定。
