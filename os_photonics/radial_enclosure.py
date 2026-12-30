@@ -172,3 +172,58 @@ def enclose(*, radius_nm, wavelength_nm, core, edge, counter, irradiance_W_m2,
         if not all(v.is_finite() for v in (force, torque, amp)):
             raise ArithmeticError("unresolved interval propagation")
         return dict(force_N=force, spin_torque_Nm=torque, driven=driven, amplitude_tail=amp)
+
+
+def _angular_series(driven):
+    """Generate cosine coefficients algebraically in increasing harmonic order."""
+    size = len(driven)+1
+    prev = [arb(0)]*size
+    p = [arb(1)]+[arb(0)]*(size-1)
+    S1, S2 = [acb(0)]*size, [acb(0)]*size
+    for l, (a, b) in enumerate(driven, 1):
+        # cos θ cos(mθ) = [cos((m+1)θ)+cos((m-1)θ)]/2.
+        cp = [arb(0)]*size
+        for m in range(l):
+            cp[m+1] += p[m]/2
+            cp[abs(m-1)] += p[m]/2
+        factor = arb(2*l+1)/(l*(l+1))
+        for m in range(l+1):
+            tau = l*cp[m]-(l+1)*prev[m]
+            S1[m] += factor*(a*p[m]+b*tau)
+            S2[m] += factor*(b*p[m]+a*tau)
+        prev, p = p, [((2*l+1)*c-(l+1)*v)/l for c, v in zip(cp, prev)]
+    return S1, S2
+
+
+def slit(result, *, angles_deg, half_deg, offset_deg=0, gain=(1, 0), bits=224):
+    """Enclose uniform polar-angle averages of the standing S1 and S2.
+
+    Supply the unmodified enclose result. All angles and gain components
+    use decimal strings or integers. The gain multiplies the complex mean.
+    """
+    if type(bits) is not int or not 96 <= bits <= 512:
+        raise ValueError("expected 96–512 bits")
+    with ctx.workprec(bits):
+        half, offset = _real(half_deg), _real(offset_deg)
+        gain = _complex(gain)
+        if not 0 <= half <= 90:
+            raise ValueError("expected half width in [0,90]")
+        series = _angular_series(result["driven"])
+        rad = arb.pi()/180
+        weights = [arb(1)]
+        for m in range(1, len(series[0])):
+            t = m*half*rad
+            weights.append(arb(1) if half == 0 else t.sin()/t)
+        tail = arb(0, result["amplitude_tail"])
+        rows = []
+        for angle in angles_deg:
+            center = _real(angle)+offset
+            if not half <= center <= 180-half:
+                raise ValueError("shifted slit outside polar range")
+            factors = [w*(m*center*rad).cos() for m, w in enumerate(weights)]
+            values = tuple(gain*(sum(c*f for c, f in zip(channel, factors))+acb(tail, tail))
+                           for channel in series)
+            if not all(v.is_finite() for v in values):
+                raise ArithmeticError("unresolved slit integral")
+            rows.append(values)
+        return rows

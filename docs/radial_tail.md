@@ -181,3 +181,54 @@ included.
 上的解析延拓、矩阵范数与柯西估计包住泰勒余项。球算术包含舍入，
 最后加入多极尾界。上述两种精度的区间相交，两梯度的力方向确定。
 此结论只限给定连续模型，不包括材料、半径、实物外形或体素误差。
+
+### Slit and gain / 狭缝与增益
+
+Use the unmodified enclose result for an independent angular replay
+
+```python
+from os_photonics.radial_enclosure import slit
+rows = slit(out, angles_deg=[90,45,135], half_deg=".5", offset_deg=0, gain=(1,0))
+```
+
+Each row is a pair of complex balls S1,S2. Offset is added to each
+polar angle in degrees, gain multiplies both channels. The mean uses
+uniform electric weight in angle. For the retained terms, form π_l
+and τ_l directly in a cosine basis via
+2 cos θ cos(mθ)=cos((m+1)θ)+cos((m−1)θ). Integrate each term by
+multiplying by sin(mh)/(mh) with h the half width in radians and
+the zero-argument factor defined as one. A uniform average cannot
+increase the maximum magnitude of the omitted series. Widen both
+components by amplitude_tail before multiplying by the gain.
+
+Run `python -I tests/slit_enclosure.py` for the first two analytic
+orders. Run `python -I benchmarks/slit_enclosure.py` for the
+[fixed witnesses](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8223315780).
+The original boundary gain fails at 45° in S1 with error
+0.0001000000044 ± 2.79e−14, strictly above 0.0001. The averaged gain
+at the same −0.0025° offset passes 6/6. Reading radial_prediction.json
+as exact decimals gives 10/10 at 532 nm and 2/10 at 488 nm.
+Both force differences pass 3e−22 N. No threshold was adjusted.
+
+Run `python -I benchmarks/force_witness_balls.py` for the
+[installed force witness](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8223341236).
+The script reads the decimal output of
+`python -I -m os_photonics --python-example slit_force` and checks
+the two concrete profiles at order 10, 20 steps, degree 64 and
+224 bits. The 22 calibration groups are free across groups, with
+one offset and one gain for both channels within each group. No
+additional drift or observation shifts are applied. Both models fit
+all 44 synthetic readings. Including the original margins, maximum
+amplitude residuals are below 1.000001e−7 and 5.988832e−5.
+For the +i reverse beam the graded force is
+−1.6444083835e−22 ± 7.38e−33 N, the uniform force
++9.99028353e−24 ± 5.06e−33 N. The latter's force residual including
+margin is below 1.744313e−22 N. This demonstrates ambiguity even
+after enclosing numerical errors for these fixed models. A common
+calibration across all groups would be a different experiment.
+
+直接在余弦基中递推并按极角积分复振幅，不依赖狭缝插值或数值寻优。
+原边界复增益的 45° S1 严格超限，平均增益仍通过 6/6。冻结数据的
+488 nm 振幅仅 2/10 通过。安装示例的 22 组各自允许不同增益和指向，
+组内两通道共用。两个具体球的 44 个合成读数均通过，+i 轴向力严格
+异号，且与合成力观测都相容。结论不外推到共用标定或实测。
