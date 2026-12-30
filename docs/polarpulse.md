@@ -288,3 +288,23 @@ It falls below 5 for this specified model. Check the adjacent [0,40] fs
 window and their union separately. This is a discretization comparison
 at fixed bandwidth. It gives no bound on omitted frequencies, model
 errors, unknown shutter timing or material thermalization.
+
+### Bounded common trigger shift
+
+The same example calls `os_photonics.damping_clock.bounds` (also
+`python -m os_photonics.damping_clock` on a JSON object). Supply pulse,
+windows_fs, offset_fs, clock_source and panels. The requested windows
+are disjoint and translate together. In each offset panel [u,v], every
+shifted [a,b] contains [a+v,b+u] if nonempty and lies inside [a+u,b+v].
+Sum inner and outer integrals of nonnegative damping across windows
+**before** taking extrema over panels. The overlapping outer windows
+can overestimate the sum. Also return attainable samples at panel knots.
+Warnings and severe cancellation suppress conclusions. The reported
+numerical pad of 10⁻¹² times incident energy per window is a roundoff
+allowance, not a certified floating-point error estimate.
+
+With ±0.1 fs common trigger error the upper estimate for the first
+shutter remains below 5 × 10⁻¹⁷ J/m (about 4.935 × 10⁻¹⁷).
+With ±0.2 fs the nominal and +0.2 fs samples instead straddle the
+limit. This conclusion depends on the synthetic spectrum, time origin
+and clock bounds. It does not assume independent per-window jitter.
