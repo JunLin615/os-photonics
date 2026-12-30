@@ -1710,3 +1710,43 @@ No claim of grid convergence.
 36 窗均过内部检查、轴力、转矩、净功率。侧带和联合仅 21/36，
 沿 z 三格依次 3、2、2，斜向 6、4、4。最大端点相对误差向上取整
 为 9.42%，未满足原 5% 目标。无已定号反转，未证网格收敛。
+
+### Fixed dipole tails / 固定偶极尾界
+
+[Registration](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8236689654)
+and [cutoff handling](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8236748870).
+Run `python -I tests/axial_tail.py` and
+`python benchmarks/jones_fourfold_tail.py >tail.jsonl`.
+
+For axial plane waves `os_photonics.cylindrical_recoil.axial_tail`
+takes two complex Cartesian moment arrays (nm³, one per arm at unit
+relative phase) on identical sites in nm. Use the same vacuum wavelength,
+unit axis and irradiance as for `amplitudes` and `winding_increment`.
+For cutoff L ≥ 1 there is no incident extinction in the tail. With
+k in nm⁻¹, q = k times the largest transverse radius divided by two,
+s = q/(L+1) < 1, and D the sum of both arms' dipole norms, let
+
+    A = k² D (1 + s + s²) q^L / L!
+
+The real-argument Bessel bound |J_j(x)| ≤ (|x|/2)^j / j! follows by
+taking absolute values in the Poisson integral for j ≥ 0. The tangent
+projection matrix has Fourier support 0 and ±1 with each coefficient
+of operator norm at most one by averaging. Thus at |m| = L+1+h the
+field norm is at most A s^h, for every phase and polar angle. Integrate
+over 4π and sum both signs to bound power by 8π I 1e−18 A²/(1−s²).
+Divide by c for force, or multiply by (L+1+s²/(1−s²))/ω for torque.
+These exact-arithmetic bounds exclude roundoff and errors in the dipoles.
+
+For the six synthetic difference arrays, both polar Clenshaw–Curtis
+grids with direct azimuthal FFT agree with Bessel integration in
+36/36 windows at L = 20. All four tail limits meet SHIFT on 0, 6,
+6 and 6 arrays at L = 4, 8, 12 and 20. At 12 the power bound is below
+9e−31 W. This leaves the 15 hybrid sideband failures open.
+
+两臂各给同一组位置（nm）的笛卡尔复偶极矩（nm³）。轴向入射时，
+|m| > L ≥ 1 无入射消光。实参贝塞尔函数的阶乘上界与切向投影的
+0、±1 三个分量给出上述幅度界，逐项平方后按几何级数求和并计入
+一阶角矩，覆盖任意相位。不包舍入及输入偶极误差。两档独立极角
+Clenshaw–Curtis 和方位 FFT 对 20 阶 Bessel 均 36/36 窗一致。
+截断 4、8、12、20 时六组中分别 0、6、6、6 组的尾界满足全部
+漂移预算。12 阶功率尾界低于 9e−31 W。混合侧带 15 项失败仍保留。

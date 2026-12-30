@@ -182,3 +182,46 @@ def winding_increment(*, difference_moments, wavelength_nm, direction, irradianc
         raise ArithmeticError("nonfinite winding transfer")
     return dict(zip(("axial_N", "torque_Nm", "net_W", "other_W"), map(float, values)),
                 m=m.tolist(), power_W=power.tolist(), omitted_W=float(raw[~keep].sum()))
+
+
+def axial_tail(*, points_nm, forward_nm3, reverse_nm3, wavelength_nm,
+               direction, irradiance_W_m2, cutoff):
+    """Absolute bounds for |m| > cutoff for axial plane-wave illumination.
+
+    Give Cartesian complex dipoles for each arm separately. Covers every
+    relative phase and any subset of the tail, in exact arithmetic. Does
+    not include errors in the supplied moments or floating-point error.
+    """
+    from math import factorial
+
+    z = _unit(direction)
+    z = z/np.linalg.norm(z)
+    p = np.asarray(points_nm, float)
+    a, b = np.asarray(forward_nm3, complex), np.asarray(reverse_nm3, complex)
+    if (type(cutoff) is not int or not 1 <= cutoff <= 128
+            or not 0 < wavelength_nm < np.inf or not 0 < irradiance_W_m2 < np.inf
+            or p.ndim != 2 or not len(p) or p.shape[1] != 3
+            or p.shape != a.shape or p.shape != b.shape
+            or not all(np.isfinite(v).all() for v in (p, a, b))):
+        raise ValueError("expected two finite moment arrays on identical sites")
+    k = 2*pi/wavelength_nm
+    radius = np.hypot.reduce(np.cross(p, z), axis=1).max()
+    q = k*radius/2
+    ratio = q/(cutoff+1)
+    if not ratio < 1:
+        raise ValueError("increase cutoff until the Bessel bound decreases")
+    # The orthonormal tangent projection has only harmonics 0, ±1.
+    # Each coefficient has operator norm <= 1. For |m| >= cutoff+1
+    # bound its three neighbors by q**j/j!, starting at j=|m|-1.
+    weight = (np.hypot.reduce(abs(a), axis=1)+np.hypot.reduce(abs(b), axis=1)).sum()
+    amplitude = k*k*weight*(1+ratio+ratio**2)*q**cutoff/float(factorial(cutoff))
+    # Integrate over 4 pi, sum both tails and their first angular moment.
+    r = ratio**2
+    power = 8*pi*irradiance_W_m2*1e-18*amplitude**2/(1-r)
+    c = 299792458
+    torque = power*(cutoff+1+r/(1-r))/(c*k*1e9)
+    if (not np.isfinite([power, torque]).all() or
+            (radius > 0 and weight > 0 and min(power/c, torque) == 0)):
+        raise ArithmeticError("unresolved tail estimate")
+    return dict(axial_N=float(power/c), torque_Nm=float(torque),
+                net_W=float(power), other_W=float(power))
