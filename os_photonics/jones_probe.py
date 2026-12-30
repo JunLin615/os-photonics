@@ -62,7 +62,8 @@ def recover(*, squared_norm, readings, errors, repeat=None):
     return result
 
 
-def timed(*, squared_norm, readings, errors, times_s, power_ratio, anchors, curvature=0):
+def timed(*, squared_norm, readings, errors, times_s, power_ratio, anchors, curvature=0,
+          shared=False):
     """Bound departure from affine additive drift via two repeat measurements of probe zero.
 
     anchors contains two [time_s, reading, absolute_error] triples acquired
@@ -97,7 +98,14 @@ def timed(*, squared_norm, readings, errors, times_s, power_ratio, anchors, curv
                            +remainder(t)+ratio*remainder(times[0])/(1-ratio))
     result = recover(squared_norm=squared_norm, readings=corrected, errors=uncertainty)
     result.update(initial=str(initial), slope_per_s=str(slope), slope_error_per_s=str((low+high)/duration))
+    if type(shared) is not bool:
+        raise ValueError("expected a boolean shared switch")
+    if shared:
+        return _shared(result, power=Fraction(squared_norm), times=times, errors=errors,
+                       ratio=ratio, duration=duration, low=low, high=high,
+                       corrected=corrected, curvature=curvature)
     return result
+
 
 def pilot(*, anchors, reading):
     """Test an independent repeat against linear interpolation of two anchors."""
@@ -111,3 +119,51 @@ def pilot(*, anchors, reading):
     lower = 2*max(Fraction(0), abs(residual)-error)/((t-a)*(b-t))
     return dict(status="incompatible" if lower else "unresolved",
                 residual=str(residual), error=str(error), curvature_lower=str(lower))
+
+
+def _peano(times, weights):
+    """Integral of |sum_i weights_i (times_i-s)_+| for affine annihilators."""
+    if sum(weights) or sum(t*w for t, w in zip(times, weights)):
+        raise ValueError("weights must annihilate affine functions")
+    knots = sorted(set(times))
+    values = [sum(w*(x-t) for w, x in zip(weights, times) if x > t) for t in knots]
+    total = Fraction(0)
+    for t, u, a, b in zip(knots, knots[1:], values, values[1:]):
+        size = abs(a)+abs(b)
+        if a*b < 0:
+            size = Fraction(a*a+b*b)/size
+        total += Fraction(u-t)*size/2
+    return total
+
+
+def _shared(result, *, power, times, errors, ratio, duration, low, high,
+            corrected, curvature):
+    """Propagate each matrix entry directly from the original timed readings."""
+    matrix = result["matrix"]
+    knots = [Fraction(0), *times, duration]
+    limits = [low, *map(Fraction, errors), high]
+
+    def bound(row, value):
+        # All rows use the first full-power reading to estimate the
+        # common intercept and the same two readings for slope.
+        gains = [Fraction(row.get(i, 0))/power for i in range(16)]
+        exact = sum(w*v for w, v in zip(gains, corrected))
+        gains[0] += sum(gains)*ratio/(1-ratio)
+        last = -sum(w*t for w, t in zip(gains, times))/duration
+        weights = [-sum(gains)-last, *gains, last]
+        noise = sum(abs(w)*e for w, e in zip(weights, limits))
+        return noise+curvature*_peano(knots, weights)+abs(Fraction(value)-exact)
+
+    sums = [bound({i: 1}, matrix[i, i].real) for i in range(4)]
+    for k, (i, j) in enumerate(combinations(range(4), 2)):
+        real = bound({4+2*k: 1, i: -.5, j: -.5}, matrix[i, j].real)
+        imag = bound({5+2*k: -1, i: .5, j: .5}, matrix[i, j].imag)
+        sums[i] += real+imag
+        sums[j] += real+imag
+    peak = max(sums)
+    limit = float(peak)
+    if Fraction(limit) < peak:
+        limit = nextafter(limit, float("inf"))
+    if not isfinite(limit):
+        raise ArithmeticError("nonfinite shared error budget")
+    return dict(result, separate_error=result["operator_error"], operator_error=limit)
