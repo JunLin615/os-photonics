@@ -52,3 +52,13 @@ for key in ("gain_links","offset_links"):
     except ValueError:
         continue
     raise AssertionError("accepted missing links")
+
+# Opposite projections on the exact same field cancel the common
+# coefficient defect even with independent observation budgets.
+one = dict(q["readings"][0],weight=[1,0])
+two = dict(one,weight=[-1,0])
+zero = dict(q,readings=[one,two],gain_error=0,offset_limit_deg=0)
+before = bound(**zero)["cost"]["remainder"]
+after = bound(**zero,correlated=True)["cost"]["remainder"]
+assert 0<=after<before*1e-3
+assert bound(**q,correlated=True)["lower"]>=r["lower"]

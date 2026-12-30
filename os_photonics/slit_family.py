@@ -116,7 +116,7 @@ def _links(groups, supplied):
 def bound(*, source, wavelength_nm, radius_nm, radius_error_nm, n, index_radius,
           max_order, slit_half_deg, offset_limit_deg, gain_error, readings, margin, error,
           observation_error=0, differential_gain=0, differential_offset_deg=0,
-          gain_links=None, offset_links=None):
+          gain_links=None, offset_links=None, correlated=False):
     """One wavelength. Each group shares a gain disk and pointing interval."""
     if not isinstance(source,str) or not source.strip() or not readings:
         raise ValueError("expected a source and weighted readings")
@@ -170,6 +170,13 @@ def bound(*, source, wavelength_nm, radius_nm, radius_error_nm, n, index_radius,
     cost = dict(radius=abs(radius),index=abs(index),offset=sum(map(abs,angles.values())),
                 gain=sum(map(abs,gains.values())),remainder=rem,
                 observation=observation_error,differential_gain=scale,differential_offset=drift)
+    if type(correlated) is not bool:
+        raise ValueError("correlated must be boolean")
+    if correlated:
+        from .slit_remainder import correlated_cost
+        directional = correlated_cost(report,rows,norm,slit_half_deg,float(motion),fraction,
+                                      gain_error,gain_links,offset_links)
+        cost["remainder"] = min(rem,directional)
     floor = signal-sum(cost.values())-margin
     if not isfinite(floor):
         raise ArithmeticError("nonfinite projection")

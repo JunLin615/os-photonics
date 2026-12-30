@@ -711,3 +711,34 @@ that shared gain alone would suffice did not pass.
 增益和指向各用一张完整映射表。省略时沿用原组名。两者都共用时三条
 新线均能排除指定均匀球族，仅共用增益三条未决。两者均按角度和照明
 单独设置时三条都有相容见证。上述结论限于合成输入和指定误差。
+
+### Shared multipole errors / 共用多极误差
+
+Set correlated=true on slit_family.bound or slit_solve.compare (outside
+study). Use the smaller of the original and directional remainder bounds.
+For each electric or magnetic multipole a single coefficient defect affects
+all angles and both polarizations. Sum its complex multipliers before
+charging the disk radius. For pointing, separate the quadratic coefficient
+of each shared shift. Its square is nonnegative, so only the positive
+part of the signed sum contributes to the upper support. Keep the mixed
+radius and index terms grouped by shift and gain products grouped by
+their common parameters. Bound independent drift products, the cubic
+Taylor remainder, the angular tail and gain times all higher terms by
+absolute values. This only bounds the signed projection in use.
+
+Run `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python benchmarks/slit_remainder.py`
+and repeat with --sample. [Retrospective check](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8223100641)
+with unchanged projection weights and budgets. Shared gain alone now
+gives 0.00011220, 0.00010087 and 0.00009061 at 450, 455 and 460 nm.
+The last is unresolved. Shared pointing alone still leaves 450 nm
+unresolved. The original registered outcome stands.
+
+对同一球体的各读数，先合并每个多极系数的复误差乘子，再扣误差。
+共用指向偏移的平方非负，按投影后正部扣除。仅对此带符号投影有效。
+沿用原权重和预算，事后仅共用增益时前两条可排除，第三条仍未决。
+
+At 455 nm, 128 combinations of sampled disk boundaries and pointing
+extremes give a maximum signed nonlinear residual 3.695e−6 versus
+the 9.5571e−6 analytical allowance. These independent order-15 and
+24-node samples cannot certify the entire set. 455 nm 仅做离散抽查，
+不能替代全域证明或舍入误差分析。
