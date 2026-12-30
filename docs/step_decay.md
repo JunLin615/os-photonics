@@ -180,3 +180,40 @@ true lifetime in all 16 comparisons. None meets ±5%. For 5 ns and
 增益和增益乘初温的联合范围。16 项均保留真寿命，均未达 ±5%。
 分片内放宽相关性可能留下额外候选，不能据此断言物理不可辨识。
 此处时钟及热参数固定，指数函数和前向包络未严格包围浮点舍入。
+
+## Matching histories / 同读数检验
+
+`os_photonics.memory_pair.solve` compares two fixed thermal histories
+on one receiver. Supply two zero-initial histories_K, corresponding
+retention factors, absolute zero-state pads_K, and allowed gain and
+initial_K intervals. Each hypothesis has its own constant calibration
+and unrestricted constant dark. Include uncertainty in retention times
+maximum initial rise in the pads if needed. SciPy proposes an LP
+solution. A solver failure leaves unresolved.
+
+The error half-width needed for identical readings is one quarter
+the range of the difference between calibrated curves before dark.
+One factor of two comes from centering with the dark difference and
+one from using the midpoint readings. The range is the maximum over
+ordered pairs of gates. A convex combination of those pair differences
+gives a lower bound minimized at corners of the two gain and stored
+signal trapezoids. Clip proposed parameters to the trapezoids for
+the upper bound. Both checks use rational arithmetic on decimal inputs.
+The pad contribution to each half-width bound is at most half the
+largest summed gate pad times the maximum gain.
+
+Run `python -I tests/memory_pair.py` and
+`python -I benchmarks/memory_pair.py` with SciPy. In the
+[nine-end comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8238238728)
+use two independently calibrated receivers and lifetime ratio 1.11.
+For base lifetimes 0.5, 1.7, 5 and 50 ns the required half-widths are
+about 4.57, 11.41, 12.84 and 19.48 pK. Order 32 lower bounds and
+order 40 witness replay agree within 2.3e−18 K. Each uses a numerical
+1e−18 K allowance beyond the analytical mode tail. This is not a
+directed floating point proof. All four pairs can give the same
+readings at 1 nK. None can at 1 pK on these nine gates.
+
+比较两条给定寿命的完整跨门读数，分别允许固定增益、初态和暗偏。
+用误差差值极差的四分之一判断可否同读数。寿命比 1.11 的四对在
+1 nK 时均可同读数，1 pK 时均排除。这里只检验九个门末与指定寿命对，
+不能推得 1 pK 下所有可能寿命都能达到 ±5%，也不能推及连续时间。
