@@ -29,3 +29,16 @@ for(const change of [{steps:0},{layers:[{outer_nm:10,n:1,outer_n:2}]},
   try{radial({...q,...change})}catch{rejected=true}
   if(!rejected)throw Error('Accepted unsupported profile')
 }
+
+const layer=radial({...q,counter:undefined,steps:64,
+  layers:[{outer_nm:32,n:[1.7,.03]},{outer_nm:60,n:[1.3,.01]}]})
+near(layer.layer_absorption_nm2[0],c.core_absorption_nm2,2e-6)
+near(layer.layer_absorption_nm2[1],c.shell_absorption_nm2,2e-6)
+const low=radial({...graded,steps:16}),fine=radial({...graded,steps:64})
+near(fine.volume_minus_optical_nm2,0,1e-5)
+if(Math.abs(low.volume_minus_optical_nm2)<100*Math.abs(fine.volume_minus_optical_nm2))
+  throw Error('Unresolved radial power budget')
+near(fine.layer_absorbed_W.reduce((s,w)=>s+w,0),fine.standing.absorption_nm2*1e-15,1e-20)
+const weak=radial({...q,layers:[{outer_nm:60,n:1.4},{outer_nm:130,n:[1.5,1e-16]}]})
+near(weak.layer_absorption_nm2[0],0,0)
+if(!(weak.layer_absorbed_W[1]>0))throw Error('Expected positive shell heat')
