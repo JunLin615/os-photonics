@@ -3950,3 +3950,5 @@ subprocess.run([sys.executable,"-I",str(script.parents[1]/"benchmarks"/"strip_y.
 subprocess.run([sys.executable,"-I",str(script.parents[1]/"benchmarks"/"strip_window.py")],check=True)
 
 subprocess.run([sys.executable,"-I",str(script.with_name("res2_axes.py"))],check=True)
+
+subprocess.run([sys.executable,"-I",str(script.with_name("res2_holdout.py"))],check=True)

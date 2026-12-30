@@ -511,3 +511,50 @@ precision. Missing absolute reflectance and cross blocks remain unknown.
 独立用 p、s 复振幅回算归一化矩阵并分别旋转两端。这里没有给定
 五个波长间的色散模型，构造出的幅值、相位只是可行解。不能据此
 认定样品无退偏、测得了相位，或预测新波长和新入射角。
+
+### Frozen 45° evaluation / 固定 45° 结构留出
+
+See the [prior specification](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8216437342)
+and [30° installed replay](https://github.com/JunLin615/os-photonics/actions/runs/52721161664).
+Run `python examples/res2_holdout.py`, optionally with the original
+ZIP path as its sole argument for byte checks of both extracts.
+The second extract is also credited to Tomasz J. Antosiewicz under
+CC BY 4.0 as above. Only the angle, column selection, header and
+whitespace differ in presentation. Same archive and raw file hashes.
+No model columns enter. The held incidence tests the fixed angle
+relationship, without predicting the material response at 45°.
+
+Freeze the 30° single-pair witness from the ±5° hypothesis:
+α=4.6699329212°, β=−5°, training max error 0.0007666734541.
+The other 30° limits are not compared to the holdout. For a fixed
+x=cos 2α and y=cos 2β, use the measured 45° M12 and M34 to predict
+M21=M12 y/x and M43=−M34 x/y. Residual is measured minus predicted.
+Divide each absolute residual by one plus its absolute multiplier to
+get the minimum common entry change affecting both predictor and
+target. A separate fixed-angle six-entry calculation allows fresh
+Jones amplitudes per row and tests physical compatibility. Use
+axis_holdout with source, spectra, frozen_deg and training_error or
+send these fields as JSON to python -m os_photonics.partial_mueller.
+
+[Archive check](https://github.com/JunLin615/os-photonics/actions/runs/52721358039)
+selected one-based columns 38,40,42,44,46,48 counting wavelength first.
+
+| nm | M12,M21 required | M34,M43 required | six-entry Jones required |
+|---:|---:|---:|---:|
+| 600 | 0.001189928 | 0.000058105 | 0.001189928 |
+| 601 | 0.000851342 | 0.000196524 | 0.001297208 |
+| 602 | 0.000521105 | 0.000028811 | 0.000674642 |
+| 603 | 0.000822666 | 0.000597140 | 0.000876544 |
+| 604 | 0.001040543 | 0.000443039 | 0.001113479 |
+
+Four of five M21 pairs and none of the M43 pairs exceed the training
+benchmark. The six-entry test exceeds it except at 602 nm.
+These are descriptive comparisons to one frozen witness, without
+calibrated instrument uncertainties. Other offsets compatible with
+training may exist. Spectral rows need not be statistically independent.
+
+预先指定同一样片、转角编号和波段，只换入射角到 45°。由当行 M12、
+M34 预测 M21、M43，比较时允许预测输入及被预测读数同时有误差。
+冻结的轴偏差未能让五行都维持 30° 训练误差水平。联合六项检查
+另允许每行重新选择复振幅，不属于材料谱预测。不能由此排除所有
+可能标定、认定晶体各向异性或声称统计显著。

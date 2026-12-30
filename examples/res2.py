@@ -4,19 +4,22 @@ from math import hypot, isfinite, sqrt
 HEADER = b"nm M12 M21 M33 M44 M34 M43"
 
 
-def select(data):
+def select(data,angle=30):
     import hashlib
     if hashlib.sha256(data).hexdigest()!="d0829e8971b75d19952972b26315212ac9cdc7e72f3c714fc62c3567059648c4":
         raise ValueError("unexpected sample or revision")
     lines = data.splitlines()
     labels = lines[1].decode().split("\t")
-    if labels[1:13:2]!=[name+" (30.00°)" for name in HEADER.decode().split()[1:]]:
-        raise ValueError("unexpected incidence or element order")
+    if angle not in (30,45):
+        raise ValueError("only the recorded training and held incidence")
+    indices = [labels.index(f"{name} ({angle:.2f}°)") for name in HEADER.decode().split()[1:]]
+    if not all(k%2==1 for k in indices):
+        raise ValueError("expected measured columns")
     rows = [HEADER]
     for line in lines[2:]:
         cells = line.split(b"\t")
         if 600<=float(cells[0])<=604:
-            rows.append(b" ".join([cells[0],*cells[1:13:2]]))
+            rows.append(b" ".join([cells[0],*(cells[k] for k in indices)]))
     return b"\n".join(rows)+b"\n"
 
 
@@ -39,7 +42,7 @@ def replay(data):
         yield w,a-b,c-d,e+f,*consistency(a,b,c,d,e,f)
 
 
-def extract(path):
+def extract(path,angle=30):
     import hashlib
     from zipfile import ZipFile
     raw = path.read_bytes()
@@ -48,7 +51,7 @@ def extract(path):
     from io import BytesIO
     with ZipFile(BytesIO(raw)) as archive:
         data = archive.read("zenodo-dataset/ReS2/ReS2-data/1-s5-o1-mm.txt")
-    return select(data)
+    return select(data,angle)
 
 
 if __name__ == "__main__":
