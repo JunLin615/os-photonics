@@ -171,7 +171,7 @@ function conditioned(c,models) {
   return {status:conflict?'inconsistent_or_numerical_failure':'outer_only',...ranges};
 }
 
-function ensemble(c,diagnostics,ops,S) {
+function powerEstimator(c) {
   const {C_W_m:C,absolute_error_W_m:E}=c;
   const n=C.length;
   const maxAmp=C.map((row,i)=>Math.sqrt(row[i][0]+E[i][i]));
@@ -196,6 +196,11 @@ function ensemble(c,diagnostics,ops,S) {
     if (![value,low,high].every(Number.isFinite)) throw new RangeError('unresolved ensemble scale');
     return {value_W_m:value,range_W_m:[low,high]};
   }
+  return estimate;
+}
+
+function ensemble(c,diagnostics,ops,S) {
+  const n=S.length,estimate=powerEstimator(c);
   const models={...ops,incident:array(n,i=>array(n,j=>unit(i,j))),
     outgoing:S.map(row=>row.map(([x,y])=>row.map(z=>mul([x,-y],z))))};
   const incident=estimate(models.incident);
@@ -238,30 +243,78 @@ function sampledLink(link,w) {
   return {...link,through,interpolation:{indices:[i,j],weight_right:u,sample_error,interpolation_error,radius}};
 }
 
+
+// Norms below are either deterministic magnitudes or RMS amplitudes
+// for a single fixed circuit under stationary illumination.
+function circulating(links,inside,labels,radii,weights,g,basis,drive,c) {
+  const estimate=c?powerEstimator(c):null;
+  const nominal=inside.map(j=>{
+    if (!c) {
+      const v=abs(drive.b[j]);
+      return [v,v];
+    }
+    const row=basis.map(column=>column.b[j]);
+    const gram=row.map(([x,y])=>row.map(z=>mul([x,-y],z)));
+    return estimate(gram).range_W_m.map(x=>Math.sqrt(Math.max(0,x)));
+  });
+  // u >= |b'| implies |b'_i - b_i| <= sum_j weights_ij u_mate(j).
+  // Each iterate is a valid envelope even if convergence is slow.
+  const error=u=>weights.map(row=>row.reduce((s,w,j)=>s+w*u[j^1],0));
+  const limit=Math.max(...nominal.map(v=>v[1]))/(1-g);
+  let upper=inside.map(()=>limit);
+  for (let k=0;k<16;k++) {
+    const delta=error(upper);
+    upper=upper.map((x,i)=>Math.min(x,nominal[i][1]+delta[i]));
+  }
+  const delta=error(upper);
+  const outgoing=nominal.map(([lo],i)=>[Math.max(0,lo-delta[i])**2,upper[i]**2]);
+  const linkPower=links.map((link,k)=>{
+    const a=abs(link.through),r=radii[2*k];
+    return [Math.max(0,a-r)**2,(a+r)**2];
+  });
+  const internal=inside.map((j,i)=>{
+    const transmission=linkPower[Math.floor(i/2)];
+    return {channel:labels[j],outgoing_W_m:outgoing[i],
+      incident_W_m:transmission.map((x,k)=>x*outgoing[i^1][k])};
+  });
+  const link_losses_W_m=linkPower.map(([lo,hi],j)=>{
+    const [a,b]=outgoing[2*j].map((v,k)=>v+outgoing[2*j+1][k]);
+    // Do not assume the true coefficient stays passive if the supplied
+    // error disk extends outside the unit circle.
+    return [(1-hi)*(hi>1?b:a),(1-lo)*(lo>1?a:b)];
+  });
+  if (![...internal.flatMap(x=>x.incident_W_m.concat(x.outgoing_W_m)),
+        ...link_losses_W_m.flat()].every(Number.isFinite)) throw new RangeError('unresolved internal power scale');
+  return {mode:c?'ensemble':'coherent',internal,link_losses_W_m};
+}
+
 // Let e = delta P b' denote the additional wave at the internal inputs.
 // For true outgoing b', b' = b + T_II A^-1 e. Bound its infinity norm
 // using the absolute row sums weighted by the per-link error radii.
-function linkBounds(links,inside,outside,T,inverse,basis,maxGain) {
+function linkBounds(links,inside,outside,T,inverse,basis,maxGain,labels,drive,c) {
   const radii=links.flatMap(link=>Array(2).fill(link.through_table?link.interpolation.radius:0));
-  const gain=i=>radii.reduce((sum,r,j)=>{
-    if (!r) return sum;
+  const weights=i=>radii.map((r,j)=>{
+    if (!r) return 0;
     const z=inside.reduce((v,k,l)=>add(v,mul(T[i][k],inverse[l][j])),zero);
-    return sum+r*abs(z);
-  },0);
-  const feedback_factor=Math.max(...inside.map(gain));
+    return r*abs(z);
+  });
+  const rowSum=row=>row.reduce((s,x)=>s+x,0);
+  const internalWeights=inside.map(weights);
+  const feedback_factor=Math.max(...internalWeights.map(rowSum));
   if (!Number.isFinite(feedback_factor)) throw new RangeError('nonfinite link error gain');
   if (feedback_factor>=1-128*Number.EPSILON)
     return {status:'unresolved',feedback_factor,reason:'feedback contraction not established'};
   const waves=basis.map(({b})=>norm(inside.map(j=>b[j]))/(1-feedback_factor));
   const entry_bounds=outside.map(i=>{
-    const g=gain(i);
+    const g=rowSum(weights(i));
     return waves.map(x=>x*g);
   });
   const frobenius_bound=Math.hypot(...entry_bounds.flat());
   const power_gain_upper=(Math.sqrt(maxGain)+frobenius_bound)**2;
   if (!Number.isFinite(power_gain_upper)) throw new RangeError('unresolved circuit power gain');
   return {status:'bounded',feedback_factor,entry_bounds,frobenius_bound,power_gain_upper,
-    passivity_bound_met:power_gain_upper<=1};
+    passivity_bound_met:power_gain_upper<=1,
+    power_ranges:circulating(links,inside,labels,radii,internalWeights,feedback_factor,basis,drive,c)};
 }
 
 module.exports = function circuit(input) {
@@ -348,8 +401,9 @@ module.exports = function circuit(input) {
     const denominator=norm(inside.map(j => a[j]))+norm(returned);
     return {a,b,error,relative:denominator===0 ? 0 : error/denominator};
   }
+  const drive=mixed?null:evaluate(incident);
   function driven() {
-    const {a,b,error,relative}=evaluate(incident);
+    const {a,b,error,relative}=drive;
     const outgoing=outside.map(j => b[j]);
     const internal=inside.map(j => ({channel:labels[j],incident:a[j],outgoing:b[j],
       incident_W_m:power([a[j]]),outgoing_W_m:power([b[j]])}));
@@ -395,6 +449,6 @@ module.exports = function circuit(input) {
   return {...info,status:'solved',S,passive,reciprocal,unitary,max_power_gain,tolerance,
     unitarity_error,reciprocity_error,inverse_gain_inf,condition_inf,
     ...(mixed?{ensemble:ensemble(input.incident_coherence,diagnostics,ops,S)}:driven()),
-    ...(sampled?{link_uncertainty:linkBounds(links,inside,outside,T,inverse,basis,max_power_gain)}:{}),
+    ...(sampled?{link_uncertainty:linkBounds(links,inside,outside,T,inverse,basis,max_power_gain,labels,drive,input.incident_coherence)}:{}),
     ...(input.power_operators ? {power_operators:ops} : {}),basis_residuals};
 };
