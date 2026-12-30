@@ -250,3 +250,45 @@ work exchanged with a modulator, dispersion or subslot transients.
 充分建立的初始场和末端剩余储能都进入总能量账。相位跳变后最初两个
 时槽仍有 1 W/m 透射，随后趋近 0.04819 W/m。模型为指定相位调制的
 离散包络模型，不代表真实运动镜的瞬时电磁边界条件。
+
+### Continuous phase ramps / 连续相位斜坡
+
+Use the same mirrors with `os_photonics.delayed_cavity.ramp`.
+
+```python
+from os_photonics import solve
+from os_photonics.delayed_cavity import ramp
+def mirror(r):
+    return dict(source="synthetic",S=[[[r,0],[.6,0]],[[.6,0],[-r,0]]])
+D = 2.**-30
+q = solve({"task":"examples"})["piston"]
+q.update(history_s_nm=[[0.,0.],[D,158.25],[64*D,158.25]],window_s=[D,2*D])
+print(ramp(q,sections=[mirror(-.8),mirror(.8)],basis="s",round_trip_s=D))
+```
+
+Use constant illumination and constant initial phase before the
+first timestamp. The displacement is an equivalent phase screen
+at the rear. With round-trip time D, loop coefficient q and the
+direct transmission factored out, the field incident on the rear
+screen is F(t)=1+q exp(iφ(t−D)) F(t−D). Rear transmission adds a
+common phase to all paths at the same time, which drops out of
+the power. Use the rear screen's clock for the shutter.
+
+Split at all retained delayed phase knots. Each path then has linear
+phase. Integrate every conjugate pair using a sinc. Terminate in the
+known equilibrium when the earliest time is reached. Otherwise,
+after K paths the omitted field is bounded by |q|ᴷ/(1−|q|). Apply
+Cauchy–Schwarz to bound missing intensity against the computed RMS.
+The interval covers path truncation conditional on floating point
+accuracy, ideal prescribed phase, delay and interpolation.
+
+In the example the screen completes a half-turn during [0,D]. During
+[D,2D] the transmitted amplitude up to common phase is 0.36 plus
+a rotating term of modulus 0.64. Its mean power is 0.5392 while
+the frozen calculation gives 0.04819. The test also checks a shutter
+cutting eight successive returns against a geometric formula.
+
+相位屏从 0 匀速走到 π 后，下一往返周期仍包含旧场。按延迟后的
+时间节点切开快门，在每个小段积分所有保留路径的相干交叉项。
+给定初始平衡场，路径不足时用几何级数控制截断，误差不含器件色散、
+真实机械运动或插值偏差。
