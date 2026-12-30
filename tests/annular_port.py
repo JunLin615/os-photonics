@@ -25,3 +25,22 @@ with ctx.workprec(192):
         except ValueError:
             continue
         raise AssertionError("invalid mode accepted")
+
+from os_photonics.radius_field import calibrated
+
+with ctx.workprec(192):
+    def check(centers, error=0):
+        return calibrated(model=model, band_deg=(0, 180), centers=centers,
+                          errors=[(error, error)]*len(centers), irradiance_W_m2=1000)
+
+    assert check([(1, 1)], ".01")["status"] == "incompatible"
+    # Opposite odd modes have identical constant-probe calibrations.
+    empty = check([(0, 0)])
+    for sign in (-1, 1):
+        other = read([(0, 0), (0, sign)])
+        assert empty["enclosure"].contains(other["enclosure"].mid())
+    fixed = check([(0, 0), (0, 1)])
+    assert fixed["enclosure"].contains(-scale*(arb(2)/3).sqrt())
+    assert fixed["spare_norm"] < arb("1e-20")
+    # Larger disk accommodates a passive receiver away from its center.
+    assert check([(1.01, 0)], ".02")["enclosure"].contains(read([(1, 0)])["enclosure"].mid())

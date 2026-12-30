@@ -1423,3 +1423,34 @@ admits both, even with calibration.
 两个通道共用复增益和响应漂移，曝光时移逐帧独立。合成测试中反号标定
 本身已冲突，不能算作温度数据排除错误候选。整周期盲窗 48 项均有见证。
 标定区间按二进制浮点输入精确求交，热读数判定仍属浮点数值证据。
+
+### Orthogonal calibration probes / 正交标定探针
+
+`radius_field.calibrated` accepts the model, polar band and forward
+irradiance used by annulus. Supply `centers` and `errors` with one
+pair per local Legendre degree, starting at zero. Each center is the
+**conjugate** of the complex port amplitude measured with a unit
+probe in the corresponding component. Use a common phase reference
+and dimensionless binary64 centers. Give absolute disk radii as
+decimal strings or integers. Probe amplitudes must use the same
+power normalization as the signal. Do not normalize these readings.
+
+For a passive port of norm at most one, subtract the sum of squared
+minimum magnitudes max(0,|center|−radius)² from one. Negative spare
+power excludes the calibration. Otherwise bound the unmeasured part
+by the square root of the spare power times the remaining finite
+field norm. The measured error uses a sum of disk radii times modal
+amplitude bounds. Contract the centers coherently first, then add
+both errors and a single full-receiver multipole tail. The result
+is an outer bound. Unmeasured modes need not vanish.
+
+正交探针分别输入两分量，读数需有共同相位和功率基准。只测常数模式
+时，两个反号奇模式可给出完全相同的标定读数。程序按被动性限制剩余
+能量，不能将没有测到的响应置零。
+
+Run `python benchmarks/receiver_probes.py`. With k=2 degrees (four
+complex readings), no row reached the 5% risk bound. For k=4,8,12
+degrees, each order gave 4/24 and 9/24 at 100 and 1000 s with 1e−7
+disk radii. Increasing the radii to 1e−5 yielded 0/24 and 1/24.
+读数中心取合成设计系数。以上假设标定误差有硬界，未计入获得这些
+复读数所需光子数、参考稳定性或真实仪器系统偏差。

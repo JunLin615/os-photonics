@@ -139,14 +139,67 @@ def annulus(*, model, band_deg, receiver, irradiance_W_m2):
         # Cauchy-Schwarz for a uniform componentwise amplitude tail.
         tail_norm = scale*(4*half).sqrt()
         result = _contract(model, factors, tail_norm)
+        result["finite_projection"] = _contract(model, factors, arb(0))["enclosure"]
         # Parseval on the truncated polynomial. Bound each mode across
         # radius separately, then add the full tail once in L2.
         power = arb(0)
+        modes = [[], []]
         for j in range(2):
             for l, weight in enumerate(weights):
                 unit = [[acb(0)]*len(rows) for _ in range(2)]
                 unit[j] = [weight*row[l] if l < len(row) else arb(0) for row in rows]
                 amplitude = _contract(model, unit, arb(0))["enclosure"]
+                modes[j].append(abs(amplitude).upper())
                 power += abs(amplitude).upper()**2
+        result["finite_mode_bounds"] = list(zip(*modes))
+        result["receiver_norm"] = length
         result["norm_upper"] = (power.sqrt()+tail_norm*model["tail"]).upper()
         return result
+
+
+def calibrated(*, model, band_deg, centers, errors, irradiance_W_m2):
+    """Bound an unknown passive port calibrated on initial Legendre pairs.
+
+    centers are binary64 receiver coefficients (conjugate the measured
+    response to each unit probe). errors are decimal absolute disk radii.
+    """
+    with ctx.workprec(model["bits"]):
+        if (not len(centers) or len(centers) != len(errors)
+                or any(len(row) != 2 for row in list(centers)+list(errors))):
+            raise ValueError("expected matched calibration pairs")
+        radii = [[_real(e) for e in pair] for pair in errors]
+        if not all(e >= 0 for pair in radii for e in pair):
+            raise ValueError("negative calibration radius")
+        minimum = arb(0)
+        for pair, bounds in zip(centers, radii):
+            for z, e in zip(pair, bounds):
+                z = complex(z)
+                gap = abs(acb(z.real, z.imag))-e
+                if not gap.is_finite():
+                    raise ValueError("invalid calibration center")
+                if gap > 0:
+                    minimum += gap.lower()**2
+        if minimum > 1:
+            return dict(status="incompatible")
+        # A zero center gives zero projection. Use a unit probe only
+        # to obtain the grid-dependent bounds in this case.
+        zero = all(complex(v) == 0 for pair in centers for v in pair)
+        raw = annulus(model=model, band_deg=band_deg, irradiance_W_m2=irradiance_W_m2,
+                      receiver=[(1, 0)] if zero else centers)
+        norm = arb(0) if zero else raw["receiver_norm"]
+        modes = raw["finite_mode_bounds"]
+        measured = sum((v*e for pair, bounds in zip(modes, radii)
+                        for v, e in zip(pair, bounds)), arb(0))
+        spare = (1-minimum.lower()).upper().sqrt()
+        unseen = spare*sum((v*v for pair in modes[len(centers):] for v in pair), arb(0)).sqrt()
+        # Recontract the finite series without the tail. Passivity bounds
+        # the omitted multipoles for the whole receiver in one step.
+        tail = raw["angular_tail"]
+        err = arb(0, measured+unseen+tail)
+        center = raw["finite_projection"]*norm
+        result = center+acb(err, err)
+        if not result.is_finite():
+            raise ArithmeticError("unresolved calibration enclosure")
+        return dict(status="outer_bound", enclosure=result, norm_upper=raw["norm_upper"],
+                    measured=measured, unseen=unseen, angular_tail=tail, spare_norm=spare,
+                    finite_center=center)
