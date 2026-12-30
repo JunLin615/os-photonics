@@ -23,7 +23,7 @@ def _readings(readings, gain, offset_W, slew_W_s, rounds, step_s):
     return rows
 
 
-def gate_bounds(*, readings, gain, offset_W, slew_W_s, rounds, step_s, subdivisions=1):
+def gate_bounds(*, readings, gain, offset_W, slew_W_s, rounds, step_s, subdivisions=1, signed=False):
     """All timestamps relative to the analysis start. No data compatibility guarantee."""
     from fractions import Fraction
     from math import nextafter
@@ -43,6 +43,13 @@ def gate_bounds(*, readings, gain, offset_W, slew_W_s, rounds, step_s, subdivisi
             if abs(y-d) > e+f+g*slew*separation:
                 return dict(report, conflict=[k, i])
     means = [(x, w, j, (y-e-upper_offset)/g) for x, w, j, y, e in rows]
+    if type(signed) is not bool:
+        raise ValueError("signed must be boolean")
+    pairs = []
+    if signed:
+        from .guided_gate_signed import candidates, signed_cost
+        pairs = list(candidates(rows, g, upper_offset, slew))
+        report["pair_candidates"] = len(pairs)
     width = step/subdivisions
 
     def piece(i):
@@ -51,6 +58,9 @@ def gate_bounds(*, readings, gain, offset_W, slew_W_s, rounds, step_s, subdivisi
         for x, w, j, mean in means:
             far = max(abs(a-x), abs(b-x))+j
             best = max(best, mean-slew*_distance(far, w))
+        for positive, negative, weight, floor in pairs:
+            if floor > best:
+                best = max(best, floor-slew*signed_cost(positive, negative, (a, b), weight))
         return best
 
     floors = []

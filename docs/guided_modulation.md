@@ -6515,3 +6515,31 @@ Using rational ordinates throughout restores exact equality.
 单位宽相邻门、正反两向、五种权重、25 个目标均有精确折线见证，
 远端十项均优于单门。首次测试混入浮点梯形积分，改用有理数通过。
 抖动和标定须另包。
+
+### Neighbor constraints / 邻门约束
+
+[Protocol 13H](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8235651930).
+Set `signed=true` inside the settings of guided_trace_report.
+Run `python -I tests/guided_gate_pairs.py` and
+`python -I examples/guided_shutter.py --layers | python -I examples/guided_gate_pairs.py`.
+Try disjoint adjacent gates in both directions at weights 1/4, 1/2,
+1, 2 and 4. Subtract the weighted reading errors and one upper
+offset, divide by maximum gain and subtract the slew times the cost,
+including absolute-weighted jitters. Only a positive resulting floor
+matters, so use of maximum gain is conservative. Retain every
+single-gate lower bound. The maximum possible saving w a/(1+a)
+allows skipping pairs which cannot improve it.
+
+For two touching gates on a synthetic tent profile the lower bound
+on its last quarter improves from 2.75 to the exact 3 W. With .1 s
+jitter the initial test expected 2.7 W using weight one. Weight 1/2
+gives a stronger 2.75833 W, now checked directly. In 13E the method
+raises 16 of 576 step floors by up to 8.515 mW. All 24 confinement
+decisions and time limits stay unchanged, with 17 exclusions.
+
+在 settings 内设 signed 为 true，按时间顺序对相邻不重叠门
+双向组合。抖动按权重绝对值扣减，偏置只扣一次，保留所有单门界。
+折线例末四分之一由 2.75 W 提到精确 3 W。.1 秒抖动下初测按
+权重一预计 2.7 W，权重一半可达更强的 2.75833 W，已按公式修正
+测试。13E 共 576 步有 16 步下界提高，最多约 8.515 mW，
+17 项排除及各时间上限不变。
