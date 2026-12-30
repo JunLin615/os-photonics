@@ -1445,3 +1445,40 @@ Ignoring the cells missed the first moment in all six trials.
 上限，可用协方差收紧离散项。六例均覆盖。给定变化率上限 0.6 时，
 16 格渐变球判负 0/2，64 格 2/2，缺少该上限时 0/4。忽略离散误差
 会使六例一阶矩均失去覆盖。
+
+### Paired mask design / 成对掩模设计
+
+```sh
+python benchmarks/slit_masks.py --pairs
+python benchmarks/slit_masks.py --pairs --export | python -I -m os_photonics.slit_moments
+```
+
+For `layout="paired"`, specify `curvature` instead of `lipschitz`.
+Require W to have continuous slope with a known Lipschitz bound C
+on that slope. Each pair of equal-width cells has midpoint c and
+individual width h. On the left and right use c ± 2h/3 and
+c² + h²/3 ± 4ch/3 respectively for the two masks, with minus on
+the left. Different pairs may have different widths. Input endpoints
+are compared as exact decimal numbers. Check field realizability
+including tolerance when using passive masks.
+
+These masks integrate affine W exactly. In local coordinates t=x−c,
+the errors for t and t² have second-order integral kernels
+v(h−|v|)²/6 and (h²−v²)²/12. These follow by integrating the mask
+residual against max(t−v,0). Thus each pair contributes at most
+C h⁴/72 and 2C h⁵/45 respectively after applying dx/2. Add 2|c|
+times the first cost for the global second moment.
+
+[Registered 16-cell comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224574730)
+used C=0.8, checked using 0.94 [2|β| max |φ′| + (1+|β|)
+(max |φ″| + max |φ′|²)]. Independent local moment solves and cell
+quadrature covered all six trials. Compared with ordinary means and
+K=0.6, the first discretization bound fell by a factor of 36 with
+the additional curvature assumption. The graded trials passed 0/2
+with means and 2/2 with paired masks (upper −3.606 and −3.216
+×10⁻²⁴ N). Both homogeneous controls included true force.
+
+相邻同宽两格联合设计，要求复响应一阶导数连续并有独立的变化率
+上限。对仿射响应积分精确。16 格新留出在二阶导数上限 0.8 下，
+一阶矩离散误差界较原均值法及一阶导数上限 0.6 缩小 36 倍。两种
+方法均覆盖真值，均值法判负 0/2，成对法 2/2。旧失败保留。
