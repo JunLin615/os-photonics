@@ -1,7 +1,7 @@
 """Replay joint passive exclusions with calibrated per-trial port errors."""
 
 
-def solve(*, request, calibration, radii, modes, margin):
+def solve(*, request, calibration, radii, modes, margin, slope_per_Hz=None, local_pairs=False):
     """Take import_portfit output and hard error bounds in canonical units."""
     try:
         import numpy as np
@@ -12,17 +12,30 @@ def solve(*, request, calibration, radii, modes, margin):
     from .passive_ports import _array, _pairs
     from .port_exclusion import exclude
 
-    train, held = request["trials"], request["holdout"]
+    scan = isinstance(request, list)
+    records = request if scan else [request]
+    if not records or scan != (slope_per_Hz is not None) or type(local_pairs) is not bool:
+        raise ValueError("supply a slope only with a nonempty list of port records")
+    channels = records[0]["channels"]
+    planes = records[0]["reference_planes_nm"]
+    n = len(channels)
+    train, held, wavelengths = [], [], {}
+    for record in records:
+        if (not record["trials"] or not record["holdout"] or not n or len(set(channels)) != n
+                or record["phase"] != "exp(-iwt)" or record["wave_unit"] != "sqrt(W/m)"
+                or record["task"] != "portfit" or len(planes) != n or not np.isfinite(planes).all()
+                or not 0 < record["wavelength_nm"] < np.inf or record["channels"] != channels
+                or record["reference_planes_nm"] != planes):
+            raise ValueError("need canonical records at the same ordered channels and planes")
+        train.extend(record["trials"])
+        held.extend(record["holdout"])
+        for trial in record["trials"]+record["holdout"]:
+            wavelengths[trial["id"]] = record["wavelength_nm"]
     trials = train+held
     names = [t["id"] for t in trials]
-    n = len(request["channels"])
-    if (not train or not held or not n or len(set(names)) != len(names)
-            or request["phase"] != "exp(-iwt)" or request["wave_unit"] != "sqrt(W/m)"
-            or request["task"] != "portfit" or len(request["reference_planes_nm"]) != n
-            or not 0 < request["wavelength_nm"] < np.inf
-            or not isinstance(calibration, str) or not calibration.strip()
+    if (len(set(names)) != len(names) or not isinstance(calibration, str) or not calibration.strip()
             or set(radii) != set(names) or any(set(m) != set(names) for m in modes)):
-        raise ValueError("provide canonical records and calibration for each trial ID")
+        raise ValueError("provide calibration for each distinct trial ID")
     x, y = [_array([t[k] for t in trials]) for k in ("incident", "outgoing")]
     if x.shape[0] != n or y.shape != x.shape:
         raise ValueError("inconsistent wave channels")
@@ -34,9 +47,13 @@ def solve(*, request, calibration, radii, modes, margin):
 
     def check(indices):
         a, b = limits[indices].T
+        options = {}
+        if scan:
+            options = dict(frequency_Hz=[299792458e9/wavelengths[names[i]] for i in indices],
+                           slope_per_Hz=slope_per_Hz)
         r = exclude(incident=x[:, indices], outgoing=y[:, indices], input_radius=a,
                     output_radius=b, modes=[(u[:, indices], v[:, indices]) for u, v in shifts],
-                    margin=margin)
+                    margin=margin, local_pairs=local_pairs, **options)
         w = r["witness"]
         if w:
             for key in ("drive", "analyzer"):
@@ -45,9 +62,17 @@ def solve(*, request, calibration, radii, modes, margin):
 
     fit = list(range(len(train)))
     joint = check(list(range(len(names))))
-    return dict(status=joint["status"], calibration=calibration, margin=margin,
-                provenance=request.get("provenance"), training=check(fit), joint=joint,
-                single=[check(fit+[i]) for i in range(len(train), len(names))])
+    report = dict(status=joint["status"], calibration=calibration, margin=margin,
+                  provenance=records[0].get("provenance"), training=check(fit), joint=joint,
+                  single=[check(fit+[i]) for i in range(len(train), len(names))])
+    if scan:
+        report["records"] = [dict(source=r.get("source"), wavelength_nm=r["wavelength_nm"],
+                                  ids=[t["id"] for t in r["trials"]+r["holdout"]]) for r in records]
+        report.update(slope_per_Hz=slope_per_Hz, wavelength_nm=wavelengths, channels=channels,
+                      reference_planes_nm=planes, provenance=[r.get("provenance") for r in records])
+    if local_pairs:
+        report["local_pairs"] = True
+    return report
 
 
 if __name__ == "__main__":

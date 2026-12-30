@@ -6,7 +6,7 @@ import subprocess
 import sys
 from os_photonics.utilities import guide
 
-for key, status in (("drift_read", "stable_possible"), ("port_report", "excluded"),
+for key, status in (("drift_read", "stable_possible"), ("port_report", "excluded"), ("port_scan", "excluded"),
                     ("ramp_dark", "outer")):
     info = guide(key)
     case = info["example"]

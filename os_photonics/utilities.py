@@ -63,6 +63,14 @@ def _records():
                              key:dict(id=key, ports=[1450000,825000],
                                       dark=dict(id="off-"+key, ports=[2800000,2000000], duration_ratio=4))
                              for key in ("falling", "rising")}])])),
+        "port_scan": ("solve", "port_measurements", dict(
+            request=[dict(task="portfit", phase="exp(-iwt)", wave_unit="sqrt(W/m)", wavelength_nm=w,
+                          source="synthetic phase step", channels=["A","B"], reference_planes_nm=[0,0],
+                          trials=[dict(id="a"+str(w), incident=[[1,0],[0,0]], outgoing=[[0,0],[0,0]])],
+                          holdout=[dict(id="b"+str(w), incident=[[0,0],[1,0]], outgoing=[[v,0],[0,0]])])
+                     for w,v in ((500,.3),(501,-.3))],
+            calibration="synthetic", radii={k+str(w):[.01,.01] for k in "ab" for w in (500,501)},
+            modes=[], margin=1e-10, slope_per_Hz=.4e-12, local_pairs=True)),
         "port_report": ("solve", "port_measurements", dict(
             request=dict(task="portfit", phase="exp(-iwt)", wave_unit="sqrt(W/m)", wavelength_nm=500,
                          source="synthetic incompatible drives", channels=["L","R"], reference_planes_nm=[0,0],
@@ -272,6 +280,7 @@ def guide(name=None):
     catalog["line_report"]["requires_python_packages"] = ["python-flint"]
     catalog["jones_table"]["requires_python_packages"] = ["numpy"]
     catalog["drift_read"]["requires_python_packages"] = ["numpy", "scipy"]
+    catalog["port_scan"]["requires_python_packages"] = ["numpy"]
     catalog["port_report"]["requires_python_packages"] = ["numpy"]
     catalog["clock_report"]["requires_python_packages"] = ["numpy"]
     catalog["cooling_points"]["requires_python_packages"] = ["numpy"]
