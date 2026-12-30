@@ -84,3 +84,94 @@ def _split(row):
         right.append(row[-1])
         row = [(a+b)/2 for a,b in zip(row,row[1:])]
     return left,right[::-1]
+
+
+def _clip(interval, pairs):
+    """Intersect with (1-r)*a + r*b <= 0 for every pair."""
+    lo,hi = interval
+    for a,b in pairs:
+        if a<b:
+            hi = min(hi,a/(a-b))
+        elif a>b:
+            lo = max(lo,a/(a-b))
+        elif a>0:
+            return None
+        if lo>hi:
+            return None
+    return lo,hi
+
+
+class Mixture:
+    """One stationary power fraction shared across all marker exposures."""
+
+    def __init__(self, first, second, fraction, tolerance_nm, domain):
+        self.shapes = [Profile(**s,tolerance_nm=tolerance_nm,domain=domain) for s in (first,second)]
+        self.support = min(s.support[0] for s in self.shapes),max(s.support[1] for s in self.shapes)
+        self.tolerance = self.shapes[0].tolerance
+        self.fraction = _interval(fraction)
+        if self.fraction[0]<0 or self.fraction[1]>1:
+            raise ValueError("second power fraction must be in [0,1]")
+        for shape in self.shapes:
+            area = sum(shape.weights)
+            shape.weights = [v/area for v in shape.weights]
+
+    def _edges(self,domain,rows):
+        a,b = domain
+        knots = {_number(x) for table,_,_ in rows for x,_,_ in table}
+        cuts = {x-y for x in knots for shape in self.shapes for y in shape.offsets}
+        edges = [a]+sorted(z for z in cuts if a<z<b)+[b]
+        return list(zip(edges,edges[1:]))
+
+    def boxes(self,domain,rows):
+        if any(limits is None for _,limits,_ in rows):
+            return [],[]
+        edges = self._edges(domain,rows)
+        curves = []
+        for table,_,_ in rows:
+            for shape in self.shapes:
+                curves.append(shape.pieces(table,edges))
+        outer,inner = [],[]
+        for (x,y),pieces in zip(edges,zip(*curves)):
+            constraints = []
+            for i,(_, (a,b), (g,h)) in enumerate(rows):
+                for func in (lambda t,l,c,d: (1-b)*g*t-b*d,
+                             lambda t,l,c,d: a*c-(1-a)*h*l):
+                    constraints.append(tuple([func(*v) for v in piece[2]]
+                                             for piece in pieces[2*i:2*i+2]))
+            stack = [(x,y,constraints)]
+            while stack:
+                lo,hi,terms = stack.pop()
+                # For fixed r, blend the two separate minima for a lower
+                # bound. Nonpositive blended controls suffice for inclusion.
+                allowed = _clip(self.fraction,((min(u),min(v)) for u,v in terms))
+                if allowed is None:
+                    continue
+                certain = _clip(allowed,(pair for u,v in terms for pair in zip(u,v)))
+                if certain or hi-lo<=self.tolerance:
+                    outer.append((lo,hi,*allowed))
+                    if certain:
+                        inner.append((lo,hi,*certain))
+                    continue
+                left,right = [],[]
+                for u,v in terms:
+                    p,q = _split(u)
+                    r,s = _split(v)
+                    left.append((p,r))
+                    right.append((q,s))
+                mid = (lo+hi)/2
+                stack.extend(((lo,mid,left),(mid,hi,right)))
+        return outer,inner
+
+    def prediction(self,table,boxes):
+        shares = []
+        for lo,hi,a,b in boxes:
+            edges = self._edges((lo,hi),[(table,None,None)])
+            curves = [s.pieces(table,edges) for s in self.shapes]
+            for (_,_,left),(_,_,right) in zip(*curves):
+                for u,v in zip(left,right):
+                    for r in (a,b):
+                        t0,t1,c0,c1 = [(1-r)*x+r*y for x,y in zip(u,v)]
+                        if min(t0+c1,t1+c0)<=0:
+                            return [0.,1.]
+                        shares.extend((max(F(0),t0/(t0+c1)),min(F(1),t1/(t1+c0))))
+        return _span(shares)
