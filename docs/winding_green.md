@@ -1511,3 +1511,22 @@ cannot establish that coupling is negligible.
 仅去掉不同绕向之间的二阶复场乘积，保留一次场之间的功率干涉。
 完整和删项两组各 12 窗都通过，但删项后转矩峰值误差增大，小球
 轴力则是完整方法峰值误差较大。不能据通过数推断可忽略耦合。
+
+### Broken equatorial symmetry / 破坏赤道镜像
+
+Run `python benchmarks/jones_odd.py`. Multiply the preceding five
+index perturbations by 1 + 0.75 z/R. Use the same six phase windows,
+including the 169 nm radius and 497 nm wavelength holdout. Compared
+with iterative spherical collocation, the second-order nested Green
+solution with this gradient meets all four endpoint tests on 12/12
+windows. Omitting the gradient meets both power tests everywhere,
+fails force and torque everywhere and reverses the axial sign on
+4/12 windows. Peak discrepancies with the gradient are below
+9.27e−30 N, 1.15e−35 Nm, 2.32e−20 W and 5.76e−24 W respectively.
+Both approaches use spherical harmonics. These synthetic comparisons
+leave the Cartesian voxel errors unresolved.
+
+五项折射率扰动同乘 1 + 0.75 z/R，含新留出半径 169 nm、波长
+497 nm。嵌套 Green 二阶解对照迭代球壳，12 窗四量双端全通过。
+漏掉梯度时两个功率量仍全通过，轴力和转矩全失败，其中轴力
+4 窗反号。两种算法均使用球谐展开，不能据此消除体素法的误差。
