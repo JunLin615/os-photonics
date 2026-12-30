@@ -5025,3 +5025,47 @@ point enclosure or fixed-phase accuracy is supplied.
 误差细档另可排除，辅助判据仅超出约 0.00127 K。1 mW 误差时
 45% 和 50% 均未决。仅正弦误差 ±5 mW 留出，细档 45% 包含、
 50% 排除，粗档均未决。不适用于固定触发相位读数，未计舍入。
+
+### Mixed drive outcomes / 同一误差盒内的不同结论
+
+[Protocol I](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233310624).
+Run `python -I examples/guided_drive_region.py` and
+`python -I tests/guided_drive_region.py`. A smaller 20% control
+is available offline.
+
+```sh
+python -I -m os_photonics.guided_thermal_report --example region |
+  python -I -m os_photonics.guided_thermal_report
+```
+
+For independent coefficient intervals the reachable amplitudes fill
+the range between the two extrema above by continuity. Every amplitude
+can pair with every allowed mean. The region method checks the
+lower and upper opposite corners of this rectangle. Each witness
+contains a reachable [mean, cosine, sine] triple in W. Opposite
+classifications establish mixed_witnesses. Identical classifications
+alone leave the interior unresolved. No monotonicity is assumed.
+
+Use partitions=[0,0] for the two witnesses alone. With positive
+counts the method also divides each axis into equal intervals
+and tests the resulting closed rectangles, including their interiors.
+A constant coordinate contributes one piece. A complete set of
+inclusions gives unique_per_drive and an outer interval containing
+each peak. All exclusions rule out an in-range drive-periodic
+solution throughout. Otherwise inspect the witnesses and blocks.
+Any inconsistent result needs a numerical investigation.
+
+For 600 mW, 1.75 F0 and 45%, errors of ±1 mW on each coefficient
+give four inclusions on a 2 by 2 split. The resulting peak range is
+319.6827–319.9841 K. For 50% the low corner remains unresolved and
+the high one is excluded. At ±5 mW both nominal fractions admit
+opposite classifications. For instance [595, 295, 0] mW at 50%
+admits a peak within 319.7324–319.8287 K. For [605, 305, 5] mW
+there is no in-range drive-periodic solution in this model.
+All comparisons have the same phase and rounding limitations as above.
+
+取平均功率与可达幅度矩形的两个对角点，保留可达的三元系数。
+不同结论可证明误差盒内有两类情形，同类端点不能担保内部。
+各 ±1 mW、45% 调制按两轴各二分，四块全包含，峰值区间
+319.6827–319.9841 K。50% 低端仍未决。各 ±5 mW 时两种
+调制比例都有相反见证。不推断单调性、固定触发相位或实测性能。

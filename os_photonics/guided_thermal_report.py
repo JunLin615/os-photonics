@@ -7,6 +7,7 @@ from .guided_cycle import example as cycle_example
 from .guided_depth_trap import depth_trap
 from .guided_phase_weight import weighted_trap
 from .guided_recovery import recovery
+from .guided_drive_region import region
 
 
 def example(method="recovery"):
@@ -21,14 +22,16 @@ def example(method="recovery"):
     common.update(cells=512, phases=256, samples=64, order=12, frequency_Hz=data["frequency_Hz"])
     if method == "weighted":
         return dict(common, peak_W=.36, iterations=60)
+    if method == "region":
+        return dict(common, peak_W=.12, iterations=60, drive_errors_W=[.001]*3, partitions=[1, 1])
     if method == "recovery":
         return dict(common, peak_W=.12, initial_K=.001, rates_per_s=[100, 1000, 5000, 10000])
-    raise ValueError("choose steady, weighted or recovery")
+    raise ValueError("choose steady, weighted, region or recovery")
 
 
 def assess(*, source, method, **settings):
     """Separate physical temperature estimates, exclusions and unavailable checks."""
-    if not isinstance(source, str) or not source.strip() or method not in ("steady", "weighted", "recovery"):
+    if not isinstance(source, str) or not source.strip() or method not in ("steady", "weighted", "region", "recovery"):
         raise ValueError("specify a source and a supported method")
     if method == "steady" and (settings["peak_W"] != 0 or settings["frequency_Hz"] != 0):
         raise ValueError("steady requires zero modulation and frequency")
@@ -45,6 +48,8 @@ def assess(*, source, method, **settings):
         return dict(report, status="missing_dependency", dependency="numpy")
     if method == "steady":
         row = depth_trap(**settings)
+    elif method == "region":
+        row = region(**settings)
     elif method == "weighted":
         row = weighted_trap(**settings, phase_residual=True)
     else:
@@ -76,7 +81,7 @@ def assess(*, source, method, **settings):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--example", choices=("steady", "weighted", "recovery"))
+    parser.add_argument("--example", choices=("steady", "weighted", "region", "recovery"))
     args = parser.parse_args()
     try:
         result = example(args.example) if args.example else assess(**json.load(sys.stdin))
