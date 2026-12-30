@@ -35,3 +35,43 @@ rejected. The plate thickness and attenuation remain fixed.
 有限基板输入现在按完整平板评估。旧版 design 曾忽略后膜，相关结果应重新
 计算。场景向量、违规层号和优化步距按前膜再后膜排列，不含基底。样本可以
 覆盖相干度，避免泵浦和宽带信号被迫采用相同的往返相干条件。
+
+## Export manufactured scenarios / 导出制造场景
+
+```python
+from os_photonics import solve
+job = solve({"task":"examples"})["design"]
+job["scenarios"] = [{"id":"H-up", "material_relative":{"H":0.01}}]
+lots = solve(dict(job, export_cases=True))["result"]["products"]
+print([(p["design_id"], p["condition"], p["meets_limits"]) for p in lots])
+```
+
+Each material label in a scenario must occur in every design. Both faces
+share its fractional thickness change. Apply the common relative factor,
+then the material factor, then the layer offset in nm. Missing changes are
+zero. Use this option with design. Refinement including exchange rejects
+material-specific scales.
+
+With `export_cases`, products follow input order then scenario order with
+nominal first. Each process-compatible case has the actual stack and a
+unique id encoding the design and condition as a JSON pair. Even if another
+scenario fails process checks or this case misses an optical limit, keep
+it available for calibration. Inspect `evaluated` for excluded cases.
+The original ranking still requires every scenario to be process-compatible.
+
+Pass the products as `candidates` to [coating_batch](coating_batch.md).
+Run `python examples/coating_run.py` from the repository for a synthetic
+16-layer design with nine shared H/L drift pairs. The witness retains three.
+Only nominal passes holdout and only the low-index −1% lot passes both
+receiver limits. No lot clears both checks. The receiver uses discrete
+45° samples, with its own limits separate from the design screen.
+
+`material_relative` 按材料标签给两面各层共用的厚度相对变化，每个设计须包含
+所列材料。先乘共用因子再乘材料因子，最后加逐层纳米偏移，未设变化默认为零。
+用 design 评估，refine 含 exchange 暂不支持此项。
+启用 `export_cases` 后按候选及场景输入顺序导出工艺合规成品，标称在先，
+编号为设计和场景的 JSON 二元组。其他场景工艺违规或本场景光学不达标均不
+影响本场景导出。淘汰记录见 evaluated，原排名仍要求全场景工艺合规。
+在仓库运行上述脚本，16 层合成膜九种制造情形经见证片校准保留三种，
+只有标称通过留出，只有低折射率层偏薄 1% 通过接收指标，无一同时通过。
+接收端 45° 离散功率要求与设计初筛分别计算。
