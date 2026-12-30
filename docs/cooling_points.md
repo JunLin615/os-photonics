@@ -630,3 +630,30 @@ unresolved. Sixteen per axis gives 38 within and 58 separated.
 合成重置探测器的独立时间常数与共钟因子联合变化。时钟相对半宽
 1e−4 的 48 项均有超差见证，1e−6 时细分后 38 项达标、10 项超差。
 四角未漏掉网格极值不保证覆盖连续域。未计跨门记忆，未严格控制舍入。
+
+### Continuous detector memory / 连续探测器记忆
+
+Add the following field to the installed cooling_points example.
+Omit reset_tau_s. The two initial rises are exact model inputs in K.
+
+```json
+{"tracking":{"activation_s":4e-9,"initial_K":[0,0],"tau_s":5e-9}}
+```
+
+The detector obeys τ dy/dt = T − y even in gaps. Each channel shifts
+both activation and gate times by its offset. For elapsed time d from
+positive activation to gate end, rise_K is exp(−d/τ) times initial_K
+plus the normalized exponential readout over d times 1−exp(−d/τ).
+Only the latter term contributes a modal tail. A snapshot reads the
+current detector state. Gate order and overlaps do not change it.
+
+Run `python -I benchmarks/cooling_memory.py` after installation. Gauss
+integration of order-40 instantaneous fields at 24 and 64 nodes agrees
+with the order-32 analytic convolution within 1e−12 K on 24/24 each
+(including eight initial values). Only 3/16 later states agree with
+starting each gate at zero without normalizing. Quadrature and rounding
+errors lack rigorous bounds. The sources are synthetic point powers.
+
+安装示例增加上述 tracking 字段，省去 reset_tau_s。各接收器在启动时刻
+和各门同时加偏移，门间持续跟踪，零宽门也读取当前状态。初值按精确温升
+处理。合成点源对照中，若逐门清零且不归一，后续 16 项有 13 项超差。
