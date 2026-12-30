@@ -1,9 +1,11 @@
 """Independent two-port spectral moments applied to a continuous power bound."""
 from fractions import Fraction as F
+from math import log
 import json
 import sys
 
 from .analyzer_swap import _Dark
+from .count_limits import _conditional, _mean_interval
 from .pupil_budget import _span
 from .sector_pupil import _interval, _number
 
@@ -16,13 +18,31 @@ def _share(p,gain):
     return p/(p+(1-p)*gain)
 
 
+def _net_share(row,dark,alpha):
+    # Conditional binomial share of the two total Poisson counts.
+    # Use a separate interval for the total mean. The raw share
+    # includes background and needs the blocked means subtracted.
+    t,c = row["T"],row["C"]
+    if not t+c:
+        return F(0),F(1)
+    raw = _conditional(t,c,log(4/alpha))
+    mean = _mean_interval(t+c,log(8/alpha))
+    if F(mean[0])<=sum(interval[1] for interval in dark.off.values()):
+        return F(0),F(1)
+    values = [(F(p)*F(m)-a)/(F(m)-a-b)
+              for p in raw for m in mean for a in dark.off["T"] for b in dark.off["C"]]
+    return min(values),max(values)
+
+
 def solve(*,source,kind,risk,frames,independent_response,balanced_kernel,stationary,
-          stable_dark,simultaneous,independent_poisson,unsaturated,model):
+          stable_dark,simultaneous,independent_poisson,unsaturated,model,conditional=False):
     """Inputs are normalized by the known incident power including the fixed tail."""
     if (not isinstance(source,str) or not source.strip() or kind not in ("synthetic","measured")
             or not 1e-12<=_number(risk)<1 or not 2<=len(frames)<=10 or len(frames)%2):
         raise ValueError("require source, kind, family risk and two equal sets of moments")
-    result = dict(source=source,kind=kind,risk=risk,status="unresolved",counts={})
+    if type(conditional) is not bool:
+        raise ValueError("conditional must be boolean")
+    result = dict(conditional=conditional,source=source,kind=kind,risk=risk,status="unresolved",counts={})
     if not all(x is True for x in (independent_response,balanced_kernel,stationary,stable_dark,
                                     simultaneous,independent_poisson,unsaturated)):
         return dict(result,reason="confirm acquisition and independent calibrated spectral kernels")
@@ -41,7 +61,8 @@ def solve(*,source,kind,risk,frames,independent_response,balanced_kernel,station
     seen = set()
     for i,row in enumerate(frames):
         key = row["id"]
-        dark = _Dark(row["dark"],1,risk/len(frames))
+        alpha = risk/len(frames)
+        dark = _Dark(row["dark"],1,alpha/4 if conditional else alpha)
         g,h = _interval(row["gain"])
         if (set(row)!={"id","T","C","dark","gain","state","order"}
                 or not isinstance(key,str) or not key.strip() or key in seen or dark.key in seen
@@ -54,6 +75,11 @@ def solve(*,source,kind,risk,frames,independent_response,balanced_kernel,station
         if net is None:
             return dict(result,status="count_mismatch")
         p,q = dark.probability(net)
+        if conditional:
+            l,h2 = _net_share(row,dark,alpha)
+            p,q = max(p,l),min(q,h2)
+            if p>q:
+                return dict(result,status="count_mismatch")
         intervals.append((2*_share(p,h)-1,2*_share(q,g)-1))
     result["observed"] = [_span(row) for row in intervals]
     # Fixed core total leaves one variable for the two zero-order powers.

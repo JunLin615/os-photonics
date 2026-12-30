@@ -15,3 +15,14 @@ model["multipliers_W"] = [-1,1]
 lo,hi = solve(**args)["power_W"]
 assert lo<.249 and hi>.251
 print("Known total, unsupported calibration and incompatible counts checked")
+conditional = solve(**args,conditional=True)
+a,b = conditional["power_W"]
+assert lo<a<.25<b<hi
+blank = [dict(row,T=0,C=0) for row in frames]
+assert solve(**dict(args,frames=blank),conditional=True)["state0"]==[0.,1.]
+# Net ratio 3:1 can be far from raw share after adding blocked counts.
+bright = [dict(row,T=1000000,C=1000000,dark=dict(row["dark"],T=2500000,C=7500000))
+          for row in frames]
+result = solve(**dict(args,frames=bright),conditional=True)
+assert all(x<=.5<=y and y-x<.08 for x,y in result["observed"])
+print("Conditional ratio, low count and high background checked")
