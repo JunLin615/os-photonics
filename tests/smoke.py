@@ -477,6 +477,22 @@ for observation,below in [([.03,.04],True),([.29,.30],False)]:
         assert observation[0]-1e-12<=.1/3+.8*t<=observation[1]+1e-12
     print("Tagged illumination",observation,conditioned["range_W"])
 assert tagged_spot([.4,.42])["status"]=="incompatible"
+def leaky_pickup(limit):
+    return joint_reading([[True,True],[True,True]],dict(
+        source="synthetic leaky reference",wavelength_nm=600,
+        response=[[.89,.91],[.09,.11]],background_response=[[0,limit],[0,limit]],
+        range_W=[.29,.30],simultaneous=True,saturated=False))
+small_leak=leaky_pickup(.005)
+large_leak=leaky_pickup(.4)
+assert small_leak["range_W"][0]>.085
+assert abs(small_leak["lower"]["flow"][0][0]-.3125)<1e-10
+assert large_leak["lower"]["range_W"][1]<.085<large_leak["upper"]["range_W"][0]
+# Either allocation reproduces .30 W at a different allowed background.
+for endpoint in ("lower","upper"):
+    t=large_leak[endpoint]["flow"][0][0]
+    required=(.30-.1/3-.8*t)*1.5
+    assert -1e-12<=required<=.4+1e-12
+print("Pickup leakage",small_leak["range_W"],large_leak["range_W"])
 assert len(imported["provenance"]["constants_sha256"]) == 64
 with TemporaryDirectory() as tmp:
     partial = Path(tmp) / "partial.csv"
