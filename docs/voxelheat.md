@@ -401,3 +401,26 @@ Reported first_share is the range of the first heat divided by the sum.
 ±5% 放宽至 ±10% 后，最坏温升从约 4.996 增到 5.439 mK。
 前者距示例限值仅约 0.004 mK，远小于已观察到的网格效应量级。
 这里只判断给定热响应矩阵，不能据此判定真实最高温度。
+
+### Finite probe footprint / 温度探测面积
+
+Replace a probe index with `"weights":[[24,0.25],[25,0.25],[28,0.25],[29,0.25]]`
+for an average over four cells. Use distinct indices, nonnegative
+weights and unit sum (1e−12 roundoff allowance). Missing coverage cannot
+be silently normalized. For a **fixed total**, supply optional candidates
+with index or weights plus error_K, the absolute error radius. Each
+candidate is evaluated alone, after existing observations, in input order.
+
+The score ambiguity_K is the greatest peak difference for two shares
+that can give the same reading. A probe response c+m u permits pairs
+separated by at most 2 error_K / |m|, or any pair if m=0. At fixed separation
+the signed difference of a convex peak is monotone along the share axis.
+Thus a worst pair touches a feasible endpoint. Its companion is the nearest
+attainable peak minimum within that separation. Return both shares,
+peaks and a common reading so the result can be checked.
+
+固定 1 nW，示例探测误差均为 ±0.2 mK。增加单格 28、上述四格、
+顶层全部 16 格的等权读数后，最坏剩余峰值差约为 0.413、0.523 和
+3.574 mK。顶层均值几乎不区分两个发热分布。复算脚本按每对
+候选功率重新求解场和温度。这里比较的是指定数值单元上的加权观测，
+没有声称实际仪器达到该空间分辨率。

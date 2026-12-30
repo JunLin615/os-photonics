@@ -54,6 +54,44 @@ def _edge(line,planes,a,b):
         return x,y,dx,dy,low,high
 
 
+def _readout(record,response):
+    if ("index" in record)==("weights" in record):
+        raise ValueError("specify either index or normalized footprint weights")
+    entries = record["weights"] if "weights" in record else [[record["index"],1]]
+    if not isinstance(entries,list) or not entries:
+        raise ValueError("missing footprint")
+    p = q = mass = Fraction(0)
+    seen = set()
+    for j,w in entries:
+        if type(j) is not int or j in seen or not 0<=j<len(response):
+            raise ValueError("expected distinct valid cell indices")
+        seen.add(j)
+        weight = _q(w)
+        mass += weight
+        p += weight*response[j][0]
+        q += weight*response[j][1]
+    if abs(mass-1)>Fraction(1,10**12):
+        raise ValueError("footprint must cover unit weight")
+    return p/mass,q/mass
+
+
+def _ambiguity(candidate,response,power,left,right,minimum):
+    # Two heat shares are indistinguishable if their reading intervals
+    # overlap. For a convex peak, a worst pair touches a domain endpoint.
+    a,b = _readout(candidate,response)
+    error = _q(candidate["error_K"])
+    width = right-left if a==b else 2*error/(power*abs(a-b))
+
+    def height(t):
+        return power*max(u*t+v*(1-t) for u,v in response)
+    pairs = [(left,min(left+width,minimum)),(right,max(right-width,minimum))]
+    outer,inner = max(pairs,key=lambda pair:height(pair[0])-height(pair[1]))
+    high,low = height(outer),height(inner)
+    common = power*(b+(a-b)*(outer+inner)/2)
+    return dict(ambiguity_K=float(high-low),first_shares=[float(inner),float(outer)],
+                peaks_K=[float(low),float(high)],common_rise_K=float(common))
+
+
 def peak(data):
     """Bound cell peaks on the feasible heat polygon using exact comparisons."""
     source = data["source"]
@@ -69,11 +107,10 @@ def peak(data):
     for probe in data.get("probes",[]):
         if probe.get("saturated") is not False:
             return dict(status="unresolved",reason="unverified temperature probe")
-        i = probe["index"]
         l,h = map(_q,probe["rise_K"])
-        if type(i) is not int or not 0<=i<len(response) or l>h:
-            raise ValueError("invalid cell index or temperature interval")
-        u,v = response[i]
+        if l>h:
+            raise ValueError("invalid temperature interval")
+        u,v = _readout(probe,response)
         planes.extend([(u,v,h),(-u,-v,-l)])
     planes = [tuple(map(Fraction,row)) for row in planes]
     # The maximum of nonnegative linear responses is nondecreasing
@@ -98,7 +135,15 @@ def peak(data):
         value,u,v,j = row
         return dict(peak_K=float(value),index=j,heat_W=[float(u),float(v)],
                     fractions=[float(u/a),float(v/b)])
-    return dict(status="bounded",source=source,first_share=[float(min(shares)),float(max(shares))],
+    extra = {}
+    if "candidates" in data:
+        options = data["candidates"]
+        if lo!=hi or not isinstance(options,list) or not options:
+            raise ValueError("planning requires fixed total heat and a nonempty candidate list")
+        scores = [_ambiguity(row,response,lo,min(shares),max(shares),
+                             min(candidates)[1]/lo) for row in options]
+        extra = dict(scores=scores)
+    return dict(status="bounded",source=source,**extra,first_share=[float(min(shares)),float(max(shares))],
                 minimum=point(min(candidates)),maximum=point(max(candidates)))
 
 

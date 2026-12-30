@@ -3364,3 +3364,14 @@ inside = dict(source="synthetic",absorbed_W=[1,1],total_W=[.5,1.5],
 interior = peak(inside)
 assert interior["minimum"]["peak_K"]==2.5 and interior["maximum"]["peak_K"]==4
 assert all(peak(dict(inside,total_W=t))["status"]=="incompatible" for t in inside["total_W"])
+
+plan = peak(dict(split_case,probes=[],candidates=[
+    dict(index=0,error_K=.15),dict(weights=[[0,.5],[1,.5]],error_K=0)]))
+assert abs(plan["scores"][0]["ambiguity_K"]-.3)<1e-14
+assert plan["scores"][1]["ambiguity_K"]==1.5
+try:
+    peak(dict(split_case,candidates=[dict(weights=[[0,.9]],error_K=0)]))
+except ValueError:
+    pass
+else:
+    raise AssertionError("silent renormalization of uncovered sensor weight")

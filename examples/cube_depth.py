@@ -267,3 +267,21 @@ for radius,expected in ((.05,.00499598),(.1,.00543866)):
         assert abs(max(T)-end["peak_K"])<1e-8
         assert abs(T[28]-.00436052267)<=.00020001
     print("Calorimeter interval",radius,limits)
+
+# Before observing, compare simultaneous bounded-error hypotheses.
+choices = [dict(weights=[[j,1/len(ids)] for j in ids],error_K=.0002)
+           for ids in ([28],[24,25,28,29],list(range(16,32)))]
+scores = peak(dict(inverse,candidates=choices))["scores"]
+for option,score,expected in zip(choices,scores,[.000413443,.000522552,.003573725]):
+    assert abs(score["ambiguity_K"]-expected)<1e-8
+    common = score["common_rise_K"]
+    probe = dict(weights=option["weights"],rise_K=[common-.0002,common+.0002],saturated=False)
+    fitted = peak(dict(inverse,probes=[probe]))
+    gap = fitted["maximum"]["peak_K"]-fitted["minimum"]["peak_K"]
+    assert abs(gap-score["ambiguity_K"])<1e-10
+    for u,expected_peak in zip(score["first_shares"],score["peaks_K"]):
+        powers = inverse["absorbed_W"]
+        total,T = cube_rise(u*1e-9/powers[0],(1-u)*1e-9/powers[1])
+        assert abs(max(T)-expected_peak)<1e-8
+        assert abs(sum(T[i]*w for i,w in option["weights"])-common)<.00020001
+print("Probe footprints",scores)
