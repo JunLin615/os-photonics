@@ -280,3 +280,6 @@ subtiles 沿 u,v 等分原图案格子，不改变曝光或重选权值。子格
 仍输入原格均值，在格内按余量排序分配可通过的面积。两种半格遮挡
 具有同一均值但光学功率不同。对 35° 例的事后复算显示，单色对照
 细分后可判，保留原光谱与全部拟合误差仍未决。原 2/3 结论不变。
+
+For bounded tabulated source profiles see [asymmetric spectra](pupil_profile.md).
+表列谱密度见[非对称光谱](pupil_profile.md)。

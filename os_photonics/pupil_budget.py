@@ -36,7 +36,7 @@ def _merge(rows):
 
 def compare(*, design, assessment, source, common, independent, fwhm_nm=(0, 0),
             panels=1, spectral_panels=4, cutoff_sigma=4, reading_family=None,
-            transfer_method="disk", subtiles=(1,1)):
+            transfer_method="disk", subtiles=(1,1), profile=None):
     """One common factor in [-1,1], plus independent symmetric radii."""
     if not isinstance(source, str) or not source.strip() or type(panels) is not int or panels < 1:
         raise ValueError("declare calibration provenance and a positive panel count")
@@ -53,6 +53,8 @@ def compare(*, design, assessment, source, common, independent, fwhm_nm=(0, 0),
     width = _interval(fwhm_nm)
     if min(dc, ds, *free, *width) < 0 or center <= abs(slope)+dc or 1 <= abs(scale)+ds:
         raise ValueError("require nonnegative radii and positive wavelengths and scales")
+    if profile is not None and (width[1] != 0 or transfer_method != "profile"):
+        raise ValueError("use profile transfer without Gaussian width")
     monitor = SharedMonitor(**design)
     stack = design["stack"]
     # Only constant-index films on semi-infinite substrates can absorb
@@ -72,6 +74,13 @@ def compare(*, design, assessment, source, common, independent, fwhm_nm=(0, 0),
             band = _span([c for c, _ in corners])
             linewidth = _span(width)
             scales = _span([s for _, s in corners])
+        if profile is not None:
+            spread = _span([1/s for _,s in corners]) if ratio else [1,1]
+            key = (*band,*spread,*scales)
+            if key not in cache:
+                cache[key] = monitor.profile(source=source, center_nm=band, profile=profile,
+                                             offset_scale=spread, scale_range=scales, subtiles=subtiles)
+            return cache[key]
         key = (*band, *linewidth, *scales)
         if key not in cache:
             cache[key] = monitor.transfer(source=source, center_nm=band, fwhm_nm=linewidth,
@@ -91,6 +100,9 @@ def compare(*, design, assessment, source, common, independent, fwhm_nm=(0, 0),
                   recipe=monitor.recipe(), effective_wavelength=ratio, fwhm_nm=fwhm_nm,
                   independent_shift=box, independent_transfer=separate.recipe()["transfer"])
 
+    if profile is not None:
+        report.pop("fwhm_nm")
+        report["profile"] = profile
     if reading_family is None:
         reading_family = [assessment["readings"]]
     elif not isinstance(reading_family, list) or not reading_family or "readings" in assessment:
