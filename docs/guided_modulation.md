@@ -1618,3 +1618,42 @@ still misses that case and passes the seven additional drives.
 证明外推可信。按上述命令可核对独立深度积分和静力尾项。原组与留出组
 各七频，原始、仅解析带、加回最细离散余项均联合过 0/7，加回外推余项
 两组各过 7/7。原算子投影的 1.75 F0 热失败保留。
+
+### Positive action-preserving examples / 非负且保持节点作用的构造
+
+Use `guided_positive.positive_trace` on one nonnegative nodal column at
+a time. Keep the two probe weights separate until taking a difference.
+A nonzero area density inside a triangle gives positive action at all
+three vertices. Reject any positive node with no fully active incident
+face. Split each node's action between eligible faces in proportion to
+area. Normalize each local triple to barycentric weights b. On a face
+with unit barycentric vertices eᵢ, use the three vertices b+s(eᵢ−1/3)
+with s=3 min(b) times `fraction` in (0,1]. The resulting uniform patch
+stays inside the face. Its centroid b and local total reproduce all
+three actions. Very small patches can have extreme densities or fail
+the area check. These are examples under the linear tests, with no
+peak-density constraint or unique reconstruction implied.
+
+`positive_moments` integrates each patch by using the largest projected
+phase span for the first integration. At spans below 1e−4 rad the
+centroid and phase variance give a second-order expansion. Combine
+both signs of the y frequency to recover cosine products. Pass the
+resulting columns to `trace_budget`.
+
+[Trial](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226315544).
+Run `python -I tests/guided_positive.py` and
+`PYTHONPATH="$PHYSICS" python examples/guided_positive.py`. The same
+loads are transferred to Physics throughout. At 12²×16 the full-size
+construction resolves six of six at 96 to 144 orders. Its individual
+pump, probe and interaction terms pass all six in each channel. The
+half-size version resolves six heat and five force and joint cases.
+Among mutually resolved cases the largest joint path spread is 3.20e−12 m
+despite identical nodal actions. At 4²×16 only one joint spread resolves.
+The original failed path comparisons stand.
+
+对各非负节点作用分别调用。把每个节点的作用按全正相邻三角形面积分配，
+以各面三项归一值为重心，按上式缩放相似三角形并施加均匀密度，可保持
+节点作用、总量和一阶矩。孤立正节点不能用这种面密度表示。两探针先分别
+重建再相减。没有密度峰值先验，所得仅是相容分布示例。按上述命令核对
+独立积分与映射。12²×16 两种尺寸共同可分辨的五个合量中，最大差异
+3.20e−12 m。4²×16 仅一个合量差异可分辨。保留过去的光程失败记录。
