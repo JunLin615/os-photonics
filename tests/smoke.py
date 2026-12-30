@@ -2120,3 +2120,7 @@ print("Guided reflection",proof)
 
 nearby,at_centroid = proof["receivers"]
 assert nearby["power"][0]>.9 and at_centroid["power"][1]<.012
+assert nearby["power"][0]>.985
+assert -6900<nearby["competitive_nm"][0]<-6800
+assert 7700<nearby["competitive_nm"][1]<7800
+assert at_centroid["competitive_nm"] is None

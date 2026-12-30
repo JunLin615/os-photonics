@@ -39,6 +39,7 @@ module.exports=function winding(at,safe,low,p0,high,sigma,k0,budget,offsets){
   // the local midpoint error in the Gaussian weight separately.
   const receivers=offsets.map(x_nm=>{
     let real=0,imag=0,error=0
+    const arcs=[]
     for(const {a,b,x,y,angle} of left){
       const p=(a+b)/2, span=b-a
       const phase=k0*(p-p0)*x_nm
@@ -46,12 +47,31 @@ module.exports=function winding(at,safe,low,p0,high,sigma,k0,budget,offsets){
       const u=(Math.abs(p-p0)-span/2)/sigma
       const quadrature=span**3/(24*sigma*sigma)*k0/mass*
         Math.min(1,(1+(u+span/sigma)**2)*Math.exp(-.5*u*u))
+      arcs.push([value,Math.atan2(y,x)+phase,angle+k0*span*Math.abs(x_nm)/2,quadrature])
       real+=value*Math.cos(Math.atan2(y,x)+phase)
       imag+=value*Math.sin(Math.atan2(y,x)+phase)
       error+=quadrature+2*value*Math.sin(Math.min(Math.PI,angle+k0*span*Math.abs(x_nm)/2)/2)
     }
     const size=Math.hypot(real,imag)
-    return {x_nm,amplitude_radius:error,estimate:[real,imag],power:[Math.max(0,size-error)**2,Math.min(1,size+error)**2]}
+    // Project onto the estimated phase. This is a lower bound in
+    // any direction, especially useful for nearly identical modes.
+    const direction=Math.atan2(imag,real)
+    let projected=0
+    for(const [weight,theta,half,massError] of arcs){
+      const delta=theta-direction
+      const distance=Math.abs(Math.atan2(Math.sin(delta),Math.cos(delta)))
+      projected+=weight*Math.cos(Math.min(Math.PI,distance+half))-massError
+    }
+    const lower=Math.max(0,size-error,projected)**2
+    // Two unit modes both collecting >= L from the same unit field
+    // must have mutual overlap magnitude >= 2L-1. Removing the two
+    // tails beyond 8 sigma changes the Gaussian overlap by < 3e-15.
+    const target=2*lower-1-4e-15
+    if(!(lower<=Math.min(1,(size+error)**2)))return {x_nm,status:'unresolved'}
+    const radius=target>0?Math.sqrt(-2*Math.log(target))/(k0*sigma):null
+    return {x_nm,amplitude_radius:error,estimate:[real,imag],
+      competitive_nm:radius===null?null:[x_nm-radius,x_nm+radius],
+      power:[lower,Math.min(1,size+error)**2]}
   })
   return {receivers,status:'enclosed',visits,intervals:left.length,turns,
     interface_shift_nm:[shift-error,shift+error]}
