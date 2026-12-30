@@ -255,3 +255,25 @@ Two remain unresolved. Genuine records still have zero exclusions at
 
 逐对补充入射列最小奇异值方向，4/THz 反向排除增至 31/48。另有 15 项
 可用秩一矩阵分段线性连接，余 2 项未决。此见证只核对无源和变化上限。
+
+### Checking a completion / 核对延拓见证
+
+`port_completion.check` takes calibrated complex columns, one square
+matrix per strictly increasing frequency in Hz, slope_per_Hz and an
+absolute wave residual tolerance. Check the calibration shifts against
+their own radii separately. A witness meets the sampled tolerance and
+both operator bounds numerically. A failed candidate is unresolved.
+`radial` tries a rank-one map after spending a fraction of independent
+radii along each wave, increasing input and decreasing output amplitudes.
+
+Run `python benchmarks/port_completion.py`. On the 4/THz study, testing
+101 common coefficients and radial fractions 0 and .99 gives witnesses
+for all 17 remaining reversals. For (5,12) and (8,14) coefficient −1
+alone gives maxima 3.96241 and 3.93519 per THz or less. Of 48 original
+controls, 36 have radial witnesses and the other 12 use the generating
+phase ramp. The script checks both wave corrections, operator norms,
+adjacent slopes and action residuals (1e−10 in √(W/m)).
+
+原未决的两项允许共同误差系数取 −1 后均有无源见证。4/THz 下反向
+共 31 项排除，17 项有数值见证。输入和输出独立误差需另核对，矩阵
+按频率递增逐点给出。结论只限规定的波幅误差与无源变化模型。
