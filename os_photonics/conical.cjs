@@ -80,19 +80,28 @@ function slab({A,B},length) {
   const count=Math.max(0,Math.ceil(Math.log2(2*length*Math.max(norm(A),norm(B)))))
   check(count<=28,'Unresolved phase scale')
   const h=length*2**(-count)
-  const G=mat(2*n,2*n,(i,j)=>{
-    if ((i<n)===(j<n)) return Z
-    const [x,y]=(i<n?A:B)[i%n][j%n]
-    return [-h*y,h*x]
-  })
-  let F=eye(2*n), term=F
-  for (let j=1;j<=16;j++) {
-    term=map(product(G,term),z=>scale(z,1/j))
-    F=sum(F,term)
+  // G=[0 C; D 0]. Every even power is block diagonal and
+  // every odd power is block off-diagonal. Keep the two nonzero
+  // blocks of G^j/j!, without changing the summation order.
+  const rotation=([x,y])=>[-h*y,h*x]
+  const C=map(A,rotation), D=map(B,rotation)
+  let top=I,bottom=I
+  let ee=I,gg=I,eg=mat(n,n,()=>Z),ge=eg
+  for(let j=1;j<=16;j++){
+    const next=map(product(C,bottom),z=>scale(z,1/j))
+    bottom=map(product(D,top),z=>scale(z,1/j))
+    top=next
+    if(j%2){
+      eg=sum(eg,top)
+      ge=sum(ge,bottom)
+    }else{
+      ee=sum(ee,top)
+      gg=sum(gg,bottom)
+    }
   }
   function block(a,b) {
-    return mat(n,n,(i,j)=>scale(add(add(F[i][j],scale(F[i][j+n],b)),
-      add(scale(F[i+n][j],a),scale(F[i+n][j+n],a*b))),0.5))
+    return mat(n,n,(i,j)=>scale(add(add(ee[i][j],scale(eg[i][j],b)),
+      add(scale(ge[i][j],a),scale(gg[i][j],a*b))),0.5))
   }
   const M=block(1,-1)
   let tb=inverse(block(-1,-1))
