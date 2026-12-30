@@ -107,8 +107,55 @@ function amplitude(terms,mu,k) {
   return {S1,S2,differential_nm2_sr}
 }
 
+function firstMoment(terms,k){
+    const inner=(a,b)=>a[0]*b[0]+a[1]*b[1]
+    let series=0
+    for(let i=0;i<terms.length;i++){
+      const {l,a,b}=terms[i], next=terms[i+1]
+      series+=(2*l+1)/(l*(l+1))*inner(a,b)
+      if(next)series+=l*(l+2)/(l+1)*(inner(a,next.a)+inner(b,next.b))
+    }
+    return 4*pi*series/k**2
+}
+
+function pair(terms,k,I,z,nodes,angles_deg) {
+  // Common lab x polarization. Sphere centered at phase origin.
+  // Backward illumination reverses spatial parity of electric and
+  // magnetic multipoles differently.
+  let scattering=0,absorption=0
+  const driven=terms.map(({l,a,b,electric_loss,magnetic_loss})=>{
+    const sign=l%2?1:-1
+    const u=add([1,0],scale(z,sign)),v=sub([1,0],scale(z,sign))
+    const A=mul(a,u),B=mul(b,v)
+    const scaleArea=2*pi*(2*l+1)/k**2
+    scattering+=scaleArea*(abs2(A)+abs2(B))
+    absorption+=scaleArea*(electric_loss*abs2(u)+magnetic_loss*abs2(v))
+    return {l,a:A,b:B}
+  })
+  const area=4*pi/k**2
+  const forward=amplitude(terms,1,k).S1,back=amplitude(terms,-1,k).S1
+  const plus=area*add(forward,mul(z,back))[0]
+  const minus=area*mul(conj(z),add(back,mul(z,forward)))[0]
+  let integrated=0,first=0
+  for(const {mu,weight} of quadrature(nodes)){
+    const ds=2*pi*weight*amplitude(driven,mu,k).differential_nm2_sr
+    integrated+=ds
+    first+=mu*ds
+  }
+  const moment=firstMoment(driven,k)
+  const force=(plus-minus-moment)*I*1e-18/299792458
+  check([force,integrated,first,scattering,absorption,I*abs2(z)].every(Number.isFinite),
+    "unresolved counter illumination")
+  return {irradiance_W_m2:I,counter_irradiance_W_m2:I*abs2(z),
+    extinction_by_wave_nm2:[plus,minus],absorption_nm2:absorption,
+    scattering_nm2:scattering,balance_error_nm2:plus+minus-absorption-scattering,
+    angular_error_nm2:integrated-scattering,scattered_first_nm2:moment,
+    angular_difference_nm2:first-moment,longitudinal_N:force,
+    angular:angles_deg.map(angle_deg=>({angle_deg,...amplitude(driven,Math.cos(angle_deg*pi/180),k)}))}
+}
+
 module.exports = function mie({
-  wavelength_nm,radius_nm,n,background_n=1,force_irradiance_W_m2:I,angles_deg=[0,90,180],max_order,polar_nodes
+  wavelength_nm,radius_nm,n,background_n=1,force_irradiance_W_m2:I,counter,angles_deg=[0,90,180],max_order,polar_nodes
 }) {
   check([wavelength_nm,radius_nm,background_n].every(v => Number.isFinite(v) && v>0),
     'Positive vacuum wavelength, radius and real background index required')
@@ -150,14 +197,7 @@ module.exports = function mie({
   if(I!==undefined){
     check(background_n===1 && Number.isFinite(I) && I>0,
       'radiation force requires vacuum and positive irradiance')
-    const inner=(a,b)=>a[0]*b[0]+a[1]*b[1]
-    let series=0
-    for(let i=0;i<terms.length;i++){
-      const {l,a,b}=terms[i], next=terms[i+1]
-      series+=(2*l+1)/(l*(l+1))*inner(a,b)
-      if(next)series+=l*(l+2)/(l+1)*(inner(a,next.a)+inner(b,next.b))
-    }
-    const moment=4*pi*series/k**2
+    const moment=firstMoment(terms,k)
     const pressure=absorption_nm2+(scattering_nm2-moment)
     const factor=I*1e-18/299792458
     momentum={irradiance_W_m2:I,scattered_first_nm2:moment,
@@ -170,7 +210,14 @@ module.exports = function mie({
   const angular_error_nm2 = integrated_nm2-scattering_nm2
   check([Qsca,Qext,Qabs,balance_error_nm2,angular_error_nm2].every(Number.isFinite),
     'Nonfinite series result, check material and length scales')
-  return {...(momentum?{momentum}:{}),size_parameter:x,estimated_order:estimate,max_order:L,polar_nodes:nodes,
+  let standing
+  if(counter!==undefined){
+    check(momentum&&counter&&Array.isArray(counter.amplitude)&&counter.amplitude.length===2&&
+      counter.amplitude.every(Number.isFinite)&&Object.keys(counter).length===1,
+      "use counter.amplitude for same laboratory polarization with vacuum force")
+    standing=pair(terms,k,I,counter.amplitude,nodes,angles_deg)
+  }
+  return {...(standing?{standing}:{}),...(momentum?{momentum}:{}),size_parameter:x,estimated_order:estimate,max_order:L,polar_nodes:nodes,
     Qext,Qsca,Qabs,extinction_nm2,scattering_nm2,absorption_nm2,balance_error_nm2,
     integrated_nm2,angular_error_nm2,angular,terms}
 }

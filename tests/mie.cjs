@@ -77,3 +77,23 @@ for (const bad of [{radius_nm:0},{n:[1,-0.1]},{max_order:0},{angles_deg:[181]},
   near(lossy.momentum.angular_difference_nm2,0,1e-10)
   near(lossy.momentum.pressure_nm2,lossy.extinction_nm2-lossy.momentum.scattered_first_nm2,1e-9)
 }
+
+// Compare parity weighting against independent opposite-angle amplitudes.
+{
+  const q={force_irradiance_W_m2:1000,n:[1.5,.01],angles_deg:[37,143]}
+  const incident=run(q),z=[.3,.7],v=run({...q,counter:{amplitude:z}}).standing
+  for(const [key,sign] of [["S1",1],["S2",-1]]){
+    const [x,y]=incident.angular.map(r=>r[key])
+    near(v.angular[0][key][0],x[0]+sign*(z[0]*y[0]-z[1]*y[1]),1e-11)
+    near(v.angular[0][key][1],x[1]+sign*(z[1]*y[0]+z[0]*y[1]),1e-11)
+  }
+  near(v.balance_error_nm2,0,1e-8)
+  near(v.angular_difference_nm2,0,1e-8)
+  const force=(a,radius_nm)=>run({...q,radius_nm,counter:{amplitude:[0,a]}}).standing
+  near(force(1,150).absorption_nm2,2*incident.absorption_nm2,1e-8)
+  near(force(1,150).longitudinal_N/force(-1,150).longitudinal_N,-1,1e-10)
+  const tiny=force(1,2)
+  const re=1.5**2-.01**2,im=.03
+  const rayleigh=8*pi*(2*pi/532)*2**3*((re-1)*(re+2)+im**2)/((re+2)**2+im**2)
+  near(tiny.longitudinal_N*299792458/(rayleigh*1e-15),1,.001)
+}

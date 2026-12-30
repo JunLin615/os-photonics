@@ -132,3 +132,36 @@ For an electric dipole alone the first moment vanishes by parity.
 有效压力截面约 33948.82 nm²，纵向力约 1.13241×10⁻¹⁹ N。只用两个极角
 节点时，一阶矩积分误差超过 8000 nm²。系数公式与角积分应分开核对。
 这是单个球体的合成结果，未包含支撑反力、背景介质或邻近颗粒。
+
+### Standing wave on a sphere / 球体驻波响应
+
+```json
+{"task":"mie","wavelength_nm":532,"radius_nm":150,"n":[1.5,0.01],"force_irradiance_W_m2":1000,"counter":{"amplitude":[0,1]}}
+```
+
+Read **standing** for the pair. The original top-level fields remain
+the single forward beam. The sphere center is the phase origin.
+A second wave at −z has the same lab x polarization and complex field
+multiplier z relative to the +z wave. All areas refer to forward
+irradiance alone. For pₗ=(−1)^(l+1), multiply electric coefficients
+by 1+pₗz and magnetic ones by 1−pₗz. Apply their squared moduli to
+the two independent absorption channels. In a common observation basis,
+S1 becomes S1(μ)+z S1(−μ), and S2 becomes S2(μ)−z S2(−μ).
+differential_nm2_sr is azimuth-averaged for this linear polarization.
+
+With F=S1(1), B=S1(−1) of the original beam, the two signed extinction
+areas are 4π/k² times Re(F+zB) and Re[z* (B+zF)]. Their sum tests
+power closure. Their difference minus the scattered first moment
+gives the axial pressure area. Check angular_difference_nm2 against
+direct integration, and vary max_order separately.
+
+Run `python examples/sphere_momentum.py`. At z=i the 80 and 150 nm
+radii give +1.12259×10⁻¹⁹ and −7.99650×10⁻²⁰ N. The 32-cell
+volume-matched surrogate gives the wrong sign for the larger sphere.
+An independent small-particle limit for radius a gives pressure area
+8π k a³ Re[(ε−1)/(ε+2)] at this phase.
+
+两束光同时存在时读取 standing。改变相对相位 i 到 −i，吸收相同，
+力反号。对比 19 格和 32 格的有限体积近似，较大球体在 32 格时甚至
+预测错方向。该差异同时含有阶梯几何和内部场离散误差，不能靠功率
+平衡判定可靠。仅球体位于真空、同偏振相干平面波。
