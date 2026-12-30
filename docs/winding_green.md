@@ -1143,3 +1143,31 @@ eight cases. Peak readout discrepancies are 2.34e−9 to 3.68e−9 K.
 各格热功率不变时，缩小均匀热源会改变观测。允许重新分配功率和改变
 全体格子共用的混合比例，仍能排除八个端点的反号及弱值。此处固定时钟，
 不覆盖各格独立混合、连续变化的立方体宽度或任意密度。
+
+### Independent profiles / 各格独立混合
+
+Run `python examples/heat_grouped.py < inscribed.jsonl` (registration
+8232302579). Use the same two support shapes as above but permit an
+independent split at every site. `source_minimum.minimize`,
+`source_minimum.lower` and `readout_sign.replay` accept profiles=2.
+Concatenate the full and half-width columns in matching site order.
+Supply one baseline fraction and one movement adjustment per site.
+The LP sums both profiles before measuring L1 redistribution. For
+the rational lower bound, repeat the same adjustment in both blocks,
+so the support penalty depends only on site totals. For replay, clip
+negative trial fractions to zero and normalize exactly before summing.
+
+Seven endpoints retain their sign. One twelve-cell 211 case with
+harmonics (−2,1,2), weights (1,.25i,.7) and z axis has a nominal
+−9.40398e−11 K and an admissible +1.26021e−11 K. The half-width
+profile receives 61.74% of the alternative power. The 40-term check
+gives a maximum discrepancy including both tails of 9.999991e−13 K
+rounded up. This is very close to the 1e−12 K budget. The first
+numerical trials missed movement seven times and training once.
+With the smaller search region of the previous minimum replay, all
+eight signed brackets have width below 1.43e−17 K.
+
+每格独立混合时，八格四项均排除反号和弱值，十二格仅三项排除。余下
+一项有反号见证，复算差接近预算。此前共同混合的 8/8 不代表这里的
+可辨性。移动预算不约束格内密度，仍限于两个固定形状、已知时钟和
+给定数值表。未包括构表舍入。
