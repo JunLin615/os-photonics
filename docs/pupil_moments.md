@@ -2319,3 +2319,43 @@ At ±.04 and ±.05 the exact same four readings admit both signs. At
 折点加权积分。用取值 ±1 的分段常数实现严格上下端点，分段梯形
 积分独立复算。偏移 ±.04 和 ±.05 时存在反号见证，即使增加计数也
 无法消除此歧义。此处不要求连续光滑，支撑外响应固定。
+
+### Continuous split tolerance / 连续分点偏移限度
+
+For a specified generating polynomial y and negative integral change D,
+use ramp_threshold.threshold with ascending power coefficients, the
+source data above, direction ±1, maximum distance and absolute tolerance.
+The caller supplies D relative to the chosen nominal integral. All
+four exact means change with the split. Competing responses are still
+arbitrary bounded functions.
+
+Let k be the knot, J the right slope minus the left slope, w the width
+and d the split distance in local coordinates. Extend each affine
+piece up to the split. Its integral against the response is determined
+by the four means. The mismatch to the actual density is a triangle
+between the split and knot. The largest possible shift therefore obeys
+
+    U(d) = D + w ∫₀ᵈ z (|J| − J y(k ± z)) dz
+
+as an upper bound. To attain equality the competing response must equal
+sign(J) throughout the triangle. In the crossing window measure distance
+from the split in units of window length. Form the block for
+(1−sign(J)y)/2. Bound its minimum near edge by a lower first moment
+divided by an upper mass, minus half that upper mass. Use Bernstein
+hulls of the two ramp means over the whole split range. When this
+edge clears the largest relative triangle length, that block gives
+equality everywhere. Failure to prove clearance returns unresolved.
+For nonzero J and |y|<1 the expression increases strictly for d>0.
+
+[Registered calculation](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233182981).
+Run `python -I tests/ramp_threshold.py` and
+`python benchmarks/pupil_ramp_threshold.py`. Within ±.05 the negative
+direction reaches zero at distance about .03264068426, the positive
+at .03285741745. Rational brackets have width below 1e−10. Both ends
+of both brackets reproduce the independent trapezoid calculation
+exactly. All 13 discrete perturbed cases agree with the classification.
+
+本例限定生成多项式、固定源谱、精确分点及无噪读数。候选响应仍只要求
+有界。对整个偏移区间验证极值响应在折点与分点间可以饱和，再对严格
+单调的上界求零点。向左、向右临界距离略有不同。超过相应距离但仍在
+研究范围内时，两种符号均可实现。未证明真实高数值孔径仪器的容差。
