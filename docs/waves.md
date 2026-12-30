@@ -84,3 +84,72 @@ or measurement data are provided.
 45 列网格采用列向快速变换和行向直接求和。正变换除以采样点总数，
 逆变换不缩放。固定采样间距时改变点数会改变周期。应按物理范围和
 采样要求选择网格，分别扩大窗口和减小间距验证收敛。
+
+## Vector power through a finite rectangle / 有限矩形的矢量能流
+
+```python
+import cmath, math
+from os_photonics import solve
+
+ey = [cmath.exp(2j * math.pi * j / 5) - 0.8 for j in range(5)]
+case = dict(task="waves", wavelength_nm=600, dx_nm=150, dy_nm=200, z_nm=0,
+            ex=[[[0, 0]] * 5], ey=[[[e.real, e.imag] for e in ey]],
+            vector_flux=dict(field_unit_v_m=1,
+                             rectangle_nm=dict(center=[0, 0], size=[60, 200])))
+flux = solve(case)["result"]["vector_flux"]
+print(flux["cell_flux_w"], flux["rectangle_flux_w"])
+```
+
+Pass vector_flux with a positive field_unit_v_m for vector input only.
+It multiplies each electric sample to give the **peak** phasor in V/m.
+The original ex, ey, ez outputs retain their input units. In each spectral
+bin H = (n/Z₀)(u,v,w) × E including the imaginary w for evanescent waves,
+with Z₀ = 376.730313 Ω. The field maps h_a_m (A/m) and complex_flux_w_m2
+(W/m²) are indexed [row][column][xyz component][real, imaginary].
+Complex flux is E × conj(H)/2. The real part is time-averaged power per
+area. The imaginary part describes reactive flux with the stated time
+convention. Only the real part contributes to net delivered power.
+
+cell_flux_w is the complex normal flux integrated over one full period.
+Its real part minus forward_w from the independently summed propagating
+orders gives closure_w. All normal components use the +z normal.
+Optional rectangle_nm takes center [x,y] and size [width,height] in nm
+at the propagated plane. Positive lengths must fit within one period per
+axis. Centers wrap periodically, including windows that straddle a seam.
+rectangle_flux_w is the signed complex flux in W through that window.
+Even a single row has physical height dy_nm per period.
+
+For orders i,j on one axis, integrate the cross term using the factor
+
+    exp(2πi (i−j) center / period) sinc(π (i−j) size / period)
+
+with sinc(x) = sin(x)/x and signed orders before differencing. Multiply
+the x and y factors. This integrates the represented finite Fourier series
+without aliasing the products onto the original sample grid. Rectangle
+cost is O(H W (H+W)). The calculation cannot restore missing source
+frequencies or resolve uncertainty near grazing. Strongly evanescent
+components can make magnetic reconstruction sensitive to cancellation.
+This measures flux across a mathematical surface with no absorbing
+boundary, detector response or feedback.
+
+In the synthetic example the normalized real normal flux is
+1.24 − 1.28 cos(2πx/750 nm), in units of 1/(2Z₀) W/m². Two forward waves
+produce local backflow. One period carries +2.4686094×10⁻¹⁶ W and the
+small rectangle carries −4.2312276×10⁻¹⁹ W. Tests also check opposite
+reactive flux signs for TE and TM evanescent waves and a beat frequency
+above the sample Nyquist limit.
+
+矢量输入可选 vector_flux，field_unit_v_m 为每个电场单位对应的峰值 V/m。
+电场输出沿用原单位。h_a_m 和 complex_flux_w_m2 依次按行、列、xyz 分量、
+实虚部排列，分别为 A/m 和 W/m²。采用复坡印廷矢量 E × H* / 2。实部为
+时间平均能流，虚部为无功能流。法向取 +z。cell_flux_w 为整个周期的复法向
+功率，closure_w 为其实部与独立传播阶功率 forward_w 之差。
+
+rectangle_nm 的 center 和 size 分别给出传播面中心 [x,y] 和宽高，单位 nm。
+窗口每边最多一个周期，跨边界时按周期延拓。rectangle_flux_w 为通过该窗口的
+复功率，单位 W。按有符号频率差直接积分傅里叶交叉项，避免对场乘积重新采样
+造成混叠。仍需检查原场采样、掠入射及强倏逝分量的相消误差。窗口没有引入
+吸收边界或探测器反馈。
+
+上例是两束正向平面波的合成计算。整周期净功率为 +2.4686094×10⁻¹⁶ W，
+局部矩形为 −4.2312276×10⁻¹⁹ W。负号表示局部能流反向，不能当作探测器读数。

@@ -104,3 +104,44 @@ const tm = waves({...base,dx_nm:125,ex:plane(4,8,1,0),ey:plane(4,8,0,0,0)});
 near(tm.ex,plane(4,8,1,0,1,0.2*tau));
 near(tm.ez,plane(4,8,1,0,-0.75,0.2*tau));
 near(tm.diagnostics.normalized_forward_flux,1.25);
+
+// Complex Poynting vector. Opposite reactive signs for TM and TE,
+// neither carries real power through the full plane.
+const Z0=376.730313, alpha=Math.sqrt(1.5**2-1);
+const vector_flux={field_unit_v_m:2};
+const go=(ex,ey)=>waves({...base,ex,ey,vector_flux}).vector_flux;
+const waveX=plane(1,4,-2,0), blank=plane(1,4,0,0,0);
+const tmFlux=go(waveX,blank), teFlux=go(blank,waveX);
+near(tmFlux.h_a_m[0][0][1],[0,-2*decay/(Z0*alpha)]);
+near(teFlux.complex_flux_w_m2[0][0][2],[0,-2*alpha*decay**2/Z0]);
+near(tmFlux.complex_flux_w_m2[0][0][2],[0,2*decay**2/(Z0*alpha)]);
+near(tmFlux.forward_w,0);
+
+const interfere=(w,dx,ey,center,size)=>waves({...base,z_nm:0,dx_nm:dx,
+  ex:plane(1,w,0,0,0),ey:[ey],vector_flux:{field_unit_v_m:1,
+    rectangle_nm:{center:[center,0],size:[size,200]}}}).vector_flux;
+const pair=plane(1,5,1,0)[0].map(([r,i])=>[r-.8,i]);
+const back=interfere(5,150,pair,0,60);
+const sinc=x=>Math.sin(x)/x;
+near(back.rectangle_flux_w[0]*2*Z0/(60*200e-18),1.24-1.28*sinc(Math.PI*60/750));
+near(back.cell_flux_w[0]*2*Z0/(750*200e-18),1.24);
+near(back.closure_w/back.forward_w,0);
+const shifted=interfere(5,150,pair,750/4,60);
+near(shifted.rectangle_flux_w[1]*2*Z0/(60*200e-18),-.32*sinc(Math.PI*60/750));
+
+// Orders +1 and -2 beat three times per period, not once. One exact
+// fringe in the window eliminates the cross term, even off center.
+const mixed=plane(1,4,1,0)[0].map((z,i)=>[z[0]+(-1)**i,z[1]]);
+const win=interfere(4,400,mixed,132,1600/3);
+near(win.rectangle_flux_w[0]/win.forward_w,1/3);
+near(win.rectangle_flux_w[1]/win.forward_w,0);
+rejects({field:waveX,vector_flux},'requires ex and ey');
+rejects({ex:waveX,ey:blank,vector_flux:{field_unit_v_m:0}},'field_unit_v_m');
+
+// Oblique TM along -y in glass. Both H and flux scale with host index.
+const glass=waves({...base,n:1.5,dy_nm:200/1.5,z_nm:0,
+  ex:plane(5,2,0,0,0),ey:plane(5,2,0,-1),vector_flux:{field_unit_v_m:2,
+    rectangle_nm:{center:[17,-30],size:[110,230]}}}).vector_flux;
+near(glass.h_a_m[0][0][0],[-3/(.8*Z0),0]);
+near(glass.rectangle_flux_w[0]*Z0/(110*230e-18),3/.8);
+near(glass.complex_flux_w_m2[0][0][1],[-3*.75/(.8*Z0),0]);
