@@ -1760,6 +1760,26 @@ assert max(a["offset_s"][1]-a["offset_s"][0] for a in joint["candidates"])<.01
 future = clock_candidates(timed,frames,predict_window_s=[.125,.25],**cal)
 assert any(c["prediction_e"][0]<=1.17*fringe(.125)-23<=c["prediction_e"][1]
            for c in future["candidates"])
-assert max(c["prediction_e"][1]-c["prediction_e"][0] for c in future["candidates"]) < 6
+# Four-frame mean (bias) plus (y0-y2+y1-y3)/(2 sqrt(2)).
+# This identity holds both for true sines and for their chords.
+target = sum(r["balanced_e"]*(.25+s/math.sqrt(8)) for r,s in zip(frames,[1,1,-1,-1]))
+assert abs(target-(1.17*fringe(.125)-23))<1e-10
+widths = []
+for parts in (32,64):
+    refined = future if parts==32 else clock_candidates(
+        timed,frames,predict_window_s=[.125,.25],**dict(cal,pieces=parts))
+    d = 2*math.tau*1000/(8*parts**2)
+    ranges = []
+    for c in refined["candidates"]:
+        gap = d*c["gain"][1]
+        # Absolute coefficients in the identity sum to sqrt(2).
+        radius = math.sqrt(2)*(.05+gap)+gap
+        lo,hi = c["prediction_e"]
+        assert max(abs(lo-target),abs(hi-target))<=radius+1e-7
+        ranges.append((lo,hi))
+    assert any(lo<=target<=hi for lo,hi in ranges)
+    widths.append(max(b for a,b in ranges)-min(a for a,b in ranges))
+print("Shutter prediction widths",widths)
+assert widths[1]<6 and widths[1]<widths[0]
 assert clock_candidates(timed,frames,predict_window_s=[1,1.25],**cal)["reason"]=="time_coverage"
 print("Withheld quadrature",future["candidates"])
