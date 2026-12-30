@@ -58,3 +58,36 @@ harmonics and physical assumptions.
 本算法用均匀球的正则与外向匹配解作变参数积分，独立于边界配点的径向
 离散。角向谐波、材料和边界假设相同。48 项仅核对合成有限阶系数。
 两法细网接近并不消除截断误差，也没有验证体素、力矩或实测精度。
+
+## Fixed intermediate fields / 固定中间内场
+
+Use `prescribed={1: E1}` to inject a Cartesian meridian array of shape
+(radial, polar, 3) for the next source. Its coordinates must match
+points_nm, and it must already include the index step raised to its
+perturbation order. Only orders 1 through degrees−1 are accepted.
+The outgoing coefficient at that order is still computed from earlier
+sources. electric_terms records the injected values and prescribed
+lists their orders. This substitution breaks consistency between the
+injected field and its boundary coefficient.
+
+Run `python benchmarks/green_replay.py` with one BLAS thread. It
+reconstructs voxel fields and continuous samples at degree four on
+the same sites and compares third-order complex far fields against
+the direct shell boundary calculation.
+
+| Prescribed orders | Voxel amplitude / power | Peak amplitude error |
+|---|---:|---:|
+| 1 and 2 | 22 / 22 | 10.825% |
+| 1 | 36 / 36 | 3.249% |
+| 2 | 18 / 24 | 10.542% |
+| none | 36 / 36 | 0.000215% |
+
+All four continuous-sample substitutions passed 36/36 on both
+criteria. Raw, matched, linear and direct voxel counts were
+6, 6, 0 and 18 of 36. These counts repeat the same underlying
+coefficient at two scales. The no-substitution reference is
+independent of voxel orientation and grid.
+
+固定四次重建的体素一阶内场，再用格林函数重算二阶，全部 36 项达到
+原复幅与功率门槛。该方法仍使用球对称背景与已知单绕数，不表示原
+体素通过。输出的固定场只改变后续源项，不能用来宣称边界一致性。
