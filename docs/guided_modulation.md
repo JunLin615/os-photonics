@@ -3412,3 +3412,46 @@ constitutive assumptions and input validation.
 128/256 步各自功率差均超 1 nW，细档彼此却过。追加配点与 512 步
 后，40、200、600、620、640 mW 的新两档及交叉检查均过。660、
 680、800 mW 均超域未决。不能据此推算功率上限或外推至调制越温项。
+
+### Small-signal depth feedback / 连续深度小信号反馈
+
+Run `python -I examples/guided_depth_harmonic.py` and
+`python -I tests/guided_depth_harmonic.py` with SciPy and NumPy.
+`guided_depth_harmonic.depth_harmonic` takes the steady `depth_index`
+settings plus `frequency_Hz` and a real incident `peak_W`. The complex
+peak phasors multiply exp(+iΩt) before taking the real part. Read
+`top_K` for the front temperature change, `absorbed_W` for integrated
+deposition and `support_W` for heat through the rear contact.
+
+For the steady optical carrier, set Z = N² and L = b Im(Z)|E|².
+Linearize the carrier's real and imaginary quadratures separately,
+so each has its own complex phasor. The incident carrier stays
+normalized. The heat source variation is L δP + P δL, where
+
+    δL = b [ Im(2 N N_T) |E|² θ
+             + 2 Im(Z) (Re(E) δE_real + Im(E) δE_imag) ].
+
+Here θ is temperature modulation. Subtract iΩ times film heat capacity
+times θ from the source to obtain the heat-flow gradient in fractional
+depth. The rear load combines the contact and the finite support
+diffusion impedance. `frozen=True` sets N_T to zero in this perturbation
+only. The temperature guard uses extrema of cubic Bernstein controls
+for the steady temperature and the largest magnitude of the harmonic
+controls. It encloses the interpolants only, without numerical errors,
+higher harmonics or a stability guarantee.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8229724401).
+Two synthetic powers (40 and 200 mW), each at 1% peak and frequencies
+0, 0.1, 0.5 and 1.75 times √1000/(4e−4) Hz, give 24/24 grid comparisons
+within 1e−7 K or 1e−9 W. The zero-frequency rear-shooting derivative
+passes 6/6. The cold constant-index Airy and matrix-exponential heat
+control passes 24/24. Freezing index perturbations at the hot state
+meets 1% plus the absolute thresholds only at 40 mW for the two
+highest frequencies, 6/24. No 600 mW modulation was extrapolated.
+
+以稳态光场实部和虚部分别线性化，热频复幅采用正时间指数，输出
+顶温扰动、总吸收和进入支承热流的峰值复幅。插值多项式温区检查
+不包含离散误差和高次项。40、200 mW 各四频，网格与冷态独立核
+各过 24/24，零频反向射击导数过 6/6。冻结热稳态上的折射率变化，
+加 1% 相对余量仅过 6/24，均为 40 mW 最高两频。不推断有限幅
+调制或稳定性，600 mW 越温项保持未决。
