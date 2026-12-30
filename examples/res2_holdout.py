@@ -137,3 +137,43 @@ if __name__=="__main__":
         assert trial["status"]=="not_excluded"
         assert max(abs(x-want) for x in trial["relative_outer_deg"][1])<1e-9
     assert screen(source="synthetic",spectra=[[0]*6],entry_error=0)["status"]=="unresolved"
+
+    # A necessary relative roll interval need not admit a common mixture.
+    # These are post-hoc hypothetical crossed-reference intervals.
+    from fractions import Fraction
+    from math import asin,degrees,sqrt
+    from os_photonics.relative_frames import compatible
+    for incidence,rows,rejected,index in [(30,training_rows,[.035,.04],0),
+                                           (45,holdout,[.018,.019],1)]:
+        inputs = dict(source=source+f" {incidence} deg, synthetic crossed reference",
+                      spectra=rows,entry_error=error)
+        bad = compatible(**inputs,crossed_reference=rejected)
+        assert bad["status"]=="excluded" and bad["reason"]=="no shared physical mixture"
+        limits = bad["relative_outer_deg"][1]
+        assert all(limits[0]<degrees(asin(sqrt(t)))<limits[1] for t in rejected)
+        # Direct two-wavelength contradiction. Row 603 caps y/x. Hence
+        # y² <= (1-t) y/x, bounding the intrinsic squared degree below.
+        ratio_cap = (abs(rows[3][4])+error)/(abs(rows[3][5])-error)
+        y2 = ratio_cap*(1-rejected[0])
+        b,d,e = [abs(rows[index][j])-error for j in (1,3,4)]
+        assert min(b,d,e)>0
+        required = (b*b+e*e)/y2+d*d
+        assert required>1
+        ok = compatible(**inputs,crossed_reference=[.005,.01])
+        assert ok["status"]=="witness"
+        w = ok["witness"]
+        r,t,p = (Fraction(w[k]) for k in ("ratio","crossed","product"))
+        h = 1-2*t-p
+        assert Fraction(5,1000)<=t<=Fraction(1,100)
+        assert 0<p<=min(r,1/r) and h*h==(1-p/r)*(1-r*p)
+        for sample,model in zip(rows,w["models"]):
+            a,b,z = map(Fraction,model["projected"])
+            assert r*(a*a+b*b)<=p*(1-z*z)
+            calculated = [a,r*a,h+p*z,z,r*b,-b]
+            assert max(abs(x-Fraction(str(y))) for x,y in zip(calculated,sample))<=Fraction(str(error))
+        print("Common mixtures",incidence,w["angles_deg"],"excluded",rejected,required)
+    pending = compatible(**inputs,crossed_reference=[0,1],boxes=1)
+    assert pending["status"]=="unresolved" and pending["reason"]=="search budget"
+    common = compatible(source="synthetic",spectra=[[.2,.2,.75,0,0,0]],
+                        entry_error=0,crossed_reference=[0,0])
+    assert common["status"]=="witness" and common["witness"]["product"]=="1/4"

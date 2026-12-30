@@ -1127,3 +1127,68 @@ in five within the original six-entry threshold.
 相对偏差限制在 ±1°，即使完全不知道绝对零位，也会与这两组假设
 分别矛盾。真实档案没有此标定或误差保证，不能据此诊断仪器故障或
 材料特性。此项为事后敏感性检验，原 45° 留出仍为五行中一行达标。
+
+### Common physical mixtures across wavelengths / 跨波长共用标定的物理解
+
+Use `os_photonics.relative_frames.compatible` or the module CLI with
+source, spectra, entry_error and crossed_reference. The last interval
+is for t=sin²(β−α), the crossed power share of a separate ideal linear
+reference aligned with the generator and read by an ideal analyzer.
+It must use the same two zero offsets. Imperfect extinction, ellipticity
+or an unknown reference mounting error would require a separate model.
+Use [0,1] for unconstrained t. The examples here are post-hoc hypothetical
+references. No such measurement is in the archive.
+
+For positive ratio r and t>0 the preceding equations give
+
+    p = xy = (1−t)t/(t+K),    h = 1−2t−p.
+    x²=p/r,    y²=pr,    h²=(1−x²)(1−y²).
+
+Choose positive cosines x,y. Flipping both signs and reversing D,F
+preserves the readings. The sign of h selects the relative sine sign.
+For each wavelength let A=Dx, B=Fx. The six predictions are
+
+    A, rA, h+pR, R, rB, −B.
+
+Intersect the two intervals for each coordinate A,B,R separately and
+take its value nearest zero. A physical diagonal mixture exists at these
+angles exactly when these boxes are nonempty and r(A²+B²) ≤ p(1−R²)
+on every row. A witness stores r,t,p as ratio,crossed,product and
+A,B,R as projected. These are rational strings for exact replay using
+the decimal representations of inputs. angles_deg and diagonal are
+rounded for convenience. No wavelength dependence is imposed on the
+intrinsic coordinates and multiple solutions can exist.
+
+For t=0 one needs r=1, h=1−p and c=1−p(1−R). Try the largest p≤1
+allowed by each lower c and upper R limit together. If any smaller p
+works, the R boxes still intersect at that largest p. The maximum
+of p(1−R²) over each box cannot decrease as p increases. Its active
+value is p at R=0, p times a constant at an endpoint from d, or
+2w−w²/p at a fixed endpoint w=1−c.
+
+For t>0 bisect rectangles in r,t. Bound p by enclosing 1−t and
+t/(t+K) separately. Intersect R with the bounds implied by c.
+For each pair of measurements bounding A and rA, bound rA² below
+by the larger of r_min min A² and min(rA)²/r_max, using each interval
+separately. Do the same for B. Prune rectangles only with a contradiction.
+Test each remaining center for a witness. Exhaustion gives excluded,
+an unfinished search gives unresolved (boxes defaults to 512, up to 8192).
+As above, failure to establish a positive frame ratio is unresolved.
+
+Run `python examples/res2_holdout.py`. At the unchanged training benchmark,
+t in [0.005,0.01] admits a common angle pair within each incidence set.
+The witnesses differ between incidences. At 30° the hypothetical interval
+[0.035,0.040] lies within the preceding angular outer range but is
+excluded. Likewise at 45° for [0.018,0.019]. In both cases 603 nm caps
+r from the last pair. Thus y² ≤ r_max(1−t_min), and (b²+e²)/y²+d²
+must be at most one. Even minimizing the three magnitudes separately
+gives 1.00003695 at 600 nm for 30° and 1.00004157 at 601 nm for 45°.
+The separate `python benchmarks/relative_frames.py` decomposes every
+witness into two incoherent Jones responses and propagates their fields.
+
+以理想同轴参考的交叉功率占比约束两端相对角。每组五个波长共用
+一对角度，各行可独立选择对角混合物。输出有理数见证，可逐项检查
+原误差预算。耗尽搜索额度时保留未决。两组数据在假设的 0.5%–1%
+区间分别有解，但角度不同。30° 的 3.5%–4% 与 45° 的 1.8%–1.9%
+虽均在此前必要外界内，却分别违反跨波长功率约束。以上反例是事后
+诊断，未引入新实测、材料色散预测或修改冻结的 45° 留出结果。

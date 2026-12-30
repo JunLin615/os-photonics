@@ -39,3 +39,29 @@ if __name__=="__main__":
         angle = abs(alpha-beta)
         assert lo<=angle<=hi and hi-lo<1e-5
     print("60 independently rotated Jones pairs inside relative roll bounds")
+
+    # Independently realize each post-hoc witness with two incoherent Jones
+    # modes, including their relative reflected powers before normalization.
+    from pathlib import Path
+    from math import sqrt
+    from os_photonics.relative_frames import compatible
+    for suffix in ("","_45"):
+        data = Path(__file__).parents[1]/"examples"/("res2_s5"+suffix+".txt")
+        rows = [[float(x) for x in row.split()[1:]] for row in data.read_text().splitlines()[1:]]
+        error = .0007666734540647964
+        result = compatible(source="T. J. Antosiewicz, Zenodo 6205431, synthetic reference",
+                            spectra=rows,entry_error=error,crossed_reference=[.005,.01])
+        w = result["witness"]
+        alpha,beta = w["angles_deg"]
+        assert .005<=sin(radians(alpha-beta))**2<=.01
+        for model,row in zip(w["models"],rows):
+            d,f,z = model["diagonal"]
+            a = sqrt((1+d)/2)
+            b = complex(z,f)/(2*a)
+            c = sqrt(max(0.,(1-d)/2-abs(b)**2))
+            weight = a*a+abs(b)**2
+            first = probe(alpha,beta,a,b)
+            second = probe(alpha,beta,0,c) if c else [0]*6
+            replay = [weight*x+c*c*y for x,y in zip(first,second)]
+            assert max(abs(x-y) for x,y in zip(row,replay))<=error+2e-14
+    print("10 conditional two-mode replays within entry budget plus 2e-14 roundoff")
