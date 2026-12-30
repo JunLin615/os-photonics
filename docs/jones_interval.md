@@ -145,3 +145,37 @@ and 911 requiring an amplitude above the calibrated maximum of 110.
 加一次四分之一周期曝光后，两档误差均排除全部六个首帧交换。
 两个转矩帧同时交换时，十倍误差下仍有两个共同解。基本误差档
 深度 16 时 0.37 rad 三项原始数据未决，深度 32 才全部取得见证。
+
+### Common delay on the second exposure / 第二帧共同相移误差
+
+In jones_steps set step_tangent_radius=r to allow an unknown common
+offset 2 atan(t), −r≤t≤r, **only** on observations labeled 1. Calibration
+and labels 0, 2, 3 remain exact. The default r=0 reproduces the exact
+step solver. Set lag_depth (default 16) and max_lag_boxes (128) for this
+outer search. Each inner phase check retains its own depth and max_boxes.
+
+At an interval center t use the rational sine and cosine of 2 atan(t).
+For interval half-width w, the phase changes by at most 2w. Inflate
+each affected observation error by 2w times a bound on its harmonic
+amplitude. For an even observable the amplitude is bounded by half the
+largest difference magnitude between the two sine calibration readings.
+For an odd one the largest calibration magnitude suffices. This outer
+test may only exclude a lag interval. Accept a witness only after another
+test with no inflation at the center. step_tangent is the fitted rational
+t, not the angle. A feasible endpoint alone may remain unresolved.
+
+仅对标为 1 的观测帧加入共同相移误差，写作 2 atan(t)。以有理
+参数 t 的区间中心精确计算相位旋转。仅在判空时按最大相位偏差
+乘振幅上界扩大各项误差。相容时需在中心不扩大误差重新取得见证。
+其余帧和标定相位不变。只有孤立端点可行时可能仍未决。
+
+Run `python -I tests/jones_lag.py` and `python benchmarks/jones_lag.py`.
+For [the two synthetic delays](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8233568323),
+ignoring the offset rejects all 24 original records. With r=1/64 all 24
+have witnesses. Exclusions among swapped pairs are 12/12 at unit error
+and 8/12 at tenfold error. The remaining four j=4 swaps have witnesses.
+No conclusion about actual clock or detector performance follows.
+
+两个合成延迟下，忽略偏差会误排全部 24 个原始输入。允许 r=1/64 后
+全部有解。双帧交换转矩时基本档排除 12/12，十倍档 8/12，另四个
+j=4 交换仍有共同解。未确认真实时钟或探测器精度。
