@@ -6232,3 +6232,26 @@ applies to independent changes in each physical layer.
 共同覆盖整个区间。0.08 F0、5000 ppm 时，相同缩放可排除
 13/8 周期，独立变化仍未决。此处不允许不同层各自选择不同比例，
 也未包含材料实测误差。
+
+### Correlated scale bounds / 保留比例相依
+
+[Protocol U](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8235095404).
+Run `python -I tests/guided_scale_blocks.py` and
+`python -I examples/guided_scale_blocks.py`.
+The partition function in guided_scale_band uses equally spaced
+closed χ intervals. Keep every admissible η in each interval.
+A single phase limit is reported only if all subintervals give
+an exclusion, taking the latest limit among them. The output
+chi_edges gives exact rational endpoints.
+
+At .08 F0 and 5000 ppm the earlier independent comparison stays
+unresolved. Four blocks give four exclusions with a joint limit
+of 13/8 cycles. At .0805 F0 the first three blocks give exclusions
+and the last remains unresolved. At .081 F0 two blocks remain
+unresolved. The held .0785 F0 case at 10000 ppm gives four
+exclusions. This controls only fixed material scale factors.
+
+沿导热率比例 χ 分四个闭区间，保留热容比例 η 的全部独立取值。
+0.08 F0、5000 ppm 在四块均排除，联合上限为 13/8 周期。
+0.0805 F0、0.081 F0 各有一块和两块未决，不能给整盒上限。
+0.0785 F0、10000 ppm 四块均排除。未计实测或逐层独立误差。
