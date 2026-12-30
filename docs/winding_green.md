@@ -168,3 +168,47 @@ in this comparison. The third-order result remains 88/89.
 只裁去在给定阶数内无法到达目标的路径。四阶 m=−4 通过不改变三阶
 漏模的结论，也未消除低于信号下限的 43 项。未输出的模式不能按零
 参与全角功率、力和力矩计算。
+
+## Return to total stress / 回到总应力与能流
+
+Use `os_photonics.green_stress.series` with the same physical inputs
+as spectrum, replacing cosines with forward irradiance in W/m² and
+omitting targets. The expansion includes the uniform sphere at degree
+zero. It matches the regular and exterior outgoing waves to the
+analytic incident field at the sphere boundary. Project all sparse
+corrections onto orthonormal tangential harmonics before summing.
+
+```python
+from os_photonics.green_stress import series, radiation
+from os_photonics.vector_shell import surface_stress
+
+data = series(radius_nm=142.08, wavelength_nm=532, core=1.5+.01j,
+              spin=1, counter=1j, order=10, radial=24, polar=22,
+              degrees=4, irradiance_W_m2=1000,
+              harmonics={1: lambda r, u: .003*(2*r-1)*r*(1-u*u)**.5})
+out = radiation(expansion=data, degree=4)
+load = surface_stress(radiation=out["radiation"], surface_nm=300,
+                      polar=24, azimuth=49, energy=True)
+print(load, out["m"], out["power_W"])
+```
+
+The stress integral returns force in N and torque about the center in
+N m. energy=True also integrates inward power in W by subtracting the
+incident Poynting flux from the full field flux. This is a check of
+the exterior solution and does not localize the heat. The outgoing
+powers include interference between perturbation orders at a common m.
+
+包围面必须位于球外。按扰动阶数先叠加复系数，再算各角模功率和总应力。
+功率使用入射背景扣除后的向内坡印廷通量，不能用来定位热源。
+比较两个包围半径时也需检验角度采样。
+
+Run `python benchmarks/green_stress.py` with one BLAS thread.
+For the sixteen synthetic profiles, first, third and fourth order met
+the joint caps in 3, 15 and 15 cases. The purely radial profile has
+too little noncarrier power for the relative comparison. At fourth
+order the maximum force and torque component discrepancies against
+direct iteration were 4.57e−31 N and 6.46e−38 N m. Changing both
+surface and integration rule from 1.6R (24×49) to 2.2R (28×57)
+moved components by at most 2.35e−33 N and 1.91e−40 N m.
+三阶与四阶各 15/16，纯径向非载波分母过小未决。整体判据通过仍不能
+保证极弱单模复场精度。上节的三阶漏项保留。

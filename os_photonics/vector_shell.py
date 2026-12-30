@@ -292,7 +292,7 @@ def solve(*, wavelength_nm, radius_nm, core, shell_index, counter=None, spin=Non
     return result
 
 
-def surface_stress(*, radiation, surface_nm, polar, azimuth):
+def surface_stress(*, radiation, surface_nm, polar, azimuth, energy=False):
     """Integrate vacuum tractions independently on a concentric sphere."""
     order = radiation["order"]
     if (not np.isfinite(surface_nm) or surface_nm <= radiation["radius_nm"]
@@ -328,13 +328,20 @@ def surface_stress(*, radiation, surface_nm, polar, azimuth):
         return (f*np.sum(f.conj()*rays, axis=1)[:, None]).real-.5*rays*np.sum(
             abs(f)**2, axis=1)[:, None]
 
-    loads = traction(E+outgoing(a, b))+traction(H+outgoing(-b, a))-traction(E)-traction(H)
+    total_e, total_h = E+outgoing(a, b), H+outgoing(-b, a)
+    loads = traction(total_e)+traction(total_h)-traction(E)-traction(H)
     factor = radiation["irradiance_W_m2"]*(surface_nm*1e-9)**2/299792458
     force = factor*(w@loads)
     torque = factor*surface_nm*1e-9*(w@np.cross(rays, loads))
     if not np.isfinite(force).all() or not np.isfinite(torque).all():
         raise ArithmeticError("nonfinite stress")
-    return dict(force_N=force, torque_vector_Nm=torque)
+    result = dict(force_N=force, torque_vector_Nm=torque)
+    if energy:
+        flow = np.cross(total_e, total_h.conj())-np.cross(E, H.conj())
+        result["net_W"] = -factor*299792458*(w@np.sum(flow.real*rays, axis=1))
+        if not np.isfinite(result["net_W"]):
+            raise ArithmeticError("nonfinite inward flux")
+    return result
 
 
 def _probe(points, k, inner, outer, core, shell_index, l, m, root, e, h, t, state):
