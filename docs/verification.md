@@ -13,6 +13,69 @@ python tests/smoke.py
 
 For an installed-package check outside the repository, invoke the scripts by absolute path from a clean temporary directory. [The installed-interface workflow](../.github/workflows/smoke.yml) also runs all Node suites. The [exchange workflow](../.github/workflows/exchange.yml) installs the pinned OS Physics snapshot for the joint examples.
 
+## Reproducing coupled readings / 双仓读数复算
+
+Use the benchmark scripts at Photonics b92494c4512e6f0c6417830e337124585699273e.
+Install the two **engine** snapshots listed for each row into its own clean
+environment. Keep each [Physics](https://github.com/JunLin615/os-physics)
+checkout available as PHYS for scripts importing its benchmark inputs.
+Use local dependency wheels for offline installation. Run from the
+benchmark checkout. The linked checks record the synthetic observations.
+
+| Command and evidence | Photonics engine | Physics engine |
+|---|---|---|
+| [`python benchmarks/thermal_scan.py --out traces.json`](https://github.com/JunLin615/os-photonics/actions/runs/52568123688) | `05bd3c4fab7168edd255237f224a090bffa4f0ac` | `c02eef56d1c519d8b876d8063dbd834e85165fa2` |
+| [`python benchmarks/mirror_port.py "$PHYS"`](https://github.com/JunLin615/os-photonics/actions/runs/52591354575) | `abfc508a44f4cb2ead56520956ccb251f4ed1641` | `186e3d8f2e655837afd3ba85c08541799458bbd3` |
+| [`python benchmarks/piston.py "$PHYS"`](https://github.com/JunLin615/os-photonics/actions/runs/52627388666) | `ba29f0f2af700541259b779e33038d301df243d4` | `45e0f5c45d98f3532a4e210b25d0e8211c7d7a11` |
+| [`OPENBLAS_NUM_THREADS=1 python benchmarks/ramp_face.py "$PHYS"`](https://github.com/JunLin615/os-photonics/actions/runs/52641988268) | `f36c59a40684fe2df111e62cce0b5a831857f1d3` | `f4ec15c6d1d70a09b74d7668c99b73c2cf99751b` |
+
+- [Thermal scan](thermal_scan.md) records commanded and sample temperatures.
+  Both models give about 1.20 K at 0.05 K/s. At 0.025 K/s the widths
+  separate to 0.60 and 0.80 K. This distinguishes the stipulated laws.
+- [Mirror](mirror_port.md) requires signed normal motion. Reflected
+  Gaussian power is 0.80000 for the bow. A prescribed vector HE11
+  projection gives 0.80405. Omitting the double pass gives 0.94118.
+- [Piston](piston.md) compares equal-RMS histories at 633 nm. The
+  triangle gives 0.500000 at the positive output and the sine 0.459897.
+  Use the supplied time histories to retain modulation sign.
+- [Moving support](phaseface.md) uses the signed top surface. With
+  sixteen triangles the common-clock two-window difference spans
+  232.636–301.712 expected electrons. Independent offsets admit
+  161.552–372.756. Allow an additional 2.109 electrons for linear
+  motion interpolation under the stated discrete mechanical assumptions.
+  The spatial difference between meshes remains unresolved.
+
+每行用独立安装环境，脚本版本与引擎版本分别固定。PHYS 是对应 Physics
+检出路径。温度扫描、反射光程和曝光积分均为合成对照。标量与规定矢量模式、
+共用钟差与独立钟差代表不同的物理假设。请保留原始有符号历程。
+
+### Standalone instrument checks / 独立仪器检查
+
+With the benchmark revision itself installed, run
+[`python examples/reference_channels.py`](https://github.com/JunLin615/os-photonics/actions/runs/52578923048).
+Two spectra produce the same dark-subtracted broadband reference and
+science signals, 0.10 and 0.44 mW. A second response gives 0.09 versus
+0.10 mW. Applicability requires known spectral support, calibration and
+matching exposures.
+
+For a [finite-slit design challenge](walkoff.md) use fresh output names.
+
+```sh
+python examples/detector_redesign.py --export plate.json
+python examples/slit_search.py plate.json search.json
+```
+
+[Restart evidence](https://github.com/JunLin615/os-photonics/actions/runs/52638119846)
+shows eight nominal costs below zero but a +30.958 nW excess at
+46° / 555 nm. At 46° / 581.375 nm, shortening zero-based layer 20 by
+0.25 nm changes the excess from −0.192 to +0.134 nW. Retain the failed
+conditions when transferring this model. For a standalone complex
+mode reader see [cubereceiver](cubereceiver.md).
+
+参考通道算例在相同的宽带参考和科学读数下，用第二通道区分两种解释。
+狭缝再设计通过原八点后仍存在谱线与制造偏差反例。两类检查都需要保留
+未覆盖工况，不能推广为真实仪器的验收结论。
+
 ## Cross-method challenges / 跨方法复核
 
 Run these scripts after installation. Every comparison here uses
