@@ -1125,3 +1125,50 @@ Each request can also run through `python -I -m os_photonics.shell_study`.
 整体 0/4，正向两档 m=3 和 m=4 均超出复场 0.5% 门槛。
 m=4 的复场变化约 6.65%，功率变化约 1.11%。同功率反相和零信号
 单测另列。判据由调用方给定，不能代替空间精度或实测校验。
+
+### Can a single mode resolve the difference? / 单模计数能否区分模型
+
+Run the following with the same checkout and installation.
+
+```sh
+OPENBLAS_NUM_THREADS=1 python benchmarks/third_mode.py | python benchmarks/mode_counts.py
+python -I tests/mode_counts.py
+```
+
+`os_photonics.mode_counts.compare` takes two field predictions as
+field=A and difference=B−A, complex orthonormal channel amplitudes
+in √W. Use a common phase origin. Supply wavelength_nm, efficiency,
+reference_W, known dark_s per counter, seconds and target_error.
+Compare an unresolved total power detector and an ideal balanced
+pair on the normalized difference mode with a real reference in
+that basis. This receiver assumes advance knowledge of both hypotheses.
+Use fixed exposure, independent Poisson noise and equal prior odds.
+
+For rates λᵢ, μᵢ and time t, D=t Σ(√λᵢ−√μᵢ)². Summing the geometric
+mean of the two Poisson masses gives affinity ρ=exp(−D/2). Summing
+the lesser mass gives twice the optimal error, hence an upper bound
+ρ/2. Applying Cauchy-Schwarz to the sum of absolute differences of
+masses, factored into sums and differences of square roots, gives
+the lower bound (1−√(1−ρ²))/2. Invert these bounds for necessary
+and sufficient times. Null time means identical rates. Equal dark
+rates only decrease D. By the reverse triangle inequality a common
+coherent reference cancels from the amplitude difference bound.
+Passive linear mixing cannot increase the squared difference norm,
+so D ≤ t QE λ ||B−A||²/(hc) with wavelength λ in metres.
+minimum_s uses this ceiling. It gives no guarantee of success.
+
+The synthetic benchmark integrates m=−2 or +4 alone over the full
+sphere at 532 nm, 1000 W/m², unit efficiency and zero dark counts.
+The balanced reference has 100 times the nominal single-mode power.
+Three alternatives per input use direct third moments, reverse
+readout and both continuous field substitutions at sites. All 108
+comparisons exclude 5% error after one day and after 365 days.
+The smallest necessary time is about 769 years. Even the lowest
+one-year risk floor exceeds 0.476. The comparison excludes all
+other angular modes and has no measured receiver data.
+
+此处以参考复场与预测差场为两种已知假设的输入。每个模式的复振幅
+先乘球面积分权重及照度换算因子的平方根。泊松计数、等先验与被动
+线性混合下，即使有共同相干参考，第三模单独测量一年仍无法达到
+5% 二元判错率。必要时长不是建议曝光时间，也不能用于其他模态、
+更强照明或非泊松光源。原空间误差不因难以观测而改判。
