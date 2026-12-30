@@ -86,3 +86,57 @@ enclosure. No device measurements are involved.
 两例的功率积分偏振和拟合光谱读数完全相同，交换红蓝偏振后，泄漏
 相对 4% 的符号相反。蓝端加权检偏可排除各自的错误分配。本例只检验
 两个合成假设，不证明能唯一反演任意光谱偏振。
+
+## Continuous mixtures / 连续混合
+
+For two calibrated polarization states, replace basis_stokes in the
+spectrometer with mixture_axes, for example [[1,0,0],[-1,0,0]] for
+incoherent x and y power. This asks which nonnegative powers in
+**both states at each knot** are consistent with the data. For
+four knots there are eight component powers summing to one.
+These are integrated basis contributions. The inferred state at
+a knot with zero weight is undefined. Arbitrary Q,U,V spectra
+outside the line between the two states remain unsupported.
+
+Use component_rays for vertex powers in knot order, first and
+second axis consecutive. Normalize each row by its sum. The
+joint_masses witness uses the same order. profile.mass_rays
+sums over polarization at each knot and discards the association.
+Use the component rays in the signed power calculation, keeping
+one mask across both states and all wavelengths.
+
+Above four component powers, clip the normalized simplex one
+half-space at a time using rational arithmetic. Maintain all tight
+inequalities at each vertex. An entering and a leaving vertex span
+an edge if their smallest common face has no third vertex. Intersect
+that edge with the new plane. Keep vertices exactly on a plane
+even when the entire feasible set has lower dimension. Computation
+can grow quickly with the number of constraints and vertices.
+Run `python benchmarks/spectral_polytope.py` with SciPy for 48
+independent linear-program comparisons on 4, 6 and 8 powers,
+including equality constraints.
+
+Run `python benchmarks/pupil_mixture.py` for the
+[fixed synthetic mixture study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8223626408).
+Use the preceding equal-energy input bands. Fit the three spectral
+rows and two color-filtered Q analyzer pairs. Hold out an unfiltered
+Q pair. Although the power-integrated Q is zero, the photon
+fraction varies slightly because the bands differ in wavelength.
+
+| Blue x share | Red x share | Held prediction | Direct mW | Enclosed mW |
+|---:|---:|---:|---:|---:|
+| .95 | .05 | .49137–.49735 | −8.532 | −9.581 to −4.745 |
+| .05 | .95 | .50265–.50863 | 12.823 | 9.435 to 16.629 |
+| .50 | .50 | .49752–.50248 | 2.146 | 1.030 to 5.234 |
+
+Each case retains 40 fit vertices. Increasing held T by 200,000
+rejects the joint fit without changing the optical predictions.
+With only the three pure spectral fit rows the residual spans
+−38.170 to 45.704 mW, containing both earlier pure orderings.
+The third sign was exploratory. No measurement is implied.
+
+以两种已知偏振态为端点，直接反演每个谱节点上两种非相干分量的积分
+功率。component_rays 按节点依次存放两分量，逐行按总和归一化。
+零权重处无法反演偏振。用有理数逐面裁剪单纯形，保留落在边界上的点。
+只拟合三组纯谱读数时，外界跨零。增加红蓝检偏读数后两个指定方向
+均判对，第三例符号只作附加观察。三组留出份额和扰动负控均通过。

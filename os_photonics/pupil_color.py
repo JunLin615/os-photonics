@@ -2,6 +2,7 @@
 import json
 import sys
 
+from fractions import Fraction
 from .pupil_counts import prepare
 from .pupil_profile import Profile
 from .pupil_spectrometer import compare
@@ -16,7 +17,7 @@ def solve(*, design, assessment, spectrometer, observation, alpha, common_geomet
         return dict(status="unresolved", reason="unconfirmed common pupil and reference axes")
     if "alpha" in observation or "alpha" in spectrometer or not 2e-12 <= _number(alpha) < 1:
         raise ValueError("use one family risk in [2e-12,1)")
-    if "basis_stokes" not in spectrometer or "photon_anchor_nm" not in spectrometer:
+    if not {"basis_stokes","mixture_axes"} & spectrometer.keys() or "photon_anchor_nm" not in spectrometer:
         raise ValueError("supply spectral states and photon response calibration")
     audit = compare(**spectrometer, alpha=alpha/2)
     prepared = prepare(**observation, alpha=alpha/2)
@@ -33,7 +34,16 @@ def solve(*, design, assessment, spectrometer, observation, alpha, common_geomet
     table = {key:model.components(stack=design["stack"], polarization=key[0], angle_deg=key[1:],
                                   scale_range=scale_range, panels=design.get("angle_panels",16))
              for key in keys}
-    states = spectrometer["basis_stokes"]
+    if "mixture_axes" in spectrometer:
+        states = [(i,state) for i in range(len(model.hats)) for state in spectrometer["mixture_axes"]]
+        vertices = []
+        for ray in audit["component_rays"]:
+            weights = list(map(int,ray))
+            total = sum(weights)
+            vertices.append(tuple(Fraction(v,total) for v in weights))
+    else:
+        states = list(enumerate(spectrometer["basis_stokes"]))
+        vertices = model.vertices
     # Prepare fitted mask constraints once on the original design.
     feasible = []
     for readings in prepared["reading_family"]:
@@ -43,13 +53,13 @@ def solve(*, design, assessment, spectrometer, observation, alpha, common_geomet
     if not feasible:
         return dict(report,status="incompatible",reason="pilot")
     components = []
-    for i,(q,u,_) in enumerate(states):
+    for i,(q,u,_) in states:
         selected = {key:(side[0][i],side[1][i]) for key,side in table.items()}
         optics = monitor._with_transfer(subtiles,cells,angles,selected,{})
         components.append(optics._responses((q,u)))
 
     rows = []
-    for vertex in model.vertices:
+    for vertex in vertices:
         # Every fixed mask gives a linear functional on the same mass
         # polytope. Sum colors before optimizing the stop.
         envelopes = [[sum(w*t for w,t in zip(vertex,values))

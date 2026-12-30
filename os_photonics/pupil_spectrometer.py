@@ -27,6 +27,8 @@ def _coefficients(offsets, response):
 
 
 def _plane(values, upper):
+    if len(values)>4:
+        return tuple(x-upper for x in values)
     # Eliminate the final normalized basis weight. Fix unused coordinates
     # to zero so the same 3D rational vertex enumeration covers 2–4 knots.
     axis = [x-values[-1] for x in values[:-1]]
@@ -34,6 +36,8 @@ def _plane(values, upper):
 
 
 def _domain(n):
+    if n>4:
+        return []
     cuts = []
     for i in range(3):
         axis = tuple(F(i==j) for j in range(3))
@@ -44,7 +48,37 @@ def _domain(n):
     return cuts
 
 
+def _clip_simplex(cuts, n):
+    # A vertex stores every tight inequality, including coordinate
+    # faces. Clip edges only. Two vertices span an edge iff their
+    # smallest common face contains no other vertex.
+    vertices = {tuple(F(i==j) for j in range(n)): ((1<<n)-1)^(1<<i) for i in range(n)}
+    for k,plane in enumerate(cuts,n):
+        distances = {p:sum(a*b for a,b in zip(p,plane)) for p in vertices}
+        inside = [p for p,d in distances.items() if d<0]
+        outside = [p for p,d in distances.items() if d>0]
+        keep = {p:active | (1<<k if distances[p]==0 else 0)
+                for p,active in vertices.items() if distances[p]<=0}
+        if not keep:
+            return []
+        for a in inside:
+            for b in outside:
+                common = vertices[a]&vertices[b]
+                if bin(common).count("1") < n-2:
+                    continue
+                if any(v is not a and v is not b and mask&common==common
+                       for v,mask in vertices.items()):
+                    continue
+                left,right = distances[a],distances[b]
+                p = tuple((right*x-left*y)/(right-left) for x,y in zip(a,b))
+                keep[p] = common | (1<<k)
+        vertices = keep
+    return sorted(vertices)
+
+
 def _masses(cuts, n):
+    if n>4:
+        return _clip_simplex(cuts,n)
     return [(*v[:n-1],1-sum(v)) for v in _vertices(cuts)]
 
 
@@ -67,7 +101,7 @@ def _photons(offsets, efficiency, anchor):
     return values
 
 
-def _bounds(row, offsets, threshold, anchor, states):
+def _bounds(row, offsets, threshold, anchor, states, indices):
     fields = {"id","T","C","split","gain_ratio"}
     analyzer = None
     if "analyzer_quv" in row:
@@ -108,6 +142,7 @@ def _bounds(row, offsets, threshold, anchor, states):
             # Ratio extrema choose the lowest complementary endpoint.
             curves.append((l,min(r,1-s),s,min(t,1-l)))
         t0,t1,c0,c1 = (_photons(offsets,side,anchor) for side in zip(*curves))
+        t0,t1,c0,c1 = ([v[i] for i in indices] for v in (t0,t1,c0,c1))
         if analyzer is not None:
             shares = [(1+sum(x*y for x,y in zip(analyzer,state)))/2 for state in states]
             t0,t1 = ([x*f for x,f in zip(side,shares)] for side in (t0,t1))
@@ -124,7 +159,7 @@ def _share(curves, point):
 
 def compare(*, source, kind, offsets_nm, frames, alpha, simultaneous, independent_dark_free,
             unsaturated, fixed_shape, complete_support, photon_anchor_nm=None,
-            basis_stokes=None):
+            basis_stokes=None, mixture_axes=None):
     """Fit normalized source masses and predict held shares from raw pairs."""
     if (not isinstance(source,str) or not source.strip() or kind not in ("synthetic","measured")
             or not 1e-12 <= _number(alpha)<1):
@@ -146,40 +181,52 @@ def compare(*, source, kind, offsets_nm, frames, alpha, simultaneous, independen
     if (not isinstance(frames,list) or not 2<=len(frames)<=32 or
             {r["split"] for r in frames}!={"fit","holdout"}):
         raise ValueError("require 2–32 fixed fit and held pairs")
+    indices = list(range(n))
     states = None
+    if mixture_axes is not None:
+        if basis_stokes is not None or anchor is None or len(mixture_axes)!=2:
+            raise ValueError("use two candidate Stokes states with a photon anchor")
+        indices = [i for i in range(n) for _ in range(2)]
+        states = [_axis(row) for _ in range(n) for row in mixture_axes]
+        report["mixture_axes"] = mixture_axes
     if basis_stokes is not None:
         states = [_axis(row) for row in basis_stokes]
         if len(states)!=n:
             raise ValueError("one normalized Q,U,V per spectral knot")
         report["basis_stokes"] = basis_stokes
     threshold = math.log(2*len(frames)/alpha)
-    fit,held = _domain(n),[]
+    size = len(indices)
+    fit,held = _domain(size),[]
     observed = {}
     for row in frames:
         key = row["id"]
         if not isinstance(key,str) or not key.strip() or key in observed:
             raise ValueError("require unique IDs")
-        lo,hi,planes,observed[key] = _bounds(row,offsets,threshold,anchor,states)
+        lo,hi,planes,observed[key] = _bounds(row,offsets,threshold,anchor,states,indices)
         if row["split"] == "fit":
             fit.extend(planes)
         else:
             held.append((key,lo,hi,planes))
     report["observed"] = observed
-    vertices = _masses(fit,n)
+    vertices = _masses(fit,size)
     if not vertices:
         return dict(report,status="fit_mismatch")
     joint = fit.copy()
     predictions = []
     for key,lo,hi,planes in held:
         span = _span([_share(side,v) for v in vertices for side in (lo,hi)])
-        predictions.append(dict(id=key,share=span,not_excluded=bool(_masses(fit+planes,n))))
+        predictions.append(dict(id=key,share=span,not_excluded=bool(_masses(fit+planes,size))))
         joint.extend(planes)
-    accepted = _masses(joint,n)
+    accepted = _masses(joint,size)
     # Homogeneous integer weights survive JSON exactly as decimal strings.
-    rays = []
+    rays,components = [],[]
     for point in vertices:
         common = math.lcm(*(x.denominator for x in point))
-        rays.append([str(int(x*common)) for x in point])
+        weights = [int(x*common) for x in point]
+        components.append([str(x) for x in weights])
+        rays.append([str(sum(w for j,w in zip(indices,weights) if j==i)) for i in range(n)])
+    if mixture_axes is not None:
+        report["component_rays"] = components
     profile = dict(source=source,kind=kind,knots=[[x,0,1] for x in offsets_nm],
                    missing_fraction=0,mass_rays=rays)
     return dict(report,status="not_excluded" if accepted else "holdout_mismatch",
