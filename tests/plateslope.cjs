@@ -32,3 +32,22 @@ const input={source:'synthetic',stack,quantum_nm:.25,max_evaluations:25,
 const run=refine(input)
 check(run.quantized.ticks.length===4 && run.quantized.stack.back_layers.length===2)
 check(run.quantized.training.binding.score>run.initial.binding.score)
+
+
+// Check coupling through the rear reflection and variance separately
+// from direct film loss. Include a matched attenuator below 1-P resolution.
+for(const polarization of ['s','p']) for(const coherence of [0,.4,1]){
+  const sample={wavelength_nm:532,polarization,angle_deg:49,coherence}
+  for(const [front,rear,alpha] of [[1e-18,0,0],[0,1e-18,0],[0,0,1e-15]]){
+    const weak={...stack,alpha_power_m_inv:alpha,
+      layers:[layer([2,front],0),layer(1.35,1)],
+      back_layers:[layer([1.34,rear],2),layer(1.9,3)]}
+    const {value,gradient}=compile(weak,sample,'A')(d)
+    const at=(i,h)=>{
+      const layers=weak.layers.concat(weak.back_layers).map((l,j)=>({...l,thickness_nm:d[j]+(i===j?h:0)}))
+      return backside({...weak,...sample,layers:layers.slice(0,2),back_layers:layers.slice(2)}).A
+    }
+    check(value>0&&Math.abs(value/at(0,0)-1)<1e-11)
+    gradient.forEach((v,i)=>check(Math.abs(v-(at(i,.001)-at(i,-.001))/.002)<1e-9*value))
+  }
+}
