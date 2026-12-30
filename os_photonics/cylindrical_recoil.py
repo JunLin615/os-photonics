@@ -148,3 +148,32 @@ def jones_flux(*, moments, wavelength_nm, direction, transverse, forward, revers
         raise ArithmeticError("nonfinite Jones flux")
     return dict(zip(("axial_N", "torque_Nm", "net_W", "other_W"), map(float, values)),
                 m=m.tolist(), power_W=power.tolist())
+
+
+def winding_increment(*, difference_moments, wavelength_nm, direction, irradiance_W_m2,
+                      nodes, cutoff, winding, first_only=False):
+    """Conditional axial transfer increment for one signed angular harmonic.
+
+    Use a uniform sphere plus a perturbation with index proportional to
+    exp(i*winding*phi) and convergent outgoing contrast series. Supply
+    complex perturbed-minus-uniform dipoles on identical sites. Both
+    incident plane waves must be axial. Does not infer the background.
+    """
+    if (type(winding) is not int or abs(winding) < 3 or type(first_only) is not bool
+            or type(cutoff) is not int or cutoff <= abs(winding)
+            or not 0 < irradiance_W_m2 < np.inf):
+        raise ValueError("expected resolved |winding| >= 3 and positive irradiance")
+    m, mu, w, field = amplitudes(moments=difference_moments, wavelength_nm=wavelength_nm,
+                                 direction=direction, nodes=nodes, cutoff=cutoff)
+    order = np.arange(1, 2 if first_only else 1+(cutoff+1)//abs(winding))
+    keep = np.isin(m, (order[:, None]*winding+np.array([-1, 1])).ravel())
+    density = irradiance_W_m2*1e-18*np.sum(abs(field)**2, axis=2)
+    raw = w@density
+    power = np.where(keep, raw, 0)
+    first = (w*mu)@density[:, keep].sum(axis=1)
+    omega = 2*pi*1e9*299792458/wavelength_nm
+    values = [-first/299792458, -(m@power)/omega, -power.sum(), power.sum()]
+    if not np.isfinite(values).all() or not np.isfinite(raw).all():
+        raise ArithmeticError("nonfinite winding transfer")
+    return dict(zip(("axial_N", "torque_Nm", "net_W", "other_W"), map(float, values)),
+                m=m.tolist(), power_W=power.tolist(), omitted_W=float(raw[~keep].sum()))
