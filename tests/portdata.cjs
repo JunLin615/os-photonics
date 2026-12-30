@@ -115,3 +115,64 @@ for (const patch of [{absolute_error:-1},{beta_rad_m:[1]},{fixtures:[]},
   try {portdata({...probe,...patch});} catch {failed=true;}
   check(failed);
 }
+
+// Reciprocal orthogonal rotation U with D=diag(.2,.8) gives the
+// independent analytic measurement U^T D U.
+const o=[0,0],a=[.8,0],b=[.6,0],c=[-.6,0];
+const joint={source:'synthetic rotation',wavelength_nm:1000,absolute_error:0,
+  channels:['p','q','L','R'],reference_planes_nm:[-10,40,0,30],
+  S:[[o,o,a,b],[o,o,c,a],[a,c,o,o],[b,a,o,o]]};
+const q={source:'synthetic return',propagation_source:'joint probe calibration',
+  wavelength_nm:1000,channels:['p','q'],outward_sign:[-1,1],
+  reference_planes_nm:[-10,40],target_planes_nm:[0,30],
+  S:[[[.416,0],[.288,0]],[[.288,0],[.584,0]]],absolute_error:.001,
+  coupled_fixture:joint};
+const result=portdata(q);
+check(result.status==='solved'&&result.channels.join(',')==='L,R'&&result.fixture_diagnostics.unitary);
+result.S.flat(2).forEach((x,i)=>near(x,[.2,0,0,0,0,0,.8,0][i]));
+near(result.S_error_frobenius_bound,.002);
+const {coupled_fixture,...simple}=q;
+const uncoupled=portdata({...simple,fixtures:q.channels.map((channel,i)=>({
+  source:'ignoring mixing',channel,wavelength_nm:1000,absolute_error:0,
+  reference_planes_nm:[q.reference_planes_nm[i],q.target_planes_nm[i]],S:[[o,a],[a,o]]}))});
+near(uncoupled.S[0][1][0],.45);
+
+// Use independent circuit elimination for general nonsymmetric complex
+// mixing, fixture reflection and repeated device returns.
+const circuit=require('../os_photonics/circuit.cjs');
+const fixture={...joint,absolute_error:.0001,S:[
+  [[.04,.03],o,[.42,.11],[.12,-.08]],
+  [[.05,-.01],[.09,0],[-.15,.06],[.55,-.1]],
+  [[.6,.1],[.03,.08],[.13,.05],[-.05,.09]],
+  [[.15,.2],[.48,-.1],[.03,-.04],[.16,.05]]]};
+function wire(fixture,S) {
+  return circuit({wavelength_nm:1000,components:[fixture,
+    {source:'synthetic device',channels:['x','y'],reference_planes_nm:[0,30],S}],
+    links:[{source:'ideal',channels:['L','x'],through:one},
+           {source:'ideal',channels:['R','y'],through:one}]}).S;
+}
+const observed=wire(fixture,device);
+const solved=portdata({...q,coupled_fixture:fixture,S:observed});
+solved.S.flat(2).forEach((x,i)=>near(x,device.flat(2)[i]));
+const perturbed=portdata({...q,S:perturb(observed),coupled_fixture:{...fixture,
+  S:fixture.S.map(row=>row.map(([x,y])=>[x+.00006,y-.00008]))}});
+const drift=Math.hypot(...perturbed.S.flat(2).map((x,i)=>x-device.flat(2)[i]));
+check(drift>.0001&&drift<perturbed.S_error_frobenius_bound);
+
+// Every individual probe transmits, but only the in-phase mode passes.
+// An antisymmetric return is invisible regardless of measurement precision.
+const h=[.5,0],minus=[-.5,0];
+const blind={...joint,S:[[o,o,h,h],[o,o,h,h],[h,h,o,o],[h,h,o,o]]};
+const dark=wire(blind,[[h,minus],[minus,h]]);
+const noReturn=wire(blind,[[o,o],[o,o]]);
+dark.flat(2).forEach((x,i)=>near(x,noReturn.flat(2)[i]));
+const missing=portdata({...q,coupled_fixture:blind,S:dark,absolute_error:0});
+check(missing.status==='unresolved'&&missing.S===null);
+near(missing.reverse_singular_values.min,0);
+check(portdata({...q,coupled_fixture:{...joint,absolute_error:.51}}).status==='unresolved');
+for (const patch of [{channels:['q','p','L','R']},{reference_planes_nm:[-10,40,30,0]},
+    {absolute_error:-1},{wavelength_nm:1500},{S:joint.S.slice(1)}]) {
+  let failed=false;
+  try {portdata({...q,coupled_fixture:{...joint,...patch}});} catch {failed=true;}
+  check(failed);
+}
