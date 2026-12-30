@@ -78,7 +78,27 @@ def paths(line, depth, v, panels, first_only=False, demodulate=False):
     return coeff
 
 
-def angular_returns(line, depth, waist, panels=16, refinement=1):
+def transport_mix(angle,v):
+    """Power in the other local polarization after shortest rotation."""
+    h,u = cos(radians(angle)),sin(radians(angle))
+    w = sqrt(h*h-v*v)
+    r = sqrt(u*u+v*v)
+    old,new = (u,0.,h),(u,v,w)
+    local_p,local_s = (u*w/r,v*w/r,-r),(-v/r,u/r,0.)
+    def dot(x,y):
+        return sum(a*b for a,b in zip(x,y))
+    def rotate(e):
+        factor = dot(e,new)/(1+dot(old,new))
+        return tuple(a-factor*(b+c) for a,b,c in zip(e,old,new))
+    p,s = rotate((h,0.,-u)),rotate((0.,1.,0.))
+    assert max(abs(dot(p,s)),abs(dot(p,new)),abs(dot(s,new)))<1e-12
+    cross = dot(p,local_s)**2
+    assert abs(cross+dot(p,local_p)**2-1)<1e-12
+    assert abs(cross-dot(s,local_p)**2)<1e-12
+    return cross
+
+
+def angular_returns(line, depth, waist, panels=16, refinement=1, rotate=False):
     """Integrate all path lags over the propagating angular spectrum."""
     wavelength, angle, *_ = line
     limit = cos(radians(angle))
@@ -97,6 +117,11 @@ def angular_returns(line, depth, waist, panels=16, refinement=1):
         for x in nodes:
             v = limit*sin(width*(j+x))
             row = paths(line,depth,v,3*refinement,demodulate=True)
+            if rotate:
+                opposite = (*line[:2],"s" if line[2]=="p" else "p",*line[3:])
+                other = paths(opposite,depth,v,3*refinement,demodulate=True)
+                mix = transport_mix(angle,v)
+                row = [p+mix*(q-p) for p,q in zip(row,other)]
             rows.append(row+[0j]*(n-len(row)))
         # Bound phase advance of the highest lag across each subpanel.
         cap = limit*sin(width*(j+1))
@@ -202,6 +227,19 @@ if __name__ == "__main__":
                 if panels==16:
                     assert max(abs(t-u) for (t,_),(u,_) in zip(all_paths,coarse))<1e-3
                 coarse = all_paths
+            assert transport_mix(45,0.)==0.
+            assert abs(transport_mix(45,.25)-.053747029827811)<1e-13
+            assert abs(transport_mix(45,.25)-transport_mix(45,-.25))<1e-14
+            for panels in (8,16):
+                rotated = [angular_returns(line,depth,waist,panels,rotate=True)[0]
+                           for line in LINES]
+                rates = [line[0]*line[-1]*t for line,t in zip(LINES,rotated)]
+                fraction = rates[0]/sum(rates)
+                print("Transported pupil",depth,panels,rotated,fraction)
+                if panels==16:
+                    assert abs(fraction-prev)<1e-3
+                    assert abs(fraction-ratio)>1e-6
+                prev = fraction
             if args.refine:
                 resolved = [angular_returns(line,depth,waist,32,2) for line in LINES]
                 print("Angle refinement",depth,resolved)
