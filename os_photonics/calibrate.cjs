@@ -52,22 +52,37 @@ function scoring(rows,spec,withInverse=false) {
 
 // Minimize zᵀC(t)⁻¹z along a positive definite segment. Its derivative
 // is -yᵀ(B-A)y with y=C(t)⁻¹z. A tangent bounds the minimum from below.
-function segmentScore(rows,A,B,residuals) {
+function segmentScore(rows,A,B,residuals,bias) {
   const order=rows.map(p=>p.id)
-  let lo=0, hi=1, lower=0, upper=Infinity, mixture=null
+  let lo=0, hi=1, lower=0, upper=Infinity, mixture=null, difference=null
   for (let i=0;i<55;i++) {
     const t=i===0 ? 0 : i===1 ? 1 : (lo+hi)/2
     const matrix=A.map((r,j)=>r.map((a,k)=>(1-t)*a+t*B[j][k]))
-    const {squared,inverse:y}=scoring(rows,{order,matrix},true)(residuals)
+    const solve=scoring(rows,{order,matrix},true)
+    // For each t, project the pair difference onto the shared offset
+    // segment in the whitened metric. The partial derivative in t is
+    // still the envelope derivative, including at clipping transitions.
+    let d=0, adjusted=residuals
+    if (bias) {
+      const r=solve(rows.map((p,j)=>({id:p.id,z:bias[j]})))
+      const dot=residuals.reduce((v,a,j)=>v+a.z*r.inverse[j],0)
+      if (bias.some(x=>x!==0)) {
+        check(Number.isFinite(r.squared) && r.squared>0 && Number.isFinite(dot),
+          "unresolved systematic direction")
+        d=Math.max(-2,Math.min(2,-dot/r.squared))
+        adjusted=residuals.map((a,j)=>({id:a.id,z:a.z+d*bias[j]}))
+      }
+    }
+    const {squared,inverse:y}=solve(adjusted)
     const slope=A.reduce((v,r,j)=>v+r.reduce((w,a,k)=>w+y[j]*(a-B[j][k])*y[k],0),0)
     check(Number.isFinite(squared) && Number.isFinite(slope),"unresolved probe segment")
-    if (squared<upper) { upper=squared; mixture=t }
+    if (squared<upper) { upper=squared; mixture=t; difference=d }
     lower=Math.max(lower,squared+Math.min((lo-t)*slope,(hi-t)*slope))
     if (slope>=0) hi=t
     else lo=t
     if (Math.sqrt(upper)-Math.sqrt(lower)<=1e-11) break
   }
-  return {lower:Math.sqrt(Math.min(lower,upper)),upper:Math.sqrt(upper),mixture}
+  return {lower:Math.sqrt(Math.min(lower,upper)),upper:Math.sqrt(upper),mixture,...(bias ? {difference} : {})}
 }
 
 // Choose a finite set of follow-up observations by their
@@ -78,9 +93,20 @@ function planProbes(plan,retained,probes,predicted) {
     Number.isSafeInteger(max_sets) && max_sets>0, "specify probe count and positive set budget")
   check(probes.every(p=>Number.isFinite(p.sigma) && p.sigma>0),
     "every probe requires a positive standard uncertainty")
-  const spec=plan.correlation
-  const other=plan.correlation_end
+  let spec=plan.correlation
+  let other=plan.correlation_end
   if (other!=null) check(spec!=null,"correlation_end requires a starting correlation")
+  let biases
+  if (plan.shared_bias!=null) {
+    const {order,coefficients}=plan.shared_bias
+    check(Array.isArray(order) && order.length===probes.length && new Set(order).size===order.length &&
+      probes.every(p=>order.includes(p.id)) && Array.isArray(coefficients) &&
+      coefficients.length===order.length && coefficients.every(Number.isFinite),
+      "shared bias requires one finite coefficient per probe id")
+    biases=probes.map(p=>coefficients[order.indexOf(p.id)]/p.sigma)
+    if (spec==null) spec={order,matrix:order.map((_,i)=>order.map((_,j)=>Number(i===j)))}
+    if (other==null) other=spec
+  }
   let second
   let positions
   if (spec!=null) {
@@ -116,7 +142,8 @@ function planProbes(plan,retained,probes,predicted) {
       const matrix=indices.map(i=>indices.map(j=>spec.matrix[positions[i]][positions[j]]))
       if (second) {
         const end=indices.map(i=>indices.map(j=>other.matrix[second[i]][second[j]]))
-        segment=residuals=>segmentScore(rows,matrix,end,residuals)
+        const bias=biases && indices.map(k=>biases[k])
+        segment=residuals=>segmentScore(rows,matrix,end,residuals,bias)
       } else score=scoring(rows,{order:rows.map(p=>p.id),matrix})
     }
     for (let i=0;i<retained.length;i++) for (let j=0;j<i;j++) {
@@ -130,6 +157,7 @@ function planProbes(plan,retained,probes,predicted) {
           if (range.upper<pairUpper) {
             pairUpper=range.upper
             limiting={pair:[retained[j],retained[i]],mixture:range.mixture,upper:pairUpper}
+            if (biases) limiting.bias_difference=range.difference
           }
         } else distance=Math.sqrt(score(residuals))
       } else for (const k of indices) distance=Math.hypot(distance,

@@ -125,3 +125,16 @@ for (const bad of [{...segmentPlan,correlation:null},
   try { solve({...segmentCase,probe_plan:bad}) } catch (e) { rejected=e instanceof RangeError }
   if (!rejected) throw Error("invalid segment accepted")
 }
+
+const bias={order:["p2","p0","p1"],coefficients:[0,0,0]}
+const biased=(shared_bias)=>solve({...segmentCase,probe_plan:{...segmentPlan,shared_bias}}).probe_plan
+near(biased(bias).min_separation,robust.min_separation)
+const single=solve({...threeFilms,candidates:threeFilms.candidates.slice(0,2),probes:[tagged[1]],
+  probe_plan:{count:1,max_sets:1,shared_bias:{order:["p1"],coefficients:[.2]}}}).probe_plan
+near(single.min_separation,0)
+near(Math.abs(single.limiting.bias_difference),1.8)
+for (const bad of [{...bias,order:["p1","p2","x"]},{...bias,coefficients:[0,0]}]) {
+  let rejected=false
+  try { biased(bad) } catch(e) { rejected=e instanceof RangeError }
+  if (!rejected) throw Error("invalid shared bias accepted")
+}

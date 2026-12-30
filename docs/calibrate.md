@@ -254,3 +254,42 @@ alone selects 400, 460 and 510 nm, losing 9.3074.
 固定各通道标准差。按编号对齐后只取实际测量子矩阵。检查所选
 下界与最优上界的间距，未包含浮点舍入。合成对照 12 种条件中，
 只查端点有 4 种改变选组。没有估计协方差或实际误分类概率。
+
+## Shared additive bias / 共用仪器偏差
+
+Optionally include in probe_plan
+
+```json
+{"shared_bias":{"order":["p600","p400","p900"],"coefficients":[0,-0.08,0.12]}}
+```
+
+List every probe once. Add u times its coefficient in reading units
+to each proposed instrument output. The same unknown u in [−1,1]
+applies to all probes in a candidate explanation. Two explanations
+may use different values. The physical powers in predictions remain
+unchanged. This is a proposed acquisition model only. It does not
+modify the training or holdout data. With no correlation input the
+random errors are independent.
+
+For a pair let b be the coefficients divided by sigma. For each
+correlation mixture minimize the squared distance of z+d b using
+d=−(bᵀC⁻¹z)/(bᵀC⁻¹b) clipped to [−2,2]. Use zero for a zero vector.
+limiting.bias_difference is the fitted d for the second candidate
+minus the first. The squared distance is jointly convex by the
+matrix fractional form. Minimizing over d preserves convexity in
+the mixture. At the minimizing d the partial derivative in the
+mixture gives the envelope slope, also when d meets a clip limit.
+
+Run `python examples/probe_systematic.py` with the same dependencies.
+[Independent comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233275802)
+uses whitened bounded least squares. All 448 subset scores agree within
+9.12e−12. Sixteen are within 1e−7 of zero. Ignoring the bias costs
+more than 1e−7 in 12 of 16 selections. For four films with endpoints
+−.6 and .8 and linear coefficient .12(λ−600)/300 for λ in nm, choose
+400 and 565 nm. The weakest distance is 11.9195. Choosing 510 and
+810 nm under a zero-bias assumption gives about 2.0251 after bias.
+
+各探针给定一个带符号读数系数，同一候选解释共享一个 [−1,1] 内的
+未知因子。不同解释可用不同值。按合成仪器读数规划，不裁剪偏移后
+读数，也不修改物理反射率。独立最小二乘复算发现忽略偏差有 12/16
+组损失。零距离附近须考虑数值误差，不据此推断真实仪器精度。
