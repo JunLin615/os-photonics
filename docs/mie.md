@@ -281,3 +281,53 @@ sectors that rotation equals −i times the dimensionless axial generator.
 正反两束在同一实验室坐标系指定复偏振。圆偏振反号保持发热分布，
 轴向力矩反号。公式仅适用于球心在轴上、球体各向同性且环境均匀的
 模型，不能将其直接用作任意物体的局部分布力矩。
+
+
+### Omitted multipoles in the force / 合力级数截断
+
+With vacuum irradiance, set force_tail=true. Read momentum.truncation
+for the forward wave and standing.truncation for the pair. A bounded
+result gives absolute errors for the signed extinction difference,
+scattered power area, scattered axial first moment and longitudinal
+force. sign is unresolved when the force may include zero. A failed
+series estimate gives status unresolved. This is a real-arithmetic
+tail calculation **conditional on exact retained terms**. Floating-point
+error, input tolerances, shape and other modeling errors are excluded.
+
+Let l=L+1 be the first omitted order, x=kR, m the relative index,
+s=x²/2, h=s/l, b=1+1/l, t=s/(2l+3), z=t|m|². Use the normalized
+Riccati functions of [miefocus](miefocus.md). For any j≥l and p≥1,
+p|2j−2p+1|≥j. Thus successive irregular-series terms have absolute
+ratio at most h. Require h<1. With D=1/(1−h), the normalized irregular
+function is bounded by D and the derivative by D+2hD²/l.
+Normalized regular functions at mx have bounds exp(z) and
+exp(z)(1+2z/(l+1)). Subtract one from these positive majorants to
+bound the remainders from the leading constant. Put w=m² for electric
+and 1 for magnetic. Lower-bound the irregular denominator part by
+
+    B = Re(w)+1 − |w|[exp(z)(D+2hD²/l)−1] − b[exp(z)(1+2z/(l+1))D−1].
+
+Upper-bound the regular numerator by
+
+    A = x^(2l+1) b exp(t+z) [|w|(1+2t/(l+1))+1+2z/(l+1)]
+        / ((2l+1)!! (2l−1)!!).
+
+Require B>A>0. Take C as the larger A/(B−A) of the two channels.
+At order j both coefficient magnitudes are at most C g^(j−l) with
+g=x²/((2l+1)(2l+3)), from the ratio of leading factors.
+After weighting by 2j+1 the series ratio is bounded by r=x²/(2l+1)².
+For complex counter amplitude q (zero if absent), let
+F=4π(1+|q|)²(2l+1)/k². The two forward/backward extinction terms
+together have error at most F C/(1−r) by triangle inequality.
+The omitted scattered area is at most H=F C²/(1−r g) by orthogonality.
+Since |cosθ|≤1, the axial moment error is at most
+2√(H × retained scattering area)+H by Cauchy–Schwarz.
+
+At the [142 nm sign discrepancy](voxeliter.md), L=4 is unresolved.
+L=6 gives +8.03769×10⁻²² N with omitted-force bound 8.70×10⁻²⁵ N.
+Order 15 lies inside. This addresses truncation at that one specified
+radius. It cannot bound errors from changing the radius or from
+replacing the sphere by dipoles.
+
+截断界只针对指定球体和保留项精确的假设。对消光与散射动量分别
+估计遗漏项，不能把该结果当作离散几何、浮点计算或材料误差的保证。

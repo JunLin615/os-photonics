@@ -168,3 +168,26 @@ for (const bad of [{radius_nm:0},{n:[1,-0.1]},{max_order:0},{angles_deg:[181]},
     if(sign*r.standing.axial_torque_N_m<=0)throw Error('torque sign')
   }
 }
+
+{
+  const q={radius_nm:142,n:[1.5,.01],counter:{amplitude:[0,1]},
+    force_irradiance_W_m2:1000,force_tail:true}
+  const ref=run({...q,max_order:15})
+  const coarse=run({...q,max_order:4})
+  if(coarse.standing.truncation.status!=='unresolved')throw Error('weak denominator')
+  for(const L of [5,6,7]){
+    const r=run({...q,max_order:L})
+    for(const key of ['standing','momentum']){
+      const t=r[key].truncation
+      if(t.status!=='bounded'||t.sign!=='positive')throw Error('missing tail')
+      near(r[key].longitudinal_N,ref[key].longitudinal_N,t.force_N)
+      near(r[key].scattered_first_nm2,ref[key].scattered_first_nm2,t.recoil_nm2)
+      for(const term of ref.terms.slice(L)){
+        const limit=t.coefficient*t.decay**(term.l-L-1)
+        for(const v of [term.a,term.b])if(Math.hypot(...v)>limit)throw Error('omitted coefficient')
+      }
+    }
+  }
+  const symmetric=run({...q,counter:{amplitude:[1,0]},max_order:6})
+  if(symmetric.standing.truncation.sign!=='unresolved')throw Error('zero pressure')
+}
