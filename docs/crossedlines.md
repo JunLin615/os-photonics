@@ -39,14 +39,14 @@ into the axis. For analyzer e, axis a and ray k, project its Jones rows
 onto e − (e·k)(a+k)/(1+a·k). detected_W is the transmitted portion and
 blocked_W the remainder. Powers add across lines and distinct directions.
 There is no field recombination, beam divergence or
-detector calibration.
+detector calibration in this optical sum. The optional discrete QE stage below converts detected_W to an electron-rate interval.
 
 实验室单位接收轴 z 分量符号决定透射或反射侧。接收半角为
 asin(na / 出射介质折射率)。missed_W 只计该侧锥外功率，collected_W
 为检偏前的锥内功率。可选 analyzer 为垂直接收轴的单位向量。假设各
 光线按最小旋转无损转到接收轴后理想线检偏，等价于将分析轴按上式
 反向转至各光线后作投影。detected_W 和 blocked_W 分别为通过及被挡
-功率。不同级与谱线按功率求和，未模拟相干合束、发散或探测器标定。
+功率。不同级与谱线按功率求和，未模拟相干合束、发散或探测器标定。下文可选的离散量子效率步骤将 detected_W 换算为电子率区间。
 
 ## Geometric thresholds / 几何阈值
 
@@ -159,3 +159,103 @@ panels of four Gauss nodes agree within 0.5 pW using the same field solver.
 降至 0.143 nW，但漏收功率差仍为 4.26 µW。独立角积分令 λ = λcut cos t，
 在 0 至 8.5° 积分，计入雅可比 λcut sin t。四面板四点高斯对照偏差
 小于 0.5 pW，两种方法共用同一电磁求解器。
+
+## Joint directional lines and detector coverage / 联合方向谱线与探测器覆盖
+
+Save as `rays.json` and use the installed Python interface. 将下面的输入
+保存为 `rays.json`，用已安装的 Python 包复算。
+
+Optional installed replay / 安装回放：
+`node tests/crossedlines.cjs --installed-rays`
+
+<!-- installed-rays -->
+```json
+{
+  "task":"crossedlines", "source":"synthetic",
+  "device":{"period_nm":720,"period_y_nm":420,"thickness_nm":70,"indices":[[2,1],[1,1]]},
+  "receiver":{
+    "axis":[-0.7651012059048665,0.014503186401625725,0.6437466911038213],
+    "na":0.005, "analyzer":[-0.018952501058806963,-0.9998203852210735,0]
+  },
+  "rays":[
+    {"wavelength_nm":590,"angle_deg":5,"azimuth_deg":12,"incident_W":1e-6,"stokes":[1,-1,0,0]},
+    {"wavelength_nm":600,"angle_deg":4,"azimuth_deg":12,"incident_W":1e-6,"stokes":[1,-1,0,0]},
+    {"wavelength_nm":600,"angle_deg":4,"azimuth_deg":12,"incident_W":1e-6,"stokes":[1,1,0,0]},
+    {"wavelength_nm":595,"angle_deg":3.6,"azimuth_deg":12,"incident_W":1e-6,"stokes":[1,-1,0,0]},
+    {"wavelength_nm":605,"angle_deg":4.4,"azimuth_deg":12,"incident_W":1e-6,"stokes":[1,-1,0,0]}
+  ],
+  "detector":{"source":"synthetic","qe_bands":[
+    [[590,0.75,0.85],[600,0.25,0.35]],
+    [[610,0.05,0.12],[620,0.02,0.05]]
+  ]}
+}
+```
+
+```python
+import json
+from os_photonics import solve
+with open("rays.json") as f:
+    request = json.load(f)
+for H in (1, 2):
+    request["device"]["harmonics"] = H
+    r = solve(request)["result"]
+    print(H, [v["detected_W"] for v in r["by_ray"]])
+    print(r["detector"])
+```
+
+Supply rays instead of lines or spectrum_W_nm for 1–32 statistically
+independent samples. Weights are incident W on the common illuminated
+area, including any angular or spectral quadrature weights. Each ray
+can override device angle_deg, azimuth_deg and the request's normalized
+Stokes vector. Repeated wavelengths are allowed. Every Stokes vector
+uses that ray's local p,s axes. by_ray follows input order and records
+the incident frame, per-order pupil test and geometric events for that
+direction. The calculation does not fill unsampled directions or model
+interference between rays. Compare [crossedgap](crossedgap.md) for a
+continuous geometry check or coherent order reception.
+
+用 rays 代替 lines 或 spectrum_W_nm，提供 1 至 32 个统计独立的样本。
+incident_W 是共同照明区域上的入射功率，包含所需的角度或光谱求积权重。
+每行可覆盖器件的入射角和方位角，以及请求的归一化斯托克斯向量。
+允许重复波长。偏振使用该光线自身的 p、s 基。by_ray 按输入顺序保留
+入射基、逐级孔径判断及该方向的几何阈值。未采样方向不会自动补齐，
+不同光线之间不相干。连续几何覆盖或相干接收可参考 crossedgap。
+
+The optional detector accepts discrete lines or rays. Provide a source
+and sorted, strictly separated calibrated wavelength intervals. Each
+interval contains increasing [vacuum nm, lower QE, upper QE] knots.
+Use equal endpoints for exact values. The two curves are piecewise
+linear within each interval, including its endpoints. For detected
+power P in W the photon rate is P λ/(hc) with λ in m. Multiply by
+external quantum efficiency to bound primary electrons per second.
+Sum bounds without renormalization. band_index is zero-based. Outside
+calibration, including between intervals, band_index is null and QE
+remains in [0,1]. uncovered_W counts post-analyzer power affected.
+status is incomplete when that power is positive. Optical rejection
+and missing detector calibration are recorded separately.
+
+离散 lines 和 rays 可附加 detector。提供来源和按波长升序、严格分离的
+标定区间，各区间按真空波长递增给出 [nm, 量子效率下界, 上界]。上下界
+相等表示给定值。区间内分别做分段线性插值，含端点。按检偏后功率 P 和
+以米计的 λ 求光子率 P λ/(hc)，乘外量子效率得每秒初级电子数范围，
+直接累加，不重新归一。band_index 从零编号。标定区外及区间空档均
+设为 null，量子效率取 [0,1]。uncovered_W 单列受影响的检偏后功率，
+大于零时 status 为 incomplete。孔径漏收和缺少标定分别记录。
+
+The sensor is linear with at most one primary electron per photon and
+no additional angle or polarization response. The interval covers
+supplied QE limits only. It excludes gain, noise, saturation, calibration
+model errors, source sampling and harmonic truncation. At H=1 the
+590 nm ray misses the aperture. At 600 nm s and p give 14.600 and
+0.850 nW. The 605 nm ray delivers 14.371 nW in the calibration gap.
+The combined interval is 3.389–8.678 × 10¹⁰ electrons/s. At H=2 it
+changes to 3.503–8.971 × 10¹⁰ electrons/s. Independently check the
+matched-medium polarization and photon limits with
+`node tests/crossedlines.cjs`.
+
+假设探测器线性，每光子最多一个初级电子，无额外方向和偏振依赖。
+区间仅反映量子效率界限，不含增益、噪声、饱和、标定模型误差、光源
+采样或谐波截断误差。H=1 时 590 nm 光线漏收，600 nm 的 s 和 p 分别为
+14.600 和 0.850 nW。605 nm 的 14.371 nW 落在标定空档。合计为
+(3.389–8.678) × 10¹⁰ 电子/秒。H=2 后变为 (3.503–8.971) × 10¹⁰
+电子/秒。同名测试用匹配介质独立核对偏振投影及光子数界限。
