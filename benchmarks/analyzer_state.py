@@ -1,10 +1,10 @@
-"""Optional independent seven-variable check of stationary analyzer shares."""
+"""Independent numerical checks of stationary and monitored analyzer shares."""
 from random import Random
 
 import numpy as np
 from scipy.optimize import minimize,LinearConstraint
 
-from os_photonics.analyzer_state import compare
+from os_photonics.analyzer_state import compare, monitored
 
 
 def check(rand):
@@ -47,8 +47,51 @@ def check(rand):
         assert abs(sign*result.fun-out["holdout"][0]["share"][i])<1e-8
 
 
+def monitor_check(rand):
+    state = np.array([rand.uniform(-.4,.4) for _ in range(3)])
+    axes = [[1,0,0],[0,.6,.8],[0,-.8,.6],[.3,-.4,.5],[0,1,0]]
+    rand.shuffle(axes)
+    ratio = 1.25
+    k = .8
+    rows,levels = [],[]
+    for i,axis in enumerate(axes):
+        level = rand.uniform(.6,1.4)
+        levels.append(level)
+        f = (1+np.dot(state,axis))/2
+        def counts(value):
+            return [int(200*value)-3,int(200*value)+4]
+        rows.append(dict(analyzer_quv=axis,synchronous=True,saturated=False,
+                         split="fit" if i<4 else "holdout",monitor=counts(level),
+                         T=counts(level*f/k),C=counts(level*(1-f)/(ratio*k))))
+    out = monitored(source="synthetic monitor",monitor_per_T=[.7,1.1],
+                    gain_ratio=ratio,readings=rows)
+    assert out["status"]=="not_excluded"
+
+    # Keep each true monitor level explicit and predict both observed
+    # counts directly. No elimination of flux, scale, or count intervals.
+    def margins(x):
+        result = [1-np.dot(x[:3],x[:3])]
+        for row,level in zip(rows,x[4:]):
+            f = (1+np.dot(x[:3],row["analyzer_quv"]))/2
+            for channel,value in (("T",level*f/x[3]),("C",level*(1-f)/(ratio*x[3]))):
+                lo,hi = row[channel]
+                result.extend([value-lo/200,hi/200-value])
+        return result
+    bounds = [(-1,1)]*3+[(.7,1.1)]+[tuple(y/200 for y in r["monitor"]) for r in rows[:-1]]
+    for i,sign in enumerate([1,-1]):
+        result = minimize(lambda x:sign*(1+np.dot(x[:3],axes[-1]))/2,
+                          [*state,k,*levels[:-1]],bounds=bounds,
+                          constraints=[dict(type="ineq",fun=margins)],
+                          method="SLSQP",options={"ftol":1e-11,"maxiter":200})
+        assert result.success, result.message
+        assert abs(sign*result.fun-out["holdout"][0]["share"][i])<1e-8
+
+
 if __name__=="__main__":
     rand = Random(903)
     for _ in range(8):
         check(rand)
     print("8 synthetic stationary states, 16 SLSQP endpoints agree within 1e-8")
+    for _ in range(8):
+        monitor_check(rand)
+    print("8 synthetic monitored states, 16 SLSQP endpoints agree within 1e-8")
