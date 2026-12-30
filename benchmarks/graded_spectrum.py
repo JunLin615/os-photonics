@@ -11,6 +11,14 @@ PI = np.pi
 
 
 def flux(points, density, weights, degree, count):
+    def transform(k):
+        return spectrum(points_nm=points, density=density, weights=weights,
+                        radius_nm=R, wavevectors_per_nm=k, degree=degree)
+
+    return radiation(transform, count)
+
+
+def radiation(transform, count, background=None):
     """Beam frame, columns in triples, +i counter and positive lab spin."""
     u, w = np.polynomial.legendre.leggauss(count)
     phi = np.arange(2*count+1)*2*PI/(2*count+1)
@@ -20,11 +28,15 @@ def flux(points, density, weights, degree, count):
     theta = np.stack([mu*np.cos(a), mu*np.sin(a), -r], axis=2)
     tangent = np.stack([theta, np.cross(rays, theta)], axis=2)
     directions = np.vstack([[0, 0, 1], [0, 0, -1], rays.reshape(-1, 3)])
-    p, condition = spectrum(points_nm=points, density=density, weights=weights,
-                            radius_nm=R, wavevectors_per_nm=K*directions, degree=degree)
+    p, condition = transform(K*directions)
     p = p.reshape(len(directions), -1, 3)
     ext = 4*PI*K*1e-15*((p[:2]@np.array([1, -1j, 0])/np.sqrt(2))*np.array([[1], [-1j]])).imag
     f = K**2*np.einsum("ijkd,ijbd->ijbk", tangent, p[2:].reshape(*mu.shape, -1, 3))
+    if background is not None:
+        ext += np.asarray(background["extinction_by_wave_nm2"])[:, None]*1e-15
+        s = np.array([[complex(*v["S2"]), 1j*complex(*v["S1"])]
+                      for v in background["angular"]])
+        f += (1j/K/np.sqrt(2))*np.exp(1j*a[:, :, None, None])*s[:, None, None, :]
     modes = np.fft.fftshift(np.fft.fft(f, axis=1), axes=1)/len(phi)
     m = np.arange(-count, count+1)
     angular = 2*PI*1e-15*np.sum(abs(modes)**2, axis=3)
