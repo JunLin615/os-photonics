@@ -83,3 +83,6 @@ comparison. 事后复核见[透射区间](pupil_matrix.md)。
 
 For raw target and pilot pairs see [Poisson counts](pupil_poisson.md).
 两组原始计数见[泊松模型](pupil_poisson.md)。
+
+Register the instrument with [a separate linear reference](pupil_roll.md).
+仪器方位见[独立参考配准](pupil_roll.md)。
