@@ -48,13 +48,13 @@ def _group(intervals, forms, cuts, drift=None):
             if cut is not None:
                 cuts.append(cut)
 
-        def correlated(state):
+        def correlated(state, record=None):
             while True:
                 left, a, u = max((c+_dot(v, state), c, v) for c, v in lower)
                 right, b, v = min((c+_dot(v, state), c, v) for c, v in upper)
                 if left > right:
                     return _add(u, v, -1), b-a
-                violation = separate((*state, (left+right)/2))
+                violation = separate((*state, (left+right)/2), record)
                 if violation is None:
                     return None
                 cut = constrain(*violation)
@@ -64,18 +64,40 @@ def _group(intervals, forms, cuts, drift=None):
     else:
         cuts.extend(direct)
 
-    def separate(state):
+    def separate(state, record=None):
         lo, a, u = max((c+_dot(v, state), c, v) for c, v in lows)
         hi, b, v = min((c+_dot(v, state), c, v) for c, v in highs)
         if lo > hi:
             return _add(u, v, -1), b-a
+        if record is not None:
+            # Reconstruct one admissible point in the eliminated variables.
+            # With common calibration all rows share t and z. The dark and
+            # unit rows guarantee t>0. Intersect z intervals before choosing
+            # a feasible response error independently for each signal.
+            t = (lo+hi)/2
+            nominal = [c+_dot(v, state) for c, v, _ in forms]
+            left = max(t*l-f-e for (l, _), f, (_, _, e) in zip(intervals, nominal, forms))
+            right = min(t*h-f+e for (_, h), f, (_, _, e) in zip(intervals, nominal, forms))
+            if left > right or t <= 0:
+                raise ArithmeticError("inconsistent calibration witness")
+            z = (left+right)/2
+            means, errors = [], []
+            for (l, h), f, (_, _, e) in zip(intervals, nominal, forms):
+                value = min(h, max(l, (z+f)/t))
+                error = value*t-z-f
+                if abs(error) > e:
+                    raise ArithmeticError("response allowance exceeded")
+                means.append(float(value))
+                errors.append(float(error))
+            record.append(dict(gain=float(1/t), dark=float(z/t), means=means,
+                               errors=errors, xi=None if drift is None else float(state[3])))
         return None
     return separate if drift is None else correlated
 
 
 def infer(*, source, kind, dark, full, signals, objective, alpha, stationary,
           equal_duration, linear_poisson, unsaturated, shared=True, drift=None,
-          observations=()):
+          observations=(), witness=False):
     """All counts in one fixed design with dark and unit-power exposures.
 
     shared=False relaxes the gain and dark separately per signal while
@@ -86,6 +108,8 @@ def infer(*, source, kind, dark, full, signals, objective, alpha, stationary,
     Additional observations use port_state.bounds intervals on that same
     optical state. Their uncertainty must be supplied independently.
     """
+    if type(witness) is not bool:
+        raise ValueError("witness must be boolean")
     flags = (stationary, equal_duration, linear_poisson, unsaturated)
     if (not isinstance(source, str) or not source.strip() or kind not in ("synthetic", "measured")
             or not all(flag is True for flag in flags) or type(shared) is not bool
@@ -124,7 +148,14 @@ def infer(*, source, kind, dark, full, signals, objective, alpha, stationary,
                 return state
             cuts.extend(cut for cut in violations if cut is not None)
 
-    return dict(report, **_optimize(feasible, objective, 48))
+    def calibrations(state):
+        result = []
+        for test in tests:
+            if test(state, result) is not None:
+                raise ArithmeticError("lost feasible endpoint")
+        return result
+
+    return dict(report, **_optimize(feasible, objective, 48, calibrations if witness else None))
 
 
 if __name__ == "__main__":

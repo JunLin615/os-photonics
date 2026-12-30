@@ -67,7 +67,7 @@ def _observation_cuts(observations):
     return cuts
 
 
-def _optimize(feasible, objective, steps):
+def _optimize(feasible, objective, steps, witness=None):
     a, u, e = _form(objective)
     initial = feasible([])
     if initial is None:
@@ -88,8 +88,11 @@ def _optimize(feasible, objective, steps):
             else:
                 state = trial
                 lo = -_dot(normal, state)
-        return dict(bound=_outward(a+sign*(hi+e), sign),
-                    gap=_outward(hi-lo, 1), state=list(map(float, state)))
+        endpoint = dict(bound=_outward(a+sign*(hi+e), sign),
+                        gap=_outward(hi-lo, 1), state=list(map(float, state)))
+        if witness is not None:
+            endpoint["calibrations"] = witness(state)
+        return endpoint
 
     low, high = extreme(-1), extreme(1)
     return dict(status="bounded", interval=[low["bound"], high["bound"]],
