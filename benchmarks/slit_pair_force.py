@@ -7,7 +7,7 @@ from os_photonics.utilities import guide
 from os_photonics.slit_pair_force import compare
 
 
-def challenge(export=False):
+def challenge(export=False,archive=False):
     rng = np.random.default_rng(761301)
     fixed,ratio,f = cycle(False,first_gradient=.001)
     control,z,f0 = cycle(False,first_gradient=0)
@@ -30,6 +30,12 @@ def challenge(export=False):
                            source="synthetic difference ports")
             case = dict(family=record if g else control,direct=dict(args,alpha=.05/12,mask_monitor=monitor),
                         alpha=.0125,matched=True,force_error_N=0)
+            if archive:
+                if N==10**14 and g==.001 and sign==1:
+                    del case["family"]
+                    print(json.dumps(case,separators=(",",":")))
+                    return
+                continue
             if export:
                 print(json.dumps(case))
                 return
@@ -41,4 +47,4 @@ def challenge(export=False):
 
 
 if __name__=="__main__":
-    challenge("--export" in sys.argv)
+    challenge("--export" in sys.argv,"--archive" in sys.argv)
