@@ -359,3 +359,26 @@ box and does not establish the accuracy of the optical model.
 八段曝光、相干半径 1/1024 的 384 个区间均覆盖九个幅值采样点及
 其相位极值。若锁死标称幅值，轴力、转矩和净功率 288 项全漏，
 其中幅值半宽 1/32 时 12 项轴力可能反号。采样仅核验传播结果。
+
+### Shared arm response / 共用双臂响应
+
+When the same unknown complex arm gains D apply to every probe,
+anchor and query, the calibration recovers Dᴴ M D in command
+coordinates. Enter the commanded query directly. A change since
+calibration requires relative gains. A constant complex D commutes
+with the reverse arm phase factor. This argument requires the same
+linear response and valid power ratio throughout.
+
+Run `python benchmarks/jones_arm_drift.py`. All 96 effective matrices
+are covered. Relative field bounds of ±1/32 cover 384/384 queries.
+Applying D again loses all 288 force, torque and net power queries.
+Ignoring a change of +1/32 and −1/32 in the two amplitudes loses
+144/144 of those three quantities. No false sign occurred here.
+The reference symmetrizes the transformed matrix after logging the
+maximum entry of its difference from the conjugate transpose.
+
+探针、锚点、查询共用固定复倍率 D 时，校准已得到指令坐标下
+的 Dᴴ M D。直接输入指令态，只对后续变化使用相对倍率。
+96 个矩阵和相对半宽 1/32 的 384 个留出全覆盖。重复施加 D 后
+轴力、转矩、净功率 288 项全漏，忽略幅度变化时这三量的变化组
+144 项全漏，未见错误判号。此处 D 在整个校准期间恒定。
