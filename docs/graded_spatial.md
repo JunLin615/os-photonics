@@ -588,3 +588,9 @@ Absence of reversal along one direction gives no robustness bound.
 只改折射率实部并重算相互作用。均匀扰动中，冻结场预测的力增量符号
 全部错误。逐点选择符号时，最大一步有 17/36 翻号。该离散材料分布
 无需满足球对称约束，不能据此推断实际连续材料的容差。
+
+### Homogeneous force anchor / 均匀球力基值
+
+Run `python benchmarks/anchored_force.py` (84 JSON rows). Use the radial ODE sphere at zero contrast as a known baseline and add the contrast times the self-consistent lattice slope **at the target**. At the joint sign, 5% and 3e−22 N gate, raw/corrected direct forces pass 0/0 of 18 and 0/8 of 24 held cases. Anchored estimates pass 10/18 and 18/18, then 20/24 and 24/24 on the held [2,−3,1] axis across 488/532/561 nm, ±0.003 and ±0.01, grids 6 and 8. The shared homogeneous baseline limits independence. This does not validate torque, arbitrary profiles or the frozen 488 nm amplitude (still 2/10).
+
+均匀球基值取自同一径向参照族，叠加目标点自洽导数乘以折射率梯度。原组直接力两法均 0/18，锚定后原始与修正分别 10/18、18/18，三波长留出由 0/24、8/24 到 20/24、24/24。只检验此合成径向族的轴向力，不能推及力矩或一般材料。
