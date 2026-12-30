@@ -6,8 +6,52 @@ from .pupil_moment_counts import _net_share, _share
 from .ramp_read import _geometry
 
 
+def _gain_region(g, h, references, shares):
+    """Project strips for g+s*t onto t and retain their boundary lines."""
+    lower, upper = [(g, F(0))], [(h, F(0))]
+    for row, (p, q) in zip(references, shares):
+        a, b = map(F, row["plus_share"])
+        s = F(row["gain_coefficient"])
+        if not 0 < a <= b < 1 or abs(s) >= g:
+            raise ValueError("invalid standard share or gain coefficient")
+        # Invert the odds of the measured plus fraction using both
+        # endpoints of the independent reference share.
+        if p == 1 or q == 0:
+            return None
+        lower.append((p*(1-b)/((1-p)*b), -s))
+        if q < 1:
+            upper.append((q*(1-a)/((1-q)*a), -s))
+    left, right = F(-1), F(1)
+    for a, s in lower:
+        for b, r in upper:
+            if s > r:
+                right = min(right, (b-a)/(s-r))
+            elif s < r:
+                left = max(left, (b-a)/(s-r))
+            elif a > b:
+                return None
+    if left > right:
+        return None
+    # All extrema of the envelopes occur at endpoints or line crossings.
+    knots = set()
+    for lines in (lower, upper):
+        for i, (a, s) in enumerate(lines):
+            for b, r in lines[:i]:
+                if s != r:
+                    knots.add((b-a)/(s-r))
+    return left, right, lower, upper, knots
+
+
+def _vertices(region, i, panels):
+    a, b, lower, upper, knots = region
+    l, r = a+(b-a)*i/panels, a+(b-a)*(i+1)/panels
+    for t in {l, r} | {x for x in knots if l < x < r}:
+        yield t, max(c+s*t for c,s in lower), min(c+s*t for c,s in upper)
+
+
 def solve(*, source, kind, states, risk, bias_modes, independent, stationary,
-          unsaturated, linear_poisson, gain_ratio, dark_factor, panels=1, gain_mode=None):
+          unsaturated, linear_poisson, gain_ratio, dark_factor, panels=1, gain_mode=None,
+          references=()):
     """dark_factor bounds the bright/blocked background rate ratio per port."""
     if not isinstance(source, str) or not source.strip() or kind not in ("synthetic", "measured"):
         raise ValueError("provide a source and origin")
@@ -20,7 +64,7 @@ def solve(*, source, kind, states, risk, bias_modes, independent, stationary,
             or type(panels) is not int or not 1 <= panels <= 1024):
         raise ValueError("invalid gain, drift, risk or panels")
     weights, frames, rem = _geometry(states)
-    alpha = risk/len(frames)
+    alpha = risk/(len(frames)+len(references))
     ids = {frame["id"] for frame in frames}
     if gain_mode is None:
         gain_mode = dict.fromkeys(ids, 0)
@@ -29,8 +73,12 @@ def solve(*, source, kind, states, risk, bias_modes, independent, stationary,
     slopes = [F(gain_mode[frame["id"]]) for frame in frames]
     if any(abs(s) >= g for s in slopes):
         raise ValueError("effective gain must remain positive")
+    for row in references:
+        if not isinstance(row["id"], str) or not row["id"].strip() or row["id"] in ids:
+            raise ValueError("need distinct reference frame IDs")
+        ids.add(row["id"])
     shares = []
-    for frame in frames:
+    for frame in frames+list(references):
         dark = frame["dark"]
         name, ratio = dark["id"], F(dark["duration_ratio"])
         if not isinstance(name, str) or not name.strip() or name in ids or ratio <= 0:
@@ -55,19 +103,31 @@ def solve(*, source, kind, states, risk, bias_modes, independent, stationary,
         return dict(result, status="count_mismatch")
     if any(w and p == 0 and q == 1 for w, (p, q) in zip(weights, shares)):
         return dict(result, reason="net share unconstrained")
+    if references:
+        region = _gain_region(g, h, references, shares[len(frames):])
+        if region is None:
+            return dict(result, status="reference_mismatch")
+        result["mode_interval"] = list(map(float, region[:2]))
+        shares = shares[:len(frames)]
     bounds = []
     for i in range(panels):
         # Keep one shared color coefficient. If it is absent, retain
         # the original subdivision of the common baseline alone.
-        if any(slopes):
+        if references:
+            vertices = list(_vertices(region, i, panels))
+        elif any(slopes):
             left, right = g, h
         else:
             left, right = g+(h-g)*i/panels, g+(h-g)*(i+1)/panels
         t = F(2*i, panels)-1
         low, high = -bias-rem, bias+rem
         for w, (p, q), s in zip(weights, shares, slopes):
-            u, v = s*t, s*(t+F(2, panels))
-            l, r = left+min(u,v), right+max(u,v)
+            if references:
+                l = min(c+s*z for z,c,d in vertices)
+                r = max(d+s*z for z,c,d in vertices)
+            else:
+                u, v = s*t, s*(t+F(2, panels))
+                l, r = left+min(u,v), right+max(u,v)
             x, y = w*(2*_share(p, r)-1), w*(2*_share(q, l)-1)
             low += min(x, y)
             high += max(x, y)
