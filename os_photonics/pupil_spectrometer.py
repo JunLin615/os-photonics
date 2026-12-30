@@ -5,6 +5,7 @@ import math
 import sys
 
 from .analyzer_counts import _vertices
+from .analyzer_state import _axis
 from .count_limits import _conditional
 from .pupil_budget import _span
 from .sector_pupil import _interval, _number
@@ -66,8 +67,14 @@ def _photons(offsets, efficiency, anchor):
     return values
 
 
-def _bounds(row, offsets, threshold, anchor):
+def _bounds(row, offsets, threshold, anchor, states):
     fields = {"id","T","C","split","gain_ratio"}
+    analyzer = None
+    if "analyzer_quv" in row:
+        if states is None or anchor is None:
+            raise ValueError("a polarized frame needs photon calibration and basis states")
+        analyzer = _axis(row["analyzer_quv"])
+        fields.add("analyzer_quv")
     fields.update({"response"} if anchor is None else {"efficiency_T","efficiency_C"})
     if (set(row) != fields or
             any(type(k) is not int or not 0 <= k <= 10**12 for k in (row["T"],row["C"]))):
@@ -91,11 +98,20 @@ def _bounds(row, offsets, threshold, anchor):
         for x,y in zip(left,right):
             l,r = _interval(x)
             s,t = _interval(y)
+            if analyzer is not None:
+                if min(l,s)<=0 or max(r,t)>1:
+                    raise ValueError("expected positive conditional detection efficiencies")
+                curves.append((l,r,s,t))
+                continue
             if min(l,s)<0 or max(r,t)>1 or not 0<l+s<=1:
                 raise ValueError("require passive efficiencies and a positive total floor")
             # Ratio extrema choose the lowest complementary endpoint.
             curves.append((l,min(r,1-s),s,min(t,1-l)))
         t0,t1,c0,c1 = (_photons(offsets,side,anchor) for side in zip(*curves))
+        if analyzer is not None:
+            shares = [(1+sum(x*y for x,y in zip(analyzer,state)))/2 for state in states]
+            t0,t1 = ([x*f for x,f in zip(side,shares)] for side in (t0,t1))
+            c0,c1 = ([x*(1-f) for x,f in zip(side,shares)] for side in (c0,c1))
     planes = [_plane([(1-hi)*x-hi*y for x,y in zip(t0,c1)],F(0)),
               _plane([lo*y-(1-lo)*x for x,y in zip(t1,c0)],F(0))]
     return (t0,c1),(t1,c0),planes,_span([lo,hi])
@@ -107,7 +123,8 @@ def _share(curves, point):
 
 
 def compare(*, source, kind, offsets_nm, frames, alpha, simultaneous, independent_dark_free,
-            unsaturated, fixed_shape, complete_support, photon_anchor_nm=None):
+            unsaturated, fixed_shape, complete_support, photon_anchor_nm=None,
+            basis_stokes=None):
     """Fit normalized source masses and predict held shares from raw pairs."""
     if (not isinstance(source,str) or not source.strip() or kind not in ("synthetic","measured")
             or not 1e-12 <= _number(alpha)<1):
@@ -129,6 +146,12 @@ def compare(*, source, kind, offsets_nm, frames, alpha, simultaneous, independen
     if (not isinstance(frames,list) or not 2<=len(frames)<=32 or
             {r["split"] for r in frames}!={"fit","holdout"}):
         raise ValueError("require 2–32 fixed fit and held pairs")
+    states = None
+    if basis_stokes is not None:
+        states = [_axis(row) for row in basis_stokes]
+        if len(states)!=n:
+            raise ValueError("one normalized Q,U,V per spectral knot")
+        report["basis_stokes"] = basis_stokes
     threshold = math.log(2*len(frames)/alpha)
     fit,held = _domain(n),[]
     observed = {}
@@ -136,7 +159,7 @@ def compare(*, source, kind, offsets_nm, frames, alpha, simultaneous, independen
         key = row["id"]
         if not isinstance(key,str) or not key.strip() or key in observed:
             raise ValueError("require unique IDs")
-        lo,hi,planes,observed[key] = _bounds(row,offsets,threshold,anchor)
+        lo,hi,planes,observed[key] = _bounds(row,offsets,threshold,anchor,states)
         if row["split"] == "fit":
             fit.extend(planes)
         else:

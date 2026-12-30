@@ -73,7 +73,7 @@ class Profile:
             self.weights.append(tuple(area*y for y in limits[i]))
             self.hats.append([(mass/area,c,r) for mass,c,r in pieces])
 
-    def bounds(self, **optics):
+    def components(self, **optics):
         low, high = [], []
         for (_,upper), pieces in zip(self.weights,self.hats):
             a = b = F(0)
@@ -89,6 +89,10 @@ class Profile:
                     b += mass*_number(hi)
             low.append(a)
             high.append(b)
+        return low,high
+
+    def bounds(self, **optics):
+        low,high = self.components(**optics)
         if self.vertices:
             a = min(sum(w*x for w,x in zip(v,low)) for v in self.vertices)
             b = max(sum(w*x for w,x in zip(v,high)) for v in self.vertices)
