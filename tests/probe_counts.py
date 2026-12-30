@@ -24,3 +24,17 @@ for bad in ([], [[1, 1]], [[1, 0, -1, 0]], [[1, 2, 3, 4.]]):
     except ValueError:
         continue
     raise AssertionError("invalid counts accepted")
+
+from cmath import exp
+from os_photonics.probe_counts import common_phase
+
+for half in (0., .01, 1., 3.14, 10.):
+    a, e = common_phase(center=1+2j, radius=.05, half_rad=half)
+    for t in (-half, .1*half, half):
+        for u in (1, -1, 1j, -1j):
+            assert abs((a+.05*u)*exp(1j*t)-a) <= e+1e-15
+# Two contributions cancel for any common phase. Independent opposite
+# phase drifts cannot be represented by a single post-projection rotation.
+z, r = common_phase(center=.5-.5, radius=0, half_rad=.01)
+assert z == 0 and r == 0
+assert abs(.5*exp(.01j)-.5*exp(-.01j)) > .0099

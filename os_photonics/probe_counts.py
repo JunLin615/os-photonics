@@ -37,3 +37,22 @@ def infer(*, counts, photons, alpha, phase_error_rad=0.):
         centers.append(complex(center[0], -center[1]))
         errors.append(error+32*ulp(max(1., error, hypot(*center))))
     return dict(centers=centers, errors=errors, intervals=intervals, alpha=alpha)
+
+
+def common_phase(*, center, radius, half_rad):
+    """Move one projected disk through a common unknown phase in ±half_rad.
+
+    Return a containing disk with the original center. The disk uncertainty
+    itself is rotationally invariant. Apply only after coherent summation.
+    """
+    from math import sin, pi, nextafter, inf
+    z, r, h = complex(center), float(radius), float(half_rad)
+    if not (isfinite(abs(z)) and 0 <= r < inf and 0 <= h < inf):
+        raise ValueError("expected finite disk and nonnegative phase half width")
+    if h == 0 or not z:
+        return z, r
+    distance = 2*sin(min(pi, h)/2)*abs(z)
+    bound = nextafter(r+distance+4*ulp(distance), inf)
+    if not isfinite(bound):
+        raise ArithmeticError("unresolved phase radius")
+    return z, bound

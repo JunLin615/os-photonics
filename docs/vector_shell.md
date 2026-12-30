@@ -1493,3 +1493,29 @@ the counts meeting the conditional bound out of 24 were as follows.
 The zero-error design control gave 4 / 9. No detector dynamic range
 or phase stability was measured. 相位误差列使用同一组读数放宽标定误差，
 没有注入额外漂移。计数是合成累积量，未验证实物读出条件。
+
+### Common reference drift / 共用参考相位漂移
+
+If a single unknown reference phase applies across both quadratures
+and **all** probes, first infer coefficients in that rotated frame.
+Include only independent residual phase errors at this step. A global
+rotation preserves the passive norm and the unknown complement bound.
+After coherent projection, call `probe_counts.common_phase` with
+the resulting disk and the common `half_rad`. The radius increases by
+2|center| sin(min(π,half_rad)/2). The centered error disk already covers
+all rotations of its own uncertainty.
+
+For two contributions +0.5 and −0.5 the projection remains zero
+under any common rotation. Opposite 0.01 rad drifts give magnitude
+sin(0.01). Probe-specific drift therefore requires separate control.
+Use `python benchmarks/shot_probes.py | python benchmarks/common_phase.py`
+to reproduce the comparison from the same synthetic counts.
+
+所有探针和两相曝光必须共享同一参考偏移，才能在复投影后统一放宽。
+逐探针误差应另计。相反方向的漂移能破坏零点，不能仅因共用一台仪器
+就认定参考误差完全相关。
+
+For N=1e14, allowing a common 1e−5 or 1e−3 rad gave 4/24 and
+9/24 at 100 and 1000 s. Adding independent 1e−6 rad left 4/24
+and 8/24. At 1e−5 rad independent error these fell to 1/24 and 3/24.
+两档共用漂移下通过数相同不表示风险上界相等。计数与参考稳定度仍为合成。
