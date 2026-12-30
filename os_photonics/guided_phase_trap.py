@@ -4,7 +4,7 @@ from .guided_depth_trap import _profile, _source, _range, _waves, _depth
 from .guided_depth_floquet import _loss
 
 
-def _candidate(data, order, samples, cells, low, high):
+def _candidate(data, order, samples, cells, low, high, *, moment=False):
     """Propose absorption per watt. Accuracy is checked separately."""
     import numpy as np
     degree = 12
@@ -26,7 +26,11 @@ def _candidate(data, order, samples, cells, low, high):
         t = updated
     mid = (np.arange(cells)+.5)/cells
     basis = np.cos(np.outer(np.arange(degree+1), np.arccos(1-2*mid)))
-    return np.fft.rfft(loss, axis=0, norm="forward")[:order+1] @ transform.T @ basis/cells
+    harmonics = np.fft.rfft(loss, axis=0, norm="forward")[:order+1]
+    q = harmonics @ transform.T @ basis/cells
+    if moment:
+        return q, harmonics @ d.T @ transform.T @ basis/cells
+    return q
 
 
 def _response(thermal, watts, frequency):
@@ -46,15 +50,23 @@ def _response(thermal, watts, frequency):
     return edges, error
 
 
-def _optical(pump, temperature):
+def _optical(pump, temperature, *, tangent=False):
     """Absorbed fraction bounds for exact piecewise constant index at phase nodes."""
     import numpy as np
     b = 2*np.pi*pump["thickness_nm"]/pump["wavelength_nm"]
     slope = complex(pump["dn_dK"], pump["dk_dK"])
     index = complex(*pump["n"])+slope*(temperature-pump["reference_K"])
-    v, d, a, z = _waves(index.T[::-1], b, pump["substrate_n"])
+    v, d, *terms = _waves(index.T[::-1], b, pump["substrate_n"], tangent=tangent)
     scale = abs(2*b/(1j*b*v-d))**2
     factor = b*(index**2).imag*scale[:, None]/index.shape[1]
+    if tangent:
+        mid, derivative, upper, prime = [t[::-1].T for t in terms]
+        # Fundamental solution propagated from the rear, so negate the slope.
+        value = factor*abs(mid)**2
+        gradient = -2*factor*(mid.conj()*derivative).real
+        curvature = 2*factor*(prime**2+(abs(index*b)*upper)**2)
+        return value, gradient, curvature
+    a, z = terms
     return factor*a[::-1].T**2, factor*z[::-1].T**2
 
 
@@ -97,7 +109,7 @@ def _projection_gap(values, low, high):
     return gap, abs(change).max()
 
 
-def _audit(data, q, low, high, sensitivity, phases, *, details=False, curvature=None):
+def _audit(data, q, low, high, sensitivity, phases, *, details=False, curvature=None, slope=None):
     import numpy as np
     mean, peak = data["incident_W"], data["peak_W"]
     # Multiply by the drive without circular wraparound, retaining order+1.
@@ -116,11 +128,19 @@ def _audit(data, q, low, high, sensitivity, phases, *, details=False, curvature=
     slack = space+np.maximum(delta[:-1], delta[1:])
     width = max(half+slack)
     target = np.fft.irfft(q, n=phases, axis=0, norm="forward")
+    if slope is not None:
+        linear = np.fft.irfft(slope, n=phases, axis=0, norm="forward")
     err = np.zeros(cell_count)
     for start in range(0, phases, 64):
         block = slice(start, start+64)
-        left, right = _optical(data["pump"], np.clip(center[block], a, z))
-        mismatch = np.maximum(target[block]-left, right-target[block])
+        projected = np.clip(center[block], a, z)
+        if slope is None:
+            left, right = _optical(data["pump"], projected)
+            mismatch = np.maximum(target[block]-left, right-target[block])
+        else:
+            value, gradient, second = _optical(data["pump"], projected, tangent=True)
+            mismatch = (abs(target[block]-value)+abs(linear[block]-gradient)/(2*cell_count)
+                        +second/(8*cell_count**2))
         err = np.maximum(err, mismatch.max(axis=0))
     if curvature is None:
         err += _variation(q, phases)+width*sensitivity.repeat(split)/split
@@ -132,6 +152,8 @@ def _audit(data, q, low, high, sensitivity, phases, *, details=False, curvature=
         width = kink+np.max(space+half+np.maximum(chord[:-1], chord[1:]))
         nonlinear = width*sensitivity+change**2*curvature/8
         err += _linear_error(q, phases)+nonlinear.repeat(split)/split
+    if slope is not None:
+        err += _linear_error(slope, phases)/(2*cell_count)
     residual = np.max(_range(data["thermal"], err, data["frequency_Hz"], mean, peak)[1])
     low_edge, high_edge = temps.min(axis=0), temps.max(axis=0)
     lower = np.minimum(low_edge[:-1], low_edge[1:])
