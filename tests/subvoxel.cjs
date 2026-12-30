@@ -330,3 +330,25 @@ for(const key of ["upper_nm2","ordinary_nm2","supercritical_nm2","scattering_nm2
   }
 }
 check(az[2].diagnostics.azimuth_error_nm2.scattering_nm2<1e-9);
+
+// A phase-sensitive receiver has a separate distance to its origin.
+const sectorProbe={"na":1.48,"inner_na":0.5,"analyzer":[0,0,1],"receive":{"source":"synthetic","irradiance_W_m2":1000000,"origin_xy_nm":[-200,32],"reference_sqrt_W":[0.001,0],"phase_rad":[0,1]}};
+for(const span_deg of [360,165,68]) {
+  const rows=[6,12,24].map(azimuth_nodes=>solve({...wide,azimuth_nodes,
+    collection:{...sectorProbe,span_deg}}).collection);
+  const fine=rows.at(-1),B=fine.diagnostics.azimuth_bound;
+  for(const row of rows.slice(0,-1)) {
+    const b=row.diagnostics.azimuth_bound;
+    for(const key of ["selected_nm2","collected_nm2","s_nm2","p_nm2"])
+      near(row[key],fine[key],b.power_nm2+B.power_nm2+1e-13);
+    row.stokes_nm2.forEach((s,i)=>near(s,fine.stokes_nm2[i],b.power_nm2+B.power_nm2+1e-13));
+    const [x,y]=row.receive.amplitude_nm,[u,v]=fine.receive.amplitude_nm;
+    check(Math.hypot(x-u,y-v)<=b.amplitude_nm+B.amplitude_nm+1e-13);
+    row.receive.frames.forEach((s,i)=>near(s.balanced_W,fine.receive.frames[i].balanced_W,
+      b.balanced_W+B.balanced_W+1e-22));
+  }
+  if(span_deg===360) {
+    check(rows[0].receive.frames[0].balanced_W>1e-11&&fine.receive.frames[0].balanced_W<5e-13);
+    check(rows[1].diagnostics.azimuth_bound.balanced_W<3e-15);
+  }
+}
