@@ -12,17 +12,19 @@ def _basis(boxes, n):
 
 
 def response(*, length_m, conductivity_W_mK, capacity_J_m3K,
-             sources_m, receivers_m, order, time_s, clock_radius=0.):
+             sources_m, receivers_m, order, time_s, clock_radius=0., duration_s=0.):
     """K/W per pre-switch power, one row per receiver, one column per source.
 
     Uniform boxes in [0,L]^3. Bath at z=0, all other faces insulated.
-    Instantaneous sample at positive time after steady heating stops.
+    At positive time_s after steady heating stops, start a box exposure
+    lasting duration_s. Zero duration gives an instantaneous reading.
+    Clock uncertainty changes the start time only.
     Tail bounds cover series truncation only. For 0 < clock_radius < 1
     also return the derivative for a fractional change in time and
     a bound on the coefficient multiplying its square. Use clock_tail_K_W
     instead of tail_K_W at perturbed times.
     """
-    if (not 0 <= clock_radius < 1
+    if (not 0 <= clock_radius < 1 or not 0 <= duration_s < np.inf
             or not all(0 < v < np.inf for v in (length_m, conductivity_W_mK, capacity_J_m3K, time_s))
             or type(order) is not int or order < 1):
         raise ValueError("invalid thermal cube, time or order")
@@ -36,6 +38,13 @@ def response(*, length_m, conductivity_W_mK, capacity_J_m3K,
     sq = np.pi**2*(n[:, None, None]**2+n[None, :, None]**2+(n+.5)**2)
     weights = np.where(n == 0, 1., 2.)
     kernel = (2*weights[:, None, None]*weights[None, :, None]*np.exp(-theta*sq))/sq
+    exposure = 1.
+    if duration_s:
+        v = (conductivity_W_mK/capacity_J_m3K)*(duration_s/length_m)/length_m*sq
+        if not np.isfinite(v).all() or np.any(v <= 0):
+            raise ArithmeticError("unresolved exposure")
+        exposure = -np.expm1(-v)/v
+        kernel *= exposure
     fs = _basis(src, n)
 
     def integrate(coefficients, absolute=False):
@@ -62,6 +71,34 @@ def response(*, length_m, conductivity_W_mK, capacity_J_m3K,
         # multiplying a potentially underflowed kernel by exp(+radius*u).
         second = weights[:, None, None]*weights[None, :, None]*np.exp(-(1-clock_radius)*u)*u**2/sq
         out.update(clock_slope_K_W=integrate(-u*kernel),
-                   clock_quadratic_K_W=integrate(second, True),
+                   clock_quadratic_K_W=integrate(second*exposure, True),
                    clock_tail_K_W=tail((1-clock_radius)*theta*np.pi**2))
     return out
+
+
+def solve(*, source, power_W, gates, **geometry):
+    """Return synthetic mean rises and tail sensitivities per exposure."""
+    if not isinstance(source, str) or not source.strip() or not gates:
+        raise ValueError("supply a source description and gates")
+    p = np.asarray(power_W, float)
+    if (p.shape != (len(geometry["sources_m"]),) or not np.isfinite(p).all()
+            or np.any(p < 0)):
+        raise ValueError("use one nonnegative power per source")
+    rows = []
+    for gate in gates:
+        if not isinstance(gate, dict) or set(gate) != {"time_s", "duration_s"}:
+            raise ValueError("a gate needs time_s and duration_s")
+        data = response(**geometry, **gate)
+        values = {key.replace("_K_W", "_K"): array@p for key, array in data.items()}
+        if not all(np.isfinite(v).all() for v in values.values()):
+            raise ArithmeticError("nonfinite readout")
+        rows.append(dict(**gate, **{key: v.tolist() for key, v in values.items()}))
+    return dict(status="computed", source=source, power_W=p.tolist(), geometry=geometry,
+                gates=rows)
+
+
+if __name__ == "__main__":
+    import json
+    import sys
+
+    print(json.dumps(solve(**json.load(sys.stdin)), allow_nan=False))

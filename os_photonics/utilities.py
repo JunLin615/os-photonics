@@ -17,6 +17,13 @@ def _records():
     force = json.loads(resources.files("os_photonics").joinpath(
         "slit_force_example.json").read_text(encoding="utf8"))
     return {
+        "cooling_receiver": ("solve","cooling_receiver",dict(
+            source="synthetic steady load switched off at t=0",power_W=[1e-12],
+            length_m=1e-6,conductivity_W_mK=1.,capacity_J_m3K=1e6,order=32,clock_radius=.001,
+            sources_m=[[[0.,1e-6],[0.,1e-6],[3e-7,5.5e-7]]],
+            receivers_m=[[[0.,1e-6],[0.,1e-6],[0.,1.25e-7]],
+                         [[0.,1e-6],[0.,1e-6],[8.75e-7,1e-6]]],
+            gates=[dict(time_s=t,duration_s=8e-9) for t in (4e-9,12e-9,32e-9)])),
         "paired_curvature": ("solve","paired",dict(
             kind="synthetic",source="square law",budget_source="exact fractions",
             rows=[dict(A=x,B=x*x,error_A=0,error_B=0) for x in (.25,.5,.75)])),
@@ -190,6 +197,7 @@ def guide(name=None):
     records = _records()
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
                         requires_node=key in ("graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
+    catalog["cooling_receiver"]["requires_python_packages"] = ["numpy"]
     catalog["radial_forecast"]["requires_python_packages"] = ["numpy"]
     catalog["graded_increment"]["requires_python_packages"] = ["numpy", "scipy"]
     catalog["shell_study"]["requires_python_packages"] = ["numpy", "scipy>=1.15"]
