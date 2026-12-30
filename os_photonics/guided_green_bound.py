@@ -40,9 +40,11 @@ def green_bound(*, pump, thermal, interval_K, segments):
         derivative = -w*np.sin(w*z)-1j*b*admittance*np.cos(w*z)
         h = .5/segments
         second = abs(w)**2*(1+admittance/abs(index))*np.cosh(abs(w.imag))
-        return np.maximum(abs(v-h*derivative), abs(v+h*derivative))+.5*h*h*second
+        return (np.maximum(abs(v-h*derivative), abs(v+h*derivative))+.5*h*h*second,
+                np.maximum(0., abs(v)-h*abs(derivative)-.5*h*h*second))
 
-    left, right = envelope(x, 1.), envelope(1-x, rear)
+    left, _ = envelope(x, 1.)
+    right, minimum = envelope(1-x, rear)
     i = np.arange(segments)
     kernel = (b*b/(segments*abs(wronskian))*left[np.minimum.outer(i, i)]
               *right[np.maximum.outer(i, i)])
@@ -53,6 +55,7 @@ def green_bound(*, pump, thermal, interval_K, segments):
     field = inverse @ (2*b*right/abs(wronskian))
     gram, time = _resistance(thermal, np.arange(segments)/segments)
     trace = np.sqrt(np.diag(gram))
+    lower = np.maximum(0., 2*b*minimum/abs(wronskian)-change*(kernel @ field))
     prime = 2*(abs(index)+dn)*abs(slope)
     field_derivative = inverse @ (kernel @ (prime*field*trace))
     loss = abs((index**2).imag)+change
@@ -62,5 +65,5 @@ def green_bound(*, pump, thermal, interval_K, segments):
     if not np.isfinite(beta):
         return dict(status="unresolved_numerical")
     return dict(status="computed", ratio=ratio, relative_source_per_W=beta,
-                field_upper=field, time_bound_s=time, direct_per_W=float(b*np.mean(direct)),
+                field_upper=field, field_lower=lower, time_bound_s=time, direct_per_W=float(b*np.mean(direct)),
                 indirect_per_W=float(b*np.mean(indirect)))

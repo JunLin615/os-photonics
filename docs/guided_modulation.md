@@ -4600,3 +4600,46 @@ No rounding allowance or experimental calibration is included.
 60% 调制从 300 K 浴温开始，取 310 K 限值时细档给出最高
 308.732 K。两档各通过调制 3/28、恒载 12/28，所有 600 mW
 仍未决。未计舍入、材料偏差或真实仪器效应。
+
+### Necessary continuous temperature bounds / 连续温区必要条件
+
+[Protocol](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8232637530).
+Run `python -I examples/guided_thermal_trap.py` and
+`python -I tests/guided_thermal_trap.py`. The function
+`guided_thermal_trap.thermal_trap` tests a hypothetical in-range
+steady or periodic solution. Start with the full material interval.
+A lower bound on the uniform reference field magnitude follows
+from its midpoint value minus the linear and remainder allowances.
+Subtract the Green perturbation bound using the upper field,
+then clip at zero. With the corresponding bounds on index and
+loss this gives two fixed source profiles per incident watt.
+
+Multiply both profiles by the actual nonnegative sinusoidal power.
+Thermal comparison bounds a periodic solution between the two
+linear periodic responses. This follows by propagating the ordered
+source terms from the remote past, since the homogeneous thermal
+system with fixed bath decays. For each profile integrate the
+hyperbolic transfer functions over each source segment to obtain
+front DC and harmonic temperature. The peak of the lower response
+must fit the assumed temperature range. For the next round narrow
+the global interval using constant minimum and maximum incident
+watts, the lower profile at the film rear and upper at the front.
+An independent augmented matrix exponential checks the harmonic
+transfer for an asymmetric four-segment profile.
+
+Over 24 rounds, 64 segments exclude the 680 and 800 mW steady
+cases. 660 mW remains unresolved there. At 256 segments all three
+separate, with final lower front estimates of 320.041, 320.282
+and 323.194 K respectively in increasing power order. The 600 mW
+steady and all modulated tests remain unresolved. All 18 available
+shot or periodic numerical controls fit the corresponding front
+peak intervals. These are necessary conditions in the continuous
+model, evaluated without a rounding enclosure. They give no
+temperature prediction outside the material range and do not
+change earlier solver statuses.
+
+假定存在全程处于材料温区的稳态或周期解，用格林函数夹住吸热
+剖面，再用热比较原理求前表面峰值范围。64 段仅排除 680、800 mW
+稳态，256 段另排除 660 mW。18 项可用对照均被覆盖。600 mW
+稳态和调制均未决。仅属不计浮点误差的必要条件，不预测温区外
+实际温度，原求解状态不变。
