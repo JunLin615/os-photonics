@@ -45,6 +45,16 @@ def _conditional(signal,reference,threshold):
     return tuple(_edge(signal/total,x,threshold,cost) for x in (0.,1.))
 
 
+def _stream_threshold(signal,reference,risk):
+    # Uniform mixture over Bernoulli alternatives. Bound the probability
+    # of the observed count under the MLE without large log-factorials.
+    m = signal+reference
+    peak = 0.
+    if signal and reference:
+        peak = min(0.,.5*math.log(m/(2*math.pi*signal*reference))+1/(12*m))
+    return math.log((m+1)/risk)+peak
+
+
 def _on_off(frame,threshold):
     required = {"id","count","reference_count","unit_ratio","stable_background",
                 "signal_dark","reference_dark"}
@@ -107,10 +117,16 @@ def solve(*,source,kind,frames,alpha,linear_poisson):
             if "stable_background" in frame:
                 result.append(_on_off(frame,threshold))
                 continue
-            if (set(frame)!={"id","count","reference_count","unit_ratio","independent_dark_free"}
-                    or frame["independent_dark_free"] is not True):
+            fields = {"id","count","reference_count","unit_ratio","independent_dark_free"}
+            budget = threshold
+            if "constant_mark_stream" in frame:
+                if frame["constant_mark_stream"] is not True:
+                    raise ValueError("require cumulative totals and constant channel probability")
+                fields.add("constant_mark_stream")
+                budget = _stream_threshold(n,ref,alpha/len(frames))
+            if set(frame)!=fields or frame["independent_dark_free"] is not True:
                 raise ValueError("require simultaneous independent dark-free counts and positive unit ratio")
-            a,b = _conditional(n,ref,threshold)
+            a,b = _conditional(n,ref,budget)
             low = a/(1-a)/g[1] if a<1 else math.inf
             high = min(1.,b/(1-b)/g[0]) if b<1 else 1.
             result.append(dict(frame=frame,signal_probability=[a,b],

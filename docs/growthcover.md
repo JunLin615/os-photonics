@@ -376,3 +376,49 @@ and read noise need other models.
 两路分别记录原始暗场计数和暗场时长与亮场时长之比。直接相减的
 计数差不满足此处的泊松假设。若暗电流随时间漂移，延长暗场曝光
 也无法保证上述覆盖率。
+
+
+### Repeated inspection of a stable port / 连续查看同一端口
+
+For a predeclared family of N streams use cumulative totals from the
+start of each stream, keeping the same N, IDs, alpha and gain bounds
+at every look. Include unstarted streams with both counts zero. For
+example, use this object with `python -m os_photonics.count_limits`.
+
+```json
+{"source":"synthetic stable port","kind":"synthetic","alpha":0.05,
+ "linear_poisson":true,"frames":[
+ {"id":"port","count":100,"reference_count":200,"unit_ratio":[1,1],
+  "independent_dark_free":true,"constant_mark_stream":true}]}
+```
+
+The optical fraction F and g must stay fixed. Conditional on all past
+events and the next arrival time, the next photon goes to the signal
+channel with probability p=gF/(1+gF). Independent dark-free Poisson
+streams with a common time-varying illumination factor satisfy this.
+No selective drops, changing filters, drifting relative gains, fresh
+starts after a bad result or subtraction of an estimated background.
+The caller keeps the cumulative history. The stateless API cannot
+detect a reset. Ordinary fixed-frame rows still allow only one look.
+
+For k signal photons and r reference photons, m=k+r, mix the ordered
+label sequence likelihood uniformly over alternative probabilities.
+Dividing by its likelihood under p gives
+1/[(m+1) binom(m,k) p^k (1−p)^r]. This nonnegative likelihood ratio
+martingale (supermartingale at the endpoints) starts at one. Ville's
+inequality bounds the chance of ever reaching N/alpha by alpha/N.
+Invert in binary deviance coordinates. Add to log((m+1)N/alpha)
+the log binomial mass at k under the MLE k/m, conservatively bounded
+above using Robbins' factorial inequalities by
+min(0, log(m/(2πkr))/2 + 1/(12m)) when kr>0, zero otherwise.
+The union over streams allows choosing a stopping time. The output
+is the current interval, with no intersection across earlier looks.
+
+Synthetic cumulative pairs (10,20), (100,200), (1000,2000) give upper
+limits 1, 0.749623 and 0.576342. Only the last of these three excludes
+0.7. The example independently sums surviving path probabilities
+through 24 arrivals and checks each exclusion against the exact mixture.
+
+同一组固定端口可按事件反复查看累计计数。每次提交完整预定端口族，
+不可只保留有利端口或在途中清零。变更膜厚、相位或相对增益会改变
+标签概率，不能沿用该累计区间。
