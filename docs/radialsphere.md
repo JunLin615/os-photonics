@@ -787,3 +787,50 @@ even between two radial models, separate from voxel sign errors.
 一组通过原非线性判据的反号见证。两球均满足同一振幅与力观测预算。
 按照明和角度分别标定，同角两偏振共用设置。多极尾项小于给定余量，
 不含步长、初值和浮点误差。此例揭示反演歧义，未解决体素离散反号。
+
+### Infer force direction from slit readings / 由振幅约束力方向
+
+```sh
+python -m os_photonics --python-example slit_direction | python -m os_photonics.slit_direction
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python benchmarks/slit_direction.py
+```
+
+Use `os_photonics.slit_direction.interval(**request)`. Supply a weighted
+slit_family study and the desired force illumination (complex counter,
+forward irradiance_W_m2). No force measurement enters. An excluded study
+has no candidate in this family. A bounded conditional_N encloses signed
+axial forces of any surviving uniform candidates in newtons. It does
+not establish existence. A zero-crossing interval leaves sign unresolved.
+
+Let x be the normalized real radius displacement and u the normalized
+complex index displacement, both of magnitude at most one. Keep the
+signed radius and index slopes of the projected fields. After deducting
+the reading tolerance, margin and all other variations, a compatible
+sphere must satisfy p x + Re(q u) ≥ b. Expand extinction minus axial
+recoil as c + r x + Re(d u) with absolute remainder e. In the recoil,
+differentiate each adjacent-order and electric-magnetic product, collect
+the linear coefficient defects, then bound quadratic changes by products
+of full widths. In units of 4π/k² the retained scattered power is bounded
+by S from the coefficient disks. For omitted amplitude cap T on both
+channels, the omitted first moment costs at most 2T√S+T² by Cauchy–Schwarz.
+Add the signed extinction error bound (1+|counter|)T.
+
+For every λ≥0, an upper bound is
+c + |r+λp| + |d+λq| − λb + e. Apply the same operation to the negated
+force for the lower limit. The search includes λ=0, so its accuracy
+affects tightness. It uses floating point without directed rounding.
+
+[Retrospective 532 nm study](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8223297065).
+In units of 1e−22 N the prior spans −2.55835 to +3.29019. With separate
+gain and pointing for every pair the upper limit is +0.70034, consistent
+with the positive witness. With shared pointing only, shared gain only,
+or both shared, the respective upper limits are −0.10868, −0.26088
+and −1.27312 (rounded). The shared-pointing projection uses just S1 and
+S2 at 90° under ±i. Those four terms are frozen in the installed example.
+Independent sampled force deviations from the affine model reach
+1.555e−25 N against an allowance of 3.738e−24 N.
+
+将复振幅读数约束投影到半径和复折射率变化上，再与轴力的一阶展开合并，
+保留多极余项。未使用力读数。只共用指向时，±i 照明下 90° 的四个复分量
+即可使此均匀球族的条件轴力上界为负。各角独立标定时仍跨零。权重来自
+事后分析。条件界不能保证存在相容候选，也不能推广到任意径向分布。

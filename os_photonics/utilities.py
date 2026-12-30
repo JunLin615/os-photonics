@@ -14,9 +14,11 @@ def _records():
     def pilot(value):
         return dict(reading=[value,value],gain=[1,1],offset=[0,0])
     left,right = [dict(u=u,v=[-.04,.04]) for u in ([.62,.70],[.70,.78])]
+    force = json.loads(resources.files("os_photonics").joinpath(
+        "slit_force_example.json").read_text(encoding="utf8"))
     return {
-        "slit_force": ("assess","radialsphere",json.loads(
-            resources.files("os_photonics").joinpath("slit_force_example.json").read_text(encoding="utf8"))),
+        "slit_direction": ("interval","radialsphere",_direction_example(force["study"])),
+        "slit_force": ("assess","radialsphere",force),
         "slit_pairs": ("directions","radialsphere",dict(
             wavelength_nm=420,radius_nm=142.08,n=[1.5,.01],max_order=12,
             radius_error_nm=.02,index_radius=.0001414213562373095,
@@ -95,7 +97,7 @@ def guide(name=None):
     """List entry points or read one bundled guide and a synthetic input."""
     records = _records()
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
-                        requires_node=key in ("standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force")) for key,(fn,file,_) in records.items()}
+                        requires_node=key in ("standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction")) for key,(fn,file,_) in records.items()}
     if name is None:
         return catalog
     if not isinstance(name,str) or name not in catalog:
@@ -184,3 +186,16 @@ def _family_example():
             {'group': '3', 'angle_deg': 45, 'channel': 'S1', 'counter': [0, -1.0], 'observed': [2.0865529203288773, -1.3641808075147486], 'weight': [-0.14092079493010112, 0.029614722822882862]},
             {'group': '3', 'angle_deg': 45, 'channel': 'S2', 'counter': [0, -1.0], 'observed': [1.62221642575025, -0.6343948120704392], 'weight': [0.1887351371320179, -0.08282160990437827]},
         ])
+
+
+def _direction_example(study):
+    weights = {
+        10: [-0.13875997743155472, 0.0412209809769301],
+        11: [0.1226433608477938, 0.2960872650937612],
+        32: [-0.033267792101843954, -0.16221970434879457],
+        33: [0.3495734625296447, -0.11051874287602001],
+    }
+    rows = [dict(study["readings"][i],weight=w) for i,w in weights.items()]
+    return dict(study=dict(study,readings=rows,correlated=True,
+                           offset_links={row["group"]:"common" for row in rows}),
+                counter=[0,1],irradiance_W_m2=1000)
