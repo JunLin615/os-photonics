@@ -330,3 +330,107 @@ e 为测量复数逐项误差半径，d 为夹具逐项半径乘 n。任一透�
 另一测试将双向透射块均设为同相模式投影，此时反相模式完全反射和零反射
 两种器件的外部测量完全相同，即使测量准确也无法恢复差异。测试还用独立
 电路级联核对含回波的复数非对称夹具。
+
+## Observable combinations at partial rank / 低秩夹具的可观测组合
+
+```js
+const portdata=require('./os_photonics/portdata.cjs');
+const z=[0,0],s=Math.SQRT1_2,a=[s,0],b=[0,s],c=[0,-s];
+const f={channels:['p','q','L','R'],source:'synthetic quadrature probe',
+  wavelength_nm:1000,reference_planes_nm:[0,0,10,10],absolute_error:0,
+  S:[[z,z,a,c],[z,z,z,z],[a,z,z,z],[b,z,z,z]]};
+const request={channels:['p','q'],source:'synthetic observed return',
+  propagation_source:'exact fixture',reference_planes_nm:[0,0],target_planes_nm:[10,10],
+  outward_sign:[-1,-1],wavelength_nm:1000,absolute_error:.001,coupled_fixture:f,
+  S:[[[.3,.4],z],[z,z]]};
+const result=portdata(request);
+console.log(result.status,result.S,result.observable);
+```
+
+```python
+from os_photonics import solve
+s = 2**-.5
+z,a,b,c = [0,0],[s,0],[0,s],[0,-s]
+f = dict(channels=["p","q","L","R"], source="synthetic quadrature probe",
+         wavelength_nm=1000, reference_planes_nm=[0,0,10,10], absolute_error=0,
+         S=[[z,z,a,c],[z,z,z,z],[a,z,z,z],[b,z,z,z]])
+q = dict(task="portdata", channels=["p","q"], source="synthetic return",
+         propagation_source="exact fixture", wavelength_nm=1000,
+         reference_planes_nm=[0,0], target_planes_nm=[10,10], outward_sign=[-1,-1],
+         coupled_fixture=f, absolute_error=.001, S=[[[.3,.4],z],[z,z]])
+r = solve(q)["result"]
+m = r.get("observable", {})
+if m.get("status") == "projected":
+    print(m["inputs"], m["outputs"], m["projected_S"], m["absolute_error_bounds"])
+```
+
+When a coupled fixture transmission block loses rank, the full result
+remains unresolved with S=null. Check observable separately. It addresses
+unexcited or undetected modal directions **within a known calibration**.
+Keep every entry of the fixture and measurement matrices. Missing data,
+unknown fixture paths and uncalibrated ports cannot be replaced by zeros.
+
+Use the notation of the coupled fixture above. For exact calibration,
+let Y=M−R. The following witnesses are stored as column vectors.
+
+* Each outputs entry contains a normalized device mode q and instrument
+  witness w such that q=G†w. Its row of observed is w†Y=q†B for the
+  original unit instrument launches. output_bounds gives the per-entry
+  error e‖w‖₁. These measurements can still be useful if an internal
+  input basis cannot be determined.
+* Collect q as columns of Q and w as columns of W. The hidden return
+  changes the incident wave through L(I−QQ†). Its Frobenius norm is
+  hidden_feedback_norm. When this vanishes, A=F+LQW†Y is determined.
+  Each inputs entry stores a normalized device launch p and instrument
+  witness v satisfying p=A v.
+* Only when observable.status is projected, the rectangular array
+  projected_S has entries q† S p = w† Y v with outputs as rows and
+  inputs as columns. In particular the output witness is conjugated.
+  Use the reported bases even if their ordering or phases differ
+  from the original channels. There is no completion on the orthogonal
+  complement. A missing output is not evidence of zero reflected power.
+
+With L=0, hard measurement error e propagates to a complex radius
+e‖w‖₁‖v‖₁ per entry. With L nonzero this projection currently requires
+exact measurement because the excitation basis can move. Calibration
+error in a deficient fixture, a visible consistency failure, empty spans
+or unresolved hidden feedback suppress the device projection. The solver
+checks return range and redundant launches. These necessary checks do
+not establish joint data consistency. Pivoted Gram–Schmidt with two
+passes resolves each span above 256 n machine epsilons times the larger
+of one and the largest column norm. Numerical rank, feedback and
+consistency tests have floating tolerances. Error radii do not cover
+roundoff or discarded physical coupling.
+
+In the example p=q=(1,i)/√2 and v=w=(1,0). The inferred scalar is
+0.3+0.4i with radius 0.001. Both (0.3+0.4i)pp† and the same device
+plus 0.5(I−pp†) give exactly these data. A second test uses
+G=F=diag(0.5,0), R=0 and only L₁₂=0.5 nonzero (one-based indices).
+With only the first device column populated, [0.4,0] and [0.32,0.4]
+both give M₁₁=0.1. The visible return is 0.2, but the device launch
+changes from 0.5 to 0.625. No device coefficient is reported.
+
+当联合夹具的传输块缺秩时，顶层仍为 unresolved 且 S 为空。单独检查
+observable。此处处理已知完整标定中未激励或未观测的模式方向。缺少矩阵数据、
+夹具路径未知和未标定通道不能直接填零。
+
+沿用上节符号，令 Y=M−R。outputs 中的 mode 是归一的器件出射分析模式 q，
+witness 为仪器权重列 w，满足 q=G†w。observed 相应行给出各仪器单位激励下
+的 w†Y=q†B，逐项误差上界为 e‖w‖₁。把 q 和 w 分别按列组成 Q 和 W。
+未观测返回经 L(I−QQ†) 改变入射，其 Frobenius 范数为 hidden_feedback_norm。
+该项为零时可恢复 A=F+LQW†Y。inputs 中的 mode 为归一器件入射 p，
+witness 为仪器激励 v，满足 p=A v。
+
+仅当 observable.status 为 projected 时，projected_S 才给出各出射模式为行、
+入射模式为列的 q† S p = w†Y v。须采用实际返回的模式次序与相位。正交补上
+没有补齐矩阵，未观测出射也不能当作反射功率为零。L 为零时复差界为
+e‖w‖₁‖v‖₁。L 非零时测量误差可能改变入射基，目前只在测量准确时给器件投影。
+若低秩夹具标定有误差、观测不相容、子空间为空或隐藏回波影响入射，则不给
+器件投影。返回范围和冗余激励检查仅为必要条件。两遍选主元正交化采用上文
+数值阈值，误差半径不含舍入或被数值截断的实际耦合。
+
+示例 p=q=(1,i)/√2，v=w=(1,0)，复振幅 0.3+0.4i，半径 0.001。
+给器件叠加正交投影 0.5(I−pp†) 不改变观测。另一反例取
+G=F=diag(0.5,0)，R 为零，L 仅第一行第二列为 0.5。器件仅首列非零，
+分别取 [0.4,0] 与 [0.32,0.4]，均得 M₁₁=0.1。可见回波相同，均为 0.2，
+器件入射却分别为 0.5 和 0.625，因此不报告该器件系数。
