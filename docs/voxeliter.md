@@ -160,7 +160,7 @@ if r["status"] == "converged":
     print(sum(watts))  # about 1.091e-13 W
 ```
 
-Use sphere in place of cells, pitch_nm and origin_nm for one homogeneous
+Use sphere in place of cells, pitch_nm and origin_nm for one
 nonmagnetic sphere. Specify absolute index n, positive radius_nm and integer
 diameter_cells D from 2 to 11. center_nm defaults to [0,0,0]. The host,
 illumination, phase reference, GMRES limits and angular controls are unchanged.
@@ -247,7 +247,7 @@ resolved internal field or equal-cost improvement.
 
 ### 中文说明
 
-用 sphere 代替 cells、pitch_nm 和 origin_nm，限于单个非磁均匀球体。给出绝对折射率 n、
+用 sphere 代替 cells、pitch_nm 和 origin_nm，限于单个非磁球体。给出绝对折射率 n、
 正半径 radius_nm、直径格数 diameter_cells（2 至 11）。球心 center_nm 默认原点。
 背景、照明相位原点、角采样与 GMRES 预算不变。格距 h=2R/D，每个与球有非零交叠
 体积的立方格占一个点，仍按 max_cells 限制求解规模。D=7 需 275 点，超过默认 256 点。
@@ -343,7 +343,7 @@ general sign guarantee or attribution to a single correction.
 
 ### Linear density control / 线性密度对照
 
-For a homogeneous sphere with kR≤4 set sphere.linear_correction=true
+For a sphere with kR≤4 set sphere.linear_correction=true
 to additionally match the real principal-value kernel on densities
 linear in position. This optional diagnostic is **off** by default.
 The sites use the second-moment shifts described above. The imaginary
@@ -484,7 +484,7 @@ the sign error.
 
 ### Radial density control / 径向二次密度对照
 
-For a homogeneous sphere with diameter at least four pitches and
+For a sphere with diameter at least four pitches and
 0.05 ≤ K=kR ≤ 4, set sphere.radial_correction=true. This independent
 option acts only on the real principal-value interaction. The lower
 cutoff avoids cancellation in the scalar convolution. No new field
@@ -652,7 +652,7 @@ object. No unique separation of shape and interaction errors follows.
 ## Cubic polarization densities / 三次密度校正
 
 Optional sphere.cubic_correction requires linear_correction and one
-of match_sixth or match_eighth, a uniform sphere and 0.25 ≤ kR ≤ 4.
+of match_sixth or match_eighth, spherical support and 0.25 ≤ kR ≤ 4.
 The lower cutoff avoids cancellation in the trace terms. This is a
 diagnostic variation of the real interaction. The default remains off.
 
@@ -694,3 +694,56 @@ sixth-moment axis and diagonal forces at eight cells become −2.031 and
 
 [Vacuum stress and torque](vacuum_stress.md) checks the full vector
 on two enclosing surfaces. 两个包围面独立复算总力和力矩。
+
+## Site indices and polynomial correction / 逐点折射率与多项式校正
+
+The sphere.site_indices array can accompany all four optional
+corrections. Supply one {ijk,n} per occupied site, matching the ijk
+from moments for the same geometry. Order is arbitrary. The local
+indices replace the uniform sphere.n. For example, after installation
+
+```python
+from os_photonics import solve
+sphere = dict(diameter_cells=6, radius_nm=142.08, n=[1.5,.01], match_sixth=True)
+case = dict(task="voxeliter", wavelength_nm=532, sphere=sphere)
+sites = solve(case)["result"]["moments"]
+sphere.update(linear_correction=True, radial_correction=True,
+              harmonic_correction=True, cubic_correction=True,
+              site_indices=[dict(ijk=s["ijk"], n=[1.5+s["center_nm"][0]*1e-5,.01])
+                            for s in sites])
+print(solve(case)["result"]["status"])
+```
+
+The projected real Green operator acts on polarization density.
+Its basis and symmetric update depend only on the support, quadrature
+and host wave number. The local material changes the diagonal inverse
+polarizability. Thus transpose symmetry survives nonuniform scalar
+indices and the update adds no imaginary work. A jump in the index
+can spoil the approximation of the polarization by smooth polynomials.
+No subcell interfaces are resolved. Run `node tests/graded_operator.cjs`
+for the uniform limit, power balance and non-collinear reciprocity.
+
+Run `OPENBLAS_NUM_THREADS=1 python benchmarks/graded_operator.py`
+with NumPy and SciPy. The [fixed comparison](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8222754602)
+uses the twelve [graded circular cases](vacuum_stress.md), with and
+without the optional real updates. Volume-weighted relative field
+error compares E at the same sites against the continuous solution.
+
+All twelve field errors decrease, reaching 0.28–0.55%. Force,
+torque and other-mode power errors also decrease in every paired
+comparison. The corrected torque agrees with voxel heat/ω within
+1e−32 N m in 12/12. Other-mode power is within 1e−17 W in 12/12.
+Against independent continuous torque the count remains **0/12**.
+Axial force passes the absolute 3e−22 N limit in 6/12 and has the
+correct sign in 7/12. For d=−0.001 and 8 cells the axis and diagonal
+give −0.376 and +0.023 versus +2.375 in units of 1e−22 N. Both
+pass the absolute test despite disagreeing on direction. The previous
+homogeneous sign and spin failures remain separate cases.
+
+逐点指定折射率时也能同时开启四种实部校正。以同一球格点的 ijk 对应
+每个折射率，顺序不限。校正作用于极化密度，基函数取决于支撑区域、
+积分点和背景波数。局部折射率变化只改变对角逆极化率，互易性保持。
+折射率突变可能降低多项式近似的精度。渐变球 12 例的内场相对误差
+均下降，自身热功率换算的力矩和非目标功率各 12/12 通过。相对独立
+连续球的力矩仍然 0/12。轴向力绝对误差 6/12 通过，方向正确 7/12。
+八格时等价旋转仍可反号，即使两者都在指定绝对误差内。

@@ -161,7 +161,7 @@ function operator(sites,kd,diameter,linear,radial,harmonic,cubic,cacheBytes) {
   const extra=radial?require('./sphereRadial.cjs')(sites,kd,diameter):null
   const update=linear?require('./sphereLinear.cjs')(sites,kd,diameter):null
   const p = new Float64Array(6*sites.length)
-  // For a homogeneous sphere, make the real principal-value interaction
+  // For spherical support, make the real principal-value interaction
   // exact for constant polarization density. Subtract the analytical
   // dyadic integral from the discrete row sum on the LHS. A real symmetric
   // diagonal block leaves radiation reaction and loss accounting intact.
@@ -368,8 +368,8 @@ function voxeliter({
     if(sphere.radial_correction!==undefined){
       const K=2*pi*background_n*sphere.radius_nm/wavelength_nm
       check(typeof sphere.radial_correction==='boolean'&&(!sphere.radial_correction||
-        (sphere.site_indices===undefined&&K>=.05&&K<=4&&sphere.diameter_cells>=4)),
-        'Radial correction requires a homogeneous sphere, d>=4, 0.05 <= kR <= 4')
+        (K>=.05&&K<=4&&sphere.diameter_cells>=4)),
+        'Radial correction requires spherical support, d>=4, 0.05 <= kR <= 4')
       grid.geometry.radial_correction=sphere.radial_correction
     }
     if(sphere.harmonic_correction!==undefined){
@@ -379,8 +379,8 @@ function voxeliter({
     }
     if(sphere.linear_correction!==undefined){
       check(typeof sphere.linear_correction==='boolean'&&(!sphere.linear_correction||
-        (sphere.site_indices===undefined&&2*pi*background_n*sphere.radius_nm/wavelength_nm<=4)),
-        'Linear correction requires a homogeneous sphere with kR <= 4')
+        (2*pi*background_n*sphere.radius_nm/wavelength_nm<=4)),
+        'Linear correction requires spherical support with kR <= 4')
       grid.geometry.linear_correction=sphere.linear_correction
     }
     if(sphere.cubic_correction!==undefined){
