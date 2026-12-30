@@ -74,3 +74,42 @@ with session() as run:
                 assert actual>0>target
             print("Standing sphere",radius,count,target,actual,
                   approx["absorption_nm2"]/exact["absorption_nm2"]-1)
+
+    # Separate constant outer cube refinement from alternative mixtures
+    # at the same 4^3 cell locations. All have the sphere's material volume.
+    def check_grid(tag,n,pitch,cells):
+        result = run([dict(beams,task="cubewave",pitch_nm=pitch,cells=cells,
+                           origin_nm=[-(n-1)*pitch/2]*3,nodes=6)])[0]["result"]
+        assert result["status"]=="computed"
+        force = result["momentum"]
+        plus,minus = force["extinction_by_wave_nm2"]
+        j = force["scattered_first_nm2"][2]
+        predicted = (plus-minus-j)*1e-15/299792458
+        assert abs(predicted-force["force_N"][2])<1e-30
+        print("Shape control",tag,len(cells),plus-minus,j,predicted,result["absorption_nm2"])
+        return predicted
+
+    volume = 4*pi*150**3/3
+    fixed = []
+    for n in (2,3,4):
+        cells = [dict(ijk=list(p),n=[1.5,.01]) for p in product(range(n),repeat=3)]
+        fixed.append(check_grid("fixed cube",n,volume**(1/3)/n,cells))
+    assert -1.64e-19<fixed[-1]<fixed[1]<fixed[0]<-1.22e-19
+
+    grid = run([dict(task="shellgrid",geometry_only=True,radius_nm=150.,
+                     core_radius_nm=75.,diameter_cells=4)])[0]["result"]
+    assert grid["status"]=="geometry_only" and len(grid["cells"])==64
+    pitch = grid["geometry"]["pitch_nm"]
+    assert abs(sum(1-c["background_fraction"] for c in grid["cells"])*pitch**3/volume-1)<1e-10
+    from cmath import sqrt as root
+    chi = complex(1.5,.01)**2-1
+    values = []
+    for mixing in ("linear","dipole"):
+        cells = []
+        for c in grid["cells"]:
+            f = 1-c["background_fraction"]
+            eps = 1+(f*chi if mixing=="linear" else 3*f*chi/(3+(1-f)*chi))
+            index = root(eps)
+            cells.append(dict(ijk=c["ijk"],n=[index.real,index.imag]))
+        values.append(check_grid(mixing,4,pitch,cells))
+    assert values[0]<-4e-20 and -3e-21<values[1]<0

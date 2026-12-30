@@ -95,14 +95,14 @@ function mix(c,s,fc,fs,host,ordered) {
 }
 
 module.exports=function shellgrid({wavelength_nm,radius_nm:R,core_radius_nm:r,
-    core_n,shell_n,background_n:host=1,diameter_cells:d,max_cells=256,
+    core_n,shell_n,background_n:host=1,diameter_cells:d,max_cells=256,geometry_only=false,
     max_iterations,rtol,restart,balance_rtol,polar_nodes=8,azimuth_nodes=16}) {
   check(Number.isInteger(d)&&d>=2&&d<=11,"expected 2 to 11 cells across");
   const spec={wavelength_nm,radius_nm:R,core_radius_nm:r,core_n,shell_n,
     background_n:host,angles_deg:[0]};
-  const target=coatedsphere(spec);
-  const c=relative(core_n,host),s=relative(shell_n,host);
-  const h=2*R/d,volume=h**3,k=2*pi*host/wavelength_nm;
+  check(typeof geometry_only==="boolean"&&Number.isFinite(R)&&Number.isFinite(r)&&R>r&&r>0,
+    "expected positive concentric radii and boolean geometry_only");
+  const h=2*R/d,volume=h**3;
   const cells=[];
   let coreVolume=0,shellVolume=0;
   // Use dimensionless pitch coordinates and reflect each box into the same
@@ -130,6 +130,9 @@ module.exports=function shellgrid({wavelength_nm,radius_nm:R,core_radius_nm:r,
   check(Math.abs(coreVolume-coreExact)<=1e-9*coreExact&&
     Math.abs(shellVolume-(fullExact-coreExact))<=1e-9*(fullExact-coreExact),
     "unresolved clipped volumes");
+  if(geometry_only)return {status:"geometry_only",geometry,cells};
+  const target=coatedsphere(spec);
+  const c=relative(core_n,host),s=relative(shell_n,host),k=2*pi*host/wavelength_nm;
   const matched=coatedsphere({...spec,core_radius_nm:Math.cbrt(3*coreVolume/(4*pi)),
     radius_nm:Math.cbrt(3*whole/(4*pi))});
   function model(ordered) {
