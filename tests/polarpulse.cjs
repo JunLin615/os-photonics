@@ -174,3 +174,38 @@ check(knot.status==='material_knot'&&knot.sources[6]==='synthetic')
   near(Math.exp(-300*ret.bins[40].decay_per_nm),Math.exp(-Math.PI),1e-12)
   ;[...depth.slices_J_m,depth.tail_J_m].forEach((v,i)=>near(v/total,ref.layer_J_m[i]/total,1e-8))
 }
+
+{
+  const load={"model":"lorentz","source":"synthetic","valid_nm":[400,1000],"epsilon_inf":2,"terms":[[0.3,600,0.2]]}
+  const run={...base,solver:"oblique",stack:{substrate_n:load,layers:[]},
+    amplitudes:[[[0,0],[0,0]],[[1,0],[0,0]],[[0,1],[0,0]]],
+    domega_rad_fs:.15,substrate_edges_nm:[0,170]}
+  const T=tau/run.domega_rad_fs
+  const result=solve({...run,substrate_gates_fs:[[-T/2,-T/7],[-T/7,T/2]]})
+  const {slices_J_m,tail_J_m,gates}=result.substrate_depth
+  near(gates[0].slices_J_m[0]+gates[1].slices_J_m[0],slices_J_m[0],1e-13)
+  near(gates[0].tail_J_m+gates[1].tail_J_m,tail_J_m,1e-13)
+  // Independent midpoint integration from continuity of tangential
+  // E at the bare interface. Sum oscillator velocities before squaring.
+  const modes=result.bins.slice(1).map(({r,omega_rad_fs:w,substrate_n:[n,k]},j)=>{
+    const [x,y]=r[0][0],ratio=w/run.omega0_rad_fs
+    const phase=Math.atan2(y,1+x)+j*Math.PI/2+Math.atan2(.2*ratio,1-ratio**2)
+    return {phase,beta:w*n/c,alpha:w*k/c,amplitude:Math.hypot(1+x,y)*Math.sqrt(2*w*n*k/c)}
+  })
+  function quadrature(N){
+    let total=0
+    for(let i=0;i<N;i++){
+      const z=170*(i+.5)/N,[a,b]=modes
+      const A=a.amplitude*Math.exp(-a.alpha*z),B=b.amplitude*Math.exp(-b.alpha*z)
+      for(let l=0;l<N;l++){
+        const t=-T/2+(T/2-T/7)*(l+.5)/N
+        const delta=b.phase-a.phase+(b.beta-a.beta)*z-run.domega_rad_fs*t
+        total+=A*A+B*B+2*A*B*Math.cos(delta)
+      }
+    }
+    return total*170*(.5-1/7)/(N*N)
+  }
+  const exact=gates[0].slices_J_m[0]
+  near((4*quadrature(128)-quadrature(64))/3,exact,2e-8)
+  check(Math.abs(exact-(.5-1/7)*slices_J_m[0])>.01)
+}
