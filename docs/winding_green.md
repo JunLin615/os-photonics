@@ -1493,3 +1493,21 @@ truncation. It cannot validate the underlying field accuracy.
 按末态角模分离相邻两次二阶复场的差，即可恢复各对贡献。n 个绕向
 需向上取整 n/2 套驻波。各子集要能独立求解，重加权后应另查材料
 被动性和截断误差。复用对照只验证相同截断下的系数。
+
+### Five coupled profiles / 五项耦合
+
+Run `python benchmarks/jones_multipath.py` for
+[the five-winding comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234570102).
+With windings −6, −3, 0, 3 and 6, the self control removes only
+second-degree field products between distinct profiles. It retains
+interference of first-degree fields when forming powers. Compare
+two stress surfaces and two Green truncations with two collocation
+truncations. Both methods meet the four endpoint tests on 12/12
+phase windows. Nevertheless the maximum torque discrepancy is
+3.62e−33 Nm for self and 1.01e−35 Nm or less for full. The smaller
+sphere's peak force error is larger for full. These windows alone
+cannot establish that coupling is negligible.
+
+仅去掉不同绕向之间的二阶复场乘积，保留一次场之间的功率干涉。
+完整和删项两组各 12 窗都通过，但删项后转矩峰值误差增大，小球
+轴力则是完整方法峰值误差较大。不能据通过数推断可忽略耦合。
