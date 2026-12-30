@@ -29,6 +29,7 @@ const kernels = {
   bandwindows: () => require("./bandwindows.cjs"),
   linepowers: () => require("./linepowers.cjs"),
   angularpair: () => require("./angularpair.cjs"),
+  criticalbeam: () => require("./criticalbeam.cjs"),
   walkoff: () => require("./walkoff.cjs"),
   subcylinder: () => require("./subcylinder.cjs"),
   rectband: () => require("./rectband.cjs"),

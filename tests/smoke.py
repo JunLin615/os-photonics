@@ -2106,3 +2106,8 @@ critical = solve(dict(task="film",wavelength_nm=600,incident_n=1.5,substrate_n=1
 assert critical["T"]==0 and critical["t_phase_rad"] is None
 assert abs(critical["grazing"]["Ez"][0]+9/math.sqrt(5))<1e-12
 print("Grazing exit",critical["grazing"])
+
+beam_shift = by_name["criticalbeam"]
+assert beam_shift["status"]=="sampled" and abs(beam_shift["above_critical"]-.5)<1e-10
+assert abs(beam_shift["shift_nm"]-2056.41974)<.001
+print("Finite critical s beam",beam_shift["R"],beam_shift["shift_nm"])
