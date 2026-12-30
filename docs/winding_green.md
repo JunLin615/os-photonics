@@ -1256,3 +1256,45 @@ below 1.40e−17 K with the same rational replay and 40-term checks.
 同一翼的三个时刻共用一个热源仍有反号见证。首时刻镜面对称两翼
 读数即可排除这个已知难例的反号和弱值。仅对冻结模型、独立格内
 混合、精确时钟与固定表成立，不声称全局最少测点或真实可测。
+
+### Return to the optical source / 换回光学热源
+
+Use inscribed.jsonl and the same read-only Physics checkout as above.
+Install OS Photonics and run
+`PYTHONPATH=$PHYSICS python examples/heat_observed.py < inscribed.jsonl`
+(registration 8232499944). Keep the twelve earlier readings and two
+mirrored measurements at .004. Replace the nominal endpoint readings
+by cooling the optical heat quadrature points directly. Test whether
+any source with the two independent site profiles can match the new
+data, allowing either sign. The x-axis case was held out. Its first
+weights are .5−.5i, 1+.3i, .6 with harmonics (−1,0,1). Use the
+preceding (−2,1,2) example for z.
+
+`os_photonics.cooling_points.observe` accepts points_m in [0,L]³ and
+integrated power_W per point. Supply receiver boxes and thermal
+parameters as in cooling_receiver and gates as (start, duration)
+pairs in seconds. It accumulates source moments before applying the
+gate filters and integrates receiver modes by endpoint differences.
+Avoid extremely narrow receivers where those differences cancel.
+Outputs rise_K and tail_K have one row per gate, one column per box.
+Independent comparisons use shrinking source boxes.
+
+| Axis | Cells per side | Minimum uniform discrepancy K, approximate |
+|---|---|---|
+| z | 8 | 1.73724e−9 |
+| z | 12 | 2.82330e−10 |
+| x | 8 | 1.37027e−8 |
+| x | 12 | 8.73376e−11 |
+
+The two optical quadratures differ by at most 1.20e−19 K and thermal
+orders 32 and 40 by at most 2.77e−22 K including tails. The rational
+fixed-table lower bounds all exceed 1e−12 K. The first normalized
+trials violate movement twice and training twice. Tighter searches
+return upper bounds within 1.37e−17 K of the lower bounds. These are
+discrete comparisons with synthetic optical data. No physical
+accuracy guarantee follows from small inter-order differences.
+
+保留原训练和格间移动约束，即使不要求符号一致，四个固定支撑算例
+均无法解释光学积分点产生的十四个合成读数。原端点可分不表示该
+支撑能替代光学热源。不能将排除全部候选算成符号可辨。仍需分离
+支撑限制、移动预算、训练和数值误差。
