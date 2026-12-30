@@ -217,3 +217,11 @@ for (const key of ['extinction_nm2','scattering_nm2','absorption_nm2']) {
     for(const x of u)near(x,0,1e-10)
   }
 }
+
+// The cache is per solve. Preserve traversal and arithmetic across restarts.
+for(const bytes of [1,55,56,113,168,100000]){
+  const trial=iterate({...small,pair_cache_bytes:bytes})
+  near(trial.budget.pair_cache_bytes,56*Math.min(3,Math.floor(bytes/56)),0)
+  for(const key of ['history','moments','far_field'])
+    check(JSON.stringify(trial[key])===JSON.stringify(solution[key]))
+}

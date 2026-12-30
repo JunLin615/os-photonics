@@ -70,6 +70,19 @@ allowed 0…512). restart defaults to 12 (1…64), rtol to 1e−10.
 核对和 Krylov 步。只有 Krylov 步计入 max_iterations（默认 80，
 范围 0…512）。restart 默认 12（1…64），rtol 默认 1e−10。
 
+In pair mode optionally set pair_cache_bytes (nonnegative integer,
+default 0). The first application retains as many complete direction
+and scalar Green coefficients as fit, in traversal order. Each record
+uses seven doubles or 56 bytes. Later applications in this solve reuse
+the records, recomputing the remaining pairs. No geometry or frequency
+cache crosses solves. Read budget.pair_cache_bytes for the planned
+array size, separate from Krylov storage. The sphere momentum example
+allows 1 MiB per solve. This changes neither traversal nor tolerances.
+
+点对模式可用 pair_cache_bytes 限定单次求解内的缓存容量，每对缓存
+方向和两个复系数，占 56 字节。默认关闭。预算不足的部分仍按原顺序
+计算。不同求解之间不复用，缓存开销与迭代基底另计。
+
 For N sites, max_cells defaults to 256 and can range from 1 to 1024.
 Each operator call visits N(N−1)/2 pairs with O(N²) work. basis_bytes
 estimates the storage for restart + 1 vectors of 3N complex doubles.

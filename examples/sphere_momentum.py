@@ -249,7 +249,7 @@ with session() as run:
     target = exact["longitudinal_N"]
     for count in (3,4,5,6):
         sphere = dict(radius_nm=150,n=[1.5,.01],diameter_cells=count)
-        out = run([dict(beams,task="voxeliter",sphere=sphere)])[0]["result"]
+        out = run([dict(beams,task="voxeliter",pair_cache_bytes=1048576,sphere=sphere)])[0]["result"]
         assert out["status"]=="converged"
         force = out["momentum"]
         actual = force["longitudinal_N"]
@@ -259,7 +259,7 @@ with session() as run:
               out["absorption_nm2"]/exact["absorption_nm2"]-1)
 
         if count in (4,6):
-            other = run([dict(beams,task="voxeliter",
+            other = run([dict(beams,task="voxeliter",pair_cache_bytes=1048576,
                               sphere=dict(sphere,linear_correction=True))])[0]["result"]
             assert other["status"]=="converged"
             def split(m):
@@ -326,7 +326,7 @@ with session() as run:
     for radius_nm in (150,142):
         geometry = dict(radius_nm=radius_nm,diameter_cells=6,n=[1.5,.01],
                         match_sixth=True,linear_correction=True)
-        result = run([dict(beams,task="voxeliter",sphere=geometry)])[0]["result"]
+        result = run([dict(beams,task="voxeliter",pair_cache_bytes=1048576,sphere=geometry)])[0]["result"]
         assert result["status"]=="converged"
         sites = result["moments"]
         calc = run([dict(data,radius_nm=radius_nm,
@@ -356,7 +356,7 @@ with session() as run:
               both-even-odd+sampled,both)
         print("Sphere source split",radius_nm,coarse,fine,split(ref)[1],
               split(result["momentum"]),sampled,quad,field_change)
-        radial = run([dict(beams,task="voxeliter",
+        radial = run([dict(beams,task="voxeliter",pair_cache_bytes=1048576,
                            sphere=dict(geometry,radial_correction=True))])[0]["result"]
         assert radial["status"]=="converged"
         updated = radial["momentum"]["longitudinal_N"]
@@ -364,7 +364,7 @@ with session() as run:
         if radius_nm==142:
             assert 5.5e-22<updated<5.6e-22
         if radius_nm==142:
-            trial = run([dict(beams,task="voxeliter",sphere=dict(
+            trial = run([dict(beams,task="voxeliter",pair_cache_bytes=1048576,sphere=dict(
                          geometry,radial_correction=True,harmonic_correction=True))])[0]["result"]
             assert trial["status"]=="converged"
             diagnostic = trial["momentum"]["longitudinal_N"]
@@ -409,7 +409,7 @@ with session() as run:
     for diameter in ((6,7,8) if "--eighth-grid" in sys.argv else (6,)):
         geometry = dict(radius_nm=142,diameter_cells=diameter,n=[1.5,.01],
                         match_eighth=True,linear_correction=True)
-        result = run([dict(beams,task="voxeliter",sphere=geometry,max_cells=512)])[0]["result"]
+        result = run([dict(beams,task="voxeliter",pair_cache_bytes=1048576,sphere=geometry,max_cells=512)])[0]["result"]
         assert result["status"]=="converged"
         sites = result["moments"]
         volume = sum(m["material_volume_nm3"] for m in sites)
