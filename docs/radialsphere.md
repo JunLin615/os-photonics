@@ -1743,3 +1743,42 @@ provides no independent predictive evidence for the fitted models.
 130 个泊松区间，共增益候选严格预测通过 1/4，独立增益候选 4/4。
 加入从无噪声真值固定的模型差异后，八例均通过。后者按构造复现了真值
 均值，仅检验容差的影响，不能作为独立预测验证。
+
+### Family residual from individual ports / 用原始端口约束全族残差
+
+```sh
+python -I tests/slit_ports.py
+python benchmarks/slit_ports.py
+python benchmarks/slit_ports.py --export | python -I -m os_photonics.slit_ports
+```
+
+Use `slit_ports.bound` only with known illumination, aperture samples,
+pointing and gain **budgets**, and calibrated receiver transfer.
+Supply raw `ports` in each reading instead of `observed`. Use slit_raw
+frame parameters and a complex `transfer` multiplying normalized field
+before interference. Declare calibrated and Poisson data explicitly.
+This calculation does not propagate uncertainty in those calibrations.
+
+Allocate risk equally over all receiver bins. Subtract dark means, divide
+by port gains and difference the two intervals at each phase step.
+Pairing two nonparallel strips gives a parallelogram in complex field
+space. Use the tightest enclosing disk among such pairs. The count
+event is simultaneous, so projection selection using the resulting
+centers is allowed. The linear program proposes weights only. Charge
+each field disk, the signed supports of radius, index, linked gains
+and pointing, the differential errors and the absolute remainders
+integrated over the supplied complex aperture quadrature.
+
+[Registered replay](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225093731)
+covered all four graded acquisition truths. At 10¹² events and shared
+residual gain, the lower bounds were 1.941e−6 and 2.556e−6 on each of
+two quadrature resolutions. Thus the strict model with zero additional
+discrepancy was excluded at both high-count settings. Neither lower
+count setting and no independent-gain setting gave a positive bound.
+The original 1e−4 tolerance excluded none. Zero lower bounds leave
+the question unresolved.
+
+要求已知复标定、入射比例与孔径。逐端口对泊松均值作同时区间，
+以相位条带求归一复场误差盘，选投影后再按带符号的共用参数和余项
+独立计算误差下界。高计数共增益两例均排除零附加差异的严格模型，
+低计数与独立增益均未决。原 1e−4 容差没有排除任何组。
