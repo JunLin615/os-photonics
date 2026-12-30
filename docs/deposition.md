@@ -757,3 +757,36 @@ Gaussian overlaps on a uniform narrow strip.
 两束同波长光可共用一个复相干度。分母保留入射场重叠项，避免将干涉
 引起的总入射变化误作器件效率变化。可见度半径取 1 时覆盖所有相对相位
 与部分相干情形。不同波长仍按功率相加。各端口区间不代表同时可达。
+
+### Diffractive strip check / 条带内衍射对照
+
+Run `python examples/strip_diffraction.py`. Use
+`os_photonics.strip_diffraction.diffract` or JSON via
+`python -m os_photonics.strip_diffraction`. Take the strip_return
+input above, remove panels, omit partner and specify cells (power of
+two), padding (2,4,8) and returns (additional round trips).
+
+Between two aligned aperture masks propagate a flux-normalized scalar
+envelope on a padded Fourier grid. For spatial frequency f in cycles/nm,
+the one-way multiplier is exp(2π i d sqrt(n²−(sin θ+λf)²)/λ).
+Keep propagating glass orders only. A crop removes power outside each
+aperture. The coating and bare rear coefficients use the central incidence.
+This model adds diffraction along x while retaining local plane-wave
+interface coefficients. It does not solve scattering at physical sidewalls
+or oblique vector diffraction in two transverse dimensions. mask_loss
+is power removed by both apertures, separate from missed illumination.
+
+For the finite grid the cavity map is affine with contraction factor
+at most ρ=max|r_front| |r_rear| because propagation is unitary and
+cropping cannot increase the norm. If the last field has fixed-point
+residual norm δ, its error is at most e=δ/(1−ρ). Either output amplitude
+error is also bounded by e. Report e(2√P+e) for each power. These
+iteration bounds exclude floating point, finite-window and discretization
+errors. Compare different cell counts at fixed padding and different
+padding at fixed cell count. The built-in wrap check covers the central
+displacement only. Do not infer convergence from flux closure.
+
+以 D510 的 650 nm 右光斑为例。对同一离散网格比较 2 与 8 次附加往返，
+另查网格与填零窗口。小网格以直接傅里叶求和核对传播相位。
+掩膜裁去的能量不计入吸收。迭代误差界不含空间采样、周期镜像、界面
+角度近似或真实侧壁效应，不能用其单独判定精度。
