@@ -60,7 +60,7 @@ def receiver(run, case, *, direction, analyzer):
 
 
 def axial(run, *, sphere, wavelength_nm, irradiance_W_m2, direction, transverse, counter,
-          spin, rtol=1e-12):
+          spin, rtol=1e-12, flux_gradients=False):
     """Axial force and site index derivatives for a circular vacuum sphere drive."""
     from .pair_recoil import integrate
 
@@ -85,16 +85,23 @@ def axial(run, *, sphere, wavelength_nm, irradiance_W_m2, direction, transverse,
     points = np.array([s["center_nm"] for s in sites])
     density = 4*np.pi*((np.array([s["moment_nm3"] for s in sites])@np.array([1, 1j]))@frame.T)
     force = integrate(points_nm=points@frame.T, polarization_nm3=density, wavelength_nm=wavelength_nm,
-                      irradiance_W_m2=irradiance_W_m2, counter=counter, spin=spin, axial_gradient=True)
-    gradient = force["gradient_N_nm3"]@frame
-    rows = [dict(ijk=s["ijk"], gradient=np.column_stack([v.real, v.imag]).tolist())
-            for s, v in zip(sites, gradient)]
-    out = solve(index_gradient=rows)["index_gradient"]
-    if out["status"] != "converged":
-        raise ArithmeticError(out["status"])
+                      irradiance_W_m2=irradiance_W_m2, counter=counter, spin=spin,
+                      axial_gradient=True, flux_gradients=flux_gradients)
     ids = [s["ijk"] for s in sites]
-    if ids != [s["ijk"] for s in out["sites"]]:
-        raise ArithmeticError("mismatched site ordering")
-    return dict(ijk=ids, points_nm=points, axial_N=force["force_N"][2], gradient_N_nm3=gradient,
-                real_N=np.array([s["d_real"] for s in out["sites"]]),
-                imag_N=np.array([s["d_imag"] for s in out["sites"]]))
+    result = dict(ijk=ids, points_nm=points, axial_N=force["force_N"][2])
+    if flux_gradients:
+        result.update(net_W=force["net_W"], torque_Nm=force["torque_vector_Nm"][2])
+    for unit in (("N", "W", "Nm") if flux_gradients else ("N",)):
+        key = "gradient_"+unit+"_nm3"
+        gradient = force[key]@frame
+        rows = [dict(ijk=s["ijk"], gradient=np.column_stack([v.real, v.imag]).tolist())
+                for s, v in zip(sites, gradient)]
+        out = solve(index_gradient=rows)["index_gradient"]
+        if out["status"] != "converged":
+            raise ArithmeticError(out["status"])
+        if ids != [s["ijk"] for s in out["sites"]]:
+            raise ArithmeticError("mismatched site ordering")
+        result[key] = gradient
+        for component in ("real", "imag"):
+            result[component+"_"+unit] = np.array([s["d_"+component] for s in out["sites"]])
+    return result

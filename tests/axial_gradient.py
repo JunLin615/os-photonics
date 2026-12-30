@@ -9,9 +9,12 @@ sphere = dict(radius_nm=80, diameter_cells=4, center_nm=[3, -7, 11])
 with session() as run:
     def evaluate(change):
         z = 1.45+.03j+change
-        return axial(run, sphere=dict(sphere, n=[z.real, z.imag]), **args)
+        return axial(run, flux_gradients=True, sphere=dict(sphere, n=[z.real, z.imag]), **args)
     result = evaluate(0)
     for key, step in (("real_N", 1.), ("imag_N", 1j)):
         h = 1e-5
-        central = (evaluate(h*step)["axial_N"]-evaluate(-h*step)["axial_N"])/(2*h)
-        np.testing.assert_allclose(result[key].sum(), central, atol=1e-29, rtol=1e-7)
+        plus, minus = evaluate(h*step), evaluate(-h*step)
+        for field, tol in (("axial_N", 1e-29), ("net_W", 1e-20), ("torque_Nm", 1e-35)):
+            unit = field.split("_")[-1]
+            central = (plus[field]-minus[field])/(2*h)
+            np.testing.assert_allclose(result[key[:-1]+unit].sum(), central, atol=tol, rtol=1e-7)

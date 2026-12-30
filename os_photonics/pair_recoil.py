@@ -3,7 +3,8 @@ import numpy as np
 from scipy.special import spherical_jn
 
 
-def integrate(*, points_nm, polarization_nm3, wavelength_nm, irradiance_W_m2, counter, spin, axial_gradient=False):
+def integrate(*, points_nm, polarization_nm3, wavelength_nm, irradiance_W_m2, counter, spin,
+              axial_gradient=False, flux_gradients=False):
     """Sum ordered pairs with volume_recoil drive and polarization conventions."""
     r, p = np.asarray(points_nm, float), np.asarray(polarization_nm3, complex)
     if (r.ndim != 2 or not len(r) or r.shape[1] != 3 or p.shape != r.shape
@@ -20,6 +21,11 @@ def integrate(*, points_nm, polarization_nm3, wavelength_nm, irradiance_W_m2, co
     axial = k*((phase.conj()-np.conj(counter)*phase)*(p@pol.conj())).imag
     if axial_gradient:
         gradient = 1j*k*(phase-counter*phase.conj())[:, None]*pol
+    if flux_gradients:
+        net_derivative = 1j*k*e
+        angular_derivative = spin*net_derivative
+        generator = np.cross([0., 0., 1.], x)
+        rotated = np.cross([0., 0., 1.], p)
     removed = k*np.vdot(e, p).imag
     incoming = np.zeros_like(r)
     incoming[:, 2] = axial
@@ -56,6 +62,18 @@ def integrate(*, points_nm, polarization_nm3, wavelength_nm, irradiance_W_m2, co
             deriv += ((j1-5*h)*uz*t+h*p[:, 2])[..., None]*u
             deriv[..., 2] += h*t
             gradient[start:start+32] += 2j*constant*deriv.sum(axis=1)
+        if flux_gradients:
+            # C is the mean transverse kernel. Jz acting on the
+            # outgoing field rotates both its vector and source position.
+            section = slice(start, start+32)
+            kernel_p = a[..., None]*p+(b*t)[..., None]*u
+            net_derivative[section] -= 2*constant*kernel_p.sum(axis=1)
+            du = dot(u, generator)
+            orbital = ((-j1+h)*du)[..., None]*p
+            orbital += ((j1-5*h)*du*t+h*dot(p, generator))[..., None]*u
+            orbital += (h*t)[..., None]*generator
+            vector = a[..., None]*rotated+(b*dot(u, rotated))[..., None]*u
+            angular_derivative[section] += 2j*constant*(orbital-vector).sum(axis=1)
         first = grad.imag.sum(axis=0)
         momentum -= constant*first.sum(axis=0)
         projected = a[..., None]*left+(b*s)[..., None]*u
@@ -74,4 +92,9 @@ def integrate(*, points_nm, polarization_nm3, wavelength_nm, irradiance_W_m2, co
         result["quadratic_N_nm6"] = scale*k**4*len(p)/(6*np.pi*299792458)
         if not (np.isfinite(result["gradient_N_nm3"]).all() and np.isfinite(result["quadratic_N_nm6"])):
             raise ArithmeticError("unresolved sensitivity")
+    if flux_gradients:
+        result["gradient_W_nm3"] = scale*net_derivative
+        result["gradient_Nm_nm3"] = scale*angular_derivative/(299792458*k*1e9)
+        if not all(np.isfinite(result[key]).all() for key in ("gradient_W_nm3", "gradient_Nm_nm3")):
+            raise ArithmeticError("unresolved flux sensitivity")
     return result

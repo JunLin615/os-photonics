@@ -46,3 +46,13 @@ for delta in (1., 1j):
     slope = np.vdot(response["gradient_N_nm3"], change).real
     np.testing.assert_allclose((plus-minus)/2, slope, rtol=1e-10)
     assert abs((plus+minus)/2-exact["force_N"][2]) <= response["quadratic_N_nm6"]*np.linalg.norm(change)**2
+
+response = integrate(**case, flux_gradients=True)
+for delta in (1., 1j):
+    change = delta*rng.normal(size=p.shape)*1e5
+    plus, minus = [angular(**dict(case, polarization_nm3=p+sign*change), polar=25, azimuth=51)
+                   for sign in (1, -1)]
+    for key, central in [
+            ("gradient_W_nm3", (plus["net_W"]-minus["net_W"])/2),
+            ("gradient_Nm_nm3", (plus["modal_torque_Nm"]-minus["modal_torque_Nm"])/2)]:
+        np.testing.assert_allclose(central, np.vdot(response[key], change).real, rtol=1e-10)
