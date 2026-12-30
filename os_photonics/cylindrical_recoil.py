@@ -72,3 +72,38 @@ def first_moment(m, mu, weights, left, right):
     overlap = (a[:, hi].conj()*b[:, lo]+b[:, hi].conj()*a[:, lo])/2
     xy = (w*np.sqrt(1-u*u))@overlap.sum(axis=(1, 2))
     return np.array([xy.real, xy.imag, z])
+
+
+def circular_flux(*, moments, wavelength_nm, direction, transverse, spin, counter,
+                  irradiance_W_m2, nodes, cutoff):
+    """Axial vacuum flux for prescribed moments under a circular standing drive.
+
+    Both waves use (transverse + i spin direction × transverse)/sqrt(2).
+    counter is the complex reverse amplitude at the origin. Irradiance is
+    forward only. Net inward watts may differ from local heating.
+    """
+    z, x = _unit(direction), _unit(transverse)
+    if (abs(z@x) > 1e-12 or spin not in (-1, 1) or not np.isfinite(counter)
+            or not isfinite(irradiance_W_m2) or irradiance_W_m2 <= 0):
+        raise ValueError("expected orthogonal axes, unit spin, finite counter and positive irradiance")
+    m, mu, w, field = amplitudes(moments=moments, wavelength_nm=wavelength_nm,
+                                 direction=z, nodes=nodes, cutoff=cutoff)
+    k = 2*pi/wavelength_nm
+    factor = irradiance_W_m2*1e-18
+    light = 299792458
+    r = np.asarray([s["center_nm"] for s in moments])
+    p = _complex([s["moment_nm3"] for s in moments])
+    jones = (x+1j*spin*np.cross(z, x))/np.sqrt(2)
+    phase = np.exp(1j*k*(r@z))
+    incident = np.stack((phase, counter*phase.conj()))
+    ext = 4*pi*k*factor*(incident.conj()@(p@jones.conj())).imag
+    angular = factor*np.sum(abs(field)**2, axis=2)
+    power = w@angular
+    first = (w*mu)@angular.sum(axis=1)
+    omega = k*1e9*light
+    values = [ext.sum()-power.sum(), (ext[0]-ext[1]-first)/light,
+              (spin*ext.sum()-m@power)/omega, power[m != spin].sum()]
+    if not np.isfinite(values).all():
+        raise ArithmeticError("nonfinite circular flux")
+    return dict(zip(("net_W", "axial_N", "torque_Nm", "other_W"), map(float, values)),
+                m=m.tolist(), power_W=power.tolist())

@@ -171,7 +171,7 @@ For forces and moments, choose the appropriate input.
 * `python examples/sphere_momentum.py` compares [finite-cell models](docs/shellgrid.md)
   with a sphere. A coarse model can predict the wrong force direction
   despite power balance. [Internal field samples](docs/mie.md) separate
-  integration error from the solved field. See [open discrepancy #903](https://github.com/JunLin615/os-photonics/issues/903).
+  integration error from the solved field. See [spatial substitutions](docs/graded_spatial.md) and [open discrepancy #1110](https://github.com/JunLin615/os-photonics/issues/1110).
 * `python examples/alignment.py` checks the optical torque of a
   synthetic lossless anisotropic cell and the effect of changing the lever arm.
 * `python examples/mirror_couple.py` requires the [pinned Physics installation](docs/mirror_couple.md).
