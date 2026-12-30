@@ -162,7 +162,7 @@ def optimize_band(stack, *, source, range_deg, gap_n, bounds_nm,
 def exposure(design, *, source, ray_W, p_fraction, atol_W, max_intervals=256, run=None):
     """Worst total coating watts for one gap and an integrated p budget."""
     from heapq import heappush, heappop
-    from math import fsum
+    from math import fsum, exp
     if run is None:
         from . import solve as run
     rays = design["rays"]
