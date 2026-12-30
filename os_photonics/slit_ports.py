@@ -1,21 +1,42 @@
 """Uniform-sphere exclusion under known complex aperture and calibrated port scales."""
 from cmath import exp
 from itertools import combinations
-from math import fsum,isfinite,log,radians
+from math import fsum,isfinite,log,radians,sqrt,sin,pi
 import json
 import sys
 from .complex_gain import _real,_pair
 from .count_limits import _mean_interval
 from .slit_family import _coefficients,_links
 from .slit_raw import _frame
+from .slit_identify import clip
 from .slit_samples import _operator,_weights
 from .slit_solve import _validate,_proposal,_json
 
 
-def disk(*,frame,steps_deg,gains,dark,transfer,alpha):
+def _strip_hull(strips,cap):
+    polygon = [(-cap,-cap),(cap,-cap),(cap,cap),(-cap,cap)]
+    for a,b,(lo,hi) in strips:
+        polygon = clip(polygon,lambda p:a*p[0]+b*p[1]-lo)
+        polygon = clip(polygon,lambda p:hi-a*p[0]-b*p[1])
+    if not polygon:
+        return None
+    x,y = zip(*polygon)
+    center = complex((min(x)+max(x))/2,(min(y)+max(y))/2)
+    return center,max(abs(complex(*p)-center) for p in polygon)
+
+
+def disk(*,frame,steps_deg,gains,dark,transfer,alpha,uncertainty=None,all_steps=False):
     """Enclose the transfer-corrected complex field from four difference strips."""
-    if not 1e-12<=_real(alpha)<1:
-        raise ValueError("expected a frame risk")
+    if not 1e-12<=_real(alpha)<1 or type(all_steps) is not bool:
+        raise ValueError("expected a frame risk and boolean all_steps")
+    errors = dict(transfer=0,gain=0,reference=0,step_rad=0,dark=0)
+    if uncertainty is not None:
+        if set(uncertainty)!=set(errors):
+            raise ValueError("supply transfer, gain, reference, step_rad and dark errors")
+        errors.update(uncertainty)
+    if (not all(0<=_real(errors[k])<1 for k in ("transfer","gain","reference"))
+            or not 0<=_real(errors["step_rad"])<=pi or _real(errors["dark"])<0):
+        raise ValueError("invalid calibration uncertainty")
     z = complex(*_pair(transfer))
     if not abs(z):
         return None
@@ -23,25 +44,46 @@ def disk(*,frame,steps_deg,gains,dark,transfer,alpha):
     for j,k,n,_ in _frame(frame,[0,0],steps_deg,dark,gains):
         if type(n)!=int or not 0<=n<=10**15:
             raise ValueError("invalid raw count")
-        limits.append([(v-dark[k])/gains[k] for v in _mean_interval(n,log(16/alpha))])
+        low,high = _mean_interval(n,log(16/alpha))
+        a = max(0.,low-dark[k]-errors["dark"])/(gains[k]*(1+errors["gain"]))
+        b = (high-max(0.,dark[k]-errors["dark"]))/(gains[k]*(1-errors["gain"]))
+        if b<a:
+            return None
+        limits.append((a,b))
+    # Opposite-port sums determine |y|²+R² before transfer correction.
+    N = frame["events_per_unit"]
+    ref = [frame["reference"]*(1+sign*errors["reference"]) for sign in (-1,1)]
+    power = min((a[1]+b[1])/N for a,b in zip(limits[::2],limits[1::2]))-ref[0]**2
+    if power<0:
+        return None
+    cap = sqrt(power)
+    phase = cap*2*sin(errors["step_rad"]/2)
     strips = []
     for i,t in enumerate(steps_deg):
         a,b = limits[2*i:2*i+2]
-        # Re(field * transfer * exp(-i t)) = (plus - minus)/(2 N R).
-        p = z*exp(-1j*radians(t))
-        scale = 2*frame["events_per_unit"]*frame["reference"]
-        strips.append((p.real,-p.imag,[(a[0]-b[1])/scale,(a[1]-b[0])/scale]))
+        direction = exp(-1j*radians(t))
+        bounds = [v/(2*N*r) for r in ref for v in (a[0]-b[1],a[1]-b[0])]
+        strips.append((direction.real,-direction.imag,(min(bounds)-phase,max(bounds)+phase)))
     boxes = []
     for (a,b,x),(c,d,y) in combinations(strips,2):
         det = a*d-b*c
-        if abs(det)<=1e-10*abs(z)**2:
+        if abs(det)<=1e-10:
             continue
         corners = [complex(d*u-b*v,a*v-c*u)/det for u in x for v in y]
         center = sum(corners)/4
         radius = max(abs(v-center) for v in corners)
         if isfinite(radius+abs(center)):
             boxes.append((center,radius))
-    return min(boxes,key=lambda r:r[1]) if boxes else None
+    if not boxes:
+        return None
+    if all_steps:
+        hull = _strip_hull(strips,cap)
+        if hull is None:
+            return None
+        boxes.append(hull)
+    center,radius = min(boxes,key=lambda r:r[1])
+    drift = errors["transfer"]
+    return center/z,(radius+abs(center)*drift)/(abs(z)*(1-drift))
 
 
 def bound(*,study,samples,alpha,calibrated,poisson,phases=32):
@@ -50,7 +92,7 @@ def bound(*,study,samples,alpha,calibrated,poisson,phases=32):
             or type(phases)!=int or not 8<=phases<=128):
         raise ValueError("expected risk, 1–64 readings and 8–128 phases")
     if calibrated is not True or poisson is not True:
-        return dict(status="unresolved",reason="known port, field and aperture calibration required")
+        return dict(status="unresolved",reason="bounded port and field calibration and known aperture required")
     rows = []
     errors = []
     for item in study["readings"]:

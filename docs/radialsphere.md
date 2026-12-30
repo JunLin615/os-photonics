@@ -1843,3 +1843,37 @@ counts can invalidate the simultaneous error budget.
 安装本包和 Node 后即可离线复算首组模拟计数，无需基准脚本及数值库。
 先检查四个监测结果，再查看强度、正交余量和固定投影。条件力区间
 上限约 −3.49246e−23 N。看到计数后修改设计可能破坏原风险预算。
+
+### Port calibration uncertainty / 端口标定误差
+
+```sh
+python -I tests/slit_ports.py
+python benchmarks/slit_port_errors.py
+```
+
+For bounded port calibration in `slit_ports`, add `uncertainty` to
+each ports object. Supply fractional radii `transfer` (complex),
+`gain` (each real port gain), `reference` (reference amplitude),
+plus `step_rad` (absolute phase per step) and `dark` (absolute mean
+counts per port). The aperture and illumination remain known.
+Absent uncertainties mean exact parameters.
+
+Port sums cap field modulus before transfer correction. For a cap Y
+and phase radius δ, add 2Y sin(δ/2) to the quadrature strip widths.
+With `all_steps=true`, intersect the four strips with the field cap
+square. Enclose that polygon in a disk using its bounding rectangle
+center and farthest vertex. Retain the smaller radius of this disk
+and the best two-strip disk. Finally divide by nominal transfer and
+charge the full relative complex drift including products.
+
+[Fresh synthetic acquisitions](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225278276)
+covered the true normalized fields in every case. At 1e−7 fractional
+radii and 1e−7 rad step error both methods excluded the zero-extra-
+discrepancy model in both trials. All-strip lower bounds were 1.633e−6
+and 1.864e−6 at both resolutions. At 2e−6 both methods left both
+trials unresolved. Neither excluded the original 1e−4 tolerance.
+
+允许传递复倍率、两端口增益、参考振幅、步进相位和暗场同时偏移。
+按双端口和约束场模，再求四条相位约束的交集。四组新模拟均覆盖。
+误差档 1e−7 时两例均排除无附加差异模型，2e−6 时两例均未决。
+原容差未排除任何一组。
