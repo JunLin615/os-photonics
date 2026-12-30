@@ -118,6 +118,18 @@ function generator(layer,s,w) {
   return {G:map(D,z=>times(z,[0,2*Math.PI*d/w])),e,ez};
 }
 
+function absorbingExit(n,s) {
+  const eps=epsilon(n), x=eps[0]-s*s, y=eps[1]
+  if (!positive(y)) throw Error("expected strictly absorbing substrate")
+  // Outgoing sqrt(epsilon-s^2), avoiding cancellation on either side of cutoff.
+  const big=Math.sqrt((Math.hypot(x,y)+Math.abs(x))/2), small=y/(2*big)
+  const q=x>=0?[big,small]:[small,big]
+  // epsilon/q = q + s^2/q has manifestly positive real part.
+  const p=add(q,scale(reciprocal(q),s*s))
+  if (![p[0],q[0],q[1]].every(positive)) throw Error("unresolved absorbing substrate")
+  return [[p,Z],[Z,q]]
+}
+
 function admittance(n,s) {
   const q2=n*n-s*s;
   if (!Number.isFinite(q2) || Math.abs(q2)<1e-14*n*n) throw Error('unresolved port cutoff');
@@ -227,11 +239,11 @@ function flux(state,incident) {
 }
 
 function oblique({wavelength_nm:w, angle_deg:angle=0, incident_n:n=1,
-                                   substrate_n:ns, layers=[], excitation},gap) {
-  if (![w,n,ns].every(positive) || !Number.isFinite(angle) || Math.abs(angle)>=90 ||
+                                   substrate_n:ns, layers=[], excitation},gap,absorbing=false) {
+  if (![w,n].every(positive) || (!absorbing&&!positive(ns)) || !Number.isFinite(angle) || Math.abs(angle)>=90 ||
       !Array.isArray(layers)) throw Error('positive wavelength, real positive ports and |angle| < 90 required');
   const s=n*Math.sin(angle*Math.PI/180);
-  const incident=admittance(n,s), exit=admittance(ns,s);
+  const incident=admittance(n,s), exit=absorbing?absorbingExit(ns,s):admittance(ns,s);
   const end=sum(incident,exit), inverse=inverse2(end);
   const diagnostics={max_transfer_condition:1,boundary_condition:condition(end,inverse),
     max_feedback_condition:1,layer_doublings:[]};
@@ -357,6 +369,14 @@ function profile({[trace]:records,source,jones,intervals:N=16,fields=false,integ
 }
 
 module.exports=q=>oblique(q)
+// Keep downstream real-port kernels on their original domain.
+module.exports.direct=q=>{
+  if (!Array.isArray(q.substrate_n)) return oblique(q)
+  if (typeof q.source!=="string"||!q.source.trim())
+    throw Error("supply provenance for complex substrate index")
+  const out=oblique(q,undefined,true)
+  return {...out,substrate_A:out.T,exit_kind:"absorbing_halfspace"}
+}
 module.exports.terminated=(q,gap)=>{
   if(gap===undefined)throw Error("Missing mirror spacing")
   return oblique(q,gap)

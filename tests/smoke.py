@@ -3583,3 +3583,31 @@ response = subprocess.check_output([sys.executable,"-I","-m","os_photonics.parti
     input=json.dumps(dict(elements=[0,0,1,1,0,0],source="synthetic",radius=.01)),text=True)
 assert abs(json.loads(response)["cross_power_fraction"][1]-.01/2**.5)<1e-14
 print("Six-element check",measured,response)
+
+import cmath
+from math import radians, sin, cos
+load_case = dict(task="oblique",source="synthetic halfspace",angle_deg=56,
+                 wavelength_nm=600,substrate_n=[3.7,.12])
+for n1,n2 in [(1,3.7+.12j),(1.5,1+1e-7j),(1,.2+4j)]:
+    wave = solve(dict(load_case,incident_n=n1,substrate_n=[n2.real,n2.imag]))["result"]
+    theta = radians(56)
+    kz = cmath.sqrt(n2*n2-(n1*sin(theta))**2)
+    ci,ct = cos(theta),kz/n2
+    rp = (n1*ct-n2*ci)/(n1*ct+n2*ci)
+    rs = (n1*ci-n2*ct)/(n1*ci+n2*ct)
+    for j,amp in enumerate([rp,rs]):
+        assert abs(complex(*wave["r"][j][j])-amp)<2e-13
+        assert abs(wave["substrate_A"][j]+abs(amp)**2-1)<2e-13
+        assert wave["T"][j]>0 and wave["A"][j]==0
+
+coating = dict(n_o=[1.6,.012],n_e=[1.95,.02],axis=[1,1,0],thickness_nm=82)
+backing = dict(axis=[0,0,1],n_o=[3.7,.12],n_e=[3.7,.12],thickness_nm=20000)
+infinite,finite = [x["result"] for x in solve([
+    dict(load_case,layers=[coating]),dict(load_case,substrate_n=1,layers=[coating,backing])])]
+assert max(finite["T"])<1e-20 and max(infinite["T"])>.9
+for j in range(2):
+    assert abs(infinite["substrate_A"][j]-finite["layer_A"][1][j])<1e-11
+    assert abs(infinite["A"][j]-finite["layer_A"][0][j])<1e-11
+    for i in range(2):
+        assert abs(complex(*finite["r"][i][j])-complex(*infinite["r"][i][j]))<1e-11
+print("Absorbing exit",infinite["substrate_A"],infinite["A"])
