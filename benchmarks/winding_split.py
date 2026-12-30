@@ -26,7 +26,7 @@ def budget(ref, green, sampled, frozen):
                 difference_W=factor*(norm(frozen)**2-norm(ref)**2))
 
 
-def trial(worker, setup, wave, j):
+def trial(worker, setup, wave, j, correction=None):
     axis, n, frame, *_, p, vol = setup
     points = p@frame.T
     fields, _ = voxel(worker, setup, step(points/R, j), 1+3*j, wave)
@@ -39,10 +39,18 @@ def trial(worker, setup, wave, j):
                          expansion=1, probes_nm=points)["electric_terms"][1]
         q = green["points_nm"]
         out = dict(green=green["far_nm"][-1])
+        if correction is not None:
+            known = correction(points, wave, j, grid["order"])
+            target = correction(q.reshape(-1, 3), wave, j, grid["order"])
         for name, field in (("sampled", exact), ("frozen", fields[0]*.006)):
             fit = reconstruct(points_nm=points, volume_nm3=vol, field=field,
                               targets_nm=q.reshape(-1, 3), radius_nm=R, mode=1+j, degree=4)
             out[name] = solve(**args, prescribed={1: fit["field"].reshape(q.shape)})["far_nm"][-1]
+            if correction is not None:
+                fit = reconstruct(points_nm=points, volume_nm3=vol, field=field-known,
+                                  targets_nm=q.reshape(-1, 3), radius_nm=R, mode=1+j, degree=4)
+                fixed = (fit["field"]+target).reshape(q.shape)
+                out[name+"_corrected"] = solve(**args, prescribed={1: fixed})["far_nm"][-1]
         predictions.append(out)
     for d in STEPS:
         low, ref = [r[d] for r in refs]
@@ -50,7 +58,8 @@ def trial(worker, setup, wave, j):
         values = {k: scale*v for k, v in predictions[-1].items()}
         powers = [2*np.pi*1e-15*norm(v)**2 for v in (low, ref)]
         row = dict(axis=axis, n=n, wave=wave, winding=j, d=d, powers_W=powers,
-                   ref_nm=pair(ref), shift_nm=norm(low-ref), **budget(ref, **values))
+                   ref_nm=pair(ref), shift_nm=norm(low-ref), **budget(ref, values["green"], values["sampled"],
+                                                           values["frozen"]))
         if min(powers) <= 1e-36:
             yield dict(row, status="weak")
             continue
