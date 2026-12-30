@@ -34,8 +34,36 @@ def _net_share(row,off,alpha):
     return min(values),max(values)
 
 
+def _common(rows, m, total):
+    """Use only the two zero orders to trim a common gain, rounding outward."""
+    lower, upper = max(t[2] for t in rows), min(t[3] for t in rows)
+
+    def moment_sum(gain, index):
+        return sum(2*_share(rows[i][index], gain)-1 for i in (0, m))
+
+    if lower > upper or moment_sum(upper, 0) > total or moment_sum(lower, 1) < total:
+        return None
+    lo, hi = lower, upper
+    for _ in range(48):
+        mid = (lo+hi)/2
+        if moment_sum(mid, 0) > total:
+            lo = mid
+        else:
+            hi = mid
+    left = lo
+    lo, hi = lower, upper
+    for _ in range(48):
+        mid = (lo+hi)/2
+        if moment_sum(mid, 1) < total:
+            hi = mid
+        else:
+            lo = mid
+    return left, hi
+
+
 def solve(*,source,kind,risk,frames,independent_response,balanced_kernel,stationary,
-          stable_dark,simultaneous,independent_poisson,unsaturated,model,conditional=False):
+          stable_dark,simultaneous,independent_poisson,unsaturated,model,conditional=False,
+          common_gain=False, outward=False):
     """Inputs are normalized by the known incident power including the fixed tail."""
     if (not isinstance(source,str) or not source.strip() or kind not in ("synthetic","measured")
             or not 1e-12<=_number(risk)<1 or not 2<=len(frames)<=10 or len(frames)%2):
@@ -46,6 +74,11 @@ def solve(*,source,kind,risk,frames,independent_response,balanced_kernel,station
     if not all(x is True for x in (independent_response,balanced_kernel,stationary,stable_dark,
                                     simultaneous,independent_poisson,unsaturated)):
         return dict(result,reason="confirm acquisition and independent calibrated spectral kernels")
+    if type(common_gain) is not bool or type(outward) is not bool or (outward and conditional):
+        raise ValueError("use boolean options and unconditional counts for outward bounds")
+    raw_risk = _number(risk)/(4*len(frames)) if outward else None
+    if outward:
+        result["outward"] = True
     nominal = _interval(model["nominal_W"])
     residual = _number(model["residual_W"])
     y = list(map(_value,model["multipliers_W"]))
@@ -57,12 +90,12 @@ def solve(*,source,kind,risk,frames,independent_response,balanced_kernel,station
             not isinstance(model["source"],str) or not model["source"].strip()):
         raise ValueError("provide the matched reference moments, dual coefficients and power bound")
     result["model"] = model
-    intervals = []
+    rows = []
     seen = set()
     for i,row in enumerate(frames):
         key = row["id"]
         alpha = risk/len(frames)
-        dark = _Dark(row["dark"],1,alpha/4 if conditional else alpha)
+        dark = _Dark(row["dark"],1,alpha/4 if conditional else alpha, raw_risk=raw_risk)
         g,h = _interval(row["gain"])
         if (set(row)!={"id","T","C","dark","gain","state","order"}
                 or not isinstance(key,str) or not key.strip() or key in seen or dark.key in seen
@@ -80,7 +113,14 @@ def solve(*,source,kind,risk,frames,independent_response,balanced_kernel,station
             p,q = max(p,l),min(q,h2)
             if p>q:
                 return dict(result,status="count_mismatch")
-        intervals.append((2*_share(p,h)-1,2*_share(q,g)-1))
+        rows.append((p,q,g,h))
+    if common_gain:
+        gain = _common(rows, m, ref[0]+ref[m])
+        if gain is None:
+            return dict(result, status="gain_mismatch")
+        result["common_gain"] = _span(gain)
+        rows = [(p, q, *gain) for p, q, _, _ in rows]
+    intervals = [(2*_share(p,h)-1,2*_share(q,g)-1) for p,q,g,h in rows]
     result["observed"] = [_span(row) for row in intervals]
     # Fixed core total leaves one variable for the two zero-order powers.
     total = ref[0]+ref[m]

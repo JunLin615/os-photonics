@@ -82,7 +82,8 @@ def _gain(rows, indices, prior):
 class _Dark:
     """Shared blocked means. Relax across rows only for outer bounds."""
 
-    def __init__(self, dark, n, alpha):
+    def __init__(self, dark, n, alpha, *, raw_risk=None):
+        self.raw_risk = raw_risk
         if (set(dark) != {"T","C","duration_ratio","id"} or
                 not isinstance(dark["id"],str) or not dark["id"].strip()):
             raise ValueError("expected blocked T,C pair with ID and duration ratio")
@@ -100,7 +101,12 @@ class _Dark:
             count = row[name]
             if type(count) is not int or not 0 <= count <= 10**12:
                 raise ValueError("expected raw Poisson counts")
-            intervals[name] = tuple(F(x)/ratio for x in _mean_interval(count, self.threshold))
+            if self.raw_risk is None:
+                pair = _mean_interval(count, self.threshold)
+            else:
+                from .count_decimal import interval
+                pair = interval(count, risk=self.raw_risk)["bounds"]
+            intervals[name] = tuple(F(x)/ratio for x in pair)
         return intervals
 
     def add(self, row):

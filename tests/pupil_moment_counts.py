@@ -60,3 +60,11 @@ assert reply["status"]=="outer_only" and 0<reply["weighted"]<=reply["uniform"]
 standards[4]["T"] = 0
 assert lines(**example)["status"]=="holdout_mismatch"
 print("Known polynomial, held corruption and missing cubic assumption checked")
+
+shared = dict(args, common_gain=True, outward=True)
+gain_frames = [dict(f, gain=[.7, 1.3]) for f in frames]
+result = solve(**dict(shared, frames=gain_frames))
+g, h = result["common_gain"]
+assert .95 < g <= 1 <= h < 1.05
+assert solve(**dict(shared, frames=[dict(frames[0], gain=[.8, .9]), frames[1]]))["status"] == "gain_mismatch"
+assert solve(**dict(shared, frames=blank))["common_gain"] == [1., 1.]
