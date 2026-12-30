@@ -12,7 +12,8 @@ from .sector_pupil import _interval, _number
 
 def solve(*,source,kind,risk,frames,gain,model,maximum,peak_error,knots,powers,
           matched_hats,known_states,independent_response,balanced_kernel,stationary,
-          stable_dark,simultaneous,independent_poisson,unsaturated):
+          stable_dark,simultaneous,independent_poisson,unsaturated,
+          slope=None,shared_slope=False,panels=128):
     """Each core frame measures a normalized piecewise affine hat spectrum."""
     if (kind not in ("synthetic","measured") or not isinstance(source,str) or not source.strip()
             or not 1e-12<=_number(risk)<1 or len(powers)!=2 or not 2<=len(knots)<=32
@@ -30,6 +31,12 @@ def solve(*,source,kind,risk,frames,gain,model,maximum,peak_error,knots,powers,
     if (g<=0 or not 0<=cap<1 or not 0<=peak<=2 or knots[0]!=-1 or knots[-1]!=1
             or any(a>=b for a,b in zip(knots,knots[1:]))):
         raise ValueError("check gains, modulation, peak deviation and knots spanning [-1,1]")
+    if type(shared_slope) is not bool or type(panels) is not int or not 1<=panels<=1024:
+        raise ValueError("specify common slope as boolean and 1–1024 panels")
+    if slope is not None:
+        low,high = _interval(slope)
+        if low<=-1 or high>=1:
+            raise ValueError("spectral tilt must stay positive throughout the core")
     ref = list(map(_value,model["moments"]))
     n = len(ref)//2
     weights = {}
@@ -52,6 +59,7 @@ def solve(*,source,kind,risk,frames,gain,model,maximum,peak_error,knots,powers,
     target = F(plan["nominal_contrast"])
     bounds = [-target-radius,-target+radius]
     seen = set()
+    tilted = []
     for row in frames:
         info = dict(row)
         j,i = info.pop("state"),info.pop("hat")
@@ -69,12 +77,54 @@ def solve(*,source,kind,risk,frames,gain,model,maximum,peak_error,knots,powers,
         result["counts"][key] = _span(limits)
         if j!="tail":
             nominal = design_means[j,i]
+            if slope is not None:
+                mu = _moment(knots,i,1)
+                cross = sum(F(c)*_moment(knots,i,k+1)
+                            for k,c in enumerate(plan["coefficients"][j]))
+                extent = max(abs(knots[t]-mu) for t in range(max(0,i-1),min(len(knots),i+2)))
+                tilted.append((w,mu,nominal,cross-mu*nominal,peak*extent,
+                               _interval(result["counts"][key])))
+                continue
             if limits[0]>nominal+peak or limits[1]<nominal-peak:
                 return dict(result,status="peak_mismatch")
         for k,v in enumerate(_interval(result["counts"][key])):
             bounds[k] += w*v
+    if tilted:
+        pieces = panels if shared_slope and low<high else 1
+        step = (high-low)/pieces
+        retained = []
+        for index in range(pieces):
+            a,b = low+index*step,low+(index+1)*step
+            piece = _untilt(tilted,peak,a,b)
+            if piece is not None:
+                retained.append((a,b,piece))
+        if not retained:
+            return dict(result,status="slope_mismatch")
+        result.update(slope=list(slope),shared_slope=shared_slope,panels=pieces,
+                      retained=len(retained))
+        if shared_slope:
+            result["slope_hull"] = _span([retained[0][0],retained[-1][1]])
+        bounds[0] += min(piece[0] for _,_,piece in retained)
+        bounds[1] += max(piece[1] for _,_,piece in retained)
     return dict(result,status="outer_only",contrast_error=_span(bounds),
                 modulation_radius=_span([radius])[1])
+
+
+def _untilt(rows,peak,a,b):
+    # Observed mean = nominal-hat mean of actual contrast plus
+    # s/(1+s*mu) times its covariance with x. The normalized factor
+    # increases in s. Bound the unknown covariance of the deviation
+    # using the support radius around the mean of each hat.
+    lo = hi = F(0)
+    for mass,mu,nominal,cov,radius,(l,h) in rows:
+        terms = [s*(cov+d)/(1+s*mu) for s in (a,b) for d in (-radius,radius)]
+        lower = max(-1,nominal-peak,l-max(terms))
+        upper = min(1,nominal+peak,h-min(terms))
+        if lower>upper:
+            return None
+        lo += mass*lower
+        hi += mass*upper
+    return lo,hi
 
 
 if __name__=="__main__":

@@ -12,8 +12,9 @@ from os_photonics.pupil_moment_channel import _pooled
 KNOTS = [F(-1),F(-1,3),F(1,3),F(1)]
 
 
-def average(q,l,r,slope,offset):
+def average(q,l,r,slope,offset,*,moment=False,include_area=False):
     """Integrate the nominal and perturbed contrasts with affine weight."""
+    p = [F(0),offset,slope] if moment else [offset,slope]
     slack = -np.convolve(q,q)
     slack[0] += 1
     omega = 1024*mp.pi
@@ -22,12 +23,12 @@ def average(q,l,r,slope,offset):
         z = mp.mpf(str(u))
         e = mp.exp(1j*omega*z)
         osc = total = 0
-        for k,c in enumerate(np.convolve(slack,[offset,slope])):
+        for k,c in enumerate(np.convolve(slack,p)):
             osc = (e*z**k-k*osc)/(1j*omega)
             total += mp.mpf(str(c))*(z**(k+1)/(k+1)-osc.real)/2
         return total
 
-    nominal = sum(c*(r**(k+1)-l**(k+1))/(k+1) for k,c in enumerate(np.convolve(q,[offset,slope])))
+    nominal = sum(c*(r**(k+1)-l**(k+1))/(k+1) for k,c in enumerate(np.convolve(q,p)))
     shifted = float(nominal)-float(primitive(r)-primitive(l))/500
     grid = np.linspace(float(l),float(r),1+int(mp.ceil(512*(r-l))))
     t,w = np.polynomial.legendre.leggauss(16)
@@ -35,8 +36,14 @@ def average(q,l,r,slope,offset):
     x = grid[:-1,None]+half*(t+1)
     y = np.polynomial.polynomial.polyval(x,list(map(float,q)))
     mass = (float(offset)+float(slope)*x)*half*w
+    if moment:
+        mass *= x
+    area = sum(c*(r**(k+1)-l**(k+1))/(k+1) for k,c in enumerate(p))
+    assert abs(float(area)-mass.sum())<1e-13
     assert abs(float(nominal)-np.sum(mass*y))<1e-13
     assert abs(shifted-np.sum(mass*(y-.002*(1-y*y)*np.sin(512*np.pi*x)**2)))<1e-13
+    if include_area:
+        return np.array([float(area),float(nominal),shifted])
     return np.array([float(nominal),shifted])
 
 

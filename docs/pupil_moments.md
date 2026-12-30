@@ -1885,3 +1885,49 @@ peak_error 未知时给 null，采用被动上限 2。仅在 outer_only 时传�
 有符号偏差并累加两项风险。12 项全覆盖，只有 10¹² 且另证 0.002
 峰值界时两组均判正，周期例约 +1.04 至 +24.70 µW。仅被动时全跨零。
 未验证实际谱形、波长、补偿和峰值上限。
+
+### Normalized spectral tilt / 谱形倾斜与归一
+
+Optionally set slope=[low,high] strictly inside (−1,1) in
+pupil_channel_hats. Then matched_hats confirms that each realized
+core spectrum has density H(x)(1+s x)/(1+s μ), with H the nominal
+unit hat and μ its mean. Leave the tail fixed. By default s may
+vary independently by line. Set shared_slope=true only with evidence
+that one s applies across all core lines and states. The code
+subdivides its range into panels (default 128, up to 1024).
+
+For actual contrast y, the tilted mean equals the H mean plus
+s/(1+s μ) times the H covariance of x with y. Integrate the designed
+part of that covariance exactly. The remaining magnitude is at most
+peak_error times the largest |x−μ| on the support. Take endpoint
+products over each slope interval and reject it if any corrected
+mean cannot match the peak or passivity constraints. Add weighted
+intervals within each remaining panel before taking the hull.
+slope_hull may include excluded gaps. Neither it nor the contrast
+bounds prove one consistent response. No surviving panel yields
+slope_mismatch. This test uses the same numerical count intervals.
+
+Run `python benchmarks/pupil_channel_tilt.py` for the
+[registered comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8229854650).
+Use the nominal and periodic detectors, peak_error 0.002, and both
+endpoints of ±0.001, ±0.01 and ±0.05. Independent and shared
+(128 and 256 panels) bounds each cover all 24 synthetic cases.
+At 10⁸ none resolves the sign and width, at 10¹² each resolves
+4/12. For the 10¹² periodic +0.05 example, sharing tightens the
+lower power residual from −98.42 to −76.89 µW at 256 panels, still
+crossing zero. Omitting tilt gives seven conflicts, five misses
+and twelve intervals covering the truth. One miss reverses sign
+(10⁸, periodic +0.05). These slope and peak limits are hypothetical.
+
+可选 slope=[下界,上界] 严格位于 (−1,1) 内。此时 matched_hats
+确认每条实际核心谱均为名义帽谱 H 乘 1+s x，再除以 1+s μ，μ 为
+该帽谱均值。尾谱不变。默认各线独立，仅在两态各线确实共用同一
+斜率时设置 shared_slope=true。按 panels 等分，逐格用协方差修正，
+排除与峰值界或被动条件冲突的格，格内加权后再取包络。斜率包络
+可能包含空隙，不保证存在共同响应。无格保留时给 slope_mismatch。
+
+名义和周期两组、三档斜率上限、正负两端、两档总净计数。独立及
+共用 128、256 格均覆盖 24/24。低档均 0/12，高档均 4/12 通过
+原正号和宽度判据。忽略倾斜时有 7 项冲突、5 项漏界、12 项覆盖，
+其中 10⁸ 周期组 +0.05 误报负号。仅合成谱形族，实际偏差峰限和
+斜率仍需独立依据。
