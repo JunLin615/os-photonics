@@ -4132,3 +4132,33 @@ outside this direct-detector replay.
 可见增益后 6 项复幅失败；单项计数改零则只定位到该帧。限于生成
 程序指定的合成标定和暗计数条件，不含另行复算的原四通道周期、
 实测精度或其他参数的可行性判断。
+
+### Gain and geometry drift / 增益与几何漂移
+
+After installation run `python benchmarks/slit_drift.py` for 400 JSON lines.
+Replay the nominal case above first. Fix its proposed detector readings,
+all raw counts and the visible half-width. In each exposure let each of
+the two gains move independently in a complex disk of radius ρ. Move the
+visible center and each annular edge by up to 100ρ degrees. Only the
+optical comparison changes.
+
+For a reading y and nominal gain g, the largest possible |z−gy| at a
+geometry corner increases by ρ|y|. Maximize over corners. This gives
+an attainable lower bound on the worst residual. Add the interpolation
+remainder to get an upper bound. A single field exceeding the cap
+breaks a uniform guarantee even with one setting per exposure. Different
+failing fields need not share the same worst drift.
+
+| ρ | visible robust, gain / angles / both | annular robust, same order |
+|---|---|---|
+| 0, 1e−10, 1e−8 | 72 / 72 / 72 | 8 / 8 / 8 |
+| 1e−6 | 69 / 70 / 69 | 8 / 8 / 8 |
+| 1e−5 | 64 / 62 / 56 | 2 / 8 / 2 |
+
+All remaining fields admit counterexamples. At 1e−5 the S1 fields at
+(exposure, pixel) (0,2), (1,8), (3,8) pass each isolated drift but fail
+jointly. Indices start at zero. No inference about drift frequencies.
+
+在第三个非中心合成见证上固定复读数与计数，逐次曝光允许两路独立复增益漂移，
+同时改变可见中心和各环带边缘。ρ=1e−5 时三项 S1 单独受任一扰动均合格，
+合并扰动却有反例。反例不排除标称解，也不改变四通道共同见证。
