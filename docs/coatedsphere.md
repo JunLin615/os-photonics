@@ -1179,3 +1179,38 @@ high and 130/256 low cases. With uncertainty 0.01 the negative
 direction resolved 246 high and the positive direction 256 high.
 偏差绝对误差 0.001 时双向各判定高档 256、低档 130/256，误差
 0.01 时负向仍有 10 个高档未决。原三通道失配失败保留。
+
+### Finite transition at the spectral center / 中心有限过渡
+
+For the three side channels use e.g.
+`"transition":{"half_width":0.25,"gap":0.23}` on the frame.
+The monitor substitutes clip(t/r,−1,1) for sign(t) with r=half_width.
+The **broadening** still uses sign(t). The independently justified
+support gap means |t| ≥ gap. Use 0 if unknown. Both are in coordinates
+normalized by the spectral half width. At r=0 the monitor is ideal.
+The existing split_error must cover remaining nonideal response.
+
+For k=0,1,2 maximize xᵏ(1−x/r) on gap ≤ x ≤ r at
+max(gap,kr/(k+1)). The errors vanish for gap ≥ r. Add this uncertainty
+to the measured moments. Only increase the upper endpoint for |t|
+since the finite transition always underestimates it. These bounds
+use floating point with 2×10⁻¹⁵ absolute padding at nonzero errors.
+Run `python -I tests/line_transition.py` for analytic and grid checks.
+The [registered study](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8233289242)
+in `python -I benchmarks/line_transition.py` halves nominal photons per
+channel, preserving the original three-channel total. Backgrounds and
+calibration uncertainties remain fixed.
+
+补测分光器采用分段线性过渡，展宽核仍用符号函数。中心无光区
+须独立确认，未知时设为零。每通道名义光子减半，六通道总预算与
+原三通道相同，单通道背景保持不变。
+
+With the 0.23 gap and r=0.2, 0.25, 0.4 the method resolves respectively
+512, 512 and 384 high pairs per 512, and 256, 254 and 109 low. Without
+the gap it resolves 128, 128 and 96 high and no low. Both cover all
+side averages and forces. Ignoring the r=0.25 transition makes all
+high frames incompatible. It misses all low side averages even though
+the low force intervals cover. At r=0.4 all such frames are incompatible.
+有 0.23 空隙时三种过渡宽度的高档判定 512、512、384/512，
+无空隙信息仅 128、128、96。忽略 0.25 过渡时低档力区间虽覆盖，
+补测三矩的联合区间却全部漏掉真值。

@@ -12,10 +12,25 @@ from .spectral_centroid import infer
 sides_order = ("sign", "absolute", "signed_second")
 
 
+def transition_errors(*, half_width, gap):
+    """Suprema of |t|^k (1-|t|/half_width)_+ for k=0,1,2."""
+    if not all(type(x) in (float, int) and 0 <= x <= 1 for x in (half_width, gap)):
+        raise ValueError("require normalized transition and support gap in [0,1]")
+    if gap >= half_width:
+        return [0., 0., 0.]
+    errors = []
+    for k in range(3):
+        peak = max(gap, half_width*k/(k+1))
+        errors.append(min(1., nextafter(peak**k*(1-peak/half_width)+2e-15, inf)))
+    return errors
+
+
 def moments(*, source, kind, linear, quadratic, alpha, same_spectrum, calibrated_support,
-            cubic=None, sides=None):
+            cubic=None, sides=None, transition=None):
     """Each channel dictionary supplies its own counts and detector parameters."""
     channels = 2 if cubic is None else 3
+    if transition is not None and sides is None:
+        raise ValueError("a center transition requires side monitors")
     if sides is not None:
         if cubic is None or set(sides) != set(sides_order):
             raise ValueError("require a cubic monitor and all three side channels")
@@ -48,6 +63,12 @@ def moments(*, source, kind, linear, quadratic, alpha, same_spectrum, calibrated
         if any(r["status"] != "outer_bound" for r in inputs.values()):
             return dict(status="incompatible")
         extra["sides"] = {key: r["normalized"] for key, r in inputs.items()}
+        if transition is not None:
+            for key, error in zip(sides_order, transition_errors(**transition)):
+                low, high = extra["sides"][key]
+                if key != "absolute":
+                    low = max(-1., nextafter(low-error, -inf))
+                extra["sides"][key] = [low, min(1., nextafter(high+error, inf))]
         # Split any mass at t=0 equally. On each side the moments
         # of |t| satisfy M0 >= M1 >= M2 and M1² <= M0 M2.
         sign, absolute, signed_second = [arb(a).union(arb(b)) for a, b in
