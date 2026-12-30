@@ -156,7 +156,6 @@ def heat_history(packet, motion, times_s, node_centers_m, cell_nodes, *, source)
     count = len(node_centers_m)
     if not (grid["frame"]=="bench" and isinstance(source,str) and source.strip()
             and 1<=count<=4096 and len(cell_nodes)==len(packet["cells_W"])==nx*ny*nz
-            and all(type(i) is int and 0<=i<count for i in cell_nodes)
             and all(len(x)==3 and all(map(isfinite,x)) for x in node_centers_m)
             and 2<=len(times_s)<=4097 and count*(len(times_s)-1)<=1000000
             and all(map(isfinite,times_s)) and all(l<r for l,r in zip(times_s,times_s[1:]))):
@@ -179,11 +178,23 @@ def heat_history(packet, motion, times_s, node_centers_m, cell_nodes, *, source)
     # Sum the three harmonic coefficients before time integration.
     groups = [[] for _ in node_centers_m]
     errors = [[] for _ in range(3)]
-    for i,(index,row) in enumerate(zip(cell_nodes,packet["cells_W"])):
-        groups[index].append(row)
+    for i,(mapping,row) in enumerate(zip(cell_nodes,packet["cells_W"])):
+        if type(mapping) is int:
+            mapping = [(mapping,1.)]
+        if (not isinstance(mapping,(tuple,list)) or not 1<=len(mapping)<=8 or
+                not all(isinstance(pair,(tuple,list)) and len(pair)==2 for pair in mapping)):
+            raise ValueError("each cell needs a node or 1–8 weighted node pairs")
+        if not all(type(k) is int and 0<=k<count and type(w) in (float,int)
+                   and isfinite(w) and 0<=w<=1 for k,w in mapping):
+            raise ValueError("invalid node or allocation weight")
+        mass = fsum(w for k,w in mapping)
+        if abs(mass-1)>1e-12 or len({k for k,w in mapping})!=len(mapping):
+            raise ValueError("distinct nodes with weights summing to one required")
+        for k,w in mapping:
+            groups[k].append([v*(w/mass) for v in row])
         for j,pos in enumerate((i%nx,(i//nx)%ny,i//(nx*ny))):
-            delta = ((node_centers_m[index][j]-grid["origin_m"][j])
-                     -(pos+.5)*grid["spacing_m"][j])
+            delta = fsum((w/mass)*(node_centers_m[k][j]-grid["origin_m"][j])
+                         for k,w in mapping)-(pos+.5)*grid["spacing_m"][j]
             errors[j].append([delta*v for v in row])
     def collapse(rows):
         return [fsum(column) for column in zip(*rows)] if rows else [0.,0.,0.]

@@ -1959,3 +1959,21 @@ for i,(l,r) in enumerate(zip(timestamps,timestamps[1:])):
 assert heat_history(packet,dict(triangle,interpolation="unknown"),timestamps,
                     nodes,mapping,source="incomplete")["status"]=="unresolved"
 print("Heat map J",mapped["energy_J"],mapped["moment_change_W_m"])
+
+corners = [[x,0,z] for z in (-30e-9,30e-9) for x in (-15e-9,15e-9)]
+shares = []
+for i in range(8):
+    u,v = (i%2+.5)/2,(i//2+.5)/4
+    shares.append([[0,(1-u)*(1-v)],[1,u*(1-v)],[2,(1-u)*v],[3,u*v]])
+spread = heat_history(packet,triangle,timestamps,corners,shares,source="bilinear corner weights")
+assert max(abs(row[2]) for row in mapped["moment_change_W_m"])>1e-17
+assert max(abs(v) for row in spread["moment_change_W_m"] for v in row)<1e-26
+assert abs(mapped["energy_J"]-spread["energy_J"])<1e-18
+for invalid in ([[0,.25],[1,.5]],[[0,.5],[0,.5]],[[0,1.1],[1,-.1]]):
+    try:
+        heat_history(packet,triangle,timestamps,corners,[invalid]*8,source="bad map")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("accepted invalid weights")
+print("Corner mapping W m",spread["moment_change_W_m"])
