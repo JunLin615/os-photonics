@@ -63,7 +63,15 @@ v† layer_loss v 求各层吸收率。balance_norm 检查完整矩阵闭合。
 Integrate each binary Fourier coefficient analytically. Use the inverse
 rule for displacement normal to vertical walls. Propagate the coupled
 [Ex,Ey,Z₀Hy,−Z₀Hx] harmonic state by short matrix exponentials (scaled
-infinity norm ≤ 1/2, Taylor degree 16). Convert to scattering matrices
+infinity norm ≤ 1/2, Taylor degree 16). The generator has zero diagonal blocks.
+Even powers have only diagonal blocks and odd powers only off-diagonal
+blocks. Multiply the two active blocks per term, reducing the dense
+complex products in this series by a factor of four. The scaling,
+degree and subsequent interface eliminations are unchanged.
+传播矩阵生成元的对角块为零，奇偶次幂各自仅需递推两个非零块。
+此优化不改变谐波截断、展开阶数和倍增次数。
+
+Convert to scattering matrices
 and double at most 28 times, terminating the stack in outgoing modal
 admittances. Normal flux differences yield the layer loss matrices.
 There is no axial slice parameter. Long phases, near poles and high
