@@ -101,3 +101,43 @@ def reweight(*, channels, weights):
             raise ArithmeticError("nonfinite scaled series")
         result[key] = dict(data, terms_nm=terms)
     return result
+
+
+def radial_pair_basis(*, harmonics, **settings):
+    """Precompute through degree two for windings 0, ±j, including collisions."""
+    if (not isinstance(harmonics, dict) or len(harmonics) != 3
+            or any(type(k) is not int for k in harmonics)
+            or 0 not in harmonics or sum(harmonics) != 0):
+        raise ValueError("expected index harmonics 0, +j and -j")
+    return (basis(**settings, harmonics=harmonics, degrees=2),
+            basis(**settings, harmonics={0: harmonics[0]}, degrees=2))
+
+
+def radial_pair_weights(*, expansion, weights):
+    """Scale three profiles in the output of radial_pair_basis.
+
+    Check passivity and perturbation error separately at the new weights.
+    """
+    complete, radial = expansion
+    if (not isinstance(weights, dict) or set(weights) != set(complete[1, 1]["windings"])
+            or any(type(k) is not int or not np.isfinite(complex(v)) for k, v in weights.items())):
+        raise ValueError("expected all three finite weights")
+    j = max(weights)
+    a, b, c = (complex(weights[k]) for k in (j, -j, 0))
+    result = {}
+    for key, channel in complete.items():
+        order = channel["order"]
+        m = np.concatenate([np.arange(-l, l+1) for l in range(1, order+1)])-key[0]
+        terms = channel["terms_nm"].copy()
+        terms[1] *= np.where(m == 0, c, np.where(m > 0, a, b))
+        # m=0 relative to the incident spin admits two paths of opposite
+        # winding and the purely radial path. Split before applying weights.
+        for mode, gain in ((j, a*c), (-j, b*c), (2*j, a*a), (-2*j, b*b)):
+            terms[2, :, m == mode] *= gain
+        radial_term = radial[key]["terms_nm"][2, :, m == 0]
+        terms[2, :, m == 0] = (a*b*(terms[2, :, m == 0]-radial_term)
+                                + c*c*radial_term)
+        if not np.isfinite(terms).all():
+            raise ArithmeticError("nonfinite scaled series")
+        result[key] = dict(channel, terms_nm=terms)
+    return result

@@ -1899,3 +1899,37 @@ windows. The twelve second-degree misses are near-zero forces at
 独立叠加与一阶各联合通过 22/36，二阶 24/36。留出 β=i 时独立叠加
 的六个净项和四个转矩失败。β=−0.2+0.3i 时另有两个转矩失败。二阶
 净项和转矩全部达标，β=1、i 的轴力十二项仍未达相对要求，不判方向。
+
+### Radial and angular paths / 径向和角向路径
+
+With three perturbations of the index, use
+`saved = green_jones.radial_pair_basis(harmonics=profiles, **settings)`
+for windings 0, j and −j with positive integer j. Supply the same
+settings as basis(), omitting degrees. Pass
+`green_jones.radial_pair_weights(expansion=saved, weights={0:.5, 3:1, -3:1j})`
+for j=3 as channels to illuminate() with degree 0, 1 or 2.
+The weights multiply each supplied profile. Supply the two unmodified
+expansions together, and check the new index for passivity.
+
+At second degree the incident azimuthal order receives both radial
+squared and opposite-winding products. An extra zero-winding solve
+isolates the former. The remaining terms in this order scale by the
+product of the two angular weights. Each other order has unique
+multiplicities at fixed degree. This decomposition applies to fields
+before forming powers, torques or forces.
+
+For the [registered synthetic cases](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234110420)
+run `python -I tests/jones_radial_pair.py` after installation. All 16
+reuse comparisons against fresh second-order integrations agree
+within 3.8e−16 nm per standing wave and degree in Frobenius norm.
+Run `python benchmarks/jones_radial_pair.py` for the independent
+shell comparison. It adds a constant inside the parentheses of the
+two-winding perturbation above, uses the previous endpoints and
+reports an ablation dropping only the angular return paths.
+The held geometry changes both radius and wavelength.
+
+三种折射率扰动分别有 0、j 和 −j 绕向。二阶返回原入射角模的场
+同时包含零绕向平方项和相反绕向乘积项。另算零绕向场后可分离两者，
+先重组复场再算功率与力矩。仅限二阶，需复核新权重下的被动性。
+16 组重新积分与复用差均小于 3.8e−16 nm，但这不约束级数截断误差。
+另以连续壳层对照，留出组合同时改变半径和波长，无法单独归因。
