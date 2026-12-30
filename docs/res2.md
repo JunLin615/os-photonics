@@ -583,3 +583,27 @@ not estimate measurement error or establish a physical model.
 轴偏差取外界，原训练基准下仍有四个 M21 超界。这一结果依赖两端
 轴偏差跨波长、跨入射角保持不变。放宽容差后的变化是事后敏感性
 分析，不能把不再超界当作通过完整六项物理校验。
+
+### What if zero offsets are shared? / 共享零点误差
+
+This is a post-hoc sensitivity check at the same frozen angles.
+It uses both incidence sets together. Call axis_bias with spectra,
+source, frozen_deg, entry_error and bias_limit, or submit those fields
+to the partial_mueller CLI. Suppose each of M12,M21,M34,M43 has its
+own constant additive offset bounded by B after normalization. Each
+reading can also change independently by at most e. With t=y/(x+y)
+the signed residuals are (1−t)M21−t M12 and (1−t)M34+t M43.
+
+For either pair with residual extrema l,h, the shared offset can shift
+the entire interval by at most B. The least remaining entry error is
+max((h−l)/2,max(|h|,|l|)−B). A shift u in the first pair can be
+realized by offsets (−u,u), and v in the second by (v,v). Subtract
+the returned biases from the measurements to replay. If the half
+spread exceeds e, no constant offset suffices. Even a successful
+pair test leaves M33, M44 and joint physicality to check separately.
+
+两组入射角共十行，固定 30° 所选轴偏差。维持原训练逐项容差时，
+第一对关系至少需要约 0.000423255 的公共偏差额度。即使不限偏差，
+该对读数仍需至少 0.000507326 的逐项误差。程序回放假设额度 0.0004
+和 0.0005，后者使两对关系均不再排斥此误差模型。偏差用两组数据
+共同求得，不能当作独立校准、实际仪器规格或新留出验证。
