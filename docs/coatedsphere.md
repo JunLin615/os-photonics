@@ -1369,3 +1369,44 @@ generating spectra.
 重新优化后 2208 个候选均通过复核，276 帧中共同曝光未知、
 ±0.1% 或 ±1% 均有 248 帧可反号。精确给定 10⁶ 时仍有 242 帧。
 这与固定候选全部失败并存。剩余未找到的帧未定。
+
+### Continuous sign checks after witness search / 反例搜索后的连续界
+
+Run `python -I benchmarks/line_certificate.py < joint.jsonl` with the
+preceding output. The [registered subset](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8233659617)
+contains the 34 low frames without an exact-dose sign reversal in the
+search. The two conditions use either ordinary incident moment ranges
+or their intersection with the separate red and blue count bounds
+at exactly 10⁶ nominal photons per channel. The true generating
+moments must still lie inside. A bound concerns every spectrum
+satisfying those moment conditions, conditional on the count event
+and specified physical model.
+
+`os_photonics.line_certificate.sample` converts the Chebyshev polynomial
+into powers and averages each monomial after broadening. On each half
+of the band, write β=b sign(t). For even k, E[Uᵏ]=1/(k+1), for odd k
+it is 3β/(k+2). The dependence on β is affine. Enclose both bias
+endpoints and both limits at zero, hence also their mean for sign(0)=0.
+For a proposed cubic at+b₂t²+ct³, subtract it from the oriented force
+and check the minimum sampled residual. Deduct the optical remainder
+and a curvature allowance of (M+2|b₂|+6|c|)/(8n²) for n equal segments
+per half. M is the largest sum of absolute second derivative coefficients.
+Finally add the cubic expectation over the moment intervals.
+The LP only proposes coefficients. The Arb recheck is independent
+of its convergence tolerance. Use the same working precision for both
+steps. See `python -I tests/line_certificate.py` for a minimum between
+grid points and a discontinuity at the center.
+
+在精确曝光反例搜索剩余的 34 帧上，把候选三次式从带方向的力中扣除，
+用二阶导数界覆盖每个网格间隙，再加回三次式的矩区间下界。正负
+半轴分开求积，中心同时纳入两侧极限。线性规划只提供候选系数。
+
+Both grid levels give the same counts. At b=−0.05 the original
+moment box excludes reversals in 28/34 and exact exposure in 34/34.
+The six extra decisions have actual reversing witnesses when the
+common exposure is free. Allowing b=−0.05±0.001 leaves respectively
+24 and 28 decisions per 34. No projection of the calibrated uncertainty
+onto a single fitted bias is justified.
+两档网格一致。偏差固定真值时原矩界排除 28/34，精确曝光排除
+34/34。多出的六帧在共同光子总量未知时有反号见证。允许偏差
+±0.001 时分别为 24 和 28，不能把固定真值结果当成校准范围结果。
