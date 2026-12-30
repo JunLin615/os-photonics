@@ -1707,3 +1707,39 @@ fitting the random count realizations.
 力复算判定。相位循环两组无噪声真值分别有共增益负力相容球。独立
 增益时还各有一个正力解，最大残差含余量小于 1.017e−6。未拟合随机
 计数样本，搜索失败仅表示未决。
+
+### Fixed raw-count replay / 固定原始计数复算
+
+```sh
+python -I tests/slit_raw.py
+python benchmarks/slit_raw.py
+python benchmarks/slit_raw.py --export | python -I -m os_photonics.slit_raw
+```
+
+Use `slit_raw.check` for preselected Poisson predictions with known
+nuisance parameters. Label each frame and supply the raw `frame`,
+complex `field`, four reference `steps_deg`, plus/minus port `gains`
+and per-step `dark` means. A port mean is
+N g |field ± reference exp(iθ)|²/2 + dark. Add labeled `auxiliary`
+bins with count and mean. Allocate equal risk to each raw count
+and invert its two-sided Poisson Chernoff bound. Report rejected
+bins, total Poisson deviance and the maximum absolute standardized
+residual. A positive count at zero mean rejects the fixed prediction
+and leaves diagnostics null. No parameter search or estimated
+degrees of freedom enters this check.
+
+[Registered replay](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225035190)
+used 130 bins in each of four synthetic graded acquisitions, with
+the actual simulated calibration parameters. Strict shared-gain
+witnesses survived 1/4. At 10¹² events both lost 28 receiver bins
+each, with deviance above 16000. The independent-gain witnesses
+survived 4/4. Adding the normalized discrepancy determined from
+the noiseless inputs before inspecting counts reproduced the truth
+means by construction. All eight such replays survived. This last
+test checks the effect of the deterministic 1e−4 tolerance and
+provides no independent predictive evidence for the fitted models.
+
+按预先固定的电场、增益、相移和暗场直接预测各端口计数。每次采集
+130 个泊松区间，共增益候选严格预测通过 1/4，独立增益候选 4/4。
+加入从无噪声真值固定的模型差异后，八例均通过。后者按构造复现了真值
+均值，仅检验容差的影响，不能作为独立预测验证。
