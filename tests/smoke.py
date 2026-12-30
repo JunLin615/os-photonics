@@ -1665,6 +1665,31 @@ def phase_controls():
     print("Phase moments",uniform_first,prior,after,actual)
 
 phase_controls()
+
+from os_photonics.phase_moments import shutter
+def shutter_controls():
+    q = run_case(dict(task="examples"))["piston"]
+    opts = dict(sections=[mirror(-.8),mirror(.8)],basis="s",run=run_case)
+    full = shutter(q,**opts)
+    assert abs(full["transmitted_fraction"]-.36**2/(1-.64**2))<1e-12
+    assert full["moment_bounds"]["status"]=="bounded"
+    assert abs(full["reference"]["fractions"][0]-.5)<1e-12
+    # Clip a longer ramp to 2.6 turns and a nonzero phase center.
+    import cmath
+    import math as m
+    def z(t):
+        return (.17+(t-.5)*10.4*m.pi)*633/(4*m.pi)
+    ramp = dict(q,history_s_nm=[[0,z(0)],[1,z(1)]],window_s=[.25,.75])
+    value = shutter(ramp,**opts)
+    n = 8192
+    independent = sum(abs(.36/(1-.64*cmath.exp(1j*(.17+5.2*m.pi*((j+.5)/n-.5)))))**2
+                      for j in range(n))/n
+    assert abs(independent-value["transmitted_fraction"])<2e-9
+    hold = shutter(dict(ramp,history_s_nm=[[0,0],[1,0]]),**opts)
+    assert abs(hold["transmitted_fraction"]-1)<1e-12
+    assert shutter(dict(q,window_s=[-.1,.4]),**opts)["status"]=="unresolved"
+    print("Shutter loop",full["transmitted_fraction"],value["transmitted_fraction"],independent)
+shutter_controls()
 _worker_scope.close()
 
 from os_photonics.cubepolar import build, replay
