@@ -321,6 +321,34 @@ permits both original assignments. At nominal responses 0.9 and 0.1,
 one gives 300 mW with a common background response of 0.4 and the other
 with zero. These are different admissible calibrations for one observation.
 
+### Common scale and a nonflat normalization channel
+
+For two spots, replace monitor.range_W by this monitor.ratio object.
+The outer response and background_response still describe the numerator.
+
+```json
+{"numerator_e":[2250,2250],"denominator_e":[2500,2500],
+ "response":[0.8,0.2],"background_response":[0.1,0.1]}
+```
+
+Both intervals describe simultaneous, linear, dark-corrected equivalent
+electrons under the same unknown positive conversion scale. Include any
+relative gain uncertainty. The incident power for the coating is still
+specified separately. No shot-noise confidence level is implicit.
+
+Obtain the interval of count ratios by opposite endpoints. For the
+lower test multiply the upper reference response by the upper observed
+ratio and compare with the minimum numerator. Reverse endpoints for the
+other test. Both inequalities remain affine in t. Refuse a denominator
+interval containing zero or a potentially dark modeled reference.
+Use independently variable calibration boxes, not an assumption about
+statistical independence. Known parameter correlations can tighten them.
+
+With numerator responses [0.9,0.1] at 600 nm and zero elsewhere,
+the above ratio gives (0.1/3+0.8t)/(0.4/3+0.6t)=0.9, hence t=1/3.
+An identical second channel and equal readings would leave all t
+possible. Scaling both count intervals equally cannot resolve that case.
+
 ### Surface loads / 表面节点载荷
 
 With both packages installed (Physics

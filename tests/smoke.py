@@ -493,6 +493,28 @@ for endpoint in ("lower","upper"):
     required=(.30-.1/3-.8*t)*1.5
     assert -1e-12<=required<=.4+1e-12
 print("Pickup leakage",small_leak["range_W"],large_leak["range_W"])
+
+def ratio_pickup(counts,r,bg,den=(2500,2500)):
+    return joint_reading([[True,True],[True,True]],dict(
+        source="synthetic common scale",wavelength_nm=600,response=[.9,.1],
+        ratio=dict(numerator_e=counts,denominator_e=den,response=r,background_response=bg),
+        simultaneous=True,saturated=False))
+flat = ratio_pickup([2900,3000],[.25,.25],[.25,.25])
+assert flat["range_W"][0]>.085
+assert ratio_pickup([5800,6000],[.25,.25],[.25,.25],(5000,5000))["range_W"]==flat["range_W"]
+redundant = ratio_pickup([2500,2500],[.9,.1],[0,0])
+assert redundant["range_W"][0]<.085<redundant["range_W"][1]
+spectral = ratio_pickup([2250,2250],[.8,.2],[.1,.1])
+assert spectral["range_W"][0]>.085
+assert abs(spectral["lower"]["flow"][0][0]-1/3)<1e-10
+for ref,den in [([0,0],[2500,2500]),([.25,.25],[0,10])]:
+    try:
+        ratio_pickup([2500,2500],ref,[0,0],den)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("dark normalization")
+print("Relative pickup",flat["range_W"],redundant["range_W"],spectral["range_W"])
 assert len(imported["provenance"]["constants_sha256"]) == 64
 with TemporaryDirectory() as tmp:
     partial = Path(tmp) / "partial.csv"
