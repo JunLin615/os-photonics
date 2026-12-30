@@ -333,3 +333,20 @@ exact mechanical knots and fixed exposure durations.
 四窗拟合后单独预测 13–14 ms 窗的差分读数。用读数差消去共同偏置，
 保留每个时段的增益范围和各窗运动插值误差。只检验此合成模型内的预测，
 未把力学离散、探测器噪声或漂移归因于钟差。
+
+#### Joint readout prediction / 联合预测读数
+
+Pass predict_window_s=[start,end] to clock_candidates. Each surviving
+bin then includes prediction_e for a fifth (or otherwise unused) shutter
+with the same gain and bias, before additional readout uncertainty.
+For each point (g,u) in the clipped region change coordinates to (u/g,1/g).
+A lower or upper bias plane a−hg−mu becomes a/g−h−m(u/g) after division
+by g. Reuse the [active background constraints](walkoff.md) to bound the
+new chord plus bias in these coordinates. This preserves the calibration
+correlations. Include the new exposure's own chord error, and keep the
+union over bins. A shutter outside the time history is unresolved even
+when all the original readings were covered.
+
+将未参与拟合的曝光窗传给 predict_window_s，按每个可行时段保留 prediction_e。
+联合投影考虑增益、偏置、钟差之间的约束，预测额外的读出噪声要单独计入。
+测试用恒定相位速度解析积分检查留出窗与时间覆盖不足的情况。

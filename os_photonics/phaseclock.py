@@ -1,6 +1,7 @@
 """Joint timing uncertainty for rectangular phaseface exposures."""
 from math import cos, sin, tau, fsum, isfinite
 from . import solve
+from .coherence import _predict
 
 
 def balanced_shift(device, windows, offset_s, *, source, pieces=16):
@@ -99,7 +100,7 @@ def _clip_clock(vertices, x, y, limit):
     return result
 
 
-def clock_candidates(device, frames, offset_s, *, gain, bias_e, source, pieces=16):
+def clock_candidates(device, frames, offset_s, *, gain, bias_e, source, pieces=16, predict_window_s=None):
     """Retain common shift bins consistent with outer count intervals.
 
     Frame values are integrated plus-minus readings, with one additive
@@ -125,6 +126,14 @@ def clock_candidates(device, frames, offset_s, *, gain, bias_e, source, pieces=1
             return prediction
         predictions.append(prediction)
 
+    future = None
+    if predict_window_s is not None:
+        l,r = predict_window_s
+        future = balanced_shift(device,[[l,r,1.]],offset_s,source=source,pieces=pieces)
+        if future["status"] != "bounded":
+            return future
+        if not isfinite(1/g0):
+            raise ValueError("unresolved reciprocal gain")
     kept = []
     samples = predictions[0]["samples"]
     for k in range(pieces):
@@ -149,9 +158,24 @@ def clock_candidates(device, frames, offset_s, *, gain, bias_e, source, pieces=1
             left,right = samples[k]["shift_s"],samples[k+1]["shift_s"]
             shifts = [left+(right-left)*(u/g) for g,u in region]
             gains = [g for g,u in region]
-            kept.append(dict(bin_index=k,offset_s=[min(shifts),max(shifts)],
-                             gain=[min(gains),max(gains)]))
+            candidate = dict(bin_index=k,offset_s=[min(shifts),max(shifts)],
+                             gain=[min(gains),max(gains)])
+            if future is not None:
+                # Transform the polygon to (fraction, inverse gain).
+                # Each bias plane a-h*g-m*u divided by g becomes
+                # -m*f+a/g-h. The shared calibration projection can
+                # now use the same active facets as coherence scans.
+                polygon = [(u/g,1/g) for g,u in region]
+                def planes(bounds):
+                    return [(-m,a,-h) for a,h,m in bounds]
+                curve = dict(samples=[s["balanced_e"] for s in future["samples"][k:k+2]],
+                             interpolation_error=future["chord_error_e"][k])
+                low,high = _predict(polygon,planes(lower),planes(upper),curve,0)
+                if low>high:
+                    raise ValueError("unresolved prediction scale")
+                candidate["prediction_e"] = [low,high]
+            kept.append(candidate)
     return dict(status="possible" if kept else "inconsistent",source=source,
                 clock=device["exposure"]["clock"],frames=frames,gain=gain,bias_e=bias_e,
-                offset_s=offset_s,candidates=kept,
+                offset_s=offset_s,candidates=kept,predict_window_s=predict_window_s,
                 predicted_e=[p["bin_bounds_e"] for p in predictions])
