@@ -66,13 +66,7 @@ def weighted_trap(*, iterations, cells, phases, order, samples, phase_residual=F
         if power_error:
             data = dict(data, incident_W=data["incident_W"]+power_error)
         front = trial[1][1]
-        drive, _ = _response(data["thermal"], np.tile(derivative, (order+1, 1)), data["frequency_Hz"])
-        weight = np.pad(front, (0, order-1))
-        for _ in range(iterations):
-            # Only propose a weight here. The check retains the extra harmonic.
-            forcing = _drive(data["incident_W"], data["peak_W"], weight)
-            weight = drive[:, 0]*forcing[:-1]
-            weight[:2] += front
+        weight = _forced_weight(data, derivative, order, iterations, front)
         if not weight[0].real > 0:
             return dict(status="unresolved_weight")
         weight = weight/weight[0].real
@@ -85,6 +79,18 @@ def weighted_trap(*, iterations, cells, phases, order, samples, phase_residual=F
             checked["phase_aligned"] = True
             checked["amplitude_error_W"] = aligned[1]
     return checked
+
+
+def _forced_weight(data, derivative, order, iterations, front):
+    import numpy as np
+    drive, _ = _response(data["thermal"], np.tile(derivative, (order+1, 1)), data["frequency_Hz"])
+    weight = np.pad(front, (0, order-1))
+    for _ in range(iterations):
+        # Only propose a weight here. The check retains the extra harmonic.
+        forcing = _drive(data["incident_W"], data["peak_W"], weight)
+        weight = drive[:, 0]*forcing[:-1]
+        weight[:2] += front
+    return weight
 
 
 def _front_weight(data, derivative, iterations, phases):
