@@ -99,6 +99,8 @@ module.exports=function crossedgap({source,device,gap_nm:d,gap_n:g=1,atol,incide
     check(refine===undefined || (refine===2 && H===1 && (!restricted || select.metric==='pair_power')),
       'Compare H=1 to H=2. Tilted or multiple-order refinement requires pair_power')
     info.selection=choose(select,closed,full,filtered,w,H)
+    if (select.drift!==undefined)
+      info.selection.drift=averageDrift(select,info.selection,source,complete,full)
     if (refine!==undefined) {
       const profile={...complete,harmonics:refine}
       const high=restricted?pairColumns(source,profile,full,info.selection.pair.input_indices):
@@ -129,7 +131,7 @@ module.exports=function crossedgap({source,device,gap_nm:d,gap_n:g=1,atol,incide
 function choose(spec,closed,full,filtered,w,H) {
   const pairMode=spec?.metric==='pair_power'
   check(spec && typeof spec==='object' && !Array.isArray(spec) &&
-    Object.keys(spec).every(k=>['metric','tolerance','max_trials','outputs','compare_harmonics'].includes(k) || (pairMode && k==='pair')),
+    Object.keys(spec).every(k=>['metric','tolerance','max_trials','outputs','compare_harmonics'].includes(k) || (pairMode && ['pair','drift'].includes(k))),
     'Unknown selection parameter')
   const {metric='amplitude',tolerance,max_trials=4,outputs}=spec??{}
   check(['amplitude','power','pair_power'].includes(metric) && positive(tolerance) &&
@@ -234,6 +236,9 @@ function pairResponse(pair,full,rows) {
       base+=p*dot(x,x)+q*dot(y,y)
       fringe=sum(fringe,scale(product([x[0],-x[1]],y),2*Math.sqrt(p)*Math.sqrt(q)))
     }
+    return response(base,fringe)
+  }
+  function response(base,fringe) {
     const nominal_W=total*(base+product(coherence,fringe)[0])
     const span=total*radius*Math.hypot(...fringe)
     check(Number.isFinite(nominal_W+span),'Unresolved received power')
@@ -242,18 +247,20 @@ function pairResponse(pair,full,rows) {
   const reference=receive(full.S)
   return {
     info:{input_indices:[a,b],incident_W:total,coherence,radius,reference},
-    compare(S) {
-      const candidate=receive(S)
-      const delta=difference(candidate.fringe,reference.fringe)
-      const bias=candidate.base-reference.base
-      const center=bias+product(coherence,delta)[0],length=Math.hypot(...delta)
-      const worst=Math.abs(center)+radius*length
-      const sign=center<0?-1:1
-      const worst_coherence=length?sum(coherence,[sign*radius*delta[0]/length,-sign*radius*delta[1]/length]):coherence
-      const achieved=Math.abs(bias+product(worst_coherence,delta)[0])
-      check(Number.isFinite(worst*total) && Math.abs(achieved-worst)<1e-12,'Unresolved coherence extremum')
-      return {candidate,worst,achieved,worst_coherence,worst_W:worst*total,nominal_error_W:center*total}
-    }
+    response,receive,
+    compare(S) { return compare(receive(S),reference) },
+    compareMeans:compare
+  }
+  function compare(candidate,reference) {
+    const delta=difference(candidate.fringe,reference.fringe)
+    const bias=candidate.base-reference.base
+    const center=bias+product(coherence,delta)[0],length=Math.hypot(...delta)
+    const worst=Math.abs(center)+radius*length
+    const sign=center<0?-1:1
+    const worst_coherence=length?sum(coherence,[sign*radius*delta[0]/length,-sign*radius*delta[1]/length]):coherence
+    const achieved=Math.abs(bias+product(worst_coherence,delta)[0])
+    check(Number.isFinite(worst*total) && Math.abs(achieved-worst)<1e-12,'Unresolved coherence extremum')
+    return {candidate,worst,achieved,worst_coherence,worst_W:worst*total,nominal_error_W:center*total}
   }
 }
 
@@ -348,4 +355,65 @@ function pairColumns(source,device,low,indices) {
   check(Number.isFinite(gain),'Unresolved refined power gain')
   return {S,ports,reference_planes_nm,passive_at_1e_8:gain<=1+1e-8,
     restricted:{input_indices:indices,columns,max_power_gain:gain,evaluations}}
+}
+
+// Quasistatic, uniformly distributed displacement of the rear pattern.
+// Average detector power coefficients before extremizing over coherence.
+// The carrier, illumination phases and detector stay fixed in the lab.
+function averageDrift(spec,selection,source,device,full) {
+  const {half_span_nm:v,atol_W,panels=1}=spec.drift??{}
+  const {period_nm:px,period_y_nm:py=px,harmonics:H=1,layers}=device
+  check(H===1 && Array.isArray(v) && v.length===2 && v.every(Number.isFinite) &&
+    Math.hypot(...v)>0 && positive(atol_W) && Number.isInteger(panels) && panels>=1 && panels<=4 &&
+    Object.keys(spec.drift).every(k=>['half_span_nm','atol_W','panels'].includes(k)) &&
+    Math.max(Math.abs(v[0])/px,Math.abs(v[1])/py)<=panels/4,
+    'Drift needs H=1, positive atol_W, a nonzero half_span_nm vector and 1..4 panels covering at most half a period each')
+  const [front,gap,rear]=layers
+  const pair=pairResponse(spec.pair,full,selection.output_indices)
+  const {reference,input_indices}=pair.info
+  const center=[(rear.shift_x_nm??0)%px,(rear.shift_y_nm??0)%py]
+  let evaluations=0,passive=full.passive_at_1e_8
+  const records=new Map()
+  function sample(t) {
+    if (records.has(t)) return records.get(t)
+    let value=reference
+    if (t!==0) {
+      const shifted={...rear,shift_x_nm:center[0]+t*v[0],shift_y_nm:center[1]+t*v[1]}
+      const r=pairColumns(source,{...device,layers:[front,gap,shifted]},full,input_indices)
+      passive=passive && r.passive_at_1e_8
+      evaluations+=r.restricted.evaluations
+      value=pair.receive(r.S)
+    }
+    records.set(t,value)
+    return value
+  }
+  function average(rule) {
+    const points=[]
+    for (let i=0;i<panels;i++) for (const [x,w] of rule) {
+      const t=(2*i+1-panels+x)/panels
+      points.push({t,weight:w/(2*panels),...sample(t)})
+    }
+    let base=0,fringe=[0,0]
+    for (const p of points) {
+      base+=p.weight*p.base
+      fringe=sum(fringe,scale(p.fringe,p.weight))
+    }
+    const mean=pair.response(base,fringe)
+    const std_W=Math.hypot(...points.map(p=>Math.sqrt(p.weight)*(p.nominal_W-mean.nominal_W)))
+    return {mean,std_W,points}
+  }
+  const both=(x,w)=>[[-x,w],[x,w]]
+  const coarse=average([[0,8/9],...both(Math.sqrt(3/5),5/9)])
+  const fine=average([[0,128/225],...both(.5384693101056831,.4786286704993665),
+    ...both(.906179845938664,.2369268850561891)])
+  const integration=pair.compareMeans(coarse.mean,fine.mean)
+  const std_change_W=Math.abs(fine.std_W-coarse.std_W)
+  const physical=pair.compareMeans(fine.mean,reference)
+  const frozen=selection.chosen?pair.compareMeans(selection.trials.at(-1).candidate,fine.mean):null
+  const resolved=passive && Math.max(integration.worst_W,std_change_W)<=atol_W
+  return {half_span_nm:v,panels,atol_W,passive,evaluations,...fine,
+    integration,std_change_W,physical,frozen,
+    quadrature_status:resolved?'within_tolerance':'unresolved',
+    frozen_status:resolved && frozen && frozen.worst<=selection.tolerance?'within_tolerance':'unresolved',
+    warnings:['uniform_line_displacement','fixed_coherence','same_harmonic_cutoff','quadrature_difference_only']}
 }
