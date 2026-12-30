@@ -74,5 +74,5 @@ def guided_fringe(*, arm_a, arm_b, wavelength_nm, bias_turns, sidebands, harmoni
     def report(values):
         return dict(dc=float(values[0].real), peak=values[1:].tolist())
 
-    return dict(dark=report(dark), bright=report(bright), rejected=report(rejected),
+    return dict(sidebands=sidebands, dark=report(dark), bright=report(bright), rejected=report(rejected),
                 port_tail=dict(dc=error, peak=2*error))
