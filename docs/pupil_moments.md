@@ -435,3 +435,54 @@ Only the first case at 16 spectral subdivisions resolves the sign
 −.54526 to −.23208 mW. All ten intervals exceed .1 mW.
 仅第一例光谱 16 分时判正，下界带内响应分项由 −.54526 变为
 −.23208 mW。十项区间宽度均超过 .1 mW。
+
+### Joint angle and detuning / 角度与波长联合展开
+
+Use `core_order=2` in pupil_radiometry.solve for a fixed, common
+thickness scale and fixed source anchor. The default 1 retains the
+first-order method with scale uncertainty. For standalone normalized
+hat responses run `python -I -m os_photonics.pupil_quadratic` with
+JSON on stdin or call enclose with the same keyword arguments.
+
+```json
+{"source":"interface","kind":"synthetic","offsets_nm":[-5,2,9],
+ "anchor_nm":500,"segments":4,"stack":{"substrate_n":1.5},
+ "angle_deg":[0,0],"polarization":"p","panels":4}
+```
+
+Output pairs bound the mean power transmittance for each unit-area
+hat in order (.96 at this interface). Use air incidence, real constant
+indices and a semi-infinite substrate. Each local s or p expansion
+uses normalized sin²(angle) and wavelength displacement from the
+subsegment's power centroid. Retain total degree two, propagate
+absolute truncation errors through the matrix product and bound
+composition remainders with third derivatives. The linear and mixed
+detuning terms integrate to zero. Multiply the quadratic detuning
+term by the normalized variance, then sum angular polynomials before
+bounding the common angle. A failed expansion gives [0,1]. Floating
+point arithmetic uses numerical safety margins without formal
+roundoff certification.
+
+固定光源锚点和共同膜厚比例时，给 pupil_radiometry.solve 传入
+core_order=2。默认一阶可含膜厚比例不确定度。也可将上例送入独立
+模块，依次输出各单位面积三角基的平均功率透射率区间。空气入射，
+折射率为实常数，基底半无限，偏振为局部 s 或 p。采用归一化入射角
+正弦平方与相对各段功率重心的波长偏移，保留总次数二次项。矩阵乘法
+传递绝对余项，复合函数用三阶导数界。积分后波长一次项与交叉项消失，
+平方项乘归一化方差，角度多项式相加后再取界。展开失效退回 [0,1]，
+浮点裕量未经严格舍入认证。
+
+Run `python -I tests/pupil_quadratic.py` and
+`python benchmarks/pupil_quadratic.py`. The [component study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226964257)
+covers all five angle samples in each of 64 columns per resolution.
+Median width ratios to first order are .155 and .309 with four
+and eight subdivisions. Separate 12- and 20-node quadratures agree
+within 3.1e−16 at the samples.
+每档 64 个分量各抽查五个角度，均覆盖参考，独立两档谱积分最大差
+3.1e−16 以内。四分与八分的宽度相对一阶中位比为 .155、.309。
+
+In the [full-angle synthetic rerun](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227028396)
+with eight subdivisions, [.14197,.84534] and [−.35338,.28589] mW
+cover the two references. Only one sign resolves. Neither meets
+the .1 mW width budget.
+全角合成复算八分时两例均覆盖参考，只有一例判号，均超 .1 mW。

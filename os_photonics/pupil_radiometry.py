@@ -8,13 +8,16 @@ from .pupil_color import _propagate
 from .pupil_counts import prepare
 from .pupil_guard import _band_columns
 from .pupil_profile import Profile
+from .pupil_quadratic import QuadraticProfile
 from .pupil_standard import _solve
 from .sector_pupil import _number
 
 
 def solve(*,meter,calibration,design,assessment,observation,pilot_risk,common_geometry,
-          panels=1,segments=1,subtiles=(1,1),scale_range=(1,1),core_angle_panels=None):
+          panels=1,segments=1,subtiles=(1,1),scale_range=(1,1),core_angle_panels=None,core_order=1):
     """Bound signed transmitted power after a common pilot-constrained stop."""
+    if type(core_order) is not int or core_order not in (1,2):
+        raise ValueError("choose first or second order core transfer")
     if core_angle_panels is not None:
         if type(core_angle_panels) is not int or core_angle_panels < 1:
             raise ValueError("positive integer core angle subdivision count required")
@@ -61,8 +64,10 @@ def solve(*,meter,calibration,design,assessment,observation,pilot_risk,common_ge
         return dict(report,status=pilot["status"])
     core = tuple(_number(center[0])+_number(x) for x in (knots[0],knots[-1]))
     columns = _band_columns(audit,windows,1,core)
-    profile = Profile(source=meter["source"],kind=meter["kind"],center_nm=center,
-                      knots=[[x,0,1] for x in knots],missing_fraction=0,segments=segments)
+    args = dict(source=meter["source"],kind=meter["kind"],center_nm=center,
+                knots=[[x,0,1] for x in knots],segments=segments)
+    profile = QuadraticProfile(**args) if core_order==2 else Profile(**args,missing_fraction=0)
+    report["core_order"] = core_order
     states = [(i,axis) for i in range(len(knots)) for axis in meter["mixture_axes"]]
     report["core_angle_panels"] = core_angle_panels or design.get("angle_panels",16)
     return _propagate(report,profile,states,ordered,design,assessment,subtiles,

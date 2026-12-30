@@ -59,10 +59,11 @@ class Profile:
                 if not total:
                     raise ValueError("zero spectral mass ray")
                 self.vertices.append(tuple(F(x,total) for x in masses))
-        self.weights, self.hats = [], []
+        self.weights, self.hats, self.variances = [], [], []
         for i,x in enumerate(offsets):
             # A knot contributes a triangular basis on each adjacent segment.
             pieces = []
+            variances = []
             for j in (i-1,i+1):
                 if not 0 <= j < len(offsets):
                     continue
@@ -72,6 +73,8 @@ class Profile:
                     # left/N and right/N. Retain its area and first moment.
                     left, right = segments-k, segments-k-1
                     fraction = F(left+2*right,3*(left+right))
+                    second = F(left+3*right,6*(left+right))
+                    variances.append(step**2*(second-fraction**2))
                     centroid = x+step*(k+fraction)
                     extent = abs(step)*max(fraction,1-fraction)
                     middle = _span([c+centroid*s for c in centers for s in scales])
@@ -79,6 +82,7 @@ class Profile:
                     pieces.append((abs(step)*(left+right)/(2*segments),middle,radius))
             area = sum(p[0] for p in pieces)
             self.weights.append(tuple(area*y for y in limits[i]))
+            self.variances.append(variances)
             self.hats.append([(mass/area,c,r) for mass,c,r in pieces])
 
     def components(self, **optics):
