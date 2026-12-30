@@ -2208,3 +2208,35 @@ to the continuum still miss, including the four force sign reversals.
 上述原点偶极仅有 l=1、m=0 的 U 系数，解析值为偶极 z 分量乘
 k²√(8π/3)。167/491 nm 体素在球谐 14 和 18 阶与圆柱积分两档
 对照，20 项内部漂移通过。连续参考联合仍为 0/20，四窗反号保留。
+
+### Coherent background restoration / 相干恢复背景
+
+[Registration](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8238509293).
+Run `python benchmarks/jones_restore.py` after installation. Keep the
+167/491 nm sphere and grid orientations at zero roll. Project the full
+and background dipoles into spherical modes and add their complex
+difference to a second-degree Green field for the zero winding alone.
+The observable control performs the same arithmetic after computing
+force, torque and powers. It need not preserve nonnegative power.
+Neither method filters angular orders in the voxel difference.
+
+Use spherical orders 17 and 19 with projection grids 26×53 and
+30×61. For Green, use radial counts 32 and 36 and polar counts 30
+and 34. Compare modal flux with stress at 1.6R and 2.2R for both
+orders. Only modal flux supplies sideband power. The shell heat
+check is on the independent iterative reference.
+
+167/491 nm、两轴零旋转。全剖面和零绕数背景体素球谐振幅相减，
+加到只含零绕数的二阶 Green 背景振幅。另以分别求出力、矩和
+功率再相减相加作为对照，后者不保证功率非负。体素差源未筛选
+角模。两档阶数同时核对应力面与模态通量，侧带功率仅来自后者。
+热差检查仅针对独立迭代参考。
+
+Both approaches miss all 20 joint targets. The observable subtraction
+gives negative sideband lower endpoints in all ten axial windows.
+Neither approach preserves the original direct force reversal on
+the oblique grid. These diagnostics are not a correction for general
+use.
+
+两种方法均为 0/20。直接减观测量沿 z 十窗侧带下端点均为负。
+斜轴力反号消失，仍未满足联合目标。仅供诊断。
