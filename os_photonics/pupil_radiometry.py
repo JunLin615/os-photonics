@@ -30,7 +30,7 @@ def _partition(nodes,power,n):
 
 def solve(*,meter,calibration,design,assessment,observation,pilot_risk,common_geometry,
           panels=1,segments=1,subtiles=(1,1),scale_range=(1,1),core_angle_panels=None,core_order=1,
-          outside_segments=None):
+          outside_segments=None,tail_standard=None):
     """Bound signed transmitted power after a common pilot-constrained stop."""
     if outside_segments is not None and (type(outside_segments) is not int or outside_segments<1):
         raise ValueError("positive integer outside subdivisions required")
@@ -70,7 +70,7 @@ def solve(*,meter,calibration,design,assessment,observation,pilot_risk,common_ge
                     partitions[key] = _partition(nodes,power,outside_segments)
             row["response_W"] = 0
     vertices = set()
-    audit = _solve(calibration=calibration,meter=source,panels=panels,collect=vertices)
+    audit = _solve(calibration=calibration,meter=source,panels=panels,collect=vertices,tail_standard=tail_standard)
     audit.pop("residual_W",None)
     risk = _number(audit["combined_risk"])+_number(pilot_risk)
     if risk>=1:

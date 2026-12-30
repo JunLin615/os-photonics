@@ -544,3 +544,60 @@ case and 1.6763 to .1448 mW in the second.
 | Whole / 整带 | [−.27236,.87041] | [−2.21767,.36226] |
 | 4 | [−.11675,.87041] | [−1.47255,.36226] |
 | 16 | [.08061,.84224] | [−.61743,.27834] |
+
+### One independently calibrated outside gain / 独立带外倍率
+
+```sh
+python -I tests/pupil_tail.py
+python benchmarks/pupil_tail.py
+python benchmarks/pupil_tail.py --export | python -I -m os_photonics.pupil_standard
+```
+
+With exactly one outside line or finite band, pupil_standard.solve
+and pupil_radiometry.solve accept an optional tail_standard. This
+models a positive multiplier g on all outside detection efficiencies.
+Keep contrasts, spectral shape and guard calibration fixed. Use
+the calibration metadata, independent power monitor, assumption
+flags and dark-pair format of the core standard. Supply a separate
+risk and amplitude interval for g. Require passive efficiencies at
+both ends across the whole band. Omit slope and curvature. In each
+standard frame replace x with ratio, the known positive signal to
+reference ratio at g=1. Net means obey T=g×ratio×C, including
+the actual exposure normalization. Use one stable scale across
+both the independent standards and all science settings.
+
+Intersect raw-count bounds on g for fit frames. At endpoints l,h
+split outside power f into nonnegative p,q with p+q=f and
+lp+hq=gf. This represents the product exactly for one common
+scale. The guard sees p+q, the science meter sees lp+hq. Holdout
+scale cuts constrain the latter against the former only in the
+joint feasibility check. If the standard alone is incompatible,
+zero outside power cannot restore compatibility. Project back to
+one band before optical transfer. The witness reports tail_scale
+as an exact fraction. Compare against joint_exact for rational
+endpoint checks. Reported fit_scale and joint_scale refer only to
+the standards. A standard fit does not imply joint feasibility.
+
+仅有一个带外单线或连续谱带时，可用 tail_standard 指定独立标定。
+所有带外探测效率共用正倍率 g，对比度、谱形及独立监控响应仍给定。
+沿用带内标定元数据、独立功率监控、假设声明及暗场格式。另给风险与
+倍率区间 amplitude，要求整个先验内各波长效率被动。省略斜率和曲率，
+逐帧用 ratio 代替 x，表示 g=1 时已计入曝光归一化的正信号参考比。
+净均值满足 T=g×ratio×C。标定与全部科学读出共用同一稳定倍率。
+
+拟合帧得到倍率区间 l、h。带外功率 f 精确分解为非负 p、q，满足
+p+q=f 与 lp+hq=gf。独立监控用前者，科学读数用后者。留出约束只进入
+联合可行性。若标准本身不相容，零带外功率也无法恢复。传给膜系前
+合并为一个物理谱带。见证 tail_scale 与 joint_exact 可作有理数端点
+核对。fit_scale、joint_scale 仅反映标定自身约束。
+
+The [synthetic comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227237519)
+with supplied optical coefficients resolves all eight signs. With
+known core response, 3/4 pass jointly. At one million reference
+counts in the second case the outside holdout width .010084
+exceeds .01. With fitted core response all four power widths
+exceed .1 mW. Corrupting the held standard excludes all eight
+without changing their fitted residual intervals.
+给定光学系数时合成八例均能判号。已知带内响应完整通过 3/4，第二组
+百万参考计数时带外留出宽 .010084 超过 .01。拟合带内响应四例余量
+宽均超 .1 mW。篡改带外留出后八例均排除且拟合余量区间不变。
