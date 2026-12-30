@@ -111,3 +111,52 @@ max_order。检查截断阶数敏感性、朗斯基误差、能量差和警告�
 体积偏差列为该球散射减目标散射，余差列为体素散射再减该球散射，含两个界面的阶梯误差、
 偶极近似和数值误差。三组离散功率闭合差虽均小于 10⁻⁸ nm²，且相对第二个球的复前向
 振幅差小于 0.0008，原目标的功率偏差仍显著。加密时须单独核对每层的实际体积。
+
+### Multiple concentric layers in Python / 多层同心球
+
+With NumPy installed, use the Python module independently of Node.
+
+```python
+from os_photonics.spherical_layers import standing
+result = standing(wavelength_nm=532, radii_nm=[71.04, 110, 142.08],
+                  indices=[1.5+.01j, 1.51+.01j, 1.52+.01j],
+                  order=16, nodes=28, angles_deg=[0, 90, 180],
+                  spin=1, counter=1j, irradiance_W_m2=1000)
+print(result["axial_N"], result["torque_Nm"], result["net_W"])
+```
+
+Supply one complex absolute index per outer radius in increasing order,
+Re n ≥ 1, Im n ≥ 0. The numerical study limits vacuum kr to [0.1,3]
+and |nkr| to 4, with 1–16 multipoles. The forward beam travels along +z,
+lab Jones vector (1,i spin)/√2. The −z beam has the same Jones vector
+times counter at the center. Irradiance is forward only. amplitude
+contains the dimensionless S1,S2 pair in a common observation basis
+before applying the circular polarization. Use coefficients with only
+wavelength_nm, radii_nm, indices and order for the single-wave a,b arrays.
+
+The regular series retains powers through z^(l+49), with upward
+recurrence for χ. Match (u,w u′) as above and rescale the pair
+after every interface. For the two beams multiply electric and
+magnetic terms by 1±(−1)^(l+1)counter respectively. Integrate angular
+power and axial momentum by Gauss quadrature in cos θ and subtract
+from extinction. Spherical symmetry fixes the torque to spin times
+net inward power divided by angular frequency. Weak absorption can
+lose precision in this subtraction. Check order, nodes and layer
+refinement. No rigorous error bound or non-spherical torque test.
+
+Run `python -I tests/spherical_layers.py` (Node required) and
+`python benchmarks/spherical_layers.py` (SciPy). The latter compares
+midpoint layers in the outer half of a linear ramp with the graded
+ODE. For L,2L,4L layers compare successive extrapolations (4f₂ₗ−fₗ)/3.
+Each row reports maximum absolute differences in N, Nm, W and complex
+amplitude. shifts lists the two extrapolation changes (orders 12/16,
+20/28 polar nodes), the final order change, ODE change and independent
+difference. original uses the force study budgets. passed also requires
+the independent discrepancy below the refinement limits.
+
+[原登记](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8230872608)
+与[加密登记](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8230902152)。
+独立薄层匹配与连续径向解比较，L=16、32、64 时原 31 项轴向力分别过
+5、31、31 项。新半径 147 nm、499/621 nm、梯度 ±0.03 的四项分别过
+0、2、4 项。三档的力矩、净功率与八角度双复幅均通过。最细档最大
+力变化低于 7.30e−30 N。仅验证此合成球族，未改善体素解的绝对误差。
