@@ -662,3 +662,76 @@ for another width and does not change the frozen two-division misses.
 固定 Physics 的逐点加载和正向读出核对。两者共用离散网格。独立连续
 目标下，四分网格虽满行秩，原系数盒仍不能共同拟合，标称的 1/8 与
 7/8 条带也未过 5% 目标。八分网格拟合使用全部八例，无新留出证据。
+
+## Predicting a new footprint / 新光斑预测
+
+Use `from os_photonics.patch_forecast import patch_forecast` and
+`patch_forecast(sensitivity=sensor, observations=train, forecasts=new)`.
+Use the patch_influence inputs for training. Each new row describes
+another load in the same format **without** interval. Supplying a
+forecast target raises an error. Check training.status first and
+then each forecast status. Missing coverage of a new load leaves
+only that row unresolved. The nominal field uses the original
+coefficients, which can lie outside the compatible set.
+
+For new load row g, bound s g·x with signs s=−1 and +1. For any
+weights w on the training rows A, write
+
+    s g·x = w·(Ax) + (s g − wᵀA)·x
+
+Maximize the first term over the training intervals and the second
+over the original coefficient box. The outer range uses this
+inequality with rational arithmetic and outward rounding. SciPy
+provides candidate weights. With no useful candidate, zero weights
+recover the original bound. The two witnesses give checked feasible
+coefficients near the lower and upper predictions. Convex combinations
+remain feasible. The inner range rounds their span inward and can be
+null if no representable interval remains. Compare inner and outer
+endpoints to assess tightness. Different rows can use different
+witnesses. To test a common fit, include the new observations and
+their intervals in patch_influence separately.
+
+### Seven withheld strips / 七条带留出
+
+Run `OPENBLAS_NUM_THREADS=1 python examples/patch_forecast_check.py`.
+Use the same eight training loads on the eight-division mesh, ±25%
+coefficients and unit pump gain. The [protocol](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8223057211)
+and [prediction ranges](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8223093451)
+preceded the new continuum evaluations. The frozen script is
+[examples/patch_forecast.py](https://github.com/JunLin615/os-photonics/blob/e78d2b8/examples/patch_forecast.py).
+All quantities below are differential path changes in pm.
+
+| Width / 宽度 | Nominal / 标称 | Outer / 外界 | Continuum center / 连续目标中心 |
+|---:|---:|---:|---:|
+| 1/16 | −7.3746 | [−8.0486, −7.3776] | −7.9279 |
+| 3/16 | −14.7752 | [−15.1034, −14.8632] | −14.9660 |
+| 5/16 | −18.3282 | [−18.4592, −18.3770] | −18.4215 |
+| 7/16 | −19.8500 | [−19.9320, −19.9155] | −19.9208 |
+| 11/16 | −18.3282 | [−18.4481, −18.4057] | −18.4215 |
+| 13/16 | −14.7752 | [−15.0653, −14.8778] | −14.9660 |
+| 15/16 | −7.3746 | [−8.6932, −7.0211] | −7.9279 |
+
+The inner and outer endpoints differ by less than 10⁻²⁰ m in the
+recorded run. All seven target intervals lie inside their individual
+inner ranges. Both nominal and worst-case 5% checks pass 5/7. At
+1/16 and 15/16 the nominal paths miss and there are compatible
+witnesses missing the target by more than 5%.
+
+A subsequent refit to all fifteen intervals is incompatible.
+In order of widths (2,4,6,8,1,3,5)/16, combine paths with weights
+(33,24,8,−2,−20,−32,−16). The model upper endpoint is below
+9.63 pm while the target lower endpoint exceeds 9.83 pm. The
+separation excludes simultaneous agreement even though every held-out
+interval can be reached individually. This is a synthetic model
+comparison with the original discretization, load law and box.
+
+以原观测格式提供训练集。新载荷禁止附带目标区间。先检查训练状态，
+再逐个检查新光斑。线性规划给出候选权重，将正负预测量拆成训练
+读数加权和与剩余载荷项，分别按训练区间和原系数盒取上界。
+可行见证之间的凸组合给出内界。两端点内外界之差用于评估紧致性。
+标称值沿用原始系数，可能不属于训练相容集合。
+
+先冻结八分网格七项预测，再求连续条带目标。每个目标区间均完整落在
+各自内界内。按 5% 目标，标称与全族保证均只通过 5/7，1/16 和
+15/16 两例失败。事后把全部十五例共同拟合则不相容，上述七项整数
+加权和即可分离。逐项见证不一定能由同一组系数实现。
