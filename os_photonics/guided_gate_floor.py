@@ -23,7 +23,7 @@ def _readings(readings, gain, offset_W, slew_W_s, rounds, step_s):
     return rows
 
 
-def gate_floor(*, readings, gain, offset_W, slew_W_s, rounds, step_s, subdivisions=1, **model):
+def gate_bounds(*, readings, gain, offset_W, slew_W_s, rounds, step_s, subdivisions=1):
     """All timestamps relative to the analysis start. No data compatibility guarantee."""
     from fractions import Fraction
     from math import nextafter
@@ -66,6 +66,16 @@ def gate_floor(*, readings, gain, offset_W, slew_W_s, rounds, step_s, subdivisio
     first = next((i for i, p in enumerate(suffix) if p > 0), rounds)
     report.update(status="unresolved", compatibility="necessary_checks_only", lower_W=floors,
                   suffix_W=suffix, skipped_steps=first)
+    return report
+
+
+def gate_floor(*, readings, gain, offset_W, slew_W_s, rounds, step_s, subdivisions=1, **model):
+    """Check an arbitrary supported material using floating-point thermal comparisons."""
+    report = gate_bounds(readings=readings, gain=gain, offset_W=offset_W, slew_W_s=slew_W_s,
+                         rounds=rounds, step_s=step_s, subdivisions=subdivisions)
+    if report["status"] == "inconsistent":
+        return report
+    first, suffix = report["skipped_steps"], report["suffix_W"]
     if first == rounds:
         return report
     result = plateau(**model, floor_W=suffix[first:], step_s=step_s, rounds=rounds-first)

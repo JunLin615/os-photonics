@@ -6062,3 +6062,38 @@ synthetic minima. This does not validate any measured trace.
 不变。保留全部读数或舍去谷侧最初六分之一、三分之一，在 1、
 4、16 等分各档均仅排除 3/18 组。0.03 F0 六门仍未决。
 3888 个逐步下界均未超过合成最小值。未包热学舍入与实测误差。
+
+### Rounded shutter comparison / 有限曝光的舍入覆盖
+
+[Protocol P](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8234890422).
+Run `python -I examples/guided_shutter.py` and
+`python -I tests/guided_shutter.py` with python-flint.
+The Python entry `os_photonics.guided_ramp_arb.shutter` takes
+segments, bits, readings, gain, offset_W, slew_W_s, rounds,
+step_s and subdivisions. The film, incident direction, wavelength
+and bath are fixed to the synthetic 532 nm comparison. The inputs
+are assumed exact **after** numeric parsing. The generation of
+the synthetic readings with ordinary trigonometric functions has
+no rounding guarantee. An actual instrument would need its own
+uncertainty budget for acquisition and conversion.
+
+Use the downward-rounded rational gate bounds, then the ten-mode
+Arb comparison from the original time origin, including any
+zero-floor prefix. The output limit_s is an interval string in
+seconds on exit, otherwise null. The result is conditional on a
+compatible history. Use gate_fit separately to seek a witness.
+The earlier floating point check supports other material inputs.
+
+At 256 cells and 96 bits the 24 frequency and gate combinations
+yield 16 exits for both 1 and 16 subdivisions. The six-gate
+.03 F0 case now gives a time limit of 193.251 µs rounded up
+without subdivisions. Both held frequencies .0375 and .0425 F0
+give exclusions with 12 or 24 gates. Six gates at .0425 F0 and
+all three counts at .055 F0 remain unresolved. The 160-bit
+comparison on six-gate inputs agrees on all steps.
+
+先以读入数值对应的有理数向下取功率下界，再以 Arb 对固定合成
+膜核算。输入正弦读数的生成不在舍入保证内。1 和 16 等分均排除
+16/24 组。0.03 F0 六门单段上限为 193.251 µs，原浮点方法仍
+未决。0.055 F0 全部未决。结论以存在相容波形为条件，不能直接
+当成实测或其他材料的结论。
