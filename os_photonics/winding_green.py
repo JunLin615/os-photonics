@@ -44,7 +44,7 @@ def _response(l, t, n, magnetic, source, lower, upper, weights):
 
 
 def solve(*, wavelength_nm, radius_nm, core, counter, spin, winding, delta_index,
-          order, radial, polar, degrees, cosines):
+          order, radial, polar, degrees, cosines, prescribed=None):
     """Return successive far-field terms in nm at phi=0, with signed mode indices.
 
     delta_index(r/R, cos(theta)) supplies the index step on the meridian.
@@ -83,6 +83,11 @@ def solve(*, wavelength_nm, radius_nm, core, counter, spin, winding, delta_index
     if (dn.shape != points.shape[:2] or not np.isfinite(dn).all()
             or np.any(abs(dn) > core.imag) or np.any(abs(dn) >= core.real)):
         raise ValueError("expected a passive signed perturbation on the full meridian grid")
+    fixed = {} if prescribed is None else prescribed
+    for k_order, values in fixed.items():
+        if (type(k_order) is not int or not 1 <= k_order < degrees
+                or np.shape(values) != points.shape or not np.isfinite(values).all()):
+            raise ValueError("expected intermediate Cartesian fields on the same grid")
     far = []
     for i, m in enumerate(modes):
         p = (2*core*dn)[..., None]*fields[-1]
@@ -103,10 +108,15 @@ def solve(*, wavelength_nm, radius_nm, core, counter, spin, winding, delta_index
         er = (-1j*((tm[..., 1]*root)@y)/t[:, None]**2-p[..., 0])/core**2
         et = (np.einsum("tl,luc->tuc", tm[..., 0], a)+
               np.einsum("tl,luc->tuc", te[..., 0], b))/t[:, None, None]
-        fields.append(np.concatenate([er[..., None], et], axis=-1))
+        # A prescribed field replaces only the source for later orders.
+        # Keep the outgoing coefficient computed from the current source.
+        if i+1 in fixed:
+            fields.append(np.einsum("tuc,ubc->tub", fixed[i+1], frame))
+        else:
+            fields.append(np.concatenate([er[..., None], et], axis=-1))
         _, grad, curl = _basis(l, m, mu)
         far.append(np.sum(f[:, None, None]*grad+g[:, None, None]*curl, axis=0)/k)
     if not np.isfinite(far).all() or not np.isfinite(fields).all():
         raise ArithmeticError("nonfinite Green response")
-    return dict(modes=modes, far_nm=np.stack(far), points_nm=points,
+    return dict(modes=modes, prescribed=sorted(fixed), far_nm=np.stack(far), points_nm=points,
                 electric_terms=np.einsum("itub,ubc->ituc", fields, frame))

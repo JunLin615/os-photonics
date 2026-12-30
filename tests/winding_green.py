@@ -24,3 +24,18 @@ for d, args in [(.1, {}), (0, dict(winding=3)), (0, dict(cosines=[1]))]:
     except ValueError:
         continue
     raise AssertionError("invalid input")
+
+same = run(.005, prescribed={1: a["electric_terms"][1]})
+assert same["prescribed"] == [1]
+np.testing.assert_allclose(same["far_nm"], a["far_nm"], rtol=1e-10, atol=1e-18)
+zero_field = np.zeros_like(a["points_nm"])
+cut = run(.005, prescribed={1: zero_field, 2: zero_field})
+np.testing.assert_allclose(cut["far_nm"][0], a["far_nm"][0])
+assert np.linalg.norm(cut["far_nm"][1]) > 0
+assert not np.any(cut["far_nm"][2])
+for invalid in ({3: zero_field}, {1: zero_field[0]}):
+    try:
+        run(.005, prescribed=invalid)
+    except ValueError:
+        continue
+    raise AssertionError("invalid substitution")
