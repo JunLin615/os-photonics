@@ -72,3 +72,11 @@ assert shutter_errors(times_s=[2, 0], widths_s=[2, 2], errors=[0, 1], curvature=
     Fraction(1, 3), Fraction(4, 3)]
 with np.testing.assert_raises(ValueError):
     shutter_errors(times_s=[2, 0], widths_s=[3, 2], errors=[0, 1], curvature=2)
+
+from os_photonics.jones_probe import _functional
+
+v = np.array([1, .5j, -2j, .25])
+weights = _functional(v)
+assert abs(sum(weights[i]*readings[i]/2 for i in range(16))-np.vdot(v, matrix@v).real) < 1e-12
+exact = segmented(**settings, anchors=anchors, curvature=0, inputs=[v, np.zeros(4)])
+assert exact["predictions"] == [dict(value=5.3125, error=0), dict(value=0, error=0)]
