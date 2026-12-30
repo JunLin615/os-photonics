@@ -257,3 +257,36 @@ post-hoc tests leave the original affine failure unchanged.
 固定黑白端点时，即使假定半宽 0.0005，第三项仍与预测不相容。
 端点也允许有限变化后才有交集。半宽 0.000005 时，原前两项
 训练已经失败。区间只表达假设，不代表仪器实际精度或偏差机理。
+
+## Global curvature sign / 全域曲率方向
+
+Run `python examples/filter_shape.py` with SciPy. The module
+`os_photonics.paired_shape` takes each query alone, using only the
+standard library. This post-hoc test uses all boxes simultaneously.
+Assume a continuous nondecreasing passive response throughout [0,1].
+Do not impose exact black or clear levels.
+
+A concave response must exceed or touch the lower B bound at each
+right A endpoint. Add the floor zero at zero and the largest lower
+bound at one. Take the least concave majorant by removing intermediate
+points when successive slopes fail to decrease. It is nondecreasing
+because the rightmost ordinate is maximal. If any left endpoint
+exceeds its B ceiling, the returned chord forces a contradiction.
+Otherwise the piecewise linear curve intersects all boxes. Rotate
+both axes by replacing (A,B) with (1−A,1−B) for convexity. A convex
+exclusion chord lies below the required minimum at the right endpoint.
+All reported knots and gaps use rational arithmetic.
+
+Both shapes are excluded at assumed radii zero and .000005, and both
+are compatible at .0005. The six decisions agree with a separate
+slope-constrained linear program. Bisection brackets the smallest
+common independent half width for concavity between .00017298144
+and .00017298151, and for convexity between .00018344742 and
+.00018344749. This additional full-domain assumption explains why
+the earlier local concave quadratic cannot settle the global question.
+No absolute detector errors were measured.
+
+全域要求单调、连续且输出在 [0,1]，不固定黑白端点。按原表三项
+共同诊断，假设半宽 0.000005 时，全域凹与全域凸都不成立。
+局部凹二次函数可覆盖读数窗，与全域约束不矛盾。若确有满足小误差
+条件的全域二阶连续响应，其曲率须有正有负。未确定偏差来自何处。
