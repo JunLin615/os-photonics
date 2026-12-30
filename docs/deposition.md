@@ -1231,3 +1231,24 @@ an interior mixture to improve on both extreme assignments.
 选择固定左斑比例 (0,.5,1) 时，两段共用厚度范围均可满足 8% 上限。
 这是按已知线功率设计入射关联的结果，不能替代对未知配对的检查。
 独立的深度权重提供下界，固定配对给出全区间上界。
+
+### Association tolerance / 光斑配对公差
+
+`plate_budget.budget` holds both incident marginals fixed and clips
+each nominal left fraction plus or minus a shared absolute radius
+to [0,1]. For each feasible vertex bound target count minus ceiling
+times total count. A nonpositive upper bound at every vertex protects
+the entire depth range. A positive lower bound at a single node
+witnesses violation. Bisect the two tests separately. The safe depth
+entry identifies the largest padded score, not a physical maximum.
+
+Run `python examples/plate_budget.py` with left fractions (0,.5,1).
+After 24 bisections at 2048 depth panels the tolerance is between
+.50583285 and .50583375 for 500000–500100 nm. Widening the thickness
+range to 499500–500500 nm reduces the bracket to .21627014–.21634961.
+The upper witnesses are near 500097.31 and 499665.53 nm respectively.
+These are absolute fractions of each line, not relative errors.
+
+固定两斑总功率与各线功率，左斑分配比例的独立偏差受同一半径约束。
+厚度区间扩大后允许半径下降。两端之间仍未决。输入功率、材料常数和
+量子效率按给定值，结果未包含额外制造误差或浮点舍入。
