@@ -151,8 +151,7 @@ def _bounds(row, offsets, threshold, anchor, states, indices, blocked):
     else:
         net = blocked.add(row)
         limits = blocked.probability(net) if net else None
-    planes,span = _cuts((t0,c1),(t1,c0),g,h,limits)
-    return (t0,c1),(t1,c0),planes,span
+    return (t0,c1),(t1,c0),g,h,limits
 
 
 def _cuts(lower,upper,g,h,limits):
@@ -212,7 +211,7 @@ def _share(curves, point):
 
 def compare(*, source, kind, offsets_nm, frames, alpha, simultaneous, independent_dark_free,
             unsaturated, fixed_shape, complete_support, photon_anchor_nm=None,
-            basis_stokes=None, mixture_axes=None, dark=None, stable_poisson_dark=False):
+            basis_stokes=None, mixture_axes=None, dark=None, stable_poisson_dark=False, outside=None):
     """Fit normalized source masses and predict held shares from raw pairs."""
     if (not isinstance(source,str) or not source.strip() or kind not in ("synthetic","measured")
             or not 1e-12 <= _number(alpha)<1):
@@ -222,8 +221,8 @@ def compare(*, source, kind, offsets_nm, frames, alpha, simultaneous, independen
         declared = independent_dark_free is True and stable_poisson_dark is False
     else:
         declared = independent_dark_free is False and stable_poisson_dark is True
-    if not all(flag is True for flag in (simultaneous,declared,unsaturated,
-                                         fixed_shape,complete_support)):
+    support = complete_support is True if outside is None else complete_support is False
+    if not all(flag is True for flag in (simultaneous,declared,unsaturated,fixed_shape,support)):
         return dict(report,status="unresolved",reason="count or spectral assumptions")
     offsets = list(map(_number,offsets_nm))
     anchor = None
@@ -232,6 +231,17 @@ def compare(*, source, kind, offsets_nm, frames, alpha, simultaneous, independen
         if anchor<=0 or any(anchor+x<=0 for x in offsets):
             raise ValueError("positive calibration wavelengths required")
         report["photon_anchor_nm"] = photon_anchor_nm
+    missing = 0
+    if outside is not None:
+        if anchor is None or set(outside)!={"max_fraction","max_lambda_efficiency_nm"}:
+            raise ValueError("require photon calibration and bounded outside response")
+        missing = outside["max_fraction"]
+        fraction = _number(missing)
+        cap = _number(outside["max_lambda_efficiency_nm"])
+        if not 0<=fraction<1 or cap<0:
+            raise ValueError("require positive in-band power and nonnegative response ceiling")
+        extra = cap*fraction/(1-fraction)
+        report["outside"] = outside
     n = len(offsets)
     if not 2<=n<=4 or any(x>=y for x,y in zip(offsets,offsets[1:])):
         raise ValueError("the 3D vertex solver supports 2–4 ordered knots")
@@ -255,14 +265,23 @@ def compare(*, source, kind, offsets_nm, frames, alpha, simultaneous, independen
     size = len(indices)
     fit,held = _domain(size),[]
     observed,calibrated = {},{}
+    core = _domain(size)
     blocked = _Dark(dark,len(frames),alpha) if dark is not None else None
     for row in frames:
         key = row["id"]
         if not isinstance(key,str) or not key.strip() or key in observed:
             raise ValueError("require unique IDs")
-        lo,hi,planes,observed[key] = _bounds(row,offsets,threshold,anchor,states,indices,blocked)
+        lo,hi,g,h,limits = _bounds(row,offsets,threshold,anchor,states,indices,blocked)
         if blocked is not None:
-            calibrated[key] = (lo,hi,sum(_interval(row["gain_ratio"]))/2)
+            calibrated[key] = (lo,hi,(g+h)/2)
+        if outside is not None:
+            # The mass rays normalize the in-band power. For a lower
+            # share put all unmodeled response in C, for an upper in T.
+            if blocked is None:
+                core.extend(_cuts(lo,hi,g,h,limits)[0])
+            lo = (lo[0],[c+extra for c in lo[1]])
+            hi = ([t+extra for t in hi[0]],hi[1])
+        planes,observed[key] = _cuts(lo,hi,g,h,limits)
         if row["split"] == "fit":
             fit.extend(planes)
         else:
@@ -290,7 +309,7 @@ def compare(*, source, kind, offsets_nm, frames, alpha, simultaneous, independen
     if mixture_axes is not None:
         report["component_rays"] = components
     profile = dict(source=source,kind=kind,knots=[[x,0,1] for x in offsets_nm],
-                   missing_fraction=0,mass_rays=rays)
+                   missing_fraction=missing,mass_rays=rays)
     status = "not_excluded" if accepted else "holdout_mismatch"
     masses = list(map(float,accepted[0])) if accepted else None
     if blocked is not None and accepted:
@@ -300,6 +319,17 @@ def compare(*, source, kind, offsets_nm, frames, alpha, simultaneous, independen
         if not witness:
             status = "unresolved"
             report["reason"] = "no shared dark witness at midpoint calibration"
+    if outside is not None and accepted:
+        # Relaxed endpoints need not describe any one physical tail.
+        # Only certify consistency using a spectrum with no tail.
+        if blocked is None:
+            points = _masses(core,size)
+            masses = list(map(float,points[0])) if points else None
+        if masses is None:
+            status = "unresolved"
+            report["reason"] = "no joint witness found at zero outside power"
+        else:
+            report["joint_outside_fraction"] = 0
     return dict(report,status=status,holdout=predictions,profile=profile,joint_masses=masses)
 
 

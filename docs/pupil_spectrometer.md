@@ -220,3 +220,59 @@ witness matters. Each row separately admits a different background.
 单独高斯求积重放全部原始均值。人为增加留出 T 二十万，两例均拒绝，
 拟合顶点不变。忽略暗场会让两个拟合都失败。理想等分器反例中两帧
 要求方向相反的暗差，逐帧放宽仍可行，但没有共用暗场见证。
+
+## Bounded power outside the knots / 有界带外功率
+
+For a photon calibration, an alternative to complete support is
+
+```json
+{
+  "complete_support": false,
+  "outside": {"max_fraction": 0.001, "max_lambda_efficiency_nm": 126}
+}
+```
+
+The first bound is a fraction e of **total incident power** in [0,1).
+The second is one nonnegative hard ceiling B in nm on wavelength times
+efficiency in each port, before flat gain, for every outside wavelength,
+polarization and setting. For a blind detector give B = 0. Neither bound
+is inferred from in-band counts.
+
+Normalize the modeled core to one. Each unknown outside photon integral
+is then between zero and Be/(1−e). Add that ceiling to C alone for a
+lower share, T alone for an upper share. These outer bounds apply in
+both fit inequalities and held predictions. Joint acceptance requires
+an additional witness with zero outside power, also using a common dark
+pair when requested. A relaxed fit without this witness is unresolved.
+A witness establishes consistency only and does not estimate the
+actual outside fraction. The profile carries e as missing_fraction.
+With pupil_color, the same scalar mask and incident angular distribution
+apply to all colors. Before optimizing the stop, mix the in-band cell
+responses with arbitrary passive transmission in [0,1] at fraction e.
+The outside signal can thus affect both the inferred core and the film.
+
+Run `python benchmarks/pupil_outside.py` for the
+[synthetic test](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8223912377).
+The underlying core uses the [paired wing example](pupil_color.md).
+Add a 630 nm Q = +1 line at 0.1% of 1 W, with T and C detection
+probabilities .1 and .2. Using rounded means, both held fractions
+.68102 and .31872 fall within widths below .006. Residuals +5.963
+and −6.248 mW lie inside +3.057 to +8.303 and −8.503 to −4.353 mW
+respectively. A separate characteristic matrix integral supplies
+the line response. The core uses recursive Fresnel quadrature.
+
+For an instrument blind to that line, variable brightness allows
+exactly the same paired counts with and without 1% outside power.
+The second residual moves from −6.952 to +0.0885 mW. The enclosure
+−8.741 to +3.394 mW correctly leaves its sign unresolved.
+
+光子标定可给带外功率占总入射功率的上界 e，以及所有设置、偏振、
+带外波长下每路波长乘效率的上界 B（nm，平坦增益前）。带内归一后
+每路带外贡献不超过 Be/(1−e)，逐边加到分母或分子对应通道，覆盖拟合
+与留出。只有另找到零带外联合见证才报未排除；该见证不估计实际带外
+功率。各色仍共用入射角分布与标量遮挡。逐格按被动透过率 [0,1]
+混入带外上限后再优化遮挡。
+
+合成 630 nm 线占 0.1% 时两种偏振仍判对。若分光仪完全看不见该线，
+亮度可变时有无 1% 带外可给相同计数，第二种余量却从 −6.952 变为
++0.0885 mW，模型保留未决。分光计数本身不能提供这两个带外硬界。
