@@ -188,6 +188,14 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,inner_na=0,
   if(detector){
     const d={inner_na:0,...detector,direct_W:0,scattered_W:0,interference_W:0,
       power_W:0,meridional_W:0,azimuthal_W:0}
+    const local=[0,0,0,0],collimated=[0,0,0,0],sign=d.side==='forward'?1:-1
+    function addStokes(S,a,b,p){
+      const A=a[0]**2+a[1]**2,B=b[0]**2+b[1]**2
+      S[0]+=p*(A+B)
+      S[1]+=p*(A-B)
+      S[2]+=2*p*(a[0]*b[0]+a[1]*b[1])
+      S[3]+=2*p*(a[1]*b[0]-a[0]*b[1])
+    }
     for(const {u,A,weight_sr} of detected){
       const {F,field}=outgoing(u,A)
       const p=power_W*weight_sr
@@ -196,13 +204,15 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,inner_na=0,
       d.interference_W+=2*p/lambda*A.reduce((v,[x,y],j)=>v-x*F[j][1]+y*F[j][0],0)
       d.power_W+=p*intensity(field)
       const s=Math.hypot(u[0],u[1]),x=u[0]/s,y=u[1]/s
-      for(const j of [0,1]){
-        const v=field.map(a=>a[j])
-        d.azimuthal_W+=p*(-y*v[0]+x*v[1])**2
-        d.meridional_W+=p*(u[2]*(x*v[0]+y*v[1])-s*v[2])**2
-      }
+      const a=[0,1].map(j=>u[2]*(x*field[0][j]+y*field[1][j])-s*field[2][j])
+      const b=[0,1].map(j=>-y*field[0][j]+x*field[1][j])
+      d.azimuthal_W+=p*(b[0]**2+b[1]**2)
+      d.meridional_W+=p*(a[0]**2+a[1]**2)
+      addStokes(local,a,b,p)
+      // Rotate the ray to +/- z about e_phi. Both exit bases are right handed.
+      addStokes(collimated,a.map((v,j)=>sign*x*v-y*b[j]),a.map((v,j)=>y*v+sign*x*b[j]),p)
     }
-    result.detector=d
+    result.detector={...d,local_stokes_W:local,collimated_stokes_W:collimated}
   }
   if(matched){
     const forward=[0,0],reverse=[0,0]
