@@ -1,4 +1,5 @@
 'use strict'
+const crossed=require('./crossed.cjs')
 const ports=require('./crossedports.cjs')
 const circuit=require('./circuit.cjs')
 const multiport=require('./multiport.cjs')
@@ -94,11 +95,14 @@ module.exports=function crossedgap({source,device,gap_nm:d,gap_n:g=1,atol,incide
   if (evanescent_min!==undefined) info.evanescent=filtered(evanescent_min)
   if (select!==undefined) {
     const refine=select?.compare_harmonics
-    check(refine===undefined || (refine===2 && H===1 && theta===0 && full.ports.length===4),
-      'Compare H=1 to H=2 at normal incidence with only exterior zero orders')
+    const restricted=theta!==0 || full.ports.length!==4
+    check(refine===undefined || (refine===2 && H===1 && (!restricted || select.metric==='pair_power')),
+      'Compare H=1 to H=2. Tilted or multiple-order refinement requires pair_power')
     info.selection=choose(select,closed,full,filtered,w,H)
     if (refine!==undefined) {
-      const high=ports({source,device:{...complete,harmonics:refine}})
+      const profile={...complete,harmonics:refine}
+      const high=restricted?pairColumns(source,profile,full,info.selection.pair.input_indices):
+        ports({source,device:profile})
       info.selection.refinement=compareSupports(select,info.selection,full,high,w)
     }
   }
@@ -273,9 +277,75 @@ function compareSupports(spec,selection,low,high,w) {
   const omission=chosen?selection.trials.at(-1).worst:null
   const passive=low.passive_at_1e_8 && high.passive_at_1e_8
   const stable=passive && chosen!==null && harmonic.worst<=tolerance && combined.worst<=tolerance
-  return {harmonics:2,reference_S:high.S,reference_passive:high.passive_at_1e_8,
+  return {harmonics:2,...(high.restricted?{reference_columns:high.restricted}:{reference_S:high.S}),
+    reference_passive:high.passive_at_1e_8,
     ...(pair?{pair:pair.info}:{}),harmonic,combined,
     triangle_bound:chosen?omission+harmonic.worst:null,
     status:stable?'within_tolerance':'unresolved',
     warnings:['two_supports_only','no_continuum_error_bound']}
+}
+
+// Two columns suffice for all coherence states of the specified pair.
+// Use the exterior axes of the low-support solve as the common basis.
+// One launch per side at most for different orders. For p,s of the
+// same nonzero order, pair each launch with a discarded zero order.
+function pairColumns(source,device,low,indices) {
+  const {ports,reference_planes_nm}=low
+  const S=ports.map(()=>Array(ports.length).fill(null))
+  const {incident_n:ni=1,substrate_n:ns=1,angle_deg:theta=0}=device
+  const opposite={...device,incident_n:ns,substrate_n:ni,layers:device.layers.slice().reverse(),
+    angle_deg:Math.asin(ni*Math.sin(theta*pi/180)/ns)*180/pi}
+  const axis=(entry,p,incoming,front)=>{
+    const sign=dot(entry.s_axis,p.s_axis)
+    const [x,y,z]=entry.direction
+    const direction=incoming?p.incoming:p.outgoing
+    check(Math.abs(Math.abs(sign)-1)<1e-10 &&
+      Math.hypot(x-direction[0],y-direction[1],(front?z:-z)-direction[2])<1e-10,
+      'Inconsistent refined port axis')
+    return Math.sign(sign)
+  }
+  const pair=indices.map(i=>ports[i])
+  const together=pair[0].side===pair[1].side &&
+    (pair[0].m!==pair[1].m || pair[0].n!==pair[1].n || (!pair[0].m && !pair[0].n))
+  let evaluations=0,previous
+  for (const [index,i] of indices.entries()) {
+    const p=ports[i],front=p.side==='front'
+    const profile=front?device:opposite
+    const launch=q=>({m:q.m,n:q.n,amplitude_sqrt_W:[1,0],
+      jones:q.polarization==='p'?[[1,0],[0,0]]:[[0,0],[1,0]]})
+    // crossed already produces both zero-order polarizations. Excite
+    // nonzero orders explicitly, with a second distinct order.
+    const useJones=together?pair.every(q=>!q.m && !q.n):!p.m && !p.n
+    if (!together || index===0) {
+      const inputs=together?pair.map(launch):[launch(p),launch({m:0,n:0,polarization:'p'})]
+      previous=useJones?crossed(profile):crossed({...profile,coherent:{source,inputs}}).coherent
+      evaluations++
+    }
+    const result=previous
+    const col=useJones?Number(p.polarization==='s'):(together?index:0)
+    const input=useJones?result.incident:result.inputs[col]
+    const incoming=axis(input,p,true,front)
+    check(result.orders.length*2===ports.length,'Refinement changed exterior order coverage')
+    ports.forEach((q,j)=>{
+      const reflection=q.side===p.side
+      const o=result.orders.find(o=>o.m===q.m && o.n===q.n && o.side===(reflection?'R':'T'))
+      check(o,'Missing refined output')
+      const u=q.polarization==='s'?1:0
+      const sign=incoming*axis(o,q,false,front)*(reflection && u===0?-1:1)
+      S[j][i]=scale((o.columns??o.jones)[u][col],sign)
+    })
+  }
+  // Largest eigenvalue of the two-column Gram matrix bounds power
+  // gain for every coherent drive in this subspace, including mixtures.
+  const columns=S.map(row=>indices.map(i=>row[i]))
+  let a=0,b=0,c=[0,0]
+  for (const [x,y] of columns) {
+    a+=dot(x,x)
+    b+=dot(y,y)
+    c=sum(c,product([x[0],-x[1]],y))
+  }
+  const gain=(a+b+Math.hypot(a-b,2*c[0],2*c[1]))/2
+  check(Number.isFinite(gain),'Unresolved refined power gain')
+  return {S,ports,reference_planes_nm,passive_at_1e_8:gain<=1+1e-8,
+    restricted:{input_indices:indices,columns,max_power_gain:gain,evaluations}}
 }
