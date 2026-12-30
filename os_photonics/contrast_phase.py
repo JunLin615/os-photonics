@@ -94,3 +94,61 @@ def endpoint_boxes(samples, center_rad, half_width_rad, *, depth):
     return dict(fractions=np.column_stack([edges[:-1], edges[1:]]),
                 lower=np.moveaxis(anchor+low.min(axis=1), 0, 1),
                 upper=np.moveaxis(anchor+high.max(axis=1), 0, 1))
+
+
+def fit_extrema(samples, windows, target, scale, *, tolerance, max_splits):
+    """Enclose the best worst scaled endpoint error under one material fraction.
+
+    windows lists center and half width in radians. target has axes
+    (window, endpoint, ...). Give positive scales matching the trailing
+    dimensions. Bounds are for the polynomial model in exact arithmetic.
+    """
+    import heapq
+    controls = _controls(samples)
+    arcs = np.asarray(windows, float)
+    readings = np.asarray(target, float)
+    unit = np.asarray(scale, float)
+    if (arcs.ndim != 2 or arcs.shape[1] != 2 or not len(arcs)
+            or readings.shape != (len(arcs), 2)+controls.shape[2:]
+            or unit.shape != controls.shape[2:] or not np.all(unit > 0)
+            or not all(np.isfinite(v).all() for v in (arcs, readings, unit))
+            or not 0 <= tolerance < np.inf or type(max_splits) is not int or max_splits < 0):
+        raise ValueError("expected finite windows, extrema, positive scales and split budget")
+    queue = []
+    best, witness = np.inf, None
+
+    def add(left, right, block):
+        nonlocal best, witness
+        levels = [block]
+        for _ in range(4):
+            a = levels[-1]
+            levels.append(.5*a[:-1]+.5*a[1:])
+        mid = levels[-1][0]
+        residual, lower = [], []
+        for arc, reading in zip(arcs, readings):
+            diff = phase_bounds(mid, *arc)-reading
+            lo, hi = phase_bounds((block-mid).swapaxes(0, 1), *arc)
+            residual.append(np.max(abs(diff)/unit))
+            lower.append(np.max(np.maximum(diff+lo.min(axis=0),
+                                           -diff-hi.max(axis=0))/unit))
+        value = max(residual)
+        if not np.isfinite(value):
+            raise ArithmeticError("nonfinite scaled error")
+        if value < best:
+            best, witness = value, .5*(left+right)
+        heapq.heappush(queue, (max(0., max(lower)), left, right, levels))
+
+    add(0., 1., controls)
+    splits = 0
+    while splits < max_splits and best-queue[0][0] > tolerance:
+        priority, a, b, levels = heapq.heappop(queue)
+        mid = .5*(a+b)
+        if not a < mid < b:
+            heapq.heappush(queue, (priority, a, b, levels))
+            break
+        add(a, mid, np.stack([row[0] for row in levels]))
+        add(mid, b, np.stack([row[-1] for row in reversed(levels)]))
+        splits += 1
+    lower = float(queue[0][0])
+    return dict(lower=lower, upper=float(best), fraction=witness, splits=splits,
+                resolved=bool(0 <= best-lower <= tolerance))

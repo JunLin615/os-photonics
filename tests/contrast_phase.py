@@ -1,6 +1,6 @@
 """Extrema and off-node tests for a shared contrast and coherent phase."""
 import numpy as np
-from os_photonics.contrast_phase import bounds, evaluate, paired_bounds, endpoint_boxes
+from os_photonics.contrast_phase import bounds, evaluate, paired_bounds, endpoint_boxes, fit_extrema
 
 
 def sample(t, phi):
@@ -59,3 +59,14 @@ for depth in (0, 1, 2, 5):
     np.testing.assert_allclose(boxes["upper"][:, 1], 1+2*v, atol=1e-14)
     assert np.all(-1 <= boxes["upper"][:, 0]+1e-14)
     assert np.all(1+2*u >= boxes["lower"][:, 1]-1e-14)
+
+# Two incompatible readings of a phase-independent line. The minimax
+# point is .3 with error .2, balancing readings .1 and .5.
+line = np.repeat(s[:, None], 4, axis=1)
+args = (line, [[0, .5], [1, .2]], [[.1, .1], [.5, .5]], 1.)
+out = fit_extrema(*args, tolerance=1e-7, max_splits=64)
+assert out["resolved"] and out["lower"] <= .2 <= out["upper"]
+assert abs(out["fraction"]-.3) < 1e-7
+assert not fit_extrema(*args, tolerance=1e-7, max_splits=0)["resolved"]
+with np.testing.assert_raises(ValueError):
+    fit_extrema(*args[:-1], 0., tolerance=.01, max_splits=10)

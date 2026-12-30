@@ -135,3 +135,32 @@ truncated Green prediction within the specified errors.
 仅用中心 0 或 π 任一窗的四量也可排除。放宽 10、100、1000 倍
 均未决。两组阶数和两档细分分类一致，共用对照均未排除。结论限
 规定误差和截断模型。
+
+## Required error allowance / 共用倍率所需的最小误差
+
+`fit_extrema(samples, windows, target, scale, tolerance=.01, max_splits=128)`
+uses one table for all windows. Give center and half width in radians
+for each window. The target has window and endpoint axes followed by
+the observable axes of scale. Minimize the maximum absolute endpoint
+residual divided by its positive scale. Each patch bounds endpoint
+changes relative to its midpoint for a lower bound on this objective.
+The midpoint also supplies an actual upper bound and fraction.
+Subdivide the patch with smallest lower bound. Inspect resolved before
+using the gap. Neither bound includes floating-point error.
+
+[Registered example](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8237995053).
+Run `python benchmarks/jones_threshold.py` after installation. For
+the preceding independent pair the minimum lies between 4.9608
+and 4.9660 scale units across all four Green and reference order
+combinations. A shared multiplier of about 0.93697333 works at factor
+5. The common control needs between 0.0572 and 0.0648 units in this
+model comparison. Direct recomputation of the second-degree fields
+checks every proposed multiplier. The nonzero control error includes
+model discrepancy. It cannot establish a physical noise floor.
+
+各窗给中心与半宽（弧度）。目标依次为窗、上下端点及各观测量，
+用正尺度归一。二分当前下界最小片，片中点提供可行上界。按
+48 个端点最大归一误差求最小值。独立倍率留出所需因子在
+4.9608 至 4.9660 之间，因子 5 下可用共用倍率约 0.93697333。
+共用对照在 0.0572 至 0.0648 之间，含模型偏差。四组阶数组合
+均代回二阶场复核。无舍入包络，不能据此确定实物噪声下限。
