@@ -36,3 +36,16 @@ for(const polarization of ['s','p']){
   const coating=solve({...q,stack:{...stack,layers:[{n:[1.25,.03],thickness_nm:104}]}})
   near(coating.R+coating.T+coating.A,1,1e-12)
 }
+
+// Near one full turn per fine angular increment, two per coarse.
+{
+  const alias={"task":"criticalbeam","source":"synthetic","stack":{"incident_n":1.5,"substrate_n":1,"wavelength_nm":600,"polarization":"s","angle_deg":48,"layers":[{"n":1.5,"thickness_nm":67888865.53988719}]},"waist_nm":3000000,"panels":64}
+  const r=solve(alias)
+  const d=alias.stack.layers[0].thickness_nm
+  const geometric=2*d*Math.tan(48*Math.PI/180)
+  near(r.shift_nm-geometric,431,.5)
+  near(r.interface_shift_nm,430.649,.001)
+  near(r.centroid_nm,150796878.5294,.001)
+  const mismatch=solve({...alias,stack:{...alias.stack,layers:[{n:1.5001,thickness_nm:d}]}})
+  if(!(mismatch.phase_step_rad>6&&mismatch.status==='unresolved'))throw Error('bulk alias')
+}

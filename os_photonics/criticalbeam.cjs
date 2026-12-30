@@ -25,8 +25,30 @@ module.exports=function criticalbeam({source,stack,waist_nm,distance_nm=0,
   for(const {n:[m,k]} of rows)
     if(k===0&&[m,-m].some(p=>low<=p&&p<=high))
       throw Error('Internal layer cutoff in beam support')
+  // A matched entrance spacer changes only the reference plane.
+  // Remove its exact phase ramp before differentiating r. A whole
+  // turn per node can otherwise alias on both angular grids.
+  let spacer_nm=0
+  while(rows.length&&rows[0].n[0]===n&&rows[0].n[1]===0){
+    const d=rows.shift().thickness_nm
+    if(!(Number.isFinite(d)&&d>=0))throw Error('Invalid entrance thickness')
+    spacer_nm+=d
+  }
   const cuts=[low,...[-nc,nc].filter(p=>p>low&&p<high),high]
   if(cuts.length===4)cuts.splice(2,0,0)
+  // Bound the variation of a single bulk round trip per fine step.
+  // dq/dp=-p/q. Find the minimum |q| on the entire support using
+  // the nearest p² to Re(epsilon). Resonant feedback can amplify it.
+  const pmax=Math.max(Math.abs(low),Math.abs(high))
+  const pmin=low*high<=0?0:Math.min(Math.abs(low),Math.abs(high))
+  let rate=0
+  for(const {n:[m,k],thickness_nm:d} of rows){
+    const a=m*m-k*k
+    const nearest=Math.max(pmin*pmin,Math.min(pmax*pmax,a))
+    const qmin=Math.sqrt(Math.hypot(a-nearest,2*m*k))
+    rate+=2*k0*d*pmax/qmin
+  }
+  let phase_step_rad=0
   const samples=new Map()
   function at(p){
     if(samples.has(p))return samples.get(p)
@@ -60,6 +82,7 @@ module.exports=function criticalbeam({source,stack,waist_nm,distance_nm=0,
         if(Math.abs((a+b)/2)>nc)tir+=weight
         if(previous){
           if(!(dir*(v.p-previous.p)>0))throw Error('Repeated angular node')
+          if(count===2*panels)phase_step_rad=Math.max(phase_step_rad,rate*Math.abs(v.p-previous.p))
           if(j%2)left=previous
           else{
             // Simpson integral of W Im(conj(r) dr). Differentiate
@@ -73,17 +96,19 @@ module.exports=function criticalbeam({source,stack,waist_nm,distance_nm=0,
       }
     }
     if(!(R>1e-14*mass))throw Error('Unresolved reflected beam')
-    const shift_nm=moment/(k0*R),slope=drift/R
+    const interface_shift_nm=moment/(k0*R),slope=drift/R
+    const shift_nm=interface_shift_nm+2*spacer_nm*slope
     const centroid_nm=shift_nm+distance_nm*slope
     if(!Number.isFinite(centroid_nm))throw Error('Unresolved beam position')
     return {R:R/mass,T:T/mass,A:A/mass,above_critical:tir/mass,
-      shift_nm,slope,centroid_nm,balance_error:1-(R+T+A)/mass}
+      interface_shift_nm,shift_nm,slope,centroid_nm,balance_error:1-(R+T+A)/mass}
   }
   const coarse=integrate(panels),fine=integrate(2*panels)
-  const position_change_nm=Math.max(Math.abs(coarse.shift_nm-fine.shift_nm),
+  const position_change_nm=Math.max(Math.abs(coarse.interface_shift_nm-fine.interface_shift_nm),
+    Math.abs(coarse.shift_nm-fine.shift_nm),
     Math.abs(coarse.centroid_nm-fine.centroid_nm))
   const power_change=Math.max(...['R','T','A','above_critical'].map(k=>Math.abs(coarse[k]-fine[k])))
   return {source,panels,evaluations:samples.size,critical_deg:Math.asin(nc/n)*180/Math.PI,
-    support:cuts,coarse,...fine,position_change_nm,power_change,
-    status:position_change_nm<=position_atol_nm&&power_change<=power_atol?'sampled':'unresolved'}
+    spacer_nm,phase_step_rad,support:cuts,coarse,...fine,position_change_nm,power_change,
+    status:phase_step_rad<=Math.PI/2&&position_change_nm<=position_atol_nm&&power_change<=power_atol?'sampled':'unresolved'}
 }

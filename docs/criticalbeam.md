@@ -59,3 +59,25 @@ integrals, sign reversal and a coated energy check.
 centroid_nm 还包括传播几何项。超过临界角的入射功率占比与镀膜反射率应分开。
 算例中中心方向恰在临界角，单条光线的相位导数发散，有限光束的位移仍然有限。
 采样加密检验无法排除未采到的窄共振。输入只支持半无限透明基底。
+
+### Phase alias control / 厚层相位混叠
+
+A leading transparent spacer matching the incident index contributes
+a pure round-trip phase. Remove all such layers analytically and
+restore 2 × spacer_nm × slope to the remaining interface_shift_nm.
+Thus shift_nm refers to the original face. For the remaining layers
+phase_step_rad bounds a single bulk round trip variation on one fine
+step by summing 2 k₀ d max|p| / min|q| times that step. Above π/2
+flag unresolved. This condition cannot rule out sharp resonant feedback.
+
+At 48°, w = 3 mm, 600 nm, n_inc = 1.5, n_sub = 1, use an incident-index
+spacer of thickness 8π w / tan(48°). One round trip changes phase by
+almost 2π per fine step for 64 initial panels. Both grids can return
+about 431 nm without the geometric correction. The full entrance
+shift is about 150.797 mm including 430.649 nm at the reflecting
+interface. Changing the spacer index to 1.5001 requires resolving the
+actual interference again.
+
+入口折射率完全匹配时，先移除均匀段再按反射能流加权的传播斜率恢复往返位移。
+两级网格可能同时漏掉整周期。对其余层检查每步单次往返相位变化，超过 π/2
+时标为未解决。这项检查仍不能排除高精细度共振。
