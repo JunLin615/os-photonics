@@ -150,3 +150,38 @@ for the bare substrate. At 512 visits the interface shift interval is
 该选项要求所有膜层透明，截取的全部角谱都在全反射区。对每段相位分部积分，
 先拆开可能漏圈的区间，再加密权重误差最大的区间。输出界面位移范围与普通网格
 状态分别保留，不含入口匹配段的几何位移。近极点的舍入误差未严格包围。
+
+### Centroid versus matched receiver / 质心与模式接收
+
+```python
+r = solve(dict(q,stack=guide,turn_budget=1024,receivers_nm=[430,75000]))["result"]
+print(r["winding"]["receivers"])
+```
+
+At the entrance face compare receivers matched to the incoming angular
+power wave and translated in x. The amplitude is the W-weighted average
+of r exp(i k₀(p−p₀)x), with the central carrier phase removed. Use at
+most 32 offsets, transparent all-TIR support and no entrance spacer.
+Each setting is a separate projection. Overlapping modes cannot be
+counted as independent outputs.
+
+On each phase segment add the translation phase at its center and
+extend the phase half-width by k₀ |x| times half its length. The
+largest chord from the center phasor bounds the amplitude variation.
+For the Gaussian mass midpoint rule, bound the absolute second
+derivative by the smaller of 1 and (1+max u²) exp(−min u²/2) divided
+by σ², where u=(p−p₀)/σ. Add the resulting absolute errors before
+converting the complex disk to a power interval. The adaptive grid
+is selected for the phase moment. Very large receiver offsets can
+produce uninformative power bounds.
+
+At 1024 visits the 430 nm setting collects at least 90% of incident
+power, while 75000 nm collects below 1.2%, conditional on the same
+discrete optical model and arithmetic limits as the phase calculation.
+The large first moment alone gives poor guidance on where to position
+a matched receiver. These two probes do not locate the global maximum.
+No detector hardware or finite aperture is assumed.
+
+入射面平移同一种高斯功率模式，分别计算复振幅与接收功率上下限。两个位置
+对应独立设置，模式相互重叠时不能把功率相加。大质心位移不等于有效接收位置，
+比较两个位置也不能证明全局最优。

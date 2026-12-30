@@ -61,9 +61,25 @@ for(const polarization of ['s','p']){
   const r=solve(guide)
   if(!(r.position_change_nm<.001&&r.phase_step_rad<.05&&r.status==='unresolved'&&
        r.unresolved_p.some(([a,b])=>a<=p&&p<=b)))throw Error("missed guide resonance")
-  const adaptive=solve({...guide,turn_budget:512}).winding
+  const adaptive=solve({...guide,turn_budget:512,receivers_nm:[430,75000]}).winding
+  const [nearFace,far]=adaptive.receivers
+  if(!(nearFace.power[0]>.82&&far.power[1]<.031))throw Error('centroid mistaken for modal alignment')
   const reverse=solve({...guide,turn_budget:512,stack:{...guide.stack,angle_deg:-48}}).winding
-  const bare=solve({...guide,turn_budget:512,stack:{...guide.stack,layers:[]}})
+  const bare=solve({...guide,turn_budget:512,receivers_nm:[75000],stack:{...guide.stack,layers:[]}})
+  // Direct midpoint quadrature of bare TE reflection, with the
+  // carrier phase referenced to the center of the receiver.
+  const sample=bare.winding.receivers[0]
+  let real=0,imag=0,mass=0
+  for(let j=0;j<8192;j++){
+    const u=(j+.5)/512-8,w=Math.exp(-u*u/2)
+    const p=1.5*Math.sin(48*Math.PI/180)+u*600/(2*Math.PI*30000)
+    const phi=u*2.5-2*Math.atan2(Math.sqrt(p*p-1),Math.sqrt(2.25-p*p))
+    real+=w*Math.cos(phi)
+    imag+=w*Math.sin(phi)
+    mass+=w
+  }
+  if(Math.hypot(real/mass-sample.estimate[0],imag/mass-sample.estimate[1])>
+    sample.amplitude_radius)throw Error('bare modal power')
   near(adaptive.turns-bare.winding.turns,1,2e-8)
   near(adaptive.turns+reverse.turns,0,1e-7)
   const [lo,hi]=adaptive.interface_shift_nm
