@@ -497,3 +497,37 @@ required by threefold symmetry of the geometry around this direction.
 换一组正交偏振后抵消。不能只看非偏振平均结果，也不能把离散外形
 引入的横向分量当作球体的真实响应。绝对值接近但不同的方向分量
 不共用这一对称性。
+
+### Counterpropagating illumination / 反向相干平面波
+
+```json
+{"task":"cubewave","wavelength_nm":640,"pitch_nm":4,"force_irradiance_W_m2":1000,"cells":[{"ijk":[0,0,0],"n":1.6}],"polarization":[0,1,0],"counter":{"amplitude":[0,1]}}
+```
+
+Optional counter adds a mutually coherent wave in the opposite direction.
+Use the constant basis and vacuum force option without spatial_check.
+counter.amplitude is a complex field multiplier at the coordinate origin
+relative to the first unit polarization. The second polarization defaults
+to the same laboratory electric vector. Supply a separate transverse
+unit polarization if needed. Its irradiance is the first irradiance
+times squared amplitude. Cross sections stay referenced to the first
+beam's irradiance. The two incident cell averages drive one common
+current solution. Near cancellation of **all** averages requires refinement.
+
+Each signed extinction Cⱼ uses work of incident wave j on that same
+solution. Their sum supplies absorption and scattering. Their difference
+supplies axial incident momentum removal, so replace Cext by C₁−C₂ in
+the force formula above, and subtract 2 C₂ in the longitudinal check.
+C₂ can be negative, including in passive systems.
+
+For counter amplitude i and a centered vacuum cell, the incident
+intensity is proportional to 2+2 sin(2kz). The static single-cell
+field gives force 2 k d³ χ/(1+χ/3) times I·10⁻¹⁸/c at z=0.
+Here χ=1.6²−1. This is a discretization limit, not the continuum
+polarizability of a cube. The dynamic solution gives 4.30212×10⁻²⁴ N
+and eight subcells give 4.33203×10⁻²⁴ N.
+
+两束等强相干光形成驻波。即使入射净能流为零，介质仍可受到强度梯度
+产生的力。沿 z 移动四分之一波长后力变号，在八分之一波长处为零。
+两束消光贡献要按传播方向分别计入，不能把它们当作独立功率相加。
+相位参考在坐标原点，未对热运动、时间漂移或支撑受力建模。

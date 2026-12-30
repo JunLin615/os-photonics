@@ -398,7 +398,7 @@ function absorptionGoal(A,r,u,children,cells,scale_nm2,rtol,weights) {
 }
 
 module.exports=function cubewave({
-  wavelength_nm,pitch_nm:d,cells,sphere,force_irradiance_W_m2:I,origin_nm=[0,0,0],background_n:host=1,
+  wavelength_nm,pitch_nm:d,cells,sphere,force_irradiance_W_m2:I,counter,origin_nm=[0,0,0],background_n:host=1,
   refine_ijk=[],absorption_goal=false,goal_weights,spatial_check=false,spatial_rtol=.05,basis='constant',direction=[0,0,1],polarization=[1,0,0],nodes=5,polar_nodes=8,rtol=1e-5
 },onMode) {
   const retainMode=typeof onMode==='function'?onMode:null;
@@ -411,6 +411,16 @@ module.exports=function cubewave({
   check(Number.isInteger(nodes)&&nodes>=2&&nodes<=8&&Number.isInteger(polar_nodes)&&
     polar_nodes>=3&&polar_nodes<=24,"require 2–8 volume and 3–24 polar nodes");
   const E=incident(direction,polarization),k=2*pi*host/wavelength_nm,t=k*d;
+  let backward
+  const reverseRhs=[]
+  if(counter!==undefined){
+    check(I!==undefined&&counter&&basis==='constant'&&!spatial_check&&!retainMode&&
+      Array.isArray(counter.amplitude)&&counter.amplitude.length===2&&
+      counter.amplitude.every(Number.isFinite),
+      "counter requires vacuum force, constant basis, no spatial check and complex amplitude")
+    backward=incident(direction.map(v=>-v),counter.polarization??polarization)
+      .map(v=>mul(v,counter.amplitude))
+  }
   check(t>=1e-4&&t<=2,"require .0001 ≤ host kd ≤ 2");
   check(basis==='constant'||basis==='incident',"invalid cube basis");
   check(typeof spatial_check==='boolean'&&Number.isFinite(spatial_rtol)&&spatial_rtol>0&&spatial_rtol<1,
@@ -456,7 +466,13 @@ module.exports=function cubewave({
       const local=child?center_nm.map((v,a)=>v+(child[a]-.5)*d/2):center_nm;
       const size=child ? .5 : 1;
       const drive=scale(phasor(k*dot(local,direction)),q?1:form(t*size,direction));
-      E.forEach(v=>rhs.push(mul(v,drive)));
+      E.forEach((v,l)=>{
+        const f=mul(v,drive)
+        if(!backward){rhs.push(f);return}
+        const b=mul(backward[l],conj(drive))
+        reverseRhs.push(b)
+        rhs.push(add(f,b))
+      });
       leaves.push({ijk,center_nm:local,contrast,child,size,tensor,modes});
     }
     return {ijk,center_nm,split};
@@ -471,11 +487,13 @@ module.exports=function cubewave({
     offsets.add(size+':'+orbit(delta,q).sorted.join());
   });
   if(offsets.size>128) return {status:"over_budget",blocks:offsets.size};
+  if(backward)check(norm2(rhs)>1e-20*leaves.length,
+    "unresolved incident cancellation at cell averages, refine cells")
   const fine=assemble(leaves,t,2*nodes,rhs,q),coarse=assemble(leaves,t,nodes,rhs,q);
   const weightedNorm=v=>v.reduce((s,z,i)=>s+abs2(z)*leaves[Math.floor(i/3)].size**3,0);
   const field_change=Math.sqrt(weightedNorm(fine.field.map((z,i)=>sub(z,coarse.field[i])))/
     Math.max(weightedNorm(fine.field),Number.MIN_VALUE));
-  let absorption_nm2=0,extinction_nm2=0;
+  let absorption_nm2=0,extinction_nm2=0,counterExt=0;
   const resolved=leaves.map(({ijk,center_nm,contrast,child,size,tensor,modes},i)=>{
     const volume=(size*d)**3;
     const material_field=fine.field.slice(3*i,3*i+3);
@@ -486,6 +504,7 @@ module.exports=function cubewave({
     const loss=pieces?pieces.reduce((a,b)=>a+b,0):k*volume*contrast[1]*norm2(material_field);
     absorption_nm2+=loss;
     coefficient.forEach((p,l)=>{extinction_nm2+=4*pi*k*mul(conj(rhs[3*i+l]),p)[1]});
+    if(backward)coefficient.forEach((p,l)=>{counterExt+=4*pi*k*mul(conj(reverseRhs[3*i+l]),p)[1]});
     const moment_nm3=q?coefficient.map(v=>scale(v,form(t*size,direction))):coefficient;
     return {...(child?{octant:child}:{ijk}),center_nm,material_field,moment_nm3,absorption_nm2:loss,
       ...(pieces?{oscillator_nm2:pieces}:{}),...(q?{phase_coefficient_nm3:coefficient}:{})};
@@ -521,13 +540,18 @@ module.exports=function cubewave({
   let momentum,momentum_change=0;
   if(I!==undefined){
     const factor=I*1e-18/299792458;
-    const cross=direction.map((v,j)=>v*extinction_nm2-high.recoil[j]);
-    const longitudinal=absorption_nm2+high.parallel;
+    const cross=direction.map((v,j)=>v*(extinction_nm2-2*counterExt)-high.recoil[j]);
+    const longitudinal=absorption_nm2+high.parallel-2*counterExt;
     const change=Math.hypot(...high.recoil.map((v,j)=>v-low.recoil[j]));
     momentum_change=change/Math.max(Number.MIN_VALUE,scattering_nm2);
     momentum={scattered_first_nm2:high.recoil,force_N:cross.map(v=>v*factor),
       longitudinal_N:longitudinal*factor,closure_N:(dot(cross,direction)-longitudinal)*factor,
       quadrature_change_N:change*factor,irradiance_W_m2:I};
+    if(backward){
+      momentum.extinction_by_wave_nm2=[extinction_nm2-counterExt,counterExt]
+      momentum.counter_irradiance_W_m2=I*abs2(counter.amplitude)
+      check(Number.isFinite(momentum.counter_irradiance_W_m2),"invalid counter irradiance")
+    }
     check([...momentum.force_N,momentum.longitudinal_N,momentum.closure_N,momentum.quadrature_change_N].every(Number.isFinite),
       "unresolved force");
   }
