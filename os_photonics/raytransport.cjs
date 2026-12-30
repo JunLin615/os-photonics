@@ -78,6 +78,11 @@ module.exports=function transport({source,quantity,allowed,monitor},p,q,C,M,poin
   const minimum=minimize(C,p,q,support,1),maximum=minimize(C,p,q,support,-1)
   const result={source,quantity,site_fractions:p,ray_fractions:q,response:C,minimum,maximum,
     range:[Math.max(0,minimum.dual-1e-10),Math.min(1,maximum.dual+1e-10)]}
+  if(monitor?.tiles?.offset_x_mm!==undefined||monitor?.tiles?.offset_y_mm!==undefined) {
+    result.conditioned=require('./rayoffset.cjs')(monitor,M,C,result,
+      (cost,sign)=>minimize(cost,p,q,support,sign),points)
+    return result
+  }
   if(monitor?.tiles!==undefined) {
     result.tiles=require('./raytiles.cjs')(monitor.tiles,points,M)
     M=result.tiles.response
