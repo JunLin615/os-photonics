@@ -220,10 +220,47 @@ function orbit(offset,q) {
   return {order,sign,sorted};
 }
 
-function assemble(sites,t,count,rhs,q,trial,retain) {
+// Two reflections about transverse midplanes. Ex is even in both,
+// Ey odd in both, Ez odd in x and even in y. No fixed-plane sites.
+function mirrorMap(sites) {
+  const sums=[0,1].map(a=>{
+    const u=sites.map(p=>p.ijk[a])
+    return Math.min(...u)+Math.max(...u)
+  })
+  check(sums.every(s=>Number.isSafeInteger(s)&&s%2!==0),'require half-grid mirror planes')
+  const rows=[],lookup=new Map()
+  sites.forEach(({ijk:[x,y,z]},j)=>{
+    if(2*x>sums[0]&&2*y>sums[1]){
+      lookup.set([x,y,z].join(),rows.length)
+      rows.push(3*j,3*j+1,3*j+2)
+    }
+  })
+  const component=(site,i,j)=>site.tensor?site.tensor[i][j]:i===j?site.contrast:zero()
+  const columns=sites.flatMap((site)=>{
+    const [x,y,z]=site.ijk
+    const a=2*x>sums[0]?1:-1,b=2*y>sums[1]?1:-1
+    const col=lookup.get([a>0?x:sums[0]-x,b>0?y:sums[1]-y,z].join())
+    check(col!==undefined,'missing mirror representative')
+    const ref=sites[rows[col]/3],r=[a,b,1]
+    for(let i=0;i<3;i++)for(let j=0;j<3;j++){
+      const value=component(site,i,j),target=scale(component(ref,i,j),r[i]*r[j])
+      check(abs2(sub(value,target))<=1e-24*(1+abs2(target)),'material violates mirror symmetry')
+    }
+    return [1,a*b,a].map((sign,i)=>({index:col+i,sign}))
+  })
+  check(rows.length*4===columns.length,'incomplete mirror quartet')
+  return {rows,columns}
+}
+
+function assemble(sites,t,count,rhs,q,trial,retain,fold) {
   const cache=new Map();
   const nodes=quadrature(count).map(({mu,weight})=>[(mu+1)/2,weight/2]);
-  const matrix=array(rhs.length,()=>array(rhs.length,zero));
+  const matrix=array(rhs.length,()=>array(fold?fold.rows.length:rhs.length,zero));
+  function insert(i,j,value) {
+    const col=fold?fold.columns[j].index:j;
+    const entry=i===j?sub(one,value):scale(value,-1);
+    matrix[i][col]=add(matrix[i][col],fold?scale(entry,fold.columns[j].sign):entry);
+  }
   sites.forEach((receiver,i)=>sites.forEach((site,j)=>pairs(receiver,site,(offset,size,weight,bit)=>{
     const {order,sign:orientation,sorted}=orbit(offset,q);
     const key=size+':'+sorted.join();
@@ -239,8 +276,7 @@ function assemble(sites,t,count,rhs,q,trial,retain) {
         const row=order.map((b,v)=>scale(G[3*u+v],a===b?1:orientation[a]*orientation[b]));
         for(let b=0;b<3;b++) {
           const value=row.reduce((sum,z,v)=>add(sum,mul(z,site.tensor[order[v]][b])),zero());
-          const entry=i===j&&a===b?one:matrix[3*i+a][3*j+b];
-          matrix[3*i+a][3*j+b]=sub(entry,scale(mul(value,shift),weight));
+          insert(3*i+a,3*j+b,scale(mul(value,shift),weight));
         }
       });
       return;
@@ -252,14 +288,16 @@ function assemble(sites,t,count,rhs,q,trial,retain) {
     }
     order.forEach((a,u)=>order.forEach((b,v)=>{
       const sign=a===b?1:orientation[a]*orientation[b];
-      const entry=i===j&&a===b?one:matrix[3*i+a][3*j+b];
-      matrix[3*i+a][3*j+b]=sub(entry,scale(mul(G[3*u+v],contrast),sign*weight));
+      insert(3*i+a,3*j+b,scale(mul(G[3*u+v],contrast),sign*weight));
     }));
   })));
   if(retain) retain(matrix);
   if(trial) return matrix.map((row,i)=>row.reduce((s,v,j)=>sub(s,mul(v,trial[j])),rhs[i]));
-  const {field,min_pivot}=solve(matrix.map(row=>row.slice()),rhs.slice());
-  const error=matrix.map((row,i)=>row.reduce((s,v,j)=>sub(s,mul(v,field[j])),rhs[i]));
+  const {field:reduced,min_pivot}=fold?
+    solve(fold.rows.map(i=>matrix[i].slice()),fold.rows.map(i=>rhs[i])):
+    solve(matrix.map(row=>row.slice()),rhs.slice());
+  const field=fold?fold.columns.map(({index,sign})=>scale(reduced[index],sign)):reduced;
+  const error=matrix.map((row,i)=>row.reduce((s,v,j)=>sub(s,mul(v,reduced[j])),rhs[i]));
   const residual=Math.sqrt(norm2(error)/norm2(rhs));
   return {field,min_pivot,residual,blocks:cache.size};
 }
@@ -400,7 +438,7 @@ function absorptionGoal(A,r,u,children,cells,scale_nm2,rtol,weights) {
 }
 
 module.exports=function cubewave({
-  wavelength_nm,pitch_nm:d,cells,sphere,force_irradiance_W_m2:I,counter,origin_nm=[0,0,0],background_n:host=1,
+  mirror_xy=false,wavelength_nm,pitch_nm:d,cells,sphere,force_irradiance_W_m2:I,counter,origin_nm=[0,0,0],background_n:host=1,
   refine_ijk=[],absorption_goal=false,goal_weights,spatial_check=false,spatial_rtol=.05,basis='constant',direction=[0,0,1],polarization=[1,0,0],nodes=5,polar_nodes=8,rtol=1e-5
 },onMode) {
   const retainMode=typeof onMode==='function'?onMode:null;
@@ -409,7 +447,8 @@ module.exports=function cubewave({
   if(I!==undefined)check(host===1&&Number.isFinite(I)&&I>0,
     "radiation force requires vacuum and positive irradiance");
   check(sphere===undefined,"only explicit full cubes supported");
-  check(Array.isArray(cells)&&cells.length&&cells.length<=64,"require 1 to 64 cubes");
+  check(typeof mirror_xy==='boolean'&&Array.isArray(cells)&&cells.length&&cells.length<=(mirror_xy?256:64),
+    "require 1 to 64 independent cubes");
   check(Number.isInteger(nodes)&&nodes>=2&&nodes<=8&&Number.isInteger(polar_nodes)&&
     polar_nodes>=3&&polar_nodes<=24,"require 2–8 volume and 3–24 polar nodes");
   const E=incident(direction,polarization),k=2*pi*host/wavelength_nm,t=k*d;
@@ -438,6 +477,9 @@ module.exports=function cubewave({
   const targets=new Set(refine_ijk.map(x=>x.join()));
   check(targets.size===refine_ijk.length,'duplicate refinement target');
   check(!targets.size||!spatial_check,'local refinement requires spatial_check off');
+  if(mirror_xy)check(!targets.size&&!spatial_check&&!retainMode&&!q&&
+    direction[0]===0&&direction[1]===0&&[E,backward].filter(Boolean).every(e=>abs2(e[1])+abs2(e[2])===0),
+    'mirror_xy requires axial x-polarized constant basis without refinement')
   const used=new Set(),rhs=[],leaves=[];
   let max_internal_kd=0;
   const sites=cells.map(({ijk,n,n_octants,oriented_lorentz:L,principal,fill=1,fill_fraction=1,point})=>{
@@ -489,7 +531,8 @@ module.exports=function cubewave({
     return {ijk,center_nm,split};
   });
   check(!targets.size,'refine_ijk must identify occupied cubes');
-  if(leaves.length>64) return {status:"over_budget",leaf_cells:leaves.length};
+  const fold=mirror_xy?mirrorMap(leaves):null;
+  if(!fold&&leaves.length>64) return {status:"over_budget",leaf_cells:leaves.length};
   const offsets=new Set();
   for(const a of sites) for(const b of sites) {
     check(a.ijk.every((v,j)=>Math.abs(v-b.ijk[j])<=256),"unsupported cube span");
@@ -500,7 +543,9 @@ module.exports=function cubewave({
   if(offsets.size>128) return {status:"over_budget",blocks:offsets.size};
   if(backward)check(norm2(rhs)>1e-20*leaves.length,
     "unresolved incident cancellation at cell averages, refine cells")
-  const fine=assemble(leaves,t,2*nodes,rhs,q),coarse=assemble(leaves,t,nodes,rhs,q);
+  const run=count=>assemble(leaves,t,count,rhs,q,null,null,fold);
+  const fine=run(2*nodes),coarse=run(nodes);
+  if(fold)check(Math.max(fine.residual,coarse.residual)<1e-9,'mirror expansion fails full equations');
   const weightedNorm=v=>v.reduce((s,z,i)=>s+abs2(z)*leaves[Math.floor(i/3)].size**3,0);
   const field_change=Math.sqrt(weightedNorm(fine.field.map((z,i)=>sub(z,coarse.field[i])))/
     Math.max(weightedNorm(fine.field),Number.MIN_VALUE));
@@ -572,7 +617,7 @@ module.exports=function cubewave({
   const screen=spatial_check?spatial(leaves,t,nodes,rhs,q,fine.field,direction,spatial_rtol,rtol,absorption_goal?k*(d/2)**3:0,goal_weights,retainMode):null;
   const ok=metric<=rtol&&(!screen||(screen.status==='inconclusive'&&screen.goal?.linear_solve_resolved!==false));
   return {status:ok?"computed":"unresolved",...(momentum?{momentum}:{}),moments,extinction_nm2,scattering_nm2,
-    absorption_nm2,balance_error_nm2,diagnostics:{leaf_cells:leaves.length,...(screen?{spatial:screen}:{}),basis,host_kd:t,max_internal_kd,
+    absorption_nm2,balance_error_nm2,diagnostics:{...(fold?{independent_cells:fold.rows.length/3}:{}),leaf_cells:leaves.length,...(screen?{spatial:screen}:{}),basis,host_kd:t,max_internal_kd,
       nodes:2*nodes,polar_nodes:2*polar_nodes,blocks:fine.blocks,min_pivot:fine.min_pivot,
       residual:fine.residual,field_change,angular_change,balance,metric,rtol,grid_refinement_verified:false}};
 };

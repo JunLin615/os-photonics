@@ -7,7 +7,7 @@
 Use the example with the CommonJS function in `os_photonics/cubewave.cjs`.
 Run `node tests/cubewave.cjs` for synthetic checks. This is a small full-wave
 reference for finite nonmagnetic dielectric objects and arrays in a uniform
-transparent medium. Each of 1–64 distinct integer triples ijk gives the center
+transparent medium. By default each of 1–64 distinct integer triples ijk gives the center
 origin_nm + pitch_nm × ijk. Default origin is zero. Use complete cubes only.
 Use absolute passive n or [n,κ], real background_n (default 1), vacuum
 wavelength_nm, exp(−iωt). The real unit direction defaults to +z, transverse
@@ -588,3 +588,26 @@ Moment output retains `principal_source` and the three absorbed cross
 sections `principal_nm2` in input order. These are field projections
 in one coupled solution. They are not spatially separated heat sources.
 测试以旋转 45° 的单方块核对两个独立标量解的复偶极矩和分轴损耗。
+
+### Two transverse mirrors / 双镜面对称约化
+
+Opt in with `mirror_xy:true` for constant cubes, axial incidence
+(±z), x polarization including any counter wave, no refinement or
+spatial check. Supply the entire geometry. The x and y index ranges
+must each have half-integral midpoints. Every site must have three
+partners. For reflection matrix D check χ′=DχD in lab coordinates.
+The drive selects E′=Dxx D E. Thus Ex is even, Ey changes sign on
+either reflection and Ez changes sign on x reflection alone.
+
+The matrix adds signed partner columns before solving one quadrant
+(up to 64 independent cells, 256 physical cells, same 128 block cap).
+Both quadratures check the residual on **all** rows after expansion.
+All output fields, absorption and angular integrals cover the full object.
+See `diagnostics.independent_cells`. An asymmetric sample, a missing
+partner or an incompatible drive is rejected.
+
+Run `python examples/sphere_momentum.py`. With the [surface-normal
+mixture](shellgrid.md) at R=150 nm, 64 → 184 physical cells (16 → 46
+independent) give −4.1682 → −4.9523 × 10⁻²⁰ N. Relative errors against
+the sphere are still 48% and 38%. 输入完整几何，按材料张量和入射
+偏振校验对称性，求解后检查全部方程。网格误差仍大。
