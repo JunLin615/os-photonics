@@ -1,5 +1,5 @@
 """Synthetic checkerboard supports, with area-mean analytical displacements."""
-from math import fsum, hypot, isclose, sqrt
+from math import fsum, hypot, isclose, pi, sin, sqrt
 from os_physics import solve
 from os_photonics import session
 from os_photonics.film_loads import film_loads
@@ -125,7 +125,7 @@ def crossed():
         raise AssertionError("accepted overlapping triangles")
 
 
-def nonmatching(run, fine_args, fine_result):
+def nonmatching(run, fine_args, fine_result, expected):
     def field(model, result):
         return dict(nodes_m=model["structure"]["nodes_m"], triangles=model["triangles"],
                     observe=model["observe"], opd_m=result["wavefront"]["joint"]["opd_m"])
@@ -133,7 +133,19 @@ def nonmatching(run, fine_args, fine_result):
     loads = film_loads(source="synthetic checkerboard", patches=patches, run=run)
     a = field(args, film_probe(loads, **args, run=run))
     b = field(fine_args, fine_result)
-    report = pupil_difference(a, b)
+    # Hold the receiver at a flat wavefront on exactly the four tiles.
+    _, coarse = fixture(1)
+    flat = dict(nodes_m=coarse["structure"]["nodes_m"], triangles=coarse["triangles"],
+                observe=coarse["observe"], opd_m=[0]*len(coarse["observe"]))
+    ideal = sin(pi*.5*expected/633e-9)**2
+    losses = []
+    for field_map in (a, b):
+        response = pupil_difference(field_map, flat, wavelength_nm=633)
+        assert response["status"] == "full"
+        losses.append(response["coherent"]["loss"])
+    print("Fixed flat receiver losses, 3, 4, continuum", *losses, ideal)
+    assert losses[0] > losses[1] > ideal
+    report = pupil_difference(a, b, wavelength_nm=633)
     assert report["status"] == "full"
     difference = report["difference"]
     # Independent Physics clipping and positive three-point quadrature.
@@ -160,10 +172,44 @@ def nonmatching(run, fine_args, fine_result):
                     displacement_m=displacements))["result"]
     assert abs(hypot(wave["piston_m"], wave["piston_removed"]["rms_m"])-difference["rms_m"]) < 1e-23
     assert abs(wave["plane_removed"]["rms_m"]-difference["plane_removed_rms_m"]) < 1e-23
+    # Independent, sampled phasor variance. No 1-minus-power subtraction.
+    phasors = [complex(-2*sin(2*pi*d[2]/633e-9)**2, sin(4*pi*d[2]/633e-9)) for d in displacements]
+    mean = sum(w*z for w, z in zip(weights, phasors))/fsum(weights)
+    variance = fsum(w*abs(z-mean)**2 for w, z in zip(weights, phasors))/fsum(weights)
+    response = report["coherent"]
+    assert isclose(variance, response["loss"], rel_tol=1e-9)
+    assert abs(mean+1-complex(*response["amplitude"])) < 1e-14
+    print("3 vs 4 at 633 nm", response, "sampled loss", variance)
     print("3 vs 4, overlap m2", report["common_m2"], "OPD difference", difference)
 
 
+def coherent():
+    # Unit-wavelength arithmetic control. Separable square ramp with
+    # opposite triangulations, including repeated and nearly equal nodes.
+    from cmath import exp
+    a = dict(nodes_m=[[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]],
+             triangles=[[0, 1, 2], [0, 2, 3]], observe=list(range(4)), opd_m=[0]*4)
+    b = dict(a, triangles=[[0, 1, 3], [1, 3, 2]])
+    def ramp(x, y, p):
+        opd = [p, p+x, p+x+y, p+y]
+        return pupil_difference(dict(a, opd_m=opd), b, wavelength_nm=1e9)["coherent"]
+    def sinc(x):
+        return sin(pi*x)/(pi*x) if x else 1
+    for x, y in ((0, 0), (0, .5), (.125, 0), (.1250001, 0), (1.75, 1e-13), (31.25, -.5)):
+        result = ramp(x, y, .25)
+        expected = exp(1j*pi*(x+y+.5))*sinc(x)*sinc(y)
+        assert abs(complex(*result["amplitude"])-expected) < 1e-14
+    assert ramp(1, 0, 0)["near_null"]
+    assert ramp(0, .5, 2**32+.25)["amplitude"] == ramp(0, .5, .25)["amplitude"]
+    tiny = ramp(1e-11, 0, 0)
+    assert tiny["power"] == 1 and isclose(tiny["loss"], (pi*1e-11)**2/3, rel_tol=1e-12)
+    clipped = dict(b, nodes_m=[[x+.5, y, z] for x, y, z in b["nodes_m"]])
+    half = pupil_difference(a, clipped, wavelength_nm=633)["coherent"]
+    assert half["power"] == 1 and half["coupled_fraction"] == .25
+
+
 if __name__ == "__main__":
+    coherent()
     crossed()
     crease()
     # Opaque-limit normal-incidence reflectance |(1-n)/(1+n)|² = 1/2.
@@ -217,7 +263,7 @@ if __name__ == "__main__":
                 assert error < coarse/50
                 assert error > 1e-14
 
-        nonmatching(run, args, report)
+        nonmatching(run, args, report, expected["joint"])
         for wrong in (dict(loads, target_normals=[[0, 0, 1]]*len(patches)),
                       dict(loads, force=dict(loads["force"], source="different exposure"))):
             try:

@@ -234,3 +234,77 @@ partial 仅比较交集，disjoint 无公共面积且不给光程差。分别读
 随网格规模平方增长，适用于小网格。示例用相反对角线的折面核对解析
 均方值 1/6，另验半幅错位和局部重叠。三、四等分的合成联算结果与
 独立 Physics 半平面裁剪和三点求积相符，不能据此认定场已收敛。
+
+## Coherent receiver / 相干接收
+
+Pass `wavelength_nm` to `pupil_difference(a, b, wavelength_nm=633)`.
+Let a be the incoming scalar field and b the fixed receive mode,
+both uniform in magnitude over their own apertures and zero outside.
+Give their OPDs at this same vacuum wavelength and reference plane.
+For common area S and input areas A,B, coherent.amplitude is the
+[real, imaginary] pair for
+
+    C = ∫ exp(i 2π (OPD_a − OPD_b)/λ) dA / S
+
+Keep piston and tilt. The common-area power is |C|² and loss is
+1−|C|². For two unit-power modes on the full domains the coupled
+fraction is aperture_factor × power, with aperture_factor=S²/(A B).
+Two identical flat square modes offset by half a side have power 1
+on their overlap and coupled_fraction 0.25. Disjoint pupils return
+coherent=None because S is zero. Unknown missing data must not be
+interpreted as physical stops. No polarization, amplitude variation,
+detector noise, propagation between planes or peak search is included.
+
+Sort each common subtriangle's vertex phases and remove the lowest.
+Let the remaining phases be 0,u,v in radians. Put E(t)=(exp(it)−1)/(it)
+with E(0)=1. Integrating over the two barycentric coordinates gives
+the mean phasor
+
+    2 [exp(iu) E(v−u) − E(u)] / (i v)
+
+The denominator uses the widest gap. Evaluate exp(it)−1 with real
+part −2 sin²(t/2) and imaginary part sin(t). Reduce angles in turns
+before trigonometry, keeping the full phase gap in denominators.
+For v≤π/8 use the series 2 Σ hₙ(iu,iv)/(n+2)! through n=16.
+Here hₙ is the sum of all monomials of degree n in its two arguments.
+The averaged exponential remainder is at most (π/8)¹⁷/17! in exact
+arithmetic. This also handles three equal phases.
+
+For high power, evaluate loss as the average local variance plus
+the variance of the triangle means. With local mean 1+δ after
+rotation, local variance is −2 Re δ−|δ|². Retain the increment δ
+separately. A 10⁻¹¹ turn ramp has power rounded to one and loss
+3.28987×10⁻²². At low power use the squared complex mean directly.
+near_null flags |C|≤128 machine epsilons. This is a numerical warning
+only. Avoid inferring an extinction ratio or reliable phase from
+such a cancellation. Input OPD errors remain even when the exponential
+integral is accurate.
+
+Run `python examples/film_probe.py`. The separable unit-square ramp
+with p piston turns and x,y turns across its sides gives
+exp(iπ(2p+x+y)) sinc(πx) sinc(πy), with sinc(t)=sin(t)/t. Controls
+include repeated phases, a large piston and the exact one-turn null.
+At 633 nm the three- and four-division checkerboard solutions differ
+by a common-area mode loss of 2.23452×10⁻¹¹. The independent Physics
+overlap samples agree in this weak phase case. Keeping the **same
+flat receiver** gives losses of 4.01050×10⁻⁹ and 3.92128×10⁻⁹.
+The continuum checkerboard gives sin²(π ΔOPD/λ)=3.87003×10⁻⁹
+for the bright-minus-dim path difference. Agreement between mesh
+fields alone does not determine coupling to an instrument.
+
+指定真空波长后，在同一参考平面以 a 为入射场、b 为接收模式，
+两者在各自口径内等幅，口径外为零。保留活塞和倾斜。amplitude
+是交集上的平均复振幅，power 是模平方，loss 为相干损失。整口径
+单位功率模式的耦合效率 coupled_fraction 另乘交叠面积平方与两侧
+面积乘积之比。两平面方瞳横向错开半边长时分别为 1 和 0.25。
+实测缺失区域不能直接视为实体遮挡。无公共面积时不返回相干结果。
+
+在交叠子三角形内按相位排序，用最大相位间隔作分母。相同相位的边
+取连续极限。跨度不超过 π/8 时使用十六阶级数。高功率时用子三角形
+内与三角形间的复振幅方差保留微小损失，避免从一减去已舍入的功率。
+相消时直接求复均值的模平方。near_null 警示数值近零，不能据此断定
+消光比或相位精度。脚本另验重复相位、整周零点和大活塞。
+
+三、四等分网格在 633 nm 下彼此的模式损失约 2.23×10⁻¹¹，而同一
+平面参考接收器得到的损失约 4.01×10⁻⁹ 和 3.92×10⁻⁹。解析连续面形
+给出约 3.87×10⁻⁹。仅为合成标量对照，不含振幅不均、偏振和探测噪声。
