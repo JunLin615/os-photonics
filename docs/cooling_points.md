@@ -839,3 +839,5 @@ reaches only 1/24 and 0/24 at 64 on the two sets.
 此分解不能作为实际热沉积或浴面瞬时热流。对照沿用原温升目标。
 
 [Calibrate detector lifetime from a separate step / 独立阶跃标定](step_decay.md)
+
+[Steady top contrasts with Physics / 稳态顶面空间对照](top_moment.md)
