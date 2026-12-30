@@ -74,3 +74,23 @@ For weak loss prefer the positive integral and check its refinement.
 逐层体积分使用同一径向场的局域耗散密度，按输入次序返回吸收截面和
 瓦数。另报与外部功率差法的有符号偏差。两种算法共享径向场，差值
 不含全部误差。未假定材料将吸收全部转热，也没有求局域峰值或温升。
+
+## Equal material means / 相同材料均值
+
+Run `python examples/sphere_momentum.py` and read Equal mean radial pair.
+In units of the 142.08 nm radius let f(r)=max(0,2r−1). Its volume mean
+∫₀¹ 3r² f(r) dr equals 17/32. Use n=1.5+0.01i+d(f−17/32) with
+d=±0.001. Opposite profiles have identical means of n and n² because
+the linear perturbation averages to zero and its square is unchanged.
+The script separately checks both moments by polynomial quadrature.
+
+At 532 nm the counter beam has amplitude i at the centre. For
+d=−0.001 and +0.001 the longitudinal forces are +2.375 and −1.644
+in units of 10⁻²² N, respectively. The comparison changes steps from
+32 to 64 at fixed order 9 and then increases order to 12. These are
+observed changes. The homogeneous multipole tail bound does not apply
+to a graded profile. The radius was chosen near a cancellation.
+
+两个合成球的体积平均复折射率和介电常数各自相等，内部梯度方向相反。
+在相同照明下得到异号合力。该对照说明平均值不能替代径向分布。
+离散加密只反映所测数值变化，未给出渐变球的严格误差界。

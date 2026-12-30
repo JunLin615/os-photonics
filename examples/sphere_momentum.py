@@ -457,3 +457,29 @@ with session() as run:
         assert (along>0)==bool(axis[0])
         assert (lateral>1e-23 if axis[0] else lateral<1e-30)
         print("Grid rotation",axis,pol,along,lateral,target,reference["truncation"]["force_N"])
+
+    # Equal volume means of n AND epsilon do not fix the force direction.
+    # Independently integrate the material moments by a three-node rule
+    # on each half-radius (polynomial degree <=4, weight 3 r^2).
+    def means(d):
+        total = [0j,0j]
+        for center in (.25,.75):
+            for node,weight in [(-.6**.5,5/9),(0,8/9),(.6**.5,5/9)]:
+                r = center+.25*node
+                n = 1.5+.01j+d*(max(0.,2*r-1)-17/32)
+                for i in range(2):
+                    total[i] += .75*weight*r*r*n**(i+1)
+        return total
+    assert max(abs(a-b) for a,b in zip(means(.001),means(-.001)))<1e-14
+    for d in (-.001,.001):
+        n = 1.5-d*17/32
+        graded = dict(beams,task="radialsphere",source="synthetic equal volume means",
+                      layers=[dict(outer_nm=radius/2,n=[n,.01]),
+                              dict(outer_nm=radius,n=[n,.01],outer_n=[n+d,.01])])
+        rows = run([dict(graded,max_order=l,steps=m) for l,m in ((9,32),(9,64),(12,64))])
+        forces = [item["result"]["standing"]["longitudinal_N"] for item in rows]
+        assert all(f*d<0 for f in forces)
+        assert abs(forces[1]-forces[0])<1e-26 and abs(forces[2]-forces[1])<1e-28
+        final = rows[-1]["result"]
+        assert abs(final["volume_minus_optical_nm2"])<2e-5
+        print("Equal mean radial pair",d,means(d),forces,final["layer_absorbed_W"])
