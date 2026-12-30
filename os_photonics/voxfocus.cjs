@@ -124,7 +124,7 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,inner_na=0,
       const {side,na:outer,inner_na:inner=0}=detector??{}
       if(!(['forward','backward'].includes(side)&&Number.isFinite(outer)&&
         Number.isFinite(inner)&&inner>=0&&inner<outer&&outer<=n&&
-        Object.keys(detector).every(x=>['side','na','inner_na'].includes(x))))
+        Object.keys(detector).every(x=>['side','na','inner_na','coating'].includes(x))))
         throw Error('Invalid angular detector')
       const a=Math.sqrt(1-(outer/n)**2),b=Math.sqrt(1-(inner/n)**2)
       if(!(b-a>1e-12))throw Error('Unresolved detector width')
@@ -210,6 +210,25 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,inner_na=0,
       S[2]+=2*p*(a[0]*b[0]+a[1]*b[1])
       S[3]+=2*p*(a[1]*b[0]-a[0]*b[1])
     }
+    const stack=d.coating,cache=new Map()
+    const filtered={reflected_W:0,absorbed_W:0,local_stokes_W:[0,0,0,0],collimated_stokes_W:[0,0,0,0]}
+    if(stack!==undefined){
+      if(!stack||typeof stack.source!=='string'||!stack.source.trim()||
+        !positive(stack.substrate_n)||stack.substrate_n<n||
+        !Array.isArray(stack.layers)||stack.layers.length>256||
+        !Object.keys(stack).every(key=>['source','substrate_n','layers'].includes(key))||
+        !stack.layers.every(l=>l&&Object.keys(l).every(key=>['n','thickness_nm'].includes(key))))
+        throw Error('Expected sourced isotropic detector film and propagating exit')
+    }
+    function transmit(z,channel,p){
+      const watts=p*(z[0]**2+z[1]**2)
+      filtered.reflected_W+=watts*channel.R
+      filtered.absorbed_W+=watts*channel.A
+      const [x,y]=channel.t
+      if(channel.T===0)return [0,0]
+      const scale=Math.sqrt(channel.T)/Math.hypot(x,y)
+      return [scale*(x*z[0]-y*z[1]),scale*(y*z[0]+x*z[1])]
+    }
     for(const {u,A,weight_sr} of detected){
       const {F,field}=outgoing(u,A)
       const p=power_W*weight_sr
@@ -224,7 +243,29 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,inner_na=0,
       d.meridional_W+=p*(a[0]**2+a[1]**2)
       addStokes(local,a,b,p)
       // Rotate the ray to +/- z about e_phi. Both exit bases are right handed.
-      addStokes(collimated,a.map((v,j)=>sign*x*v-y*b[j]),a.map((v,j)=>y*v+sign*x*b[j]),p)
+      function rotate(S,h,g){
+        addStokes(S,h.map((v,j)=>sign*x*v-y*g[j]),h.map((v,j)=>y*v+sign*x*g[j]),p)
+      }
+      rotate(collimated,a,b)
+      if(stack){
+        const mu=Math.abs(u[2])
+        if(!cache.has(mu)){
+          const pair=['p','s'].map(polarization=>require('./film.cjs')({
+            ...stack,incident_n:n,wavelength_nm:w,angle_deg:Math.acos(mu)*360/tau,polarization}))
+          cache.set(mu,pair)
+        }
+        const [tm,te]=cache.get(mu)
+        const h=transmit(a,tm,p),g=transmit(b,te,p)
+        addStokes(filtered.local_stokes_W,h,g,p)
+        rotate(filtered.collimated_stokes_W,h,g)
+      }
+    }
+    if(stack){
+      filtered.transmitted_W=filtered.collimated_stokes_W[0]
+      filtered.balance_error_W=d.power_W-filtered.transmitted_W-filtered.reflected_W-filtered.absorbed_W
+      if(![filtered.balance_error_W,...filtered.collimated_stokes_W].every(Number.isFinite))
+        throw Error('Unresolved detector coating')
+      d.filtered=filtered
     }
     result.detector={...d,local_stokes_W:local,collimated_stokes_W:collimated}
   }

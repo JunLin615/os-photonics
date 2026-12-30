@@ -120,3 +120,27 @@ for(const charge of [0,2,-2]){
     if(!rejected)throw Error('invalid Jones pair')
   }
 }
+
+// Independent one-layer characteristic matrix at sin(theta)=.7.
+// Charge +2 produces a circular dipole. On return (A,B) ∝ (−mu,i).
+{
+  const v=.7,mu=Math.sqrt(1-v*v),q=Math.sqrt(4-v*v),d=92
+  const delta=2*Math.PI*d*q/input.device.wavelength_nm
+  function amplitude(y,h){
+    const x=Math.cos(delta),z=.5*(h/y+y/h)*Math.sin(delta)
+    return [x/(x*x+z*z),z/(x*x+z*z)]
+  }
+  const [a,b]=amplitude(1/mu,4/q),[e,f]=amplitude(mu,q)
+  const coating={source:'synthetic',substrate_n:1,layers:[{n:2,thickness_nm:d}]}
+  const detector={side:'backward',inner_na:v-1e-5,na:v+1e-5,coating}
+  const r=solve({...input,charge:2,basis:'x',detector,radial:14}).detector
+  const S=r.filtered.local_stokes_W.map(x=>x*(1+mu*mu)/r.power_W)
+  close(S[0],mu*mu*(a*a+b*b)+e*e+f*f,1e-9)
+  close(S[2],2*mu*(a*f-b*e),1e-9)
+  close(S[3],2*mu*(a*e+b*f),1e-9)
+  close(r.filtered.balance_error_W,0,1e-24)
+  const glass={...coating,substrate_n:1.5,layers:[{n:[2,.01],thickness_nm:d}]}
+  const broad=solve({...input,detector:{side:'forward',na:1,coating:glass}}).detector
+  if(!(broad.filtered.absorbed_W>0))throw Error('missing detector heat')
+  close(broad.filtered.balance_error_W,0,1e-16)
+}
