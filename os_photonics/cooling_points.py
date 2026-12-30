@@ -1,6 +1,4 @@
 """Aggregate optical quadrature powers before applying thermal gate kernels."""
-import numpy as np
-from .thermal_receiver import _intervals
 
 
 def observe(*, points_m, power_W, receivers_m, gates, length_m,
@@ -14,6 +12,9 @@ def observe(*, points_m, power_W, receivers_m, gates, length_m,
     offsets_s delay individual receivers relative to each gate start.
     The shell bound excludes quadrature and floating point errors.
     """
+    import numpy as np
+    from .thermal_receiver import _intervals
+
     if (not all(0 < v < np.inf for v in (length_m, capacity_J_m3K, conductivity_W_mK))
             or type(order) is not int or order < 1):
         raise ValueError("invalid cube or order")
@@ -87,3 +88,40 @@ def observe(*, points_m, power_W, receivers_m, gates, length_m,
             or (w.sum() > 0 and gain > 0 and np.any(tail <= 0))):
         raise ArithmeticError("unresolved cooling result")
     return dict(rise_K=result, tail_K=tail)
+
+
+def solve(*, source, points_m, power_W, gates, **geometry):
+    """JSON-ready point readout with gate times and total heat input."""
+    try:
+        import numpy as np
+    except ModuleNotFoundError as exc:
+        if exc.name != "numpy":
+            raise
+        return dict(status="missing_dependency", package=exc.name, gates=[])
+    if not isinstance(source, str) or not source.strip():
+        raise ValueError("supply a source description")
+    out = observe(points_m=points_m, power_W=power_W, gates=gates, **geometry)
+    total = np.sum(power_W, dtype=float)
+    history = geometry.get("history")
+    energy = None
+    if history is not None:
+        a, b, level = np.asarray(history, float).T
+        energy = float(total*((b-a)@level))
+        if not np.isfinite(energy):
+            raise ArithmeticError("unresolved energy")
+    delays = geometry.get("offsets_s")
+    offsets = np.asarray(delays, float) if delays is not None else np.zeros(len(geometry["receivers_m"]))
+    starts = np.asarray(gates, float)[:, :1]+offsets
+    if not np.isfinite(starts).all():
+        raise ArithmeticError("unresolved start")
+    rows = [dict(start_s=start.tolist(), duration_s=float(gate[1]),
+                 rise_K=y.tolist(), tail_K=t.tolist())
+            for start, gate, y, t in zip(starts, gates, out["rise_K"], out["tail_K"])]
+    return dict(status="computed", source=source, total_W=float(total), energy_J=energy, gates=rows)
+
+
+if __name__ == "__main__":
+    import json
+    import sys
+
+    print(json.dumps(solve(**json.load(sys.stdin)), allow_nan=False))
