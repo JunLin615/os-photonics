@@ -477,6 +477,11 @@ throughput while the high-index witness still agrees.
 
 ## Optional Physics exchange / 可选热学联算
 
+[Two-site calorimetry](docs/calorimetry.md) uses separate substitution
+heaters and a held cooling reading to distinguish specimen heating,
+mount heating and uncollected power. 双节点量热示例区分样品和支架发热，
+用冷却读数独立复核。
+
 With [OS Physics at c02eef5](https://github.com/JunLin615/os-physics/tree/c02eef56d1c519d8b876d8063dbd834e85165fa2) checked out alongside this repository, install both locally with `python -m pip install . ../os-physics` (Python 3.10+). Run `python examples/joint.py`. A synthetic opaque absorber deposits 1 W on a triangle. Two 0.1 W/K links to a 300 K bath set the temperatures of a separate, co-located lossless probe. Physical displacement is prescribed zero. Both models use the same bench origin and axes. The example checks watts, first moment, coverage, distances, bath power, interpolated temperatures and thermal changes in probe properties.
 
 两仓分别安装后可运行上述单向联算。合成热源在三角网格上的节点功率为 0.625、0.375、0 W，两个采样点的温度为 306.25、305 K。探测膜只感受温度变化，未求机械位移、泵浦自热迭代或实际设备性能。独立光学计算不依赖 Physics。
