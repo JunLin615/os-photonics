@@ -246,3 +246,44 @@ def axial_flux(*, radiation):
         raise ArithmeticError("nonfinite multipole flux")
     return dict(zip(("axial_N", "torque_Nm", "net_W", "other_W"), map(float, values)),
                 extinction_W=list(map(float, ext)), recoil_W=float(recoil))
+
+
+def axial_forms(*, channels, degree):
+    """Hermitian forms on [forward x,y, reverse x,y] using 16 incident states."""
+    def sample(vec):
+        out = illuminate(channels=channels, degree=degree, forward=vec[:2], reverse=vec[2:])
+        flux = axial_flux(radiation=out["radiation"])
+        return np.array([flux[k] for k in names])
+
+    names = ("axial_N", "torque_Nm", "net_W", "other_W")
+    eye = np.eye(4)
+    diagonal = np.array([sample(row) for row in eye])
+    forms = np.array([np.diag(row) for row in diagonal.T], complex)
+    for i in range(4):
+        for j in range(i+1, 4):
+            zero = diagonal[i]+diagonal[j]
+            real = (sample(eye[i]+eye[j])-zero)/2
+            imag = (zero-sample(eye[i]+1j*eye[j]))/2
+            forms[:, i, j] = real+1j*imag
+            forms[:, j, i] = real-1j*imag
+    if not np.isfinite(forms).all():
+        raise ArithmeticError("nonfinite Jones form")
+    return dict(zip(names, forms))
+
+
+def axial_extrema(*, forms, squared_norm):
+    """Individual min and max for unconstrained split at fixed total squared norm."""
+    if (not np.isfinite(squared_norm) or squared_norm <= 0 or
+            set(forms) != {"axial_N", "torque_Nm", "net_W", "other_W"}):
+        raise ValueError("expected positive total squared norm and four axial forms")
+    result = {}
+    for name, matrix in forms.items():
+        a = np.asarray(matrix, complex)
+        if a.shape != (4, 4) or not np.isfinite(a).all() or not np.array_equal(a, a.conj().T):
+            raise ValueError("expected finite Hermitian forms")
+        values, vectors = np.linalg.eigh(a)
+        bounds = squared_norm*values[[0, -1]]
+        if not np.isfinite(bounds).all():
+            raise ArithmeticError("nonfinite extrema")
+        result[name] = dict(bounds=bounds, inputs=np.sqrt(squared_norm)*vectors[:, [0, -1]].T)
+    return result
