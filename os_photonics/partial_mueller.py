@@ -40,10 +40,21 @@ def conversion(elements, *, source, radius=None):
         raise ValueError("expected a nonnegative absolute L2 bound")
     if radius<minimum-1e-13:
         return dict(result,status="incompatible")
+    def compatible(low,high):
+        # Any completion can be averaged with its conjugation by
+        # diag(1,-1) on both sides, cancelling the missing blocks.
+        x = min(high,max(low,.5))
+        product = x*(1-x)
+        pad = radius/sqrt(2)
+        limit = 2*sqrt(product+min(product,(co+pad)*(cross+pad)))
+        return dict(result,status="compatible",cross_power_fraction=[low,high],
+                    cross_block_norm=[0.,limit],
+                    cross_block_bound="exact_range" if not radius else "outer_range")
+
     if radius==0:
         if cross>1-co:
             return dict(result,status="unresolved_boundary")
-        return dict(result,status="compatible",cross_power_fraction=[cross,1-co])
+        return compatible(cross,1-co)
     if radius-minimum<=1e-13:
         return dict(result,status="unresolved_boundary")
 
@@ -59,7 +70,7 @@ def conversion(elements, *, source, radius=None):
                 end = mid
         return end
     interval = [edge(0.),edge(1.)]
-    return dict(result,status="compatible",cross_power_fraction=interval)
+    return compatible(*interval)
 
 
 if __name__=="__main__":

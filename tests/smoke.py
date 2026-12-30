@@ -3649,3 +3649,33 @@ delay_load = solve({"task":"pmd","solver":"oblique","wavelength_nm":600,"side":"
 assert delay_load["status"]=="sampled"
 assert all(abs(d-1.573049376276224)<1e-8 for d in delay_load["delay_extrema_fs"])
 print("Resonant substrate return",delay_load["delay_extrema_fs"])
+
+# Two incoherent maps (first and second input polarization separately)
+# or a coherent retarder. Form Stokes outputs directly from fields.
+def partial_check(maps):
+    def stokes(p,s):
+        a = [0.]*4
+        for (x,y),(u,v) in maps:
+            h,k=x*p+y*s,u*p+v*s
+            z = h*k.conjugate()
+            a = [a[0]+abs(h)**2+abs(k)**2,a[1]+abs(h)**2-abs(k)**2,
+                 a[2]+2*z.real,a[3]+2*z.imag]
+        return a
+    P,S,D,C = [stokes(*j) for j in [(1,0),(0,1),(1,1),(1,-1j)]]
+    matrix = [[1,(p-s)/(P[0]+S[0]),(d-p-s)/(P[0]+S[0]),(c-p-s)/(P[0]+S[0])]
+              for p,s,d,c in zip(P,S,D,C)]
+    for i in range(4):
+        matrix[i][0]=(P[i]+S[i])/(P[0]+S[0])
+    extracted = [matrix[i][j] for i,j in [(0,1),(1,0),(2,2),(3,3),(2,3),(3,2)]]
+    length = sum(v*v for i,row in enumerate(matrix) for j,v in enumerate(row)
+                 if (i<2)!=(j<2))**.5
+    return [round(x,12) for x in extracted],length
+
+for maps in [[((3**.5,1j),(1j,3**.5))],[((1,0),(1,0)),((0,1),(0,-1))]]:
+    subset,length = partial_check(maps)
+    interval = conversion(subset,radius=0,source="synthetic")["cross_block_norm"]
+    assert interval[0]==0 and abs(interval[1]-length)<1e-12
+    opposite = [((a,-b),(-c,d)) for (a,b),(c,d) in maps]
+    subset2,zero = partial_check(maps+opposite)
+    assert subset==subset2 and zero<1e-12
+    print("Missing Mueller blocks",subset,interval)
