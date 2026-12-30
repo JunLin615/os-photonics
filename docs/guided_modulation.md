@@ -7229,3 +7229,69 @@ mean. These samples check implementation, without certifying the grid.
 491303、206771、491348 ns 后保证偏差不超过 1 mK。96 与 160 位
 结果一致。另用每层 8 和 16 格有限体积核对 64 个参数角点。不能
 从温区排除得到初差，也不能据此推断有光反馈时的稳定性。
+
+### Common illumination during recovery / 恢复阶段共用照明
+
+[Protocol 14C](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8237043651).
+With python-flint installed run `python -I tests/guided_illuminated.py`
+and `python -I examples/guided_illuminated.py`. The function
+`guided_illuminated.recovery` compares two temperature histories
+at the **same** arbitrary nonnegative drive bounded by peak_mW.
+Use integer inputs. Assume compatible initial rises between zero
+and initial_mK in both layers. The bath stays at 300 K. Assume
+solutions exist in the one-dimensional instantaneous 13AC model,
+with five thermal scales and thickness independently within ±5000 ppm.
+Both histories share these parameters and the same fixed index offsets
+at each normalized depth (real and imaginary parts each within ±0.0001).
+The 532 nm vacuum pump is normally incident on the nominal 101 nm
+film on index 1.52. The reference index is 2.07+0.12i at 310 K,
+slope −0.003+0.004i per K.
+
+As in the continuous optical derivative test, bound the driven field
+and its derivative throughout 300–320 K, here using the temperature
+supremum norm. The index radius is 10 times the absolute slope plus
+√2/10000. Enclose the Helmholtz perturbation operator by a nonnegative
+cell kernel times the permittivity change. When its maximum row sum
+is below one, start each inverse comparison at the largest input
+divided by one minus that row sum. Six updates preserve domination,
+without assuming iteration convergence to numerical tolerance.
+Multiply the absorption and absolute derivative envelopes by each
+cell's maximum resistance to the bath and integrate over normalized
+depth. This gives front DC gains H (K/W) and G (1/W), also bounding
+the entire stack by heat comparison.
+
+For incident bound P in watts and initial rise bound d in kelvin,
+`in_box` requires d+PH strictly below 20 K. Nonnegative absorption
+preserves the lower limit. The upper estimate up to a first exit
+then prevents that exit. On any horizon inside the box multiply
+the history difference by exp(rt) for trial rate r. Its space-time
+maximum M in absolute value satisfies
+
+    M ≤ initial difference + (PG + r memory_s) M.
+
+The memory term comes from the added capacity source of the scaled
+heat equation. The optical term uses the derivative envelope along
+the segment between the two profiles. Require the parenthesis below
+one for `conditional_decay`. Only with both checks does `multiplier`
+bound the initial difference amplification before exp(−rt). This is
+mutual convergence under common forcing, with no assumption that the
+drive ceases or repeats. It gives no decay to the bath under light.
+
+Both 64 and 256 cells at 96 and 160 bits give conditional decay in
+18/35 power/rate cases per initial range. For initial rises up to
+1 K or 5 K respectively, 25/35 or 20/35 stay in range by this test,
+and 16/35 or 14/35 meet both conditions. The rest remain unresolved.
+At 300 mW and 10000/s the 256-cell multiplier is below 41.128.
+Independent transfer matrices check sampled nonuniform profiles
+and finite differences. No measurements or mechanical model enter.
+
+两条历史使用同一任意非负时变泵光、相同材料、恒温浴和逐深度
+固定的折射率偏差。13AC 的五热参和实厚各 ±5000 ppm，折射率
+实虚部各 ±0.0001。先以最大吸收和稳态热阻约束两条历史均不出
+300–320 K，再以温度无穷范数下吸收导数和热记忆检验移位增益
+严格小于一。两项均成立才输出初始温差乘数，乘以 exp(−rt)
+约束之后的温差。此为相互收敛，不能推出有光时回到浴温。
+64、256 格及 96、160 位分类一致。每档初温各有 18/35 满足条件
+收敛。初升温 0–1 K 与留出 0–5 K 各有 25/35、20/35 可保证温区，
+联合各 16/35、14/35，其余未决。只对给定瞬时一维模型中存在的
+相容解成立，未证明解存在，未涉及实测或力学稳定性。
